@@ -484,12 +484,12 @@ export default async function HrSettingsPage({ params, searchParams }: { params:
         }
       >{/* HR VIS-5d ◂ */}
         {/* HR H2.8 ▸ ชุดวันหยุดราชการ (ผู้ดูแลทุกสาขา · เฉพาะวันที่ตายตัว 15 วัน — Q14) + บรรทัดบอกว่าวันตามจันทรคติ/ชดเชยต้องเพิ่มเอง */}
-        <div className="flex flex-wrap items-center gap-3 border-b border-[color:var(--color-line)] px-5 py-3">{/* HR VIS-5d ◂ */}
+        <div className="flex flex-col gap-3 border-b border-[color:var(--color-line)] px-5 py-3 sm:flex-row sm:flex-wrap sm:items-center">{/* HR VIS-5d ▸ 390: ปุ่มเต็มกว้าง หมายเหตุอยู่ใต้ปุ่ม ◂ */}
         {all && (
           <form action={onApplyPreset} className="flex flex-wrap items-end gap-2" data-testid="hr-holiday-preset-form">
             <input type="hidden" name="systemId" value={id} />
             <input type="hidden" name="year" value={year} />
-            <button type="submit" className={ghost} data-testid="hr-holiday-preset">{/* HR VIS-5d ▸ secondary button (the add button is the primary one) ◂ */}
+            <button type="submit" className={`${ghost} w-full sm:w-auto`} data-testid="hr-holiday-preset">{/* HR VIS-5d ▸ secondary button (the add button is the primary one) · เต็มกว้างบนจอแคบ ◂ */}
               {t("holidays.presetApply", { year: year + 543 })}
             </button>
           </form>
@@ -565,17 +565,17 @@ export default async function HrSettingsPage({ params, searchParams }: { params:
           <div className="flex flex-col gap-3 px-5 py-4">{/* HR VIS-5d ◂ */}
           <p className={`text-xs ${muted}`}>{t("clock.desc")}</p>
           {all && (
-            <form action={onSaveClockPolicy} className={grid4} data-testid="hr-settings-clock-policy">{/* HR VIS-5d ◂ */}
+            <form action={onSaveClockPolicy} className="flex flex-wrap items-end gap-3" data-testid="hr-settings-clock-policy">{/* HR VIS-5d ▸ 2 ช่อง + ปุ่ม: แถวเดียวเมื่อพอ ไม่พอให้ปุ่มลงบรรทัดใหม่ (ปุ่มไม่ตัดบรรทัด) ◂ */}
               <input type="hidden" name="systemId" value={id} />
-              <label className={fld}>{/* HR VIS-5d ◂ */}
+              <label className={`${fld} flex-1 basis-56`}>{/* HR VIS-5d ◂ */}
                 {t("clock.earlyInMin")}
                 <input name="earlyInMin" type="number" min={0} max={240} step={1} defaultValue={clockPolicy.earlyInMin} className="input min-h-[44px] w-full" data-testid="hr-settings-clock-early" />{/* HR VIS-5d ◂ */}
               </label>
-              <label className={fld}>{/* HR VIS-5d ◂ */}
+              <label className={`${fld} flex-1 basis-56`}>{/* HR VIS-5d ◂ */}
                 {t("clock.closeGraceMin")}
                 <input name="closeGraceMin" type="number" min={30} max={720} step={1} defaultValue={clockPolicy.closeGraceMin} className="input min-h-[44px] w-full" data-testid="hr-settings-clock-grace" />{/* HR VIS-5d ◂ */}
               </label>
-              <button type="submit" className={btn} data-testid="hr-settings-clock-policy-save">
+              <button type="submit" className={`${btn} w-full whitespace-nowrap sm:w-auto`} data-testid="hr-settings-clock-policy-save">{/* HR VIS-5d ◂ */}
                 {t("clock.savePolicy")}
               </button>
             </form>

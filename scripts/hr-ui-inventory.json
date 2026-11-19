@@ -15858,6 +15858,29 @@
   },
   {
    "page": "/app/sys/[id]/hr/settings",
+   "testid": "hr-set-readonly-law-presets",
+   "kind": "display",
+   "interactive": false,
+   "file": "src/lib/modules/hr/leave-presets-ui.tsx",
+   "conditional": "ผู้ตั้งค่าที่เพิ่มประเภทลาทั้งร้านไม่ได้ (ดูแลบางสาขา) · อยู่ในส่วนพับ \"ประเภทลาตามกฎหมาย (ดูอย่างเดียว)\"",
+   "roles": [
+    "manager-branch"
+   ],
+   "hiddenFor": [
+    "kiosk",
+    "member",
+    "staff",
+    "payrollSelf"
+   ],
+   "expect": {
+    "type": "display"
+   },
+   "wo": "VIS-5d",
+   "oracle": "qc-hr-vis-5d",
+   "note": "บรรทัดเหตุผลแทนฟอร์มเพิ่มที่ผู้ดูคนนี้ใช้ไม่ได้ (§7.3 · N6 visual r1)"
+  },
+  {
+   "page": "/app/sys/[id]/hr/settings",
    "testid": "hr-set-tpl-*-add",
    "kind": "button",
    "interactive": true,

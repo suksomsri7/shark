@@ -53,6 +53,9 @@ const lh = "flex flex-wrap items-center gap-2.5 border-b border-[color:var(--col
 const lf = `flex flex-wrap items-center gap-2.5 border-t border-[color:var(--color-line)] bg-[color:var(--color-surface-2)] px-5 py-3 text-[13px] ${muted}`;
 const th = `whitespace-nowrap border-b border-[color:var(--color-line)] bg-[color:var(--color-surface-2)] px-3 py-2.5 text-left text-xs font-bold ${muted}`;
 const td = "whitespace-nowrap border-b border-[color:var(--color-line)] px-3 py-2.5 tabular-nums";
+// HR VIS-5d ▸ หัว/ช่องที่ตัดบรรทัดได้ — ตารางต้องอยู่ในการ์ดเสมอ (ห้ามเลื่อนข้าง · ไม่บังคับความกว้าง) ◂
+const thW = th.replace("whitespace-nowrap", "whitespace-normal"); // HR VIS-5d ◂
+const tdW = td.replace("whitespace-nowrap", "whitespace-normal"); // HR VIS-5d ◂
 const dayText = (t: T, day: string) => (day === "1970-01-01" ? t("defaultSet") : formatThaiDate(`${day}T00:00:00+07:00`));
 const lead = (rows: LawViewRow[]) => rows.find((r) => r.inForce) ?? rows[rows.length - 1] ?? null;
 const ordered = (rows: LawViewRow[]) => { const l = lead(rows); return l ? [l, ...rows.filter((r) => r !== l)] : rows; };
@@ -76,9 +79,9 @@ function TaxValues({ t, values }: { t: T; values: Record<string, unknown> }) {
       <table className="w-full text-sm">
         <thead>
           <tr>
-            <th className={th}>{t("tax.range")}</th>{/* HR VIS-5d ◂ */}
-            <th className={`${th} text-right`}>{t("tax.rate")}</th>{/* HR VIS-5d ◂ */}
-            <th className={`${th} text-right`}>{t("tax.cumulative")}</th>{/* HR VIS-5d ◂ */}
+            <th className={thW}>{t("tax.range")}</th>{/* HR VIS-5d ◂ */}
+            <th className={`${thW} text-right`}>{t("tax.rate")}</th>{/* HR VIS-5d ◂ */}
+            <th className={`${thW} text-right`}>{t("tax.cumulative")}</th>{/* HR VIS-5d ◂ */}
           </tr>
         </thead>
         <tbody>
@@ -89,7 +92,7 @@ function TaxValues({ t, values }: { t: T; values: Record<string, unknown> }) {
             prev = b.upToSatang ?? prev;
             return (
               <tr key={label}>
-                <td className={td}>{label}</td>{/* HR VIS-5d ◂ */}
+                <td className={tdW}>{label}</td>{/* HR VIS-5d ▸ ช่วงเงินได้ตัดบรรทัดที่ " – " ได้บนจอแคบ (390) ◂ */}
                 <td className={`${td} text-right`}>{b.rateBp === 0 ? t("tax.exempt") : pct(b.rateBp)}</td>{/* HR VIS-5d ◂ */}
                 <td className={`${td} text-right`}>{cum === null ? "—" : bahtNum(cum)}</td>{/* HR VIS-5d ◂ */}
               </tr>
@@ -218,7 +221,7 @@ export async function LawTableView({ view }: { view: LawView }) {
                   <thead>
                     <tr>
                       {ssoCols.map((c, i) => (
-                        <th key={c} className={`${th} ${i > 0 && i < 6 ? "text-right" : ""}`}>
+                        <th key={c} className={`${thW} ${i > 0 && i < 6 ? "text-right" : ""}`}>{/* HR VIS-5d ▸ หัวคอลัมน์ตัดบรรทัดได้ (en ยาว) ◂ */}
                           {c}
                         </th>
                       ))}
@@ -229,7 +232,7 @@ export async function LawTableView({ view }: { view: LawView }) {
                       const c = ssoCells(r.values);
                       return (
                         <tr key={r.key} className={r.inForce ? "" : muted}>
-                          <td className={`${td} font-bold`}>{dayText(t, r.effectiveFrom)}</td>
+                          <td className={`${tdW} font-bold`}>{r.effectiveFrom === "1970-01-01" ? dayText(t, r.effectiveFrom) : <span className="whitespace-nowrap">{dayText(t, r.effectiveFrom)}</span>}</td>{/* HR VIS-5d ▸ ป้ายค่าตั้งต้นตัดบรรทัดได้ · วันที่จริงไม่ตัด ◂ */}
                           {c ? c.map((v, i) => (
                             <td key={i} className={`${td} text-right`}>
                               {v}
@@ -239,7 +242,7 @@ export async function LawTableView({ view }: { view: LawView }) {
                               <RawValues t={t} values={r.values} />
                             </td>
                           )}
-                          <td className={td}>
+                          <td className={tdW}>{/* HR VIS-5d ▸ ป้ายสถานะตัดบรรทัดได้ ไม่ดันตารางเกินการ์ด ◂ */}
                             <StatusChip t={t} r={r} onDay={view.onDay} />
                           </td>
                         </tr>

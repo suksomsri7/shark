@@ -652,33 +652,34 @@ export async function PayrollEngineCard({ systemId, flash, flashOk, onSave }: { 
       <h2 className="text-lg font-semibold">
         {t("engineTitle")}
       </h2>
-      <p className={muted}>{engine.engineVersion === 2 ? t("engineV2") : t("engineV1")}</p>
-      <p className={muted}>{t("caps", { cat: engine.catCapBp / 100, total: engine.totalCapBp / 100 })}</p>
-      <p className={muted}>{iv.length ? t("inForce", { list: iv.map((x) => `${x.from} – ${x.to ?? t("open")}`).join(" · ") }) : t("inForceNone")}</p>
+      <p className={muted}>{/* HR VIS-5d ▸ สถานะ 3 ข้อรวมเป็นย่อหน้าเดียว คั่นด้วย · (ความสูงแท็บรอบจ่ายเมื่อฟอร์มขึ้น 2 แถว) ◂ */}
+        <span>{engine.engineVersion === 2 ? t("engineV2") : t("engineV1")}</span> · <span>{t("caps", { cat: engine.catCapBp / 100, total: engine.totalCapBp / 100 })}</span> ·{" "}
+        <span>{iv.length ? t("inForce", { list: iv.map((x) => `${x.from} – ${x.to ?? t("open")}`).join(" · ") }) : t("inForceNone")}</span>
+      </p>{/* HR VIS-5d ◂ */}
       {flash && (
         <p role={flashOk ? "status" : "alert"} className="text-sm">
           {flash}
         </p>
       )}
       {owner && (
-        <form action={onSave!} className="grid grid-cols-1 items-end gap-2 sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">{/* HR VIS-5d ▸ รุ่น · เพดาน 2 ช่อง · ปุ่ม อยู่แถวเดียว (ความสูงแท็บรอบจ่าย) ◂ */}
+        <form action={onSave!} className="flex flex-wrap items-end gap-x-3 gap-y-2">{/* HR VIS-5d ▸ รุ่น · เพดาน 2 ช่อง · ปุ่ม: แถวเดียวเมื่อพอ ไม่พอให้ขึ้นบรรทัดใหม่ (ตัวเลือกอ่านได้ครบ ป้ายไม่เกิน 2 บรรทัด) ◂ */}
           <input type="hidden" name="systemId" value={systemId} />
-          <label className="flex flex-col text-sm">
+          <label className="flex w-full flex-col text-sm sm:w-auto">{/* HR VIS-5d ◂ */}
             {t("engineTitle")}
-            <select name="engineVersion" defaultValue={String(engine.engineVersion)} className="input min-h-[44px]">
+            <select name="engineVersion" defaultValue={String(engine.engineVersion)} className="input min-h-[44px] w-full sm:w-auto">{/* HR VIS-5d ▸ กว้างตามตัวเลือกที่ยาวที่สุด ◂ */}
               <option value="1">{t("engineV1")}</option>
               <option value="2">{t("engineV2")}</option>
             </select>
           </label>
-          <label className="flex flex-col text-sm">
+          <label className="flex w-52 flex-col text-sm">{/* HR VIS-5d ◂ */}
             {t("catCap")}
             <input name="catCapPct" inputMode="decimal" defaultValue={String(engine.catCapBp / 100)} className="input min-h-[44px] w-24" />
           </label>
-          <label className="flex flex-col text-sm">
+          <label className="flex w-52 flex-col text-sm">{/* HR VIS-5d ◂ */}
             {t("totalCap")}
             <input name="totalCapPct" inputMode="decimal" defaultValue={String(engine.totalCapBp / 100)} className="input min-h-[44px] w-24" />
           </label>
-          <button type="submit" className={btn} data-testid="hr-run2-engine-save">
+          <button type="submit" className={`${btn} whitespace-nowrap`} data-testid="hr-run2-engine-save">{/* HR VIS-5d ◂ */}
             {t("engineSave")}
           </button>
           <p className="text-xs text-[color:var(--color-muted)] sm:col-span-full">{t("warnCapRaised")}</p>{/* HR VIS-5d ◂ */}

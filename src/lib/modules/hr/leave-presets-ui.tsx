@@ -3,6 +3,7 @@
 //   ยังไม่รองรับ (ลาเลี้ยงดูบุตร 50%) = แสดงแบบปิด + หมายเหตุ · คำเตือนไม่บล็อก · ปุ่ม ≥ 44 px · tokens ล้วน ◂
 import { getTranslations } from "next-intl/server";
 import { leavePolicyWarnings, leavePresetRows, presetShowsRef, type LeaveWarning, type PolicyLike } from "./leave-presets";
+import { roNoteCls } from "./settings-ui"; // HR VIS-5d ◂
 
 type FormFn = (fd: FormData) => Promise<void>;
 const btn = "btn btn-primary min-h-[44px] text-sm";
@@ -12,14 +13,16 @@ const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 export async function LeavePresetSection({ systemId, policies, onAdd, canAdd }: { systemId: string; policies: readonly PolicyLike[]; onAdd: FormFn; canAdd: boolean }) {
   const t = await getTranslations("hr.settings.lawPresets");
   const tp = await getTranslations("hr.settings.policies");
+  const tv = await getTranslations("hr.setview"); // HR VIS-5d ◂
   const rows = leavePresetRows(policies);
   return (
     <details data-testid="hr-settings-law-presets" className="rounded-xl border border-[color:var(--color-line)] bg-[color:var(--color-surface)]">
       <summary data-testid="hr-settings-law-presets-open" className="flex min-h-[44px] cursor-pointer list-none items-center px-4 text-sm font-medium">
-        {t("open")}
+        {canAdd ? t("open") : tv("lawPresetsView")}{/* HR VIS-5d ▸ ผู้เพิ่มไม่ได้ (ชุดนี้เป็นประเภททั้งร้าน) ไม่เห็นคำว่า "เพิ่ม" ◂ */}
       </summary>
       <div className="flex flex-col gap-3 border-t border-[color:var(--color-line)] p-4">
         <p className={`text-xs ${muted}`}>{t("desc")}</p>
+        {!canAdd && <p className={roNoteCls} data-testid="hr-set-readonly-law-presets">{tv("lawPresetsRo")}</p>}{/* HR VIS-5d ▸ เหตุผล 1 บรรทัด (§7.3) ◂ */}
         <ul className="flex flex-col gap-3">
           {rows.map((r) => {
             const name = t(`k.${r.key}`);

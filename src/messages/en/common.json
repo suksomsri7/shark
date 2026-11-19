@@ -417,7 +417,9 @@
         "otTitle": "OT and minimum wage",
         "moreRows": "Other effective dates ({n})"
       },
-      "bankPresetAdd": "Add a column set"
+      "bankPresetAdd": "Add a column set",
+      "lawPresetsView": "Legal leave types (view only)",
+      "lawPresetsRo": "Legal leave types apply to the whole shop — an all-branch admin adds them · you can only view the list"
     },
     "kiosk": {
       "prompt": "Enter your 4–6 digit PIN, then tap Clock or Start break",
