@@ -47,7 +47,7 @@ const CHECKS: Def[] = [
  // ═════════════ lane B — TODO (append here) ═════════════
  // HR VIS-5e · B oracle 20 Nov ▸ payroll · documents · reports (brief §8 lane B + owner answers 20 Nov + VIS-5d hand-overs) · helpers v5eB* in qc-hr-vis-5e-lib · notes hr-VIS-5e-B-oracle.md ◂
  D("B-S1", "§8 B · rulings", "MG", "[static] [control] lane-B files (+ hr/payroll/page.tsx, moved to B): every hunk adds \"HR VIS-5e · B … ◂\" · a hunk inside a VIS-5d settings card names its VIS-5d item · companion files unchanged (V5EB_FROZEN)"),
- D("B-L1", "L7 L11 · §9", "MR", "[static] no Thai literal (string/template/regex/JSX text · ฿ not Thai) in lane-B files except V5EB_TH_KEEP (literals older suites read from source + deptName default)"),
+ D("B-L1", "L7 L11 · §9", "MR", "[static] no Thai literal (string/template/regex/JSX text · ฿ not Thai) in lane-B files except V5EB_TH_KEEP (deptName default value only — R-B2)"),
  D("B-L2", "L10 · OQ3(1)", "MR", "[static] lane-B files: no \"th-TH\" · formatThaiDate* · beDate( · account-v2 DateInput"),
  D("B-L3", "§7.4 · F16.4", "MR", "[static] every Thai literal removed vs BASE = a th value under hr.* char for char ({x}↔${x}) · lane-B blocks th = en keys · non-empty · en no Thai"),
  D("B-L4", "§7.7", "mG", "[static] every literal translator key used in lane-B files exists in th and en"),

@@ -44,6 +44,7 @@ VIS5E_ALLOW.A.pattern = /^src\/app\/app\/sys\/\[id\]\/hr\/(?!settings\/page\.tsx
 /** older oracles the controller edits for VIS-5e (every hunk "ORACLE-EDIT (HR VIS-5e … ◂") */
 export const VIS5E_ORACLE_EDITS = ["priv-2", "h4.3-lib", "vis-5a", "vis-5-lib", "vis-5c", "leave-3", "vis-5d" /* ORACLE-EDIT (HR VIS-5e · controller) 20 Nov integration: + qc-hr-vis-5d (arrived with session/hr) ◂ */].map((x) => `scripts/qc-hr-${x}.mts`);
 /** the ticket's own oracle files (lane C0 fresh · later lanes add marked sections) */
+VIS5E_ORACLE_EDITS.push("scripts/qc-hr-h0.1.mts", "scripts/qc-hr-h0.2.mts", "scripts/qc-hf-hr-privacy.mts"); // HR VIS-5e · B oracle 20 Nov ▸ R-B2 (controller ruling): these three older oracles get narrow ORACLE-EDITs (literal in source OR lane-B key with th = literal) ◂
 export const VIS5E_OWN_ORACLES = ["scripts/qc-hr-vis-5e.mts", "scripts/qc-hr-vis-5e-lib.mts"];
 export const LANES = Object.keys(VIS5E_ALLOW) as Lane[];
 export const laneOf = (f: string): Lane | null => LANES.find((l) => VIS5E_ALLOW[l].files.includes(f) || VIS5E_ALLOW[l].fresh.includes(f) || (VIS5E_ALLOW[l].data ?? []).includes(f) || !!VIS5E_ALLOW[l].pattern?.test(f)) ?? null;
@@ -121,13 +122,8 @@ export const V5EB_CARDS: Record<string, string[]> = { [`${H}payroll-run-ui.tsx`]
 export const V5EB_FROZEN = [`${H}pay-run-view.ts`, `${H}scope.ts`, `${H}reports.ts`, `${H}reports-rules.ts`, `${H}period-label.ts`, "src/lib/ui/date.ts", `${H}payslip-pdf.tsx`, `${H}filings/cert-pdf.tsx`, `${H}bank-files/codes.ts`, `${H}filings/texts.ts`, `${H}payroll.ts`, `${H}payroll-actions.ts`, `${H}payroll-rules.ts`, "src/components/account-v2/DateInput.tsx"];
 /** Thai letters/marks (฿ U+0E3F is a currency sign, not language) */
 export const V5EB_THAI = /[ก-ฺเ-๛]/;
-/** named exceptions of B-L1: exact BASE literals an older suite reads from the SOURCE (moving them = ORACLE-EDIT of that suite first — ruling R-B2) + one data default */
-export const V5EB_TH_KEEP: [string, string, string][] = [
- ["PayAdjustForm.tsx", "กรอกทีละ 0.25 ชม.", "qc-hf-hr-privacy OT-7 payForm.includes"],
- ["RunRowActions.tsx", "ดึงข้อมูลใหม่", "qc-hr-h0.1 S7.1 /triggerLabel=\"ดึงข้อมูลใหม่\"/"],
- ["RunRowActions.tsx", "ลบร่าง", "qc-hr-h0.1 S7.1 /triggerLabel=\"ลบร่าง\"/"],
- ["RunRowActions.tsx", "ยืนยันคำนวณใหม่", "qc-hr-h0.1 S7.1 recompute dialog includes คำนวณใหม่"],
- ["payroll-ui.tsx", "ต้องตรวจ · เข้า/ออกกลางเดือน — ยังไม่คิดตามสัดส่วน", "qc-hr-h0.2 hrTsx.includes(ยังไม่คิดตามสัดส่วน)"],
+/** named exceptions of B-L1 (exact BASE literals) */
+export const V5EB_TH_KEEP: [string, string, string][] = [ // R-B2 (controller 20 Nov): the h0.1 / h0.2 / hf-hr-privacy literals left this list (those checks accept the key form) — only the data value stays
  ["filings/ui.tsx", "สำนักงานใหญ่", "deptName default VALUE (submitted data · statutory head-office name)"],
 ];
 export const v5eBNorm = (s: string) => s.replace(/\s+/g, " ").trim();
@@ -286,6 +282,16 @@ export function v5eBNoteKey(src: string): string | null {
 export const v5eBNoteOk = (src: string) => stripB(src).split("\n").some((l) => !/^\s*import\b/.test(l) && /\bPAY_SCOPE_EXCLUDED_TEXT\b/.test(l)) || v5eBNoteKey(src) !== null; // a kept import alone does not count
 /** C5 for qc-hr-vis-5a K4: the element with this test id is followed (≤ 300 chars) by a call of the note key */
 export const v5eBNoteNear = (src: string, id: string) => { const k = v5eBNoteKey(src); return !!k && new RegExp(`data-testid="${id}"[\\s\\S]{0,300}\\b\\w*\\(\\s*["'\`]${k}["'\`]`).test(src); };
+/** R-B2 (controller 20 Nov): a literal an older suite reads from the source may instead be shown through a lane-B key whose th value IS that literal (en non-empty, no Thai) and which the snippet calls — returns the leaf, or null */
+export function v5eBKeyOf(src: string, literal: string): string | null {
+ const th = v5eBMsgs("th"), en = v5eBMsgs("en"), code = stripB(src);
+ for (const [k, v] of Object.entries(th)) { const e = en[k], leaf = k.split(".").pop()!; if (v === literal && typeof e === "string" && e.trim() && !V5EB_THAI.test(e) && new RegExp(`\\b\\w*\\(\\s*["'\`]${leaf}["'\`]`).test(code)) return leaf; }
+ return null;
+}
+/** R-B2: `fragment` still in the code (old check, comments stripped) OR the key form of the whole `literal` */
+export const v5eBLitOk = (src: string, literal: string, fragment = literal) => stripB(src).includes(fragment) || v5eBKeyOf(src, literal) !== null; // comments do not count (a comment kept h0.2 S5.5 green in the off-by-one control)
+/** R-B2: `attr="literal"` (old check) OR `attr={x("leaf")}` with the key form */
+export const v5eBAttrOk = (src: string, attr: string, literal: string) => stripB(src).includes(`${attr}="${literal}"`) || ((k) => !!k && new RegExp(`${attr}=\\{\\s*\\w*\\(\\s*["'\`]${k}["'\`]`).test(src))(v5eBKeyOf(src, literal));
 /** next-intl translator over the real message files (vectors of the run-screen text helpers) */
 export function v5eBTranslator(lc: "th" | "en", ns: string): (k: string, v?: Record<string, unknown>) => string {
  const NI = reqB("next-intl"), messages = jsonOfB(lc === "th" ? TH : EN) ?? {};

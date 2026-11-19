@@ -30,6 +30,7 @@
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
 import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { v5eBLitOk, v5eBAttrOk } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · B oracle) 20 Nov R-B2 (controller) ◂
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
@@ -955,8 +956,8 @@ async function runDb(): Promise<void> {
     const ds = dialogs(RRA);
     const recD = ds.find((d) => /op:\s*"recompute"/.test(d)) ?? "";
     const delD = ds.find((d) => /op:\s*"delete"/.test(d)) ?? "";
-    const recOk = /triggerLabel="ดึงข้อมูลใหม่"/.test(recD) && recD.includes("คำนวณใหม่");
-    const delOk = /triggerLabel="ลบร่าง"/.test(delD) && /\bdanger\b/.test(delD);
+    const recOk = v5eBAttrOk(recD, "triggerLabel", "ดึงข้อมูลใหม่") && v5eBLitOk(recD, "ยืนยันคำนวณใหม่", "คำนวณใหม่"); // ORACLE-EDIT (HR VIS-5e · B oracle) 20 Nov R-B2 (controller): literal OR lane-B key with th = the base literal ◂
+    const delOk = v5eBAttrOk(delD, "triggerLabel", "ลบร่าง") && /\bdanger\b/.test(delD); // ORACLE-EDIT (HR VIS-5e · B oracle) 20 Nov R-B2 (controller) ◂
     const route = /op === "approve"\s*\?\s*await approvePayrollRunAction\(formData\)/.test(RRA) && /op === "delete"\s*\?\s*await deleteDraftRunAction\(formData\)/.test(RRA) && /await recomputeDraftRunAction\(formData\)/.test(RRA);
     chk("S7.1", recOk && delOk && route, "recompute \"ดึงข้อมูลใหม่\" + dialog คำนวณใหม่ · delete \"ลบร่าง\" (danger) · routing", `dialogs=${ds.length} rec=${recOk} del=${delOk} route=${route}`, "MINOR");
   }
