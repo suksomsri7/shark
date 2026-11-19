@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { type Any, type Def, ROOT, rd, errText, makeRegistry, stripComments, importsOf, flat, jsonOf, fileAt, srcFiles } from "./qc-hr-lib.mjs";
 import { installNetGuard, NET } from "./qc-hr-h4.3-lib.mjs";
 import { H, BASE, TH, EN, INV, installIntl, renderTree, h, textOfHtml, unent, ticketBase } from "./qc-hr-vis-5-lib.mjs";
-import { vis5eOk, vis5eKeyOk, vis5eJudge, pinnedBase, VIS5E_TICKET_BASE, VIS5E_ORACLE_EDITS, type Judge } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ▸ VIS5E_ALLOW + ticket-base pin (X-N* · X-B1 · C0-S1/S2/S5 post-merge) ◂
+import { vis5eOk, vis5eKeyOk, vis5eJudge, pinnedBase, VIS5E_TICKET_BASE, VIS5E_ORACLE_EDITS, laneOf, type Judge } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ▸ VIS5E_ALLOW + ticket-base pin (X-N* · X-B1 · C0-S1/S2/S5 post-merge) ◂
 
 const SUITE = "qc-hr-vis-5e", ARGV = process.argv.slice(2), FORCE = process.env.QC_FORCE === "1" || ARGV.includes("--force-run");
 const MK = "HR VIS-5e";
@@ -92,7 +92,7 @@ try {
 // ═════════════ C0 statics ═════════════
 {
  const ch = [...new Set([...git(["diff", "--name-only", BASE, "--"]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", "src", "scripts", "prisma"]).split("\n")].filter(Boolean))];
- const outside = ch.filter((f) => !f.startsWith("ledger/") && !C0_FILES.includes(f) && !ORACLES.includes(f) && !((C0_IN_BASE || VIS5E_ORACLE_EDITS.includes(f)) && vis5eOk(BASE, f) === true)); // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov C0-S1: the controller's marked oracle edits (VIS5E_ORACLE_EDITS) · once C0 is in base, a later lane's files under VIS5E_ALLOW (on the C0 lane itself: C0 files only) ◂
+ const outside = ch.filter((f) => !f.startsWith("ledger/") && !C0_FILES.includes(f) && !ORACLES.includes(f) && !((C0_IN_BASE || VIS5E_ORACLE_EDITS.includes(f) || laneOf(f) === "T") && vis5eOk(BASE, f) === true)); // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov C0-S1: the controller's marked oracle edits (VIS5E_ORACLE_EDITS) · once C0 is in base, a later lane's files under VIS5E_ALLOW (on the C0 lane itself: C0 files only) ◂ · ORACLE-EDIT (HR VIS-5e · controller) 20 Nov integration: + controller tools lane T (walk-hr · seed-hr-walk · walk-hr-lib · matrix — merged together with C0) under the same predicate ◂
  const frozen = [F.uidate, F.plabel].filter((f) => (fileAt(BASE, f) ?? "∅") !== rd(f));
  chk("C0-S1", !outside.length && !frozen.length, "C0 files only", `outside=${L(outside)} frozen=${L(frozen)} base=${BASE.slice(0, 9)}`);
  const head3 = (f: string) => rd(f).split("\n").slice(0, 3).join("\n");
