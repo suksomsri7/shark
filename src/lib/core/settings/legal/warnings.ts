@@ -9,7 +9,8 @@
 // ─────────────────────────────────────────────────────────────
 
 /** ป้ายความมั่นใจของกฎ (ตาม SKILL.md ของ shark-thai-law) */
-export type LegalTag = "V" | "V2" | "S" | "U";
+/** SHOP = กติกาที่ร้านตั้งเอง (ไม่ใช่ข้อกฎหมาย · ACC T6.11) */
+export type LegalTag = "V" | "V2" | "S" | "U" | "SHOP";
 
 /** ป้ายสั้นที่จอแสดง (ความหมายตาม SKILL.md) */
 export const LEGAL_TAG_SHORT_TH: Record<LegalTag, string> = {
@@ -17,6 +18,7 @@ export const LEGAL_TAG_SHORT_TH: Record<LegalTag, string> = {
   V2: "แหล่งรองที่อ้างมาตรา [V2]",
   S: "ค่าเริ่มต้นของระบบ [S]",
   U: "ยังไม่ยืนยัน [U]",
+  SHOP: "กติกาของร้าน", // ACC T6.11 ◂
 };
 
 export const LEGAL_WARNING_CODES = [
@@ -182,6 +184,18 @@ export const LEGAL_WARNING_CODES = [
   "ETAX_TS_PDFA_NOT_VALIDATED",
   "ETAX_TS_REPLACE_DATE",
   "ETAX_TS_CANCELLED",
+  // ── ACC T6.5 · T6.6 · T6.11 (เลน 2) ◂
+  "FX_RATE_SOURCE_INCONSISTENT",
+  "FX_RATE_SOURCE_NOT_ACCEPTED",
+  "FX_RATE_DATE_MISMATCH",
+  "FX_TAX_BASE_MONTH_END",
+  "FX_UNREALISED_NOT_POSTED",
+  "GR_INPUT_VAT_FROM_VENDOR_INVOICE",
+  "GR_OVER_RECEIPT",
+  "GR_UNDER_RECEIPT",
+  "THREE_WAY_QTY_MISMATCH",
+  "THREE_WAY_PRICE_MISMATCH",
+  "PRINT_EN_NOT_FROZEN",
 ] as const;
 
 export type LegalWarningCode = (typeof LEGAL_WARNING_CODES)[number];
@@ -1718,6 +1732,119 @@ export const LEGAL_WARNINGS: { readonly [K in LegalWarningCode]: LegalWarningDef
     titleTh: "ยกเลิกใบที่ส่ง e-Tax แล้ว",
     messageTh: (p) => `ใบนี้ส่งทางระบบประทับเวลาแล้วและถูกยกเลิก${s(p, "replacement", "") ? ` — ใบใหม่ ${s(p, "replacement")}` : ""} · ไม่ต้องเรียกคืนใบเดิม ส่งใบใหม่ (เลขที่ใหม่ วันที่ใหม่) ทางระบบประทับเวลา และหมายเหตุการยกเลิกในรายงานภาษีขายของเดือนที่ออกใบใหม่`,
     citation: "ประกาศกรมสรรพากร เรื่อง การจัดทำ ส่ง หรือเก็บรักษา ใบกำกับภาษี โดยการประทับรับรองเวลา (Time Stamp) ข้อ 6",
+    tag: "V",
+    checkedAt: "2026-11-13",
+    ack: false,
+  },
+  // ── ACC T6.5 (เลน 2) ▸ สกุลเงินต่างประเทศ ──
+  FX_RATE_SOURCE_INCONSISTENT: {
+    code: "FX_RATE_SOURCE_INCONSISTENT",
+    titleTh: "แหล่งอัตราแลกเปลี่ยนต่างจากที่ร้านใช้",
+    messageTh: (p) => `เอกสารนี้ใช้ ${s(p, "used")} แต่ร้านตั้งไว้ว่าใช้ ${s(p, "setting")} — เมื่อเลือกวิธีกำหนดอัตราแลกเปลี่ยนวิธีหนึ่งแล้วต้องใช้วิธีนั้นตลอดไป เว้นแต่ได้รับอนุมัติจากกรมสรรพากร · ยืนยันเพื่อใช้แหล่งนี้กับเอกสารนี้`,
+    citation: "references/common-vat-invoice.md §6 — คำสั่งกรมสรรพากรที่ ป.132/2548 ข้อ 5 (https://www.rd.go.th/28635.html)",
+    lawTh: "คำสั่งกรมสรรพากรที่ ป.132/2548 ข้อ 5",
+    tag: "V",
+    checkedAt: "2026-11-13",
+    ack: true,
+  },
+  FX_RATE_SOURCE_NOT_ACCEPTED: {
+    code: "FX_RATE_SOURCE_NOT_ACCEPTED",
+    titleTh: "แหล่งอัตราแลกเปลี่ยนนี้ถูกปิดในตารางค่ากฎหมายของร้าน",
+    messageTh: (p) => `แหล่งอัตรา ${s(p, "used")} ถูกตั้งเป็น "ไม่ใช้" ในตารางค่ากฎหมายของร้าน — ใบกำกับภาษีสกุลต่างประเทศต้องแสดงมูลค่าและภาษีเป็นบาทตามอัตราซื้อของธนาคารพาณิชย์หรืออัตราอ้างอิงของธนาคารแห่งประเทศไทย`,
+    citation: "references/common-vat-invoice.md §6 — คำสั่งกรมสรรพากรที่ ป.132/2548 ข้อ 5 (https://www.rd.go.th/28635.html)",
+    lawTh: "คำสั่งกรมสรรพากรที่ ป.132/2548 ข้อ 5",
+    tag: "V",
+    checkedAt: "2026-11-13",
+    ack: true,
+  },
+  FX_RATE_DATE_MISMATCH: {
+    code: "FX_RATE_DATE_MISMATCH",
+    titleTh: "วันที่ของอัตราแลกเปลี่ยนไม่ตรงวันที่เอกสาร",
+    messageTh: (p) => `อัตราลงวันที่ ${s(p, "rateDate")} แต่เอกสารลงวันที่ ${s(p, "docDate")} (ห่าง ${s(p, "days")} วัน) — อัตราที่ใช้ต้องเป็นอัตรา "ในแต่ละวัน" ของวันที่ทำรายการ · วันหยุดที่ไม่มีอัตราประกาศ ใช้อัตราวันทำการก่อนหน้าได้หรือไม่ยังไม่ยืนยัน`,
+    citation: "references/common-vat-invoice.md §6 — คำสั่งกรมสรรพากรที่ ป.132/2548 ข้อ 5 (https://www.rd.go.th/28635.html)",
+    lawTh: "คำสั่งกรมสรรพากรที่ ป.132/2548 ข้อ 5",
+    tag: "U",
+    checkedAt: "2026-11-13",
+    ack: false,
+  },
+  FX_TAX_BASE_MONTH_END: {
+    code: "FX_TAX_BASE_MONTH_END",
+    titleTh: "ฐานภาษีของรายการสกุลต่างประเทศใน ภ.พ.30",
+    messageTh: (p) => `เดือนนี้มีใบกำกับภาษีสกุลต่างประเทศ ${s(p, "count")} ใบ — ฐานภาษีคือเงินบาทที่ขายได้จริงในเดือนนั้น ถ้าไม่ได้ขายเงินตราต่างประเทศ ให้ใช้อัตราถัวเฉลี่ยรับซื้อ ณ วันทำการสุดท้ายของเดือน ซึ่งอาจต่างจากยอดบาทบนใบกำกับ · ระบบไม่ปรับยอดให้เอง`,
+    citation: "references/common-vat-invoice.md §6 — ประมวลรัษฎากร ม.79/4(1)",
+    lawTh: "ประมวลรัษฎากร มาตรา 79/4(1)",
+    tag: "V",
+    checkedAt: "2026-11-13",
+    ack: false,
+  },
+  FX_UNREALISED_NOT_POSTED: {
+    code: "FX_UNREALISED_NOT_POSTED",
+    titleTh: "มีลูกหนี้/เจ้าหนี้สกุลต่างประเทศค้าง ณ วันสิ้นงวด",
+    messageTh: (p) => `ยอดค้างสกุลต่างประเทศ ${s(p, "count")} รายการ — ณ วันสิ้นรอบ รายการที่เป็นตัวเงินต้องแปลงค่าด้วยอัตราปิด ผลต่าง ${s(p, "diff")} บาทเข้ากำไรขาดทุน · ระบบไม่ลงให้เอง กดบันทึกรายการปรับปรุงจากรายงานนี้เมื่อตรวจแล้ว · ภาษีเงินได้: เลือกวิธีแล้วใช้ตลอดไป`,
+    citation: "references/domain-accounting-books.md §ข — NPAEs บทที่ 21 ย่อหน้า 21.8 21.11 · ประมวลรัษฎากร ม.65 ทวิ (5)",
+    lawTh: "มาตรฐานการรายงานทางการเงินสำหรับกิจการที่ไม่มีส่วนได้เสียสาธารณะ (NPAEs) ย่อหน้า 21.8 และ 21.11 · ประมวลรัษฎากร มาตรา 65 ทวิ (5)",
+    tag: "V",
+    checkedAt: "2026-11-13",
+    ack: false,
+  },
+  // ── ACC T6.11 (เลน 2) ▸ ใบรับสินค้า ──
+  GR_INPUT_VAT_FROM_VENDOR_INVOICE: {
+    code: "GR_INPUT_VAT_FROM_VENDOR_INVOICE",
+    titleTh: "ใบรับสินค้าไม่ใช่เอกสารภาษี",
+    messageTh: () => "ใบรับสินค้าบันทึกจำนวนที่รับเข้าคลังเท่านั้น — ภาษีซื้อใช้ได้จากใบกำกับภาษีของผู้ขายในเดือนของใบกำกับ (ใช้ช้าได้ไม่เกิน 6 เดือน) บันทึกผ่านใบซื้อ/ใบกำกับภาษีซื้อตามเดิม",
+    citation: "references/common-vat-invoice.md §17 — ประมวลรัษฎากร ม.82/3 ม.82/5 · ประกาศอธิบดีฯ เกี่ยวกับภาษีมูลค่าเพิ่ม (ฉบับที่ 4) ข้อ 2",
+    lawTh: "ประมวลรัษฎากร มาตรา 82/3 และ 82/5 · ประกาศอธิบดีฯ เกี่ยวกับภาษีมูลค่าเพิ่ม (ฉบับที่ 4) ข้อ 2",
+    tag: "V",
+    checkedAt: "2026-11-13",
+    ack: false,
+  },
+  GR_OVER_RECEIPT: {
+    code: "GR_OVER_RECEIPT",
+    titleTh: "รับสินค้าเกินใบสั่งซื้อ",
+    messageTh: (p) => `${s(p, "item")}: สั่ง ${s(p, "ordered")} รับรวม ${s(p, "received")} (เกิน ${s(p, "over")}) — เกินค่าเผื่อที่ร้านตั้ง ${s(p, "tolerance")}% · ตรวจกับผู้ขายก่อนรับ`,
+    citation: "กติกาที่ร้านตั้งเอง (ค่าเผื่อรับเกิน)",
+    lawTh: "กติกาที่ร้านตั้งเอง",
+    tag: "SHOP",
+    checkedAt: "2026-11-13",
+    ack: true,
+  },
+  GR_UNDER_RECEIPT: {
+    code: "GR_UNDER_RECEIPT",
+    titleTh: "ใบสั่งซื้อยังรับสินค้าไม่ครบ",
+    messageTh: (p) => `ใบสั่งซื้อ ${s(p, "po")} ยังค้างรับ ${s(p, "lines")} รายการ — บันทึกซื้อเฉพาะที่รับจริง หรือรับส่วนที่เหลือก่อน`,
+    citation: "กติกาที่ร้านตั้งเอง (ใบรับสินค้า)",
+    lawTh: "กติกาที่ร้านตั้งเอง",
+    tag: "SHOP",
+    checkedAt: "2026-11-13",
+    ack: false,
+  },
+  THREE_WAY_QTY_MISMATCH: {
+    code: "THREE_WAY_QTY_MISMATCH",
+    titleTh: "จำนวนในใบแจ้งหนี้ผู้ขายไม่ตรงที่รับ",
+    messageTh: (p) => `${s(p, "item")}: ใบแจ้งหนี้ ${s(p, "invoiced")} · รับจริง ${s(p, "received")} · สั่ง ${s(p, "ordered")} — ตรวจกับผู้ขายก่อนบันทึก`,
+    citation: "กติกาที่ร้านตั้งเอง (จับคู่ 3 ทาง)",
+    lawTh: "กติกาที่ร้านตั้งเอง",
+    tag: "SHOP",
+    checkedAt: "2026-11-13",
+    ack: true,
+  },
+  THREE_WAY_PRICE_MISMATCH: {
+    code: "THREE_WAY_PRICE_MISMATCH",
+    titleTh: "ราคาในใบแจ้งหนี้ผู้ขายต่างจากใบสั่งซื้อ",
+    messageTh: (p) => `${s(p, "item")}: ราคาใบแจ้งหนี้ ${s(p, "invoiced")} บาท · ใบสั่งซื้อ ${s(p, "ordered")} บาท (ต่าง ${s(p, "pct")}% · ค่าเผื่อ ${s(p, "tolerance")}%) — ผลต่างค้างในบัญชีสินค้ารับแล้วรอใบแจ้งหนี้จนกว่าจะตรวจ`,
+    citation: "กติกาที่ร้านตั้งเอง (ค่าเผื่อราคา)",
+    lawTh: "กติกาที่ร้านตั้งเอง",
+    tag: "SHOP",
+    checkedAt: "2026-11-13",
+    ack: true,
+  },
+  // ── ACC T6.6 (เลน 2) ▸ ใบพิมพ์ภาษาอังกฤษ ──
+  PRINT_EN_NOT_FROZEN: {
+    code: "PRINT_EN_NOT_FROZEN",
+    titleTh: "ใบนี้ออกก่อนมีข้อมูลผู้ขายภาษาอังกฤษที่ตรึงไว้",
+    messageTh: () => "ใบที่ออกแล้วต้องพิมพ์เนื้อหาเดียวกับที่ออกไปจริง — ใบนี้ตรึงชื่อ/ที่อยู่ผู้ขายไว้เป็นภาษาไทยเท่านั้น ใบพิมพ์ภาษาอังกฤษจึงแสดงชื่อ/ที่อยู่ภาษาไทยที่ตรึงไว้",
+    citation: "references/domain-accounting-books.md §ก2 — ประกาศกรมทะเบียนการค้า เรื่อง กำหนดรายการในเอกสารประกอบการลงบัญชี พ.ศ. 2544 ข้อ 12",
+    lawTh: "ประกาศกรมทะเบียนการค้า เรื่อง กำหนดรายการในเอกสารประกอบการลงบัญชี พ.ศ. 2544",
     tag: "V",
     checkedAt: "2026-11-13",
     ack: false,

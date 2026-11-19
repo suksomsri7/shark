@@ -194,6 +194,8 @@ export const LIST_TABS: Partial<Record<AccountDocType, DocListTabDef[]>> = {
   GOODS_ISSUE_RETURN: [all, draft, awaitingApproval, { key: "approved", label: "อนุมัติแล้ว", filter: { status: "ISSUED" } }, cancelled],
   // WO 4.3 §8.4 — ใบปรับต้นทุนสินค้า (CA): ชุดแท็บเดียวกับใบเบิก
   COST_ADJUSTMENT: [all, draft, { key: "approved", label: "อนุมัติแล้ว", filter: { status: "ISSUED" } }, cancelled],
+  // ACC T6.11 (เลน 2) — ใบรับสินค้า: ร่าง → รับแล้ว (RECEIVED) → ยกเลิก
+  GOODS_RECEIPT: [all, draft, { key: "received", label: "รับแล้ว", filter: { status: "RECEIVED" } }, cancelled],
 };
 
 /** คืน filter (status/excludeOverdue) ของแท็บ key ที่ระบุ — ไม่พบ = fallback "ทั้งหมด" (ไม่ throw กันหน้าแตก) */

@@ -39,6 +39,20 @@ import {
 
 const EDIT = "account.settings.manage";
 
+// ── ACC T6.5 · T6.7 (เลน 2) ◂
+export const FX_RATE_SOURCES = ["BANK_BUY", "BOT_REF"] as const;
+export const DIMENSION_ROW_SCHEMA = z.object({ code: z.string().trim().min(1).max(20).regex(/^[A-Za-z0-9._-]+$/, "รหัสใช้ได้เฉพาะ A-Z 0-9 . _ -"), name: z.string().trim().min(1).max(120), active: z.boolean().default(true) }).strict();
+export type DimensionRow = z.infer<typeof DIMENSION_ROW_SCHEMA>;
+export const APPROVAL_STEP_SCHEMA = z.object({ roleKey: z.string().max(40).optional(), userId: z.string().max(40).optional() }).strict().refine((x) => !!x.roleKey || !!x.userId, "ขั้นอนุมัติต้องระบุบทบาทหรือผู้ใช้");
+export const APPROVAL_RULE_SCHEMA = z.object({
+  id: z.string().trim().min(1).max(40),
+  docTypes: z.array(z.string().max(40)).min(1).max(30),
+  minSatang: z.number().int().min(0),
+  steps: z.array(APPROVAL_STEP_SCHEMA).min(1).max(5),
+  allowSelf: z.boolean().default(false),
+}).strict();
+export type ApprovalRule = z.infer<typeof APPROVAL_RULE_SCHEMA>;
+
 /** ACC T1.3 ▸ ภ.พ.30: ภาษีที่ชำระเกิน → ยกไปเดือนถัดไป / ขอคืน (ม.84 · skill common-vat-invoice §19) ◂ */
 export const PP30_EXCESS_CHOICES = ["CARRY_FORWARD", "REFUND"] as const;
 export type Pp30ExcessChoice = (typeof PP30_EXCESS_CHOICES)[number];
@@ -350,9 +364,72 @@ const DEFS: SettingDef[] = [
     defaults: { _fallback: "UNDECLARED" },
     chain: CHAIN, editPermission: EDIT,
   },
+  // ── ACC T6.5 · T6.7 · T6.11 (เลน 2) ◂
+  {
+    // skill common-vat-invoice §6 [V]: ป.132/2548 ข้อ 5 — อัตราซื้อธนาคารพาณิชย์ในแต่ละวัน หรืออัตราอ้างอิง ธปท. · ใช้วิธีหนึ่งแล้วใช้ตลอดไป · skill ไม่กำหนดค่าเริ่ม ⇒ BOT_REF (ตรวจย้อนได้สาธารณะ)
+    key: "account.fx.rateSource", domain: "account", group: "fx", type: "enum", labelTh: "แหล่งอัตราแลกเปลี่ยนของใบกำกับภาษีสกุลต่างประเทศ",
+    helpTh: "ใช้วิธีเดียวตลอด (เปลี่ยนต้องได้รับอนุมัติจากกรมสรรพากร) — เอกสารที่ใช้แหล่งอื่นจะมีคำเตือนให้ยืนยัน",
+    schema: z.enum(FX_RATE_SOURCES),
+    enumLabelsTh: { BANK_BUY: "อัตราซื้อของธนาคารพาณิชย์ในแต่ละวัน", BOT_REF: "อัตราอ้างอิงประจำวันของธนาคารแห่งประเทศไทย" },
+    defaults: { _fallback: "BOT_REF" },
+    chain: CHAIN, editPermission: EDIT,
+  },
+  {
+    key: "account.fx.bankName", domain: "account", group: "fx", type: "text", labelTh: "ธนาคารที่ใช้อัตราซื้อ",
+    helpTh: "ใช้เมื่อเลือกอัตราซื้อของธนาคารพาณิชย์ — พิมพ์บนใบกำกับภาษีเป็นแหล่งอัตรา",
+    schema: z.string().max(80),
+    defaults: { _fallback: "" },
+    chain: CHAIN, editPermission: EDIT,
+  },
+  {
+    // กติกาภายในของร้าน (skill ไม่กล่าวถึง) — ค่าเริ่มปิด · ไม่ใช่ด่านกฎหมาย
+    key: "account.approval.enabled", domain: "account", group: "approval", type: "bool", labelTh: "ใช้สายอนุมัติหลายขั้น",
+    helpTh: "เปิดแล้ว เอกสารที่ตรงกฎ (ชนิด + วงเงิน) ต้องผ่านผู้อนุมัติครบทุกขั้นก่อนออกเอกสาร/อนุมัติใบสั่งซื้อ",
+    schema: z.boolean(),
+    defaults: { _fallback: false },
+    chain: CHAIN, editPermission: EDIT,
+  },
+  {
+    key: "account.approval.rules", domain: "account", group: "approval", type: "table", labelTh: "กฎสายอนุมัติ",
+    helpTh: "ต่อชนิดเอกสาร: ยอดตั้งแต่ (บาท) → ผู้อนุมัติทีละขั้น (บทบาทบัญชีหรือผู้ใช้) · ยอดเข้าหลายกฎ = ใช้กฎที่วงเงินสูงสุด",
+    schema: z.array(APPROVAL_RULE_SCHEMA).max(40),
+    defaults: { _fallback: [] },
+    chain: CHAIN, editPermission: EDIT,
+    tableTh: { item: { kind: "object", labelTh: "กฎ", fields: { id: { kind: "text", labelTh: "รหัสกฎ" }, minSatang: { kind: "text", labelTh: "ยอดตั้งแต่ (สตางค์)" } } }, emptyTh: "ยังไม่มีกฎ" },
+  },
+  {
+    key: "account.dimensions.projects", domain: "account", group: "dimensions", type: "table", labelTh: "โครงการ",
+    helpTh: "รหัสโครงการที่เลือกได้บนเอกสาร/บรรทัด — ลงบัญชีแล้วรายงานกำไรขาดทุนแยกตามโครงการได้",
+    schema: z.array(DIMENSION_ROW_SCHEMA).max(200),
+    defaults: { _fallback: [] },
+    chain: CHAIN, editPermission: EDIT,
+    tableTh: { item: { kind: "object", labelTh: "โครงการ", fields: { code: { kind: "text", labelTh: "รหัส" }, name: { kind: "text", labelTh: "ชื่อ" } } }, emptyTh: "ยังไม่มีโครงการ" },
+  },
+  {
+    key: "account.dimensions.costCentres", domain: "account", group: "dimensions", type: "table", labelTh: "ศูนย์ต้นทุน",
+    helpTh: "รหัสศูนย์ต้นทุน/แผนกที่เลือกได้บนเอกสาร/บรรทัด — รายงานกำไรขาดทุนแยกตามศูนย์ต้นทุนได้",
+    schema: z.array(DIMENSION_ROW_SCHEMA).max(200),
+    defaults: { _fallback: [] },
+    chain: CHAIN, editPermission: EDIT,
+    tableTh: { item: { kind: "object", labelTh: "ศูนย์ต้นทุน", fields: { code: { kind: "text", labelTh: "รหัส" }, name: { kind: "text", labelTh: "ชื่อ" } } }, emptyTh: "ยังไม่มีศูนย์ต้นทุน" },
+  },
+  {
+    key: "account.gr.overReceiptTolerancePct", domain: "account", group: "gr", type: "int", labelTh: "รับสินค้าเกินใบสั่งซื้อได้ (%) โดยไม่เตือน",
+    helpTh: "0 = เตือนทุกครั้งที่รับเกินจำนวนที่สั่ง",
+    schema: z.number().int().min(0).max(100),
+    defaults: { _fallback: 0 },
+    chain: CHAIN, editPermission: EDIT,
+  },
+  {
+    key: "account.gr.priceTolerancePct", domain: "account", group: "gr", type: "int", labelTh: "ราคาในใบแจ้งหนี้ผู้ขายต่างจากใบสั่งซื้อได้ (%) โดยไม่เตือน",
+    helpTh: "ใช้ตอนจับคู่ 3 ทาง (ใบสั่งซื้อ · ใบรับสินค้า · ใบแจ้งหนี้ผู้ขาย) — 0 = เตือนทุกครั้งที่ราคาต่าง",
+    schema: z.number().int().min(0).max(100),
+    defaults: { _fallback: 0 },
+    chain: CHAIN, editPermission: EDIT,
+  },
 ];
 
-defineSettings("account", DEFS, { groupLabelsTh: { entity: "ข้อมูลกิจการ", legal: "ตารางค่ากฎหมาย", report: "รายงาน", wht: "หัก ณ ที่จ่าย", pos: "เชื่อมจุดขาย", stock: "สินค้าคงเหลือ", etax: "e-Tax (ประทับเวลา)" } });
+defineSettings("account", DEFS, { groupLabelsTh: { entity: "ข้อมูลกิจการ", legal: "ตารางค่ากฎหมาย", report: "รายงาน", wht: "หัก ณ ที่จ่าย", pos: "เชื่อมจุดขาย", stock: "สินค้าคงเหลือ", etax: "e-Tax (ประทับเวลา)", fx: "สกุลเงินต่างประเทศ", approval: "สายอนุมัติ", dimensions: "โครงการ/ศูนย์ต้นทุน", gr: "รับสินค้า" } });
 
 export const ACCOUNT_SETTING_KEYS = {
   entityKind: "account.entity.kind",
@@ -377,4 +454,12 @@ export const ACCOUNT_SETTING_KEYS = {
   etaxTsCcAddress: "account.etax.tsCcAddress",
   etaxTsSubjectDateFormat: "account.etax.tsSubjectDateFormat",
   etaxTsEligibility: "account.etax.tsEligibility",
+  fxRateSource: "account.fx.rateSource", // ACC T6.5 ◂
+  fxBankName: "account.fx.bankName",
+  approvalEnabled: "account.approval.enabled", // ACC T6.7 ◂
+  approvalRules: "account.approval.rules",
+  projects: "account.dimensions.projects",
+  costCentres: "account.dimensions.costCentres",
+  grOverTolerancePct: "account.gr.overReceiptTolerancePct", // ACC T6.11 ◂
+  grPriceTolerancePct: "account.gr.priceTolerancePct",
 } as const;

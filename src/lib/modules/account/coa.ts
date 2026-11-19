@@ -50,7 +50,8 @@ const CHART: [string, AccountLedgerType, string, string][] = [
   ["2100", "LIABILITY", "เจ้าหนี้การค้า", "Accounts Payable"],
   ["2110", "LIABILITY", "เงินมัดจำรับ/เงินรับล่วงหน้า", "Deposits Received / Unearned"],
   ["2130", "LIABILITY", "ภาษีหัก ณ ที่จ่ายค้างนำส่ง", "Withholding Tax Payable"],
-  ["2120", "LIABILITY", "เงินรับแทนบุคคลอื่น (เก็บแทน)", "Amounts Collected on Behalf of Others"], // ACC T1.8 — เก็บแทนนอกฐาน VAT (VAT §3)
+  ["2120", "LIABILITY", "เงินรับแทนบุคคลอื่น (เก็บแทน)", "Amounts Collected on Behalf of Others"],
+  ["2150", "LIABILITY", "สินค้ารับแล้วรอใบแจ้งหนี้", "Goods Received Not Invoiced"], // ACC T6.11 — ใบรับสินค้า (GR) Dr 1200 / Cr 2150 · ใบซื้อจาก GR Dr 2150 // ACC T1.8 — เก็บแทนนอกฐาน VAT (VAT §3)
   ["2200", "LIABILITY", "ภาษีขาย", "Output VAT"],
   ["2205", "LIABILITY", "ภาษีขายรอออกใบกำกับ", "Output VAT (Pending Invoice)"], // QC5-A2
   ["2210", "LIABILITY", "ภาษีขายยังไม่ถึงกำหนด (บริการรอรับเงิน)", "Output VAT (Undue)"],
@@ -68,6 +69,7 @@ const CHART: [string, AccountLedgerType, string, string][] = [
   ["4910", "INCOME", "ดอกเบี้ยรับ", "Interest Income"], // V2 (WO 5.3): ดอกเบี้ยเงินฝากจากแถว statement
   ["4040", "INCOME", "รายได้ทิป", "Tip Revenue"], // ACC T4.7 — ทิปที่ร้านเลือกลงเป็นรายได้ (คิด VAT)
   ["4920", "INCOME", "เงินเกินจากการนับเงินสด", "Cash Over"], // ACC T4.7 — ผลต่างปิดกะ (domain-shark-accounting-cases §1.9)
+  ["4950", "INCOME", "กำไรจากอัตราแลกเปลี่ยน", "Foreign Exchange Gain"], // ACC T6.5 — NPAEs 21.11
   ["4930", "INCOME", "หนี้สูญได้รับคืน", "Bad Debts Recovered"], // ACC T5c (เลน 2): เงินที่ได้รับจากหนี้ที่ตัดเป็นหนี้สูญไปแล้ว = รายได้ (merge T4+T5: 4920 = เงินเกินของเลน 1 ⇒ ย้ายมา 4930)
   // 5000-5999 ต้นทุน
   ["5000", "COGS", "ซื้อสินค้า/ต้นทุนขาย", "Purchases / COGS"],
@@ -103,6 +105,7 @@ const CHART: [string, AccountLedgerType, string, string][] = [
   ["6980", "EXPENSE", "เงินบริจาค", "Donations"],
   ["6985", "EXPENSE", "ค่าปรับ เงินเพิ่ม และเบี้ยปรับ", "Fines, Surcharges and Penalties"],
   ["6990", "EXPENSE", "ภาษีเงินได้นิติบุคคล", "Corporate Income Tax"],
+  ["6915", "EXPENSE", "ขาดทุนจากอัตราแลกเปลี่ยน", "Foreign Exchange Loss"], // ACC T6.5 — NPAEs 21.11
   // 9999 พักรายการ
   ["9999", "ASSET", "พักรายการ (Suspense)", "Suspense"],
 ];
@@ -158,6 +161,9 @@ const MAPPINGS: [string, string][] = [
   ["DOUBTFUL_EXPENSE", "6710"], // ACC T5.7
   ["BAD_DEBT_EXPENSE", "6720"], // ACC T5.7
   ["BAD_DEBT_RECOVERED", "4930"], // ACC T5c (เลน 2) · merge: 4920 = CASH_OVER
+  ["FX_GAIN", "4950"], // ACC T6.5 (เลน 2)
+  ["FX_LOSS", "6915"], // ACC T6.5 (เลน 2)
+  ["GOODS_RECEIVED_NOT_INVOICED", "2150"], // ACC T6.11 (เลน 2)
 ];
 
 /** ACC T1.4 — ธง `vatTreatment` ของบัญชีระบบที่เป็นหมวดภาษีซื้อต้องห้าม (common-vat-invoice.md §17 · checklist C2) */
@@ -264,6 +270,9 @@ export const MAPPING_KEY_LABEL: Record<string, string> = {
   DOUBTFUL_EXPENSE: "หนี้สงสัยจะสูญ (ตั้งค่าเผื่อ)",
   BAD_DEBT_EXPENSE: "หนี้สูญ",
   BAD_DEBT_RECOVERED: "หนี้สูญได้รับคืน",
+  FX_GAIN: "กำไรจากอัตราแลกเปลี่ยน",
+  FX_LOSS: "ขาดทุนจากอัตราแลกเปลี่ยน",
+  GOODS_RECEIVED_NOT_INVOICED: "สินค้ารับแล้วรอใบแจ้งหนี้",
 };
 
 /** ป้ายไทยของ mapping key — คีย์ "DOC:<docType>" (override ใบกำกับภาษีอัตโนมัติต่อชนิดเอกสาร) แปลด้วย docTypeLabel

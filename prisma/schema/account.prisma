@@ -29,6 +29,7 @@ enum AccountDocType {
   GOODS_ISSUE_RETURN // ใบส่งคืนเบิกสินค้า
   COST_ADJUSTMENT // ใบปรับต้นทุนสินค้า (CA — V2 WO 4.3 · SPEC §8.4)
   WHT_CERT // หนังสือรับรองหัก ณ ที่จ่าย (50 ทวิ)
+  GOODS_RECEIPT // ACC T6.11 — ใบรับสินค้า (GR) อ้างใบสั่งซื้อ · รับเข้าคลัง · ไม่ใช่เอกสารภาษี
 }
 
 enum AccountDocStatus {
@@ -222,6 +223,25 @@ model AccountDocument {
   discountFundedBy    String?
   /// ACC T5.11 (A7) — สถานประกอบการที่ออกเอกสาร (รหัส 5 หลัก · null = สำนักงานใหญ่ 00000)
   branchCode          String?
+  /// ACC T6.5 — สกุลเงินของเอกสาร (ISO 4217 · null/THB = บาท) · ยอดบาทเดิม (subTotal vatAmount grandTotal …) เป็นบาทเสมอ
+  currency            String?
+  /// ACC T6.5 — อัตราแลกเปลี่ยน (บาทต่อ 1 หน่วย) · วันที่ของอัตรา · แหล่ง BANK_BUY|BOT_REF (ป.132/2548 ข้อ 5) · ธนาคาร
+  fxRate              Decimal?              @db.Decimal(18, 6)
+  fxRateDate          DateTime?
+  fxRateSource        String?
+  fxRateBank          String?
+  /// ACC T6.5 — ยอดสกุลต่างประเทศ (หน่วยย่อย ×100) ไว้อ้างอิง/พิมพ์
+  fcSubTotal          Int?
+  fcDiscountAmount    Int?
+  fcVatAmount         Int?
+  fcGrandTotal        Int?
+  /// ACC T6.6 — แม่แบบ/ภาษาใบพิมพ์ของเอกสารนี้ (null = ตามชนิดเอกสาร/ทั้งสมุด)
+  printTemplate       String?
+  printLanguage       String?
+  /// ACC T6.7 — โครงการ / ศูนย์ต้นทุน (รหัสจากค่าตั้ง · บรรทัดว่างใช้ค่านี้)
+  projectCode         String?
+  costCentreCode      String?
+  approvals           AccountDocApproval[]
   /// ACC T2.7 — ประวัติการพิมพ์ (ต้นฉบับ/สำเนา/ใบแทน)
   prints        AccountDocumentPrint[]
   /// ACC T5.4 — e-Tax Invoice by Time Stamp: ความพยายามส่ง + ไฟล์ที่ส่ง/ไฟล์ประทับเวลา (เพิ่มอย่างเดียว)
@@ -292,6 +312,15 @@ model AccountDocumentLine {
   /// ACC T1.4 — สถานะภาษีซื้อของบรรทัด (null = ตามใบ) + รหัสเหตุเมื่อเคลมไม่ได้ (ตาราง INPUT_VAT_NONCLAIM_REASONS)
   inputVatStatus AccountInputVatStatus?
   inputVatReason String?
+  /// ACC T6.5 — ราคา/ส่วนลด/ยอดบรรทัดเป็นสกุลเงินของเอกสาร (หน่วยย่อย ×100)
+  fcUnitPrice    Int?
+  fcDiscount     Int?
+  fcAmount       Int?
+  /// ACC T6.7 — มิติของบรรทัด (null = ตามเอกสาร)
+  projectCode    String?
+  costCentreCode String?
+  /// ACC T6.11 — บรรทัดต้นทาง (GR → บรรทัด PO · ใบซื้อจาก GR → บรรทัด GR)
+  sourceLineId   String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -351,6 +380,11 @@ model AccountDocumentPayment {
   // nullable = แถวเดิม/ทางเรียกเดิมทั้งหมดไม่เปลี่ยนพฤติกรรม · ไม่ผูก relation จริง (อ่านย้อนผ่าน id พอ
   // และกันวงจร relation กับ AccountPaymentRequest ที่ชี้กลับมาที่ payment ด้วย paymentId)
   paymentRequestId     String?
+  /// ACC T6.5 — รับ/จ่ายสกุลต่างประเทศ: ยอดสกุลเงินของเอกสาร (×100) · อัตราวันรับ/จ่าย · กำไร(+)/ขาดทุน(−) ที่เกิดขึ้นจริง (สตางค์)
+  fcAmount             Int?
+  fxRate               Decimal?          @db.Decimal(18, 6)
+  fxRateDate           DateTime?
+  fxGainLoss           Int               @default(0)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -916,4 +950,24 @@ model AccountBadDebtRecovery {
   createdAt        DateTime          @default(now())
 
   @@index([tenantId, systemId, documentId])
+}
+
+/// ACC T6.7 — สายอนุมัติหลายขั้นของเอกสาร (append-only · สถานะคำนวณจากแถว)
+model AccountDocApproval {
+  id          String          @id @default(cuid())
+  tenantId    String
+  systemId    String
+  documentId  String
+  document    AccountDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  ruleId      String
+  step        Int
+  totalSteps  Int
+  action      String // SUBMIT | APPROVE | REJECT
+  amountSatang Int
+  actorId     String?
+  note        String?
+  createdAt   DateTime        @default(now())
+
+  @@index([documentId, createdAt])
+  @@index([systemId, action])
 }

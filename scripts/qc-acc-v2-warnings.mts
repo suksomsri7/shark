@@ -47,7 +47,9 @@ console.log("\nW1 ทะเบียนคำเตือน:");
   const defs = all.map((c) => W.LEGAL_WARNINGS[c]);
   chk("W1.1", "ทุกรหัสมีแถวในทะเบียน (code ตรงกุญแจ)", defs.every((d: Any, i: number) => d && d.code === all[i]), "ครบ", all.filter((c) => !W.LEGAL_WARNINGS[c]));
   chk("W1.2", "ทุกแถวมีมาตรา/แหล่ง (citation)", defs.every((d: Any) => typeof d.citation === "string" && d.citation.length >= 10), "มี", defs.filter((d: Any) => !d.citation).map((d: Any) => d.code));
-  chk("W1.3", "ทุกแถวมีป้าย V/V2/S/U", defs.every((d: Any) => ["V", "V2", "S", "U"].includes(d.tag)), "V/V2/S/U", defs.map((d: Any) => `${d.code}:${d.tag}`));
+  // ORACLE-EDIT (ACC T6.11 เลน 2): คำเตือนจับคู่ 3 ทาง/รับเกิน เป็น "กติกาที่ร้านตั้งเอง" ไม่ใช่ข้อกฎหมาย แต่ต้องผ่านทะเบียนกลาง + ด่านยืนยันเดียวกัน
+  //   ⇒ ป้าย SHOP ใช้ได้เฉพาะแถวที่ citation ขึ้นต้น "กติกาที่ร้านตั้งเอง" (แถวกฎหมายยังต้องเป็น V/V2/S/U เหมือนเดิม)
+  chk("W1.3", "ทุกแถวมีป้าย V/V2/S/U (SHOP เฉพาะกติกาของร้าน)", defs.every((d: Any) => ["V", "V2", "S", "U"].includes(d.tag) || (d.tag === "SHOP" && /^กติกาที่ร้านตั้งเอง/.test(d.citation))), "V/V2/S/U", defs.map((d: Any) => `${d.code}:${d.tag}`));
   chk("W1.4", "ทุกแถวมีวันที่ตรวจ YYYY-MM-DD", defs.every((d: Any) => /^\d{4}-\d{2}-\d{2}$/.test(d.checkedAt)), "มี", defs.filter((d: Any) => !/^\d{4}-\d{2}-\d{2}$/.test(d.checkedAt)).map((d: Any) => d.code));
   const built = all.map((c) => W.legalWarning(c, { shop: "2%", system: "3%", ymd: "2026-11-13", value: "7%", months: 6, default: 12 }));
   chk("W1.5", "คำเตือนที่สร้างแล้วมี code · messageTh · citation · tag · checkedAt · ack ครบ", built.every((w: Any) => w.code && w.messageTh && w.citation && w.tag && w.checkedAt && typeof w.ack === "boolean"), "ครบ", built[0]);
