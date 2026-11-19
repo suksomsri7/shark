@@ -799,13 +799,13 @@ export function RosterBoard({ board, systemId, basePath, labor }: Props) { // HR
               data-highlight={ruleOn === r.rule ? "1" : undefined}
               aria-pressed={ruleOn === r.rule}
               disabled={r.ok}
-              aria-describedby={r.ok ? `hr-roster-rule-v-${r.rule}` : undefined} /* HR VIS-5e · C ▸ B1: ปิดเพราะผ่านกฎ — เหตุผล = ค่า "✓ ผ่าน" ที่เห็นในแถว ◂ */
+              aria-describedby={r.ok ? `roster-rule-why-${r.rule}` : undefined} /* HR VIS-5e · C ▸ B1: ปิดเพราะผ่านกฎ — เหตุผล = ค่า "✓ ผ่าน" ที่เห็นในแถว ◂ */
               onClick={() => setRuleOn((x) => (x === r.rule ? null : r.rule))}
               className={`flex min-h-[44px] items-center gap-2.5 border-t border-[color:var(--color-line)] py-2.5 text-left text-sm first:border-t-0 ${r.ok ? "" : "text-[color:var(--color-danger)]"} ${ruleOn === r.rule ? "bg-[color:var(--color-surface-2)]" : ""}`}
             >
               <span>{r.rule === "OVERLAP" ? t("rule.OVERLAP") : t(`rule.${r.rule}`, { n: r.limit ?? 0 })}</span>
               <span className="flex-1" />
-              <span id={`hr-roster-rule-v-${r.rule}`} className="font-bold">{value}</span>{/* HR VIS-5e · C ◂ */}
+              <span id={`roster-rule-why-${r.rule}`} className="font-bold">{value}</span>{/* HR VIS-5e · C ◂ */}
             </button>
           );
         })}

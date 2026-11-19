@@ -149,7 +149,7 @@ export function SelfEmpty() {
     <div data-testid="hr-self-empty" className="card py-8 text-center">
       <p className="text-sm font-semibold">{t("emptyTitle")}</p>
       <p className={`mt-2 text-sm ${MUTED}`}>{t("empty")}</p>
-      <Link href="/app" data-testid="hr-self-empty-home" className="btn btn-ghost mt-4 min-h-11 text-sm">{t("backHome")}</Link>{/* HR VIS-5e · C ▸ O13: บัญชีที่ยังไม่ผูกมีทางกลับ ◂ */}
+      <Link href="/app" data-testid="hr-me-empty-home" className="btn btn-ghost mt-4 min-h-11 text-sm">{t("backHome")}</Link>{/* HR VIS-5e · C ▸ O13: บัญชีที่ยังไม่ผูกมีทางกลับ ◂ */}
     </div>
   );
 }
