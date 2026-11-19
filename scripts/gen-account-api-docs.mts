@@ -510,6 +510,25 @@ function aiAgentSection(ops: ApiOp[]): string[] {
   ];
 }
 
+/** ACC T6.12 ▸ ตัวต่อ MCP (test id "T6.12-MCP" · ข้อสอบ qc-account-api-mcp) ◂ */
+function mcpSection(ops: ApiOp[]): string[] {
+  const withTool = ops.filter((o) => o.tool);
+  return [
+    "## MCP connector",
+    "",
+    `Model Context Protocol server over the same registry: \`POST ${BASE_URL}/mcp\`. Revision followed: **2025-06-18** (the protocol version of the MCP SDK bundled with the app), streamable HTTP transport without sessions: every request is one JSON-RPC 2.0 message answered with \`application/json\` (no SSE stream, no \`Mcp-Session-Id\`); notifications and responses from the client get \`202 Accepted\`; \`GET\` and \`DELETE\` answer 405; JSON-RPC batches are rejected (removed in 2025-06-18); an unsupported \`MCP-Protocol-Version\` header answers 400. \`initialize\` negotiates the version (2025-06-18, 2025-03-26 or 2024-11-05; anything else gets 2025-06-18).`,
+    "",
+    "Authentication, book selection, scopes and rate limits are the REST ones: `Authorization: Bearer <API key>`, `X-Shark-System` for keys not bound to a book, one call of `tools/call` counts once in the read/write/report bucket of its operation. In addition the shop owner must switch the key on for MCP (Settings > Connections > External apps/API); a key that is not switched on answers 403 `mcp_not_enabled`.",
+    "",
+    `Methods: \`initialize\`, \`ping\`, \`tools/list\`, \`tools/call\`. \`tools/list\` returns the tools of this registry that the key's scopes allow (up to ${withTool.length} tools) with \`inputSchema\` = the operation's input schema and \`annotations.readOnlyHint\`. Read tools run at once. **Write and danger tools only create a proposal** that a person in the shop confirms inside SHARK, with the same assistant safety fence (asker's permission, per-role amount limit, two-step confirmation for irreversible work, legal warnings acknowledged only by the person). An \`acknowledge\` field sent by the client is dropped. The audit log and the change report show "via external assistant <key name>". Not implemented: resources, prompts, sampling, elicitation, server-initiated messages, sessions, OAuth (API keys only).`,
+    "",
+    "```json",
+    JSON.stringify({ mcpServers: { "shark-account": { type: "http", url: `${BASE_URL}/mcp`, headers: { Authorization: "Bearer <API key>", "X-Shark-System": "<book id>" } } } }, null, 2),
+    "```",
+    "",
+  ];
+}
+
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
@@ -751,6 +770,7 @@ export function renderDocs(ops: ApiOp[] = ACCOUNT_OPS): string {
 
   // ── AI agents (ทางเดิน /api/v1/ai/*) ────────────────────────────────
   push(...aiAgentSection(ops));
+  push(...mcpSection(ops)); // ACC T6.12 ◂
 
   // ── Webhooks ────────────────────────────────────────────────────────
   push(...webhookSection());

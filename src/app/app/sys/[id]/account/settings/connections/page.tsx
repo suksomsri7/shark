@@ -12,10 +12,13 @@ import {
   disconnectAction,
   revokeApiKeyAction,
   rotateApiKeyAction,
+  setKeyMcpAction,
   setLinkOptionAction,
   testWebhookAction,
   updateWebhookAction,
 } from "@/lib/modules/account/connections-actions";
+import { pendingExternalProposals } from "@/lib/modules/account/mcp-pending"; // ACC T6.12 ◂
+import { McpCard } from "@/components/account-v2/McpCard"; // ACC T6.12 ◂
 import { listApiKeys } from "@/lib/api-keys/service";
 import { ACCOUNT_SCOPE_KEYS } from "@/lib/api-keys/scopes"; // CRM C5.5-fix8 r2 ◂
 import { listDeliveries, listEndpoints } from "@/lib/webhooks/service";
@@ -24,6 +27,7 @@ import { SettingsNav } from "@/components/account-v2/SettingsNav";
 import { ConnectionsPanel } from "@/components/account-v2/ConnectionsPanel";
 import { formatDateTh } from "@/lib/ui/date";
 import { prisma } from "@/lib/core/db";
+import { publicOrigin } from "@/lib/core/origin"; // ACC T6.12 ◂
 
 // หน้า "ตั้งค่า › การเชื่อมต่อ" (SPEC §9.5 · WO 8.3 · เฟรม g14)
 // หัวข้อย่อย `?s=` : shark (ระบบใน SHARK) · etax (🕓) · api (แอปภายนอก/API)
@@ -90,6 +94,13 @@ export default async function AccountConnectionsSettingsPage({
     otherSystemIds.length > 0
       ? await prisma.appSystem.findMany({ where: { id: { in: otherSystemIds } }, select: { id: true, name: true } })
       : [];
+  // ACC T6.12 ▸ การ์ด MCP (เฉพาะหัวข้อ api) — สถานะเปิด MCP ต่อคีย์ + ข้อเสนอจากผู้ช่วยภายนอกที่รอยืนยัน ◂
+  const mcpOn =
+    sub === "api" && keys.length
+      ? new Set((await prisma.apiKey.findMany({ where: { tenantId, id: { in: keys.map((k) => k.id) }, mcpEnabledAt: { not: null } }, select: { id: true } })).map((k) => k.id))
+      : new Set<string>();
+  const mcpPending = sub === "api" ? await pendingExternalProposals(tenantId, systemId) : [];
+  const origin = await publicOrigin().catch(() => "");
   const systemNameById = new Map<string, string>([[systemId, sys.name], ...otherSystems.map((x) => [x.id, x.name] as const)]);
 
   return (
@@ -142,6 +153,17 @@ export default async function AccountConnectionsSettingsPage({
       nav={<SettingsNav base={base} activeGroup="connections" activeSub={sub} />}
       mobileNav={<SettingsNav base={base} activeGroup="connections" activeSub={hasSub ? sub : ""} />}
       showMobileNavOnly={!hasSub}
+      mcpCard={
+        sub === "api" ? (
+          <McpCard
+            systemId={systemId}
+            endpoint={`${origin}/api/v1/account/mcp`}
+            keys={keys.filter((k) => k.systemId === systemId).map((k) => ({ id: k.id, name: k.name, prefix: k.prefix, revoked: !!k.revokedAt, enabled: mcpOn.has(k.id), scopesCount: k.scopes.length }))}
+            pending={mcpPending.map((p) => ({ id: p.id, summary: p.summary, keyName: p.keyName, createdAt: formatDateTh(p.createdAt), destructive: p.risk === "DESTRUCTIVE" }))}
+            setMcp={setKeyMcpAction}
+          />
+        ) : undefined
+      }
     />
   );
 }

@@ -67,6 +67,8 @@ export type ConnectionsPanelProps = {
   nav: React.ReactNode;
   mobileNav: React.ReactNode;
   showMobileNavOnly: boolean;
+  /** ACC T6.12 ▸ การ์ด "ผู้ช่วย AI ภายนอก (MCP)" ใต้หัวข้อแอปภายนอก/API — หน้าเซิร์ฟเวอร์สร้างมาให้ ◂ */
+  mcpCard?: React.ReactNode;
 };
 
 const helpCls = "text-xs text-[color:var(--color-muted)]";
@@ -80,7 +82,12 @@ export function ConnectionsPanel(p: ConnectionsPanelProps) {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const shared = { dirty, setDirty, pending, start, msg, setMsg };
   const body =
-    p.sub === "api" ? <ApiSection {...p} /> : p.sub === "etax" ? <EtaxSection /> : <SharkSection {...p} {...shared} />;
+    p.sub === "api" ? (
+      <>
+        <ApiSection {...p} />
+        {p.mcpCard}
+      </>
+    ) : p.sub === "etax" ? <EtaxSection /> : <SharkSection {...p} {...shared} />;
   const hasDirty = Object.keys(dirty).length > 0;
   const saveAll = () =>
     start(async () => {

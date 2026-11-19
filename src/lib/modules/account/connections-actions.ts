@@ -261,3 +261,23 @@ export async function testWebhookAction(fd: FormData): Promise<ConnResult> {
   revalidatePath(PATH(systemId));
   return n > 0 ? { ok: true } : { ok: false, reason: "ยังไม่มีปลายทางที่สมัครรับเหตุการณ์นี้ — เพิ่มปลายทางก่อน" };
 }
+
+/**
+ * ACC T6.12 ▸ เปิด/ปิดการใช้คีย์นี้กับผู้ช่วย AI ภายนอกทาง MCP (`ApiKey.mcpEnabledAt`)
+ *   ด่านเดียวกับการออกคีย์ (`api.key.create`) + คีย์ต้องเป็นคีย์ของบัญชี · ปิด = MCP ตอบ 403 (REST ใช้ได้ตามเดิม)
+ */
+export async function setKeyMcpAction(fd: FormData): Promise<ConnResult> {
+  const systemId = s(fd, "systemId");
+  const { auth, tenantId, userId } = await gate(systemId);
+  assertCan(mc(auth), { module: "api", action: "api.key.create" });
+  const id = s(fd, "id");
+  const on = s(fd, "enabled") === "1";
+  if (!id) return { ok: false, reason: "ไม่รู้ว่าจะตั้งค่าคีย์ไหน" };
+  if (!(await accountManagedKey(tenantId, id))) return { ok: false, reason: KEY_NOT_HERE };
+  const { tenantDb } = await import("@/lib/core/db");
+  const res = await tenantDb({ tenantId }).apiKey.updateMany({ where: { id, revokedAt: null }, data: { mcpEnabledAt: on ? new Date() : null } });
+  if (res.count !== 1) return { ok: false, reason: "คีย์นี้ถูกเพิกถอนแล้ว" };
+  await writeAudit({ tenantId, actorId: userId, action: "account.settings.manage", targetType: "ApiKey", targetId: id, after: { mcpEnabled: on } });
+  revalidatePath(PATH(systemId));
+  return { ok: true };
+}

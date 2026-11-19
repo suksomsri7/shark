@@ -196,7 +196,7 @@ export async function listAccountChanges(ctx: { tenantId: string; systemId: stri
           category === "legal" ? (codes.length ? `${codes.map((c) => (isLegalWarningCode(c) ? LEGAL_WARNINGS[c].titleTh : c)).join(" · ")}${str(after.op) ? ` (ตอน${labelOfAuditAction(str(after.op)!)})` : ""}` : null) : err ? `ไม่สำเร็จ: ${err}` : null,
           // ACC T7.6 ▸ งานที่เลขาเสนอแล้วคนกดยืนยัน — ผู้สั่ง + ผู้ยืนยัน (รายงานการแก้ไขตรวจย้อนได้ทุกรายการของเลขา) ◂
           after.actor === "ai-assistant" || after.via === "ai-proposal"
-            ? `ผ่านเลขา${str(after.askedBy) ? ` · ผู้สั่ง ${nameOf.get(str(after.askedBy)!) ?? "ผู้ใช้"}` : ""} · ยืนยันโดย ${(str(after.confirmedBy) ?? l.actorId) ? nameOf.get((str(after.confirmedBy) ?? l.actorId)!) ?? "ผู้ใช้" : "ไม่ทราบ"}`
+            ? `${str(after.externalKey) ? `ผ่านผู้ช่วยภายนอก ${str(after.externalKey)}` : "ผ่านเลขา"}${str(after.askedBy) ? ` · ผู้สั่ง ${nameOf.get(str(after.askedBy)!) ?? "ผู้ใช้"}` : ""} · ยืนยันโดย ${(str(after.confirmedBy) ?? l.actorId) ? nameOf.get((str(after.confirmedBy) ?? l.actorId)!) ?? "ผู้ใช้" : "ไม่ทราบ"}`
             : null,
         ),
       });
