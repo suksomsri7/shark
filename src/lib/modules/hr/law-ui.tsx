@@ -242,7 +242,7 @@ export async function LawTableView({ view }: { view: LawView }) {
                               <RawValues t={t} values={r.values} />
                             </td>
                           )}
-                          <td className={tdW}>{/* HR VIS-5d ▸ ป้ายสถานะตัดบรรทัดได้ ไม่ดันตารางเกินการ์ด ◂ */}
+                          <td className={td}>{/* HR VIS-5d ▸ ป้ายสถานะไม่ตัดบรรทัด — ช่องวันมีผล/หัวคอลัมน์เป็นฝ่ายตัดบรรทัดแทน (ตารางอยู่ในการ์ด) ◂ */}
                             <StatusChip t={t} r={r} onDay={view.onDay} />
                           </td>
                         </tr>
