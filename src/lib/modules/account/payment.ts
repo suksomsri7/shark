@@ -57,6 +57,8 @@ export type PaymentDraft = {
   /** ACC T3.6 ▸ WITHHOLD | PAY_ALWAYS | PAY_ONCE (ออกภาษีให้: whtAmountSatang = ภาษีที่ร้านออกแทน ไม่ตัดหนี้) ◂ */
   whtCondition?: string | null;
   ewhtRef?: string | null;
+  /** ACC T6.5 ▸ เอกสารสกุลต่างประเทศ: ยอดสกุลเอกสารที่ได้รับ/จ่าย (×100) + อัตราวันรับ/จ่าย — ระบบคิด amountSatang (ยอดหนี้ที่ตัด) + กำไร/ขาดทุนเอง ◂ */
+  fx?: { fcAmount: number; rate: string | number; rateDate?: string | null } | null;
 };
 
 export type RecordPaymentsResult =
@@ -227,6 +229,7 @@ function clean(d: PaymentDraft): PaymentDraft {
     whtChannel: d.whtChannel === "EWHT" ? "EWHT" : "NORMAL",
     whtCondition: d.whtCondition === "PAY_ALWAYS" || d.whtCondition === "PAY_ONCE" ? d.whtCondition : "WITHHOLD",
     ewhtRef: d.ewhtRef ? String(d.ewhtRef).trim().slice(0, 60) || null : null,
+    fx: d.fx && Number(d.fx.fcAmount) > 0 ? { fcAmount: Math.round(Number(d.fx.fcAmount)), rate: String(d.fx.rate ?? ""), rateDate: /^\d{4}-\d{2}-\d{2}$/.test(String(d.fx.rateDate ?? "")) ? d.fx.rateDate : null } : null,
     cheque:
       d.cheque && String(d.cheque.chequeNo ?? "").trim()
         ? {
@@ -271,8 +274,19 @@ export async function recordPayments(
   if (!PAYABLE_DOC_TYPES.includes(target.docType))
     return { ok: false, reason: "เอกสารชนิดนี้บันทึกรับ/จ่ายชำระไม่ได้" };
 
-  const rows = drafts.map(clean).filter((d) => d.amountSatang + d.whtAmountSatang > 0);
+  const rows = drafts.map(clean).filter((d) => d.amountSatang + d.whtAmountSatang > 0 || (d.fx?.fcAmount ?? 0) > 0);
   if (rows.length === 0) return { ok: false, reason: "กรุณากรอกจำนวนเงินอย่างน้อย 1 ครั้ง" };
+  // ACC T6.5 ▸ เอกสารสกุลต่างประเทศ: คิดยอดหนี้ที่ตัด (บาท) + กำไร/ขาดทุนจากอัตราแลกเปลี่ยนก่อนด่านอื่น — ครั้งละ 1 รายการ (ยอดคงค้างต่างประเทศคิดจากฐานข้อมูล) ◂
+  const fxOf: ({ fcAmount: number; fxRate: string; fxRateDate: Date; gainLoss: number } | null)[] = rows.map(() => null);
+  if (rows.some((r) => r.fx)) {
+    if (rows.length > 1) return { ok: false, reason: "รับ/จ่ายชำระเอกสารสกุลต่างประเทศได้ครั้งละ 1 รายการ" };
+    const r0 = rows[0]!;
+    const { fxPaymentPlan } = await import("./fx");
+    const plan = await fxPaymentPlan({ tenantId, systemId }, target.id, { fcAmount: r0.fx!.fcAmount, rate: r0.fx!.rate, whtAmountSatang: r0.whtAmountSatang });
+    if (!plan.ok) return { ok: false, reason: plan.reason };
+    r0.amountSatang = plan.amount;
+    fxOf[0] = { fcAmount: r0.fx!.fcAmount, fxRate: plan.fxRate, fxRateDate: dateOf(r0.fx!.rateDate ?? r0.paidAt), gainLoss: plan.gainLoss };
+  }
 
   // 🔴 idempotency ต้องมาก่อนด่านสถานะ — ยิงชุดเดิมซ้ำหลังเอกสารเป็น "ชำระแล้ว" ต้องคืนผลเดิม
   //    (ไม่ใช่เด้งว่า "รับชำระไม่ได้ในสถานะปัจจุบัน" ซึ่งทำให้ผู้ใช้ไม่รู้ว่าเงินเข้าไปแล้วหรือยัง)
@@ -371,6 +385,7 @@ export async function recordPayments(
         : null,
       // ACC T2.8 ▸ รับเงินผ่านใบเสร็จที่แปลงจากใบแจ้งหนี้ (ทาง ①) = ใบเสร็จมีอยู่แล้ว ⇒ ไม่ออกใบเสร็จอัตโนมัติซ้ำ ◂
       skipAutoReceipt: doc.id !== target.id && doc.docType === "RECEIPT",
+      fx: fxOf[i], // ACC T6.5 ◂
     };
     // CRM C5.4-C ▸ round 10 · มติ B (R9-4): รับ/จ่ายด้วยเช็ค = งวด + เช็ค + ผูก ในธุรกรรมเดียว (ไม่มีช่องให้ยกเลิกงวดแทรกก่อนผูก · เช็คล้ม = งวดไม่เกิด) ◂
     const res = r.cheque

@@ -219,6 +219,7 @@ export async function DocEditorPage({
           (defaultDaysFor(settings.doc, docType) ?? settings.defaultDueDays)
         : (contactRow?.creditTermDays || defaultDaysFor(settings.doc, docType) || settings.defaultDueDays);
   const lineSourceDoc = doc ?? refDoc ?? copy;
+  const fxEdit = !!doc?.currency; // ACC T6.5 ◂
   const lines: LineDraft[] = lineSourceDoc?.lines.length
     ? lineSourceDoc.lines.map((l) => {
         const { name, description } = unpackDescription(l.description);
@@ -232,8 +233,9 @@ export async function DocEditorPage({
           accountId: l.accountId,
           qty,
           unitName: l.unitName ?? "",
-          unitPriceSatang: l.unitPrice,
-          discount: { mode: "amount" as const, satang: qty > 0 ? Math.round(l.discount / qty) : l.discount, percentBp: 0 },
+          // ACC T6.5 ▸ ร่างสกุลต่างประเทศ: ฟอร์มแสดง/บันทึกราคาเป็นสกุลเอกสาร (บาทคิดใหม่จากอัตราหลังบันทึก) ◂
+          unitPriceSatang: fxEdit && l.fcUnitPrice != null ? l.fcUnitPrice : l.unitPrice,
+          discount: ((d) => ({ mode: "amount" as const, satang: qty > 0 ? Math.round(d / qty) : d, percentBp: 0 }))(fxEdit && l.fcDiscount != null ? l.fcDiscount : l.discount),
           vatRateBp: l.vatRateBp,
           whtIncomeType: l.whtIncomeType,
           whtRateBp: l.whtRateBp,
@@ -251,7 +253,7 @@ export async function DocEditorPage({
   }
 
   const lineBaseSum = lines.reduce((s, l) => s + Math.max(0, Math.round(l.qty * l.unitPriceSatang) - l.discount.satang * l.qty), 0);
-  const docDiscountAmount = head?.discountAmount ?? 0;
+  const docDiscountAmount = (fxEdit ? doc?.fcDiscountAmount : null) ?? head?.discountAmount ?? 0; // ACC T6.5 ◂
   const reasonSeed = unpackAdjustReason(doc?.adjustReason);
   const initial: DocDraftValue = {
     docNo: docNoPreview,
@@ -336,6 +338,12 @@ export async function DocEditorPage({
   //    (Fable QC ภาพจริง 3 ก.ย.: ซ้ำซ้อนกับ breadcrumb · g1 ไม่มีบรรทัดนี้)
   return (
     <div className="flex flex-col gap-3">
+      {fxEdit && doc && (
+        // ACC T6.5 ▸ บอกให้ชัดว่าราคาในฟอร์มเป็นสกุลเอกสาร (บาทคิดจากอัตราตอนบันทึก) ◂
+        <div className="rounded-md border border-sky-300 bg-sky-50 px-3 py-2 text-xs text-sky-900" data-testid="editor-fx-banner">
+          ราคาในฟอร์มนี้เป็นสกุล {doc.currency} · อัตรา 1 {doc.currency} = {doc.fxRate?.toString()} บาท — บันทึกแล้วระบบคิดเป็นบาท (ใบกำกับภาษีแสดงบาท) · เปลี่ยนสกุล/อัตราที่หน้าเอกสาร
+        </div>
+      )}
       <DocEditorV2
         systemId={systemId}
         docType={docType}

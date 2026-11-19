@@ -98,6 +98,7 @@ export const EXP_DOC_LABEL: Partial<Record<AccountDocType, string>> = {
   DEBIT_NOTE_RECEIVED: "รับใบเพิ่มหนี้",
   COMBINED_PAYMENT: "ใบรวมจ่าย",
   WHT_CERT: "หนังสือรับรองหัก ณ ที่จ่าย (50 ทวิ)",
+  GOODS_RECEIPT: "ใบรับสินค้า", // ACC T6.11 ◂
 };
 
 // ─────────────────── ทะเบียน route ฝั่งจ่าย (แหล่งเดียว · WO 1.2) ───────────────────
@@ -126,6 +127,8 @@ export const EXPENSE_LIST_TYPES: readonly ExpenseListTypeDef[] = [
   { docType: "DEBIT_NOTE_RECEIVED", route: "debit-note-received", label: "รับใบเพิ่มหนี้", prefix: "DNR" },
   // WO 1.7 — ใบรวมจ่าย (ฟอร์มพิเศษ §5.2 K: เลือกผู้ขาย → ติ๊กบิลค้างจ่าย → จ่ายครั้งเดียวกระจายให้ใบลูก)
   { docType: "COMBINED_PAYMENT", route: "combined-payment", label: "ใบรวมจ่าย", prefix: "CP" },
+  // ACC T6.11 — ใบรับสินค้า (สร้างจากใบสั่งซื้อที่อนุมัติแล้วเท่านั้น)
+  { docType: "GOODS_RECEIPT", route: "goods-receipt", label: "ใบรับสินค้า", prefix: "GR" },
 ];
 
 /** docType → route (ตัวเดียวกับ EXPENSE_LIST_TYPES · ห้ามพิมพ์แมปซ้ำที่อื่น) */
@@ -1048,6 +1051,14 @@ export async function updateExpenseDoc(
         },
       });
     });
+    // ACC T6.5 ▸ ร่างสกุลต่างประเทศ: คิดบาทใหม่จากราคาที่เพิ่งบันทึก (สกุลเอกสาร) ◂
+    {
+      const cur = await prisma.accountDocument.findFirst({ where: { id, tenantId, systemId }, select: { currency: true } });
+      if (cur?.currency) {
+        const r = await (await import("./fx")).applyDocFx({ tenantId, systemId }, id, "keep", prisma, { freshDiscount: input.discountAmount !== undefined });
+        if (!r.ok) return { ok: false, reason: r.reason };
+      }
+    }
     return { ok: true };
   } catch (e) {
     return { ok: false, reason: safeReason(e, "แก้ไขไม่สำเร็จ") };
@@ -1119,7 +1130,9 @@ export async function issueExpenseDoc(
         doc.lines.map((l) => ({ ...l, accountTreatment: l.accountId ? treat.get(l.accountId) : null })),
         doc.contact ? { name: doc.contact.name, taxId: doc.contact.taxId } : null,
       );
-      await legalGateInTx(tx, tenantId, issueLegalWarnings(doc, null).concat(ivWarnings), opts.ack, { op: "account.doc.issue", targetType: "AccountDocument", targetId: id });
+      await (await import("./approval-chain")).assertApprovalCompleteInTx(tx, { tenantId, systemId }, doc); // ACC T6.7 ◂
+      const threeWay = await (await import("./goods-receipt")).threeWayWarnings({ tenantId, systemId }, doc, tx); // ACC T6.11 ▸ จับคู่ PO–GR–ใบแจ้งหนี้ (คำเตือน) ◂
+      await legalGateInTx(tx, tenantId, issueLegalWarnings(doc, null).concat(ivWarnings).concat(threeWay), opts.ack, { op: "account.doc.issue", targetType: "AccountDocument", targetId: id });
       if (doc.docType === "CREDIT_NOTE_RECEIVED" || doc.docType === "DEBIT_NOTE_RECEIVED") {
         if (doc.docType === "CREDIT_NOTE_RECEIVED" && doc.sourceDocId) {
           const cap = await creditAvailableExpense(tx, systemId, doc.sourceDocId, id);
@@ -1387,6 +1400,8 @@ export async function markAssetReceived(
 
 // ─────────────────── บันทึกจ่ายชำระ (+ WHT + 50 ทวิ) ───────────────────
 export type RecordVendorPaymentInput = {
+  /** ACC T6.5 ▸ รับ/จ่ายสกุลต่างประเทศ (คิดโดย fx.fxPaymentPlan · `amount` = ยอดหนี้ที่ตัดเป็นบาท) ◂ */
+  fx?: { fcAmount: number; fxRate: string; fxRateDate: Date; gainLoss: number } | null;
   paidAt?: Date;
   channel?: AccountPayChannel;
   financeAccountId?: string | null;
@@ -1491,6 +1506,7 @@ export async function recordVendorPaymentInTx(
           whtRateBp: input.whtRateBp ?? null,
           ...(whtBase !== null ? whtPaymentColumns(input.whtIncomeType ?? null, { ...input.wht, borneSatang: borne }, whtBase) : {}),
           feeAmount: Math.max(0, input.feeAmount ?? 0),
+          ...(input.fx ? { fcAmount: input.fx.fcAmount, fxRate: input.fx.fxRate, fxRateDate: input.fx.fxRateDate, fxGainLoss: input.fx.gainLoss } : {}), // ACC T6.5 ◂
           note: input.note ?? null,
           createdById: input.createdById ?? null,
           idempotencyKey: input.idempotencyKey ?? null,
@@ -1827,6 +1843,12 @@ export async function approvePurchaseOrder(
   if (doc.status !== "AWAITING_APPROVAL") return { ok: false, reason: "สถานะไม่ถูกต้อง (ต้องรออนุมัติ)" };
   if (opts?.maxSatang !== undefined && doc.grandTotal > opts.maxSatang)
     return { ok: false, reason: `เกินวงเงินอนุมัติ (จำกัด ฿${(opts.maxSatang / 100).toLocaleString("th-TH")})` };
+  // ACC T6.7 ▸ สายอนุมัติหลายขั้นของร้าน (เปิดอยู่ + มีกฎตรง) — ต้องครบทุกขั้นก่อน (ขั้นสุดท้ายของสายเรียกฟังก์ชันนี้เอง) ◂
+  {
+    const { chainState, chainPendingText } = await import("./approval-chain");
+    const st = await chainState({ tenantId, systemId }, doc);
+    if (st.required && !st.complete) return { ok: false, reason: chainPendingText(st) };
+  }
   // 🔴 WO 9.2 ข้อ 14 — เปลี่ยนสถานะแบบมีเงื่อนไขในคำสั่งเดียว (ไม่ใช่ read-then-write)
   //    กดอนุมัติรัว/2 คนกดพร้อมกัน: ของเดิมผ่านด่าน `status !== AWAITING_APPROVAL` ทั้งคู่
   //    → เขียน approvedById ทับกัน + ยิง audit/webhook ซ้ำ · แบบนี้มีผู้ชนะคนเดียวเสมอ
@@ -1935,6 +1957,7 @@ export async function convertPurchaseOrder(
       await tx.accountDocumentRelation.create({
         data: { tenantId, systemId, fromId: source.id, toId: newDoc.id, type: "CONVERT", amount: source.grandTotal },
       });
+      await (await import("./doc-carry")).carryDocExtrasInTx(tx, source.id, newDoc.id); // ACC T6.5–T6.7 ◂
       return newDoc;
     });
     return { ok: true, newId: created.id, toDocType };

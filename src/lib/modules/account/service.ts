@@ -2504,6 +2504,14 @@ export async function updateDocument(
         settings.vatRateBp,
       );
     });
+    // ACC T6.5 ▸ ร่างสกุลต่างประเทศ: บรรทัด/ส่วนลดที่เพิ่งบันทึกเป็นสกุลเอกสาร ⇒ คิดบาทใหม่ทันที (ทุกทาง: ฟอร์ม · REST · เลขา) ◂
+    {
+      const cur = await prisma.accountDocument.findFirst({ where: { id, tenantId, systemId }, select: { currency: true } });
+      if (cur?.currency) {
+        const r = await (await import("./fx")).applyDocFx({ tenantId, systemId }, id, "keep", prisma, { freshDiscount: input.discountAmount !== undefined });
+        if (!r.ok) return { ok: false, reason: r.reason };
+      }
+    }
     return { ok: true };
   } catch (e) {
     return { ok: false, reason: safeReason(e, "แก้ไขไม่สำเร็จ") };
@@ -2565,7 +2573,11 @@ export async function issueDocumentInTx(
       const tiBuyer = taxInvoiceBuyerOf(doc.contactSnapshot, doc.contact);
       const tiWarnings = together ? issueLegalWarnings({ docType: "TAX_INVOICE", vatAmount: together.vat, buyer: tiBuyer }, settings).filter((w) => w.code !== "TAX_INVOICE_NOT_VAT_REGISTERED") : [];
       if (together && unacknowledged(tiWarnings, opts.ack?.codes).length > 0) together = null;
-      await legalGateInTx(tx, tenantId, issueLegalWarnings(doc.docType === "TAX_INVOICE" ? { ...doc, buyer: tiBuyer } : doc, settings).concat(together ? tiWarnings : []), opts.ack, { op: "account.doc.issue", targetType: "AccountDocument", targetId: id });
+      // ACC T6.7 ▸ สายอนุมัติหลายขั้นของร้าน (ค่าตั้ง · ปิด = ไม่มีผล) — กติกาภายใน ไม่ใช่ด่านกฎหมาย ◂
+      await (await import("./approval-chain")).assertApprovalCompleteInTx(tx, { tenantId, systemId }, doc);
+      // ACC T6.5 ▸ เอกสารขายสกุลต่างประเทศ: แหล่งอัตรา/วันที่ของอัตรา (ป.132/2548 ข้อ 5) ◂
+      const fxW = await (await import("./fx")).fxIssueWarnings({ tenantId, systemId }, doc);
+      await legalGateInTx(tx, tenantId, issueLegalWarnings(doc.docType === "TAX_INVOICE" ? { ...doc, buyer: tiBuyer } : doc, settings).concat(together ? tiWarnings : []).concat(fxW), opts.ack, { op: "account.doc.issue", targetType: "AccountDocument", targetId: id });
       // ACC T1.9 ▸ สมุดจด VAT ออกเอกสารขายไม่มี VAT = คำเตือน+ยืนยัน (จอ/REST/AI) · งานเบื้องหลังไม่บล็อก (ขึ้นรายงานรายได้ไม่มี VAT) ◂
       await ambientLegalGateInTx(tx, { tenantId, systemId }, saleWithoutVatWarnings(doc, settings), { op: "account.doc.issue", targetType: "AccountDocument", targetId: id });
       // SVC D.3 ▸ (T7) ใบกำกับจากใบแจ้งหนี้หอ (source DORM) ที่มาจากรอบบิล/มีรายการยกเว้น-ไม่มี VAT ⇒ ปฏิเสธ
@@ -2935,6 +2947,7 @@ export async function convertDocument(
           amount: source.grandTotal,
         },
       });
+      await (await import("./doc-carry")).carryDocExtrasInTx(tx, source.id, newDoc.id); // ACC T6.5–T6.7 ▸ สกุลเงิน · มิติ · ภาษาใบพิมพ์ ◂
       return newDoc;
     });
     return { ok: true, newId: created.id };
@@ -3039,6 +3052,8 @@ export async function lockDocumentRow(
 
 // บันทึกรับชำระเงิน → ปรับสถานะ PARTIAL/PAID + โพสต์บัญชี + (บริการ) ออกใบกำกับต่องวด
 export type RecordPaymentInput = {
+  /** ACC T6.5 ▸ รับ/จ่ายสกุลต่างประเทศ (คิดโดย fx.fxPaymentPlan · `amount` = ยอดหนี้ที่ตัดเป็นบาท) ◂ */
+  fx?: { fcAmount: number; fxRate: string; fxRateDate: Date; gainLoss: number } | null;
   paidAt?: Date;
   channel?: AccountPayChannel;
   financeAccountId?: string | null;
@@ -3280,6 +3295,7 @@ export async function recordPaymentInTx(
           whtRateBp: input.whtRateBp ?? null,
           ...(wht > 0 ? whtPaymentColumns(input.whtIncomeType ?? null, input.wht, await whtBaseForInTx(tx, systemId, doc, tieOff, input.wht)) : {}),
           feeAmount: Math.max(0, input.feeAmount ?? 0),
+          ...(input.fx ? { fcAmount: input.fx.fcAmount, fxRate: input.fx.fxRate, fxRateDate: input.fx.fxRateDate, fxGainLoss: input.fx.gainLoss } : {}), // ACC T6.5 ◂
           note: input.note ?? null,
           createdById: input.createdById ?? null,
           idempotencyKey: input.idempotencyKey ?? null,
