@@ -2456,6 +2456,21 @@
       "err_BUSY": "The system is saving other work for this year — wait a moment and save again (nothing was saved)",
       "err_TOO_MANY": "You can change at most 300 rows at a time — save the first part, then edit the rest",
       "truncated": "Showing the first {n} people only — this year has more employees"
+    },
+    "datefield": {
+      "empty": "—",
+      "era": "AD",
+      "pick": {
+        "date": "Tap to pick a date",
+        "time": "Tap to pick a time",
+        "month": "Tap to pick a month",
+        "datetime": "Tap to pick a date and time"
+      },
+      "day": "Day",
+      "month": "Month",
+      "year": "Year",
+      "hour": "Hour",
+      "minute": "Minute"
     }
   }
 }
