@@ -133,11 +133,31 @@ export function aOldText(value: string, corpus: string): true | string {
  return !miss || `«${miss.slice(0, 40)}» not in the old text`;
 }
 /** owner/brief wording that is NEW Thai text (not a moved literal): OQ7 card · Y8 legend · Y9 labour-card label · Y6 select-all */
-export const A_NEW_TEXT = ["ยังไม่มีสิทธิ์ — ติดต่อเจ้าของร้าน", "สาย / ยังไม่มา", "วันนี้", "เลือกทั้งหมด"];
+export const A_NEW_TEXT = ["ยังไม่มีสิทธิ์ — ติดต่อเจ้าของร้าน", "สาย / ยังไม่มา", "วันนี้", "เลือกทั้งหมด", "คำขอพนักงานรอตัดสิน {n} รายการ →"]; // HR VIS-5e · A ◂ + approvals link (controller ruling 20 Nov · en "HR requests waiting: {n} →")
 /** old-text corpus at `base`: lane-A files (+ shared) · layout.tsx · systems.ts-built "ระบบ<label>" · every th message value · A_NEW_TEXT */
 export function aCorpus(base: string, thBase: Record<string, unknown>): string {
  const hrLabel = /code:\s*"HR"[^}]*label:\s*"([^"]+)"/.exec(aFileAt(base, "src/lib/systems.ts") ?? "")?.[1] ?? "";
  return aNorm([...aFiles(true), "src/app/app/layout.tsx"].map((f) => aFileAt(base, f) ?? "").join("\n") + `\nระบบ${hrLabel}\n` + Object.values(thBase).map(String).join("\n") + "\n" + A_NEW_TEXT.join("\n"));
+}
+/** controller ruling R4/R8 (20 Nov): qc-hr-vis-5b S10 is edited by the controller's oracle writer (ORACLE-EDIT (HR VIS-5e …) hunks) */
+VIS5E_ORACLE_EDITS.push("scripts/qc-hr-vis-5b.mts"); // HR VIS-5e · A ◂
+/** R4/R8 · the only sys/[id]/page.tsx lines lane A may REPLACE (old literal stays for the other modules) → hr.nav th value that must equal the old text */
+export const A_SYS_OLD: { removed: string; keep: string; th: () => string }[] = [ // HR VIS-5e · A ◂
+ { removed: 'desc={`ระบบ${def?.label ?? ""}`}', keep: "ระบบ${def?.label", th: () => `ระบบ${/code:\s*"HR"[^}]*label:\s*"([^"]+)"/.exec(rd("src/lib/systems.ts"))?.[1] ?? "∅"}` },
+ { removed: "จัดการการเชื่อมระบบ →", keep: "จัดการการเชื่อมระบบ →", th: () => "จัดการการเชื่อมระบบ →" },
+];
+/** R4/R8 · a sys-page hunk is the narrow L2/L3 change: marked "HR VIS-5e · A … ◂" · every removed line is one of A_SYS_OLD · every added code line names "HR" · for each removed line an added line keeps the old literal (non-HR modules) and reads an hr.nav key whose th value = the old text */
+export function aSysLineOk(h: Hk, th: Record<string, unknown> = flat(jsonOf(TH) ?? {})): true | string {
+ if (!h.added.some((l) => A_MARK.test(l))) return "unmarked";
+ const olds = h.removed.map((r) => A_SYS_OLD.find((o) => o.removed === r.trim()));
+ if (!h.removed.length || olds.some((o) => !o)) return "changes a line outside the HR description / link";
+ const code = h.added.map((l) => aCode(l).trim()).filter(Boolean);
+ if (code.some((l) => !/"HR"/.test(l))) return "added line outside the HR branch";
+ for (const o of olds) {
+  const ok = code.some((l) => l.includes(o!.keep) && [...l.matchAll(/\b\w+\(\s*["'`]([\w.]+)["'`]\s*\)/g)].some((m) => (th[`hr.nav.${m[1]}`] ?? (m[1]!.startsWith("hr.nav.") ? th[m[1]!] : undefined)) === o!.th()));
+  if (!ok) return `no hr.nav key with th = «${o!.th()}» next to the kept literal`;
+ }
+ return true;
 }
 /** HR VIS-5e · A ▸ the lane-A section of qc-hr-vis-5e.mts (A-S1…A-S12 · A-R1…A-R3 · A-N1) — `chk` = that suite's registry · no DB (env loaded only so src/lib/env.ts parses at import) ◂ */
 export async function aRun(x: { BASE: string; chk: (id: string, ok: boolean, want: string, got: string) => void; imp: (s: string) => Promise<Any>; SUITE: string }): Promise<void> {
@@ -189,7 +209,12 @@ export async function aRun(x: { BASE: string; chk: (id: string, ok: boolean, wan
  // A-S8 L2 HR description
  const sysC = aCode(rd(A_SYS)), descExpr = [...sysC.matchAll(/desc=\{([^\n]*)\}/g)].map((m) => m[1]!).join(" ¦ "), hrLabel = /code:\s*"HR"[^}]*label:\s*"([^"]+)"/.exec(rd("src/lib/systems.ts"))?.[1] ?? "∅";
  const s8 = { nav: /["'`]hr\.nav["'`]|["'`]hr\.nav\./.test(sysC) || "no hr.nav translator", desc: /"HR"/.test(descExpr) || `desc=${descExpr.slice(0, 60)}`, oldText: Object.entries(thN).some(([k, v]) => k.startsWith("hr.nav.") && v === `ระบบ${hrLabel}`) || `no hr.nav th = «ระบบ${hrLabel}»` };
+ const sysH = aHunks(BASE, A_SYS), rem = sysH.flatMap((x) => x.removed.map((r) => r.trim())); // HR VIS-5e · A ◂ R4/R8
+ Object.assign(s8, { link: Object.entries(thN).some(([k, v]) => k.startsWith("hr.nav.") && v === "จัดการการเชื่อมระบบ →") || "no hr.nav th = «จัดการการเชื่อมระบบ →» (L3 · R8)", replaced: A_SYS_OLD.every((o) => rem.includes(o.removed)) || "desc line / link text not replaced", narrow: sysH.filter((x) => x.removed.length).map((x) => aSysLineOk(x, thN)).find((v) => v !== true) ?? true });
  chk("A-S8", all(s8), "all", fails(s8));
+ // A-Y10 (R7) · pending re-pin: HrLaborCard is pinned by vis-5b S3 — the builder may fix the duplicated note; an oracle writer re-pins after the build with a diff proof · informational (does not block)
+ const lab = aCode(aBody(rd(`${H}labor-ui.tsx`), "HrLaborCard")), labB = aCode(aBody(aFileAt(BASE, `${H}labor-ui.tsx`) ?? "", "HrLaborCard"));
+ chk("A-Y10", true, "pending re-pin (R7)", `info: HrLaborCard ${lab === labB ? "unchanged" : "changed — vis-5b S3 re-pin needed (diff proof: only duplicated-note lines)"} · hr-labor-note ×${(lab.match(/hr-labor-note/g) ?? []).length}`);
  // A-S9 OQ6
  const leaveP = `${A_PG}/leave/page.tsx`, s9 = aLeaveRedirectOk(rd(leaveP));
  chk("A-S9", s9 === true, "redirect to /hr/requests", String(s9));
@@ -255,6 +280,10 @@ export async function aRun(x: { BASE: string; chk: (id: string, ok: boolean, wan
   ["appr1", aApprovalsOk([hk([`import { x } from "@/lib/modules/hr/inbox"; ${M}`]), hk([`{hrCount > 0 && <a href={\`/app/sys/\${s}/hr/requests\`}>{t("x", { n: hrCount })}</a>} ${M}`])]) === true],
   ["leaveOk", aLeaveRedirectOk("export default async function P({ params }) { const { id } = await params; redirect(`/app/sys/${id}/hr/requests`); }") === true], ["oldText", aOldText("{n} รออนุมัติ", aNorm("value: `${pending.length} รออนุมัติ`,")) === true],
  ];
+ const thX = { "hr.nav.desc": "ระบบพนักงาน HR", "hr.nav.links": "จัดการการเชื่อมระบบ →", "hr.nav.bad": "ระบบ HR" }, oldD = 'desc={`ระบบ${def?.label ?? ""}`}', goodD = 'desc={sys.type === "HR" && tNav ? tNav("desc") : `ระบบ${def?.label ?? ""}`}'; // HR VIS-5e · A ◂ R4/R8 controls
+ refuse.push(["sysUnmarked", aSysLineOk(hk([goodD], [oldD]), thX) !== true], ["sysOtherLine", aSysLineOk(hk([`{!isChat && sys.type !== "HR" && ( ${M}`], ["{!isChat && ("]), thX) !== true], ["sysWrongKey", aSysLineOk(hk([goodD.replace('"desc"', '"bad"') + ` ${M}`], [oldD]), thX) !== true],
+  ["sysDropsOld", aSysLineOk(hk([`desc={sys.type === "HR" ? tNav("desc") : ""} ${M}`], [oldD]), thX) !== true], ["sysNonHrAdd", aSysLineOk(hk([`${goodD} ${M}`, "const x = 1;"], [oldD]), thX) !== true]);
+ accept.push(["sysDesc", aSysLineOk(hk([`${goodD} ${M}`], [oldD]), thX) === true], ["sysLink", aSysLineOk(hk([`{sys.type === "HR" && tNav ? tNav("links") : "จัดการการเชื่อมระบบ →"} ${M}`], ["          จัดการการเชื่อมระบบ →"]), thX) === true]);
  const nBad = [...refuse.filter(([, ok]) => !ok).map(([n]) => `accepted:${n}`), ...accept.filter(([, ok]) => !ok).map(([n]) => `refused:${n}`)];
  chk("A-N1", !nBad.length, `${refuse.length} refused · ${accept.length} accepted`, L(nBad, 6));
 }

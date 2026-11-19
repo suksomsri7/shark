@@ -5,6 +5,7 @@
 import { type Any, type Def, ROOT, rd, errText, makeRegistry, qc4Env, makeFixtures, cleanupFx, residueOf, tagOf, addDay, dbDate, PAYROLL_RULES_FILE, PAYROLL_RULES_SHA, sha, stripComments, importsOf, fileAt } from "./qc-hr-lib.mjs";
 import { installNetGuard, NET, sweepTenants, sweepResidue } from "./qc-hr-h4.3-lib.mjs";
 import { bodyOf } from "./qc-hr-priv-2-lib.mjs";
+import { aSysLineOk } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller ruling R4/R8 · 20 Nov) ▸ lane A may replace exactly the HR description line + the connections-link text on the sys page (hr.nav key whose th = the old literal) ◂
 import { H, BASE, OWN, diffStatics, msgStatics, invHas, baseIdsGone, pinned, installIntl, loadClientSet, renderTree, renderPage, inScope, CUR, idsWith, elOf, showsNum, attrOf, hrefsIn, queryOf, textOfHtml, hunksOf, sha16, h, type Rendered } from "./qc-hr-vis-5-lib.mjs";
 
 const SUITE = "qc-hr-vis-5b", ARGV = process.argv.slice(2), FORCE = process.env.QC_FORCE === "1" || ARGV.includes("--force-run"), PFX = "qc-hr-vis5b-";
@@ -92,7 +93,7 @@ if (!built && !FORCE) R.skipExit(["no HR VIS-5b marker in hub-rules.ts / ui.tsx"
  chk("S8", all(s8), "all", fails(s8));
  const ib = (s: string) => importsOf(stripComments(s)).map((i) => `${i.type ? "t:" : ""}${i.spec}`).sort().join(",");
  const tf = bodyOf(stripComments(rd(F.ui)), "hrTabsFor");
- const sysBad = hunksOf(F.sys).filter((h) => h.added.concat(h.removed).some((l) => l.trim() && !/HrHub|"HR"|max-w-7xl|max-w-2xl|HR VIS-5b|\bday\b|\bunit\b|searchParams|sp\./.test(l)));
+ const sysBad = hunksOf(F.sys).filter((h) => h.added.concat(h.removed).some((l) => l.trim() && !/HrHub|"HR"|max-w-7xl|max-w-2xl|HR VIS-5b|\bday\b|\bunit\b|searchParams|sp\./.test(l)) && aSysLineOk(h) !== true); // ORACLE-EDIT (HR VIS-5e · controller ruling R4/R8 · 20 Nov) ▸ + the narrow lane-A L2/L3 hunk (aSysLineOk: marked · only the two old lines · HR branch · hr.nav th = old text) — anything else still sysBad ◂
  const s10 = { inboxImports: ib(rd(F.ib)) === ib(fileAt(BASE, F.ib) ?? ""), noApproval: !/modules\/approval|bulkDecide/.test(rd(F.ib)), action: /decideInboxAction\(/.test(rd(F.ib)), sysPage: !sysBad.length || `${sysBad.length} hunk(s)`, tabsFor: /===\s*systemId/.test(tf.slice(0, 1200)) };
  chk("S10", all(s10), "all", fails(s10));
  // ORACLE-EDIT (HR VIS-5b F5 · controller) ▸ F4: the reads sit under the page gates (R-F5-2) ◂

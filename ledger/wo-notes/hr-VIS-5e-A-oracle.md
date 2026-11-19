@@ -16,7 +16,8 @@ Merge shape: oracle hunks = registry lines after the "lane A — TODO" header + 
 | D11 in lane-A files (ui.tsx leave form + schedule · lifecycle-ui:391) — names/test ids unchanged | A-S5 | RED |
 | Y1 wrap on every lane-A HR page | A-S6 | RED attendance · kiosk · leave · reports · requests · roster |
 | L1 + C6 (hrTabs frozen; hrTabsFor th = old labels, en from hr.nav) | A-S7 | RED en labels Thai |
-| L2 HR description on sys page (old text «ระบบพนักงาน HR») | A-S8 | RED |
+| L2 HR description + L3 «จัดการการเชื่อมระบบ →» on the sys page (hr.nav th = old literals · narrow aSysLineOk change · R4/R8) | A-S8 | RED |
+| Y10 duplicated note in pinned HrLaborCard (R7) | A-Y10 | GREEN — info only, «pending re-pin», never blocks |
 | OQ6 / O6 / L5 leave page → /hr/requests | A-S9 | RED |
 | OQ7 / Y11 no-permission card in HrHub | A-S10 | RED |
 | OQ10 / C3 approvals hunk | A-S11 | RED (no hunk) |
@@ -56,3 +57,24 @@ Handed over by 5d in lane-A files: N4 grey text in lifecycle-card inputs · N5 r
 
 ## 5. Not covered
 HrHub / pages are not rendered with real viewers (DB). The lane is static/pure/client-render only; page-level behaviour is in §3 for the controller's walk. The live src control was not run (see §1). Older suites were not re-run forced on this branch.
+
+## Rulings 20 Nov (controller) — applied in the oracle
+- **R1 ACCEPTED** — `src/app/app/approvals/page.tsx` is lane A (lib lane-A block moves it from D; lane D gets its own entry if it opens).
+- **R2 ACCEPTED** — A-S11 = one code hunk + at most one import-only hunk (as built).
+- **R3 ACCEPTED** — HrOtSection body exempt from A-S4 (priv-3 S3 pin).
+- **R4 ORACLE-EDIT done** — `qc-hr-vis-5b.mts` S10: `sysBad` additionally skips a hunk for which `aSysLineOk` (lib) is true: an added line marked `HR VIS-5e · A … ◂` · every REMOVED line is exactly the old desc line `` desc={`ระบบ${def?.label ?? ""}`} `` or the old link text `จัดการการเชื่อมระบบ →` · every added code line names `"HR"` · for each removed line an added line keeps the old literal (other modules unchanged) and calls a translator with an hr.nav key whose th value = the old text («ระบบพนักงาน HR» / «จัดการการเชื่อมระบบ →»). Anything else stays sysBad. 2 hunks in vis-5b (import + S10 line), both `ORACLE-EDIT (HR VIS-5e · controller ruling R4/R8 · 20 Nov) … ◂`; `qc-hr-vis-5b.mts` added to `VIS5E_ORACLE_EDITS` (lane-A lib block) so priv-2/C0-S1/… accept the edit (`vis5eOk` = true for vis-5b, vis-5e, vis-5e-lib). Negative controls (A-N1, synthetic — an oracle writer may not edit src for a live one): unmarked · another sys line removed (`{!isChat && (`) · wrong key (th ≠ old) · old literal dropped · extra non-HR added line → all refused; desc + link accept cases accepted. **vis-5b forced after the edit: 34/34 exit 0.**
+- **R5 ACCEPTED — deviation from brief §9:** §9 says "no `toLocale*String("th-TH"` in HR tsx"; A-S4 forbids only th-TH **date** output (formatThaiDate* / formatDateTh / toLocaleDateString th-TH / toLocaleString th-TH with day|month|year|weekday). th-TH numbers and times (InboxBatch baht, law-ui % and baht, OT_HHMM) are allowed — they print the same as en.
+- **R6** — on th pages either short-year (`formatShortDate`) or `dayLabel`/`periodLabel` is fine for display labels. Hard rules: no Thai-formatted date on en pages (A-S4 + A-R1 render), no raw ISO (walker ISO-LABEL), no two formats inside one table/list (walker/visual list).
+- **R7** — Y9 «วันนี้» goes in the overview-ui slot (walker/visual). Y10: the builder may fix the duplicated note inside HrLaborCard; vis-5b S3 will then be RED on the HrLaborCard pin until an oracle writer re-pins it AFTER the build with a diff proof (only the duplicated-note lines differ). A-Y10 is registered info-only ("pending re-pin") and prints whether HrLaborCard changed.
+- **R8** — L3 is in lane A's item list: translate the link text inside the HR branch of the sys page (th value identical to the old literal, en added). A-S8 now requires an hr.nav th = «จัดการการเชื่อมระบบ →», both old lines replaced, every replacing hunk narrow (aSysLineOk). A-S3 covers the new key (parity · en no Thai · old text). A-S2 still excludes the sys page (the old literal must stay for the other modules); the R4 vis-5b edit includes this line with the same narrowness.
+- **R9 — priv-3 goldens the hub / leave changes can move (builder: run priv-3 and report; do NOT re-snapshot):**
+  - P2 (CRITICAL · /hr/leave K N S0 ⇒ not-found identical to an unknown system, digest + SQL count): the OQ6 redirect must come AFTER the leave-page gate, so refused viewers still get the identical not-found. A redirect before the gate turns P2 red = privacy regression, not a re-gold case.
+  - P6 (/hr/leave entitled O M MB P PB S SR SD PR PA: names + test ids = base): the redirect changes the outcome for every entitled viewer → needs a re-gold.
+  - P8 (other HR pages outcome per viewer = base): hub/requests outcome kind should stay "ok"; watch it.
+  - N2 (hub: no card/link to a gated page · no headcount without the register): the OQ7 card must carry no link and no count → must stay green.
+  - N1 / N3 / N4 (hrefs, entitled links + headcount, tabs on pages): label translation does not move them; must stay green.
+  - Procedure (oracle writer, after the build): per viewer, the union of offered views, diff vs the old golden; proof = hash equality of the new render minus the new ids/keys (OQ7 card id, the redirect) — never a plain re-snapshot.
+- **Allowed NEW Thai phrases (A_NEW_TEXT):** «ยังไม่มีสิทธิ์ — ติดต่อเจ้าของร้าน» (OQ7) · «สาย / ยังไม่มา» (Y8) · «วันนี้» (Y9) · «เลือกทั้งหมด» (Y6) · «คำขอพนักงานรอตัดสิน {n} รายการ →» (OQ10 approvals link; en "HR requests waiting: {n} →"). Any other NEW Thai wording needs an ORACLE-EDIT request from the builder with the exact string.
+
+### Base after the rulings (forced, e2831c861 + this commit)
+qc-hr-vis-5e 35/48 · exit 1 · reds exactly A-S2…A-S11 + A-R1…A-R3 (13) · A-S1, A-S12, A-N1 (25 refused · 12 accepted), A-Y10, all C0/X green · C0-Z1 green. qc-hr-vis-5b 34/34 (exit 0). Typecheck exit 0. fitness 54/54 + fitness-hr 9/9, with and without env. Output: `hr-VIS-5e-A-red.txt` (replaced with this run).
