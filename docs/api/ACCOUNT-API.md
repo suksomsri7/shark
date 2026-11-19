@@ -98,7 +98,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/approval/pending" \
 
 #### `approval.settings`
 
-**GET /approval/settings** - Multi-step approval workflow of the book (off by default): rules per document type with a minimum amount (satang) and 1–5 approval steps by accounting role or user. A shop rule, not a legal requirement. · scope: `account.report.view` · read · AI tool: `account_approval_settings`
+**GET /approval/settings** - Multi-step approval workflow of the book (off by default): rules per document type with a minimum amount (satang) and 1-5 approval steps by accounting role or user. A shop rule, not a legal requirement. · scope: `account.report.view` · read · AI tool: `account_approval_settings`
 
 No query parameters.
 
@@ -1039,7 +1039,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/pos/unposted-bills" \
 
 #### `print.templates`
 
-**GET /print/templates** - Print templates (STANDARD, COMPACT, WITH_IMAGES, CLASSIC), the book default template and language (TH/EN — a tax invoice may be in Thai or English but always in baht), per-document-type overrides, signer name/title and whether stamp/signature images are set. · scope: `account.doc.view` · read · AI tool: `account_print_templates`
+**GET /print/templates** - Print templates (STANDARD, COMPACT, WITH_IMAGES, CLASSIC), the book default template and language (TH/EN - a tax invoice may be in Thai or English but always in baht), per-document-type overrides, signer name/title and whether stamp/signature images are set. · scope: `account.doc.view` · read · AI tool: `account_print_templates`
 
 No query parameters.
 
@@ -1784,7 +1784,7 @@ Change data. `Idempotency-Key` is required and every success is written to the a
 
 #### `approval.settings.update`
 
-**PUT /approval/settings** - Turn the approval workflow on/off and/or replace its rules. When on, a document matching a rule (type + amount ≥ minSatang; the highest matching tier wins) cannot be issued — or a purchase order approved — until every step approved. The creator cannot approve their own document unless allowSelf; the owner may approve any step. · scope: `account.settings.manage` · write · AI tool: `account_update_approval_settings`
+**PUT /approval/settings** - Turn the approval workflow on/off and/or replace its rules. When on, a document matching a rule (type + amount >= minSatang; the highest matching tier wins) cannot be issued - or a purchase order approved - until every step approved. The creator cannot approve their own document unless allowSelf; the owner may approve any step. · scope: `account.settings.manage` · write · AI tool: `account_update_approval_settings`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -2387,7 +2387,7 @@ curl -sS -X PUT "https://shark.in.th/api/v1/account/doc-type-accounts/123" \
 
 #### `documents.approval.submit`
 
-**POST /documents/{id}/approval/submit** - (Re)submit a document to its approval chain — needed after a rejection; approvals given at another amount do not count. · scope: `account.doc.create` · write · AI tool: `account_submit_approval`
+**POST /documents/{id}/approval/submit** - (Re)submit a document to its approval chain - needed after a rejection; approvals given at another amount do not count. · scope: `account.doc.create` · write · AI tool: `account_submit_approval`
 
 Path parameters: `id` (required).
 
@@ -2530,7 +2530,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/documents/123/convert" \
 
 #### `documents.currency`
 
-**PUT /documents/{id}/currency** - Set (or clear) the foreign currency of a DRAFT document. Line prices and discounts that were just saved are taken as amounts in that currency; already converted lines keep their foreign prices and are re-priced in baht at the new rate. Baht values (unit price, VAT, totals) are computed from the rate — the tax invoice always shows baht, the rate and its date (Revenue Department order Por.132/2548 clause 5). currency null = baht document. · scope: `account.doc.create` · write · AI tool: `account_set_document_currency`
+**PUT /documents/{id}/currency** - Set (or clear) the foreign currency of a DRAFT document. Line prices and discounts that were just saved are taken as amounts in that currency; already converted lines keep their foreign prices and are re-priced in baht at the new rate. Baht values (unit price, VAT, totals) are computed from the rate - the tax invoice always shows baht, the rate and its date (Revenue Department order Por.132/2548 clause 5). currency null = baht document. · scope: `account.doc.create` · write · AI tool: `account_set_document_currency`
 
 Path parameters: `id` (required).
 
@@ -2570,7 +2570,7 @@ curl -sS -X PUT "https://shark.in.th/api/v1/account/documents/123/deposits" \
 
 #### `documents.dimensions`
 
-**PUT /documents/{id}/dimensions** - Set the project / cost centre of a document that is not issued yet, and optionally per line (a line without a code follows the document). Posted entries are never rewritten — reverse and reissue instead. · scope: `account.doc.create` · write · AI tool: `account_set_document_dimensions`
+**PUT /documents/{id}/dimensions** - Set the project / cost centre of a document that is not issued yet, and optionally per line (a line without a code follows the document). Posted entries are never rewritten - reverse and reissue instead. · scope: `account.doc.create` · write · AI tool: `account_set_document_dimensions`
 
 Path parameters: `id` (required).
 
@@ -3232,7 +3232,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/goods-receipts/123/issue" \
 
 #### `goods-receipts.to-purchase`
 
-**POST /goods-receipts/{id}/to-purchase** - Create a DRAFT purchase record from an issued goods receipt (received quantities, purchase-order prices and VAT mode; stock lines post to 2150 so stock is not counted twice). Edit it to match the vendor's invoice; differences in quantity or price warn as a 3-way match (PO–GR–invoice) when issued. · scope: `account.doc.create` · write · AI tool: `account_goods_receipt_to_purchase`
+**POST /goods-receipts/{id}/to-purchase** - Create a DRAFT purchase record from an issued goods receipt (received quantities, purchase-order prices and VAT mode; stock lines post to 2150 so stock is not counted twice). Edit it to match the vendor's invoice; differences in quantity or price warn as a 3-way match (PO-GR-invoice) when issued. · scope: `account.doc.create` · write · AI tool: `account_goods_receipt_to_purchase`
 
 Path parameters: `id` (required).
 
@@ -3264,7 +3264,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/goods-receipts/123/void" \
 
 #### `goods-receipts.settings.update`
 
-**PUT /goods-receipts/settings** - Set the over-receipt tolerance and the invoice price tolerance (0–100 %). · scope: `account.settings.manage` · write · AI tool: `account_update_gr_settings`
+**PUT /goods-receipts/settings** - Set the over-receipt tolerance and the invoice price tolerance (0-100 %). · scope: `account.settings.manage` · write · AI tool: `account_update_gr_settings`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
