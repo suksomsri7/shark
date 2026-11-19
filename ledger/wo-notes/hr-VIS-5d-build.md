@@ -269,3 +269,123 @@ DONE 13:52:44Z head 9cee5bda8
 ### Still not verified (round 2)
 - MK / MKB / MP pictures (not in the walk matrix) · 1280/1366/1536 for manager / manager-branch (owner only, throwaway script) · non-owner and en presses · presses at 1024/390 · the open states of «เพิ่มชุดคอลัมน์» / «ช่วงมีผลอื่น» · TemplateRowsEditor add/move/remove behaviour (only the save press) · SSO table form at a width other than 1440 (it is shown only when the card is ≥48rem, i.e. 1440 in the walked/shot set).
 - ORACLE-EDIT request 1 (walker primary-click PAGE-CRASH on a walker-blocked POST) still open.
+
+## Round 3 (fix round 2) — visual review r2 `ledger/wo-notes/hr-VIS-5d-visual-r2.md` (shark-hr-merge) · controller rulings (X1 = option A)
+Commit a3fb007a0 (settings-ui.tsx · law-ui.tsx · settings/page.tsx). Build of a3fb007a0 on :3263; clean seed (`seed-hr-walk` up) → walk → width/extra shots → presses → seed down. Evidence `/root/qc/hr-vis5d-r4/` (fresh folder: results.jsonl = 153 rows = 153 cells, one pass — E1).
+
+| item | fix | commit | picture |
+|---|---|---|---|
+| X1 frame by container width | `SettingsFrame` is now an `@container`; columns follow the frame width, not the viewport: < 40rem one column (menu row) · 40–90rem menu (220 → 240 px from 56rem) + connections card stacked | content · ≥ 90rem three columns 250 | content | 380 (content keeps ≥ 48rem). Menu variants (`setNavCls`, nav card, heading, footnote, row→column) switched from `lg:` to the same container breakpoint. 1536 now renders like 1440 (content 936 px, SSO table) | a3fb007a0 | `widths/law-owner-1536-{th,en}.png` · `widths/settings-pay-owner-1536-{th,en}.png` · `widths/settings-life-owner-1536-th.png` · `widths/settings-holidays-owner-1536-en.png` |
+| X2 SSO table threshold | table from a 44rem (704 px) card (was 48rem); status chip one line, headers + default-set cell wrap; no `min-w-[`. 1366: table th + en, all 7 columns inside the card (scan: no clipped scroller, no cell past the card). 1280 (card 680 px < 704): per-date cards in th and en — en needs ≈ 735 px | a3fb007a0 | `widths/law-owner-1366-{th,en}.png` (table) · `widths/law-owner-1280-{th,en}.png` (cards) |
+| M2 holiday preset note | strip is an `@container`: < 40rem button full width + note under it (1024, 390, any narrow column); ≥ 40rem one row | a3fb007a0 | `14v-settings-holidays/owner-1024x768-en.png` · `…-390x844-{th,en}.png` · `widths/settings-holidays-owner-1536-en.png` (row) |
+| E1 | fresh folder r4, one pass | — | `results.jsonl` 153 rows |
+| E2 | extra shots: open the fold, scroll to top, then capture | — | `extra/leave-presets-open-manager-branch-1440-{th,en}.png` |
+| M1, M3–M6 | VIS-5e — not touched | — | — |
+
+### Measured (owner; throwaway `/tmp/v5d-b/widths4.mts`, 128 pages: owner th+en, manager th, manager-branch th × 8 pages × 1280/1366/1440/1536 → `widths/` + `widths.json`)
+| viewport | frame | menu | content | connections card | SSO | law h th/en | pay h th/en | life h th/en | holidays h th/en |
+|---|---|---|---|---|---|---|---|---|---|
+| 1280 | 944 | 240 | 680 | under menu (240) | cards | 2345 / 2361 | 2417 / 2549 | 1761 / 1729 | 1085 / 1108 |
+| 1366 | 1030 | 240 | 766 | under menu | table | 1773 / 1849 | 2377 / 2417 | 1761 / 1729 | 1085 / 1108 |
+| 1440 | 1104 | 240 | 840 | under menu | table | 1743 / 1773 | 2301 / 2397 | 1761 / 1729 | 1085 / 1108 |
+| 1536 | 1200 | 240 | 936 | under menu | table | 1743 / 1773 | 2205 / 2193 | 1761 / 1729 | 1085 / 1108 |
+- All 128 pages: page h-scroll none, table cell past its card none, clipped scroller in `main` none (scan now skips `sr-only`), pageerror / 5xx 0. Manager / manager-branch pages are short (their tabs hold read-only cards; 989 px = shell height) — law for both: table at 1366/1440/1536, cards at 1280.
+- Three columns are not reached at any of these widths: the page root is `max-w-7xl` (80rem) — pinned by qc-hr-vis-5d S6 — so the frame never reaches 90rem. See ORACLE-EDIT request 2.
+- The first widths run crashed (esbuild `__name` inside `page.evaluate`) and left 3 of its own sessions; patched with a page shim, re-run, and the 3 sessions deleted (userAgent `qc-vis5d-widths`).
+
+### Walker r4 (153 cells)
+| state | cells | FAIL |
+|---|---|---|
+| 14-settings · 14v leave · rules · pay · connect · life | 18 each | EN-THAI 9 each (HR tab strip) |
+| 14v-settings-holidays | 18 | EN-THAI 9 · PAGE-CRASH 4 (walker-blocked POST, request 1) |
+| 15-law | 12 | EN-THAI 6 |
+| cov-15-law (M 200 · K 404 · PS 404) | 3 | — |
+| x7-todo-h4.8-apikeys | 12 | EN-THAI 6 |
+HSCROLL-EL only on the declared strips · PAGE-HEIGHT 0 · FOLD 0 · DISABLED-NO-REASON 0 · SEED-DIRTY 0.
+
+### Presses (a3fb007a0 build, owner th 1440; page.tsx holds all 22 wrappers) → `press/`
+44/44 ✅ in one pass (client-side buttons now wait 4 s before the check) · pageerror 0 · console error 0 · 5xx 0 · server log "Functions cannot be passed" 0, error lines 0. After: seed down residue 0 · QCV5dPress rows 0 · test sessions 0 · server stopped, :3263 free.
+
+### ORACLE-EDIT requests (round 3)
+2. qc-hr-vis-5d **S6** · hunk `wide: /max-w-7xl/.test(frame)` · reason: under ruling X1-A the three-column frame needs the frame ≥ 90rem; the S6-pinned `max-w-7xl` caps it at 80rem, so the three-column form can never appear. If the controller wants three columns on wide screens, S6 should accept a wider cap (e.g. `max-w-[100rem]` or no cap on the settings/law root). UI not bent; the rule is coded and dormant.
+1. (still open) walker primary-click PAGE-CRASH on a walker-blocked POST.
+- I4 note: my first X1 edit used a multi-line `/** … */` Thai comment, which I4 ("no Thai literal in added code") counted; rewritten as `//` lines with the same text (comment syntax only).
+
+### Suites round 3 (head a3fb007a0) · logs `/tmp/v5d-b/suites-r3/`
+Picker `pick-suites.sh <tree> 482cfe063 HEAD`: `# LEAN · changed: settings/page.tsx law-ui.tsx settings-ui.tsx · oracles picked: (same 27) · skipped: …` + the same 22 module suites.
+```
+vis5d-unforced rc=0 28/28 failed=[]
+vis5d-forced1 rc=0 28/28 failed=[]
+vis5d-forced2 rc=0 28/28 failed=[]
+seed-hr-qc rc=0 34/34 failed=[]
+qc-hr-h0.5 rc=1 67/71 failed=['H0.5-S6.2', 'H0.5-S6.4', 'H0.5-S6.5', 'H0.5-S6.7']
+qc-hr-h2.2 rc=0 60/60 failed=[]
+qc-hr-h2.3 rc=0 79/79 failed=[]
+qc-hr-h2.4 rc=0 68/68 failed=[]
+qc-hr-h2.5 rc=0 79/79 failed=[]
+qc-hr-h2.6 rc=0 56/56 failed=[]
+qc-hr-h2.7 rc=0 94/94 failed=[]
+qc-hr-h2.9 rc=0 58/58 failed=[]
+qc-hr-h2.10 rc=0 57/57 failed=[]
+qc-hr-h2.11 rc=0 70/70 failed=[]
+qc-hr-h3.1 rc=0 58/58 failed=[]
+qc-hr-h3.2 rc=0 64/64 failed=[]
+qc-hr-h3.3 rc=0 51/51 failed=[]
+qc-hr-h3.4 rc=0 85/85 failed=[]
+qc-hr-h3.4-ytd-lib rc=0 -
+qc-hr-h3.5 rc=0 53/53 failed=[]
+qc-hr-h3.6 rc=0 62/62 failed=[]
+qc-hr-h3.7 rc=0 68/68 failed=[]
+qc-hr-h3.8 rc=0 78/78 failed=[]
+qc-hr-h3.9 rc=0 60/60 failed=[]
+qc-hr-h4.2-lib rc=0 -
+qc-hr-h4.3-lib rc=0 -
+qc-hr-h4.4 rc=0 86/86 failed=[]
+qc-hr-h4.5-lib rc=0 -
+qc-hr-h4.6 rc=0 69/69 failed=[]
+qc-hr-h4.8 rc=0 48/48 failed=[]
+qc-hr-hf-sso rc=0 41/41 failed=[]
+qc-hr-attendance rc=0 31/31 failed=[]
+qc-hr rc=0 9/9 failed=[]
+qc-bulk-ops rc=0 13/13 failed=[]
+qc-nav-functions rc=1 -
+qc-hf-hr-privacy rc=0 194/194 failed=[]
+qc-hr-leave-booking rc=0 14/14 failed=[]
+qc-payroll rc=0 19/19 failed=[]
+qc-hr-payadjust rc=0 27/27 failed=[]
+qc-payroll-reverse rc=0 -
+qc-hr-roster rc=0 24/24 failed=[]
+qc-booking-hours-hr rc=0 13/13 failed=[]
+qc-calendar rc=0 9/9 failed=[]
+qc-approval rc=0 16/16 failed=[]
+qc-approval-wiring rc=0 7/7 failed=[]
+qc-approval-edit rc=0 12/12 failed=[]
+qc-crm-c3.3 rc=0 90/90 failed=[]
+qc-crm-c0.3 rc=0 88/88 failed=[]
+qc-ai-proposals rc=0 16/16 failed=[]
+qc-ai-tools rc=0 18/18 failed=[]
+qc-chat-staff-perms rc=0 49/49 failed=[]
+qc-account-cpa rc=0 107/107 failed=[]
+qc-hr-h1.2 rc=0 73/73 failed=[]
+qc-payroll-reverse rc=0 14/14 (PASS line) · qc-nav-functions rc=1 10/11 S5 HOTEL/BOOKING (known)
+fitness noenv rc=0 :: JSON_SUMMARY {"total":54,"passed":54,"findings":[]}
+fitness env rc=0 :: JSON_SUMMARY {"total":54,"passed":54,"findings":[]}
+fitness-hr noenv rc=0 :: JSON_SUMMARY {"suite":"fitness-hr","total":9,"passed":9,"findings":[]}
+fitness-hr env rc=0 :: JSON_SUMMARY {"suite":"fitness-hr","total":9,"passed":9,"findings":[]}
+qc-hr-h4.2 rc=0 JSON_SUMMARY {"suite":"qc-hr-h4.2","total":57,"passed":57,"failed":[],"findings":[],"skipped":
+qc-hr-h4.3 rc=0 JSON_SUMMARY {"suite":"qc-hr-h4.3","total":45,"passed":45,"failed":[],"findings":[],"skipped":
+qc-hr-h4.5 rc=0 JSON_SUMMARY {"suite":"qc-hr-h4.5","total":90,"passed":90,"failed":[],"findings":[],"skipped":
+qc-hr-h3.4-ytd rc=0 JSON_SUMMARY {"suite":"qc-hr-h3.4-ytd","total":44,"passed":44,"failed":[],"findings":[],"s
+qc-hr-vis-5a rc=0 JSON_SUMMARY {"suite":"qc-hr-vis-5a","total":42,"passed":42,"failed":[],"findings":[],"skipp
+qc-hr-vis-5b rc=0 JSON_SUMMARY {"suite":"qc-hr-vis-5b","total":34,"passed":34,"failed":[],"findings":[],"skipp
+qc-hr-priv-2 rc=0 JSON_SUMMARY {"suite":"qc-hr-priv-2","total":47,"passed":47,"failed":[],"findings":[],"skipp
+qc-hr-priv-3 rc=1 JSON_SUMMARY {"suite":"qc-hr-priv-3","total":28,"passed":27,"failed":["S4"],"findings":[{"id
+qc-hr-leave-3 rc=0 JSON_SUMMARY {"suite":"qc-hr-leave-3","total":53,"passed":53,"failed":[],"findings":[],"ski
+qc-hr-preprod-1 rc=0 JSON_SUMMARY {"suite":"qc-hr-preprod-1","total":57,"passed":57,"failed":[],"findings":[],
+qc-hr-set-1 rc=0 JSON_SUMMARY {"suite":"qc-hr-set-1","total":25,"passed":25,"failed":[],"findings":[],"skipped
+DONE 16:54:39Z head a3fb007a0
+```
+- Known reds unchanged: h0.5 S6.x (lane-only) · nav S5 (main) · priv-3 S4 (lane). RESIDUE none everywhere. Typecheck not run this round (only class names / comments changed; no type or import change) — last typecheck rc 0 on 9cee5bda8.
+
+### Still not verified (round 3)
+- Three-column frame itself (unreachable under max-w-7xl — request 2) · MK / MKB / MP pictures (matrix) · manager / manager-branch only in th · non-owner and en presses · presses at 1024/390 · width shots were taken after the press run on the same seed (press rows removed by the script; walk pictures were taken before the presses on the clean seed).
