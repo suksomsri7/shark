@@ -7,7 +7,7 @@ import { MonthClosePack } from "@/components/account-v2/AssistantActions";
 
 // ACC T7.4 — ปิดเดือน: เช็กลิสต์ลำดับขั้น (กระทบยอด · ตรวจสมุด · ค่าเสื่อม · รายได้ล่วงหน้า · เอกสารประจำ · POS · ปรับปรุง · ภ.พ.30 · ภ.ง.ด. · ปิดงวด)
 //   ชุดข้อเสนอให้เลขา (ยืนยันทีละใบ/ทั้งชุด · ปิดงวดสองชั้น) · ต่อจากหน้าเช็กลิสต์ปิดงวดเดิม (/periods) — ตัวตัดสินปิดได้ไหมยังเป็น periodChecklist + gl.closePeriod
-const STATE_STYLE: Record<StepState, string> = { DONE: "var(--color-success, #15803d)", NEEDS_ACTION: "var(--color-warning, #b45309)", BLOCKED: "var(--color-danger)", NOT_APPLICABLE: "var(--color-muted)" };
+const STATE_STYLE: Record<StepState, string> = { DONE: "var(--color-tag-green)", NEEDS_ACTION: "var(--color-tag-amber)", BLOCKED: "var(--color-danger)", NOT_APPLICABLE: "var(--color-muted)" };
 const prevKey = (pk: string) => {
   const [y, m] = pk.split("-").map(Number) as [number, number];
   return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`;

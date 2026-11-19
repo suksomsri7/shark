@@ -949,7 +949,10 @@ export async function runAccountTool(
       params: prepared.params,
       requestId: `ai-${Date.now().toString(36)}`,
     });
-    return { mode: "read", result: renderResult(prepared.op, env), data: env.data };
+    // ข้อมูลดิบของ op (ชุดข้อเสนอ T7.6 · ข้อสอบ) — ไม่ enumerable: ไม่หลุดไปกับ JSON ของผลเครื่องมือ (มี citation/path ภายในได้) ◂
+    const out: AccountToolOutcome = { mode: "read", result: renderResult(prepared.op, env) };
+    Object.defineProperty(out, "data", { value: env.data, enumerable: false });
+    return out;
   } catch (e) {
     return { mode: "error", error: aiErrorTh(e) };
   }

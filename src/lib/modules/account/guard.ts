@@ -173,6 +173,8 @@ export const ACCOUNT_PAGE_PERMISSIONS: Record<string, string> = {
   "overview/expense/page.tsx": "account.doc.view",
   "overview/revenue/page.tsx": "account.doc.view",
   "periods/page.tsx": "account.period.close",
+  "month-close/page.tsx": "account.period.close", // ACC T7.4 — เลขาปิดเดือน
+  "audit/page.tsx": "account.report.view", // ACC T7.3 — ตรวจสมุดบัญชี
   "po/[docId]/edit/page.tsx": "account.doc.create",
   "po/[docId]/page.tsx": "account.doc.view",
   "po/new/page.tsx": "account.doc.create",

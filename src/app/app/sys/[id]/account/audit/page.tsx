@@ -12,7 +12,7 @@ import { AuditFixButton } from "@/components/account-v2/AssistantActions";
 
 const SEV_STYLE: Record<AuditSeverity, { color: string; label: string }> = {
   HIGH: { color: "var(--color-danger)", label: SEVERITY_TH.HIGH },
-  MEDIUM: { color: "var(--color-warning, #b45309)", label: SEVERITY_TH.MEDIUM },
+  MEDIUM: { color: "var(--color-tag-amber)", label: SEVERITY_TH.MEDIUM },
   LOW: { color: "var(--color-muted)", label: SEVERITY_TH.LOW },
 };
 const STATUS_TH: Record<string, string> = { OK: "ไม่พบ", FOUND: "พบ", TIMEOUT: "ตรวจไม่ทัน", ERROR: "ตรวจไม่สำเร็จ" };

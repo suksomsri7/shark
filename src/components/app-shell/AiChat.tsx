@@ -515,7 +515,7 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
                 {p.fence!.warnings.map((w) => {
                   const on = (acks[p.id] ?? []).includes(w.code);
                   return (
-                    <div key={w.code} className="rounded-lg border p-2" style={{ borderColor: "var(--color-warning, var(--color-ink))" }}>
+                    <div key={w.code} className="rounded-lg border p-2" style={{ borderColor: "var(--color-tag-amber)" }}>
                       <div>{w.messageTh}</div>
                       {w.lawTh && <div className="mt-0.5" style={{ color: "var(--color-muted)" }}>อ้างอิง: {w.lawTh}</div>}
                       {w.needsAck && (
