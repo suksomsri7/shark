@@ -132,6 +132,8 @@ export const TEMPLATE_STYLE: Record<PrintTemplate, { page: string; table: string
 
 export type PrintOptions = {
   template: PrintTemplate;
+  /** ACC T6 Job 0 ข้อ 5 ▸ เอกสารสกุลต่างประเทศพิมพ์ราคาต่อหน่วยสกุลนั้นเป็นคอลัมน์อ้างอิง (ค่าตั้งต่อแม่แบบ · ค่าเริ่มเปิด) ◂ */
+  fxRef: boolean;
   /** เอกสารกลุ่ม (ใบวางบิลรวม/ใบรวมจ่าย) — ตารางและยอดรวมใช้ชุดของ WO 1.7 ไม่ใช่ตารางสินค้า */
   isGroup: boolean;
   language: PrintLanguage;
@@ -176,6 +178,7 @@ export function buildPrintOptions(
   const note = settings.notes[docType];
   return {
     template,
+    fxRef: !isGroup && settings.print.fxRefByTemplate?.[template] !== false,
     isGroup,
     language,
     labels: partyLabelsFor(printLabels(language), docType, language),

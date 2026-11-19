@@ -116,8 +116,11 @@ for (const [dt, flyout] of Object.entries(NAV_FLYOUT_TABS)) {
 
 // ═══════════════ L6 — INVOICE ต้องตรง f3-invoice-list.png เป๊ะ (ground truth) ═══════════════
 const invoiceTabs = LIST_TABS.INVOICE ?? [];
-eq("L6 INVOICE ชุดคีย์แท็บตรง f3", invoiceTabs.map((t) => t.key).join(","), "all,draft,awaiting,partial,paid,overdue,cancelled");
-eq("L6 INVOICE ชุดป้ายแท็บตรง f3", invoiceTabs.map((t) => t.label).join(","), "ทั้งหมด,ร่าง,รอชำระ,ชำระบางส่วน,ชำระแล้ว,พ้นกำหนด,ยกเลิก");
+// ORACLE-EDIT (ACC T7a · 19 พ.ย.): แท็บ "ตัดหนี้สูญ" (ของค้าง T5c) ไม่อยู่ในแบบ f3 — ประกาศ hideWhenZero = ซ่อนเมื่อไม่มีรายการ
+//   ⇒ ชุดที่ร้านทั่วไปเห็น (ไม่มีใบตัดหนี้สูญ) ยังตรง f3 เป๊ะ · เทียบเฉพาะแท็บที่ไม่ใช่ hideWhenZero ◂
+const f3Tabs = invoiceTabs.filter((t) => !(t as { hideWhenZero?: boolean }).hideWhenZero);
+eq("L6 INVOICE ชุดคีย์แท็บตรง f3", f3Tabs.map((t) => t.key).join(","), "all,draft,awaiting,partial,paid,overdue,cancelled");
+eq("L6 INVOICE ชุดป้ายแท็บตรง f3", f3Tabs.map((t) => t.label).join(","), "ทั้งหมด,ร่าง,รอชำระ,ชำระบางส่วน,ชำระแล้ว,พ้นกำหนด,ยกเลิก");
 assert("L6 INVOICE แท็บ overdue มี tone=danger", invoiceTabs.find((t) => t.key === "overdue")?.tone === "danger");
 
 // ═══════════════ L7 — (DB) INVOICE tabCounts ตรง acc-v2-expected.json.invoiceTabs ═══════════════

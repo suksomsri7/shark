@@ -839,6 +839,10 @@ model AccountBankStatementLine {
   suggestedLineId  String?
   suggestedEntryId String?
   suggestedHint    String? // "ยอดและวันที่ตรงกัน ±1 วัน" (g10)
+  suggestedConfidence Int? // ACC T6.3 (เลน 2) ▸ ความมั่นใจ 0–100 ของข้อเสนอจับคู่ ◂
+  suggestedKind    String? // ACC T6.3 ▸ แถวที่ไม่มีคู่: DOCUMENT | FEE | INTEREST | TRANSFER (ข้อเสนอให้สร้างรายการ) ◂
+  suggestedFinanceId String? // ACC T6.3 ▸ TRANSFER: ช่องทางของร้านอีกฝั่ง ◂
+  suggestedDocumentId String? // ACC T6.3 ▸ DOCUMENT: เอกสารค้างชำระที่ยอดตรง (รับ/จ่ายชำระ แล้วจับคู่) ◂
   createdEntryId   String? // JV ที่สร้างจากแถวนี้ (ค่าธรรมเนียม/ดอกเบี้ย)
   skipReason       String?
   matchedAt        DateTime?
@@ -874,4 +878,24 @@ model AccountDeferral {
 
   @@index([systemId, status])
   @@index([systemId, documentId])
+}
+
+/// ACC T7.3 ▸ ข้อค้นพบของชุดตรวจสมุดที่คนปิด/ซ่อนพร้อมเหตุผล (ตรวจย้อนได้ · ตรวจรอบใหม่ไม่แสดงซ้ำ · เปิดคืนได้)
+model AccountAuditDismissal {
+  id            String    @id @default(cuid())
+  tenantId      String
+  systemId      String
+  checkId       String
+  findingKey    String
+  reason        String
+  dismissedById String?
+  /// USER | API_KEY (ผ่านเลขา = USER ของคนกดยืนยัน)
+  actorType     String    @default("USER")
+  createdAt     DateTime  @default(now())
+  /// เปิดคืน (แสดงอีกครั้ง) — แถวไม่ถูกลบ
+  reopenedAt    DateTime?
+  reopenedById  String?
+
+  @@unique([systemId, checkId, findingKey])
+  @@index([tenantId, systemId])
 }

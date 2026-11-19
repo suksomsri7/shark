@@ -48,6 +48,15 @@ export async function loadFxSettings(ctx: Ctx): Promise<FxSettings> {
   };
 }
 
+/** ACC T6 Job 0 ข้อ 1 ▸ ร้าน "ใช้สกุลต่างประเทศ" = ตั้งแหล่งอัตราไว้เอง หรือมีเอกสารสกุลต่างประเทศแล้วอย่างน้อย 1 ใบ */
+export async function fxConfigured(ctx: Ctx): Promise<boolean> {
+  const r = await resolveBookSettings({ tenantId: ctx.tenantId }, [ACCOUNT_SETTING_KEYS.fxRateSource], ctx.systemId);
+  const src = r[ACCOUNT_SETTING_KEYS.fxRateSource]?.source;
+  if (src && src !== "FALLBACK" && src !== "TEMPLATE") return true;
+  const one = await dbOf(ctx).accountDocument.findFirst({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, currency: { not: null } }, select: { id: true } });
+  return !!one;
+}
+
 /**
  * อนาคต: ฟีดอัตราอัตโนมัติ (ธปท./ธนาคาร) — ตอนนี้ไม่มีตัวที่เปิดใช้ (ไม่ดึงจากอินเทอร์เน็ต) · อัตรากรอกมือเท่านั้น
  * ตัวที่ลงทะเบียนต้องคืนอัตรา "ของวันนั้น" ตามแหล่งที่ร้านเลือก (ป.132/2548 ข้อ 5)

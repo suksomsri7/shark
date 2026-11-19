@@ -2942,3 +2942,77 @@ export async function postBadDebtRecovery(ctx: GlCtx, recoveryId: string, tx?: T
 export function runAccountTx<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
   return prisma.$transaction(fn);
 }
+
+// ─────────────────────────────── ACC T6.9 (เลน 2 · T6b) ▸ ตลาดออนไลน์ ───────────────────────────────
+
+/** บัญชีที่ T6.9 ใช้ (สร้างในสมุดเมื่อใช้ครั้งแรก + ผูก mapping — ไม่เพิ่มในผังเริ่มต้นของทุกร้าน) */
+export const MARKETPLACE_LEDGERS: Record<string, { code: string; name: string; nameEn: string; type: "ASSET" | "EXPENSE" }> = {
+  MKT_CLEARING_SHOPEE: { code: "1141", name: "บัญชีพักแพลตฟอร์ม Shopee", nameEn: "Shopee Clearing", type: "ASSET" },
+  MKT_CLEARING_LAZADA: { code: "1142", name: "บัญชีพักแพลตฟอร์ม Lazada", nameEn: "Lazada Clearing", type: "ASSET" },
+  MKT_CLEARING_TIKTOK: { code: "1143", name: "บัญชีพักแพลตฟอร์ม TikTok Shop", nameEn: "TikTok Shop Clearing", type: "ASSET" },
+  MKT_CLEARING_OTHER: { code: "1144", name: "บัญชีพักแพลตฟอร์มขายออนไลน์อื่น", nameEn: "Other Marketplace Clearing", type: "ASSET" },
+  MKT_FEE: { code: "6520", name: "ค่าธรรมเนียม/คอมมิชชันแพลตฟอร์มขายออนไลน์", nameEn: "Marketplace Fees and Commission", type: "EXPENSE" },
+  MKT_SHIPPING: { code: "6530", name: "ค่าขนส่งที่แพลตฟอร์มเรียกเก็บ", nameEn: "Marketplace Shipping Charges", type: "EXPENSE" },
+};
+
+async function ensureMappedLedger(ctx: GlCtx, db: Db, key: string): Promise<string> {
+  const def = MARKETPLACE_LEDGERS[key];
+  if (!def) throw new Error(`ไม่รู้จักบัญชี ${key}`);
+  const m = await db.accountMapping.findFirst({ where: { systemId: ctx.systemId, key }, select: { accountId: true } });
+  if (m) return m.accountId;
+  const led =
+    (await db.accountLedger.findFirst({ where: { systemId: ctx.systemId, code: def.code }, select: { id: true } })) ??
+    (await db.accountLedger.create({ data: { tenantId: ctx.tenantId, systemId: ctx.systemId, code: def.code, name: def.name, nameEn: def.nameEn, type: def.type, isSystem: true }, select: { id: true } }));
+  await db.accountMapping.create({ data: { tenantId: ctx.tenantId, systemId: ctx.systemId, key, accountId: led.id } });
+  return led.id;
+}
+
+export type MarketplacePostInput = {
+  importId: string;
+  platform: "SHOPEE" | "LAZADA" | "TIKTOK" | "OTHER";
+  date: Date;
+  /** ยอดขายเต็มก่อนหักค่าธรรมเนียม หักส่วนลดของร้านแล้ว (รวม VAT ถ้าจด) */
+  saleGross: number;
+  outputVat: number;
+  /** ค่าธรรมเนียม + คอมมิชชัน (รวม VAT) · ค่าขนส่ง (รวม VAT) */
+  feeGross: number;
+  shippingGross: number;
+  /** ภาษีซื้อที่ลงได้ (มีใบกำกับของแพลตฟอร์มแล้วเท่านั้น · 0 = ไม่ลง) */
+  feeInputVat: number;
+  shippingInputVat: number;
+  payout: number;
+  bankLedgerId: string | null;
+  memo: string;
+  postedById?: string | null;
+};
+
+/** ลงบัญชีการนำเข้า 1 ไฟล์ = 1 ใบสำคัญ (idempotent ต่อ importId) — Dr พัก / Cr รายได้+ภาษีขาย · Dr ค่าธรรมเนียม(+ภาษีซื้อ) / Cr พัก · Dr ธนาคาร / Cr พัก */
+export async function postMarketplaceSettlement(ctx: GlCtx, o: MarketplacePostInput, tx?: Tx): Promise<{ entryId: string } | { skipped: true }> {
+  return withTx(tx, async (db) => {
+    if (await alreadyPosted(ctx, `AccountMarketplaceImport#${o.importId}#POST`, db)) return { skipped: true as const };
+    await ensureAccounting(ctx, db as Tx);
+    const b = new Book(ctx, db);
+    const clearing = await ensureMappedLedger(ctx, db, `MKT_CLEARING_${o.platform}`);
+    const fee = await ensureMappedLedger(ctx, db, "MKT_FEE");
+    const ship = await ensureMappedLedger(ctx, db, "MKT_SHIPPING");
+    b.dr(clearing, o.saleGross, "ยอดขายผ่านแพลตฟอร์ม (เต็มก่อนหักค่าธรรมเนียม)");
+    b.cr(await b.id("INCOME_GOODS"), o.saleGross - o.outputVat, "รายได้ขายผ่านแพลตฟอร์ม");
+    if (o.outputVat) b.cr(await b.id("VAT_OUTPUT"), o.outputVat, "ภาษีขาย");
+    if (o.feeGross) {
+      b.dr(fee, o.feeGross - o.feeInputVat, "ค่าธรรมเนียม/คอมมิชชันแพลตฟอร์ม");
+      if (o.feeInputVat) b.dr(await b.id("VAT_INPUT"), o.feeInputVat, "ภาษีซื้อค่าธรรมเนียมแพลตฟอร์ม (มีใบกำกับ)");
+      b.cr(clearing, o.feeGross, "หักค่าธรรมเนียมจากยอดโอน");
+    }
+    if (o.shippingGross) {
+      b.dr(ship, o.shippingGross - o.shippingInputVat, "ค่าขนส่งที่แพลตฟอร์มเรียกเก็บ");
+      if (o.shippingInputVat) b.dr(await b.id("VAT_INPUT"), o.shippingInputVat, "ภาษีซื้อค่าขนส่ง (มีใบกำกับ)");
+      b.cr(clearing, o.shippingGross, "หักค่าขนส่งจากยอดโอน");
+    }
+    if (o.payout && o.bankLedgerId) {
+      b.dr(o.bankLedgerId, o.payout, "เงินโอนจากแพลตฟอร์ม");
+      b.cr(clearing, o.payout, "เงินโอนจากแพลตฟอร์ม");
+    }
+    const e = await commitEntry(ctx, { book: "SALES", journal: "DOC", date: o.date, refType: "AccountMarketplaceImport", refId: o.importId, event: "POST", memo: o.memo, ...(o.postedById ? { postedById: o.postedById } : {}) }, b, db);
+    return { entryId: e.id };
+  });
+}

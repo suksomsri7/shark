@@ -259,6 +259,7 @@ const noBody = z.object({}).strict();
 
 const contactsArchive = defineOp({
   id: "contacts.archive",
+  tool: { name: "account_archive_contact", skill: "account_records", hint: "Use to retire a contact that is no longer used (history stays). Proposed for confirmation." }, // ACC T7.1 ◂
   method: "DELETE",
   path: "/contacts/{id}",
   kind: "write",
@@ -278,6 +279,7 @@ const contactsArchive = defineOp({
 
 const contactsRestore = defineOp({
   id: "contacts.restore",
+  tool: { name: "account_restore_contact", skill: "account_records", hint: "Use to bring back an archived contact. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/contacts/{id}/restore",
   kind: "write",
@@ -355,6 +357,7 @@ const dismissMergeInput = z
 
 const contactsDismissMerge = defineOp({
   id: "contacts.dismiss-merge",
+  tool: { name: "account_dismiss_merge", skill: "account_records", hint: "Use when two suggested duplicates are really different contacts. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/contacts/merge-candidates/dismiss",
   kind: "write",
@@ -383,6 +386,7 @@ const linkInput = z
 
 const contactsLink = defineOp({
   id: "contacts.link",
+  tool: { name: "account_link_contact", skill: "account_records", hint: "Use to link a contact to the matching member or CRM record. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/contacts/{id}/links",
   kind: "write",

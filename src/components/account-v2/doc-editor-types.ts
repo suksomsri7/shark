@@ -159,6 +159,8 @@ export type DocDraftValue = {
   adjustReasonText: string;
   /** ACC T2.3 — ใบลด/เพิ่มหนี้ที่ได้รับ (ฝั่งซื้อ): วันที่เอกสารของผู้ขาย (เลขที่ = ช่อง "อ้างอิง") · yyyy-mm-dd หรือ "" */
   vendorDocDate?: string;
+  /** ACC 19 พ.ย. (ของค้าง T5.11) ▸ สาขาที่ออกเอกสาร (รหัส 5 หลัก) — มีเฉพาะร้านที่ตั้งสาขาไว้ · ไม่ส่ง = ไม่แตะ */
+  branchCode?: string | null;
 };
 
 /** payload ที่ส่งขึ้น server action — ตัด key ฝั่ง React ทิ้ง */
@@ -255,6 +257,8 @@ export type DocEditorV2Props = {
   /** ACC T1.4 — ค่าตั้งภาษีซื้อ (ค่าเริ่มเมื่อคู่ค้าไม่มีเลขผู้เสียภาษี) */
   inputVatSettings?: { nonClaimPosting: "SEPARATE_ACCOUNT" | "INTO_COST"; vendorNoTaxIdDefault: "PENDING" | "NO_CLAIM" };
   branchName: string;
+  /** ACC 19 พ.ย. (ของค้าง T5.11) ▸ สาขาให้เลือก (สาขาตั้งต้นของสมุดอยู่ก่อน) — ไม่ส่ง = ร้านไม่มีสาขา ⇒ แสดงชื่อสาขาเดิมเฉย ๆ */
+  branches?: { code: string; label: string }[];
   /** ชนิดนี้มีวันที่ "ใช้ได้ถึง" แทน "ครบกำหนด" หรือไม่ (ใบเสนอราคา) */
   dueLabel: string;
   contacts: ContactOption[];

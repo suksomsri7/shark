@@ -9,6 +9,7 @@ import type { AccountDocType, AccountVatTiming, AccountWhtIncomeType } from "@pr
 import { loadAccountSystem } from "./guard";
 import { assertAccountCan, writeAudit } from "./access";
 import { screenAck, withScreenLegal } from "./legal-gate";
+import { setDocumentBranch } from "./branches"; // ACC 19 พ.ย. (ของค้าง T5.11) ◂
 // 🔴 ไฟล์นี้ **ไม่ import prisma** โดยเจตนา — ทุกการแตะ DB ผ่าน service/product/expense (fitness F5)
 import {
   createDocument,
@@ -287,6 +288,12 @@ export async function saveDraftAction(payload: DocDraftPayload): Promise<SaveDra
         targetId: docId,
         after: { docType, source: "editor-v2" },
       });
+    }
+
+    // ACC 19 พ.ย. (ของค้าง T5.11) ▸ สาขาที่ออกเอกสาร (ร่างเท่านั้น — ตัวเดียวกับ REST/เลขา `account_set_document_branch`) ◂
+    if (typeof payload?.value?.branchCode === "string") {
+      const br = await setDocumentBranch({ tenantId, systemId }, docId, trim(payload.value.branchCode, 10) || null);
+      if (!br.ok) return { ok: false, reason: br.reason };
     }
 
     // ── ฟิลด์ V2 ที่ service เดิมยังไม่รู้จัก (WO 0.3 + WO 1.3) + WHT ต่อบรรทัด ──

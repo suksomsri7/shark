@@ -2,12 +2,13 @@
 
 // SendMenu — ACCOUNT-FIX B1 · เมนู "ส่ง ▾" ของหัวเอกสาร (รวมปุ่มแชร์ลิงก์ + ลิงก์ชำระเงิน ที่เคยเป็นปุ่มแยก)
 //   รายการที่ใช้ไม่ได้ยังอยู่ในเมนูพร้อมเหตุผลจริง (ไม่ใช่ "เร็ว ๆ นี้") · ไม่มีรายการใดรองรับชนิดเอกสารนี้เลย = ไม่วาดเมนู (ผู้เรียกตัดสิน)
-//   ส่งเอกสารทางอีเมลยังไม่มีระบบ ⇒ ไม่อยู่ในเมนู (ledger ACCOUNT-FIX-RUN "ค้าง")
+//   ACC T6.1 (เลน 2) ▸ "ส่งถึงลูกค้า (อีเมล / LINE)…" = กล่อง SendDocDialog (ส่งเอกสาร/เตือนชำระ) — แทนรายการ "เตือนชำระ" เดิมในเมนู ⋯ ◂
 import { useRef, useState, useTransition } from "react";
 import { getOrCreatePublicLinkAction } from "@/lib/modules/account/actions";
 import { PortalMenu } from "./PortalMenu";
 import { AccountIcon } from "./AccountIcon";
 import { PayLinkButton, type PayLinkView } from "./PayLinkButton";
+import { SendDocDialog, type SendDialogProps } from "./SendDocDialog";
 
 export function SendMenu({
   systemId,
@@ -16,7 +17,10 @@ export function SendMenu({
   shareBlockReason,
   payLinkBlockReason,
   currentPayLink,
+  send,
 }: {
+  /** ACC T6.1 ▸ ส่งถึงลูกค้า (null = เอกสารชนิดนี้ส่งไม่ได้ · blockReason = เหตุผลที่ส่งไม่ได้ตอนนี้) */
+  send?: (SendDialogProps & { blockReason: string | null }) | null;
   systemId: string;
   docId: string;
   docNo: string | null;
@@ -27,6 +31,7 @@ export function SendMenu({
 }) {
   const [open, setOpen] = useState(false);
   const [payOpen, setPayOpen] = useState(false);
+  const [sendOpen, setSendOpen] = useState(false);
   const [msg, setMsg] = useState("");
   const [pending, start] = useTransition();
   const anchorRef = useRef<HTMLDivElement>(null);
@@ -81,6 +86,18 @@ export function SendMenu({
         {pending ? "กำลังสร้างลิงก์…" : "ส่ง ▾"}
       </button>
       <PortalMenu open={open} onClose={() => setOpen(false)} anchorRef={anchorRef} testId="doc-send-menu-items" className="min-w-[260px] rounded-lg border bg-[color:var(--color-surface)] py-1 shadow-[0_8px_24px_rgba(10,10,10,.08)]">
+        {send && (
+          <Item
+            label="ส่งถึงลูกค้า (อีเมล / LINE)…"
+            reason={send.blockReason ?? (!send.email.available && !send.line.available ? (send.email.reason ?? send.line.reason) : null)}
+            onClick={() => {
+              setOpen(false);
+              setSendOpen(true);
+            }}
+            icon="mail"
+            testId="btn-send-doc"
+          />
+        )}
         <Item label="คัดลอกลิงก์เอกสาร" reason={shareBlockReason} onClick={share} icon="link" testId="btn-share-link" />
         <Item
           label="ลิงก์ชำระเงิน / QR พร้อมเพย์"
@@ -102,6 +119,7 @@ export function SendMenu({
           {msg}
         </span>
       )}
+      {send && !send.blockReason && <SendDocDialog open={sendOpen} onClose={() => setSendOpen(false)} p={send} />}
       {payLinkBlockReason === null && (
         <PayLinkButton systemId={systemId} docId={docId} docNo={docNo} current={currentPayLink} open={payOpen} onOpenChange={setPayOpen} hideTrigger />
       )}

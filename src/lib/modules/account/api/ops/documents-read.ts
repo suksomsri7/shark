@@ -146,6 +146,7 @@ const documentsList = defineOp({
       status: tab ? tab.status : parseStatus(input.status),
       excludeOverdue: tab?.excludeOverdue,
       excludeDepositSettled: tab?.excludeDepositSettled,
+      writtenOff: tab?.writtenOff, // ACC 19 พ.ย. ▸ แท็บชำระแล้ว/ตัดหนี้สูญ ◂
       refType: input.refType,
       refId: input.refId,
       page: input.page,
@@ -200,6 +201,7 @@ const documentsGet = defineOp({
 
 const documentsAttachments = defineOp({
   id: "documents.attachments",
+  tool: { name: "account_document_files", skill: "account_records", hint: "Use to see which files are attached to one document." }, // ACC T7.1 ◂
   method: "GET",
   path: "/documents/{id}/attachments",
   kind: "read",
@@ -293,6 +295,7 @@ const favoritesList = defineOp({
 
 const recurringList = defineOp({
   id: "recurring.list",
+  tool: { name: "account_list_recurring", skill: "account_records", hint: "Use to see the recurring document rules and when each runs next." }, // ACC T7.1 ◂
   method: "GET",
   path: "/recurring",
   kind: "read",
@@ -334,6 +337,7 @@ const recurringList = defineOp({
 
 const recurringRuns = defineOp({
   id: "recurring.runs",
+  tool: { name: "account_recurring_runs", skill: "account_records", hint: "Use to see what one recurring rule created or why a run failed." }, // ACC T7.1 ◂
   method: "GET",
   path: "/recurring/{id}/runs",
   kind: "read",

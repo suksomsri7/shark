@@ -25,13 +25,16 @@ import type { StatusTabTone } from "@/components/account-v2/StatusTabs";
 import type { DocStatusFilter } from "./service";
 
 /** excludeDepositSettled — ACC T3 merge: แท็บ "หักมัดจำครบแล้ว" ไม่นับใบที่คืน/ริบ (depositOutcome · deposit-outcome-db.depositSettledWhere) */
-export type TabFilter = { status: DocStatusFilter; excludeOverdue?: boolean; excludeDepositSettled?: boolean };
+/** writtenOff — ACC 19 พ.ย. (ของค้าง T5c): ใบฝั่งขายที่ปิดด้วยการตัดหนี้สูญมีสถานะในฐาน PAID ⇒ "exclude" = แท็บชำระแล้วไม่นับ · "only" = แท็บ "ตัดหนี้สูญ" (service.writtenOffWhere) */
+export type TabFilter = { status: DocStatusFilter; excludeOverdue?: boolean; excludeDepositSettled?: boolean; writtenOff?: "only" | "exclude" };
 
 export type DocListTabDef = {
   key: string;
   label: string;
   tone?: StatusTabTone;
   filter: TabFilter;
+  /** ซ่อนแท็บเมื่อนับได้ 0 (StatusTabs) — ใช้กับแท็บที่ไม่อยู่ในแบบที่เจ้าของอนุมัติ (f3) แต่ต้องมีเมื่อมีข้อมูล */
+  hideWhenZero?: boolean;
 };
 
 const CANCELLED_STATUSES: AccountDocStatus[] = ["CANCELLED", "VOIDED"];
@@ -50,6 +53,11 @@ const overdue: DocListTabDef = {
   tone: "danger",
   filter: { status: "OVERDUE" },
 };
+// ACC 19 พ.ย. (ของค้าง T5c) ▸ ใบที่ปิดด้วยการตัดหนี้สูญ (สถานะในฐาน PAID + รายการรับช่องทาง BAD_DEBT) ไม่ใช่ "ชำระแล้ว"
+//   แท็บชำระแล้วตัดออก · แท็บ "ตัดหนี้สูญ" โผล่เมื่อมีรายการ (ร้านที่ไม่เคยตัดหนี้สูญเห็นชุดแท็บตามแบบ f3 เดิม) ◂
+const paidNotWrittenOff = (label = "ชำระแล้ว"): DocListTabDef => ({ key: "paid", label, filter: { status: "PAID", writtenOff: "exclude" } });
+const writtenOffTab: DocListTabDef = { key: "bad_debt", label: "ตัดหนี้สูญ", hideWhenZero: true, filter: { status: "PAID", writtenOff: "only" } };
+
 const cancelled: DocListTabDef = {
   key: "cancelled",
   label: "ยกเลิก",
@@ -84,8 +92,9 @@ export const LIST_TABS: Partial<Record<AccountDocType, DocListTabDef[]>> = {
     draft,
     { key: "awaiting", label: "รอชำระ", filter: { status: "AWAITING_PAYMENT", excludeOverdue: true } },
     { key: "partial", label: "ชำระบางส่วน", filter: { status: "PARTIAL", excludeOverdue: true } },
-    { key: "paid", label: "ชำระแล้ว", filter: { status: "PAID" } },
+    paidNotWrittenOff(),
     overdue,
+    writtenOffTab,
     cancelled,
   ],
   RECEIPT: [all, draft, { key: "paid", label: "ชำระแล้ว", filter: { status: "PAID" } }, cancelled],
@@ -103,7 +112,8 @@ export const LIST_TABS: Partial<Record<AccountDocType, DocListTabDef[]>> = {
     draft,
     awaitingApproval,
     { key: "awaiting", label: "รอชำระ", filter: { status: "AWAITING_PAYMENT", excludeOverdue: true } },
-    { key: "paid", label: "ชำระแล้ว", filter: { status: "PAID" } },
+    paidNotWrittenOff(),
+    writtenOffTab,
     cancelled,
   ],
   BILLING_NOTE: [
@@ -112,7 +122,8 @@ export const LIST_TABS: Partial<Record<AccountDocType, DocListTabDef[]>> = {
     awaitingApproval,
     { key: "awaiting", label: "รอรับชำระ", filter: { status: "AWAITING_PAYMENT", excludeOverdue: true } },
     { key: "overdue", label: "เกินเวลารับชำระ", tone: "danger", filter: { status: "OVERDUE" } },
-    { key: "paid", label: "รับชำระแล้ว", filter: { status: "PAID" } },
+    paidNotWrittenOff("รับชำระแล้ว"),
+    writtenOffTab,
     cancelled,
   ],
   // ─── รายจ่าย ───

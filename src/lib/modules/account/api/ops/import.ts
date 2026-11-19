@@ -86,6 +86,7 @@ const importRunInput = z
 
 const importRun = defineOp({
   id: "import.run",
+  tool: { name: "account_import_csv", skill: "account_records", hint: "Use when the user pastes CSV rows of contacts, products or opening balances to import. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/import/run",
   kind: "write",
@@ -139,6 +140,7 @@ const reportsEmailInput = z.object({ kind: z.enum(["daily", "weekly"]) }).strict
 
 const reportsEmail = defineOp({
   id: "reports.email",
+  tool: { name: "account_email_report", skill: "account_ledger", hint: "Use to send the daily or weekly summary e-mail now. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/reports/email",
   kind: "write",

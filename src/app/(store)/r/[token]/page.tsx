@@ -6,6 +6,7 @@ import type { PublicReceiptResult } from "@/lib/modules/pos/receipt-public-share
 import { posPublicClientIp, posPublicRateGuard } from "@/lib/modules/pos/public-rate"; // POS P5.2 ▸ CD-P52-F2 ◂
 import { PosPublicReceipt, PosReceiptUnavailable, posReceiptT, type PosReceiptLocale } from "./pos/PosPublicReceipt";
 import { getPublicTaxContext } from "@/lib/modules/account/service";
+import { noteDocLinkOpened } from "@/lib/modules/account/doc-send";
 import { accountRateGuard, publicClientIp } from "@/lib/modules/account/rate-limit";
 import { requestTaxInvoiceAction } from "./actions";
 import { formatThaiDateLong } from "@/lib/ui/date";
@@ -87,6 +88,8 @@ export default async function PublicTaxInvoicePage({
   // WO 9.2 ข้อ 4/11 — เพดานต่อ IP กันไล่เดา token · ชนเพดาน = หน้า "ลิงก์ไม่ถูกต้อง" เหมือน token ผิด
   const rate = await accountRateGuard("publicToken", await publicClientIp());
   const ctx = rate.ok ? await getPublicTaxContext(token) : null;
+  // ACC T6.1 (เลน 2) ▸ ลูกค้าเปิดลิงก์ = "เปิดแล้ว" ของการส่งเอกสาร (วัดจากหน้านี้จริง · ไม่มีพิกเซลติดตาม) ◂
+  if (ctx) await noteDocLinkOpened(ctx.tenantId, ctx.systemId, ctx.docId).catch(() => 0);
 
   const locale = getLocaleFromCookie((await cookies()).get("lang")?.value);
   const t = makeT(locale);

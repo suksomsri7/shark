@@ -252,8 +252,13 @@ try {
   await setVal(D, "[data-testid=t6-dims-cc]", "SALES");
   await submit(D, "[data-testid=t6-dims-save]");
   chk("S2.2", "ตั้งโครงการ/ศูนย์ต้นทุนจากหน้าเอกสาร", (await prisma.accountDocument.findUnique({ where: { id: fxDraft.id } })).projectCode === "TRIP-SIMILAN", "TRIP-SIMILAN", null);
-  await setVal(D, "[data-testid=t6-print-template]", "COMPACT");
-  await setVal(D, "[data-testid=t6-print-language]", "EN");
+  // ORACLE-EDIT (เลน 2 · T6 Job 0 ข้อ 1): แม่แบบของเอกสารนี้ย้ายจากบล็อกบนหน้าเข้าเมนู "พิมพ์ › รูปแบบใบพิมพ์…" — เปิดเมนูก่อนแล้วบันทึกแบบเดิม
+  await D.evaluate(() => (document.querySelector("[data-testid=doc-print-menu]") as HTMLElement)?.click());
+  await new Promise((r) => setTimeout(r, 300));
+  await D.evaluate(() => (document.querySelector("[data-testid=doc-print-style]") as HTMLElement)?.click());
+  await D.waitForSelector("[data-testid=t6-print-template]", { timeout: 10_000 });
+  await D.select("[data-testid=t6-print-template]", "COMPACT");
+  await D.select("[data-testid=t6-print-language]", "EN");
   await submit(D, "[data-testid=t6-print-save]");
   chk("S2.3", "ตั้งแม่แบบของเอกสารนี้จากหน้าเอกสาร", (await prisma.accountDocument.findUnique({ where: { id: fxDraft.id } })).printTemplate === "COMPACT", "COMPACT", null);
   await shot(D, "d-doc-fx-dims-print");
@@ -272,30 +277,40 @@ try {
   chk("S2.5", "ปุ่มรับชำระสกุลต่างประเทศ: บันทึก + กำไรจากอัตราแลกเปลี่ยน (535 EUR @39.10)", /สกุลต่างประเทศแล้ว/.test(await bodyText(D)) && pp?.fcAmount === 53_500 && pp?.fxGainLoss > 0, "gain", pp && [pp.amount, pp.fxGainLoss]);
 
   // ═══ S3 สายอนุมัติ PO ═══
+  // ORACLE-EDIT (เลน 2 · T6 Job 0 ข้อ 2): ปุ่มอนุมัติชุดเดียวที่หัวเอกสาร (chain-approve · chain-reject · chain-resubmit) แทนแถวปุ่มในบล็อกสายอนุมัติ
   await go(D, det("PURCHASE_ORDER", poId));
   await shot(D, "d-po-approval-pending");
-  await submit(D, "[data-testid=t6-approval-approve]");
+  await submit(D, "[data-testid=chain-approve]");
   const t1 = await bodyText(D);
   chk("S3.1", "เจ้าของกดอนุมัติขั้น 1 (เจ้าของอนุมัติได้ทุกขั้น) → รอขั้นที่ 2", /รอขั้นที่ 2/.test(t1), "step 2", t1.slice(0, 300));
   const M = await pageAs(mgr.id, DESK);
   await go(M, det("PURCHASE_ORDER", poId));
   const mtxt = await bodyText(M);
-  await submit(M, "[data-testid=t6-approval-approve]");
+  await submit(M, "[data-testid=chain-approve]");
   chk("S3.2", "ผู้จัดการคนอื่นกดขั้น 2: ขั้น 2 เป็นของเจ้าของ ⇒ ปฏิเสธ (ข้อความระบบ)", /ต้องอนุมัติโดย|ไม่ได้/.test(await bodyText(M)), "refused", [mtxt.slice(0, 100), (await bodyText(M)).slice(0, 200)]);
   await M.close();
+  // ORACLE-EDIT (เลน 2 · T6 Job 0 ข้อ 3): ขั้น 2 = บทบาท OWNER และผู้สร้าง (ผู้จัดการ) อนุมัติของตัวเองไม่ได้ ⇒ ร้านมีผู้อนุมัติคนละคนไม่พอ 2 ขั้น
+  //   เดิมข้อนี้ยืนยันว่า "ติดตาย" (เจ้าของกดซ้ำไม่ได้) · เจ้าของสั่งแก้: เจ้าของอนุมัติขั้นที่เหลือแทนได้ (บันทึก "เจ้าของอนุมัติแทนขั้นที่ 2")
   await go(D, det("PURCHASE_ORDER", poId));
-  await submit(D, "[data-testid=t6-approval-approve]");
+  await submit(D, "[data-testid=chain-approve]");
   const t2 = await bodyText(D);
-  chk("S3.3", "เจ้าของคนเดิมกดขั้น 2 ไม่ได้ (คนเดิมอนุมัติขั้นก่อนแล้ว)", /ผู้อนุมัติคนอื่น/.test(t2), "refused", t2.slice(0, 200));
-  const rj = await APC.decideApproval(ctx, poId, { userId: owner.id }, "REJECT", "รอใบเสนอราคาที่สอง");
+  const ov = await prisma.accountDocApproval.findFirst({ where: { documentId: poId, step: 2, action: "APPROVE" } });
+  chk("S3.3", "เจ้าของกดขั้น 2: ผู้อนุมัติไม่พอ ⇒ อนุมัติแทน (บันทึก) · PO อนุมัติ", /อนุมัติครบทุกขั้นแล้ว/.test(t2) && ov?.note === "เจ้าของอนุมัติแทนขั้นที่ 2" && (await prisma.accountDocument.findUnique({ where: { id: poId } })).status === "APPROVED", "override", [t2.slice(0, 200), ov?.note]);
+  const po3 = await exp.createPurchaseOrder({ tenantId: tid, systemId: SYS, docType: "PURCHASE_ORDER", contactId: vend.id, vatMode: "EXCLUDE", lines: [{ description: "BCD รุ่น A", qty: 5, unitPrice: 800_000, vatRateBp: 700, productId: prod.id }], createdById: mgr.id });
+  const po3Id = po3.id ?? po3.docId;
+  await exp.submitForApproval(tid, SYS, po3Id);
+  await APC.decideApproval(ctx, po3Id, { userId: owner.id }, "APPROVE");
+  const rj = await APC.decideApproval(ctx, po3Id, { userId: owner.id }, "REJECT", "รอใบเสนอราคาที่สอง");
   chk("S3.3b", "เจ้าของตีกลับได้แม้อนุมัติขั้นก่อนแล้ว (ตีกลับไม่ต้องเป็นคนละคน)", rj.ok, "ok", rj);
-  await go(D, det("PURCHASE_ORDER", poId));
+  await go(D, det("PURCHASE_ORDER", po3Id));
   await shot(D, "d-po-approval-rejected");
-  await submit(D, "[data-testid=t6-approval-submit]");
-  chk("S3.4", "ปุ่มส่งอนุมัติใหม่หลังตีกลับ", /ส่งอนุมัติแล้ว/.test(await bodyText(D)), "submitted", (await bodyText(D)).slice(0, 200));
-  await setVal(D, "[data-testid=t6-approval-note]", "ทดสอบตีกลับ");
-  await submit(D, "[data-testid=t6-approval-reject]");
-  chk("S3.5", "ปุ่มตีกลับพร้อมเหตุผล", /ตีกลับแล้ว/.test(await bodyText(D)), "rejected", (await bodyText(D)).slice(0, 200));
+  await submit(D, "[data-testid=chain-resubmit]");
+  chk("S3.4", "ปุ่มส่งอนุมัติใหม่หลังตีกลับ (หัวเอกสาร)", /ส่งอนุมัติแล้ว/.test(await bodyText(D)), "submitted", (await bodyText(D)).slice(0, 200));
+  await D.evaluate(() => (document.querySelector("[data-testid=chain-reject-trigger]") as HTMLElement)?.click());
+  await D.waitForSelector("[data-testid=chain-reject-sheet] input[name=note]", { timeout: 10_000 });
+  await D.type("[data-testid=chain-reject-sheet] input[name=note]", "ทดสอบตีกลับ");
+  await submit(D, "[data-testid=chain-reject-sheet] button[type=submit]");
+  chk("S3.5", "ปุ่มไม่อนุมัติขั้นนี้พร้อมเหตุผล (หัวเอกสาร)", /ตีกลับ/.test(await bodyText(D)), "rejected", (await bodyText(D)).slice(0, 200));
 
   // ═══ S4 ใบรับสินค้า ═══
   const poLines = await prisma.accountDocumentLine.findMany({ where: { documentId: poSmallId } });

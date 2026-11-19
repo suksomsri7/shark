@@ -32,6 +32,22 @@ import { mapError } from "@/lib/modules/account/api/respond";
 import { vatRateBpAt } from "@/lib/modules/account/legal-values";
 import { publicCitationTh, publicNoteTh } from "@/lib/core/settings/legal/warnings"; // ACC T4 Job 0 ◂
 import { detailsMessageTh, runOpAsActor, validateOpInput, validateWith } from "@/lib/modules/account/api/run";
+import {
+  FenceAckNeeded,
+  IRREVERSIBLE_TEXT,
+  POSTING_OPS,
+  assistantLimitFor,
+  fenceAmountOf,
+  fenceOf,
+  fenceWarningsOf,
+  filedMonthsAmong,
+  irreversibleCategoryOf,
+  knownWarningsOf,
+  monthsTouched,
+  overLimitMessage,
+  type ProposalFence,
+} from "./account-fence"; // ACC T7.6 รั้วของเลขาบัญชี ◂
+import { isLegalWarningCode } from "@/lib/core/settings/legal/warnings";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 1. ผู้กระทำ (actor) ของฝั่ง AI
@@ -50,6 +66,16 @@ const ASSISTANT_READ_SCOPES = [
   "account.tax.view",
   "account.finance.manage",
   "account.asset.manage",
+  // ACC T7.1 ▸ op อ่านที่เปิดใหม่อยู่ใต้ scope ชื่อ manage/ชื่อหน้าที่ (เช็ค · กระทบยอด · ผังบัญชีผูกอัตโนมัติ · เช็กลิสต์ปิดงวด ·
+  //   ค่าตั้ง · คลังไฟล์ · ผู้ติดต่อซ้ำ/เชื่อมระบบ) — ยังอ่านอย่างเดียว (runAccountTool รันทันทีเฉพาะ op.kind read) และตัดด้วยสิทธิ์ของคนถามเสมอ ◂
+  "account.cheque.manage",
+  "account.reconcile",
+  "account.mapping.manage",
+  "account.period.close",
+  "account.settings.manage",
+  "account.document.manage",
+  "account.contact.merge",
+  "account.contact.manage",
 ] as const;
 
 // CRM C5.5-G1 ▸ `viewer` = Membership ของ "คนที่ถาม" (ส่งมา = ชุดอ่านของผู้ช่วย ∩ สิทธิ์บัญชีของคนนั้น · ตัดสินด้วย
@@ -380,6 +406,8 @@ export type AccountToolInfo = {
   /** read = ทำทันที · write/danger = ต้องมีคนยืนยัน */
   write: boolean;
   danger: boolean;
+  /** ACC T7.6 ▸ op อ่านที่คืนชุดข้อเสนอ (`tool.batch`) ◂ */
+  batch?: boolean;
   description: string;
   parameters: JsonSchema;
 };
@@ -402,6 +430,7 @@ export function accountToolInfos(): AccountToolInfo[] {
       opId: op.id,
       write: op.kind !== "read",
       danger: op.kind === "danger",
+      ...(tool.batch ? { batch: true } : {}),
       description,
       parameters: parametersOf(op),
     };
@@ -411,6 +440,11 @@ export function accountToolInfos(): AccountToolInfo[] {
 
 export function accountToolNames(): string[] {
   return accountToolInfos().map((t) => t.name);
+}
+
+/** ACC T7.1 ▸ ชื่อ tool → สกิลที่ op ประกาศ (`tool.skill` · ไม่ระบุ = "account") — ด่าน assertSkillRegistryComplete ใช้ตรวจว่าลงทะเบียนถูกหมวด ◂ */
+export function accountToolSkillMap(): Map<string, string> {
+  return new Map(accountToolOps().map((o) => [o.tool!.name, o.tool!.skill ?? "account"]));
 }
 
 const KIND_PREFIX = "account.";
@@ -864,8 +898,8 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string)
 
 export type AccountToolOutcome =
   | { mode: "error"; error: string }
-  | { mode: "read"; result: unknown }
-  | { mode: "propose"; kind: string; summary: string; payload: Record<string, unknown> };
+  | { mode: "read"; result: unknown; data?: unknown }
+  | { mode: "propose"; kind: string; summary: string; payload: Record<string, unknown>; risk?: "DESTRUCTIVE" };
 
 const NO_SYSTEM = "ยังไม่ได้เปิดระบบบัญชี — เปิดระบบบัญชีให้ร้านนี้ก่อนแล้วค่อยสั่งอีกครั้ง";
 
@@ -882,7 +916,7 @@ export async function runAccountTool(
   tenantId: string,
   name: string,
   rawArgs: unknown,
-  opts: { systemId?: string; viewer?: MembershipCtx | null; asker?: ApiActor["asker"] } = {},
+  opts: { systemId?: string; viewer?: MembershipCtx | null; asker?: ApiActor["asker"]; askerUserId?: string | null } = {},
 ): Promise<AccountToolOutcome> {
   const op = accountToolOps().find((o) => o.tool?.name === name);
   if (!op) return { mode: "error", error: `ไม่รู้จักเครื่องมือ "${name}"` };
@@ -897,14 +931,18 @@ export async function runAccountTool(
   prepared.input = await fillDocVatDefaults(prepared.op.id, tenantId, system.id, prepared.input); // R-Z49 ◂
 
   if (prepared.op.kind !== "read") {
-    // 🔴 ผู้ช่วยไม่เคยเขียนเอง — สร้างข้อเสนอให้คนกดยืนยัน (สิทธิ์ตรวจตอนกด ไม่ใช่ตอนนี้)
+    // 🔴 ผู้ช่วยไม่เคยเขียนเอง — สร้างข้อเสนอให้คนกดยืนยัน (สิทธิ์ของคนกดตรวจซ้ำตอนกด)
+    // ACC T7.6 ▸ รั้ว: ผู้ถามต้องทำ op นี้ได้เอง · วงเงินของบทบาท · งานกลับไม่ได้ = สองชั้น · `acknowledge` ของโมเดลถูกตัด ◂
+    const fenced = await fenceProposal(prepared, tenantId, system.id, opts);
+    if ("error" in fenced) return { mode: "error", error: fenced.error };
     const summary = await summarize(prepared, tenantId, system.id);
     return {
       mode: "propose",
       kind: accountKindOf(prepared.op.id),
       summary,
       // systemId ติดไปกับข้อเสนอ: ร้านที่มีหลายเล่มต้องลงมือกับ "เล่มที่เสนอ" ไม่ใช่เล่มแรกเสมอ
-      payload: { opId: prepared.op.id, input: prepared.input, params: prepared.params, systemId: system.id },
+      payload: { opId: prepared.op.id, input: prepared.input, params: prepared.params, systemId: system.id, _fence: fenced.fence },
+      ...(fenced.twoStep ? { risk: "DESTRUCTIVE" as const } : {}),
     };
   }
 
@@ -918,10 +956,103 @@ export async function runAccountTool(
       params: prepared.params,
       requestId: `ai-${Date.now().toString(36)}`,
     });
-    return { mode: "read", result: renderResult(prepared.op, env) };
+    // ข้อมูลดิบของ op (ชุดข้อเสนอ T7.6 · ข้อสอบ) — ไม่ enumerable: ไม่หลุดไปกับ JSON ของผลเครื่องมือ (มี citation/path ภายในได้) ◂
+    const out: AccountToolOutcome = { mode: "read", result: renderResult(prepared.op, env) };
+    Object.defineProperty(out, "data", { value: env.data, enumerable: false });
+    return out;
   } catch (e) {
     return { mode: "error", error: aiErrorTh(e) };
   }
+}
+
+/**
+ * ACC T7.6 ▸ รั้วตอนเสนอ (ledger/wo-notes/T7.6.md) — คืนข้อมูลที่ติดไปกับข้อเสนอ หรือ error ไทย (ไม่มีข้อเสนอเกิด)
+ *   ① ผู้ถาม (คนในร้าน) ต้องมีสิทธิ์ op นี้เอง — เลขาทำเกินคนสั่งไม่ได้ (คีย์ API ผ่านด่าน scope มาแล้ว)
+ *   ② `acknowledge` ที่โมเดลใส่มา = ตัดทิ้งเสมอ (คนเท่านั้นที่รับทราบ ตอนกดยืนยัน)
+ *   ③ op ลงเงิน: ยอด > วงเงินของบทบาทผู้ถาม = ไม่เสนอ
+ *   ④ งานกลับไม่ได้ / ลงในเดือนที่ยื่นแล้ว = ยืนยันสองชั้น + สรุปไทย
+ */
+async function fenceProposal(
+  prepared: Prepared,
+  tenantId: string,
+  systemId: string,
+  opts: { viewer?: MembershipCtx | null; askerUserId?: string | null },
+): Promise<{ error: string } | { fence: ProposalFence; twoStep: boolean }> {
+  const op = prepared.op;
+  if (opts.viewer && !membershipCanAccount(opts.viewer, op.action)) {
+    return { error: `คุณไม่มีสิทธิ์ "${op.label}" ในระบบบัญชีเอง — เลขาจึงเสนอรายการนี้แทนคุณไม่ได้ (ต้องมีสิทธิ์ ${op.action}) ขอให้เจ้าของร้านเปิดสิทธิ์ หรือให้ผู้มีสิทธิ์เป็นผู้สั่ง` };
+  }
+  const modelAckIgnored: string[] = [];
+  if (isRecord(prepared.input) && "acknowledge" in prepared.input) {
+    const a = prepared.input.acknowledge;
+    if (Array.isArray(a)) for (const c of a) if (typeof c === "string") modelAckIgnored.push(c);
+    const { acknowledge: _drop, ...rest } = prepared.input;
+    void _drop;
+    prepared.input = rest;
+  }
+  const amountSatang = await fenceAmountOf(op.id, prepared.input, prepared.params, tenantId, systemId);
+  let limit: ProposalFence["limit"] = null;
+  if (opts.viewer && POSTING_OPS.has(op.id) && amountSatang > 0) {
+    const lim = await assistantLimitFor(tenantId, systemId, opts.viewer, opts.askerUserId ?? null);
+    limit = { roleName: lim.roleName, limitSatang: lim.limitSatang };
+    if (lim.limitSatang !== null && amountSatang > lim.limitSatang) return { error: overLimitMessage("asker", amountSatang, lim) };
+  }
+  // เดือนที่ยื่นแล้ว: เฉพาะงานที่ "ลงบัญชี" (ร่างเอกสารลงวันที่ย้อนเดือนยังไม่แตะตัวเลขที่ยื่น — ตอนออกเอกสารจึงตรวจ) ◂
+  const baseCat = irreversibleCategoryOf(op);
+  const months = POSTING_OPS.has(op.id) || baseCat ? await monthsTouched(op.id, prepared.input, prepared.params, tenantId, systemId) : [];
+  const filedMonths = await filedMonthsAmong(tenantId, systemId, months);
+  const cat = baseCat ?? (filedMonths.length > 0 ? "FILED_MONTH" : null);
+  const irreversible = cat
+    ? {
+        category: cat,
+        titleTh: IRREVERSIBLE_TEXT[cat].titleTh,
+        whatTh: `${op.label}${filedMonths.length ? ` · ลงในเดือน ${filedMonths.join(", ")} ที่ทำเครื่องหมายยื่นแบบแล้ว` : ""}`,
+        cannotUndoTh: filedMonths.length && cat !== "FILED_MONTH" ? `${IRREVERSIBLE_TEXT[cat].cannotUndoTh} · ${IRREVERSIBLE_TEXT.FILED_MONTH.cannotUndoTh}` : IRREVERSIBLE_TEXT[cat].cannotUndoTh,
+      }
+    : null;
+  const warnings = await knownWarningsOf(op.id, prepared.params, tenantId, systemId);
+  const fence: ProposalFence = {
+    askedBy: opts.viewer ? { userId: opts.askerUserId ?? null, role: opts.viewer.role ?? null } : null,
+    irreversible,
+    filedMonths,
+    amountSatang,
+    limit,
+    warnings,
+    modelAckIgnored,
+  };
+  return { fence, twoStep: irreversible !== null };
+}
+
+/**
+ * ACC T7.6 ▸ ด่านก่อนจอง (claim) ของข้อเสนอบัญชี — เรียกจาก proposals.executeProposal
+ *   คืนข้อความไทย = คงใบ PENDING ไม่ลงมือ (คนที่มีวงเงิน/ติ๊กครบมากดทีหลังได้) · null = ผ่าน
+ */
+export async function accountPreConfirm(
+  m: MembershipCtx,
+  tenantId: string,
+  rawPayload: unknown,
+  userId: string | null,
+  ackCodes: readonly string[] | undefined,
+): Promise<{ note: string; needsAck?: boolean; warnings?: ProposalFence["warnings"] } | null> {
+  const payload = rec(rawPayload);
+  const fence = fenceOf(payload);
+  const opId = typeof payload.opId === "string" ? payload.opId : "";
+  const op = accountToolOps().find((o) => o.id === opId);
+  if (!op) return null;
+  const systemId = typeof payload.systemId === "string" ? payload.systemId : undefined;
+  const need = (fence?.warnings ?? []).filter((w) => w.needsAck);
+  const given = new Set(ackCodes ?? []);
+  if (need.some((w) => !given.has(w.code))) {
+    return { note: "รายการนี้มีคำเตือนที่ต้องกดรับทราบก่อน — อ่านคำเตือนบนการ์ด ติ๊กรับทราบ แล้วกดยืนยันอีกครั้ง", needsAck: true, warnings: fence?.warnings ?? [] };
+  }
+  if (systemId && POSTING_OPS.has(op.id)) {
+    const amount = fence?.amountSatang ?? (await fenceAmountOf(op.id, payload.input, rec(payload.params) as Record<string, string>, tenantId, systemId));
+    if (amount > 0) {
+      const lim = await assistantLimitFor(tenantId, systemId, m, userId);
+      if (lim.limitSatang !== null && amount > lim.limitSatang) return { note: overLimitMessage("confirmer", amount, lim) };
+    }
+  }
+  return null;
 }
 
 /**
@@ -952,6 +1083,8 @@ export async function dispatchAccountKind(
   userId?: string | null,
   /** SEC S3a.1-R2 ▸ R-Z45: รับ id ของเอกสารที่สร้าง (บันทึกการกระทำ + ส่งใบถึงลูกค้าหาใบล่าสุดของห้อง) ◂ */
   out?: { entity?: { type: string; id: string } | null },
+  /** ACC T7.6 ▸ รหัสคำเตือนที่ "คนกด" ติ๊กรับทราบตอนยืนยัน (ไม่มี = ไม่รับทราบอะไร) ◂ */
+  extra?: { ackCodes?: readonly string[] },
 ): Promise<string> {
   const payload = rec(rawPayload);
   const opId = typeof payload.opId === "string" ? payload.opId : kind.slice(KIND_PREFIX.length);
@@ -962,7 +1095,11 @@ export async function dispatchAccountKind(
   const system = await findAccountSystem(tenantId, { systemId: boundSystemId });
   if (!system) throw new Error(boundSystemId ? NO_BOUND_SYSTEM : NO_SYSTEM);
 
-  const parsed = validateOpInput(op, await fillDocVatDefaults(op.id, tenantId, system.id, payload.input)); // R-Z49: ข้อเสนอรุ่นเก่า ◂
+  // ACC T7.6 ▸ `acknowledge` มาจาก "คนกดยืนยัน" เท่านั้น: ตัดของเดิมใน payload ทิ้งเสมอ (ข้อเสนอรุ่นก่อนรั้ว/โมเดลใส่มา) แล้วใส่รหัสที่คนติ๊ก ◂
+  const humanAck = (extra?.ackCodes ?? []).filter((c) => isLegalWarningCode(c));
+  const baseInput = isRecord(payload.input) ? (({ acknowledge: _a, ...r }) => (void _a, r))(payload.input) : payload.input;
+  const ackedInput = isRecord(baseInput) && humanAck.length > 0 && opAcceptsAck(op) ? { ...baseInput, acknowledge: humanAck } : baseInput;
+  const parsed = validateOpInput(op, await fillDocVatDefaults(op.id, tenantId, system.id, ackedInput)); // R-Z49: ข้อเสนอรุ่นเก่า ◂
   if (!parsed.ok) throw new Error(detailsMessageTh(parsed.details));
   const params: Record<string, string> = {};
   for (const [k, v] of Object.entries(rec(payload.params))) if (typeof v === "string") params[k] = v;
@@ -977,14 +1114,33 @@ export async function dispatchAccountKind(
       requestId: `ai-proposal-${proposalId}`,
       idempotencyKey: `ai-${proposalId}`,
       reason,
-      audit: { proposalId, actor: "ai-assistant" },
+      audit: {
+        proposalId,
+        actor: "ai-assistant",
+        via: "assistant",
+        askedBy: fenceOf(payload)?.askedBy?.userId ?? null,
+        confirmedBy: userId ?? null,
+        systemId: system.id,
+        ...(humanAck.length ? { ackBy: userId ?? null, ackCodes: humanAck } : {}),
+      },
     });
     const created = rec(env.data);
     if (out && op.id === "documents.create" && typeof created.id === "string" && created.id) out.entity = { type: "account.document", id: created.id }; // R-Z45 ◂
     return noteOf(op, env.data);
   } catch (e) {
+    const m2 = mapError(e);
+    if (m2.code === "legal_ack_required" && Array.isArray(m2.warnings)) {
+      throw new FenceAckNeeded(fenceWarningsOf(m2.warnings as { code: string; messageTh: string; lawTh?: string; ack?: boolean }[]), aiErrorTh(e));
+    }
     throw new Error(aiErrorTh(e));
   }
+}
+
+/** op นี้รับฟิลด์ `acknowledge` ไหม (ดูจากสคีมา JSON ของ op) */
+function opAcceptsAck(op: ApiOp): boolean {
+  if (!op.input) return false;
+  const js = jsonSchemaOf(op.input, "input");
+  return isRecord(js.properties) && "acknowledge" in js.properties;
 }
 
 // ── SEC S3a.5 ▸ ออกเอกสารตอนส่งใบเสนอราคาถึงลูกค้า (chat.send kind=quote ที่อ้างใบ DRAFT) ──

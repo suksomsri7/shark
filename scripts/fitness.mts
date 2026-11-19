@@ -495,6 +495,9 @@ const ALLOWED_EDGES = new Set([
   //   + server action ของคลังแปลง CatalogError (BUSY ฯลฯ) เป็น ?err= (G11) — ทิศเดียว ไม่มีโค้ด POS เรียกกลับประตูเดิม (G4c · ข้อสอบ S2.33)
   "inventory→pos",
   "account→pos",
+  // ORACLE-EDIT (เลน 2 · ACC T6.1): account→chat — ส่งเอกสาร/เตือนชำระทาง LINE OA ของร้านผ่าน facade `sendLineToParty` (lazy import ใน
+  //   account/doc-send-transport.ts เท่านั้น · production เท่านั้น — นอก production เป็นตัวจับ ไม่ยิงจริง) · แบบเดียวกับ crm→chat / marketing→chat
+  "account→chat",
   // ◂ POS P1.1b
   // CAL1.2 ▸ ปฏิทินส่วนตัวของเลขา (docs/modules/32-secretary-calendar.md §4.5 · R-CAL-23): `calendar/links.ts` ตรวจว่าผู้ใช้ "อ่าน"
   //   สิ่งที่เตือนผูกไว้ได้ ด้วยตัวกรองสิทธิ์เดิมของแหล่งนั้น (ไม่เขียนกฎซ้ำ) — อ่านอย่างเดียว · dynamic import ตอนใช้ ·
@@ -1042,6 +1045,34 @@ console.log("\n── F13: ทะเบียน API (op ทุกตัวม�
         ? "ยังไม่มี op ไหนประกาศ tool (E1 จะเป็นตัวเติม)"
         : "ครบ",
   );
+
+  // F13.16 — ACC T7.1/T7.2 ▸ ทุก op บัญชีต้องตัดสินเรื่องเลขา: มี `tool` · ใช้ผ่านเครื่องมืออื่น · หรือไม่เปิด + เหตุผล
+  //   (src/lib/modules/account/api/assistant-coverage.ts) — เพิ่ม op ใหม่โดยไม่ตัดสิน = แดงตั้งแต่ pre-commit/CI T0 ◂
+  // F13.17 — ตารางความครอบคลุม ledger/wo-notes/T7.1-coverage.md ตรงกับตัวสร้าง (ห้ามแก้มือ)
+  {
+    let covProblems: string[] = [];
+    let covDocOk = true;
+    try {
+      const { coverageProblems, renderCoverage, COVERAGE_DOC } = await import("./gen-account-ai-coverage.mjs");
+      covProblems = coverageProblems();
+      const docPath = join(ROOT, COVERAGE_DOC);
+      covDocOk = existsSync(docPath) && readFileSync(docPath, "utf8") === renderCoverage();
+    } catch (e) {
+      covProblems = [e instanceof Error ? e.message.slice(0, 300) : String(e)];
+    }
+    chk(
+      "F13.16",
+      `ทุก op บัญชี (${ACCOUNT_OPS.length}) มีสถานะของเลขา (tool · ผ่านเครื่องมืออื่น · ไม่เปิด+เหตุผล)`,
+      covProblems.length === 0,
+      covProblems.length ? `${covProblems.length} ข้อ: ${covProblems.slice(0, 5).join(" | ")}` : "ครบ",
+    );
+    chk(
+      "F13.17",
+      "ledger/wo-notes/T7.1-coverage.md ตรงกับทะเบียน (ไม่ stale)",
+      covDocOk,
+      covDocOk ? "ตรง" : "ไม่ตรง — รัน: pnpm exec tsx scripts/gen-account-ai-coverage.mts --write",
+    );
+  }
 }
 
 // ─────────────────── F13 (ต่อ): ทะเบียน API บอร์ดงาน (K1.15 · D15) ───────────────────

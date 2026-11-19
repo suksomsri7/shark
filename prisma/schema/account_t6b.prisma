@@ -1,0 +1,176 @@
+// ACC T6.1 T6.3 T6.4 T6.9 (เลน 2 · T6b) — ส่งเอกสาร/เตือนชำระ · นำเข้า statement + จับคู่ · พื้นที่นักบัญชี · ตลาดออนไลน์
+// design notes: ledger/wo-notes/T6.1.md T6.3.md T6.4.md T6.9.md
+
+// T6.1 ▸ บันทึกการส่งเอกสาร/เตือนชำระถึงลูกค้า (อีเมล · LINE) — แถวต่อความพยายาม · ไม่เก็บไฟล์แนบ
+model AccountDocSend {
+  id          String    @id @default(cuid())
+  tenantId    String
+  systemId    String
+  documentId  String
+  contactId   String?
+  channel     String // EMAIL | LINE
+  purpose     String // DOCUMENT | REMINDER
+  ruleKey     String? // กฎเตือนอัตโนมัติ เช่น "D-3" "D+7" · null = คนกดส่ง
+  language    String    @default("TH")
+  recipient   String? // อีเมล · LINE = ชื่อที่แสดง (ไม่เก็บ userId ของ LINE)
+  subject     String?
+  body        String
+  link        String?
+  status      String    @default("QUEUED") // QUEUED | SENT | FAILED
+  transport   String? // CAPTURE | RESEND | LINE_OA | NONE
+  providerId  String?
+  error       String?
+  sentAt      DateTime?
+  openedAt    DateTime? // เปิดลิงก์สาธารณะของเอกสารครั้งแรกหลังส่ง (วัดจากหน้า /r/<token> — ไม่มีพิกเซลติดตาม)
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([systemId, documentId, createdAt])
+  @@index([systemId, purpose, createdAt])
+}
+
+// T6.3 ▸ ชื่อผู้โอน/คำในรายการเดินบัญชีที่ร้านยืนยันว่าเป็นผู้ติดต่อรายนี้ (เรียนรู้จากการกดจับคู่)
+model AccountBankContactAlias {
+  id        String   @id @default(cuid())
+  tenantId  String
+  systemId  String
+  contactId String
+  alias     String // ตัวพิมพ์เล็ก ช่องว่างเดียว (normalizeAlias)
+  source    String   @default("LEARNED") // LEARNED | MANUAL
+  hits      Int      @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([systemId, alias])
+  @@index([systemId, contactId])
+}
+
+// T6.3 ▸ การจับคอลัมน์ของไฟล์ statement ที่ร้านกำหนดเอง (ต่อช่องทางการเงิน)
+model AccountBankImportMapping {
+  id        String   @id @default(cuid())
+  tenantId  String
+  systemId  String
+  financeId String
+  columns   Json // { date, description, ref?, debit?, credit?, amount?, balance? } = ชื่อหัวคอลัมน์ในไฟล์
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([systemId, financeId])
+}
+
+// T6.4 ▸ ความเห็น/ธง "รอตรวจ" ของนักบัญชีบนเอกสาร/สมุดรายวัน/งวด (append-only: แก้ = แถวใหม่ · ปิด = resolvedAt)
+model AccountReviewItem {
+  id           String    @id @default(cuid())
+  tenantId     String
+  systemId     String
+  targetType   String // DOCUMENT | JOURNAL | PERIOD
+  targetId     String
+  body         String
+  authorId     String?
+  resolvedAt   DateTime?
+  resolvedById String?
+  resolveNote  String?
+  createdAt    DateTime  @default(now())
+
+  @@index([systemId, resolvedAt, createdAt])
+  @@index([systemId, targetType, targetId])
+}
+
+// T6.4 ▸ ลงนามปิดงวดร่วม (นักบัญชีอนุมัติ · เจ้าของรับทราบ) — แถวต่อการลงนาม · ถอน = revokedAt
+model AccountPeriodSignoff {
+  id        String    @id @default(cuid())
+  tenantId  String
+  systemId  String
+  periodKey String // "2026-09"
+  role      String // ACCOUNTANT | OWNER
+  userId    String
+  note      String?
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([systemId, periodKey])
+}
+
+// T6.4 ▸ คำเชิญนักบัญชี/สำนักงานบัญชีเข้าสมุด (ผูกกับ StaffInvite ของแกนกลาง · บทบาทบัญชีที่จะให้เมื่อรับ)
+model AccountAccountantInvite {
+  id           String    @id @default(cuid())
+  tenantId     String
+  systemId     String
+  staffInviteId String   @unique
+  firmName     String?
+  displayName  String? // ชื่อ/เบอร์ปิดเลขกลางตอนเชิญ (คำเชิญที่ถูกยกเลิกถูกลบ — รายการยังอ่านออก)
+  phoneMasked  String?
+  roleKey      String
+  membershipId String? // เมื่อรับคำเชิญแล้วและระบบกำหนดบทบาทให้แล้ว
+  assignedAt   DateTime?
+  revokedAt    DateTime?
+  createdById  String
+  createdAt    DateTime  @default(now())
+
+  @@index([systemId, createdAt])
+}
+
+// T6.9 ▸ การจับคอลัมน์ของไฟล์รายงานโอนเงินของแพลตฟอร์ม (ต่อแพลตฟอร์ม · ร้านกำหนดเอง)
+model AccountMarketplaceMapping {
+  id                String   @id @default(cuid())
+  tenantId          String
+  systemId          String
+  platform          String // SHOPEE | LAZADA | TIKTOK | OTHER
+  columns           Json // { orderId, orderDate?, sale, platformFee?, commission?, shipping?, voucherPlatform?, voucherSeller?, payout?, payoutDate? }
+  bankFinanceId     String? // บัญชีที่รับเงินโอน
+  feeTaxInvoice     String   @default("PENDING") // RECEIVED | PENDING | NONE — สถานะใบกำกับภาษีค่าธรรมเนียมของแพลตฟอร์ม (ตามกติกา T1.4)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([systemId, platform])
+}
+
+// T6.9 ▸ การนำเข้าไฟล์หนึ่งครั้ง → ร่างรายการบัญชี (DRAFT) → ลงบัญชี (POSTED) / ยกเลิก (VOIDED = กลับรายการ)
+model AccountMarketplaceImport {
+  id            String    @id @default(cuid())
+  tenantId      String
+  systemId      String
+  platform      String
+  fileName      String
+  fileHash      String
+  rowCount      Int       @default(0)
+  dupCount      Int       @default(0)
+  totals        Json // ยอดรวมแต่ละช่อง (สตางค์)
+  feeTaxInvoice String    @default("PENDING")
+  status        String    @default("DRAFT") // DRAFT | POSTED | VOIDED
+  entryIds      Json? // id ของ JV ที่ลง
+  postDate      DateTime?
+  importedById  String?
+  postedAt      DateTime?
+  postedById    String?
+  voidedAt      DateTime?
+  createdAt     DateTime  @default(now())
+
+  rows AccountMarketplaceRow[]
+
+  @@unique([systemId, platform, fileHash])
+  @@index([systemId, createdAt])
+}
+
+model AccountMarketplaceRow {
+  id                    String                   @id @default(cuid())
+  importId              String
+  import                AccountMarketplaceImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+  tenantId              String
+  systemId              String
+  platform              String
+  seq                   Int
+  orderId               String
+  orderDate             DateTime?
+  saleSatang            Int
+  platformFeeSatang     Int                      @default(0)
+  commissionSatang      Int                      @default(0)
+  shippingSatang        Int                      @default(0)
+  voucherPlatformSatang Int                      @default(0)
+  voucherSellerSatang   Int                      @default(0)
+  payoutSatang          Int
+
+  @@unique([systemId, platform, orderId])
+  @@index([importId, seq])
+}

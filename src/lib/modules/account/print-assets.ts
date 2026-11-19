@@ -42,8 +42,14 @@ export async function saveSignatureImage(ctx: Ctx, kind: "stamp" | "signature", 
 }
 
 /** แม่แบบ/ภาษาต่อชนิดเอกสาร + ผู้ลงนาม (บันทึกผ่าน saveDocSettings — ตรึงใบเก่าก่อนเขียนตาม T2.9) */
-export async function savePrintTemplates(ctx: Ctx, patch: { template?: PrintTemplate; language?: PrintLanguage; byType?: Record<string, { template?: string | null; language?: string | null }>; signerName?: string; signerTitle?: string }): Promise<{ ok: true } | { ok: false; reason: string }> {
+export async function savePrintTemplates(ctx: Ctx, patch: { template?: PrintTemplate; language?: PrintLanguage; byType?: Record<string, { template?: string | null; language?: string | null }>; signerName?: string; signerTitle?: string; fxRefByTemplate?: Record<string, boolean> }): Promise<{ ok: true } | { ok: false; reason: string }> {
   const cur = await getDocSettings(ctx);
+  // ACC T6 Job 0 ข้อ 5 ▸ คอลัมน์ราคาสกุลต่างประเทศ (อ้างอิง) ต่อแม่แบบ ◂
+  const fxRef = { ...cur.print.fxRefByTemplate };
+  for (const [t, on] of Object.entries(patch.fxRefByTemplate ?? {})) {
+    if (!isPrintTemplate(t)) return { ok: false, reason: `แม่แบบไม่ถูกต้อง: ${t}` };
+    fxRef[t] = on === true;
+  }
   const byType = { ...cur.print.byType };
   for (const [dt, v] of Object.entries(patch.byType ?? {})) {
     if (!/^[A-Z_]{2,40}$/.test(dt)) return { ok: false, reason: `ชนิดเอกสารไม่ถูกต้อง: ${dt}` };
@@ -63,6 +69,7 @@ export async function savePrintTemplates(ctx: Ctx, patch: { template?: PrintTemp
       byType,
       signerName: patch.signerName !== undefined ? patch.signerName.trim().slice(0, 80) : cur.print.signerName,
       signerTitle: patch.signerTitle !== undefined ? patch.signerTitle.trim().slice(0, 80) : cur.print.signerTitle,
+      fxRefByTemplate: fxRef,
     },
   });
   return r.ok ? { ok: true } : { ok: false, reason: "reason" in r ? String(r.reason) : "บันทึกไม่สำเร็จ" };
@@ -80,4 +87,9 @@ export async function setDocumentPrintTemplate(ctx: Ctx, docId: string, input: {
   await dbOf(ctx).accountDocument.update({ where: { id: doc.id }, data });
   await writeAudit({ tenantId: ctx.tenantId, actorId: actorId ?? null, actorType: "USER", action: "account.doc.print-template", targetType: "AccountDocument", targetId: doc.id, after: data });
   return { ok: true };
+}
+
+/** ACC T6 Job 0 ข้อ 1 (เลน 2) ▸ แม่แบบ/ภาษาที่ตั้งไว้ของเอกสารใบเดียว (เมนูพิมพ์ของหน้าเอกสาร) */
+export async function docPrintChoice(ctx: Ctx, docId: string): Promise<{ printTemplate: string | null; printLanguage: string | null } | null> {
+  return tenantDb(ctx).accountDocument.findFirst({ where: { id: docId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { printTemplate: true, printLanguage: true } });
 }

@@ -45,7 +45,7 @@ const docCurrency = defineOp({
   action: "account.doc.create",
   summary: "Set (or clear) the foreign currency of a DRAFT document. Line prices and discounts that were just saved are taken as amounts in that currency; already converted lines keep their foreign prices and are re-priced in baht at the new rate. Baht values (unit price, VAT, totals) are computed from the rate - the tax invoice always shows baht, the rate and its date (Revenue Department order Por.132/2548 clause 5). currency null = baht document.",
   label: "ตั้งสกุลเงินของเอกสาร",
-  tool: { name: "account_set_document_currency", hint: "Use when a draft quotation/invoice/purchase is priced in USD, EUR, JPY … Ask the rate and its date first. Proposed for confirmation." },
+  tool: { name: "account_set_document_currency", skill: "account_records", hint: "Use when a draft quotation/invoice/purchase is priced in USD, EUR, JPY etc. Ask the rate and its date first. Proposed for confirmation." },
   input: z.object({
     currency: z.string().regex(/^[A-Za-z]{3}$/).nullable().describe("ISO 4217 code (USD, EUR …). null or THB = baht."),
     rate: rateStr.optional().describe("Baht per 1 unit of the currency."),
@@ -70,7 +70,7 @@ const fxSettingsGet = defineOp({
   action: "account.report.view",
   summary: "Exchange-rate method of the book (BOT_REF default or BANK_BUY + bank name) and the legal-table rows: which rate sources the law accepts on a foreign-currency tax invoice and how many days the rate date may differ from the document date.",
   label: "ค่าตั้งอัตราแลกเปลี่ยน",
-  tool: { name: "account_fx_settings", hint: "Use before pricing a document in a foreign currency." },
+  tool: { name: "account_fx_settings", skill: "account_settings", hint: "Use before pricing a document in a foreign currency." },
   input: z.object({}).strict(),
   test: "T65-R1",
   async handler({ actor }) {
@@ -92,7 +92,7 @@ const fxSettingsPut = defineOp({
   action: "account.settings.manage",
   summary: "Choose the exchange-rate method used on foreign-currency tax invoices. Once chosen it must be used consistently unless the Revenue Department approves a change; documents using another source get warning FX_RATE_SOURCE_INCONSISTENT.",
   label: "ตั้งแหล่งอัตราแลกเปลี่ยน",
-  tool: { name: "account_update_fx_settings", hint: "Use when the owner says which exchange rate the shop uses. Proposed for confirmation." },
+  tool: { name: "account_update_fx_settings", skill: "account_settings", hint: "Use when the owner says which exchange rate the shop uses. Proposed for confirmation." },
   input: z.object({ rateSource: z.enum(FX_RATE_SOURCES).optional(), bankName: z.string().max(80).optional() }).strict(),
   test: "T65-W2",
   async handler({ actor, input }) {
@@ -116,7 +116,7 @@ const fxOpen = defineOp({
   action: "account.report.view",
   summary: "Open foreign-currency receivables and payables at a date, their baht carrying amount, and (when closing rates are given) the unrealised exchange difference at the closing rate (NPAEs 21.8). Nothing is posted.",
   label: "ยอดค้างสกุลต่างประเทศ ณ วันสิ้นงวด",
-  tool: { name: "account_fx_open_items", hint: "Use at month/year end to see foreign-currency balances and the revaluation difference." },
+  tool: { name: "account_fx_open_items", skill: "account_ledger", hint: "Use at month/year end to see foreign-currency balances and the revaluation difference." },
   input: z.object({ asOf: z.string().regex(YMD).optional().describe("Day (YYYY-MM-DD). Default: today."), closingRates: ratesIn }).strict(),
   test: "T65-R2",
   async handler({ actor, input }) {
@@ -132,7 +132,7 @@ const fxRevalue = defineOp({
   action: "account.journal.adjust",
   summary: "Post ONE adjusting journal entry for the unrealised exchange difference of open foreign-currency receivables/payables at a date, using the closing rates given (gain 4950 / loss 6915). Idempotent per date. The shop reverses it next period itself if it wants to.",
   label: "บันทึกปรับมูลค่าสกุลต่างประเทศ",
-  tool: { name: "account_fx_revalue", hint: "Use only after the owner/accountant confirmed the closing rates. Proposed for confirmation." },
+  tool: { name: "account_fx_revalue", skill: "account_ledger", hint: "Use only after the owner/accountant confirmed the closing rates. Proposed for confirmation." },
   input: z.object({ asOf: z.string().regex(YMD), closingRates: z.record(z.string().regex(/^[A-Z]{3}$/), rateStr) }).strict(),
   test: "T65-W3",
   async handler({ actor, input }) {
@@ -151,14 +151,14 @@ const printTemplatesGet = defineOp({
   action: "account.doc.view",
   summary: "Print templates (STANDARD, COMPACT, WITH_IMAGES, CLASSIC), the book default template and language (TH/EN - a tax invoice may be in Thai or English but always in baht), per-document-type overrides, signer name/title and whether stamp/signature images are set.",
   label: "แม่แบบใบพิมพ์",
-  tool: { name: "account_print_templates", hint: "Use for 'how do our documents print', before changing a template or printing in English." },
+  tool: { name: "account_print_templates", skill: "account_settings", hint: "Use for 'how do our documents print', before changing a template or printing in English." },
   input: z.object({}).strict(),
   test: "T66-R1",
   async handler({ actor }) {
     const ds = await getDocSettings(ctxOf(actor));
     const st = await dbOf(ctxOf(actor)).accountSettings.findFirst({ where: { systemId: actor.systemId }, select: { docConfig: true } });
     const cfg = (st?.docConfig ?? {}) as Record<string, unknown>;
-    return { templates: PRINT_TEMPLATES.map((t) => ({ code: t, label: PRINT_TEMPLATE_LABEL[t] })), template: ds.print.template, language: ds.print.language, byType: ds.print.byType, signerName: ds.print.signerName, signerTitle: ds.print.signerTitle, stampSet: !!cfg.stampUrl, signatureSet: !!cfg.signatureUrl };
+    return { templates: PRINT_TEMPLATES.map((t) => ({ code: t, label: PRINT_TEMPLATE_LABEL[t] })), template: ds.print.template, language: ds.print.language, byType: ds.print.byType, signerName: ds.print.signerName, signerTitle: ds.print.signerTitle, fxRefByTemplate: Object.fromEntries(PRINT_TEMPLATES.map((t) => [t, ds.print.fxRefByTemplate[t] !== false])), stampSet: !!cfg.stampUrl, signatureSet: !!cfg.signatureUrl };
   },
 });
 
@@ -169,15 +169,16 @@ const printTemplatesPut = defineOp({
   path: "/print/templates",
   kind: "write",
   action: "account.settings.manage",
-  summary: "Change the book's default print template/language, per-document-type overrides ({\"TAX_INVOICE\":{\"language\":\"EN\"}}, null fields remove an override) and the signer name/title. Already issued documents keep the seller data, notes, stamp and signature frozen when they were issued.",
+  summary: "Change the book's default print template/language, per-document-type overrides ({\"TAX_INVOICE\":{\"language\":\"EN\"}}, null fields remove an override) the signer name/title and, per template, whether foreign-currency documents print the foreign unit price as a reference column (fxRefByTemplate; default on - amounts stay in baht). Already issued documents keep the seller data, notes, stamp and signature frozen when they were issued.",
   label: "ตั้งแม่แบบใบพิมพ์",
-  tool: { name: "account_update_print_templates", hint: "Use when the owner wants another layout or English documents. Proposed for confirmation." },
+  tool: { name: "account_update_print_templates", skill: "account_settings", hint: "Use when the owner wants another layout or English documents. Proposed for confirmation." },
   input: z.object({
     template: tplIn.optional(),
     language: z.enum(["TH", "EN"]).optional(),
     byType: z.record(docTypeStr, z.object({ template: tplIn.nullable().optional(), language: z.enum(["TH", "EN"]).nullable().optional() }).strict()).optional(),
     signerName: z.string().max(80).optional(),
     signerTitle: z.string().max(80).optional(),
+    fxRefByTemplate: z.partialRecord(tplIn, z.boolean()).optional().describe("Per template: print the foreign unit price as a reference column on foreign-currency documents (default true)."),
   }).strict(),
   test: "T66-W1",
   async handler({ actor, input }) {
@@ -195,7 +196,7 @@ const docPrintTpl = defineOp({
   action: "account.doc.create",
   summary: "Choose the print template and/or language of ONE document (null = follow the document type / book default). Works on issued documents too: it changes the layout only, never the frozen legal content.",
   label: "ตั้งแม่แบบพิมพ์ของเอกสาร",
-  tool: { name: "account_set_document_print_template", hint: "Use for 'print this one in English' or another layout. Proposed for confirmation." },
+  tool: { name: "account_set_document_print_template", skill: "account_records", hint: "Use for 'print this one in English' or another layout. Proposed for confirmation." },
   input: z.object({ template: tplIn.nullable().optional(), language: z.enum(["TH", "EN"]).nullable().optional() }).strict(),
   test: "T66-W2",
   async handler({ actor, input, params }) {
@@ -213,7 +214,7 @@ const printImages = defineOp({
   action: "account.settings.manage",
   summary: "Upload (PNG/JPEG, at most 1 MB, base64) or remove (dataBase64 null) the company stamp or the signature image printed on documents. New images apply to documents issued from now on; issued documents keep the image frozen at issue.",
   label: "ตั้งรูปตราประทับ/ลายเซ็น",
-  tool: { name: "account_set_print_image", hint: "Use when the owner sends a stamp or signature image for documents. Proposed for confirmation." },
+  tool: { name: "account_set_print_image", skill: "account_settings", hint: "Use when the owner sends a stamp or signature image for documents. Proposed for confirmation." },
   input: z.object({ kind: z.enum(["stamp", "signature"]), contentType: z.enum(["image/png", "image/jpeg"]).optional(), dataBase64: z.string().max(1_400_000).nullable() }).strict(),
   test: "T66-W3",
   async handler({ actor, input }) {
@@ -241,7 +242,7 @@ const approvalGet = defineOp({
   action: "account.report.view",
   summary: "Multi-step approval workflow of the book (off by default): rules per document type with a minimum amount (satang) and 1-5 approval steps by accounting role or user. A shop rule, not a legal requirement.",
   label: "สายอนุมัติหลายขั้น",
-  tool: { name: "account_approval_settings", hint: "Use for 'who must approve purchase orders over X'." },
+  tool: { name: "account_approval_settings", skill: "account_settings", hint: "Use for 'who must approve purchase orders over X'." },
   input: z.object({}).strict(),
   test: "T67-R1",
   async handler({ actor }) {
@@ -255,15 +256,15 @@ const approvalPut = defineOp({
   path: "/approval/settings",
   kind: "write",
   action: "account.settings.manage",
-  summary: "Turn the approval workflow on/off and/or replace its rules. When on, a document matching a rule (type + amount >= minSatang; the highest matching tier wins) cannot be issued - or a purchase order approved - until every step approved. The creator cannot approve their own document unless allowSelf; the owner may approve any step.",
+  summary: "Turn the approval workflow on/off and/or replace its rules. When on, a document matching a rule (type + amount >= minSatang; the highest matching tier wins) cannot be issued - or a purchase order approved - until every step approved. The creator cannot approve their own document unless allowSelf; the owner may approve any step. When the shop has fewer distinct eligible approvers than steps, the owner may approve the remaining steps (recorded as an owner override); the response lists such rules in `unsatisfiable`.",
   label: "ตั้งสายอนุมัติ",
-  tool: { name: "account_update_approval_settings", hint: "Use when the owner sets approval limits. Proposed for confirmation." },
+  tool: { name: "account_update_approval_settings", skill: "account_settings", hint: "Use when the owner sets approval limits. Proposed for confirmation." },
   input: z.object({ enabled: z.boolean().optional(), rules: z.array(ruleIn).max(40).optional() }).strict(),
   test: "T67-W1",
   async handler({ actor, input }) {
     const r = await saveApprovalConfig({ ...actor.membership, userId: actorRefId(actor) }, ctxOf(actor), input);
     if (!r.ok) throw failed(r.reason);
-    return r.config;
+    return { ...r.config, unsatisfiable: r.unsatisfiable };
   },
 });
 
@@ -275,7 +276,7 @@ const docApprovalGet = defineOp({
   action: "account.doc.view",
   summary: "Approval chain state of a document: matching rule, steps, who approved when, next step, rejected or complete.",
   label: "สถานะสายอนุมัติของเอกสาร",
-  tool: { name: "account_document_approval", hint: "Use for 'who still has to approve this'." },
+  tool: { name: "account_document_approval", skill: "account_workflow", hint: "Use for 'who still has to approve this'." },
   input: z.object({}).strict(),
   test: "T67-R2",
   async handler({ actor, params }) {
@@ -292,7 +293,7 @@ const docApprovalDecide = defineOp({
   action: "account.doc.approve",
   summary: "Approve or reject the current step of a document's approval chain as the calling user. Rejecting needs a note and restarts the chain after resubmission. The last approval of a purchase order also approves the purchase order.",
   label: "อนุมัติ/ตีกลับขั้นอนุมัติ",
-  tool: { name: "account_decide_approval", hint: "Use when the user approves or rejects a document waiting for them. Proposed for confirmation." },
+  tool: { name: "account_decide_approval", skill: "account_workflow", hint: "Use when the user approves or rejects a document waiting for them. Proposed for confirmation." },
   input: z.object({ decision: z.enum(["APPROVE", "REJECT"]), note: z.string().max(500).optional() }).strict(),
   test: "T67-W2",
   async handler({ actor, input, params }) {
@@ -311,7 +312,7 @@ const docApprovalSubmit = defineOp({
   action: "account.doc.create",
   summary: "(Re)submit a document to its approval chain - needed after a rejection; approvals given at another amount do not count.",
   label: "ส่งอนุมัติ",
-  tool: { name: "account_submit_approval", hint: "Use after fixing a rejected document. Proposed for confirmation." },
+  tool: { name: "account_submit_approval", skill: "account_workflow", hint: "Use after fixing a rejected document. Proposed for confirmation." },
   input: z.object({}).strict(),
   test: "T67-W3",
   async handler({ actor, params }) {
@@ -329,7 +330,7 @@ const approvalPending = defineOp({
   action: "account.doc.view",
   summary: "Documents whose next approval step the calling user may decide.",
   label: "เอกสารรออนุมัติของฉัน",
-  tool: { name: "account_pending_approvals", hint: "Use for 'what is waiting for my approval'." },
+  tool: { name: "account_pending_approvals", skill: "account_workflow", hint: "Use for 'what is waiting for my approval'." },
   input: z.object({}).strict(),
   test: "T67-R3",
   async handler({ actor }) {
@@ -346,7 +347,7 @@ const dimensionsGet = defineOp({
   action: "account.report.view",
   summary: "Projects and cost centres of the book (codes usable on documents and lines; carried to journal lines at posting).",
   label: "โครงการ/ศูนย์ต้นทุน",
-  tool: { name: "account_dimensions", hint: "Use before tagging a document with a project or cost centre." },
+  tool: { name: "account_dimensions", skill: "account_settings", hint: "Use before tagging a document with a project or cost centre." },
   input: z.object({}).strict(),
   test: "T67-R4",
   async handler({ actor }) {
@@ -362,7 +363,7 @@ const dimensionsPut = defineOp({
   action: "account.settings.manage",
   summary: "Replace the list of projects and/or cost centres (code A-Z 0-9 . _ -, name, active). Removing a code does not change posted journal lines.",
   label: "ตั้งโครงการ/ศูนย์ต้นทุน",
-  tool: { name: "account_update_dimensions", hint: "Use when the owner adds a project or department. Proposed for confirmation." },
+  tool: { name: "account_update_dimensions", skill: "account_settings", hint: "Use when the owner adds a project or department. Proposed for confirmation." },
   input: z.object({ projects: z.array(dimRow).max(200).optional(), costCentres: z.array(dimRow).max(200).optional() }).strict(),
   test: "T67-W4",
   async handler({ actor, input }) {
@@ -380,7 +381,7 @@ const docDims = defineOp({
   action: "account.doc.create",
   summary: "Set the project / cost centre of a document that is not issued yet, and optionally per line (a line without a code follows the document). Posted entries are never rewritten - reverse and reissue instead.",
   label: "ตั้งโครงการ/ศูนย์ต้นทุนของเอกสาร",
-  tool: { name: "account_set_document_dimensions", hint: "Use for 'this bill belongs to project X'. Proposed for confirmation." },
+  tool: { name: "account_set_document_dimensions", skill: "account_records", hint: "Use for 'this bill belongs to project X'. Proposed for confirmation." },
   input: z.object({
     projectCode: z.string().max(20).nullable().optional(),
     costCentreCode: z.string().max(20).nullable().optional(),
@@ -402,7 +403,7 @@ const plByDim = defineOp({
   action: "account.report.view",
   summary: "Profit and loss split into one column per project (or cost centre) plus 'unassigned'; columns add up to the whole book. With `code` (\"\" = unassigned) returns the single P&L filtered to that code.",
   label: "กำไรขาดทุนแยกโครงการ/ศูนย์ต้นทุน",
-  tool: { name: "account_pl_by_dimension", hint: "Use for 'how much did project X make'." },
+  tool: { name: "account_pl_by_dimension", skill: "account_ledger", hint: "Use for 'how much did project X make'." },
   input: z.object({ from: z.string().regex(KEY).describe("First month (YYYY-MM)."), to: z.string().regex(KEY).describe("Last month (YYYY-MM)."), dimension: z.enum(["project", "costCentre"]).default("project"), code: z.string().max(20).optional() }).strict(),
   test: "T67-R5",
   async handler({ actor, input }) {
@@ -421,7 +422,7 @@ const poStatus = defineOp({
   action: "account.doc.view",
   summary: "Ordered, received (issued goods receipts) and remaining quantity per purchase-order line, and the goods receipts of the order.",
   label: "สถานะรับสินค้าของใบสั่งซื้อ",
-  tool: { name: "account_po_receipt_status", hint: "Use for 'what is still to be delivered on this PO'." },
+  tool: { name: "account_po_receipt_status", skill: "account_workflow", hint: "Use for 'what is still to be delivered on this PO'." },
   input: z.object({}).strict(),
   test: "T611-R1",
   async handler({ actor, params }) {
@@ -439,7 +440,7 @@ const grCreate = defineOp({
   action: "account.doc.create",
   summary: "Create a DRAFT goods receipt from an approved purchase order. Lines omitted = receive everything still outstanding; partial receipts allowed. Receiving more than ordered (beyond the shop's tolerance) returns warning GR_OVER_RECEIPT (acknowledged when issuing). A goods receipt is not a tax document: input VAT still comes from the vendor's tax invoice.",
   label: "สร้างใบรับสินค้า",
-  tool: { name: "account_create_goods_receipt", hint: "Use when goods of a purchase order arrive. Proposed for confirmation." },
+  tool: { name: "account_create_goods_receipt", skill: "account_workflow", hint: "Use when goods of a purchase order arrive. Proposed for confirmation." },
   input: z.object({ lines: z.array(z.object({ poLineId: z.string().max(40), qty: z.number().positive() }).strict()).max(200).optional(), issueDate: z.string().regex(YMD).optional(), note: z.string().max(500).optional() }).strict(),
   test: "T611-W1",
   async handler({ actor, input, params }) {
@@ -457,7 +458,7 @@ const grIssue = defineOp({
   action: "account.doc.issue",
   summary: "Issue a draft goods receipt: number it, receive linked stock items into inventory at the purchase-order net unit price, and post Dr inventory / Cr goods received not invoiced (2150). Over-receipt returns 409 legal_ack_required (GR_OVER_RECEIPT) until acknowledged.",
   label: "ออกใบรับสินค้า (รับเข้าคลัง)",
-  tool: { name: "account_issue_goods_receipt", hint: "Use after the goods were counted. Proposed for confirmation." },
+  tool: { name: "account_issue_goods_receipt", skill: "account_workflow", hint: "Use after the goods were counted. Proposed for confirmation." },
   input: z.object({ acknowledge: ackIn }).strict(),
   test: "T611-W2",
   async handler({ actor, input, params }) {
@@ -478,7 +479,7 @@ const grVoid = defineOp({
   action: "account.doc.void",
   summary: "Void a goods receipt that has no purchase record yet: stock goes back out with a reversing movement and the journal entry is reversed (nothing is deleted). A draft is simply cancelled.",
   label: "ยกเลิกใบรับสินค้า",
-  tool: { name: "account_void_goods_receipt", hint: "Use only when the receipt was wrong. Destructive.", risk: "DESTRUCTIVE" },
+  tool: { name: "account_void_goods_receipt", skill: "account_workflow", hint: "Use only when the receipt was wrong. Destructive.", risk: "DESTRUCTIVE" },
   input: z.object({ reason: z.string().min(1).max(500) }).strict(),
   test: "T611-W3",
   async handler({ actor, input, params }) {
@@ -496,7 +497,7 @@ const grToPurchase = defineOp({
   action: "account.doc.create",
   summary: "Create a DRAFT purchase record from an issued goods receipt (received quantities, purchase-order prices and VAT mode; stock lines post to 2150 so stock is not counted twice). Edit it to match the vendor's invoice; differences in quantity or price warn as a 3-way match (PO-GR-invoice) when issued.",
   label: "ทำใบซื้อจากใบรับสินค้า",
-  tool: { name: "account_goods_receipt_to_purchase", hint: "Use when the vendor's invoice for received goods arrives. Proposed for confirmation." },
+  tool: { name: "account_goods_receipt_to_purchase", skill: "account_workflow", hint: "Use when the vendor's invoice for received goods arrives. Proposed for confirmation." },
   input: z.object({}).strict(),
   test: "T611-W4",
   async handler({ actor, params }) {
@@ -514,7 +515,7 @@ const grSettingsGet = defineOp({
   action: "account.report.view",
   summary: "Over-receipt tolerance and invoice price tolerance (%) of the 3-way match warnings (0 = warn on any difference).",
   label: "ค่าตั้งการรับสินค้า",
-  tool: { name: "account_gr_settings", hint: "Use before explaining a 3-way match warning." },
+  tool: { name: "account_gr_settings", skill: "account_settings", hint: "Use before explaining a 3-way match warning." },
   input: z.object({}).strict(),
   test: "T611-R2",
   async handler({ actor }) {
@@ -530,7 +531,7 @@ const grSettingsPut = defineOp({
   action: "account.settings.manage",
   summary: "Set the over-receipt tolerance and the invoice price tolerance (0-100 %).",
   label: "ตั้งค่าการรับสินค้า",
-  tool: { name: "account_update_gr_settings", hint: "Use when the owner accepts small delivery/price differences. Proposed for confirmation." },
+  tool: { name: "account_update_gr_settings", skill: "account_settings", hint: "Use when the owner accepts small delivery/price differences. Proposed for confirmation." },
   input: z.object({ overTolerancePct: z.number().int().min(0).max(100).optional(), priceTolerancePct: z.number().int().min(0).max(100).optional() }).strict(),
   test: "T611-W5",
   async handler({ actor, input }) {

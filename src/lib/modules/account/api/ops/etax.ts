@@ -43,6 +43,7 @@ const attemptView = (a: EtaxAttemptView) => ({
 
 const etaxSettingsGet = defineOp({
   id: "etax.settings",
+  tool: { name: "account_etax_settings", skill: "account_ledger", hint: "Use to see the e-Tax invoice by e-mail settings of this book." }, // ACC T7.1 ◂
   method: "GET",
   path: "/etax/settings",
   kind: "read",

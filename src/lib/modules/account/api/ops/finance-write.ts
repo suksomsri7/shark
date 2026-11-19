@@ -182,6 +182,7 @@ const financeAccountCreateInput = z
 
 const financeAccountsCreate = defineOp({
   id: "finance-accounts.create",
+  tool: { name: "account_create_finance_account", skill: "account_money", hint: "Use to add a cash box, bank account or e-wallet. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/finance-accounts",
   kind: "write",
@@ -224,6 +225,7 @@ const financeAccountUpdateInput = z
 
 const financeAccountsUpdate = defineOp({
   id: "finance-accounts.update",
+  tool: { name: "account_update_finance_account", skill: "account_money", hint: "Use to change the name or bank details of a finance account. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "PATCH",
   path: "/finance-accounts/{id}",
   kind: "write",
@@ -258,6 +260,7 @@ const financeAccountsUpdate = defineOp({
 
 const financeAccountsArchive = defineOp({
   id: "finance-accounts.archive",
+  tool: { name: "account_archive_finance_account", skill: "account_money", hint: "Use to retire a finance account that is no longer used. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "DELETE",
   path: "/finance-accounts/{id}",
   kind: "write",
@@ -292,6 +295,7 @@ const openingInput = z
 
 const financeAccountsAddOpening = defineOp({
   id: "finance-accounts.add-opening",
+  tool: { name: "account_set_finance_opening", skill: "account_money", hint: "Use to record the opening balance of a finance account. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/finance-accounts/{id}/opening",
   kind: "write",
@@ -378,6 +382,7 @@ const topUpInput = z
 
 const pettyCashTopUp = defineOp({
   id: "petty-cash.top-up",
+  tool: { name: "account_petty_cash_top_up", skill: "account_money", hint: "Use to move money into the petty cash fund. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/petty-cash/top-up",
   kind: "write",
@@ -412,6 +417,7 @@ const reimburseInput = z
 
 const pettyCashReimburse = defineOp({
   id: "petty-cash.reimburse",
+  tool: { name: "account_petty_cash_reimburse", skill: "account_money", hint: "Use to refill petty cash for the receipts that were spent. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/petty-cash/reimburse",
   kind: "write",
@@ -458,6 +464,7 @@ const chequeCreateInput = z
 
 const chequesCreate = defineOp({
   id: "cheques.create",
+  tool: { name: "account_create_cheque", skill: "account_money", hint: "Use to record a cheque received from a customer or written to a vendor. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/cheques",
   kind: "write",
@@ -510,6 +517,7 @@ async function chequeInState(
 
 const chequesDeposit = defineOp({
   id: "cheques.deposit",
+  tool: { name: "account_deposit_cheque", skill: "account_money", hint: "Use when a received cheque was deposited at the bank. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/cheques/{id}/deposit",
   kind: "write",
@@ -531,6 +539,7 @@ const chequesDeposit = defineOp({
 
 const chequesClear = defineOp({
   id: "cheques.clear",
+  tool: { name: "account_clear_cheque", skill: "account_money", hint: "Use when the bank cleared a cheque. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/cheques/{id}/clear",
   kind: "write",
@@ -558,6 +567,7 @@ const chequesClear = defineOp({
 
 const chequesBounce = defineOp({
   id: "cheques.bounce",
+  tool: { name: "account_bounce_cheque", skill: "account_money", hint: "Use when a cheque bounced. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/cheques/{id}/bounce",
   kind: "write",
@@ -585,6 +595,7 @@ const chequesBounce = defineOp({
 
 const chequesVoid = defineOp({
   id: "cheques.void",
+  tool: { name: "account_void_cheque", skill: "account_money", hint: "Use to cancel a cheque recorded by mistake. Proposed for a two-step confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/cheques/{id}/void",
   kind: "danger",
@@ -635,6 +646,7 @@ const whtCertInput = z
 
 const whtIssueCert = defineOp({
   id: "wht.issue-cert",
+  tool: { name: "account_issue_wht_cert", skill: "account_ledger", hint: "Use to issue a withholding tax certificate for a payment we made. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/wht/certs",
   kind: "write",
@@ -682,6 +694,7 @@ const markFiledInput = z
 
 const whtMarkFiled = defineOp({
   id: "wht.mark-filed",
+  tool: { name: "account_wht_mark_filed", skill: "account_ledger", hint: "Use after a PND return was filed with the Revenue Department. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/wht/filings",
   kind: "write",
@@ -705,6 +718,7 @@ const whtMarkFiled = defineOp({
 
 const whtUnmarkFiled = defineOp({
   id: "wht.unmark-filed",
+  tool: { name: "account_wht_unmark_filed", skill: "account_ledger", hint: "Use only when a PND month was marked filed by mistake. Proposed for a two-step confirmation." }, // ACC T7.1 ◂
   method: "DELETE",
   path: "/wht/filings/{form}/{period}",
   kind: "danger",

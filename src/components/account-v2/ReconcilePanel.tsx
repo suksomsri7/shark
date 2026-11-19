@@ -27,7 +27,12 @@ import {
   createEntryFromLineAction,
   confirmMonthAction,
   reopenMonthAction,
+  acceptProposalAction,
+  autoMatchAction,
 } from "@/app/app/sys/[id]/account/finance/reconcile/actions";
+
+// ACC T6.3 (เลน 2) ▸ ป้ายข้อเสนอของแถวที่ไม่มีคู่ในสมุดรายวัน ◂
+const PROPOSAL_LABEL: Record<string, string> = { DOCUMENT: "รับ/จ่ายชำระเอกสารนี้แล้วจับคู่", FEE: "ลงค่าธรรมเนียมธนาคาร", INTEREST: "ลงดอกเบี้ยรับ", TRANSFER: "ลงโอนระหว่างบัญชีของร้าน" };
 
 const THAI_MONTH_ABBR = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
 
@@ -441,6 +446,46 @@ export function ReconcilePanel({
               </li>
             ))}
           </ul>
+        </section>
+      )}
+
+      {/* ── ACC T6.3 (เลน 2) ▸ ข้อเสนอจับคู่ + ความมั่นใจ · รับ 1 คลิก (ย้อนได้ที่แถวที่จับคู่แล้ว) ── */}
+      {s.hasStatement && s.statementId && (
+        <section className="card flex flex-col gap-2" data-testid="reconcile-proposals">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold">ข้อเสนอจับคู่</h2>
+            {!locked && (
+              <button type="button" className="btn btn-ghost text-sm" disabled={pending} onClick={() => run(() => autoMatchAction(systemId, s.statementId!))} data-testid="reconcile-smart-match">
+                จับคู่อัตโนมัติอีกครั้ง
+              </button>
+            )}
+          </div>
+          {(() => {
+            const rows = data.statementLines.filter((l) => (l.status === "SUGGESTED" && l.suggestedLineId) || (l.status === "UNMATCHED" && l.suggestedKind));
+            if (rows.length === 0) return <p className="text-sm text-[color:var(--color-muted)]" data-testid="reconcile-proposals-empty">ไม่มีข้อเสนอค้าง — แถวที่ไม่มีคู่จับคู่เองหรือสร้างรายการได้จากตารางด้านบน</p>;
+            return (
+              <ul className="flex flex-col text-sm" data-testid="reconcile-proposal-rows">
+                {rows.map((l) => (
+                  <li key={l.id} className="flex flex-wrap items-center gap-2 border-b py-2 last:border-0" style={{ borderColor: "var(--color-line)" }} data-testid={`reconcile-proposal-${l.seq}`}>
+                    <span className="w-16 shrink-0 text-xs text-[color:var(--color-muted)]">{dayLabel(l.txDate)}</span>
+                    <span className="min-w-0 flex-1 truncate">{l.description}</span>
+                    <span className="shrink-0 tabular-nums" style={l.amountSatang < 0 ? { color: "var(--color-danger)" } : undefined}>{signed(l.amountSatang)}</span>
+                    <span className="w-full text-xs text-[color:var(--color-muted)] sm:w-auto">
+                      {l.status === "SUGGESTED" ? "จับคู่กับรายการในระบบ" : PROPOSAL_LABEL[l.suggestedKind ?? ""] ?? ""}
+                      {typeof l.suggestedConfidence === "number" ? ` · มั่นใจ ${l.suggestedConfidence}%` : ""}
+                      {l.suggestedHint ? ` · ${l.suggestedHint}` : ""}
+                    </span>
+                    {!locked && (
+                      <button type="button" className="btn btn-primary text-xs" disabled={pending} onClick={() => run(() => acceptProposalAction(systemId, l.id))} data-testid={`reconcile-accept-${l.seq}`}>
+                        รับ
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            );
+          })()}
+          <p className="text-xs text-[color:var(--color-muted)]" data-testid="reconcile-feed-note">เชื่อมธนาคารอัตโนมัติ (ดึงรายการผ่าน API) — ยังไม่เปิดให้ใช้: ต้องมีผู้ให้บริการที่ทำสัญญากับธนาคาร · ตอนนี้นำเข้าไฟล์ CSV จากธนาคาร</p>
         </section>
       )}
 

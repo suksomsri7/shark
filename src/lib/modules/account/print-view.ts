@@ -19,7 +19,7 @@ import { DOC_LABEL, baht, getDocument, getSettings, orgDisplayName } from "./ser
 import { docVatRateGroups, vatSummaryRows } from "./totals";
 import { loadPrintNotes, stripReplacementNote } from "./print-notes"; // merge T2.7 × เลน 1 (T2.8/T2.2) ◂
 import { readSellerSnapshot } from "./seller-snapshot"; // ACC T2.9 ◂
-import { DOC_TITLE_EN, PRINT_EXTRA, amountInWords, formatDateEn } from "./print-i18n"; // ACC T6.6 ◂
+import { ADJUST_REASON_EN, DOC_TITLE_EN, PRINT_EXTRA, amountInWords, formatDateEn } from "./print-i18n"; // ACC T6.6 · T6 Job 0 ◂
 import { FX_RATE_SOURCE_LABEL_EN, FX_RATE_SOURCE_LABEL_TH, fcText, type FxRateSource } from "./fx-shared"; // ACC T6.5 ◂
 import { legalWarning } from "@/lib/core/settings/legal/warnings";
 
@@ -40,7 +40,13 @@ export async function adjustBlockOf(doc: Doc, lang: "TH" | "EN" = "TH"): Promise
   const isCredit = group === "CREDIT";
   const purchase = doc.docType.endsWith("_RECEIVED");
   const reason = adjustReasonOf(doc.adjustReasonCode);
-  const reasonText = (doc.adjustReason ?? "").trim() || (reason && reason.code !== "OTHER" ? reason.labelTh : "");
+  let reasonText = (doc.adjustReason ?? "").trim() || (reason && reason.code !== "OTHER" ? reason.labelTh : "");
+  // ACC T6 Job 0 ข้อ 4 ▸ ใบภาษาอังกฤษ: ป้ายเหตุผลตามรหัสเป็นอังกฤษ (ข้อความที่ร้านพิมพ์ต่อท้ายคงเดิม) ◂
+  const reasonEn = en && reason ? ADJUST_REASON_EN[reason.code] : undefined;
+  if (reasonEn && reason) {
+    if (reasonText === reason.labelTh) reasonText = reasonEn;
+    else if (reasonText.startsWith(`${reason.labelTh} — `)) reasonText = `${reasonEn}${reasonText.slice(reason.labelTh.length)}`;
+  }
   const difference = baseOf(doc);
   const orig = doc.sourceDocId ? await tenantDb({ tenantId: doc.tenantId, systemId: doc.systemId }).accountDocument.findFirst({ where: { id: doc.sourceDocId }, select: { id: true, docType: true, docNo: true, issueDate: true, subTotal: true, discountAmount: true } }) : null;
   let originalValue: number | null = null;
@@ -173,6 +179,8 @@ export async function loadPrintView(tenantId: string, systemId: string, docId: s
       amount: baht(l.amount),
       // ACC T2.1 ▸ ส่วนลดรายบรรทัด (B12 — ส่วนลดแสดงชัด · VAT คิดหลังส่วนลด) · ไม่มีส่วนลดสักบรรทัด = ไม่มีคอลัมน์ ◂
       discount: l.discount > 0 ? baht(l.discount) : null,
+      // ACC T6 Job 0 ข้อ 5 ▸ ราคาต่อหน่วยสกุลต่างประเทศ (อ้างอิงเท่านั้น — ยอดตามกฎหมายเป็นบาท) ◂
+      fcUnitPrice: doc.currency && po.fxRef && l.fcUnitPrice !== null && l.fcUnitPrice !== undefined ? fcText(l.fcUnitPrice, doc.currency) : null,
       imageUrl: l.product?.imageUrl ?? null,
       sku: l.product?.sku ?? "",
     })),

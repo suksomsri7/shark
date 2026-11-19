@@ -68,6 +68,9 @@ function columnsFor(docType: AccountDocType, base: string, slug: string): DocCol
       return [doc, vendorCol, issueDateCol, netCol, statusCol];
     case "PURCHASE_TAX_INVOICE":
       return [doc, vendorCol, issueDateCol, netCol, vatCol, statusCol];
+    case "GOODS_RECEIPT" as AccountDocType:
+      // ACC T6 Job 0 ข้อ 4 (เลน 2) ▸ ใบรับสินค้าไม่มีกำหนดชำระ/ยอดที่ต้องจ่าย — วันที่รับ · มูลค่าตามราคาใบสั่งซื้อ ◂
+      return [doc, vendorCol, { ...issueDateCol, header: "วันที่รับ" }, { ...netCol, header: "มูลค่าตามใบสั่งซื้อ" }, statusCol];
     case "ASSET_PURCHASE":
       return [doc, vendorCol, issueDateCol, dueDateExpenseCol, netCol, payableCol, statusCol, invoiceReceivedCol];
     default: // PURCHASE / EXPENSE

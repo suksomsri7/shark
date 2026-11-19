@@ -247,6 +247,7 @@ const paymentsRecord = defineOp({
 
 const paymentsList = defineOp({
   id: "payments.list",
+  tool: { name: "account_list_payments", skill: "account_money", hint: "Use to see every payment recorded on one document." }, // ACC T7.1 ◂
   method: "GET",
   path: "/documents/{id}/payments",
   kind: "read",
@@ -397,6 +398,7 @@ const payReqCreateInput = z
 
 const paymentRequestsCreate = defineOp({
   id: "payment-requests.create",
+  tool: { name: "account_create_payment_request", skill: "account_money", hint: "Use to ask the customer to pay a document by PromptPay. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/payment-requests",
   kind: "write",
@@ -427,6 +429,7 @@ const payReqConfirmInput = z
 
 const paymentRequestsConfirm = defineOp({
   id: "payment-requests.confirm",
+  tool: { name: "account_confirm_payment_request", skill: "account_money", hint: "Use when the money of a PromptPay request has arrived in the account. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/payment-requests/{id}/confirm",
   kind: "write",
@@ -449,6 +452,7 @@ const paymentRequestsConfirm = defineOp({
 
 const paymentRequestsCancel = defineOp({
   id: "payment-requests.cancel",
+  tool: { name: "account_cancel_payment_request", skill: "account_money", hint: "Use to cancel a PromptPay request that should no longer be paid. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/payment-requests/{id}/cancel",
   kind: "write",
@@ -481,6 +485,7 @@ const candidatesInput = z
 
 const documentsGroupCandidates = defineOp({
   id: "documents.group-candidates",
+  tool: { name: "account_group_payment_candidates", skill: "account_money", hint: "Use to find open documents of one contact that can be paid together." }, // ACC T7.1 ◂
   method: "GET",
   path: "/documents/group-candidates",
   kind: "read",
@@ -535,6 +540,7 @@ const groupPaymentInput = z
 
 const paymentsRecordGroup = defineOp({
   id: "payments.record-group",
+  tool: { name: "account_record_group_payment", skill: "account_money", hint: "Use when one transfer pays several documents of the same contact. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/payments/group",
   kind: "write",
@@ -599,6 +605,7 @@ const voidGroupInput = z
 
 const paymentsVoidGroup = defineOp({
   id: "payments.void-group",
+  tool: { name: "account_void_group_payment", skill: "account_money", hint: "Use to undo a group payment recorded by mistake. Proposed for a two-step confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/payments/group/{batchKey}/void",
   kind: "danger",

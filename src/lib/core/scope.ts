@@ -485,6 +485,7 @@ const MODULE_SCOPES: Record<string, ScopeDescriptor> = {
   AccountProductBundleItem: sys(),
   AccountProductOpeningLot: sys(),
   AccountDeferral: sys(), // ACC T5.10 — รายได้รับล่วงหน้าทยอยรับรู้
+  AccountAuditDismissal: sys(), // ACC T7.3 — ข้อค้นพบของชุดตรวจสมุดที่คนปิดพร้อมเหตุผล
   AccountCategory: sys(),
   AccountFinance: sys(),
   // WO 5.1 (บัญชี V2 §10.1) — ยอดยกมาหลายรายการ + โอนระหว่างช่องทาง ของ AccountFinance (ผูก tenantId+systemId ทั้งคู่)
@@ -499,6 +500,16 @@ const MODULE_SCOPES: Record<string, ScopeDescriptor> = {
   AccountVatFiling: sys(), // V2 (WO 6.2 §11.4): ทำเครื่องหมายยื่น ภ.พ.30 ต่องวด — ใช้ในเช็กลิสต์ปิดงวด
   AccountDocumentPrint: sys(), // ACC T2.7: ประวัติการพิมพ์ (ต้นฉบับ/สำเนา/ใบแทน)
   AccountDocApproval: sys(), // ACC T6.7: สายอนุมัติหลายขั้นของเอกสาร (append-only)
+  // ACC T6.1 T6.3 T6.4 T6.9 (เลน 2 · T6b) ▸ ทุกตารางผูกระบบบัญชี (tenantId + systemId) ◂
+  AccountDocSend: sys(),
+  AccountBankContactAlias: sys(),
+  AccountBankImportMapping: sys(),
+  AccountReviewItem: sys(),
+  AccountPeriodSignoff: sys(),
+  AccountAccountantInvite: sys(),
+  AccountMarketplaceMapping: sys(),
+  AccountMarketplaceImport: sys(),
+  AccountMarketplaceRow: sys(),
   AccountEtaxSubmission: sys(), // ACC T5.4: e-Tax by Time Stamp — ความพยายามส่ง
   AccountEtaxFile: sys(), // ACC T5.4: ไฟล์ที่ส่ง/ไฟล์ประทับเวลา (ไบต์ + sha256)
   AccountBadDebtRecovery: sys(), // ACC T5c: หนี้สูญได้รับคืน

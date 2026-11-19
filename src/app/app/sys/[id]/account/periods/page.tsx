@@ -112,9 +112,18 @@ export default async function PeriodsPage({
             ปิดงวด = ล็อกไม่ให้ลงบัญชีย้อนหลังในงวดนั้น · เปิดใหม่ได้แต่ต้องมีเหตุผลและถูกบันทึกไว้
           </p>
         </div>
-        <Link href={`${base}/reports/trial-balance?from=${selected}&to=${selected}`} className="btn btn-ghost text-sm">
-          <AccountIcon name="report" className="h-4 w-4" /> ดูงบทดลองของงวด
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          {/* ACC T7.4/T7.3 ▸ เลขาช่วยปิดเดือน (เช็กลิสต์ลำดับขั้น + ชุดข้อเสนอ) · ตรวจสมุด ◂ */}
+          <Link href={`${base}/month-close?p=${selected}`} className="btn btn-primary text-sm" data-testid="periods-to-month-close">
+            เลขาช่วยปิดเดือน
+          </Link>
+          <Link href={`${base}/audit`} className="btn btn-ghost text-sm" data-testid="periods-to-audit">
+            ตรวจสมุดบัญชี
+          </Link>
+          <Link href={`${base}/reports/trial-balance?from=${selected}&to=${selected}`} className="btn btn-ghost text-sm">
+            <AccountIcon name="report" className="h-4 w-4" /> ดูงบทดลองของงวด
+          </Link>
+        </div>
       </div>
 
       {sp.err && <p className="text-sm text-[color:var(--color-danger)]">{sp.err}</p>}

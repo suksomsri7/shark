@@ -500,6 +500,7 @@ const documentsCreate = defineOp({
 
 const documentsUpdate = defineOp({
   id: "documents.update",
+  tool: { name: "account_update_draft", skill: "account_records", hint: "Use to change a draft document (lines, dates, contact) before it is issued. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "PATCH",
   path: "/documents/{id}",
   kind: "write",
@@ -548,6 +549,7 @@ const documentsUpdate = defineOp({
 
 const documentsDelete = defineOp({
   id: "documents.delete",
+  tool: { name: "account_delete_draft", skill: "account_records", hint: "Use to throw away a draft that was never issued. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "DELETE",
   path: "/documents/{id}",
   kind: "write",
@@ -664,6 +666,7 @@ const respondInput = z
 
 const documentsRespond = defineOp({
   id: "documents.respond",
+  tool: { name: "account_respond_quotation", skill: "account_records", hint: "Use when the customer accepted or declined a quotation. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/documents/{id}/respond",
   kind: "write",
@@ -717,6 +720,7 @@ const rejectInput = z
 
 const documentsReject = defineOp({
   id: "documents.reject",
+  tool: { name: "account_reject_document", skill: "account_records", hint: "Use when an approver rejects a document waiting for approval. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/documents/{id}/reject",
   kind: "write",
@@ -783,6 +787,7 @@ const documentsInputVatNotClaimable = defineOp({
 
 const documentsReceive = defineOp({
   id: "documents.receive",
+  tool: { name: "account_receive_tax_invoice", skill: "account_records", hint: "Use when the vendor's tax invoice has physically arrived. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/documents/{id}/receive",
   kind: "write",
@@ -859,6 +864,7 @@ const documentsVoid = defineOp({
 
 const documentsDeposits = defineOp({
   id: "documents.deposits",
+  tool: { name: "account_document_deposits", skill: "account_records", hint: "Use to see which deposits a document already deducts and which are still available." }, // ACC T7.1 ◂
   method: "GET",
   path: "/documents/{id}/deposits",
   kind: "read",
@@ -906,6 +912,7 @@ const setDepositsInput = z
 
 const documentsSetDeposits = defineOp({
   id: "documents.set-deposits",
+  tool: { name: "account_apply_deposits", skill: "account_records", hint: "Use to deduct received deposits from an invoice or receipt draft. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "PUT",
   path: "/documents/{id}/deposits",
   kind: "write",
@@ -956,6 +963,7 @@ const setTagsInput = z.object({ tags: tagsField }).strict();
 
 const documentsSetTags = defineOp({
   id: "documents.set-tags",
+  tool: { name: "account_set_document_tags", skill: "account_records", hint: "Use to label a document with tags. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "PUT",
   path: "/documents/{id}/tags",
   kind: "write",
@@ -1033,6 +1041,7 @@ const documentsAddAttachment = defineOp({
 
 const documentsDeleteAttachment = defineOp({
   id: "documents.delete-attachment",
+  tool: { name: "account_remove_document_file", skill: "account_records", hint: "Use to detach a wrong file from a document. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "DELETE",
   path: "/documents/{id}/attachments/{attId}",
   kind: "write",
@@ -1291,6 +1300,7 @@ const recurringCreate = defineOp({
 
 const recurringUpdate = defineOp({
   id: "recurring.update",
+  tool: { name: "account_update_recurring", skill: "account_records", hint: "Use to change the schedule or content of a recurring rule. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "PATCH",
   path: "/recurring/{id}",
   kind: "write",
@@ -1336,6 +1346,7 @@ const recurringUpdate = defineOp({
 
 const recurringSetActive = defineOp({
   id: "recurring.set-active",
+  tool: { name: "account_pause_recurring", skill: "account_records", hint: "Use to pause or resume a recurring rule. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/recurring/{id}/active",
   kind: "write",
@@ -1357,6 +1368,7 @@ const recurringSetActive = defineOp({
 
 const recurringDelete = defineOp({
   id: "recurring.delete",
+  tool: { name: "account_delete_recurring", skill: "account_records", hint: "Use to remove a recurring rule; documents it already made stay. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "DELETE",
   path: "/recurring/{id}",
   kind: "write",
@@ -1378,6 +1390,7 @@ const recurringDelete = defineOp({
 
 const recurringRun = defineOp({
   id: "recurring.run",
+  tool: { name: "account_run_recurring_now", skill: "account_records", hint: "Use to make the next document of a recurring rule now instead of waiting. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/recurring/{id}/run",
   kind: "write",

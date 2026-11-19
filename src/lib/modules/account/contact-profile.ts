@@ -19,6 +19,7 @@ import { agingReport } from "./reports";
 import { docTypeLabel, dayKeyBkk } from "./dashboard";
 import { findLinkedSystemIds, listDocumentsPaged, STATUS_LABEL } from "./service";
 import { accountTone } from "./ui";
+import { BAD_DEBT_LABEL_TH } from "./bad-debt-shared"; // ACC 19 พ.ย. ◂
 import { editorDetailPath, editorListPath, editorNewPath } from "./doc-editor-config";
 import {
   getRegularCustomerRule,
@@ -468,6 +469,8 @@ const DOC_ROW_SELECT = {
   paidTotal: true,
   status: true,
   voidedAt: true,
+  // ACC 19 พ.ย. ▸ ใบตัดหนี้สูญ — นับรายการตัดหนี้สูญในคำสั่งเดียวกัน (relation _count = subquery · งบ query แท็บเอกสาร/ไฟล์เต็ม 12 แล้ว) ◂
+  _count: { select: { payments: { where: { channel: "BAD_DEBT" as const, voidedAt: null } } } },
 } as const;
 
 type DocRowRaw = {
@@ -480,11 +483,14 @@ type DocRowRaw = {
   paidTotal: number;
   status: AccountDocStatus;
   voidedAt: Date | null;
+  _count?: { payments: number };
 };
 
 const OVERDUE_STATUSES: AccountDocStatus[] = ["AWAITING_PAYMENT", "PARTIAL"];
 
 function toDocRow(d: DocRowRaw, asOf: Date, href: string): ProfileDocRow {
+  // ACC 19 พ.ย. (ของค้าง T5c) ▸ ใบที่ปิดด้วยการตัดหนี้สูญไม่ใช่ "ชำระแล้ว" — จำนวนอย่างเดียวแยก "ทั้งใบ/บางส่วน" ไม่ได้ ⇒ ป้าย "ตัดหนี้สูญ" (ละเอียดที่หน้าเอกสาร/รายการ) ◂
+  const bd = d.status === "PAID" && (d._count?.payments ?? 0) > 0 ? { labelTh: BAD_DEBT_LABEL_TH.FULL } : null;
   const due = d.dueDate ?? d.issueDate;
   const overdue =
     d.voidedAt === null &&
@@ -500,8 +506,8 @@ function toDocRow(d: DocRowRaw, asOf: Date, href: string): ProfileDocRow {
     dueDate: d.dueDate ? d.dueDate.toISOString() : null,
     grandTotal: d.grandTotal,
     status: d.status,
-    statusLabel: STATUS_LABEL[d.status] ?? d.status,
-    statusTone: accountTone(d.status),
+    statusLabel: bd?.labelTh ?? STATUS_LABEL[d.status] ?? d.status,
+    statusTone: bd ? "muted" : accountTone(d.status),
     overdue,
     href,
   };

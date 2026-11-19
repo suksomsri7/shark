@@ -144,6 +144,13 @@ export function ConnectionsPanel(p: ConnectionsPanelProps) {
           >
             ← หัวข้อตั้งค่า
           </Link>
+          {/* ACC T6.8 T6.9 (เลน 2) ▸ ภาพรวมการเชื่อม (อ่านอย่างเดียว) · ตลาดออนไลน์ (นำเข้าไฟล์) — ลิงก์ ไม่ใช่สวิตช์ ◂ */}
+          {p.sub === "shark" && (
+            <div className="mb-3 flex flex-wrap gap-3 text-sm" data-testid="conn-t6b-links">
+              <Link className="underline" href={`${p.base}/settings/connections/overview`} data-testid="conn-overview-link">ภาพรวมการเชื่อม: ลงบัญชีล่าสุด · รายการค้าง</Link>
+              <Link className="underline" href={`${p.base}/finance/marketplace`} data-testid="conn-marketplace-link">ตลาดออนไลน์ (Shopee / Lazada / TikTok Shop) — นำเข้าไฟล์รายงาน</Link>
+            </div>
+          )}
           {body}
         </div>
       </div>

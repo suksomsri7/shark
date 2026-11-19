@@ -120,8 +120,11 @@ console.log("P0 สายไฟ/ทะเบียน (อ่านจากซ�
     existsSync(join(ROOT, "scripts/acc-v2-cron-recurring.mts")));
 
   const detailSrc = readFileSync(join(ROOT, "src/components/account-v2/DocDetailPage.tsx"), "utf8");
-  assert("P0.15 ⋯ ของหน้าเอกสารเดินสาย sendPaymentReminderAction จริง (ไม่ใช่ป้าย 'เร็ว ๆ นี้' แล้ว)",
-    detailSrc.includes("sendPaymentReminderAction") && !/soon\("เตือนชำระ"\)/.test(detailSrc));
+  // ORACLE-EDIT (เลน 2 · ACC T6.1): เตือนชำระย้ายจากเมนู ⋯ ไปเมนู "ส่ง ▾ › ส่งถึงลูกค้า" (SendDocDialog → sendDocAction → doc-send.sendDocToCustomer)
+  //   เจ้าของสั่งไม่ให้มีปุ่มซ้ำ · ฟังก์ชัน sendPaymentReminder (P5) ยังอยู่และผ่านช่องทางเดียวกัน — ข้อนี้ตรวจว่าเดินสายจริง ไม่ใช่ป้าย "เร็ว ๆ นี้"
+  const sendDlgSrc = readFileSync(join(ROOT, "src/components/account-v2/SendDocDialog.tsx"), "utf8");
+  assert("P0.15 หน้าเอกสารเดินสายเตือนชำระจริง (เมนูส่ง → SendDocDialog → sendDocAction · ไม่ใช่ป้าย 'เร็ว ๆ นี้')",
+    detailSrc.includes("send={sendProps}") && sendDlgSrc.includes("sendDocAction") && sendDlgSrc.includes('value="REMINDER"') && !/soon\("เตือนชำระ"\)/.test(detailSrc));
   assert('P0.16 ⋯ มี "ตั้งเป็นเอกสารประจำ" ชี้ /recurring/new?from=', detailSrc.includes("recurring/new?from="));
 }
 

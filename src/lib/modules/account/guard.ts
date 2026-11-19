@@ -173,6 +173,8 @@ export const ACCOUNT_PAGE_PERMISSIONS: Record<string, string> = {
   "overview/expense/page.tsx": "account.doc.view",
   "overview/revenue/page.tsx": "account.doc.view",
   "periods/page.tsx": "account.period.close",
+  "month-close/page.tsx": "account.period.close", // ACC T7.4 — เลขาปิดเดือน
+  "audit/page.tsx": "account.report.view", // ACC T7.3 — ตรวจสมุดบัญชี
   "po/[docId]/edit/page.tsx": "account.doc.create",
   "po/[docId]/page.tsx": "account.doc.view",
   "po/new/page.tsx": "account.doc.create",
@@ -222,6 +224,11 @@ export const ACCOUNT_PAGE_PERMISSIONS: Record<string, string> = {
   "goods-receipt/page.tsx": "account.doc.view", // ใบรับสินค้า (GOODS_RECEIPT)
   "goods-receipt/[docId]/page.tsx": "account.doc.view",
   "settings/advanced/upload/route.ts": "account.settings.manage", // อัปโหลดรูปตรา/ลายเซ็น (route handler · ตรวจสิทธิ์ในตัว)
+  // ACC T6.1 T6.4 T6.8 T6.9 (เลน 2 · T6b) ◂
+  "accountant/page.tsx": "account.journal.view", // พื้นที่นักบัญชี (เชิญ/ถอนตรวจ account.settings.manage ใน action · ลงนามตรวจ account.period.close)
+  "accountant/closing-pack/route.ts": "account.report.view", // ชุดปิดบัญชี ZIP (route handler · ตรวจสิทธิ์ในตัว)
+  "settings/connections/overview/page.tsx": "account.report.view", // ภาพรวมการเชื่อม (อ่านอย่างเดียว)
+  "finance/marketplace/page.tsx": "account.import", // ตลาดออนไลน์
   // WO 8.3 (§9.4–§9.5): สิทธิ์ผู้ใช้งาน + การเชื่อมต่อ — แก้ได้ = แก้สิทธิ์คนอื่น/ท่อเงินเข้าบัญชี ⇒ สิทธิ์ตั้งค่าเต็ม
   //   (การแจกสิทธิ์ให้คนอื่นยังต้องผ่านด่านที่ 2 ของ staff/service ซึ่งบังคับ `settings.staff.write` อีกชั้น)
   "settings/permissions/page.tsx": "account.settings.manage",

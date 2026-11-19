@@ -1,5 +1,11 @@
 import { legalWarning } from "@/lib/core/settings/legal/warnings";
 import { T6DocPanel } from "./T6DocPanel"; // ACC T6.5–T6.11 (เลน 2) ◂
+import { decideApprovalAction as chainDecideAction, submitApprovalAction as chainSubmitAction } from "@/lib/modules/account/t6-actions"; // ACC T6 Job 0 ข้อ 2 (เลน 2) ◂
+import { chainState } from "@/lib/modules/account/approval-chain";
+import { PRINT_TEMPLATES, PRINT_TEMPLATE_LABEL } from "@/lib/modules/account/settings-schema";
+import { docPrintChoice } from "@/lib/modules/account/print-assets";
+import { SEND_DOC_TYPES, sendContext } from "@/lib/modules/account/doc-send"; // ACC T6.1 (เลน 2) ◂
+import { publicOrigin } from "@/lib/core/origin";
 import { listPaymentChannels } from "@/lib/modules/account/payment";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -44,8 +50,6 @@ import { depositSettlePreview } from "@/lib/modules/account/service"; // ACC T2.
 import { DepositSettleDialog } from "./DepositSettleDialog"; // ACC T2.4 ◂
 import { accountPermFlags, type AccountPermFlags } from "@/lib/modules/account/guard";
 // WO 1.9 — ⋯ "เตือนชำระ" (ส่งอีเมลจริง) + "ตั้งเป็นเอกสารประจำ"
-import { sendPaymentReminderAction } from "@/lib/modules/account/recurring-actions";
-import { paymentReminderBlockReason } from "@/lib/modules/account/service";
 import { isRecurringDocType } from "@/lib/modules/account/recurring-shared";
 import { isGroupDocType, groupDefOf } from "@/lib/modules/account/group";
 import { PaymentPanel } from "./PaymentPanel";
@@ -92,7 +96,6 @@ const EXPENSE_PAYABLE_TYPES: readonly AccountDocType[] = ["PURCHASE", "EXPENSE",
 const DEPOSIT_TYPES: readonly AccountDocType[] = ["DEPOSIT_RECEIPT", "DEPOSIT_PAYMENT"];
 const ACTIVE_STATUSES = new Set(["DRAFT", "VOIDED", "CANCELLED", "REJECTED"]);
 // WO 1.9 — ชนิดที่เมนู ⋯ โชว์รายการ "เตือนชำระ" (ตรงกับ PAYMENT_REMINDER_TYPES ฝั่ง service)
-const PAYMENT_REMINDER_UI_TYPES: readonly AccountDocType[] = ["INVOICE", "BILLING_NOTE", "DEBIT_NOTE"];
 
 function labelOf(dt: AccountDocType): string {
   return DOC_LABEL[dt] ?? EXP_DOC_LABEL[dt] ?? dt;
@@ -117,7 +120,12 @@ function ActionRow({
   legalWarnings = [],
   cashSale = null,
   depositSettle = null,
+  chain = null,
+  selfPath = "",
 }: {
+  /** ACC T6 Job 0 ข้อ 2 (เลน 2) ▸ สายอนุมัติของร้านที่ยังไม่ครบ — ปุ่มหัวเอกสารชุดเดียวทำงานกับขั้นปัจจุบัน (ไม่มีแถวปุ่มที่สอง) */
+  chain?: { nextStep: number | null; total: number; label: string; rejected: boolean } | null;
+  selfPath?: string;
   /** ACC T2.4 — ใบรับมัดจำ: ข้อมูลก่อนคืน/ริบ (null = ไม่ใช่/ยังรับไม่ครบ) */
   depositSettle?: (NonNullable<Awaited<ReturnType<typeof depositSettlePreview>>> & { todayIso: string }) | null;
   /** T0.4 — คำเตือนกฎหมายของการออกเอกสารร่างนี้ (ช่องติ๊กยืนยันอยู่ในฟอร์มออกเอกสาร) */
@@ -137,6 +145,15 @@ function ActionRow({
   const dt = data.docType;
   const isPO = PO_TYPES.includes(dt);
   const isAdjustReceived = ADJUST_RECEIVED_TYPES.includes(dt);
+  // ACC T6 Job 0 ข้อ 2 ▸ สายอนุมัติที่ยังเปิด: ร่าง (ไม่ใช่ PO) หรือ PO รออนุมัติ ◂
+  const chainOpen = !!chain && ((isPO && data.status === "AWAITING_APPROVAL") || (!isPO && data.status === "DRAFT"));
+  const chainHidden = (
+    <>
+      <input type="hidden" name="systemId" value={systemId} />
+      <input type="hidden" name="docId" value={data.id} />
+      <input type="hidden" name="back" value={selfPath} />
+    </>
+  );
   const canPay =
     perm.recordPayment &&
     (data.status === "AWAITING_PAYMENT" || data.status === "PARTIAL") &&
@@ -295,6 +312,22 @@ function ActionRow({
     );
   }
 
+  if (chainOpen && chain) {
+    primary = chain.rejected ? (
+      <form action={chainSubmitAction}>
+        {chainHidden}
+        <SubmitButton className="w-full h-11 md:h-9 md:w-auto" data-testid="chain-resubmit">ส่งอนุมัติใหม่</SubmitButton>
+      </form>
+    ) : (
+      <form action={chainDecideAction}>
+        {chainHidden}
+        <input type="hidden" name="decision" value="APPROVE" />
+        <SubmitButton className="w-full h-11 md:h-9 md:w-auto" data-testid="chain-approve">
+          อนุมัติขั้นที่ {chain.nextStep} จาก {chain.total}
+        </SubmitButton>
+      </form>
+    );
+  }
   return (
     <div className="flex flex-wrap items-center gap-2">
       <div data-testid="btn-primary-action" className="w-full md:w-auto">
@@ -331,7 +364,21 @@ function ActionRow({
           <SubmitButton variant="ghost">ปฏิเสธ</SubmitButton>
         </form>
       )}
-      {isPO && data.status === "AWAITING_APPROVAL" && (
+      {chainOpen && chain && !chain.rejected && (
+        <ConfirmDialog
+          action={chainDecideAction}
+          fields={{ systemId, docId: data.id, back: selfPath, decision: "REJECT" }}
+          reasonField={{ name: "note", label: "เหตุผลที่ไม่อนุมัติ (ผู้สร้างแก้แล้วส่งอนุมัติใหม่ได้)" }}
+          triggerLabel={`ไม่อนุมัติขั้นที่ ${chain.nextStep}`}
+          triggerClassName="btn btn-ghost text-sm text-[color:var(--color-danger)]"
+          title={`ไม่อนุมัติขั้นที่ ${chain.nextStep} (${chain.label})?`}
+          detail="เอกสารถูกตีกลับในสายอนุมัติ — แก้แล้วส่งอนุมัติใหม่ได้"
+          confirmLabel="ยืนยันไม่อนุมัติ"
+          danger
+          testId="chain-reject"
+        />
+      )}
+      {isPO && data.status === "AWAITING_APPROVAL" && !(chainOpen && chain && !chain.rejected) && (
         <ConfirmDialog
           action={rejectPOAction}
           fields={{ systemId, docType: dt, id: data.id }}
@@ -457,22 +504,7 @@ function moreActionsFor(data: DocDetailData, base: string, targets: AccountDocTy
   // WO 1.9 §5.3 — "เตือนชำระ" ส่งอีเมลถึงลูกค้าจริง (IV/BN/DN ที่ยังค้างชำระ)
   //   ไม่มีอีเมล / ไม่มียอดค้าง → รายการยังอยู่ในเมนูแต่กดไม่ได้ **พร้อมเหตุผลไทย**
   //   (ห้ามซ่อนทิ้ง — ผู้ใช้ต้องรู้ว่าต้องไปเติมอีเมลที่ผู้ติดต่อ ไม่ใช่หาปุ่มไม่เจอ)
-  const remindBlock = paymentReminderBlockReason({
-    docType: dt,
-    status: data.status,
-    contactEmail: data.contact?.email ?? null,
-  });
-  if (remindBlock === null) {
-    items.push({
-      label: "เตือนชำระ",
-      submit: {
-        action: sendPaymentReminderAction,
-        fields: { systemId, id: data.id, backTo: detailPath },
-      },
-    });
-  } else if (PAYMENT_REMINDER_UI_TYPES.includes(dt)) {
-    items.push({ label: "เตือนชำระ", disabled: true, hint: remindBlock });
-  }
+  // ACC T6.1 (เลน 2) ▸ "เตือนชำระ" ย้ายไปเมนู "ส่ง ▾ › ส่งถึงลูกค้า" (อีเมล/LINE · บันทึกการส่ง) — ไม่มีปุ่มซ้ำในเมนูนี้ ◂
 
   // WO 1.9 §0.3 ข้อ 7 — "ตั้งเป็นเอกสารประจำ" จากเอกสารที่ออกแล้ว (เติมแม่แบบให้ล่วงหน้า)
   if (isRecurringDocType(dt) && !ACTIVE_STATUSES.has(data.status)) {
@@ -1240,6 +1272,24 @@ export async function DocDetailPage({
         ]
       : filedPreview;
 
+  // ACC T6.1 (เลน 2) ▸ ส่งถึงลูกค้า (อีเมล · LINE) — เอกสารขาออกที่ส่งได้เท่านั้น ◂
+  const sendCtx = side === "revenue" && SEND_DOC_TYPES.includes(dt) ? await sendContext({ tenantId, systemId }, data.id, await publicOrigin()) : null;
+  const sendProps = sendCtx ? { systemId, docId: data.id, email: sendCtx.email, line: sendCtx.line, remindBlockReason: sendCtx.remindBlockReason, linkNote: sendCtx.linkNote, blockReason: sendCtx.blockReason } : null;
+  // ACC T6 Job 0 ข้อ 1 (เลน 2) ▸ แม่แบบ/ภาษาของใบนี้อยู่ในเมนูพิมพ์ (ไม่ใช่บล็อกบนหน้า) ◂
+  const printRow = await docPrintChoice({ tenantId, systemId }, data.id);
+  const printStyle = {
+    template: printRow?.printTemplate ?? null,
+    language: printRow?.printLanguage ?? null,
+    templates: PRINT_TEMPLATES.map((t) => ({ value: t, label: PRINT_TEMPLATE_LABEL[t] })),
+    backPath: dt === ("GOODS_RECEIPT" as AccountDocType) ? `${base}/goods-receipt/${data.id}` : selfPath,
+    summary: `${printRow?.printTemplate ? PRINT_TEMPLATE_LABEL[printRow.printTemplate as (typeof PRINT_TEMPLATES)[number]] : "ตามค่าตั้ง"} · ${printRow?.printLanguage === "EN" ? "อังกฤษ" : printRow?.printLanguage === "TH" ? "ไทย" : "ภาษาตามค่าตั้ง"}`,
+  };
+  // ACC T6 Job 0 ข้อ 2 (เลน 2) ▸ สายอนุมัติของร้าน (ยังไม่ครบ) → ปุ่มหัวเอกสารชุดเดียว ◂
+  const chainView = ["DRAFT", "AWAITING_APPROVAL"].includes(data.status)
+    ? await chainState({ tenantId, systemId }, { id: data.id, docType: dt, grandTotal: data.grandTotal }).then((c) =>
+        c.required && !c.complete ? { nextStep: c.nextStep, total: c.steps.length, label: c.steps[(c.nextStep ?? 1) - 1]?.label ?? "", rejected: !!c.rejected } : null,
+      )
+    : null;
   const steps: StepDef[] = data.timeline.map((s) => ({
     code: s.code,
     label: s.label,
@@ -1290,7 +1340,7 @@ export async function DocDetailPage({
           </div>
           <div className="flex flex-wrap items-center gap-2 lg:shrink-0 lg:flex-nowrap">
             {/* ACCOUNT-FIX B1 — แชร์ลิงก์ + ลิงก์ชำระเงิน รวมเป็นเมนู "ส่ง ▾" · ชนิดที่ไม่รองรับทั้งคู่ = ไม่มีเมนู */}
-            {(SHARE_TYPES.includes(dt) || PAYMENT_REQUEST_DOC_TYPES.includes(dt)) && (
+            {(SHARE_TYPES.includes(dt) || PAYMENT_REQUEST_DOC_TYPES.includes(dt) || !!sendProps) && (
               <SendMenu
                 systemId={systemId}
                 docId={data.id}
@@ -1298,10 +1348,11 @@ export async function DocDetailPage({
                 shareBlockReason={shareBlockReason}
                 payLinkBlockReason={canPayLink ? null : payLinkBlockReason}
                 currentPayLink={currentPayLink}
+                send={sendProps}
               />
             )}
             {/* ACC T2.7 ▸ ปุ่มพิมพ์จริง (ต้นฉบับ/สำเนา/ชุด/ใบแทน/ต้นฉบับซ้ำ) + บันทึกประวัติการพิมพ์ — แทนลิงก์ PDF เดิม ◂ */}
-            <PrintMenu systemId={systemId} docId={data.id} base={base} isTaxInvoice={dt === "TAX_INVOICE"} isDraft={data.status === "DRAFT"} originalPrinted={data.originalPrinted} />
+            <PrintMenu systemId={systemId} docId={data.id} base={base} isTaxInvoice={dt === "TAX_INVOICE"} isDraft={data.status === "DRAFT"} originalPrinted={data.originalPrinted} style={printStyle} />
             <DocMoreMenu
               testId="doc-more-actions"
               items={moreActionsFor(data, base, targets, systemId, selfPath)}
@@ -1313,7 +1364,7 @@ export async function DocDetailPage({
         {/* WO 9.4 §0.3 ข้อ 8/9 — แท็กเอกสาร: ลบทีละแท็กได้ (เลิกทำได้ภายใน 5 นาที) — ไม่มีแท็ก = ไม่แสดงอะไร */}
         {data.tags.length > 0 && <DocTagsBlock systemId={systemId} docId={data.id} tags={data.tags} />}
 
-        <ActionRow data={data} systemId={systemId} side={side} base={base} editPath={editPath} vatRegistered={settings.vatRegistered} targets={targets} perm={perm} legalWarnings={legalWarnings} cashSale={cashSale} depositSettle={depositSettle} />
+        <ActionRow data={data} systemId={systemId} side={side} base={base} editPath={editPath} vatRegistered={settings.vatRegistered} targets={targets} perm={perm} legalWarnings={legalWarnings} cashSale={cashSale} depositSettle={depositSettle} chain={chainView} selfPath={selfPath} />
       </div>
 
       {taxPoint?.parked && (

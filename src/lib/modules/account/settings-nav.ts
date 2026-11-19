@@ -46,6 +46,7 @@ export const ADVANCED_SETTINGS_SUBS: { key: string; label: string }[] = [
   { key: "approval", label: "สายอนุมัติหลายขั้น" },
   { key: "dimensions", label: "โครงการ / ศูนย์ต้นทุน" },
   { key: "gr", label: "การรับสินค้า" },
+  { key: "send", label: "ส่งเอกสาร · เตือนชำระ" }, // ACC T6.1 (เลน 2) ◂
 ];
 
 /** หัวข้อย่อยของ "นโยบายบัญชี" (WO 8.2 · §9.3 — เรียงตามลำดับใน SPEC เป๊ะ) */

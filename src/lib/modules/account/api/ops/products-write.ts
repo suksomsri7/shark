@@ -252,6 +252,7 @@ const productsCreate = defineOp({
 
 const productsUpdate = defineOp({
   id: "products.update",
+  tool: { name: "account_update_product", skill: "account_records", hint: "Use to change a product's name, prices, accounts or VAT. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "PATCH",
   path: "/products/{id}",
   kind: "write",
@@ -274,6 +275,7 @@ const productsUpdate = defineOp({
 
 const productsArchive = defineOp({
   id: "products.archive",
+  tool: { name: "account_archive_product", skill: "account_records", hint: "Use to retire a product that is no longer sold or bought. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "DELETE",
   path: "/products/{id}",
   kind: "write",
@@ -305,6 +307,7 @@ const setBundleInput = z.object({ items: z.array(bundleItemInput).max(200) }).st
 
 const productsSetBundle = defineOp({
   id: "products.set-bundle",
+  tool: { name: "account_set_product_bundle", skill: "account_records", hint: "Use to set the components of a bundle product. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "PUT",
   path: "/products/{id}/bundle",
   kind: "write",
@@ -338,6 +341,7 @@ const openingLotInput = z
 
 const productsAddOpeningLot = defineOp({
   id: "products.add-opening-lot",
+  tool: { name: "account_add_opening_stock", skill: "account_records", hint: "Use to record stock the shop already had when it started using the books. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/products/{id}/opening-lots",
   kind: "write",
@@ -698,6 +702,7 @@ const stockDocApproveInput = z.object({ allowNegative: z.boolean().optional(), a
 
 const stockDocumentsApprove = defineOp({
   id: "stock-documents.approve",
+  tool: { name: "account_approve_stock_document", skill: "account_records", hint: "Use to approve a goods issue or stock adjustment waiting for approval. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/stock-documents/{id}/approve",
   kind: "write",

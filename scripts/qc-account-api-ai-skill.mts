@@ -49,7 +49,9 @@ try {
   const reg = tools.toolRegistry() as Any[];
   const regNames = new Set(reg.map((t) => t.def.name));
   chk("E1-K1.3", "ทุก tool ของสกิลอยู่ใน toolRegistry จริง + assertSkillRegistryComplete ไม่โยน", toolNames.every((n) => regNames.has(n)) && (() => { try { skills.assertSkillRegistryComplete(); return true; } catch { return false; } })(), "ครบ", toolNames.filter((n) => !regNames.has(n)).join(","));
-  const ops = (registry.ACCOUNT_OPS as Any[]).filter((o) => o.tool);
+  // ORACLE-EDIT (ACC T7.1 · 19 พ.ย.): เครื่องมือบัญชีแบ่งเป็นสกิลหลัก `account` + สกิลย่อย `account_*` ตามหมวด (กันสกิลเดียวโต ~216 ตัวที่ต้องโหลดทั้งก้อน)
+  //   ⇒ "สกิล" ของข้อนี้ = op ที่ประกาศ tool.skill ว่าง/"account" ↔ สกิล account (ไม่ขาดไม่เกินเหมือนเดิม) — ชุดย่อยตรวจใน qc-account-api-ai-coverage C3
+  const ops = (registry.ACCOUNT_OPS as Any[]).filter((o) => o.tool && (o.tool.skill ?? "account") === "account");
   chk("E1-K1.4", "op ที่ประกาศ tool ในทะเบียน = tool ของสกิล (ชื่อตรงกันทุกตัว ไม่ขาดไม่เกิน)", ops.length === toolNames.length && ops.every((o) => toolNames.includes(o.tool.name)), `${ops.length}`, `ops=${ops.length} skill=${toolNames.length} missing=${ops.filter((o) => !toolNames.includes(o.tool.name)).map((o) => o.tool.name).join(",")}`);
   const must = ["account_dashboard", "account_list_documents", "account_get_document", "account_report", "account_search_contacts", "account_search_products", "account_finance_balances", "account_create_document", "account_issue_document", "account_record_payment", "account_void_document", "account_create_contact", "account_create_payment_link", "account_close_period"];
   chk("E1-K1.5", "มี tool หลักครบ (dashboard/list/get/report/contacts/products/balances/create/issue/payment/void/contact/payment-link/close-period)", must.every((n) => toolNames.includes(n)), "ครบ", must.filter((n) => !toolNames.includes(n)).join(","));
@@ -106,7 +108,8 @@ try {
   const doc = await prisma.accountDocument.findFirst({ where: { systemId: SYS }, select: { id: true, status: true, grandTotal: true, source: true } });
   chk("E1-K3.5", "OWNER ยืนยัน → ok:true · เอกสาร DRAFT 1,070,000 source AI · note ไทยบอกผล", exec?.ok === true && doc?.status === "DRAFT" && doc?.grandTotal === 1_070_000 && doc?.source === "AI" && /[ก-๙]/.test(exec?.note ?? ""), "DRAFT", `${JSON.stringify(exec)} ${JSON.stringify(doc)}`);
   const issued = parse(await tools.runTool(ctx, "account_issue_document", { documentId: doc?.id }));
-  const execIssue = await proposals.executeProposal(owner, { tenantId: tid }, issued.proposalId);
+  // ORACLE-EDIT (ACC T7.6): ออกเอกสาร = ออกเลขที่ (กลับไม่ได้) ⇒ ยืนยันสองชั้น (ledger/wo-notes/T7.6.md) — เดิมยืนยันชั้นเดียว ◂
+  const execIssue = await proposals.executeProposal(owner, { tenantId: tid }, issued.proposalId, { confirm2x: true });
   const docIssued = await prisma.accountDocument.findUnique({ where: { id: doc?.id }, select: { status: true, docNo: true } });
   chk("E1-K3.6", "account_issue_document → proposal → ยืนยัน → เอกสาร AWAITING_PAYMENT docNo IV… + JV", execIssue?.ok === true && docIssued?.status === "AWAITING_PAYMENT" && /^IV/.test(docIssued?.docNo ?? "") && (await prisma.accountJournalEntry.count({ where: { systemId: SYS, refId: doc?.id } })) === 1, "IV", `${JSON.stringify(execIssue)} ${JSON.stringify(docIssued)}`);
   const paid = parse(await tools.runTool(ctx, "account_record_payment", { documentId: doc?.id, paidAt: ymd(), financeAccountId: cash.id, amountSatang: 1_070_000 }));

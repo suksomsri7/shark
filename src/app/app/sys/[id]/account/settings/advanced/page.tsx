@@ -19,6 +19,9 @@ import { DOC_LABEL } from "@/lib/modules/account/service";
 import { EXP_DOC_LABEL } from "@/lib/modules/account/expense";
 import { prisma } from "@/lib/core/db";
 import * as A from "@/lib/modules/account/t6-actions";
+import * as B from "@/lib/modules/account/t6b-actions";
+import { loadReminderSettings, loadTemplates } from "@/lib/modules/account/doc-send";
+import { docMailTransport, docLineTransport, NO_MAIL_CHANNEL_TH } from "@/lib/modules/account/doc-send-transport";
 
 export const dynamic = "force-dynamic";
 
@@ -43,6 +46,9 @@ export default async function AdvancedSettingsPage({ params, searchParams }: { p
   const ctx = { tenantId, systemId };
   const base = `/app/sys/${id}/account`;
   const back = `${base}/settings/advanced`;
+  const [rem, tpls] = await Promise.all([loadReminderSettings(ctx), loadTemplates(ctx)]); // ACC T6.1 ◂
+  const mailT = docMailTransport();
+  const lineT = docLineTransport();
   const [fx, ds, appr, perms, dims, gr, sample, cfgRow] = await Promise.all([
     loadFxSettings(ctx),
     getDocSettings(ctx),
@@ -131,6 +137,16 @@ export default async function AdvancedSettingsPage({ params, searchParams }: { p
                   <input name="signerTitle" defaultValue={ds.print.signerTitle} className={input} data-testid="adv-tpl-signer-title" />
                 </label>
               </div>
+              <fieldset className="flex flex-wrap items-center gap-3 text-xs" data-testid="adv-tpl-fxref">
+                <input type="hidden" name="fxrefForm" value="1" />
+                <legend className="mb-1">เอกสารสกุลต่างประเทศ: พิมพ์ราคาต่อหน่วยสกุลนั้นเป็นคอลัมน์อ้างอิง (ยอดตามกฎหมายยังเป็นบาท)</legend>
+                {PRINT_TEMPLATES.map((t) => (
+                  <label key={t} className="flex items-center gap-1">
+                    <input type="checkbox" name="fxref" value={t} defaultChecked={ds.print.fxRefByTemplate[t] !== false} data-testid={`adv-tpl-fxref-${t}`} />
+                    {PRINT_TEMPLATE_LABEL[t]}
+                  </label>
+                ))}
+              </fieldset>
               <table className="text-xs" data-testid="adv-tpl-bytype">
                 <thead>
                   <tr className="text-left text-neutral-600">
@@ -278,6 +294,66 @@ export default async function AdvancedSettingsPage({ params, searchParams }: { p
               </label>
               <button type="submit" className={btn} data-testid="adv-gr-save">บันทึก</button>
               <Link className="text-xs underline" href={`${base}/goods-receipt`}>ใบรับสินค้าทั้งหมด ›</Link>
+            </form>
+          </Card>
+
+          <Card id="send" title="ส่งเอกสาร · เตือนชำระ">
+            {/* ACC T6.1 (เลน 2) ▸ ช่องทาง · เตือนอัตโนมัติ (ค่าเริ่มปิด) · แม่แบบข้อความ ◂ */}
+            <ul className="text-xs" data-testid="adv-send-channels">
+              <li data-testid="adv-send-mail">
+                อีเมล: {!mailT.available ? NO_MAIL_CHANNEL_TH : mailT.name === "CAPTURE" ? "โหมดทดสอบ — ระบบเก็บข้อความไว้ในบันทึกการส่ง ไม่ส่งออกจริง" : "พร้อมส่ง"}
+              </li>
+              <li data-testid="adv-send-line">
+                LINE: {lineT.name === "CAPTURE" ? "โหมดทดสอบ — ไม่ส่งออกจริง" : "ส่งผ่าน LINE OA ที่ร้านเชื่อมในระบบแชท (ลูกค้าต้องผูกไลน์ไว้แล้ว)"}
+              </li>
+            </ul>
+            <form action={B.saveSendSettingsAction} className="flex flex-col gap-3" data-testid="adv-send-form">
+              {hidden("send")}
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" name="enabled" value="1" defaultChecked={rem.enabled} data-testid="adv-send-enabled" /> เตือนชำระลูกค้าอัตโนมัติ
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <label className="flex flex-col text-xs">
+                  วันที่เตือน (เทียบวันครบกำหนด · ติดลบ = ก่อน)
+                  <input name="offsets" defaultValue={rem.offsets.join(", ")} className={input} data-testid="adv-send-offsets" />
+                </label>
+                <label className="flex flex-col text-xs">
+                  เตือนอัตโนมัติไม่เกิน (ครั้ง/เอกสาร)
+                  <input name="maxCount" type="number" min={1} max={10} defaultValue={rem.maxCount} className={`${input} w-24`} data-testid="adv-send-max" />
+                </label>
+                <label className="flex flex-col text-xs">
+                  ห้ามส่งตั้งแต่
+                  <input name="quietStart" type="time" defaultValue={rem.quietStart} className={input} data-testid="adv-send-quiet-start" />
+                </label>
+                <label className="flex flex-col text-xs">
+                  ถึง
+                  <input name="quietEnd" type="time" defaultValue={rem.quietEnd} className={input} data-testid="adv-send-quiet-end" />
+                </label>
+                <label className="flex flex-col text-xs">
+                  ช่องทาง
+                  <select name="channel" defaultValue={rem.channel} className={input} data-testid="adv-send-channel">
+                    <option value="EMAIL">อีเมล</option>
+                    <option value="LINE">LINE</option>
+                    <option value="EMAIL_LINE">อีเมล และ LINE (ไม่มีไลน์ = อีเมล)</option>
+                  </select>
+                </label>
+              </div>
+              <p className="text-xs text-neutral-600">หยุดเตือนเองเมื่อชำระครบ ตัดหนี้สูญ ลูกค้าโต้แย้งยอด (ทำเครื่องหมายที่หน้าเอกสาร) หรือลูกค้าขอไม่รับ · การกดส่งเองไม่นับรวมจำนวนครั้ง</p>
+              <details className="text-xs" data-testid="adv-send-templates">
+                <summary className="cursor-pointer">แม่แบบข้อความ (ตัวแปร: {"{customer} {docType} {docNo} {amount} {remain} {dueDate} {link} {shop}"})</summary>
+                <div className="mt-2 grid gap-3 md:grid-cols-2">
+                  {tpls.map((t) => (
+                    <fieldset key={`${t.purpose}_${t.language}`} className="flex flex-col gap-1 rounded border p-2">
+                      <legend>{t.purpose === "REMINDER" ? "เตือนชำระ" : "ส่งเอกสาร"} · {t.language === "EN" ? "อังกฤษ" : "ไทย"}</legend>
+                      <input name={`tpl_${t.purpose}_${t.language}_subject`} defaultValue={t.subject} className={input} data-testid={`adv-send-tpl-${t.purpose}-${t.language}-subject`} />
+                      <textarea name={`tpl_${t.purpose}_${t.language}_body`} defaultValue={t.body} rows={6} className={input} data-testid={`adv-send-tpl-${t.purpose}-${t.language}-body`} />
+                    </fieldset>
+                  ))}
+                </div>
+              </details>
+              <div>
+                <button type="submit" className={btn} data-testid="adv-send-save">บันทึก</button>
+              </div>
             </form>
           </Card>
         </div>

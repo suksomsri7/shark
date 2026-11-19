@@ -534,6 +534,8 @@ export function ACCOUNT_NAV(base: string, vatRegistered: boolean): AccountNavGro
         // WO 5.3: หน้าจริงพร้อมใช้แล้ว (§10.2 · g10)
         page({ label: "กระทบยอดธนาคาร", href: `${base}/finance/reconcile`, status: "ready", icon: "bank", testId: "BANK_RECONCILE" }),
       ],
+      // ACC T6.9 (เลน 2) ▸ ตลาดออนไลน์ (เข้าจากตั้งค่า › การเชื่อมต่อ) ◂
+      hiddenPages: [page({ label: "ขายผ่านตลาดออนไลน์", href: `${base}/finance/marketplace`, status: "ready", icon: "shop", testId: "MARKETPLACE" })],
     },
 
     // 7. บัญชี
@@ -587,6 +589,11 @@ export function ACCOUNT_NAV(base: string, vatRegistered: boolean): AccountNavGro
         page({ label: "รายงานเงินสดรับ-จ่าย", href: `${base}/reports/cash-book`, status: "ready", icon: "report", testId: "CASH_BOOK" }),
         page({ label: "รายจ่ายที่อาจต้องบวกกลับทางภาษี", href: `${base}/reports/tax-add-back`, status: "ready", icon: "report", testId: "TAX_ADD_BACK" }),
         page({ label: "หนี้สูญและค่าเผื่อหนี้สงสัยจะสูญ", href: `${base}/aging/bad-debt`, status: "ready", icon: "clock", testId: "BAD_DEBT" }),
+        // ACC T6.4 (เลน 2) ▸ พื้นที่นักบัญชี (เข้าจากหน้าปิดเดือน) ◂
+        page({ label: "พื้นที่นักบัญชี", href: `${base}/accountant`, status: "ready", icon: "users", testId: "ACCOUNTANT" }),
+        // ACC T6 Job 0 ข้อ 4 (เลน 2) ▸ breadcrumb ของรายงานใหม่ T6.5/T6.7 ◂
+        page({ label: "รายงานสกุลเงินต่างประเทศ", href: `${base}/reports/fx`, status: "ready", icon: "report", testId: "FX_REPORT" }),
+        page({ label: "กำไรขาดทุนแยกโครงการ/ศูนย์ต้นทุน", href: `${base}/reports/dimensions`, status: "ready", icon: "report", testId: "DIM_REPORT" }),
       ],
     },
 
@@ -622,6 +629,12 @@ export function ACCOUNT_NAV(base: string, vatRegistered: boolean): AccountNavGro
         // 🔴 10.1: หน้า /account/help มีมาตั้งแต่ WO 9.4 แต่วันนี้เข้าได้แค่ทาง ⌘K (สร้างด่วน) กับเช็กลิสต์หน้าหลัก
         // (ซึ่งซ่อนไปเมื่อทำครบ) — เพิ่มทางเข้าถาวรในเมนู "ตั้งค่า" ให้หาเจอได้เสมอ
         page({ label: "วิธีใช้งาน / คู่มือ", href: `${base}/help`, status: "ready", icon: "help", testId: "SETTINGS_HELP" }),
+      ],
+      // ACC T6.8 (เลน 2) ▸ ภาพรวมการเชื่อม (เข้าจากตั้งค่า › การเชื่อมต่อ) ◂
+      hiddenPages: [
+        page({ label: "ภาพรวมการเชื่อมระบบ", href: `${base}/settings/connections/overview`, status: "ready", icon: "link", testId: "INTEGRATIONS" }),
+        // ACC T6 Job 0 ข้อ 4 (เลน 2) ▸ breadcrumb ของหน้าตั้งค่าใหม่ (เดิมขึ้น "ข้อมูลกิจการ") ◂
+        page({ label: "สกุลเงิน แม่แบบ อนุมัติ", href: `${base}/settings/advanced`, status: "ready", icon: "doc", testId: "SETTINGS_ADVANCED" }),
       ],
     },
   ];

@@ -10,6 +10,7 @@ import { ACCOUNT_SETTING_KEYS, FX_RATE_SOURCES } from "@/lib/core/settings/defs/
 import { applyDocFx, postFxRevaluation } from "./fx";
 import { recordPayments } from "./payment";
 import { savePrintTemplates, setDocumentPrintTemplate } from "./print-assets";
+import { PRINT_TEMPLATES } from "./settings-schema";
 import { decideApproval, saveApprovalConfig, submitApproval } from "./approval-chain";
 import { saveDimensions, setDocumentDimensions } from "./dimensions";
 import { convertGoodsReceipt, createGoodsReceiptFromPo, issueGoodsReceipt, voidGoodsReceipt } from "./goods-receipt";
@@ -95,7 +96,9 @@ export async function savePrintTemplatesAction(f: FormData): Promise<void> {
     if (m[1] === "tpl") e.template = String(v) || null;
     else e.language = String(v) || null;
   }
-  const r = await savePrintTemplates({ tenantId, systemId }, { template: (str(f, "template") || undefined) as never, language: (str(f, "language") || undefined) as never, byType, signerName: str(f, "signerName"), signerTitle: str(f, "signerTitle") });
+  // ACC T6 Job 0 ข้อ 5 ▸ ช่องติ๊กต่อแม่แบบ (ไม่ติ๊ก = ปิด) — ฟอร์มส่ง fxrefForm=1 มาด้วยเสมอ ◂
+  const fxRefByTemplate = str(f, "fxrefForm") === "1" ? Object.fromEntries(PRINT_TEMPLATES.map((t) => [t, f.getAll("fxref").map(String).includes(t)])) : undefined;
+  const r = await savePrintTemplates({ tenantId, systemId }, { template: (str(f, "template") || undefined) as never, language: (str(f, "language") || undefined) as never, byType, signerName: str(f, "signerName"), signerTitle: str(f, "signerTitle"), fxRefByTemplate });
   revalidatePath(back);
   go(back, r.ok, r.ok ? "บันทึกแม่แบบใบพิมพ์แล้ว" : r.reason);
 }
@@ -126,7 +129,7 @@ export async function saveApprovalAction(f: FormData): Promise<void> {
     .filter((r) => r.id);
   const r = await saveApprovalConfig({ ...mc(auth), userId }, { tenantId, systemId }, { enabled: str(f, "enabled") === "1", rules });
   revalidatePath(back);
-  go(back, r.ok, r.ok ? "บันทึกสายอนุมัติแล้ว" : r.reason);
+  go(back, r.ok, r.ok ? (r.warning ? `บันทึกสายอนุมัติแล้ว · ${r.warning}` : "บันทึกสายอนุมัติแล้ว") : r.reason);
 }
 
 export async function decideApprovalAction(f: FormData): Promise<void> {
@@ -137,7 +140,7 @@ export async function decideApprovalAction(f: FormData): Promise<void> {
   const decision = str(f, "decision") === "REJECT" ? "REJECT" : "APPROVE";
   const r = await decideApproval({ tenantId, systemId }, str(f, "docId").slice(0, 40), { userId }, decision, str(f, "note") || null);
   revalidatePath(back);
-  go(back, r.ok, r.ok ? (decision === "APPROVE" ? (r.state.complete ? "อนุมัติครบทุกขั้นแล้ว" : `อนุมัติขั้นนี้แล้ว — รอขั้นที่ ${r.state.nextStep}`) : "ตีกลับแล้ว") : r.reason);
+  go(back, r.ok, r.ok ? (decision === "APPROVE" ? (r.state.complete ? "อนุมัติครบทุกขั้นแล้ว" : `อนุมัติขั้นนี้แล้ว — รอขั้นที่ ${r.state.nextStep}`) : "ไม่อนุมัติ (ตีกลับ) แล้ว — แก้แล้วส่งอนุมัติใหม่") : r.reason);
 }
 
 export async function submitApprovalAction(f: FormData): Promise<void> {

@@ -497,7 +497,7 @@ export async function AccountContent({
                         <MoneyText satang={r.grandTotal} decimals />
                       </td>
                       <td className="py-2">
-                        <StatusBadge status={r.status} overdue={overdue} />
+                        <StatusBadge status={r.status} overdue={overdue} label={r.statusLabel !== STATUS_LABEL[r.status] ? r.statusLabel : null} />
                       </td>
                     </tr>
                   );
@@ -512,7 +512,7 @@ export async function AccountContent({
                   <Link key={r.id} href={docHref(base, r.docType, r.id)} className="flex flex-col gap-0.5 rounded-lg border px-3 py-2 text-sm" data-testid={`recent-card-${r.id}`}>
                     <div className="flex items-center justify-between gap-2">
                       <span style={{ color: "var(--color-accent)" }}>{r.docNo ?? "(ร่าง)"}</span>
-                      <StatusBadge status={r.status} overdue={overdue} />
+                      <StatusBadge status={r.status} overdue={overdue} label={r.statusLabel !== STATUS_LABEL[r.status] ? r.statusLabel : null} />
                     </div>
                     <div className="text-[color:var(--color-muted)]">{r.contactName}</div>
                     <div className="tabular-nums">

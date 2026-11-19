@@ -1,6 +1,7 @@
 import { tenantDb } from "@/lib/core/db";
 import type { AccountDocStatus, AccountDocType, AccountLedgerType, Prisma } from "@prisma/client";
 import { DOC_LABEL, STATUS_LABEL, familyCreditByInvoice, isOverdue } from "./service";
+import { BAD_DEBT_LABEL_TH } from "./bad-debt-shared"; // ACC 19 พ.ย. ◂
 import { accountNow } from "./clock";
 import { EXP_DOC_LABEL } from "./expense";
 import { financeBalances } from "./finance";
@@ -1217,6 +1218,10 @@ async function recentRows(db: Db, n: number): Promise<Array<Omit<RecentDocRow, "
       updatedAt: true,
       dueDate: true,
       validUntil: true,
+      // ACC 19 พ.ย. (ของค้าง T5c) ▸ ใบที่ปิดด้วยการตัดหนี้สูญไม่ใช่ "ชำระแล้ว" — นับรายการตัดหนี้สูญในคำสั่งเดียวกัน
+      //   (relation _count = subquery ใน SQL เดิม · หน้าหลักงบ query เต็มแล้ว 19/19 จึงยิงเพิ่มไม่ได้)
+      //   ⚠️ แยก "ทั้งใบ/บางส่วน" ไม่ได้จากจำนวนอย่างเดียว ⇒ ป้าย "ตัดหนี้สูญ" (รายละเอียดอยู่ในหน้าเอกสาร/รายการ) ◂
+      _count: { select: { payments: { where: { channel: "BAD_DEBT", voidedAt: null } } } },
     },
   });
   return docs.map((d) => ({
@@ -1226,7 +1231,7 @@ async function recentRows(db: Db, n: number): Promise<Array<Omit<RecentDocRow, "
     docNo: d.docNo,
     direction: d.direction as string,
     status: d.status,
-    statusLabel: STATUS_LABEL[d.status],
+    statusLabel: d.status === "PAID" && d._count.payments > 0 ? BAD_DEBT_LABEL_TH.FULL : STATUS_LABEL[d.status],
     contactId: d.contactId,
     grandTotal: d.grandTotal,
     issueDate: dayKeyBkk(d.issueDate),

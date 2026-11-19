@@ -20,9 +20,12 @@ import {
   createEntryFromLine,
   confirmMonth,
   reopenMonth,
+  saveMapping,
   type ImportPreview,
   type CreateEntryKind,
 } from "@/lib/modules/account/reconcile";
+import { acceptProposal, removeAlias, smartMatch } from "@/lib/modules/account/bank-match"; // ACC T6.3 (เลน 2) ◂
+import type { ColumnMapping } from "@/lib/modules/account/bank-statement-csv";
 import type { BankSource } from "@/lib/modules/account/bank-statement-csv";
 
 export type SimpleResult = { ok: true } | { ok: false; reason: string };
@@ -41,6 +44,8 @@ export type ImportPayload = {
   source: BankSource;
   fileName: string;
   text: string;
+  /** ACC T6.3 ▸ ใช้การจับคอลัมน์ที่บันทึกไว้ของช่องทางนี้ */
+  useMapping?: boolean;
 };
 
 export async function previewStatementAction(
@@ -67,11 +72,11 @@ export async function importStatementAction(
   if ("ok" in res && res.ok === false) return res;
   if (!("statementId" in res)) return { ok: false, reason: "นำเข้าไม่สำเร็จ" };
 
-  // นำเข้าเสร็จ จับคู่อัตโนมัติให้ทันที (§10.2 — ผู้ใช้เห็นผลรอบเดียว)
-  const auto = await autoMatch({ tenantId, systemId }, res.statementId, userId);
+  // นำเข้าเสร็จ จับคู่อัตโนมัติให้ทันที (§10.2 — ผู้ใช้เห็นผลรอบเดียว) · ACC T6.3 ▸ + ความมั่นใจ/ข้อเสนอของแถวที่ไม่มีคู่ ◂
+  const auto = await smartMatch({ tenantId, systemId }, res.statementId, userId);
   revalidate(systemId);
   if ("ok" in auto && auto.ok === true) {
-    return { ok: true, imported: res.imported, duplicates: res.duplicates, matched: auto.matched + auto.created, suggested: auto.suggested, unmatched: auto.unmatched };
+    return { ok: true, imported: res.imported, duplicates: res.duplicates, matched: auto.matched, suggested: auto.suggested + auto.proposals, unmatched: auto.unmatched };
   }
   return { ok: true, imported: res.imported, duplicates: res.duplicates, matched: 0, suggested: 0, unmatched: 0 };
 }
@@ -79,9 +84,34 @@ export async function importStatementAction(
 export async function autoMatchAction(systemId: string, statementId: string): Promise<SimpleResult> {
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
   assertAccountCan(auth, "account.reconcile");
-  const res = await autoMatch({ tenantId, systemId }, statementId, userId);
+  const res = await smartMatch({ tenantId, systemId }, statementId, userId); // ACC T6.3 ◂
   revalidate(systemId);
-  return "ok" in res && res.ok === true ? { ok: true } : (res as SimpleResult);
+  return res.ok ? { ok: true } : res;
+}
+
+// ACC T6.3 (เลน 2) ▸ รับข้อเสนอ 1 คลิก · บันทึกการจับคอลัมน์ · ลบชื่อผู้โอนที่เรียนรู้ ◂
+export async function acceptProposalAction(systemId: string, lineId: string): Promise<SimpleResult> {
+  const { auth, tenantId, userId } = await loadAccountSystem(systemId);
+  assertAccountCan(auth, "account.reconcile");
+  const res = await acceptProposal({ tenantId, systemId }, lineId, userId);
+  revalidate(systemId);
+  return res.ok ? { ok: true } : res;
+}
+
+export async function saveMappingAction(systemId: string, financeId: string, columns: ColumnMapping): Promise<SimpleResult> {
+  const { auth, tenantId, userId } = await loadAccountSystem(systemId);
+  assertAccountCan(auth, "account.reconcile");
+  const res = await saveMapping({ tenantId, systemId }, financeId, columns, userId);
+  revalidate(systemId);
+  return res;
+}
+
+export async function removeAliasAction(systemId: string, aliasId: string): Promise<SimpleResult> {
+  const { auth, tenantId, userId } = await loadAccountSystem(systemId);
+  assertAccountCan(auth, "account.reconcile");
+  const ok = await removeAlias({ tenantId, systemId }, aliasId, userId);
+  revalidate(systemId);
+  return ok ? { ok: true } : { ok: false, reason: "ไม่พบชื่อนี้" };
 }
 
 export async function manualMatchAction(systemId: string, lineId: string, journalLineId: string): Promise<SimpleResult> {

@@ -238,6 +238,8 @@ model AccountDocument {
   /// ACC T6.6 — แม่แบบ/ภาษาใบพิมพ์ของเอกสารนี้ (null = ตามชนิดเอกสาร/ทั้งสมุด)
   printTemplate       String?
   printLanguage       String?
+  disputedAt          DateTime? // ACC T6.1 (เลน 2) ▸ ลูกค้าโต้แย้งยอด — หยุดเตือนชำระอัตโนมัติ ◂
+  disputeNote         String?
   /// ACC T6.7 — โครงการ / ศูนย์ต้นทุน (รหัสจากค่าตั้ง · บรรทัดว่างใช้ค่านี้)
   projectCode         String?
   costCentreCode      String?
@@ -567,6 +569,7 @@ model AccountContact {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  reminderOptOut   Boolean            @default(false) // ACC T6.1 (เลน 2) ▸ ไม่รับเตือนชำระอัตโนมัติ ◂
   @@index([systemId, kind, archivedAt])
   @@index([systemId, taxId])
   @@index([systemId, name])
@@ -702,6 +705,8 @@ model AccountSettings {
   accountRoles         Json    @default("[]")
   /** ใครอยู่บทบาทไหน — Json = { [membershipId]: roleKey } */
   accountRoleMembers   Json    @default("{}")
+  /** ACC T7.6 ▸ วงเงินที่เลขา AI เสนอรายการเงินได้ต่อบทบาทบัญชี — Json = { [roleKey]: satang | null } · ไม่มีคีย์ = เพดานอนุมัติของคนนั้น (ไม่มี = ไม่จำกัด) ◂ */
+  assistantLimits      Json    @default("{}")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

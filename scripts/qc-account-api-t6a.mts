@@ -156,7 +156,11 @@ try {
   const names = ["account_set_document_currency", "account_fx_settings", "account_update_fx_settings", "account_fx_open_items", "account_fx_revalue", "account_print_templates", "account_update_print_templates", "account_set_document_print_template", "account_set_print_image", "account_approval_settings", "account_update_approval_settings", "account_document_approval", "account_decide_approval", "account_submit_approval", "account_pending_approvals", "account_dimensions", "account_update_dimensions", "account_set_document_dimensions", "account_pl_by_dimension", "account_po_receipt_status", "account_create_goods_receipt", "account_issue_goods_receipt", "account_void_goods_receipt", "account_goods_receipt_to_purchase", "account_gr_settings", "account_update_gr_settings"];
   const toolNames = AO.accountToolNames();
   const homes = names.map((n) => (SK.SKILLS as Any[]).filter((s) => s.tools.includes(n)).map((s) => s.id));
-  chk("T6A-AI1", "เครื่องมือเลขา 26 ตัวมีในทะเบียน op + อยู่ในสกิลเดียว (account)", names.every((n) => toolNames.includes(n)) && homes.every((h) => h.length === 1 && h[0] === "account"), "26 · account", JSON.stringify(homes));
+  // ORACLE-EDIT (เลน 2 · T6b step 0): เครื่องมือ T6a ย้ายออกจากสกิล `account` ไปสกิลย่อยตาม T7.md (account_records/ledger/settings/workflow · เพดาน 40) —
+  //   ข้อนี้ตรวจ "อยู่สกิลเดียว และเป็นสกิลที่ op ประกาศ (tool.skill)" แทน "อยู่ใน account"
+  const REG: Any = await import("@/lib/modules/account/api/registry" as string);
+  const declared = names.map((n) => (REG.ACCOUNT_OPS as Any[]).find((o) => o.tool?.name === n)?.tool?.skill ?? "account");
+  chk("T6A-AI1", "เครื่องมือเลขา 26 ตัวมีในทะเบียน op + อยู่ในสกิลเดียวตามที่ op ประกาศ (สกิลย่อยของบัญชี)", names.every((n) => toolNames.includes(n)) && homes.every((h, i) => h.length === 1 && h[0] === declared[i] && h[0] !== "account"), "26 · สกิลย่อย", JSON.stringify(homes));
   const run = await AO.runAccountTool(tid, "account_fx_settings", {}, { systemId: SYS });
   const prop = await AO.runAccountTool(tid, "account_decide_approval", { documentId: qt.id, decision: "APPROVE" }, { systemId: SYS });
   const txt = JSON.stringify(run ?? {});

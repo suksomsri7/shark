@@ -52,7 +52,7 @@ export type PrintView = {
   /** ACC T2.9 — ผู้ขายตรึงไว้ ณ วันออก (วันที่ตรึง) · null = อ่านจากค่าตั้งปัจจุบัน (ร่าง/ใบเก่าที่ยังไม่ตรึง) */
   sellerFrozenAt?: string | null;
   buyer: { name: string; address: string; taxId: string; branch: string };
-  lines: { id: string; description: string; qty: string; unitName: string; unitPrice: string; vatCell: string | null; amount: string; /** ACC T2.1 ส่วนลดของบรรทัด · null = ไม่มี */ discount?: string | null; imageUrl: string | null; sku: string }[];
+  lines: { id: string; description: string; qty: string; unitName: string; unitPrice: string; vatCell: string | null; amount: string; /** ACC T2.1 ส่วนลดของบรรทัด · null = ไม่มี */ discount?: string | null; /** ACC T6 Job 0 ข้อ 5 ▸ ราคาต่อหน่วยสกุลต่างประเทศ (อ้างอิง) · null = ไม่พิมพ์ */ fcUnitPrice?: string | null; imageUrl: string | null; sku: string }[];
   totals: { subTotal: string; discount: string | null; deposit: string | null; vatRows: (VatSummaryRow & { text: string })[]; grandTotal: string; grandLabel: string };
   note: string | null;
   footerNote: string | null;
@@ -297,7 +297,12 @@ function Page({ v, mark, L }: { v: PrintView; mark: PrintMark; L: PrintLabels })
               {po.show.productSku && <th className="py-1 text-left">{L.sku}</th>}
               <th className="py-1 text-left">{L.item}</th>
               <th className="py-1 text-right">{L.qty}</th>
-              <th className="py-1 text-right">{L.unitPrice}</th>
+              {v.lines.some((l) => l.fcUnitPrice) && (
+                <th className="py-1 text-right text-neutral-600" data-testid="print-col-fc-unit">
+                  {po.language === "EN" ? `Unit price (${v.fx?.currency ?? ""}, reference)` : `ราคา/หน่วย ${v.fx?.currency ?? ""} (อ้างอิง)`}
+                </th>
+              )}
+              <th className="py-1 text-right">{L.unitPrice}{v.lines.some((l) => l.fcUnitPrice) ? (po.language === "EN" ? " (THB)" : " (บาท)") : ""}</th>
               {v.lines.some((l) => l.discount) && <th className="py-1 text-right" data-testid="print-col-discount">{L.lineDiscount}</th>}
               {v.lines.some((l) => l.vatCell !== null) && <th className="py-1 text-right">{L.vat}</th>}
               <th className="py-1 text-right">{L.amount}</th>
@@ -319,6 +324,7 @@ function Page({ v, mark, L }: { v: PrintView; mark: PrintMark; L: PrintLabels })
                 <td className="py-1 text-right">
                   {l.qty} {l.unitName}
                 </td>
+                {v.lines.some((x) => x.fcUnitPrice) && <td className="py-1 text-right text-neutral-600">{l.fcUnitPrice ?? "—"}</td>}
                 <td className="py-1 text-right">{l.unitPrice}</td>
                 {v.lines.some((x) => x.discount) && <td className="py-1 text-right">{l.discount ?? "—"}</td>}
                 {l.vatCell !== null && <td className="py-1 text-right">{l.vatCell}</td>}

@@ -388,22 +388,27 @@ function webhookSection(): string[] {
  * ผิวหน้าสำหรับผู้ช่วย AI — op ที่ประกาศ `tool` ในทะเบียนจะกลายเป็นเครื่องมือของสกิล `account`
  * (ตารางนี้ generate จากทะเบียนตัวเดียวกับ REST ⇒ เพิ่ม/ถอด tool แล้วคู่มือเปลี่ยนตามเสมอ)
  */
+/** ACC T7.1 ▸ สกิลย่อยของบัญชีที่ op ประกาศ (`tool.skill`) — เรียงตามชื่อ */
+function areaSkillsOf(withTool: ApiOp[]): string[] {
+  return [...new Set(withTool.map((o) => o.tool!.skill).filter((x): x is string => !!x && x !== "account"))].sort();
+}
+
 function aiToolSection(ops: ApiOp[]): string[] {
   const withTool = ops.filter((o) => o.tool);
   if (withTool.length === 0) return [];
   const out: string[] = [
     "## AI tools",
     "",
-    `${withTool.length} of these operations are also exposed to the SHARK assistant as tools of the \`account\` skill.`,
+    `${withTool.length} of these operations are also exposed to the Lekaa assistant as tools. The core bookkeeping tools form the \`account\` skill; the others are split by area into ${areaSkillsOf(withTool).map((k) => `\`${k}\``).join(", ")} so the assistant loads only the tools a request needs. Operations without a tool are listed with the reason in the coverage table kept with the source (T7.1).`,
     "Read tools run straight away. Write and danger tools never run by themselves: they create a proposal that the shop owner confirms in the app, and only then the very same operation below is executed, with the confirming person's permissions and their name in the audit log. Danger tools need a second confirmation.",
     "",
     "`account_report` covers all seven reporting operations through its `kind` argument (`trial-balance`, `profit-loss`, `balance-sheet`, `cash-flow`, `vat-pp30`, `aging`, `general-ledger`).",
     "",
-    "| Tool | Operation | Class | Scope |",
-    "| --- | --- | --- | --- |",
+    "| Tool | Skill | Operation | Class | Scope |",
+    "| --- | --- | --- | --- | --- |",
   ];
   for (const op of [...withTool].sort((a, b) => a.tool!.name.localeCompare(b.tool!.name))) {
-    out.push(`| \`${op.tool!.name}\` | \`${op.id}\` | ${op.kind} | \`${op.action}\` |`);
+    out.push(`| \`${op.tool!.name}\` | \`${op.tool!.skill ?? "account"}\` | \`${op.id}\` | ${op.kind} | \`${op.action}\` |`);
   }
   out.push("");
   return out;
@@ -423,7 +428,7 @@ function aiAgentSection(ops: ApiOp[]): string[] {
   return [
     "## AI agents",
     "",
-    "Bring your own model. The same tools the SHARK assistant uses are published as a skill manifest, so an outside agent (Claude, GPT, Gemini, an open model, an n8n flow) can drive the accounting book with the shop owner's API key. Nothing here is a second API: every tool call lands on the operation of the same name listed above.",
+    "Bring your own model. The same tools the Lekaa assistant uses are published as a skill manifest, so an outside agent (Claude, GPT, Gemini, an open model, an n8n flow) can drive the accounting book with the shop owner's API key. Nothing here is a second API: every tool call lands on the operation of the same name listed above.",
     "",
     "### Manifest",
     "",
@@ -434,7 +439,7 @@ function aiAgentSection(ops: ApiOp[]): string[] {
     "",
     `\`GET ${AI_BASE_URL}/skills\` lists the skills this shop can use. The accounting skill is listed only when the shop has an active accounting book and the key is allowed to call at least one of its tools: a key created with an explicit scope list needs at least one \`account.*\` scope, a key created without any scope list (the older, unrestricted kind) sees them all. A shop without accounting, or a key without the scopes, gets 404 from \`${AI_BASE_URL}/skills/account\` - the same answer as a skill that does not exist.`,
     "",
-    `\`GET ${AI_BASE_URL}/skills/account\` returns the ${withTool.length} tools (${readTools.length} read, ${writeTools.length} write or danger) in OpenAI function-calling shape, so they can be handed to the model without conversion:`,
+    `\`GET ${AI_BASE_URL}/skills/account\` returns the ${withTool.filter((o) => (o.tool!.skill ?? "account") === "account").length} core tools in OpenAI function-calling shape, so they can be handed to the model without conversion; the area skills (${areaSkillsOf(withTool).map((k) => `\`${k}\``).join(", ")}) are served the same way at \`${AI_BASE_URL}/skills/<id>\`. Across all of them there are ${withTool.length} tools (${readTools.length} read, ${writeTools.length} write or danger):`,
     "",
     "```text",
     "{ \"id\": \"account\", \"label\": \"บัญชี\", \"summary\": \"...\", \"tools\": [",
@@ -474,7 +479,7 @@ function aiAgentSection(ops: ApiOp[]): string[] {
     "",
     "### Write tools return a proposal, not a document",
     "",
-    "An outside agent can never change the book on its own, even with a valid key. A write or danger tool creates a **proposal** (`summary` is Thai, written for the owner) that the shop owner confirms in the SHARK app or website. Only then does the operation run, with the confirming person's permissions and their name in the audit log; danger tools ask a second time.",
+    "An outside agent can never change the book on its own, even with a valid key. A write or danger tool creates a **proposal** (`summary` is Thai, written for the owner) that the shop owner confirms in the Lekaa app or website. Only then does the operation run, with the confirming person's permissions and their name in the audit log; danger tools ask a second time.",
     "",
     "```bash",
     `curl -sS -X POST "${AI_BASE_URL}/tools/${sample.tool!.name}" \\`,

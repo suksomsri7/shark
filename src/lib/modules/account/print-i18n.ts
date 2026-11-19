@@ -152,3 +152,13 @@ export const PRINT_EXTRA: Record<Lang, {
     sellerFrozen: (d) => `Seller details as issued on ${d}`,
   },
 };
+
+/** ACC T6 Job 0 ข้อ 4 (เลน 2) ▸ เหตุผลใบลด/เพิ่มหนี้บนใบพิมพ์ภาษาอังกฤษ (รหัสเดียวกับ ADJUST_NOTE_REASONS · เหตุผลที่ร้านพิมพ์เองคงตามที่พิมพ์) */
+export const ADJUST_REASON_EN: Record<string, string> = {
+  CN_DEPOSIT_REFUND: "Refund of advance payment / security deposit / deposit / booking money as agreed",
+  CN_SERVICE_DEFECT: "Defective service / service not as specified",
+  CN_SERVICE_NOT_PROVIDED: "Service not provided under the contract",
+  DN_GOODS_OVER: "Goods delivered in excess of the agreed quantity",
+  DN_SERVICE_OVER: "Service provided in excess of the agreement",
+  DN_PRICE_UNDER: "Price calculated lower than the actual price",
+};

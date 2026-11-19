@@ -427,9 +427,62 @@ const DEFS: SettingDef[] = [
     defaults: { _fallback: 0 },
     chain: CHAIN, editPermission: EDIT,
   },
+  // ── ACC T6.1 (เลน 2 · T6b) ▸ ส่งเอกสาร + เตือนชำระอัตโนมัติ — กติกาภายในของร้าน (skill ไม่กำหนด) · ค่าเริ่มปิด ◂
+  {
+    key: "account.reminders.enabled", domain: "account", group: "send", type: "bool", labelTh: "เตือนชำระอัตโนมัติ",
+    helpTh: "ส่งข้อความเตือนลูกค้าก่อน/หลังครบกำหนดตามกฎข้างล่าง — หยุดเองเมื่อชำระครบ ตัดหนี้สูญ ลูกค้าโต้แย้ง หรือลูกค้าขอไม่รับเตือน",
+    schema: z.boolean(),
+    defaults: { _fallback: false },
+    chain: CHAIN, editPermission: EDIT,
+  },
+  {
+    key: "account.reminders.offsets", domain: "account", group: "send", type: "table", labelTh: "วันที่เตือน (เทียบวันครบกำหนด)",
+    helpTh: "ติดลบ = ก่อนครบกำหนด · บวก = หลังครบกำหนด เช่น -3, 1, 7",
+    schema: z.array(z.number().int().min(-60).max(180)).min(1).max(10),
+    defaults: { _fallback: [-3, 1, 7] },
+    chain: CHAIN, editPermission: EDIT,
+    tableTh: { item: { kind: "int", labelTh: "วัน", unitTh: "วัน" }, emptyTh: "ยังไม่มีวัน" },
+  },
+  {
+    key: "account.reminders.maxCount", domain: "account", group: "send", type: "int", labelTh: "เตือนอัตโนมัติไม่เกิน (ครั้งต่อเอกสาร)",
+    helpTh: "นับเฉพาะการเตือนอัตโนมัติที่ส่งสำเร็จ — การกดส่งเองไม่นับ",
+    schema: z.number().int().min(1).max(10),
+    defaults: { _fallback: 3 },
+    chain: CHAIN, editPermission: EDIT,
+  },
+  {
+    key: "account.reminders.quietStart", domain: "account", group: "send", type: "time", labelTh: "ช่วงห้ามส่ง เริ่ม",
+    helpTh: "เวลาไทย — รอบเตือนที่ตกในช่วงนี้เลื่อนไปรอบถัดไปนอกช่วง",
+    schema: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+    defaults: { _fallback: "20:00" },
+    chain: CHAIN, editPermission: EDIT,
+  },
+  {
+    key: "account.reminders.quietEnd", domain: "account", group: "send", type: "time", labelTh: "ช่วงห้ามส่ง สิ้นสุด",
+    helpTh: "เวลาไทย",
+    schema: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+    defaults: { _fallback: "08:00" },
+    chain: CHAIN, editPermission: EDIT,
+  },
+  {
+    key: "account.reminders.channel", domain: "account", group: "send", type: "enum", labelTh: "ช่องทางเตือนอัตโนมัติ",
+    helpTh: "LINE ใช้ได้เมื่อร้านเชื่อม LINE OA ในระบบแชทและลูกค้าผูกไลน์ไว้แล้ว — ไม่มีไลน์ = ส่งอีเมลแทน (ถ้าเลือกทั้งสอง)",
+    schema: z.enum(["EMAIL", "LINE", "EMAIL_LINE"]),
+    enumLabelsTh: { EMAIL: "อีเมล", LINE: "LINE", EMAIL_LINE: "อีเมล และ LINE" },
+    defaults: { _fallback: "EMAIL" },
+    chain: CHAIN, editPermission: EDIT,
+  },
+  {
+    key: "account.send.templates", domain: "account", group: "send", type: "table", labelTh: "แม่แบบข้อความส่งเอกสาร/เตือนชำระ",
+    helpTh: "ตัวแปร: {customer} {docType} {docNo} {amount} {remain} {dueDate} {link} {shop} — ว่าง = ใช้แม่แบบของระบบ",
+    schema: z.array(z.object({ purpose: z.enum(["DOCUMENT", "REMINDER"]), language: z.enum(["TH", "EN"]), subject: z.string().max(200), body: z.string().max(2000) }).strict()).max(4),
+    defaults: { _fallback: [] },
+    chain: CHAIN, editPermission: EDIT,
+    tableTh: { item: { kind: "object", labelTh: "แม่แบบ", fields: { purpose: { kind: "text", labelTh: "ใช้กับ" }, language: { kind: "text", labelTh: "ภาษา" } } }, emptyTh: "ใช้แม่แบบของระบบ" },
+  },
 ];
 
-defineSettings("account", DEFS, { groupLabelsTh: { entity: "ข้อมูลกิจการ", legal: "ตารางค่ากฎหมาย", report: "รายงาน", wht: "หัก ณ ที่จ่าย", pos: "เชื่อมจุดขาย", stock: "สินค้าคงเหลือ", etax: "e-Tax (ประทับเวลา)", fx: "สกุลเงินต่างประเทศ", approval: "สายอนุมัติ", dimensions: "โครงการ/ศูนย์ต้นทุน", gr: "รับสินค้า" } });
+defineSettings("account", DEFS, { groupLabelsTh: { entity: "ข้อมูลกิจการ", legal: "ตารางค่ากฎหมาย", report: "รายงาน", wht: "หัก ณ ที่จ่าย", pos: "เชื่อมจุดขาย", stock: "สินค้าคงเหลือ", etax: "e-Tax (ประทับเวลา)", fx: "สกุลเงินต่างประเทศ", approval: "สายอนุมัติ", dimensions: "โครงการ/ศูนย์ต้นทุน", gr: "รับสินค้า", send: "ส่งเอกสาร · เตือนชำระ" } });
 
 export const ACCOUNT_SETTING_KEYS = {
   entityKind: "account.entity.kind",
@@ -462,4 +515,11 @@ export const ACCOUNT_SETTING_KEYS = {
   costCentres: "account.dimensions.costCentres",
   grOverTolerancePct: "account.gr.overReceiptTolerancePct", // ACC T6.11 ◂
   grPriceTolerancePct: "account.gr.priceTolerancePct",
+  remindersEnabled: "account.reminders.enabled", // ACC T6.1 (เลน 2) ◂
+  remindersOffsets: "account.reminders.offsets",
+  remindersMaxCount: "account.reminders.maxCount",
+  remindersQuietStart: "account.reminders.quietStart",
+  remindersQuietEnd: "account.reminders.quietEnd",
+  remindersChannel: "account.reminders.channel",
+  sendTemplates: "account.send.templates",
 } as const;

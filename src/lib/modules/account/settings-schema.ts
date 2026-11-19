@@ -209,6 +209,8 @@ export type DocSettings = {
     byType: Partial<Record<string, PrintTypeOverride>>;
     signerName: string;
     signerTitle: string;
+    /** ACC T6 Job 0 ข้อ 5 (เลน 2) ▸ เอกสารสกุลต่างประเทศ: คอลัมน์ "ราคาต่อหน่วยสกุลต่างประเทศ (อ้างอิง)" ต่อแม่แบบ · ไม่ระบุ = เปิด (บรรทัดยังเป็นบาทตามกฎหมาย) ◂ */
+    fxRefByTemplate: Partial<Record<PrintTemplate, boolean>>;
   };
   /** ลิงก์ให้ลูกค้าขอใบกำกับภาษีเอง (QR ท้ายใบเสร็จ) */
   taxRequest: {
@@ -282,6 +284,7 @@ export function defaultDocSettings(): DocSettings {
       byType: {},
       signerName: "",
       signerTitle: "",
+      fxRefByTemplate: {},
     },
     taxRequest: {
       enabled: true,
@@ -405,6 +408,7 @@ export function parseDocSettings(docConfig: unknown): DocSettings {
       ), // ACC T6.6 ◂
       signerName: str(print.signerName, "").slice(0, 80),
       signerTitle: str(print.signerTitle, "").slice(0, 80),
+      fxRefByTemplate: Object.fromEntries(Object.entries(obj(print.fxRefByTemplate)).filter(([k, v]) => isPrintTemplate(k) && typeof v === "boolean")) as Partial<Record<PrintTemplate, boolean>>, // ACC T6 Job 0 ◂
     },
     taxRequest: {
       enabled: bool(taxRequest.enabled, d.taxRequest.enabled),
@@ -423,7 +427,7 @@ export function parseDocSettings(docConfig: unknown): DocSettings {
 /** ส่วนที่แก้ได้ทีละก้อน (หน้าตั้งค่า 1 หน้า = 1 คีย์) */
 export type DocSettingsPatch = Partial<Omit<DocSettings, "sequences" | "notes" | "autoTaxInvoice" | "print">> & {
   /** ACC T2.10 — `section864` ไม่ส่ง = คงค่าเดิมของร้าน */
-  print?: Omit<DocSettings["print"], "section864" | "byType" | "signerName" | "signerTitle"> & { section864?: DocSettings["print"]["section864"]; byType?: DocSettings["print"]["byType"]; signerName?: string; signerTitle?: string };
+  print?: Omit<DocSettings["print"], "section864" | "byType" | "signerName" | "signerTitle" | "fxRefByTemplate"> & { section864?: DocSettings["print"]["section864"]; byType?: DocSettings["print"]["byType"]; signerName?: string; signerTitle?: string; fxRefByTemplate?: DocSettings["print"]["fxRefByTemplate"] };
   /** ACC T1.2 — `goodsOnIssue` ไม่ส่ง = คงค่าเดิมของร้าน (ผู้เรียกเดิมส่งบล็อกนี้โดยไม่รู้จักช่องใหม่) */
   autoTaxInvoice?: Omit<DocSettings["autoTaxInvoice"], "goodsOnIssue" | "depositOnReceipt"> & { goodsOnIssue?: boolean; depositOnReceipt?: boolean };
   sequences?: Record<string, Partial<SeqConfig>>;
@@ -473,6 +477,7 @@ export function mergeDocSettings(
       byType: patch.print.byType ?? current.print.byType, // ACC T6.6 ▸ ผู้เรียกเดิมไม่รู้จักช่องใหม่ = คงค่าเดิม ◂
       signerName: patch.print.signerName ?? current.print.signerName,
       signerTitle: patch.print.signerTitle ?? current.print.signerTitle,
+      fxRefByTemplate: patch.print.fxRefByTemplate ?? current.print.fxRefByTemplate, // ACC T6 Job 0 ◂
     };
   for (const key of ["due", "channels", "publicView", "taxRequest", "rules", "inputVat", "receipt", "deposit"] as const) {
     if (patch[key] !== undefined) next[key] = patch[key];
