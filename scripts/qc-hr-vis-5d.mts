@@ -6,8 +6,25 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { type Any, type Def, ROOT, rd, errText, makeRegistry, qc4Env, makeFixtures, cleanupFx, residueOf, tagOf, sha, stripComments, fileAt, srcFiles, jsonOf, flat, PAYROLL_RULES_FILE, PAYROLL_RULES_SHA, changedVsBase, loadOpt, modState } from "./qc-hr-lib.mjs";
 import { installNetGuard, NET, sweepTenants, sweepResidue } from "./qc-hr-h4.3-lib.mjs";
-import { BASE, hunksOf, changed, installIntl, loadClientSet, inScope, renderTree, CUR, idsWith, elOf, textOfHtml, attrOf, type Rendered } from "./qc-hr-vis-5-lib.mjs";
 import { satArith, minus, idMatch } from "./qc-hr-vis-5a-lib.mjs";
+import { execFileSync } from "node:child_process"; // ORACLE-EDIT (HR VIS-5d re-merge · controller) 20 Nov ◂
+import type { Rendered } from "./qc-hr-vis-5-lib.mjs"; // ORACLE-EDIT (HR VIS-5d re-merge · controller) 20 Nov ◂
+// ORACLE-EDIT (HR VIS-5d re-merge · controller) 20 Nov ▸ post-merge base: once VIS-5d is merged into session/hr, merge-base(HEAD, session/hr) = HEAD and the statics see an empty diff
+//   (K1 red · S1/S2/S3/S6 vacuous). If the merge-base already holds this oracle, BASE = first parent of the oldest first-parent commit that brought it in (= session/hr just
+//   before the --no-ff VIS-5d merge), else the pre-ticket pin c4f5b2b99 when it is an ancestor. QC_VIS5_BASE still overrides; QC_VIS5D_TRUNK (default session/hr) only for the
+//   simulation in hr-VIS-5d-remerge.md. Must run before vis-5-lib is evaluated (it reads QC_VIS5_BASE at import), hence the dynamic import below ◂
+{
+ const g = (a: string[]) => { try { return execFileSync("git", a, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return ""; } };
+ const ME = "scripts/qc-hr-vis-5d.mts", PIN = "c4f5b2b9973d9aeade9e2b3b001d2fe7a7744b9c", mb = process.env.QC_VIS5_BASE ? "" : g(["merge-base", "HEAD", process.env.QC_VIS5D_TRUNK || "session/hr"]);
+ if (mb && fileAt(mb, ME) !== null) {
+  const m = g(["rev-list", "--first-parent", mb, "--", ME]).split("\n").filter(Boolean).at(-1), pre = m ? g(["rev-parse", "--verify", "-q", `${m}^1`]) : "";
+  const anc = (c: string) => { if (!c) return false; try { execFileSync("git", ["merge-base", "--is-ancestor", c, "HEAD"], { cwd: ROOT, stdio: "ignore" }); return true; } catch { return false; } };
+  process.env.QC_VIS5_BASE = pre && fileAt(pre, ME) === null && anc(pre) ? pre : anc(PIN) ? PIN : "";
+  if (!process.env.QC_VIS5_BASE) delete process.env.QC_VIS5_BASE;
+  console.log(`[vis-5d base] VIS-5d already in ${process.env.QC_VIS5D_TRUNK || "session/hr"} (merge-base ${mb.slice(0, 9)}) → BASE ${(process.env.QC_VIS5_BASE ?? "merge-base").slice(0, 9)}`);
+ }
+}
+const { BASE, hunksOf, changed, installIntl, loadClientSet, inScope, renderTree, CUR, idsWith, elOf, textOfHtml, attrOf } = await import("./qc-hr-vis-5-lib.mjs"); // ◂ HR VIS-5d re-merge
 
 const SUITE = "qc-hr-vis-5d", ARGV = process.argv.slice(2), FORCE = process.env.QC_FORCE === "1" || ARGV.includes("--force-run"), RECORD = process.env.QC_VIS5D_RECORD === "1", PFX = "qc-hr-vis5d-";
 const H = "src/lib/modules/hr/", APP = "src/app/app/sys/[id]/hr/settings/";
