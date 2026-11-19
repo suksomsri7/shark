@@ -1,0 +1,262 @@
+// QC HR VIS-5e cross-page clean-up (language · dates/periods · layout · behaviour) · brief hr-brief-VIS-5e.md (+ owner answers 20 Nov · controller rulings C1–C7) · notes hr-VIS-5e-oracle.md · ⚠️ ORACLE-EDIT only · QC_FORCE=1 · --list
+// Run: bash scripts/iso.sh bash scripts/qc-hr.sh bash scripts/with-gate-lock.sh env QC_FORCE=1 pnpm exec tsx scripts/qc-hr-vis-5e.mts
+// HR VIS-5e oracle (lane C0 · 19 Nov) ▸ BASE = merge-base(HEAD, local session/hr) · C0 = D11 component (src/lib/modules/hr/date-fields.tsx + date-fields-rules.ts) · lanes A/B/C/D + controller append their sections below (one file — COMMON §G) ◂
+// Method: statics on files + diff vs BASE · pure vectors on the rules file · the client component rendered with renderToStaticMarkup inside NextIntlClientProvider (real message files) —
+//   no DB in C0 (lanes that add DB sections: qc4Env + cleanup in finally + extend C0-Z1). Tapping/picker behaviour = walker NATIVE-PICKER (controller).
+import { execFileSync } from "node:child_process";
+import { type Any, type Def, ROOT, rd, errText, makeRegistry, stripComments, importsOf, flat, jsonOf, fileAt, srcFiles } from "./qc-hr-lib.mjs";
+import { installNetGuard, NET } from "./qc-hr-h4.3-lib.mjs";
+import { H, BASE, TH, EN, INV, installIntl, renderTree, h, textOfHtml, unent } from "./qc-hr-vis-5-lib.mjs";
+
+const SUITE = "qc-hr-vis-5e", ARGV = process.argv.slice(2), FORCE = process.env.QC_FORCE === "1" || ARGV.includes("--force-run");
+const MK = "HR VIS-5e";
+const F = { comp: `${H}date-fields.tsx`, rules: `${H}date-fields-rules.ts`, plabel: `${H}period-label.ts`, uidate: "src/lib/ui/date.ts" };
+const C0_FILES = [F.comp, F.rules, TH, EN, INV]; // + this oracle (+ optional scripts/qc-hr-vis-5e-lib.mts) + ledger/**
+const ORACLES = ["scripts/qc-hr-vis-5e.mts", "scripts/qc-hr-vis-5e-lib.mts"];
+const COMP_EXPORTS = ["HrDateField", "HrTimeField", "HrMonthField", "HrDateTimeField", "HrYearField"]; // HrDateTimeField = correction-ui.tsx:100 datetime-local
+const RULE_EXPORTS = ["dateFieldLang", "isDateFieldValue", "formatDateFieldValue", "toBuddhistYear", "toCommonYear", "yearFieldText", "yearFieldValue"];
+const DF_KEYS = ["empty", "era"]; // required leaves of hr.datefield (builder may add more · th = en key set)
+
+const D = (id: string, g: string, sb: string, t: string): Def => [id, g, ({ C: "CRITICAL", M: "MAJOR", m: "MINOR" } as const)[sb[0] as "C"], sb[1] === "R" ? "RED" : "GREEN", t];
+const CHECKS: Def[] = [
+ // ═════════════ lane C0 — D11 component (date / time / month / tax-year field) ═════════════
+ D("C0-S1", "§8 C0 · §7.2", "MG", "[static] [control] diff vs BASE: only C0 files (date-fields.tsx · date-fields-rules.ts · messages th/en hr.datefield block · inventory rows wo VIS-5e · VIS-5e oracle files · ledger) · src/lib/ui/date.ts + period-label.ts unchanged (no formatThaiDate edit) · no action/page/service file touched"),
+ D("C0-S2", "§8 C0", "MR", "[static] date-fields.tsx + date-fields-rules.ts are new (absent at BASE) and carry \"HR VIS-5e\" in lines 1–3"),
+ D("C0-S3", "D11 · contract", "MR", "[static] rules file pure: not \"use client\" · type-only imports · no Date / Intl / toLocale* / fetch / await / prisma / JSON import · no Thai literal · exports dateFieldLang isDateFieldValue formatDateFieldValue toBuddhistYear toCommonYear yearFieldText yearFieldValue"),
+ D("C0-S4", "D11 · L10 · B7", "MR", "[static] component file: \"use client\" first · exports HrDateField HrTimeField HrMonthField HrDateTimeField HrYearField · imports ./date-fields-rules · no toLocale*String(\"th-TH\" · no toLocale* / new Date( · no Thai literal · native type only date|time|month|datetime-local (+ text/hidden for the year) · 44 px class (min-h-11 | min-h-[44px] | h-11)"),
+ D("C0-S5", "§7.7 · F16.4", "MR", "[static] messages: hr.datefield in th and en · same key set · every value a non-empty string · en values no Thai · keys ⊇ empty, era · no other message key changed vs BASE"),
+ D("C0-S6", "§7.7 · O18", "MR", "[static] test ids: every literal data-testid in the two files has an inventory row (wo VIS-5e) · component hard-codes no id for the native input (testId prop) · every BASE inventory row still present (rows changed/added only with wo VIS-5e)"),
+ D("C0-P1", "OQ2 · OQ3(1)", "CR", "[pure] formatDateFieldValue(\"date\"): th Buddhist-era «14 พ.ย. 2569» · en Gregorian «14 Nov 2026» · all 12 month names · day without leading zero · year boundary 31 Dec / 1 Jan · leap day 2024-02-29 / 2000-02-29 · dateFieldLang(en-US)=en, (th|null|xx)=th"),
+ D("C0-P2", "OQ2", "MR", "[pure] formatDateFieldValue(\"time\"): 24-hour «09:00» «00:00» «23:59» both languages · HH:mm:ss shown as HH:mm · never AM/PM · (\"datetime-local\") «14 พ.ย. 2569 17:00» / «14 Nov 2026 17:00»"),
+ D("C0-P3", "OQ2 · D5", "MR", "[pure] formatDateFieldValue(\"month\"): th «พ.ย. 2569» · en «Nov 2026» · Dec→Jan boundary"),
+ D("C0-P4", "D11", "MR", "[pure] empty / invalid / non-string → \"\" and isDateFieldValue false: 2026-02-29 · 2100-02-29 · 2026-13-01 · 2026-04-31 · 2026-1-5 · 24:00 · 09:60 · 9:00 · 2026-00 · 2026-1 · null · number · Date · valid ones true"),
+ D("C0-P5", "OQ2 (tax year B.E.)", "CR", "[pure] toBuddhistYear/toCommonYear ±543 · yearFieldText(\"2025\", th)=2568 · (en)=2025 · yearFieldValue(\"2568\", th)=2025 · (\"2025\", en)=2025 · round-trip 1900..2100 both languages · junk (\"\", 25680, abc, 12, null) → \"\""),
+ D("C0-P6", "VIS-5a F9", "MR", "[pure] consistency: formatDateFieldValue = period-label dayLabel / periodLabel for 60 valid days and 24 months in th and en (one date style across HR)"),
+ D("C0-R1", "D11 · §7.2", "CR", "[render] HrDateField name+defaultValue (th · en): visible text «14 พ.ย. 2569» / «14 Nov 2026» · ONE native <input type=date> with the same name, value=ISO unchanged, data-testid=testId, aria-label, min/max/required pass-through · no other input carries the name"),
+ D("C0-R2", "D11", "MR", "[render] HrTimeField: «09:00» (th · en) · native type=time name/value unchanged · no AM/PM in visible text · HrDateTimeField «14 พ.ย. 2569 17:00» / «14 Nov 2026 17:00» native type=datetime-local name/value unchanged"),
+ D("C0-R3", "D11", "MR", "[render] HrMonthField: «พ.ย. 2569» / «Nov 2026» · native type=month name/value unchanged"),
+ D("C0-R4", "D11", "MR", "[render] empty value → visible text = hr.datefield.empty (th · en) · invalid 2026-02-30 → same placeholder · ISO never in visible text"),
+ D("C0-R5", "B7 · D11 tap", "MR", "[render] wrapper [data-hr-datefield=<kind>] has a 44 px class · native input covers it (absolute inset-0 · opacity-0) so a tap anywhere opens the device picker · visible text in [data-hr-datefield-text]"),
+ D("C0-R6", "OQ2 tax year", "CR", "[render] HrYearField name=ty defaultValue=2025: th visible text input value 2568 + hr.datefield.era · en 2025 · hidden input name=ty value=2025 (C.E. — the action is unchanged) · visible input has no name · testId on the visible input"),
+ D("C0-R7", "D11 (self-ui)", "MR", "[render] controlled mode value+onChange without name: value attr = value · text «1 ม.ค. 2569» · no name attribute"),
+ D("C0-R8", "§9 EN-THAI", "MR", "[render] every en render (5 fields × filled/empty) has no Thai character · [control-in-check] th renders do"),
+ D("C0-Z1", "-", "CG", "residue: no new/changed file under src/ prisma/ scripts/ during the run · no outbound request · C0 opens no DB connection"),
+ // ═════════════ lane A — TODO (append here) ═════════════
+ // ═════════════ lane B — TODO (append here) ═════════════
+ // ═════════════ lane C — TODO (append here) ═════════════
+ // ═════════════ lane D — TODO (append here, only if C2 opens lane D) ═════════════
+ // ═════════════ controller — VIS5E_ALLOW negative control (append when the allowlists land · design in hr-VIS-5e-oracle.md §4) ═════════════
+];
+const R = makeRegistry(SUITE, "", CHECKS);
+if (ARGV.includes("--list")) { R.printList(); process.exit(0); }
+const { chk } = R;
+const all = (r: Record<string, unknown>) => Object.values(r).every((v) => v === true);
+const fails = (r: Record<string, unknown>) => Object.entries(r).filter(([, v]) => v !== true).map(([k, v]) => (typeof v === "string" ? `${k}:${v}` : k)).join(",") || "all";
+const L = (xs: string[], n = 6) => xs.slice(0, n).join(" | ") || "ok";
+const THAI = /[฀-๿]/;
+const git = (a: string[]) => { try { return execFileSync("git", a, { cwd: ROOT, encoding: "utf8", maxBuffer: 64 << 20, stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return ""; } };
+const built = rd(F.comp).includes(MK) || rd(F.rules).includes(MK);
+if (!built && !FORCE) R.skipExit([`no "${MK}" marker in ${F.comp} / ${F.rules} (lane C0 not built)`]);
+console.log(`base=${BASE.slice(0, 9)} built=${built}`);
+
+// residue snapshot (C0-Z1) — before anything runs
+const snap = () => git(["status", "--porcelain", "--untracked-files=all", "--", "src", "prisma", "scripts"]);
+const SNAP0 = snap();
+installNetGuard();
+
+// census (information only — the "no native date input outside date-fields.tsx" check belongs to lanes A/B/C)
+{
+ const hits: string[] = [];
+ for (const f of [...srcFiles("src/lib/modules/hr"), ...srcFiles("src/app/app/sys/[id]/hr"), ...srcFiles("src/app/app/me")].filter((x) => x.endsWith(".tsx") && x !== F.comp))
+  rd(f).split("\n").forEach((l, i) => { if (/type=["'{`]*(date|time|month|datetime-local)["'}`]/.test(l)) hits.push(`${f.replace(H, "").replace("src/app/app/", "")}:${i + 1}`); });
+ console.log(`census D11: ${hits.length} native date/time/month/datetime-local inputs left in HR tsx — ${hits.slice(0, 40).join(" ")}`);
+}
+
+let crashed = "";
+const imp = async (s: string) => (await import(s).catch((e: unknown) => ({ __err: errText(e) }))) as Any;
+const tryF = (f: Any, ...a: Any[]): Any => { try { return typeof f === "function" ? f(...a) : "∅fn"; } catch (e) { return `throw:${errText(e).slice(0, 40)}`; } };
+try {
+// ═════════════ C0 statics ═════════════
+{
+ const ch = [...new Set([...git(["diff", "--name-only", BASE, "--"]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", "src", "scripts", "prisma"]).split("\n")].filter(Boolean))];
+ const outside = ch.filter((f) => !f.startsWith("ledger/") && !C0_FILES.includes(f) && !ORACLES.includes(f));
+ const frozen = [F.uidate, F.plabel].filter((f) => (fileAt(BASE, f) ?? "∅") !== rd(f));
+ chk("C0-S1", !outside.length && !frozen.length, "C0 files only", `outside=${L(outside)} frozen=${L(frozen)} base=${BASE.slice(0, 9)}`);
+ const head3 = (f: string) => rd(f).split("\n").slice(0, 3).join("\n");
+ const s2 = { comp: (!!rd(F.comp) && fileAt(BASE, F.comp) === null && head3(F.comp).includes(MK)) || (rd(F.comp) ? "marker/new" : "absent"), rules: (!!rd(F.rules) && fileAt(BASE, F.rules) === null && head3(F.rules).includes(MK)) || (rd(F.rules) ? "marker/new" : "absent") };
+ chk("C0-S2", all(s2), "both new + marked", fails(s2));
+ const rs = rd(F.rules), rc = stripComments(rs);
+ const exportsOf = (s: string) => new Set([...s.matchAll(/export\s+(?:async\s+)?(?:function|const|let)\s+(\w+)/g)].map((m) => m[1]!).concat([...s.matchAll(/export\s*\{([^}]*)\}/g)].flatMap((m) => m[1]!.split(",").map((x) => x.trim().split(/\s+as\s+/).pop()!))));
+ const s3 = { exists: !!rs, notClient: !!rs && !/^\s*["']use client["']/.test(rs), typeImports: !!rs && importsOf(rs).every((i) => i.type), noDateIntl: !!rs && !/\bnew Date\b|\bDate\.|\bIntl\b|toLocale\w*|\bfetch\(|\bawait\b|prisma|\.json["']/.test(rc), noThai: !!rs && !THAI.test(rc),
+  exports: (!!rs && RULE_EXPORTS.every((n) => exportsOf(rs).has(n))) || RULE_EXPORTS.filter((n) => !exportsOf(rs).has(n)).join("/") };
+ chk("C0-S3", all(s3), "all", fails(s3));
+ const cs = rd(F.comp), cc = stripComments(cs).replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
+ const types = [...cc.matchAll(/\btype=\{?["'`]([\w-]+)["'`]/g)].map((m) => m[1]!); // literal types only · type={kind} with kind: DateFieldKind is fine (typecheck pins the union)
+ const s4 = { exists: !!cs, useClient: !!cs && /^\s*["']use client["']/.test(cs), exports: (!!cs && COMP_EXPORTS.every((n) => exportsOf(cs).has(n))) || COMP_EXPORTS.filter((n) => !exportsOf(cs).has(n)).join("/"),
+  rulesImport: !!cs && importsOf(cs).some((i) => i.spec === "./date-fields-rules"), noThTH: !!cs && !/toLocale\w*String\(\s*["']th-TH/.test(cc), noLocaleDate: !!cs && !/toLocale\w*|\bnew Date\(/.test(cc), noThai: !!cs && !THAI.test(cc),
+  nativeTypes: (!!cs && types.every((t) => ["date", "time", "month", "datetime-local", "text", "hidden"].includes(t))) || types.filter((t) => !["date", "time", "month", "datetime-local", "text", "hidden"].includes(t)).join("/"), tap44: !!cs && /\b(min-h-11|min-h-\[44px\]|h-11)\b/.test(cc) };
+ chk("C0-S4", all(s4), "all", fails(s4));
+ const base = (p: string) => { try { return flat(JSON.parse(fileAt(BASE, p) ?? "{}")); } catch { return {}; } };
+ const s5: Record<string, boolean | string> = {};
+ const blk = { th: flat((jsonOf(TH) ?? {}).hr?.datefield ?? {}), en: flat((jsonOf(EN) ?? {}).hr?.datefield ?? {}) };
+ s5.exists = Object.keys(blk.th).length > 0 && Object.keys(blk.en).length > 0;
+ s5.parity = (s5.exists && Object.keys(blk.th).sort().join() === Object.keys(blk.en).sort().join()) || `th=${Object.keys(blk.th).join("/")} en=${Object.keys(blk.en).join("/")}`;
+ s5.nonEmpty = s5.exists && [...Object.values(blk.th), ...Object.values(blk.en)].every((v) => typeof v === "string" && v.trim() !== "");
+ s5.enNoThai = s5.exists && Object.values(blk.en).every((v) => !THAI.test(String(v)));
+ s5.required = (s5.exists && DF_KEYS.every((k) => k in blk.th)) || DF_KEYS.filter((k) => !(k in blk.th)).join("/");
+ for (const [lc, p] of [["th", TH], ["en", EN]] as const) {
+  const b = base(p), n = flat(jsonOf(p) ?? {}), moved = [...new Set([...Object.keys(b), ...Object.keys(n)])].filter((k) => JSON.stringify(b[k]) !== JSON.stringify(n[k]) && !k.startsWith("hr.datefield."));
+  s5[`${lc}Only`] = !moved.length || moved.slice(0, 3).join(",");
+ }
+ chk("C0-S5", all(s5), "all", fails(s5));
+ const rows = ((jsonOf(INV) ?? {}).rows ?? []) as Any[], bRows = ((() => { try { return JSON.parse(fileAt(BASE, INV) ?? "{}"); } catch { return {}; } })().rows ?? []) as Any[];
+ const lit = [...new Set([...(stripComments(cs) + stripComments(rs)).matchAll(/data-testid=["']([^"']+)["']|testId[:=]\s*["']([^"']+)["']/g)].map((m) => (m[1] ?? m[2])!))];
+ const key = (r: Any) => JSON.stringify(r), bSet = new Set(rows.map(key));
+ const goneRows = bRows.filter((r) => !bSet.has(key(r)) && !rows.some((x) => x.page === r.page && x.testid === r.testid && x.wo === "VIS-5e"));
+ const newRows = rows.filter((r) => !bRows.some((x) => key(x) === key(r)) && r.wo !== "VIS-5e");
+ const s6 = { exists: !!cs, literalRows: !lit.filter((id) => !rows.some((r) => r.testid === id && r.wo === "VIS-5e")).length || lit.join("/"), passThrough: !!cs && /data-testid=\{\s*(\w+\.)?testId\s*\}/.test(cc), baseRows: !goneRows.length || goneRows.slice(0, 3).map((r) => r.testid).join("/"), onlyVis5e: !newRows.length || newRows.slice(0, 3).map((r) => r.testid).join("/") };
+ chk("C0-S6", all(s6), "all", fails(s6));
+}
+
+// ═════════════ C0 pure vectors ═════════════
+const MTH = Object.values((jsonOf(TH) ?? {}).hr?.self?.m ?? {}) as string[], MEN = Object.values((jsonOf(EN) ?? {}).hr?.self?.m ?? {}) as string[];
+const TH_M = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."], EN_M = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const RU = rd(F.rules) ? await imp("@/lib/modules/hr/date-fields-rules") : { __err: "absent" };
+const ruErr = RU.__err ? `rules ${RU.__err}` : "";
+{
+ const fmt = (k: string, v: Any, l: string, m = l === "en" ? MEN : MTH) => tryF(RU.formatDateFieldValue, k, v, l, m);
+ const vec: [string, string, string, string][] = [
+  ["date", "2026-11-14", "th", "14 พ.ย. 2569"], ["date", "2026-11-14", "en", "14 Nov 2026"], ["date", "2026-11-05", "th", "5 พ.ย. 2569"], ["date", "2026-11-05", "en", "5 Nov 2026"],
+  ["date", "2026-12-31", "th", "31 ธ.ค. 2569"], ["date", "2027-01-01", "th", "1 ม.ค. 2570"], ["date", "2026-12-31", "en", "31 Dec 2026"], ["date", "2027-01-01", "en", "1 Jan 2027"],
+  ["date", "2024-02-29", "th", "29 ก.พ. 2567"], ["date", "2024-02-29", "en", "29 Feb 2024"], ["date", "2000-02-29", "th", "29 ก.พ. 2543"], ["date", "1999-12-31", "en", "31 Dec 1999"],
+  ...TH_M.map((m, i) => ["date", `2026-${String(i + 1).padStart(2, "0")}-10`, "th", `10 ${m} 2569`] as [string, string, string, string]),
+  ...EN_M.map((m, i) => ["date", `2026-${String(i + 1).padStart(2, "0")}-10`, "en", `10 ${m} 2026`] as [string, string, string, string]),
+ ];
+ const bad1 = vec.filter(([k, v, l, w]) => fmt(k, v, l) !== w).map(([, v, l, w]) => `${v}/${l}→«${fmt("date", v, l)}»≠${w}`);
+ const lang = { en: tryF(RU.dateFieldLang, "en") === "en", enUS: tryF(RU.dateFieldLang, "en-US") === "en", th: tryF(RU.dateFieldLang, "th") === "th", nul: tryF(RU.dateFieldLang, null) === "th", other: tryF(RU.dateFieldLang, "xx") === "th" };
+ chk("C0-P1", !ruErr && !bad1.length && all(lang), "all vectors", ruErr || `${L(bad1, 4)} lang=${fails(lang)}`);
+ const tv: [string, string][] = [["09:00", "09:00"], ["00:00", "00:00"], ["23:59", "23:59"], ["13:05", "13:05"], ["07:30:00", "07:30"]];
+ const bad2 = tv.flatMap(([v, w]) => ["th", "en"].filter((l) => fmt("time", v, l) !== w).map((l) => `${v}/${l}→«${fmt("time", v, l)}»`));
+ const ampm = ["13:05", "00:00", "23:59"].some((v) => /am|pm|น\./i.test(String(fmt("time", v, "en")) + String(fmt("time", v, "th"))));
+ for (const [v, l, w] of [["2026-11-14T17:00", "th", "14 พ.ย. 2569 17:00"], ["2026-11-14T17:00", "en", "14 Nov 2026 17:00"], ["2026-12-31T23:59", "th", "31 ธ.ค. 2569 23:59"], ["2027-01-01T00:00", "en", "1 Jan 2027 00:00"]]) if (fmt("datetime-local", v, l) !== w) bad2.push(`${v}/${l}→«${fmt("datetime-local", v, l)}»`);
+ chk("C0-P2", !ruErr && !bad2.length && !ampm, "24-hour", ruErr || `${L(bad2, 4)} ampm=${ampm}`);
+ const mv: [string, string, string][] = [["2026-11", "th", "พ.ย. 2569"], ["2026-11", "en", "Nov 2026"], ["2026-12", "th", "ธ.ค. 2569"], ["2027-01", "th", "ม.ค. 2570"], ["2027-01", "en", "Jan 2027"]];
+ const bad3 = mv.filter(([v, l, w]) => fmt("month", v, l) !== w).map(([v, l, w]) => `${v}/${l}→«${fmt("month", v, l)}»≠${w}`);
+ chk("C0-P3", !ruErr && !bad3.length, "all vectors", ruErr || L(bad3, 4));
+ const inval: [string, Any][] = [["date", "2026-02-29"], ["date", "2100-02-29"], ["date", "2026-13-01"], ["date", "2026-04-31"], ["date", "2026-1-5"], ["date", "2026-11-14T00:00"], ["date", ""], ["date", null], ["date", undefined], ["date", 20261114], ["date", new Date(Date.UTC(2026, 10, 14))],
+  ["time", "24:00"], ["time", "09:60"], ["time", "9:00"], ["time", ""], ["time", "0900"], ["month", "2026-00"], ["month", "2026-13"], ["month", "2026-1"], ["month", ""], ["month", "2026-11-01"], ["datetime-local", "2026-11-14 17:00"], ["datetime-local", "2026-02-30T10:00"], ["datetime-local", "2026-11-14T24:00"], ["datetime-local", "2026-11-14"]];
+ const valid: [string, string][] = [["date", "2024-02-29"], ["date", "2026-11-14"], ["time", "00:00"], ["time", "23:59"], ["month", "2026-12"], ["datetime-local", "2026-11-14T17:00"]];
+ const bad4 = [...inval.filter(([k, v]) => fmt(k, v, "th") !== "" || fmt(k, v, "en") !== "" || tryF(RU.isDateFieldValue, k, v) !== false).map(([k, v]) => `${k}:${String(v).slice(0, 12)}→«${fmt(k, v, "th")}»/${tryF(RU.isDateFieldValue, k, v)}`),
+  ...valid.filter(([k, v]) => tryF(RU.isDateFieldValue, k, v) !== true).map(([k, v]) => `${k}:${v} not valid`)];
+ chk("C0-P4", !ruErr && !bad4.length, "\"\" + false", ruErr || L(bad4, 4));
+ const yr = { be: tryF(RU.toBuddhistYear, 2026) === 2569, ce: tryF(RU.toCommonYear, 2569) === 2026, txtTh: tryF(RU.yearFieldText, "2025", "th") === "2568", txtEn: tryF(RU.yearFieldText, "2025", "en") === "2025", txtNum: tryF(RU.yearFieldText, 2025, "th") === "2568",
+  valTh: tryF(RU.yearFieldValue, "2568", "th") === "2025", valTrim: tryF(RU.yearFieldValue, " 2568 ", "th") === "2025", valEn: tryF(RU.yearFieldValue, "2025", "en") === "2025" };
+ const rt = [] as string[];
+ for (let y = 1900; y <= 2100; y++) for (const l of ["th", "en"]) { const t = tryF(RU.yearFieldText, String(y), l); if (tryF(RU.yearFieldValue, t, l) !== String(y) || tryF(RU.toCommonYear, tryF(RU.toBuddhistYear, y)) !== y) rt.push(`${y}/${l}`); }
+ const junk = ["", "25680", "abc", "12", null, undefined, "２５６８"].flatMap((j) => ["th", "en"].filter((l) => tryF(RU.yearFieldValue, j, l) !== "" || tryF(RU.yearFieldText, j, l) !== "").map((l) => `${String(j)}/${l}`));
+ chk("C0-P5", !ruErr && all(yr) && !rt.length && !junk.length, "all", ruErr || `${fails(yr)} roundtrip=${L(rt, 3)} junk=${L(junk, 3)}`);
+ const PL = rd(F.plabel) ? await imp("@/lib/modules/hr/period-label") : { __err: "absent" }, diff6: string[] = [];
+ if (!PL.__err) for (let i = 0; i < 60; i++) { const d = new Date(Date.UTC(2023, 11, 15) + i * 17 * 86_400_000).toISOString().slice(0, 10); for (const l of ["th", "en"]) if (fmt("date", d, l) !== PL.dayLabel(d, l)) diff6.push(`${d}/${l}`); }
+ if (!PL.__err) for (let i = 0; i < 24; i++) { const k = `${2025 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}`; for (const l of ["th", "en"]) if (fmt("month", k, l) !== PL.periodLabel(k, l)) diff6.push(`${k}/${l}`); }
+ chk("C0-P6", !ruErr && !PL.__err && !diff6.length, "same as period-label", ruErr || PL.__err || L(diff6, 4));
+}
+
+// ═════════════ C0 render (client component, real messages) ═════════════
+{
+ installIntl();
+ const CM = rd(F.comp) ? await imp("@/lib/modules/hr/date-fields") : { __err: "absent" }, cmErr = CM.__err ? `component ${CM.__err}` : "";
+ const msg = (lc: string) => (jsonOf(lc === "th" ? TH : EN) ?? {}).hr?.datefield ?? {};
+ const render = async (name: string, props: Any, lc: "th" | "en") => {
+  if (cmErr || typeof CM[name] !== "function") return { html: "", err: cmErr || `no export ${name}` };
+  const r = await renderTree(h(CM[name], props), lc);
+  return { html: r.html, err: r.err };
+ };
+ type Inp = Record<string, string>;
+ const inputsOf = (html: string): Inp[] => [...html.matchAll(/<input\b([^>]*?)\/?>/g)].map((m) => Object.fromEntries([...m[1]!.matchAll(/([\w:-]+)(?:="([^"]*)")?/g)].map((a) => [a[1]!.toLowerCase(), unent(a[2] ?? "")])));
+ const textEl = (html: string) => { const m = /<(\w+)\b[^>]*data-hr-datefield-text[^>]*>([\s\S]*?)<\/\1>/.exec(html); return m ? textOfHtml(m[2]!) : "∅"; };
+ const wrapEl = (html: string, kind: string) => /<\w+\b[^>]*data-hr-datefield="([^"]*)"[^>]*>/.exec(html)?.[0] ?? (kind ? "" : "");
+ const named = (ins: Inp[], n: string) => ins.filter((i) => i.name === n);
+ const E = (r: { err: string }) => (r.err ? `err:${r.err.slice(0, 50)}` : "");
+ // R1 date
+ const P1 = { name: "from", defaultValue: "2026-11-14", min: "2026-01-01", max: "2026-12-31", required: true, label: "Start date", testId: "qc-df-from" };
+ const r1 = { th: await render("HrDateField", P1, "th"), en: await render("HrDateField", P1, "en") };
+ const c1 = (lc: "th" | "en", want: string) => { const r = r1[lc], ins = inputsOf(r.html), n = named(ins, "from"), i = n[0] ?? {};
+  return E(r) || (textEl(r.html) === want && n.length === 1 && i.type === "date" && i.value === "2026-11-14" && i["data-testid"] === "qc-df-from" && i["aria-label"] === "Start date" && i.min === "2026-01-01" && i.max === "2026-12-31" && "required" in i) || `«${textEl(r.html)}» n=${n.length} ${JSON.stringify(i).slice(0, 120)}`; };
+ const s1 = { th: c1("th", "14 พ.ย. 2569"), en: c1("en", "14 Nov 2026") };
+ chk("C0-R1", all(s1), "all", fails(s1));
+ // R2 time
+ const r2 = { th: await render("HrTimeField", { name: "start", defaultValue: "09:00", testId: "qc-df-start" }, "th"), en: await render("HrTimeField", { name: "start", defaultValue: "09:00", testId: "qc-df-start" }, "en") };
+ const c2 = (lc: "th" | "en") => { const r = r2[lc], n = named(inputsOf(r.html), "start"); return E(r) || (textEl(r.html) === "09:00" && n.length === 1 && n[0]!.type === "time" && n[0]!.value === "09:00" && !/\b(AM|PM)\b/i.test(textOfHtml(r.html))) || `«${textEl(r.html)}» n=${n.length}`; };
+ const dt = async (lc: "th" | "en", want: string) => { const r = await render("HrDateTimeField", { name: "at", defaultValue: "2026-11-14T17:00", testId: "hr-corr-time" }, lc), n = named(inputsOf(r.html), "at"); return E(r) || (textEl(r.html) === want && n.length === 1 && n[0]!.type === "datetime-local" && n[0]!.value === "2026-11-14T17:00" && n[0]!["data-testid"] === "hr-corr-time") || `«${textEl(r.html)}» n=${n.length}`; };
+ const s2 = { th: c2("th"), en: c2("en"), dtTh: await dt("th", "14 พ.ย. 2569 17:00"), dtEn: await dt("en", "14 Nov 2026 17:00") };
+ chk("C0-R2", all(s2), "all", fails(s2));
+ // R3 month
+ const r3 = { th: await render("HrMonthField", { name: "period", defaultValue: "2026-11" }, "th"), en: await render("HrMonthField", { name: "period", defaultValue: "2026-11" }, "en") };
+ const c3 = (lc: "th" | "en", want: string) => { const r = r3[lc], n = named(inputsOf(r.html), "period"); return E(r) || (textEl(r.html) === want && n.length === 1 && n[0]!.type === "month" && n[0]!.value === "2026-11") || `«${textEl(r.html)}» n=${n.length}`; };
+ const s3 = { th: c3("th", "พ.ย. 2569"), en: c3("en", "Nov 2026") };
+ chk("C0-R3", all(s3), "all", fails(s3));
+ // R4 empty / invalid
+ const s4: Record<string, true | string> = {};
+ for (const lc of ["th", "en"] as const) for (const [k, v] of [["empty", ""], ["invalid", "2026-02-30"]] as const) {
+  const r = await render("HrDateField", { name: "d", defaultValue: v }, lc), t = textEl(r.html), want = String(msg(lc).empty ?? "∅msg");
+  s4[`${lc}-${k}`] = E(r) || (t === want && !/\d{4}-\d{2}/.test(textOfHtml(r.html))) || `«${t}»≠«${want}»`;
+ }
+ chk("C0-R4", all(s4), "all", fails(s4));
+ // R5 44 px + overlay
+ const s5: Record<string, true | string> = {};
+ for (const [nm, kind, dv] of [["HrDateField", "date", "2026-11-14"], ["HrTimeField", "time", "09:00"], ["HrMonthField", "month", "2026-11"], ["HrDateTimeField", "datetime-local", "2026-11-14T17:00"]] as const) {
+  const r = await render(nm, { name: "x", defaultValue: dv }, "th"), w = wrapEl(r.html, kind), cls = (w.match(/class="([^"]*)"/)?.[1] ?? ""), nat = named(inputsOf(r.html), "x")[0]?.class ?? "";
+  s5[kind] = E(r) || ((w.includes(`data-hr-datefield="${kind}"`)) && /\b(min-h-11|min-h-\[44px\]|h-11)\b/.test(cls) && /\babsolute\b/.test(nat) && /\binset-0\b/.test(nat) && /\bopacity-0\b/.test(nat) && textEl(r.html) !== "∅") || `wrap=«${w.slice(0, 80)}» native=«${nat}»`;
+ }
+ chk("C0-R5", all(s5), "all", fails(s5));
+ // R6 tax year (B.E. on th · C.E. submitted)
+ const c6 = async (lc: "th" | "en", shown: string) => {
+  const r = await render("HrYearField", { name: "ty", defaultValue: "2025", label: "Tax year", testId: "qc-df-ty" }, lc), ins = inputsOf(r.html);
+  const hid = ins.filter((i) => i.type === "hidden" && i.name === "ty"), vis = ins.filter((i) => i.type !== "hidden"), era = String(msg(lc).era ?? "∅msg");
+  return E(r) || (hid.length === 1 && hid[0]!.value === "2025" && ins.filter((i) => i.name === "ty").length === 1 && vis.length === 1 && vis[0]!.value === shown && !("name" in vis[0]!) && vis[0]!["data-testid"] === "qc-df-ty" && textOfHtml(r.html).includes(era))
+   || `hidden=${JSON.stringify(hid).slice(0, 60)} visible=${JSON.stringify(vis).slice(0, 100)} era=${textOfHtml(r.html).includes(era)}`;
+ };
+ const s6 = { th: await c6("th", "2568"), en: await c6("en", "2025") };
+ chk("C0-R6", all(s6), "all", fails(s6));
+ // R7 controlled
+ const r7 = await render("HrDateField", { value: "2026-01-01", onChange: () => undefined, label: "From" }, "th"), i7 = inputsOf(r7.html).filter((i) => i.type === "date");
+ chk("C0-R7", !E(r7) && i7.length === 1 && i7[0]!.value === "2026-01-01" && !("name" in i7[0]!) && textEl(r7.html) === "1 ม.ค. 2569", "controlled", E(r7) || `«${textEl(r7.html)}» ${JSON.stringify(i7).slice(0, 100)}`);
+ // R8 no Thai on en · th has
+ const s8: Record<string, true | string> = {};
+ for (const [nm, dv] of [["HrDateField", "2026-11-14"], ["HrTimeField", "09:00"], ["HrMonthField", "2026-11"], ["HrDateTimeField", "2026-11-14T17:00"], ["HrYearField", "2025"]] as const) for (const v of [dv, ""]) {
+  const en = await render(nm, { name: "q", defaultValue: v, label: "Field" }, "en"), th = await render(nm, { name: "q", defaultValue: v, label: "Field" }, "th");
+  s8[`${nm}:${v || "empty"}`] = E(en) || (!THAI.test(en.html) && (nm === "HrTimeField" && v ? true : THAI.test(th.html))) || `en=${THAI.test(en.html)} th=${THAI.test(th.html)}`;
+ }
+ chk("C0-R8", all(s8), "all", fails(s8));
+}
+
+// ═════════════ lane A — layout · language · hub (TODO · not implemented in C0) ═════════════
+// §9 items this lane's section must cover (ids A-*):
+//  - no Thai in string/JSX of lane-A files (ui.tsx · hr/**/page.tsx exc. settings · hub-ui · overview-ui · InboxBatch · BulkLeaveApprovals · PinField · lifecycle-ui/labor-ui outside settings cards) except named lists
+//  - th value of every moved key = BASE text byte-for-byte (merge-base) · new blocks hr.nav / hr.legacy th = en keys (F16.4)
+//  - no toLocale*String("th-TH" in lane-A tsx · formatThaiDate* callers → formatShortDate / dayLabel / periodLabel (L10)
+//  - no type="date|time|month" left in ui.tsx (D11 swap → HrDateField/HrTimeField · name + value unchanged)
+//  - every HR page passes `wrap` to the module tabs (Y1) · hrTabs hrefs unchanged (L1 · C6)
+//  - /app/approvals: one marked hunk = HR pending count + link to the HR inbox (OQ10 · ruling C3) · nothing else in that file
+//  - OQ7 member card · Y11 · vis-5a A1/A2 still green (no inline "use server" capturing)
+// ═════════════ lane B — payroll · documents · reports (TODO) ═════════════
+//  - same language / th-value / th-TH rules on lane-B files · L11 PAY_SCOPE_EXCLUDED_TEXT via hr.run2.excluded (C5 ORACLE-EDIT of priv-2 S2)
+//  - D1–D9 no ISO period/day on screen (periodLabel/dayLabel) · CSV bytes unchanged (h3.9)
+//  - D11 swap in lane-B files · filings tax-year field = HrYearField name "ty" (B.E. on th · C.E. submitted · label + bulk button B.E.)
+//  - Y14 workedDays vectors (no rows → —, rows all workMin 0 → —, worked days → n) · OQ5
+//  - B3 result codes paid / reversed (allowlist) · B4 banner_DRAFT when 0 · B5/OQ9 split "ต้องแก้ N · เตือน M"
+// ═════════════ lane C — attendance · roster · kiosk · self · employee form (TODO) ═════════════
+//  - same language / th-value / th-TH rules on lane-C files · D11 swap in lane-C files (self-ui DateField → HrDateField controlled mode)
+//  - B7 44 px on lane-C primary buttons and inputs · B12 clock button only when allowed
+// ═════════════ lane D — action results (TODO · only if C2 opens it) ═════════════
+//  - B2/B11: refusals return allowlisted codes instead of throwing · non-viewer refusal bytes identical (PRIV-3 R7) · pressed through the page on every refusal path
+// ═════════════ controller (TODO) ═════════════
+//  - after all lanes: census above = 0 outside date-fields.tsx · testid ↔ inventory for every lane · VIS5E_ALLOW negative control (notes §4)
+} catch (e) {
+ crashed = errText(e);
+ console.log(`🔴 harness error: ${crashed} ${(e as Error)?.stack?.split("\n").slice(1, 4).join(" | ")}`);
+} finally {
+ const after = snap(), net = NET.attempts.filter((a) => !/fetch:\??$/.test(a));
+ chk("C0-Z1", after === SNAP0 && !net.length, "no residue", `files=${after === SNAP0 ? "same" : after.split("\n").filter((l) => !SNAP0.includes(l)).slice(0, 4).join(",")} outbound=${net.join(",") || 0}`);
+}
+process.exit(R.finish({ forced: FORCE, crashed, missing: [] }));
