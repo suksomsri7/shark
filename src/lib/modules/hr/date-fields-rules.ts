@@ -24,6 +24,8 @@ export function daysInMonth(y: number, m: number): number {
 }
 
 type Parts = { y: number; m: number; d: number; hh: number; mm: number };
+/** ส่วนของค่า (ไม่ครบได้ — ใช้ในตัวสำรอง) */
+export type DateFieldParts = Partial<Parts>;
 
 function parseDate(v: string): Pick<Parts, "y" | "m" | "d"> | null {
   const x = RE.date.exec(v);

@@ -5,7 +5,7 @@
 //   จะสลับเป็นตัวเลือกที่มองเห็นได้ (เลือกวัน/เดือน + พิมพ์ปีตามศักราชของหน้า + เลือกชั่วโมง/นาที 24 ชม.) ที่เขียนค่า ISO เดิมลง input ซ่อนตัวเดียวที่มี name เดิม
 import { useState, useSyncExternalStore, type ChangeEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { type DateFieldKind, type DateFieldLang, dateFieldLang, dateFieldParts, dateFieldValueOf, daysInMonth, formatDateFieldValue, yearFieldText, yearFieldValue } from "./date-fields-rules";
+import { type DateFieldKind, type DateFieldLang, type DateFieldParts, dateFieldLang, dateFieldParts, dateFieldValueOf, daysInMonth, formatDateFieldValue, yearFieldText, yearFieldValue } from "./date-fields-rules";
 
 export type HrDateFieldProps = {
   name?: string;
@@ -111,11 +111,11 @@ function DateLikeField({ kind, p }: { kind: DateFieldKind; p: HrDateFieldProps }
 /** ตัวสำรองฝั่งเบราว์เซอร์ที่ไม่มีตัวเลือกของชนิดนั้น — ส่วนที่มองเห็นไม่มี name · ค่า ISO ไปที่ input ซ่อนตัวเดียว */
 function FallbackField({ kind, p, cur, set, lang, months }: { kind: DateFieldKind; p: HrDateFieldProps; cur: string; set: (v: string) => void; lang: DateFieldLang; months: string[] }) {
   const t = useTranslations("hr.datefield");
-  const init = dateFieldParts(kind, cur) ?? {};
-  const [parts, setParts] = useState(init);
+  const init: DateFieldParts = dateFieldParts(kind, cur) ?? {};
+  const [parts, setParts] = useState<DateFieldParts>(init);
   const [yearText, setYearText] = useState(init.y !== undefined ? yearFieldText(init.y, lang) : "");
   const hasDate = kind !== "time", hasDay = kind === "date" || kind === "datetime-local", hasTime = kind === "time" || kind === "datetime-local";
-  const update = (next: typeof parts) => {
+  const update = (next: DateFieldParts) => {
     // วันเกินจำนวนวันของเดือน → ปัดลงเป็นวันสุดท้าย
     const fixed = next.y !== undefined && next.m !== undefined && next.d !== undefined ? { ...next, d: Math.min(next.d, daysInMonth(next.y, next.m)) } : next;
     setParts(fixed);
