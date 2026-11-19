@@ -49,7 +49,9 @@ try {
   const reg = tools.toolRegistry() as Any[];
   const regNames = new Set(reg.map((t) => t.def.name));
   chk("E1-K1.3", "ทุก tool ของสกิลอยู่ใน toolRegistry จริง + assertSkillRegistryComplete ไม่โยน", toolNames.every((n) => regNames.has(n)) && (() => { try { skills.assertSkillRegistryComplete(); return true; } catch { return false; } })(), "ครบ", toolNames.filter((n) => !regNames.has(n)).join(","));
-  const ops = (registry.ACCOUNT_OPS as Any[]).filter((o) => o.tool);
+  // ORACLE-EDIT (ACC T7.1 · 19 พ.ย.): เครื่องมือบัญชีแบ่งเป็นสกิลหลัก `account` + สกิลย่อย `account_*` ตามหมวด (กันสกิลเดียวโต ~216 ตัวที่ต้องโหลดทั้งก้อน)
+  //   ⇒ "สกิล" ของข้อนี้ = op ที่ประกาศ tool.skill ว่าง/"account" ↔ สกิล account (ไม่ขาดไม่เกินเหมือนเดิม) — ชุดย่อยตรวจใน qc-account-api-ai-coverage C3
+  const ops = (registry.ACCOUNT_OPS as Any[]).filter((o) => o.tool && (o.tool.skill ?? "account") === "account");
   chk("E1-K1.4", "op ที่ประกาศ tool ในทะเบียน = tool ของสกิล (ชื่อตรงกันทุกตัว ไม่ขาดไม่เกิน)", ops.length === toolNames.length && ops.every((o) => toolNames.includes(o.tool.name)), `${ops.length}`, `ops=${ops.length} skill=${toolNames.length} missing=${ops.filter((o) => !toolNames.includes(o.tool.name)).map((o) => o.tool.name).join(",")}`);
   const must = ["account_dashboard", "account_list_documents", "account_get_document", "account_report", "account_search_contacts", "account_search_products", "account_finance_balances", "account_create_document", "account_issue_document", "account_record_payment", "account_void_document", "account_create_contact", "account_create_payment_link", "account_close_period"];
   chk("E1-K1.5", "มี tool หลักครบ (dashboard/list/get/report/contacts/products/balances/create/issue/payment/void/contact/payment-link/close-period)", must.every((n) => toolNames.includes(n)), "ครบ", must.filter((n) => !toolNames.includes(n)).join(","));

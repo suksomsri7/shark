@@ -115,6 +115,7 @@ const financeAccountsList = defineOp({
 
 const financeAccountsGet = defineOp({
   id: "finance-accounts.get",
+  tool: { name: "account_get_finance_account", skill: "account_money", hint: "Use for the details of one cash box, bank account or wallet." }, // ACC T7.1 ◂
   method: "GET",
   path: "/finance-accounts/{id}",
   kind: "read",
@@ -139,6 +140,7 @@ const statementInput = z.object({ from: ymdField("from").optional(), to: ymdFiel
 
 const financeAccountsStatement = defineOp({
   id: "finance-accounts.statement",
+  tool: { name: "account_finance_statement", skill: "account_money", hint: "Use for the money in and out of one cash box or bank account over a period." }, // ACC T7.1 ◂
   method: "GET",
   path: "/finance-accounts/{id}/statement",
   kind: "read",
@@ -169,6 +171,7 @@ const financeOverviewInput = z.object({ month: monthField }).strict();
 
 const financeOverviewOp = defineOp({
   id: "finance.overview",
+  tool: { name: "account_finance_overview", skill: "account_money", hint: "Use for the cash position overview: balances, money coming in and going out." }, // ACC T7.1 ◂
   method: "GET",
   path: "/finance/overview",
   kind: "read",
@@ -188,6 +191,7 @@ const financeCalendarInput = z.object({ month: monthField }).strict();
 
 const financeCalendarOp = defineOp({
   id: "finance.calendar",
+  tool: { name: "account_cash_calendar", skill: "account_money", hint: "Use for what is due to be received or paid on each day ahead." }, // ACC T7.1 ◂
   method: "GET",
   path: "/finance/calendar",
   kind: "read",
@@ -208,6 +212,7 @@ const pettyCashListInput = z.object({ asOf: ymdField("asOf").optional() }).stric
 
 const pettyCashListOp = defineOp({
   id: "petty-cash.list",
+  tool: { name: "account_petty_cash", skill: "account_money", hint: "Use for petty cash funds, their float and what was spent." }, // ACC T7.1 ◂
   method: "GET",
   path: "/petty-cash",
   kind: "read",
@@ -231,6 +236,7 @@ const paymentRequestsListInput = z.object({ documentId: z.string().min(1, "ต�
 
 const paymentRequestsList = defineOp({
   id: "payment-requests.list",
+  tool: { name: "account_list_payment_requests", skill: "account_money", hint: "Use to see PromptPay payment requests and whether they were paid." }, // ACC T7.1 ◂
   method: "GET",
   path: "/payment-requests",
   kind: "read",
@@ -249,6 +255,7 @@ const paymentRequestsList = defineOp({
 
 const reconcileChannelsList = defineOp({
   id: "reconcile.channels",
+  tool: { name: "account_reconcile_channels", skill: "account_money", hint: "Use to see which bank accounts can be reconciled and their latest status." }, // ACC T7.1 ◂
   method: "GET",
   path: "/reconcile/channels",
   kind: "read",
@@ -271,6 +278,7 @@ const reconcileGetInput = z
 
 const reconcileGet = defineOp({
   id: "reconcile.get",
+  tool: { name: "account_reconcile_status", skill: "account_money", hint: "Use for the bank reconciliation of one account and month: statement lines, matches and what is left." }, // ACC T7.1 ◂
   method: "GET",
   path: "/reconcile",
   kind: "read",
@@ -313,6 +321,7 @@ const chequesListInput = z
 
 const chequesList = defineOp({
   id: "cheques.list",
+  tool: { name: "account_list_cheques", skill: "account_money", hint: "Use for cheques received or issued and their status." }, // ACC T7.1 ◂
   method: "GET",
   path: "/cheques",
   kind: "read",
@@ -344,6 +353,7 @@ const chequesList = defineOp({
 
 const chequesGet = defineOp({
   id: "cheques.get",
+  tool: { name: "account_get_cheque", skill: "account_money", hint: "Use for the details and history of one cheque." }, // ACC T7.1 ◂
   method: "GET",
   path: "/cheques/{id}",
   kind: "read",
@@ -407,6 +417,7 @@ const whtList = defineOp({
 
 const whtCert = defineOp({
   id: "wht.cert",
+  tool: { name: "account_get_wht_cert", skill: "account_ledger", hint: "Use for one withholding tax certificate (50 Tawi)." }, // ACC T7.1 ◂
   method: "GET",
   path: "/wht/certs/{id}",
   kind: "read",
@@ -470,6 +481,7 @@ const whtCreditsInput = z
 
 const whtCredits = defineOp({
   id: "wht.credits",
+  tool: { name: "account_wht_credits", skill: "account_ledger", hint: "Use for withholding tax customers kept from us, summed by month or year." }, // ACC T7.1 ◂
   method: "GET",
   path: "/wht/credits",
   kind: "read",
@@ -493,6 +505,7 @@ const whtCredits = defineOp({
 
 const whtFilings = defineOp({
   id: "wht.filings",
+  tool: { name: "account_wht_filings", skill: "account_ledger", hint: "Use to see which PND months were marked filed." }, // ACC T7.1 ◂
   method: "GET",
   path: "/wht/filings",
   kind: "read",

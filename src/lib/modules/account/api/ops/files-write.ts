@@ -73,6 +73,7 @@ const filesUpdateInput = z
 
 const filesUpdate = defineOp({
   id: "files.update",
+  tool: { name: "account_update_file", skill: "account_records", hint: "Use to rename a file or link it to a document. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "PATCH",
   path: "/files/{id}",
   kind: "write",
@@ -275,6 +276,7 @@ const createExpenseInput = z
 
 const inboxCreateExpense = defineOp({
   id: "inbox.create-expense",
+  tool: { name: "account_inbox_create_expense", skill: "account_records", hint: "Use to turn a bill in the inbox into an expense draft. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/inbox/{fileId}/create-expense",
   kind: "write",

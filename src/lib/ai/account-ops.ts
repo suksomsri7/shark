@@ -50,6 +50,16 @@ const ASSISTANT_READ_SCOPES = [
   "account.tax.view",
   "account.finance.manage",
   "account.asset.manage",
+  // ACC T7.1 ▸ op อ่านที่เปิดใหม่อยู่ใต้ scope ชื่อ manage/ชื่อหน้าที่ (เช็ค · กระทบยอด · ผังบัญชีผูกอัตโนมัติ · เช็กลิสต์ปิดงวด ·
+  //   ค่าตั้ง · คลังไฟล์ · ผู้ติดต่อซ้ำ/เชื่อมระบบ) — ยังอ่านอย่างเดียว (runAccountTool รันทันทีเฉพาะ op.kind read) และตัดด้วยสิทธิ์ของคนถามเสมอ ◂
+  "account.cheque.manage",
+  "account.reconcile",
+  "account.mapping.manage",
+  "account.period.close",
+  "account.settings.manage",
+  "account.document.manage",
+  "account.contact.merge",
+  "account.contact.manage",
 ] as const;
 
 // CRM C5.5-G1 ▸ `viewer` = Membership ของ "คนที่ถาม" (ส่งมา = ชุดอ่านของผู้ช่วย ∩ สิทธิ์บัญชีของคนนั้น · ตัดสินด้วย
@@ -404,6 +414,11 @@ export function accountToolInfos(): AccountToolInfo[] {
 
 export function accountToolNames(): string[] {
   return accountToolInfos().map((t) => t.name);
+}
+
+/** ACC T7.1 ▸ ชื่อ tool → สกิลที่ op ประกาศ (`tool.skill` · ไม่ระบุ = "account") — ด่าน assertSkillRegistryComplete ใช้ตรวจว่าลงทะเบียนถูกหมวด ◂ */
+export function accountToolSkillMap(): Map<string, string> {
+  return new Map(accountToolOps().map((o) => [o.tool!.name, o.tool!.skill ?? "account"]));
 }
 
 const KIND_PREFIX = "account.";

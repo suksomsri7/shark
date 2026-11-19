@@ -127,6 +127,7 @@ const settingsUpdateInput = z
 
 const settingsUpdate = defineOp({
   id: "settings.update",
+  tool: { name: "account_update_business_settings", skill: "account_settings", hint: "Use to change the business name, address, tax id or VAT registration of the books. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "PATCH",
   path: "/settings",
   kind: "write",
@@ -250,6 +251,7 @@ const docSettingsUpdateInput = z
 
 const settingsDocumentsUpdate = defineOp({
   id: "settings.documents.update",
+  tool: { name: "account_update_document_settings", skill: "account_settings", hint: "Use to change numbering, due days or notes of one document type. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "PATCH",
   path: "/settings/documents/{docType}",
   kind: "write",
@@ -325,6 +327,7 @@ const nextNoInput = z.object({ nextNo: z.number().int().min(1).max(999_999) }).s
 
 const settingsDocumentsNextNo = defineOp({
   id: "settings.documents.next-no",
+  tool: { name: "account_set_next_doc_no", skill: "account_settings", hint: "Use to set the next running number of one document type. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/settings/documents/{docType}/next-no",
   kind: "write",
@@ -357,6 +360,7 @@ const tagsCreateInput = z
 
 const settingsTagsCreate = defineOp({
   id: "settings.tags.create",
+  tool: { name: "account_create_tag", skill: "account_settings", hint: "Use to add a tag that documents can be labelled with. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/settings/tags",
   kind: "write",
@@ -431,6 +435,7 @@ const policyUpdateInput = z
 
 const settingsPolicyUpdate = defineOp({
   id: "settings.policy.update",
+  tool: { name: "account_update_policy", skill: "account_settings", hint: "Use to change the accounting policy (lock date, approvals, auto close). Proposed for confirmation." }, // ACC T7.1 ◂
   method: "PATCH",
   path: "/settings/policy",
   kind: "write",
@@ -647,6 +652,7 @@ const linksConnectInput = z.object({ kind: linkKindField, linkedId: z.string().m
 
 const linksConnect = defineOp({
   id: "links.connect",
+  tool: { name: "account_connect_system", skill: "account_settings", hint: "Use to connect another system of the business so it posts into these books. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/links",
   kind: "write",
@@ -675,6 +681,7 @@ const linksUpdateInput = z.object({ options: optionsField }).strict();
 
 const linksUpdate = defineOp({
   id: "links.update",
+  tool: { name: "account_update_connection", skill: "account_settings", hint: "Use to change how a connected system posts into these books. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "PATCH",
   path: "/links/{kind}",
   kind: "write",
@@ -698,6 +705,7 @@ const linksDisconnectInput = z.object({ reason: reasonField("Why this system is 
 
 const linksDisconnect = defineOp({
   id: "links.disconnect",
+  tool: { name: "account_disconnect_system", skill: "account_settings", hint: "Use to stop a connected system from posting into these books. Proposed for a two-step confirmation." }, // ACC T7.1 ◂
   method: "DELETE",
   path: "/links/{kind}",
   kind: "danger",

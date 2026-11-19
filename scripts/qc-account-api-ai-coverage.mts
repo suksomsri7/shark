@@ -1,0 +1,139 @@
+// QC — ACC T7.1/T7.2: เลขาครอบคลุมคำสั่งบัญชีทุกตัว (ทะเบียน `ACCOUNT_OPS` + `api/assistant-coverage.ts`)
+//   C1 ทุก op มีสถานะ (tool ของตัวเอง · ผ่านเครื่องมืออื่น · ไม่เปิด + เหตุผล) — ไม่มี "ยังไม่ตัดสิน"
+//   C2 op เขียน/อันตรายที่เปิด ต้องเป็นข้อเสนอ (ไม่ทำทันที) · op อ่านไม่เป็นข้อเสนอ · อันตราย = ยืนยันสองชั้น
+//   C3 ทุก tool อยู่ในสกิลพอดี 1 สกิล และเป็นสกิลที่ op ประกาศ · ขนาดสกิลย่อยไม่เกินเพดาน
+//   C4 ตารางความครอบคลุม (ledger/wo-notes/T7.1-coverage.md) ตรงกับทะเบียน
+//   C5 เครื่องมือใหม่ใช้ได้จริง: อ่าน (ชุดข้อมูล seed) · เขียน = ข้อเสนอ → เจ้าของยืนยัน → เกิดผลจริง (ร้านใหม่ ลบตอนจบ)
+// MockProvider เสมอ (SHARK_AI_MOCK=1) — ไม่เรียกโมเดลจริง · ไม่มีการเรียกออกนอก
+process.env.SHARK_AI_MOCK = "1";
+import { readFileSync } from "node:fs";
+const accEnv = (await import("./acc-v2-env.mts" as string)) as { loadQcEnv: () => { host: string }; QC: { expectedPath: string }; pinQcAccountClock: () => Promise<Date> };
+accEnv.loadQcEnv();
+await accEnv.pinQcAccountClock();
+const { prisma } = await import("@/lib/core/db");
+const sys = await import("@/lib/modules/system/service");
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Any = any;
+type Sev = "CRITICAL" | "MAJOR" | "MINOR";
+const cks: { id: string; ok: boolean; sev: Sev }[] = [];
+const chk = (id: string, n: string, ok: boolean, e: string, a: string, s: Sev = "CRITICAL") => {
+  cks.push({ id, ok, sev: s });
+  console.log(`  ${ok ? "✅" : "❌"} [${id}] ${n}${ok ? "" : ` — exp ${e} | act ${a}`}`);
+};
+const E = JSON.parse(readFileSync(accEnv.QC.expectedPath, "utf8")) as Any;
+const parse = (s: string): Any => { try { return JSON.parse(s); } catch { return { _raw: s }; } };
+const qcOwner = (t: string) => ({ kind: "member" as const, tenantId: t, userId: "qc-owner", membership: { role: "OWNER" as const, unitAccess: ["*"], permissions: {} } });
+/** เพดานเครื่องมือต่อสกิลย่อยของบัญชี (สกิลหลัก `account` คงชุดเดิมของ T0–T5) — บันทึกใน ledger/wo-notes/T7.md */
+const AREA_SKILL_MAX = 40;
+
+let tid = "";
+try {
+  const reg = (await import("@/lib/modules/account/api/registry" as string)) as Any;
+  const cov = (await import("@/lib/modules/account/api/assistant-coverage" as string)) as Any;
+  const gen = (await import("./gen-account-ai-coverage.mts" as string)) as Any;
+  const skills = (await import("@/lib/ai/skills" as string)) as Any;
+  const tools = (await import("@/lib/ai/tools" as string)) as Any;
+  const aops = (await import("@/lib/ai/account-ops" as string)) as Any;
+  const access = (await import("@/lib/ai/tool-access" as string)) as Any;
+  const proposals = (await import("@/lib/ai/proposals" as string)) as Any;
+  const OPS = reg.ACCOUNT_OPS as Any[];
+
+  // ═══ C1 ═══
+  const st = OPS.map((o) => ({ o, s: cov.assistantStatusOf(o) }));
+  const undecided = st.filter((x) => x.s.kind === "undecided").map((x) => x.o.id);
+  chk("C1.1", `ทุก op (${OPS.length}) มีสถานะของเลขา — ไม่มี "ยังไม่ตัดสิน"`, undecided.length === 0, "0", undecided.join(","));
+  const probs = gen.coverageProblems() as string[];
+  chk("C1.2", "ทะเบียนสถานะไม่ขัดกัน (ไม่มีทั้ง tool และเหตุผล · ไม่มี id ค้าง · เครื่องมือที่อ้างมีจริง · เหตุผลไม่ว่าง)", probs.length === 0, "0", probs.slice(0, 5).join(" | "));
+  const notExp = st.filter((x) => x.s.kind === "not_exposed");
+  chk("C1.3", "ทุก op ที่ไม่เปิดมีเหตุผลภาษาไทย", notExp.every((x) => /[ก-๙]/.test(x.s.reasonTh)), "ไทยครบ", notExp.filter((x) => !/[ก-๙]/.test(x.s.reasonTh)).map((x) => x.o.id).join(","));
+  const mustOpen = ["reconcile.get", "reconcile.match", "reconcile.confirm", "finance-accounts.create", "petty-cash.top-up", "cheques.create", "journal.get", "periods.checklist", "settings.policy", "settings.policy.update", "import.run", "wht.issue-cert"];
+  chk("C1.4", "กลุ่มที่แผนสั่งเปิด (กระทบยอด · การเงินเขียน · GL อ่าน · ปิดงวด · ตั้งค่า · นำเข้า · ภาษีหัก ณ ที่จ่าย) เปิดแล้ว", mustOpen.every((id) => OPS.find((o) => o.id === id)?.tool), "ครบ", mustOpen.filter((id) => !OPS.find((o) => o.id === id)?.tool).join(","));
+
+  // ═══ C2 ═══
+  const reg2 = tools.toolRegistry() as Any[];
+  const byName = new Map(reg2.map((t) => [t.def.name, t]));
+  const tooled = OPS.filter((o) => o.tool);
+  const immediateWrites = tooled.filter((o) => o.kind !== "read" && (!byName.get(o.tool.name)?.action || access.toolIsWrite(o.tool.name) !== true));
+  chk("C2.1", `op เขียน/อันตรายที่เปิด (${tooled.filter((o) => o.kind !== "read").length}) ทุกตัวเป็นข้อเสนอ — ไม่มีตัวที่ทำทันที`, immediateWrites.length === 0, "0", immediateWrites.map((o) => o.id).join(","));
+  const readAsWrite = tooled.filter((o) => o.kind === "read" && byName.get(o.tool.name)?.action);
+  chk("C2.2", "op อ่านไม่กลายเป็นข้อเสนอ", readAsWrite.length === 0, "0", readAsWrite.map((o) => o.id).join(","));
+  const destr = new Set(aops.accountDestructiveKinds() as string[]);
+  const dangerMiss = tooled.filter((o) => o.kind === "danger" && !destr.has(aops.accountKindOf(o.id)));
+  chk("C2.3", "op อันตรายทุกตัวที่เปิด = ยืนยันสองชั้น (DESTRUCTIVE)", dangerMiss.length === 0 && [...destr].every((k) => proposals.DESTRUCTIVE_KINDS.has(k)), "ครบ", dangerMiss.map((o) => o.id).join(","));
+  const unmapped = tooled.filter((o) => access.toolModuleOf(o.tool.name) !== "account");
+  chk("C2.4", "ทุกเครื่องมือบัญชีผูกโมดูล account ในด่านระดับการเข้าถึงของเลขา (ไม่ตก 'ไม่ระบุระบบ')", unmapped.length === 0, "0", unmapped.map((o) => o.tool.name).join(","));
+  const badDesc = tooled.filter((o) => { const d = byName.get(o.tool.name)?.def; return !d || !/^[\x00-\x7F]+$/.test(d.description) || d.parameters?.type !== "object" || d.parameters?.additionalProperties !== false; });
+  chk("C2.5", "คำอธิบายเครื่องมือเป็นอังกฤษ ASCII + พารามิเตอร์ object strict (ทุกเครื่องมือบัญชี)", badDesc.length === 0, "0", badDesc.map((o) => o.tool.name).join(","), "MAJOR");
+
+  // ═══ C3 ═══
+  const owners = (n: string) => (skills.SKILLS as Any[]).filter((s) => s.tools.includes(n)).map((s) => s.id);
+  const notOne = tooled.filter((o) => owners(o.tool.name).length !== 1);
+  chk("C3.1", "ทุกเครื่องมือบัญชีอยู่ในสกิลพอดี 1 สกิล (ไม่ศูนย์ ไม่สอง)", notOne.length === 0, "0", notOne.map((o) => `${o.tool.name}:${owners(o.tool.name).join("+") || "-"}`).join(","));
+  const wrongHome = tooled.filter((o) => owners(o.tool.name)[0] !== (o.tool.skill ?? "account"));
+  chk("C3.2", "สกิลที่ถือ = สกิลที่ op ประกาศ (tool.skill · ไม่ระบุ = account)", wrongHome.length === 0, "0", wrongHome.map((o) => o.tool.name).join(","));
+  const area = (skills.SKILLS as Any[]).filter((s) => s.id.startsWith("account_"));
+  chk("C3.3", `สกิลย่อยของบัญชีมีครบ 4 และไม่เกิน ${AREA_SKILL_MAX} เครื่องมือต่อสกิล · summary อังกฤษ · systems [ACCOUNT]`, area.length === 4 && area.every((s) => s.tools.length > 0 && s.tools.length <= AREA_SKILL_MAX && /^[\x00-\x7F]+$/.test(s.summary) && JSON.stringify(s.systems) === JSON.stringify(["ACCOUNT"])), "4 สกิล ≤40", area.map((s) => `${s.id}:${s.tools.length}`).join(","));
+  let regOk = true;
+  try { skills.assertSkillRegistryComplete(); } catch { regOk = false; }
+  chk("C3.4", "assertSkillRegistryComplete ผ่าน (F10.1)", regOk, "ผ่าน", "โยน");
+  chk("C3.5", "ร้านที่ไม่มีบัญชีไม่เห็นสกิลย่อยบัญชี · ร้านมีบัญชีเห็นครบ", !(skills.skillsForTenant(["POS"]) as Any[]).some((s) => s.id.startsWith("account_")) && area.every((a) => (skills.skillsForTenant(["ACCOUNT"]) as Any[]).some((s) => s.id === a.id)), "กรองตามระบบ", "?");
+
+  // ═══ C4 ═══
+  const onDisk = readFileSync(gen.COVERAGE_DOC, "utf8");
+  chk("C4.1", "ledger/wo-notes/T7.1-coverage.md ตรงกับทะเบียน (สร้างด้วย gen-account-ai-coverage --write)", onDisk === gen.renderCoverage(), "ตรง", "ไม่ตรง");
+
+  // ═══ C5 อ่าน (seed) ═══
+  const seed = { tenantId: E.tenantId as string, actor: qcOwner(E.tenantId as string) };
+  for (const [id, name, args] of [
+    ["C5.1", "account_reconcile_channels", {}],
+    ["C5.2", "account_list_periods", {}],
+    ["C5.3", "account_policy", {}],
+    ["C5.4", "account_finance_overview", {}],
+    ["C5.5", "account_list_cheques", { direction: "IN" }],
+    ["C5.6", "account_mappings", {}],
+  ] as [string, string, Any][]) {
+    const r = parse(await tools.runTool(seed, name, args));
+    chk(id, `${name} (อ่าน) → ผลไทย ไม่ error ไม่มี tenantId`, !r.error && !r.proposalId && !/tenantId/.test(JSON.stringify(r)), "ok", JSON.stringify(r).slice(0, 160));
+  }
+
+  // ═══ C5 เขียน = ข้อเสนอ (ร้านใหม่) ═══
+  const acc = (await import("@/lib/modules/account/service" as string)) as Any;
+  const gl = (await import("@/lib/modules/account/gl" as string)) as Any;
+  const t = await prisma.tenant.create({ data: { name: "QC T7.1", slug: `qc-t71-${Date.now()}` } });
+  tid = t.id;
+  const s = await sys.createSystem(tid, "ACCOUNT", "บัญชี T7.1");
+  await acc.saveSettings(tid, s.id, { orgName: "ร้าน T7.1", taxId: "0105561000013", vatRegistered: false });
+  await gl.ensureAccounting({ tenantId: tid, systemId: s.id });
+  const conv = await prisma.aiConversation.create({ data: { tenantId: tid, title: "QC T7.1" } });
+  const ctx = { tenantId: tid, actor: qcOwner(tid), conversationId: conv.id };
+  const owner: Any = { role: "OWNER", unitAccess: ["*"], permissions: {} };
+  const fa = parse(await tools.runTool(ctx, "account_create_finance_account", { type: "BANK", name: "กสิกร ร้าน", bankName: "KBANK", accountNo: "123-4-56789-0" }));
+  chk("C5.10", "account_create_finance_account → ข้อเสนอ (ยังไม่มีบัญชีเกิด)", typeof fa.proposalId === "string" && (await prisma.accountFinance.count({ where: { systemId: s.id, name: "กสิกร ร้าน" } })) === 0, "proposal", JSON.stringify(fa).slice(0, 200));
+  const ex = fa.proposalId ? await proposals.executeProposal(owner, { tenantId: tid }, fa.proposalId) : null;
+  chk("C5.11", "เจ้าของยืนยัน → บัญชีธนาคารเกิดจริง", ex?.ok === true && (await prisma.accountFinance.count({ where: { systemId: s.id, name: "กสิกร ร้าน" } })) === 1, "1", JSON.stringify(ex).slice(0, 200));
+  const pol = parse(await tools.runTool(ctx, "account_update_policy", { autoClosePeriods: false }));
+  const ex2 = pol.proposalId ? await proposals.executeProposal(owner, { tenantId: tid }, pol.proposalId) : null;
+  const polRow = await prisma.accountSettings.findFirst({ where: { systemId: s.id }, select: { autoClosePeriods: true } });
+  chk("C5.12", "account_update_policy → ข้อเสนอ → ยืนยัน → ปิดงวดอัตโนมัติถูกปิด", typeof pol.proposalId === "string" && ex2?.ok === true && polRow?.autoClosePeriods === false, "false", `${JSON.stringify(pol).slice(0, 120)} ${JSON.stringify(ex2).slice(0, 120)}`);
+  const ch = parse(await tools.runTool(ctx, "account_reconcile_channels", {}));
+  chk("C5.13", "account_reconcile_channels (ร้านใหม่) เห็นบัญชีธนาคารที่เพิ่งเพิ่ม", !ch.error && /กสิกร ร้าน/.test(JSON.stringify(ch)), "เห็น", JSON.stringify(ch).slice(0, 200), "MAJOR");
+  const staff: Any = { role: "STAFF", unitAccess: ["*"], permissions: {} };
+  const dz = parse(await tools.runTool(ctx, "account_disconnect_system", { kind: "POS", reason: "เลิกใช้ระบบขายหน้าร้าน" }));
+  const dzRow = dz.proposalId ? await prisma.aiProposal.findUnique({ where: { id: dz.proposalId } }) : null;
+  chk("C5.14", "account_disconnect_system (อันตราย) → ข้อเสนอ risk DESTRUCTIVE", dzRow?.risk === "DESTRUCTIVE", "DESTRUCTIVE", `${dzRow?.risk} ${JSON.stringify(dz).slice(0, 120)}`);
+  const denied = pol.proposalId ? await proposals.executeProposal(staff, { tenantId: tid }, (parse(await tools.runTool(ctx, "account_update_policy", { autoClosePeriods: true }))).proposalId) : null;
+  chk("C5.15", "พนักงานไม่มีสิทธิ์ตั้งค่า กดยืนยันข้อเสนอตั้งค่าไม่ได้", denied?.ok === false, "ok:false", JSON.stringify(denied).slice(0, 160));
+} catch (e) {
+  chk("CRASH", "จบ", false, "จบ", e instanceof Error ? (e.stack ?? e.message).slice(0, 400) : String(e));
+} finally {
+  const d = async (f: () => Promise<unknown>) => { try { await f(); } catch {} };
+  if (tid) {
+    const F = (await import("./qc-acc-v2-wht-fixture.mts" as string)) as Any;
+    await d(() => F.purgeTenant(prisma, tid));
+  }
+  await prisma.$disconnect();
+}
+const f = cks.filter((c) => !c.ok);
+console.log(`\n===== QC ACC T7.1 ความครอบคลุมของเลขา =====\nผ่าน ${cks.length - f.length}/${cks.length}`);
+console.log(`JSON_SUMMARY ${JSON.stringify({ total: cks.length, passed: cks.length - f.length, findings: f.map((c) => c.id) })}`);
+process.exit(f.filter((c) => c.sev === "CRITICAL").length > 0 ? 1 : 0);

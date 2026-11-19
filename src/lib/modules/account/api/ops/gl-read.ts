@@ -185,6 +185,7 @@ const chartGet = defineOp({
 
 const mappingsList = defineOp({
   id: "mappings.list",
+  tool: { name: "account_mappings", skill: "account_ledger", hint: "Use to see which ledger accounts the system posts to automatically (receivables, VAT, cash and so on)." }, // ACC T7.1 ◂
   method: "GET",
   path: "/mappings",
   kind: "read",
@@ -200,6 +201,7 @@ const mappingsList = defineOp({
 
 const docTypeAccountsList = defineOp({
   id: "doc-type-accounts.list",
+  tool: { name: "account_doc_type_accounts", skill: "account_ledger", hint: "Use to see the default income or expense account of each document type." }, // ACC T7.1 ◂
   method: "GET",
   path: "/doc-type-accounts",
   kind: "read",
@@ -271,6 +273,7 @@ const journalList = defineOp({
 
 const journalGet = defineOp({
   id: "journal.get",
+  tool: { name: "account_get_journal", skill: "account_ledger", hint: "Use for one journal entry with all its lines." }, // ACC T7.1 ◂
   method: "GET",
   path: "/journal/{id}",
   kind: "read",
@@ -671,6 +674,7 @@ const reportsPurchaseTax = defineOp({
 
 const periodsList = defineOp({
   id: "periods.list",
+  tool: { name: "account_list_periods", skill: "account_ledger", hint: "Use to see which months are open, closed or filed." }, // ACC T7.1 ◂
   method: "GET",
   path: "/periods",
   kind: "read",
@@ -688,6 +692,7 @@ const periodsList = defineOp({
 
 const periodsChecklist = defineOp({
   id: "periods.checklist",
+  tool: { name: "account_period_checklist", skill: "account_ledger", hint: "Use before closing a month: what is still open or unreconciled." }, // ACC T7.1 ◂
   method: "GET",
   path: "/periods/{key}/checklist",
   kind: "read",
@@ -761,6 +766,7 @@ const isoOrNull = (d: Date | null | undefined) => (d ? d.toISOString() : null);
 
 const periodsFiledDifferences = defineOp({
   id: "periods.filed-differences",
+  tool: { name: "account_filed_differences", skill: "account_ledger", hint: "Use to see entries posted into a month after its VAT return was filed." }, // ACC T7.1 ◂
   method: "GET",
   path: "/periods/{key}/filed-differences",
   kind: "read",
@@ -861,6 +867,7 @@ const assetsList = defineOp({
 
 const assetsGet = defineOp({
   id: "assets.get",
+  tool: { name: "account_get_asset", skill: "account_ledger", hint: "Use for one fixed asset with its depreciation schedule." }, // ACC T7.1 ◂
   method: "GET",
   path: "/assets/{id}",
   kind: "read",
@@ -880,6 +887,7 @@ const depreciationPreviewInput = z.object({ period: periodField("period").option
 
 const assetsDepreciationPreview = defineOp({
   id: "assets.depreciation-preview",
+  tool: { name: "account_depreciation_preview", skill: "account_ledger", hint: "Use to preview the depreciation entry of a month before running it." }, // ACC T7.1 ◂
   method: "GET",
   path: "/assets/depreciation/preview",
   kind: "read",

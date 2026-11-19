@@ -163,6 +163,7 @@ const contactGroupsList = defineOp({
 
 const mergeCandidates = defineOp({
   id: "contacts.merge-candidates",
+  tool: { name: "account_merge_candidates", skill: "account_records", hint: "Use to find contacts that look like duplicates before merging them." }, // ACC T7.1 ◂
   method: "GET",
   path: "/contacts/merge-candidates",
   kind: "read",
@@ -179,6 +180,7 @@ const mergeCandidates = defineOp({
 
 const linkSuggestions = defineOp({
   id: "contacts.link-suggestions",
+  tool: { name: "account_contact_link_suggestions", skill: "account_records", hint: "Use to see which member or CRM records may be the same person or company." }, // ACC T7.1 ◂
   method: "GET",
   path: "/contacts/{id}/link-suggestions",
   kind: "read",
@@ -204,6 +206,7 @@ const linkSuggestions = defineOp({
 
 const lookupTaxId = defineOp({
   id: "contacts.lookup-tax-id",
+  tool: { name: "account_lookup_tax_id", skill: "account_records", hint: "Use to fill in a company's registered name and address from its tax id." }, // ACC T7.1 ◂
   method: "GET",
   path: "/contacts/lookup-tax-id/{taxId}",
   kind: "read",

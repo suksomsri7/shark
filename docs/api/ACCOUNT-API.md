@@ -87,7 +87,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/api-keys" \
 
 #### `assets.get`
 
-**GET /assets/{id}** - One fixed asset with every depreciation period already posted and the accounts it posts to. · scope: `account.asset.manage` · read
+**GET /assets/{id}** - One fixed asset with every depreciation period already posted and the accounts it posts to. · scope: `account.asset.manage` · read · AI tool: `account_get_asset`
 
 Path parameters: `id` (required).
 
@@ -100,7 +100,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/assets/123" \
 
 #### `assets.depreciation-preview`
 
-**GET /assets/depreciation/preview** - What running depreciation for a period would post, without writing anything. · scope: `account.asset.manage` · read
+**GET /assets/depreciation/preview** - What running depreciation for a period would post, without writing anything. · scope: `account.asset.manage` · read · AI tool: `account_depreciation_preview`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -144,7 +144,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/audit/changes" \
 
 #### `audit.list`
 
-**GET /audit** - Audit trail of this shop, newest first, with the before/after values that were recorded. · scope: `account.settings.manage` · read
+**GET /audit** - Audit trail of this shop, newest first, with the before/after values that were recorded. · scope: `account.settings.manage` · read · AI tool: `account_settings_audit`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -240,7 +240,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/chart" \
 
 #### `cheques.get`
 
-**GET /cheques/{id}** - One cheque in the same shape as the list row. · scope: `account.cheque.manage` · read
+**GET /cheques/{id}** - One cheque in the same shape as the list row. · scope: `account.cheque.manage` · read · AI tool: `account_get_cheque`
 
 Path parameters: `id` (required).
 
@@ -253,7 +253,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/cheques/123" \
 
 #### `cheques.list`
 
-**GET /cheques** - Cheques received or issued, with paging, plus a pending-amount summary and status counters. · scope: `account.cheque.manage` · read
+**GET /cheques** - Cheques received or issued, with paging, plus a pending-amount summary and status counters. · scope: `account.cheque.manage` · read · AI tool: `account_list_cheques`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -300,7 +300,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/contacts/123/documents" \
 
 #### `contacts.link-suggestions`
 
-**GET /contacts/{id}/link-suggestions** - Member and CRM records that might be the same person as this contact, guessed from phone/email/tax id. · scope: `account.contact.manage` · read
+**GET /contacts/{id}/link-suggestions** - Member and CRM records that might be the same person as this contact, guessed from phone/email/tax id. · scope: `account.contact.manage` · read · AI tool: `account_contact_link_suggestions`
 
 Path parameters: `id` (required).
 
@@ -326,7 +326,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/contacts/123" \
 
 #### `contacts.lookup-tax-id`
 
-**GET /contacts/lookup-tax-id/{taxId}** - Look up a Thai juristic person by 13 digit tax id at the Department of Business Development (DBD). · scope: `account.contact.manage` · read
+**GET /contacts/lookup-tax-id/{taxId}** - Look up a Thai juristic person by 13 digit tax id at the Department of Business Development (DBD). · scope: `account.contact.manage` · read · AI tool: `account_lookup_tax_id`
 
 Path parameters: `taxId` (required).
 
@@ -339,7 +339,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/contacts/lookup-tax-id/123" 
 
 #### `contacts.merge-candidates`
 
-**GET /contacts/merge-candidates** - Pairs of contacts that look like duplicates (same tax id, same phone, or a very similar name). · scope: `account.contact.merge` · read
+**GET /contacts/merge-candidates** - Pairs of contacts that look like duplicates (same tax id, same phone, or a very similar name). · scope: `account.contact.merge` · read · AI tool: `account_merge_candidates`
 
 No query parameters.
 
@@ -406,7 +406,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/deferrals" \
 
 #### `doc-type-accounts.list`
 
-**GET /doc-type-accounts** - The income/expense account used per document type when a document is posted. · scope: `account.mapping.manage` · read
+**GET /doc-type-accounts** - The income/expense account used per document type when a document is posted. · scope: `account.mapping.manage` · read · AI tool: `account_doc_type_accounts`
 
 No query parameters.
 
@@ -417,7 +417,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/doc-type-accounts" \
 
 #### `documents.attachments`
 
-**GET /documents/{id}/attachments** - Files attached to one document. · scope: `account.doc.view` · read
+**GET /documents/{id}/attachments** - Files attached to one document. · scope: `account.doc.view` · read · AI tool: `account_document_files`
 
 Path parameters: `id` (required).
 
@@ -443,7 +443,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/documents/123/deposit-settle
 
 #### `documents.deposits`
 
-**GET /documents/{id}/deposits** - Deposits of this contact that can still be deducted from this document, with the amount already applied here. · scope: `account.doc.view` · read
+**GET /documents/{id}/deposits** - Deposits of this contact that can still be deducted from this document, with the amount already applied here. · scope: `account.doc.view` · read · AI tool: `account_document_deposits`
 
 Path parameters: `id` (required).
 
@@ -482,7 +482,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/documents/123/legal-warnings
 
 #### `payments.list`
 
-**GET /documents/{id}/payments** - Every payment recorded against this document, including the voided ones, with the totals of the document. · scope: `account.doc.view` · read
+**GET /documents/{id}/payments** - Every payment recorded against this document, including the voided ones, with the totals of the document. · scope: `account.doc.view` · read · AI tool: `account_list_payments`
 
 Path parameters: `id` (required).
 
@@ -521,7 +521,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/documents/123" \
 
 #### `documents.group-candidates`
 
-**GET /documents/group-candidates** - Documents of this contact that can go into a billing note or combined payment. Documents that are already in another open group are returned too, with eligible false and the reason. · scope: `account.doc.view` · read
+**GET /documents/group-candidates** - Documents of this contact that can go into a billing note or combined payment. Documents that are already in another open group are returned too, with eligible false and the reason. · scope: `account.doc.view` · read · AI tool: `account_group_payment_candidates`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -613,7 +613,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/etax/files/123" \
 
 #### `etax.settings`
 
-**GET /etax/settings** - e-Tax Invoice by Time Stamp settings of this book (no service provider): on/off, send automatically on issue, the sender address the shop registered with the Revenue Department, the time-stamp system address in cc, subject date format, the shop's own declaration that it is listed, the transport the system would use (CAPTURE outside production = nothing is really sent), and the legal value rows of the scheme with source, tag and check date. Also the disabled provider extension point (e-Tax Invoice signed with a digital certificate through a service provider). · scope: `account.doc.view` · read
+**GET /etax/settings** - e-Tax Invoice by Time Stamp settings of this book (no service provider): on/off, send automatically on issue, the sender address the shop registered with the Revenue Department, the time-stamp system address in cc, subject date format, the shop's own declaration that it is listed, the transport the system would use (CAPTURE outside production = nothing is really sent), and the legal value rows of the scheme with source, tag and check date. Also the disabled provider extension point (e-Tax Invoice signed with a digital certificate through a service provider). · scope: `account.doc.view` · read · AI tool: `account_etax_settings`
 
 No query parameters.
 
@@ -635,7 +635,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/favorites" \
 
 #### `files.list`
 
-**GET /files** - Document vault files with paging, plus the folder list and per-tab counters. · scope: `account.document.manage` · read
+**GET /files** - Document vault files with paging, plus the folder list and per-tab counters. · scope: `account.document.manage` · read · AI tool: `account_list_files`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -653,7 +653,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/files" \
 
 #### `finance-accounts.statement`
 
-**GET /finance-accounts/{id}/statement** - Ledger movements of one finance channel between two dates, with a running balance. Supports CSV. · scope: `account.finance.manage` · read
+**GET /finance-accounts/{id}/statement** - Ledger movements of one finance channel between two dates, with a running balance. Supports CSV. · scope: `account.finance.manage` · read · AI tool: `account_finance_statement`
 
 Path parameters: `id` (required).
 
@@ -669,7 +669,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/finance-accounts/123/stateme
 
 #### `finance-accounts.get`
 
-**GET /finance-accounts/{id}** - One finance channel with its opening balance entries. · scope: `account.finance.manage` · read
+**GET /finance-accounts/{id}** - One finance channel with its opening balance entries. · scope: `account.finance.manage` · read · AI tool: `account_get_finance_account`
 
 Path parameters: `id` (required).
 
@@ -695,7 +695,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/finance-accounts" \
 
 #### `finance.calendar`
 
-**GET /finance/calendar** - Cash in/out per day of one month, with the documents behind each amount. · scope: `account.finance.manage` · read
+**GET /finance/calendar** - Cash in/out per day of one month, with the documents behind each amount. · scope: `account.finance.manage` · read · AI tool: `account_cash_calendar`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -708,7 +708,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/finance/calendar" \
 
 #### `finance.overview`
 
-**GET /finance/overview** - The finance overview screen in one call: tracked accounts, cash calendar, cash position, reconcile block and cheque badges. · scope: `account.finance.manage` · read
+**GET /finance/overview** - The finance overview screen in one call: tracked accounts, cash calendar, cash position, reconcile block and cheque badges. · scope: `account.finance.manage` · read · AI tool: `account_finance_overview`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -745,7 +745,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/import/template?kind=documen
 
 #### `inbox.get`
 
-**GET /inbox** - Inbox in one call: counters, the files still waiting to become documents (with AI-extracted fields) and the shop inbox email address. · scope: `account.document.manage` · read
+**GET /inbox** - Inbox in one call: counters, the files still waiting to become documents (with AI-extracted fields) and the shop inbox email address. · scope: `account.document.manage` · read · AI tool: `account_inbox`
 
 No query parameters.
 
@@ -756,7 +756,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/inbox" \
 
 #### `journal.get`
 
-**GET /journal/{id}** - One journal entry with every line, the account behind each line and its reversal links. · scope: `account.journal.view` · read
+**GET /journal/{id}** - One journal entry with every line, the account behind each line and its reversal links. · scope: `account.journal.view` · read · AI tool: `account_get_journal`
 
 Path parameters: `id` (required).
 
@@ -789,7 +789,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/journal" \
 
 #### `links.list`
 
-**GET /links** - Systems that post into accounting (POS, chat, bookings, ...): link status, options and this month's volume. · scope: `account.settings.manage` · read
+**GET /links** - Systems that post into accounting (POS, chat, bookings, ...): link status, options and this month's volume. · scope: `account.settings.manage` · read · AI tool: `account_connections`
 
 No query parameters.
 
@@ -800,7 +800,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/links" \
 
 #### `mappings.list`
 
-**GET /mappings** - Posting rules: which ledger account each system key (AR, AP, VAT_OUTPUT, ...) posts to. · scope: `account.mapping.manage` · read
+**GET /mappings** - Posting rules: which ledger account each system key (AR, AP, VAT_OUTPUT, ...) posts to. · scope: `account.mapping.manage` · read · AI tool: `account_mappings`
 
 No query parameters.
 
@@ -826,7 +826,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/overview?side=revenue" \
 
 #### `payment-requests.list`
 
-**GET /payment-requests** - Payment (PromptPay) links created for one document, newest first. The capability token is never returned. · scope: `account.doc.view` · read
+**GET /payment-requests** - Payment (PromptPay) links created for one document, newest first. The capability token is never returned. · scope: `account.doc.view` · read · AI tool: `account_list_payment_requests`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -839,7 +839,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/payment-requests?documentId=
 
 #### `periods.checklist`
 
-**GET /periods/{key}/checklist** - The pre-close checklist of one period: suspense account, flagged entries, reconciliation and VAT. · scope: `account.period.close` · read
+**GET /periods/{key}/checklist** - The pre-close checklist of one period: suspense account, flagged entries, reconciliation and VAT. · scope: `account.period.close` · read · AI tool: `account_period_checklist`
 
 Path parameters: `key` (required).
 
@@ -852,7 +852,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/periods/123/checklist" \
 
 #### `periods.filed-differences`
 
-**GET /periods/{key}/filed-differences** - Entries dated into a month after it was marked filed: for VAT (PP30) every posting into the month that changed output, input or parked VAT after the filing time, with document, effect, who and whether the legal warning was acknowledged; for withholding tax (PND3/53) every certificate issued or cancelled in the month after it was marked filed. Also returns the mark/unmark history. Totals are what an additional filing would add. · scope: `account.journal.view` · read
+**GET /periods/{key}/filed-differences** - Entries dated into a month after it was marked filed: for VAT (PP30) every posting into the month that changed output, input or parked VAT after the filing time, with document, effect, who and whether the legal warning was acknowledged; for withholding tax (PND3/53) every certificate issued or cancelled in the month after it was marked filed. Also returns the mark/unmark history. Totals are what an additional filing would add. · scope: `account.journal.view` · read · AI tool: `account_filed_differences`
 
 Path parameters: `key` (required).
 
@@ -865,7 +865,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/periods/123/filed-difference
 
 #### `periods.list`
 
-**GET /periods** - Accounting periods with their status, entry count, who closed them and whether VAT was filed. · scope: `account.report.view` · read
+**GET /periods** - Accounting periods with their status, entry count, who closed them and whether VAT was filed. · scope: `account.report.view` · read · AI tool: `account_list_periods`
 
 No query parameters.
 
@@ -876,7 +876,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/periods" \
 
 #### `petty-cash.list`
 
-**GET /petty-cash** - Petty cash boxes with their balance and the amount currently awaiting reimbursement. · scope: `account.finance.manage` · read
+**GET /petty-cash** - Petty cash boxes with their balance and the amount currently awaiting reimbursement. · scope: `account.finance.manage` · read · AI tool: `account_petty_cash`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -955,7 +955,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/pos/unposted-bills" \
 
 #### `products.bundle`
 
-**GET /products/{id}/bundle** - Recipe of one bundle product: its components and quantities. · scope: `account.doc.view` · read
+**GET /products/{id}/bundle** - Recipe of one bundle product: its components and quantities. · scope: `account.doc.view` · read · AI tool: `account_product_bundle`
 
 Path parameters: `id` (required).
 
@@ -968,7 +968,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/products/123/bundle" \
 
 #### `products.movements`
 
-**GET /products/{id}/movements** - Stock movements (issue/return) of one product, newest first. · scope: `account.doc.view` · read
+**GET /products/{id}/movements** - Stock movements (issue/return) of one product, newest first. · scope: `account.doc.view` · read · AI tool: `account_product_movements`
 
 Path parameters: `id` (required).
 
@@ -983,7 +983,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/products/123/movements" \
 
 #### `products.opening-lots`
 
-**GET /products/{id}/opening-lots** - Opening balance lots of one product (quantity and unit cost per lot). · scope: `account.doc.view` · read
+**GET /products/{id}/opening-lots** - Opening balance lots of one product (quantity and unit cost per lot). · scope: `account.doc.view` · read · AI tool: `account_opening_stock`
 
 Path parameters: `id` (required).
 
@@ -996,7 +996,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/products/123/opening-lots" \
 
 #### `products.get`
 
-**GET /products/{id}** - One product/service/bundle in full: accounts, bundle recipe, opening lots and inventory link. · scope: `account.doc.view` · read
+**GET /products/{id}** - One product/service/bundle in full: accounts, bundle recipe, opening lots and inventory link. · scope: `account.doc.view` · read · AI tool: `account_get_product`
 
 Path parameters: `id` (required).
 
@@ -1027,7 +1027,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/products" \
 
 #### `reconcile.channels`
 
-**GET /reconcile/channels** - Bank/e-wallet channels that can be reconciled (linked to the chart of accounts). · scope: `account.reconcile` · read
+**GET /reconcile/channels** - Bank/e-wallet channels that can be reconciled (linked to the chart of accounts). · scope: `account.reconcile` · read · AI tool: `account_reconcile_channels`
 
 No query parameters.
 
@@ -1038,7 +1038,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/reconcile/channels" \
 
 #### `reconcile.get`
 
-**GET /reconcile** - Bank reconciliation of one channel and month: summary, bank statement lines and system entries. · scope: `account.reconcile` · read
+**GET /reconcile** - Bank reconciliation of one channel and month: summary, bank statement lines and system entries. · scope: `account.reconcile` · read · AI tool: `account_reconcile_status`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -1052,7 +1052,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/reconcile?financeAccountId=e
 
 #### `recurring.runs`
 
-**GET /recurring/{id}/runs** - Documents that one recurring rule has already produced, newest first. · scope: `account.doc.view` · read
+**GET /recurring/{id}/runs** - Documents that one recurring rule has already produced, newest first. · scope: `account.doc.view` · read · AI tool: `account_recurring_runs`
 
 Path parameters: `id` (required).
 
@@ -1065,7 +1065,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/recurring/123/runs" \
 
 #### `recurring.list`
 
-**GET /recurring** - Recurring document rules: schedule, next run and template summary. · scope: `account.doc.view` · read
+**GET /recurring** - Recurring document rules: schedule, next run and template summary. · scope: `account.doc.view` · read · AI tool: `account_list_recurring`
 
 No query parameters.
 
@@ -1336,7 +1336,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/settings/compliance" \
 
 #### `settings.documents`
 
-**GET /settings/documents** - Per document type: number pattern and next number (with a live example), due days, notes, public link and print template. · scope: `account.settings.manage` · read
+**GET /settings/documents** - Per document type: number pattern and next number (with a live example), due days, notes, public link and print template. · scope: `account.settings.manage` · read · AI tool: `account_document_settings`
 
 No query parameters.
 
@@ -1358,7 +1358,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/settings/permissions" \
 
 #### `settings.policy`
 
-**GET /settings/policy** - Accounting policy: fiscal year, day bookkeeping started (with the first fiscal period and a warning when it is shorter than 12 months), VAT timing, withholding tax defaults, date lock, duplicate rules and report emails. · scope: `account.settings.manage` · read
+**GET /settings/policy** - Accounting policy: fiscal year, day bookkeeping started (with the first fiscal period and a warning when it is shorter than 12 months), VAT timing, withholding tax defaults, date lock, duplicate rules and report emails. · scope: `account.settings.manage` · read · AI tool: `account_policy`
 
 No query parameters.
 
@@ -1546,7 +1546,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/webhooks" \
 
 #### `wht.cert`
 
-**GET /wht/certs/{id}** - One withholding tax certificate in full (payer, payee, amounts) - ready to print. · scope: `account.tax.view` · read
+**GET /wht/certs/{id}** - One withholding tax certificate in full (payer, payee, amounts) - ready to print. · scope: `account.tax.view` · read · AI tool: `account_get_wht_cert`
 
 Path parameters: `id` (required).
 
@@ -1572,7 +1572,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/wht/credits/owed" \
 
 #### `wht.credits`
 
-**GET /wht/credits** - Withholding tax credits (tax our customers withheld from us), accumulated by year or month. Supports CSV. · scope: `account.tax.view` · read
+**GET /wht/credits** - Withholding tax credits (tax our customers withheld from us), accumulated by year or month. Supports CSV. · scope: `account.tax.view` · read · AI tool: `account_wht_credits`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -1599,7 +1599,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/wht/filings/123/123" \
 
 #### `wht.filings`
 
-**GET /wht/filings** - Periods already marked as filed with the Revenue Department (PND 3/53). · scope: `account.tax.view` · read
+**GET /wht/filings** - Periods already marked as filed with the Revenue Department (PND 3/53). · scope: `account.tax.view` · read · AI tool: `account_wht_filings`
 
 No query parameters.
 
@@ -1694,7 +1694,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/assets/depreciation/run" \
 
 #### `assets.register`
 
-**POST /assets** - Put a fixed asset on the register so monthly depreciation can be run on it. Depreciation is straight line: the cost minus the residual value spread over the useful life. When depreciation starts after the 1st of a month the first month is prorated by days and one extra month at the end takes what is left; the last month always takes the rounding. Land is never depreciated. Warnings (tax depreciation ceiling, passenger car cost cap) come back in `warnings` and never block. · scope: `account.asset.register` · write
+**POST /assets** - Put a fixed asset on the register so monthly depreciation can be run on it. Depreciation is straight line: the cost minus the residual value spread over the useful life. When depreciation starts after the 1st of a month the first month is prorated by days and one extra month at the end takes what is left; the last month always takes the rounding. Land is never depreciated. Warnings (tax depreciation ceiling, passenger car cost cap) come back in `warnings` and never block. · scope: `account.asset.register` · write · AI tool: `account_register_asset`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -1809,7 +1809,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/categories" \
 
 #### `chart.set-active`
 
-**POST /chart/{id}/active** - Turn an account on or off. Turning it off hides it from every picker but keeps the history. An account that already has movement, a posting rule or a money channel behind it cannot be turned off. Turning one back on always works. · scope: `account.chart.manage` · write
+**POST /chart/{id}/active** - Turn an account on or off. Turning it off hides it from every picker but keeps the history. An account that already has movement, a posting rule or a money channel behind it cannot be turned off. Turning one back on always works. · scope: `account.chart.manage` · write · AI tool: `account_set_ledger_account_active`
 
 Path parameters: `id` (required).
 
@@ -1845,7 +1845,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/account/chart/123/tax-add-back" \
 
 #### `chart.update`
 
-**PATCH /chart/{id}** - Change one account. Only the fields sent are touched, the rest keep their current value. Accounts the system created can be renamed but cannot change code or type, because reports and posting rules point at the old code. · scope: `account.chart.manage` · write
+**PATCH /chart/{id}** - Change one account. Only the fields sent are touched, the rest keep their current value. Accounts the system created can be renamed but cannot change code or type, because reports and posting rules point at the old code. · scope: `account.chart.manage` · write · AI tool: `account_update_ledger_account`
 
 Path parameters: `id` (required).
 
@@ -1870,7 +1870,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/account/chart/123" \
 
 #### `chart.create`
 
-**POST /chart** - Add an account to the chart of accounts. The account type is taken from the sub group prefix, so 610 makes an expense account. Codes are unique per book. · scope: `account.chart.manage` · write
+**POST /chart** - Add an account to the chart of accounts. The account type is taken from the sub group prefix, so 610 makes an expense account. Codes are unique per book. · scope: `account.chart.manage` · write · AI tool: `account_create_ledger_account`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -1893,7 +1893,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/chart" \
 
 #### `cheques.bounce`
 
-**POST /cheques/{id}/bounce** - Record that a received cheque was returned unpaid. The ledger effect is reversed and the customer owes the money again. · scope: `account.cheque.bounce` · write
+**POST /cheques/{id}/bounce** - Record that a received cheque was returned unpaid. The ledger effect is reversed and the customer owes the money again. · scope: `account.cheque.bounce` · write · AI tool: `account_bounce_cheque`
 
 Path parameters: `id` (required).
 
@@ -1911,7 +1911,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/cheques/123/bounce" \
 
 #### `cheques.clear`
 
-**POST /cheques/{id}/clear** - Mark a cheque as cleared. This is the moment the money really moves: a received cheque credits the bank account, an issued cheque debits it. · scope: `account.cheque.clear` · write
+**POST /cheques/{id}/clear** - Mark a cheque as cleared. This is the moment the money really moves: a received cheque credits the bank account, an issued cheque debits it. · scope: `account.cheque.clear` · write · AI tool: `account_clear_cheque`
 
 Path parameters: `id` (required).
 
@@ -1929,7 +1929,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/cheques/123/clear" \
 
 #### `cheques.deposit`
 
-**POST /cheques/{id}/deposit** - Bank a received cheque. Nothing is posted to the ledger yet because the money has not arrived; only the cheque status moves. · scope: `account.cheque.deposit` · write
+**POST /cheques/{id}/deposit** - Bank a received cheque. Nothing is posted to the ledger yet because the money has not arrived; only the cheque status moves. · scope: `account.cheque.deposit` · write · AI tool: `account_deposit_cheque`
 
 Path parameters: `id` (required).
 
@@ -1947,7 +1947,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/cheques/123/deposit" \
 
 #### `cheques.create`
 
-**POST /cheques** - Register a cheque in the cheque book. A received cheque starts on hand, an issued cheque starts as issued, and the money only reaches the bank account when the cheque clears. · scope: `account.cheque.manage` · write
+**POST /cheques** - Register a cheque in the cheque book. A received cheque starts on hand, an issued cheque starts as issued, and the money only reaches the bank account when the cheque clears. · scope: `account.cheque.manage` · write · AI tool: `account_create_cheque`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -2020,7 +2020,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/contact-groups" \
 
 #### `contacts.link`
 
-**POST /contacts/{id}/links** - Link this contact to a member or CRM record: both start pointing at the same underlying identity. · scope: `account.contact.manage` · write
+**POST /contacts/{id}/links** - Link this contact to a member or CRM record: both start pointing at the same underlying identity. · scope: `account.contact.manage` · write · AI tool: `account_link_contact`
 
 Path parameters: `id` (required).
 
@@ -2039,7 +2039,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/contacts/123/links" \
 
 #### `contacts.restore`
 
-**POST /contacts/{id}/restore** - Reactivate a contact that was deactivated. · scope: `account.contact.manage` · write
+**POST /contacts/{id}/restore** - Reactivate a contact that was deactivated. · scope: `account.contact.manage` · write · AI tool: `account_restore_contact`
 
 Path parameters: `id` (required).
 
@@ -2053,7 +2053,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/contacts/123/restore" \
 
 #### `contacts.archive`
 
-**DELETE /contacts/{id}** - Deactivate a contact (soft delete). Its documents and history are kept untouched. · scope: `account.contact.manage` · write
+**DELETE /contacts/{id}** - Deactivate a contact (soft delete). Its documents and history are kept untouched. · scope: `account.contact.manage` · write · AI tool: `account_archive_contact`
 
 Path parameters: `id` (required).
 
@@ -2103,7 +2103,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/account/contacts/123" \
 
 #### `contacts.dismiss-merge`
 
-**POST /contacts/merge-candidates/dismiss** - Mark a suggested pair as not the same contact, so it stops showing up as a merge candidate. · scope: `account.contact.merge` · write
+**POST /contacts/merge-candidates/dismiss** - Mark a suggested pair as not the same contact, so it stops showing up as a merge candidate. · scope: `account.contact.merge` · write · AI tool: `account_dismiss_merge`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -2211,7 +2211,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/deferrals" \
 
 #### `doc-type-accounts.set`
 
-**PUT /doc-type-accounts/{docType}** - Set the income or expense account used when documents of one type are posted, overriding the general rule. Send accountId null to drop the override and fall back to the default account again. · scope: `account.mapping.manage` · write
+**PUT /doc-type-accounts/{docType}** - Set the income or expense account used when documents of one type are posted, overriding the general rule. Send accountId null to drop the override and fall back to the default account again. · scope: `account.mapping.manage` · write · AI tool: `account_set_doc_type_account`
 
 Path parameters: `docType` (required).
 
@@ -2243,7 +2243,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/documents/123/approve" \
 
 #### `documents.delete-attachment`
 
-**DELETE /documents/{id}/attachments/{attId}** - Remove a file from a document. The file is unlinked and archived, never destroyed. · scope: `account.doc.create` · write
+**DELETE /documents/{id}/attachments/{attId}** - Remove a file from a document. The file is unlinked and archived, never destroyed. · scope: `account.doc.create` · write · AI tool: `account_remove_document_file`
 
 Path parameters: `id`, `attId` (required).
 
@@ -2339,7 +2339,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/documents/123/convert" \
 
 #### `documents.set-deposits`
 
-**PUT /documents/{id}/deposits** - Replace the deposits deducted from this draft with the given set and return the new grand total. · scope: `account.doc.create` · write
+**PUT /documents/{id}/deposits** - Replace the deposits deducted from this draft with the given set and return the new grand total. · scope: `account.doc.create` · write · AI tool: `account_apply_deposits`
 
 Path parameters: `id` (required).
 
@@ -2467,7 +2467,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/documents/123/public-link" 
 
 #### `documents.receive`
 
-**POST /documents/{id}/receive** - Mark the paper as received: a purchase tax invoice becomes RECEIVED and posts input VAT on the claim date (default today = the month it was received), an asset purchase becomes RECEIVED. A claim in a later month than the invoice stores the late-claim note required on the invoice; a claim past the legal window answers 409 legal_ack_required. · scope: `account.payment.record` · write
+**POST /documents/{id}/receive** - Mark the paper as received: a purchase tax invoice becomes RECEIVED and posts input VAT on the claim date (default today = the month it was received), an asset purchase becomes RECEIVED. A claim in a later month than the invoice stores the late-claim note required on the invoice; a claim past the legal window answers 409 legal_ack_required. · scope: `account.payment.record` · write · AI tool: `account_receive_tax_invoice`
 
 Path parameters: `id` (required).
 
@@ -2488,7 +2488,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/documents/123/receive" \
 
 #### `documents.reject`
 
-**POST /documents/{id}/reject** - Turn down a purchase order that is waiting for approval, with a reason. · scope: `account.doc.approve` · write
+**POST /documents/{id}/reject** - Turn down a purchase order that is waiting for approval, with a reason. · scope: `account.doc.approve` · write · AI tool: `account_reject_document`
 
 Path parameters: `id` (required).
 
@@ -2562,7 +2562,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/documents/123/replace-tax-i
 
 #### `documents.respond`
 
-**POST /documents/{id}/respond** - Record the customer answer to a quotation: accepted or rejected. · scope: `account.doc.create` · write
+**POST /documents/{id}/respond** - Record the customer answer to a quotation: accepted or rejected. · scope: `account.doc.create` · write · AI tool: `account_respond_quotation`
 
 Path parameters: `id` (required).
 
@@ -2598,7 +2598,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/documents/123/stamp-duty-re
 
 #### `documents.set-tags`
 
-**PUT /documents/{id}/tags** - Replace every tag of one document with the given list. Works on any document that is not cancelled or voided. · scope: `account.doc.create` · write
+**PUT /documents/{id}/tags** - Replace every tag of one document with the given list. Works on any document that is not cancelled or voided. · scope: `account.doc.create` · write · AI tool: `account_set_document_tags`
 
 Path parameters: `id` (required).
 
@@ -2638,7 +2638,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/documents/123/write-off" \
 
 #### `documents.delete`
 
-**DELETE /documents/{id}** - Cancel a draft document. The row is kept with status CANCELLED; issued documents must be voided instead. · scope: `account.doc.create` · write
+**DELETE /documents/{id}** - Cancel a draft document. The row is kept with status CANCELLED; issued documents must be voided instead. · scope: `account.doc.create` · write · AI tool: `account_delete_draft`
 
 Path parameters: `id` (required).
 
@@ -2652,7 +2652,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/account/documents/123" \
 
 #### `documents.update`
 
-**PATCH /documents/{id}** - Change a draft document. Only fields that are sent are changed; sending `lines` replaces every line. Issued documents cannot be edited. · scope: `account.doc.create` · write
+**PATCH /documents/{id}** - Change a draft document. Only fields that are sent are changed; sending `lines` replaces every line. Issued documents cannot be edited. · scope: `account.doc.create` · write · AI tool: `account_update_draft`
 
 Path parameters: `id` (required).
 
@@ -2771,7 +2771,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/favorites" \
 
 #### `files.update`
 
-**PATCH /files/{id}** - Change one document-vault file: link/unlink it to a document, move it to a folder, archive/restore it, flag it as not accounting, or set its document-type hint. At least one field is required. · scope: `account.document.manage` · write
+**PATCH /files/{id}** - Change one document-vault file: link/unlink it to a document, move it to a folder, archive/restore it, flag it as not accounting, or set its document-type hint. At least one field is required. · scope: `account.document.manage` · write · AI tool: `account_update_file`
 
 Path parameters: `id` (required).
 
@@ -2811,7 +2811,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/files/bulk" \
 
 #### `finance-accounts.add-opening`
 
-**POST /finance-accounts/{id}/opening** - Add one opening balance line to a money channel. Each line becomes its own journal entry, so a channel taken over from several old books keeps them apart. · scope: `account.finance.manage` · write
+**POST /finance-accounts/{id}/opening** - Add one opening balance line to a money channel. Each line becomes its own journal entry, so a channel taken over from several old books keeps them apart. · scope: `account.finance.manage` · write · AI tool: `account_set_finance_opening`
 
 Path parameters: `id` (required).
 
@@ -2831,7 +2831,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/finance-accounts/123/openin
 
 #### `finance-accounts.archive`
 
-**DELETE /finance-accounts/{id}** - Retire a money channel. Nothing is deleted: past entries stay in the books. A channel with a balance left, or one used for a payment this month, is refused. · scope: `account.finance.manage` · write
+**DELETE /finance-accounts/{id}** - Retire a money channel. Nothing is deleted: past entries stay in the books. A channel with a balance left, or one used for a payment this month, is refused. · scope: `account.finance.manage` · write · AI tool: `account_archive_finance_account`
 
 Path parameters: `id` (required).
 
@@ -2845,7 +2845,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/account/finance-accounts/123" \
 
 #### `finance-accounts.update`
 
-**PATCH /finance-accounts/{id}** - Change the details of one money channel. Fields that are not sent keep their current value. Opening balances are not touched here. · scope: `account.finance.manage` · write
+**PATCH /finance-accounts/{id}** - Change the details of one money channel. Fields that are not sent keep their current value. Opening balances are not touched here. · scope: `account.finance.manage` · write · AI tool: `account_update_finance_account`
 
 Path parameters: `id` (required).
 
@@ -2876,7 +2876,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/account/finance-accounts/123" \
 
 #### `finance-accounts.create`
 
-**POST /finance-accounts** - Add a cash box, bank account, wallet or petty cash float. A child ledger account is created with it, and the opening balance is posted as a journal entry. · scope: `account.finance.manage` · write
+**POST /finance-accounts** - Add a cash box, bank account, wallet or petty cash float. A child ledger account is created with it, and the opening balance is posted as a journal entry. · scope: `account.finance.manage` · write · AI tool: `account_create_finance_account`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -2946,7 +2946,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/import/preview" \
 
 #### `import.run`
 
-**POST /import/run** - Import a CSV file for real, using a mapping already checked with import.preview. Rate-limited to 20 imports per hour per accounting book. · scope: `account.import` · write
+**POST /import/run** - Import a CSV file for real, using a mapping already checked with import.preview. Rate-limited to 20 imports per hour per accounting book. · scope: `account.import` · write · AI tool: `account_import_csv`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -2965,7 +2965,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/import/run" \
 
 #### `inbox.create-expense`
 
-**POST /inbox/{fileId}/create-expense** - Confirm the AI proposal (or your own numbers) and issue a draft expense document from one inbox file. The file is linked to the document it creates and cannot be used to create a second one. · scope: `account.doc.create` · write
+**POST /inbox/{fileId}/create-expense** - Confirm the AI proposal (or your own numbers) and issue a draft expense document from one inbox file. The file is linked to the document it creates and cannot be used to create a second one. · scope: `account.doc.create` · write · AI tool: `account_inbox_create_expense`
 
 Path parameters: `fileId` (required).
 
@@ -3042,7 +3042,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/journal/123/approve" \
 
 #### `journal.flag`
 
-**POST /journal/{id}/flag** - Toggle the review flag of one journal entry. Flagged entries block closing the period they sit in, so this is how an app parks something for the accountant to look at. Calling it again clears the flag. · scope: `account.journal.adjust` · write
+**POST /journal/{id}/flag** - Toggle the review flag of one journal entry. Flagged entries block closing the period they sit in, so this is how an app parks something for the accountant to look at. Calling it again clears the flag. · scope: `account.journal.adjust` · write · AI tool: `account_flag_journal`
 
 Path parameters: `id` (required).
 
@@ -3082,7 +3082,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/journal" \
 
 #### `links.update`
 
-**PATCH /links/{kind}** - Change the automation options of a linked system (auto-create contact, sync prices, auto-post, inbox from chat). · scope: `account.settings.manage` · write
+**PATCH /links/{kind}** - Change the automation options of a linked system (auto-create contact, sync prices, auto-post, inbox from chat). · scope: `account.settings.manage` · write · AI tool: `account_update_connection`
 
 Path parameters: `kind` (required).
 
@@ -3100,7 +3100,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/account/links/123" \
 
 #### `links.connect`
 
-**POST /links** - Link another system in this shop (POS, member system, inventory, ...) to this accounting book. · scope: `account.settings.manage` · write
+**POST /links** - Link another system in this shop (POS, member system, inventory, ...) to this accounting book. · scope: `account.settings.manage` · write · AI tool: `account_connect_system`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -3117,7 +3117,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/links" \
 
 #### `mappings.set`
 
-**PUT /mappings/{key}** - Point one posting rule at a different ledger account. The keys are the ones returned by the mappings list, such as AR, VAT_OUTPUT or DEPRECIATION_EXPENSE. Every document posted from now on uses the new account. · scope: `account.mapping.manage` · write
+**PUT /mappings/{key}** - Point one posting rule at a different ledger account. The keys are the ones returned by the mappings list, such as AR, VAT_OUTPUT or DEPRECIATION_EXPENSE. Every document posted from now on uses the new account. · scope: `account.mapping.manage` · write · AI tool: `account_set_mapping`
 
 Path parameters: `key` (required).
 
@@ -3135,7 +3135,7 @@ curl -sS -X PUT "https://shark.in.th/api/v1/account/mappings/123" \
 
 #### `payment-requests.cancel`
 
-**POST /payment-requests/{id}/cancel** - Cancel a pending payment request. The link stops working immediately. A request that was already paid cannot be cancelled. · scope: `account.payment.record` · write
+**POST /payment-requests/{id}/cancel** - Cancel a pending payment request. The link stops working immediately. A request that was already paid cannot be cancelled. · scope: `account.payment.record` · write · AI tool: `account_cancel_payment_request`
 
 Path parameters: `id` (required).
 
@@ -3149,7 +3149,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/payment-requests/123/cancel
 
 #### `payment-requests.confirm`
 
-**POST /payment-requests/{id}/confirm** - Confirm by hand that the money for a static PromptPay request has arrived. The payment is recorded once; confirming again returns the same payment with duplicated true. · scope: `account.payment.record` · write
+**POST /payment-requests/{id}/confirm** - Confirm by hand that the money for a static PromptPay request has arrived. The payment is recorded once; confirming again returns the same payment with duplicated true. · scope: `account.payment.record` · write · AI tool: `account_confirm_payment_request`
 
 Path parameters: `id` (required).
 
@@ -3168,7 +3168,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/payment-requests/123/confir
 
 #### `payment-requests.create`
 
-**POST /payment-requests** - Create the link and PromptPay QR the customer pays with. Asking again while an identical request is still pending returns the same one instead of a second link. · scope: `account.payment.record` · write
+**POST /payment-requests** - Create the link and PromptPay QR the customer pays with. Asking again while an identical request is still pending returns the same one instead of a second link. · scope: `account.payment.record` · write · AI tool: `account_create_payment_request`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -3186,7 +3186,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/payment-requests" \
 
 #### `payments.record-group`
 
-**POST /payments/group** - Record one transfer against a billing note or combined payment. The amount is spread over the child documents oldest due date first, and each child gets its own payment and ledger entry. · scope: `account.payment.record` · write
+**POST /payments/group** - Record one transfer against a billing note or combined payment. The amount is spread over the child documents oldest due date first, and each child gets its own payment and ledger entry. · scope: `account.payment.record` · write · AI tool: `account_record_group_payment`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -3301,7 +3301,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/periods/123/vat-filed" \
 
 #### `petty-cash.reimburse`
 
-**POST /petty-cash/reimburse** - Refill a petty cash box by exactly one expense that was paid out of it, so the float returns to its ceiling. The same expense cannot be claimed twice. · scope: `account.finance.manage` · write
+**POST /petty-cash/reimburse** - Refill a petty cash box by exactly one expense that was paid out of it, so the float returns to its ceiling. The same expense cannot be claimed twice. · scope: `account.finance.manage` · write · AI tool: `account_petty_cash_reimburse`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -3320,7 +3320,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/petty-cash/reimburse" \
 
 #### `petty-cash.top-up`
 
-**POST /petty-cash/top-up** - Put money into a petty cash box from a bank account or cash box. Booked as a transfer between the two channels. · scope: `account.finance.manage` · write
+**POST /petty-cash/top-up** - Put money into a petty cash box from a bank account or cash box. Booked as a transfer between the two channels. · scope: `account.finance.manage` · write · AI tool: `account_petty_cash_top_up`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -3358,7 +3358,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/pos/shift-variances/post" \
 
 #### `products.set-bundle`
 
-**PUT /products/{id}/bundle** - Replace the recipe of a bundle product with the given components and quantities. · scope: `account.product.manage` · write
+**PUT /products/{id}/bundle** - Replace the recipe of a bundle product with the given components and quantities. · scope: `account.product.manage` · write · AI tool: `account_set_product_bundle`
 
 Path parameters: `id` (required).
 
@@ -3427,7 +3427,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/products/123/link-inventory
 
 #### `products.add-opening-lot`
 
-**POST /products/{id}/opening-lots** - Add an opening balance lot: receives the quantity into stock at the given unit cost and posts the opening journal entry. · scope: `account.product.manage` · write
+**POST /products/{id}/opening-lots** - Add an opening balance lot: receives the quantity into stock at the given unit cost and posts the opening journal entry. · scope: `account.product.manage` · write · AI tool: `account_add_opening_stock`
 
 Path parameters: `id` (required).
 
@@ -3448,7 +3448,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/products/123/opening-lots" 
 
 #### `products.archive`
 
-**DELETE /products/{id}** - Deactivate a product/service/bundle (soft delete). Past documents keep referencing it. · scope: `account.product.manage` · write
+**DELETE /products/{id}** - Deactivate a product/service/bundle (soft delete). Past documents keep referencing it. · scope: `account.product.manage` · write · AI tool: `account_archive_product`
 
 Path parameters: `id` (required).
 
@@ -3462,7 +3462,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/account/products/123" \
 
 #### `products.update`
 
-**PATCH /products/{id}** - Change a product. Only the fields that are sent are changed; the rest keep their current value. · scope: `account.product.manage` · write
+**PATCH /products/{id}** - Change a product. Only the fields that are sent are changed; the rest keep their current value. · scope: `account.product.manage` · write · AI tool: `account_update_product`
 
 Path parameters: `id` (required).
 
@@ -3536,7 +3536,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/products" \
 
 #### `reconcile.confirm`
 
-**POST /reconcile/{period}/confirm** - Confirm bank reconciliation for one channel and month. Only possible when the difference is zero and nothing is left pending. · scope: `account.reconcile` · write
+**POST /reconcile/{period}/confirm** - Confirm bank reconciliation for one channel and month. Only possible when the difference is zero and nothing is left pending. · scope: `account.reconcile` · write · AI tool: `account_confirm_reconciliation`
 
 Path parameters: `period` (required).
 
@@ -3554,7 +3554,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/reconcile/123/confirm" \
 
 #### `reconcile.reopen`
 
-**POST /reconcile/{period}/reopen** - Reopen a month that was already confirmed, so its lines can be matched or fixed again. · scope: `account.reconcile` · write
+**POST /reconcile/{period}/reopen** - Reopen a month that was already confirmed, so its lines can be matched or fixed again. · scope: `account.reconcile` · write · AI tool: `account_reopen_reconciliation`
 
 Path parameters: `period` (required).
 
@@ -3573,7 +3573,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/reconcile/123/reopen" \
 
 #### `reconcile.create-entry`
 
-**POST /reconcile/lines/{id}/create-entry** - Post a journal entry straight from a bank statement line that has no matching document in the books, such as a bank fee or interest income. · scope: `account.reconcile` · write
+**POST /reconcile/lines/{id}/create-entry** - Post a journal entry straight from a bank statement line that has no matching document in the books, such as a bank fee or interest income. · scope: `account.reconcile` · write · AI tool: `account_statement_line_entry`
 
 Path parameters: `id` (required).
 
@@ -3593,7 +3593,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/reconcile/lines/123/create-
 
 #### `reconcile.match`
 
-**POST /reconcile/lines/{id}/match** - Manually match one bank statement line to a system journal line. The amounts must be exactly equal. · scope: `account.reconcile` · write
+**POST /reconcile/lines/{id}/match** - Manually match one bank statement line to a system journal line. The amounts must be exactly equal. · scope: `account.reconcile` · write · AI tool: `account_match_statement_line`
 
 Path parameters: `id` (required).
 
@@ -3611,7 +3611,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/reconcile/lines/123/match" 
 
 #### `reconcile.skip`
 
-**POST /reconcile/lines/{id}/skip** - Skip one bank statement line, for example a duplicate the bank recorded that has nothing to do with the business. · scope: `account.reconcile` · write
+**POST /reconcile/lines/{id}/skip** - Skip one bank statement line, for example a duplicate the bank recorded that has nothing to do with the business. · scope: `account.reconcile` · write · AI tool: `account_skip_statement_line`
 
 Path parameters: `id` (required).
 
@@ -3629,7 +3629,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/reconcile/lines/123/skip" \
 
 #### `reconcile.unmatch`
 
-**POST /reconcile/lines/{id}/unmatch** - Undo a match on one bank statement line. Both sides go back to unmatched. · scope: `account.reconcile` · write
+**POST /reconcile/lines/{id}/unmatch** - Undo a match on one bank statement line. Both sides go back to unmatched. · scope: `account.reconcile` · write · AI tool: `account_unmatch_statement_line`
 
 Path parameters: `id` (required).
 
@@ -3643,7 +3643,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/reconcile/lines/123/unmatch
 
 #### `reconcile.auto-match`
 
-**POST /reconcile/statements/{id}/auto-match** - Re-run automatic matching on one imported statement. Lines already matched, created or skipped by a person are left untouched. · scope: `account.reconcile` · write
+**POST /reconcile/statements/{id}/auto-match** - Re-run automatic matching on one imported statement. Lines already matched, created or skipped by a person are left untouched. · scope: `account.reconcile` · write · AI tool: `account_auto_match_statement`
 
 Path parameters: `id` (required).
 
@@ -3676,7 +3676,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/reconcile/statements/previe
 
 #### `reconcile.import-statement`
 
-**POST /reconcile/statements** - Import a bank statement CSV for one channel and month. Safe to send the same file again: rows already imported are counted as duplicated instead of imported a second time. · scope: `account.reconcile` · write
+**POST /reconcile/statements** - Import a bank statement CSV for one channel and month. Safe to send the same file again: rows already imported are counted as duplicated instead of imported a second time. · scope: `account.reconcile` · write · AI tool: `account_import_bank_statement`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -3696,7 +3696,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/reconcile/statements" \
 
 #### `recurring.set-active`
 
-**POST /recurring/{id}/active** - Pause or resume a recurring rule without touching its history. · scope: `account.doc.create` · write
+**POST /recurring/{id}/active** - Pause or resume a recurring rule without touching its history. · scope: `account.doc.create` · write · AI tool: `account_pause_recurring`
 
 Path parameters: `id` (required).
 
@@ -3714,7 +3714,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/recurring/123/active" \
 
 #### `recurring.run`
 
-**POST /recurring/{id}/run** - Run one recurring rule now. Producing a period twice is impossible, so calling this repeatedly is safe. · scope: `account.doc.create` · write
+**POST /recurring/{id}/run** - Run one recurring rule now. Producing a period twice is impossible, so calling this repeatedly is safe. · scope: `account.doc.create` · write · AI tool: `account_run_recurring_now`
 
 Path parameters: `id` (required).
 
@@ -3728,7 +3728,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/recurring/123/run" \
 
 #### `recurring.delete`
 
-**DELETE /recurring/{id}** - Delete a recurring rule. Documents it already produced are kept; only the schedule stops. · scope: `account.doc.create` · write
+**DELETE /recurring/{id}** - Delete a recurring rule. Documents it already produced are kept; only the schedule stops. · scope: `account.doc.create` · write · AI tool: `account_delete_recurring`
 
 Path parameters: `id` (required).
 
@@ -3742,7 +3742,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/account/recurring/123" \
 
 #### `recurring.update`
 
-**PATCH /recurring/{id}** - Change a recurring rule. Only the fields that are sent change; sending `template` replaces the whole template. · scope: `account.doc.create` · write
+**PATCH /recurring/{id}** - Change a recurring rule. Only the fields that are sent change; sending `template` replaces the whole template. · scope: `account.doc.create` · write · AI tool: `account_update_recurring`
 
 Path parameters: `id` (required).
 
@@ -3798,7 +3798,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/recurring" \
 
 #### `reports.email`
 
-**POST /reports/email** - Send the daily or weekly summary report by email right now, to the recipients configured in accounting policy. Skipped (not an error) when no recipients are configured yet or outbound email is not set up on this server. · scope: `account.report.view` · write
+**POST /reports/email** - Send the daily or weekly summary report by email right now, to the recipients configured in accounting policy. Skipped (not an error) when no recipients are configured yet or outbound email is not set up on this server. · scope: `account.report.view` · write · AI tool: `account_email_report`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -3832,7 +3832,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/account/settings/compliance" \
 
 #### `settings.documents.next-no`
 
-**POST /settings/documents/{docType}/next-no** - Set the next running number of one document type. Cannot go lower than a number already used this period. · scope: `account.settings.manage` · write
+**POST /settings/documents/{docType}/next-no** - Set the next running number of one document type. Cannot go lower than a number already used this period. · scope: `account.settings.manage` · write · AI tool: `account_set_next_doc_no`
 
 Path parameters: `docType` (required).
 
@@ -3850,7 +3850,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/settings/documents/123/next
 
 #### `settings.documents.update`
 
-**PATCH /settings/documents/{docType}** - Change the numbering pattern, due days, footer note, terms or print settings of one document type, or the book-wide tax invoice and purchase input VAT settings. · scope: `account.settings.manage` · write
+**PATCH /settings/documents/{docType}** - Change the numbering pattern, due days, footer note, terms or print settings of one document type, or the book-wide tax invoice and purchase input VAT settings. · scope: `account.settings.manage` · write · AI tool: `account_update_document_settings`
 
 Path parameters: `docType` (required).
 
@@ -3957,7 +3957,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/settings/permissions/roles"
 
 #### `settings.policy.update`
 
-**PATCH /settings/policy** - Change accounting policy: fiscal year, VAT timing, date lock, duplicate rules, conversion defaults and report emails. · scope: `account.settings.manage` · write
+**PATCH /settings/policy** - Change accounting policy: fiscal year, VAT timing, date lock, duplicate rules, conversion defaults and report emails. · scope: `account.settings.manage` · write · AI tool: `account_update_policy`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -4015,7 +4015,7 @@ curl -sS -X PUT "https://shark.in.th/api/v1/account/settings/statement-meetings/
 
 #### `settings.tags.create`
 
-**POST /settings/tags** - Add a document tag (color label used to filter and mark documents). · scope: `account.settings.manage` · write
+**POST /settings/tags** - Add a document tag (color label used to filter and mark documents). · scope: `account.settings.manage` · write · AI tool: `account_create_tag`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -4057,7 +4057,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/account/settings/tax" \
 
 #### `settings.update`
 
-**PATCH /settings** - Update the company details printed on documents. Only sent fields change. The company stamp, signature and logo images are managed from the app only, never through this API. · scope: `account.settings.manage` · write
+**PATCH /settings** - Update the company details printed on documents. Only sent fields change. The company stamp, signature and logo images are managed from the app only, never through this API. · scope: `account.settings.manage` · write · AI tool: `account_update_business_settings`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -4083,7 +4083,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/account/settings" \
 
 #### `stock-documents.approve`
 
-**POST /stock-documents/{id}/approve** - Approve a draft goods issue/return: it takes the next document number, moves the stock and posts to the ledger. · scope: `account.product.manage` · write
+**POST /stock-documents/{id}/approve** - Approve a draft goods issue/return: it takes the next document number, moves the stock and posts to the ledger. · scope: `account.product.manage` · write · AI tool: `account_approve_stock_document`
 
 Path parameters: `id` (required).
 
@@ -4284,7 +4284,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/wht/certs/123/replace" \
 
 #### `wht.issue-cert`
 
-**POST /wht/certs** - Issue the withholding tax certificate (form 50 tawi) for one payment that had tax deducted. The tax was already booked when the payment was recorded, so this only produces the certificate. One payment can only have one. · scope: `account.wht.manage` · write
+**POST /wht/certs** - Issue the withholding tax certificate (form 50 tawi) for one payment that had tax deducted. The tax was already booked when the payment was recorded, so this only produces the certificate. One payment can only have one. · scope: `account.wht.manage` · write · AI tool: `account_issue_wht_cert`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -4359,7 +4359,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/wht/filings/123/123/additio
 
 #### `wht.mark-filed`
 
-**POST /wht/filings** - Mark one month of withholding tax certificates as filed with the Revenue Department, and stamp every certificate in it. The totals are recomputed from the certificates each time, so sending it twice is safe. · scope: `account.wht.manage` · write
+**POST /wht/filings** - Mark one month of withholding tax certificates as filed with the Revenue Department, and stamp every certificate in it. The totals are recomputed from the certificates each time, so sending it twice is safe. · scope: `account.wht.manage` · write · AI tool: `account_wht_mark_filed`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -4381,7 +4381,7 @@ Hard to undo. On top of the write rules they need `confirm: true` and a `reason`
 
 #### `assets.dispose`
 
-**POST /assets/{id}/dispose** - Sell or write off a fixed asset. The journal entry clears the cost and the accumulated depreciation, books the money received and posts the gain or loss against the net book value. An asset can only leave the register once. · scope: `account.asset.dispose` · danger
+**POST /assets/{id}/dispose** - Sell or write off a fixed asset. The journal entry clears the cost and the accumulated depreciation, books the money received and posts the gain or loss against the net book value. An asset can only leave the register once. · scope: `account.asset.dispose` · danger · AI tool: `account_dispose_asset`
 
 Path parameters: `id` (required).
 
@@ -4424,7 +4424,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/bad-debt/recoveries/123/voi
 
 #### `cheques.void`
 
-**POST /cheques/{id}/void** - Cancel an issued cheque that has not been presented, for example one written with the wrong amount. The ledger effect is reversed and the vendor is owed again. · scope: `account.cheque.void` · danger
+**POST /cheques/{id}/void** - Cancel an issued cheque that has not been presented, for example one written with the wrong amount. The ledger effect is reversed and the vendor is owed again. · scope: `account.cheque.void` · danger · AI tool: `account_void_cheque`
 
 Path parameters: `id` (required).
 
@@ -4542,7 +4542,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/documents/123/void" \
 
 #### `journal.reverse`
 
-**POST /journal/{id}/reverse** - Reverse a posted journal entry by writing a mirror entry with the sides swapped. The original entry stays in the books and is marked REVERSED. If its own period is already closed the reversal is dated in the next open period. · scope: `account.journal.adjust` · danger
+**POST /journal/{id}/reverse** - Reverse a posted journal entry by writing a mirror entry with the sides swapped. The original entry stays in the books and is marked REVERSED. If its own period is already closed the reversal is dated in the next open period. · scope: `account.journal.adjust` · danger · AI tool: `account_reverse_journal`
 
 Path parameters: `id` (required).
 
@@ -4562,7 +4562,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/journal/123/reverse" \
 
 #### `links.disconnect`
 
-**DELETE /links/{kind}** - Unlink a system. Nothing already posted is undone, but new activity from it stops posting to this book. · scope: `account.settings.manage` · danger
+**DELETE /links/{kind}** - Unlink a system. Nothing already posted is undone, but new activity from it stops posting to this book. · scope: `account.settings.manage` · danger · AI tool: `account_disconnect_system`
 
 Path parameters: `kind` (required).
 
@@ -4602,7 +4602,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/payments/123/void" \
 
 #### `payments.void-group`
 
-**POST /payments/group/{batchKey}/void** - Reverse every payment created by one group transfer. Each child document gets a reversing journal entry and goes back to awaiting payment. · scope: `account.payment.void` · danger
+**POST /payments/group/{batchKey}/void** - Reverse every payment created by one group transfer. Each child document gets a reversing journal entry and goes back to awaiting payment. · scope: `account.payment.void` · danger · AI tool: `account_void_group_payment`
 
 Path parameters: `batchKey` (required).
 
@@ -4642,7 +4642,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/periods/123/reopen" \
 
 #### `periods.vat-unfiled`
 
-**DELETE /periods/{key}/vat-filed** - Undo the filed mark of one month, for example when the wrong month was filed. The period goes back to not filed and the close checklist fails on it again. · scope: `account.period.reopen` · danger
+**DELETE /periods/{key}/vat-filed** - Undo the filed mark of one month, for example when the wrong month was filed. The period goes back to not filed and the close checklist fails on it again. · scope: `account.period.reopen` · danger · AI tool: `account_unfile_vat`
 
 Path parameters: `key` (required).
 
@@ -4699,7 +4699,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/account/webhooks/123" \
 
 #### `wht.unmark-filed`
 
-**DELETE /wht/filings/{form}/{period}** - Undo the filed mark of one month, for example when the wrong month was filed. The certificates in it go back to unfiled. · scope: `account.wht.unmark` · danger
+**DELETE /wht/filings/{form}/{period}** - Undo the filed mark of one month, for example when the wrong month was filed. The certificates in it go back to unfiled. · scope: `account.wht.unmark` · danger · AI tool: `account_wht_unmark_filed`
 
 Path parameters: `form`, `period` (required).
 
@@ -4718,122 +4718,233 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/account/wht/filings/123/123" \
 
 ## AI tools
 
-105 of these operations are also exposed to the SHARK assistant as tools of the `account` skill.
+216 of these operations are also exposed to the Lekaa assistant as tools. The core bookkeeping tools form the `account` skill; the others are split by area into `account_ledger`, `account_money`, `account_records`, `account_settings` so the assistant loads only the tools a request needs. Operations without a tool are listed with the reason in the coverage table kept with the source (T7.1).
 Read tools run straight away. Write and danger tools never run by themselves: they create a proposal that the shop owner confirms in the app, and only then the very same operation below is executed, with the confirming person's permissions and their name in the audit log. Danger tools need a second confirmation.
 
 `account_report` covers all seven reporting operations through its `kind` argument (`trial-balance`, `profit-loss`, `balance-sheet`, `cash-flow`, `vat-pp30`, `aging`, `general-ledger`).
 
-| Tool | Operation | Class | Scope |
-| --- | --- | --- | --- |
-| `account_approve_document` | `documents.approve` | write | `account.doc.approve` |
-| `account_approve_journal` | `journal.approve` | write | `account.journal.adjust` |
-| `account_assets` | `assets.list` | read | `account.asset.manage` |
-| `account_audit_changes` | `audit.changes` | read | `account.journal.view` |
-| `account_bad_debt` | `bad-debt.summary` | read | `account.report.view` |
-| `account_books_retention` | `books.retention` | read | `account.report.view` |
-| `account_branch_tax_report` | `reports.branch-tax` | read | `account.report.view` |
-| `account_branches` | `branches.list` | read | `account.report.view` |
-| `account_cancel_deferral` | `deferrals.cancel` | write | `account.journal.adjust` |
-| `account_chart_of_accounts` | `chart.list` | read | `account.journal.view` |
-| `account_close_period` | `periods.close` | write | `account.period.close` |
-| `account_compliance_values` | `settings.compliance` | read | `account.doc.view` |
-| `account_convert_document` | `documents.convert` | write | `account.doc.create` |
-| `account_create_contact` | `contacts.create` | write | `account.contact.manage` |
-| `account_create_deferral` | `deferrals.create` | write | `account.journal.adjust` |
-| `account_create_document` | `documents.create` | write | `account.doc.create` |
-| `account_create_payment_link` | `documents.public-link` | write | `account.doc.public_link` |
-| `account_create_product` | `products.create` | write | `account.product.manage` |
-| `account_create_recurring` | `recurring.create` | write | `account.doc.create` |
-| `account_dashboard` | `dashboard.get` | read | `account.doc.view` |
-| `account_deemed_sales` | `stock.deemed-sales` | read | `account.report.view` |
-| `account_deferrals` | `deferrals.list` | read | `account.journal.view` |
-| `account_deposit_settlement` | `documents.deposit-settlement` | read | `account.doc.view` |
-| `account_document_legal_warnings` | `documents.legal-warnings` | read | `account.doc.view` |
-| `account_dorm_deposit_check` | `dorm.deposit-check` | read | `account.report.view` |
-| `account_email_document` | `documents.remind` | write | `account.doc.view` |
-| `account_equity_statement` | `reports.equity` | read | `account.report.view` |
-| `account_etax_record_stamped` | `etax.stamped` | write | `account.doc.issue` |
-| `account_etax_send` | `etax.send` | write | `account.doc.issue` |
-| `account_etax_status` | `etax.document` | read | `account.doc.view` |
-| `account_file_vat_additional` | `periods.vat-additional` | write | `account.period.close` |
-| `account_file_vat_return` | `periods.vat-filed` | write | `account.period.close` |
-| `account_finance_balances` | `finance-accounts.list` | read | `account.finance.manage` |
-| `account_forfeit_deposit` | `documents.forfeit-deposit` | danger | `account.doc.void` |
-| `account_get_contact` | `contacts.get` | read | `account.doc.view` |
-| `account_get_document` | `documents.get` | read | `account.doc.view` |
-| `account_goods_report` | `stock.goods-report` | read | `account.report.view` |
-| `account_input_vat_not_claimable` | `documents.input-vat-not-claimable` | write | `account.payment.record` |
-| `account_issue_document` | `documents.issue` | write | `account.doc.issue` |
-| `account_issue_goods` | `stock-documents.create` | write | `account.product.manage` |
-| `account_list_documents` | `documents.list` | read | `account.doc.view` |
-| `account_list_journal` | `journal.list` | read | `account.journal.view` |
-| `account_merge_contacts` | `contacts.merge` | danger | `account.contact.merge` |
-| `account_parked_vat` | `reports.parked-vat` | read | `account.tax.view` |
-| `account_parse_quick_create` | `documents.parse` | read | `account.doc.view` |
-| `account_pending_input_vat` | `reports.pending-input-vat` | read | `account.tax.view` |
-| `account_points_outstanding` | `points.outstanding` | read | `account.report.view` |
-| `account_pos_daily_recon` | `pos.daily-reconciliation` | read | `account.report.view` |
-| `account_pos_shift_variances` | `pos.shift-variances` | read | `account.report.view` |
-| `account_pos_unposted` | `pos.unposted-bills` | read | `account.report.view` |
-| `account_post_journal` | `journal.create` | write | `account.journal.adjust` |
-| `account_post_shift_variances` | `pos.shift-variances.post` | write | `account.journal.adjust` |
-| `account_purchase_tax_report` | `reports.purchase-tax` | read | `account.tax.view` |
-| `account_read_bill_image` | `inbox.read` | write | `account.document.manage` |
-| `account_recognize_deferrals` | `deferrals.recognize` | write | `account.journal.adjust` |
-| `account_record_payment` | `payments.record` | write | `account.payment.record` |
-| `account_recover_bad_debt` | `bad-debt.recover` | write | `account.payment.record` |
-| `account_refund_deposit` | `documents.refund-deposit` | danger | `account.doc.void` |
-| `account_release_parked_vat` | `documents.release-vat` | write | `account.doc.issue` |
-| `account_reopen_period` | `periods.reopen` | danger | `account.period.reopen` |
-| `account_replace_tax_invoice` | `documents.replace-tax-invoice` | write | `account.doc.issue` |
-| `account_report` | `reports.profit-loss` | read | `account.report.view` |
-| `account_revenue_without_vat` | `reports.revenue-without-vat` | read | `account.tax.view` |
-| `account_run_depreciation` | `assets.depreciation-run` | write | `account.asset.manage` |
-| `account_search_contacts` | `contacts.list` | read | `account.doc.view` |
-| `account_search_products` | `products.list` | read | `account.doc.view` |
-| `account_set_asset_tax_class` | `assets.set-tax-class` | write | `account.asset.manage` |
-| `account_set_deposit_kind` | `products.deposit-kind` | write | `account.product.manage` |
-| `account_set_discount_funder` | `documents.discount-funder` | write | `account.doc.create` |
-| `account_set_document_branch` | `documents.branch` | write | `account.doc.create` |
-| `account_set_doubtful_allowance` | `bad-debt.allowance` | write | `account.journal.adjust` |
-| `account_set_stamp_duty_ref` | `documents.stamp-duty-ref` | write | `account.doc.create` |
-| `account_set_statement_meeting` | `settings.statement-meeting` | write | `account.settings.manage` |
-| `account_set_tax_add_back` | `chart.set-tax-add-back` | write | `account.chart.manage` |
-| `account_set_vat_credit_carry` | `periods.vat-credit-carry` | write | `account.period.close` |
-| `account_set_waste_evidence` | `stock.waste-evidence` | write | `account.doc.create` |
-| `account_settings` | `settings.get` | read | `account.doc.view` |
-| `account_stock_issue_reasons` | `stock.issue-reasons` | read | `account.doc.view` |
-| `account_tax_add_back` | `reports.tax-add-back` | read | `account.report.view` |
-| `account_tax_checks` | `tax.checks` | read | `account.report.view` |
-| `account_tax_deadlines` | `settings.tax.deadlines` | read | `account.doc.view` |
-| `account_tax_settings` | `settings.tax` | read | `account.doc.view` |
-| `account_transfer_funds` | `finance.transfer` | write | `account.finance.manage` |
-| `account_update_branches` | `branches.update` | write | `account.settings.manage` |
-| `account_update_compliance_values` | `settings.compliance.update` | write | `account.settings.manage` |
-| `account_update_contact` | `contacts.update` | write | `account.contact.manage` |
-| `account_update_etax_settings` | `etax.settings.update` | write | `account.settings.manage` |
-| `account_update_tax_settings` | `settings.tax.update` | write | `account.settings.manage` |
-| `account_upload_file` | `documents.add-attachment` | write | `account.doc.create` |
-| `account_vat_threshold` | `tax.vat-threshold` | read | `account.report.view` |
-| `account_void_bad_debt_recovery` | `bad-debt.recovery-void` | danger | `account.payment.void` |
-| `account_void_document` | `documents.void` | danger | `account.doc.void` |
-| `account_void_payment` | `payments.void` | danger | `account.payment.void` |
-| `account_waste_log` | `stock.waste-log` | read | `account.report.view` |
-| `account_wht_additional_filing` | `wht.additional-filing` | write | `account.wht.manage` |
-| `account_wht_context` | `documents.wht-context` | read | `account.doc.view` |
-| `account_wht_credits_owed` | `wht.credits-owed` | read | `account.tax.view` |
-| `account_wht_filing_state` | `wht.filing-state` | read | `account.tax.view` |
-| `account_wht_mark_received` | `wht.mark-received` | write | `account.wht.manage` |
-| `account_wht_pnd_report` | `wht.pnd` | read | `account.tax.view` |
-| `account_wht_pnd1k` | `wht.pnd1k` | read | `account.tax.view` |
-| `account_wht_replace_cert` | `wht.replace-cert` | write | `account.wht.manage` |
-| `account_wht_summary` | `wht.list` | read | `account.tax.view` |
-| `account_wht_unmark_received` | `wht.unmark-received` | write | `account.wht.manage` |
-| `account_write_off_bad_debt` | `bad-debt.write-off` | write | `account.journal.adjust` |
+| Tool | Skill | Operation | Class | Scope |
+| --- | --- | --- | --- | --- |
+| `account_add_opening_stock` | `account_records` | `products.add-opening-lot` | write | `account.product.manage` |
+| `account_apply_deposits` | `account_records` | `documents.set-deposits` | write | `account.doc.create` |
+| `account_approve_document` | `account` | `documents.approve` | write | `account.doc.approve` |
+| `account_approve_journal` | `account` | `journal.approve` | write | `account.journal.adjust` |
+| `account_approve_stock_document` | `account_records` | `stock-documents.approve` | write | `account.product.manage` |
+| `account_archive_contact` | `account_records` | `contacts.archive` | write | `account.contact.manage` |
+| `account_archive_finance_account` | `account_money` | `finance-accounts.archive` | write | `account.finance.manage` |
+| `account_archive_product` | `account_records` | `products.archive` | write | `account.product.manage` |
+| `account_assets` | `account` | `assets.list` | read | `account.asset.manage` |
+| `account_audit_changes` | `account` | `audit.changes` | read | `account.journal.view` |
+| `account_auto_match_statement` | `account_money` | `reconcile.auto-match` | write | `account.reconcile` |
+| `account_bad_debt` | `account` | `bad-debt.summary` | read | `account.report.view` |
+| `account_books_retention` | `account` | `books.retention` | read | `account.report.view` |
+| `account_bounce_cheque` | `account_money` | `cheques.bounce` | write | `account.cheque.bounce` |
+| `account_branch_tax_report` | `account` | `reports.branch-tax` | read | `account.report.view` |
+| `account_branches` | `account` | `branches.list` | read | `account.report.view` |
+| `account_cancel_deferral` | `account` | `deferrals.cancel` | write | `account.journal.adjust` |
+| `account_cancel_payment_request` | `account_money` | `payment-requests.cancel` | write | `account.payment.record` |
+| `account_cash_calendar` | `account_money` | `finance.calendar` | read | `account.finance.manage` |
+| `account_chart_of_accounts` | `account` | `chart.list` | read | `account.journal.view` |
+| `account_clear_cheque` | `account_money` | `cheques.clear` | write | `account.cheque.clear` |
+| `account_close_period` | `account` | `periods.close` | write | `account.period.close` |
+| `account_compliance_values` | `account` | `settings.compliance` | read | `account.doc.view` |
+| `account_confirm_payment_request` | `account_money` | `payment-requests.confirm` | write | `account.payment.record` |
+| `account_confirm_reconciliation` | `account_money` | `reconcile.confirm` | write | `account.reconcile` |
+| `account_connect_system` | `account_settings` | `links.connect` | write | `account.settings.manage` |
+| `account_connections` | `account_settings` | `links.list` | read | `account.settings.manage` |
+| `account_contact_link_suggestions` | `account_records` | `contacts.link-suggestions` | read | `account.contact.manage` |
+| `account_convert_document` | `account` | `documents.convert` | write | `account.doc.create` |
+| `account_create_cheque` | `account_money` | `cheques.create` | write | `account.cheque.manage` |
+| `account_create_contact` | `account` | `contacts.create` | write | `account.contact.manage` |
+| `account_create_deferral` | `account` | `deferrals.create` | write | `account.journal.adjust` |
+| `account_create_document` | `account` | `documents.create` | write | `account.doc.create` |
+| `account_create_finance_account` | `account_money` | `finance-accounts.create` | write | `account.finance.manage` |
+| `account_create_ledger_account` | `account_ledger` | `chart.create` | write | `account.chart.manage` |
+| `account_create_payment_link` | `account` | `documents.public-link` | write | `account.doc.public_link` |
+| `account_create_payment_request` | `account_money` | `payment-requests.create` | write | `account.payment.record` |
+| `account_create_product` | `account` | `products.create` | write | `account.product.manage` |
+| `account_create_recurring` | `account` | `recurring.create` | write | `account.doc.create` |
+| `account_create_tag` | `account_settings` | `settings.tags.create` | write | `account.settings.manage` |
+| `account_dashboard` | `account` | `dashboard.get` | read | `account.doc.view` |
+| `account_deemed_sales` | `account` | `stock.deemed-sales` | read | `account.report.view` |
+| `account_deferrals` | `account` | `deferrals.list` | read | `account.journal.view` |
+| `account_delete_draft` | `account_records` | `documents.delete` | write | `account.doc.create` |
+| `account_delete_recurring` | `account_records` | `recurring.delete` | write | `account.doc.create` |
+| `account_deposit_cheque` | `account_money` | `cheques.deposit` | write | `account.cheque.deposit` |
+| `account_deposit_settlement` | `account` | `documents.deposit-settlement` | read | `account.doc.view` |
+| `account_depreciation_preview` | `account_ledger` | `assets.depreciation-preview` | read | `account.asset.manage` |
+| `account_disconnect_system` | `account_settings` | `links.disconnect` | danger | `account.settings.manage` |
+| `account_dismiss_merge` | `account_records` | `contacts.dismiss-merge` | write | `account.contact.merge` |
+| `account_dispose_asset` | `account_ledger` | `assets.dispose` | danger | `account.asset.dispose` |
+| `account_doc_type_accounts` | `account_ledger` | `doc-type-accounts.list` | read | `account.mapping.manage` |
+| `account_document_deposits` | `account_records` | `documents.deposits` | read | `account.doc.view` |
+| `account_document_files` | `account_records` | `documents.attachments` | read | `account.doc.view` |
+| `account_document_legal_warnings` | `account` | `documents.legal-warnings` | read | `account.doc.view` |
+| `account_document_settings` | `account_settings` | `settings.documents` | read | `account.settings.manage` |
+| `account_dorm_deposit_check` | `account` | `dorm.deposit-check` | read | `account.report.view` |
+| `account_email_document` | `account` | `documents.remind` | write | `account.doc.view` |
+| `account_email_report` | `account_ledger` | `reports.email` | write | `account.report.view` |
+| `account_equity_statement` | `account` | `reports.equity` | read | `account.report.view` |
+| `account_etax_record_stamped` | `account` | `etax.stamped` | write | `account.doc.issue` |
+| `account_etax_send` | `account` | `etax.send` | write | `account.doc.issue` |
+| `account_etax_settings` | `account_ledger` | `etax.settings` | read | `account.doc.view` |
+| `account_etax_status` | `account` | `etax.document` | read | `account.doc.view` |
+| `account_file_vat_additional` | `account` | `periods.vat-additional` | write | `account.period.close` |
+| `account_file_vat_return` | `account` | `periods.vat-filed` | write | `account.period.close` |
+| `account_filed_differences` | `account_ledger` | `periods.filed-differences` | read | `account.journal.view` |
+| `account_finance_balances` | `account` | `finance-accounts.list` | read | `account.finance.manage` |
+| `account_finance_overview` | `account_money` | `finance.overview` | read | `account.finance.manage` |
+| `account_finance_statement` | `account_money` | `finance-accounts.statement` | read | `account.finance.manage` |
+| `account_flag_journal` | `account_ledger` | `journal.flag` | write | `account.journal.adjust` |
+| `account_forfeit_deposit` | `account` | `documents.forfeit-deposit` | danger | `account.doc.void` |
+| `account_get_asset` | `account_ledger` | `assets.get` | read | `account.asset.manage` |
+| `account_get_cheque` | `account_money` | `cheques.get` | read | `account.cheque.manage` |
+| `account_get_contact` | `account` | `contacts.get` | read | `account.doc.view` |
+| `account_get_document` | `account` | `documents.get` | read | `account.doc.view` |
+| `account_get_finance_account` | `account_money` | `finance-accounts.get` | read | `account.finance.manage` |
+| `account_get_journal` | `account_ledger` | `journal.get` | read | `account.journal.view` |
+| `account_get_product` | `account_records` | `products.get` | read | `account.doc.view` |
+| `account_get_wht_cert` | `account_ledger` | `wht.cert` | read | `account.tax.view` |
+| `account_goods_report` | `account` | `stock.goods-report` | read | `account.report.view` |
+| `account_group_payment_candidates` | `account_money` | `documents.group-candidates` | read | `account.doc.view` |
+| `account_import_bank_statement` | `account_money` | `reconcile.import-statement` | write | `account.reconcile` |
+| `account_import_csv` | `account_records` | `import.run` | write | `account.import` |
+| `account_inbox` | `account_records` | `inbox.get` | read | `account.document.manage` |
+| `account_inbox_create_expense` | `account_records` | `inbox.create-expense` | write | `account.doc.create` |
+| `account_input_vat_not_claimable` | `account` | `documents.input-vat-not-claimable` | write | `account.payment.record` |
+| `account_issue_document` | `account` | `documents.issue` | write | `account.doc.issue` |
+| `account_issue_goods` | `account` | `stock-documents.create` | write | `account.product.manage` |
+| `account_issue_wht_cert` | `account_ledger` | `wht.issue-cert` | write | `account.wht.manage` |
+| `account_link_contact` | `account_records` | `contacts.link` | write | `account.contact.manage` |
+| `account_list_cheques` | `account_money` | `cheques.list` | read | `account.cheque.manage` |
+| `account_list_documents` | `account` | `documents.list` | read | `account.doc.view` |
+| `account_list_files` | `account_records` | `files.list` | read | `account.document.manage` |
+| `account_list_journal` | `account` | `journal.list` | read | `account.journal.view` |
+| `account_list_payment_requests` | `account_money` | `payment-requests.list` | read | `account.doc.view` |
+| `account_list_payments` | `account_money` | `payments.list` | read | `account.doc.view` |
+| `account_list_periods` | `account_ledger` | `periods.list` | read | `account.report.view` |
+| `account_list_recurring` | `account_records` | `recurring.list` | read | `account.doc.view` |
+| `account_lookup_tax_id` | `account_records` | `contacts.lookup-tax-id` | read | `account.contact.manage` |
+| `account_mappings` | `account_ledger` | `mappings.list` | read | `account.mapping.manage` |
+| `account_match_statement_line` | `account_money` | `reconcile.match` | write | `account.reconcile` |
+| `account_merge_candidates` | `account_records` | `contacts.merge-candidates` | read | `account.contact.merge` |
+| `account_merge_contacts` | `account` | `contacts.merge` | danger | `account.contact.merge` |
+| `account_opening_stock` | `account_records` | `products.opening-lots` | read | `account.doc.view` |
+| `account_parked_vat` | `account` | `reports.parked-vat` | read | `account.tax.view` |
+| `account_parse_quick_create` | `account` | `documents.parse` | read | `account.doc.view` |
+| `account_pause_recurring` | `account_records` | `recurring.set-active` | write | `account.doc.create` |
+| `account_pending_input_vat` | `account` | `reports.pending-input-vat` | read | `account.tax.view` |
+| `account_period_checklist` | `account_ledger` | `periods.checklist` | read | `account.period.close` |
+| `account_petty_cash` | `account_money` | `petty-cash.list` | read | `account.finance.manage` |
+| `account_petty_cash_reimburse` | `account_money` | `petty-cash.reimburse` | write | `account.finance.manage` |
+| `account_petty_cash_top_up` | `account_money` | `petty-cash.top-up` | write | `account.finance.manage` |
+| `account_points_outstanding` | `account` | `points.outstanding` | read | `account.report.view` |
+| `account_policy` | `account_settings` | `settings.policy` | read | `account.settings.manage` |
+| `account_pos_daily_recon` | `account` | `pos.daily-reconciliation` | read | `account.report.view` |
+| `account_pos_shift_variances` | `account` | `pos.shift-variances` | read | `account.report.view` |
+| `account_pos_unposted` | `account` | `pos.unposted-bills` | read | `account.report.view` |
+| `account_post_journal` | `account` | `journal.create` | write | `account.journal.adjust` |
+| `account_post_shift_variances` | `account` | `pos.shift-variances.post` | write | `account.journal.adjust` |
+| `account_product_bundle` | `account_records` | `products.bundle` | read | `account.doc.view` |
+| `account_product_movements` | `account_records` | `products.movements` | read | `account.doc.view` |
+| `account_purchase_tax_report` | `account` | `reports.purchase-tax` | read | `account.tax.view` |
+| `account_read_bill_image` | `account` | `inbox.read` | write | `account.document.manage` |
+| `account_receive_tax_invoice` | `account_records` | `documents.receive` | write | `account.payment.record` |
+| `account_recognize_deferrals` | `account` | `deferrals.recognize` | write | `account.journal.adjust` |
+| `account_reconcile_channels` | `account_money` | `reconcile.channels` | read | `account.reconcile` |
+| `account_reconcile_status` | `account_money` | `reconcile.get` | read | `account.reconcile` |
+| `account_record_group_payment` | `account_money` | `payments.record-group` | write | `account.payment.record` |
+| `account_record_payment` | `account` | `payments.record` | write | `account.payment.record` |
+| `account_recover_bad_debt` | `account` | `bad-debt.recover` | write | `account.payment.record` |
+| `account_recurring_runs` | `account_records` | `recurring.runs` | read | `account.doc.view` |
+| `account_refund_deposit` | `account` | `documents.refund-deposit` | danger | `account.doc.void` |
+| `account_register_asset` | `account_ledger` | `assets.register` | write | `account.asset.register` |
+| `account_reject_document` | `account_records` | `documents.reject` | write | `account.doc.approve` |
+| `account_release_parked_vat` | `account` | `documents.release-vat` | write | `account.doc.issue` |
+| `account_remove_document_file` | `account_records` | `documents.delete-attachment` | write | `account.doc.create` |
+| `account_reopen_period` | `account` | `periods.reopen` | danger | `account.period.reopen` |
+| `account_reopen_reconciliation` | `account_money` | `reconcile.reopen` | write | `account.reconcile` |
+| `account_replace_tax_invoice` | `account` | `documents.replace-tax-invoice` | write | `account.doc.issue` |
+| `account_report` | `account` | `reports.profit-loss` | read | `account.report.view` |
+| `account_respond_quotation` | `account_records` | `documents.respond` | write | `account.doc.create` |
+| `account_restore_contact` | `account_records` | `contacts.restore` | write | `account.contact.manage` |
+| `account_revenue_without_vat` | `account` | `reports.revenue-without-vat` | read | `account.tax.view` |
+| `account_reverse_journal` | `account_ledger` | `journal.reverse` | danger | `account.journal.adjust` |
+| `account_run_depreciation` | `account` | `assets.depreciation-run` | write | `account.asset.manage` |
+| `account_run_recurring_now` | `account_records` | `recurring.run` | write | `account.doc.create` |
+| `account_search_contacts` | `account` | `contacts.list` | read | `account.doc.view` |
+| `account_search_products` | `account` | `products.list` | read | `account.doc.view` |
+| `account_set_asset_tax_class` | `account` | `assets.set-tax-class` | write | `account.asset.manage` |
+| `account_set_deposit_kind` | `account` | `products.deposit-kind` | write | `account.product.manage` |
+| `account_set_discount_funder` | `account` | `documents.discount-funder` | write | `account.doc.create` |
+| `account_set_doc_type_account` | `account_ledger` | `doc-type-accounts.set` | write | `account.mapping.manage` |
+| `account_set_document_branch` | `account` | `documents.branch` | write | `account.doc.create` |
+| `account_set_document_tags` | `account_records` | `documents.set-tags` | write | `account.doc.create` |
+| `account_set_doubtful_allowance` | `account` | `bad-debt.allowance` | write | `account.journal.adjust` |
+| `account_set_finance_opening` | `account_money` | `finance-accounts.add-opening` | write | `account.finance.manage` |
+| `account_set_ledger_account_active` | `account_ledger` | `chart.set-active` | write | `account.chart.manage` |
+| `account_set_mapping` | `account_ledger` | `mappings.set` | write | `account.mapping.manage` |
+| `account_set_next_doc_no` | `account_settings` | `settings.documents.next-no` | write | `account.settings.manage` |
+| `account_set_product_bundle` | `account_records` | `products.set-bundle` | write | `account.product.manage` |
+| `account_set_stamp_duty_ref` | `account` | `documents.stamp-duty-ref` | write | `account.doc.create` |
+| `account_set_statement_meeting` | `account` | `settings.statement-meeting` | write | `account.settings.manage` |
+| `account_set_tax_add_back` | `account` | `chart.set-tax-add-back` | write | `account.chart.manage` |
+| `account_set_vat_credit_carry` | `account` | `periods.vat-credit-carry` | write | `account.period.close` |
+| `account_set_waste_evidence` | `account` | `stock.waste-evidence` | write | `account.doc.create` |
+| `account_settings` | `account` | `settings.get` | read | `account.doc.view` |
+| `account_settings_audit` | `account_settings` | `audit.list` | read | `account.settings.manage` |
+| `account_skip_statement_line` | `account_money` | `reconcile.skip` | write | `account.reconcile` |
+| `account_statement_line_entry` | `account_money` | `reconcile.create-entry` | write | `account.reconcile` |
+| `account_stock_issue_reasons` | `account` | `stock.issue-reasons` | read | `account.doc.view` |
+| `account_tax_add_back` | `account` | `reports.tax-add-back` | read | `account.report.view` |
+| `account_tax_checks` | `account` | `tax.checks` | read | `account.report.view` |
+| `account_tax_deadlines` | `account` | `settings.tax.deadlines` | read | `account.doc.view` |
+| `account_tax_settings` | `account` | `settings.tax` | read | `account.doc.view` |
+| `account_transfer_funds` | `account` | `finance.transfer` | write | `account.finance.manage` |
+| `account_unfile_vat` | `account_ledger` | `periods.vat-unfiled` | danger | `account.period.reopen` |
+| `account_unmatch_statement_line` | `account_money` | `reconcile.unmatch` | write | `account.reconcile` |
+| `account_update_branches` | `account` | `branches.update` | write | `account.settings.manage` |
+| `account_update_business_settings` | `account_settings` | `settings.update` | write | `account.settings.manage` |
+| `account_update_compliance_values` | `account` | `settings.compliance.update` | write | `account.settings.manage` |
+| `account_update_connection` | `account_settings` | `links.update` | write | `account.settings.manage` |
+| `account_update_contact` | `account` | `contacts.update` | write | `account.contact.manage` |
+| `account_update_document_settings` | `account_settings` | `settings.documents.update` | write | `account.settings.manage` |
+| `account_update_draft` | `account_records` | `documents.update` | write | `account.doc.create` |
+| `account_update_etax_settings` | `account` | `etax.settings.update` | write | `account.settings.manage` |
+| `account_update_file` | `account_records` | `files.update` | write | `account.document.manage` |
+| `account_update_finance_account` | `account_money` | `finance-accounts.update` | write | `account.finance.manage` |
+| `account_update_ledger_account` | `account_ledger` | `chart.update` | write | `account.chart.manage` |
+| `account_update_policy` | `account_settings` | `settings.policy.update` | write | `account.settings.manage` |
+| `account_update_product` | `account_records` | `products.update` | write | `account.product.manage` |
+| `account_update_recurring` | `account_records` | `recurring.update` | write | `account.doc.create` |
+| `account_update_tax_settings` | `account` | `settings.tax.update` | write | `account.settings.manage` |
+| `account_upload_file` | `account` | `documents.add-attachment` | write | `account.doc.create` |
+| `account_vat_threshold` | `account` | `tax.vat-threshold` | read | `account.report.view` |
+| `account_void_bad_debt_recovery` | `account` | `bad-debt.recovery-void` | danger | `account.payment.void` |
+| `account_void_cheque` | `account_money` | `cheques.void` | danger | `account.cheque.void` |
+| `account_void_document` | `account` | `documents.void` | danger | `account.doc.void` |
+| `account_void_group_payment` | `account_money` | `payments.void-group` | danger | `account.payment.void` |
+| `account_void_payment` | `account` | `payments.void` | danger | `account.payment.void` |
+| `account_waste_log` | `account` | `stock.waste-log` | read | `account.report.view` |
+| `account_wht_additional_filing` | `account` | `wht.additional-filing` | write | `account.wht.manage` |
+| `account_wht_context` | `account` | `documents.wht-context` | read | `account.doc.view` |
+| `account_wht_credits` | `account_ledger` | `wht.credits` | read | `account.tax.view` |
+| `account_wht_credits_owed` | `account` | `wht.credits-owed` | read | `account.tax.view` |
+| `account_wht_filing_state` | `account` | `wht.filing-state` | read | `account.tax.view` |
+| `account_wht_filings` | `account_ledger` | `wht.filings` | read | `account.tax.view` |
+| `account_wht_mark_filed` | `account_ledger` | `wht.mark-filed` | write | `account.wht.manage` |
+| `account_wht_mark_received` | `account` | `wht.mark-received` | write | `account.wht.manage` |
+| `account_wht_pnd_report` | `account` | `wht.pnd` | read | `account.tax.view` |
+| `account_wht_pnd1k` | `account` | `wht.pnd1k` | read | `account.tax.view` |
+| `account_wht_replace_cert` | `account` | `wht.replace-cert` | write | `account.wht.manage` |
+| `account_wht_summary` | `account` | `wht.list` | read | `account.tax.view` |
+| `account_wht_unmark_filed` | `account_ledger` | `wht.unmark-filed` | danger | `account.wht.unmark` |
+| `account_wht_unmark_received` | `account` | `wht.unmark-received` | write | `account.wht.manage` |
+| `account_write_off_bad_debt` | `account` | `bad-debt.write-off` | write | `account.journal.adjust` |
 
 ## AI agents
 
-Bring your own model. The same tools the SHARK assistant uses are published as a skill manifest, so an outside agent (Claude, GPT, Gemini, an open model, an n8n flow) can drive the accounting book with the shop owner's API key. Nothing here is a second API: every tool call lands on the operation of the same name listed above.
+Bring your own model. The same tools the Lekaa assistant uses are published as a skill manifest, so an outside agent (Claude, GPT, Gemini, an open model, an n8n flow) can drive the accounting book with the shop owner's API key. Nothing here is a second API: every tool call lands on the operation of the same name listed above.
 
 ### Manifest
 
@@ -4844,7 +4955,7 @@ curl -sS "https://shark.in.th/api/v1/ai/skills/account" -H "Authorization: Beare
 
 `GET https://shark.in.th/api/v1/ai/skills` lists the skills this shop can use. The accounting skill is listed only when the shop has an active accounting book and the key is allowed to call at least one of its tools: a key created with an explicit scope list needs at least one `account.*` scope, a key created without any scope list (the older, unrestricted kind) sees them all. A shop without accounting, or a key without the scopes, gets 404 from `https://shark.in.th/api/v1/ai/skills/account` - the same answer as a skill that does not exist.
 
-`GET https://shark.in.th/api/v1/ai/skills/account` returns the 105 tools (48 read, 57 write or danger) in OpenAI function-calling shape, so they can be handed to the model without conversion:
+`GET https://shark.in.th/api/v1/ai/skills/account` returns the 105 core tools in OpenAI function-calling shape, so they can be handed to the model without conversion; the area skills (`account_ledger`, `account_money`, `account_records`, `account_settings`) are served the same way at `https://shark.in.th/api/v1/ai/skills/<id>`. Across all of them there are 216 tools (89 read, 127 write or danger):
 
 ```text
 { "id": "account", "label": "บัญชี", "summary": "...", "tools": [
@@ -4885,7 +4996,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/ai/tools/account_dashboard" \
 
 ### Write tools return a proposal, not a document
 
-An outside agent can never change the book on its own, even with a valid key. A write or danger tool creates a **proposal** (`summary` is Thai, written for the owner) that the shop owner confirms in the SHARK app or website. Only then does the operation run, with the confirming person's permissions and their name in the audit log; danger tools ask a second time.
+An outside agent can never change the book on its own, even with a valid key. A write or danger tool creates a **proposal** (`summary` is Thai, written for the owner) that the shop owner confirms in the Lekaa app or website. Only then does the operation run, with the confirming person's permissions and their name in the audit log; danger tools ask a second time.
 
 ```bash
 curl -sS -X POST "https://shark.in.th/api/v1/ai/tools/account_create_document" \

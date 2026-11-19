@@ -66,6 +66,7 @@ const auditListInput = z
 
 const auditList = defineOp({
   id: "audit.list",
+  tool: { name: "account_settings_audit", skill: "account_settings", hint: "Use for the history of settings changes in this book." }, // ACC T7.1 ◂
   method: "GET",
   path: "/audit",
   kind: "read",
@@ -108,6 +109,7 @@ const settingsGet = defineOp({
 
 const settingsPolicy = defineOp({
   id: "settings.policy",
+  tool: { name: "account_policy", skill: "account_settings", hint: "Use to read the accounting policy: lock date, approvals, auto close, default price mode." }, // ACC T7.1 ◂
   method: "GET",
   path: "/settings/policy",
   kind: "read",
@@ -124,6 +126,7 @@ const settingsPolicy = defineOp({
 
 const settingsDocuments = defineOp({
   id: "settings.documents",
+  tool: { name: "account_document_settings", skill: "account_settings", hint: "Use to read numbering, due days and notes per document type." }, // ACC T7.1 ◂
   method: "GET",
   path: "/settings/documents",
   kind: "read",
@@ -142,6 +145,7 @@ const settingsDocuments = defineOp({
 
 const linksList = defineOp({
   id: "links.list",
+  tool: { name: "account_connections", skill: "account_settings", hint: "Use to see which other systems of the business post into these books." }, // ACC T7.1 ◂
   method: "GET",
   path: "/links",
   kind: "read",
@@ -227,6 +231,7 @@ const filesListInput = z
 
 const filesList = defineOp({
   id: "files.list",
+  tool: { name: "account_list_files", skill: "account_records", hint: "Use to find files in the document storage, linked or not yet linked to a document." }, // ACC T7.1 ◂
   method: "GET",
   path: "/files",
   kind: "read",
@@ -262,6 +267,7 @@ const INBOX_ITEMS = 50;
 
 const inboxGet = defineOp({
   id: "inbox.get",
+  tool: { name: "account_inbox", skill: "account_records", hint: "Use to see bills and receipts waiting in the document inbox." }, // ACC T7.1 ◂
   method: "GET",
   path: "/inbox",
   kind: "read",

@@ -14,7 +14,7 @@
 //    ตรวจโดย assertSkillRegistryComplete() + ข้อสอบ qc-ai-skills
 //    (ลืมลงทะเบียน tool ใหม่ = AI เรียกไม่ได้เลย ซึ่งจะเงียบมากถ้าไม่มีด่านนี้)
 
-import { accountToolAllowedForScopes, accountToolNames } from "./account-ops";
+import { accountToolAllowedForScopes, accountToolNames, accountToolSkillMap } from "./account-ops";
 import { kanbanToolAllowedForScopes, kanbanToolNames } from "./kanban-ops";
 import { memberToolAllowedForScopes, memberToolNames } from "@/lib/modules/member/api/tools";
 // CRM C1.10 ▸ สกิล `crm` — 14 tool จากทะเบียน op ของ REST CRM (R-E.4) ◂
@@ -116,6 +116,72 @@ export const SKILLS: Skill[] = [
       "account_void_document", "account_void_payment", "account_merge_contacts", "account_reopen_period",
       "account_void_bad_debt_recovery", // ACC T5c ▸ ยกเลิกรายการหนี้สูญได้รับคืน (กลับรายการ) ◂
       "account_refund_deposit", "account_forfeit_deposit", // ACC T2.4 ▸ คืนมัดจำ (ใบลดหนี้เมื่อมีใบกำกับ) · ริบมัดจำ (ค่าตั้ง [U]) ◂
+    ],
+    systems: ["ACCOUNT"],
+  },
+  {
+    // ACC T7.1 ▸ หมวดย่อยของบัญชี — เครื่องมือที่เปิดเพิ่มใน T7.1 (op ที่ประกาศ tool.skill = "account_records") · ตรวจตรงทะเบียนใน assertSkillRegistryComplete ◂
+    id: "account_records",
+    label: "บัญชี: ดูแลเอกสาร ผู้ติดต่อ สินค้า และไฟล์",
+    summary:
+      "Accounting upkeep: edit or delete drafts, answer quotations, reject or receive documents, apply deposits, recurring documents, archive/merge/link contacts, product details and opening stock, document inbox, files and CSV import. Load together with account.",
+    tools: [
+      "account_document_files", "account_list_recurring", "account_recurring_runs", "account_update_draft", "account_delete_draft",
+      "account_respond_quotation", "account_reject_document", "account_receive_tax_invoice", "account_document_deposits", "account_apply_deposits",
+      "account_set_document_tags", "account_remove_document_file", "account_update_recurring", "account_pause_recurring", "account_delete_recurring",
+      "account_run_recurring_now", "account_archive_contact", "account_restore_contact", "account_merge_candidates", "account_dismiss_merge",
+      "account_link_contact", "account_contact_link_suggestions", "account_lookup_tax_id", "account_get_product", "account_product_movements",
+      "account_product_bundle", "account_opening_stock", "account_update_product", "account_archive_product", "account_set_product_bundle",
+      "account_add_opening_stock", "account_approve_stock_document", "account_list_files", "account_inbox", "account_update_file",
+      "account_inbox_create_expense", "account_import_csv",
+    ],
+    systems: ["ACCOUNT"],
+  },
+  {
+    // ACC T7.1 ▸ หมวดย่อยของบัญชี — เครื่องมือที่เปิดเพิ่มใน T7.1 (op ที่ประกาศ tool.skill = "account_money") · ตรวจตรงทะเบียนใน assertSkillRegistryComplete ◂
+    id: "account_money",
+    label: "บัญชี: เงินเข้าออก เช็ค และกระทบยอดธนาคาร",
+    summary:
+      "Accounting money: cash and bank accounts, statements and cash calendar, petty cash, cheques, PromptPay payment requests, group payments, and bank reconciliation (import a statement, match lines, confirm the month).",
+    tools: [
+      "account_list_payments", "account_list_payment_requests", "account_create_payment_request", "account_confirm_payment_request",
+      "account_cancel_payment_request", "account_group_payment_candidates", "account_record_group_payment", "account_void_group_payment",
+      "account_get_finance_account", "account_finance_statement", "account_finance_overview", "account_cash_calendar", "account_petty_cash",
+      "account_create_finance_account", "account_update_finance_account", "account_archive_finance_account", "account_set_finance_opening",
+      "account_petty_cash_top_up", "account_petty_cash_reimburse", "account_list_cheques", "account_get_cheque", "account_create_cheque",
+      "account_deposit_cheque", "account_clear_cheque", "account_bounce_cheque", "account_void_cheque", "account_reconcile_channels",
+      "account_reconcile_status", "account_import_bank_statement", "account_auto_match_statement", "account_match_statement_line",
+      "account_unmatch_statement_line", "account_skip_statement_line", "account_statement_line_entry", "account_confirm_reconciliation",
+      "account_reopen_reconciliation",
+    ],
+    systems: ["ACCOUNT"],
+  },
+  {
+    // ACC T7.1 ▸ หมวดย่อยของบัญชี — เครื่องมือที่เปิดเพิ่มใน T7.1 (op ที่ประกาศ tool.skill = "account_ledger") · ตรวจตรงทะเบียนใน assertSkillRegistryComplete ◂
+    id: "account_ledger",
+    label: "บัญชี: สมุดรายวัน ผังบัญชี ปิดงวด สินทรัพย์ ภาษีหัก ณ ที่จ่าย",
+    summary:
+      "Accounting ledger: journal entries (read, reverse, flag), chart of accounts and automatic posting accounts, period list and close checklist, VAT filed months, fixed assets, withholding tax certificates and PND filing marks, report e-mails, e-Tax settings.",
+    tools: [
+      "account_get_journal", "account_reverse_journal", "account_flag_journal", "account_create_ledger_account", "account_update_ledger_account",
+      "account_set_ledger_account_active", "account_mappings", "account_doc_type_accounts", "account_set_mapping", "account_set_doc_type_account",
+      "account_list_periods", "account_period_checklist", "account_filed_differences", "account_unfile_vat", "account_get_asset",
+      "account_depreciation_preview", "account_register_asset", "account_dispose_asset", "account_get_wht_cert", "account_wht_credits",
+      "account_wht_filings", "account_issue_wht_cert", "account_wht_mark_filed", "account_wht_unmark_filed", "account_email_report",
+      "account_etax_settings",
+    ],
+    systems: ["ACCOUNT"],
+  },
+  {
+    // ACC T7.1 ▸ หมวดย่อยของบัญชี — เครื่องมือที่เปิดเพิ่มใน T7.1 (op ที่ประกาศ tool.skill = "account_settings") · ตรวจตรงทะเบียนใน assertSkillRegistryComplete ◂
+    id: "account_settings",
+    label: "บัญชี: ตั้งค่าสมุดบัญชี",
+    summary:
+      "Accounting settings: business details of the books, document numbering and notes, tags, accounting policy, connections to other systems, settings history.",
+    tools: [
+      "account_policy", "account_document_settings", "account_connections", "account_settings_audit", "account_update_business_settings",
+      "account_update_document_settings", "account_set_next_doc_no", "account_create_tag", "account_update_policy", "account_connect_system",
+      "account_update_connection", "account_disconnect_system",
     ],
     systems: ["ACCOUNT"],
   },
@@ -445,12 +511,18 @@ export function assertSkillRegistryComplete(): void {
 
   // สกิลบัญชี generate มาจากทะเบียน op — รายชื่อในไฟล์นี้ต้องตรงกับทะเบียน "ไม่ขาดไม่เกิน"
   // (ใส่ tool ให้ op แล้วลืมเติมชื่อที่นี่ = ผู้ช่วยเรียกไม่ได้และเงียบสนิท — บทเรียนเดียวกับ F10)
-  const declared = new Set(SKILLS.find((s) => s.id === "account")?.tools ?? []);
+  // ACC T7.1 ▸ บัญชีแบ่งเป็นสกิลหลัก `account` + หมวดย่อย `account_*` — แต่ละ tool ต้องอยู่ในสกิลที่ op ประกาศ (`tool.skill` · ไม่ระบุ = account) ◂
+  const accountSkills = SKILLS.filter((s) => s.id === "account" || s.id.startsWith("account_"));
+  const declared = new Set(accountSkills.flatMap((s) => s.tools));
   const fromRegistry = accountToolNames();
   const missing = fromRegistry.filter((n) => !declared.has(n));
   const extra = [...declared].filter((n) => !fromRegistry.includes(n));
-  if (missing.length > 0) problems.push(`สกิล account ขาด tool ของทะเบียน: ${missing.join(", ")}`);
-  if (extra.length > 0) problems.push(`สกิล account มี tool ที่ทะเบียนไม่มีแล้ว: ${extra.join(", ")}`);
+  if (missing.length > 0) problems.push(`สกิลบัญชี (account/account_*) ขาด tool ของทะเบียน: ${missing.join(", ")}`);
+  if (extra.length > 0) problems.push(`สกิลบัญชี (account/account_*) มี tool ที่ทะเบียนไม่มีแล้ว: ${extra.join(", ")}`);
+  for (const [name, skillId] of accountToolSkillMap()) {
+    const owner = accountSkills.find((s) => s.tools.includes(name));
+    if (owner && owner.id !== skillId) problems.push(`${name}: op ประกาศสกิล ${skillId} แต่ลงทะเบียนไว้ที่ ${owner.id}`);
+  }
 
   // สกิลบอร์ดงาน (K1.15) — เงื่อนไขเดียวกับบัญชี: รายชื่อในไฟล์นี้ต้องตรงกับทะเบียน op "ไม่ขาดไม่เกิน"
   const declaredKanban = new Set(SKILLS.find((s) => s.id === "tasks")?.tools ?? []);

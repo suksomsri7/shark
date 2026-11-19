@@ -292,6 +292,7 @@ const journalApprove = defineOp({
 
 const journalReverse = defineOp({
   id: "journal.reverse",
+  tool: { name: "account_reverse_journal", skill: "account_ledger", hint: "Use to cancel a posted journal entry with a reversing entry. Proposed for a two-step confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/journal/{id}/reverse",
   kind: "danger",
@@ -315,6 +316,7 @@ const journalReverse = defineOp({
 
 const journalFlag = defineOp({
   id: "journal.flag",
+  tool: { name: "account_flag_journal", skill: "account_ledger", hint: "Use to mark a journal entry for the bookkeeper to review. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/journal/{id}/flag",
   kind: "write",
@@ -375,6 +377,7 @@ const chartCreateInput = z
 
 const chartCreate = defineOp({
   id: "chart.create",
+  tool: { name: "account_create_ledger_account", skill: "account_ledger", hint: "Use to add an account to the chart of accounts. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/chart",
   kind: "write",
@@ -415,6 +418,7 @@ const chartUpdateInput = z
 
 const chartUpdate = defineOp({
   id: "chart.update",
+  tool: { name: "account_update_ledger_account", skill: "account_ledger", hint: "Use to rename or regroup an account in the chart of accounts. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "PATCH",
   path: "/chart/{id}",
   kind: "write",
@@ -448,6 +452,7 @@ const chartUpdate = defineOp({
 
 const chartSetActive = defineOp({
   id: "chart.set-active",
+  tool: { name: "account_set_ledger_account_active", skill: "account_ledger", hint: "Use to stop or restart using an account of the chart of accounts. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/chart/{id}/active",
   kind: "write",
@@ -475,6 +480,7 @@ const chartSetActive = defineOp({
 
 const mappingsSet = defineOp({
   id: "mappings.set",
+  tool: { name: "account_set_mapping", skill: "account_ledger", hint: "Use to change which ledger account an automatic posting uses. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "PUT",
   path: "/mappings/{key}",
   kind: "write",
@@ -500,6 +506,7 @@ const mappingsSet = defineOp({
 
 const docTypeAccountsSet = defineOp({
   id: "doc-type-accounts.set",
+  tool: { name: "account_set_doc_type_account", skill: "account_ledger", hint: "Use to change the default account of a document type. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "PUT",
   path: "/doc-type-accounts/{docType}",
   kind: "write",
@@ -676,6 +683,7 @@ const periodsVatCreditCarry = defineOp({
 
 const periodsVatUnfiled = defineOp({
   id: "periods.vat-unfiled",
+  tool: { name: "account_unfile_vat", skill: "account_ledger", hint: "Use only when a VAT return was marked filed by mistake. Proposed for a two-step confirmation." }, // ACC T7.1 ◂
   method: "DELETE",
   path: "/periods/{key}/vat-filed",
   kind: "danger",
@@ -731,6 +739,7 @@ const assetsRegisterInput = z
 
 const assetsRegister = defineOp({
   id: "assets.register",
+  tool: { name: "account_register_asset", skill: "account_ledger", hint: "Use to add a fixed asset that was bought earlier or outside a purchase document. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/assets",
   kind: "write",
@@ -854,6 +863,7 @@ const assetsDisposeInput = z
 
 const assetsDispose = defineOp({
   id: "assets.dispose",
+  tool: { name: "account_dispose_asset", skill: "account_ledger", hint: "Use when a fixed asset is sold or written off. Proposed for a two-step confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/assets/{id}/dispose",
   kind: "danger",

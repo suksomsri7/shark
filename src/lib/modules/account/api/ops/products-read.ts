@@ -124,6 +124,7 @@ const productsList = defineOp({
 
 const productsGet = defineOp({
   id: "products.get",
+  tool: { name: "account_get_product", skill: "account_records", hint: "Use for the full record of one product or service." }, // ACC T7.1 ◂
   method: "GET",
   path: "/products/{id}",
   kind: "read",
@@ -151,6 +152,7 @@ const movementsInput = z.object({ take: z.coerce.number().int().min(1).max(500).
 
 const productsMovements = defineOp({
   id: "products.movements",
+  tool: { name: "account_product_movements", skill: "account_records", hint: "Use for the stock in and out history of one product." }, // ACC T7.1 ◂
   method: "GET",
   path: "/products/{id}/movements",
   kind: "read",
@@ -167,6 +169,7 @@ const productsMovements = defineOp({
 
 const productsBundle = defineOp({
   id: "products.bundle",
+  tool: { name: "account_product_bundle", skill: "account_records", hint: "Use to see what a bundle product is made of." }, // ACC T7.1 ◂
   method: "GET",
   path: "/products/{id}/bundle",
   kind: "read",
@@ -183,6 +186,7 @@ const productsBundle = defineOp({
 
 const productsOpeningLots = defineOp({
   id: "products.opening-lots",
+  tool: { name: "account_opening_stock", skill: "account_records", hint: "Use to see the opening stock lots of one product." }, // ACC T7.1 ◂
   method: "GET",
   path: "/products/{id}/opening-lots",
   kind: "read",
