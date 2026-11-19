@@ -54,7 +54,7 @@ export default async function MonthClosePage({ params, searchParams }: { params:
               </option>
             ))}
           </select>
-          <button type="submit" className="btn btn-sm h-9">
+          <button type="submit" className="btn btn-sm h-9 whitespace-nowrap">
             ดูงวด
           </button>
         </form>

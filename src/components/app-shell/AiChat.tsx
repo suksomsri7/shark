@@ -447,6 +447,7 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
       {/* ACC T7.6 ▸ หัวชุดข้อเสนอ: รายการทั้งหมด + ปุ่มยืนยันทั้งชุด (ยืนยันทีละใบที่การ์ดของใบนั้น) ◂ */}
       {[...new Map(proposals.filter((p) => p.fence?.batch).map((p) => [p.fence!.batch!.id, p.fence!.batch!])).values()].map((b) => {
         const items = proposals.filter((p) => p.fence?.batch?.id === b.id);
+        if (items.length < 2) return null; // ชุดใบเดียว = การ์ดของใบนั้นพอ (ไม่ต้องมีปุ่มทั้งชุดซ้ำ)
         const irr = items.some((p) => p.risk === "DESTRUCTIVE");
         const key = `batch:${b.id}`;
         const armed = armedId === key;

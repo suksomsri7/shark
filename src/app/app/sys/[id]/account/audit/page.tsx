@@ -110,7 +110,7 @@ export default async function AuditPage({ params, searchParams }: { params: Prom
       )}
 
       <nav className="flex flex-wrap gap-2 text-sm" data-testid="audit-filter">
-        {AUDIT_SEVERITIES.map((s) => (
+        {[...AUDIT_SEVERITIES].reverse().map((s) => (
           <Link key={s} href={`${path}?${new URLSearchParams({ ...(s !== "LOW" ? { sev: s } : {}), ...(showDismissed ? { dismissed: "1" } : {}) }).toString()}`} className={`btn btn-sm ${sev === s ? "btn-primary" : "btn-ghost"}`} data-testid={`audit-sev-${s}`}>
             {s === "LOW" ? "ทุกระดับ" : s === "MEDIUM" ? "ควรแก้ขึ้นไป" : "สำคัญมากเท่านั้น"}
           </Link>

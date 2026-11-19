@@ -184,12 +184,12 @@ export async function monthCloseStatus(ctx: { tenantId: string; systemId: string
   // 10) ปิดงวด (คนกดยืนยันเท่านั้น · สองชั้น)
   {
     const blocking = checklist.items.filter((i) => i.blocking && i.state !== "PASS");
-    const open = steps.filter((s) => s.state === "NEEDS_ACTION").map((s) => s.key);
+    const open = steps.filter((s) => s.state === "NEEDS_ACTION").map((s) => s.titleTh);
     if (closed) steps.push(step("PERIOD_LOCK", 10, "ปิดงวด", "DONE", "งวดนี้ปิดแล้ว"));
     else if (blocking.length > 0) steps.push(step("PERIOD_LOCK", 10, "ปิดงวด", "BLOCKED", `ปิดไม่ได้จนกว่า: ${blocking.map((i) => `${i.label} (${i.detail})`).join(" · ")}`, { blockedBy: ["ADJUSTMENTS"] }));
     else
       steps.push(
-        step("PERIOD_LOCK", 10, "ปิดงวด", "NEEDS_ACTION", open.length ? `ปิดได้ — แต่ยังมีขั้นที่ควรทำก่อน: ${open.join(", ")} (ข้อเสนอในชุดเรียงให้ทำก่อนปิด)` : "ทุกขั้นเรียบร้อย — ปิดงวดได้", {
+        step("PERIOD_LOCK", 10, "ปิดงวด", "NEEDS_ACTION", open.length ? `ปิดได้ — แต่ยังมีขั้นที่ควรทำก่อน: ${open.join(" · ")} (ข้อเสนอในชุดเรียงให้ทำก่อนปิด)` : "ทุกขั้นเรียบร้อย — ปิดงวดได้", {
           proposals: [{ tool: "account_close_period", args: { periodKey }, title: `ปิดงวด ${periodKey}` }],
           href: base ? `${base}/periods?p=${periodKey}` : null,
         }),

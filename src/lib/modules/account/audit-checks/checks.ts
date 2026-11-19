@@ -32,7 +32,9 @@ const prevYm = (ym: string) => {
   return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`;
 };
 const baht = (s: number) => `${(s / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} บาท`;
-const docLabel = (d: { docType: string; docNo: string | null }) => `${docTypeLabel(d.docType as Parameters<typeof docTypeLabel>[0])} ${d.docNo ?? "(ร่าง)"}`;
+const EXTRA_TYPE_TH: Record<string, string> = { GOODS_ISSUE: "ใบเบิกสินค้า", GOODS_RECEIPT: "ใบรับสินค้า", WHT_CERT: "หนังสือรับรอง 50 ทวิ" };
+const typeTh = (t: string) => EXTRA_TYPE_TH[t] ?? docTypeLabel(t as Parameters<typeof docTypeLabel>[0]);
+const docLabel = (d: { docType: string; docNo: string | null }) => `${typeTh(d.docType)} ${d.docNo ?? "(ร่าง)"}`;
 const db = (ctx: AuditCtx) => tenantDb({ tenantId: ctx.tenantId, systemId: ctx.systemId });
 
 const EXPENSE_TYPES = ["EXPENSE", "PURCHASE", "ASSET_PURCHASE"] as const;
@@ -232,7 +234,7 @@ export const AUDIT_CHECKS: AuditCheck[] = [
         for (const t of types) {
           const gaps = await docNoGaps(ctx.systemId, t.docType, at);
           if (!gaps.length) continue;
-          out.push({ key: `${t.docType}:${ym}`, titleTh: `${docTypeLabel(t.docType)} เดือน ${ym} เลขขาดช่วง ${gaps.length} เลข`, detailTh: `ลำดับที่หายไป: ${gaps.slice(0, 20).join(", ")}${gaps.length > 20 ? " …" : ""} — ตรวจว่ามีเอกสารที่ถูกลบหรือออกนอกระบบหรือไม่`, ref: { kind: "book", id: ctx.systemId, label: `${docTypeLabel(t.docType)} ${ym}` }, amountSatang: null, fix: null });
+          out.push({ key: `${t.docType}:${ym}`, titleTh: `${typeTh(t.docType)} เดือน ${ym} เลขขาดช่วง ${gaps.length} เลข`, detailTh: `ลำดับที่หายไป: ${gaps.slice(0, 20).join(", ")}${gaps.length > 20 ? " …" : ""} — ตรวจว่ามีเอกสารที่ถูกลบหรือออกนอกระบบหรือไม่`, ref: { kind: "book", id: ctx.systemId, label: `${typeTh(t.docType)} ${ym}` }, amountSatang: null, fix: null });
         }
         if (out.length >= o.limit) break;
       }
