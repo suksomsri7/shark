@@ -1,6 +1,6 @@
 // HR VIS-5d ▸ settings page + law page frame (mockup 08): left menu · main column · connections mini card — server components, read-only ◂
 //   no action / form here · the law menu item is built by each page (its testid literal stays in page.tsx — older suites read it there)
-//   ≥1536: 250 px menu | content | 380 px right card (mockup 08) · 1024–1535: menu + right card | content · <1024: menu = one scrolling row above the content
+//   frame width decides (container query): ≥90rem three columns (mockup 08) · 40–90rem menu + right card | content · <40rem menu = one scrolling row above the content
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { getTranslations } from "next-intl/server";
@@ -13,7 +13,7 @@ type NavKey = SettingsTab | "law" | "staff";
 
 /** menu item class (≥ 44 px · current = bold + left bar like mockup .acc-i) */
 export const setNavCls = (on: boolean) =>
-  `inline-flex min-h-11 shrink-0 items-center gap-2.5 whitespace-nowrap rounded-lg px-3 text-sm lg:rounded-l-none lg:rounded-r-[10px] lg:border-l-2 ${
+  `inline-flex min-h-11 shrink-0 items-center gap-2.5 whitespace-nowrap rounded-lg px-3 text-sm @min-[40rem]:rounded-l-none @min-[40rem]:rounded-r-[10px] @min-[40rem]:border-l-2 ${
     on ? "border-[color:var(--color-ink)] bg-[color:var(--color-surface)] font-semibold text-[color:var(--color-ink)]" : `border-transparent ${muted} hover:text-[color:var(--color-ink)]`
   }`;
 
@@ -50,9 +50,9 @@ export async function SettingsNav({ systemId, current, tabs, owner, lawItem }: {
       </li>
     ) : null;
   return (
-    <nav aria-label={t("navLabel")} data-testid="hr-set-nav" className="flex min-w-0 flex-col gap-3 lg:rounded-2xl lg:border lg:border-[color:var(--color-line)] lg:bg-[color:var(--color-surface-2)] lg:px-3 lg:py-5">
-      <p className={`hidden px-3 text-[13px] font-semibold lg:block ${muted}`}>{t("heading")}</p>
-      <ul data-scroll="x" className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 lg:mx-0 lg:flex-col lg:overflow-visible lg:px-0 lg:pb-0">
+    <nav aria-label={t("navLabel")} data-testid="hr-set-nav" className="flex min-w-0 flex-col gap-3 @min-[40rem]:rounded-2xl @min-[40rem]:border @min-[40rem]:border-[color:var(--color-line)] @min-[40rem]:bg-[color:var(--color-surface-2)] @min-[40rem]:px-3 @min-[40rem]:py-5">
+      <p className={`hidden px-3 text-[13px] font-semibold @min-[40rem]:block ${muted}`}>{t("heading")}</p>
+      <ul data-scroll="x" className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 @min-[40rem]:mx-0 @min-[40rem]:flex-col @min-[40rem]:overflow-visible @min-[40rem]:px-0 @min-[40rem]:pb-0">
         {item("shifts")}
         {item("leave")}
         {item("holidays")}
@@ -70,22 +70,25 @@ export async function SettingsNav({ systemId, current, tabs, owner, lawItem }: {
         {item("connect")}
         {item("life")}
       </ul>
-      <p className={`hidden border-t border-[color:var(--color-line)] px-3 pt-3 text-xs leading-relaxed lg:block ${muted}`}>{t("footnote")}</p>
+      <p className={`hidden border-t border-[color:var(--color-line)] px-3 pt-3 text-xs leading-relaxed @min-[40rem]:block ${muted}`}>{t("footnote")}</p>
     </nav>
   );
 }
 
-/** page frame below the HR tabs: menu | main | right card ·
- *  ≥1536: three columns as mockup 08 · 1024–1535: the right card sits under the menu (the app keeps its own ~290 px sidebar, so a third column would squeeze the forms) · <1024: one column */
+// page frame below the HR tabs: menu | main | right card — ตัดสินจากความกว้างของกรอบตั้งค่าเอง (container query) ไม่ใช่ความกว้างจอ
+// กรอบ ≥ 90rem (เนื้อหายังได้ ≥ 48rem): 3 คอลัมน์ตามภาพ 08 · 40–90rem: เมนู + การ์ดเชื่อมต่อซ้อนในคอลัมน์ซ้าย | เนื้อหา · < 40rem: คอลัมน์เดียว
+// หมายเหตุ: หน้าครอบด้วย max-w-7xl (80rem) → วันนี้ 3 คอลัมน์ไม่เกิดจนกว่าจะขยายกรอบ
 export function SettingsFrame({ nav, aside, children }: { nav: ReactNode; aside: ReactNode; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[220px_minmax(0,1fr)] xl:grid-cols-[240px_minmax(0,1fr)] xl:gap-6 2xl:grid-cols-[250px_minmax(0,1fr)_380px]">
-      {/* คอลัมน์ซ้าย (1024–1535): เมนู + การ์ดเชื่อมต่อซ้อนกันชิดบน · <1024 และ ≥1536 กล่องนี้ "หายไป" (contents) ให้ลูกเป็นช่องของ grid เอง */}
-      <div className="contents lg:col-start-1 lg:row-start-1 lg:flex lg:min-w-0 lg:flex-col lg:gap-5 2xl:contents">
-        <div className="min-w-0 2xl:col-start-1 2xl:row-start-1">{nav}</div>
-        <div className="order-last min-w-0 lg:order-none 2xl:col-start-3 2xl:row-start-1">{aside}</div>
+    <div className="@container">
+      <div className="grid grid-cols-1 items-start gap-5 @min-[40rem]:grid-cols-[220px_minmax(0,1fr)] @min-[56rem]:grid-cols-[240px_minmax(0,1fr)] @min-[56rem]:gap-6 @min-[90rem]:grid-cols-[250px_minmax(0,1fr)_380px]">
+        {/* คอลัมน์ซ้าย (กรอบ 40–90rem): เมนู + การ์ดเชื่อมต่อซ้อนกันชิดบน · < 40rem และ ≥ 90rem กล่องนี้ "หายไป" (contents) ให้ลูกเป็นช่องของ grid เอง */}
+        <div className="contents @min-[40rem]:col-start-1 @min-[40rem]:row-start-1 @min-[40rem]:flex @min-[40rem]:min-w-0 @min-[40rem]:flex-col @min-[40rem]:gap-5 @min-[90rem]:contents">
+          <div className="min-w-0 @min-[90rem]:col-start-1 @min-[90rem]:row-start-1">{nav}</div>
+          <div className="order-last min-w-0 @min-[40rem]:order-none @min-[90rem]:col-start-3 @min-[90rem]:row-start-1">{aside}</div>
+        </div>
+        <div className="flex min-w-0 flex-col gap-5 @min-[40rem]:col-start-2 @min-[40rem]:row-start-1">{children}</div>
       </div>
-      <div className="flex min-w-0 flex-col gap-5 lg:col-start-2 lg:row-start-1">{children}</div>
     </div>
   );
 }

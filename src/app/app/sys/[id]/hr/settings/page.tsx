@@ -484,19 +484,21 @@ export default async function HrSettingsPage({ params, searchParams }: { params:
         }
       >{/* HR VIS-5d ◂ */}
         {/* HR H2.8 ▸ ชุดวันหยุดราชการ (ผู้ดูแลทุกสาขา · เฉพาะวันที่ตายตัว 15 วัน — Q14) + บรรทัดบอกว่าวันตามจันทรคติ/ชดเชยต้องเพิ่มเอง */}
-        <div className="flex flex-col gap-3 border-b border-[color:var(--color-line)] px-5 py-3 sm:flex-row sm:flex-wrap sm:items-center">{/* HR VIS-5d ▸ 390: ปุ่มเต็มกว้าง หมายเหตุอยู่ใต้ปุ่ม ◂ */}
+        <div className="@container border-b border-[color:var(--color-line)] px-5 py-3">{/* HR VIS-5d ▸ การ์ดแคบ (< 40rem · 390 · 1024): ปุ่มเต็มกว้าง หมายเหตุอยู่ใต้ปุ่ม · การ์ดกว้าง: วางแถวเดียว ◂ */}
+        <div className="flex flex-col gap-3 @min-[40rem]:flex-row @min-[40rem]:items-center">{/* HR VIS-5d ◂ */}
         {all && (
           <form action={onApplyPreset} className="flex flex-wrap items-end gap-2" data-testid="hr-holiday-preset-form">
             <input type="hidden" name="systemId" value={id} />
             <input type="hidden" name="year" value={year} />
-            <button type="submit" className={`${ghost} w-full sm:w-auto`} data-testid="hr-holiday-preset">{/* HR VIS-5d ▸ secondary button (the add button is the primary one) · เต็มกว้างบนจอแคบ ◂ */}
+            <button type="submit" className={`${ghost} w-full @min-[40rem]:w-auto`} data-testid="hr-holiday-preset">{/* HR VIS-5d ▸ secondary button (the add button is the primary one) · เต็มกว้างบนจอแคบ ◂ */}
               {t("holidays.presetApply", { year: year + 543 })}
             </button>
           </form>
         )}
-        <p role="note" className={`min-w-0 flex-1 text-xs ${muted}`} data-testid="hr-holiday-preset-note">{/* HR VIS-5d ◂ */}
+        <p role="note" className={`min-w-0 text-xs @min-[40rem]:flex-1 ${muted}`} data-testid="hr-holiday-preset-note">{/* HR VIS-5d ◂ */}
           {t("holidays.presetNote")}
         </p>
+        </div>{/* HR VIS-5d ◂ */}
         </div>{/* HR VIS-5d ◂ */}
         {/* ◂ HR H2.8 */}
         {holidays.length === 0 ? (

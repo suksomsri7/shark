@@ -216,7 +216,7 @@ export async function LawTableView({ view }: { view: LawView }) {
             <p className={`px-5 py-4 text-sm ${muted}`}>{t("empty")}</p>
           ) : (
             <>{/* HR VIS-5d ◂ */}
-              <div className="hidden overflow-x-auto @3xl:block">
+              <div className="hidden overflow-x-auto @min-[44rem]:block">
                 <table className="w-full text-sm">
                   <thead>
                     <tr>
@@ -251,7 +251,7 @@ export async function LawTableView({ view }: { view: LawView }) {
                   </tbody>
                 </table>
               </div>
-              <ul className="flex flex-col @3xl:hidden">{/* HR VIS-5d ▸ การ์ดแคบ (จอ 390 · คอลัมน์เนื้อหาที่ 1024–1280) = การ์ดต่อวันมีผล · ตาราง 7 คอลัมน์เมื่อการ์ดกว้าง ≥ 48rem ◂ */}
+              <ul className="flex flex-col @min-[44rem]:hidden">{/* HR VIS-5d ▸ การ์ดแคบ (< 44rem) = การ์ดต่อวันมีผล · ตาราง 7 คอลัมน์เมื่อการ์ดกว้าง ≥ 44rem (ทั้ง 7 คอลัมน์อยู่ในการ์ด ไม่เลื่อนข้าง) ◂ */}
                 {sso.rows.map((r) => {
                   const c = ssoCells(r.values);
                   return (
