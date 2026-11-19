@@ -155,7 +155,8 @@ export async function loadPrintView(tenantId: string, systemId: string, docId: s
     issueDateText: fmtDate(doc.issueDate),
     dueDateText: po.show.dueDate && doc.dueDate && !isAdjust ? dueText : null,
     validUntilText: po.show.dueDate && doc.validUntil ? fmtDate(doc.validUntil) : null,
-    reference: po.show.reference ? (doc.reference ?? null) : null,
+    // ACC T6.11 ▸ ใบรับสินค้าอ้างเลขที่ใบสั่งซื้อ ◂
+    reference: (doc.docType as string) === "GOODS_RECEIPT" && doc.sourceDocId ? ((await tenantDb({ tenantId, systemId }).accountDocument.findFirst({ where: { id: doc.sourceDocId }, select: { docNo: true } }))?.docNo ?? null) : po.show.reference ? (doc.reference ?? null) : null,
     seller,
     // ACCOUNT-FIX A6 — ชื่ออังกฤษ · อีเมล · เว็บไซต์ จากข้อมูลกิจการ (ค่าปัจจุบัน แบบเดียวกับโลโก้/ตราประทับ) ขึ้นหัวเอกสาร
     // ACC T6.6 ▸ ชื่ออังกฤษของใบที่ออกแล้ว = ที่ตรึงไว้ (ใบตรึงก่อน T6.6 = ไม่มี) ◂

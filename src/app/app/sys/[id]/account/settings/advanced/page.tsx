@@ -23,7 +23,7 @@ import * as A from "@/lib/modules/account/t6-actions";
 export const dynamic = "force-dynamic";
 
 const PRINT_TYPES = ["QUOTATION", "INVOICE", "RECEIPT", "TAX_INVOICE", "DEPOSIT_RECEIPT", "CREDIT_NOTE", "DEBIT_NOTE", "BILLING_NOTE", "PURCHASE_ORDER", "GOODS_RECEIPT", "PURCHASE", "EXPENSE"] as const;
-const input = "rounded border px-2 py-1 text-sm";
+const input = "max-w-full rounded border px-2 py-1 text-sm";
 const btn = "rounded border px-3 py-1 text-sm font-medium";
 const labelOf = (t: string) => (DOC_LABEL as Record<string, string>)[t] ?? (EXP_DOC_LABEL as Record<string, string>)[t] ?? t;
 

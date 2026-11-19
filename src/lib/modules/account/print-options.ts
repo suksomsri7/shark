@@ -107,9 +107,15 @@ export function printLabels(language: PrintLanguage): PrintLabels {
 export const PURCHASE_SIDE_DOC_TYPES: ReadonlySet<AccountDocType> = new Set<AccountDocType>([
   "PURCHASE_ORDER", "PURCHASE", "PURCHASE_TAX_INVOICE", "EXPENSE", "DEPOSIT_PAYMENT",
   "CREDIT_NOTE_RECEIVED", "DEBIT_NOTE_RECEIVED", "ASSET_PURCHASE_ORDER", "ASSET_PURCHASE", "COMBINED_PAYMENT",
+  "GOODS_RECEIPT", // ACC T6.11 ◂
 ]);
 export function partyLabelsFor(base: PrintLabels, docType: AccountDocType, language: PrintLanguage): PrintLabels {
   if (!PURCHASE_SIDE_DOC_TYPES.has(docType)) return base;
+  // ACC T6.11 ▸ ใบรับสินค้า: ผู้ขาย · ผู้รับสินค้า / ผู้ตรวจรับ (ไม่ใช่การจ่ายเงิน) ◂
+  if ((docType as string) === "GOODS_RECEIPT")
+    return language === "EN"
+      ? { ...base, buyer: "Vendor", buyerTax: "Vendor", signature: "Received by", buyerSignature: "Inspected by" }
+      : { ...base, buyer: "ผู้ขาย", buyerTax: "ผู้ขาย", signature: "ผู้รับสินค้า", buyerSignature: "ผู้ตรวจรับ" };
   return language === "EN"
     ? { ...base, buyer: "Vendor / Payee", buyerTax: "Vendor / Payee", signature: "Paid by / Authorised signature", buyerSignature: "Vendor / Payee" }
     : { ...base, buyer: "ผู้ขาย / ผู้รับเงิน", buyerTax: "ผู้ขาย / ผู้รับเงิน", signature: "ผู้จ่ายเงิน / ผู้มีอำนาจลงนาม", buyerSignature: "ผู้ขาย / ผู้รับเงิน" };

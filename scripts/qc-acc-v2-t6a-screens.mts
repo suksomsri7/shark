@@ -323,7 +323,8 @@ try {
   chk("S4.4", "ปุ่มยกเลิกใบรับสินค้า: ยกเลิก + ตัดของออก (คลังกลับเป็น 2)", /ยกเลิกใบรับสินค้าแล้ว/.test(await bodyText(D)) && (await prisma.invItem.findUnique({ where: { id: item.id } })).onHand === 2, "voided", (await bodyText(D)).slice(0, 200));
   await go(D, `${base}/goods-receipt`);
   await shot(D, "d-gr-list");
-  chk("S4.5", "หน้ารายการใบรับสินค้าเปิดได้และมีเอกสาร", /GR/.test(await bodyText(D)), "list", (await bodyText(D)).slice(0, 200));
+  const lt = await bodyText(D);
+  chk("S4.5", "หน้ารายการใบรับสินค้า: มีเอกสาร · ไม่มีปุ่มสร้างเปล่า · นำเข้าปิด (สร้างจากใบสั่งซื้อเท่านั้น)", /GR-/.test(lt) && !/สร้างใบรับสินค้า/.test(lt) && !(await has(D, 'a[href$="/goods-receipt/new"]')) && !(await has(D, 'a[href*="/import/documents"]')), "list", lt.slice(0, 300));
 
   // ═══ S5 รายงาน ═══
   await go(D, `${base}/reports/dimensions`);

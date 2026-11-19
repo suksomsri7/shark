@@ -27,7 +27,7 @@ function Box({ title, testId, children }: { title: string; testId: string; child
   );
 }
 
-const input = "rounded border px-2 py-1 text-sm";
+const input = "max-w-full rounded border px-2 py-1 text-sm";
 const btn = "rounded border px-3 py-1 text-sm font-medium";
 
 export async function T6DocPanel({ tenantId, systemId, docId, backPath }: { tenantId: string; systemId: string; docId: string; backPath: string }) {
