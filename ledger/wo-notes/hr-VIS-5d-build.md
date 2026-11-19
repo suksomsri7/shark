@@ -148,3 +148,124 @@ Nobody gains or loses access: same page gates (`canManageHrSettings`), same card
 
 ## 9. Temp data left
 None in the DB (residue checks above). Files outside the tree: `/tmp/v5d-b/*` (logs, build/serve/press/suite scripts), `/root/qc/hr-vis5d-r2/` (evidence). Server stopped.
+
+## Round 2 (fix round 1) — visual review r1 `ledger/wo-notes/hr-VIS-5d-visual-r1.md` (shark-hr-merge) · controller ruling
+Commits: 8cf64d51b (F1–F4, N1, N2, N6) · 9cee5bda8 (F1 follow-up: status chip one line → en 1440 height/fold back in limit). Evidence `/root/qc/hr-vis5d-r3/` (r2 untouched).
+Builds: settings states walked on the 8cf64d51b build; law states (15-law, cov-15-law), width shots, extra shots and presses on the 9cee5bda8 build (9cee5bda8 changes `law-ui.tsx` only = law page only).
+
+| finding | fix | commit | picture |
+|---|---|---|---|
+| F1 law en 1440 SSO table out of card | header cells + "System default…" cell wrap (`thW`/`tdW` = same classes with `whitespace-normal`), real dates `whitespace-nowrap` span, status chip one line; no `min-w-[`. Table form only when the card is ≥48rem (= 1440 here); 1024/1280/1366/1536/390 use the per-date cards. Walker: no `div.hidden.overflow-x-auto` scroller left (r2 had `997>838`); 1440 en height 1773 ≤ 1800, FOLD green | 8cf64d51b + 9cee5bda8 | `15-law/owner-1440x900-en.png` · `15-law/manager-branch-1440x900-en.png` · th: `15-law/owner-1440x900-th.png` |
+| F2 holidays 390 preset | strip = column below `sm` (button `w-full`, note under it), row from `sm` | 8cf64d51b | `14v-settings-holidays/owner-390x844-th.png` · `…-en.png` |
+| F3 engine card | form = flex-wrap: select its own width (whole option readable), two cap fields `w-52` (labels ≤ 2 lines), button nowrap; the 3 status lines merged into one paragraph (keeps pay 1440 ≤ 2400) | 8cf64d51b | `14v-settings-pay/owner-1440x900-th.png` · `14v-settings-pay/owner-1024x768-en.png` |
+| F4 rules 1024 en save button | clock-policy form = flex-wrap, fields `basis-56`, button `whitespace-nowrap` (full width < sm) | 8cf64d51b | `14v-settings-rules/owner-1024x768-en.png` |
+| N1 tax table 390 | tax headers wrap, band cell may wrap at " – "; walker: no table scroller at 390 (r2 `368>356`) | 8cf64d51b | `15-law/owner-390x844-en.png` · `…-th.png` |
+| N2 life 1024 template titles | `TemplateRowsEditor` = `@container`: < 32rem the title takes the full row, days + "Due (days)" + buttons below; ≥ 32rem one row as before | 8cf64d51b | `14v-settings-life/owner-1024x768-en.png` |
+| N6 MB "เพิ่มประเภทลาตามกฎหมาย" | verified refusal: `addLeavePresetAction` → `assertCan hr.employee.create` + `addLeavePreset` → `createLeavePolicy(unitId: null)` → `targetUnitRefusal` (whole-shop type needs all branches) ⇒ MB is refused. Fold kept (W2 id set), summary for `!canAdd` = new `hr.setview.lawPresetsView` "ประเภทลาตามกฎหมาย (ดูอย่างเดียว)" + reason line `hr-set-readonly-law-presets` (`hr.setview.lawPresetsRo`, inventory row VIS-5d); no add form for MB (unchanged) | 8cf64d51b | `14v-settings-leave/manager-branch-1440x900-th.png` (summary) · `extra/leave-presets-open-manager-branch-1440-{th,en}.png` (open: reason line, 0 forms) |
+| R1 draft wording | ruled KEEP "ร่าง · รอนักบัญชียืนยัน" — no change | — | — |
+| N3 N4 N5 + deferral list | VIS-5e — not touched | — | — |
+
+### Walker r3 (153 cells = 150 + cov-15-law M/K/PS)
+| state | cells | FAIL kinds |
+|---|---|---|
+| 14-settings · 14v leave · rules · pay · connect · life | 18 each | EN-THAI 9 each (HR tab strip, base) |
+| 14v-settings-holidays | 18 | EN-THAI 9 · PAGE-CRASH 4 (walker-blocked POST on `hr-holiday-preset`; ORACLE-EDIT request 1 stands) |
+| 15-law | 12 | EN-THAI 6 |
+| cov-15-law (M 200 · K 404 · PS 404) | 3 | — |
+| x7-todo-h4.8-apikeys | 12 | EN-THAI 6 |
+PAGE-HEIGHT 0 · FOLD 0 · HSCROLL-EL: only declared strips (HR tab strip + 390 settings menu row) · DISABLED-NO-REASON 0 · SEED-DIRTY 0.
+
+### Extra widths (no walker size for these states without a matrix edit → throwaway puppeteer `/tmp/v5d-b/widths.mts`, owner, th + en, 7 tabs + law, full-page) → `/root/qc/hr-vis5d-r3/widths/` (48 PNG + `widths.json`)
+- 1280 / 1366: connections card under the menu · 1536: three columns, card in the right column (as mockup). Law: SSO per-date cards at all three (card < 48rem).
+- Scans per page: page h-scroll none · table cell past its card none · no clipped scroller in `main` (the script's only hits were `span.sr-only`, a false positive of the scan) · pageerror/5xx 0.
+- Heights (th/en): settings 1440-rule is 2400; at 1536 pay = 2697/2737 and life 2357 (content column ~520 px in the 3-column frame); at 1280 pay 2417/2549, 1366 pay 2377/2417. The 2400 limit is set for 1440 only (brief §9c) — noted, not changed.
+- Viewers MK / MKB / MP: not in `walk-hr-matrix.json` (viewers O P PB PS M MB S K N) → not possible without a matrix edit; still oracle-only (W2/G1/G2).
+- Manager on the law page: walker `cov-15-law|M|1440x900|th` (200, no FAIL) + `extra/law-manager-1440-{th,en}.png`.
+
+### Presses (9cee5bda8 build, owner th 1440) → `/root/qc/hr-vis5d-r3/press/`
+Re-ran the whole press script (page.tsx holds all 22 wrappers; engine, leave presets, template editor also touched): 42/44 ✅ first pass; `apikeys-issue` screenshot caught the button still "กำลังทำงาน รอสักครู่" (slow response, timing of the script) and the revoke step found no row yet → re-pressed with a 30 s wait (`press-apikeys-retry.json`, `41b-…`, `42b-…`): issue ✅ (raw key box), revoke ✅ ×2 (the first press's key had also been created), active QCV5dPress keys left 0. pageerror 0 · console error 0 · 5xx 0 · server log "Functions cannot be passed" 0, error lines 0 (pattern counts only).
+After: `seed-hr-walk --down` residue 0, no base change · QCV5dPress shifts/leave/holidays/sets/keys 0 · press/width sessions 0 · server stopped, :3263 free.
+
+### Suites round 2 (lane DB, head 9cee5bda8, QC_FORCE=1 unless noted) · logs `/tmp/v5d-b/suites-r2/`
+Picker on the round's files (`pick-suites.sh <tree> f00745132 HEAD`): `# LEAN · changed: settings/page.tsx TemplateRowsEditor.tsx law-ui.tsx leave-presets-ui.tsx payroll-run-ui.tsx messages en/th · oracles picked: (same 27 as round 1) · skipped: …` + the same 22 module suites.
+```
+vis5d-unforced rc=0 28/28 failed=[]
+vis5d-forced1 rc=0 28/28 failed=[]
+vis5d-forced2 rc=0 28/28 failed=[]
+seed-hr-qc rc=0 34/34 failed=[]
+qc-hr-h0.5 rc=1 67/71 failed=['H0.5-S6.2', 'H0.5-S6.4', 'H0.5-S6.5', 'H0.5-S6.7']
+qc-hr-h2.2 rc=0 60/60 failed=[]
+qc-hr-h2.3 rc=0 79/79 failed=[]
+qc-hr-h2.4 rc=0 68/68 failed=[]
+qc-hr-h2.5 rc=0 79/79 failed=[]
+qc-hr-h2.6 rc=0 56/56 failed=[]
+qc-hr-h2.7 rc=0 94/94 failed=[]
+qc-hr-h2.9 rc=0 58/58 failed=[]
+qc-hr-h2.10 rc=0 57/57 failed=[]
+qc-hr-h2.11 rc=0 70/70 failed=[]
+qc-hr-h3.1 rc=0 58/58 failed=[]
+qc-hr-h3.2 rc=0 64/64 failed=[]
+qc-hr-h3.3 rc=0 51/51 failed=[]
+qc-hr-h3.4 rc=0 85/85 failed=[]
+qc-hr-h3.4-ytd-lib rc=0 -
+qc-hr-h3.5 rc=0 53/53 failed=[]
+qc-hr-h3.6 rc=0 62/62 failed=[]
+qc-hr-h3.7 rc=0 68/68 failed=[]
+qc-hr-h3.8 rc=0 78/78 failed=[]
+qc-hr-h3.9 rc=0 60/60 failed=[]
+qc-hr-h4.2-lib rc=0 -
+qc-hr-h4.3-lib rc=0 -
+qc-hr-h4.4 rc=0 86/86 failed=[]
+qc-hr-h4.5-lib rc=0 -
+qc-hr-h4.6 rc=0 69/69 failed=[]
+qc-hr-h4.8 rc=0 48/48 failed=[]
+qc-hr-hf-sso rc=0 41/41 failed=[]
+qc-hr-attendance rc=0 31/31 failed=[]
+qc-hr rc=0 9/9 failed=[]
+qc-bulk-ops rc=0 13/13 failed=[]
+qc-nav-functions rc=1 -
+qc-hf-hr-privacy rc=0 194/194 failed=[]
+qc-hr-leave-booking rc=0 14/14 failed=[]
+qc-payroll rc=0 19/19 failed=[]
+qc-hr-payadjust rc=0 27/27 failed=[]
+qc-payroll-reverse rc=0 -
+qc-hr-roster rc=0 24/24 failed=[]
+qc-booking-hours-hr rc=0 13/13 failed=[]
+qc-calendar rc=0 9/9 failed=[]
+qc-approval rc=0 16/16 failed=[]
+qc-approval-wiring rc=0 7/7 failed=[]
+qc-approval-edit rc=0 12/12 failed=[]
+qc-crm-c3.3 rc=0 90/90 failed=[]
+qc-crm-c0.3 rc=0 88/88 failed=[]
+qc-ai-proposals rc=0 16/16 failed=[]
+qc-ai-tools rc=0 18/18 failed=[]
+qc-chat-staff-perms rc=0 49/49 failed=[]
+qc-account-cpa rc=0 107/107 failed=[]
+qc-hr-h1.2 rc=0 73/73 failed=[]
+qc-payroll-reverse rc=0 14/14 (PASS line)
+qc-nav-functions rc=1 10/11 — S5 HOTEL + BOOKING accordion only (known "nav S5 main")
+fitness noenv rc=0 :: JSON_SUMMARY {"total":54,"passed":54,"findings":[]}
+fitness env rc=0 :: JSON_SUMMARY {"total":54,"passed":54,"findings":[]}
+fitness-hr noenv rc=0 :: JSON_SUMMARY {"suite":"fitness-hr","total":9,"passed":9,"findings":[]}
+fitness-hr env rc=0 :: JSON_SUMMARY {"suite":"fitness-hr","total":9,"passed":9,"findings":[]}
+qc-hr-h4.2 rc=0 JSON_SUMMARY {"suite":"qc-hr-h4.2","total":57,"passed":57,"failed":[],"findings":[],"skipped":false,"for
+qc-hr-h4.3 rc=0 JSON_SUMMARY {"suite":"qc-hr-h4.3","total":45,"passed":45,"failed":[],"findings":[],"skipped":false,"for
+qc-hr-h4.5 rc=0 JSON_SUMMARY {"suite":"qc-hr-h4.5","total":90,"passed":90,"failed":[],"findings":[],"skipped":false,"for
+qc-hr-h3.4-ytd rc=0 JSON_SUMMARY {"suite":"qc-hr-h3.4-ytd","total":44,"passed":44,"failed":[],"findings":[],"skipped":fa
+qc-hr-vis-5a rc=0 JSON_SUMMARY {"suite":"qc-hr-vis-5a","total":42,"passed":42,"failed":[],"findings":[],"skipped":false,
+qc-hr-vis-5b rc=0 JSON_SUMMARY {"suite":"qc-hr-vis-5b","total":34,"passed":34,"failed":[],"findings":[],"skipped":false,
+qc-hr-priv-2 rc=0 JSON_SUMMARY {"suite":"qc-hr-priv-2","total":47,"passed":47,"failed":[],"findings":[],"skipped":false,
+qc-hr-priv-3 rc=1 JSON_SUMMARY {"suite":"qc-hr-priv-3","total":28,"passed":27,"failed":["S4"],"findings":[{"id":"S4","se
+qc-hr-leave-3 rc=0 JSON_SUMMARY {"suite":"qc-hr-leave-3","total":53,"passed":53,"failed":[],"findings":[],"skipped":fals
+qc-hr-preprod-1 rc=0 JSON_SUMMARY {"suite":"qc-hr-preprod-1","total":57,"passed":57,"failed":[],"findings":[],"skipped":
+qc-hr-set-1 rc=0 JSON_SUMMARY {"suite":"qc-hr-set-1","total":25,"passed":25,"failed":[],"findings":[],"skipped":false,"f
+typecheck mem 15668 MB 13:50:15Z
+typecheck rc=0 > tsc --noEmit  
+DONE 13:52:44Z head 9cee5bda8
+```
+- Known reds unchanged from round 1: h0.5 S6.x (lane-only), nav S5 (main), priv-3 S4 (lane). Every RESIDUE line: none. `-lib` rows are libraries; their suites (h4.2/h4.3/h4.5/h3.4-ytd) are in the extra list.
+- typecheck rc 0 (imports/JSX changed: leave-presets-ui imports settings-ui).
+
+### Still not verified (round 2)
+- MK / MKB / MP pictures (not in the walk matrix) · 1280/1366/1536 for manager / manager-branch (owner only, throwaway script) · non-owner and en presses · presses at 1024/390 · the open states of «เพิ่มชุดคอลัมน์» / «ช่วงมีผลอื่น» · TemplateRowsEditor add/move/remove behaviour (only the save press) · SSO table form at a width other than 1440 (it is shown only when the card is ≥48rem, i.e. 1440 in the walked/shot set).
+- ORACLE-EDIT request 1 (walker primary-click PAGE-CRASH on a walker-blocked POST) still open.
