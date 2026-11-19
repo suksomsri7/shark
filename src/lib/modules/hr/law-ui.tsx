@@ -229,7 +229,7 @@ export async function LawTableView({ view }: { view: LawView }) {
                       const c = ssoCells(r.values);
                       return (
                         <tr key={r.key} className={r.inForce ? "" : muted}>
-                          <td className={`${td} min-w-[7rem] whitespace-normal font-bold`}>{dayText(t, r.effectiveFrom)}</td>
+                          <td className={`${td} font-bold`}>{dayText(t, r.effectiveFrom)}</td>
                           {c ? c.map((v, i) => (
                             <td key={i} className={`${td} text-right`}>
                               {v}
