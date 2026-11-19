@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { DailyDigestCard } from "@/components/account-v2/DailyDigestCard"; // ACC T7.5 ◂
 import type { AccountDocStatus } from "@prisma/client";
 import { StatusChip } from "@/components/ui/StatusChip";
 import { LegalWarnings } from "@/components/account-v2/LegalWarnings"; // ACC T5.3 ◂
@@ -182,6 +183,9 @@ export async function AccountContent({
           <LegalWarnings warnings={vatTh.warnings.filter((w) => w.code === "VAT_REG_THRESHOLD_NEAR" || w.code === "VAT_REG_THRESHOLD_EXCEEDED")} testId="dash-vat-threshold-warnings" compact />
         </section>
       )}
+
+      {/* ── ACC T7.5 ▸ งานวันนี้ของเลขา — โหลดเองหลังหน้าเปิด (ไม่เพิ่มคำสั่งของหน้าหลัก) ── */}
+      <DailyDigestCard systemId={systemId} />
 
       {/* ── KPI 4 การ์ด (§4 ข้อ 2) ── */}
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">

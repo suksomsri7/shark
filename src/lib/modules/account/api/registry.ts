@@ -30,6 +30,7 @@ import { T5B_OPS } from "./ops/t5b"; // ACC T5.8–T5.11 (เลน 1) ◂
 import { TAX_T5_OPS } from "./ops/tax-t5"; // ACC T5 (เลน 2) ◂
 import { ETAX_OPS } from "./ops/etax"; // ACC T5.4 (เลน 2) ◂
 import { ASSISTANT_T7_OPS } from "./ops/assistant-t7"; // ACC T7.3 T7.4 T7.6 T7.7 (เลน 1) ◂
+import { ASSISTANT_DAILY_OPS } from "./ops/assistant-daily"; // ACC T7.5 (เลน 1) ◂
 
 export * from "./op";
 
@@ -58,6 +59,7 @@ export const ACCOUNT_OPS: ApiOp[] = [
   ...TAX_T5_OPS,
   ...ETAX_OPS,
   ...ASSISTANT_T7_OPS,
+  ...ASSISTANT_DAILY_OPS,
 ];
 
 // ── การจับคู่ path (ตรรกะจริงอยู่แกนกลาง `src/lib/api/dispatch.ts` ตั้งแต่ K1.15) ──────────

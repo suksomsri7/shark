@@ -55,6 +55,9 @@ export type BillExtract = {
   /** 0–1 — ต่ำกว่า 0.6 = หน้าจอเตือนให้คนตรวจก่อนกดสร้าง */
   confidence: number;
   notes: string | null;
+  /** ACC T7.5 — ชื่อ/เลขผู้ซื้อที่พิมพ์บนใบกำกับ (ใช้ตัดสินโหมดเคลมภาษีซื้อ) · null = ไม่มี/อ่านไม่ได้ */
+  buyerName?: string | null;
+  buyerTaxId?: string | null;
 };
 
 export type ReadBillResult = {
@@ -87,6 +90,8 @@ export const BILL_PROMPT = `Read this Thai purchase document image and return ON
 {
   "vendorName": string,            // seller/shop name exactly as printed (Thai script kept as-is)
   "vendorTaxId": string|null,      // 13-digit Thai tax id, digits only, null if absent
+  "buyerName": string|null,        // BUYER (customer) name printed on a tax invoice, null if absent
+  "buyerTaxId": string|null,       // BUYER 13-digit tax id printed on a tax invoice, digits only, null if absent
   "branchCode": string|null,       // 5-digit branch code ("00000" = head office / สำนักงานใหญ่), null if absent
   "invoiceNo": string|null,        // document/tax-invoice number as printed
   "issueDate": string|null,        // ISO "YYYY-MM-DD" in the Gregorian calendar. Thai Buddhist years (25xx) MUST be converted: CE = BE - 543
@@ -256,6 +261,8 @@ export function normalizeExtract(raw: unknown): BillExtract | null {
     docKind,
     confidence,
     notes: notes.length ? notes.join(" · ").slice(0, 500) : null,
+    buyerName: asStr(o.buyerName)?.slice(0, 200) ?? null,
+    buyerTaxId: ((asStr(o.buyerTaxId) ?? "").replace(/\D/g, "").length === 13 ? (asStr(o.buyerTaxId) ?? "").replace(/\D/g, "") : null),
   };
 }
 

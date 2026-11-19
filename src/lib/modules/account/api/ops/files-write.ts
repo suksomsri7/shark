@@ -28,6 +28,7 @@ import {
 import type { AttachmentSource } from "../../attachment-shared";
 import { createExpenseFromAttachment, ingestInboxFiles, type InboxIngestFile } from "../../inbox";
 import { readBill } from "../../inbox-ai";
+import { INPUT_VAT_NONCLAIM_REASONS } from "@/lib/core/settings/legal/th-tax-2569"; // ACC T7.5 ◂
 import { getDocRef } from "../../service";
 import { defineOp, type ApiOp } from "../op";
 import { ApiError } from "../respond";
@@ -271,6 +272,14 @@ const createExpenseInput = z
     vatRateBp: z.number().int().min(0).max(10_000).optional(),
     docKind: z.enum(["RECEIPT", "TAX_INVOICE", "INVOICE", "SLIP", "OTHER"]).optional(),
     note: z.string().max(500).nullish(),
+    inputVatStatus: z
+      .enum(["CLAIM", "PENDING", "NO_CLAIM"])
+      .nullish()
+      .describe("Input VAT status already decided for this bill (CLAIM full tax invoice to the shop, PENDING check/await the tax invoice, NO_CLAIM). Default: from docKind."),
+    inputVatReason: z
+      .enum(INPUT_VAT_NONCLAIM_REASONS.map((r) => r.code) as [string, ...string[]])
+      .nullish()
+      .describe("With NO_CLAIM: why the input VAT cannot be claimed (section 82/5)."),
   })
   .strict();
 
@@ -302,6 +311,8 @@ const inboxCreateExpense = defineOp({
         vatRateBp: input.vatRateBp,
         docKind: input.docKind,
         note: input.note ?? undefined,
+        inputVatStatus: input.inputVatStatus ?? null,
+        inputVatReason: input.inputVatReason ?? null,
       },
       null,
     );

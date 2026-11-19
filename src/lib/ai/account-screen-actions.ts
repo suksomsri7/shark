@@ -78,3 +78,15 @@ export async function listBatchAction(batchId: string): Promise<BatchItemView[]>
       return { id: r.id, index: f?.batch?.index ?? 0, summary: r.summary, status: r.status, risk: r.risk === "DESTRUCTIVE" ? "DESTRUCTIVE" : "NORMAL", resultNote: r.resultNote, irreversible: f?.irreversible ? { titleTh: f.irreversible.titleTh, cannotUndoTh: f.irreversible.cannotUndoTh } : null };
     });
 }
+
+// ── ACC T7.5 ▸ งานประจำวันจากการ์ดหน้าหลักบัญชี (ข้อเสนอผ่านชั้นเครื่องมือเดียวกับแชท) ◂
+
+/** "ให้เลขาร่างรายจ่ายจากบิลในกล่องขาเข้า" — บิลที่อ่านแล้ว → ข้อเสนอบันทึกค่าใช้จ่ายทีละใบ (บิลซ้ำ/ขาดข้อมูลไม่เสนอ) */
+export async function proposeInboxDraftsAction(systemId: string): Promise<ScreenProposeResult> {
+  return propose(systemId, "account_inbox_draft_expenses", {}, "กล่องขาเข้า — ร่างรายจ่ายจากบิล");
+}
+
+/** "ให้เลขาตามหนี้" — ลูกหนี้เกินกำหนดที่มีอีเมล → ข้อเสนอส่งเตือนทีละใบ (ตัดหนี้สูญ/โต้แย้ง/มีมัดจำรอหัก ไม่เสนอ) */
+export async function proposeCollectionsAction(systemId: string): Promise<ScreenProposeResult> {
+  return propose(systemId, "account_collections_followup", {}, "ตามหนี้ลูกค้า");
+}

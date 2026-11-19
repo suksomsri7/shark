@@ -106,6 +106,10 @@ export type CreateExpenseOverrides = {
   vatRateBp?: number;
   docKind?: BillDocKind;
   note?: string | null;
+  /** ACC T7.5 — สถานะภาษีซื้อที่ตัดสินแล้ว (ร่างของเลขา/คนเลือก) · ไม่ส่ง = ค่าเริ่มเดิมตามชนิดบิล (vatPurchaseModeFor) */
+  inputVatStatus?: "CLAIM" | "PENDING" | "NO_CLAIM" | null;
+  /** รหัสเหตุเคลมไม่ได้ (INPUT_VAT_NONCLAIM_REASONS) เมื่อ NO_CLAIM */
+  inputVatReason?: string | null;
 };
 
 export type CreateExpenseFromAttachmentResult =
@@ -191,7 +195,10 @@ export async function createExpenseFromAttachment(
     dateFromIso(overrides?.issueDate ?? extract?.issueDate ?? null) ?? att.createdAt;
 
   const vatPurchaseMode = vatPurchaseModeFor(docKind, vatSatang > 0 && vatRateBp > 0);
-  const vatMode: AccountVatMode = vatPurchaseMode === "NO_CLAIM" ? "NONE" : "INCLUDE";
+  // ACC T7.5 ▸ สถานะภาษีซื้อที่ตัดสินมาแล้ว: เก็บยอด VAT ไว้ทุกสถานะ (เคลมไม่ได้ ≠ ไม่มี VAT · T1.4) — ไม่ส่ง = ทางเดิม ◂
+  const explicitIv = overrides?.inputVatStatus ?? null;
+  const vatMode: AccountVatMode = explicitIv ? (vatSatang > 0 && vatRateBp > 0 ? "INCLUDE" : "NONE") : vatPurchaseMode === "NO_CLAIM" ? "NONE" : "INCLUDE";
+  const ivReason = explicitIv === "NO_CLAIM" ? (overrides?.inputVatReason ?? null) : null;
 
   const vendor = await findOrCreateVendorContact(ctx, {
     name: vendorName,
@@ -211,6 +218,7 @@ export async function createExpenseFromAttachment(
         qty: 1, // ยอดต่อบรรทัดเป็นยอดรวมของบรรทัดนั้นอยู่แล้ว (qty×unitPrice ของ AI ไม่ประกันว่าคูณแล้วลงตัว)
         unitPrice: Math.max(0, Math.round(l.amountSatang)),
         vatRateBp: vatMode === "NONE" ? 0 : vatRateBp || undefined,
+        ...(ivReason ? { inputVatStatus: "NO_CLAIM" as const, inputVatReason: ivReason } : {}),
       }))
     : [
         {
@@ -218,6 +226,7 @@ export async function createExpenseFromAttachment(
           qty: 1,
           unitPrice: totalSatang,
           vatRateBp: vatMode === "NONE" ? 0 : vatRateBp || undefined,
+          ...(ivReason ? { inputVatStatus: "NO_CLAIM" as const, inputVatReason: ivReason } : {}),
         },
       ];
   // รายการจากบิลรวมกันอาจคลาดจากยอดรวมได้ 1–2 สตางค์ → เติมส่วนต่างเข้าบรรทัดแรก ให้ยอดตรงบิลเป๊ะ
@@ -238,7 +247,7 @@ export async function createExpenseFromAttachment(
     contactId: vendor.id,
     issueDate,
     vatMode,
-    vatPurchaseMode,
+    ...(explicitIv ? { inputVatStatus: explicitIv } : { vatPurchaseMode }),
     lines,
     note: noteParts.join(" · ").slice(0, 500),
     source: "INBOX",

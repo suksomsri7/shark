@@ -72,7 +72,8 @@ try {
   const wrongHome = tooled.filter((o) => owners(o.tool.name)[0] !== (o.tool.skill ?? "account"));
   chk("C3.2", "สกิลที่ถือ = สกิลที่ op ประกาศ (tool.skill · ไม่ระบุ = account)", wrongHome.length === 0, "0", wrongHome.map((o) => o.tool.name).join(","));
   const area = (skills.SKILLS as Any[]).filter((s) => s.id.startsWith("account_"));
-  chk("C3.3", `สกิลย่อยของบัญชีมีครบ 4 และไม่เกิน ${AREA_SKILL_MAX} เครื่องมือต่อสกิล · summary อังกฤษ · systems [ACCOUNT]`, area.length === 4 && area.every((s) => s.tools.length > 0 && s.tools.length <= AREA_SKILL_MAX && /^[\x00-\x7F]+$/.test(s.summary) && JSON.stringify(s.systems) === JSON.stringify(["ACCOUNT"])), "4 สกิล ≤40", area.map((s) => `${s.id}:${s.tools.length}`).join(","));
+  // ORACLE-EDIT T7c: +สกิลย่อย account_daily (งานประจำวันของเลขา T7.5 · 4 เครื่องมือ) ⇒ 5 สกิลย่อย
+  chk("C3.3", `สกิลย่อยของบัญชีมีครบ 5 และไม่เกิน ${AREA_SKILL_MAX} เครื่องมือต่อสกิล · summary อังกฤษ · systems [ACCOUNT]`, area.length === 5 && area.every((s) => s.tools.length > 0 && s.tools.length <= AREA_SKILL_MAX && /^[\x00-\x7F]+$/.test(s.summary) && JSON.stringify(s.systems) === JSON.stringify(["ACCOUNT"])), "5 สกิล ≤40", area.map((s) => `${s.id}:${s.tools.length}`).join(","));
   let regOk = true;
   try { skills.assertSkillRegistryComplete(); } catch { regOk = false; }
   chk("C3.4", "assertSkillRegistryComplete ผ่าน (F10.1)", regOk, "ผ่าน", "โยน");

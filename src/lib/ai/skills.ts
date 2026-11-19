@@ -190,6 +190,17 @@ export const SKILLS: Skill[] = [
     systems: ["ACCOUNT"],
   },
   {
+    // ACC T7.5 ▸ งานประจำวันของเลขาบัญชี (op ที่ประกาศ tool.skill = "account_daily") · ตรวจตรงทะเบียนใน assertSkillRegistryComplete ◂
+    id: "account_daily",
+    label: "บัญชี: งานประจำวันของเลขา",
+    summary:
+      "Daily accounting work: what needs attention today (audit findings, inbox bills, filing deadlines, payments due, unposted POS bills), turn inbox bills into expense drafts with the input VAT claim mode and a withholding suggestion, draft a quotation or invoice from a structured sales request (asks for what is missing instead of guessing), and follow up overdue customers with reminder drafts. Load together with account.",
+    tools: [
+      "account_daily_digest", "account_inbox_draft_expenses", "account_sales_draft", "account_collections_followup", // ACC T7.5 ◂
+    ],
+    systems: ["ACCOUNT"],
+  },
+  {
     id: "inventory",
     label: "สินค้า/บริการ",
     summary: "Stock: low-stock alerts, receive goods, create items, adjust or consume stock.",
