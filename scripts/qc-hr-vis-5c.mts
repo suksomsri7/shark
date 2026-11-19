@@ -9,6 +9,7 @@ import { installNetGuard, NET, sweepTenants, sweepResidue } from "./qc-hr-h4.3-l
 import { textOfAny } from "./qc-hr-priv-2-lib.mjs";
 import { H, BASE, UI, diffStatics, msgStatics, invHas, invRows, baseIdsGone, pinned, installIntl, loadClientSet, renderPage, inScope, overrideMessages, CUR, idsWith, elOf, showsNum, attrOf, hrefsIn, queryOf, textOfHtml, isClientFile, type Rendered, renderTree, h, headingWith, beforeTabs, dayMonRe, thaiTokens } from "./qc-hr-vis-5-lib.mjs"; // HR VIS-5c oracle ▸ + inScope (G1 outcomes) ◂
 import { srcFiles } from "./qc-hr-lib.mjs"; // HR VIS-5c oracle ▸ A2 ◂
+import { ticketBase } from "./qc-hr-vis-5-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ▸ post-merge: S6/S7 judge "what VIS-5c changed" against its frozen pre-ticket base (7d532038e when an ancestor of HEAD, else BASE) — same meaning on the lane, on session/hr and on later branches ◂
 
 const SUITE = "qc-hr-vis-5c", ARGV = process.argv.slice(2), FORCE = process.env.QC_FORCE === "1" || ARGV.includes("--force-run"), PFX = "qc-hr-vis5c-";
 const F = { list: "src/app/app/sys/[id]/hr/employees/page.tsx", prof: "src/app/app/sys/[id]/hr/employees/[employeeId]/page.tsx", form: `${H}EmployeeProfileForm.tsx`, pui: `${H}people-ui.tsx`, prules: `${H}people-rules.ts` };
@@ -94,12 +95,13 @@ if (!built && !FORCE) R.skipExit(["no HR VIS-5c marker in people-rules.ts / peop
  const src = [UI, F.list, F.prof, F.pui, F.form].map(rd).join("\n");
  const inv = [...invHas(NEW_LIST, PG_LIST, "VIS-5c"), ...invHas(NEW_PROF, PG_PROF, "VIS-5c")], missing = [...NEW_LIST, ...NEW_PROF].filter((id) => !src.includes(id.replace(/\*$/, "")));
  const cond = (rows: Any[], id: string) => rows.find((r) => r.page === PG_PROF && r.testid === id)?.conditional ?? "";
- const condMoved = ["hr-profile-unit", "hr-profile-employment-status"].filter((id) => cond(invRows(false), id) === cond(invRows(true), id) || !/edit/i.test(cond(invRows(false), id)));
+ const TB = ticketBase("5c"); // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
+ const condMoved = ["hr-profile-unit", "hr-profile-employment-status"].filter((id) => cond(invRows(false), id) === cond(invRows(true, TB), id) || !/edit/i.test(cond(invRows(false), id))); // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov S6: base = ticket base TB ◂
  const inCode = [...new Set([...src.matchAll(/hr-(people|profile-(tab|edit|mask|reveal|connections|footer))[a-z0-9-]*[a-z0-9-]?(\$\{)?/g)].map((x) => (x[3] ? `${x[0].slice(0, -2)}*` : x[0])))];
  const noRow = inCode.filter((id) => invHas([id], id.startsWith("hr-people") ? PG_LIST : PG_PROF, "VIS-5c").length && !(id.startsWith("hr-people") && !invHas([id], PG_PROF, "VIS-5c").length));
  chk("S6", !inv.length && !missing.length && !condMoved.length && !noRow.length, "rows + code", `noRow=${L(inv, 4)} notInCode=${L(missing, 4)} conditional=${L(condMoved)} codeNoRow=${L(noRow, 3)}`);
- const gone = [...baseIdsGone(PG_LIST), ...baseIdsGone(PG_PROF)];
- chk("S7", !gone.length, "all present", L(gone));
+ const gone = [...baseIdsGone(PG_LIST, TB), ...baseIdsGone(PG_PROF, TB)]; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov S7: ticket base TB ◂
+ chk("S7", !gone.length, "all present", `${L(gone)} ticketBase=${TB.slice(0, 9)}`); // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
  const formTag = (s: string) => /<form\b[^>]*>/.exec(s)?.[0] ?? "∅", guardImp = (s: string) => importsOf(s).filter((i) => /hr\/(privacy|scope)$/.test(i.spec)).map((i) => i.spec).sort().join();
  const pg = stripComments(rd(F.prof)), forms = pg.match(/<EmployeeProfileForm\b[^>]*\/>/g) ?? [];
  const s8 = { formTag: formTag(rd(F.form)) === formTag(fileAt(BASE, F.form) ?? ""), sharedImp: /from\s+["']\.\/privacy-shared["']/.test(rd(F.form)), noGuardImport: guardImp(rd(F.list)) === guardImp(fileAt(BASE, F.list) ?? "") && pageGuard?.guarded === true, /* HR VIS-5c re-merge ▸ PRIV-3 R1 gated the register page (requireHrPage · row dropped from PAGE_GUARD_BASELINE) ⇒ the page must stay guarded · was guarded === false ◂ */

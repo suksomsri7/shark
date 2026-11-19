@@ -14,10 +14,14 @@
 // 🔴 ถอดได้แน่นอน: ก่อนเขียนจดภาพฐาน (id ทุกแถวของร้านต่อตาราง + ลายนิ้วมือแถว + settings ของระบบ HR) ลง manifest `scripts/hr-walk-expected.json`
 //    (ห้าม commit) · --down ลบแถวที่ id ไม่อยู่ในภาพฐาน · คืน settings · ลบกฎหมาย/ผู้ใช้/ถังจำกัดอัตราที่เพิ่ม · เทียบลายนิ้วมือ ⇒ ของค้าง
 // 🔴 รันซ้ำ = ไม่เปลี่ยนอะไร: manifest ครบ + ร้านเดิม ⇒ เทียบลายนิ้วมือปัจจุบันกับหลังขึ้น แล้วจบ (ไม่เขียน)
+// HR VIS-5e (ผู้สร้างเครื่องมือ) ▸ + ผู้ดูคีย์ MK/MKB/MP (แบบ qc-hr-vis-5d) · พนักงานเสริม 8 คน (ทะเบียน > 20 = ตัวแบ่งหน้า · รายวัน/รายชั่วโมง · เบอร์+ที่อยู่ · ยอดหลักล้าน ⇒ ภ.ง.ด.1 > 0) · ◂
+//   เงินเพิ่ม (ALLOWANCE) ของน้ำฝนในงวดร่าง (OT + เงินเพิ่มในแถวเดียว) · วันทำงาน HrWorkDay ในงวดร่าง (Y14 · แบบ qc-hr-priv-2/h4.2 เขียนตรง) — ข้อมูลอยู่ใน walk-hr-lib.mts ·
+//   ไม่แก้แถวเดิมของ seed-hr-qc เลย (เพิ่มอย่างเดียว ⇒ --down ลบตามภาพฐาน) · กันชน: พบผู้ใช้/กฎหมายของ walk จากทรีอื่นบนฐานเดียวกัน = หยุด (ไม่ยึดของคนอื่นมาลบ) ◂
 // ผลลัพธ์: `JSON_SUMMARY {...}` บรรทัดท้าย · exit 0 = ครบ · 1 = มีขั้นที่ล้ม/มีของค้าง · 2 = ใช้ผิด · 3 = ไม่มี seed-hr-qc
 
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { HQC, hqcDates, addDays, addMonths, lastDayOf, atBkk, loadHrQcEnv, findQcTenant, type HqcUserKey } from "./hr-qc-env.mjs";
+import { WALK_KEY_USERS, WALK_EMPLOYEES, WALK_ALLOWANCE, WALK_WORKDAYS, type WalkEmp } from "./walk-hr-lib.mjs"; // HR VIS-5e ◂
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
@@ -52,6 +56,8 @@ const WALK = {
    *  ร่างย้อนหลัง (−5) ไม่มีรอบก่อนหน้าในปี ⇒ ทุกคนที่ไม่มียอดยกมาได้คำเตือน YTD_OPENING · วิว (กรอกยอดยกมาแล้ว) ไม่มี */
   runs: { DRAFT: -5, PAID: -2, APPROVED: -3, REVERSED: -4 },
 } as const;
+/** HR VIS-5e ▸ อีเมลผู้ใช้ทั้งหมดที่ walk seed สร้าง (ถอด/ตรวจค้าง/กันชน) ◂ */
+const WALK_EMAILS = [WALK.user.email, WALK.leaveRead.email, ...Object.values(WALK_KEY_USERS).map((u) => u.email)];
 
 /** สตริงเลขประจำตัว 13 หลักที่หลักตรวจถูก (ข้อมูลทดสอบ) */
 function thaiId(prefix12: string): string {
@@ -213,9 +219,8 @@ try {
     if (!m) {
       summary.note = "ไม่มี manifest — ไม่มีอะไรต้องถอด (ตรวจกฎหมาย/ผู้ใช้ค้าง)";
       const law = await P.hrLawTable.count({ where: { sourceKey: { startsWith: WALK.lawPrefix } } });
-      const usr = await P.user.count({ where: { email: WALK.user.email } });
-      const usr2 = await P.user.count({ where: { email: WALK.leaveRead.email } }); // ORACLE-EDIT (HR VIS-5c · controller r2) ◂
-      summary.residue = [...(law ? [`HrLawTable qc-hr-walk:* ${law}`] : []), ...(usr ? [`User ${WALK.user.email}`] : []), ...(usr2 ? [`User ${WALK.leaveRead.email}`] : [])]; // ORACLE-EDIT (HR VIS-5c · controller r2): + leave-read ◂
+      const usrs = ((await P.user.findMany({ where: { email: { in: WALK_EMAILS } }, select: { email: true } })) as { email: string }[]).map((u) => u.email); // HR VIS-5e ▸ ผู้ใช้ทุกคนของ walk (รวม MK/MKB/MP) ◂
+      summary.residue = [...(law ? [`HrLawTable qc-hr-walk:* ${law}`] : []), ...usrs.map((e) => `User ${e}`)]; // ORACLE-EDIT (HR VIS-5c · controller r2): + leave-read ◂ · HR VIS-5e ◂
     } else {
       summary.residue = await down(m, scope?.tenantId ?? null);
       if ((summary.residue as string[]).every((x) => x.startsWith("ร้านในฐาน"))) rmSync(WALK.manifestPath, { force: true });
@@ -258,7 +263,10 @@ try {
       manifest: m ? { tenantId: m.tenantId, complete: m.complete, day: m.day } : null,
       user: WALK.user,
       periods: PER,
-      steps: ["user", "user-leave-read", "law", "engine", "book", "employees", "opening", "runs", "leave-today", "cert", "filings", "bank", "labour", "line", "notices", "todo-4.3", "todo-4.8"], // ORACLE-EDIT (HR VIS-5c · controller r2): + user-leave-read · leave-today ◂
+      keyUsers: Object.fromEntries(Object.entries(WALK_KEY_USERS).map(([k, u]) => [k, `${u.code} ${u.role} ${Object.keys(u.keys).join("+")} ${u.units.join(",") || "ทุกสาขา"}`])), // HR VIS-5e ◂
+      employees: Object.fromEntries(Object.entries(WALK_EMPLOYEES).map(([k, e]) => [k, `${e.name} ${e.code} ${e.payType} ${e.start}`])), // HR VIS-5e ◂
+      foreignWalk: m ? null : { users: ((await P.user.findMany({ where: { email: { in: WALK_EMAILS } }, select: { email: true } })) as { email: string }[]).map((u) => u.email), law: await P.hrLawTable.count({ where: { sourceKey: { startsWith: WALK.lawPrefix } } }) }, // HR VIS-5e ▸ กันชนจะหยุดการขึ้นถ้ามี ◂
+      steps: ["user", "user-leave-read", "user-keys", "law", "emp.big", "allowance", "workdays", "pnd1-tax", "emp.extra", "register-count", "engine", "book", "employees", "opening", "runs", "leave-today", "cert", "filings", "bank", "labour", "line", "notices", "todo-4.3", "todo-4.8"], // ORACLE-EDIT (HR VIS-5c · controller r2): + user-leave-read · leave-today ◂
     };
     throw new Done();
   }
@@ -288,6 +296,19 @@ try {
     m = null;
   }
 
+  // HR VIS-5e ▸ กันชน: ไม่มี manifest ในทรีนี้ แต่ฐานมีผู้ใช้/กฎหมายของ walk อยู่แล้ว = walk seed ของทรีอื่นขึ้นอยู่บนฐานเดียวกัน (หรือของค้างจากรอบล้ม) ⇒ หยุด ·
+  //   แต่ก่อนขั้น user.* จะ "ยึด" ผู้ใช้นั้นมาใช้แล้ว --down ของทรีนี้ลบทิ้ง (ทำของทรีอื่นพัง) ◂
+  {
+    const foreignUsers = ((await P.user.findMany({ where: { email: { in: WALK_EMAILS } }, select: { email: true } })) as { email: string }[]).map((u) => u.email);
+    const foreignLaw = await P.hrLawTable.count({ where: { sourceKey: { startsWith: WALK.lawPrefix } } });
+    if (foreignUsers.length || foreignLaw) {
+      summary.foreign = { users: foreignUsers, law: foreignLaw };
+      console.error(`❌ ฐานนี้มีของ walk seed อยู่แล้ว (ผู้ใช้ ${foreignUsers.join(", ") || "-"} · กฎหมาย qc-hr-walk:* ${foreignLaw}) แต่ทรีนี้ไม่มี manifest — รัน --down ในทรีที่ขึ้นไว้ก่อน (หรือลบของค้างเอง) แล้วค่อยขึ้น`);
+      exitCode = 1;
+      throw new Done();
+    }
+  } // ◂ HR VIS-5e
+
   // ── ภาพฐาน ──
   const tables = await tenantTables();
   const startedAt = ((await P.$queryRaw`SELECT (now() - interval '2 seconds') AS t`) as { t: Date }[])[0]!.t.toISOString();
@@ -303,7 +324,7 @@ try {
     baseline: { ids: await idsOf(tenantId, tables), digest: await digestOf(tenantId, tables) },
     lawKeys: [],
     userEmail: WALK.user.email,
-    extraEmails: [WALK.leaveRead.email], // ORACLE-EDIT (HR VIS-5c · controller r2) ◂
+    extraEmails: WALK_EMAILS.filter((e) => e !== WALK.user.email), // ORACLE-EDIT (HR VIS-5c · controller r2) ◂ · HR VIS-5e ▸ + MK/MKB/MP ◂
     ids: { periods: PER },
     users: {},
   };
@@ -350,6 +371,17 @@ try {
     return { ok: true, reason: `user ${u.id} · hr.leave.read · ทุกสาขา` };
   }, (r) => r.ok, (r) => r.reason); // ◂ HR VIS-5c
 
+  // HR VIS-5e ▸ 1c. ผู้ดูคีย์ของข้อสอบหน้าตั้งค่า (qc-hr-vis-5d mk(...)): MK = STAFF + hr.employee.create ทุกสาขา · MKB = สาขาหัวหิน · MP = MANAGER + hr.payroll.read/pay — แบบ 1b ◂
+  for (const [key, K] of Object.entries(WALK_KEY_USERS)) {
+    await step(`user.${key}`, async () => {
+      const u = await P.user.create({ data: { email: K.email, name: K.name } }); // กันชนข้างบนรับประกันว่ายังไม่มี
+      const mm = await P.membership.create({ data: { userId: u.id, tenantId, role: K.role, unitAccess: K.units.map((k) => units[k]!), permissions: K.keys, acceptedAt: new Date() } });
+      man.users[key] = { userId: u.id, membershipId: mm.id, email: K.email };
+      writeManifest(man);
+      return { ok: true, reason: `${K.code} user ${u.id} · ${K.role} · ${Object.keys(K.keys).join("+")} · ${K.units.join(",") || "ทุกสาขา"}` };
+    }, (r) => r.ok, (r) => r.reason);
+  } // ◂ HR VIS-5e
+
   // 2. กฎหมาย ACTIVE ใต้ sourceKey ของตัวเอง (มติ Q7) — วันที่มีผล = 1 ม.ค. ปีที่แล้ว (เลื่อนวันถ้าชนแถว ACTIVE ของคนอื่นชนิดเดียวกัน)
   await step("law.active", async () => {
     const V = JSON.parse(readFileSync("scripts/fixtures/hr-h3.4-vectors.json", "utf8")).law as Record<string, unknown>;
@@ -395,6 +427,19 @@ try {
     mkEmp("view", startView, { nationalId: thaiId("110000000881"), bankName: "KBank", bankAccountNo: "0000088123", bankAccountName: "วิว ทดสอบ", addressLine: "9/9 ถ.นเรศดำริ", subdistrict: "หัวหิน", district: "หัวหิน", province: "ประจวบคีรีขันธ์", postcode: "77110" }),
   );
   writeManifest(man);
+  // HR VIS-5e ▸ พนักงานเสริมของ VIS-5e (service จริง: createEmployee → saveEmployeeProfile → setSalaryProfile) · inRuns = ก่อนสร้างรอบ (อยู่ในทุกรอบของ walk) · thisMonth = หลังรอบ (ไม่อยู่ในรอบใด) ◂
+  const mkWalkEmp = async (key: string, e: WalkEmp) => {
+    const start = e.start === "inRuns" ? `${addMonths(D.thisMonth, -24)}-01` : `${D.thisMonth}-01`;
+    const { id } = await hr.createEmployee(ctx, { name: e.name, position: e.position, unitId: units[e.unit], ...(e.phone ? { phone: e.phone } : {}) });
+    man.ids[`emp.${key}`] = id;
+    writeManifest(man);
+    const r = await hr.saveEmployeeProfile(ctx, id, { employmentStatus: "ACTIVE", code: e.code, nickname: e.name, department: e.department, employmentType: e.employmentType, startDate: start, ...(e.profile ?? {}), ...(e.sensitive ?? {}) });
+    if (!r?.ok) return { ok: false, reason: `profile ${r?.reason}` };
+    await pay.setSalaryProfile(ctx, { employeeId: id, baseSalarySatang: e.baseSalarySatang, ssoEligible: true, payType: e.payType, dailyRateSatang: e.dailyRateSatang ?? null, hourlyRateSatang: e.hourlyRateSatang ?? null });
+    const sp = await P.hrSalaryProfile.findFirst({ where: { tenantId, employeeId: id }, select: { payType: true, baseSalarySatang: true } });
+    return { ok: sp?.payType === e.payType, reason: `${e.name} ${id} · ${sp?.payType} ${sp?.baseSalarySatang} สต. · เริ่ม ${start}` };
+  };
+  for (const [key, e] of Object.entries(WALK_EMPLOYEES).filter(([, x]) => x.start === "inRuns")) await step(`emp.${key}`, () => mkWalkEmp(key, e), (r) => r.ok, (r) => r.reason); // ◂ HR VIS-5e
 
   // 6. ยอดยกมา (วิว = กรอกแล้ว ณ สิ้นเดือนก่อนรอบรุ่น 2 แรก (ร่าง −5) — ต้อง < วันจ่ายของรอบ · ที่เหลือไม่กรอก ⇒ คำเตือนบนร่าง)
   const openAsOf = lastDayOf(periodOf(WALK.runs.DRAFT - 1));
@@ -434,6 +479,16 @@ try {
       await step("ot.namfon.approve", () => pay.decideAdjustment(ctx, (rq as Any).id, "APPROVED", ownerActor), (r: Any) => r?.ok && !r?.movedTo, (r: Any) => (r?.ok ? (r?.movedTo ? `ย้ายไป ${r.movedTo}` : "ok") : r?.reason)); // HR VIS-5a ◂
     }
   }
+  // HR VIS-5e ▸ เงินเพิ่ม (ALLOWANCE) ของน้ำฝนในงวดร่าง — แถวเดียวกับ OT (r4b "OT plus another addition on one row") · ยื่นโดยฝ่ายเงินเดือน เจ้าของอนุมัติ (4 ตา) ◂
+  {
+    const A = WALK_ALLOWANCE;
+    const ra = await step(`allowance.${A.employee}.request ${PER.DRAFT}`, () => pay.requestAdjustment(ctx, { employeeId: emp[A.employee], periodKey: PER.DRAFT, kind: A.kind, amountSatang: A.amountSatang, note: A.note, requestedById: uid("payroll") }), (r: Any) => r?.ok, (r: Any) => (r?.ok ? `${r.id} · ${r.amountSatang} สต.` : `${r?.code ?? ""} ${r?.reason}`));
+    if ((ra as Any)?.ok) {
+      man.ids.allowanceNamfon = (ra as Any).id;
+      writeManifest(man);
+      await step(`allowance.${A.employee}.approve`, () => pay.decideAdjustment(ctx, (ra as Any).id, "APPROVED", ownerActor), (r: Any) => r?.ok && !r?.movedTo, (r: Any) => (r?.ok ? (r?.movedTo ? `ย้ายไป ${r.movedTo}` : "ok") : r?.reason));
+    }
+  } // ◂ HR VIS-5e
   const dr = await step(`run.DRAFT.create ${PER.DRAFT}`, () => create("DRAFT"), (r: Any) => r?.ok, (r: Any) => (r?.ok ? `${r.id} · ${r.employees} คน` : `${r?.code} ${r?.reason}`));
   if ((dr as Any)?.ok && man.ids.otNamfon) {
     // HR VIS-5a ▸ ตรวจผลจริงในแถวที่เก็บ: รายการ OT ผูกรอบร่าง · แถวน้ำฝนมีบรรทัด OT ยอดเท่ารายการ และ addSatang ≥ ยอดนั้น ◂
@@ -453,18 +508,63 @@ try {
       const miss = review.filter((x) => x.code === "YTD_OPENING").map((x) => x.employeeId);
       return { ok: miss.includes(emp.namfon) && !miss.includes(man.ids["emp.view"]), reason: `YTD_OPENING ${miss.length} คน (น้ำฝน ${miss.includes(emp.namfon) ? "มี" : "ไม่มี"} · วิว ${miss.includes(man.ids["emp.view"]) ? "มี" : "ไม่มี"})` };
     }, (r) => r.ok, (r) => r.reason);
+    // HR VIS-5e ▸ ตรวจแถวน้ำฝน: OT + เงินเพิ่มอยู่ในแถวเดียว · แถวใหญ่ = ยอดหลักล้าน ◂
+    await step("run.DRAFT.otPlusAllowance+big", async () => {
+      const it = await P.hrPayrollItem.findFirst({ where: { runId: (dr as Any).id, employeeId: emp.namfon }, select: { addSatang: true } });
+      const adj = man.ids.allowanceNamfon ? await P.hrPayAdjustment.findFirst({ where: { id: man.ids.allowanceNamfon }, select: { runId: true, status: true } }) : null;
+      const big = man.ids["emp.big"] ? await P.hrPayrollItem.findFirst({ where: { runId: (dr as Any).id, employeeId: man.ids["emp.big"] }, select: { grossSatang: true, netSatang: true, whtSatang: true } }) : null;
+      const ok = !!it && adj?.runId === (dr as Any).id && it.addSatang >= WALK_ALLOWANCE.amountSatang && !!big && big.grossSatang >= 100_000_000 && big.whtSatang > 0;
+      return { ok, reason: `น้ำฝน add ${it?.addSatang ?? "-"} สต. · เงินเพิ่ม ${adj?.status}/${adj?.runId === (dr as Any).id ? "ผูกรอบร่าง" : "ไม่ผูก"} · ใหญ่ gross ${big?.grossSatang ?? "-"} wht ${big?.whtSatang ?? "-"} net ${big?.netSatang ?? "-"}` };
+    }, (r) => r.ok, (r) => r.reason);
+    // HR VIS-5e ▸ Y14 วันทำงานในงวดร่าง: HrWorkDay จันทร์–ศุกร์ 480 นาที ของทุกคนในรอบร่าง · ปุ้ย = แถวขาดงาน workMin 0 (เคส "0 วัน"/"—") ·
+    //   เขียนตรงแบบ qc-hr-priv-2 / qc-hr-h4.2 (ไม่มีลงเวลาในงวดนั้นให้ตัวดึงใช้) · เขียนหลังสร้างรอบ ⇒ ยอดรอบไม่เปลี่ยน · --down ลบตามภาพฐาน ◂
+    await step(`workdays ${PER.DRAFT}`, async () => {
+      const items = (await P.hrPayrollItem.findMany({ where: { runId: (dr as Any).id }, select: { employeeId: true } })) as { employeeId: string }[];
+      const unitOf = new Map(((await P.hrEmployee.findMany({ where: { tenantId, id: { in: items.map((x) => x.employeeId) } }, select: { id: true, unitId: true } })) as { id: string; unitId: string | null }[]).map((x) => [x.id, x.unitId]));
+      const days: string[] = [];
+      for (let d = `${PER.DRAFT}-01`; d <= lastDayOf(PER.DRAFT); d = addDays(d, 1)) { const [yy, mm, dd] = d.split("-").map(Number) as [number, number, number]; const wd = new Date(Date.UTC(yy, mm - 1, dd)).getUTCDay(); if (wd >= 1 && wd <= 5) days.push(d); }
+      const zero = emp[WALK_WORKDAYS.zeroEmployee];
+      const data = items.flatMap(({ employeeId }) => days.map((day) => {
+        const z = employeeId === zero;
+        return { tenantId, systemId: ctx.systemId, employeeId, date: new Date(`${day}T00:00:00Z`), periodKey: PER.DRAFT, unitId: unitOf.get(employeeId) ?? null, dayClass: "WORKDAY", dayStatus: z ? "ABSENT" : "WORKED", plannedMin: WALK_WORKDAYS.workMin, workMin: z ? 0 : WALK_WORKDAYS.workMin, absentMin: z ? WALK_WORKDAYS.workMin : 0, sourcesJson: { qc: "seed-hr-walk VIS-5e Y14" }, inputHash: "qc-walk", digest: "qc-walk", builtAt: new Date() };
+      }));
+      // ตัวสร้างรอบรุ่น 2 สร้างหัววันของงวดไว้แล้ว (UNSCHEDULED · workMin 0 — ไม่มีตารางกะในงวดนั้น) ⇒ แก้เฉพาะแถวที่ walk สร้าง (id ไม่อยู่ในภาพฐาน) + เติมวันที่ยังไม่มีแถว
+      const baseIds = man.baseline.ids["HrWorkDay"] ?? [];
+      const dates = days.map((d) => new Date(`${d}T00:00:00Z`));
+      const others = items.map((x) => x.employeeId).filter((id) => id !== zero);
+      const W1 = await P.hrWorkDay.updateMany({ where: { tenantId, periodKey: PER.DRAFT, employeeId: { in: others }, date: { in: dates }, dayClass: "UNSCHEDULED", NOT: { id: { in: baseIds } } }, data: { dayClass: "WORKDAY", dayStatus: "WORKED", plannedMin: WALK_WORKDAYS.workMin, workMin: WALK_WORKDAYS.workMin } });
+      const W0 = zero ? await P.hrWorkDay.updateMany({ where: { tenantId, periodKey: PER.DRAFT, employeeId: zero, date: { in: dates }, dayClass: "UNSCHEDULED", NOT: { id: { in: baseIds } } }, data: { dayClass: "WORKDAY", dayStatus: "ABSENT", plannedMin: WALK_WORKDAYS.workMin, workMin: 0, absentMin: WALK_WORKDAYS.workMin } }) : { count: 0 };
+      const r = await P.hrWorkDay.createMany({ data, skipDuplicates: true });
+      const worked = await P.hrWorkDay.count({ where: { tenantId, periodKey: PER.DRAFT, workMin: { gt: 0 } } });
+      const people = (await P.hrWorkDay.groupBy({ by: ["employeeId"], where: { tenantId, periodKey: PER.DRAFT, workMin: { gt: 0 } } })).length;
+      return { ok: worked > 0 && people === others.length, reason: `แก้ ${W1.count} + ขาด ${W0.count} + เติม ${r.count} · ${items.length} คน × ${days.length} วันทำการ · แถว workMin>0 ${worked} · คนที่มีวันทำงาน ${people}/${others.length} · ${WALK_WORKDAYS.zeroEmployee} = 0 นาที` };
+    }, (r) => r.ok, (r) => r.reason); // ◂ HR VIS-5e
   }
 
   // ORACLE-EDIT (HR VIS-5c · controller r2) ▸ 7b. ใบลาอนุมัติแล้วของต้น คลุมวันนี้ (ป้าย "ลาวันนี้" ในทะเบียน · A2) — hr.requestLeave + decideLeave ในนามเจ้าของ (แบบ seed-hr-qc ข้อ 9) ◂
   await step(`leave.today.${WALK.leaveToday.employee}`, async () => {
     const LT = WALK.leaveToday;
+    // HR VIS-5e ▸ ตารางกะของ seed-hr-qc เป็นสัปดาห์เดียว — วันนี้อาจเป็นวันหยุดของต้น ("ช่วงที่เลือกเป็นวันหยุดทั้งหมด") ⇒ เพิ่มกะวันนี้ 1 แถว (คัดลอกกะล่าสุดของเขา · แถวใหม่ ⇒ --down ลบ) ◂
+    const todayDate = new Date(`${D.today}T00:00:00Z`);
+    if (!(await P.hrRosterEntry.findFirst({ where: { tenantId, employeeId: emp[LT.employee], date: todayDate }, select: { id: true } }))) {
+      const src = await P.hrRosterEntry.findFirst({ where: { tenantId, employeeId: emp[LT.employee] }, orderBy: { date: "desc" }, select: { systemId: true, shiftId: true, unitId: true, startMin: true, endMin: true, breakMin: true, crossesMidnight: true } });
+      if (src) man.ids.leaveTodayRoster = (await P.hrRosterEntry.create({ data: { tenantId, ...src, employeeId: emp[LT.employee], date: todayDate, published: true, publishedAt: new Date() }, select: { id: true } })).id;
+      writeManifest(man);
+    }
     const lv = await hr.requestLeave(ctx, { employeeId: emp[LT.employee], type: LT.type, fromDate: D.today, toDate: D.today, reason: LT.reason }); // ไม่ส่ง actorUserId = ทางเดียวกับ seed-hr-qc ข้อ 9
     await hr.decideLeave(ctx, lv.id, "APPROVED", uid("owner"));
     const row = await P.hrLeave.findFirst({ where: { id: lv.id }, select: { status: true } });
     man.ids.leaveToday = lv.id;
     writeManifest(man);
-    return { ok: row?.status === "APPROVED", reason: `${lv.id} ${row?.status} ${D.today}` };
+    return { ok: row?.status === "APPROVED", reason: `${lv.id} ${row?.status} ${D.today}${man.ids.leaveTodayRoster ? ` · + กะวันนี้ ${man.ids.leaveTodayRoster}` : ""}` }; // HR VIS-5e: leave-today roster note ◂
   }, (r) => r.ok, (r) => r.reason); // ◂ HR VIS-5c
+
+  // HR VIS-5e ▸ 7c. พนักงานเสริมที่เริ่มเดือนนี้ (รายวัน · รายชั่วโมง · เบอร์+ที่อยู่ · เติม 4) — หลังสร้างรอบ ⇒ รอบของ walk ไม่เปลี่ยน · ทะเบียน > 20 คน ◂
+  for (const [key, e] of Object.entries(WALK_EMPLOYEES).filter(([, x]) => x.start === "thisMonth")) await step(`emp.${key}`, () => mkWalkEmp(key, e), (r) => r.ok, (r) => r.reason);
+  await step("register.count>20", async () => {
+    const n = await P.hrEmployee.count({ where: { tenantId, systemId: ctx.systemId, employmentStatus: { not: "ENDED" } } });
+    return { ok: n > 20, reason: `${n} คนที่ยังไม่สิ้นสุด (PAGE_SIZE 20)` };
+  }, (r) => r.ok, (r) => r.reason); // ◂ HR VIS-5e
 
   // 8a. ข้อมูลผู้จ่ายเงิน (ทั้งหนังสือรับรองเงินเดือนและแบบยื่นใช้ชื่อนายจ้าง/ผู้ลงนามจากที่นี่)
   await step("filing.profile", () =>
@@ -477,12 +577,18 @@ try {
   if ((req as Any)?.ok) man.ids.certPending = (req as Any).certId;
 
   // 9. แบบยื่น: ข้อมูลผู้จ่าย + บุคคล → ภ.ง.ด.1 + สปส.1-10 (รอบที่จ่ายแล้ว) + 50 ทวิ (วิว · ANNUAL · now = 5 ม.ค. ปีหน้า — ANNUAL ออกได้หลังสิ้นปีภาษี)
-  for (const [k, id, first] of [["view", man.ids["emp.view"], "วิว"], ["namfon", emp.namfon, "น้ำฝน"], ["bow", emp.bow, "พิมพ์ชนก"]] as const) {
+  for (const [k, id, first] of [["view", man.ids["emp.view"], "วิว"], ["namfon", emp.namfon, "น้ำฝน"], ["bow", emp.bow, "พิมพ์ชนก"], ["big", man.ids["emp.big"], "ใหญ่"]] as const) { // HR VIS-5e ▸ + ใหญ่ (ภ.ง.ด.1 > 0) ◂
     if (id) await step(`filing.person.${k}`, () => filings.saveFilingPerson(ctx, owner, { employeeId: id, title: "นางสาว", firstName: first, lastName: "ใจดี" }));
   }
   const paidRun = man.ids.runs.PAID as string | undefined;
   const g1 = await step(`filing.PND1 ${PER.PAID}`, () => filings.generateFiling(ctx, owner, { kind: "PND1", period: PER.PAID }), (r: Any) => r?.ok, (r: Any) => (r?.ok ? `${r.fileId} ${r.lineCount} บรรทัด` : `${r?.code} ${r?.reason}`));
-  if ((g1 as Any)?.ok) man.ids.filingPnd1 = (g1 as Any).fileId;
+  if ((g1 as Any)?.ok) {
+    man.ids.filingPnd1 = (g1 as Any).fileId;
+    await step("filing.PND1.tax>0", async () => { // HR VIS-5e ▸ ภ.ง.ด.1 ไม่เป็นศูนย์ (ใหญ่ ฿1,250,000) ◂
+      const f = await P.hrFilingFile.findFirst({ where: { id: man.ids.filingPnd1 }, select: { lineCount: true, totalSatang: true, taxSatang: true } });
+      return { ok: !!f && Number(f.taxSatang) > 0, reason: `${f?.lineCount ?? "-"} บรรทัด · เงินได้ ${String(f?.totalSatang ?? "-")} · ภาษี ${String(f?.taxSatang ?? "-")} สต.` };
+    }, (r) => r.ok, (r) => r.reason);
+  }
   if (paidRun) {
     const g2 = await step("filing.SSO110", () => filings.generateFiling(ctx, owner, { kind: "SSO110", runId: paidRun }), (r: Any) => r?.ok, (r: Any) => (r?.ok ? `${r.fileId} ${r.lineCount} บรรทัด` : `${r?.code} ${r?.reason}`));
     if ((g2 as Any)?.ok) man.ids.filingSso = (g2 as Any).fileId;

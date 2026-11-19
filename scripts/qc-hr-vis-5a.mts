@@ -7,6 +7,7 @@ import { type Any, type Def, ROOT, rd, errText, sha, stripComments, diffHunks, c
 import { installNetGuard, NET, sweepTenants, sweepResidue } from "./qc-hr-h4.3-lib.mjs";
 import { v1Item, v2Item } from "./qc-hr-h3.8-lib.mjs";
 import { changedFiles, fileAt, bodyOf } from "./qc-hr-priv-2-lib.mjs";
+import { vis5eOk } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov: VIS5E_ALLOW (brief §7.8) ◂
 import { VIEWS, MSG, LOC, installIntlShim, idsIn, idMatch, elById, textOfHtml, THAI, AMOUNT, labelOf, satArith, minus, vis5aUnmarked, oracleEditOk, payrollParams, ROUTES, ROUTE_SRC, spOf, appPages, serverActionCaptures, swcBoundArgs } from "./qc-hr-vis-5a-lib.mjs";
 
 const SUITE = "qc-hr-vis-5a", ARGV = process.argv.slice(2), FORCE = process.env.QC_FORCE === "1" || ARGV.includes("--force-run"), PFX = "qc-hr-vis5a-";
@@ -126,9 +127,9 @@ const CH = changedFiles(BASE).filter((f) => !/^(ledger|scratchpad)\//.test(f));
  //   (new files: absent in base + "HR VIS-5c" in lines 1-3) · the list is explicit (VIS-5c product files · module-tabs · the oracles/tools edited for VIS-5c) · never a whole file ◂
  const V5C_FILES = ["src/app/app/sys/[id]/hr/employees/page.tsx", "src/app/app/sys/[id]/hr/employees/[employeeId]/page.tsx", "src/lib/modules/hr/EmployeeProfileForm.tsx", "src/lib/modules/hr/ui.tsx", "src/components/module-tabs.tsx", "scripts/walk-hr.mts", "scripts/seed-hr-walk.mts", ...["vis-5a", "vis-5b", "vis-5c", "vis-5-lib", "priv-2", "priv-3", "priv-3-lib", "h4.3-lib", "h1.1", "leave-3"].map((x) => `scripts/qc-hr-${x}.mts`)], V5C_NEW = ["src/lib/modules/hr/people-ui.tsx", "src/lib/modules/hr/people-rules.ts"]; // ORACLE-EDIT (HR VIS-5c · controller r2) ◂
  const v5cOk = (f: string) => (V5C_NEW.includes(f) ? isNew(f) && rd(f).split("\n").slice(0, 3).join("\n").includes("HR VIS-5c") : V5C_FILES.includes(f) && !isNew(f) && (diffHunks(BASE, f) ?? []).length > 0 && (diffHunks(BASE, f) ?? []).every((h) => h.added.some((l) => l.includes("HR VIS-5c")))); // ORACLE-EDIT (HR VIS-5c · controller r2) ◂
- const out = CH.filter((f) => !v5dOk(f) /* ORACLE-EDIT (HR VIS-5d · controller) S2 ◂ */ && ![...ALLOW_SRC, ...ALLOW_DATA, ...OWN].includes(f) && !(/^scripts\/qc-.*\.mts$/.test(f) && !isNew(f) && oracleEditOk(BASE, f)) && !(TOOL.includes(f) && !isNew(f) && !vis5aUnmarked(BASE, [f], isNew).length) && !v5cOk(f)); // ORACLE-EDIT (HR VIS-5a · controller): + TOOL ◂ · ORACLE-EDIT (HR VIS-5c · controller r2): + v5cOk ◂ · ORACLE-EDIT (HR VIS-5d re-merge · controller) 20 Nov: VIS-5c v5cOk + VIS-5d v5dOk both kept ◂
+ const out = CH.filter((f) => !v5dOk(f) /* ORACLE-EDIT (HR VIS-5d · controller) S2 ◂ */ && ![...ALLOW_SRC, ...ALLOW_DATA, ...OWN].includes(f) && !(/^scripts\/qc-.*\.mts$/.test(f) && !isNew(f) && oracleEditOk(BASE, f)) && !(TOOL.includes(f) && !isNew(f) && !vis5aUnmarked(BASE, [f], isNew).length) && !v5cOk(f) && vis5eOk(BASE, f) !== true /* ORACLE-EDIT (HR VIS-5e · controller) 20 Nov S2: + VIS5E_ALLOW ◂ */); // ORACLE-EDIT (HR VIS-5a · controller): + TOOL ◂ · ORACLE-EDIT (HR VIS-5c · controller r2): + v5cOk ◂ · ORACLE-EDIT (HR VIS-5d re-merge · controller) 20 Nov: VIS-5c v5cOk + VIS-5d v5dOk both kept ◂ /* ORACLE-EDIT (HR VIS-5e · controller) 20 Nov re-merge: VIS-5d + VIS-5e both kept ◂ */
  chk("S2", !out.length, "none", `outside=${L(out)} base=${BASE.slice(0, 9)}`);
- const bad = vis5aUnmarked(BASE, CH.filter((f) => ALLOW_SRC.includes(f) && !v5dOk(f)), isNew); // ORACLE-EDIT (HR VIS-5d · controller) S3: payroll-run-ui.tsx PayrollEngineCard hunks of VIS-5d ◂
+ const bad = vis5aUnmarked(BASE, CH.filter((f) => ALLOW_SRC.includes(f) && !v5dOk(f) && vis5eOk(BASE, f) !== true), isNew); // ORACLE-EDIT (HR VIS-5d · controller) S3: payroll-run-ui.tsx PayrollEngineCard hunks of VIS-5d ◂ // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov S3: a VIS-5e lane-B edit of a VIS-5a file (every hunk "HR VIS-5e … ◂") is not an unmarked VIS-5a hunk ◂ /* ORACLE-EDIT (HR VIS-5e · controller) 20 Nov re-merge: VIS-5d + VIS-5e both kept ◂ */
  chk("S3", !bad.length, "", L(bad));
  const s4: string[] = [];
  for (const [f, ns] of BODIES) { const a = stripComments(rd(f)), b = stripComments(fileAt(BASE, f) ?? ""); for (const n of ns) { const x = bodyOf(a, n), y = bodyOf(b, n); if (!x || sha(x) !== sha(y)) s4.push(`${f.split("/").pop()}:${n}${x ? "" : "∅"}`); } }
@@ -140,7 +141,7 @@ const CH = changedFiles(BASE).filter((f) => !/^(ledger|scratchpad)\//.test(f));
   const hs = diffHunks(BASE, f) ?? [], extra = minus(satArith(hs.flatMap((h) => h.added)), satArith(hs.flatMap((h) => h.removed)));
   if (extra.length) s5.push(`${f.split("/").pop()}: ${extra.slice(0, 3).join(" ; ")}`);
  }
- for (const f of CH.filter((p) => p.startsWith("src/") && isNew(p) && !(/^src\/lib\/modules\/hr\/(settings-view\.ts|settings-ui\.tsx|[\w-]*TemplateRowsEditor[\w-]*\.tsx)$/.test(p) && v5dOk(p)))) if (/^\s*["']use client["']/.test(rd(f))) s5.push(`new client ${f}`); // ORACLE-EDIT (HR VIS-5d · controller) S5: Q8 TemplateRowsEditor (brief §7.9) ◂
+ for (const f of CH.filter((p) => p.startsWith("src/") && isNew(p) && !(/^src\/lib\/modules\/hr\/(settings-view\.ts|settings-ui\.tsx|[\w-]*TemplateRowsEditor[\w-]*\.tsx)$/.test(p) && v5dOk(p)) && vis5eOk(BASE, p) !== true /* ORACLE-EDIT (HR VIS-5e · controller) 20 Nov S5: the VIS-5e C0 client component (fresh, marker in lines 1–3) — the *Satang rule above still applies to it ◂ */)) if (/^\s*["']use client["']/.test(rd(f))) s5.push(`new client ${f}`); // ORACLE-EDIT (HR VIS-5d · controller) S5: Q8 TemplateRowsEditor (brief §7.9) ◂ /* ORACLE-EDIT (HR VIS-5e · controller) 20 Nov re-merge: VIS-5d + VIS-5e both kept ◂ */
  chk("S5", !s5.length, "", L(s5));
 }
 {
