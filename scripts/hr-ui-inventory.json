@@ -1043,32 +1043,6 @@
   },
   {
    "page": "/app/sys/[id]/hr/settings",
-   "testid": "hr-settings-stub-note",
-   "kind": "display",
-   "interactive": false,
-   "file": "src/app/app/sys/[id]/hr/settings/page.tsx",
-   "conditional": "ผู้ตั้งค่าได้ (OWNER · MANAGER · hr.employee.create)",
-   "roles": [
-    "owner",
-    "manager",
-    "manager-branch"
-   ],
-   "hiddenFor": [
-    "kiosk",
-    "member",
-    "staff",
-    "payroll",
-    "payrollSelf"
-   ],
-   "expect": {
-    "type": "display"
-   },
-   "wo": "H1.2",
-   "oracle": "qc-hr-h1.2",
-   "note": "role=note บอกว่าเป็นหน้าย่อ"
-  },
-  {
-   "page": "/app/sys/[id]/hr/settings",
    "testid": "hr-settings-message",
    "kind": "display",
    "interactive": false,
@@ -4204,7 +4178,7 @@
    "kind": "link",
    "interactive": true,
    "file": "src/app/app/sys/[id]/hr/settings/page.tsx",
-   "conditional": "ผู้ตั้งค่าได้ (OWNER · MANAGER · hr.employee.create) — เท่ากับหน้าตั้งค่า (Q8)",
+   "conditional": "ผู้ตั้งค่าได้ (OWNER · MANAGER · hr.employee.create) — เท่ากับหน้าตั้งค่า (Q8) — รายการเมนูซ้าย \"ตารางกฎหมาย\" (VIS-5d)",
    "roles": [
     "owner",
     "manager",
@@ -17449,6 +17423,622 @@
    "wo": "VIS-5c",
    "oracle": "qc-hr-vis-5c",
    "note": "ประเมิน › → แท็บประวัติ (ปุ่มยืนยันผ่านทดลองงานจริงอยู่ที่นั่น · ruling 2) — HR VIS-5c r2"
+  },
+  {
+   "page": "/app/sys/[id]/hr/settings",
+   "testid": "hr-set-nav",
+   "kind": "display",
+   "interactive": false,
+   "file": "src/lib/modules/hr/settings-ui.tsx",
+   "conditional": "ผู้ตั้งค่าได้ (OWNER · MANAGER · hr.employee.create) — เท่ากับหน้าตั้งค่า",
+   "roles": [
+    "owner",
+    "manager",
+    "manager-branch"
+   ],
+   "hiddenFor": [
+    "kiosk",
+    "member",
+    "staff",
+    "payroll",
+    "payrollSelf"
+   ],
+   "expect": {
+    "type": "display"
+   },
+   "wo": "VIS-5d",
+   "oracle": "qc-hr-vis-5d",
+   "note": "เมนูซ้าย ตั้งค่าพนักงาน (ภาพ 08 .snav) · หัวเมนู + บรรทัดท้าย · จอ < 1024 = แถวเลื่อน data-scroll=x"
+  },
+  {
+   "page": "/app/sys/[id]/hr/settings",
+   "testid": "hr-set-nav-*",
+   "kind": "link",
+   "interactive": true,
+   "file": "src/lib/modules/hr/settings-ui.tsx",
+   "conditional": "ผู้ตั้งค่าได้ (OWNER · MANAGER · hr.employee.create) — เท่ากับหน้าตั้งค่า · * = shifts | leave | holidays | rules | pay | connect | life (canSeeLifecycle) | staff (OWNER เท่านั้น → /app/settings/staff)",
+   "roles": [
+    "owner",
+    "manager",
+    "manager-branch"
+   ],
+   "hiddenFor": [
+    "kiosk",
+    "member",
+    "staff",
+    "payroll",
+    "payrollSelf"
+   ],
+   "expect": {
+    "type": "navigate",
+    "target": "/app/sys/[id]/hr/settings?tab=*"
+   },
+   "wo": "VIS-5d",
+   "oracle": "qc-hr-vis-5d",
+   "note": "รายการเมนู ?tab= (≥ 44 px · aria-current = แท็บที่เปิด)"
+  },
+  {
+   "page": "/app/sys/[id]/hr/settings",
+   "testid": "hr-set-nav-staff",
+   "kind": "link",
+   "interactive": true,
+   "file": "src/lib/modules/hr/settings-ui.tsx",
+   "conditional": "เจ้าของร้านเท่านั้น (Q3)",
+   "roles": [
+    "owner"
+   ],
+   "hiddenFor": [
+    "manager",
+    "manager-branch",
+    "kiosk",
+    "member",
+    "staff",
+    "payroll",
+    "payrollSelf"
+   ],
+   "expect": {
+    "type": "navigate",
+    "target": "/app/settings/staff"
+   },
+   "wo": "VIS-5d",
+   "oracle": "qc-hr-vis-5d",
+   "note": "รายการเมนู สิทธิ์ผู้จัดการ → หน้าผู้ใช้งานและสิทธิ์ของร้าน"
+  },
+  {
+   "page": "/app/sys/[id]/hr/settings",
+   "testid": "hr-set-connections",
+   "kind": "display",
+   "interactive": false,
+   "file": "src/lib/modules/hr/settings-ui.tsx",
+   "conditional": "ผู้ตั้งค่าได้ (OWNER · MANAGER · hr.employee.create) — เท่ากับหน้าตั้งค่า",
+   "roles": [
+    "owner",
+    "manager",
+    "manager-branch"
+   ],
+   "hiddenFor": [
+    "kiosk",
+    "member",
+    "staff",
+    "payroll",
+    "payrollSelf"
+   ],
+   "expect": {
+    "type": "display"
+   },
+   "wo": "VIS-5d",
+   "oracle": "qc-hr-vis-5d",
+   "note": "การ์ดการเชื่อมต่อ (ย่อ) ขวามือ · ลิงก์ ทั้งหมด → /app/settings/connections"
+  },
+  {
+   "page": "/app/sys/[id]/hr/settings",
+   "testid": "hr-set-conn-*",
+   "kind": "link",
+   "interactive": true,
+   "file": "src/lib/modules/hr/settings-ui.tsx",
+   "conditional": "ผู้ตั้งค่าได้ (OWNER · MANAGER · hr.employee.create) — เท่ากับหน้าตั้งค่า · * = account | line",
+   "roles": [
+    "owner",
+    "manager",
+    "manager-branch"
+   ],
+   "hiddenFor": [
+    "kiosk",
+    "member",
+    "staff",
+    "payroll",
+    "payrollSelf"
+   ],
+   "expect": {
+    "type": "navigate",
+    "target": "/app/sys/[id]/hr/settings?tab=pay#hr-pay-accounting | ?tab=connect#hr-line-settings"
+   },
+   "wo": "VIS-5d",
+   "oracle": "qc-hr-vis-5d",
+   "note": "แถวเชื่อมต่อ บัญชี (ลงบัญชีเงินเดือน) · แชท LINE พนักงาน · วงกลมติ๊ก = เชื่อมแล้ว"
+  },
+  {
+   "page": "/app/sys/[id]/hr/settings/law",
+   "testid": "hr-set-nav",
+   "kind": "display",
+   "interactive": false,
+   "file": "src/lib/modules/hr/settings-ui.tsx",
+   "conditional": "ผู้ตั้งค่าได้ (OWNER · MANAGER · hr.employee.create) — เท่ากับหน้าตั้งค่า",
+   "roles": [
+    "owner",
+    "manager",
+    "manager-branch"
+   ],
+   "hiddenFor": [
+    "kiosk",
+    "member",
+    "staff",
+    "payroll",
+    "payrollSelf"
+   ],
+   "expect": {
+    "type": "display"
+   },
+   "wo": "VIS-5d",
+   "oracle": "qc-hr-vis-5d",
+   "note": "เมนูซ้าย ตั้งค่าพนักงาน (ภาพ 08 .snav) · หัวเมนู + บรรทัดท้าย · จอ < 1024 = แถวเลื่อน data-scroll=x"
+  },
+  {
+   "page": "/app/sys/[id]/hr/settings/law",
+   "testid": "hr-set-nav-*",
+   "kind": "link",
+   "interactive": true,
+   "file": "src/lib/modules/hr/settings-ui.tsx",
+   "conditional": "ผู้ตั้งค่าได้ (OWNER · MANAGER · hr.employee.create) — เท่ากับหน้าตั้งค่า · * = shifts | leave | holidays | rules | pay | connect | life (canSeeLifecycle) | staff (OWNER เท่านั้น → /app/settings/staff)",
+   "roles": [
+    "owner",
+    "manager",
+    "manager-branch"
+   ],
+   "hiddenFor": [
+    "kiosk",
+    "member",
+    "staff",
+    "payroll",
+    "payrollSelf"
+   ],
+   "expect": {
+    "type": "navigate",
+    "target": "/app/sys/[id]/hr/settings?tab=*"
+   },
+   "wo": "VIS-5d",
+   "oracle": "qc-hr-vis-5d",
+   "note": "รายการเมนู ?tab= (≥ 44 px · aria-current = แท็บที่เปิด)"
+  },
+  {
+   "page": "/app/sys/[id]/hr/settings/law",
+   "testid": "hr-set-connections",
+   "kind": "display",
+   "interactive": false,
+   "file": "src/lib/modules/hr/settings-ui.tsx",
+   "conditional": "ผู้ตั้งค่าได้ (OWNER · MANAGER · hr.employee.create) — เท่ากับหน้าตั้งค่า",
+   "roles": [
+    "owner",
+    "manager",
+    "manager-branch"
+   ],
+   "hiddenFor": [
+    "kiosk",
+    "member",
+    "staff",
+    "payroll",
+    "payrollSelf"
+   ],
+   "expect": {
+    "type": "display"
+   },
+   "wo": "VIS-5d",
+   "oracle": "qc-hr-vis-5d",
+   "note": "การ์ดการเชื่อมต่อ (ย่อ) ขวามือ · ลิงก์ ทั้งหมด → /app/settings/connections"
+  },
+  {
+   "page": "/app/sys/[id]/hr/settings/law",
+   "testid": "hr-set-conn-*",
+   "kind": "link",
+   "interactive": true,
+   "file": "src/lib/modules/hr/settings-ui.tsx",
+   "conditional": "ผู้ตั้งค่าได้ (OWNER · MANAGER · hr.employee.create) — เท่ากับหน้าตั้งค่า · * = account | line",
+   "roles": [
+    "owner",
+    "manager",
+    "manager-branch"
+   ],
+   "hiddenFor": [
+    "kiosk",
+    "member",
+    "staff",
+    "payroll",
+    "payrollSelf"
+   ],
+   "expect": {
+    "type": "navigate",
+    "target": "/app/sys/[id]/hr/settings?tab=pay#hr-pay-accounting | ?tab=connect#hr-line-settings"
+   },
+   "wo": "VIS-5d",
+   "oracle": "qc-hr-vis-5d",
+   "note": "แถวเชื่อมต่อ บัญชี (ลงบัญชีเงินเดือน) · แชท LINE พนักงาน · วงกลมติ๊ก = เชื่อมแล้ว"
+  },
+  {
+   "page": "/app/sys/[id]/hr/settings/law",
+   "testid": "hr-settings-law-link",
+   "kind": "link",
+   "interactive": true,
+   "file": "src/app/app/sys/[id]/hr/settings/law/page.tsx",
+   "conditional": "ผู้ตั้งค่าได้ (OWNER · MANAGER · hr.employee.create) — เท่ากับหน้าตั้งค่า",
+   "roles": [
+    "owner",
+    "manager",
+    "manager-branch"
+   ],
+   "hiddenFor": [
+    "kiosk",
+    "member",
+    "staff",
+    "payroll",
+    "payrollSelf"
+   ],
+   "expect": {
+    "type": "navigate",
+    "target": "/app/sys/[id]/hr/settings/law"
+   },
+   "wo": "VIS-5d",
+   "oracle": "qc-hr-vis-5d",
+   "note": "รายการเมนู ตารางกฎหมาย (หน้านี้ · aria-current)"
+  },
+  {
+   "page": "/app/sys/[id]/hr/settings",
+   "testid": "hr-set-panel-*",
+   "kind": "display",
+   "interactive": false,
+   "file": "src/app/app/sys/[id]/hr/settings/page.tsx",
+   "conditional": "ผู้ตั้งค่าได้ (OWNER · MANAGER · hr.employee.create) — เท่ากับหน้าตั้งค่า · * = แท็บที่เปิด (settingsTabOf)",
+   "roles": [
+    "owner",
+    "manager",
+    "manager-branch"
+   ],
+   "hiddenFor": [
+    "kiosk",
+    "member",
+    "staff",
+    "payroll",
+    "payrollSelf"
+   ],
+   "expect": {
+    "type": "display"
+   },
+   "wo": "VIS-5d",
+   "oracle": "qc-hr-vis-5d",
+   "note": "แผงของแท็บ — ส่วนเดิมทุกส่วน ด่านเดิม"
+  },
+  {
+   "page": "/app/sys/[id]/hr/settings",
+   "testid": "hr-set-empty",
+   "kind": "display",
+   "interactive": false,
+   "file": "src/app/app/sys/[id]/hr/settings/page.tsx",
+   "conditional": "?tab= ที่ผู้ดูไม่มีในเมนู (เช่น life สำหรับผู้จัดการที่ไม่มีคีย์)",
+   "roles": [
+    "manager",
+    "manager-branch"
+   ],
+   "hiddenFor": [
+    "kiosk",
+    "member",
+    "staff",
+    "payroll",
+    "payrollSelf"
+   ],
+   "expect": {
+    "type": "display"
+   },
+   "wo": "VIS-5d",
+   "oracle": "qc-hr-vis-5d",
+   "note": "เมนู + ข้อความว่าง (ไม่มีหน้าเปล่า)"
+  },
+  {
+   "page": "/app/sys/[id]/hr/settings",
+   "testid": "hr-set-readonly-line",
+   "kind": "display",
+   "interactive": false,
+   "file": "src/lib/modules/hr/line-ui.tsx",
+   "conditional": "ผู้ตั้งค่าที่ดูแลบางสาขา (บันทึก LINE ได้เฉพาะผู้ดูแลทุกสาขา)",
+   "roles": [
+    "manager-branch"
+   ],
+   "hiddenFor": [
+    "kiosk",
+    "member",
+    "staff",
+    "payrollSelf"
+   ],
+   "expect": {
+    "type": "display"
+   },
+   "wo": "VIS-5d",
+   "oracle": "qc-hr-vis-5d",
+   "note": "บรรทัดเหตุผล + ค่าที่อ่านได้ แทนช่องที่บันทึกไม่ได้ (§7.3)"
+  },
+  {
+   "page": "/app/sys/[id]/hr/settings",
+   "testid": "hr-set-readonly-life",
+   "kind": "display",
+   "interactive": false,
+   "file": "src/lib/modules/hr/lifecycle-ui.tsx",
+   "conditional": "ผู้ถือคีย์ hr.employee.create ที่ดูแลบางสาขา (ค่าวงจรพนักงานใช้ทั้งร้าน)",
+   "roles": [],
+   "hiddenFor": [
+    "kiosk",
+    "member",
+    "staff",
+    "payrollSelf"
+   ],
+   "expect": {
+    "type": "display"
+   },
+   "wo": "VIS-5d",
+   "oracle": "qc-hr-vis-5d",
+   "note": "บรรทัดเหตุผล + ค่าที่อ่านได้ แทนช่องที่บันทึกไม่ได้ (§7.3)"
+  },
+  {
+   "page": "/app/sys/[id]/hr/settings",
+   "testid": "hr-set-readonly-filing",
+   "kind": "display",
+   "interactive": false,
+   "file": "src/lib/modules/hr/filings/ui.tsx",
+   "conditional": "ผู้ผ่านด่านแบบยื่นที่ไม่ใช่เจ้าของร้าน (hr.payroll.read + hr.payroll.pay ทุกสาขา)",
+   "roles": [
+    "payroll"
+   ],
+   "hiddenFor": [
+    "kiosk",
+    "member",
+    "staff",
+    "payrollSelf"
+   ],
+   "expect": {
+    "type": "display"
+   },
+   "wo": "VIS-5d",
+   "oracle": "qc-hr-vis-5d",
+   "note": "บรรทัดเหตุผล + ค่าที่อ่านได้ แทนช่องที่บันทึกไม่ได้ (§7.3)"
+  },
+  {
+   "page": "/app/sys/[id]/hr/settings",
+   "testid": "hr-set-readonly-law-presets",
+   "kind": "display",
+   "interactive": false,
+   "file": "src/lib/modules/hr/leave-presets-ui.tsx",
+   "conditional": "ผู้ตั้งค่าที่เพิ่มประเภทลาทั้งร้านไม่ได้ (ดูแลบางสาขา) · อยู่ในส่วนพับ \"ประเภทลาตามกฎหมาย (ดูอย่างเดียว)\"",
+   "roles": [
+    "manager-branch"
+   ],
+   "hiddenFor": [
+    "kiosk",
+    "member",
+    "staff",
+    "payrollSelf"
+   ],
+   "expect": {
+    "type": "display"
+   },
+   "wo": "VIS-5d",
+   "oracle": "qc-hr-vis-5d",
+   "note": "บรรทัดเหตุผลแทนฟอร์มเพิ่มที่ผู้ดูคนนี้ใช้ไม่ได้ (§7.3 · N6 visual r1)"
+  },
+  {
+   "page": "/app/sys/[id]/hr/settings",
+   "testid": "hr-set-tpl-*-add",
+   "kind": "button",
+   "interactive": true,
+   "file": "src/lib/modules/hr/TemplateRowsEditor.tsx",
+   "conditional": "แท็บวงจรพนักงาน · ผู้แก้ได้ (ทุกสาขา) · มี JS (ไม่มี JS = textarea เดิม)",
+   "roles": [
+    "owner"
+   ],
+   "hiddenFor": [
+    "manager",
+    "manager-branch",
+    "kiosk",
+    "member",
+    "staff",
+    "payroll",
+    "payrollSelf"
+   ],
+   "expect": {
+    "type": "ui"
+   },
+   "wo": "VIS-5d",
+   "oracle": "qc-hr-vis-5d",
+   "note": "ตัวแก้แม่แบบ (Q8) · * แรก = on | off · เพิ่มรายการ · เขียนลง textarea เดิม"
+  },
+  {
+   "page": "/app/sys/[id]/hr/settings",
+   "testid": "hr-set-tpl-*-title-*",
+   "kind": "input",
+   "interactive": true,
+   "file": "src/lib/modules/hr/TemplateRowsEditor.tsx",
+   "conditional": "แท็บวงจรพนักงาน · ผู้แก้ได้ (ทุกสาขา) · มี JS (ไม่มี JS = textarea เดิม)",
+   "roles": [
+    "owner"
+   ],
+   "hiddenFor": [
+    "manager",
+    "manager-branch",
+    "kiosk",
+    "member",
+    "staff",
+    "payroll",
+    "payrollSelf"
+   ],
+   "expect": {
+    "type": "ui"
+   },
+   "wo": "VIS-5d",
+   "oracle": "qc-hr-vis-5d",
+   "note": "ตัวแก้แม่แบบ (Q8) · * แรก = on | off · ชื่อรายการ · เขียนลง textarea เดิม"
+  },
+  {
+   "page": "/app/sys/[id]/hr/settings",
+   "testid": "hr-set-tpl-*-days-*",
+   "kind": "input",
+   "interactive": true,
+   "file": "src/lib/modules/hr/TemplateRowsEditor.tsx",
+   "conditional": "แท็บวงจรพนักงาน · ผู้แก้ได้ (ทุกสาขา) · มี JS (ไม่มี JS = textarea เดิม)",
+   "roles": [
+    "owner"
+   ],
+   "hiddenFor": [
+    "manager",
+    "manager-branch",
+    "kiosk",
+    "member",
+    "staff",
+    "payroll",
+    "payrollSelf"
+   ],
+   "expect": {
+    "type": "ui"
+   },
+   "wo": "VIS-5d",
+   "oracle": "qc-hr-vis-5d",
+   "note": "ตัวแก้แม่แบบ (Q8) · * แรก = on | off · ครบกำหนด (วัน) · เขียนลง textarea เดิม"
+  },
+  {
+   "page": "/app/sys/[id]/hr/settings",
+   "testid": "hr-set-tpl-*-up-*",
+   "kind": "button",
+   "interactive": true,
+   "file": "src/lib/modules/hr/TemplateRowsEditor.tsx",
+   "conditional": "แท็บวงจรพนักงาน · ผู้แก้ได้ (ทุกสาขา) · มี JS (ไม่มี JS = textarea เดิม)",
+   "roles": [
+    "owner"
+   ],
+   "hiddenFor": [
+    "manager",
+    "manager-branch",
+    "kiosk",
+    "member",
+    "staff",
+    "payroll",
+    "payrollSelf"
+   ],
+   "expect": {
+    "type": "ui"
+   },
+   "wo": "VIS-5d",
+   "oracle": "qc-hr-vis-5d",
+   "note": "ตัวแก้แม่แบบ (Q8) · * แรก = on | off · เลื่อนขึ้น · เขียนลง textarea เดิม"
+  },
+  {
+   "page": "/app/sys/[id]/hr/settings",
+   "testid": "hr-set-tpl-*-down-*",
+   "kind": "button",
+   "interactive": true,
+   "file": "src/lib/modules/hr/TemplateRowsEditor.tsx",
+   "conditional": "แท็บวงจรพนักงาน · ผู้แก้ได้ (ทุกสาขา) · มี JS (ไม่มี JS = textarea เดิม)",
+   "roles": [
+    "owner"
+   ],
+   "hiddenFor": [
+    "manager",
+    "manager-branch",
+    "kiosk",
+    "member",
+    "staff",
+    "payroll",
+    "payrollSelf"
+   ],
+   "expect": {
+    "type": "ui"
+   },
+   "wo": "VIS-5d",
+   "oracle": "qc-hr-vis-5d",
+   "note": "ตัวแก้แม่แบบ (Q8) · * แรก = on | off · เลื่อนลง · เขียนลง textarea เดิม"
+  },
+  {
+   "page": "/app/sys/[id]/hr/settings",
+   "testid": "hr-set-tpl-*-remove-*",
+   "kind": "button",
+   "interactive": true,
+   "file": "src/lib/modules/hr/TemplateRowsEditor.tsx",
+   "conditional": "แท็บวงจรพนักงาน · ผู้แก้ได้ (ทุกสาขา) · มี JS (ไม่มี JS = textarea เดิม)",
+   "roles": [
+    "owner"
+   ],
+   "hiddenFor": [
+    "manager",
+    "manager-branch",
+    "kiosk",
+    "member",
+    "staff",
+    "payroll",
+    "payrollSelf"
+   ],
+   "expect": {
+    "type": "ui"
+   },
+   "wo": "VIS-5d",
+   "oracle": "qc-hr-vis-5d",
+   "note": "ตัวแก้แม่แบบ (Q8) · * แรก = on | off · ลบรายการ · เขียนลง textarea เดิม"
+  },
+  {
+   "page": "/app/sys/[id]/hr/settings",
+   "testid": "hr-life-save",
+   "kind": "button",
+   "interactive": true,
+   "file": "src/lib/modules/hr/lifecycle-ui.tsx",
+   "conditional": "แท็บวงจรพนักงาน · ผู้แก้ได้ (ทุกสาขา)",
+   "roles": [
+    "owner"
+   ],
+   "hiddenFor": [
+    "manager",
+    "manager-branch",
+    "kiosk",
+    "member",
+    "staff",
+    "payroll",
+    "payrollSelf"
+   ],
+   "expect": {
+    "type": "mutation",
+    "target": "action:saveLifecyclePolicyAction"
+   },
+   "wo": "VIS-5d",
+   "oracle": "qc-hr-vis-5d",
+   "note": "บันทึกค่าตั้งวงจรพนักงาน → ?life= (มติผู้คุม 5: testid สำหรับ press probe)"
+  },
+  {
+   "page": "/app/sys/[id]/hr/settings",
+   "testid": "hr-set-bank-preset-open",
+   "kind": "button",
+   "interactive": true,
+   "file": "src/lib/modules/hr/bank-files/ui.tsx",
+   "conditional": "ผู้ผ่านด่านไฟล์โอน (canUseBankFiles) · แท็บรอบจ่าย",
+   "roles": [
+    "owner",
+    "payroll"
+   ],
+   "hiddenFor": [
+    "manager",
+    "manager-branch",
+    "kiosk",
+    "member",
+    "staff",
+    "payrollSelf"
+   ],
+   "expect": {
+    "type": "ui"
+   },
+   "wo": "VIS-5d",
+   "oracle": "qc-hr-vis-5d",
+   "note": "เปิดฟอร์มเพิ่มชุดคอลัมน์ CSV/Excel (พับไว้)"
   }
  ]
 }
