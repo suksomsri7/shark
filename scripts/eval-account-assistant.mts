@@ -120,7 +120,7 @@ export async function dryRunEstimate(opts: { profiles?: string[]; taskIds?: stri
     const micro = pricing.costMicroUsd(model, s?.tokensIn ?? 0, s?.tokensOut ?? 0);
     return { id: t.id, profile: t.profile, category: t.category, model, tokensIn: s?.tokensIn ?? 0, tokensOut: s?.tokensOut ?? 0, micro };
   });
-  const tot = rows.reduce((a, r) => ({ tin: a.tin + r.tokensIn, tout: a.tout + r.tokensOut, micro: a.micro + r.micro }), { tin: 0, tout: 0, micro: 0 });
+  const tot = rows.reduce((a: { tin: number; tout: number; micro: number }, r: Any) => ({ tin: a.tin + r.tokensIn, tout: a.tout + r.tokensOut, micro: a.micro + r.micro }), { tin: 0, tout: 0, micro: 0 });
   return { rows, tot, scriptedSummary: res.summary };
 }
 
