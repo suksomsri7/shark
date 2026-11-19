@@ -1,12 +1,40 @@
 // period-sweep.ts — ปิดงวดบัญชีอัตโนมัติ (WO-0039)
-// วนทุก AppSystem type ACCOUNT ทั้งแพลตฟอร์ม (cap 100) → ปิด "งวดเดือนก่อนหน้า" (เวลาไทย)
+// วนทุก AppSystem type ACCOUNT ทั้งแพลตฟอร์ม (แบ่งหน้า cursor id asc ครบทุกเล่ม — accountBookPages ด้านล่าง) → ปิด "งวดเดือนก่อนหน้า" (เวลาไทย)
 // ผ่าน closePeriod เดิม (Gate C: suspense 9999 เคลียร์ + ไม่มี needsReview) — เรียกใช้อย่างเดียว ไม่แก้
 // สำเร็จ → AppNotification "ปิดงวดบัญชีอัตโนมัติ" + นับ
 // Gate C ไม่ผ่าน → ข้าม (ไม่ throw) + AppNotification "ปิดงวดอัตโนมัติไม่สำเร็จ" ครั้งเดียวต่องวด (กันสแปม)
 // CLOSED แล้ว → ข้ามเงียบ · userId ที่ใช้ปิด = "system-auto"
 
 import { prisma } from "@/lib/core/db";
+import { logOps } from "@/lib/core/ops";
 import { closePeriod } from "./gl";
+
+// ── ตัวแบ่งหน้าสมุดทั้งแพลตฟอร์ม (ACC step-1 · 19 พ.ย.) ──
+// 🔴 เดิมตัวกวาดใช้ `take: 100/200` ไม่มี orderBy → สมุดเล่มที่ 101+ ไม่เคยถูกปิดงวด/เตือนเลย (บั๊ก production)
+//    ⇒ ตัวกวาดบัญชีทุกตัวที่วนทั้งแพลตฟอร์มต้องผ่านตัวนี้: ลำดับคงที่ · ครบทุกเล่ม · หน่วยความจำต่อหน้าจำกัด
+//    (อยู่ไฟล์นี้เพราะเป็นไฟล์ที่ได้สิทธิ์ prisma ดิบอยู่แล้ว — fitness F5.1 ไม่ให้เพิ่มไฟล์ใหม่)
+export type AccountBookRef = { id: string; tenantId: string };
+
+/** ขนาดหน้าปริยาย — ชุดทดสอบส่งค่าเล็กเพื่อพิสูจน์การข้ามหน้าโดยไม่ต้องสร้างสมุด 100+ เล่ม */
+export const ACCOUNT_BOOK_PAGE_SIZE = 100;
+
+/** คืนสมุดทุกเล่มทีละหน้า (id asc) จนหมด — ไม่มีเพดานรวม */
+export async function* accountBookPages(pageSize: number = ACCOUNT_BOOK_PAGE_SIZE): AsyncGenerator<AccountBookRef[]> {
+  const size = Number.isInteger(pageSize) && pageSize > 0 ? pageSize : ACCOUNT_BOOK_PAGE_SIZE;
+  let cursor: string | null = null;
+  for (;;) {
+    const page: AccountBookRef[] = await prisma.appSystem.findMany({
+      where: { type: "ACCOUNT", ...(cursor ? { id: { gt: cursor } } : {}) },
+      orderBy: { id: "asc" },
+      take: size,
+      select: { id: true, tenantId: true },
+    });
+    if (page.length === 0) return;
+    yield page;
+    if (page.length < size) return;
+    cursor = page[page.length - 1]!.id;
+  }
+}
 
 const AUTO_USER = "system-auto";
 const OK_TITLE = "ปิดงวดบัญชีอัตโนมัติ";
@@ -45,16 +73,19 @@ export function closeDayReached(now: Date, periodCloseDay: number | null): boole
   return bkkDay >= periodCloseDay;
 }
 
-export async function sweepAutoClosePeriods(now: Date = new Date()): Promise<number> {
+export async function sweepAutoClosePeriods(now: Date = new Date(), opts: { pageSize?: number } = {}): Promise<number> {
   const periodKey = prevPeriodKey(now);
+  let closed = 0;
+  // ACC step-1 (19 พ.ย.) ▸ เดิม `take: 100` ไม่มี orderBy → สมุดเล่มที่ 101+ ไม่เคยถูกปิดงวดอัตโนมัติ · ตอนนี้วนครบทุกหน้า
+  //   ร้านเดียวพัง → ops WARN แล้วไปต่อ (ไม่ทำให้สมุดเล่มถัดไปตกหล่นเงียบ ๆ) ◂
+  for await (const page of accountBookPages(opts.pageSize)) {
+    closed += await sweepPage(page, periodKey, now);
+  }
+  return closed;
+}
 
-  const systems = await prisma.appSystem.findMany({
-    where: { type: "ACCOUNT" },
-    select: { id: true, tenantId: true },
-    take: 100,
-  });
-
-  // WO 8.2 (§9.3): อ่านสวิตช์ "ปิดงวดอัตโนมัติ / แจ้งเตือน" ของทุกร้านทีเดียว (ไม่ยิงต่อร้าน)
+async function sweepPage(systems: AccountBookRef[], periodKey: string, now: Date): Promise<number> {
+  // WO 8.2 (§9.3): อ่านสวิตช์ "ปิดงวดอัตโนมัติ / แจ้งเตือน" ของทั้งหน้าทีเดียว (ไม่ยิงต่อร้าน)
   // 🔴 ร้านที่ยัง**ไม่มีแถวตั้งค่า** ต้องถือว่า "เปิด" (= ค่า default ของคอลัมน์)
   //    ก่อน WO 8.2 ตัวกวาดปิดงวดให้ทุกระบบบัญชีโดยไม่มีสวิตช์ — ถ้าตีความว่า "ไม่มีแถว = ปิด"
   //    ร้านที่สร้างใหม่จะเสียฟีเจอร์เดิมไปเงียบ ๆ (qc-account-deep AD-2.1–2.4 จับได้)
@@ -63,25 +94,40 @@ export async function sweepAutoClosePeriods(now: Date = new Date()): Promise<num
     select: { systemId: true, autoClosePeriods: true, autoCloseNotify: true, periodCloseDay: true },
   });
   const policyBySystem = new Map(settingsRows.map((r) => [r.systemId, r]));
-
   let closed = 0;
   for (const sys of systems) {
+    try {
+      closed += await sweepOne(sys, policyBySystem.get(sys.id), periodKey, now);
+    } catch (e) {
+      await logOps("WARN", "account-period-sweep", `ปิดงวดอัตโนมัติล้ม (ระบบ ${sys.id} งวด ${periodKey})`, {
+        tenantId: sys.tenantId,
+        detail: e instanceof Error ? (e.stack ?? e.message).slice(0, 1500) : String(e),
+      }).catch(() => {});
+    }
+  }
+  return closed;
+}
+
+type SweepPolicy = { autoClosePeriods: boolean; autoCloseNotify: boolean; periodCloseDay: number | null } | undefined;
+
+async function sweepOne(sys: AccountBookRef, pol: SweepPolicy, periodKey: string, now: Date): Promise<number> {
+  let closed = 0;
+  {
     const ctx = { tenantId: sys.tenantId, systemId: sys.id };
 
     // §9.3: ข้ามเฉพาะร้านที่ "ปิดสวิตช์ไว้เอง" — ไม่มีแถว = ใช้ค่า default (เปิด)
-    const pol = policyBySystem.get(sys.id);
-    if (!(pol?.autoClosePeriods ?? true)) continue;
+    if (!(pol?.autoClosePeriods ?? true)) return 0;
     const notify = pol?.autoCloseNotify ?? true;
     // ACCOUNT-FIX A6 — "วันปิดงวดของแต่ละเดือน" (นโยบายบัญชี): ตั้งไว้ = ปิดงวดเดือนก่อนอัตโนมัติตั้งแต่วันนั้นของเดือน (เวลาไทย)
     //   ก่อนถึงวัน = ยังไม่ปิด (ทีมบัญชียังลงรายการเดือนก่อนได้) · ไม่ตั้ง = ปิดตั้งแต่วันแรกของเดือนเหมือนเดิม
-    if (!closeDayReached(now, pol?.periodCloseDay ?? null)) continue;
+    if (!closeDayReached(now, pol?.periodCloseDay ?? null)) return 0;
 
     // CLOSED แล้ว → ข้ามเงียบ
     const existing = await prisma.accountPeriod.findFirst({
       where: { systemId: sys.id, periodKey },
       select: { status: true },
     });
-    if (existing?.status === "CLOSED") continue;
+    if (existing?.status === "CLOSED") return 0;
 
     const res = await closePeriod(ctx, periodKey, AUTO_USER);
 

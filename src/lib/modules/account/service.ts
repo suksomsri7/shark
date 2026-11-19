@@ -1,6 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { adjustReasonOf } from "@/lib/core/settings/legal/th-tax-2569"; // ACC T2.3 ◂
 import { safeReason } from "./errors";
+import { logOps } from "@/lib/core/ops";
+import { accountBookPages } from "./period-sweep";
 import { recordLegalAckInTx } from "@/lib/core/legal-ack";
 import { legalAmbient } from "@/lib/core/legal-ambient";
 import { accountNow } from "./clock";
@@ -5147,7 +5149,20 @@ export async function findPaymentRequestByToken(token: string) {
 }
 
 /** ปิดคำขอที่เลยวันหมดอายุทั้งระบบ (cron) — ปลอดภัยต่อการรันซ้ำ (แตะเฉพาะแถวที่ยัง PENDING) */
-export async function expirePaymentRequestsAll(now: Date): Promise<number> {
+export async function expirePaymentRequestsAll(now: Date, opts: { batchSize?: number } = {}): Promise<number> {
+  // ACC step-1 (19 พ.ย.) ▸ เดิมรอบละ 500 แถวไม่มี orderBy แล้วจบ → ค้างเกิน 500 ต้องรอรอบ cron ถัดไป (ลิงก์ที่หมดอายุยังจ่ายได้)
+  //   ตอนนี้ระบายทีละชุด (เรียง expiresAt,id) จนหมด · แต่ละชุดเป็นธุรกรรมของตัวเอง (สถานะ+event เกิดพร้อมกันเหมือนเดิม) ◂
+  const size = Number.isInteger(opts.batchSize) && (opts.batchSize ?? 0) > 0 ? opts.batchSize! : 500;
+  let total = 0;
+  for (let guard = 0; guard < 10_000; guard++) {
+    const { read, count } = await expirePaymentRequestsBatch(now, size);
+    total += count;
+    if (read < size) break;
+  }
+  return total;
+}
+
+async function expirePaymentRequestsBatch(now: Date, size: number): Promise<{ read: number; count: number }> {
   // WO C4: ต้องบอกปลายทางว่า "ลิงก์ใบไหนหมดอายุ" ⇒ อ่านแถวก่อนปิด (updateMany ไม่คืนแถวที่แตะ)
   //   ตัวนี้เดินข้ามร้าน (cron ของแพลตฟอร์ม) ⇒ event ผูก tenantId/systemId **ของแต่ละแถว**
   //   รันพร้อมกัน 2 โปรเซส: อีกตัวอาจปิดแถวไปก่อน → updateMany เห็น count น้อยกว่า rows แต่ event
@@ -5163,9 +5178,10 @@ export async function expirePaymentRequestsAll(now: Date): Promise<number> {
         amountSatang: true,
         document: { select: { docNo: true } },
       },
-      take: 500,
+      orderBy: [{ expiresAt: "asc" }, { id: "asc" }],
+      take: size,
     });
-    if (rows.length === 0) return 0;
+    if (rows.length === 0) return { read: 0, count: 0 };
     const res = await tx.accountPaymentRequest.updateMany({
       where: { id: { in: rows.map((r) => r.id) }, status: "PENDING" },
       data: { status: "EXPIRED" },
@@ -5180,7 +5196,7 @@ export async function expirePaymentRequestsAll(now: Date): Promise<number> {
         amountSatang: r.amountSatang,
       })),
     );
-    return res.count;
+    return { read: rows.length, count: res.count };
   });
 }
 
@@ -7827,21 +7843,34 @@ const MAX_LEAD_DAYS = 60;
 export async function runRecurringRules(
   now: Date = new Date(),
   opts?: { tenantId: string; systemId: string; ruleId?: string },
+  sweepOpts: { pageSize?: number } = {},
 ): Promise<RecurringRunSummary> {
   const horizon = new Date(now.getTime() + MAX_LEAD_DAYS * REC_DAY_MS);
-  const rules = await prisma.accountRecurringRule.findMany({
-    where: {
-      active: true,
-      nextRunAt: { lte: horizon },
-      ...(opts ? { tenantId: opts.tenantId, systemId: opts.systemId } : {}),
-      ...(opts?.ruleId ? { id: opts.ruleId } : {}),
-    },
-    orderBy: { nextRunAt: "asc" },
-    take: 500,
-  });
+  // ACC step-1 (19 พ.ย.) ▸ เดิม `take: 500` เรียง nextRunAt — กฎที่อยู่ในช่วงสร้างล่วงหน้าแต่ยังไม่ถึงวันกินที่ 500 แถวได้
+  //   แล้วกฎที่ถึงรอบจริงหลังแถวที่ 500 ไม่ถูกสร้างเลย · ตอนนี้แบ่งหน้า cursor id asc ครบทุกกฎ (id คงที่แม้ nextRunAt เปลี่ยนระหว่างรอบ) ◂
+  const pageSize = Number.isInteger(sweepOpts.pageSize) && (sweepOpts.pageSize ?? 0) > 0 ? sweepOpts.pageSize! : 500;
+  async function* rulePages() {
+    let cursor: string | null = null;
+    for (;;) {
+      const page: RecurringRuleRecord[] = await prisma.accountRecurringRule.findMany({
+        where: {
+          active: true,
+          nextRunAt: { lte: horizon },
+          ...(opts ? { tenantId: opts.tenantId, systemId: opts.systemId } : {}),
+          ...(opts?.ruleId || cursor ? { id: { ...(opts?.ruleId ? { equals: opts.ruleId } : {}), ...(cursor ? { gt: cursor } : {}) } } : {}),
+        },
+        orderBy: { id: "asc" },
+        take: pageSize,
+      });
+      if (page.length === 0) return;
+      yield page;
+      if (page.length < pageSize) return;
+      cursor = page[page.length - 1]!.id;
+    }
+  }
 
   const summary = { ...EMPTY_RUN_SUMMARY };
-  for (const rule of rules) {
+  for await (const rules of rulePages()) for (const rule of rules) {
     // "สร้างล่วงหน้า n วัน" — เทียบรายแถวเพราะ leadDays เป็นค่าของกฎแต่ละตัว (SQL เดียวเทียบไม่ได้)
     const dueAt = new Date(rule.nextRunAt.getTime() - rule.leadDays * REC_DAY_MS);
     if (dueAt.getTime() > now.getTime()) continue;
@@ -8152,19 +8181,22 @@ const PP30_LEAD_DAYS = 5;
 export async function runAccountReminders(
   now: Date = new Date(),
   opts?: { tenantId: string; systemId: string },
+  sweepOpts: { pageSize?: number } = {},
 ): Promise<ReminderSummary> {
   const summary = EMPTY_REMINDER_SUMMARY();
-  const systems = opts
-    ? [{ id: opts.systemId, tenantId: opts.tenantId }]
-    : await prisma.appSystem.findMany({ where: { type: "ACCOUNT" }, select: { id: true, tenantId: true }, take: 200 });
+  // ACC step-1 (19 พ.ย.) ▸ เดิม `take: 200` ไม่มี orderBy → สมุดเล่มที่ 201+ ไม่เคยได้รับการเตือน · ตอนนี้แบ่งหน้า cursor ครบทุกเล่ม ◂
+  const pages: AsyncIterable<{ id: string; tenantId: string }[]> | { id: string; tenantId: string }[][] = opts
+    ? [[{ id: opts.systemId, tenantId: opts.tenantId }]]
+    : accountBookPages(sweepOpts.pageSize);
 
   const today = bkkTodayUtcMidnight(now);
   const tomorrow = new Date(today.getTime() + REC_DAY_MS);
   const yesterday = new Date(today.getTime() - REC_DAY_MS);
 
-  for (const sys of systems) {
+  for await (const systems of pages) for (const sys of systems) {
     summary.systems += 1;
     const { id: systemId, tenantId } = sys;
+    try {
     const to = await selectAccountNotifyRecipients(tenantId, "account.payment.record");
     if (to.length === 0) continue;
 
@@ -8182,7 +8214,8 @@ export async function runAccountReminders(
           dueDate: range,
         },
         select: { docNo: true, docType: true, direction: true, grandTotal: true, paidTotal: true, contact: { select: { name: true } } },
-        take: 100,
+        orderBy: [{ dueDate: "asc" }, { id: "asc" }],
+        take: 100, // เพดานแจ้งเตือนต่อร้าน/ชนิด/วัน (กันท่วมกล่องแจ้งเตือน) — เรียงคงที่ ไม่ใช่สุ่ม
       });
       for (const d of docs) {
         const remain = Math.max(0, d.grandTotal - d.paidTotal);
@@ -8203,7 +8236,8 @@ export async function runAccountReminders(
         issueDate: { lt: new Date(today.getTime() - PTX_WAIT_DAYS * REC_DAY_MS) },
       },
       select: { docNo: true, issueDate: true, grandTotal: true, contact: { select: { name: true } } },
-      take: 100,
+      orderBy: [{ issueDate: "asc" }, { id: "asc" }],
+      take: 100, // เพดานแจ้งเตือนต่อร้าน/วัน — เรียงเก่าสุดก่อน
     });
     for (const d of ptx) {
       const days = Math.max(
@@ -8224,7 +8258,8 @@ export async function runAccountReminders(
         chequeDate: { lt: new Date(today.getTime() + (CHEQUE_LEAD_DAYS + 1) * REC_DAY_MS) },
       },
       select: { chequeNo: true, bankName: true, amount: true, chequeDate: true, direction: true },
-      take: 100,
+      orderBy: [{ chequeDate: "asc" }, { id: "asc" }],
+      take: 100, // เพดานแจ้งเตือนต่อร้าน/วัน — เรียงถึงกำหนดก่อน
     });
     for (const c of cheques) {
       const side = c.direction === "IN" ? "เช็ครับ" : "เช็คจ่าย";
@@ -8282,6 +8317,14 @@ export async function runAccountReminders(
         const w = calendarDueWarning(i);
         if (w) summary.TAX_CALENDAR_DUE += await notifyUsersOncePerDay(tenantId, to, REMINDER_TITLE.TAX_CALENDAR_DUE, `${w.messageTh} (เหลือ ${cal.remindDays} วัน)`, now);
       }
+    }
+    } catch (e) {
+      // ร้านเดียวพังต้องไม่ทำให้สมุดเล่มถัดไปตกหล่น — ops WARN แล้วไปต่อ (ทางระบบเดียว = โยนต่อให้ผู้เรียกเห็น)
+      if (opts) throw e;
+      await logOps("WARN", "account-reminders", `เตือนงานค้างบัญชีล้ม (ระบบ ${systemId})`, {
+        tenantId,
+        detail: e instanceof Error ? (e.stack ?? e.message).slice(0, 1500) : String(e),
+      }).catch(() => {});
     }
   }
   return summary;
