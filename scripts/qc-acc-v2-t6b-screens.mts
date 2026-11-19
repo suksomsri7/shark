@@ -17,7 +17,7 @@ const chk = (id: string, n: string, ok: boolean, exp: unknown, act: unknown) => 
   console.log(`  ${ok ? "✅" : "❌"} [${id}] ${n}${ok ? "" : ` — exp ${JSON.stringify(exp)} | act ${JSON.stringify(act)?.slice(0, 500)}`}`);
 };
 const BASE = process.env.QC_BASE ?? "http://127.0.0.1:3217";
-const OUT = "/root/projects/shark-acc-l2/.qc-shots/acc-v2/t6b";
+const OUT = ".qc-shots/acc-v2/t6b"; // ACC merge ▸ เดิมชี้ทรีของเลน 2 (เขียนข้ามทรี) — ใช้ทรีที่รัน ◂
 mkdirSync(OUT, { recursive: true });
 const KEEP = process.env.KEEP === "1";
 const { prisma } = (await import("@/lib/core/db" as string)) as Any;

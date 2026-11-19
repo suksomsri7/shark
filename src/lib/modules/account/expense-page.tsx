@@ -299,7 +299,7 @@ export async function ExpenseListPage(props: {
       errorText={props.err === "empty" ? "ต้องมีรายการอย่างน้อย 1 รายการ" : props.err}
       createLabel={canCreate ? label : undefined}
       createHref={createHref}
-      importHref={(docType as string) === "GOODS_RECEIPT" ? undefined : `${base}/import/documents?side=expense`}
+      importHref={(docType as string) === "GOODS_RECEIPT" ? null : `${base}/import/documents?side=expense`}
       createForm={
         canCreate && !createHref ? (
           <ExpenseEditor

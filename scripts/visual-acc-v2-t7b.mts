@@ -27,6 +27,8 @@ const aops = (await import("@/lib/ai/account-ops" as string)) as Any;
 const owner2 = (await import("@/lib/ai/conversation-owner" as string)) as Any;
 const F = (await import("./qc-acc-v2-wht-fixture.mts" as string)) as Any;
 const acc = (await import("@/lib/modules/account/service" as string)) as Any;
+// ORACLE-EDIT (ACC merge เลน 1 × เลน 2 · 19 พ.ย.): จำนวนเช็กเดิมเขียนตาย 25 — T7c (+4 เลน 1) และ merge (+4 เช็กข้อมูลเลน 2) ⇒ อ่านจากทะเบียน (ตอนนี้ 33)
+const N_CHECKS = ((await import("@/lib/modules/account/audit-checks" as string)) as Any).AUDIT_CHECKS.length as number;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const bkkYmd = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(d);
 const ym0 = bkkYmd(new Date()).slice(0, 7);
@@ -105,7 +107,7 @@ try {
     await shot(page, `s1-audit-${sfx}`);
     const nf = await page.$$eval("[data-testid=audit-finding]", (xs: Element[]) => xs.length);
     const nc = await page.$$eval("[data-testid=audit-check]", (xs: Element[]) => xs.length);
-    chk(`S1.1${sfx}`, `(${sfx}) หน้าตรวจสมุด: ข้อค้นพบเรียงตามระดับ ≥ 20 รายการ · รายการตรวจ 25 ข้อ · ไม่มี error`, status === 200 && nf >= 20 && nc === 25 && errs.length === 0, { status, nf, nc, errs });
+    chk(`S1.1${sfx}`, `(${sfx}) หน้าตรวจสมุด: ข้อค้นพบเรียงตามระดับ ≥ 20 รายการ · รายการตรวจ ${N_CHECKS} ข้อ · ไม่มี error`, status === 200 && nf >= 20 && nc === N_CHECKS && errs.length === 0, { status, nf, nc, errs });
     await page.close();
   }
   {
@@ -148,7 +150,7 @@ try {
     chk("S1.5", "ดูที่ปิดไว้ → เปิดคืน → กลับมาในรายการ", /เปิดข้อค้นพบคืนแล้ว/.test(await text(page)) && !!(await page.$("[data-testid=audit-finding][data-check=EXPENSE_NO_ATTACHMENT]")), "");
     const rr = await page.$("[data-testid=audit-rerun]");
     if (rr) await Promise.all([page.waitForNavigation({ waitUntil: "networkidle2", timeout: 120_000 }).catch(() => undefined), rr.click()]);
-    chk("S1.6", "กดตรวจใหม่ → หน้าโหลดผลใหม่", /ตรวจ 25 ข้อ/.test(await text(page)), "");
+    chk("S1.6", "กดตรวจใหม่ → หน้าโหลดผลใหม่", new RegExp(`ตรวจ ${N_CHECKS} ข้อ`).test(await text(page)), "");
     await page.close();
   }
   {

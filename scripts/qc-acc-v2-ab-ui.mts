@@ -304,7 +304,10 @@ if (!up || !E) {
       chk("U3.4", "⋯: ไม่มี 'ส่งอีเมล (เร็ว ๆ นี้)' · มี 'ออกใบกำกับภาษี' และ 'คัดลอกเป็นร่างใหม่'", !more.some((t) => t.includes("เร็ว ๆ นี้")) && more.includes("ออกใบกำกับภาษี") && more.includes("คัดลอกเป็นร่างใหม่"), more);
       await page.close();
       const qt = await open(`${ACC}/docs/QUOTATION/${qtDraft!.id}`);
-      chk("U3.5", "ใบเสนอราคา (ไม่รองรับลิงก์ทั้งคู่) ไม่มีเมนูส่ง · ไม่มีปุ่มแชร์ 'เร็ว ๆ นี้'", await qt.page.evaluate(() => !document.querySelector('[data-testid="doc-send-menu"]') && !document.body.innerText.includes("เร็ว ๆ นี้")));
+      // ORACLE-EDIT (ACC merge เลน 1 × เลน 2 · 19 พ.ย.): T6.1 (เลน 2) ทำให้ใบเสนอราคาส่งถึงลูกค้าทางอีเมล/LINE ได้ ⇒ เมนู "ส่ง ▾" มีได้ แต่ต้องมีแค่ "ส่งถึงลูกค้า" (ไม่มีแชร์ลิงก์/ลิงก์ชำระ ที่ใบเสนอราคาไม่รองรับ) · ยังไม่มี 'เร็ว ๆ นี้'
+      await qt.page.evaluate(() => (document.querySelector('[data-testid="doc-send-menu-btn"]') as HTMLElement | null)?.click());
+      await sleep(400);
+      chk("U3.5", "ใบเสนอราคา: เมนูส่งมีแค่ 'ส่งถึงลูกค้า' (T6.1) · ไม่มีแชร์ลิงก์/ลิงก์ชำระ · ไม่มี 'เร็ว ๆ นี้'", await qt.page.evaluate(() => !!document.querySelector('[data-testid="btn-send-doc"]') && !document.querySelector('[data-testid="btn-share-link"]') && !document.querySelector('[data-testid="btn-pay-link"]') && !document.body.innerText.includes("เร็ว ๆ นี้")));
       await qt.page.close();
       const paid = await open(`${ACC}/docs/INVOICE/${ivPaid!.id}?tab=payments`);
       const pv = await paid.page.evaluate(() => ({ entry: !!document.querySelector('[data-testid="pay-void-entry"] [data-testid="btn-open-payment"]'), j: document.querySelector('[data-testid="pay-journal-link"]')?.getAttribute("href") ?? "" }));

@@ -17,7 +17,7 @@ export default async function IntegrationOverviewPage({ params }: { params: Prom
       <h1 className="text-2xl font-semibold">ภาพรวมการเชื่อมระบบ</h1>
       <p className="text-sm text-neutral-600">บัญชีของร้านต่อกับระบบอื่นอย่างไร · ลงบัญชีล่าสุดเมื่อไร · มีรายการค้างลงไหม — เปิด/ปิดการเชื่อมที่ <Link className="underline" href={`${base}/settings/connections`}>การเชื่อมต่อ</Link></p>
       <div className="overflow-x-auto">
-        <table className="w-full text-sm" data-testid="integrations-table">
+        <table className="w-full min-w-[640px] text-sm" data-testid="integrations-table">
           <thead>
             <tr className="border-b text-left text-xs text-neutral-600">
               <th className="py-2 pr-3">ระบบ</th>

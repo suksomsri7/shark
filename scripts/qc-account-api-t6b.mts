@@ -161,8 +161,9 @@ try {
   const t6b = (REG.ACCOUNT_OPS as Any[]).filter((o) => o.test && /^T6[1-9]-/.test(o.test) && /^T6(1|3|4|8|9)-/.test(o.test));
   const tooled = t6b.filter((o) => o.tool);
   const homes = tooled.map((o) => (SK.SKILLS as Any[]).filter((s) => s.tools.includes(o.tool.name)).map((s) => s.id));
-  chk("T6B-AI1", "op T6b มีเครื่องมือเลขา 32 ตัว (ไม่เปิด 3: เชิญ/ถอนนักบัญชี = การควบคุมสิทธิ์ · ชุดปิดบัญชี = ไฟล์) · อยู่สกิลย่อยตามที่ประกาศ · ทุกสกิลย่อย ≤ 40",
-    t6b.length === 35 && tooled.length === 32 && homes.every((h, i) => h.length === 1 && h[0] === tooled[i].tool.skill) && (SK.SKILLS as Any[]).filter((s) => s.id.startsWith("account_")).every((s) => s.tools.length <= 40), "32", `${t6b.length} ${tooled.length} ${JSON.stringify((SK.SKILLS as Any[]).filter((s) => s.id.startsWith("account_")).map((s) => [s.id, s.tools.length]))}`);
+  // ORACLE-EDIT (ACC merge เลน 1 × เลน 2 · 19 พ.ย.): op documents.dispute + เครื่องมือ account_set_document_dispute ถูกถอด (รวมเป็นพักการตามหนี้ของ T7.9) ⇒ op 34 · เครื่องมือ 31 · เพดานต่อสกิลเป็นของ T7.9 (ACCOUNT_SKILL_BUDGET 25 · เดิม 40)
+  chk("T6B-AI1", "op T6b มีเครื่องมือเลขา 31 ตัว (ไม่เปิด 3: เชิญ/ถอนนักบัญชี = การควบคุมสิทธิ์ · ชุดปิดบัญชี = ไฟล์) · อยู่สกิลย่อยตามที่ประกาศ · ทุกสกิลย่อย ≤ 25 (T7.9)",
+    t6b.length === 34 && tooled.length === 31 && homes.every((h, i) => h.length === 1 && h[0] === tooled[i].tool.skill) && (SK.SKILLS as Any[]).filter((s) => s.id.startsWith("account_")).every((s) => s.tools.length <= SK.ACCOUNT_SKILL_BUDGET.maxTools), "31", `${t6b.length} ${tooled.length} ${JSON.stringify((SK.SKILLS as Any[]).filter((s) => s.id.startsWith("account_")).map((s) => [s.id, s.tools.length]))}`);
   const cat = (id: string) => FN.irreversibleCategoryOf((REG.ACCOUNT_OPS as Any[]).find((o) => o.id === id));
   chk("T6B-AI2", "รั้ว: ส่ง = SEND · ค่าตั้ง = SHOP_SETTINGS · ลงนาม = PERIOD · ยกเลิกนำเข้า = VOID · ลงบัญชีแพลตฟอร์ม/รับข้อเสนอ = ลงเงิน (วงเงิน)",
     cat("documents.send") === "SEND" && cat("reminders.settings.update") === "SHOP_SETTINGS" && cat("marketplace.mapping.update") === "SHOP_SETTINGS" && cat("periods.signoff") === "PERIOD" && cat("marketplace.void") === "VOID" && FN.POSTING_OPS.has("marketplace.post") && FN.POSTING_OPS.has("reconcile.accept-proposal"), "classes", `${cat("documents.send")} ${cat("periods.signoff")}`);

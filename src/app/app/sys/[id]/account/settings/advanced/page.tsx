@@ -251,7 +251,7 @@ export default async function AdvancedSettingsPage({ params, searchParams }: { p
           </Card>
 
           <Card id="dimensions" title="โครงการ / ศูนย์ต้นทุน">
-            <form action={A.saveDimensionsAction} className="grid gap-4 overflow-x-auto xl:grid-cols-2" data-testid="adv-dims-form">
+            <form action={A.saveDimensionsAction} className="grid gap-4 overflow-x-auto 2xl:grid-cols-2" data-testid="adv-dims-form">
               {hidden("dimensions")}
               {([["p", "โครงการ", dims.projects], ["c", "ศูนย์ต้นทุน", dims.costCentres]] as const).map(([p, label, list]) => (
                 <table key={p} className="text-xs" data-testid={`adv-dims-${p}`}>
@@ -259,7 +259,7 @@ export default async function AdvancedSettingsPage({ params, searchParams }: { p
                     <tr className="text-left text-neutral-600">
                       <th className="pr-2">รหัส{label}</th>
                       <th className="pr-2">ชื่อ</th>
-                      <th>ปิดใช้</th>
+                      <th className="whitespace-nowrap">ปิดใช้</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -273,7 +273,7 @@ export default async function AdvancedSettingsPage({ params, searchParams }: { p
                   </tbody>
                 </table>
               ))}
-              <div className="md:col-span-2 flex items-center gap-3">
+              <div className="2xl:col-span-2 flex items-center gap-3">
                 <button type="submit" className={btn} data-testid="adv-dims-save">บันทึก</button>
                 <Link className="text-xs underline" href={`${base}/reports/dimensions`}>กำไรขาดทุนแยกโครงการ/ศูนย์ต้นทุน ›</Link>
               </div>

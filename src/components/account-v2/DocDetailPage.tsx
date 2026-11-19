@@ -169,7 +169,11 @@ function ActionRow({
 
   let primary: React.ReactNode = null;
 
-  if (data.status === "DRAFT") {
+  if (data.status === "DRAFT" && (dt as string) === "GOODS_RECEIPT") {
+    // ACC merge ▸ ใบรับสินค้าออกได้ทางเดียว = ปุ่ม "ออกใบรับสินค้า (รับเข้าคลัง)" ในบล็อกใบรับสินค้า (ลงสต็อก + Dr สินค้า/Cr 2150)
+    //   เดิมหัวเอกสารแสดง "บันทึก/ตั้งเจ้าหนี้" ของฝั่งรายจ่าย ⇒ ออกผ่านทางค่าใช้จ่าย (ตั้งเจ้าหนี้ผิด) ◂
+    primary = null;
+  } else if (data.status === "DRAFT") {
     primary = isPO ? (
       <form action={submitApprovalAction}>
         <Hidden systemId={systemId} docType={dt} id={data.id} />
@@ -1365,6 +1369,8 @@ export async function DocDetailPage({
                 payLinkBlockReason={canPayLink ? null : payLinkBlockReason}
                 currentPayLink={currentPayLink}
                 send={sendProps}
+                showShare={SHARE_TYPES.includes(dt) || PAYMENT_REQUEST_DOC_TYPES.includes(dt)}
+                showPayLink={SHARE_TYPES.includes(dt) || PAYMENT_REQUEST_DOC_TYPES.includes(dt)}
               />
             )}
             {/* ACC T2.7 ▸ ปุ่มพิมพ์จริง (ต้นฉบับ/สำเนา/ชุด/ใบแทน/ต้นฉบับซ้ำ) + บันทึกประวัติการพิมพ์ — แทนลิงก์ PDF เดิม ◂ */}

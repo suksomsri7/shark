@@ -1117,6 +1117,8 @@ export async function issueExpenseDoc(
       if (doc.direction !== "IN") throw new Error("ไม่ใช่เอกสารฝั่งจ่าย");
       if (doc.status !== "DRAFT") throw new Error("เอกสารนี้ออกแล้ว");
       if (doc.lines.length === 0) throw new Error("ต้องมีรายการอย่างน้อย 1 รายการ");
+      // ACC merge ▸ ใบรับสินค้าออกผ่าน goods-receipt.issueGoodsReceipt เท่านั้น (รับเข้าคลัง · ไม่ตั้งเจ้าหนี้) ◂
+      if ((doc.docType as string) === "GOODS_RECEIPT") throw new Error("ใบรับสินค้าออกได้จากปุ่ม \"ออกใบรับสินค้า (รับเข้าคลัง)\" เท่านั้น — ไม่ตั้งเจ้าหนี้");
 
       // ── CNR/DNR (WO 1.6, mirror F4 ฝั่งขาย): ไม่มีสาเหตุ = คำเตือน ADJUST_NOTE_REASON_MISSING (T0.4 · กดยืนยันผ่านได้) ·
       //    อ้างอิงเอกสารเดิมเป็นทางเลือก · CNR cap ≤ คงเหลือของเอกสารเดิม (PUR/EXP) **เฉพาะเมื่อมีการอ้างอิง**

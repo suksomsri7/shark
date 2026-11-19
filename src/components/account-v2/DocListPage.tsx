@@ -164,7 +164,8 @@ export function DocListPage<T extends { id: string }>({
   /** ปลายทางพิมพ์รายงานของรายการนี้ — ไม่ส่ง = ปุ่มจาง "เร็ว ๆ นี้" */
   printReportHref?: string;
   /** WO 1.8: ปลายทางปุ่ม "นำเข้า" (`account/import/documents?side=…`) — ไม่ส่ง = ปุ่มจาง "เร็ว ๆ นี้" */
-  importHref?: string;
+  /** null = ไม่มีปุ่มนำเข้าเลย (ชนิดเอกสารที่นำเข้าไม่ได้ เช่น ใบรับสินค้า) · undefined = ปุ่มจาง (เดิม) */
+  importHref?: string | null;
   extraHeaderActions?: React.ReactNode;
   testId: string;
   /** บล็อกเสริมใต้ตาราง (เช่น สต็อกคงเหลือของหน้าใบเบิกสินค้า) */
@@ -186,7 +187,7 @@ export function DocListPage<T extends { id: string }>({
         desc={mobileSummary ? <span className="md:hidden">{mobileSummary}</span> : undefined}
         actions={
           <>
-            <HeaderActionButton label="นำเข้า" href={importHref} />
+            {importHref !== null && <HeaderActionButton label="นำเข้า" href={importHref} />}
             {/* 🔴 10.1 (f3): "พิมพ์รายงาน" ต้องกดได้เสมอ (ไม่จาง) — ไม่มีหน้ารายงานเฉพาะทางแยกต่างหากเลยสักหน้า
                 (printReportHref ไม่เคยถูกส่งมาจาก route ไหน) ⇒ ถ้าไม่ได้ส่ง href มา ใช้ window.print() ของรายการนี้แทน */}
             {printReportHref ? (

@@ -2228,7 +2228,9 @@ async function seedAttachment(input: {
   docTypeHint?: string;
   notAccounting?: boolean;
 }) {
-  const up = await storageSvc.uploadFile({ tenantId }, { kind: "ATTACHMENT", filename: input.fileName, contentType: input.contentType, data: input.bytes });
+  // ACC merge (19 พ.ย.) ▸ ไม่มีอะไรออกจากเครื่อง: ที่เก็บไฟล์ปิด (env QC ตัดกุญแจ Bunny) ⇒ ฉีดตัวเก็บว่างในเครื่อง (ไฟล์ไม่ถูกส่งไปไหน · แถว FileAsset/ไฟล์แนบยังเกิดครบ · URL ตาม SHARK_BUNNY_CDN เช่น https://qc-files.invalid)
+  //   ที่เก็บไฟล์เปิด = ทางเดิม (อัปโหลดจริง) ◂
+  const up = await storageSvc.uploadFile({ tenantId }, { kind: "ATTACHMENT", filename: input.fileName, contentType: input.contentType, data: input.bytes }, storageSvc.storageEnabled() ? undefined : { put: async () => {} });
   if (!up.ok) throw new Error(`อัปโหลดไฟล์ตัวอย่าง ${input.fileName} ไม่สำเร็จ: ${up.error}`);
   const res = await att.createAttachment({
     tenantId,

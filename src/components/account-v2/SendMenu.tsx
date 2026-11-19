@@ -18,7 +18,12 @@ export function SendMenu({
   payLinkBlockReason,
   currentPayLink,
   send,
+  showShare = true,
+  showPayLink = true,
 }: {
+  /** ACC merge ▸ ชนิดเอกสารที่ไม่รองรับทั้งแชร์ลิงก์และลิงก์ชำระ (เช่น ใบเสนอราคา) = ไม่แสดงสองรายการนั้น (กติกา B1 "ชนิดที่ไม่รองรับไม่มีเมนู") — เมนูมีได้เพราะส่งถึงลูกค้า (T6.1) ◂ */
+  showShare?: boolean;
+  showPayLink?: boolean;
   /** ACC T6.1 ▸ ส่งถึงลูกค้า (null = เอกสารชนิดนี้ส่งไม่ได้ · blockReason = เหตุผลที่ส่งไม่ได้ตอนนี้) */
   send?: (SendDialogProps & { blockReason: string | null }) | null;
   systemId: string;
@@ -98,17 +103,19 @@ export function SendMenu({
             testId="btn-send-doc"
           />
         )}
-        <Item label="คัดลอกลิงก์เอกสาร" reason={shareBlockReason} onClick={share} icon="link" testId="btn-share-link" />
-        <Item
-          label="ลิงก์ชำระเงิน / QR พร้อมเพย์"
-          reason={payLinkBlockReason}
-          onClick={() => {
-            setOpen(false);
-            setPayOpen(true);
-          }}
-          icon="qr"
-          testId="btn-pay-link"
-        />
+        {showShare && <Item label="คัดลอกลิงก์เอกสาร" reason={shareBlockReason} onClick={share} icon="link" testId="btn-share-link" />}
+        {showPayLink && (
+          <Item
+            label="ลิงก์ชำระเงิน / QR พร้อมเพย์"
+            reason={payLinkBlockReason}
+            onClick={() => {
+              setOpen(false);
+              setPayOpen(true);
+            }}
+            icon="qr"
+            testId="btn-pay-link"
+          />
+        )}
       </PortalMenu>
       {msg && (
         <span
