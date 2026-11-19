@@ -183,7 +183,7 @@ export function LineSettingsCard({
           </label>
           <label className={`flex flex-col gap-1 ${muted}`}>
             {t("digestAt")}
-            <input name="digestAt" type="time" step={60} className="input min-h-[44px] w-28" defaultValue={policy.digestAt} disabled={!canSave} data-testid="hr-line-settings-digest" />
+            <input name="digestAt" type="time" step={60} className="input min-h-[44px] w-36" defaultValue={policy.digestAt} disabled={!canSave} data-testid="hr-line-settings-digest" />{/* HR VIS-5d ▸ กว้างพอให้เวลาแบบ 12 ชม. (05:30 PM) ไม่ถูกตัด ◂ */}
           </label>
           <label className={`flex flex-col gap-1 ${muted}`}>
             {t("cap")}

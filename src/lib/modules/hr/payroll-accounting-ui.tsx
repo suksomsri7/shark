@@ -43,6 +43,7 @@ export async function PayrollAccountingCard({ systemId, code, onSaveBook, onSave
           {flash}
         </p>
       )}
+      {owner && (<div className="flex flex-wrap items-end gap-x-6 gap-y-3">{/* HR VIS-5d ▸ สมุดบัญชี · บัญชีจ่าย · ปุ่มปิด/เปิดลงบัญชี วางเรียงแถวเดียว (ความสูงแท็บรอบจ่าย) ◂ */}
       {owner && onSaveBook && (
         <form action={onSaveBook} className="flex flex-wrap items-end gap-2">
           <input type="hidden" name="systemId" value={systemId} />
@@ -90,6 +91,7 @@ export async function PayrollAccountingCard({ systemId, code, onSaveBook, onSave
           </button>
         </form>
       )}
+      </div>)}{/* HR VIS-5d ◂ */}
       <p className="text-xs text-[color:var(--color-muted)]">{t("twoStep")}</p>
       <p className="text-xs text-[color:var(--color-muted)]" role="note" data-testid="hr-pay-advance-note">
         {t("advanceNote")}

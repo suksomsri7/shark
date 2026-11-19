@@ -48,7 +48,7 @@ export function TemplateRowsEditor({ initial, labels, prefix, children }: { init
             <span className="w-20">{labels.days}</span>
             <span className="w-[9.5rem]" />
           </div>
-          <ul className="flex flex-col rounded-xl border border-[color:var(--color-line)]">
+          <ul className="flex flex-col rounded-xl border border-[color:var(--color-line)] text-[color:var(--color-ink)]">
             {rows.map((r, i) => (
               <li key={r.key} className="flex flex-wrap items-center gap-2 border-t sm:flex-nowrap border-[color:var(--color-line)] px-3 py-2 first:border-t-0">
                 <input

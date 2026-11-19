@@ -79,10 +79,13 @@ export async function SettingsNav({ systemId, current, tabs, owner, lawItem }: {
  *  ≥1536: three columns as mockup 08 · 1024–1535: the right card sits under the menu (the app keeps its own ~290 px sidebar, so a third column would squeeze the forms) · <1024: one column */
 export function SettingsFrame({ nav, aside, children }: { nav: ReactNode; aside: ReactNode; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-[220px_minmax(0,1fr)] lg:grid-rows-[auto_1fr] xl:grid-cols-[240px_minmax(0,1fr)] xl:gap-6 2xl:grid-cols-[250px_minmax(0,1fr)_380px] 2xl:grid-rows-[auto]">
-      <div className="min-w-0 lg:col-start-1 lg:row-start-1">{nav}</div>
-      <div className="flex min-w-0 flex-col gap-5 lg:col-start-2 lg:row-span-2 lg:row-start-1 2xl:row-span-1">{children}</div>
-      <div className="min-w-0 lg:col-start-1 lg:row-start-2 lg:self-start 2xl:col-start-3 2xl:row-start-1">{aside}</div>
+    <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[220px_minmax(0,1fr)] xl:grid-cols-[240px_minmax(0,1fr)] xl:gap-6 2xl:grid-cols-[250px_minmax(0,1fr)_380px]">
+      {/* คอลัมน์ซ้าย (1024–1535): เมนู + การ์ดเชื่อมต่อซ้อนกันชิดบน · <1024 และ ≥1536 กล่องนี้ "หายไป" (contents) ให้ลูกเป็นช่องของ grid เอง */}
+      <div className="contents lg:col-start-1 lg:row-start-1 lg:flex lg:min-w-0 lg:flex-col lg:gap-5 2xl:contents">
+        <div className="min-w-0 2xl:col-start-1 2xl:row-start-1">{nav}</div>
+        <div className="order-last min-w-0 lg:order-none 2xl:col-start-3 2xl:row-start-1">{aside}</div>
+      </div>
+      <div className="flex min-w-0 flex-col gap-5 lg:col-start-2 lg:row-start-1">{children}</div>
     </div>
   );
 }
