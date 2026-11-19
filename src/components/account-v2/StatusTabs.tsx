@@ -13,6 +13,9 @@ export type StatusTabDef = {
   /** WO 7.1 round 2 (f9-documents.png): "pill" = ตัวเลขในวงกลมดำตัวหนังสือขาว (ไม่ขึ้นกับว่าแท็บ active อยู่ไหม)
    *  ไม่ส่ง = ตัวเลขธรรมดาต่อท้ายป้าย (พฤติกรรมเดิมทุกหน้า ไม่กระทบ) */
   badge?: "pill";
+  /** ACC 19 พ.ย. ▸ แท็บที่โผล่เฉพาะเมื่อมีรายการ (เช่น "ตัดหนี้สูญ" — ร้านส่วนใหญ่ไม่เคยมี · ไม่ให้หน้าที่ตรงแบบ f3 มีแท็บเพิ่มโดยไม่จำเป็น)
+   *  ซ่อนเมื่อ count = 0 และไม่ใช่แท็บที่เปิดอยู่ ◂ */
+  hideWhenZero?: boolean;
 };
 // นับต่อแท็บ — ยอมรับ record ทั่วไป (DocTabCounts เข้ากันได้ตรง ๆ เพราะเป็น Partial<Record<string, number>>)
 export type TabCounts = Partial<Record<string, number>>;
@@ -33,6 +36,7 @@ export function StatusTabs({
   paramKey?: string;
   testId?: string;
 }) {
+  tabs = tabs.filter((t) => !t.hideWhenZero || t.key === active || (counts[t.key] ?? 0) > 0);
   const pathname = usePathname() ?? "";
   const searchParams = useSearchParams();
   const current: QueryLike = searchParams ?? new URLSearchParams();

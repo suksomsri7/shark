@@ -1412,6 +1412,7 @@ export async function listDocuments(
   const where: Prisma.AccountDocumentWhereInput = { tenantId, systemId, docType };
   if (tab === "paid") {
     where.status = "PAID";
+    where.NOT = writtenOffWhere(); // ACC 19 พ.ย. ▸ ใบตัดหนี้สูญไม่ใช่ "ชำระแล้ว" (ตรงกับแท็บของหน้ารายการ) ◂
   } else if (tab === "awaiting") {
     where.status =
       docType === "QUOTATION"
@@ -1463,6 +1464,8 @@ export type ListDocumentsInput = {
   excludeOverdue?: boolean;
   /** ACC T3 merge ▸ ตัดใบมัดจำที่คืน/ริบ (แท็บ "หักมัดจำครบแล้ว") ◂ */
   excludeDepositSettled?: boolean;
+  /** ACC 19 พ.ย. ▸ ใบที่ปิดด้วยการตัดหนี้สูญ: "exclude" = แท็บชำระแล้ว · "only" = แท็บตัดหนี้สูญ (writtenOffWhere) ◂ */
+  writtenOff?: "only" | "exclude";
   /**
    * WO 3.4: ไม่ต้อง include ผู้ติดต่อ/การชำระ (Prisma โหลด relation ด้วย query แยกเสมอ = +2 SQL ต่อครั้ง)
    * ใช้เมื่อผู้เรียกรู้ผู้ติดต่ออยู่แล้ว เช่นแท็บ "เอกสาร" ของโปรไฟล์ 360° ที่กรอง contactId ตัวเดียว
@@ -1518,6 +1521,15 @@ export function overdueWhere(now: Date): Prisma.AccountDocumentWhereInput {
       { status: "AWAITING_ACCEPT", validUntil: { lt: now } },
     ],
   };
+}
+
+/**
+ * ACC 19 พ.ย. (ของค้าง T5c) ▸ ใบที่ปิดด้วยการตัดหนี้สูญ — สถานะในฐาน PAID + มีรายการรับช่องทาง BAD_DEBT ที่ยังไม่ยกเลิก
+ * (ตัวเดียวกับป้ายที่คำนวณ `bad-debt-shared.badDebtStatusOf` ทั้ง FULL และ PARTIAL ของใบที่ปิดแล้ว)
+ * 🔴 ไม่มีสถานะ PAID ใน overdueWhere ⇒ ตัวนับแท็บใส่ชุดนี้ใน groupBy ตัวที่ 2 ได้โดยไม่เพิ่ม SQL (แยกด้วยสถานะ) ◂
+ */
+export function writtenOffWhere(): Prisma.AccountDocumentWhereInput {
+  return { status: "PAID", payments: { some: { channel: "BAD_DEBT", voidedAt: null } } };
 }
 
 // WO 1.1 บั๊กที่เจอ+แก้: เดิม `Math.trunc(input.pageSize ?? 20) || 20` — เมื่อผู้เรียกส่ง pageSize=0 มาจริง ๆ
@@ -1609,6 +1621,7 @@ export async function listDocumentsPaged(
       statusWhere,
       ...(input.excludeOverdue ? [{ NOT: overdueWhere(now) }] : []),
       ...(input.excludeDepositSettled ? [{ NOT: depositSettledWhere() }] : []),
+      ...(input.writtenOff === "only" ? [writtenOffWhere()] : input.writtenOff === "exclude" ? [{ NOT: writtenOffWhere() }] : []),
     ],
   };
 
@@ -1656,7 +1669,7 @@ export async function computeListTabCounts(
   tenantId: string,
   systemId: string,
   docType: AccountDocType,
-  tabs: { key: string; filter: { status: DocStatusFilter; excludeOverdue?: boolean; excludeDepositSettled?: boolean } }[],
+  tabs: { key: string; filter: { status: DocStatusFilter; excludeOverdue?: boolean; excludeDepositSettled?: boolean; writtenOff?: "only" | "exclude" } }[],
   extra?: { q?: string; contactId?: string; from?: Date | string; to?: Date | string },
 ): Promise<Record<string, number>> {
   const now = accountNow();
@@ -1684,17 +1697,21 @@ export async function computeListTabCounts(
   // ACC T3 merge ▸ แท็บ "หักมัดจำครบแล้ว" ไม่นับใบที่คืน/ริบ — ไม่เพิ่ม query: groupBy ตัวที่ 2 รวมชุด DEDUCTED+depositOutcome ไปด้วย
   //   (overdueWhere ไม่มีสถานะ DEDUCTED ⇒ กลุ่ม DEDUCTED ของตัวที่ 2 = ใบที่คืน/ริบล้วน ๆ แยกออกจากพ้นกำหนดได้ตรง) ◂
   const withSettled = tabs.some((t) => t.filter.excludeDepositSettled);
+  // ACC 19 พ.ย. ▸ ใบตัดหนี้สูญ (PAID) — ไม่เพิ่ม query: รวมเข้า groupBy ตัวที่ 2 แบบเดียวกับชุด DEDUCTED (overdueWhere ไม่มี PAID) ◂
+  const withWrittenOff = tabs.some((t) => t.filter.writtenOff);
+  const extraSets = [...(withSettled ? [depositSettledWhere()] : []), ...(withWrittenOff ? [writtenOffWhere()] : [])];
   const [rawGroup, overdueGroup] = await Promise.all([
     prisma.accountDocument.groupBy({ by: ["status"], where: base, _count: { _all: true } }),
     prisma.accountDocument.groupBy({
       by: ["status"],
-      where: { AND: [base, withSettled ? { OR: [overdueWhere(now), depositSettledWhere()] } : overdueWhere(now)] },
+      where: { AND: [base, extraSets.length ? { OR: [overdueWhere(now), ...extraSets] } : overdueWhere(now)] },
       _count: { _all: true },
     }),
   ]);
   const raw = new Map(rawGroup.map((g) => [g.status, g._count._all]));
   const settledDeducted = withSettled ? (overdueGroup.find((g) => g.status === "DEDUCTED")?._count._all ?? 0) : 0;
-  const overdueGroupOnly = withSettled ? overdueGroup.filter((g) => g.status !== "DEDUCTED") : overdueGroup;
+  const writtenOffPaid = withWrittenOff ? (overdueGroup.find((g) => g.status === "PAID")?._count._all ?? 0) : 0;
+  const overdueGroupOnly = overdueGroup.filter((g) => !(withSettled && g.status === "DEDUCTED") && !(withWrittenOff && g.status === "PAID"));
   const overdueByStatus = new Map(overdueGroupOnly.map((g) => [g.status, g._count._all]));
   const all = rawGroup.reduce((s, g) => s + g._count._all, 0);
   const overdueTotal = overdueGroupOnly.reduce((s, g) => s + g._count._all, 0);
@@ -1711,9 +1728,14 @@ export async function computeListTabCounts(
       continue;
     }
     const statuses = Array.isArray(f.status) ? f.status : [f.status];
+    if (f.writtenOff === "only") {
+      out[t.key] = statuses.includes("PAID") ? writtenOffPaid : 0;
+      continue;
+    }
     out[t.key] =
       statuses.reduce((n, s) => n + (raw.get(s) ?? 0) - (f.excludeOverdue ? (overdueByStatus.get(s) ?? 0) : 0), 0) -
-      (f.excludeDepositSettled && statuses.includes("DEDUCTED") ? settledDeducted : 0);
+      (f.excludeDepositSettled && statuses.includes("DEDUCTED") ? settledDeducted : 0) -
+      (f.writtenOff === "exclude" && statuses.includes("PAID") ? writtenOffPaid : 0);
   }
   return out;
 }
@@ -1779,9 +1801,11 @@ export async function accountFlyoutCounts(
       where: { tenantId, systemId },
       _count: { _all: true },
     }),
+    // ACC 19 พ.ย. ▸ + ใบตัดหนี้สูญ (PAID) ในชุดเดียวกัน — overdueWhere ไม่มี PAID ⇒ แถว PAID ของ groupBy นี้ = ใบตัดหนี้สูญล้วน
+    //   ⇒ "ชำระแล้ว" (nonOverdueSum ของ PAID) ไม่นับใบตัดหนี้สูญโดยไม่เพิ่ม query · ตัวนับพ้นกำหนดข้ามแถว PAID ◂
     prisma.accountDocument.groupBy({
       by: ["docType", "status"],
-      where: { tenantId, systemId, ...overdueWhere(now) },
+      where: { tenantId, systemId, OR: [overdueWhere(now), writtenOffWhere()] },
       _count: { _all: true },
     }),
   ]);
@@ -1796,6 +1820,7 @@ export async function accountFlyoutCounts(
   const overdueByType = new Map<string, number>();
   for (const g of overdueByStatus) {
     overdueCount.set(`${g.docType}:${g.status}`, g._count._all);
+    if (g.status === "PAID") continue; // ใบตัดหนี้สูญ — ไม่ใช่พ้นกำหนด
     overdueByType.set(g.docType, (overdueByType.get(g.docType) ?? 0) + g._count._all);
   }
   // นับสถานะ "ไม่รวมพ้นกำหนด" — เท่ากับ filter { status: sel, excludeOverdue: true } ของ listDocumentsPaged เป๊ะ

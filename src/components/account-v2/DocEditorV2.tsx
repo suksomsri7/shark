@@ -160,6 +160,19 @@ function MobileFieldRow({
   );
 }
 
+/** ACC 19 พ.ย. (ของค้าง T5.11) ▸ สาขาที่ออกเอกสาร — เลขที่เอกสารของสาขาอื่นใช้ลำดับแยกและขึ้นต้นด้วยรหัสสาขา (branches.ts) */
+function BranchSelect({ branches, value, onChange, testId }: { branches: { code: string; label: string }[]; value: string; onChange: (code: string) => void; testId: string }) {
+  return (
+    <select className="input w-auto shrink-0" value={value} onChange={(e) => onChange(e.target.value)} aria-label="สาขาที่ออกเอกสาร" data-testid={testId}>
+      {branches.map((b) => (
+        <option key={b.code} value={b.code}>
+          {b.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 export function DocEditorV2(props: DocEditorV2Props) {
   return (
     <ToastProvider testId="toast">
@@ -965,9 +978,13 @@ function EditorBody(props: DocEditorV2Props) {
                   </option>
                 ))}
               </select>
-              <span className="shrink-0 text-sm text-[color:var(--color-muted)]" data-testid="fld-branch">
-                · {props.branchName}
-              </span>
+              {props.branches?.length ? (
+                <BranchSelect branches={props.branches} value={value.branchCode ?? props.branches[0]!.code} onChange={(c) => set("branchCode", c)} testId="fld-branch" />
+              ) : (
+                <span className="shrink-0 text-sm text-[color:var(--color-muted)]" data-testid="fld-branch">
+                  · {props.branchName}
+                </span>
+              )}
             </span>
           </Field>
 
@@ -1277,7 +1294,11 @@ function EditorBody(props: DocEditorV2Props) {
                   </option>
                 ))}
               </select>
-              <span className="shrink-0 text-sm text-[color:var(--color-muted)]">· {props.branchName}</span>
+              {props.branches?.length ? (
+                <BranchSelect branches={props.branches} value={value.branchCode ?? props.branches[0]!.code} onChange={(c) => set("branchCode", c)} testId="fld-branch-m" />
+              ) : (
+                <span className="shrink-0 text-sm text-[color:var(--color-muted)]">· {props.branchName}</span>
+              )}
             </span>
           </Field>
           {props.vatRegistered && (props.docType === "INVOICE" || props.docType === "RECEIPT") && (

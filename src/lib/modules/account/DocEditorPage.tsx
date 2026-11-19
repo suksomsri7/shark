@@ -4,6 +4,7 @@ import { kindFromProductType } from "./tax-point-shared";
 import type { AccountDocType } from "@prisma/client";
 import { thaiDateKey } from "@/lib/ui/date";
 import { storageEnabled } from "@/lib/storage/service";
+import { branchLabelTh, loadBranches } from "./branches"; // ACC 19 พ.ย. (ของค้าง T5.11) ◂
 import { getAccMode } from "@/components/account-v2/mode";
 import { DocEditorV2 } from "@/components/account-v2/DocEditorV2";
 import {
@@ -112,6 +113,9 @@ export async function DocEditorPage({
   }
 
   const doc = docId ? await getDocument(tenantId, systemId, docId) : null;
+  // ACC 19 พ.ย. (ของค้าง T5.11) ▸ ช่องสาขาบนฟอร์ม — เฉพาะร้านที่ตั้งสาขาไว้ (ไม่มีสาขา = ไม่แสดงช่อง) ◂
+  const branchSetup = await loadBranches({ tenantId, systemId });
+  const branchOptions = branchSetup.branches.length ? branchSetup.all.map((b) => ({ code: b.code, label: branchLabelTh(b) })) : undefined;
   if (docId && (!doc || doc.docType !== docType)) notFound();
   if (doc && doc.status !== "DRAFT") redirect(editorDetailPath(base, docType, doc.id));
   // ACCOUNT-FIX A7 — ต้นฉบับของ "คัดลอก": ชนิดเดียวกันเท่านั้น (getDocument กรอง tenant/system แล้ว) · ไม่ใช้กับใบปรับปรุงหนี้ (มีเอกสารอ้างอิงของตัวเอง)
@@ -286,6 +290,7 @@ export async function DocEditorPage({
     adjustReasonCode: doc?.adjustReasonCode ?? reasonSeed.code, // ACC T2.3 ▸ รหัสที่เก็บไว้ชนะการแกะข้อความ ◂
     adjustReasonText: reasonSeed.text,
     vendorDocDate: doc?.vendorInvoiceDate ? new Date(new Date(doc.vendorInvoiceDate).getTime() + 7 * 3600_000).toISOString().slice(0, 10) : "", // ACC T2.3 ◂
+    ...(branchOptions ? { branchCode: doc?.branchCode ?? branchSetup.home.code } : {}),
   };
 
   // ── WO 1.4 ส่วน D/F ──
@@ -352,6 +357,7 @@ export async function DocEditorPage({
         receiptAutoDefault={settings.doc.receipt.autoOnPayment}
         vatRateBp={settings.vatRateBp}
         branchName={settings.branchName ?? "สำนักงานใหญ่"}
+        branches={branchOptions}
         dueLabel={dueLabelOf(docType)}
         contacts={[...contactRows.slice(0, 20), ...(contactRow && !contactRows.slice(0, 20).includes(contactRow) ? [contactRow] : [])].map((c) => ({
           id: c.id,

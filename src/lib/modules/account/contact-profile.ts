@@ -19,6 +19,7 @@ import { agingReport } from "./reports";
 import { docTypeLabel, dayKeyBkk } from "./dashboard";
 import { findLinkedSystemIds, listDocumentsPaged, STATUS_LABEL } from "./service";
 import { accountTone } from "./ui";
+import { badDebtStatusOf, type BadDebtStatusView } from "./bad-debt-shared"; // ACC 19 พ.ย. ◂
 import { editorDetailPath, editorListPath, editorNewPath } from "./doc-editor-config";
 import {
   getRegularCustomerRule,
@@ -289,6 +290,8 @@ export async function contactProfile(
         }),
   ]);
 
+  // ACC 19 พ.ย. (ของค้าง T5c) ▸ ใบที่ปิดด้วยการตัดหนี้สูญ — ป้ายคำนวณ ไม่ใช่ "ชำระแล้ว" (+1 SQL เฉพาะเมื่อมีใบชำระแล้ว) ◂
+  const recentBadDebt = await badDebtOfRows(db, recentRows, meter);
   const docsTotal = typeGroups.reduce((s, g) => s + g._count._all, 0);
   const isRegular =
     isCustomerView &&
@@ -360,7 +363,7 @@ export async function contactProfile(
     },
     aging: { buckets, totalSatang: agingRow?.totalSatang ?? 0, maxSatang },
     tabs: { docs: docsTotal, files: filesTotal },
-    recentDocs: recentRows.map((d) => toDocRow(d, asOf, docHref(d))),
+    recentDocs: recentRows.map((d) => toDocRow(d, asOf, docHref(d), recentBadDebt.get(d.id))),
     docsTab: null,
     filesTab: null,
     linksTab: null,
@@ -393,8 +396,9 @@ export async function contactProfile(
       slim: true,
       skipOverdueCount: true,
     });
+    const docsBadDebt = await badDebtOfRows(db, paged.rows, meter);
     profile.docsTab = {
-      rows: paged.rows.map((d) => toDocRow(d, asOf, docHref(d))),
+      rows: paged.rows.map((d) => toDocRow(d, asOf, docHref(d), docsBadDebt.get(d.id))),
       total: paged.total,
       page: paged.page,
       pageCount: paged.pageCount,
@@ -484,7 +488,27 @@ type DocRowRaw = {
 
 const OVERDUE_STATUSES: AccountDocStatus[] = ["AWAITING_PAYMENT", "PARTIAL"];
 
-function toDocRow(d: DocRowRaw, asOf: Date, href: string): ProfileDocRow {
+/** ใบชำระแล้วของแถวที่แสดง → ป้ายตัดหนี้สูญ (query เดียว · ไม่มีใบชำระแล้ว = ไม่ยิง) */
+async function badDebtOfRows(
+  db: ReturnType<typeof tenantDb>,
+  rows: readonly { id: string; status: AccountDocStatus }[],
+  meter: QueryMeter | undefined,
+): Promise<Map<string, BadDebtStatusView>> {
+  const ids = rows.filter((r) => r.status === "PAID").map((r) => r.id);
+  const out = new Map<string, BadDebtStatusView>();
+  if (ids.length === 0) return out;
+  void meter; // db ของโปรไฟล์นับ query ให้เองแล้ว (dbOf · $extends) — ห้ามนับซ้ำ
+  const pays = await db.accountDocumentPayment.findMany({ where: { documentId: { in: ids }, voidedAt: null }, select: { documentId: true, channel: true, amount: true } });
+  if (!pays.some((p) => p.channel === "BAD_DEBT")) return out;
+  for (const r of rows) {
+    if (r.status !== "PAID") continue;
+    const bd = badDebtStatusOf(r, pays.filter((p) => p.documentId === r.id));
+    if (bd) out.set(r.id, bd);
+  }
+  return out;
+}
+
+function toDocRow(d: DocRowRaw, asOf: Date, href: string, bd?: BadDebtStatusView): ProfileDocRow {
   const due = d.dueDate ?? d.issueDate;
   const overdue =
     d.voidedAt === null &&
@@ -500,8 +524,8 @@ function toDocRow(d: DocRowRaw, asOf: Date, href: string): ProfileDocRow {
     dueDate: d.dueDate ? d.dueDate.toISOString() : null,
     grandTotal: d.grandTotal,
     status: d.status,
-    statusLabel: STATUS_LABEL[d.status] ?? d.status,
-    statusTone: accountTone(d.status),
+    statusLabel: bd?.labelTh ?? STATUS_LABEL[d.status] ?? d.status,
+    statusTone: bd ? "muted" : accountTone(d.status),
     overdue,
     href,
   };
