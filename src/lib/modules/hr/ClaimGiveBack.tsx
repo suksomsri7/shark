@@ -3,15 +3,14 @@
 // HR H3.7 ▸ fix r2 (b): ปุ่ม "คืนเงิน" ที่แถวรายการหักที่หักในรอบจ่ายแล้ว — สร้างรายการคืนเงิน (REFUND) ที่อ้างรายการหักนี้
 //   ⇒ ตอนลงบัญชี ระบบรู้ว่าคืนค่าเสียหายหรือเงินที่จ่ายเกิน (เดบิตบัญชีเดียวกับตอนหัก) · ผลการกดแสดงในแถว (ข้อความคงที่จาก service) ◂
 import { useActionState } from "react";
-import { useTranslations } from "next-intl"; // HR VIS-5e · B ◂ L7 (period text field stays — R-B5)
 import { SubmitButton } from "@/components/ui/SubmitButton";
 import { giveBackClaimAction } from "./payroll-actions";
 
 type Res = { ok: boolean; reason?: string } | null;
 
-export default function ClaimGiveBack({ systemId, claimId, defaultPeriod }: { systemId: string; claimId: string; defaultPeriod: string }) {
+export default function ClaimGiveBack({ systemId, claimId, defaultPeriod, text }: { systemId: string; claimId: string; defaultPeriod: string; text: Record<string, string> }) { // HR VIS-5e · B ◂ L7: texts (hr.payadj) as a prop · period text field stays (R-B5)
   const [state, run] = useActionState<Res, FormData>((_prev, fd) => giveBackClaimAction(fd), null);
-  const t = useTranslations("hr.payadj"); // HR VIS-5e · B ◂
+  const t = (k: string) => text[k] ?? k; // HR VIS-5e · B ◂
   return (
     <details className="text-xs" data-testid={`hr-pay-giveback-${claimId}`}>
       <summary className="min-h-[44px] cursor-pointer py-2">{t("giveBack")}</summary>{/* HR VIS-5e · B ◂ */}

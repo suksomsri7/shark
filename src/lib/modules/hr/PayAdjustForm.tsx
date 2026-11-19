@@ -1,20 +1,23 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { useTranslations } from "next-intl"; // HR VIS-5e · B ◂ L7: texts from hr.payadj (th = old literal)
-import { HrMonthField } from "./date-fields"; // HR VIS-5e · B ◂ D11
+import { HrMonthField } from "./date-fields"; // HR VIS-5e · B ◂ D11 · L7: texts from hr.payadj (th = old literal) via the `text` prop
 import { requestAdjustmentAction, type AdjustState } from "./payroll-actions";
 
 // ยื่นรายการเพิ่ม/หักเข้างวดเงินเดือน (OT · คอมมิชชั่น · โบนัส · เบี้ยเลี้ยง · หักเงิน · เบิกล่วงหน้า)
 // OT: ใส่ชั่วโมงแล้วระบบคิดเงินให้จากอัตราของคนนั้น (เงินเดือน ÷30 ÷8 ×1.5 หรืออัตราที่ร้านตั้ง)
 // ยื่นแล้วสถานะ = รออนุมัติเสมอ (คนยื่น ≠ คนอนุมัติ)
+/** HR VIS-5e · B ◂ {x} filled here */
+const fill = (s: string, v?: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (m, k: string) => (v && k in v ? String(v[k]) : m)); // HR VIS-5e · B ◂
 const KINDS = ["OT", "COMMISSION", "BONUS", "ALLOWANCE", "DEDUCTION", "ADVANCE"] as const; // HR VIS-5e · B ◂ label = hr.payadj.f_<kind> · hint = hr.payadj.h_<kind>
 
 export default function PayAdjustForm({
+  text, // HR VIS-5e · B ◂
   systemId,
   employees,
   defaultPeriod,
 }: {
+  text: Record<string, string>; // HR VIS-5e · B ◂
   systemId: string;
   employees: { id: string; name: string }[];
   defaultPeriod: string;
@@ -24,7 +27,7 @@ export default function PayAdjustForm({
     { status: "idle" },
   );
   const [kind, setKind] = useState("OT");
-  const t = useTranslations("hr.payadj"); // HR VIS-5e · B ◂
+  const t = (k: string, v?: Record<string, string | number>) => fill(text[k] ?? k, v); // HR VIS-5e · B ◂
   const muted = "text-[color:var(--color-muted)]";
   const isOt = kind === "OT";
 

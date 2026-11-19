@@ -684,6 +684,7 @@ export async function PayrollEngineCard({ systemId, flash, flashOk, onSave }: { 
           {flash}
         </p>
       )}
+      {!owner && <p className="text-xs text-[color:var(--color-muted)]">{t("engineRoNote")}</p>}{/* HR VIS-5e · B ◂ VIS-5d r1 N5: read-only card names its reason */}
       {owner && (
         <form action={onSave!} className="flex flex-wrap items-end gap-x-3 gap-y-2">{/* HR VIS-5d ▸ รุ่น · เพดาน 2 ช่อง · ปุ่ม: แถวเดียวเมื่อพอ ไม่พอให้ขึ้นบรรทัดใหม่ (ตัวเลือกอ่านได้ครบ ป้ายไม่เกิน 2 บรรทัด) ◂ */}
           <input type="hidden" name="systemId" value={systemId} />

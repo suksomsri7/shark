@@ -179,7 +179,7 @@ export default async function HrPayrollPage({
       {view === "run" && (!payViewer || !v2) && <PayrollSection systemId={id} locale={loc} parts={["create", "runs"]} />}
       {view === "hours" && (<>{/* HR VIS-5a ▸ hours = work-entry panel + attendance part ◂ */}
       <WorkEntriesPanel systemId={id} periodKey={period} flash={weFlash} onBuild={onBuild} after={weAfter} onFinalize={onFinalize} /> {/* HR H3.1 ◂ */}
-      {payViewer && <PayrollSection systemId={id} locale={loc} parts={["attendance"]} />}
+      {payViewer && <PayrollSection systemId={id} locale={loc} parts={["attendance"]} period={period} />}{/* HR VIS-5e · B ◂ O15 */}
       </>)}{/* HR VIS-5a ◂ */}
       {view === "run" && (<>{/* HR VIS-5a ▸ run view ◂ */}
       <PayrollRunSection systemId={id} periodKey={period} runId={runSel} flash={r2Flash} flashOk={r2Ok} actions={run2Actions} emp={/^[A-Za-z0-9_-]{1,64}$/.test(one(sp.emp) ?? "") ? one(sp.emp)! : ""} /> {/* HR H3.4 ▸ รอบจ่ายรุ่น 2 (payroll-run-ui) ◂ */}{/* HR VIS-5a ▸ ?emp= drawer (run-ui shows it only for a row of the viewer's own preview) ◂ */}

@@ -1498,7 +1498,8 @@
         "ENDED_PENDING": "Employee has ended; charge still pending — recover from final pay or write off (accountant)",
         "ENDED_UNBOUNDABLE": "Approved but can never enter a run (employment ended before this period) — recover from final pay or write off (accountant)"
       },
-      "takePickFirst": "Pick an item first to take it out of stock"
+      "takePickFirst": "Pick an item first to take it out of stock",
+      "noInventorySystem": "No stock system available in this shop — only described damage charges can be filed (no stock taken)"
     },
     "we": {
       "title": "Work hours of the period",
@@ -1754,7 +1755,8 @@
       "draftReady": "Draft · ready to approve",
       "stepFix": "{n} to fix",
       "askOwner": "ask the shop owner or payroll admin",
-      "drawerHead": "{name} · line sources"
+      "drawerHead": "{name} · line sources",
+      "engineRoNote": "Only the shop owner can change the payroll engine · you can view it"
     },
     "payview": {
       "run": "Pay run",
@@ -1820,7 +1822,8 @@
       "code_NOT_IN_FORCE": "This period is outside the months the rule was on — nothing to deduct",
       "code_NO_SNAPSHOT": "This period was closed without ever being computed — no retroactive deduction",
       "runStale": "A late/absence deduction in this run is out of date — press 'Recompute' on the run first, then 'Compute late/absence deductions', then approve",
-      "runSync": "This period's late/absence deductions do not match the time data yet — press 'Recompute' on the run first, then 'Pull work hours' and 'Compute late/absence deductions', then approve"
+      "runSync": "This period's late/absence deductions do not match the time data yet — press 'Recompute' on the run first, then 'Pull work hours' and 'Compute late/absence deductions', then approve",
+      "roOwnerOnly": "Only the shop owner can change these rules · you can view them"
     },
     "inbox": {
       "title": "Requests awaiting approval",
@@ -2677,7 +2680,8 @@
       "gbAmount": "Amount (THB)",
       "gbPeriod": "Refund period",
       "gbSave": "Save refund",
-      "gbDone": "Refund saved — waiting for approval"
+      "gbDone": "Refund saved — waiting for approval",
+      "failedPrefix": "Failed: "
     }
   }
 }

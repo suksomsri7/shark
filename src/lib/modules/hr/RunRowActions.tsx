@@ -1,8 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { useTranslations } from "next-intl"; // HR VIS-5e · B ◂ L7: texts from hr.payadj (th = old literal)
-import { HrDateField, HrMonthField } from "./date-fields"; // HR VIS-5e · B ◂ D11
+import { HrDateField, HrMonthField } from "./date-fields"; // HR VIS-5e · B ◂ D11 · L7: texts from hr.payadj (th = old literal) via the `text` prop
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { SubmitButton } from "@/components/ui/SubmitButton";
 import { approvePayrollRunAction, createPayrollRunAction, deleteDraftRunAction, moveStrandedAdjustmentAction, recomputeDraftRunAction } from "./payroll-actions";
@@ -16,6 +15,10 @@ import { approvePayrollRunAction, createPayrollRunAction, deleteDraftRunAction, 
 // ปุ่มของร่างมีเฉพาะรอบที่ยังเป็นร่าง — อนุมัติแล้ว/จ่าย/กลับรายการ ใช้ทางของสถานะนั้น
 // H0.1 ▸ CR16: + `expectDigest` = ลายนิ้วมือแถวพนักงานที่หน้า (server component) คำนวณมาให้ทาง prop `itemsDigest` — ไฟล์นี้ไม่คำนวณเอง ◂
 type Op = "approve" | "recompute" | "delete";
+/** HR VIS-5e · B ◂ texts come from the server as a plain prop (hr.payadj values) — {x} filled here */
+type Text = Record<string, string>; // HR VIS-5e · B ◂
+const fill = (s: string, v?: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (m, k: string) => (v && k in v ? String(v[k]) : m)); // HR VIS-5e · B ◂
+
 type Res = { ok: boolean; reason?: string; op: Op; n: number } | null;
 
 const triggerBase = "min-h-[44px] rounded-full border px-3 text-xs hover:bg-[color:var(--color-surface-2)]";
@@ -23,6 +26,7 @@ const triggerBase = "min-h-[44px] rounded-full border px-3 text-xs hover:bg-[col
 const opOf = (v: FormDataEntryValue | null): Op => (v === "approve" ? "approve" : v === "delete" ? "delete" : "recompute");
 
 export default function RunRowActions({
+  text, // HR VIS-5e · B ◂
   systemId,
   runId,
   periodKey,
@@ -34,6 +38,7 @@ export default function RunRowActions({
   itemsDigest,
   approveDetail,
 }: {
+  text: Text; // HR VIS-5e · B ◂
   systemId: string;
   runId: string;
   periodKey: string;
@@ -45,12 +50,12 @@ export default function RunRowActions({
   itemsDigest: string;
   approveDetail: string;
 }) {
+  const t = (k: string, v?: Record<string, string | number>) => fill(text[k] ?? k, v); // HR VIS-5e · B ◂
   const [state, run] = useActionState<Res, FormData>(async (prev, formData) => {
     const op = opOf(formData.get("op"));
     const r = op === "approve" ? await approvePayrollRunAction(formData) : op === "delete" ? await deleteDraftRunAction(formData) : await recomputeDraftRunAction(formData);
     return { ok: r.ok, reason: r.reason, op, n: (prev?.n ?? 0) + 1 };
   }, null);
-  const t = useTranslations("hr.payadj"); // HR VIS-5e · B ◂
 
   if (status !== "DRAFT") return null; // ปุ่มของร่างเท่านั้น
 
@@ -93,7 +98,7 @@ export default function RunRowActions({
       />
       {state && !state.ok && (
         <span role="alert" data-testid={`hr-payroll-run-${periodKey}-error`} className="max-w-[16rem] text-xs text-[color:var(--color-danger)]">
-          {t("failed", { reason: state.reason ?? "" })}{/* HR VIS-5e · B ◂ */}
+          {t("failedPrefix")}{state.reason}{/* HR VIS-5e · B ◂ */}
         </span>
       )}
       {state?.ok && state.op === "recompute" && (
@@ -110,9 +115,9 @@ export default function RunRowActions({
 type FormRes = { ok: boolean; reason?: string } | null;
 const muted = "text-[color:var(--color-muted)]";
 
-export function CreateRunForm({ systemId }: { systemId: string }) {
+export function CreateRunForm({ systemId, text }: { systemId: string; text: Text }) { // HR VIS-5e · B ◂
   const [state, run] = useActionState<FormRes, FormData>(createPayrollRunAction, null);
-  const t = useTranslations("hr.payadj"); // HR VIS-5e · B ◂
+  const t = (k: string, v?: Record<string, string | number>) => fill(text[k] ?? k, v); // HR VIS-5e · B ◂
   return (
     <form action={run} className="flex flex-wrap items-end gap-2" data-testid="hr-payroll-create">
       <input type="hidden" name="systemId" value={systemId} />
@@ -137,9 +142,9 @@ export function CreateRunForm({ systemId }: { systemId: string }) {
 }
 
 // ─────────── H0.2 ▸ R2 (D5): ปุ่ม "ย้ายไปงวดถัดไป" ของรายการค้าง 1 แถว (รายการปกติ — ของ CRM ระบบ CRM ย้ายเอง) ◂
-export function StrandedMoveButton({ systemId, id, testId }: { systemId: string; id: string; testId: string }) {
+export function StrandedMoveButton({ systemId, id, testId, text }: { systemId: string; id: string; testId: string; text: Text }) { // HR VIS-5e · B ◂
   const [state, run] = useActionState<FormRes, FormData>((_prev, formData) => moveStrandedAdjustmentAction(formData), null);
-  const t = useTranslations("hr.payadj"); // HR VIS-5e · B ◂
+  const t = (k: string, v?: Record<string, string | number>) => fill(text[k] ?? k, v); // HR VIS-5e · B ◂
   return (
     <form action={run} className="flex flex-wrap items-center justify-end gap-2">
       <input type="hidden" name="systemId" value={systemId} />

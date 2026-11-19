@@ -84,7 +84,10 @@ export async function AttendancePayPolicyCard({ systemId, onSave }: { systemId: 
           <p className={muted}>{t("freeHint")}</p>
         </form>
       ) : (
-        <p className="text-sm">{t("summary", { late: p.late ? t("yes") : t("no"), early: p.earlyOut ? t("yes") : t("no"), absent: p.absent ? t("yes") : t("no"), free: p.freeMin, step: p.stepMin })}</p>
+        <>
+          <p className="text-sm">{t("summary", { late: p.late ? t("yes") : t("no"), early: p.earlyOut ? t("yes") : t("no"), absent: p.absent ? t("yes") : t("no"), free: p.freeMin, step: p.stepMin })}</p>
+          <p className="text-xs text-[color:var(--color-muted)]">{t("roOwnerOnly")}</p>{/* HR VIS-5e · B ◂ VIS-5d r1 N5: read-only card names its reason */}
+        </>
       )}
     </section>
   );

@@ -1,5 +1,7 @@
 import Link from "next/link";
-import { getTranslations } from "next-intl/server"; // HR VIS-5e · B ◂ L7 legacy payroll texts → hr.payadj (th = old literal) · L11 note → hr.run2.excluded
+import { createTranslator } from "next-intl"; // HR VIS-5e · B ◂ L7 legacy payroll texts → hr.payadj (th = old literal) · L11 note → hr.run2.excluded
+import thMsgs from "@/messages/th/common.json"; // HR VIS-5e · B ◂
+import enMsgs from "@/messages/en/common.json"; // HR VIS-5e · B ◂ // HR VIS-5e · B ◂ L7 legacy payroll texts → hr.payadj (th = old literal) · L11 note → hr.run2.excluded
 import { requireTenant } from "@/lib/core/context";
 import { canViewPayroll } from "@/lib/core/rbac";
 import { hrScopeOf, isAllBranches, inPayScope, payScopeEmployeeIds } from "./scope"; // HR H1.1 R12 ◂ // HR PRIV-2 ▸ ขอบเขตค่าจ้าง ◂ // HR VIS-5e · B ◂ L11: the note now comes from hr.run2.excluded (th = PAY_SCOPE_EXCLUDED_TEXT)
@@ -46,19 +48,22 @@ const flagsOf = (snapshot: unknown): string[] => {
   const f = (snapshot as { flags?: unknown } | null)?.flags;
   return Array.isArray(f) ? f.map(String) : [];
 };
-type Tr = Awaited<ReturnType<typeof getTranslations>>; // HR VIS-5e · B ◂
+type Tr = (key: string, values?: Record<string, string | number>) => string; // HR VIS-5e · B ◂ translator over the message files (works where next-intl/server has no request scope, e.g. the priv-2 render)
 /** HR VIS-5e · B ◂ code → label map (StatusChip) from the translator — unknown code shows the code (as before) */
 const labelsOf = (t: Tr, prefix: string, codes: readonly string[]): Record<string, string> => Object.fromEntries(codes.map((c) => [c, t(`${prefix}${c}`)])); // HR VIS-5e · B ◂
 
 // ───────────── PayrollSection (หน้าย่อย /app/sys/[id]/hr/payroll) ─────────────
 // HR VIS-5a ▸ parts = which legacy parts to render (views of /hr/payroll) · omitted = every part (old output) · loaders unchanged; reads that feed only hidden parts are skipped ◂
 export type PayrollPart = "profiles" | "attendance" | "adjust" | "create" | "runs";
-export async function PayrollSection({ systemId, parts, locale = "th" }: { systemId: string; parts?: PayrollPart[]; locale?: string }) { // HR VIS-5a ▸ F9: locale for period labels (page passes it) ◂
+export async function PayrollSection({ systemId, parts, locale = "th", period }: { systemId: string; parts?: PayrollPart[]; locale?: string; period?: string }) { // HR VIS-5e · B ◂ O15: attendance block follows the selected period (page passes it · omitted = this month) // HR VIS-5a ▸ F9: locale for period labels (page passes it) ◂
   const auth = await requireTenant();
   const show = (p: PayrollPart) => !parts || parts.includes(p); // HR VIS-5a ◂
   const pl = (k: string) => periodLabel(k, locale); // HR VIS-5a ▸ F9: "มิ.ย. 2569" / "Jun 2026" instead of ISO on screen ◂
-  const t = await getTranslations("hr.payadj"); // HR VIS-5e · B ◂ L7
-  const tr = await getTranslations("hr.run2"); // HR VIS-5e · B ◂ L11 (excluded note)
+  const msgs = String(locale).toLowerCase().startsWith("en") ? enMsgs : thMsgs; // HR VIS-5e · B ◂ L7: page locale (the page passes it · default th)
+  const t = createTranslator({ locale: msgs === enMsgs ? "en" : "th", messages: msgs, namespace: "hr.payadj" }) as unknown as Tr; // HR VIS-5e · B ◂
+  const tr = createTranslator({ locale: msgs === enMsgs ? "en" : "th", messages: msgs, namespace: "hr.run2" }) as unknown as Tr; // HR VIS-5e · B ◂ L11 (excluded note)
+  const RAW = msgs.hr.payadj as Record<string, string>; // HR VIS-5e · B ◂ client parts get their texts as a plain prop (no next-intl in those files)
+  const pick = (...ks: string[]) => Object.fromEntries(ks.map((k) => [k, RAW[k] ?? k])); // HR VIS-5e · B ◂
 
   // 🔒 PDPA: เงินเดือน + เลขผู้เสียภาษี = ข้อมูลอ่อนไหว — เห็นเฉพาะ OWNER หรือผู้มีสิทธิ์ hr.payroll.read
   const membership = {
@@ -98,7 +103,7 @@ export async function PayrollSection({ systemId, parts, locale = "th" }: { syste
   const shownItems = (items: (typeof runs)[number]["items"]) => (allBranches ? items : items.filter((it) => inPay(it.employeeId))); // HR PRIV-2 ◂
   // การเข้างานเดือนนี้ + เดือนก่อน (งวดที่มักจะกำลังจ่าย) — ใช้ประกอบการตัดสินใจ
   // 🔴 ระบบไม่หักเงินอัตโนมัติจากการสาย/ขาด: เป็นนโยบายของร้าน + มีผลทางกฎหมาย ต้องให้คนตัดสิน
-  const [byy, bmm] = bkkParts(new Date()).dateStr.split("-").map(Number);
+  const [byy, bmm] = (period && /^\d{4}-(0[1-9]|1[0-2])$/.test(period) ? `${period}-01` : bkkParts(new Date()).dateStr).split("-").map(Number); // HR VIS-5e · B ◂ O15
   const thisMonth = new Date(Date.UTC(byy!, bmm! - 1, 1));
   const prevMonth = new Date(Date.UTC(byy!, bmm! - 2, 1));
   const monthName = (d: Date) => pl(d.toISOString().slice(0, 7)); // HR VIS-5e · B ◂ L10: periodLabel of the month (th B.E. · en C.E.) instead of th-TH on every page
@@ -233,6 +238,7 @@ export async function PayrollSection({ systemId, parts, locale = "th" }: { syste
             {t("adjNote1")} <b>{t("approve")}</b> {t("adjNote3")}{/* HR VIS-5e · B ◂ */}
           </p>
           <PayAdjustForm
+            text={pick("needEmployees", "employee", "period", "item", "otHours", "hoursPh", "hoursStep", "amount", "amountPh", "note", "notePh", "submitting", "submit", ...["OT", "COMMISSION", "BONUS", "ALLOWANCE", "DEDUCTION", "ADVANCE"].flatMap((k) => [`f_${k}`, `h_${k}`]))} // HR VIS-5e · B ◂
             systemId={systemId}
             employees={employees.map((e) => ({ id: e.id, name: e.name }))}
             defaultPeriod={new Date().toISOString().slice(0, 7)}
@@ -267,9 +273,9 @@ export async function PayrollSection({ systemId, parts, locale = "th" }: { syste
                     <StatusChip value={a.status} map={ADJUST_STATUS_LABEL} toneOf={adjustTone} />
                     {/* H0.2 ▸ CR-H0.2-1: รายการในรอบร่างลบได้ด้วย (service ลบ + คำนวณรอบร่างใหม่ในคำสั่งเดียว) ◂ */}
                     {/* H0.2 ▸ CR-H0.2-3: รายการจาก CRM ไม่มีปุ่มลบ (แสดง "ถอนที่ CRM") · รายการ PENDING ของ CRM ยังมีปุ่มอนุมัติ/ไม่อนุมัติ ◂ */}
-                    {(!a.runId || draftRunIds.has(a.runId)) && <PayAdjustRowActions systemId={systemId} id={a.id} pending={a.status === "PENDING"} canDelete={!a.crmCommissionId} />}
+                    {(!a.runId || draftRunIds.has(a.runId)) && <PayAdjustRowActions /* HR VIS-5e · B ◂ */ text={pick("approve", "reject", "delete", "crmWithdraw", "failed")} systemId={systemId} id={a.id} pending={a.status === "PENDING"} canDelete={!a.crmCommissionId} />}
                     {/* HR H3.7 ▸ fix r2 (b): คืนเงินรายการหักที่หักในรอบจ่ายแล้ว (REFUND อ้างรายการหัก) ◂ */}
-                    {a.kind === "DEDUCTION" && a.status === "APPROVED" && !!a.runId && !draftRunIds.has(a.runId) && !!giveBackPeriods.get(a.id) && <ClaimGiveBack systemId={systemId} claimId={a.id} defaultPeriod={giveBackPeriods.get(a.id)!} />}
+                    {a.kind === "DEDUCTION" && a.status === "APPROVED" && !!a.runId && !draftRunIds.has(a.runId) && !!giveBackPeriods.get(a.id) && <ClaimGiveBack /* HR VIS-5e · B ◂ */ text={pick("giveBack", "gbAmount", "gbPeriod", "gbSave", "gbDone")} systemId={systemId} claimId={a.id} defaultPeriod={giveBackPeriods.get(a.id)!} />}
                   </span>
                 </div>
               ))
@@ -288,7 +294,7 @@ export async function PayrollSection({ systemId, parts, locale = "th" }: { syste
           <p className={`text-xs ${muted}`}>{t("createNeedProfile")}{/* HR VIS-5e · B ◂ */}</p>
         ) : (
           // H0.2 ▸ R4: ฟอร์มคืนเหตุผลเมื่อสร้างไม่ได้ (งวด/วันที่จ่ายไม่ถูกต้อง · งวดซ้ำ) ◂
-          <CreateRunForm systemId={systemId} />
+          <CreateRunForm /* HR VIS-5e · B ◂ */ systemId={systemId} text={pick("periodMonth", "payDate", "creating", "createRun", "createFailed")} />
         )}
       </Section>
       )} {/* HR VIS-5a ◂ */}
@@ -332,7 +338,7 @@ export async function PayrollSection({ systemId, parts, locale = "th" }: { syste
                   {a.crmCommissionId ? (
                     <span className={muted}>{t("crmMoves")}{/* HR VIS-5e · B ◂ */}</span>
                   ) : (
-                    <StrandedMoveButton systemId={systemId} id={a.id} testId={`hr-payroll-stranded-${a.id}-move`} />
+                    <StrandedMoveButton /* HR VIS-5e · B ◂ */ text={pick("moveNext", "failed")} systemId={systemId} id={a.id} testId={`hr-payroll-stranded-${a.id}-move`} />
                   )}
                 </div>
               ))}
@@ -382,6 +388,7 @@ export async function PayrollSection({ systemId, parts, locale = "th" }: { syste
                   // H0.1 ▸ CR12: ปุ่มอนุมัติ/ดึงข้อมูลใหม่/ลบร่าง อยู่ใน RunRowActions — ส่งตัวเลขที่เห็นในแถวนี้ (ยอดสุทธิ · จำนวนคน · เงินเดือนรวม)
                   //   ไปเป็นช่องซ่อนของการอนุมัติ ⇒ ถ้ามีการคำนวณใหม่ก่อนกดยืนยัน ระบบไม่อนุมัติ และบอกเหตุผลในแถว ◂
                   <RunRowActions
+                    text={pick("approve", "approveTitle", "approveConfirm", "recompute", "recomputeTitle", "recomputeDetail", "recomputeConfirm", "deleteDraft", "deleteTitle", "deleteDetail", "deleteConfirm", "failedPrefix", "recomputed")} // HR VIS-5e · B ◂
                     systemId={systemId}
                     runId={r.id}
                     periodKey={r.periodKey}

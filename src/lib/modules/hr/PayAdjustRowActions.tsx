@@ -1,7 +1,6 @@
 "use client";
 
 import { useActionState } from "react";
-import { useTranslations } from "next-intl"; // HR VIS-5e · B ◂ L7
 import { SubmitButton } from "@/components/ui/SubmitButton";
 import { cancelAdjustmentAction, decideAdjustmentAction } from "./payroll-actions";
 
@@ -11,12 +10,12 @@ import { cancelAdjustmentAction, decideAdjustmentAction } from "./payroll-action
 type Res = { ok: boolean; reason?: string } | null;
 
 // H0.2 ▸ CR-H0.2-3: canDelete = แถวไม่มี crmCommissionId — รายการจาก CRM ไม่มีปุ่มลบ (ถอนที่ CRM) · ปุ่มอนุมัติ/ไม่อนุมัติของ PENDING คงเดิม ◂
-export default function PayAdjustRowActions({ systemId, id, pending, canDelete = true }: { systemId: string; id: string; pending: boolean; canDelete?: boolean }) {
+export default function PayAdjustRowActions({ systemId, id, pending, canDelete = true, text }: { systemId: string; id: string; pending: boolean; canDelete?: boolean; text: Record<string, string> }) { // HR VIS-5e · B ◂ L7: texts (hr.payadj) as a prop
   const [state, run] = useActionState<Res, FormData>(
     (_prev, formData) => (formData.get("op") === "delete" ? cancelAdjustmentAction(formData) : decideAdjustmentAction(formData)),
     null,
   );
-  const t = useTranslations("hr.payadj"); // HR VIS-5e · B ◂
+  const t = (k: string) => text[k] ?? k; // HR VIS-5e · B ◂
   const hidden = (
     <>
       <input type="hidden" name="systemId" value={systemId} />
@@ -49,7 +48,7 @@ export default function PayAdjustRowActions({ systemId, id, pending, canDelete =
       )}
       {state && !state.ok && (
         <span role="alert" className="max-w-[14rem] text-xs text-[color:var(--color-danger)]">
-          {t("failed", { reason: state.reason ?? "" })}{/* HR VIS-5e · B ◂ */}
+          {(text.failed ?? "{reason}").replace("{reason}", state.reason ?? "")}{/* HR VIS-5e · B ◂ */}
         </span>
       )}
     </>

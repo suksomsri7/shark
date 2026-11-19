@@ -10,6 +10,7 @@ import { requireTenant } from "@/lib/core/context";
 import { formatBaht } from "@/lib/ui/money";
 import { thaiDateKey } from "@/lib/ui/date";
 import { hrViewerOf } from "./privacy";
+import { canReadInventory } from "@/lib/core/rbac"; // HR VIS-5e · B ◂ O14: owner with no stock system ≠ "no permission"
 import { STOCK_MSG, canSeeStockCharges, canTakeStock, listStockCharges, myFiledStockCharges, stockAttention, stockFormOptions, stockPeriodCapFlags, type StockChargeItem } from "./stock-charge";
 import { markStockRefundRepaidAction, requestStockChargeAction, withdrawStockChargeAction } from "./stock-charge-actions";
 
@@ -76,7 +77,7 @@ export async function StockChargeSection({ systemId, msg, q, inv }: { systemId: 
               </button>
             </form>
           ) : (
-            <p className={`text-xs ${muted}`}>{t("noInventoryRight")}</p>
+            <p className={`text-xs ${muted}`}>{canReadInventory({ role: auth.active.role, unitAccess: auth.active.unitAccess as string[], permissions: auth.active.permissions as Record<string, unknown> }) ? t("noInventorySystem") : t("noInventoryRight")}{/* HR VIS-5e · B ◂ O14 */}</p>
           )}
           <form action={requestStockChargeAction} data-testid="hr-stock-form" className="flex flex-col gap-3">
             <input type="hidden" name="systemId" value={systemId} />
