@@ -40,7 +40,11 @@ export type ApiOpCtx<TInput> = {
  * `skill` — (ACC T7.1) สกิลของเลขาที่ถือเครื่องมือนี้ เมื่อโมดูลแบ่งเครื่องมือเป็นหลายสกิลตามหมวด (บัญชี: `account` · `account_records` ·
  * `account_money` · `account_ledger` · `account_settings`) · ไม่ระบุ = สกิลหลักของโมดูล (พฤติกรรมเดิมทุกโมดูล)
  */
-export type ApiOpTool = { name: string; hint?: string; risk?: "DESTRUCTIVE"; skill?: string };
+/**
+ * `batch` — (ACC T7.6) op อ่านที่คืน `proposals: [{ tool, args, title }]` (+ `batchTitle`) = "ชุดข้อเสนอ" — ชั้นเครื่องมือของเลขา
+ *   สร้างข้อเสนอทีละใบผ่านเครื่องมือนั้น (รั้วเดียวกันทุกข้อ) แล้วผูกเป็นชุดให้ยืนยันทีละใบหรือทั้งชุด · ไม่ประกาศ = อ่านธรรมดา
+ */
+export type ApiOpTool = { name: string; hint?: string; risk?: "DESTRUCTIVE"; skill?: string; batch?: boolean };
 
 export type ApiOp = {
   id: string;

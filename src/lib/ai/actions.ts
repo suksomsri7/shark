@@ -4,7 +4,8 @@ import { requireTenant } from "@/lib/core/context";
 import { assertCan, type MembershipCtx } from "@/lib/core/rbac";
 import { aiEnabled, latestConversation, listMessages, sendMessage, type Clarify } from "./service";
 import { aiMemberActor } from "./actor";
-import { executeProposal, listPendingProposals, rejectProposal } from "./proposals";
+import { executeProposal, executeProposalBatch, listPendingProposals, rejectProposal } from "./proposals";
+import { fenceOf } from "./account-fence"; // ACC T7.6 ◂
 import { executePlan, listPendingPlans, rejectPlan } from "./plans";
 import { recordFeedback, type FeedbackRating } from "./feedback";
 import { quotaMessage } from "./usage";
@@ -28,7 +29,34 @@ function assertAiCan(auth: Awaited<ReturnType<typeof requireTenant>>, action: st
 }
 
 /** ข้อเสนอที่รอ user ยืนยัน (การ์ดใต้แชท) · risk=DESTRUCTIVE → การ์ดยืนยัน 2 ชั้น */
-export type PendingProposal = { id: string; summary: string; risk: "NORMAL" | "DESTRUCTIVE" };
+export type PendingProposal = { id: string; summary: string; risk: "NORMAL" | "DESTRUCTIVE"; fence?: PendingFence };
+
+/** ACC T7.6 ▸ ส่วนของรั้วที่การ์ดแสดง (งานที่กลับไม่ได้ · คำเตือนที่ต้องรับทราบ · ชุดข้อเสนอ) — ไม่มี path/ป้ายภายใน ◂ */
+export type PendingFence = {
+  irreversible: { titleTh: string; whatTh: string; cannotUndoTh: string } | null;
+  warnings: { code: string; messageTh: string; lawTh: string | null; needsAck: boolean }[];
+  batch: { id: string; title: string; index: number; count: number } | null;
+  amountSatang: number;
+};
+
+function toPending(p: { id: string; summary: string; risk: string; payload: unknown }): PendingProposal {
+  const f = fenceOf(p.payload);
+  return {
+    id: p.id,
+    summary: p.summary,
+    risk: toRisk(p.risk),
+    ...(f
+      ? {
+          fence: {
+            irreversible: f.irreversible ? { titleTh: f.irreversible.titleTh, whatTh: f.irreversible.whatTh, cannotUndoTh: f.irreversible.cannotUndoTh } : null,
+            warnings: (f.warnings ?? []).map((w) => ({ code: w.code, messageTh: w.messageTh, lawTh: w.lawTh ?? null, needsAck: w.needsAck === true })),
+            batch: f.batch ?? null,
+            amountSatang: typeof f.amountSatang === "number" ? f.amountSatang : 0,
+          },
+        }
+      : {}),
+  };
+}
 
 // map risk string จาก DB → union แคบ (ค่าอื่น = NORMAL)
 function toRisk(v: unknown): "NORMAL" | "DESTRUCTIVE" {
@@ -124,7 +152,7 @@ export async function loadAiChatAction(): Promise<AiChatState> {
     quota,
     conversationId: conv?.id ?? null,
     messages: messages.map((m) => ({ id: m.id, role: m.role, content: m.content })),
-    pendingProposals: pending.map((p) => ({ id: p.id, summary: p.summary, risk: toRisk(p.risk) })),
+    pendingProposals: pending.map(toPending),
     pendingPlans: plans.map((p) => ({ id: p.id, title: p.title, hasDestructive: p.hasDestructive, steps: toPlanSteps(p.stepsJson) })),
   };
 }
@@ -142,10 +170,10 @@ export async function listPendingProposalsAction(conversationId: string): Promis
   const auth = await requireTenant();
   assertAiCan(auth, "ai.chat.send");
   const pending = await listPendingProposals(convCtxOf(auth), conversationId);
-  return pending.map((p) => ({ id: p.id, summary: p.summary, risk: toRisk(p.risk) }));
+  return pending.map(toPending);
 }
 
-export type ProposalResult = { ok: boolean; note: string; needsSecondConfirm?: boolean };
+export type ProposalResult = { ok: boolean; note: string; needsSecondConfirm?: boolean; needsAck?: boolean; warnings?: PendingFence["warnings"] };
 
 /**
  * ยืนยันข้อเสนอ → ลงมือทำจริง (ตรวจสิทธิ์คนกด ภายใน executeProposal)
@@ -153,7 +181,7 @@ export type ProposalResult = { ok: boolean; note: string; needsSecondConfirm?: b
  */
 export async function confirmProposalAction(
   proposalId: string,
-  opts?: { confirm2x?: boolean },
+  opts?: { confirm2x?: boolean; ackCodes?: string[] },
 ): Promise<ProposalResult> {
   const auth = await requireTenant();
   const ctx = { tenantId: auth.active.tenantId };
@@ -164,6 +192,22 @@ export async function confirmProposalAction(
     return res;
   } catch {
     return { ok: false, note: "ทำรายการไม่สำเร็จชั่วคราว ลองใหม่อีกครั้ง" };
+  }
+}
+
+/** ACC T7.6 ▸ ยืนยันทั้งชุดข้อเสนอ (ชุดปิดเดือน/แก้ข้อค้นพบ) — แต่ละใบผ่านด่านเดิมของ executeProposal · ผลรวม 1 ข้อความ ◂ */
+export async function confirmProposalBatchAction(
+  batchId: string,
+  opts?: { confirm2x?: boolean; ackCodes?: Record<string, string[]> },
+): Promise<{ ok: boolean; note: string; needsSecondConfirm?: boolean; items: { id: string; ok: boolean; note: string; skipped?: boolean; needsAck?: boolean }[] }> {
+  const auth = await requireTenant();
+  const ctx = { tenantId: auth.active.tenantId };
+  try {
+    const res = await executeProposalBatch(membershipOf(auth), ctx, String(batchId ?? ""), { ...opts, userId: auth.user.id });
+    if (res.items.some((i) => i.ok && !i.skipped)) wakeOutbox();
+    return res;
+  } catch {
+    return { ok: false, note: "ทำรายการไม่สำเร็จชั่วคราว ลองใหม่อีกครั้ง", items: [] };
   }
 }
 

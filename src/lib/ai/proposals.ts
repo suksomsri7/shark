@@ -46,6 +46,7 @@ import { visibleSinceFor, visibleSinceForUser, withinSight } from "./secretary/m
 import {
   accountDestructiveKinds,
   accountKindAccess,
+  accountPreConfirm,
   approverCanIssueDocument,
   dispatchAccountKind,
   issueDocumentAsApprover,
@@ -70,6 +71,7 @@ import {
 import { assertLegacySaleAllowed, dispatchPosKind, isPosKind, posDestructiveKinds, posKindAccess } from "@/lib/modules/pos/api/tools";
 import * as scheduledSvc from "./scheduled";
 import { AVAILABLE_FEATURE, systemDef } from "@/lib/systems";
+import { fenceOf, isFenceAckNeeded, type FenceWarning } from "./account-fence"; // ACC T7.6 ◂
 import { DESTRUCTIVE_KINDS, KIND_ACCESS, isKnownKind as ktIsKnownKind, kindAccessOf as ktKindAccessOf, registerDerivedKinds, type StaticProposalKind } from "./kind-tables"; // SEC S1.7 R-S1.7d ◂
 
 // SEC S1.7 ▸ R-S1.7d: ชนิดคงที่ (StaticProposalKind) · ตารางสิทธิ์ · ชุดยืนยัน 2 ชั้น ย้ายไป `./kind-tables` (pure ล้วน) —
@@ -228,10 +230,12 @@ type KanbanArchiveCardPayload = { cardId: string };
 //   ⇒ รันซ้ำ = ใบเดิม (มีอยู่แล้ว/PK ชนตอนพร้อมกัน = คืนใบเดิม) · ไม่มีกุญแจ = cuid เดิมทุกไบต์ ◂
 export async function createProposal(
   ctx: Ctx,
-  input: { conversationId: string; kind: ProposalKind; summary: string; payload: Record<string, unknown> },
+  input: { conversationId: string; kind: ProposalKind; summary: string; payload: Record<string, unknown>; risk?: "DESTRUCTIVE" },
 ): Promise<{ id: string }> {
   const tcKey = currentToolCallKey();
-  const fixedId = tcKey ? toolCallRowId("tc", [ctx.tenantId, input.conversationId, tcKey, input.kind]) : null;
+  // ACC T7.6 ▸ ชุดข้อเสนอ: หลายใบ kind เดียวกันในเครื่องมือเดียว ⇒ ใส่ลำดับในชุดเข้ากุญแจ (ไม่มีชุด = กุญแจเดิมทุกไบต์) ◂
+  const bt = fenceOf(input.payload)?.batch;
+  const fixedId = tcKey ? toolCallRowId("tc", [ctx.tenantId, input.conversationId, tcKey, input.kind, ...(bt ? [`${bt.id}#${bt.index}`] : [])]) : null;
   if (fixedId) {
     const existing = await tenantDb(ctx).aiProposal.findFirst({ where: { id: fixedId }, select: { id: true } });
     if (existing) return { id: existing.id };
@@ -246,7 +250,8 @@ export async function createProposal(
       summary: input.summary,
       payload: input.payload as Prisma.InputJsonValue,
       // ลบ/void/ยกเลิก → DESTRUCTIVE (ยืนยัน 2 ชั้น) · อื่น ๆ NORMAL (ชั้นเดียว เหมือนเดิม)
-      risk: DESTRUCTIVE_KINDS.has(input.kind) ? "DESTRUCTIVE" : "NORMAL",
+      // ACC T7.6 ▸ ผู้สร้างยกระดับเป็นสองชั้นได้ (งานบัญชีที่กลับไม่ได้) — ลดระดับไม่ได้ ◂
+      risk: DESTRUCTIVE_KINDS.has(input.kind) || input.risk === "DESTRUCTIVE" ? "DESTRUCTIVE" : "NORMAL",
       expiresAt: new Date(Date.now() + TTL_MS),
     },
   }).catch(async (e: unknown) => {
@@ -305,8 +310,8 @@ export async function executeProposal(
   m: MembershipCtx,
   ctx: Ctx,
   id: string,
-  opts?: { confirm2x?: boolean; userId?: string | null },
-): Promise<{ ok: boolean; note: string; needsSecondConfirm?: boolean; why?: string }> {
+  opts?: { confirm2x?: boolean; userId?: string | null; ackCodes?: readonly string[] },
+): Promise<{ ok: boolean; note: string; needsSecondConfirm?: boolean; why?: string; needsAck?: boolean; warnings?: FenceWarning[] }> {
   const row = await tenantDb(ctx).aiProposal.findFirst({ where: { id } });
   if (!row) return { ok: false, note: "ไม่พบข้อเสนอนี้ (อาจถูกลบไปแล้ว)" };
 
@@ -402,12 +407,19 @@ export async function executeProposal(
     }
   }
 
+  // ACC T7.6 ▸ ข้อเสนอบัญชี: คำเตือนที่ต้องรับทราบ (คนติ๊กเท่านั้น) · วงเงินของคนกด — ไม่ผ่าน = คง PENDING ◂
+  if (isAccountKind(row.kind)) {
+    const pre = await accountPreConfirm(m, ctx.tenantId, row.payload, opts?.userId ?? null, opts?.ackCodes);
+    if (pre) return { ok: false, note: pre.note, ...(pre.needsAck ? { needsAck: true, warnings: pre.warnings } : {}) };
+  }
+
   // ── ยืนยัน 2 ชั้น สำหรับรายการลบ/ยกเลิกถาวร (DESTRUCTIVE) ──
   // ชั้นแรก (ไม่มี confirm2x) → คง PENDING ไม่ทำจริง แจ้ง UI ให้ถามยืนยันอีกครั้ง
   if (row.risk === "DESTRUCTIVE" && !opts?.confirm2x) {
+    const irr = fenceOf(row.payload)?.irreversible; // ACC T7.6 ▸ สรุปไทยของงานที่กลับไม่ได้ ◂
     return {
       ok: false,
-      note: "ต้องยืนยันอีกครั้งเพื่อดำเนินการที่ลบข้อมูลถาวร",
+      note: irr ? `${irr.titleTh}: ${irr.whatTh} — ${irr.cannotUndoTh} · กดยืนยันอีกครั้งเพื่อทำจริง` : "ต้องยืนยันอีกครั้งเพื่อดำเนินการที่ลบข้อมูลถาวร",
       needsSecondConfirm: true,
     };
   }
@@ -423,13 +435,25 @@ export async function executeProposal(
     // ส่ง m (คนกดยืนยัน) ให้ dispatch ด้วย — kind ที่ต้องใช้สิทธิ์ผู้กด (เช่น approval_decide) จะหยิบไปใช้
     const out: DispatchOut = {}; // SEC S1.8 ▸ entity ของของที่สร้าง/แตะ (out-param · R-S1.8a) ◂
     const before = await secSnapshotBefore(ctx.tenantId, row.kind, row.payload); // SEC S1.8 ◂
-    const note = await dispatch(ctx.tenantId, row.id, row.kind as ProposalKind, row.payload, m, opts?.userId ?? null, out);
+    const note = await dispatch(ctx.tenantId, row.id, row.kind as ProposalKind, row.payload, m, opts?.userId ?? null, out, { ackCodes: opts?.ackCodes });
     await tenantDb(ctx).aiProposal.update({ where: { id }, data: { resultNote: note } });
     // SEC S1.8 ▸ บันทึกการกระทำ (ล้ม = log เท่านั้น · ผลข้อเสนอยังสำเร็จ) ◂
     await secRecordAction({ tenantId: ctx.tenantId, conversationId: row.conversationId, kind: row.kind, summary: row.summary, approverId: opts?.userId ?? null, proposalId: row.id, payload: row.payload, out, before });
     await secRecordOutcome(ctx.tenantId, { id: row.id, conversationId: row.conversationId, kind: row.kind, summary: row.summary, payload: row.payload }); // SEC S1.15 ◂
     return why ? { ok: true, note, why } : { ok: true, note };
   } catch (e) {
+    // ACC T7.6 ▸ op ตอบว่าต้องรับทราบคำเตือน (ยังไม่ได้เขียนอะไร) → ใบกลับเป็น PENDING + คำเตือนขึ้นการ์ด ให้คนติ๊กแล้วกดใหม่ ◂
+    if (isFenceAckNeeded(e)) {
+      const p0 = (row.payload && typeof row.payload === "object" && !Array.isArray(row.payload) ? row.payload : {}) as Record<string, unknown>;
+      const f0 = (p0._fence && typeof p0._fence === "object" ? p0._fence : {}) as Record<string, unknown>;
+      const known = Array.isArray(f0.warnings) ? (f0.warnings as FenceWarning[]) : [];
+      const merged = [...known, ...e.warnings.filter((w) => !known.some((k) => k.code === w.code))];
+      await tenantDb(ctx).aiProposal.updateMany({
+        where: { id, status: "EXECUTED" },
+        data: { status: "PENDING", executedAt: null, resultNote: null, payload: { ...p0, _fence: { ...f0, warnings: merged } } as Prisma.InputJsonValue },
+      });
+      return { ok: false, note: "รายการนี้มีคำเตือนที่ต้องกดรับทราบก่อน — อ่านคำเตือนบนการ์ด ติ๊กรับทราบ แล้วกดยืนยันอีกครั้ง", needsAck: true, warnings: merged };
+    }
     // service โยน → FAILED + เหตุผลไทย (rollback สถานะจาก EXECUTED)
     const note = e instanceof Error && e.message ? e.message : "ทำรายการไม่สำเร็จ";
     await tenantDb(ctx).aiProposal.update({
@@ -438,6 +462,55 @@ export async function executeProposal(
     });
     return { ok: false, note };
   }
+}
+
+// ── ACC T7.6 ▸ ชุดข้อเสนอ (batch): ข้อเสนอหลายใบที่ `payload._fence.batch.id` เดียวกัน (เช่นชุดปิดเดือน) ──
+//   ยืนยันทีละใบ = executeProposal ของใบนั้น · ยืนยันทั้งชุด = ฟังก์ชันนี้ (แต่ละใบเดินทางเดิมทุกด่าน · ใบที่ทำแล้วข้าม = idempotent)
+//   มีใบที่ต้องยืนยันสองชั้นในชุด ⇒ ต้อง confirm2x ระดับชุด (สรุปรวมบอกว่าใบไหนกลับไม่ได้) ◂
+export type BatchItemResult = { id: string; index: number; summary: string; ok: boolean; note: string; skipped?: boolean; needsAck?: boolean };
+export async function listBatchProposals(tenantId: string, batchId: string) {
+  const rows = await tenantDb({ tenantId }).aiProposal.findMany({
+    where: { payload: { path: ["_fence", "batch", "id"], equals: batchId } },
+    orderBy: { createdAt: "asc" },
+    take: 60,
+  });
+  return rows
+    .map((r) => ({ row: r, index: fenceOf(r.payload)?.batch?.index ?? 0 }))
+    .sort((a, b) => a.index - b.index)
+    .map((x) => x.row);
+}
+export async function executeProposalBatch(
+  m: MembershipCtx,
+  ctx: Ctx,
+  batchId: string,
+  opts?: { confirm2x?: boolean; userId?: string | null; ackCodes?: Record<string, readonly string[]> },
+): Promise<{ ok: boolean; note: string; needsSecondConfirm?: boolean; items: BatchItemResult[] }> {
+  const rows = await listBatchProposals(ctx.tenantId, batchId);
+  if (rows.length === 0) return { ok: false, note: "ไม่พบชุดข้อเสนอนี้", items: [] };
+  const pending = rows.filter((r) => r.status === "PENDING");
+  const irreversible = pending.filter((r) => r.risk === "DESTRUCTIVE");
+  if (irreversible.length > 0 && !opts?.confirm2x) {
+    return {
+      ok: false,
+      needsSecondConfirm: true,
+      note: `ชุดนี้มี ${irreversible.length} รายการที่ย้อนกลับไม่ได้ (${irreversible.map((r) => fenceOf(r.payload)?.irreversible?.titleTh ?? r.summary).join(" · ")}) — กดยืนยันทั้งชุดอีกครั้งเพื่อทำจริง`,
+      items: [],
+    };
+  }
+  const items: BatchItemResult[] = [];
+  for (const r of rows) {
+    const index = fenceOf(r.payload)?.batch?.index ?? 0;
+    if (r.status !== "PENDING") {
+      items.push({ id: r.id, index, summary: r.summary, ok: r.status === "EXECUTED", note: r.status === "EXECUTED" ? "ทำไปแล้ว" : "ปิดไปแล้ว", skipped: true });
+      continue;
+    }
+    const res = await executeProposal(m, ctx, r.id, { confirm2x: opts?.confirm2x === true, userId: opts?.userId ?? null, ackCodes: opts?.ackCodes?.[r.id] });
+    items.push({ id: r.id, index, summary: r.summary, ok: res.ok, note: res.note, ...(res.needsAck ? { needsAck: true } : {}) });
+  }
+  const done = items.filter((i) => i.ok && !i.skipped).length;
+  const failed = items.filter((i) => !i.ok && !i.skipped).length;
+  const skipped = items.filter((i) => i.skipped).length;
+  return { ok: failed === 0, note: `ทำแล้ว ${done} รายการ${failed ? ` · ไม่สำเร็จ ${failed}` : ""}${skipped ? ` · ข้าม ${skipped} (ทำ/ปิดไปก่อนแล้ว)` : ""}`, items };
 }
 
 // ── kind ตรวจว่ารู้จักจริงไหม (มีใน KIND_ACCESS) — ใช้ตอนสร้างแผน (plans.ts) ปฏิเสธ kind ปลอม ──
@@ -550,6 +623,8 @@ async function dispatch(
   userId?: string | null,
   /** SEC S1.8 (R-S1.8a) — handler ตั้ง `out.entity` เมื่อรู้ id ของของที่สร้าง/แตะ (ชนิดคืนของ handler คงเดิม) */
   out?: DispatchOut,
+  /** ACC T7.6 — รหัสคำเตือนที่คนกดติ๊กรับทราบ (บัญชีเท่านั้น) */
+  extra?: { ackCodes?: readonly string[] },
 ): Promise<string> {
   const payload = (rawPayload ?? {}) as Record<string, unknown>;
 
@@ -558,7 +633,8 @@ async function dispatch(
   // (ตรวจ schema ซ้ำ → handler เดิม → audit actorType USER ของคนกด) ดู ./account-ops
   if (isAccountKind(kind)) {
     if (!m) throw new Error("ต้องรู้สิทธิ์ของผู้กดยืนยันก่อนจึงจะทำรายการบัญชีได้");
-    return dispatchAccountKind(m, tenantId, proposalId, kind, payload, undefined, out); // SEC S3a.1-R2 R-Z45: entity ของเอกสาร ◂
+    // ACC T7.6 ▸ userId ของคนกดลง audit ("ผ่านเลขา · ยืนยันโดย") · รหัสรับทราบของคนกด ◂
+    return dispatchAccountKind(m, tenantId, proposalId, kind, payload, userId ?? null, out, { ackCodes: extra?.ackCodes }); // SEC S3a.1-R2 R-Z45: entity ของเอกสาร ◂
   }
 
   // ── บอร์ดงาน (K1.15) ──────────────────────────────────────────────────────

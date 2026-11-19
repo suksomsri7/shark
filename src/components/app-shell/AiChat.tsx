@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import {
   confirmPlanAction,
   confirmProposalAction,
+  confirmProposalBatchAction,
   listPendingProposalsAction,
   loadAiChatAction,
   loadAiQuotaAction,
@@ -46,6 +47,8 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
   const [busyId, setBusyId] = useState<string | null>(null);
   // การ์ด destructive ที่ถูก "arm" ไว้ (กดยืนยันชั้นแรกแล้ว รอกดชั้นสอง)
   const [armedId, setArmedId] = useState<string | null>(null);
+  // ACC T7.6 ▸ ช่องติ๊กรับทราบคำเตือนต่อการ์ด (คนติ๊กเท่านั้น — เลขาติ๊กแทนไม่ได้) ◂
+  const [acks, setAcks] = useState<Record<string, string[]>>({});
   // feedback 👍👎 ใต้คำตอบ AI — เก็บ id ที่ให้ feedback แล้ว (กันกดซ้ำ) + ช่องหมายเหตุ 👎 ที่เปิดอยู่
   const [feedbackGiven, setFeedbackGiven] = useState<Record<string, boolean>>({});
   const [feedbackNoteId, setFeedbackNoteId] = useState<string | null>(null);
@@ -198,15 +201,54 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
     setError(null);
     setNotice(null);
     startTransition(async () => {
-      const res = await confirmProposalAction(id, confirm2x ? { confirm2x: true } : undefined);
+      const ackCodes = acks[id] ?? [];
+      const res = await confirmProposalAction(id, { ...(confirm2x ? { confirm2x: true } : {}), ...(ackCodes.length ? { ackCodes } : {}) });
       // server ยังกันชั้นสอง (เผื่อ risk ฝั่ง client ไม่ตรง) → arm ไว้ ไม่ลบการ์ด
       if (res.needsSecondConfirm) {
         setArmedId(id);
         setBusyId(null);
         return;
       }
+      // ACC T7.6 ▸ ต้องรับทราบคำเตือนก่อน → การ์ดคงอยู่ + แสดงคำเตือนพร้อมช่องติ๊ก ◂
+      if (res.needsAck) {
+        const ws = res.warnings ?? [];
+        setProposals((ps) => ps.map((p) => (p.id === id ? { ...p, fence: { irreversible: p.fence?.irreversible ?? null, batch: p.fence?.batch ?? null, amountSatang: p.fence?.amountSatang ?? 0, warnings: ws } } : p)));
+        setArmedId(null);
+        setError(res.note);
+        setBusyId(null);
+        return;
+      }
       setProposals((ps) => ps.filter((p) => p.id !== id));
       setArmedId((a) => (a === id ? null : a));
+      if (res.ok) setNotice(res.note);
+      else setError(res.note);
+      setBusyId(null);
+    });
+  }
+
+  // ACC T7.6 ▸ ยืนยันทั้งชุด (ชุดปิดเดือน/แก้ข้อค้นพบ) — มีรายการกลับไม่ได้ = 2 จังหวะ ◂
+  function confirmBatch(batchId: string, hasIrreversible: boolean) {
+    const key = `batch:${batchId}`;
+    if (busyId) return;
+    if (hasIrreversible && armedId !== key) {
+      setArmedId(key);
+      setError(null);
+      setNotice(null);
+      return;
+    }
+    setBusyId(key);
+    setError(null);
+    setNotice(null);
+    startTransition(async () => {
+      const res = await confirmProposalBatchAction(batchId, { ...(hasIrreversible ? { confirm2x: true } : {}), ackCodes: acks });
+      if (res.needsSecondConfirm) {
+        setArmedId(key);
+        setBusyId(null);
+        return;
+      }
+      const done = new Set(res.items.filter((i) => i.ok).map((i) => i.id));
+      setProposals((ps) => ps.filter((p) => !done.has(p.id)));
+      setArmedId(null);
       if (res.ok) setNotice(res.note);
       else setError(res.note);
       setBusyId(null);
@@ -402,6 +444,35 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
         <div ref={bottomRef} />
       </div>
 
+      {/* ACC T7.6 ▸ หัวชุดข้อเสนอ: รายการทั้งหมด + ปุ่มยืนยันทั้งชุด (ยืนยันทีละใบที่การ์ดของใบนั้น) ◂ */}
+      {[...new Map(proposals.filter((p) => p.fence?.batch).map((p) => [p.fence!.batch!.id, p.fence!.batch!])).values()].map((b) => {
+        const items = proposals.filter((p) => p.fence?.batch?.id === b.id);
+        const irr = items.some((p) => p.risk === "DESTRUCTIVE");
+        const key = `batch:${b.id}`;
+        const armed = armedId === key;
+        return (
+          <div key={key} data-testid="ai-batch-card" className="rounded-xl border bg-[color:var(--color-surface-2)] p-3" style={{ borderColor: "var(--color-ink)" }}>
+            <div className="text-xs font-medium" style={{ color: "var(--color-muted)" }}>ชุดข้อเสนอ · {items.length} รายการรอยืนยัน</div>
+            <p className="mt-1 text-sm font-semibold">{b.title}</p>
+            <ol className="mt-1 list-decimal pl-5 text-xs" style={{ color: "var(--color-muted)" }}>
+              {items.map((p) => (
+                <li key={p.id}>{p.summary}{p.risk === "DESTRUCTIVE" ? " (ย้อนกลับไม่ได้)" : ""}</li>
+              ))}
+            </ol>
+            <button
+              type="button"
+              data-testid="ai-batch-confirm-all"
+              onClick={() => confirmBatch(b.id, irr)}
+              disabled={busyId === key}
+              className="btn btn-primary mt-3 min-h-[44px] w-full disabled:opacity-50"
+              style={irr && armed ? { background: "var(--color-danger)", color: "var(--color-surface)" } : undefined}
+            >
+              {busyId === key ? "กำลังทำ…" : irr ? (armed ? `แน่ใจนะ? มีรายการที่ย้อนไม่ได้ กดอีกครั้ง` : `ยืนยันทั้งชุด (${items.length})`) : `ยืนยันทั้งชุด (${items.length})`}
+            </button>
+          </div>
+        );
+      })}
+
       {/* การ์ดยืนยัน — AI เสนอ user ตัดสินใจ · DESTRUCTIVE = ยืนยัน 2 จังหวะ */}
       {proposals.map((p) => {
         const destructive = p.risk === "DESTRUCTIVE";
@@ -411,8 +482,12 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
             ? "กำลังทำ…"
             : destructive
               ? armed
-                ? "แน่ใจนะ? ลบถาวร กดอีกครั้ง"
-                : "ยืนยันลบ/ยกเลิก"
+                ? p.fence?.irreversible
+                  ? "แน่ใจนะ? ย้อนกลับไม่ได้ กดอีกครั้ง"
+                  : "แน่ใจนะ? ลบถาวร กดอีกครั้ง"
+                : p.fence?.irreversible
+                  ? `ยืนยัน${p.fence.irreversible.titleTh}`
+                  : "ยืนยันลบ/ยกเลิก"
               : "ยืนยันทำเลย";
         return (
           <div
@@ -424,9 +499,42 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
               className="text-xs font-medium"
               style={destructive ? { color: "var(--color-danger)" } : { color: "var(--color-muted)" }}
             >
-              {destructive ? "ผู้ช่วยขอยืนยันการลบ/ยกเลิกถาวร" : "ผู้ช่วยขอยืนยันก่อนทำ"}
+              {destructive ? (p.fence?.irreversible ? "ผู้ช่วยขอยืนยันสองชั้น — งานนี้ย้อนกลับไม่ได้" : "ผู้ช่วยขอยืนยันการลบ/ยกเลิกถาวร") : "ผู้ช่วยขอยืนยันก่อนทำ"}
             </div>
             <p className="mt-1 text-sm">{p.summary}</p>
+            {p.fence?.irreversible && (
+              <div data-testid="ai-fence-irreversible" className="mt-2 rounded-lg border p-2 text-xs" style={{ borderColor: "var(--color-danger)" }}>
+                <div className="font-semibold" style={{ color: "var(--color-danger)" }}>{p.fence.irreversible.titleTh}</div>
+                <div className="mt-0.5">สิ่งที่จะเกิด: {p.fence.irreversible.whatTh}</div>
+                <div className="mt-0.5">ย้อนไม่ได้: {p.fence.irreversible.cannotUndoTh}</div>
+              </div>
+            )}
+            {(p.fence?.warnings ?? []).length > 0 && (
+              <div data-testid="ai-fence-warnings" className="mt-2 space-y-1.5 text-xs">
+                {p.fence!.warnings.map((w) => {
+                  const on = (acks[p.id] ?? []).includes(w.code);
+                  return (
+                    <div key={w.code} className="rounded-lg border p-2" style={{ borderColor: "var(--color-warning, var(--color-ink))" }}>
+                      <div>{w.messageTh}</div>
+                      {w.lawTh && <div className="mt-0.5" style={{ color: "var(--color-muted)" }}>อ้างอิง: {w.lawTh}</div>}
+                      {w.needsAck && (
+                        <label className="mt-1 flex min-h-[32px] items-center gap-2 font-medium">
+                          <input
+                            type="checkbox"
+                            data-testid={`ai-ack-${w.code}`}
+                            checked={on}
+                            onChange={(e) =>
+                              setAcks((a) => ({ ...a, [p.id]: e.target.checked ? [...(a[p.id] ?? []), w.code] : (a[p.id] ?? []).filter((c) => c !== w.code) }))
+                            }
+                          />
+                          รับทราบคำเตือนนี้และทำต่อ
+                        </label>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
             <div className="mt-3 flex gap-2">
               <button
                 type="button"

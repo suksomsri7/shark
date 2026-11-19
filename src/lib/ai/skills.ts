@@ -91,6 +91,7 @@ export const SKILLS: Skill[] = [
       "account_pos_unposted", "account_pos_daily_recon", "account_pos_shift_variances", // ACC T4.7 ▸ บิลยังไม่ลง · กระทบยอดรายวัน · เงินขาด/เกิน (อ่าน) ◂
       "account_stock_issue_reasons", "account_dorm_deposit_check", "account_points_outstanding", // ACC T4.8 ▸ สาเหตุเบิก · เงินประกันหอ · แต้มคงค้าง (อ่าน) ◂
       "account_equity_statement", "account_goods_report", "account_waste_log", "account_deemed_sales", "account_deferrals", "account_branches", "account_branch_tax_report", // ACC T5.8–T5.11 ▸ งบส่วนของเจ้าของ · สินค้า · ของเสีย · ถือเป็นขาย · รายได้รับล่วงหน้า · สาขา (อ่าน) ◂
+      "account_legal_lookup", "account_legal_warnings", // ACC T7.7 ▸ ค่ากฎหมาย/ทะเบียนคำเตือน = แหล่งเดียวของตัวเลข/ข้อความกฎหมาย (อ่าน) ◂
       "account_vat_threshold", "account_tax_add_back", "account_tax_checks", "account_bad_debt", "account_etax_status", // ACC T5.4 ▸ สถานะ e-Tax ประทับเวลาของเอกสาร (อ่าน) ◂ // ACC T5.3 T5.5 T5.6 T5.7 ▸ เกณฑ์จด VAT · บวกกลับ · ตรวจภาษีประจำเดือน · หนี้สูญ (อ่าน) ◂ // ACC T3.4 ▸ ภ.ง.ด. แยกแบบ 1/2/3/53/54 · T3.5 ▸ ค้างรับ 50 ทวิ จากลูกค้า (อ่าน) ◂
       // เขียน (ผ่านการยืนยันของเจ้าของ)
       "account_create_document", "account_issue_document", "account_convert_document",
@@ -182,6 +183,7 @@ export const SKILLS: Skill[] = [
       "account_policy", "account_document_settings", "account_connections", "account_settings_audit", "account_update_business_settings",
       "account_update_document_settings", "account_set_next_doc_no", "account_create_tag", "account_update_policy", "account_connect_system",
       "account_update_connection", "account_disconnect_system",
+      "account_assistant_limits", "account_set_assistant_limits", // ACC T7.6 ▸ วงเงินของเลขาต่อบทบาท (อ่าน · ข้อเสนอสองชั้น) ◂
     ],
     systems: ["ACCOUNT"],
   },

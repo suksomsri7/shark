@@ -1,7 +1,7 @@
 # Lekaa Accounting API
 
 Machine readable contract: `/api/v1/account/openapi.json` (OpenAPI 3.1.0, no API key needed).
-Base URL: `https://shark.in.th/api/v1/account` - contract version 1.0.0 - 271 operations.
+Base URL: `https://shark.in.th/api/v1/account` - contract version 1.0.0 - 275 operations.
 Generated from the operation registry by `scripts/gen-account-api-docs.mts`. Do not edit by hand: run the script.
 
 ## Who this is for
@@ -787,6 +787,37 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/journal" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
+#### `legal.lookup`
+
+**GET /legal/lookup** - Thai tax and accounting legal values of this book at a date, from the system's legal value table and warning registry only: rows in effect (value, effective dates, the shop's own setting or the system default, public citation) and related registry warnings, each with `certainty` (VERIFIED, SYSTEM_DEFAULT, SHOP_SETTING) and a ready Thai `statementTh`. Pick `table` or pass the question in `q`; no match returns covered=false with the Thai 'not covered' sentence. Without both, lists the tables. · scope: `account.tax.view` · read · AI tool: `account_legal_lookup`
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `table` | enum("vat", "wht", "deadline", "book", "compliance", "input_vat_late_claim", "receipt_duty", "wht_minimum", "wht_form", "etax_ts") | no | Which table: vat, wht, deadline, book, compliance, input_vat_late_claim, receipt_duty, wht_minimum, wht_form, etax_ts. |
+| `q` | string | no | The user's question in Thai or English, used to pick tables when `table` is not given. · max length 200 |
+| `date` | string | no | Thai calendar day the value must be in effect. Default today. |
+| `incomeType` | string | no | WHT tables only: income type code, for example M40_8. · max length 20 |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/account/legal/lookup" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `legal.warnings`
+
+**GET /legal/warnings** - The system's legal warning registry: every warning code with its Thai title, a ready Thai statement worded by certainty (VERIFIED with citation, SYSTEM_DEFAULT as a system default to check with the accountant), the public citation and whether acting on it needs a human acknowledgement. Filter by `code` or text `q`; paged. · scope: `account.tax.view` · read · AI tool: `account_legal_warnings`
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `code` | enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED") | no | One registry code. |
+| `q` | string | no | Search text in code, title or statement. · max length 100 |
+| `page` | integer | no | Page, 40 per page. Default 1. · min 1 |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/account/legal/warnings" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
 #### `links.list`
 
 **GET /links** - Systems that post into accounting (POS, chat, bookings, ...): link status, options and this month's volume. · scope: `account.settings.manage` · read · AI tool: `account_connections`
@@ -1320,6 +1351,17 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/reports/trial-balance?from=e
 
 ```bash
 curl -sS -X GET "https://shark.in.th/api/v1/account/reports/vat-pp30?period=example%20period" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `settings.assistant-limits`
+
+**GET /settings/assistant-limits** - Per-role amount limit for postings the AI assistant proposes on behalf of someone in that accounting role (and that someone in that role may confirm for the assistant). A role without a shop value uses each member's own approval cap; no cap means no limit. An internal control of the shop, not a legal rule. · scope: `account.settings.manage` · read · AI tool: `account_assistant_limits`
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/account/settings/assistant-limits" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -3812,6 +3854,23 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/reports/email" \
   -d '{"kind":"daily"}'
 ```
 
+#### `settings.assistant-limits.update`
+
+**PUT /settings/assistant-limits** - Set or clear the assistant's per-role amount limit. `limits` maps an accounting role key (OWNER, MANAGER or a shop role key) to an amount in satang, null for no limit, or "default" to fall back to each member's approval cap. · scope: `account.settings.manage` · write · AI tool: `account_set_assistant_limits`
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `limits` | object | yes | Role key → satang (integer ≥ 0), null = no limit, "default" = use each member's approval cap. |
+| `reason` | string | no | Why the limit changes (kept in the audit log). · max length 200 |
+
+```bash
+curl -sS -X PUT "https://shark.in.th/api/v1/account/settings/assistant-limits" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"limits":{}}'
+```
+
 #### `settings.compliance.update`
 
 **PATCH /settings/compliance** - Replace the shop's own rows of the other legal values (keeping period, dorm deposit limits) and/or choose how POS tips are booked: LIABILITY = held for staff (no VAT, default), REVENUE_VAT = shop revenue with output VAT, STAFF_DIRECT = cash tips go straight to staff (not booked). Values that differ from an official default are accepted and returned with a warning. · scope: `account.settings.manage` · write · AI tool: `account_update_compliance_values`
@@ -4718,7 +4777,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/account/wht/filings/123/123" \
 
 ## AI tools
 
-216 of these operations are also exposed to the Lekaa assistant as tools. The core bookkeeping tools form the `account` skill; the others are split by area into `account_ledger`, `account_money`, `account_records`, `account_settings` so the assistant loads only the tools a request needs. Operations without a tool are listed with the reason in the coverage table kept with the source (T7.1).
+220 of these operations are also exposed to the Lekaa assistant as tools. The core bookkeeping tools form the `account` skill; the others are split by area into `account_ledger`, `account_money`, `account_records`, `account_settings` so the assistant loads only the tools a request needs. Operations without a tool are listed with the reason in the coverage table kept with the source (T7.1).
 Read tools run straight away. Write and danger tools never run by themselves: they create a proposal that the shop owner confirms in the app, and only then the very same operation below is executed, with the confirming person's permissions and their name in the audit log. Danger tools need a second confirmation.
 
 `account_report` covers all seven reporting operations through its `kind` argument (`trial-balance`, `profit-loss`, `balance-sheet`, `cash-flow`, `vat-pp30`, `aging`, `general-ledger`).
@@ -4734,6 +4793,7 @@ Read tools run straight away. Write and danger tools never run by themselves: th
 | `account_archive_finance_account` | `account_money` | `finance-accounts.archive` | write | `account.finance.manage` |
 | `account_archive_product` | `account_records` | `products.archive` | write | `account.product.manage` |
 | `account_assets` | `account` | `assets.list` | read | `account.asset.manage` |
+| `account_assistant_limits` | `account_settings` | `settings.assistant-limits` | read | `account.settings.manage` |
 | `account_audit_changes` | `account` | `audit.changes` | read | `account.journal.view` |
 | `account_auto_match_statement` | `account_money` | `reconcile.auto-match` | write | `account.reconcile` |
 | `account_bad_debt` | `account` | `bad-debt.summary` | read | `account.report.view` |
@@ -4815,6 +4875,8 @@ Read tools run straight away. Write and danger tools never run by themselves: th
 | `account_issue_document` | `account` | `documents.issue` | write | `account.doc.issue` |
 | `account_issue_goods` | `account` | `stock-documents.create` | write | `account.product.manage` |
 | `account_issue_wht_cert` | `account_ledger` | `wht.issue-cert` | write | `account.wht.manage` |
+| `account_legal_lookup` | `account` | `legal.lookup` | read | `account.tax.view` |
+| `account_legal_warnings` | `account` | `legal.warnings` | read | `account.tax.view` |
 | `account_link_contact` | `account_records` | `contacts.link` | write | `account.contact.manage` |
 | `account_list_cheques` | `account_money` | `cheques.list` | read | `account.cheque.manage` |
 | `account_list_documents` | `account` | `documents.list` | read | `account.doc.view` |
@@ -4875,6 +4937,7 @@ Read tools run straight away. Write and danger tools never run by themselves: th
 | `account_search_contacts` | `account` | `contacts.list` | read | `account.doc.view` |
 | `account_search_products` | `account` | `products.list` | read | `account.doc.view` |
 | `account_set_asset_tax_class` | `account` | `assets.set-tax-class` | write | `account.asset.manage` |
+| `account_set_assistant_limits` | `account_settings` | `settings.assistant-limits.update` | write | `account.settings.manage` |
 | `account_set_deposit_kind` | `account` | `products.deposit-kind` | write | `account.product.manage` |
 | `account_set_discount_funder` | `account` | `documents.discount-funder` | write | `account.doc.create` |
 | `account_set_doc_type_account` | `account_ledger` | `doc-type-accounts.set` | write | `account.mapping.manage` |
@@ -4955,7 +5018,7 @@ curl -sS "https://shark.in.th/api/v1/ai/skills/account" -H "Authorization: Beare
 
 `GET https://shark.in.th/api/v1/ai/skills` lists the skills this shop can use. The accounting skill is listed only when the shop has an active accounting book and the key is allowed to call at least one of its tools: a key created with an explicit scope list needs at least one `account.*` scope, a key created without any scope list (the older, unrestricted kind) sees them all. A shop without accounting, or a key without the scopes, gets 404 from `https://shark.in.th/api/v1/ai/skills/account` - the same answer as a skill that does not exist.
 
-`GET https://shark.in.th/api/v1/ai/skills/account` returns the 105 core tools in OpenAI function-calling shape, so they can be handed to the model without conversion; the area skills (`account_ledger`, `account_money`, `account_records`, `account_settings`) are served the same way at `https://shark.in.th/api/v1/ai/skills/<id>`. Across all of them there are 216 tools (89 read, 127 write or danger):
+`GET https://shark.in.th/api/v1/ai/skills/account` returns the 107 core tools in OpenAI function-calling shape, so they can be handed to the model without conversion; the area skills (`account_ledger`, `account_money`, `account_records`, `account_settings`) are served the same way at `https://shark.in.th/api/v1/ai/skills/<id>`. Across all of them there are 220 tools (92 read, 128 write or danger):
 
 ```text
 { "id": "account", "label": "บัญชี", "summary": "...", "tools": [

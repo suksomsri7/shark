@@ -11,6 +11,7 @@ import { createProposal, type ProposalKind } from "./proposals";
 import type { AiTool, ToolCtx } from "./tools";
 import { actorProblem, aiActorMembership, aiActorUserId, keyPermissions, type AiActor } from "./actor";
 import { toMemberActor } from "@/lib/modules/member/access";
+import { createHash } from "node:crypto";
 
 /**
  * CRM C5.5-fix14 r3 (รีวิว RV14-2) ▸ ผู้ถามในสายตาโมดูลสมาชิก/CRM — รูปเดียวกับประตูเว็บ/REST:
@@ -36,14 +37,23 @@ export function accountTools(): AiTool[] {
       // CRM C5.5-G1 r2 (F6) ▸ ไม่มี actor ที่ใช้ได้ = ปฏิเสธ (ไม่ถอยไปชุดอ่านกว้าง/คุกกี้ของคำขอ) ◂
       const bad = actorProblem(ctx);
       if (bad) return JSON.stringify({ error: bad });
-      const outcome = await runAccountTool(ctx.tenantId, info.name, args, {
+      const runOpts = {
         ...(ctx.systemId ? { systemId: ctx.systemId } : {}),
         // CRM C5.5-G1 ▸ อ่านด้วยสิทธิ์บัญชีของผู้ถาม (คีย์ API = ผ่านด่าน scope มาแล้ว → ชุดอ่านของผู้ช่วยตามเดิม) ◂
         viewer: aiActorMembership(ctx.actor),
         asker: askerOf(ctx.actor),
-      });
+        askerUserId: aiActorUserId(ctx.actor) ?? null, // ACC T7.6 ▸ วงเงินตามบทบาทบัญชีของผู้ถาม ◂
+      };
+      const outcome = await runAccountTool(ctx.tenantId, info.name, args, runOpts);
       if (outcome.mode === "error") return JSON.stringify({ error: outcome.error });
-      if (outcome.mode === "read") return JSON.stringify(outcome.result);
+      if (outcome.mode === "read") {
+        // ACC T7.6 ▸ op อ่านที่คืน "ชุดข้อเสนอ" (แก้ข้อค้นพบ · เตรียมปิดเดือน) → สร้างข้อเสนอทีละใบผ่านรั้วเดียวกัน ◂
+        if (info.batch) {
+          const made = await proposeBatch(ctx, outcome.data, runOpts);
+          return JSON.stringify({ ...(outcome.result as Record<string, unknown>), ...made });
+        }
+        return JSON.stringify(outcome.result);
+      }
       // ── เขียน: ต้องอยู่ในบทสนทนา (ข้อเสนอผูกกับการ์ดยืนยันใต้แชท) ──
       if (!ctx.conversationId) {
         return JSON.stringify({ error: "ต้องอยู่ในบทสนทนาก่อนจึงจะเสนอการกระทำได้" });
@@ -55,10 +65,70 @@ export function accountTools(): AiTool[] {
           kind: outcome.kind as ProposalKind,
           summary: outcome.summary,
           payload: outcome.payload,
+          ...(outcome.risk ? { risk: outcome.risk } : {}),
         },
       );
       // waiting: user_confirm = ยังไม่ทำ ต้องรอ user กดยืนยัน (รูปแบบเดียวกับ action tool เดิมทุกตัว)
       return JSON.stringify({ proposalId: p.id, summary: outcome.summary, waiting: "user_confirm" });
     },
   }));
+}
+
+/**
+ * ACC T7.6 ▸ ชุดข้อเสนอจากผลของ op อ่าน `tool.batch` — `data.proposals = [{ tool, args, title }]` · `data.batchTitle`
+ *   แต่ละใบ = `runAccountTool` ของเครื่องมือนั้น (สิทธิ์ผู้ถาม · วงเงิน · สองชั้น · ตัด acknowledge) → createProposal + `_fence.batch`
+ *   รหัสชุด = hash(ร้าน · บทสนทนา · ชื่อชุด · รายการ) ⇒ เรียกซ้ำด้วยของชุดเดิม = ใบเดิม (ไม่สร้างซ้ำ)
+ */
+export async function proposeBatch(
+  ctx: ToolCtx,
+  data: unknown,
+  runOpts: Parameters<typeof runAccountTool>[3],
+): Promise<{ batchId?: string; proposals?: { proposalId?: string; title: string; error?: string }[]; waiting?: string; error?: string }> {
+  const d = (data && typeof data === "object" ? data : {}) as Record<string, unknown>;
+  const list = (Array.isArray(d.proposals) ? d.proposals : []) as { tool?: unknown; args?: unknown; title?: unknown }[];
+  if (list.length === 0) return {};
+  if (!ctx.conversationId) return { error: "ต้องอยู่ในบทสนทนาก่อนจึงจะเสนอการกระทำได้" };
+  const title = typeof d.batchTitle === "string" ? d.batchTitle : "ชุดข้อเสนอ";
+  const batchId = `b_${createHash("sha256").update(JSON.stringify([ctx.tenantId, ctx.conversationId, title, list])).digest("hex").slice(0, 20)}`;
+  const { listBatchProposals } = await import("./proposals");
+  const existing = await listBatchProposals(ctx.tenantId, batchId);
+  if (existing.length > 0) {
+    return { batchId, proposals: existing.map((r) => ({ proposalId: r.id, title: r.summary })), waiting: "user_confirm" };
+  }
+  const out: { proposalId?: string; title: string; error?: string }[] = [];
+  let index = 0;
+  const count = list.length;
+  for (const item of list) {
+    const name = typeof item.tool === "string" ? item.tool : "";
+    const itemTitle = typeof item.title === "string" ? item.title : name;
+    const o = await runAccountTool(ctx.tenantId, name, item.args ?? {}, runOpts);
+    if (o.mode !== "propose") {
+      out.push({ title: itemTitle, error: o.mode === "error" ? o.error : "ไม่ใช่รายการที่ต้องยืนยัน" });
+      continue;
+    }
+    index += 1;
+    const fence = (o.payload._fence ?? {}) as Record<string, unknown>;
+    const p = await createProposal(
+      { tenantId: ctx.tenantId },
+      {
+        conversationId: ctx.conversationId,
+        kind: o.kind as ProposalKind,
+        summary: `${itemTitle} — ${o.summary}`,
+        payload: { ...o.payload, _fence: { ...fence, batch: { id: batchId, title, index, count } } },
+        ...(o.risk ? { risk: o.risk } : {}),
+      },
+    );
+    out.push({ proposalId: p.id, title: itemTitle });
+  }
+  if (index !== count) {
+    // ใบที่เสนอไม่ได้ (เกินวงเงิน/ไม่มีสิทธิ์) ไม่อยู่ในชุด ⇒ จำนวนในชุด = ใบที่เกิดจริง
+    const { tenantDb } = await import("@/lib/core/db");
+    for (const r of await listBatchProposals(ctx.tenantId, batchId)) {
+      const pl = (r.payload ?? {}) as Record<string, unknown>;
+      const f = (pl._fence ?? {}) as Record<string, unknown>;
+      const b = (f.batch ?? {}) as Record<string, unknown>;
+      await tenantDb({ tenantId: ctx.tenantId }).aiProposal.update({ where: { id: r.id }, data: { payload: { ...pl, _fence: { ...f, batch: { ...b, count: index } } } as never } });
+    }
+  }
+  return { batchId, proposals: out, waiting: "user_confirm" };
 }

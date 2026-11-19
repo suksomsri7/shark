@@ -110,6 +110,12 @@ export type AuditTrailQuery = {
  * รายงานการแก้ไขของสมุดนี้ เรียงใหม่สุดก่อน · รวม 3 แหล่ง แล้วตัดหน้า
  * (ช่วงวันปริยาย = 90 วันล่าสุด เพื่อจำกัดปริมาณอ่าน — จอ/REST ระบุช่วงเองได้)
  */
+/** ACC T7.6 ▸ รวมข้อความรายละเอียด (ไม่มีทั้งคู่ = null) */
+function joinDetail(...parts: (string | null)[]): string | null {
+  const xs = parts.filter((p): p is string => !!p);
+  return xs.length ? xs.join(" · ") : null;
+}
+
 export async function listAccountChanges(ctx: { tenantId: string; systemId: string }, q: AuditTrailQuery = {}): Promise<AuditTrailPage> {
   const to = q.to ?? new Date();
   const from = q.from ?? new Date(to.getTime() - 90 * 86_400_000);
@@ -186,7 +192,13 @@ export async function listAccountChanges(ctx: { tenantId: string; systemId: stri
         amountSatang: cancel || l.action === "account.payment.record" ? t?.amount ?? null : null,
         reason,
         category,
-        detail: category === "legal" ? (codes.length ? `${codes.map((c) => (isLegalWarningCode(c) ? LEGAL_WARNINGS[c].titleTh : c)).join(" · ")}${str(after.op) ? ` (ตอน${labelOfAuditAction(str(after.op)!)})` : ""}` : null) : err ? `ไม่สำเร็จ: ${err}` : null,
+        detail: joinDetail(
+          category === "legal" ? (codes.length ? `${codes.map((c) => (isLegalWarningCode(c) ? LEGAL_WARNINGS[c].titleTh : c)).join(" · ")}${str(after.op) ? ` (ตอน${labelOfAuditAction(str(after.op)!)})` : ""}` : null) : err ? `ไม่สำเร็จ: ${err}` : null,
+          // ACC T7.6 ▸ งานที่เลขาเสนอแล้วคนกดยืนยัน — ผู้สั่ง + ผู้ยืนยัน (รายงานการแก้ไขตรวจย้อนได้ทุกรายการของเลขา) ◂
+          after.actor === "ai-assistant" || after.via === "ai-proposal"
+            ? `ผ่านเลขา${str(after.askedBy) ? ` · ผู้สั่ง ${nameOf.get(str(after.askedBy)!) ?? "ผู้ใช้"}` : ""} · ยืนยันโดย ${(str(after.confirmedBy) ?? l.actorId) ? nameOf.get((str(after.confirmedBy) ?? l.actorId)!) ?? "ผู้ใช้" : "ไม่ทราบ"}`
+            : null,
+        ),
       });
     }
   }

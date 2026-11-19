@@ -668,6 +668,8 @@ model AccountSettings {
   accountRoles         Json    @default("[]")
   /** ใครอยู่บทบาทไหน — Json = { [membershipId]: roleKey } */
   accountRoleMembers   Json    @default("{}")
+  /** ACC T7.6 ▸ วงเงินที่เลขา AI เสนอรายการเงินได้ต่อบทบาทบัญชี — Json = { [roleKey]: satang | null } · ไม่มีคีย์ = เพดานอนุมัติของคนนั้น (ไม่มี = ไม่จำกัด) ◂ */
+  assistantLimits      Json    @default("{}")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

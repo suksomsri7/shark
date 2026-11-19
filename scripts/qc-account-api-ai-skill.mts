@@ -108,7 +108,8 @@ try {
   const doc = await prisma.accountDocument.findFirst({ where: { systemId: SYS }, select: { id: true, status: true, grandTotal: true, source: true } });
   chk("E1-K3.5", "OWNER ยืนยัน → ok:true · เอกสาร DRAFT 1,070,000 source AI · note ไทยบอกผล", exec?.ok === true && doc?.status === "DRAFT" && doc?.grandTotal === 1_070_000 && doc?.source === "AI" && /[ก-๙]/.test(exec?.note ?? ""), "DRAFT", `${JSON.stringify(exec)} ${JSON.stringify(doc)}`);
   const issued = parse(await tools.runTool(ctx, "account_issue_document", { documentId: doc?.id }));
-  const execIssue = await proposals.executeProposal(owner, { tenantId: tid }, issued.proposalId);
+  // ORACLE-EDIT (ACC T7.6): ออกเอกสาร = ออกเลขที่ (กลับไม่ได้) ⇒ ยืนยันสองชั้น (ledger/wo-notes/T7.6.md) — เดิมยืนยันชั้นเดียว ◂
+  const execIssue = await proposals.executeProposal(owner, { tenantId: tid }, issued.proposalId, { confirm2x: true });
   const docIssued = await prisma.accountDocument.findUnique({ where: { id: doc?.id }, select: { status: true, docNo: true } });
   chk("E1-K3.6", "account_issue_document → proposal → ยืนยัน → เอกสาร AWAITING_PAYMENT docNo IV… + JV", execIssue?.ok === true && docIssued?.status === "AWAITING_PAYMENT" && /^IV/.test(docIssued?.docNo ?? "") && (await prisma.accountJournalEntry.count({ where: { systemId: SYS, refId: doc?.id } })) === 1, "IV", `${JSON.stringify(execIssue)} ${JSON.stringify(docIssued)}`);
   const paid = parse(await tools.runTool(ctx, "account_record_payment", { documentId: doc?.id, paidAt: ymd(), financeAccountId: cash.id, amountSatang: 1_070_000 }));

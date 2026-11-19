@@ -112,7 +112,8 @@ try {
   const ex = fa.proposalId ? await proposals.executeProposal(owner, { tenantId: tid }, fa.proposalId) : null;
   chk("C5.11", "เจ้าของยืนยัน → บัญชีธนาคารเกิดจริง", ex?.ok === true && (await prisma.accountFinance.count({ where: { systemId: s.id, name: "กสิกร ร้าน" } })) === 1, "1", JSON.stringify(ex).slice(0, 200));
   const pol = parse(await tools.runTool(ctx, "account_update_policy", { autoClosePeriods: false }));
-  const ex2 = pol.proposalId ? await proposals.executeProposal(owner, { tenantId: tid }, pol.proposalId) : null;
+  // ORACLE-EDIT (ACC T7.6): ค่าตั้งระดับร้าน = งานที่กลับไม่ได้ ⇒ ยืนยันสองชั้น (ledger/wo-notes/T7.6.md) — เดิมยืนยันชั้นเดียว ◂
+  const ex2 = pol.proposalId ? await proposals.executeProposal(owner, { tenantId: tid }, pol.proposalId, { confirm2x: true }) : null;
   const polRow = await prisma.accountSettings.findFirst({ where: { systemId: s.id }, select: { autoClosePeriods: true } });
   chk("C5.12", "account_update_policy → ข้อเสนอ → ยืนยัน → ปิดงวดอัตโนมัติถูกปิด", typeof pol.proposalId === "string" && ex2?.ok === true && polRow?.autoClosePeriods === false, "false", `${JSON.stringify(pol).slice(0, 120)} ${JSON.stringify(ex2).slice(0, 120)}`);
   const ch = parse(await tools.runTool(ctx, "account_reconcile_channels", {}));
