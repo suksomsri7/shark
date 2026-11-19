@@ -1,0 +1,184 @@
+// ACC T6.7 (เลน 2) — สายอนุมัติหลายขั้น + วงเงิน (กติกาภายในที่ร้านตั้งเอง · ค่าเริ่มปิด · ไม่ใช่ด่านกฎหมาย)
+// design note ledger/wo-notes/T6.7.md
+//
+// - ค่าตั้ง account.approval.enabled + account.approval.rules (ชนิดเอกสาร × ยอดตั้งแต่ → ผู้อนุมัติทีละขั้น)
+// - แถว AccountDocApproval = append-only (SUBMIT / APPROVE / REJECT) · สถานะของสายคำนวณจากแถว
+// - การอนุมัติผูกกับยอด ณ ตอนกด: แก้ร่างจนยอดเปลี่ยน = เริ่มสายใหม่ (แถวเก่ายังอยู่เป็นร่องรอย)
+// - ผู้อนุมัติขั้น = สมาชิกในบทบาทบัญชี roleKey (accountRoleMembers) หรือผู้ใช้ที่ระบุ · เจ้าของร้านอนุมัติได้ทุกขั้น · ผู้สร้างอนุมัติของตัวเองไม่ได้ (เว้น allowSelf)
+import { tenantDb } from "@/lib/core/db";
+import type { Prisma } from "@prisma/client";
+import { writeAudit } from "@/lib/core/audit";
+import { resolveBookSettings, setSettings, type SettingsActor } from "@/lib/core/settings";
+import { ACCOUNT_SETTING_KEYS, APPROVAL_RULE_SCHEMA, type ApprovalRule } from "@/lib/core/settings/defs/account";
+import { getPermissionSettings } from "./permissions-service";
+const dbOf = (c: { tenantId: string; systemId?: string }) => tenantDb(c) as unknown as Prisma.TransactionClient; // fitness F5.1 ▸ ไม่ใช้ prisma ดิบในโมดูล ◂
+
+type Ctx = { tenantId: string; systemId: string };
+type Db = Prisma.TransactionClient;
+
+export type ApprovalConfig = { enabled: boolean; rules: ApprovalRule[] };
+
+export async function loadApprovalConfig(ctx: Ctx): Promise<ApprovalConfig> {
+  const r = await resolveBookSettings({ tenantId: ctx.tenantId }, [ACCOUNT_SETTING_KEYS.approvalEnabled, ACCOUNT_SETTING_KEYS.approvalRules], ctx.systemId);
+  const raw = r[ACCOUNT_SETTING_KEYS.approvalRules]?.value;
+  const rules = Array.isArray(raw) ? raw.map((x) => APPROVAL_RULE_SCHEMA.safeParse(x)).filter((p) => p.success).map((p) => p.data!) : [];
+  return { enabled: r[ACCOUNT_SETTING_KEYS.approvalEnabled]?.value === true, rules };
+}
+
+export async function saveApprovalConfig(actor: SettingsActor, ctx: Ctx, patch: { enabled?: boolean; rules?: unknown[] }): Promise<{ ok: true; config: ApprovalConfig } | { ok: false; reason: string }> {
+  const changes: { key: string; scope: string; scopeId: string; value: unknown }[] = [];
+  if (patch.rules !== undefined) {
+    const parsed = patch.rules.map((x) => APPROVAL_RULE_SCHEMA.safeParse(x));
+    const bad = parsed.findIndex((p) => !p.success);
+    if (bad >= 0) return { ok: false, reason: `กฎแถวที่ ${bad + 1}: ${parsed[bad]!.error!.issues[0]?.message ?? "ข้อมูลไม่ถูกต้อง"}` };
+    const ids = parsed.map((p) => p.data!.id);
+    if (new Set(ids).size !== ids.length) return { ok: false, reason: "รหัสกฎซ้ำกัน" };
+    const roles = new Set((await getPermissionSettings(ctx)).roles.map((r) => r.key));
+    for (const p of parsed) for (const st of p.data!.steps) if (st.roleKey && !roles.has(st.roleKey)) return { ok: false, reason: `กฎ ${p.data!.id}: ไม่พบบทบาท "${st.roleKey}"` };
+    changes.push({ key: ACCOUNT_SETTING_KEYS.approvalRules, scope: "ACCOUNT_BOOK", scopeId: ctx.systemId, value: parsed.map((p) => p.data!) });
+  }
+  if (patch.enabled !== undefined) changes.push({ key: ACCOUNT_SETTING_KEYS.approvalEnabled, scope: "ACCOUNT_BOOK", scopeId: ctx.systemId, value: !!patch.enabled });
+  if (changes.length) {
+    const res = await setSettings(actor, { tenantId: ctx.tenantId }, changes);
+    if (!res.ok) return { ok: false, reason: "บันทึกไม่สำเร็จ" };
+  }
+  return { ok: true, config: await loadApprovalConfig(ctx) };
+}
+
+/** กฎที่ใช้กับเอกสาร: docType ตรง + minSatang ≤ ยอด · หลายกฎ = วงเงินสูงสุด */
+export function pickRule(rules: readonly ApprovalRule[], docType: string, amountSatang: number): ApprovalRule | null {
+  let best: ApprovalRule | null = null;
+  for (const r of rules) if (r.docTypes.includes(docType) && r.minSatang <= amountSatang && (!best || r.minSatang > best.minSatang)) best = r;
+  return best;
+}
+
+export type ChainRow = { ruleId: string; step: number; action: string; amountSatang: number; actorId: string | null; note: string | null; createdAt: Date };
+export type ChainStepView = { step: number; roleKey: string | null; userId: string | null; label: string; approvedById: string | null; approvedAt: Date | null };
+export type ChainState = {
+  required: boolean;
+  enabled: boolean;
+  rule: ApprovalRule | null;
+  amountSatang: number;
+  steps: ChainStepView[];
+  /** ขั้นถัดไปที่รอ (1-based) · null = ครบ/ไม่ต้อง */
+  nextStep: number | null;
+  complete: boolean;
+  rejected: { byId: string | null; at: Date; note: string | null } | null;
+};
+
+/** pure — สถานะของสายจากแถว (เฉพาะแถวของกฎนี้และยอดนี้) */
+export function chainStateOf(rule: ApprovalRule | null, amountSatang: number, rows: readonly ChainRow[], roleNames: Record<string, string> = {}, enabled = true): ChainState {
+  if (!enabled || !rule) return { required: false, enabled, rule: null, amountSatang, steps: [], nextStep: null, complete: true, rejected: null };
+  const approved = new Map<number, { by: string | null; at: Date }>();
+  let rejected: ChainState["rejected"] = null;
+  for (const r of [...rows].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())) {
+    if (r.ruleId !== rule.id || r.amountSatang !== amountSatang) continue;
+    if (r.action === "SUBMIT") {
+      approved.clear();
+      rejected = null;
+    } else if (r.action === "REJECT") {
+      approved.clear();
+      rejected = { byId: r.actorId, at: r.createdAt, note: r.note };
+    } else if (r.action === "APPROVE" && !rejected && r.step === approved.size + 1) approved.set(r.step, { by: r.actorId, at: r.createdAt });
+  }
+  const steps = rule.steps.map((s, i) => ({ step: i + 1, roleKey: s.roleKey ?? null, userId: s.userId ?? null, label: s.roleKey ? `บทบาท ${roleNames[s.roleKey] ?? s.roleKey}` : "ผู้ใช้ที่ระบุ", approvedById: approved.get(i + 1)?.by ?? null, approvedAt: approved.get(i + 1)?.at ?? null }));
+  const complete = !rejected && approved.size >= rule.steps.length;
+  return { required: true, enabled, rule, amountSatang, steps, nextStep: complete || rejected ? null : approved.size + 1, complete, rejected };
+}
+
+export async function chainState(ctx: Ctx, doc: { id: string; docType: string; grandTotal: number }, db: Db = dbOf(ctx), config?: ApprovalConfig): Promise<ChainState> {
+  const cfg = config ?? (await loadApprovalConfig(ctx));
+  const rule = cfg.enabled ? pickRule(cfg.rules, doc.docType, doc.grandTotal) : null;
+  if (!rule) return chainStateOf(null, doc.grandTotal, [], {}, cfg.enabled);
+  const [rows, perms] = await Promise.all([
+    db.accountDocApproval.findMany({ where: { documentId: doc.id, systemId: ctx.systemId }, select: { ruleId: true, step: true, action: true, amountSatang: true, actorId: true, note: true, createdAt: true }, orderBy: { createdAt: "asc" } }),
+    getPermissionSettings(ctx),
+  ]);
+  return chainStateOf(rule, doc.grandTotal, rows, Object.fromEntries(perms.roles.map((r) => [r.key, r.name])), cfg.enabled);
+}
+
+/** ข้อความรอขั้นถัดไป (ข้อความระบบ — กติกาของร้าน) */
+export function chainPendingText(st: ChainState): string {
+  if (st.rejected) return `เอกสารนี้ถูกตีกลับในสายอนุมัติ${st.rejected.note ? ` (${st.rejected.note})` : ""} — แก้แล้วส่งอนุมัติใหม่`;
+  const next = st.steps[(st.nextStep ?? 1) - 1];
+  return `ต้องผ่านการอนุมัติ ${st.steps.length} ขั้นตามกฎของร้าน (${st.rule?.id}) — รอขั้นที่ ${st.nextStep}: ${next?.label ?? "-"}`;
+}
+
+/** ด่านตอนออกเอกสาร/อนุมัติใบสั่งซื้อ — ไม่ครบ = throw ข้อความไทย */
+export async function assertApprovalCompleteInTx(tx: Db, ctx: Ctx, doc: { id: string; docType: string; grandTotal: number }): Promise<void> {
+  const st = await chainState(ctx, doc, tx);
+  if (st.required && !st.complete) throw new Error(chainPendingText(st));
+}
+
+type Actor = { userId: string; actorType?: "USER" | "API_KEY" | "SYSTEM" };
+
+async function canDecide(ctx: Ctx, st: ChainState, actor: Actor, doc: { createdById: string | null }): Promise<{ ok: true } | { ok: false; reason: string }> {
+  if (!st.required || !st.rule) return { ok: false, reason: "เอกสารนี้ไม่ต้องผ่านสายอนุมัติ" };
+  if (st.complete) return { ok: false, reason: "อนุมัติครบทุกขั้นแล้ว" };
+  if (st.rejected) return { ok: false, reason: "เอกสารถูกตีกลับ — ต้องส่งอนุมัติใหม่ก่อน" };
+  const step = st.rule.steps[(st.nextStep ?? 1) - 1]!;
+  if (!st.rule.allowSelf && doc.createdById && doc.createdById === actor.userId) return { ok: false, reason: "ผู้สร้างเอกสารอนุมัติเอกสารของตัวเองไม่ได้ตามกฎของร้าน" };
+  if (st.steps.some((s) => s.approvedById === actor.userId)) return { ok: false, reason: "อนุมัติขั้นก่อนหน้าไปแล้ว — ขั้นถัดไปต้องเป็นผู้อนุมัติคนอื่น" };
+  const m = await dbOf({ tenantId: ctx.tenantId }).membership.findFirst({ where: { tenantId: ctx.tenantId, userId: actor.userId }, select: { id: true, role: true } });
+  if (m?.role === "OWNER") return { ok: true };
+  if (step.userId && step.userId === actor.userId) return { ok: true };
+  if (step.roleKey && m) {
+    const perms = await getPermissionSettings(ctx);
+    // บทบาทบัญชีของร้าน (accountRoleMembers) หรือบทบาทระบบ (OWNER/MANAGER = Membership.role)
+    if (perms.members[m.id] === step.roleKey || m.role === step.roleKey) return { ok: true };
+  }
+  return { ok: false, reason: `ขั้นที่ ${st.nextStep} ต้องอนุมัติโดย ${st.steps[(st.nextStep ?? 1) - 1]?.label ?? "-"}` };
+}
+
+async function docOf(ctx: Ctx, docId: string) {
+  return dbOf(ctx).accountDocument.findFirst({ where: { id: docId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { id: true, docType: true, grandTotal: true, status: true, createdById: true, docNo: true } });
+}
+
+const OPEN = new Set(["DRAFT", "AWAITING_APPROVAL"]);
+
+export async function decideApproval(ctx: Ctx, docId: string, actor: Actor, decision: "APPROVE" | "REJECT", note?: string | null): Promise<{ ok: true; state: ChainState; poApproved?: boolean } | { ok: false; reason: string }> {
+  const doc = await docOf(ctx, docId);
+  if (!doc) return { ok: false, reason: "ไม่พบเอกสาร" };
+  if (!OPEN.has(doc.status)) return { ok: false, reason: "อนุมัติได้เฉพาะเอกสารร่าง/รออนุมัติ" };
+  if (decision === "REJECT" && !note?.trim()) return { ok: false, reason: "กรุณาระบุเหตุผลที่ตีกลับ" };
+  const st = await chainState(ctx, doc);
+  const can = await canDecide(ctx, st, actor, doc);
+  if (!can.ok) return can;
+  await dbOf(ctx).accountDocApproval.create({ data: { tenantId: ctx.tenantId, systemId: ctx.systemId, documentId: doc.id, ruleId: st.rule!.id, step: st.nextStep!, totalSteps: st.steps.length, action: decision, amountSatang: doc.grandTotal, actorId: actor.userId, note: note?.trim() || null } });
+  await writeAudit({ tenantId: ctx.tenantId, actorId: actor.userId, actorType: actor.actorType ?? "USER", action: `account.doc.approval.${decision === "APPROVE" ? "approve" : "reject"}`, targetType: "AccountDocument", targetId: doc.id, after: { rule: st.rule!.id, step: st.nextStep, of: st.steps.length, amountSatang: doc.grandTotal, note: note ?? null } });
+  const after = await chainState(ctx, doc);
+  let poApproved: boolean | undefined;
+  if ((doc.docType === "PURCHASE_ORDER" || doc.docType === "ASSET_PURCHASE_ORDER") && doc.status === "AWAITING_APPROVAL") {
+    const { approvePurchaseOrder, rejectPurchaseOrder } = await import("./expense");
+    if (after.complete) poApproved = (await approvePurchaseOrder(ctx.tenantId, ctx.systemId, doc.id, actor.userId)).ok;
+    else if (decision === "REJECT") await rejectPurchaseOrder(ctx.tenantId, ctx.systemId, doc.id, `ตีกลับในสายอนุมัติ: ${note ?? ""}`).catch(() => null);
+  }
+  return { ok: true, state: after, ...(poApproved !== undefined ? { poApproved } : {}) };
+}
+
+/** ส่งอนุมัติ (เริ่มรอบใหม่หลังตีกลับ/แก้ยอด) — บันทึกแถว SUBMIT */
+export async function submitApproval(ctx: Ctx, docId: string, actor: Actor): Promise<{ ok: true; state: ChainState } | { ok: false; reason: string }> {
+  const doc = await docOf(ctx, docId);
+  if (!doc) return { ok: false, reason: "ไม่พบเอกสาร" };
+  if (!OPEN.has(doc.status)) return { ok: false, reason: "ส่งอนุมัติได้เฉพาะเอกสารร่าง/รออนุมัติ" };
+  const st = await chainState(ctx, doc);
+  if (!st.required) return { ok: false, reason: "เอกสารนี้ไม่ต้องผ่านสายอนุมัติ (ไม่มีกฎที่ตรงชนิด/ยอด หรือปิดค่าตั้งอยู่)" };
+  await dbOf(ctx).accountDocApproval.create({ data: { tenantId: ctx.tenantId, systemId: ctx.systemId, documentId: doc.id, ruleId: st.rule!.id, step: 0, totalSteps: st.steps.length, action: "SUBMIT", amountSatang: doc.grandTotal, actorId: actor.userId } });
+  await writeAudit({ tenantId: ctx.tenantId, actorId: actor.userId, actorType: actor.actorType ?? "USER", action: "account.doc.approval.submit", targetType: "AccountDocument", targetId: doc.id, after: { rule: st.rule!.id, amountSatang: doc.grandTotal } });
+  return { ok: true, state: await chainState(ctx, doc) };
+}
+
+/** เอกสารที่รอขั้นของผู้ใช้นี้ (ร่าง/รออนุมัติ · ไม่เกิน 200 ใบล่าสุด) */
+export async function pendingForUser(ctx: Ctx, userId: string): Promise<{ id: string; docType: string; docNo: string | null; grandTotal: number; nextStep: number; label: string }[]> {
+  const cfg = await loadApprovalConfig(ctx);
+  if (!cfg.enabled || !cfg.rules.length) return [];
+  const types = [...new Set(cfg.rules.flatMap((r) => r.docTypes))];
+  const docs = await dbOf(ctx).accountDocument.findMany({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, status: { in: ["DRAFT", "AWAITING_APPROVAL"] }, docType: { in: types as never[] } }, select: { id: true, docType: true, docNo: true, grandTotal: true, createdById: true, status: true }, orderBy: { updatedAt: "desc" }, take: 200 });
+  const out: { id: string; docType: string; docNo: string | null; grandTotal: number; nextStep: number; label: string }[] = [];
+  for (const d of docs) {
+    const st = await chainState(ctx, d, undefined, cfg);
+    if (!st.required || st.complete || st.rejected) continue;
+    if ((await canDecide(ctx, st, { userId }, d)).ok) out.push({ id: d.id, docType: d.docType, docNo: d.docNo, grandTotal: d.grandTotal, nextStep: st.nextStep!, label: st.steps[st.nextStep! - 1]!.label });
+  }
+  return out;
+}

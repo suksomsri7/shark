@@ -55,10 +55,10 @@ async function loadLedgers(systemId: string): Promise<Map<string, LedgerMeta>> {
 }
 
 /** Σ debit/credit ต่อบัญชี บน periodKey filter (รวมทุก status — immutable ledger) */
-async function sumByAccount(systemId: string, periodKey: KeyFilter): Promise<Sums> {
+async function sumByAccount(systemId: string, periodKey: KeyFilter, dim?: DimFilter): Promise<Sums> {
   const rows = await prisma.accountJournalLine.groupBy({
     by: ["accountId"],
-    where: { systemId, entry: { periodKey } },
+    where: { systemId, entry: { periodKey }, ...dimWhere(dim) },
     _sum: { debit: true, credit: true },
   });
   const m: Sums = new Map();
@@ -66,6 +66,16 @@ async function sumByAccount(systemId: string, periodKey: KeyFilter): Promise<Sum
     m.set(r.accountId, { debit: r._sum.debit ?? 0, credit: r._sum.credit ?? 0 });
   }
   return m;
+}
+
+/** ACC T6.7 ▸ กรองบรรทัดตามโครงการ/ศูนย์ต้นทุน — "" = ไม่ระบุ (null) · undefined = ไม่กรอง ◂ */
+export type DimFilter = { projectCode?: string; costCentreCode?: string };
+function dimWhere(dim?: DimFilter): { projectCode?: string | null; costCentreCode?: string | null } {
+  if (!dim) return {};
+  const out: { projectCode?: string | null; costCentreCode?: string | null } = {};
+  if (dim.projectCode !== undefined) out.projectCode = dim.projectCode === "" ? null : dim.projectCode;
+  if (dim.costCentreCode !== undefined) out.costCentreCode = dim.costCentreCode === "" ? null : dim.costCentreCode;
+  return out;
 }
 
 const get = (m: Sums, id: string) => m.get(id) ?? { debit: 0, credit: 0 };
@@ -167,7 +177,7 @@ export async function trialBalance(ctx: GlCtx, from: string, to: string): Promis
 // ─────────────────── 2) งบกำไรขาดทุน (P&L) ───────────────────
 
 export type PLRow = { code: string; name: string; amount: number };
-type PLCore = {
+export type PLCore = {
   income: { rows: PLRow[]; total: number };
   cogs: { rows: PLRow[]; total: number };
   grossProfit: number;
@@ -232,10 +242,10 @@ export async function profitLoss(
   ctx: GlCtx,
   from: string,
   to: string,
-  opts?: { compare?: boolean },
+  opts?: { compare?: boolean; dim?: DimFilter },
 ): Promise<ProfitLoss> {
   const ledgers = await loadLedgers(ctx.systemId);
-  const sums = await sumByAccount(ctx.systemId, { gte: from, lte: to });
+  const sums = await sumByAccount(ctx.systemId, { gte: from, lte: to }, opts?.dim);
   const core = plCore(sums, ledgers);
 
   let compare: ProfitLoss["compare"];
@@ -245,7 +255,7 @@ export async function profitLoss(
     const prevFromIdx = prevToIdx - span;
     const prevFrom = idxToKey(prevFromIdx);
     const prevTo = idxToKey(prevToIdx);
-    const prevSums = await sumByAccount(ctx.systemId, { gte: prevFrom, lte: prevTo });
+    const prevSums = await sumByAccount(ctx.systemId, { gte: prevFrom, lte: prevTo }, opts?.dim);
     compare = { from: prevFrom, to: prevTo, ...plCore(prevSums, ledgers) };
   }
 
@@ -948,4 +958,37 @@ export async function agingReport(
     .sort((a, b) => b.totalSatang - a.totalSatang);
 
   return { rows, grand, docCounts };
+}
+
+// ─────────────────── ACC T6.7 (เลน 2) ▸ งบกำไรขาดทุนแยกคอลัมน์ตามโครงการ / ศูนย์ต้นทุน ───────────────────
+export type PLByDimColumn = { code: string | null; core: PLCore };
+export type PLByDimension = { from: string; to: string; dimension: "project" | "costCentre"; columns: PLByDimColumn[]; total: PLCore };
+
+/** 1 query groupBy (บัญชี × รหัสมิติ) · คอลัมน์ code=null = "ไม่ระบุ" · ผลรวมทุกคอลัมน์ = งบทั้งสมุด */
+export async function profitLossByDimension(ctx: GlCtx, from: string, to: string, dimension: "project" | "costCentre"): Promise<PLByDimension> {
+  const ledgers = await loadLedgers(ctx.systemId);
+  const field = dimension === "project" ? "projectCode" : "costCentreCode";
+  const rows = await prisma.accountJournalLine.groupBy({
+    by: ["accountId", field],
+    where: { systemId: ctx.systemId, entry: { periodKey: { gte: from, lte: to } } },
+    _sum: { debit: true, credit: true },
+  });
+  const per = new Map<string | null, Sums>();
+  const all: Sums = new Map();
+  for (const r of rows as unknown as { accountId: string; projectCode?: string | null; costCentreCode?: string | null; _sum: { debit: number | null; credit: number | null } }[]) {
+    const code = (field === "projectCode" ? r.projectCode : r.costCentreCode) ?? null;
+    const m = per.get(code) ?? new Map();
+    const d = r._sum.debit ?? 0;
+    const c = r._sum.credit ?? 0;
+    const prev = m.get(r.accountId) ?? { debit: 0, credit: 0 };
+    m.set(r.accountId, { debit: prev.debit + d, credit: prev.credit + c });
+    per.set(code, m);
+    const a = all.get(r.accountId) ?? { debit: 0, credit: 0 };
+    all.set(r.accountId, { debit: a.debit + d, credit: a.credit + c });
+  }
+  const columns = [...per.entries()]
+    .map(([code, sums]) => ({ code, core: plCore(sums, ledgers) }))
+    .filter((c) => c.core.income.rows.length || c.core.cogs.rows.length || c.core.expense.rows.length)
+    .sort((a, b) => (a.code === null ? 1 : b.code === null ? -1 : a.code.localeCompare(b.code)));
+  return { from, to, dimension, columns, total: plCore(all, ledgers) };
 }
