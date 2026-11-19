@@ -64,6 +64,9 @@ const W2_DROP: Record<string, RegExp> = {
  MP: /^hr-filing-profile-(f-.+|formflag|slashmode|encoding|wagemode|branchtype|lto)$/,
 };
 const W2_NEW = /^hr-set-/;
+/** ORACLE-EDIT (HR VIS-5d · controller) 19 Nov ▸ ruling 5: lifecycle save button `hr-life-save` — gained only for the viewers who may save lifecycle (O, MK) ◂ */
+const W2_NEW_LIFE: Record<string, RegExp> = { O: /^hr-life-save$/, MK: /^hr-life-save$/ };
+const w2Gained = (v: string, u: Set<string>, want: string[]) => [...u].filter((i) => !want.includes(i) && !W2_NEW.test(i) && i !== "hr-settings-law-link" && !W2_NEW_LIFE[v]?.test(i)); // ORACLE-EDIT (HR VIS-5d · controller)
 /** W2 golden: per viewer, ids on today's single page (fixture below · ids → fixture keys) — recorded on base c4f5b2b99 with QC_VIS5D_RECORD=1 · ORACLE-EDIT only */
 const W2_O = [...(["apikeys-bundle-hr-leave", "apikeys-bundle-hr-payroll-read", "apikeys-bundle-hr-read", "apikeys-card", "apikeys-docs", "apikeys-form", "apikeys-issue", "apikeys-name", "apikeys-ttl", "attpay-absent", "attpay-early", "attpay-enabled", "attpay-free", "attpay-late", "attpay-policy", "attpay-save", "attpay-step", "attpay-warn", "bank-ack-untested", "bank-fmt-KBANK_PCT", "bank-fmt-KTB_IPAY", "bank-preset-save", "bank-presets", "bank-profile", "bank-profile-save", "filing-profile", "filing-profile-branchtype", "filing-profile-encoding", "filing-profile-formflag", "filing-profile-lto", "filing-profile-save", "filing-profile-slashmode", "filing-profile-wagemode", "holiday-preset", "holiday-preset-form", "holiday-preset-note", "labor-save", "labor-settings", "life-kanban", "life-lead-contract", "life-lead-probation", "life-settings", "life-template-offboarding", "life-template-onboarding", "line-settings-cap", "line-settings-card", "line-settings-digest", "line-settings-enabled", "line-settings-mode", "line-settings-pilot", "line-settings-save", "line-settings-sent", "line-settings-unit", "pay-accounting", "pay-advance-note", "pay-book", "pay-book-save", "pay-book-state", "run2-engine", "run2-engine-save", "settings-attendance-policy", "settings-attendance-save", "settings-clock-early", "settings-clock-grace", "settings-clock-policy", "settings-clock-policy-save", "settings-holiday-H1", "settings-holiday-H2", "settings-holiday-HA", "settings-holiday-add", "settings-holiday-date", "settings-holiday-delete-H1", "settings-holiday-delete-H2", "settings-holiday-delete-HA", "settings-holiday-form", "settings-holiday-kind", "settings-holiday-list", "settings-holiday-name", "settings-holiday-unit", "settings-holiday-year", "settings-holiday-year-go", "settings-law-link", "settings-law-preset-childcare", "settings-law-preset-has-personal", "settings-law-preset-off-childcare", "settings-law-preset-personal", "settings-law-presets", "settings-law-presets-open", "settings-ot-policy", "settings-ot-policy-save", "settings-page", "settings-policy-L1", "settings-policy-L2", "settings-policy-LA", "settings-policy-add", "settings-policy-archive-L1", "settings-policy-archive-L2", "settings-policy-archive-LA", "settings-policy-attach-after", "settings-policy-carry-expires", "settings-policy-carry-max", "settings-policy-category", "settings-policy-form", "settings-policy-half-day", "settings-policy-list", "settings-policy-min-service", "settings-policy-name", "settings-policy-paid", "settings-policy-prorata", "settings-policy-quota", "settings-policy-unit", "settings-policy-year-start", "settings-shift-S1", "settings-shift-S2", "settings-shift-SA", "settings-shift-add", "settings-shift-archive-S1", "settings-shift-archive-S2", "settings-shift-archive-SA", "settings-shift-break", "settings-shift-end", "settings-shift-form", "settings-shift-list", "settings-shift-name", "settings-shift-overnight", "settings-shift-start", "settings-shift-unit", "settings-stub-note", "we-normal", "we-normal-input", "we-normal-save"] as string[]), ...["U1", "U2", "all"].flatMap((u) => ["", "-accuracy", "-center-latitude", "-center-longitude", "-enabled", "-gps", "-notice", "-radius", "-save"].map((x) => `clock-site-${u}${x}`)), ...["annual","maternityPaid","maternityUnpaid","military","paternity","sick","unpaid"].flatMap((k) => [k, `add-${k}`, `form-${k}`].map((x) => `settings-law-preset-${x}`)), ...["branch-no", "cert-prefix", "dept-name", "employer-address", "employer-name", "rd-user-id", "signer-name", "sso-account-no", "sso-branch-no", "tax-id"].map((x) => `filing-profile-f-${x}`)].map((x) => `hr-${x}`);
 const W2A = String.raw`apikeys-|attpay-(absent|early|enabled|free|late|save|step)$|bank-(ack-untested|fmt-|profile)|pay-book(-save)?$|run2-engine-save$|we-normal-(input|save)$`, W2F = String.raw`bank-preset|filing-profile`, W2C = String.raw`clock-site-|settings-(attendance|clock)-`;
@@ -386,8 +389,13 @@ try {
    const want = BASE_IDS[v];
    if (!want) { w2.push(`${v}: no golden`); continue; }
    const drop = (i: string) => W2_DROP.all!.test(i) || !!W2_DROP[v]?.test(i);
-   const lost = want.filter((i) => !u.has(i) && !drop(i)), gained = [...u].filter((i) => !want.includes(i) && !W2_NEW.test(i) && i !== "hr-settings-law-link");
+   const lost = want.filter((i) => !u.has(i) && !drop(i)), gained = w2Gained(v, u, want); // ORACLE-EDIT (HR VIS-5d · controller)
    if (lost.length || gained.length) w2.push(`${v}: lost=${L(lost, 4)} gained=${L(gained, 4)}`);
+  }
+  // ORACLE-EDIT (HR VIS-5d · controller) 19 Nov ▸ negative control: any other hr-life-* id, or hr-life-save for a non-saver, is still "gained" ◂
+  for (const [v, extra, exp] of [["O", "hr-life-savex", 1], ["O", "hr-life-cancel", 1], ["MKB", "hr-life-save", 1], ["MB", "hr-life-save", 1], ["O", "hr-life-save", 0], ["MK", "hr-life-save", 0]] as [string, string, number][]) {
+   const want = BASE_IDS[v] ?? [], n = w2Gained(v, new Set([...want, extra]), want).length;
+   if (n !== exp) w2.push(`neg-control ${v}+${extra}: gained ${n} ≠ ${exp}`);
   }
   if (RECORD) console.log(`W2_RECORD ${JSON.stringify(rec)}`);
   chk("W2", !w2.length, "union = base set", L(w2, 6));
@@ -527,8 +535,21 @@ try {
  {
   const sent = Object.values(SV.th).map(String).filter((x) => /[ก-ฺเ-๛]/.test(x) && x.length > 1).map((x) => x.replace(/\{[^}]*\}/g, "").trim().slice(0, 12)).filter((x) => x.length > 1);
   const ens = [...(await Promise.all(TABS.map((tb) => page("O", { tab: tb }, "en")))), await page("MB", { tab: "connect" }, "en"), await lawp("O", "en")];
-  const txt = ens.map((o) => textOfHtml(o.html)).join(" "), hit = sent.filter((s) => txt.includes(s));
-  const i3 = { block: sent.length > 0, rendered: ens.every(ok) || ens.map((o) => o.err.slice(0, 30)).join(";"), noMissing: !ens.some((o) => /‹MISSING:hr\.setview/.test(o.html)), noThai: !hit.length || hit.slice(0, 3).join(",") };
+  // ORACLE-EDIT (HR VIS-5d · controller) 19 Nov ▸ the shop's checklist template rows are DATA (Thai defaults of lifecycle.ts ONBOARDING/OFFBOARDING_TEMPLATE,
+  //   e.g. "บัญชีธนาคาร", "ปิด PIN") — strip only the two template textareas, and only when every line is a `key | title | dueDays` row; UI labels stay scanned ◂
+  const TPL_IDS = ["hr-life-template-onboarding", "hr-life-template-offboarding"], TPL_ROW = /^[A-Za-z0-9_]+ \| [^|]+ \| \d+$/;
+  const stripTpl = (h: string) => TPL_IDS.reduce((acc, id) => {
+   const el = elOf(acc, id), rows = el.replace(/^<[^>]*>|<\/textarea>$/g, "").split("\n").map((l) => textOfHtml(l)).filter(Boolean);
+   return /^<textarea\b/.test(el) && rows.length > 0 && rows.every((l) => TPL_ROW.test(l)) ? acc.replace(el, "") : acc;
+  }, h);
+  const hitsOf = (htmls: string[]) => { const t = htmls.map((h) => textOfHtml(stripTpl(h))).join(" "); return sent.filter((s) => t.includes(s)); };
+  const hit = hitsOf(ens.map((o) => o.html)); // ORACLE-EDIT (HR VIS-5d · controller)
+  // negative control: a synthetic UI label carrying a sentinel outside the checklist rows is still caught (and a non-row textarea is not stripped)
+  const life = ens[TABS.indexOf("life")]?.html ?? "";
+  const nc1 = sent.includes("บัญชี") && hitsOf([life + `<span data-testid="__nc">บัญชี UI</span>`]).includes("บัญชี"); // label outside the rows → red
+  const nc2 = hitsOf([`<textarea data-testid="hr-life-template-onboarding">บัญชี UI</textarea>`]).includes("บัญชี"); // not a template row → not stripped
+  const nc3 = TPL_IDS.every((id) => !!elOf(life, id)) && stripTpl(life) !== life; // the strip is live on the en life tab
+  const i3 = { block: sent.length > 0, rendered: ens.every(ok) || ens.map((o) => o.err.slice(0, 30)).join(";"), noMissing: !ens.some((o) => /‹MISSING:hr\.setview/.test(o.html)), noThai: !hit.length || hit.slice(0, 3).join(","), negLabel: nc1, negNonRow: nc2, stripLive: nc3 }; // ORACLE-EDIT (HR VIS-5d · controller) neg controls
   chk("I3", all(i3), "all", fails(i3));
   const th = await page("O"), hd = textOfHtml(th.html.slice(0, th.html.indexOf('data-testid="hr-set-nav"') > 0 ? th.html.indexOf('data-testid="hr-set-nav"') : 4000));
   const thaiLines: string[] = [];
