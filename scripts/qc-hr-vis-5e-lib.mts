@@ -36,7 +36,7 @@ export const VIS5E_ALLOW: Record<Lane, LaneDef> = {
   fresh: [], blocks: ["nav", "hub", "inbox", "legacy", "life", "labor"],
  },
  B: { files: ["payroll-ui", "payroll-run-ui", "RunRowActions", "PayAdjustForm", "PayAdjustRowActions", "ClaimGiveBack", "stock-charge-ui", "work-entries-ui", "attendance-pay-ui", "bank-files/ui", "filings/ui", "payroll-opening-ui", "reports-ui", "payslip-ui"].map((x) => `${H}${x}.tsx`), fresh: [], blocks: ["run2", "payview", "payadj", "stock", "we", "attpay", "bank", "filing", "ytd", "report"] },
- C: { files: [...["attendance-ui", "correction-ui", "roster-ui", "ot-ui", "self-ui", "KioskClock", "MobileClock", "EmployeeProfileForm", "people-ui", "line-ui"].map((x) => `${H}${x}.tsx`), `${H}people-rules.ts`], pattern: /^src\/app\/app\/me\/hr\/.+\.tsx$/, fresh: [], blocks: ["attendance", "correction", "roster", "ot", "self", "kiosk", "people"] },
+ C: { files: [...["attendance-ui", "correction-ui", "roster-ui", "ot-ui", "self-ui", "KioskClock", "MobileClock", "EmployeeProfileForm", "people-ui", "line-ui"].map((x) => `${H}${x}.tsx`), `${H}people-rules.ts`], pattern: /^src\/app\/app\/me\/hr\/.+\.tsx$/, fresh: [], blocks: ["attendance", "correction", "roster", "ot", "self", "kiosk", "people", "line"] }, // HR VIS-5e · C ▸ controller ruling R3 20 Nov: + hr.line (line-ui is a lane-C file) ◂
  D: { files: [`${H}actions.ts`, `${H}payroll-actions.ts`, "src/app/app/approvals/page.tsx"], fresh: [], blocks: ["leave"] },
  T: { files: ["scripts/walk-hr.mts", "scripts/seed-hr-walk.mts"], fresh: ["scripts/walk-hr-lib.mts"], blocks: [], data: ["scripts/walk-hr-matrix.json"] },
 };
@@ -109,6 +109,8 @@ export const vis5eAccepts = (base: string, f: string) => vis5eOk(base, f) === tr
 //   JSX elements with their attribute initialiser text (whitespace-normalised) ◂
 import ts from "typescript"; // HR VIS-5e · C ◂
 import { randomBytes } from "node:crypto"; // HR VIS-5e · C ◂
+import { readdirSync } from "node:fs"; // HR VIS-5e · C ◂
+import { join } from "node:path"; // HR VIS-5e · C ◂
 import { srcFiles as lcSrcFiles, fileAt, flat, jsonOf, stripComments, importsOf } from "./qc-hr-lib.mjs"; // HR VIS-5e · C ◂
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- HR VIS-5e · C ▸ rendered props / module records (same as qc-hr-lib Any) ◂
 type LcAny = any;
@@ -176,13 +178,18 @@ export const VIS5E_CARD_SWAPS: LcSwap[] = [
  { lane: "C", file: `${H}line-ui.tsx`, fn: "LineSettingsCard", removed: /<input\b(?=[^>]*\bname="digestAt")(?=[^>]*\btype="time")[^>]*data-testid="hr-line-settings-digest"/, comp: "HrTimeField",
   props: { name: '"digestAt"', defaultValue: "{policy.digestAt}", step: "{60}", disabled: "{!canSave}", testId: '"hr-line-settings-digest"' }, optional: ["label", "className"] }, // HR VIS-5e · C ◂
 ];
-/** HR VIS-5e · C ▸ pure: one hunk inside card `fn` of `file` → true | why refused · `used` counts accepted swaps (each at most once) ◂ */
+/** HR VIS-5e · C ▸ pure: one hunk inside card `fn` of `file` → true | why refused (controller ruling R4 20 Nov) ·
+ *   every in-card hunk: "HR VIS-5e … ◂" on an added line and no lane tag other than the file's owner (LANES l.21: marked in-card leftovers of the owning lane are fine) ·
+ *   a hunk that touches a date/time input (native type=date|time|month|datetime-local or an Hr*Field, added or removed) must be EXACTLY a listed swap, each at most once ·
+ *   `used` counts accepted swaps per entry ◂ */
+const LC_DT = /\btype=\{?["'`](date|time|month|datetime-local)["'`]|<Hr(Date|Time|Month|DateTime|Year)Field\b/;
 export function vis5eCardHunkOk(file: string, fn: string, h: { added: string[]; removed: string[] }, used: Map<LcSwap, number> = new Map()): true | string {
- const sw = VIS5E_CARD_SWAPS.find((s) => s.file === file && s.fn === fn);
- if (!sw) return `VIS-5e hunk inside VIS-5d card ${fn} (no swap listed)`;
  if (!h.added.some((l) => l.includes(MK5E) && l.includes("◂"))) return "unmarked";
- const claim = h.added.map((l) => LANE_TAG.exec(l)?.[1]).find(Boolean);
- if (claim && claim !== sw.lane) return `claims lane ${claim}`;
+ const owner = laneOf(file), claim = h.added.map((l) => LANE_TAG.exec(l)?.[1]).find((c) => c && c !== owner);
+ if (claim) return `claims lane ${claim} (file of lane ${owner ?? "none"})`;
+ if (![...h.added, ...h.removed].some((l) => LC_DT.test(l))) return true; // HR VIS-5e · C ▸ R4: marked owning-lane leftover (class / reason line / wording) ◂
+ const sw = VIS5E_CARD_SWAPS.find((x) => x.file === file && x.fn === fn);
+ if (!sw) return `date/time input change inside VIS-5d card ${fn} (no swap listed)`;
  if (h.removed.length !== 1 || !sw.removed.test(h.removed[0]!)) return `removed ≠ the one native line (${h.removed.length})`;
  const code = h.added.join("\n").replace(/\{\s*\/\*[\s\S]*?\*\/\s*\}/g, "").replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1");
  const sf = lcSf(`<>${code}</>`), top = (sf.statements[0] as ts.ExpressionStatement | undefined)?.expression;
@@ -197,8 +204,15 @@ export function vis5eCardHunkOk(file: string, fn: string, h: { added: string[]; 
 }
 /** HR VIS-5e · C ▸ lane-C ticket base = session/hr when lane C was cut (e2831c861 · C0 + VIS-5c + VIS-5d in) — "what did lane C change" checks pin it (pinnedBase: kept after the merge) ◂ */
 export const VIS5E_C_TICKET_BASE = "e2831c8610c29c6088ca65b2190d498ac537fc32";
-/** HR VIS-5e · C ▸ new hr.<lane-C block> keys whose th value is NEW wording (not an old literal, not an existing th value) — controller ruling only, exact values (empty = none allowed yet) ◂ */
-export const VIS5E_C_NEW_TH: Record<string, string> = {};
+/** HR VIS-5e · C ▸ ruled NEW th wording for lane-C keys (value → ruling; compared after `{x}` → `{}` and space folding) — controller ruling R7 20 Nov ◂ */
+export const VIS5E_C_NEW_TH: Record<string, string> = { "แผนก": "R7: prefix word of the drawer sub-line (D2)", "แผนก{}": "R7: prefix word + department", "แผนก {}": "R7: prefix word + department" };
+/** HR VIS-5e · C ▸ R7(b): visible text of every mockup `ledger/design-hr/*.body.html` (tags/scripts/styles dropped, entities decoded, spaces folded) — a NEW th value is accepted when it appears verbatim here ◂ */
+export function laneCMockupText(dir = "ledger/design-hr"): string {
+ let names: string[] = [];
+ try { names = readdirSync(join(ROOT, dir)).filter((n) => n.endsWith(".body.html")).sort(); } catch { return ""; }
+ return names.map((n) => rd(`${dir}/${n}`).replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;|&#160;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/\s+/g, " ")).join(" ¦ ");
+}
+export const laneCInMockup = (v: string, text: string) => v.trim().length > 0 && text.includes(v.replace(/\s+/g, " ").trim());
 
 /** HR VIS-5e · C ▸ the lane-C section of qc-hr-vis-5e (ids C-*) — kept here for the 60 KB cap of the oracle · render deps injected (qc-hr-vis-5-lib imports this file) ◂ */
 export async function laneCSection(x: { chk: (id: string, ok: boolean, want: string, got: string) => void; BASE: string; renderTree: (n: unknown, lc: "th" | "en") => Promise<{ html: string; err: string }>; h: (t: unknown, p: unknown, ...c: unknown[]) => unknown; textOfHtml: (s: string) => string; imp: (s: string) => Promise<LcAny> }): Promise<void> {
@@ -216,21 +230,22 @@ export async function laneCSection(x: { chk: (id: string, ok: boolean, want: str
  const c1 = laneCLiterals('const a = "ลา"; // ลา\nconst b = <p title="x">{/* ลา */}ok</p>;').length === 1;
  chk("C-S1", !lits.length && c1, "none (฿ only)", `${L(lits)} control=${c1}`);
  // C-S2 th value of new keys = old literal / existing value / ruled
- const BLK = ["attendance", "correction", "roster", "ot", "self", "kiosk", "people"], inBlk = (k: string) => BLK.some((b) => k.startsWith(`hr.${b}.`));
+ const BLK = ["attendance", "correction", "roster", "ot", "self", "kiosk", "people", "line"] /* R3: + line */, inBlk = (k: string) => BLK.some((b) => k.startsWith(`hr.${b}.`));
  const msg = (p: string, ref: string | null) => { try { return flat(JSON.parse(ref ? fileAt(ref, p) ?? "{}" : rd(p))) as Record<string, unknown>; } catch { return {} as Record<string, unknown>; } };
  const thB = msg(TH, LCB), thN = msg(TH, null), enB = msg(EN, LCB), enN = msg(EN, null), ph = (v: string) => v.replace(/\{[^{}]*\}/g, "{}").replace(/\s+/g, " ").trim();
  const frag = new Set(LF.flatMap((f) => laneCFragments(at(f)).map(ph))), old = new Set(Object.values(thB).filter((v): v is string => typeof v === "string"));
+ const MOCK = laneCMockupText(), c2m = laneCInMockup("แสดงที่สิ้นสุด", MOCK) && !laneCInMockup("ข้อความทดสอบ VIS-5e ไม่มีในแบบ", MOCK) && !laneCInMockup("", MOCK) && !laneCInMockup("<div", MOCK); // R7(b) control: a mockup-02 string found · a made-up string / empty / markup not
  const s2: string[] = [];
  for (const [lc, b, n] of [["th", thB, thN], ["en", enB, enN]] as const) for (const k of new Set([...Object.keys(b), ...Object.keys(n)])) {
   if (!inBlk(k)) continue;
   if (k in b) { if (JSON.stringify(b[k]) !== JSON.stringify(n[k])) s2.push(`${lc}:${k}:${k in n ? "re-valued" : "gone"}`); }
-  else if (lc === "th" && !(typeof n[k] === "string" && (frag.has(ph(n[k] as string)) || old.has(n[k] as string) || VIS5E_C_NEW_TH[k] === n[k]))) s2.push(`th:${k}:new wording «${String(n[k]).slice(0, 20)}»`);
+  else if (lc === "th" && !(typeof n[k] === "string" && (frag.has(ph(n[k] as string)) || old.has(n[k] as string) || ph(n[k] as string) in VIS5E_C_NEW_TH || laneCInMockup(n[k] as string, MOCK)))) s2.push(`th:${k}:new wording «${String(n[k]).slice(0, 20)}»`);
  }
- const f2 = laneCFragments("const x = `ทำงาน ${n} วัน`; const y = <b>ลา {d} วัน</b>;").map(ph), c2 = f2.includes(ph("ทำงาน {n} วัน")) && f2.includes(ph("ลา {days} วัน")) && !f2.includes(ph("ทำงาน {n} วันนะ"));
+ const f2 = laneCFragments("const x = `ทำงาน ${n} วัน`; const y = <b>ลา {d} วัน</b>;").map(ph), c2 = f2.includes(ph("ทำงาน {n} วัน")) && f2.includes(ph("ลา {days} วัน")) && !f2.includes(ph("ทำงาน {n} วันนะ")) && c2m;
  chk("C-S2", !s2.length && c2, "moved = old text", `${L(s2)} control=${c2}`);
  // C-S3 parity
  const s3: string[] = [];
- for (const b of [...BLK, "line"]) {
+ for (const b of BLK) {
   const tk = Object.keys(thN).filter((k) => k.startsWith(`hr.${b}.`)), ek = Object.keys(enN).filter((k) => k.startsWith(`hr.${b}.`));
   s3.push(...tk.filter((k) => !(k in enN)).map((k) => `enMissing:${k}`), ...ek.filter((k) => !(k in thN)).map((k) => `thMissing:${k}`));
   s3.push(...[...tk.map((k) => thN[k]), ...ek.map((k) => enN[k])].filter((v) => typeof v !== "string" || !v.trim()).map(() => `empty:${b}`), ...ek.filter((k) => THAI.test(String(enN[k]))).map((k) => `enThai:${k}`));
@@ -266,15 +281,18 @@ export async function laneCSection(x: { chk: (id: string, ok: boolean, want: str
  const LU = `${H}line-ui.tsx`, rng = laneCFnRange(at(LU), "LineSettingsCard");
  const hunks = (ref: string, f: string) => { const o: { a: number; an: number; added: string[]; removed: string[] }[] = []; for (const l of git(["diff", "-U0", ref, "--", f]).split("\n")) { const m = /^@@ -(\d+)(?:,(\d+))? /.exec(l); if (m) o.push({ a: Number(m[1]), an: m[2] === undefined ? 1 : Number(m[2]), added: [], removed: [] }); else if (o.length && l[0] === "+") o.at(-1)!.added.push(l.slice(1)); else if (o.length && l[0] === "-") o.at(-1)!.removed.push(l.slice(1)); } return o; };
  const inCard = rng ? hunks(LCB, LU).filter((x) => (x.an === 0 ? x.a >= rng[0] && x.a < rng[1] : x.a <= rng[1] && x.a + x.an - 1 >= rng[0])) : [], u7 = new Map(), j7 = inCard.map((x) => vis5eCardHunkOk(LU, "LineSettingsCard", x, u7));
- chk("C-S7", !!rng && inCard.length === 1 && j7[0] === true, "one accepted swap", `card=${rng?.join("-")} hunks=${inCard.length} ${j7.map(String).join(" | ").slice(0, 160)}`);
+ const sw7 = [...u7.values()].reduce((a, b) => a + b, 0);
+ chk("C-S7", !!rng && j7.every((v) => v === true) && sw7 === 1, "every in-card hunk accepted · digestAt swap once", `card=${rng?.join("-")} hunks=${inCard.length} swaps=${sw7} ${j7.map(String).join(" | ").slice(0, 160)}`);
  const RM = [at(LU).split("\n").find((l) => /name="digestAt"/.test(l)) ?? '<input name="digestAt" type="time" step={60} className="input" defaultValue={policy.digestAt} disabled={!canSave} data-testid="hr-line-settings-digest" />'];
  const SW = '            <HrTimeField name="digestAt" step={60} defaultValue={policy.digestAt} disabled={!canSave} testId="hr-line-settings-digest" className="w-36" />{/* HR VIS-5e · C ▸ D11 ◂ */}';
  const J = (added: string[], removed = RM, fn = "LineSettingsCard", file = LU, used?: Map<never, number>) => vis5eCardHunkOk(file, fn, { added, removed }, used);
- const acc = { one: J([SW]), split: J(["<HrTimeField", '  name="digestAt" step={60} defaultValue={policy.digestAt}', '  disabled={!canSave} testId="hr-line-settings-digest"', "/> {/* HR VIS-5e ◂ */}"]) };
+ const CAP0 = '<input name="monthlyCap" type="number" className="input min-h-[44px]" />', CAP1 = (tag: string) => `<input name="monthlyCap" type="number" className="input min-h-[44px] text-[color:var(--color-ink)]" />{/* HR VIS-5e${tag} ▸ N4 ◂ */}`, LI = `${H}lifecycle-ui.tsx`;
+ const acc = { n4: J([CAP1(" · C")], [CAP0]), n4untagged: J([CAP1("")], [CAP0]), laneAinA: J([CAP1(" · A")], [CAP0], "SettingsForm", LI), one: J([SW]), split: J(["<HrTimeField", '  name="digestAt" step={60} defaultValue={policy.digestAt}', '  disabled={!canSave} testId="hr-line-settings-digest"', "/> {/* HR VIS-5e ◂ */}"]) };
  const u = new Map<never, number>(); J([SW], RM, "LineSettingsCard", LU, u);
  const ref = { unmarked: J([SW.replace(/\{\/\*.*\*\/\}/, "")]), laneA: J([SW.replace("· C", "· A")]), extraEl: J([SW, "<span>x</span>"]), extraProp: J([SW.replace("/>", 'title="x" />')]), name: J([SW.replace('"digestAt"', '"digestAt2"')]),
-  second: J([SW], RM, "LineSettingsCard", LU, u), removed: J([SW], ['<input name="monthlyCap" type="number" />']), otherCard: J([SW], RM, "SettingsForm", `${H}lifecycle-ui.tsx`) };
- chk("C-N1", all(acc) && Object.values(ref).every((v) => v !== true), "swap accepted · 8 refused", `accept=${fails(acc)} refusedNot=${Object.entries(ref).filter(([, v]) => v === true).map(([k]) => k).join(",") || "-"}`);
+  second: J([SW], RM, "LineSettingsCard", LU, u), removed: J([SW], ['<input name="monthlyCap" type="number" />']), otherCard: J([SW], RM, "SettingsForm", LI),
+  n4unmarked: J([CAP1("").replace(/\{\/\*.*\*\/\}/, "")], [CAP0]), n4laneA: J([CAP1(" · A")], [CAP0]), laneCinA: J([CAP1(" · C")], [CAP0], "SettingsForm", LI), nativeRestyle: J([`${RM[0]!.replace("w-36", "w-40")} {/* HR VIS-5e · C ◂ */}`]) };
+ chk("C-N1", all(acc) && Object.values(ref).every((v) => v !== true), "N4 + swap accepted · 12 refused", `accept=${fails(acc)} refusedNot=${Object.entries(ref).filter(([, v]) => v === true).map(([k]) => k).join(",") || "-"}`);
  // C-S8 44 px · C-S9 disabled reasons · C-S10 test ids
  const T44 = /(^|[\s"'`])(min-)?h-(1[1-9]|[2-9]\d)(?=[\s"'`]|$)|(min-)?h-\[(4[4-9]|[5-9]\d)px\]/, ID9 = /^hr-(roster-rule-|self-clock-btn$|self-break-btn$|self-submit$|kiosk-submit$|kiosk-break$)/;
  const idsIn = (v: string | undefined) => [...(v ?? "").matchAll(/(hr-[\w-]*)(\$\{)?/g)].map((m) => (m[2] ? `${m[1]}*` : m[1]!));
