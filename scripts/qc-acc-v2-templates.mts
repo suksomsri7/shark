@@ -110,7 +110,7 @@ try {
     const h = text(html(en.view));
     enTitles[t] = en.view.docTitle;
     // ข้อความไทยที่เหลือบนใบอังกฤษ = เฉพาะข้อมูลที่ผู้ใช้กรอก/ตรึง (ชื่อร้าน ที่อยู่ เหตุผล ผู้ลงนาม)
-    const allowed = /ร้านแม่แบบ|ถนนสีลม|กรุงเทพ|ทดสอบ|นายทดสอบ|ใจดี|กรรมการผู้จัดการ|สำนักงานใหญ่/g;
+    const allowed = /ร้านแม่แบบ|ถนนสีลม|กรุงเทพ|ทดสอบ|นายทดสอบ|ใจดี|กรรมการผู้จัดการ/g;
     thaiLeft[t] = (h.replace(allowed, "").replace(/\u0E3F/g, "").match(/[฀-๿]+/g) ?? []).slice(0, 8);
   }
   chk("M2.1", "ชื่อเอกสารอังกฤษครบ 9 ชนิด (Tax Invoice · Credit Note · Purchase Order …)", enTitles.TAX_INVOICE === "Tax Invoice" && enTitles.CREDIT_NOTE === "Credit Note" && enTitles.PURCHASE_ORDER === "Purchase Order" && enTitles.EXPENSE === "Expense Record" && Object.values(enTitles).every((x) => /^[A-Za-z /()]+$/.test(x)), "EN titles", enTitles);

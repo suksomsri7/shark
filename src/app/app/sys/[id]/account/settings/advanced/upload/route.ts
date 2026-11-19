@@ -1,0 +1,25 @@
+// ACC T6.6 (เลน 2) — อัปโหลดรูปตราประทับ/ลายเซ็น: ฟอร์ม HTML ธรรมดา (multipart) → route handler → 303 กลับหน้าตั้งค่า
+//   (ไม่ใช้ server action กับไฟล์: การ redirect หลัง action แบบ multipart ทำให้หน้าโหลดไม่ขึ้นบนเซิร์ฟเวอร์ http — พบตอนดูจอจริง)
+import { loadAccountSystem } from "@/lib/modules/account/guard";
+import { assertAccountCan } from "@/lib/modules/account/access";
+import { saveSignatureImage } from "@/lib/modules/account/print-assets";
+
+export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const back = new URL(`/app/sys/${id}/account/settings/advanced`, req.url);
+  back.searchParams.set("s", "templates");
+  const { auth, tenantId, systemId, userId } = await loadAccountSystem(id);
+  assertAccountCan(auth, "account.settings.manage");
+  const f = await req.formData();
+  const kind = f.get("kind") === "stamp" ? "stamp" : "signature";
+  const label = kind === "stamp" ? "ตราประทับ" : "ลายเซ็น";
+  const file = f.get("file");
+  let r: { ok: true; url: string | null } | { ok: false; reason: string };
+  if (f.get("remove") === "1") r = await saveSignatureImage({ tenantId, systemId }, kind, null, userId);
+  else if (!(file instanceof File) || file.size === 0) r = { ok: false, reason: "กรุณาเลือกไฟล์รูป" };
+  else r = await saveSignatureImage({ tenantId, systemId }, kind, { data: new Uint8Array(await file.arrayBuffer()), contentType: file.type, filename: file.name }, userId);
+  back.searchParams.set(r.ok ? "msg" : "err", r.ok ? (f.get("remove") === "1" ? "ลบรูปแล้ว" : `อัปโหลด${label}แล้ว — ใช้กับเอกสารที่ออกจากนี้ไป`) : r.reason);
+  back.hash = "templates";
+  // Location แบบ path (ไม่ใส่ host — host ของคำขอหลัง proxy อาจไม่ใช่ host ที่เบราว์เซอร์ใช้ ⇒ cookie หลุด)
+  return new Response(null, { status: 303, headers: { Location: `${back.pathname}${back.search}${back.hash}` } });
+}

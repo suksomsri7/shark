@@ -1359,7 +1359,7 @@ export async function postTaxInvoice(
   return withTx(tx, async (db) => {
     const doc = await db.accountDocument.findFirst({
       where: { id: taxInvoiceDocId, systemId: ctx.systemId },
-      select: { id: true, vatAmount: true, vatTiming: true, taxPointBasis: true, issueDate: true, sourceDocId: true },
+      select: { id: true, vatAmount: true, vatTiming: true, taxPointBasis: true, issueDate: true, sourceDocId: true, projectCode: true, costCentreCode: true }, // ACC T6.7 ◂
     });
     if (!doc) throw new Error("ไม่พบใบกำกับภาษี");
     if (doc.vatAmount <= 0) return { skipped: true }; // ไม่มี VAT ให้ย้าย
@@ -1383,6 +1383,7 @@ export async function postTaxInvoice(
     const timing = doc.taxPointBasis ?? doc.vatTiming;
     const parkedKey = timing === "ON_PAYMENT" ? "VAT_OUTPUT_UNDUE" : "VAT_OUTPUT_PENDING_INVOICE";
     const b = new Book(ctx, db);
+    b.docDim = effDim(doc); // ACC T6.7 ▸ ใบกำกับได้มิติของเอกสาร ◂
     // ACC T1.2 ▸ ใบกำกับของใบแจ้งหนี้: ปล่อยจากบัญชีพักตามชนิดบรรทัดของใบกำกับ (สินค้า 2205 · บริการ 2210)
     //   ใบที่ครอบทั้งสองชนิด = แบ่งตามยอดที่ยังพักของใบแจ้งหนี้ (ตรงยอดพอดี = ปล่อยหมดทั้งคู่) ◂
     const rel = await releaseSplitFor(ctx, db, doc, timing);

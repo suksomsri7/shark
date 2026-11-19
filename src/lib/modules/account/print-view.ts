@@ -104,6 +104,12 @@ export async function loadPrintView(tenantId: string, systemId: string, docId: s
     po.paymentTerms = frozen.text.paymentTerms;
     po.legalText = frozen.text.legalText;
   }
+  // ACC T6.6 ▸ ใบอังกฤษ: ป้ายสำนักงานใหญ่/สาขา (ข้อความระบบ ไม่ใช่ข้อมูลที่ตรึง) เป็นอังกฤษ ◂
+  if (en) {
+    const brEn = (b: string) => b.replace(/^สำนักงานใหญ่$/, "Head Office").replace(/สาขาที่\s*(\d{5})/, "Branch $1").replace(/^สาขา\s*(\d{5})/, "Branch $1");
+    seller.branch = brEn(seller.branch);
+    buyer.branch = brEn(buyer.branch);
+  }
   const sellerBranch = seller.branch;
   const sellerName = seller.name;
 

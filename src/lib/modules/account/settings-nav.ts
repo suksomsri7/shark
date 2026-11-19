@@ -39,6 +39,15 @@ export const DOC_SETTINGS_SUBS: { key: string; label: string }[] = [
 
 export const DEFAULT_DOC_SUB = "numbering";
 
+/** ACC T6 (เลน 2) ▸ หัวข้อของหน้า "สกุลเงิน แม่แบบ อนุมัติ" */
+export const ADVANCED_SETTINGS_SUBS: { key: string; label: string }[] = [
+  { key: "fx", label: "สกุลเงินต่างประเทศ" },
+  { key: "templates", label: "แม่แบบใบพิมพ์ · ลายเซ็น" },
+  { key: "approval", label: "สายอนุมัติหลายขั้น" },
+  { key: "dimensions", label: "โครงการ / ศูนย์ต้นทุน" },
+  { key: "gr", label: "การรับสินค้า" },
+];
+
 /** หัวข้อย่อยของ "นโยบายบัญชี" (WO 8.2 · §9.3 — เรียงตามลำดับใน SPEC เป๊ะ) */
 export const POLICY_SETTINGS_SUBS: { key: string; label: string; soon?: boolean }[] = [
   { key: "fiscal", label: "ปีบัญชี" },
@@ -130,6 +139,14 @@ export function settingsGroups(base: string): SettingsGroup[] {
         sub: x.key,
         soon: x.soon,
       })),
+    },
+    // ACC T6.5 T6.6 T6.7 T6.11 (เลน 2) ▸ หน้าเดียว 5 หัวข้อ ◂
+    {
+      key: "advanced",
+      label: "สกุลเงิน แม่แบบ อนุมัติ",
+      icon: "doc",
+      path: `${root}/advanced`,
+      items: ADVANCED_SETTINGS_SUBS.map((x) => ({ key: x.key, label: x.label, path: `${root}/advanced`, sub: x.key })),
     },
     {
       key: "permissions",

@@ -112,13 +112,14 @@ export async function assertApprovalCompleteInTx(tx: Db, ctx: Ctx, doc: { id: st
 
 type Actor = { userId: string; actorType?: "USER" | "API_KEY" | "SYSTEM" };
 
-async function canDecide(ctx: Ctx, st: ChainState, actor: Actor, doc: { createdById: string | null }): Promise<{ ok: true } | { ok: false; reason: string }> {
+async function canDecide(ctx: Ctx, st: ChainState, actor: Actor, doc: { createdById: string | null }, decision: "APPROVE" | "REJECT" = "APPROVE"): Promise<{ ok: true } | { ok: false; reason: string }> {
   if (!st.required || !st.rule) return { ok: false, reason: "เอกสารนี้ไม่ต้องผ่านสายอนุมัติ" };
   if (st.complete) return { ok: false, reason: "อนุมัติครบทุกขั้นแล้ว" };
   if (st.rejected) return { ok: false, reason: "เอกสารถูกตีกลับ — ต้องส่งอนุมัติใหม่ก่อน" };
   const step = st.rule.steps[(st.nextStep ?? 1) - 1]!;
   if (!st.rule.allowSelf && doc.createdById && doc.createdById === actor.userId) return { ok: false, reason: "ผู้สร้างเอกสารอนุมัติเอกสารของตัวเองไม่ได้ตามกฎของร้าน" };
-  if (st.steps.some((s) => s.approvedById === actor.userId)) return { ok: false, reason: "อนุมัติขั้นก่อนหน้าไปแล้ว — ขั้นถัดไปต้องเป็นผู้อนุมัติคนอื่น" };
+  // ตีกลับได้แม้เคยอนุมัติขั้นก่อน (การอนุมัติแต่ละขั้นต้องเป็นคนละคน — การตีกลับไม่ต้อง)
+  if (decision === "APPROVE" && st.steps.some((s) => s.approvedById === actor.userId)) return { ok: false, reason: "อนุมัติขั้นก่อนหน้าไปแล้ว — ขั้นถัดไปต้องเป็นผู้อนุมัติคนอื่น" };
   const m = await dbOf({ tenantId: ctx.tenantId }).membership.findFirst({ where: { tenantId: ctx.tenantId, userId: actor.userId }, select: { id: true, role: true } });
   if (m?.role === "OWNER") return { ok: true };
   if (step.userId && step.userId === actor.userId) return { ok: true };
@@ -142,16 +143,16 @@ export async function decideApproval(ctx: Ctx, docId: string, actor: Actor, deci
   if (!OPEN.has(doc.status)) return { ok: false, reason: "อนุมัติได้เฉพาะเอกสารร่าง/รออนุมัติ" };
   if (decision === "REJECT" && !note?.trim()) return { ok: false, reason: "กรุณาระบุเหตุผลที่ตีกลับ" };
   const st = await chainState(ctx, doc);
-  const can = await canDecide(ctx, st, actor, doc);
+  const can = await canDecide(ctx, st, actor, doc, decision);
   if (!can.ok) return can;
   await dbOf(ctx).accountDocApproval.create({ data: { tenantId: ctx.tenantId, systemId: ctx.systemId, documentId: doc.id, ruleId: st.rule!.id, step: st.nextStep!, totalSteps: st.steps.length, action: decision, amountSatang: doc.grandTotal, actorId: actor.userId, note: note?.trim() || null } });
   await writeAudit({ tenantId: ctx.tenantId, actorId: actor.userId, actorType: actor.actorType ?? "USER", action: `account.doc.approval.${decision === "APPROVE" ? "approve" : "reject"}`, targetType: "AccountDocument", targetId: doc.id, after: { rule: st.rule!.id, step: st.nextStep, of: st.steps.length, amountSatang: doc.grandTotal, note: note ?? null } });
   const after = await chainState(ctx, doc);
   let poApproved: boolean | undefined;
   if ((doc.docType === "PURCHASE_ORDER" || doc.docType === "ASSET_PURCHASE_ORDER") && doc.status === "AWAITING_APPROVAL") {
-    const { approvePurchaseOrder, rejectPurchaseOrder } = await import("./expense");
+    // ตีกลับในสาย = ใบสั่งซื้อยังรออนุมัติ (แก้แล้วส่งอนุมัติใหม่ได้) · ปฏิเสธถาวรใช้ปุ่ม "ไม่อนุมัติ" เดิม
+    const { approvePurchaseOrder } = await import("./expense");
     if (after.complete) poApproved = (await approvePurchaseOrder(ctx.tenantId, ctx.systemId, doc.id, actor.userId)).ok;
-    else if (decision === "REJECT") await rejectPurchaseOrder(ctx.tenantId, ctx.systemId, doc.id, `ตีกลับในสายอนุมัติ: ${note ?? ""}`).catch(() => null);
   }
   return { ok: true, state: after, ...(poApproved !== undefined ? { poApproved } : {}) };
 }

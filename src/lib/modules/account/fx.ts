@@ -233,7 +233,7 @@ export type FxOpenItem = { documentId: string; docType: string; docNo: string | 
 export async function fxOpenItems(ctx: Ctx, asOfYmd: string, closingRates: Record<string, string | number> = {}): Promise<{ asOf: string; items: FxOpenItem[]; totalDiff: number; warnings: LegalWarning[] }> {
   const asOf = new Date(`${asOfYmd}T23:59:59.999+07:00`);
   const docs = await dbOf(ctx).accountDocument.findMany({
-    where: { tenantId: ctx.tenantId, systemId: ctx.systemId, currency: { not: null }, issueDate: { lte: asOf }, status: { notIn: ["DRAFT", "VOIDED", "CANCELLED"] }, docType: { in: ["INVOICE", "RECEIPT", "TAX_INVOICE", "PURCHASE", "EXPENSE", "ASSET_PURCHASE"] } },
+    where: { tenantId: ctx.tenantId, systemId: ctx.systemId, currency: { not: null }, issueDate: { lte: asOf }, status: { notIn: ["DRAFT", "VOIDED", "CANCELLED"] }, docType: { in: ["INVOICE", "RECEIPT", "PURCHASE", "EXPENSE", "ASSET_PURCHASE"] } /* ใบกำกับภาษีไม่ตั้งลูกหนี้เอง (ลูกหนี้อยู่ที่ใบแจ้งหนี้) */ },
     select: { id: true, docType: true, docNo: true, direction: true, grandTotal: true, currency: true, fxRate: true, fcGrandTotal: true, contactSnapshot: true, contact: { select: { name: true } }, payments: { where: { voidedAt: null, paidAt: { lte: asOf } }, select: { amount: true, whtAmountSatang: true, fcAmount: true } } },
     orderBy: [{ issueDate: "asc" }, { docNo: "asc" }],
   });

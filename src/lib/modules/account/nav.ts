@@ -479,6 +479,15 @@ export function ACCOUNT_NAV(base: string, vatRegistered: boolean): AccountNavGro
           testId: "GOODS_ISSUE_RETURN",
           flyout: [{ label: "+ สร้างใบส่งคืนเบิกสินค้า", href: `${base}/goods-issue/return/new` }],
         }),
+        // ACC T6.11 (เลน 2) — ใบรับสินค้า (สร้างจากใบสั่งซื้อที่อนุมัติแล้ว — ไม่มีปุ่มสร้างเปล่า)
+        doc({
+          label: "ใบรับสินค้า",
+          href: `${base}/goods-receipt`,
+          status: "ready",
+          icon: "upload",
+          testId: "GOODS_RECEIPT",
+          flyout: [{ label: "ดูทั้งหมด", href: `${base}/goods-receipt` }, { label: "ใบสั่งซื้อที่รอรับของ", href: `${base}/po?tab=approved` }],
+        }),
         // WO 4.3 §8.4 — ใบปรับต้นทุนสินค้า (CA)
         doc({
           label: "ใบปรับต้นทุนสินค้า",

@@ -232,6 +232,9 @@ export type StepView = {
 
 /** props ของ `DocEditorV2` — หน้า server ประกอบให้ครบแล้วส่งลงมาก้อนเดียว */
 export type DocEditorV2Props = {
+  /** ACC T6.5 ▸ ร่างสกุลต่างประเทศ: ป้ายช่องสกุลเงิน + รหัสสกุลที่แสดงใต้ยอดรวม (ไม่ส่ง = บาท) ◂ */
+  currencyLabel?: string | null;
+  currencyCode?: string | null;
   systemId: string;
   docType: string;
   docLabel: string;

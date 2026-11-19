@@ -1,4 +1,5 @@
 import { legalWarning } from "@/lib/core/settings/legal/warnings";
+import { T6DocPanel } from "./T6DocPanel"; // ACC T6.5–T6.11 (เลน 2) ◂
 import { listPaymentChannels } from "@/lib/modules/account/payment";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -756,7 +757,7 @@ function DetailTab({ data, vatRegistered, base }: { data: DocDetailData; vatRegi
               {data.depositDeducted > 0 && <TotalRow label="หักเงินมัดจำ" satang={-data.depositDeducted} />}
               <div className="flex w-full justify-between border-t pt-1 font-semibold" data-testid="detail-grand-label">
                 {/* T2c A3 ▸ ใบกำกับ/ใบเสร็จ/ใบรับมัดจำ = เอกสารของเงินที่รับแล้ว (หรือมูลค่าตามใบ) — ไม่ใช่ "ยอดที่ต้องชำระ" ◂ */}
-                <span>{GRAND_RECEIVED_TYPES.has(data.docType) ? `จำนวนเงินรวมทั้งสิ้น${data.moneyReceived ? " (ได้รับชำระแล้ว)" : ""}` : "ยอดที่ต้องชำระ"}</span>
+                <span>{GRAND_RECEIVED_TYPES.has(data.docType) ? `จำนวนเงินรวมทั้งสิ้น${data.moneyReceived ? " (ได้รับชำระแล้ว)" : ""}` : (data.docType as string) === "GOODS_RECEIPT" ? "มูลค่าสินค้าที่รับ (ก่อน VAT)" /* ACC T6.11 ◂ */ : "ยอดที่ต้องชำระ"}</span>
                 <span><MoneyText satang={data.grandTotal} decimals /></span>
               </div>
             </>
@@ -1376,6 +1377,8 @@ export async function DocDetailPage({
         activeTab={TABS.some((t) => t.key === tab) ? (tab as TabKey) : "detail"}
         perm={perm}
       />
+      {/* ACC T6.5–T6.11 (เลน 2) ▸ สกุลเงิน · มิติ · สายอนุมัติ · ใบรับสินค้า · แม่แบบพิมพ์ — แท็บรายละเอียดเท่านั้น ◂ */}
+      {(!tab || tab === "detail") && <T6DocPanel tenantId={tenantId} systemId={systemId} docId={data.id} backPath={data.docType === ("GOODS_RECEIPT" as AccountDocType) ? `${base}/goods-receipt/${data.id}` : editorDetailPath(base, data.docType, data.id)} />}
     </div>
   );
 }

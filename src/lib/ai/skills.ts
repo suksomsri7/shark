@@ -116,6 +116,10 @@ export const SKILLS: Skill[] = [
       "account_void_document", "account_void_payment", "account_merge_contacts", "account_reopen_period",
       "account_void_bad_debt_recovery", // ACC T5c ▸ ยกเลิกรายการหนี้สูญได้รับคืน (กลับรายการ) ◂
       "account_refund_deposit", "account_forfeit_deposit", // ACC T2.4 ▸ คืนมัดจำ (ใบลดหนี้เมื่อมีใบกำกับ) · ริบมัดจำ (ค่าตั้ง [U]) ◂
+      // ACC T6.5 T6.6 T6.7 T6.11 (เลน 2) ▸ อ่าน: ค่าตั้งอัตรา · ยอดค้างสกุลต่างประเทศ · แม่แบบพิมพ์ · สายอนุมัติ · มิติ · กำไรขาดทุนแยกมิติ · สถานะรับสินค้า ◂
+      "account_fx_settings", "account_fx_open_items", "account_print_templates", "account_approval_settings", "account_document_approval", "account_pending_approvals", "account_dimensions", "account_pl_by_dimension", "account_po_receipt_status", "account_gr_settings",
+      // ACC T6.5 T6.6 T6.7 T6.11 (เลน 2) ▸ เขียน (ข้อเสนอ) · ยกเลิกใบรับสินค้า = อันตราย ◂
+      "account_set_document_currency", "account_update_fx_settings", "account_fx_revalue", "account_update_print_templates", "account_set_document_print_template", "account_set_print_image", "account_update_approval_settings", "account_decide_approval", "account_submit_approval", "account_update_dimensions", "account_set_document_dimensions", "account_create_goods_receipt", "account_issue_goods_receipt", "account_goods_receipt_to_purchase", "account_update_gr_settings", "account_void_goods_receipt",
     ],
     systems: ["ACCOUNT"],
   },

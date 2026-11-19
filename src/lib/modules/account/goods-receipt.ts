@@ -97,7 +97,7 @@ export async function createGoodsReceiptFromPo(
     const qty = take.get(l.poLineId)!;
     const pl = poLine.get(l.poLineId)!;
     const amount = lineAmount({ description: l.description, qty, unitPrice: l.netUnit });
-    return { tenantId: ctx.tenantId, systemId: ctx.systemId, sortOrder: i, description: l.description, qty, unitName: l.unitName, unitPrice: l.netUnit, discount: 0, vatRateBp: pl.vatRateBp, amount, productId: pl.productId, accountId: null, sourceLineId: l.poLineId };
+    return { tenantId: ctx.tenantId, systemId: ctx.systemId, sortOrder: i, description: l.description, qty, unitName: l.unitName, unitPrice: l.netUnit, discount: 0, vatRateBp: 0, amount, productId: pl.productId, accountId: null, sourceLineId: l.poLineId }; // มูลค่าสุทธิก่อน VAT · GR ไม่มีภาษี
   });
   const total = rows.reduce((a, r) => a + r.amount, 0);
   const id = await runAccountTx(async (tx) => {

@@ -946,7 +946,7 @@ function EditorBody(props: DocEditorV2Props) {
           )}
 
           <Field label="สกุลเงิน">
-            <input className="input" value="THB (คงที่)" readOnly data-testid="fld-currency" />
+            <input className="input" value={props.currencyLabel ?? "THB (คงที่)"} readOnly data-testid="fld-currency" />
           </Field>
 
           <Field label="พนักงานขาย / สาขา">
@@ -1260,7 +1260,7 @@ function EditorBody(props: DocEditorV2Props) {
             />
           </Field>
           <Field label="สกุลเงิน">
-            <input className="input" value="THB (คงที่)" readOnly />
+            <input className="input" value={props.currencyLabel ?? "THB (คงที่)"} readOnly />
           </Field>
           <Field label="พนักงานขาย / สาขา">
             <span className="flex items-center gap-2">
@@ -1433,6 +1433,7 @@ function EditorBody(props: DocEditorV2Props) {
       {/* E — สรุปยอด */}
       <SectionCard title="สรุปยอด" complete={totals.grandTotal > 0 && !capExceeded} testId="sec-totals">
         <DocTotals
+          currency={props.currencyCode ?? null}
           totals={totals}
           vatRateBp={props.vatRateBp}
           vatRegistered={props.vatRegistered}
@@ -1596,6 +1597,7 @@ function EditorBody(props: DocEditorV2Props) {
             data-testid="totals-m-panel"
           >
             <DocTotals
+              currency={props.currencyCode ?? null}
               totals={totals}
               vatRateBp={props.vatRateBp}
               vatRegistered={props.vatRegistered}

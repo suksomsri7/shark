@@ -345,6 +345,8 @@ export async function DocEditorPage({
         </div>
       )}
       <DocEditorV2
+        currencyLabel={fxEdit && doc ? `${doc.currency} · 1 ${doc.currency} = ${doc.fxRate?.toString()} บาท (ตั้งที่หน้าเอกสาร)` : null}
+        currencyCode={fxEdit && doc ? doc.currency : null}
         systemId={systemId}
         docType={docType}
         docLabel={def.label}

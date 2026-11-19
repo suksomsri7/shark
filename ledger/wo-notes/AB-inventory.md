@@ -129,6 +129,14 @@
 | เชื่อมจุดขาย › ทิป (`account.pos.tipTreatment` · เลน 1 T4.7) | รายได้/รับแทนพนักงาน/พนักงานรับตรง | ใหม่ | works — GL ของบิล POS ตามค่าที่เลือก | qc-acc-v2-pos-link · qc-account-api-t4b |
 | สินค้าคงเหลือ › ถือเป็นการขาย (`account.stock.deemedSale` · เลน 1 T5.9) | แสดงยอด+เตือน / ปิด | ใหม่ | works — ปิด = ไม่แสดงยอด (ยังเตือน) | qc-acc-v2-goods · qc-acc-v2-stock-deposits |
 | ข้อมูลกิจการ › สาขา · วิธียื่น ภ.พ.30 (`account.entity.branches` · `account.entity.vatFilingMode` · เลน 1 T5.11) | ตารางสาขา · แยก/รวม | ใหม่ | works — สาขาของเอกสาร/รายงานภาษีแยกสาขา · ยื่นรวมต้องยืนยัน | qc-acc-v2-branches · qc-account-api-t5b |
+| สกุลเงิน แม่แบบ อนุมัติ › สกุลเงินต่างประเทศ (`account.fx.rateSource` · `account.fx.bankName` · เลน 2 T6.5) | อัตราอ้างอิง ธปท. / อัตราซื้อธนาคาร + ชื่อธนาคาร | ใหม่ | works — เอกสารใหม่ใช้แหล่งตามค่าตั้ง · แหล่งต่างจากค่าตั้ง = FX_RATE_SOURCE_INCONSISTENT ต้องยืนยัน | qc-acc-v2-fx F4.1 F4.2 F13.1 · REST T65-R1 T65-W2 |
+| ภาษี › ตารางค่ากฎหมาย แถว `FX_RATE_SOURCE_BANK_BUY` `FX_RATE_SOURCE_BOT_REF` `FX_RATE_DATE_TOLERANCE_DAYS` (เลน 2 T6.5) | 1/0 · วัน | ใหม่ | works — แถวร้าน 0 = FX_RATE_SOURCE_NOT_ACCEPTED · ทับ 5 วัน = ไม่เตือนวันที่ของอัตรา | qc-acc-v2-fx F5.2 F15.1 F14.1 |
+| สกุลเงิน แม่แบบ อนุมัติ › แม่แบบใบพิมพ์ (`docSettings.print.template/language/byType/signerName/signerTitle` · เลน 2 T6.6) | 4 แม่แบบ · TH/EN · ต่อชนิด · ผู้ลงนาม | ใหม่ (template/language เดิม) | works — ลำดับ เอกสาร > ชนิด > สมุด · ผู้ลงนามพิมพ์ใต้ลายเซ็น (ตรึงตอนออก) | qc-acc-v2-templates M4.1 M4.2 M4.4 M2.4 M5.2 · REST T66-W1 |
+| สกุลเงิน แม่แบบ อนุมัติ › ตราประทับ/ลายเซ็น (อัปโหลด · เลน 2 T6.6) | PNG/JPEG ≤ 1 MB · ลบรูป | fixed (เดิมวาง URL) | works — ใบที่ออกแล้วใช้รูปที่ตรึงตอนออก | qc-acc-v2-templates M1.1 M3.1 · REST T66-W3 |
+| หน้าเอกสาร › รูปแบบใบพิมพ์ของเอกสารนี้ (`AccountDocument.printTemplate/printLanguage` · เลน 2 T6.6) | แม่แบบ · ภาษา · ดูตัวอย่าง | ใหม่ | works | qc-acc-v2-templates M4.2 · REST T66-W2 |
+| สกุลเงิน แม่แบบ อนุมัติ › สายอนุมัติ (`account.approval.enabled` · `account.approval.rules` · เลน 2 T6.7) | เปิด/ปิด · กฎ ชนิด × ยอดตั้งแต่ × ขั้น | ใหม่ (ค่าเริ่มปิด) | works — ปิด = ไม่มีผล · เปิด = ออกเอกสาร/อนุมัติ PO ต้องครบขั้น | qc-acc-v2-approval-dims A0.1 A2.* A4.* A5.1 · REST T67-W1 |
+| สกุลเงิน แม่แบบ อนุมัติ › โครงการ/ศูนย์ต้นทุน (`account.dimensions.projects` · `account.dimensions.costCentres` · เลน 2 T6.7) | รหัส · ชื่อ · ปิดใช้ | ใหม่ | works — มิติไปถึงบรรทัดสมุดรายวัน · งบแยกมิติ · รหัสปิดใช้ = ปฏิเสธ | qc-acc-v2-approval-dims D1.1 D2.* D4.* · REST T67-W4 T67-W5 T67-R5 |
+| สกุลเงิน แม่แบบ อนุมัติ › การรับสินค้า (`account.gr.overReceiptTolerancePct` · `account.gr.priceTolerancePct` · เลน 2 T6.11) | 0–100 % | ใหม่ | works — ค่าเผื่อ 20% = รับเกินถึงเพดานไม่เตือน · ราคา 10% = ไม่เตือนราคาต่าง 5% | qc-acc-v2-goods-receipt G2.3 G4.4 · REST T611-W5 |
 
 ## 7. ป้าย "เร็ว ๆ นี้"/อีโมจิอื่นที่เจอระหว่างเดิน
 | จอ | รายการ | ผล |
