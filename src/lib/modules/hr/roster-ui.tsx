@@ -624,7 +624,7 @@ export function RosterBoard({ board, systemId, basePath, labor }: Props) { // HR
   const demandPanel = labor ? ( // HR H4.2 ◂
     <section data-testid="hr-roster-demand-panel" className="card flex flex-col !p-5">
       <h2 className="text-[15px] font-bold">{tl("panelTitle")}</h2>
-      <p className="mt-1 text-[12.5px] text-[color:var(--color-muted)]">{tl("panelSub", { day: labor.dayLabel })}</p>
+      <p className="mt-1 text-[12.5px] text-[color:var(--color-muted)]">{tl("panelSub", { day: /^\d{4}-\d{2}-\d{2}$/.test(labor.dayLabel) ? dayLabel(labor.dayLabel, names) : labor.dayLabel })}</p>{/* HR VIS-5e · C ▸ L10: หน้าอังกฤษได้วันแบบ ISO มา → แปลงเป็นป้ายวันตามภาษา (ไม่มี ISO บนจอ) ◂ */}
       {!ld?.demand ? (
         <p className="mt-3 text-sm text-[color:var(--color-muted)]">{tl("setSplh")}</p>
       ) : (
@@ -681,10 +681,10 @@ export function RosterBoard({ board, systemId, basePath, labor }: Props) { // HR
 
   // ── ตารางสัปดาห์ (≥ 768px) ──
   // r3 V1: ชื่อ + ชม./สัปดาห์ กว้างคงที่ · 7 วันยืดตามกล่อง (≥64px) ⇒ 1440 พอดีกล่อง · แคบกว่า 668px เลื่อนแนวนอนในการ์ด (คอลัมน์ชื่อตรึง)
-  const gridCols = { gridTemplateColumns: "160px repeat(7, minmax(64px, 1fr)) 76px" }; // HR VIS-5e · C ▸ O2: ชื่อ/ตำแหน่งกว้างขึ้น + ตัดได้ 2 บรรทัด ◂
+  const gridCols = { gridTemplateColumns: "148px repeat(7, minmax(64px, 1fr)) 76px" }; // HR VIS-5e · C ▸ O2: ชื่อ/ตำแหน่งกว้างขึ้น + ตัดได้ 2 บรรทัด ◂
   const grid = (
     <div className="overflow-x-auto rounded-[18px] border border-[color:var(--color-line)] bg-[color:var(--color-surface)]">
-      <div data-testid="hr-roster-grid" role="grid" aria-label={t("gridLabel")} aria-rowcount={b.rows.length + 1} aria-colcount={9} className="min-w-[692px]">{/* HR VIS-5e · C ◂ */}
+      <div data-testid="hr-roster-grid" role="grid" aria-label={t("gridLabel")} aria-rowcount={b.rows.length + 1} aria-colcount={9} className="min-w-[680px]">{/* HR VIS-5e · C ▸ O2: 1024 ยังพอดีกล่อง (686) ◂ */}
         <div role="row" className="grid border-b border-[color:var(--color-line)] bg-[color:var(--color-surface-2)] text-[13px] font-bold text-[color:var(--color-muted)]" style={gridCols}>
           <div role="columnheader" className="sticky left-0 z-30 bg-[color:var(--color-surface-2)] px-3 py-3">
             {t("colEmployee")}

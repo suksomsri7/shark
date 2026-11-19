@@ -175,7 +175,7 @@ export async function AttendanceDayView({
                 </option>
               ))}
             </select>
-            <button type="submit" className={ghost}>
+            <button type="submit" className={`${ghost} min-w-[44px]`}>{/* HR VIS-5e · C ▸ B7: กว้าง ≥ 44 px (ปุ่ม "ดู" 43 px) ◂ */}
               {t("show")}
             </button>
           </form>
@@ -389,7 +389,7 @@ export async function AttendanceMonthView({
                 </option>
               ))}
             </select>
-            <button type="submit" className={ghost}>
+            <button type="submit" className={`${ghost} min-w-[44px]`}>{/* HR VIS-5e · C ▸ B7: กว้าง ≥ 44 px (ปุ่ม "ดู" 43 px) ◂ */}
               {t("show")}
             </button>
           </form>
