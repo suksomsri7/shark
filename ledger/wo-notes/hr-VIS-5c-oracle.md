@@ -398,3 +398,25 @@ Logs: `/tmp/claude-0/-root/59156a1f-9c0e-594d-9643-d1896f46b191/scratchpad/r2/`.
 | walk-hr `--dry` | — | exit 0 · 63 states · 963 shots · every r2 selector parsed by Chromium · no matrix error |
 Why each new check is red now (right reason): W1 — the 5 R1 strings + «PIN ลงเวลา», «ตั้ง/เปลี่ยน PIN», «บันทึกข้อมูล», «ทุกแผนก», tiles, «ผ่านทดลองงาน», «รายการรับพนักงานใหม่» · D1 — แก้ไข in the panel header, strip «ทดลองงาน · N วัน» without «ครบ … (อีก N วัน)», no `hr-people-prob-stats` (premise loadAttendanceMonth(owner) holds; footer link control green) · D2 — banner before the tabs, no stats, แก้ไข in the header card (O, M) · D3 — f02 row has no contract chip · D4 — no tail sentence, dept before branch, visible ค้นหา, no pay-type line, no `hr-people-summary` (privacy control «no รายเดือน for M/MU1/LR» green) · D5 — 57 Thai tokens in the en form (control green).
 Not executed: every walker r2 assertion and every new walk state (needs a build + server + `seed-hr-walk` up — CONTROLLER-RUN); the seed steps `user.leave-read` / `leave.today.ton` and their `--down` removal are written but not run. Two accidental bare `tsx scripts/seed-hr-walk.mts` invocations (no wrapper, no args) stopped at the "no seed-hr-qc expected file" check (exit 3) before any write — no manifest was created.
+
+## P5 re-gold 19 Nov (oracle writer · ORACLE-EDIT controller-approved with conditions)
+Golden file: `scripts/qc-hr-priv-3-lib.mts` `GOLD.pages["register.*"]` (P5 cell = `names|sha16(sorted union test ids joined by ",")|count`, union over every offered register view `?`, `?tab=full|part|prob|ended`, `?ended=1`).
+Measured on a62a61c5d (lane DB, `QC_FORCE=1 QC_PRIV3_P5_IDS=1`). Proof method: current id set minus the two VIS-5c r2 families (`hr-people-sched-toggle-*`, `hr-people-summary`, both introduced by 56244ae37, absent at 7d532038e) → sha16 + count must equal the old golden exactly (same hash ⇒ nothing else added, nothing removed).
+
+| viewer | names (old = now) | ids added | ids removed | current set − new families | old golden | proof | new golden |
+|---|---|---|---|---|---|---|---|
+| O  | e1…e7 = e1…e7 | sched-toggle-*, summary | none | `2f2e32cf8371f0af|64` | `2f2e32cf8371f0af|64` | MATCH | `e1e2e3e4e5e6e7|8edf048e0518602a|66` |
+| M  | e1…e7 = e1…e7 | sched-toggle-*, summary | none | `2f2e32cf8371f0af|64` | `2f2e32cf8371f0af|64` | MATCH | `e1e2e3e4e5e6e7|8edf048e0518602a|66` |
+| MB | e1e2e4e5e7 = same | sched-toggle-*, summary | none | `5fc829f9882bffca|57` | `5fc829f9882bffca|57` | MATCH | `e1e2e4e5e7|1e6adc85a1ceb653|59` |
+| P  | e1…e7 = e1…e7 | summary | none | `64d8b00155aa0ea5|20` | `64d8b00155aa0ea5|20` | MATCH | `e1e2e3e4e5e6e7|8ee89c0fc5b420dd|21` |
+| PB | e1e2e4e5e7 = same | summary | none | `bf4b9e62656eaeb9|13` | `bf4b9e62656eaeb9|13` | MATCH | `e1e2e4e5e7|fc9d7e01c1776057|14` |
+| SD | e1…e7 = e1…e7 | summary | none | `64d8b00155aa0ea5|20` | `64d8b00155aa0ea5|20` | MATCH | `e1e2e3e4e5e6e7|8ee89c0fc5b420dd|21` |
+
+Payroll-gated split holds: sched-toggle only for O/M/MB (not P/PB/SD). No other P5 edit (collection code unchanged).
+Runs after the re-gold (forced ×2): `===== qc-hr-priv-3 ===== passed 27/28 (QC_FORCE)` both · off-base only S4 (lane scope, expected) · Z1 residue none.
+
+### qc-pos-p6.2 13/16 — red on base too (not VIS-5c)
+Ran in `/root/projects/shark-hr-c` (594b109a4 = base + VIS-5a/5b, no VIS-5c commit; qc4 wrapper, read-only): 13/16, failed H1 M1 Z1 — output identical to this lane except tip/ORACLE-EDIT count (724 vs 725).
+- H1: HANDOVER-2026-10-POS.md §3 ORACLE-EDIT count stale vs whole-tree count (diff 270 base / 271 lane > 20) — grows with every RUN's oracle edits; POS doc, out of scope.
+- M1: `pos-authz-matrix-gen --check` mismatch — same on base; VIS-5c touches no POS page/authz file.
+- Z1: 44 files outside POS lane scope since 940e3aca (package.json, HR migrations, …) — identical 44-file list on base and lane; HR RUN history, out of scope.
