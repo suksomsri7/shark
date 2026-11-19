@@ -825,7 +825,7 @@ function EditorBody(props: DocEditorV2Props) {
             data-testid="header-more"
           >
             <span aria-hidden>▾</span>
-            เพิ่มเติม: อ้างอิง · สกุลเงิน · ใบกำกับ · พนักงานขาย
+            เพิ่มเติม: อ้างอิง · สกุลเงิน · ใบกำกับ · พนักงานขาย{props.branches?.length ? " · สาขา" : ""}
           </button>
         </div>
 
