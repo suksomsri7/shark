@@ -8,6 +8,7 @@ import { getReportSettings, loadRegisterFields, type ReportDto, type ReportViewe
 import { canManageHrSettings } from "./settings";
 import { dayLabel, periodLabel } from "./period-label"; // HR VIS-5a ▸ F9 ◂
 import { saveRegisterFieldsAction, saveReportSettingsAction } from "./reports-actions";
+import { HrDateField, HrMonthField } from "./date-fields"; // HR VIS-5e · B ◂ D11 (the year field stays a number field — R-B5)
 
 const card = "flex flex-col gap-3 rounded-2xl border border-[color:var(--color-line)] bg-[color:var(--color-surface)] p-4";
 const muted = "text-sm text-[color:var(--color-muted)]";
@@ -58,7 +59,9 @@ export async function HrReportsSection(p: ReportPageProps) {
   // HR VIS-5a ▸ 13b (screen only — DTO/CSV unchanged, reports-rules frozen): run status in words (hr.run2.st_*) · engine column not shown · net column pinned right ◂
   const tRun = await getTranslations("hr.run2");
   const RUN_ST = ["DRAFT", "APPROVED", "PAID", "REVERSED"];
-  const shown = (key: string, v: string) => (cls.get(key) === "$" ? bahtShown(v) : p.report === "payroll-month" && key === "status" && RUN_ST.includes(v) ? tRun(`st_${v}`) : v); // HR VIS-5a ◂
+  // HR VIS-5e · B ◂ D9: ISO days/periods in cells as labels · D10: minute columns (key …Min) as «56 ชม. 14 นาที» — screen only, the DTO/CSV stay as they are
+  const asText = (key: string, v: string) => (/^\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(v) ? dayLabel(v, locale) : /^\d{4}-(0[1-9]|1[0-2])$/.test(v) ? periodLabel(v, locale) : /Min$/.test(key) && /^\d+$/.test(v) && Number(v) >= 60 ? t("hm", { h: Math.floor(Number(v) / 60), m: Number(v) % 60 }) : v); // HR VIS-5e · B ◂
+  const shown = (key: string, v: string) => (cls.get(key) === "$" ? bahtShown(v) : p.report === "payroll-month" && key === "status" && RUN_ST.includes(v) ? tRun(`st_${v}`) : asText(key, v)); // HR VIS-5a ◂ // HR VIS-5e · B ◂
   const cols = dto ? dto.columns.filter((c) => !(p.report === "payroll-month" && c.key === "engine")) : []; // HR VIS-5a ◂
   const pin = (key: string) => (key === "net" ? "sticky right-0 bg-[color:var(--color-surface)]" : ""); // HR VIS-5a ◂
   return (
@@ -68,7 +71,7 @@ export async function HrReportsSection(p: ReportPageProps) {
           {p.flash}
         </p>
       )}
-      <nav data-testid="hr-report-picker" aria-label={t("picker")} className="flex gap-2 overflow-x-auto pb-1">
+      <nav data-testid="hr-report-picker" aria-label={t("picker")} data-scroll="x" className="flex gap-2 overflow-x-auto pb-1 md:flex-wrap md:overflow-visible">{/* HR VIS-5e · B ◂ Y2: chips wrap ≥ md · scroll (declared) below */}
         {p.allowed.map((r) => (
           <a key={r} href={`${base}?${q({ report: r, unit: p.unitId })}`} data-testid={`hr-report-pick-${r}`} className={`${chip} ${r === p.report ? chipOn : ""}`} aria-current={r === p.report ? "page" : undefined}>
             {tx[`title.${r}` as keyof typeof tx]}
@@ -81,11 +84,11 @@ export async function HrReportsSection(p: ReportPageProps) {
         <label className={label}>
           <span className={muted}>{t("period")}</span>
           {def.period === "month" ? (
-            <input type="month" name="period" defaultValue={p.period} data-testid="hr-report-period" className={input} required />
+            <HrMonthField /* HR VIS-5e · B ◂ D11 */ name="period" defaultValue={p.period} testId="hr-report-period" label={t("period")} required />
           ) : def.period === "year" ? (
             <input type="number" name="period" min={2000} max={2600} defaultValue={p.period} data-testid="hr-report-period" className={input} required />
           ) : (
-            <input type="date" name="period" defaultValue={p.period} data-testid="hr-report-period" className={input} required />
+            <HrDateField /* HR VIS-5e · B ◂ D11 */ name="period" defaultValue={p.period} testId="hr-report-period" label={t("period")} required />
           )}
         </label>
         <label className={label}>

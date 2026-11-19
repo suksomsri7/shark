@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import { useTranslations } from "next-intl"; // HR VIS-5e · B ◂ L7
 import { SubmitButton } from "@/components/ui/SubmitButton";
 import { cancelAdjustmentAction, decideAdjustmentAction } from "./payroll-actions";
 
@@ -15,6 +16,7 @@ export default function PayAdjustRowActions({ systemId, id, pending, canDelete =
     (_prev, formData) => (formData.get("op") === "delete" ? cancelAdjustmentAction(formData) : decideAdjustmentAction(formData)),
     null,
   );
+  const t = useTranslations("hr.payadj"); // HR VIS-5e · B ◂
   const hidden = (
     <>
       <input type="hidden" name="systemId" value={systemId} />
@@ -28,26 +30,26 @@ export default function PayAdjustRowActions({ systemId, id, pending, canDelete =
           <form action={run}>
             {hidden}
             <input type="hidden" name="status" value="APPROVED" />
-            <SubmitButton variant="primary">อนุมัติ</SubmitButton>
+            <SubmitButton variant="primary" className="min-h-[44px]">{t("approve")}</SubmitButton>{/* HR VIS-5e · B ◂ B7 */}
           </form>
           <form action={run}>
             {hidden}
             <input type="hidden" name="status" value="REJECTED" />
-            <SubmitButton variant="ghost">ไม่อนุมัติ</SubmitButton>
+            <SubmitButton variant="ghost" className="min-h-[44px]">{t("reject")}</SubmitButton>{/* HR VIS-5e · B ◂ */}
           </form>
         </>
       ) : canDelete ? (
         <form action={run}>
           {hidden}
           <input type="hidden" name="op" value="delete" />
-          <button className="text-xs text-[color:var(--color-danger)] underline">ลบ</button>
+          <button className="min-h-[44px] px-2 text-xs text-[color:var(--color-danger)] underline">{t("delete")}</button>{/* HR VIS-5e · B ◂ B7 */}
         </form>
       ) : (
-        <span className="text-xs text-[color:var(--color-muted)]">ถอนที่ CRM</span>
+        <span className="text-xs text-[color:var(--color-muted)]">{t("crmWithdraw")}{/* HR VIS-5e · B ◂ */}</span>
       )}
       {state && !state.ok && (
         <span role="alert" className="max-w-[14rem] text-xs text-[color:var(--color-danger)]">
-          ไม่สำเร็จ: {state.reason}
+          {t("failed", { reason: state.reason ?? "" })}{/* HR VIS-5e · B ◂ */}
         </span>
       )}
     </>

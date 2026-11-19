@@ -3,12 +3,13 @@
 //   server component ล้วน (ไม่มี "use client") · เงินเฉพาะ OWNER/hr.payroll.read และตัวพนักงานเอง (Q9) · ข้อความจาก src/messages hr.attpay ·
 //   ผลการกดอ่านจาก ?ap= / ?msg= ผ่านรายการคงที่ (allowlist) ◂
 import Link from "next/link";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server"; // HR VIS-5e · B ◂ D7 · L10: period/day labels by locale
+import { dayLabel, periodLabel } from "./period-label"; // HR VIS-5e · B ◂
 import { requireTenant } from "@/lib/core/context";
 import { hrViewerOf } from "./privacy";
 import { canReadWorkEntries, canBuildWorkEntries } from "./work-entries";
 import { attendanceDeductionLines, attendanceDeductionPreview, canSyncAttendancePay, getAttendancePayPolicy, myAttendanceDeductions } from "./attendance-pay";
-import { ATT_FREE_MAX, ATT_STEP_OPTIONS, ATT_TEXT, thaiPeriodLabel } from "./attendance-pay-rules";
+import { ATT_FREE_MAX, ATT_STEP_OPTIONS, ATT_TEXT } from "./attendance-pay-rules"; // HR VIS-5e · B ◂ thaiPeriodLabel → periodLabel(key, locale)
 
 const btn = "btn btn-primary min-h-[44px] text-sm";
 const card = "flex flex-col gap-3 rounded-2xl border border-[color:var(--color-line)] bg-[color:var(--color-surface)] p-4";
@@ -98,6 +99,7 @@ export async function AttendancePayPanel({ systemId, employeeId, periodKey, code
   const p = await attendanceDeductionPreview(ctx, viewer, { periodKey, employeeIds: [employeeId] }); // fix r1 (N4): คิดเฉพาะคนที่ดู
   if (!p.ok) return null;
   const t = await getTranslations("hr.attpay");
+  const locale = await getLocale(); // HR VIS-5e · B ◂
   const row = p.rows.find((r) => r.employeeId === employeeId);
   const money = canBuildWorkEntries(viewer);
   const sync = canSyncAttendancePay(viewer) && !!onSync && p.enabled;
@@ -109,7 +111,7 @@ export async function AttendancePayPanel({ systemId, employeeId, periodKey, code
         <h2 id="hr-attpay-title" className="text-lg font-semibold">
           {t("panelTitle")}
         </h2>
-        <span className={muted}>{thaiPeriodLabel(periodKey)}</span>
+        <span className={muted}>{periodLabel(periodKey, locale)}</span>{/* HR VIS-5e · B ◂ L10 */}
         {sync && (
           <form action={onSync!} className="ml-auto">
             <input type="hidden" name="systemId" value={systemId} />
@@ -153,7 +155,7 @@ export async function AttendancePayPanel({ systemId, employeeId, periodKey, code
                 <ul className="flex flex-col">
                   {l.lines.map((x) => (
                     <li key={x.workDayId + x.day} className="flex gap-3 tabular-nums">
-                      <span className="w-24">{x.day}</span>
+                      <span className="w-24">{dayLabel(x.day, locale)}</span>{/* HR VIS-5e · B ◂ D7 */}
                       <span>{t("minutes", { n: x.minutes })}</span>
                       <span>฿{baht(x.amountSatang)}</span>
                     </li>
@@ -179,6 +181,7 @@ export async function AttendancePayMine({ systemId, periodKey }: { systemId: str
   const r = await myAttendanceDeductions({ tenantId: auth.active.tenantId, systemId }, { userId: auth.user.id }, { periodKey });
   if (!r.ok || r.items.length === 0) return null;
   const t = await getTranslations("hr.attpay");
+  const locale = await getLocale(); // HR VIS-5e · B ◂
   return (
     <section className={card} data-testid="hr-attpay-mine" aria-labelledby="hr-attpay-mine-title">
       <h2 id="hr-attpay-mine-title" className="text-lg font-semibold">
@@ -192,13 +195,13 @@ export async function AttendancePayMine({ systemId, periodKey }: { systemId: str
               <span>{i.kind === "ALLOWANCE" ? t("refundLabel") : t(i.rule === "ABSENT_RULE" ? "ruleAbsent" : "ruleLate")}</span>
               <span>{t("minutes", { n: i.minutes })}</span>
               <span>฿{baht(i.amountSatang)}</span>
-              <span className={muted}>{t("payPeriod", { p: thaiPeriodLabel(i.periodKey) })}</span>
+              <span className={muted}>{t("payPeriod", { p: periodLabel(i.periodKey, locale) })}</span>{/* HR VIS-5e · B ◂ L10 */}
             </div>
             {i.lines.length > 0 && (
               <ul className={muted}>
                 {i.lines.map((l) => (
                   <li key={l.day} className="tabular-nums">
-                    {l.day} · {t("minutes", { n: l.minutes })} · ฿{baht(l.amountSatang)}
+                    {dayLabel(l.day, locale)} · {t("minutes", { n: l.minutes })} · ฿{baht(l.amountSatang)}{/* HR VIS-5e · B ◂ D7 */}
                   </li>
                 ))}
               </ul>

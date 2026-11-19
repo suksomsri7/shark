@@ -24,6 +24,9 @@ import {
   type FilingRequest,
 } from "./service";
 import { roNoteCls, SetReadOnly } from "../settings-ui"; // HR VIS-5d ▸ read-only values + reason (§7.3) ◂
+import { HrMonthField, HrYearField } from "../date-fields"; // HR VIS-5e · B ◂ D11 · OQ2: month / tax-year fields (B.E. shown on th, C.E. submitted)
+import { yearFieldText } from "../date-fields-rules"; // HR VIS-5e · B ◂
+import { dayLabel, periodLabel } from "../period-label"; // HR VIS-5e · B ◂ D5
 
 const btn = "btn btn-primary min-h-[44px] text-sm";
 const ghost = "btn btn-ghost min-h-[44px] text-sm";
@@ -93,6 +96,8 @@ export async function FilingSection({ systemId, sp }: { systemId: string; sp: Fi
   const t = await getTranslations("hr.filing");
   const lang = langOf(await getLocale());
   const tx = filingTextFor(lang);
+  const per = (p: string) => (/^\d{4}$/.test(p) ? yearFieldText(p, lang) : periodLabel(p, lang)); // HR VIS-5e · B ◂ D5: «พ.ย. 2569» / «Nov 2026» · a PND1A year in B.E. on th
+  const whenOf = (iso: string) => { const k = bkkTime(iso); return `${dayLabel(k.slice(0, 10), lang)} ${k.slice(11)}`; }; // HR VIS-5e · B ◂ D5: file times
   const owner = auth.active.role === "OWNER";
   const thisYear = Number(new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 4));
   const kind = sp.fk === "PND1A" || sp.fk === "SSO110" ? sp.fk : "PND1";
@@ -160,7 +165,7 @@ export async function FilingSection({ systemId, sp }: { systemId: string; sp: Fi
         {runItems.length === 0 ? <span className={muted}>{t("noRuns")}</span> : null}
         {runItems.map((r) => (
           <Link key={r.id} href={`${base}?fk=SSO110&frun=${encodeURIComponent(r.id)}#hr-filing`} className={frun === r.id ? btn : ghost} data-testid={`hr-filing-sso-${r.id}`}>
-            {r.periodKey}
+            {periodLabel(r.periodKey, lang)}{/* HR VIS-5e · B ◂ D5 */}
           </Link>
         ))}
       </div>
@@ -168,8 +173,8 @@ export async function FilingSection({ systemId, sp }: { systemId: string; sp: Fi
         <form method="get" action={`${base}#hr-filing`} className="flex flex-wrap items-end gap-2">
           <input type="hidden" name="fk" value={kind} />
           <label className={label}>
-            {kind === "PND1" ? t("month") : t("year")}
-            <input name="fp" defaultValue={fp} placeholder={kind === "PND1" ? "2026-11" : "2026"} pattern={kind === "PND1" ? "\\d{4}-\\d{2}" : "\\d{4}"} className={input} data-testid="hr-filing-period" />
+            {kind === "PND1" ? t("periodMonth") : t("periodYear")}{/* HR VIS-5e · B ◂ OQ2: month field / B.E. year field, the URL keeps YYYY-MM / C.E. */}
+            {kind === "PND1" ? <HrMonthField name="fp" defaultValue={fp} label={t("periodMonth")} testId="hr-filing-period" /> : <HrYearField name="fp" defaultValue={fp} label={t("periodYear")} testId="hr-filing-period" />}
           </label>
           <button type="submit" className={ghost} data-testid="hr-filing-show">
             {t("show")}
@@ -194,7 +199,7 @@ export async function FilingSection({ systemId, sp }: { systemId: string; sp: Fi
       {preview && preview.ok ? (
         <div className="flex flex-col gap-3">
           <div className={box} data-testid="hr-filing-tile">
-            <span className="text-sm font-semibold">{t("tile", { kind: t(`kind_${preview.kind}`), period: preview.period })}</span>
+            <span className="text-sm font-semibold">{t("tile", { kind: t(`kind_${preview.kind}`), period: per(preview.period) })}{/* HR VIS-5e · B ◂ D5 */}</span>
             <span className="text-sm">{t("tileLine", { n: preview.lineCount, amount: baht(preview.totalSatang), tax: baht(preview.taxSatang) })}</span>
             <span className={muted}>{preview.kind === "SSO110" ? t("tileSsoNote") : t("tileTaxNote")}</span>
           </div>
@@ -284,10 +289,10 @@ export async function FilingSection({ systemId, sp }: { systemId: string; sp: Fi
           return (
             <li key={f.id} className={`${box} ${f.id === justMade ? "border-[color:var(--color-primary)]" : ""}`}>
               <span className="text-sm">
-                {t(`kind_${f.kind}`)} · {f.period} · {t("fileLine", { n: f.lineCount, amount: baht(f.totalSatang), excluded: f.excludedCount })}
+                {t(`kind_${f.kind}`)} · {per(f.period)} · {/* HR VIS-5e · B ◂ D5 */}{t("fileLine", { n: f.lineCount, amount: baht(f.totalSatang), excluded: f.excludedCount })}
               </span>
               <span className={muted}>
-                {t("fileMeta", { when: bkkTime(f.createdAt), by: f.createdByName ?? "-", downloads: f.downloads })} · {live ? t("expires", { when: bkkTime(f.expiresAt) }) : t("expired")}
+                {t("fileMeta", { when: whenOf(f.createdAt), by: f.createdByName ?? "-", downloads: f.downloads })} · {live ? t("expires", { when: whenOf(f.expiresAt) }) : t("expired")}{/* HR VIS-5e · B ◂ D5 */}
               </span>
               {live ? (
                 <a href={`${base}/filing/${encodeURIComponent(f.id)}`} download className={f.id === justMade ? btn : ghost} data-testid={`hr-filing-dl-${f.id}`}>
@@ -306,8 +311,8 @@ export async function FilingSection({ systemId, sp }: { systemId: string; sp: Fi
       </p>
       <form method="get" action={`${base}#hr-filing`} className="flex flex-wrap items-end gap-2">
         <label className={label}>
-          {t("taxYear")}
-          <input name="ty" defaultValue={String(ty)} pattern="\d{4}" className={input} data-testid="hr-taxcert-year" />
+          {t("taxYearBE")}{/* HR VIS-5e · B ◂ OQ2: B.E. on th · the form still sends ty in C.E. */}
+          <HrYearField name="ty" defaultValue={String(ty)} label={t("taxYearBE")} testId="hr-taxcert-year" />
         </label>
         <button type="submit" className={ghost} data-testid="hr-taxcert-show">
           {t("show")}
@@ -316,7 +321,7 @@ export async function FilingSection({ systemId, sp }: { systemId: string; sp: Fi
       <form action={issueTaxCertsBulkAction}>
         {hidden}
         <button type="submit" className={btn} data-testid="hr-taxcert-bulk">
-          {t("bulk", { year: ty + 543 })}
+          {t("bulk", { year: yearFieldText(String(ty), lang) })}{/* HR VIS-5e · B ◂ OQ2: th B.E. · en C.E. */}
         </button>
       </form>
       <ul className="flex flex-col gap-2" data-testid="hr-taxcert-list">
@@ -518,7 +523,8 @@ export async function MyTaxCertCard() {
   const r = await listMyTaxCertificates(selfActorOf(auth));
   if (!r.ok) return null;
   const t = await getTranslations("hr.filing");
-  const tx = filingTextFor(langOf(await getLocale()));
+  const myLang = langOf(await getLocale()); // HR VIS-5e · B ◂
+  const tx = filingTextFor(myLang);
   return (
     <section className={card} data-testid="hr-mytaxcert" aria-labelledby="hr-mytaxcert-title">
       <h2 id="hr-mytaxcert-title" className="text-lg font-semibold">
@@ -529,7 +535,7 @@ export async function MyTaxCertCard() {
         {r.items.map((c) => (
           <li key={c.id} className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-sm">
-              {t("myCertLine", { year: c.taxYear + 543, docNo: c.docNo })} · {t(`certKind_${c.kind}`)}
+              {t("myCertLine", { year: yearFieldText(String(c.taxYear), myLang), docNo: c.docNo })} · {t(`certKind_${c.kind}`)}{/* HR VIS-5e · B ◂ th B.E. · en C.E. */}
             </span>
             <a href={`/app/me/hr/tax-cert/${encodeURIComponent(c.id)}`} download className={ghost} data-testid={`hr-mytaxcert-dl-${c.id}`}>
               {t("downloadPdf")}

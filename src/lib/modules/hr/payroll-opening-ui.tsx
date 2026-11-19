@@ -2,7 +2,9 @@
 //   แสดงเฉพาะผู้ผ่านด่านแบบยื่น (listOpeningYtd ตัดสิน — อื่น ๆ ไม่แสดงอะไรเลย) · ข้อมูลที่ถึงเบราว์เซอร์มาจาก DTO ของ service เท่านั้น ·
 //   ฟอร์มเดียว: บันทึกทีละคน · "ไม่มีรายได้ก่อนใช้ระบบ" (ศูนย์) · "บันทึกทั้งหมด" (ทั้งหมดหรือไม่มีเลย) · แถวที่ออก 50 ทวิ แล้วอ่านอย่างเดียว ·
 //   ผลการกดอ่านจาก ?ymsg= ผ่านรายการคงที่ (allowlist) · ปีภาษีจาก ?yty= ◂
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server"; // HR VIS-5e · B ◂ D6: as-of day by locale
+import { HrDateField } from "./date-fields"; // HR VIS-5e · B ◂ D11
+import { dayLabel } from "./period-label"; // HR VIS-5e · B ◂
 import { requireTenant } from "@/lib/core/context";
 import { thaiDateKey } from "@/lib/ui/date";
 import { hrViewerOf } from "./privacy";
@@ -32,6 +34,7 @@ export async function OpeningYtdCard({ systemId, sp }: { systemId: string; sp: {
   const res = await listOpeningYtd(ctx, hrViewerOf(auth), { taxYear: year });
   if (!res.ok) return null;
   const t = await getTranslations("hr.ytd");
+  const locale = await getLocale(); // HR VIS-5e · B ◂
   const code = sp.ymsg ?? "";
   const okMsg = (OK_CODES as readonly string[]).includes(code) ? t(`ok_${code}`, { n: /^\d{1,3}$/.test(sp.yn ?? "") ? Number(sp.yn) : 0 }) : "";
   const errMsg = !okMsg && (ERR_CODES as readonly string[]).includes(code) ? t(`err_${code}`) : "";
@@ -49,7 +52,7 @@ export async function OpeningYtdCard({ systemId, sp }: { systemId: string; sp: {
           <select name="yty" defaultValue={String(year)} data-testid="hr-ytd-year" className={input}>
             {[thisYear, thisYear - 1].map((y) => (
               <option key={y} value={y}>
-                {y + 543} ({y})
+                {locale.startsWith("en") ? y : `${y + 543} (${y})`}{/* HR VIS-5e · B ◂ en: C.E. only */}
               </option>
             ))}
           </select>
@@ -92,7 +95,7 @@ export async function OpeningYtdCard({ systemId, sp }: { systemId: string; sp: {
               {r.locked ? (
                 <p className={muted}>
                   {t("locked")}
-                  {r.opening ? ` · ${t("summary", { asOf: r.opening.asOfDay, months: r.opening.months, income: baht(r.opening.incomeSatang), wht: baht(r.opening.whtSatang), sso: baht(r.opening.ssoSatang) })}` : ""}
+                  {r.opening ? ` · ${t("summary", { asOf: dayLabel(r.opening.asOfDay, locale) /* HR VIS-5e · B ◂ D6 */, months: r.opening.months, income: baht(r.opening.incomeSatang), wht: baht(r.opening.whtSatang), sso: baht(r.opening.ssoSatang) })}` : ""}
                 </p>
               ) : (
                 <>
@@ -103,7 +106,7 @@ export async function OpeningYtdCard({ systemId, sp }: { systemId: string; sp: {
                   <div className="flex flex-wrap gap-2">
                     <label className={label}>
                       {t("asOf")}
-                      <input type="date" name={`asof_${r.employeeId}`} defaultValue={r.opening?.asOfDay ?? ""} className={input} />
+                      <HrDateField name={`asof_${r.employeeId}`} defaultValue={r.opening?.asOfDay ?? ""} label={t("asOf")} />{/* HR VIS-5e · B ◂ D11 */}
                     </label>
                     <label className={label}>
                       {t("months")}

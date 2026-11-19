@@ -2,7 +2,8 @@
 //   สรุป + รายวันบนปฏิทินรายคน (ภาพ 04B: ลิงก์ไปที่มา — ลงเวลา/ใบลา) · การ์ดค่าตั้งชั่วโมงทำงานปกติต่อวัน (เจ้าของร้าน)
 //   server component ล้วน (ไม่มี "use client") · นาทีเท่านั้น ไม่มีเงิน · ข้อความจาก src/messages hr.we · ผลการกดอ่านจาก ?we= ผ่านรายการคงที่ ◂
 import Link from "next/link";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server"; // HR VIS-5e · B ◂ D3: period/day labels by locale
+import { dayLabel, periodLabel } from "./period-label"; // HR VIS-5e · B ◂
 import { requireTenant } from "@/lib/core/context";
 import { hrViewerOf } from "./privacy";
 import { canBuildWorkEntries, canReadWorkEntries, getNormalMinutesPerDay, myWorkEntryDays, workEntryDays, workEntryPreview, WE_TEXT, type WorkEntryDays } from "./work-entries";
@@ -35,7 +36,7 @@ export async function WorkEntriesPanel({ systemId, periodKey, flash, onBuild, af
         <span className={chip} data-testid="hr-we-state" data-state={p.state}>
           {t(`state.${p.state}`)}
         </span>
-        <span className={muted}>{t("period", { period: periodKey })}</span>
+        <span className={muted}>{t("period", { period: periodLabel(periodKey, await getLocale()) })}</span>{/* HR VIS-5e · B ◂ D3 */}
         {builder && p.state !== "FROZEN" && (
           <form action={onBuild!} className="ml-auto">
             <input type="hidden" name="systemId" value={systemId} />
@@ -123,6 +124,7 @@ export async function WorkEntriesMonth({ systemId, employeeId, month, self }: { 
   const r: WorkEntryDays | { ok: false; reason: string } = self ? await myWorkEntryDays(ctx, { userId: auth.user.id }, { periodKey: month }) : await workEntryDays(ctx, hrViewerOf(auth), { employeeId, periodKey: month });
   if (!r.ok || r.days.length === 0) return null;
   const t = await getTranslations("hr.we");
+  const locale = await getLocale(); // HR VIS-5e · B ◂ D3
   const sum = (k: "workMin" | "holidayWorkMin" | "otWorkdayMin" | "otHolidayMin" | "paidLeaveMin" | "unpaidLeaveMin" | "absentMin" | "lateMin") => r.days.reduce((a, d) => a + d[k], 0);
   const base = `/app/sys/${systemId}/hr`;
   return (
@@ -158,7 +160,7 @@ export async function WorkEntriesMonth({ systemId, employeeId, month, self }: { 
           .filter((d) => d.dayStatus !== "UNSCHEDULED" || d.review.length > 0)
           .map((d) => (
             <li key={d.day} className="flex flex-wrap items-center gap-2 border-t border-[color:var(--color-line)] py-2 text-sm" data-testid={`hr-we-day-${d.day}`}>
-              <span className="w-24 tabular-nums">{d.day}</span>
+              <span className="w-24 tabular-nums">{dayLabel(d.day, locale)}</span>{/* HR VIS-5e · B ◂ D3 */}
               <span className={chip}>{t(`status.${d.dayStatus}`)}</span>
               {d.workMin + d.holidayWorkMin > 0 && <span className="tabular-nums">{t("workShort", { hm: hm(d.workMin + d.holidayWorkMin) })}</span>}
               {d.otWorkdayMin + d.otHolidayMin > 0 && <span className="tabular-nums">{t("otShort", { hm: hm(d.otWorkdayMin + d.otHolidayMin) })}</span>}
