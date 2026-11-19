@@ -12,13 +12,20 @@
 // ORACLE-EDIT (HR VIS-5a · controller r4): state.pressProbe = ปุ่ม submit ที่ walker กดจริง (POST ยังถูกตัดทุกคำขอ — ไม่มีอะไรถึงเซิร์ฟเวอร์) เพื่อจับหน้าพังก่อนส่งคำขอ (PAGE-CRASH) · --no-press ปิด ◂
 //   PAGE-CRASH = หน้า error ของ Next ("This page couldn't load" / "A server error occurred" / Application error) หลังโหลดหรือหลังกด — ระบุปุ่มที่ถูกกดจริง (elementFromPoint) ·
 //   FIT-CLIP = state.fit: เซลล์ตารางที่มองเห็นต้องอยู่ในกรอบ box ทั้งเซลล์ + เซลล์ใน must ไม่ถูกตัดข้อความ · ขนาดจอ extra (1280/1366/1536) ใช้เฉพาะ state ที่ระบุ sizes ◂
+// HR VIS-5e (ผู้สร้างเครื่องมือ) ▸ กติกาใหม่/แก้ (ฟังก์ชันอยู่ใน scripts/walk-hr-lib.mts · `--selftest` = positive + negative control ทุกข้อ ไม่มีเซิร์ฟเวอร์/ฐาน):
+//   PAGE-CRASH หลังคำขอที่ walker ตัดเอง = WARN BLOCKED-BY-WALKER ทุกทาง (โหลด · state.click · กดปุ่ม · press probe) · FIT-CLIP เทียบตารางกับกรอบของมัน (box ที่เป็น <table> เอง) ·
+//   HSCROLL-EL ของกล่องห่อตารางที่จอ ≥ 1024 = FAIL เว้นแต่ตรง matrix.hscrollDeclared · ISO-LABEL · NATIVE-PICKER · DISABLED-NO-REASON = FAIL นอกชั้น "ปิดจนกรอกครบ" ·
+//   TAP-44 ปุ่มหลัก (.btn-primary / submit) ที่ 390 = FAIL · results.jsonl 1 แถว/ช่อง (บีบทุกครั้งที่เขียน · `--fresh` เก็บไฟล์เดิมเป็น results.<เวลา>.jsonl) ·
+//   ภาพเต็มหน้าเริ่มที่บนสุด · state.click รับหลายตัว (กดเรียง) · state.extraSizes + matrix.extraSizesFor (id หรือ prefix*) · --only คั่นจุลภาค ◂
 // 🔴 session ที่ mint ปักธง userAgent "qc-walk-hr" ลบเฉพาะแถวของรอบนี้ใน finally · ไม่มี process.exit() ในกรอบ try
 // 🔴 ไม่ import visual-hr.mts (ไฟล์นั้นรันทันทีเมื่อ import) — ทำตามแบบของมัน (คุกกี้ตาม APP_ENV · puppeteer-core ของ /root/dive3d · /usr/bin/chromium-browser)
 //    playwright ไม่อยู่ใน node_modules ของทรีนี้ (ตรวจ 14 พ.ย.) ⇒ ใช้ puppeteer-core ตัวเดียวกับ visual-hr · เปลี่ยนได้ด้วย WALK_PUPPETEER / WALK_CHROMIUM
 
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { execFileSync } from "node:child_process";
 import { HQC, addDays, bahtText } from "./hr-qc-env.mjs";
+import { WALK_EMPLOYEES, WALK_DATA_STRINGS, fitBoxOf, v5eOf, crashFinding, compactResults, effectiveSizes, invLeaks, refusalLeakNames, onlyMatch, selfTest, scrollTop } from "./walk-hr-lib.mjs"; // HR VIS-5e ◂
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
@@ -38,6 +45,8 @@ const CLICKS = (opt("--clicks") ?? "primary") as "primary" | "all" | "none";
 const NO_REF = argv.includes("--no-refusals");
 const REF_ONLY = argv.includes("--refusals-only");
 const NO_PRESS = argv.includes("--no-press"); // ORACLE-EDIT (HR VIS-5a · controller r4): ปิด press probe ◂
+const SELFTEST = argv.includes("--selftest"); // HR VIS-5e ▸ positive/negative control ของกติกา บน HTML คงที่ ◂
+const FRESH = argv.includes("--fresh"); // HR VIS-5e ▸ เริ่มรอบใหม่: results.jsonl เดิม → results.<เวลา>.jsonl ◂
 const OUT = opt("--out") ?? "/root/qc/hr-h5.1";
 const ROOT = process.cwd();
 const MATRIX_PATH = "scripts/walk-hr-matrix.json";
@@ -57,7 +66,7 @@ type ViewerDef = { key: string; inventoryRole: string | null; money: boolean | "
 type State = {
   id: string; row: string; page: string; path: string; viewers: string[]; mockup: string | null; pairViewer?: string;
   pathBy?: Record<string, string>; expectFinal?: Record<string, string>; moneyOk?: string[]; limitedNote?: { viewers: string[]; selector: string };
-  allowScroll?: string[]; click?: string; extra?: boolean; configMoneyOk?: string[]; why?: string; langs?: string[]; sizes?: string[]; todoInventoryPrefix?: string; coverage?: boolean;
+  allowScroll?: string[]; click?: string | string[]; extra?: boolean; extraSizes?: string[]; configMoneyOk?: string[]; why?: string; langs?: string[]; sizes?: string[]; todoInventoryPrefix?: string; coverage?: boolean;
   fit?: { box: string; cells: string; must?: string }; pressProbe?: string[]; // ORACLE-EDIT (HR VIS-5a · controller r4): FIT-CLIP + press probe ◂
   r2?: Record<string, R2>; // ORACLE-EDIT (HR VIS-5c · controller r2): layout assertions per size id ("*" = every size) — see vis5cOf ◂
 };
@@ -71,7 +80,9 @@ type State = {
 //   texts = element text matches th/en regex, or element absent (EXPECT-TEXT) ◂
 type R2 = { fold?: { rows: string; min: number }; oneLine?: string; wsOnly?: string; apart?: { items: string; gap: number }; reach?: string; drawer?: { panel: string; list: string }; active?: string; seedOnly?: string; enThaiIn?: string; texts?: { sel: string; th?: string; en?: string; absent?: boolean }[] }; // ORACLE-EDIT (HR VIS-5c · controller r2) ◂
 type Refusal = { id: string; page: string; path: string; unknown: string; viewers: string[]; pathBy?: Record<string, string> };
-type Matrix = { sizes: Size[]; langs: string[]; viewers: Record<string, ViewerDef>; allow: { enumsTh: string[]; thaiInEnExtra: string[]; readOnlyActions?: string[] }; states: State[]; refusals: Refusal[]; excludedInventoryPages: Record<string, string> };
+type Matrix = { sizes: Size[]; langs: string[]; viewers: Record<string, ViewerDef>; allow: { enumsTh: string[]; thaiInEnExtra: string[]; readOnlyActions?: string[] }; states: State[]; refusals: Refusal[]; excludedInventoryPages: Record<string, string>;
+  extraSizesFor?: Record<string, string[]>; hscrollDeclared?: { sel: string; states?: string[]; sizes?: string[]; why: string }[] }; // HR VIS-5e ◂
+const clicksOf = (st: { click?: string | string[] }) => (st.click === undefined ? [] : Array.isArray(st.click) ? st.click : [st.click]); // HR VIS-5e ◂
 type InvRow = { page: string; testid: string; kind: string; interactive: boolean; roles?: string[]; hiddenFor?: string[]; conditional?: string; expect?: { type?: string } };
 
 const M = JSON.parse(readFileSync(MATRIX_PATH, "utf8")) as Matrix;
@@ -101,6 +112,7 @@ function placeholderIds(): Ids {
   const ids: Ids = { hr: "HRSYS", bogus: "cmzzzzzzzzzzzzzzzzzzzzzzz", paidRun: "RUNV1", paidRunPeriod: "2030-01", thisMonth: "2030-02", today: "2030-02-14", yesterday: "2030-02-13", rosterWeek: "2030-02-18" };
   for (const e of HQC.employees) ids[`emp.${e.key}`] = `EMP_${e.key}`;
   ids["emp.view"] = "EMP_view";
+  for (const k of Object.keys(WALK_EMPLOYEES)) ids[`emp.${k}`] = `EMP_${k}`; // HR VIS-5e ◂
   for (const u of Object.keys(HQC.units)) ids[`unit.${u}`] = `UNIT_${u}`;
   for (const s of ["DRAFT", "APPROVED", "PAID", "REVERSED"]) {
     ids[`run.${s}`] = `RUN_${s}`;
@@ -126,7 +138,7 @@ function cells(): { all: Cell[]; skippedTodo: string[] } {
       skippedTodo.push(`${s.id} (no inventory rows ${s.todoInventoryPrefix}* yet)`);
       continue;
     }
-    const sizes = (s.sizes ?? DEF_SIZES.map((x) => x.id)).map(sizeOf); // ORACLE-EDIT (HR VIS-5a · controller r4) ◂
+    const sizes = effectiveSizes(s, M).map(sizeOf); // ORACLE-EDIT (HR VIS-5a · controller r4) ◂ · HR VIS-5e ▸ + extraSizes / extraSizesFor ◂
     for (const v of s.viewers)
       for (const size of sizes)
         for (const lang of s.langs ?? M.langs)
@@ -154,7 +166,7 @@ function cells(): { all: Cell[]; skippedTodo: string[] } {
 }
 const { all: ALL, skippedTodo } = cells();
 const pick = (c: Cell) =>
-  (!ONLY || c.state === ONLY || c.state.startsWith(ONLY) || c.row === ONLY) &&
+  onlyMatch(ONLY, c) && // HR VIS-5e ▸ --only a,b,c ◂
   (!F_VIEWER || c.v === F_VIEWER || c.viewer.key === F_VIEWER) &&
   (!F_SIZE || c.size.id.startsWith(F_SIZE)) &&
   (!F_LANG || c.lang === F_LANG) &&
@@ -221,7 +233,8 @@ if (DRY) {
       }
     }
     if ("mockup" in s && s.mockup && !existsSync(s.mockup)) errs.push(`${s.id}: ไม่พบภาพ mockup ${s.mockup}`);
-    if ("click" in s && s.click && !/^\[data-testid/.test(s.click)) warns.push(`${s.id}: click ไม่ใช้ data-testid (${s.click})`);
+    if ("click" in s) for (const q of clicksOf(s)) { if (!/^\[data-testid/.test(q)) warns.push(`${s.id}: click ไม่ใช้ data-testid (${q})`); try { r2Sels.push([`${s.id} click`, fill(q, ph)]); } catch (e) { errs.push(`${s.id}: click ${q}: ${(e as Error).message.slice(0, 80)}`); } } // HR VIS-5e ▸ หลายตัว + ตรวจ selector ◂
+    if ("extraSizes" in s) for (const z of s.extraSizes ?? []) if (!M.sizes.some((x) => x.id === z || x.id.startsWith(z))) errs.push(`${s.id}: extraSizes ${z} ไม่อยู่ใน sizes`); // HR VIS-5e ◂
     // ORACLE-EDIT (HR VIS-5a · controller r4): sizes ต้องมีในเมทริกซ์ · fit/pressProbe ต้องชี้ testid ในทะเบียนของหน้านั้น ◂
     if ("sizes" in s) for (const z of s.sizes ?? []) if (!M.sizes.some((x) => x.id === z || x.id.startsWith(z))) errs.push(`${s.id}: ขนาด ${z} ไม่อยู่ใน sizes`);
     if ("fit" in s && s.fit) for (const q of [s.fit.box, s.fit.must ?? ""].filter(Boolean)) { const t = /data-testid="([^"]+)"/.exec(q)?.[1]; if (!t || !invOf(s.page).some((r) => r.re.test(t) || r.testid === t)) errs.push(`${s.id}: fit ${q} ไม่มีในทะเบียน ${s.page}`); }
@@ -235,6 +248,17 @@ if (DRY) {
       for (const x of r.texts ?? []) for (const re of [x.th, x.en].filter(Boolean) as string[]) { try { new RegExp(re); } catch { errs.push(`${s.id}: r2 ${z} regex ${re}`); } }
     }
   }
+  // HR VIS-5e ▸ extraSizesFor: ทุกขนาดต้องมี · คีย์ต้องตรง state อย่างน้อย 1 (prefix* ที่ยังไม่มี state = เตือน — เช่น 14v-* ก่อน VIS-5d เข้า) · hscrollDeclared: selector parse + state ids มีจริง ◂
+  for (const [k, zs] of Object.entries(M.extraSizesFor ?? {})) {
+    if (k.startsWith("$")) continue;
+    for (const z of zs) if (!M.sizes.some((x) => x.id === z)) errs.push(`extraSizesFor ${k}: ขนาด ${z} ไม่อยู่ใน sizes`);
+    if (!M.states.some((s) => (k.endsWith("*") ? s.id.startsWith(k.slice(0, -1)) : s.id === k))) (k.endsWith("*") ? warns : errs).push(`extraSizesFor ${k}: ไม่ตรง state ใด`);
+  }
+  for (const d of M.hscrollDeclared ?? []) {
+    r2Sels.push([`hscrollDeclared`, d.sel]);
+    if (!d.why) errs.push(`hscrollDeclared ${d.sel}: ต้องมี why`);
+    for (const id of d.states ?? []) if (!M.states.some((s) => s.id === id)) errs.push(`hscrollDeclared ${d.sel}: state ${id} ไม่มี`);
+  } // ◂ HR VIS-5e
   const covered = new Set([...M.states.filter((s) => !s.todoInventoryPrefix).map((s) => s.page), ...M.refusals.map((r) => r.page)]);
   const notCovered = invPages.filter((p) => !covered.has(p) && !M.excludedInventoryPages[p]);
   for (const p of notCovered) errs.push(`หน้าในทะเบียน ${p} ไม่อยู่ในเมทริกซ์และไม่มีเหตุผลยกเว้น`);
@@ -279,7 +303,7 @@ if (DRY) {
 
 // ═══════════════════ 8. contact sheets (ใช้ทั้งโหมด --sheets และท้ายการเดิน) ═══════════════════
 type Finding = { kind: string; sev: "BLOCKER" | "FAIL" | "WARN" | "INFO"; detail: string };
-type Result = { key: string; kind: string; state: string; row: string; page: string; v: string; viewer: string; size: string; lang: string; path: string; status: number; finalPath: string; png: string | null; findings: Finding[]; gaps: string[]; invSeen: string[]; clicks: { testid: string; outcome: string; png?: string }[]; at: string };
+type Result = { key: string; kind: string; state: string; row: string; page: string; v: string; viewer: string; size: string; lang: string; path: string; status: number; finalPath: string; png: string | null; findings: Finding[]; gaps: string[]; invSeen: string[]; clicks: { testid: string; outcome: string; png?: string }[]; at: string; build?: string };
 const readResults = (): Map<string, Result> => {
   const m = new Map<string, Result>();
   const f = join(OUT, "results.jsonl");
@@ -319,7 +343,7 @@ async function buildSheets(browser: Any): Promise<string[]> {
     }
     for (const lang of s.langs ?? M.langs)
       for (const v of s.viewers) {
-        const zs = (s.sizes ?? DEF_SIZES.map((x) => x.id)).map(sizeOf); // ORACLE-EDIT (HR VIS-5a · controller r4): คอลัมน์ = ขนาดของ state นั้น ◂
+        const zs = effectiveSizes(s, M).map(sizeOf); // ORACLE-EDIT (HR VIS-5a · controller r4): คอลัมน์ = ขนาดของ state นั้น ◂ · HR VIS-5e ◂
         const rs = zs.map((z) => res.get(`${s.id}|${v}|${z.id}|${lang}`));
         if (!rs.some(Boolean)) continue;
         const bad = rs.flatMap((r) => (r?.findings ?? []).filter((f) => f.sev === "FAIL" || f.sev === "BLOCKER")).length;
@@ -367,6 +391,7 @@ function summarize(): Record<string, Any> {
   }
   return {
     cellsRun: res.length,
+    builds: [...new Set(res.map((r) => r.build ?? "?"))], // HR VIS-5e ▸ E1 ◂
     states: new Set(res.filter((r) => r.kind === "state").map((r) => r.state)).size,
     failedCells: res.filter((r) => r.findings.some((f) => f.sev === "FAIL" || f.sev === "BLOCKER")).length,
     findingsByKind: byKind,
@@ -392,6 +417,28 @@ if (SHEETS_ONLY) {
   writeFileSync(join(OUT, "summary.json"), JSON.stringify(sm, null, 1) + "\n");
   console.log(`JSON_SUMMARY ${JSON.stringify({ suite: "walk-hr", mode: "sheets", ...sm, testidGaps: undefined, inventory: undefined })}`);
   process.exit(0);
+}
+
+// ═══════════════════ 8b. --selftest (HR VIS-5e) — ไม่มี env/DB/เซิร์ฟเวอร์ · Chromium เปิด HTML คงที่ของ walk-hr-lib ═══════════════════
+if (SELFTEST) {
+  let b: Any = null, checks: Awaited<ReturnType<typeof selfTest>> = [], fatal = "";
+  try {
+    b = await launch();
+    const pg = await b.newPage();
+    await pg.evaluateOnNewDocument("window.__name = function (f) { return f; };");
+    await pg.goto("about:blank");
+    checks = await selfTest(pg);
+  } catch (e) {
+    fatal = (e instanceof Error ? e.stack ?? e.message : String(e)).slice(0, 400);
+  } finally {
+    await b?.close().catch(() => {});
+    cleanProfile();
+  }
+  for (const c of checks) console.log(`  ${c.ok ? "✅" : "❌"} [${c.control}] ${c.rule} · ${c.got}`);
+  const bad = checks.filter((c) => !c.ok);
+  if (fatal) console.log(`  ❌ fatal ${fatal}`);
+  console.log(`SELFTEST_SUMMARY ${JSON.stringify({ suite: "walk-hr", mode: "selftest", checks: checks.length, positive: checks.filter((c) => c.control === "positive").length, negative: checks.filter((c) => c.control === "negative").length, failed: bad.map((c) => `${c.control}: ${c.rule}`), fatal: fatal || null })}`);
+  process.exit(bad.length || fatal || !checks.length ? 1 : 0);
 }
 
 // ═══════════════════ 9. เดินจริง (CONTROLLER-RUN) ═══════════════════
@@ -425,19 +472,22 @@ const IDS: Ids = {
 };
 for (const [k, v] of Object.entries(E.employees as Record<string, string>)) IDS[`emp.${k}`] = v;
 for (const [k, v] of Object.entries(E.units as Record<string, string>)) IDS[`unit.${k}`] = v;
+for (const [k, v] of Object.entries(W.ids as Record<string, unknown>)) if (k.startsWith("emp.") && typeof v === "string") IDS[k] = v; // HR VIS-5e ▸ พนักงานเสริมทุกคนของ walk seed (SEED-DIRTY รู้จัก · path {emp.big} ฯลฯ) ◂
 for (const [k, v] of Object.entries((W.ids.runs ?? {}) as Record<string, string>)) IDS[`run.${k}`] = v;
 for (const [k, v] of Object.entries((W.ids.periods ?? {}) as Record<string, string>)) IDS[`period.${k}`] = v;
 const USERS: Record<string, string> = { ...Object.fromEntries(Object.entries(E.users as Record<string, { userId: string }>).map(([k, v]) => [k, v.userId])), ...Object.fromEntries(Object.entries((W.users ?? {}) as Record<string, { userId: string }>).map(([k, v]) => [k, v.userId])) };
 const SECURE = (process.env.APP_ENV ?? "") !== "development";
+const BUILD = (() => { let h = "?"; try { h = execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: ROOT, encoding: "utf8" }).trim(); } catch { /* ไม่ใช่ git */ } const f = join(ROOT, ".next/BUILD_ID"); return `${h}${existsSync(f) ? ` · ${readFileSync(f, "utf8").trim()}` : ""}`; })(); // HR VIS-5e ◂
 
 // ── ตัวชี้ความเป็นส่วนตัว (sentinels) ──
 const empName = Object.fromEntries(HQC.employees.map((e) => [e.key, e.name])) as Record<string, string>;
-const nonHuahin = HQC.employees.filter((e) => e.unit !== "huahin").map((e) => e.name);
+const nonHuahin = [...HQC.employees.filter((e) => e.unit !== "huahin").map((e) => e.name), ...Object.values(WALK_EMPLOYEES).filter((e) => e.unit !== "huahin").map((e) => e.name)]; // HR VIS-5e ◂
+const ALL_NAMES = [...HQC.employees.map((e) => e.name), "วิว", ...Object.values(WALK_EMPLOYEES).map((e) => e.name)]; // HR VIS-5e ▸ REFUSAL-LEAK ครอบพนักงานของ walk ด้วย ◂
 // H5.1 tuning ▸ ชื่อพนักงานต้องไม่ติดอักษร/วรรณยุกต์ไทยทั้งสองข้าง ("เจ" ≠ "เจ้าของร้าน" · "ต้น" ≠ "เริ่มต้น") ◂
 const nameRe = (n: string) => new RegExp(`(?<![\u0E01-\u0E4E])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\u0E01-\u0E4E])`);
 const hasName = (text: string, n: string) => nameRe(n).test(text);
 const salaryOf = (e: { key: string; baseSalarySatang: number }) => ({ key: e.key, values: [String(e.baseSalarySatang), bahtText(e.baseSalarySatang)] });
-const SALARY = [...HQC.employees.map(salaryOf), { key: "view", values: ["1800000", "18,000.00"] }];
+const SALARY = [...HQC.employees.map(salaryOf), { key: "view", values: ["1800000", "18,000.00"] }, ...Object.entries(WALK_EMPLOYEES).filter(([, e]) => e.baseSalarySatang > 0).map(([key, e]) => ({ key, values: [String(e.baseSalarySatang), bahtText(e.baseSalarySatang)] }))]; // HR VIS-5e ◂
 const salarySentinels = [...new Set(SALARY.flatMap((x) => x.values))];
 const sentinelIn = (src: string, v: string) => new RegExp(`(^|[^\\d,.])${v.replace(/[.,]/g, "\\$&")}($|[^\\d])`).test(src);
 /** ฿ ที่ตามด้วยตัวเลข = จำนวนเงิน · ฿{amount} ในข้อความแปล / ฿ เปล่า ๆ = ป้ายสกุลเงิน ไม่ใช่ข้อมูล (H5.1 tuning) */
@@ -472,6 +522,7 @@ const PII: { emp: string; values: string[] }[] = [
   // H5.1 tuning ▸ addressLine (ที่อยู่ติดต่อ) อยู่ชั้นพื้นฐานของ DTO โดยสัญญา (privacy-shared.ts EMPLOYEE_BASE_FIELDS) — ช่องอ่อนไหวคือ houseRegAddress (ตรวจด้วยชื่อช่อง) ◂
   ...HQC.employees.filter((e) => e.sensitive).map((e) => ({ emp: e.key, values: [e.sensitive!.nationalId, e.sensitive!.bankAccountNo] })),
   { emp: "view", values: [thaiId("110000000881"), "0000088123"] }, // ค่าเดียวกับ seed-hr-walk emp.view
+  ...Object.entries(WALK_EMPLOYEES).filter(([, e]) => e.sensitive).map(([emp, e]) => ({ emp, values: [e.sensitive!.nationalId, e.sensitive!.bankAccountNo] })), // HR VIS-5e ◂
 ];
 function thaiId(prefix12: string): string {
   const d = prefix12.split("").map(Number);
@@ -486,6 +537,7 @@ const thaiAllow = (() => {
     else if (x && typeof x === "object") Object.values(x).forEach(visit);
   };
   visit(HQC);
+  for (const x of WALK_DATA_STRINGS) out.add(x); // HR VIS-5e ▸ ชื่อ/ที่อยู่/ตำแหน่งของพนักงานเสริม = ข้อมูล ◂
   return [...out].sort((a, b) => b.length - a.length);
 })();
 const MONEY_RE = /\d{1,3}(?:,\d{3})*\.\d{2}(?!\s*(?:ชม|ชั่วโมง|h\b|hr|hours?|วัน|days?|%|นาที|min))/g;
@@ -663,23 +715,7 @@ async function reveal(page: Any, el: Any): Promise<{ opened: number; visible: bo
     return { visible, self: !!at && (at === n || n.contains(at)), hit: at ? `${t?.dataset?.testid ?? at.tagName.toLowerCase()} "${String((at as Any).innerText ?? "").trim().slice(0, 40)}"` : "nothing" };
   }).then((x: Any) => ({ opened, ...x }))) as { opened: number; visible: boolean; hit: string; self: boolean };
 }
-/** FIT-CLIP: ทุกเซลล์ที่มองเห็นอยู่ในกรอบ box ทั้งเซลล์ · เซลล์ must ไม่ถูกตัดข้อความ (B1: คอลัมน์สถานะถูกตัดเมื่อเปิด drawer) */
-const fitOf = (o: { box: string; cells: string; must: string }) => {
-  const box = document.querySelector(o.box) as HTMLElement | null;
-  if (!box) return { missing: true, out: [] as string[] };
-  const br = box.getBoundingClientRect(), out: string[] = [];
-  const tbl = box.querySelector("table") as HTMLElement | null;
-  if (tbl && tbl.scrollWidth > box.clientWidth + 1) out.push(`table ${tbl.scrollWidth} > box ${box.clientWidth}`);
-  const heads = Array.from(box.querySelectorAll("thead th")).filter((h) => (h as HTMLElement).getBoundingClientRect().width > 0).map((h) => (h as HTMLElement).innerText.trim());
-  for (const c of Array.from(box.querySelectorAll(o.cells)) as HTMLElement[]) {
-    const r = c.getBoundingClientRect();
-    if (!r.width || getComputedStyle(c).display === "none") continue;
-    const col = c.tagName === "TH" ? c.innerText.trim() : heads[Array.from(c.parentElement?.children ?? []).filter((x) => (x as HTMLElement).getBoundingClientRect().width > 0).indexOf(c)] ?? "?";
-    if (r.right > br.right + 1 || r.left < br.left - 1) out.push(`${col}: cell ${Math.round(r.left)}–${Math.round(r.right)} outside box ${Math.round(br.left)}–${Math.round(br.right)} «${c.innerText.trim().slice(0, 24)}»`);
-  }
-  if (o.must) for (const c of Array.from(document.querySelectorAll(o.must)) as HTMLElement[]) if (c.getBoundingClientRect().width > 0 && c.scrollWidth > c.clientWidth + 1) out.push(`clipped text «${c.innerText.trim().slice(0, 30)}» ${c.scrollWidth}>${c.clientWidth}`);
-  return { missing: false, out };
-}; // ◂ HR VIS-5a
+// HR VIS-5e ▸ FIT-CLIP ย้ายไป walk-hr-lib.mts fitBoxOf (เทียบตารางกับกรอบของมัน · ข้อเดิมของ VIS-5a คงไว้ทั้งหมด) ◂
 // ORACLE-EDIT (HR VIS-5c · controller r2) ▸ in-page layout assertions of state.r2 (see type R2) — returns [kind, detail][] ◂
 const vis5cOf = (o: { fold: string; foldMin: number; oneLine: string; wsOnly: string; apart: string; gap: number; reach: string; dPanel: string; dList: string; active: string }) => {
   const out: [string, string][] = [];
@@ -769,15 +805,18 @@ async function runCell(browser: Any, c: Cell): Promise<Result> {
     finalPath = page.url().replace(BASE, "");
     const st = c.def as State;
     if (!isRef && st.click) {
-      const clickSel = fill(st.click, IDS); // ORACLE-EDIT (HR VIS-5c · controller r2): placeholders in click ({emp.namfon}) ◂
-      await page.click(clickSel).then(() => new Promise((r) => setTimeout(r, 500)), () => add("FAIL", "STATE-CLICK", `ไม่พบ ${clickSel}`));
+      for (const one of clicksOf(st)) { // HR VIS-5e ▸ กดเรียงทีละตัว (เปิดเมนู ⋯ แล้วกดลบ = กล่องยืนยัน) · ตัวแรกที่ไม่พบ = หยุด ◂
+        const clickSel = fill(one, IDS); // ORACLE-EDIT (HR VIS-5c · controller r2): placeholders in click ({emp.namfon}) ◂
+        const ok = await page.click(clickSel).then(() => new Promise((r) => setTimeout(r, 500))).then(() => true, () => { add("FAIL", "STATE-CLICK", `ไม่พบ ${clickSel}`); return false; });
+        if (!ok) break;
+      }
     }
     const a = (await page.evaluate(analyze, { allowScroll: isRef ? [] : (st.allowScroll ?? []), mobile: c.size.mobile })) as ReturnType<typeof analyze>;
     // ORACLE-EDIT (HR VIS-5a · controller r4) ▸ หน้า error ของ Next ตอนโหลด · FIT-CLIP ◂
     const crash0 = await crashOf(page);
-    if (crash0) add("FAIL", "PAGE-CRASH", `on load${st.click ? ` after ${st.click}` : ""}: "${crash0}" (${finalPath})`);
+    { const cf = crashFinding(crash0, ctx.blocked.length > 0, `on load${st.click ? ` after ${clicksOf(st).join(" → ")}` : ""} (${finalPath})`); if (cf) add(cf.sev, cf.kind, cf.detail); } // HR VIS-5e ▸ (a) หลังคำขอที่ walker ตัด = WARN ◂
     if (!isRef && st.fit) {
-      const f = (await page.evaluate(fitOf, { box: st.fit.box, cells: st.fit.cells, must: st.fit.must ?? "" })) as ReturnType<typeof fitOf>;
+      const f = (await page.evaluate(fitBoxOf, { box: st.fit.box, cells: st.fit.cells, must: st.fit.must ?? "" })) as ReturnType<typeof fitBoxOf>; // HR VIS-5e ▸ (b) เทียบกรอบของตาราง ◂
       if (f.missing) add("FAIL", "FIT-CLIP", `ไม่พบ ${st.fit.box}`);
       for (const x of f.out.slice(0, 12)) add("FAIL", "FIT-CLIP", x);
     }
@@ -810,12 +849,21 @@ async function runCell(browser: Any, c: Cell): Promise<Result> {
         else if (th.length) add("FAIL", "EN-THAI-FORM", `${th.length} Thai token(s): ${th.slice(0, 40).join(" · ")}`);
       }
     } // ◂ HR VIS-5c
+    // HR VIS-5e ▸ (c)(d) ISO-LABEL · NATIVE-PICKER · DISABLED-NO-REASON (ชั้น) · TAP-44 ปุ่มหลัก · กล่องห่อตารางเลื่อนที่ ≥ 1024 — ไม่ใช้กับช่องปฏิเสธ ◂
+    const declared = (M.hscrollDeclared ?? []).filter((d) => (!d.states || d.states.includes(c.state)) && (!d.sizes || d.sizes.includes(c.size.id))).map((d) => d.sel);
+    const v5 = isRef ? null : ((await page.evaluate(v5eOf, { mobile: c.size.mobile, width: c.size.w, declared })) as ReturnType<typeof v5eOf>);
+    if (v5) {
+      for (const x of v5.iso.slice(0, 12)) add("FAIL", "ISO-LABEL", x);
+      for (const x of v5.picker.slice(0, 12)) add("FAIL", "NATIVE-PICKER", x);
+      for (const x of v5.tapPrimary.slice(0, 12)) add("FAIL", "TAP-44", `primary ${x}`);
+      for (const t of v5.tableScroll) add(t.declared ? "WARN" : "FAIL", "HSCROLL-EL", `${t.el} (table wrapper) ${t.sw}>${t.cw} at ${c.size.w}${t.declared ? ` (declared ${t.declared})` : " — table wrappers ≥ 1024 must fit or be listed in matrix.hscrollDeclared"}`);
+    } // ◂ HR VIS-5e
     const source = `${(await page.content()) as string}\n${(await page.evaluate("JSON.stringify(self.__next_f || [])")) as string}`;
 
     // HTTP / ปลายทาง
     if (isRef) {
       if (status !== 404) add("FAIL", "HTTP", `expected 404 got ${status} (${finalPath})`);
-      const hrWords = HQC.employees.map((e) => e.name).filter((n) => hasName(a.leafText, n));
+      const hrWords = refusalLeakNames(a.leafText, ALL_NAMES); // HR VIS-5e ▸ ตัวเดียวกับ --selftest ◂
       if (hrWords.length) add("BLOCKER", "REFUSAL-LEAK", `HR names on refusal page: ${hrWords.join(",")}`);
       // ไบต์เท่ากัน: forbidden id vs unknown id — ยิงตรงด้วยคุกกี้เดียวกัน (ไม่ผ่านเบราว์เซอร์) · ตัด id ทั้งสองข้าง + nonce
       const unknownPath = fill((c.def as Refusal).unknown, IDS);
@@ -845,10 +893,11 @@ async function runCell(browser: Any, c: Cell): Promise<Result> {
     for (const w of [...new Set(ctx.walkerCaused ?? [])].filter((x) => x.startsWith("pageerror"))) add("WARN", "BLOCKED-BY-WALKER", w);
     // ล้น/เลื่อนแนวนอน
     if (a.overflow.html || a.overflow.body) add("FAIL", "HSCROLL-PAGE", `${a.overflow.sw}>${a.overflow.cw}`);
-    for (const s of a.scrollers) add(s.allowed ? "WARN" : "FAIL", "HSCROLL-EL", `${s.el} ${s.sw}>${s.cw}${s.allowed ? " (declared scroller)" : ""}`);
+    for (const s of a.scrollers) if (!(v5 && c.size.w >= 1024 && s.el.endsWith(" (table wrapper)"))) add(s.allowed ? "WARN" : "FAIL", "HSCROLL-EL", `${s.el} ${s.sw}>${s.cw}${s.allowed ? " (declared scroller)" : ""}`); // HR VIS-5e ▸ กล่องห่อตาราง ≥ 1024 ตัดสินโดย v5eOf ข้างบน ◂
     for (const x of a.clipped.slice(0, 20)) add("WARN", "CLIPPED", x);
     for (const x of a.small.slice(0, 20)) add("WARN", "TAP-44", x);
-    for (const x of a.disabledNoReason) add("WARN", "DISABLED-NO-REASON", x);
+    if (v5) for (const d of v5.disabled) add(d.untilFilled ? "WARN" : "FAIL", "DISABLED-NO-REASON", `${d.tid}${d.untilFilled ? " (disabled until filled)" : " — no title / aria-describedby / data-reason"}`); // HR VIS-5e ▸ FAIL นอกชั้น "ปิดจนกรอกครบ" ◂
+    else for (const x of a.disabledNoReason) add("WARN", "DISABLED-NO-REASON", x);
     // ข้อความ: i18n / enum / error
     const text = a.mainText;
     if (/MISSING_MESSAGE/.test(source) || /MISSING_MESSAGE/.test(a.bodyText)) add("FAIL", "I18N-MISSING", "MISSING_MESSAGE in page");
@@ -904,9 +953,10 @@ async function runCell(browser: Any, c: Cell): Promise<Result> {
     const inv = invOf(c.page);
     invSeen = inv.filter((r) => a.testids.some((t) => r.re.test(t))).map((r) => r.testid);
     const role = c.viewer.inventoryRole;
-    if (role) for (const r of inv.filter((x) => (x.hiddenFor ?? []).includes(role) && invSeen.includes(x.testid))) add("FAIL", "INV-LEAK", `${r.testid} hiddenFor ${role}`);
+    for (const x of invLeaks(inv, a.testids, role)) add("FAIL", "INV-LEAK", x); // HR VIS-5e ▸ ตัวเดียวกับ --selftest (O18) ◂
     gaps = [...new Set(a.noTestid)];
     // สถานะหน้าจอ
+    await scrollTop(page); // HR VIS-5e ▸ (f) ภาพเต็มหน้าเริ่มที่บนสุด (#anchor / state.click / r2 เลื่อนหน้าไปแล้ว) ◂
     await page.screenshot({ path: png, fullPage: true });
 
     // กดทุกปุ่ม (เปิด → ถ่ายถ้าเป็น dialog → ปิด · ไม่ submit — POST ถูกตัด)
@@ -967,7 +1017,7 @@ async function runCell(browser: Any, c: Cell): Promise<Result> {
         await page.waitForNetworkIdle({ idleTime: 300, timeout: 8_000 }).catch(() => {});
         if (ctx.blocked.length > blockedBefore) add(r.expect?.type === "mutation" ? "INFO" : "WARN", "POST-BLOCKED", `click ${tid}: ${ctx.blocked.slice(blockedBefore).join(" ; ")}`);
         const crashC = await crashOf(page); // ORACLE-EDIT (HR VIS-5a · controller r4): หน้า error หลังกด = PAGE-CRASH ระบุปุ่มที่ถูกกดจริง ◂
-        if (crashC) add("FAIL", "PAGE-CRASH", `pressed ${rv.hit} (inventory ${tid}) → "${crashC}"${ctx.blocked.length > blockedBefore ? " after a blocked request" : " before any request left"}`);
+        { const cf = crashFinding(crashC, ctx.blocked.length > blockedBefore, `pressed ${rv.hit} (inventory ${tid})`); if (cf) add(cf.sev, cf.kind, cf.detail); } // HR VIS-5e ▸ (a) หลังคำขอที่ walker ตัด = WARN BLOCKED-BY-WALKER (แบบ press probe) ◂
         if (ctx.errors.length > errBefore) add("FAIL", "CLICK-ERROR", `${tid}: ${ctx.errors.slice(errBefore).join(" ; ")}`);
         if (crashC) { // ORACLE-EDIT (HR VIS-5a · controller r4): หน้าพังแล้ว ไม่ตีความต่อ ◂
           clicks.push({ testid: tid, outcome: `page-crash ${crashC}` });
@@ -1041,8 +1091,8 @@ async function runCell(browser: Any, c: Cell): Promise<Result> {
         await new Promise((x) => setTimeout(x, 1_200));
         await page.waitForNetworkIdle({ idleTime: 300, timeout: 8_000 }).catch(() => {});
         const crash = await crashOf(page), sent = ctx.blocked.length > bB;
-        if (crash && !sent) add("FAIL", "PAGE-CRASH", `pressed ${rv.hit} (${tid}) → "${crash}" before any request left — the form's server action cannot be serialised (inline "use server" closure)`);
-        else if (crash) add("WARN", "BLOCKED-BY-WALKER", `pressed ${tid} → "${crash}" after the walker blocked its request`);
+        const cf = crashFinding(crash, sent, `pressed ${rv.hit} (${tid}, press probe)`); // HR VIS-5e ▸ ตัวเดียวกับทางอื่น ◂
+        if (cf) add(cf.sev, cf.kind, cf.sev === "FAIL" ? `${cf.detail} — the form's server action cannot be serialised (inline "use server" closure)` : cf.detail);
         else if (!sent) add("WARN", "PRESS-PROBE", `pressed ${tid}: no request and no crash (validation / confirm?) — inconclusive`);
         if (ctx.errors.length > eB && !crash) add("FAIL", "CLICK-ERROR", `${tid} (press probe): ${ctx.errors.slice(eB).join(" ; ")}`);
         clicks.push({ testid: tid, outcome: `press-probe: ${crash ? `page-crash ${sent ? "after" : "before"} request` : sent ? "request built (blocked)" : "no request"}` });
@@ -1053,11 +1103,17 @@ async function runCell(browser: Any, c: Cell): Promise<Result> {
   } finally {
     await page.close().catch(() => {});
   }
-  return { key: c.key, kind: c.kind, state: c.state, row: c.row, page: c.page, v: c.v, viewer: c.viewer.key, size: c.size.id, lang: c.lang, path, status, finalPath, png: existsSync(png) ? png : null, findings, gaps, invSeen, clicks, at: new Date().toISOString() };
+  return { key: c.key, kind: c.kind, state: c.state, row: c.row, page: c.page, v: c.v, viewer: c.viewer.key, size: c.size.id, lang: c.lang, path, status, finalPath, png: existsSync(png) ? png : null, findings, gaps, invSeen, clicks, at: new Date().toISOString(), build: BUILD }; // HR VIS-5e ▸ + build ◂
 }
 
 // ═══════════════════ 10. วน ═══════════════════
 mkdirSync(OUT, { recursive: true });
+// HR VIS-5e ▸ (e) results.jsonl = 1 แถว/ช่อง: --fresh ⇒ ไฟล์เดิมเก็บเป็น results.<เวลา>.jsonl · ไม่ fresh ⇒ บีบไฟล์เดิม (แถวล่าสุดต่อช่องชนะ) ก่อนเริ่มและหลังจบ ·
+//   แต่ละแถวมี build (HEAD ของทรีที่รัน + .next/BUILD_ID) · summary.builds > 1 = ไฟล์ผสมหลาย build (E1) ◂
+const RES_PATH = join(OUT, "results.jsonl");
+const compactFile = () => { if (!existsSync(RES_PATH)) return { kept: 0, dropped: 0 }; const cr = compactResults(readFileSync(RES_PATH, "utf8")); if (cr.dropped) { writeFileSync(`${RES_PATH}.tmp`, cr.lines.join("\n") + (cr.lines.length ? "\n" : "")); renameSync(`${RES_PATH}.tmp`, RES_PATH); } return cr; };
+if (FRESH && existsSync(RES_PATH)) { const to = join(OUT, `results.${new Date().toISOString().replace(/[:.]/g, "-")}.jsonl`); renameSync(RES_PATH, to); console.log(`🗃  --fresh: ${RES_PATH} → ${to}`); }
+{ const cr = compactFile(); if (cr.dropped) console.log(`🗜  results.jsonl: ${cr.dropped} duplicate/broken row(s) removed · ${cr.kept} cells`); } // ◂ HR VIS-5e
 const done = RESUME ? readResults() : new Map<string, Result>();
 const todo = SEL.filter((c) => !done.has(c.key));
 console.log(`🚶 walk-hr · ${BASE} · ${todo.length}/${SEL.length} ช่อง (resume ${RESUME ? done.size : "off"}) · clicks ${CLICKS} · out ${OUT}`);
@@ -1081,6 +1137,7 @@ try {
 } finally {
   await browser?.close().catch(() => {});
   cleanProfile();
+  try { compactFile(); } catch { /* บีบไม่ได้ = ไฟล์เดิม (readResults ยังเลือกแถวล่าสุด) */ } // HR VIS-5e ◂
   const del = MINE.length ? (await prisma.session.deleteMany({ where: { id: { in: MINE }, userAgent: UA } })).count : 0;
   console.log(`🧹 ลบ session ของรอบนี้ ${del}/${MINE.length}`);
   await prisma.$disconnect?.();
