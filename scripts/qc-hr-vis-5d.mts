@@ -4,27 +4,11 @@
 //   the 22 wrappers invoked (minimal form) to read their redirect. Fold / height / tab strip / disabled reasons in a browser = walk-hr.mts states 14* 15*.
 import { createRequire } from "node:module";
 import { join } from "node:path";
+import { execFileSync } from "node:child_process"; // ORACLE-EDIT (HR VIS-5d · controller) re-merge 20 Nov ◂
 import { type Any, type Def, ROOT, rd, errText, makeRegistry, qc4Env, makeFixtures, cleanupFx, residueOf, tagOf, sha, stripComments, fileAt, srcFiles, jsonOf, flat, PAYROLL_RULES_FILE, PAYROLL_RULES_SHA, changedVsBase, loadOpt, modState } from "./qc-hr-lib.mjs";
 import { installNetGuard, NET, sweepTenants, sweepResidue } from "./qc-hr-h4.3-lib.mjs";
+import { BASE, hunksOf, changed, installIntl, loadClientSet, inScope, renderTree, CUR, idsWith, elOf, textOfHtml, attrOf, type Rendered } from "./qc-hr-vis-5-lib.mjs";
 import { satArith, minus, idMatch } from "./qc-hr-vis-5a-lib.mjs";
-import { execFileSync } from "node:child_process"; // ORACLE-EDIT (HR VIS-5d re-merge · controller) 20 Nov ◂
-import type { Rendered } from "./qc-hr-vis-5-lib.mjs"; // ORACLE-EDIT (HR VIS-5d re-merge · controller) 20 Nov ◂
-// ORACLE-EDIT (HR VIS-5d re-merge · controller) 20 Nov ▸ post-merge base: once VIS-5d is merged into session/hr, merge-base(HEAD, session/hr) = HEAD and the statics see an empty diff
-//   (K1 red · S1/S2/S3/S6 vacuous). If the merge-base already holds this oracle, BASE = first parent of the oldest first-parent commit that brought it in (= session/hr just
-//   before the --no-ff VIS-5d merge), else the pre-ticket pin c4f5b2b99 when it is an ancestor. QC_VIS5_BASE still overrides; QC_VIS5D_TRUNK (default session/hr) only for the
-//   simulation in hr-VIS-5d-remerge.md. Must run before vis-5-lib is evaluated (it reads QC_VIS5_BASE at import), hence the dynamic import below ◂
-{
- const g = (a: string[]) => { try { return execFileSync("git", a, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return ""; } };
- const ME = "scripts/qc-hr-vis-5d.mts", PIN = "c4f5b2b9973d9aeade9e2b3b001d2fe7a7744b9c", mb = process.env.QC_VIS5_BASE ? "" : g(["merge-base", "HEAD", process.env.QC_VIS5D_TRUNK || "session/hr"]);
- if (mb && fileAt(mb, ME) !== null) {
-  const m = g(["rev-list", "--first-parent", mb, "--", ME]).split("\n").filter(Boolean).at(-1), pre = m ? g(["rev-parse", "--verify", "-q", `${m}^1`]) : "";
-  const anc = (c: string) => { if (!c) return false; try { execFileSync("git", ["merge-base", "--is-ancestor", c, "HEAD"], { cwd: ROOT, stdio: "ignore" }); return true; } catch { return false; } };
-  process.env.QC_VIS5_BASE = pre && fileAt(pre, ME) === null && anc(pre) ? pre : anc(PIN) ? PIN : "";
-  if (!process.env.QC_VIS5_BASE) delete process.env.QC_VIS5_BASE;
-  console.log(`[vis-5d base] VIS-5d already in ${process.env.QC_VIS5D_TRUNK || "session/hr"} (merge-base ${mb.slice(0, 9)}) → BASE ${(process.env.QC_VIS5_BASE ?? "merge-base").slice(0, 9)}`);
- }
-}
-const { BASE, hunksOf, changed, installIntl, loadClientSet, inScope, renderTree, CUR, idsWith, elOf, textOfHtml, attrOf } = await import("./qc-hr-vis-5-lib.mjs"); // ◂ HR VIS-5d re-merge
 
 const SUITE = "qc-hr-vis-5d", ARGV = process.argv.slice(2), FORCE = process.env.QC_FORCE === "1" || ARGV.includes("--force-run"), RECORD = process.env.QC_VIS5D_RECORD === "1", PFX = "qc-hr-vis5d-";
 const H = "src/lib/modules/hr/", APP = "src/app/app/sys/[id]/hr/settings/";
@@ -275,7 +259,11 @@ const SV = { th: flat(MSG.th.hr?.setview ?? {}), en: flat(MSG.en.hr?.setview ?? 
  chk("I2", !miss.length, "all mockup strings", `missing=${L(miss, 6)}`);
 }
 // ── inventory ──
-const INVROWS = ((jsonOf(F.inv)?.rows ?? []) as Any[]), INVBASE = ((JSON.parse(base(F.inv) || '{"rows":[]}').rows ?? []) as Any[]);
+// ORACLE-EDIT (HR VIS-5d · controller) re-merge 20 Nov ▸ post-merge: K1 judges "what VIS-5d changed in the inventory" (conditional changed · base ids kept) against the frozen pre-ticket base
+//   c4f5b2b99 (lane merge-base before VIS-5c was merged) when it is an ancestor of HEAD, else BASE · env QC_VIS5D_TICKET_BASE overrides · scope/foreign-file statics stay on BASE (merge-base) ◂
+const VIS5D_TICKET_BASE = "c4f5b2b9973d9aeade9e2b3b001d2fe7a7744b9c"; // ORACLE-EDIT (HR VIS-5d · controller) re-merge 20 Nov ◂
+const TB = process.env.QC_VIS5D_TICKET_BASE || (() => { try { execFileSync("git", ["merge-base", "--is-ancestor", VIS5D_TICKET_BASE, "HEAD"], { cwd: ROOT, stdio: "ignore" }); return VIS5D_TICKET_BASE; } catch { return BASE; } })(); // ORACLE-EDIT (HR VIS-5d · controller) re-merge 20 Nov ◂
+const INVROWS = ((jsonOf(F.inv)?.rows ?? []) as Any[]), INVBASE = ((JSON.parse(fileAt(TB, F.inv) || '{"rows":[]}').rows ?? []) as Any[]); // ORACLE-EDIT (HR VIS-5d · controller) re-merge 20 Nov: base(F.inv) → fileAt(TB, F.inv) ◂
 const K1S: { pre: string[]; seen: Map<string, Set<string>> } = { pre: [], seen: new Map([[PG, new Set()], [PG_LAW, new Set()]]) };
 {
  const row = (rows: Any[], p: string, t: string) => rows.find((x) => x.page === p && x.testid === t);
@@ -584,7 +572,7 @@ try {
   for (const [k, o] of cache) for (const id of allIds(o.html).filter((i) => i.startsWith("hr-set-"))) if (!INVROWS.some((r) => r.page === PG && r.wo === "VIS-5d" && idMatch(String(r.testid), id))) noRow.push(id);
   for (const v of ["O", "MB"]) for (const id of allIds((await lawp(v)).html).filter((i) => i.startsWith("hr-set-"))) if (!INVROWS.some((r) => r.page === PG_LAW && r.wo === "VIS-5d" && idMatch(String(r.testid), id))) noRow.push(`law:${id}`);
   const rendered = [...cache.values()].some((o) => allIds(o.html).some((i) => i.startsWith("hr-set-")));
-  chk("K1", !K1S.pre.length && !noRow.length && rendered, "rows + conditional + kept", `${L([...K1S.pre, ...[...new Set(noRow)].map((x) => `noRow ${x}`)], 6)}${rendered ? "" : " · no hr-set-* rendered"}`);
+  chk("K1", !K1S.pre.length && !noRow.length && rendered, "rows + conditional + kept", `${L([...K1S.pre, ...[...new Set(noRow)].map((x) => `noRow ${x}`)], 6)}${rendered ? "" : " · no hr-set-* rendered"} ticketBase=${TB.slice(0, 9)}`); // ORACLE-EDIT (HR VIS-5d · controller) re-merge 20 Nov: + ticketBase in the detail ◂
  }
 } catch (e) {
  crashed = errText(e);
