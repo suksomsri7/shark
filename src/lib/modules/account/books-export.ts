@@ -72,7 +72,7 @@ export async function buildBooksArchive(
   const org = settings?.orgName || sys?.name || "สมุดบัญชี";
   const years = retention.value ?? 5;
   const docNoOf = new Map(docs.map((d) => [d.id, d.docNo ?? d.id]));
-  const header = `<h1>${esc(org)}</h1><div class="meta">เลขประจำตัวผู้เสียภาษี ${esc(settings?.taxId ?? "-")} · สาขา ${esc(settings?.branchCode ?? "-")}${settings?.address ? ` · ${esc(settings.address)}` : ""}<br>ส่งออกจากระบบ SHARK เมื่อ ${ymd(new Date())} — สำเนาเพื่อเก็บรักษา</div>`;
+  const header = `<h1>${esc(org)}</h1><div class="meta">เลขประจำตัวผู้เสียภาษี ${esc(settings?.taxId ?? "-")} · สาขา ${esc(settings?.branchCode ?? "-")}${settings?.address ? ` · ${esc(settings.address)}` : ""}<br>ส่งออกจากระบบเลขา เมื่อ ${ymd(new Date())} — สำเนาเพื่อเก็บรักษา</div>`;
 
   // สมุดรายวัน (พิมพ์ได้)
   let lineCount = 0;
@@ -139,7 +139,7 @@ export async function buildBooksArchive(
           bytes += data.length;
           included++;
           status = "รวมแล้ว";
-        } else status = "ดึงไฟล์ไม่ได้ (อยู่นอกคลังของ SHARK หรือเชื่อมต่อไม่ได้) — ดาวน์โหลดจากลิงก์";
+        } else status = "ดึงไฟล์ไม่ได้ (อยู่นอกคลังของเลขา หรือเชื่อมต่อไม่ได้) — ดาวน์โหลดจากลิงก์";
       }
     }
     if (status !== "รวมแล้ว") skipped++;
@@ -149,7 +149,7 @@ export async function buildBooksArchive(
   const duty = legalWarning("SHOP_RECORDS_RETENTION_DUTY", { years });
   const paper = legalWarning("PAPER_ORIGINALS_KEEP");
   const readme = [
-    `สมุดบัญชีของ ${org} — ส่งออกจากระบบ SHARK เมื่อ ${ymd(new Date())}`,
+    `สมุดบัญชีของ ${org} — ส่งออกจากระบบเลขา เมื่อ ${ymd(new Date())}`,
     "",
     `สมุดรายวัน.html / บัญชีแยกประเภท.html — เปิดในเบราว์เซอร์แล้วสั่งพิมพ์ได้ (${entries.length} ใบสำคัญ · ${lineCount} บรรทัด)`,
     `สมุดรายวัน.csv · ผังบัญชี.csv · เอกสาร.csv (${docs.length} ใบ) — เปิดด้วย Excel ได้`,

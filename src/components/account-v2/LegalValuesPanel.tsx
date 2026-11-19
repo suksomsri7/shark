@@ -454,7 +454,7 @@ export function LegalValuesPanel({ systemId, orgSettingsHref, view, save, saveWh
       <section className="card flex flex-col gap-2 p-5">
         <h2 className="text-base font-semibold">อัตราภาษีและกำหนดยื่น</h2>
         <p className={helpCls}>
-          ค่าเริ่มต้นของระบบมาจากผลค้นคว้ากฎหมายของ SHARK (มีที่มา ป้ายความเชื่อมั่น และวันที่ตรวจทุกแถว) ไม่ใช่คำปรึกษาทางกฎหมายหรือภาษี ·
+          ค่าเริ่มต้นของระบบมาจากผลค้นคว้ากฎหมายของเลขา (มีที่มา ป้ายความเชื่อมั่น และวันที่ตรวจทุกแถว) ไม่ใช่คำปรึกษาทางกฎหมายหรือภาษี ·
           ร้านตั้งค่าของตัวเองแทนได้ทุกแถว ระบบจะใช้ค่าของร้านและแสดงคำเตือนเมื่อต่างจากค่าเริ่มต้น — {CHECK_WITH_ACCOUNTANT_TH}
         </p>
         <p className="text-sm" data-testid="legal-entity-kind">
