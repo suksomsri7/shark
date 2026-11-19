@@ -6,6 +6,7 @@
 import { execFileSync } from "node:child_process";
 import { type Any, type Def, ROOT, rd, errText, makeRegistry, stripComments, importsOf, flat, jsonOf, fileAt, srcFiles } from "./qc-hr-lib.mjs";
 import { installNetGuard, NET } from "./qc-hr-h4.3-lib.mjs";
+import { v5eBRun } from "./qc-hr-vis-5e-lib.mjs"; // HR VIS-5e · B oracle 20 Nov ▸ lane-B helpers ◂
 import { H, BASE, TH, EN, INV, installIntl, renderTree, h, textOfHtml, unent, ticketBase } from "./qc-hr-vis-5-lib.mjs";
 import { vis5eOk, vis5eKeyOk, vis5eJudge, pinnedBase, VIS5E_TICKET_BASE, VIS5E_ORACLE_EDITS, laneOf, type Judge } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ▸ VIS5E_ALLOW + ticket-base pin (X-N* · X-B1 · C0-S1/S2/S5 post-merge) ◂
 
@@ -44,6 +45,25 @@ const CHECKS: Def[] = [
  D("C0-Z1", "-", "CG", "residue: no new/changed file under src/ prisma/ scripts/ during the run · no outbound request · C0 opens no DB connection"),
  // ═════════════ lane A — TODO (append here) ═════════════
  // ═════════════ lane B — TODO (append here) ═════════════
+ // HR VIS-5e · B oracle 20 Nov ▸ payroll · documents · reports (brief §8 lane B + owner answers 20 Nov + VIS-5d hand-overs) · helpers v5eB* in qc-hr-vis-5e-lib · notes hr-VIS-5e-B-oracle.md ◂
+ D("B-S1", "§8 B · rulings", "MG", "[static] [control] lane-B files (+ hr/payroll/page.tsx, moved to B): every hunk adds \"HR VIS-5e · B … ◂\" · a hunk inside a VIS-5d settings card names its VIS-5d item · companion files unchanged (V5EB_FROZEN)"),
+ D("B-L1", "L7 L11 · §9", "MR", "[static] no Thai literal (string/template/regex/JSX text · ฿ not Thai) in lane-B files except V5EB_TH_KEEP (literals older suites read from source + deptName default)"),
+ D("B-L2", "L10 · OQ3(1)", "MR", "[static] lane-B files: no \"th-TH\" · formatThaiDate* · beDate( · account-v2 DateInput"),
+ D("B-L3", "§7.4 · F16.4", "MR", "[static] every Thai literal removed vs BASE = a th value under hr.* char for char ({x}↔${x}) · lane-B blocks th = en keys · non-empty · en no Thai"),
+ D("B-L4", "§7.7", "mG", "[static] every literal translator key used in lane-B files exists in th and en"),
+ D("B-L5", "L11 · C5", "CR", "[static] PAY_SCOPE_EXCLUDED_TEXT on screen via a lane-B key whose th IS the constant (en no Thai, keeps {n}) in payroll-run-ui + payroll-ui · constant only in the reports.ts CSV note"),
+ D("B-D1", "D1–D9 · L10", "MR", "[static] no raw periodKey/day/payDay/asOfDay/consentAt/runStatus as ICU value or JSX child · no bkkTime file times · no \"งวด ${periodKey}\" titles in lane-B files"),
+ D("B-D3", "D11", "MR", "[static] no native date/time/month/datetime-local input or DateInput in lane-B files · each base field = Hr*Field, same name (+ test id; consentAt keeps required + max)"),
+ D("B-D4", "OQ2 · D5", "CR", "[static] filings: ty = HrYearField hr-taxcert-year · fp = HrMonthField / HrYearField hr-filing-period · no visible ty/fp text input · hidden C.E. ty kept · no ค.ศ./ปปปป label key used · bulk year by locale"),
+ D("B-V1", "Y14 · OQ5", "MR", "[pure] run2WorkedDays(days, id) → null (\"—\") with no rows / no day with workMin > 0 · used by table + drawer · no `days.get(…) ?? 0`"),
+ D("B-V2", "B3", "MR", "[static] page pay → paid · reverse → reversed · r2Ok ⊇ both · hr.run2.paid «บันทึกว่าจ่ายแล้ว» · reversed «กลับรายการแล้ว» · RUN2_MSG/run2MsgCode never paid/reversed"),
+ D("B-V3", "B4 · B5 · OQ9", "MR", "[pure] run2ReviewSplit {fix, warn} (V5EB_WARN = warn) + run2DraftTexts(t, split) {banner, step}: «ต้องแก้ N · เตือน M» · no zero part · none → «พร้อมอนุมัติ» · en no Thai · used by banner + stepper"),
+ D("B-V4", "B6", "mR", "[static] hr-run2-flash = bordered box (border + rounded) · #hr-run2 section has scroll-mt-*"),
+ D("B-W1", "Y1", "MR", "[static] payroll page passes `wrap` to ModuleTabs"),
+ D("B-T44", "B7", "MR", "[static] lane-B buttons/SubmitButton/ConfirmDialog triggers/summary/button-like links have a 44 px class (VIS-5d cards + unresolvable classes skipped)"),
+ D("B-M1", "OQ1", "MG", "[static] [control] money stays «฿x.00»: no compact/0-decimal format added · 2-decimal helper kept"),
+ D("B-I1", "§7.7 · O18", "MG", "[static] new lane-B test ids have inventory rows wo VIS-5e · no inventoried BASE id gone"),
+ D("B-N1", "§9 controls", "CG", "[pure] [control] synthetic: scanners flag bad / pass good · normaliser · marker · reference-good helpers pass the judges, reference-bad fail"),
  // ═════════════ lane C — TODO (append here) ═════════════
  // ═════════════ lane D — TODO (append here, only if C2 opens lane D) ═════════════
  // ═════════════ controller — VIS5E_ALLOW negative control (append when the allowlists land · design in hr-VIS-5e-oracle.md §4) ═════════════
@@ -258,6 +278,8 @@ const ruErr = RU.__err ? `rules ${RU.__err}` : "";
 //  - D11 swap in lane-B files · filings tax-year field = HrYearField name "ty" (B.E. on th · C.E. submitted · label + bulk button B.E.)
 //  - Y14 workedDays vectors (no rows → —, rows all workMin 0 → —, worked days → n) · OQ5
 //  - B3 result codes paid / reversed (allowlist) · B4 banner_DRAFT when 0 · B5/OQ9 split "ต้องแก้ N · เตือน M"
+// HR VIS-5e · B oracle 20 Nov ▸ lane B section — statics + pure vectors, logic in qc-hr-vis-5e-lib v5eBRun (no DB query; qc4Env only loads the QC env so payroll-run-ui can be imported) · contract + walker list in hr-VIS-5e-B-oracle.md ◂
+for (const [id, ok, want, got] of await v5eBRun(BASE, imp)) chk(id, ok, want, got); // HR VIS-5e · B ◂
 // ═════════════ lane C — attendance · roster · kiosk · self · employee form (TODO) ═════════════
 //  - same language / th-value / th-TH rules on lane-C files · D11 swap in lane-C files (self-ui DateField → HrDateField controlled mode)
 //  - B7 44 px on lane-C primary buttons and inputs · B12 clock button only when allowed

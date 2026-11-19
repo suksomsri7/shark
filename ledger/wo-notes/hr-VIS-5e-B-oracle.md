@@ -1,0 +1,99 @@
+# HR VIS-5e — lane B oracle notes (payroll · documents · reports) · 20 Nov 2026
+
+Tree `/root/projects/shark-hr-b` · branch `wip/hr-vis-5e-b` from local `session/hr` e2831c861 (= BASE, merge-base) · ticket base TB 747095210.
+Run: `bash scripts/iso.sh bash scripts/qc-hr.sh bash scripts/with-gate-lock.sh env QC_FORCE=1 pnpm exec tsx scripts/qc-hr-vis-5e.mts` (lane-B ids `B-*`).
+Red output: `hr-VIS-5e-B-red.txt`. No DB query: `qc4Env` is called once only to load the QC env, so `payroll-run-ui.tsx` can be imported (it validates `SESSION_SECRET` on import). C0-Z1 (residue + outbound) stays green.
+
+## 0. Files changed (oracle-only)
+| file | hunks | what |
+|---|---|---|
+| `scripts/qc-hr-vis-5e.mts` | 3 | import `v5eBRun` (own line after the h4.3-lib import) · 18 registry rows under the "lane B — TODO" comment · one call line after the lane-B TODO comment block. +4.3 KB → 45.7 KB (room left for A and C). |
+| `scripts/qc-hr-vis-5e-lib.mts` | 2 | **(1) one marked line right after `VIS5E_ALLOW`: `hr/payroll/page.tsx` moves from lane A to lane B** (A's page pattern excludes it, B's file list gets it) — **keep this line on merge**. (2) appended block "lane B helpers" — every export prefixed `v5eB`/`V5EB` (+ aliased imports `jsonOfB`, `stripB`, `fileAtB`, `qc4EnvB`, `createRequireB`), so a union with lanes A/C appends cannot collide. |
+| `scripts/qc-hr-priv-2.mts` | 2 | C5 ORACLE-EDIT (ruled): S2 `note` = `v5eBNoteOk(payroll-ui) && v5eBNoteOk(payroll-run-ui)` — the constant, or a lane-B key whose th value IS `PAY_SCOPE_EXCLUDED_TEXT` (en non-empty, no Thai, keeps `{n}`) and the file calls it. |
+| `scripts/qc-hr-vis-5a.mts` | 2 | C5 consequence: K4 `excludedOnNote` also accepts the key call within 300 chars after `data-testid="hr-run2-excluded"` (`v5eBNoteNear`). Without it K4 turns red the moment L11 is done. |
+Every hunk carries `HR VIS-5e … ◂` (own oracles) or `ORACLE-EDIT (HR VIS-5e · B oracle) 20 Nov … ◂` (priv-2, vis-5a — both in `VIS5E_ORACLE_EDITS`).
+
+## 1. Contract for the builder (what the checks expect)
+- **Pure helpers exported from `payroll-run-ui.tsx`** (no new src file):
+  - `run2WorkedDays(days: ReadonlyMap<string, number> | null, employeeId: string): number | null` → `null` (UI "—") when `days` is null, the id is missing, or its count is 0; else the count. Table cell (`:336`) and drawer (`:405`) use it; no `days.get(…) ?? 0` into `t("days")`. `pay-run-view.ts` stays frozen.
+  - `run2ReviewSplit(review: readonly { code: string }[]): { fix: number; warn: number }` — warn = `WORKED_ON_LEAVE UNPLANNED HOLIDAY_LEAVE RECEIVABLE RECEIVABLE_ATT YTD_OPENING`; every other code (today `PENDING_LEAVE`, `YTD_REBUILD`; any new one) = fix. Basis: approval refuses PENDING_LEAVE (WE_BLOCKING → WORK_ENTRIES gate) and YTD_REBUILD (digest → INPUTS_CHANGED); the others are WE_INFO / receivable notes / "เตือนเท่านั้น".
+  - `run2DraftTexts(t, split): { banner: string; step: string }` with `t` = the `hr.run2` translator. th banner contains «ต้องแก้ N» and/or «เตือน M»; a part with 0 is not shown; nothing → contains «พร้อมอนุมัติ» and no digit; warn-only never says «ต้องแก้» or «ก่อนอนุมัติ»; en no Thai, shows the non-zero numbers. `step` shows only the fix count ("" or digit-free when 0). Banner (`:262`) and stepper (`:281`) use them — the old `t("banner_DRAFT"|"stepReviewSub", { n: reviewN })` calls go.
+- **B3:** payroll page `pay` → `run2Back(…, r.ok ? "paid" …)`, `reverse` → `"reversed"`; `r2Ok` lists created done approved synced paid reversed; new keys `hr.run2.paid` th «บันทึกว่าจ่ายแล้ว», `hr.run2.reversed` th «กลับรายการแล้ว» (brief wording); RUN2_MSG keeps no such key.
+- **L11:** a new lane-B key (e.g. `hr.run2.excluded`) with th = `PAY_SCOPE_EXCLUDED_TEXT` byte for byte, used by `payroll-run-ui.tsx:192` and `payroll-ui.tsx:390` (both files); `reports.ts` keeps the constant for the CSV.
+- **D11 pins** (Hr*Field from `./date-fields` / `../date-fields`, same `name`, test id moved to `testId`): PayAdjustForm `periodKey` (Month) · RunRowActions `periodKey` (Month), `payDate` (Date) · bank `beff` · opening `asof_${id}` · run `payDate` · run `paidOn` testId `hr-markpaid-date` (**the account-v2 `DateInput` at `payroll-run-ui.tsx:634` is a Thai-C.E. text field on every locale — not in the brief census, included**) · stock `consentAt` testId `hr-stock-consent-at` keeps `required` + `max` · reports `period` Month/Date testId `hr-report-period`.
+- **OQ2 tax year (filings):** `ty` → `HrYearField name="ty" testId="hr-taxcert-year"`; `fp` → `HrMonthField` (PND1) / `HrYearField` (PND1A), testId `hr-filing-period`; hidden `ty` (C.E.) stays; labels must not use keys whose th says ค.ศ./ปปปป (`hr.filing.month/year/taxYear` today) → new B.E. label keys; bulk button year by locale (th B.E. · en C.E.; today `ty + 543` on both).
+- **B6:** `hr-run2-flash` bordered box (`border` + `rounded…`) · `<section id="hr-run2">` gets `scroll-mt-*`.
+- **Y1:** payroll page `<ModuleTabs … wrap />` (lane B now owns the page).
+- **Language:** no Thai literal left in lane-B files except `V5EB_TH_KEEP` (§3 R-B2); every literal removed must reappear as a th value under `hr.*` character for character (`${x}` ↔ `{x}`); new keys only under run2 payview payadj stock we attpay bank filing ytd report.
+- **Hunks:** every lane-B hunk adds a line with `HR VIS-5e · B … ◂`; a hunk inside a VIS-5d card (PayrollEngineCard · WorkSettingsCard · AttendancePayPolicyCard · BankSettingsCard · FilingSettingsCard) must also name its VIS-5d review item (`VIS-5d r3 V5` …) and vis-5d must stay 28/28.
+
+## 2. Item → check
+| item | check | note |
+|---|---|---|
+| L7 legacy payroll views Thai | B-L1 · B-L3 · B-L4 | + walker EN-THAI |
+| L10 dates (lane files) | B-L2 · B-D1 | + walker ISO-LABEL |
+| L11 / C5 | B-L5 + priv-2 S2 + vis-5a K4 edits | walker LIMITED-NOTE (selector-based, unaffected) |
+| D1 stock period/status/signed | B-D1 (stock 168 222 227 252) | |
+| D2 old-run dialog titles | B-D1 (RunRowActions 60 70 81) | + V |
+| D3 hours view | B-D1 (we 38 161) | |
+| D4 bank file line + file times | B-D1 (bank 117 · bkkTime 311) | |
+| D5 filings period/tile/file list | B-D1 (filings 163 197 287 290) · B-D4 | |
+| D6 opening as-of | B-D1 (opening 95) | |
+| D7 deduction days | B-D1 (attpay 156 201) | |
+| (found) payslip opening as-of | B-D1 (payslip 231) | not in brief list |
+| D8 slip chip name / review count | — | V (investigate first; formula untouched) |
+| D9 report dates in tables | — | walker ISO-LABEL; CSV bytes = h3.9 + B-S1 (reports.ts, reports-rules.ts frozen) |
+| D10 minutes "3374" | — | V |
+| D11 swap in lane files | B-D3 · B-D4 | + walker NATIVE-PICKER + builder presses |
+| Y1 payroll page wrap | B-W1 | |
+| Y2 report chips · Y12 Y13 Y15–Y20 | — | walker FIT-CLIP/HSCROLL · V; Y13 also vis-5a (b) |
+| Y14 / OQ5 | B-V1 | |
+| Y18 / OQ1 money «฿x.00» | B-M1 (control) | + V |
+| B1 stock take disabled | — | walker DISABLED-NO-REASON |
+| B3 | B-V2 | |
+| B4 · B5 · OQ9 | B-V3 | |
+| B6 | B-V4 | + V |
+| B7 (lane files) | B-T44 | + walker TAP-44 (primary at 390 = FAIL) |
+| B9 YTD hint for limited payroll viewer | — | V + vis-5a Y1 (walk) |
+| O14–O17 | — | V (O14/O17 need investigation / controller ruling first) |
+| VIS-5d r1 N5 (read-only engine + deduction-rule cards without reason line, M/MB) | — | V/walker (inside cards; marker must name "VIS-5d r1 N5") |
+| VIS-5d r3 V5 · r2 X1(b) · r1 §8.8 (filing address/select cut, bank chip wraps, cut select values 1024/1536) | — | walker FIT-CLIP 1024/1280/1536 + V |
+| VIS-5d r1 §8.4 one card style (engine, bank, filings, work-minutes, deduction cards) | — | V |
+| scope / marking / companions | B-S1 (control) | |
+| test ids ↔ inventory | B-I1 (control) | |
+| controls | B-N1 | synthetic + reference-good/bad implementations |
+
+## 3. Rulings needed BEFORE the builder starts
+- **R-B1 (OQ9 classification):** warn = WORKED_ON_LEAVE UNPLANNED HOLIDAY_LEAVE RECEIVABLE RECEIVABLE_ATT YTD_OPENING; fix = PENDING_LEAVE YTD_REBUILD + any unknown code; zero parts hidden; stepper counts fixes only. NEGATIVE_NET is a row flag (approval refuses it) and is NOT a review item today — default: not counted in the banner (unchanged). Confirm or change the lists.
+- **R-B2 (source-frozen Thai):** three older suites read Thai literals from lane-B SOURCE: `qc-hf-hr-privacy` OT-7 (`PayAdjustForm` «กรอกทีละ 0.25 ชม.»), `qc-hr-h0.1` S7.1 (`RunRowActions` triggerLabel «ดึงข้อมูลใหม่», «ลบร่าง», dialog «ยืนยันคำนวณใหม่»), `qc-hr-h0.2` (`payroll-ui`+`RunRowActions` include «ยังไม่คิดตามสัดส่วน» — `PARTIAL_MONTH_TEXT`). Default in this oracle: they stay Thai (named exceptions `V5EB_TH_KEEP`), so those strings remain Thai on en pages. Alternative: ORACLE-EDIT those three checks to accept "a key whose th = the literal" (same shape as C5) and drop them from `V5EB_TH_KEEP`. `filings/ui.tsx:454` «สำนักงานใหญ่» is a submitted default VALUE → exception kept either way.
+- **R-B3:** helper names/signatures in §1 (exported from `payroll-run-ui.tsx`).
+- **R-B4:** vis-5a K4 edited together with priv-2 S2 (C5 covers priv-2 only by name).
+- **R-B5:** `paidOn` DateInput (account-v2) and the filings `fp` text field (PND1 month / PND1A year) are in D11/OQ2 scope here although the brief's census lists only native inputs. Not checked (default: leave): `ClaimGiveBack` `periodKey` text field (pattern YYYY-MM) and reports-ui year (`type="number"`, C.E.).
+- **R-B6:** B-L3 is strict: a Thai literal deleted from a lane-B file with no identical th value under `hr.*` is RED (that is how rewording is caught). A builder who removes a text on purpose (dead/duplicate) asks for an ORACLE-EDIT with the line.
+- **R-B7:** hunks inside VIS-5d cards only for the VIS-5d hand-over items, marker names the item.
+
+## 4. Walker / visual list (not faked as statics)
+EN-THAI on every lane-B state (11a 11b 11v-* 13a–c) · ISO-LABEL incl. report tables (D9) and the engine card in-force dates (`${x.from} – ${x.to}`) · NATIVE-PICKER + real picker presses (month fallback forced) for all §1 D11 fields + `ty`/`fp` round-trip (th shows 2568, URL/submit carries 2025) · FIT-CLIP/HSCROLL at 1024/1280/1366/1536: Y12 tiles, Y15 drawer, Y17 big amounts, Y19 widths, Y2 report chips, VIS-5d V5/X1(b)/§8.8 · Y13 390 height ≤ 3000 · Y16 reason under «ต้องตรวจ» with drawer open · Y18/OQ1 table money · Y20 en drawer title · D8 slip chips · D10 minutes as h/m · B1 `hr-stock-take` · B6 flash visible under the top bar · B9 PB view · O14–O17 · VIS-5d N5 reason lines (M/MB) and §8.4 card style · TAP-44 at 390 for every lane-B button · LIMITED-NOTE of PB (en text now from the key).
+
+## 5. Base status (forced, this branch)
+See `hr-VIS-5e-B-red.txt`. Lane B: RED 12 for the right reason — B-L1 (132 Thai literals; 6 named exceptions), B-L2 (th-TH in payroll-ui/payroll-run-ui + DateInput), B-L5 (constant on screen, no key), B-D1 (20 ISO sites), B-D3 (6 native + DateInput, 10 pins missing), B-D4 (ty/fp text inputs, ค.ศ. keys, `ty + 543`), B-V1/B-V3 (exports absent), B-V2 (pay/reverse → done, keys absent), B-V4, B-W1, B-T44 (10 controls < 44 px). GREEN as registered: B-S1, B-L3, B-L4, B-M1, B-I1, B-N1. C0 and X sections unchanged and green; C0-Z1 green.
+Live controls and suite results: §6.
+
+## 6. Controls + suites
+**Pure controls (every run, B-N1):** literal scanner (string / template / JSX run, comment + ฿ ignored) · message normaliser (moved vs reworded) · ISO scanner (raw ICU value, JSX child, bkkTime, title flagged; periodLabel(), `key=`, `${…}` in href not flagged) · 44 px scanner · native/DateInput scanner · field pin · lane-B marker (B / no lane / A) · translator-key scanner (scope + shadowed param + namespace object + .rich) · money regex · reference-good `run2ReviewSplit`/`run2DraftTexts`/`run2WorkedDays` pass the judges; reference-bad (all-fix split · old «ต้องตรวจ N รายการก่อนอนุมัติ» texts · `?? 0` days) fail.
+
+**Live controls** — a scratch `git worktree` of HEAD under /tmp (the oracle edits copied in, node_modules symlinked, suites run there with the lane wrapper; removed afterwards). Editing src in the lane tree itself was refused by the session's permission guard, so no live edit touched `/root/projects/shark-hr-b/src`.
+| state (scratch tree) | vis-5e lane B | priv-2 | vis-5a |
+|---|---|---|---|
+| P: page `wrap` + pay→paid / reverse→reversed + r2Ok + `hr.run2.paid/reversed/excluded` (th = constant) + run-ui note via `t("excluded")` + flash box + scroll-mt, all hunks `HR VIS-5e · B ◂` | B-W1 B-V2 B-V4 GREEN · B-L5 RED `run=excluded ui=null constantOnScreen=payroll-ui` (payroll-ui not converted — correct) · B-S1 C0-S1 C0-S5 B-L3 green · 40/49 | 47/47 (S2 green via the key — without the edit S2 would see no constant use in run-ui) | 42/42 (K4 green via `v5eBNoteNear`) |
+| Na: same, th `excluded` one word different | B-L5 RED `run=null` | **46/47 S2 RED** `note` | **39/42 K4 RED** (`excludedOnNote=false`) + R5/R6 RED (rendered note) |
+| Nb: unmarked line in run-ui · page hunk marked `HR VIS-5e · A` · new `data-testid="hr-run2-qcnew"` without inventory row | **B-S1 RED** `run-ui@29:unmarked · page@168:unmarked` · **C0-S1 RED** (vis5eOk: unmarked / cross-lane) · **B-I1 RED** `new=hr-run2-qcnew` | — | — |
+| Nc: marked `HR VIS-5e · B ◂` line inside PayrollEngineCard | **B-S1 RED** `run-ui@642:card` | — | — |
+| Nd: same line naming `VIS-5d r1 N5` | B-S1 GREEN | — | — |
+| Ne: ClaimGiveBack «งวดที่คืน» replaced, no message with that th | **B-L3 RED** `lost=ClaimGiveBack«งวดที่คืน»` | — | — |
+| Nf: + `hr.run2.giveBackPeriod` th «งวดที่คืน» / en | B-L3 GREEN | — | — |
+Found by Na and fixed: `v5eBNoteOk` first accepted the constant's kept `import` line (as the old S2 regex did); it now needs a use outside the import.
+
+**Suites on the final oracle (lane tree, forced, `iso.sh qc-hr.sh with-gate-lock.sh`):** vis-5e 37/49 exit 1 (= the 12 lane-B reds above; C0 + X 31/31 green, C0-Z1 green) · unforced the same 37/49 (C0 marker present → not skipped) · priv-2 47/47 · vis-5a 42/42 · vis-5b 34/34 · vis-5c 43/43 · vis-5d 28/28 · h4.3 45/45 · leave-3 53/53 · preprod-1 57/57 · fitness 54/54 env + no env · fitness-hr 9/9 env + no env · typecheck exit 0, 0 errors (one earlier run: 1 error in my own lib, `AnyBB` typo, fixed — type-only; vis-5e re-run unchanged).
+Not run: priv-3 (its S4 knows only its own marker — the known lane red class for oracle edits), picker suites (no src change), walker (no server in this step).
+Sizes: qc-hr-vis-5e.mts 45.7 KB · qc-hr-vis-5e-lib.mts ≈ 44 KB.

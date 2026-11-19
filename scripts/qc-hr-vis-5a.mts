@@ -8,6 +8,7 @@ import { installNetGuard, NET, sweepTenants, sweepResidue } from "./qc-hr-h4.3-l
 import { v1Item, v2Item } from "./qc-hr-h3.8-lib.mjs";
 import { changedFiles, fileAt, bodyOf } from "./qc-hr-priv-2-lib.mjs";
 import { vis5eOk } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov: VIS5E_ALLOW (brief §7.8) ◂
+import { v5eBNoteNear } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · B oracle) 20 Nov C5 ◂
 import { VIEWS, MSG, LOC, installIntlShim, idsIn, idMatch, elById, textOfHtml, THAI, AMOUNT, labelOf, satArith, minus, vis5aUnmarked, oracleEditOk, payrollParams, ROUTES, ROUTE_SRC, spOf, appPages, serverActionCaptures, swcBoundArgs } from "./qc-hr-vis-5a-lib.mjs";
 
 const SUITE = "qc-hr-vis-5a", ARGV = process.argv.slice(2), FORCE = process.env.QC_FORCE === "1" || ARGV.includes("--force-run"), PFX = "qc-hr-vis5a-";
@@ -236,7 +237,7 @@ const PV = await loadOpt(F.view, "@/lib/modules/hr/pay-run-view"), PL = await lo
  const ids = testidsOf(rd(F.runUi), "hr-run2-"), gone = OLD_RUN2.filter((t) => t !== "hr-run2" && !ids.has(t));
  chk("K3", !others.length && !gone.length && /data-testid="hr-run2"/.test(rd(F.runUi)), "", `others=${L(others)} gone=${L(gone)}`);
  const k4 = NEW_IDS.filter((i) => !ids.has(i));
- const excl = /data-testid="hr-run2-excluded"[^\n]*PAY_SCOPE_EXCLUDED_TEXT|PAY_SCOPE_EXCLUDED_TEXT[^\n]*data-testid="hr-run2-excluded"/.test(rd(F.runUi)) || /<[^>]*data-testid="hr-run2-excluded"[^>]*>[\s\S]{0,300}PAY_SCOPE_EXCLUDED_TEXT/.test(rd(F.runUi));
+ const excl = /data-testid="hr-run2-excluded"[^\n]*PAY_SCOPE_EXCLUDED_TEXT|PAY_SCOPE_EXCLUDED_TEXT[^\n]*data-testid="hr-run2-excluded"/.test(rd(F.runUi)) || /<[^>]*data-testid="hr-run2-excluded"[^>]*>[\s\S]{0,300}PAY_SCOPE_EXCLUDED_TEXT/.test(rd(F.runUi)) || v5eBNoteNear(rd(F.runUi), "hr-run2-excluded"); // ORACLE-EDIT (HR VIS-5e · B oracle) 20 Nov C5: or the lane-B key whose th IS the constant ◂
  chk("K4", !k4.length && excl, "", `missing=${L(k4)} excludedOnNote=${excl}`);
  const ru = stripComments(rd(F.runUi)), tl = ru.split("\n").filter((l) => /data-testid="hr-run2-table"/.test(l));
  const k5 = { one: tl.length === 1, noMinW: tl.every((l) => !/min-w-\[/.test(l)), md: /md:table-cell/.test(ru), oneTable: (ru.match(/<table\b/g) ?? []).length === 1 };
