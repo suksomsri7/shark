@@ -136,7 +136,7 @@ export async function ConnectionsMini({ ctx }: { ctx: { tenantId: string; system
     <section data-testid="hr-set-connections" className="rounded-[18px] border border-[color:var(--color-line)] bg-[color:var(--color-surface)] px-6 pb-3 pt-5">
       <div className="mb-1 flex items-center gap-2">
         <h2 className="flex-1 text-base font-bold">{t("conn.title")}</h2>
-        <Link href="/app/settings/connections" className="inline-flex min-h-11 items-center px-1 text-[13px] font-semibold text-[color:var(--color-accent)]">
+        <Link href="/app/settings/connections" className="inline-flex min-h-11 min-w-11 items-center justify-end px-1 text-[13px] font-semibold text-[color:var(--color-accent)]">
           {t("conn.all")}
         </Link>
       </div>

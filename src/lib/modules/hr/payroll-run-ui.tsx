@@ -661,7 +661,7 @@ export async function PayrollEngineCard({ systemId, flash, flashOk, onSave }: { 
         </p>
       )}
       {owner && (
-        <form action={onSave!} className="flex flex-wrap items-end gap-2">
+        <form action={onSave!} className="grid grid-cols-1 items-end gap-2 sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">{/* HR VIS-5d ▸ รุ่น · เพดาน 2 ช่อง · ปุ่ม อยู่แถวเดียว (ความสูงแท็บรอบจ่าย) ◂ */}
           <input type="hidden" name="systemId" value={systemId} />
           <label className="flex flex-col text-sm">
             {t("engineTitle")}
@@ -681,7 +681,7 @@ export async function PayrollEngineCard({ systemId, flash, flashOk, onSave }: { 
           <button type="submit" className={btn} data-testid="hr-run2-engine-save">
             {t("engineSave")}
           </button>
-          <p className="w-full text-xs text-[color:var(--color-muted)]">{t("warnCapRaised")}</p>
+          <p className="text-xs text-[color:var(--color-muted)] sm:col-span-full">{t("warnCapRaised")}</p>{/* HR VIS-5d ◂ */}
         </form>
       )}
     </section>
