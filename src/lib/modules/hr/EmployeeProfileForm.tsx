@@ -5,6 +5,7 @@ import Link from "next/link"; // HR VIS-5c ▸ ยกเลิก = กลับ
 import { useTranslations } from "next-intl"; // HR VIS-5c ▸ ข้อความแถบล่าง (hr.people.form) ◂
 import { saveEmployeeProfileAction, type ProfileState } from "./actions";
 import { profileFormId, type EmployeeProfileDto } from "./privacy-shared"; // HR H1.1 ▸ profileFormId ◂
+import { HrDateField } from "./date-fields"; // HR VIS-5e · C ▸ D11 ◂
 
 // ฟอร์มโปรไฟล์พนักงาน — บันทึกทีเดียวทั้งหน้า + ผลลัพธ์ inline (ไม่ใช้ alert)
 // ช่องอ่อนไหวจะถูก render เฉพาะผู้มีสิทธิ์ (ตัดสินฝั่ง server แล้วส่ง canSeeSensitive มา)
@@ -44,16 +45,16 @@ export default function EmployeeProfileForm({
         <legend className="text-sm font-medium">{t("legend.personal")}</legend>{/* HR VIS-5c */}
         <div className="grid grid-cols-2 gap-2">
           <Field label={t("name")}>{/* HR VIS-5c */}
-            <input name="name" required defaultValue={emp.name} className="input" />
+            <input name="name" required defaultValue={emp.name} className="input min-h-11" />{/* HR VIS-5e · C ▸ B7 ◂ */}
           </Field>
           <Field label={t("nickname")}>{/* HR VIS-5c */}
-            <input name="nickname" defaultValue={emp.nickname ?? ""} className="input" />
+            <input name="nickname" defaultValue={emp.nickname ?? ""} className="input min-h-11" />{/* HR VIS-5e · C ▸ B7 ◂ */}
           </Field>
           <Field label={t("code")}>{/* HR VIS-5c */}
-            <input name="code" defaultValue={emp.code ?? ""} placeholder={t("codePh")} className="input" />
+            <input name="code" defaultValue={emp.code ?? ""} placeholder={t("codePh")} className="input min-h-11" />{/* HR VIS-5e · C ▸ B7 ◂ */}
           </Field>
           <Field label={t("gender")}>{/* HR VIS-5c */}
-            <select name="gender" defaultValue={emp.gender ?? ""} className="input">
+            <select name="gender" defaultValue={emp.gender ?? ""} className="input min-h-11">{/* HR VIS-5e · C ▸ B7 ◂ */}
               <option value="">{t("notSet")}</option>{/* HR VIS-5c */}
               <option value="MALE">{t("genderOpt.MALE")}</option>
               <option value="FEMALE">{t("genderOpt.FEMALE")}</option>
@@ -61,10 +62,10 @@ export default function EmployeeProfileForm({
             </select>
           </Field>
           <Field label={t("birth")}>{/* HR VIS-5c */}
-            <input name="birthDate" type="date" defaultValue={d(emp.birthDate)} className="input" />
+            <HrDateField name="birthDate" defaultValue={d(emp.birthDate)} className="text-[color:var(--color-ink)]" />{/* HR VIS-5e · C ▸ D11 ◂ */}
           </Field>
           <Field label={t("marital")}>{/* HR VIS-5c */}
-            <select name="maritalStatus" defaultValue={emp.maritalStatus ?? ""} className="input">
+            <select name="maritalStatus" defaultValue={emp.maritalStatus ?? ""} className="input min-h-11">{/* HR VIS-5e · C ▸ B7 ◂ */}
               <option value="">{t("notSet")}</option>{/* HR VIS-5c */}
               <option value="SINGLE">{t("maritalOpt.SINGLE")}</option>
               <option value="MARRIED">{t("maritalOpt.MARRIED")}</option>
@@ -74,10 +75,10 @@ export default function EmployeeProfileForm({
             </select>
           </Field>
           <Field label={t("phone")}>{/* HR VIS-5c */}
-            <input name="phone" inputMode="tel" defaultValue={emp.phone ?? ""} className="input" />
+            <input name="phone" inputMode="tel" defaultValue={emp.phone ?? ""} className="input min-h-11" />{/* HR VIS-5e · C ▸ B7 ◂ */}
           </Field>
           <Field label={t("email")}>{/* HR VIS-5c */}
-            <input name="email" type="email" defaultValue={emp.email ?? ""} className="input" />
+            <input name="email" type="email" defaultValue={emp.email ?? ""} className="input min-h-11" />{/* HR VIS-5e · C ▸ B7 ◂ */}
           </Field>
         </div>
       </fieldset>
@@ -86,13 +87,13 @@ export default function EmployeeProfileForm({
         <legend className="text-sm font-medium">{t("legend.employment")}</legend>{/* HR VIS-5c */}
         <div className="grid grid-cols-2 gap-2">
           <Field label={t("position")}>{/* HR VIS-5c */}
-            <input name="position" defaultValue={emp.position ?? ""} placeholder={t("positionPh")} className="input" />
+            <input name="position" defaultValue={emp.position ?? ""} placeholder={t("positionPh")} className="input min-h-11" />{/* HR VIS-5e · C ▸ B7 ◂ */}
           </Field>
           <Field label={t("department")}>{/* HR VIS-5c */}
-            <input name="department" defaultValue={emp.department ?? ""} placeholder={t("departmentPh")} className="input" />
+            <input name="department" defaultValue={emp.department ?? ""} placeholder={t("departmentPh")} className="input min-h-11" />{/* HR VIS-5e · C ▸ B7 ◂ */}
           </Field>
           <Field label={t("employmentType")}>{/* HR VIS-5c */}
-            <select name="employmentType" defaultValue={emp.employmentType ?? ""} className="input">
+            <select name="employmentType" defaultValue={emp.employmentType ?? ""} className="input min-h-11">{/* HR VIS-5e · C ▸ B7 ◂ */}
               <option value="">{t("notSet")}</option>{/* HR VIS-5c */}
               <option value="FULL_TIME">{t("typeOpt.FULL_TIME")}</option>
               <option value="PART_TIME">{t("typeOpt.PART_TIME")}</option>
@@ -102,10 +103,10 @@ export default function EmployeeProfileForm({
             </select>
           </Field>
           <Field label={t("startDate")}>{/* HR VIS-5c */}
-            <input name="startDate" type="date" defaultValue={d(emp.startDate)} className="input" />
+            <HrDateField name="startDate" defaultValue={d(emp.startDate)} className="text-[color:var(--color-ink)]" />{/* HR VIS-5e · C ▸ D11 ◂ */}
           </Field>
           <Field label={t("endDate")}>{/* HR VIS-5c */}
-            <input name="endDate" type="date" defaultValue={d(emp.endDate)} className="input" />
+            <HrDateField name="endDate" defaultValue={d(emp.endDate)} className="text-[color:var(--color-ink)]" />{/* HR VIS-5e · C ▸ D11 ◂ */}
           </Field>
           {/* HR H1.1 ▸ R7 สถานะการจ้าง · วันครบทดลองงาน · วันสิ้นสุดสัญญา (ข้อมูลอย่างเดียว — เตือนล่วงหน้า = H2.x) · สาขาประจำอยู่บนหน้า (form=) ◂ */}
           <Field label={t("employmentStatus")}>{/* HR VIS-5c */}
@@ -117,10 +118,10 @@ export default function EmployeeProfileForm({
             </select>
           </Field>
           <Field label={t("probationEnd")}>{/* HR VIS-5c */}
-            <input name="probationEndAt" type="date" defaultValue={d(emp.probationEndAt)} className="input" />
+            <HrDateField name="probationEndAt" defaultValue={d(emp.probationEndAt)} className="text-[color:var(--color-ink)]" />{/* HR VIS-5e · C ▸ D11 ◂ */}
           </Field>
           <Field label={t("contractEnd")}>{/* HR VIS-5c */}
-            <input name="contractEndAt" type="date" defaultValue={d(emp.contractEndAt)} className="input" />
+            <HrDateField name="contractEndAt" defaultValue={d(emp.contractEndAt)} className="text-[color:var(--color-ink)]" />{/* HR VIS-5e · C ▸ D11 ◂ */}
           </Field>
         </div>
       </fieldset>
@@ -128,20 +129,20 @@ export default function EmployeeProfileForm({
       <fieldset className="flex flex-col gap-3 border-t pt-4">
         <legend className="text-sm font-medium">{t("legend.address")}</legend>{/* HR VIS-5c */}
         <Field label={t("addressLine")}>
-          <input name="addressLine" defaultValue={emp.addressLine ?? ""} className="input" />
+          <input name="addressLine" defaultValue={emp.addressLine ?? ""} className="input min-h-11" />{/* HR VIS-5e · C ▸ B7 ◂ */}
         </Field>
         <div className="grid grid-cols-2 gap-2">
           <Field label={t("subdistrict")}>{/* HR VIS-5c */}
-            <input name="subdistrict" defaultValue={emp.subdistrict ?? ""} className="input" />
+            <input name="subdistrict" defaultValue={emp.subdistrict ?? ""} className="input min-h-11" />{/* HR VIS-5e · C ▸ B7 ◂ */}
           </Field>
           <Field label={t("district")}>{/* HR VIS-5c */}
-            <input name="district" defaultValue={emp.district ?? ""} className="input" />
+            <input name="district" defaultValue={emp.district ?? ""} className="input min-h-11" />{/* HR VIS-5e · C ▸ B7 ◂ */}
           </Field>
           <Field label={t("province")}>{/* HR VIS-5c */}
-            <input name="province" defaultValue={emp.province ?? ""} className="input" />
+            <input name="province" defaultValue={emp.province ?? ""} className="input min-h-11" />{/* HR VIS-5e · C ▸ B7 ◂ */}
           </Field>
           <Field label={t("postcode")}>{/* HR VIS-5c */}
-            <input name="postcode" inputMode="numeric" maxLength={5} defaultValue={emp.postcode ?? ""} className="input" />
+            <input name="postcode" inputMode="numeric" maxLength={5} defaultValue={emp.postcode ?? ""} className="input min-h-11" />{/* HR VIS-5e · C ▸ B7 ◂ */}
           </Field>
         </div>
       </fieldset>
@@ -150,13 +151,13 @@ export default function EmployeeProfileForm({
         <legend className="text-sm font-medium">{t("legend.emergency")}</legend>{/* HR VIS-5c */}
         <div className="grid grid-cols-2 gap-2">
           <Field label={t("emergencyName")}>{/* HR VIS-5c */}
-            <input name="emergencyName" defaultValue={emp.emergencyName ?? ""} className="input" />
+            <input name="emergencyName" defaultValue={emp.emergencyName ?? ""} className="input min-h-11" />{/* HR VIS-5e · C ▸ B7 ◂ */}
           </Field>
           <Field label={t("emergencyPhone")}>{/* HR VIS-5c */}
-            <input name="emergencyPhone" inputMode="tel" defaultValue={emp.emergencyPhone ?? ""} className="input" />
+            <input name="emergencyPhone" inputMode="tel" defaultValue={emp.emergencyPhone ?? ""} className="input min-h-11" />{/* HR VIS-5e · C ▸ B7 ◂ */}
           </Field>
           <Field label={t("emergencyRelation")}>{/* HR VIS-5c */}
-            <input name="emergencyRelation" defaultValue={emp.emergencyRelation ?? ""} placeholder={t("emergencyRelationPh")} className="input" />
+            <input name="emergencyRelation" defaultValue={emp.emergencyRelation ?? ""} placeholder={t("emergencyRelationPh")} className="input min-h-11" />{/* HR VIS-5e · C ▸ B7 ◂ */}
           </Field>
         </div>
       </fieldset>
@@ -169,10 +170,10 @@ export default function EmployeeProfileForm({
           </p>
           <div className="grid grid-cols-2 gap-2">
             <Field label={t("idCardNo")}>{/* HR VIS-5c */}
-              <input name="nationalId" inputMode="numeric" defaultValue={emp.nationalId ?? ""} className="input" />
+              <input name="nationalId" inputMode="numeric" defaultValue={emp.nationalId ?? ""} className="input min-h-11" />{/* HR VIS-5e · C ▸ B7 ◂ */}
             </Field>
             <Field label={t("socialNo")}>{/* HR VIS-5c */}
-              <input name="ssoNumber" inputMode="numeric" defaultValue={emp.ssoNumber ?? ""} className="input" />
+              <input name="ssoNumber" inputMode="numeric" defaultValue={emp.ssoNumber ?? ""} className="input min-h-11" />{/* HR VIS-5e · C ▸ B7 ◂ */}
             </Field>
           </div>
           <Field label={t("regAddress")}>{/* HR VIS-5c */}
@@ -180,13 +181,13 @@ export default function EmployeeProfileForm({
           </Field>
           <div className="grid grid-cols-2 gap-2">
             <Field label={t("bankName")}>{/* HR VIS-5c */}
-              <input name="bankName" defaultValue={emp.bankName ?? ""} placeholder={t("bankNamePh")} className="input" />
+              <input name="bankName" defaultValue={emp.bankName ?? ""} placeholder={t("bankNamePh")} className="input min-h-11" />{/* HR VIS-5e · C ▸ B7 ◂ */}
             </Field>
             <Field label={t("acctNo")}>{/* HR VIS-5c */}
-              <input name="bankAccountNo" inputMode="numeric" defaultValue={emp.bankAccountNo ?? ""} className="input" />
+              <input name="bankAccountNo" inputMode="numeric" defaultValue={emp.bankAccountNo ?? ""} className="input min-h-11" />{/* HR VIS-5e · C ▸ B7 ◂ */}
             </Field>
             <Field label={t("acctName")}>{/* HR VIS-5c */}
-              <input name="bankAccountName" defaultValue={emp.bankAccountName ?? ""} className="input" />
+              <input name="bankAccountName" defaultValue={emp.bankAccountName ?? ""} className="input min-h-11" />{/* HR VIS-5e · C ▸ B7 ◂ */}
             </Field>
           </div>
         </fieldset>

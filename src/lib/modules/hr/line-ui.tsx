@@ -5,7 +5,9 @@
 //   (ชิปหน้าโปรไฟล์พนักงานเรนเดอร์ฝั่ง server ในหน้าเอง — หน้าโปรไฟล์มี client component ได้ตัวเดียว: qc-hf-hr-privacy S-2)
 //   🔴 ไฟล์นี้ไม่ import อะไรที่ถึงฐาน/แชท/แพลตฟอร์ม — ข้อมูลมาจากหน้า server · action ส่งมาเป็น prop · รหัสผูกอยู่ใน state ของจอเท่านั้น ◂
 import { useActionState, useState, useTransition } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl"; // HR VIS-5e · C ▸ L10: useLocale ◂
+import { HrTimeField } from "./date-fields"; // HR VIS-5e · C ▸ D11 ◂
+import { dayLabel } from "./period-label"; // HR VIS-5e · C ▸ L10 ◂
 
 type Res = { ok: boolean; reason?: string } | null;
 type CodeRes = { ok: true; code: string; deepLink: string | null; expiresAt: string } | { ok: false; reason: string } | null;
@@ -13,8 +15,8 @@ const btn = "btn btn-primary min-h-[44px] text-sm";
 const ghost = "btn btn-ghost min-h-[44px] text-sm";
 const muted = "text-xs text-[color:var(--color-muted)]";
 const danger = "text-xs text-[color:var(--color-danger)]";
-const bkkTime = (iso: string) => new Date(iso).toLocaleTimeString("th-TH", { timeZone: "Asia/Bangkok", hour: "2-digit", minute: "2-digit" });
-const bkkDate = (iso: string) => new Date(iso).toLocaleDateString("th-TH", { timeZone: "Asia/Bangkok", day: "numeric", month: "short", year: "numeric" });
+const bkkTime = (iso: string) => new Date(new Date(iso).getTime() + 7 * 3_600_000).toISOString().slice(11, 16); // HR VIS-5e · C ▸ L10: 24 ชม. เวลาไทย ไม่ผูกภาษา ◂
+const bkkDate = (iso: string, lc: string) => dayLabel(new Date(iso), lc); // HR VIS-5e · C ▸ L10: th "14 พ.ย. 2569" · en "14 Nov 2026" ◂
 
 export type LineSelfStatus = { state: "NONE" | "PENDING" | "ACTIVE" | "NOT_AVAILABLE"; linkedAt: string | null; displayName: string | null; shopEnabled: boolean };
 
@@ -31,6 +33,7 @@ export function LineSelfCard({
   unlinkAction: () => Promise<Res>;
 }) {
   const t = useTranslations("hr.line");
+  const lc = useLocale(); // HR VIS-5e · C ▸ L10 ◂
   const [code, setCode] = useState<CodeRes>(null);
   const [unl, setUnl] = useState<Res>(null);
   const [pending, start] = useTransition();
@@ -42,7 +45,7 @@ export function LineSelfCard({
       <p className="text-sm" data-testid="hr-self-line-status">
         {stateText}
         {active && status.displayName ? ` · ${t("linkedAs", { name: status.displayName })}` : ""}
-        {active && status.linkedAt ? ` · ${t("linkedAt", { date: bkkDate(status.linkedAt) })}` : ""}
+        {active && status.linkedAt ? ` · ${t("linkedAt", { date: bkkDate(status.linkedAt, lc) })}` : ""}{/* HR VIS-5e · C ▸ L10 ◂ */}
       </p>
       <p className={muted}>{t("pdpa")}</p>
       {!status.shopEnabled && <p className={muted}>{t("shopOff")}</p>}
@@ -176,22 +179,22 @@ export function LineSettingsCard({
         <div className="flex flex-wrap items-end gap-3">
           <label className={`flex flex-col gap-1 ${muted}`}>
             {t("mode")}
-            <select name="mode" className="input min-h-[44px]" defaultValue={policy.mode} disabled={!canSave} data-testid="hr-line-settings-mode">
+            <select name="mode" className="input min-h-[44px] text-[color:var(--color-ink)]" defaultValue={policy.mode} disabled={!canSave} data-testid="hr-line-settings-mode">{/* HR VIS-5e · C ▸ VIS-5d r1 N4: ค่าในช่องสีหมึก (ป้ายยังเทา) ◂ */}
               <option value="IMMEDIATE">{t("modeImmediate")}</option>
               <option value="DIGEST">{t("modeDigest")}</option>
             </select>
           </label>
           <label className={`flex flex-col gap-1 ${muted}`}>
             {t("digestAt")}
-            <input name="digestAt" type="time" step={60} className="input min-h-[44px] w-36" defaultValue={policy.digestAt} disabled={!canSave} data-testid="hr-line-settings-digest" />{/* HR VIS-5d ▸ กว้างพอให้เวลาแบบ 12 ชม. (05:30 PM) ไม่ถูกตัด ◂ */}
+            <HrTimeField name="digestAt" defaultValue={policy.digestAt} step={60} disabled={!canSave} testId="hr-line-settings-digest" className="text-[color:var(--color-ink)]" />{/* HR VIS-5e · C ▸ D11: เวลา 24 ชม. ช่องกลาง · N4 ◂ */}
           </label>
           <label className={`flex flex-col gap-1 ${muted}`}>
             {t("cap")}
-            <input name="monthlyCap" type="number" min={0} max={5000} step={1} className="input min-h-[44px] w-28" defaultValue={policy.monthlyCap} disabled={!canSave} data-testid="hr-line-settings-cap" />
+            <input name="monthlyCap" type="number" min={0} max={5000} step={1} className="input min-h-[44px] w-28 text-[color:var(--color-ink)]" defaultValue={policy.monthlyCap} disabled={!canSave} data-testid="hr-line-settings-cap" />{/* HR VIS-5e · C ▸ N4 ◂ */}
           </label>
           <label className={`flex flex-col gap-1 ${muted}`}>
             {t("fallbackUnit")}
-            <select name="unitId" className="input min-h-[44px]" defaultValue={policy.unitId ?? ""} disabled={!canSave} data-testid="hr-line-settings-unit">
+            <select name="unitId" className="input min-h-[44px] text-[color:var(--color-ink)]" defaultValue={policy.unitId ?? ""} disabled={!canSave} data-testid="hr-line-settings-unit">{/* HR VIS-5e · C ▸ N4 ◂ */}
               <option value="">{t("none")}</option>
               {units.map((u) => (
                 <option key={u.id} value={u.id}>

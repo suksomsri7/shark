@@ -95,8 +95,8 @@ export default function KioskClock({ systemId, people, labels }: { systemId: str
             {Array.from({ length: Math.max(4, pin.length) }, (_, i) => (
               <span
                 key={i}
-                className="h-3 w-3 rounded-full border"
-                style={i < pin.length ? { background: "var(--color-ink)", borderColor: "var(--color-ink)" } : undefined}
+                className="h-5 w-5 rounded-full border-2 border-[color:var(--color-ink)]" /* HR VIS-5e · C ▸ O9: จุด PIN ใหญ่ + ขอบเข้ม (เดิม 12 px ขอบจาง) ◂ */
+                style={i < pin.length ? { background: "var(--color-ink)" } : undefined} /* HR VIS-5e · C ◂ */
               />
             ))}
           </div>
@@ -124,6 +124,7 @@ export default function KioskClock({ systemId, people, labels }: { systemId: str
               name="kind"
               value="NEXT"
               disabled={pin.length < 4 || pending}
+              data-disabled-until={pin.length < 4 ? "filled" : undefined} /* HR VIS-5e · C ▸ B1: ปิดจนใส่ PIN ครบ 4 หลัก (R5) ◂ */
               className="btn btn-primary min-h-[52px] text-base disabled:opacity-50"
               data-testid="hr-kiosk-submit"
             >
@@ -134,6 +135,7 @@ export default function KioskClock({ systemId, people, labels }: { systemId: str
               name="kind"
               value="BREAK_START"
               disabled={pin.length < 4 || pending}
+              data-disabled-until={pin.length < 4 ? "filled" : undefined} /* HR VIS-5e · C ▸ B1 (R5) ◂ */
               className="btn btn-ghost min-h-[52px] text-base disabled:opacity-50"
               data-testid="hr-kiosk-break"
             >

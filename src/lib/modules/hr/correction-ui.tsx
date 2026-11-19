@@ -4,6 +4,7 @@
 //   รับ DTO ของ correction.ts เท่านั้น (ไม่มีพิกัด/อุปกรณ์/เงิน) · ไม่อ่านนาฬิกา · ปุ่มสูง ≥ 44 px · tokens ล้วน ◂
 import { getTranslations } from "next-intl/server";
 import type { CorrectablePunch, CorrectionItem } from "./correction";
+import { HrDateTimeField } from "./date-fields"; // HR VIS-5e · C ▸ D11 ◂
 
 type FormFn = (fd: FormData) => Promise<void>;
 type T = Awaited<ReturnType<typeof getTranslations>>;
@@ -97,7 +98,7 @@ export async function CorrectionForm({
         </label>
         <label className="flex flex-col gap-1 text-xs">
           {t("timeLabel")}
-          <input type="datetime-local" name="at" defaultValue={`${day}T17:00`} className="input min-h-[44px]" data-testid="hr-corr-time" />
+          <HrDateTimeField name="at" defaultValue={`${day}T17:00`} testId="hr-corr-time" />{/* HR VIS-5e · C ▸ D11 ◂ */}
         </label>
         <label className="flex flex-col gap-1 text-xs">
           {t("reasonLabel")}

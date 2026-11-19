@@ -18039,6 +18039,33 @@
    "wo": "VIS-5d",
    "oracle": "qc-hr-vis-5d",
    "note": "เปิดฟอร์มเพิ่มชุดคอลัมน์ CSV/Excel (พับไว้)"
+  },
+  {
+   "page": "/app/me/hr",
+   "testid": "hr-self-empty-home",
+   "kind": "link",
+   "interactive": true,
+   "file": "src/lib/modules/hr/self-ui.tsx",
+   "conditional": "บัญชีที่ไม่ผูกกับพนักงาน / ร้านไม่มีระบบ HR",
+   "roles": [
+    "member",
+    "owner",
+    "manager",
+    "payroll",
+    "kiosk",
+    "manager-branch"
+   ],
+   "hiddenFor": [
+    "staff",
+    "payrollSelf"
+   ],
+   "expect": {
+    "type": "navigation",
+    "target": "/app"
+   },
+   "wo": "VIS-5e",
+   "oracle": "qc-hr-vis-5e",
+   "note": "HR VIS-5e · C ▸ O13 ทางกลับหน้าแรกของบัญชีที่ยังไม่ผูก"
   }
  ]
 }
