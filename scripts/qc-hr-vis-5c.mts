@@ -1,11 +1,14 @@
 // QC HR VIS-5c employee register + profile (mockup 02) · number masking · brief hr-brief-VIS-5c.md (+ CONTROLLER RULINGS) · notes hr-VIS-5bc-oracle.md · ⚠️ ORACLE-EDIT only · QC_FORCE=1 · --list
 // Run: bash scripts/iso.sh bash scripts/qc-hr.sh bash scripts/with-gate-lock.sh env QC_FORCE=1 QC_H06_BASE=d350c26cb95cec22c9b0bcb6e897f79a18a7b0f7 pnpm exec tsx scripts/qc-hr-vis-5c.mts
+// HR VIS-5c oracle (17 Nov · after VIS-5b merge) ▸ BASE = merge-base(HEAD, local session/hr) = 8df167086 (VIS-5b + PRIV-3 in base) · + role matrix G1 · payload-wide PII G2 · action surface A1 · owner-list absences A2 · leave-today R10 · tab data V10 · no pay on profile V11 · notes hr-VIS-5c-oracle.md ◂
+// ORACLE-EDIT (HR VIS-5c · controller r2) ▸ round 2 (visual review r1 FIX REQUIRED): W1 + B4 wording · D1 panel (A1) · D2 profile banner/stats/แก้ไข (B6/B7) · D3 contract chip (B5) · D4 header/filters/type line/footer (B11) · D5 en edit form (B3) — layout items are walker r2 assertions (walk-hr-matrix.json) ◂
 // No browser: pages rendered in-process (server components awaited, "use client" components kept with their props = what the browser/RSC receives).
 //   Table/card layout per size, sticky footer, fold and clipping are the controller's walk.
 import { type Any, type Def, ROOT, rd, errText, makeRegistry, qc4Env, makeFixtures, cleanupFx, residueOf, tagOf, addDay, dbDate, PAYROLL_RULES_FILE, PAYROLL_RULES_SHA, sha, stripComments, importsOf, fileAt } from "./qc-hr-lib.mjs";
 import { installNetGuard, NET, sweepTenants, sweepResidue } from "./qc-hr-h4.3-lib.mjs";
 import { textOfAny } from "./qc-hr-priv-2-lib.mjs";
-import { H, BASE, UI, diffStatics, msgStatics, invHas, invRows, baseIdsGone, pinned, installIntl, loadClientSet, renderPage, CUR, idsWith, elOf, showsNum, attrOf, hrefsIn, queryOf, textOfHtml, isClientFile, type Rendered } from "./qc-hr-vis-5-lib.mjs";
+import { H, BASE, UI, diffStatics, msgStatics, invHas, invRows, baseIdsGone, pinned, installIntl, loadClientSet, renderPage, inScope, overrideMessages, CUR, idsWith, elOf, showsNum, attrOf, hrefsIn, queryOf, textOfHtml, isClientFile, type Rendered, renderTree, h, headingWith, beforeTabs, dayMonRe, thaiTokens } from "./qc-hr-vis-5-lib.mjs"; // HR VIS-5c oracle ▸ + inScope (G1 outcomes) ◂
+import { srcFiles } from "./qc-hr-lib.mjs"; // HR VIS-5c oracle ▸ A2 ◂
 
 const SUITE = "qc-hr-vis-5c", ARGV = process.argv.slice(2), FORCE = process.env.QC_FORCE === "1" || ARGV.includes("--force-run"), PFX = "qc-hr-vis5c-";
 const F = { list: "src/app/app/sys/[id]/hr/employees/page.tsx", prof: "src/app/app/sys/[id]/hr/employees/[employeeId]/page.tsx", form: `${H}EmployeeProfileForm.tsx`, pui: `${H}people-ui.tsx`, prules: `${H}people-rules.ts` };
@@ -21,8 +24,8 @@ const PIN: Record<string, [string, string, string]> = {
 
 const D = (id: string, g: string, sb: string, t: string): Def => [id, g, ({ C: "CRITICAL", M: "MAJOR", m: "MINOR" } as const)[sb[0] as "C"], sb[1] === "R" ? "RED" : "GREEN", t];
 const CHECKS: Def[] = [
- D("S1", "§7 §8", "MG", "[static] diff vs merge-base(session/hr): only VIS-5c files + shared lists · VIS-5b-only files refused"),
- D("S2", "§8", "MG", "[static] every hunk of a VIS-5c file adds \"HR VIS-5c\" · ui.tsx hunks only in 432-709 / import block · new files marked in first 3 lines"),
+ D("S1", "§7 §8", "MG", "[static] diff vs merge-base(session/hr) (= 8df167086 after the VIS-5b merge): only VIS-5c files + shared lists + marked oracle edits · VIS-5b-only files refused"),
+ D("S2", "§8", "MG", "[static] every hunk of a VIS-5c file adds \"HR VIS-5c\" · ui.tsx hunks only in base 453-730 / import block · new files marked in first 3 lines"),
  D("S3", "§8", "CG", "[static] [control] payroll-rules.ts byte-identical · pinned bodies (profile loader · form parser · employee actions · lifecycle/leave/line readers) unchanged"),
  D("S4", "F16.1", "CG", "[static] [control] fitness F16.1 clean"),
  D("S5", "§5", "MR", "[static] hr.people block: th = en keys · right after hr.life · en values have no Thai · no other message key changed · no Thai literal in new JSX/TS"),
@@ -41,14 +44,30 @@ const CHECKS: Def[] = [
  D("R8", "5c-2", "CG", "[db] [control] no pay rate / salary figure in the register (owner · HTML + client props)"),
  D("R9", "§2 15", "MR", "[db] ?emp= side panel hr-people-panel = read view of that person (masked numbers only)"),
  D("V1", "5c-1 §3", "CR", "[db] profile default view, entitled viewers (owner · payroll-all · payroll-U1 own branch): only masked ID/SSO/bank strings · no full number / house address in HTML or client props"),
- D("V2", "5c-1 5c-4", "CG", "[db] [control] not entitled today (manager · branch manager · payroll-U1 on a borrowed person): no full number default or ?edit=1 · no mask · no eye"),
- D("V3", "5c-1 Q1", "MR", "[db] eye hr-profile-reveal-* is a link to ?edit=1 (no client reveal) · edit link hr-profile-edit"),
+ D("V2", "5c-1 5c-4", "CG", "[db] [control] not entitled today (manager · branch manager · leave-read staff · payroll-U1 on a borrowed person): no full number default or ?edit=1 (HTML + client props) · no mask · no eye"),
+ D("V3", "5c-1 Q1", "MR", "[db] eye hr-profile-reveal-* is a link to ?edit=1 (no client reveal) for viewers who see numbers AND hold hr.employee.create (owner) · edit link hr-profile-edit for every hr.employee.create holder (owner · M · M-U1) — ruling 17 Nov (1)"), // HR VIS-5c oracle ▸ V2 + leave-read staff · V3 + managers' edit link ◂
  D("V4", "5c-1", "MG", "[db] [control] ?edit=1 for an entitled viewer: full value in the edit form (as today)"),
  D("V5", "§3 §5", "MR", "[db] EmployeeProfileForm only with ?edit=1 (no viewer gets it in the read view) · edit view has hr-profile-footer + hr-profile-unit"),
  D("V6", "§2 17 24", "MR", "[db] read view: hr-profile-tab-* links (?tab=, one aria-current) · hr-profile-connections"),
  D("V7", "§2 19 23", "MG", "[db] [control] probation banner + onboarding checklist progress 5/7 from lifecycle data (bow)"),
  D("V8", "§5", "MR", "[db] read-view dates: th Buddhist-year formatThaiDateFull · en formatShortDate · no ISO / mm/dd/yyyy / date input"),
- D("V9", "§5 §9", "MR", "[db] en profile + register: hr.people exists · no missing key · no Thai value of hr.people in en HTML"),
+ D("V9", "§5 §9", "MR", "[db] en profile + register (+ panel, add, edit, every tab): hr.people exists · no missing key · no th hr.people string reaches the en page (sentinel bundle — Thai data does not count)"), // ORACLE-EDIT (HR VIS-5c · controller) R1 ◂
+ // HR VIS-5c oracle ▸ added 17 Nov (role matrix · payload-wide PII · action surface · owner-list absences · tab data) ◂
+ D("G1", "PRIV-3 R2 Q1 · H2.10", "CG", "[db] [control] page matrix: register + profile render for O · payroll-all · payroll-U1 · M · M-U1 · leave-read staff (also ?emp= / ?add=1 / ?edit=1) · staff/kiosk/member → 404 on the register · staff on own profile → redirect /app/me/hr/profile · staff on another profile, kiosk, member → 404"),
+ D("G2", "5c-1 5c-4", "CG", "[db] [control] register states (default · ?emp=namfon · ?add=1 · payroll-U1 ?emp=borrowed) for every register viewer: no full ID/SSO/bank/house value of ANY employee in HTML or client props · viewers not entitled for that person: no mask string, no eye"),
+ D("A1", "§2 3 12 · 5c-1", "CG", "[db] [control] action surface: server actions bound on register (default · ?add=1) and profile (default · ?edit=1) ⊆ today's set for every viewer (no reveal/audit/import action) · owner register keeps create/update/schedule/remove + PinField"),
+ D("A2", "owner list", "CG", "[db] [control] owner-list items absent: no CSV import control (th/en) · no ยืมตัว tag · no document expiry dates (ruling 4) · no booking ตั้งเป็นช่าง / CRM commission in the profile (all tabs, th/en) · no sensitive_view audit action in src/"),
+ D("R10", "§2 10 · §6 1", "MR", "[db] leave-today badge from employeesOnLeave: row of a person on approved leave today shows it (th text has «ลา…วันนี้» and does not claim ลาป่วย — no leave type in employeesOnLeave, ruling 17 Nov (5) · en text has leave) · a person not on leave does not"),
+ D("V10", "§2 18 · §6 3", "MR", "[db] ?tab=leave = leaveBalances(viewer) (policy name + balance) · a viewer leaveBalances refuses (payroll-U1) gets no balances · ?tab=schedule = HrScheduleEditor (setWorkScheduleAction · start-<wd> inputs)"),
+ D("A3", "ruling 17 Nov (1)(2)", "MR", "[db] editor controls only for hr.employee.create holders (the key every register/profile editor action asserts): payroll-all · payroll-U1 · leave-read staff get no create/update/schedule/remove/restore/doc/save action, no PinField, no EmployeeProfileForm, no hr-people-add(-name) / hr-people-more-* / hr-profile-edit / hr-profile-reveal-* — register default · ?add=1 · ?emp= and profile default · every tab · ?edit=1 · their ?edit=1 = 200 with the same test ids as their default view (the flag is ignored — no new refusal) · [control] O · M · M-U1 keep the register editors"),
+ D("W1", "R1 (controller 18 Nov) · mockup 02", "MR", "[static+db] approved mockup wording restored: th hr.people.title = พนักงาน · branches = {n} สาขา · unitPeople = {name} {n} คน · col.unit = สาขา · branch = สาขา · owner th register shows «2 สาขา · <unit> N คน» · r2 B4: prof.conn.pin = PIN POS · prof.conn.pinChange = เปลี่ยน PIN · form.save = บันทึก · dept filter shows «แผนก» · ต้องจัดการ tiles «Onboarding ค้าง» / «Offboarding» · bow banner action «ประเมิน» (not ผ่านทดลองงาน) · checklist heading «Onboarding checklist» · [exception a] col.pin stays (F16.4 forbids th = PIN)"), // ORACLE-EDIT (HR VIS-5c · controller) R1 ◂ · r2 ◂
+ D("V11", "§5 5c-2", "CG", "[db] [control] no pay figure on the profile: every hr-profile-tab-* state (and the default) for every profile viewer — no salary of the person in HTML or client props"),
+ // ORACLE-EDIT (HR VIS-5c · controller r2) ▸ round-2 rulings (17 Nov) ◂
+ D("D1", "r2 A1", "MR", "[db] ?emp=bow panel: แก้ไข on the «ข้อมูลส่วนตัว» heading not the header · «ครบ <date> (อีก N วัน)» · hr-people-prob-stats «เริ่ม <date> · 90 วัน · สาย L · ขาด A · OT H ชม.» (loadAttendanceMonth summed) · [exception] footer = profile link"),
+ D("D2", "r2 B6 B7", "MR", "[db] profile: banner + hr-people-prob-stats below the tabs · แก้ไข on the «ข้อมูลส่วนตัว» heading (O · M) · no late/absent/OT for viewers loadAttendanceMonth refuses"),
+ D("D3", "r2 B5", "MR", "[db] register row of a person with a contract end date shows «สัญญาถึง <date>» (en «Contract until») · a person without one does not"),
+ D("D4", "r2 B11", "MR", "[db] register: header tail sentence · filters search → branch → dept → ended · no visible ค้นหา (sr-only ok) · type line 2 = pay type (O; never for non-payroll) · hr-people-summary per-branch counts (+ สิ้นสุด N)"),
+ D("D5", "r2 B3", "MR", "[db] EmployeeProfileForm alone (owner ?edit=1 props): en has no Thai label/legend/option · [control] th has"),
  D("Z1", "-", "CG", "residue · outbound"),
 ];
 const R = makeRegistry(SUITE, "", CHECKS);
@@ -113,7 +132,7 @@ installNetGuard();
 const { P, coreHash } = await qc4Env(SUITE);
 installIntl();
 console.log(`client components known: ${await loadClientSet()}`);
-const M = { sys: await imp("@/lib/modules/system/service"), list: await imp("@/app/app/sys/[id]/hr/employees/page"), prof: await imp("@/app/app/sys/[id]/hr/employees/[employeeId]/page"), date: await imp("@/lib/ui/date") };
+const M = { sys: await imp("@/lib/modules/system/service"), list: await imp("@/app/app/sys/[id]/hr/employees/page"), prof: await imp("@/app/app/sys/[id]/hr/employees/[employeeId]/page"), date: await imp("@/lib/ui/date"), svc: await imp("@/lib/modules/hr/service") /* HR VIS-5c oracle ▸ R10 premise ◂ */ };
 const badImp = Object.entries(M).filter(([, m]) => m?.__err).map(([k, m]) => `${k}:${m.__err}`);
 if (badImp.length) console.log(`import problems: ${badImp.join(" | ")}`);
 
@@ -132,7 +151,8 @@ async function buildFixture() {
  const sc = { tenantId: T, systemId: HRS };
  const PAY = { "hr.payroll.read": true, "hr.payroll.create": true, "hr.payroll.approve": true, "hr.payroll.pay": true, "hr.payroll.reverse": true };
  const mk = (t: string, r: "OWNER" | "MANAGER" | "STAFF", ua: string[], p: Record<string, boolean>) => fx.mkUser(T, t, `QCV5c ${t} ${tag}`, r, ua, p);
- const W = { owner: await mk("owner", "OWNER", [], {}), payAll: await mk("payall", "STAFF", ["*"], PAY), payU1: await mk("payu1", "STAFF", [U1], { "hr.payroll.read": true }), mgr: await mk("mgr", "MANAGER", [], {}), mgrU1: await mk("mgru1", "MANAGER", [U1], {}) };
+ const W = { owner: await mk("owner", "OWNER", [], {}), payAll: await mk("payall", "STAFF", ["*"], PAY), payU1: await mk("payu1", "STAFF", [U1], { "hr.payroll.read": true }), mgr: await mk("mgr", "MANAGER", [], {}), mgrU1: await mk("mgru1", "MANAGER", [U1], {}),
+  staff: await mk("staff", "STAFF", ["*"], { "hr.leave.request": true }), kiosk: await mk("kiosk", "STAFF", ["*"], { "hr.attendance.clock": true }), member: await mk("member", "STAFF", [], {}), leaveRead: await mk("leaveread", "STAFF", ["*"], { "hr.leave.read": true }) }; // HR VIS-5c oracle ▸ + S K N (PRIV-3 viewers) · leave-read staff (register yes · sensitive no) ◂
  const defs: [string, string, Emp["cls"], string, string][] = [];
  for (let i = 1; i <= 12; i++) defs.push([`f${String(i).padStart(2, "0")}`, U1, "full", "FULL_TIME", "ACTIVE"]);
  defs.push(["namfon", U1, "full", "FULL_TIME", "ACTIVE"]);
@@ -143,14 +163,17 @@ async function buildFixture() {
  for (const [i, [k, u, cls, type, st]] of defs.entries()) {
   const name = `QCV5c ${k} ${tag}`, code = `C5${tag.slice(0, 3)}${String(i + 1).padStart(2, "0")}`, phone = `08${digits(8, SEED / 7 + i * 7919)}`;
   const nid = `1${digits(12, SEED / 3 + i * 104729)}`, sso = digits(10, SEED / 11 + i * 15485863), acc = digits(10, SEED / 13 + i * 32452843), house = `zHOUSE${tag}${k}`;
-  const id = await fx.mkEmp(T, HRS, name, { code, startDate: "2023-03-20", position: `ตำแหน่ง${k}`, unitId: u, status: st, ...(cls === "ended" ? { active: false, endDate: addDay(D0, -10) } : {}) });
-  await P.hrEmployee.update({ where: { id }, data: { phone, employmentType: type, department: k.startsWith("p") ? "บาร์" : "หน้าร้าน", nationalId: nid, ssoNumber: sso, bankName: "KBank", bankAccountNo: acc, bankAccountName: `BN${tag}`, houseRegAddress: house, birthDate: new Date("1998-11-14T00:00:00Z"), ...(cls === "prob" ? { probationEndAt: dbDate(addDay(D0, 14)) } : {}) } });
+  const id = await fx.mkEmp(T, HRS, name, { code, startDate: k === "bow" ? addDay(D0, -76) : "2023-03-20" /* ORACLE-EDIT (HR VIS-5c · controller r2): bow 90-day probation (D1/D2 stats) ◂ */, position: `ตำแหน่ง${k}`, unitId: u, status: st, ...(cls === "ended" ? { active: false, endDate: addDay(D0, -10) } : {}) });
+  await P.hrEmployee.update({ where: { id }, data: { phone, employmentType: type, department: k.startsWith("p") ? "บาร์" : "หน้าร้าน", nationalId: nid, ssoNumber: sso, bankName: "KBank", bankAccountNo: acc, bankAccountName: `BN${tag}`, houseRegAddress: house, birthDate: new Date("1998-11-14T00:00:00Z"), ...(cls === "prob" ? { probationEndAt: dbDate(addDay(D0, 14)) } : {}), ...(k === "f02" ? { contractEndAt: dbDate(addDay(D0, 20)) } : {}) /* ORACLE-EDIT (HR VIS-5c · controller r2): D3 ◂ */ } });
   await P.hrSalaryProfile.create({ data: { ...sc, employeeId: id, payType: "MONTHLY", baseSalarySatang: SAL + i, ssoEligible: true } });
   E[k] = { k, id, name, code, phone, unit: u, cls, nid, sso, acc, house };
  }
  await P.hrEmployeeUnit.create({ data: { ...sc, employeeId: E.brw!.id, unitId: U1, fromDate: dbDate(addDay(D0, -3)), toDate: null } });
+ await P.hrEmployee.update({ where: { id: E.namfon!.id }, data: { linkedUserId: W.staff.id } }); // HR VIS-5c oracle ▸ staff = namfon (own-profile redirect) ◂
+ const policy = await P.hrLeavePolicy.create({ data: { ...sc, category: "VACATION", name: `zPOL${tag}`, quotaDays: 6 } }); // HR VIS-5c oracle ▸ V10 ◂
+ await P.hrLeave.create({ data: { ...sc, employeeId: E.p1!.id, type: "SICK", fromDate: dbDate(D0), toDate: dbDate(D0), status: "APPROVED", days: 1 } }); // HR VIS-5c oracle ▸ R10 (on leave today) ◂
  for (let i = 0; i < 7; i++) await P.hrOnboardingTask.create({ data: { ...sc, employeeId: E.bow!.id, kind: "ONBOARDING", title: `งาน ${i + 1}`, sortOrder: i, ...(i < 5 ? { doneAt: new Date(), doneById: W.owner.id } : {}) } });
- return { T, U1, U2, HRS, W, E };
+ return { T, U1, U2, HRS, W, E, policy: policy.name }; // HR VIS-5c oracle ▸ + policy ◂
 }
 
 let crashed = "";
@@ -216,6 +239,7 @@ try {
  const hits = (r: Rendered, e: Emp) => full(e).filter((s) => r.html.includes(s) || r.clientText.includes(s));
  const v1: string[] = [], v3: string[] = [], v5: string[] = [];
  const entitled: [string, Any, Emp][] = [["owner", W.owner, nf], ["payAll", W.payAll, nf], ["payU1", W.payU1, nf], ["owner/brw", W.owner, E.brw!]];
+ const EDITOR = new Set(["owner", "owner/brw"]); // HR VIS-5c oracle ▸ ruling 17 Nov (1): eye/edit only where saveEmployeeProfileAction (hr.employee.create) would not refuse · payroll-only viewers: A3 pins absence ◂
  let ownDefault: Rendered | null = null;
  for (const [n, w, e] of entitled) {
   const r = await prof(w, e);
@@ -225,15 +249,16 @@ try {
   if (h.length) v1.push(`${n}:full×${h.length}`);
   if (mk.length || idsWith(r.html, "hr-profile-mask-").length < 2) v1.push(`${n}:mask ${mk.length ? "missing" : "ids"}`);
   const eyes = idsWith(r.html, "hr-profile-reveal-");
-  if (!eyes.length || !eyes.every((id) => /^<a\b/.test(elOf(r.html, id)) && queryOf(attrOf(elOf(r.html, id), "href") || "/").edit === "1")) v3.push(`${n}:eye`);
-  if (queryOf(attrOf(elOf(r.html, "hr-profile-edit"), "href") || "/").edit !== "1") v3.push(`${n}:edit link`);
+  if (EDITOR.has(n) && (!eyes.length || !eyes.every((id) => /^<a\b/.test(elOf(r.html, id)) && queryOf(attrOf(elOf(r.html, id), "href") || "/").edit === "1"))) v3.push(`${n}:eye`); // HR VIS-5c oracle ▸ editors only ◂
+  if (EDITOR.has(n) && queryOf(attrOf(elOf(r.html, "hr-profile-edit"), "href") || "/").edit !== "1") v3.push(`${n}:edit link`); // HR VIS-5c oracle ▸ editors only ◂
   if (r.client.some((c) => c.name === "EmployeeProfileForm.tsx")) v5.push(`${n}:form in read view`);
  }
+ for (const [n, w] of [["mgr", W.mgr], ["mgrU1", W.mgrU1]] as [string, Any][]) { const r = await prof(w, nf); if (queryOf(attrOf(elOf(r.html, "hr-profile-edit"), "href") || "/").edit !== "1") v3.push(`${n}:edit link`); } // HR VIS-5c oracle ▸ managers get the form today ⇒ they keep a way to it ◂
  chk("V1", !v1.length, "masked only", L(v1));
  chk("V3", !v3.length, "links to ?edit=1", L(v3));
  // V2 non-entitled (default + edit)
  const v2: string[] = [];
- for (const [n, w, e] of [["mgr", W.mgr, nf], ["mgrU1", W.mgrU1, nf], ["payU1/brw", W.payU1, E.brw!]] as [string, Any, Emp][]) for (const sp of [{}, { edit: "1" }] as Record<string, string>[]) {
+ for (const [n, w, e] of [["mgr", W.mgr, nf], ["mgrU1", W.mgrU1, nf], ["leaveRead", W.leaveRead, nf] /* HR VIS-5c oracle ▸ + leave-read staff ◂ */, ["payU1/brw", W.payU1, E.brw!]] as [string, Any, Emp][]) for (const sp of [{}, { edit: "1" }] as Record<string, string>[]) {
   const r = await prof(w, e, sp);
   if (r.err || r.html.length < 300) { v2.push(`${n}${sp.edit ? "+edit" : ""}:render ${r.err.slice(0, 40)}`); continue; }
   if (hits(r, e).length) v2.push(`${n}${sp.edit ? "+edit" : ""}:full`);
@@ -267,8 +292,152 @@ try {
  // V9 en
  const enL = await list(W.owner, {}, "en"), thPeople = Object.values(((JSON.parse(rd("src/messages/th/common.json")).hr ?? {}).people ?? {}) as Record<string, unknown>).flatMap((v) => (typeof v === "string" ? [v] : Object.values(v as object).filter((x) => typeof x === "string"))) as string[];
  const enAll = enT + " " + textOfHtml(enL.html);
- const v9 = { block: thPeople.length > 0, rendered: (!en.err && !enL.err) || `${en.err}${enL.err}`, noMissing: !/‹MISSING:hr\.people/.test(en.html + enL.html), noThai: !thPeople.filter((t) => /[฀-๿]/.test(t) && t.length > 1).some((t) => enAll.includes(t.replace(/\{[^}]*\}/g, "").trim().slice(0, 12))) };
+ // ORACLE-EDIT (HR VIS-5c · controller) R1: V9 judged only on text that comes FROM the hr.people block — the th bundle's hr.people leaves are replaced by sentinels ‹TH:key› and the en pages are rendered again; a sentinel in en HTML/props = a th hr.people string reached the en page · Thai DATA on the en page (unit names, departments, module tabs) no longer counts (it made the builder rename approved wording) · was: first 12 chars of every th value vs the en text ◂
+ const sentinel = (o: Any, p: string): Any => (typeof o === "string" ? `‹TH:${p}›` : o && typeof o === "object" ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, sentinel(v, `${p}.${k}`)])) : o); // ORACLE-EDIT (HR VIS-5c · controller) ◂
+ overrideMessages("th", (m) => ({ ...m, hr: { ...m.hr, people: sentinel(m.hr?.people ?? {}, "hr.people") } })); // ORACLE-EDIT (HR VIS-5c · controller) ◂
+ const enS: Rendered[] = [await list(W.owner, {}, "en"), await list(W.owner, { emp: nf.id }, "en"), await list(W.owner, { add: "1" }, "en"), await prof(W.owner, nf, {}, "en"), await prof(W.owner, nf, { edit: "1" }, "en"), ...(await Promise.all(["docs", "schedule", "leave", "pay", "history"].map((t) => prof(W.owner, nf, { tab: t }, "en"))))]; // ORACLE-EDIT (HR VIS-5c · controller) ◂
+ const thCtl = await list(W.owner, {}, "th"); // ORACLE-EDIT (HR VIS-5c · controller) R1 positive control: the th page under the sentinel bundle must show sentinels (the override reaches the renderer) ◂
+ overrideMessages("th"); // ORACLE-EDIT (HR VIS-5c · controller) ◂
+ const thLeak = enS.flatMap((r) => [...(r.html + r.clientText).matchAll(/‹TH:([^›]+)›/g)].map((m) => m[1]!)); // ORACLE-EDIT (HR VIS-5c · controller) ◂
+ const v9 = { block: thPeople.length > 0, rendered: (enS.every((r) => !r.err) && !en.err && !enL.err) || `${en.err}${enL.err}${enS.map((r) => r.err).join("")}`.slice(0, 80), noMissing: !/‹MISSING:hr\.people/.test(en.html + enL.html + enS.map((r) => r.html).join("")), noThaiFromBlock: !thLeak.length || [...new Set(thLeak)].slice(0, 4).join(","), control: /‹TH:hr\.people\./.test(thCtl.html) || "sentinel not rendered on th" }; // ORACLE-EDIT (HR VIS-5c · controller) R1 ◂
  chk("V9", all(v9), "all", fails(v9));
+ // ORACLE-EDIT (HR VIS-5c · controller) R1 ▸ W1 mockup wording (02-employees.png: «พนักงาน» · «2 สาขา · หัวหิน 9 คน · สวนผึ้ง 5 คน» · column «สาขา» · filter «สาขา:») ◂
+ const thP = (JSON.parse(rd("src/messages/th/common.json")).hr ?? {}).people ?? {}, WANT: [string, unknown, string][] = [["title", thP.title, "พนักงาน"], ["branches", thP.branches, "{n} สาขา"], ["unitPeople", thP.unitPeople, "{name} {n} คน"], ["col.unit", thP.col?.unit, "สาขา"], ["branch", thP.branch, "สาขา"]]; // ORACLE-EDIT (HR VIS-5c · controller) ◂
+ const oT = textOfHtml(o.html), w1: string[] = WANT.filter(([, got, want]) => got !== want).map(([k, got]) => `${k}=${JSON.stringify(got)}`); // ORACLE-EDIT (HR VIS-5c · controller) ◂
+ if (!/(^|\s)2 สาขา ·/.test(oT) || !new RegExp(`สาขาหนึ่ง ${tag} \\d+ คน`).test(oT)) w1.push("rendered count line"); // ORACLE-EDIT (HR VIS-5c · controller) ◂
+ // ORACLE-EDIT (HR VIS-5c · controller r2) ▸ B4: the other renamed labels, mockup strings (key values where the key is ours · rendered text where a base component draws it) ◂
+ for (const [k, got, want] of [["prof.conn.pin", thP.prof?.conn?.pin, "PIN POS"], ["prof.conn.pinChange", thP.prof?.conn?.pinChange, "เปลี่ยน PIN"], ["form.save", thP.form?.save, "บันทึก"]] as [string, unknown, string][]) if (got !== want) w1.push(`${k}=${JSON.stringify(got)}`);
+ if (!/^แผนก(\s|$)/.test(textOfHtml(elOf(o.html, "hr-people-dept")))) w1.push(`dept filter «${textOfHtml(elOf(o.html, "hr-people-dept")).slice(0, 12)}»≠แผนก`);
+ const dueT = textOfHtml(elOf(o.html, "hr-life-due"));
+ if (!dueT.includes("Onboarding ค้าง") || !dueT.includes("Offboarding") || /รับพนักงานใหม่ค้าง|ออกจากงานค้าง/.test(dueT)) w1.push(`ต้องจัดการ tiles «${dueT.slice(0, 50)}»`);
+ if (!bt.includes("ประเมิน") || bt.includes("ผ่านทดลองงาน")) w1.push("bow banner action ≠ ประเมิน");
+ if (!textOfHtml(elOf(bw.html, "hr-life-checklist")).includes("Onboarding checklist")) w1.push("checklist heading ≠ Onboarding checklist");
+ chk("W1", !w1.length, "mockup wording", L(w1)); // ORACLE-EDIT (HR VIS-5c · controller) ◂ · r2 ◂
+
+ // ═════════════ HR VIS-5c oracle ▸ role matrix · payload-wide PII · action surface · absences · tab data (17 Nov) ◂ ═════════════
+ const outcome = async (mod: Any, w: Any, path: string, params: Record<string, string>, sp: Record<string, string>): Promise<string> => {
+  try { await inScope(`${w.cookie}; LOCALE=th`, path, async () => mod.default({ params: Promise.resolve(params), searchParams: Promise.resolve(sp) })); return "200"; }
+  catch (e) { const d = String((e as Any)?.digest ?? (e as Any)?.message ?? ""); return /^NEXT_REDIRECT/.test(d) ? `redirect:${d.split(";")[2] ?? ""}` : /NEXT_HTTP_ERROR_FALLBACK;404|NEXT_NOT_FOUND/.test(d) ? "404" : `err:${errText(e).slice(0, 40)}`; }
+ };
+ const regViewers: [string, Any][] = [["O", W.owner], ["payAll", W.payAll], ["payU1", W.payU1], ["M", W.mgr], ["MU1", W.mgrU1], ["LR", W.leaveRead]];
+ const g1: string[] = [];
+ for (const sp of [{}, { emp: nf.id }, { add: "1" }] as Record<string, string>[]) {
+  for (const [n, w] of regViewers) { const r = await list(w, sp); if (r.err || r.html.length < 300) g1.push(`reg${sp.emp ? "?emp" : sp.add ? "?add" : ""}:${n} ${r.err.slice(0, 40) || "empty"}`); }
+  for (const [n, w] of [["S", W.staff], ["K", W.kiosk], ["N", W.member]] as [string, Any][]) { const o2 = await outcome(M.list, w, `/app/sys/${X.HRS}/hr/employees`, { id: X.HRS }, sp); if (o2 !== "404") g1.push(`reg${sp.emp ? "?emp" : sp.add ? "?add" : ""}:${n}=${o2}`); }
+ }
+ for (const sp of [{}, { edit: "1" }] as Record<string, string>[]) {
+  for (const [n, w] of regViewers) { const r = await prof(w, nf, sp); if (r.err || r.html.length < 300) g1.push(`prof${sp.edit ? "+edit" : ""}:${n} ${r.err.slice(0, 40) || "empty"}`); }
+  const pp = (e: Emp) => `/app/sys/${X.HRS}/hr/employees/${e.id}`, pa = (e: Emp) => ({ id: X.HRS, employeeId: e.id });
+  for (const [n, w, e, want] of [["S/own", W.staff, nf, "redirect:/app/me/hr/profile"], ["S/other", W.staff, E.f01!, "404"], ["K", W.kiosk, nf, "404"], ["N", W.member, nf, "404"]] as [string, Any, Emp, string][]) { const o2 = await outcome(M.prof, w, pp(e), pa(e), sp); if (o2 !== want) g1.push(`prof${sp.edit ? "+edit" : ""}:${n}=${o2}≠${want}`); }
+ }
+ chk("G1", !g1.length, "matrix = PRIV-3", L(g1));
+ // G2 register payload
+ const g2: string[] = [], anyFull = (r: Rendered) => emps.flatMap((e) => full(e).map((x) => [e.k, x] as const)).filter(([, x]) => r.html.includes(x) || r.clientText.includes(x)).map(([k]) => k);
+ const sensFor = new Set(["O", "payAll", "payU1"]); // canSeeSensitive for namfon (U1) today
+ const regRuns: [string, Any, Record<string, string>, Emp | null][] = [...regViewers.flatMap(([n, w]) => [[n, w, {}, null], [n, w, { emp: nf.id }, nf], [n, w, { add: "1" }, null]] as [string, Any, Record<string, string>, Emp | null][]), ["payU1/brw", W.payU1, { emp: E.brw!.id }, E.brw!], ["O/brw", W.owner, { emp: E.brw!.id }, null]];
+ const regActs: Record<string, string[]> = {};
+ for (const [n, w, sp, e] of regRuns) {
+  const r = await list(w, sp), st = `${n}${sp.emp ? "?emp" : sp.add ? "?add" : ""}`;
+  if (r.err) { g2.push(`${st}:render`); continue; }
+  regActs[st] = r.actions ?? [];
+  const f = anyFull(r);
+  if (f.length) g2.push(`${st}:full(${[...new Set(f)].slice(0, 3).join(",")})`);
+  if (e && !(sensFor.has(n) && e === nf) && (mask(e).some((m) => r.html.includes(m) || r.clientText.includes(m)) || idsWith(r.html, "hr-profile-reveal-").length)) g2.push(`${st}:mask/eye`);
+ }
+ chk("G2", !g2.length, "no PII leak", L(g2));
+ // A1 action surface (today = base 8df167086, measured 17 Nov)
+ const TODAY_REG = ["createEmployeeAction", "removeEmployeeAction", "restoreEmployeeAction", "setWorkScheduleAction", "updateEmployeeAction"], TODAY_PROF = ["addEmployeeDocAction", "removeEmployeeDocAction", "saveEmployeeProfileAction", "saveRegisterFieldsAction", "onUnlinkLine", "adminUnlinkLineAction", "setWorkScheduleAction" /* ตารางงาน tab = HrScheduleEditor (brief §5) */, "addReviewNoteAction", "confirmProbationAction", "offboardEmployeeAction", "saveLifecyclePolicyAction", "setTaskDoneAction", "startChecklistAction"]; // measured 17 Nov on 8df167086 (QC_VIS5C_MEASURE=1: O addEmployeeDoc·addReviewNote·offboardEmployee·saveRegisterFields·startChecklist) ∪ actions the same page/components bind in other data states (doc rows · LINE linked · lifecycle-ui exports) ∪ the schedule action the brief moves into the tab
+ const a1: string[] = [];
+ for (const [st, acts] of Object.entries(regActs)) { const extra = acts.filter((a) => !TODAY_REG.includes(a)); if (extra.length) a1.push(`reg ${st}:+${extra.join("+")}`); }
+ for (const [n, w] of regViewers) for (const sp of [{}, { edit: "1" }] as Record<string, string>[]) { const r = await prof(w, nf, sp), extra = (r.actions ?? []).filter((a) => !TODAY_PROF.includes(a)); if (process.env.QC_VIS5C_MEASURE === "1") console.log(`  measure prof ${n}${sp.edit ? "+edit" : ""}: ${(r.actions ?? []).join(",")}`); if (extra.length) a1.push(`prof ${n}${sp.edit ? "+edit" : ""}:+${extra.join("+")}`); }
+ if (process.env.QC_VIS5C_MEASURE === "1") for (const [st, acts] of Object.entries(regActs)) console.log(`  measure reg ${st}: ${acts.join(",")}`);
+ const oAll = new Set([...(regActs.O ?? []), ...(regActs["O?add"] ?? [])]), oPin = o.client.some((c) => c.name === "PinField.tsx") || ad.client.some((c) => c.name === "PinField.tsx");
+ const ownerMiss = ["createEmployeeAction", "updateEmployeeAction", "setWorkScheduleAction", "removeEmployeeAction"].filter((a) => !oAll.has(a));
+ if (ownerMiss.length || !oPin) a1.push(`owner register lost ${ownerMiss.join("+")}${oPin ? "" : " PinField"}`);
+ chk("A1", !a1.length, "⊆ today · owner keeps editors", L(a1));
+ // A2 absences (owner list)
+ const a2: string[] = [], enReg = textOfHtml(enL.html), thReg = textOfHtml(o.html);
+ if (/นำเข้า|\bCSV\b/i.test(thReg + " " + enReg) || /data-testid="[^"]*import[^"]*"/i.test(o.html + enL.html)) a2.push("register: CSV import");
+ if (/ยืมตัว|\bon loan\b/i.test(thReg + " " + enReg)) a2.push("register: borrow tag");
+ const profStates: [string, Rendered][] = [["th", od], ["en", en]];
+ for (const id of idsWith(od.html, "hr-profile-tab-")) { const q = queryOf(attrOf(elOf(od.html, id), "href") || "/"); if (!q.tab) continue; profStates.push([`th?tab=${q.tab}`, await prof(W.owner, nf, q)], [`en?tab=${q.tab}`, await prof(W.owner, nf, q, "en")]); }
+ for (const [st, r] of profStates) if (/ตั้งเป็นช่าง|ค่าคอม|commission/i.test(textOfHtml(r.html))) a2.push(`profile ${st}: booking/CRM`);
+ for (const [st, r] of profStates) if (/หมดอายุ|expir(y|es|ed|ation)|valid until/i.test(textOfHtml(r.html))) a2.push(`profile ${st}: document expiry`); // HR VIS-5c oracle ▸ ruling 17 Nov (4): document expiry dates ABSENT (no backend) ◂
+ const audit = srcFiles("src").filter((f2) => /\.(ts|tsx)$/.test(f2) && /sensitive_view/.test(rd(f2)));
+ if (audit.length) a2.push(`sensitive_view in ${audit.slice(0, 2).join(",")}`);
+ chk("A2", !a2.length, "absent", L(a2));
+ // R10 leave today (p1 approved SICK today · f01 not)
+ const rowTxt = (r: Rendered, k: string) => textOfHtml(elOf(r.html, idsWith(r.html, "hr-people-row-").find((x) => keyOfRow(x.slice(14)) === k) ?? "∅"));
+ const onLeave = await M.svc?.employeesOnLeave?.({ tenantId: X.T, systemId: X.HRS }, [E.p1!.id, E.f01!.id], dbDate(D0)) /* Bangkok today as a UTC-midnight Date — rules.isAvailable compares UTC dates, so `new Date()` is the wrong day 00:00–07:00 Bangkok */.catch(() => null) as Set<string> | null; // premise: the service the builder must call
+ const r10 = { premise: (!!onLeave && onLeave.has(E.p1!.id) && !onLeave.has(E.f01!.id)) || `employeesOnLeave=${onLeave ? [...onLeave].length : "err"} svc=${M.svc?.__err ?? typeof M.svc?.employeesOnLeave}`, p1th: /ลา\s*วันนี้/.test(rowTxt(o, "p1")) && !/ลาป่วย/.test(rowTxt(o, "p1")) /* HR VIS-5c oracle ▸ ruling (5) ◂ */, f01th: !!rowTxt(o, "f01") && !/วันนี้/.test(rowTxt(o, "f01")), p1en: /leave/i.test(rowTxt(enL, "p1")), f01en: !!rowTxt(enL, "f01") && !/leave/i.test(rowTxt(enL, "f01")) };
+ chk("R10", all(r10), "badge iff on leave", fails(r10));
+ // V10 tab data
+ const LV = await imp("@/lib/modules/hr/leave"), vOf = (role: string, ua: string[], perm: Record<string, boolean>, uid: string) => ({ role, unitAccess: ua, permissions: perm, userId: uid });
+ const balO = await LV.leaveBalances?.({ tenantId: X.T, systemId: X.HRS }, vOf("OWNER", [], {}, W.owner.id), { employeeId: nf.id, at: D0 }) /* current leave year (today, Bangkok) — the tab shows this year */.catch((e: unknown) => ({ ok: false, reason: errText(e) }));
+ const balP = await LV.leaveBalances?.({ tenantId: X.T, systemId: X.HRS }, vOf("STAFF", [X.U1], { "hr.payroll.read": true }, W.payU1.id), { employeeId: nf.id, at: D0 }).catch(() => ({ ok: false }));
+ const item = balO?.ok ? (balO.items as Any[]).find((i) => i.name === X.policy) : null;
+ const lvO = await prof(W.owner, nf, { tab: "leave" }), lvP = await prof(W.payU1, nf, { tab: "leave" }), lvOT = textOfHtml(lvO.html);
+ const sc0 = await prof(W.owner, nf, { tab: "schedule" });
+ const v10 = { premise: (!!item && balP?.ok === false) || `owner=${JSON.stringify(balO ?? LV.__err ?? null).slice(0, 120)} payU1 ok=${balP?.ok}`, ownerLeave: !!item && lvOT.includes(X.policy) && [item.balance, String(Number(item.balance))].some((b: string) => lvOT.includes(b)), payU1None: !lvP.err && !textOfHtml(lvP.html).includes(X.policy), schedule: !sc0.err && (sc0.actions ?? []).includes("setWorkScheduleAction") && /name="start-1"/.test(sc0.html) };
+ chk("V10", all(v10), "all", fails(v10));
+ // V11 no pay on the profile
+ const v11: string[] = [], payOf = (e: Emp) => { const i = emps.indexOf(e), v = SAL + i; return [String(v), (v / 100).toFixed(2), (v / 100).toLocaleString("en-US", { minimumFractionDigits: 2 }), (v / 100).toLocaleString("en-US")]; };
+ const tabQs = [{}, ...idsWith(od.html, "hr-profile-tab-").map((id) => queryOf(attrOf(elOf(od.html, id), "href") || "/")).filter((q) => q.tab)] as Record<string, string>[];
+ for (const [n, w] of regViewers) for (const q of tabQs) { const r = await prof(w, nf, q); if (r.err) { v11.push(`${n}?tab=${q.tab ?? "-"}:render`); continue; } if (payOf(nf).some((x) => r.html.includes(x) || r.clientText.includes(x))) v11.push(`${n}?tab=${q.tab ?? "-"}:pay`); }
+ chk("V11", !v11.length, "no pay", `${L(v11)} states=${tabQs.length}`);
+ // A3 ▸ HR VIS-5c oracle · ruling 17 Nov (1)(2): controls whose action refuses are not shown ◂
+ const EDIT_ACTS = ["createEmployeeAction", "updateEmployeeAction", "setWorkScheduleAction", "removeEmployeeAction", "restoreEmployeeAction", "saveEmployeeProfileAction", "addEmployeeDocAction", "removeEmployeeDocAction"], EDIT_CLIENT = ["PinField.tsx", "EmployeeProfileForm.tsx"], EDIT_IDS = ["hr-people-add", "hr-people-add-name", "hr-people-more-", "hr-profile-edit", "hr-profile-reveal-"];
+ const a3: string[] = [], dead = (st: string, r: Rendered) => {
+  if (r.err) { a3.push(`${st}:render`); return; }
+  const acts = (r.actions ?? []).filter((a) => EDIT_ACTS.includes(a)), cl = r.client.map((c) => c.name).filter((c) => EDIT_CLIENT.includes(c)), ids = EDIT_IDS.filter((id) => idsWith(r.html, id).length);
+  if (acts.length || cl.length || ids.length) a3.push(`${st}:${[...new Set([...acts, ...cl, ...ids])].slice(0, 4).join("+")}`);
+ };
+ for (const [n, w] of [["payAll", W.payAll], ["payU1", W.payU1], ["LR", W.leaveRead]] as [string, Any][]) {
+  for (const sp of [{}, { add: "1" }, { emp: nf.id }] as Record<string, string>[]) dead(`reg ${n}${sp.add ? "?add" : sp.emp ? "?emp" : ""}`, await list(w, sp));
+  const d0 = await prof(w, nf), e1 = await prof(w, nf, { edit: "1" });
+  dead(`prof ${n}`, d0); dead(`prof ${n}?edit`, e1);
+  for (const q of tabQs.filter((x) => x.tab)) dead(`prof ${n}?tab=${q.tab}`, await prof(w, nf, q));
+  dead(`prof ${n}?tab=schedule`, await prof(w, nf, { tab: "schedule" }));
+  const idSet = (r: Rendered) => [...new Set(idsWith(r.html, ""))].sort().join();
+  if (!e1.err && idSet(e1) !== idSet(d0)) a3.push(`prof ${n}?edit:ids≠default`);
+ }
+ const ctl = Object.entries(regActs).filter(([st]) => ["O", "M", "MU1"].includes(st)).filter(([, acts]) => !["createEmployeeAction", "updateEmployeeAction", "setWorkScheduleAction", "removeEmployeeAction"].every((a) => acts.includes(a))).map(([st]) => `${st}:lost editors`);
+ chk("A3", !a3.length && !ctl.length, "editors only for hr.employee.create", L([...ctl, ...a3]));
+ // ═════════════ ORACLE-EDIT (HR VIS-5c · controller r2) ▸ D1–D5 (visual review r1 → controller rulings 17 Nov) ◂ ═════════════
+ const dm = (ymd: string) => dayMonRe(ymd, (M.date.THAI_MONTH_SHORT ?? []) as string[]);
+ const JV = await imp("@/lib/modules/hr/judge"), bowStart = addDay(D0, -76), months: string[] = [];
+ for (let m = bowStart.slice(0, 7); m <= D0.slice(0, 7); m = addDay(`${m}-28`, 7).slice(0, 7)) months.push(m);
+ const statsOf = async (role: string, ua: string[], perm: Record<string, boolean>, uid: string) => { let late = 0, abs = 0, ot = 0; for (const m of months) { const r = await JV.loadAttendanceMonth?.({ tenantId: X.T, systemId: X.HRS }, vOf(role, ua, perm, uid), { employeeId: E.bow!.id, month: m }).catch(() => null); if (!r) return null; late += r.summary.lateCount; abs += r.summary.absentDays; ot += r.summary.otMin; } return { late, abs, ot: String(+(ot / 60).toFixed(2)) }; };
+ const stO = await statsOf("OWNER", [], {}, W.owner.id), statsRe = (st: { late: number; abs: number; ot: string }) => new RegExp(`เริ่ม\\s*${M.date.formatThaiDateFull?.(bowStart).replace(/\./g, "\\.")}[\\s\\S]*90\\s*วัน[\\s\\S]*สาย\\s*${st.late}[\\s\\S]*ขาด\\s*${st.abs}[\\s\\S]*OT\\s*${st.ot}\\s*ชม`);
+ // D1 panel (owner ?emp=bow)
+ const pb = await list(W.owner, { emp: E.bow!.id }), pnl = elOf(pb.html, "hr-people-panel"), pnT = textOfHtml(pnl);
+ const d1 = { premise: !!stO || "loadAttendanceMonth(owner)=null", panel: !!pnl, editOnHeading: headingWith(pnl, "ข้อมูลส่วนตัว", "hr-profile-edit"), notInHeader: !beforeTabs(pnl, "hr-profile-edit"), strip: new RegExp(`ครบ\\s*${dm(addDay(D0, 14))}[^()]*\\(อีก\\s*14\\s*วัน\\)`).test(pnT) || `«${pnT.slice(0, 60)}»`, stats: (!!stO && statsRe(stO).test(textOfHtml(elOf(pnl, "hr-people-prob-stats")))) || `«${textOfHtml(elOf(pnl, "hr-people-prob-stats")).slice(0, 70)}»`, footerLink: queryOf(attrOf(elOf(pnl, "hr-people-panel-open"), "href") || "/?x=1").x !== "1" };
+ chk("D1", all(d1), "all", fails(d1));
+ // D2 profile banner + stats + แก้ไข
+ const d2: string[] = [], tabAt = bw.html.search(/data-testid="hr-profile-tab-/), banAt = bw.html.indexOf('data-testid="hr-life-banner"'), stAt = bw.html.indexOf('data-testid="hr-people-prob-stats"');
+ if (tabAt < 0 || banAt < tabAt) d2.push(`banner@${banAt} not below tabs@${tabAt}`);
+ if (stAt < tabAt || !stO || !statsRe(stO).test(textOfHtml(elOf(bw.html, "hr-people-prob-stats")))) d2.push(`stats «${textOfHtml(elOf(bw.html, "hr-people-prob-stats")).slice(0, 60)}»`);
+ for (const [n, w] of [["O", W.owner], ["M", W.mgr]] as [string, Any][]) { const r = n === "O" ? od : await prof(w, nf); if (!headingWith(r.html, "ข้อมูลส่วนตัว", "hr-profile-edit") || beforeTabs(r.html, "hr-profile-edit")) d2.push(`${n}: แก้ไข not on the ข้อมูลส่วนตัว heading`); }
+ for (const [n, w, ua, perm] of [["payAll", W.payAll, ["*"], { "hr.payroll.read": true }], ["payU1", W.payU1, [X.U1], { "hr.payroll.read": true }]] as [string, Any, string[], Record<string, boolean>][]) { if (await statsOf("STAFF", ua, perm, w.id)) continue; const r = await prof(w, E.bow!); if (/สาย\s*\d|ขาด\s*\d|OT\s*[\d.]+\s*ชม/.test(textOfHtml(r.html))) d2.push(`${n}: late/absent/OT shown though loadAttendanceMonth refuses`); }
+ chk("D2", !d2.length, "all", L(d2));
+ // D3 contract chip (f02 contract ends D0+20)
+ const st = (r: Rendered, k: string) => rowTxt(r, k);
+ const d3 = { th: new RegExp(`สัญญาถึง\\s*${dm(addDay(D0, 20))}`).test(st(o, "f02")) || `«${st(o, "f02").slice(-40)}»`, en: /contract until/i.test(st(enL, "f02")), noneTh: !!st(o, "f01") && !/สัญญาถึง/.test(st(o, "f01")), noneEn: !/contract until/i.test(st(enL, "f01")) };
+ chk("D3", all(d3), "all", fails(d3));
+ // D4 header · filters · type line · footer
+ const pos = (id: string) => o.html.indexOf(`data-testid="${id}"`), ord = ["hr-people-search", "hr-people-branch", "hr-people-dept", "hr-people-ended"].map(pos), goEl = elOf(o.html, "hr-people-search-go");
+ const sumO = textOfHtml(elOf(o.html, "hr-people-summary")), en1 = await list(W.owner, { ended: "1" }), sumE = textOfHtml(elOf(en1.html, "hr-people-summary"));
+ const n1 = emps.filter((e) => e.cls !== "ended" && e.unit === X.U1).length, n2 = emps.filter((e) => e.cls !== "ended" && e.unit === X.U2).length, nEnd = emps.filter((e) => e.cls === "ended").length;
+ const mgrRegs = [await list(W.mgr), mg.first, await list(W.leaveRead)];
+ const d4 = { tail: oT.includes("ทะเบียนลูกจ้างตามกฎหมายแรงงานออกจากหน้านี้"), order: (ord.every((x) => x >= 0) && ord.every((x, i) => i === 0 || x > ord[i - 1]!)) || ord.join("<"), noSearchButton: !goEl || /\bsr-only\b/.test(attrOf(goEl, "class")), typeLine: st(o, "namfon").includes("รายเดือน"), noPayTypeNonPayroll: mgrRegs.every((r) => !r.err && !(r.html + r.clientText).includes("รายเดือน")), summary: (new RegExp(`สาขาหนึ่ง ${tag}\\s*${n1}\\b`).test(sumO) && new RegExp(`สาขาสอง ${tag}\\s*${n2}\\b`).test(sumO)) || `«${sumO.slice(0, 80)}»`, summaryEnded: new RegExp(`สิ้นสุด\\s*${nEnd}\\b`).test(sumE) || `«${sumE.slice(0, 80)}»` };
+ chk("D4", all(d4), "all", fails(d4));
+ // D5 the edit form alone (owner ?edit=1 props): en without Thai labels · th control
+ const FM = await imp("@/lib/modules/hr/EmployeeProfileForm"), Form = FM.default ?? FM.EmployeeProfileForm, fp = edForm?.props;
+ const rf = async (lc: "th" | "en") => (Form && fp ? await renderTree(h(Form, fp), lc) : null), fEn = await rf("en"), fTh = await rf("th");
+ const dataTxt = textOfAny(fp ?? {}), thaiTok = (t: string) => thaiTokens(t, dataTxt);
+ const enTok = fEn ? thaiTok(textOfHtml(fEn.html)) : ["∅form"];
+ const d5 = { rendered: (!!fEn && !fEn.err && textOfHtml(fEn.html).length > 40) || `${fEn?.err ?? "no form/props"}`.slice(0, 60), noThai: !enTok.length || `${enTok.length}: ${enTok.slice(0, 10).join(" ")}`, thControl: !!fTh && thaiTok(textOfHtml(fTh.html)).length > 0 };
+ chk("D5", all(d5), "all", fails(d5)); // ◂ HR VIS-5c r2
 } catch (e) {
  crashed = errText(e);
  console.log(`🔴 harness error: ${crashed} ${(e as Error)?.stack?.split("\n").slice(1, 4).join(" | ")}`);

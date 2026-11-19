@@ -17,9 +17,12 @@ export type Tk = "5b" | "5c";
 export const MARK: Record<Tk, string> = { "5b": "HR VIS-5b", "5c": "HR VIS-5c" };
 export const UI = `${H}ui.tsx`, TH = "src/messages/th/common.json", EN = "src/messages/en/common.json", INV = "scripts/hr-ui-inventory.json";
 export const OWN: Record<Tk, { files: string[]; fresh: string[]; ranges: [number, number][]; block: string; after: string }> = {
- "5b": { files: ["src/app/app/sys/[id]/page.tsx", "src/components/module-tabs.tsx", `${H}overview-ui.tsx`, `${H}InboxBatch.tsx`], fresh: [`${H}hub-ui.tsx`, `${H}hub-rules.ts`], ranges: [[89, 118], [717, 802]] /* HR VIS-5b re-merge ▸ base = session/hr a49f81829: PRIV-3 shifted ui.tsx (+1 import · +7 before HrHub · +2 in it) · was [[88, 117], [710, 793]] ◂ */, block: "hub", after: "inbox" },
- "5c": { files: ["src/app/app/sys/[id]/hr/employees/page.tsx", "src/app/app/sys/[id]/hr/employees/[employeeId]/page.tsx", `${H}EmployeeProfileForm.tsx`], fresh: [`${H}people-ui.tsx`, `${H}people-rules.ts`], ranges: [[439, 716]] /* HR VIS-5b re-merge ▸ same PRIV-3 shift (+7) · was [[432, 709]] ◂ */, block: "people", after: "life" },
+ "5b": { files: ["src/app/app/sys/[id]/page.tsx", "src/components/module-tabs.tsx", `${H}overview-ui.tsx`, `${H}InboxBatch.tsx`], fresh: [`${H}hub-ui.tsx`, `${H}hub-rules.ts`], ranges: [[96, 132], [731, 845]] /* HR VIS-5c oracle ▸ base = session/hr 8df167086 (VIS-5b merged): the same hrTabs/hrTabsFor + HrHub spans in new-base line numbers (map of git diff -U0 98c2fee1d 8df167086 · 89→96 118→132 717→731 802→845) · was [[89, 118], [717, 802]] ◂ */, block: "hub", after: "inbox" },
+ "5c": { files: ["src/app/app/sys/[id]/hr/employees/page.tsx", "src/app/app/sys/[id]/hr/employees/[employeeId]/page.tsx", `${H}EmployeeProfileForm.tsx`], fresh: [`${H}people-ui.tsx`, `${H}people-rules.ts`], ranges: [[453, 730]] /* HR VIS-5c oracle ▸ base 8df167086: VIS-5b added +14 lines above the employees section (marker now :453 · kiosk section ends :730) · was [[439, 716]] ◂ */, block: "people", after: "life" },
 };
+export const TABS = "src/components/module-tabs.tsx", V5_TOOLS = ["scripts/walk-hr.mts", "scripts/seed-hr-walk.mts"]; // ORACLE-EDIT (HR VIS-5c · controller r2) ◂
+/** ORACLE-EDIT (HR VIS-5c · controller r2) B4: hr.life keys VIS-5c may re-word to the approved mockup 02 strings — th only, exactly these values (en untouched) ◂ */
+export const LIFE_MOCKUP: Record<string, string> = { "hr.life.banner.pass": "ประเมิน", "hr.life.due.onboarding": "Onboarding ค้าง", "hr.life.due.offboarding": "Offboarding", "hr.life.checklist.onboarding": "Onboarding checklist" }; // ORACLE-EDIT (HR VIS-5c · controller r2) ◂
 export const ORACLE_FILES = ["scripts/qc-hr-vis-5b.mts", "scripts/qc-hr-vis-5c.mts", "scripts/qc-hr-vis-5-lib.mts"];
 const SHARED_FREE = [TH, EN, INV, UI, "scripts/walk-hr-matrix.json", ...ORACLE_FILES];
 export const ORACLE_EDIT_MARK = "ORACLE-EDIT (HR VIS-5";
@@ -58,9 +61,17 @@ export function diffStatics(tk: Tk): { outside: string[]; bad: string[]; files: 
   if (f.startsWith("ledger/") || SHARED_FREE.includes(f)) continue;
   if (vis5dOk(f)) continue; // ORACLE-EDIT (HR VIS-5d · controller) S1 ◂
   if (vis5aOk(f)) continue; // ORACLE-EDIT (HR VIS-5a · controller) S1 ◂
-  if (me.files.includes(f)) { for (const h of hunksOf(f)) if (!marked(h, MARK[tk])) bad.push(`${f.split("/").slice(-2).join("/")}@${h.a}:unmarked`); continue; }
+  // ORACLE-EDIT (HR VIS-5c · controller r2) S1/S2: walker + walk seed (round-2 walk assertions/states) accepted only when EVERY hunk adds a VIS-5 ticket marker ·
+  //   module-tabs.tsx (a VIS-5b file) takes VIS-5c hunks only for the profile's module-tab highlight (ruling P14) — every such hunk marked "HR VIS-5c" · never a whole file ◂
+  if (V5_TOOLS.includes(f) && fileAt(BASE, f) !== null && hunksOf(f).length > 0 && hunksOf(f).every((h) => marked(h, MARK["5b"]) || marked(h, MARK["5c"]))) continue; // ORACLE-EDIT (HR VIS-5c · controller r2) ◂
+  if (tk === "5c" && f === TABS && hunksOf(f).length > 0 && hunksOf(f).every((h) => marked(h, MARK["5c"]))) continue; // ORACLE-EDIT (HR VIS-5c · controller r2) ◂
+  if (me.files.includes(f)) { for (const h of hunksOf(f)) if (!marked(h, MARK[tk]) && !(f === TABS && marked(h, MARK["5c"]))) bad.push(`${f.split("/").slice(-2).join("/")}@${h.a}:unmarked`); continue; }
   if (me.fresh.includes(f)) { const b = fileAt(BASE, f); if (b !== null || !rd(f).split("\n").slice(0, 3).join("\n").includes(MARK[tk])) bad.push(`${f.split("/").pop()}:header`); continue; }
   if (oracleOk(f)) continue;
+  // ORACLE-EDIT (HR VIS-5c · controller) R4: the other VIS-5 ticket's files on a shared lane — accepted only when every hunk adds that ticket's marker (fresh file: base has none + marker in lines 1-3) · never the whole file ◂
+  const otherTk: Tk = tk === "5b" ? "5c" : "5b"; // ORACLE-EDIT (HR VIS-5c · controller) ◂
+  if (other.files.includes(f) && hunksOf(f).length > 0 && hunksOf(f).every((h) => marked(h, MARK[otherTk]))) continue; // ORACLE-EDIT (HR VIS-5c · controller) ◂
+  if (other.fresh.includes(f) && fileAt(BASE, f) === null && rd(f).split("\n").slice(0, 3).join("\n").includes(MARK[otherTk])) continue; // ORACLE-EDIT (HR VIS-5c · controller) ◂
   outside.push(f + (other.files.includes(f) || other.fresh.includes(f) ? "(other ticket)" : ""));
  }
  // ui.tsx is shared by range: own hunks in own ranges (or the import block) carry the own marker · the other ticket's hunks only in its ranges with its marker
@@ -79,7 +90,7 @@ export function msgStatics(tk: Tk): Record<string, boolean | string> {
  const r: Record<string, boolean | string> = {};
  for (const [lc, p] of [["th", TH], ["en", EN]] as const) {
   const b = flat(base(p) ?? {}), n = flat(jsonOf(p) ?? {});
-  const moved = [...new Set([...Object.keys(b), ...Object.keys(n)])].filter((k) => JSON.stringify(b[k]) !== JSON.stringify(n[k]) && !k.startsWith(`hr.${me.block}.`) && !k.startsWith(`hr.${oth}.`) && !/^hr\.(run2|payview|setview)\./.test(k)); // ORACLE-EDIT (HR VIS-5d · controller) S5: + hr.setview.* (VIS-5d message block · no other key) ◂ // ORACLE-EDIT (HR VIS-5a · controller) S5 (re-merge 2): VIS-5a's message keys (hr.run2.* · hr.payview.*, the same key-path rule as leave-3 ST3) are not "other" keys ◂
+  const moved = [...new Set([...Object.keys(b), ...Object.keys(n)])].filter((k) => JSON.stringify(b[k]) !== JSON.stringify(n[k]) && !k.startsWith(`hr.${me.block}.`) && !k.startsWith(`hr.${oth}.`) && !/^hr\.(run2|payview|setview)\./.test(k) && !(lc === "th" && k in LIFE_MOCKUP && n[k] === LIFE_MOCKUP[k])); /* ORACLE-EDIT (HR VIS-5c · controller r2) S5: + the listed hr.life keys re-worded to the mockup (th, exact value) ◂ */ // ORACLE-EDIT (HR VIS-5a · controller) S5 (re-merge 2): VIS-5a's message keys (hr.run2.* · hr.payview.*, the same key-path rule as leave-3 ST3) are not "other" keys ◂ // ORACLE-EDIT (HR VIS-5d · controller) S5: + hr.setview.* (VIS-5d message block · no other key) ◂ · ORACLE-EDIT (HR VIS-5d re-merge · controller) 20 Nov: VIS-5c LIFE_MOCKUP + VIS-5d setview both kept ◂
   r[`${lc}Only`] = !moved.length || moved.slice(0, 3).join(",");
   const hk = Object.keys((jsonOf(p) ?? {}).hr ?? {});
   r[`${lc}After`] = hk.indexOf(me.block) > 0 && hk.indexOf(me.block) === hk.indexOf(me.after) + 1;
@@ -124,6 +135,8 @@ const req = createRequire(join(ROOT, "src", "qc-vis5-anchor.cjs")); // same CJS 
 let React: Any, RDS: Any, NI: Any, ARC: Any;
 export const CUR = { locale: "th", messages: {} as Any, missing: [] as string[] };
 const MSG: Record<string, Any> = {};
+/** ORACLE-EDIT (HR VIS-5c · controller) R1: replace one locale's bundle (e.g. th hr.people values → sentinels) · undefined = reload from disk ◂ */
+export function overrideMessages(lc: string, f?: (m: Any) => Any): void { delete MSG[lc]; if (f) MSG[lc] = f(JSON.parse(JSON.stringify(msgsOf(lc)))); } // ORACLE-EDIT (HR VIS-5c · controller) ◂
 const msgsOf = (lc: string) => (MSG[lc] ??= { ...JSON.parse(rd(`src/messages/${lc}/common.json`)), pos: JSON.parse(rd(`src/messages/${lc}/pos.json`) || "{}") });
 /** next-intl/server outside Next: same messages as src/i18n/request.ts · missing keys recorded (‹MISSING:…›) */
 export function installIntl(): void {
@@ -149,7 +162,8 @@ export async function loadClientSet(): Promise<number> {
  return CLIENT.size;
 }
 const isNextCtl = (e: Any) => /^NEXT_(REDIRECT|HTTP_ERROR|NOT_FOUND)/.test(String(e?.digest ?? e?.message ?? ""));
-export type Rendered = { html: string; client: { name: string; props: Any }[]; clientText: string; err: string };
+export type Rendered = { html: string; client: { name: string; props: Any }[]; clientText: string; err: string; actions?: string[] }; // HR VIS-5c oracle ▸ + actions = names of server-action functions bound in the output (host form action/formAction · function props named *Action of client components) ◂
+let ACTS: string[] = []; // HR VIS-5c oracle ◂
 async function resolveNode(n: Any, out: Rendered["client"], d = 0): Promise<Any> {
  if (d > 300 || n === null || n === undefined || typeof n !== "object") return n;
  if (typeof n.then === "function") return resolveNode(await n, out, d + 1);
@@ -158,6 +172,7 @@ async function resolveNode(n: Any, out: Rendered["client"], d = 0): Promise<Any>
  const { type, props } = n as Any;
  const keepClient = async (name: string) => {
   out.push({ name, props });
+  for (const v of Object.values(props ?? {})) if (typeof v === "function" && /Action$/.test((v as Any).name ?? "")) ACTS.push((v as Any).name); // HR VIS-5c oracle ◂
   const p: Any = {};
   for (const [k, v] of Object.entries(props ?? {})) p[k] = v && typeof v === "object" && (React.isValidElement(v) || Array.isArray(v)) ? await resolveNode(v, out, d + 1) : v;
   return React.createElement(type, { ...p, key: n.key });
@@ -171,6 +186,7 @@ async function resolveNode(n: Any, out: Rendered["client"], d = 0): Promise<Any>
   return resolveNode(await r, out, d + 1);
  }
  if (type && typeof type === "object" && (type.$$typeof === Symbol.for("react.forward_ref") || type.$$typeof === Symbol.for("react.memo"))) return keepClient(CLIENT.get(type) ?? type.render?.name ?? type.type?.name ?? "wrapped");
+ if (typeof type === "string" && props) for (const k of ["action", "formAction"]) if (typeof props[k] === "function") ACTS.push(props[k].name || "anon"); // HR VIS-5c oracle ◂
  if (props && "children" in props) return React.cloneElement(n, undefined, ...[].concat(await resolveNode(props.children, out, d + 1) as never));
  return n;
 }
@@ -184,6 +200,7 @@ export async function inScope<T>(cookie: string, pathname: string, fn: () => Pro
 }
 /** render a page module's default export as `who` (cookie) in `locale` */
 export async function renderPage(mod: Any, cookie: string, path: string, params: Record<string, string>, sp: Record<string, string>, locale: "th" | "en"): Promise<Rendered> {
+ CUR.locale = locale; CUR.messages = msgsOf(locale); // ORACLE-EDIT (HR VIS-5c · controller) R1: set the locale BEFORE the page function runs (page-level getTranslations used the previous render's locale — builder note §5) ◂
  try { return await inScope(`${cookie}; LOCALE=${locale}`, path, async () => renderTree(await mod.default({ params: Promise.resolve(params), searchParams: Promise.resolve(sp) }), locale)); } catch (e) { return { html: "", client: [], clientText: "", err: `${(e as Any)?.digest ? `${String((e as Any).digest).split(";")[0]} ` : ""}${errText(e)}` }; }
 }
 /** React.createElement of the app's React instance */
@@ -192,13 +209,14 @@ const ROUTER = { push() {}, replace() {}, refresh() {}, prefetch() {}, back() {}
 /** await server components · keep client components as elements (props recorded) · static HTML inside intl + router providers */
 export async function renderTree(node: Any, locale: "th" | "en"): Promise<Rendered> {
  const client: Rendered["client"] = [];
+ ACTS = []; // HR VIS-5c oracle ◂
  CUR.locale = locale; CUR.messages = msgsOf(locale);
  try {
   const tree = await resolveNode(node, client);
   const el = React.createElement(NI.NextIntlClientProvider, { locale, messages: CUR.messages, timeZone: "Asia/Bangkok", onError: () => undefined, getMessageFallback: ({ namespace, key }: Any) => `‹MISSING:${namespace}.${key}›` }, React.createElement(ARC.AppRouterContext.Provider, { value: ROUTER }, tree));
   const err = console.error;
   console.error = () => undefined;
-  try { return { html: String(RDS.renderToStaticMarkup(el)), client, clientText: textOfAny(client.map((c) => c.props)), err: "" }; } finally { console.error = err; }
+  try { return { html: String(RDS.renderToStaticMarkup(el)), client, clientText: textOfAny(client.map((c) => c.props)), err: "", actions: [...new Set(ACTS)].sort() /* HR VIS-5c oracle ◂ */ }; } finally { console.error = err; }
  } catch (e) { return { html: "", client, clientText: "", err: `${(e as Any)?.digest ? `${String((e as Any).digest).split(";")[0]} ` : ""}${errText(e)}` }; }
 }
 
@@ -224,6 +242,15 @@ export const showsNum = (el: string, n: number) => new RegExp(`>\\s*${n}\\s*<`).
 export const attrOf = (el: string, name: string) => unent(new RegExp(`\\s${name}="([^"]*)"`).exec(el)?.[1] ?? "");
 export const hrefsIn = (el: string) => [...el.matchAll(/<a\b[^>]*\shref="([^"]*)"/g)].map((m) => unent(m[1]!));
 export const queryOf = (href: string): Record<string, string> => Object.fromEntries(new URL(href, "http://x").searchParams.entries());
+// ORACLE-EDIT (HR VIS-5c · controller r2) ▸ round-2 helpers (qc-hr-vis-5c D1–D5) ◂
+/** a heading (h2–h4) whose text has `label` and which contains the element `id` (e.g. แก้ไข on «ข้อมูลส่วนตัว») */
+export const headingWith = (html: string, label: string, id: string) => [...html.matchAll(/<h[2-4]\b[\s\S]*?<\/h[2-4]>/g)].some((m) => textOfHtml(m[0]).includes(label) && m[0].includes(`data-testid="${id}"`));
+/** element `id` sits before the first profile tab link (= in the header card) */
+export const beforeTabs = (html: string, id: string) => { const t = html.search(/data-testid="hr-profile-tab-/), i = html.indexOf(`data-testid="${id}"`); return i >= 0 && (t < 0 || i < t); };
+/** regex source «<day> <Thai short month>» of a ymd (THAI_MONTH_SHORT of src/lib/ui/date) */
+export const dayMonRe = (ymd: string, mon: string[]) => `${Number(ymd.slice(8, 10))}\\s*${(mon[Number(ymd.slice(5, 7)) - 1] ?? "∅").replace(/\./g, "\\.")}`;
+/** Thai tokens of a text that are not data (tokens found in `data` are names/values, not labels) */
+export const thaiTokens = (t: string, data: string) => [...new Set(t.match(/[^\s]*[\u0E01-\u0E3A\u0E40-\u0E5B]+[^\s]*/g) ?? [])].filter((w) => !data.includes(w.replace(/[()·:,]/g, "")));
 export const isClientFile = (f: string) => /^\s*["']use client["']/.test(rd(f));
 export const clientNames = (r: Rendered) => new Set(r.client.map((c) => c.name));
 export { importsOf };
