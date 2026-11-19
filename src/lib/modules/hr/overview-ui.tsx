@@ -180,7 +180,7 @@ export async function HrRequestsView({
   const n = (k: InboxType) => (truncated.has(k) ? t("capPlus", { n: String(INBOX_CAP) }) : String(list.counts[k]));
   const filtered = !!(filter.type || filter.unitId || filter.minAgeDays);
   return (
-    <div data-testid="hr-inbox" className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_420px]" /* HR VIS-5e · A ◂ O7 ตารางโควตากว้างขึ้น */>
+    <div data-testid="hr-inbox" className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_460px]" /* HR VIS-5e · A ◂ O7 ตารางโควตากว้างขึ้น (en 434 px + ช่องใน) */>
       <div className="flex min-w-0 flex-col gap-4">
         <nav data-testid="hr-inbox-filter-type" aria-label={t("filter.type")} data-scroll="x" className="flex gap-2 overflow-x-auto pb-1 md:flex-wrap md:overflow-visible" /* HR VIS-5e · A ◂ Y2 ≥ md ขึ้นบรรทัดใหม่ · < md เลื่อนแนวนอน (ประกาศ) */>
           <Link href={href({ type: null })} data-testid="hr-inbox-count-all" className={`${chip} ${filter.type ? "" : chipOn}`}>

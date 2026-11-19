@@ -171,13 +171,13 @@ export async function HrAttendanceSection({ systemId }: { systemId: string }) {
                 <input type="hidden" name="systemId" value={systemId} />
                 <input type="hidden" name="employeeId" value={e.id} />
                 <input type="hidden" name="kind" value="IN" />
-                <SubmitButton variant="primary">{tg("clock.in") /* HR VIS-5e · A ◂ */}</SubmitButton>
+                <SubmitButton variant="primary" className="min-h-[44px]">{tg("clock.in") /* HR VIS-5e · A ◂ B7 */}</SubmitButton>
               </form>
               <form action={clockAction}>
                 <input type="hidden" name="systemId" value={systemId} />
                 <input type="hidden" name="employeeId" value={e.id} />
                 <input type="hidden" name="kind" value="OUT" />
-                <SubmitButton variant="ghost">{tg("clock.out") /* HR VIS-5e · A ◂ */}</SubmitButton>
+                <SubmitButton variant="ghost" className="min-h-[44px]">{tg("clock.out") /* HR VIS-5e · A ◂ B7 */}</SubmitButton>
               </form>
             </div>
           </div>
@@ -388,7 +388,7 @@ export async function HrLeaveSection({ systemId }: { systemId: string }) {
               {tg("leave.reasonLabel") /* HR VIS-5e · A ◂ */}
               <input name="reason" placeholder={tg("leave.reasonPh") /* HR VIS-5e · A ◂ */} className="input min-w-0" />
             </label>
-            <SubmitButton variant="ghost">{tg("leave.submit") /* HR VIS-5e · A ◂ */}</SubmitButton>
+            <SubmitButton variant="ghost" className="min-h-[44px]" /* HR VIS-5e · A ◂ B7 */>{tg("leave.submit") /* HR VIS-5e · A ◂ */}</SubmitButton>
           </form>
         )}
         {/* HR H2.7 ▸ Q10: ธงเอกสารประกอบ (ยังไม่มีช่องอัปโหลด — D-H27-attach) ◂ */}
