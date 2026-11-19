@@ -361,26 +361,71 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// ACC T7.9 ▸ สคีมาที่ยื่นโมเดล "ผอม" — ตัดเฉพาะของที่โมเดลไม่ได้ใช้/ซ้ำ ไม่ตัดความสามารถ (ledger/wo-notes/T7.9-token-cost.md)
+//   ค่าที่ส่งมาตรวจด้วย zod ของ op ตัวเดิมเสมอ (runAccountTool → validateOpInput) ⇒ เพดานความยาว/รูปแบบยังบังคับที่เซิร์ฟเวอร์
+//   ① `acknowledge` ไม่ยื่นโมเดล: รั้ว T7.6 ตัดค่าที่โมเดลส่งทิ้งเสมอ (คนเท่านั้นที่รับทราบบนการ์ดยืนยัน) — enum ~150 รหัส ≈ 1k token ต่อเครื่องมือ
+//   ② `anyOf [X, null]` → `type: [X, "null"]` (ความหมายเดิม: ส่ง null = ล้างค่า)
+//   ③ ตัวเลขเพดาน MAX_SAFE_INTEGER · maxLength ≥ 200 · maxItems ≥ 50 = เสียงรบกวน (zod ยังตรวจ)
+//   ④ enum ยาว > 40 ค่า → string + คำอธิบายเดิม (zod ยังตรวจรหัส · ผิด = error ไทย)
+//   ⑤ คำอธิบายวันที่ซ้ำชื่อช่อง → "Thai calendar day." (pattern บอกรูปแบบอยู่แล้ว)
+// ─────────────────────────────────────────────────────────────────────────────
+
+const BIG_ENUM = 40;
+const DATE_DESC = /^\w+ \(Thai calendar day, YYYY-MM-DD\)\.$/;
+
+/** ทำให้โหนดสคีมาผอมลง (บริสุทธิ์ · คืนโหนดใหม่) */
+export function slimSchemaNode(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(slimSchemaNode);
+  if (!isRecord(node)) return node;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(node)) {
+    if (k === "maximum" && v === Number.MAX_SAFE_INTEGER) continue;
+    if (k === "minimum" && v === Number.MIN_SAFE_INTEGER) continue;
+    if (k === "maxLength" && typeof v === "number" && v >= 200) continue;
+    if (k === "maxItems" && typeof v === "number" && v >= 50) continue;
+    out[k] = k === "properties" && isRecord(v) ? Object.fromEntries(Object.entries(v).map(([pk, pv]) => [pk, slimSchemaNode(pv)])) : slimSchemaNode(v);
+  }
+  if (typeof out.description === "string" && DATE_DESC.test(out.description)) out.description = "Thai calendar day.";
+  if (Array.isArray(out.enum) && out.enum.length > BIG_ENUM && out.type === "string") delete out.enum;
+  // ② anyOf [X, {type:null}] → X ที่รับ null ได้ (X ต้องเป็นชนิดเดียว ไม่ซ้อน)
+  const alt = out.anyOf;
+  if (Array.isArray(alt) && alt.length === 2) {
+    const nul = alt.findIndex((a) => isRecord(a) && a.type === "null" && Object.keys(a).length === 1);
+    const other = alt[1 - nul];
+    if (nul >= 0 && isRecord(other) && typeof other.type === "string" && !other.anyOf && !other.oneOf && !other.$ref) {
+      const { anyOf: _drop, ...rest } = out;
+      void _drop;
+      const merged: Record<string, unknown> = { ...other, ...rest, type: [other.type, "null"] };
+      if (Array.isArray(other.enum)) merged.enum = [...other.enum, null];
+      return merged;
+    }
+  }
+  return out;
+}
+
 /** สคีมา JSON ของ tool = path param + สคีมา input (หรือของ adapter) + `systemName` ตัวเลือก */
 function parametersOf(op: ApiOp): JsonSchema {
   const adapter = ADAPTERS[op.id];
   const schemaOfTool = adapter?.args ?? op.input;
-  const base = schemaOfTool ? jsonSchemaOf(schemaOfTool, "input") : {};
+  const raw = schemaOfTool ? jsonSchemaOf(schemaOfTool, "input") : {};
+  const base = slimSchemaNode(raw) as JsonSchema;
   const properties: Record<string, unknown> = {};
   const required: string[] = [];
   if (!adapter?.args) {
     for (const { arg } of pathArgsOf(op)) {
-      properties[arg] = { type: "string", minLength: 1, description: `Id of the record this operation works on (use the matching list tool to find it).` };
+      properties[arg] = { type: "string", minLength: 1, description: "Record id (from the matching list tool)." };
       required.push(arg);
     }
   }
   const baseProps = isRecord(base.properties) ? base.properties : {};
-  for (const [k, v] of Object.entries(baseProps)) properties[k] = v;
-  if (Array.isArray(base.required)) for (const r of base.required) required.push(String(r));
+  // ① รั้ว T7.6 ตัด `acknowledge` ของโมเดลทิ้งเสมอ ⇒ ไม่ยื่นช่องนี้ (คนติ๊กรับทราบบนการ์ดยืนยัน)
+  for (const [k, v] of Object.entries(baseProps)) if (k !== "acknowledge") properties[k] = v;
+  if (Array.isArray(base.required)) for (const r of base.required) if (String(r) !== "acknowledge") required.push(String(r));
   for (const r of adapter?.extraRequired ?? []) if (!required.includes(r) && properties[r] !== undefined) required.push(r);
   properties.systemName = {
     type: "string",
-    description: "Optional: name of the accounting book, only needed when this business keeps more than one.",
+    description: "Book name; only when the business keeps several books.",
   };
   const schema: JsonSchema = { type: "object", properties, additionalProperties: false };
   if (required.length > 0) schema.required = required;

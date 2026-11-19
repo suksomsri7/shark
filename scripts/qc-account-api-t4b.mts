@@ -92,7 +92,8 @@ try {
   const names = ["account_audit_changes", "account_books_retention", "account_compliance_values", "account_update_compliance_values", "account_pos_unposted", "account_pos_daily_recon", "account_pos_shift_variances", "account_post_shift_variances", "account_stock_issue_reasons", "account_dorm_deposit_check", "account_points_outstanding"];
   const toolNames = AO.accountToolNames();
   const homes = names.map((n) => (SK.SKILLS as Any[]).filter((s) => s.tools.includes(n)).map((s) => s.id));
-  chk("T4B-AI1", "เครื่องมือเลขา 11 ตัวมีในทะเบียน op + อยู่ในสกิลเดียว (account)", names.every((n) => toolNames.includes(n)) && homes.every((h) => h.length === 1 && h[0] === "account"), "11 · account", JSON.stringify(homes));
+  // ORACLE-EDIT (ACC T7.9 · 19 พ.ย.): สกิล account 107 เครื่องมือ ≈ 51k token ต่อรอบโมเดล ถูกแบ่งเป็นแกน account + หมวด account_* (ledger/wo-notes/T7.9-token-cost.md) ⇒ "สกิลเดียว" = สกิลเดียวในตระกูลบัญชี (account หรือ account_*) · ไม่ใช่ account เท่านั้น
+  chk("T4B-AI1", "เครื่องมือเลขา 11 ตัวมีในทะเบียน op + อยู่ในสกิลเดียว (ตระกูลบัญชี account/account_*)", names.every((n) => toolNames.includes(n)) && homes.every((h) => h.length === 1 && /^account(_|$)/.test(h[0])), "11 · account*", JSON.stringify(homes));
   const run = await AO.runAccountTool(tid, "account_compliance_values", {}, { systemId: SYS });
   const txt = JSON.stringify(run ?? {});
   chk("T4B-AI2", "ผลเครื่องมือเลขา (ค่ากฎหมายอื่น · คำเตือนทิป): อ้างอิงกฎหมายภาษาไทย ไม่มี citation ดิบ/path ภายใน", run?.mode !== "error" && /อ้างอิงกฎหมาย/.test(txt) && !/"citation"/.test(txt) && !/references\//.test(txt), "สะอาด", txt.slice(0, 400));

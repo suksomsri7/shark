@@ -92,9 +92,19 @@ export function McpCard({
             {keys.map((k) => (
               <li key={k.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm" data-testid="mcp-key" data-enabled={k.enabled ? "1" : "0"}>
                 <div className="min-w-0">
-                  <div className="font-medium">{k.name}</div>
+                  <div className="flex flex-wrap items-center gap-2 font-medium">
+                    {k.name}
+                    {/* ACC T7.9 ▸ ชิปสถานะต่อคีย์ (เพิกถอน · ใช้ MCP ได้ · ปิดอยู่) ◂ */}
+                    <span
+                      className={`rounded-full border px-2 py-0.5 text-xs font-normal ${k.revoked ? "border-red-300 bg-red-50 text-red-700" : k.enabled ? "border-emerald-300 bg-emerald-50 text-emerald-800" : "border-[color:var(--color-border)] text-[color:var(--color-muted)]"}`}
+                      data-testid="mcp-key-status"
+                      data-status={k.revoked ? "revoked" : k.enabled ? "on" : "off"}
+                    >
+                      {k.revoked ? "เพิกถอนแล้ว" : k.enabled ? "ใช้ MCP ได้" : "ปิด MCP อยู่"}
+                    </span>
+                  </div>
                   <div className={helpCls}>
-                    {k.prefix}… · สิทธิ์ {k.scopesCount} รายการ{k.revoked ? " · เพิกถอนแล้ว" : ""}
+                    {k.prefix}… · สิทธิ์ {k.scopesCount} รายการ
                   </div>
                 </div>
                 <button type="button" className={`btn btn-sm min-h-[36px] ${k.enabled ? "" : "btn-primary"}`} disabled={busy || k.revoked} onClick={() => toggle(k)} data-testid="mcp-key-toggle">

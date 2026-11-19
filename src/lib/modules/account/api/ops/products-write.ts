@@ -226,7 +226,7 @@ const productsCreate = defineOp({
   action: "account.product.manage",
   summary: "Create a good, service or bundle. A matching SKU returns 409.",
   label: "สร้างสินค้า/บริการ",
-  tool: { name: "account_create_product", hint: "Use to add a good or service to the catalogue. Proposed for confirmation." },
+  tool: { name: "account_create_product", skill: "account_stock", hint: "Use to add a good or service to the catalogue. Proposed for confirmation." },
   input: productCreateInput,
   test: "C3-M3.1",
   async handler({ actor, input }) {
@@ -252,7 +252,7 @@ const productsCreate = defineOp({
 
 const productsUpdate = defineOp({
   id: "products.update",
-  tool: { name: "account_update_product", skill: "account_records", hint: "Use to change a product's name, prices, accounts or VAT. Proposed for confirmation." }, // ACC T7.1 ◂
+  tool: { name: "account_update_product", skill: "account_stock", hint: "Use to change a product's name, prices, accounts or VAT. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "PATCH",
   path: "/products/{id}",
   kind: "write",
@@ -275,7 +275,7 @@ const productsUpdate = defineOp({
 
 const productsArchive = defineOp({
   id: "products.archive",
-  tool: { name: "account_archive_product", skill: "account_records", hint: "Use to retire a product that is no longer sold or bought. Proposed for confirmation." }, // ACC T7.1 ◂
+  tool: { name: "account_archive_product", skill: "account_stock", hint: "Use to retire a product that is no longer sold or bought. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "DELETE",
   path: "/products/{id}",
   kind: "write",
@@ -307,7 +307,7 @@ const setBundleInput = z.object({ items: z.array(bundleItemInput).max(200) }).st
 
 const productsSetBundle = defineOp({
   id: "products.set-bundle",
-  tool: { name: "account_set_product_bundle", skill: "account_records", hint: "Use to set the components of a bundle product. Proposed for confirmation." }, // ACC T7.1 ◂
+  tool: { name: "account_set_product_bundle", skill: "account_stock", hint: "Use to set the components of a bundle product. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "PUT",
   path: "/products/{id}/bundle",
   kind: "write",
@@ -341,7 +341,7 @@ const openingLotInput = z
 
 const productsAddOpeningLot = defineOp({
   id: "products.add-opening-lot",
-  tool: { name: "account_add_opening_stock", skill: "account_records", hint: "Use to record stock the shop already had when it started using the books. Proposed for confirmation." }, // ACC T7.1 ◂
+  tool: { name: "account_add_opening_stock", skill: "account_stock", hint: "Use to record stock the shop already had when it started using the books. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/products/{id}/opening-lots",
   kind: "write",
@@ -647,7 +647,7 @@ const stockDocumentsCreate = defineOp({
   action: "account.product.manage",
   summary: "Create a goods issue, goods issue return, or cost adjustment document. Goods issue/return post immediately unless asDraft is true.",
   label: "สร้างเอกสารสต็อก",
-  tool: { name: "account_issue_goods", hint: "Use to take goods out of stock (goods issue) or return them. Proposed for confirmation." },
+  tool: { name: "account_issue_goods", skill: "account_stock", hint: "Use to take goods out of stock (goods issue) or return them. Proposed for confirmation." },
   input: stockDocCreateInput,
   test: "C3-M4.1",
   async handler({ actor, input }) {
@@ -702,7 +702,7 @@ const stockDocApproveInput = z.object({ allowNegative: z.boolean().optional(), a
 
 const stockDocumentsApprove = defineOp({
   id: "stock-documents.approve",
-  tool: { name: "account_approve_stock_document", skill: "account_records", hint: "Use to approve a goods issue or stock adjustment waiting for approval. Proposed for confirmation." }, // ACC T7.1 ◂
+  tool: { name: "account_approve_stock_document", skill: "account_stock", hint: "Use to approve a goods issue or stock adjustment waiting for approval. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/stock-documents/{id}/approve",
   kind: "write",

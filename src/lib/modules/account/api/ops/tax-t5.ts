@@ -74,7 +74,7 @@ const taxVatThreshold = defineOp({
     "Sales of the year compared with the VAT registration threshold (1,800,000 baht a year by default, from the legal value table; calendar year for individuals, the accounting period for juristic persons): total, percentage, the day it was crossed and the 30-day registration deadline, with warnings. Only for books that are not VAT registered. Warning only, sales are never blocked.",
   label: "ยอดขายเทียบเกณฑ์จด VAT",
   input: z.object({ asOf: ymdField("asOf").optional() }).strict(),
-  tool: { name: "account_vat_threshold", hint: "Use when asked whether the shop must register for VAT or how close it is to 1.8 million baht. Quote the warning text; the measure is a system default." },
+  tool: { name: "account_vat_threshold", skill: "account_vat", hint: "Use when asked whether the shop must register for VAT or how close it is to 1.8 million baht. Quote the warning text; the measure is a system default." },
   test: "T5-API.3",
   async handler({ actor, input }) {
     const r = await vatThreshold(ctxOf(actor), input.asOf ? dayOf(input.asOf) : undefined);
@@ -122,7 +122,7 @@ const reportsTaxAddBack = defineOp({
       carRentSatang: z.coerce.number().int().min(0).max(1_000_000_000_000).optional().describe("Rental paid for passenger cars in the period, in satang; default = all accounts flagged s.65 ter (20)."),
     })
     .strict(),
-  tool: { name: "account_tax_add_back", hint: "Use for questions about non-deductible expenses, add-backs or the entertainment limit. Say the amounts are for the bookkeeper to review, not tax payable." },
+  tool: { name: "account_tax_add_back", skill: "account_tax", hint: "Use for questions about non-deductible expenses, add-backs or the entertainment limit. Say the amounts are for the bookkeeper to review, not tax payable." },
   test: "T5-API.5a",
   async handler({ actor, input }) {
     const r = await taxAddBackReport(ctxOf(actor), { asOf: input.asOf, from: input.from, to: input.to, paidUpCapital: input.paidUpCapitalSatang ?? null, netProfit: input.netProfitSatang ?? null, carMonths: input.carMonths ?? null, carDays: input.carDays ?? null, carRent: input.carRentSatang ?? null });
@@ -164,7 +164,7 @@ const chartSetTaxAddBack = defineOp({
         .describe("Subsection code (S65TRI_1 reserves, S65TRI_3 personal/charity, S65TRI_4 entertainment above cap, S65TRI_5 capital expenditure, S65TRI_6 penalties and income tax, S65TRI_6BIS non-deductible input VAT, S65TRI_9, S65TRI_13 not for the business, S65TRI_17 write-down, S65TRI_18 payee unknown, S65TRI_20 passenger car excess), NONE to clear, null for the default."),
     })
     .strict(),
-  tool: { name: "account_set_tax_add_back", hint: "Use when the owner or bookkeeper says an expense account is (or is not) non-deductible. Proposed for confirmation." },
+  tool: { name: "account_set_tax_add_back", skill: "account_tax", hint: "Use when the owner or bookkeeper says an expense account is (or is not) non-deductible. Proposed for confirmation." },
   test: "T5-API.5b",
   async handler({ actor, params, input }) {
     const r = await setTaxAddBack(ctxOf(actor), params.id ?? "", input.section);
@@ -187,7 +187,7 @@ const taxChecksOp = defineOp({
     "Monthly tax checks with warnings only: input VAT apportionment when the month has VAT-exempt revenue mixed with taxable revenue (s.82/6; the system does not apportion and does not decide the formula), payments to foreign service providers that may need VAT remitted with PP36 (VAT registered books), and service quotations accepted / purchase orders issued that may be hire-of-work instruments liable to stamp duty (1 baht per 1,000 baht, with the stored payment reference).",
   label: "ตรวจภาษีประจำเดือน",
   input: z.object({ period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "period ต้องเป็น YYYY-MM").optional().describe("Tax month YYYY-MM; default the current Thai month.") }).strict(),
-  tool: { name: "account_tax_checks", hint: "Use to review the month for input VAT apportionment, PP36 on foreign services and stamp duty on hire-of-work documents. Everything is a warning for the shop's accountant." },
+  tool: { name: "account_tax_checks", skill: "account_tax", hint: "Use to review the month for input VAT apportionment, PP36 on foreign services and stamp duty on hire-of-work documents. Everything is a warning for the shop's accountant." },
   test: "T5-API.6a",
   async handler({ actor, input }) {
     const r = await taxChecks(ctxOf(actor), { period: input.period });
@@ -211,7 +211,7 @@ const documentsStampDutyRef = defineOp({
   summary: "Store (or clear with null) the stamp duty payment reference (the code from the e-stamp duty payment, form Or.Sor.9) on a quotation or purchase order.",
   label: "บันทึกรหัสรับรองการเสียอากรแสตมป์",
   input: z.object({ ref: z.string().max(60).nullable().describe("Payment reference shown after paying the stamp duty online; null clears it.") }).strict(),
-  tool: { name: "account_set_stamp_duty_ref", hint: "Use when the owner gives the stamp duty payment code of a quotation or purchase order. Proposed for confirmation." },
+  tool: { name: "account_set_stamp_duty_ref", skill: "account_tax", hint: "Use when the owner gives the stamp duty payment code of a quotation or purchase order. Proposed for confirmation." },
   test: "T5-API.6b",
   async handler({ actor, params, input }) {
     const r = await setStampDutyRef(ctxOf(actor), params.id ?? "", input.ref);
@@ -234,7 +234,7 @@ const badDebtSummaryOp = defineOp({
     "Allowance for doubtful accounts balance, receivables total, overdue receivable documents that could be written off, write-offs so far and the per-debtor amount tiers of the tax conditions for writing off bad debt (from the legal value table).",
   label: "หนี้สูญและค่าเผื่อหนี้สงสัยจะสูญ",
   input: z.object({ asOf: ymdField("asOf").optional() }).strict(),
-  tool: { name: "account_bad_debt", hint: "Use for questions about overdue debts that may never be paid, the allowance for doubtful accounts or past write-offs." },
+  tool: { name: "account_bad_debt", skill: "account_tax", hint: "Use for questions about overdue debts that may never be paid, the allowance for doubtful accounts or past write-offs." },
   test: "T5-API.7a",
   async handler({ actor, input }) {
     const r = await badDebtSummary(ctxOf(actor), input.asOf ? dayOf(input.asOf) : undefined);
@@ -269,7 +269,7 @@ const badDebtWriteOff = defineOp({
       acknowledge: ackField,
     })
     .strict(),
-  tool: { name: "account_write_off_bad_debt", hint: "Use only when the owner decides a customer's debt will not be collected. Show the tax conditions warning first; proposed for confirmation." },
+  tool: { name: "account_write_off_bad_debt", skill: "account_tax", hint: "Use only when the owner decides a customer's debt will not be collected. Show the tax conditions warning first; proposed for confirmation." },
   test: "T5-API.7b",
   async handler({ actor, params, input }) {
     const r = await writeOffBadDebt(ctxOf(actor), {
@@ -301,7 +301,7 @@ const badDebtAllowance = defineOp({
     "Set the allowance for doubtful accounts to a target balance at a date; the difference is posted (increase = doubtful debt expense, decrease = reversed). The allowance is a reserve that is not deductible for income tax until a bad debt is actually written off (s.65 ter (1)); a warning says so.",
   label: "ตั้งค่าเผื่อหนี้สงสัยจะสูญ",
   input: z.object({ targetSatang: z.number().int().min(0).max(1_000_000_000_000).describe("Allowance balance wanted at the date, in satang."), date: ymdField("date").optional(), note: z.string().max(300).optional() }).strict(),
-  tool: { name: "account_set_doubtful_allowance", hint: "Use when the owner or bookkeeper sets the allowance for doubtful accounts. Proposed for confirmation." },
+  tool: { name: "account_set_doubtful_allowance", skill: "account_tax", hint: "Use when the owner or bookkeeper sets the allowance for doubtful accounts. Proposed for confirmation." },
   test: "T5-API.7c",
   async handler({ actor, input }) {
     const r = await setDoubtfulAllowance(ctxOf(actor), { target: input.targetSatang, date: input.date ? dayOf(input.date) : undefined, note: input.note ?? null, postedById: actorRefId(actor) });
@@ -331,7 +331,7 @@ const badDebtRecover = defineOp({
       idempotencyKey: z.string().min(8).max(80).optional(),
     })
     .strict(),
-  tool: { name: "account_recover_bad_debt", hint: "Use when a customer pays a debt that was written off as bad debt. It is booked as income, not as a normal payment. Proposed for confirmation." },
+  tool: { name: "account_recover_bad_debt", skill: "account_tax", hint: "Use when a customer pays a debt that was written off as bad debt. It is booked as income, not as a normal payment. Proposed for confirmation." },
   test: "T5c-API.1a",
   async handler({ actor, params, input }) {
     const r = await recoverBadDebt(ctxOf(actor), {
@@ -363,7 +363,7 @@ const badDebtRecoveryVoid = defineOp({
   summary: "Cancel a recorded bad debt recovery: its journal entry is reversed (posted rows are never edited) and the row is marked voided with the reason.",
   label: "ยกเลิกรายการหนี้สูญได้รับคืน",
   input: z.object({ reason: z.string().min(5).max(300).describe("Why the recovery is cancelled, at least 5 characters. Stored on the reversing journal entry and in the audit log.") }).strict(),
-  tool: { name: "account_void_bad_debt_recovery", hint: "Irreversible: reverses one recorded bad debt recovery. Needs a reason and a double confirmation." },
+  tool: { name: "account_void_bad_debt_recovery", skill: "account_tax", hint: "Irreversible: reverses one recorded bad debt recovery. Needs a reason and a double confirmation." },
   test: "T5c-API.1b",
   async handler({ actor, params, input }) {
     const r = await voidBadDebtRecovery(ctxOf(actor), { recoveryId: params.id ?? "", reason: input.reason, actorId: actorAuditId(actor), actorType: actorAuditType(actor) as "USER" | "API_KEY" });
@@ -385,7 +385,7 @@ const settingsStatementMeeting = defineOp({
     "Set (or clear with null) the date of the shareholders' meeting that approved the financial statements of the accounting period ending on {id} (YYYY-MM-DD). Companies file the statements within 1 month from that meeting (legal value table row FS_COMPANY); with the date the tax calendar shows the computed filing date, without it the rule text.",
   label: "บันทึกวันประชุมใหญ่อนุมัติงบ",
   input: z.object({ meetingDate: ymdField("meetingDate").nullable() }).strict(),
-  tool: { name: "account_set_statement_meeting", hint: "Use when the owner gives the date of the annual general meeting that approved the financial statements. Proposed for confirmation." },
+  tool: { name: "account_set_statement_meeting", skill: "account_close", hint: "Use when the owner gives the date of the annual general meeting that approved the financial statements. Proposed for confirmation." },
   test: "T5c-API.2",
   async handler({ actor, params, input }) {
     const fyEnd = params.id ?? "";

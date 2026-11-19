@@ -1,7 +1,7 @@
 # Lekaa Accounting API
 
 Machine readable contract: `/api/v1/account/openapi.json` (OpenAPI 3.1.0, no API key needed).
-Base URL: `https://shark.in.th/api/v1/account` - contract version 1.0.0 - 286 operations.
+Base URL: `https://shark.in.th/api/v1/account` - contract version 1.0.0 - 288 operations.
 Generated from the operation registry by `scripts/gen-account-api-docs.mts`. Do not edit by hand: run the script.
 
 ## Who this is for
@@ -126,7 +126,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/assets" \
 
 #### `assistant.collections`
 
-**GET /assistant/collections** - Overdue receivables grouped per customer with a reminder message drafted from the system's reminder template (tone by age) and the channel the shop has for that customer (e-mail, else phone/chat by hand). Written-off documents, documents inside an open billing note, customers with a deposit waiting to be applied and documents tagged as disputed are held back with the reason. Through the assistant each e-mail reminder becomes a proposal; nothing is sent without confirmation. · scope: `account.doc.view` · read · AI tool: `account_collections_followup`
+**GET /assistant/collections** - Overdue receivables grouped per customer with a reminder message drafted from the system's reminder template (tone by age) and the channel the shop has for that customer (e-mail, else phone/chat by hand). Written-off documents, documents inside an open billing note, customers with a deposit waiting to be applied and documents on collection hold (or the older 'disputed' tag) are held back with the reason. Through the assistant each e-mail reminder becomes a proposal; nothing is sent without confirmation. · scope: `account.doc.view` · read · AI tool: `account_collections_followup`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -2525,6 +2525,42 @@ curl -sS -X PUT "https://shark.in.th/api/v1/account/documents/123/branch" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{"branchCode":"example branchCode"}'
+```
+
+#### `documents.collection-hold.clear`
+
+**DELETE /documents/{id}/collection-hold** - Take a document off collection hold so follow-up and reminders include it again. Already not on hold = nothing changes. · scope: `account.payment.record` · write · AI tool: `account_clear_collection_hold`
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `reason` | string | no | Optional note why the hold ends. Kept in the audit log. · max length 300 |
+
+```bash
+curl -sS -X DELETE "https://shark.in.th/api/v1/account/documents/123/collection-hold" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+#### `documents.collection-hold`
+
+**POST /documents/{id}/collection-hold** - Put one open invoice, billing note or debit note on collection hold with a reason (for example the customer disputes the amount). Collection follow-up and payment reminder rules skip it; the receivables aging still counts it and shows it as held. Sending the same reason again changes nothing. · scope: `account.payment.record` · write · AI tool: `account_set_collection_hold`
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `reason` | string | yes | Why collection is on hold. Kept in the audit log and shown on the document. · min length 3 · max length 300 |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/account/documents/123/collection-hold" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"reason":"reason for the audit log"}'
 ```
 
 #### `documents.convert`
@@ -4946,244 +4982,246 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/account/wht/filings/123/123" \
 
 ## AI tools
 
-231 of these operations are also exposed to the Lekaa assistant as tools. The core bookkeeping tools form the `account` skill; the others are split by area into `account_daily`, `account_ledger`, `account_money`, `account_records`, `account_settings` so the assistant loads only the tools a request needs. Operations without a tool are listed with the reason in the coverage table kept with the source (T7.1).
+233 of these operations are also exposed to the Lekaa assistant as tools. The core bookkeeping tools form the `account` skill; the others are split by area into `account_close`, `account_daily`, `account_documents`, `account_ledger`, `account_money`, `account_payments`, `account_reconcile`, `account_records`, `account_settings`, `account_stock`, `account_tax`, `account_vat`, `account_wht` so the assistant loads only the tools a request needs. Operations without a tool are listed with the reason in the coverage table kept with the source (T7.1).
 Read tools run straight away. Write and danger tools never run by themselves: they create a proposal that the shop owner confirms in the app, and only then the very same operation below is executed, with the confirming person's permissions and their name in the audit log. Danger tools need a second confirmation.
 
 `account_report` covers all seven reporting operations through its `kind` argument (`trial-balance`, `profit-loss`, `balance-sheet`, `cash-flow`, `vat-pp30`, `aging`, `general-ledger`).
 
 | Tool | Skill | Operation | Class | Scope |
 | --- | --- | --- | --- | --- |
-| `account_add_opening_stock` | `account_records` | `products.add-opening-lot` | write | `account.product.manage` |
-| `account_apply_deposits` | `account_records` | `documents.set-deposits` | write | `account.doc.create` |
-| `account_approve_document` | `account` | `documents.approve` | write | `account.doc.approve` |
-| `account_approve_journal` | `account` | `journal.approve` | write | `account.journal.adjust` |
-| `account_approve_stock_document` | `account_records` | `stock-documents.approve` | write | `account.product.manage` |
+| `account_add_opening_stock` | `account_stock` | `products.add-opening-lot` | write | `account.product.manage` |
+| `account_apply_deposits` | `account_payments` | `documents.set-deposits` | write | `account.doc.create` |
+| `account_approve_document` | `account_documents` | `documents.approve` | write | `account.doc.approve` |
+| `account_approve_journal` | `account_ledger` | `journal.approve` | write | `account.journal.adjust` |
+| `account_approve_stock_document` | `account_stock` | `stock-documents.approve` | write | `account.product.manage` |
 | `account_archive_contact` | `account_records` | `contacts.archive` | write | `account.contact.manage` |
 | `account_archive_finance_account` | `account_money` | `finance-accounts.archive` | write | `account.finance.manage` |
-| `account_archive_product` | `account_records` | `products.archive` | write | `account.product.manage` |
-| `account_assets` | `account` | `assets.list` | read | `account.asset.manage` |
+| `account_archive_product` | `account_stock` | `products.archive` | write | `account.product.manage` |
+| `account_assets` | `account_ledger` | `assets.list` | read | `account.asset.manage` |
 | `account_assistant_limits` | `account_settings` | `settings.assistant-limits` | read | `account.settings.manage` |
-| `account_audit_changes` | `account` | `audit.changes` | read | `account.journal.view` |
-| `account_audit_dismiss` | `account_ledger` | `audit.dismiss` | write | `account.journal.adjust` |
-| `account_audit_findings` | `account_ledger` | `audit.findings` | read | `account.report.view` |
-| `account_audit_propose_fix` | `account_ledger` | `audit.propose-fix` | read | `account.report.view` |
-| `account_audit_reopen` | `account_ledger` | `audit.reopen` | write | `account.journal.adjust` |
-| `account_audit_run` | `account_ledger` | `audit.run` | read | `account.report.view` |
-| `account_auto_match_statement` | `account_money` | `reconcile.auto-match` | write | `account.reconcile` |
-| `account_bad_debt` | `account` | `bad-debt.summary` | read | `account.report.view` |
-| `account_books_retention` | `account` | `books.retention` | read | `account.report.view` |
+| `account_audit_changes` | `account_close` | `audit.changes` | read | `account.journal.view` |
+| `account_audit_dismiss` | `account_close` | `audit.dismiss` | write | `account.journal.adjust` |
+| `account_audit_findings` | `account_close` | `audit.findings` | read | `account.report.view` |
+| `account_audit_propose_fix` | `account_close` | `audit.propose-fix` | read | `account.report.view` |
+| `account_audit_reopen` | `account_close` | `audit.reopen` | write | `account.journal.adjust` |
+| `account_audit_run` | `account_close` | `audit.run` | read | `account.report.view` |
+| `account_auto_match_statement` | `account_reconcile` | `reconcile.auto-match` | write | `account.reconcile` |
+| `account_bad_debt` | `account_tax` | `bad-debt.summary` | read | `account.report.view` |
+| `account_books_retention` | `account_tax` | `books.retention` | read | `account.report.view` |
 | `account_bounce_cheque` | `account_money` | `cheques.bounce` | write | `account.cheque.bounce` |
-| `account_branch_tax_report` | `account` | `reports.branch-tax` | read | `account.report.view` |
-| `account_branches` | `account` | `branches.list` | read | `account.report.view` |
-| `account_cancel_deferral` | `account` | `deferrals.cancel` | write | `account.journal.adjust` |
-| `account_cancel_payment_request` | `account_money` | `payment-requests.cancel` | write | `account.payment.record` |
+| `account_branch_tax_report` | `account_vat` | `reports.branch-tax` | read | `account.report.view` |
+| `account_branches` | `account_vat` | `branches.list` | read | `account.report.view` |
+| `account_cancel_deferral` | `account_tax` | `deferrals.cancel` | write | `account.journal.adjust` |
+| `account_cancel_payment_request` | `account_payments` | `payment-requests.cancel` | write | `account.payment.record` |
 | `account_cash_calendar` | `account_money` | `finance.calendar` | read | `account.finance.manage` |
-| `account_chart_of_accounts` | `account` | `chart.list` | read | `account.journal.view` |
+| `account_chart_of_accounts` | `account_ledger` | `chart.list` | read | `account.journal.view` |
 | `account_clear_cheque` | `account_money` | `cheques.clear` | write | `account.cheque.clear` |
-| `account_close_period` | `account` | `periods.close` | write | `account.period.close` |
+| `account_clear_collection_hold` | `account_daily` | `documents.collection-hold.clear` | write | `account.payment.record` |
+| `account_close_period` | `account_close` | `periods.close` | write | `account.period.close` |
 | `account_collections_followup` | `account_daily` | `assistant.collections` | read | `account.doc.view` |
-| `account_compliance_values` | `account` | `settings.compliance` | read | `account.doc.view` |
-| `account_confirm_payment_request` | `account_money` | `payment-requests.confirm` | write | `account.payment.record` |
-| `account_confirm_reconciliation` | `account_money` | `reconcile.confirm` | write | `account.reconcile` |
+| `account_compliance_values` | `account_tax` | `settings.compliance` | read | `account.doc.view` |
+| `account_confirm_payment_request` | `account_payments` | `payment-requests.confirm` | write | `account.payment.record` |
+| `account_confirm_reconciliation` | `account_reconcile` | `reconcile.confirm` | write | `account.reconcile` |
 | `account_connect_system` | `account_settings` | `links.connect` | write | `account.settings.manage` |
 | `account_connections` | `account_settings` | `links.list` | read | `account.settings.manage` |
 | `account_contact_link_suggestions` | `account_records` | `contacts.link-suggestions` | read | `account.contact.manage` |
-| `account_convert_document` | `account` | `documents.convert` | write | `account.doc.create` |
+| `account_convert_document` | `account_documents` | `documents.convert` | write | `account.doc.create` |
 | `account_create_cheque` | `account_money` | `cheques.create` | write | `account.cheque.manage` |
-| `account_create_contact` | `account` | `contacts.create` | write | `account.contact.manage` |
-| `account_create_deferral` | `account` | `deferrals.create` | write | `account.journal.adjust` |
-| `account_create_document` | `account` | `documents.create` | write | `account.doc.create` |
+| `account_create_contact` | `account_records` | `contacts.create` | write | `account.contact.manage` |
+| `account_create_deferral` | `account_tax` | `deferrals.create` | write | `account.journal.adjust` |
+| `account_create_document` | `account_documents` | `documents.create` | write | `account.doc.create` |
 | `account_create_finance_account` | `account_money` | `finance-accounts.create` | write | `account.finance.manage` |
 | `account_create_ledger_account` | `account_ledger` | `chart.create` | write | `account.chart.manage` |
-| `account_create_payment_link` | `account` | `documents.public-link` | write | `account.doc.public_link` |
-| `account_create_payment_request` | `account_money` | `payment-requests.create` | write | `account.payment.record` |
-| `account_create_product` | `account` | `products.create` | write | `account.product.manage` |
-| `account_create_recurring` | `account` | `recurring.create` | write | `account.doc.create` |
+| `account_create_payment_link` | `account_payments` | `documents.public-link` | write | `account.doc.public_link` |
+| `account_create_payment_request` | `account_payments` | `payment-requests.create` | write | `account.payment.record` |
+| `account_create_product` | `account_stock` | `products.create` | write | `account.product.manage` |
+| `account_create_recurring` | `account_records` | `recurring.create` | write | `account.doc.create` |
 | `account_create_tag` | `account_settings` | `settings.tags.create` | write | `account.settings.manage` |
-| `account_daily_digest` | `account_daily` | `assistant.daily-digest` | read | `account.report.view` |
+| `account_daily_digest` | `account` | `assistant.daily-digest` | read | `account.report.view` |
 | `account_dashboard` | `account` | `dashboard.get` | read | `account.doc.view` |
-| `account_deemed_sales` | `account` | `stock.deemed-sales` | read | `account.report.view` |
-| `account_deferrals` | `account` | `deferrals.list` | read | `account.journal.view` |
-| `account_delete_draft` | `account_records` | `documents.delete` | write | `account.doc.create` |
+| `account_deemed_sales` | `account_stock` | `stock.deemed-sales` | read | `account.report.view` |
+| `account_deferrals` | `account_tax` | `deferrals.list` | read | `account.journal.view` |
+| `account_delete_draft` | `account_documents` | `documents.delete` | write | `account.doc.create` |
 | `account_delete_recurring` | `account_records` | `recurring.delete` | write | `account.doc.create` |
 | `account_deposit_cheque` | `account_money` | `cheques.deposit` | write | `account.cheque.deposit` |
-| `account_deposit_settlement` | `account` | `documents.deposit-settlement` | read | `account.doc.view` |
+| `account_deposit_settlement` | `account_payments` | `documents.deposit-settlement` | read | `account.doc.view` |
 | `account_depreciation_preview` | `account_ledger` | `assets.depreciation-preview` | read | `account.asset.manage` |
 | `account_disconnect_system` | `account_settings` | `links.disconnect` | danger | `account.settings.manage` |
 | `account_dismiss_merge` | `account_records` | `contacts.dismiss-merge` | write | `account.contact.merge` |
 | `account_dispose_asset` | `account_ledger` | `assets.dispose` | danger | `account.asset.dispose` |
 | `account_doc_type_accounts` | `account_ledger` | `doc-type-accounts.list` | read | `account.mapping.manage` |
-| `account_document_deposits` | `account_records` | `documents.deposits` | read | `account.doc.view` |
-| `account_document_files` | `account_records` | `documents.attachments` | read | `account.doc.view` |
-| `account_document_legal_warnings` | `account` | `documents.legal-warnings` | read | `account.doc.view` |
+| `account_document_deposits` | `account_payments` | `documents.deposits` | read | `account.doc.view` |
+| `account_document_files` | `account_documents` | `documents.attachments` | read | `account.doc.view` |
+| `account_document_legal_warnings` | `account_documents` | `documents.legal-warnings` | read | `account.doc.view` |
 | `account_document_settings` | `account_settings` | `settings.documents` | read | `account.settings.manage` |
-| `account_dorm_deposit_check` | `account` | `dorm.deposit-check` | read | `account.report.view` |
-| `account_email_document` | `account` | `documents.remind` | write | `account.doc.view` |
-| `account_email_report` | `account_ledger` | `reports.email` | write | `account.report.view` |
-| `account_equity_statement` | `account` | `reports.equity` | read | `account.report.view` |
-| `account_etax_record_stamped` | `account` | `etax.stamped` | write | `account.doc.issue` |
-| `account_etax_send` | `account` | `etax.send` | write | `account.doc.issue` |
-| `account_etax_settings` | `account_ledger` | `etax.settings` | read | `account.doc.view` |
-| `account_etax_status` | `account` | `etax.document` | read | `account.doc.view` |
-| `account_file_vat_additional` | `account` | `periods.vat-additional` | write | `account.period.close` |
-| `account_file_vat_return` | `account` | `periods.vat-filed` | write | `account.period.close` |
-| `account_filed_differences` | `account_ledger` | `periods.filed-differences` | read | `account.journal.view` |
+| `account_dorm_deposit_check` | `account_tax` | `dorm.deposit-check` | read | `account.report.view` |
+| `account_email_document` | `account_documents` | `documents.remind` | write | `account.doc.view` |
+| `account_email_report` | `account_close` | `reports.email` | write | `account.report.view` |
+| `account_equity_statement` | `account_close` | `reports.equity` | read | `account.report.view` |
+| `account_etax_record_stamped` | `account_vat` | `etax.stamped` | write | `account.doc.issue` |
+| `account_etax_send` | `account_vat` | `etax.send` | write | `account.doc.issue` |
+| `account_etax_settings` | `account_vat` | `etax.settings` | read | `account.doc.view` |
+| `account_etax_status` | `account_vat` | `etax.document` | read | `account.doc.view` |
+| `account_file_vat_additional` | `account_vat` | `periods.vat-additional` | write | `account.period.close` |
+| `account_file_vat_return` | `account_vat` | `periods.vat-filed` | write | `account.period.close` |
+| `account_filed_differences` | `account_vat` | `periods.filed-differences` | read | `account.journal.view` |
 | `account_finance_balances` | `account` | `finance-accounts.list` | read | `account.finance.manage` |
 | `account_finance_overview` | `account_money` | `finance.overview` | read | `account.finance.manage` |
 | `account_finance_statement` | `account_money` | `finance-accounts.statement` | read | `account.finance.manage` |
 | `account_flag_journal` | `account_ledger` | `journal.flag` | write | `account.journal.adjust` |
-| `account_forfeit_deposit` | `account` | `documents.forfeit-deposit` | danger | `account.doc.void` |
+| `account_forfeit_deposit` | `account_payments` | `documents.forfeit-deposit` | danger | `account.doc.void` |
 | `account_get_asset` | `account_ledger` | `assets.get` | read | `account.asset.manage` |
 | `account_get_cheque` | `account_money` | `cheques.get` | read | `account.cheque.manage` |
 | `account_get_contact` | `account` | `contacts.get` | read | `account.doc.view` |
 | `account_get_document` | `account` | `documents.get` | read | `account.doc.view` |
 | `account_get_finance_account` | `account_money` | `finance-accounts.get` | read | `account.finance.manage` |
 | `account_get_journal` | `account_ledger` | `journal.get` | read | `account.journal.view` |
-| `account_get_product` | `account_records` | `products.get` | read | `account.doc.view` |
-| `account_get_wht_cert` | `account_ledger` | `wht.cert` | read | `account.tax.view` |
-| `account_goods_report` | `account` | `stock.goods-report` | read | `account.report.view` |
-| `account_group_payment_candidates` | `account_money` | `documents.group-candidates` | read | `account.doc.view` |
-| `account_import_bank_statement` | `account_money` | `reconcile.import-statement` | write | `account.reconcile` |
+| `account_get_product` | `account_stock` | `products.get` | read | `account.doc.view` |
+| `account_get_wht_cert` | `account_wht` | `wht.cert` | read | `account.tax.view` |
+| `account_goods_report` | `account_stock` | `stock.goods-report` | read | `account.report.view` |
+| `account_group_payment_candidates` | `account_payments` | `documents.group-candidates` | read | `account.doc.view` |
+| `account_import_bank_statement` | `account_reconcile` | `reconcile.import-statement` | write | `account.reconcile` |
 | `account_import_csv` | `account_records` | `import.run` | write | `account.import` |
-| `account_inbox` | `account_records` | `inbox.get` | read | `account.document.manage` |
-| `account_inbox_create_expense` | `account_records` | `inbox.create-expense` | write | `account.doc.create` |
+| `account_inbox` | `account_daily` | `inbox.get` | read | `account.document.manage` |
+| `account_inbox_create_expense` | `account_daily` | `inbox.create-expense` | write | `account.doc.create` |
 | `account_inbox_draft_expenses` | `account_daily` | `inbox.draft-expenses` | read | `account.doc.view` |
-| `account_input_vat_not_claimable` | `account` | `documents.input-vat-not-claimable` | write | `account.payment.record` |
-| `account_issue_document` | `account` | `documents.issue` | write | `account.doc.issue` |
-| `account_issue_goods` | `account` | `stock-documents.create` | write | `account.product.manage` |
-| `account_issue_wht_cert` | `account_ledger` | `wht.issue-cert` | write | `account.wht.manage` |
+| `account_input_vat_not_claimable` | `account_vat` | `documents.input-vat-not-claimable` | write | `account.payment.record` |
+| `account_issue_document` | `account_documents` | `documents.issue` | write | `account.doc.issue` |
+| `account_issue_goods` | `account_stock` | `stock-documents.create` | write | `account.product.manage` |
+| `account_issue_wht_cert` | `account_wht` | `wht.issue-cert` | write | `account.wht.manage` |
 | `account_legal_lookup` | `account` | `legal.lookup` | read | `account.tax.view` |
 | `account_legal_warnings` | `account` | `legal.warnings` | read | `account.tax.view` |
 | `account_link_contact` | `account_records` | `contacts.link` | write | `account.contact.manage` |
 | `account_list_cheques` | `account_money` | `cheques.list` | read | `account.cheque.manage` |
 | `account_list_documents` | `account` | `documents.list` | read | `account.doc.view` |
 | `account_list_files` | `account_records` | `files.list` | read | `account.document.manage` |
-| `account_list_journal` | `account` | `journal.list` | read | `account.journal.view` |
-| `account_list_payment_requests` | `account_money` | `payment-requests.list` | read | `account.doc.view` |
-| `account_list_payments` | `account_money` | `payments.list` | read | `account.doc.view` |
-| `account_list_periods` | `account_ledger` | `periods.list` | read | `account.report.view` |
+| `account_list_journal` | `account_ledger` | `journal.list` | read | `account.journal.view` |
+| `account_list_payment_requests` | `account_payments` | `payment-requests.list` | read | `account.doc.view` |
+| `account_list_payments` | `account_payments` | `payments.list` | read | `account.doc.view` |
+| `account_list_periods` | `account_close` | `periods.list` | read | `account.report.view` |
 | `account_list_recurring` | `account_records` | `recurring.list` | read | `account.doc.view` |
 | `account_lookup_tax_id` | `account_records` | `contacts.lookup-tax-id` | read | `account.contact.manage` |
 | `account_mappings` | `account_ledger` | `mappings.list` | read | `account.mapping.manage` |
-| `account_match_statement_line` | `account_money` | `reconcile.match` | write | `account.reconcile` |
+| `account_match_statement_line` | `account_reconcile` | `reconcile.match` | write | `account.reconcile` |
 | `account_merge_candidates` | `account_records` | `contacts.merge-candidates` | read | `account.contact.merge` |
-| `account_merge_contacts` | `account` | `contacts.merge` | danger | `account.contact.merge` |
-| `account_month_close_prepare` | `account_ledger` | `month-close.prepare` | read | `account.period.close` |
-| `account_month_close_status` | `account_ledger` | `month-close.status` | read | `account.period.close` |
-| `account_opening_stock` | `account_records` | `products.opening-lots` | read | `account.doc.view` |
-| `account_parked_vat` | `account` | `reports.parked-vat` | read | `account.tax.view` |
-| `account_parse_quick_create` | `account` | `documents.parse` | read | `account.doc.view` |
+| `account_merge_contacts` | `account_records` | `contacts.merge` | danger | `account.contact.merge` |
+| `account_month_close_prepare` | `account_close` | `month-close.prepare` | read | `account.period.close` |
+| `account_month_close_status` | `account_close` | `month-close.status` | read | `account.period.close` |
+| `account_opening_stock` | `account_stock` | `products.opening-lots` | read | `account.doc.view` |
+| `account_parked_vat` | `account_vat` | `reports.parked-vat` | read | `account.tax.view` |
+| `account_parse_quick_create` | `account_documents` | `documents.parse` | read | `account.doc.view` |
 | `account_pause_recurring` | `account_records` | `recurring.set-active` | write | `account.doc.create` |
-| `account_pending_input_vat` | `account` | `reports.pending-input-vat` | read | `account.tax.view` |
-| `account_period_checklist` | `account_ledger` | `periods.checklist` | read | `account.period.close` |
+| `account_pending_input_vat` | `account_vat` | `reports.pending-input-vat` | read | `account.tax.view` |
+| `account_period_checklist` | `account_close` | `periods.checklist` | read | `account.period.close` |
 | `account_petty_cash` | `account_money` | `petty-cash.list` | read | `account.finance.manage` |
 | `account_petty_cash_reimburse` | `account_money` | `petty-cash.reimburse` | write | `account.finance.manage` |
 | `account_petty_cash_top_up` | `account_money` | `petty-cash.top-up` | write | `account.finance.manage` |
-| `account_points_outstanding` | `account` | `points.outstanding` | read | `account.report.view` |
+| `account_points_outstanding` | `account_tax` | `points.outstanding` | read | `account.report.view` |
 | `account_policy` | `account_settings` | `settings.policy` | read | `account.settings.manage` |
-| `account_pos_daily_recon` | `account` | `pos.daily-reconciliation` | read | `account.report.view` |
-| `account_pos_shift_variances` | `account` | `pos.shift-variances` | read | `account.report.view` |
-| `account_pos_unposted` | `account` | `pos.unposted-bills` | read | `account.report.view` |
-| `account_post_journal` | `account` | `journal.create` | write | `account.journal.adjust` |
-| `account_post_shift_variances` | `account` | `pos.shift-variances.post` | write | `account.journal.adjust` |
-| `account_product_bundle` | `account_records` | `products.bundle` | read | `account.doc.view` |
-| `account_product_movements` | `account_records` | `products.movements` | read | `account.doc.view` |
-| `account_purchase_tax_report` | `account` | `reports.purchase-tax` | read | `account.tax.view` |
-| `account_read_bill_image` | `account` | `inbox.read` | write | `account.document.manage` |
-| `account_receive_tax_invoice` | `account_records` | `documents.receive` | write | `account.payment.record` |
-| `account_recognize_deferrals` | `account` | `deferrals.recognize` | write | `account.journal.adjust` |
-| `account_reconcile_channels` | `account_money` | `reconcile.channels` | read | `account.reconcile` |
-| `account_reconcile_status` | `account_money` | `reconcile.get` | read | `account.reconcile` |
-| `account_record_group_payment` | `account_money` | `payments.record-group` | write | `account.payment.record` |
-| `account_record_payment` | `account` | `payments.record` | write | `account.payment.record` |
-| `account_recover_bad_debt` | `account` | `bad-debt.recover` | write | `account.payment.record` |
+| `account_pos_daily_recon` | `account_daily` | `pos.daily-reconciliation` | read | `account.report.view` |
+| `account_pos_shift_variances` | `account_daily` | `pos.shift-variances` | read | `account.report.view` |
+| `account_pos_unposted` | `account_daily` | `pos.unposted-bills` | read | `account.report.view` |
+| `account_post_journal` | `account_ledger` | `journal.create` | write | `account.journal.adjust` |
+| `account_post_shift_variances` | `account_daily` | `pos.shift-variances.post` | write | `account.journal.adjust` |
+| `account_product_bundle` | `account_stock` | `products.bundle` | read | `account.doc.view` |
+| `account_product_movements` | `account_stock` | `products.movements` | read | `account.doc.view` |
+| `account_purchase_tax_report` | `account_vat` | `reports.purchase-tax` | read | `account.tax.view` |
+| `account_read_bill_image` | `account_daily` | `inbox.read` | write | `account.document.manage` |
+| `account_receive_tax_invoice` | `account_documents` | `documents.receive` | write | `account.payment.record` |
+| `account_recognize_deferrals` | `account_tax` | `deferrals.recognize` | write | `account.journal.adjust` |
+| `account_reconcile_channels` | `account_reconcile` | `reconcile.channels` | read | `account.reconcile` |
+| `account_reconcile_status` | `account_reconcile` | `reconcile.get` | read | `account.reconcile` |
+| `account_record_group_payment` | `account_payments` | `payments.record-group` | write | `account.payment.record` |
+| `account_record_payment` | `account_payments` | `payments.record` | write | `account.payment.record` |
+| `account_recover_bad_debt` | `account_tax` | `bad-debt.recover` | write | `account.payment.record` |
 | `account_recurring_runs` | `account_records` | `recurring.runs` | read | `account.doc.view` |
-| `account_refund_deposit` | `account` | `documents.refund-deposit` | danger | `account.doc.void` |
+| `account_refund_deposit` | `account_payments` | `documents.refund-deposit` | danger | `account.doc.void` |
 | `account_register_asset` | `account_ledger` | `assets.register` | write | `account.asset.register` |
-| `account_reject_document` | `account_records` | `documents.reject` | write | `account.doc.approve` |
-| `account_release_parked_vat` | `account` | `documents.release-vat` | write | `account.doc.issue` |
-| `account_remove_document_file` | `account_records` | `documents.delete-attachment` | write | `account.doc.create` |
-| `account_reopen_period` | `account` | `periods.reopen` | danger | `account.period.reopen` |
-| `account_reopen_reconciliation` | `account_money` | `reconcile.reopen` | write | `account.reconcile` |
-| `account_replace_tax_invoice` | `account` | `documents.replace-tax-invoice` | write | `account.doc.issue` |
+| `account_reject_document` | `account_documents` | `documents.reject` | write | `account.doc.approve` |
+| `account_release_parked_vat` | `account_vat` | `documents.release-vat` | write | `account.doc.issue` |
+| `account_remove_document_file` | `account_documents` | `documents.delete-attachment` | write | `account.doc.create` |
+| `account_reopen_period` | `account_close` | `periods.reopen` | danger | `account.period.reopen` |
+| `account_reopen_reconciliation` | `account_reconcile` | `reconcile.reopen` | write | `account.reconcile` |
+| `account_replace_tax_invoice` | `account_documents` | `documents.replace-tax-invoice` | write | `account.doc.issue` |
 | `account_report` | `account` | `reports.profit-loss` | read | `account.report.view` |
-| `account_respond_quotation` | `account_records` | `documents.respond` | write | `account.doc.create` |
+| `account_respond_quotation` | `account_documents` | `documents.respond` | write | `account.doc.create` |
 | `account_restore_contact` | `account_records` | `contacts.restore` | write | `account.contact.manage` |
-| `account_revenue_without_vat` | `account` | `reports.revenue-without-vat` | read | `account.tax.view` |
+| `account_revenue_without_vat` | `account_vat` | `reports.revenue-without-vat` | read | `account.tax.view` |
 | `account_reverse_journal` | `account_ledger` | `journal.reverse` | danger | `account.journal.adjust` |
-| `account_run_depreciation` | `account` | `assets.depreciation-run` | write | `account.asset.manage` |
+| `account_run_depreciation` | `account_ledger` | `assets.depreciation-run` | write | `account.asset.manage` |
 | `account_run_recurring_now` | `account_records` | `recurring.run` | write | `account.doc.create` |
 | `account_sales_draft` | `account_daily` | `assistant.sales-draft` | read | `account.doc.view` |
 | `account_search_contacts` | `account` | `contacts.list` | read | `account.doc.view` |
 | `account_search_products` | `account` | `products.list` | read | `account.doc.view` |
-| `account_set_asset_tax_class` | `account` | `assets.set-tax-class` | write | `account.asset.manage` |
+| `account_set_asset_tax_class` | `account_ledger` | `assets.set-tax-class` | write | `account.asset.manage` |
 | `account_set_assistant_limits` | `account_settings` | `settings.assistant-limits.update` | write | `account.settings.manage` |
-| `account_set_deposit_kind` | `account` | `products.deposit-kind` | write | `account.product.manage` |
-| `account_set_discount_funder` | `account` | `documents.discount-funder` | write | `account.doc.create` |
+| `account_set_collection_hold` | `account_daily` | `documents.collection-hold` | write | `account.payment.record` |
+| `account_set_deposit_kind` | `account_payments` | `products.deposit-kind` | write | `account.product.manage` |
+| `account_set_discount_funder` | `account_documents` | `documents.discount-funder` | write | `account.doc.create` |
 | `account_set_doc_type_account` | `account_ledger` | `doc-type-accounts.set` | write | `account.mapping.manage` |
-| `account_set_document_branch` | `account` | `documents.branch` | write | `account.doc.create` |
-| `account_set_document_tags` | `account_records` | `documents.set-tags` | write | `account.doc.create` |
-| `account_set_doubtful_allowance` | `account` | `bad-debt.allowance` | write | `account.journal.adjust` |
+| `account_set_document_branch` | `account_documents` | `documents.branch` | write | `account.doc.create` |
+| `account_set_document_tags` | `account_documents` | `documents.set-tags` | write | `account.doc.create` |
+| `account_set_doubtful_allowance` | `account_tax` | `bad-debt.allowance` | write | `account.journal.adjust` |
 | `account_set_finance_opening` | `account_money` | `finance-accounts.add-opening` | write | `account.finance.manage` |
 | `account_set_ledger_account_active` | `account_ledger` | `chart.set-active` | write | `account.chart.manage` |
 | `account_set_mapping` | `account_ledger` | `mappings.set` | write | `account.mapping.manage` |
 | `account_set_next_doc_no` | `account_settings` | `settings.documents.next-no` | write | `account.settings.manage` |
-| `account_set_product_bundle` | `account_records` | `products.set-bundle` | write | `account.product.manage` |
-| `account_set_stamp_duty_ref` | `account` | `documents.stamp-duty-ref` | write | `account.doc.create` |
-| `account_set_statement_meeting` | `account` | `settings.statement-meeting` | write | `account.settings.manage` |
-| `account_set_tax_add_back` | `account` | `chart.set-tax-add-back` | write | `account.chart.manage` |
-| `account_set_vat_credit_carry` | `account` | `periods.vat-credit-carry` | write | `account.period.close` |
-| `account_set_waste_evidence` | `account` | `stock.waste-evidence` | write | `account.doc.create` |
+| `account_set_product_bundle` | `account_stock` | `products.set-bundle` | write | `account.product.manage` |
+| `account_set_stamp_duty_ref` | `account_tax` | `documents.stamp-duty-ref` | write | `account.doc.create` |
+| `account_set_statement_meeting` | `account_close` | `settings.statement-meeting` | write | `account.settings.manage` |
+| `account_set_tax_add_back` | `account_tax` | `chart.set-tax-add-back` | write | `account.chart.manage` |
+| `account_set_vat_credit_carry` | `account_vat` | `periods.vat-credit-carry` | write | `account.period.close` |
+| `account_set_waste_evidence` | `account_stock` | `stock.waste-evidence` | write | `account.doc.create` |
 | `account_settings` | `account` | `settings.get` | read | `account.doc.view` |
 | `account_settings_audit` | `account_settings` | `audit.list` | read | `account.settings.manage` |
-| `account_skip_statement_line` | `account_money` | `reconcile.skip` | write | `account.reconcile` |
-| `account_statement_line_entry` | `account_money` | `reconcile.create-entry` | write | `account.reconcile` |
-| `account_stock_issue_reasons` | `account` | `stock.issue-reasons` | read | `account.doc.view` |
-| `account_tax_add_back` | `account` | `reports.tax-add-back` | read | `account.report.view` |
-| `account_tax_checks` | `account` | `tax.checks` | read | `account.report.view` |
+| `account_skip_statement_line` | `account_reconcile` | `reconcile.skip` | write | `account.reconcile` |
+| `account_statement_line_entry` | `account_reconcile` | `reconcile.create-entry` | write | `account.reconcile` |
+| `account_stock_issue_reasons` | `account_stock` | `stock.issue-reasons` | read | `account.doc.view` |
+| `account_tax_add_back` | `account_tax` | `reports.tax-add-back` | read | `account.report.view` |
+| `account_tax_checks` | `account_tax` | `tax.checks` | read | `account.report.view` |
 | `account_tax_deadlines` | `account` | `settings.tax.deadlines` | read | `account.doc.view` |
 | `account_tax_settings` | `account` | `settings.tax` | read | `account.doc.view` |
-| `account_transfer_funds` | `account` | `finance.transfer` | write | `account.finance.manage` |
-| `account_unfile_vat` | `account_ledger` | `periods.vat-unfiled` | danger | `account.period.reopen` |
-| `account_unmatch_statement_line` | `account_money` | `reconcile.unmatch` | write | `account.reconcile` |
-| `account_update_branches` | `account` | `branches.update` | write | `account.settings.manage` |
+| `account_transfer_funds` | `account_money` | `finance.transfer` | write | `account.finance.manage` |
+| `account_unfile_vat` | `account_vat` | `periods.vat-unfiled` | danger | `account.period.reopen` |
+| `account_unmatch_statement_line` | `account_reconcile` | `reconcile.unmatch` | write | `account.reconcile` |
+| `account_update_branches` | `account_vat` | `branches.update` | write | `account.settings.manage` |
 | `account_update_business_settings` | `account_settings` | `settings.update` | write | `account.settings.manage` |
-| `account_update_compliance_values` | `account` | `settings.compliance.update` | write | `account.settings.manage` |
+| `account_update_compliance_values` | `account_tax` | `settings.compliance.update` | write | `account.settings.manage` |
 | `account_update_connection` | `account_settings` | `links.update` | write | `account.settings.manage` |
-| `account_update_contact` | `account` | `contacts.update` | write | `account.contact.manage` |
+| `account_update_contact` | `account_records` | `contacts.update` | write | `account.contact.manage` |
 | `account_update_document_settings` | `account_settings` | `settings.documents.update` | write | `account.settings.manage` |
-| `account_update_draft` | `account_records` | `documents.update` | write | `account.doc.create` |
-| `account_update_etax_settings` | `account` | `etax.settings.update` | write | `account.settings.manage` |
+| `account_update_draft` | `account_documents` | `documents.update` | write | `account.doc.create` |
+| `account_update_etax_settings` | `account_vat` | `etax.settings.update` | write | `account.settings.manage` |
 | `account_update_file` | `account_records` | `files.update` | write | `account.document.manage` |
 | `account_update_finance_account` | `account_money` | `finance-accounts.update` | write | `account.finance.manage` |
 | `account_update_ledger_account` | `account_ledger` | `chart.update` | write | `account.chart.manage` |
 | `account_update_policy` | `account_settings` | `settings.policy.update` | write | `account.settings.manage` |
-| `account_update_product` | `account_records` | `products.update` | write | `account.product.manage` |
+| `account_update_product` | `account_stock` | `products.update` | write | `account.product.manage` |
 | `account_update_recurring` | `account_records` | `recurring.update` | write | `account.doc.create` |
-| `account_update_tax_settings` | `account` | `settings.tax.update` | write | `account.settings.manage` |
-| `account_upload_file` | `account` | `documents.add-attachment` | write | `account.doc.create` |
-| `account_vat_threshold` | `account` | `tax.vat-threshold` | read | `account.report.view` |
-| `account_void_bad_debt_recovery` | `account` | `bad-debt.recovery-void` | danger | `account.payment.void` |
+| `account_update_tax_settings` | `account_tax` | `settings.tax.update` | write | `account.settings.manage` |
+| `account_upload_file` | `account_records` | `documents.add-attachment` | write | `account.doc.create` |
+| `account_vat_threshold` | `account_vat` | `tax.vat-threshold` | read | `account.report.view` |
+| `account_void_bad_debt_recovery` | `account_tax` | `bad-debt.recovery-void` | danger | `account.payment.void` |
 | `account_void_cheque` | `account_money` | `cheques.void` | danger | `account.cheque.void` |
-| `account_void_document` | `account` | `documents.void` | danger | `account.doc.void` |
-| `account_void_group_payment` | `account_money` | `payments.void-group` | danger | `account.payment.void` |
-| `account_void_payment` | `account` | `payments.void` | danger | `account.payment.void` |
-| `account_waste_log` | `account` | `stock.waste-log` | read | `account.report.view` |
-| `account_wht_additional_filing` | `account` | `wht.additional-filing` | write | `account.wht.manage` |
-| `account_wht_context` | `account` | `documents.wht-context` | read | `account.doc.view` |
-| `account_wht_credits` | `account_ledger` | `wht.credits` | read | `account.tax.view` |
-| `account_wht_credits_owed` | `account` | `wht.credits-owed` | read | `account.tax.view` |
-| `account_wht_filing_state` | `account` | `wht.filing-state` | read | `account.tax.view` |
-| `account_wht_filings` | `account_ledger` | `wht.filings` | read | `account.tax.view` |
-| `account_wht_mark_filed` | `account_ledger` | `wht.mark-filed` | write | `account.wht.manage` |
-| `account_wht_mark_received` | `account` | `wht.mark-received` | write | `account.wht.manage` |
-| `account_wht_pnd_report` | `account` | `wht.pnd` | read | `account.tax.view` |
-| `account_wht_pnd1k` | `account` | `wht.pnd1k` | read | `account.tax.view` |
-| `account_wht_replace_cert` | `account` | `wht.replace-cert` | write | `account.wht.manage` |
-| `account_wht_summary` | `account` | `wht.list` | read | `account.tax.view` |
-| `account_wht_unmark_filed` | `account_ledger` | `wht.unmark-filed` | danger | `account.wht.unmark` |
-| `account_wht_unmark_received` | `account` | `wht.unmark-received` | write | `account.wht.manage` |
-| `account_write_off_bad_debt` | `account` | `bad-debt.write-off` | write | `account.journal.adjust` |
+| `account_void_document` | `account_documents` | `documents.void` | danger | `account.doc.void` |
+| `account_void_group_payment` | `account_payments` | `payments.void-group` | danger | `account.payment.void` |
+| `account_void_payment` | `account_payments` | `payments.void` | danger | `account.payment.void` |
+| `account_waste_log` | `account_stock` | `stock.waste-log` | read | `account.report.view` |
+| `account_wht_additional_filing` | `account_wht` | `wht.additional-filing` | write | `account.wht.manage` |
+| `account_wht_context` | `account_wht` | `documents.wht-context` | read | `account.doc.view` |
+| `account_wht_credits` | `account_wht` | `wht.credits` | read | `account.tax.view` |
+| `account_wht_credits_owed` | `account_wht` | `wht.credits-owed` | read | `account.tax.view` |
+| `account_wht_filing_state` | `account_wht` | `wht.filing-state` | read | `account.tax.view` |
+| `account_wht_filings` | `account_wht` | `wht.filings` | read | `account.tax.view` |
+| `account_wht_mark_filed` | `account_wht` | `wht.mark-filed` | write | `account.wht.manage` |
+| `account_wht_mark_received` | `account_wht` | `wht.mark-received` | write | `account.wht.manage` |
+| `account_wht_pnd_report` | `account_wht` | `wht.pnd` | read | `account.tax.view` |
+| `account_wht_pnd1k` | `account_wht` | `wht.pnd1k` | read | `account.tax.view` |
+| `account_wht_replace_cert` | `account_wht` | `wht.replace-cert` | write | `account.wht.manage` |
+| `account_wht_summary` | `account_wht` | `wht.list` | read | `account.tax.view` |
+| `account_wht_unmark_filed` | `account_wht` | `wht.unmark-filed` | danger | `account.wht.unmark` |
+| `account_wht_unmark_received` | `account_wht` | `wht.unmark-received` | write | `account.wht.manage` |
+| `account_write_off_bad_debt` | `account_tax` | `bad-debt.write-off` | write | `account.journal.adjust` |
 
 ## AI agents
 
@@ -5198,7 +5236,7 @@ curl -sS "https://shark.in.th/api/v1/ai/skills/account" -H "Authorization: Beare
 
 `GET https://shark.in.th/api/v1/ai/skills` lists the skills this shop can use. The accounting skill is listed only when the shop has an active accounting book and the key is allowed to call at least one of its tools: a key created with an explicit scope list needs at least one `account.*` scope, a key created without any scope list (the older, unrestricted kind) sees them all. A shop without accounting, or a key without the scopes, gets 404 from `https://shark.in.th/api/v1/ai/skills/account` - the same answer as a skill that does not exist.
 
-`GET https://shark.in.th/api/v1/ai/skills/account` returns the 107 core tools in OpenAI function-calling shape, so they can be handed to the model without conversion; the area skills (`account_daily`, `account_ledger`, `account_money`, `account_records`, `account_settings`) are served the same way at `https://shark.in.th/api/v1/ai/skills/<id>`. Across all of them there are 231 tools (101 read, 130 write or danger):
+`GET https://shark.in.th/api/v1/ai/skills/account` returns the 14 core tools in OpenAI function-calling shape, so they can be handed to the model without conversion; the area skills (`account_close`, `account_daily`, `account_documents`, `account_ledger`, `account_money`, `account_payments`, `account_reconcile`, `account_records`, `account_settings`, `account_stock`, `account_tax`, `account_vat`, `account_wht`) are served the same way at `https://shark.in.th/api/v1/ai/skills/<id>`. Across all of them there are 233 tools (101 read, 132 write or danger):
 
 ```text
 { "id": "account", "label": "บัญชี", "summary": "...", "tools": [
@@ -5251,7 +5289,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/ai/tools/account_create_document" \
 ```json
 {
   "tool": "account_create_document",
-  "skill": "account",
+  "skill": "account_documents",
   "write": true,
   "pendingConfirmation": true,
   "conversationId": "cnv_8f2a",
@@ -5269,7 +5307,7 @@ Model Context Protocol server over the same registry: `POST https://shark.in.th/
 
 Authentication, book selection, scopes and rate limits are the REST ones: `Authorization: Bearer <API key>`, `X-Shark-System` for keys not bound to a book, one call of `tools/call` counts once in the read/write/report bucket of its operation. In addition the shop owner must switch the key on for MCP (Settings > Connections > External apps/API); a key that is not switched on answers 403 `mcp_not_enabled`.
 
-Methods: `initialize`, `ping`, `tools/list`, `tools/call`. `tools/list` returns the tools of this registry that the key's scopes allow (up to 231 tools) with `inputSchema` = the operation's input schema and `annotations.readOnlyHint`. Read tools run at once. **Write and danger tools only create a proposal** that a person in the shop confirms inside SHARK, with the same assistant safety fence (asker's permission, per-role amount limit, two-step confirmation for irreversible work, legal warnings acknowledged only by the person). An `acknowledge` field sent by the client is dropped. The audit log and the change report show "via external assistant <key name>". Not implemented: resources, prompts, sampling, elicitation, server-initiated messages, sessions, OAuth (API keys only).
+Methods: `initialize`, `ping`, `tools/list`, `tools/call`. `tools/list` returns the tools of this registry that the key's scopes allow (up to 233 tools) with `inputSchema` = the operation's input schema and `annotations.readOnlyHint`. Read tools run at once. **Write and danger tools only create a proposal** that a person in the shop confirms inside SHARK, with the same assistant safety fence (asker's permission, per-role amount limit, two-step confirmation for irreversible work, legal warnings acknowledged only by the person). An `acknowledge` field sent by the client is dropped. The audit log and the change report show "via external assistant <key name>". Not implemented: resources, prompts, sampling, elicitation, server-initiated messages, sessions, OAuth (API keys only).
 
 ```json
 {

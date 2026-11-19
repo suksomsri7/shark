@@ -201,7 +201,7 @@ const documentsGet = defineOp({
 
 const documentsAttachments = defineOp({
   id: "documents.attachments",
-  tool: { name: "account_document_files", skill: "account_records", hint: "Use to see which files are attached to one document." }, // ACC T7.1 ◂
+  tool: { name: "account_document_files", skill: "account_documents", hint: "Use to see which files are attached to one document." }, // ACC T7.1 ◂
   method: "GET",
   path: "/documents/{id}/attachments",
   kind: "read",
@@ -233,7 +233,7 @@ const documentsParse = defineOp({
   action: "account.doc.view",
   summary: "Turn one line of free text into a document draft intent: type, contact candidates and amount. Reads only.",
   label: "แปลข้อความเป็นคำสั่งสร้างเอกสาร",
-  tool: { name: "account_parse_quick_create", hint: "Use to turn free text such as \"invoice John 24900\" into a draft intent, then call account_create_document with the ids it returns." },
+  tool: { name: "account_parse_quick_create", skill: "account_documents", hint: "Use to turn free text such as \"invoice John 24900\" into a draft intent, then call account_create_document with the ids it returns." },
   input: parseInput,
   test: "B1-D5.1",
   async handler({ actor, input }) {
@@ -474,7 +474,7 @@ const documentsLegalWarnings = defineOp({
   summary:
     "Legal warnings of one sales document as the screen shows them before issuing: registry code, Thai message, citation, tag (V verified, U unsettled) and whether issuing needs `acknowledge`. For a full tax invoice this includes missing buyer name or address (s.86/4) and a business buyer without a 13-digit tax id; a walk-in buyer without a tax id gets a full tax invoice with no warning.",
   label: "คำเตือนกฎหมายของเอกสาร",
-  tool: { name: "account_document_legal_warnings", hint: "Use before issuing or when asked whether a tax invoice is complete: lists the legal warnings of the document (missing buyer address, buyer tax id, ...)." },
+  tool: { name: "account_document_legal_warnings", skill: "account_documents", hint: "Use before issuing or when asked whether a tax invoice is complete: lists the legal warnings of the document (missing buyer address, buyer tax id, ...)." },
   input: noQuery,
   test: "T2.1-B7",
   async handler({ actor, params }) {
@@ -504,7 +504,7 @@ const documentsWhtContext = defineOp({
     "Withholding tax facts for paying or receiving this document: payer status (from the book's entity kind) and payee type (from the contact), the rate of every income type from the legal value table for that payer x payee x channel today (normal and e-WHT, with source, tag and expiry), the withholding base of the whole document (before VAT, only the lines that are withheld; goods lines excluded), what has been settled, the 1,000 baht per contract minimum, the gross-up formulas and whether the vendor is a withholding agent. Defaults from research, not legal advice.",
   label: "ข้อมูลหัก ณ ที่จ่ายของเอกสาร",
   tool: {
-    name: "account_wht_context",
+    name: "account_wht_context", skill: "account_wht",
     hint: "Read before proposing account_record_payment with withholding tax: pick whtIncomeCode, take the table rate for the payee, compute the tax on the instalment base (before VAT). Quote the source/tag; a rate different from the table is allowed but say so.",
   },
   input: noQuery,
@@ -543,7 +543,7 @@ const documentsDepositSettlement = defineOp({
   summary:
     "What refunding or forfeiting a sales deposit receipt would do: the deposit's tax invoice number, the amount not yet deducted (with its VAT and base), the book's forfeit mode, whether it was already forfeited, and the legal warnings of each action.",
   label: "ดูก่อนคืน/ริบเงินมัดจำ",
-  tool: { name: "account_deposit_settlement", hint: "Read before proposing account_refund_deposit or account_forfeit_deposit: amount left, VAT, whether a credit note will be issued." },
+  tool: { name: "account_deposit_settlement", skill: "account_payments", hint: "Read before proposing account_refund_deposit or account_forfeit_deposit: amount left, VAT, whether a credit note will be issued." },
   input: noQuery,
   test: "T2.4-D8",
   async handler({ actor, params }) {

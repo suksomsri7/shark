@@ -256,6 +256,7 @@ export function docDetail(d: DocDetailData) {
     label: d.label,
     depositSettlement: depositSettlementApi(d.depositSettlement), // ACC T3 (A2) ◂
     badDebt: badDebtApi(d.badDebt), // ACC T5c ◂
+    collectionHold: d.collectionHold ? { reason: d.collectionHold.reason, at: d.collectionHold.at } : null, // ACC T7.9 ▸ พักการตามหนี้ ◂
     createdAt: iso(d.createdAt),
     issueDate: ymd(d.issueDate),
     dueDate: ymd(d.dueDate),

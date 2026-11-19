@@ -7,6 +7,7 @@ import { useEffect, useState, useTransition } from "react";
 import { loadDailyDigestAction } from "@/lib/modules/account/assistant-daily-actions";
 import { proposeCollectionsAction, proposeInboxDraftsAction } from "@/lib/ai/account-screen-actions";
 import type { DailyDigest } from "@/lib/modules/account/assistant-daily";
+import { AI_PROPOSAL_DONE_EVENT } from "@/lib/ui/ai-events";
 
 const openAssistant = () => window.dispatchEvent(new CustomEvent("app:ai-open"));
 const LEVEL_COLOR: Record<string, string> = { HIGH: "var(--color-danger)", MEDIUM: "var(--color-ink)", INFO: "var(--color-muted)" };
@@ -17,19 +18,28 @@ export function DailyDigestCard({ systemId }: { systemId: string }) {
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [pending, start] = useTransition();
 
+  // ACC T7.9 ▸ โหลดใหม่เมื่อยืนยันข้อเสนอในแผงผู้ช่วยสำเร็จ (AI_PROPOSAL_DONE_EVENT) — ไม่ต้องรีโหลดทั้งหน้า ◂
+  const [rev, setRev] = useState(0);
+  useEffect(() => {
+    const bump = () => setRev((n) => n + 1);
+    window.addEventListener(AI_PROPOSAL_DONE_EVENT, bump);
+    return () => window.removeEventListener(AI_PROPOSAL_DONE_EVENT, bump);
+  }, []);
   useEffect(() => {
     let alive = true;
     loadDailyDigestAction(systemId)
       .then((r) => {
         if (!alive) return;
-        if (r.ok) setDigest(r.digest);
-        else setErr(r.reason);
+        if (r.ok) {
+          setDigest(r.digest);
+          setErr(null);
+        } else setErr(r.reason);
       })
       .catch(() => alive && setErr("โหลดสรุปงานวันนี้ไม่สำเร็จ"));
     return () => {
       alive = false;
     };
-  }, [systemId]);
+  }, [systemId, rev]);
 
   const run = (fn: () => Promise<{ ok: boolean; note: string }>) =>
     start(async () => {
@@ -42,7 +52,7 @@ export function DailyDigestCard({ systemId }: { systemId: string }) {
   const hasRcv = digest?.items.some((i) => i.group === "RECEIVABLE");
 
   return (
-    <section className="card flex flex-col gap-3 p-4" data-testid="dash-daily-digest">
+    <section className="card flex flex-col gap-3 p-4" data-testid="dash-daily-digest" data-rev={rev}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-base font-semibold">งานวันนี้ของเลขา</h2>

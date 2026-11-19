@@ -49,7 +49,8 @@ console.log("\n── A0 ทะเบียน REST + เครื่องม�
   };
   eq("A0.1", "เครื่องมือใหม่ผูก op · เขียน = ข้อเสนอ", Object.keys(want).map((n) => { const t = tools.find((x: Any) => x.name === n); return t ? [t.opId, t.write] : null; }), Object.values(want));
   const inSkills = (n: string) => (SK.SKILLS ?? []).filter((s: Any) => (s.tools ?? []).includes(n)).map((s: Any) => s.id);
-  eq("A0.2", "ทุกเครื่องมือใหม่อยู่ในสกิล account สกิลเดียว", Object.keys(want).map(inSkills), Object.keys(want).map(() => ["account"]));
+  // ORACLE-EDIT (ACC T7.9 · 19 พ.ย.): สกิล account 107 เครื่องมือ ≈ 51k token ต่อรอบโมเดล ถูกแบ่งเป็นแกน account + หมวด account_* (ledger/wo-notes/T7.9-token-cost.md) ⇒ "สกิลเดียว" = สกิลเดียวในตระกูลบัญชี (account หรือ account_*) · ไม่ใช่ account เท่านั้น
+  eq("A0.2", "ทุกเครื่องมือใหม่อยู่ในสกิลเดียวของตระกูลบัญชี (account/account_*)", Object.keys(want).map((n) => { const h = inSkills(n); return h.length === 1 && /^account(_|$)/.test(h[0]!); }), Object.keys(want).map(() => true));
   const IDS: Record<string, string> = { "etax.settings": "T5.4-API.1", "etax.settings.update": "T5.4-API.2", "etax.document": "T5.4-API.3", "etax.send": "T5.4-API.4", "etax.stamped": "T5.4-API.5", "etax.file": "T5.4-API.6", "bad-debt.recover": "T5c-API.1a", "bad-debt.recovery-void": "T5c-API.1b", "settings.statement-meeting": "T5c-API.2" };
   eq("A0.3", "op ใหม่ 9 ตัวอยู่ในทะเบียน + test id ตรง", Object.keys(IDS).map((id) => (REG.ACCOUNT_OPS as Any[]).find((o) => o.id === id)?.test ?? null), Object.values(IDS));
   eq("A0.4", "ยกเลิกรายการรับคืน = danger · summary ASCII ล้วน", [(REG.ACCOUNT_OPS as Any[]).find((o) => o.id === "bad-debt.recovery-void")?.kind, Object.keys(IDS).every((id) => /^[\x20-\x7E]*$/.test((REG.ACCOUNT_OPS as Any[]).find((o) => o.id === id)?.summary ?? "x"))], ["danger", true]);

@@ -127,7 +127,7 @@ const auditRun = defineOp({
   summary:
     "Audit the books now: every deterministic check of the accounting audit engine (tax invoice missing buyer items, output VAT parked across months, payments withheld without a 50 bis certificate, POS bills not posted, document number gaps, expenses without attachments, entries in filed months, unreconciled bank lines, unapproved or flagged manual journals, late manual entries, input VAT near or past its claim window, WHT certificates owed by customers, VAT registration threshold, old deposits, add-back expenses, deferred revenue not recognised, goods issues without approver, bad debts without evidence, failed e-Tax sends, negative stock or cash, suspense balance). Returns one row per check (status, count, severity, law) and the totals; findings closed by a person with a reason are left out.",
   label: "ตรวจสมุดบัญชี",
-  tool: { name: "account_audit_run", skill: "account_ledger", hint: "Use when asked to check or audit the books, before closing a month or before a filing deadline. Read the findings with account_audit_findings." },
+  tool: { name: "account_audit_run", skill: "account_close", hint: "Use when asked to check or audit the books, before closing a month or before a filing deadline. Read the findings with account_audit_findings." },
   input: z.object(auditFilter).strict(),
   test: "T7B-R5",
   async handler({ actor, input }) {
@@ -146,7 +146,7 @@ const auditFindings = defineOp({
   summary:
     "Findings of the audit engine, most severe first: check id, finding key, severity, Thai title and detail, the document/entry/payment it points at, the amount, the law (Thai) and the suggested fix as an assistant tool call (never applied automatically). Paged, 50 per page.",
   label: "ข้อค้นพบจากการตรวจสมุด",
-  tool: { name: "account_audit_findings", skill: "account_ledger", hint: "Use after account_audit_run to list findings. To fix one, call account_audit_propose_fix with its check and key; the person confirms." },
+  tool: { name: "account_audit_findings", skill: "account_close", hint: "Use after account_audit_run to list findings. To fix one, call account_audit_propose_fix with its check and key; the person confirms." },
   input: z.object({ ...auditFilter, includeDismissed: z.coerce.boolean().optional().describe("Also list findings a person closed (with their reason)."), page: z.coerce.number().int().min(1).optional() }).strict(),
   test: "T7B-R6",
   async handler({ actor, input }) {
@@ -165,7 +165,7 @@ const auditDismiss = defineOp({
   action: "account.journal.adjust",
   summary: "Close one audit finding with a reason (kept and audited; the next run does not show it again until reopened).",
   label: "ปิดข้อค้นพบพร้อมเหตุผล",
-  tool: { name: "account_audit_dismiss", skill: "account_ledger", hint: "Only when the person says a finding is fine and gives the reason. Proposed for confirmation." },
+  tool: { name: "account_audit_dismiss", skill: "account_close", hint: "Only when the person says a finding is fine and gives the reason. Proposed for confirmation." },
   input: z.object({ check: z.enum(CHECK_IDS), key: z.string().min(1).max(120).describe("Finding key from account_audit_findings."), reason: z.string().min(3).max(300).describe("Why it is not a problem.") }).strict(),
   test: "T7B-R7",
   async handler({ actor, input }) {
@@ -183,7 +183,7 @@ const auditReopen = defineOp({
   action: "account.journal.adjust",
   summary: "Reopen a closed audit finding so the next run shows it again (the closing row and its reason stay in the history).",
   label: "เปิดข้อค้นพบที่ปิดไว้",
-  tool: { name: "account_audit_reopen", skill: "account_ledger", hint: "Proposed for confirmation." },
+  tool: { name: "account_audit_reopen", skill: "account_close", hint: "Proposed for confirmation." },
   input: z.object({ check: z.enum(CHECK_IDS), key: z.string().min(1).max(120) }).strict(),
   test: "T7B-R8",
   async handler({ actor, input }) {
@@ -202,7 +202,7 @@ const auditFix = defineOp({
   summary:
     "The suggested fix of one audit finding as an assistant tool call (`proposals[0] = { tool, args, title }`), re-checked against the books now. Through the assistant this becomes a proposal the person confirms; over REST it is returned for your own system to call. A finding without a safe automatic fix returns an empty list and the Thai reason.",
   label: "ให้เลขาแก้ข้อค้นพบ",
-  tool: { name: "account_audit_propose_fix", skill: "account_ledger", batch: true, hint: "Creates the fix as a proposal card for the person to confirm. Never claim it is fixed before the confirmation succeeds." },
+  tool: { name: "account_audit_propose_fix", skill: "account_close", batch: true, hint: "Creates the fix as a proposal card for the person to confirm. Never claim it is fixed before the confirmation succeeds." },
   input: z.object({ check: z.enum(CHECK_IDS), key: z.string().min(1).max(120) }).strict(),
   test: "T7B-R9",
   async handler({ actor, input }) {
@@ -232,7 +232,7 @@ const monthCloseGet = defineOp({
   summary:
     "Month-close checklist of one period, in order: bank reconciliation per account, high-severity audit findings, depreciation, deferred revenue recognition, recurring documents, unposted POS bills, adjusting entries (suspense, flagged, unapproved manual journals), PP30 draft numbers, PND/50 bis certificates, period lock. Each step has state (DONE, NEEDS_ACTION, BLOCKED, NOT_APPLICABLE) with the Thai reason, the numbers and the assistant tool calls that would do it. Nothing is filed with any authority; the PP30/PND numbers are a draft for the shop's accountant.",
   label: "สถานะปิดเดือน",
-  tool: { name: "account_month_close_status", skill: "account_ledger", hint: "Use when asked what is left to close a month. Say that tax figures are a draft for the accountant and that the system files nothing." },
+  tool: { name: "account_month_close_status", skill: "account_close", hint: "Use when asked what is left to close a month. Say that tax figures are a draft for the accountant and that the system files nothing." },
   input: z.object({}).strict(),
   test: "T7B-R10",
   async handler({ actor, params }) {
@@ -250,7 +250,7 @@ const monthClosePrepare = defineOp({
   summary:
     "The month-close pack of one period: every step's tool call in checklist order with closing the period last (`proposals[] = { tool, args, title }`). Through the assistant this becomes one batch of proposals the owner or accountant confirms item by item or all at once (closing the period always needs the two-step confirmation). Over REST it is returned for review only. Calling it again for an unchanged book returns the same pack.",
   label: "เตรียมชุดปิดเดือน",
-  tool: { name: "account_month_close_prepare", skill: "account_ledger", batch: true, hint: "Creates the whole month-close pack as one batch of proposals. Never say the month is closed or anything is filed; the person confirms." },
+  tool: { name: "account_month_close_prepare", skill: "account_close", batch: true, hint: "Creates the whole month-close pack as one batch of proposals. Never say the month is closed or anything is filed; the person confirms." },
   input: z.object({}).strict(),
   test: "T7B-R11",
   async handler({ actor, params }) {

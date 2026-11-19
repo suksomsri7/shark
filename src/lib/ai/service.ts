@@ -19,7 +19,7 @@ import { canSeeConversationId, newConversationId, sightOf, visibleConversationWh
 import { findVisibleConversation, latestVisibleConversation, roomSightFor } from "./conversations";
 import { toolsOfferedTo } from "./tool-access";
 import {
-  CORE_TOOLS, LOAD_SKILL_TOOL, skillById, skillIndexPrompt, skillsForTenant, toolNamesOfSkills,
+  CORE_TOOLS, LOAD_SKILL_TOOL, accountSkillsForPage, expandSkillIds, skillById, skillIndexPrompt, skillsForTenant, toolNamesOfSkills,
 } from "./skills";
 import { applyDegrade } from "./usage";
 import { canRunAi, chargeUsageSafe, LOW_BALANCE_MICRO, walletPeek } from "./credit";
@@ -274,6 +274,16 @@ export async function sendMessage(
   const customerChatOffered = visibleSkills.some((s) => s.tools.includes("send_customer_message")) && offeredOf(["send_customer_message"]).length > 0;
   const loadedSkillIds = new Set<string>();
   const activeToolNames = new Set<string>([...offeredOf(CORE_TOOLS), ...(calendarRoom ? offeredOf(CALENDAR_ROOM_CORE) : [])]); // calendar_b ▸ "เตือนฉัน…" ไม่ต้องโหลดสกิลในห้องเลขา ◂
+  // ACC T7.9 ▸ ห้องเลขาที่เปิดจากหน้าบัญชี (pageContext · ตรวจสิทธิ์แล้วตอน startRoom) ⇒ หมวดของหน้านั้น + แกนบัญชี โหลดตั้งแต่รอบแรก
+  //   (กลไกเดียวกับ load_skill: loadedSkillIds + activeToolNames · สกิลที่ร้าน/ผู้ถามไม่เห็น = ข้าม) — ประหยัดรอบ load_skill ◂
+  const pageRow = conv?.room?.pageContext;
+  const pageObj = pageRow && typeof pageRow === "object" && !Array.isArray(pageRow) ? (pageRow as Record<string, unknown>) : null;
+  const pageSkills = pageObj ? accountSkillsForPage({ system: typeof pageObj.system === "string" ? pageObj.system : null, path: typeof pageObj.path === "string" ? pageObj.path : null }) : [];
+  for (const id of pageSkills) {
+    if (!visibleSkills.some((v) => v.id === id) || loadedSkillIds.has(id)) continue;
+    loadedSkillIds.add(id);
+    for (const n of offeredOf(toolNamesOfSkills([id]))) activeToolNames.add(n);
+  }
   const currentTools = () => {
     const list = [...activeToolNames].map(defOf).filter((d): d is NonNullable<typeof d> => Boolean(d));
     // ยื่น load_skill ต่อเมื่อยังมีสกิลให้โหลด (โหลดครบแล้วยื่นต่อ = ชวนให้ AI เรียกวนเปล่า ๆ)
@@ -404,9 +414,10 @@ export async function sendMessage(
         usedTools.push({ name: tc.name, args: tc.args });
         // load_skill = เครื่องมือของชั้น service เอง ไม่ได้อยู่ในทะเบียน tool ธุรกิจ
         if (tc.name === "load_skill") {
-          const want = Array.isArray((tc.args as { skills?: unknown })?.skills)
+          // ACC T7.9 ▸ + สกิลที่ติดมา (`alsoLoads` — หมวดบัญชี → แกน account) ◂
+          const want = expandSkillIds(Array.isArray((tc.args as { skills?: unknown })?.skills)
             ? ((tc.args as { skills: unknown[] }).skills.map(String))
-            : [];
+            : []);
           const ok: string[] = [];
           const again: string[] = []; // SEC S3a.1-R2 ▸ R-Z51 (ง): สกิลที่โหลดแล้วในเทิร์นนี้ — ไม่โหลดซ้ำ · บอกเครื่องมือที่ใช้ได้อยู่แล้ว ◂
           for (const id of want) {

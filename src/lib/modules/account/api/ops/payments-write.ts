@@ -208,7 +208,7 @@ const paymentsRecord = defineOp({
   summary:
     "Record money received or paid against a document, with optional withholding tax, bank fee and cheque. The ledger, the document status and the finance account balance all move together.",
   label: "บันทึกรับ/จ่ายชำระ",
-  tool: { name: "account_record_payment", hint: "Use for \"the customer paid\" or \"we paid this bill\". One payment per call; proposed for confirmation." },
+  tool: { name: "account_record_payment", skill: "account_payments", hint: "Use for \"the customer paid\" or \"we paid this bill\". One payment per call; proposed for confirmation." },
   input: recordInput,
   test: "C2-P1.1",
   async handler({ actor, input, idempotencyKey, requestId }) {
@@ -236,7 +236,7 @@ const paymentsRecord = defineOp({
 
 const paymentsList = defineOp({
   id: "payments.list",
-  tool: { name: "account_list_payments", skill: "account_money", hint: "Use to see every payment recorded on one document." }, // ACC T7.1 ◂
+  tool: { name: "account_list_payments", skill: "account_payments", hint: "Use to see every payment recorded on one document." }, // ACC T7.1 ◂
   method: "GET",
   path: "/documents/{id}/payments",
   kind: "read",
@@ -274,7 +274,7 @@ const paymentsVoid = defineOp({
   action: "account.payment.void",
   summary: "Reverse one recorded payment. A reversing journal entry is written; nothing is deleted and the document goes back to awaiting payment.",
   label: "ยกเลิกการชำระ",
-  tool: { name: "account_void_payment", hint: "Irreversible: reverses one recorded payment. Needs a reason and a double confirmation." },
+  tool: { name: "account_void_payment", skill: "account_payments", hint: "Irreversible: reverses one recorded payment. Needs a reason and a double confirmation." },
   input: voidPaymentInput,
   test: "C2-P4.2",
   async handler({ actor, params, input }) {
@@ -310,7 +310,7 @@ const documentsRefundDeposit = defineOp({
   summary:
     "Give a paid deposit back. A sales deposit that already has its tax invoice keeps the deposit receipt and the tax invoice and issues a credit note citing that tax invoice (reason CN_DEPOSIT_REFUND), dated `date`; only the part not yet deducted in an invoice is refunded. Any other deposit (no tax invoice, purchase deposit) is voided and its ledger entry reversed.",
   label: "คืนมัดจำ",
-  tool: { name: "account_refund_deposit", hint: "Gives the deposit money back: a credit note when the deposit has a tax invoice, otherwise the deposit is voided. Needs a reason and a double confirmation from the owner." },
+  tool: { name: "account_refund_deposit", skill: "account_payments", hint: "Gives the deposit money back: a credit note when the deposit has a tax invoice, otherwise the deposit is voided. Needs a reason and a double confirmation from the owner." },
   input: refundInput,
   test: "C2-P5.4",
   async handler({ actor, params, input }) {
@@ -348,7 +348,7 @@ const documentsForfeitDeposit = defineOp({
   summary:
     "Keep a fully received sales deposit as damages (customer cancelled). The part not yet deducted moves from the deposit liability to other income. Book setting `depositForfeit`: KEEP_VAT (default) issues no credit note and output VAT stays; CREDIT_NOTE issues a credit note citing the deposit's tax invoice. Returns the unsettled-rule warning DEPOSIT_FORFEIT_VAT (no acknowledgement needed).",
   label: "ริบเงินมัดจำ",
-  tool: { name: "account_forfeit_deposit", hint: "Keeps the customer's deposit as damages (deposit liability to other income). Default: no credit note, VAT stays - an unsettled rule, tell the owner to check with the accountant. Double confirmation." },
+  tool: { name: "account_forfeit_deposit", skill: "account_payments", hint: "Keeps the customer's deposit as damages (deposit liability to other income). Default: no credit note, VAT stays - an unsettled rule, tell the owner to check with the accountant. Double confirmation." },
   input: forfeitInput,
   test: "T2.4-D9",
   async handler({ actor, params, input }) {
@@ -387,7 +387,7 @@ const payReqCreateInput = z
 
 const paymentRequestsCreate = defineOp({
   id: "payment-requests.create",
-  tool: { name: "account_create_payment_request", skill: "account_money", hint: "Use to ask the customer to pay a document by PromptPay. Proposed for confirmation." }, // ACC T7.1 ◂
+  tool: { name: "account_create_payment_request", skill: "account_payments", hint: "Use to ask the customer to pay a document by PromptPay. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/payment-requests",
   kind: "write",
@@ -418,7 +418,7 @@ const payReqConfirmInput = z
 
 const paymentRequestsConfirm = defineOp({
   id: "payment-requests.confirm",
-  tool: { name: "account_confirm_payment_request", skill: "account_money", hint: "Use when the money of a PromptPay request has arrived in the account. Proposed for confirmation." }, // ACC T7.1 ◂
+  tool: { name: "account_confirm_payment_request", skill: "account_payments", hint: "Use when the money of a PromptPay request has arrived in the account. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/payment-requests/{id}/confirm",
   kind: "write",
@@ -441,7 +441,7 @@ const paymentRequestsConfirm = defineOp({
 
 const paymentRequestsCancel = defineOp({
   id: "payment-requests.cancel",
-  tool: { name: "account_cancel_payment_request", skill: "account_money", hint: "Use to cancel a PromptPay request that should no longer be paid. Proposed for confirmation." }, // ACC T7.1 ◂
+  tool: { name: "account_cancel_payment_request", skill: "account_payments", hint: "Use to cancel a PromptPay request that should no longer be paid. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/payment-requests/{id}/cancel",
   kind: "write",
@@ -474,7 +474,7 @@ const candidatesInput = z
 
 const documentsGroupCandidates = defineOp({
   id: "documents.group-candidates",
-  tool: { name: "account_group_payment_candidates", skill: "account_money", hint: "Use to find open documents of one contact that can be paid together." }, // ACC T7.1 ◂
+  tool: { name: "account_group_payment_candidates", skill: "account_payments", hint: "Use to find open documents of one contact that can be paid together." }, // ACC T7.1 ◂
   method: "GET",
   path: "/documents/group-candidates",
   kind: "read",
@@ -529,7 +529,7 @@ const groupPaymentInput = z
 
 const paymentsRecordGroup = defineOp({
   id: "payments.record-group",
-  tool: { name: "account_record_group_payment", skill: "account_money", hint: "Use when one transfer pays several documents of the same contact. Proposed for confirmation." }, // ACC T7.1 ◂
+  tool: { name: "account_record_group_payment", skill: "account_payments", hint: "Use when one transfer pays several documents of the same contact. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/payments/group",
   kind: "write",
@@ -594,7 +594,7 @@ const voidGroupInput = z
 
 const paymentsVoidGroup = defineOp({
   id: "payments.void-group",
-  tool: { name: "account_void_group_payment", skill: "account_money", hint: "Use to undo a group payment recorded by mistake. Proposed for a two-step confirmation." }, // ACC T7.1 ◂
+  tool: { name: "account_void_group_payment", skill: "account_payments", hint: "Use to undo a group payment recorded by mistake. Proposed for a two-step confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/payments/group/{batchKey}/void",
   kind: "danger",

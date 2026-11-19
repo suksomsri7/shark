@@ -5,6 +5,7 @@
 //   C  ตามหนี้ (ตัดหนี้สูญ · โต้แย้ง · มัดจำรอหัก · ไม่มีช่องทาง · ยังไม่ถึงกำหนด)
 //   G  สรุปงานวันนี้
 //   W  ไม่มีการเขียนก่อนยืนยัน (นับแถวก่อน/หลัง)
+//   H  (ACC T7.9 Job C) พักการตามหนี้ — ข้อเสนอ → ยืนยัน · ตามหนี้ข้าม · อายุหนี้แสดง (ไม่ตัด) · REST · เลิกพัก
 process.env.SHARK_AI_MOCK = "1";
 const accEnv = (await import("./acc-v2-env.mts" as string)) as { loadQcEnv: () => { host: string }; pinQcAccountClock: () => Promise<Date> };
 accEnv.loadQcEnv();
@@ -223,6 +224,37 @@ try {
   chk("W3", "ผู้ถามดูได้อย่างเดียว → ร่างได้ แต่ไม่มีข้อเสนอสร้างรายจ่าย (รั้ว T7.6)", vRows.length === 0 && JSON.stringify(vRes).includes("ไม่มีสิทธิ์"), "0", JSON.stringify(vRes).slice(0, 300));
   await prisma.membership.deleteMany({ where: { userId: viewer.id } });
   await prisma.user.delete({ where: { id: viewer.id } }).catch(() => undefined);
+  // ═══ H ACC T7.9 (Job C) พักการตามหนี้ — ธงจริงต่อเอกสาร (แทนป้าย "โต้แย้ง") ═══
+  const CH: Any = await import("@/lib/modules/account/collection-hold" as string);
+  const RP: Any = await import("@/lib/modules/account/reports" as string);
+  const DDm: Any = await import("@/lib/modules/account/doc-detail" as string);
+  const SER: Any = await import("@/lib/modules/account/api/serialize" as string);
+  const agingBefore = await RP.agingReport(ctx, { direction: "OUT" });
+  const hProp = await run("account_set_collection_hold", { documentId: iNoMail, reason: "ลูกค้าแจ้งว่าของชำรุด รอตรวจ" });
+  const heldBeforeConfirm = await prisma.accountDocument.findUnique({ where: { id: iNoMail }, select: { collectionHoldAt: true } });
+  chk("T7D-H1", "เลขาเสนอพักการตามหนี้ → เป็นข้อเสนอ · ยังไม่มีธงก่อนคนยืนยัน", typeof hProp.proposalId === "string" && !heldBeforeConfirm?.collectionHoldAt, "proposal", JSON.stringify(hProp).slice(0, 200));
+  const hEx = hProp.proposalId ? await exec(hProp.proposalId) : null;
+  const heldRow = await prisma.accountDocument.findUnique({ where: { id: iNoMail }, select: { collectionHoldAt: true, collectionHoldById: true, collectionHoldReason: true } });
+  const holdLog = await prisma.auditLog.findFirst({ where: { tenantId: tid, action: "account.document.collection_hold", targetId: iNoMail } });
+  chk("H2", "ยืนยัน → ธงพัก (เหตุผล · ผู้ตั้ง = คนกด · เวลา) + AuditLog", hEx?.ok === true && !!heldRow?.collectionHoldAt && heldRow?.collectionHoldReason === "ลูกค้าแจ้งว่าของชำรุด รอตรวจ" && heldRow?.collectionHoldById === shop.owner.id && !!holdLog, "ตั้งแล้ว", `${JSON.stringify(hEx)} ${JSON.stringify(heldRow)}`);
+  const col2 = await D.collectionsFollowUp(ctx, {});
+  const r2 = col2.rows.find((r: Any) => r.contactId === cNoMail);
+  chk("H3", "ตามหนี้: ใบที่พัก → HOLD_DISPUTE พร้อมเหตุผล · ไม่มีข้อเสนอส่งเตือนของใบนั้น", r2?.state === "HOLD_DISPUTE" && /พักการตามหนี้.*ของชำรุด/.test(r2?.stateTh ?? "") && !col2.proposals.some((p: Any) => p.args.documentId === iNoMail), "HOLD", JSON.stringify(r2?.stateTh));
+  const agingHeld = await RP.agingReport(ctx, { direction: "OUT" });
+  const cnt = agingHeld.docCounts.get(cNoMail);
+  chk("H4", "อายุหนี้: ยอดรวมเท่าเดิม (ไม่ตัดออก) · บอกใบพัก 1 ใบ 1,200.00", agingHeld.grand.totalSatang === agingBefore.grand.totalSatang && cnt?.heldDocs === 1 && cnt?.heldSatang === 120_000, "แสดง ไม่ตัด", `${agingBefore.grand.totalSatang}→${agingHeld.grand.totalSatang} ${JSON.stringify(cnt)}`);
+  const det = await DDm.getDocDetailData(tid, SYS, iNoMail);
+  const api = SER.docDetail(det);
+  chk("H5", "GET เอกสาร (REST) มี collectionHold {reason, at} · isCollectionHeld อ่านได้ (ให้กติกาเตือนชำระของเลน 2)", api.collectionHold?.reason === "ลูกค้าแจ้งว่าของชำรุด รอตรวจ" && CH.isCollectionHeld(heldRow) === true && CH.isCollectionHeld({ collectionHoldAt: null }) === false, "มี", JSON.stringify(api.collectionHold));
+  const short = await CH.setCollectionHold(ctx, iMail, { hold: true, reason: "ab" });
+  const hQt = await acc.createDocument({ tenantId: tid, systemId: SYS, docType: "QUOTATION", contactId: cMail, issueDate: new Date("2026-09-20T10:00:00+07:00"), vatMode: "NONE", lines: [{ description: "x", qty: 1, unitPrice: 100, vatRateBp: 0 }] });
+  const wrong = await CH.setCollectionHold(ctx, hQt.id, { hold: true, reason: "ทดสอบชนิดผิด" });
+  const again = await CH.setCollectionHold(ctx, iNoMail, { hold: true, reason: "ลูกค้าแจ้งว่าของชำรุด รอตรวจ" });
+  chk("H6", "เหตุผลสั้นเกิน = ไม่ตั้ง · ใบเสนอราคา = ตั้งไม่ได้ · ตั้งซ้ำค่าเดิม = ไม่เปลี่ยน", short.ok === false && short.code === "VALIDATION" && wrong.ok === false && wrong.code === "WRONG_TYPE" && again.ok === true && again.changed === false, "ปฏิเสธ/idempotent", JSON.stringify([short, wrong, again]).slice(0, 300));
+  const clr = await run("account_clear_collection_hold", { documentId: iNoMail, reason: "ตรวจแล้ว ของไม่ชำรุด" });
+  const clrEx = clr.proposalId ? await exec(clr.proposalId) : null;
+  const col3 = await D.collectionsFollowUp(ctx, {});
+  chk("T7D-H2", "เลิกพัก (ข้อเสนอ → ยืนยัน) → ธงหาย · ตามหนี้กลับมาเป็นปกติ (ไม่มีช่องทาง)", clrEx?.ok === true && !(await prisma.accountDocument.findUnique({ where: { id: iNoMail }, select: { collectionHoldAt: true } }))?.collectionHoldAt && col3.rows.find((r: Any) => r.contactId === cNoMail)?.state === "NO_CHANNEL", "NO_CHANNEL", JSON.stringify(clrEx));
   void NOW;
 } catch (e) {
   chk("CRASH", "จบ", false, "จบ", e instanceof Error ? (e.stack ?? e.message).slice(0, 800) : String(e));

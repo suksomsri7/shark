@@ -236,7 +236,7 @@ const paymentRequestsListInput = z.object({ documentId: z.string().min(1, "ต�
 
 const paymentRequestsList = defineOp({
   id: "payment-requests.list",
-  tool: { name: "account_list_payment_requests", skill: "account_money", hint: "Use to see PromptPay payment requests and whether they were paid." }, // ACC T7.1 ◂
+  tool: { name: "account_list_payment_requests", skill: "account_payments", hint: "Use to see PromptPay payment requests and whether they were paid." }, // ACC T7.1 ◂
   method: "GET",
   path: "/payment-requests",
   kind: "read",
@@ -255,7 +255,7 @@ const paymentRequestsList = defineOp({
 
 const reconcileChannelsList = defineOp({
   id: "reconcile.channels",
-  tool: { name: "account_reconcile_channels", skill: "account_money", hint: "Use to see which bank accounts can be reconciled and their latest status." }, // ACC T7.1 ◂
+  tool: { name: "account_reconcile_channels", skill: "account_reconcile", hint: "Use to see which bank accounts can be reconciled and their latest status." }, // ACC T7.1 ◂
   method: "GET",
   path: "/reconcile/channels",
   kind: "read",
@@ -278,7 +278,7 @@ const reconcileGetInput = z
 
 const reconcileGet = defineOp({
   id: "reconcile.get",
-  tool: { name: "account_reconcile_status", skill: "account_money", hint: "Use for the bank reconciliation of one account and month: statement lines, matches and what is left." }, // ACC T7.1 ◂
+  tool: { name: "account_reconcile_status", skill: "account_reconcile", hint: "Use for the bank reconciliation of one account and month: statement lines, matches and what is left." }, // ACC T7.1 ◂
   method: "GET",
   path: "/reconcile",
   kind: "read",
@@ -392,7 +392,7 @@ const whtList = defineOp({
   paged: true,
   summary: "Withholding tax certificates (50 Tawi / WTI), either direction, with paging and totals.",
   label: "ทะเบียนภาษีหัก ณ ที่จ่าย",
-  tool: { name: "account_wht_summary", hint: "Use for withholding tax questions (50 Tawi certificates), either direction." },
+  tool: { name: "account_wht_summary", skill: "account_wht", hint: "Use for withholding tax questions (50 Tawi certificates), either direction." },
   input: whtListInput,
   test: "B3-F6.1",
   async handler({ actor, input }) {
@@ -417,7 +417,7 @@ const whtList = defineOp({
 
 const whtCert = defineOp({
   id: "wht.cert",
-  tool: { name: "account_get_wht_cert", skill: "account_ledger", hint: "Use for one withholding tax certificate (50 Tawi)." }, // ACC T7.1 ◂
+  tool: { name: "account_get_wht_cert", skill: "account_wht", hint: "Use for one withholding tax certificate (50 Tawi)." }, // ACC T7.1 ◂
   method: "GET",
   path: "/wht/certs/{id}",
   kind: "read",
@@ -458,7 +458,7 @@ const whtPnd = defineOp({
   summary:
     "Monthly withholding tax return list for one PND form (1, 2, 3, 53 or 54), grouped by the month the money was paid. Includes payments where tax was withheld but no certificate was issued yet (hasCert false). The CSV is a helper for filling the form, not a Revenue Department upload file.",
   label: "รายการ ภ.ง.ด. รายเดือน (1 / 2 / 3 / 53 / 54)",
-  tool: { name: "account_wht_pnd_report", hint: "Use for 'what goes on PND 3/53 this month', missing 50 tawi certificates, or which form a payment belongs to." },
+  tool: { name: "account_wht_pnd_report", skill: "account_wht", hint: "Use for 'what goes on PND 3/53 this month', missing 50 tawi certificates, or which form a payment belongs to." },
   input: pndInput,
   test: "B3-F6.4",
   async handler({ actor, input }) {
@@ -481,7 +481,7 @@ const whtCreditsInput = z
 
 const whtCredits = defineOp({
   id: "wht.credits",
-  tool: { name: "account_wht_credits", skill: "account_ledger", hint: "Use for withholding tax customers kept from us, summed by month or year." }, // ACC T7.1 ◂
+  tool: { name: "account_wht_credits", skill: "account_wht", hint: "Use for withholding tax customers kept from us, summed by month or year." }, // ACC T7.1 ◂
   method: "GET",
   path: "/wht/credits",
   kind: "read",
@@ -505,7 +505,7 @@ const whtCredits = defineOp({
 
 const whtFilings = defineOp({
   id: "wht.filings",
-  tool: { name: "account_wht_filings", skill: "account_ledger", hint: "Use to see which PND months were marked filed." }, // ACC T7.1 ◂
+  tool: { name: "account_wht_filings", skill: "account_wht", hint: "Use to see which PND months were marked filed." }, // ACC T7.1 ◂
   method: "GET",
   path: "/wht/filings",
   kind: "read",
@@ -531,7 +531,7 @@ const whtPnd1k = defineOp({
   rate: "report",
   summary: "Yearly PND 1A list: everything on PND 1 in the year, totalled per payee. Supports CSV (a helper for filling the form).",
   label: "ภ.ง.ด.1ก รายปี",
-  tool: { name: "account_wht_pnd1k", hint: "Use for the yearly PND 1A list (salary/commission paid to individuals, per person)." },
+  tool: { name: "account_wht_pnd1k", skill: "account_wht", hint: "Use for the yearly PND 1A list (salary/commission paid to individuals, per person)." },
   input: pnd1kInput,
   test: "T3.4-R2",
   async handler({ actor, input }) {
@@ -558,7 +558,7 @@ const whtFilingStateOp = defineOp({
   summary:
     "Filing state of one PND form and month: the original filed mark, additional filings, the tax filed last time vs the report now, and the certificates issued or cancelled after filing (the adjustment list).",
   label: "สถานะนำส่ง ภ.ง.ด. + รายการปรับ",
-  tool: { name: "account_wht_filing_state", hint: "Use before proposing an additional withholding tax filing: shows what changed after the month was filed." },
+  tool: { name: "account_wht_filing_state", skill: "account_wht", hint: "Use before proposing an additional withholding tax filing: shows what changed after the month was filed." },
   input: noQuery,
   test: "T3.4-R3",
   async handler({ actor, params }) {
@@ -594,7 +594,7 @@ const whtCreditsOwedOp = defineOp({
   summary:
     "Withholding tax certificates (50 tawi) still owed by customers: tax a customer withheld from the shop where nobody has marked the certificate as received yet. Attachments do not count as received. Supports CSV.",
   label: "ค้างรับ 50 ทวิ จากลูกค้า",
-  tool: { name: "account_wht_credits_owed", hint: "Use for 'which customers still owe us a 50 tawi certificate'." },
+  tool: { name: "account_wht_credits_owed", skill: "account_wht", hint: "Use for 'which customers still owe us a 50 tawi certificate'." },
   input: owedInput,
   test: "T3.5-R3",
   async handler({ actor, input }) {

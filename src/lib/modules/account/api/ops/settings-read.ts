@@ -267,7 +267,7 @@ const INBOX_ITEMS = 50;
 
 const inboxGet = defineOp({
   id: "inbox.get",
-  tool: { name: "account_inbox", skill: "account_records", hint: "Use to see bills and receipts waiting in the document inbox." }, // ACC T7.1 ◂
+  tool: { name: "account_inbox", skill: "account_daily", hint: "Use to see bills and receipts waiting in the document inbox." }, // ACC T7.1 ◂
   method: "GET",
   path: "/inbox",
   kind: "read",

@@ -484,6 +484,8 @@ export function agingView(r: AgingReport, direction: "AR" | "AP", asOf: Date) {
         totalSatang: row.totalSatang,
         docs: c.docs,
         overdueDocs: c.overdueDocs,
+        heldDocs: c.heldDocs ?? 0, // ACC T7.9 ▸ ใบพักการตามหนี้ (รวมอยู่ในยอดแล้ว) ◂
+        heldSatang: c.heldSatang ?? 0,
       };
     }),
     grand: { buckets: bucketsView(r.grand), totalSatang: r.grand.totalSatang, docs, overdueDocs },

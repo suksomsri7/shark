@@ -237,7 +237,7 @@ const journalCreate = defineOp({
   summary:
     "Post a manual journal entry. Total debit must equal total credit and the entry must fall in a period that is still open. The entry is posted straight away, it is not a draft. The response carries warnings that never block: entry recorded later than the bookkeeping deadline for this kind of business (JV_LATE_ENTRY), no supporting document attached (JV_NO_SUPPORTING_DOC), not yet approved (JV_UNAPPROVED).",
   label: "บันทึกใบสำคัญด้วยมือ",
-  tool: { name: "account_post_journal", hint: "Debit must equal credit; get account ids from account_chart_of_accounts first. Proposed for confirmation." },
+  tool: { name: "account_post_journal", skill: "account_ledger", hint: "Debit must equal credit; get account ids from account_chart_of_accounts first. Proposed for confirmation." },
   input: journalCreateInput,
   test: "D2-G1.1",
   async handler({ actor, input }) {
@@ -274,7 +274,7 @@ const journalApprove = defineOp({
   summary:
     "Approve a manual journal entry: the caller is stored as the approver with the time. A review flag that was set by saving the entry as a draft is cleared. Entries the system posted from documents, reversed entries and entries already approved are refused with 409.",
   label: "อนุมัติใบสำคัญที่บันทึกด้วยมือ",
-  tool: { name: "account_approve_journal", hint: "Use when the owner says a manual journal entry has been checked; read it with account_list_journal first. Proposed for confirmation." },
+  tool: { name: "account_approve_journal", skill: "account_ledger", hint: "Use when the owner says a manual journal entry has been checked; read it with account_list_journal first. Proposed for confirmation." },
   input: z.object({}).strict(),
   test: "T4.1-API",
   async handler({ actor, params }) {
@@ -548,7 +548,7 @@ const periodsClose = defineOp({
   summary:
     "Close one accounting period. The pre-close checklist runs first: the suspense account must be clear and no entry in the period may still be flagged for review. Once closed nothing can be posted into it any more.",
   label: "ปิดงวดบัญชี",
-  tool: { name: "account_close_period", hint: "Closing a period blocks further postings into it. Proposed for confirmation." },
+  tool: { name: "account_close_period", skill: "account_close", hint: "Closing a period blocks further postings into it. Proposed for confirmation." },
   input: noBody,
   test: "D2-G4.4",
   async handler({ actor, params }) {
@@ -569,7 +569,7 @@ const periodsReopen = defineOp({
   summary:
     "Reopen a closed period so entries can be posted into it again. Every reopen is stamped in the period log with the reason, because auditors ask about periods that were opened after they were closed.",
   label: "เปิดงวดบัญชีใหม่",
-  tool: { name: "account_reopen_period", hint: "Irreversible in the audit trail: every reopen is stamped with its reason. Needs a double confirmation." },
+  tool: { name: "account_reopen_period", skill: "account_close", hint: "Irreversible in the audit trail: every reopen is stamped with its reason. Needs a double confirmation." },
   input: z.object({ reason: reasonField("Why the period has to be reopened.") }).strict(),
   test: "D2-G4.7",
   async handler({ actor, params, input }) {
@@ -594,7 +594,7 @@ const periodsVatFiled = defineOp({
   summary:
     "Record that the VAT return (form PP.30) of one month has been filed. Every line of the return (sales at the standard rate, zero rated and exempt sales, purchases, output and input VAT, credit brought forward, net payable or excess) is taken from the books and kept as the filed figures. The amounts in the request are optional: they are stored as declared and a warning is returned when they differ from the books. This is checklist item four when the period is closed.",
   label: "ทำเครื่องหมายยื่น ภ.พ.30",
-  tool: { name: "account_file_vat_return", hint: "Use after the owner has filed PP.30 for a month; read account_report kind vat-pp30 first. Proposed for confirmation." },
+  tool: { name: "account_file_vat_return", skill: "account_vat", hint: "Use after the owner has filed PP.30 for a month; read account_report kind vat-pp30 first. Proposed for confirmation." },
   input: z
     .object({
       salesVatSatang: z.number().int().min(0).optional().describe("Output VAT on the return as filed, in satang. Optional; the books are used when it is missing."),
@@ -636,7 +636,7 @@ const periodsVatAdditional = defineOp({
   summary:
     "File an additional VAT return (PP.30) for a month that is already marked as filed, after documents changed that month. The new figures come from the books; the difference against the latest filed figures is returned and kept with its own record. Refused when nothing changed.",
   label: "ยื่นแบบ ภ.พ.30 เพิ่มเติม",
-  tool: { name: "account_file_vat_additional", hint: "Use when account_report kind vat-pp30 shows amendmentNeeded for a filed month. Proposed for confirmation." },
+  tool: { name: "account_file_vat_additional", skill: "account_vat", hint: "Use when account_report kind vat-pp30 shows amendmentNeeded for a filed month. Proposed for confirmation." },
   input: z
     .object({
       excessChoice: excessChoiceField.optional(),
@@ -665,7 +665,7 @@ const periodsVatCreditCarry = defineOp({
   summary:
     "Set the VAT credit brought forward into one month by hand, for example to match what the accountant filed. Every change is kept as history with its reason. Send amountSatang null to go back to the amount the system works out from the previous month.",
   label: "แก้เครดิตภาษียกมา ภ.พ.30",
-  tool: { name: "account_set_vat_credit_carry", hint: "Only when the owner says the credit brought forward is wrong. Proposed for confirmation." },
+  tool: { name: "account_set_vat_credit_carry", skill: "account_vat", hint: "Only when the owner says the credit brought forward is wrong. Proposed for confirmation." },
   input: z
     .object({
       amountSatang: z.number().int().min(0).nullable().describe("Credit brought forward in satang, or null to use the system amount again."),
@@ -683,7 +683,7 @@ const periodsVatCreditCarry = defineOp({
 
 const periodsVatUnfiled = defineOp({
   id: "periods.vat-unfiled",
-  tool: { name: "account_unfile_vat", skill: "account_ledger", hint: "Use only when a VAT return was marked filed by mistake. Proposed for a two-step confirmation." }, // ACC T7.1 ◂
+  tool: { name: "account_unfile_vat", skill: "account_vat", hint: "Use only when a VAT return was marked filed by mistake. Proposed for a two-step confirmation." }, // ACC T7.1 ◂
   method: "DELETE",
   path: "/periods/{key}/vat-filed",
   kind: "danger",
@@ -788,7 +788,7 @@ const assetsSetTaxClass = defineOp({
   summary:
     "Set the tax class of a fixed asset. LAND stops depreciation from the next run (what was already posted stays). The other classes are compared with the tax depreciation ceilings and the passenger car cost cap; differences come back as warnings and never change the accounting depreciation. Disposed assets are refused with 409.",
   label: "ตั้งประเภททางภาษีของสินทรัพย์",
-  tool: { name: "account_set_asset_tax_class", hint: "Use when the owner says an asset is land, a building, a computer or a passenger car; read account_assets first. Proposed for confirmation." },
+  tool: { name: "account_set_asset_tax_class", skill: "account_ledger", hint: "Use when the owner says an asset is land, a building, a computer or a passenger car; read account_assets first. Proposed for confirmation." },
   input: z.object({ taxClass: z.enum(ASSET_TAX_CLASSES).describe("New tax class of the asset.") }).strict(),
   test: "T4.3-API",
   async handler({ actor, params, input }) {
@@ -814,7 +814,7 @@ const assetsDepreciationRun = defineOp({
   summary:
     "Run monthly depreciation for a period and post the journal entry for it. Safe to call again: an asset that already has the period posted comes back under skipped, so nothing is booked twice. Preview the same period first to see what it will do.",
   label: "รันค่าเสื่อมของงวด",
-  tool: { name: "account_run_depreciation", hint: "Posts the monthly depreciation entry for one period. Proposed for confirmation." },
+  tool: { name: "account_run_depreciation", skill: "account_ledger", hint: "Posts the monthly depreciation entry for one period. Proposed for confirmation." },
   input: z
     .object({
       period: z

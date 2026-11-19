@@ -1070,6 +1070,18 @@ console.log("\n── F13: ทะเบียน API (op ทุกตัวม�
       covDocOk ? "ตรง" : "ไม่ตรง — รัน: pnpm exec tsx scripts/gen-account-ai-coverage.mts --write",
     );
   }
+  // F13.18 — ACC T7.9 ▸ เพดานต้นทุนสกิลบัญชี: ไม่มีสกิล account/account_* เกิน 25 เครื่องมือ หรือ ~8k token สคีมา
+  //   (เดิมสกิล account 107 ตัว ≈ 51k token ต่อรอบโมเดล · ledger/wo-notes/T7.9-token-cost.md) — เกิน = แยกหมวดใหม่ ไม่ใช่ยัดเพิ่ม ◂
+  {
+    let budget: string[] = [];
+    try {
+      const { accountSkillBudgetProblems } = await import("@/lib/ai/skills");
+      budget = accountSkillBudgetProblems();
+    } catch (e) {
+      budget = [e instanceof Error ? e.message.slice(0, 300) : String(e)];
+    }
+    chk("F13.18", "สกิลบัญชีทุกตัวไม่เกินเพดาน (≤25 เครื่องมือ · ≤8k token สคีมา)", budget.length === 0, budget.length ? budget.slice(0, 5).join(" | ") : "ไม่เกิน");
+  }
 }
 
 // ─────────────────── F13 (ต่อ): ทะเบียน API บอร์ดงาน (K1.15 · D15) ───────────────────

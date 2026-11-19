@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
+import { emitProposalDone } from "@/lib/ui/ai-events"; // ACC T7.9 ◂
 import {
   confirmPlanAction,
   confirmProposalAction,
@@ -220,8 +221,10 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
       }
       setProposals((ps) => ps.filter((p) => p.id !== id));
       setArmedId((a) => (a === id ? null : a));
-      if (res.ok) setNotice(res.note);
-      else setError(res.note);
+      if (res.ok) {
+        setNotice(res.note);
+        emitProposalDone(1); // ACC T7.9 ▸ การ์ดบนหน้าโหลดใหม่เอง (ไม่ต้องรีโหลดหน้า) ◂
+      } else setError(res.note);
       setBusyId(null);
     });
   }
@@ -249,6 +252,7 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
       const done = new Set(res.items.filter((i) => i.ok).map((i) => i.id));
       setProposals((ps) => ps.filter((p) => !done.has(p.id)));
       setArmedId(null);
+      emitProposalDone(done.size); // ACC T7.9 ◂
       // ACC T7c ▸ ใบที่ไม่ได้ทำเพราะขึ้นกับใบที่ล้ม — บอกชื่อใบและเหตุผลในข้อความผล (ใบยังรอยืนยันบนการ์ด) ◂
       const dep = res.items.filter((i) => i.dependencySkipped).map((i) => i.note);
       if (res.ok) setNotice(res.note);

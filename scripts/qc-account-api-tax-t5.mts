@@ -49,7 +49,8 @@ console.log("\n── A0 เครื่องมือเลขา AI (ทะ�
   const kinds = (tools.find((x: Any) => x.name === "account_report")?.parameters?.properties?.kind?.enum ?? []) as string[];
   eq("A0.2", "account_report kind มี cash-book", kinds.includes("cash-book"), true);
   const inSkills = (n: string) => (SK.SKILLS ?? []).filter((s: Any) => (s.tools ?? []).includes(n)).map((s: Any) => s.id);
-  eq("A0.3", "ทุกเครื่องมือใหม่อยู่ในสกิล account สกิลเดียว", Object.keys(want).map(inSkills), Object.keys(want).map(() => ["account"]));
+  // ORACLE-EDIT (ACC T7.9 · 19 พ.ย.): สกิล account 107 เครื่องมือ ≈ 51k token ต่อรอบโมเดล ถูกแบ่งเป็นแกน account + หมวด account_* (ledger/wo-notes/T7.9-token-cost.md) ⇒ "สกิลเดียว" = สกิลเดียวในตระกูลบัญชี (account หรือ account_*) · ไม่ใช่ account เท่านั้น
+  eq("A0.3", "ทุกเครื่องมือใหม่อยู่ในสกิลเดียวของตระกูลบัญชี (account/account_*)", Object.keys(want).map((n) => { const h = inSkills(n); return h.length === 1 && /^account(_|$)/.test(h[0]!); }), Object.keys(want).map(() => true));
   // test id ของ op ใหม่ (ด่าน OA-5.2 อ่านจากไฟล์นี้) — ตรงกับทะเบียน
   const T5_TEST_IDS: Record<string, string> = { "reports.cash-book": "T5-API.2", "tax.vat-threshold": "T5-API.3", "reports.tax-add-back": "T5-API.5a", "chart.set-tax-add-back": "T5-API.5b", "tax.checks": "T5-API.6a", "documents.stamp-duty-ref": "T5-API.6b", "bad-debt.summary": "T5-API.7a", "bad-debt.write-off": "T5-API.7b", "bad-debt.allowance": "T5-API.7c" };
   const REG: Any = await import("@/lib/modules/account/api/registry" as string);

@@ -836,7 +836,8 @@ export type AgingRow = {
 export type AgingGrand = Omit<AgingRow, "contactId" | "contactName">;
 
 /** จำนวน "ใบ" ที่ยังค้าง (ไม่ใช่ยอดเงิน) ต่อคู่ค้า — WO 3.4 ใช้ทำป้าย KPI "1 ใบ · พ้นกำหนด" */
-export type AgingDocCount = { docs: number; overdueDocs: number };
+/** ACC T7.9 ▸ + ใบที่ "พักการตามหนี้" (นับรวมยอดตามเดิม — แสดง ไม่ตัดออก) ◂ */
+export type AgingDocCount = { docs: number; overdueDocs: number; heldDocs?: number; heldSatang?: number };
 
 export type AgingReport = {
   rows: AgingRow[];
@@ -896,6 +897,7 @@ export async function agingReport(
       paidTotal: true,
       dueDate: true,
       issueDate: true,
+      collectionHoldAt: true, // ACC T7.9 ◂
       contact: { select: { name: true } },
     },
   });
@@ -927,6 +929,10 @@ export async function agingReport(
     const cnt = docCounts.get(key) ?? { docs: 0, overdueDocs: 0 };
     cnt.docs += 1;
     if (daysOverdue > 0) cnt.overdueDocs += 1;
+    if (d.collectionHoldAt) {
+      cnt.heldDocs = (cnt.heldDocs ?? 0) + 1;
+      cnt.heldSatang = (cnt.heldSatang ?? 0) + outstanding;
+    }
     docCounts.set(key, cnt);
     let entry = byContact.get(key);
     if (!entry) {

@@ -32,7 +32,7 @@ const auditChanges = defineOp({
   summary:
     "Accounting change report of this book, newest first: who did what and when (documents issued, edited, voided; payments voided; journal reversals with amounts; filing marks; legal warnings acknowledged; sign-ins of the shop's members) with the cancel reason. Default range is the last 90 days.",
   label: "รายงานการแก้ไขของบัญชี",
-  tool: { name: "account_audit_changes", hint: "Use for 'who cancelled / changed / reversed what and why' questions and for the sign-in log of the shop's staff." },
+  tool: { name: "account_audit_changes", skill: "account_close", hint: "Use for 'who cancelled / changed / reversed what and why' questions and for the sign-in log of the shop's staff." },
   input: z
     .object({
       from: ymdField("from").optional(),
@@ -89,7 +89,7 @@ const booksRetention = defineOp({
   summary:
     "Record-keeping duty before the shop deletes its data or cancels the service: how long this shop must keep its books and supporting documents (legal value table, shop-overridable), the last journal date and the keep-until date of every book, when the books were last downloaded, and the size of a download of this book (printable journal and ledger, CSV files, attachments). Download the ZIP from the web page /app/sys/{book}/account/export/books.",
   label: "หน้าที่เก็บบัญชีและเอกสาร",
-  tool: { name: "account_books_retention", hint: "Use when the owner asks about deleting the shop, cancelling the service, or how long the accounting records must be kept." },
+  tool: { name: "account_books_retention", skill: "account_tax", hint: "Use when the owner asks about deleting the shop, cancelling the service, or how long the accounting records must be kept." },
   input: z.object({}).strict(),
   test: "T45-R1",
   async handler({ actor }) {
@@ -120,7 +120,7 @@ const complianceGet = defineOp({
   summary:
     "Legal values that are not tax rates, with source, confidence tag and check date: minimum years to keep books and documents, the suggested keeping period, the dorm security deposit limits (times the monthly rent, contract years). Also how POS tips are booked (LIABILITY, REVENUE_VAT or STAFF_DIRECT) with its warning.",
   label: "ค่ากฎหมายอื่น + วิธีลงทิป",
-  tool: { name: "account_compliance_values", hint: "Use for record keeping periods, the dorm deposit limits (6 times rent / 3 years) and how POS tips are booked." },
+  tool: { name: "account_compliance_values", skill: "account_tax", hint: "Use for record keeping periods, the dorm deposit limits (6 times rent / 3 years) and how POS tips are booked." },
   input: z.object({}).strict(),
   test: "T45-R2",
   async handler({ actor }) {
@@ -152,7 +152,7 @@ const complianceUpdate = defineOp({
   summary:
     "Replace the shop's own rows of the other legal values (keeping period, dorm deposit limits) and/or choose how POS tips are booked: LIABILITY = held for staff (no VAT, default), REVENUE_VAT = shop revenue with output VAT, STAFF_DIRECT = cash tips go straight to staff (not booked). Values that differ from an official default are accepted and returned with a warning.",
   label: "แก้ค่ากฎหมายอื่น/วิธีลงทิป",
-  tool: { name: "account_update_compliance_values", hint: "Use when the owner wants to change the record keeping period, the dorm deposit limits or how POS tips are booked. Read account_compliance_values first. Proposed for confirmation." },
+  tool: { name: "account_update_compliance_values", skill: "account_tax", hint: "Use when the owner wants to change the record keeping period, the dorm deposit limits or how POS tips are booked. Read account_compliance_values first. Proposed for confirmation." },
   input: z
     .object({
       rows: z.array(complianceRow).max(50).optional().describe("Replaces ALL shop rows. [] = use the system defaults."),
@@ -204,7 +204,7 @@ const posUnposted = defineOp({
   action: "account.report.view",
   summary: "Paid bills of the point of sale systems linked to this book that have no sales journal entry yet (default: last 31 days), with age in days. Abbreviated tax invoices must reach the sales tax report as a daily total within 3 working days.",
   label: "บิลขายหน้าร้านที่ยังไม่ลงบัญชี",
-  tool: { name: "account_pos_unposted", hint: "Use to find point of sale bills that are missing from the books." },
+  tool: { name: "account_pos_unposted", skill: "account_daily", hint: "Use to find point of sale bills that are missing from the books." },
   input: rangeInput,
   test: "T47-R1",
   async handler({ actor, input }) {
@@ -221,7 +221,7 @@ const posRecon = defineOp({
   action: "account.report.view",
   summary: "Daily reconciliation of point of sale takings against the ledger: per Thai calendar day the money received by POS (bill totals + tips), the debit total of the posted sales entries, bills not posted and the difference. Also legal warnings for cash register approval, tips, unposted bills and cash over/short.",
   label: "กระทบยอดขายหน้าร้านรายวัน",
-  tool: { name: "account_pos_daily_recon", hint: "Use to check whether POS sales of each day match the books." },
+  tool: { name: "account_pos_daily_recon", skill: "account_daily", hint: "Use to check whether POS sales of each day match the books." },
   input: rangeInput,
   test: "T47-R2",
   async handler({ actor, input }) {
@@ -240,7 +240,7 @@ const posVariances = defineOp({
   action: "account.report.view",
   summary: "Closed POS shifts (and manager recounts of force-closed shifts) whose counted cash differs from expected, with who counted, the note and whether the over/short is already posted to the ledger.",
   label: "เงินขาด/เกินปิดกะ",
-  tool: { name: "account_pos_shift_variances", hint: "Use for cash over/short of POS shifts and whether it is in the books." },
+  tool: { name: "account_pos_shift_variances", skill: "account_daily", hint: "Use for cash over/short of POS shifts and whether it is in the books." },
   input: rangeInput,
   test: "T47-R3",
   async handler({ actor, input }) {
@@ -257,7 +257,7 @@ const posVariancesPost = defineOp({
   action: "account.journal.adjust",
   summary: "Post the cash over/short of closed POS shifts that are not in the ledger yet: over = Dr cash / Cr cash over (other income), short = Dr cash short (expense) / Cr cash. One journal entry per shift, never netted across shifts. Shifts in a closed period fail one by one.",
   label: "ลงบัญชีเงินขาด/เกินปิดกะ",
-  tool: { name: "account_post_shift_variances", hint: "Use when the owner asks to book the cash over/short of POS shifts. Proposed for confirmation." },
+  tool: { name: "account_post_shift_variances", skill: "account_daily", hint: "Use when the owner asks to book the cash over/short of POS shifts. Proposed for confirmation." },
   input: rangeInput.extend({ refIds: z.array(z.string().min(1).max(60)).max(500).optional().describe("Only these shift/recount ids (from GET /pos/shift-variances refId). Default: all unposted in the range.") }).strict(),
   test: "T47-R4",
   async handler({ actor, input }) {
@@ -275,7 +275,7 @@ const stockReasons = defineOp({
   action: "account.doc.view",
   summary: "Goods issue reasons (business use, sample, giveaway, staff meal, owner personal use, waste, shortage, ...) with the default debit account and the accounting/VAT consequence of each as legal warnings (for example owner personal use is a deemed sale at market price).",
   label: "สาเหตุการเบิกสินค้า",
-  tool: { name: "account_stock_issue_reasons", hint: "Use before taking goods out of stock to pick the right reason and tell the owner the VAT consequence." },
+  tool: { name: "account_stock_issue_reasons", skill: "account_stock", hint: "Use before taking goods out of stock to pick the right reason and tell the owner the VAT consequence." },
   input: z.object({}).strict(),
   test: "T48-R1",
   async handler() {
@@ -291,7 +291,7 @@ const dormDeposits = defineOp({
   action: "account.report.view",
   summary: "Security deposits of the dorm leases linked to this book checked against the limits under which a residential deposit is not income of the landlord (deposit at most N times the monthly rent and contract at most M years; values come from the legal table).",
   label: "ตรวจเงินประกันหอพัก",
-  tool: { name: "account_dorm_deposit_check", hint: "Use to find dorm security deposits above 6 times the rent or contracts longer than 3 years." },
+  tool: { name: "account_dorm_deposit_check", skill: "account_tax", hint: "Use to find dorm security deposits above 6 times the rent or contracts longer than 3 years." },
   input: z.object({ asOf: ymdField("asOf").optional() }).strict(),
   test: "T48-R2",
   async handler({ actor, input }) {
@@ -307,7 +307,7 @@ const pointsOutstanding = defineOp({
   action: "account.report.view",
   summary: "Loyalty points still outstanding at the end of a day (the period end), per point system, with their value at the redemption rate, for the accountant's choice between booking a liability or recognising a discount when used.",
   label: "แต้มคงค้าง ณ วันสิ้นงวด",
-  tool: { name: "account_points_outstanding", hint: "Use for 'how many loyalty points / how much baht is outstanding at month or year end'." },
+  tool: { name: "account_points_outstanding", skill: "account_tax", hint: "Use for 'how many loyalty points / how much baht is outstanding at month or year end'." },
   input: z.object({ asOf: ymdField("asOf").optional().describe("Period end day. Default: today.") }).strict(),
   test: "T48-R3",
   async handler({ actor, input }) {

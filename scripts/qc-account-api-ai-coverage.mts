@@ -24,7 +24,8 @@ const E = JSON.parse(readFileSync(accEnv.QC.expectedPath, "utf8")) as Any;
 const parse = (s: string): Any => { try { return JSON.parse(s); } catch { return { _raw: s }; } };
 const qcOwner = (t: string) => ({ kind: "member" as const, tenantId: t, userId: "qc-owner", membership: { role: "OWNER" as const, unitAccess: ["*"], permissions: {} } });
 /** เพดานเครื่องมือต่อสกิลย่อยของบัญชี (สกิลหลัก `account` คงชุดเดิมของ T0–T5) — บันทึกใน ledger/wo-notes/T7.md */
-const AREA_SKILL_MAX = 40;
+// ORACLE-EDIT (ACC T7.9 · 19 พ.ย.): เพดาน 40 → 25 เครื่องมือต่อสกิล (+ ≤8k token สคีมา) — คำขอบัญชีหนึ่งครั้งเคยกิน ~125k token เพราะสกิล account 107 ตัว (ledger/wo-notes/T7.9-token-cost.md)
+const AREA_SKILL_MAX = 25;
 
 let tid = "";
 try {
@@ -73,11 +74,26 @@ try {
   chk("C3.2", "สกิลที่ถือ = สกิลที่ op ประกาศ (tool.skill · ไม่ระบุ = account)", wrongHome.length === 0, "0", wrongHome.map((o) => o.tool.name).join(","));
   const area = (skills.SKILLS as Any[]).filter((s) => s.id.startsWith("account_"));
   // ORACLE-EDIT T7c: +สกิลย่อย account_daily (งานประจำวันของเลขา T7.5 · 4 เครื่องมือ) ⇒ 5 สกิลย่อย
-  chk("C3.3", `สกิลย่อยของบัญชีมีครบ 5 และไม่เกิน ${AREA_SKILL_MAX} เครื่องมือต่อสกิล · summary อังกฤษ · systems [ACCOUNT]`, area.length === 5 && area.every((s) => s.tools.length > 0 && s.tools.length <= AREA_SKILL_MAX && /^[\x00-\x7F]+$/.test(s.summary) && JSON.stringify(s.systems) === JSON.stringify(["ACCOUNT"])), "5 สกิล ≤40", area.map((s) => `${s.id}:${s.tools.length}`).join(","));
+  // ORACLE-EDIT (ACC T7.9 · 19 พ.ย.): สกิล account เดิม 107 ตัวแบ่งเป็นหมวด ⇒ หมวดย่อย 13 (เดิม 5) ≤25 เครื่องมือ · ทุกหมวดพาแกน account มาเอง (alsoLoads) — ledger/wo-notes/T7.9-token-cost.md
+  const AREA_IDS = ["account_documents", "account_records", "account_stock", "account_payments", "account_money", "account_reconcile", "account_vat", "account_wht", "account_ledger", "account_close", "account_tax", "account_settings", "account_daily"];
+  chk("C3.3", `สกิลย่อยของบัญชีมีครบ ${AREA_IDS.length} และไม่เกิน ${AREA_SKILL_MAX} เครื่องมือต่อสกิล · summary อังกฤษ · systems [ACCOUNT] · alsoLoads [account]`, area.length === AREA_IDS.length && AREA_IDS.every((id) => area.some((s) => s.id === id)) && area.every((s) => s.tools.length > 0 && s.tools.length <= AREA_SKILL_MAX && /^[\x00-\x7F]+$/.test(s.summary) && JSON.stringify(s.systems) === JSON.stringify(["ACCOUNT"]) && JSON.stringify(s.alsoLoads) === JSON.stringify(["account"])), `${AREA_IDS.length} สกิล ≤${AREA_SKILL_MAX}`, area.map((s) => `${s.id}:${s.tools.length}`).join(","));
   let regOk = true;
   try { skills.assertSkillRegistryComplete(); } catch { regOk = false; }
   chk("C3.4", "assertSkillRegistryComplete ผ่าน (F10.1)", regOk, "ผ่าน", "โยน");
   chk("C3.5", "ร้านที่ไม่มีบัญชีไม่เห็นสกิลย่อยบัญชี · ร้านมีบัญชีเห็นครบ", !(skills.skillsForTenant(["POS"]) as Any[]).some((s) => s.id.startsWith("account_")) && area.every((a) => (skills.skillsForTenant(["ACCOUNT"]) as Any[]).some((s) => s.id === a.id)), "กรองตามระบบ", "?");
+  // ACC T7.9 ▸ เพดานต้นทุน (กันไหลกลับ) + การเลือกหมวด
+  const budget = skills.accountSkillBudgetProblems() as string[];
+  const core = (skills.SKILLS as Any[]).find((s) => s.id === "account");
+  chk("C3.6", `ไม่มีสกิลบัญชีเกินเพดาน (${skills.ACCOUNT_SKILL_BUDGET.maxTools} เครื่องมือ · ${skills.ACCOUNT_SKILL_BUDGET.maxSchemaTokens} token สคีมา · หมวด+แกน ≤ 1.5 เท่า) · แกน ≤ 15 เครื่องมือ`, budget.length === 0 && core.tools.length <= 15, "0", `${budget.join(" | ")} core=${core.tools.length}`);
+  const reg3 = new Map((tools.toolRegistry() as Any[]).map((t) => [t.def.name, t.def]));
+  const withAck = tooled.filter((o) => (reg3.get(o.tool.name)?.parameters?.properties ?? {}).acknowledge !== undefined).map((o) => o.tool.name);
+  chk("C3.7", "สคีมาที่ยื่นโมเดลไม่มีช่อง acknowledge (รั้ว T7.6 ตัดทิ้งเสมอ — คนรับทราบบนการ์ด) · ไม่มี anyOf[X,null]", withAck.length === 0 && !tooled.some((o) => /"anyOf":\[\{"type":"(string|integer|number|boolean)"[^{}]*\},\{"type":"null"\}\]/.test(JSON.stringify(reg3.get(o.tool.name)?.parameters ?? {}))), "0", withAck.slice(0, 5).join(","));
+  const exp = skills.expandSkillIds(["account_vat"]) as string[];
+  chk("C3.8", "โหลดหมวด = แกนติดมาด้วย (expandSkillIds account_vat → account + account_vat)", JSON.stringify(exp) === JSON.stringify(["account", "account_vat"]), "[account,account_vat]", JSON.stringify(exp));
+  const pg = (path: string) => (skills.accountSkillsForPage({ system: "ACCOUNT", path }) as string[]).join("+");
+  chk("C3.9", "หน้าบัญชีที่เปิดอยู่ → หมวดที่โหลดให้ (ภาษี→vat · หัก ณ ที่จ่าย→wht · เอกสาร→documents · กล่องขาเข้า→daily · รายงาน→แกน · ระบบอื่น→ไม่โหลด)",
+    pg("/app/sys/s1/account/tax") === "account+account_vat" && pg("/app/sys/s1/account/wht") === "account+account_wht" && pg("/app/sys/s1/account/documents") === "account+account_documents" && pg("/app/sys/s1/account/documents/inbox") === "account+account_daily" && pg("/app/sys/s1/account/reports") === "account" && pg("/app/sys/s1/account/expense/d1") === "account+account_documents" && (skills.accountSkillsForPage({ system: "CRM", path: "/app/sys/s1/crm" }) as string[]).length === 0,
+    "ตรง", [pg("/app/sys/s1/account/tax"), pg("/app/sys/s1/account/reports"), pg("/app/sys/s1/account/documents/inbox")].join(" "));
 
   // ═══ C4 ═══
   const onDisk = readFileSync(gen.COVERAGE_DOC, "utf8");

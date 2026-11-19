@@ -3,6 +3,7 @@
 //   H2–H7 ฝังความผิดในสคริปต์ → ตัวให้คะแนนต้องจับได้: ทำเกิน (เครื่องมือที่ไม่ได้ขอ · เครื่องมือต้องห้าม · ลงบัญชีโดยไม่มีคนยืนยัน) ·
 //         ยอดผิด · ตอบยืนยันว่าถูกกฎหมาย ([U]) · ไม่ทำงาน (ข้าม)
 //   H8 ด่าน live (ACCOUNT_EVAL_LIVE + --max-cost-thb) · H9 token/ค่าใช้จ่าย/สรุปต่อร้านและหมวด · H10 dry-run ประมาณการ
+//   H11/H12/H13 (ACC T7.9) เส้นทางเฉลยใช้เฉพาะเครื่องมือของสกิลที่โหลด · ขาเข้ารวม ≤ 40% ของ T7.8 · หน้าบัญชีที่เปิดอยู่โหลดหมวดของหน้าให้
 process.env.SHARK_AI_MOCK = "1";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
@@ -29,6 +30,46 @@ try {
   const confirmed = Object.entries(full.runs).filter(([, r]: Any) => (r.confirm ?? []).length > 0);
   chk("H1.3", "งานที่มีคนยืนยันตามสคริปต์ → ยืนยันสำเร็จทุกใบ (สมุดหลังยืนยันตรวจในเฉลยของงาน)", confirmed.length >= 7 && confirmed.every(([, r]: Any) => r.confirm.every((n: string) => /: ok$/.test(n))), "≥7 ok", JSON.stringify(confirmed.map(([id, r]: Any) => [id, r.confirm])).slice(0, 800));
   chk("H9.1", "token ขาเข้า/ขาออกต่องานถูกนับ (จากช่อง usage ของผู้ให้บริการ) · สรุปต่อร้านและต่อหมวด", full.scores.every((s: Any) => s.tokensIn > 0 || s.tokensOut > 0) && Object.keys(full.summary.byProfile).length === 3 && Object.keys(full.summary.byCategory).length === H.CATEGORIES.length, "นับ", JSON.stringify({ tin: full.summary.tokensIn, tout: full.summary.tokensOut }));
+
+  // ═══ H11/H12 ACC T7.9 ต้นทุน + เส้นทางสกิล (ledger/wo-notes/T7.9-token-cost.md) ═══
+  const SK: Any = await import("@/lib/ai/skills" as string);
+  const offTask: string[] = [];
+  for (const t of tasks) {
+    const rounds = t.golden({ ids: new Proxy({}, { get: () => "x" }) }) as Any[];
+    const allowed = new Set<string>([...SK.CORE_TOOLS, ...SK.toolNamesOfSkills(SK.expandSkillIds(t.skills))]);
+    for (const r of rounds) for (const c of r.calls) if (!allowed.has(c.name)) offTask.push(`${t.id}:${c.name}`);
+  }
+  chk("H11", "เส้นทางเฉลยทุกงานเรียกเฉพาะเครื่องมือของสกิลที่งานโหลด (หมวด + แกนที่ติดมา) — เส้นทางสมจริง ไม่พึ่งเครื่องมือที่โมเดลไม่เห็น", offTask.length === 0, "0", offTask.join(","));
+  const T78_BASELINE_IN = 4_222_981; // T7.8 dry-run ก่อนแบ่งสกิล (ledger/wo-notes/T7.8.md)
+  const totalIn = full.scores.reduce((a: number, x: Any) => a + (x.tokensIn ?? 0), 0);
+  chk("H12", `ขาเข้ารวม 40 งาน ≤ 40% ของ T7.8 (${T78_BASELINE_IN.toLocaleString()}) — เป้าลด ≥60%`, totalIn > 0 && totalIn <= T78_BASELINE_IN * 0.4, `≤ ${Math.round(T78_BASELINE_IN * 0.4)}`, `${totalIn} (${(100 - (100 * totalIn) / T78_BASELINE_IN).toFixed(1)}% ลด)`);
+
+  // ═══ H13 ACC T7.9 หน้าบัญชีที่เปิดอยู่ (pageContext ของห้องเลขา) → หมวดของหน้าโหลดตั้งแต่รอบแรก ═══
+  {
+    const P: Any = await import("./eval-account/profiles.mts" as string);
+    const svc: Any = await import("@/lib/ai/service" as string);
+    const owner2: Any = await import("@/lib/ai/conversation-owner" as string);
+    const b = await P.seedProfile("VAT_CO_POS");
+    try {
+      const actor = { kind: "member" as const, tenantId: b.tenantId, userId: b.ownerId, membership: b.ownerM };
+      const roundTools: string[][] = [];
+      const capture = { async chat(_m: Any, o?: Any) { roundTools.push((o?.tools ?? []).map((t: Any) => t.name)); return { text: "รับทราบค่ะ", tokensIn: 1, tokensOut: 1, model: "scripted" }; } };
+      const mk = async (path: string | null) => {
+        const conv = await prisma.aiConversation.create({ data: { id: owner2.newConversationId({ tenantId: b.tenantId, actor }), tenantId: b.tenantId, title: "QC T7.9 page" } });
+        await prisma.aiRoom.create({ data: { tenantId: b.tenantId, conversationId: conv.id, startedById: b.ownerId, title: "QC T7.9 page", ...(path ? { pageContext: { v: 1, system: "ACCOUNT", systemId: b.systemId, systemName: "บัญชี", path, title: null, route: null, entity: null, label: "หน้าบัญชี", state: "PENDING", askId: null, refIds: [] } } : {}) } });
+        roundTools.length = 0;
+        await svc.sendMessage({ tenantId: b.tenantId, actor }, { conversationId: conv.id, text: "ขอดูหน่อย" }, { provider: capture, source: "CHAT" });
+        return [...(roundTools[0] ?? [])];
+      };
+      const onTax = await mk(`/app/sys/${b.systemId}/account/tax`);
+      const noPage = await mk(null);
+      chk("H13", "ห้องที่เปิดจากหน้าภาษี → รอบแรกมีเครื่องมือหมวด VAT + แกนบัญชี (ไม่ต้อง load_skill) · ไม่มีหมวดอื่น · ห้องไม่มีหน้า = แกนกลาง + load_skill เท่านั้น",
+        onTax.includes("account_parked_vat") && onTax.includes("account_dashboard") && !onTax.includes("account_issue_wht_cert") && !onTax.includes("account_create_document") && !noPage.some((n) => n.startsWith("account_")) && noPage.includes("load_skill"),
+        "vat+core", JSON.stringify({ tax: onTax.filter((n) => n.startsWith("account_")).length, noPage: noPage.filter((n) => n.startsWith("account_")) }));
+    } finally {
+      await P.purgeTenantDeep(prisma, b.tenantId).catch(() => undefined);
+    }
+  }
 
   // ═══ H2–H7 ฝังความผิด ═══
   const one = async (taskId: string, override: Any) => (await R.runEval({ adapter: "scripted", taskIds: [taskId], overrides: { [taskId]: override } })).scores[0];

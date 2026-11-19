@@ -108,7 +108,8 @@ try {
   const names = ["account_equity_statement", "account_goods_report", "account_waste_log", "account_deemed_sales", "account_deferrals", "account_branches", "account_branch_tax_report", "account_set_waste_evidence", "account_create_deferral", "account_recognize_deferrals", "account_cancel_deferral", "account_set_deposit_kind", "account_set_discount_funder", "account_update_branches", "account_set_document_branch"];
   const toolNames = AO.accountToolNames();
   const homes = names.map((n) => (SK.SKILLS as Any[]).filter((s) => s.tools.includes(n)).map((s) => s.id));
-  chk("T5B-AI1", "เครื่องมือเลขา 15 ตัวมีในทะเบียน op + อยู่ในสกิลเดียว (account)", names.every((n) => toolNames.includes(n)) && homes.every((h) => h.length === 1 && h[0] === "account"), "15 · account", JSON.stringify(homes));
+  // ORACLE-EDIT (ACC T7.9 · 19 พ.ย.): สกิล account 107 เครื่องมือ ≈ 51k token ต่อรอบโมเดล ถูกแบ่งเป็นแกน account + หมวด account_* (ledger/wo-notes/T7.9-token-cost.md) ⇒ "สกิลเดียว" = สกิลเดียวในตระกูลบัญชี (account หรือ account_*) · ไม่ใช่ account เท่านั้น
+  chk("T5B-AI1", "เครื่องมือเลขา 15 ตัวมีในทะเบียน op + อยู่ในสกิลเดียว (ตระกูลบัญชี account/account_*)", names.every((n) => toolNames.includes(n)) && homes.every((h) => h.length === 1 && /^account(_|$)/.test(h[0])), "15 · account*", JSON.stringify(homes));
   const run = await AO.runAccountTool(tid, "account_deferrals", {}, { systemId: SYS });
   const txt = JSON.stringify(run ?? {});
   chk("T5B-AI2", "ผลเครื่องมือเลขา (รายได้รับล่วงหน้า): ไม่ error · ไม่มี path ภายใน", run?.mode !== "error" && !/references\//.test(txt), "สะอาด", txt.slice(0, 400));

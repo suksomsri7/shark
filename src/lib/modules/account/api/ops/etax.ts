@@ -43,7 +43,7 @@ const attemptView = (a: EtaxAttemptView) => ({
 
 const etaxSettingsGet = defineOp({
   id: "etax.settings",
-  tool: { name: "account_etax_settings", skill: "account_ledger", hint: "Use to see the e-Tax invoice by e-mail settings of this book." }, // ACC T7.1 ◂
+  tool: { name: "account_etax_settings", skill: "account_vat", hint: "Use to see the e-Tax invoice by e-mail settings of this book." }, // ACC T7.1 ◂
   method: "GET",
   path: "/etax/settings",
   kind: "read",
@@ -92,7 +92,7 @@ const etaxSettingsUpdate = defineOp({
       eligibility: z.enum(ETAX_TS_ELIGIBILITY).optional(),
     })
     .strict(),
-  tool: { name: "account_update_etax_settings", hint: "Use when the owner sets up e-Tax by Time Stamp (sender address, on/off, declaration). Proposed for confirmation." },
+  tool: { name: "account_update_etax_settings", skill: "account_vat", hint: "Use when the owner sets up e-Tax by Time Stamp (sender address, on/off, declaration). Proposed for confirmation." },
   test: "T5.4-API.2",
   async handler({ actor, input }) {
     const r = await saveEtaxTsSettings({ ...actor.membership, userId: actorRefId(actor) }, ctxOf(actor), input);
@@ -110,7 +110,7 @@ const etaxDocument = defineOp({
   summary:
     "e-Tax by Time Stamp state of one document: whether its type is covered (tax invoice, debit note, credit note; receipts are not), state (NOT_SENT, QUEUED, SENT = awaiting the time-stamped copy, STAMPED = the shop recorded the stamped file, FAILED), the e-mail subject the system would use, buyer e-mail and tax id, informative warnings (no buyer e-mail, no buyer tax id, cancelled after sending) and every attempt with addresses, attachment name, size and SHA-256.",
   label: "สถานะ e-Tax ของเอกสาร",
-  tool: { name: "account_etax_status", hint: "Use to check whether a tax invoice, debit note or credit note was sent by e-Tax Time Stamp, whether the stamped copy came back, and why it cannot be sent." },
+  tool: { name: "account_etax_status", skill: "account_vat", hint: "Use to check whether a tax invoice, debit note or credit note was sent by e-Tax Time Stamp, whether the stamped copy came back, and why it cannot be sent." },
   test: "T5.4-API.3",
   async handler({ actor, params }) {
     const st = await etaxDocState(ctxOf(actor), params.id ?? "");
@@ -154,7 +154,7 @@ const etaxSend = defineOp({
       acknowledge: ackField,
     })
     .strict(),
-  tool: { name: "account_etax_send", hint: "Use when the owner asks to send a tax invoice, debit note or credit note through the Revenue Department time-stamp e-mail system. Show the warnings first; proposed for confirmation." },
+  tool: { name: "account_etax_send", skill: "account_vat", hint: "Use when the owner asks to send a tax invoice, debit note or credit note through the Revenue Department time-stamp e-mail system. Show the warnings first; proposed for confirmation." },
   test: "T5.4-API.4",
   async handler({ actor, params, input }) {
     const r = await sendEtaxTs(ctxOf(actor), {
@@ -192,7 +192,7 @@ const etaxStamped = defineOp({
       submissionId: z.string().max(40).optional(),
     })
     .strict(),
-  tool: { name: "account_etax_record_stamped", hint: "Use when the owner forwards the time-stamped PDF returned by the system. Proposed for confirmation." },
+  tool: { name: "account_etax_record_stamped", skill: "account_vat", hint: "Use when the owner forwards the time-stamped PDF returned by the system. Proposed for confirmation." },
   test: "T5.4-API.5",
   async handler({ actor, params, input }) {
     const bytes = new Uint8Array(Buffer.from(input.contentBase64, "base64"));

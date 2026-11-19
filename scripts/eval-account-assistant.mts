@@ -109,7 +109,8 @@ export async function runEval(opts: { adapter: "scripted" | "mock" | "live"; pro
   return { tasks, scores, runs, summary: H.summarize(scores), spentThb: thb(spentMicro), stopped };
 }
 
-/** --dry-run: เดินเส้นทางเฉลยด้วยผู้ให้บริการสคริปต์ แล้ววัดขนาด prompt จริงที่ sendMessage ส่ง (ทุกรอบ) → token ขาเข้า/ออกโดยประมาณ × ราคาของแอป */
+/** --dry-run: เดินเส้นทางเฉลยด้วยผู้ให้บริการสคริปต์ แล้ววัดขนาด prompt จริงที่ sendMessage ส่ง (ทุกรอบ) → token ขาเข้า/ออกโดยประมาณ × ราคาของแอป
+ *  ACC T7.9 ▸ + ราคาแบบมีแคช (prefix เครื่องมือ+system เดิม = อ่านแคช ×0.1 · เปลี่ยน = เขียนแคช ×1.25 · pricing.ts) · สรุปต่อหมวด ◂ */
 export async function dryRunEstimate(opts: { profiles?: string[]; taskIds?: string[] }) {
   const pv: Any = await import("@/lib/ai/provider" as string);
   const pricing: Any = await import("@/lib/ai/pricing" as string);
@@ -117,11 +118,27 @@ export async function dryRunEstimate(opts: { profiles?: string[]; taskIds?: stri
   const rows = res.tasks.map((t: Any) => {
     const s = res.scores.find((x: Any) => x.taskId === t.id);
     const model = process.env.SHARK_AI_MODEL?.trim() || pv.pickModel(t.promptTh, false);
-    const micro = pricing.costMicroUsd(model, s?.tokensIn ?? 0, s?.tokensOut ?? 0);
-    return { id: t.id, profile: t.profile, category: t.category, model, tokensIn: s?.tokensIn ?? 0, tokensOut: s?.tokensOut ?? 0, micro };
+    const tin = s?.tokensIn ?? 0;
+    const tout = s?.tokensOut ?? 0;
+    const cr = s?.cacheRead ?? 0;
+    const cw = s?.cacheWrite ?? 0;
+    const micro = pricing.costMicroUsd(model, tin, tout);
+    const microCached = pricing.costMicroUsd(model, Math.max(0, tin - cr - cw), tout, { read: cr, write: cw });
+    return { id: t.id, profile: t.profile, category: t.category, model, tokensIn: tin, tokensOut: tout, cacheRead: cr, cacheWrite: cw, micro, microCached };
   });
-  const tot = rows.reduce((a: { tin: number; tout: number; micro: number }, r: Any) => ({ tin: a.tin + r.tokensIn, tout: a.tout + r.tokensOut, micro: a.micro + r.micro }), { tin: 0, tout: 0, micro: 0 });
-  return { rows, tot, scriptedSummary: res.summary };
+  const tot = rows.reduce(
+    (a: { tin: number; tout: number; micro: number; microCached: number }, r: Any) => ({ tin: a.tin + r.tokensIn, tout: a.tout + r.tokensOut, micro: a.micro + r.micro, microCached: a.microCached + r.microCached }),
+    { tin: 0, tout: 0, micro: 0, microCached: 0 },
+  );
+  const byCategory: Record<string, { tasks: number; tokensIn: number; micro: number; microCached: number }> = {};
+  for (const r of rows) {
+    const c = (byCategory[r.category] ??= { tasks: 0, tokensIn: 0, micro: 0, microCached: 0 });
+    c.tasks += 1;
+    c.tokensIn += r.tokensIn;
+    c.micro += r.micro;
+    c.microCached += r.microCached;
+  }
+  return { rows, tot, byCategory, scriptedSummary: res.summary };
 }
 
 const isMain = process.argv[1]?.endsWith("eval-account-assistant.mts");
@@ -135,7 +152,11 @@ if (isMain) {
       console.log("\n===== T7.8 dry-run (ไม่เรียกโมเดล) — ประมาณการรันจริงหนึ่งรอบตามเส้นทางเฉลย =====");
       for (const r of d.rows) console.log(`  ${r.id.padEnd(18)} ${r.category.padEnd(13)} ${r.model.padEnd(28)} in ${String(r.tokensIn).padStart(7)} out ${String(r.tokensOut).padStart(5)} ≈ ${thb(r.micro).toFixed(2)} บาท`);
       console.log(`  รวม ${d.rows.length} งาน · ขาเข้า ${d.tot.tin.toLocaleString()} · ขาออก ${d.tot.tout.toLocaleString()} token · ≈ $${(d.tot.micro / 1e6).toFixed(2)} ≈ ${thb(d.tot.micro).toFixed(2)} บาท (ไม่มีแคช · เรท ${THB_PER_USD} บาท/USD · ราคาจาก src/lib/ai/pricing.ts)`);
-      console.log(`DRYRUN_JSON ${JSON.stringify({ tasks: d.rows.length, tokensIn: d.tot.tin, tokensOut: d.tot.tout, usd: d.tot.micro / 1e6, thb: thb(d.tot.micro), thbPerUsd: THB_PER_USD, scripted: d.scriptedSummary })}`);
+      console.log(`  ราคาแบบมีแคช (prefix เครื่องมือ+system ของแอป): ≈ $${(d.tot.microCached / 1e6).toFixed(2)} ≈ ${thb(d.tot.microCached).toFixed(2)} บาท`);
+      for (const [k, c] of Object.entries(d.byCategory)) console.log(`  ${k.padEnd(14)} ${String(c.tasks).padStart(2)} งาน · ขาเข้าเฉลี่ย ${Math.round(c.tokensIn / c.tasks).toLocaleString().padStart(7)} token/งาน · ≈ ${(thb(c.micro) / c.tasks).toFixed(2)} บาท/งาน (แคช ${(thb(c.microCached) / c.tasks).toFixed(2)})`);
+      const out = arg("json");
+      if (out) writeFileSync(out, JSON.stringify(d, null, 2));
+      console.log(`DRYRUN_JSON ${JSON.stringify({ tasks: d.rows.length, tokensIn: d.tot.tin, tokensOut: d.tot.tout, usd: d.tot.micro / 1e6, thb: thb(d.tot.micro), usdCached: d.tot.microCached / 1e6, thbCached: thb(d.tot.microCached), thbPerUsd: THB_PER_USD, scripted: d.scriptedSummary })}`);
     } else {
       const res = await runEval({ adapter, profiles, taskIds, maxCostThb, keep: process.env.KEEP === "1" });
       const s = res.summary;

@@ -388,7 +388,7 @@ const documentsCreate = defineOp({
   action: "account.doc.create",
   summary: "Create a document as a draft: quotation, invoice, deposit, credit or debit note, expense, purchase, purchase order, or a grouped billing note.",
   label: "สร้างเอกสาร",
-  tool: { name: "account_create_document", hint: "Proposes the document; it is created only after the owner confirms." },
+  tool: { name: "account_create_document", skill: "account_documents", hint: "Proposes the document; it is created only after the owner confirms." },
   input: createInput,
   test: "C1-W1.1",
   async handler({ actor, input }) {
@@ -500,7 +500,7 @@ const documentsCreate = defineOp({
 
 const documentsUpdate = defineOp({
   id: "documents.update",
-  tool: { name: "account_update_draft", skill: "account_records", hint: "Use to change a draft document (lines, dates, contact) before it is issued. Proposed for confirmation." }, // ACC T7.1 ◂
+  tool: { name: "account_update_draft", skill: "account_documents", hint: "Use to change a draft document (lines, dates, contact) before it is issued. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "PATCH",
   path: "/documents/{id}",
   kind: "write",
@@ -549,7 +549,7 @@ const documentsUpdate = defineOp({
 
 const documentsDelete = defineOp({
   id: "documents.delete",
-  tool: { name: "account_delete_draft", skill: "account_records", hint: "Use to throw away a draft that was never issued. Proposed for confirmation." }, // ACC T7.1 ◂
+  tool: { name: "account_delete_draft", skill: "account_documents", hint: "Use to throw away a draft that was never issued. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "DELETE",
   path: "/documents/{id}",
   kind: "write",
@@ -580,7 +580,7 @@ const documentsIssue = defineOp({
   action: "account.doc.issue",
   summary: "Issue a draft: it takes the next document number and posts to the ledger. A purchase order is sent for approval instead.",
   label: "ออกเอกสาร",
-  tool: { name: "account_issue_document", hint: "Issuing takes the next document number and posts to the ledger, so it is proposed for the owner to confirm." },
+  tool: { name: "account_issue_document", skill: "account_documents", hint: "Issuing takes the next document number and posts to the ledger, so it is proposed for the owner to confirm." },
   input: issueInput,
   test: "C1-W1.8",
   async handler({ actor, params, input }) {
@@ -624,7 +624,7 @@ const documentsConvert = defineOp({
   action: "account.doc.create",
   summary: "Create the follow up document of an issued one, for example quotation to invoice or invoice to receipt. The new document starts as a draft.",
   label: "แปลงเอกสาร",
-  tool: { name: "account_convert_document", hint: "Use for \"turn this quotation into an invoice\" or \"issue the receipt for this invoice\". Proposed for confirmation." },
+  tool: { name: "account_convert_document", skill: "account_documents", hint: "Use for \"turn this quotation into an invoice\" or \"issue the receipt for this invoice\". Proposed for confirmation." },
   input: convertInput,
   test: "C1-W1.12",
   async handler({ actor, params, input }) {
@@ -666,7 +666,7 @@ const respondInput = z
 
 const documentsRespond = defineOp({
   id: "documents.respond",
-  tool: { name: "account_respond_quotation", skill: "account_records", hint: "Use when the customer accepted or declined a quotation. Proposed for confirmation." }, // ACC T7.1 ◂
+  tool: { name: "account_respond_quotation", skill: "account_documents", hint: "Use when the customer accepted or declined a quotation. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/documents/{id}/respond",
   kind: "write",
@@ -696,7 +696,7 @@ const documentsApprove = defineOp({
   action: "account.doc.approve",
   summary: "Approve a purchase order that is waiting for approval.",
   label: "อนุมัติใบสั่งซื้อ",
-  tool: { name: "account_approve_document", hint: "Use for a purchase order that is waiting for approval. Proposed for confirmation." },
+  tool: { name: "account_approve_document", skill: "account_documents", hint: "Use for a purchase order that is waiting for approval. Proposed for confirmation." },
   input: noBody,
   test: "C1-W5.4",
   async handler({ actor, params }) {
@@ -720,7 +720,7 @@ const rejectInput = z
 
 const documentsReject = defineOp({
   id: "documents.reject",
-  tool: { name: "account_reject_document", skill: "account_records", hint: "Use when an approver rejects a document waiting for approval. Proposed for confirmation." }, // ACC T7.1 ◂
+  tool: { name: "account_reject_document", skill: "account_documents", hint: "Use when an approver rejects a document waiting for approval. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/documents/{id}/reject",
   kind: "write",
@@ -771,7 +771,7 @@ const documentsInputVatNotClaimable = defineOp({
   action: "account.payment.record",
   summary: "For a purchase tax invoice still waiting for the vendor's paper: record that the input VAT cannot be claimed. The parked input VAT moves to non-claimable input VAT today and leaves the pending list.",
   label: "ภาษีซื้อเคลมไม่ได้",
-  tool: { name: "account_input_vat_not_claimable", hint: "Use when the vendor's tax invoice will not come. Proposed for the owner to confirm." },
+  tool: { name: "account_input_vat_not_claimable", skill: "account_vat", hint: "Use when the vendor's tax invoice will not come. Proposed for the owner to confirm." },
   input: notClaimableInput,
   test: "T1.5-IV-API9",
   async handler({ actor, params, input }) {
@@ -787,7 +787,7 @@ const documentsInputVatNotClaimable = defineOp({
 
 const documentsReceive = defineOp({
   id: "documents.receive",
-  tool: { name: "account_receive_tax_invoice", skill: "account_records", hint: "Use when the vendor's tax invoice has physically arrived. Proposed for confirmation." }, // ACC T7.1 ◂
+  tool: { name: "account_receive_tax_invoice", skill: "account_documents", hint: "Use when the vendor's tax invoice has physically arrived. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/documents/{id}/receive",
   kind: "write",
@@ -839,7 +839,7 @@ const documentsVoid = defineOp({
   action: "account.doc.void",
   summary: "Void an issued document. The ledger entry is reversed with a new journal entry; nothing is deleted.",
   label: "ยกเลิกเอกสาร",
-  tool: { name: "account_void_document", hint: "Irreversible: the ledger entry is reversed. Needs a reason and a double confirmation from the owner." },
+  tool: { name: "account_void_document", skill: "account_documents", hint: "Irreversible: the ledger entry is reversed. Needs a reason and a double confirmation from the owner." },
   input: voidInput,
   test: "C1-W3.3",
   async handler({ actor, params, input }) {
@@ -864,7 +864,7 @@ const documentsVoid = defineOp({
 
 const documentsDeposits = defineOp({
   id: "documents.deposits",
-  tool: { name: "account_document_deposits", skill: "account_records", hint: "Use to see which deposits a document already deducts and which are still available." }, // ACC T7.1 ◂
+  tool: { name: "account_document_deposits", skill: "account_payments", hint: "Use to see which deposits a document already deducts and which are still available." }, // ACC T7.1 ◂
   method: "GET",
   path: "/documents/{id}/deposits",
   kind: "read",
@@ -912,7 +912,7 @@ const setDepositsInput = z
 
 const documentsSetDeposits = defineOp({
   id: "documents.set-deposits",
-  tool: { name: "account_apply_deposits", skill: "account_records", hint: "Use to deduct received deposits from an invoice or receipt draft. Proposed for confirmation." }, // ACC T7.1 ◂
+  tool: { name: "account_apply_deposits", skill: "account_payments", hint: "Use to deduct received deposits from an invoice or receipt draft. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "PUT",
   path: "/documents/{id}/deposits",
   kind: "write",
@@ -945,7 +945,7 @@ const documentsPublicLink = defineOp({
   action: "account.doc.public_link",
   summary: "Create (or reuse) the public link where the customer can see the document and ask for a tax invoice.",
   label: "ลิงก์สาธารณะของเอกสาร",
-  tool: { name: "account_create_payment_link", hint: "Use to give the customer a link to view the document and pay. Proposed for confirmation." },
+  tool: { name: "account_create_payment_link", skill: "account_payments", hint: "Use to give the customer a link to view the document and pay. Proposed for confirmation." },
   input: noBody,
   test: "C1-W2.2",
   async handler({ actor, params }) {
@@ -963,7 +963,7 @@ const setTagsInput = z.object({ tags: tagsField }).strict();
 
 const documentsSetTags = defineOp({
   id: "documents.set-tags",
-  tool: { name: "account_set_document_tags", skill: "account_records", hint: "Use to label a document with tags. Proposed for confirmation." }, // ACC T7.1 ◂
+  tool: { name: "account_set_document_tags", skill: "account_documents", hint: "Use to label a document with tags. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "PUT",
   path: "/documents/{id}/tags",
   kind: "write",
@@ -1008,7 +1008,7 @@ const documentsAddAttachment = defineOp({
   action: "account.doc.create",
   summary: "Attach a file that is already hosted somewhere to a document, by URL.",
   label: "แนบไฟล์เข้าเอกสาร",
-  tool: { name: "account_upload_file", hint: "The file must already be hosted somewhere reachable by URL. Proposed for confirmation." },
+  tool: { name: "account_upload_file", skill: "account_records", hint: "The file must already be hosted somewhere reachable by URL. Proposed for confirmation." },
   input: addAttachmentInput,
   test: "C1-W2.4",
   async handler({ actor, params, input }) {
@@ -1041,7 +1041,7 @@ const documentsAddAttachment = defineOp({
 
 const documentsDeleteAttachment = defineOp({
   id: "documents.delete-attachment",
-  tool: { name: "account_remove_document_file", skill: "account_records", hint: "Use to detach a wrong file from a document. Proposed for confirmation." }, // ACC T7.1 ◂
+  tool: { name: "account_remove_document_file", skill: "account_documents", hint: "Use to detach a wrong file from a document. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "DELETE",
   path: "/documents/{id}/attachments/{attId}",
   kind: "write",
@@ -1076,7 +1076,7 @@ const documentsRemind = defineOp({
   action: "account.doc.view",
   summary: "Email the contact a payment reminder for this document, with a link to it.",
   label: "ส่งเตือนชำระเงิน",
-  tool: { name: "account_email_document", hint: "Emails the contact a reminder with a link to the document. Proposed for confirmation." },
+  tool: { name: "account_email_document", skill: "account_documents", hint: "Emails the contact a reminder with a link to the document. Proposed for confirmation." },
   input: noBody,
   test: "C1-W2.8",
   async handler({ actor, params }) {
@@ -1267,7 +1267,7 @@ const recurringCreate = defineOp({
   action: "account.doc.create",
   summary: "Create a rule that produces the same document every week, month, quarter or year.",
   label: "สร้างเอกสารประจำ",
-  tool: { name: "account_create_recurring", hint: "Use for \"bill this customer every month\". Proposed for confirmation." },
+  tool: { name: "account_create_recurring", skill: "account_records", hint: "Use for \"bill this customer every month\". Proposed for confirmation." },
   input: recurringCreateInput,
   test: "C1-W8.1",
   async handler({ actor, input }) {
@@ -1444,7 +1444,7 @@ const documentsReleaseVat = defineOp({
   action: "account.doc.issue",
   summary: "Issue a tax invoice for the output VAT still parked on an invoice (goods by default) so it reaches the VAT return. Existing documents are not changed.",
   label: "ปล่อยภาษีขายที่ค้างพัก",
-  tool: { name: "account_release_parked_vat", hint: "Issues a tax invoice for VAT still parked on an invoice; the date choice is the shop's, so propose it for the owner to confirm." },
+  tool: { name: "account_release_parked_vat", skill: "account_vat", hint: "Issues a tax invoice for VAT still parked on an invoice; the date choice is the shop's, so propose it for the owner to confirm." },
   input: releaseVatInput,
   test: "T1.2-TP9",
   async handler({ actor, params, input }) {
@@ -1499,7 +1499,7 @@ const documentsReplaceTaxInvoice = defineOp({
   action: "account.doc.issue",
   summary: "Cancel a wrong tax invoice and issue its replacement in one step: new number, the original date, a note citing the original number and the reason; the original stays on file as cancelled.",
   label: "ยกเลิกและออกใบกำกับภาษีแทน",
-  tool: { name: "account_replace_tax_invoice", hint: "Cancels a wrong tax invoice and issues the replacement (same date, new number); propose it for the owner to confirm with the reason and the corrected buyer details." },
+  tool: { name: "account_replace_tax_invoice", skill: "account_documents", hint: "Cancels a wrong tax invoice and issues the replacement (same date, new number); propose it for the owner to confirm with the reason and the corrected buyer details." },
   input: replaceTaxInvoiceInput,
   test: "T2.2-X7",
   async handler({ actor, params, input, idempotencyKey, requestId }) {

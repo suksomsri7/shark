@@ -796,7 +796,7 @@ const settingsTaxUpdate = defineOp({
   label: "แก้ประเภทผู้ประกอบการ/ตารางค่ากฎหมาย",
   input: settingsTaxUpdateInput,
   tool: {
-    name: "account_update_tax_settings",
+    name: "account_update_tax_settings", skill: "account_tax",
     hint: "Use when the owner asks to set the business entity kind or to change a VAT/withholding tax rate or filing deadline for this book. Read account_tax_settings first and send the full list of shop rows for the table you change. Proposed for confirmation.",
   },
   test: "T02-API.2",

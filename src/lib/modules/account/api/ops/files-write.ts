@@ -223,7 +223,7 @@ const inboxRead = defineOp({
   summary:
     "Have the AI assistant read one inbox photo and extract vendor, dates and amounts. Cached after the first successful read unless force is sent.",
   label: "อ่านบิลด้วย AI",
-  tool: { name: "account_read_bill_image", hint: "Use for a photo of a bill sitting in the document inbox; it extracts vendor, dates and amounts. Proposed for confirmation." },
+  tool: { name: "account_read_bill_image", skill: "account_daily", hint: "Use for a photo of a bill sitting in the document inbox; it extracts vendor, dates and amounts. Proposed for confirmation." },
   input: inboxReadInput,
   test: "D3-R3.8",
   async handler({ actor, params, input }) {
@@ -285,7 +285,7 @@ const createExpenseInput = z
 
 const inboxCreateExpense = defineOp({
   id: "inbox.create-expense",
-  tool: { name: "account_inbox_create_expense", skill: "account_records", hint: "Use to turn a bill in the inbox into an expense draft. Proposed for confirmation." }, // ACC T7.1 ◂
+  tool: { name: "account_inbox_create_expense", skill: "account_daily", hint: "Use to turn a bill in the inbox into an expense draft. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/inbox/{fileId}/create-expense",
   kind: "write",

@@ -222,6 +222,10 @@ model AccountDocument {
   discountFundedBy    String?
   /// ACC T5.11 (A7) — สถานประกอบการที่ออกเอกสาร (รหัส 5 หลัก · null = สำนักงานใหญ่ 00000)
   branchCode          String?
+  /// ACC T7.9 (Job C) — พักการตามหนี้ของใบนี้ (แทนป้าย "โต้แย้ง"): เลขา/การเตือนชำระไม่ทวง · อายุหนี้ยังแสดง (ไม่ตัดออก) · null = ตามปกติ
+  collectionHoldAt     DateTime?
+  collectionHoldById   String?
+  collectionHoldReason String?
   /// ACC T2.7 — ประวัติการพิมพ์ (ต้นฉบับ/สำเนา/ใบแทน)
   prints        AccountDocumentPrint[]
   /// ACC T5.4 — e-Tax Invoice by Time Stamp: ความพยายามส่ง + ไฟล์ที่ส่ง/ไฟล์ประทับเวลา (เพิ่มอย่างเดียว)

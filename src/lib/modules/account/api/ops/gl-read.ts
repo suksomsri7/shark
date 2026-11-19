@@ -143,7 +143,7 @@ const chartList = defineOp({
   action: "account.journal.view",
   summary: "The whole chart of accounts: a flat list, the 3-level tree and balances per account type.",
   label: "ผังบัญชีทั้งผัง",
-  tool: { name: "account_chart_of_accounts", hint: "Use to find the accountId of a ledger account before posting a manual journal entry." },
+  tool: { name: "account_chart_of_accounts", skill: "account_ledger", hint: "Use to find the accountId of a ledger account before posting a manual journal entry." },
   input: chartListInput,
   test: "B4-G1.1",
   async handler({ actor, input }) {
@@ -244,7 +244,7 @@ const journalList = defineOp({
   paged: true,
   summary: "Journal entries with paging, plus entry counts per book and debit/credit totals for the filtered range.",
   label: "สมุดรายวัน",
-  tool: { name: "account_list_journal", hint: "Use for bookkeeping questions about journal entries and which book they were posted to." },
+  tool: { name: "account_list_journal", skill: "account_ledger", hint: "Use for bookkeeping questions about journal entries and which book they were posted to." },
   input: journalListInput,
   test: "B4-G2.1",
   async handler({ actor, input }) {
@@ -570,7 +570,7 @@ const reportsParkedVat = defineOp({
   summary: "Output VAT still parked per invoice (goods awaiting a tax invoice, services awaiting payment), with age and the legal warning for goods VAT parked past the invoice's month.",
   label: "ภาษีขายที่ค้างพัก",
   input: parkedVatInput,
-  tool: { name: "account_parked_vat", hint: "Use to find output VAT that has not reached the VAT return yet, and which invoices need a tax invoice." },
+  tool: { name: "account_parked_vat", skill: "account_vat", hint: "Use to find output VAT that has not reached the VAT return yet, and which invoices need a tax invoice." },
   test: "T1.2-TP8",
   async handler({ actor, input }) {
     const asOf = input.asOf ? dayEnd(input.asOf) : undefined;
@@ -610,7 +610,7 @@ const reportsPendingInputVat = defineOp({
   summary: "Input VAT parked while waiting for the vendor's tax invoice, per purchase document, with age, the last tax month it can still be claimed in (legal window) and a warning when that month has passed.",
   label: "ใบกำกับภาษีซื้อรอรับ",
   input: pendingInputVatInput,
-  tool: { name: "account_pending_input_vat", hint: "Use to find purchases whose input VAT is still waiting for the vendor's tax invoice, and which ones are running out of the claim window." },
+  tool: { name: "account_pending_input_vat", skill: "account_vat", hint: "Use to find purchases whose input VAT is still waiting for the vendor's tax invoice, and which ones are running out of the claim window." },
   test: "T1.5-IV-API8",
   async handler({ actor, input }) {
     const asOf = input.asOf ? dayEnd(input.asOf) : undefined;
@@ -655,7 +655,7 @@ const reportsPurchaseTax = defineOp({
   "Purchase tax report (input VAT report) of one tax month: header (business name, tax id, head office or branch, tax month) with warnings; one row per purchase tax invoice claimed in the month, numbered from 1 each month and ordered by the date received, with the vendor's invoice date and number, vendor name, tax id and branch, value, VAT and notes (late-claim note, credit/debit note references, cancellations); manual journal adjustments on the input VAT account; reconciliation (report total = input VAT ledger movement = PP30 input VAT; value x rate ~= VAT per row); and, outside the report total, non-claimable input VAT by reason and input VAT still waiting for the vendor's tax invoice. Supports CSV.",
   label: "รายงานภาษีซื้อ",
   input: purchaseTaxInput,
-  tool: { name: "account_purchase_tax_report", hint: "Use to list the input VAT claimed in a tax month (purchase tax report), check it reconciles with the ledger and PP30, or see which input VAT is not claimable or still waiting for a tax invoice." },
+  tool: { name: "account_purchase_tax_report", skill: "account_vat", hint: "Use to list the input VAT claimed in a tax month (purchase tax report), check it reconciles with the ledger and PP30, or see which input VAT is not claimable or still waiting for a tax invoice." },
   test: "T1.6-PT-API1",
   async handler({ actor, input }) {
     const r = await pp30({ tenantId: actor.tenantId, systemId: actor.systemId }, input.period);
@@ -674,7 +674,7 @@ const reportsPurchaseTax = defineOp({
 
 const periodsList = defineOp({
   id: "periods.list",
-  tool: { name: "account_list_periods", skill: "account_ledger", hint: "Use to see which months are open, closed or filed." }, // ACC T7.1 ◂
+  tool: { name: "account_list_periods", skill: "account_close", hint: "Use to see which months are open, closed or filed." }, // ACC T7.1 ◂
   method: "GET",
   path: "/periods",
   kind: "read",
@@ -692,7 +692,7 @@ const periodsList = defineOp({
 
 const periodsChecklist = defineOp({
   id: "periods.checklist",
-  tool: { name: "account_period_checklist", skill: "account_ledger", hint: "Use before closing a month: what is still open or unreconciled." }, // ACC T7.1 ◂
+  tool: { name: "account_period_checklist", skill: "account_close", hint: "Use before closing a month: what is still open or unreconciled." }, // ACC T7.1 ◂
   method: "GET",
   path: "/periods/{key}/checklist",
   kind: "read",
@@ -731,7 +731,7 @@ const reportsRevenueWithoutVat = defineOp({
   "Revenue that carried no VAT, per month: issued sales documents and POS bills, one row per line with no VAT, grouped as EXEMPT (line marked exempt), ZERO_RATED (0% line on a VAT document) or UNTAXED (document without VAT, no reason given - what a VAT-registered shop must check). Credit notes count negative; receipts and tax invoices issued from an invoice are counted at the invoice.",
   label: "รายได้ที่ไม่มี VAT",
   input: revenueNoVatInput,
-  tool: { name: "account_revenue_without_vat", hint: "Use to check sales that carried no VAT in a VAT-registered shop, and whether each is exempt, zero-rated or simply untaxed." },
+  tool: { name: "account_revenue_without_vat", skill: "account_vat", hint: "Use to check sales that carried no VAT in a VAT-registered shop, and whether each is exempt, zero-rated or simply untaxed." },
   test: "T1.9-R1",
   async handler({ actor, input }) {
     if (input.from > input.to) throw new ApiError(422, "validation", "from ต้องไม่หลัง to", "`from` must not be after `to`.");
@@ -766,7 +766,7 @@ const isoOrNull = (d: Date | null | undefined) => (d ? d.toISOString() : null);
 
 const periodsFiledDifferences = defineOp({
   id: "periods.filed-differences",
-  tool: { name: "account_filed_differences", skill: "account_ledger", hint: "Use to see entries posted into a month after its VAT return was filed." }, // ACC T7.1 ◂
+  tool: { name: "account_filed_differences", skill: "account_vat", hint: "Use to see entries posted into a month after its VAT return was filed." }, // ACC T7.1 ◂
   method: "GET",
   path: "/periods/{key}/filed-differences",
   kind: "read",
@@ -856,7 +856,7 @@ const assetsList = defineOp({
   action: "account.asset.manage",
   summary: "Fixed asset register with cost, monthly depreciation, accumulated depreciation and net book value.",
   label: "ทะเบียนสินทรัพย์",
-  tool: { name: "account_assets", hint: "Use for fixed assets: cost, monthly depreciation and net book value." },
+  tool: { name: "account_assets", skill: "account_ledger", hint: "Use for fixed assets: cost, monthly depreciation and net book value." },
   input: assetsListInput,
   test: "B4-G5.1",
   async handler({ actor, input }) {

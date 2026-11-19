@@ -9,6 +9,7 @@ import { taxInvoiceBuyerOf, type TaxInvoiceBuyerCheck } from "./legal-gate"; // 
 import { readSellerSnapshot } from "./seller-snapshot"; // ACC T2.9 ◂
 import { depositSettlementView, type DepositSettlementView } from "./deposit-outcome"; // ACC T3 (A2) ◂
 import { badDebtStatusOf, type BadDebtStatusView } from "./bad-debt-shared"; // ACC T5c ◂
+import { collectionHoldView, type CollectionHoldView } from "./collection-hold"; // ACC T7.9 ◂
 import { DOC_LABEL, STATUS_LABEL, isOverdue, listDocPayments, getDocRef, type DocPaymentRow } from "./service";
 import { listJournalEntriesForDocument } from "./gl";
 import { originalPrinted } from "./print-log"; // ACC T2.7 ◂
@@ -251,6 +252,8 @@ export type DocDetailData = {
   depositSettlement: DepositSettlementView | null;
   /** ACC T5c ▸ ใบที่ตัดหนี้สูญ (ทั้งใบ/บางส่วน) — ป้ายคำนวณ (null = ไม่เกี่ยว) ◂ */
   badDebt: BadDebtStatusView | null;
+  /** ACC T7.9 — พักการตามหนี้ (null = ตามปกติ) · เลน 2 (T6.1 กติกาเตือนชำระ) อ่านช่องนี้/isCollectionHeld */
+  collectionHold: CollectionHoldView;
   label: string;
   createdAt: Date;
   issueDate: Date;
@@ -386,6 +389,7 @@ export async function getDocDetailData(
     // ACC T3 (A2) ▸ ใบมัดจำที่คืน/ริบแล้ว — ป้ายตามจริง (ฟิลด์ที่คำนวณ) ◂
     depositSettlement: depositSettlementView(doc),
     badDebt: badDebtStatusOf(doc, payments),
+    collectionHold: collectionHoldView(doc as { collectionHoldAt?: Date | null; collectionHoldById?: string | null; collectionHoldReason?: string | null }),
     label: docLabelOf(doc.docType),
     createdAt: doc.createdAt,
     issueDate: doc.issueDate,

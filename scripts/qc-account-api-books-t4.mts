@@ -43,7 +43,9 @@ console.log("\n── A0 เครื่องมือเลขา AI (ทะ�
   eq("A0.2", "account_report kind มี journal-book + subsidiary-ledger", [kinds.includes("journal-book"), kinds.includes("subsidiary-ledger")], [true, true]);
   const acct = SK.SKILLS?.find?.((s: Any) => s.id === "account") ?? SK.skillById?.("account");
   const inSkills = (n: string) => (SK.SKILLS ?? []).filter((s: Any) => (s.tools ?? []).includes(n)).map((s: Any) => s.id);
-  eq("A0.3", "เครื่องมือใหม่อยู่ในสกิล account สกิลเดียว", [inSkills("account_approve_journal"), inSkills("account_set_asset_tax_class"), !!acct || (SK.SKILLS ?? []).length > 0], [["account"], ["account"], true]);
+  // ORACLE-EDIT (ACC T7.9 · 19 พ.ย.): สกิล account 107 เครื่องมือ ≈ 51k token ต่อรอบโมเดล ถูกแบ่งเป็นแกน account + หมวด account_* (ledger/wo-notes/T7.9-token-cost.md) ⇒ "สกิลเดียว" = สกิลเดียวในตระกูลบัญชี (account หรือ account_*) · ไม่ใช่ account เท่านั้น
+  const fam = (n: string) => { const h = inSkills(n); return h.length === 1 && /^account(_|$)/.test(h[0]!); };
+  eq("A0.3", "เครื่องมือใหม่อยู่ในสกิลเดียวของตระกูลบัญชี (account/account_*)", [fam("account_approve_journal"), fam("account_set_asset_tax_class"), !!acct || (SK.SKILLS ?? []).length > 0], [true, true, true]);
   const ka = AO.accountKindAccess();
   eq("A0.4", "สิทธิ์ข้อเสนอจาก op.action: approve = account.journal.adjust · tax-class = account.asset.manage", [ka[AO.accountKindOf("journal.approve")]?.action, ka[AO.accountKindOf("assets.set-tax-class")]?.action], ["account.journal.adjust", "account.asset.manage"]);
 }

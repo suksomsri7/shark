@@ -20,6 +20,7 @@ import { minimumCheck, whtCodeLabel, whtIncomeCodeOf, whtOf, whtRecipientLabel, 
 import { certaintyOf, CERTAINTY_TH, hedged, type Certainty } from "./legal-lookup";
 import { CHECK_WITH_ACCOUNTANT_TH, publicCitationTh } from "@/lib/core/settings/legal/warnings";
 import { nonClaimReasonOf } from "./input-vat-shared";
+import { isCollectionHeld } from "./collection-hold"; // ACC T7.9 ◂
 import type { InputVatStatus } from "./input-vat-shared";
 
 export type DailyCtx = { tenantId: string; systemId: string };
@@ -545,14 +546,14 @@ export async function collectionsFollowUp(ctx: DailyCtx, opts: { asOf?: Date; mi
     where: { docType: { in: [...PAYMENT_REMINDER_TYPES] }, status: { in: ["AWAITING_PAYMENT", "PARTIAL"] }, dueDate: { not: null, lt: new Date(`${today}T00:00:00+07:00`) } },
     orderBy: { dueDate: "asc" },
     take: 500,
-    select: { id: true, docType: true, docNo: true, dueDate: true, grandTotal: true, paidTotal: true, tags: true, contactId: true, contactSnapshot: true, contact: { select: { id: true, name: true, email: true, phone: true } }, payments: { where: { voidedAt: null, channel: "BAD_DEBT" }, select: { id: true }, take: 1 } },
+    select: { id: true, docType: true, docNo: true, dueDate: true, grandTotal: true, paidTotal: true, tags: true, collectionHoldAt: true, collectionHoldReason: true, contactId: true, contactSnapshot: true, contact: { select: { id: true, name: true, email: true, phone: true } }, payments: { where: { voidedAt: null, channel: "BAD_DEBT" }, select: { id: true }, take: 1 } },
   });
   // ใบที่ถูกรวมในใบวางบิลที่ยังมีผล = ทวงที่ใบวางบิล (ไม่ทวงซ้ำ)
   const grouped = new Set(
     (docs.length ? await db(ctx).accountDocumentRelation.findMany({ where: { toId: { in: docs.map((d) => d.id) }, type: "BILL", from: { status: { notIn: ["CANCELLED", "VOIDED", "PAID"] } } }, select: { toId: true } }) : []).map((r) => r.toId),
   );
   const excluded: CollectionsResult["excluded"] = [];
-  const byContact = new Map<string, { name: string; email: string | null; phone: string | null; contactId: string | null; docs: CollectionDoc[]; dispute: boolean }>();
+  const byContact = new Map<string, { name: string; email: string | null; phone: string | null; contactId: string | null; docs: CollectionDoc[]; dispute: boolean; holdReasons: string[] }>();
   for (const d of docs) {
     const out = Math.max(0, d.grandTotal - d.paidTotal);
     if (out <= 0) continue;
@@ -572,8 +573,10 @@ export async function collectionsFollowUp(ctx: DailyCtx, opts: { asOf?: Date; mi
     const name = d.contact?.name ?? (typeof snap.name === "string" ? snap.name : "ลูกค้า");
     const email = (d.contact?.email ?? (typeof snap.email === "string" ? snap.email : null))?.trim() || null;
     const phone = (d.contact?.phone ?? (typeof snap.phone === "string" ? snap.phone : null))?.trim() || null;
-    const g = byContact.get(key) ?? { name, email, phone, contactId: d.contactId, docs: [], dispute: false };
-    if ((d.tags ?? []).some((t) => DISPUTE_TAGS.includes(t.trim().toLowerCase()) || DISPUTE_TAGS.includes(t.trim()))) g.dispute = true;
+    const g = byContact.get(key) ?? { name, email, phone, contactId: d.contactId, docs: [], dispute: false, holdReasons: [] };
+    // ACC T7.9 ▸ ธงจริง "พักการตามหนี้" (collection-hold.ts) · ป้าย "โต้แย้ง" เดิม = ทางเข้ากันได้ย้อนหลังของร้านที่ติดไว้แล้ว ◂
+    if (isCollectionHeld(d)) g.holdReasons.push(`${d.docNo ?? "ใบร่าง"}: ${d.collectionHoldReason ?? ""}`.trim());
+    else if ((d.tags ?? []).some((t) => DISPUTE_TAGS.includes(t.trim().toLowerCase()) || DISPUTE_TAGS.includes(t.trim()))) g.dispute = true;
     g.docs.push({ documentId: d.id, docType: d.docType, docNo: d.docNo, dueDate: due, daysOverdue: days, outstandingSatang: out });
     byContact.set(key, g);
   }
@@ -589,10 +592,12 @@ export async function collectionsFollowUp(ctx: DailyCtx, opts: { asOf?: Date; mi
     const total = g.docs.reduce((s, x) => s + x.outstandingSatang, 0);
     const tone: CollectionRow["tone"] = maxDays > 45 ? "FINAL" : maxDays > 15 ? "FIRM" : "GENTLE";
     const dep = g.contactId ? depOf.get(g.contactId) ?? 0 : 0;
-    const state: CollectionRow["state"] = g.dispute ? "HOLD_DISPUTE" : dep > 0 ? "HOLD_DEPOSIT" : g.email ? "REMIND" : "NO_CHANNEL";
+    const state: CollectionRow["state"] = g.dispute || g.holdReasons.length ? "HOLD_DISPUTE" : dep > 0 ? "HOLD_DEPOSIT" : g.email ? "REMIND" : "NO_CHANNEL";
     const stateTh =
       state === "HOLD_DISPUTE"
-        ? "มีใบที่ติดป้ายโต้แย้ง — คุยกับลูกค้าเองก่อน (เลขาไม่ส่งเตือน)"
+        ? g.holdReasons.length
+          ? `พักการตามหนี้ (${g.holdReasons.join(" · ")}) — คุยกับลูกค้าเองก่อน (เลขาไม่ส่งเตือน)`
+          : "มีใบที่ติดป้ายโต้แย้ง — คุยกับลูกค้าเองก่อน (เลขาไม่ส่งเตือน)"
         : state === "HOLD_DEPOSIT"
           ? `ลูกค้ามีเงินมัดจำรอหัก ${baht(dep)} — หักมัดจำกับใบค้างก่อนทวง`
           : state === "NO_CHANNEL"
@@ -610,7 +615,7 @@ export async function collectionsFollowUp(ctx: DailyCtx, opts: { asOf?: Date; mi
     excluded,
     proposals,
     batchTitle: `ตามหนี้ ${today}`,
-    summaryTh: `ลูกหนี้เกินกำหนด ${rows.length} ราย รวม ${baht(rows.reduce((s, r) => s + r.totalSatang, 0))}: เสนอส่งเตือน ${n("REMIND")} · ไม่มีช่องทาง ${n("NO_CHANNEL")} · รอหักมัดจำ ${n("HOLD_DEPOSIT")} · โต้แย้ง ${n("HOLD_DISPUTE")}${excluded.length ? ` · ไม่ทวง ${excluded.length} ใบ (ตัดหนี้สูญ/อยู่ในใบวางบิล)` : ""}`,
+    summaryTh: `ลูกหนี้เกินกำหนด ${rows.length} ราย รวม ${baht(rows.reduce((s, r) => s + r.totalSatang, 0))}: เสนอส่งเตือน ${n("REMIND")} · ไม่มีช่องทาง ${n("NO_CHANNEL")} · รอหักมัดจำ ${n("HOLD_DEPOSIT")} · พักการตามหนี้/โต้แย้ง ${n("HOLD_DISPUTE")}${excluded.length ? ` · ไม่ทวง ${excluded.length} ใบ (ตัดหนี้สูญ/อยู่ในใบวางบิล)` : ""}`,
   };
 }
 

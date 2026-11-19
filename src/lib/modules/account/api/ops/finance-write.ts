@@ -342,7 +342,7 @@ const financeTransfer = defineOp({
   summary:
     "Move money between two of your own channels, such as a cash deposit into the bank. One journal entry is posted. Sending the same Idempotency-Key again returns the first transfer instead of moving the money twice.",
   label: "โอนเงินระหว่างช่องทาง",
-  tool: { name: "account_transfer_funds", hint: "Use for \"move cash into the bank\". Proposed for confirmation." },
+  tool: { name: "account_transfer_funds", skill: "account_money", hint: "Use for \"move cash into the bank\". Proposed for confirmation." },
   input: transferInput,
   test: "D1-F1.8",
   async handler({ actor, input, idempotencyKey, requestId }) {
@@ -646,7 +646,7 @@ const whtCertInput = z
 
 const whtIssueCert = defineOp({
   id: "wht.issue-cert",
-  tool: { name: "account_issue_wht_cert", skill: "account_ledger", hint: "Use to issue a withholding tax certificate for a payment we made. Proposed for confirmation." }, // ACC T7.1 ◂
+  tool: { name: "account_issue_wht_cert", skill: "account_wht", hint: "Use to issue a withholding tax certificate for a payment we made. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/wht/certs",
   kind: "write",
@@ -694,7 +694,7 @@ const markFiledInput = z
 
 const whtMarkFiled = defineOp({
   id: "wht.mark-filed",
-  tool: { name: "account_wht_mark_filed", skill: "account_ledger", hint: "Use after a PND return was filed with the Revenue Department. Proposed for confirmation." }, // ACC T7.1 ◂
+  tool: { name: "account_wht_mark_filed", skill: "account_wht", hint: "Use after a PND return was filed with the Revenue Department. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/wht/filings",
   kind: "write",
@@ -718,7 +718,7 @@ const whtMarkFiled = defineOp({
 
 const whtUnmarkFiled = defineOp({
   id: "wht.unmark-filed",
-  tool: { name: "account_wht_unmark_filed", skill: "account_ledger", hint: "Use only when a PND month was marked filed by mistake. Proposed for a two-step confirmation." }, // ACC T7.1 ◂
+  tool: { name: "account_wht_unmark_filed", skill: "account_wht", hint: "Use only when a PND month was marked filed by mistake. Proposed for a two-step confirmation." }, // ACC T7.1 ◂
   method: "DELETE",
   path: "/wht/filings/{form}/{period}",
   kind: "danger",
@@ -779,7 +779,7 @@ const whtReplaceCert = defineOp({
   summary:
     "Cancel a wrong withholding tax certificate (form 50 tawi) the shop issued and issue a replacement: new number, the original payment date, the same amounts, a note citing the original number. The original stays on file marked cancelled.",
   label: "ยกเลิกและออก 50 ทวิ แทน",
-  tool: { name: "account_wht_replace_cert", hint: "Use when a 50 tawi certificate has a wrong payee or income type. Proposed for confirmation with the reason." },
+  tool: { name: "account_wht_replace_cert", skill: "account_wht", hint: "Use when a 50 tawi certificate has a wrong payee or income type. Proposed for confirmation with the reason." },
   input: replaceCertInput,
   test: "T3.3-R1",
   async handler({ actor, params, input }) {
@@ -810,7 +810,7 @@ const whtAdditionalFiling = defineOp({
   summary:
     "Record an additional (supplementary) filing for a withholding tax month already marked filed: snapshots the report now, the tax difference from the last filing and the certificates issued or cancelled since. Read the difference first with GET /wht/filings/{form}/{period}.",
   label: "บันทึกแบบยื่นเพิ่มเติม ภ.ง.ด.",
-  tool: { name: "account_wht_additional_filing", hint: "Use after a payment in a filed withholding tax month was cancelled or added. Proposed for confirmation." },
+  tool: { name: "account_wht_additional_filing", skill: "account_wht", hint: "Use after a payment in a filed withholding tax month was cancelled or added. Proposed for confirmation." },
   input: z
     .object({
       acknowledge: ackField.describe("Legal warning codes the user has read and accepted: WHT_ADDITIONAL_FILING."),
@@ -843,7 +843,7 @@ const whtMarkReceived = defineOp({
   summary:
     "Mark that the customer's withholding tax certificate (50 tawi) for tax they withheld from the shop has arrived. Only this flag removes it from the owed list (attachments do not count). Sending it again changes nothing.",
   label: "ทำเครื่องหมายได้รับ 50 ทวิ แล้ว",
-  tool: { name: "account_wht_mark_received", hint: "Use when the owner says a customer's 50 tawi certificate has arrived. Proposed for confirmation." },
+  tool: { name: "account_wht_mark_received", skill: "account_wht", hint: "Use when the owner says a customer's 50 tawi certificate has arrived. Proposed for confirmation." },
   input: z
     .object({
       note: z.string().max(200).nullish().describe("Optional note, for example the book and number printed on the customer's certificate."),
@@ -876,7 +876,7 @@ const whtUnmarkReceived = defineOp({
   action: "account.wht.manage",
   summary: "Undo the 'certificate received' mark, for example when it was ticked on the wrong row. The row goes back to the owed list.",
   label: "ยกเลิกเครื่องหมายได้รับ 50 ทวิ",
-  tool: { name: "account_wht_unmark_received", hint: "Use only to correct a wrong 'received' mark. Proposed for confirmation." },
+  tool: { name: "account_wht_unmark_received", skill: "account_wht", hint: "Use only to correct a wrong 'received' mark. Proposed for confirmation." },
   input: z.object({ reason: z.string().min(3).max(200).describe("Why the mark is removed. Kept in the audit log.") }).strict(),
   test: "T3.5-R2",
   async handler({ actor, params, input }) {

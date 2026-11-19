@@ -79,6 +79,17 @@ export default async function AgingPage({
         ) : (
           r.contactName
         )}
+        {(() => {
+          // ACC T7.9 ▸ ใบที่พักการตามหนี้ — แสดง (ยอดยังนับในอายุหนี้ ไม่ตัดออก) ◂
+          const held = rep.docCounts.get(r.contactId ?? "__none__");
+          return held?.heldDocs ? (
+            <div className="mt-1">
+              <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs text-amber-800" data-testid={`aging-held-${r.contactId ?? "none"}`} title="ยอดของใบที่พักยังนับรวมในอายุหนี้">
+                พักการตามหนี้ {held.heldDocs} ใบ · <MoneyText satang={held.heldSatang ?? 0} decimals />
+              </span>
+            </div>
+          ) : null;
+        })()}
       </td>
       {cell(r.notDueSatang)}
       {cell(r.d1_30Satang)}

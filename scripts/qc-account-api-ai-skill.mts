@@ -45,7 +45,10 @@ try {
   const skill = (skills.SKILLS as Any[]).find((s) => s.id === "account");
   chk("E1-K1.1", "SKILLS มีสกิล id=account · label ไทย · summary อังกฤษ · systems [ACCOUNT]", !!skill && /[ก-๙]/.test(skill.label) && /^[\x00-\x7F]+$/.test(skill.summary) && JSON.stringify(skill.systems) === JSON.stringify(["ACCOUNT"]), "มี", JSON.stringify(skill).slice(0, 200));
   const toolNames = (skill?.tools ?? []) as string[];
-  chk("E1-K1.2", "สกิลมี tool ≥ 30 ตัว ทุกตัวขึ้นต้น account_", toolNames.length >= 30 && toolNames.every((n) => n.startsWith("account_")), "≥30", `${toolNames.length}`);
+  // ORACLE-EDIT (ACC T7.9 · 19 พ.ย.): สกิล account เหลือเป็น "แกน" (ledger/wo-notes/T7.9-token-cost.md · เพดาน 25 เครื่องมือ/8k token ต่อสกิล) — เดิม ≥30 ตัว ⇒ แกน ≥ 10 ตัว · ตระกูลบัญชีรวม ≥ 30
+  const family = (skills.SKILLS as Any[]).filter((s) => s.id === "account" || s.id.startsWith("account_"));
+  const familyTools = family.flatMap((s) => s.tools as string[]);
+  chk("E1-K1.2", "แกน account ≥ 10 ตัว · ตระกูลบัญชีรวม ≥ 30 ตัว · ทุกตัวขึ้นต้น account_", toolNames.length >= 10 && familyTools.length >= 30 && familyTools.every((n) => n.startsWith("account_")), "≥10 · ≥30", `${toolNames.length} · ${familyTools.length}`);
   const reg = tools.toolRegistry() as Any[];
   const regNames = new Set(reg.map((t) => t.def.name));
   chk("E1-K1.3", "ทุก tool ของสกิลอยู่ใน toolRegistry จริง + assertSkillRegistryComplete ไม่โยน", toolNames.every((n) => regNames.has(n)) && (() => { try { skills.assertSkillRegistryComplete(); return true; } catch { return false; } })(), "ครบ", toolNames.filter((n) => !regNames.has(n)).join(","));
@@ -54,7 +57,8 @@ try {
   const ops = (registry.ACCOUNT_OPS as Any[]).filter((o) => o.tool && (o.tool.skill ?? "account") === "account");
   chk("E1-K1.4", "op ที่ประกาศ tool ในทะเบียน = tool ของสกิล (ชื่อตรงกันทุกตัว ไม่ขาดไม่เกิน)", ops.length === toolNames.length && ops.every((o) => toolNames.includes(o.tool.name)), `${ops.length}`, `ops=${ops.length} skill=${toolNames.length} missing=${ops.filter((o) => !toolNames.includes(o.tool.name)).map((o) => o.tool.name).join(",")}`);
   const must = ["account_dashboard", "account_list_documents", "account_get_document", "account_report", "account_search_contacts", "account_search_products", "account_finance_balances", "account_create_document", "account_issue_document", "account_record_payment", "account_void_document", "account_create_contact", "account_create_payment_link", "account_close_period"];
-  chk("E1-K1.5", "มี tool หลักครบ (dashboard/list/get/report/contacts/products/balances/create/issue/payment/void/contact/payment-link/close-period)", must.every((n) => toolNames.includes(n)), "ครบ", must.filter((n) => !toolNames.includes(n)).join(","));
+  // ORACLE-EDIT (ACC T7.9 · 19 พ.ย.): เครื่องมือหลักต้องมีครบใน "ตระกูลบัญชี" (แกน + หมวด) — ชื่อคงเดิมทุกตัว ย้ายบ้านไปหมวดตามงาน (ledger/wo-notes/T7.9-token-cost.md)
+  chk("E1-K1.5", "มี tool หลักครบในตระกูลบัญชี (dashboard/list/get/report/contacts/products/balances/create/issue/payment/void/contact/payment-link/close-period)", must.every((n) => familyTools.includes(n)), "ครบ", must.filter((n) => !familyTools.includes(n)).join(","));
   const writeTools = reg.filter((t) => toolNames.includes(t.def.name) && t.action);
   const readTools = reg.filter((t) => toolNames.includes(t.def.name) && !t.action);
   chk("E1-K1.6", "tool ที่มาจาก op write/danger มี action=true · จาก op read ไม่มี", ops.filter((o) => o.kind !== "read").every((o) => writeTools.some((t) => t.def.name === o.tool.name)) && ops.filter((o) => o.kind === "read").every((o) => readTools.some((t) => t.def.name === o.tool.name)), "ตรง", `write=${writeTools.length} read=${readTools.length}`);

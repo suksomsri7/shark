@@ -140,7 +140,7 @@ const reportsEmailInput = z.object({ kind: z.enum(["daily", "weekly"]) }).strict
 
 const reportsEmail = defineOp({
   id: "reports.email",
-  tool: { name: "account_email_report", skill: "account_ledger", hint: "Use to send the daily or weekly summary e-mail now. Proposed for confirmation." }, // ACC T7.1 ◂
+  tool: { name: "account_email_report", skill: "account_close", hint: "Use to send the daily or weekly summary e-mail now. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/reports/email",
   kind: "write",

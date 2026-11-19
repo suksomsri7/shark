@@ -59,6 +59,11 @@ import { PRINT_CHANNEL_LABEL_TH } from "@/lib/modules/account/print-shared";
 import { Stepper, type StepDef } from "./Stepper";
 import type { RowActionItem } from "./RowActions";
 import { DocMoreMenu, type DangerMenuItem } from "./DocMoreMenu";
+import { CollectionHoldPanel } from "./CollectionHoldPanel"; // ACC T7.9 ◂
+// ACC T7.9 ▸ ต้องตรงกับ COLLECTION_HOLD_ANCHOR ใน CollectionHoldPanel — ห้าม import ค่าคงที่จากไฟล์ "use client" ใน server component (ได้ client reference ไม่ใช่สตริง) ◂
+const COLLECTION_HOLD_ANCHOR = "collection-hold";
+import { collectionHoldEligible, collectionHoldSetterName } from "@/lib/modules/account/collection-hold"; // ACC T7.9 ◂
+import { setCollectionHoldAction } from "@/lib/modules/account/collection-hold-actions"; // ACC T7.9 ◂
 import { DocAttachments } from "./DocAttachments";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { SubmitButton } from "@/components/ui/SubmitButton";
@@ -415,7 +420,7 @@ function dangerMenuItemFor(data: DocDetailData, systemId: string, side: "revenue
 const CN_DN_SOURCE_TYPES: readonly AccountDocType[] = ["INVOICE", "RECEIPT", "TAX_INVOICE"];
 const CNR_DNR_SOURCE_TYPES: readonly AccountDocType[] = ["PURCHASE", "EXPENSE"];
 
-function moreActionsFor(data: DocDetailData, base: string, targets: AccountDocType[], systemId: string, detailPath: string): RowActionItem[] {
+function moreActionsFor(data: DocDetailData, base: string, targets: AccountDocType[], systemId: string, detailPath: string, held = false): RowActionItem[] {
   const dt = data.docType;
   const items: RowActionItem[] = [];
   const wizard = (adjustType: AccountDocType) => `${editorNewPath(base, adjustType)}?ref=${data.id}`;
@@ -476,6 +481,13 @@ function moreActionsFor(data: DocDetailData, base: string, targets: AccountDocTy
   // WO 1.9 §0.3 ข้อ 7 — "ตั้งเป็นเอกสารประจำ" จากเอกสารที่ออกแล้ว (เติมแม่แบบให้ล่วงหน้า)
   if (isRecurringDocType(dt) && !ACTIVE_STATUSES.has(data.status)) {
     items.push({ label: "ตั้งเป็นเอกสารประจำ", href: `${base}/recurring/new?from=${data.id}` });
+  }
+
+  // ACC T7.9 ▸ พักการตามหนี้ (แทนป้าย "โต้แย้ง") — ยังไม่พัก = เปิดฟอร์มเหตุผล · พักอยู่ = เลิกพัก (แถบบนหน้ามีปุ่มเดียวกัน) ◂
+  if (collectionHoldEligible(dt, data.status) && !held) {
+    items.push({ label: "พักการตามหนี้…", href: `${detailPath}#${COLLECTION_HOLD_ANCHOR}` });
+  } else if (held) {
+    items.push({ label: "เลิกพักการตามหนี้", submit: { action: setCollectionHoldAction, fields: { systemId, id: data.id, hold: "0", backTo: detailPath } } });
   }
 
   if (dt === "INVOICE") {
@@ -1239,6 +1251,10 @@ export async function DocDetailPage({
         ]
       : filedPreview;
 
+  // ACC T7.9 ▸ พักการตามหนี้ (เฉพาะใบที่ตามหนี้ได้) ◂
+  //   ธงมากับ getDocDetailData แล้ว (ไม่เพิ่มคำสั่ง) · ชื่อผู้ตั้งอ่านเฉพาะใบที่พักอยู่ (1 คำสั่ง)
+  const collectionHold = data.collectionHold ? { hold: data.collectionHold, byName: await collectionHoldSetterName(tenantId, data.collectionHold.byId) } : { hold: null, byName: null };
+
   const steps: StepDef[] = data.timeline.map((s) => ({
     code: s.code,
     label: s.label,
@@ -1303,7 +1319,7 @@ export async function DocDetailPage({
             <PrintMenu systemId={systemId} docId={data.id} base={base} isTaxInvoice={dt === "TAX_INVOICE"} isDraft={data.status === "DRAFT"} originalPrinted={data.originalPrinted} />
             <DocMoreMenu
               testId="doc-more-actions"
-              items={moreActionsFor(data, base, targets, systemId, selfPath)}
+              items={moreActionsFor(data, base, targets, systemId, selfPath, !!collectionHold.hold)}
               danger={dangerMenuItemFor(data, systemId, side)}
             />
           </div>
@@ -1311,6 +1327,10 @@ export async function DocDetailPage({
 
         {/* WO 9.4 §0.3 ข้อ 8/9 — แท็กเอกสาร: ลบทีละแท็กได้ (เลิกทำได้ภายใน 5 นาที) — ไม่มีแท็ก = ไม่แสดงอะไร */}
         {data.tags.length > 0 && <DocTagsBlock systemId={systemId} docId={data.id} tags={data.tags} />}
+
+        {(collectionHold.hold || collectionHoldEligible(dt, data.status)) && (
+          <CollectionHoldPanel systemId={systemId} docId={data.id} backTo={selfPath} hold={collectionHold.hold ? { reason: collectionHold.hold.reason, at: collectionHold.hold.at } : null} byName={collectionHold.byName} />
+        )}
 
         <ActionRow data={data} systemId={systemId} side={side} base={base} editPath={editPath} vatRegistered={settings.vatRegistered} targets={targets} perm={perm} legalWarnings={legalWarnings} cashSale={cashSale} depositSettle={depositSettle} />
       </div>

@@ -106,7 +106,7 @@ const importStatementInput = z
 
 const reconcileImportStatement = defineOp({
   id: "reconcile.import-statement",
-  tool: { name: "account_import_bank_statement", skill: "account_money", hint: "Use when the user pastes a bank statement CSV for one account and month. Proposed for confirmation." }, // ACC T7.1 ◂
+  tool: { name: "account_import_bank_statement", skill: "account_reconcile", hint: "Use when the user pastes a bank statement CSV for one account and month. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/reconcile/statements",
   kind: "write",
@@ -137,7 +137,7 @@ const reconcileImportStatement = defineOp({
 
 const reconcileAutoMatch = defineOp({
   id: "reconcile.auto-match",
-  tool: { name: "account_auto_match_statement", skill: "account_money", hint: "Use to match imported statement lines with recorded payments automatically. Proposed for confirmation." }, // ACC T7.1 ◂
+  tool: { name: "account_auto_match_statement", skill: "account_reconcile", hint: "Use to match imported statement lines with recorded payments automatically. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/reconcile/statements/{id}/auto-match",
   kind: "write",
@@ -160,7 +160,7 @@ const matchInput = z
 
 const reconcileMatch = defineOp({
   id: "reconcile.match",
-  tool: { name: "account_match_statement_line", skill: "account_money", hint: "Use to match one statement line with a recorded payment or entry. Proposed for confirmation." }, // ACC T7.1 ◂
+  tool: { name: "account_match_statement_line", skill: "account_reconcile", hint: "Use to match one statement line with a recorded payment or entry. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/reconcile/lines/{id}/match",
   kind: "write",
@@ -181,7 +181,7 @@ const reconcileMatch = defineOp({
 
 const reconcileUnmatch = defineOp({
   id: "reconcile.unmatch",
-  tool: { name: "account_unmatch_statement_line", skill: "account_money", hint: "Use to undo a wrong match of a statement line. Proposed for confirmation." }, // ACC T7.1 ◂
+  tool: { name: "account_unmatch_statement_line", skill: "account_reconcile", hint: "Use to undo a wrong match of a statement line. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/reconcile/lines/{id}/unmatch",
   kind: "write",
@@ -201,7 +201,7 @@ const skipInput = z.object({ reason: z.string().max(300).nullish() }).strict();
 
 const reconcileSkip = defineOp({
   id: "reconcile.skip",
-  tool: { name: "account_skip_statement_line", skill: "account_money", hint: "Use for a statement line that needs no entry in the books. Proposed for confirmation." }, // ACC T7.1 ◂
+  tool: { name: "account_skip_statement_line", skill: "account_reconcile", hint: "Use for a statement line that needs no entry in the books. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/reconcile/lines/{id}/skip",
   kind: "write",
@@ -230,7 +230,7 @@ const createEntryInput = z
 
 const reconcileCreateEntry = defineOp({
   id: "reconcile.create-entry",
-  tool: { name: "account_statement_line_entry", skill: "account_money", hint: "Use to book a statement line that has no entry yet, such as bank fees or interest. Proposed for confirmation." }, // ACC T7.1 ◂
+  tool: { name: "account_statement_line_entry", skill: "account_reconcile", hint: "Use to book a statement line that has no entry yet, such as bank fees or interest. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/reconcile/lines/{id}/create-entry",
   kind: "write",
@@ -256,7 +256,7 @@ const confirmInput = z.object({ financeAccountId: z.string().min(1) }).strict();
 
 const reconcileConfirm = defineOp({
   id: "reconcile.confirm",
-  tool: { name: "account_confirm_reconciliation", skill: "account_money", hint: "Use when every line of the month is matched and the reconciliation can be closed. Proposed for confirmation." }, // ACC T7.1 ◂
+  tool: { name: "account_confirm_reconciliation", skill: "account_reconcile", hint: "Use when every line of the month is matched and the reconciliation can be closed. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/reconcile/{period}/confirm",
   kind: "write",
@@ -284,7 +284,7 @@ const reopenInput = z
 
 const reconcileReopen = defineOp({
   id: "reconcile.reopen",
-  tool: { name: "account_reopen_reconciliation", skill: "account_money", hint: "Use to reopen a confirmed bank reconciliation to fix it. Proposed for confirmation." }, // ACC T7.1 ◂
+  tool: { name: "account_reopen_reconciliation", skill: "account_reconcile", hint: "Use to reopen a confirmed bank reconciliation to fix it. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/reconcile/{period}/reopen",
   kind: "write",

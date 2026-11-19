@@ -469,7 +469,7 @@ function aiAgentSection(ops: ApiOp[]): string[] {
     "",
     "```json",
     JSON.stringify(
-      { tool: sampleRead.tool!.name, skill: "account", write: false, result: '{"ยอดค้างรับบาท":494300,"จำนวนใบค้างรับ":12}' },
+      { tool: sampleRead.tool!.name, skill: sampleRead.tool!.skill ?? "account", write: false, result: '{"ยอดค้างรับบาท":494300,"จำนวนใบค้างรับ":12}' },
       null,
       2,
     ),
@@ -492,7 +492,7 @@ function aiAgentSection(ops: ApiOp[]): string[] {
     JSON.stringify(
       {
         tool: sample.tool!.name,
-        skill: "account",
+        skill: sample.tool!.skill ?? "account", // ACC T7.9 ▸ สกิลจริงของเครื่องมือตัวอย่าง (account_create_document อยู่หมวด account_documents) ◂
         write: true,
         pendingConfirmation: true,
         conversationId: "cnv_8f2a",
