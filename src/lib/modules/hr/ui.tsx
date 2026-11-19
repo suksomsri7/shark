@@ -385,7 +385,7 @@ export async function HrLeaveSection({ systemId }: { systemId: string }) {
               <HrDateField name="toDate" required label={tg("leave.to")} className="w-40" /* HR VIS-5e · A ◂ D11 */ />
             </label>
             <label className={`flex flex-1 flex-col gap-1 text-xs ${muted}`}>
-              {tg("leave.reason") /* HR VIS-5e · A ◂ */}
+              {tg("leave.reasonLabel") /* HR VIS-5e · A ◂ */}
               <input name="reason" placeholder={tg("leave.reasonPh") /* HR VIS-5e · A ◂ */} className="input min-w-0" />
             </label>
             <SubmitButton variant="ghost">{tg("leave.submit") /* HR VIS-5e · A ◂ */}</SubmitButton>

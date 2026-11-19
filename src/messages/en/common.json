@@ -2122,7 +2122,7 @@
         "employeeChoose": "Choose an employee",
         "from": "From",
         "to": "To",
-        "reason": "Reason",
+        "reasonLabel": "Reason",
         "reasonPh": "e.g. taking my child to the doctor",
         "submit": "+ File leave",
         "history": "Leave history",
