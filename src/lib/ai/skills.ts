@@ -162,7 +162,7 @@ export const SKILLS: Skill[] = [
     id: "account_ledger",
     label: "บัญชี: สมุดรายวัน ผังบัญชี ปิดงวด สินทรัพย์ ภาษีหัก ณ ที่จ่าย",
     summary:
-      "Accounting ledger: journal entries (read, reverse, flag), chart of accounts and automatic posting accounts, period list and close checklist, VAT filed months, fixed assets, withholding tax certificates and PND filing marks, report e-mails, e-Tax settings.",
+      "Accounting ledger: journal entries (read, reverse, flag), chart of accounts and automatic posting accounts, period list and close checklist, VAT filed months, fixed assets, withholding tax certificates and PND filing marks, report e-mails, e-Tax settings, auditing the books (findings and proposed fixes) and the month-close checklist and pack.",
     tools: [
       "account_get_journal", "account_reverse_journal", "account_flag_journal", "account_create_ledger_account", "account_update_ledger_account",
       "account_set_ledger_account_active", "account_mappings", "account_doc_type_accounts", "account_set_mapping", "account_set_doc_type_account",
@@ -170,6 +170,8 @@ export const SKILLS: Skill[] = [
       "account_depreciation_preview", "account_register_asset", "account_dispose_asset", "account_get_wht_cert", "account_wht_credits",
       "account_wht_filings", "account_issue_wht_cert", "account_wht_mark_filed", "account_wht_unmark_filed", "account_email_report",
       "account_etax_settings",
+      "account_audit_run", "account_audit_findings", "account_audit_dismiss", "account_audit_reopen", "account_audit_propose_fix", // ACC T7.3 ▸ ตรวจสมุด ◂
+      "account_month_close_status", "account_month_close_prepare", // ACC T7.4 ▸ ปิดเดือน ◂
     ],
     systems: ["ACCOUNT"],
   },

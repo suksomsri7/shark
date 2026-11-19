@@ -485,6 +485,7 @@ const MODULE_SCOPES: Record<string, ScopeDescriptor> = {
   AccountProductBundleItem: sys(),
   AccountProductOpeningLot: sys(),
   AccountDeferral: sys(), // ACC T5.10 — รายได้รับล่วงหน้าทยอยรับรู้
+  AccountAuditDismissal: sys(), // ACC T7.3 — ข้อค้นพบของชุดตรวจสมุดที่คนปิดพร้อมเหตุผล
   AccountCategory: sys(),
   AccountFinance: sys(),
   // WO 5.1 (บัญชี V2 §10.1) — ยอดยกมาหลายรายการ + โอนระหว่างช่องทาง ของ AccountFinance (ผูก tenantId+systemId ทั้งคู่)

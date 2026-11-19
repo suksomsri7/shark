@@ -1,5 +1,5 @@
 // QC — API บัญชี ACC T7.3 T7.4 T7.6 T7.7 (เลน 1): วงเงินของเลขา · ค่ากฎหมาย/ทะเบียนคำเตือน · ตรวจสมุด · ปิดเดือน
-// test id ของ op (ด่าน fitness F13.1): T7B-R1 … T7B-R12
+// test id ของ op (ด่าน fitness F13.1): T7B-R1 … T7B-R11
 // ข้อสอบเต็มของงาน: qc-account-api-ai-fence · qc-account-api-ai-legal · qc-acc-v2-audit-engine · qc-acc-v2-month-close — ชุดนี้ตรวจรูปคำตอบ REST + สิทธิ์ของคีย์
 // 🔴 tenant ใหม่ของตัวเอง · ลบทิ้งใน finally · ไม่มีโมเดลจริง
 // รัน: bash scripts/iso.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-account-api-t7b.mts
@@ -57,6 +57,38 @@ try {
   chk("T7B-R3", "GET /legal/lookup?table=vat (คีย์อ่าน) = 7% VERIFIED + อ้างอิง · ?q=ภาษีป้าย = covered:false · ไม่มี path/ป้าย/ถูกกฎหมาย", r3.status === 200 && r3.body?.data?.rows?.[0]?.valueLabel === "7%" && r3.body.data.rows[0].certainty === "VERIFIED" && r3q.body?.data?.covered === false && !FORBID.test(JSON.stringify(r3.body) + JSON.stringify(r3q.body)), "200", `${r3.status} ${JSON.stringify(r3.body).slice(0, 300)}`);
   const r4 = await call("GET", "/legal/warnings?code=DEPOSIT_FORFEIT_VAT", kR.rawKey);
   chk("T7B-R4", "GET /legal/warnings?code=… = 1 รหัส · certainty ตามป้าย · ไม่มี path/ป้ายตัวอักษร", r4.status === 200 && r4.body?.data?.rows?.length === 1 && ["VERIFIED", "SYSTEM_DEFAULT"].includes(r4.body.data.rows[0].certainty) && !FORBID.test(JSON.stringify(r4.body)), "200", `${r4.status} ${JSON.stringify(r4.body).slice(0, 300)}`);
+
+  // ═══ T7.3 ตรวจสมุด (ฝัง JV มือที่ยังไม่อนุมัติ 1 ใบ) ═══
+  const L = async (code: string) => (await prisma.accountLedger.findFirst({ where: { systemId: SYS, code }, select: { id: true } }))!.id;
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(new Date());
+  const jv = await call("POST", "/journal", kO.rawKey, { date: today, memo: "JV รออนุมัติ (REST)", lines: [{ accountId: await L("6900"), debitSatang: 1_000, creditSatang: 0 }, { accountId: await L("1000"), debitSatang: 0, creditSatang: 1_000 }] });
+  const jvId = jv.body?.data?.id ?? jv.body?.data?.entryId;
+  const r5 = await call("GET", "/audit/run", kR.rawKey);
+  const unap = r5.body?.data?.checks?.find((c: Any) => c.id === "JV_UNAPPROVED");
+  chk("T7B-R5", "GET /audit/run (คีย์อ่าน): ทุกเช็กมีสถานะ · JV_UNAPPROVED พบ 1 · ไม่มี path/ป้าย", r5.status === 200 && r5.body.data.checks.length >= 20 && unap?.status === "FOUND" && unap.count === 1 && !FORBID.test(JSON.stringify(r5.body)), "200", `${r5.status} ${jv.status} ${JSON.stringify(unap)} ${JSON.stringify(jv.body).slice(0, 200)}`);
+  const r6 = await call("GET", "/audit/findings?check=JV_UNAPPROVED", kR.rawKey);
+  const f6 = r6.body?.data?.findings?.[0];
+  chk("T7B-R6", "GET /audit/findings?check=…: ข้อค้นพบมีกุญแจ · ลิงก์ · ข้อเสนอแก้ (account_approve_journal)", r6.status === 200 && f6?.key === jvId && f6?.ref?.kind === "entry" && f6?.fix?.tool === "account_approve_journal", "1", `${r6.status} ${JSON.stringify(r6.body).slice(0, 300)}`);
+  const r9 = await call("GET", `/audit/fix?check=JV_UNAPPROVED&key=${f6?.key}`, kR.rawKey);
+  chk("T7B-R9", "GET /audit/fix: คืนคำสั่งแก้ 1 รายการ (REST ไม่ลงมือ) · ข้อที่ไม่มีอยู่ = รายการว่าง", r9.status === 200 && r9.body?.data?.proposals?.[0]?.tool === "account_approve_journal" && (await call("GET", "/audit/fix?check=JV_UNAPPROVED&key=nope", kR.rawKey)).body?.data?.proposals?.length === 0, "1", `${r9.status} ${JSON.stringify(r9.body).slice(0, 300)}`);
+  const r7bad = await call("POST", "/audit/dismiss", kO.rawKey, { check: "JV_UNAPPROVED", key: "nope", reason: "ไม่มีจริง" });
+  const r7 = await call("POST", "/audit/dismiss", kO.rawKey, { check: "JV_UNAPPROVED", key: f6?.key, reason: "ผู้จัดการอนุมัติด้วยวาจาแล้ว" });
+  const r7ro = await call("POST", "/audit/dismiss", kR.rawKey, { check: "JV_UNAPPROVED", key: f6?.key, reason: "ทดสอบสิทธิ์" });
+  const after7 = await call("GET", "/audit/run?check=JV_UNAPPROVED", kR.rawKey);
+  chk("T7B-R7", "POST /audit/dismiss: ปิดได้ (ตรวจใหม่ไม่ขึ้น) · ข้อไม่มีจริง = 409 · คีย์อ่าน = 403", r7.status === 200 && r7bad.status === 409 && r7ro.status === 403 && after7.body?.data?.checks?.[0]?.count === 0 && after7.body.data.checks[0].dismissed === 1, "200/409/403", `${r7.status} ${r7bad.status} ${r7ro.status} ${JSON.stringify(after7.body?.data?.checks?.[0])}`);
+  const r8 = await call("POST", "/audit/reopen", kO.rawKey, { check: "JV_UNAPPROVED", key: f6?.key });
+  const r8again = await call("POST", "/audit/reopen", kO.rawKey, { check: "JV_UNAPPROVED", key: f6?.key });
+  chk("T7B-R8", "POST /audit/reopen: เปิดคืน 200 · ซ้ำ = 409", r8.status === 200 && r8again.status === 409, "200/409", `${r8.status} ${r8again.status}`);
+
+  // ═══ T7.4 ปิดเดือน ═══
+  const ym = today.slice(0, 7);
+  const r10 = await call("GET", `/month-close/${ym}`, kO.rawKey);
+  const r10bad = await call("GET", "/month-close/2026-13", kO.rawKey);
+  const r10ro = await call("GET", `/month-close/${ym}`, kR.rawKey);
+  chk("T7B-R10", "GET /month-close/{period}: 10 ขั้น · ข้อความร่างให้นักบัญชี · งวดผิดรูป = 422 · คีย์อ่านไม่มีสิทธิ์ปิดงวด = 403", r10.status === 200 && r10.body?.data?.steps?.length === 10 && /ไม่ได้ยื่นแบบ/.test(r10.body.data.draftNoticeTh) && r10bad.status === 422 && r10ro.status === 403, "200/422/403", `${r10.status} ${r10bad.status} ${r10ro.status} ${JSON.stringify(r10.body).slice(0, 200)}`);
+  const r11 = await call("GET", `/month-close/${ym}/pack`, kO.rawKey);
+  const tools11 = (r11.body?.data?.proposals ?? []).map((p: Any) => p.tool);
+  chk("T7B-R11", "GET /month-close/{period}/pack: ชุดเรียงขั้น — อนุมัติ JV ก่อน · ปิดงวดท้ายสุด · REST ไม่ลงมือ (งวดยังเปิด)", r11.status === 200 && tools11[tools11.length - 1] === "account_close_period" && tools11.includes("account_approve_journal") && (await prisma.accountPeriod.findFirst({ where: { systemId: SYS, periodKey: ym }, select: { status: true } }))?.status !== "CLOSED", "close last", `${r11.status} ${JSON.stringify(tools11)}`);
 } catch (e) {
   chk("CRASH", "จบ", false, "จบ", e instanceof Error ? (e.stack ?? e.message) : String(e));
 } finally {

@@ -89,11 +89,17 @@ export async function proposeBatch(
   if (list.length === 0) return {};
   if (!ctx.conversationId) return { error: "ต้องอยู่ในบทสนทนาก่อนจึงจะเสนอการกระทำได้" };
   const title = typeof d.batchTitle === "string" ? d.batchTitle : "ชุดข้อเสนอ";
-  const batchId = `b_${createHash("sha256").update(JSON.stringify([ctx.tenantId, ctx.conversationId, title, list])).digest("hex").slice(0, 20)}`;
+  const baseId = `b_${createHash("sha256").update(JSON.stringify([ctx.tenantId, ctx.conversationId, title, list])).digest("hex").slice(0, 20)}`;
   const { listBatchProposals } = await import("./proposals");
-  const existing = await listBatchProposals(ctx.tenantId, batchId);
-  if (existing.length > 0) {
-    return { batchId, proposals: existing.map((r) => ({ proposalId: r.id, title: r.summary })), waiting: "user_confirm" };
+  // ชุดเดิมที่ยังมีใบรอยืนยัน = คืนชุดเดิม (เรียกซ้ำไม่สร้างซ้ำ) · ชุดเดิมปิดหมดแล้ว (ยกเลิก/ทำแล้ว) = รุ่นถัดไปของชุด
+  let batchId = baseId;
+  for (let gen = 1; gen < 50; gen++) {
+    const existing = await listBatchProposals(ctx.tenantId, batchId);
+    if (existing.length === 0) break;
+    if (existing.some((r) => r.status === "PENDING" && r.expiresAt > new Date())) {
+      return { batchId, proposals: existing.map((r) => ({ proposalId: r.id, title: r.summary })), waiting: "user_confirm" };
+    }
+    batchId = `${baseId}-${gen + 1}`;
   }
   const out: { proposalId?: string; title: string; error?: string }[] = [];
   let index = 0;

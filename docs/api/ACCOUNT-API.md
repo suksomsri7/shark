@@ -1,7 +1,7 @@
 # Lekaa Accounting API
 
 Machine readable contract: `/api/v1/account/openapi.json` (OpenAPI 3.1.0, no API key needed).
-Base URL: `https://shark.in.th/api/v1/account` - contract version 1.0.0 - 275 operations.
+Base URL: `https://shark.in.th/api/v1/account` - contract version 1.0.0 - 282 operations.
 Generated from the operation registry by `scripts/gen-account-api-docs.mts`. Do not edit by hand: run the script.
 
 ## Who this is for
@@ -139,6 +139,50 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/assets" \
 
 ```bash
 curl -sS -X GET "https://shark.in.th/api/v1/account/audit/changes" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `audit.findings`
+
+**GET /audit/findings** - Findings of the audit engine, most severe first: check id, finding key, severity, Thai title and detail, the document/entry/payment it points at, the amount, the law (Thai) and the suggested fix as an assistant tool call (never applied automatically). Paged, 50 per page. · scope: `account.report.view` · read · AI tool: `account_audit_findings`
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `check` | enum("TAXINV_INCOMPLETE", "VAT_PARKED_PAST_MONTH", "FILED_MONTH_CHANGED", "INPUT_VAT_PAST_WINDOW", "INPUT_VAT_WINDOW_CLOSING", "VAT_THRESHOLD_EXCEEDED", "VAT_THRESHOLD_NEAR", "WHT_WITHOUT_CERT", "WHT_CREDIT_OWED", "DOC_NUMBER_GAP", "EXPENSE_NO_ATTACHMENT", "DEPOSIT_UNCLEARED", "BAD_DEBT_NO_EVIDENCE", "ETAX_PROBLEM", "JV_UNAPPROVED", "JV_NEEDS_REVIEW", "LATE_MANUAL_ENTRY", "SUSPENSE_BALANCE", "BANK_UNRECONCILED", "NEGATIVE_CASH", "POS_UNPOSTED", "NEGATIVE_STOCK", "STOCK_ISSUE_NO_APPROVER", "DEFERRAL_NOT_RECOGNISED", "TAX_ADD_BACK") | no | Only this check. One of: TAXINV_INCOMPLETE, VAT_PARKED_PAST_MONTH, FILED_MONTH_CHANGED, INPUT_VAT_PAST_WINDOW, INPUT_VAT_WINDOW_CLOSING, VAT_THRESHOLD_EXCEEDED, VAT_THRESHOLD_NEAR, WHT_WITHOUT_CERT, WHT_CREDIT_OWED, DOC_NUMBER_GAP, EXPENSE_NO_ATTACHMENT, DEPOSIT_UNCLEARED, BAD_DEBT_NO_EVIDENCE, ETAX_PROBLEM, JV_UNAPPROVED, JV_NEEDS_REVIEW, LATE_MANUAL_ENTRY, SUSPENSE_BALANCE, BANK_UNRECONCILED, NEGATIVE_CASH, POS_UNPOSTED, NEGATIVE_STOCK, STOCK_ISSUE_NO_APPROVER, DEFERRAL_NOT_RECOGNISED, TAX_ADD_BACK. |
+| `severity` | enum("HIGH", "MEDIUM", "LOW") | no | Minimum severity: HIGH, MEDIUM or LOW (default LOW = everything). |
+| `includeDismissed` | boolean | no | Also list findings a person closed (with their reason). |
+| `page` | integer | no | min 1 |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/account/audit/findings" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `audit.propose-fix`
+
+**GET /audit/fix** - The suggested fix of one audit finding as an assistant tool call (`proposals[0] = { tool, args, title }`), re-checked against the books now. Through the assistant this becomes a proposal the person confirms; over REST it is returned for your own system to call. A finding without a safe automatic fix returns an empty list and the Thai reason. · scope: `account.report.view` · read · AI tool: `account_audit_propose_fix`
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `check` | enum("TAXINV_INCOMPLETE", "VAT_PARKED_PAST_MONTH", "FILED_MONTH_CHANGED", "INPUT_VAT_PAST_WINDOW", "INPUT_VAT_WINDOW_CLOSING", "VAT_THRESHOLD_EXCEEDED", "VAT_THRESHOLD_NEAR", "WHT_WITHOUT_CERT", "WHT_CREDIT_OWED", "DOC_NUMBER_GAP", "EXPENSE_NO_ATTACHMENT", "DEPOSIT_UNCLEARED", "BAD_DEBT_NO_EVIDENCE", "ETAX_PROBLEM", "JV_UNAPPROVED", "JV_NEEDS_REVIEW", "LATE_MANUAL_ENTRY", "SUSPENSE_BALANCE", "BANK_UNRECONCILED", "NEGATIVE_CASH", "POS_UNPOSTED", "NEGATIVE_STOCK", "STOCK_ISSUE_NO_APPROVER", "DEFERRAL_NOT_RECOGNISED", "TAX_ADD_BACK") | yes | - |
+| `key` | string | yes | min length 1 · max length 120 |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/account/audit/fix?check=TAXINV_INCOMPLETE&key=example%20key" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `audit.run`
+
+**GET /audit/run** - Audit the books now: every deterministic check of the accounting audit engine (tax invoice missing buyer items, output VAT parked across months, payments withheld without a 50 bis certificate, POS bills not posted, document number gaps, expenses without attachments, entries in filed months, unreconciled bank lines, unapproved or flagged manual journals, late manual entries, input VAT near or past its claim window, WHT certificates owed by customers, VAT registration threshold, old deposits, add-back expenses, deferred revenue not recognised, goods issues without approver, bad debts without evidence, failed e-Tax sends, negative stock or cash, suspense balance). Returns one row per check (status, count, severity, law) and the totals; findings closed by a person with a reason are left out. · scope: `account.report.view` · read · AI tool: `account_audit_run`
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `check` | enum("TAXINV_INCOMPLETE", "VAT_PARKED_PAST_MONTH", "FILED_MONTH_CHANGED", "INPUT_VAT_PAST_WINDOW", "INPUT_VAT_WINDOW_CLOSING", "VAT_THRESHOLD_EXCEEDED", "VAT_THRESHOLD_NEAR", "WHT_WITHOUT_CERT", "WHT_CREDIT_OWED", "DOC_NUMBER_GAP", "EXPENSE_NO_ATTACHMENT", "DEPOSIT_UNCLEARED", "BAD_DEBT_NO_EVIDENCE", "ETAX_PROBLEM", "JV_UNAPPROVED", "JV_NEEDS_REVIEW", "LATE_MANUAL_ENTRY", "SUSPENSE_BALANCE", "BANK_UNRECONCILED", "NEGATIVE_CASH", "POS_UNPOSTED", "NEGATIVE_STOCK", "STOCK_ISSUE_NO_APPROVER", "DEFERRAL_NOT_RECOGNISED", "TAX_ADD_BACK") | no | Only this check. One of: TAXINV_INCOMPLETE, VAT_PARKED_PAST_MONTH, FILED_MONTH_CHANGED, INPUT_VAT_PAST_WINDOW, INPUT_VAT_WINDOW_CLOSING, VAT_THRESHOLD_EXCEEDED, VAT_THRESHOLD_NEAR, WHT_WITHOUT_CERT, WHT_CREDIT_OWED, DOC_NUMBER_GAP, EXPENSE_NO_ATTACHMENT, DEPOSIT_UNCLEARED, BAD_DEBT_NO_EVIDENCE, ETAX_PROBLEM, JV_UNAPPROVED, JV_NEEDS_REVIEW, LATE_MANUAL_ENTRY, SUSPENSE_BALANCE, BANK_UNRECONCILED, NEGATIVE_CASH, POS_UNPOSTED, NEGATIVE_STOCK, STOCK_ISSUE_NO_APPROVER, DEFERRAL_NOT_RECOGNISED, TAX_ADD_BACK. |
+| `severity` | enum("HIGH", "MEDIUM", "LOW") | no | Minimum severity: HIGH, MEDIUM or LOW (default LOW = everything). |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/account/audit/run" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -837,6 +881,32 @@ No query parameters.
 
 ```bash
 curl -sS -X GET "https://shark.in.th/api/v1/account/mappings" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `month-close.prepare`
+
+**GET /month-close/{period}/pack** - The month-close pack of one period: every step's tool call in checklist order with closing the period last (`proposals[] = { tool, args, title }`). Through the assistant this becomes one batch of proposals the owner or accountant confirms item by item or all at once (closing the period always needs the two-step confirmation). Over REST it is returned for review only. Calling it again for an unchanged book returns the same pack. · scope: `account.period.close` · read · AI tool: `account_month_close_prepare`
+
+Path parameters: `period` (required).
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/account/month-close/123/pack" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `month-close.status`
+
+**GET /month-close/{period}** - Month-close checklist of one period, in order: bank reconciliation per account, high-severity audit findings, depreciation, deferred revenue recognition, recurring documents, unposted POS bills, adjusting entries (suspense, flagged, unapproved manual journals), PP30 draft numbers, PND/50 bis certificates, period lock. Each step has state (DONE, NEEDS_ACTION, BLOCKED, NOT_APPLICABLE) with the Thai reason, the numbers and the assistant tool calls that would do it. Nothing is filed with any authority; the PP30/PND numbers are a draft for the shop's accountant. · scope: `account.period.close` · read · AI tool: `account_month_close_status`
+
+Path parameters: `period` (required).
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/account/month-close/123" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -1760,6 +1830,41 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/assets" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{"name":"example name","acquiredDate":"example acquiredDate","startDepDate":"example startDepDate","costSatang":10000,"salvageValueSatang":10000,"usefulLifeMonths":1,"assetAccountId":"example assetAccountId","accumAccountId":"example accumAccountId","expenseAccountId":"example expenseAccountId"}'
+```
+
+#### `audit.dismiss`
+
+**POST /audit/dismiss** - Close one audit finding with a reason (kept and audited; the next run does not show it again until reopened). · scope: `account.journal.adjust` · write · AI tool: `account_audit_dismiss`
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `check` | enum("TAXINV_INCOMPLETE", "VAT_PARKED_PAST_MONTH", "FILED_MONTH_CHANGED", "INPUT_VAT_PAST_WINDOW", "INPUT_VAT_WINDOW_CLOSING", "VAT_THRESHOLD_EXCEEDED", "VAT_THRESHOLD_NEAR", "WHT_WITHOUT_CERT", "WHT_CREDIT_OWED", "DOC_NUMBER_GAP", "EXPENSE_NO_ATTACHMENT", "DEPOSIT_UNCLEARED", "BAD_DEBT_NO_EVIDENCE", "ETAX_PROBLEM", "JV_UNAPPROVED", "JV_NEEDS_REVIEW", "LATE_MANUAL_ENTRY", "SUSPENSE_BALANCE", "BANK_UNRECONCILED", "NEGATIVE_CASH", "POS_UNPOSTED", "NEGATIVE_STOCK", "STOCK_ISSUE_NO_APPROVER", "DEFERRAL_NOT_RECOGNISED", "TAX_ADD_BACK") | yes | - |
+| `key` | string | yes | Finding key from account_audit_findings. · min length 1 · max length 120 |
+| `reason` | string | yes | Why it is not a problem. · min length 3 · max length 300 |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/account/audit/dismiss" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"check":"TAXINV_INCOMPLETE","key":"example key","reason":"reason for the audit log"}'
+```
+
+#### `audit.reopen`
+
+**POST /audit/reopen** - Reopen a closed audit finding so the next run shows it again (the closing row and its reason stay in the history). · scope: `account.journal.adjust` · write · AI tool: `account_audit_reopen`
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `check` | enum("TAXINV_INCOMPLETE", "VAT_PARKED_PAST_MONTH", "FILED_MONTH_CHANGED", "INPUT_VAT_PAST_WINDOW", "INPUT_VAT_WINDOW_CLOSING", "VAT_THRESHOLD_EXCEEDED", "VAT_THRESHOLD_NEAR", "WHT_WITHOUT_CERT", "WHT_CREDIT_OWED", "DOC_NUMBER_GAP", "EXPENSE_NO_ATTACHMENT", "DEPOSIT_UNCLEARED", "BAD_DEBT_NO_EVIDENCE", "ETAX_PROBLEM", "JV_UNAPPROVED", "JV_NEEDS_REVIEW", "LATE_MANUAL_ENTRY", "SUSPENSE_BALANCE", "BANK_UNRECONCILED", "NEGATIVE_CASH", "POS_UNPOSTED", "NEGATIVE_STOCK", "STOCK_ISSUE_NO_APPROVER", "DEFERRAL_NOT_RECOGNISED", "TAX_ADD_BACK") | yes | - |
+| `key` | string | yes | min length 1 · max length 120 |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/account/audit/reopen" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"check":"TAXINV_INCOMPLETE","key":"example key"}'
 ```
 
 #### `bad-debt.allowance`
@@ -4777,7 +4882,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/account/wht/filings/123/123" \
 
 ## AI tools
 
-220 of these operations are also exposed to the Lekaa assistant as tools. The core bookkeeping tools form the `account` skill; the others are split by area into `account_ledger`, `account_money`, `account_records`, `account_settings` so the assistant loads only the tools a request needs. Operations without a tool are listed with the reason in the coverage table kept with the source (T7.1).
+227 of these operations are also exposed to the Lekaa assistant as tools. The core bookkeeping tools form the `account` skill; the others are split by area into `account_ledger`, `account_money`, `account_records`, `account_settings` so the assistant loads only the tools a request needs. Operations without a tool are listed with the reason in the coverage table kept with the source (T7.1).
 Read tools run straight away. Write and danger tools never run by themselves: they create a proposal that the shop owner confirms in the app, and only then the very same operation below is executed, with the confirming person's permissions and their name in the audit log. Danger tools need a second confirmation.
 
 `account_report` covers all seven reporting operations through its `kind` argument (`trial-balance`, `profit-loss`, `balance-sheet`, `cash-flow`, `vat-pp30`, `aging`, `general-ledger`).
@@ -4795,6 +4900,11 @@ Read tools run straight away. Write and danger tools never run by themselves: th
 | `account_assets` | `account` | `assets.list` | read | `account.asset.manage` |
 | `account_assistant_limits` | `account_settings` | `settings.assistant-limits` | read | `account.settings.manage` |
 | `account_audit_changes` | `account` | `audit.changes` | read | `account.journal.view` |
+| `account_audit_dismiss` | `account_ledger` | `audit.dismiss` | write | `account.journal.adjust` |
+| `account_audit_findings` | `account_ledger` | `audit.findings` | read | `account.report.view` |
+| `account_audit_propose_fix` | `account_ledger` | `audit.propose-fix` | read | `account.report.view` |
+| `account_audit_reopen` | `account_ledger` | `audit.reopen` | write | `account.journal.adjust` |
+| `account_audit_run` | `account_ledger` | `audit.run` | read | `account.report.view` |
 | `account_auto_match_statement` | `account_money` | `reconcile.auto-match` | write | `account.reconcile` |
 | `account_bad_debt` | `account` | `bad-debt.summary` | read | `account.report.view` |
 | `account_books_retention` | `account` | `books.retention` | read | `account.report.view` |
@@ -4891,6 +5001,8 @@ Read tools run straight away. Write and danger tools never run by themselves: th
 | `account_match_statement_line` | `account_money` | `reconcile.match` | write | `account.reconcile` |
 | `account_merge_candidates` | `account_records` | `contacts.merge-candidates` | read | `account.contact.merge` |
 | `account_merge_contacts` | `account` | `contacts.merge` | danger | `account.contact.merge` |
+| `account_month_close_prepare` | `account_ledger` | `month-close.prepare` | read | `account.period.close` |
+| `account_month_close_status` | `account_ledger` | `month-close.status` | read | `account.period.close` |
 | `account_opening_stock` | `account_records` | `products.opening-lots` | read | `account.doc.view` |
 | `account_parked_vat` | `account` | `reports.parked-vat` | read | `account.tax.view` |
 | `account_parse_quick_create` | `account` | `documents.parse` | read | `account.doc.view` |
@@ -5018,7 +5130,7 @@ curl -sS "https://shark.in.th/api/v1/ai/skills/account" -H "Authorization: Beare
 
 `GET https://shark.in.th/api/v1/ai/skills` lists the skills this shop can use. The accounting skill is listed only when the shop has an active accounting book and the key is allowed to call at least one of its tools: a key created with an explicit scope list needs at least one `account.*` scope, a key created without any scope list (the older, unrestricted kind) sees them all. A shop without accounting, or a key without the scopes, gets 404 from `https://shark.in.th/api/v1/ai/skills/account` - the same answer as a skill that does not exist.
 
-`GET https://shark.in.th/api/v1/ai/skills/account` returns the 107 core tools in OpenAI function-calling shape, so they can be handed to the model without conversion; the area skills (`account_ledger`, `account_money`, `account_records`, `account_settings`) are served the same way at `https://shark.in.th/api/v1/ai/skills/<id>`. Across all of them there are 220 tools (92 read, 128 write or danger):
+`GET https://shark.in.th/api/v1/ai/skills/account` returns the 107 core tools in OpenAI function-calling shape, so they can be handed to the model without conversion; the area skills (`account_ledger`, `account_money`, `account_records`, `account_settings`) are served the same way at `https://shark.in.th/api/v1/ai/skills/<id>`. Across all of them there are 227 tools (97 read, 130 write or danger):
 
 ```text
 { "id": "account", "label": "บัญชี", "summary": "...", "tools": [

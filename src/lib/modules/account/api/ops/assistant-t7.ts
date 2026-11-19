@@ -6,6 +6,9 @@ import { ApiError } from "../respond";
 import { assistantLimitsView, saveAssistantLimits } from "../../assistant-limits";
 import { LEGAL_TABLES, lookupLegal, searchLegalWarnings, type LegalTable } from "../../legal-lookup";
 import { LEGAL_WARNING_CODES } from "@/lib/core/settings/legal/warnings";
+import { AUDIT_CHECKS, AUDIT_SEVERITIES, dismissFinding, findAuditFinding, reopenFinding, runAudit, type AuditSeverity } from "../../audit-checks";
+import { actorAuditId, actorAuditType } from "../actor";
+import { monthCloseStatus, monthClosePack } from "../../month-close";
 
 // ═══════════════ T7.6 วงเงินของเลขาต่อบทบาทบัญชี ═══════════════
 
@@ -106,4 +109,154 @@ const legalWarnings = defineOp({
   },
 });
 
-export const ASSISTANT_T7_OPS: ApiOp[] = [assistantLimitsGet, assistantLimitsUpdate, legalLookup, legalWarnings];
+// ═══════════════ T7.3 ตรวจสมุด ═══════════════
+
+const CHECK_IDS = AUDIT_CHECKS.map((c) => c.id) as [string, ...string[]];
+const auditFilter = {
+  check: z.enum(CHECK_IDS).optional().describe(`Only this check. One of: ${CHECK_IDS.join(", ")}.`),
+  severity: z.enum(AUDIT_SEVERITIES as [AuditSeverity, ...AuditSeverity[]]).optional().describe("Minimum severity: HIGH, MEDIUM or LOW (default LOW = everything)."),
+};
+
+const auditRun = defineOp({
+  id: "audit.run",
+  method: "GET",
+  path: "/audit/run",
+  kind: "read",
+  action: "account.report.view",
+  rate: "report",
+  summary:
+    "Audit the books now: every deterministic check of the accounting audit engine (tax invoice missing buyer items, output VAT parked across months, payments withheld without a 50 bis certificate, POS bills not posted, document number gaps, expenses without attachments, entries in filed months, unreconciled bank lines, unapproved or flagged manual journals, late manual entries, input VAT near or past its claim window, WHT certificates owed by customers, VAT registration threshold, old deposits, add-back expenses, deferred revenue not recognised, goods issues without approver, bad debts without evidence, failed e-Tax sends, negative stock or cash, suspense balance). Returns one row per check (status, count, severity, law) and the totals; findings closed by a person with a reason are left out.",
+  label: "ตรวจสมุดบัญชี",
+  tool: { name: "account_audit_run", skill: "account_ledger", hint: "Use when asked to check or audit the books, before closing a month or before a filing deadline. Read the findings with account_audit_findings." },
+  input: z.object(auditFilter).strict(),
+  test: "T7B-R5",
+  async handler({ actor, input }) {
+    const r = await runAudit({ tenantId: actor.tenantId, systemId: actor.systemId }, { checkIds: input.check ? [input.check] : undefined, minSeverity: input.severity as AuditSeverity | undefined });
+    return { asOf: r.asOf, totals: r.totals, checks: r.checks };
+  },
+});
+
+const auditFindings = defineOp({
+  id: "audit.findings",
+  method: "GET",
+  path: "/audit/findings",
+  kind: "read",
+  action: "account.report.view",
+  rate: "report",
+  summary:
+    "Findings of the audit engine, most severe first: check id, finding key, severity, Thai title and detail, the document/entry/payment it points at, the amount, the law (Thai) and the suggested fix as an assistant tool call (never applied automatically). Paged, 50 per page.",
+  label: "ข้อค้นพบจากการตรวจสมุด",
+  tool: { name: "account_audit_findings", skill: "account_ledger", hint: "Use after account_audit_run to list findings. To fix one, call account_audit_propose_fix with its check and key; the person confirms." },
+  input: z.object({ ...auditFilter, includeDismissed: z.coerce.boolean().optional().describe("Also list findings a person closed (with their reason)."), page: z.coerce.number().int().min(1).optional() }).strict(),
+  test: "T7B-R6",
+  async handler({ actor, input }) {
+    const r = await runAudit({ tenantId: actor.tenantId, systemId: actor.systemId }, { checkIds: input.check ? [input.check] : undefined, minSeverity: input.severity as AuditSeverity | undefined, includeDismissed: input.includeDismissed === true });
+    const page = input.page ?? 1;
+    const size = 50;
+    return { asOf: r.asOf, totals: r.totals, page, pageCount: Math.max(1, Math.ceil(r.findings.length / size)), findings: r.findings.slice((page - 1) * size, page * size) };
+  },
+});
+
+const auditDismiss = defineOp({
+  id: "audit.dismiss",
+  method: "POST",
+  path: "/audit/dismiss",
+  kind: "write",
+  action: "account.journal.adjust",
+  summary: "Close one audit finding with a reason (kept and audited; the next run does not show it again until reopened).",
+  label: "ปิดข้อค้นพบพร้อมเหตุผล",
+  tool: { name: "account_audit_dismiss", skill: "account_ledger", hint: "Only when the person says a finding is fine and gives the reason. Proposed for confirmation." },
+  input: z.object({ check: z.enum(CHECK_IDS), key: z.string().min(1).max(120).describe("Finding key from account_audit_findings."), reason: z.string().min(3).max(300).describe("Why it is not a problem.") }).strict(),
+  test: "T7B-R7",
+  async handler({ actor, input }) {
+    const r = await dismissFinding({ tenantId: actor.tenantId, systemId: actor.systemId }, { checkId: input.check, key: input.key, reason: input.reason }, { actorType: actorAuditType(actor) === "API_KEY" ? "API_KEY" : "USER", actorId: actorAuditId(actor), via: actor.kind === "user" ? "assistant" : "rest" });
+    if (!r.ok) throw new ApiError(409, "state_conflict", r.reason, "The finding is not in the latest audit run or the reason is too short.");
+    return { dismissed: true, check: input.check, key: input.key };
+  },
+});
+
+const auditReopen = defineOp({
+  id: "audit.reopen",
+  method: "POST",
+  path: "/audit/reopen",
+  kind: "write",
+  action: "account.journal.adjust",
+  summary: "Reopen a closed audit finding so the next run shows it again (the closing row and its reason stay in the history).",
+  label: "เปิดข้อค้นพบที่ปิดไว้",
+  tool: { name: "account_audit_reopen", skill: "account_ledger", hint: "Proposed for confirmation." },
+  input: z.object({ check: z.enum(CHECK_IDS), key: z.string().min(1).max(120) }).strict(),
+  test: "T7B-R8",
+  async handler({ actor, input }) {
+    const r = await reopenFinding({ tenantId: actor.tenantId, systemId: actor.systemId }, { checkId: input.check, key: input.key }, { actorType: actorAuditType(actor) === "API_KEY" ? "API_KEY" : "USER", actorId: actorAuditId(actor) });
+    if (!r.ok) throw new ApiError(409, "state_conflict", r.reason, "The finding is not closed.");
+    return { reopened: true, check: input.check, key: input.key };
+  },
+});
+
+const auditFix = defineOp({
+  id: "audit.propose-fix",
+  method: "GET",
+  path: "/audit/fix",
+  kind: "read",
+  action: "account.report.view",
+  summary:
+    "The suggested fix of one audit finding as an assistant tool call (`proposals[0] = { tool, args, title }`), re-checked against the books now. Through the assistant this becomes a proposal the person confirms; over REST it is returned for your own system to call. A finding without a safe automatic fix returns an empty list and the Thai reason.",
+  label: "ให้เลขาแก้ข้อค้นพบ",
+  tool: { name: "account_audit_propose_fix", skill: "account_ledger", batch: true, hint: "Creates the fix as a proposal card for the person to confirm. Never claim it is fixed before the confirmation succeeds." },
+  input: z.object({ check: z.enum(CHECK_IDS), key: z.string().min(1).max(120) }).strict(),
+  test: "T7B-R9",
+  async handler({ actor, input }) {
+    const f = await findAuditFinding({ tenantId: actor.tenantId, systemId: actor.systemId }, input.check, input.key);
+    if (!f) return { batchTitle: "แก้ข้อค้นพบ", proposals: [], noteTh: "ไม่พบข้อค้นพบนี้แล้ว (อาจแก้ไปแล้ว)" };
+    if (!f.fix) return { batchTitle: `แก้: ${f.titleTh}`, proposals: [], noteTh: "ข้อนี้ไม่มีการแก้อัตโนมัติที่ปลอดภัย — เปิดเอกสารแล้วแก้บนหน้าจอ" };
+    return { batchTitle: `แก้: ${f.titleTh}`, proposals: [{ tool: f.fix.tool, args: f.fix.args, title: f.fix.labelTh }], finding: { check: f.checkId, key: f.key, titleTh: f.titleTh } };
+  },
+});
+
+// ═══════════════ T7.4 ปิดเดือน ═══════════════
+
+const YM_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+const periodParam = (params: Record<string, string>) => {
+  const p = params.period ?? "";
+  if (!YM_RE.test(p)) throw new ApiError(422, "validation", "งวดต้องเป็นรูปแบบ YYYY-MM", "period must be YYYY-MM.");
+  return p;
+};
+
+const monthCloseGet = defineOp({
+  id: "month-close.status",
+  method: "GET",
+  path: "/month-close/{period}",
+  kind: "read",
+  action: "account.period.close",
+  rate: "report",
+  summary:
+    "Month-close checklist of one period, in order: bank reconciliation per account, high-severity audit findings, depreciation, deferred revenue recognition, recurring documents, unposted POS bills, adjusting entries (suspense, flagged, unapproved manual journals), PP30 draft numbers, PND/50 bis certificates, period lock. Each step has state (DONE, NEEDS_ACTION, BLOCKED, NOT_APPLICABLE) with the Thai reason, the numbers and the assistant tool calls that would do it. Nothing is filed with any authority; the PP30/PND numbers are a draft for the shop's accountant.",
+  label: "สถานะปิดเดือน",
+  tool: { name: "account_month_close_status", skill: "account_ledger", hint: "Use when asked what is left to close a month. Say that tax figures are a draft for the accountant and that the system files nothing." },
+  input: z.object({}).strict(),
+  test: "T7B-R10",
+  async handler({ actor, params }) {
+    return monthCloseStatus({ tenantId: actor.tenantId, systemId: actor.systemId }, periodParam(params));
+  },
+});
+
+const monthClosePrepare = defineOp({
+  id: "month-close.prepare",
+  method: "GET",
+  path: "/month-close/{period}/pack",
+  kind: "read",
+  action: "account.period.close",
+  rate: "report",
+  summary:
+    "The month-close pack of one period: every step's tool call in checklist order with closing the period last (`proposals[] = { tool, args, title }`). Through the assistant this becomes one batch of proposals the owner or accountant confirms item by item or all at once (closing the period always needs the two-step confirmation). Over REST it is returned for review only. Calling it again for an unchanged book returns the same pack.",
+  label: "เตรียมชุดปิดเดือน",
+  tool: { name: "account_month_close_prepare", skill: "account_ledger", batch: true, hint: "Creates the whole month-close pack as one batch of proposals. Never say the month is closed or anything is filed; the person confirms." },
+  input: z.object({}).strict(),
+  test: "T7B-R11",
+  async handler({ actor, params }) {
+    const mc = await monthCloseStatus({ tenantId: actor.tenantId, systemId: actor.systemId }, periodParam(params));
+    return { ...monthClosePack(mc), summary: mc.summary, steps: mc.steps.map((s) => ({ key: s.key, state: s.state, titleTh: s.titleTh, whyTh: s.whyTh })) };
+  },
+});
+
+export const ASSISTANT_T7_OPS: ApiOp[] = [assistantLimitsGet, assistantLimitsUpdate, legalLookup, legalWarnings, auditRun, auditFindings, auditDismiss, auditReopen, auditFix, monthCloseGet, monthClosePrepare];

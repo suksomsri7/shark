@@ -870,3 +870,23 @@ model AccountDeferral {
   @@index([systemId, status])
   @@index([systemId, documentId])
 }
+
+/// ACC T7.3 ▸ ข้อค้นพบของชุดตรวจสมุดที่คนปิด/ซ่อนพร้อมเหตุผล (ตรวจย้อนได้ · ตรวจรอบใหม่ไม่แสดงซ้ำ · เปิดคืนได้)
+model AccountAuditDismissal {
+  id            String    @id @default(cuid())
+  tenantId      String
+  systemId      String
+  checkId       String
+  findingKey    String
+  reason        String
+  dismissedById String?
+  /// USER | API_KEY (ผ่านเลขา = USER ของคนกดยืนยัน)
+  actorType     String    @default("USER")
+  createdAt     DateTime  @default(now())
+  /// เปิดคืน (แสดงอีกครั้ง) — แถวไม่ถูกลบ
+  reopenedAt    DateTime?
+  reopenedById  String?
+
+  @@unique([systemId, checkId, findingKey])
+  @@index([tenantId, systemId])
+}
