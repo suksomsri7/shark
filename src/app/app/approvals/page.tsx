@@ -20,6 +20,8 @@ import { LEGAL_OVERRIDE_ENTITY, legalOverrideSummaries } from "@/lib/core/settin
 // HR H2.3 ▸ คำขอสลับกะ: เพื่อนตอบรับ/ไม่รับ · ผู้ขอยกเลิก (ยังไม่เข้าสาย = ส่วนคำขอสลับกะ · อยู่ในสาย = แถว "คำขอของฉัน") — DTO จาก listMySwaps เท่านั้น
 import { employeeOfUser } from "@/lib/modules/hr/service";
 import { listMySwaps, SWAP_ENTITY, type SwapItem, type SwapSide } from "@/lib/modules/hr/swap";
+import Link from "next/link"; // HR VIS-5e · A ◂ OQ10
+import { hrPendingRequestCounts } from "@/lib/modules/hr/ui"; // HR VIS-5e · A ◂ OQ10 จำนวนคำขอ HR (ด่านผู้ดูของกล่องคำขอ)
 import { cancelSwapAction, respondSwapAction } from "@/lib/modules/hr/swap-actions";
 const SWAP_STATUS_MAP = { AWAITING_PEER: "รอเพื่อนตอบรับ", PENDING: "รอผู้จัดการ", APPROVED: "อนุมัติแล้ว", REJECTED: "ไม่อนุมัติ", CANCELLED: "ยกเลิก" };
 const hhmm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
@@ -102,6 +104,12 @@ export default async function ApprovalsPage() {
         title="อนุมัติ"
         desc="คำขอที่รอให้คุณตัดสิน และสถานะคำขอที่คุณยื่นเข้าสายอนุมัติ"
       />
+      {/* HR VIS-5e · A ▸ OQ10 (เจ้าของ 20 พ.ย.): คำขอ HR อยู่ในกล่องคำขอของระบบ HR — บอกจำนวน + ลิงก์ไปที่นั่น (เฉพาะผู้เปิดกล่องคำขอได้ · ไม่มีคำขอ = ไม่แสดง) ◂ */}
+      {await Promise.all([hrPendingRequestCounts(), getTranslations("hr.inbox")]).then(([rows, ti]) => rows.map(({ systemId, count }) => (
+        <Link key={systemId} href={`/app/sys/${systemId}/hr/requests`} className="card inline-flex min-h-[44px] items-center px-4 py-2 text-sm font-medium text-[color:var(--color-accent)]">
+          {ti("approvalsLink", { n: count })}
+        </Link>
+      )))}
 
       <Section title={`คำขอรอตัดสิน (${pending.length})`} card>
         {pending.length === 0 ? (

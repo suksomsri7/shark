@@ -1998,7 +1998,8 @@
         "none": "Cannot summarise this request — open it in Requests before deciding",
         "open": "Open to decide",
         "hoursN": "{n} h"
-      }
+      },
+      "approvalsLink": "HR requests waiting: {n} →"
     },
     "hub": {
       "title": "Team today",
@@ -2029,7 +2030,8 @@
         "workedSub": "{n} clocked in",
         "thin": "Thinnest cover",
         "thinSub": "{n} on site",
-        "methods": "Clocked in by"
+        "methods": "Clocked in by",
+        "legendLate": "Late / not in yet"
       },
       "month": {
         "title": "This month",
@@ -2058,6 +2060,100 @@
       "kiosk": {
         "title": "Open the time clock",
         "desc": "Staff clock in with their PIN on this device"
+      },
+      "links": {
+        "att": "Attendance",
+        "attDesc": "Clock in/out + history",
+        "leave": "Leave",
+        "leaveValue": "{n} pending",
+        "leaveDesc": "Approve / file leave",
+        "emp": "Employees",
+        "empValue": "{n} people",
+        "empDesc": "List + add employees",
+        "pay": "Payroll",
+        "payDesc": "Profiles + pay runs + payslips",
+        "settings": "Settings",
+        "settingsDesc": "Shifts · leave types · holidays",
+        "sales": "Sales teams",
+        "salesDesc": "Teams, team leads and who receives leads (shared with CRM)"
+      },
+      "noAccess": "No access yet — contact the shop owner"
+    },
+    "nav": {
+      "overview": "Overview",
+      "attendance": "Attendance",
+      "roster": "Roster",
+      "kiosk": "Kiosk",
+      "leave": "Leave",
+      "requests": "Requests",
+      "employees": "Employees",
+      "payroll": "Payroll",
+      "settings": "Settings",
+      "law": "Law tables",
+      "me": "Me",
+      "desc": "HR — staff system",
+      "links": "Manage connections →",
+      "descLeave": "Leave — approve / file leave",
+      "descKiosk": "Kiosk — staff clock in with their PIN"
+    },
+    "legacy": {
+      "leaveStatus": {
+        "PENDING": "Pending",
+        "APPROVED": "Approved",
+        "REJECTED": "Rejected",
+        "CANCELLED": "Cancelled"
+      },
+      "leaveType": {
+        "SICK": "Sick leave",
+        "PERSONAL": "Personal leave",
+        "VACATION": "Vacation",
+        "OTHER": "Other"
+      },
+      "clock": {
+        "addFirst": "Add employees first, then you can clock them in and out",
+        "in": "Clock in",
+        "out": "Clock out",
+        "kioskOnly": "Clock in with a PIN at the kiosk"
+      },
+      "leave": {
+        "pendingTitle": "Leave awaiting approval ({n})",
+        "pendingEmpty": "No leave awaiting approval — staff leave requests will show here",
+        "employee": "Employee",
+        "employeeChoose": "Choose an employee",
+        "from": "From",
+        "to": "To",
+        "reason": "Reason",
+        "reasonPh": "e.g. taking my child to the doctor",
+        "submit": "+ File leave",
+        "history": "Leave history",
+        "paidSplit": "Paid {paid} days · unpaid {unpaid} days",
+        "historyEmpty": "No leave history yet"
+      },
+      "kiosk": {
+        "title": "Self clock-in",
+        "noPinTitle": "No PIN yet",
+        "noPinHint": "{names} — set a PIN in the “Employees” tab first so they can clock in themselves"
+      },
+      "pin": {
+        "label": "Clock-in PIN (4–6 digits)",
+        "phSet": "Already set — type a new one to change it",
+        "ph": "e.g. 1234",
+        "saving": "Saving…",
+        "save": "Save PIN"
+      },
+      "bulk": {
+        "selectAll": "Select all ({n}/{total})",
+        "approve": "Approve selected ({n})",
+        "reject": "Reject selected ({n})",
+        "confirmApprove": "Approve the selected leave?",
+        "confirmReject": "Reject the selected leave?",
+        "picked": "{n} selected",
+        "cancel": "Cancel",
+        "working": "Working…",
+        "confirm": "Confirm",
+        "done": "{n} done",
+        "failed": " · {n} failed",
+        "none": "Nothing selected"
       }
     },
     "bank": {

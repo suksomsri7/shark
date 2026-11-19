@@ -1946,6 +1946,32 @@
    "note": "การ์ดลิงก์จากหน้าภาพรวม HR"
   },
   {
+   "page": "/app/sys/[id]",
+   "testid": "hr-hub-noaccess",
+   "kind": "display",
+   "interactive": false,
+   "file": "src/lib/modules/hr/ui.tsx",
+   "conditional": "ผู้ที่หน้าภาพรวม HR ไม่มีอะไรให้ดู: แท็บเดียว (ภาพรวม) · ไม่มีภาพรวมทีม · ไม่มีการ์ดลิงก์ (สมาชิกร้านที่ไม่มีสิทธิ์ HR และไม่ผูกพนักงาน)",
+   "roles": [
+    "member"
+   ],
+   "hiddenFor": [
+    "owner",
+    "manager",
+    "manager-branch",
+    "payroll",
+    "payrollSelf",
+    "staff",
+    "kiosk"
+   ],
+   "expect": {
+    "type": "ui"
+   },
+   "wo": "VIS-5e",
+   "oracle": "qc-hr-vis-5e",
+   "note": "OQ7/Y11 การ์ดข้อความ «ยังไม่มีสิทธิ์ — ติดต่อเจ้าของร้าน» — ไม่มีลิงก์ ไม่มีชื่อ/จำนวนพนักงาน"
+  },
+  {
    "page": "/app/sys/[id]/hr/roster",
    "testid": "hr-roster-page",
    "kind": "display",

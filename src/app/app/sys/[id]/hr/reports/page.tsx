@@ -45,7 +45,7 @@ export default async function HrReportsPage({ params, searchParams }: { params: 
   return (
     <div className="flex flex-col gap-5">
       <PageHeader title={`${def?.icon ?? ""} ${sys.name}`.trim()} desc={t("linkDesc")} back={{ href: `/app/sys/${id}`, label: sys.name }} />
-      <ModuleTabs items={await hrTabsFor(id, v)} />
+      <ModuleTabs items={await hrTabsFor(id, v)} wrap /* HR VIS-5e · A ◂ Y1 */ />
       <h1 className="text-2xl font-semibold">{t("title")}</h1>
       <HrReportsSection systemId={id} viewer={v} allowed={access.reports} report={report} period={period} unitId={unitId} units={units} dto={dto} flash={flash} fullIdExport={fullIdExport} />
       {report === "register" && <HrReportFullIdCard systemId={id} tenantId={auth.active.tenantId} viewer={v} />}

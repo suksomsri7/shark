@@ -130,7 +130,7 @@ export default async function HrAttendancePage({ params, searchParams }: { param
     <>
       <PageHeader title={`${def?.icon ?? ""} ${sys.name}`.trim()} desc={title} />
       {/* HR H2.10 ▸ แท็บตามผู้ดู ◂ */}
-      <ModuleTabs items={hrTabItems} />
+      <ModuleTabs items={hrTabItems} wrap /* HR VIS-5e · A ◂ Y1 */ />
     </>
   );
 

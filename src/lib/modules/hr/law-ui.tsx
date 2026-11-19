@@ -1,8 +1,8 @@
 // HR H3.3 ▸ หน้าตารางกฎหมาย (ภาพ 08 ส่วน "ตารางกฎหมาย") — server component ล้วน · อ่านอย่างเดียว ไม่มีฟอร์ม/ปุ่มบันทึก
 //   ต่างจากภาพโดยตั้งใจ (Q8): ไม่มี "เพิ่มช่วงมีผลใหม่"/"ร้านยืนยัน" (เขียนได้เฉพาะหลังบ้าน) · ไม่มีคอลัมน์ "ในร้านตอนนี้" (มาจากเงินเดือนรายคน)
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server"; // HR VIS-5e · A ◂ + getLocale
 import { formatBaht } from "@/lib/ui/money";
-import { formatThaiDate } from "@/lib/ui/date";
+import { formatShortDate } from "@/lib/ui/date"; // HR VIS-5e · A ◂ L10 วันตามภาษาของจอ
 import { annualTaxV2, parseDeductionJson, parseSsoJson, parseTaxJson, ssoV2 } from "./payroll-rules-v2";
 import type { LawView, LawViewRow } from "./law";
 import type { ReactNode } from "react"; // HR VIS-5d ◂
@@ -56,7 +56,7 @@ const td = "whitespace-nowrap border-b border-[color:var(--color-line)] px-3 py-
 // HR VIS-5d ▸ หัว/ช่องที่ตัดบรรทัดได้ — ตารางต้องอยู่ในการ์ดเสมอ (ห้ามเลื่อนข้าง · ไม่บังคับความกว้าง) ◂
 const thW = th.replace("whitespace-nowrap", "whitespace-normal"); // HR VIS-5d ◂
 const tdW = td.replace("whitespace-nowrap", "whitespace-normal"); // HR VIS-5d ◂
-const dayText = (t: T, day: string) => (day === "1970-01-01" ? t("defaultSet") : formatThaiDate(`${day}T00:00:00+07:00`));
+const dayText = (t: T, lc: string, day: string) => (day === "1970-01-01" ? t("defaultSet") : formatShortDate(`${day}T00:00:00+07:00`, lc)); // HR VIS-5e · A ◂
 const lead = (rows: LawViewRow[]) => rows.find((r) => r.inForce) ?? rows[rows.length - 1] ?? null;
 const ordered = (rows: LawViewRow[]) => { const l = lead(rows); return l ? [l, ...rows.filter((r) => r !== l)] : rows; };
 function Chip({ text }: { text: string }) {
@@ -65,8 +65,8 @@ function Chip({ text }: { text: string }) {
 function StatusChip({ t, r, onDay }: { t: T; r: LawViewRow; onDay: string }) {
   return <span className={`inline-flex rounded-lg border px-2.5 py-1 text-xs ${r.inForce ? "border-[color:var(--color-ink)] font-bold" : `border-[color:var(--color-line)] ${muted}`}`}>{statusText(t, r, onDay)}</span>;
 }
-function Approved({ t, r }: { t: T; r: LawViewRow | null }) {
-  return r?.approvedByName && r.approvedAt ? <span>{t("approvedBy", { name: r.approvedByName, date: formatThaiDate(r.approvedAt) })}</span> : null;
+function Approved({ t, r, lc }: { t: T; r: LawViewRow | null; lc: string }) { // HR VIS-5e · A ◂ + lc
+  return r?.approvedByName && r.approvedAt ? <span>{t("approvedBy", { name: r.approvedByName, date: formatShortDate(r.approvedAt, lc) }) /* HR VIS-5e · A ◂ */}</span> : null;
 }
 // ◂ HR VIS-5d
 
@@ -156,7 +156,7 @@ function RowValues({ t, kind, values }: { t: T; kind: string; values: Record<str
 // HR VIS-5d ▸ one card per kind (mockup 08): SSO table · tax bands · deductions + OT/minimum wage side by side ·
 //   a kind with several rows (draft · later · replaced) lists every row under the in-force one with its date + status (all rows all statuses, as before) ◂
 type G = LawView["groups"][number];
-function KindRows({ t, tv, g, onDay }: { t: T; tv: T; g: G; onDay: string }) {
+function KindRows({ t, tv, g, onDay, lc }: { t: T; tv: T; g: G; onDay: string; lc: string }) { // HR VIS-5e · A ◂ + lc
   if (g.rows.length === 0) return <p className={`px-5 py-4 text-sm ${muted}`}>{g.kind === "MIN_WAGE" ? t("minWageEmpty") : t("empty")}</p>;
   const [l, ...more] = ordered(g.rows);
   return (
@@ -169,9 +169,9 @@ function KindRows({ t, tv, g, onDay }: { t: T; tv: T; g: G; onDay: string }) {
             <div key={r.key} className="border-t border-[color:var(--color-line)]">
               <div className="flex flex-wrap items-center gap-2 px-5 pt-3 text-xs">
                 <span className={muted}>{t("effectiveFrom")}</span>
-                <b>{dayText(t, r.effectiveFrom)}</b>
+                <b>{dayText(t, lc /* HR VIS-5e · A ◂ */, r.effectiveFrom)}</b>
                 <StatusChip t={t} r={r} onDay={onDay} />
-                <span className={muted}><Approved t={t} r={r} /></span>
+                <span className={muted}><Approved t={t} lc={lc /* HR VIS-5e · A ◂ */} r={r} /></span>
               </div>
               <RowValues t={t} kind={g.kind} values={r.values} />
             </div>
@@ -181,16 +181,16 @@ function KindRows({ t, tv, g, onDay }: { t: T; tv: T; g: G; onDay: string }) {
     </>
   );
 }
-function KindCard({ t, tv, g, onDay, title, foot, children }: { t: T; tv: T; g: G; onDay: string; title: string; foot?: ReactNode; children?: ReactNode }) {
+function KindCard({ t, tv, g, onDay, title, foot, children, lc }: { t: T; tv: T; g: G; onDay: string; title: string; foot?: ReactNode; children?: ReactNode; lc: string }) { // HR VIS-5e · A ◂ + lc
   const l = lead(g.rows);
   return (
     <section className={lt} data-testid={`hr-law-row-${g.kind}`}>
       <div className={lh}>
         <h2 className="text-base font-bold">{title}</h2>
-        {l && <Chip text={tv("law.effective", { day: dayText(t, l.effectiveFrom) })} />}
+        {l && <Chip text={tv("law.effective", { day: dayText(t, lc /* HR VIS-5e · A ◂ */, l.effectiveFrom) })} />}
         {l && !l.inForce && <StatusChip t={t} r={l} onDay={onDay} />}
       </div>
-      <KindRows t={t} tv={tv} g={g} onDay={onDay} />
+      <KindRows t={t} lc={lc /* HR VIS-5e · A ◂ */} tv={tv} g={g} onDay={onDay} />
       {children}
       {foot && <div className={lf}>{foot}</div>}
     </section>
@@ -201,6 +201,7 @@ function KindCard({ t, tv, g, onDay, title, foot, children }: { t: T; tv: T; g: 
 export async function LawTableView({ view }: { view: LawView }) {
   const t = await getTranslations("hr.law");
   const tv = await getTranslations("hr.setview"); // HR VIS-5d ◂
+  const lc = await getLocale(); // HR VIS-5e · A ◂
   const by = new Map(view.groups.map((g) => [g.kind as string, g])); // HR VIS-5d ◂
   const sso = by.get("SSO"), tax = by.get("TAX_BRACKET"), ded = by.get("DEDUCTION"), ot = by.get("OT"), mw = by.get("MIN_WAGE"); // HR VIS-5d ◂
   const rest = view.groups.filter((g) => !["SSO", "TAX_BRACKET", "DEDUCTION", "OT", "MIN_WAGE"].includes(g.kind)); // HR VIS-5d ◂
@@ -232,7 +233,7 @@ export async function LawTableView({ view }: { view: LawView }) {
                       const c = ssoCells(r.values);
                       return (
                         <tr key={r.key} className={r.inForce ? "" : muted}>
-                          <td className={`${tdW} font-bold`}>{r.effectiveFrom === "1970-01-01" ? dayText(t, r.effectiveFrom) : <span className="whitespace-nowrap">{dayText(t, r.effectiveFrom)}</span>}</td>{/* HR VIS-5d ▸ ป้ายค่าตั้งต้นตัดบรรทัดได้ · วันที่จริงไม่ตัด ◂ */}
+                          <td className={`${tdW} font-bold`}>{r.effectiveFrom === "1970-01-01" ? dayText(t, lc /* HR VIS-5e · A ◂ */, r.effectiveFrom) : <span className="whitespace-nowrap">{dayText(t, lc /* HR VIS-5e · A ◂ */, r.effectiveFrom)}</span>}</td>{/* HR VIS-5d ▸ ป้ายค่าตั้งต้นตัดบรรทัดได้ · วันที่จริงไม่ตัด ◂ */}
                           {c ? c.map((v, i) => (
                             <td key={i} className={`${td} text-right`}>
                               {v}
@@ -257,7 +258,7 @@ export async function LawTableView({ view }: { view: LawView }) {
                   return (
                     <li key={r.key} className="flex flex-col gap-1 border-t border-[color:var(--color-line)] px-5 py-3 text-sm first:border-t-0">
                       <div className="flex items-center justify-between gap-2">
-                        <b>{dayText(t, r.effectiveFrom)}</b>
+                        <b>{dayText(t, lc /* HR VIS-5e · A ◂ */, r.effectiveFrom)}</b>
                         <StatusChip t={t} r={r} onDay={view.onDay} />
                       </div>
                       {c ? (
@@ -279,30 +280,30 @@ export async function LawTableView({ view }: { view: LawView }) {
             </>
           )}
           <div className={lf}>{/* HR VIS-5d ◂ */}
-            <Approved t={t} r={lead(sso.rows)} />
+            <Approved t={t} lc={lc /* HR VIS-5e · A ◂ */} r={lead(sso.rows)} />
             <span>{t("sso.rounding")}</span>
           </div>
         </section>
       )}{/* HR VIS-5d ◂ */}
-      {tax && <KindCard t={t} tv={tv} g={tax} onDay={view.onDay} title={t("kinds.TAX_BRACKET")} foot={<span>{t("whtMethod")}</span>} />}{/* HR VIS-5d ◂ */}
+      {tax && <KindCard t={t} lc={lc /* HR VIS-5e · A ◂ */} tv={tv} g={tax} onDay={view.onDay} title={t("kinds.TAX_BRACKET")} foot={<span>{t("whtMethod")}</span>} />}{/* HR VIS-5d ◂ */}
       {(ded || ot || mw) && (
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">{/* HR VIS-5d ▸ two cards side by side (.g28) ◂ */}
-          {ded && <KindCard t={t} tv={tv} g={ded} onDay={view.onDay} title={t("kinds.DEDUCTION")} foot={<Approved t={t} r={lead(ded.rows)} />} />}
+          {ded && <KindCard t={t} lc={lc /* HR VIS-5e · A ◂ */} tv={tv} g={ded} onDay={view.onDay} title={t("kinds.DEDUCTION")} foot={<Approved t={t} lc={lc /* HR VIS-5e · A ◂ */} r={lead(ded.rows)} />} />}
           {ot && (
-            <KindCard t={t} tv={tv} g={ot} onDay={view.onDay} title={tv("law.otTitle")}>
+            <KindCard t={t} lc={lc /* HR VIS-5e · A ◂ */} tv={tv} g={ot} onDay={view.onDay} title={tv("law.otTitle")}>
               {mw && (
                 <div className="border-t border-[color:var(--color-line)]" data-testid="hr-law-row-MIN_WAGE">
                   <p className="px-5 pt-3 text-sm font-semibold">{t("kinds.MIN_WAGE")}</p>
-                  <KindRows t={t} tv={tv} g={mw} onDay={view.onDay} />
+                  <KindRows t={t} lc={lc /* HR VIS-5e · A ◂ */} tv={tv} g={mw} onDay={view.onDay} />
                 </div>
               )}
             </KindCard>
           )}
-          {!ot && mw && <KindCard t={t} tv={tv} g={mw} onDay={view.onDay} title={t("kinds.MIN_WAGE")} />}
+          {!ot && mw && <KindCard t={t} lc={lc /* HR VIS-5e · A ◂ */} tv={tv} g={mw} onDay={view.onDay} title={t("kinds.MIN_WAGE")} />}
         </div>
       )}{/* HR VIS-5d ◂ */}
       {rest.map((g) => (
-        <KindCard key={g.kind} t={t} tv={tv} g={g} onDay={view.onDay} title={t(`kinds.${g.kind}`)} />
+        <KindCard key={g.kind} t={t} lc={lc /* HR VIS-5e · A ◂ */} tv={tv} g={g} onDay={view.onDay} title={t(`kinds.${g.kind}`)} />
       ))}{/* HR VIS-5d ◂ */}
     </div>
   );

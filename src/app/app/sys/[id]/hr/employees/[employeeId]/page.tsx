@@ -74,7 +74,7 @@ export default async function HrEmployeeProfilePage({
     <div className="flex flex-wrap items-center gap-2">
       <span className="rounded-full border px-2 py-1 text-xs" data-testid="hr-emp-line-chip">
         {line.state === "ACTIVE" ? tLine("chipActive") : line.state === "PENDING" ? tLine("chipPending") : tLine("chipNone")}
-        {line.state === "ACTIVE" && line.linkedAt ? ` · ${tLine("linkedAt", { date: new Date(line.linkedAt).toLocaleDateString("th-TH", { timeZone: "Asia/Bangkok", day: "numeric", month: "short", year: "numeric" }) })}` : ""}
+        {line.state === "ACTIVE" && line.linkedAt ? ` · ${tLine("linkedAt", { date: new Date(line.linkedAt).toLocaleDateString((await getLocale()) === "en" ? "en-GB" : "th-TH", { timeZone: "Asia/Bangkok", day: "numeric", month: "short", year: "numeric" }) })}` : "" /* HR VIS-5e · A ◂ L10 วันตามภาษาของจอ */}
       </span>
       {line.state === "ACTIVE" && (
         <form action={onUnlinkLine}>

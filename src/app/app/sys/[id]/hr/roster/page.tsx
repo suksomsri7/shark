@@ -47,7 +47,7 @@ export default async function HrRosterPage({ params, searchParams }: { params: P
   return (
     <div data-testid="hr-roster-page" className="flex flex-col gap-6">
       {/* HR H2.10 ▸ แท็บตามผู้ดู (hrNavFilter) ◂ */}
-      <ModuleTabs items={await hrTabsFor(id)} />
+      <ModuleTabs items={await hrTabsFor(id)} wrap /* HR VIS-5e · A ◂ Y1 */ />
       <RosterBoard board={board} systemId={id} basePath={`/app/sys/${id}/hr/roster`} labor={labor} /* HR H4.2 ◂ */ />
     </div>
   );

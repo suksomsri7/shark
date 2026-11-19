@@ -7,6 +7,7 @@ import { HrLeaveSection, hrTabsFor } from "@/lib/modules/hr/ui"; // HR H2.10 ▸
 import { HrOtSection } from "@/lib/modules/hr/ui"; // HR H2.9 ▸ คำขอ OT (ภาพ 05) ◂
 import { PageHeader } from "@/components/ui/PageHeader";
 import { ModuleTabs } from "@/components/module-tabs";
+import { getTranslations } from "next-intl/server"; // HR VIS-5e · A ◂ L2
 
 // หน้าย่อย "ใบลา" ของระบบ HR — ใบลารออนุมัติ + ยื่นใบลา + ประวัติการลา
 export default async function HrLeavePage({ params }: { params: Promise<{ id: string }> }) {
@@ -19,9 +20,9 @@ export default async function HrLeavePage({ params }: { params: Promise<{ id: st
 
   return (
     <div className="flex max-w-2xl flex-col gap-5">
-      <PageHeader title={`${def?.icon ?? ""} ${sys.name}`.trim()} desc="ใบลา — อนุมัติ/ยื่นใบลา" />
+      <PageHeader title={`${def?.icon ?? ""} ${sys.name}`.trim()} desc={(await getTranslations("hr.nav"))("descLeave")} /* HR VIS-5e · A ◂ L2 */ />
       {/* HR H2.10 ▸ แท็บตามผู้ดู (hrNavFilter) ◂ */}
-      <ModuleTabs items={await hrTabsFor(id)} />
+      <ModuleTabs items={await hrTabsFor(id)} wrap /* HR VIS-5e · A ◂ Y1 */ />
       <HrLeaveSection systemId={id} />
       <HrOtSection systemId={id} /> {/* HR H2.9 ◂ */}
     </div>

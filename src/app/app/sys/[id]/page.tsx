@@ -71,6 +71,7 @@ export default async function SystemPage({
   // HF-POS-PAGES: ยอด/บิลของ POS เฉพาะคนที่ขายได้ และเฉพาะสาขาที่เข้าได้ (เดิมสมาชิกทุกคนเห็นทุกสาขา) · null = ไม่แสดงส่วนยอดขาย
   const posScope = sys.type === "POS" ? posSalesScope(posMembership(auth.active)) : null;
 
+  const tNav = sys.type === "HR" ? await getTranslations("hr.nav") : null; // HR VIS-5e · A ◂ L2/L3 คำอธิบาย + ลิงก์เชื่อมระบบของระบบ HR สองภาษา (ระบบอื่นคงเดิม)
   // เชื่อมระบบย้ายไปจัดการรวมที่ /app/settings/connections แล้ว
   // สาขาเดียว = ซ่อนทั้งหมด (createSystemAutoLink เชื่อมให้แล้ว) · หลายสาขา = โชว์ลิงก์เล็ก ๆ
   const unitCount = await prisma.businessUnit.count({
@@ -86,7 +87,7 @@ export default async function SystemPage({
       {!isChat && (
         <PageHeader
           title={`${def?.icon ?? ""} ${sys.name}`.trim()}
-          desc={`ระบบ${def?.label ?? ""}`}
+          desc={sys.type === "HR" && tNav ? tNav("desc") : `ระบบ${def?.label ?? ""}`} /* HR VIS-5e · A ◂ L2 */
         />
       )}
 
@@ -96,7 +97,7 @@ export default async function SystemPage({
           href="/app/settings/connections"
           className="text-sm text-[color:var(--color-accent)]"
         >
-          จัดการการเชื่อมระบบ →
+          {sys.type === "HR" && tNav ? tNav("links") : "จัดการการเชื่อมระบบ →" /* HR VIS-5e · A ◂ L3 */}
         </Link>
       )}
 
