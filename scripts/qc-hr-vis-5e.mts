@@ -8,6 +8,7 @@ import { type Any, type Def, ROOT, rd, errText, makeRegistry, stripComments, imp
 import { installNetGuard, NET } from "./qc-hr-h4.3-lib.mjs";
 import { H, BASE, TH, EN, INV, installIntl, renderTree, h, textOfHtml, unent, ticketBase } from "./qc-hr-vis-5-lib.mjs";
 import { vis5eOk, vis5eKeyOk, vis5eJudge, pinnedBase, VIS5E_TICKET_BASE, VIS5E_ORACLE_EDITS, laneOf, type Judge } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ▸ VIS5E_ALLOW + ticket-base pin (X-N* · X-B1 · C0-S1/S2/S5 post-merge) ◂
+import { laneCSection } from "./qc-hr-vis-5e-lib.mjs"; // HR VIS-5e · C ▸ lane-C section body ◂
 
 const SUITE = "qc-hr-vis-5e", ARGV = process.argv.slice(2), FORCE = process.env.QC_FORCE === "1" || ARGV.includes("--force-run");
 const MK = "HR VIS-5e";
@@ -45,6 +46,22 @@ const CHECKS: Def[] = [
  // ═════════════ lane A — TODO (append here) ═════════════
  // ═════════════ lane B — TODO (append here) ═════════════
  // ═════════════ lane C — TODO (append here) ═════════════
+ // HR VIS-5e · C ▸ lane C oracle (20 Nov) — attendance · correction · roster · ot · self/"me" · kiosk · employee form/profile (VIS5E_ALLOW.C files) · base = lane-C ticket pin e2831c861 (LCB) · helpers lane-C-prefixed in qc-hr-vis-5e-lib ◂
+ D("C-S1", "§1 L8 L10 · §9", "MG", "[static] [control] no Thai in any string / template part / JSX text (TS AST — comments never count) of lane-C files · named exception: the baht sign ฿ (OQ1) · in-check control: synthetic source with a Thai literal + a Thai comment"), // HR VIS-5e · C ◂
+ D("C-S2", "§7.4 (LANES)", "MG", "[static] every NEW key (vs LCB) under hr.{attendance,correction,roster,ot,self,kiosk,people}: th value = a literal of a lane-C file at LCB (`${x}`/`{x}` ↔ `{x}`) or = an existing th value at LCB or listed in VIS5E_C_NEW_TH · existing keys of these blocks unchanged · control: synthetic"), // HR VIS-5e · C ◂
+ D("C-S3", "F16.4 · §9 EN-THAI", "MG", "[static] [control] blocks attendance correction roster ot self kiosk people line: th keys = en keys · non-empty strings · en values without Thai"), // HR VIS-5e · C ◂
+ D("C-S4", "L10 · OQ3(1)", "MR", "[static] lane-C files: no \"th-TH\" locale literal (toLocale*/Intl) · every formatThaiDate* call sits on a line gated by locale (en → other formatter) — base: line-ui bkkTime/bkkDate · self-ui beDate"), // HR VIS-5e · C ◂
+ D("C-S5", "D11", "MR", "[static] no native <input type=date|time|month|datetime-local> left in lane-C files (incl. correction-ui datetime-local · line-ui digestAt · self-ui DateField)"), // HR VIS-5e · C ◂
+ D("C-S6", "D11 · §7.2", "CR", "[static] every native date/time input of a lane-C file at LCB ↔ one Hr<Kind>Field in the same file: same name / value / defaultValue / min / max / step / required / disabled / form / id · data-testid → testId · aria-label → label · onChange kept · component imported from ./date-fields"), // HR VIS-5e · C ◂
+ D("C-S7", "LANES line-ui:186", "MR", "[static] line-ui inside LineSettingsCard (VIS-5d card, range at LCB): exactly ONE hunk = the digestAt swap accepted by vis5eCardHunkOk (same guard as qc-hr-vis-5d S2) · no other hunk inside the card"), // HR VIS-5e · C ◂
+ D("C-N1", "LANES card guard", "CG", "[pure] [control] vis5eCardHunkOk: the exact digestAt swap ACCEPTED (marker in a JSX comment) · REFUSED: unmarked · claims lane A · extra element · extra prop · changed name · second swap hunk · removed line ≠ the native input · a hunk inside lifecycle-ui SettingsForm"), // HR VIS-5e · C ◂
+ D("C-S8", "B7 · 5c-r2 §8.12", "MR", "[static] lane-C files: every <input> (not hidden/checkbox/radio) · <select> · <button> · .btn element whose className is a literal/const carries a ≥44 px height class — base: EmployeeProfileForm inputs/selects (41 px)"), // HR VIS-5e · C ◂
+ D("C-S9", "B1 · B12", "MR", "[static] lane-C test ids hr-roster-rule-* · hr-self-clock-btn · hr-self-break-btn · hr-self-submit · hr-kiosk-submit · hr-kiosk-break: a disabled expression beyond the pending flag needs title / aria-describedby / data-reason / data-disabled-until on the element (or the control is not shown)"), // HR VIS-5e · C ◂
+ D("C-S10", "O18 · §9 testid↔inventory", "MG", "[static] [control] test ids of lane-C files: every id new vs LCB has an inventory row wo VIS-5e · every LCB id (literal or template prefix) is still in lane-C source"), // HR VIS-5e · C ◂
+ D("C-R1", "L10 · OQ3(1)", "MR", "[render] LineSelfCard ACTIVE linkedAt 2026-11-14: th «14 พ.ย. 2569» · en «14 Nov 2026» · en html without Thai (base: th-TH date on en)"), // HR VIS-5e · C ◂
+ D("C-R2", "L10 · r1:113", "MR", "[render] SelfWeek week 2026-11-16: range + 7 day lines = dayLabel th/en · en html without Thai"), // HR VIS-5e · C ◂
+ D("C-R3", "B12 · B1(1) · §7.3", "MR", "[render] SelfToday: clock refused (ok:false) → no hr-self-clock-btn · canWrite=false → no clock/break button · [control] clock ok + canWrite → button shown and enabled · en html without Thai"), // HR VIS-5e · C ◂
+ D("C-R4", "D11 · OQ2", "MR", "[render] OtRequestForm (date/start/end) · LineSettingsCard (digestAt 17:30) · EmployeeProfileForm (5 dates): each named field = ONE native input inside [data-hr-datefield=<kind>] with the same name + value + test id · en visible text «14 Nov 2026» / «17:30» · en html without Thai"), // HR VIS-5e · C ◂
  // ═════════════ lane D — TODO (append here, only if C2 opens lane D) ═════════════
  // ═════════════ controller — VIS5E_ALLOW negative control (append when the allowlists land · design in hr-VIS-5e-oracle.md §4) ═════════════
  // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ▸ X-N1…X-N8 synthetic inputs that vis5eJudge must REFUSE · X-N9 the accept case (control: not vacuous) · X-B1 ticket-base pin ◂
@@ -261,6 +278,8 @@ const ruErr = RU.__err ? `rules ${RU.__err}` : "";
 // ═════════════ lane C — attendance · roster · kiosk · self · employee form (TODO) ═════════════
 //  - same language / th-value / th-TH rules on lane-C files · D11 swap in lane-C files (self-ui DateField → HrDateField controlled mode)
 //  - B7 44 px on lane-C primary buttons and inputs · B12 clock button only when allowed
+// HR VIS-5e · C ▸ lane C section (ids C-*) — body in qc-hr-vis-5e-lib laneCSection (60 KB cap · COMMON §G): statics vs the lane-C pin · pure card-guard control · client renders · walker/visual items in hr-VIS-5e-C-oracle.md ◂
+await laneCSection({ chk, BASE, renderTree, h, textOfHtml, imp }); // HR VIS-5e · C ◂
 // ═════════════ lane D — action results (TODO · only if C2 opens it) ═════════════
 //  - B2/B11: refusals return allowlisted codes instead of throwing · non-viewer refusal bytes identical (PRIV-3 R7) · pressed through the page on every refusal path
 // ═════════════ controller (TODO) ═════════════

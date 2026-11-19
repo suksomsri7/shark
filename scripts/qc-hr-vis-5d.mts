@@ -9,7 +9,7 @@ import { type Any, type Def, ROOT, rd, errText, makeRegistry, qc4Env, makeFixtur
 import { installNetGuard, NET, sweepTenants, sweepResidue } from "./qc-hr-h4.3-lib.mjs";
 import { BASE, hunksOf, changed, installIntl, loadClientSet, inScope, renderTree, CUR, idsWith, elOf, textOfHtml, attrOf, type Rendered } from "./qc-hr-vis-5-lib.mjs";
 import { satArith, minus, idMatch } from "./qc-hr-vis-5a-lib.mjs";
-import { vis5eOk, vis5eKeyOk } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov: VIS5E_ALLOW (brief §7.8) — S1 outside · S2 marked/range · S3 untouched · S4 new client · I1 keys accept VIS-5e lane files per the shared predicate ◂
+import { vis5eOk, vis5eKeyOk, vis5eCardHunkOk } from "./qc-hr-vis-5e-lib.mjs"; /* ORACLE-EDIT (HR VIS-5e · lane C oracle) 20 Nov: + vis5eCardHunkOk (S2 card guard) ◂ */ // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov: VIS5E_ALLOW (brief §7.8) — S1 outside · S2 marked/range · S3 untouched · S4 new client · I1 keys accept VIS-5e lane files per the shared predicate ◂
 
 const SUITE = "qc-hr-vis-5d", ARGV = process.argv.slice(2), FORCE = process.env.QC_FORCE === "1" || ARGV.includes("--force-run"), RECORD = process.env.QC_VIS5D_RECORD === "1", PFX = "qc-hr-vis5d-";
 const H = "src/lib/modules/hr/", APP = "src/app/app/sys/[id]/hr/settings/";
@@ -160,7 +160,8 @@ const v5e = (f: string) => vis5eOk(BASE, f) === true; // ORACLE-EDIT (HR VIS-5e 
  const bad: string[] = [];
  for (const f of CH) {
   const n = f.split("/").slice(-2).join("/");
-  if (!NEW_SRC.includes(f) && !isTre(f) && v5e(f)) continue; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov S2: a VIS-5e lane hunk set in a VIS-5d whole/card file (law-ui lane A · card files of lanes A/B/C) is judged by VIS5E_ALLOW, not by the VIS-5d marker/range ◂
+  if (!NEW_SRC.includes(f) && !isTre(f) && v5e(f)) { const cf5 = CARD_FNS.find(([x]) => x === f), used5 = new Map(); if (cf5) for (const h of hunksOf(f)) for (const nm of cf5[1]) { const r5 = fnLines(base(f), nm); if (r5 && (h.an === 0 ? h.a >= r5[0] && h.a < r5[1] : h.a <= r5[1] && h.a + h.an - 1 >= r5[0])) { const ok5 = vis5eCardHunkOk(f, nm, h, used5); if (ok5 !== true) bad.push(`${n}@${h.a}:VIS-5e inside ${nm}: ${ok5}`); } } continue; } // ORACLE-EDIT (HR VIS-5e · lane C oracle) 20 Nov S2 card guard: a VIS-5e hunk that overlaps a VIS-5d card function is refused unless it is a swap listed in VIS5E_CARD_SWAPS (today only line-ui LineSettingsCard digestAt → HrTimeField, once) ◂
+  // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov S2 (kept for the record, superseded by the line above): a VIS-5e lane hunk set in a VIS-5d whole/card file (law-ui lane A · card files of lanes A/B/C) is judged by VIS5E_ALLOW, not by the VIS-5d marker/range ◂
   if (NEW_SRC.includes(f) || isTre(f)) { if (!isNew(f) || !rd(f).split("\n").slice(0, 3).join("\n").includes(MARK)) bad.push(`${n}:header`); continue; }
   if (WHOLE.includes(f)) { const k = hunksOf(f).filter((h) => !marked(h)).length; if (k) bad.push(`${n}:${k} unmarked`); continue; }
   const cf = CARD_FNS.find(([x]) => x === f);

@@ -1,0 +1,79 @@
+# HR VIS-5e — lane C oracle notes (oracle writer · 20 Nov 2026)
+
+Tree `/root/projects/shark-hr-l3` · branch `wip/hr-vis-5e-c` cut from local `session/hr` e2831c861 · lane DB ep-ancient-truth (wrapper `qc-hr.sh`).
+Files: `scripts/qc-hr-vis-5e.mts` (lane-C registry rows + one call · 46.6 KB) · `scripts/qc-hr-vis-5e-lib.mts` (lane-C block appended at the end, every export lane-prefixed `laneC*` / `LC_*` / `VIS5E_C_*` / `VIS5E_CARD_SWAPS` / `vis5eCardHunkOk`) · `scripts/qc-hr-vis-5d.mts` (ORACLE-EDIT: S2 card guard, 2 hunks) · these notes · `hr-VIS-5e-C-red.txt`.
+Merge with lanes A/B: registry rows sit under `// lane C — TODO`, the code is one `await laneCSection(...)` line under the lane-C TODO comment, lib block appended after `vis5eAccepts` → union merge (only EOF of the lib may conflict textually; keep both blocks).
+Run: `bash scripts/iso.sh bash scripts/qc-hr.sh bash scripts/with-gate-lock.sh env QC_FORCE=1 pnpm exec tsx scripts/qc-hr-vis-5e.mts`.
+
+## 1. Base (pins)
+- `LCB = pinnedBase(VIS5E_C_TICKET_BASE = e2831c861, BASE, env QC_VIS5E_C_BASE)` — every "what did lane C change" check (C-S2 new keys, C-S6 base inputs, C-S7 card hunks, C-S10 base ids) reads LCB, so the meaning holds after the merge into session/hr (VIS-5c S6/S7 lesson, notes §6.4). Scope stays with C0-S1 (merge-base + VIS5E_ALLOW).
+- Renders import the real forms → `src/lib/env.ts` needs SESSION_SECRET; when the wrapper has none the section sets a run-local random one (process only, precedent `qc-hr-h4.5.mts:116`). No DB query is made; C0-Z1 (files + outbound) stays green.
+
+## 2. Item → check (base status, forced, on e2831c861 + oracle)
+| check | items | base | base detail (right reason) |
+|---|---|---|---|
+| C-S1 no Thai literal (TS AST strings/templates/JSX text; ฿ excepted) | §1 L8 L10 · §9 | GREEN control | lane-C files are already literal-free; in-check control: synthetic literal caught, Thai comment ignored |
+| C-S2 new lane-C-block keys: th = old literal (placeholders normalised) / existing th value / `VIS5E_C_NEW_TH` · existing keys unchanged (th+en) | §7.4 | GREEN control | no new keys yet; synthetic fragment control |
+| C-S3 th/en parity attendance correction roster ot self kiosk people **line** | F16.4 · EN-THAI | GREEN control | — |
+| C-S4 no `"th-TH"` · formatThaiDate* only on a locale-gated line | L10 · OQ3(1) | RED | `self-ui.tsx:38` beDate · `line-ui.tsx:16,17` bkkTime/bkkDate (synthetic control true) |
+| C-S5 no native date/time/month/datetime-local input in lane-C files | D11 | RED | 16: correction-ui 100 · roster-ui 957 961 · ot-ui 51 55 59 · self-ui 513 689 693 866 · EmployeeProfileForm 64 105 108 120 123 · line-ui 186 |
+| C-S6 each LCB native input ↔ one Hr<Kind>Field, same name/value/defaultValue/min/max/step/required/disabled/form/id, data-testid→testId, aria-label→label, onChange kept, import ./date-fields | D11 · §7.2 | RED | 22 (no import / no component per input); in-memory control on the real ot-ui text: 3 swaps → 0 · renamed field → 1 · dropped step → 2 |
+| C-S7 line-ui inside `LineSettingsCard` (range at LCB 103–219): exactly one hunk, accepted by `vis5eCardHunkOk` | LANES line-ui:186 | RED | 0 hunks (no swap yet) |
+| C-N1 guard control (pure) | LANES | GREEN control | exact swap (one line / split over 4 lines) accepted; unmarked · claims A · extra element · extra prop · renamed · second hunk · other removed line · lifecycle-ui SettingsForm → refused |
+| C-S8 ≥44 px class on input/select/button/.btn (literal or const className) | B7 · 5c §8.12 | RED | 28 — all `EmployeeProfileForm` inputs/selects (`className="input"` = 41 px); synthetic control true |
+| C-S9 disabled beyond the pending flag needs title/aria-describedby/data-reason/data-disabled-until — ids hr-roster-rule-* · hr-self-clock-btn · hr-self-break-btn · hr-self-submit · hr-kiosk-submit · hr-kiosk-break | B1 · B12 | RED | roster-ui 792 (`r.ok`) · self-ui 263 273 541 · KioskClock 122 132 |
+| C-S10 new ids → inventory row wo VIS-5e · LCB ids not lost | O18 | GREEN control | — |
+| C-R1 LineSelfCard linkedAt: th «14 พ.ย. 2569» · en «14 Nov 2026», en no Thai | L10 | RED | en shows «พ.ย.» (th key passes = control) |
+| C-R2 SelfWeek: range + 7 days = `dayLabel` th/en · en no Thai | L10 · r1:113 | RED | en days in B.E. Thai (th passes = control) |
+| C-R3 SelfToday: refused clock → no hr-self-clock-btn · canWrite=false → no clock/break button · control ok → enabled · en no Thai | B12 · B1(1) · §7.3 | RED | refused + read-only still show the button; en date Thai (control key passes) |
+| C-R4 OtRequestForm / LineSettingsCard (digestAt 17:30) / EmployeeProfileForm (5 dates) render C0 wrappers, one named native input each, same values + ids, en «14 Nov 1998» «17:30», no Thai | D11 · OQ2 | RED | wrappers 0 (names/values already right); `control` key = real C0 HrDateField/HrTimeField accepted by the same predicates |
+Total lane C: 15 checks · base RED 10 (C-S4 S5 S6 S7 S8 S9 R1 R2 R3 R4) · GREEN controls 5. Whole suite forced on base: 36/46, only the 10 lane-C reds; C0 + X sections green; C0-Z1 residue green.
+
+## 3. vis-5d S2 card guard (ORACLE-EDIT, `scripts/qc-hr-vis-5d.mts` l.12 + l.163)
+- Before: any VIS5E_ALLOW-accepted file skipped S2 entirely (file-level) → nothing stopped VIS-5e hunks inside VIS-5d cards.
+- Now: for a VIS-5e file that is a VIS-5d card file, every hunk overlapping a card function (range at vis-5d BASE) must pass `vis5eCardHunkOk`: listed in `VIS5E_CARD_SWAPS` (today ONE entry: lane C · line-ui · LineSettingsCard · removed = the `digestAt` native line · added = exactly one `<HrTimeField name="digestAt" defaultValue={policy.digestAt} step={60} disabled={!canSave} testId="hr-line-settings-digest" />` (+ optional `label`, `className`) with "HR VIS-5e … ◂", at most once). Everything else inside any card → S2 red `…@<line>:VIS-5e inside <fn>: <reason>`. Hunks outside cards (e.g. the `HrTimeField` import) stay judged by VIS5E_ALLOW only.
+- vis-5d on this base: 28/28 (no lane hunk yet).
+- **Live control not run** — my in-tree scratch edit of `src/` (swap + revert) was refused by this session's permission guard, so the guard is proven only by the pure control C-N1 (same function) and the green base run. Recipe for the controller/builder (2 min, revert with `git checkout -- src/lib/modules/hr/line-ui.tsx`): (P) replace line-ui l.186 with the element above + `{/* HR VIS-5e · C ▸ D11 ◂ */}` and add `import { HrTimeField } from "./date-fields"; // HR VIS-5e · C ◂` → vis-5d 28/28 · vis-5e C-S7 ✅; (N1) additionally append `{/* HR VIS-5e · C ◂ */}<span />` on another line inside the card → vis-5d S2 ❌ `line-ui.tsx@…:VIS-5e inside LineSettingsCard: VIS-5e hunk …` and C-S7 ❌; (N2) only the swap but `name="digest"` → both ❌.
+
+## 4. Rulings needed BEFORE the lane-C builder starts
+- **R1 — register/profile leftovers sit in lane-A files.** VIS5E_ALLOW gives lane C only `people-ui.tsx`, `people-rules.ts`, `EmployeeProfileForm.tsx` of the register/profile. These handed-over items are in lane-A files: name link 20 px at 390 (`ui.tsx:741/744` `hr-people-name-*`, 5c N3) · 1280 switch/count wrap (`ui.tsx:674`, N2) · en search placeholder clipped (`ui.tsx:633`) · 390 card branch lost / ended row squeeze · add card over filters (`ui.tsx:562`) · **schedule editor native 12-h time inputs + 20 px checkboxes (`ui.tsx:946/948`)** · PIN block en (`PinField.tsx:25,30`, 5c N1 — also the "PIN block en" in this lane's brief line) · checklist wording «Onboarding checklist»/«เริ่มรายการรับพนักงานใหม่» + squares (`lifecycle-ui.tsx:246/269`, `hr.life`) · history-tab banner date «29 พ.ย. 69» (`lifecycle-ui`, D12) · LINE chip Thai date + pill wrap (`hr/employees/[employeeId]/page.tsx:73-75`) · back link 20 px (page) · ม.113 fields read-only look (`reports-ui.tsx:243-255`, lane B). Kiosk header/time/branch (O9) is built in `ui.tsx` (`kioskLabels`, l.1014) too. Default proposal: these stay with lane A (B for ม.113); lane C writes no check for them. If the controller moves any to lane C, the file must move in `VIS5E_ALLOW` first.
+- **R2 — en placeholder wording**: a shorter en `hr.people.search` re-values an existing key → refused by VIS5E_ALLOW and by C-S2. Either CSS width in `ui.tsx` (lane A) or an ORACLE-EDIT naming the key + exact en value.
+- **R3 — `hr.line` is not a lane-C block** in `VIS5E_ALLOW.C.blocks` (line-ui is a lane-C file). The L10 fix needs no key; if the builder needs one, add `"line"` to the list (C-S3 already checks its parity).
+- **R4 — the card guard is file-generic.** It also refuses lanes A/B hunks inside lifecycle-ui (SettingsForm/LifecycleSettings/tplText), labor-ui, work-entries-ui, attendance-pay-ui, payroll-run-ui (PayrollEngineCard), bank-files/ui, filings/ui cards — while LANES l.21 lets the owning lane fix VIS-5d-review leftovers inside cards with marked hunks (e.g. VIS-5d r1 N4 grey input text in the LINE card, N5 read-only reason line, r3 V2 «Remove» padding). Rule: (a) keep the guard and add an exact `VIS5E_CARD_SWAPS`-style entry per ruled in-card item (lane-prefixed, by ORACLE-EDIT), or (b) restrict the guard to line-ui. Lane C's own in-card leftovers (N4/N5 in LineSettingsCard) are refused until (a).
+- **R5 — B1 "until filled" marker**: C-S9 accepts `data-disabled-until="filled"` (the walker's classifier attribute) as the declared until-filled class for `hr-kiosk-submit|break` (PIN < 4, no input field for the walker to see) and `hr-self-submit`. Confirm, or demand a visible reason line.
+- **R6 — B12 scope**: C-R3 decides "refused clock (ok:false) or canWrite=false → no button". r1:69's other case (clock ok but no shift today) is left to the walker: whether `selfClockAction` refuses without a roster entry depends on policy — controller to say if the button must hide when `today.shift` is null.
+- **R7 — new Thai wording**: `VIS5E_C_NEW_TH` is empty. B1 reason lines, a History scroll hint, a «แผนก» prefix (D2) must reuse an existing th value or get an exact string by ORACLE-EDIT.
+- **R8 — O12** (two «หนังสือรับรองเงินเดือน» cards): one is `self-ui.tsx:1047` `hr-self-cert-slot` (lane C), the other comes from `payslip-ui.tsx` (`hr.salaryCert`, lane B) — say which lane changes.
+- R9 — C-R4 expects empty `endDate`/`contractEndAt` to render without a value attribute or `value=""`; self-ui DateField's empty text stays «—» through `hr.datefield.empty` (C0 ruling 4).
+
+## 5. Walker / visual list (not faked as statics — controller's full walk)
+| item | where | expected |
+|---|---|---|
+| D11 native picker | all lane-C states th/en 1440/1024/390 | NATIVE-PICKER 0; press: pick via native input + submit (OT form, correction `at`, roster time editor, self leave/OT/correction forms, profile edit dates, LINE digest), stored value = picked value; Firefox/WebKit fallback for date/time/datetime-local |
+| B1 | 04 roster · 07 kiosk · 19a/19b self · profile | DISABLED-NO-REASON FAIL 0 (C-S9 covers the named ids statically) |
+| B7 | 05 attendance row buttons (75×36 measured although classes say 44 px) · 03 profile edit · kiosk | TAP-44 primary at 390 = 0 (C-S8 checks classes only) |
+| B12 | 19a self today: no shift / mobile clock off / ended | primary clock button only when pressable |
+| L10 | me/hr pages, LINE card, profile | ISO-LABEL 0 · EN-THAI 0 (dates) |
+| O1 | roster footer «รวม … ชม.» once | V |
+| O2 | roster day header «ต้องการ/มี», chip «5/5», names, 1024 «+» vs chip | V + FIT-CLIP |
+| O3 O4 O5 | attendance day: method under clock-in; row buttons one line; month: recompute out of cells, legend swatches, payroll link per right | V |
+| O9 | kiosk PIN dots size/contrast, width (header data = lane A, R1) | V |
+| O10 O11 O12 O13 | self balances one strip · sticky submit · cert cards (R8) · unlinked "me" back link | V |
+| 5c-r2 handed over, people-ui | drawer strip «ขาด» + number unbroken (D1) · sub-line «แผนก» (D2) · en «History» tab scroll hint 1280–1440 | V (03/02-panel en) |
+| 5c-r2 §8.12 | profile edit inputs 41 px | C-S8 + TAP-44 |
+
+## 6. priv-3 goldens (do NOT re-gold now)
+- **P5** (`/hr/employees` entitled O M MB P PB SD = names + union of test ids over default · each `hr-people-tab-*` · `hr-people-ended` view): moves only if lane C changes what those views render — `people-rules.ts` (rows/tabs/counts/filters → names and row ids) or a `people-ui.tsx` part that appears on those views (ProfileTabs/Header/Probation/Checklist/Connections/ReadView render on `?emp=` only, which the union does not open today). Any added/renamed id there changes the testid hash/count.
+- **P7** (`/hr/payroll` union over `hr-pay-view-*`): no lane-C module is imported by `hr/payroll/page.tsx` (imports `ui` hrTabsFor · payroll-ui · bank-files/ui · filings/ui) → P7 must not move from lane C; a P7 change on the lane-C head is a finding, not a re-gold.
+- P4 (profile outcome), P8 (other pages outcome) are outcome-only and must stay green; S4 red on a lane is the known static.
+- **Procedure (controller, union/diff, never a plain re-snapshot):** (1) on LCB and on the builder head run priv-3 with `QC_PRIV3_P5_IDS=1` (and `QC_PRIV3_P7_IDS=1`), save both outputs; (2) per viewer: names identical; removed ids = ∅ (else finding or explicit ruling); added ids ⊆ lane-C ids listed in the builder notes, each with an inventory row `wo: "VIS-5e"`; (3) proof: `sha16(sorted(head ids − added))|count` = the current GOLD cell; (4) write the new cell as `ORACLE-EDIT (HR VIS-5e · controller) ▸ HR PRIV-3 P5 re-gold: names unchanged · ids + <list> only · proof: new set minus these = was <old cell>` (same form as the VIS-5c r2 lines in `qc-hr-priv-3-lib.mts:200-205`); (5) priv-3 forced ×2 → only S4 red.
+
+## 7. Runs on this head (forced, through iso.sh qc-hr.sh with-gate-lock)
+vis-5e 36/46 (exactly the 10 lane-C reds) · vis-5d 28/28 · vis-5a 42/42 · vis-5b 34/34 · vis-5c 43/43 · priv-2 47/47 · h4.3 45/45 · leave-3 53/53 · preprod-1 57/57 · fitness 54/54 + fitness-hr 9/9 with and without env · vis5eOk(e2831c861) = true for qc-hr-vis-5e.mts, qc-hr-vis-5e-lib.mts, qc-hr-vis-5d.mts. vis-5e forced ×2 and unforced: identical 36/46 (same 10 reds), C0-Z1 green, `git status` src/prisma clean. ⚠ The older-suite runs above were wrapped in `timeout` (against LANES l.12) — none was cut by it; the vis-5e runs saved in red.txt were not wrapped.
+
+## 8. Not covered
+- Live control of the vis-5d guard and of the render/static greens on a real swap (src edit refused by the session guard — §3 recipe).
+- Items of R1 (lane-A/B files), visual items of §5, kiosk header (lane A).
+- C-S8 judges only literal/const classNames (unresolved expressions are skipped); real heights = walker.
+- C-S9 covers the named ids only; other disabled controls in lane-C files = walker.
+- Typecheck not run (oracle writer; builder runs it once).
