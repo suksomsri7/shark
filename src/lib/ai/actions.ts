@@ -199,7 +199,7 @@ export async function confirmProposalAction(
 export async function confirmProposalBatchAction(
   batchId: string,
   opts?: { confirm2x?: boolean; ackCodes?: Record<string, string[]> },
-): Promise<{ ok: boolean; note: string; needsSecondConfirm?: boolean; items: { id: string; ok: boolean; note: string; skipped?: boolean; needsAck?: boolean }[] }> {
+): Promise<{ ok: boolean; note: string; needsSecondConfirm?: boolean; items: { id: string; ok: boolean; note: string; skipped?: boolean; needsAck?: boolean; dependencySkipped?: boolean; blockedBy?: number[] }[] }> {
   const auth = await requireTenant();
   const ctx = { tenantId: auth.active.tenantId };
   try {

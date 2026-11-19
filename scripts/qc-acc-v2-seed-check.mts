@@ -1027,7 +1027,7 @@ console.log("\nU. สิทธิ์ผู้ใช้งาน + การเ�
       "ready",
       "ready",
     );
-    eq("U18", "หัวข้อย่อยของ 2 หมวดใหม่", [navMod3.PERMISSION_SETTINGS_SUBS.length, navMod3.CONNECTION_SETTINGS_SUBS.length], [2, 3]);
+    eq("U18", "หัวข้อย่อยของ 2 หมวดใหม่", [navMod3.PERMISSION_SETTINGS_SUBS.length, navMod3.CONNECTION_SETTINGS_SUBS.length], [3, 3]); // ORACLE-EDIT T7c: สิทธิ์ผู้ใช้งาน +หัวข้อ "วงเงินของเลขา" (ค่าตั้งวงเงินของเลขาต่อบทบาท)
   }
 }
 

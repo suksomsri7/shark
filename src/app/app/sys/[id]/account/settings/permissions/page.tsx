@@ -12,7 +12,10 @@ import {
   revokeAction,
   saveRoleAction,
   setCapAction,
+  saveAssistantLimitAction,
 } from "@/lib/modules/account/permissions-actions";
+import { assistantLimitsView } from "@/lib/modules/account/assistant-limits";
+import { AssistantLimitsCard } from "@/components/account-v2/AssistantLimitsCard";
 import { SettingsNav } from "@/components/account-v2/SettingsNav";
 import { PermissionsPanel, type UserRow } from "@/components/account-v2/PermissionsPanel";
 
@@ -35,6 +38,9 @@ export default async function AccountPermissionsSettingsPage({
 
   const hasSub = !!subRaw && PERMISSION_SETTINGS_SUBS.some((x) => x.key === subRaw);
   const sub = hasSub ? subRaw! : DEFAULT_PERMISSION_SUB;
+
+  // ACC T7c ▸ หัวข้อ "วงเงินของเลขา" อ่านเฉพาะตอนเปิดหัวข้อนี้ ◂
+  const limits = sub === "assistant" ? await assistantLimitsView(ctx) : null;
 
   // WO 9.3: อ่านตั้งค่าสิทธิ์ครั้งเดียวแล้วส่งต่อ (เดิมอ่านแถว AccountSettings ซ้ำ 2 คำสั่ง)
   const settings = await getPermissionSettings(ctx);
@@ -86,6 +92,16 @@ export default async function AccountPermissionsSettingsPage({
       nav={<SettingsNav base={base} activeGroup="permissions" activeSub={sub} />}
       mobileNav={<SettingsNav base={base} activeGroup="permissions" activeSub={hasSub ? sub : ""} />}
       showMobileNavOnly={!hasSub}
+      assistantCard={
+        limits ? (
+          <AssistantLimitsCard
+            systemId={systemId}
+            noteTh={limits.noteTh}
+            save={saveAssistantLimitAction}
+            rows={limits.rows.map((r) => ({ roleKey: r.roleKey, roleName: r.roleName, limitSatang: r.limitSatang, approveCapSatang: r.approveCapSatang, system: r.roleKey === "OWNER" || r.roleKey === "MANAGER" }))}
+          />
+        ) : undefined
+      }
     />
   );
 }

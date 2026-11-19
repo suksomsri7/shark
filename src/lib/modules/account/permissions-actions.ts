@@ -140,3 +140,35 @@ export async function revokeAction(fd: FormData): Promise<PermissionsResult> {
   if (res.ok) revalidatePath(PATH(systemId));
   return res;
 }
+
+/**
+ * ACC T7c ▸ วงเงินของเลขาต่อบทบาทบัญชี (หัวข้อ "วงเงินของเลขา" ข้างตารางสิทธิ์)
+ *   mode = "default" (ตามวงเงินอนุมัติของบทบาท · ล้างค่า) · "unlimited" (ไม่จำกัด) · "amount" (บาทต่อรายการ)
+ *   ตัวบังคับใช้: src/lib/ai/account-fence.ts (ตอนเลขาเสนอ = ผู้สั่ง · ตอนยืนยัน = คนกด) — ค่าเดียวกับ op `settings.assistant-limits.update`
+ */
+export async function saveAssistantLimitAction(fd: FormData): Promise<PermissionsResult> {
+  const systemId = s(fd, "systemId");
+  const { tenantId, userId } = await gate(systemId);
+  const roleKey = s(fd, "roleKey");
+  const mode = s(fd, "mode");
+  let value: number | null | "default";
+  if (mode === "default") value = "default";
+  else if (mode === "unlimited") value = null;
+  else if (mode === "amount") {
+    const v = bahtFieldToSatang(s(fd, "amountBaht"));
+    if (v === "invalid" || v === null) return { ok: false, reason: "กรอกวงเงินเป็นจำนวนบาทที่ไม่ติดลบ (หรือเลือก \"ไม่จำกัด\" / \"ตามวงเงินอนุมัติของบทบาท\")" };
+    value = v;
+  } else return { ok: false, reason: "เลือกรูปแบบวงเงินก่อนบันทึก" };
+  const { saveAssistantLimits } = await import("./assistant-limits");
+  const res = await saveAssistantLimits({ tenantId, systemId }, { [roleKey]: value });
+  await writeAudit({
+    tenantId,
+    actorId: userId,
+    action: "account.settings.manage",
+    targetType: "AccountAssistantLimit",
+    targetId: roleKey,
+    after: res.ok ? { assistantLimit: value } : { error: res.reason },
+  });
+  if (res.ok) revalidatePath(PATH(systemId));
+  return res.ok ? { ok: true } : { ok: false, reason: res.reason };
+}

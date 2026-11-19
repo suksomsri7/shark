@@ -444,6 +444,116 @@ export const AUDIT_CHECKS: AuditCheck[] = [
         .map((x) => ({ key: x.ledgerId, titleTh: `${x.code} ${x.name} ${baht(x.amount)} — ${x.labelTh}`, detailTh: `${x.sectionTh} · ส่วนที่อาจต้องบวกกลับ: ${x.scope === "FULL" ? "ทั้งจำนวน" : "ส่วนที่เกินเพดาน"} — ให้ผู้ทำบัญชีพิจารณาตอนทำ ภ.ง.ด.50/90`, ref: { kind: "book" as const, id: ctx.systemId, label: `${x.code} ${x.name}` }, amountSatang: x.amount, fix: null }));
     },
   },
+  // ── ACC T7c ▸ ความสอดคล้องของข้อมูลที่มีอยู่แล้วบนสาขานี้ (ledger/wo-notes/T7.3.md §T7c) ──
+  {
+    id: "TAXINV_REPLACED_ORIGINAL_LIVE",
+    titleTh: "ใบกำกับภาษีถูกออกแทนแล้วแต่ใบเดิมยังไม่ถูกยกเลิก",
+    severity: "HIGH",
+    looksAtTh: "ใบกำกับภาษีที่มีใบออกแทน (ใบแทน) แล้ว แต่ใบเดิมยังมีผลอยู่ — ระบบไม่ควรเกิดกรณีนี้ (ออกแทนยกเลิกใบเดิมในธุรกรรมเดียวกัน) · เจอ = ข้อมูลไม่สอดคล้อง ภาษีขายอาจนับซ้ำ",
+    async run(ctx, o) {
+      const ds = await db(ctx).accountDocument.findMany({
+        where: { docType: "TAX_INVOICE", replacedById: { not: null }, status: { notIn: ["VOIDED", "CANCELLED"] } },
+        take: o.limit,
+        select: { id: true, docType: true, docNo: true, grandTotal: true, replacedById: true },
+      });
+      const repl = ds.length ? await db(ctx).accountDocument.findMany({ where: { id: { in: ds.map((d) => d.replacedById!) } }, select: { id: true, docNo: true } }) : [];
+      const noOf = new Map(repl.map((r) => [r.id, r.docNo]));
+      return ds.map((d) => ({
+        key: d.id,
+        titleTh: `${docLabel(d)} ยังมีผลทั้งที่ออกใบแทน ${noOf.get(d.replacedById!) ?? ""}`.trim(),
+        detailTh: "ใบเดิมกับใบแทนมีผลพร้อมกัน — ภาษีขายของรายการนี้อาจถูกนับสองครั้ง · ให้ผู้ทำบัญชีตรวจว่าใบไหนคือฉบับที่ใช้ แล้วยกเลิกอีกใบ (ระบบไม่แก้ให้เอง)",
+        ref: { kind: "document" as const, id: d.id, docType: d.docType, label: docLabel(d) },
+        amountSatang: d.grandTotal,
+        fix: null,
+      }));
+    },
+  },
+  {
+    id: "RECEIPT_NO_PAYMENT_ROW",
+    titleTh: "ใบเสร็จไม่มีรายการรับเงิน (ข้อมูลเก่า)",
+    severity: "LOW",
+    looksAtTh: "ใบเสร็จรับเงินที่ออกแล้วแต่ไม่มีรายการรับเงินของตัวเอง และไม่ได้ผูกกับงวดรับเงินของใบแจ้งหนี้ — ใบที่ออกก่อนกติกา \"ใบเสร็จต้องคู่กับเงินที่รับจริง\"",
+    async run(ctx, o) {
+      const ds = await db(ctx).accountDocument.findMany({
+        where: { docType: "RECEIPT", status: LIVE, sourcePaymentId: null, payments: { none: { voidedAt: null } } },
+        orderBy: { issueDate: "desc" },
+        take: Math.min(500, o.limit * 5),
+        select: { id: true, docType: true, docNo: true, grandTotal: true, issueDate: true, sourceDocId: true },
+      });
+      const srcIds = [...new Set(ds.map((d) => d.sourceDocId).filter((x): x is string => !!x))];
+      const paidSrc = srcIds.length
+        ? new Set((await db(ctx).accountDocumentPayment.findMany({ where: { documentId: { in: srcIds }, voidedAt: null }, select: { documentId: true }, distinct: ["documentId"] })).map((p) => p.documentId))
+        : new Set<string>();
+      return ds
+        .filter((d) => !d.sourceDocId || !paidSrc.has(d.sourceDocId))
+        .slice(0, o.limit)
+        .map((d) => ({
+          key: d.id,
+          titleTh: `${docLabel(d)} ลงวันที่ ${bkkYmd(d.issueDate)} ไม่มีรายการรับเงิน`,
+          detailTh: "หน้าเอกสารแสดงรายการรับเงินแบบคำนวณจากใบ (ไม่ได้บันทึกจริง) — ตรวจว่าเงินเข้าบัญชีไหน แล้วบันทึกให้ตรง (ระบบไม่สร้างรายการรับย้อนหลังให้เอง)",
+          ref: { kind: "document" as const, id: d.id, docType: d.docType, label: docLabel(d) },
+          amountSatang: d.grandTotal,
+          fix: null,
+        }));
+    },
+  },
+  {
+    id: "DEPOSIT_TAXINV_MISSING",
+    titleTh: "รับเงินมัดจำครบแล้วแต่ยังไม่มีใบกำกับภาษีของเงินมัดจำ",
+    severity: "HIGH",
+    looksAtTh: "ร้านจด VAT ที่ตั้ง \"ออกใบกำกับภาษีให้เองเมื่อรับเงินมัดจำครบ\" — ใบรับเงินมัดจำที่มี VAT และรับเงินครบแล้ว แต่ไม่มีใบกำกับภาษีของเงินมัดจำที่ยังมีผล",
+    async run(ctx, o) {
+      const { getSettings } = await import("../service");
+      const st = await getSettings(ctx.tenantId, ctx.systemId);
+      if (!st.vatRegistered || !st.doc.autoTaxInvoice.depositOnReceipt) return [];
+      const ds = await db(ctx).accountDocument.findMany({
+        where: { docType: "DEPOSIT_RECEIPT", status: { in: ["AWAITING_DEDUCT", "DEDUCTED"] }, vatAmount: { gt: 0 } },
+        orderBy: { issueDate: "desc" },
+        take: Math.min(500, o.limit * 5),
+        select: { id: true, docType: true, docNo: true, grandTotal: true, vatAmount: true },
+      });
+      if (!ds.length) return [];
+      const withTi = new Set(
+        (await db(ctx).accountDocument.findMany({ where: { docType: "TAX_INVOICE", sourceDocId: { in: ds.map((d) => d.id) }, status: { notIn: ["DRAFT", "VOIDED", "CANCELLED"] } }, select: { sourceDocId: true } })).map((r) => r.sourceDocId),
+      );
+      return ds
+        .filter((d) => !withTi.has(d.id))
+        .slice(0, o.limit)
+        .map((d) => ({
+          key: d.id,
+          titleTh: `${docLabel(d)} รับครบแล้ว ยังไม่มีใบกำกับภาษี (VAT ${baht(d.vatAmount)})`,
+          detailTh: "ความรับผิดของ VAT เงินมัดจำเกิดเมื่อได้รับชำระ — ออกใบกำกับภาษีจากหน้าใบรับมัดจำ (เมนู ออกใบกำกับภาษี)",
+          ref: { kind: "document" as const, id: d.id, docType: d.docType, label: docLabel(d) },
+          amountSatang: d.grandTotal,
+          fix: null,
+        }));
+    },
+  },
+  {
+    id: "BRANCH_CODE_UNKNOWN",
+    titleTh: "เอกสารใช้รหัสสาขาที่ไม่มีในรายชื่อสาขา",
+    severity: "MEDIUM",
+    looksAtTh: "เอกสารที่ระบุรหัสสาขาซึ่งไม่ใช่สาขาตั้งต้นของสมุดและไม่อยู่ในรายชื่อสาขาที่ร้านตั้ง — รายงานภาษีแยกสถานประกอบการจะจัดใบนี้ผิดที่",
+    async run(ctx, o) {
+      const { loadBranches } = await import("../branches");
+      const b = await loadBranches(ctx);
+      const known = b.all.map((x) => x.code);
+      const ds = await db(ctx).accountDocument.findMany({
+        where: { branchCode: { not: null, notIn: known }, status: { notIn: ["CANCELLED"] } },
+        orderBy: { issueDate: "desc" },
+        take: o.limit,
+        select: { id: true, docType: true, docNo: true, grandTotal: true, branchCode: true },
+      });
+      return ds.map((d) => ({
+        key: d.id,
+        titleTh: `${docLabel(d)} ระบุสาขา ${d.branchCode}`,
+        detailTh: `รหัสสาขานี้ไม่มีในตั้งค่ากิจการ › สาขา (มี ${known.join(", ")}) — เพิ่มสาขาให้ตรง หรือแก้รหัสบนเอกสาร`,
+        ref: { kind: "document" as const, id: d.id, docType: d.docType, label: docLabel(d) },
+        amountSatang: d.grandTotal,
+        fix: null,
+      }));
+    },
+  },
 ];
 
 export function auditCheckById(id: string): AuditCheck | undefined {

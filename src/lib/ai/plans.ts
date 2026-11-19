@@ -46,12 +46,15 @@ const PLAN_HUMAN_ONLY: Record<string, string> = {
   "chat.send": "ส่งข้อความถึงลูกค้าผ่านแผนงานไม่ได้ — ให้เลขาเสนอทีละข้อความแล้วผู้มีสิทธิ์กดอนุมัติเอง",
   booking_refund_deposit: "คืนมัดจำผ่านแผนงานไม่ได้ — ให้เลขาเสนอทีละรายการแล้วผู้มีสิทธิ์กดอนุมัติเอง",
 };
+export const ACCOUNT_PLAN_NOTE = "ทำรายการบัญชีผ่านแผนงานไม่ได้ — ให้เลขาเสนอทีละรายการ (หรือเป็นชุดข้อเสนอของบัญชี) แล้วผู้มีสิทธิ์กดยืนยันเอง";
 const humanOnlyNote = (kind: unknown): string | null =>
   typeof kind === "string" && Object.prototype.hasOwnProperty.call(PLAN_HUMAN_ONLY, kind)
     ? PLAN_HUMAN_ONLY[kind]!
     : typeof kind === "string" && kind.startsWith("pos.") // POS P3.9 ▸ fix1 F2 ◂
       ? PLAN_HUMAN_ONLY.void_sale!
-      : null;
+      : typeof kind === "string" && kind.startsWith("account.") // ACC T7c ▸ งานบัญชีทุกตัวต้องผ่านรั้วบัญชี (ผู้สั่ง · วงเงิน · สองชั้น · คำเตือน) ทีละใบ — แผนงานรันขั้นผ่าน runKind ซึ่งไม่มีรั้วนี้ ◂
+        ? ACCOUNT_PLAN_NOTE
+        : null;
 // ◂ HF-HR-0
 /** SEC S1.12 ▸ R-S1.12b: kind นี้ต้องให้คนกดยืนยันเองทีละใบ (เสนอเป็นขั้นของแผนไม่ได้) ◂ */
 export function isPlanHumanOnly(kind: string): boolean {

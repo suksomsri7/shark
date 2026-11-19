@@ -56,6 +56,8 @@ export type PermissionsPanelProps = {
   nav: React.ReactNode;
   mobileNav: React.ReactNode;
   showMobileNavOnly: boolean;
+  /** ACC T7c ▸ หัวข้อ "วงเงินของเลขา" (?s=assistant) — หน้าเซิร์ฟเวอร์สร้างการ์ดมาให้ ◂ */
+  assistantCard?: React.ReactNode;
 };
 
 const helpCls = "text-xs text-[color:var(--color-muted)]";
@@ -110,7 +112,7 @@ export function PermissionsPanel(p: PermissionsPanelProps) {
           >
             ← หัวข้อตั้งค่า
           </Link>
-          {isMatrix ? <MatrixCard {...p} /> : <UsersCard {...p} />}
+          {p.sub === "assistant" && p.assistantCard ? p.assistantCard : isMatrix ? <MatrixCard {...p} /> : <UsersCard {...p} />}
         </div>
       </div>
     </div>

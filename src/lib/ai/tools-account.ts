@@ -43,6 +43,7 @@ export function accountTools(): AiTool[] {
         viewer: aiActorMembership(ctx.actor),
         asker: askerOf(ctx.actor),
         askerUserId: aiActorUserId(ctx.actor) ?? null, // ACC T7.6 ▸ วงเงินตามบทบาทบัญชีของผู้ถาม ◂
+        ...(ctx.external ? { external: ctx.external } : {}), // ACC T6.12 ▸ ผู้ช่วยภายนอก (MCP) ◂
       };
       const outcome = await runAccountTool(ctx.tenantId, info.name, args, runOpts);
       if (outcome.mode === "error") return JSON.stringify({ error: outcome.error });
@@ -85,7 +86,7 @@ export async function proposeBatch(
   runOpts: Parameters<typeof runAccountTool>[3],
 ): Promise<{ batchId?: string; proposals?: { proposalId?: string; title: string; error?: string }[]; waiting?: string; error?: string }> {
   const d = (data && typeof data === "object" ? data : {}) as Record<string, unknown>;
-  const list = (Array.isArray(d.proposals) ? d.proposals : []) as { tool?: unknown; args?: unknown; title?: unknown }[];
+  const list = (Array.isArray(d.proposals) ? d.proposals : []) as { tool?: unknown; args?: unknown; title?: unknown; dependsOn?: unknown }[];
   if (list.length === 0) return {};
   if (!ctx.conversationId) return { error: "ต้องอยู่ในบทสนทนาก่อนจึงจะเสนอการกระทำได้" };
   const title = typeof d.batchTitle === "string" ? d.batchTitle : "ชุดข้อเสนอ";
@@ -104,15 +105,32 @@ export async function proposeBatch(
   const out: { proposalId?: string; title: string; error?: string }[] = [];
   let index = 0;
   const count = list.length;
+  // ACC T7c ▸ ลำดับในรายการ (1..n) → ลำดับในชุด (เฉพาะใบที่เกิดจริง) · ใบที่ขึ้นกับใบที่เสนอไม่ได้ = ไม่เสนอ (ปิดงวด = ขึ้นกับทุกใบก่อนหน้า) ◂
+  const posToIndex = new Map<number, number>();
+  const failedPos = new Set<number>();
+  let pos = 0;
   for (const item of list) {
+    pos += 1;
     const name = typeof item.tool === "string" ? item.tool : "";
     const itemTitle = typeof item.title === "string" ? item.title : name;
+    const declared = Array.isArray(item.dependsOn) ? (item.dependsOn as unknown[]).filter((n): n is number => typeof n === "number" && Number.isInteger(n) && n > 0 && n < pos) : [];
+    const isClose = name === "account_close_period";
+    const deps = isClose ? Array.from({ length: pos - 1 }, (_, i) => i + 1) : declared;
+    const missingDeps = deps.filter((d0) => failedPos.has(d0));
+    if (missingDeps.length > 0) {
+      failedPos.add(pos);
+      out.push({ title: itemTitle, error: `ไม่ได้เสนอ — ขึ้นกับรายการที่ ${missingDeps.join(", ")} ของชุดซึ่งเสนอไม่ได้` });
+      continue;
+    }
     const o = await runAccountTool(ctx.tenantId, name, item.args ?? {}, runOpts);
     if (o.mode !== "propose") {
+      failedPos.add(pos);
       out.push({ title: itemTitle, error: o.mode === "error" ? o.error : "ไม่ใช่รายการที่ต้องยืนยัน" });
       continue;
     }
     index += 1;
+    posToIndex.set(pos, index);
+    const dependsOn = declared.map((d0) => posToIndex.get(d0)).filter((n): n is number => typeof n === "number");
     const fence = (o.payload._fence ?? {}) as Record<string, unknown>;
     const p = await createProposal(
       { tenantId: ctx.tenantId },
@@ -120,7 +138,7 @@ export async function proposeBatch(
         conversationId: ctx.conversationId,
         kind: o.kind as ProposalKind,
         summary: `${itemTitle} — ${o.summary}`,
-        payload: { ...o.payload, _fence: { ...fence, batch: { id: batchId, title, index, count } } },
+        payload: { ...o.payload, _fence: { ...fence, batch: { id: batchId, title, index, count, ...(dependsOn.length ? { dependsOn } : {}) } } },
         ...(o.risk ? { risk: o.risk } : {}),
       },
     );

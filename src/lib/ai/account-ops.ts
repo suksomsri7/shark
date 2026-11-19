@@ -909,7 +909,7 @@ export async function runAccountTool(
   tenantId: string,
   name: string,
   rawArgs: unknown,
-  opts: { systemId?: string; viewer?: MembershipCtx | null; asker?: ApiActor["asker"]; askerUserId?: string | null } = {},
+  opts: { systemId?: string; viewer?: MembershipCtx | null; asker?: ApiActor["asker"]; askerUserId?: string | null; external?: ProposalFence["external"] } = {},
 ): Promise<AccountToolOutcome> {
   const op = accountToolOps().find((o) => o.tool?.name === name);
   if (!op) return { mode: "error", error: `ไม่รู้จักเครื่องมือ "${name}"` };
@@ -969,7 +969,7 @@ async function fenceProposal(
   prepared: Prepared,
   tenantId: string,
   systemId: string,
-  opts: { viewer?: MembershipCtx | null; askerUserId?: string | null },
+  opts: { viewer?: MembershipCtx | null; askerUserId?: string | null; external?: ProposalFence["external"] },
 ): Promise<{ error: string } | { fence: ProposalFence; twoStep: boolean }> {
   const op = prepared.op;
   if (opts.viewer && !membershipCanAccount(opts.viewer, op.action)) {
@@ -1012,6 +1012,7 @@ async function fenceProposal(
     limit,
     warnings,
     modelAckIgnored,
+    ...(opts.external ? { external: opts.external } : {}),
   };
   return { fence, twoStep: irreversible !== null };
 }
@@ -1110,7 +1111,8 @@ export async function dispatchAccountKind(
       audit: {
         proposalId,
         actor: "ai-assistant",
-        via: "assistant",
+        via: fenceOf(payload)?.external ? "external-assistant" : "assistant",
+        ...(fenceOf(payload)?.external ? { externalKey: fenceOf(payload)!.external!.keyName, externalKeyId: fenceOf(payload)!.external!.keyId } : {}),
         askedBy: fenceOf(payload)?.askedBy?.userId ?? null,
         confirmedBy: userId ?? null,
         systemId: system.id,

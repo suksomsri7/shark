@@ -47,6 +47,8 @@ export function MonthClosePack({ systemId, period, canClose, initialBatchId }: {
   const [items, setItems] = useState<BatchItemView[] | null>(null);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [armed, setArmed] = useState<string | null>(null);
+  // ACC T7c ▸ ผลของการยืนยันทั้งชุดรอบล่าสุดต่อใบ — ใบที่ "ไม่ได้ทำเพราะขึ้นกับใบที่ล้ม" แสดงเหตุผลใต้ใบ ◂
+  const [runNotes, setRunNotes] = useState<Record<string, { note: string; dependency: boolean; ok: boolean }>>({});
   const [pending, start] = useTransition();
   const reload = async (id: string) => setItems(await listBatchAction(id));
 
@@ -95,6 +97,7 @@ export function MonthClosePack({ systemId, period, canClose, initialBatchId }: {
       const r = await confirmProposalBatchAction(batchId, anyIrreversible ? { confirm2x: true } : undefined);
       setArmed(null);
       setNote({ ok: r.ok, text: r.note });
+      setRunNotes(Object.fromEntries(r.items.filter((i) => !i.ok || i.dependencySkipped).map((i) => [i.id, { note: i.note, dependency: i.dependencySkipped === true, ok: i.ok }])));
       await reload(batchId);
       router.refresh();
     });
@@ -141,6 +144,11 @@ export function MonthClosePack({ systemId, period, canClose, initialBatchId }: {
                         </div>
                       )}
                       {it.resultNote && it.status !== "PENDING" && <div className="mt-0.5 text-xs text-[color:var(--color-muted)]">{it.resultNote}</div>}
+                      {it.status === "PENDING" && runNotes[it.id] && (
+                        <div className="mt-0.5 text-xs" style={{ color: runNotes[it.id]!.dependency ? "var(--color-muted)" : "var(--color-danger)" }} data-testid={runNotes[it.id]!.dependency ? "month-close-item-skipped" : "month-close-item-failed"}>
+                          {runNotes[it.id]!.note}
+                        </div>
+                      )}
                     </div>
                     {it.status === "PENDING" ? (
                       <div className="flex gap-1.5">

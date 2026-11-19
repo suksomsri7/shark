@@ -266,8 +266,10 @@ try {
   const extra: Record<string, string[]> = { VAT_THRESHOLD_EXCEEDED: ["over"], VAT_THRESHOLD_NEAR: ["near"] };
   let recall = 0;
   let precision = 0;
+  // ORACLE-EDIT T7c: เช็กความสอดคล้อง 4 ข้อของรอบ T7c มีร้านฝังข้อผิด+ตัวควบคุมของตัวเองใน qc-acc-v2-audit-t7c.mts (ร้านนี้ไม่ได้ฝังให้ — ไม่นับที่นี่)
+  const T7C = new Set(["TAXINV_REPLACED_ORIGINAL_LIVE", "RECEIPT_NO_PAYMENT_ROW", "DEPOSIT_TAXINV_MISSING", "BRANCH_CODE_UNKNOWN"]);
   for (const c of checks) {
-    if (extra[c.id]) continue;
+    if (extra[c.id] || T7C.has(c.id)) continue;
     const exp = (expect[c.id] ?? []).slice().sort();
     const act = (got[c.id] ?? []).slice().sort();
     const ok = exp.length > 0 && JSON.stringify(exp) === JSON.stringify(act);
@@ -282,7 +284,7 @@ try {
   chk("A.VAT_THRESHOLD_EXCEEDED", "ร้านไม่จด VAT ยอดขาย 1,900,000 → เกินเกณฑ์เท่านั้น (ไม่มีข้ออื่น)", JSON.stringify(overKeys) === JSON.stringify(["VAT_THRESHOLD_EXCEEDED"]), "[EXCEEDED]", JSON.stringify(runOver.findings.map((f: Any) => [f.checkId, f.titleTh])));
   chk("A.VAT_THRESHOLD_NEAR", "ร้านไม่จด VAT ยอดขาย 1,500,000 → ใกล้เกณฑ์เท่านั้น (ไม่มีข้ออื่น)", JSON.stringify(nearKeys) === JSON.stringify(["VAT_THRESHOLD_NEAR"]), "[NEAR]", JSON.stringify(runNear.findings.map((f: Any) => [f.checkId, f.titleTh])));
   const planted = Object.keys(expect).length;
-  console.log(`  ℹ recall ${recall}/${planted} · precision ${precision}/${checks.length - 2} (ร้านหลัก) · ร้านเกณฑ์ VAT 2/2 ตรวจแยก`);
+  console.log(`  ℹ recall ${recall}/${planted} · precision ${precision}/${checks.length - 2 - T7C.size} (ร้านหลัก) · ร้านเกณฑ์ VAT 2/2 ตรวจแยก`);
   chk("A0.2", "ทุกเช็กที่มีข้อค้นพบมีลิงก์ไปของที่ชี้ · ระดับ · ชื่อไทย · ไม่มี path ภายในในข้อความ", (run.findings as Any[]).every((f) => f.ref?.id && f.severity && /[ก-๙]/.test(f.titleTh) && !/references\/|\.md\b|§|\[(?:V|U|S)\]/.test(`${f.titleTh} ${f.detailTh} ${f.lawTh ?? ""}`)), "ครบ", "");
   chk("A0.3", "เช็กที่อ้างกฎหมายแสดงมาตรา (ไทย) ในข้อค้นพบ (ภาษีขายพัก · 50 ทวิ · เดือนที่ยื่นแล้ว)", ["VAT_PARKED_PAST_MONTH", "WHT_WITHOUT_CERT", "FILED_MONTH_CHANGED"].every((id) => (run.findings as Any[]).some((f) => f.checkId === id && f.lawTh && /[ก-๙]|ม\./.test(f.lawTh))), "มี", JSON.stringify((run.findings as Any[]).filter((f) => ["VAT_PARKED_PAST_MONTH", "WHT_WITHOUT_CERT", "FILED_MONTH_CHANGED"].includes(f.checkId)).map((f) => [f.checkId, f.lawTh])));
 

@@ -264,7 +264,10 @@ export type ProposalFence = {
   warnings: FenceWarning[];
   /** โมเดลส่ง `acknowledge` มาเอง — ถูกตัดทิ้ง (บันทึกไว้ตรวจย้อน) */
   modelAckIgnored: string[];
-  batch?: { id: string; title: string; index: number; count: number };
+  /** dependsOn = ลำดับในชุดของใบที่ต้องสำเร็จก่อน (ACC T7c · ปิดงวดขึ้นกับทุกใบก่อนหน้าเสมอ — ดู proposals.batchDependenciesOf) */
+  batch?: { id: string; title: string; index: number; count: number; dependsOn?: number[] };
+  /** ACC T6.12 ▸ ข้อเสนอจากผู้ช่วยภายนอก (MCP) — คีย์ API ที่สั่ง (ร่องรอย "ผ่านผู้ช่วยภายนอก <ชื่อคีย์>") */
+  external?: { keyId: string; keyName: string; channel: "mcp" };
 };
 
 export function fenceOf(payload: unknown): ProposalFence | null {

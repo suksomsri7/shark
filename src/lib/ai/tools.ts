@@ -68,6 +68,8 @@ export type ToolCtx = {
    *   ส่งมาจากชั้นที่ตรวจแถวแล้วเท่านั้น (`sendMessage`) — ไม่ query ซ้ำต่อเครื่องมือ ◂
    */
   sight?: ConvSight;
+  /** ACC T6.12 ▸ คำขอจากผู้ช่วยภายนอกทาง MCP (คีย์ API) — ติดไปกับข้อเสนอบัญชีเพื่อร่องรอย "ผ่านผู้ช่วยภายนอก <ชื่อคีย์>" ◂ */
+  external?: { keyId: string; keyName: string; channel: "mcp" };
 };
 
 export type AiTool = {

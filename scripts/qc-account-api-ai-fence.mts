@@ -249,6 +249,78 @@ try {
   chk("F8.1", "ยืนยันรับเงินพร้อมกัน 2 ครั้ง → สำเร็จ 1 · รายการรับเงินเพิ่ม 1 พอดี", [x1, x2].filter((x: Any) => x.ok).length === 1 && payCount1 - payCount0 === 1, "1", `${JSON.stringify([x1, x2]).slice(0, 300)} ${payCount0}->${payCount1}`);
   const x3 = await exec(mgrM, pay.proposalId, { userId: mgrUser.id });
   chk("F8.2", "ยืนยันซ้ำหลังทำแล้ว → ปฏิเสธ 'ดำเนินการไปแล้ว'", x3?.ok === false && /ดำเนินการ|ปิดไปแล้ว/.test(x3?.note ?? ""), "ปฏิเสธ", JSON.stringify(x3));
+
+  // ═══ F9 (T7c) ชุดข้อเสนอ: ใบที่ขึ้นกับใบที่ล้มไม่ถูกรัน (ปิดงวด = ขึ้นกับทุกใบก่อนหน้าเสมอ) · ใบอิสระยังทำ ═══
+  const pack9 = { batchTitle: "ชุดทดสอบ T7c พึ่งกัน", proposals: [
+    { tool: "account_approve_journal", args: { journalId: "qc-t7c-no-such-jv" }, title: "อนุมัติ JV ที่ไม่มีจริง (ล้ม)" },
+    { tool: "account_create_contact", args: { kind: "VENDOR", name: "ผู้ขาย อิสระ T7c" }, title: "เพิ่มผู้ขายอิสระ" },
+    { tool: "account_create_contact", args: { kind: "VENDOR", name: "ผู้ขาย พึ่งใบ 1 T7c" }, title: "เพิ่มผู้ขายที่พึ่งใบ 1", dependsOn: [1] },
+    { tool: "account_close_period", args: { periodKey: "2026-07" }, title: "ปิดงวด 2026-07" },
+  ] };
+  const b9 = await toolsAcc.proposeBatch(bctx, pack9, runOpts);
+  const b9rows = b9.batchId ? await proposals.listBatchProposals(tid, b9.batchId) : [];
+  chk("F9.1", "ชุด 4 ใบเกิดครบ · ใบที่ 3 ประกาศพึ่งใบที่ 1 (dependsOn [1])", b9rows.length === 4 && JSON.stringify(fence.fenceOf(b9rows[2]?.payload)?.batch?.dependsOn) === "[1]", "4 · [1]", `${b9rows.length} ${JSON.stringify(b9).slice(0, 300)}`);
+  const per9 = async () => (await prisma.accountPeriod.findFirst({ where: { systemId: SYS, periodKey: "2026-07" }, select: { status: true } }))?.status ?? "OPEN";
+  const r9 = await proposals.executeProposalBatch(ownerM, { tenantId: tid }, b9.batchId, { userId: shop.owner.id, confirm2x: true });
+  const it9 = (i: number) => r9.items.find((x: Any) => x.index === i);
+  chk("F9.2", "ใบที่ 1 ล้ม → ใบที่ 3 (พึ่งใบ 1) ไม่ถูกรัน · ปิดงวด (ใบ 4) ไม่ถูกรัน · บอกว่าข้ามเพราะอะไร", it9(1)?.ok === false && !it9(1)?.skipped && it9(3)?.dependencySkipped === true && JSON.stringify(it9(3)?.blockedBy) === "[1]" && it9(4)?.dependencySkipped === true && /ขึ้นกับรายการที่ 1/.test(it9(4)?.note ?? "") && (await prisma.accountContact.count({ where: { systemId: SYS, name: "ผู้ขาย พึ่งใบ 1 T7c" } })) === 0 && (await per9()) !== "CLOSED", "ข้าม 3,4", JSON.stringify(r9).slice(0, 500));
+  chk("F9.3", "ใบอิสระ (2) ยังทำ · ใบที่ข้ามยังรอยืนยัน (PENDING) · สรุปบอกจำนวนที่ไม่ได้ทำ", it9(2)?.ok === true && (await prisma.accountContact.count({ where: { systemId: SYS, name: "ผู้ขาย อิสระ T7c" } })) === 1 && (await row(b9rows[2].id))?.status === "PENDING" && (await row(b9rows[3].id))?.status === "PENDING" && /ไม่ได้ทำ 2/.test(r9.note) && r9.ok === false, "ทำ 2 · PENDING", JSON.stringify(r9.note));
+  // ตัวควบคุม: ชุดที่ทุกใบสำเร็จ → ปิดงวดท้ายสุดถูกรัน
+  const pack9b = { batchTitle: "ชุดทดสอบ T7c ผ่านทั้งชุด", proposals: [
+    { tool: "account_create_contact", args: { kind: "VENDOR", name: "ผู้ขาย ก่อนปิด T7c" }, title: "เพิ่มผู้ขาย" },
+    { tool: "account_close_period", args: { periodKey: "2026-06" }, title: "ปิดงวด 2026-06" },
+  ] };
+  const b9b = await toolsAcc.proposeBatch(bctx, pack9b, runOpts);
+  const r9b = await proposals.executeProposalBatch(ownerM, { tenantId: tid }, b9b.batchId, { userId: shop.owner.id, confirm2x: true });
+  const p06 = (await prisma.accountPeriod.findFirst({ where: { systemId: SYS, periodKey: "2026-06" }, select: { status: true } }))?.status;
+  chk("F9.4", "ตัวควบคุม: ใบก่อนหน้าสำเร็จทุกใบ → ปิดงวดถูกรัน (ไม่ข้าม)", r9b.items.every((x: Any) => !x.dependencySkipped) && (r9b.items.find((x: Any) => x.index === 2)?.ok === true || p06 === "CLOSED" || /ปิด/.test(r9b.items.find((x: Any) => x.index === 2)?.note ?? "")), "ไม่ข้าม", JSON.stringify(r9b).slice(0, 400));
+  const pre9 = await toolsAcc.proposeBatch(bctx, { batchTitle: "ชุดทดสอบ T7c เสนอไม่ได้", proposals: [
+    { tool: "account_create_contact", args: { kind: "VENDOR" }, title: "ผู้ติดต่อไม่มีชื่อ (เสนอไม่ได้)" },
+    { tool: "account_close_period", args: { periodKey: "2026-05" }, title: "ปิดงวด 2026-05" },
+  ] }, runOpts);
+  chk("F9.5", "ใบก่อนปิดงวดเสนอไม่ได้ → ไม่เสนอปิดงวด (บอกเหตุ)", (pre9.proposals ?? []).every((p: Any) => !p.proposalId) && (pre9.proposals ?? []).some((p: Any) => /ขึ้นกับรายการที่ 1/.test(p.error ?? "")), "ไม่เสนอ", JSON.stringify(pre9).slice(0, 300));
+
+  // ═══ F10 (T7c) หน้าตั้งวงเงินของเลขา: ค่าที่บันทึกจากหน้าจอมีผลกับรั้ว ═══
+  const AL = (await import("@/lib/modules/account/assistant-limits" as string)) as Any;
+  const v10 = await AL.assistantLimitsView({ tenantId: tid, systemId: SYS });
+  chk("F10.1", "หน้าจอ: แถวต่อบทบาท (เจ้าของ ผู้จัดการ พนักงานบัญชี) · ค่าเริ่ม = ตามวงเงินอนุมัติ (ไม่ตั้ง)", v10.rows.some((r: Any) => r.roleKey === "OWNER") && v10.rows.some((r: Any) => r.roleKey === "role1") && v10.rows.find((r: Any) => r.roleKey === "MANAGER")?.limitSatang === undefined, "แถวครบ", JSON.stringify(v10.rows).slice(0, 300));
+  await AL.saveAssistantLimits({ tenantId: tid, systemId: SYS }, { role1: 200_000 });
+  const mk10 = await run(ownerActor, ownerConv, "account_create_document", { type: "INVOICE", contactId: shop.cust.id, issueDate: "2026-09-21", lines: [{ description: "ทดสอบวงเงินหน้าจอ", qty: 1, unitPriceSatang: 300_000 }] });
+  await exec(ownerM, mk10.proposalId, { userId: shop.owner.id });
+  const d10 = await prisma.accountDocument.findFirst({ where: { systemId: SYS, docType: "INVOICE", status: "DRAFT" }, orderBy: { createdAt: "desc" }, select: { id: true, grandTotal: true } });
+  const c10 = await run(clerkActor, clerkConv, "account_issue_document", { documentId: d10!.id });
+  chk("F10.2", "ตั้ง 2,000.00 สำหรับพนักงานบัญชี → ออกเอกสาร 3,210.00 เสนอไม่ได้ (บอกทั้งสองตัวเลข)", !c10.proposalId && /3,210\.00/.test(c10.error ?? "") && /2,000\.00/.test(c10.error ?? ""), "error", JSON.stringify(c10).slice(0, 300));
+  await AL.saveAssistantLimits({ tenantId: tid, systemId: SYS }, { role1: "default" });
+  const c10b = await run(clerkActor, clerkConv, "account_issue_document", { documentId: d10!.id });
+  chk("F10.3", "กลับเป็น \"ตามวงเงินอนุมัติของบทบาท\" → เพดานอนุมัติ 1,000.00 ของคนนั้นกลับมามีผล (ยังเสนอไม่ได้ · ตัวเลข 1,000.00)", !c10b.proposalId && /1,000\.00/.test(c10b.error ?? ""), "1,000", JSON.stringify(c10b).slice(0, 300));
+  await AL.saveAssistantLimits({ tenantId: tid, systemId: SYS }, { role1: null });
+  const c10c = await run(clerkActor, clerkConv, "account_issue_document", { documentId: d10!.id });
+  chk("F10.4", "ตั้ง \"ไม่จำกัด\" → เสนอได้", typeof c10c.proposalId === "string", "proposal", JSON.stringify(c10c).slice(0, 200));
+  const bad10 = await AL.saveAssistantLimits({ tenantId: tid, systemId: SYS }, { NO_SUCH_ROLE: 1 });
+  chk("F10.5", "บทบาทที่ไม่มีจริง → ปฏิเสธไทย", bad10.ok === false && /ไม่พบบทบาท/.test(bad10.reason), "ปฏิเสธ", JSON.stringify(bad10));
+
+  // ═══ F11 (T7c) ทุกทางของเลขาที่ออกเลขเอกสาร/ลงบัญชีอยู่ใต้รั้ว ═══
+  const plans = (await import("@/lib/ai/plans" as string)) as Any;
+  let planErr = "";
+  try { await plans.createPlan({ tenantId: tid }, { conversationId: ownerConv, title: "แผนทดสอบ", steps: [{ kind: "account.documents.issue", summary: "ออกเอกสาร", payload: { opId: "documents.issue", params: { id: d10!.id }, input: {}, systemId: SYS } }] }); } catch (e) { planErr = e instanceof Error ? e.message : String(e); }
+  chk("F11.1", "แผนงานที่มีขั้นบัญชี (ออกเลข) → สร้างไม่ได้ (ต้องผ่านรั้วทีละใบ)", /บัญชีผ่านแผนงานไม่ได้/.test(planErr), "ปฏิเสธ", planErr);
+  let runKindErr = "";
+  try { await proposals.runKind(ownerM, tid, "account.documents.issue", { opId: "documents.issue", params: { id: d10!.id }, input: {}, systemId: SYS }, "plan-x-0", shop.owner.id, "ทดสอบ"); } catch (e) { runKindErr = e instanceof Error ? e.message : String(e); }
+  chk("F11.2", "แถวแผนที่เขียนตรงลงฐาน (runKind) กับงานบัญชี → ปฏิเสธ · เอกสารยังร่าง", /บัญชีผ่านแผนงานไม่ได้/.test(runKindErr) && (await prisma.accountDocument.findUnique({ where: { id: d10!.id }, select: { status: true } }))?.status === "DRAFT", "ปฏิเสธ", runKindErr);
+  // chat.send kind=quote: ใบเสนอราคาฉบับร่าง = การอนุมัติจะออกเลขที่ ⇒ ยืนยันสองชั้น + วงเงินของคนกด
+  const qmk = await run(ownerActor, ownerConv, "account_create_document", { type: "QUOTATION", contactId: shop.cust.id, issueDate: "2026-09-22", lines: [{ description: "ใบเสนอราคา T7c", qty: 1, unitPriceSatang: 400_000 }] });
+  const qmkx = await exec(ownerM, qmk.proposalId, { userId: shop.owner.id });
+  const qdoc = await prisma.accountDocument.findFirst({ where: { systemId: SYS, docType: "QUOTATION", status: "DRAFT" }, orderBy: { createdAt: "desc" }, select: { id: true, grandTotal: true } });
+  await prisma.aiSystemAccess.upsert({ where: { tenantId_module: { tenantId: tid, module: "chat" } }, create: { tenantId: tid, module: "chat", level: "DRAFT", setById: shop.owner.id }, update: { level: "DRAFT" } }); // ระดับแชทค่าเริ่ม READ — เปิดให้ร่างได้เพื่อทดสอบด่านบัญชี
+  const cs = await prisma.aiProposal.create({ data: { tenantId: tid, conversationId: ownerConv, kind: "chat.send", summary: "ส่งใบเสนอราคา", payload: { kind: "quote", conversationId: "qc-t7c-chat-conv", body: "ใบเสนอราคาค่ะ", refs: { documentId: qdoc!.id } }, expiresAt: new Date(Date.now() + 3600_000) } });
+  if (!(await prisma.aiActionLog.findFirst({ where: { tenantId: tid, proposalId: qmk.proposalId, entityType: "account.document" } }))) await prisma.aiActionLog.create({ data: { tenantId: tid, userId: shop.owner.id, module: "account", kind: "account.documents.create", summary: "สร้างใบเสนอราคา", payload: {}, proposalId: qmk.proposalId, entityType: "account.document", entityId: qdoc!.id } });
+  const q1 = await exec(ownerM, cs.id, { userId: shop.owner.id });
+  const qAfter1 = await prisma.accountDocument.findUnique({ where: { id: qdoc!.id }, select: { docNo: true, status: true } });
+  chk("F11.3", "ส่งใบเสนอราคาฉบับร่างผ่านแชท ชั้นแรก → ขอยืนยันอีกครั้ง (ออกเลขที่ = กลับไม่ได้) · ยังไม่ออกเลข · ใบคง PENDING", qmkx?.ok === true && q1?.needsSecondConfirm === true && /ออกเลขที่เอกสาร/.test(q1?.note ?? "") && !qAfter1?.docNo && (await row(cs.id))?.status === "PENDING", "สองชั้น", `${JSON.stringify(q1)} ${JSON.stringify(qAfter1)}`);
+  await prisma.accountSettings.updateMany({ where: { systemId: SYS }, data: { assistantLimits: { OWNER: 100_000 } } });
+  const q2 = await exec(ownerM, cs.id, { userId: shop.owner.id, confirm2x: true });
+  chk("F11.4", "ร้านตั้งวงเงินเลขาของเจ้าของ 1,000.00 → กดชั้นสองส่งใบ 4,280.00 = วงเงินไม่พอ · ไม่ออกเลข · คง PENDING (กติกาเดียวกับข้อเสนอออกเอกสาร)", q2?.ok === false && /วงเงิน/.test(q2?.note ?? "") && /4,280\.00/.test(q2?.note ?? "") && !(await prisma.accountDocument.findUnique({ where: { id: qdoc!.id }, select: { docNo: true } }))?.docNo && (await row(cs.id))?.status === "PENDING", "ไม่ออก", JSON.stringify(q2));
+  await prisma.accountSettings.updateMany({ where: { systemId: SYS }, data: { assistantLimits: {} } });
 } catch (e) {
   chk("CRASH", "จบ", false, "จบ", e instanceof Error ? (e.stack ?? e.message).slice(0, 600) : String(e));
 } finally {

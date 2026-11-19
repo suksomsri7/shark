@@ -249,8 +249,10 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
       const done = new Set(res.items.filter((i) => i.ok).map((i) => i.id));
       setProposals((ps) => ps.filter((p) => !done.has(p.id)));
       setArmedId(null);
+      // ACC T7c ▸ ใบที่ไม่ได้ทำเพราะขึ้นกับใบที่ล้ม — บอกชื่อใบและเหตุผลในข้อความผล (ใบยังรอยืนยันบนการ์ด) ◂
+      const dep = res.items.filter((i) => i.dependencySkipped).map((i) => i.note);
       if (res.ok) setNotice(res.note);
-      else setError(res.note);
+      else setError(dep.length ? `${res.note} — ${dep.join(" · ")}` : res.note);
       setBusyId(null);
     });
   }

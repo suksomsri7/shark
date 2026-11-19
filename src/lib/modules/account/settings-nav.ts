@@ -61,6 +61,7 @@ export const DEFAULT_POLICY_SUB = "fiscal";
 export const PERMISSION_SETTINGS_SUBS: { key: string; label: string }[] = [
   { key: "users", label: "ผู้ใช้งาน" },
   { key: "matrix", label: "สิทธิ์การใช้งาน" },
+  { key: "assistant", label: "วงเงินของเลขา" }, // ACC T7c ◂
 ];
 
 export const DEFAULT_PERMISSION_SUB = "users";
