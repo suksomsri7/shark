@@ -17,12 +17,13 @@ export default async function PrintPage({
   searchParams,
 }: {
   params: Promise<{ id: string; docId: string }>;
-  searchParams: Promise<{ copy?: string; p?: string; auto?: string; preview?: string }>;
+  searchParams: Promise<{ copy?: string; p?: string; auto?: string; preview?: string; tpl?: string; lang?: string }>;
 }) {
   const { id, docId } = await params;
   const sp = await searchParams;
   const { tenantId, systemId, userId } = await loadAccountSystem(id, { can: "account.doc.view" });
-  const loaded = await loadPrintView(tenantId, systemId, docId);
+  // ACC T6.6 ▸ ตัวอย่างสดในหน้าตั้งค่า: ?preview=1&tpl=&lang= (เฉพาะโหมดตัวอย่าง — ไม่บันทึก/ไม่เปลี่ยนเอกสาร) ◂
+  const loaded = await loadPrintView(tenantId, systemId, docId, sp.preview === "1" ? { template: sp.tpl ?? null, language: sp.lang ?? null } : null);
   if (!loaded) notFound();
   const { doc, view } = loaded;
   const state = printStateOf(doc.status);

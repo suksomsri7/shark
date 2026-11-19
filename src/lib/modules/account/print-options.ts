@@ -5,7 +5,7 @@
 // ที่ข้อสอบเรียกได้ ไม่งั้นจะพิสูจน์ไม่ได้ว่า "เลือกกะทัดรัด/อังกฤษแล้วมีผลจริง"
 import type { AccountDocType } from "@prisma/client";
 import { isGroupDocType } from "./group";
-import type { DocSettings, PrintField, PrintLanguage, PrintTemplate } from "./settings-schema";
+import { isPrintLanguage, isPrintTemplate, type DocSettings, type PrintField, type PrintLanguage, type PrintTemplate } from "./settings-schema";
 
 export type PrintLabels = {
   docNo: string; date: string; dueDate: string; validUntil: string; reference: string;
@@ -120,6 +120,8 @@ export const TEMPLATE_STYLE: Record<PrintTemplate, { page: string; table: string
   STANDARD: { page: "max-w-2xl bg-white p-8 text-sm text-black", table: "mt-4 w-full border-collapse text-xs", gapTop: "mt-12" },
   COMPACT: { page: "max-w-2xl bg-white p-5 text-xs text-black", table: "mt-3 w-full border-collapse text-[11px]", gapTop: "mt-6" },
   WITH_IMAGES: { page: "max-w-2xl bg-white p-8 text-sm text-black", table: "mt-4 w-full border-collapse text-xs", gapTop: "mt-12" },
+  // ACC T6.6 ▸ คลาสสิก: ตัวอักษรเซอริฟ · ตารางมีเส้นทุกช่อง (เส้นช่องใส่ด้วย CSS ของ data-template ใน PrintDocument) ◂
+  CLASSIC: { page: "max-w-2xl bg-white p-8 font-serif text-sm text-black", table: "mt-4 w-full border-collapse border border-black text-xs", gapTop: "mt-12" },
 };
 
 export type PrintOptions = {
@@ -148,8 +150,12 @@ export function buildPrintOptions(
   settings: DocSettings,
   docType: AccountDocType,
   fallbackFooterNote?: string | null,
+  /** ACC T6.6 ▸ แม่แบบ/ภาษาของเอกสารใบนี้ (null = ตามชนิด → ทั้งสมุด) ◂ */
+  docOverride?: { template?: string | null; language?: string | null } | null,
 ): PrintOptions {
-  const template = settings.print.template;
+  const byType = settings.print.byType?.[docType] ?? {};
+  const template: PrintTemplate = isPrintTemplate(docOverride?.template) ? docOverride.template : byType.template ?? settings.print.template;
+  const language: PrintLanguage = isPrintLanguage(docOverride?.language) ? docOverride.language : byType.language ?? settings.print.language;
   const show = { ...settings.print.fields };
   if (template === "WITH_IMAGES") show.productImage = true;
   if (template === "COMPACT") show.productImage = false;
@@ -165,8 +171,8 @@ export function buildPrintOptions(
   return {
     template,
     isGroup,
-    language: settings.print.language,
-    labels: partyLabelsFor(printLabels(settings.print.language), docType, settings.print.language),
+    language,
+    labels: partyLabelsFor(printLabels(language), docType, language),
     style: TEMPLATE_STYLE[template],
     show,
     footerNote: (note?.footer ?? "").trim() || (fallbackFooterNote ?? "").trim(),
