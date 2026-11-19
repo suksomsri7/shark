@@ -37,6 +37,8 @@ function hrefOf(base: string, r: AuditRef): string | null {
       return `${base}/reports/deferrals`;
     case "period":
       return `${base}/reports/pp30?period=${r.id}`;
+    case "marketplaceImport":
+      return `${base}/finance/marketplace?import=${r.id}`;
     default:
       return null;
   }

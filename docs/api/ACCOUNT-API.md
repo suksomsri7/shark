@@ -1,7 +1,7 @@
 # Lekaa Accounting API
 
 Machine readable contract: `/api/v1/account/openapi.json` (OpenAPI 3.1.0, no API key needed).
-Base URL: `https://shark.in.th/api/v1/account` - contract version 1.0.0 - 288 operations.
+Base URL: `https://shark.in.th/api/v1/account` - contract version 1.0.0 - 348 operations.
 Generated from the operation registry by `scripts/gen-account-api-docs.mts`. Do not edit by hand: run the script.
 
 ## Who this is for
@@ -74,6 +74,17 @@ Branch on `error.code`, never on the message text.
 
 Safe to call at any time. No `Idempotency-Key`, nothing is written, nothing is audited.
 
+#### `accountants.list`
+
+**GET /accountants** - External accountants / accounting firms invited to this book, their accounting role and status (pending, active, revoked, expired). · scope: `account.settings.manage` · read · AI tool: `account_accountants`
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/account/accountants" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
 #### `api-keys.list`
 
 **GET /api-keys** - API keys of this shop (scopes, which book they are bound to, expiry). Never includes the key value or its hash. · scope: `account.settings.manage` · read
@@ -82,6 +93,28 @@ No query parameters.
 
 ```bash
 curl -sS -X GET "https://shark.in.th/api/v1/account/api-keys" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `approval.pending`
+
+**GET /approval/pending** - Documents whose next approval step the calling user may decide. · scope: `account.doc.view` · read · AI tool: `account_pending_approvals`
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/account/approval/pending" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `approval.settings`
+
+**GET /approval/settings** - Multi-step approval workflow of the book (off by default): rules per document type with a minimum amount (satang) and 1-5 approval steps by accounting role or user. A shop rule, not a legal requirement. · scope: `account.report.view` · read · AI tool: `account_approval_settings`
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/account/approval/settings" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -196,7 +229,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/audit/changes" \
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
-| `check` | enum("TAXINV_INCOMPLETE", "VAT_PARKED_PAST_MONTH", "FILED_MONTH_CHANGED", "INPUT_VAT_PAST_WINDOW", "INPUT_VAT_WINDOW_CLOSING", "VAT_THRESHOLD_EXCEEDED", "VAT_THRESHOLD_NEAR", "WHT_WITHOUT_CERT", "WHT_CREDIT_OWED", "DOC_NUMBER_GAP", "EXPENSE_NO_ATTACHMENT", "DEPOSIT_UNCLEARED", "BAD_DEBT_NO_EVIDENCE", "ETAX_PROBLEM", "JV_UNAPPROVED", "JV_NEEDS_REVIEW", "LATE_MANUAL_ENTRY", "SUSPENSE_BALANCE", "BANK_UNRECONCILED", "NEGATIVE_CASH", "POS_UNPOSTED", "NEGATIVE_STOCK", "STOCK_ISSUE_NO_APPROVER", "DEFERRAL_NOT_RECOGNISED", "TAX_ADD_BACK", "TAXINV_REPLACED_ORIGINAL_LIVE", "RECEIPT_NO_PAYMENT_ROW", "DEPOSIT_TAXINV_MISSING", "BRANCH_CODE_UNKNOWN") | no | Only this check. One of: TAXINV_INCOMPLETE, VAT_PARKED_PAST_MONTH, FILED_MONTH_CHANGED, INPUT_VAT_PAST_WINDOW, INPUT_VAT_WINDOW_CLOSING, VAT_THRESHOLD_EXCEEDED, VAT_THRESHOLD_NEAR, WHT_WITHOUT_CERT, WHT_CREDIT_OWED, DOC_NUMBER_GAP, EXPENSE_NO_ATTACHMENT, DEPOSIT_UNCLEARED, BAD_DEBT_NO_EVIDENCE, ETAX_PROBLEM, JV_UNAPPROVED, JV_NEEDS_REVIEW, LATE_MANUAL_ENTRY, SUSPENSE_BALANCE, BANK_UNRECONCILED, NEGATIVE_CASH, POS_UNPOSTED, NEGATIVE_STOCK, STOCK_ISSUE_NO_APPROVER, DEFERRAL_NOT_RECOGNISED, TAX_ADD_BACK, TAXINV_REPLACED_ORIGINAL_LIVE, RECEIPT_NO_PAYMENT_ROW, DEPOSIT_TAXINV_MISSING, BRANCH_CODE_UNKNOWN. |
+| `check` | enum("TAXINV_INCOMPLETE", "VAT_PARKED_PAST_MONTH", "FILED_MONTH_CHANGED", "INPUT_VAT_PAST_WINDOW", "INPUT_VAT_WINDOW_CLOSING", "VAT_THRESHOLD_EXCEEDED", "VAT_THRESHOLD_NEAR", "WHT_WITHOUT_CERT", "WHT_CREDIT_OWED", "DOC_NUMBER_GAP", "EXPENSE_NO_ATTACHMENT", "DEPOSIT_UNCLEARED", "BAD_DEBT_NO_EVIDENCE", "ETAX_PROBLEM", "JV_UNAPPROVED", "JV_NEEDS_REVIEW", "LATE_MANUAL_ENTRY", "SUSPENSE_BALANCE", "BANK_UNRECONCILED", "NEGATIVE_CASH", "POS_UNPOSTED", "NEGATIVE_STOCK", "STOCK_ISSUE_NO_APPROVER", "DEFERRAL_NOT_RECOGNISED", "TAX_ADD_BACK", "TAXINV_REPLACED_ORIGINAL_LIVE", "RECEIPT_NO_PAYMENT_ROW", "DEPOSIT_TAXINV_MISSING", "BRANCH_CODE_UNKNOWN", "FX_DOC_RATE_MISSING", "GR_NO_VENDOR_INVOICE", "APPROVAL_CHAIN_INCOMPLETE", "MARKETPLACE_FEE_INVOICE_PENDING") | no | Only this check. One of: TAXINV_INCOMPLETE, VAT_PARKED_PAST_MONTH, FILED_MONTH_CHANGED, INPUT_VAT_PAST_WINDOW, INPUT_VAT_WINDOW_CLOSING, VAT_THRESHOLD_EXCEEDED, VAT_THRESHOLD_NEAR, WHT_WITHOUT_CERT, WHT_CREDIT_OWED, DOC_NUMBER_GAP, EXPENSE_NO_ATTACHMENT, DEPOSIT_UNCLEARED, BAD_DEBT_NO_EVIDENCE, ETAX_PROBLEM, JV_UNAPPROVED, JV_NEEDS_REVIEW, LATE_MANUAL_ENTRY, SUSPENSE_BALANCE, BANK_UNRECONCILED, NEGATIVE_CASH, POS_UNPOSTED, NEGATIVE_STOCK, STOCK_ISSUE_NO_APPROVER, DEFERRAL_NOT_RECOGNISED, TAX_ADD_BACK, TAXINV_REPLACED_ORIGINAL_LIVE, RECEIPT_NO_PAYMENT_ROW, DEPOSIT_TAXINV_MISSING, BRANCH_CODE_UNKNOWN, FX_DOC_RATE_MISSING, GR_NO_VENDOR_INVOICE, APPROVAL_CHAIN_INCOMPLETE, MARKETPLACE_FEE_INVOICE_PENDING. |
 | `severity` | enum("HIGH", "MEDIUM", "LOW") | no | Minimum severity: HIGH, MEDIUM or LOW (default LOW = everything). |
 | `includeDismissed` | boolean | no | Also list findings a person closed (with their reason). |
 | `page` | integer | no | min 1 |
@@ -212,7 +245,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/audit/findings" \
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
-| `check` | enum("TAXINV_INCOMPLETE", "VAT_PARKED_PAST_MONTH", "FILED_MONTH_CHANGED", "INPUT_VAT_PAST_WINDOW", "INPUT_VAT_WINDOW_CLOSING", "VAT_THRESHOLD_EXCEEDED", "VAT_THRESHOLD_NEAR", "WHT_WITHOUT_CERT", "WHT_CREDIT_OWED", "DOC_NUMBER_GAP", "EXPENSE_NO_ATTACHMENT", "DEPOSIT_UNCLEARED", "BAD_DEBT_NO_EVIDENCE", "ETAX_PROBLEM", "JV_UNAPPROVED", "JV_NEEDS_REVIEW", "LATE_MANUAL_ENTRY", "SUSPENSE_BALANCE", "BANK_UNRECONCILED", "NEGATIVE_CASH", "POS_UNPOSTED", "NEGATIVE_STOCK", "STOCK_ISSUE_NO_APPROVER", "DEFERRAL_NOT_RECOGNISED", "TAX_ADD_BACK", "TAXINV_REPLACED_ORIGINAL_LIVE", "RECEIPT_NO_PAYMENT_ROW", "DEPOSIT_TAXINV_MISSING", "BRANCH_CODE_UNKNOWN") | yes | - |
+| `check` | enum("TAXINV_INCOMPLETE", "VAT_PARKED_PAST_MONTH", "FILED_MONTH_CHANGED", "INPUT_VAT_PAST_WINDOW", "INPUT_VAT_WINDOW_CLOSING", "VAT_THRESHOLD_EXCEEDED", "VAT_THRESHOLD_NEAR", "WHT_WITHOUT_CERT", "WHT_CREDIT_OWED", "DOC_NUMBER_GAP", "EXPENSE_NO_ATTACHMENT", "DEPOSIT_UNCLEARED", "BAD_DEBT_NO_EVIDENCE", "ETAX_PROBLEM", "JV_UNAPPROVED", "JV_NEEDS_REVIEW", "LATE_MANUAL_ENTRY", "SUSPENSE_BALANCE", "BANK_UNRECONCILED", "NEGATIVE_CASH", "POS_UNPOSTED", "NEGATIVE_STOCK", "STOCK_ISSUE_NO_APPROVER", "DEFERRAL_NOT_RECOGNISED", "TAX_ADD_BACK", "TAXINV_REPLACED_ORIGINAL_LIVE", "RECEIPT_NO_PAYMENT_ROW", "DEPOSIT_TAXINV_MISSING", "BRANCH_CODE_UNKNOWN", "FX_DOC_RATE_MISSING", "GR_NO_VENDOR_INVOICE", "APPROVAL_CHAIN_INCOMPLETE", "MARKETPLACE_FEE_INVOICE_PENDING") | yes | - |
 | `key` | string | yes | min length 1 · max length 120 |
 
 ```bash
@@ -226,7 +259,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/audit/fix?check=TAXINV_INCOM
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
-| `check` | enum("TAXINV_INCOMPLETE", "VAT_PARKED_PAST_MONTH", "FILED_MONTH_CHANGED", "INPUT_VAT_PAST_WINDOW", "INPUT_VAT_WINDOW_CLOSING", "VAT_THRESHOLD_EXCEEDED", "VAT_THRESHOLD_NEAR", "WHT_WITHOUT_CERT", "WHT_CREDIT_OWED", "DOC_NUMBER_GAP", "EXPENSE_NO_ATTACHMENT", "DEPOSIT_UNCLEARED", "BAD_DEBT_NO_EVIDENCE", "ETAX_PROBLEM", "JV_UNAPPROVED", "JV_NEEDS_REVIEW", "LATE_MANUAL_ENTRY", "SUSPENSE_BALANCE", "BANK_UNRECONCILED", "NEGATIVE_CASH", "POS_UNPOSTED", "NEGATIVE_STOCK", "STOCK_ISSUE_NO_APPROVER", "DEFERRAL_NOT_RECOGNISED", "TAX_ADD_BACK", "TAXINV_REPLACED_ORIGINAL_LIVE", "RECEIPT_NO_PAYMENT_ROW", "DEPOSIT_TAXINV_MISSING", "BRANCH_CODE_UNKNOWN") | no | Only this check. One of: TAXINV_INCOMPLETE, VAT_PARKED_PAST_MONTH, FILED_MONTH_CHANGED, INPUT_VAT_PAST_WINDOW, INPUT_VAT_WINDOW_CLOSING, VAT_THRESHOLD_EXCEEDED, VAT_THRESHOLD_NEAR, WHT_WITHOUT_CERT, WHT_CREDIT_OWED, DOC_NUMBER_GAP, EXPENSE_NO_ATTACHMENT, DEPOSIT_UNCLEARED, BAD_DEBT_NO_EVIDENCE, ETAX_PROBLEM, JV_UNAPPROVED, JV_NEEDS_REVIEW, LATE_MANUAL_ENTRY, SUSPENSE_BALANCE, BANK_UNRECONCILED, NEGATIVE_CASH, POS_UNPOSTED, NEGATIVE_STOCK, STOCK_ISSUE_NO_APPROVER, DEFERRAL_NOT_RECOGNISED, TAX_ADD_BACK, TAXINV_REPLACED_ORIGINAL_LIVE, RECEIPT_NO_PAYMENT_ROW, DEPOSIT_TAXINV_MISSING, BRANCH_CODE_UNKNOWN. |
+| `check` | enum("TAXINV_INCOMPLETE", "VAT_PARKED_PAST_MONTH", "FILED_MONTH_CHANGED", "INPUT_VAT_PAST_WINDOW", "INPUT_VAT_WINDOW_CLOSING", "VAT_THRESHOLD_EXCEEDED", "VAT_THRESHOLD_NEAR", "WHT_WITHOUT_CERT", "WHT_CREDIT_OWED", "DOC_NUMBER_GAP", "EXPENSE_NO_ATTACHMENT", "DEPOSIT_UNCLEARED", "BAD_DEBT_NO_EVIDENCE", "ETAX_PROBLEM", "JV_UNAPPROVED", "JV_NEEDS_REVIEW", "LATE_MANUAL_ENTRY", "SUSPENSE_BALANCE", "BANK_UNRECONCILED", "NEGATIVE_CASH", "POS_UNPOSTED", "NEGATIVE_STOCK", "STOCK_ISSUE_NO_APPROVER", "DEFERRAL_NOT_RECOGNISED", "TAX_ADD_BACK", "TAXINV_REPLACED_ORIGINAL_LIVE", "RECEIPT_NO_PAYMENT_ROW", "DEPOSIT_TAXINV_MISSING", "BRANCH_CODE_UNKNOWN", "FX_DOC_RATE_MISSING", "GR_NO_VENDOR_INVOICE", "APPROVAL_CHAIN_INCOMPLETE", "MARKETPLACE_FEE_INVOICE_PENDING") | no | Only this check. One of: TAXINV_INCOMPLETE, VAT_PARKED_PAST_MONTH, FILED_MONTH_CHANGED, INPUT_VAT_PAST_WINDOW, INPUT_VAT_WINDOW_CLOSING, VAT_THRESHOLD_EXCEEDED, VAT_THRESHOLD_NEAR, WHT_WITHOUT_CERT, WHT_CREDIT_OWED, DOC_NUMBER_GAP, EXPENSE_NO_ATTACHMENT, DEPOSIT_UNCLEARED, BAD_DEBT_NO_EVIDENCE, ETAX_PROBLEM, JV_UNAPPROVED, JV_NEEDS_REVIEW, LATE_MANUAL_ENTRY, SUSPENSE_BALANCE, BANK_UNRECONCILED, NEGATIVE_CASH, POS_UNPOSTED, NEGATIVE_STOCK, STOCK_ISSUE_NO_APPROVER, DEFERRAL_NOT_RECOGNISED, TAX_ADD_BACK, TAXINV_REPLACED_ORIGINAL_LIVE, RECEIPT_NO_PAYMENT_ROW, DEPOSIT_TAXINV_MISSING, BRANCH_CODE_UNKNOWN, FX_DOC_RATE_MISSING, GR_NO_VENDOR_INVOICE, APPROVAL_CHAIN_INCOMPLETE, MARKETPLACE_FEE_INVOICE_PENDING. |
 | `severity` | enum("HIGH", "MEDIUM", "LOW") | no | Minimum severity: HIGH, MEDIUM or LOW (default LOW = everything). |
 
 ```bash
@@ -362,6 +395,19 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/cheques?direction=IN" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
+#### `collections.due`
+
+**GET /collections/due** - Open invoices of the book with their automatic-reminder state at a date: which reminder rule is due today (ruleKey, null = none), automatic reminders already sent, and why reminders stopped. Nothing is sent. · scope: `account.doc.view` · read · AI tool: `account_collections_due`
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `asOf` | string | no | Day (YYYY-MM-DD). Default: now. |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/account/collections/due" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
 #### `contact-groups.list`
 
 **GET /contact-groups** - Custom contact groups of this accounting book, with member counts. · scope: `account.doc.view` · read
@@ -381,7 +427,7 @@ Path parameters: `id` (required).
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
-| `type` | enum("QUOTATION", "INVOICE", "RECEIPT", "TAX_INVOICE", "TAX_INVOICE_ABB", "DEPOSIT_RECEIPT", "CREDIT_NOTE", "DEBIT_NOTE", "BILLING_NOTE", "PURCHASE", "EXPENSE", "PURCHASE_ORDER", "ASSET_PURCHASE_ORDER", "ASSET_PURCHASE", "PURCHASE_TAX_INVOICE", "DEPOSIT_PAYMENT", "CREDIT_NOTE_RECEIVED", "DEBIT_NOTE_RECEIVED", "COMBINED_PAYMENT", "GOODS_ISSUE", "GOODS_ISSUE_RETURN", "COST_ADJUSTMENT", "WHT_CERT") | no | - |
+| `type` | enum("QUOTATION", "INVOICE", "RECEIPT", "TAX_INVOICE", "TAX_INVOICE_ABB", "DEPOSIT_RECEIPT", "CREDIT_NOTE", "DEBIT_NOTE", "BILLING_NOTE", "PURCHASE", "EXPENSE", "PURCHASE_ORDER", "ASSET_PURCHASE_ORDER", "ASSET_PURCHASE", "PURCHASE_TAX_INVOICE", "DEPOSIT_PAYMENT", "CREDIT_NOTE_RECEIVED", "DEBIT_NOTE_RECEIVED", "COMBINED_PAYMENT", "GOODS_ISSUE", "GOODS_ISSUE_RETURN", "COST_ADJUSTMENT", "WHT_CERT", "GOODS_RECEIPT") | no | - |
 | `page` | integer | no | min 1 |
 | `pageSize` | integer | no | - |
 
@@ -496,6 +542,17 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/deferrals" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
+#### `dimensions.list`
+
+**GET /dimensions** - Projects and cost centres of the book (codes usable on documents and lines; carried to journal lines at posting). · scope: `account.report.view` · read · AI tool: `account_dimensions`
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/account/dimensions" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
 #### `doc-type-accounts.list`
 
 **GET /doc-type-accounts** - The income/expense account used per document type when a document is posted. · scope: `account.mapping.manage` · read · AI tool: `account_doc_type_accounts`
@@ -504,6 +561,19 @@ No query parameters.
 
 ```bash
 curl -sS -X GET "https://shark.in.th/api/v1/account/doc-type-accounts" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `documents.approval`
+
+**GET /documents/{id}/approval** - Approval chain state of a document: matching rule, steps, who approved when, next step, rejected or complete. · scope: `account.doc.view` · read · AI tool: `account_document_approval`
+
+Path parameters: `id` (required).
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/account/documents/123/approval" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -582,6 +652,38 @@ No query parameters.
 
 ```bash
 curl -sS -X GET "https://shark.in.th/api/v1/account/documents/123/payments" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `documents.send-preview`
+
+**POST /documents/{id}/send/preview** - Render the message (shop template + variables) that would be sent for this document. Nothing is sent and no link is created. · scope: `account.doc.view` · read · AI tool: `account_preview_document_message`
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `channel` | enum("EMAIL", "LINE") | yes | - |
+| `purpose` | enum("DOCUMENT", "REMINDER") | no | - |
+| `language` | enum("TH", "EN") | no | - |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/account/documents/123/send/preview" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"channel":"EMAIL"}'
+```
+
+#### `documents.send-status`
+
+**GET /documents/{id}/send** - Whether this document can be sent to the customer by e-mail or LINE now (and why not), the public link, the send log (queued/sent/failed and 'opened' = the customer opened the public document link after it was sent; there is no tracking pixel) and the automatic-reminder stop reason. · scope: `account.doc.view` · read · AI tool: `account_document_send_status`
+
+Path parameters: `id` (required).
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/account/documents/123/send" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -743,6 +845,19 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/files" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
+#### `reconcile.statement-mapping`
+
+**GET /finance-accounts/{id}/statement-mapping** - The shop's own column mapping of statement files for this bank account (null = none). · scope: `account.reconcile` · read · AI tool: `account_statement_mapping`
+
+Path parameters: `id` (required).
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/account/finance-accounts/123/statement-mapping" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
 #### `finance-accounts.statement`
 
 **GET /finance-accounts/{id}/statement** - Ledger movements of one finance channel between two dates, with a running balance. Supports CSV. · scope: `account.finance.manage` · read · AI tool: `account_finance_statement`
@@ -811,6 +926,44 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/finance/overview" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
+#### `fx.open-items`
+
+**POST /fx/open-items** - Open foreign-currency receivables and payables at a date, their baht carrying amount, and (when closing rates are given) the unrealised exchange difference at the closing rate (NPAEs 21.8). Nothing is posted. · scope: `account.report.view` · read · AI tool: `account_fx_open_items`
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `asOf` | string | no | Day (YYYY-MM-DD). Default: today. |
+| `closingRates` | object | no | Closing rate per currency, e.g. {"USD":"35.10"} (baht per unit). |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/account/fx/open-items" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+#### `fx.settings`
+
+**GET /fx/settings** - Exchange-rate method of the book (BOT_REF default or BANK_BUY + bank name) and the legal-table rows: which rate sources the law accepts on a foreign-currency tax invoice and how many days the rate date may differ from the document date. · scope: `account.report.view` · read · AI tool: `account_fx_settings`
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/account/fx/settings" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `goods-receipts.settings`
+
+**GET /goods-receipts/settings** - Over-receipt tolerance and invoice price tolerance (%) of the 3-way match warnings (0 = warn on any difference). · scope: `account.report.view` · read · AI tool: `account_gr_settings`
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/account/goods-receipts/settings" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
 #### `help.glossary`
 
 **GET /help/glossary** - Plain-Thai explanations of the accounting terms used across this API (same text the UI shows in its tooltips). · scope: `account.doc.view` · read
@@ -857,6 +1010,17 @@ No query parameters.
 
 ```bash
 curl -sS -X GET "https://shark.in.th/api/v1/account/inbox" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `integrations.overview`
+
+**GET /integrations/overview** - How this book is linked to POS, dorm/hotel, members, HR and inventory: connected or not, last journal entry posted from each, entries in the last 30 days, items still to post where a reader exists (POS bills), and where to fix it. · scope: `account.report.view` · read · AI tool: `account_integration_overview`
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/account/integrations/overview" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -915,7 +1079,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/legal/lookup" \
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
-| `code` | enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED") | no | One registry code. |
+| `code` | enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED", "FX_RATE_SOURCE_INCONSISTENT", "FX_RATE_SOURCE_NOT_ACCEPTED", "FX_RATE_DATE_MISMATCH", "FX_TAX_BASE_MONTH_END", "FX_UNREALISED_NOT_POSTED", "GR_INPUT_VAT_FROM_VENDOR_INVOICE", "GR_OVER_RECEIPT", "GR_UNDER_RECEIPT", "THREE_WAY_QTY_MISMATCH", "THREE_WAY_PRICE_MISMATCH", "PRINT_EN_NOT_FROZEN", "MKT_GROSS_SALES_BASE", "MKT_FEE_INPUT_VAT_NEEDS_INVOICE", "MKT_WHT_ON_PLATFORM_FEE", "MKT_VOUCHER_FUNDER", "MKT_PAYOUT_DIFFERENCE", "MKT_PRESET_NOT_VERIFIED") | no | One registry code. |
 | `q` | string | no | Search text in code, title or statement. · max length 100 |
 | `page` | integer | no | Page, 40 per page. Default 1. · min 1 |
 
@@ -943,6 +1107,45 @@ No query parameters.
 
 ```bash
 curl -sS -X GET "https://shark.in.th/api/v1/account/mappings" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `marketplace.preview`
+
+**POST /marketplace/{platform}/preview** - Read a settlement file with the saved mapping: first 20 rows, new vs already imported orders, totals (sales, seller/platform vouchers, output VAT, fees, shipping, payout, difference, claimable input VAT) and the warnings. Nothing is saved. · scope: `account.import` · read · AI tool: `account_preview_marketplace_file`
+
+Path parameters: `platform` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `text` | string | yes | The CSV file content (UTF-8 text). · min length 1 · max length 4194304 |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/account/marketplace/123/preview" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"text":"example text"}'
+```
+
+#### `marketplace.imports`
+
+**GET /marketplace/imports** - Marketplace file imports of the book (draft / posted / voided) with totals. · scope: `account.import` · read · AI tool: `account_marketplace_imports`
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/account/marketplace/imports" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `marketplace.mappings`
+
+**GET /marketplace/mappings** - Column mappings of marketplace settlement files per platform (Shopee, Lazada, TikTok Shop, other), the bank account receiving payouts and whether the platform's tax invoice for its fees was received. No platform preset is verified yet (no real sample file); API connections are not available. · scope: `account.import` · read · AI tool: `account_marketplace_mappings`
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/account/marketplace/mappings" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -1013,6 +1216,19 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/periods/123/checklist" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
+#### `periods.closing-pack`
+
+**GET /periods/{key}/closing-pack** - Closing pack of a month as a ZIP (base64): trial balance, general ledger, journal book, receivable/payable subsidiary ledgers, PP30 draft, purchase tax report and the attachments list - every statement labelled as a draft. · scope: `account.report.view` · read
+
+Path parameters: `key` (required).
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/account/periods/123/closing-pack" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
 #### `periods.filed-differences`
 
 **GET /periods/{key}/filed-differences** - Entries dated into a month after it was marked filed: for VAT (PP30) every posting into the month that changed output, input or parked VAT after the filing time, with document, effect, who and whether the legal warning was acknowledged; for withholding tax (PND3/53) every certificate issued or cancelled in the month after it was marked filed. Also returns the mark/unmark history. Totals are what an additional filing would add. · scope: `account.journal.view` · read · AI tool: `account_filed_differences`
@@ -1023,6 +1239,19 @@ No query parameters.
 
 ```bash
 curl -sS -X GET "https://shark.in.th/api/v1/account/periods/123/filed-differences" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `periods.signoffs`
+
+**GET /periods/{key}/signoffs** - Joint period close of a month: the accountant's approval and the owner's acknowledgement (with history), next to the month-close checklist status. · scope: `account.journal.view` · read · AI tool: `account_period_signoffs`
+
+Path parameters: `key` (required).
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/account/periods/123/signoffs" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -1116,6 +1345,17 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/pos/unposted-bills" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
+#### `print.templates`
+
+**GET /print/templates** - Print templates (STANDARD, COMPACT, WITH_IMAGES, CLASSIC), the book default template and language (TH/EN - a tax invoice may be in Thai or English but always in baht), per-document-type overrides, signer name/title and whether stamp/signature images are set. · scope: `account.doc.view` · read · AI tool: `account_print_templates`
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/account/print/templates" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
 #### `products.bundle`
 
 **GET /products/{id}/bundle** - Recipe of one bundle product: its components and quantities. · scope: `account.doc.view` · read · AI tool: `account_product_bundle`
@@ -1188,6 +1428,43 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/products" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
+#### `purchase-orders.receipt-status`
+
+**GET /purchase-orders/{id}/receipt-status** - Ordered, received (issued goods receipts) and remaining quantity per purchase-order line, and the goods receipts of the order. · scope: `account.doc.view` · read · AI tool: `account_po_receipt_status`
+
+Path parameters: `id` (required).
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/account/purchase-orders/123/receipt-status" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `reconcile.aliases`
+
+**GET /reconcile/aliases** - Payer names on bank statements that the shop confirmed as a contact (learned from accepted matches or added by hand). · scope: `account.reconcile` · read · AI tool: `account_bank_aliases`
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `contactId` | string | no | max length 40 |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/account/reconcile/aliases" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `reconcile.bank-formats`
+
+**GET /reconcile/bank-formats** - Bank statement CSV formats the importer knows (verified = tested against a real sample file kept in the code base; unverified = written from common layouts) plus the generic column mapper fields. Direct bank feeds (API) are not available yet. · scope: `account.reconcile` · read · AI tool: `account_bank_formats`
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/account/reconcile/bank-formats" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
 #### `reconcile.channels`
 
 **GET /reconcile/channels** - Bank/e-wallet channels that can be reconciled (linked to the chart of accounts). · scope: `account.reconcile` · read · AI tool: `account_reconcile_channels`
@@ -1234,6 +1511,17 @@ No query parameters.
 
 ```bash
 curl -sS -X GET "https://shark.in.th/api/v1/account/recurring" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `reminders.settings`
+
+**GET /reminders/settings** - Automatic payment reminder rules of the book (off by default): days relative to the due date, maximum automatic reminders per document, quiet hours (Thai time), channel, and the four message templates (TH/EN x document/reminder). · scope: `account.doc.view` · read · AI tool: `account_reminder_settings`
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/account/reminders/settings" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -1380,6 +1668,22 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/reports/pending-input-vat" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
+#### `reports.profit-loss-by-dimension`
+
+**GET /reports/profit-loss-by-dimension** - Profit and loss split into one column per project (or cost centre) plus 'unassigned'; columns add up to the whole book. With `code` ("" = unassigned) returns the single P&L filtered to that code. · scope: `account.report.view` · read · AI tool: `account_pl_by_dimension`
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `from` | string | yes | First month (YYYY-MM). |
+| `to` | string | yes | Last month (YYYY-MM). |
+| `dimension` | enum("project", "costCentre") | no | - |
+| `code` | string | no | max length 20 |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/account/reports/profit-loss-by-dimension?from=example%20from&to=example%20to" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
 #### `reports.profit-loss`
 
 **GET /reports/profit-loss** - Profit and loss: revenue, cost of goods sold and expenses, with gross and net profit. Supports CSV. · scope: `account.report.view` · read · AI tool: `account_report`
@@ -1483,6 +1787,19 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/reports/trial-balance?from=e
 
 ```bash
 curl -sS -X GET "https://shark.in.th/api/v1/account/reports/vat-pp30?period=example%20period" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `review.queue`
+
+**GET /review-queue** - The accountant's 'to review' queue: flagged journal entries, manual journal entries not approved yet, open review notes on documents/entries/periods, and medium/high findings of the book audit. Counts are totals; at most 50 items per source are listed. · scope: `account.journal.view` · read · AI tool: `account_review_queue`
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `withAudit` | one of several shapes | no | Include book-audit findings (slower). Default true. |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/account/review-queue" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -1832,6 +2149,56 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/wht?direction=IN" \
 
 Change data. `Idempotency-Key` is required and every success is written to the audit log with the key name.
 
+#### `accountants.revoke`
+
+**DELETE /accountants/{id}** - Revoke an accountant: a pending invitation is cancelled; an accepted one loses all accounting permissions (the person stays in the shop). Logged. · scope: `account.settings.manage` · write
+
+Path parameters: `id` (required).
+
+No body fields.
+
+```bash
+curl -sS -X DELETE "https://shark.in.th/api/v1/account/accountants/123" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)"
+```
+
+#### `accountants.invite`
+
+**POST /accountants** - Invite an external accountant (by Thai mobile number) to this book with an accounting role - default 'external accountant' (view everything, post/approve journal entries, close periods; no receiving/paying money, no voiding documents). No SMS or e-mail is sent: the response has the invitation link the shop sends itself. Revocable. · scope: `account.settings.manage` · write
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `name` | string | yes | min length 1 · max length 60 |
+| `phone` | string | yes | min length 9 · max length 20 |
+| `firmName` | string | no | max length 120 |
+| `roleKey` | string | no | max length 40 |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/account/accountants" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"example name","phone":"example phone"}'
+```
+
+#### `approval.settings.update`
+
+**PUT /approval/settings** - Turn the approval workflow on/off and/or replace its rules. When on, a document matching a rule (type + amount >= minSatang; the highest matching tier wins) cannot be issued - or a purchase order approved - until every step approved. The creator cannot approve their own document unless allowSelf; the owner may approve any step. When the shop has fewer distinct eligible approvers than steps, the owner may approve the remaining steps (recorded as an owner override); the response lists such rules in `unsatisfiable`. · scope: `account.settings.manage` · write · AI tool: `account_update_approval_settings`
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `enabled` | boolean | no | - |
+| `rules` | array of object | no | - |
+
+```bash
+curl -sS -X PUT "https://shark.in.th/api/v1/account/approval/settings" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
 #### `assets.set-tax-class`
 
 **POST /assets/{id}/tax-class** - Set the tax class of a fixed asset. LAND stops depreciation from the next run (what was already posted stays). The other classes are compared with the tax depreciation ceilings and the passenger car cost cap; differences come back as warnings and never change the accounting depreciation. Disposed assets are refused with 409. · scope: `account.asset.manage` · write · AI tool: `account_set_asset_tax_class`
@@ -1900,7 +2267,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/assets" \
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
-| `check` | enum("TAXINV_INCOMPLETE", "VAT_PARKED_PAST_MONTH", "FILED_MONTH_CHANGED", "INPUT_VAT_PAST_WINDOW", "INPUT_VAT_WINDOW_CLOSING", "VAT_THRESHOLD_EXCEEDED", "VAT_THRESHOLD_NEAR", "WHT_WITHOUT_CERT", "WHT_CREDIT_OWED", "DOC_NUMBER_GAP", "EXPENSE_NO_ATTACHMENT", "DEPOSIT_UNCLEARED", "BAD_DEBT_NO_EVIDENCE", "ETAX_PROBLEM", "JV_UNAPPROVED", "JV_NEEDS_REVIEW", "LATE_MANUAL_ENTRY", "SUSPENSE_BALANCE", "BANK_UNRECONCILED", "NEGATIVE_CASH", "POS_UNPOSTED", "NEGATIVE_STOCK", "STOCK_ISSUE_NO_APPROVER", "DEFERRAL_NOT_RECOGNISED", "TAX_ADD_BACK", "TAXINV_REPLACED_ORIGINAL_LIVE", "RECEIPT_NO_PAYMENT_ROW", "DEPOSIT_TAXINV_MISSING", "BRANCH_CODE_UNKNOWN") | yes | - |
+| `check` | enum("TAXINV_INCOMPLETE", "VAT_PARKED_PAST_MONTH", "FILED_MONTH_CHANGED", "INPUT_VAT_PAST_WINDOW", "INPUT_VAT_WINDOW_CLOSING", "VAT_THRESHOLD_EXCEEDED", "VAT_THRESHOLD_NEAR", "WHT_WITHOUT_CERT", "WHT_CREDIT_OWED", "DOC_NUMBER_GAP", "EXPENSE_NO_ATTACHMENT", "DEPOSIT_UNCLEARED", "BAD_DEBT_NO_EVIDENCE", "ETAX_PROBLEM", "JV_UNAPPROVED", "JV_NEEDS_REVIEW", "LATE_MANUAL_ENTRY", "SUSPENSE_BALANCE", "BANK_UNRECONCILED", "NEGATIVE_CASH", "POS_UNPOSTED", "NEGATIVE_STOCK", "STOCK_ISSUE_NO_APPROVER", "DEFERRAL_NOT_RECOGNISED", "TAX_ADD_BACK", "TAXINV_REPLACED_ORIGINAL_LIVE", "RECEIPT_NO_PAYMENT_ROW", "DEPOSIT_TAXINV_MISSING", "BRANCH_CODE_UNKNOWN", "FX_DOC_RATE_MISSING", "GR_NO_VENDOR_INVOICE", "APPROVAL_CHAIN_INCOMPLETE", "MARKETPLACE_FEE_INVOICE_PENDING") | yes | - |
 | `key` | string | yes | Finding key from account_audit_findings. · min length 1 · max length 120 |
 | `reason` | string | yes | Why it is not a problem. · min length 3 · max length 300 |
 
@@ -1918,7 +2285,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/audit/dismiss" \
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
-| `check` | enum("TAXINV_INCOMPLETE", "VAT_PARKED_PAST_MONTH", "FILED_MONTH_CHANGED", "INPUT_VAT_PAST_WINDOW", "INPUT_VAT_WINDOW_CLOSING", "VAT_THRESHOLD_EXCEEDED", "VAT_THRESHOLD_NEAR", "WHT_WITHOUT_CERT", "WHT_CREDIT_OWED", "DOC_NUMBER_GAP", "EXPENSE_NO_ATTACHMENT", "DEPOSIT_UNCLEARED", "BAD_DEBT_NO_EVIDENCE", "ETAX_PROBLEM", "JV_UNAPPROVED", "JV_NEEDS_REVIEW", "LATE_MANUAL_ENTRY", "SUSPENSE_BALANCE", "BANK_UNRECONCILED", "NEGATIVE_CASH", "POS_UNPOSTED", "NEGATIVE_STOCK", "STOCK_ISSUE_NO_APPROVER", "DEFERRAL_NOT_RECOGNISED", "TAX_ADD_BACK", "TAXINV_REPLACED_ORIGINAL_LIVE", "RECEIPT_NO_PAYMENT_ROW", "DEPOSIT_TAXINV_MISSING", "BRANCH_CODE_UNKNOWN") | yes | - |
+| `check` | enum("TAXINV_INCOMPLETE", "VAT_PARKED_PAST_MONTH", "FILED_MONTH_CHANGED", "INPUT_VAT_PAST_WINDOW", "INPUT_VAT_WINDOW_CLOSING", "VAT_THRESHOLD_EXCEEDED", "VAT_THRESHOLD_NEAR", "WHT_WITHOUT_CERT", "WHT_CREDIT_OWED", "DOC_NUMBER_GAP", "EXPENSE_NO_ATTACHMENT", "DEPOSIT_UNCLEARED", "BAD_DEBT_NO_EVIDENCE", "ETAX_PROBLEM", "JV_UNAPPROVED", "JV_NEEDS_REVIEW", "LATE_MANUAL_ENTRY", "SUSPENSE_BALANCE", "BANK_UNRECONCILED", "NEGATIVE_CASH", "POS_UNPOSTED", "NEGATIVE_STOCK", "STOCK_ISSUE_NO_APPROVER", "DEFERRAL_NOT_RECOGNISED", "TAX_ADD_BACK", "TAXINV_REPLACED_ORIGINAL_LIVE", "RECEIPT_NO_PAYMENT_ROW", "DEPOSIT_TAXINV_MISSING", "BRANCH_CODE_UNKNOWN", "FX_DOC_RATE_MISSING", "GR_NO_VENDOR_INVOICE", "APPROVAL_CHAIN_INCOMPLETE", "MARKETPLACE_FEE_INVOICE_PENDING") | yes | - |
 | `key` | string | yes | min length 1 · max length 120 |
 
 ```bash
@@ -1955,7 +2322,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/bad-debt/allowance" \
 | --- | --- | --- | --- |
 | `branches` | array of object | no | - |
 | `vatFilingMode` | enum("SEPARATE", "COMBINED") | no | - |
-| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED") | no | Legal warning codes the user has read and accepted (after a 409 legal_ack_required). |
+| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED", "FX_RATE_SOURCE_INCONSISTENT", "FX_RATE_SOURCE_NOT_ACCEPTED", "FX_RATE_DATE_MISMATCH", "FX_TAX_BASE_MONTH_END", "FX_UNREALISED_NOT_POSTED", "GR_INPUT_VAT_FROM_VENDOR_INVOICE", "GR_OVER_RECEIPT", "GR_UNDER_RECEIPT", "THREE_WAY_QTY_MISMATCH", "THREE_WAY_PRICE_MISMATCH", "PRINT_EN_NOT_FROZEN", "MKT_GROSS_SALES_BASE", "MKT_FEE_INPUT_VAT_NEEDS_INVOICE", "MKT_WHT_ON_PLATFORM_FEE", "MKT_VOUCHER_FUNDER", "MKT_PAYOUT_DIFFERENCE", "MKT_PRESET_NOT_VERIFIED") | no | Legal warning codes the user has read and accepted (after a 409 legal_ack_required). |
 | `reason` | string | no | max length 500 |
 
 ```bash
@@ -1989,7 +2356,7 @@ Path parameters: `id` (required).
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
 | `name` | string | no | min length 1 · max length 60 |
-| `appliesTo` | array of enum("QUOTATION", "INVOICE", "RECEIPT", "TAX_INVOICE", "TAX_INVOICE_ABB", "DEPOSIT_RECEIPT", "CREDIT_NOTE", "DEBIT_NOTE", "BILLING_NOTE", "PURCHASE", "EXPENSE", "PURCHASE_ORDER", "ASSET_PURCHASE_ORDER", "ASSET_PURCHASE", "PURCHASE_TAX_INVOICE", "DEPOSIT_PAYMENT", "CREDIT_NOTE_RECEIVED", "DEBIT_NOTE_RECEIVED", "COMBINED_PAYMENT", "GOODS_ISSUE", "GOODS_ISSUE_RETURN", "COST_ADJUSTMENT", "WHT_CERT") | no | - |
+| `appliesTo` | array of enum("QUOTATION", "INVOICE", "RECEIPT", "TAX_INVOICE", "TAX_INVOICE_ABB", "DEPOSIT_RECEIPT", "CREDIT_NOTE", "DEBIT_NOTE", "BILLING_NOTE", "PURCHASE", "EXPENSE", "PURCHASE_ORDER", "ASSET_PURCHASE_ORDER", "ASSET_PURCHASE", "PURCHASE_TAX_INVOICE", "DEPOSIT_PAYMENT", "CREDIT_NOTE_RECEIVED", "DEBIT_NOTE_RECEIVED", "COMBINED_PAYMENT", "GOODS_ISSUE", "GOODS_ISSUE_RETURN", "COST_ADJUSTMENT", "WHT_CERT", "GOODS_RECEIPT") | no | - |
 
 ```bash
 curl -sS -X PATCH "https://shark.in.th/api/v1/account/categories/123" \
@@ -2006,7 +2373,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/account/categories/123" \
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
 | `name` | string | yes | min length 1 · max length 60 |
-| `appliesTo` | array of enum("QUOTATION", "INVOICE", "RECEIPT", "TAX_INVOICE", "TAX_INVOICE_ABB", "DEPOSIT_RECEIPT", "CREDIT_NOTE", "DEBIT_NOTE", "BILLING_NOTE", "PURCHASE", "EXPENSE", "PURCHASE_ORDER", "ASSET_PURCHASE_ORDER", "ASSET_PURCHASE", "PURCHASE_TAX_INVOICE", "DEPOSIT_PAYMENT", "CREDIT_NOTE_RECEIVED", "DEBIT_NOTE_RECEIVED", "COMBINED_PAYMENT", "GOODS_ISSUE", "GOODS_ISSUE_RETURN", "COST_ADJUSTMENT", "WHT_CERT") | no | - |
+| `appliesTo` | array of enum("QUOTATION", "INVOICE", "RECEIPT", "TAX_INVOICE", "TAX_INVOICE_ABB", "DEPOSIT_RECEIPT", "CREDIT_NOTE", "DEBIT_NOTE", "BILLING_NOTE", "PURCHASE", "EXPENSE", "PURCHASE_ORDER", "ASSET_PURCHASE_ORDER", "ASSET_PURCHASE", "PURCHASE_TAX_INVOICE", "DEPOSIT_PAYMENT", "CREDIT_NOTE_RECEIVED", "DEBIT_NOTE_RECEIVED", "COMBINED_PAYMENT", "GOODS_ISSUE", "GOODS_ISSUE_RETURN", "COST_ADJUSTMENT", "WHT_CERT", "GOODS_RECEIPT") | no | - |
 
 ```bash
 curl -sS -X POST "https://shark.in.th/api/v1/account/categories" \
@@ -2246,6 +2613,24 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/contacts/123/links" \
   -d '{"target":"member","targetId":"example targetId"}'
 ```
 
+#### `contacts.reminder-opt-out`
+
+**PUT /contacts/{id}/reminder-opt-out** - The customer does (optOut true) or does again (false) want automatic payment reminders. · scope: `account.contact.manage` · write · AI tool: `account_set_contact_reminder_opt_out`
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `optOut` | boolean | yes | - |
+
+```bash
+curl -sS -X PUT "https://shark.in.th/api/v1/account/contacts/123/reminder-opt-out" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"optOut":true}'
+```
+
 #### `contacts.restore`
 
 **POST /contacts/{id}/restore** - Reactivate a contact that was deactivated. · scope: `account.contact.manage` · write · AI tool: `account_restore_contact`
@@ -2418,6 +2803,23 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/deferrals" \
   -d '{"description":"example description","amount":0,"startMonth":"example startMonth","months":1,"incomeAccountCode":"example incomeAccountCode"}'
 ```
 
+#### `dimensions.update`
+
+**PUT /dimensions** - Replace the list of projects and/or cost centres (code A-Z 0-9 . _ -, name, active). Removing a code does not change posted journal lines. · scope: `account.settings.manage` · write · AI tool: `account_update_dimensions`
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `projects` | array of object | no | - |
+| `costCentres` | array of object | no | - |
+
+```bash
+curl -sS -X PUT "https://shark.in.th/api/v1/account/dimensions" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
 #### `doc-type-accounts.set`
 
 **PUT /doc-type-accounts/{docType}** - Set the income or expense account used when documents of one type are posted, overriding the general rule. Send accountId null to drop the override and fall back to the default account again. · scope: `account.mapping.manage` · write · AI tool: `account_set_doc_type_account`
@@ -2434,6 +2836,39 @@ curl -sS -X PUT "https://shark.in.th/api/v1/account/doc-type-accounts/123" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{"accountId":"example accountId"}'
+```
+
+#### `documents.approval.submit`
+
+**POST /documents/{id}/approval/submit** - (Re)submit a document to its approval chain - needed after a rejection; approvals given at another amount do not count. · scope: `account.doc.create` · write · AI tool: `account_submit_approval`
+
+Path parameters: `id` (required).
+
+No body fields.
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/account/documents/123/approval/submit" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)"
+```
+
+#### `documents.approval.decide`
+
+**POST /documents/{id}/approval** - Approve or reject the current step of a document's approval chain as the calling user. Rejecting needs a note and restarts the chain after resubmission. The last approval of a purchase order also approves the purchase order. · scope: `account.doc.approve` · write · AI tool: `account_decide_approval`
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `decision` | enum("APPROVE", "REJECT") | yes | - |
+| `note` | string | no | max length 500 |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/account/documents/123/approval" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"decision":"APPROVE"}'
 ```
 
 #### `documents.approve`
@@ -2571,7 +3006,7 @@ Path parameters: `id` (required).
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
-| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (for example FILED_PERIOD_VAT_CHANGE when the entry lands in a month already marked filed). |
+| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED", "FX_RATE_SOURCE_INCONSISTENT", "FX_RATE_SOURCE_NOT_ACCEPTED", "FX_RATE_DATE_MISMATCH", "FX_TAX_BASE_MONTH_END", "FX_UNREALISED_NOT_POSTED", "GR_INPUT_VAT_FROM_VENDOR_INVOICE", "GR_OVER_RECEIPT", "GR_UNDER_RECEIPT", "THREE_WAY_QTY_MISMATCH", "THREE_WAY_PRICE_MISMATCH", "PRINT_EN_NOT_FROZEN", "MKT_GROSS_SALES_BASE", "MKT_FEE_INPUT_VAT_NEEDS_INVOICE", "MKT_WHT_ON_PLATFORM_FEE", "MKT_VOUCHER_FUNDER", "MKT_PAYOUT_DIFFERENCE", "MKT_PRESET_NOT_VERIFIED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (for example FILED_PERIOD_VAT_CHANGE when the entry lands in a month already marked filed). |
 | `toType` | one of several shapes | no | Target document type. Not needed for a purchase order, which always converts to its own follow up document. |
 
 ```bash
@@ -2580,6 +3015,28 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/documents/123/convert" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{}'
+```
+
+#### `documents.currency`
+
+**PUT /documents/{id}/currency** - Set (or clear) the foreign currency of a DRAFT document. Line prices and discounts that were just saved are taken as amounts in that currency; already converted lines keep their foreign prices and are re-priced in baht at the new rate. Baht values (unit price, VAT, totals) are computed from the rate - the tax invoice always shows baht, the rate and its date (Revenue Department order Por.132/2548 clause 5). currency null = baht document. · scope: `account.doc.create` · write · AI tool: `account_set_document_currency`
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `currency` | one of several shapes | yes | ISO 4217 code (USD, EUR …). null or THB = baht. |
+| `rate` | string | no | Baht per 1 unit of the currency. |
+| `rateDate` | string | no | Date of the rate (YYYY-MM-DD). Default: the document date. |
+| `rateSource` | enum("BANK_BUY", "BOT_REF") | no | BANK_BUY = a commercial bank's buying rate of the day · BOT_REF = Bank of Thailand daily reference rate. Default: the book setting. |
+| `rateBank` | string | no | Bank name when rateSource is BANK_BUY. · max length 80 |
+
+```bash
+curl -sS -X PUT "https://shark.in.th/api/v1/account/documents/123/currency" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"currency":"example currency"}'
 ```
 
 #### `documents.set-deposits`
@@ -2598,6 +3055,26 @@ curl -sS -X PUT "https://shark.in.th/api/v1/account/documents/123/deposits" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{"picks":[]}'
+```
+
+#### `documents.dimensions`
+
+**PUT /documents/{id}/dimensions** - Set the project / cost centre of a document that is not issued yet, and optionally per line (a line without a code follows the document). Posted entries are never rewritten - reverse and reissue instead. · scope: `account.doc.create` · write · AI tool: `account_set_document_dimensions`
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `projectCode` | one of several shapes | no | - |
+| `costCentreCode` | one of several shapes | no | - |
+| `lines` | array of object | no | - |
+
+```bash
+curl -sS -X PUT "https://shark.in.th/api/v1/account/documents/123/dimensions" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 #### `documents.discount-funder`
@@ -2629,7 +3106,7 @@ Path parameters: `id` (required).
 | `mode` | enum("SEND", "RESEND_STAMPED") | no | - |
 | `to` | string | no | Buyer address (exactly one); default the e-mail on the document or contact. · max length 200 |
 | `idempotencyKey` | string | no | min length 8 · max length 80 |
-| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (for example FILED_PERIOD_VAT_CHANGE when the entry lands in a month already marked filed). |
+| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED", "FX_RATE_SOURCE_INCONSISTENT", "FX_RATE_SOURCE_NOT_ACCEPTED", "FX_RATE_DATE_MISMATCH", "FX_TAX_BASE_MONTH_END", "FX_UNREALISED_NOT_POSTED", "GR_INPUT_VAT_FROM_VENDOR_INVOICE", "GR_OVER_RECEIPT", "GR_UNDER_RECEIPT", "THREE_WAY_QTY_MISMATCH", "THREE_WAY_PRICE_MISMATCH", "PRINT_EN_NOT_FROZEN", "MKT_GROSS_SALES_BASE", "MKT_FEE_INPUT_VAT_NEEDS_INVOICE", "MKT_WHT_ON_PLATFORM_FEE", "MKT_VOUCHER_FUNDER", "MKT_PAYOUT_DIFFERENCE", "MKT_PRESET_NOT_VERIFIED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (for example FILED_PERIOD_VAT_CHANGE when the entry lands in a month already marked filed). |
 
 ```bash
 curl -sS -X POST "https://shark.in.th/api/v1/account/documents/123/etax/send" \
@@ -2667,7 +3144,7 @@ Path parameters: `id` (required).
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
-| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (for example FILED_PERIOD_VAT_CHANGE when the entry lands in a month already marked filed). |
+| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED", "FX_RATE_SOURCE_INCONSISTENT", "FX_RATE_SOURCE_NOT_ACCEPTED", "FX_RATE_DATE_MISMATCH", "FX_TAX_BASE_MONTH_END", "FX_UNREALISED_NOT_POSTED", "GR_INPUT_VAT_FROM_VENDOR_INVOICE", "GR_OVER_RECEIPT", "GR_UNDER_RECEIPT", "THREE_WAY_QTY_MISMATCH", "THREE_WAY_PRICE_MISMATCH", "PRINT_EN_NOT_FROZEN", "MKT_GROSS_SALES_BASE", "MKT_FEE_INPUT_VAT_NEEDS_INVOICE", "MKT_WHT_ON_PLATFORM_FEE", "MKT_VOUCHER_FUNDER", "MKT_PAYOUT_DIFFERENCE", "MKT_PRESET_NOT_VERIFIED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (for example FILED_PERIOD_VAT_CHANGE when the entry lands in a month already marked filed). |
 | `reason` | enum("ENTERTAINMENT", "PASSENGER_CAR", "ABBREVIATED_INVOICE", "NON_VAT_BUSINESS", "COPY_OR_NAME_MISMATCH", "NO_TAX_INVOICE", "INVOICE_INCOMPLETE", "NOT_BUSINESS", "ISSUER_NOT_ENTITLED") | no | Why the input VAT cannot be claimed (section 82/5). Default: NO_TAX_INVOICE. |
 
 ```bash
@@ -2686,10 +3163,29 @@ Path parameters: `id` (required).
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
-| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required. |
+| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED", "FX_RATE_SOURCE_INCONSISTENT", "FX_RATE_SOURCE_NOT_ACCEPTED", "FX_RATE_DATE_MISMATCH", "FX_TAX_BASE_MONTH_END", "FX_UNREALISED_NOT_POSTED", "GR_INPUT_VAT_FROM_VENDOR_INVOICE", "GR_OVER_RECEIPT", "GR_UNDER_RECEIPT", "THREE_WAY_QTY_MISMATCH", "THREE_WAY_PRICE_MISMATCH", "PRINT_EN_NOT_FROZEN", "MKT_GROSS_SALES_BASE", "MKT_FEE_INPUT_VAT_NEEDS_INVOICE", "MKT_WHT_ON_PLATFORM_FEE", "MKT_VOUCHER_FUNDER", "MKT_PAYOUT_DIFFERENCE", "MKT_PRESET_NOT_VERIFIED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required. |
 
 ```bash
 curl -sS -X POST "https://shark.in.th/api/v1/account/documents/123/issue" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+#### `documents.print-template`
+
+**PUT /documents/{id}/print-template** - Choose the print template and/or language of ONE document (null = follow the document type / book default). Works on issued documents too: it changes the layout only, never the frozen legal content. · scope: `account.doc.create` · write · AI tool: `account_set_document_print_template`
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `template` | one of several shapes | no | - |
+| `language` | one of several shapes | no | - |
+
+```bash
+curl -sS -X PUT "https://shark.in.th/api/v1/account/documents/123/print-template" \
   -H "Authorization: Bearer $SHARK_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
@@ -2721,7 +3217,7 @@ Path parameters: `id` (required).
 | `vendorInvoiceDate` | string | no | Purchase tax invoice only: the date printed on the vendor's tax invoice. Default: the claim date. |
 | `vendorInvoiceNo` | one of several shapes | no | Purchase tax invoice only: the vendor's tax invoice number. |
 | `claimDate` | string | no | Purchase tax invoice only: the date input VAT is posted, which sets the tax month it is claimed in. Default: today (the month the invoice was received). |
-| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW, INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH, or FILED_PERIOD_VAT_CHANGE when the claim lands in a month already marked filed). |
+| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED", "FX_RATE_SOURCE_INCONSISTENT", "FX_RATE_SOURCE_NOT_ACCEPTED", "FX_RATE_DATE_MISMATCH", "FX_TAX_BASE_MONTH_END", "FX_UNREALISED_NOT_POSTED", "GR_INPUT_VAT_FROM_VENDOR_INVOICE", "GR_OVER_RECEIPT", "GR_UNDER_RECEIPT", "THREE_WAY_QTY_MISMATCH", "THREE_WAY_PRICE_MISMATCH", "PRINT_EN_NOT_FROZEN", "MKT_GROSS_SALES_BASE", "MKT_FEE_INPUT_VAT_NEEDS_INVOICE", "MKT_WHT_ON_PLATFORM_FEE", "MKT_VOUCHER_FUNDER", "MKT_PAYOUT_DIFFERENCE", "MKT_PRESET_NOT_VERIFIED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW, INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH, or FILED_PERIOD_VAT_CHANGE when the claim lands in a month already marked filed). |
 
 ```bash
 curl -sS -X POST "https://shark.in.th/api/v1/account/documents/123/receive" \
@@ -2760,7 +3256,7 @@ Path parameters: `id` (required).
 | `date` | enum("TODAY", "INVOICE_DATE") | yes | Date of the tax invoice issued late to release parked output VAT. Required, there is no default: INVOICE_DATE puts the VAT in the invoice's month (a filed PP30 may need an additional return); TODAY puts it in this month. |
 | `goods` | boolean | no | Release parked VAT of goods lines. Default true. |
 | `services` | boolean | no | Release parked VAT of service lines (normally released per payment). Default false. |
-| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED") | no | Legal warning codes the user has read and accepted (TAX_INVOICE_LATE_DATE_CHOICE). |
+| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED", "FX_RATE_SOURCE_INCONSISTENT", "FX_RATE_SOURCE_NOT_ACCEPTED", "FX_RATE_DATE_MISMATCH", "FX_TAX_BASE_MONTH_END", "FX_UNREALISED_NOT_POSTED", "GR_INPUT_VAT_FROM_VENDOR_INVOICE", "GR_OVER_RECEIPT", "GR_UNDER_RECEIPT", "THREE_WAY_QTY_MISMATCH", "THREE_WAY_PRICE_MISMATCH", "PRINT_EN_NOT_FROZEN", "MKT_GROSS_SALES_BASE", "MKT_FEE_INPUT_VAT_NEEDS_INVOICE", "MKT_WHT_ON_PLATFORM_FEE", "MKT_VOUCHER_FUNDER", "MKT_PAYOUT_DIFFERENCE", "MKT_PRESET_NOT_VERIFIED") | no | Legal warning codes the user has read and accepted (TAX_INVOICE_LATE_DATE_CHOICE). |
 
 ```bash
 curl -sS -X POST "https://shark.in.th/api/v1/account/documents/123/release-vat" \
@@ -2795,7 +3291,7 @@ Path parameters: `id` (required).
 | `reason` | string | yes | Why the tax invoice was wrong. Printed on the replacement and noted in the sales-tax report. · min length 1 · max length 300 |
 | `buyer` | object | no | Corrected buyer details. Fields not sent keep the original value. |
 | `lines` | array of object | no | Corrected description/unit per original line, in order. Amounts cannot change here: a price change is a credit or debit note. |
-| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED") | no | Legal warning codes the user has read and accepted (TAX_INVOICE_REPLACE; FILED_PERIOD_VAT_CHANGE when the month is marked filed). |
+| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED", "FX_RATE_SOURCE_INCONSISTENT", "FX_RATE_SOURCE_NOT_ACCEPTED", "FX_RATE_DATE_MISMATCH", "FX_TAX_BASE_MONTH_END", "FX_UNREALISED_NOT_POSTED", "GR_INPUT_VAT_FROM_VENDOR_INVOICE", "GR_OVER_RECEIPT", "GR_UNDER_RECEIPT", "THREE_WAY_QTY_MISMATCH", "THREE_WAY_PRICE_MISMATCH", "PRINT_EN_NOT_FROZEN", "MKT_GROSS_SALES_BASE", "MKT_FEE_INPUT_VAT_NEEDS_INVOICE", "MKT_WHT_ON_PLATFORM_FEE", "MKT_VOUCHER_FUNDER", "MKT_PAYOUT_DIFFERENCE", "MKT_PRESET_NOT_VERIFIED") | no | Legal warning codes the user has read and accepted (TAX_INVOICE_REPLACE; FILED_PERIOD_VAT_CHANGE when the month is marked filed). |
 
 ```bash
 curl -sS -X POST "https://shark.in.th/api/v1/account/documents/123/replace-tax-invoice" \
@@ -2821,6 +3317,29 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/documents/123/respond" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{"accepted":true}'
+```
+
+#### `documents.send`
+
+**POST /documents/{id}/send** - Send an issued document (or a payment reminder) to the customer by e-mail or LINE (the shop's LINE OA in the chat system; the customer must have linked LINE). The message is the shop template unless subject/body are given. Every attempt is logged (QUEUED -> SENT / FAILED with the reason). When the platform has no e-mail channel configured the attempt fails with that reason - nothing is pretended. · scope: `account.doc.create` · write · AI tool: `account_send_document`
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `channel` | enum("EMAIL", "LINE") | yes | - |
+| `purpose` | enum("DOCUMENT", "REMINDER") | no | - |
+| `language` | enum("TH", "EN") | no | - |
+| `to` | string | no | Another e-mail address (default: the contact's e-mail). · max length 200 · format email |
+| `subject` | string | no | max length 300 |
+| `body` | string | no | max length 4000 |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/account/documents/123/send" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"channel":"EMAIL"}'
 ```
 
 #### `documents.stamp-duty-ref`
@@ -2871,7 +3390,7 @@ Path parameters: `id` (required).
 | `date` | string | no | date (Thai calendar day, YYYY-MM-DD). |
 | `note` | string | no | max length 300 |
 | `idempotencyKey` | string | no | min length 8 · max length 80 |
-| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (for example FILED_PERIOD_VAT_CHANGE when the entry lands in a month already marked filed). |
+| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED", "FX_RATE_SOURCE_INCONSISTENT", "FX_RATE_SOURCE_NOT_ACCEPTED", "FX_RATE_DATE_MISMATCH", "FX_TAX_BASE_MONTH_END", "FX_UNREALISED_NOT_POSTED", "GR_INPUT_VAT_FROM_VENDOR_INVOICE", "GR_OVER_RECEIPT", "GR_UNDER_RECEIPT", "THREE_WAY_QTY_MISMATCH", "THREE_WAY_PRICE_MISMATCH", "PRINT_EN_NOT_FROZEN", "MKT_GROSS_SALES_BASE", "MKT_FEE_INPUT_VAT_NEEDS_INVOICE", "MKT_WHT_ON_PLATFORM_FEE", "MKT_VOUCHER_FUNDER", "MKT_PAYOUT_DIFFERENCE", "MKT_PRESET_NOT_VERIFIED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (for example FILED_PERIOD_VAT_CHANGE when the entry lands in a month already marked filed). |
 
 ```bash
 curl -sS -X POST "https://shark.in.th/api/v1/account/documents/123/write-off" \
@@ -3074,6 +3593,30 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/finance-accounts/123/openin
   -d '{"date":"example date","amountSatang":10000}'
 ```
 
+#### `reconcile.statement-mapping.update`
+
+**PUT /finance-accounts/{id}/statement-mapping** - Save which column of the statement file is the date, description, reference, money out, money in, single signed amount and balance (exact header text). Used when importing with useMapping. · scope: `account.reconcile` · write · AI tool: `account_update_statement_mapping`
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `date` | string | yes | min length 1 · max length 80 |
+| `description` | string | no | max length 80 |
+| `ref` | string | no | max length 80 |
+| `debit` | string | no | max length 80 |
+| `credit` | string | no | max length 80 |
+| `amount` | string | no | max length 80 |
+| `balance` | string | no | max length 80 |
+
+```bash
+curl -sS -X PUT "https://shark.in.th/api/v1/account/finance-accounts/123/statement-mapping" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"date":"example date"}'
+```
+
 #### `finance-accounts.archive`
 
 **DELETE /finance-accounts/{id}** - Retire a money channel. Nothing is deleted: past entries stay in the books. A channel with a balance left, or one used for a payment this month, is refused. · scope: `account.finance.manage` · write · AI tool: `account_archive_finance_account`
@@ -3169,6 +3712,107 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/finance-transfers" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{"fromId":"example fromId","toId":"example toId","amountSatang":10000}'
+```
+
+#### `fx.revaluation`
+
+**POST /fx/revaluation** - Post ONE adjusting journal entry for the unrealised exchange difference of open foreign-currency receivables/payables at a date, using the closing rates given (gain 4950 / loss 6915). Idempotent per date. The shop reverses it next period itself if it wants to. · scope: `account.journal.adjust` · write · AI tool: `account_fx_revalue`
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `asOf` | string | yes | - |
+| `closingRates` | object | yes | - |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/account/fx/revaluation" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"asOf":"example asOf","closingRates":{}}'
+```
+
+#### `fx.settings.update`
+
+**PUT /fx/settings** - Choose the exchange-rate method used on foreign-currency tax invoices. Once chosen it must be used consistently unless the Revenue Department approves a change; documents using another source get warning FX_RATE_SOURCE_INCONSISTENT. · scope: `account.settings.manage` · write · AI tool: `account_update_fx_settings`
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `rateSource` | enum("BANK_BUY", "BOT_REF") | no | - |
+| `bankName` | string | no | max length 80 |
+
+```bash
+curl -sS -X PUT "https://shark.in.th/api/v1/account/fx/settings" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+#### `goods-receipts.issue`
+
+**POST /goods-receipts/{id}/issue** - Issue a draft goods receipt: number it, receive linked stock items into inventory at the purchase-order net unit price, and post Dr inventory / Cr goods received not invoiced (2150). Over-receipt returns 409 legal_ack_required (GR_OVER_RECEIPT) until acknowledged. · scope: `account.doc.issue` · write · AI tool: `account_issue_goods_receipt`
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED", "FX_RATE_SOURCE_INCONSISTENT", "FX_RATE_SOURCE_NOT_ACCEPTED", "FX_RATE_DATE_MISMATCH", "FX_TAX_BASE_MONTH_END", "FX_UNREALISED_NOT_POSTED", "GR_INPUT_VAT_FROM_VENDOR_INVOICE", "GR_OVER_RECEIPT", "GR_UNDER_RECEIPT", "THREE_WAY_QTY_MISMATCH", "THREE_WAY_PRICE_MISMATCH", "PRINT_EN_NOT_FROZEN", "MKT_GROSS_SALES_BASE", "MKT_FEE_INPUT_VAT_NEEDS_INVOICE", "MKT_WHT_ON_PLATFORM_FEE", "MKT_VOUCHER_FUNDER", "MKT_PAYOUT_DIFFERENCE", "MKT_PRESET_NOT_VERIFIED") | no | Legal warning codes the user has read and accepted (after a 409 legal_ack_required). |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/account/goods-receipts/123/issue" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+#### `goods-receipts.to-purchase`
+
+**POST /goods-receipts/{id}/to-purchase** - Create a DRAFT purchase record from an issued goods receipt (received quantities, purchase-order prices and VAT mode; stock lines post to 2150 so stock is not counted twice). Edit it to match the vendor's invoice; differences in quantity or price warn as a 3-way match (PO-GR-invoice) when issued. · scope: `account.doc.create` · write · AI tool: `account_goods_receipt_to_purchase`
+
+Path parameters: `id` (required).
+
+No body fields.
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/account/goods-receipts/123/to-purchase" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)"
+```
+
+#### `goods-receipts.void`
+
+**POST /goods-receipts/{id}/void** - Void a goods receipt that has no purchase record yet: stock goes back out with a reversing movement and the journal entry is reversed (nothing is deleted). A draft is simply cancelled. · scope: `account.doc.void` · write · AI tool: `account_void_goods_receipt`
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `reason` | string | yes | min length 1 · max length 500 |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/account/goods-receipts/123/void" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"reason":"reason for the audit log"}'
+```
+
+#### `goods-receipts.settings.update`
+
+**PUT /goods-receipts/settings** - Set the over-receipt tolerance and the invoice price tolerance (0-100 %). · scope: `account.settings.manage` · write · AI tool: `account_update_gr_settings`
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `overTolerancePct` | integer | no | min 0 · max 100 |
+| `priceTolerancePct` | integer | no | min 0 · max 100 |
+
+```bash
+curl -sS -X PUT "https://shark.in.th/api/v1/account/goods-receipts/settings" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 #### `import.preview`
@@ -3311,7 +3955,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/journal/123/flag" \
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
-| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (for example FILED_PERIOD_VAT_CHANGE when the entry lands in a month already marked filed). |
+| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED", "FX_RATE_SOURCE_INCONSISTENT", "FX_RATE_SOURCE_NOT_ACCEPTED", "FX_RATE_DATE_MISMATCH", "FX_TAX_BASE_MONTH_END", "FX_UNREALISED_NOT_POSTED", "GR_INPUT_VAT_FROM_VENDOR_INVOICE", "GR_OVER_RECEIPT", "GR_UNDER_RECEIPT", "THREE_WAY_QTY_MISMATCH", "THREE_WAY_PRICE_MISMATCH", "PRINT_EN_NOT_FROZEN", "MKT_GROSS_SALES_BASE", "MKT_FEE_INPUT_VAT_NEEDS_INVOICE", "MKT_WHT_ON_PLATFORM_FEE", "MKT_VOUCHER_FUNDER", "MKT_PAYOUT_DIFFERENCE", "MKT_PRESET_NOT_VERIFIED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (for example FILED_PERIOD_VAT_CHANGE when the entry lands in a month already marked filed). |
 | `date` | string | yes | date (Thai calendar day, YYYY-MM-DD). |
 | `book` | enum("SALES", "PURCHASES", "RECEIPTS", "PAYMENTS", "GENERAL") | no | Journal book the entry belongs to. Default GENERAL. |
 | `memo` | one of several shapes | no | What the entry is for. Shown in the journal list. Leaving it empty returns 409 legal_ack_required (JV_DESCRIPTION_MISSING): the general journal needs a description of each entry; resend with that code in acknowledge only if the owner really has none. |
@@ -3380,6 +4024,100 @@ curl -sS -X PUT "https://shark.in.th/api/v1/account/mappings/123" \
   -d '{"accountId":"example accountId"}'
 ```
 
+#### `marketplace.import`
+
+**POST /marketplace/{platform}/imports** - Import a settlement file as a DRAFT (no posting yet). Orders already imported for the platform are skipped; the same file twice is refused. · scope: `account.import` · write · AI tool: `account_import_marketplace_file`
+
+Path parameters: `platform` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `fileName` | string | yes | min length 1 · max length 200 |
+| `text` | string | yes | The CSV file content (UTF-8 text). · min length 1 · max length 4194304 |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/account/marketplace/123/imports" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"fileName":"example fileName","text":"example text"}'
+```
+
+#### `marketplace.fee-invoice`
+
+**PUT /marketplace/imports/{id}/fee-invoice** - Set whether the platform's tax invoice for the fees of this draft import was received (RECEIVED = input VAT is posted; otherwise the fees are expensed in full). · scope: `account.import` · write · AI tool: `account_set_marketplace_fee_invoice`
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `status` | enum("RECEIVED", "PENDING", "NONE") | yes | - |
+
+```bash
+curl -sS -X PUT "https://shark.in.th/api/v1/account/marketplace/imports/123/fee-invoice" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"status":"RECEIVED"}'
+```
+
+#### `marketplace.post`
+
+**POST /marketplace/imports/{id}/post** - Post a draft import as ONE journal entry: Dr platform clearing (full sales less seller vouchers) / Cr sales revenue + output VAT; Dr platform fees and shipping (+ input VAT only when the fee tax invoice was received) / Cr clearing; Dr bank / Cr clearing for the payout (when a payout bank account is set). A payout difference stays in clearing and must be acknowledged (MKT_PAYOUT_DIFFERENCE). · scope: `account.import` · write · AI tool: `account_post_marketplace_import`
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `date` | string | no | Posting date. Default: the latest order date in the file. |
+| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED", "FX_RATE_SOURCE_INCONSISTENT", "FX_RATE_SOURCE_NOT_ACCEPTED", "FX_RATE_DATE_MISMATCH", "FX_TAX_BASE_MONTH_END", "FX_UNREALISED_NOT_POSTED", "GR_INPUT_VAT_FROM_VENDOR_INVOICE", "GR_OVER_RECEIPT", "GR_UNDER_RECEIPT", "THREE_WAY_QTY_MISMATCH", "THREE_WAY_PRICE_MISMATCH", "PRINT_EN_NOT_FROZEN", "MKT_GROSS_SALES_BASE", "MKT_FEE_INPUT_VAT_NEEDS_INVOICE", "MKT_WHT_ON_PLATFORM_FEE", "MKT_VOUCHER_FUNDER", "MKT_PAYOUT_DIFFERENCE", "MKT_PRESET_NOT_VERIFIED") | no | Warning codes the user has read and accepted (after a 409 legal_ack_required). |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/account/marketplace/imports/123/post" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+#### `marketplace.void`
+
+**POST /marketplace/imports/{id}/void** - Void an import: a draft is discarded; a posted one is reversed (nothing deleted from the journal) and its orders can be imported again. · scope: `account.import` · write · AI tool: `account_void_marketplace_import`
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `reason` | string | yes | min length 1 · max length 300 |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/account/marketplace/imports/123/void" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"reason":"reason for the audit log"}'
+```
+
+#### `marketplace.mapping.update`
+
+**PUT /marketplace/mappings/{platform}** - Save the column mapping of a platform's settlement file (exact header text per field: orderId and sale required), the bank account that receives payouts, and the fee tax-invoice status (RECEIVED = input VAT on fees is posted). · scope: `account.import` · write · AI tool: `account_update_marketplace_mapping`
+
+Path parameters: `platform` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `columns` | object | yes | - |
+| `bankFinanceId` | one of several shapes | no | - |
+| `feeTaxInvoice` | enum("RECEIVED", "PENDING", "NONE") | no | - |
+
+```bash
+curl -sS -X PUT "https://shark.in.th/api/v1/account/marketplace/mappings/123" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"columns":{}}'
+```
+
 #### `payment-requests.cancel`
 
 **POST /payment-requests/{id}/cancel** - Cancel a pending payment request. The link stops working immediately. A request that was already paid cannot be cancelled. · scope: `account.payment.record` · write · AI tool: `account_cancel_payment_request`
@@ -3402,7 +4140,7 @@ Path parameters: `id` (required).
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
-| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (for example FILED_PERIOD_VAT_CHANGE when the entry lands in a month already marked filed). |
+| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED", "FX_RATE_SOURCE_INCONSISTENT", "FX_RATE_SOURCE_NOT_ACCEPTED", "FX_RATE_DATE_MISMATCH", "FX_TAX_BASE_MONTH_END", "FX_UNREALISED_NOT_POSTED", "GR_INPUT_VAT_FROM_VENDOR_INVOICE", "GR_OVER_RECEIPT", "GR_UNDER_RECEIPT", "THREE_WAY_QTY_MISMATCH", "THREE_WAY_PRICE_MISMATCH", "PRINT_EN_NOT_FROZEN", "MKT_GROSS_SALES_BASE", "MKT_FEE_INPUT_VAT_NEEDS_INVOICE", "MKT_WHT_ON_PLATFORM_FEE", "MKT_VOUCHER_FUNDER", "MKT_PAYOUT_DIFFERENCE", "MKT_PRESET_NOT_VERIFIED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (for example FILED_PERIOD_VAT_CHANGE when the entry lands in a month already marked filed). |
 | `paidAt` | string | no | paidAt (Thai calendar day, YYYY-MM-DD). |
 
 ```bash
@@ -3437,7 +4175,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/payment-requests" \
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
-| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (for example FILED_PERIOD_VAT_CHANGE when the entry lands in a month already marked filed). |
+| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED", "FX_RATE_SOURCE_INCONSISTENT", "FX_RATE_SOURCE_NOT_ACCEPTED", "FX_RATE_DATE_MISMATCH", "FX_TAX_BASE_MONTH_END", "FX_UNREALISED_NOT_POSTED", "GR_INPUT_VAT_FROM_VENDOR_INVOICE", "GR_OVER_RECEIPT", "GR_UNDER_RECEIPT", "THREE_WAY_QTY_MISMATCH", "THREE_WAY_PRICE_MISMATCH", "PRINT_EN_NOT_FROZEN", "MKT_GROSS_SALES_BASE", "MKT_FEE_INPUT_VAT_NEEDS_INVOICE", "MKT_WHT_ON_PLATFORM_FEE", "MKT_VOUCHER_FUNDER", "MKT_PAYOUT_DIFFERENCE", "MKT_PRESET_NOT_VERIFIED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (for example FILED_PERIOD_VAT_CHANGE when the entry lands in a month already marked filed). |
 | `groupId` | string | yes | Id of the billing note or combined payment. · min length 1 · max length 40 |
 | `paidAt` | string | yes | paidAt (Thai calendar day, YYYY-MM-DD). |
 | `financeAccountId` | one of several shapes | no | - |
@@ -3461,7 +4199,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/payments/group" \
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
-| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (for example FILED_PERIOD_VAT_CHANGE when the entry lands in a month already marked filed). |
+| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED", "FX_RATE_SOURCE_INCONSISTENT", "FX_RATE_SOURCE_NOT_ACCEPTED", "FX_RATE_DATE_MISMATCH", "FX_TAX_BASE_MONTH_END", "FX_UNREALISED_NOT_POSTED", "GR_INPUT_VAT_FROM_VENDOR_INVOICE", "GR_OVER_RECEIPT", "GR_UNDER_RECEIPT", "THREE_WAY_QTY_MISMATCH", "THREE_WAY_PRICE_MISMATCH", "PRINT_EN_NOT_FROZEN", "MKT_GROSS_SALES_BASE", "MKT_FEE_INPUT_VAT_NEEDS_INVOICE", "MKT_WHT_ON_PLATFORM_FEE", "MKT_VOUCHER_FUNDER", "MKT_PAYOUT_DIFFERENCE", "MKT_PRESET_NOT_VERIFIED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (for example FILED_PERIOD_VAT_CHANGE when the entry lands in a month already marked filed). |
 | `documentId` | string | yes | Id of the invoice, deposit, purchase or expense being settled. A receipt issued from an invoice settles the invoice. · min length 1 · max length 40 |
 | `rows` | array of object | yes | One entry per time money moved. Several entries are recorded as one batch, in order. |
 
@@ -3485,6 +4223,44 @@ No body fields.
 curl -sS -X POST "https://shark.in.th/api/v1/account/periods/123/close" \
   -H "Authorization: Bearer $SHARK_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)"
+```
+
+#### `periods.signoff-revoke`
+
+**POST /periods/{key}/signoff/revoke** - Withdraw a sign-off with a reason (withdrawing the accountant's approval also withdraws the owner's acknowledgement). History is kept. · scope: `account.period.close` · write · AI tool: `account_revoke_period_signoff`
+
+Path parameters: `key` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `role` | enum("ACCOUNTANT", "OWNER") | yes | - |
+| `reason` | string | yes | min length 1 · max length 300 |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/account/periods/123/signoff/revoke" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"role":"ACCOUNTANT","reason":"reason for the audit log"}'
+```
+
+#### `periods.signoff`
+
+**POST /periods/{key}/signoff** - Sign off a month: role ACCOUNTANT = the accountant approves the month's books; role OWNER = the owner acknowledges after the accountant (owner only). This does not close the period and files nothing. · scope: `account.period.close` · write · AI tool: `account_signoff_period`
+
+Path parameters: `key` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `role` | enum("ACCOUNTANT", "OWNER") | yes | - |
+| `note` | string | no | max length 500 |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/account/periods/123/signoff" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"role":"ACCOUNTANT"}'
 ```
 
 #### `periods.vat-additional`
@@ -3597,6 +4373,45 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/petty-cash/top-up" \
 
 ```bash
 curl -sS -X POST "https://shark.in.th/api/v1/account/pos/shift-variances/post" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+#### `print.images.update`
+
+**PUT /print/images** - Upload (PNG/JPEG, at most 1 MB, base64) or remove (dataBase64 null) the company stamp or the signature image printed on documents. New images apply to documents issued from now on; issued documents keep the image frozen at issue. · scope: `account.settings.manage` · write · AI tool: `account_set_print_image`
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `kind` | enum("stamp", "signature") | yes | - |
+| `contentType` | enum("image/png", "image/jpeg") | no | - |
+| `dataBase64` | one of several shapes | yes | - |
+
+```bash
+curl -sS -X PUT "https://shark.in.th/api/v1/account/print/images" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"kind":"stamp","dataBase64":"example dataBase64"}'
+```
+
+#### `print.templates.update`
+
+**PUT /print/templates** - Change the book's default print template/language, per-document-type overrides ({"TAX_INVOICE":{"language":"EN"}}, null fields remove an override) the signer name/title and, per template, whether foreign-currency documents print the foreign unit price as a reference column (fxRefByTemplate; default on - amounts stay in baht). Already issued documents keep the seller data, notes, stamp and signature frozen when they were issued. · scope: `account.settings.manage` · write · AI tool: `account_update_print_templates`
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `template` | enum("STANDARD", "COMPACT", "WITH_IMAGES", "CLASSIC") | no | - |
+| `language` | enum("TH", "EN") | no | - |
+| `byType` | object | no | - |
+| `signerName` | string | no | max length 80 |
+| `signerTitle` | string | no | max length 80 |
+| `fxRefByTemplate` | object | no | Per template: print the foreign unit price as a reference column on foreign-currency documents (default true). |
+
+```bash
+curl -sS -X PUT "https://shark.in.th/api/v1/account/print/templates" \
   -H "Authorization: Bearer $SHARK_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
@@ -3781,6 +4596,26 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/products" \
   -d '{"type":"GOODS","name":"example name"}'
 ```
 
+#### `goods-receipts.create`
+
+**POST /purchase-orders/{id}/goods-receipts** - Create a DRAFT goods receipt from an approved purchase order. Lines omitted = receive everything still outstanding; partial receipts allowed. Receiving more than ordered (beyond the shop's tolerance) returns warning GR_OVER_RECEIPT (acknowledged when issuing). A goods receipt is not a tax document: input VAT still comes from the vendor's tax invoice. · scope: `account.doc.create` · write · AI tool: `account_create_goods_receipt`
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `lines` | array of object | no | - |
+| `issueDate` | string | no | - |
+| `note` | string | no | max length 500 |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/account/purchase-orders/123/goods-receipts" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
 #### `reconcile.confirm`
 
 **POST /reconcile/{period}/confirm** - Confirm bank reconciliation for one channel and month. Only possible when the difference is zero and nothing is left pending. · scope: `account.reconcile` · write · AI tool: `account_confirm_reconciliation`
@@ -3816,6 +4651,51 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/reconcile/123/reopen" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{"financeAccountId":"example financeAccountId","reason":"reason for the audit log"}'
+```
+
+#### `reconcile.aliases.remove`
+
+**DELETE /reconcile/aliases/{id}** - Forget a learned payer name. · scope: `account.reconcile` · write · AI tool: `account_remove_bank_alias`
+
+Path parameters: `id` (required).
+
+No body fields.
+
+```bash
+curl -sS -X DELETE "https://shark.in.th/api/v1/account/reconcile/aliases/123" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)"
+```
+
+#### `reconcile.aliases.add`
+
+**POST /reconcile/aliases** - Teach the matcher that a payer name on statements is this contact. · scope: `account.reconcile` · write · AI tool: `account_add_bank_alias`
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `contactId` | string | yes | min length 1 · max length 40 |
+| `alias` | string | yes | min length 3 · max length 80 |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/account/reconcile/aliases" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"contactId":"example contactId","alias":"example alias"}'
+```
+
+#### `reconcile.accept-proposal`
+
+**POST /reconcile/lines/{id}/accept** - Accept the proposal of one statement line in one step: match it, or record the payment of the proposed document, the bank fee / interest entry or the transfer between own accounts, then match. The payer name is learned for the document's contact. Undo a match with the unmatch operation. · scope: `account.reconcile` · write · AI tool: `account_accept_match_proposal`
+
+Path parameters: `id` (required).
+
+No body fields.
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/account/reconcile/lines/123/accept" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)"
 ```
 
 #### `reconcile.create-entry`
@@ -3898,6 +4778,20 @@ No body fields.
 
 ```bash
 curl -sS -X POST "https://shark.in.th/api/v1/account/reconcile/statements/123/auto-match" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)"
+```
+
+#### `reconcile.smart-match`
+
+**POST /reconcile/statements/{id}/smart-match** - Run automatic matching on an imported statement (same-day unique amount = matched; otherwise proposals) and score every proposal 0-100 (amount, date distance, document number in the description, payer names the shop confirmed before). Lines without a match get proposals: open document with the same outstanding amount (DOCUMENT), bank fee (FEE), interest (INTEREST) or transfer between the shop's own accounts (TRANSFER). · scope: `account.reconcile` · write · AI tool: `account_smart_match_statement`
+
+Path parameters: `id` (required).
+
+No body fields.
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/account/reconcile/statements/123/smart-match" \
   -H "Authorization: Bearer $SHARK_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)"
 ```
@@ -4043,6 +4937,28 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/recurring" \
   -d '{"name":"example name","docType":"INVOICE","frequency":"WEEKLY","startDate":"example startDate","leadDays":0,"autoApprove":true,"active":true,"template":{}}'
 ```
 
+#### `reminders.settings.update`
+
+**PUT /reminders/settings** - Change the automatic payment reminder rules and/or templates. Templates equal to the system ones are not stored. Reminders stop by themselves when paid, written off, on collection hold or the customer opted out. · scope: `account.settings.manage` · write · AI tool: `account_update_reminder_settings`
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `enabled` | boolean | no | - |
+| `offsets` | array of integer | no | Days relative to the due date, e.g. [-3, 1, 7] (negative = before). |
+| `maxCount` | integer | no | min 1 · max 10 |
+| `quietStart` | string | no | - |
+| `quietEnd` | string | no | - |
+| `channel` | enum("EMAIL", "LINE", "EMAIL_LINE") | no | - |
+| `templates` | array of object | no | - |
+
+```bash
+curl -sS -X PUT "https://shark.in.th/api/v1/account/reminders/settings" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
 #### `reports.email`
 
 **POST /reports/email** - Send the daily or weekly summary report by email right now, to the recipients configured in accounting policy. Skipped (not an error) when no recipients are configured yet or outbound email is not set up on this server. · scope: `account.report.view` · write · AI tool: `account_email_report`
@@ -4057,6 +4973,42 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/reports/email" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{"kind":"daily"}'
+```
+
+#### `review.resolve`
+
+**POST /review-items/{id}/resolve** - Close a review note (it stays in the history with who closed it and why). · scope: `account.journal.view` · write · AI tool: `account_resolve_review_note`
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `note` | string | no | max length 500 |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/account/review-items/123/resolve" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+#### `review.add`
+
+**POST /review-items** - Mark a document, journal entry or period (YYYY-MM) for review with a comment. It stays in the review queue until resolved. · scope: `account.journal.view` · write · AI tool: `account_add_review_note`
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `targetType` | enum("DOCUMENT", "JOURNAL", "PERIOD") | yes | - |
+| `targetId` | string | yes | min length 1 · max length 40 |
+| `body` | string | yes | min length 1 · max length 2000 |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/account/review-items" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"targetType":"DOCUMENT","targetId":"example targetId","body":"example body"}'
 ```
 
 #### `settings.assistant-limits.update`
@@ -4136,7 +5088,7 @@ Path parameters: `docType` (required).
 | `depositTaxInvoiceOnReceipt` | boolean | no | Book-wide. Issue the tax invoice of a deposit receipt automatically when the deposit is fully received, dated the payment date (default true). |
 | `autoReceiptOnPayment` | boolean | no | Book-wide. Issue a receipt automatically for every payment received against an invoice, including payments through a billing note (default true). Turning it off returns 409 legal_ack_required with RECEIPT_AUTO_OFF (receipt duty thresholds); send again with acknowledge. |
 | `depositForfeit` | enum("KEEP_VAT", "CREDIT_NOTE") | no | Book-wide. When a deposit that already has a tax invoice is forfeited: `KEEP_VAT` (default: no credit note, output VAT stays) or `CREDIT_NOTE` (credit note, the kept money is booked as damages without VAT). Unsettled rule - check with the shop's accountant. |
-| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (for example FILED_PERIOD_VAT_CHANGE when the entry lands in a month already marked filed). |
+| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED", "FX_RATE_SOURCE_INCONSISTENT", "FX_RATE_SOURCE_NOT_ACCEPTED", "FX_RATE_DATE_MISMATCH", "FX_TAX_BASE_MONTH_END", "FX_UNREALISED_NOT_POSTED", "GR_INPUT_VAT_FROM_VENDOR_INVOICE", "GR_OVER_RECEIPT", "GR_UNDER_RECEIPT", "THREE_WAY_QTY_MISMATCH", "THREE_WAY_PRICE_MISMATCH", "PRINT_EN_NOT_FROZEN", "MKT_GROSS_SALES_BASE", "MKT_FEE_INPUT_VAT_NEEDS_INVOICE", "MKT_WHT_ON_PLATFORM_FEE", "MKT_VOUCHER_FUNDER", "MKT_PAYOUT_DIFFERENCE", "MKT_PRESET_NOT_VERIFIED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (for example FILED_PERIOD_VAT_CHANGE when the entry lands in a month already marked filed). |
 
 ```bash
 curl -sS -X PATCH "https://shark.in.th/api/v1/account/settings/documents/123" \
@@ -4227,7 +5179,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/settings/permissions/roles"
 | --- | --- | --- | --- |
 | `fiscalYearStartMonth` | integer | no | First month of the fiscal year. Changing it on a book that already has entries returns 409 legal_ack_required (FISCAL_YEAR_CHANGE): a change of accounting period needs permission; resend with that code in acknowledge once the owner confirms. · min 1 · max 12 |
 | `booksStartDate` | one of several shapes | no | Day bookkeeping started (Thai calendar day). Used to warn about a short first fiscal period. null clears it. |
-| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (for example FILED_PERIOD_VAT_CHANGE when the entry lands in a month already marked filed). |
+| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED", "FX_RATE_SOURCE_INCONSISTENT", "FX_RATE_SOURCE_NOT_ACCEPTED", "FX_RATE_DATE_MISMATCH", "FX_TAX_BASE_MONTH_END", "FX_UNREALISED_NOT_POSTED", "GR_INPUT_VAT_FROM_VENDOR_INVOICE", "GR_OVER_RECEIPT", "GR_UNDER_RECEIPT", "THREE_WAY_QTY_MISMATCH", "THREE_WAY_PRICE_MISMATCH", "PRINT_EN_NOT_FROZEN", "MKT_GROSS_SALES_BASE", "MKT_FEE_INPUT_VAT_NEEDS_INVOICE", "MKT_WHT_ON_PLATFORM_FEE", "MKT_VOUCHER_FUNDER", "MKT_PAYOUT_DIFFERENCE", "MKT_PRESET_NOT_VERIFIED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (for example FILED_PERIOD_VAT_CHANGE when the entry lands in a month already marked filed). |
 | `periodCloseDay` | one of several shapes | no | - |
 | `vatRegistered` | boolean | no | - |
 | `vatRateBp` | integer | no | min 0 · max 10000 |
@@ -4354,7 +5306,7 @@ Path parameters: `id` (required).
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
 | `allowNegative` | boolean | no | - |
-| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (for example FILED_PERIOD_VAT_CHANGE when the entry lands in a month already marked filed). |
+| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED", "FX_RATE_SOURCE_INCONSISTENT", "FX_RATE_SOURCE_NOT_ACCEPTED", "FX_RATE_DATE_MISMATCH", "FX_TAX_BASE_MONTH_END", "FX_UNREALISED_NOT_POSTED", "GR_INPUT_VAT_FROM_VENDOR_INVOICE", "GR_OVER_RECEIPT", "GR_UNDER_RECEIPT", "THREE_WAY_QTY_MISMATCH", "THREE_WAY_PRICE_MISMATCH", "PRINT_EN_NOT_FROZEN", "MKT_GROSS_SALES_BASE", "MKT_FEE_INPUT_VAT_NEEDS_INVOICE", "MKT_WHT_ON_PLATFORM_FEE", "MKT_VOUCHER_FUNDER", "MKT_PAYOUT_DIFFERENCE", "MKT_PRESET_NOT_VERIFIED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (for example FILED_PERIOD_VAT_CHANGE when the entry lands in a month already marked filed). |
 
 ```bash
 curl -sS -X POST "https://shark.in.th/api/v1/account/stock-documents/123/approve" \
@@ -4379,7 +5331,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/stock-documents/123/approve
 | `sourceDocId` | one of several shapes | no | - |
 | `allowNegative` | boolean | no | - |
 | `asDraft` | boolean | no | - |
-| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (for example FILED_PERIOD_VAT_CHANGE when the entry lands in a month already marked filed). |
+| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED", "FX_RATE_SOURCE_INCONSISTENT", "FX_RATE_SOURCE_NOT_ACCEPTED", "FX_RATE_DATE_MISMATCH", "FX_TAX_BASE_MONTH_END", "FX_UNREALISED_NOT_POSTED", "GR_INPUT_VAT_FROM_VENDOR_INVOICE", "GR_OVER_RECEIPT", "GR_UNDER_RECEIPT", "THREE_WAY_QTY_MISMATCH", "THREE_WAY_PRICE_MISMATCH", "PRINT_EN_NOT_FROZEN", "MKT_GROSS_SALES_BASE", "MKT_FEE_INPUT_VAT_NEEDS_INVOICE", "MKT_WHT_ON_PLATFORM_FEE", "MKT_VOUCHER_FUNDER", "MKT_PAYOUT_DIFFERENCE", "MKT_PRESET_NOT_VERIFIED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (for example FILED_PERIOD_VAT_CHANGE when the entry lands in a month already marked filed). |
 | `adjustAccountCode` | one of several shapes | no | - |
 | `tags` | array of string | no | - |
 | `lines` | array of object | no | Required for GOODS_ISSUE / GOODS_ISSUE_RETURN. |
@@ -4532,7 +5484,7 @@ Path parameters: `id` (required).
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
-| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED") | no | Legal warning codes the user has read and accepted: WHT_CERT_REPLACE (always), FILED_PERIOD_PND_CHANGE when the month is already marked filed. |
+| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED", "FX_RATE_SOURCE_INCONSISTENT", "FX_RATE_SOURCE_NOT_ACCEPTED", "FX_RATE_DATE_MISMATCH", "FX_TAX_BASE_MONTH_END", "FX_UNREALISED_NOT_POSTED", "GR_INPUT_VAT_FROM_VENDOR_INVOICE", "GR_OVER_RECEIPT", "GR_UNDER_RECEIPT", "THREE_WAY_QTY_MISMATCH", "THREE_WAY_PRICE_MISMATCH", "PRINT_EN_NOT_FROZEN", "MKT_GROSS_SALES_BASE", "MKT_FEE_INPUT_VAT_NEEDS_INVOICE", "MKT_WHT_ON_PLATFORM_FEE", "MKT_VOUCHER_FUNDER", "MKT_PAYOUT_DIFFERENCE", "MKT_PRESET_NOT_VERIFIED") | no | Legal warning codes the user has read and accepted: WHT_CERT_REPLACE (always), FILED_PERIOD_PND_CHANGE when the month is already marked filed. |
 | `reason` | string | yes | Why the certificate is replaced, for example a wrong payee name or income type. Printed on the replacement. · min length 3 · max length 300 |
 | `whtIncomeType` | enum("SALARY", "COMMISSION", "ROYALTY", "INTEREST", "DIVIDEND", "RENT", "PROFESSIONAL", "CONTRACTOR", "SERVICE", "M40_1", "M40_2", "M40_3", "M40_4", "M40_5", "M40_6", "M40_7", "M40_8") | no | Type of income under section 40 of the Thai Revenue Code, used on the withholding tax certificate. Readable names: SALARY 40(1), COMMISSION 40(2), ROYALTY 40(3), INTEREST or DIVIDEND 40(4), RENT 40(5), PROFESSIONAL 40(6), CONTRACTOR 40(7), SERVICE 40(8). The raw codes M40_1 to M40_8 are accepted too. |
 | `condition` | one of several shapes | no | Payer condition box on the certificate: 1 withheld at source, 2 tax paid by the payer every time, 3 tax paid by the payer once, 4 other. |
@@ -4552,7 +5504,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/wht/certs/123/replace" \
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
-| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (for example FILED_PERIOD_VAT_CHANGE when the entry lands in a month already marked filed). |
+| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED", "FX_RATE_SOURCE_INCONSISTENT", "FX_RATE_SOURCE_NOT_ACCEPTED", "FX_RATE_DATE_MISMATCH", "FX_TAX_BASE_MONTH_END", "FX_UNREALISED_NOT_POSTED", "GR_INPUT_VAT_FROM_VENDOR_INVOICE", "GR_OVER_RECEIPT", "GR_UNDER_RECEIPT", "THREE_WAY_QTY_MISMATCH", "THREE_WAY_PRICE_MISMATCH", "PRINT_EN_NOT_FROZEN", "MKT_GROSS_SALES_BASE", "MKT_FEE_INPUT_VAT_NEEDS_INVOICE", "MKT_WHT_ON_PLATFORM_FEE", "MKT_VOUCHER_FUNDER", "MKT_PAYOUT_DIFFERENCE", "MKT_PRESET_NOT_VERIFIED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (for example FILED_PERIOD_VAT_CHANGE when the entry lands in a month already marked filed). |
 | `paymentId` | string | yes | Id of the payment to a vendor that had withholding tax deducted. Take it from the payments of the expense document. · min length 1 · max length 40 |
 | `whtIncomeType` | enum("SALARY", "COMMISSION", "ROYALTY", "INTEREST", "DIVIDEND", "RENT", "PROFESSIONAL", "CONTRACTOR", "SERVICE", "M40_1", "M40_2", "M40_3", "M40_4", "M40_5", "M40_6", "M40_7", "M40_8") | yes | Type of income under section 40 of the Thai Revenue Code, used on the withholding tax certificate. Readable names: SALARY 40(1), COMMISSION 40(2), ROYALTY 40(3), INTEREST or DIVIDEND 40(4), RENT 40(5), PROFESSIONAL 40(6), CONTRACTOR 40(7), SERVICE 40(8). The raw codes M40_1 to M40_8 are accepted too. |
 | `whtRateBp` | one of several shapes | no | Rate in basis points (1% = 100). Only needed when the payment itself did not record a rate. |
@@ -4610,7 +5562,7 @@ Path parameters: `form`, `period` (required).
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
-| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED") | no | Legal warning codes the user has read and accepted: WHT_ADDITIONAL_FILING. |
+| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED", "FX_RATE_SOURCE_INCONSISTENT", "FX_RATE_SOURCE_NOT_ACCEPTED", "FX_RATE_DATE_MISMATCH", "FX_TAX_BASE_MONTH_END", "FX_UNREALISED_NOT_POSTED", "GR_INPUT_VAT_FROM_VENDOR_INVOICE", "GR_OVER_RECEIPT", "GR_UNDER_RECEIPT", "THREE_WAY_QTY_MISMATCH", "THREE_WAY_PRICE_MISMATCH", "PRINT_EN_NOT_FROZEN", "MKT_GROSS_SALES_BASE", "MKT_FEE_INPUT_VAT_NEEDS_INVOICE", "MKT_WHT_ON_PLATFORM_FEE", "MKT_VOUCHER_FUNDER", "MKT_PAYOUT_DIFFERENCE", "MKT_PRESET_NOT_VERIFIED") | no | Legal warning codes the user has read and accepted: WHT_ADDITIONAL_FILING. |
 | `note` | one of several shapes | no | How it was filed, for example through the e-filing site. |
 
 ```bash
@@ -4750,7 +5702,7 @@ Path parameters: `id` (required).
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
-| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (for example FILED_PERIOD_VAT_CHANGE when the entry lands in a month already marked filed). |
+| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED", "FX_RATE_SOURCE_INCONSISTENT", "FX_RATE_SOURCE_NOT_ACCEPTED", "FX_RATE_DATE_MISMATCH", "FX_TAX_BASE_MONTH_END", "FX_UNREALISED_NOT_POSTED", "GR_INPUT_VAT_FROM_VENDOR_INVOICE", "GR_OVER_RECEIPT", "GR_UNDER_RECEIPT", "THREE_WAY_QTY_MISMATCH", "THREE_WAY_PRICE_MISMATCH", "PRINT_EN_NOT_FROZEN", "MKT_GROSS_SALES_BASE", "MKT_FEE_INPUT_VAT_NEEDS_INVOICE", "MKT_WHT_ON_PLATFORM_FEE", "MKT_VOUCHER_FUNDER", "MKT_PAYOUT_DIFFERENCE", "MKT_PRESET_NOT_VERIFIED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (for example FILED_PERIOD_VAT_CHANGE when the entry lands in a month already marked filed). |
 | `reason` | string | yes | Why the deposit is kept (customer cancelled, no-show, ...), at least 5 characters. · min length 5 · max length 500 |
 | `date` | string | no | Day the deposit is forfeited (Thai calendar). Default today. |
 | `confirm` | enum(true) | yes | Must be exactly true. Proves the caller meant to run an operation that is hard to undo. |
@@ -4771,7 +5723,7 @@ Path parameters: `id` (required).
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
-| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (for example FILED_PERIOD_VAT_CHANGE when the entry lands in a month already marked filed). |
+| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED", "FX_RATE_SOURCE_INCONSISTENT", "FX_RATE_SOURCE_NOT_ACCEPTED", "FX_RATE_DATE_MISMATCH", "FX_TAX_BASE_MONTH_END", "FX_UNREALISED_NOT_POSTED", "GR_INPUT_VAT_FROM_VENDOR_INVOICE", "GR_OVER_RECEIPT", "GR_UNDER_RECEIPT", "THREE_WAY_QTY_MISMATCH", "THREE_WAY_PRICE_MISMATCH", "PRINT_EN_NOT_FROZEN", "MKT_GROSS_SALES_BASE", "MKT_FEE_INPUT_VAT_NEEDS_INVOICE", "MKT_WHT_ON_PLATFORM_FEE", "MKT_VOUCHER_FUNDER", "MKT_PAYOUT_DIFFERENCE", "MKT_PRESET_NOT_VERIFIED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (for example FILED_PERIOD_VAT_CHANGE when the entry lands in a month already marked filed). |
 | `reason` | string | yes | Why the deposit is being returned, at least 5 characters. Stored on the document and in the audit log. · min length 5 · max length 500 |
 | `date` | string | no | Day the money goes back (Thai calendar, YYYY-MM-DD). Default today. The credit note and its ledger entry carry this date. |
 | `confirm` | enum(true) | yes | Must be exactly true. Proves the caller meant to run an operation that is hard to undo. |
@@ -4792,7 +5744,7 @@ Path parameters: `id` (required).
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
-| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (for example FILED_PERIOD_VAT_CHANGE when the entry lands in a month already marked filed). |
+| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED", "FX_RATE_SOURCE_INCONSISTENT", "FX_RATE_SOURCE_NOT_ACCEPTED", "FX_RATE_DATE_MISMATCH", "FX_TAX_BASE_MONTH_END", "FX_UNREALISED_NOT_POSTED", "GR_INPUT_VAT_FROM_VENDOR_INVOICE", "GR_OVER_RECEIPT", "GR_UNDER_RECEIPT", "THREE_WAY_QTY_MISMATCH", "THREE_WAY_PRICE_MISMATCH", "PRINT_EN_NOT_FROZEN", "MKT_GROSS_SALES_BASE", "MKT_FEE_INPUT_VAT_NEEDS_INVOICE", "MKT_WHT_ON_PLATFORM_FEE", "MKT_VOUCHER_FUNDER", "MKT_PAYOUT_DIFFERENCE", "MKT_PRESET_NOT_VERIFIED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (for example FILED_PERIOD_VAT_CHANGE when the entry lands in a month already marked filed). |
 | `reason` | string | yes | Why this document is being voided, at least 5 characters. Stored on the document and in the audit log. · min length 5 · max length 500 |
 | `confirm` | enum(true) | yes | Must be exactly true. Proves the caller meant to run an operation that is hard to undo. |
 
@@ -4813,7 +5765,7 @@ Path parameters: `id` (required).
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
 | `reason` | string | yes | Why the entry is being reversed. At least 5 characters. Kept in the audit log. · min length 5 · max length 500 |
-| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (for example FILED_PERIOD_VAT_CHANGE when the entry lands in a month already marked filed). |
+| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED", "FX_RATE_SOURCE_INCONSISTENT", "FX_RATE_SOURCE_NOT_ACCEPTED", "FX_RATE_DATE_MISMATCH", "FX_TAX_BASE_MONTH_END", "FX_UNREALISED_NOT_POSTED", "GR_INPUT_VAT_FROM_VENDOR_INVOICE", "GR_OVER_RECEIPT", "GR_UNDER_RECEIPT", "THREE_WAY_QTY_MISMATCH", "THREE_WAY_PRICE_MISMATCH", "PRINT_EN_NOT_FROZEN", "MKT_GROSS_SALES_BASE", "MKT_FEE_INPUT_VAT_NEEDS_INVOICE", "MKT_WHT_ON_PLATFORM_FEE", "MKT_VOUCHER_FUNDER", "MKT_PAYOUT_DIFFERENCE", "MKT_PRESET_NOT_VERIFIED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (for example FILED_PERIOD_VAT_CHANGE when the entry lands in a month already marked filed). |
 | `confirm` | enum(true) | yes | Must be exactly true. Proves the caller meant to run an operation that is hard to undo. |
 
 ```bash
@@ -4851,7 +5803,7 @@ Path parameters: `paymentId` (required).
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
-| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (for example FILED_PERIOD_VAT_CHANGE when the entry lands in a month already marked filed). |
+| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED", "FX_RATE_SOURCE_INCONSISTENT", "FX_RATE_SOURCE_NOT_ACCEPTED", "FX_RATE_DATE_MISMATCH", "FX_TAX_BASE_MONTH_END", "FX_UNREALISED_NOT_POSTED", "GR_INPUT_VAT_FROM_VENDOR_INVOICE", "GR_OVER_RECEIPT", "GR_UNDER_RECEIPT", "THREE_WAY_QTY_MISMATCH", "THREE_WAY_PRICE_MISMATCH", "PRINT_EN_NOT_FROZEN", "MKT_GROSS_SALES_BASE", "MKT_FEE_INPUT_VAT_NEEDS_INVOICE", "MKT_WHT_ON_PLATFORM_FEE", "MKT_VOUCHER_FUNDER", "MKT_PAYOUT_DIFFERENCE", "MKT_PRESET_NOT_VERIFIED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (for example FILED_PERIOD_VAT_CHANGE when the entry lands in a month already marked filed). |
 | `documentId` | string | yes | Id of the document this payment belongs to. · min length 1 · max length 40 |
 | `reason` | string | yes | Why the payment is being reversed, at least 5 characters. Stored on the reversing journal entry and in the audit log. · min length 5 · max length 500 |
 | `confirm` | enum(true) | yes | Must be exactly true. Proves the caller meant to run an operation that is hard to undo. |
@@ -4872,7 +5824,7 @@ Path parameters: `batchKey` (required).
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
-| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (for example FILED_PERIOD_VAT_CHANGE when the entry lands in a month already marked filed). |
+| `acknowledge` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED", "FX_RATE_SOURCE_INCONSISTENT", "FX_RATE_SOURCE_NOT_ACCEPTED", "FX_RATE_DATE_MISMATCH", "FX_TAX_BASE_MONTH_END", "FX_UNREALISED_NOT_POSTED", "GR_INPUT_VAT_FROM_VENDOR_INVOICE", "GR_OVER_RECEIPT", "GR_UNDER_RECEIPT", "THREE_WAY_QTY_MISMATCH", "THREE_WAY_PRICE_MISMATCH", "PRINT_EN_NOT_FROZEN", "MKT_GROSS_SALES_BASE", "MKT_FEE_INPUT_VAT_NEEDS_INVOICE", "MKT_WHT_ON_PLATFORM_FEE", "MKT_VOUCHER_FUNDER", "MKT_PAYOUT_DIFFERENCE", "MKT_PRESET_NOT_VERIFIED") | no | Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (for example FILED_PERIOD_VAT_CHANGE when the entry lands in a month already marked filed). |
 | `groupId` | string | yes | Id of the billing note or combined payment the batch belongs to. · min length 1 · max length 40 |
 | `reason` | string | yes | Why the whole transfer is being reversed, at least 5 characters. Stored on every reversing journal entry. · min length 5 · max length 500 |
 | `confirm` | enum(true) | yes | Must be exactly true. Proves the caller meant to run an operation that is hard to undo. |
@@ -4982,15 +5934,20 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/account/wht/filings/123/123" \
 
 ## AI tools
 
-233 of these operations are also exposed to the Lekaa assistant as tools. The core bookkeeping tools form the `account` skill; the others are split by area into `account_close`, `account_daily`, `account_documents`, `account_ledger`, `account_money`, `account_payments`, `account_reconcile`, `account_records`, `account_settings`, `account_stock`, `account_tax`, `account_vat`, `account_wht` so the assistant loads only the tools a request needs. Operations without a tool are listed with the reason in the coverage table kept with the source (T7.1).
+290 of these operations are also exposed to the Lekaa assistant as tools. The core bookkeeping tools form the `account` skill; the others are split by area into `account_accountant`, `account_advanced`, `account_approvals`, `account_close`, `account_daily`, `account_documents`, `account_ledger`, `account_marketplace`, `account_money`, `account_payments`, `account_reconcile`, `account_records`, `account_sending`, `account_settings`, `account_stock`, `account_tax`, `account_vat`, `account_wht` so the assistant loads only the tools a request needs. Operations without a tool are listed with the reason in the coverage table kept with the source (T7.1).
 Read tools run straight away. Write and danger tools never run by themselves: they create a proposal that the shop owner confirms in the app, and only then the very same operation below is executed, with the confirming person's permissions and their name in the audit log. Danger tools need a second confirmation.
 
 `account_report` covers all seven reporting operations through its `kind` argument (`trial-balance`, `profit-loss`, `balance-sheet`, `cash-flow`, `vat-pp30`, `aging`, `general-ledger`).
 
 | Tool | Skill | Operation | Class | Scope |
 | --- | --- | --- | --- | --- |
+| `account_accept_match_proposal` | `account_reconcile` | `reconcile.accept-proposal` | write | `account.reconcile` |
+| `account_accountants` | `account_accountant` | `accountants.list` | read | `account.settings.manage` |
+| `account_add_bank_alias` | `account_reconcile` | `reconcile.aliases.add` | write | `account.reconcile` |
 | `account_add_opening_stock` | `account_stock` | `products.add-opening-lot` | write | `account.product.manage` |
+| `account_add_review_note` | `account_accountant` | `review.add` | write | `account.journal.view` |
 | `account_apply_deposits` | `account_payments` | `documents.set-deposits` | write | `account.doc.create` |
+| `account_approval_settings` | `account_advanced` | `approval.settings` | read | `account.report.view` |
 | `account_approve_document` | `account_documents` | `documents.approve` | write | `account.doc.approve` |
 | `account_approve_journal` | `account_ledger` | `journal.approve` | write | `account.journal.adjust` |
 | `account_approve_stock_document` | `account_stock` | `stock-documents.approve` | write | `account.product.manage` |
@@ -5007,6 +5964,8 @@ Read tools run straight away. Write and danger tools never run by themselves: th
 | `account_audit_run` | `account_close` | `audit.run` | read | `account.report.view` |
 | `account_auto_match_statement` | `account_reconcile` | `reconcile.auto-match` | write | `account.reconcile` |
 | `account_bad_debt` | `account_tax` | `bad-debt.summary` | read | `account.report.view` |
+| `account_bank_aliases` | `account_reconcile` | `reconcile.aliases` | read | `account.reconcile` |
+| `account_bank_formats` | `account_reconcile` | `reconcile.bank-formats` | read | `account.reconcile` |
 | `account_books_retention` | `account_tax` | `books.retention` | read | `account.report.view` |
 | `account_bounce_cheque` | `account_money` | `cheques.bounce` | write | `account.cheque.bounce` |
 | `account_branch_tax_report` | `account_vat` | `reports.branch-tax` | read | `account.report.view` |
@@ -5018,6 +5977,7 @@ Read tools run straight away. Write and danger tools never run by themselves: th
 | `account_clear_cheque` | `account_money` | `cheques.clear` | write | `account.cheque.clear` |
 | `account_clear_collection_hold` | `account_daily` | `documents.collection-hold.clear` | write | `account.payment.record` |
 | `account_close_period` | `account_close` | `periods.close` | write | `account.period.close` |
+| `account_collections_due` | `account_sending` | `collections.due` | read | `account.doc.view` |
 | `account_collections_followup` | `account_daily` | `assistant.collections` | read | `account.doc.view` |
 | `account_compliance_values` | `account_tax` | `settings.compliance` | read | `account.doc.view` |
 | `account_confirm_payment_request` | `account_payments` | `payment-requests.confirm` | write | `account.payment.record` |
@@ -5031,6 +5991,7 @@ Read tools run straight away. Write and danger tools never run by themselves: th
 | `account_create_deferral` | `account_tax` | `deferrals.create` | write | `account.journal.adjust` |
 | `account_create_document` | `account_documents` | `documents.create` | write | `account.doc.create` |
 | `account_create_finance_account` | `account_money` | `finance-accounts.create` | write | `account.finance.manage` |
+| `account_create_goods_receipt` | `account_approvals` | `goods-receipts.create` | write | `account.doc.create` |
 | `account_create_ledger_account` | `account_ledger` | `chart.create` | write | `account.chart.manage` |
 | `account_create_payment_link` | `account_payments` | `documents.public-link` | write | `account.doc.public_link` |
 | `account_create_payment_request` | `account_payments` | `payment-requests.create` | write | `account.payment.record` |
@@ -5039,6 +6000,7 @@ Read tools run straight away. Write and danger tools never run by themselves: th
 | `account_create_tag` | `account_settings` | `settings.tags.create` | write | `account.settings.manage` |
 | `account_daily_digest` | `account` | `assistant.daily-digest` | read | `account.report.view` |
 | `account_dashboard` | `account` | `dashboard.get` | read | `account.doc.view` |
+| `account_decide_approval` | `account_approvals` | `documents.approval.decide` | write | `account.doc.approve` |
 | `account_deemed_sales` | `account_stock` | `stock.deemed-sales` | read | `account.report.view` |
 | `account_deferrals` | `account_tax` | `deferrals.list` | read | `account.journal.view` |
 | `account_delete_draft` | `account_documents` | `documents.delete` | write | `account.doc.create` |
@@ -5046,13 +6008,16 @@ Read tools run straight away. Write and danger tools never run by themselves: th
 | `account_deposit_cheque` | `account_money` | `cheques.deposit` | write | `account.cheque.deposit` |
 | `account_deposit_settlement` | `account_payments` | `documents.deposit-settlement` | read | `account.doc.view` |
 | `account_depreciation_preview` | `account_ledger` | `assets.depreciation-preview` | read | `account.asset.manage` |
+| `account_dimensions` | `account_advanced` | `dimensions.list` | read | `account.report.view` |
 | `account_disconnect_system` | `account_settings` | `links.disconnect` | danger | `account.settings.manage` |
 | `account_dismiss_merge` | `account_records` | `contacts.dismiss-merge` | write | `account.contact.merge` |
 | `account_dispose_asset` | `account_ledger` | `assets.dispose` | danger | `account.asset.dispose` |
 | `account_doc_type_accounts` | `account_ledger` | `doc-type-accounts.list` | read | `account.mapping.manage` |
+| `account_document_approval` | `account_approvals` | `documents.approval` | read | `account.doc.view` |
 | `account_document_deposits` | `account_payments` | `documents.deposits` | read | `account.doc.view` |
 | `account_document_files` | `account_documents` | `documents.attachments` | read | `account.doc.view` |
 | `account_document_legal_warnings` | `account_documents` | `documents.legal-warnings` | read | `account.doc.view` |
+| `account_document_send_status` | `account_sending` | `documents.send-status` | read | `account.doc.view` |
 | `account_document_settings` | `account_settings` | `settings.documents` | read | `account.settings.manage` |
 | `account_dorm_deposit_check` | `account_tax` | `dorm.deposit-check` | read | `account.report.view` |
 | `account_email_document` | `account_documents` | `documents.remind` | write | `account.doc.view` |
@@ -5070,6 +6035,9 @@ Read tools run straight away. Write and danger tools never run by themselves: th
 | `account_finance_statement` | `account_money` | `finance-accounts.statement` | read | `account.finance.manage` |
 | `account_flag_journal` | `account_ledger` | `journal.flag` | write | `account.journal.adjust` |
 | `account_forfeit_deposit` | `account_payments` | `documents.forfeit-deposit` | danger | `account.doc.void` |
+| `account_fx_open_items` | `account_advanced` | `fx.open-items` | read | `account.report.view` |
+| `account_fx_revalue` | `account_advanced` | `fx.revaluation` | write | `account.journal.adjust` |
+| `account_fx_settings` | `account_advanced` | `fx.settings` | read | `account.report.view` |
 | `account_get_asset` | `account_ledger` | `assets.get` | read | `account.asset.manage` |
 | `account_get_cheque` | `account_money` | `cheques.get` | read | `account.cheque.manage` |
 | `account_get_contact` | `account` | `contacts.get` | read | `account.doc.view` |
@@ -5078,16 +6046,21 @@ Read tools run straight away. Write and danger tools never run by themselves: th
 | `account_get_journal` | `account_ledger` | `journal.get` | read | `account.journal.view` |
 | `account_get_product` | `account_stock` | `products.get` | read | `account.doc.view` |
 | `account_get_wht_cert` | `account_wht` | `wht.cert` | read | `account.tax.view` |
+| `account_goods_receipt_to_purchase` | `account_approvals` | `goods-receipts.to-purchase` | write | `account.doc.create` |
 | `account_goods_report` | `account_stock` | `stock.goods-report` | read | `account.report.view` |
+| `account_gr_settings` | `account_advanced` | `goods-receipts.settings` | read | `account.report.view` |
 | `account_group_payment_candidates` | `account_payments` | `documents.group-candidates` | read | `account.doc.view` |
 | `account_import_bank_statement` | `account_reconcile` | `reconcile.import-statement` | write | `account.reconcile` |
 | `account_import_csv` | `account_records` | `import.run` | write | `account.import` |
+| `account_import_marketplace_file` | `account_marketplace` | `marketplace.import` | write | `account.import` |
 | `account_inbox` | `account_daily` | `inbox.get` | read | `account.document.manage` |
 | `account_inbox_create_expense` | `account_daily` | `inbox.create-expense` | write | `account.doc.create` |
 | `account_inbox_draft_expenses` | `account_daily` | `inbox.draft-expenses` | read | `account.doc.view` |
 | `account_input_vat_not_claimable` | `account_vat` | `documents.input-vat-not-claimable` | write | `account.payment.record` |
+| `account_integration_overview` | `account_settings` | `integrations.overview` | read | `account.report.view` |
 | `account_issue_document` | `account_documents` | `documents.issue` | write | `account.doc.issue` |
 | `account_issue_goods` | `account_stock` | `stock-documents.create` | write | `account.product.manage` |
+| `account_issue_goods_receipt` | `account_approvals` | `goods-receipts.issue` | write | `account.doc.issue` |
 | `account_issue_wht_cert` | `account_wht` | `wht.issue-cert` | write | `account.wht.manage` |
 | `account_legal_lookup` | `account` | `legal.lookup` | read | `account.tax.view` |
 | `account_legal_warnings` | `account` | `legal.warnings` | read | `account.tax.view` |
@@ -5102,6 +6075,8 @@ Read tools run straight away. Write and danger tools never run by themselves: th
 | `account_list_recurring` | `account_records` | `recurring.list` | read | `account.doc.view` |
 | `account_lookup_tax_id` | `account_records` | `contacts.lookup-tax-id` | read | `account.contact.manage` |
 | `account_mappings` | `account_ledger` | `mappings.list` | read | `account.mapping.manage` |
+| `account_marketplace_imports` | `account_marketplace` | `marketplace.imports` | read | `account.import` |
+| `account_marketplace_mappings` | `account_marketplace` | `marketplace.mappings` | read | `account.import` |
 | `account_match_statement_line` | `account_reconcile` | `reconcile.match` | write | `account.reconcile` |
 | `account_merge_candidates` | `account_records` | `contacts.merge-candidates` | read | `account.contact.merge` |
 | `account_merge_contacts` | `account_records` | `contacts.merge` | danger | `account.contact.merge` |
@@ -5111,18 +6086,26 @@ Read tools run straight away. Write and danger tools never run by themselves: th
 | `account_parked_vat` | `account_vat` | `reports.parked-vat` | read | `account.tax.view` |
 | `account_parse_quick_create` | `account_documents` | `documents.parse` | read | `account.doc.view` |
 | `account_pause_recurring` | `account_records` | `recurring.set-active` | write | `account.doc.create` |
+| `account_pending_approvals` | `account_approvals` | `approval.pending` | read | `account.doc.view` |
 | `account_pending_input_vat` | `account_vat` | `reports.pending-input-vat` | read | `account.tax.view` |
 | `account_period_checklist` | `account_close` | `periods.checklist` | read | `account.period.close` |
+| `account_period_signoffs` | `account_accountant` | `periods.signoffs` | read | `account.journal.view` |
 | `account_petty_cash` | `account_money` | `petty-cash.list` | read | `account.finance.manage` |
 | `account_petty_cash_reimburse` | `account_money` | `petty-cash.reimburse` | write | `account.finance.manage` |
 | `account_petty_cash_top_up` | `account_money` | `petty-cash.top-up` | write | `account.finance.manage` |
+| `account_pl_by_dimension` | `account_approvals` | `reports.profit-loss-by-dimension` | read | `account.report.view` |
+| `account_po_receipt_status` | `account_approvals` | `purchase-orders.receipt-status` | read | `account.doc.view` |
 | `account_points_outstanding` | `account_tax` | `points.outstanding` | read | `account.report.view` |
 | `account_policy` | `account_settings` | `settings.policy` | read | `account.settings.manage` |
 | `account_pos_daily_recon` | `account_daily` | `pos.daily-reconciliation` | read | `account.report.view` |
 | `account_pos_shift_variances` | `account_daily` | `pos.shift-variances` | read | `account.report.view` |
 | `account_pos_unposted` | `account_daily` | `pos.unposted-bills` | read | `account.report.view` |
 | `account_post_journal` | `account_ledger` | `journal.create` | write | `account.journal.adjust` |
+| `account_post_marketplace_import` | `account_marketplace` | `marketplace.post` | write | `account.import` |
 | `account_post_shift_variances` | `account_daily` | `pos.shift-variances.post` | write | `account.journal.adjust` |
+| `account_preview_document_message` | `account_sending` | `documents.send-preview` | read | `account.doc.view` |
+| `account_preview_marketplace_file` | `account_marketplace` | `marketplace.preview` | read | `account.import` |
+| `account_print_templates` | `account_advanced` | `print.templates` | read | `account.doc.view` |
 | `account_product_bundle` | `account_stock` | `products.bundle` | read | `account.doc.view` |
 | `account_product_movements` | `account_stock` | `products.movements` | read | `account.doc.view` |
 | `account_purchase_tax_report` | `account_vat` | `reports.purchase-tax` | read | `account.tax.view` |
@@ -5139,33 +6122,45 @@ Read tools run straight away. Write and danger tools never run by themselves: th
 | `account_register_asset` | `account_ledger` | `assets.register` | write | `account.asset.register` |
 | `account_reject_document` | `account_documents` | `documents.reject` | write | `account.doc.approve` |
 | `account_release_parked_vat` | `account_vat` | `documents.release-vat` | write | `account.doc.issue` |
+| `account_reminder_settings` | `account_sending` | `reminders.settings` | read | `account.doc.view` |
+| `account_remove_bank_alias` | `account_reconcile` | `reconcile.aliases.remove` | write | `account.reconcile` |
 | `account_remove_document_file` | `account_documents` | `documents.delete-attachment` | write | `account.doc.create` |
 | `account_reopen_period` | `account_close` | `periods.reopen` | danger | `account.period.reopen` |
 | `account_reopen_reconciliation` | `account_reconcile` | `reconcile.reopen` | write | `account.reconcile` |
 | `account_replace_tax_invoice` | `account_documents` | `documents.replace-tax-invoice` | write | `account.doc.issue` |
 | `account_report` | `account` | `reports.profit-loss` | read | `account.report.view` |
+| `account_resolve_review_note` | `account_accountant` | `review.resolve` | write | `account.journal.view` |
 | `account_respond_quotation` | `account_documents` | `documents.respond` | write | `account.doc.create` |
 | `account_restore_contact` | `account_records` | `contacts.restore` | write | `account.contact.manage` |
 | `account_revenue_without_vat` | `account_vat` | `reports.revenue-without-vat` | read | `account.tax.view` |
 | `account_reverse_journal` | `account_ledger` | `journal.reverse` | danger | `account.journal.adjust` |
+| `account_review_queue` | `account_accountant` | `review.queue` | read | `account.journal.view` |
+| `account_revoke_period_signoff` | `account_accountant` | `periods.signoff-revoke` | write | `account.period.close` |
 | `account_run_depreciation` | `account_ledger` | `assets.depreciation-run` | write | `account.asset.manage` |
 | `account_run_recurring_now` | `account_records` | `recurring.run` | write | `account.doc.create` |
 | `account_sales_draft` | `account_daily` | `assistant.sales-draft` | read | `account.doc.view` |
 | `account_search_contacts` | `account` | `contacts.list` | read | `account.doc.view` |
 | `account_search_products` | `account` | `products.list` | read | `account.doc.view` |
+| `account_send_document` | `account_sending` | `documents.send` | write | `account.doc.create` |
 | `account_set_asset_tax_class` | `account_ledger` | `assets.set-tax-class` | write | `account.asset.manage` |
 | `account_set_assistant_limits` | `account_settings` | `settings.assistant-limits.update` | write | `account.settings.manage` |
 | `account_set_collection_hold` | `account_daily` | `documents.collection-hold` | write | `account.payment.record` |
+| `account_set_contact_reminder_opt_out` | `account_sending` | `contacts.reminder-opt-out` | write | `account.contact.manage` |
 | `account_set_deposit_kind` | `account_payments` | `products.deposit-kind` | write | `account.product.manage` |
 | `account_set_discount_funder` | `account_documents` | `documents.discount-funder` | write | `account.doc.create` |
 | `account_set_doc_type_account` | `account_ledger` | `doc-type-accounts.set` | write | `account.mapping.manage` |
 | `account_set_document_branch` | `account_documents` | `documents.branch` | write | `account.doc.create` |
+| `account_set_document_currency` | `account_advanced` | `documents.currency` | write | `account.doc.create` |
+| `account_set_document_dimensions` | `account_approvals` | `documents.dimensions` | write | `account.doc.create` |
+| `account_set_document_print_template` | `account_advanced` | `documents.print-template` | write | `account.doc.create` |
 | `account_set_document_tags` | `account_documents` | `documents.set-tags` | write | `account.doc.create` |
 | `account_set_doubtful_allowance` | `account_tax` | `bad-debt.allowance` | write | `account.journal.adjust` |
 | `account_set_finance_opening` | `account_money` | `finance-accounts.add-opening` | write | `account.finance.manage` |
 | `account_set_ledger_account_active` | `account_ledger` | `chart.set-active` | write | `account.chart.manage` |
 | `account_set_mapping` | `account_ledger` | `mappings.set` | write | `account.mapping.manage` |
+| `account_set_marketplace_fee_invoice` | `account_marketplace` | `marketplace.fee-invoice` | write | `account.import` |
 | `account_set_next_doc_no` | `account_settings` | `settings.documents.next-no` | write | `account.settings.manage` |
+| `account_set_print_image` | `account_advanced` | `print.images.update` | write | `account.settings.manage` |
 | `account_set_product_bundle` | `account_stock` | `products.set-bundle` | write | `account.product.manage` |
 | `account_set_stamp_duty_ref` | `account_tax` | `documents.stamp-duty-ref` | write | `account.doc.create` |
 | `account_set_statement_meeting` | `account_close` | `settings.statement-meeting` | write | `account.settings.manage` |
@@ -5174,9 +6169,13 @@ Read tools run straight away. Write and danger tools never run by themselves: th
 | `account_set_waste_evidence` | `account_stock` | `stock.waste-evidence` | write | `account.doc.create` |
 | `account_settings` | `account` | `settings.get` | read | `account.doc.view` |
 | `account_settings_audit` | `account_settings` | `audit.list` | read | `account.settings.manage` |
+| `account_signoff_period` | `account_accountant` | `periods.signoff` | write | `account.period.close` |
 | `account_skip_statement_line` | `account_reconcile` | `reconcile.skip` | write | `account.reconcile` |
+| `account_smart_match_statement` | `account_reconcile` | `reconcile.smart-match` | write | `account.reconcile` |
 | `account_statement_line_entry` | `account_reconcile` | `reconcile.create-entry` | write | `account.reconcile` |
+| `account_statement_mapping` | `account_reconcile` | `reconcile.statement-mapping` | read | `account.reconcile` |
 | `account_stock_issue_reasons` | `account_stock` | `stock.issue-reasons` | read | `account.doc.view` |
+| `account_submit_approval` | `account_approvals` | `documents.approval.submit` | write | `account.doc.create` |
 | `account_tax_add_back` | `account_tax` | `reports.tax-add-back` | read | `account.report.view` |
 | `account_tax_checks` | `account_tax` | `tax.checks` | read | `account.report.view` |
 | `account_tax_deadlines` | `account` | `settings.tax.deadlines` | read | `account.doc.view` |
@@ -5184,27 +6183,37 @@ Read tools run straight away. Write and danger tools never run by themselves: th
 | `account_transfer_funds` | `account_money` | `finance.transfer` | write | `account.finance.manage` |
 | `account_unfile_vat` | `account_vat` | `periods.vat-unfiled` | danger | `account.period.reopen` |
 | `account_unmatch_statement_line` | `account_reconcile` | `reconcile.unmatch` | write | `account.reconcile` |
+| `account_update_approval_settings` | `account_advanced` | `approval.settings.update` | write | `account.settings.manage` |
 | `account_update_branches` | `account_vat` | `branches.update` | write | `account.settings.manage` |
 | `account_update_business_settings` | `account_settings` | `settings.update` | write | `account.settings.manage` |
 | `account_update_compliance_values` | `account_tax` | `settings.compliance.update` | write | `account.settings.manage` |
 | `account_update_connection` | `account_settings` | `links.update` | write | `account.settings.manage` |
 | `account_update_contact` | `account_records` | `contacts.update` | write | `account.contact.manage` |
+| `account_update_dimensions` | `account_advanced` | `dimensions.update` | write | `account.settings.manage` |
 | `account_update_document_settings` | `account_settings` | `settings.documents.update` | write | `account.settings.manage` |
 | `account_update_draft` | `account_documents` | `documents.update` | write | `account.doc.create` |
 | `account_update_etax_settings` | `account_vat` | `etax.settings.update` | write | `account.settings.manage` |
 | `account_update_file` | `account_records` | `files.update` | write | `account.document.manage` |
 | `account_update_finance_account` | `account_money` | `finance-accounts.update` | write | `account.finance.manage` |
+| `account_update_fx_settings` | `account_advanced` | `fx.settings.update` | write | `account.settings.manage` |
+| `account_update_gr_settings` | `account_advanced` | `goods-receipts.settings.update` | write | `account.settings.manage` |
 | `account_update_ledger_account` | `account_ledger` | `chart.update` | write | `account.chart.manage` |
+| `account_update_marketplace_mapping` | `account_marketplace` | `marketplace.mapping.update` | write | `account.import` |
 | `account_update_policy` | `account_settings` | `settings.policy.update` | write | `account.settings.manage` |
+| `account_update_print_templates` | `account_advanced` | `print.templates.update` | write | `account.settings.manage` |
 | `account_update_product` | `account_stock` | `products.update` | write | `account.product.manage` |
 | `account_update_recurring` | `account_records` | `recurring.update` | write | `account.doc.create` |
+| `account_update_reminder_settings` | `account_sending` | `reminders.settings.update` | write | `account.settings.manage` |
+| `account_update_statement_mapping` | `account_reconcile` | `reconcile.statement-mapping.update` | write | `account.reconcile` |
 | `account_update_tax_settings` | `account_tax` | `settings.tax.update` | write | `account.settings.manage` |
 | `account_upload_file` | `account_records` | `documents.add-attachment` | write | `account.doc.create` |
 | `account_vat_threshold` | `account_vat` | `tax.vat-threshold` | read | `account.report.view` |
 | `account_void_bad_debt_recovery` | `account_tax` | `bad-debt.recovery-void` | danger | `account.payment.void` |
 | `account_void_cheque` | `account_money` | `cheques.void` | danger | `account.cheque.void` |
 | `account_void_document` | `account_documents` | `documents.void` | danger | `account.doc.void` |
+| `account_void_goods_receipt` | `account_approvals` | `goods-receipts.void` | write | `account.doc.void` |
 | `account_void_group_payment` | `account_payments` | `payments.void-group` | danger | `account.payment.void` |
+| `account_void_marketplace_import` | `account_marketplace` | `marketplace.void` | write | `account.import` |
 | `account_void_payment` | `account_payments` | `payments.void` | danger | `account.payment.void` |
 | `account_waste_log` | `account_stock` | `stock.waste-log` | read | `account.report.view` |
 | `account_wht_additional_filing` | `account_wht` | `wht.additional-filing` | write | `account.wht.manage` |
@@ -5236,7 +6245,7 @@ curl -sS "https://shark.in.th/api/v1/ai/skills/account" -H "Authorization: Beare
 
 `GET https://shark.in.th/api/v1/ai/skills` lists the skills this shop can use. The accounting skill is listed only when the shop has an active accounting book and the key is allowed to call at least one of its tools: a key created with an explicit scope list needs at least one `account.*` scope, a key created without any scope list (the older, unrestricted kind) sees them all. A shop without accounting, or a key without the scopes, gets 404 from `https://shark.in.th/api/v1/ai/skills/account` - the same answer as a skill that does not exist.
 
-`GET https://shark.in.th/api/v1/ai/skills/account` returns the 14 core tools in OpenAI function-calling shape, so they can be handed to the model without conversion; the area skills (`account_close`, `account_daily`, `account_documents`, `account_ledger`, `account_money`, `account_payments`, `account_reconcile`, `account_records`, `account_settings`, `account_stock`, `account_tax`, `account_vat`, `account_wht`) are served the same way at `https://shark.in.th/api/v1/ai/skills/<id>`. Across all of them there are 233 tools (101 read, 132 write or danger):
+`GET https://shark.in.th/api/v1/ai/skills/account` returns the 14 core tools in OpenAI function-calling shape, so they can be handed to the model without conversion; the area skills (`account_accountant`, `account_advanced`, `account_approvals`, `account_close`, `account_daily`, `account_documents`, `account_ledger`, `account_marketplace`, `account_money`, `account_payments`, `account_reconcile`, `account_records`, `account_sending`, `account_settings`, `account_stock`, `account_tax`, `account_vat`, `account_wht`) are served the same way at `https://shark.in.th/api/v1/ai/skills/<id>`. Across all of them there are 290 tools (125 read, 165 write or danger):
 
 ```text
 { "id": "account", "label": "บัญชี", "summary": "...", "tools": [
@@ -5307,7 +6316,7 @@ Model Context Protocol server over the same registry: `POST https://shark.in.th/
 
 Authentication, book selection, scopes and rate limits are the REST ones: `Authorization: Bearer <API key>`, `X-Shark-System` for keys not bound to a book, one call of `tools/call` counts once in the read/write/report bucket of its operation. In addition the shop owner must switch the key on for MCP (Settings > Connections > External apps/API); a key that is not switched on answers 403 `mcp_not_enabled`.
 
-Methods: `initialize`, `ping`, `tools/list`, `tools/call`. `tools/list` returns the tools of this registry that the key's scopes allow (up to 233 tools) with `inputSchema` = the operation's input schema and `annotations.readOnlyHint`. Read tools run at once. **Write and danger tools only create a proposal** that a person in the shop confirms inside SHARK, with the same assistant safety fence (asker's permission, per-role amount limit, two-step confirmation for irreversible work, legal warnings acknowledged only by the person). An `acknowledge` field sent by the client is dropped. The audit log and the change report show "via external assistant <key name>". Not implemented: resources, prompts, sampling, elicitation, server-initiated messages, sessions, OAuth (API keys only).
+Methods: `initialize`, `ping`, `tools/list`, `tools/call`. `tools/list` returns the tools of this registry that the key's scopes allow (up to 290 tools) with `inputSchema` = the operation's input schema and `annotations.readOnlyHint`. Read tools run at once. **Write and danger tools only create a proposal** that a person in the shop confirms inside SHARK, with the same assistant safety fence (asker's permission, per-role amount limit, two-step confirmation for irreversible work, legal warnings acknowledged only by the person). An `acknowledge` field sent by the client is dropped. The audit log and the change report show "via external assistant <key name>". Not implemented: resources, prompts, sampling, elicitation, server-initiated messages, sessions, OAuth (API keys only).
 
 ```json
 {

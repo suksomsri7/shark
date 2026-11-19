@@ -154,11 +154,14 @@ export const SKILLS: Skill[] = [
     id: "account_reconcile",
     label: "บัญชี: กระทบยอดธนาคาร",
     summary:
-      "Bank reconciliation: import a bank statement, match lines, confirm or reopen a month.",
+      "Bank reconciliation: import a bank statement (bank formats, column mapping), match lines or accept suggested matches, remembered payer names, confirm or reopen a month.",
     tools: [
       "account_reconcile_channels", "account_reconcile_status", "account_import_bank_statement", "account_auto_match_statement",
       "account_match_statement_line", "account_unmatch_statement_line", "account_skip_statement_line", "account_statement_line_entry",
       "account_confirm_reconciliation", "account_reopen_reconciliation",
+      // ACC T6.3 (เลน 2 · ย้ายบ้านตอน merge) ▸ จับคู่พร้อมความมั่นใจ · รับข้อเสนอ · รูปแบบ/การจับคอลัมน์ไฟล์ธนาคาร · ชื่อผู้โอน ◂
+      "account_smart_match_statement", "account_accept_match_proposal", "account_bank_formats", "account_statement_mapping", "account_update_statement_mapping",
+      "account_bank_aliases", "account_add_bank_alias", "account_remove_bank_alias",
     ],
     systems: ["ACCOUNT"],
     alsoLoads: ["account"],
@@ -238,11 +241,12 @@ export const SKILLS: Skill[] = [
     id: "account_settings",
     label: "บัญชี: ตั้งค่าสมุดบัญชี",
     summary:
-      "Book settings: business details, document numbering and notes, tags, accounting policy, connections to other systems, assistant limits, settings history.",
+      "Book settings: business details, document numbering and notes, tags, accounting policy, connections to other systems and integration overview, assistant limits, settings history.",
     tools: [
       "account_policy", "account_document_settings", "account_connections", "account_settings_audit", "account_update_business_settings",
       "account_update_document_settings", "account_set_next_doc_no", "account_create_tag", "account_update_policy", "account_connect_system",
       "account_update_connection", "account_disconnect_system", "account_assistant_limits", "account_set_assistant_limits",
+      "account_integration_overview", // ACC T6.8 (เลน 2) ▸ ภาพรวมการเชื่อมต่อ (อ่าน) ◂
     ],
     systems: ["ACCOUNT"],
     alsoLoads: ["account"],
@@ -256,6 +260,70 @@ export const SKILLS: Skill[] = [
       "account_inbox_draft_expenses", "account_sales_draft", "account_collections_followup", "account_inbox", "account_inbox_create_expense",
       "account_read_bill_image", "account_pos_unposted", "account_pos_daily_recon", "account_pos_shift_variances", "account_post_shift_variances",
       "account_set_collection_hold", "account_clear_collection_hold", // ACC T7.9 Job C ▸ พักการตามหนี้ ◂
+    ],
+    systems: ["ACCOUNT"],
+    alsoLoads: ["account"],
+  },
+  // ACC merge เลน 1 × เลน 2 (19 พ.ย.) ▸ เครื่องมือ T6 ของเลน 2 (เดิมหมวด account_workflow 28 + records/ledger/money/settings เพดาน 40)
+  //   ย้ายบ้านเข้าโครง 13 หมวดของ T7.9 + 5 หมวดใหม่ด้านล่าง (≤25 เครื่องมือ · ≤8k token) — ledger/wo-notes/T7.9-token-cost.md §7 ◂
+  {
+    id: "account_advanced",
+    label: "บัญชี: สกุลเงิน แม่แบบใบพิมพ์ กติกาอนุมัติ",
+    summary:
+      "Advanced book settings: foreign currency (rate source, document currency, open foreign balances, month-end revaluation), print templates, English prints, stamp and signature images, approval chain rules, project and cost centre codes, goods receipt tolerances.",
+    tools: [
+      "account_fx_settings", "account_update_fx_settings", "account_fx_open_items", "account_fx_revalue", "account_set_document_currency",
+      "account_print_templates", "account_update_print_templates", "account_set_print_image", "account_set_document_print_template", "account_approval_settings",
+      "account_update_approval_settings", "account_dimensions", "account_update_dimensions", "account_gr_settings", "account_update_gr_settings",
+    ],
+    systems: ["ACCOUNT"],
+    alsoLoads: ["account"],
+  },
+  {
+    id: "account_approvals",
+    label: "บัญชี: อนุมัติเอกสาร รับสินค้า โครงการ",
+    summary:
+      "Approval chains in use (what waits for me, approve or reject a step, resubmit), goods receipts against purchase orders (receive, issue, void, turn into a purchase record), project or cost centre of a document, profit and loss by project.",
+    tools: [
+      "account_document_approval", "account_decide_approval", "account_submit_approval", "account_pending_approvals", "account_po_receipt_status",
+      "account_create_goods_receipt", "account_issue_goods_receipt", "account_void_goods_receipt", "account_goods_receipt_to_purchase", "account_set_document_dimensions",
+      "account_pl_by_dimension",
+    ],
+    systems: ["ACCOUNT"],
+    alsoLoads: ["account"],
+  },
+  {
+    id: "account_sending",
+    label: "บัญชี: ส่งเอกสาร เตือนชำระ",
+    summary:
+      "Send a document or a payment reminder to a customer by e-mail or LINE (preview first), send history, who is due for a reminder, automatic reminder rules, customer opt-out.",
+    tools: [
+      "account_document_send_status", "account_preview_document_message", "account_send_document", "account_set_contact_reminder_opt_out", "account_collections_due",
+      "account_reminder_settings", "account_update_reminder_settings",
+    ],
+    systems: ["ACCOUNT"],
+    alsoLoads: ["account"],
+  },
+  {
+    id: "account_accountant",
+    label: "บัญชี: งานของนักบัญชี",
+    summary:
+      "Accountant workspace: who has accountant access, review queue and review notes, month sign-off by the accountant or owner.",
+    tools: [
+      "account_accountants", "account_review_queue", "account_add_review_note", "account_resolve_review_note", "account_period_signoffs",
+      "account_signoff_period", "account_revoke_period_signoff",
+    ],
+    systems: ["ACCOUNT"],
+    alsoLoads: ["account"],
+  },
+  {
+    id: "account_marketplace",
+    label: "บัญชี: ตลาดออนไลน์",
+    summary:
+      "Marketplace settlement files (Shopee, Lazada, TikTok Shop): column mapping and payout account, preview and import a file, fee tax invoice status, post or void an import.",
+    tools: [
+      "account_marketplace_mappings", "account_update_marketplace_mapping", "account_preview_marketplace_file", "account_import_marketplace_file", "account_marketplace_imports",
+      "account_set_marketplace_fee_invoice", "account_post_marketplace_import", "account_void_marketplace_import",
     ],
     systems: ["ACCOUNT"],
     alsoLoads: ["account"],
@@ -585,7 +653,13 @@ const ACCOUNT_PAGE_SKILL: [RegExp, string | null][] = [
   [/^(documents|po|purchase|purchase-tax-invoice|asset-po|asset-buy|expense|credit-note-received|debit-note-received|deposit-payment|combined-payment|print)(\/|$)/, "account_documents"],
   [/^(contacts|recurring)(\/|$)/, "account_records"],
   [/^(products|goods-issue|units|cost-adjustment)(\/|$)/, "account_stock"],
+  [/^finance\/marketplace(\/|$)/, "account_marketplace"], // ACC merge ▸ หน้าใหม่ของเลน 2 ◂
   [/^(finance|cheque)(\/|$)/, "account_money"],
+  [/^goods-receipt(\/|$)/, "account_approvals"],
+  [/^reports\/dimensions(\/|$)/, "account_approvals"],
+  [/^reports\/fx(\/|$)/, "account_advanced"],
+  [/^accountant(\/|$)/, "account_accountant"],
+  [/^settings\/advanced(\/|$)/, "account_advanced"],
   [/^aging(\/|$)/, "account_daily"],
   [/^tax(\/|$)/, "account_vat"],
   [/^wht(\/|$)/, "account_wht"],

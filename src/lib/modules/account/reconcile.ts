@@ -32,6 +32,8 @@ import { dayKeyBkk, monthStart, monthEndExclusive } from "./dashboard";
 import { formatDateTh } from "@/lib/ui/date";
 import {
   parseBankStatementCsv,
+  mappingProblem,
+  type ColumnMapping,
   BANK_SOURCE_LABEL,
   type BankSource,
   type ParsedStatementRow,
@@ -151,6 +153,24 @@ export type ImportPreview = {
 
 export const IMPORT_PREVIEW_ROWS = 20;
 
+/** ACC T6.3 (เลน 2) ▸ การจับคอลัมน์ที่ร้านบันทึกไว้ของช่องทางนี้ (ไม่มี = null) */
+export async function savedMappingOf(ctx: ReconcileCtx, financeId: string): Promise<ColumnMapping | null> {
+  const m = await tenantDb(ctx).accountBankImportMapping.findFirst({ where: { systemId: ctx.systemId, financeId }, select: { columns: true } });
+  const c = (m?.columns ?? null) as ColumnMapping | null;
+  return c && typeof c.date === "string" ? c : null;
+}
+export async function saveMapping(ctx: ReconcileCtx, financeId: string, columns: ColumnMapping, userId: string | null): Promise<{ ok: true } | ReconcileFail> {
+  const p = mappingProblem(columns);
+  if (p) return fail(p);
+  if (!(await getChannel(ctx, financeId))) return fail("ไม่พบช่องทางการเงินนี้");
+  const clean = Object.fromEntries(Object.entries(columns).filter(([, v]) => typeof v === "string" && v.trim()).map(([k, v]) => [k, String(v).trim().slice(0, 80)]));
+  const cur = await tenantDb(ctx).accountBankImportMapping.findFirst({ where: { systemId: ctx.systemId, financeId }, select: { id: true } });
+  if (cur) await tenantDb(ctx).accountBankImportMapping.update({ where: { id: cur.id }, data: { columns: clean } });
+  else await tenantDb(ctx).accountBankImportMapping.create({ data: { tenantId: ctx.tenantId, systemId: ctx.systemId, financeId, columns: clean } });
+  await writeAudit({ tenantId: ctx.tenantId, actorId: userId, action: "account.reconcile.mapping.save", targetType: "AccountFinance", targetId: financeId, after: clean });
+  return { ok: true };
+}
+
 function inPeriod(d: Date, periodKey: string): boolean {
   return dayKeyBkk(d).slice(0, 7) === periodKey;
 }
@@ -167,13 +187,13 @@ async function existingFingerprints(ctx: ReconcileCtx, financeId: string, fps: s
 /** ขั้น "ตรวจสอบก่อนนำเข้า" — ไม่เขียน DB (pattern เดียวกับนำเข้า CSV ของ WO 1.8) */
 export async function previewStatementImport(
   ctx: ReconcileCtx,
-  input: { financeId: string; periodKey: string; source: BankSource; text: string },
+  input: { financeId: string; periodKey: string; source: BankSource; text: string; useMapping?: boolean },
 ): Promise<ImportPreview | ReconcileFail> {
   const channel = await getChannel(ctx, input.financeId);
   if (!channel) return fail("ไม่พบช่องทางการเงินนี้ (หรือยังไม่ได้ผูกบัญชีแยกประเภท)");
   if (!isPeriodKey(input.periodKey)) return fail("รูปแบบเดือนไม่ถูกต้อง");
 
-  const parsed = parseBankStatementCsv(input.text, input.source);
+  const parsed = parseBankStatementCsv(input.text, input.source, input.useMapping ? await savedMappingOf(ctx, input.financeId) : null); // ACC T6.3 ◂
   const dup = await existingFingerprints(ctx, input.financeId, parsed.rows.map((r) => r.fingerprint));
 
   let newRows = 0;
@@ -233,7 +253,7 @@ export type ImportResult = {
  */
 export async function importStatement(
   ctx: ReconcileCtx,
-  input: { financeId: string; periodKey: string; source: BankSource; fileName: string; text: string; userId?: string | null },
+  input: { financeId: string; periodKey: string; source: BankSource; fileName: string; text: string; userId?: string | null; useMapping?: boolean },
 ): Promise<ImportResult | ReconcileFail> {
   const channel = await getChannel(ctx, input.financeId);
   if (!channel) return fail("ไม่พบช่องทางการเงินนี้ (หรือยังไม่ได้ผูกบัญชีแยกประเภท)");
@@ -242,7 +262,7 @@ export async function importStatement(
   const locked = await isPeriodLocked(ctx, input.financeId, input.periodKey);
   if (locked) return fail("เดือนนี้ยืนยันกระทบยอดแล้ว — เปิดกลับก่อนจึงจะนำเข้าเพิ่มได้");
 
-  const parsed = parseBankStatementCsv(input.text, input.source);
+  const parsed = parseBankStatementCsv(input.text, input.source, input.useMapping ? await savedMappingOf(ctx, input.financeId) : null); // ACC T6.3 ◂
   if (parsed.rows.length === 0) {
     return fail(parsed.errors[0]?.reason ?? "ไม่พบรายการในไฟล์");
   }
@@ -1166,6 +1186,9 @@ export type StatementLineView = {
   matchedLineId: string | null;
   matchedEntryId: string | null;
   skipReason: string | null;
+  /** ACC T6.3 (เลน 2) ▸ ความมั่นใจ 0–100 · ข้อเสนอของแถวที่ไม่มีคู่ (DOCUMENT/FEE/INTEREST/TRANSFER) ◂ */
+  suggestedConfidence?: number | null;
+  suggestedKind?: string | null;
 };
 
 export type ReconcilePageData = {
@@ -1218,6 +1241,8 @@ export async function reconcilePageData(
       matchedLineId: l.matchedLineId,
       matchedEntryId: l.matchedEntryId,
       skipReason: l.skipReason,
+      suggestedConfidence: l.suggestedConfidence,
+      suggestedKind: l.suggestedKind,
     })),
     systemRows: system,
     reconciledRows: reconciled,

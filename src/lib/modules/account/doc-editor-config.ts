@@ -27,7 +27,8 @@ export const EDITOR_DOC_TYPES: readonly EditorDocDef[] = [
     label: DOC_LABEL[dt] ?? dt,
     side: "revenue" as const,
   })),
-  ...EXPENSE_LIST_TYPES.map((t) => ({
+  // ACC T6.11 ▸ ใบรับสินค้าสร้างจากใบสั่งซื้อเท่านั้น (ไม่มีฟอร์มกรอกเอง) ⇒ ไม่อยู่ในทะเบียนฟอร์ม ◂
+  ...EXPENSE_LIST_TYPES.filter((t) => t.docType !== "GOODS_RECEIPT").map((t) => ({
     docType: t.docType,
     route: t.route,
     label: EXP_DOC_LABEL[t.docType] ?? t.label,

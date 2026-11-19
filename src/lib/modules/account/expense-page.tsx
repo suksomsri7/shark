@@ -68,6 +68,9 @@ function columnsFor(docType: AccountDocType, base: string, slug: string): DocCol
       return [doc, vendorCol, issueDateCol, netCol, statusCol];
     case "PURCHASE_TAX_INVOICE":
       return [doc, vendorCol, issueDateCol, netCol, vatCol, statusCol];
+    case "GOODS_RECEIPT" as AccountDocType:
+      // ACC T6 Job 0 ข้อ 4 (เลน 2) ▸ ใบรับสินค้าไม่มีกำหนดชำระ/ยอดที่ต้องจ่าย — วันที่รับ · มูลค่าตามราคาใบสั่งซื้อ ◂
+      return [doc, vendorCol, { ...issueDateCol, header: "วันที่รับ" }, { ...netCol, header: "มูลค่าตามใบสั่งซื้อ" }, statusCol];
     case "ASSET_PURCHASE":
       return [doc, vendorCol, issueDateCol, dueDateExpenseCol, netCol, payableCol, statusCol, invoiceReceivedCol];
     default: // PURCHASE / EXPENSE
@@ -231,7 +234,7 @@ export async function ExpenseListPage(props: {
   const label = labelOf(docType);
   const slug = SLUG_OF[docType] ?? "purchase";
   const pathname = `${base}/${slug}`;
-  const canCreate = docType !== "PURCHASE_TAX_INVOICE"; // รับใบกำกับจากการแปลง/บันทึกรับเท่านั้น
+  const canCreate = docType !== "PURCHASE_TAX_INVOICE" && (docType as string) !== "GOODS_RECEIPT"; // รับใบกำกับจากการแปลง/บันทึกรับเท่านั้น · ACC T6.11 ใบรับสินค้าสร้างจากใบสั่งซื้อเท่านั้น ◂
   // WO 1.3: ปุ่ม "+ สร้าง…" ชี้ฟอร์มเต็มหน้า `<slug>/new` (DocEditorV2) — ยกเว้น CNR/DNR ที่ยังต้องอ้างอิงเอกสารต้นทาง (WO 1.6)
   const createHref = canCreate && canCreateDirect(docType) ? `${base}/${slug}/new` : undefined;
 
@@ -296,7 +299,7 @@ export async function ExpenseListPage(props: {
       errorText={props.err === "empty" ? "ต้องมีรายการอย่างน้อย 1 รายการ" : props.err}
       createLabel={canCreate ? label : undefined}
       createHref={createHref}
-      importHref={`${base}/import/documents?side=expense`}
+      importHref={(docType as string) === "GOODS_RECEIPT" ? undefined : `${base}/import/documents?side=expense`}
       createForm={
         canCreate && !createHref ? (
           <ExpenseEditor

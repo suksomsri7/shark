@@ -185,10 +185,14 @@ export const BOOK_RULES = [
   // ACC T5c (เลน 2) ▸ ค่าเช่ารถยนต์นั่งส่วนเกิน (ม.65 ตรี (20) · พ.ร.ฎ.315) — ตัวช่วยในรายงานบวกกลับ ◂
   "CAR_RENT_MONTHLY_CAP",
   "CAR_RENT_DAILY_CAP",
+  // ACC T6.5 (เลน 2) ▸ แหล่งอัตราแลกเปลี่ยนที่รับได้บนใบกำกับภาษีสกุลต่างประเทศ (1 = รับ · 0 = ไม่รับ) · อายุอัตรา ◂
+  "FX_RATE_SOURCE_BANK_BUY",
+  "FX_RATE_SOURCE_BOT_REF",
+  "FX_RATE_DATE_TOLERANCE_DAYS",
 ] as const;
 export type BookRule = (typeof BOOK_RULES)[number];
 /** หน่วยของค่าในแถว: วัน · วันทำการ · เดือน · basis point ต่อปี · รอบบัญชี · สตางค์ */
-export type BookRuleUnit = "DAYS" | "WORKING_DAYS" | "MONTHS" | "BP_PER_YEAR" | "PERIODS" | "SATANG" | "BP";
+export type BookRuleUnit = "DAYS" | "WORKING_DAYS" | "MONTHS" | "BP_PER_YEAR" | "PERIODS" | "SATANG" | "BP" | "FLAG";
 export const BOOK_RULE_META: Record<BookRule, { labelTh: string; unit: BookRuleUnit; min: number; max: number }> = {
   JOURNAL_ENTRY_DAYS: { labelTh: "ลงบัญชีรายวันภายใน (วันนับแต่วันที่รายการเกิด)", unit: "DAYS", min: 1, max: 365 },
   LEDGER_POST_DAYS_AFTER_MONTH: { labelTh: "ผ่านบัญชีแยกประเภทภายใน (วันนับแต่วันสิ้นเดือน)", unit: "DAYS", min: 1, max: 365 },
@@ -215,6 +219,9 @@ export const BOOK_RULE_META: Record<BookRule, { labelTh: string; unit: BookRuleU
   ANNUAL_FILING_REMIND_DAYS: { labelTh: "เตือนแบบรายปี (ภ.ง.ด.50/51/90/94 · ยื่นงบ) ล่วงหน้า", unit: "DAYS", min: 1, max: 90 },
   CAR_RENT_MONTHLY_CAP: { labelTh: "ค่าเช่ารถยนต์นั่ง ≤10 ที่นั่ง หักได้ไม่เกิน (ต่อคันต่อเดือน รวม VAT)", unit: "SATANG", min: 1, max: 100_000_000 },
   CAR_RENT_DAILY_CAP: { labelTh: "ค่าเช่ารถยนต์นั่ง ≤10 ที่นั่ง หักได้ไม่เกิน (ต่อคันต่อวัน รวม VAT)", unit: "SATANG", min: 1, max: 10_000_000 },
+  FX_RATE_SOURCE_BANK_BUY: { labelTh: "ใบกำกับสกุลต่างประเทศ: ใช้อัตราซื้อของธนาคารพาณิชย์ในแต่ละวันได้", unit: "FLAG", min: 0, max: 1 },
+  FX_RATE_SOURCE_BOT_REF: { labelTh: "ใบกำกับสกุลต่างประเทศ: ใช้อัตราอ้างอิงประจำวันของ ธปท. (อัตราซื้อถัวเฉลี่ย) ได้", unit: "FLAG", min: 0, max: 1 },
+  FX_RATE_DATE_TOLERANCE_DAYS: { labelTh: "วันที่ของอัตราแลกเปลี่ยนห่างจากวันที่เอกสารได้ไม่เกิน (วัน) โดยไม่เตือน", unit: "DAYS", min: 0, max: 30 },
 };
 export const isBookRule = (v: unknown): v is BookRule => typeof v === "string" && (BOOK_RULES as readonly string[]).includes(v);
 /** แถวตาราง "สมุดบัญชี" — value ตามหน่วยของกฎ (BOOK_RULE_META) */
@@ -561,6 +568,10 @@ export const SYSTEM_BOOK_ROWS: readonly BookRuleRow[] = [
   br("sys-stamp-e-days", "STAMP_E_PAY_DAYS", 15, `references/domain-accounting-books.md §ง5 — ประกาศอธิบดีฯ เกี่ยวกับอากรแสตมป์ ฉบับที่ 66 แก้โดยฉบับที่ 68: ตราสารอิเล็กทรอนิกส์ชำระ (อ.ส.9) "ก่อนกระทำตราสาร หรือภายในสิบห้าวัน นับแต่วันถัดจากวันกระทำตราสาร"`),
   br("sys-car-rent-month", "CAR_RENT_MONTHLY_CAP", 3_600_000, `references/domain-business-income-tax.md §ก4 (20) — ม.65 ตรี (20) + พ.ร.ฎ. (ฉบับที่ 315): ค่าเช่ารถยนต์นั่ง/รถยนต์โดยสารไม่เกิน 10 ที่นั่ง ส่วนที่เกิน 36,000 บาทต่อคันต่อเดือน (รวมภาษีมูลค่าเพิ่ม) (https://www.rd.go.th/2796.html)`),
   br("sys-car-rent-day", "CAR_RENT_DAILY_CAP", 120_000, `references/domain-business-income-tax.md §ก4 (20) — พ.ร.ฎ. (ฉบับที่ 315): เช่าเป็นรายวัน ส่วนที่เกิน 1,200 บาทต่อคันต่อวัน (รวมภาษีมูลค่าเพิ่ม)`),
+  // ── ACC T6.5 (เลน 2) ▸ สกุลเงินต่างประเทศ ──
+  br("sys-fx-bank-buy", "FX_RATE_SOURCE_BANK_BUY", 1, `references/common-vat-invoice.md §6 — คำสั่งกรมสรรพากรที่ ป.132/2548 ข้อ 5 (1): อัตราซื้อของธนาคารพาณิชย์ในแต่ละวัน · "เมื่อได้ใช้…วิธีการหนึ่งวิธีการใดแล้ว ต้องใช้อัตราแลกเปลี่ยนเงินตรานั้นตลอดไป เว้นแต่จะได้รับอนุมัติ" (https://www.rd.go.th/28635.html)`),
+  br("sys-fx-bot-ref", "FX_RATE_SOURCE_BOT_REF", 1, `references/common-vat-invoice.md §6 — คำสั่งกรมสรรพากรที่ ป.132/2548 ข้อ 5 (2): อัตราอ้างอิงประจำวันที่ธนาคารแห่งประเทศไทยประกาศ (อัตราซื้อถัวเฉลี่ย) (https://www.rd.go.th/28635.html)`),
+  { id: "sys-fx-rate-date", rule: "FX_RATE_DATE_TOLERANCE_DAYS", value: 0, from: null, to: null, source: `references/common-vat-invoice.md §6 — คำสั่งกรมสรรพากรที่ ป.132/2548 ข้อ 5: อัตรา "ในแต่ละวัน" / "ประจำวัน" ⇒ ค่าเริ่ม 0 วัน (อัตราของวันที่เอกสาร)`, tag: "U", checkedAt: "2026-11-13", note: "วันหยุดที่ไม่มีอัตราประกาศ ใช้อัตราวันทำการก่อนหน้าได้หรือไม่ ยังไม่พบแหล่งยืนยัน — ร้านปรับได้ (โปรดตรวจกับนักบัญชีของร้าน)" },
   { id: "sys-annual-remind", rule: "ANNUAL_FILING_REMIND_DAYS", value: 14, from: null, to: null, source: "ค่าเริ่มต้นของระบบ — skill ไม่กำหนดวันเตือนล่วงหน้าของแบบรายปี (ภ.พ.30/ภ.ง.ด. รายเดือนเตือนล่วงหน้า 5 วันตามเดิม)", tag: "S", checkedAt: "2026-11-13", note: "ร้านปรับได้" },
 ];
 
@@ -606,6 +617,7 @@ export function bookRuleValueLabel(rule: BookRule, value: number | null): string
   if (u === "PERIODS") return `${value} รอบบัญชี`;
   if (u === "SATANG") return `${(value / 100).toLocaleString("en-US", { maximumFractionDigits: 2 })} บาท`;
   if (u === "BP") return `${value / 100}%`;
+  if (u === "FLAG") return value ? "ใช้ได้" : "ไม่ใช้";
   return `${value / 100}% ต่อปี`;
 }
 

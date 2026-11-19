@@ -52,7 +52,10 @@ export function DocTotals({
   vatRegistered,
   docDiscount,
   onDocDiscountChange,
+  currency,
 }: {
+  /** ACC T6.5 ▸ ร่างสกุลต่างประเทศ: ตัวเลขในฟอร์มเป็นสกุลนี้ (ไม่ใช่บาท) ◂ */
+  currency?: string | null;
   totals: Totals;
   vatRateBp: number;
   vatRegistered: boolean;
@@ -146,9 +149,15 @@ export function DocTotals({
           <MoneyText satang={totals.grandTotal} decimals />
         </span>
       </div>
-      <div className="mt-1 text-right text-xs text-[color:var(--color-muted)]" data-testid="tot-words">
-        ({totals.grandTotalWords})
-      </div>
+      {currency ? (
+        <div className="mt-1 text-right text-xs text-sky-800" data-testid="tot-fx-note">
+          ตัวเลขในฟอร์มเป็นสกุล {currency} (ไม่ใช่บาท) — ยอดบาทคิดจากอัตราหลังบันทึก ดูที่หน้าเอกสาร
+        </div>
+      ) : (
+        <div className="mt-1 text-right text-xs text-[color:var(--color-muted)]" data-testid="tot-words">
+          ({totals.grandTotalWords})
+        </div>
+      )}
 
       <div className="mt-3 flex flex-col border-t pt-2">
         <Row label="หัก ณ ที่จ่าย" satang={totals.whtTotal} testId="tot-wht" negative />

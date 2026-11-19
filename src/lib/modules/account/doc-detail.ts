@@ -54,6 +54,7 @@ const SLOT_KIND_FOR_DOCTYPE: Partial<Record<AccountDocType, string>> = {
   DEBIT_NOTE_RECEIVED: "DNR",
   COMBINED_PAYMENT: "CP",
   WHT_CERT: "WHT",
+  GOODS_RECEIPT: "GR", // ACC T6.11 ◂
 };
 
 function downstreamLabel(dt: AccountDocType): string {

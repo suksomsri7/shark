@@ -601,6 +601,9 @@ model AccountJournalLine {
   credit    Int                 @default(0)
   contactId String?
   note      String?
+  /// ACC T6.7 — โครงการ / ศูนย์ต้นทุน (ใส่ตอนสร้างบรรทัดเท่านั้น · ด่านฐานข้อมูลห้ามแก้)
+  projectCode    String?
+  costCentreCode String?
 
   // ───── V2 (WO 5.3 · §10.2): กระทบยอดธนาคาร — ทำเครื่องหมายที่ "บรรทัด" ไม่ใช่ทั้ง entry
   // (JV โอนระหว่างช่องทางมีบรรทัดธนาคาร 2 บัญชี ⇒ ระดับ entry จะทับกัน)
@@ -611,6 +614,8 @@ model AccountJournalLine {
   @@index([systemId, accountId])
   @@index([systemId, contactId, accountId])
   @@index([systemId, accountId, reconciledAt]) // "รายการที่กระทบยอดแล้ว" ต่อช่องทาง
+  @@index([systemId, projectCode])
+  @@index([systemId, costCentreCode])
 }
 
 model AccountPeriod {
@@ -834,6 +839,10 @@ model AccountBankStatementLine {
   suggestedLineId  String?
   suggestedEntryId String?
   suggestedHint    String? // "ยอดและวันที่ตรงกัน ±1 วัน" (g10)
+  suggestedConfidence Int? // ACC T6.3 (เลน 2) ▸ ความมั่นใจ 0–100 ของข้อเสนอจับคู่ ◂
+  suggestedKind    String? // ACC T6.3 ▸ แถวที่ไม่มีคู่: DOCUMENT | FEE | INTEREST | TRANSFER (ข้อเสนอให้สร้างรายการ) ◂
+  suggestedFinanceId String? // ACC T6.3 ▸ TRANSFER: ช่องทางของร้านอีกฝั่ง ◂
+  suggestedDocumentId String? // ACC T6.3 ▸ DOCUMENT: เอกสารค้างชำระที่ยอดตรง (รับ/จ่ายชำระ แล้วจับคู่) ◂
   createdEntryId   String? // JV ที่สร้างจากแถวนี้ (ค่าธรรมเนียม/ดอกเบี้ย)
   skipReason       String?
   matchedAt        DateTime?

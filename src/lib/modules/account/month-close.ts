@@ -21,7 +21,8 @@ export const STEP_STATE_TH: Record<StepState, string> = { DONE: "เรียบ
 export type CloseProposal = { tool: string; args: Record<string, unknown>; title: string };
 
 export type CloseStep = {
-  key: "BANK_RECON" | "AUDIT" | "DEPRECIATION" | "DEFERRED_REVENUE" | "RECURRING" | "POS" | "ADJUSTMENTS" | "PP30" | "PND" | "PERIOD_LOCK";
+  key: "BANK_RECON" | "AUDIT" | "DEPRECIATION" | "DEFERRED_REVENUE" | "RECURRING" | "POS" | "ADJUSTMENTS" | "FX_REVALUE" | "PP30" | "PND" | "SIGNOFF" | "PERIOD_LOCK";
+  /** ลำดับขั้น — ขั้นของเลน 2 (FX_REVALUE 7.5 · SIGNOFF 9.5) แทรกเฉพาะสมุดที่ใช้ (มีรายการสกุลต่างประเทศ / มีนักบัญชี) · หน้าจอแสดงเลขตามตำแหน่ง */
   order: number;
   titleTh: string;
   state: StepState;
@@ -151,6 +152,23 @@ export async function monthCloseStatus(ctx: { tenantId: string; systemId: string
     );
   }
 
+  // 7.5) ACC merge (เลน 2 T6.5) ▸ ปรับมูลค่ายอดค้างสกุลต่างประเทศสิ้นงวด — เฉพาะสมุดที่มียอดค้างสกุลต่างประเทศ ณ สิ้นเดือน ◂
+  //   อัตราปิดต้องมาจากคน (ธนาคาร/ธปท. ณ วันสิ้นงวด) ⇒ ไม่มีข้อเสนออัตโนมัติ · ทำที่หน้า รายงาน › สกุลต่างประเทศ (account_fx_revalue = ข้อเสนอ)
+  {
+    const { fxOpenItems } = await import("./fx");
+    const lastYmd = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(lastMoment);
+    const open = await fxOpenItems(ctx, lastYmd).catch(() => null);
+    if (open && open.items.length > 0) {
+      const posted = await db.accountJournalEntry.findFirst({ where: { refType: "FxRevaluation", refId: lastYmd, status: "POSTED", reversalOfId: null }, select: { id: true, docNo: true } });
+      const ccy = [...new Set(open.items.map((i) => i.currency))];
+      steps.push(
+        posted
+          ? step("FX_REVALUE", 7.5, "ปรับมูลค่ารายการสกุลต่างประเทศสิ้นงวด", "DONE", `บันทึกปรับมูลค่า ณ ${lastYmd} แล้ว (${posted.docNo})`, { numbers: { openItems: open.items.length } })
+          : step("FX_REVALUE", 7.5, "ปรับมูลค่ารายการสกุลต่างประเทศสิ้นงวด", "NEEDS_ACTION", `ยอดค้างสกุลต่างประเทศ ${open.items.length} ใบ (${ccy.join(", ")}) — ใส่อัตราปิด ณ ${lastYmd} ที่หน้ารายงานสกุลต่างประเทศ แล้วให้เลขาเสนอบันทึกปรับมูลค่า (ไม่บังคับปิดงวด)`, { numbers: { openItems: open.items.length }, href: base ? `${base}/reports/fx?asOf=${lastYmd}` : null }),
+      );
+    }
+  }
+
   // 8) ภ.พ.30 (ร่างให้นักบัญชี)
   {
     const st = await getSettingsLite(ctx.tenantId, ctx.systemId);
@@ -179,6 +197,23 @@ export async function monthCloseStatus(ctx: { tenantId: string; systemId: string
       steps.push(step("PND", 9, "ภ.ง.ด.3/53 และ 50 ทวิ", "NEEDS_ACTION", `ยังไม่ออก 50 ทวิ ${missing.length} รายการ — ออกก่อนแล้วจึงเตรียม ภ.ง.ด.`, { numbers: { payments: pays.length, missingCerts: missing.length, whtSatang: total }, proposals: missing.map((p) => ({ tool: "account_issue_wht_cert", args: { paymentId: p.id, whtIncomeType: p.whtIncomeType ?? "M40_8", ...(p.whtRateBp ? { whtRateBp: p.whtRateBp } : {}) }, title: `ออก 50 ทวิ ให้ ${p.document.contact?.name ?? "ผู้รับเงิน"} (${baht(p.whtAmountSatang)})` })), href: base ? `${base}/wht` : null }));
     else if (filed > 0) steps.push(step("PND", 9, "ภ.ง.ด.3/53 และ 50 ทวิ", "DONE", "ออก 50 ทวิ ครบและทำเครื่องหมายว่ายื่นแล้ว", { numbers: { payments: pays.length, whtSatang: total } }));
     else steps.push(step("PND", 9, "ภ.ง.ด.3/53 และ 50 ทวิ", "NEEDS_ACTION", `50 ทวิ ครบ · ร่าง ภ.ง.ด. ให้นักบัญชี: ภาษีที่หัก ${baht(total)} — ร้าน/นักบัญชียื่นเอง แล้วทำเครื่องหมายว่ายื่นแล้ว`, { numbers: { payments: pays.length, whtSatang: total }, href: base ? `${base}/wht` : null }));
+  }
+
+  // 9.5) ACC merge (เลน 2 T6.4) ▸ นักบัญชี/เจ้าของลงนามงวด — เฉพาะสมุดที่มีนักบัญชี (เคยเชิญ หรือมีการลงนามของงวดนี้) · ไม่บังคับปิดงวด ◂
+  {
+    const [invites, signs] = await Promise.all([
+      db.accountAccountantInvite.count({ where: { revokedAt: null } }),
+      db.accountPeriodSignoff.findMany({ where: { periodKey, revokedAt: null }, select: { role: true } }),
+    ]);
+    if (invites > 0 || signs.length > 0) {
+      const acct = signs.some((x) => x.role === "ACCOUNTANT");
+      const own = signs.some((x) => x.role === "OWNER");
+      steps.push(
+        acct && own
+          ? step("SIGNOFF", 9.5, "นักบัญชีและเจ้าของลงนามงวด", "DONE", "นักบัญชีและเจ้าของลงนามงวดนี้แล้ว")
+          : step("SIGNOFF", 9.5, "นักบัญชีและเจ้าของลงนามงวด", "NEEDS_ACTION", acct ? "นักบัญชีลงนามแล้ว — รอเจ้าของลงนาม" : "รอนักบัญชีตรวจและลงนามงวด (หน้าพื้นที่นักบัญชี)", { numbers: { accountantSigned: acct ? 1 : 0, ownerSigned: own ? 1 : 0 }, href: base ? `${base}/accountant?period=${periodKey}` : null }),
+      );
+    }
   }
 
   // 10) ปิดงวด (คนกดยืนยันเท่านั้น · สองชั้น)

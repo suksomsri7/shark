@@ -28,6 +28,10 @@ export type SellerSnapshot = {
   seller: SellerBlock;
   /** ข้อความท้ายใบของชนิดนี้ ณ วันออก */
   text: { footerNote: string; paymentTerms: string; legalText: string };
+  /** ACC T6.6 ▸ ชื่ออังกฤษของผู้ขาย ณ วันออก (ใบพิมพ์ภาษาอังกฤษ) · ใบที่ตรึงก่อน T6.6 ไม่มีช่องนี้ ◂ */
+  en?: { name: string | null };
+  /** ACC T6.6 ▸ ตราประทับ/ลายเซ็น/ผู้ลงนาม ณ วันออก — เปลี่ยนรูปภายหลังไม่เปลี่ยนใบที่ออกแล้ว (T-SIGN-01) ◂ */
+  images?: { stampUrl: string | null; signatureUrl: string | null; signerName: string; signerTitle: string };
 };
 
 export type SnapshotSettings = {
@@ -40,6 +44,10 @@ export type SnapshotSettings = {
   phone?: string | null;
   logoUrl?: string | null;
   footerNote?: string | null;
+  /** ACC T6.6 ◂ */
+  orgNameEn?: string | null;
+  stampUrl?: string | null;
+  signatureUrl?: string | null;
   doc: DocSettings;
 };
 
@@ -69,7 +77,15 @@ function textOf(s: SnapshotSettings, docType: string): SellerSnapshot["text"] {
 }
 
 export function sellerSnapshotOf(s: SnapshotSettings, docType: string, via: SellerSnapshot["via"], at: Date = new Date()): SellerSnapshot {
-  return { v: 1, frozenAt: at.toISOString(), via, seller: sellerBlockOf(s), text: textOf(s, docType) };
+  return {
+    v: 1,
+    frozenAt: at.toISOString(),
+    via,
+    seller: sellerBlockOf(s),
+    text: textOf(s, docType),
+    en: { name: s.orgNameEn?.trim() || null },
+    images: { stampUrl: s.stampUrl ?? null, signatureUrl: s.signatureUrl ?? null, signerName: s.doc.print.signerName ?? "", signerTitle: s.doc.print.signerTitle ?? "" },
+  };
 }
 
 /** JSON ของคอลัมน์ → snapshot (รูปไม่ตรง = null ⇒ ผู้อ่านใช้ค่าตั้งปัจจุบัน) */
@@ -107,7 +123,7 @@ export async function freezeUnsnappedDocs(db: Prisma.TransactionClient, systemId
 }
 
 /** แถว AccountSettings (ช่องที่ต้องใช้) → ค่าตั้งของ snapshot — ใช้ในตัวบันทึกค่าตั้งที่อ่านแถวอยู่แล้ว */
-export const SNAPSHOT_SETTINGS_SELECT = { orgName: true, address: true, taxId: true, branchCode: true, branchName: true, phone: true, logoUrl: true, footerNote: true, docConfig: true } as const;
+export const SNAPSHOT_SETTINGS_SELECT = { orgName: true, orgNameEn: true, address: true, taxId: true, branchCode: true, branchName: true, phone: true, logoUrl: true, footerNote: true, docConfig: true } as const;
 export function snapshotSettingsFromRow(row: {
   orgName: string | null;
   address: string | null;
@@ -118,7 +134,10 @@ export function snapshotSettingsFromRow(row: {
   logoUrl: string | null;
   footerNote: string | null;
   docConfig: unknown;
+  orgNameEn?: string | null;
 }): SnapshotSettings {
   const cfg = row.docConfig && typeof row.docConfig === "object" && !Array.isArray(row.docConfig) ? (row.docConfig as Record<string, unknown>) : {};
-  return { ...row, orgPrefix: typeof cfg.orgPrefix === "string" ? cfg.orgPrefix : null, doc: parseDocSettings(row.docConfig ?? null) };
+  const str = (v: unknown) => (typeof v === "string" && v ? v : null);
+  // ACC T6.6 ▸ ชื่ออังกฤษ + ตรา/ลายเซ็น ณ ค่าเดิม (ตรึงก่อนแก้ค่าตั้ง) ◂
+  return { ...row, orgPrefix: typeof cfg.orgPrefix === "string" ? cfg.orgPrefix : null, orgNameEn: row.orgNameEn ?? null, stampUrl: str(cfg.stampUrl), signatureUrl: str(cfg.signatureUrl), doc: parseDocSettings(row.docConfig ?? null) };
 }

@@ -10,6 +10,10 @@ import type { LegalWarning } from "@/lib/core/settings/legal/warnings";
 import { LegalWarnings } from "./LegalWarnings";
 import { Modal } from "./Modal";
 import { DateInput } from "./DateInput";
+import { setDocPrintTemplateAction } from "@/lib/modules/account/t6-actions"; // ACC T6 Job 0 ข้อ 1 (เลน 2) ▸ รูปแบบใบพิมพ์ของเอกสารนี้ = ในเมนูพิมพ์ ไม่ใช่บล็อกบนหน้า ◂
+
+/** ACC T6 Job 0 ข้อ 1 ▸ แม่แบบ/ภาษาของใบนี้ (ตัวเลือก + ค่าปัจจุบัน — null = ตามค่าตั้ง) */
+export type PrintStyleProps = { template: string | null; language: string | null; templates: { value: string; label: string }[]; backPath: string; summary: string };
 
 type Req = "PRINT" | "COPY" | "SET" | "REPRINT_ORIGINAL" | "SUBSTITUTE";
 
@@ -20,7 +24,9 @@ export function PrintMenu({
   isTaxInvoice,
   isDraft,
   originalPrinted,
+  style,
 }: {
+  style?: PrintStyleProps;
   systemId: string;
   docId: string;
   base: string;
@@ -35,6 +41,49 @@ export function PrintMenu({
   const [legal, setLegal] = useState<{ req: Req; warnings: LegalWarning[] } | null>(null);
   const [ack, setAck] = useState<string[]>([]);
   const [sub, setSub] = useState<{ reason: string; date: string } | null>(null);
+  const [styleOpen, setStyleOpen] = useState(false);
+  const styleModal = style && styleOpen && (
+    <Modal open title="รูปแบบใบพิมพ์ของเอกสารนี้" onClose={() => setStyleOpen(false)} testId="doc-print-style-modal">
+      <form action={setDocPrintTemplateAction} className="flex flex-col gap-3 text-sm" data-testid="t6-print-form">
+        <input type="hidden" name="systemId" value={systemId} />
+        <input type="hidden" name="docId" value={docId} />
+        <input type="hidden" name="back" value={style.backPath} />
+        <label className="flex flex-col gap-1">
+          แม่แบบ
+          <select name="template" defaultValue={style.template ?? ""} className="input" data-testid="t6-print-template">
+            <option value="">ตามค่าตั้ง</option>
+            {style.templates.map((t) => (
+              <option key={t.value} value={t.value}>
+                {t.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1">
+          ภาษา
+          <select name="language" defaultValue={style.language ?? ""} className="input" data-testid="t6-print-language">
+            <option value="">ตามค่าตั้ง</option>
+            <option value="TH">ไทย</option>
+            <option value="EN">อังกฤษ</option>
+          </select>
+        </label>
+        <p className="text-xs text-[color:var(--color-muted)]">เปลี่ยนได้ทุกเมื่อ — ข้อมูลผู้ขาย ข้อความท้ายใบ ตรา/ลายเซ็นของใบที่ออกแล้วเป็นของที่ตรึงไว้ตอนออก</p>
+        <div className="flex justify-end gap-2">
+          <a className="btn btn-ghost text-sm" href={`${base}/print/${docId}?preview=1`} target="_blank" rel="noreferrer" data-testid="t6-print-preview">
+            ดูตัวอย่าง
+          </a>
+          <button type="submit" className="btn btn-primary text-sm" data-testid="t6-print-save">
+            บันทึก
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+  const styleItem = style && (
+    <button type="button" role="menuitem" className="rounded px-3 py-2 text-left hover:bg-[color:var(--color-surface-2)]" onClick={() => { setStyleOpen(true); setOpen(false); }} data-testid="doc-print-style">
+      รูปแบบใบพิมพ์… <span className="text-xs text-[color:var(--color-muted)]">({style.summary})</span>
+    </button>
+  );
 
   const run = (req: Req, channel: "SCREEN" | "PDF", extra?: { ack?: string[]; substituteReason?: string; substituteDate?: string }) =>
     start(async () => {
@@ -59,10 +108,27 @@ export function PrintMenu({
     });
 
   if (isDraft) {
+    if (!style)
+      return (
+        <a href={`${base}/print/${docId}`} target="_blank" rel="noreferrer" className="btn btn-ghost text-sm" data-testid="doc-print-draft">
+          พิมพ์ร่าง
+        </a>
+      );
     return (
-      <a href={`${base}/print/${docId}`} target="_blank" rel="noreferrer" className="btn btn-ghost text-sm" data-testid="doc-print-draft">
-        พิมพ์ร่าง
-      </a>
+      <div className="relative">
+        <button type="button" className="btn btn-ghost text-sm" onClick={() => setOpen((v) => !v)} aria-expanded={open} data-testid="doc-print-menu">
+          พิมพ์
+        </button>
+        {open && (
+          <div className="absolute right-0 z-30 mt-1 flex w-64 flex-col rounded-lg border bg-[color:var(--color-surface)] p-1 text-sm shadow-lg" role="menu" data-testid="doc-print-menu-items">
+            <a href={`${base}/print/${docId}`} target="_blank" rel="noreferrer" role="menuitem" className="rounded px-3 py-2 text-left hover:bg-[color:var(--color-surface-2)]" data-testid="doc-print-draft">
+              พิมพ์ร่าง
+            </a>
+            {styleItem}
+          </div>
+        )}
+        {styleModal}
+      </div>
     );
   }
   return (
@@ -100,8 +166,10 @@ export function PrintMenu({
               )}
             </>
           )}
+          {styleItem}
         </div>
       )}
+      {styleModal}
       {err && (
         <p className="mt-1 text-xs text-[color:var(--color-danger)]" role="alert" data-testid="doc-print-error">
           {err}

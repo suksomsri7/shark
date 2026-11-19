@@ -192,8 +192,9 @@ try {
   chk("C6", "ใบที่ตัดหนี้สูญบางส่วน → ไม่ทวง (อยู่ในรายการที่ไม่ทวง)", !rowOf(cBad) && col.excluded.some((x: Any) => x.documentId === iBad && /หนี้สูญ/.test(x.reasonTh)), "excluded", JSON.stringify(col.excluded));
   const cTool = await run("account_collections_followup", {});
   const cRows = cTool.batchId ? await proposals.listBatchProposals(tid, cTool.batchId) : [];
-  const remindLog0 = await prisma.auditLog.count({ where: { tenantId: tid, action: "account.doc.remind" } });
-  chk("C7", "ผ่านเครื่องมือ → ข้อเสนอส่งอีเมล 1 ใบ (ลูกค้าที่มีอีเมลและทวงได้) · ไม่มีการส่งจริง (ไม่มี AuditLog เตือนชำระ)", cRows.length === 1 && cRows[0].kind === "account.documents.remind" && cRows[0].status === "PENDING" && remindLog0 === 0, "1 · 0 ส่ง", `${cRows.length} ${remindLog0}`);
+  const remindLog0 = (await prisma.auditLog.count({ where: { tenantId: tid, action: "account.doc.remind" } })) + (await prisma.accountDocSend.count({ where: { tenantId: tid } })); // merge ▸ + บันทึกการส่งของ T6.1 ◂
+  // ORACLE-EDIT (ACC merge เลน 1 × เลน 2 · 19 พ.ย.): ข้อเสนอเตือนชำระของเลขาเปลี่ยนจาก account.documents.remind (อีเมลเตือนเดิม) เป็น account.documents.send purpose REMINDER (ทางส่งเดียวของ T6.1 · บันทึก AccountDocSend) — "หนึ่งกลไกเตือนชำระ"
+  chk("C7", "ผ่านเครื่องมือ → ข้อเสนอส่งอีเมล 1 ใบ (ลูกค้าที่มีอีเมลและทวงได้) · ไม่มีการส่งจริง (ไม่มี AuditLog เตือนชำระ)", cRows.length === 1 && cRows[0].kind === "account.documents.send" && cRows[0].status === "PENDING" && remindLog0 === 0, "1 · 0 ส่ง", `${cRows.length} ${remindLog0}`);
 
   // ═══ G สรุปงานวันนี้ ═══
   // เจ้าหนี้ถึงกำหนดภายใน 7 วัน: บิล C ยังไม่ยืนยัน — ใช้รายจ่ายที่ออกแล้วครบกำหนด 3 ต.ค.

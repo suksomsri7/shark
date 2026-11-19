@@ -17,7 +17,7 @@ import { APPROVE_CAP_KEY, allRoles } from "@/lib/modules/account/permissions-mat
 // 1. งานที่กลับไม่ได้ (ยืนยันสองชั้น + สรุปไทยว่าเกิดอะไร / อะไรย้อนไม่ได้)
 // ─────────────────────────────────────────────────────────────────────────────
 
-export type IrreversibleCategory = "NUMBERED" | "FILING" | "PERIOD" | "VOID" | "ETAX" | "SHOP_SETTINGS" | "FILED_MONTH";
+export type IrreversibleCategory = "NUMBERED" | "FILING" | "PERIOD" | "VOID" | "ETAX" | "SHOP_SETTINGS" | "FILED_MONTH" | "SEND";
 
 export const IRREVERSIBLE_TEXT: Record<IrreversibleCategory, { titleTh: string; cannotUndoTh: string }> = {
   NUMBERED: { titleTh: "ออกเลขที่เอกสาร", cannotUndoTh: "เลขที่ที่ออกแล้วใช้ซ้ำหรือคืนไม่ได้ — แก้ได้ด้วยการยกเลิกแล้วออกใบใหม่เท่านั้น (เลขเดิมยังอยู่ในรายงาน)" },
@@ -26,6 +26,7 @@ export const IRREVERSIBLE_TEXT: Record<IrreversibleCategory, { titleTh: string; 
   VOID: { titleTh: "ยกเลิก/ตัดจำหน่าย/กลับรายการ", cannotUndoTh: "การยกเลิกลงเป็นรายการกลับในสมุดรายวัน — ย้อนกลับเป็นสถานะเดิมไม่ได้ ต้องทำรายการใหม่" },
   ETAX: { titleTh: "ส่ง e-Tax Invoice by Email", cannotUndoTh: "อีเมลที่ส่งออกไปแล้วเรียกคืนไม่ได้" },
   SHOP_SETTINGS: { titleTh: "เปลี่ยนค่าตั้งระดับร้าน", cannotUndoTh: "มีผลกับเอกสารและรายการใหม่ทุกใบของสมุดนี้ทันที · ตั้งกลับได้แต่รายการที่เกิดระหว่างนั้นไม่เปลี่ยนตาม" },
+  SEND: { titleTh: "ส่งข้อความถึงลูกค้า", cannotUndoTh: "อีเมล/ข้อความ LINE ที่ส่งออกไปแล้วเรียกคืนไม่ได้" }, // ACC T6.1 (เลน 2) ◂
   FILED_MONTH: { titleTh: "ลงรายการในเดือนที่ยื่นแบบแล้ว", cannotUndoTh: "ตัวเลขของเดือนที่ยื่นแล้วจะต่างจากแบบที่ยื่น — อาจต้องยื่นแบบเพิ่มเติม (ให้นักบัญชีของร้านตัดสิน)" },
 };
 
@@ -59,6 +60,24 @@ const IRREVERSIBLE_OPS: Record<string, IrreversibleCategory> = {
   "mappings.set": "SHOP_SETTINGS",
   "doc-type-accounts.set": "SHOP_SETTINGS",
   "chart.set-tax-add-back": "SHOP_SETTINGS",
+  // ACC T6.5 T6.6 T6.7 T6.11 (เลน 2) ▸ ออกเลขใบรับสินค้า · อนุมัติขั้นสุดท้ายของใบสั่งซื้อ = อนุมัติ PO (ออกเลข) · ยกเลิกใบรับสินค้า · ค่าตั้งระดับร้าน ◂
+  "goods-receipts.issue": "NUMBERED",
+  "documents.approval.decide": "NUMBERED",
+  "goods-receipts.void": "VOID",
+  "fx.settings.update": "SHOP_SETTINGS",
+  "print.templates.update": "SHOP_SETTINGS",
+  "print.images.update": "SHOP_SETTINGS",
+  "approval.settings.update": "SHOP_SETTINGS",
+  "dimensions.update": "SHOP_SETTINGS",
+  "goods-receipts.settings.update": "SHOP_SETTINGS",
+  // ACC T6.1 T6.3 T6.4 T6.9 (เลน 2 · T6b) ▸ ส่งถึงลูกค้า · ค่าตั้งระดับร้าน · ลงนามปิดงวด · ยกเลิกการนำเข้า ◂
+  "documents.send": "SEND",
+  "reminders.settings.update": "SHOP_SETTINGS",
+  "reconcile.statement-mapping.update": "SHOP_SETTINGS",
+  "marketplace.mapping.update": "SHOP_SETTINGS",
+  "periods.signoff": "PERIOD",
+  "periods.signoff-revoke": "PERIOD",
+  "marketplace.void": "VOID",
 };
 
 export function irreversibleCategoryOf(op: Pick<ApiOp, "id" | "kind">): IrreversibleCategory | null {
@@ -81,6 +100,8 @@ export const POSTING_OPS: ReadonlySet<string> = new Set([
   "assets.register", "assets.depreciation-run", "products.add-opening-lot", "stock-documents.approve",
   "deferrals.create", "deferrals.recognize", "inbox.create-expense", "import.run",
   "bad-debt.write-off", "bad-debt.allowance", "bad-debt.recover", "pos.shift-variances.post",
+  "fx.revaluation", "goods-receipts.issue", // ACC T6.5 T6.11 (เลน 2) ▸ JV ปรับค่าสิ้นงวด · ใบรับสินค้าลง Dr สินค้า / Cr 2150 ◂
+  "reconcile.accept-proposal", "marketplace.post", // ACC T6.3 T6.9 (เลน 2) ▸ รับชำระ/ค่าธรรมเนียม/โอนจากแถว statement · ลงบัญชีไฟล์แพลตฟอร์ม ◂
 ]);
 
 const rec = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});

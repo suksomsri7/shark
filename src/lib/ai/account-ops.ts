@@ -227,6 +227,12 @@ const recordPaymentArgs = z
     whtIncomeType: z.enum(WHT_INCOME_TYPES).optional().describe("Type of income for the withholding tax certificate, for example SERVICE for 40(8)."),
     feeSatang: z.number().int().min(0).optional().describe("Bank or gateway fee in satang, booked as an expense."),
     note: z.string().max(20).optional().describe("Short note on the payment row."),
+    // ACC T6.5 (เลน 2) ▸ เอกสารสกุลต่างประเทศ ◂
+    fx: z
+      .object({ fcAmount: z.number().int().positive().describe("Amount in the document's currency x100 (USD 100.50 = 10050)."), rate: z.string().regex(/^\d{1,9}(\.\d{1,6})?$/).describe("Baht per 1 unit on the payment day."), rateDate: z.string().regex(DAY).optional() })
+      .strict()
+      .optional()
+      .describe("Only for a document in a foreign currency: the system derives the baht amount settled and books the realised exchange gain/loss (amountSatang is ignored)."),
   })
   .strict();
 
@@ -331,6 +337,7 @@ const ADAPTERS: Record<string, ToolAdapter> = {
             ...(a.whtIncomeType === undefined ? {} : { whtIncomeType: a.whtIncomeType }),
             ...(a.feeSatang === undefined ? {} : { feeSatang: a.feeSatang }),
             ...(a.note === undefined ? {} : { note: a.note }),
+            ...(a.fx === undefined ? {} : { fx: a.fx }), // ACC T6.5 ◂
           },
         ],
       },

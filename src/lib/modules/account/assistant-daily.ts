@@ -605,7 +605,8 @@ export async function collectionsFollowUp(ctx: DailyCtx, opts: { asOf?: Date; mi
             : `เสนอส่งอีเมลเตือนถึง ${g.email} (${g.docs.length} ใบ)`;
     const row: CollectionRow = { contactId: g.contactId, contactName: g.name, docs: g.docs, totalSatang: total, maxDaysOverdue: maxDays, state, stateTh, channel: g.email ? { kind: "EMAIL", to: g.email } : { kind: "NONE", phone: g.phone }, tone, messageTh: reminderMessageTh({ contactName: g.name, orgName: st.orgName, docs: g.docs, tone }) };
     rows.push(row);
-    if (state === "REMIND") for (const d of g.docs) proposals.push({ tool: "account_email_document", args: { documentId: d.documentId }, title: `ส่งอีเมลเตือนชำระ ${DOC_TH[d.docType] ?? d.docType} ${d.docNo ?? ""} ถึง ${g.name} (${baht(d.outstandingSatang)} · เกิน ${d.daysOverdue} วัน)` });
+    // ACC merge เลน 1 × เลน 2 ▸ ส่งเตือนผ่านทางเดียวของ T6.1 (doc-send: แม่แบบร้าน · บันทึก AccountDocSend · ช่องทางจริง) แทนอีเมลเตือนเดิม ◂
+    if (state === "REMIND") for (const d of g.docs) proposals.push({ tool: "account_send_document", args: { documentId: d.documentId, channel: "EMAIL", purpose: "REMINDER" }, title: `ส่งอีเมลเตือนชำระ ${DOC_TH[d.docType] ?? d.docType} ${d.docNo ?? ""} ถึง ${g.name} (${baht(d.outstandingSatang)} · เกิน ${d.daysOverdue} วัน)` });
     if (rows.length >= (opts.limit ?? 50)) break;
   }
   const n = (s: CollectionRow["state"]) => rows.filter((r) => r.state === s).length;
@@ -665,6 +666,13 @@ export async function dailyDigest(ctx: DailyCtx, opts: { asOf?: Date; days?: num
   if (pay.length) items.push({ key: "payables", group: "PAYABLE", level: "MEDIUM", titleTh: `ค่าใช้จ่ายถึงกำหนดจ่ายภายใน ${days} วัน ${pay.length} ใบ`, detailTh: `รวม ${baht(pay.reduce((s, d) => s + Math.max(0, d.grandTotal - d.paidTotal), 0))}`, href: base ? `${base}/aging?side=payable` : null, count: pay.length, amountSatang: pay.reduce((s, d) => s + Math.max(0, d.grandTotal - d.paidTotal), 0) });
   const rcv = await db(ctx).accountDocument.findMany({ where: { docType: { in: [...PAYMENT_REMINDER_TYPES] }, status: { in: ["AWAITING_PAYMENT", "PARTIAL"] }, dueDate: { not: null, lt: new Date(`${today}T00:00:00+07:00`) } }, select: { grandTotal: true, paidTotal: true }, take: 500 });
   if (rcv.length) items.push({ key: "receivables", group: "RECEIVABLE", level: "MEDIUM", titleTh: `ลูกหนี้เกินกำหนด ${rcv.length} ใบ`, detailTh: `รวม ${baht(rcv.reduce((s, d) => s + Math.max(0, d.grandTotal - d.paidTotal), 0))} — ให้เลขาตามหนี้ได้`, href: base ? `${base}/aging` : null, count: rcv.length, amountSatang: rcv.reduce((s, d) => s + Math.max(0, d.grandTotal - d.paidTotal), 0) });
+  // ④ข ACC merge เลน 1 × เลน 2 ▸ เตือนชำระอัตโนมัติ (T6.1) ที่ถึงรอบวันนี้ — ตัวเลือกเดียวกับรอบส่งจริง (collectionCandidates · ข้ามใบพักการตามหนี้/ลูกค้าไม่รับ) ◂
+  const { loadReminderSettings, collectionCandidates } = await import("./doc-send");
+  const remSt = await loadReminderSettings(ctx).catch(() => null);
+  if (remSt?.enabled) {
+    const due = (await collectionCandidates(ctx, asOf, { settings: remSt }).catch(() => [])).filter((c) => c.ruleKey);
+    if (due.length) items.push({ key: "auto-reminders", group: "RECEIVABLE", level: "INFO", titleTh: `เตือนชำระอัตโนมัติรอบนี้ ${due.length} ใบ`, detailTh: due.slice(0, 3).map((c) => `${c.docNo ?? "-"} ${c.customer} (${c.ruleKey})`).join(" · "), href: base ? `${base}/settings/advanced` : null, count: due.length, amountSatang: due.reduce((t, c) => t + c.remainSatang, 0) });
+  }
   // ⑤ บิล POS ยังไม่ลงบัญชี (90 วัน)
   const pos = await posUnpostedBills(ctx, { from: new Date(asOf.getTime() - 90 * DAY), to: asOf }, asOf).catch(() => null);
   if (pos && pos.count > 0) items.push({ key: "pos", group: "POS", level: "MEDIUM", titleTh: `บิล POS ยังไม่ลงบัญชี ${pos.count} บิล`, detailTh: `รวม ${baht(pos.totalSatang)}`, href: base ? `${base}/settings/connections` : null, count: pos.count, amountSatang: pos.totalSatang });

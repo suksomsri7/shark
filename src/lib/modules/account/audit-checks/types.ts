@@ -20,6 +20,7 @@ export type AuditRef =
   | { kind: "posSale"; id: string; label: string }
   | { kind: "deferral"; id: string; label: string }
   | { kind: "period"; id: string; label: string }
+  | { kind: "marketplaceImport"; id: string; label: string } // ACC merge (เลน 2 T6.9) ◂
   | { kind: "book"; id: string; label: string };
 
 /** "ให้เลขาแก้" = ข้อเสนอผ่านเครื่องมือเดิม (ไม่ลงมือเอง · คนยืนยันเสมอ) */

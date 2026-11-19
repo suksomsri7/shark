@@ -495,6 +495,9 @@ const ALLOWED_EDGES = new Set([
   //   + server action ของคลังแปลง CatalogError (BUSY ฯลฯ) เป็น ?err= (G11) — ทิศเดียว ไม่มีโค้ด POS เรียกกลับประตูเดิม (G4c · ข้อสอบ S2.33)
   "inventory→pos",
   "account→pos",
+  // ORACLE-EDIT (เลน 2 · ACC T6.1): account→chat — ส่งเอกสาร/เตือนชำระทาง LINE OA ของร้านผ่าน facade `sendLineToParty` (lazy import ใน
+  //   account/doc-send-transport.ts เท่านั้น · production เท่านั้น — นอก production เป็นตัวจับ ไม่ยิงจริง) · แบบเดียวกับ crm→chat / marketing→chat
+  "account→chat",
   // ◂ POS P1.1b
   // CAL1.2 ▸ ปฏิทินส่วนตัวของเลขา (docs/modules/32-secretary-calendar.md §4.5 · R-CAL-23): `calendar/links.ts` ตรวจว่าผู้ใช้ "อ่าน"
   //   สิ่งที่เตือนผูกไว้ได้ ด้วยตัวกรองสิทธิ์เดิมของแหล่งนั้น (ไม่เขียนกฎซ้ำ) — อ่านอย่างเดียว · dynamic import ตอนใช้ ·

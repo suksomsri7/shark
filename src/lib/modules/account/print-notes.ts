@@ -9,12 +9,16 @@
 import { tenantDb } from "@/lib/core/db";
 import { formatThaiDateLong as fmtDate } from "@/lib/ui/date";
 import { listDocPayments } from "./service";
+import { formatDateEn } from "./print-i18n"; // ACC T6.6 ◂
 
 /** หมายเหตุของใบกำกับที่ออกแทน (เก็บใน note ของใบใหม่ตอนออก — ตัวอักษรเดียวกับที่พิมพ์) */
 export const REPLACEMENT_NOTE_PREFIX = "ออกแทนใบกำกับภาษีฉบับเดิมเลขที่";
 
 export const DRAFT_BANNER_TEXT = "ร่าง — ยังไม่ใช่เอกสารที่ออกแล้ว · ไม่ใช่หลักฐานการรับเงินหรือใบกำกับภาษี";
 
+/** ACC T6.6 ▸ ใบพิมพ์ภาษาอังกฤษ ◂ */
+const CHANNEL_EN: Record<string, string> = { CASH: "Cash", TRANSFER: "Bank transfer", CHEQUE: "Cheque", CARD: "Card", E_WALLET: "e-Wallet", PROMPTPAY: "PromptPay", DEPOSIT_APPLY: "Deposit applied", CREDIT_APPLY: "Credit applied", OTHER: "Other" };
+const DRAFT_BANNER_EN = "Draft — not issued yet · not a proof of payment or a tax invoice";
 const CHANNEL_TH: Record<string, string> = { CASH: "เงินสด", TRANSFER: "โอนเงิน", CHEQUE: "เช็ค", CARD: "บัตร", E_WALLET: "e-Wallet", PROMPTPAY: "พร้อมเพย์", DEPOSIT_APPLY: "หักเงินมัดจำ", CREDIT_APPLY: "หักเครดิต", OTHER: "อื่น ๆ" };
 const baht = (s: number) => (s / 100).toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -39,12 +43,14 @@ type Doc = {
   grandTotal: number;
 };
 
-export async function loadPrintNotes(doc: Doc): Promise<PrintNotes> {
+export async function loadPrintNotes(doc: Doc, lang: "TH" | "EN" = "TH"): Promise<PrintNotes> {
+  const en = lang === "EN";
+  const fd = (d: Date) => (en ? formatDateEn(d) : fmtDate(d));
   const { tenantId, systemId } = doc;
   const db = tenantDb({ tenantId, systemId });
   const out: PrintNotes = { draftBanner: null, received: null, replacementNote: null, replacedBy: null };
   if (doc.status === "DRAFT") {
-    if (doc.docType !== "TAX_INVOICE") out.draftBanner = DRAFT_BANNER_TEXT;
+    if (doc.docType !== "TAX_INVOICE") out.draftBanner = en ? DRAFT_BANNER_EN : DRAFT_BANNER_TEXT;
     return out;
   }
   if (doc.docType === "RECEIPT" && doc.status !== "VOIDED" && doc.status !== "CANCELLED") {
@@ -59,16 +65,18 @@ export async function loadPrintNotes(doc: Doc): Promise<PrintNotes> {
       pays.length > 0
         ? pays.map(
             (p) =>
-              `รับเมื่อ ${fmtDate(p.paidAt)} · ${p.financeName ?? CHANNEL_TH[p.channel] ?? p.channel}${p.chequeNo ? ` เลขที่ ${p.chequeNo}` : ""} · ฿${baht(p.amount)}${p.whtAmount > 0 ? ` · ภาษีถูกหัก ณ ที่จ่าย ฿${baht(p.whtAmount)}` : ""}`,
+              en
+                ? `Received on ${fd(p.paidAt)} · ${p.financeName ?? CHANNEL_EN[p.channel] ?? p.channel}${p.chequeNo ? ` no. ${p.chequeNo}` : ""} · ฿${baht(p.amount)}${p.whtAmount > 0 ? ` · withholding tax ฿${baht(p.whtAmount)}` : ""}`
+                : `รับเมื่อ ${fmtDate(p.paidAt)} · ${p.financeName ?? CHANNEL_TH[p.channel] ?? p.channel}${p.chequeNo ? ` เลขที่ ${p.chequeNo}` : ""} · ฿${baht(p.amount)}${p.whtAmount > 0 ? ` · ภาษีถูกหัก ณ ที่จ่าย ฿${baht(p.whtAmount)}` : ""}`,
           )
-        : [`รับเมื่อ ${fmtDate(doc.issueDate)} · ฿${baht(doc.grandTotal)}`];
+        : [en ? `Received on ${fd(doc.issueDate)} · ฿${baht(doc.grandTotal)}` : `รับเมื่อ ${fmtDate(doc.issueDate)} · ฿${baht(doc.grandTotal)}`];
   }
   if (doc.docType === "TAX_INVOICE") {
     const replaced = await db.accountDocument.findFirst({ where: { docType: "TAX_INVOICE", replacedById: doc.id }, select: { docNo: true, issueDate: true, voidReason: true } });
-    if (replaced) out.replacementNote = `${REPLACEMENT_NOTE_PREFIX} ${replaced.docNo ?? "-"} ลงวันที่ ${fmtDate(replaced.issueDate)}${replaced.voidReason ? ` · เหตุผล: ${replaced.voidReason}` : ""}`;
+    if (replaced) out.replacementNote = en ? `Issued in replacement of tax invoice no. ${replaced.docNo ?? "-"} dated ${fd(replaced.issueDate)}${replaced.voidReason ? ` · reason: ${replaced.voidReason}` : ""}` : `${REPLACEMENT_NOTE_PREFIX} ${replaced.docNo ?? "-"} ลงวันที่ ${fmtDate(replaced.issueDate)}${replaced.voidReason ? ` · เหตุผล: ${replaced.voidReason}` : ""}`;
     if (doc.replacedById) {
       const nw = await db.accountDocument.findFirst({ where: { id: doc.replacedById }, select: { docNo: true } });
-      out.replacedBy = `ยกเลิก — ออกใบกำกับภาษีฉบับใหม่แทนแล้ว เลขที่ ${nw?.docNo ?? "-"}`;
+      out.replacedBy = en ? `Cancelled — replaced by tax invoice no. ${nw?.docNo ?? "-"}` : `ยกเลิก — ออกใบกำกับภาษีฉบับใหม่แทนแล้ว เลขที่ ${nw?.docNo ?? "-"}`;
     }
   }
   return out;

@@ -19,7 +19,9 @@ const F = (await import("./qc-acc-v2-wht-fixture.mts" as string)) as Any;
 const tids: string[] = [];
 const DAY = 86_400_000;
 const bkkYmd = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(d);
-const today = new Date();
+// ACC merge (ข้อ 7) ▸ "วันนี้" ของฟิกซ์เจอร์ = นาฬิกาของโมดูล (accountNow · ไม่ตรึง = เวลาจริง) — ตัวเดียวกับที่ runAudit ใช้ ◂
+const CLK = (await import("@/lib/modules/account/clock" as string)) as { accountNow: () => Date; pinAccountClockForQc: (d: Date | null) => void };
+const today = CLK.accountNow();
 const ym0 = bkkYmd(today).slice(0, 7);
 const back = (ym: string, n: number) => { let [y, m] = ym.split("-").map(Number) as [number, number]; for (let i = 0; i < n; i++) { m--; if (m === 0) { m = 12; y--; } } return `${y}-${String(m).padStart(2, "0")}`; };
 const at = (ym: string, d: number) => new Date(`${ym}-${String(d).padStart(2, "0")}T10:00:00+07:00`);
@@ -267,7 +269,9 @@ try {
   let recall = 0;
   let precision = 0;
   // ORACLE-EDIT T7c: เช็กความสอดคล้อง 4 ข้อของรอบ T7c มีร้านฝังข้อผิด+ตัวควบคุมของตัวเองใน qc-acc-v2-audit-t7c.mts (ร้านนี้ไม่ได้ฝังให้ — ไม่นับที่นี่)
-  const T7C = new Set(["TAXINV_REPLACED_ORIGINAL_LIVE", "RECEIPT_NO_PAYMENT_ROW", "DEPOSIT_TAXINV_MISSING", "BRANCH_CODE_UNKNOWN"]);
+  // ORACLE-EDIT (ACC merge เลน 1 × เลน 2 · 19 พ.ย.): 4 เช็กที่อ่านข้อมูลเลน 2 (FX · ใบรับสินค้า · สายอนุมัติ · ตลาดออนไลน์) ฝังข้อผิด+ตัวควบคุมใน qc-acc-v2-merge-glue.mts (ร้านนี้ไม่มีข้อมูลเลน 2 ⇒ ต้องไม่เจอ — ตรวจ precision ด้านล่าง A0.4)
+  const T6X = new Set(["FX_DOC_RATE_MISSING", "GR_NO_VENDOR_INVOICE", "APPROVAL_CHAIN_INCOMPLETE", "MARKETPLACE_FEE_INVOICE_PENDING"]);
+  const T7C = new Set(["TAXINV_REPLACED_ORIGINAL_LIVE", "RECEIPT_NO_PAYMENT_ROW", "DEPOSIT_TAXINV_MISSING", "BRANCH_CODE_UNKNOWN", ...T6X]);
   for (const c of checks) {
     if (extra[c.id] || T7C.has(c.id)) continue;
     const exp = (expect[c.id] ?? []).slice().sort();
@@ -287,6 +291,17 @@ try {
   console.log(`  ℹ recall ${recall}/${planted} · precision ${precision}/${checks.length - 2 - T7C.size} (ร้านหลัก) · ร้านเกณฑ์ VAT 2/2 ตรวจแยก`);
   chk("A0.2", "ทุกเช็กที่มีข้อค้นพบมีลิงก์ไปของที่ชี้ · ระดับ · ชื่อไทย · ไม่มี path ภายในในข้อความ", (run.findings as Any[]).every((f) => f.ref?.id && f.severity && /[ก-๙]/.test(f.titleTh) && !/references\/|\.md\b|§|\[(?:V|U|S)\]/.test(`${f.titleTh} ${f.detailTh} ${f.lawTh ?? ""}`)), "ครบ", "");
   chk("A0.3", "เช็กที่อ้างกฎหมายแสดงมาตรา (ไทย) ในข้อค้นพบ (ภาษีขายพัก · 50 ทวิ · เดือนที่ยื่นแล้ว)", ["VAT_PARKED_PAST_MONTH", "WHT_WITHOUT_CERT", "FILED_MONTH_CHANGED"].every((id) => (run.findings as Any[]).some((f) => f.checkId === id && f.lawTh && /[ก-๙]|ม\./.test(f.lawTh))), "มี", JSON.stringify((run.findings as Any[]).filter((f) => ["VAT_PARKED_PAST_MONTH", "WHT_WITHOUT_CERT", "FILED_MONTH_CHANGED"].includes(f.checkId)).map((f) => [f.checkId, f.lawTh])));
+
+  chk("A0.4", "เช็กของข้อมูลเลน 2 (FX · ใบรับสินค้า · สายอนุมัติ · ตลาดออนไลน์) ไม่เจออะไรในร้านที่ไม่มีข้อมูลนั้น", !(run.findings as Any[]).some((f) => T6X.has(f.checkId)), "0", JSON.stringify((run.findings as Any[]).filter((f) => T6X.has(f.checkId)).map((f) => f.checkId)));
+  // ACC merge (ข้อ 7) ▸ บัญชีพักไม่ขึ้นกับเวลาในวัน: ตรึงนาฬิกาโมดูลที่ 00:10 และ 13:00 (เวลาไทย) ของวันเดียวกัน → เจอยอดที่ฝังเท่ากันทั้งสองเวลา ◂
+  const susAt: string[] = [];
+  for (const hm of ["00:10", "13:00"]) {
+    CLK.pinAccountClockForQc(new Date(`${todayYmd}T${hm}:00+07:00`));
+    const r = await AC.runAudit(ctx, { checkIds: ["SUSPENSE_BALANCE"] });
+    susAt.push(`${hm}=${(r.findings as Any[]).map((f) => `${f.key}:${f.amountSatang}`).join(",")}`);
+  }
+  CLK.pinAccountClockForQc(null);
+  chk("A0.5", "บัญชีพัก 9999: นาฬิกา 00:10 และ 13:00 ของวันเดียวกัน → เจอ 50.00 บาททั้งคู่ (ไม่ขึ้นกับเวลาในวัน)", susAt.join(" ") === "00:10=9999:5000 13:00=9999:5000", "00:10=9999:5000 13:00=9999:5000", susAt.join(" "));
 
   // ═══ ปิดพร้อมเหตุผล / เปิดคืน ═══
   const kd = expect.EXPENSE_NO_ATTACHMENT![0]!;

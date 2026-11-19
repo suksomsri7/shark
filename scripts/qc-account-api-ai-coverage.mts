@@ -75,7 +75,8 @@ try {
   const area = (skills.SKILLS as Any[]).filter((s) => s.id.startsWith("account_"));
   // ORACLE-EDIT T7c: +สกิลย่อย account_daily (งานประจำวันของเลขา T7.5 · 4 เครื่องมือ) ⇒ 5 สกิลย่อย
   // ORACLE-EDIT (ACC T7.9 · 19 พ.ย.): สกิล account เดิม 107 ตัวแบ่งเป็นหมวด ⇒ หมวดย่อย 13 (เดิม 5) ≤25 เครื่องมือ · ทุกหมวดพาแกน account มาเอง (alsoLoads) — ledger/wo-notes/T7.9-token-cost.md
-  const AREA_IDS = ["account_documents", "account_records", "account_stock", "account_payments", "account_money", "account_reconcile", "account_vat", "account_wht", "account_ledger", "account_close", "account_tax", "account_settings", "account_daily"];
+  // ORACLE-EDIT (ACC merge เลน 1 × เลน 2 · 19 พ.ย.): +5 หมวดสำหรับเครื่องมือ T6 ของเลน 2 (advanced/approvals/sending/accountant/marketplace) ⇒ 18 หมวด · เพดาน 25/8k เดิม ไม่ยก — T7.9-token-cost.md §7
+  const AREA_IDS = ["account_documents", "account_records", "account_stock", "account_payments", "account_money", "account_reconcile", "account_vat", "account_wht", "account_ledger", "account_close", "account_tax", "account_settings", "account_daily", "account_advanced", "account_approvals", "account_sending", "account_accountant", "account_marketplace"];
   chk("C3.3", `สกิลย่อยของบัญชีมีครบ ${AREA_IDS.length} และไม่เกิน ${AREA_SKILL_MAX} เครื่องมือต่อสกิล · summary อังกฤษ · systems [ACCOUNT] · alsoLoads [account]`, area.length === AREA_IDS.length && AREA_IDS.every((id) => area.some((s) => s.id === id)) && area.every((s) => s.tools.length > 0 && s.tools.length <= AREA_SKILL_MAX && /^[\x00-\x7F]+$/.test(s.summary) && JSON.stringify(s.systems) === JSON.stringify(["ACCOUNT"]) && JSON.stringify(s.alsoLoads) === JSON.stringify(["account"])), `${AREA_IDS.length} สกิล ≤${AREA_SKILL_MAX}`, area.map((s) => `${s.id}:${s.tools.length}`).join(","));
   let regOk = true;
   try { skills.assertSkillRegistryComplete(); } catch { regOk = false; }
@@ -94,6 +95,11 @@ try {
   chk("C3.9", "หน้าบัญชีที่เปิดอยู่ → หมวดที่โหลดให้ (ภาษี→vat · หัก ณ ที่จ่าย→wht · เอกสาร→documents · กล่องขาเข้า→daily · รายงาน→แกน · ระบบอื่น→ไม่โหลด)",
     pg("/app/sys/s1/account/tax") === "account+account_vat" && pg("/app/sys/s1/account/wht") === "account+account_wht" && pg("/app/sys/s1/account/documents") === "account+account_documents" && pg("/app/sys/s1/account/documents/inbox") === "account+account_daily" && pg("/app/sys/s1/account/reports") === "account" && pg("/app/sys/s1/account/expense/d1") === "account+account_documents" && (skills.accountSkillsForPage({ system: "CRM", path: "/app/sys/s1/crm" }) as string[]).length === 0,
     "ตรง", [pg("/app/sys/s1/account/tax"), pg("/app/sys/s1/account/reports"), pg("/app/sys/s1/account/documents/inbox")].join(" "));
+
+  // ACC merge เลน 1 × เลน 2 ▸ หน้าใหม่ของเลน 2 → หมวดใหม่ (ตลาดออนไลน์ต้องชนะกฎ finance/ · รายงานแยกมิติ/FX ต้องชนะกฎ reports/) ◂
+  chk("C3.10", "หน้าใหม่ของเลน 2 → หมวด (ตลาดออนไลน์→marketplace · ใบรับสินค้า→approvals · นักบัญชี→accountant · ตั้งค่าขั้นสูง→advanced · รายงาน FX→advanced · รายงานแยกมิติ→approvals · การเงินเดิม→money)",
+    pg("/app/sys/s1/account/finance/marketplace") === "account+account_marketplace" && pg("/app/sys/s1/account/goods-receipt/g1") === "account+account_approvals" && pg("/app/sys/s1/account/accountant") === "account+account_accountant" && pg("/app/sys/s1/account/settings/advanced") === "account+account_advanced" && pg("/app/sys/s1/account/reports/fx") === "account+account_advanced" && pg("/app/sys/s1/account/reports/dimensions") === "account+account_approvals" && pg("/app/sys/s1/account/finance") === "account+account_money" && pg("/app/sys/s1/account/settings") === "account+account_settings",
+    "ตรง", ["finance/marketplace", "goods-receipt/g1", "accountant", "settings/advanced", "reports/fx", "reports/dimensions", "finance"].map((x) => pg(`/app/sys/s1/account/${x}`)).join(" "));
 
   // ═══ C4 ═══
   const onDisk = readFileSync(gen.COVERAGE_DOC, "utf8");

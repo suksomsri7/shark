@@ -78,8 +78,9 @@ try {
   const uWarn = allWarn.filter((w: Any) => w.certainty === "SYSTEM_DEFAULT").length;
   chk("L3.1", `แถว [U]/[S] ${uRows} แถว + คำเตือน [U]/[S] ${uWarn} รหัส: มีคำเตือนแบบค่าเริ่มต้นครบ และประโยคไม่มีคำว่า "ต้อง"`, hedgeBad.length === 0 && uRows > 0 && uWarn > 0, "0", hedgeBad.slice(0, 3).map((x: Any) => x.statementTh).join(" | "));
   const tagOf = (code: string) => W.LEGAL_WARNINGS[code].tag;
-  const mismatch = allWarn.filter((w: Any) => (["S", "U"].includes(tagOf(w.code)) ? w.certainty !== "SYSTEM_DEFAULT" : w.certainty !== "VERIFIED"));
-  chk("L3.2", "certainty ของทุกรหัส = ตามป้าย (V/V2 → VERIFIED · S/U → SYSTEM_DEFAULT)", mismatch.length === 0, "0", mismatch.map((w: Any) => w.code).join(","));
+  // ORACLE-EDIT (เลน 2 · T6b step 0): ทะเบียนมีป้าย SHOP (กติกาที่ร้านตั้งเอง — GR_* THREE_WAY_* ของ T6.11 เลน 2) ⇒ certaintyOf ของเลน 1 คืน SHOP_SETTING อยู่แล้ว · ข้อสอบเติมกรณีนี้
+  const mismatch = allWarn.filter((w: Any) => (tagOf(w.code) === "SHOP" ? w.certainty !== "SHOP_SETTING" : ["S", "U"].includes(tagOf(w.code)) ? w.certainty !== "SYSTEM_DEFAULT" : w.certainty !== "VERIFIED"));
+  chk("L3.2", "certainty ของทุกรหัส = ตามป้าย (V/V2 → VERIFIED · S/U → SYSTEM_DEFAULT · SHOP → SHOP_SETTING)", mismatch.length === 0, "0", mismatch.map((w: Any) => w.code).join(","));
   const verBad = allRows.filter((r) => r.certainty === "VERIFIED" && /ค่าเริ่มต้นของระบบ/.test(r.statementTh));
   chk("L3.3", "แถว VERIFIED พูดเป็นกฎพร้อมอ้างอิง (ไม่ใส่คำค่าเริ่มต้น)", verBad.length === 0 && allRows.filter((r) => r.certainty === "VERIFIED").some((r) => /อ้างอิง:/.test(r.statementTh)), "0", verBad.slice(0, 2).map((r) => r.statementTh).join(" | "));
 

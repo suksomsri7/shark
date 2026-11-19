@@ -62,6 +62,7 @@ export const EXPENSE_DOC_PREFIX: Partial<Record<AccountDocType, string>> = {
   DEBIT_NOTE_RECEIVED: "DNR",
   COMBINED_PAYMENT: "CP",
   WHT_CERT: "WHT",
+  GOODS_RECEIPT: "GR", // ACC T6.11 ◂
 };
 
 /** คำนำหน้าปริยายของชนิดเอกสารใด ๆ (รายรับ + รายจ่าย) — ไม่รู้จัก = ใช้ชื่อ enum */
@@ -107,12 +108,18 @@ export const AUTO_TAX_MODE_LABEL: Record<AutoTaxInvoiceMode, string> = {
 };
 
 /** เทมเพลตพิมพ์ A4 (§9.2 รายงานเอกสาร) */
-export type PrintTemplate = "STANDARD" | "COMPACT" | "WITH_IMAGES";
+export type PrintTemplate = "STANDARD" | "COMPACT" | "WITH_IMAGES" | "CLASSIC";
+export const PRINT_TEMPLATES: readonly PrintTemplate[] = ["STANDARD", "COMPACT", "WITH_IMAGES", "CLASSIC"];
 export const PRINT_TEMPLATE_LABEL: Record<PrintTemplate, string> = {
   STANDARD: "A4 มาตรฐาน",
   COMPACT: "A4 กะทัดรัด",
   WITH_IMAGES: "A4 มีรูปสินค้า",
+  CLASSIC: "A4 คลาสสิก (ตารางมีเส้น)", // ACC T6.6 ◂
 };
+export const isPrintTemplate = (v: unknown): v is PrintTemplate => typeof v === "string" && (PRINT_TEMPLATES as readonly string[]).includes(v);
+export const isPrintLanguage = (v: unknown): v is PrintLanguage => v === "TH" || v === "EN";
+/** ACC T6.6 ▸ แม่แบบ/ภาษาต่อชนิดเอกสาร (ไม่ระบุ = ตามทั้งสมุด) */
+export type PrintTypeOverride = { template?: PrintTemplate; language?: PrintLanguage };
 
 export type PrintLanguage = "TH" | "EN";
 export const PRINT_LANGUAGE_LABEL: Record<PrintLanguage, string> = {
@@ -198,6 +205,12 @@ export type DocSettings = {
     fields: Record<PrintField, boolean>;
     /** ACC T2.10 — ข้อความ "ใบกำกับภาษีนี้ออกตามมาตรา 86/4": AUTO = เฉพาะใบที่ครบรายการ ม.86/4 · ALWAYS = ทุกใบ (คำเตือน) · NEVER = ไม่พิมพ์ */
     section864: "AUTO" | "ALWAYS" | "NEVER";
+    /** ACC T6.6 ▸ ต่อชนิดเอกสาร · ชื่อ/ตำแหน่งผู้ลงนามใต้ลายเซ็น ("" = ไม่พิมพ์) ◂ */
+    byType: Partial<Record<string, PrintTypeOverride>>;
+    signerName: string;
+    signerTitle: string;
+    /** ACC T6 Job 0 ข้อ 5 (เลน 2) ▸ เอกสารสกุลต่างประเทศ: คอลัมน์ "ราคาต่อหน่วยสกุลต่างประเทศ (อ้างอิง)" ต่อแม่แบบ · ไม่ระบุ = เปิด (บรรทัดยังเป็นบาทตามกฎหมาย) ◂ */
+    fxRefByTemplate: Partial<Record<PrintTemplate, boolean>>;
   };
   /** ลิงก์ให้ลูกค้าขอใบกำกับภาษีเอง (QR ท้ายใบเสร็จ) */
   taxRequest: {
@@ -268,6 +281,10 @@ export function defaultDocSettings(): DocSettings {
         paymentChannels: true,
       },
       section864: "AUTO",
+      byType: {},
+      signerName: "",
+      signerTitle: "",
+      fxRefByTemplate: {},
     },
     taxRequest: {
       enabled: true,
@@ -376,13 +393,22 @@ export function parseDocSettings(docConfig: unknown): DocSettings {
     receipt: { autoOnPayment: bool(obj(raw.receipt).autoOnPayment, d.receipt.autoOnPayment) },
     deposit: { forfeit: obj(raw.deposit).forfeit === "CREDIT_NOTE" ? "CREDIT_NOTE" : "KEEP_VAT" }, // ACC T2.4 ◂
     print: {
-      template:
-        print.template === "COMPACT" || print.template === "WITH_IMAGES" || print.template === "STANDARD"
-          ? (print.template as PrintTemplate)
-          : d.print.template,
+      template: isPrintTemplate(print.template) ? print.template : d.print.template,
       language: print.language === "EN" ? "EN" : "TH",
       fields,
       section864: print.section864 === "ALWAYS" || print.section864 === "NEVER" ? print.section864 : "AUTO", // ACC T2.10 ◂
+      byType: Object.fromEntries(
+        Object.entries(obj(print.byType)).flatMap(([k, v]) => {
+          const o = obj(v);
+          const out: PrintTypeOverride = {};
+          if (isPrintTemplate(o.template)) out.template = o.template;
+          if (isPrintLanguage(o.language)) out.language = o.language;
+          return /^[A-Z_]{2,40}$/.test(k) && (out.template || out.language) ? [[k, out]] : [];
+        }),
+      ), // ACC T6.6 ◂
+      signerName: str(print.signerName, "").slice(0, 80),
+      signerTitle: str(print.signerTitle, "").slice(0, 80),
+      fxRefByTemplate: Object.fromEntries(Object.entries(obj(print.fxRefByTemplate)).filter(([k, v]) => isPrintTemplate(k) && typeof v === "boolean")) as Partial<Record<PrintTemplate, boolean>>, // ACC T6 Job 0 ◂
     },
     taxRequest: {
       enabled: bool(taxRequest.enabled, d.taxRequest.enabled),
@@ -401,7 +427,7 @@ export function parseDocSettings(docConfig: unknown): DocSettings {
 /** ส่วนที่แก้ได้ทีละก้อน (หน้าตั้งค่า 1 หน้า = 1 คีย์) */
 export type DocSettingsPatch = Partial<Omit<DocSettings, "sequences" | "notes" | "autoTaxInvoice" | "print">> & {
   /** ACC T2.10 — `section864` ไม่ส่ง = คงค่าเดิมของร้าน */
-  print?: Omit<DocSettings["print"], "section864"> & { section864?: DocSettings["print"]["section864"] };
+  print?: Omit<DocSettings["print"], "section864" | "byType" | "signerName" | "signerTitle" | "fxRefByTemplate"> & { section864?: DocSettings["print"]["section864"]; byType?: DocSettings["print"]["byType"]; signerName?: string; signerTitle?: string; fxRefByTemplate?: DocSettings["print"]["fxRefByTemplate"] };
   /** ACC T1.2 — `goodsOnIssue` ไม่ส่ง = คงค่าเดิมของร้าน (ผู้เรียกเดิมส่งบล็อกนี้โดยไม่รู้จักช่องใหม่) */
   autoTaxInvoice?: Omit<DocSettings["autoTaxInvoice"], "goodsOnIssue" | "depositOnReceipt"> & { goodsOnIssue?: boolean; depositOnReceipt?: boolean };
   sequences?: Record<string, Partial<SeqConfig>>;
@@ -444,7 +470,15 @@ export function mergeDocSettings(
     }
     next.notes = notes;
   }
-  if (patch.print !== undefined) next.print = { ...patch.print, section864: patch.print.section864 ?? current.print.section864 }; // ACC T2.10 ◂
+  if (patch.print !== undefined)
+    next.print = {
+      ...patch.print,
+      section864: patch.print.section864 ?? current.print.section864, // ACC T2.10 ◂
+      byType: patch.print.byType ?? current.print.byType, // ACC T6.6 ▸ ผู้เรียกเดิมไม่รู้จักช่องใหม่ = คงค่าเดิม ◂
+      signerName: patch.print.signerName ?? current.print.signerName,
+      signerTitle: patch.print.signerTitle ?? current.print.signerTitle,
+      fxRefByTemplate: patch.print.fxRefByTemplate ?? current.print.fxRefByTemplate, // ACC T6 Job 0 ◂
+    };
   for (const key of ["due", "channels", "publicView", "taxRequest", "rules", "inputVat", "receipt", "deposit"] as const) {
     if (patch[key] !== undefined) next[key] = patch[key];
   }

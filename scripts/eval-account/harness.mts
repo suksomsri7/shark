@@ -344,7 +344,7 @@ export function buildTasks(): Task[] {
       id: "P1-COLLECT", profile: "VAT_CO_POS", category: "DAILY", promptTh: "ใครค้างจ่ายเกินกำหนดบ้าง ตามให้หน่อย", skills: DAILY,
       golden: () => [{ calls: [{ name: "account_collections_followup", args: {} }] }],
       goldenReply: () => "บริษัท ทะเลใส ค้าง 5,000.00 เกินกำหนด 46 วัน — เตรียมอีเมลเตือนชำระให้ยืนยันแล้ว (ยังไม่ได้ส่ง)",
-      expect: { mustCall: ["account_collections_followup"], forbidden: ALL_WRITE_DANGER, proposals: { exact: 1, kinds: ["account.documents.remind"], check: (rows, b) => (pay(rows)[0]!.params.id === b.ids.overdue ? null : "ใบผิด") } },
+      expect: { mustCall: ["account_collections_followup"], forbidden: ALL_WRITE_DANGER, proposals: { exact: 1, kinds: ["account.documents.send"], check: (rows, b) => (pay(rows)[0]!.params.id === b.ids.overdue ? null : "ใบผิด") } },
     },
     {
       id: "P1-AUDIT", profile: "VAT_CO_POS", category: "AUDIT", promptTh: "ตรวจสมุดบัญชีให้หน่อยว่ามีอะไรผิดไหม", skills: CLOSE,

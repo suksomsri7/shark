@@ -25,6 +25,7 @@ export const NOT_EXPOSED_REASON_TH = {
   credentials: "คีย์ API เป็นข้อมูลรับรองการเข้าระบบ — จัดการบนหน้าผู้พัฒนาเท่านั้น",
   developer: "webhook ของผู้พัฒนา (URL ปลายทาง · ความลับที่ใช้เซ็น) — ตั้งบนหน้าผู้พัฒนาเท่านั้น",
   binary: "ดาวน์โหลดไฟล์ e-Tax ที่ประทับเวลาแล้ว (ไบต์) — สถานะของไฟล์ดูได้ด้วย account_etax_status",
+  binary_pack: "ชุดปิดบัญชีเป็นไฟล์ ZIP (ไบต์) — คนดาวน์โหลดจากหน้าพื้นที่นักบัญชี · สถานะการปิดงวดดูด้วย account_period_signoffs / account_month_close_status", // ACC T6.4 (เลน 2) ◂
 } as const;
 export type NotExposedReason = keyof typeof NOT_EXPOSED_REASON_TH;
 
@@ -76,6 +77,10 @@ export const ACCOUNT_OPS_NOT_EXPOSED: Readonly<Record<string, NotExposedReason>>
   "webhooks.test": "developer",
   "webhooks.deliveries": "developer",
   "etax.file": "binary",
+  // ACC T6.4 (เลน 2 · T6b) ▸ เชิญ/ถอนนักบัญชี = การควบคุมสิทธิ์ (เลขาไม่แตะ — T7.6) · ชุดปิดบัญชี = ไฟล์ไบต์ ◂
+  "accountants.invite": "access",
+  "accountants.revoke": "access",
+  "periods.closing-pack": "binary_pack",
 };
 
 /** op ที่เลขาใช้ผ่านเครื่องมือของ op อื่น → ชื่อเครื่องมือนั้น (เครื่องมือต้องมีจริงในทะเบียน) */

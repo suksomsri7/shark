@@ -19,6 +19,9 @@ import { DOC_LABEL, baht, getDocument, getSettings, orgDisplayName } from "./ser
 import { docVatRateGroups, vatSummaryRows } from "./totals";
 import { loadPrintNotes, stripReplacementNote } from "./print-notes"; // merge T2.7 × เลน 1 (T2.8/T2.2) ◂
 import { readSellerSnapshot } from "./seller-snapshot"; // ACC T2.9 ◂
+import { ADJUST_REASON_EN, DOC_TITLE_EN, PRINT_EXTRA, amountInWords, formatDateEn } from "./print-i18n"; // ACC T6.6 · T6 Job 0 ◂
+import { FX_RATE_SOURCE_LABEL_EN, FX_RATE_SOURCE_LABEL_TH, fcText, type FxRateSource } from "./fx-shared"; // ACC T6.5 ◂
+import { legalWarning } from "@/lib/core/settings/legal/warnings";
 
 type Doc = NonNullable<Awaited<ReturnType<typeof getDocument>>>;
 
@@ -30,13 +33,20 @@ const labelOf = (docType: string) => DOC_LABEL[docType as keyof typeof DOC_LABEL
 const baseOf = (d: { subTotal: number; discountAmount: number }) => d.subTotal - d.discountAmount;
 
 /** T2.3 ▸ กล่องเนื้อหาใบลด/เพิ่มหนี้ (pure ส่วนคิด · ฐานอ่านในตัวโหลด) */
-export async function adjustBlockOf(doc: Doc): Promise<PrintAdjustBlock | null> {
+export async function adjustBlockOf(doc: Doc, lang: "TH" | "EN" = "TH"): Promise<PrintAdjustBlock | null> {
+  const en = lang === "EN"; // ACC T6.6 ▸ ใบลด/เพิ่มหนี้ภาษาอังกฤษ ◂
   const group = adjustGroupOfDocType(doc.docType);
   if (!group || !ADJUST_TYPES.has(doc.docType)) return null;
   const isCredit = group === "CREDIT";
   const purchase = doc.docType.endsWith("_RECEIVED");
   const reason = adjustReasonOf(doc.adjustReasonCode);
-  const reasonText = (doc.adjustReason ?? "").trim() || (reason && reason.code !== "OTHER" ? reason.labelTh : "");
+  let reasonText = (doc.adjustReason ?? "").trim() || (reason && reason.code !== "OTHER" ? reason.labelTh : "");
+  // ACC T6 Job 0 ข้อ 4 ▸ ใบภาษาอังกฤษ: ป้ายเหตุผลตามรหัสเป็นอังกฤษ (ข้อความที่ร้านพิมพ์ต่อท้ายคงเดิม) ◂
+  const reasonEn = en && reason ? ADJUST_REASON_EN[reason.code] : undefined;
+  if (reasonEn && reason) {
+    if (reasonText === reason.labelTh) reasonText = reasonEn;
+    else if (reasonText.startsWith(`${reason.labelTh} — `)) reasonText = `${reasonEn}${reasonText.slice(reason.labelTh.length)}`;
+  }
   const difference = baseOf(doc);
   const orig = doc.sourceDocId ? await tenantDb({ tenantId: doc.tenantId, systemId: doc.systemId }).accountDocument.findFirst({ where: { id: doc.sourceDocId }, select: { id: true, docType: true, docNo: true, issueDate: true, subTotal: true, discountAmount: true } }) : null;
   let originalValue: number | null = null;
@@ -50,11 +60,11 @@ export async function adjustBlockOf(doc: Doc): Promise<PrintAdjustBlock | null> 
     originalValue = baseOf(orig) + prior.reduce((n, p) => n + (adjustGroupOfDocType(p.docType) === "CREDIT" ? -baseOf(p) : baseOf(p)), 0);
   }
   return {
-    sectionText: ADJUST_NOTE_SECTIONS[group].sectionTh,
+    sectionText: en ? (group === "CREDIT" ? "Revenue Code section 86/10" : "Revenue Code section 86/9") : ADJUST_NOTE_SECTIONS[group].sectionTh,
     // T2c A2 ▸ ศัพท์ตามกฎหมาย "เลขที่ใบกำกับภาษีเดิม" (ม.86/10 · §16) — ไม่ใช่ป้ายในระบบ "ใบกำกับภาษีขาย" · ชนิดอื่นใช้ป้ายจริงของใบเดิม ◂
-    origKindLabel: orig ? (orig.docType === "TAX_INVOICE" ? "ใบกำกับภาษี" : labelOf(orig.docType)) : purchase && doc.reference ? "เอกสารของผู้ขาย" : null,
+    origKindLabel: orig ? (orig.docType === "TAX_INVOICE" ? (en ? "tax invoice" : "ใบกำกับภาษี") : en ? (DOC_TITLE_EN[orig.docType] ?? labelOf(orig.docType)).toLowerCase() : labelOf(orig.docType)) : purchase && doc.reference ? (en ? "vendor document" : "เอกสารของผู้ขาย") : null,
     origDocNo: orig ? orig.docNo : purchase ? doc.reference : null,
-    origDate: orig ? formatThaiDateLong(orig.issueDate) : purchase && doc.vendorInvoiceDate ? formatThaiDateLong(doc.vendorInvoiceDate) : null,
+    origDate: ((f) => (orig ? f(orig.issueDate) : purchase && doc.vendorInvoiceDate ? f(doc.vendorInvoiceDate) : null))(en ? formatDateEn : formatThaiDateLong),
     reasonText,
     originalValue,
     correctValue: originalValue === null ? null : isCredit ? originalValue - difference : originalValue + difference,
@@ -67,12 +77,14 @@ export async function adjustBlockOf(doc: Doc): Promise<PrintAdjustBlock | null> 
 
 export type LoadedPrint = { doc: Doc; view: PrintView; section864Missing: string[] };
 
-export async function loadPrintView(tenantId: string, systemId: string, docId: string): Promise<LoadedPrint | null> {
+export async function loadPrintView(tenantId: string, systemId: string, docId: string, previewOverride?: { template?: string | null; language?: string | null } | null): Promise<LoadedPrint | null> {
   const [doc, s, branding] = await Promise.all([getDocument(tenantId, systemId, docId), getSettings(tenantId, systemId), getPublicBranding(tenantId)]);
   if (!doc) return null;
-  const po = buildPrintOptions(s.doc, doc.docType, s.footerNote);
+  // ACC T6.6 ▸ แม่แบบ/ภาษา: เอกสาร > ชนิด > ทั้งสมุด ◂
+  const po = buildPrintOptions(s.doc, doc.docType, s.footerNote, { template: previewOverride?.template || doc.printTemplate, language: previewOverride?.language || doc.printLanguage });
   const L = po.labels;
   const en = po.language === "EN";
+  const fmtDate = (d: Date) => (en ? formatDateEn(d) : formatThaiDateLong(d));
   const isTaxInvoice = doc.docType === "TAX_INVOICE";
   const isAdjust = ADJUST_TYPES.has(doc.docType);
   const isGroup = isGroupDocType(doc.docType);
@@ -98,6 +110,12 @@ export async function loadPrintView(tenantId: string, systemId: string, docId: s
     po.paymentTerms = frozen.text.paymentTerms;
     po.legalText = frozen.text.legalText;
   }
+  // ACC T6.6 ▸ ใบอังกฤษ: ป้ายสำนักงานใหญ่/สาขา (ข้อความระบบ ไม่ใช่ข้อมูลที่ตรึง) เป็นอังกฤษ ◂
+  if (en) {
+    const brEn = (b: string) => b.replace(/^สำนักงานใหญ่$/, "Head Office").replace(/สาขาที่\s*(\d{5})/, "Branch $1").replace(/^สาขา\s*(\d{5})/, "Branch $1");
+    seller.branch = brEn(seller.branch);
+    buyer.branch = brEn(buyer.branch);
+  }
   const sellerBranch = seller.branch;
   const sellerName = seller.name;
 
@@ -109,9 +127,9 @@ export async function loadPrintView(tenantId: string, systemId: string, docId: s
     .map((r) => ({ ...r, text: baht(r.satang) }));
   const vatCell = (bp: number) => (!s.vatRegistered ? null : bp < 0 ? (en ? "Exempt" : "ยกเว้น") : bp === 0 ? "0%" : noVatDoc ? "—" : `${bp / 100}%`);
 
-  const dueText = doc.dueDate ? formatThaiDateLong(doc.dueDate) : "";
+  const dueText = doc.dueDate ? fmtDate(doc.dueDate) : "";
   // merge (เลน 1 T2.8/T2.2) ▸ ร่าง/ได้รับเงินแล้ว/ออกแทน — บรรทัดออกแทนพิมพ์แยกเสมอ แล้วตัดออกจากหมายเหตุ (ไม่พิมพ์ซ้ำ) ◂
-  const docNotes = await loadPrintNotes(doc);
+  const docNotes = await loadPrintNotes(doc, po.language); // ACC T6.6 ▸ อังกฤษครบ ◂
   const notes = dedupeNotes(po.show.note ? stripReplacementNote(doc.note, docNotes.replacementNote) : null, po.show.note ? po.footerNote : null);
   const missing = isTaxInvoice
     ? taxInvoiceMissing({
@@ -133,21 +151,23 @@ export async function loadPrintView(tenantId: string, systemId: string, docId: s
   if (isTaxInvoice) po.show = { ...po.show, buyerAddress: true, buyerTaxId: true };
   const view: PrintView = {
     po,
-    docTitle: isGroup && doc.docType === "COMBINED_PAYMENT" ? "ใบสำคัญจ่าย (ใบรวมจ่าย)" : labelOf(doc.docType),
+    docTitle: en ? (DOC_TITLE_EN[doc.docType] ?? labelOf(doc.docType)) : isGroup && doc.docType === "COMBINED_PAYMENT" ? "ใบสำคัญจ่าย (ใบรวมจ่าย)" : labelOf(doc.docType),
     docTypeTaxInvoice: isTaxInvoice,
     isGroup,
     groupLabels: en
       ? { item: L.groupItem, outstanding: L.groupOutstanding, count: L.groupCount, grandTotal: L.groupGrandTotal, unit: "" }
       : { item: "เอกสาร", outstanding: "ยอดค้างชำระ", count: "จำนวนเอกสารในรายการ", grandTotal: "รวมยอดที่ต้องชำระ", unit: "ใบ" },
     docNo: doc.docNo,
-    issueDateText: formatThaiDateLong(doc.issueDate),
+    issueDateText: fmtDate(doc.issueDate),
     dueDateText: po.show.dueDate && doc.dueDate && !isAdjust ? dueText : null,
-    validUntilText: po.show.dueDate && doc.validUntil ? formatThaiDateLong(doc.validUntil) : null,
-    reference: po.show.reference ? (doc.reference ?? null) : null,
+    validUntilText: po.show.dueDate && doc.validUntil ? fmtDate(doc.validUntil) : null,
+    // ACC T6.11 ▸ ใบรับสินค้าอ้างเลขที่ใบสั่งซื้อ ◂
+    reference: (doc.docType as string) === "GOODS_RECEIPT" && doc.sourceDocId ? ((await tenantDb({ tenantId, systemId }).accountDocument.findFirst({ where: { id: doc.sourceDocId }, select: { docNo: true } }))?.docNo ?? null) : po.show.reference ? (doc.reference ?? null) : null,
     seller,
     // ACCOUNT-FIX A6 — ชื่ออังกฤษ · อีเมล · เว็บไซต์ จากข้อมูลกิจการ (ค่าปัจจุบัน แบบเดียวกับโลโก้/ตราประทับ) ขึ้นหัวเอกสาร
-    sellerExtra: { nameEn: s.orgNameEn?.trim() || null, email: s.email?.trim() || null, website: s.website?.trim() || null },
-    sellerFrozenAt: frozen ? formatThaiDateLong(new Date(frozen.frozenAt)) : null,
+    // ACC T6.6 ▸ ชื่ออังกฤษของใบที่ออกแล้ว = ที่ตรึงไว้ (ใบตรึงก่อน T6.6 = ไม่มี) ◂
+    sellerExtra: { nameEn: frozen ? (frozen.en?.name ?? null) : s.orgNameEn?.trim() || null, email: s.email?.trim() || null, website: s.website?.trim() || null },
+    sellerFrozenAt: frozen ? fmtDate(new Date(frozen.frozenAt)) : null,
     buyer,
     lines: doc.lines.map((l) => ({
       id: l.id,
@@ -159,6 +179,8 @@ export async function loadPrintView(tenantId: string, systemId: string, docId: s
       amount: baht(l.amount),
       // ACC T2.1 ▸ ส่วนลดรายบรรทัด (B12 — ส่วนลดแสดงชัด · VAT คิดหลังส่วนลด) · ไม่มีส่วนลดสักบรรทัด = ไม่มีคอลัมน์ ◂
       discount: l.discount > 0 ? baht(l.discount) : null,
+      // ACC T6 Job 0 ข้อ 5 ▸ ราคาต่อหน่วยสกุลต่างประเทศ (อ้างอิงเท่านั้น — ยอดตามกฎหมายเป็นบาท) ◂
+      fcUnitPrice: doc.currency && po.fxRef && l.fcUnitPrice !== null && l.fcUnitPrice !== undefined ? fcText(l.fcUnitPrice, doc.currency) : null,
       imageUrl: l.product?.imageUrl ?? null,
       sku: l.product?.sku ?? "",
     })),
@@ -177,9 +199,22 @@ export async function loadPrintView(tenantId: string, systemId: string, docId: s
     // T2.10 ▸ ข้อความ ม.86/4 ในข้อความท้ายใบของร้าน ⇒ ให้ค่าตั้ง print.section864 ตัดสิน (ไม่พิมพ์บนใบที่ไม่ครบโดยอ้อม)
     legalText: stripSection864(po.legalText) || null,
     sectionText: isTaxInvoice && doc.status !== "DRAFT" ? section864Text(s.doc.print.section864, missing, po.language) : null,
-    stampUrl: s.stampUrl,
-    signatureUrl: s.signatureUrl,
-    adjust: isAdjust ? await adjustBlockOf(doc) : null,
+    // ACC T6.6 ▸ ใบที่ออกแล้วใช้ตรา/ลายเซ็น/ผู้ลงนามที่ตรึงตอนออก (T-SIGN-01) · ร่าง/ใบตรึงก่อน T6.6 = ค่าตั้งปัจจุบัน ◂
+    stampUrl: frozen?.images ? frozen.images.stampUrl : s.stampUrl,
+    signatureUrl: frozen?.images ? frozen.images.signatureUrl : s.signatureUrl,
+    signer: ((n, t) => (n || t ? { name: n, title: t } : null))(frozen?.images ? frozen.images.signerName : s.doc.print.signerName, frozen?.images ? frozen.images.signerTitle : s.doc.print.signerTitle),
+    amountInWords: isGroup ? null : amountInWords(doc.grandTotal, po.language),
+    fx: doc.currency
+      ? {
+          currency: doc.currency,
+          rateText: PRINT_EXTRA[po.language].fxRate(doc.currency, String(doc.fxRate ?? "")),
+          rateDate: doc.fxRateDate ? fmtDate(doc.fxRateDate) : null,
+          source: doc.fxRateSource ? `${(en ? FX_RATE_SOURCE_LABEL_EN : FX_RATE_SOURCE_LABEL_TH)[doc.fxRateSource as FxRateSource] ?? doc.fxRateSource}${doc.fxRateBank ? ` (${doc.fxRateBank})` : ""}` : null,
+          foreignTotal: doc.fcGrandTotal !== null && doc.fcGrandTotal !== undefined ? fcText(doc.fcGrandTotal, doc.currency) : null,
+        }
+      : null,
+    printWarnings: en && frozen && !frozen.en ? [legalWarning("PRINT_EN_NOT_FROZEN")] : [],
+    adjust: isAdjust ? await adjustBlockOf(doc, po.language) : null,
     docNotes,
     money: baht,
   };

@@ -2530,6 +2530,14 @@ export async function updateDocument(
         settings.vatRateBp,
       );
     });
+    // ACC T6.5 ▸ ร่างสกุลต่างประเทศ: บรรทัด/ส่วนลดที่เพิ่งบันทึกเป็นสกุลเอกสาร ⇒ คิดบาทใหม่ทันที (ทุกทาง: ฟอร์ม · REST · เลขา) ◂
+    {
+      const cur = await prisma.accountDocument.findFirst({ where: { id, tenantId, systemId }, select: { currency: true } });
+      if (cur?.currency) {
+        const r = await (await import("./fx")).applyDocFx({ tenantId, systemId }, id, "keep", prisma, { freshDiscount: input.discountAmount !== undefined });
+        if (!r.ok) return { ok: false, reason: r.reason };
+      }
+    }
     return { ok: true };
   } catch (e) {
     return { ok: false, reason: safeReason(e, "แก้ไขไม่สำเร็จ") };
@@ -2591,7 +2599,11 @@ export async function issueDocumentInTx(
       const tiBuyer = taxInvoiceBuyerOf(doc.contactSnapshot, doc.contact);
       const tiWarnings = together ? issueLegalWarnings({ docType: "TAX_INVOICE", vatAmount: together.vat, buyer: tiBuyer }, settings).filter((w) => w.code !== "TAX_INVOICE_NOT_VAT_REGISTERED") : [];
       if (together && unacknowledged(tiWarnings, opts.ack?.codes).length > 0) together = null;
-      await legalGateInTx(tx, tenantId, issueLegalWarnings(doc.docType === "TAX_INVOICE" ? { ...doc, buyer: tiBuyer } : doc, settings).concat(together ? tiWarnings : []), opts.ack, { op: "account.doc.issue", targetType: "AccountDocument", targetId: id });
+      // ACC T6.7 ▸ สายอนุมัติหลายขั้นของร้าน (ค่าตั้ง · ปิด = ไม่มีผล) — กติกาภายใน ไม่ใช่ด่านกฎหมาย ◂
+      await (await import("./approval-chain")).assertApprovalCompleteInTx(tx, { tenantId, systemId }, doc);
+      // ACC T6.5 ▸ เอกสารขายสกุลต่างประเทศ: แหล่งอัตรา/วันที่ของอัตรา (ป.132/2548 ข้อ 5) ◂
+      const fxW = await (await import("./fx")).fxIssueWarnings({ tenantId, systemId }, doc);
+      await legalGateInTx(tx, tenantId, issueLegalWarnings(doc.docType === "TAX_INVOICE" ? { ...doc, buyer: tiBuyer } : doc, settings).concat(together ? tiWarnings : []).concat(fxW), opts.ack, { op: "account.doc.issue", targetType: "AccountDocument", targetId: id });
       // ACC T1.9 ▸ สมุดจด VAT ออกเอกสารขายไม่มี VAT = คำเตือน+ยืนยัน (จอ/REST/AI) · งานเบื้องหลังไม่บล็อก (ขึ้นรายงานรายได้ไม่มี VAT) ◂
       await ambientLegalGateInTx(tx, { tenantId, systemId }, saleWithoutVatWarnings(doc, settings), { op: "account.doc.issue", targetType: "AccountDocument", targetId: id });
       // SVC D.3 ▸ (T7) ใบกำกับจากใบแจ้งหนี้หอ (source DORM) ที่มาจากรอบบิล/มีรายการยกเว้น-ไม่มี VAT ⇒ ปฏิเสธ
@@ -2961,6 +2973,7 @@ export async function convertDocument(
           amount: source.grandTotal,
         },
       });
+      await (await import("./doc-carry")).carryDocExtrasInTx(tx, source.id, newDoc.id); // ACC T6.5–T6.7 ▸ สกุลเงิน · มิติ · ภาษาใบพิมพ์ ◂
       return newDoc;
     });
     return { ok: true, newId: created.id };
@@ -3065,6 +3078,8 @@ export async function lockDocumentRow(
 
 // บันทึกรับชำระเงิน → ปรับสถานะ PARTIAL/PAID + โพสต์บัญชี + (บริการ) ออกใบกำกับต่องวด
 export type RecordPaymentInput = {
+  /** ACC T6.5 ▸ รับ/จ่ายสกุลต่างประเทศ (คิดโดย fx.fxPaymentPlan · `amount` = ยอดหนี้ที่ตัดเป็นบาท) ◂ */
+  fx?: { fcAmount: number; fxRate: string; fxRateDate: Date; gainLoss: number } | null;
   paidAt?: Date;
   channel?: AccountPayChannel;
   financeAccountId?: string | null;
@@ -3306,6 +3321,7 @@ export async function recordPaymentInTx(
           whtRateBp: input.whtRateBp ?? null,
           ...(wht > 0 ? whtPaymentColumns(input.whtIncomeType ?? null, input.wht, await whtBaseForInTx(tx, systemId, doc, tieOff, input.wht)) : {}),
           feeAmount: Math.max(0, input.feeAmount ?? 0),
+          ...(input.fx ? { fcAmount: input.fx.fcAmount, fxRate: input.fx.fxRate, fxRateDate: input.fx.fxRateDate, fxGainLoss: input.fx.gainLoss } : {}), // ACC T6.5 ◂
           note: input.note ?? null,
           createdById: input.createdById ?? null,
           idempotencyKey: input.idempotencyKey ?? null,
@@ -5340,6 +5356,7 @@ export function publicTaxRequestBelowMin(grandTotalSatang: number, minAmountSata
 export async function getPublicTaxContext(token: string): Promise<{
   systemId: string;
   tenantId: string;
+  docId: string;
   orgName: string;
   docType: AccountDocType;
   docNo: string | null;
@@ -5400,6 +5417,7 @@ export async function getPublicTaxContext(token: string): Promise<{
   return {
     systemId: doc.systemId,
     tenantId: doc.tenantId,
+    docId: doc.id, // ACC T6.1 (เลน 2) ▸ หน้า /r/<token> บันทึก "เปิดลิงก์แล้ว" ของการส่ง ◂
     orgName: orgDisplayName(settings),
     docType: doc.docType,
     docNo: doc.docNo,
@@ -8204,12 +8222,24 @@ const PP30_LEAD_DAYS = 5;
  * ไม่ส่ง `opts` = กวาดทุกระบบบัญชี (cron) · ส่ง = ระบบเดียว (ชุดทดสอบ)
  * รันซ้ำในวันเดียวกันไม่เพิ่มแจ้งเตือน (ดู notifyUsersOncePerDay)
  */
+/** ACC T6.1 (เลน 2) ▸ ผลเตือนชำระลูกค้าอัตโนมัติของรอบล่าสุดในโพรเซสนี้ (สรุปเดิมของ runAccountReminders ไม่เปลี่ยนรูป) ◂ */
+export const LAST_AUTO_REMINDERS = { books: 0, sent: 0, failed: 0, skippedQuiet: 0, skippedNoChannel: 0 };
+async function reminderOrigin(): Promise<string> {
+  try {
+    const { env } = await import("@/lib/env");
+    return (env.APP_URL || "https://shark.in.th").replace(/\/$/, "");
+  } catch {
+    return "https://shark.in.th";
+  }
+}
+
 export async function runAccountReminders(
   now: Date = new Date(),
   opts?: { tenantId: string; systemId: string },
   sweepOpts: { pageSize?: number } = {},
 ): Promise<ReminderSummary> {
   const summary = EMPTY_REMINDER_SUMMARY();
+  Object.assign(LAST_AUTO_REMINDERS, { books: 0, sent: 0, failed: 0, skippedQuiet: 0, skippedNoChannel: 0 }); // ACC T6.1 ◂
   // ACC step-1 (19 พ.ย.) ▸ เดิม `take: 200` ไม่มี orderBy → สมุดเล่มที่ 201+ ไม่เคยได้รับการเตือน · ตอนนี้แบ่งหน้า cursor ครบทุกเล่ม ◂
   const pages: AsyncIterable<{ id: string; tenantId: string }[]> | { id: string; tenantId: string }[][] = opts
     ? [[{ id: opts.systemId, tenantId: opts.tenantId }]]
@@ -8223,6 +8253,13 @@ export async function runAccountReminders(
     summary.systems += 1;
     const { id: systemId, tenantId } = sys;
     try {
+    // ACC T6.1 (เลน 2) ▸ เตือนชำระลูกค้าอัตโนมัติ (ค่าตั้งของร้าน · ค่าเริ่มปิด) — ไม่ขึ้นกับว่ามีพนักงานรับแจ้งเตือนไหม ◂
+    try {
+      const { runAutoRemindersForBook } = await import("./doc-send");
+      await runAutoRemindersForBook({ tenantId, systemId }, now, await reminderOrigin(), LAST_AUTO_REMINDERS);
+    } catch (e) {
+      console.warn("[account] เตือนชำระอัตโนมัติล้มเหลว", systemId, e instanceof Error ? e.message : String(e));
+    }
     const to = await selectAccountNotifyRecipients(tenantId, "account.payment.record");
     if (to.length === 0) continue;
 
@@ -8449,8 +8486,13 @@ export async function sendPaymentReminder(
   //    **ตอนโหลดโมดูล** ⇒ ถ้า import ที่หัวไฟล์ ทุกคนที่ import service.ts (รวมทะเบียน tool ของ AI ที่
   //    fitness F10 เรียก) จะพังทันทีในเชลล์ที่ไม่มี DATABASE_URL/SESSION_SECRET เช่น pre-commit hook และ CI
   //    (เจอจริงตอน WO 1.9 — fitness F10.1 แดงเพราะเหตุนี้) · โหลดตอนจะส่งจริงเท่านั้น
-  const { sendEmail } = await import("@/lib/core/email");
-  await sendEmail(email as string, subject, text);
+  // ACC T6.1 (เลน 2) ▸ ผ่านช่องทางเดียวกับการส่งเอกสาร (นอก production = จับไว้ ไม่ยิงจริง · production ไม่มีช่องทาง = แจ้งเหตุผล) + บันทึกการส่ง ◂
+  const { docMailTransport } = await import("./doc-send-transport");
+  const mailT = docMailTransport();
+  const sendRow = await prisma.accountDocSend.create({ data: { tenantId, systemId, documentId: doc.id, channel: "EMAIL", purpose: "REMINDER", recipient: email as string, subject, body: text, link, status: "QUEUED", transport: mailT.name, createdById: opts.actorId ?? null } });
+  const sent = await mailT.send({ to: email as string, subject, text });
+  await prisma.accountDocSend.update({ where: { id: sendRow.id }, data: sent.ok ? { status: "SENT", providerId: sent.providerId, sentAt: new Date() } : { status: "FAILED", error: sent.error.slice(0, 500) } });
+  if (!sent.ok) return { ok: false, reason: sent.error };
   await writeAudit({
     tenantId,
     actorId: opts.actorId ?? null,

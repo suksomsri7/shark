@@ -156,6 +156,16 @@ const paymentRowInput = z
     feeSatang: z.number().int().min(0).optional().describe("Bank or gateway fee in satang, booked as an expense. Default 0."),
     note: z.string().max(MAX_NOTE).nullish().describe(`Short note kept on the payment row, at most ${MAX_NOTE} characters.`),
     cheque: chequeInput.nullish(),
+    // ACC T6.5 (เลน 2) ◂
+    fx: z
+      .object({
+        fcAmount: z.number().int().positive().describe("Amount received or paid in the document's currency, in minor units x100 (USD 1,234.56 = 123456)."),
+        rate: z.string().regex(/^\d{1,9}(\.\d{1,6})?$/).describe("Baht per 1 unit of the document's currency on the payment day (up to 6 decimals)."),
+        rateDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Date of the rate (YYYY-MM-DD). Default: paidAt."),
+      })
+      .strict()
+      .nullish()
+      .describe("Only for documents in a foreign currency: the system replaces amountSatang with the baht amount of the debt settled (at the document's rate) and books the realised exchange gain or loss. amountSatang must still be a positive number (it is ignored)."),
   })
   .strict()
   .superRefine((v, ctx) => {
@@ -184,6 +194,7 @@ function toDraft(r: PaymentRowPayload): PaymentDraft {
     cheque: r.cheque
       ? { chequeNo: r.cheque.chequeNo, bankName: r.cheque.bankName, chequeDate: r.cheque.chequeDate }
       : null,
+    fx: r.fx ? { fcAmount: r.fx.fcAmount, rate: r.fx.rate, rateDate: r.fx.rateDate ?? null } : null, // ACC T6.5 ◂
   };
 }
 

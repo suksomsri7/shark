@@ -16,6 +16,7 @@ const NUM_TH: Record<string, string> = {
   channels: "ช่องทาง", confirmed: "ยืนยันแล้ว", notImported: "ยังไม่นำเข้า", pendingLines: "รายการค้างจับคู่", high: "ข้อสำคัญมาก", checks: "ข้อที่ตรวจ",
   postable: "รายการที่ยังไม่ลง", posted: "ลงแล้ว", dueMonths: "งวดค้าง", due: "ถึงกำหนด", unposted: "บิลค้าง", unapprovedJv: "JV รออนุมัติ",
   suspenseOpen: "บัญชีพักค้าง", flagged: "ติดธง", payments: "การจ่ายที่หัก", missingCerts: "50 ทวิ ที่ขาด",
+  openItems: "ใบค้างสกุลต่างประเทศ", accountantSigned: "นักบัญชีลงนาม", ownerSigned: "เจ้าของลงนาม", // ACC merge ◂
 };
 const MONEY_KEYS = new Set(["amountSatang", "outputVatSatang", "inputVatSatang", "carryForwardSatang", "netPayableSatang", "whtSatang"]);
 const MONEY_TH: Record<string, string> = { amountSatang: "ยอด", outputVatSatang: "ภาษีขาย", inputVatSatang: "ภาษีซื้อ", carryForwardSatang: "เครดิตยกมา", netPayableSatang: "สุทธิ", whtSatang: "ภาษีที่หัก" };
@@ -41,6 +42,10 @@ export default async function MonthClosePage({ params, searchParams }: { params:
           <Link href={`${base}/periods?p=${period}`} className="text-xs text-[color:var(--color-muted)]">
             ← งวดบัญชี
           </Link>
+          {" · "}
+          <Link href={`${base}/accountant?p=${period}`} className="text-xs text-[color:var(--color-muted)] underline" data-testid="month-close-accountant-link">
+            พื้นที่นักบัญชี (ลงนามปิดงวด · ชุดปิดบัญชี)
+          </Link>
           <h1 className="text-xl font-semibold">ปิดเดือน {period}</h1>
           <p className="text-sm text-[color:var(--color-muted)]">
             {mc.periodStatus === "CLOSED" ? "งวดนี้ปิดแล้ว" : "งวดยังเปิด"} · เรียบร้อย {mc.summary.done} · ต้องทำ {mc.summary.needsAction} · ติดขั้นอื่น {mc.summary.blocked} · ไม่เกี่ยว {mc.summary.notApplicable}
@@ -64,12 +69,12 @@ export default async function MonthClosePage({ params, searchParams }: { params:
       </p>
 
       <ol className="flex flex-col gap-2" data-testid="month-close-steps">
-        {mc.steps.map((s) => (
+        {mc.steps.map((s, i) => (
           <li key={s.key} className="card flex flex-col gap-1" data-testid="month-close-step" data-step={s.key} data-state={s.state} style={{ borderLeft: `4px solid ${STATE_STYLE[s.state]}` }}>
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0 flex-1">
                 <div className="font-medium">
-                  {s.order}. {s.titleTh}
+                  {i + 1}. {s.titleTh}
                 </div>
                 <div className="text-sm text-[color:var(--color-muted)]">{s.whyTh}</div>
                 {Object.keys(s.numbers).length > 0 && (

@@ -345,7 +345,9 @@ export const AUDIT_CHECKS: AuditCheck[] = [
     async run(ctx, o) {
       const l = await db(ctx).accountLedger.findFirst({ where: { code: "9999" }, select: { id: true } });
       if (!l) return [];
-      const agg = await db(ctx).accountJournalLine.aggregate({ where: { accountId: l.id, entry: { status: "POSTED", date: { lte: o.asOf } } }, _sum: { debit: true, credit: true } });
+      // ACC merge (ข้อ 7) ▸ "ถึงวันนี้" = ถึงสิ้นวันไทยของ asOf (วันที่รายการเก็บเป็นเวลาในวันไทย — เทียบกับ "ตอนนี้" ตรง ๆ ทำให้รายการวันนี้หายช่วงหลังเที่ยงคืน) ◂
+      const endOfDay = new Date(`${bkkYmd(o.asOf)}T23:59:59.999+07:00`);
+      const agg = await db(ctx).accountJournalLine.aggregate({ where: { accountId: l.id, entry: { status: "POSTED", date: { lte: endOfDay } } }, _sum: { debit: true, credit: true } });
       const net = (agg._sum.debit ?? 0) - (agg._sum.credit ?? 0);
       if (net === 0) return [];
       return [{ key: "9999", titleTh: `บัญชีพักคงเหลือ ${baht(Math.abs(net))} (ด้าน${net > 0 ? "เดบิต" : "เครดิต"})`, detailTh: "ย้ายยอดไปบัญชีที่ถูกต้องด้วย JV ก่อนปิดงวด", ref: { kind: "book", id: ctx.systemId, label: "บัญชี 9999" }, amountSatang: Math.abs(net), fix: null }];
@@ -554,7 +556,103 @@ export const AUDIT_CHECKS: AuditCheck[] = [
       }));
     },
   },
+  // ── ACC merge เลน 1 × เลน 2 (19 พ.ย.) ▸ เช็กที่อ่านข้อมูลของเลน 2 (T6.5 FX · T6.11 ใบรับสินค้า · T6.7 สายอนุมัติ · T6.9 ตลาดออนไลน์) — ตัวอ่าน/ตารางเดิม ไม่มีตัวเขียนใหม่ ◂
+  {
+    id: "FX_DOC_RATE_MISSING",
+    titleTh: "เอกสารสกุลเงินต่างประเทศไม่มีอัตราแลกเปลี่ยนหรือวันที่ของอัตรา",
+    severity: "HIGH",
+    looksAtTh: "เอกสารที่ออกแล้วซึ่งระบุสกุลเงินต่างประเทศ แต่ไม่มีอัตรา (บาทต่อหน่วย) หรือไม่มีวันที่ของอัตรา — ยอดบาทของใบนี้อ้างอิงไม่ได้",
+    legalCode: "FX_RATE_DATE_MISMATCH",
+    async run(ctx, o) {
+      const ds = await db(ctx).accountDocument.findMany({
+        where: { currency: { notIn: ["THB"] }, NOT: { currency: null }, status: LIVE, OR: [{ fxRate: null }, { fxRateDate: null }] },
+        orderBy: { issueDate: "desc" },
+        take: o.limit,
+        select: { id: true, docType: true, docNo: true, grandTotal: true, currency: true, fxRate: true, fxRateDate: true },
+      });
+      return ds.map((d) => ({
+        key: d.id,
+        titleTh: `${docLabel(d)} (${d.currency}) ไม่มี${d.fxRate == null ? "อัตราแลกเปลี่ยน" : "วันที่ของอัตรา"}`,
+        detailTh: "เอกสารสกุลต่างประเทศต้องบอกอัตราและวันที่ของอัตราที่ใช้แปลงเป็นบาท — ตรวจกับหลักฐานอัตรา (ธนาคาร/ธปท.) แล้วแก้ด้วยการยกเลิกและออกใหม่",
+        ref: { kind: "document" as const, id: d.id, docType: d.docType, label: docLabel(d) },
+        amountSatang: d.grandTotal,
+        fix: null,
+      }));
+    },
+  },
+  {
+    id: "GR_NO_VENDOR_INVOICE",
+    titleTh: "รับสินค้าแล้วแต่ยังไม่มีใบซื้อ/ใบกำกับภาษีของผู้ขาย",
+    severity: "MEDIUM",
+    looksAtTh: `ใบรับสินค้าที่ออกแล้วเกิน ${30} วัน แต่ยังไม่ได้ทำใบซื้อจากใบนั้น — สินค้าค้างในบัญชี "รับแล้วรอใบแจ้งหนี้" และภาษีซื้อยังไม่ได้ใช้`,
+    legalCode: "GR_INPUT_VAT_FROM_VENDOR_INVOICE",
+    fixTool: "account_goods_receipt_to_purchase",
+    async run(ctx, o) {
+      const cutoff = new Date(o.asOf.getTime() - GR_INVOICE_WAIT_DAYS * DAY);
+      const grs = await db(ctx).accountDocument.findMany({
+        where: { docType: "GOODS_RECEIPT" as never, status: "RECEIVED" as never, issueDate: { lt: cutoff } },
+        orderBy: { issueDate: "asc" },
+        take: Math.min(500, o.limit * 5),
+        select: { id: true, docType: true, docNo: true, issueDate: true, contact: { select: { name: true } } },
+      });
+      if (!grs.length) return [];
+      const billed = new Set((await db(ctx).accountDocument.findMany({ where: { sourceDocId: { in: grs.map((g) => g.id) }, status: { notIn: ["VOIDED", "CANCELLED"] } }, select: { sourceDocId: true } })).map((r) => r.sourceDocId));
+      return grs
+        .filter((g) => !billed.has(g.id))
+        .slice(0, o.limit)
+        .map((g) => ({
+          key: g.id,
+          titleTh: `${docLabel(g)} รับเมื่อ ${bkkYmd(g.issueDate)} ยังไม่มีใบซื้อ (${Math.floor((o.asOf.getTime() - g.issueDate.getTime()) / DAY)} วัน)`,
+          detailTh: `ผู้ขาย ${g.contact?.name ?? "-"} — ขอใบแจ้งหนี้/ใบกำกับภาษีจากผู้ขาย แล้วทำใบซื้อจากใบรับสินค้านี้ (เกณฑ์ ${GR_INVOICE_WAIT_DAYS} วัน)`,
+          ref: { kind: "document" as const, id: g.id, docType: g.docType, label: docLabel(g) },
+          amountSatang: null,
+          fix: { tool: "account_goods_receipt_to_purchase", args: { goodsReceiptId: g.id }, labelTh: "ทำใบซื้อ (ร่าง) จากใบรับสินค้านี้" },
+        }));
+    },
+  },
+  {
+    id: "APPROVAL_CHAIN_INCOMPLETE",
+    titleTh: "เอกสารผ่านสายอนุมัติไปแล้วทั้งที่อนุมัติไม่ครบขั้น",
+    severity: "HIGH",
+    looksAtTh: "เอกสารที่เคยเข้าสายอนุมัติ (มีประวัติขอ/อนุมัติ) และออกเลข/อนุมัติแล้ว — ขั้นที่อนุมัติล่าสุดต้องครบจำนวนขั้นของกฎ (ระบบกันไว้ตอนออก · เช็กนี้ยืนยันว่าข้อมูลสอดคล้อง)",
+    async run(ctx, o) {
+      // ตัวตัดสินเดียวกับด่านตอนออก (approval-chain.chainState: กฎปัจจุบัน × ยอดของเอกสาร) — สายปิดอยู่/ไม่มีกฎ = ไม่ตรวจ
+      const { loadApprovalConfig, chainState } = await import("../approval-chain");
+      const cfg = await loadApprovalConfig(ctx);
+      if (!cfg.enabled || cfg.rules.length === 0) return [];
+      const ids = [...new Set((await db(ctx).accountDocApproval.findMany({ where: { document: { status: { notIn: ["DRAFT", "AWAITING_APPROVAL", "CANCELLED", "VOIDED"] } } }, select: { documentId: true }, distinct: ["documentId"], take: 1000 })).map((r) => r.documentId))];
+      if (!ids.length) return [];
+      const docs = await db(ctx).accountDocument.findMany({ where: { id: { in: ids } }, select: { id: true, docType: true, docNo: true, grandTotal: true } });
+      const out: Row[] = [];
+      for (const d of docs) {
+        const st = await chainState(ctx, d, undefined, cfg);
+        if (!st.required || st.complete) continue;
+        const got = st.steps.filter((x) => x.approvedAt).length;
+        out.push({ key: d.id, titleTh: `${docLabel(d)} อนุมัติ ${got}/${st.steps.length} ขั้น แต่ออกแล้ว`, detailTh: "ประวัติสายอนุมัติไม่ครบตามกฎของร้าน — ตรวจประวัติการแก้ไขว่าใครออกเอกสารนี้ · ระบบกันไว้ตอนออก จึงไม่ควรเกิด (แจ้งทีมงาน)", ref: { kind: "document", id: d.id, docType: d.docType, label: docLabel(d) }, amountSatang: d.grandTotal, fix: null });
+        if (out.length >= o.limit) break;
+      }
+      return out;
+    },
+  },
+  {
+    id: "MARKETPLACE_FEE_INVOICE_PENDING",
+    titleTh: "ลงบัญชีไฟล์ตลาดออนไลน์แล้ว แต่ใบกำกับภาษีค่าธรรมเนียมยังรอ",
+    severity: "MEDIUM",
+    looksAtTh: "การนำเข้าไฟล์ของแพลตฟอร์มที่ลงบัญชีแล้ว โดยสถานะใบกำกับภาษีค่าธรรมเนียมยังเป็น \"รอ\" — ภาษีซื้อของค่าธรรมเนียมยังไม่ได้ใช้",
+    legalCode: "MKT_FEE_INPUT_VAT_NEEDS_INVOICE",
+    async run(ctx, o) {
+      const ims = await db(ctx).accountMarketplaceImport.findMany({ where: { status: "POSTED", feeTaxInvoice: "PENDING" }, orderBy: { postedAt: "asc" }, take: o.limit, select: { id: true, platform: true, fileName: true, postDate: true, totals: true } });
+      return ims.map((m) => {
+        const fee = Number((m.totals as Record<string, unknown> | null)?.fees ?? 0) || null;
+        const label = `${m.platform} ${m.fileName}`;
+        return { key: m.id, titleTh: `${label} ลงบัญชีแล้ว ใบกำกับค่าธรรมเนียมยังรอ`, detailTh: `ลงบัญชีเมื่อ ${m.postDate ? bkkYmd(m.postDate) : "-"} — ขอใบกำกับภาษีค่าธรรมเนียมจากแพลตฟอร์ม แล้วบันทึกเป็นใบกำกับภาษีซื้อ (หรือยกเลิกแล้วนำเข้าใหม่พร้อมสถานะ "ได้รับแล้ว")`, ref: { kind: "marketplaceImport" as const, id: m.id, label }, amountSatang: fee, fix: null };
+      });
+    },
+  },
 ];
+
+/** ACC merge ▸ เกณฑ์ "รับสินค้าแล้วยังไม่มีใบซื้อ" (วัน) — ค่าคงที่ของระบบ (ยังไม่เปิดเป็นค่าตั้งร้าน: ไม่มีจอ = ห้ามมีค่าตั้ง AB-inventory) ◂ */
+export const GR_INVOICE_WAIT_DAYS = 30;
 
 export function auditCheckById(id: string): AuditCheck | undefined {
   return AUDIT_CHECKS.find((c) => c.id === id);

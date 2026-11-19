@@ -8,6 +8,8 @@ import type { PrintLabels, PrintOptions } from "@/lib/modules/account/print-opti
 import { SET_WORDING, type PrintKind } from "@/lib/modules/account/print-shared";
 import type { VatSummaryRow } from "@/lib/modules/account/totals";
 import type { PrintNotes } from "@/lib/modules/account/print-notes";
+import { PRINT_EXTRA } from "@/lib/modules/account/print-i18n"; // ACC T6.6 ◂
+import type { LegalWarning } from "@/lib/core/settings/legal/warnings";
 
 export type PrintMark =
   | { state: "DRAFT" }
@@ -50,7 +52,7 @@ export type PrintView = {
   /** ACC T2.9 — ผู้ขายตรึงไว้ ณ วันออก (วันที่ตรึง) · null = อ่านจากค่าตั้งปัจจุบัน (ร่าง/ใบเก่าที่ยังไม่ตรึง) */
   sellerFrozenAt?: string | null;
   buyer: { name: string; address: string; taxId: string; branch: string };
-  lines: { id: string; description: string; qty: string; unitName: string; unitPrice: string; vatCell: string | null; amount: string; /** ACC T2.1 ส่วนลดของบรรทัด · null = ไม่มี */ discount?: string | null; imageUrl: string | null; sku: string }[];
+  lines: { id: string; description: string; qty: string; unitName: string; unitPrice: string; vatCell: string | null; amount: string; /** ACC T2.1 ส่วนลดของบรรทัด · null = ไม่มี */ discount?: string | null; /** ACC T6 Job 0 ข้อ 5 ▸ ราคาต่อหน่วยสกุลต่างประเทศ (อ้างอิง) · null = ไม่พิมพ์ */ fcUnitPrice?: string | null; imageUrl: string | null; sku: string }[];
   totals: { subTotal: string; discount: string | null; deposit: string | null; vatRows: (VatSummaryRow & { text: string })[]; grandTotal: string; grandLabel: string };
   note: string | null;
   footerNote: string | null;
@@ -64,6 +66,12 @@ export type PrintView = {
   /** เลน 1 (T2.8/T2.2): ป้ายร่างของเอกสารที่ไม่ใช่ใบกำกับ · ได้รับเงินแล้ว (ใบเสร็จ) · ออกแทน/ถูกแทน (ใบกำกับ) */
   docNotes?: PrintNotes;
   money: (satang: number) => string;
+  /** ACC T6.6 ▸ ชื่อ/ตำแหน่งผู้ลงนาม · จำนวนเงินเป็นตัวอักษร · คำเตือนของใบพิมพ์ (แสดงบนจอเท่านั้น) ◂ */
+  signer?: { name: string; title: string } | null;
+  amountInWords?: string | null;
+  printWarnings?: LegalWarning[];
+  /** ACC T6.5 ▸ สกุลเงินต่างประเทศ — มูลค่าหลักบนใบเป็นบาทเสมอ ◂ */
+  fx?: { currency: string; rateText: string; rateDate: string | null; source: string | null; foreignTotal: string | null } | null;
 };
 
 function Row({ label, value, testId }: { label: string; value: string; testId?: string }) {
@@ -104,8 +112,20 @@ function Page({ v, mark, L }: { v: PrintView; mark: PrintMark; L: PrintLabels })
   const po = v.po;
   const lang = po.language;
   const W = SET_WORDING[lang];
+  const X = PRINT_EXTRA[lang]; // ACC T6.6 ◂
   return (
     <div className={`relative mx-auto ${po.style.page} print-doc-page`} data-testid="print-page" data-template={po.template} data-lang={lang} data-print-state={mark.state} data-print-kind={mark.state === "PRINT" ? mark.kind : ""}>
+      {po.template === "CLASSIC" && (
+        // ACC T6.6 ▸ แม่แบบคลาสสิก: เส้นทุกช่องของตาราง (ไม่แตะแม่แบบอื่น) ◂
+        <style>{`[data-template="CLASSIC"] table[data-testid^="print-"] th, [data-template="CLASSIC"] table[data-testid^="print-"] td { border: 1px solid #000; padding: 3px 5px; }`}</style>
+      )}
+      {(v.printWarnings?.length ?? 0) > 0 && (
+        <div className="relative mb-2 rounded border border-amber-400 bg-amber-50 p-2 text-xs text-amber-900 print:hidden" data-testid="print-warnings">
+          {v.printWarnings!.map((w) => (
+            <div key={w.code}>{w.messageTh}</div>
+          ))}
+        </div>
+      )}
       {mark.state === "DRAFT" && (
         <div aria-hidden className="pointer-events-none absolute inset-0 flex items-center justify-center" data-testid="print-draft-watermark">
           <span className="-rotate-30 select-none text-[120px] font-bold text-neutral-200">{W.draft}</span>
@@ -206,40 +226,45 @@ function Page({ v, mark, L }: { v: PrintView; mark: PrintMark; L: PrintLabels })
 
       {v.adjust && (
         <div className="relative mt-3 rounded border border-neutral-300 p-3 text-xs" data-testid="print-adjust">
-          <div className="font-medium">อ้างอิงเอกสารเดิม (ตาม{v.adjust.sectionText})</div>
+          <div className="font-medium">{X.adjustRef(v.adjust.sectionText)}</div>
           <div className="mt-1 flex flex-wrap gap-x-6 text-neutral-700">
             {v.adjust.origKindLabel ? (
               <span data-testid="print-adjust-orig">
-                เลขที่{v.adjust.origKindLabel}เดิม: {v.adjust.origDocNo ?? "—"}
+                {X.adjustOrigNo(v.adjust.origKindLabel)}
+                {v.adjust.origDocNo ?? "—"}
               </span>
             ) : (
-              <span data-testid="print-adjust-orig">ไม่ได้อ้างอิงเอกสารเดิมในระบบ{v.reference ? ` (อ้างอิง ${v.reference})` : ""}</span>
+              <span data-testid="print-adjust-orig">{X.adjustNoOrig(v.reference)}</span>
             )}
-            {v.adjust.origDate && <span>ลงวันที่: {v.adjust.origDate}</span>}
+            {v.adjust.origDate && (
+              <span>
+                {X.adjustOrigDate}: {v.adjust.origDate}
+              </span>
+            )}
           </div>
-          <div className="mt-1 text-neutral-700">เหตุผลการออก: {v.adjust.reasonText || "—"}</div>
+          <div className="mt-1 text-neutral-700">
+            {X.adjustReason}: {v.adjust.reasonText || "—"}
+          </div>
           <table className="mt-2 w-full text-xs" data-testid="print-adjust-values">
             <tbody>
               {v.adjust.originalValue !== null && (
                 <tr>
-                  <td className="py-0.5">
-                    มูลค่าสินค้า/บริการตามเอกสารเดิม{v.adjust.priorNotes > 0 ? ` (รวมการปรับปรุงก่อนหน้า ${v.adjust.priorNotes} ฉบับ)` : ""}
-                  </td>
+                  <td className="py-0.5">{X.adjustOrigValue(v.adjust.priorNotes)}</td>
                   <td className="py-0.5 text-right">฿{v.money(v.adjust.originalValue)}</td>
                 </tr>
               )}
               {v.adjust.correctValue !== null && (
                 <tr>
-                  <td className="py-0.5">มูลค่าที่ถูกต้อง</td>
+                  <td className="py-0.5">{X.adjustCorrect}</td>
                   <td className="py-0.5 text-right">฿{v.money(v.adjust.correctValue)}</td>
                 </tr>
               )}
               <tr>
-                <td className="py-0.5">ผลต่าง</td>
+                <td className="py-0.5">{X.adjustDiff}</td>
                 <td className="py-0.5 text-right">฿{v.money(v.adjust.difference)}</td>
               </tr>
               <tr>
-                <td className="py-0.5">{v.adjust.isCredit ? "ภาษีมูลค่าเพิ่มของผลต่าง (ภาษีที่ลดลง)" : "ภาษีมูลค่าเพิ่มของผลต่าง (ภาษีที่เพิ่มขึ้น)"}</td>
+                <td className="py-0.5">{X.adjustVat(v.adjust.isCredit)}</td>
                 <td className="py-0.5 text-right">฿{v.money(v.adjust.differenceVat)}</td>
               </tr>
             </tbody>
@@ -272,7 +297,12 @@ function Page({ v, mark, L }: { v: PrintView; mark: PrintMark; L: PrintLabels })
               {po.show.productSku && <th className="py-1 text-left">{L.sku}</th>}
               <th className="py-1 text-left">{L.item}</th>
               <th className="py-1 text-right">{L.qty}</th>
-              <th className="py-1 text-right">{L.unitPrice}</th>
+              {v.lines.some((l) => l.fcUnitPrice) && (
+                <th className="py-1 text-right text-neutral-600" data-testid="print-col-fc-unit">
+                  {po.language === "EN" ? `Unit price (${v.fx?.currency ?? ""}, reference)` : `ราคา/หน่วย ${v.fx?.currency ?? ""} (อ้างอิง)`}
+                </th>
+              )}
+              <th className="py-1 text-right">{L.unitPrice}{v.lines.some((l) => l.fcUnitPrice) ? (po.language === "EN" ? " (THB)" : " (บาท)") : ""}</th>
               {v.lines.some((l) => l.discount) && <th className="py-1 text-right" data-testid="print-col-discount">{L.lineDiscount}</th>}
               {v.lines.some((l) => l.vatCell !== null) && <th className="py-1 text-right">{L.vat}</th>}
               <th className="py-1 text-right">{L.amount}</th>
@@ -294,6 +324,7 @@ function Page({ v, mark, L }: { v: PrintView; mark: PrintMark; L: PrintLabels })
                 <td className="py-1 text-right">
                   {l.qty} {l.unitName}
                 </td>
+                {v.lines.some((x) => x.fcUnitPrice) && <td className="py-1 text-right text-neutral-600">{l.fcUnitPrice ?? "—"}</td>}
                 <td className="py-1 text-right">{l.unitPrice}</td>
                 {v.lines.some((x) => x.discount) && <td className="py-1 text-right">{l.discount ?? "—"}</td>}
                 {l.vatCell !== null && <td className="py-1 text-right">{l.vatCell}</td>}
@@ -323,9 +354,40 @@ function Page({ v, mark, L }: { v: PrintView; mark: PrintMark; L: PrintLabels })
         </div>
       </div>
 
+      {v.amountInWords && (
+        <div className="relative mt-2 text-right text-xs" data-testid="print-amount-words">
+          <span className="text-neutral-600">{X.amountInWords}: </span>
+          <span className="font-medium">({v.amountInWords})</span>
+        </div>
+      )}
+      {v.fx && (
+        <div className="relative mt-3 rounded border p-2 text-xs" data-testid="print-fx">
+          <div className="font-medium">
+            {X.fxTitle}: {v.fx.currency}
+          </div>
+          <div data-testid="print-fx-rate">{v.fx.rateText}</div>
+          {v.fx.rateDate && (
+            <div data-testid="print-fx-date">
+              {X.fxRateDate}: {v.fx.rateDate}
+            </div>
+          )}
+          {v.fx.source && (
+            <div data-testid="print-fx-source">
+              {X.fxSource}: {v.fx.source}
+            </div>
+          )}
+          {v.fx.foreignTotal && (
+            <div data-testid="print-fx-total">
+              {X.fxForeignTotal}: {v.fx.foreignTotal}
+            </div>
+          )}
+          <div className="text-neutral-600">{X.fxBahtNote}</div>
+        </div>
+      )}
+
       {v.docNotes?.received && (
         <div className="relative mt-3 rounded border p-2 text-xs" data-testid="print-received">
-          <div className="font-medium">ได้รับเงินตามรายการข้างต้นแล้ว</div>
+          <div className="font-medium">{X.received}</div>
           {v.docNotes.received.map((r, i) => (
             <div key={i} className="text-neutral-700">
               {r}
@@ -385,6 +447,11 @@ function Page({ v, mark, L }: { v: PrintView; mark: PrintMark; L: PrintLabels })
             )}
           </div>
           <div className="w-full border-t pt-1">{L.signature}</div>
+          {v.signer && (
+            <div className="text-[11px] text-neutral-700" data-testid="print-signer">
+              {[v.signer.name ? `(${v.signer.name})` : "", v.signer.title].filter(Boolean).join(" ")}
+            </div>
+          )}
         </div>
         <div className="flex flex-col items-center justify-end">
           <div className="h-16 w-full" />
