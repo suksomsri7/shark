@@ -401,7 +401,7 @@ export async function BankSettingsCard({ systemId, onSaveProfile, onSavePreset, 
             <legend className="text-sm font-semibold">{t("formats")}</legend>
             {(["KBANK_PCT", "KTB_IPAY"] as const).map((f) => (
               <label key={f} className={check}>
-                <input type="checkbox" name="formats" value={f} defaultChecked={!!p?.formatsEnabled.includes(f)} className="h-5 w-5" data-testid={`hr-bank-fmt-${f}`} />
+                <input type="checkbox" name="formats" value={f} defaultChecked={!!p?.formatsEnabled.includes(f)} className="h-5 w-5 shrink-0" data-testid={`hr-bank-fmt-${f}`} />{/* HR VIS-5d ▸ ไม่ถูกบีบเมื่อป้ายยาว ◂ */}
                 {f === "KBANK_PCT" ? t("fmtKbank") : t("fmtKtb")} <span className={warnChip}>{t("untested")}</span>
               </label>
             ))}

@@ -150,7 +150,7 @@ export function ApiKeysCard({ systemId }: { systemId: string }) {
           <legend>{t("bundleLabel")}</legend>
           {BUNDLES.map((b) => (
             <label key={b} className="flex min-h-[44px] items-center gap-2">
-              <input type="radio" name="bundle" value={b} checked={bundle === b} onChange={() => setBundle(b)} data-testid={`hr-apikeys-bundle-${b}`} />
+              <input type="radio" name="bundle" value={b} checked={bundle === b} onChange={() => setBundle(b)} className="h-5 w-5 shrink-0" data-testid={`hr-apikeys-bundle-${b}`} />{/* HR VIS-5d ▸ ปุ่มเลือก 20 px (เดิม 13) ◂ */}
               <span>
                 <b>{t(`bundle.${b}`)}</b> — {t(`bundleDesc.${b}`)}
               </span>

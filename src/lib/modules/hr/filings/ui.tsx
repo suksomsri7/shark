@@ -495,7 +495,7 @@ export async function FilingSettingsCard({ systemId, msg }: { systemId: string; 
           </select>
         </label>
         <label className={check}>
-          <input type="checkbox" name="lto" defaultChecked={!!p?.lto} disabled={!owner} data-testid="hr-filing-profile-lto" />
+          <input type="checkbox" name="lto" defaultChecked={!!p?.lto} disabled={!owner} className="h-5 w-5 shrink-0" data-testid="hr-filing-profile-lto" />{/* HR VIS-5d ▸ ช่องติ๊ก 20 px (เดิม 13) ◂ */}
           {t("lto")}
         </label>
         <p className={`${muted} sm:col-span-full`}>{tx.wageU}</p>{/* HR VIS-5d ◂ */}

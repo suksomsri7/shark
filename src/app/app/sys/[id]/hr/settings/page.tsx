@@ -477,7 +477,7 @@ export default async function HrSettingsPage({ params, searchParams }: { params:
               <span className="sr-only">{t("holidays.year")}</span>{/* HR VIS-5d ◂ */}
               <input name="year" type="number" min={2000} max={2999} defaultValue={year} className="input min-h-[44px] w-28" data-testid="hr-settings-holiday-year" />
             </label>
-            <button type="submit" className={ghost} data-testid="hr-settings-holiday-year-go">
+            <button type="submit" className={`${ghost} min-w-11`} data-testid="hr-settings-holiday-year-go">{/* HR VIS-5d ▸ กว้าง ≥ 44 px ◂ */}
               {t("holidays.year")}
             </button>
           </form>
