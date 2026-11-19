@@ -105,7 +105,7 @@ try {
     const { page, status, errs } = await open(FX.id, `/app/sys/${FS}/account/docs/INVOICE/${draft?.id}/edit`, w);
     await shot(page, `t2-editor-branch-${sfx}`);
     if (sfx === "m") {
-      await page.click("[data-testid=header-more]").catch(() => undefined); // มือถือ: ช่องสาขาอยู่ในแผ่น "เพิ่มเติม"
+      await page.$eval("[data-testid=header-more]", (e: Element) => (e as HTMLElement).click()).catch(() => undefined); // มือถือ: ช่องสาขาอยู่ในแผ่น "เพิ่มเติม"
       await sleep(800);
       await shot(page, "t2-editor-branch-more-sheet-m", false);
     }

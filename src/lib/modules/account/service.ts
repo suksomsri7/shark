@@ -1636,7 +1636,8 @@ export async function listDocumentsPaged(
     // ผู้เรียกที่ขอ slim ต้องไม่พึ่ง 2 ฟิลด์นี้ (โปรไฟล์ 360° รู้ผู้ติดต่ออยู่แล้ว)
     input.slim
       ? prisma.accountDocument
-          .findMany(listArgs)
+          // ACC 19 พ.ย. ▸ + จำนวนรายการตัดหนี้สูญ (relation _count ใน SQL เดียวกัน — ป้ายตัดหนี้สูญของโปรไฟล์ไม่เพิ่ม query) ◂
+          .findMany({ ...listArgs, include: { _count: { select: { payments: { where: { channel: "BAD_DEBT", voidedAt: null } } } } } })
           .then((rs) => rs.map((r) => ({ ...r, contact: null, payments: [] as { channel: AccountPayChannel; amount: number }[] })))
       : prisma.accountDocument.findMany({ ...listArgs, include: LIST_DOCUMENTS_INCLUDE }),
     prisma.accountDocument.count({ where }),

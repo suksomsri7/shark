@@ -65,10 +65,10 @@ try {
 
   const prof = await CP.contactProfile(S.ctx, S.cust.id, { base: "/x", asOf: clock.accountNow() });
   const lab = (id: string) => prof.recentDocs.find((r: Any) => r.id === id)?.statusLabel;
-  eq("L2.1", "โปรไฟล์ผู้ติดต่อ (เอกสารล่าสุด): A 'ตัดหนี้สูญ' · C 'ตัดหนี้สูญบางส่วน' · B 'ชำระแล้ว'", [lab(A), lab(C), lab(B)], ["ตัดหนี้สูญ", "ตัดหนี้สูญบางส่วน", acc.STATUS_LABEL.PAID]);
+  eq("L2.1", "โปรไฟล์ผู้ติดต่อ (เอกสารล่าสุด): A/C 'ตัดหนี้สูญ' (งบ query เต็ม — จำนวนแยกทั้งใบ/บางส่วนไม่ได้) · B 'ชำระแล้ว'", [lab(A), lab(C), lab(B)], ["ตัดหนี้สูญ", "ตัดหนี้สูญ", acc.STATUS_LABEL.PAID]);
   const profDocs = await CP.contactProfile(S.ctx, S.cust.id, { base: "/x", asOf: clock.accountNow(), tab: "docs" });
   const lab2 = (id: string) => profDocs.docsTab?.rows.find((r: Any) => r.id === id)?.statusLabel;
-  eq("L2.2", "โปรไฟล์ผู้ติดต่อ (แท็บเอกสาร): ป้ายเดียวกัน", [lab2(A), lab2(C), lab2(B)], ["ตัดหนี้สูญ", "ตัดหนี้สูญบางส่วน", acc.STATUS_LABEL.PAID]);
+  eq("L2.2", "โปรไฟล์ผู้ติดต่อ (แท็บเอกสาร): ป้ายเดียวกัน", [lab2(A), lab2(C), lab2(B)], ["ตัดหนี้สูญ", "ตัดหนี้สูญ", acc.STATUS_LABEL.PAID]);
   const recent = await DASH.recentDocuments(S.ctx, 10);
   const lab3 = (id: string) => recent.find((r: Any) => r.id === id)?.statusLabel;
   eq("L2.3", "หน้าหลัก (เอกสารล่าสุด): A/C 'ตัดหนี้สูญ' · B 'ชำระแล้ว'", [lab3(A), lab3(C), lab3(B)], ["ตัดหนี้สูญ", "ตัดหนี้สูญ", acc.STATUS_LABEL.PAID]);

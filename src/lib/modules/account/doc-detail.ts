@@ -170,9 +170,9 @@ type TimelineDoc = {
   payments: { paidAt: Date; voidedAt: Date | null }[];
 };
 
-/** ไทม์ไลน์ = ลำดับแท็บ "ทางเดินหลัก" ของ LIST_TABS (ตัด ทั้งหมด/พ้นกำหนด/ยกเลิก) + วันที่จริงเท่าที่รู้ได้ */
+/** ไทม์ไลน์ = ลำดับแท็บ "ทางเดินหลัก" ของ LIST_TABS (ตัด ทั้งหมด/พ้นกำหนด/ยกเลิก + แท็บซ่อนเมื่อว่าง เช่น ตัดหนี้สูญ — ไม่ใช่ทางเดินหลัก) + วันที่จริงเท่าที่รู้ได้ */
 export function timelineStepsFor(doc: TimelineDoc): TimelineStep[] {
-  const tabs = (LIST_TABS[doc.docType] ?? []).filter((t) => !["all", "overdue", "cancelled"].includes(t.key));
+  const tabs = (LIST_TABS[doc.docType] ?? []).filter((t) => !["all", "overdue", "cancelled"].includes(t.key) && !t.hideWhenZero);
   if (tabs.length === 0) return [];
   const activePayments = doc.payments.filter((p) => !p.voidedAt).sort((a, b) => a.paidAt.getTime() - b.paidAt.getTime());
 
