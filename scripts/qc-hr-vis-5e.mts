@@ -43,6 +43,23 @@ const CHECKS: Def[] = [
  D("C0-R8", "§9 EN-THAI", "MR", "[render] every en render (5 fields × filled/empty) has no Thai character · [control-in-check] th renders do"),
  D("C0-Z1", "-", "CG", "residue: no new/changed file under src/ prisma/ scripts/ during the run · no outbound request · C0 opens no DB connection"),
  // ═════════════ lane A — TODO (append here) ═════════════
+ // HR VIS-5e · A ▸ lane A (page frame · language · hub) · oracle writer lane A 20 Nov · files = brief §8 row A minus hr/payroll/page.tsx (lane B) · notes hr-VIS-5e-A-oracle.md ◂
+ D("A-S1", "§7.2 · C3 · lane rules", "MG", "[static] [control] lane-A diff: every hunk of a lane-A file adds a line \"HR VIS-5e · A … ◂\" · sys/[id]/page.tsx hunks only in the HR branch · module-tabs hunks only in the wrap branch · no \"HR VIS-5e · A\" claim in any other file (hr/payroll/page.tsx = lane B · settings pages = VIS-5d)"),
+ D("A-S2", "L1 L2 L4 L5 L9 · §9", "MR", "[static] no Thai literal in code of lane-A files (ui.tsx · hr pages exc. payroll/settings · hub-ui · overview-ui · InboxBatch · BulkLeaveApprovals · PinField · lifecycle-ui · labor-ui · law-ui · module-tabs) · named exception: hrTabs body (frozen — C6) · \"฿\" is not language"),
+ D("A-S3", "§7.4 · F16.4 · L1", "MR", "[static] messages: hr.nav block exists (L1) · every NEW key under hr.nav/hub/inbox/legacy/life/labor has th + en · non-empty · en without Thai · th value = old literal (Thai segments found in the lane-A sources / th messages at BASE, or owner wording OQ7/Y6/Y8/Y9)"),
+ D("A-S4", "L10 · D12 · OQ3(1)", "MR", "[static] no Thai-only date output in lane-A files: formatThaiDate* / formatDateTh calls · toLocaleDateString(\"th-TH\" · toLocaleString(\"th-TH\", {day|month|year|weekday}) (incl. InboxBatch monthLabel · profile LINE chip · lifecycle · law-ui) · named exception: HrOtSection body (priv-3 S3 pin)"),
+ D("A-S5", "D11 (ui.tsx)", "MR", "[static] no native type=date|time|month|datetime-local in lane-A files · ui.tsx imports ./date-fields · leave form HrDateField name=fromDate / toDate · schedule HrTimeField name start-${wd} / end-${wd} with testId hr-sched-start-/end-${wd} (names + ids unchanged)"),
+ D("A-S6", "Y1", "MR", "[static] every <ModuleTabs …/> in lane-A HR pages and ui.tsx passes wrap"),
+ D("A-S7", "L1 · C6", "CR", "[pure] hrTabs body = BASE (7 suites compare its Thai labels) · hrTabsFor(owner) th labels = hrTabs labels (same hrefs · order) · en labels: no Thai · each = an hr.nav en value · distinct · [control] th ≠ en"),
+ D("A-S8", "L2", "MR", "[static] HR page description: sys/[id]/page.tsx renders the HR desc from hr.nav (desc expression names \"HR\" + a translator) · an hr.nav th value = the old text «ระบบ<label of HR>» · kiosk/leave page desc covered by A-S2"),
+ D("A-S9", "OQ6 · O6 · L5", "MR", "[static] hr/leave/page.tsx redirects to …/hr/requests and no longer renders HrLeaveSection / HrOtSection (builder may STOP this item if the request page lacks something — then this stays RED for the controller)"),
+ D("A-S10", "OQ7 · Y11", "MR", "[static] HrHub has the no-permission card: a NEW lane-A key whose th value contains «ติดต่อเจ้าของร้าน» is used in HrHub · HrHub gains a data-testid with an inventory row wo VIS-5e"),
+ D("A-S11", "OQ10 · C3", "MR", "[static] /app/approvals: one marked lane-A code hunk (additions only · + at most one import-only hunk) · links to …/hr/requests · shows a count · no Thai literal"),
+ D("A-S12", "§9 testid ↔ inventory", "MG", "[static] [control] test ids on added lines of lane-A files have inventory rows wo VIS-5e · every BASE inventory test id found in BASE lane-A sources is still in the sources"),
+ D("A-R1", "L10 · Y6 · B1 (inbox)", "MR", "[render] InboxBatch (requests mode + hub selectable mode) with synthetic LEAVE ×2 + ADJUSTMENT: en html no Thai · [control] th shows «14 พ.ย.» · hub bar label = hr.inbox.batch.selectAll when nothing selected (Y6) · the non-batchable check box is absent or disabled WITH a reason (aria-describedby → text · or title) · disabled bar buttons have a reason"),
+ D("A-R2", "L9 · 5c-N1", "MR", "[render] PinField (hasPin false · true): en no Thai · th = old literals «PIN ลงเวลาเอง (4-6 หลัก)» «เช่น 1234» «ตั้งไว้แล้ว — พิมพ์ใหม่เพื่อเปลี่ยน» «บันทึก PIN» · no ‹MISSING›"),
+ D("A-R3", "L9 · B10 · B1", "MR", "[render] BulkLeaveApprovals: en no Thai · th = old literals «เลือกทั้งหมด (0/1)» «อนุมัติที่เลือก (0)» «ไม่อนุมัติที่เลือก (0)» · disabled buttons carry a reason (aria-describedby → text · or title)"),
+ D("A-N1", "§7.8 · neg controls", "CG", "[pure] [control] synthetic inputs every lane-A rule must REFUSE (Thai literal · comment/฿/hrTabs not flagged · formatThaiDate / th-TH date · th-TH number allowed · native date · ModuleTabs without wrap · unmarked / lane-B hunk · sys hunk outside HR · approvals 0/2-code/removing/no-link · leave page without redirect · reworded th value) + accept cases"),
  // ═════════════ lane B — TODO (append here) ═════════════
  // ═════════════ lane C — TODO (append here) ═════════════
  // ═════════════ lane D — TODO (append here, only if C2 opens lane D) ═════════════
@@ -244,14 +261,11 @@ const ruErr = RU.__err ? `rules ${RU.__err}` : "";
 }
 
 // ═════════════ lane A — layout · language · hub (TODO · not implemented in C0) ═════════════
-// §9 items this lane's section must cover (ids A-*):
-//  - no Thai in string/JSX of lane-A files (ui.tsx · hr/**/page.tsx exc. settings · hub-ui · overview-ui · InboxBatch · BulkLeaveApprovals · PinField · lifecycle-ui/labor-ui outside settings cards) except named lists
-//  - th value of every moved key = BASE text byte-for-byte (merge-base) · new blocks hr.nav / hr.legacy th = en keys (F16.4)
-//  - no toLocale*String("th-TH" in lane-A tsx · formatThaiDate* callers → formatShortDate / dayLabel / periodLabel (L10)
-//  - no type="date|time|month" left in ui.tsx (D11 swap → HrDateField/HrTimeField · name + value unchanged)
-//  - every HR page passes `wrap` to the module tabs (Y1) · hrTabs hrefs unchanged (L1 · C6)
-//  - /app/approvals: one marked hunk = HR pending count + link to the HR inbox (OQ10 · ruling C3) · nothing else in that file
-//  - OQ7 member card · Y11 · vis-5a A1/A2 still green (no inline "use server" capturing)
+// HR VIS-5e · A ▸ lane-A section (static + pure + client renders · no DB · helpers A_* / a* in qc-hr-vis-5e-lib.mts) · vis-5a A1/A2 (inline "use server") stay with vis-5a · walker/visual items: hr-VIS-5e-A-oracle.md §3 ◂
+{ // HR VIS-5e · A ◂
+ const AL = (await import("./qc-hr-vis-5e-lib.mjs")) as Any; // HR VIS-5e · A ◂ dynamic (shared import lines stay untouched for lanes B/C) · the section itself = aRun in the lib (file-size cap COMMON §G)
+ await AL.aRun({ BASE, chk, imp, SUITE }); // HR VIS-5e · A ◂
+}
 // ═════════════ lane B — payroll · documents · reports (TODO) ═════════════
 //  - same language / th-value / th-TH rules on lane-B files · L11 PAY_SCOPE_EXCLUDED_TEXT via hr.run2.excluded (C5 ORACLE-EDIT of priv-2 S2)
 //  - D1–D9 no ISO period/day on screen (periodLabel/dayLabel) · CSV bytes unchanged (h3.9)

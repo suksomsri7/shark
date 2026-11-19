@@ -73,6 +73,194 @@ export function vis5eJudge(j: Judge): true | string {
  return !cross || `cross-lane: file of lane ${lane}, hunk claims lane ${cross}`;
 }
 
+// ═════════════ HR VIS-5e · A ▸ lane A (page frame · language · hub) — helpers of the A-* checks in qc-hr-vis-5e.mts (oracle writer lane A · 20 Nov) · pure (strings in → verdict out) so every rule has a synthetic negative control (A-N1) ◂ ═════════════
+import { stripComments as aStrip, fileAt as aFileAt, srcFiles as aSrcFiles, flat, jsonOf, importsOf, errText, type Any } from "./qc-hr-lib.mjs"; // HR VIS-5e · A ◂
+// ruling C3 + OQ10 (controller · 20 Nov): /app/approvals gets ONE lane-A hunk (HR pending count + link) ⇒ the file is judged under lane A, not lane D (lane D is not part of this round — give it back if D opens) // HR VIS-5e · A ◂
+VIS5E_ALLOW.A.files.push("src/app/app/approvals/page.tsx"); VIS5E_ALLOW.D.files = VIS5E_ALLOW.D.files.filter((f) => f !== "src/app/app/approvals/page.tsx"); // HR VIS-5e · A ◂
+export const A_SYS = "src/app/app/sys/[id]/page.tsx", A_APPROVALS = "src/app/app/approvals/page.tsx", A_TABS = "src/components/module-tabs.tsx", A_UI = `${H}ui.tsx`, A_PG = "src/app/app/sys/[id]/hr"; // HR VIS-5e · A ◂
+/** HR pages that are NOT lane A: payroll (lane B · brief §8 last paragraph) · the two settings pages (VIS-5d) */
+export const A_NOT_PAGES = ["payroll/page.tsx", "settings/page.tsx", "settings/law/page.tsx"].map((p) => `${A_PG}/${p}`);
+/** lane-A src files (brief §8 row A) — `withShared` adds the two shared files (sys/[id]/page.tsx: HR branch only · approvals: one hunk) */
+export const aFiles = (withShared = false): string[] => [...new Set([...VIS5E_ALLOW.A.files, ...aSrcFiles(A_PG).filter((f) => f.endsWith("/page.tsx") && !A_NOT_PAGES.includes(f))])].filter((f) => withShared || (f !== A_SYS && f !== A_APPROVALS));
+/** Thai letters/marks only — "฿" (U+0E3F) is not language (money stays "฿x.00" — OQ1) */
+export const A_THAI = /[ก-ฺเ-๛]/;
+/** code only: block + JSX + line comments blanked (line numbers kept — JSDoc continuation lines are comments here, whole-file scan) */
+export const aCode = (s: string) => aStrip(s.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " ")));
+/** body of `function <name>(` up to the first column-0 `}` · "" when absent */
+export function aBody(src: string, name: string): string { const i = src.search(new RegExp(`function\\s+${name}\\s*\\(`)); if (i < 0) return ""; const j = src.indexOf("\n}", i); return src.slice(i, j < 0 ? src.length : j + 2); }
+const aBlank = (src: string, name: string) => { const b = aBody(src, name); return b ? src.replace(b, b.replace(/[^\n]/g, " ")) : src; };
+/** bodies frozen by older suites (C6: hrTabs labels are compared by h2.2 S1.3 · h2.5 · h2.11 S12.1 · h3.9 S1.8 · qc-hr-roster NM-3 · priv-3 S3 sha · vis-5b S3 sha) — Thai stays there; en comes from hrTabsFor */
+export const A_FROZEN_THAI: Record<string, string[]> = { [`${H}ui.tsx`]: ["hrTabs"] };
+/** bodies frozen by priv-3 S3 (sha of HrOtSection = base) — its formatThaiDate cannot move without an ORACLE-EDIT (rendered only by the old leave page, which OQ6 sends to /hr/requests) */
+export const A_FROZEN_DATE: Record<string, string[]> = { [`${H}ui.tsx`]: ["HrOtSection"] };
+/** L1 L2 L4 L5 L9 · line numbers of Thai literals in code (named exceptions blanked) */
+export function aThaiLines(file: string, src: string): number[] { let c = aCode(src); for (const n of A_FROZEN_THAI[file] ?? []) c = aBlank(c, n); return c.split("\n").flatMap((l, i) => (A_THAI.test(l) ? [i + 1] : [])); }
+/** L10 · Thai-only date output: formatThaiDate* / formatDateTh calls · toLocaleDateString("th-TH" · toLocaleString("th-TH", {…day|month|year|weekday…}) — times/numbers via th-TH print the same as en (ruling R5) */
+export function aDateLines(file: string, src: string): number[] {
+ let c = aCode(src); for (const n of A_FROZEN_DATE[file] ?? []) c = aBlank(c, n); // HR VIS-5e · A ◂
+ return c.split("\n").flatMap((l, i) => (/\b(formatThaiDate|formatThaiDateTime|formatThaiDateLong|formatDateTh)\s*\(/.test(l) || /toLocaleDateString\(\s*["'`]th-TH/.test(l) || /toLocaleString\(\s*["'`]th-TH[^)]*\b(day|month|year|weekday)\b/.test(l) ? [i + 1] : []));
+}
+/** D11 · native date/time/month inputs left (C0 components only) */
+export const aNativeLines = (src: string): number[] => aCode(src).split("\n").flatMap((l, i) => (/\btype=\{?["'`](date|time|month|datetime-local)["'`]/.test(l) ? [i + 1] : []));
+/** Y1 · <ModuleTabs …/> tags without `wrap` */
+export const aNoWrap = (src: string): string[] => [...aCode(src).matchAll(/<ModuleTabs\b(?:(?!\/>)[\s\S])*\/>/g)].map((m) => m[0]).filter((t) => !/\swrap(\s|=|\/)/.test(t)).map((t) => t.replace(/\s+/g, " ").slice(0, 60));
+const A_MARK = /HR VIS-5e\s*·\s*A\b[^\n]*◂/;
+/** lane-A diff hygiene for one file: every hunk adds a line "HR VIS-5e · A … ◂" · sys/[id]/page.tsx: every hunk names the HR branch ("HR" / hr.) · module-tabs: every hunk is about `wrap` */
+export function aHunkOk(file: string, hs: Hk[]): true | string {
+ const i = hs.findIndex((h) => !h.added.some((l) => A_MARK.test(l)));
+ if (i >= 0) return `hunk ${i + 1}/${hs.length} without "HR VIS-5e · A … ◂"`;
+ if (file === A_SYS) { const j = hs.findIndex((h) => !h.added.some((l) => /"HR"|\bhr\.|\bHr[A-Z]/.test(aCode(l)))); if (j >= 0) return `sys page hunk ${j + 1} outside the HR branch`; }
+ if (file === A_TABS) { const j = hs.findIndex((h) => !h.added.some((l) => /\bwrap\b/.test(aCode(l)))); if (j >= 0) return `module-tabs hunk ${j + 1} not in the wrap branch`; }
+ return true;
+}
+/** OQ10 (ruling C3): one marked code hunk, additions only, link to the HR inbox (/hr/requests) + a count, no Thai literal · one extra import-only hunk tolerated (an import cannot sit inside the JSX hunk — ruling R2) */
+export function aApprovalsOk(hs: Hk[]): true | string {
+ if (!hs.length) return "no hunk";
+ if (hs.some((h) => h.removed.length)) return "removes/changes existing lines";
+ const imp = (h: Hk) => h.added.every((l) => /^\s*(import\b|$|\/\/)/.test(l)), code = hs.filter((h) => !imp(h));
+ if (code.length !== 1 || hs.length > 2) return `${hs.length} hunks (${code.length} code)`;
+ if (!hs.every((h) => h.added.some((l) => A_MARK.test(l)))) return "unmarked hunk";
+ const body = aCode(code[0]!.added.join("\n"));
+ return !/\/hr\/requests/.test(body) ? "no link to /hr/requests" : A_THAI.test(body) ? "Thai literal" : !/count|total|decidable|pending/i.test(body) ? "no count" : true;
+}
+/** OQ6 + L5: the old leave page sends to the request page (and no longer renders the old leave/OT sections) */
+export const aLeaveRedirectOk = (src: string): true | string => { const c = aCode(src); return !/\bredirect\(\s*[`"'][^`"']*\/hr\/requests/.test(c) ? "no redirect(…/hr/requests…)" : /<Hr(Leave|Ot)Section\b/.test(c) ? "still renders HrLeaveSection/HrOtSection" : true; };
+/** "th value of a moved key = the old literal": normalised Thai segments of the value must occur in the old-text corpus (placeholders {x} / ${…} / JSX {…} → one gap mark) */
+export const aNorm = (s: string) => s.replace(/\$\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/g, "\u0001").replace(/\{[^{}]*\}/g, "\u0001").replace(/[“”]/g, '"').replace(/\s+/g, " ");
+export function aOldText(value: string, corpus: string): true | string {
+ const segs = aNorm(value).split("\u0001").map((s) => s.trim()).filter((s) => A_THAI.test(s));
+ const miss = segs.find((s) => !corpus.includes(s));
+ return !miss || `«${miss.slice(0, 40)}» not in the old text`;
+}
+/** owner/brief wording that is NEW Thai text (not a moved literal): OQ7 card · Y8 legend · Y9 labour-card label · Y6 select-all */
+export const A_NEW_TEXT = ["ยังไม่มีสิทธิ์ — ติดต่อเจ้าของร้าน", "สาย / ยังไม่มา", "วันนี้", "เลือกทั้งหมด"];
+/** old-text corpus at `base`: lane-A files (+ shared) · layout.tsx · systems.ts-built "ระบบ<label>" · every th message value · A_NEW_TEXT */
+export function aCorpus(base: string, thBase: Record<string, unknown>): string {
+ const hrLabel = /code:\s*"HR"[^}]*label:\s*"([^"]+)"/.exec(aFileAt(base, "src/lib/systems.ts") ?? "")?.[1] ?? "";
+ return aNorm([...aFiles(true), "src/app/app/layout.tsx"].map((f) => aFileAt(base, f) ?? "").join("\n") + `\nระบบ${hrLabel}\n` + Object.values(thBase).map(String).join("\n") + "\n" + A_NEW_TEXT.join("\n"));
+}
+/** HR VIS-5e · A ▸ the lane-A section of qc-hr-vis-5e.mts (A-S1…A-S12 · A-R1…A-R3 · A-N1) — `chk` = that suite's registry · no DB (env loaded only so src/lib/env.ts parses at import) ◂ */
+export async function aRun(x: { BASE: string; chk: (id: string, ok: boolean, want: string, got: string) => void; imp: (s: string) => Promise<Any>; SUITE: string }): Promise<void> {
+ const { BASE, chk, imp, SUITE } = x, V5 = (await import("./qc-hr-vis-5-lib.mjs" as string)) as Any; // HR VIS-5e · A ◂
+ const L = (xs: string[], n = 6) => xs.slice(0, n).join(" | ") || "ok", all = (r: Record<string, unknown>) => Object.values(r).every((v) => v === true), fails = (r: Record<string, unknown>) => Object.entries(r).filter(([, v]) => v !== true).map(([k, v]) => (typeof v === "string" ? `${k}:${v}` : k)).join(",") || "all";
+ // ui.tsx / PinField / BulkLeaveApprovals reach src/lib/env.ts (zod at import) ⇒ the same QC env loading as qc4Env (QC_ENV_FILE ??= .env.qc · never .env) — nothing is queried, no DB connection is opened
+ process.env.QC_ENV_FILE ??= ".env.qc"; if (process.env.QC_ENV_FILE !== ".env") ((await import("./qc-env-guard.mjs" as string)) as Any).loadLegacyQcEnv(SUITE);
+ const files: string[] = aFiles(), filesS: string[] = aFiles(true), at = (f: string) => aFileAt(BASE, f), short = (f: string) => f.replace(H, "").replace("src/app/app/sys/[id]/", "").replace("src/", "");
+ const changedSrc = [...new Set([...git(["diff", "--name-only", BASE, "--", "src"]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", "src"]).split("\n")].filter(Boolean))];
+ // A-S1 hygiene
+ const s1: string[] = [];
+ for (const f of filesS.filter((x) => x !== A_APPROVALS && changedSrc.includes(x))) { const v = at(f) === null ? "new file" : aHunkOk(f, aHunks(BASE, f)); if (v !== true) s1.push(`${short(f)}: ${v}`); }
+ for (const f of changedSrc.filter((x) => !filesS.includes(x))) if (aHunks(BASE, f).some((hk: Any) => hk.added.some((l: string) => /HR VIS-5e\s*·\s*A\b/.test(l)))) s1.push(`${short(f)}: lane-A claim outside lane A`);
+ chk("A-S1", !s1.length, "lane-A hunks marked · HR branch · wrap branch", L(s1, 4));
+ // A-S2 Thai literals
+ const s2 = files.flatMap((f) => { const n = aThaiLines(f, rd(f)); return n.length ? [`${short(f)}:${n.slice(0, 8).join(",")}${n.length > 8 ? `…(${n.length})` : ""}`] : []; });
+ chk("A-S2", !s2.length, "no Thai literal", L(s2, 8));
+ // A-S3 messages
+ const thB = flat(JSON.parse(at(TH) ?? "{}")), enB = flat(JSON.parse(at(EN) ?? "{}")), thN = flat(jsonOf(TH) ?? {}), enN = flat(jsonOf(EN) ?? {});
+ const blk = /^hr\.(nav|hub|inbox|legacy|life|labor)\./, newTh = Object.keys(thN).filter((k) => blk.test(k) && !(k in thB)), newEn = Object.keys(enN).filter((k) => blk.test(k) && !(k in enB));
+ const corpus: string = aCorpus(BASE, thB), reworded = newTh.map((k) => [k, aOldText(String(thN[k]), corpus)] as const).filter(([, v]) => v !== true).map(([k, v]) => `${k} ${v}`);
+ const s3 = { nav: Object.keys(thN).some((k) => k.startsWith("hr.nav.")) || "hr.nav absent", parity: (newTh.every((k) => k in enN) && newEn.every((k) => k in thN)) || `th-only ${newTh.filter((k) => !(k in enN)).slice(0, 2)} en-only ${newEn.filter((k) => !(k in thN)).slice(0, 2)}`,
+  nonEmpty: [...newTh.map((k) => thN[k]), ...newEn.map((k) => enN[k])].every((v) => typeof v === "string" && v.trim() !== ""), enNoThai: newEn.filter((k) => A_THAI.test(String(enN[k]))).slice(0, 3).join(",") || true, oldText: !reworded.length || L(reworded, 3) };
+ chk("A-S3", all(s3), "all", `${fails(s3)} new=${newTh.length}`);
+ // A-S4 dates
+ const s4 = files.flatMap((f) => { const n = aDateLines(f, rd(f)); return n.length ? [`${short(f)}:${n.slice(0, 6).join(",")}${n.length > 6 ? `…(${n.length})` : ""}`] : []; });
+ chk("A-S4", !s4.length, "locale-aware dates only", L(s4, 8));
+ // A-S5 D11 in ui.tsx (+ any lane-A file)
+ const ui = rd(A_UI), uc = aCode(ui), tagWith = (tag: string, attr: RegExp) => [...uc.matchAll(new RegExp(`<${tag}\\b(?:(?!/>)[\\s\\S])*/>`, "g"))].some((m) => attr.test(m[0]));
+ const s5 = { native: files.flatMap((f) => aNativeLines(rd(f)).map((n: number) => `${short(f)}:${n}`)).slice(0, 6).join(",") || true, imp: importsOf(uc).some((i) => i.spec === "./date-fields" || i.spec === "@/lib/modules/hr/date-fields"),
+  from: tagWith("HrDateField", /name="fromDate"/), to: tagWith("HrDateField", /name="toDate"/), start: tagWith("HrTimeField", /name=\{`start-\$\{\w+\}`\}[\s\S]*testId=\{`hr-sched-start-\$\{\w+\}`\}|testId=\{`hr-sched-start-\$\{\w+\}`\}[\s\S]*name=\{`start-\$\{\w+\}`\}/), end: tagWith("HrTimeField", /name=\{`end-\$\{\w+\}`\}[\s\S]*testId=\{`hr-sched-end-\$\{\w+\}`\}|testId=\{`hr-sched-end-\$\{\w+\}`\}[\s\S]*name=\{`end-\$\{\w+\}`\}/) };
+ chk("A-S5", all(s5), "all", fails(s5));
+ // A-S6 wrap
+ const s6 = files.filter((f) => f.startsWith(A_PG) || f === A_UI).flatMap((f) => aNoWrap(rd(f)).map((t: string) => `${short(f)}: ${t}`));
+ chk("A-S6", !s6.length, "wrap everywhere", L(s6, 8));
+ // A-S7 nav labels (C6)
+ const UIM = await imp("@/lib/modules/hr/ui"), own = { role: "OWNER", unitAccess: [], permissions: {}, userId: "qc-vis5e-a" };
+ const tabsAt = async (lc: "th" | "en") => { await V5.renderTree(V5.h("i", null), lc); try { return (await UIM.hrTabsFor("S", own, false)) as { href: string; label: string }[]; } catch (e) { return errText(e); } };
+ const old = UIM.__err ? [] : (UIM.hrTabs("S") as { href: string; label: string }[]), tTh = UIM.__err ? UIM.__err : await tabsAt("th"), tEn = UIM.__err ? UIM.__err : await tabsAt("en");
+ const navEn = new Set(Object.entries(enN).filter(([k]) => k.startsWith("hr.nav.")).map(([, v]) => String(v)));
+ type Tab = { href: string; label: string }; const T1 = (typeof tTh === "string" ? [] : tTh) as Tab[], T2 = (typeof tEn === "string" ? [] : tEn) as Tab[]; // HR VIS-5e · A ◂
+ const s7 = typeof tTh === "string" || typeof tEn === "string" ? { load: `${tTh}`.slice(0, 60) || `${tEn}`.slice(0, 60) } as Record<string, true | string> : {
+  frozen: aCode(aBody(ui, "hrTabs")) === aCode(aBody(at(A_UI) ?? "", "hrTabs")) || "hrTabs body changed",
+  th: (T1.length === old.length && T1.every((t: Tab, i: number) => t.href === old[i]!.href && t.label === old[i]!.label)) || `th=${T1.map((t: Tab) => t.label).join("/")}`,
+  en: (T2.length === old.length && T2.every((t: Tab, i: number) => t.href === old[i]!.href && !A_THAI.test(t.label) && navEn.has(t.label)) && new Set(T2.map((t: Tab) => t.label)).size === T2.length) || `en=${T2.map((t: Tab) => t.label).join("/")}`,
+  control: (T1.length > 0 && T1.some((t: Tab, i: number) => t.label !== T2[i]?.label)) || "th = en",
+ };
+ chk("A-S7", all(s7), "all", fails(s7));
+ // A-S8 L2 HR description
+ const sysC = aCode(rd(A_SYS)), descExpr = [...sysC.matchAll(/desc=\{([^\n]*)\}/g)].map((m) => m[1]!).join(" ¦ "), hrLabel = /code:\s*"HR"[^}]*label:\s*"([^"]+)"/.exec(rd("src/lib/systems.ts"))?.[1] ?? "∅";
+ const s8 = { nav: /["'`]hr\.nav["'`]|["'`]hr\.nav\./.test(sysC) || "no hr.nav translator", desc: /"HR"/.test(descExpr) || `desc=${descExpr.slice(0, 60)}`, oldText: Object.entries(thN).some(([k, v]) => k.startsWith("hr.nav.") && v === `ระบบ${hrLabel}`) || `no hr.nav th = «ระบบ${hrLabel}»` };
+ chk("A-S8", all(s8), "all", fails(s8));
+ // A-S9 OQ6
+ const leaveP = `${A_PG}/leave/page.tsx`, s9 = aLeaveRedirectOk(rd(leaveP));
+ chk("A-S9", s9 === true, "redirect to /hr/requests", String(s9));
+ // A-S10 OQ7
+ const hub = aCode(aBody(ui, "HrHub")), hubB = aCode(aBody(at(A_UI) ?? "", "HrHub")), inv = ((jsonOf(INV) ?? {}).rows ?? []) as Any[];
+ const cardKeys = newTh.filter((k) => String(thN[k]).includes("ติดต่อเจ้าของร้าน")), used = cardKeys.filter((k) => hub.includes(`"${k.split(".").pop()}"`) || hub.includes(k.replace(/^hr\.\w+\./, "")));
+ const newIds = [...hub.matchAll(/data-testid=["']([\w-]+)["']/g)].map((m) => m[1]!).filter((id) => !hubB.includes(id));
+ const s10 = { key: cardKeys.length > 0 || "no new key with «ติดต่อเจ้าของร้าน»", used: used.length > 0 || "key not used in HrHub", testid: (newIds.length > 0 && newIds.every((id) => inv.some((r) => r.testid === id && r.wo === "VIS-5e"))) || `ids=${newIds.join("/") || "none"}` };
+ chk("A-S10", all(s10), "all", fails(s10));
+ // A-S11 OQ10
+ const s11 = aApprovalsOk(aHunks(BASE, A_APPROVALS));
+ chk("A-S11", s11 === true, "one marked hunk · link + count", String(s11));
+ // A-S12 testid ↔ inventory
+ const idsIn = (s: string) => [...s.matchAll(/data-testid=["']([\w-]+)["']|testId=["']([\w-]+)["']|data-testid=\{`([\w-]+)\$\{/g)].map((m) => m[1] ?? m[2] ?? `${m[3]}*`);
+ const addIds = filesS.flatMap((f) => (at(f) === null ? [] : aHunks(BASE, f).flatMap((hk: Any) => idsIn(aCode(hk.added.join("\n"))))));
+ const noRow = [...new Set(addIds)].filter((id) => !inv.some((r) => r.wo === "VIS-5e" && (r.testid === id || (id.endsWith("*") && r.testid.startsWith(id.slice(0, -1))))) && !idsIn(filesS.map((f) => at(f) ?? "").join("\n")).includes(id));
+ const baseSrc = filesS.map((f) => aCode(at(f) ?? "")).join("\n"), nowSrc = filesS.map((f) => aCode(rd(f))).join("\n"), invB = ((JSON.parse(at(INV) ?? "{}").rows ?? []) as Any[]);
+ const gone = [...new Set(invB.map((r) => String(r.testid).replace(/\*$/, "")).filter((id) => id.length > 6 && baseSrc.includes(id) && !nowSrc.includes(id)))];
+ chk("A-S12", !noRow.length && !gone.length, "rows for new ids · base ids kept", `noRow=${L(noRow, 4)} gone=${L(gone, 4)}`);
+ // A-R1 InboxBatch
+ const IB = await imp("@/lib/modules/hr/InboxBatch"), lv = (id: string, from: string) => ({ id, type: "LEAVE", employeeId: `e-${id}`, employeeName: `Somchai ${id}`, unitId: null, createdAt: "2026-11-14T03:00:00.000Z", ageDays: 1, canDecide: true, blocker: null, batchable: true,
+  detail: { category: "SICK", days: "1", fromDate: from, halfDay: null, hours: null, needsAttachment: false, policyName: null, toDate: from, reason: null }, impact: { balance: null, duty: null, othersOff: [] } });
+ const adj = { id: "adj1", type: "ADJUSTMENT", employeeId: "e-adj", employeeName: "Mint Adj", unitId: null, createdAt: "2026-11-14T03:00:00.000Z", ageDays: 0, canDecide: true, blocker: null, batchable: false, detail: { amountSatang: 15000, consent: null, kind: "BONUS", note: null, periodKey: "2026-11", source: "MANUAL" }, impact: { targetPeriod: "2026-11" } };
+ const items = [lv("l1", "2026-11-14"), lv("l2", "2026-12-01"), adj], ib = async (lc: "th" | "en", sel: boolean) => (IB.__err ? { html: "", err: IB.__err } : await V5.renderTree(V5.h(IB.default, { systemId: "S", items, selectable: sel }), lc));
+ const reason = (html: string, el: string) => { const d = V5.attrOf(el, "aria-describedby"), t = V5.attrOf(el, "title"); return !!t.trim() || (!!d && d.split(/\s+/).every((x: string) => { const m = new RegExp(`<(\\w+)\\b[^>]*\\sid="${x}"[^>]*>([\\s\\S]*?)</\\1>`).exec(html); return !!m && V5.textOfHtml(m[2]!) !== ""; })); };
+ const r1: Record<string, true | string> = {};
+ for (const sel of [false, true]) {
+  const en = await ib("en", sel), th = await ib("th", sel), tag = sel ? "hub" : "req";
+  r1[`${tag}En`] = en.err || th.err || (!A_THAI.test(V5.textOfHtml(en.html)) && !en.html.includes("‹MISSING")) || `en Thai «${(V5.textOfHtml(en.html).match(/\S*[ก-ฺเ-๛]+\S*/g) ?? []).slice(0, 3).join(" ")}»`;
+  r1[`${tag}ThCtl`] = /14\s*พ\.ย\./.test(V5.textOfHtml(th.html)) || "th date absent";
+  const chk1 = V5.elOf(th.html, "hr-inbox-check-adj1"); r1[`${tag}AdjCheck`] = !chk1 || !/\sdisabled=/.test(chk1) || reason(th.html, chk1) || "disabled without reason";
+  if (sel) { const bar = V5.elOf(th.html, "hr-inbox-batch"), lab = /<label\b[\s\S]*?<\/label>/.exec(bar)?.[0] ?? "", want = String(thN["hr.inbox.batch.selectAll"] ?? "∅");
+   r1.y6 = V5.textOfHtml(lab).includes(want) || `label «${V5.textOfHtml(lab)}»`;
+   r1.barReason = ["hr-inbox-batch-approve", "hr-inbox-batch-reject"].every((id) => { const e = V5.elOf(th.html, id); return !!e && (!/\sdisabled=/.test(e) || reason(th.html, e)); }) || "bar button without reason"; }
+ }
+ chk("A-R1", all(r1), "all", fails(r1));
+ // A-R2 PinField
+ const PF = await imp("@/lib/modules/hr/PinField"), pin = async (lc: "th" | "en", hasPin: boolean) => (PF.__err ? { html: "", err: PF.__err } : await V5.renderTree(V5.h(PF.default, { systemId: "S", employeeId: "E", hasPin }), lc));
+ const p0 = { th: await pin("th", false), en: await pin("en", false) }, p1 = { th: await pin("th", true), en: await pin("en", true) }, all2 = (r: Any) => `${r.html} ${V5.unent(r.html)}`;
+ const r2 = { err: [p0.th, p0.en, p1.th, p1.en].map((r) => r.err).filter(Boolean).join(";").slice(0, 60) || true, en: (!A_THAI.test(V5.unent(p0.en.html) + V5.unent(p1.en.html)) && !/‹MISSING/.test(p0.en.html + p1.en.html)) || "en has Thai/missing",
+  th: ["PIN ลงเวลาเอง (4-6 หลัก)", "เช่น 1234", "บันทึก PIN"].every((s) => all2(p0.th).includes(s)) && all2(p1.th).includes("ตั้งไว้แล้ว — พิมพ์ใหม่เพื่อเปลี่ยน") || "th ≠ old literals" };
+ chk("A-R2", all(r2), "all", fails(r2));
+ // A-R3 BulkLeaveApprovals
+ const BL = await imp("@/lib/modules/hr/BulkLeaveApprovals"), bl = async (lc: "th" | "en") => (BL.__err ? { html: "", err: BL.__err } : await V5.renderTree(V5.h(BL.default, { systemId: "S", items: [{ id: "l1", label: "Somchai · Sick", meta: "1 day" }] }), lc));
+ const b0 = { th: await bl("th"), en: await bl("en") }, btns = [...b0.th.html.matchAll(/<button\b[^>]*>/g)].map((m) => m[0]).filter((b) => /\sdisabled=/.test(b));
+ const r3 = { err: b0.th.err || b0.en.err || true, en: (!A_THAI.test(V5.textOfHtml(b0.en.html)) && !/‹MISSING/.test(b0.en.html)) || "en has Thai/missing", th: ["เลือกทั้งหมด (0/1)", "อนุมัติที่เลือก (0)", "ไม่อนุมัติที่เลือก (0)"].every((s) => V5.textOfHtml(b0.th.html).includes(s)) || "th ≠ old literals",
+  reason: (btns.length > 0 && btns.every((b) => reason(b0.th.html, b))) || `disabled=${btns.length} without reason` };
+ chk("A-R3", all(r3), "all", fails(r3));
+ // A-N1 synthetic negative controls (each REFUSED) + accept cases (not vacuous)
+ const hk = (added: string[], removed: string[] = []) => ({ added, removed }), M = "// HR VIS-5e · A ◂";
+ const refuse: [string, boolean][] = [
+  ["thai", aThaiLines("x.tsx", `const a = "ทดสอบ";`).length === 1], ["jsxThai", aThaiLines("x.tsx", `<p>\n  ทดสอบ\n</p>`).length === 1], ["date", aDateLines("x.tsx", "x = formatThaiDate(d);").length === 1], ["thDate", aDateLines("x.tsx", `d.toLocaleDateString("th-TH", { timeZone: "UTC" })`).length === 1],
+  ["thMonth", aDateLines("x.tsx", `d.toLocaleString("th-TH", { month: "short" })`).length === 1], ["otOutsideBody", aDateLines(A_UI, `function HrOtSectionX() {\n formatThaiDate(d)\n}\n`).length === 1], ["native", aNativeLines(`<input type="date" name="a" />`).length === 1], ["nowrap", aNoWrap(`<ModuleTabs items={t} />`).length === 1],
+  ["unmarked", aHunkOk(`${H}hub-ui.tsx`, [hk([`x ${M}`]), hk(["y"])]) !== true], ["laneB", aHunkOk(`${H}hub-ui.tsx`, [hk(["x // HR VIS-5e · B ◂"])]) !== true], ["sysNonHr", aHunkOk(A_SYS, [hk([`<Foo /> ${M}`])]) !== true], ["tabsNonWrap", aHunkOk(A_TABS, [hk([`const a = 1; ${M}`])]) !== true],
+  ["appr0", aApprovalsOk([]) !== true], ["appr2", aApprovalsOk([hk([`<a href="/hr/requests">{n}</a> ${M}`]), hk([`<b>{count}</b> ${M}`])]) !== true], ["apprRemove", aApprovalsOk([hk([`<a href={"/hr/requests"}>{count}</a> ${M}`], ["old"])]) !== true],
+  ["apprNoLink", aApprovalsOk([hk([`<span>{count}</span> ${M}`])]) !== true], ["apprThai", aApprovalsOk([hk([`<a href={"/hr/requests"}>คำขอ {count}</a> ${M}`])]) !== true], ["leaveNoRedirect", aLeaveRedirectOk(`export default function P() { return <HrLeaveSection systemId={id} />; }`) !== true],
+  ["leaveBoth", aLeaveRedirectOk("redirect(`/app/sys/${id}/hr/requests`); <HrOtSection systemId={id} />") !== true], ["reworded", aOldText("ใบลารออนุมัติแล้ว {n}", aNorm("ใบลารออนุมัติ (${pending.length})")) !== true],
+ ];
+ const accept: [string, boolean][] = [
+  ["comment", aThaiLines("x.tsx", `// ทดสอบ\n/** ทดสอบ\n * ทดสอบ */\n{/* ทดสอบ */}\nconst b = "฿1";`).length === 0], ["hrTabsFrozen", aThaiLines(A_UI, `export function hrTabs(s: string) {\n  return [{ label: "ภาพรวม" }];\n}\n`).length === 0],
+  ["thNumber", aDateLines("x.tsx", `n.toLocaleString("th-TH", { maximumFractionDigits: 2 })`).length === 0], ["otBody", aDateLines(A_UI, `export async function HrOtSection() {\n formatThaiDate(d)\n}\n`).length === 0], ["wrap", aNoWrap(`<ModuleTabs items={t} wrap />`).length === 0],
+  ["marked", aHunkOk(`${H}hub-ui.tsx`, [hk([`x ${M}`], ["old"])]) === true], ["sysHr", aHunkOk(A_SYS, [hk([`desc={sys.type === "HR" ? tNav("desc") : d} ${M}`], ["old"])]) === true],
+  ["appr1", aApprovalsOk([hk([`import { x } from "@/lib/modules/hr/inbox"; ${M}`]), hk([`{hrCount > 0 && <a href={\`/app/sys/\${s}/hr/requests\`}>{t("x", { n: hrCount })}</a>} ${M}`])]) === true],
+  ["leaveOk", aLeaveRedirectOk("export default async function P({ params }) { const { id } = await params; redirect(`/app/sys/${id}/hr/requests`); }") === true], ["oldText", aOldText("{n} รออนุมัติ", aNorm("value: `${pending.length} รออนุมัติ`,")) === true],
+ ];
+ const nBad = [...refuse.filter(([, ok]) => !ok).map(([n]) => `accepted:${n}`), ...accept.filter(([, ok]) => !ok).map(([n]) => `refused:${n}`)];
+ chk("A-N1", !nBad.length, `${refuse.length} refused · ${accept.length} accepted`, L(nBad, 6));
+}
+/** -U0 hunks of a file vs base (same reader as vis5eOk) */
+export const aHunks = (base: string, f: string): Hk[] => hunksAt(base, f);
+
 const hunksAt = (base: string, f: string): Hk[] => {
  const out: Hk[] = [];
  for (const l of git(["diff", "-U0", base, "--", f]).split("\n")) {
