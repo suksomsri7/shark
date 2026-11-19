@@ -14,7 +14,7 @@
 // 🔴 ถอดได้แน่นอน: ก่อนเขียนจดภาพฐาน (id ทุกแถวของร้านต่อตาราง + ลายนิ้วมือแถว + settings ของระบบ HR) ลง manifest `scripts/hr-walk-expected.json`
 //    (ห้าม commit) · --down ลบแถวที่ id ไม่อยู่ในภาพฐาน · คืน settings · ลบกฎหมาย/ผู้ใช้/ถังจำกัดอัตราที่เพิ่ม · เทียบลายนิ้วมือ ⇒ ของค้าง
 // 🔴 รันซ้ำ = ไม่เปลี่ยนอะไร: manifest ครบ + ร้านเดิม ⇒ เทียบลายนิ้วมือปัจจุบันกับหลังขึ้น แล้วจบ (ไม่เขียน)
-// HR VIS-5e (ผู้สร้างเครื่องมือ) ▸ + ผู้ดูคีย์ MK/MKB/MP (แบบ qc-hr-vis-5d) · พนักงานเสริม 8 คน (ทะเบียน > 20 = ตัวแบ่งหน้า · รายวัน/รายชั่วโมง · เบอร์+ที่อยู่ · ยอดหลักล้าน ⇒ ภ.ง.ด.1 > 0) ·
+// HR VIS-5e (ผู้สร้างเครื่องมือ) ▸ + ผู้ดูคีย์ MK/MKB/MP (แบบ qc-hr-vis-5d) · พนักงานเสริม 8 คน (ทะเบียน > 20 = ตัวแบ่งหน้า · รายวัน/รายชั่วโมง · เบอร์+ที่อยู่ · ยอดหลักล้าน ⇒ ภ.ง.ด.1 > 0) · ◂
 //   เงินเพิ่ม (ALLOWANCE) ของน้ำฝนในงวดร่าง (OT + เงินเพิ่มในแถวเดียว) · วันทำงาน HrWorkDay ในงวดร่าง (Y14 · แบบ qc-hr-priv-2/h4.2 เขียนตรง) — ข้อมูลอยู่ใน walk-hr-lib.mts ·
 //   ไม่แก้แถวเดิมของ seed-hr-qc เลย (เพิ่มอย่างเดียว ⇒ --down ลบตามภาพฐาน) · กันชน: พบผู้ใช้/กฎหมายของ walk จากทรีอื่นบนฐานเดียวกัน = หยุด (ไม่ยึดของคนอื่นมาลบ) ◂
 // ผลลัพธ์: `JSON_SUMMARY {...}` บรรทัดท้าย · exit 0 = ครบ · 1 = มีขั้นที่ล้ม/มีของค้าง · 2 = ใช้ผิด · 3 = ไม่มี seed-hr-qc
@@ -556,7 +556,7 @@ try {
     const row = await P.hrLeave.findFirst({ where: { id: lv.id }, select: { status: true } });
     man.ids.leaveToday = lv.id;
     writeManifest(man);
-    return { ok: row?.status === "APPROVED", reason: `${lv.id} ${row?.status} ${D.today}${man.ids.leaveTodayRoster ? ` · + กะวันนี้ ${man.ids.leaveTodayRoster}` : ""}` };
+    return { ok: row?.status === "APPROVED", reason: `${lv.id} ${row?.status} ${D.today}${man.ids.leaveTodayRoster ? ` · + กะวันนี้ ${man.ids.leaveTodayRoster}` : ""}` }; // HR VIS-5e: leave-today roster note ◂
   }, (r) => r.ok, (r) => r.reason); // ◂ HR VIS-5c
 
   // HR VIS-5e ▸ 7c. พนักงานเสริมที่เริ่มเดือนนี้ (รายวัน · รายชั่วโมง · เบอร์+ที่อยู่ · เติม 4) — หลังสร้างรอบ ⇒ รอบของ walk ไม่เปลี่ยน · ทะเบียน > 20 คน ◂

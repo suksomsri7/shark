@@ -15,7 +15,7 @@
 // ORACLE-EDIT (HR VIS-5d · controller) ◂ state.maxHeight {size: px} = PAGE-HEIGHT · state.fold {size: [selector …]} = FOLD (บนสุดของ element อยู่ในจอแรก · ท้าย " !full" = ทั้ง element · "@hrtabs" = แถบแท็บ HR) ·
 //   state.tabStrip [size …] = TABS-CLIP (แถบแท็บ HR ไม่มีแท็บถูกตัด/เลื่อนซ่อน) · state.disabledFail = DISABLED-NO-REASON เป็น FAIL + รวมช่องใน <fieldset disabled> ·
 //   state.cleanSeed [ตาราง …] = SEED-DIRTY ถ้าลายนิ้วมือของตารางเหล่านั้น (ร้าน QC) ต่างจาก manifest.after ของ seed-hr-walk (ของค้างจากการกดจริง) ◂
-// HR VIS-5e (ผู้สร้างเครื่องมือ) ▸ กติกาใหม่/แก้ (ฟังก์ชันอยู่ใน scripts/walk-hr-lib.mts · `--selftest` = positive + negative control ทุกข้อ ไม่มีเซิร์ฟเวอร์/ฐาน):
+// HR VIS-5e (ผู้สร้างเครื่องมือ) ▸ กติกาใหม่/แก้ (ฟังก์ชันอยู่ใน scripts/walk-hr-lib.mts · `--selftest` = positive + negative control ทุกข้อ ไม่มีเซิร์ฟเวอร์/ฐาน): ◂
 //   PAGE-CRASH หลังคำขอที่ walker ตัดเอง = WARN BLOCKED-BY-WALKER ทุกทาง (โหลด · state.click · กดปุ่ม · press probe) · FIT-CLIP เทียบตารางกับกรอบของมัน (box ที่เป็น <table> เอง) ·
 //   HSCROLL-EL ของกล่องห่อตารางที่จอ ≥ 1024 = FAIL เว้นแต่ตรง matrix.hscrollDeclared · ISO-LABEL · NATIVE-PICKER · DISABLED-NO-REASON = FAIL นอกชั้น "ปิดจนกรอกครบ" ·
 //   TAP-44 ปุ่มหลัก (.btn-primary / submit) ที่ 390 = FAIL · results.jsonl 1 แถว/ช่อง (บีบทุกครั้งที่เขียน · `--fresh` เก็บไฟล์เดิมเป็น results.<เวลา>.jsonl) ·
@@ -24,9 +24,9 @@
 // 🔴 ไม่ import visual-hr.mts (ไฟล์นั้นรันทันทีเมื่อ import) — ทำตามแบบของมัน (คุกกี้ตาม APP_ENV · puppeteer-core ของ /root/dive3d · /usr/bin/chromium-browser)
 //    playwright ไม่อยู่ใน node_modules ของทรีนี้ (ตรวจ 14 พ.ย.) ⇒ ใช้ puppeteer-core ตัวเดียวกับ visual-hr · เปลี่ยนได้ด้วย WALK_PUPPETEER / WALK_CHROMIUM
 
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"; // HR VIS-5e: + renameSync (--fresh) ◂
 import { join, resolve } from "node:path";
-import { execFileSync } from "node:child_process";
+import { execFileSync } from "node:child_process"; // HR VIS-5e: build stamp ◂
 import { HQC, addDays, bahtText } from "./hr-qc-env.mjs";
 import { WALK_EMPLOYEES, WALK_DATA_STRINGS, fitBoxOf, v5eOf, crashFinding, compactResults, effectiveSizes, invLeaks, refusalLeakNames, onlyMatch, selfTest, scrollTop } from "./walk-hr-lib.mjs"; // HR VIS-5e ◂
 
@@ -69,7 +69,7 @@ type ViewerDef = { key: string; inventoryRole: string | null; money: boolean | "
 type State = {
   id: string; row: string; page: string; path: string; viewers: string[]; mockup: string | null; pairViewer?: string;
   pathBy?: Record<string, string>; expectFinal?: Record<string, string>; moneyOk?: string[]; limitedNote?: { viewers: string[]; selector: string };
-  allowScroll?: string[]; click?: string | string[]; extra?: boolean; extraSizes?: string[]; configMoneyOk?: string[]; why?: string; langs?: string[]; sizes?: string[]; todoInventoryPrefix?: string; coverage?: boolean;
+  allowScroll?: string[]; click?: string | string[]; extra?: boolean; extraSizes?: string[]; configMoneyOk?: string[]; why?: string; langs?: string[]; sizes?: string[]; todoInventoryPrefix?: string; coverage?: boolean; // HR VIS-5e: click[] · extraSizes ◂
   fit?: { box: string; cells: string; must?: string }; pressProbe?: string[]; // ORACLE-EDIT (HR VIS-5a · controller r4): FIT-CLIP + press probe ◂
   maxHeight?: Record<string, number>; fold?: Record<string, string[]>; tabStrip?: string[]; disabledFail?: boolean; cleanSeed?: string[]; // ORACLE-EDIT (HR VIS-5d · controller): PAGE-HEIGHT · FOLD · TABS-CLIP · DISABLED-NO-REASON FAIL · SEED-DIRTY ◂
   r2?: Record<string, R2>; // ORACLE-EDIT (HR VIS-5c · controller r2): layout assertions per size id ("*" = every size) — see vis5cOf ◂
@@ -309,7 +309,7 @@ if (DRY) {
 
 // ═══════════════════ 8. contact sheets (ใช้ทั้งโหมด --sheets และท้ายการเดิน) ═══════════════════
 type Finding = { kind: string; sev: "BLOCKER" | "FAIL" | "WARN" | "INFO"; detail: string };
-type Result = { key: string; kind: string; state: string; row: string; page: string; v: string; viewer: string; size: string; lang: string; path: string; status: number; finalPath: string; png: string | null; findings: Finding[]; gaps: string[]; invSeen: string[]; clicks: { testid: string; outcome: string; png?: string }[]; at: string; build?: string };
+type Result = { key: string; kind: string; state: string; row: string; page: string; v: string; viewer: string; size: string; lang: string; path: string; status: number; finalPath: string; png: string | null; findings: Finding[]; gaps: string[]; invSeen: string[]; clicks: { testid: string; outcome: string; png?: string }[]; at: string; build?: string }; // HR VIS-5e: + build ◂
 const readResults = (): Map<string, Result> => {
   const m = new Map<string, Result>();
   const f = join(OUT, "results.jsonl");
@@ -425,7 +425,7 @@ if (SHEETS_ONLY) {
   process.exit(0);
 }
 
-// ═══════════════════ 8b. --selftest (HR VIS-5e) — ไม่มี env/DB/เซิร์ฟเวอร์ · Chromium เปิด HTML คงที่ของ walk-hr-lib ═══════════════════
+// ═══════════════════ 8b. --selftest (HR VIS-5e) — ไม่มี env/DB/เซิร์ฟเวอร์ · Chromium เปิด HTML คงที่ของ walk-hr-lib ═══════════════════ ◂
 if (SELFTEST) {
   let b: Any = null, checks: Awaited<ReturnType<typeof selfTest>> = [], fatal = "";
   try {
