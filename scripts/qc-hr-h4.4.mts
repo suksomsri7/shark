@@ -261,7 +261,11 @@ function runStatic(): void {
     const rows = ((jsonOf(F.inv)?.rows ?? []) as Any[]).filter((r) => String(r.testid ?? "").startsWith("hr-life-"));
     const rowIds = new Set(rows.map((r) => String(r.testid)));
     const want = [...UI_IDS, ...UI_DYN];
-    ck("S13.2", { some: rows.length > 0, codeRow: want.every((t) => rowIds.has(t)), rowCode: [...rowIds].every((t) => ids.has(t)), meta: rows.every((r) => r.wo === "H4.4" && r.oracle === "qc-hr-h4.4") }, "rows", `rows=${rows.length}`);
+    // ORACLE-EDIT (HR VIS-5d · controller) 19 Nov ▸ ruling 5 adds hr-life-save (row wo VIS-5d / qc-hr-vis-5d) — exactly these ids, nothing broader ◂
+    const VIS5D_LIFE = new Set(["hr-life-save"]);
+    const metaOk = (r: Any) => (r.wo === "H4.4" && r.oracle === "qc-hr-h4.4") || (VIS5D_LIFE.has(String(r.testid)) && r.wo === "VIS-5d" && r.oracle === "qc-hr-vis-5d");
+    const negMeta = !metaOk({ testid: "hr-life-other", wo: "VIS-5d", oracle: "qc-hr-vis-5d" }) && !metaOk({ testid: "hr-life-save", wo: "H9.9", oracle: "qc-hr-x" }) && !metaOk({ testid: "hr-life-save", wo: "VIS-5d", oracle: "qc-hr-x" }); // negative control
+    ck("S13.2", { some: rows.length > 0, codeRow: want.every((t) => rowIds.has(t)), rowCode: [...rowIds].every((t) => ids.has(t)), meta: rows.every(metaOk), negMeta }, "rows", `rows=${rows.length}`);
     const th = flat(jsonOf(F.th)?.hr?.life ?? {});
     const en = flat(jsonOf(F.en)?.hr?.life ?? {});
     const mp = msgParity(th, en, []);
