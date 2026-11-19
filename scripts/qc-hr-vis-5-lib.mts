@@ -5,11 +5,16 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { type Any, ROOT, rd, stripComments, srcFiles, flat, jsonOf, fileAt, errText, importsOf } from "./qc-hr-lib.mjs";
 import { textOfAny, bodyOf } from "./qc-hr-priv-2-lib.mjs";
+import { vis5eOk, vis5eKeyOk, vis5eJudge, pinnedBase } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov: VIS5E_ALLOW (S1/S2/S5 of 5b/5c) + ticket-base pin ◂
 
 export const H = "src/lib/modules/hr/";
 const git = (a: string[]) => { try { return execFileSync("git", a, { cwd: ROOT, encoding: "utf8", maxBuffer: 64 << 20, stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return ""; } };
 /** R-base: merge-base with LOCAL session/hr (QC_VIS5_BASE overrides) — same rule as priv-2 S4/S5 */
 export const BASE = process.env.QC_VIS5_BASE || git(["merge-base", "HEAD", "session/hr"]) || "09713f4305eb3b8c1a5f8545f909efec0e30b96e";
+/** ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ▸ post-merge: checks that ask "what did THIS ticket change" (5c S6 conditional moved · S7 base ids kept) compare against the ticket's own frozen pre-ticket base —
+ *  VIS-5c lane wip/hr-vis-5bc merge-base with session/hr at merge time (471f6fc69^1 ∩ 0c1f1bc8a) = 7d532038e · used only when it is an ancestor of HEAD, else BASE · env QC_VIS5_TICKET_BASE overrides ◂ */
+export const TICKET_BASE: Record<Tk, string> = { "5b": "", "5c": "7d532038e3530b336903e24615e2e4db2b94d5fe" }; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
+export const ticketBase = (tk: Tk) => (TICKET_BASE[tk] ? pinnedBase(TICKET_BASE[tk], BASE, "QC_VIS5_TICKET_BASE") : BASE); // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
 export const sha16 = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 16);
 
 // ═════════════ ticket file lists (brief §6/§7 · 5b-1 · 5c §7) ═════════════
@@ -57,6 +62,7 @@ export function diffStatics(tk: Tk): { outside: string[]; bad: string[]; files: 
  for (const f of ch) {
   if (f.startsWith("ledger/") || SHARED_FREE.includes(f)) continue;
   if (vis5aOk(f)) continue; // ORACLE-EDIT (HR VIS-5a · controller) S1 ◂
+  if (vis5eOk(BASE, f) === true) continue; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov S1/S2: VIS5E_ALLOW — a VIS-5e lane file (fresh: marker in lines 1–3 · edited: every hunk "HR VIS-5e … ◂", own lane) or a controller oracle edit ◂
   // ORACLE-EDIT (HR VIS-5c · controller r2) S1/S2: walker + walk seed (round-2 walk assertions/states) accepted only when EVERY hunk adds a VIS-5 ticket marker ·
   //   module-tabs.tsx (a VIS-5b file) takes VIS-5c hunks only for the profile's module-tab highlight (ruling P14) — every such hunk marked "HR VIS-5c" · never a whole file ◂
   if (V5_TOOLS.includes(f) && fileAt(BASE, f) !== null && hunksOf(f).length > 0 && hunksOf(f).every((h) => marked(h, MARK["5b"]) || marked(h, MARK["5c"]))) continue; // ORACLE-EDIT (HR VIS-5c · controller r2) ◂
@@ -75,7 +81,8 @@ export function diffStatics(tk: Tk): { outside: string[]; bad: string[]; files: 
  for (const h of ch.includes(UI) ? hunksOf(UI) : []) {
   const imp = h.a <= ie + 1 && h.added.concat(h.removed).every((l) => /^\s*(import\b|\}?\s*from\b|[\w{},\s]*$|\/\/)/.test(l) || l.includes("HR VIS-5"));
   const mine = marked(h, MARK[tk]) && (imp || inRange(h, me.ranges)), theirs = !marked(h, MARK[tk]) && marked(h, MARK[tk === "5b" ? "5c" : "5b"]) && (imp || inRange(h, other.ranges));
-  if (!mine && !theirs) bad.push(`ui.tsx@${h.a}+${h.an}:${marked(h, MARK[tk]) ? "range" : "unmarked"}`);
+  const v5e = vis5eJudge({ file: UI, isNew: false, hunks: [h] }) === true; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov S2: a ui.tsx hunk of VIS-5e lane A ("HR VIS-5e … ◂") ◂
+  if (!mine && !theirs && !v5e) bad.push(`ui.tsx@${h.a}+${h.an}:${marked(h, MARK[tk]) ? "range" : "unmarked"}`);
  }
  return { outside, bad, files: ch };
 }
@@ -86,7 +93,7 @@ export function msgStatics(tk: Tk): Record<string, boolean | string> {
  const r: Record<string, boolean | string> = {};
  for (const [lc, p] of [["th", TH], ["en", EN]] as const) {
   const b = flat(base(p) ?? {}), n = flat(jsonOf(p) ?? {});
-  const moved = [...new Set([...Object.keys(b), ...Object.keys(n)])].filter((k) => JSON.stringify(b[k]) !== JSON.stringify(n[k]) && !k.startsWith(`hr.${me.block}.`) && !k.startsWith(`hr.${oth}.`) && !/^hr\.(run2|payview)\./.test(k) && !(lc === "th" && k in LIFE_MOCKUP && n[k] === LIFE_MOCKUP[k])); /* ORACLE-EDIT (HR VIS-5c · controller r2) S5: + the listed hr.life keys re-worded to the mockup (th, exact value) ◂ */ // ORACLE-EDIT (HR VIS-5a · controller) S5 (re-merge 2): VIS-5a's message keys (hr.run2.* · hr.payview.*, the same key-path rule as leave-3 ST3) are not "other" keys ◂
+  const moved = [...new Set([...Object.keys(b), ...Object.keys(n)])].filter((k) => JSON.stringify(b[k]) !== JSON.stringify(n[k]) && !k.startsWith(`hr.${me.block}.`) && !k.startsWith(`hr.${oth}.`) && !/^hr\.(run2|payview)\./.test(k) && !(lc === "th" && k in LIFE_MOCKUP && n[k] === LIFE_MOCKUP[k]) && !vis5eKeyOk({ key: k, isNew: !(k in b) }) /* ORACLE-EDIT (HR VIS-5e · controller) 20 Nov S5: VIS5E_ALLOW keys (hr.datefield · new keys of a VIS-5e lane block) ◂ */); /* ORACLE-EDIT (HR VIS-5c · controller r2) S5: + the listed hr.life keys re-worded to the mockup (th, exact value) ◂ */ // ORACLE-EDIT (HR VIS-5a · controller) S5 (re-merge 2): VIS-5a's message keys (hr.run2.* · hr.payview.*, the same key-path rule as leave-3 ST3) are not "other" keys ◂
   r[`${lc}Only`] = !moved.length || moved.slice(0, 3).join(",");
   const hk = Object.keys((jsonOf(p) ?? {}).hr ?? {});
   r[`${lc}After`] = hk.indexOf(me.block) > 0 && hk.indexOf(me.block) === hk.indexOf(me.after) + 1;
@@ -106,7 +113,7 @@ export function msgStatics(tk: Tk): Record<string, boolean | string> {
 
 // ═════════════ inventory ═════════════
 type Row = { page: string; testid: string; wo?: string; conditional?: string; via?: string };
-export const invRows = (atBase: boolean): Row[] => { try { return ((atBase ? JSON.parse(fileAt(BASE, INV) ?? "{}") : jsonOf(INV))?.rows ?? []) as Row[]; } catch { return []; } };
+export const invRows = (atBase: boolean, base = BASE): Row[] => { try { return ((atBase ? JSON.parse(fileAt(base, INV) ?? "{}") : jsonOf(INV))?.rows ?? []) as Row[]; } catch { return []; } }; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov: + base (ticket pin) ◂
 export const idRe = (id: string) => (id.endsWith("*") ? id.slice(0, -1) : id);
 /** every id → a row (page · wo) */
 export function invHas(ids: string[], page: string, wo: string): string[] {
@@ -116,9 +123,9 @@ export function invHas(ids: string[], page: string, wo: string): string[] {
 /** source text of HR UI (modules + pages + components) for "id still exists" */
 export const uiSource = () => [...srcFiles("src/lib/modules/hr"), ...srcFiles("src/app/app/sys/[id]"), "src/components/module-tabs.tsx"].filter((f) => f.endsWith(".tsx") || f.endsWith(".ts")).map((f) => rd(f)).join("\n");
 /** ids that rows of `page` named at BASE and the source no longer contains */
-export function baseIdsGone(page: string): string[] {
+export function baseIdsGone(page: string, base = BASE): string[] { // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov: + base (ticket pin) ◂
  const src = uiSource();
- return [...new Set(invRows(true).filter((r) => r.page === page).map((r) => r.testid))].filter((id) => !src.includes(idRe(id).replace(/-$/, "")));
+ return [...new Set(invRows(true, base).filter((r) => r.page === page).map((r) => r.testid))].filter((id) => !src.includes(idRe(id).replace(/-$/, ""))); // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
 }
 
 // ═════════════ pinned bodies (golden = base 09713f430) ═════════════

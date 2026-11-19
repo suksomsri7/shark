@@ -6,7 +6,8 @@
 import { execFileSync } from "node:child_process";
 import { type Any, type Def, ROOT, rd, errText, makeRegistry, stripComments, importsOf, flat, jsonOf, fileAt, srcFiles } from "./qc-hr-lib.mjs";
 import { installNetGuard, NET } from "./qc-hr-h4.3-lib.mjs";
-import { H, BASE, TH, EN, INV, installIntl, renderTree, h, textOfHtml, unent } from "./qc-hr-vis-5-lib.mjs";
+import { H, BASE, TH, EN, INV, installIntl, renderTree, h, textOfHtml, unent, ticketBase } from "./qc-hr-vis-5-lib.mjs";
+import { vis5eOk, vis5eKeyOk, vis5eJudge, pinnedBase, VIS5E_TICKET_BASE, VIS5E_ORACLE_EDITS, type Judge } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ▸ VIS5E_ALLOW + ticket-base pin (X-N* · X-B1 · C0-S1/S2/S5 post-merge) ◂
 
 const SUITE = "qc-hr-vis-5e", ARGV = process.argv.slice(2), FORCE = process.env.QC_FORCE === "1" || ARGV.includes("--force-run");
 const MK = "HR VIS-5e";
@@ -46,6 +47,17 @@ const CHECKS: Def[] = [
  // ═════════════ lane C — TODO (append here) ═════════════
  // ═════════════ lane D — TODO (append here, only if C2 opens lane D) ═════════════
  // ═════════════ controller — VIS5E_ALLOW negative control (append when the allowlists land · design in hr-VIS-5e-oracle.md §4) ═════════════
+ // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ▸ X-N1…X-N8 synthetic inputs that vis5eJudge must REFUSE · X-N9 the accept case (control: not vacuous) · X-B1 ticket-base pin ◂
+ D("X-N1", "§7.8", "CG", "[pure] [control] refused: a lane file with one marked + one unmarked hunk · a hunk with no added line (bare removal)"), // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
+ D("X-N2", "§7.8", "CG", "[pure] [control] refused: \"HR VIS-5e … ◂\" only on a REMOVED line"), // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
+ D("X-N3", "§7.8", "CG", "[pure] [control] refused: \"HR VIS-5e\" on the added line without \"◂\""), // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
+ D("X-N4", "§7.8", "CG", "[pure] [control] refused: fully marked hunks in files of no lane (hr/payroll-rules.ts · prisma/schema.prisma · hr/settings/page.tsx = VIS-5d)"), // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
+ D("X-N5", "§7.8", "CG", "[pure] [control] refused: fresh file with the marker on line 4 · new file with the marker that is not in a fresh list"), // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
+ D("X-N6", "§7.8", "CG", "[pure] [control] refused: messages — existing key outside hr.datefield changed (hr.run2.done th value) · new key outside every lane block · an existing lane-block key re-valued · inventory row without wo VIS-5e / base row gone"), // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
+ D("X-N7", "§7.8", "CG", "[pure] [control] refused: cross-lane — lane-B file (payroll-ui.tsx) whose marked hunk claims lane A"), // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
+ D("X-N8", "§7.8", "CG", "[pure] [control] refused: older oracle edited with \"HR VIS-5e … ◂\" but no \"ORACLE-EDIT (HR VIS-5e\" · an oracle not in VIS5E_ORACLE_EDITS"), // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
+ D("X-N9", "§7.8", "CG", "[pure] [control] ACCEPTED: lane-B file all hunks marked (one claims B) · ui.tsx lane A · C0 fresh file marker line 1 · new hr.nav key + hr.datefield key · VIS-5e inventory row · controller oracle edit"), // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
+ D("X-B1", "post-merge", "CG", "[git] [control] ticket bases: pinnedBase(VIS-5e 747095210) = pin (ancestor of HEAD) · non-ancestor pin → falls back to merge-base · vis-5c ticketBase = 7d532038e"), // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
 ];
 const R = makeRegistry(SUITE, "", CHECKS);
 if (ARGV.includes("--list")) { R.printList(); process.exit(0); }
@@ -57,7 +69,8 @@ const THAI = /[฀-๿]/;
 const git = (a: string[]) => { try { return execFileSync("git", a, { cwd: ROOT, encoding: "utf8", maxBuffer: 64 << 20, stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return ""; } };
 const built = rd(F.comp).includes(MK) || rd(F.rules).includes(MK);
 if (!built && !FORCE) R.skipExit([`no "${MK}" marker in ${F.comp} / ${F.rules} (lane C0 not built)`]);
-console.log(`base=${BASE.slice(0, 9)} built=${built}`);
+const TB = pinnedBase(VIS5E_TICKET_BASE, BASE, "QC_VIS5E_TICKET_BASE"), C0_IN_BASE = fileAt(BASE, F.comp) !== null; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ▸ TB = frozen pre-ticket base (C0-S2 "new file" keeps its meaning after the merge) · C0_IN_BASE = a later lane / session/hr: other lanes' files under VIS5E_ALLOW (C0-S1/S5) ◂
+console.log(`base=${BASE.slice(0, 9)} ticketBase=${TB.slice(0, 9)} c0InBase=${C0_IN_BASE} built=${built}`); // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
 
 // residue snapshot (C0-Z1) — before anything runs
 const snap = () => git(["status", "--porcelain", "--untracked-files=all", "--", "src", "prisma", "scripts"]);
@@ -79,11 +92,11 @@ try {
 // ═════════════ C0 statics ═════════════
 {
  const ch = [...new Set([...git(["diff", "--name-only", BASE, "--"]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", "src", "scripts", "prisma"]).split("\n")].filter(Boolean))];
- const outside = ch.filter((f) => !f.startsWith("ledger/") && !C0_FILES.includes(f) && !ORACLES.includes(f));
+ const outside = ch.filter((f) => !f.startsWith("ledger/") && !C0_FILES.includes(f) && !ORACLES.includes(f) && !((C0_IN_BASE || VIS5E_ORACLE_EDITS.includes(f)) && vis5eOk(BASE, f) === true)); // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov C0-S1: the controller's marked oracle edits (VIS5E_ORACLE_EDITS) · once C0 is in base, a later lane's files under VIS5E_ALLOW (on the C0 lane itself: C0 files only) ◂
  const frozen = [F.uidate, F.plabel].filter((f) => (fileAt(BASE, f) ?? "∅") !== rd(f));
  chk("C0-S1", !outside.length && !frozen.length, "C0 files only", `outside=${L(outside)} frozen=${L(frozen)} base=${BASE.slice(0, 9)}`);
  const head3 = (f: string) => rd(f).split("\n").slice(0, 3).join("\n");
- const s2 = { comp: (!!rd(F.comp) && fileAt(BASE, F.comp) === null && head3(F.comp).includes(MK)) || (rd(F.comp) ? "marker/new" : "absent"), rules: (!!rd(F.rules) && fileAt(BASE, F.rules) === null && head3(F.rules).includes(MK)) || (rd(F.rules) ? "marker/new" : "absent") };
+ const s2 = { comp: (!!rd(F.comp) && fileAt(TB, F.comp) === null && head3(F.comp).includes(MK)) || (rd(F.comp) ? "marker/new" : "absent"), rules: (!!rd(F.rules) && fileAt(TB, F.rules) === null && head3(F.rules).includes(MK)) || (rd(F.rules) ? "marker/new" : "absent") }; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov C0-S2: new vs the ticket base TB (post-merge BASE = HEAD would have both files) ◂
  chk("C0-S2", all(s2), "both new + marked", fails(s2));
  const rs = rd(F.rules), rc = stripComments(rs);
  const exportsOf = (s: string) => new Set([...s.matchAll(/export\s+(?:async\s+)?(?:function|const|let)\s+(\w+)/g)].map((m) => m[1]!).concat([...s.matchAll(/export\s*\{([^}]*)\}/g)].flatMap((m) => m[1]!.split(",").map((x) => x.trim().split(/\s+as\s+/).pop()!))));
@@ -105,7 +118,7 @@ try {
  s5.enNoThai = s5.exists && Object.values(blk.en).every((v) => !THAI.test(String(v)));
  s5.required = (s5.exists && DF_KEYS.every((k) => k in blk.th)) || DF_KEYS.filter((k) => !(k in blk.th)).join("/");
  for (const [lc, p] of [["th", TH], ["en", EN]] as const) {
-  const b = base(p), n = flat(jsonOf(p) ?? {}), moved = [...new Set([...Object.keys(b), ...Object.keys(n)])].filter((k) => JSON.stringify(b[k]) !== JSON.stringify(n[k]) && !k.startsWith("hr.datefield."));
+  const b = base(p), n = flat(jsonOf(p) ?? {}), moved = [...new Set([...Object.keys(b), ...Object.keys(n)])].filter((k) => JSON.stringify(b[k]) !== JSON.stringify(n[k]) && !k.startsWith("hr.datefield.") && !(C0_IN_BASE && vis5eKeyOk({ key: k, isNew: !(k in b) }))); // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov C0-S5: later lanes' new keys under their blocks once C0 is in base ◂
   s5[`${lc}Only`] = !moved.length || moved.slice(0, 3).join(",");
  }
  chk("C0-S5", all(s5), "all", fails(s5));
@@ -252,6 +265,30 @@ const ruErr = RU.__err ? `rules ${RU.__err}` : "";
 //  - B2/B11: refusals return allowlisted codes instead of throwing · non-viewer refusal bytes identical (PRIV-3 R7) · pressed through the page on every refusal path
 // ═════════════ controller (TODO) ═════════════
 //  - after all lanes: census above = 0 outside date-fields.tsx · testid ↔ inventory for every lane · VIS5E_ALLOW negative control (notes §4)
+// ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ▸ VIS5E_ALLOW negative control (pure · synthetic) ◂
+{
+ const hk = (added: string[], removed: string[] = []) => ({ added, removed }), OK = "// HR VIS-5e ◂", PU = `${H}payroll-ui.tsx`; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
+ const refused = (cases: [string, Judge][]) => cases.map(([n, j]) => [n, vis5eJudge(j)] as const).filter(([, v]) => v === true).map(([n]) => n); // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
+ const say = (cases: [string, Judge][]) => cases.map(([n, j]) => `${n}:${String(vis5eJudge(j)).slice(0, 40)}`).join(" | "); // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
+ const N: Record<string, [string, Judge][]> = { // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
+  "X-N1": [["mixed", { file: PU, isNew: false, hunks: [hk([`x ${OK}`]), hk(["y"])] }], ["bare", { file: PU, isNew: false, hunks: [hk([`x ${OK}`]), hk([], ["z"])] }], ["none", { file: PU, isNew: false, hunks: [] }]], // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
+  "X-N2": [["removedOnly", { file: PU, isNew: false, hunks: [hk(["x"], [`old ${OK}`])] }]], // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
+  "X-N3": [["noTri", { file: PU, isNew: false, hunks: [hk(["x // HR VIS-5e"])] }]], // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
+  "X-N4": [["rules", { file: `${H}payroll-rules.ts`, isNew: false, hunks: [hk([`x ${OK}`])] }], ["prisma", { file: "prisma/schema.prisma", isNew: false, hunks: [hk([`x ${OK}`])] }], ["settings", { file: "src/app/app/sys/[id]/hr/settings/page.tsx", isNew: false, hunks: [hk([`x ${OK}`])] }], ["str", { file: `${H}payroll.ts`, isNew: false, hunks: [hk([`const s = "HR VIS-5e ◂";`])] }]], // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
+  "X-N5": [["line4", { file: `${H}date-fields.tsx`, isNew: true, head3: "\"use client\";\n// date fields\n" }], ["notFresh", { file: `${H}hub-ui2.tsx`, isNew: true, head3: "// HR VIS-5e ◂" }], ["newInEdited", { file: PU, isNew: true, head3: "// HR VIS-5e ◂" }]], // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
+  "X-N6": [["run2", { file: TH, isNew: false, keys: [{ key: "hr.run2.done", isNew: false }] }], ["foreignNew", { file: EN, isNew: false, keys: [{ key: "hr.datefield.empty", isNew: true }, { key: "hr.foo.bar", isNew: true }] }], ["reValued", { file: TH, isNew: false, keys: [{ key: "hr.hub.title", isNew: false }] }], ["noKeys", { file: TH, isNew: false, keys: [] }],
+   ["invWo", { file: INV, isNew: false, rows: { added: [{ wo: "VIS-5d" }], gone: 0 } }], ["invGone", { file: INV, isNew: false, rows: { added: [{ wo: "VIS-5e" }], gone: 1 } }]], // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
+  "X-N7": [["crossAB", { file: PU, isNew: false, hunks: [hk(["x // HR VIS-5e · A ◂"])] }], ["crossC0", { file: `${H}ui.tsx`, isNew: false, hunks: [hk(["x // HR VIS-5e C ◂"])] }]], // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
+  "X-N8": [["oracleNoOE", { file: "scripts/qc-hr-priv-2.mts", isNew: false, hunks: [hk([`x ${OK}`])] }], ["oracleNotListed", { file: "scripts/qc-hr-h3.6.mts", isNew: false, hunks: [hk(["x // ORACLE-EDIT (HR VIS-5e · controller) ◂"])] }]], // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
+ }; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
+ for (const [id, cases] of Object.entries(N)) { const acc = refused(cases); chk(id, !acc.length, "all refused", acc.length ? `ACCEPTED ${acc.join(",")}` : say(cases)); } // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
+ const P: [string, Judge][] = [["laneB", { file: PU, isNew: false, hunks: [hk([`x ${OK}`]), hk(["y // HR VIS-5e · B ◂"], ["old"])] }], ["uiA", { file: `${H}ui.tsx`, isNew: false, hunks: [hk([`x ${OK}`])] }], ["c0", { file: `${H}date-fields-rules.ts`, isNew: true, head3: "// HR VIS-5e ◂ rules" }], // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
+  ["msg", { file: TH, isNew: false, keys: [{ key: "hr.nav.home", isNew: true }, { key: "hr.datefield.empty", isNew: false }] }], ["inv", { file: INV, isNew: false, rows: { added: [{ wo: "VIS-5e" }], gone: 0 } }], ["oe", { file: "scripts/qc-hr-vis-5a.mts", isNew: false, hunks: [hk(["x // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂"])] }], ["mePage", { file: "src/app/app/me/hr/pay/page.tsx", isNew: false, hunks: [hk([`x ${OK}`])] }]]; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
+ const rej = P.filter(([, j]) => vis5eJudge(j) !== true); // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
+ chk("X-N9", !rej.length && vis5eKeyOk({ key: "hr.legacy.x", isNew: true }) && !vis5eKeyOk({ key: "hr.legacy.x", isNew: false }), "all accepted", rej.map(([n, j]) => `${n}:${vis5eJudge(j)}`).join(" | ") || `ok ${P.length}`); // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
+ const tb = pinnedBase(VIS5E_TICKET_BASE, BASE), fb = pinnedBase("0123456789abcdef0123456789abcdef01234567", BASE), t5c = ticketBase("5c"); // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
+ chk("X-B1", tb === VIS5E_TICKET_BASE && fb === BASE && t5c.startsWith("7d532038e"), "pin · fallback · 5c pin", `vis5e=${tb.slice(0, 9)} bogus→${fb.slice(0, 9)} 5c=${t5c.slice(0, 9)} base=${BASE.slice(0, 9)}`); // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
+}
 } catch (e) {
  crashed = errText(e);
  console.log(`🔴 harness error: ${crashed} ${(e as Error)?.stack?.split("\n").slice(1, 4).join(" | ")}`);
