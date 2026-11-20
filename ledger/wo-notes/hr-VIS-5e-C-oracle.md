@@ -92,3 +92,45 @@ vis-5e forced ×2 + unforced: identical **36/46**, failing exactly C-S4 S5 S6 S7
 - C-S8 judges only literal/const classNames (unresolved expressions are skipped); real heights = walker.
 - C-S9 covers the named ids only; other disabled controls in lane-C files = walker.
 - Typecheck not run (oracle writer; builder runs it once).
+
+
+## ORACLE-EDIT round 20 Nov (takeover)
+Oracle writer of the takeover round · head before 78c3b6fbf · no `src/` file, no walker / matrix / seed / inventory file touched. Markers: `HR VIS-5e ◂ shared (takeover)` (own oracle files) · `ORACLE-EDIT (HR VIS-5e · takeover round 20 Nov) … ◂` (older suites).
+Files: `qc-hr-vis-5e.mts` · `qc-hr-vis-5e-lib.mts` · `qc-hr-h2.2.mts` · `qc-hr-preprod-1.mts`.
+
+| # | request | verdict | what changed | negative control |
+|---|---|---|---|---|
+| 1 | h2.2 S5.7 — `import { HrTimeField } from "./date-fields"` in roster-ui | **ACCEPTED** — verified: `bad=./date-fields` was the only finding; D11 obliges roster-ui to use the C0 component; `date-fields.tsx` is a "use client" file importing only react · next-intl · its pure rules file | the `allowed` import pattern gains `date-fields` (exact module name, `./` or `@/lib/modules/hr/`). The db-reach walk of the check still follows it | on the real roster-ui text with four injected imports (`./date-fields-rules` · `./date-fields2` · `@/lib/core/db` · `./roster`): all four still `bad`, db-reach still flags the two db paths; the real file → `bad=[] db=[]` |
+| 2 | preprod-1 PP1-ST2 — accept vis5eOk for correction-ui / ot-ui | **ACCEPTED, narrow** — verified: the red list was exactly `correction-ui.tsx, ot-ui.tsx` (D11 swaps, every hunk `HR VIS-5e · C … ◂`) | shared helper `vis5eFrozen("preprod-1 PP1-ST2", f, BASE)`: the file must be NAMED for the check in `VIS5E_FROZEN_SRC` (shared lib block) AND pass `vis5eOk` (own lane's marker on every hunk). One import line + one call in the ST2 filter — **the same text as on lane B** | vis-5e **X-N10** (pure): unlisted file / judge refuses / unknown check → false. On the real lane diff: `roster-ui.tsx`, `self-ui.tsx` (marked lane-C files NOT named for this check) → false · `reports-ui.tsx` (named, lane B, no lane-C hunks) → false · `correction-ui.tsx`, `ot-ui.tsx` → true |
+| 3 | old item: walker INV-LEAK staff `hr-att-slot-*` | **LEFT AS KNOWN — no oracle edit** | — | — |
+
+Reason for 3: the finding comes from the walker (`walk-hr.mts` `invLeaks`) reading `scripts/hr-ui-inventory.json` (row `hr-att-slot-*`, page /hr/attendance, wo H2.5: `roles` owner/manager/manager-branch · `hiddenFor` … staff). Neither file is a `scripts/qc-*` oracle, so it is outside an oracle writer's edit scope, and no qc suite is red because of it. It is pre-existing: both render sites of the id (`attendance-ui.tsx` AttendanceDayView l.247 · AttendanceMonthView l.434) come from H2.5 (95d85cb18) and lane C's diff does not touch a `hr-att-slot` line. My reading (not verified in a browser): the month view is also the staff member's OWN calendar, where the slot of their own shift is their own data → the inventory row's `hiddenFor: staff` looks too wide rather than the page leaking; brief C7 already says to re-walk `refusals` + `cov-*` on current session/hr before interpreting INV-LEAK. Owner: controller (tools lane T / inventory row, or a PRIV ticket if the re-walk shows another person's slot).
+
+Also checked (request "every suite that renders a part containing date fields"): on lane C priv-2 47/47, vis-5a 42/42, h1.1 81/81, preprod-1b 25/25 are green without the provider wrap (they render PayrollSection, which lane C does not change) → no edit here; the wrap for those four suites is on lane B only (helper `vis5eIntlWrap` is in the shared block on both lanes).
+
+### Suites (forced, lane wrapper)
+| suite | before (78c3b6fbf) | after |
+|---|---|---|
+| qc-hr-vis-5e | 46/46 | **47/47** (+ X-N10 shared control) · unforced 47/47 |
+| qc-hr-h2.2 | 59/60 (S5.7) | **60/60** |
+| qc-hr-preprod-1 | 56/57 (PP1-ST2) | **57/57** |
+| vis-5a · vis-5b · vis-5c · vis-5d · priv-2 · h4.3 · leave-3 | (builder: green) | 42/42 · 34/34 · 43/43 · 28/28 · 47/47 · 45/45 · 53/53 |
+| h1.1 · preprod-1b (unedited here) | 81/81 · 25/25 | not re-run after (no edit) |
+| qc-hr-priv-3 | 27/28 (S4) | 27/28 (S4 — normal on a lane) |
+| fitness · fitness-hr (env + no env) | — | 54/54 · 9/9 both modes |
+No DB residue (suite residue checks green · C0-Z1 green); no server / walk seed started. Not run by me: typecheck (not allowed in this step), h0.5, qc-nav-functions, the rest of the picker.
+
+### Reds left on lane C and who owns them
+| red | owner |
+|---|---|
+| priv-3 **S4** | later re-gold / merge round (controller) |
+| h0.5 S6.2/4/5/7 (backfill child via `qc4.sh`) · qc-nav-functions S5 (HOTEL/BOOKING) — reported by the builder, not re-run | known debt |
+| walker: INV-LEAK `hr-att-slot-*` (staff) | controller — see 3 above |
+| walker: PAGE-CRASH on `hr-me-empty-home` for plain member N | **builder** — investigate first (not an oracle matter) |
+
+### Merge (union) notes
+- `qc-hr-vis-5e-lib.mts`: the **shared block** (between `const isMsg …` and `export type Hk`) is byte-identical on lanes B and C → keep one copy. Lane-C block at the end of the file untouched.
+- `qc-hr-vis-5e.mts`: `X-N10` registry line + its evaluation line + the changed `X-N8` sample line = identical on B and C.
+- `qc-hr-preprod-1.mts`: identical on B and C.
+- `qc-hr-h2.2.mts`: lane C only → take lane C's version.
+- A new lane file for a frozen check later = one more name in `VIS5E_FROZEN_SRC` (shared block), changed identically wherever the block lives.

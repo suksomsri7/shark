@@ -185,7 +185,7 @@ function runStatic(): void {
     chk("S5.1", Object.values(r).every(Boolean), "type-only imports · no clock · no Intl", failedKeys(r));
   }
   {
-    const allowed = (s: string) => /^(react|next-intl|next\/navigation)$|^@\/components\/|^(\.\/|@\/lib\/modules\/hr\/)(roster-board-shared|roster-actions)$/.test(s);
+    const allowed = (s: string) => /^(react|next-intl|next\/navigation)$|^@\/components\/|^(\.\/|@\/lib\/modules\/hr\/)(roster-board-shared|roster-actions|date-fields)$/.test(s); // ORACLE-EDIT (HR VIS-5e · takeover round 20 Nov) S5.7 ▸ + the C0 date/time components (hr/date-fields.tsx — a "use client" file that imports only react · next-intl · its pure rules file; D11 makes roster-ui use HrTimeField) · every other import is still refused and the db-reach walk (c.dbReach) still follows date-fields ◂
     const c = clientImports(ui, allowed, /roster-actions$/);
     const r = { useClient: c.useClient, allowedOnly: c.n > 0 && !c.bad.length, noDb: !c.dbReach.length, pointer: /onPointerDown/.test(ui) && !/draggable\s*=|onDragStart/.test(ui), actions: /moveRosterEntryAction\(/.test(ui) && /addRosterEntryAction\(/.test(ui) };
     chk("S5.7", Object.values(r).every(Boolean), "use client · allowed imports · no db path · pointer · actions", `${failedKeys(r)} bad=${c.bad} db=${c.dbReach}`);
