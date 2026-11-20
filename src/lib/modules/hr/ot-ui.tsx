@@ -49,15 +49,15 @@ export function OtRequestForm({ systemId, employees, canSelf }: { systemId: stri
       <div className="flex flex-wrap items-end gap-2">
         <label className="flex flex-col gap-1 text-xs">
           {t("date")}
-          <HrDateField name="date" required />{/* HR VIS-5e · C ▸ D11 ◂ */}
+          <HrDateField name="date" required className="min-w-36" />{/* HR VIS-5e · C ▸ D11: ช่องว่างไม่หดเหลือความกว้างของขีด ◂ */}
         </label>
         <label className="flex flex-col gap-1 text-xs">
           {t("start")}
-          <HrTimeField name="start" required step={60} className="w-28" />{/* HR VIS-5e · C ▸ D11 ◂ */}
+          <HrTimeField name="start" required step={60} className="min-w-28" />{/* HR VIS-5e · C ▸ D11: min-w — ตัวสำรอง (ชั่วโมง : นาที) ไม่ถูกตัด ◂ */}
         </label>
         <label className="flex flex-col gap-1 text-xs">
           {t("end")}
-          <HrTimeField name="end" required step={60} className="w-28" />{/* HR VIS-5e · C ▸ D11 ◂ */}
+          <HrTimeField name="end" required step={60} className="min-w-28" />{/* HR VIS-5e · C ▸ D11: min-w — ตัวสำรอง (ชั่วโมง : นาที) ไม่ถูกตัด ◂ */}
         </label>
       </div>
       <label className="flex flex-col gap-1 text-xs">
