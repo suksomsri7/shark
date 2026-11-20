@@ -244,7 +244,7 @@ export async function HrRequestsView({
       </div>
       {quota && (
         <aside data-testid="hr-inbox-quota" className="card flex min-w-0 flex-col gap-3 self-start p-4">
-          <h2 className="text-sm font-medium">{t("quota.title", { year: String(quota.year + 543) })}</h2>
+          <h2 className="text-sm font-medium">{t("quota.title", { year: String(quota.year + ((await getLocale()) === "en" ? 0 : 543)) }) /* HR VIS-5e · A ◂ L10 ปี ค.ศ. บนจออังกฤษ (OQ3) */}</h2>
           {quota.policies.length === 0 || quota.rows.length === 0 ? (
             <p className={`text-sm ${muted}`}>{t("quota.empty")}</p>
           ) : (

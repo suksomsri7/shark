@@ -56,7 +56,7 @@ const td = "whitespace-nowrap border-b border-[color:var(--color-line)] px-3 py-
 // HR VIS-5d ▸ หัว/ช่องที่ตัดบรรทัดได้ — ตารางต้องอยู่ในการ์ดเสมอ (ห้ามเลื่อนข้าง · ไม่บังคับความกว้าง) ◂
 const thW = th.replace("whitespace-nowrap", "whitespace-normal"); // HR VIS-5d ◂
 const tdW = td.replace("whitespace-nowrap", "whitespace-normal"); // HR VIS-5d ◂
-const dayText = (t: T, lc: string, day: string) => (day === "1970-01-01" ? t("defaultSet") : formatShortDate(`${day}T00:00:00+07:00`, lc)); // HR VIS-5e · A ◂
+const dayText = (t: T, lc: string, day: string) => (day === "1970-01-01" ? t("defaultSet") : formatShortDate(`${day}T00:00:00+07:00`, lc).replace(/ /g, "\u00a0")); // HR VIS-5e · A ◂ · 5d-M6/V4 วันไม่ตัดกลาง
 const lead = (rows: LawViewRow[]) => rows.find((r) => r.inForce) ?? rows[rows.length - 1] ?? null;
 const ordered = (rows: LawViewRow[]) => { const l = lead(rows); return l ? [l, ...rows.filter((r) => r !== l)] : rows; };
 function Chip({ text }: { text: string }) {
@@ -66,7 +66,7 @@ function StatusChip({ t, r, onDay }: { t: T; r: LawViewRow; onDay: string }) {
   return <span className={`inline-flex rounded-lg border px-2.5 py-1 text-xs ${r.inForce ? "border-[color:var(--color-ink)] font-bold" : `border-[color:var(--color-line)] ${muted}`}`}>{statusText(t, r, onDay)}</span>;
 }
 function Approved({ t, r, lc }: { t: T; r: LawViewRow | null; lc: string }) { // HR VIS-5e · A ◂ + lc
-  return r?.approvedByName && r.approvedAt ? <span>{t("approvedBy", { name: r.approvedByName, date: formatShortDate(r.approvedAt, lc) }) /* HR VIS-5e · A ◂ */}</span> : null;
+  return r?.approvedByName && r.approvedAt ? <span>{t("approvedBy", { name: r.approvedByName, date: formatShortDate(r.approvedAt, lc).replace(/ /g, "\u00a0") }) /* HR VIS-5e · A ◂ · 5d-M6/V4 วันไม่ตัดกลาง */}</span> : null;
 }
 // ◂ HR VIS-5d
 
@@ -222,7 +222,7 @@ export async function LawTableView({ view }: { view: LawView }) {
                   <thead>
                     <tr>
                       {ssoCols.map((c, i) => (
-                        <th key={c} className={`${thW} ${i > 0 && i < 6 ? "text-right" : ""}`}>{/* HR VIS-5d ▸ หัวคอลัมน์ตัดบรรทัดได้ (en ยาว) ◂ */}
+                        <th key={c} className={`${c.includes(" ") ? thW : th /* HR VIS-5e · A ◂ 5d-V1 หัวที่ไม่มีช่องว่าง (ไทย) ไม่ตัดกลางคำ */} ${i > 0 && i < 6 ? "text-right" : ""}`}>{/* HR VIS-5d ▸ หัวคอลัมน์ตัดบรรทัดได้ (en ยาว) ◂ */}
                           {c}
                         </th>
                       ))}

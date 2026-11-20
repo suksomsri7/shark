@@ -97,7 +97,7 @@ export default async function SystemPage({
           href="/app/settings/connections"
           className="text-sm text-[color:var(--color-accent)]"
         >
-          {sys.type === "HR" && tNav ? tNav("links") : "จัดการการเชื่อมระบบ →" /* HR VIS-5e · A ◂ L3 */}
+          {sys.type === "HR" && tNav ? <span className="inline-flex min-h-11 items-center">{tNav("links")}</span> : "จัดการการเชื่อมระบบ →" /* HR VIS-5e · A ◂ L3 · B8 ลิงก์ของกิ่ง "HR" สูง 44 px */}
         </Link>
       )}
 

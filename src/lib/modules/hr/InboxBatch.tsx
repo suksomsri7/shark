@@ -330,7 +330,7 @@ export default function InboxBatch({ systemId, items, compact = false, focus = n
             key={it.id}
             id={`req-${it.id}`}
             data-testid={`hr-inbox-item-${it.id}`}
-            className={`card flex flex-col ${selectable ? "gap-2 p-3" : "gap-3 p-4"} ${checked || focus === it.id ? "border-[color:var(--color-accent)]" : ""}` /* HR VIS-5b ▸ การ์ดเตี้ยลงบนหน้าภาพรวม ◂ */}
+            className={`card flex flex-col gap-2 p-3 ${checked || focus === it.id ? "border-[color:var(--color-accent)]" : ""}` /* HR VIS-5b ▸ การ์ดเตี้ยลงบนหน้าภาพรวม ◂ · HR VIS-5e · A ◂ O8 หน้าคำขอใช้การ์ดแน่นแบบเดียวกัน */}
           >
             <div className="flex items-start gap-3">
               {picking /* HR VIS-5b ◂ */ && (

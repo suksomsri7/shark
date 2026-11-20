@@ -492,11 +492,11 @@ function SettingsForm({ systemId, pol, boards, t, tv, editable, owner }: { syste
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className={`flex flex-col gap-1 text-xs ${muted}`}>
               {t("settings.leadProbation")}
-              <input type="number" name="probationLeadDays" min={0} max={90} defaultValue={pol.probationLeadDays} data-testid="hr-life-lead-probation" className="input min-h-11" />
+              <input type="number" name="probationLeadDays" min={0} max={90} defaultValue={pol.probationLeadDays} data-testid="hr-life-lead-probation" className="input min-h-11 text-[color:var(--color-ink)]" />{/* HR VIS-5e · A ◂ 5d-N4 ค่าในช่องเป็นสีตัวอักษรปกติ */}
             </label>
             <label className={`flex flex-col gap-1 text-xs ${muted}`}>
               {t("settings.leadContract")}
-              <input type="number" name="contractLeadDays" min={0} max={180} defaultValue={pol.contractLeadDays} data-testid="hr-life-lead-contract" className="input min-h-11" />
+              <input type="number" name="contractLeadDays" min={0} max={180} defaultValue={pol.contractLeadDays} data-testid="hr-life-lead-contract" className="input min-h-11 text-[color:var(--color-ink)]" />{/* HR VIS-5e · A ◂ 5d-N4 ค่าในช่องเป็นสีตัวอักษรปกติ */}
             </label>
           </div>
           <label className="flex min-h-11 items-center gap-2 text-sm">
@@ -506,7 +506,7 @@ function SettingsForm({ systemId, pol, boards, t, tv, editable, owner }: { syste
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className={`flex flex-col gap-1 text-xs ${muted}`}>
               {t("settings.board")}
-              <select name="boardId" defaultValue={pol.kanban.boardId ?? ""} className="input min-h-11">
+              <select name="boardId" defaultValue={pol.kanban.boardId ?? ""} className="input min-h-11 text-[color:var(--color-ink)]">{/* HR VIS-5e · A ◂ 5d-N4 */}
                 <option value="">{t("settings.noBoard")}</option>
                 {boards.map((b) => (
                   <option key={b.id} value={b.id}>
@@ -517,7 +517,7 @@ function SettingsForm({ systemId, pol, boards, t, tv, editable, owner }: { syste
             </label>
             <label className={`flex flex-col gap-1 text-xs ${muted}`}>
               {t("settings.assign")}
-              <select name="assignTo" defaultValue={pol.assignTo} className="input min-h-11">
+              <select name="assignTo" defaultValue={pol.assignTo} className="input min-h-11 text-[color:var(--color-ink)]">{/* HR VIS-5e · A ◂ 5d-N4 */}
                 <option value="UNIT_MANAGER">{t("settings.assignManager")}</option>
                 <option value="OWNER">{t("settings.assignOwner")}</option>
               </select>
