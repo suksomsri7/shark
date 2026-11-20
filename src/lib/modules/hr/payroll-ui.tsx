@@ -248,9 +248,9 @@ export async function PayrollSection({ systemId, parts, locale = "th", period }:
               <p className={`text-xs ${muted}`}>{t("noAdjust")}{/* HR VIS-5e · B ◂ */}</p>
             ) : (
               adjustments.slice(0, 30).map((a) => (
-                <div key={a.id} className="flex items-center justify-between gap-2 rounded-lg border px-3 py-2">
+                <div key={a.id} className="flex items-center justify-between gap-2 rounded-lg border px-3 py-2 max-sm:flex-wrap">{/* HR VIS-5e · B ◂ B7 follow-up: at 390 the status + 44 px buttons drop under the text (the amount was cut to "…") */}
                   <span className="min-w-0">
-                    <span className="block truncate text-sm">
+                    <span className="block truncate text-sm max-sm:whitespace-normal">{/* HR VIS-5e · B ◂ the name · kind · amount line wraps on a phone */}
                       {nameByEmp.get(a.employeeId) ?? "—"} · {ADJUST_KIND_LABEL[a.kind] ?? a.kind}{" "}
                       {ADJUST_ADD.has(a.kind) ? "+" : "−"}
                       {formatBaht(a.amountSatang)}
@@ -355,7 +355,7 @@ export async function PayrollSection({ systemId, parts, locale = "th", period }:
             return {
             key: r.id,
             primary: (
-              <span>
+              <span className="whitespace-normal">{/* HR VIS-5e · B ◂ at 390 the period · net line wraps instead of ending in "…" */}
                 {t("runPrimary", { period: pl(r.periodKey), net: formatBaht(fig.net) })}{/* HR PRIV-2 ◂ */}{/* HR VIS-5a ▸ F9 ◂ */}{/* HR VIS-5e · B ◂ */}
               </span>
             ),
@@ -382,7 +382,7 @@ export async function PayrollSection({ systemId, parts, locale = "th", period }:
               );
             })(),
             trailing: (
-              <div className="flex flex-wrap items-center justify-end gap-2">
+              <div className="flex max-w-[11rem] flex-wrap items-center justify-end gap-2 sm:max-w-none">{/* HR VIS-5e · B ◂ B7 follow-up: at 390 the 44 px buttons wrap inside 11rem so the period line keeps its room (the draft row's text column had collapsed to zero) */}
                 <StatusChip value={r.status} map={RUN_STATUS_LABEL} tone={runTone(r.status)} />
                 {allBranches && r.status === "DRAFT" && (
                   // H0.1 ▸ CR12: ปุ่มอนุมัติ/ดึงข้อมูลใหม่/ลบร่าง อยู่ใน RunRowActions — ส่งตัวเลขที่เห็นในแถวนี้ (ยอดสุทธิ · จำนวนคน · เงินเดือนรวม)
