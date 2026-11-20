@@ -49,6 +49,52 @@ export const laneOf = (f: string): Lane | null => LANES.find((l) => VIS5E_ALLOW[
 const LANE_TAG = /HR VIS-5e(?:\s*·\s*|\s+)(?:lane\s+)?(C0|A|B|C|D|T)\b/;
 const isMsg = (f: string) => f === TH || f === EN;
 
+// ═════════════ HR VIS-5e ▸ shared helpers of the ORACLE-EDIT round 20 Nov (takeover) — this block is byte-identical on every lane that carries it (merge = keep one copy) ◂ ═════════════
+import { createRequire as createRequire5e } from "node:module"; // HR VIS-5e ◂ shared (takeover)
+import { join as join5e } from "node:path"; // HR VIS-5e ◂ shared (takeover)
+/** HR VIS-5e ◂ shared (takeover) · the C0 date/time fields are client components that read useLocale()/useTranslations() ⇒ an older suite that renders a server part with its own renderToStaticMarkup (no next-intl provider) throws as soon as a lane swaps a native input for a C0 field.
+ *  Such a suite wraps the node it renders with this: the real NextIntlClientProvider · the real message file of `locale` (the file src/i18n/request.ts serves) · a missing key prints ‹MISSING:ns.key› (never silently empty). Nothing else about the render changes. */
+export function vis5eIntlWrap(node: unknown, locale: string = "th"): unknown {
+ const rq = createRequire5e(join5e(ROOT, "src", "qc-vis5e-anchor.cjs")), lc = locale === "en" ? "en" : "th"; // same CJS instances as the app modules
+ let messages: unknown = {};
+ try { messages = JSON.parse(rd(`src/messages/${lc}/common.json`) || "{}"); } catch { messages = {}; }
+ return rq("react").createElement(rq("next-intl").NextIntlClientProvider, { locale: lc, messages, timeZone: "Asia/Bangkok", onError: () => undefined, getMessageFallback: ({ namespace, key }: { namespace?: string; key: string }) => `‹MISSING:${namespace ?? ""}.${key}›` }, node);
+}
+/** HR VIS-5e ◂ shared (takeover) · older "these files are unchanged since base" checks: a changed file passes only when it is NAMED for that check below AND `judge` (= vis5eOk at the check's base) accepts it — a file of one VIS-5e lane whose every hunk adds a line "HR VIS-5e … ◂" naming no other lane, or a listed older oracle whose every hunk is "ORACLE-EDIT (HR VIS-5e … ◂". Everything else stays "changed". */
+export const vis5eFrozenOk = (f: string, files: readonly string[], judge: (f: string) => true | string): boolean => files.includes(f) && judge(f) === true;
+/** HR VIS-5e ◂ shared (takeover) · explicit file list per older check ("<suite> <check id>") — one table for all lanes so the edit of a check is the same text on every lane; a file is still accepted only through its own lane's marker (vis5eFrozenOk) */
+export const VIS5E_FROZEN_SRC: Record<string, string[]> = {
+ "vis-5a S1": [`${H}bank-files/ui.tsx`, `${H}filings/ui.tsx`], // lane B (outside the VIS-5d cards)
+ "preprod-1 PP1-ST2": [`${H}attendance-pay-ui.tsx`, `${H}reports-ui.tsx`, /* lane B */ `${H}correction-ui.tsx`, `${H}ot-ui.tsx` /* lane C */],
+ "h3.6 S1.6": [`${H}payroll-ui.tsx`, `${H}bank-files/ui.tsx`, "scripts/qc-hf-hr-privacy.mts"], // lane B · the R-B2 oracle edit (OT-7)
+ "h3.9 S1.5": [`${H}payroll-ui.tsx`, `${H}bank-files/ui.tsx`, "scripts/qc-hf-hr-privacy.mts"], // lane B · the R-B2 oracle edit (OT-7)
+};
+export const vis5eFrozen = (check: string, f: string, base: string): boolean => vis5eFrozenOk(f, VIS5E_FROZEN_SRC[check] ?? [], (x) => vis5eOk(base, x)); // HR VIS-5e ◂ shared (takeover)
+/** HR VIS-5e ◂ shared (takeover) · older suites edited in this round (every hunk "ORACLE-EDIT (HR VIS-5e … ◂") */
+VIS5E_ORACLE_EDITS.push(...[...["preprod-1", "preprod-1b", "h3.6", "h3.9", "h2.2", "h1.1"].map((x) => `scripts/qc-hr-${x}.mts`), "scripts/qc-hf-hr-privacy.mts" /* the R-B2 edit (lane B lists it too — named here so the table below is self-contained on every lane) */].filter((x) => !VIS5E_ORACLE_EDITS.includes(x)));
+/** HR VIS-5e ◂ shared (takeover) · pure controls of the two helpers (qc-hr-vis-5e X-N10) — returns the names of the cases that went wrong */
+export function vis5eSharedControls(): string[] {
+ const bad: string[] = [], yes = () => true as const, no = () => "refused", F = `${H}reports-ui.tsx`;
+ if (vis5eFrozenOk(`${H}payroll-rules.ts`, [F], yes)) bad.push("frozen:unlisted file accepted");
+ if (vis5eFrozenOk(F, [F], no)) bad.push("frozen:unmarked/cross-lane hunk accepted");
+ if (vis5eFrozen("no such check", F, "HEAD")) bad.push("frozen:unknown check accepted");
+ if (Object.values(VIS5E_FROZEN_SRC).flat().some((f) => laneOf(f) === null && !VIS5E_ORACLE_EDITS.includes(f))) bad.push("frozen:list names a file of no lane");
+ if (!vis5eFrozenOk(F, [F], yes)) bad.push("frozen:listed + judged file refused");
+ try {
+  const rq = createRequire5e(join5e(ROOT, "src", "qc-vis5e-anchor.cjs")), React = rq("react"), NI = rq("next-intl"), RDS = rq("react-dom/server");
+  const Probe = () => React.createElement("i", null, `${NI.useLocale()}|${NI.useTranslations("hr.datefield")("qcNoSuchKey")}`), err = console.error;
+  console.error = () => undefined;
+  try {
+   let bare = ""; try { bare = String(RDS.renderToStaticMarkup(React.createElement(Probe))); } catch { bare = "THROW"; }
+   if (bare !== "THROW") bad.push(`intl:probe renders without a provider (${bare.slice(0, 30)})`);
+   const th = String(RDS.renderToStaticMarkup(vis5eIntlWrap(React.createElement(Probe), "th"))), en = String(RDS.renderToStaticMarkup(vis5eIntlWrap(React.createElement(Probe), "en")));
+   if (!th.includes("th|‹MISSING:hr.datefield.qcNoSuchKey›") || !en.includes("en|")) bad.push(`intl:wrapped probe «${th.slice(0, 60)}» «${en.slice(0, 20)}»`);
+  } finally { console.error = err; }
+ } catch (e) { bad.push(`intl:${String((e as Error)?.message ?? e).slice(0, 60)}`); }
+ return bad;
+}
+// ═════════════ HR VIS-5e ▸ end of the shared takeover block ◂ ═════════════
+
 export type Hk = { added: string[]; removed: string[] };
 export type Judge = { file: string; isNew: boolean; head3?: string; hunks?: Hk[]; keys?: { key: string; isNew: boolean }[]; rows?: { added: { wo?: string }[]; gone: number } };
 /** pure core: true = accepted · string = why refused */
@@ -78,10 +124,14 @@ import { stripComments as aStrip, fileAt as aFileAt, srcFiles as aSrcFiles, flat
 // ruling C3 + OQ10 (controller · 20 Nov): /app/approvals gets ONE lane-A hunk (HR pending count + link) ⇒ the file is judged under lane A, not lane D (lane D is not part of this round — give it back if D opens) // HR VIS-5e · A ◂
 VIS5E_ALLOW.A.files.push("src/app/app/approvals/page.tsx"); VIS5E_ALLOW.D.files = VIS5E_ALLOW.D.files.filter((f) => f !== "src/app/app/approvals/page.tsx"); // HR VIS-5e · A ◂
 export const A_SYS = "src/app/app/sys/[id]/page.tsx", A_APPROVALS = "src/app/app/approvals/page.tsx", A_TABS = "src/components/module-tabs.tsx", A_UI = `${H}ui.tsx`, A_PG = "src/app/app/sys/[id]/hr"; // HR VIS-5e · A ◂
+/** HR VIS-5e · A ◂ mop-up 21 Nov (controller rulings): (1) settings/law/page.tsx — ONE narrow lane-A change (the "As of" date line, aLawPageOk) · (3) TemplateRowsEditor.tsx (VIS-5d r2 M1 / r3 V3) is a lane-A file · (2) labor-ui.tsx (already lane A) is named for the two older checks that freeze it */
+export const A_LAW = "src/app/app/sys/[id]/hr/settings/law/page.tsx", A_TRE = `${H}TemplateRowsEditor.tsx`, A_LABOR = `${H}labor-ui.tsx`; // HR VIS-5e · A ◂ mop-up 21 Nov
+VIS5E_ALLOW.A.files.push(A_LAW, A_TRE); // HR VIS-5e · A ◂ mop-up 21 Nov
+(VIS5E_FROZEN_SRC["preprod-1 PP1-ST2"] ??= []).push(A_LABOR); VIS5E_FROZEN_SRC["h4.3 S1.7"] = [A_LABOR]; // HR VIS-5e · A ◂ mop-up 21 Nov (shared table · lane-A entries added here so the shared block stays byte-identical on every lane)
 /** HR pages that are NOT lane A: payroll (lane B · brief §8 last paragraph) · the two settings pages (VIS-5d) */
 export const A_NOT_PAGES = ["payroll/page.tsx", "settings/page.tsx", "settings/law/page.tsx"].map((p) => `${A_PG}/${p}`);
 /** lane-A src files (brief §8 row A) — `withShared` adds the two shared files (sys/[id]/page.tsx: HR branch only · approvals: one hunk) */
-export const aFiles = (withShared = false): string[] => [...new Set([...VIS5E_ALLOW.A.files, ...aSrcFiles(A_PG).filter((f) => f.endsWith("/page.tsx") && !A_NOT_PAGES.includes(f))])].filter((f) => withShared || (f !== A_SYS && f !== A_APPROVALS));
+export const aFiles = (withShared = false): string[] => [...new Set([...VIS5E_ALLOW.A.files, ...aSrcFiles(A_PG).filter((f) => f.endsWith("/page.tsx") && !A_NOT_PAGES.includes(f))])].filter((f) => withShared || (f !== A_SYS && f !== A_APPROVALS && f !== A_LAW /* HR VIS-5e · A ◂ mop-up: one-hunk file like the two shared ones — judged by A-S1 + A-S13 only */));
 /** Thai letters/marks only — "฿" (U+0E3F) is not language (money stays "฿x.00" — OQ1) */
 export const A_THAI = /[ก-ฺเ-๛]/;
 /** code only: block + JSX + line comments blanked (line numbers kept — JSDoc continuation lines are comments here, whole-file scan) */
@@ -110,6 +160,7 @@ export function aHunkOk(file: string, hs: Hk[]): true | string {
  const i = hs.findIndex((h) => !h.added.some((l) => A_MARK.test(l)));
  if (i >= 0) return `hunk ${i + 1}/${hs.length} without "HR VIS-5e · A … ◂"`;
  if (file === A_SYS) { const j = hs.findIndex((h) => !h.added.some((l) => /"HR"|\bhr\.|\bHr[A-Z]/.test(aCode(l)))); if (j >= 0) return `sys page hunk ${j + 1} outside the HR branch`; }
+ if (file === A_LAW) return aLawPageOk(hs); // HR VIS-5e · A ◂ mop-up 21 Nov
  if (file === A_TABS) { const j = hs.findIndex((h) => !h.added.some((l) => /\bwrap\b/.test(aCode(l)))); if (j >= 0) return `module-tabs hunk ${j + 1} not in the wrap branch`; }
  return true;
 }
@@ -170,6 +221,42 @@ export const aNewIdRow = (id: string, page: string, rows: { page?: string; testi
 /** HR VIS-5e · A ◂ text of `files` at the frozen VIS-5e ticket base (not merge-base: after the lanes merge, merge-base already contains the VIS-5e ids) */
 export const aTicketSrc = (files: string[]): string => { const tb = pinnedBase(VIS5E_TICKET_BASE, git(["merge-base", "HEAD", "session/hr"]), "QC_VIS5E_TICKET_BASE"); return files.map((f) => aFileAt(tb, f) ?? "").join("\n"); }; // HR VIS-5e · A ◂
 export const aVis5eId = (id: string, page: string, files: string[]): boolean => aNewIdRow(id, page, ((jsonOf(INV) ?? {}).rows ?? []) as Any[], aTicketSrc(files)); // HR VIS-5e · A ◂ live inputs of aNewIdRow (inventory file · sources at the ticket base)
+/** HR VIS-5e · A ◂ mop-up 21 Nov · ruling 1: the ONLY change lane A may make on settings/law/page.tsx = the "As of" date (Gregorian on en, th unchanged): every hunk marked "HR VIS-5e · A … ◂" · a removed line is the asOf line or an import line · an added code line is the asOf line or an import line · nothing else on the page (VIS-5d owns it) */
+export function aLawPageOk(hs: Hk[]): true | string {
+ if (!hs.length) return "no hunk";
+ const isImp = (l: string) => /^\s*import\b/.test(l), asOf = (l: string) => /\bt\(\s*["'`]asOf["'`]/.test(l);
+ for (const [i, h] of hs.entries()) {
+  if (!h.added.some((l) => A_MARK.test(l))) return `law page hunk ${i + 1} unmarked`;
+  if (h.removed.some((l) => l.trim() && !isImp(l) && !asOf(l))) return `law page hunk ${i + 1} removes a line that is not the asOf line`;
+  if (h.added.map((l) => aCode(l)).some((l) => l.trim() && !isImp(l) && !asOf(l))) return `law page hunk ${i + 1} adds a line that is not the asOf line`;
+ }
+ return hs.filter((h) => h.added.some(asOf)).length === 1 || "the asOf line must change exactly once";
+}
+/** HR VIS-5e · A ◂ mop-up · per-file narrow judges that vis5eOk applies on top of the lane/marker rule (so EVERY older suite refuses anything else in these files) */
+export const VIS5E_NARROW: Record<string, (hs: Hk[]) => true | string> = { [A_LAW]: aLawPageOk }; // HR VIS-5e · A ◂ mop-up 21 Nov
+/** HR VIS-5e · A ◂ mop-up · Y10 (brief: scope note printed twice in the labour card of a limited viewer — "print once"): static proxy, the walker's LIMITED-NOTE decides — in LaborCardView the month line `{month.partial && <span …smallGroup…}` may no longer be printed on `month.partial` alone (it repeats the note of hr-labor-note when the head count is the same) · the note block stays · the month line is not simply deleted (H4.2-FIX1 (b): a different month head count must still be told) */
+export function aLaborNoteOk(body: string): true | string {
+ const c = aCode(body);
+ if (!/data-testid="hr-labor-note"/.test(c)) return "hr-labor-note gone";
+ if (/\{\s*month\.partial\s*&&\s*<span\b/.test(c)) return "month smallGroup line still printed on month.partial alone (duplicate of the note)";
+ return (c.match(/t\(\s*["'`]smallGroup["'`]/g) ?? []).length >= 3 || "month / previous-month smallGroup line deleted";
+}
+/** HR VIS-5e · A ◂ mop-up · VIS-5d r1 N5: the read-only LaborSettingsCard (viewer cannot edit) names its reason — a translator call with a key the BASE body did not use, placed in the read-only branch (after `) : (`) or behind `!edit &&` */
+export function aRoReasonOk(body: string, baseBody: string): true | string {
+ const c = aCode(body), keys = (x: string) => [...x.matchAll(/\bt\(\s*["'`]([\w.]+)["'`]/g)].map((m) => m[1]!), old = new Set(keys(aCode(baseBody)));
+ const i = c.indexOf(") : ("), ro = (i < 0 ? "" : c.slice(i)) + [...c.matchAll(/\{\s*!edit\s*&&[^\n]*/g)].map((m) => m[0]).join("\n");
+ const fresh = keys(ro).filter((k) => !old.has(k));
+ return fresh.length > 0 || "read-only branch has no new reason text";
+}
+/** HR VIS-5e · A ◂ mop-up · ruling 4 (static proxy — the result line is client state after a press, not reachable by a static render): the inbox result line shows the employee NAME, never the request id — no `?? id` fallback · the names of the sent requests are kept when they are sent (the `send` body reads employeeName; the items are the viewer's own list, so no new data reaches the viewer) · the result block prints no raw `r.id` */
+export function aInboxNameOk(src: string): true | string {
+ const c = aCode(src);
+ if (/employeeName\s*\?\?\s*(?:r\.)?id\b/.test(c)) return "name falls back to the request id";
+ const i = c.search(/const\s+send\s*=/), j = i < 0 ? -1 : c.indexOf("start(", i);
+ if (i < 0 || j < 0 || !/employeeName/.test(c.slice(i, j))) return "send() does not keep the names of the sent requests";
+ const k = c.indexOf('data-testid="hr-inbox-result"'), blk = k < 0 ? "" : c.slice(k, k + 2400).replace(/key=\{(?:`[^`]*`|[^}]*)\}/g, "");
+ return !blk ? "hr-inbox-result gone" : /\$\{\s*r\.id\s*\}|\{\s*r\.id\s*\}/.test(blk) ? "result line prints r.id" : true;
+}
 /** HR VIS-5e · A ▸ the lane-A section of qc-hr-vis-5e.mts (A-S1…A-S12 · A-R1…A-R3 · A-N1) — `chk` = that suite's registry · no DB (env loaded only so src/lib/env.ts parses at import) ◂ */
 export async function aRun(x: { BASE: string; chk: (id: string, ok: boolean, want: string, got: string) => void; imp: (s: string) => Promise<Any>; SUITE: string }): Promise<void> {
  const { BASE, chk, imp, SUITE } = x, V5 = (await import("./qc-hr-vis-5-lib.mjs" as string)) as Any; // HR VIS-5e · A ◂
@@ -223,9 +310,18 @@ export async function aRun(x: { BASE: string; chk: (id: string, ok: boolean, wan
  const sysH = aHunks(BASE, A_SYS), rem = sysH.flatMap((x) => x.removed.map((r) => r.trim())); // HR VIS-5e · A ◂ R4/R8
  Object.assign(s8, { link: Object.entries(thN).some(([k, v]) => k.startsWith("hr.nav.") && v === "จัดการการเชื่อมระบบ →") || "no hr.nav th = «จัดการการเชื่อมระบบ →» (L3 · R8)", replaced: A_SYS_OLD.every((o) => rem.includes(o.removed)) || "desc line / link text not replaced", narrow: sysH.filter((x) => x.removed.length).map((x) => aSysLineOk(x, thN)).find((v) => v !== true) ?? true });
  chk("A-S8", all(s8), "all", fails(s8));
- // A-Y10 (R7) · pending re-pin: HrLaborCard is pinned by vis-5b S3 — the builder may fix the duplicated note; an oracle writer re-pins after the build with a diff proof · informational (does not block)
- const lab = aCode(aBody(rd(`${H}labor-ui.tsx`), "HrLaborCard")), labB = aCode(aBody(aFileAt(BASE, `${H}labor-ui.tsx`) ?? "", "HrLaborCard"));
- chk("A-Y10", true, "pending re-pin (R7)", `info: HrLaborCard ${lab === labB ? "unchanged" : "changed — vis-5b S3 re-pin needed (diff proof: only duplicated-note lines)"} · hr-labor-note ×${(lab.match(/hr-labor-note/g) ?? []).length}`);
+ // A-Y10 (mop-up 21 Nov · was info-only): the labour-card scope note is printed once · HR VIS-5e · A ◂
+ const labNow = rd(A_LABOR), labBase = aFileAt(BASE, A_LABOR) ?? "", y10 = aLaborNoteOk(aBody(labNow, "LaborCardView")); // HR VIS-5e · A ◂
+ chk("A-Y10", y10 === true, "note once", String(y10)); // HR VIS-5e · A ◂
+ // A-S14 VIS-5d r1 N5 · read-only labour settings card names its reason · HR VIS-5e · A ◂
+ const s14 = aRoReasonOk(aBody(labNow, "LaborSettingsCard"), aBody(labBase, "LaborSettingsCard")); // HR VIS-5e · A ◂
+ chk("A-S14", s14 === true, "reason line in the read-only branch", String(s14)); // HR VIS-5e · A ◂
+ // A-S13 ruling 1 · "As of" date on the statutory page · HR VIS-5e · A ◂
+ const lawH = aHunks(BASE, A_LAW), s13 = { date: !aDateLines(A_LAW, rd(A_LAW)).length || `law page:${aDateLines(A_LAW, rd(A_LAW)).join(",")} Thai-only date`, asOf: /\bt\(\s*["'`]asOf["'`]/.test(aCode(rd(A_LAW))) || "asOf line gone", narrow: !lawH.length || aLawPageOk(lawH), thKept: thN["hr.law.asOf"] === thB["hr.law.asOf"] && enN["hr.law.asOf"] === enB["hr.law.asOf"] || "hr.law.asOf message changed" }; // HR VIS-5e · A ◂
+ chk("A-S13", all(s13), "locale-aware As-of date · only that line", fails(s13)); // HR VIS-5e · A ◂
+ // A-S15 ruling 4 · inbox result line shows the name · HR VIS-5e · A ◂
+ const s15 = aInboxNameOk(rd(`${H}InboxBatch.tsx`)); // HR VIS-5e · A ◂
+ chk("A-S15", s15 === true, "name, never the request id", String(s15)); // HR VIS-5e · A ◂
  // A-S9 OQ6 (owner ruling 20 Nov takeover): the leave page stays · HR VIS-5e · A ◂
  const leaveP = `${A_PG}/leave/page.tsx`, s9 = { page: aLeaveStaysOk(rd(leaveP)), tabTh: UIM.__err ? String(UIM.__err).slice(0, 60) : aLeaveTabOk(old, T1), tabEn: UIM.__err ? true : aLeaveTabOk(old, T2), hubCard: /\/hr\/leave`/.test(aCode(aBody(ui, "HrHub"))) || "HrHub leave card no longer links …/hr/leave" }; // HR VIS-5e · A ◂
  chk("A-S9", all(s9), "leave page kept · tab → /hr/leave · no redirect to /hr/requests", fails(s9)); // HR VIS-5e · A ◂
@@ -299,6 +395,15 @@ export async function aRun(x: { BASE: string; chk: (id: string, ok: boolean, wan
  refuse.push(["sysUnmarked", aSysLineOk(hk([goodD], [oldD]), thX) !== true], ["sysOtherLine", aSysLineOk(hk([`{!isChat && sys.type !== "HR" && ( ${M}`], ["{!isChat && ("]), thX) !== true], ["sysWrongKey", aSysLineOk(hk([goodD.replace('"desc"', '"bad"') + ` ${M}`], [oldD]), thX) !== true],
   ["sysDropsOld", aSysLineOk(hk([`desc={sys.type === "HR" ? tNav("desc") : ""} ${M}`], [oldD]), thX) !== true], ["sysNonHrAdd", aSysLineOk(hk([`${goodD} ${M}`, "const x = 1;"], [oldD]), thX) !== true]);
  accept.push(["sysDesc", aSysLineOk(hk([`${goodD} ${M}`], [oldD]), thX) === true], ["sysLink", aSysLineOk(hk([`{sys.type === "HR" && tNav ? tNav("links") : "จัดการการเชื่อมระบบ →"} ${M}`], ["          จัดการการเชื่อมระบบ →"]), thX) === true]);
+ { const lw = '          {allBranches ? "" : ` · ${t("sharedBranch")}`} · {t("asOf", { day: formatThaiDate(`${view.onDay}T00:00:00+07:00`) })}', lwNew = `          {allBranches ? "" : \` · \${t("sharedBranch")}\`} · {t("asOf", { day: dayLabel(view.onDay, locale) })} {/* HR VIS-5e · A ◂ */}`, imp0 = 'import { formatThaiDate, thaiDateKey } from "@/lib/ui/date";', imp1 = `import { thaiDateKey } from "@/lib/ui/date"; ${M}`; // HR VIS-5e · A ◂ mop-up 21 Nov controls
+  const lab = (x: string) => `function LaborCardView() {\n const notes = [t("estimateNote"), ...(m.partial ? [t("smallGroup", { n: 1 })] : [])];\n return (<section>\n ${x}\n {month.prev.partial && <span>{t("smallGroup", { n: 2 })}</span>}\n <div data-testid="hr-labor-note" role="note">{notes}</div></section>);\n}\n`, ro0 = 'function LaborSettingsCard() {\n return (<section>{t("settingsDesc")}{edit ? (<form>{t("save")}</form>) : (<dl>{t("targetLabel")}</dl>)}</section>);\n}\n';
+  const ib = (name: string, sendBody: string, li: string) => `const nameOf = (id: string) => ${name};\nconst send = (ids: string[]) => { ${sendBody} start(async () => {}); };\nreturn (<div data-testid="hr-inbox-result"><li key={\`\${r.type}:\${r.id}\`}>${li}</li></div>);`;
+  refuse.push(["lawUnmarked", aLawPageOk([hk([lwNew.replace(/ \{\/\*.*$/, "")], [lw])]) !== true], ["lawOtherLine", aLawPageOk([hk([lwNew], [lw]), hk([`<p>{t("howPicked")}</p> ${M}`], ["<p>x</p>"])]) !== true], ["lawExtraAdd", aLawPageOk([hk([lwNew, `const x = 1; ${M}`], [lw])]) !== true], ["lawNoAsOf", aLawPageOk([hk([imp1], [imp0])]) !== true], ["lawTwice", aLawPageOk([hk([lwNew], [lw]), hk([lwNew], [])]) !== true],
+   ["lawThaiDate", aDateLines(A_LAW, lw).length === 1], ["y10Base", aLaborNoteOk(lab('{month.partial && <span>{t("smallGroup", { n: 3 })}</span>}')) !== true], ["y10Deleted", aLaborNoteOk(lab("")) !== true], ["y10NoNote", aLaborNoteOk(lab("{same ? null : <span>{t(\"smallGroup\", { n: 3 })}</span>}").replace("hr-labor-note", "x")) !== true],
+   ["roBase", aRoReasonOk(ro0, ro0) !== true], ["roInEditBranch", aRoReasonOk(ro0.replace('{t("save")}', '{t("save")}{t("roNote")}'), ro0) !== true], ["roOldKey", aRoReasonOk(ro0.replace("<dl>", '<dl>{t("settingsDesc")}'), ro0) !== true],
+   ["ibBase", aInboxNameOk(ib("byId.get(id)?.employeeName ?? id", "", "{nameOf(r.id)}")) !== true], ["ibBlank", aInboxNameOk(ib('byId.get(id)?.employeeName ?? ""', "", "{nameOf(r.id)}")) !== true], ["ibRawId", aInboxNameOk(ib('names.current.get(id) ?? "—"', "for (const x of list) names.current.set(x.id, x.employeeName);", "{`${nameOf(r.id)} ${r.id}`}")) !== true]);
+  accept.push(["lawOk", aLawPageOk([hk([imp1], [imp0]), hk([lwNew], [lw])]) === true], ["lawOkOneHunk", aLawPageOk([hk([lwNew], [lw])]) === true], ["lawDateOk", aDateLines(A_LAW, lwNew).length === 0], ["y10Ok", aLaborNoteOk(lab('{month.partial && !(m.partial && m.excludedHeadcount === month.excludedHeadcount) && <span>{t("smallGroup", { n: 3 })}</span>}')) === true],
+   ["roOk", aRoReasonOk(ro0.replace("<dl>", '<p>{t("roNote")}</p><dl>'), ro0) === true], ["roOkGuard", aRoReasonOk(ro0.replace("</section>", '{!edit && <p>{t("roNote")}</p>}</section>'), ro0) === true], ["ibOk", aInboxNameOk(ib('names.current.get(id) ?? byId.get(id)?.employeeName ?? "—"', "for (const x of list) names.current.set(x.id, x.employeeName);", "{nameOf(r.id)}")) === true]); }
  const nBad = [...refuse.filter(([, ok]) => !ok).map(([n]) => `accepted:${n}`), ...accept.filter(([, ok]) => !ok).map(([n]) => `refused:${n}`)];
  chk("A-N1", !nBad.length, `${refuse.length} refused · ${accept.length} accepted`, L(nBad, 6));
 }
@@ -331,6 +436,7 @@ export function vis5eOk(base: string, f: string): true | string {
   const was = rows(b), now = rows(rd(f)), key = (r: { page: string; testid: string }) => `${r.page}\u0000${r.testid}`, wasM = new Map(was.map((r) => [key(r), JSON.stringify(r)])), nowK = new Set(now.map(key));
   return vis5eJudge({ file: f, isNew, rows: { added: now.filter((r) => wasM.get(key(r)) !== JSON.stringify(r)), gone: was.filter((r) => !nowK.has(key(r))).length } });
  }
- return vis5eJudge({ file: f, isNew, head3: isNew ? rd(f).split("\n").slice(0, 3).join("\n") : undefined, hunks: isNew ? undefined : hunksAt(base, f) });
+ const v5 = vis5eJudge({ file: f, isNew, head3: isNew ? rd(f).split("\n").slice(0, 3).join("\n") : undefined, hunks: isNew ? undefined : hunksAt(base, f) }); // HR VIS-5e · A ◂ mop-up 21 Nov: + per-file narrow judge (next line)
+ return v5 === true && !isNew && VIS5E_NARROW[f] ? VIS5E_NARROW[f]!(hunksAt(base, f)) : v5; // HR VIS-5e · A ◂ mop-up 21 Nov: a file with a narrow rule (settings/law/page.tsx) passes only the ruled change
 }
 export const vis5eAccepts = (base: string, f: string) => vis5eOk(base, f) === true;

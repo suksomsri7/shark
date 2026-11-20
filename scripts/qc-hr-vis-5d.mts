@@ -160,6 +160,7 @@ const v5e = (f: string) => vis5eOk(BASE, f) === true; // ORACLE-EDIT (HR VIS-5e 
  chk("S1", !out.length, "none outside", `outside=${L(out)} base=${BASE.slice(0, 9)}`);
  const bad: string[] = [];
  for (const f of CH) {
+  if (isTre(f) && !isNew(f) && v5e(f)) continue; // ORACLE-EDIT (HR VIS-5e · A · mop-up round 21 Nov) S2 ▸ controller ruling: TemplateRowsEditor.tsx (VIS-5d r2 M1 / r3 V3 leftovers) belongs to VIS-5e lane A — once the file is in the base, an edit is judged by VIS5E_ALLOW (every hunk "HR VIS-5e · A … ◂"), not by the "new file with a VIS-5d header" rule; a NEW TemplateRowsEditor file and an unmarked / other-lane edit are still refused ◂
   const n = f.split("/").slice(-2).join("/");
   if (!NEW_SRC.includes(f) && !isTre(f) && v5e(f)) continue; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov S2: a VIS-5e lane hunk set in a VIS-5d whole/card file (law-ui lane A · card files of lanes A/B/C) is judged by VIS5E_ALLOW, not by the VIS-5d marker/range ◂
   if (NEW_SRC.includes(f) || isTre(f)) { if (!isNew(f) || !rd(f).split("\n").slice(0, 3).join("\n").includes(MARK)) bad.push(`${n}:header`); continue; }
