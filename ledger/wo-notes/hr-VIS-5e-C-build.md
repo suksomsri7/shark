@@ -8,3 +8,11 @@
 - **Not started**: typecheck · press round (kiosk, self clock, correction datetime, OT, profile save, LINE digest; owner+non-owner, th/en, forced fallback) · build notes proper.
 - **Next**: investigate x5 N crash → rebuild → re-walk 04-roster,05-attendance-day,06-attendance-month,x5-me-unlinked → presses → seed --down → typecheck → notes.
 - **Left running/seeded**: nothing — server :3273 stopped, seed-hr-walk --down residue 0 (note: seed-hr-qc was re-run on lane DB at suite start).
+
+# RESUMED 20 Nov (second builder) — log, appended as I go
+
+## R1. `hr-me-empty-home` PAGE-CRASH (walker x5-me-unlinked N) — root cause found · NOT lane C · not fixed
+- Reproduction (old build c909d0bb3 `I_qsiohFACVKwaz0eKa75`, served :3273, plain HTTP GET with a seeded session — `scratchpad/v5e-c/repro-home.mjs`, untracked): `GET /app` as `member` (STAFF, permissions `{}`) → **500**, digest `1517104102`; as `staff` (STAFF, `{hr.leave.request}`) → **500**, same digest; as `owner` → 200. `/app/me/hr` → 200 for all three. So the crash is the shop home page itself, for every non-owner member without the calendar right — the new back link only leads there.
+- Server log: `⨯ Error [ForbiddenError]: ไม่มีสิทธิ์: calendar.event.read … at .next/server/app/app/page.js … digest: '1517104102'`.
+- Code path: `src/app/app/page.tsx:61` calls `getCalendarEventsAction(...)` inside the page's `Promise.all` → `src/lib/modules/calendar/actions.ts:20` `assertCan(membership, { module: "calendar", action: "calendar.event.read" })` throws → the whole Server Component render fails.
+- Whose: `git diff e2831c861 HEAD` and `git diff session/hr HEAD` are empty for `src/app/app/page.tsx`, `src/lib/modules/calendar/actions.ts`, `src/lib/core/permissions.ts`, `src/app/app/layout.tsx` → identical on the base. Origin: the guard is db406185e (16 Jul 2026), the call from the home page is 0c6cf058b (24 Jul 2026). Outside HR and outside lane C's file list ⇒ **not fixed** (shared shell file). Lane C's O13 link (`self-ui.tsx:152`, href `/app`) is kept — it is the brief's "ลิงก์กลับหน้าแรก"; the walker will keep reporting PAGE-CRASH on it for viewer N until the home page is fixed (e.g. skip the calendar strip when `can(calendar.event.read)` is false). Decision for the controller.
