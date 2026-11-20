@@ -379,15 +379,20 @@ export function v5eBJudgeDays(f: AnyB): string[] {
 }
 /** HR VIS-5e · B ◂ O17 (owner ruling 20 Nov · takeover) · text of each <td> of the <tr> carrying `testid`, keyed by the column keys in table order */
 export const v5eBCells = (html: string, testid: string, keys: string[]): Record<string, string> => { const m = new RegExp(`<tr\\b[^>]*data-testid="${testid}"[^>]*>([\\s\\S]*?)</tr>`).exec(html); const td = m ? [...m[1]!.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/g)].map((x) => x[1]!.replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").trim()) : []; return Object.fromEntries(keys.map((k, i) => [k, td[i] ?? "∅"])); }; // HR VIS-5e · B ◂
-/** HR VIS-5e · B ◂ O17 judge (pure): the payroll report prints SSO (employee) as a negative amount like the pay-run page — screen only. Inputs = cells of: a paid row (sso 750.00) · a row with sso 0.00 · a row whose money is hidden (blank) · the totals row · the same row on the tax-month report (control: unchanged) */
+/** HR VIS-5e · B ◂ O17 judge (pure · controller ruling 20 Nov, 2nd: ALL THREE deduction-type cells) — on the payroll report employee SSO · deductions · withholding tax print as negative amounts like the pay-run page (payroll-run-ui.tsx:135-138 totals · :142 rows · baht() :30) — screen only. Inputs = cells of: a paid row (sso 750.00 · deduct 500.00 · wht 100.00) · a row where the three are 0.00 · a row whose money is hidden (blank) · the totals row · the same row on the tax-month report (control: unchanged) */
+export const V5EB_O17_NEG: [string, string][] = [["ssoEmployee", "750.00"], ["deduct", "500.00"], ["wht", "100.00"]]; // HR VIS-5e · B ◂
 export function v5eBJudgeSso(c: { row: Record<string, string>; zero: Record<string, string>; blank: Record<string, string>; totals: Record<string, string>; tax: Record<string, string> }): string[] {
- const bad: string[] = [], neg = /^[-−]\s?฿750\.00$/;
- if (!neg.test(c.row.ssoEmployee ?? "")) bad.push(`row ssoEmployee «${c.row.ssoEmployee}» (want «-฿750.00»)`);
- if (!neg.test(c.totals.ssoEmployee ?? "")) bad.push(`totals ssoEmployee «${c.totals.ssoEmployee}»`);
- if (c.zero.ssoEmployee !== "฿0.00") bad.push(`zero «${c.zero.ssoEmployee}» (want «฿0.00» — no minus on zero)`);
- if (c.blank.ssoEmployee !== "") bad.push(`hidden money cell «${c.blank.ssoEmployee}» (want blank)`);
+ const bad: string[] = [];
+ for (const [k, amt] of V5EB_O17_NEG) { // HR VIS-5e · B ◂ three cells, one rule
+  const neg = new RegExp(`^[-−]\\s?฿${amt.replace(".", "\\.")}$`);
+  if (!neg.test(c.row[k] ?? "")) bad.push(`row ${k} «${c.row[k]}» (want «-฿${amt}»)`);
+  if (!neg.test(c.totals[k] ?? "")) bad.push(`totals ${k} «${c.totals[k]}»`);
+  if (c.zero[k] !== "฿0.00") bad.push(`zero ${k} «${c.zero[k]}» (want «฿0.00» — no minus on zero)`);
+  if (c.blank[k] !== "") bad.push(`hidden ${k} cell «${c.blank[k]}» (want blank)`);
+ }
  for (const [k, want] of [["ssoEmployer", "฿750.00"], ["gross", "฿30,000.00"], ["net", "฿28,650.00"]] as const) if (c.row[k] !== want) bad.push(`${k} «${c.row[k]}» (want «${want}» unchanged)`);
  if (c.tax.ssoEmployee !== "฿750.00") bad.push(`tax-month ssoEmployee «${c.tax.ssoEmployee}» (control: only the payroll report changes)`);
+ if (c.tax.wht !== undefined && c.tax.wht !== "∅" && c.tax.wht !== "฿100.00") bad.push(`tax-month wht «${c.tax.wht}» (control: only the payroll report changes)`);
  return bad;
 }
 /** qc-hr-vis-5e §lane B — every check of the lane (id · ok · want · got) · base = merge-base · imp = the oracle's safe dynamic import */
@@ -452,7 +457,7 @@ export async function v5eBRun(base: string, imp: (s: string) => Promise<AnyB>): 
   const money: Record<string, string> = { gross: "30000.00", add: "0.00", deduct: "500.00", ssoEmployee: "750.00", ssoEmployer: "750.00", wht: "100.00", net: "28650.00" }, o17: string[] = [];
   if (RU3.__err || RR.__err) o17.push(`import ${RU3.__err ?? RR.__err}`); else {
    const cellsOf = async (report: string) => { const def = RR.REPORT_CATALOG[report], keys: string[] = def.columns.map((x: AnyB) => x.key), val = (m: Record<string, string>, hide = false) => Object.fromEntries(def.columns.map((x: AnyB) => [x.key, x.cls === "$" ? (hide ? "" : (m[x.key] ?? "1.00")) : x.key === "status" ? "PAID" : "x"]));
-    const rows = [{ employeeId: "qcE1", values: val(money) }, { employeeId: "qcE2", values: val({ ...money, ssoEmployee: "0.00", ssoEmployer: "0.00" }) }, { employeeId: "qcE3", values: val(money, true) }], totals = val(money);
+    const rows = [{ employeeId: "qcE1", values: val(money) }, { employeeId: "qcE2", values: val({ ...money, ssoEmployee: "0.00", ssoEmployer: "0.00", deduct: "0.00", wht: "0.00" }) }, { employeeId: "qcE3", values: val(money, true) }], totals = val(money);
     const dto = { ok: true, report, period: def.period === "year" ? "2026" : def.period === "day" ? "2026-11-14" : "2026-11", unitId: null, columns: def.columns.map((x: AnyB) => ({ key: x.key, label: x.th })), rows, totals: def.totals ? totals : null, warnings: [], notes: [] };
     const r = await V5.renderTree(V5.h(RU3.HrReportsSection, { systemId: "S", viewer: { role: "OWNER", unitAccess: [], permissions: {}, userId: "qc-vis5e-b" }, allowed: [report], report, period: dto.period, unitId: null, units: [], dto }), "th");
     const shown = keys.filter((k) => !(report === "payroll-month" && k === "engine")), cell = (id: string) => v5eBCells(r.html, id, shown);
@@ -460,9 +465,9 @@ export async function v5eBRun(base: string, imp: (s: string) => Promise<AnyB>): 
    const tax = await cellsOf("tax-month");
    for (const rep of ["payroll-month", "payroll-year"]) { const c = await cellsOf(rep); if (c.err) o17.push(`${rep} render ${c.err.slice(0, 80)}`); else o17.push(...v5eBJudgeSso({ ...c, tax: tax.row }).map((x) => `${rep}: ${x}`));
     const table: string[][] = RR.reportTable({ report: rep, keys: c.keys, rows: c.rows.map((x: AnyB) => x.values), totals: c.totalsV, locale: "th" }), csv = new TextDecoder().decode(RR.reportBytes(table, "CSV")); // control: the file of the same DTO keeps the stored sign
-    if (!table.some((l) => l.includes("750.00")) || /-750\.00|−750\.00/.test(csv) || !csv.includes("750.00")) o17.push(`${rep}: CSV changed`); }
+    if (["750.00", "500.00", "100.00"].some((a) => !table.some((l) => l.includes(a)) || !csv.includes(a)) || /[-−](750|500|100)\.00/.test(csv)) o17.push(`${rep}: CSV changed`); }
   }
-  out.push(["B-O17", !o17.length, "SSO (employee) negative on screen · CSV unchanged", L([...new Set(o17)], 6)]); } // HR VIS-5e · B ◂
+  out.push(["B-O17", !o17.length, "SSO (employee) · deductions · withholding tax negative on screen · CSV unchanged", L([...new Set(o17)], 12)]); } // HR VIS-5e · B ◂
  // B-N1 controls (pure · synthetic)
  const W = new Set(V5EB_WARN), gSplit = (r: { code: string }[]) => ({ fix: r.filter((x) => !W.has(x.code)).length, warn: r.filter((x) => W.has(x.code)).length });
  const FT: Record<string, Record<string, string>> = { th: { R: "ร่าง · พร้อมอนุมัติ", F: "ต้องแก้ {n}", W: "เตือน {n}" }, en: { R: "Draft · ready to approve", F: "{n} to fix", W: "{n} warnings" } };
@@ -474,8 +479,9 @@ export async function v5eBRun(base: string, imp: (s: string) => Promise<AnyB>): 
  const n1: Record<string, true | string> = {
   lit: ((s) => s === "ทดสอบ|ก ◇ ข|สวัสดี ◇ ครับ" || s)(v5eBLiterals("const a = \"ทดสอบ\"; // ไทย\nconst c = `ก ${x} ข`;\nexport const C = () => <p>{/* ไทย */}ok ฿5 <b>สวัสดี {x} ครับ</b></p>;").map((x) => x.text).join("|")),
   jsxWs: ((x) => (x[0]?.rt === v5eBMsgNorm("{m}: ลา {n} วัน · ทำงาน {h} ชม.") && x[0]?.text !== x[0]?.rt && x[1]?.rt === v5eBMsgNorm("{a} · {b} {c}{d} · งวด {e} · {f}") && x[1]?.rt !== v5eBMsgNorm("{a} · {b} {c} {d} · งวด {e} · {f}") && x[2]?.rt === v5eBMsgNorm("ยินยอม: {a} {b}") && x[0]?.rt !== v5eBMsgNorm("{m}: ลา {n} วันทำงาน {h} ชม.")) || JSON.stringify(x.map((y) => y.rt)))(v5eBLiterals("export const C = () => (<><span>\n  {m}: ลา{\" \"}\n  {n} วัน · ทำงาน {h} ชม.\n</span><i>\n {a} · {b} {c}\n {d} · งวด {e} · {/* x */}{f}\n</i><b>\n ยินยอม:{\" \"}\n {a} {/* x */}\n {b}\n</b></>);")), // HR VIS-5e · B ◂ takeover B-L3 control: render-true run = th value (accepted) · a th value with an extra / missing space ≠ rt (refused)
-  sso: ((g) => { const row = { ssoEmployee: "-฿750.00", ssoEmployer: "฿750.00", gross: "฿30,000.00", net: "฿28,650.00" }, ok = { row, zero: { ssoEmployee: "฿0.00" }, blank: { ssoEmployee: "" }, totals: { ssoEmployee: "−฿750.00" }, tax: { ssoEmployee: "฿750.00" } }; // HR VIS-5e · B ◂ O17 controls: today's render (positive) · minus on zero · minus on a hidden cell · employer flipped · tax report flipped · totals left positive → all refused; the reference-good cells pass
-   const badOnes = [{ ...ok, row: { ...row, ssoEmployee: "฿750.00" } }, { ...ok, zero: { ssoEmployee: "-฿0.00" } }, { ...ok, blank: { ssoEmployee: "-" } }, { ...ok, row: { ...row, ssoEmployer: "-฿750.00" } }, { ...ok, tax: { ssoEmployee: "-฿750.00" } }, { ...ok, totals: { ssoEmployee: "฿750.00" } }];
+  sso: ((g) => { const row = { ssoEmployee: "-฿750.00", deduct: "−฿500.00", wht: "-฿100.00", ssoEmployer: "฿750.00", gross: "฿30,000.00", net: "฿28,650.00" }, z = { ssoEmployee: "฿0.00", deduct: "฿0.00", wht: "฿0.00" }, bl = { ssoEmployee: "", deduct: "", wht: "" }, ok = { row, zero: z, blank: bl, totals: { ssoEmployee: "−฿750.00", deduct: "-฿500.00", wht: "−฿100.00" }, tax: { ssoEmployee: "฿750.00", wht: "฿100.00" } }; // HR VIS-5e · B ◂ O17 controls (ruling 2: three cells): today's render (all positive) · ONLY SSO negative (the first reading) · each of the three left positive in the row / in the totals · minus on zero · minus on a hidden cell · employer / gross flipped · tax report flipped → all refused; the reference-good cells pass
+   const badOnes = [{ ...ok, row: { ...row, ssoEmployee: "฿750.00", deduct: "฿500.00", wht: "฿100.00" } }, { ...ok, row: { ...row, deduct: "฿500.00", wht: "฿100.00" }, totals: { ...ok.totals, deduct: "฿500.00", wht: "฿100.00" } }, { ...ok, row: { ...row, ssoEmployee: "฿750.00" } }, { ...ok, row: { ...row, deduct: "฿500.00" } }, { ...ok, row: { ...row, wht: "฿100.00" } }, { ...ok, totals: { ...ok.totals, wht: "฿100.00" } }, { ...ok, totals: { ...ok.totals, deduct: "฿500.00" } }, { ...ok, totals: { ...ok.totals, ssoEmployee: "฿750.00" } },
+    { ...ok, zero: { ...z, deduct: "-฿0.00" } }, { ...ok, zero: { ...z, ssoEmployee: "−฿0.00" } }, { ...ok, blank: { ...bl, wht: "-" } }, { ...ok, row: { ...row, ssoEmployer: "-฿750.00" } }, { ...ok, row: { ...row, gross: "-฿30,000.00" } }, { ...ok, tax: { ssoEmployee: "-฿750.00", wht: "฿100.00" } }, { ...ok, tax: { ssoEmployee: "฿750.00", wht: "-฿100.00" } }];
    return (g(ok).length === 0 && badOnes.every((b) => g(b).length > 0) && v5eBCells('<tr data-testid="r1" class="x"><td class="a">A</td><td><b>-฿1.00</b></td></tr>', "r1", ["k1", "k2", "k3"]).k2 === "-฿1.00") || "sso judge"; })(v5eBJudgeSso),
   norm: (v5eBMsgNorm("ไม่สำเร็จ: {reason}") === "ไม่สำเร็จ: ◇" && v5eBMsgNorm("ทำไม่สำเร็จ: {reason}") !== "ไม่สำเร็จ: ◇") || "norm",
   iso: ((s) => s === "icu@1|jsx@2|bkkTime@6|title@7" || s)(v5eBIsoSites("t(\"p\", { period: c.periodKey })\n<span>{d.day}</span>\nt(\"p\", { period: periodLabel(c.periodKey, l) })\n<li key={d.day}>\nhref={`?p=${r.periodKey}`}\nt(\"a\", { at: bkkTime(f.createdAt) })\ntitle={`อนุมัติรอบจ่ายงวด ${periodKey}?`}").join("|")),
