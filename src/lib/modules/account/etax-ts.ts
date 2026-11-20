@@ -376,11 +376,12 @@ export async function sendEtaxTs(ctx: BookCtx, input: EtaxSendInput): Promise<Et
     attachmentName = etaxAttachmentName(st.docNo);
     // ใบที่ออกแทนใบที่ส่ง e-Tax แล้ว — ข้อ 6: วันที่ต้องเป็นวันที่ทำใบใหม่ (ไม่ใช่วันที่เดิมแบบกระดาษ)
     if (st.subjectKind === "INV_REPLACE") {
-      const d = await loadDoc(ctx, input.documentId);
+      const d = await db.accountDocument.findFirst({ where: { id: input.documentId, systemId: ctx.systemId }, select: { issueDate: true, createdAt: true } });
       const orig = await db.accountDocument.findFirst({ where: { systemId: ctx.systemId, replacedById: input.documentId }, select: { id: true, docNo: true, issueDate: true } });
       if (d && orig) {
         const origSent = await db.accountEtaxSubmission.count({ where: { systemId: ctx.systemId, documentId: orig.id, status: { in: ["SENT", "STAMPED"] } } });
-        if (origSent > 0 && bkkYmd(orig.issueDate) === bkkYmd(d.issueDate))
+        // ออกแทนวันเดียวกับใบเดิม = วันที่จัดทำอยู่แล้ว (ไม่เตือน) · replaceTaxInvoice ลงวันที่ใหม่เองตั้งแต่ 20 พ.ย. 2569 ⇒ เหลือจับใบเก่าที่ลงวันที่ย้อน ◂
+        if (origSent > 0 && bkkYmd(orig.issueDate) === bkkYmd(d.issueDate) && bkkYmd(d.issueDate) !== bkkYmd(d.createdAt))
           warnings.push(legalWarning("ETAX_TS_REPLACE_DATE", { orig: orig.docNo ?? "-", origDate: bkkYmd(orig.issueDate), date: bkkYmd(d.issueDate) }));
       }
     }

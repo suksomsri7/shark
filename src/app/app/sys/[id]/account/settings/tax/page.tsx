@@ -5,6 +5,7 @@ import { saveLegalRowsAction, saveWhtSettingsAction } from "@/lib/modules/accoun
 import { SettingsNav } from "@/components/account-v2/SettingsNav";
 import { LegalValuesPanel } from "@/components/account-v2/LegalValuesPanel";
 import { EtaxSettingsCard } from "@/components/account-v2/EtaxTsBlocks"; // ACC T5.4 ◂
+import { DEFAULT_TIP_TREATMENT } from "@/lib/core/settings/defs/account";
 
 // หน้า "ตั้งค่า › ข้อมูลกิจการ › อัตราภาษีและกำหนดยื่น" (ACC T0.2)
 // ตารางค่ากฎหมายมีวันที่มีผล: แถวของระบบ (จาก skill shark-thai-law · ที่มา + ป้าย + วันที่ตรวจ) + แถวที่ร้านเพิ่ม/ทับ
@@ -17,7 +18,7 @@ export default async function AccountTaxSettingsPage({ params, searchParams }: {
   const { tenantId, systemId } = await requireAccountPage(id, "account.settings.manage");
   const base = `/app/sys/${id}/account`;
   const [view, deadlines, legal] = await Promise.all([bookTaxView({ tenantId, systemId }, new Date()), upcomingDeadlines({ tenantId, systemId }, new Date()), loadBookLegal({ tenantId, systemId })]);
-  const tip = legal.tipTreatment ?? "LIABILITY";
+  const tip = legal.tipTreatment ?? DEFAULT_TIP_TREATMENT;
 
   return (
     <div className="flex max-w-[1200px] flex-col gap-4">

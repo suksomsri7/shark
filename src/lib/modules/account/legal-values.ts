@@ -66,7 +66,7 @@ import {
   type ComplianceKey,
   type ComplianceRow,
 } from "@/lib/core/settings/legal/th-tax-2569";
-import { TIP_TREATMENTS, type TipTreatment } from "@/lib/core/settings/defs/account";
+import { DEFAULT_TIP_TREATMENT, TIP_TREATMENTS, type TipTreatment } from "@/lib/core/settings/defs/account";
 
 export {
   CHECK_WITH_ACCOUNTANT_TH,
@@ -126,7 +126,7 @@ export async function loadBookLegal(ctx: BookCtx): Promise<BookLegal> {
       grossUpOnce: isFormula(go) ? go : DEFAULT_BOOK_WHT.grossUpOnce,
     },
     compliance: arr<ComplianceRow>(r[K.compliance]?.value),
-    tipTreatment: (TIP_TREATMENTS as readonly string[]).includes(String(tip)) ? (tip as TipTreatment) : "LIABILITY",
+    tipTreatment: (TIP_TREATMENTS as readonly string[]).includes(String(tip)) ? (tip as TipTreatment) : DEFAULT_TIP_TREATMENT,
   };
 }
 

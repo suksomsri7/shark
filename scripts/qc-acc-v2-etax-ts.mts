@@ -189,7 +189,8 @@ try {
   eq("E9.4", "กรอกอีเมลตอนส่ง → ส่งได้ · ผู้ซื้อไม่มีเลข = คำเตือนแจ้ง BUYER_TAX_ID_MISSING (ไม่บล็อก)", [rn2.ok, rn2.status, rn2.to, rn2.warnings.some((w: Any) => w.code === "BUYER_TAX_ID_MISSING")], [true, "SENT", "walkin@example.test", true]);
 
   console.log("\n── E10 ยกเลิกและออกแทน (ประกาศ ข้อ 6) ──");
-  const iv3 = await mk("TAX_INVOICE", buyer.id);
+  // ORACLE-EDIT ผู้คุม 20 พ.ย. 2569 (เจ้าของตัดสิน: ออกแทนใบที่ส่ง e-Tax แล้ว = วันที่ใหม่อัตโนมัติ): ใบเดิมลงวันที่ย้อน 5 วัน ให้เห็นว่าใบใหม่ได้วันที่วันนี้ ◂
+  const iv3 = await mk("TAX_INVOICE", buyer.id, { issueDate: new Date(Date.now() - 5 * 86_400_000) });
   const s3 = await ET.sendEtaxTs(ctx, { documentId: iv3.id, ack: { codes: ["ETAX_TS_NOT_DECLARED"] } });
   if (!s3.ok) throw new Error(`send iv3: ${s3.reason}`);
   const rp = await acc.replaceTaxInvoice(ctx, iv3.id, { reason: "ชื่อผู้ซื้อผิด", ack: ALL, createdById: S.owner.id });
@@ -199,7 +200,8 @@ try {
   const before4 = TR.CAPTURED_ETAX_MAILS.length;
   const rnw = await ET.sendEtaxTs(ctx, { documentId: rp.newId, ack: { codes: ["ETAX_TS_NOT_DECLARED"] } });
   const mail4 = TR.CAPTURED_ETAX_MAILS[TR.CAPTURED_ETAX_MAILS.length - 1];
-  eq("E10.2", "ใบใหม่: หัวเรื่อง [วันที่][INV][เลขใหม่][เลขเดิม] · ใบลงวันที่เดิม (แบบกระดาษ) = คำเตือน ETAX_TS_REPLACE_DATE (ไม่บล็อก)", [rnw.ok, TR.CAPTURED_ETAX_MAILS.length - before4, mail4.subject, rnw.warnings.some((w: Any) => w.code === "ETAX_TS_REPLACE_DATE" && !w.ack)], [true, 1, `[${be(iv3.issueDate)}][INV][${rp.newDocNo}][${iv3.docNo}]`, true]);
+  const nw = await prisma.accountDocument.findFirstOrThrow({ where: { id: rp.newId }, select: { issueDate: true } });
+  eq("E10.2", "ใบใหม่ลงวันที่วันนี้อัตโนมัติ (ไม่ใช่วันที่เดิม) · หัวเรื่อง [วันที่ใหม่][INV][เลขใหม่][เลขเดิม] · ไม่มีคำเตือน ETAX_TS_REPLACE_DATE", [rnw.ok, TR.CAPTURED_ETAX_MAILS.length - before4, bkk(nw.issueDate) === bkk(new Date()) && bkk(nw.issueDate) !== bkk(iv3.issueDate), mail4.subject, rnw.warnings.some((w: Any) => w.code === "ETAX_TS_REPLACE_DATE")], [true, 1, true, `[${be(nw.issueDate)}][INV][${rp.newDocNo}][${iv3.docNo}]`, false]);
   const oldSend = await ET.sendEtaxTs(ctx, { documentId: iv3.id, ack: ALL });
   eq("E10.3", "ส่งใบเดิมที่ยกเลิกแล้วไม่ได้", [oldSend.ok, oldSend.code], [false, "NOT_ELIGIBLE"]);
 

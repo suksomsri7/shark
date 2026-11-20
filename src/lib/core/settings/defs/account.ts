@@ -125,6 +125,8 @@ export const VAT_FILING_MODE_LABEL_TH: Record<VatFilingMode, string> = { SEPARAT
 /** ACC T4.7 ▸ ทิปที่รับผ่านจุดขาย 3 ทาง (skill domain-shark-accounting-cases §1.8) ◂ */
 export const TIP_TREATMENTS = ["LIABILITY", "REVENUE_VAT", "STAFF_DIRECT"] as const;
 export type TipTreatment = (typeof TIP_TREATMENTS)[number];
+/** ค่าเริ่ม = รายได้ของร้านคิด VAT — ข้อหารือ กค 0702/3278 (skill domain-shark-accounting-cases §1.8 [V]) · เจ้าของตัดสิน 20 พ.ย. 2569 (เดิม LIABILITY) */
+export const DEFAULT_TIP_TREATMENT: TipTreatment = "REVENUE_VAT";
 export const TIP_TREATMENT_LABEL_TH: Record<TipTreatment, string> = {
   LIABILITY: "เงินรับแทนพนักงาน (บัญชีพักทิป · ไม่คิด VAT)",
   REVENUE_VAT: "รายได้ของร้าน (คิด VAT)",
@@ -275,12 +277,12 @@ const DEFS: SettingDef[] = [
   },
   {
     // skill domain-shark-accounting-cases §1.8: ทิปผ่านระบบ เสนอ "รายได้มี VAT" [V ข้อหารือไม่ชี้ตรงว่าต้อง] · ส่งตรงถึงพนักงาน [U] · บัญชีพักทิปแบบหนี้สิน "ต้องทบทวน" [U]
-    //   ค่าเริ่ม = LIABILITY (ทางเดิมของ POS P2.9 — เปลี่ยนค่าเริ่มเป็นรายได้ = เปลี่ยน GL ของบิล POS ทุกร้าน · ให้เจ้าของตัดสิน) + คำเตือน ◂
+    //   ค่าเริ่ม = REVENUE_VAT (เจ้าของตัดสิน 20 พ.ย. 2569 · เดิม LIABILITY ทางของ POS P2.9 — ร้านเลือกกลับได้) + คำเตือน ◂
     key: "account.pos.tipTreatment", domain: "account", group: "pos", type: "enum", labelTh: "ทิปที่รับผ่านจุดขาย",
     helpTh: "รายได้ของร้าน (คิด VAT) · เงินรับแทนพนักงาน (บัญชีพักทิป) · พนักงานรับเงินสดตรง (ไม่ผ่านบัญชีร้าน) — โปรดตรวจกับนักบัญชีของร้าน",
     schema: z.enum(TIP_TREATMENTS),
     enumLabelsTh: TIP_TREATMENT_LABEL_TH,
-    defaults: { _fallback: "LIABILITY" },
+    defaults: { _fallback: DEFAULT_TIP_TREATMENT },
     chain: CHAIN, editPermission: EDIT,
   },
   // ── ACC T5.9 · T5.11 (เลน 1) ──

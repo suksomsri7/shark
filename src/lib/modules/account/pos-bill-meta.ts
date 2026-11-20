@@ -15,6 +15,8 @@ export type PosBillMeta = {
   createdAt: Date;
   grandTotalSatang: number;
   vatSatang: number;
+  /** ทิปของบิล (รวม VAT ถ้าร้านลงทิปเป็นรายได้) — รายงานภาษีขายเติมเข้าฐานเมื่อ JV ของบิลลงทิปเป็นรายได้ */
+  tipSatang: number;
   unitId: string;
   unitName: string | null;
   deviceCode: string | null;
@@ -52,6 +54,7 @@ async function readSystem(tenantId: string, posSystemId: string, ids: string[], 
       createdAt: true,
       grandTotalSatang: true,
       vatSatang: true,
+      tipSatang: true,
       unitId: true,
       shiftId: true,
       sourceModule: true,
@@ -84,6 +87,7 @@ async function readSystem(tenantId: string, posSystemId: string, ids: string[], 
       createdAt: s.createdAt,
       grandTotalSatang: s.grandTotalSatang,
       vatSatang: s.vatSatang,
+      tipSatang: s.tipSatang,
       unitId: s.unitId,
       unitName: unitMap.get(s.unitId) ?? null,
       deviceCode: sh?.deviceId ?? null,

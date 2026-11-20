@@ -10,6 +10,7 @@ import { tenantDb } from "@/lib/core/db";
 import { legalWarning, type LegalWarning } from "@/lib/core/settings/legal/warnings";
 import { ensureAccounting, postCashVariance } from "./gl";
 import { loadBookLegal, tipTreatmentWarning } from "./legal-values";
+import { DEFAULT_TIP_TREATMENT } from "@/lib/core/settings/defs/account";
 import { vatConfigOf } from "./service";
 
 export type PosCtx = { tenantId: string; systemId: string };
@@ -226,7 +227,7 @@ export async function posLinkWarnings(ctx: PosCtx, extras: { unposted?: { count:
     out.push(legalWarning("POS_CASH_REGISTER_APPROVAL", missing.length ? { devices: missing.slice(0, 10).join(", ") } : {}));
   }
   const legal = await loadBookLegal(ctx);
-  out.push(tipTreatmentWarning(legal.tipTreatment ?? "LIABILITY"));
+  out.push(tipTreatmentWarning(legal.tipTreatment ?? DEFAULT_TIP_TREATMENT));
   if (extras.unposted && extras.unposted.count > 0) out.push(legalWarning("POS_BILLS_NOT_POSTED", { count: extras.unposted.count, amount: baht(extras.unposted.totalSatang) }));
   if (extras.variances && extras.variances > 0) out.push(legalWarning("POS_SHIFT_CASH_VARIANCE", { count: extras.variances }));
   return out;

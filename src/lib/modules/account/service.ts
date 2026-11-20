@@ -10226,7 +10226,10 @@ export async function replaceTaxInvoice(ctx: { tenantId: string; systemId: strin
       // ใบลดหนี้ที่ยังมีผลอ้างใบนี้ = ยกเลิกใบลดหนี้ก่อน (ใบลดหนี้อ้างเลขใบกำกับเดิม)
       const liveCn = await tx.accountDocument.count({ where: { systemId, docType: { in: ["CREDIT_NOTE", "DEBIT_NOTE"] }, sourceDocId: old.id, status: { notIn: [...LIVE_NOT] } } });
       if (liveCn > 0) throw new Error("ใบกำกับภาษีนี้มีใบลดหนี้/ใบเพิ่มหนี้ที่ยังมีผลอ้างอยู่ — ยกเลิกใบนั้นก่อน แล้วค่อยออกฉบับใหม่แทน");
-      const date = old.issueDate;
+      // ใบเดิมส่งทางระบบประทับเวลา (e-Tax by Time Stamp) แล้ว ⇒ ใบใหม่ลงวันที่ที่จัดทำ (ประกาศ Time Stamp ข้อ 6 · เจ้าของตัดสิน 20 พ.ย. 2569 — เดิมเตือนอย่างเดียว)
+      //   JV กลับใบเดิม + ลงใบใหม่ ลงวันที่ใหม่ทั้งคู่ ⇒ เดือนเดิม (อาจยื่นแล้ว) ไม่ขยับ · เดือนใหม่สุทธิ 0 พร้อมแถวยกเลิก (ETAX_TS_CANCELLED) ◂
+      const etaxSent = (await tx.accountEtaxSubmission.count({ where: { systemId, documentId: old.id, status: { in: ["SENT", "STAMPED"] } } })) > 0;
+      const date = etaxSent ? new Date(Math.max(Date.now(), old.issueDate.getTime())) : old.issueDate; // เวลาจริงแบบ createDocument (ไม่ใช่นาฬิกาตรึงของ QC) · ไม่ก่อนใบเดิม
       assertNotLockedWith((await getSettings(tenantId, systemId)).policy.lockBeforeDate, date);
       const w = legalWarning("TAX_INVOICE_REPLACE", { oldNo: old.docNo ?? "-", oldDate: thDate(old.issueDate), newDate: thDate(date) });
       await legalGateInTx(tx, tenantId, [w], input.ack ?? legalAmbient()?.ack, { op: "account.taxinvoice.replace", targetType: "AccountDocument", targetId: old.id });
@@ -10268,7 +10271,7 @@ export async function replaceTaxInvoice(ctx: { tenantId: string; systemId: strin
       if (old.sourceDocId) await tx.accountDocumentRelation.create({ data: { tenantId, systemId, fromId: old.sourceDocId, toId: doc.id, type: "TAX_FOR", amount: old.grandTotal } });
       await tx.accountDocumentRelation.create({ data: { tenantId, systemId, fromId: old.id, toId: doc.id, type: "REPLACE", amount: old.grandTotal } });
       await ensureAccounting(ctx, tx);
-      // JV: กลับใบเดิม + ลงใบใหม่ ลงวันที่ฉบับเดิม — ใบใหม่ผ่าน commitEntry (ด่านเดือนที่ยื่นแล้ว · T1.7)
+      // JV: กลับใบเดิม + ลงใบใหม่ ลงวันที่ของใบใหม่ (ฉบับเดิม · หรือวันนี้เมื่อใบเดิมส่ง e-Tax แล้ว) — ใบใหม่ผ่าน commitEntry (ด่านเดือนที่ยื่นแล้ว · T1.7)
       await d3ReverseDocAt(tx, ctx, old.id, `ยกเลิกและออกใบกำกับภาษีฉบับใหม่แทน — ${reason}`, date);
       await postTaxInvoice(ctx, doc.id, tx);
       const nos = await finalizeDocNos(tx);

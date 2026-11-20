@@ -36,6 +36,7 @@ import { safeReason } from "./errors";
 import { findOrCreateNoTaxIdBuyerContact } from "./service"; // ACC T2.11 ◂
 // POS P1.6 ▸ ถอด VAT สูตรเดียวกับบิล POS ◂
 import { splitIncludedVat } from "@/lib/money/vat";
+import { DEFAULT_TIP_TREATMENT } from "@/lib/core/settings/defs/account";
 import { docRateOfTreatment, treatmentOf } from "@/lib/money/vat-lines"; // ACC T1.8 ◂
 // CRM C1.3 ▸ `accountSystemForCrm` (ท้ายไฟล์) — tenantDb (ไม่ใช่ prisma ดิบ · F5) + ตาม Party ที่ถูกรวมไปตัวปลายทาง
 import { tenantDb as crmTenantDb } from "@/lib/core/db";
@@ -280,9 +281,9 @@ export async function applyExternalSale(input: {
   // POS P2.9 ▸ R9: ทิป → Cr บัญชีพักทิป (หนี้สินของสมุดนี้) · ตรวจทุกครั้งก่อนลง (บัญชีถูกเก็บ/ผิดชนิด = โยน ⇒ คิวลองใหม่ ไม่ลงผิดที่) ◂
   let tipCr: { accountId: string; amountSatang: number; note: string }[] | undefined;
   // ACC T4.7 (J6) ▸ ทิป 3 ทางตามค่าตั้งของสมุด `account.pos.tipTreatment` (skill domain-shark-accounting-cases §1.8 · คำเตือนที่ค่าตั้ง):
-  //   LIABILITY (ค่าเริ่ม = ทางเดิม P2.9 ทุกไบต์) · REVENUE_VAT = Cr รายได้ทิป + ภาษีขาย (ทิปรวม VAT) · STAFF_DIRECT = ทิปส่วนที่เป็นเงินสดไม่ผ่านบัญชีร้าน (ลดขา Dr เงินสด) ส่วนที่เหลือ = ทางเดิม ◂
+  //   LIABILITY (ทางเดิม P2.9 ทุกไบต์) · REVENUE_VAT (ค่าเริ่ม) = Cr รายได้ทิป + ภาษีขาย (ทิปรวม VAT) · STAFF_DIRECT = ทิปส่วนที่เป็นเงินสดไม่ผ่านบัญชีร้าน (ลดขา Dr เงินสด) ส่วนที่เหลือ = ทางเดิม ◂
   if (input.tip && input.tip.satang > 0) {
-    const tipMode = (await loadBookLegal(ctx)).tipTreatment ?? "LIABILITY";
+    const tipMode = (await loadBookLegal(ctx)).tipTreatment ?? DEFAULT_TIP_TREATMENT;
     let liab = input.tip.satang;
     if (tipMode === "REVENUE_VAT") {
       await ensureAccounting(ctx);

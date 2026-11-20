@@ -4,9 +4,10 @@
 // รัน: bash scripts/iso.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-acc-v2-pos-link.mts
 //
 // เฉลยมือ (สตางค์ · วันเดียวกัน · VAT 7% รวมในราคา):
-//   B1 ยอด 10,700 เงินสด · ทิป 0 (ทิปค่าเริ่ม LIABILITY)          → JV Dr เงินสด 10,700
+//   B1 ยอด 10,700 เงินสด · ทิป 0 (ค่าเริ่ม REVENUE_VAT ตั้งแต่ 20 พ.ย. — ตั้ง LIABILITY ก่อน B1/B2) → JV Dr เงินสด 10,700
 //   B2 ยอด 21,400 + ทิป 1,070 เงินสด 22,470 (LIABILITY)          → Dr เงินสด 22,470 · Cr บัญชีพักทิป 1,070
 //   B3 ยอด 10,700 + ทิป 1,070 โอน 11,770 (REVENUE_VAT)            → Cr รายได้ทิป 1,000 + ภาษีขายของทิป 70 · Dr ธนาคาร 11,770
+//      รายงานภาษีขาย: แถว B3 ฐาน 11,000 ภาษี 770 (ทิปเข้าฐาน) · ข้อตรวจ BASE_VAT / POS_BILLS ผ่าน
 //   B4 ยอด 10,700 + ทิป 500 เงินสด 11,200 (STAFF_DIRECT)           → Dr เงินสด 10,700 (ทิปเงินสดไม่ผ่านบัญชีร้าน) · ไม่มีขาทิป
 //   B5 ยอด 5,350 — ไม่ลงบัญชี
 //   กระทบยอด: POS = 10,700 + 22,470 + 11,770 + 11,200 + 5,350 = 61,490 · บัญชี = 10,700 + 22,470 + 11,770 + 10,700 = 55,640
@@ -98,7 +99,9 @@ try {
   // ═══ P2 ทิป 3 ทาง ═══
   console.log("\n── P2 ทิป 3 ทาง ──");
   const legal0 = await LV.loadBookLegal(ctx);
-  chk("P2.0", "ค่าเริ่ม = LIABILITY (ทางเดิม)", legal0.tipTreatment === "LIABILITY", "LIABILITY", legal0.tipTreatment);
+  // ORACLE-EDIT ผู้คุม 20 พ.ย. 2569: เจ้าของตัดสินค่าเริ่มทิป = รายได้คิด VAT (เดิม LIABILITY) ◂
+  chk("P2.0", "ค่าเริ่ม = REVENUE_VAT (เจ้าของตัดสิน 20 พ.ย.) + คำเตือน POS_TIP_REVENUE_VAT", legal0.tipTreatment === "REVENUE_VAT" && LV.tipTreatmentWarning(legal0.tipTreatment).code === "POS_TIP_REVENUE_VAT", "REVENUE_VAT", legal0.tipTreatment);
+  await LV.saveBookTax(actor, ctx, { tipTreatment: "LIABILITY" });
   const b1 = await mkSale("B1", 10_700, 0);
   const b2 = await mkSale("B2", 21_400, 1_070);
   await post(b1, 10_700, 0, "CASH");
@@ -119,6 +122,13 @@ try {
   chk("P2.5", "B4 (STAFF_DIRECT): Dr เงินสด 10,700 · ไม่มีขาทิป · VAT 700", sumBy(j4, "1000", "debit") === 10_700 && sumBy(j4, "2120", "credit") === 0 && sumBy(j4, "4040", "credit") === 0 && sumBy(j4, "2200", "credit") === 700, "10700/0/0/700", j4?.lines.map((l: Any) => [l.account.code, l.debit, l.credit]));
   const bal = (jv: Any) => (jv?.lines ?? []).reduce((n: number, l: Any) => n + l.debit - l.credit, 0);
   chk("P2.6", "ทุก JV สมดุล", [j2, j3, j4].every((j) => j && bal(j) === 0), 0, [j2, j3, j4].map(bal));
+  // รายงานภาษีขาย: ทิปที่ลงเป็นรายได้ต้องเข้าฐาน (เดิมฐาน = ยอดบิล − ภาษีรวมทิป ⇒ 9,930 + ธงฐาน×อัตรา + ภาษีบิล POS ไม่ตรง) ◂
+  const STR: Any = await import("@/lib/modules/account/sales-tax-report" as string);
+  const rep = await STR.salesTaxReport(ctx, (j3?.periodKey ?? "") as string, { abbMode: "PER_BILL" });
+  const r3 = rep.rows.flatMap((r: Any) => (r.kind === "ABB_SUMMARY" ? (r.bills ?? []) : [r])).find((r: Any) => r.docNo === "QC47-B3");
+  chk("P2.7", "รายงานภาษีขาย B3 (REVENUE_VAT): ฐาน 11,000 · ภาษี 770 · ไม่มีธง · หมายเหตุรวมทิป", !!r3 && r3.base === 11_000 && r3.vat === 770 && !r3.flag && r3.notes.some((n: string) => n.includes("รวมทิป")), "11000/770", r3 && { base: r3.base, vat: r3.vat, flag: r3.flag, notes: r3.notes });
+  const ck = (k: string) => rep.checks.find((c: Any) => c.key === k);
+  chk("P2.8", "ข้อตรวจรายงาน: BASE_VAT · POS_BILLS · GL_2200 ผ่าน", ck("BASE_VAT")?.ok && ck("POS_BILLS")?.ok && ck("GL_2200")?.ok, "ok ×3", rep.checks.map((c: Any) => [c.key, c.ok, c.expected, c.actual, c.detail]));
   await LV.saveBookTax(actor, ctx, { tipTreatment: "LIABILITY" });
   const b5 = await mkSale("B5", 5_350, 0);
 

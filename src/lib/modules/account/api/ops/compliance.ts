@@ -8,7 +8,7 @@ import { actorRefId } from "../actor";
 import { accountNow } from "../../clock";
 import { complianceViewFrom, loadBookLegal, saveBookTax, tipTreatmentWarning } from "../../legal-values";
 import { COMPLIANCE_KEYS } from "@/lib/core/settings/legal/th-tax-2569";
-import { TIP_TREATMENTS, TIP_TREATMENT_LABEL_TH } from "@/lib/core/settings/defs/account";
+import { DEFAULT_TIP_TREATMENT, TIP_TREATMENTS, TIP_TREATMENT_LABEL_TH } from "@/lib/core/settings/defs/account";
 import { buildBooksArchive, retentionNotice } from "../../books-export";
 import { legalWarning } from "@/lib/core/settings/legal/warnings";
 import { posDailyRecon, posLinkWarnings, posShiftVariances, posUnpostedBills, postPosShiftVariances } from "../../pos-link";
@@ -126,7 +126,7 @@ const complianceGet = defineOp({
   async handler({ actor }) {
     const legal = await loadBookLegal({ tenantId: actor.tenantId, systemId: actor.systemId });
     const v = complianceViewFrom(legal, accountNow());
-    const tip = legal.tipTreatment ?? "LIABILITY";
+    const tip = legal.tipTreatment ?? DEFAULT_TIP_TREATMENT;
     return { ...v, tipTreatment: tip, tipTreatmentLabel: TIP_TREATMENT_LABEL_TH[tip], tipOptions: TIP_TREATMENTS.map((t) => ({ value: t, label: TIP_TREATMENT_LABEL_TH[t] })), tipWarning: tipTreatmentWarning(tip) };
   },
 });
@@ -150,7 +150,7 @@ const complianceUpdate = defineOp({
   kind: "write",
   action: "account.settings.manage",
   summary:
-    "Replace the shop's own rows of the other legal values (keeping period, dorm deposit limits) and/or choose how POS tips are booked: LIABILITY = held for staff (no VAT, default), REVENUE_VAT = shop revenue with output VAT, STAFF_DIRECT = cash tips go straight to staff (not booked). Values that differ from an official default are accepted and returned with a warning.",
+    "Replace the shop's own rows of the other legal values (keeping period, dorm deposit limits) and/or choose how POS tips are booked: LIABILITY = held for staff (no VAT), REVENUE_VAT = shop revenue with output VAT (default), STAFF_DIRECT = cash tips go straight to staff (not booked). Values that differ from an official default are accepted and returned with a warning.",
   label: "แก้ค่ากฎหมายอื่น/วิธีลงทิป",
   tool: { name: "account_update_compliance_values", skill: "account_tax", hint: "Use when the owner wants to change the record keeping period, the dorm deposit limits or how POS tips are booked. Read account_compliance_values first. Proposed for confirmation." },
   input: z
@@ -178,7 +178,7 @@ const complianceUpdate = defineOp({
       throw new ApiError(422, "validation", msg, "Invalid values.");
     }
     const legal = await loadBookLegal(ctx);
-    return { saved: res.saved, warnings: res.warnings, compliance: complianceViewFrom(legal, accountNow()), tipTreatment: legal.tipTreatment ?? "LIABILITY" };
+    return { saved: res.saved, warnings: res.warnings, compliance: complianceViewFrom(legal, accountNow()), tipTreatment: legal.tipTreatment ?? DEFAULT_TIP_TREATMENT };
   },
 });
 

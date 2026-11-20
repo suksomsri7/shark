@@ -4,7 +4,7 @@ import { LegalWarnings } from "@/components/account-v2/LegalWarnings";
 import { posDailyRecon, posLinkWarnings, posShiftVariances, posUnpostedBills } from "@/lib/modules/account/pos-link";
 import { loadBookLegal } from "@/lib/modules/account/legal-values";
 import { postShiftVariancesAction, saveTipTreatmentAction } from "@/lib/modules/account/compliance-actions";
-import { TIP_TREATMENTS, TIP_TREATMENT_LABEL_TH } from "@/lib/core/settings/defs/account";
+import { DEFAULT_TIP_TREATMENT, TIP_TREATMENTS, TIP_TREATMENT_LABEL_TH } from "@/lib/core/settings/defs/account";
 import { loadReport, ReportHeader, TableWrap } from "../_shared";
 import ReportToolbar from "../ReportToolbar";
 
@@ -25,7 +25,7 @@ export default async function PosLinkPage({ params, searchParams }: { params: Pr
   const range = { from: new Date(`${from}T00:00:00.000+07:00`), to: new Date(`${to}T23:59:59.999+07:00`) };
   const [recon, unposted, variances, legal] = await Promise.all([posDailyRecon(ctx, range), posUnpostedBills(ctx, range), posShiftVariances(ctx, range), loadBookLegal(ctx)]);
   const warnings = await posLinkWarnings(ctx, { unposted, variances: variances.filter((v) => !v.posted).length });
-  const tip = legal.tipTreatment ?? "LIABILITY";
+  const tip = legal.tipTreatment ?? DEFAULT_TIP_TREATMENT;
   const csv = {
     headers: ["วันที่", "บิล", "ยอดรับตาม POS (บาท)", "บิลที่ลงแล้ว", "ยอดตามบัญชี (บาท)", "บิลยังไม่ลง", "ยอดยังไม่ลง (บาท)", "ผลต่าง (บาท)"],
     rows: recon.days.map((d) => [d.day, d.bills, (d.posReceivedSatang / 100).toFixed(2), d.postedBills, (d.glDebitSatang / 100).toFixed(2), d.unpostedBills, (d.unpostedSatang / 100).toFixed(2), (d.differenceSatang / 100).toFixed(2)]),

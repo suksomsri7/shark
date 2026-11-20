@@ -606,6 +606,8 @@ async function runDb() {
     await sysSvc.linkUnit(T, S.MEM, U.A);
     ledgerTip = (await P.accountLedger.create({ data: { tenantId: T, systemId: S.ACC, code: "2190", name: `${TAG} ทิปรอจ่ายพนักงาน`, type: "LIABILITY" } })).id;
     ledgerExp = (await P.accountLedger.create({ data: { tenantId: T, systemId: S.ACC, code: "5990", name: `${TAG} ค่าใช้จ่ายทิป (ผิดชนิด)`, type: "EXPENSE" } })).id;
+    // ORACLE-EDIT ผู้คุม 20 พ.ย. 2569 (บัญชี V2 · เจ้าของตัดสินค่าเริ่มทิป = รายได้คิด VAT): ชุดนี้ทดสอบทางบัญชีพักทิป (มติ 7) ⇒ ตั้งสมุดเป็น LIABILITY ให้ชัด ◂
+    await ((await import("@/lib/modules/account/legal-values" as string)) as Any).saveBookTax({ userId: ownerId, role: "OWNER", unitAccess: ["*"], permissions: {} }, { tenantId: T, systemId: S.ACC }, { tipTreatment: "LIABILITY" });
   } catch (e) {
     fx = `ร้านชั่วคราว:${(e as Error).message.slice(0, 160)}`;
     console.log(`  ⚠️  ${fx}`);

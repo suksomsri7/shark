@@ -62,6 +62,7 @@ export default async function TaxPage({
   const ctx = { tenantId, systemId };
   const label = PND_FORM_LABEL_TH[type];
   const periodTh = formatThaiPeriodBE(period);
+  const yearBE = Number(year) + 543; // ปี พ.ศ. บนหัวข้อ (เจ้าของตัดสิน 20 พ.ย. 2569) ◂
 
   const [report, counts, annualRep, creditYear, st, hist] = await Promise.all([
     pnd(tenantId, systemId, { type, period }),
@@ -161,7 +162,7 @@ export default async function TaxPage({
       {sp.err && <p className="text-sm text-[color:var(--color-danger)]" data-testid="pnd-err">{sp.err}</p>}
 
       {annual && annualRep ? (
-        <Section title={`ภ.ง.ด.1ก — ปี ${year} · รวมต่อผู้มีเงินได้`}>
+        <Section title={`ภ.ง.ด.1ก — ปี ${yearBE} · รวมต่อผู้มีเงินได้`}>
           <DataTable<AnnualRow>
             cols={[
               { key: "seq", header: "ลำดับ", render: (r) => r.seq },
@@ -387,7 +388,7 @@ export default async function TaxPage({
 
       {/* เครดิตภาษีถูกหัก สะสมทั้งปี — ACC T3.5: สถานะรับ 50 ทวิ = ธงจริง */}
       <Section
-        title={`เครดิตภาษีถูกหัก (สะสม 1160) — ปี ${year}`}
+        title={`เครดิตภาษีถูกหัก (สะสม 1160) — ปี ${yearBE}`}
         actions={
           <div className="flex items-center gap-3">
             <span className="text-sm text-[color:var(--color-muted)]">

@@ -12,6 +12,7 @@ import { ACCOUNT_SETTING_KEYS } from "@/lib/core/settings/defs/account";
 import { vatRateBpAt } from "./legal-values";
 import { posBillMeta, type PosBillMeta } from "./pos-bill-meta";
 import { vatLedgers } from "./pp30-return";
+import { splitIncludedVat } from "@/lib/money/vat";
 import {
   baseVatTolerance,
   groupByRate,
@@ -190,6 +191,16 @@ export async function salesTaxReport(
     }
     sources.set(key, s);
   }
+
+  // ── 1a) ทิปที่ลงเป็นรายได้ (account.pos.tipTreatment = REVENUE_VAT · ค่าเริ่ม) ▸ ภาษีของทิปอยู่ในบรรทัด 2200 ของบิล แต่ยอด/ภาษีบนบิล POS ไม่รวมทิป
+  //   ⇒ บิลที่ JV มีขารายได้ทิป (mapping TIP_REVENUE) เติมทิปเข้ายอดบิลและภาษีของบิลต้นทาง — ฐาน ภ.พ.30 ไม่ขาด · ข้อตรวจฐาน×อัตรา / ภาษีบิล POS ไม่แดง ◂
+  const tipLedgerId =
+    (await db.accountMapping.findFirst({ where: { key: "TIP_REVENUE" }, select: { accountId: true } }))?.accountId ??
+    (await db.accountLedger.findFirst({ where: { code: "4040" }, select: { id: true } }))?.id;
+  const tipRevBySale = new Map<string, number>(); // PosSale id → Cr − Dr ของรายได้ทิปในเดือน (กลับรายการ = ติดลบ)
+  if (tipLedgerId)
+    for (const l of await db.accountJournalLine.findMany({ where: { accountId: tipLedgerId, entry: { periodKey, refType: "PosSale" } }, select: { debit: true, credit: true, entry: { select: { refId: true } } } }))
+      if (l.entry.refId) tipRevBySale.set(l.entry.refId, (tipRevBySale.get(l.entry.refId) ?? 0) + l.credit - l.debit);
 
   // ── 1b) ACC T1.8 ▸ บิล POS ที่ไม่มีบรรทัด 2200 เลย (ขายยกเว้น/0% ล้วน · ใบคืนของรายการนั้น) — แถว VAT 0 ในกลุ่มของมัน (เดิมไม่ขึ้นรายงาน) ·
   //   เฉพาะ refType PosSale เล่ม SALES (JV ขาย/คืน · ไม่รวมค่าคอมฯ) · ต้นทางที่มีบรรทัด 2200 แล้วไม่แตะ ◂
@@ -388,6 +399,9 @@ export async function salesTaxReport(
         undefined;
     }
 
+    const tipRev = s.refType === "PosSale" ? (tipRevBySale.get(s.refId) ?? 0) : 0;
+    const tipGross = tipRev !== 0 && meta ? Math.sign(tipRev) * meta.tipSatang : 0;
+    const tipVat = tipGross !== 0 ? Math.sign(tipGross) * splitIncludedVat(Math.abs(tipGross), stdRateBp).vatSatang : 0;
     if (s.zeroOnly && s.refType === "PosSale" && !doc) continue; // ACC T1.8 ▸ ไม่มีเอกสาร = ไม่มีมูลค่าขายให้แยกกลุ่ม (เช่น ใบคืนรายการเก็บแทน) ◂
     const notes: string[] = [];
     const isAbb = s.refType === "PosSale" && (doc?.docType === "TAX_INVOICE_ABB" || (!doc && meta?.docType === "SALE" && meta.sourceModule !== "POS_DEPOSIT"));
@@ -398,14 +412,14 @@ export async function salesTaxReport(
 
     let parts: RatePart[];
     if (sameMonthCancel) {
-      const p = rateGroupsOf(doc ? { vatMode: doc.vatMode, discountAmount: doc.discountAmount, grandTotal: doc.grandTotal, lines: doc.lines } : null, 0, stdRateBp, { sign, grossFallback: meta?.grandTotalSatang });
+      const p = rateGroupsOf(doc ? { vatMode: doc.vatMode, discountAmount: doc.discountAmount, grandTotal: doc.grandTotal + tipGross, lines: doc.lines } : null, 0, stdRateBp, { sign, grossFallback: meta ? meta.grandTotalSatang + tipGross : undefined });
       parts = (p.length ? p : [{ rateBp: stdRateBp, base: 0, vat: 0 }]).map((x) => ({ rateBp: x.rateBp, base: 0, vat: 0 }));
     } else {
       parts = rateGroupsOf(
-        doc ? { vatMode: doc.vatMode, discountAmount: doc.discountAmount, grandTotal: doc.grandTotal, lines: doc.lines } : null,
+        doc ? { vatMode: doc.vatMode, discountAmount: doc.discountAmount, grandTotal: doc.grandTotal + tipGross, lines: doc.lines } : null,
         s.vat,
         stdRateBp,
-        { sign, grossFallback: meta?.grandTotalSatang },
+        { sign, grossFallback: meta ? meta.grandTotalSatang + tipGross : undefined },
       );
       // ACC T1.3 (+ บิล POS T1.8) ▸ ใบ 0%/ยกเว้น ที่ถูกยกเลิกข้ามเดือน: ไม่มียอดภาษีให้กลับทิศ ⇒ กลับทิศฐานเอง ◂
       if (s.zeroOnly && laterMonthCancel) parts = parts.map((x) => ({ ...x, base: -x.base }));
@@ -433,6 +447,7 @@ export async function salesTaxReport(
     if (doc?.docType === "DEPOSIT_RECEIPT")
       notes.push(depTi ? `ใบกำกับภาษีของเงินมัดจำ ตามใบรับเงินมัดจำเลขที่ ${doc.docNo ?? "-"} (ภาษีเกิดเมื่อรับชำระ)` : "รับเงินมัดจำ (ภาษีเกิดเมื่อรับชำระ)");
     if (s.refType === "PosSale" && !doc) notes.push("บิล POS ไม่มีเอกสารบัญชี — ฐานจากยอดบิล");
+    if (tipGross !== 0) notes.push(`รวมทิปที่ลงเป็นรายได้ ${(tipGross / 100).toFixed(2)} บาท (ภาษี ${(tipVat / 100).toFixed(2)})`);
     if (s.refType === "JOURNAL")
       notes.push(s.manual ? `รายการปรับปรุงมือ ${s.journalNo}${s.memo ? ` · ${s.memo}` : ""} (JV ที่บันทึกเอง — ไม่มีใบกำกับ)` : `รายการบัญชี ${s.journalNo}${s.memo ? ` · ${s.memo}` : ""} (ไม่มีเอกสาร)`);
 
@@ -455,7 +470,7 @@ export async function salesTaxReport(
       deviceCode: meta?.deviceCode ?? null,
       deviceName: meta?.deviceName ?? null,
       posRegNo: meta?.posRegNo ?? null,
-      posVat: meta ? (meta.docType === "REFUND" ? -meta.vatSatang : meta.vatSatang) : null,
+      posVat: meta ? (meta.docType === "REFUND" ? -meta.vatSatang : meta.vatSatang) + tipVat : null,
       posHasDeposit: meta?.hasDeposit ?? false,
       ...(s.manual ? { manual: true, buyerName: "รายการปรับปรุงมือ" } : {}),
     };

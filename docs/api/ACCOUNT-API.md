@@ -5030,7 +5030,7 @@ curl -sS -X PUT "https://shark.in.th/api/v1/account/settings/assistant-limits" \
 
 #### `settings.compliance.update`
 
-**PATCH /settings/compliance** - Replace the shop's own rows of the other legal values (keeping period, dorm deposit limits) and/or choose how POS tips are booked: LIABILITY = held for staff (no VAT, default), REVENUE_VAT = shop revenue with output VAT, STAFF_DIRECT = cash tips go straight to staff (not booked). Values that differ from an official default are accepted and returned with a warning. · scope: `account.settings.manage` · write · AI tool: `account_update_compliance_values`
+**PATCH /settings/compliance** - Replace the shop's own rows of the other legal values (keeping period, dorm deposit limits) and/or choose how POS tips are booked: LIABILITY = held for staff (no VAT), REVENUE_VAT = shop revenue with output VAT (default), STAFF_DIRECT = cash tips go straight to staff (not booked). Values that differ from an official default are accepted and returned with a warning. · scope: `account.settings.manage` · write · AI tool: `account_update_compliance_values`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
