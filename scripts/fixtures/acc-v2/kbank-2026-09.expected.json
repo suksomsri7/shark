@@ -1,9 +1,9 @@
 {
-  "tenantId": "cmwo4bfjr0000vskznimwkmo4",
-  "systemId": "cmwo4bfl30004vskz2s6ig2jz",
-  "financeId": "cmwo4bngw00s5vskznj11514a",
+  "tenantId": "cmwohdi0r0000wbkzn15stt3x",
+  "systemId": "cmwohdi290004wbkz8xhcsb8p",
+  "financeId": "cmwohdrrf00s5wbkzkg63ex7o",
   "financeCode": "BSV001",
-  "ledgerAccountId": "cmwo4bngm00s4vskzzz89wrkj",
+  "ledgerAccountId": "cmwohdrr400s4wbkz3zo51gj4",
   "ledgerCode": "1010-01",
   "periodKey": "2026-09",
   "openingSatang": 77055000,

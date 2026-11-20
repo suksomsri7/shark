@@ -23,7 +23,8 @@ Merge commit `67e1cfa9e` (lane 2 `wip/acc-t0` 5c2c6f386 → `session/account-fix
 - audit-trail 67/67 · shop-delete ผ่านใน full gate (โหมด qc + ส่วน strict ภายในชุด) — ยังไม่ได้รันซ้ำหลัง shadow
 
 ## Step 3 — ดูภาพแล้ว (t6b 9 ภาพที่ระบุ · t6a 18/23 · t7d 4) แก้: ปุ่ม "นำเข้า" จางในรายการใบรับสินค้า (ลบ) · ปุ่มหัว "บันทึก/ตั้งเจ้าหนี้" บนร่างใบรับสินค้า ออกผ่านทางค่าใช้จ่าย (ซ่อน + กันใน issueExpenseDoc) · เมนูส่งของใบเสนอราคามีรายการแชร์/ลิงก์ชำระที่ไม่รองรับ (ซ่อน) · ตารางโครงการ/ศูนย์ต้นทุนหัวคอลัมน์ทับ · ตารางภาพรวมการเชื่อมบนมือถือ (เลื่อนแนวนอน)
-- **การแก้ Step 3 ยังไม่ได้ build/รันซ้ำ** ⇒ ต่อ: build → server → รัน qc-acc-v2-t6a-screens · -t6b-screens · -ab-ui · -goods-receipt · -mobile · -t6b-ux · -detail · -editor แล้วเปิดภาพ t6a ที่เหลือ (d-doc-fx-draft-after · d-settings-advanced · m-po-gr · m-report-dimensions · print-*) + ยืนยัน GR draft ไม่มีปุ่มหัว
+- ✅ **20 พ.ย. build 3 + รันซ้ำแล้ว** (`SUMMARY.txt` · `== run rerun3`): t6a-screens 31/31 · t6b-screens 33/33 · ab-ui 86/86 · goods-receipt 25/25 · t6b-ux 14/14 · detail ✅ · editor ✅ · mobile 52/55 (J3 ที่เก็บไฟล์ — ตัดตามคำสั่ง เท่าเดิม) · เปิดภาพ t6a ที่เหลือแล้ว: d-gr-draft ไม่มีปุ่มหัวบันทึก/ตั้งเจ้าหนี้ ✓ · d-gr-list ไม่มีปุ่มนำเข้า ✓ · d-settings-advanced หัวตารางโครงการ/ศูนย์ต้นทุนตรง ✓ · d-doc-fx-draft-after · m-po-gr · m-report-dimensions (เลื่อนแนวนอน) · print-gr-th · print-tax-invoice-classic-en ✓ · (มีรอบ full ที่เผลอเริ่มเพราะ iso.sh ไม่ส่ง env ต่อ — หยุดที่ชุด detail · ชุดที่รันไปเขียวหมด)
+- (เดิม) การแก้ Step 3 ยังไม่ได้ build/รันซ้ำ ⇒ ต่อ: build → server → รัน qc-acc-v2-t6a-screens · -t6b-screens · -ab-ui · -goods-receipt · -mobile · -t6b-ux · -detail · -editor แล้วเปิดภาพ t6a ที่เหลือ (d-doc-fx-draft-after · d-settings-advanced · m-po-gr · m-report-dimensions · print-*) + ยืนยัน GR draft ไม่มีปุ่มหัว
 - รายการใหญ่ที่ไม่แก้: แถบ "เร็ว ๆ นี้" (e-Tax · bank feed) · หน้า PO ที่เจ้าของอนุมัติแทน ไม่บอกบนหน้า (อยู่ในประวัติ) · ตารางแม่แบบต่อชนิดบนมือถือแคบ
 
 ## คำสั่งต่อ
