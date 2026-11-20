@@ -10,6 +10,7 @@ import { installNetGuard, NET, sweepTenants, sweepResidue } from "./qc-hr-h4.3-l
 import { BASE, hunksOf, changed, installIntl, loadClientSet, inScope, renderTree, CUR, idsWith, elOf, textOfHtml, attrOf, type Rendered } from "./qc-hr-vis-5-lib.mjs";
 import { satArith, minus, idMatch } from "./qc-hr-vis-5a-lib.mjs";
 import { vis5eOk, vis5eKeyOk } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov: VIS5E_ALLOW (brief §7.8) — S1 outside · S2 marked/range · S3 untouched · S4 new client · I1 keys accept VIS-5e lane files per the shared predicate ◂
+import { aSysKeep } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · A · takeover round 20 Nov) ▸ I4: the old Thai literal that rulings R4/R8 force to STAY on the two replaced sys-page lines is not a new literal ◂
 
 const SUITE = "qc-hr-vis-5d", ARGV = process.argv.slice(2), FORCE = process.env.QC_FORCE === "1" || ARGV.includes("--force-run"), RECORD = process.env.QC_VIS5D_RECORD === "1", PFX = "qc-hr-vis5d-";
 const H = "src/lib/modules/hr/", APP = "src/app/app/sys/[id]/hr/settings/";
@@ -563,7 +564,7 @@ try {
   const th = await page("O"), hd = textOfHtml(th.html.slice(0, th.html.indexOf('data-testid="hr-set-nav"') > 0 ? th.html.indexOf('data-testid="hr-set-nav"') : 4000));
   const thaiLines: string[] = [];
   for (const f of CH.filter((p) => /^src\/.*\.tsx?$/.test(p))) {
-   const lines = isNew(f) ? rd(f).split("\n") : hunksOf(f).flatMap((h) => h.added);
+   const lines = isNew(f) ? rd(f).split("\n") : hunksOf(f).flatMap((h) => h.added.map((l) => aSysKeep(f, h, l))); // ORACLE-EDIT (HR VIS-5e · A · takeover round 20 Nov) ▸ aSysKeep drops only the kept old literal inside a hunk that passes aSysLineOk (controls: vis-5e A-N1 sysKeep*) ◂
    const hit2 = lines.map((l) => (v5e(f) && /^\s*\*(\s|\/|$)/.test(l) ? "" : l)).map((l) => stripComments(l).replace(/\{\/\*.*?\*\/\}/g, "")).filter((l) => /[ก-ฺเ-๛]/.test(l)); // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov I4: in a VIS5E_ALLOW file a JSDoc continuation line (" * …", Thai comments = repo convention) is a comment, not a literal — stripComments sees one line at a time ◂
    if (hit2.length) thaiLines.push(`${f.split("/").pop()}:${hit2.length}`);
   }

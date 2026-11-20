@@ -91,7 +91,7 @@ export function aBody(src: string, name: string): string { const i = src.search(
 const aBlank = (src: string, name: string) => { const b = aBody(src, name); return b ? src.replace(b, b.replace(/[^\n]/g, " ")) : src; };
 /** bodies frozen by older suites (C6: hrTabs labels are compared by h2.2 S1.3 · h2.5 · h2.11 S12.1 · h3.9 S1.8 · qc-hr-roster NM-3 · priv-3 S3 sha · vis-5b S3 sha) — Thai stays there; en comes from hrTabsFor */
 export const A_FROZEN_THAI: Record<string, string[]> = { [`${H}ui.tsx`]: ["hrTabs"] };
-/** bodies frozen by priv-3 S3 (sha of HrOtSection = base) — its formatThaiDate cannot move without an ORACLE-EDIT (rendered only by the old leave page, which OQ6 sends to /hr/requests) */
+/** bodies frozen by priv-3 S3 (sha of HrOtSection = base) — its formatThaiDate cannot move without an ORACLE-EDIT · HR VIS-5e · A ◂ takeover 20 Nov: the owner keeps the leave page (new OQ6), so the OT list on the en leave page still prints Thai-format dates until priv-3 S3 is re-pinned (controller item — see notes) */
 export const A_FROZEN_DATE: Record<string, string[]> = { [`${H}ui.tsx`]: ["HrOtSection"] };
 /** L1 L2 L4 L5 L9 · line numbers of Thai literals in code (named exceptions blanked) */
 export function aThaiLines(file: string, src: string): number[] { let c = aCode(src); for (const n of A_FROZEN_THAI[file] ?? []) c = aBlank(c, n); return c.split("\n").flatMap((l, i) => (A_THAI.test(l) ? [i + 1] : [])); }
@@ -123,8 +123,10 @@ export function aApprovalsOk(hs: Hk[]): true | string {
  const body = aCode(code[0]!.added.join("\n"));
  return !/\/hr\/requests/.test(body) ? "no link to /hr/requests" : A_THAI.test(body) ? "Thai literal" : !/count|total|decidable|pending/i.test(body) ? "no count" : true;
 }
-/** OQ6 + L5: the old leave page sends to the request page (and no longer renders the old leave/OT sections) */
-export const aLeaveRedirectOk = (src: string): true | string => { const c = aCode(src); return !/\bredirect\(\s*[`"'][^`"']*\/hr\/requests/.test(c) ? "no redirect(…/hr/requests…)" : /<Hr(Leave|Ot)Section\b/.test(c) ? "still renders HrLeaveSection/HrOtSection" : true; };
+/** HR VIS-5e · A ◂ OQ6 (owner ruling 20 Nov takeover — replaces the redirect): the leave page STAYS — no redirect to the request page from it, and it still renders the old leave + OT sections */
+export const aLeaveStaysOk = (src: string): true | string => { const c = aCode(src); return /\b(redirect|permanentRedirect)\(\s*[`"'][^`"']*\/hr\/requests/.test(c) || /\b(redirect|permanentRedirect)\([^)\n]*requests/i.test(c) ? "redirects to the request page" : !/<HrLeaveSection\b/.test(c) ? "HrLeaveSection gone" : !/<HrOtSection\b/.test(c) ? "HrOtSection gone" : true; }; // HR VIS-5e · A ◂
+/** HR VIS-5e · A ◂ OQ6 (takeover): the "ใบลา" tab (label looked up in the frozen hrTabs) still points at …/hr/leave in the list a viewer gets */
+export const aLeaveTabOk = (frozen: { href: string; label: string }[], shown: { href: string; label: string }[], sid = "S"): true | string => { const want = `/app/sys/${sid}/hr/leave`, f = frozen.find((t) => t.label === "ใบลา"); return !f ? "hrTabs has no «ใบลา» tab" : f.href !== want ? `«ใบลา» → ${f.href}` : !shown.some((t) => t.href === want) ? "owner tab list has no …/hr/leave" : shown.some((t) => t.href === want && /requests/.test(t.href)) ? "leave tab → requests" : true; }; // HR VIS-5e · A ◂
 /** "th value of a moved key = the old literal": normalised Thai segments of the value must occur in the old-text corpus (placeholders {x} / ${…} / JSX {…} → one gap mark) */
 export const aNorm = (s: string) => s.replace(/\$\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/g, "\u0001").replace(/\{[^{}]*\}/g, "\u0001").replace(/[“”]/g, '"').replace(/\s+/g, " ");
 export function aOldText(value: string, corpus: string): true | string {
@@ -134,11 +136,13 @@ export function aOldText(value: string, corpus: string): true | string {
 }
 /** owner/brief wording that is NEW Thai text (not a moved literal): OQ7 card · Y8 legend · Y9 labour-card label · Y6 select-all */
 export const A_NEW_TEXT = ["ยังไม่มีสิทธิ์ — ติดต่อเจ้าของร้าน", "สาย / ยังไม่มา", "วันนี้", "เลือกทั้งหมด", "คำขอพนักงานรอตัดสิน {n} รายการ →"]; // HR VIS-5e · A ◂ + approvals link (controller ruling 20 Nov · en "HR requests waiting: {n} →")
-/** old-text corpus at `base`: lane-A files (+ shared) · layout.tsx · systems.ts-built "ระบบ<label>" · every th message value · A_NEW_TEXT */
+/** old-text corpus at `base`: lane-A files (+ shared) · layout.tsx · systems.ts-built "ระบบ<label>" · every th message value · A_NEW_TEXT
+ *  HR VIS-5e · A ◂ ORACLE-EDIT round 20 Nov (takeover) A-S3: + the same text with only white space normalised — aNorm blanks every `{…}`, so a literal inside a one-line object (`{ href, label: "ลงเวลา", desc: "เข้า/ออกงาน + ประวัติ" }`, BASE ui.tsx:1060-1063) was invisible */
 export function aCorpus(base: string, thBase: Record<string, unknown>): string {
  const hrLabel = /code:\s*"HR"[^}]*label:\s*"([^"]+)"/.exec(aFileAt(base, "src/lib/systems.ts") ?? "")?.[1] ?? "";
- return aNorm([...aFiles(true), "src/app/app/layout.tsx"].map((f) => aFileAt(base, f) ?? "").join("\n") + `\nระบบ${hrLabel}\n` + Object.values(thBase).map(String).join("\n") + "\n" + A_NEW_TEXT.join("\n"));
+ return aNorm([...aFiles(true), "src/app/app/layout.tsx"].map((f) => aFileAt(base, f) ?? "").join("\n") + `\nระบบ${hrLabel}\n` + Object.values(thBase).map(String).join("\n") + "\n" + A_NEW_TEXT.join("\n")) + "\n" + aRaw(base); // HR VIS-5e · A ◂ takeover: + raw text (object literals)
 }
+const aRaw = (base: string) => [...aFiles(true), "src/app/app/layout.tsx"].map((f) => aFileAt(base, f) ?? "").join("\n").replace(/[“”]/g, '"').replace(/\s+/g, " "); // HR VIS-5e · A ◂ takeover
 /** controller ruling R4/R8 (20 Nov): qc-hr-vis-5b S10 is edited by the controller's oracle writer (ORACLE-EDIT (HR VIS-5e …) hunks) */
 VIS5E_ORACLE_EDITS.push("scripts/qc-hr-vis-5b.mts"); // HR VIS-5e · A ◂
 /** R4/R8 · the only sys/[id]/page.tsx lines lane A may REPLACE (old literal stays for the other modules) → hr.nav th value that must equal the old text */
@@ -159,6 +163,13 @@ export function aSysLineOk(h: Hk, th: Record<string, unknown> = flat(jsonOf(TH) 
  }
  return true;
 }
+/** HR VIS-5e · A ◂ ORACLE-EDIT round 20 Nov (takeover) · R4/R8 make lane A KEEP the old Thai literal on the two replaced sys-page lines (other modules still print it) ⇒ older "no Thai literal on added lines" checks (vis-5b S5 · vis-5d I4) read the added line through this: inside a hunk that passes aSysLineOk the kept literals (A_SYS_OLD.keep) are removed, nothing else — any OTHER Thai on the line is still seen */
+export const aSysKeep = (file: string, h: Hk, line: string, th?: Record<string, unknown>): string => (file === A_SYS && aSysLineOk(h, th) === true ? A_SYS_OLD.reduce((l, o) => l.split(o.keep).join(""), line) : line); // HR VIS-5e · A ◂
+/** HR VIS-5e · A ◂ ORACLE-EDIT round 20 Nov (takeover) · vis-5b S6 "every hr-hub-* id in code has a VIS-5b row": an id that did not exist in `srcAtTicketBase` (the pre-VIS-5e text of the same files) and has an inventory row wo "VIS-5e" on the same page is VIS-5e's id, not a VIS-5b id without a row */
+export const aNewIdRow = (id: string, page: string, rows: { page?: string; testid?: string; wo?: string }[], srcAtTicketBase: string): boolean => !srcAtTicketBase.includes(id.replace(/\*$/, "")) && rows.some((r) => r.page === page && r.wo === "VIS-5e" && r.testid === id); // HR VIS-5e · A ◂
+/** HR VIS-5e · A ◂ text of `files` at the frozen VIS-5e ticket base (not merge-base: after the lanes merge, merge-base already contains the VIS-5e ids) */
+export const aTicketSrc = (files: string[]): string => { const tb = pinnedBase(VIS5E_TICKET_BASE, git(["merge-base", "HEAD", "session/hr"]), "QC_VIS5E_TICKET_BASE"); return files.map((f) => aFileAt(tb, f) ?? "").join("\n"); }; // HR VIS-5e · A ◂
+export const aVis5eId = (id: string, page: string, files: string[]): boolean => aNewIdRow(id, page, ((jsonOf(INV) ?? {}).rows ?? []) as Any[], aTicketSrc(files)); // HR VIS-5e · A ◂ live inputs of aNewIdRow (inventory file · sources at the ticket base)
 /** HR VIS-5e · A ▸ the lane-A section of qc-hr-vis-5e.mts (A-S1…A-S12 · A-R1…A-R3 · A-N1) — `chk` = that suite's registry · no DB (env loaded only so src/lib/env.ts parses at import) ◂ */
 export async function aRun(x: { BASE: string; chk: (id: string, ok: boolean, want: string, got: string) => void; imp: (s: string) => Promise<Any>; SUITE: string }): Promise<void> {
  const { BASE, chk, imp, SUITE } = x, V5 = (await import("./qc-hr-vis-5-lib.mjs" as string)) as Any; // HR VIS-5e · A ◂
@@ -215,9 +226,9 @@ export async function aRun(x: { BASE: string; chk: (id: string, ok: boolean, wan
  // A-Y10 (R7) · pending re-pin: HrLaborCard is pinned by vis-5b S3 — the builder may fix the duplicated note; an oracle writer re-pins after the build with a diff proof · informational (does not block)
  const lab = aCode(aBody(rd(`${H}labor-ui.tsx`), "HrLaborCard")), labB = aCode(aBody(aFileAt(BASE, `${H}labor-ui.tsx`) ?? "", "HrLaborCard"));
  chk("A-Y10", true, "pending re-pin (R7)", `info: HrLaborCard ${lab === labB ? "unchanged" : "changed — vis-5b S3 re-pin needed (diff proof: only duplicated-note lines)"} · hr-labor-note ×${(lab.match(/hr-labor-note/g) ?? []).length}`);
- // A-S9 OQ6
- const leaveP = `${A_PG}/leave/page.tsx`, s9 = aLeaveRedirectOk(rd(leaveP));
- chk("A-S9", s9 === true, "redirect to /hr/requests", String(s9));
+ // A-S9 OQ6 (owner ruling 20 Nov takeover): the leave page stays · HR VIS-5e · A ◂
+ const leaveP = `${A_PG}/leave/page.tsx`, s9 = { page: aLeaveStaysOk(rd(leaveP)), tabTh: UIM.__err ? String(UIM.__err).slice(0, 60) : aLeaveTabOk(old, T1), tabEn: UIM.__err ? true : aLeaveTabOk(old, T2), hubCard: /\/hr\/leave`/.test(aCode(aBody(ui, "HrHub"))) || "HrHub leave card no longer links …/hr/leave" }; // HR VIS-5e · A ◂
+ chk("A-S9", all(s9), "leave page kept · tab → /hr/leave · no redirect to /hr/requests", fails(s9)); // HR VIS-5e · A ◂
  // A-S10 OQ7
  const hub = aCode(aBody(ui, "HrHub")), hubB = aCode(aBody(at(A_UI) ?? "", "HrHub")), inv = ((jsonOf(INV) ?? {}).rows ?? []) as Any[];
  const cardKeys = newTh.filter((k) => String(thN[k]).includes("ติดต่อเจ้าของร้าน")), used = cardKeys.filter((k) => hub.includes(`"${k.split(".").pop()}"`) || hub.includes(k.replace(/^hr\.\w+\./, "")));
@@ -265,22 +276,26 @@ export async function aRun(x: { BASE: string; chk: (id: string, ok: boolean, wan
  chk("A-R3", all(r3), "all", fails(r3));
  // A-N1 synthetic negative controls (each REFUSED) + accept cases (not vacuous)
  const hk = (added: string[], removed: string[] = []) => ({ added, removed }), M = "// HR VIS-5e · A ◂";
+ const thX = { "hr.nav.desc": "ระบบพนักงาน HR", "hr.nav.links": "จัดการการเชื่อมระบบ →", "hr.nav.bad": "ระบบ HR" }, oldD = 'desc={`ระบบ${def?.label ?? ""}`}', goodD = 'desc={sys.type === "HR" && tNav ? tNav("desc") : `ระบบ${def?.label ?? ""}`}'; // HR VIS-5e · A ◂ R4/R8 controls
  const refuse: [string, boolean][] = [
   ["thai", aThaiLines("x.tsx", `const a = "ทดสอบ";`).length === 1], ["jsxThai", aThaiLines("x.tsx", `<p>\n  ทดสอบ\n</p>`).length === 1], ["date", aDateLines("x.tsx", "x = formatThaiDate(d);").length === 1], ["thDate", aDateLines("x.tsx", `d.toLocaleDateString("th-TH", { timeZone: "UTC" })`).length === 1],
   ["thMonth", aDateLines("x.tsx", `d.toLocaleString("th-TH", { month: "short" })`).length === 1], ["otOutsideBody", aDateLines(A_UI, `function HrOtSectionX() {\n formatThaiDate(d)\n}\n`).length === 1], ["native", aNativeLines(`<input type="date" name="a" />`).length === 1], ["nowrap", aNoWrap(`<ModuleTabs items={t} />`).length === 1],
   ["unmarked", aHunkOk(`${H}hub-ui.tsx`, [hk([`x ${M}`]), hk(["y"])]) !== true], ["laneB", aHunkOk(`${H}hub-ui.tsx`, [hk(["x // HR VIS-5e · B ◂"])]) !== true], ["sysNonHr", aHunkOk(A_SYS, [hk([`<Foo /> ${M}`])]) !== true], ["tabsNonWrap", aHunkOk(A_TABS, [hk([`const a = 1; ${M}`])]) !== true],
   ["appr0", aApprovalsOk([]) !== true], ["appr2", aApprovalsOk([hk([`<a href="/hr/requests">{n}</a> ${M}`]), hk([`<b>{count}</b> ${M}`])]) !== true], ["apprRemove", aApprovalsOk([hk([`<a href={"/hr/requests"}>{count}</a> ${M}`], ["old"])]) !== true],
-  ["apprNoLink", aApprovalsOk([hk([`<span>{count}</span> ${M}`])]) !== true], ["apprThai", aApprovalsOk([hk([`<a href={"/hr/requests"}>คำขอ {count}</a> ${M}`])]) !== true], ["leaveNoRedirect", aLeaveRedirectOk(`export default function P() { return <HrLeaveSection systemId={id} />; }`) !== true],
-  ["leaveBoth", aLeaveRedirectOk("redirect(`/app/sys/${id}/hr/requests`); <HrOtSection systemId={id} />") !== true], ["reworded", aOldText("ใบลารออนุมัติแล้ว {n}", aNorm("ใบลารออนุมัติ (${pending.length})")) !== true],
+  ["apprNoLink", aApprovalsOk([hk([`<span>{count}</span> ${M}`])]) !== true], ["apprThai", aApprovalsOk([hk([`<a href={"/hr/requests"}>คำขอ {count}</a> ${M}`])]) !== true], ["leaveRedirect", aLeaveStaysOk("export default async function P() { redirect(`/app/sys/${id}/hr/requests`); return <><HrLeaveSection systemId={id} /><HrOtSection systemId={id} /></>; }") !== true], // HR VIS-5e · A ◂ OQ6 takeover
+  ["leaveRedirectVar", aLeaveStaysOk("permanentRedirect(requestsHref); <HrLeaveSection systemId={id} /><HrOtSection systemId={id} />") !== true], ["leaveNoSection", aLeaveStaysOk("export default function P() { return <HrOtSection systemId={id} />; }") !== true], ["leaveNoOt", aLeaveStaysOk("export default function P() { return <HrLeaveSection systemId={id} />; }") !== true], // HR VIS-5e · A ◂
+  ["leaveTabMoved", aLeaveTabOk([{ href: "/app/sys/S/hr/requests", label: "ใบลา" }], [{ href: "/app/sys/S/hr/requests", label: "Leave" }]) !== true], ["leaveTabHidden", aLeaveTabOk([{ href: "/app/sys/S/hr/leave", label: "ใบลา" }], [{ href: "/app/sys/S/hr/requests", label: "Requests" }]) !== true], ["leaveTabGone", aLeaveTabOk([{ href: "/app/sys/S/hr/requests", label: "คำขอ" }], []) !== true], // HR VIS-5e · A ◂
+  ["objLiteralReworded", aOldText("เข้า/ออกงาน และ ประวัติ", `desc: "เข้า/ออกงาน + ประวัติ" }`) !== true], ["sysKeepExtraThai", /[ก-ฺเ-๛]/.test(aSysKeep(A_SYS, hk([`${goodD} ${M}`], [oldD]), `${goodD} + "ทดสอบ"`, thX))], ["sysKeepBadHunk", /[ก-ฺเ-๛]/.test(aSysKeep(A_SYS, hk([goodD], [oldD]), goodD, thX))], ["sysKeepOtherFile", /[ก-ฺเ-๛]/.test(aSysKeep(A_UI, hk([`${goodD} ${M}`], [oldD]), goodD, thX))], // HR VIS-5e · A ◂ takeover
+  ["idOldAtBase", !aNewIdRow("hr-hub-x", "/app/sys/[id]", [{ page: "/app/sys/[id]", testid: "hr-hub-x", wo: "VIS-5e" }], `data-testid="hr-hub-x"`)], ["idNoRow", !aNewIdRow("hr-hub-x", "/app/sys/[id]", [{ page: "/app/sys/[id]", testid: "hr-hub-x", wo: "VIS-5b" }], "")], ["idOtherPage", !aNewIdRow("hr-hub-x", "/app/sys/[id]", [{ page: "/other", testid: "hr-hub-x", wo: "VIS-5e" }], "")], // HR VIS-5e · A ◂ takeover ["reworded", aOldText("ใบลารออนุมัติแล้ว {n}", aNorm("ใบลารออนุมัติ (${pending.length})")) !== true],
  ];
  const accept: [string, boolean][] = [
   ["comment", aThaiLines("x.tsx", `// ทดสอบ\n/** ทดสอบ\n * ทดสอบ */\n{/* ทดสอบ */}\nconst b = "฿1";`).length === 0], ["hrTabsFrozen", aThaiLines(A_UI, `export function hrTabs(s: string) {\n  return [{ label: "ภาพรวม" }];\n}\n`).length === 0],
   ["thNumber", aDateLines("x.tsx", `n.toLocaleString("th-TH", { maximumFractionDigits: 2 })`).length === 0], ["otBody", aDateLines(A_UI, `export async function HrOtSection() {\n formatThaiDate(d)\n}\n`).length === 0], ["wrap", aNoWrap(`<ModuleTabs items={t} wrap />`).length === 0],
   ["marked", aHunkOk(`${H}hub-ui.tsx`, [hk([`x ${M}`], ["old"])]) === true], ["sysHr", aHunkOk(A_SYS, [hk([`desc={sys.type === "HR" ? tNav("desc") : d} ${M}`], ["old"])]) === true],
   ["appr1", aApprovalsOk([hk([`import { x } from "@/lib/modules/hr/inbox"; ${M}`]), hk([`{hrCount > 0 && <a href={\`/app/sys/\${s}/hr/requests\`}>{t("x", { n: hrCount })}</a>} ${M}`])]) === true],
-  ["leaveOk", aLeaveRedirectOk("export default async function P({ params }) { const { id } = await params; redirect(`/app/sys/${id}/hr/requests`); }") === true], ["oldText", aOldText("{n} รออนุมัติ", aNorm("value: `${pending.length} รออนุมัติ`,")) === true],
+  ["leaveOk", aLeaveStaysOk("export default async function P({ params }) { const { id } = await params; if (!sys) notFound(); return <><HrLeaveSection systemId={id} /><HrOtSection systemId={id} /></>; }") === true], ["leaveTabOk", aLeaveTabOk([{ href: "/app/sys/S/hr/leave", label: "ใบลา" }], [{ href: "/app/sys/S/hr/leave", label: "Leave" }]) === true], // HR VIS-5e · A ◂ OQ6 takeover
+  ["objLiteral", aOldText("เข้า/ออกงาน + ประวัติ", `{ href: x, label: "ลงเวลา", desc: "เข้า/ออกงาน + ประวัติ" }`) === true], ["sysKeep", !/[ก-ฺเ-๛]/.test(aSysKeep(A_SYS, hk([`${goodD} ${M}`], [oldD]), goodD, thX))], ["idNew", aNewIdRow("hr-hub-x", "/app/sys/[id]", [{ page: "/app/sys/[id]", testid: "hr-hub-x", wo: "VIS-5e" }], "hr-hub-y")], // HR VIS-5e · A ◂ takeover ["oldText", aOldText("{n} รออนุมัติ", aNorm("value: `${pending.length} รออนุมัติ`,")) === true],
  ];
- const thX = { "hr.nav.desc": "ระบบพนักงาน HR", "hr.nav.links": "จัดการการเชื่อมระบบ →", "hr.nav.bad": "ระบบ HR" }, oldD = 'desc={`ระบบ${def?.label ?? ""}`}', goodD = 'desc={sys.type === "HR" && tNav ? tNav("desc") : `ระบบ${def?.label ?? ""}`}'; // HR VIS-5e · A ◂ R4/R8 controls
  refuse.push(["sysUnmarked", aSysLineOk(hk([goodD], [oldD]), thX) !== true], ["sysOtherLine", aSysLineOk(hk([`{!isChat && sys.type !== "HR" && ( ${M}`], ["{!isChat && ("]), thX) !== true], ["sysWrongKey", aSysLineOk(hk([goodD.replace('"desc"', '"bad"') + ` ${M}`], [oldD]), thX) !== true],
   ["sysDropsOld", aSysLineOk(hk([`desc={sys.type === "HR" ? tNav("desc") : ""} ${M}`], [oldD]), thX) !== true], ["sysNonHrAdd", aSysLineOk(hk([`${goodD} ${M}`, "const x = 1;"], [oldD]), thX) !== true]);
  accept.push(["sysDesc", aSysLineOk(hk([`${goodD} ${M}`], [oldD]), thX) === true], ["sysLink", aSysLineOk(hk([`{sys.type === "HR" && tNav ? tNav("links") : "จัดการการเชื่อมระบบ →"} ${M}`], ["          จัดการการเชื่อมระบบ →"]), thX) === true]);

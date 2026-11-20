@@ -18,7 +18,7 @@ Merge shape: oracle hunks = registry lines after the "lane A — TODO" header + 
 | L1 + C6 (hrTabs frozen; hrTabsFor th = old labels, en from hr.nav) | A-S7 | RED en labels Thai |
 | L2 HR description + L3 «จัดการการเชื่อมระบบ →» on the sys page (hr.nav th = old literals · narrow aSysLineOk change · R4/R8) | A-S8 | RED |
 | Y10 duplicated note in pinned HrLaborCard (R7) | A-Y10 | GREEN — info only, «pending re-pin», never blocks |
-| OQ6 / O6 / L5 leave page → /hr/requests | A-S9 | RED |
+| OQ6 (owner ruling 20 Nov takeover: the leave page STAYS) — `hr/leave/page.tsx` has no redirect to the request page and still renders HrLeaveSection + HrOtSection · «ใบลา» tab → …/hr/leave (hrTabs frozen + hrTabsFor th/en) · hub leave card → …/hr/leave | A-S9 | GREEN (control — the base has no redirect) · ~~redirect to /hr/requests~~ withdrawn |
 | OQ7 / Y11 no-permission card in HrHub | A-S10 | RED |
 | OQ10 / C3 approvals hunk | A-S11 | RED (no hunk) |
 | testid ↔ inventory (new ids rows wo VIS-5e · base ids kept) | A-S12 | GREEN (control) |
@@ -78,3 +78,45 @@ HrHub / pages are not rendered with real viewers (DB). The lane is static/pure/c
 
 ### Base after the rulings (forced, e2831c861 + this commit)
 qc-hr-vis-5e 35/48 · exit 1 · reds exactly A-S2…A-S11 + A-R1…A-R3 (13) · A-S1, A-S12, A-N1 (25 refused · 12 accepted), A-Y10, all C0/X green · C0-Z1 green. qc-hr-vis-5b 34/34 (exit 0). Typecheck exit 0. fitness 54/54 + fitness-hr 9/9, with and without env. Output: `hr-VIS-5e-A-red.txt` (replaced with this run).
+
+
+## ORACLE-EDIT round 20 Nov (takeover)
+Oracle writer of the takeover round · head before 079469157 · files edited: `scripts/qc-hr-vis-5e.mts` · `scripts/qc-hr-vis-5e-lib.mts` · `scripts/qc-hr-vis-5-lib.mts` · `scripts/qc-hr-vis-5b.mts` · `scripts/qc-hr-vis-5d.mts` (no `src/`). Every hunk: `HR VIS-5e · A ◂` (own oracle) or `ORACLE-EDIT (HR VIS-5e · A · takeover round 20 Nov) … ◂` (older suites; all three are in `VIS5E_ORACLE_EDITS`).
+
+| # | request | verdict | what changed | negative control |
+|---|---|---|---|---|
+| 1 | vis-5e A-S3 cannot see a literal inside an object (BASE ui.tsx:1060-1063) | **ACCEPTED** — verified: the three th values «เข้า/ออกงาน + ประวัติ» «รายชื่อ + เพิ่มพนักงาน» «โปรไฟล์ + รอบจ่าย + สลิป» are the BASE literals character for character; `aNorm` blanks every `{…}`, so a one-line object literal vanished from the corpus | `aCorpus` = the old normalised text **+ the same sources with only white space normalised** (`aRaw`). Nothing else loosened: a value must still occur in the BASE text | A-N1 `objLiteralReworded` (refused) / `objLiteral` (accepted) · live text: against the real BASE corpus the 3 values pass, «เข้า/ออกงาน และ ประวัติ» and «…สลิปเงินเดือน» are refused |
+| 2 | vis-5b S5 + vis-5d I4 flag the old Thai literal that R4/R8 force to stay on sys page lines 90/100 | **ACCEPTED** — verified: both added lines are the narrow `aSysLineOk` hunk (old literal kept for the other modules, HR reads `hr.nav`); the checks were wrong about the ruling | new lib helper `aSysKeep(file, hunk, line)`: inside a sys-page hunk that passes `aSysLineOk`, the kept literals (`A_SYS_OLD.keep`) are removed from the line before the Thai scan — nothing else. Used by `msgStatics` (vis-5-lib → vis-5b S5, also vis-5c S5) and vis-5d I4 | A-N1 `sysKeepExtraThai` (another Thai literal on the same line is still seen) · `sysKeepBadHunk` (unmarked hunk: nothing removed) · `sysKeepOtherFile` · accept `sysKeep` |
+| 3 | vis-5b S6 needs the inventory row of `hr-hub-noaccess` | **ACCEPTED** — the row exists with `wo: "VIS-5e"` (correct per the lane rules); S6 demanded a `VIS-5b` row for every `hr-hub-*` id in code | S6 `codeNoRow` skips an id that is **absent from the sources at the VIS-5e ticket base** (747095210, pinned — not merge-base) **and** has a row `wo "VIS-5e"` on the hub page (`aVis5eId` → `aNewIdRow`) | A-N1 `idOldAtBase` (an old id re-labelled VIS-5e: refused) · `idNoRow` · `idOtherPage` · accept `idNew` |
+| 4 | NEW owner ruling OQ6: the leave page stays | **A-S9 rewritten** (registered GREEN control now) | `aLeaveStaysOk` (no `redirect`/`permanentRedirect` to the request page · HrLeaveSection + HrOtSection still rendered) · `aLeaveTabOk` (frozen `hrTabs` «ใบลา» → `/hr/leave`; `hrTabsFor(owner)` th and en lists it) · HrHub leave card → `/hr/leave`. `aLeaveRedirectOk` removed. Item table §1 updated | A-N1 `leaveRedirect` · `leaveRedirectVar` · `leaveNoSection` · `leaveNoOt` · `leaveTabMoved` · `leaveTabHidden` · `leaveTabGone` (all refused) · `leaveOk` `leaveTabOk` accepted · live text: real page ✅, real page + `redirect(…/hr/requests)` after the gate ❌, real page without HrOtSection ❌ |
+
+Not done on purpose: no golden re-snapshot (priv-3) · no `src/` edit · the live controls were run on file TEXT (helpers fed the real page / the real BASE corpus), not by editing `src/`.
+
+### Suites (forced, lane wrapper `iso.sh qc-hr.sh with-gate-lock.sh`)
+| suite | before | after |
+|---|---|---|
+| qc-hr-vis-5e | 46/48 (A-S3 · A-S9) | **48/48** ×2 forced + unforced 48/48 (A-N1 green with the new controls) |
+| qc-hr-vis-5b | 32/34 (S5 · S6) | **34/34** |
+| qc-hr-vis-5d | 27/28 (I4) | **28/28** |
+| vis-5a · vis-5c · priv-2 · preprod-1 · h4.3 · leave-3 | (builder: green) | 42/42 · 43/43 · 47/47 · 57/57 · 45/45 · 53/53 |
+| fitness · fitness-hr (env + no env) | — | 54/54 · 9/9 both modes |
+No DB residue: the suites' own residue checks are green (vis-5e C0-Z1 included); no server, no walk seed was started.
+
+### Reds left on lane A and who owns them
+| red | class | owner |
+|---|---|---|
+| priv-3 27/28 **S4** (files/hunks of VIS-5e + the oracle edits are "not PRIV-3") | normal on a lane | later re-gold / merge round (controller) — not touched |
+| h0.5 67/71 **S6.2 S6.4 S6.5 S6.7** | known wrapper debt: the backfill child is spawned through `scripts/qc4.sh` (`qc-hr-h0.5.mts:595`) while the suite's fixtures live in the lane DB (`qc-hr.sh`) → the child counts 0 rows. Same on C0 and on lanes B/C | known debt (controller) — not a lane-A regression |
+| qc-nav-functions **S5** (HOTEL · BOOKING sub-routes) | known debt | other RUNs |
+| vis-5b S3 pin of `HrLaborCard` | not red now (Y10 was reverted by the builder) | if the builder redoes Y10 inside the pinned `HrLaborCard` (ruling R7): re-pin by an oracle writer after the build |
+
+### For the builder / controller
+- Nothing blocks the builder: A-S3 and A-S9 are green on the current head; resume at "rebuild :3271 → re-walk → presses → typecheck".
+- **Consequence of the new OQ6 (controller item):** the OT list on the leave page (`HrOtSection`, body pinned by priv-3 S3 — ruling R3) keeps `formatThaiDate`, so the **en leave page still prints Thai-format dates in the OT list**. R3 was accepted because the redirect made it moot; it is no longer moot. Either accept it for this round (walker EN/date finding on 09-leave = known) or rule an ORACLE-EDIT re-pin of priv-3 S3 so lane A may make that list locale-aware. A-S4 still exempts the body (unchanged).
+- priv-3 P6 no longer moves because of OQ6 (no redirect) — the R9 re-gold list shrinks to what the hub/OQ7 card changes.
+- Y10 (`labor-ui.tsx` LaborCardView, reverted): not requested as an ORACLE-EDIT in this round; preprod-1 PP1-ST2 / h4.3 S1.7 were left as they are for that file. If the controller wants Y10, name `labor-ui.tsx` in `VIS5E_FROZEN_SRC["preprod-1 PP1-ST2"]` (shared block on lanes B/C) and ask for the h4.3 S1.7 edit.
+
+### Merge (union) notes
+- `qc-hr-vis-5e-lib.mts`: all lane-A changes are inside the lane-A block (after `vis5eJudge`) — keep the block whole. Lanes B and C carry one extra **shared block** (inserted before `export type Hk`, byte-identical on B and C; lane A does not have it — take it from either).
+- `qc-hr-vis-5e.mts`: lane A changed only its own registry line A-S9 + the A-N1 text.
+- `qc-hr-vis-5-lib.mts` · `qc-hr-vis-5b.mts` · `qc-hr-vis-5d.mts`: edited on lane A only in this round (2 hunks each: one new import line + the one check line). Lanes B/C did not touch these three files in this round → take lane A's version / hunks as they are.

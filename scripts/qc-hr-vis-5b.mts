@@ -6,6 +6,7 @@ import { type Any, type Def, ROOT, rd, errText, makeRegistry, qc4Env, makeFixtur
 import { installNetGuard, NET, sweepTenants, sweepResidue } from "./qc-hr-h4.3-lib.mjs";
 import { bodyOf } from "./qc-hr-priv-2-lib.mjs";
 import { aSysLineOk } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller ruling R4/R8 · 20 Nov) ▸ lane A may replace exactly the HR description line + the connections-link text on the sys page (hr.nav key whose th = the old literal) ◂
+import { aVis5eId } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · A · takeover round 20 Nov) ▸ S6: an hr-hub-* id that is new in VIS-5e (absent at the VIS-5e ticket base · inventory row wo "VIS-5e" on the hub page) is not a VIS-5b id without a row ◂
 import { H, BASE, OWN, diffStatics, msgStatics, invHas, baseIdsGone, pinned, installIntl, loadClientSet, renderTree, renderPage, inScope, CUR, idsWith, elOf, showsNum, attrOf, hrefsIn, queryOf, textOfHtml, hunksOf, sha16, h, type Rendered } from "./qc-hr-vis-5-lib.mjs";
 
 const SUITE = "qc-hr-vis-5b", ARGV = process.argv.slice(2), FORCE = process.env.QC_FORCE === "1" || ARGV.includes("--force-run"), PFX = "qc-hr-vis5b-";
@@ -83,7 +84,7 @@ if (!built && !FORCE) R.skipExit(["no HR VIS-5b marker in hub-rules.ts / ui.tsx"
  chk("S5", all(m), "all", fails(m));
  const inv = invHas([...NEW_IDS, ...HUB_INBOX_IDS], HUB, "VIS-5b"), src = [F.ui, F.ov, F.hubUi, F.sys].map(rd).join("\n");
  const inCode = [...new Set([...src.matchAll(/hr-hub-[a-z0-9-]*[a-z0-9-](\$\{)?/g)].map((x) => (x[1] ? `${x[0].slice(0, -2)}*` : x[0])))];
- const missing = NEW_IDS.filter((id) => !src.includes(id.replace(/\*$/, ""))), noRow = inCode.filter((id) => invHas([id], HUB, "VIS-5b").length);
+ const missing = NEW_IDS.filter((id) => !src.includes(id.replace(/\*$/, ""))), noRow = inCode.filter((id) => invHas([id], HUB, "VIS-5b").length && !aVis5eId(id, HUB, [F.ui, F.ov, F.hubUi, F.sys])); // ORACLE-EDIT (HR VIS-5e · A · takeover round 20 Nov) ▸ + ids born in VIS-5e with their own VIS-5e row (hr-hub-noaccess · OQ7) — an id without any row, or an old id whose row was re-labelled, is still codeNoRow (controls: vis-5e A-N1 idOldAtBase/idNoRow/idOtherPage) ◂
  chk("S6", !inv.length && !missing.length && !noRow.length, "rows + code", `noRow=${L(inv, 5)} notInCode=${L(missing, 5)} codeNoRow=${L(noRow, 4)}`);
  const gone = baseIdsGone(HUB);
  chk("S7", !gone.length, "all present", L(gone));
