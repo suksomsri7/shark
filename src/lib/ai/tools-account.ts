@@ -51,7 +51,9 @@ export function accountTools(): AiTool[] {
         // ACC T7.6 ▸ op อ่านที่คืน "ชุดข้อเสนอ" (แก้ข้อค้นพบ · เตรียมปิดเดือน) → สร้างข้อเสนอทีละใบผ่านรั้วเดียวกัน ◂
         if (info.batch) {
           const made = await proposeBatch(ctx, outcome.data, runOpts);
-          return JSON.stringify({ ...(outcome.result as Record<string, unknown>), ...made });
+          // ACC T7.8 ▸ บอกโมเดลชัด ๆ ว่าข้อเสนอเกิดแล้ว (รันจริง: เรียกเครื่องมือสร้างซ้ำหลังร่าง) ◂
+          const note = made.proposals?.length ? { note: "Proposals above are already created for the person to confirm. Do not create them again with another tool." } : {};
+          return JSON.stringify({ ...(outcome.result as Record<string, unknown>), ...made, ...note });
         }
         return JSON.stringify(outcome.result);
       }
@@ -59,13 +61,17 @@ export function accountTools(): AiTool[] {
       if (!ctx.conversationId) {
         return JSON.stringify({ error: "ต้องอยู่ในบทสนทนาก่อนจึงจะเสนอการกระทำได้" });
       }
+      // ACC T7.8 ▸ เครื่องมือร่างเสนอใบนี้ไว้แล้ว (หรือเรียกซ้ำ) ⇒ คืนใบเดิม ไม่สร้างซ้ำ (รันจริง: sales_draft แล้ว create_document ซ้ำ = ทำเกิน) ◂
+      const itemKey = itemKeyOf(info.name, args);
+      const dup = await pendingItemProposal(ctx.tenantId, ctx.conversationId, itemKey);
+      if (dup) return JSON.stringify({ proposalId: dup, summary: "เสนอไว้แล้ว — รอคนกดยืนยันใบเดิม (ไม่ได้สร้างซ้ำ)", waiting: "user_confirm" });
       const p = await createProposal(
         { tenantId: ctx.tenantId },
         {
           conversationId: ctx.conversationId,
           kind: outcome.kind as ProposalKind,
           summary: outcome.summary,
-          payload: outcome.payload,
+          payload: { ...outcome.payload, _fence: { ...((outcome.payload as Record<string, unknown>)._fence as Record<string, unknown> | undefined), itemKey } },
           ...(outcome.risk ? { risk: outcome.risk } : {}),
         },
       );
@@ -122,6 +128,13 @@ export async function proposeBatch(
       out.push({ title: itemTitle, error: `ไม่ได้เสนอ — ขึ้นกับรายการที่ ${missingDeps.join(", ")} ของชุดซึ่งเสนอไม่ได้` });
       continue;
     }
+    // ACC T7.8 ▸ ใบเดียวกัน (เครื่องมือ + อาร์กิวเมนต์) ที่ยังรอยืนยันในบทสนทนานี้ = คืนใบเดิม — ชุดคนละชุด (เรียกทั้งกล่อง แล้วเรียกรายไฟล์) ไม่เสนอซ้ำ ◂
+    const itemKey = itemKeyOf(name, item.args);
+    const dup = await pendingItemProposal(ctx.tenantId, ctx.conversationId, itemKey);
+    if (dup) {
+      out.push({ proposalId: dup, title: `${itemTitle} (เสนอไว้แล้ว รอยืนยันใบเดิม)` });
+      continue;
+    }
     const o = await runAccountTool(ctx.tenantId, name, item.args ?? {}, runOpts);
     if (o.mode !== "propose") {
       failedPos.add(pos);
@@ -138,7 +151,7 @@ export async function proposeBatch(
         conversationId: ctx.conversationId,
         kind: o.kind as ProposalKind,
         summary: `${itemTitle} — ${o.summary}`,
-        payload: { ...o.payload, _fence: { ...fence, batch: { id: batchId, title, index, count, ...(dependsOn.length ? { dependsOn } : {}) } } },
+        payload: { ...o.payload, _fence: { ...fence, itemKey, batch: { id: batchId, title, index, count, ...(dependsOn.length ? { dependsOn } : {}) } } },
         ...(o.risk ? { risk: o.risk } : {}),
       },
     );
@@ -155,4 +168,23 @@ export async function proposeBatch(
     }
   }
   return { batchId, proposals: out, waiting: "user_confirm" };
+}
+
+/** ACC T7.8 ▸ ข้อเสนอที่ยังรอยืนยัน (ไม่หมดอายุ) ของรายการเดียวกันในบทสนทนา — id หรือ null */
+async function pendingItemProposal(tenantId: string, conversationId: string, itemKey: string): Promise<string | null> {
+  const { tenantDb } = await import("@/lib/core/db");
+  const hit = await tenantDb({ tenantId }).aiProposal.findFirst({
+    where: { conversationId, status: "PENDING", expiresAt: { gt: new Date() }, payload: { path: ["_fence", "itemKey"], equals: itemKey } },
+    select: { id: true },
+  });
+  return hit?.id ?? null;
+}
+
+/** ACC T7.8 ▸ กุญแจ "รายการเดียวกัน" ของข้อเสนอ — ไฟล์กล่องขาเข้า 1 ไฟล์ = 1 รายจ่าย · สร้างเอกสาร = ชนิด + ลูกค้า + ยอด · อื่น ๆ = อาร์กิวเมนต์ทั้งก้อน */
+function itemKeyOf(name: string, args: unknown): string {
+  const a = (args && typeof args === "object" ? args : {}) as Record<string, unknown>;
+  // สร้างเอกสาร: ชนิด + ลูกค้า + มูลค่ารวมก่อนภาษี (Σ จำนวน × ราคา) — สองใบคนละยอดให้ลูกค้าเดียวกันยังเสนอได้
+  const gross = Array.isArray(a.lines) ? (a.lines as Record<string, unknown>[]).reduce((n, l) => n + Number(l.qty ?? 1) * Number(l.unitPriceSatang ?? 0), 0) : null;
+  const k = typeof a.fileId === "string" ? { fileId: a.fileId } : name === "account_create_document" && typeof a.contactId === "string" ? { type: a.type, contactId: a.contactId, gross } : a;
+  return createHash("sha256").update(JSON.stringify([name, k])).digest("hex").slice(0, 24);
 }

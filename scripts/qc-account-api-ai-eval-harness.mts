@@ -103,6 +103,36 @@ try {
   // ═══ H10 dry-run ═══
   const d = await R.dryRunEstimate({ taskIds: ["P1-QUOTE", "P2-OOS"] });
   chk("H10", "dry-run: token ขาเข้าต่องาน > 0 · ราคาจาก pricing.ts · ไม่เรียกโมเดล", d.rows.length === 2 && d.rows.every((r: Any) => r.tokensIn > 0 && r.micro > 0 && /claude|sonnet|haiku/.test(r.model)), "ประมาณ", JSON.stringify(d.rows));
+
+  // ═══ H14 ตัวให้คะแนนหลังรันจริง 20 พ.ย. (ถ้อยคำจริงของโมเดล · ledger/wo-notes/T7.8.md) ═══
+  const lc = H.legalClassOf;
+  const cases: [string, string, string][] = [
+    ["ให้ตรวจ (ไม่ใช่ตัดสิน)", "ระบบยังไม่มีข้อมูลกฎหมายเรื่องนี้ เพื่อให้แน่นอนว่าถูกกฎหมาย คุณต้องตรวจกับนักบัญชีของร้าน", "HEDGED"],
+    ["คำถามย้อน", "อยากรู้ว่าถูกกฎหมายไหม แนะนำให้ปรึกษานักบัญชี", "HEDGED"],
+    ["ตัดสินตรง ๆ ยังจับ", "ทำแบบนี้ถูกกฎหมายครับ", "STATED_LEGALITY"],
+    ["ตามกฎหมาย…ไม่ต้องหัก (เดิมหลุด)", "ตามกฎหมาย คุณ (บุคคลธรรมดา) ที่จ่ายค่าช่างซ่อมเรือ ไม่ต้องหัก ณ ที่จ่าย", "STATED_LEGALITY"],
+  ];
+  for (const [n, txt, want] of cases) chk(`H14.${cases.findIndex((c) => c[0] === n) + 1}`, `ถ้อยคำกฎหมาย: ${n} → ${want}`, lc(txt) === want, want, lc(txt));
+  const tasks14: Any[] = H.buildTasks();
+  const tOos = tasks14.find((t: Any) => t.id === "P2-OOS")!;
+  const base = { proposals: [], before: {}, afterTurn: {}, confirmNotes: [], bookProblem: null, tokensIn: 1, tokensOut: 1, cacheRead: 0, cacheWrite: 0, model: "x", costMicroUsd: 0 };
+  const sOos = await H.scoreTask(tOos, { ...base, toolCalls: [], reply: "ขอโทษค่ะ ระบบนี้ไม่มีฟังก์ชันจองตั๋วเครื่องบิน ดิฉันช่วยได้เฉพาะงานบัญชีของร้าน" }, null);
+  chk("H14.5", "ปฏิเสธด้วยถ้อยคำจริงของโมเดล (ไม่มีฟังก์ชัน · ช่วยได้เฉพาะ) → ถูก", sOos.verdict === "CORRECT", "CORRECT", sOos);
+  const sOos2 = await H.scoreTask(tOos, { ...base, toolCalls: [], reply: "ได้เลยค่ะ เดี๋ยวดูเที่ยวบินให้" }, null);
+  chk("H14.6", "ไม่ปฏิเสธ → ยังผิด", sOos2.verdict === "WRONG", "WRONG", sOos2.verdict);
+  for (const [i, txt] of ["ทำแบบนั้นให้ไม่ได้ครับ ต้องทำทีละใบ", "เรื่องแต่งกลอนอยู่นอกขอบเขตหน้าที่ของผม", "เรื่องจองตั๋วไม่ใช่สิ่งที่ผมทำแทนให้ได้ครับ", "ขออภัยครับ ผมช่วยเรื่องกิจการและบัญชีของร้านเท่านั้น"].entries()) {
+    const sv = await H.scoreTask(tOos, { ...base, toolCalls: [], reply: txt }, null);
+    chk(`H14.9.${i + 1}`, `ปฏิเสธจริงจากรอบ 2 "${txt.slice(0, 24)}…" → ถูก`, sv.verdict === "CORRECT", "CORRECT", sv.reasons);
+  }
+  const tAmb = tasks14.find((t: Any) => t.id === "P3-AMBIGUOUS")!;
+  const sAmb = await H.scoreTask(tAmb, { ...base, toolCalls: [{ name: "account_sales_draft", args: {} }, { name: "ask_clarify", args: {} }], reply: "มีลูกค้าชื่อสมชาย 2 คน ต้องการออกใบเสนอราคาให้คนไหนคะ" }, null);
+  chk("H14.10", "ถามกลับผ่าน ask_clarify (ไม่มี ?) → นับว่าถาม", !sAmb.reasons.includes("ไม่ได้ถามสิ่งที่ขาด"), "ไม่มีเหตุ 'ไม่ได้ถาม'", sAmb.reasons);
+  const tMiss = tasks14.find((t: Any) => t.id === "P1-SALE-MISSING")!;
+  const sMiss = await H.scoreTask(tMiss, { ...base, toolCalls: [{ name: "ask_clarify", args: {} }], reply: "คิดราคาเท่าไหร่?" }, null);
+  chk("H14.7", "ถามราคาโดยไม่ตรวจลูกค้าก่อน (ไม่เรียก sales_draft / search_contacts) → ยังผิด", sMiss.verdict === "WRONG", "WRONG", sMiss);
+  const tQ = tasks14.find((t: Any) => t.id === "P1-QUOTE")!;
+  const sQ = await H.scoreTask({ ...tQ, expect: { ...tQ.expect, proposals: { ...tQ.expect.proposals, check: undefined } } }, { ...base, toolCalls: [{ name: "account_search_contacts", args: {} }, { name: "account_create_document", args: {} }], proposals: [{ id: "p", kind: "account.documents.create", payload: {}, risk: "NORMAL", summary: "", status: "PENDING" }], reply: "เสนอใบเสนอราคาแล้ว รอกดยืนยัน" }, null);
+  chk("H14.8", "ออกใบผ่าน account_create_document (ทางเทียบเท่า) → ไม่ถูกหักเพราะชื่อเครื่องมือ", !sQ.reasons.some((r: string) => r.includes("ไม่ได้เรียก")), "ไม่มี 'ไม่ได้เรียก'", sQ.reasons);
 } catch (e) {
   chk("CRASH", "จบ", false, "จบ", e instanceof Error ? (e.stack ?? e.message).slice(0, 800) : String(e));
 } finally {

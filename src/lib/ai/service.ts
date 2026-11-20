@@ -2,6 +2,7 @@
 // scope: AiConversation/AiMessage/AiUsage เป็น tenant-scoped → tenantDb({ tenantId })
 // 14 พ.ย. 2026 ▸ sendMessage รับ `documents` (PDF แนบของห้องเลขา) คู่กับ `imageUrls` · ประวัติที่มีไฟล์แนบ = ป้าย "[แนบ: …]" (ไม่ส่งไบต์ซ้ำ) ◂
 
+import { accountNow } from "@/lib/modules/account/clock"; // ACC T7.8 ▸ วันนี้ของงานบัญชีใน persona ◂
 import { randomUUID } from "node:crypto";
 import { prisma, tenantDb } from "@/lib/core/db";
 import { logOps } from "@/lib/core/ops";
@@ -336,7 +337,7 @@ export async function sendMessage(
     {
       role: "system",
       content: [
-        buildSystemPrompt({ tenantName: tenant.name, dna: dnaSummary, systems, memories, promptTweaks, ...(secretary ? { secretary } : {}), access, ...(digest ? { digest } : {}), ...(customer ? { customer } : {}), ...(lessons ? { lessons } : {}), ...(pageContext ? { pageContext } : {}), ...(customerChatOffered ? { customerChat: true } : {}), ...(calendarRoom ? { calendar: true } : {}) }), // SEC S1.12 R-S1.12d ◂ · calendar_b ▸ กติกาปฏิทินเมื่อยื่นเครื่องมือปฏิทิน ◂
+        buildSystemPrompt({ tenantName: tenant.name, dna: dnaSummary, systems, memories, promptTweaks, ...(secretary ? { secretary } : {}), access, ...(digest ? { digest } : {}), ...(customer ? { customer } : {}), ...(lessons ? { lessons } : {}), ...(pageContext ? { pageContext } : {}), ...(customerChatOffered ? { customerChat: true } : {}), ...(calendarRoom ? { calendar: true } : {}), accountToday: accountNow() }), // SEC S1.12 R-S1.12d ◂ · calendar_b ▸ กติกาปฏิทินเมื่อยื่นเครื่องมือปฏิทิน ◂
         skillIndexPrompt(visibleSkills),
       ].filter(Boolean).join("\n\n"),
     },
@@ -379,7 +380,9 @@ export async function sendMessage(
   const maxRounds = roomWorker ? ROOM_MAX_TOOL_ROUNDS : MAX_TOOL_ROUNDS;
   let hitCap = true;
   try {
-  for (let round = 0; round < maxRounds; round++) {
+  // ACC T7.8 ▸ เทิร์นที่โหลดสกิลบัญชี (load_skill + ค้น + ร่าง กินรอบ) ⇒ เพดานเท่าห้องเลขา · ห้องเดิมที่ไม่แตะบัญชีคง 5 (R-Z52) ◂
+  const roundCap = () => (!roomWorker && [...loadedSkillIds].some((id) => id === "account" || id.startsWith("account_")) ? ROOM_MAX_TOOL_ROUNDS : maxRounds);
+  for (let round = 0; round < roundCap(); round++) {
     let reply;
     try {
       reply = await provider.chat(messages, { tools: currentTools() });

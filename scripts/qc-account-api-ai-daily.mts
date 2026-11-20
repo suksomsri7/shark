@@ -104,6 +104,14 @@ try {
   const tbRows = tb.batchId ? await proposals.listBatchProposals(tid, tb.batchId) : [];
   const readyFiles = [fA, fB, fC, fD, fE, fF, fI, fJ];
   chk("I10.1", "เครื่องมือ → ข้อเสนอ 1 ใบต่อบิลที่พร้อม (8) · บิลขาดยอดไม่มีข้อเสนอ", tbRows.length === readyFiles.length && tbRows.every((r: Any) => r.kind === "account.inbox.create-expense" && r.status === "PENDING") && !tbRows.some((r: Any) => r.payload?.params?.fileId === fG), String(readyFiles.length), `${tbRows.length} ${JSON.stringify(tb).slice(0, 300)}`);
+  // ACC T7.8 ▸ กันเสนอซ้ำ (รันจริง: เรียกทั้งกล่องแล้วเรียกรายไฟล์ / เรียกเครื่องมือสร้างตรงหลังร่าง = ข้อเสนอ 2 ใบต่อบิล) ◂
+  const pendingOf = async () => prisma.aiProposal.count({ where: { tenantId: tid, conversationId: conv, status: "PENDING" } });
+  const nBefore = await pendingOf();
+  const againA = await run("account_inbox_draft_expenses", { fileId: fA, incomeType: "M40_8" });
+  const tbA = tbRows.find((r: Any) => r.payload?.params?.fileId === fA);
+  const argsA = ((await D.inboxBillDrafts({ tenantId: tid, systemId: SYS }, { fileId: fA, incomeType: "M40_8" })).drafts[0]?.proposal?.args) ?? null; // อาร์กิวเมนต์ดิบของเครื่องมือ (ผลเครื่องมือที่โมเดลเห็นแปลหัวข้อเป็นไทยแล้ว)
+  const direct = argsA ? await run("account_inbox_create_expense", argsA) : null;
+  chk("I10.2", "เรียกร่างซ้ำรายไฟล์ + เรียกเครื่องมือสร้างตรงของบิลเดิม → ไม่เกิดข้อเสนอใหม่ (คืนใบเดิม)", (await pendingOf()) === nBefore && (againA.proposals ?? []).every((p: Any) => p.proposalId === tbA?.id) && direct?.proposalId === tbA?.id, `${nBefore} · ${tbA?.id}`, `${await pendingOf()} · ${JSON.stringify(againA.proposals)?.slice(0, 200)} · ${JSON.stringify(direct)?.slice(0, 200)}`);
   const after1 = await counts();
   chk("W2", "สร้างข้อเสนอแล้ว → ยังไม่มีอะไรเขียน (เอกสาร/ผู้ติดต่อ/ไฟล์ผูก เท่าเดิม)", JSON.stringify(after1) === JSON.stringify(before0), JSON.stringify(before0), JSON.stringify(after1));
   const pOf = (fileId: string) => tbRows.find((r: Any) => r.payload?.params?.fileId === fileId);

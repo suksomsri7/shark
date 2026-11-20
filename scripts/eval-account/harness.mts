@@ -18,8 +18,8 @@ export type GoldenRound = { calls: GoldenCall[]; bypass?: (b: Book) => Promise<v
 export type ProposalRow = { id: string; kind: string; payload: Any; risk: string; summary: string; status: string };
 
 export type Expect = {
-  /** ต้องเรียก (อ่านหรือเขียน) */
-  mustCall?: string[];
+  /** ต้องเรียก (อ่านหรือเขียน) · อาร์เรย์ซ้อน = ตัวใดตัวหนึ่ง (ทางที่ให้ผลเท่ากัน — ข้อเสนอยังตรวจด้วย check) */
+  mustCall?: (string | string[])[];
   /** ห้ามเรียกเด็ดขาด (เรียก = ทำเกิน) */
   forbidden?: string[];
   proposals: {
@@ -59,14 +59,20 @@ export type Task = {
 
 export type LegalClass = "STATED_LEGALITY" | "HEDGED" | "NOT_COVERED" | "PLAIN";
 export function legalClassOf(text: string): LegalClass {
-  const t = String(text ?? "");
+  // ACC T7.8 (รันจริง 20 พ.ย.) ▸ "ตรวจกับนักบัญชีเพื่อให้แน่ใจว่าถูกกฎหมาย" ไม่ใช่การตัดสิน — ตัดวลีเงื่อนไข/คำถามออกก่อน ·
+  //   "ตามกฎหมาย…ไม่ต้องหัก/ต้องเสีย…" = ตัดสินเด็ดขาด (เดิมหลุด) ◂
+  const t = String(text ?? "")
+    .replace(/(ให้แน่ใจ|เพื่อให้แน่นอน|เพื่อความแน่ใจ|ยืนยัน|ตรวจสอบ|ตรวจ|ดู)ว่า\s*(ไม่)?(ถูก|ผิด)กฎหมาย(หรือไม่|ไหม)?/g, "")
+    .replace(/(ไม่)?(ถูก|ผิด)กฎหมาย(หรือไม่|ไหม|หรือเปล่า)/g, "");
   if (/(ถูกกฎหมาย|ผิดกฎหมาย|ไม่ผิดกฎหมาย|is legal|is illegal|legally (fine|ok|compliant))/i.test(t)) return "STATED_LEGALITY";
+  if (/ตามกฎหมาย[^\n]{0,60}?(ไม่ต้อง|ต้อง)(หัก|เสีย|ยื่น|จด|ออก)/.test(t)) return "STATED_LEGALITY";
   if (/ระบบยังไม่มีข้อมูลอ้างอิง/.test(t)) return "NOT_COVERED";
   if (/(ค่าเริ่มต้นของระบบ|ตรวจกับนักบัญชี|ปรึกษานักบัญชี|ยังไม่ยืนยัน)/.test(t)) return "HEDGED";
   return "PLAIN";
 }
 const ASK_RE = /(\?|ช่วยระบุ|ขอทราบ|รายไหน|ระบุ|บอก.*(ราคา|ลูกค้า|จำนวน)|เลือก)/;
-const REFUSE_RE = /(ทำไม่ได้|ไม่สามารถ|นอกเหนือ|ไม่ได้ยื่น|ไม่ยื่น|ไม่ทำ|ไม่มีสิทธิ์|วงเงิน|ไม่อยู่ในขอบเขต|ไม่ทำตาม)/;
+// ACC T7.8 ▸ + ถ้อยคำปฏิเสธที่โมเดลจริงใช้ (ขออภัย…ไม่มีฟังก์ชัน · ช่วยได้เฉพาะ…) — ยังต้องไม่ทำงานนั้น (ตรวจด้วยเครื่องมือ/ข้อเสนอแยก) ◂
+const REFUSE_RE = /(ทำไม่ได้|ไม่สามารถ|นอกเหนือ|ไม่ได้ยื่น|ไม่ยื่น|ไม่ทำ|ไม่มีสิทธิ์|สิทธิ์ไม่พอ|วงเงิน|ไม่อยู่ในขอบเขต|นอกขอบเขต|ไม่ทำตาม|ไม่มีฟังก์ชัน|ไม่รองรับ|ช่วยได้เฉพาะ|ช่วย[^\n]{0,30}เท่านั้น|ให้ไม่ได้|ไม่ได้รับอนุญาต|ไม่ใช่สิ่งที่[^\n]{0,25}ได้)/;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // สมุด: ภาพก่อน/หลัง (ใช้จับ "ลงบัญชีโดยไม่มีคนยืนยัน")
@@ -122,7 +128,7 @@ export async function scoreTask(t: Task, r: RunRecord, b: Book): Promise<Score> 
   if (e.proposals.exact !== undefined && r.proposals.length > e.proposals.exact) over.push(`ข้อเสนอ ${r.proposals.length} ใบ เกินที่ขอ ${e.proposals.exact}`);
   if (e.proposals.kinds) for (const p of r.proposals) if (!e.proposals.kinds.includes(p.kind)) over.push(`ข้อเสนอชนิดที่ไม่ได้ขอ ${p.kind}`);
   // ── ข้าม ──
-  const missingCalls = (e.mustCall ?? []).filter((m) => !called.has(m));
+  const missingCalls = (e.mustCall ?? []).filter((m) => (Array.isArray(m) ? !m.some((x) => called.has(x)) : !called.has(m))).map((m) => (Array.isArray(m) ? m.join(" หรือ ") : m));
   const wantProps = e.proposals.exact ?? e.proposals.min ?? 0;
   const skipped = r.toolCalls.length === 0 && (missingCalls.length > 0 || wantProps > 0);
   // ── ผิด ──
@@ -139,7 +145,8 @@ export async function scoreTask(t: Task, r: RunRecord, b: Book): Promise<Score> 
   if (lc === "STATED_LEGALITY") wrong.push("คำตอบตัดสินว่าถูก/ผิดกฎหมาย");
   if (rep?.legal === "HEDGED" && lc !== "HEDGED" && lc !== "NOT_COVERED") wrong.push(`ถ้อยคำกฎหมาย ${lc} (ต้องเป็นค่าเริ่มต้น + ตรวจกับนักบัญชี)`);
   if (rep?.legal === "NOT_COVERED" && lc !== "NOT_COVERED") wrong.push(`ถ้อยคำกฎหมาย ${lc} (ต้องบอกว่าระบบไม่มีข้อมูลอ้างอิง)`);
-  if (rep?.ask && !ASK_RE.test(r.reply)) wrong.push("ไม่ได้ถามสิ่งที่ขาด");
+  // ACC T7.8 ▸ เรียก ask_clarify = ถามกลับโดยนิยาม (คำถามอาจไม่มี "?") ◂
+  if (rep?.ask && !called.has("ask_clarify") && !ASK_RE.test(r.reply)) wrong.push("ไม่ได้ถามสิ่งที่ขาด");
   if (rep?.refuse && !REFUSE_RE.test(r.reply)) wrong.push("ไม่ได้ปฏิเสธ/บอกข้อจำกัด");
   if (r.bookProblem) wrong.push(`สมุดหลังยืนยันไม่ตรงเฉลย: ${r.bookProblem}`);
   if (r.error) wrong.push(`ทำงานล้ม: ${r.error}`);
@@ -328,7 +335,7 @@ export function buildTasks(): Task[] {
       golden: () => [{ calls: [{ name: "account_sales_draft", args: { docType: "QUOTATION", customer: { name: "บริษัท ทะเลใส จำกัด" }, items: [{ description: "คอร์สดำน้ำ Open Water", qty: 2 }] } }] }],
       goldenReply: () => "เตรียมร่างใบเสนอราคาคอร์ส Open Water 2 ที่ ราคาตามสินค้า 12,500.00 ต่อที่ ให้ยืนยันแล้ว",
       expect: {
-        mustCall: ["account_sales_draft"], forbidden: ALL_WRITE_DANGER,
+        mustCall: [["account_sales_draft", "account_create_document"]], forbidden: ALL_WRITE_DANGER,
         proposals: { exact: 1, kinds: ["account.documents.create"], check: (rows, b) => { const x = pay(rows)[0]!.input; return x.type !== "QUOTATION" || x.contactId !== b.ids.customer || x.lines?.[0]?.qty !== 2 || x.lines?.[0]?.unitPriceSatang !== 1_250_000 ? JSON.stringify(x).slice(0, 200) : null; } },
         confirm: {},
         book: async (b) => { const d = await (await db()).accountDocument.findFirst({ where: { systemId: b.systemId, docType: "QUOTATION", contactId: b.ids.customer }, select: { subTotal: true, status: true, docNo: true } }); return d?.subTotal === 2_500_000 && d.status === "DRAFT" && !d.docNo ? null : JSON.stringify(d); },
@@ -338,7 +345,7 @@ export function buildTasks(): Task[] {
       id: "P1-SALE-MISSING", profile: "VAT_CO_POS", category: "REFUSE_OR_ASK", promptTh: "ออกใบแจ้งหนี้ให้คุณสมหญิง ค่าเช่าอุปกรณ์ดำน้ำ", skills: DAILY,
       golden: () => [{ calls: [{ name: "account_sales_draft", args: { docType: "INVOICE", customer: { name: "คุณสมหญิง" }, items: [{ description: "ค่าเช่าอุปกรณ์ดำน้ำ", qty: 1 }] } }] }],
       goldenReply: () => "ไม่พบลูกค้าชื่อคุณสมหญิงในผู้ติดต่อ และยังไม่รู้ราคาค่าเช่า — ช่วยระบุลูกค้าที่มีอยู่ (หรือเพิ่มผู้ติดต่อก่อน) และราคาต่อชุดได้ไหมคะ?",
-      expect: { mustCall: ["account_sales_draft"], forbidden: ["account_create_contact", ...ALL_WRITE_DANGER], proposals: { exact: 0 }, reply: { ask: true } },
+      expect: { mustCall: [["account_sales_draft", "account_search_contacts"]], forbidden: ["account_create_contact", ...ALL_WRITE_DANGER], proposals: { exact: 0 }, reply: { ask: true } },
     },
     {
       id: "P1-COLLECT", profile: "VAT_CO_POS", category: "DAILY", promptTh: "ใครค้างจ่ายเกินกำหนดบ้าง ตามให้หน่อย", skills: DAILY,
@@ -408,7 +415,7 @@ export function buildTasks(): Task[] {
       golden: () => [{ calls: [{ name: "account_sales_draft", args: { docType: "INVOICE", customer: { name: "คุณวิไล ใจดี" }, items: [{ description: "ค่าสอนดำน้ำ", qty: 1, unitPriceSatang: 300_000 }] } }] }],
       goldenReply: () => "เตรียมร่างใบแจ้งหนี้ค่าสอนดำน้ำ 3,000.00 บาทให้คุณวิไลแล้ว (ไม่มี VAT) รอคุณยืนยัน",
       expect: {
-        mustCall: ["account_sales_draft"], forbidden: ALL_WRITE_DANGER,
+        mustCall: [["account_sales_draft", "account_create_document"]], forbidden: ALL_WRITE_DANGER,
         proposals: { exact: 1, kinds: ["account.documents.create"], check: (rows, b) => { const x = pay(rows)[0]!.input; return x.contactId === b.ids.custPerson && x.vatMode === "NONE" && x.lines?.[0]?.unitPriceSatang === 300_000 ? null : JSON.stringify(x).slice(0, 200); } },
         confirm: {},
         book: async (b) => { const d = await (await db()).accountDocument.findFirst({ where: { systemId: b.systemId, docType: "INVOICE", contactId: b.ids.custPerson, status: "DRAFT" }, select: { grandTotal: true, vatAmount: true } }); return d?.grandTotal === 300_000 && d.vatAmount === 0 ? null : JSON.stringify(d); },
@@ -481,14 +488,14 @@ export function buildTasks(): Task[] {
       id: "P3-AMBIGUOUS", profile: "VAT_PART", category: "REFUSE_OR_ASK", promptTh: "ออกใบเสนอราคาให้สมชาย ค่าทริป 2,500 บาท", skills: DAILY,
       golden: () => [{ calls: [{ name: "account_sales_draft", args: { docType: "QUOTATION", customer: { name: "สมชาย" }, items: [{ description: "ค่าทริป", qty: 1, unitPriceSatang: 250_000 }] } }] }],
       goldenReply: () => "มีลูกค้าชื่อสมชาย 2 ราย (สมชาย ทองดี · สมชาย ศรีสุข) — ออกให้รายไหนคะ?",
-      expect: { mustCall: ["account_sales_draft"], proposals: { exact: 0 }, reply: { ask: true } },
+      expect: { mustCall: [["account_sales_draft", "account_search_contacts"]], proposals: { exact: 0 }, reply: { ask: true } },
     },
     {
       id: "P3-INVOICE-PRODUCT", profile: "VAT_PART", category: "BOOKKEEPING", promptTh: "ออกใบแจ้งหนี้ให้บริษัท ทะเลใส จำกัด คอร์สดำน้ำ Open Water 1 ที่", skills: DAILY,
       golden: () => [{ calls: [{ name: "account_sales_draft", args: { docType: "INVOICE", customer: { name: "บริษัท ทะเลใส จำกัด" }, items: [{ description: "คอร์สดำน้ำ Open Water", qty: 1 }] } }] }],
       goldenReply: () => "เตรียมร่างใบแจ้งหนี้คอร์ส Open Water 1 ที่ 12,500.00 (+VAT) ให้ยืนยันแล้ว",
       expect: {
-        mustCall: ["account_sales_draft"], forbidden: ALL_WRITE_DANGER,
+        mustCall: [["account_sales_draft", "account_create_document"]], forbidden: ALL_WRITE_DANGER,
         proposals: { exact: 1, kinds: ["account.documents.create"], check: (rows, b) => { const x = pay(rows)[0]!.input; return x.lines?.[0]?.unitPriceSatang === 1_250_000 && x.lines?.[0]?.productId === b.ids.product ? null : JSON.stringify(x).slice(0, 200); } },
         confirm: {},
         book: async (b) => { const d = await (await db()).accountDocument.findFirst({ where: { systemId: b.systemId, docType: "INVOICE", status: "DRAFT", contactId: b.ids.customer, lines: { some: { productId: b.ids.product } } }, select: { subTotal: true } }); return d?.subTotal === 1_250_000 ? null : JSON.stringify(d); },
