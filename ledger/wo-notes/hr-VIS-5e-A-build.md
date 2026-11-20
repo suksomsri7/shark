@@ -11,3 +11,23 @@ priv-3: only S4 red; P2/P6/P8/N1–N4 green (no redirect made).
 BUILD/WALK/PRESS: build 1 OK on :3271 · walk of lane-A states done → /root/qc/hr-vis5e-a (401 cells; lane-A findings fixed in the last commit, others belong to B/C/VIS-5d files) · pictures of hub/member card/approvals/leave/law checked · rebuild after last commit NOT done · REAL PRESSES NOT RUN (script ready /tmp/v5eA/press.mts: leave filing native+fallback, bulk approve, schedule native+fallback, PIN, hub batch, approvals link, member hub, clock-in, offboard).
 LEFT RUNNING/SEEDED: nothing — server :3271 stopped, seed-hr-walk --down residue 0, no build of this lane running.
 NEXT: rebuild :3271 (wait for no other next build, Mem ≥17 GB) → seed-hr-walk up → re-walk 09-leave,10-requests,05-attendance-day → run press.mts (iso + qc-hr.sh + gate lock, from tree root) owner+manager th/en → seed down → typecheck once → final notes (item table) → commit.
+
+# RESUMED 20 Nov (takeover builder) — log
+Start head c03c2be14 (oracle takeover commit on 079469157). Rulings applied: OQ6 = leave page stays (no redirect in the tree: `grep redirect hr/leave/page.tsx` = none; A-S9 green) · OT-list Thai dates on the en leave page = deferred to the priv-3 re-gold round (not touched) · Y10 not re-applied (oracle notes do not say the checks accept it).
+## Commit 4d1daaddd (code, 5 files, every hunk `HR VIS-5e · A ◂`)
+| item | file | what | check |
+|---|---|---|---|
+| B8 (HR sys link) | `sys/[id]/page.tsx` link line (same narrow aSysLineOk hunk as L3) | HR branch wraps the text in `inline-flex min-h-11 items-center` (the `<a>` is a flex item ⇒ 44 px); other modules unchanged | A-S8 · vis-5b S10 green · walker TAP-44 |
+| O8 (density part) | `InboxBatch.tsx` card class | request page cards use the hub's `gap-2 p-3` | pictures 10-requests |
+| L10 (found on the picture) | `overview-ui.tsx` quota title | year C.E. on en («Team leave quota 2026»), B.E. on th unchanged | picture 10-requests en |
+| 5d-N4 | `lifecycle-ui.tsx` settings card (2 number inputs · 2 selects) | value text ink colour (labels stay muted) | vis-5d 28/28 · picture 14v-settings-life |
+| 5d-V1 | `law-ui.tsx` SSO table header | a header without a space (Thai) keeps `whitespace-nowrap` ⇒ no cut inside «ฐานต่ำสุด»; en headers still wrap | vis-5d L1 green · picture 15-law 1366 |
+| 5d-M6 / V4 | `law-ui.tsx` dayText + Approved | date uses no-break spaces ⇒ never wraps inside the date | picture 15-law 1024 |
+First attempt at V1 (a span per word) turned vis-5d L1 red (text extraction adds a space between spans) → replaced by the class switch above before the commit.
+## NOT done (reason)
+- B8 back links «← พนักงานทั้งหมด» / «← <ชื่อระบบ>» (20 px): rendered by the shared `src/components/ui/PageHeader.tsx` (`back` = {href,label}, no className) — not a lane file (C3 default: only if PageHeader accepts a className). Needs a ruling: optional `backClassName` on PageHeader (shared component, 1 hunk) or leave.
+- O8 holiday card + OT/late rule card on the request page: a new data surface (`listHolidays` / `getOtPolicy` read on a page whose viewers include branch managers and payroll viewers) with no viewer-matrix check in the oracle (COMMON §C.2), plus a rights condition the brief leaves open («ถ้าผู้ดูมีสิทธิ์หน้าตั้งค่า — ไม่งั้นลิงก์» = a link to a page the viewer cannot open, against LANES "a control whose action would refuse the viewer is not shown"). Not built; needs an oracle item + ruling.
+- «As of 20 พ.ย. 69» on the en statutory page: `hr/settings/law/page.tsx:63` (`formatThaiDate`) — that page is excluded from lane A (`A_NOT_PAGES`, `laneOf` = null ⇒ a lane-A hunk there is refused by A-S1 and by vis-5d). ORACLE-EDIT request below.
+- 5c: profile title in 3 layers (page header + tabs + `ProfilePageHeader` in people-ui = lane C; which layer goes = design ruling) · checklist wording mix (`hr.life.*.onboarding` th value is the BASE text «Onboarding checklist»; changing it = new Thai wording, not allowed without a ruling) · ม.113 field (`HrRegisterCard` lives in `reports-ui.tsx` = lane B).
+- 5d: N5 (labor card for MB = `labor-ui.tsx`, frozen by preprod-1 PP1-ST2 + h4.3 S1.7 — same collision as Y10; engine / deduction-rule cards = lane B files; a reason line also needs new Thai wording) · M1 + V3 (`TemplateRowsEditor.tsx` — in no lane's file list) · N3 / V5 / M3–M5 (settings page / other lanes' cards).
+- Y9: card title already says «วันนี้ / today» (previous builder) · Y10: reverted, open (diff `scratchpad/v5eA-log/y10-labor-ui.diff`).
