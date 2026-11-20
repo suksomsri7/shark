@@ -134,3 +134,28 @@ No DB residue (suite residue checks green · C0-Z1 green); no server / walk seed
 - `qc-hr-preprod-1.mts`: identical on B and C.
 - `qc-hr-h2.2.mts`: lane C only → take lane C's version.
 - A new lane file for a frozen check later = one more name in `VIS5E_FROZEN_SRC` (shared block), changed identically wherever the block lives.
+
+
+## ORACLE-EDIT mop-up round 21 Nov
+Head before bb1412182 · no `src/`, walker, matrix, seed or inventory file touched · files: `qc-hr-vis-5e.mts` (C-R3 registry text) · `qc-hr-vis-5e-lib.mts` (lane-C block: C-R3 fixtures + judge). Marker `HR VIS-5e · C ◂ mop-up 21 Nov`.
+
+| # | controller ruling | verdict / what changed | control | red now for the builder |
+|---|---|---|---|---|
+| 5 | B12 — C-R3 control fixture expected the clock button in a state where the action always refuses | **verified in the code**: `myClockState` returns `ok: true` with `site: usable(site) ? {…} : null` (`clock.ts:458`), and `mobileClock` refuses with code OFF when `!usable(site)` (`clock.ts:406-407`). The old control (`okClock … site: null`) therefore demanded a button that cannot work. Now: the control fixture has a usable site `{ gpsRequired: false, radiusM: 0 }`; new renders `ok:true, site:null` in the CLOSED state and in the OPEN state (canBreak) | not vacuous: `control` (closed + site → enabled clock button) and new `controlOpen` (open + site → clock AND break buttons, no off-hint) are green on the current code; `noSiteHint` (the line `hr.self.gpsOff` «Mobile clock-in is not available» is still shown in both site:null renders) is green | **C-R3** — `noSite: clock button (closed) + clock button (open) + break button shown — the action always refuses`. Fix = `self-ui.tsx` l.268 / l.279: add the site condition (`st.ok && st.site`), keep the hint line |
+| 6 | INV-LEAK staff `hr-att-slot-*` — narrow `hiddenFor: staff` if it lives in `scripts/qc-*` | **Not in a file an oracle writer may edit — nothing changed.** The row is `scripts/hr-ui-inventory.json:4409-4432` (page `/app/sys/[id]/hr/attendance`, testid `hr-att-slot-*`, wo H2.5: `roles` owner · manager · manager-branch — `hiddenFor` payroll · payrollSelf · kiosk · member · **staff**). The finding is produced by the walker: `scripts/walk-hr-lib.mts:181-184` `invLeaks` (a row whose `hiddenFor` has the role and whose id is on the page) called from `scripts/walk-hr.mts:1018`. No `scripts/qc-*` suite reads the id or the row's `hiddenFor` (grep `hr-att-slot` in `scripts/qc-hr-*.mts` = 0 hits). | — | — |
+For 6, what the owner of those files (controller / tools lane T) has to do, per the builder's browser observation (staff see only their own calendar; no selector; `?employee=` ignored): in the inventory row move `staff` from `hiddenFor` to `roles` with a `conditional` such as "staff: own calendar only (AttendanceMonthView of the linked employee)". The control the ruling asks for (another employee's slots stay hidden for staff) cannot be expressed by `invLeaks` — it matches ids by role, not by whose row it is — so it needs a walker privacy probe in lane T: as staff open `/hr/attendance?view=month&employee=<other id>` and `?view=day`, assert that no other employee's name / id appears and that the slot ids on the page equal the staff member's own days (the walker already has such a probe family: REFUSAL-LEAK / `refusalLeakNames`).
+
+### Suites (forced, lane wrapper)
+| suite | before (bb1412182, builder) | after |
+|---|---|---|
+| qc-hr-vis-5e | 47/47 | **46/47** — C-R3 red by design (only its `noSite` part) · unforced the same |
+| vis-5a · vis-5b · vis-5c · vis-5d · preprod-1 · h4.3 | green | 42/42 · 34/34 · 43/43 · 28/28 · 57/57 · 45/45 |
+| fitness · fitness-hr (env + no env) | green | 54/54 · 9/9 both modes |
+No residue (C0-Z1 + suite residue checks green); no server / seed. Not run: typecheck (not allowed here), priv-3 (S4 normal), the rest of the picker.
+
+### Builder (lane C) must make green
+C-R3: hide `hr-self-clock-btn` and `hr-self-break-btn` when `st.site` is null (marked lane-C hunks in `self-ui.tsx`), keep the `gpsOff` hint; then vis-5e forced ×2 + unforced, typecheck. Note for the press round: the lane DB has no `HrClockSite` row, so the accepted mobile-clock path still cannot be pressed there (builder's finding) — say so again in the final notes or seed a site through the product UI.
+
+### Merge (union) with lanes A and B
+- This round touched only lane-C lines (the C-R3 registry row in `qc-hr-vis-5e.mts`, three lines inside the lane-C block of the lib) → no interaction with lanes A/B. The shared block and `qc-hr-preprod-1.mts` are unchanged and still byte-identical with lanes A and B.
+- Size: lib 50.4 KB on lane C (A 63.3 KB · B 60.6 KB). Split proposal for the merge commit is written in `hr-VIS-5e-A-oracle.md` ("ORACLE-EDIT mop-up round 21 Nov" → Merge): core + shared block stay in `qc-hr-vis-5e-lib.mts`; the lane-C block (from the `HR VIS-5e · C` imports to the end of the file: `laneC*` / `LC_*` / `VIS5E_C_*` / `VIS5E_CARD_SWAPS` / `vis5eCardHunkOk`) moves verbatim to `scripts/qc-hr-vis-5e-c-lib.mts`; `qc-hr-vis-5d.mts` then imports `vis5eCardHunkOk` from that file.
