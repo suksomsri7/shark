@@ -83,15 +83,17 @@ export async function OpeningYtdCard({ systemId, sp }: { systemId: string; sp: {
           <input type="hidden" name="systemId" value={systemId} />
           <input type="hidden" name="taxYear" value={year} />
           {res.rows.map((r) => (
-            <div key={r.employeeId} data-testid={`hr-ytd-row-${r.employeeId}`} className={box}>
-              <div className="flex flex-wrap items-center gap-2">
+            <details key={r.employeeId} data-testid={`hr-ytd-row-${r.employeeId}`} className={box} open={r.locked || res.rows.length <= 3}>{/* HR VIS-5e · B ◂ O16: one fold per person (same single form · same fields — a closed fold still submits its fields) · open when the list is short or the row is read-only */}
+              <summary className="min-h-[44px] cursor-pointer py-2">{/* HR VIS-5e · B ◂ O16 */}
+               <span className="inline-flex flex-wrap items-center gap-2 align-middle">{/* HR VIS-5e · B ◂ O16 */}
                 <span className="text-sm font-medium">
                   {r.code ? `${r.code} · ` : ""}
                   {r.name}
                 </span>
                 <span className={chip}>{t(`state_${r.state}`)}</span>
                 {r.opening ? <span className={muted}>{t("rev", { n: r.opening.rev })}</span> : null}
-              </div>
+               </span>{/* HR VIS-5e · B ◂ O16 */}
+              </summary>{/* HR VIS-5e · B ◂ O16 */}
               {r.locked ? (
                 <p className={muted}>
                   {t("locked")}
@@ -135,7 +137,7 @@ export async function OpeningYtdCard({ systemId, sp }: { systemId: string; sp: {
                   </div>
                 </>
               )}
-            </div>
+            </details> /* HR VIS-5e · B ◂ O16 */
           ))}
           {editable.length ? (
             <div className="flex flex-wrap items-center gap-2">
