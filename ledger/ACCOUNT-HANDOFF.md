@@ -12,6 +12,8 @@
 
 - **20 พ.ย. เจ้าของสั่ง "ทำตามแนะนำ"** → `wo-notes/OWNER-DECISIONS-1120.md` (ค่าเริ่มทิป REVENUE_VAT + รายงานภาษีขายรวมทิป · ใบแทน e-Tax วันที่ใหม่ · /tax ปี พ.ศ. · T7.8 ติดเครดิต OpenRouter หมด)
 
+- **20 พ.ย. ค่ำ: T7.8 ปิดแล้ว → 80/83 (96%)** · เหลือ T6.2 T6.10 T6.13 (รอเจ้าของ) · `wo-notes/T7.8.md` ท้ายไฟล์ · งานทดสอบโมเดลเปิด/ตัวคัดแยก/ชุดข้อมูลเทรน = เลนเลขา `SEC-MODEL-TIERS-HANDOFF.md` · ก่อนขึ้น main เพิ่ม: เลนเลขาต้องรับการแก้ `src/lib/ai/{persona,service,skills,tools-account}.ts` (ยกชั้น SMART เทิร์นบัญชี · เพดานคำตอบ 4,096 ชั้น SMART ทุกงาน · ตีกลับ ask_clarify งานเอกสารบัญชี) + อัปเดตสแนปช็อต `qc-sec-s1.2` `qc-sec-s1.10` + รัน `qc-sec-*`
+
 ## ทรีและสาขา (ยังไม่ push อะไรเลย · ห้าม push main จนเจ้าของสั่ง)
 - เลน 1 `/root/projects/shark-acc` · `session/account-fix` · ฐาน Neon ep-broad-cell-aob0keyx (`.env.qc`) · พอร์ต 3216
   - merge เลน 2 เข้าแล้ว: `67e1cfa9e` · ด่านรวมกำลังเดินตอนส่งไม้ → สถานะจริงดู `wo-notes/T67-MERGE-HANDOFF.md` + `git log` + `/tmp/shark-acc-qc/t67-merged/`
