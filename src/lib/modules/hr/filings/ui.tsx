@@ -422,8 +422,8 @@ export async function FilingSettingsCard({ systemId, msg }: { systemId: string; 
   const flash = msg ? await flashOf(msg) : null;
   const L = FIELD_LABEL[lang] as Record<string, string>;
   const tv = await getTranslations("hr.setview"); // HR VIS-5d ◂
-  const text = (k: string, v: string | null | undefined, extra: Record<string, string | number> = {}) => (
-    <label key={k} className={label}>
+  const text = (k: string, v: string | null | undefined, extra: Record<string, string | number> = {}, wide = "") => ( // HR VIS-5e · B ◂ VIS-5d r3 V5: a wide field spans two columns
+    <label key={k} className={wide ? `${label} ${wide}` : label}>{/* HR VIS-5e · B ◂ VIS-5d r3 V5 */}
       {L[k] ?? k}
       <input name={k} defaultValue={v ?? ""} disabled={!owner} className={input} data-testid={`hr-filing-profile-f-${kebab(k)}`} {...extra} />
     </label>
@@ -450,19 +450,19 @@ export async function FilingSettingsCard({ systemId, msg }: { systemId: string; 
         />
       ) : null}{/* HR VIS-5d ▸ §7.3: non-owner sees values as text + the reason (the form below renders for the owner only) ◂ */}
       {owner && (<>{/* HR VIS-5d ◂ */}
-      <form action={saveFilingProfileAction} className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">{/* HR VIS-5d ▸ three columns on wide screens ◂ */}
+      <form action={saveFilingProfileAction} className="grid grid-flow-row-dense grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">{/* HR VIS-5d ▸ three columns on wide screens ◂ */}{/* HR VIS-5e · B ◂ VIS-5d r3 V5: dense flow — the two wide fields leave no hole */}
         <input type="hidden" name="systemId" value={systemId} />
         {text("taxId", p?.taxId, { inputMode: "numeric", maxLength: 13 })}
         {text("branchNo", p?.branchNo ?? "000000", { inputMode: "numeric", maxLength: 6 })}
-        {text("employerName", p?.employerName, { maxLength: 100 })}
-        {text("employerAddress", p?.employerAddress, { maxLength: 300 })}
+        {text("employerName", p?.employerName, { maxLength: 100 }, "sm:max-xl:col-span-2")}{/* HR VIS-5e · B ◂ VIS-5d r1 §8.8: the company name gets the full row in the two-column layout (1024) */}
+        {text("employerAddress", p?.employerAddress, { maxLength: 300 }, "sm:col-span-2")}{/* HR VIS-5e · B ◂ VIS-5d r3 V5: the address is no longer cut */}
         {text("deptName", p?.deptName ?? "สำนักงานใหญ่", { maxLength: 80 })}
         {text("rdUserId", p?.rdUserId, { maxLength: 20 })}
         {text("ssoAccountNo", p?.ssoAccountNo, { inputMode: "numeric", maxLength: 10 })}
         {text("ssoBranchNo", p?.ssoBranchNo ?? "000000", { inputMode: "numeric", maxLength: 6 })}
         {text("signerName", p?.signerName, { maxLength: 100 })}
         {text("certPrefix", p?.certPrefix ?? "HR50", { maxLength: 8 })}
-        <label className={label}>
+        <label className={`${label} sm:col-span-2`}>{/* HR VIS-5e · B ◂ VIS-5d r3 V5: the filing-channel option shows whole */}
           {L.formFlag}
           <select name="rdFormFlag" defaultValue={String(p?.rdFormFlag ?? 2)} disabled={!owner} className={input} data-testid="hr-filing-profile-formflag">
             <option value="1">{t("formFlag1")}</option>
