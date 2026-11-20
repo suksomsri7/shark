@@ -450,7 +450,7 @@ export async function FilingSettingsCard({ systemId, msg }: { systemId: string; 
         />
       ) : null}{/* HR VIS-5d ▸ §7.3: non-owner sees values as text + the reason (the form below renders for the owner only) ◂ */}
       {owner && (<>{/* HR VIS-5d ◂ */}
-      <form action={saveFilingProfileAction} className="grid grid-flow-row-dense grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">{/* HR VIS-5d ▸ three columns on wide screens ◂ */}{/* HR VIS-5e · B ◂ VIS-5d r3 V5: dense flow — the two wide fields leave no hole */}
+      <form action={saveFilingProfileAction} className="grid grid-flow-row-dense grid-cols-1 gap-x-2 gap-y-1.5 sm:grid-cols-2 xl:grid-cols-3">{/* HR VIS-5d ▸ three columns on wide screens ◂ */}{/* HR VIS-5e · B ◂ VIS-5d r3 V5: dense flow — the two wide fields leave no hole */}
         <input type="hidden" name="systemId" value={systemId} />
         {text("taxId", p?.taxId, { inputMode: "numeric", maxLength: 13 })}
         {text("branchNo", p?.branchNo ?? "000000", { inputMode: "numeric", maxLength: 6 })}
@@ -463,13 +463,12 @@ export async function FilingSettingsCard({ systemId, msg }: { systemId: string; 
         {text("signerName", p?.signerName, { maxLength: 100 })}
         {text("certPrefix", p?.certPrefix ?? "HR50", { maxLength: 8 })}
         <label className={`${label} sm:col-span-2`}>{/* HR VIS-5e · B ◂ VIS-5d r3 V5: the filing-channel option shows whole */}
-          {L.formFlag}
+          <span className="flex flex-wrap items-baseline gap-x-2">{L.formFlag}<span className={muted}>{t("formFlagHint")}</span></span>{/* HR VIS-5e · B ◂ VIS-5d r3 V5: the hint sits beside the label (the wide field adds no height — pay tab stays ≤ 2400 px at 1440) */}
           <select name="rdFormFlag" defaultValue={String(p?.rdFormFlag ?? 2)} disabled={!owner} className={input} data-testid="hr-filing-profile-formflag">
             <option value="1">{t("formFlag1")}</option>
             <option value="2">{t("formFlag2")}</option>
           </select>
-          <span className={muted}>{t("formFlagHint")}</span>
-        </label>
+        </label>{/* HR VIS-5e · B ◂ VIS-5d r3 V5 */}
         <label className={label}>
           {L.slashMode}
           <select name="rdSlashMode" defaultValue={p?.rdSlashMode ?? "DASH"} disabled={!owner} className={input} data-testid="hr-filing-profile-slashmode">
