@@ -43,3 +43,36 @@
 
 ## R4. INV-LEAK staff `hr-att-slot-*` — what a staff member sees (observed, not changed)
 Staff (น้ำฝน) on `/hr/attendance?view=month`: title «ปฏิทินการลงเวลาของฉัน» / "My attendance calendar", calendar of **น้ำฝน only**, no employee selector, 22 `hr-att-slot-*` cells = her own days, none of 7 other employees' names on the page. `?view=month&employee=<แพร's id>` → still her own calendar (parameter ignored). `?view=day` → the same own-calendar page, 0 team rows, and the day/month/corrections view tabs are not rendered. So the id marks her own slots; the inventory row's `hiddenFor: staff` is wider than the page's rule. Controller's call (inventory row); nothing leaked in what I saw.
+
+## R5. Build #2 after the OT-form fix (src 1c4fb3101 · build id `JPrknQQG1t630U82Dg4Ae`)
+- Rebuilt, `seed-hr-qc` + `seed-hr-walk` up, **09-leave re-walked (24 cells)** on the new build: same finding kinds as before (all lane-A: tabs, old leave form inputs, «+ ยื่นใบลา»). The other 502 cells are from build `WiEj…` — the only source difference between the two builds is the three `className` props in `ot-ui.tsx` (form shown on the old leave page).
+- Admin OT form pressed again on the new build: O th · MB en native, O en · M th fallback → 4/4 stored; date field now 144 px wide when empty; fallback selects no longer overlap (picture `press2/p10-ot-admin-manager-th-fallback-filled.png`, opened).
+- Cleanup: server stopped (pid file gone, nothing listens on 3273) · `seed-hr-walk --down` residue **0** (twice: after the press round on the reseeded base, and after the suites).
+
+## R6. Suites on head 9b0814714 (src = 1c4fb3101) — forced through `iso.sh qc-hr.sh with-gate-lock.sh`, logs `scratchpad/v5e-c/log2/suites/`
+- `qc-hr-vis-5e` forced ×2 **47/47 · 47/47**, unforced **47/47**.
+- vis-5a 42/42 · vis-5b 34/34 · vis-5c 43/43 · vis-5d **28/28** · priv-2 47/47 · priv-3 27/28 (**S4** — normal on a lane) · priv-3b 20/20 · h2.2 60/60 · h4.3 45/45 · leave-3 53/53 · preprod-1 57/57 · hf-hr-privacy 194/194 · qc-nav-functions 10/11 (**S5** HOTEL/BOOKING — known) · fitness 54/54 + fitness-hr 9/9, with and without env.
+- Picker (`# LEAN`, 28 oracles + shared suites): h0.5 67/71 (**S6.2/4/5/7** — known `qc4.sh` child wrapper) · h1.1 81 · h2.3 79 · h2.4 68 · h2.5 79 · h2.6 56 · h2.7 94 · h2.9 58 · h2.10 57 · h2.11 70 · h3.1 58 · h3.2 64 · h3.3 51 · h3.4 85 · h3.5 53 · h3.6 62 · h3.7 68 · h3.8 78 · h3.9 60 · h4.4 86 · h4.6 69 · h4.8 48 · hf-sso 41 · qc-hr-attendance 31 · qc-hr 9 · bulk-ops 13 · leave-booking 14 · payroll 19 · payadjust 27 · payroll-reverse rc 0 · roster 24 · booking-hours-hr 13 · calendar 9 · approval 16 · approval-wiring 7 · approval-edit 12 · crm-c3.3 90 · crm-c0.3 88 · ai-proposals 16 · ai-tools 18 · chat-staff-perms 49 · account-cpa 107 — all full green. The `*-lib` names the picker prints are libraries (no suite of their own).
+- **Typecheck** (once, heap 12288, after the suites): `tsc --noEmit` **rc 0** — covers the oracle writer's `.mts` files (`tsconfig` includes `**/*.mts`).
+
+## R7. Items — status after the resume
+| item | status | evidence |
+|---|---|---|
+| D11 (16 fields) | done | C-S5/S6/S7/R4 · presses R3 (native + fallback, stored values) |
+| L8 · L10 (self-ui, line-ui, attendance, roster demand panel) | done | C-S1/S4/R1/R2 · walk ISO-LABEL 0 · pictures en |
+| Y2 profile tabs | done (wrap ≥ md, scroll at 390) | pictures 03 1024 th · 02-panel-widths 1280 en («History» on a second row, nothing cut) |
+| B1 roster rules / self submit / kiosk | done | C-S9 · press: `aria-describedby` on MAX_DAY/REST, `data-disabled-until="filled"` |
+| B7 «ดู» · profile inputs | done | press: 44×44 · min field height 44 px |
+| B12 self clock | **partly** — hidden when the state is refused or read-only; still shown when the branch has no mobile clock site (action refuses) | R3 finding · needs ORACLE-EDIT of C-R3's control fixture |
+| O1 · O2 · O4 | done | pictures 04 (1024 th, 1440 en, 390 th) · 05 (1440 th, 390 en). O2: the chip keeps "scheduled / needed at the peak hour" with the footnote under the grid — it is not changed to «5/5» |
+| O3 | already in the code before the lane (`attendance-ui.tsx:274`); seed rows have no method | press picture: «02:13 / kiosk PIN» |
+| O5 | recompute moved out of the cells + legend swatches done · **«ดูรอบจ่าย» link NOT done** | the month view gets no payroll right from the page (`hr/attendance/page.tsx` = lane A) and the label has no ruled Thai text; the pay card under the calendar (`attendance-pay-ui.tsx`, lane B) is what links attendance to pay today |
+| O9 | PIN dots done; header / width / branch = lane A (R1) | picture 08-kiosk-pin |
+| O10 · O11 · O12 · O13 | done (O11's sticky submit was already on the base) | pictures 17, 19b, 20, x5 · presses |
+| 5c-r2 D1 · D2 · VIS-5d N4 | done | picture 02-panel MB 1280 th · 14v-connect |
+Access: nobody gains or loses access. No new `src/` file, no page/action file touched; every hunk carries `HR VIS-5e · C … ◂` (C0-S1 green).
+
+## R8. Not run / not verified
+- The accepted path of the self clock (no clock site in the seed) · WebKit/Firefox for the fallback (forced in Chromium by stubbing the support probe, as LANES allows) · `hr-self-req-accept/decline` (none offered to the pressed viewers) · `MobileClock.tsx` (imported nowhere, untouched) · correction reject as M/MB (no button shown).
+- 502 of the 526 walk cells are on build `WiEj…`, 24 (09-leave) on `JPrk…` (see R5); the walk was not repeated in full on the final build.
+- Walker states outside the 32 lane-C states (hub, requests, payroll, reports, settings other than connect) were not walked here.
