@@ -123,11 +123,11 @@ export function CreateRunForm({ systemId, text }: { systemId: string; text: Text
       <input type="hidden" name="systemId" value={systemId} />
       <label className={`flex flex-col gap-1 text-xs ${muted}`}>
         {t("periodMonth")}{/* HR VIS-5e · B ◂ D11: HrMonthField / HrDateField — same names, ISO values */}
-        <HrMonthField name="periodKey" required label={t("periodMonth")} />
+        <HrMonthField className="min-w-[8rem]" name="periodKey" required label={t("periodMonth")} />{/* HR VIS-5e · B ◂ empty field keeps a usable width */}
       </label>
       <label className={`flex flex-col gap-1 text-xs ${muted}`}>
         {t("payDate")} {/* HR VIS-5e · B ◂ */}
-        <HrDateField name="payDate" required label={t("payDate")} />
+        <HrDateField className="min-w-[8rem]" name="payDate" required label={t("payDate")} />{/* HR VIS-5e · B ◂ empty field keeps a usable width */}
       </label>
       <SubmitButton variant="primary" pendingText={t("creating")} className="min-h-[44px]"> {/* HR VIS-5e · B ◂ */}
         {t("createRun")}

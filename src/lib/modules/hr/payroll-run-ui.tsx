@@ -146,7 +146,7 @@ export async function PayrollRunSection({ systemId, periodKey, runId, flash, fla
   const xl = sel ? "hidden @min-[940px]:table-cell" : "hidden xl:table-cell";
   const mdUntilXl = sel ? "hidden md:@max-[940px]:table-cell" : "hidden md:table-cell xl:hidden"; // HR VIS-5a ▸ r3: stored-additions variant where the OT column is hidden ◂
   const mdMid = sel ? "hidden @min-[680px]:table-cell" : md; // ค่าจ้างฐาน · ปสส. ◂
-  const px = sel ? "px-2" : "px-2 xl:px-3"; // drawer open: tight cells at every width (mockup .pt 8 px) ◂
+  const px = sel ? "px-1.5 xl:px-2" : "px-1.5 xl:px-2 2xl:px-3"; // HR VIS-5e · B ◂ Y17: 6 px cells below xl · 8 px at xl (ten columns + a million-baht row fit the frame at 1024 / 1280 / 1366, th and en) · 12 px from 2xl (the frame keeps its scroll fallback) // drawer open: tight cells at every width (mockup .pt 8 px) ◂
   const num = `whitespace-nowrap ${px} py-2.5 text-right tabular-nums`; // HR VIS-5a ▸ F7: money never wraps · P2: tighter cells below xl so the status badge always fits the card ◂
   const sub = "block whitespace-normal text-xs text-[color:var(--color-muted)]"; // HR VIS-5a ▸ P2: code labels under amounts wrap (they must not widen the column) ◂
   const reasonCls = "hidden whitespace-normal pt-1 text-xs text-[color:var(--color-muted)] [overflow-wrap:anywhere] xl:block"; // HR VIS-5a ▸ P2: the short reason shows ≥1280 · r4b B-4: also with the drawer open (mockup 06 keeps it) — it wraps inside the status cell, the chip stays nowrap ◂
@@ -158,9 +158,9 @@ export async function PayrollRunSection({ systemId, periodKey, runId, flash, fla
   const statusChip = (review: boolean) => (!draft ? chipOf(t(`st_${status}`), "text-[color:var(--color-muted)]") : review ? chipOf(t("rowReview"), "border-[color:var(--color-danger)] text-[color:var(--color-danger)]") : chipOf(t("rowReady"), "border-[color:var(--color-ink)] font-medium"));
   const reasonOf = (r: (typeof rows)[number]) => (r.review.length ? t(`rs_${r.review[0]!.code}`) + (r.review.length > 1 ? ` +${r.review.length - 1}` : "") : r.flags.includes("NEGATIVE_NET") ? t("rs_NEGATIVE_NET") : "");
   const tile = (k: string, v: number | null, note?: string, hero = false) => (
-    <div key={k} className={hero ? "col-span-2 flex min-w-0 flex-col gap-1 rounded-2xl bg-[color:var(--color-ink)] p-4 text-[color:var(--color-surface)] lg:col-span-1" : "flex min-w-0 flex-col gap-1 rounded-2xl border border-[color:var(--color-line)] p-4"}>
+    <div key={k} className={hero ? "col-span-2 flex min-w-0 flex-col gap-1 rounded-2xl bg-[color:var(--color-ink)] p-4 text-[color:var(--color-surface)] lg:col-span-1 lg:max-xl:p-3" : "flex min-w-0 flex-col gap-1 rounded-2xl border border-[color:var(--color-line)] p-4 lg:max-xl:p-3"}>{/* HR VIS-5e · B ◂ Y12/Y17: four tiles per row at lg (≈160 px each) — tighter padding there */}
       <dt className={`break-words [overflow-wrap:anywhere] ${hero ? "text-sm opacity-80" : muted}`}>{t(`tile_${k}`)}</dt>
-      <dd className={`whitespace-nowrap text-lg font-semibold tabular-nums sm:text-2xl ${hero || v === null ? "" : tone(v)}`}>{amt(v)}</dd>
+      <dd className={`whitespace-nowrap text-lg font-semibold tabular-nums sm:text-2xl lg:max-xl:text-base ${hero || v === null ? "" : tone(v)}`}>{amt(v)}</dd>{/* HR VIS-5e · B ◂ Y12/Y17: million-baht figures stay inside the tile at 1024 */}
       {note ? <dd className={hero ? "text-xs opacity-80" : "text-xs text-[color:var(--color-muted)]"}>{note}</dd> : null}
     </div>
   );
@@ -188,7 +188,7 @@ export async function PayrollRunSection({ systemId, periodKey, runId, flash, fla
       {hidden({ periodKey })}
       <label className="flex flex-col text-sm">
         {t("payDate")}
-        <HrDateField name="payDate" required label={t("payDate")} /> {/* HR VIS-5e · B ◂ D11 */}
+        <HrDateField className="min-w-[8rem]" name="payDate" required label={t("payDate")} /> {/* HR VIS-5e · B ◂ D11 */}
       </label>
       <button type="submit" className={btn} data-testid="hr-run2-create">
         {t("create", { period: label(periodKey) })}
@@ -349,11 +349,13 @@ export async function PayrollRunSection({ systemId, periodKey, runId, flash, fla
                         return (
                           <tr key={r.employeeId} className={`border-t border-[color:var(--color-line)] align-top ${on ? "bg-[color:var(--color-accent-soft)] shadow-[inset_3px_0_0_var(--color-accent)]" : ""}`}>
                             <td className={`${px} py-1`}>{/* HR VIS-5a ◂ */}
+                              <div className="flex items-center justify-between gap-2 md:block">{/* HR VIS-5e · B ◂ Y13 */}
                               <Link href={`${runQs}&emp=${encodeURIComponent(r.employeeId)}#hr-run2-drawer`} data-testid={`hr-run2-lines-${r.employeeId}`} aria-current={on ? "true" : undefined} className="flex min-h-[44px] flex-col justify-center underline-offset-2 hover:underline">
                                 <span className="font-medium">{r.name}</span>
                                 <span className="text-xs text-[color:var(--color-muted)]">{t(`pt_${r.payType}`)}</span>
                               </Link>
-                              <span className="mb-1.5 flex md:hidden">{statusChip(!!f?.review)}</span>
+                              <span className="flex shrink-0 md:hidden">{statusChip(!!f?.review)}</span>{/* HR VIS-5e · B ◂ Y13: at 390 the status chip sits beside the name (row 54 px instead of 87) */}
+                              </div>{/* HR VIS-5e · B ◂ Y13 */}
                             </td>
                             <td className={`${mdMid} ${num}`}>{baht(c.base)}</td>{/* HR VIS-5a ◂ */}
                             <td className={`${xl} ${num}`}>{daysText(run2WorkedDays(days, r.employeeId))}</td>{/* HR VIS-5e · B ◂ Y14 */}
@@ -374,7 +376,7 @@ export async function PayrollRunSection({ systemId, periodKey, runId, flash, fla
                             <td className={`${mdMid} ${num}`}>{baht(c.sso)}</td>{/* HR VIS-5a ◂ */}
                             <td className={`${xl} ${num}`}>{baht(c.wht)}</td>
                             <td className={`${num} font-semibold`}>{baht(r.netSatang)}</td>
-                            <td className={`${md} ${px} py-2.5`}>{/* HR VIS-5a ◂ */}
+                            <td className={`${md} ${px} py-2.5 ${sel ? "@min-[680px]:min-w-[9.5rem]" : "min-[1400px]:min-w-[10.5rem]"}`}>{/* HR VIS-5a ◂ */}{/* HR VIS-5e · B ◂ Y19: wide table (drawer closed ≥ 1400 px · drawer open with a ≥ 680 px frame) — the short reason gets one line instead of two or three */}
                               {statusChip(!!f?.review)}
                               {draft && f?.review ? <span className={reasonCls}>{reasonOf(r)}</span> : null}
                             </td>
@@ -397,7 +399,7 @@ export async function PayrollRunSection({ systemId, periodKey, runId, flash, fla
                         <td className={`${mdMid} ${num}`}>{baht(tileOf.ssoEe)}</td>{/* HR VIS-5a ◂ */}
                         <td className={`${xl} ${num}`}>{baht(tileOf.wht)}</td>
                         <td className={num}>{baht(tileOf.net)}</td>
-                        <td className={`${md} ${sel ? "px-2" : "whitespace-nowrap px-3"} py-2.5 text-xs font-normal`}>{draft ? t("totalsStatus", { ready: fig.ready, review: fig.review }) : t(`st_${status}`)}</td>{/* HR VIS-5a ▸ r4 B1: totals status may wrap with the drawer open ◂ */}
+                        <td className={`${md} ${sel ? "px-2" : `whitespace-nowrap ${px}`} py-2.5 text-xs font-normal`}>{/* HR VIS-5e · B ◂ Y17: same cell padding as the rows */}{draft ? t("totalsStatus", { ready: fig.ready, review: fig.review }) : t(`st_${status}`)}</td>{/* HR VIS-5a ▸ r4 B1: totals status may wrap with the drawer open ◂ */}
                       </tr>
                     </tfoot>,
                   )}
@@ -654,7 +656,7 @@ async function PayFields({ ctx, runId, periodText }: { ctx: { tenantId: string; 
       </label>
       <label className="flex flex-col text-sm">
         {t("paidOn", { period: periodText })}{/* HR VIS-5e · B ◂ */}
-        <HrDateField name="paidOn" testId="hr-markpaid-date" label={t("paidOn", { period: periodText })} />
+        <HrDateField className="min-w-[8rem]" name="paidOn" testId="hr-markpaid-date" label={t("paidOn", { period: periodText })} />{/* HR VIS-5e · B ◂ empty field keeps a usable width */}
       </label>
     </>
   );

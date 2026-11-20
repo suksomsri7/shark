@@ -85,7 +85,7 @@ export async function WorkEntriesPanel({ systemId, periodKey, flash, onBuild, af
               {p.rows.map((r) => (
                 <tr key={r.employeeId} className="border-t border-[color:var(--color-line)]" data-testid={`hr-we-row-${r.employeeId}`}>
                   <td className="py-2 pr-3">
-                    <Link href={`/app/sys/${systemId}/hr/attendance?view=month&employee=${r.employeeId}&month=${periodKey}`} className="inline-flex min-h-[44px] items-center underline-offset-2 hover:underline">
+                    <Link href={`/app/sys/${systemId}/hr/attendance?view=month&employee=${r.employeeId}&month=${periodKey}`} className="inline-flex min-h-[44px] min-w-[44px] items-center underline-offset-2 hover:underline">{/* HR VIS-5e · B ◂ B7: short names keep a 44 px target */}
                       {r.name}
                     </Link>
                     {r.position && <small className="block text-[color:var(--color-muted)]">{r.position}</small>}

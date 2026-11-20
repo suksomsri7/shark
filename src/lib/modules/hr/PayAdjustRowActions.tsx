@@ -41,7 +41,7 @@ export default function PayAdjustRowActions({ systemId, id, pending, canDelete =
         <form action={run}>
           {hidden}
           <input type="hidden" name="op" value="delete" />
-          <button className="min-h-[44px] px-2 text-xs text-[color:var(--color-danger)] underline">{t("delete")}</button>{/* HR VIS-5e · B ◂ B7 */}
+          <button className="min-h-[44px] min-w-[44px] px-2 text-xs text-[color:var(--color-danger)] underline">{t("delete")}</button>{/* HR VIS-5e · B ◂ B7 */}
         </form>
       ) : (
         <span className="text-xs text-[color:var(--color-muted)]">{t("crmWithdraw")}{/* HR VIS-5e · B ◂ */}</span>

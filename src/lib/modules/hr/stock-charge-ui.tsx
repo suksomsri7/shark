@@ -135,7 +135,7 @@ export async function StockChargeSection({ systemId, msg, q, inv }: { systemId: 
             <fieldset className="flex flex-col gap-2 rounded-lg border border-[color:var(--color-line)] p-3">
               <legend className="px-1 text-xs font-medium">{t("consentTitle")}</legend>
               <label className="flex min-h-[44px] items-center gap-2 text-sm">
-                <input type="checkbox" name="consent" required data-testid="hr-stock-consent" />
+                <input type="checkbox" name="consent" required data-testid="hr-stock-consent" className="h-5 w-5 shrink-0" />{/* HR VIS-5e · B ◂ B7: 20 px box inside the 44 px label */}
                 {t("consentCheck")}
               </label>
               <div className="flex flex-wrap items-end gap-2">
@@ -145,7 +145,7 @@ export async function StockChargeSection({ systemId, msg, q, inv }: { systemId: 
                 </label>
                 <label className={`${field} ${muted}`}>
                   {t("consentAtLabel")}
-                  <HrDateField name="consentAt" required max={today} label={t("consentAtLabel")} testId="hr-stock-consent-at" />{/* HR VIS-5e · B ◂ D11 */}
+                  <HrDateField className="min-w-[8rem]" name="consentAt" required max={today} label={t("consentAtLabel")} testId="hr-stock-consent-at" />{/* HR VIS-5e · B ◂ D11 */}
                 </label>
               </div>
             </fieldset>

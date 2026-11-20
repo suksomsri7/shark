@@ -64,7 +64,7 @@ export async function HrReportsSection(p: ReportPageProps) {
   // HR VIS-5e · B ◂ O17 (owner + controller ruling 20 Nov): payroll-month / payroll-year print employee SSO · deductions · withholding tax negated at draw time, like the pay-run page (payroll-run-ui cellsOf) — zero and blank stay as they are · DTO/CSV untouched
   const NEG_KEYS = p.report === "payroll-month" || p.report === "payroll-year" ? ["ssoEmployee", "deduct", "wht"] : []; // HR VIS-5e · B ◂ O17
   const drawn = (key: string, v: string) => (NEG_KEYS.includes(key) && /^-?\d+\.\d{2}$/.test(v) && !/^-?0+\.00$/.test(v) ? (v.startsWith("-") ? v.slice(1) : `-${v}`) : v); // HR VIS-5e · B ◂ O17
-  const shown = (key: string, v: string) => (cls.get(key) === "$" ? bahtShown(drawn(key, v)) : p.report === "payroll-month" && key === "status" && RUN_ST.includes(v) ? tRun(`st_${v}`) : asText(key, v)); // HR VIS-5a ◂ // HR VIS-5e · B ◂
+  const shown = (key: string, v: string) => (cls.get(key) === "$" ? bahtShown(drawn(key, v)).replace(/^-(?=฿)/, NEG_KEYS.includes(key) ? "−" : "-") : p.report === "payroll-month" && key === "status" && RUN_ST.includes(v) ? tRun(`st_${v}`) : asText(key, v)); // HR VIS-5a ◂ // HR VIS-5e · B ◂
   const cols = dto ? dto.columns.filter((c) => !(p.report === "payroll-month" && c.key === "engine")) : []; // HR VIS-5a ◂
   const pin = (key: string) => (key === "net" ? "sticky right-0 bg-[color:var(--color-surface)]" : ""); // HR VIS-5a ◂
   return (
@@ -148,7 +148,7 @@ export async function HrReportsSection(p: ReportPageProps) {
               <thead>
                 <tr>
                   {cols.map((c, i) => ( // HR VIS-5a ▸ cols · pin ◂
-                    <th key={c.key} scope="col" className={`border-b border-[color:var(--color-line)] px-2 py-2 text-left font-medium ${i === 1 ? "sticky left-0 bg-[color:var(--color-surface)]" : ""} ${pin(c.key)}`}>
+                    <th key={c.key} scope="col" className={`border-b border-[color:var(--color-line)] px-1.5 py-2 text-left font-medium ${i === 1 ? "sticky left-0 bg-[color:var(--color-surface)]" : ""} ${pin(c.key)}`}>{/* HR VIS-5e · B ◂ 6 px cells: the payroll table (11 columns, million-baht row) fits the card at 1440 — nothing slides under the pinned net column */}
                       {c.label}
                     </th>
                   ))}
@@ -158,7 +158,7 @@ export async function HrReportsSection(p: ReportPageProps) {
                 {dto.rows.map((r, ri) => (
                   <tr key={`${r.employeeId}-${ri}`} data-testid={`hr-report-row-${r.employeeId}`} className="border-b border-[color:var(--color-line)]">
                     {cols.map((c, i) => ( // HR VIS-5a ▸ cols · pin ◂
-                      <td key={c.key} className={`px-2 py-2 ${i === 1 ? "sticky left-0 bg-[color:var(--color-surface)]" : ""} ${i > 2 ? "tabular-nums" : ""} ${pin(c.key)}`}>
+                      <td key={c.key} className={`px-1.5 py-2 ${i === 1 ? "sticky left-0 bg-[color:var(--color-surface)]" : ""} ${i > 2 ? "tabular-nums" : ""} ${pin(c.key)}`}>{/* HR VIS-5e · B ◂ 6 px cells: the payroll table (11 columns, million-baht row) fits the card at 1440 — nothing slides under the pinned net column */}
                         {shown(c.key, r.values[c.key] ?? "")}
                       </td>
                     ))}
@@ -169,7 +169,7 @@ export async function HrReportsSection(p: ReportPageProps) {
                 <tfoot>
                   <tr data-testid="hr-report-totals" className="font-semibold">
                     {cols.map((c, i) => ( // HR VIS-5a ▸ cols · pin ◂
-                      <td key={c.key} className={`px-2 py-2 tabular-nums ${i === 1 ? "sticky left-0 bg-[color:var(--color-surface)]" : ""} ${pin(c.key)}`}>
+                      <td key={c.key} className={`px-1.5 py-2 tabular-nums ${i === 1 ? "sticky left-0 bg-[color:var(--color-surface)]" : ""} ${pin(c.key)}`}>{/* HR VIS-5e · B ◂ 6 px cells: the payroll table (11 columns, million-baht row) fits the card at 1440 — nothing slides under the pinned net column */}
                         {i === 0 ? tx.total : shown(c.key, dto.totals?.[c.key] ?? "")}
                       </td>
                     ))}

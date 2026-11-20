@@ -174,7 +174,7 @@ export async function FilingSection({ systemId, sp }: { systemId: string; sp: Fi
           <input type="hidden" name="fk" value={kind} />
           <label className={label}>
             {kind === "PND1" ? t("periodMonth") : t("periodYear")}{/* HR VIS-5e · B ◂ OQ2: month field / B.E. year field, the URL keeps YYYY-MM / C.E. */}
-            {kind === "PND1" ? <HrMonthField name="fp" defaultValue={fp} label={t("periodMonth")} testId="hr-filing-period" /> : <HrYearField name="fp" defaultValue={fp} label={t("periodYear")} testId="hr-filing-period" />}
+            {kind === "PND1" ? <HrMonthField className="min-w-[8rem]" name="fp" defaultValue={fp} label={t("periodMonth")} testId="hr-filing-period" /> : <HrYearField name="fp" defaultValue={fp} label={t("periodYear")} testId="hr-filing-period" />}{/* HR VIS-5e · B ◂ empty field keeps a usable width */}
           </label>
           <button type="submit" className={ghost} data-testid="hr-filing-show">
             {t("show")}

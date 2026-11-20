@@ -446,7 +446,7 @@ export async function PayrollSection({ systemId, parts, locale = "th", period }:
                     key={it.id}
                     href={`/app/sys/${systemId}/payroll/${r.id}/slip/${it.employeeId}`}
                     data-testid={neg ? `hr-payroll-item-${it.employeeId}-negative` : undefined}
-                    className={`inline-flex min-h-[44px] items-center rounded-full border px-3 text-xs hover:bg-[color:var(--color-surface-2)]${neg ? " border-[color:var(--color-danger)] text-[color:var(--color-danger)]" : ""}`} // HR VIS-5e · B ◂ B7: chip 44 px
+                    className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border px-3 text-xs hover:bg-[color:var(--color-surface-2)]${neg ? " border-[color:var(--color-danger)] text-[color:var(--color-danger)]" : ""}`} // HR VIS-5e · B ◂ B7: chip 44 px
                   >
                     {nameByEmp.get(it.employeeId) ?? t("employee")} {/* HR VIS-5e · B ◂ */}
                     {neg ? ` ${t("chipNeg", { amount: formatBaht(it.netSatang) })}` : ""}

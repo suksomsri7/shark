@@ -83,7 +83,7 @@ export async function OpeningYtdCard({ systemId, sp }: { systemId: string; sp: {
           <input type="hidden" name="systemId" value={systemId} />
           <input type="hidden" name="taxYear" value={year} />
           {res.rows.map((r) => (
-            <details key={r.employeeId} data-testid={`hr-ytd-row-${r.employeeId}`} className={box} open={r.locked || res.rows.length <= 3}>{/* HR VIS-5e · B ◂ O16: one fold per person (same single form · same fields — a closed fold still submits its fields) · open when the list is short or the row is read-only */}
+            <details key={r.employeeId} data-testid={`hr-ytd-row-${r.employeeId}`} className="flex flex-col gap-2 rounded-xl border border-[color:var(--color-line)] px-3 py-1 open:pb-3" open={r.locked || res.rows.length <= 3}>{/* HR VIS-5e · B ◂ O16: one fold per person (same single form · same fields — a closed fold still submits its fields) · open when the list is short or the row is read-only */}
               <summary className="min-h-[44px] cursor-pointer py-2">{/* HR VIS-5e · B ◂ O16 */}
                <span className="inline-flex flex-wrap items-center gap-2 align-middle">{/* HR VIS-5e · B ◂ O16 */}
                 <span className="text-sm font-medium">
@@ -108,7 +108,7 @@ export async function OpeningYtdCard({ systemId, sp }: { systemId: string; sp: {
                   <div className="flex flex-wrap gap-2">
                     <label className={label}>
                       {t("asOf")}
-                      <HrDateField name={`asof_${r.employeeId}`} defaultValue={r.opening?.asOfDay ?? ""} label={t("asOf")} />{/* HR VIS-5e · B ◂ D11 */}
+                      <HrDateField className="min-w-[8rem]" name={`asof_${r.employeeId}`} defaultValue={r.opening?.asOfDay ?? ""} label={t("asOf")} />{/* HR VIS-5e · B ◂ D11 */}
                     </label>
                     <label className={label}>
                       {t("months")}
