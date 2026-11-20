@@ -31,3 +31,63 @@ First attempt at V1 (a span per word) turned vis-5d L1 red (text extraction adds
 - 5c: profile title in 3 layers (page header + tabs + `ProfilePageHeader` in people-ui = lane C; which layer goes = design ruling) · checklist wording mix (`hr.life.*.onboarding` th value is the BASE text «Onboarding checklist»; changing it = new Thai wording, not allowed without a ruling) · ม.113 field (`HrRegisterCard` lives in `reports-ui.tsx` = lane B).
 - 5d: N5 (labor card for MB = `labor-ui.tsx`, frozen by preprod-1 PP1-ST2 + h4.3 S1.7 — same collision as Y10; engine / deduction-rule cards = lane B files; a reason line also needs new Thai wording) · M1 + V3 (`TemplateRowsEditor.tsx` — in no lane's file list) · N3 / V5 / M3–M5 (settings page / other lanes' cards).
 - Y9: card title already says «วันนี้ / today» (previous builder) · Y10: reverted, open (diff `scratchpad/v5eA-log/y10-labor-ui.diff`).
+## Commit e584eed4e — walker fix
+`overview-ui.tsx` request page grid `…_460px` → `…_472px` (en quota table 434 px > 426 px inner width = FAIL HSCROLL-EL at 1440 en ×3). Re-walk of 10-requests on the rebuilt head: HSCROLL-EL gone. Side effect seen on the picture (10-requests owner 1440 en): the left column is 12 px narrower, so the top batch bar («Select all decidable · Nothing selected · Reject · Approve») and the Branch / Waiting filters now wrap to two rows at 1440 en (th fits). Cosmetic, not fixed (would need a third build).
+## Suites (forced, lane wrapper) — full list on 4d1daaddd, named list again on the final src head e584eed4e
+- qc-hr-vis-5e 48/48 forced ×2 + unforced 48/48 (both heads) · vis-5a 42/42 · vis-5b 34/34 · vis-5c 43/43 · vis-5d 28/28 · priv-2 47/47 · priv-3b 20/20 · h4.3 45/45 · leave-3 53/53 · preprod-1 57/57 · hf-hr-privacy 194/194.
+- Picker (`# LEAN`, 51 suites + seed-hr-qc 34/34): all green except the known reds — h0.5 67/71 (S6.2 S6.4 S6.5 S6.7 wrapper debt) · qc-nav-functions S5 (HOTEL / BOOKING) · priv-3 27/28 (S4). 65 suite runs, 62 exit 0. Logs `scratchpad/v5eA2/c-*.log`, `d-*.log` (untracked).
+- fitness 54/54 + fitness-hr 9/9, with and without env (on 4d1daaddd; e584eed4e changes one class value).
+- Typecheck once on e584eed4e: exit 0 (includes the oracle writer's edited `.mts` files).
+## Build / walk
+- Build 1: src 4d1daaddd (BUILD_ID AxjABDglmBOD2nxIxXjPM, stamped 4f5a89016 = notes-only commit on top). `seed-hr-walk --down` (residue 0) → up (complete) → `--selftest` 30 checks, failed [] → walk 26 states / 482 cells (th + en · 1440/1024/390 + 1280/1366/1536 where the matrix lists them) into `/root/qc/hr-vis5e-a` BEFORE any press.
+- Build 2: e584eed4e (BUILD_ID f6e3CPPpUeQQGAl_h01b1) → re-walk of 10-requests only (30 cells). So 25 states carry build-1 pictures; the src difference is the one class value above.
+- Pictures opened by me: 20 walk pictures (hub owner 1024 en · hub-rostered owner 390 th · hub payroll 1440 th · member hub · requests manager 1440 en (build 1) + owner 1440 en (build 2) · leave owner 1440 en · approvals owner 1440 en · profile history owner 1024 en · profile staff 1024 en · employees ⋯ menu owner 1440 en · kiosk owner 390 en · attendance day owner 1024 en · report register owner 1024 en · settings life owner 1440 th · law owner 1366 th / 1280 th / 1024 th / 1024 en) + 1 press picture. Not every cell was opened.
+### Walker FAIL findings left (482 cells) — owner of each
+| finding | where | owner |
+|---|---|---|
+| EN-THAI «ต · น · ป …» (avatar initials of Thai names) | 01-hub · 05-attendance · 02/03 profile pages | data (names) — walker allow list (tool owner) |
+| EN-THAI «พ.ย.» | 09-leave (OT list, `HrOtSection` pinned by priv-3 S3 — deferred by ruling) · 15-law / 15x («As of …», `settings/law/page.tsx:63`, not a lane-A page) · 03-employee-namfon as staff + 06-attendance-month (`line-ui` / `attendance-ui`, lane C) | ruling / ORACLE-EDIT / lane C |
+| EN-THAI seed note «ค่าเสียหาย:» · shift names · register headers (OQ8) · whole `/app/approvals` page (L13, out of scope; the lane-A link is en) | 10-requests · 04-roster · 13a · 16-approvals | data / owner ruling / other RUN |
+| NATIVE-PICKER | `EmployeeProfileForm` (03-edit) · `hr-corr-time` (05/06) · `hr-ot-form` (09-leave, `ot-ui.tsx`) · `hr-report-period` (13a/13c) | lanes C / B |
+| DISABLED-NO-REASON | `hr-register-*` (reports-ui, B) · `hr-roster-rule-*` (C) · `hr-kiosk-submit/break` (KioskClock, C) | lanes B / C |
+| ISO-LABEL | 13a register table (reports-ui, B) · roster demand panel (C) | lanes B / C |
+| HSCROLL-EL | report tables 13a / 13c (B) | lane B |
+| TAP-44 FAIL | `hr-people-search-go` sr-only 1×1 (people-ui, C) · «ดู» 43×44 (attendance-ui, C) | lane C |
+| INV-LEAK `hr-att-slot-*` hiddenFor staff | 06-attendance-month | lane C / tool |
+No FAIL left in a lane-A file. No PAGE-CRASH / CLICK-ERROR / RAW-ERROR / PRIVACY blocker in the run (blockers []).
+## Real presses (Chromium via puppeteer, POST not blocked; script untracked in the session scratch dir; log `/root/qc/hr-vis5e-a/press/press.jsonl` 39 rows + pictures)
+Zero crash pages, zero 5xx, zero pageerror, zero «Functions cannot be passed» in all 39 rows; server log clean.
+| press | viewer · lang | result (stored value checked in the lane DB) |
+|---|---|---|
+| old leave page: file leave on behalf, native date field | owner th · manager en · owner th ×2 | overlay «31 ธ.ค. 2569» / «1 Jan 2027» · HrLeave rows with the picked dates, PENDING |
+| leave form in fallback mode (type support stubbed) | owner en | 2 selects + year box → hidden ISO 2027-01-02 → stored |
+| bulk approve / bulk reject (BulkLeaveApprovals, confirm dialog) | owner th / manager en | disabled reason «ยังไม่ได้เลือก» / «Nothing selected» · APPROVED / REJECTED stored |
+| schedule editor HrTimeField native / fallback | owner en / manager th | 08:15 → startMin 495 · fallback selects → hidden 08:45 → startMin 525 |
+| PinField (⋯ menu) | manager th | PIN set (pinHash present) · «ตั้ง PIN แล้ว» |
+| kiosk page: name → PIN pad → clock | owner th (right PIN) / manager en (wrong PIN) | attendance +1, result line / refusal «PIN ไม่ถูกต้อง» (action messages stay Thai, OQ3-2) · submit disabled until 4 digits |
+| hub inbox (selectable): batch approve · batch reject with reason | owner en / owner th | Y6 label «Select all decidable» → «เลือกแล้ว 1 รายการ» · leave APPROVED · OT REJECTED · result box |
+| request page: approve one · reject one with reason (confirm disabled until a reason) · top batch bar · 22 filter links | manager en · owner th · owner en · manager-branch th · payroll en | APPROVED / REJECTED / APPROVED stored · every filter page 200 |
+| approvals page HR link (OQ10) | owner th · manager en · member th · staff en | «คำขอพนักงานรอตัดสิน 11 รายการ →» / «HR requests waiting: 6 →» lands on /hr/requests · member / staff: no link |
+| hub as plain member (OQ7) | member th / en · manager th | card only, 0 HR links · manager: no card |
+| clock in / clock out for someone (attendance) | owner th / manager en | HrAttendance +1 each |
+| offboard date field (lifecycle) | owner en | endDate 2026-11-20 · ENDED |
+| lifecycle settings save (5d-N4 inputs) | owner en · manager th | lead days 21 saved and shown · value colour rgb(10,10,10) · manager: no form (read-only values) |
+| links: every HR tab, hub cards, B8 «Manage connections →» (44 px high) | owner en 1024 · manager th 390 · staff en 1440 · payroll th 1024 | 44 links, none ≥ 400, no crash |
+Press-script mistakes (mine, not the product): first run selected hour "08" in the fallback (option values are unpadded) → empty hidden → server stored its default 09:00; fixed and re-pressed (525 stored). First bulk-reject attempt found no pending leave; re-pressed after filing two.
+### Seen while pressing (not fixed)
+- InboxBatch result line prints the request id instead of the name when the decided card is no longer in the refreshed list («ลา · cmwpfsb0…»); `nameOf = byId.get(id)?.employeeName ?? id` is BASE behaviour (e2831c861 line 211). Lane-A file, not a brief item — needs a ruling (small fix: keep the names of the sent ids).
+- en leave history shows «ยื่นโดย <ชื่อ>» for leave filed on behalf: the string is built in `hr/privacy.ts:217` (DTO, no lane).
+- Kiosk wrong-PIN refusal is Thai on the en page (action result, OQ3-2 = stays Thai).
+## Clean-up
+Server :3271 stopped (acc-v2-serve stop, pid file). `seed-hr-walk --down` after the presses: walk rows removed, residue 3 = base rows the presses changed (HrLeave · HrOtRequest · HrWorkSchedule) → `seed-hr-qc` re-run (34/34, tenant rebuilt) → `--down` residueCount 0 · `--dry-run` manifest null · foreignWalk users [] law 0. Tree clean (scratchpad/ untracked).
+## ORACLE-EDIT requests
+1. «As of» date on the en statutory page: allow ONE lane-A hunk in `src/app/app/sys/[id]/hr/settings/law/page.tsx:63` (`formatThaiDate(...)` → locale-aware) — today `A_NOT_PAGES` (`scripts/qc-hr-vis-5e-lib.mts:81-84`) excludes the page, `laneOf` = null, so A-S1 and vis-5d refuse a marked hunk there.
+2. (ruling, not an edit) B8 back links: `src/components/ui/PageHeader.tsx:13` renders `back` with a fixed class; a 44 px back link needs a hunk in that shared component.
+3. (ruling) Y10 / 5d-N5 in `labor-ui.tsx`: preprod-1 PP1-ST2 + h4.3 S1.7 freeze the file (see oracle notes "ORACLE-EDIT round 20 Nov").
+4. (ruling) 5d-M1 / V3: `TemplateRowsEditor.tsx` is in no lane's file list.
+## §F self-check
+1 no new page/route ✔ · 2 no tx code touched ✔ · 3 no scope code touched ✔ · 4 no dev text added (one BASE case reported above) · 5–9 n/a (no tx / migration / grant / rate-limit / event change) · 10 changed files ⊆ lane-A list, shared files one marked hunk each ✔ (A-S1, A-S8, A-S11 green).
+## Who gains / loses access
+Nobody: no gate changed in this round. (Earlier commits: plain members see the OQ7 note card; viewers who can open the inbox see a count + link on /app/approvals.)
+## Not verified
+Pictures of every cell (20 of ~1,500 opened) · Firefox/WebKit (fallback forced by stubbing type support) · presses at 390 except link navigation · OT form / OT decide buttons on the leave page (`HrOtSection` pinned; `ot-ui` lane C) · «Start onboarding checklist», add-note and other lifecycle buttons (not touched by lane-A hunks beyond dates) · 25 states were not re-walked on build 2.
