@@ -265,7 +265,7 @@ function SelfShiftCard({ today, canWrite }: { today: MyToday; canWrite: boolean 
         <Msg msg={msg} />
         {/* ปุ่มหลักติดเหนือแถบแท็บล่าง (ครึ่งล่างของจอ 390) */}
         <div className="sticky bottom-20 z-10 flex flex-col gap-2 bg-[color:var(--color-surface)] py-1 lg:static">
-          {canWrite && st.ok && ( /* HR VIS-5e · C ▸ B12 · B1: ลงเวลาไม่ได้ (บริการปฏิเสธ / อ่านอย่างเดียว) = ไม่แสดงปุ่ม — เหตุผลอยู่บรรทัดสถานะด้านบน ◂ */
+          {canWrite && st.ok && st.site && ( /* HR VIS-5e · C ▸ B12 · B1: ลงเวลาไม่ได้ (บริการปฏิเสธ / อ่านอย่างเดียว / สาขายังไม่เปิดลงเวลาด้วยมือถือ = site ว่าง) = ไม่แสดงปุ่ม — เหตุผลอยู่บรรทัดสถานะด้านบน ◂ */
           <button
             type="button"
             data-testid="hr-self-clock-btn"
@@ -276,7 +276,7 @@ function SelfShiftCard({ today, canWrite }: { today: MyToday; canWrite: boolean 
             {waiting ? (busy ? t("locating") : t("saving")) : mainLabel}
           </button>
           )}{/* HR VIS-5e · C ◂ */}
-          {canWrite && st.ok && st.canBreak && ( /* HR VIS-5e · C ▸ B12 ◂ */
+          {canWrite && st.ok && st.site && st.canBreak && ( /* HR VIS-5e · C ▸ B12: site ว่าง = บริการปฏิเสธเสมอ → ไม่แสดงปุ่มพัก ◂ */
             <button type="button" data-testid="hr-self-break-btn" disabled={waiting} /* HR VIS-5e · C ◂ */ onClick={() => send("BREAK_START")} className="btn btn-ghost min-h-11 w-full disabled:opacity-50">
               {t("breakStart")}
             </button>
