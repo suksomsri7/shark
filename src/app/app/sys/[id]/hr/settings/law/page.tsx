@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server"; // HR VIS-5e · A ◂ + getLocale
 import { requireTenant } from "@/lib/core/context";
 import { prisma } from "@/lib/core/db";
 import { systemDef } from "@/lib/systems";
-import { formatThaiDate, thaiDateKey } from "@/lib/ui/date";
+import { formatShortDate, thaiDateKey } from "@/lib/ui/date"; // HR VIS-5e · A ◂ วันตามภาษาของจอ
 import { hrTabsFor } from "@/lib/modules/hr/ui"; // HR H2.10 ▸ hrTabsFor ◂
 import { hrViewerOf } from "@/lib/modules/hr/privacy";
 import { hrScopeOf, isAllBranches } from "@/lib/modules/hr/scope";
@@ -60,7 +60,7 @@ export default async function HrLawPage({ params }: { params: Promise<{ id: stri
         <p className={`text-[13.5px] ${muted}`}>{t("howPicked")}</p>
         <p className={`text-xs ${muted}`}>
           {t("readOnly")}
-          {allBranches ? "" : ` · ${t("sharedBranch")}`} · {t("asOf", { day: formatThaiDate(`${view.onDay}T00:00:00+07:00`) })}
+          {allBranches ? "" : ` · ${t("sharedBranch")}`} · {t("asOf", { day: formatShortDate(`${view.onDay}T00:00:00+07:00`, await getLocale()) }) /* HR VIS-5e · A ◂ L10 ค.ศ. บนจออังกฤษ · th เดิม */}
         </p>
       </div>{/* HR VIS-5d ◂ */}
       <p role="note" className="flex items-center gap-2.5 rounded-xl border border-[color:var(--color-danger)] bg-[color:var(--color-surface)] px-4 py-3 text-sm text-[color:var(--color-danger)]" data-testid="hr-law-warn">{/* HR VIS-5d ▸ red outline (mockup .warnb) ◂ */}

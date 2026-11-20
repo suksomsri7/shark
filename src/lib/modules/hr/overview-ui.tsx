@@ -180,7 +180,7 @@ export async function HrRequestsView({
   const n = (k: InboxType) => (truncated.has(k) ? t("capPlus", { n: String(INBOX_CAP) }) : String(list.counts[k]));
   const filtered = !!(filter.type || filter.unitId || filter.minAgeDays);
   return (
-    <div data-testid="hr-inbox" className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_472px]" /* HR VIS-5e · A ◂ O7 ตารางโควตากว้างขึ้น (en 434 px + ช่องใน 34 px) */>
+    <div data-testid="hr-inbox" className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_460px]" /* HR VIS-5e · A ◂ O7 ตารางโควตากว้างขึ้น · คอลัมน์ซ้ายยังพอให้แถบเลือก/ตัวกรองอยู่แถวเดียวที่ 1440 */>
       <div className="flex min-w-0 flex-col gap-4">
         <nav data-testid="hr-inbox-filter-type" aria-label={t("filter.type")} data-scroll="x" className="flex gap-2 overflow-x-auto pb-1 md:flex-wrap md:overflow-visible" /* HR VIS-5e · A ◂ Y2 ≥ md ขึ้นบรรทัดใหม่ · < md เลื่อนแนวนอน (ประกาศ) */>
           <Link href={href({ type: null })} data-testid="hr-inbox-count-all" className={`${chip} ${filter.type ? "" : chipOn}`}>
@@ -257,7 +257,7 @@ export async function HrRequestsView({
                         {t("quota.name")}
                       </th>
                       {quota.policies.map((p) => (
-                        <th key={p.id} scope="col" className="whitespace-nowrap px-2 py-2 text-right font-medium">
+                        <th key={p.id} scope="col" className="whitespace-nowrap px-1.5 py-2 text-right font-medium">{/* HR VIS-5e · A ◂ O7 ช่องในแคบลง — ตาราง en 4 ชนิดพอดีการ์ด 460 px */}
                           {p.name}
                         </th>
                       ))}
@@ -272,7 +272,7 @@ export async function HrRequestsView({
                         {quota.policies.map((p) => {
                           const c = r.cells.find((x) => x.policyId === p.id);
                           return (
-                            <td key={p.id} className="whitespace-nowrap px-2 py-2 text-right tabular-nums">
+                            <td key={p.id} className="whitespace-nowrap px-1.5 py-2 text-right tabular-nums">{/* HR VIS-5e · A ◂ O7 */}
                               {c ? (
                                 <span className="flex flex-col items-end">
                                   <span>{t("quota.usedOf", { used: c.used })}</span>

@@ -45,7 +45,7 @@ export function TemplateRowsEditor({ initial, labels, prefix, children }: { init
         <>
           <div className="hidden gap-2 px-3 text-xs text-[color:var(--color-muted)] @lg:flex" aria-hidden="true">
             <span className="flex-1">{labels.title}</span>
-            <span className="w-20">{labels.days}</span>
+            <span className="w-20 whitespace-nowrap">{labels.days}</span>{/* HR VIS-5e · A ◂ 5d-V3 หัวคอลัมน์บรรทัดเดียว */}
             <span className="w-[9.5rem]" />
           </div>
           <ul className="flex flex-col rounded-xl border border-[color:var(--color-line)] text-[color:var(--color-ink)]">
@@ -59,6 +59,7 @@ export function TemplateRowsEditor({ initial, labels, prefix, children }: { init
                   className="input min-h-[44px] min-w-0 flex-1 basis-full text-sm @lg:basis-32"
                   data-testid={`hr-set-tpl-${prefix}-title-${i}`}
                 />
+                <div className="flex w-full min-w-0 items-center gap-2 @lg:contents">{/* HR VIS-5e · A ◂ 5d-M1 จอแคบ: ช่องวัน + ป้าย + ปุ่ม อยู่แถวเดียวใต้หัวข้อ (2 แถวต่อรายการ) · จอกว้าง (@lg) = แถวเดียวเหมือนเดิม */}
                   <input
                     aria-label={labels.days}
                     type="number"
@@ -66,10 +67,10 @@ export function TemplateRowsEditor({ initial, labels, prefix, children }: { init
                     max={DUE_MAX}
                     value={r.dueDays}
                     onChange={(e) => set(i, { dueDays: Math.max(0, Math.min(DUE_MAX, Math.trunc(Number(e.target.value) || 0))) })}
-                    className="input min-h-[44px] w-20 text-sm"
+                    className="input min-h-[44px] w-20 shrink-0 text-sm" /* HR VIS-5e · A ◂ 5d-M1 */
                     data-testid={`hr-set-tpl-${prefix}-days-${i}`}
                   />
-                <span className="text-xs text-[color:var(--color-muted)] @lg:hidden" aria-hidden="true">{labels.days}</span>
+                <span className="min-w-0 flex-1 text-xs leading-tight text-[color:var(--color-muted)] @lg:hidden" aria-hidden="true">{labels.days}</span>{/* HR VIS-5e · A ◂ 5d-M1 ป้ายย่อได้ ไม่ดันปุ่มลงแถวใหม่ */}
                 <span className="ml-auto flex shrink-0 justify-end gap-1 @lg:w-[9.5rem]">
                   {i > 0 && (
                     <button type="button" className={btn} aria-label={labels.up} title={labels.up} onClick={() => move(i, -1)} data-testid={`hr-set-tpl-${prefix}-up-${i}`}>
@@ -85,6 +86,7 @@ export function TemplateRowsEditor({ initial, labels, prefix, children }: { init
                     {labels.remove}
                   </button>
                 </span>
+                </div>{/* HR VIS-5e · A ◂ 5d-M1 */}
               </li>
             ))}
           </ul>

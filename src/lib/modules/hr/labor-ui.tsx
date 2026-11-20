@@ -166,7 +166,7 @@ function LaborCardView({ day, month, t, locale, nowHm, today }: { day: LaborDayD
             })}
           </span>
           {/* HR H4.2-FIX1 (b) ▸ ตัวเลขเดือนนี้/เดือนก่อนที่ไม่รวมคนที่ผู้ดูไม่มีสิทธิ์ดูค่าจ้าง — บอกแยกต่อตัวเลข (ไม่ใช้ของวันนี้แทน) ◂ */}
-          {month.partial && <span className={`text-xs ${muted}`}>{`${monthName(month.periodKey)}: ${t("smallGroup", { n: month.excludedHeadcount })}`}</span>}
+          {month.partial && !(m.partial && m.excludedHeadcount === month.excludedHeadcount) && <span className={`text-xs ${muted}`}>{`${monthName(month.periodKey)}: ${t("smallGroup", { n: month.excludedHeadcount })}`}</span> /* HR VIS-5e · A ◂ Y10 หมายเหตุเดียวกับบรรทัดล่างของการ์ด (จำนวนคนเท่ากัน) = ไม่พิมพ์ซ้ำ */}
           {month.prev.partial && <span className={`text-xs ${muted}`}>{`${monthName(month.prev.periodKey)}: ${t("smallGroup", { n: month.prev.excludedHeadcount })}`}</span>}
         </div>
       )}
@@ -237,6 +237,7 @@ export async function LaborSettingsCard({ systemId, onSave }: { systemId: string
           </div>
         </dl>
       )}
+      {!edit && <p className={`text-xs ${muted}`}>{t("roNote")}</p> /* HR VIS-5e · A ◂ 5d-N5 เหตุผลของการ์ดอ่านอย่างเดียว */}
     </section>
   );
 }

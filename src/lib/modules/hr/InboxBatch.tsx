@@ -215,11 +215,13 @@ export default function InboxBatch({ systemId, items, compact = false, focus = n
   const keyRef = useRef<{ sig: string; key: string } | null>(null);
   const byId = new Map(items.map((i) => [i.id, i] as const));
   const batchable = items.filter((i) => i.batchable);
-  const nameOf = (id: string) => byId.get(id)?.employeeName ?? id;
+  const names = useRef(new Map<string, string>()); // HR VIS-5e · A ◂ ชื่อของคำขอที่ส่งไปตัดสิน — การ์ดหายจากรายการหลัง refresh แล้วบรรทัดผลยังเป็นชื่อ (ชื่อมาจาก items ที่ผู้ดูเห็นอยู่แล้ว)
+  const nameOf = (id: string) => names.current.get(id) ?? byId.get(id)?.employeeName ?? "—"; // HR VIS-5e · A ◂ ไม่พิมพ์รหัสคำขอ
 
   const send = (ids: string[], decision: InboxDecision, why?: string) => {
     const list = ids.map((id) => byId.get(id)).filter((x): x is InboxItem => !!x).map((x) => ({ type: x.type, id: x.id }));
     if (!list.length) return;
+    for (const x of list) names.current.set(x.id, byId.get(x.id)!.employeeName); // HR VIS-5e · A ◂
     // รหัสชุดเดิมจนกว่าจะได้ผล — กดซ้ำ/ส่งซ้ำระหว่างรอ = ชุดเดียวกัน (R8)
     const sig = `${decision}|${list.map((x) => `${x.type}:${x.id}`).join(",")}`;
     if (!keyRef.current || keyRef.current.sig !== sig) keyRef.current = { sig, key: newKey() };

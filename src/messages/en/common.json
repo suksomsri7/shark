@@ -2572,7 +2572,8 @@
       "save": "Save",
       "noCompleteDay": "No completed day yet",
       "monthToDate": "Estimated labour {month} to {day} (completed days only · incl. employer social security)",
-      "truncated": "Too much data to read at once — this figure is incomplete"
+      "truncated": "Too much data to read at once — this figure is incomplete",
+      "roNote": "Shop-wide setting — edited by an all-branch admin"
     },
     "ytd": {
       "title": "Opening year-to-date (before using the system)",
