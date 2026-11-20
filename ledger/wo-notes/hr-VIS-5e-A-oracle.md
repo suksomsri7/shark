@@ -119,4 +119,5 @@ No DB residue: the suites' own residue checks are green (vis-5e C0-Z1 included);
 ### Merge (union) notes
 - `qc-hr-vis-5e-lib.mts`: all lane-A changes are inside the lane-A block (after `vis5eJudge`) — keep the block whole. Lanes B and C carry one extra **shared block** (inserted before `export type Hk`, byte-identical on B and C; lane A does not have it — take it from either).
 - `qc-hr-vis-5e.mts`: lane A changed only its own registry line A-S9 + the A-N1 text.
-- `qc-hr-vis-5-lib.mts` · `qc-hr-vis-5b.mts` · `qc-hr-vis-5d.mts`: edited on lane A only in this round (2 hunks each: one new import line + the one check line). Lanes B/C did not touch these three files in this round → take lane A's version / hunks as they are.
+- `qc-hr-vis-5-lib.mts` · `qc-hr-vis-5b.mts`: edited on lane A only (one new import line + the one check line each; lanes B/C have no change in these files) → take lane A's version.
+- `qc-hr-vis-5d.mts`: lane A adds an import line after the vis-5-lib import (l.11) and changes the I4 line (l.567); lane C's earlier card-guard edit is on l.12 (the vis-5e-lib import) and l.163 — different, non-adjacent lines → a plain 3-way merge keeps both.
