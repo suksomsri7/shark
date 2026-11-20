@@ -214,7 +214,7 @@ export const SKILLS: Skill[] = [
     id: "account_close",
     label: "บัญชี: ตรวจสมุดและปิดงวด",
     summary:
-      "Audit the books and fix findings, month-close checklist and pack, close or reopen a period, change history, report e-mails, equity statement.",
+      "Audit the books and fix findings (for example approve a journal entry that is still waiting for approval), month-close checklist and pack, close or reopen a period, change history, report e-mails, equity statement.",
     tools: [
       "account_audit_run", "account_audit_findings", "account_audit_dismiss", "account_audit_reopen", "account_audit_propose_fix",
       "account_month_close_status", "account_month_close_prepare", "account_list_periods", "account_period_checklist", "account_close_period",

@@ -1440,6 +1440,8 @@ export type ListDocumentsInput = {
    * ต้องดูทุกชนิดในตารางเดียว) หรือ undefined = ไม่กรองชนิด · ผู้เรียกเดิมที่ส่งค่าเดี่ยวทำงานเหมือนเดิม
    */
   docType?: AccountDocType | AccountDocType[];
+  /** ACC T7.8 ▸ ให้ `q` ค้นคำอธิบายรายการในเอกสารด้วย (API/ผู้ช่วย — "ใบค่าเช่าเรือ") · หน้าจอไม่ส่ง = ค้นเลขที่/ชื่อผู้ติดต่อเท่าเดิม · ตัวนับแท็บไม่รวม */
+  searchLines?: boolean;
   status?: DocStatusFilter;
   /** ค้นหา: เลขที่เอกสาร หรือ ชื่อผู้ติดต่อ (ไม่สนตัวพิมพ์) */
   q?: string;
@@ -1600,6 +1602,7 @@ export async function listDocumentsPaged(
           OR: [
             { docNo: ciContains(q) },
             { contact: { is: { name: ciContains(q) } } },
+            ...(input.searchLines ? [{ lines: { some: { description: ciContains(q) } } }] : []),
           ],
         }
       : {}),

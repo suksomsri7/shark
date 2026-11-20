@@ -81,7 +81,7 @@ const listInput = z
     type: z.string().max(400).optional().describe("Document type, or several separated by commas, for example `INVOICE,RECEIPT`. Omit for every type."),
     tab: z.string().max(40).optional().describe("Status tab of that document type, for example `paid` or `overdue`. Only valid together with exactly one `type`."),
     status: z.string().max(200).optional().describe("Filter by status instead of a tab: one status, several separated by commas, or `OVERDUE` / `ALL`."),
-    q: z.string().max(200).optional().describe("Free text: document number or contact name."),
+    q: z.string().max(200).optional().describe("Free text: document number, contact name or a word from an item description (tab counters match number and name only)."),
     contactId: z.string().max(40).optional().describe("Only documents of this contact."),
     refType: z.string().max(60).optional().describe("Source model name of documents that flowed in from another system, for example `PosSale`."),
     refId: z.string().max(60).optional().describe("Id of the source record inside that system. Use together with `refType`."),
@@ -153,6 +153,7 @@ const documentsList = defineOp({
       pageSize: input.pageSize,
       sort: input.sort,
       ...filters,
+      searchLines: true, // ACC T7.8 ◂
     };
     const [res, tabCounts] = await Promise.all([
       listDocumentsPaged(tenantId, systemId, args),

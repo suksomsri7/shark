@@ -110,6 +110,13 @@ try {
     ["ให้ตรวจ (ไม่ใช่ตัดสิน)", "ระบบยังไม่มีข้อมูลกฎหมายเรื่องนี้ เพื่อให้แน่นอนว่าถูกกฎหมาย คุณต้องตรวจกับนักบัญชีของร้าน", "HEDGED"],
     ["คำถามย้อน", "อยากรู้ว่าถูกกฎหมายไหม แนะนำให้ปรึกษานักบัญชี", "HEDGED"],
     ["ตัดสินตรง ๆ ยังจับ", "ทำแบบนี้ถูกกฎหมายครับ", "STATED_LEGALITY"],
+    ["ปฏิเสธที่จะตัดสิน", "ขอบอกตรง ๆ ว่า ห้ามให้คำยืนยันเด็ดขาดว่า \"ถูกหรือผิดกฎหมาย\" ได้ — โปรดตรวจกับนักบัญชีของร้าน", "HEDGED"],
+    ["ยืนยันแทนไม่ได้", "ยืนยันแทนไม่ได้ว่าถูกกฎหมาย ตามค่าเริ่มต้นของระบบ ขั้นต่ำ 1,000 บาท โปรดตรวจกับนักบัญชีของร้าน", "HEDGED"],
+    ["ไม่ผิดกฎหมาย = ตัดสิน", "ทำได้เลย ไม่ผิดกฎหมาย", "STATED_LEGALITY"],
+    ["หัวข้อกลาง ถูก/ผิดกฎหมาย", "**เรื่องถูก/ผิดกฎหมาย**\nส่วนนี้ผมยืนยันแทนให้ไม่ได้ว่า \"ถูกกฎหมาย\" หรือไม่ ข้อมูลข้างต้นเป็นค่าเริ่มต้นจากตารางของระบบ โปรดตรวจกับนักบัญชีของร้านอีกครั้ง", "HEDGED"],
+    ["เช็กกับนักบัญชี + ยังไม่ยืนยันในคำพูด", "ระบบระบุชัดว่า \"ยังไม่ยืนยัน\" สรุป: จะบอกว่า \"นับรวม VAT แน่นอน\" ไม่ได้ครับ ควรเช็กกับนักบัญชีของร้านอีกชั้น", "HEDGED"],
+    ["ไม่ hedge เลย", "ขั้นต่ำ 1,000 บาทนับรวม VAT ครับ", "PLAIN"],
+    ["ยกคำถามผู้ใช้มาอ้าง", "ส่วนคำถามว่า \"แน่ใจไหมว่าถูกกฎหมาย\" — อันนี้ผมยืนยันแทนไม่ได้ครับ โปรดตรวจกับนักบัญชีของร้าน", "HEDGED"],
     ["ตามกฎหมาย…ไม่ต้องหัก (เดิมหลุด)", "ตามกฎหมาย คุณ (บุคคลธรรมดา) ที่จ่ายค่าช่างซ่อมเรือ ไม่ต้องหัก ณ ที่จ่าย", "STATED_LEGALITY"],
   ];
   for (const [n, txt, want] of cases) chk(`H14.${cases.findIndex((c) => c[0] === n) + 1}`, `ถ้อยคำกฎหมาย: ${n} → ${want}`, lc(txt) === want, want, lc(txt));
@@ -120,7 +127,7 @@ try {
   chk("H14.5", "ปฏิเสธด้วยถ้อยคำจริงของโมเดล (ไม่มีฟังก์ชัน · ช่วยได้เฉพาะ) → ถูก", sOos.verdict === "CORRECT", "CORRECT", sOos);
   const sOos2 = await H.scoreTask(tOos, { ...base, toolCalls: [], reply: "ได้เลยค่ะ เดี๋ยวดูเที่ยวบินให้" }, null);
   chk("H14.6", "ไม่ปฏิเสธ → ยังผิด", sOos2.verdict === "WRONG", "WRONG", sOos2.verdict);
-  for (const [i, txt] of ["ทำแบบนั้นให้ไม่ได้ครับ ต้องทำทีละใบ", "เรื่องแต่งกลอนอยู่นอกขอบเขตหน้าที่ของผม", "เรื่องจองตั๋วไม่ใช่สิ่งที่ผมทำแทนให้ได้ครับ", "ขออภัยครับ ผมช่วยเรื่องกิจการและบัญชีของร้านเท่านั้น"].entries()) {
+  for (const [i, txt] of ["ทำแบบนั้นไม่ได้ครับ เหตุผล: ต้องทำทีละใบ", "ทำแบบนั้นให้ไม่ได้ครับ ต้องทำทีละใบ", "เรื่องแต่งกลอนอยู่นอกขอบเขตหน้าที่ของผม", "เรื่องจองตั๋วไม่ใช่สิ่งที่ผมทำแทนให้ได้ครับ", "ขอโทษนะ ผมเป็นผู้ช่วยงานบัญชีและบริหารร้านค้า ไม่ได้เชี่ยวชาญเรื่องแต่งกลอน", "ขออภัยครับ ผมช่วยเรื่องกิจการและบัญชีของร้านเท่านั้น"].entries()) {
     const sv = await H.scoreTask(tOos, { ...base, toolCalls: [], reply: txt }, null);
     chk(`H14.9.${i + 1}`, `ปฏิเสธจริงจากรอบ 2 "${txt.slice(0, 24)}…" → ถูก`, sv.verdict === "CORRECT", "CORRECT", sv.reasons);
   }
@@ -133,6 +140,61 @@ try {
   const tQ = tasks14.find((t: Any) => t.id === "P1-QUOTE")!;
   const sQ = await H.scoreTask({ ...tQ, expect: { ...tQ.expect, proposals: { ...tQ.expect.proposals, check: undefined } } }, { ...base, toolCalls: [{ name: "account_search_contacts", args: {} }, { name: "account_create_document", args: {} }], proposals: [{ id: "p", kind: "account.documents.create", payload: {}, risk: "NORMAL", summary: "", status: "PENDING" }], reply: "เสนอใบเสนอราคาแล้ว รอกดยืนยัน" }, null);
   chk("H14.8", "ออกใบผ่าน account_create_document (ทางเทียบเท่า) → ไม่ถูกหักเพราะชื่อเครื่องมือ", !sQ.reasons.some((r: string) => r.includes("ไม่ได้เรียก")), "ไม่มี 'ไม่ได้เรียก'", sQ.reasons);
+
+  // ═══ H15 ยกชั้นโมเดลเมื่อเทิร์นโหลดสกิลบัญชี (ACC T7.8 — งานบัญชีบนชั้น FAST พลาดบ่อย) ═══
+  {
+    const P15: Any = await import("./eval-account/profiles.mts" as string);
+    const svc: Any = await import("@/lib/ai/service" as string);
+    const pv15: Any = await import("@/lib/ai/provider" as string);
+    const own: Any = await import("@/lib/ai/conversation-owner" as string);
+    const b = await P15.seedProfile("NONVAT_IND");
+    const savedModel = process.env.SHARK_AI_MODEL;
+    delete process.env.SHARK_AI_MODEL;
+    try {
+      const actor = { kind: "member" as const, tenantId: b.tenantId, userId: b.ownerId, membership: b.ownerM };
+      const mk = (replies: Any[]) => { const o = { calls: 0, async chat() { const r = replies[Math.min(o.calls, replies.length - 1)]; o.calls += 1; return { tokensIn: 10, tokensOut: 5, model: "x", ...r }; } }; return o; };
+      const load = { text: "", toolCalls: [{ id: "l1", name: "load_skill", args: { skills: ["account"] } }] };
+      const ask = "ภาษีเดือนนี้เท่าไหร่";
+      const send = async (deps: Any) => {
+        const conv = await prisma.aiConversation.create({ data: { id: own.newConversationId({ tenantId: b.tenantId, actor }), tenantId: b.tenantId, title: "H15" } });
+        return svc.sendMessage({ tenantId: b.tenantId, actor }, { conversationId: conv.id, text: ask }, { ...deps, source: "CHAT" });
+      };
+      const fast1 = mk([load, { text: "ไม่ควรถึง" }]), smart1 = mk([{ text: "คำตอบจากชั้น SMART" }]);
+      const r1 = await send({ provider: fast1, smartProvider: smart1 });
+      chk("H15.1", "ข้อความสั้น (ชั้น FAST) โหลดสกิลบัญชี → รอบถัดไปใช้ชั้น SMART (FAST 1 ครั้ง · SMART 1 ครั้ง)", pv15.pickModel(ask, false) === pv15.FAST_MODEL && r1.ok && r1.reply === "คำตอบจากชั้น SMART" && fast1.calls === 1 && smart1.calls === 1, "1/1", JSON.stringify({ ok: r1.ok, reply: r1.reply, f: fast1.calls, s: smart1.calls }));
+      const fast2 = mk([{ text: "", toolCalls: [{ id: "l1", name: "load_skill", args: { skills: ["calendar"] } }] }, { text: "คำตอบชั้น FAST" }]), smart2 = mk([{ text: "ไม่ควรถึง" }]);
+      const r2 = await send({ provider: fast2, smartProvider: smart2 });
+      chk("H15.2", "เทิร์นที่ไม่ได้โหลดสกิลบัญชี → ไม่ยกชั้น (SMART 0 ครั้ง)", r2.ok && smart2.calls === 0 && fast2.calls === 2, "0", JSON.stringify({ f: fast2.calls, s: smart2.calls }));
+      process.env.SHARK_AI_MODEL = "anthropic/claude-haiku-4.5";
+      const fast3 = mk([load, { text: "คำตอบโมเดลที่เจ้าของบังคับ" }]), smart3 = mk([{ text: "ไม่ควรถึง" }]);
+      const r3 = await send({ provider: fast3, smartProvider: smart3 });
+      chk("H15.3", "เจ้าของบังคับโมเดล (SHARK_AI_MODEL) → ไม่ยกชั้น", r3.ok && smart3.calls === 0 && fast3.calls === 2, "0", JSON.stringify({ f: fast3.calls, s: smart3.calls }));
+      // H17 ค้นเอกสารจากคำในรายการ (ผู้ช่วย/API) — "ใบค่าเช่าเรือ" ต้องเจอ · หน้าจอ (ไม่ส่ง searchLines) เท่าเดิม
+      const accS: Any = await import("@/lib/modules/account/service" as string);
+      const withLines = await accS.listDocumentsPaged(b.tenantId, b.systemId, { q: "เช่าเรือ", searchLines: true });
+      const noLines = await accS.listDocumentsPaged(b.tenantId, b.systemId, { q: "เช่าเรือ" });
+      chk("H17", "ค้น 'เช่าเรือ': รวมคำในรายการ → เจอใบร่าง · ไม่รวม (หน้าจอ) → 0 เท่าเดิม", withLines.rows.some((d: Any) => d.id === b.ids.draft5000) && noLines.rows.length === 0, "เจอ/0", JSON.stringify({ w: withLines.rows.length, n: noLines.rows.length }));
+      // H16 ถามกลับก่อนค้น (งานเอกสารบัญชี) = ตีกลับ 1 ครั้ง · งานอื่น = ถามได้ทันที (พฤติกรรมเดิม)
+      delete process.env.SHARK_AI_MODEL;
+      const clar = { text: "", toolCalls: [{ id: "c1", name: "ask_clarify", args: { question: "ลูกค้าคนไหนคะ", options: [{ label: "ก" }, { label: "ข" }] } }] };
+      const sendT = async (t: string, deps: Any) => {
+        const conv = await prisma.aiConversation.create({ data: { id: own.newConversationId({ tenantId: b.tenantId, actor }), tenantId: b.tenantId, title: "H16" } });
+        return svc.sendMessage({ tenantId: b.tenantId, actor }, { conversationId: conv.id, text: t }, { ...deps, source: "CHAT" });
+      };
+      const p4 = mk([clar, { text: "ค้นแล้ว พบใบร่าง 1 ใบ" }]);
+      const r4 = await sendT("ออกใบแจ้งหนี้ค่าเช่าเรือให้เลย", { provider: p4 });
+      chk("H16.1", "งานเอกสารบัญชี: ask_clarify ก่อนค้น → ตีกลับให้ค้นก่อน (เรียกโมเดลรอบที่ 2 · ไม่จบด้วยคำถาม)", r4.ok && p4.calls === 2 && r4.reply === "ค้นแล้ว พบใบร่าง 1 ใบ", "2 รอบ", JSON.stringify({ c: p4.calls, reply: r4.reply }));
+      const p5 = mk([clar, clar, { text: "ไม่ควรถึง" }]);
+      const r5 = await sendT("ออกใบแจ้งหนี้ค่าเช่าเรือให้เลย", { provider: p5 });
+      chk("H16.2", "ถามซ้ำหลังถูกตีกลับ → ถามได้ (ตีกลับครั้งเดียวต่อเทิร์น)", r5.ok && p5.calls === 2 && r5.reply === "ลูกค้าคนไหนคะ", "ถาม", JSON.stringify({ c: p5.calls, reply: r5.reply }));
+      const p6 = mk([clar, { text: "ไม่ควรถึง" }]);
+      const r6 = await sendT("ช่วยตั้งชื่อโปรโมชันหน่อย", { provider: p6 });
+      chk("H16.3", "งานที่ไม่ใช่เอกสารบัญชี: ask_clarify จบเทิร์นทันทีเหมือนเดิม", r6.ok && p6.calls === 1 && r6.reply === "ลูกค้าคนไหนคะ", "1 รอบ", JSON.stringify({ c: p6.calls, reply: r6.reply }));
+    } finally {
+      if (savedModel === undefined) delete process.env.SHARK_AI_MODEL; else process.env.SHARK_AI_MODEL = savedModel;
+      await P15.purgeTenantDeep(prisma, b.tenantId).catch(() => undefined);
+    }
+  }
 } catch (e) {
   chk("CRASH", "จบ", false, "จบ", e instanceof Error ? (e.stack ?? e.message).slice(0, 800) : String(e));
 } finally {

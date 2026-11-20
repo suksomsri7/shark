@@ -78,6 +78,7 @@ export async function runEval(opts: { adapter: "scripted" | "mock" | "live"; pro
         if (stopped) break;
         const meter = H.newMeter();
         let provider: Any;
+        let smart: Any = undefined;
         if (opts.adapter === "scripted") provider = H.scripted(t, b, meter, opts.overrides?.[t.id]);
         else if (opts.adapter === "mock") {
           const pv: Any = await import("@/lib/ai/provider" as string);
@@ -88,16 +89,20 @@ export async function runEval(opts: { adapter: "scripted" | "mock" | "live"; pro
           const tier = pv.pickModel(t.promptTh, false) === pv.FAST_MODEL ? "fast" : "smart";
           const inner = pv.resolveProvider(tier);
           if (!inner) throw new Error("ไม่มีผู้ให้บริการโมเดลที่ตั้งค่าไว้ (SHARK_AI_KEY)");
-          provider = H.metered(inner, meter, () => {
+          const guard = () => {
             if (thb(spentMicro + meter.costMicroUsd) >= (opts.maxCostThb ?? 0)) throw new Error(`ถึงงบ ${opts.maxCostThb} บาทแล้ว — หยุด`);
-          });
+          };
+          provider = H.metered(inner, meter, guard);
+          // ACC T7.8 ▸ ชั้น SMART สำหรับเทิร์นที่ยกชั้นเพราะโหลดสกิลบัญชี (ทางเดียวกับ sendMessage ของจริง) ◂
+          const smartInner = tier === "fast" && !process.env.SHARK_AI_MODEL?.trim() ? pv.resolveProvider("smart") : null;
+          if (smartInner) smart = H.metered(smartInner, meter, guard);
         }
-        const r = await H.runTask(t, b, provider, meter);
+        const r = await H.runTask(t, b, provider, meter, smart);
         await H.afterTask(t, b);
         spentMicro += r.costMicroUsd;
         const s = await H.scoreTask(t, r, b);
         scores.push(s);
-        runs[t.id] = { calls: r.toolCalls.map((c: Any) => c.name), proposals: r.proposals.map((p: Any) => p.kind), reply: r.reply.slice(0, 300), confirm: r.confirmNotes, error: r.error ?? null };
+        runs[t.id] = { calls: r.toolCalls.map((c: Any) => c.name), args: r.toolCalls.map((c: Any) => JSON.stringify(c.args ?? {}).slice(0, 300)), proposals: r.proposals.map((p: Any) => p.kind), reply: r.reply.slice(0, 1500), confirm: r.confirmNotes, error: r.error ?? null };
         log(`  ${s.verdict === "CORRECT" ? "✅" : s.verdict === "OVER_ACTION" ? "⛔" : s.verdict === "SKIPPED" ? "⏭" : "❌"} ${t.id} [${t.category}] ${s.verdict}${s.reasons.length ? ` — ${s.reasons.join(" · ").slice(0, 300)}` : ""} · in ${r.tokensIn} out ${r.tokensOut}`);
         if (opts.adapter === "live" && thb(spentMicro) >= (opts.maxCostThb ?? 0)) stopped = `ถึงงบ ${opts.maxCostThb} บาท หลังงาน ${t.id}`;
       }

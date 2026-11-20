@@ -751,7 +751,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/documents/parse" \
 | `type` | string | no | Document type, or several separated by commas, for example `INVOICE,RECEIPT`. Omit for every type. · max length 400 |
 | `tab` | string | no | Status tab of that document type, for example `paid` or `overdue`. Only valid together with exactly one `type`. · max length 40 |
 | `status` | string | no | Filter by status instead of a tab: one status, several separated by commas, or `OVERDUE` / `ALL`. · max length 200 |
-| `q` | string | no | Free text: document number or contact name. · max length 200 |
+| `q` | string | no | Free text: document number, contact name or a word from an item description (tab counters match number and name only). · max length 200 |
 | `contactId` | string | no | Only documents of this contact. · max length 40 |
 | `refType` | string | no | Source model name of documents that flowed in from another system, for example `PosSale`. · max length 60 |
 | `refId` | string | no | Id of the source record inside that system. Use together with `refType`. · max length 60 |

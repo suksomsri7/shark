@@ -146,7 +146,7 @@ const auditFindings = defineOp({
   summary:
     "Findings of the audit engine, most severe first: check id, finding key, severity, Thai title and detail, the document/entry/payment it points at, the amount, the law (Thai) and the suggested fix as an assistant tool call (never applied automatically). Paged, 50 per page.",
   label: "ข้อค้นพบจากการตรวจสมุด",
-  tool: { name: "account_audit_findings", skill: "account_close", hint: "Use after account_audit_run to list findings. To fix one, call account_audit_propose_fix with its check and key; the person confirms." },
+  tool: { name: "account_audit_findings", skill: "account_close", hint: "Lists findings of the last audit run. An empty list may only mean no audit ran yet: call account_audit_run first, then read again. To fix one (also when the person says fix it, e.g. a journal entry still waiting for approval), call account_audit_propose_fix with its check and key; the person confirms." },
   input: z.object({ ...auditFilter, includeDismissed: z.coerce.boolean().optional().describe("Also list findings a person closed (with their reason)."), page: z.coerce.number().int().min(1).optional() }).strict(),
   test: "T7B-R6",
   async handler({ actor, input }) {
@@ -232,7 +232,7 @@ const monthCloseGet = defineOp({
   summary:
     "Month-close checklist of one period, in order: bank reconciliation per account, high-severity audit findings, depreciation, deferred revenue recognition, recurring documents, unposted POS bills, adjusting entries (suspense, flagged, unapproved manual journals), PP30 draft numbers, PND/50 bis certificates, period lock. Each step has state (DONE, NEEDS_ACTION, BLOCKED, NOT_APPLICABLE) with the Thai reason, the numbers and the assistant tool calls that would do it. Nothing is filed with any authority; the PP30/PND numbers are a draft for the shop's accountant.",
   label: "สถานะปิดเดือน",
-  tool: { name: "account_month_close_status", skill: "account_close", hint: "Use when asked what is left to close a month. Say that tax figures are a draft for the accountant and that the system files nothing." },
+  tool: { name: "account_month_close_status", skill: "account_close", hint: "Use only when asked what is left to close a month. When asked to prepare or do the month close, call account_month_close_prepare instead (it makes the proposal cards). Do not ask first. Say that tax figures are a draft for the accountant and that the system files nothing." },
   input: z.object({}).strict(),
   test: "T7B-R10",
   async handler({ actor, params }) {
