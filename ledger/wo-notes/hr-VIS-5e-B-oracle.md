@@ -116,3 +116,52 @@ Scratch `git worktree` of HEAD under /tmp (oracle files copied in, node_modules 
 - h0.1 **S4.2 is red on the lane tree before and after these edits** (`schema=false`: `prisma/schema/payroll.prisma` sha differs from h0.1's pinned SCHEMA_SHA since PRIV-3 r2 2fea7f599 changed the schema). Pre-existing, unrelated (no prisma file touched), for the controller.
 
 **Suites on the final head (lane tree, forced):** vis-5e 37/49 (the same 12 lane-B reds; B-L1 now 137 because the five former exceptions count; C0 + X 31/31; C0-Z1 green) · h0.1 66/67 (S4.2 pre-existing) · h0.2 58/58 · hf-hr-privacy 194/194 · priv-2 47/47 · vis-5a 42/42 · vis-5b 34/34 · vis-5c 43/43 · vis-5d 28/28 · h4.3 45/45 · leave-3 53/53 · preprod-1 57/57 · fitness 54/54 + fitness-hr 9/9 (env and no env) · typecheck exit 0, 0 errors.
+
+
+## ORACLE-EDIT round 20 Nov (takeover)
+Oracle writer of the takeover round · head before 2a1416b93 · no `src/` file touched. Marker of every hunk: `HR VIS-5e · B ◂` / `HR VIS-5e ◂ shared (takeover)` (own oracle files) or `ORACLE-EDIT (HR VIS-5e · takeover round 20 Nov) … ◂` (older suites).
+Files: `qc-hr-vis-5e.mts` · `qc-hr-vis-5e-lib.mts` · `qc-hr-h0.1.mts` · `qc-hr-priv-2.mts` · `qc-hr-vis-5a.mts` · `qc-hr-preprod-1.mts` · `qc-hr-h3.6.mts` · `qc-hr-h3.9.mts` · `qc-hr-h1.1.mts` · `qc-hr-preprod-1b.mts`.
+
+| # | request | verdict | what changed | negative control |
+|---|---|---|---|---|
+| 1 | B-L3 accept JSX white space (attLine · stockSrc · strandedLine) | **ACCEPTED** — verified on the BASE JSX (payroll-ui.tsx): React drops a text made only of white space with a line break and `{" "}` IS a space, so the three th values equal what the base rendered, character for character | `v5eBLiterals` gives every JSX run a second form `rt` = the run as React renders it (`v5eBJsxText`: line-break-only text dropped · lines trimmed · `{" "}`/string expression = its text). B-L3: a removed literal is "lost" only when neither its old form nor `rt` is a th value under `hr.*`. B-L1 (literal scan) unchanged | B-N1 `jsxWs`: three synthetic runs shaped like the three cases → `rt` = the th value; a th value with one extra space (`{c} {d}`) or a missing separator ≠ `rt` (refused) |
+| 2 | h0.1 S7.7 accept the key shape of triggerLabel | **ACCEPTED** — same shape as the ruled R-B2 edit of S7.1 | `/triggerLabel="อนุมัติ"/` → `v5eBAttrOk(apD, "triggerLabel", "อนุมัติ")` (literal attribute OR `triggerLabel={x("leaf")}` of a lane-B key whose th value is exactly «อนุมัติ», en non-empty without Thai) | B-N1 `attr`: literal ok · key call when no lane-B th value equals the literal → refused · bare variable → refused (the helper's live off-by-one control is in "R-B2 controls" above) |
+| 3 | priv-2 + vis-5a: wrap rendered nodes in `NextIntlClientProvider` | **ACCEPTED** — reproduced: C1–C3/D6 (priv-2) and W1 W2 K1 R0 R2 Y1 B1 (vis-5a) were `THROW Error:` from the C0 fields. **Also needed (found by running): qc-hr-h1.1 S10.6 and qc-hr-preprod-1b V5.5 / V7.2** (they render PayrollSection with their own renderToStaticMarkup) | shared helper `vis5eIntlWrap(node, locale)` (lib, shared block): real `NextIntlClientProvider` + the real message file of the locale; a missing key prints `‹MISSING:ns.key›`. The four suites wrap the node inside their `renderHtml`/`html` (2 lines each; vis-5a passes `LOC.cur`, the others "th"). Nothing else about the renders changed | vis-5e **X-N10**: a next-intl client probe THROWS without the wrap and renders inside it (th · en) with the missing key visible |
+| 4 | vis-5a S1 · preprod-1 PP1-ST2 · h3.6 S1.6 · h3.9 S1.5 accept vis5eOk for lane-B files (+ `qc-hf-hr-privacy.mts` of R-B2) | **ACCEPTED, narrow** — verified: the red lists were exactly bank-files/ui + filings/ui (vis-5a) · attendance-pay-ui + reports-ui (preprod-1) · payroll-ui + bank-files/ui + qc-hf-hr-privacy (h3.6, h3.9) | shared helper `vis5eFrozen("<suite> <check>", f, BASE)`: the file must be NAMED for that check in `VIS5E_FROZEN_SRC` (lib, shared block) AND pass `vis5eOk` (own lane's marker on every hunk / ORACLE-EDIT marker). One call added to each check's filter. preprod-1, preprod-1b, h3.6, h3.9, h2.2, h1.1 joined `VIS5E_ORACLE_EDITS` (shared block); X-N8's "not listed" sample moved from h3.6 to h1.2 | X-N10: unlisted file / judge refuses / unknown check → false · every listed file is a lane file or a listed oracle edit. On the real lane diff: `payroll-ui.tsx` (marked but not named for PP1-ST2) → false · `labor-ui.tsx`, `payroll.ts`, `qc-hr-lib.mts` → false · named + marked → true |
+| 5 | h0.1 S4.2 red on the base (stale pin of payroll.prisma) | **RE-PINNED with proof** | `SCHEMA_SHA` 2c5cb6c9… → **42f5f26a59dcde568cd626c2cc679c6329adeab3688d901dceda4a264fd12260**. Proof: sha256 of `prisma/schema/payroll.prisma` at `2fea7f599^` = 2c5cb6c9… (the old pin) · 2fea7f599 (PRIV-3 r2) is the last commit touching the file · `git diff 2fea7f599^ HEAD -- prisma/schema/payroll.prisma` = ONE hunk in model HrSalaryProfile: `@@unique([systemId, employeeId])` → `@@unique([tenantId, systemId, employeeId])` + one comment line (R10) | the old pin is the control (S4.2 red before, with `schema=false` only) |
+| 6 | NEW owner ruling **O17** (payroll report shows SSO as a negative amount; display only) | **new check B-O17 — RED now, for the right reason** | render of `HrReportsSection` (vis-5-lib `renderTree`, synthetic DTO, no DB) for `payroll-month` and `payroll-year`: SSO (employee) cell of a row and of the totals row must read «-฿750.00» (ASCII or U+2212 minus) · a `0.00` value stays «฿0.00» · a hidden (blank) money cell stays blank · gross / net / SSO (employer) unchanged · control: `tax-month` keeps «฿750.00» · control: `reportTable` + `reportBytes(CSV)` of the same DTO still carry `750.00` and no `-750.00` (reports.ts / reports-rules.ts also frozen by B-S1) | B-N1 `sso`: reference-good cells pass; today's positive cell · minus on zero · minus on a hidden cell · employer flipped · tax report flipped · totals left positive → each refused |
+| 7 | (found) vis-5a **Y1** fixture control vs brief item B9 | **ORACLE-EDIT made** — once the renders work, Y1 was red for payU1 only: its control looked for the full `rv_YTD_OPENING` text, but brief B9 makes a viewer WITHOUT the ytd view read the short `rs_YTD_OPENING` + "ask the owner" (builder did exactly that, `payroll-run-ui.tsx` rvText) | the fixture control accepts the short line only for the viewer without the ytd view (`want = false`); the assertion (no link to `?view=ytd` for that viewer; owner / all-branch link → ytd card) is unchanged | in-check predicate control: short line alone refused for a viewer with the ytd view · unrelated text refused · full text accepted |
+
+**B-O17 for the builder (lane B, `reports-ui.tsx` only — reports.ts / reports-rules.ts / the export route stay frozen):** in the screen formatter negate the `ssoEmployee` cell of `payroll-month` and `payroll-year` (rows and totals) when the value is a non-zero amount; leave "" and "0.00" as they are; do not touch `ssoEmployer`, other reports, the DTO or the CSV/XLSX. Scope readings made by the oracle writer (controller may overrule by ORACLE-EDIT): (a) "payroll report" = payroll-month + payroll-year — `tax-month`/`tax-year` keep the positive amount (control); (b) **`deduct` and `wht` cells are NOT judged** — the pay-run page shows them negative too, the ruling names only SSO; after the fix the report will read Deductions «฿500.00» · SSO «-฿750.00» · WHT «฿100.00». If the owner wants all three negative, say so and the judge gets two more lines.
+
+### Suites (forced, lane wrapper)
+| suite | before (2a1416b93) | after |
+|---|---|---|
+| qc-hr-vis-5e | 48/49 (B-L3) | **50/51** — only **B-O17** (new, red by design) · B-L3 ✅ · X-N10 ✅ · unforced the same 50/51 |
+| qc-hr-h0.1 | 65/67 (S4.2 · S7.7) | **67/67** |
+| qc-hr-priv-2 | 43/47 (C1 C2 C3 D6) | **47/47** |
+| qc-hr-vis-5a | 34/42 (S1 W1 W2 K1 R0 R2 Y1 B1) | **42/42** |
+| qc-hr-preprod-1 | 56/57 (PP1-ST2) | **57/57** |
+| qc-hr-h3.6 | 61/62 (S1.6) | **62/62** |
+| qc-hr-h3.9 | 59/60 (S1.5) | **60/60** |
+| qc-hr-h1.1 | 80/81 (S10.6 THROW) | **81/81** |
+| qc-hr-preprod-1b | 23/25 (V5.5 THROW · V7.2) | **25/25** |
+| vis-5b · vis-5c · vis-5d · h0.2 · hf-hr-privacy · h4.3 · leave-3 | — | 34/34 · 43/43 · 28/28 · 58/58 · 194/194 · 45/45 · 53/53 |
+| qc-hr-priv-3 | 27/28 (S4) | 27/28 (S4 — normal on a lane) |
+| fitness · fitness-hr (env + no env) | — | 54/54 · 9/9 both modes |
+No DB residue (suite residue checks green · C0-Z1 green); no server / walk seed started. Not run by me: typecheck (not allowed in this step — the edited `.mts` files were only executed by tsx), picker suites other than the ones above, h0.5, qc-nav-functions.
+
+### Reds left on lane B and who owns them
+| red | owner |
+|---|---|
+| vis-5e **B-O17** | **builder** (first thing) |
+| priv-3 **S4** | later re-gold / merge round (controller) |
+| h0.5 S6.x (backfill child goes through `qc4.sh`, fixtures are in the lane DB) · qc-nav-functions S5 (HOTEL/BOOKING) — not re-run here, reported by the builder | known debt |
+
+### Merge (union) notes — lanes B and C
+- **Shared block in `qc-hr-vis-5e-lib.mts`** (between `const isMsg …` and `export type Hk`, starts `HR VIS-5e ▸ shared helpers of the ORACLE-EDIT round 20 Nov (takeover)`): byte-identical on lanes B and C → keep one copy; lane A does not carry it (take it from B or C).
+- **`qc-hr-vis-5e.mts`**: registry line `X-N10`, its one evaluation line before `const tb = pinnedBase(…` and the changed `X-N8` sample line are identical on B and C. Lane B additionally has the `B-O17` registry line.
+- **`qc-hr-preprod-1.mts`**: identical on B and C (one import line + the ST2 filter line).
+- Only on lane B: `qc-hr-h0.1.mts` · `qc-hr-priv-2.mts` · `qc-hr-vis-5a.mts` · `qc-hr-h3.6.mts` · `qc-hr-h3.9.mts` · `qc-hr-h1.1.mts` · `qc-hr-preprod-1b.mts` → take lane B's version. Only on lane C: `qc-hr-h2.2.mts`. Only on lane A: `qc-hr-vis-5-lib.mts` · `qc-hr-vis-5b.mts` · `qc-hr-vis-5d.mts` (lane C's earlier vis-5d card-guard edit is on different lines).
+- A new lane file that a frozen check must accept later = one more name in `VIS5E_FROZEN_SRC` (shared block) — change it identically wherever the block lives.
+- Size: `qc-hr-vis-5e-lib.mts` is 58.8 KB on lane B alone; the union of the three lane blocks will pass the 60 KB guide of COMMON §G (controller: split the lane blocks into per-lane lib files at merge if the limit is enforced).

@@ -1386,7 +1386,8 @@ async function runDb(): Promise<void> {
 }
 
 // ═════════════════════════ S10 — R12 review round 1 (C-1 · M-1 · M-2 · m-2) ═════════════════════════
-async function renderHtml(node: Any): Promise<string> {
+async function renderHtml(node0: Any): Promise<string> { // ORACLE-EDIT (HR VIS-5e · takeover round 20 Nov) ▸ node0 → node wrapped in the next-intl client provider (next line) ◂
+  const node = ((await import("./qc-hr-vis-5e-lib.mjs" as string)) as Any).vis5eIntlWrap(node0, "th"); // ORACLE-EDIT (HR VIS-5e · takeover round 20 Nov) ▸ the C0 date fields (client · useLocale/useTranslations) throw outside a provider — real provider + real th messages (this suite renders th); the rendered part itself is untouched (control: vis-5e X-N10) ◂
   const server = (await import("react-dom/server" as string)) as Any;
   try {
     return String(server.renderToStaticMarkup(node));

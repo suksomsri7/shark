@@ -10,6 +10,7 @@ import { changedFiles, fileAt, bodyOf } from "./qc-hr-priv-2-lib.mjs";
 import { vis5eOk } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov: VIS5E_ALLOW (brief §7.8) ◂
 import { v5eBNoteNear } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · B oracle) 20 Nov C5 ◂
 import { VIEWS, MSG, LOC, installIntlShim, idsIn, idMatch, elById, textOfHtml, THAI, AMOUNT, labelOf, satArith, minus, vis5aUnmarked, oracleEditOk, payrollParams, ROUTES, ROUTE_SRC, spOf, appPages, serverActionCaptures, swcBoundArgs } from "./qc-hr-vis-5a-lib.mjs";
+import { vis5eFrozen as v5eFrozen } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · takeover round 20 Nov) ▸ shared helper for "unchanged since base" checks ◂
 
 const SUITE = "qc-hr-vis-5a", ARGV = process.argv.slice(2), FORCE = process.env.QC_FORCE === "1" || ARGV.includes("--force-run"), PFX = "qc-hr-vis5a-";
 const TICKET_BASE = "09713f4305eb3b8c1a5f8545f909efec0e30b96e";
@@ -122,7 +123,7 @@ const isNew = (f: string) => fileAt(BASE, f) === null;
 // ═════════════ statics ═════════════
 const CH = changedFiles(BASE).filter((f) => !/^(ledger|scratchpad)\//.test(f));
 {
- const r = { sha: sha(rd(PAYROLL_RULES_FILE)) === PAYROLL_RULES_SHA, runRules: !!rd(F.rr) && rd(F.rr) === fileAt(BASE, F.rr), untouched: ((u: string) => u === "unchanged" || (u.startsWith("changed: ") && u.slice(9).split(",").every(v5dOk)))(changedVsBase(BASE, UNTOUCHED)) }; // ORACLE-EDIT (HR VIS-5d · controller) S1: bank-files/ui.tsx · filings/ui.tsx (VIS-5d card files) ◂
+ const r = { sha: sha(rd(PAYROLL_RULES_FILE)) === PAYROLL_RULES_SHA, runRules: !!rd(F.rr) && rd(F.rr) === fileAt(BASE, F.rr), untouched: ((u: string) => u === "unchanged" || (u.startsWith("changed: ") && u.slice(9).split(",").every((f) => v5dOk(f) || v5eFrozen("vis-5a S1", f, BASE))))(changedVsBase(BASE, UNTOUCHED)) }; // ORACLE-EDIT (HR VIS-5e · takeover round 20 Nov) S1 ▸ + a VIS-5e lane file NAMED for this check (VIS5E_FROZEN_SRC: bank-files/ui.tsx · filings/ui.tsx) whose every hunk carries its lane's "HR VIS-5e … ◂" (vis5eOk) — unmarked / other files still fail ◂ // ORACLE-EDIT (HR VIS-5d · controller) S1: bank-files/ui.tsx · filings/ui.tsx (VIS-5d card files) ◂
  chk("S1", all(r), "", `${fails(r)} ${changedVsBase(BASE, UNTOUCHED).slice(0, 120)}`);
  // ORACLE-EDIT (HR VIS-5c · controller r2) S2: lane wip/hr-vis-5bc (VIS-5c on top of VIS-5a) — VIS-5c's own files accepted only when EVERY hunk adds a line with "HR VIS-5c"
  //   (new files: absent in base + "HR VIS-5c" in lines 1-3) · the list is explicit (VIS-5c product files · module-tabs · the oracles/tools edited for VIS-5c) · never a whole file ◂
@@ -261,7 +262,8 @@ async function inScope<T>(cookie: string, pathname: string, fn: () => Promise<T>
  const unit = { type: "request", phase: "render", implicitTags: [], cookies: jar, mutableCookies: jar, userspaceMutableCookies: jar, headers: req.headers, draftMode: undefined, rootParams: {}, url: { pathname, search: "" } };
  return nw.workAsyncStorage.run(ws, () => nu.workUnitAsyncStorage.run(unit, fn));
 }
-async function renderHtml(node: Any): Promise<string> {
+async function renderHtml(node0: Any): Promise<string> { // ORACLE-EDIT (HR VIS-5e · takeover round 20 Nov) ▸ node0 → node wrapped in the next-intl client provider (next line) ◂
+ const node = ((await import("./qc-hr-vis-5e-lib.mjs" as string)) as Any).vis5eIntlWrap(node0, LOC.cur); // ORACLE-EDIT (HR VIS-5e · takeover round 20 Nov) ▸ the C0 date fields (client · useLocale/useTranslations) throw outside a provider — real provider + real messages of the locale this suite renders; the rendered part itself is untouched (control: vis-5e X-N10) ◂
  try { return String(((await import("react-dom/server" as string)) as Any).renderToStaticMarkup(node)); } catch {
   const { prelude } = await ((await import("react-dom/static" as string)) as Any).prerenderToNodeStream(node);
   let h = "";
@@ -476,7 +478,9 @@ try {
   for (const [n, w, want] of [["owner", W.owner, true], ["payAll", W.payAll, true], ["payU1", W.payU1, false]] as const) {
    const h = await page(w, `view=run&period=${PER.YTD}`), sec = run2(h), ids = idList(h);
    if (!ok(h) || !sec) { y1.push(`${n}: no run screen ${h.slice(0, 50)}`); continue; }
-   if (!rvTxt || !textOfHtml(sec).includes(rvTxt)) { y1.push(`${n}: control — no YTD_OPENING review text (fixture)`); continue; }
+   const rsTxt = String(MSG.th.hr.run2.rs_YTD_OPENING ?? ""), secTxt = textOfHtml(sec); // ORACLE-EDIT (HR VIS-5e · takeover round 20 Nov) Y1 ▸ brief B9 (lane B): a viewer WITHOUT the ytd view now reads the short line rs_YTD_OPENING («ยังไม่กรอกยอดยกมา») + "ask the owner" instead of rv_YTD_OPENING (which tells them to press a button they do not have) ◂
+   const y1Ctl = (txt: string, w: boolean) => !!rvTxt && (txt.includes(rvTxt) || (!w && !!rsTxt && txt.includes(rsTxt))); if (y1Ctl(`${rsTxt} — x`, true) || !y1Ctl(`${rsTxt} — x`, false) || y1Ctl("ข้อความอื่น", false) || !y1Ctl(`${rvTxt} (x)`, true)) y1.push(`${n}: Y1 fixture-control predicate broken`); // ORACLE-EDIT (HR VIS-5e · takeover round 20 Nov) Y1 ▸ negative control of the loosened predicate: short line alone is refused for a viewer WITH the ytd view · unrelated text refused for everyone ◂
+   if (!y1Ctl(secTxt, want)) { y1.push(`${n}: control — no YTD_OPENING review text (fixture)`); continue; } // ORACLE-EDIT (HR VIS-5e · takeover round 20 Nov) Y1 ▸ the fixture control accepts the short line ONLY for the viewer without the ytd view (want = false); owner / all-branch payroll still need the full rv text · the assertion itself (no link to ?view=ytd for that viewer) is unchanged ◂
    const link = elById(h, "hr-run2-ytd-link"), ytdHref = [...sec.matchAll(/href="([^"]*[?&](?:amp;)?view=ytd[^"]*)"/g)].map((m) => m[1]!.replace(/&amp;/g, "&"));
    if (!want) { if (ids.includes("hr-run2-ytd-link") || ytdHref.length) y1.push(`${n}: link to ?view=ytd offered (${ytdHref[0] ?? "hr-run2-ytd-link"}) — viewer has no ytd view`); continue; }
    const href = (/href="([^"]+)"/.exec(link)?.[1] ?? "").replace(/&amp;/g, "&");

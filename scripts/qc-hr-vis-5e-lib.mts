@@ -51,6 +51,52 @@ export const laneOf = (f: string): Lane | null => LANES.find((l) => VIS5E_ALLOW[
 const LANE_TAG = /HR VIS-5e(?:\s*·\s*|\s+)(?:lane\s+)?(C0|A|B|C|D|T)\b/;
 const isMsg = (f: string) => f === TH || f === EN;
 
+// ═════════════ HR VIS-5e ▸ shared helpers of the ORACLE-EDIT round 20 Nov (takeover) — this block is byte-identical on every lane that carries it (merge = keep one copy) ◂ ═════════════
+import { createRequire as createRequire5e } from "node:module"; // HR VIS-5e ◂ shared (takeover)
+import { join as join5e } from "node:path"; // HR VIS-5e ◂ shared (takeover)
+/** HR VIS-5e ◂ shared (takeover) · the C0 date/time fields are client components that read useLocale()/useTranslations() ⇒ an older suite that renders a server part with its own renderToStaticMarkup (no next-intl provider) throws as soon as a lane swaps a native input for a C0 field.
+ *  Such a suite wraps the node it renders with this: the real NextIntlClientProvider · the real message file of `locale` (the file src/i18n/request.ts serves) · a missing key prints ‹MISSING:ns.key› (never silently empty). Nothing else about the render changes. */
+export function vis5eIntlWrap(node: unknown, locale: string = "th"): unknown {
+ const rq = createRequire5e(join5e(ROOT, "src", "qc-vis5e-anchor.cjs")), lc = locale === "en" ? "en" : "th"; // same CJS instances as the app modules
+ let messages: unknown = {};
+ try { messages = JSON.parse(rd(`src/messages/${lc}/common.json`) || "{}"); } catch { messages = {}; }
+ return rq("react").createElement(rq("next-intl").NextIntlClientProvider, { locale: lc, messages, timeZone: "Asia/Bangkok", onError: () => undefined, getMessageFallback: ({ namespace, key }: { namespace?: string; key: string }) => `‹MISSING:${namespace ?? ""}.${key}›` }, node);
+}
+/** HR VIS-5e ◂ shared (takeover) · older "these files are unchanged since base" checks: a changed file passes only when it is NAMED for that check below AND `judge` (= vis5eOk at the check's base) accepts it — a file of one VIS-5e lane whose every hunk adds a line "HR VIS-5e … ◂" naming no other lane, or a listed older oracle whose every hunk is "ORACLE-EDIT (HR VIS-5e … ◂". Everything else stays "changed". */
+export const vis5eFrozenOk = (f: string, files: readonly string[], judge: (f: string) => true | string): boolean => files.includes(f) && judge(f) === true;
+/** HR VIS-5e ◂ shared (takeover) · explicit file list per older check ("<suite> <check id>") — one table for all lanes so the edit of a check is the same text on every lane; a file is still accepted only through its own lane's marker (vis5eFrozenOk) */
+export const VIS5E_FROZEN_SRC: Record<string, string[]> = {
+ "vis-5a S1": [`${H}bank-files/ui.tsx`, `${H}filings/ui.tsx`], // lane B (outside the VIS-5d cards)
+ "preprod-1 PP1-ST2": [`${H}attendance-pay-ui.tsx`, `${H}reports-ui.tsx`, /* lane B */ `${H}correction-ui.tsx`, `${H}ot-ui.tsx` /* lane C */],
+ "h3.6 S1.6": [`${H}payroll-ui.tsx`, `${H}bank-files/ui.tsx`, "scripts/qc-hf-hr-privacy.mts"], // lane B · the R-B2 oracle edit (OT-7)
+ "h3.9 S1.5": [`${H}payroll-ui.tsx`, `${H}bank-files/ui.tsx`, "scripts/qc-hf-hr-privacy.mts"], // lane B · the R-B2 oracle edit (OT-7)
+};
+export const vis5eFrozen = (check: string, f: string, base: string): boolean => vis5eFrozenOk(f, VIS5E_FROZEN_SRC[check] ?? [], (x) => vis5eOk(base, x)); // HR VIS-5e ◂ shared (takeover)
+/** HR VIS-5e ◂ shared (takeover) · older suites edited in this round (every hunk "ORACLE-EDIT (HR VIS-5e … ◂") */
+VIS5E_ORACLE_EDITS.push(...["preprod-1", "preprod-1b", "h3.6", "h3.9", "h2.2", "h1.1"].map((x) => `scripts/qc-hr-${x}.mts`).filter((x) => !VIS5E_ORACLE_EDITS.includes(x)));
+/** HR VIS-5e ◂ shared (takeover) · pure controls of the two helpers (qc-hr-vis-5e X-N10) — returns the names of the cases that went wrong */
+export function vis5eSharedControls(): string[] {
+ const bad: string[] = [], yes = () => true as const, no = () => "refused", F = `${H}reports-ui.tsx`;
+ if (vis5eFrozenOk(`${H}payroll-rules.ts`, [F], yes)) bad.push("frozen:unlisted file accepted");
+ if (vis5eFrozenOk(F, [F], no)) bad.push("frozen:unmarked/cross-lane hunk accepted");
+ if (vis5eFrozen("no such check", F, "HEAD")) bad.push("frozen:unknown check accepted");
+ if (Object.values(VIS5E_FROZEN_SRC).flat().some((f) => laneOf(f) === null && !VIS5E_ORACLE_EDITS.includes(f))) bad.push("frozen:list names a file of no lane");
+ if (!vis5eFrozenOk(F, [F], yes)) bad.push("frozen:listed + judged file refused");
+ try {
+  const rq = createRequire5e(join5e(ROOT, "src", "qc-vis5e-anchor.cjs")), React = rq("react"), NI = rq("next-intl"), RDS = rq("react-dom/server");
+  const Probe = () => React.createElement("i", null, `${NI.useLocale()}|${NI.useTranslations("hr.datefield")("qcNoSuchKey")}`), err = console.error;
+  console.error = () => undefined;
+  try {
+   let bare = ""; try { bare = String(RDS.renderToStaticMarkup(React.createElement(Probe))); } catch { bare = "THROW"; }
+   if (bare !== "THROW") bad.push(`intl:probe renders without a provider (${bare.slice(0, 30)})`);
+   const th = String(RDS.renderToStaticMarkup(vis5eIntlWrap(React.createElement(Probe), "th"))), en = String(RDS.renderToStaticMarkup(vis5eIntlWrap(React.createElement(Probe), "en")));
+   if (!th.includes("th|‹MISSING:hr.datefield.qcNoSuchKey›") || !en.includes("en|")) bad.push(`intl:wrapped probe «${th.slice(0, 60)}» «${en.slice(0, 20)}»`);
+  } finally { console.error = err; }
+ } catch (e) { bad.push(`intl:${String((e as Error)?.message ?? e).slice(0, 60)}`); }
+ return bad;
+}
+// ═════════════ HR VIS-5e ▸ end of the shared takeover block ◂ ═════════════
+
 export type Hk = { added: string[]; removed: string[] };
 export type Judge = { file: string; isNew: boolean; head3?: string; hunks?: Hk[]; keys?: { key: string; isNew: boolean }[]; rows?: { added: { wo?: string }[]; gone: number } };
 /** pure core: true = accepted · string = why refused */
@@ -131,22 +177,24 @@ export const v5eBNorm = (s: string) => s.replace(/\s+/g, " ").trim();
 export const v5eBMsgNorm = (s: string) => v5eBNorm(s.replace(/<\/?[\w-]+>/g, "").replace(/\{[^{}]*\}/g, "◇"));
 const srcFileB = (src: string): AnyB => { const ts = tsB(); return ts.createSourceFile("x.tsx", src, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX); };
 const lineOfB = (sf: AnyB, n: AnyB) => sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
-export type LitB = { text: string; line: number; kind: string };
+export type LitB = { text: string; line: number; kind: string; rt?: string }; // HR VIS-5e · B ◂ ORACLE-EDIT round 20 Nov (takeover) B-L3: rt = the JSX run as React renders it (see v5eBJsxText)
+/** HR VIS-5e · B ◂ takeover B-L3 · JSX white space as React renders it: a text made only of white space WITH a line break is dropped · otherwise lines are trimmed (start of every line but the first, end of every line but the last), empty lines dropped, the rest joined by one space */
+export const v5eBJsxText = (t: string): string => (/^\s*$/.test(t) && /[\r\n]/.test(t) ? "" : ((ls) => ls.map((l, i) => { let x = l.replace(/\t/g, " "); if (i > 0) x = x.replace(/^ +/, ""); if (i < ls.length - 1) x = x.replace(/ +$/, ""); return x; }).filter((x) => x !== "").join(" "))(t.split(/\r\n|\n|\r/))); // HR VIS-5e · B ◂
 /** Thai-bearing literals of a TSX source — comments never count: string · template (${…}→◇) · regex · JSX child runs (text + {expr}→◇ joined, broken by elements) · normalised */
 export function v5eBLiterals(src: string): LitB[] {
  if (!src) return [];
  const ts = tsB(), sf = srcFileB(src), out: LitB[] = [];
- const push = (t: string, n: AnyB, kind: string) => { const x = v5eBNorm(t); if (V5EB_THAI.test(x)) out.push({ text: x, line: lineOfB(sf, n), kind }); };
+ const push = (t: string, n: AnyB, kind: string, rt?: string) => { const x = v5eBNorm(t); if (V5EB_THAI.test(x)) out.push({ text: x, line: lineOfB(sf, n), kind, ...(rt !== undefined ? { rt: v5eBNorm(rt) } : {}) }); }; // HR VIS-5e · B ◂ takeover B-L3: + rt
  const visit = (n: AnyB): void => {
   if (ts.isImportDeclaration(n)) return;
   if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) push(n.text, n, "str");
   else if (ts.isTemplateExpression(n)) push(n.head.text + n.templateSpans.map((s: AnyB) => `◇${s.literal.text}`).join(""), n, "tpl");
   else if (ts.isRegularExpressionLiteral(n)) push(n.text, n, "re");
   if (ts.isJsxElement(n) || ts.isJsxFragment(n)) {
-   let run = "", first: AnyB = null;
-   const flush = () => { if (first) push(run, first, "jsx"); run = ""; first = null; };
+   let run = "", rt = "", first: AnyB = null; // HR VIS-5e · B ◂ takeover B-L3: rt = render-true twin of run ({" "} = its text · line-break-only text dropped)
+   const flush = () => { if (first) push(run, first, "jsx", rt); run = ""; rt = ""; first = null; }; // HR VIS-5e · B ◂
    for (const c of n.children) {
-    if (ts.isJsxText(c)) { run += c.text; first ??= c; } else if (ts.isJsxExpression(c)) { if (c.expression) { run += "◇"; first ??= c; } } else flush();
+    if (ts.isJsxText(c)) { run += c.text; rt += v5eBJsxText(c.text); first ??= c; } else if (ts.isJsxExpression(c)) { if (c.expression) { run += "◇"; rt += ts.isStringLiteral(c.expression) || ts.isNoSubstitutionTemplateLiteral(c.expression) ? c.expression.text : "◇"; first ??= c; } } else flush(); // HR VIS-5e · B ◂
    }
    flush();
   }
@@ -329,6 +377,19 @@ export function v5eBJudgeDays(f: AnyB): string[] {
  const v: [AnyB, string, AnyB][] = [[null, "a", null], [m, "a", 3], [m, "b", null], [m, "z", null], [new Map(), "a", null], [new Map([["a", 22]]), "a", 22]];
  return v.filter(([d, id, w]) => call(d, id) !== w).map(([d, id, w]) => `${d === null ? "null" : `map${d.size}`}/${id}→${String(call(d, id))}≠${w}`);
 }
+/** HR VIS-5e · B ◂ O17 (owner ruling 20 Nov · takeover) · text of each <td> of the <tr> carrying `testid`, keyed by the column keys in table order */
+export const v5eBCells = (html: string, testid: string, keys: string[]): Record<string, string> => { const m = new RegExp(`<tr\\b[^>]*data-testid="${testid}"[^>]*>([\\s\\S]*?)</tr>`).exec(html); const td = m ? [...m[1]!.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/g)].map((x) => x[1]!.replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").trim()) : []; return Object.fromEntries(keys.map((k, i) => [k, td[i] ?? "∅"])); }; // HR VIS-5e · B ◂
+/** HR VIS-5e · B ◂ O17 judge (pure): the payroll report prints SSO (employee) as a negative amount like the pay-run page — screen only. Inputs = cells of: a paid row (sso 750.00) · a row with sso 0.00 · a row whose money is hidden (blank) · the totals row · the same row on the tax-month report (control: unchanged) */
+export function v5eBJudgeSso(c: { row: Record<string, string>; zero: Record<string, string>; blank: Record<string, string>; totals: Record<string, string>; tax: Record<string, string> }): string[] {
+ const bad: string[] = [], neg = /^[-−]\s?฿750\.00$/;
+ if (!neg.test(c.row.ssoEmployee ?? "")) bad.push(`row ssoEmployee «${c.row.ssoEmployee}» (want «-฿750.00»)`);
+ if (!neg.test(c.totals.ssoEmployee ?? "")) bad.push(`totals ssoEmployee «${c.totals.ssoEmployee}»`);
+ if (c.zero.ssoEmployee !== "฿0.00") bad.push(`zero «${c.zero.ssoEmployee}» (want «฿0.00» — no minus on zero)`);
+ if (c.blank.ssoEmployee !== "") bad.push(`hidden money cell «${c.blank.ssoEmployee}» (want blank)`);
+ for (const [k, want] of [["ssoEmployer", "฿750.00"], ["gross", "฿30,000.00"], ["net", "฿28,650.00"]] as const) if (c.row[k] !== want) bad.push(`${k} «${c.row[k]}» (want «${want}» unchanged)`);
+ if (c.tax.ssoEmployee !== "฿750.00") bad.push(`tax-month ssoEmployee «${c.tax.ssoEmployee}» (control: only the payroll report changes)`);
+ return bad;
+}
 /** qc-hr-vis-5e §lane B — every check of the lane (id · ok · want · got) · base = merge-base · imp = the oracle's safe dynamic import */
 export async function v5eBRun(base: string, imp: (s: string) => Promise<AnyB>): Promise<[string, boolean, string, string][]> {
  const out: [string, boolean, string, string][] = [], L = (xs: string[], n = 6) => xs.slice(0, n).join(" | ") || "ok";
@@ -345,7 +406,7 @@ export async function v5eBRun(base: string, imp: (s: string) => Promise<AnyB>): 
  const l2 = FB.flatMap((f) => { const c = stripB(now(f)); return [/["'`]th-TH["'`]/, /\bformatThaiDate\w*\(/, /\bbeDate\(/, /account-v2\/DateInput/].filter((r) => r.test(c)).map((r) => `${nm(f)}:${r.source.slice(0, 18)}`); });
  out.push(["B-L2", !l2.length, "none", L(l2)]);
  const thAll = new Set(Object.values(v5eBAllHr("th")).filter((v): v is string => typeof v === "string").map(v5eBMsgNorm)), lost = new Set<string>();
- for (const f of FB) { const n = new Set(v5eBLiterals(now(f)).map((x) => x.text)); for (const x of v5eBLiterals(was(f))) if (!n.has(x.text) && !thAll.has(x.text)) lost.add(`${nm(f)}«${x.text.slice(0, 20)}»`); }
+ for (const f of FB) { const n = new Set(v5eBLiterals(now(f)).map((x) => x.text)); for (const x of v5eBLiterals(was(f))) if (!n.has(x.text) && !thAll.has(x.text) && !(x.rt !== undefined && thAll.has(x.rt)) /* HR VIS-5e · B ◂ takeover B-L3: or the th value equals the run as React renders it (render identical to base) */) lost.add(`${nm(f)}«${x.text.slice(0, 20)}»`); }
  const tB = v5eBMsgs("th"), eB = v5eBMsgs("en"), par = [...Object.keys(tB).filter((k) => !(k in eB)), ...Object.keys(eB).filter((k) => !(k in tB))];
  const vb = [...Object.entries(tB).filter(([, v]) => typeof v !== "string" || !v.trim()), ...Object.entries(eB).filter(([, v]) => typeof v !== "string" || !v.trim() || V5EB_THAI.test(v.replace(/฿/g, "")))].map(([k]) => k);
  out.push(["B-L3", !lost.size && !par.length && !vb.length, "moved = old text · parity · en clean", `lost=${L([...lost], 5)} parity=${L(par, 4)} values=${L(vb, 4)}`]);
@@ -386,6 +447,22 @@ export async function v5eBRun(base: string, imp: (s: string) => Promise<AnyB>): 
  const inv = ((jsonOfB(INV) ?? {}).rows ?? []) as AnyB[], has = (id: string, wo?: string) => inv.some((r) => (r.testid === id || (String(r.testid).endsWith("*") && id.startsWith(String(r.testid).slice(0, -1)))) && (!wo || r.wo === wo));
  const idN = new Set(FB.flatMap((f) => v5eBTestIds(now(f)))), idW = new Set(FB.flatMap((f) => v5eBTestIds(was(f)))), fresh = [...idN].filter((i) => !idW.has(i) && !has(i, "VIS-5e")), gone = [...idW].filter((i) => !idN.has(i) && has(i));
  out.push(["B-I1", !fresh.length && !gone.length, "rows · kept", `new=${L(fresh)} gone=${L(gone)}`]);
+ // B-O17 (owner ruling 20 Nov · takeover): payroll report shows SSO (employee) negative — render of HrReportsSection with a synthetic DTO (no DB) · HR VIS-5e · B ◂
+ { const V5 = (await import("./qc-hr-vis-5-lib.mjs" as string)) as AnyB, RU3 = await imp("@/lib/modules/hr/reports-ui"), RR = await imp("@/lib/modules/hr/reports-rules"); // HR VIS-5e · B ◂
+  const money: Record<string, string> = { gross: "30000.00", add: "0.00", deduct: "500.00", ssoEmployee: "750.00", ssoEmployer: "750.00", wht: "100.00", net: "28650.00" }, o17: string[] = [];
+  if (RU3.__err || RR.__err) o17.push(`import ${RU3.__err ?? RR.__err}`); else {
+   const cellsOf = async (report: string) => { const def = RR.REPORT_CATALOG[report], keys: string[] = def.columns.map((x: AnyB) => x.key), val = (m: Record<string, string>, hide = false) => Object.fromEntries(def.columns.map((x: AnyB) => [x.key, x.cls === "$" ? (hide ? "" : (m[x.key] ?? "1.00")) : x.key === "status" ? "PAID" : "x"]));
+    const rows = [{ employeeId: "qcE1", values: val(money) }, { employeeId: "qcE2", values: val({ ...money, ssoEmployee: "0.00", ssoEmployer: "0.00" }) }, { employeeId: "qcE3", values: val(money, true) }], totals = val(money);
+    const dto = { ok: true, report, period: def.period === "year" ? "2026" : def.period === "day" ? "2026-11-14" : "2026-11", unitId: null, columns: def.columns.map((x: AnyB) => ({ key: x.key, label: x.th })), rows, totals: def.totals ? totals : null, warnings: [], notes: [] };
+    const r = await V5.renderTree(V5.h(RU3.HrReportsSection, { systemId: "S", viewer: { role: "OWNER", unitAccess: [], permissions: {}, userId: "qc-vis5e-b" }, allowed: [report], report, period: dto.period, unitId: null, units: [], dto }), "th");
+    const shown = keys.filter((k) => !(report === "payroll-month" && k === "engine")), cell = (id: string) => v5eBCells(r.html, id, shown);
+    return { err: r.err as string, row: cell("hr-report-row-qcE1"), zero: cell("hr-report-row-qcE2"), blank: cell("hr-report-row-qcE3"), totals: cell("hr-report-totals"), keys, rows, totalsV: totals }; };
+   const tax = await cellsOf("tax-month");
+   for (const rep of ["payroll-month", "payroll-year"]) { const c = await cellsOf(rep); if (c.err) o17.push(`${rep} render ${c.err.slice(0, 80)}`); else o17.push(...v5eBJudgeSso({ ...c, tax: tax.row }).map((x) => `${rep}: ${x}`));
+    const table: string[][] = RR.reportTable({ report: rep, keys: c.keys, rows: c.rows.map((x: AnyB) => x.values), totals: c.totalsV, locale: "th" }), csv = new TextDecoder().decode(RR.reportBytes(table, "CSV")); // control: the file of the same DTO keeps the stored sign
+    if (!table.some((l) => l.includes("750.00")) || /-750\.00|−750\.00/.test(csv) || !csv.includes("750.00")) o17.push(`${rep}: CSV changed`); }
+  }
+  out.push(["B-O17", !o17.length, "SSO (employee) negative on screen · CSV unchanged", L([...new Set(o17)], 6)]); } // HR VIS-5e · B ◂
  // B-N1 controls (pure · synthetic)
  const W = new Set(V5EB_WARN), gSplit = (r: { code: string }[]) => ({ fix: r.filter((x) => !W.has(x.code)).length, warn: r.filter((x) => W.has(x.code)).length });
  const FT: Record<string, Record<string, string>> = { th: { R: "ร่าง · พร้อมอนุมัติ", F: "ต้องแก้ {n}", W: "เตือน {n}" }, en: { R: "Draft · ready to approve", F: "{n} to fix", W: "{n} warnings" } };
@@ -396,12 +473,17 @@ export async function v5eBRun(base: string, imp: (s: string) => Promise<AnyB>): 
   "<input type=\"date\" name=\"a\" /><HrDateField name={`asof_${id}`} testId=\"t1\" /><DateInput name=\"p\" /><input type=\"text\" name=\"q\" />", "</>);"].join("\n");
  const n1: Record<string, true | string> = {
   lit: ((s) => s === "ทดสอบ|ก ◇ ข|สวัสดี ◇ ครับ" || s)(v5eBLiterals("const a = \"ทดสอบ\"; // ไทย\nconst c = `ก ${x} ข`;\nexport const C = () => <p>{/* ไทย */}ok ฿5 <b>สวัสดี {x} ครับ</b></p>;").map((x) => x.text).join("|")),
+  jsxWs: ((x) => (x[0]?.rt === v5eBMsgNorm("{m}: ลา {n} วัน · ทำงาน {h} ชม.") && x[0]?.text !== x[0]?.rt && x[1]?.rt === v5eBMsgNorm("{a} · {b} {c}{d} · งวด {e} · {f}") && x[1]?.rt !== v5eBMsgNorm("{a} · {b} {c} {d} · งวด {e} · {f}") && x[2]?.rt === v5eBMsgNorm("ยินยอม: {a} {b}") && x[0]?.rt !== v5eBMsgNorm("{m}: ลา {n} วันทำงาน {h} ชม.")) || JSON.stringify(x.map((y) => y.rt)))(v5eBLiterals("export const C = () => (<><span>\n  {m}: ลา{\" \"}\n  {n} วัน · ทำงาน {h} ชม.\n</span><i>\n {a} · {b} {c}\n {d} · งวด {e} · {/* x */}{f}\n</i><b>\n ยินยอม:{\" \"}\n {a} {/* x */}\n {b}\n</b></>);")), // HR VIS-5e · B ◂ takeover B-L3 control: render-true run = th value (accepted) · a th value with an extra / missing space ≠ rt (refused)
+  sso: ((g) => { const row = { ssoEmployee: "-฿750.00", ssoEmployer: "฿750.00", gross: "฿30,000.00", net: "฿28,650.00" }, ok = { row, zero: { ssoEmployee: "฿0.00" }, blank: { ssoEmployee: "" }, totals: { ssoEmployee: "−฿750.00" }, tax: { ssoEmployee: "฿750.00" } }; // HR VIS-5e · B ◂ O17 controls: today's render (positive) · minus on zero · minus on a hidden cell · employer flipped · tax report flipped · totals left positive → all refused; the reference-good cells pass
+   const badOnes = [{ ...ok, row: { ...row, ssoEmployee: "฿750.00" } }, { ...ok, zero: { ssoEmployee: "-฿0.00" } }, { ...ok, blank: { ssoEmployee: "-" } }, { ...ok, row: { ...row, ssoEmployer: "-฿750.00" } }, { ...ok, tax: { ssoEmployee: "-฿750.00" } }, { ...ok, totals: { ssoEmployee: "฿750.00" } }];
+   return (g(ok).length === 0 && badOnes.every((b) => g(b).length > 0) && v5eBCells('<tr data-testid="r1" class="x"><td class="a">A</td><td><b>-฿1.00</b></td></tr>', "r1", ["k1", "k2", "k3"]).k2 === "-฿1.00") || "sso judge"; })(v5eBJudgeSso),
   norm: (v5eBMsgNorm("ไม่สำเร็จ: {reason}") === "ไม่สำเร็จ: ◇" && v5eBMsgNorm("ทำไม่สำเร็จ: {reason}") !== "ไม่สำเร็จ: ◇") || "norm",
   iso: ((s) => s === "icu@1|jsx@2|bkkTime@6|title@7" || s)(v5eBIsoSites("t(\"p\", { period: c.periodKey })\n<span>{d.day}</span>\nt(\"p\", { period: periodLabel(c.periodKey, l) })\n<li key={d.day}>\nhref={`?p=${r.periodKey}`}\nt(\"a\", { at: bkkTime(f.createdAt) })\ntitle={`อนุมัติรอบจ่ายงวด ${periodKey}?`}").join("|")),
   t44: ((s) => s === "SubmitButton@3|ConfirmDialog@5|Link@7" || s)(v5eBTap44(tsx).join("|")), native: ((s) => s === "input[date]@9|DateInput@9" || s)(v5eBNative(tsx).join("|")),
   field: (v5eBField(tsx, /^HrDateField$/, "asof_", "t1") && !v5eBField(tsx, /^HrDateField$/, "asof_", "t2") && !v5eBField(tsx, /^HrMonthField$/, "asof_")) || "field",
   keys: ((k) => k === "hr.run2.a|hr.x.c" || k)(v5eBKeys("const t = await getTranslations(\"hr.run2\");\nt(\"a\");\nfunction f(t: T) { return t(\"b\"); }\nconst u = useTranslations({ namespace: \"hr.x\" }); u.rich(\"c\");").join("|")),
   money: (/maximumFractionDigits:\s*0\b|\bnotation\s*:|compactDisplay/.test("x.toLocaleString(\"en-US\", { notation: \"compact\" })") && !/maximumFractionDigits:\s*0\b|\bnotation\s*:|compactDisplay/.test("x.toLocaleString(\"en-US\", { minimumFractionDigits: 2, maximumFractionDigits: 2 })")) || "money",
+  attr: (v5eBAttrOk('<ConfirmDialog triggerLabel="อนุมัติ" />', "triggerLabel", "อนุมัติ") && !v5eBAttrOk('<ConfirmDialog triggerLabel={t("approve")} />', "triggerLabel", "อนุมัติ‹qc-no-such-th›") && !v5eBAttrOk('<ConfirmDialog triggerLabel={label} />', "triggerLabel", "อนุมัติ")) || "attr", // HR VIS-5e · B ◂ takeover (h0.1 S7.7 uses v5eBAttrOk): literal ok · key call whose th ≠ the literal refused · a bare variable refused
   mark: (/HR VIS-5e\s*·\s*B\b/.test("x // HR VIS-5e · B ◂") && !/HR VIS-5e\s*·\s*B\b/.test("x // HR VIS-5e ◂") && !/HR VIS-5e\s*·\s*B\b/.test("x // HR VIS-5e · A ◂")) || "mark",
   draftGood: ((b) => !b.length || b.join(","))(v5eBJudgeDraft(gSplit, gTexts, fT)), draftBadSplit: v5eBJudgeDraft(() => ({ fix: 1, warn: 0 }), gTexts, fT).length > 0 || "accepted", draftOld: v5eBJudgeDraft(gSplit, oldTexts, fT).length > 0 || "accepted",
   daysGood: ((b) => !b.length || b.join(","))(v5eBJudgeDays((m: Map<string, number> | null, id: string) => ((m?.get(id) ?? 0) > 0 ? m!.get(id)! : null))), daysOld: v5eBJudgeDays((m: Map<string, number> | null, id: string) => (m ? (m.get(id) ?? 0) : null)).length > 0 || "accepted",
