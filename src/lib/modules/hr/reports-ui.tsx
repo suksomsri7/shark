@@ -61,7 +61,10 @@ export async function HrReportsSection(p: ReportPageProps) {
   const RUN_ST = ["DRAFT", "APPROVED", "PAID", "REVERSED"];
   // HR VIS-5e · B ◂ D9: ISO days/periods in cells as labels · D10: minute columns (key …Min) as «56 ชม. 14 นาที» — screen only, the DTO/CSV stay as they are
   const asText = (key: string, v: string) => (/^\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(v) ? dayLabel(v, locale) : /^\d{4}-(0[1-9]|1[0-2])$/.test(v) ? periodLabel(v, locale) : /Min$/.test(key) && /^\d+$/.test(v) && Number(v) >= 60 ? t("hm", { h: Math.floor(Number(v) / 60), m: Number(v) % 60 }) : v); // HR VIS-5e · B ◂
-  const shown = (key: string, v: string) => (cls.get(key) === "$" ? bahtShown(v) : p.report === "payroll-month" && key === "status" && RUN_ST.includes(v) ? tRun(`st_${v}`) : asText(key, v)); // HR VIS-5a ◂ // HR VIS-5e · B ◂
+  // HR VIS-5e · B ◂ O17 (owner + controller ruling 20 Nov): payroll-month / payroll-year print employee SSO · deductions · withholding tax negated at draw time, like the pay-run page (payroll-run-ui cellsOf) — zero and blank stay as they are · DTO/CSV untouched
+  const NEG_KEYS = p.report === "payroll-month" || p.report === "payroll-year" ? ["ssoEmployee", "deduct", "wht"] : []; // HR VIS-5e · B ◂ O17
+  const drawn = (key: string, v: string) => (NEG_KEYS.includes(key) && /^-?\d+\.\d{2}$/.test(v) && !/^-?0+\.00$/.test(v) ? (v.startsWith("-") ? v.slice(1) : `-${v}`) : v); // HR VIS-5e · B ◂ O17
+  const shown = (key: string, v: string) => (cls.get(key) === "$" ? bahtShown(drawn(key, v)) : p.report === "payroll-month" && key === "status" && RUN_ST.includes(v) ? tRun(`st_${v}`) : asText(key, v)); // HR VIS-5a ◂ // HR VIS-5e · B ◂
   const cols = dto ? dto.columns.filter((c) => !(p.report === "payroll-month" && c.key === "engine")) : []; // HR VIS-5a ◂
   const pin = (key: string) => (key === "net" ? "sticky right-0 bg-[color:var(--color-surface)]" : ""); // HR VIS-5a ◂
   return (
