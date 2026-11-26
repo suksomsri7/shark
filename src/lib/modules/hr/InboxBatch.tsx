@@ -413,8 +413,8 @@ export default function InboxBatch({ systemId, items, compact = false, focus = n
               {selIds.length ? t("batch.selected", { n: String(selIds.length) }) : t("batch.selectAll") /* HR VIS-5e · A ◂ Y6 ป้ายช่องเลือกทั้งหมด */}
             </span>
           </label>
-          <div className="ml-auto flex flex-wrap gap-2">
-            {!selIds.length && <span id={`ib-why-${systemId}`} className={`self-center text-xs ${muted}`}>{t("batch.none")}</span> /* HR VIS-5e · A ◂ เหตุผลของปุ่มที่ปิด */}
+          <div className="ml-auto flex flex-wrap justify-end gap-2">{/* HR VIS-5e · A ◂ merge: reason line on its own row so Reject + Approve stay on one row (hub 1440 en) */}
+            {!selIds.length && <span id={`ib-why-${systemId}`} className={`w-full text-right text-xs ${muted}`}>{t("batch.none")}</span> /* HR VIS-5e · A ◂ เหตุผลของปุ่มที่ปิด */}
             <button type="button" data-testid="hr-inbox-batch-reject" disabled={!selIds.length || pending} aria-describedby={selIds.length ? undefined : `ib-why-${systemId}`} title={selIds.length ? undefined : t("batch.none")} /* HR VIS-5e · A ◂ */ onClick={() => setAsk({ ids: selIds })} className={ghost}>
               {t("batch.reject", { n: String(selIds.length) })}
             </button>

@@ -1174,6 +1174,7 @@ export async function HrOtSection({ systemId }: { systemId: string }) {
   const ctx: Ctx = { tenantId: auth.active.tenantId, systemId };
   const viewer = hrViewerOf(auth) as OtViewer;
   const t = await getTranslations("hr.ot");
+  const locale = await getLocale(); // HR VIS-5e · A ◂ merge: OT list dates follow the page locale
   const perms = (viewer.permissions ?? {}) as Record<string, unknown>;
   const isDecider = viewer.role === "OWNER" || viewer.role === "MANAGER" || perms["hr.payadjust.approve"] === true || perms["hr.*"] === true;
   const canOnBehalf = viewer.role === "OWNER" || viewer.role === "MANAGER" || perms["hr.payadjust.request"] === true || perms["hr.*"] === true;
@@ -1195,7 +1196,7 @@ export async function HrOtSection({ systemId }: { systemId: string }) {
         </div>
         <div className="text-sm">
           <b>
-            {formatThaiDate(new Date(`${x.date}T00:00:00Z`))} {OT_HHMM(x.startAt)}–{OT_HHMM(x.endAt)}
+            {formatShortDate(new Date(`${x.date}T00:00:00Z`), locale /* HR VIS-5e · A ◂ merge: date follows the page locale */)} {OT_HHMM(x.startAt)}–{OT_HHMM(x.endAt)}
           </b>
           <span className={`text-xs ${muted}`}>
             {" · "}
