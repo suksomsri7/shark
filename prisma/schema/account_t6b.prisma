@@ -174,3 +174,56 @@ model AccountMarketplaceRow {
   @@unique([systemId, platform, orderId])
   @@index([importId, seq])
 }
+
+// ACC T6.10 ▸ ไฟล์รายการโอน (รูปแบบที่ร้านตั้งเอง) — ระบบสร้างไฟล์ให้ดาวน์โหลดเท่านั้น ไม่ส่งไปธนาคาร
+//   status: PREPARED (สร้างแล้ว) | SENT (ผู้ใช้ทำเครื่องหมายว่าส่งให้ธนาคารเอง) | VOIDED (ยกเลิก) · "จ่ายแล้ว" คำนวณตอนอ่าน (การจ่ายของทุกใบกระทบยอดกับ statement แล้ว — T6.3)
+model AccountPaymentFile {
+  id            String    @id @default(cuid())
+  tenantId      String
+  systemId      String
+  batchNo       String
+  templateId    String
+  template      Json // สำเนาแม่แบบ ณ ตอนสร้าง (ไฟล์เดิมสร้างซ้ำได้เหมือนเดิมแม้แก้แม่แบบภายหลัง)
+  payDate       DateTime
+  groupDocId    String? // ใบรวมจ่ายที่เป็นต้นทาง (ถ้ามี)
+  status        String    @default("PREPARED")
+  itemCount     Int
+  totalSatang   Int
+  content       String // เนื้อไฟล์ที่สร้าง (ข้อความ)
+  fileName      String
+  contentSha256 String
+  createdById   String?
+  createdAt     DateTime  @default(now())
+  sentAt        DateTime?
+  sentById      String?
+  sentNote      String?
+  voidedAt      DateTime?
+  voidedById    String?
+  voidReason    String?
+  items         AccountPaymentFileItem[]
+
+  @@unique([systemId, batchNo])
+  @@index([systemId, createdAt])
+}
+
+model AccountPaymentFileItem {
+  id           String             @id @default(cuid())
+  fileId       String
+  file         AccountPaymentFile @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  tenantId     String
+  systemId     String
+  seq          Int
+  documentId   String
+  docNo        String?
+  contactId    String
+  payeeName    String
+  bankCode     String?
+  bankName     String?
+  accountNo    String
+  grossSatang  Int // ยอดค้างที่ตัดหนี้ (ก่อนหักภาษี)
+  whtSatang    Int // ภาษีหัก ณ ที่จ่ายที่คาด (ตามค่าเริ่มของแผงจ่าย T3)
+  amountSatang Int // ยอดโอน = gross − wht
+
+  @@index([systemId, documentId])
+  @@index([fileId, seq])
+}

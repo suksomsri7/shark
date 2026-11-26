@@ -78,6 +78,10 @@ const IRREVERSIBLE_OPS: Record<string, IrreversibleCategory> = {
   "periods.signoff": "PERIOD",
   "periods.signoff-revoke": "PERIOD",
   "marketplace.void": "VOID",
+  // ACC T6.13 · T6.10 ▸ จับคู่ผังงบ DBD · แม่แบบไฟล์รายการโอน = ค่าตั้งระดับร้าน · ยกเลิกไฟล์รายการโอน = ยกเลิก (ไม่มีงานลงเงิน — ไฟล์ไม่บันทึกการจ่าย) ◂
+  "reports.dbd-mapping.update": "SHOP_SETTINGS",
+  "payment-files.templates.update": "SHOP_SETTINGS",
+  "payment-files.void": "VOID",
 };
 
 export function irreversibleCategoryOf(op: Pick<ApiOp, "id" | "kind">): IrreversibleCategory | null {

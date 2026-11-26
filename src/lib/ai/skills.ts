@@ -126,12 +126,15 @@ export const SKILLS: Skill[] = [
     id: "account_payments",
     label: "บัญชี: รับและจ่ายชำระ",
     summary:
-      "Payments against documents: record or void a payment, payment links and PromptPay requests, group payments, deposits (apply, refund, forfeit).",
+      "Payments against documents: record or void a payment, payment links and PromptPay requests, group payments, deposits (apply, refund, forfeit), payment-list files in the shop's own format (preview, keep, mark as given to the bank; nothing is sent to a bank) and vendor bank details.",
     tools: [
       "account_record_payment", "account_void_payment", "account_list_payments", "account_create_payment_link", "account_list_payment_requests",
       "account_create_payment_request", "account_confirm_payment_request", "account_cancel_payment_request", "account_group_payment_candidates",
       "account_record_group_payment", "account_void_group_payment", "account_document_deposits", "account_apply_deposits",
       "account_deposit_settlement", "account_refund_deposit", "account_forfeit_deposit", "account_set_deposit_kind",
+      // ACC T6.10 ▸ ไฟล์รายการโอน (รูปแบบที่ร้านตั้งเอง) · บัญชีรับเงินของผู้ขาย ◂
+      "account_preview_payment_file", "account_prepare_payment_file", "account_payment_files", "account_mark_payment_file_sent", "account_void_payment_file",
+      "account_set_contact_payee_bank",
     ],
     systems: ["ACCOUNT"],
     alsoLoads: ["account"],
@@ -214,11 +217,12 @@ export const SKILLS: Skill[] = [
     id: "account_close",
     label: "บัญชี: ตรวจสมุดและปิดงวด",
     summary:
-      "Audit the books and fix findings (for example approve a journal entry that is still waiting for approval), month-close checklist and pack, close or reopen a period, change history, report e-mails, equity statement.",
+      "Audit the books and fix findings (for example approve a journal entry that is still waiting for approval), month-close checklist and pack, close or reopen a period, change history, report e-mails, equity statement, year-end statements laid out on the DBD line items (an export for the bookkeeper, not a filing file).",
     tools: [
       "account_audit_run", "account_audit_findings", "account_audit_dismiss", "account_audit_reopen", "account_audit_propose_fix",
       "account_month_close_status", "account_month_close_prepare", "account_list_periods", "account_period_checklist", "account_close_period",
       "account_reopen_period", "account_audit_changes", "account_email_report", "account_equity_statement", "account_set_statement_meeting",
+      "account_dbd_export", // ACC T6.13 ▸ ส่งออกงบตามผังสำหรับกรอก DBD e-Filing (อ่าน) ◂
     ],
     systems: ["ACCOUNT"],
     alsoLoads: ["account"],
@@ -247,6 +251,7 @@ export const SKILLS: Skill[] = [
       "account_update_document_settings", "account_set_next_doc_no", "account_create_tag", "account_update_policy", "account_connect_system",
       "account_update_connection", "account_disconnect_system", "account_assistant_limits", "account_set_assistant_limits",
       "account_integration_overview", // ACC T6.8 (เลน 2) ▸ ภาพรวมการเชื่อมต่อ (อ่าน) ◂
+      "account_update_dbd_mapping", // ACC T6.13 ▸ จับคู่บัญชีกับบรรทัดผังงบ DBD (ข้อเสนอ) ◂
     ],
     systems: ["ACCOUNT"],
     alsoLoads: ["account"],
@@ -658,6 +663,8 @@ const ACCOUNT_PAGE_SKILL: [RegExp, string | null][] = [
   [/^goods-receipt(\/|$)/, "account_approvals"],
   [/^reports\/dimensions(\/|$)/, "account_approvals"],
   [/^reports\/fx(\/|$)/, "account_advanced"],
+  [/^reports\/dbd(\/|$)/, "account_close"], // ACC T6.13 ◂
+  [/^payment-files(\/|$)/, "account_payments"], // ACC T6.10 ◂
   [/^accountant(\/|$)/, "account_accountant"],
   [/^settings\/advanced(\/|$)/, "account_advanced"],
   [/^aging(\/|$)/, "account_daily"],

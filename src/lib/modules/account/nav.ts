@@ -396,6 +396,7 @@ export function ACCOUNT_NAV(base: string, vatRegistered: boolean): AccountNavGro
             { label: "เกินเวลาชำระ", href: `${base}/combined-payment?tab=overdue`, countKey: "COMBINED_PAYMENT:overdue" },
             { label: "ชำระแล้ว", href: `${base}/combined-payment?tab=paid`, countKey: "COMBINED_PAYMENT:paid" },
             { label: "ดูทั้งหมด", href: `${base}/combined-payment?tab=all`, countKey: "COMBINED_PAYMENT:all" },
+            { label: "ไฟล์รายการโอน", href: `${base}/payment-files` }, // ACC T6.10 ▸ รูปแบบที่ร้านตั้งเอง · ไม่ส่งไปธนาคาร ◂
           ],
         }),
         { // WO 1.9: เอกสารประจำ (§0.3 ข้อ 7) — หน้าเดียวกับฝั่งรายรับ

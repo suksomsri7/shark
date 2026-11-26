@@ -510,6 +510,8 @@ const MODULE_SCOPES: Record<string, ScopeDescriptor> = {
   AccountMarketplaceMapping: sys(),
   AccountMarketplaceImport: sys(),
   AccountMarketplaceRow: sys(),
+  AccountPaymentFile: sys(), // ACC T6.10 ▸ ไฟล์รายการโอน (รูปแบบที่ร้านตั้งเอง) ◂
+  AccountPaymentFileItem: sys(),
   AccountEtaxSubmission: sys(), // ACC T5.4: e-Tax by Time Stamp — ความพยายามส่ง
   AccountEtaxFile: sys(), // ACC T5.4: ไฟล์ที่ส่ง/ไฟล์ประทับเวลา (ไบต์ + sha256)
   AccountBadDebtRecovery: sys(), // ACC T5c: หนี้สูญได้รับคืน

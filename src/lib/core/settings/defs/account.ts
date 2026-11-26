@@ -52,6 +52,46 @@ export const APPROVAL_RULE_SCHEMA = z.object({
   allowSelf: z.boolean().default(false),
 }).strict();
 export type ApprovalRule = z.infer<typeof APPROVAL_RULE_SCHEMA>;
+// ── ACC T6.13 ▸ จับคู่บัญชี → บรรทัดผังงบของ DBD (แบบ 1 ห้างหุ้นส่วนจดทะเบียน / แบบ 2 บริษัทจำกัด) — ตัวอ่าน account/dbd-export.ts ◂
+const LEDGER_CODE = z.string().trim().min(1).max(20).regex(/^[0-9A-Za-z._-]+$/, "รหัสบัญชีใช้ได้เฉพาะ 0-9 A-Z . _ -");
+export const DBD_MAP_ROW_SCHEMA = z
+  .object({
+    form: z.enum(["1", "2"]),
+    from: LEDGER_CODE,
+    to: LEDGER_CODE.nullable(),
+    line: z.string().trim().regex(/^(BS|PL):[0-9.]+$/, "บรรทัดต้องเป็นรูปแบบ BS:<เลข> หรือ PL:<เลข>"),
+    note: z.string().max(200).optional(),
+  })
+  .strict();
+// ── ACC T6.10 ▸ ไฟล์รายการโอน (รูปแบบที่ร้านตั้งเอง) — แม่แบบต่อธนาคาร · ตัวอ่าน account/payment-file.ts ◂
+export const PAYFILE_FIELDS = ["seq", "payeeName", "bankCode", "bankName", "accountNo", "amount", "date", "reference", "docNos", "taxId", "email", "fixed"] as const;
+export const PAYFILE_COLUMN_SCHEMA = z
+  .object({
+    field: z.enum(PAYFILE_FIELDS),
+    header: z.string().max(60).default(""),
+    width: z.number().int().min(1).max(200).nullable().default(null),
+    align: z.enum(["LEFT", "RIGHT"]).default("LEFT"),
+    pad: z.string().max(1).default(" "),
+    format: z.string().max(40).nullable().default(null),
+    value: z.string().max(100).nullable().default(null),
+  })
+  .strict();
+export const PAYFILE_TEMPLATE_SCHEMA = z
+  .object({
+    id: z.string().trim().min(1).max(40).regex(/^[A-Za-z0-9._-]+$/, "รหัสใช้ได้เฉพาะ A-Z 0-9 . _ -"),
+    name: z.string().trim().min(1).max(80),
+    layout: z.enum(["DELIMITED", "FIXED"]),
+    delimiter: z.string().min(1).max(3).default(","),
+    quote: z.boolean().default(true),
+    headerRow: z.boolean().default(true),
+    lineEnding: z.enum(["CRLF", "LF"]).default("CRLF"),
+    encoding: z.enum(["UTF8", "UTF8_BOM"]).default("UTF8_BOM"),
+    columns: z.array(PAYFILE_COLUMN_SCHEMA).min(1).max(40),
+    headerTemplate: z.string().max(400).nullable().default(null),
+    trailerTemplate: z.string().max(400).nullable().default(null),
+  })
+  .strict();
+export type PayfileTemplate = z.infer<typeof PAYFILE_TEMPLATE_SCHEMA>;
 
 /** ACC T1.3 ▸ ภ.พ.30: ภาษีที่ชำระเกิน → ยกไปเดือนถัดไป / ขอคืน (ม.84 · skill common-vat-invoice §19) ◂ */
 export const PP30_EXCESS_CHOICES = ["CARRY_FORWARD", "REFUND"] as const;
@@ -484,7 +524,34 @@ const DEFS: SettingDef[] = [
   },
 ];
 
-defineSettings("account", DEFS, { groupLabelsTh: { entity: "ข้อมูลกิจการ", legal: "ตารางค่ากฎหมาย", report: "รายงาน", wht: "หัก ณ ที่จ่าย", pos: "เชื่อมจุดขาย", stock: "สินค้าคงเหลือ", etax: "e-Tax (ประทับเวลา)", fx: "สกุลเงินต่างประเทศ", approval: "สายอนุมัติ", dimensions: "โครงการ/ศูนย์ต้นทุน", gr: "รับสินค้า", send: "ส่งเอกสาร · เตือนชำระ" } });
+// ── ACC T6.13 · T6.10 (งานปิดท้าย RUN ภาษี) ◂
+DEFS.push(
+  {
+    key: "account.dbd.lineMapping", domain: "account", group: "dbd", type: "table", labelTh: "จับคู่บัญชีกับบรรทัดผังงบ DBD",
+    helpTh: "รหัสบัญชี (หรือช่วงรหัส) → บรรทัดของแบบรายการย่อ (แบบ 1 ห้างหุ้นส่วนจดทะเบียน / แบบ 2 บริษัทจำกัด) — แถวของร้านชนะค่าเริ่มต้นของระบบ · ใช้กับหน้า \"ส่งออกงบตามผังสำหรับกรอก DBD e-Filing\" เท่านั้น",
+    schema: z.array(DBD_MAP_ROW_SCHEMA).max(300),
+    defaults: { _fallback: [] },
+    chain: CHAIN, editPermission: EDIT,
+    tableTh: { item: { kind: "object", labelTh: "แถว", fields: { form: { kind: "text", labelTh: "แบบ" }, from: { kind: "text", labelTh: "รหัสตั้งแต่" }, to: { kind: "text", labelTh: "ถึง", nullTh: "รหัสเดียว" }, line: { kind: "text", labelTh: "บรรทัด" } } }, emptyTh: "ใช้ค่าเริ่มต้นของระบบทั้งหมด" },
+  },
+  {
+    key: "account.payfile.templates", domain: "account", group: "payfile", type: "table", labelTh: "แม่แบบไฟล์รายการโอน (รูปแบบที่ร้านตั้งเอง)",
+    helpTh: "ต่อธนาคาร: คั่นด้วยตัวคั่นหรือความกว้างคงที่ · คอลัมน์ · แถวหัว/ท้าย — ระบบสร้างไฟล์ให้ดาวน์โหลดเท่านั้น ไม่ส่งไปธนาคาร · ตรวจกับธนาคารก่อนใช้",
+    schema: z.array(PAYFILE_TEMPLATE_SCHEMA).max(20),
+    defaults: { _fallback: [] },
+    chain: CHAIN, editPermission: EDIT,
+    tableTh: { item: { kind: "object", labelTh: "แม่แบบ", fields: { id: { kind: "text", labelTh: "รหัส" }, name: { kind: "text", labelTh: "ชื่อ" }, layout: { kind: "text", labelTh: "รูปแบบ" } } }, emptyTh: "ยังไม่มีแม่แบบ (ใช้แม่แบบตั้งต้นของระบบ)" },
+  },
+  {
+    key: "account.payfile.debitAccount", domain: "account", group: "payfile", type: "text", labelTh: "เลขบัญชีต้นทางที่ใส่ในแถวหัวไฟล์รายการโอน",
+    helpTh: "ใช้แทนตัวแปร {debitAccount} ในแถวหัว/ท้ายของแม่แบบ — ว่าง = ไม่ใส่",
+    schema: z.string().max(30).regex(/^[0-9-]*$/, "ตัวเลขและขีดเท่านั้น"),
+    defaults: { _fallback: "" },
+    chain: CHAIN, editPermission: EDIT,
+  },
+);
+
+defineSettings("account", DEFS, { groupLabelsTh: { entity: "ข้อมูลกิจการ", legal: "ตารางค่ากฎหมาย", report: "รายงาน", wht: "หัก ณ ที่จ่าย", pos: "เชื่อมจุดขาย", stock: "สินค้าคงเหลือ", etax: "e-Tax (ประทับเวลา)", fx: "สกุลเงินต่างประเทศ", approval: "สายอนุมัติ", dimensions: "โครงการ/ศูนย์ต้นทุน", gr: "รับสินค้า", send: "ส่งเอกสาร · เตือนชำระ", dbd: "ผังงบ DBD", payfile: "ไฟล์รายการโอน" } });
 
 export const ACCOUNT_SETTING_KEYS = {
   entityKind: "account.entity.kind",
@@ -524,4 +591,7 @@ export const ACCOUNT_SETTING_KEYS = {
   remindersQuietEnd: "account.reminders.quietEnd",
   remindersChannel: "account.reminders.channel",
   sendTemplates: "account.send.templates",
+  dbdLineMapping: "account.dbd.lineMapping", // ACC T6.13 ◂
+  payfileTemplates: "account.payfile.templates", // ACC T6.10 ◂
+  payfileDebitAccount: "account.payfile.debitAccount",
 } as const;

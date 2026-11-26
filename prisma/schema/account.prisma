@@ -529,6 +529,11 @@ model AccountContact {
   /// ACC T3.1 — ประเภทผู้รับเงินได้ (JURISTIC_TH | INDIVIDUAL_TH | FOUNDATION | FOREIGN_PE | FOREIGN) · null = เดาจากประเภท/ประเทศ (wht-calc.whtRecipientOf)
   whtRecipient     String?
   bankAccountNote  String? // บัญชีธนาคารสำหรับโอนจ่าย (ข้อความอิสระ)
+  /// ACC T6.10 — บัญชีรับเงินของผู้รับ (ใช้สร้างไฟล์รายการโอน · ไม่มีการส่งไปธนาคาร) · รหัสธนาคาร = ข้อความอิสระ (ยังไม่มีรายการรหัสทางการที่ยืนยัน)
+  payBankCode      String?
+  payBankName      String?
+  payAccountNo     String?
+  payAccountName   String?
   // ── WO 3.1 — Party (INTEGRATION-MAP §F.1) ──
   /// เชื่อมตัวตนกลางระดับ tenant (nullable — ไม่มี = ทำงานเหมือนเดิม) ไม่ใส่ FK/relation ตามใบสั่งงาน
   partyId          String?

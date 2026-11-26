@@ -26,6 +26,9 @@ export const NOT_EXPOSED_REASON_TH = {
   developer: "webhook ของผู้พัฒนา (URL ปลายทาง · ความลับที่ใช้เซ็น) — ตั้งบนหน้าผู้พัฒนาเท่านั้น",
   binary: "ดาวน์โหลดไฟล์ e-Tax ที่ประทับเวลาแล้ว (ไบต์) — สถานะของไฟล์ดูได้ด้วย account_etax_status",
   binary_pack: "ชุดปิดบัญชีเป็นไฟล์ ZIP (ไบต์) — คนดาวน์โหลดจากหน้าพื้นที่นักบัญชี · สถานะการปิดงวดดูด้วย account_period_signoffs / account_month_close_status", // ACC T6.4 (เลน 2) ◂
+  // ACC T6.10 ▸ ไฟล์รายการโอน (รูปแบบที่ร้านตั้งเอง) ◂
+  bank_layout: "ผังไฟล์ของธนาคาร (คอลัมน์ · ความกว้าง · แถวหัว/ท้าย) ร้านตั้งเองบนจอจากคู่มือของธนาคาร — เลขาไม่เดารูปแบบไฟล์ธนาคาร",
+  file_download: "ดาวน์โหลดเนื้อไฟล์รายการโอนที่สร้างแล้ว (คนเอาไปอัปโหลดที่ธนาคารเอง) — เลขาดูรายการ/ยอดได้จาก account_payment_files",
 } as const;
 export type NotExposedReason = keyof typeof NOT_EXPOSED_REASON_TH;
 
@@ -81,6 +84,10 @@ export const ACCOUNT_OPS_NOT_EXPOSED: Readonly<Record<string, NotExposedReason>>
   "accountants.invite": "access",
   "accountants.revoke": "access",
   "periods.closing-pack": "binary_pack",
+  // ACC T6.10 ▸ ไฟล์รายการโอน ◂
+  "payment-files.templates": "bank_layout",
+  "payment-files.templates.update": "bank_layout",
+  "payment-files.content": "file_download",
 };
 
 /** op ที่เลขาใช้ผ่านเครื่องมือของ op อื่น → ชื่อเครื่องมือนั้น (เครื่องมือต้องมีจริงในทะเบียน) */
@@ -94,6 +101,7 @@ export const ACCOUNT_OPS_VIA_TOOL: Readonly<Record<string, string>> = {
   "reports.vat-pp30": "account_report",
   "reports.aging": "account_report",
   "reports.cash-book": "account_report",
+  "reports.dbd-mapping": "account_dbd_export", // ACC T6.13 ▸ แถวจับคู่ของร้านอยู่ในผลของ account_dbd_export (shopRows/defaultRows) ◂
 };
 
 export type AssistantStatus =

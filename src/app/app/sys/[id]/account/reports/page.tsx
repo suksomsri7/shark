@@ -1,4 +1,3 @@
-import { AccountIcon } from "@/components/account-v2/AccountIcon";
 import Link from "next/link";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { loadReport } from "./_shared";
@@ -64,11 +63,11 @@ export default async function ReportsIndexPage({ params }: { params: Promise<{ i
             <div className="mt-1 text-xs text-[color:var(--color-muted)]">{r.desc}</div>
           </Link>
         ))}
-        {/* §11.6 — DBD e-Filing ยังไม่เปิด (เตรียมจาก งบฐานะ + กำไรขาดทุน + ปีบัญชี) */}
-        <div className="card cursor-not-allowed opacity-50" title="เตรียมจากงบแสดงฐานะการเงิน + งบกำไรขาดทุน + ปีบัญชี" data-testid="reports-dbd-soon">
-          <div className="flex items-center gap-1.5 font-medium">ยื่นงบ DBD e-Filing <AccountIcon name="clock" className="h-4 w-4" /></div>
-          <div className="mt-1 text-xs text-[color:var(--color-muted)]">เร็ว ๆ นี้</div>
-        </div>
+        {/* ACC T6.13 ▸ แทนการ์ดเดิมที่ยังไม่เปิด (§11.6) — ส่งออกตามผังรายการย่อของ DBD (ไม่ใช่ไฟล์ยื่น) ◂ */}
+        <Link href={`${base}/reports/dbd`} className="card hover:bg-[color:var(--color-surface-2)]" data-testid="reports-dbd">
+          <div className="font-medium">ส่งออกงบตามผังสำหรับกรอก DBD e-Filing</div>
+          <div className="mt-1 text-xs text-[color:var(--color-muted)]">จัดยอดเข้าบรรทัดรายการย่อของ DBD (แบบ 1 / แบบ 2) · เทียบปีก่อน · ตรวจกระทบยอด — ไม่ใช่ไฟล์ยื่น</div>
+        </Link>
       </div>
     </div>
   );

@@ -229,6 +229,9 @@ export const ACCOUNT_PAGE_PERMISSIONS: Record<string, string> = {
   "accountant/closing-pack/route.ts": "account.report.view", // ชุดปิดบัญชี ZIP (route handler · ตรวจสิทธิ์ในตัว)
   "settings/connections/overview/page.tsx": "account.report.view", // ภาพรวมการเชื่อม (อ่านอย่างเดียว)
   "finance/marketplace/page.tsx": "account.import", // ตลาดออนไลน์
+  // ACC T6.13 · T6.10 (งานปิดท้าย RUN ภาษี) ◂
+  "reports/dbd/page.tsx": "account.report.view", // ส่งออกงบตามผังสำหรับกรอก DBD e-Filing (loadReportWithPolicy)
+  "payment-files/page.tsx": "account.payment.record", // ไฟล์รายการโอน (รูปแบบที่ร้านตั้งเอง)
   // WO 8.3 (§9.4–§9.5): สิทธิ์ผู้ใช้งาน + การเชื่อมต่อ — แก้ได้ = แก้สิทธิ์คนอื่น/ท่อเงินเข้าบัญชี ⇒ สิทธิ์ตั้งค่าเต็ม
   //   (การแจกสิทธิ์ให้คนอื่นยังต้องผ่านด่านที่ 2 ของ staff/service ซึ่งบังคับ `settings.staff.write` อีกชั้น)
   "settings/permissions/page.tsx": "account.settings.manage",
