@@ -149,6 +149,7 @@ export const VIS5E_NARROW: Record<string, (hs: Hk[]) => true | string> = { [A_LA
 export const aHunks = (base: string, f: string): Hk[] => hunksAt(base, f);
 VIS5E_ALLOW.C0.fresh.push("scripts/qc-hr-vis-5e-a-lib.mts", "scripts/qc-hr-vis-5e-b-lib.mts", "scripts/qc-hr-vis-5e-c-lib.mts"); VIS5E_OWN_ORACLES.push("scripts/qc-hr-vis-5e-a-lib.mts", "scripts/qc-hr-vis-5e-b-lib.mts", "scripts/qc-hr-vis-5e-c-lib.mts"); // HR VIS-5e ▸ merge 26 Nov (split): the three per-lane lib files are the ticket's own oracle files (fresh in C0 · no cross-lane rule) ◂
 VIS5E_ORACLE_EDITS.push("scripts/qc-hr-priv-3.mts"); // ORACLE-EDIT (HR VIS-5e · controller) 26 Nov ▸ priv-3 S3 HrOtSection date-locale rule (merge round) ◂
+VIS5E_ORACLE_EDITS.push("scripts/qc-hr-vis-5b.mts"); // HR VIS-5e · A ◂ merge 26 Nov (split): moved from the lane-A block into the core hooks (older suites import only the core)
 // ═════════════ HR VIS-5e ▸ end of the lane-A hooks ◂ ═════════════
 
 const hunksAt = (base: string, f: string): Hk[] => {

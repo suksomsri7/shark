@@ -71,7 +71,6 @@ export function aCorpus(base: string, thBase: Record<string, unknown>): string {
 }
 const aRaw = (base: string) => [...aFiles(true), "src/app/app/layout.tsx"].map((f) => aFileAt(base, f) ?? "").join("\n").replace(/[“”]/g, '"').replace(/\s+/g, " "); // HR VIS-5e · A ◂ takeover
 /** controller ruling R4/R8 (20 Nov): qc-hr-vis-5b S10 is edited by the controller's oracle writer (ORACLE-EDIT (HR VIS-5e …) hunks) */
-VIS5E_ORACLE_EDITS.push("scripts/qc-hr-vis-5b.mts"); // HR VIS-5e · A ◂
 /** R4/R8 · the only sys/[id]/page.tsx lines lane A may REPLACE (old literal stays for the other modules) → hr.nav th value that must equal the old text */
 export const A_SYS_OLD: { removed: string; keep: string; th: () => string }[] = [ // HR VIS-5e · A ◂
  { removed: 'desc={`ระบบ${def?.label ?? ""}`}', keep: "ระบบ${def?.label", th: () => `ระบบ${/code:\s*"HR"[^}]*label:\s*"([^"]+)"/.exec(rd("src/lib/systems.ts"))?.[1] ?? "∅"}` },
