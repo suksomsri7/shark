@@ -244,6 +244,7 @@ export async function HrRegisterCard({ systemId, tenantId, employeeId, viewer, f
   const t = await getTranslations("hr.report");
   const canEdit = canManageHrSettings({ role: viewer.role as "OWNER", unitAccess: viewer.unitAccess, permissions: (viewer.permissions ?? {}) as Record<string, unknown> });
   const hasBenefits = "otherBenefits" in r;
+  const roId = canEdit ? undefined : `hr-register-ro-${employeeId}`, tRo = await getTranslations("hr.roster"); // HR VIS-5e · B ◂ merge: walker DISABLED-NO-REASON — the grey fields name their reason (existing key hr.roster.readOnly, "View only")
   return (
     <section data-testid="hr-register-card" id="hr-register" className={card}>
       <h2 className="text-base font-semibold">{t("registerCard")}</h2>
@@ -258,14 +259,15 @@ export async function HrRegisterCard({ systemId, tenantId, employeeId, viewer, f
         <input type="hidden" name="employeeId" value={employeeId} />
         <label className={label}>
           <span className={muted}>{t("nationality")}</span>
-          <input name="nationality" maxLength={60} defaultValue={r.nationality ?? ""} disabled={!canEdit} data-testid="hr-register-nationality" className={input} />
+          <input name="nationality" maxLength={60} defaultValue={r.nationality ?? ""} disabled={!canEdit} aria-describedby={roId} data-testid="hr-register-nationality" className={input} />{/* HR VIS-5e · B ◂ merge */}
         </label>
         {hasBenefits && (
           <label className={label}>
             <span className={muted}>{t("benefits")}</span>
-            <textarea name="otherBenefits" maxLength={500} rows={3} defaultValue={r.otherBenefits ?? ""} disabled={!canEdit} data-testid="hr-register-benefits" className={`${input} py-2`} />
+            <textarea name="otherBenefits" maxLength={500} rows={3} defaultValue={r.otherBenefits ?? ""} disabled={!canEdit} aria-describedby={roId} data-testid="hr-register-benefits" className={`${input} py-2`} />{/* HR VIS-5e · B ◂ merge */}
           </label>
         )}
+        {roId && <p id={roId} className={muted}>{tRo("readOnly")}</p> /* HR VIS-5e · B ◂ merge: reason of the grey fields */}
         {canEdit && (
           <div>
             <button type="submit" data-testid="hr-register-save" className={btn}>

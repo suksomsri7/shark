@@ -623,7 +623,7 @@ export async function HrEmployeesSection({ systemId, unit, query = {} }: { syste
         </nav>
 
         {/* ตัวกรองตามภาพ: ค้น · สาขา · แผนก · แสดงที่สิ้นสุด — ค้นด้วย Enter (ปุ่มส่งเป็น sr-only) */}
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">{/* HR VIS-5c */}
+        <div className="relative flex flex-wrap items-center gap-x-3 gap-y-2">{/* HR VIS-5c */}{/* HR VIS-5e · A ◂ merge: positioning box of the filter menus below sm (menus stay inside the page at 390) */}
           <form method="get" action={base} role="search" className="flex min-w-[10rem] flex-[1_1_12rem]">
             {chip && <input type="hidden" name="unit" value={chip} />}
             {tab !== "all" && <input type="hidden" name="tab" value={tab} />}
@@ -642,7 +642,7 @@ export async function HrEmployeesSection({ systemId, unit, query = {} }: { syste
           </form>
           {/* HR H1.1 ▸ R8 ตัวกรองสาขา (ผู้ดูทุกสาขา · ร้าน ≥ 2 สาขา) — ผู้ดูที่จำกัดสาขาเห็นเฉพาะสาขาตัวเอง (+ คนที่ยืมตัวเข้ามา) ◂ */}
           {showBranches && (
-            <details data-testid="hr-register-branch-filter" className="relative min-w-0">
+            <details data-testid="hr-register-branch-filter" className="min-w-0 sm:relative">{/* HR VIS-5e · A ◂ merge: walker HSCROLL-PAGE 02-employees-branch-open 390 */}
               <summary data-testid="hr-people-branch" className={pill}>
                 <span className={muted}>{t("branch")}:</span> <b className="inline-block max-w-[10rem] truncate align-bottom">{unitLabel}</b> <span aria-hidden="true">▾</span>
               </summary>
@@ -656,7 +656,7 @@ export async function HrEmployeesSection({ systemId, unit, query = {} }: { syste
             </details>
           )}
           {depts.length > 0 && (
-            <details className="relative min-w-0">{/* HR VIS-5c */}
+            <details className="min-w-0">{/* HR VIS-5c */}{/* HR VIS-5e · A ◂ merge: walker HSCROLL-PAGE 02-employees-dept-open — the menu is placed in the filter row box */}
               <summary data-testid="hr-people-dept" className={pill}>
                 {t("dept")}
                 {dept ? (
@@ -666,7 +666,7 @@ export async function HrEmployeesSection({ systemId, unit, query = {} }: { syste
                 ) : null}{" "}
                 <span aria-hidden="true">▾</span>
               </summary>
-              <div className={dd}>
+              <div className={`${dd.replace("left-0 ", "")} right-0`}>{/* HR VIS-5e · A ◂ merge: the department menu ends at the right edge of the filter row (1440/1024 th: was 10 px past the page · 390: 83–156 px) */}
                 {[{ key: "", label: t("allDepts") }, ...depts.map((d) => ({ key: d, label: d }))].map((c, i) => (
                   <Link key={c.key || "all"} href={href({ dept: c.key, page: "" })} data-testid={`hr-people-dept-opt-${c.key ? i : "all"}`} aria-current={dept === c.key ? "page" : undefined} className={ddItem(dept === c.key)}>
                     {c.label}
