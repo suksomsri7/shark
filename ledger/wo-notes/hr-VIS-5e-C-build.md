@@ -76,3 +76,69 @@ Access: nobody gains or loses access. No new `src/` file, no page/action file to
 - The accepted path of the self clock (no clock site in the seed) · WebKit/Firefox for the fallback (forced in Chromium by stubbing the support probe, as LANES allows) · `hr-self-req-accept/decline` (none offered to the pressed viewers) · `MobileClock.tsx` (imported nowhere, untouched) · correction reject as M/MB (no button shown).
 - 502 of the 526 walk cells are on build `WiEj…`, 24 (09-leave) on `JPrk…` (see R5); the walk was not repeated in full on the final build.
 - Walker states outside the 32 lane-C states (hub, requests, payroll, reports, settings other than connect) were not walked here.
+
+# FINAL ROUND 26 Nov (builder, after the 21 Nov mop-up · head 3874cdf7e = B12 fix, src unchanged since)
+Logs `scratchpad/v5e-c/log4/` (untracked) · pictures + walk `/root/qc/hr-vis5e-c-final/` · build id **`IY45R9YX4afGFOd_bohlg`** (the ONLY build in this round; walker `summary.json` builds = `3874cdf7e · IY45R9YX4afGFOd_bohlg`).
+
+## F1. Start state
+Nothing of lane C running (3273 free) · `seed-hr-walk --down` residue 0 (no manifest) · BKK day 26 Nov ≠ `hr-expected.json` → `seed-hr-qc` re-run first (34/34).
+
+## F2. Suites (forced, `iso.sh qc-hr.sh with-gate-lock.sh`, no timeout wrapper) — `log4/suites/STATUS.txt`
+| suite | result |
+|---|---|
+| qc-hr-vis-5e forced ×2 · unforced | **47/47 · 47/47 · 47/47** (C-R3 green) |
+| vis-5a · 5b · 5c · 5d | 42/42 · 34/34 · 43/43 · 28/28 |
+| priv-2 · priv-3 · priv-3b | 47/47 · 27/28 (**S4** only — normal on a lane; **P5 and P7 green = base**, nothing moved) · 20/20 |
+| h2.2 · h2.10 · h4.3 · leave-3 · preprod-1 · hf-hr-privacy | 60/60 · 57/57 · 45/45 · 53/53 · 57/57 · 194/194 |
+| qc-nav-functions | 10/11 (**S5** HOTEL/BOOKING sub-routes — known) |
+| fitness · fitness-hr, with and without env | 54/54 · 9/9 (both modes) |
+| picker (`pick-suites.sh … e2831c861 HEAD`, 45 suites) | all green except **h0.5 67/71** (S6.2/4/5/7 — known `qc4.sh` child wrapper): h1.1 81 · h2.3 79 · h2.4 68 · h2.5 79 · h2.6 56 · h2.7 94 · h2.9 58 · h2.11 70 · h3.1 58 · h3.2 64 · h3.3 51 · h3.4 85 · h3.5 53 · h3.6 62 · h3.7 68 · h3.8 78 · h3.9 60 · h4.4 86 · h4.6 69 · h4.8 48 · hf-sso 41 · attendance 31 · qc-hr 9 · bulk-ops 13 · leave-booking 14 · payroll 19 · payadjust 27 · payroll-reverse rc 0 · roster 24 · booking-hours-hr 13 · calendar 9 · approval 16 · approval-wiring 7 · approval-edit 12 · crm-c3.3 90 · crm-c0.3 88 · ai-proposals 16 · ai-tools 18 · chat-staff-perms 49 · account-cpa 107 |
+**Typecheck** (MemAvailable 23.5 GB, heap 12288, `ISO_MEM=14000M`): **rc 0** (`log4/chain/typecheck.txt`) — covers the B12 fix and the mop-up oracle `.mts` files.
+
+## F3. Build + walk
+Turn taken at MemAvailable 23.6 GB with no other `next build` running (lanes A/B walking in parallel, none killed) → build rc 0 → serve :3273 → `seed-hr-walk --down` 0 → `seed-hr-qc` → `seed-hr-walk` up → walker `--selftest` **30/30** (15 pos / 15 neg) → walk of all **32 lane-C states**, th + en, 1440/1024/390 + the matrix extra sizes (1280/1366/1536 on the panel states) = **526 cells**, `--fresh`, before any press. (The driving background shell was cut at its 2 h limit while the walk ran; the walk itself, under systemd-run, finished normally — 526/526, contact sheets, its 13 sessions deleted.)
+
+### Walker FAIL table (final build) — split by owner of the file
+| kind | count | where (selector / text) | file · lane |
+|---|---|---|---|
+| NATIVE-PICKER | 648 | `hr-sched-start/end-*` schedule editor (profile schedule tab + people rows) | `ui.tsx` · **A** |
+| NATIVE-PICKER | 32 | `hr-life-offboard-date` | `lifecycle-ui.tsx` · **A** |
+| NATIVE-PICKER | 48 | old leave form `fromDate`/`toDate` (09-leave) | `ui.tsx` · **A** |
+| EN-THAI | 230 | HR tab strip «ภาพรวม · ลงเวลา · …» + page descriptions · kiosk page text «ลงเวลาเอง / ยังไม่มี PIN …» (`ui.tsx:1013-1019`) · old leave page · single-letter avatar initials (employee data) | `ui.tsx` / pages · **A** (data: names) |
+| TAP-44 | 72 | clock-for panel «เข้างาน/ออกงาน» 75×36 / 83×38 (05-attendance-day) | `ui.tsx` · **A** |
+| TAP-44 | 8 | «+ ยื่นใบลา» 91×38 (09-leave) | `ui.tsx` · **A** |
+| TAP-44 | 12 | `hr-people-search-go` sr-only 1×1 | `ui.tsx` · **A** |
+| DISABLED-NO-REASON | 12 | `hr-register-nationality` / `-benefits` (history tab) | `reports-ui.tsx` · **B** |
+| INV-LEAK | 6 | `hr-att-slot-*` for staff (06-month) — own calendar, inventory row too wide (R4) | inventory · controller/T |
+| PAGE-CRASH + CLICK-ERROR | 1 + 1 | `hr-me-empty-home` pressed by plain member N (x5) → `/app` 500 | `src/app/app/page.tsx` · outside HR (pre-existing, owner list) |
+| **lane-C files** | **0** | — | — |
+Identical counts to the 21 Nov walk (728/230/92/12/6/1/1); lane-C states 17–22 (me pages) have no finding at all.
+
+### Pictures opened by me (51, all from this build)
+04-roster O 1024 th · MB 1024 en · O 390 th · M 1440 th — 05-day O 1440 th · M 390 en · MB 1024 en — 06-month O 1024 en · S 390 th · MB 1440 th — 07-corrections O 1440 en · S 390 th · MB 1024 th — 08-kiosk K 1440 th · O 390 th · MB 1024 en — 08-kiosk-pin K 390 en · K 1440 th — 03-edit O 1440 en · MB 390 th — 03-namfon O 1024 en — 03-docs O 390 en — 03-schedule M 1440 th — 03-history O 1440 en — 03-leave P 390 th — 03-pay P 1024 en — 03-jay MB 390 en — 03-bow O 1440 th — 02-panel MB 1280 th · O 390 en — 02-widths O 1280 en — 02-more leave-read 390 en — 14v O 1440 th — 14k key-all 1440 en — 17-me-today S 390 th · PS 1440 en · PS 390 th — 18-week S 1440 en · S 390 th — 19a S 390 en — 19b S 1024 th · S 390 en — 19c S 390 th — 20-pay S 1440 en · S 390 th — 21-slip S 1024 th · S 390 en — 22-profile S 390 en · PS 1024 en — x5 N 390 th · O 390 th — press: p10 OT admin fallback filled · p15 no-site staff th · p6 corrections owner en · LINE login page (see F4).
+What they show for lane-C items: B12 — no «ลงเวลาเข้า»/«เริ่มพัก» under «ยังลงเวลาด้วยมือถือไม่ได้» / "Mobile clock-in is not available" (17 S th, PS th/en); L10 — me pages / week / slip / LINE card en in «26 Nov 2026», th in «26 พ.ย. 2569»; D11 — profile dates «26 Nov 1998» / «26 พ.ย. 2541», LINE digest 17:30 as HrTimeField, OT/leave date fields «—» when empty; O1 «รวม 360 ชม.» once · O2 day heads «7 คน» + «4/1» chip; O4 row buttons on one line; O5 legend swatches, recompute out of the cells; O9 PIN dots; O10 balances strip; O12 cert slot = link + one cert card on /me/hr/pay; O13 «กลับหน้าแรก» on x5; D1/D2 «แผนกหน้าร้าน» / «Dept. หน้าร้าน»; kiosk submit grey until 4 digits.
+Seen, not lane C (left for their owners): «Contract until 30 พ.ย. 69 · in 4 days / Started 19 มิ.ย. 69» on en profile (`lifecycle-ui.tsx:186-191` `dateTh`, lane A, D12) · OT list dates «2 ธ.ค. 69» on the en leave page (`ui.tsx` `HrOtSection` `formatThaiDate`, merge-round item in HR-HANDOFF-1121 §2) · «Sent to payroll … พ.ย. 2569» (attendance-pay-ui, lane B) · en people search placeholder clipped «phoı» at 1280 (lane A, R2) · kiosk page header/no-PIN text Thai on en (`ui.tsx:1013-1019`, lane A).
+
+## F4. Presses (Chromium/puppeteer, build `IY45…`, scripts copied to `scratchpad/v5e-c/final/` with only the output folder and relative import depth changed; output `/root/qc/hr-vis5e-c-final/press{,2,-home}/`)
+- First attempt landed on `/login` for every viewer: the scripts pick the `__Host-` cookie when `APP_ENV` is not `development` in the *client* process, and the lane wrapper does not set it there (probe `final/probe-cookie.mjs`: `shark_session` → 200, `__Host-shark_session` → 307 /login). Re-run with `env APP_ENV=development` on the press process only (no `.env*`, server untouched). The first attempt wrote nothing (all steps refused at login; its attendance cleanup ran).
+- **Error pages / 5xx / pageerror / "Functions cannot be passed": 0** in press + press2 (103 step ids); the only pageerror of the round is the `/app` home crash in `press-home` (below).
+- press2 (77 ids, last result per id): **68 green**; press (26 ids): 15 green. Not green, with reason:
+  - business-rule refusals with Thai service messages, field values delivered correctly: admin correction `c.order`/`c.dup` (same-minute or no IN yet), admin OT overlap «ช่วงเวลานี้มีคำขอ OT…», self correction «ลำดับเข้า–พัก–ออกงาน…» / «…นาทีเดียวกัน…», self leave over days off «ช่วงที่เลือกเป็นวันหยุดทั้งหมด» → re-pressed after a kiosk IN and a 70 s gap: **admin correction O th (APPLIED, 09:50) · M en (PENDING) · O en fallback (APPLIED, 09:58) · self correction S en native · PS th fallback (PENDING, 09:58)** — stored values = picked minute.
+  - p6 reject/cancel corrections: no PENDING correction left to decide (the seeded one was cancelled by S in press, the new ones applied at once) → "no button" is the right UI (picture p6-corr-reject-owner-en); approve O th pressed PENDING→APPROVED; OT approve/reject/revoke green.
+  - press.mjs `selfclock-*` expects the button: obsolete after B12 (script older than the fix) — B12 itself is p15 below.
+  - press.mjs `line-manager-th` once showed «—» after the pick (refused, value kept 07:05); the same step in press2 stored 06:40 — not reproduced.
+- **D11 stored values on this build** (native unless "fb" = support detection stubbed off): correction `at` O th · M en · O en fb · PS th fb · S en · profile 5 dates O th · M en fb · O en fb (29 Feb 2028) · MB th · roster picker O th · MB en fb · M en 1024 · O th 390 fb · admin OT O th · M th fb · O en fb · self OT S th · S en fb · PS en · self leave S en fb · PS en · LINE digest O th 18:45 · O en 07:05 · M th 06:40 (MB: read-only note, no field).
+- **B12 + accepted mobile clock path — pressed** (no seed edit; seed-hr-walk has no clock-site option, `--down/--dry-run/--line` only, so the site was made through the product's own settings UI and removed by the script afterwards): no site → S th/en, PS th/en: no clock button, no break button, hint shown, 0 rows · owner turns on «เปิดลงเวลาด้วยมือถือ» for สาขาหัวหิน (settings rules, `HrClockSite` row) → S th «ลงเวลาออก» → OUT 09:50 · S en «Clock in» → IN 09:52 (break button appears) · S en «Start break» → BREAK_START 09:54, main button «End break» · owner turns it off (en) → buttons gone again · site row deleted (1).
+- Kiosk (K th/en, O th, MB en, M en): submit/break `data-disabled-until="filled"` until 4 digits, then enabled; IN recorded. Roster (O th 1440, MB en 390): preset shift, copy last week, template (55 shifts, cleaned), publish confirm, branch chip, day tabs, rules MAX_DAY/REST disabled with `aria-describedby`.
+- **`hr-me-empty-home` as plain member** (`press-home`): `/app/me/hr` → **200**, renders the unlinked card («ยังใช้หน้า "ของฉัน" ไม่ได้» / "\"Me\" is not available yet") with the link (href `/app`); pressing it → `/app` «This page couldn't load … ERROR 1517104102», direct GET `/app` **500**, same digest. Staff (`hr.leave.request` only) GET `/app` 500 too; owner 200 (link works for owner th/en). Server log: `⨯ Error [ForbiddenError]: ไม่มีสิทธิ์: calendar.event.read`. Cause re-confirmed: `src/app/app/page.tsx:61` `getCalendarEventsAction(...)` inside the page's `Promise.all` → `src/lib/modules/calendar/actions.ts:20` `assertCan(… "calendar.event.read")` throws; both files identical to e2831c861 (pre-existing on main) — not fixed here (owner list).
+- Cleanup: press attendance rows deleted by the scripts; `seed-hr-walk --down` after the presses reported residue 3 (seeded HrOtRequest / HrShiftSwapRequest / HrTimeCorrection rows decided by the presses) → `seed-hr-qc` 34/34 → `--down` **residue 0** (twice) · server :3273 stopped (`acc-v2-serve.sh stop`, own pid group only; 3273 free).
+
+## F5. Item status (final)
+All items of R7 unchanged, plus: **B12 done** (C-R3 green; pictures 17 S th / PS th+en; presses p15 no-site + accepted path). O5 «ดูรอบจ่าย» link stays NOT done (debt per HR-HANDOFF-1121 §3). Access: nobody gains or loses access. ORACLE-EDIT requests this round: **none**.
+
+## F6. Not verified (this round)
+- Real WebKit/Firefox for the date/time fallback (forced in Chromium by stubbing the support probe).
+- Correction reject / cancel as M·MB·S on this build (no PENDING row left at that point; pressed green on build `WiEj…`, correction-ui unchanged since).
+- `hr-self-req-accept/decline` (nothing offered to the pressed viewers) · `MobileClock.tsx` (imported nowhere).
+- `/app` home for non-calendar viewers: crash re-confirmed, not fixed (outside the ticket).
+- Walker states outside the 32 lane-C states.
