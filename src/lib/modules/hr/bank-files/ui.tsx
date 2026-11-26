@@ -10,6 +10,8 @@ import { requireTenant } from "@/lib/core/context";
 import { hrViewerOf } from "../privacy";
 import { BANK_TEXT, bankTextFor, type BankTexts } from "./codes"; // HR H3.5 fix r1 ▸ F7: ข้อความตามภาษาผู้ดู ◂
 import { refusalKey } from "./build";
+import { dayLabel, periodLabel } from "../period-label"; // HR VIS-5e · B ◂ D4: period/day labels by locale
+import { HrDateField } from "../date-fields"; // HR VIS-5e · B ◂ D11
 import { GENERIC_FIELDS } from "./generic";
 import { generateBankFileAction } from "./actions";
 import { canUseBankFiles, getBankProfile, listBankFiles, listBankPresets, listBankRuns, previewBankFile, type BankFileRequest } from "./service";
@@ -69,7 +71,9 @@ export async function BankFileSection({ systemId, sp }: { systemId: string; sp: 
   const viewer = hrViewerOf(auth);
   if (!(await canUseBankFiles(ctx, viewer))) return null;
   const t = await getTranslations("hr.bank");
-  const tx = bankTextFor(await getLocale());
+  const locale = await getLocale(); // HR VIS-5e · B ◂ D4
+  const tx = bankTextFor(locale); // HR VIS-5e · B ◂
+  const whenOf = (iso: string) => { const k = bkkTime(iso); return `${dayLabel(k.slice(0, 10), locale)} ${k.slice(11)}`; }; // HR VIS-5e · B ◂ D4: file times «14 พ.ย. 2569 17:00» / «14 Nov 2026 17:00»
   const [runs, profile, presets] = await Promise.all([listBankRuns(ctx, viewer), getBankProfile(ctx, viewer), listBankPresets(ctx, viewer)]);
   if (!runs.ok) return null;
   const enabled = profile.ok && profile.profile ? profile.profile.formatsEnabled : [];
@@ -114,7 +118,7 @@ export async function BankFileSection({ systemId, sp }: { systemId: string; sp: 
           {runs.items.map((r) => (
             <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[color:var(--color-line)] p-3">
               <span className="text-sm">
-                {t("runLine", { period: r.periodKey, day: r.payDay, amount: baht(r.totalNetSatang) })} <span className={chip}>{r.status === "PAID" ? t("statusPaid") : t("statusApproved")}</span>
+                {t("runLine", { period: periodLabel(r.periodKey, locale), day: dayLabel(r.payDay, locale), amount: baht(r.totalNetSatang) })}{/* HR VIS-5e · B ◂ D4 */} <span className={chip}>{r.status === "PAID" ? t("statusPaid") : t("statusApproved")}</span>
               </span>
               <Link href={`/app/sys/${systemId}/hr/payroll?bank=${encodeURIComponent(r.id)}#hr-bank`} className={r.id === runId ? btn : ghost} data-testid={`hr-bank-open-${r.id}`} aria-current={r.id === runId ? "true" : undefined}>
                 {t("open")}
@@ -164,7 +168,7 @@ export async function BankFileSection({ systemId, sp }: { systemId: string; sp: 
             <div className="flex flex-wrap gap-3">
               <label className={label}>
                 {t("effective")}
-                <input type="date" name="beff" defaultValue={options.effectiveDate ?? run.payDay} className={input} />
+                <HrDateField name="beff" defaultValue={options.effectiveDate ?? run.payDay} label={t("effective")} />{/* HR VIS-5e · B ◂ D11 */}
               </label>
               {enabled.length ? (
                 <label className={label}>
@@ -308,7 +312,7 @@ export async function BankFileSection({ systemId, sp }: { systemId: string; sp: 
                         {f.fileName} {f.format === "KBANK_PCT" || f.format === "KTB_IPAY" ? <span className={warnChip}>{t("untested")}</span> : null}
                       </span>
                       <span className={muted}>{t("fileMeta", { n: f.itemCount, amount: baht(f.totalSatang), x: f.excludedCount, who: f.createdByName ?? t("someone") })}</span>
-                      <span className={muted}>{t("fileWhen", { at: bkkTime(f.createdAt), until: bkkTime(f.expiresAt), d: f.downloads })}</span>
+                      <span className={muted}>{t("fileWhen", { at: whenOf(f.createdAt), until: whenOf(f.expiresAt), d: f.downloads })}{/* HR VIS-5e · B ◂ D4 */}</span>
                     </span>
                     {new Date(f.expiresAt).getTime() > nowMs ? (
                       <a href={`/app/sys/${systemId}/hr/payroll/bank-file/${encodeURIComponent(f.id)}`} className={f.id === justMade ? btn : ghost} data-testid={`hr-bank-dl-${f.id}`} download>
@@ -402,7 +406,7 @@ export async function BankSettingsCard({ systemId, onSaveProfile, onSavePreset, 
             {(["KBANK_PCT", "KTB_IPAY"] as const).map((f) => (
               <label key={f} className={check}>
                 <input type="checkbox" name="formats" value={f} defaultChecked={!!p?.formatsEnabled.includes(f)} className="h-5 w-5 shrink-0" data-testid={`hr-bank-fmt-${f}`} />{/* HR VIS-5d ▸ ไม่ถูกบีบเมื่อป้ายยาว ◂ */}
-                {f === "KBANK_PCT" ? t("fmtKbank") : t("fmtKtb")} <span className={warnChip}>{t("untested")}</span>
+                <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">{f === "KBANK_PCT" ? t("fmtKbank") : t("fmtKtb")} <span className={`${warnChip} whitespace-nowrap`}>{t("untested")}</span></span>{/* HR VIS-5e · B ◂ VIS-5d r1 §8.8 · r2 X1(b): the chip never wraps inside its pill — it drops under the name when the row is narrow */}
               </label>
             ))}
             <p className={muted}>{tx.untestedLong}</p>

@@ -23,6 +23,8 @@
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
 import { createHash } from "node:crypto";
+import { v5eBLitOk } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · B oracle) 20 Nov R-B2 (controller) ◂
+const PM_TEXT = "ต้องตรวจ · เข้า/ออกกลางเดือน — ยังไม่คิดตามสัดส่วน"; // ORACLE-EDIT (HR VIS-5e · B oracle) 20 Nov R-B2 (controller): payroll-ui PARTIAL_MONTH_TEXT at the ticket base ◂
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
@@ -352,9 +354,9 @@ function runStatic(): void {
   const stAt = body.indexOf("strandedAdjustments(");
   chk(
     "S5.5",
-    exAt > ctxAt && stAt > ctxAt && ctxAt > 0 && hrTsx.includes("ยังไม่คิดตามสัดส่วน") && /NEGATIVE_NET/.test(hrTsx) && /PARTIAL_MONTH/.test(hrTsx),
+    exAt > ctxAt && stAt > ctxAt && ctxAt > 0 && v5eBLitOk(hrTsx, PM_TEXT, "ยังไม่คิดตามสัดส่วน") && /NEGATIVE_NET/.test(hrTsx) && /PARTIAL_MONTH/.test(hrTsx), /* ORACLE-EDIT (HR VIS-5e · B oracle) 20 Nov R-B2 (controller): literal OR lane-B key with th = PARTIAL_MONTH_TEXT ◂ */
     "runExclusions + strandedAdjustments หลังด่าน · ข้อความ ต้องตรวจ/ยังไม่คิดตามสัดส่วน · NEGATIVE_NET · PARTIAL_MONTH",
-    `runExclusions@${exAt} stranded@${stAt} ctx@${ctxAt} partialText=${hrTsx.includes("ยังไม่คิดตามสัดส่วน")} NEG=${/NEGATIVE_NET/.test(hrTsx)} PM=${/PARTIAL_MONTH/.test(hrTsx)}`,
+    `runExclusions@${exAt} stranded@${stAt} ctx@${ctxAt} partialText=${v5eBLitOk(hrTsx, PM_TEXT, "ยังไม่คิดตามสัดส่วน")} NEG=${/NEGATIVE_NET/.test(hrTsx)} PM=${/PARTIAL_MONTH/.test(hrTsx)}`, /* ORACLE-EDIT (HR VIS-5e · B oracle) 20 Nov R-B2 (controller) ◂ */
   );
   const act = rd(ACTIONS);
   const a0 = act.indexOf("export async function createPayrollRunAction(");

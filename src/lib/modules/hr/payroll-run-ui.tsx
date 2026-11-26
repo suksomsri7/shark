@@ -11,9 +11,9 @@ import { LAW_MSG } from "./law";
 import { WE_TEXT } from "./work-entries";
 import { ATT_TEXT, attendanceInForceOf } from "./attendance-pay-rules";
 import { H37_CODE_TEXT, H37_TEXT, getPayrollAccounting, payAccountsOfRun } from "./payroll"; // HR H3.7 ▸ จ่ายรอบที่ลงบัญชี: เลือกบัญชีจ่าย + วันที่จ่าย ◂
-import { DateInput } from "@/components/account-v2/DateInput"; // HR H3.7 ◂
+import { HrDateField } from "./date-fields"; // HR H3.7 ◂ // HR VIS-5e · B ◂ D11: the pay-date field (was the account-v2 Thai C.E. text field) = HrDateField, same name paidOn + ISO value
 import { OPENING_TEXT } from "./payroll-opening-rules"; // HR H3.4-YTD ▸ ข้อความคงที่ของ OPENING_OVERLAP (สร้าง/คิดใหม่) ◂
-import { PAY_SCOPE_EXCLUDED_TEXT } from "./scope"; // HR PRIV-2 ▸ หมายเหตุจำนวนคนที่ไม่รวม (ไทล์ยอด = แถวที่เห็นเท่านั้น) ◂
+// HR VIS-5e · B ◂ L11: the excluded-headcount note is hr.run2.excluded (th = PAY_SCOPE_EXCLUDED_TEXT) — the constant stays for the CSV (reports.ts)
 import { MONEY2_TEXT } from "./payroll"; // HR MONEY-2 ▸ R7: ข้อความปฏิเสธ REFUND_BOUND · refundStuck · RUN_LIMIT ◂
 import { runFigures, workedDaysOf } from "./pay-run-view"; // HR VIS-5a ▸ stored-value figures of the run screen (Q1 · Q2) ◂
 import { dayLabel, periodLabel } from "./period-label"; // HR VIS-5a ◂
@@ -27,7 +27,7 @@ const ghost = "btn btn-ghost min-h-[44px] text-sm";
 const card = "flex flex-col gap-3 rounded-2xl border border-[color:var(--color-line)] bg-[color:var(--color-surface)] p-4";
 const muted = "text-sm text-[color:var(--color-muted)]";
 const chip = "inline-flex min-h-[28px] items-center rounded-full border border-[color:var(--color-line)] px-2.5 text-xs";
-const baht = (s: number) => `${s < 0 ? "−" : ""}฿${(Math.abs(s) / 100).toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const baht = (s: number) => `${s < 0 ? "−" : ""}฿${(Math.abs(s) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`; // HR VIS-5e · B ◂ L10: same digits/grouping as before ("฿1,234.00"), no th-TH locale
 
 /** ข้อความคงที่ทั้งหมดที่ปุ่มของส่วนนี้คืนได้ → รหัสสั้นบน URL (?r2=) — ไม่แสดงข้อความอิสระ */
 export const RUN2_MSG: Record<string, string> = Object.fromEntries([
@@ -44,6 +44,25 @@ export const RUN2_MSG: Record<string, string> = Object.fromEntries([
   ...Object.entries(MONEY2_TEXT).map(([k, v]) => [`m.${k}`, v]), // HR MONEY-2 ▸ R7: กลับรายการ (REFUND_BOUND · refundStuck) · สร้าง/ดึงข้อมูลใหม่ (RUN_LIMIT) ◂
 ]);
 export const run2MsgCode = (reason: string | undefined) => (reason ? (Object.entries(RUN2_MSG).find(([, v]) => v === reason)?.[0] ?? "failed") : "failed");
+
+// HR VIS-5e · B ▸ pure helpers of the run screen (oracle B-V1 · B-V3) ◂
+/** Y14 · OQ5: worked days of one person — null ("—") when the period has no work-day rows, the person is missing or has no day with work (never "0 วัน") · HR VIS-5e · B ◂ */
+export function run2WorkedDays(days: ReadonlyMap<string, number> | null, employeeId: string): number | null {
+  const n = days ? days.get(employeeId) : undefined; // HR VIS-5e · B ◂
+  return typeof n === "number" && n > 0 ? n : null; // HR VIS-5e · B ◂
+}
+/** OQ9 (R-B1): review codes that do NOT block approval (approveRunV2 allows them) = warn · every other code (PENDING_LEAVE · YTD_REBUILD · unknown) = fix · HR VIS-5e · B ◂ */
+const RUN2_WARN_CODES = new Set(["WORKED_ON_LEAVE", "UNPLANNED", "HOLIDAY_LEAVE", "RECEIVABLE", "RECEIVABLE_ATT", "YTD_OPENING"]); // HR VIS-5e · B ◂
+export function run2ReviewSplit(review: readonly { code: string }[]): { fix: number; warn: number } {
+  const warn = review.filter((x) => RUN2_WARN_CODES.has(x.code)).length; // HR VIS-5e · B ◂
+  return { fix: review.length - warn, warn }; // HR VIS-5e · B ◂
+}
+type Tx = (key: string, values?: Record<string, string | number>) => string; // HR VIS-5e · B ◂
+/** B4 · B5 · OQ9: draft banner «ร่าง · ต้องแก้ N · เตือน M» (a zero part is not shown · nothing → «ร่าง · พร้อมอนุมัติ») + stepper line (fixes only, "" when none) · t = hr.run2 · HR VIS-5e · B ◂ */
+export function run2DraftTexts(t: Tx, s: { fix: number; warn: number }): { banner: string; step: string } {
+  const parts = [s.fix > 0 ? t("draftFix", { n: s.fix }) : "", s.warn > 0 ? t("draftWarn", { n: s.warn }) : ""].filter(Boolean); // HR VIS-5e · B ◂
+  return { banner: parts.length ? t("draftBanner", { parts: parts.join(" · ") }) : t("draftReady"), step: s.fix > 0 ? t("stepFix", { n: s.fix }) : "" }; // HR VIS-5e · B ◂
+}
 
 type Act = (fd: FormData) => Promise<void>;
 export type Run2Actions = { create: Act | null; rebuild: Act | null; approve: Act | null; pay: Act | null; reverse: Act | null; confirm: Act | null; sync: Act | null };
@@ -100,6 +119,10 @@ export async function PayrollRunSection({ systemId, periodKey, runId, flash, fla
   const sel = canMoney ? (rows.find((r) => r.employeeId === emp) ?? null) : null;
   const [bankOk, filingOk] = canMoney && run ? await Promise.all([canUseBankFiles(ctx, viewer), canUseFilings(ctx, viewer)]) : [false, false];
   const reviewN = pv && pv.ok && "review" in pv ? pv.review.length : 0;
+  const draftTexts = run2DraftTexts(t as unknown as Tx, run2ReviewSplit(pv && pv.ok && "review" in pv ? pv.review : [])); // HR VIS-5e · B ◂ OQ9: fix/warn split of the review list
+  const fixN = pv && pv.ok && "review" in pv ? run2ReviewSplit(pv.review).fix : 0; // HR VIS-5e · B ◂
+  const daysText = (n: number | null) => (n === null ? "—" : t("days", { n })); // HR VIS-5e · B ◂ Y14 · OQ5: "—" instead of "0 วัน"
+  const rvText = (code: string) => (code === "YTD_OPENING" && !filingOk ? `${t("rs_YTD_OPENING")} — ${t("askOwner")}` : t(`rv_${code}`)); // HR VIS-5e · B ◂ B9: a viewer without the ytd view gets the short line + "ask the owner" (no instruction to press a button they do not have)
   const people = pv && pv.ok ? pv.rows.length : 0;
   const runPeriod = String(run?.periodKey ?? pick?.periodKey ?? periodKey);
   const label = (k: string) => periodLabel(k, locale); // HR VIS-5a ▸ "ก.ย. 2569" / "Sep 2026" ◂
@@ -123,7 +146,7 @@ export async function PayrollRunSection({ systemId, periodKey, runId, flash, fla
   const xl = sel ? "hidden @min-[940px]:table-cell" : "hidden xl:table-cell";
   const mdUntilXl = sel ? "hidden md:@max-[940px]:table-cell" : "hidden md:table-cell xl:hidden"; // HR VIS-5a ▸ r3: stored-additions variant where the OT column is hidden ◂
   const mdMid = sel ? "hidden @min-[680px]:table-cell" : md; // ค่าจ้างฐาน · ปสส. ◂
-  const px = sel ? "px-2" : "px-2 xl:px-3"; // drawer open: tight cells at every width (mockup .pt 8 px) ◂
+  const px = sel ? "px-1.5 xl:px-2" : "px-1.5 xl:px-2 2xl:px-3"; // HR VIS-5e · B ◂ Y17: 6 px cells below xl · 8 px at xl (ten columns + a million-baht row fit the frame at 1024 / 1280 / 1366, th and en) · 12 px from 2xl (the frame keeps its scroll fallback) // drawer open: tight cells at every width (mockup .pt 8 px) ◂
   const num = `whitespace-nowrap ${px} py-2.5 text-right tabular-nums`; // HR VIS-5a ▸ F7: money never wraps · P2: tighter cells below xl so the status badge always fits the card ◂
   const sub = "block whitespace-normal text-xs text-[color:var(--color-muted)]"; // HR VIS-5a ▸ P2: code labels under amounts wrap (they must not widen the column) ◂
   const reasonCls = "hidden whitespace-normal pt-1 text-xs text-[color:var(--color-muted)] [overflow-wrap:anywhere] xl:block"; // HR VIS-5a ▸ P2: the short reason shows ≥1280 · r4b B-4: also with the drawer open (mockup 06 keeps it) — it wraps inside the status cell, the chip stays nowrap ◂
@@ -135,9 +158,9 @@ export async function PayrollRunSection({ systemId, periodKey, runId, flash, fla
   const statusChip = (review: boolean) => (!draft ? chipOf(t(`st_${status}`), "text-[color:var(--color-muted)]") : review ? chipOf(t("rowReview"), "border-[color:var(--color-danger)] text-[color:var(--color-danger)]") : chipOf(t("rowReady"), "border-[color:var(--color-ink)] font-medium"));
   const reasonOf = (r: (typeof rows)[number]) => (r.review.length ? t(`rs_${r.review[0]!.code}`) + (r.review.length > 1 ? ` +${r.review.length - 1}` : "") : r.flags.includes("NEGATIVE_NET") ? t("rs_NEGATIVE_NET") : "");
   const tile = (k: string, v: number | null, note?: string, hero = false) => (
-    <div key={k} className={hero ? "col-span-2 flex min-w-0 flex-col gap-1 rounded-2xl bg-[color:var(--color-ink)] p-4 text-[color:var(--color-surface)] lg:col-span-1" : "flex min-w-0 flex-col gap-1 rounded-2xl border border-[color:var(--color-line)] p-4"}>
+    <div key={k} className={hero ? "col-span-2 flex min-w-0 flex-col gap-1 rounded-2xl bg-[color:var(--color-ink)] p-4 text-[color:var(--color-surface)] lg:col-span-1 lg:max-xl:p-3" : "flex min-w-0 flex-col gap-1 rounded-2xl border border-[color:var(--color-line)] p-4 lg:max-xl:p-3"}>{/* HR VIS-5e · B ◂ Y12/Y17: four tiles per row at lg (≈160 px each) — tighter padding there */}
       <dt className={`break-words [overflow-wrap:anywhere] ${hero ? "text-sm opacity-80" : muted}`}>{t(`tile_${k}`)}</dt>
-      <dd className={`whitespace-nowrap text-lg font-semibold tabular-nums sm:text-2xl ${hero || v === null ? "" : tone(v)}`}>{amt(v)}</dd>
+      <dd className={`whitespace-nowrap text-lg font-semibold tabular-nums sm:text-2xl lg:max-xl:text-base ${hero || v === null ? "" : tone(v)}`}>{amt(v)}</dd>{/* HR VIS-5e · B ◂ Y12/Y17: million-baht figures stay inside the tile at 1024 */}
       {note ? <dd className={hero ? "text-xs opacity-80" : "text-xs text-[color:var(--color-muted)]"}>{note}</dd> : null}
     </div>
   );
@@ -165,7 +188,7 @@ export async function PayrollRunSection({ systemId, periodKey, runId, flash, fla
       {hidden({ periodKey })}
       <label className="flex flex-col text-sm">
         {t("payDate")}
-        <input type="date" name="payDate" required className="input min-h-[44px]" />
+        <HrDateField className="min-w-[8rem]" name="payDate" required label={t("payDate")} /> {/* HR VIS-5e · B ◂ D11 */}
       </label>
       <button type="submit" className={btn} data-testid="hr-run2-create">
         {t("create", { period: label(periodKey) })}
@@ -180,8 +203,8 @@ export async function PayrollRunSection({ systemId, periodKey, runId, flash, fla
       ? "border-[color:var(--color-accent)] bg-[color:var(--color-accent-soft)]"
       : "border-[color:var(--color-line)] bg-[color:var(--color-stage)]";
   return (
-    <section className="flex flex-col gap-4" id="hr-run2" data-testid="hr-run2" aria-label={t("title")}> {/* HR VIS-5a ◂ */}
-      <div className={`flex flex-col gap-3 md:flex-row md:items-start md:justify-between ${top}`}>
+    <section className="flex scroll-mt-24 flex-col gap-4" id="hr-run2" data-testid="hr-run2" aria-label={t("title")}> {/* HR VIS-5a ◂ */}{/* HR VIS-5e · B ◂ B6: the #hr-run2 anchor clears the top bar */}
+      <div className={`flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between ${top}`}>{/* HR VIS-5e · B ◂ Y12: header buttons move under the title below xl (at 1024 the ≈690 px frame broke the title into two lines beside three buttons) */}
         <div className="flex min-w-0 flex-col gap-1">
           <p className="text-xs text-[color:var(--color-muted)]">
             {t("crumb")} › {t("title")}
@@ -189,7 +212,7 @@ export async function PayrollRunSection({ systemId, periodKey, runId, flash, fla
           <h2 className="text-2xl font-semibold">{t("heading", { period: label(runPeriod) })}</h2>
           {run && <p className={muted}>{run.payDate ? t("subline", { payDate: dayLabel(run.payDate as Date | string | null, locale), n: people }) : t("tileNotePeople", { n: people })}</p>}
           {/* HR PRIV-2 ▸ R1(c): ผู้ดูที่จำกัดสาขา — ยอดในไทล์มาจากแถวที่เห็นเท่านั้น (previewPayrollRunV2) · บอกจำนวนคนที่ไม่รวม ไม่มีชื่อ/ยอด ◂ */}
-          {canMoney && run && Number(run.excludedHeadcount ?? 0) > 0 && <p className={muted} data-testid="hr-run2-excluded">{PAY_SCOPE_EXCLUDED_TEXT.replace("{n}", String(Number(run.excludedHeadcount)))}</p>}
+          {canMoney && run && Number(run.excludedHeadcount ?? 0) > 0 && <p className={muted} data-testid="hr-run2-excluded">{t("excluded", { n: Number(run.excludedHeadcount) })}</p>}{/* HR VIS-5e · B ◂ L11 */}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {act.sync && !frozen && (!run || draft) && (
@@ -216,7 +239,7 @@ export async function PayrollRunSection({ systemId, periodKey, runId, flash, fla
         </div>
       </div>
       {flash && (
-        <p role={flashOk ? "status" : "alert"} className={`${flashOk ? muted : "text-sm font-medium text-[color:var(--color-danger)]"} ${top}`} data-testid="hr-run2-flash"> {/* HR VIS-5a ◂ */}
+        <p role={flashOk ? "status" : "alert"} className={`rounded-xl border p-3 ${flashOk ? "border-[color:var(--color-ink)] bg-[color:var(--color-surface)] text-sm font-medium" : "border-[color:var(--color-danger)] text-sm font-medium text-[color:var(--color-danger)]"} ${top}`} data-testid="hr-run2-flash"> {/* HR VIS-5a ◂ */}{/* HR VIS-5e · B ◂ B6: bordered box */}
           {flash}
         </p>
       )}
@@ -259,7 +282,7 @@ export async function PayrollRunSection({ systemId, periodKey, runId, flash, fla
           <div data-testid="hr-run2-banner" role={status === "REVERSED" || !v2run ? "note" : undefined} className={`flex flex-col gap-0.5 rounded-2xl border p-3 text-sm ${bannerCls} ${top}`}>
             {!v2run ? <p className="font-semibold">{t("bannerV1Title")}</p> : null}
             <p>
-              {status === "REVERSED" ? t("banner_REVERSED") : !v2run ? t("bannerV1") : canMoney && status === "DRAFT" ? t("banner_DRAFT", { n: reviewN }) : canMoney && status === "PAID" ? t("banner_PAID", { date: dayLabel(run.payDate as Date | string | null, locale) }) : canMoney && status === "APPROVED" ? t("banner_APPROVED") : t(`st_${status}`)}
+              {status === "REVERSED" ? t("banner_REVERSED") : !v2run ? t("bannerV1") : canMoney && status === "DRAFT" ? draftTexts.banner /* HR VIS-5e · B ◂ OQ9 */ : canMoney && status === "PAID" ? t("banner_PAID", { date: dayLabel(run.payDate as Date | string | null, locale) }) : canMoney && status === "APPROVED" ? t("banner_APPROVED") : t(`st_${status}`)}
               {!v2run ? (
                 <>
                   {" "}
@@ -278,7 +301,7 @@ export async function PayrollRunSection({ systemId, periodKey, runId, flash, fla
                   <span className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-sm ${i === step ? "border-[color:var(--color-accent)] bg-[color:var(--color-accent)] font-semibold text-[color:var(--color-accent-fg)]" : i < step ? "border-[color:var(--color-ink)]" : "border-[color:var(--color-line)] text-[color:var(--color-muted)]"}`}>{i < step ? "✓" : i + 1}</span>
                   <span className="flex min-w-0 flex-col leading-tight">
                     <span className={`truncate text-sm ${i === step ? "font-semibold text-[color:var(--color-accent)]" : i < step ? "" : "text-[color:var(--color-muted)]"}`}>{t(s)}</span>
-                    {i === 1 && canMoney && draft ? <span className="truncate text-xs text-[color:var(--color-muted)]">{t("stepReviewSub", { n: reviewN })}</span> : null}
+                    {i === 1 && canMoney && draft && draftTexts.step ? <span className="text-xs text-[color:var(--color-muted)]">{draftTexts.step}</span> : null}{/* HR VIS-5e · B ◂ OQ9 fixes only · Y12 no "…" */}
                   </span>
                   {i < STEPS.length - 1 ? <span aria-hidden="true" className="h-px min-w-3 flex-1 bg-[color:var(--color-line)]" /> : null}
                 </li>
@@ -326,14 +349,16 @@ export async function PayrollRunSection({ systemId, periodKey, runId, flash, fla
                         return (
                           <tr key={r.employeeId} className={`border-t border-[color:var(--color-line)] align-top ${on ? "bg-[color:var(--color-accent-soft)] shadow-[inset_3px_0_0_var(--color-accent)]" : ""}`}>
                             <td className={`${px} py-1`}>{/* HR VIS-5a ◂ */}
+                              <div className="flex items-center justify-between gap-2 md:block">{/* HR VIS-5e · B ◂ Y13 */}
                               <Link href={`${runQs}&emp=${encodeURIComponent(r.employeeId)}#hr-run2-drawer`} data-testid={`hr-run2-lines-${r.employeeId}`} aria-current={on ? "true" : undefined} className="flex min-h-[44px] flex-col justify-center underline-offset-2 hover:underline">
                                 <span className="font-medium">{r.name}</span>
                                 <span className="text-xs text-[color:var(--color-muted)]">{t(`pt_${r.payType}`)}</span>
                               </Link>
-                              <span className="mb-1.5 flex md:hidden">{statusChip(!!f?.review)}</span>
+                              <span className="flex shrink-0 md:hidden">{statusChip(!!f?.review)}</span>{/* HR VIS-5e · B ◂ Y13: at 390 the status chip sits beside the name (row 54 px instead of 87) */}
+                              </div>{/* HR VIS-5e · B ◂ Y13 */}
                             </td>
                             <td className={`${mdMid} ${num}`}>{baht(c.base)}</td>{/* HR VIS-5a ◂ */}
-                            <td className={`${xl} ${num}`}>{days ? t("days", { n: days.get(r.employeeId) ?? 0 }) : "—"}</td>
+                            <td className={`${xl} ${num}`}>{daysText(run2WorkedDays(days, r.employeeId))}</td>{/* HR VIS-5e · B ◂ Y14 */}
                             <td className={`${xl} ${num}`}>{f?.otSatang ? baht(f.otSatang) : "—"}</td>
                             <td className={`${xl} ${num}`}>
                               {baht(f?.addNoOtSatang ?? r.addSatang)}
@@ -351,7 +376,7 @@ export async function PayrollRunSection({ systemId, periodKey, runId, flash, fla
                             <td className={`${mdMid} ${num}`}>{baht(c.sso)}</td>{/* HR VIS-5a ◂ */}
                             <td className={`${xl} ${num}`}>{baht(c.wht)}</td>
                             <td className={`${num} font-semibold`}>{baht(r.netSatang)}</td>
-                            <td className={`${md} ${px} py-2.5`}>{/* HR VIS-5a ◂ */}
+                            <td className={`${md} ${px} py-2.5 ${sel ? "@min-[680px]:min-w-[9.5rem]" : "min-[1400px]:min-w-[10.5rem]"}`}>{/* HR VIS-5a ◂ */}{/* HR VIS-5e · B ◂ Y19: wide table (drawer closed ≥ 1400 px · drawer open with a ≥ 680 px frame) — the short reason gets one line instead of two or three */}
                               {statusChip(!!f?.review)}
                               {draft && f?.review ? <span className={reasonCls}>{reasonOf(r)}</span> : null}
                             </td>
@@ -374,7 +399,7 @@ export async function PayrollRunSection({ systemId, periodKey, runId, flash, fla
                         <td className={`${mdMid} ${num}`}>{baht(tileOf.ssoEe)}</td>{/* HR VIS-5a ◂ */}
                         <td className={`${xl} ${num}`}>{baht(tileOf.wht)}</td>
                         <td className={num}>{baht(tileOf.net)}</td>
-                        <td className={`${md} ${sel ? "px-2" : "whitespace-nowrap px-3"} py-2.5 text-xs font-normal`}>{draft ? t("totalsStatus", { ready: fig.ready, review: fig.review }) : t(`st_${status}`)}</td>{/* HR VIS-5a ▸ r4 B1: totals status may wrap with the drawer open ◂ */}
+                        <td className={`${md} ${sel ? "px-2" : `whitespace-nowrap ${px}`} py-2.5 text-xs font-normal`}>{/* HR VIS-5e · B ◂ Y17: same cell padding as the rows */}{draft ? t("totalsStatus", { ready: fig.ready, review: fig.review }) : t(`st_${status}`)}</td>{/* HR VIS-5a ▸ r4 B1: totals status may wrap with the drawer open ◂ */}
                       </tr>
                     </tfoot>,
                   )}
@@ -396,13 +421,13 @@ export async function PayrollRunSection({ systemId, periodKey, runId, flash, fla
                     </li>
                   );
                   return (
-                    <aside id="hr-run2-drawer" data-testid="hr-run2-drawer" aria-label={t("drawerTitle", { name: sel.name })} className="flex flex-col gap-4 rounded-2xl border border-[color:var(--color-line)] bg-[color:var(--color-surface)] p-4">
+                    <aside id="hr-run2-drawer" data-testid="hr-run2-drawer" aria-label={t("drawerTitle", { name: sel.name })} className="flex flex-col gap-4 rounded-2xl border border-[color:var(--color-line)] bg-[color:var(--color-surface)] p-4 xl:sticky xl:top-20">{/* HR VIS-5e · B ◂ Y15: the drawer stays in view beside a long table */}
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex min-w-0 flex-col gap-0.5">
-                          <h3 className="text-lg font-semibold">{t("drawerTitle", { name: sel.name })}</h3>
+                          <h3 className="text-lg font-semibold">{t("drawerHead", { name: sel.name })}</h3>{/* HR VIS-5e · B ◂ Y20: shorter en title (th unchanged) */}
                           <p className="text-xs text-[color:var(--color-muted)]">
                             {t(`pt_${sel.payType}`)}
-                            {days ? ` · ${t("days", { n: days.get(sel.employeeId) ?? 0 })}` : ""}
+                            {` · ${daysText(run2WorkedDays(days, sel.employeeId))}`}{/* HR VIS-5e · B ◂ Y14 */}
                           </p>
                         </div>
                         <Link href={`${runQs}#hr-run2-table`} className={ghost}>
@@ -436,7 +461,7 @@ export async function PayrollRunSection({ systemId, periodKey, runId, flash, fla
                         <span className="whitespace-nowrap text-2xl font-semibold tabular-nums">{baht(sel.netSatang)}</span>
                       </p>
                       {sel.flags.length > 0 && <p className="text-xs">{sel.flags.map((x) => t(`fl_${x}`)).join(" · ")}</p>}
-                      {sel.review.length > 0 && <p className="text-xs">{sel.review.map((x) => t(`rv_${x.code}`)).join(" · ")}</p>}
+                      {sel.review.length > 0 && <p className="text-xs">{sel.review.map((x) => rvText(x.code)).join(" · ")}</p>}{/* HR VIS-5e · B ◂ B9 */}
                       <div className="grid grid-cols-2 gap-2">
                         <Link href={`/app/sys/${systemId}/hr/attendance?view=month&employee=${encodeURIComponent(sel.employeeId)}&month=${runPeriod}`} className={`${ghost} justify-center`}>
                           {t("drawerAtt")}
@@ -453,14 +478,14 @@ export async function PayrollRunSection({ systemId, periodKey, runId, flash, fla
                 })()}
               </div>
               {draft && (
-              <details data-testid="hr-run2-review" className="rounded-2xl border border-[color:var(--color-line)]"> {/* HR VIS-5a ◂ */}
+              <details data-testid="hr-run2-review" open={fixN > 0} className="rounded-2xl border border-[color:var(--color-line)]"> {/* HR VIS-5a ◂ */}{/* HR VIS-5e · B ◂ B5: open when something must be fixed */}
                 <summary className="flex min-h-[44px] cursor-pointer items-center px-4 text-sm font-semibold">{reviewN === 0 ? t("reviewNone") : t("review", { n: reviewN })}</summary>
                 <div className="flex flex-col gap-3 px-4 pb-4">
                   <Warnings flags={[...new Set(pv.rows.flatMap((r) => r.flags))]} t={t} />
                   {reviewGroups.map(([code, xs]) => (
                     <div key={code} className="flex flex-col gap-0.5 text-sm">
                       <p className="font-medium">
-                        {t(`rv_${code}`)} · {xs.length}
+                        {rvText(code)} · {xs.length}{/* HR VIS-5e · B ◂ B9 */}
                       </p>
                       <p className={muted}>{xs.map((x) => `${x.name} (${x.day ? dayLabel(x.day, locale) : t("wholePeriod")})`).join(" · ")}</p>
                       {code === "YTD_OPENING" && filingOk ? <a href={`${base}?view=ytd#hr-ytd-card`} data-testid="hr-run2-ytd-link" className="inline-flex min-h-[44px] items-center self-start underline-offset-2 hover:underline">{t("ytdLink")}</a> : null} {/* HR H3.4-YTD ▸ ไปการ์ดยอดยกมา ◂ */}{/* HR VIS-5a ▸ r4 B2: link only for a viewer with the ytd view (filingOk = the page's navOn.ytd gate) · others keep the review line as plain text ◂ */}
@@ -513,7 +538,7 @@ export async function PayrollRunSection({ systemId, periodKey, runId, flash, fla
                 {status === "APPROVED" && allRun && act.pay && (
                   <form action={act.pay} className="flex flex-wrap items-end gap-2">
                     {hidden({ runId: String(run.id), periodKey })}
-                    <PayFields ctx={ctx} runId={String(run.id)} periodKey={label(periodKey)} />
+                    <PayFields ctx={ctx} runId={String(run.id)} periodText={label(periodKey)} />{/* HR VIS-5e · B ◂ */}
                     <button type="submit" className={btn} data-testid="hr-run2-pay">
                       {t("pay")}
                     </button>
@@ -611,7 +636,7 @@ async function BranchConfirm({ systemId, runId, status, steps, act, t, unitIds }
 
 // HR H3.7 ▸ ช่องของปุ่มจ่าย สำหรับรอบที่ลงบัญชีแล้ว (สมุดที่บันทึกไว้ในรอบ): บัญชีเงินที่จ่าย (ค่าเริ่มต้น = ที่เจ้าของตั้ง) + วันที่จ่าย (วันแรกของงวด … วันนี้) ·
 //   รอบที่ไม่ได้ลงบัญชี = ไม่มีช่อง (จ่ายแบบเดิม) ◂
-async function PayFields({ ctx, runId, periodKey }: { ctx: { tenantId: string; systemId: string }; runId: string; periodKey: string }) {
+async function PayFields({ ctx, runId, periodText }: { ctx: { tenantId: string; systemId: string }; runId: string; periodText: string }) { // HR VIS-5e · B ◂ prop = the period label
   const accounts = await payAccountsOfRun(ctx, runId);
   if (!accounts.length) return null;
   const t = await getTranslations("hr.payacct");
@@ -630,8 +655,8 @@ async function PayFields({ ctx, runId, periodKey }: { ctx: { tenantId: string; s
         </select>
       </label>
       <label className="flex flex-col text-sm">
-        {t("paidOn", { period: periodKey })}
-        <DateInput name="paidOn" testId="hr-markpaid-date" />
+        {t("paidOn", { period: periodText })}{/* HR VIS-5e · B ◂ */}
+        <HrDateField className="min-w-[8rem]" name="paidOn" testId="hr-markpaid-date" label={t("paidOn", { period: periodText })} />{/* HR VIS-5e · B ◂ empty field keeps a usable width */}
       </label>
     </>
   );
@@ -661,6 +686,7 @@ export async function PayrollEngineCard({ systemId, flash, flashOk, onSave }: { 
           {flash}
         </p>
       )}
+      {!owner && <p className="text-xs text-[color:var(--color-muted)]">{t("engineRoNote")}</p>}{/* HR VIS-5e · B ◂ VIS-5d r1 N5: read-only card names its reason */}
       {owner && (
         <form action={onSave!} className="flex flex-wrap items-end gap-x-3 gap-y-2">{/* HR VIS-5d ▸ รุ่น · เพดาน 2 ช่อง · ปุ่ม: แถวเดียวเมื่อพอ ไม่พอให้ขึ้นบรรทัดใหม่ (ตัวเลือกอ่านได้ครบ ป้ายไม่เกิน 2 บรรทัด) ◂ */}
           <input type="hidden" name="systemId" value={systemId} />

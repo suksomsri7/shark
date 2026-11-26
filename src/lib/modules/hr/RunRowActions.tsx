@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import { HrDateField, HrMonthField } from "./date-fields"; // HR VIS-5e · B ◂ D11 · L7: texts from hr.payadj (th = old literal) via the `text` prop
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { SubmitButton } from "@/components/ui/SubmitButton";
 import { approvePayrollRunAction, createPayrollRunAction, deleteDraftRunAction, moveStrandedAdjustmentAction, recomputeDraftRunAction } from "./payroll-actions";
@@ -14,6 +15,10 @@ import { approvePayrollRunAction, createPayrollRunAction, deleteDraftRunAction, 
 // ปุ่มของร่างมีเฉพาะรอบที่ยังเป็นร่าง — อนุมัติแล้ว/จ่าย/กลับรายการ ใช้ทางของสถานะนั้น
 // H0.1 ▸ CR16: + `expectDigest` = ลายนิ้วมือแถวพนักงานที่หน้า (server component) คำนวณมาให้ทาง prop `itemsDigest` — ไฟล์นี้ไม่คำนวณเอง ◂
 type Op = "approve" | "recompute" | "delete";
+/** HR VIS-5e · B ◂ texts come from the server as a plain prop (hr.payadj values) — {x} filled here */
+type Text = Record<string, string>; // HR VIS-5e · B ◂
+const fill = (s: string, v?: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (m, k: string) => (v && k in v ? String(v[k]) : m)); // HR VIS-5e · B ◂
+
 type Res = { ok: boolean; reason?: string; op: Op; n: number } | null;
 
 const triggerBase = "min-h-[44px] rounded-full border px-3 text-xs hover:bg-[color:var(--color-surface-2)]";
@@ -21,9 +26,11 @@ const triggerBase = "min-h-[44px] rounded-full border px-3 text-xs hover:bg-[col
 const opOf = (v: FormDataEntryValue | null): Op => (v === "approve" ? "approve" : v === "delete" ? "delete" : "recompute");
 
 export default function RunRowActions({
+  text, // HR VIS-5e · B ◂
   systemId,
   runId,
   periodKey,
+  periodText, // HR VIS-5e · B ◂ D2: period label made on the server (dialog titles)
   status,
   totalNetSatang,
   totalGrossSatang,
@@ -31,9 +38,11 @@ export default function RunRowActions({
   itemsDigest,
   approveDetail,
 }: {
+  text: Text; // HR VIS-5e · B ◂
   systemId: string;
   runId: string;
   periodKey: string;
+  periodText: string; // HR VIS-5e · B ◂
   status: string;
   totalNetSatang: number;
   totalGrossSatang: number;
@@ -41,6 +50,7 @@ export default function RunRowActions({
   itemsDigest: string;
   approveDetail: string;
 }) {
+  const t = (k: string, v?: Record<string, string | number>) => fill(text[k] ?? k, v); // HR VIS-5e · B ◂
   const [state, run] = useActionState<Res, FormData>(async (prev, formData) => {
     const op = opOf(formData.get("op"));
     const r = op === "approve" ? await approvePayrollRunAction(formData) : op === "delete" ? await deleteDraftRunAction(formData) : await recomputeDraftRunAction(formData);
@@ -55,32 +65,32 @@ export default function RunRowActions({
       <ConfirmDialog
         key={`approve-${n}`}
         fields={{ systemId, runId, op: "approve", expectNet: String(totalNetSatang), expectItems: String(itemCount), expectGross: String(totalGrossSatang), expectDigest: itemsDigest }}
-        triggerLabel="อนุมัติ"
-        triggerClassName="rounded-full border px-3 py-1.5 text-xs hover:bg-[color:var(--color-surface-2)]"
-        title={`อนุมัติรอบจ่ายงวด ${periodKey}?`}
+        triggerLabel={t("approve")} // HR VIS-5e · B ◂ B7 44 px · D2 label
+        triggerClassName={triggerBase}
+        title={t("approveTitle", { period: periodText })}
         detail={approveDetail}
-        confirmLabel="ยืนยันอนุมัติ"
+        confirmLabel={t("approveConfirm")} // HR VIS-5e · B ◂
         action={run}
         testId={`hr-payroll-run-${periodKey}-approve`}
       />
       <ConfirmDialog
         key={`recompute-${n}`}
-        triggerLabel="ดึงข้อมูลใหม่"
+        triggerLabel={t("recompute")} // HR VIS-5e · B ◂
         triggerClassName={triggerBase}
-        title={`ดึงข้อมูลใหม่ของรอบจ่ายงวด ${periodKey}?`}
-        detail="คำนวณรอบจ่ายใหม่จากข้อมูลปัจจุบัน — เงินเดือน ประกันสังคม และภาษีของทุกคนที่มีโปรไฟล์เงินเดือน รวมรายการเพิ่ม/หักที่อนุมัติแล้วของงวด · ตัวเลขอาจเปลี่ยน กรุณาตรวจอีกครั้งก่อนอนุมัติ"
-        confirmLabel="ยืนยันคำนวณใหม่"
+        title={t("recomputeTitle", { period: periodText })} // HR VIS-5e · B ◂
+        detail={t("recomputeDetail")}
+        confirmLabel={t("recomputeConfirm")}
         action={run}
         fields={{ systemId, runId, op: "recompute" }}
         testId={`hr-payroll-run-${periodKey}-recompute`}
       />
       <ConfirmDialog
         key={`delete-${n}`}
-        triggerLabel="ลบร่าง"
+        triggerLabel={t("deleteDraft")} // HR VIS-5e · B ◂
         triggerClassName={`${triggerBase} text-[color:var(--color-danger)]`}
-        title={`ลบรอบร่างงวด ${periodKey}?`}
-        detail="รอบนี้ยังไม่ได้อนุมัติและยังไม่ได้ลงบัญชี — ลบแล้วรายการเพิ่ม/หักที่อนุมัติแล้วจะกลับไปรอรอบใหม่ของงวดนี้ และสร้างรอบของงวดนี้ใหม่ได้"
-        confirmLabel="ยืนยันลบร่าง"
+        title={t("deleteTitle", { period: periodText })} // HR VIS-5e · B ◂
+        detail={t("deleteDetail")}
+        confirmLabel={t("deleteConfirm")}
         danger
         action={run}
         fields={{ systemId, runId, op: "delete" }}
@@ -88,12 +98,12 @@ export default function RunRowActions({
       />
       {state && !state.ok && (
         <span role="alert" data-testid={`hr-payroll-run-${periodKey}-error`} className="max-w-[16rem] text-xs text-[color:var(--color-danger)]">
-          ไม่สำเร็จ: {state.reason}
+          {t("failedPrefix")}{state.reason}{/* HR VIS-5e · B ◂ */}
         </span>
       )}
       {state?.ok && state.op === "recompute" && (
         <span role="status" className="text-xs text-[color:var(--color-muted)]">
-          คำนวณใหม่แล้ว
+          {t("recomputed")}{/* HR VIS-5e · B ◂ */}
         </span>
       )}
     </>
@@ -105,25 +115,26 @@ export default function RunRowActions({
 type FormRes = { ok: boolean; reason?: string } | null;
 const muted = "text-[color:var(--color-muted)]";
 
-export function CreateRunForm({ systemId }: { systemId: string }) {
+export function CreateRunForm({ systemId, text }: { systemId: string; text: Text }) { // HR VIS-5e · B ◂
   const [state, run] = useActionState<FormRes, FormData>(createPayrollRunAction, null);
+  const t = (k: string, v?: Record<string, string | number>) => fill(text[k] ?? k, v); // HR VIS-5e · B ◂
   return (
     <form action={run} className="flex flex-wrap items-end gap-2" data-testid="hr-payroll-create">
       <input type="hidden" name="systemId" value={systemId} />
       <label className={`flex flex-col gap-1 text-xs ${muted}`}>
-        งวด (เดือน)
-        <input name="periodKey" type="month" required className="input" />
+        {t("periodMonth")}{/* HR VIS-5e · B ◂ D11: HrMonthField / HrDateField — same names, ISO values */}
+        <HrMonthField className="min-w-[8rem]" name="periodKey" required label={t("periodMonth")} />{/* HR VIS-5e · B ◂ empty field keeps a usable width */}
       </label>
       <label className={`flex flex-col gap-1 text-xs ${muted}`}>
-        วันที่จ่าย
-        <input name="payDate" type="date" required className="input" />
+        {t("payDate")} {/* HR VIS-5e · B ◂ */}
+        <HrDateField className="min-w-[8rem]" name="payDate" required label={t("payDate")} />{/* HR VIS-5e · B ◂ empty field keeps a usable width */}
       </label>
-      <SubmitButton variant="primary" pendingText="กำลังสร้าง…">
-        + สร้างรอบจ่าย
+      <SubmitButton variant="primary" pendingText={t("creating")} className="min-h-[44px]"> {/* HR VIS-5e · B ◂ */}
+        {t("createRun")}
       </SubmitButton>
       {state && !state.ok && (
         <span role="alert" data-testid="hr-payroll-create-error" className="w-full text-xs text-[color:var(--color-danger)]">
-          สร้างรอบไม่สำเร็จ: {state.reason}
+          {t("createFailed", { reason: state.reason ?? "" })}{/* HR VIS-5e · B ◂ */}
         </span>
       )}
     </form>
@@ -131,18 +142,19 @@ export function CreateRunForm({ systemId }: { systemId: string }) {
 }
 
 // ─────────── H0.2 ▸ R2 (D5): ปุ่ม "ย้ายไปงวดถัดไป" ของรายการค้าง 1 แถว (รายการปกติ — ของ CRM ระบบ CRM ย้ายเอง) ◂
-export function StrandedMoveButton({ systemId, id, testId }: { systemId: string; id: string; testId: string }) {
+export function StrandedMoveButton({ systemId, id, testId, text }: { systemId: string; id: string; testId: string; text: Text }) { // HR VIS-5e · B ◂
   const [state, run] = useActionState<FormRes, FormData>((_prev, formData) => moveStrandedAdjustmentAction(formData), null);
+  const t = (k: string, v?: Record<string, string | number>) => fill(text[k] ?? k, v); // HR VIS-5e · B ◂
   return (
     <form action={run} className="flex flex-wrap items-center justify-end gap-2">
       <input type="hidden" name="systemId" value={systemId} />
       <input type="hidden" name="id" value={id} />
       <button type="submit" data-testid={testId} className="min-h-[44px] rounded-full border px-3 text-xs hover:bg-[color:var(--color-surface-2)]">
-        ย้ายไปงวดถัดไป
+        {t("moveNext")}{/* HR VIS-5e · B ◂ */}
       </button>
       {state && (
         <span role={state.ok ? "status" : "alert"} className={`max-w-[14rem] text-xs ${state.ok ? muted : "text-[color:var(--color-danger)]"}`}>
-          {state.ok ? state.reason : `ไม่สำเร็จ: ${state.reason}`}
+          {state.ok ? state.reason : t("failed", { reason: state.reason ?? "" })}{/* HR VIS-5e · B ◂ */}
         </span>
       )}
     </form>

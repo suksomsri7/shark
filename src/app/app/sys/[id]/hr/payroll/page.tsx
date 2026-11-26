@@ -76,7 +76,7 @@ export default async function HrPayrollPage({
   // HR H3.4 ▸ ปุ่มของรอบจ่ายรุ่น 2 — ทุกปุ่ม redirect กลับพร้อมรหัสผล (ไม่มีข้อความอิสระบน URL) ◂
   const tRun2 = await getTranslations("hr.run2");
   const r2 = one(sp.r2) ?? "";
-  const r2Ok = ["created", "done", "approved", "synced"].includes(r2);
+  const r2Ok = ["created", "done", "approved", "synced", "paid", "reversed"].includes(r2); // HR VIS-5e · B ◂ B3: paid / reversed have their own wording
   const r2Flash = r2Ok ? tRun2(r2) : r2 ? (RUN2_MSG[r2] ?? tRun2("failed")) : "";
   const runSel = /^[A-Za-z0-9_-]{1,64}$/.test(one(sp.run) ?? "") ? one(sp.run)! : "";
   // HR VIS-5a ▸ r4 A1: back2 ย้ายไประดับโมดูล (run2Back) — action แบบ inline จับได้แค่สตริง (id · period · runSel) ไม่จับฟังก์ชัน ◂
@@ -99,12 +99,12 @@ export default async function HrPayrollPage({
     pay: async (fd: FormData) => {
       "use server";
       const r = await payRunV2Action(fd); // fix r1 F7: ผลจริง (ปฏิเสธ = role=alert)
-      run2Back(id, period, r.ok ? "done" : run2MsgCode(r.reason), String(fd.get("runId") ?? "")); // HR VIS-5a ◂
+      run2Back(id, period, r.ok ? "paid" : run2MsgCode(r.reason), String(fd.get("runId") ?? "")); // HR VIS-5a ◂ // HR VIS-5e · B ◂ B3
     },
     reverse: async (fd: FormData) => {
       "use server";
       const r = await reverseRunV2Action(fd); // fix r1 F7: CARRY_BOUND · LATER_RUN · สิทธิ์ = ข้อความคงที่
-      run2Back(id, period, r.ok ? "done" : run2MsgCode(r.reason), String(fd.get("runId") ?? "")); // HR VIS-5a ◂
+      run2Back(id, period, r.ok ? "reversed" : run2MsgCode(r.reason), String(fd.get("runId") ?? "")); // HR VIS-5a ◂ // HR VIS-5e · B ◂ B3
     },
     confirm: async (fd: FormData) => {
       "use server";
@@ -165,7 +165,7 @@ export default async function HrPayrollPage({
     <div className="flex w-full max-w-[1200px] flex-col gap-5">{/* HR VIS-5a ▸ F8: header + sub-nav always use the full content width; only the forms of narrow views stay max-w-2xl (below) ◂ */}
       <PageHeader title={`${def?.icon ?? ""} ${sys.name}`.trim()} desc={tView("desc")} />
       {/* HR H2.10 ▸ แท็บตามผู้ดู (hrNavFilter) ◂ */}
-      <ModuleTabs items={await hrTabsFor(id)} />
+      <ModuleTabs items={await hrTabsFor(id)} wrap />{/* HR VIS-5e · B ◂ Y1 (page moved to lane B) */}
       {/* HR VIS-5a ▸ sub-nav (attendance pattern: ?view= links · aria-current · 44 px · wraps, no scroller) ◂ */}
       <nav className="flex flex-wrap items-center gap-1 self-start rounded-[13px] border border-[color:var(--color-line)] bg-[color:var(--color-stage)] p-1" aria-label={tView("nav")}>
         {PAY_VIEWS.filter((v) => navOn[v]).map((v) => (
@@ -179,7 +179,7 @@ export default async function HrPayrollPage({
       {view === "run" && (!payViewer || !v2) && <PayrollSection systemId={id} locale={loc} parts={["create", "runs"]} />}
       {view === "hours" && (<>{/* HR VIS-5a ▸ hours = work-entry panel + attendance part ◂ */}
       <WorkEntriesPanel systemId={id} periodKey={period} flash={weFlash} onBuild={onBuild} after={weAfter} onFinalize={onFinalize} /> {/* HR H3.1 ◂ */}
-      {payViewer && <PayrollSection systemId={id} locale={loc} parts={["attendance"]} />}
+      {payViewer && <PayrollSection systemId={id} locale={loc} parts={["attendance"]} period={period} />}{/* HR VIS-5e · B ◂ O15 */}
       </>)}{/* HR VIS-5a ◂ */}
       {view === "run" && (<>{/* HR VIS-5a ▸ run view ◂ */}
       <PayrollRunSection systemId={id} periodKey={period} runId={runSel} flash={r2Flash} flashOk={r2Ok} actions={run2Actions} emp={/^[A-Za-z0-9_-]{1,64}$/.test(one(sp.emp) ?? "") ? one(sp.emp)! : ""} /> {/* HR H3.4 ▸ รอบจ่ายรุ่น 2 (payroll-run-ui) ◂ */}{/* HR VIS-5a ▸ ?emp= drawer (run-ui shows it only for a row of the viewer's own preview) ◂ */}

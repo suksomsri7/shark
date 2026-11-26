@@ -28,6 +28,7 @@
 //
 // รัน (POS lane): bash scripts/iso.sh bash scripts/qc4.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-hf-hr-privacy.mts
 import { existsSync, readFileSync } from "node:fs";
+import { v5eBLitOk } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · B oracle) 20 Nov R-B2 (controller) ◂
 import { spawn, spawnSync } from "node:child_process";
 import { loadLegacyQcEnv } from "./qc-env-guard.mjs";
 loadLegacyQcEnv("qc-hf-hr-privacy"); // 🔴 กัน prod
@@ -1231,7 +1232,7 @@ const payForm = rd("src/lib/modules/hr/PayAdjustForm.tsx");
 const hoursInput = /<input name="hours"[^>]*>/.exec(payForm)?.[0] ?? "";
 // รอบ 5b (H4) — ORACLE-EDIT (แจ้งผู้คุมงาน): ข้อเดิม "step 0.25 · min 0.25" บล็อกค่าที่ server รับจากผู้ดูเงินเดือน (0.1 / 1.3 ชม.) ⇒ เปลี่ยนเป็นข้อนี้
 chk("OT-7", "ฟอร์ม OT: ช่องชั่วโมง step any · min 0 · max 744 (ไม่บล็อกค่าที่ server รับจากผู้ดูเงินเดือน — กติกาจริงอยู่ฝั่ง server) + คำแนะนำ 'กรอกทีละ 0.25 ชม.'",
-  /type="number"/.test(hoursInput) && /step="any"/.test(hoursInput) && /min="0"/.test(hoursInput) && /max="744"/.test(hoursInput) && payForm.includes("กรอกทีละ 0.25 ชม."), "มี", hoursInput, "MINOR");
+  /type="number"/.test(hoursInput) && /step="any"/.test(hoursInput) && /min="0"/.test(hoursInput) && /max="744"/.test(hoursInput) && v5eBLitOk(payForm, "กรอกทีละ 0.25 ชม."), "มี", hoursInput, "MINOR"); // ORACLE-EDIT (HR VIS-5e · B oracle) 20 Nov R-B2 (controller): literal in source OR lane-B key with th = literal ◂
 const apSrc = rd("src/lib/modules/approval/service.ts");
 const apDecideBody = apSrc.slice(apSrc.indexOf("export async function decide("), apSrc.indexOf("// ── ตัดสินหลายใบพร้อมกัน"));
 const ownAt = apDecideBody.indexOf("isOwnHrSubject(");
