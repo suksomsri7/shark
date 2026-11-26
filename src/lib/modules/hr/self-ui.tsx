@@ -5,8 +5,9 @@
 import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
-import { formatThaiDateFull } from "@/lib/ui/date";
+import { useLocale, useTranslations } from "next-intl"; // HR VIS-5e · C ▸ L10: useLocale ◂
+import { dayLabel, periodLabel as periodText } from "./period-label"; // HR VIS-5e · C ▸ L10: th พ.ศ. / en ค.ศ. (แทน formatThaiDateFull) ◂
+import { HrDateField, HrTimeField } from "./date-fields"; // HR VIS-5e · C ▸ D11 ◂
 import { formatBaht } from "@/lib/ui/money";
 import {
   myLeavePreviewAction,
@@ -35,7 +36,9 @@ const MUTED = "text-[color:var(--color-muted)]";
 const BOX = "rounded-xl border border-[color:var(--color-line)] bg-[color:var(--color-surface)]";
 const hm = (min: number) => `${String(Math.floor(min / 60) % 24).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
 const wdOf = (ymd: string) => new Date(`${ymd}T00:00:00Z`).getUTCDay();
-const beDate = (ymd: string | null | undefined) => (ymd ? formatThaiDateFull(ymd.slice(0, 10)) : "—");
+/** HR VIS-5e · C ▸ L10: วันที่ตามภาษาของหน้า (th "14 พ.ย. 2569" · en "14 Nov 2026") — hook ต่อคอมโพเนนต์ ◂ */
+const useBeDate = () => { const lc = useLocale(); return (ymd: string | null | undefined) => (ymd ? dayLabel(ymd.slice(0, 10), lc) : "—"); }; // HR VIS-5e · C ◂
+const usePeriodLabel = () => { const lc = useLocale(); return (p: string) => periodText(p, lc); }; // HR VIS-5e · C ▸ L10: งวด th พ.ศ. / en ค.ศ. ◂
 const bkkYmd = (iso: string) => new Date(new Date(iso).getTime() + 7 * 3_600_000).toISOString().slice(0, 10);
 const bkkHm = (iso: string) => new Date(new Date(iso).getTime() + 7 * 3_600_000).toISOString().slice(11, 16);
 const reasonOf = (r: unknown): string => (r && typeof r === "object" && typeof (r as Res).reason === "string" ? (r as Res).reason! : "");
@@ -146,6 +149,7 @@ export function SelfEmpty() {
     <div data-testid="hr-self-empty" className="card py-8 text-center">
       <p className="text-sm font-semibold">{t("emptyTitle")}</p>
       <p className={`mt-2 text-sm ${MUTED}`}>{t("empty")}</p>
+      <Link href="/app" data-testid="hr-me-empty-home" className="btn btn-ghost mt-4 min-h-11 text-sm">{t("backHome")}</Link>{/* HR VIS-5e · C ▸ O13: บัญชีที่ยังไม่ผูกมีทางกลับ ◂ */}
     </div>
   );
 }
@@ -153,6 +157,7 @@ export function SelfEmpty() {
 // ═══════════════════════════ วันนี้ (07a) ═══════════════════════════
 export function SelfToday({ self, today, week, balances, canWrite }: { self: MySelf; today: MyToday; week: MyWeek | null; balances: LeaveBalanceItem[]; canWrite: boolean }) {
   const t = useTranslations("hr.self");
+  const beDate = useBeDate(); // HR VIS-5e · C ▸ L10 ◂
   const wd = (d: string) => t(`wd.d${wdOf(d)}`);
   return (
     <>
@@ -186,7 +191,7 @@ export function SelfToday({ self, today, week, balances, canWrite }: { self: MyS
       </section>
       {week && <SelfWeekStrip week={week} />}
       <SelfActions canWrite={canWrite} />
-      <SelfBalances items={balances} />
+      <SelfBalances items={balances} strip />{/* HR VIS-5e · C ▸ O10 ◂ */}
     </>
   );
 }
@@ -260,17 +265,19 @@ function SelfShiftCard({ today, canWrite }: { today: MyToday; canWrite: boolean 
         <Msg msg={msg} />
         {/* ปุ่มหลักติดเหนือแถบแท็บล่าง (ครึ่งล่างของจอ 390) */}
         <div className="sticky bottom-20 z-10 flex flex-col gap-2 bg-[color:var(--color-surface)] py-1 lg:static">
+          {canWrite && st.ok && st.site && ( /* HR VIS-5e · C ▸ B12 · B1: ลงเวลาไม่ได้ (บริการปฏิเสธ / อ่านอย่างเดียว / สาขายังไม่เปิดลงเวลาด้วยมือถือ = site ว่าง) = ไม่แสดงปุ่ม — เหตุผลอยู่บรรทัดสถานะด้านบน ◂ */
           <button
             type="button"
             data-testid="hr-self-clock-btn"
-            disabled={!canWrite || !st.ok || waiting}
+            disabled={waiting} /* HR VIS-5e · C ◂ */
             onClick={() => send("NEXT")}
             className="btn btn-primary min-h-14 w-full text-lg disabled:opacity-50"
           >
             {waiting ? (busy ? t("locating") : t("saving")) : mainLabel}
           </button>
-          {st.ok && st.canBreak && (
-            <button type="button" data-testid="hr-self-break-btn" disabled={!canWrite || waiting} onClick={() => send("BREAK_START")} className="btn btn-ghost min-h-11 w-full disabled:opacity-50">
+          )}{/* HR VIS-5e · C ◂ */}
+          {canWrite && st.ok && st.site && st.canBreak && ( /* HR VIS-5e · C ▸ B12: site ว่าง = บริการปฏิเสธเสมอ → ไม่แสดงปุ่มพัก ◂ */
+            <button type="button" data-testid="hr-self-break-btn" disabled={waiting} /* HR VIS-5e · C ◂ */ onClick={() => send("BREAK_START")} className="btn btn-ghost min-h-11 w-full disabled:opacity-50">
               {t("breakStart")}
             </button>
           )}
@@ -349,13 +356,22 @@ export function SelfActions({ canWrite }: { canWrite: boolean }) {
   );
 }
 
-export function SelfBalances({ items }: { items: LeaveBalanceItem[] }) {
+export function SelfBalances({ items, strip }: { items: LeaveBalanceItem[]; strip?: boolean }) { // HR VIS-5e · C ▸ O10: strip = แถบเดียว (หน้า "วันนี้" ตามภาพ 07) ◂
   const t = useTranslations("hr.self");
   return (
     <section data-testid="hr-self-balances" className={`${BOX} flex flex-col gap-2 p-4`}>
       <Title>{t("balances")}</Title>
       {items.length === 0 ? (
         <p className={`text-sm ${MUTED}`}>{t("noBalances")}</p>
+      ) : strip ? ( /* HR VIS-5e · C ▸ O10: ตัวเลขคงเหลือใหญ่ + ชื่อประเภท ช่องเท่ากันในแถวเดียว (ไม่เลื่อนแนวนอน) ◂ */
+        <ul className="grid auto-cols-fr grid-flow-col gap-1">{/* HR VIS-5e · C ◂ */}
+          {items.map((b) => ( /* HR VIS-5e · C ◂ */
+            <li key={b.policyId} data-testid={`hr-self-bal-${b.policyId}`} className="flex min-w-0 flex-col items-center gap-0.5 rounded-lg border border-[color:var(--color-line)] px-1 py-2 text-center">{/* HR VIS-5e · C ◂ */}
+              <b className="text-lg tabular-nums leading-tight">{b.unlimited ? t("balUnlimited") : b.available ?? b.balance}</b>{/* HR VIS-5e · C ◂ */}
+              <span className={`w-full truncate text-xs ${MUTED}`} title={b.name}>{b.name}</span>{/* HR VIS-5e · C ◂ */}
+            </li>
+          ))}
+        </ul>
       ) : (
         <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {items.map((b) => (
@@ -375,6 +391,7 @@ export function SelfBalances({ items }: { items: LeaveBalanceItem[] }) {
 // ═══════════════════════════ ตาราง (รายสัปดาห์) ═══════════════════════════
 export function SelfWeek({ week, prev, next, current }: { week: MyWeek; prev: string; next: string; current: string }) {
   const t = useTranslations("hr.self");
+  const beDate = useBeDate(); // HR VIS-5e · C ▸ L10 ◂
   const end = week.days[6]?.date ?? week.weekStart;
   return (
     <section data-testid="hr-self-week" className="flex flex-col gap-3">
@@ -476,6 +493,8 @@ export function SelfRequests({ data, form, canWrite }: { data: SelfRequestsData;
 
 function StockSlot({ items }: { items: MyStockCharge[] }) {
   const t = useTranslations("hr.self");
+  const beDate = useBeDate(); // HR VIS-5e · C ▸ L10 ◂
+  const periodLabel = usePeriodLabel(); // HR VIS-5e · C ▸ L10 ◂
   const ts = useTranslations("hr.stock");
   return (
     <section data-testid="hr-self-myreq-slot" className="flex flex-col gap-2">
@@ -494,7 +513,7 @@ function StockSlot({ items }: { items: MyStockCharge[] }) {
             </div>
             {c.qty !== null ? <Field label={ts("qtyLabel")}>{c.qty}</Field> : null}
             <Field label={t("fAmount")}>{formatBaht(c.amountSatang)}</Field>
-            <Field label={t("fPeriod")}>{c.periodKey ? periodLabel(c.periodKey, t) : "—"}</Field>
+            <Field label={t("fPeriod")}>{c.periodKey ? periodLabel(c.periodKey) : "—"}</Field>{/* HR VIS-5e · C ▸ L10 ◂ */}
             <Field label={t("fFiled")}>{beDate(bkkYmd(c.createdAt))}</Field>
           </article>
         ))
@@ -508,10 +527,7 @@ function DateField({ label, value, onChange, min }: { label: string; value: stri
   return (
     <label className="flex min-w-0 flex-col gap-1">
       <span className={`text-xs ${MUTED}`}>{label}</span>
-      <span className="relative flex min-h-11 items-center rounded-lg border border-[color:var(--color-line)] px-3 text-base">
-        <span className="truncate">{value ? beDate(value) : "—"}</span>
-        <input type="date" value={value} min={min} onChange={(e) => onChange(e.target.value)} aria-label={label} className="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
-      </span>
+      <HrDateField value={value} min={min} onChange={onChange} label={label} />{/* HR VIS-5e · C ▸ D11: ช่องกลาง (ข้อความตามภาษา + ปฏิทินของเครื่อง + ตัวสำรอง) ◂ */}
     </label>
   );
 }
@@ -538,7 +554,7 @@ function Submit({ pending, disabled, hint }: { pending: boolean; disabled?: bool
   const t = useTranslations("hr.self");
   return (
     <div className="sticky bottom-20 z-10 flex flex-col gap-1 bg-[color:var(--color-surface)] py-1 lg:static">
-      <button type="submit" data-testid="hr-self-submit" disabled={pending || disabled} className="btn btn-primary min-h-12 w-full text-base disabled:opacity-50">
+      <button type="submit" data-testid="hr-self-submit" disabled={pending || disabled} data-disabled-until={disabled ? "filled" : undefined} /* HR VIS-5e · C ▸ B1: ปิดจนกรอกครบ ◂ */ className="btn btn-primary min-h-12 w-full text-base disabled:opacity-50">
         {pending ? t("sending") : t("submit")}
       </button>
       {hint ? <p className={`text-center text-xs ${MUTED}`}>{hint}</p> : null}
@@ -548,6 +564,7 @@ function Submit({ pending, disabled, hint }: { pending: boolean; disabled?: bool
 
 function LeaveForm({ policies, balances, today }: { policies: MyLeavePolicy[]; balances: LeaveBalanceItem[]; today: string }) {
   const t = useTranslations("hr.self");
+  const beDate = useBeDate(); // HR VIS-5e · C ▸ L10 ◂
   const [policyId, setPolicyId] = useState(policies[0]?.id ?? "");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -686,11 +703,11 @@ function OtForm({ today }: { today: string }) {
       <div className="grid grid-cols-2 gap-2">
         <label className="flex flex-col gap-1">
           <span className={`text-xs ${MUTED}`}>{t("otStart")}</span>
-          <input type="time" value={startT} onChange={(e) => setStart(e.target.value)} className="input min-h-11" required />
+          <HrTimeField value={startT} onChange={setStart} required />{/* HR VIS-5e · C ▸ D11 ◂ */}
         </label>
         <label className="flex flex-col gap-1">
           <span className={`text-xs ${MUTED}`}>{t("otEnd")}</span>
-          <input type="time" value={endT} onChange={(e) => setEnd(e.target.value)} className="input min-h-11" required />
+          <HrTimeField value={endT} onChange={setEnd} required />{/* HR VIS-5e · C ▸ D11 ◂ */}
         </label>
       </div>
       <label className="flex flex-col gap-1">
@@ -705,6 +722,7 @@ function OtForm({ today }: { today: string }) {
 
 function SwapForm({ shifts }: { shifts: SelfRequestsData["shifts"] }) {
   const t = useTranslations("hr.self");
+  const beDate = useBeDate(); // HR VIS-5e · C ▸ L10 ◂
   const [fromId, setFromId] = useState("");
   const [targets, setTargets] = useState<MySwapTarget[] | null>(null);
   const [targetErr, setTargetErr] = useState("");
@@ -791,6 +809,7 @@ function SwapForm({ shifts }: { shifts: SelfRequestsData["shifts"] }) {
 
 function CorrectionForm({ punches, today }: { punches: SelfRequestsData["punches"]; today: string }) {
   const t = useTranslations("hr.self");
+  const beDate = useBeDate(); // HR VIS-5e · C ▸ L10 ◂
   const [action, setAction] = useState<"ADD" | "CHANGE" | "VOID">("ADD");
   const [punchId, setPunchId] = useState("");
   const [kind, setKind] = useState("IN");
@@ -863,7 +882,7 @@ function CorrectionForm({ punches, today }: { punches: SelfRequestsData["punches
           <DateField label={t("fDate")} value={date} onChange={setDate} />
           <label className="flex flex-col gap-1">
             <span className={`text-xs ${MUTED}`}>{t("fTime")}</span>
-            <input type="time" value={time} onChange={(e) => setTime(e.target.value)} className="input min-h-11" required />
+            <HrTimeField value={time} onChange={setTime} required />{/* HR VIS-5e · C ▸ D11 ◂ */}
           </label>
         </div>
       )}
@@ -909,6 +928,8 @@ function AdvanceForm() {
 
 function RequestList({ r, canWrite }: { r: MyRequests; canWrite: boolean }) {
   const t = useTranslations("hr.self");
+  const beDate = useBeDate(); // HR VIS-5e · C ▸ L10 ◂
+  const periodLabel = usePeriodLabel(); // HR VIS-5e · C ▸ L10 ◂
   const router = useRouter();
   const [pending, start] = useTransition();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -997,7 +1018,7 @@ function RequestList({ r, canWrite }: { r: MyRequests; canWrite: boolean }) {
         <article key={a.id} id={`req-advance-${a.id}`} data-testid={`hr-self-req-${"advance"}-${a.id}`} className={row}>
           {head(t("kindAdvance"), a.status)}
           <Field label={t("fAmount")}>{formatBaht(a.amountSatang)}</Field>
-          <Field label={t("fPeriod")}>{periodLabel(a.periodKey, t)}</Field>
+          <Field label={t("fPeriod")}>{periodLabel(a.periodKey)}</Field>{/* HR VIS-5e · C ▸ L10 ◂ */}
           <Field label={t("fFiled")}>{beDate(bkkYmd(a.createdAt))}</Field>
           {a.canCancel && cancelBtn("advance", a.id, () => selfCancelAdvanceAction(a.id))}
         </article>
@@ -1005,15 +1026,12 @@ function RequestList({ r, canWrite }: { r: MyRequests; canWrite: boolean }) {
     </section>
   );
 }
-function periodLabel(p: string, t: (k: string) => string): string {
-  const m = Number(p.slice(5, 7));
-  const y = Number(p.slice(0, 4));
-  return m >= 1 && m <= 12 ? `${t(`m.m${m}`)} ${y + 543}` : p;
-}
+// HR VIS-5e · C ▸ L10: periodLabel เดิม (ปี พ.ศ. ทุกภาษา) ถูกแทนด้วย usePeriodLabel → period-label.ts (th พ.ศ. · en ค.ศ.) ◂
 
 // ═══════════════════════════ เงินเดือน ═══════════════════════════
 export function SelfPay({ docs, canWrite, children }: { docs?: MyDocuments; canWrite: boolean; children?: React.ReactNode }) { // HR H3.8 ▸ children = รายการสลิปแยกปีภาษี (server) แทนรายการเดิม · fix round 2 (NOTE-5): มี children ไม่ต้องส่ง docs ◂
   const t = useTranslations("hr.self");
+  const periodLabel = usePeriodLabel(); // HR VIS-5e · C ▸ L10 ◂
   return (
     <>
       <h1 className="text-xl font-semibold">{t("payTitle")}</h1>
@@ -1028,7 +1046,7 @@ export function SelfPay({ docs, canWrite, children }: { docs?: MyDocuments; canW
           docs.payslips.map((s) => (
             <Link key={s.runId} href={s.href} data-testid={`hr-self-slip-${s.runId}`} className={`${BOX} flex min-h-14 flex-wrap items-center justify-between gap-2 px-4 py-3`}>
               <span className="flex flex-col">
-                <span className="font-medium">{periodLabel(s.periodKey, t)}</span>
+                <span className="font-medium">{periodLabel(s.periodKey)}</span>{/* HR VIS-5e · C ▸ L10 ◂ */}
                 <span className={`text-xs ${MUTED}`}>{t(`r.${s.status}`)}</span>
               </span>
               <span className="flex flex-col items-end">
@@ -1044,8 +1062,7 @@ export function SelfPay({ docs, canWrite, children }: { docs?: MyDocuments; canW
           {t("actAdvance")}
         </Link>
       ) : null}
-      <section data-testid="hr-self-cert-slot" className={`${BOX} flex flex-col gap-1 p-4`}>
-        <Title>{t("certTitle")}</Title>
+      <section data-testid="hr-self-cert-slot" className="flex flex-col gap-1">{/* HR VIS-5e · C ▸ O12: การ์ดหนังสือรับรองตัวจริงอยู่ใต้ช่องนี้บนหน้าเดียวกัน — เหลือแค่ลิงก์ ไม่มีหัวการ์ดซ้ำ ◂ */}
         {/* HR H3.8 ▸ ช่องเดิมชี้ไปการ์ดหนังสือรับรองเงินเดือนของฉัน (ขอ/ดาวน์โหลด) · พ้นสภาพ = ขอผ่านแอปไม่ได้ (Q9) ◂ */}
         {canWrite ? (
           <Link href={`${ME}/pay#hr-salarycert-mine`} className="btn btn-ghost min-h-11 text-sm">
@@ -1062,6 +1079,7 @@ export function SelfPay({ docs, canWrite, children }: { docs?: MyDocuments; canW
 // ═══════════════════════════ ฉัน ═══════════════════════════
 export function SelfProfile({ self, docs, balances, canWrite }: { self: MySelf; docs: MyDocuments; balances: LeaveBalanceItem[]; canWrite: boolean }) {
   const t = useTranslations("hr.self");
+  const beDate = useBeDate(); // HR VIS-5e · C ▸ L10 ◂
   const router = useRouter();
   const [pending, start] = useTransition();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);

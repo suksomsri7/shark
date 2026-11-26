@@ -777,6 +777,7 @@
       }
     },
     "people": {
+      "deptOf": "Dept. {dept}",
       "title": "Employees",
       "people": "{n} people",
       "branches": "{n} branches",
@@ -1224,6 +1225,7 @@
       "tabPay": "Pay",
       "tabProfile": "Me",
       "emptyTitle": "\"Me\" is not available yet",
+      "backHome": "Back to home",
       "empty": "Your account is not linked to an employee of this shop yet — ask a manager to link it first",
       "ended": "Your employment has ended — you can view your own history but cannot submit requests or clock in",
       "hello": "Hello {name}",

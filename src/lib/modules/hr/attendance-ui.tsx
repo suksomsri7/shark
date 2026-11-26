@@ -2,7 +2,7 @@
 //   รับ DTO จากตัวโหลดใน judge.ts (ไม่มีพิกัด/อุปกรณ์/หมายเหตุ/เหตุผล/เงิน) · ไม่อ่านนาฬิกา (วันนี้มาจาก DTO) · ปุ่มทุกปุ่มสูง ≥ 44 px ·
 //   การกดทุกอย่างเป็น form → server action (closure ของหน้า) → redirect พร้อมรหัสผลสั้น ◂
 import type { ReactNode } from "react";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server"; // HR VIS-5e · C ▸ L10: getLocale ◂
 import type { AttendanceBoardDto, AttendanceMonthDto, AttendanceSlotDto } from "./judge-rules";
 
 type FormFn = (fd: FormData) => Promise<void>;
@@ -23,8 +23,8 @@ function dayLabel(t: T, day: string): string {
   const d = new Date(`${day}T00:00:00Z`);
   return t("dayLabel", { dow: t(`dow.${DOW_KEYS[d.getUTCDay()]!}`), d: d.getUTCDate(), month: t(`months.${MONTH_KEYS[d.getUTCMonth()]!}`) });
 }
-function monthLabel(t: T, month: string): string {
-  return t("monthLabel", { month: t(`months.${MONTH_KEYS[Number(month.slice(5)) - 1]!}`), year: Number(month.slice(0, 4)) + 543 });
+function monthLabel(t: T, month: string, lc = "th"): string { // HR VIS-5e · C ▸ L10: ปี พ.ศ. เฉพาะหน้าไทย · หน้าอังกฤษ ค.ศ. ◂
+  return t("monthLabel", { month: t(`months.${MONTH_KEYS[Number(month.slice(5)) - 1]!}`), year: Number(month.slice(0, 4)) + (lc.startsWith("en") ? 0 : 543) }); // HR VIS-5e · C ◂
 }
 const addMonth = (month: string, n: number) => {
   const d = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)) - 1 + n, 1));
@@ -175,7 +175,7 @@ export async function AttendanceDayView({
                 </option>
               ))}
             </select>
-            <button type="submit" className={ghost}>
+            <button type="submit" className={`${ghost} min-w-[44px]`}>{/* HR VIS-5e · C ▸ B7: กว้าง ≥ 44 px (ปุ่ม "ดู" 43 px) ◂ */}
               {t("show")}
             </button>
           </form>
@@ -220,7 +220,7 @@ export async function AttendanceDayView({
             {t("scrollHint")}
           </p>
           <div className="md:overflow-x-auto">
-            <div className="md:min-w-[940px]">
+            <div className="md:min-w-[1020px]">{/* HR VIS-5e · C ▸ O4 ◂ */}
               <div className={`hidden ${COLS} gap-2 border-b border-[color:var(--color-line)] px-4 py-3 text-xs font-semibold md:grid ${muted}`}>
                 <span className="sticky left-0 z-[1] -ml-4 bg-[color:var(--color-surface)] pl-4">{t("cols.employee")}</span>
                 <span>{t("cols.shift")}</span>
@@ -297,7 +297,7 @@ export async function AttendanceDayView({
                       <Cell t={t} k="ot">
                         <span className="tabular-nums">{s.otMin > 0 ? t("status.ot", { n: Math.round((s.otMin / 60) * 100) / 100 }) : <span className={muted}>—</span>}</span>
                       </Cell>
-                      <span className="col-span-2 flex flex-wrap justify-end gap-1 md:col-span-1">
+                      <span className="col-span-2 flex flex-wrap justify-end gap-1 md:col-span-1 md:flex-nowrap">{/* HR VIS-5e · C ▸ O4 ◂ */}
                         <Recompute t={t} s={s} systemId={systemId} onRecompute={onRecompute} />
                         {i === 0 && corrSlot ? corrSlot(r.employeeId) : null /* HR H2.6 ▸ แก้เวลา (อยู่ในกรอบเลื่อนของตาราง) ◂ */}
                       </span>
@@ -333,7 +333,7 @@ export async function AttendanceDayView({
 }
 
 /** คอลัมน์ตาราง 04A (จอกว้าง) — คอลัมน์พนักงานกว้างยืด ที่เหลือกว้างพอให้ป้าย "สาย 18 นาที"/ปุ่ม "คิดผลใหม่" ไม่ถูกตัด */
-const COLS = "md:grid-cols-[minmax(150px,1.6fr)_104px_92px_64px_96px_minmax(112px,1fr)_60px_72px_120px]";
+const COLS = "md:grid-cols-[minmax(150px,1.6fr)_104px_92px_64px_96px_minmax(112px,1fr)_60px_72px_minmax(200px,auto)]"; // HR VIS-5e · C ▸ O4: ช่องปุ่มกว้างพอให้ "คิดผลใหม่" + "แก้เวลา" อยู่บรรทัดเดียว (แถวไม่สูง ~117 px) ◂
 
 /** ช่องข้อมูลของแถว — จอแคบ (การ์ด) มีป้ายชื่อคอลัมน์กำกับทุกค่า · จอกว้างป้ายอยู่หัวตาราง (VIS-1 A2) */
 function Cell({ t, k, wide, children }: { t: T; k: string; wide?: boolean; children: ReactNode }) {
@@ -368,6 +368,7 @@ export async function AttendanceMonthView({
   todayKey?: string | null;
 }) {
   const t = await getTranslations("hr.attendance");
+  const lc = await getLocale(); // HR VIS-5e · C ▸ L10 ◂
   const first = month.days[0]?.day ?? `${month.month}-01`;
   const lead = (new Date(`${first}T00:00:00Z`).getUTCDay() + 6) % 7;
   const empQ = self ? "" : `&employee=${encodeURIComponent(month.employee.id)}`;
@@ -376,7 +377,7 @@ export async function AttendanceMonthView({
   return (
     <div data-testid="hr-att-cal" className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-xl font-semibold">{t("calTitle", { month: monthLabel(t, month.month), name: month.employee.name })}</h2>
+        <h2 className="text-xl font-semibold">{t("calTitle", { month: monthLabel(t, month.month, lc), name: month.employee.name }) /* HR VIS-5e · C ◂ */}</h2>
         {!self && people.length > 0 && (
           <form method="get" action={base} className="flex items-center gap-2">
             <input type="hidden" name="view" value="month" />
@@ -388,7 +389,7 @@ export async function AttendanceMonthView({
                 </option>
               ))}
             </select>
-            <button type="submit" className={ghost}>
+            <button type="submit" className={`${ghost} min-w-[44px]`}>{/* HR VIS-5e · C ▸ B7: กว้าง ≥ 44 px (ปุ่ม "ดู" 43 px) ◂ */}
               {t("show")}
             </button>
           </form>
@@ -397,7 +398,7 @@ export async function AttendanceMonthView({
           <a href={monthHref(addMonth(month.month, -1))} aria-label={t("prevMonth")} className="grid h-full min-h-[44px] min-w-[44px] place-items-center px-3">
             ‹
           </a>
-          <b className="flex h-full items-center whitespace-nowrap border-x border-[color:var(--color-line)] px-3.5 text-[15px]">{monthLabel(t, month.month)}</b>
+          <b className="flex h-full items-center whitespace-nowrap border-x border-[color:var(--color-line)] px-3.5 text-[15px]">{monthLabel(t, month.month, lc)}</b>{/* HR VIS-5e · C ◂ */}
           <a href={monthHref(addMonth(month.month, 1))} aria-label={t("nextMonth")} className="grid h-full min-h-[44px] min-w-[44px] place-items-center px-3">
             ›
           </a>
@@ -406,11 +407,11 @@ export async function AttendanceMonthView({
       </div>
       <div className={`flex flex-wrap items-center gap-4 text-[13px] ${muted}`}>
         <span>● {t("status.ON_TIME")}</span>
-        <span className="text-[color:var(--color-danger)]">{t("legend.late")}</span>
-        <span>{t("legend.ot")}</span>
-        <span>{t("status.LEAVE")}</span>
-        <span>{t("status.DAY_OFF")}</span>
-        <span className="text-[color:var(--color-danger)]">{t("status.missingOut")}</span>
+        <span className="text-[color:var(--color-danger)]"><i aria-hidden="true" className="mr-1 inline-block h-3 w-3 rounded-sm border align-[-1px] border-[color:var(--color-danger)] bg-[color:var(--color-danger)]" />{t("legend.late")}</span>{/* HR VIS-5e · C ▸ O5: ตัวอย่างสีหน้าป้าย ◂ */}
+        <span><i aria-hidden="true" className="mr-1 inline-block h-3 w-3 rounded-sm border align-[-1px] border-[color:var(--color-ink)]" />{t("legend.ot")}</span>{/* HR VIS-5e · C ◂ */}
+        <span><i aria-hidden="true" className="mr-1 inline-block h-3 w-3 rounded-sm border align-[-1px] border-[color:var(--color-line)] bg-[color:var(--color-surface-2)]" />{t("status.LEAVE")}</span>{/* HR VIS-5e · C ◂ */}
+        <span><i aria-hidden="true" className="mr-1 inline-block h-3 w-3 rounded-sm border align-[-1px] border-[color:var(--color-line)] bg-[color:var(--color-stage)]" />{t("status.DAY_OFF")}</span>{/* HR VIS-5e · C ◂ */}
+        <span className="text-[color:var(--color-danger)]"><i aria-hidden="true" className="mr-1 inline-block h-3 w-3 rounded-sm border align-[-1px] border-2 border-[color:var(--color-danger)]" />{t("status.missingOut")}</span>{/* HR VIS-5e · C ◂ */}
       </div>
       <section className="overflow-hidden rounded-2xl border border-[color:var(--color-line)] bg-[color:var(--color-surface)]">
         <div className={`grid grid-cols-7 border-b border-[color:var(--color-line)] text-center text-xs font-semibold ${muted}`}>
@@ -441,10 +442,7 @@ export async function AttendanceMonthView({
                       </span>
                     )}
                     <StaleMark t={t} s={x} />
-                    {/* VIS-1 A3: ปุ่มในช่องเฉพาะจอกว้าง — จอแคบใช้แถวรายวันใต้ปฏิทิน */}
-                    <div className="hidden xl:block">
-                      <Recompute t={t} s={x} systemId={systemId} onRecompute={onRecompute} />
-                    </div>
+                    {/* HR VIS-5e · C ▸ O5: ปุ่ม "คิดผลใหม่" ไม่อยู่ในช่องปฏิทินแล้ว — อยู่ในแถวรายวันใต้ปฏิทินทุกความกว้าง ◂ */}
                   </div>
                 ))}
               </div>
@@ -479,7 +477,7 @@ function DayList({ t, days, systemId, onRecompute, corrFor }: { t: T; days: Atte
   const rows = days.filter((d) => d.slots.some((x) => x.inAt || x.dayId));
   if (!rows.length) return null;
   return (
-    <div data-testid="hr-att-daylist" className="border-t border-[color:var(--color-line)] xl:hidden">
+    <div data-testid="hr-att-daylist" className="border-t border-[color:var(--color-line)]">{/* HR VIS-5e · C ▸ O5: ทุกความกว้าง ◂ */}
       <b className={`block px-4 pt-3 text-xs font-semibold ${muted}`}>{t("dayListTitle")}</b>
       <ul className="flex flex-col">
         {rows.map((d) => (
