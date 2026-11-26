@@ -204,7 +204,7 @@ export async function PayrollRunSection({ systemId, periodKey, runId, flash, fla
       : "border-[color:var(--color-line)] bg-[color:var(--color-stage)]";
   return (
     <section className="flex scroll-mt-24 flex-col gap-4" id="hr-run2" data-testid="hr-run2" aria-label={t("title")}> {/* HR VIS-5a ◂ */}{/* HR VIS-5e · B ◂ B6: the #hr-run2 anchor clears the top bar */}
-      <div className={`flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between ${top}`}>{/* HR VIS-5e · B ◂ Y12: header buttons move under the title below lg */}
+      <div className={`flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between ${top}`}>{/* HR VIS-5e · B ◂ Y12: header buttons move under the title below xl (at 1024 the ≈690 px frame broke the title into two lines beside three buttons) */}
         <div className="flex min-w-0 flex-col gap-1">
           <p className="text-xs text-[color:var(--color-muted)]">
             {t("crumb")} › {t("title")}
