@@ -28,7 +28,7 @@
 //
 // รัน (POS lane): bash scripts/iso.sh bash scripts/qc4.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-hf-hr-privacy.mts
 import { existsSync, readFileSync } from "node:fs";
-import { v5eBLitOk } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · B oracle) 20 Nov R-B2 (controller) ◂
+import { v5eBLitOk } from "./qc-hr-vis-5e-b-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · B oracle) 20 Nov R-B2 (controller) ◂
 import { spawn, spawnSync } from "node:child_process";
 import { loadLegacyQcEnv } from "./qc-env-guard.mjs";
 loadLegacyQcEnv("qc-hf-hr-privacy"); // 🔴 กัน prod

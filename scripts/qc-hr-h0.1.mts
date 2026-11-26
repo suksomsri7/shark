@@ -30,7 +30,7 @@
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { v5eBLitOk, v5eBAttrOk } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · B oracle) 20 Nov R-B2 (controller) ◂
+import { v5eBLitOk, v5eBAttrOk } from "./qc-hr-vis-5e-b-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · B oracle) 20 Nov R-B2 (controller) ◂
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { type Any, type Def, ROOT, rd, short, errText, canon, sha, commitInBase, changedVsBase, diffHunks, makeRegistry, qc4Env, makeFixtures, cleanupFx, residueOf, tagOf, addDay, dbDate, PAYROLL_RULES_FILE, PAYROLL_RULES_SHA, srcFiles } from "./qc-hr-lib.mjs";
 import { installNetGuard, NET, sweepTenants, sweepResidue } from "./qc-hr-h4.3-lib.mjs";
 import { vis5eOk } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov: VIS5E_ALLOW (brief §7.8) ◂
-import { v5eBNoteOk } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · B oracle) 20 Nov C5 (controller ruling): the scope note may be a lane-B message key whose th value IS PAY_SCOPE_EXCLUDED_TEXT ◂
+import { v5eBNoteOk } from "./qc-hr-vis-5e-b-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · B oracle) 20 Nov C5 (controller ruling): the scope note may be a lane-B message key whose th value IS PAY_SCOPE_EXCLUDED_TEXT ◂
 import { v1Item } from "./qc-hr-h3.8-lib.mjs";
 import { unzipText, propsText, textOfAny as T, digest, BAD_SAMPLES, BAD_RE, GOOD_NAMES, formulaCell, changedFiles, unmarkedHunks, code, bodyOf, fileAt } from "./qc-hr-priv-2-lib.mjs";
 

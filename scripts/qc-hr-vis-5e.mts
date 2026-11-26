@@ -6,10 +6,10 @@
 import { execFileSync } from "node:child_process";
 import { type Any, type Def, ROOT, rd, errText, makeRegistry, stripComments, importsOf, flat, jsonOf, fileAt, srcFiles } from "./qc-hr-lib.mjs";
 import { installNetGuard, NET } from "./qc-hr-h4.3-lib.mjs";
-import { v5eBRun } from "./qc-hr-vis-5e-lib.mjs"; // HR VIS-5e · B oracle 20 Nov ▸ lane-B helpers ◂
+import { v5eBRun } from "./qc-hr-vis-5e-b-lib.mjs"; // HR VIS-5e · B oracle 20 Nov ▸ lane-B helpers ◂
 import { H, BASE, TH, EN, INV, installIntl, renderTree, h, textOfHtml, unent, ticketBase } from "./qc-hr-vis-5-lib.mjs";
 import { vis5eOk, vis5eKeyOk, vis5eJudge, pinnedBase, VIS5E_TICKET_BASE, VIS5E_ORACLE_EDITS, laneOf, type Judge } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ▸ VIS5E_ALLOW + ticket-base pin (X-N* · X-B1 · C0-S1/S2/S5 post-merge) ◂
-import { laneCSection } from "./qc-hr-vis-5e-lib.mjs"; // HR VIS-5e · C ▸ lane-C section body ◂
+import { laneCSection } from "./qc-hr-vis-5e-c-lib.mjs"; // HR VIS-5e · C ▸ lane-C section body ◂
 
 const SUITE = "qc-hr-vis-5e", ARGV = process.argv.slice(2), FORCE = process.env.QC_FORCE === "1" || ARGV.includes("--force-run");
 const MK = "HR VIS-5e";
@@ -306,7 +306,7 @@ const ruErr = RU.__err ? `rules ${RU.__err}` : "";
 // ═════════════ lane A — layout · language · hub (TODO · not implemented in C0) ═════════════
 // HR VIS-5e · A ▸ lane-A section (static + pure + client renders · no DB · helpers A_* / a* in qc-hr-vis-5e-lib.mts) · vis-5a A1/A2 (inline "use server") stay with vis-5a · walker/visual items: hr-VIS-5e-A-oracle.md §3 ◂
 { // HR VIS-5e · A ◂
- const AL = (await import("./qc-hr-vis-5e-lib.mjs")) as Any; // HR VIS-5e · A ◂ dynamic (shared import lines stay untouched for lanes B/C) · the section itself = aRun in the lib (file-size cap COMMON §G)
+ const AL = (await import("./qc-hr-vis-5e-a-lib.mjs")) as Any; // HR VIS-5e · A ◂ dynamic (shared import lines stay untouched for lanes B/C) · the section itself = aRun in the lib (file-size cap COMMON §G)
  await AL.aRun({ BASE, chk, imp, SUITE }); // HR VIS-5e · A ◂
 }
 // ═════════════ lane B — payroll · documents · reports (TODO) ═════════════

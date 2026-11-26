@@ -23,7 +23,7 @@
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
 import { createHash } from "node:crypto";
-import { v5eBLitOk } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · B oracle) 20 Nov R-B2 (controller) ◂
+import { v5eBLitOk } from "./qc-hr-vis-5e-b-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · B oracle) 20 Nov R-B2 (controller) ◂
 const PM_TEXT = "ต้องตรวจ · เข้า/ออกกลางเดือน — ยังไม่คิดตามสัดส่วน"; // ORACLE-EDIT (HR VIS-5e · B oracle) 20 Nov R-B2 (controller): payroll-ui PARTIAL_MONTH_TEXT at the ticket base ◂
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";

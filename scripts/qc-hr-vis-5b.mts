@@ -5,8 +5,8 @@
 import { type Any, type Def, ROOT, rd, errText, makeRegistry, qc4Env, makeFixtures, cleanupFx, residueOf, tagOf, addDay, dbDate, PAYROLL_RULES_FILE, PAYROLL_RULES_SHA, sha, stripComments, importsOf, fileAt } from "./qc-hr-lib.mjs";
 import { installNetGuard, NET, sweepTenants, sweepResidue } from "./qc-hr-h4.3-lib.mjs";
 import { bodyOf } from "./qc-hr-priv-2-lib.mjs";
-import { aSysLineOk } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller ruling R4/R8 · 20 Nov) ▸ lane A may replace exactly the HR description line + the connections-link text on the sys page (hr.nav key whose th = the old literal) ◂
-import { aVis5eId } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · A · takeover round 20 Nov) ▸ S6: an hr-hub-* id that is new in VIS-5e (absent at the VIS-5e ticket base · inventory row wo "VIS-5e" on the hub page) is not a VIS-5b id without a row ◂
+import { aSysLineOk } from "./qc-hr-vis-5e-a-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller ruling R4/R8 · 20 Nov) ▸ lane A may replace exactly the HR description line + the connections-link text on the sys page (hr.nav key whose th = the old literal) ◂
+import { aVis5eId } from "./qc-hr-vis-5e-a-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · A · takeover round 20 Nov) ▸ S6: an hr-hub-* id that is new in VIS-5e (absent at the VIS-5e ticket base · inventory row wo "VIS-5e" on the hub page) is not a VIS-5b id without a row ◂
 import { H, BASE, OWN, diffStatics, msgStatics, invHas, baseIdsGone, pinned, installIntl, loadClientSet, renderTree, renderPage, inScope, CUR, idsWith, elOf, showsNum, attrOf, hrefsIn, queryOf, textOfHtml, hunksOf, sha16, h, type Rendered } from "./qc-hr-vis-5-lib.mjs";
 
 const SUITE = "qc-hr-vis-5b", ARGV = process.argv.slice(2), FORCE = process.env.QC_FORCE === "1" || ARGV.includes("--force-run"), PFX = "qc-hr-vis5b-";
