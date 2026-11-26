@@ -91,3 +91,73 @@ Server :3271 stopped (acc-v2-serve stop, pid file). `seed-hr-walk --down` after 
 Nobody: no gate changed in this round. (Earlier commits: plain members see the OQ7 note card; viewers who can open the inbox see a count + link on /app/approvals.)
 ## Not verified
 Pictures of every cell (20 of ~1,500 opened) · Firefox/WebKit (fallback forced by stubbing type support) · presses at 390 except link navigation · OT form / OT decide buttons on the leave page (`HrOtSection` pinned; `ot-ui` lane C) · «Start onboarding checklist», add-note and other lifecycle buttons (not touched by lane-A hunks beyond dates) · 25 states were not re-walked on build 2.
+
+# MOP-UP ROUND — builder (26 Nov 2026) · final build + walk + presses
+Start: head 9fe0fcd48 (code of the mop-up already committed by the paused builder, no notes) · tree clean. Stale `next-server` :3271 from 20 Nov (pid 1630927 + parent pnpm 1630869, cwd = this tree) stopped by PID · `seed-hr-walk --down` → residueCount 0 (no base rows changed). No `src/` change in this round (head src = 9fe0fcd48): the true count before any edit was already **qc-hr-vis-5e 52/52**, so the work left was verification.
+## Per item (files:lines → evidence → result)
+| item | files:lines (9fe0fcd48) | evidence | result |
+|---|---|---|---|
+| A-S13 law «As of» date by locale | `sys/[id]/hr/settings/law/page.tsx:3,7,63` (getLocale + formatShortDate) | A-S13 green · press g6-law-asof: en «As of 26 Nov 2026» (owner, manager-branch), th «ข้อมูล ณ 26 พ.ย. 69» · pictures 15-law owner 1366 en, 15x MB 1024 th · walker: 15-law/15x no EN-THAI cell | done |
+| A-Y10 scope note once on the labour card | `labor-ui.tsx:169` (month line hidden when the bottom note says the same count) | A-Y10 green · press g6-hub-labor PB th/en: month block has no smallGroup line, note block prints it once («Excludes 1 staff whose pay you cannot see»); owner: no note · pictures 01-hub-rostered-branch PB 1440 th, 01-hub PB 1440 en · preprod-1 57/57 + h4.3 45/45 + vis-5b 34/34 (accepting path of the marked labor-ui hunk now verified live) | done |
+| A-S14 / 5d-N5 read-only reason line | `labor-ui.tsx:240` + `messages/{th,en}/common.json:2576` key `hr.labor.roNote` (th value = BASE text of `shopWide`, character for character) | A-S14 + A-S3 green · press g6-labor-settings-view: manager-branch en shows «Shop-wide setting — edited by an all-branch admin», owner/manager (all-branch, can edit) see the form and no line · picture 14-settings MB 1024 en | done |
+| A-S15 inbox result line shows names | `InboxBatch.tsx:218-219,224` (names kept in a ref when sent; fallback «—», never the id) | A-S15 green · press G7 (list stays non-empty, decide the LAST card): manager en approve → card gone, result «Leave · น้ำฝน · Approved»; owner th reject → «ลา · ต้น · ไม่อนุมัติแล้ว»; idInResult false both · also requests-approve/reject + 390 approve: names, no id | done |
+| 5d-M1 / V3 template editor | `TemplateRowsEditor.tsx:48,62,70,73,89` | vis-5d 28/28 · press G4 (owner th 390 · en 1024): days field + label + buttons on ONE row under the title (sameRowDaysButtons true, li ≈ 113 px), add/move/remove/save → reload equals the edited list, days 5 stored · pictures 14v-settings-life owner 390 th + 1024 en, g4-tpl-edit-th-390 | done |
+| request page batch/filter bar on one row at 1440 en | `overview-ui.tsx:183` (grid back to `_460px`) · `:260,:275` (quota cells `px-1.5`) | pictures 10-requests owner/manager/payroll 1440 en: batch bar one row, Branch + Waiting filters one row · press g6-requests-bar owner en/th: batch rows 1 · walker 10-requests: no HSCROLL-EL / no FAIL on 1440 en | done |
+## Suites (forced, lane wrapper; logs `scratchpad/v5eA3/*.log`, untracked)
+qc-hr-vis-5e **52/52** forced ×2 + unforced 52/52 · vis-5a 42/42 · vis-5b 34/34 · vis-5c 43/43 · vis-5d 28/28 · priv-2 47/47 · **priv-3 27/28 (S4 only — lane normal: VIS-5e files/hunks + oracle edits are "not PRIV-3")** · priv-3b 20/20 · h4.3 45/45 · leave-3 53/53 · preprod-1 57/57 · hf-hr-privacy 194/194 · picker LEAN 52 entries (e2831c861..HEAD): all exit 0 except **h0.5 67/71 (S6.2 S6.4 S6.5 S6.7, known qc4.sh wrapper debt)** and **qc-nav-functions S5 (HOTEL 14 routes · BOOKING 2 routes, known)**; seed-hr-qc 34/34 · fitness 54/54 + fitness-hr 9/9 with env and with `env -u DATABASE_URL`.
+Typecheck (MemAvailable 20.4 GB, ISO_MEM 14000M): first run exit 2 only on my untracked scratch press script (TS7006 in `scratchpad/v5eA3/press/*.mts` — tsconfig picks up scratchpad); `// @ts-nocheck` added to the scratch files → **exit 0** on head 9fe0fcd48.
+## Build / walk (final build)
+Build: waited Mem ≥ 17 GB + no other `next build` (01:29Z, 17.9 GB, none running) → `next build --webpack` heap 14336 → rc 0, **BUILD_ID vGJyFWUvFIdfLcjAJ0Cml = src 9fe0fcd48** → served :3271. `seed-hr-walk --down` (0) → up (complete) → `--selftest` 30 checks (15+/15−) failed [] → walk 43 states (31 named, prefix match adds the 02-employees-* family) th+en × 1440/1024/390 + matrix extra sizes → **884 cells** into the fresh folder `/root/qc/hr-vis5e-a-final/` BEFORE any press. blockers [] · 0 PAGE-CRASH / CLICK-ERROR / RAW-ERROR / PRIVACY.
+### Walker FAIL table (final build) — none in a lane-A file
+| finding | cells | where | owner |
+|---|---|---|---|
+| EN-THAI avatar initials / names / seed data («ต · น · ป …», «ป», «ฝ», «บ · ต», bow notes + checklist titles, «ค่าเสียหาย:» seed note, shift names) | ~280 | 01-hub · 02-employees-* · 03-* · 04-roster · 05 · 07 · 10-requests | data (walker allow list / tool owner) |
+| EN-THAI «พ.ย.» | 9 | 03-employee-namfon as staff (`line-ui.tsx:17` bkkDate th-TH) · 06-attendance-month | lane C |
+| EN-THAI «ธ.ค.» | 9 | 09-leave OT list (`HrOtSection` pinned by priv-3 S3, deferred to the union re-gold) | controller (HANDOFF-1121 §2) |
+| EN-THAI register headers (OQ8 statutory) · whole `/app/approvals` page body (only the lane-A link is en) | 18 | 13a · 16-approvals | owner ruling / other RUN |
+| NATIVE-PICKER | 544 | EmployeeProfileForm (03-edit) · `hr-corr-time` (05/06) · `hr-ot-form` (09-leave, ot-ui) · `hr-report-period` (13a/13c) · `hr-settings-shift-start/end` (14-settings) | lanes C / B / VIS-5d card |
+| DISABLED-NO-REASON | 60 | `hr-register-nationality/benefits` (profile history, HrRegisterCard in reports-ui) · `hr-roster-rule-*` · `hr-kiosk-submit/break` | lanes B / C |
+| ISO-LABEL | 225 | 13a register rows (B) · roster demand panel (C) | lanes B / C |
+| HSCROLL-EL / HSCROLL-PAGE | 24 / 9 | 13a / 13c report tables (B) · 02-employees-dept/branch-open (people-ui, C) | lanes B / C |
+| TAP-44 | 80 | `hr-people-search-go` sr-only 1×1 (people-ui, C) · «ดู» 43×44 (attendance, C) | lane C |
+| INV-LEAK `hr-att-slot-*` hiddenFor staff | 6 | 06-attendance-month | inventory row (HANDOFF-1121 §2) |
+| STATE-CLICK `hr-people-more-{emp.fill1}` not found | 18 | 02-employees-delete-confirm | walker/seed state (tool owner) |
+Pictures opened by me (44): mop-up items — 15-law owner 1366 en, 15x MB 1024 th, 01-hub-rostered-branch PB 1440 th, 01-hub PB 1440 en, 14-settings MB 1024 en + owner 1440 th, 14v-settings-life owner 390 th + 1024 en, 10-requests owner/manager/payroll 1440 en + owner 390 th + MB 1024 th, press g7-result-approve-manager-en, g4-tpl-edit-th-390, g6-labor-settings-manager-branch-en · others — 01-hub owner 390 en, manager 1024 th, staff 1440 en, payroll 390 th, 01-hub-rostered-en owner 1440, 02-employees owner 1024 en, 02-employees-menu manager 1440 en, 02-employees-panel MB 390 en, 03-bow owner 1440 en, 03-history owner 1024 en + manager 390 th, 03-schedule owner 1440 en, 03-pay owner 1024 th, 03-leave manager 1440 en, 04-roster manager 390 en, 05-attendance-day owner 1024 en, 06-attendance-month staff 390 th, 07-corrections staff 390 en, 08-kiosk owner 390 en + MB 1440 th, 08-kiosk-pin kiosk 1024 th, 09-leave owner 1440 en + staff 390 en, 13c MB 1024 en, 14v-settings-rules manager 1024 en, 16-approvals manager 1440 en + owner 390 th.
+Seen on pictures, not lane-A items (not fixed): roster 390 prints «Total 360 hrs» and «Total 360 h» (C) · manager 390 profile history shows an empty first card (5c hand-over, known) · hub right column at 1440 en wraps «Approve selected (0)» under «Reject selected» (hub compact InboxBatch; not part of the requested request-page bar item) · request-page quota header leaves a wide gap before «ลาพักร้อน» when one cell carries «left 5.0 · +1.0 pending» (cosmetic).
+## Real presses (Chromium/puppeteer on the final build; script `scratchpad/v5eA3/press/press.mts` (untracked, in the tree); log `/root/qc/hr-vis5e-a-final/press/press.jsonl` 73 rows + 72 pictures)
+Zero crash pages, zero 5xx, zero pageerror, zero «Functions cannot be passed» in every row; server log: 0 error lines.
+| press | viewer · lang | result (stored in the lane DB) |
+|---|---|---|
+| leave page: file leave on behalf, native date | owner th · manager en | overlay «5 ม.ค. 2570» / «6 Jan 2027» · HrLeave rows PENDING with the picked dates |
+| leave date fields in fallback (type support stubbed) | owner en | 2 selects + year box → hidden 2027-01-07 → stored |
+| bulk approve / reject on the leave page | owner th · manager en | disabled reason «ยังไม่ได้เลือก» / «Nothing selected» · APPROVED / REJECTED |
+| schedule HrTimeField native / fallback | owner en · manager th | startMin 495 / 525 |
+| PinField (⋯ menu) | manager th | pinHash set · «ตั้ง PIN แล้ว» |
+| hub batch approve / reject with reason | owner en · owner th | Y6 label · OT REJECTED · result «ล่วงเวลา (OT) · ต้น · ไม่อนุมัติแล้ว» |
+| request page approve · reject (reason required) · batch · 22 filter links | manager en · owner th · owner en · manager-branch th · payroll en | APPROVED / REJECTED / APPROVED · every filter page 200 |
+| **A-S15** decide the last card of a list that stays non-empty | manager en · owner th | names in the result line, never the id (above) |
+| approvals HR link (OQ10) | owner th · manager en · member th · staff en | «คำขอพนักงานรอตัดสิน 11 รายการ →» / «HR requests waiting: 6 →» land on /hr/requests · member/staff: no link |
+| hub as plain member (OQ7) | member th/en · manager th | card only, 0 HR links · manager: no card |
+| clock in / out for someone | owner th · manager en | HrAttendance +1 each |
+| kiosk name → PIN pad → clock | owner th (right PIN) · manager en (wrong PIN) | +1 attendance · refusal «PIN ไม่ถูกต้อง» (OQ3-2) · submit disabled before 4 digits |
+| offboard date field | owner en | endDate 2026-11-25 · ENDED |
+| lifecycle settings save | owner en · manager th | lead days 21 saved/shown · manager: no form |
+| **extra: OT form on the leave page** (native date + 2 native times) | manager en · owner th · owner en · manager th | 4 rows PENDING, 18:00–20:00 → minutes 120 · «Saved / บันทึกแล้ว» |
+| **extra: OT decide, row-scoped** | owner th approve + revoke with reason · manager en approve · manager th reject | APPROVED → CANCELLED (revoke) · APPROVED · REJECTED · cancel button not offered to a manager who filed for someone else (cancel = own request only — correct) |
+| **extra: lifecycle buttons** (profile history) | owner en · owner th · manager th | start onboarding checklist → 7 tasks, tick task 1 (aria-pressed true), add note (stored, shown «Hidden from employee») · probation «pass» → ?life=ok · manager: no lifecycle controls (tasks 0) |
+| **extra: presses at 390** | manager th · owner en · owner th | leave filed + bulk approved at 390 (no page h-scroll) · schedule 10:30 → startMin 630 · request approve → result «Pay item · เจ» · template editor full edit/save at 390 |
+| links: every HR tab, hub cards, «Manage connections →» (44 px) | owner en 1024 · manager th 390 · staff en 1440 · payroll th 1024 | 44 links, none ≥ 400, no crash |
+Press-script notes (mine, not the product): the first OT pass (G2) typed into the revoke reason box after approving and pressed Enter, so the owner's row went APPROVED → CANCELLED by revoke; re-pressed row-scoped (G8, above). G1 (decide the only remaining card) shows no result line because the page then renders the empty-list branch instead of InboxBatch (`overview-ui.tsx:227`, BASE behaviour) — re-proved with a list that stays non-empty (G7).
+## Clean-up
+`seed-hr-walk --down` after the presses: residue = base rows changed by presses (HrEmployee · HrLeave · HrOtRequest · HrPayAdjustment · HrWorkSchedule …) → `seed-hr-qc` 34/34 → `--down` residueCount 0 → again `--down` (no manifest) residueCount 0 · `--dry-run` manifest null · foreignWalk users [] · law 0. Server :3271 stopped (`acc-v2-serve.sh stop`, port free). Tree clean (scratchpad/ untracked).
+## ORACLE-EDIT requests
+None new. (Earlier rounds' requests are resolved by the 21 Nov oracle round.)
+## Found, not fixed (needs a ruling — not a brief item)
+- Request page: deciding the LAST remaining card of a filtered list removes the result line (the server re-render switches to the empty-list paragraph, `overview-ui.tsx:227-228`; BASE e2831c861:226). The outcome is stored correctly; only the confirmation disappears. Fix would be to keep `InboxBatch` mounted with an empty list (lane-A file, one marked hunk) — not done without an item/check.
+## §F self-check
+1 no new page/route ✔ · 2 no tx code ✔ · 3 no scope code ✔ · 4 no dev text added (roNote th = existing BASE value) ✔ · 5–9 n/a · 10 changed files ⊆ lane-A list (+ the narrow law-page hunk) ✔ (A-S1 / A-S8 / A-S11 / A-S13 green).
+## Who gains / loses access
+Nobody (no gate changed). Read-only viewers of the labour settings card now see one reason line.
+## Not done / not verified
+- Not accepted this round (debt, untouched): PageHeader back-link 44 px · «ยื่นโดย» Thai on en (`hr/privacy.ts:217`) · O8 · O5 link · OT-list Thai dates on the en leave page (priv-3 S3 re-gold).
+- Firefox/WebKit not run (fallback forced by stubbing input type support) · mobile self clock-in success path (no HrClockSite in the lane DB) · 1,709 matrix shots exist; 884 cells walked for lane-A states, 44 pictures opened by me — the rest only machine-checked.
