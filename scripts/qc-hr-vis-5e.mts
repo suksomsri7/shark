@@ -10,6 +10,7 @@ import { v5eBRun } from "./qc-hr-vis-5e-b-lib.mjs"; // HR VIS-5e · B oracle 20 
 import { H, BASE, TH, EN, INV, installIntl, renderTree, h, textOfHtml, unent, ticketBase } from "./qc-hr-vis-5-lib.mjs";
 import { vis5eOk, vis5eKeyOk, vis5eJudge, pinnedBase, VIS5E_TICKET_BASE, VIS5E_ORACLE_EDITS, laneOf, type Judge } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ▸ VIS5E_ALLOW + ticket-base pin (X-N* · X-B1 · C0-S1/S2/S5 post-merge) ◂
 import { laneCSection } from "./qc-hr-vis-5e-c-lib.mjs"; // HR VIS-5e · C ▸ lane-C section body ◂
+import { vis5eEnPluralOk, vis5eEnPluralControls } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 26 Nov R2 (C0-S5 · X-N11) ◂
 
 const SUITE = "qc-hr-vis-5e", ARGV = process.argv.slice(2), FORCE = process.env.QC_FORCE === "1" || ARGV.includes("--force-run");
 const MK = "HR VIS-5e";
@@ -117,6 +118,8 @@ const CHECKS: Def[] = [
  D("X-N8", "§7.8", "CG", "[pure] [control] refused: older oracle edited with \"HR VIS-5e … ◂\" but no \"ORACLE-EDIT (HR VIS-5e\" · an oracle not in VIS5E_ORACLE_EDITS"), // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
  D("X-N9", "§7.8", "CG", "[pure] [control] ACCEPTED: lane-B file all hunks marked (one claims B) · ui.tsx lane A · C0 fresh file marker line 1 · new hr.nav key + hr.datefield key · VIS-5e inventory row · controller oracle edit"), // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
  D("X-N10", "takeover 20 Nov", "CG", "[pure] [control] shared helpers of the takeover round: vis5eFrozenOk refuses an unlisted file / a file its lane judge refuses / an unknown check · every listed file belongs to a lane or is a listed oracle edit · a next-intl client probe THROWS without a provider and renders inside vis5eIntlWrap (th · en · missing key visible)"), // HR VIS-5e ◂ shared (takeover)
+ D("X-N11", "merge 26 Nov", "CG", "[pure] [control] R2: vis5eEnPluralOk (en-only `{n} people` → ICU plural, 12 ruled keys) — cases in qc-hr-vis-5e-lib vis5eEnPluralControls"), // ORACLE-EDIT (HR VIS-5e · controller) 26 Nov R2 ◂
+ D("A-N2", "merge 26 Nov", "CG", "[pure] [control] priv-3 S3 HrOtSection date-locale rule aOtDateOnly — cases in qc-hr-vis-5e-a-lib aOtControls"), // ORACLE-EDIT (HR VIS-5e · controller) 26 Nov ◂
  D("X-B1", "post-merge", "CG", "[git] [control] ticket bases: pinnedBase(VIS-5e 747095210) = pin (ancestor of HEAD) · non-ancestor pin → falls back to merge-base · vis-5c ticketBase = 7d532038e"), // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
 ];
 const R = makeRegistry(SUITE, "", CHECKS);
@@ -178,7 +181,7 @@ try {
  s5.enNoThai = s5.exists && Object.values(blk.en).every((v) => !THAI.test(String(v)));
  s5.required = (s5.exists && DF_KEYS.every((k) => k in blk.th)) || DF_KEYS.filter((k) => !(k in blk.th)).join("/");
  for (const [lc, p] of [["th", TH], ["en", EN]] as const) {
-  const b = base(p), n = flat(jsonOf(p) ?? {}), moved = [...new Set([...Object.keys(b), ...Object.keys(n)])].filter((k) => JSON.stringify(b[k]) !== JSON.stringify(n[k]) && !k.startsWith("hr.datefield.") && !(C0_IN_BASE && vis5eKeyOk({ key: k, isNew: !(k in b) }))); // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov C0-S5: later lanes' new keys under their blocks once C0 is in base ◂
+  const b = base(p), n = flat(jsonOf(p) ?? {}), moved = [...new Set([...Object.keys(b), ...Object.keys(n)])].filter((k) => JSON.stringify(b[k]) !== JSON.stringify(n[k]) && !k.startsWith("hr.datefield.") && !(C0_IN_BASE && vis5eKeyOk({ key: k, isNew: !(k in b) })) && !vis5eEnPluralOk(lc, k, b[k], n[k]) /* ORACLE-EDIT (HR VIS-5e · controller) 26 Nov R2: + en-only ICU plural of `{n} people` on the 12 ruled keys (vis5eEnPluralOk) ◂ */); // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov C0-S5: later lanes' new keys under their blocks once C0 is in base ◂
   s5[`${lc}Only`] = !moved.length || moved.slice(0, 3).join(",");
  }
  chk("C0-S5", all(s5), "all", fails(s5));
@@ -348,6 +351,8 @@ await laneCSection({ chk, BASE, renderTree, h, textOfHtml, imp }); // HR VIS-5e 
  const rej = P.filter(([, j]) => vis5eJudge(j) !== true); // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
  chk("X-N9", !rej.length && vis5eKeyOk({ key: "hr.legacy.x", isNew: true }) && !vis5eKeyOk({ key: "hr.legacy.x", isNew: false }), "all accepted", rej.map(([n, j]) => `${n}:${vis5eJudge(j)}`).join(" | ") || `ok ${P.length}`); // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
  { const sc = ((await import("./qc-hr-vis-5e-lib.mjs" as string)) as Any).vis5eSharedControls(); chk("X-N10", !sc.length, "all controls", sc.join(" | ") || "ok"); } // HR VIS-5e ◂ shared (takeover)
+ { const pc = vis5eEnPluralControls(); chk("X-N11", !pc.length, "all controls", pc.join(" | ") || "ok"); } // ORACLE-EDIT (HR VIS-5e · controller) R2 ◂
+ { const oc = ((await import("./qc-hr-vis-5e-a-lib.mjs" as string)) as Any).aOtControls() as string[]; chk("A-N2", !oc.length, "all controls", oc.join(" | ") || "ok"); } // ORACLE-EDIT (HR VIS-5e · controller) ◂
  const tb = pinnedBase(VIS5E_TICKET_BASE, BASE), fb = pinnedBase("0123456789abcdef0123456789abcdef01234567", BASE), t5c = ticketBase("5c"); // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
  chk("X-B1", tb === VIS5E_TICKET_BASE && fb === BASE && t5c.startsWith("7d532038e"), "pin · fallback · 5c pin", `vis5e=${tb.slice(0, 9)} bogus→${fb.slice(0, 9)} 5c=${t5c.slice(0, 9)} base=${BASE.slice(0, 9)}`); // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
 }

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { type Any, type Def, ROOT, rd, errText, canon, makeRegistry, qc4Env, makeFixtures, cleanupFx, residueOf, tagOf, addDay, dbDate, PAYROLL_RULES_FILE, PAYROLL_RULES_SHA, sha, srcFiles, stripComments, QUERY_COUNTER } from "./qc-hr-lib.mjs";
 import { installNetGuard } from "./qc-hr-h4.3-lib.mjs";
 import { bodyOf } from "./qc-hr-priv-2-lib.mjs";
+import { aOtDateOnly, V5E_OT_PIN } from "./qc-hr-vis-5e-a-lib.mjs"; import { vis5eOk } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 26 Nov S3: HrOtSection date-locale change (merge round) ◂
 import { H, BASE, sha16, fileAtBase, hunksOf, changed, importEnd, fnRange, inRange, cycleThrough, installIntl, loadClientSet, renderPage, renderEl, inScope, h, textOfHtml, testids, leaveForm, employeeOptions, hrefsIn, fd, gatedOf, gatedHubOf, GOLD, type Rendered } from "./qc-hr-priv-3-lib.mjs"; // ORACLE-EDIT (HR VIS-5b F5 · controller) ▸ HR PRIV-3 N2: + gatedHubOf ◂
 
 const SUITE = "qc-hr-priv-3", ARGV = process.argv.slice(2), FORCE = process.env.QC_FORCE === "1" || ARGV.includes("--force-run"), PFX = "qc-hr-priv3-", MEASURE = process.env.QC_PRIV3_MEASURE === "1";
@@ -93,7 +94,7 @@ try { fit = await import("./fitness-hr.mjs" as string); } catch (e) { fit = { __
   gate: ["employees", "leave", "payroll"].every((p) => go.includes(p)) && /from\s+["']\.\/privacy["']/.test(nv) && /\b(requireHrPage|hrPageAccessOf)\(/.test(nf),
   action: rl.includes("leaveOnBehalf") && /hrPageAccessOf\(/.test(rl) && !/hr\.leave\.decide/.test(rl),
   picker: bodyOf(ui, "HrLeaveSection").includes("leaveOnBehalf"), hub: /\b(requireHrPage|hrPageAccessOf)\(/.test(bodyOf(ui, "HrHub")),
-  tabs: sha16(bodyOf(ui, "hrTabs")) === sha16(bodyOf(base(F.ui), "hrTabs")), ot: sha16(bodyOf(ui, "HrOtSection")) === sha16(bodyOf(base(F.ui), "HrOtSection")),
+  tabs: sha16(bodyOf(ui, "hrTabs")) === sha16(bodyOf(base(F.ui), "hrTabs")), ot: sha16(bodyOf(ui, "HrOtSection")) === sha16(bodyOf(base(F.ui), "HrOtSection")) || (V5E_OT_PIN ? sha16(bodyOf(ui, "HrOtSection")) === V5E_OT_PIN : aOtDateOnly(bodyOf(base(F.ui), "HrOtSection"), bodyOf(ui, "HrOtSection")) === true) && vis5eOk(BASE, F.ui) === true, /* ORACLE-EDIT (HR VIS-5e · controller) 26 Nov S3: HrOtSection may change ONLY its date output to the page locale (aOtDateOnly, marked lane-A hunks in ui.tsx) until the controller pins the built body in V5E_OT_PIN ◂ */
  };
  chk("S3", all(r), "all", fails(r));
 }

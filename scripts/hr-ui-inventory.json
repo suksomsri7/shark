@@ -4447,15 +4447,14 @@
     "payroll",
     "payrollSelf",
     "kiosk",
-    "member",
-    "staff"
+    "member"
    ],
    "expect": {
     "type": "none"
    },
-   "wo": "H2.5",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h2.5",
-   "note": "ช่องของกะ (* = id แถวตารางกะ หรือ DAY) — ทั้งบอร์ดรายวันและปฏิทิน"
+   "note": "ช่องของกะ (* = id แถวตารางกะ หรือ DAY) — ทั้งบอร์ดรายวันและปฏิทิน · ORACLE-EDIT (HR VIS-5e · controller) 26 Nov: staff removed from hiddenFor (row was wo H2.5) — a staff member (not a roster reader) gets ONLY their own month calendar: page.tsx:137-185 (!reader ⇒ myAttendanceMonth by the user's own employee link, judge.ts:551-562 · people=[] · ?employee= / ?view=day not read) ⇒ the slots a staff member sees are their own shifts. Other people's data stays guarded for staff by hr-att-row-* / the reader views (hiddenFor staff kept there)"
   },
   {
    "page": "/app/sys/[id]/hr/attendance",

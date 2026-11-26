@@ -148,6 +148,7 @@ export const VIS5E_NARROW: Record<string, (hs: Hk[]) => true | string> = { [A_LA
 /** -U0 hunks of a file vs base (same reader as vis5eOk) */
 export const aHunks = (base: string, f: string): Hk[] => hunksAt(base, f);
 VIS5E_ALLOW.C0.fresh.push("scripts/qc-hr-vis-5e-a-lib.mts", "scripts/qc-hr-vis-5e-b-lib.mts", "scripts/qc-hr-vis-5e-c-lib.mts"); VIS5E_OWN_ORACLES.push("scripts/qc-hr-vis-5e-a-lib.mts", "scripts/qc-hr-vis-5e-b-lib.mts", "scripts/qc-hr-vis-5e-c-lib.mts"); // HR VIS-5e ▸ merge 26 Nov (split): the three per-lane lib files are the ticket's own oracle files (fresh in C0 · no cross-lane rule) ◂
+VIS5E_ORACLE_EDITS.push("scripts/qc-hr-priv-3.mts"); // ORACLE-EDIT (HR VIS-5e · controller) 26 Nov ▸ priv-3 S3 HrOtSection date-locale rule (merge round) ◂
 // ═════════════ HR VIS-5e ▸ end of the lane-A hooks ◂ ═════════════
 
 const hunksAt = (base: string, f: string): Hk[] => {
@@ -167,10 +168,28 @@ export function vis5eKeys(base: string, f: string): { key: string; isNew: boolea
 }
 /** one message key acceptable for VIS-5e (for suites that judge key by key, e.g. vis-5-lib msgStatics) */
 export const vis5eKeyOk = (k: { key: string; isNew: boolean }) => vis5eJudge({ file: TH, isNew: false, keys: [k] }) === true;
+/** ORACLE-EDIT (HR VIS-5e · controller) 26 Nov ▸ lane-B request R2: en «1 people» — for EXACTLY these keys an en-only value change is accepted when it only turns `{n} people` into an ICU plural (`{n, plural, one {# person} other {# people}}`, `=1` for `one` allowed, white space free) · th never (returns false for th) · every other placeholder and every other character kept (the new value with the plural put back to `{n} people` must equal the old value) · used by vis-5e C0-S5 · vis-5d I1 · vis-5-lib msgStatics (vis-5b S5 / vis-5c S5) ◂ */
+export const VIS5E_EN_PLURAL_KEYS = ["hr.payadj.flagLine", "hr.payadj.exclTitle", "hr.payadj.runSecondary", "hr.payadj.approveDetail", "hr.bank.tile", "hr.bank.fileMeta", "hr.ytd.ok_bulk", "hr.ytd.ok_bulkWarn", "hr.ytd.truncated", "hr.run2.subline", "hr.run2.tileNotePeople", "hr.run2.totalsRow"]; // ORACLE-EDIT (HR VIS-5e · controller) 26 Nov R2 ◂
+const V5E_PLURAL = /\{n,\s*plural,\s*(?:one|=1)\s*\{\s*#\s*person\s*\}\s*other\s*\{\s*#\s*people\s*\}\s*\}/g; // ORACLE-EDIT (HR VIS-5e · controller) 26 Nov R2 ◂
+export function vis5eEnPluralOk(lc: string, key: string, before: unknown, after: unknown): boolean { // ORACLE-EDIT (HR VIS-5e · controller) 26 Nov R2 ◂
+ if (lc !== "en" || !VIS5E_EN_PLURAL_KEYS.includes(key) || typeof before !== "string" || typeof after !== "string" || !before.includes("{n} people")) return false;
+ const k = (after.match(V5E_PLURAL) ?? []).length;
+ return k > 0 && k === before.split("{n} people").length - 1 && after.replace(V5E_PLURAL, "{n} people") === before;
+}
+/** ORACLE-EDIT (HR VIS-5e · controller) 26 Nov R2 ▸ pure controls (qc-hr-vis-5e X-N11): returns the names of the cases that went the wrong way ◂ */
+export function vis5eEnPluralControls(): string[] { // ORACLE-EDIT (HR VIS-5e · controller) 26 Nov R2 ◂
+ const P = "{n, plural, one {# person} other {# people}}", b = "Total {n} people", bad: string[] = [];
+ const acc: [string, boolean][] = [["exact", vis5eEnPluralOk("en", "hr.run2.totalsRow", b, `Total ${P}`)], ["eq1", vis5eEnPluralOk("en", "hr.run2.totalsRow", b, "Total {n, plural, =1 {# person} other {# people}}")], ["twoPlaceholders", vis5eEnPluralOk("en", "hr.bank.tile", "Transfer {n} people · ฿{amount}", `Transfer ${P} · ฿{amount}`)]];
+ const ref: [string, boolean][] = [["th", vis5eEnPluralOk("th", "hr.run2.totalsRow", b, `Total ${P}`)], ["unlistedKey", vis5eEnPluralOk("en", "hr.run2.title", b, `Total ${P}`)], ["placeholderDropped", vis5eEnPluralOk("en", "hr.bank.tile", "Transfer {n} people · ฿{amount}", `Transfer ${P}`)],
+  ["otherWordChanged", vis5eEnPluralOk("en", "hr.run2.totalsRow", b, `Sum ${P}`)], ["noPlural", vis5eEnPluralOk("en", "hr.run2.totalsRow", b, "Total {n} persons")], ["wrongVar", vis5eEnPluralOk("en", "hr.run2.totalsRow", b, "Total {x, plural, one {# person} other {# people}}")], ["newKey", vis5eEnPluralOk("en", "hr.run2.totalsRow", undefined, `Total ${P}`)], ["otherForm", vis5eEnPluralOk("en", "hr.run2.totalsRow", b, "Total {n, plural, one {# guy} other {# people}}")]];
+ for (const [n, ok] of acc) if (!ok) bad.push(`refused:${n}`);
+ for (const [n, ok] of ref) if (ok) bad.push(`accepted:${n}`);
+ return bad;
+}
 /** git-backed: true | reason */
 export function vis5eOk(base: string, f: string): true | string {
  const b = atBase(base, f), isNew = b === null;
- if (isMsg(f)) return vis5eJudge({ file: f, isNew, keys: vis5eKeys(base, f) });
+ if (isMsg(f)) { const ks = vis5eKeys(base, f), sj = (x: string | null): Record<string, unknown> => { try { return flatJ(JSON.parse(x || "{}")); } catch { return {}; } }, a5 = sj(b), n5 = sj(rd(f)), rest = ks.filter((k) => !vis5eEnPluralOk(f === EN ? "en" : "th", k.key, a5[k.key], n5[k.key])); return ks.length > 0 && !rest.length ? true : vis5eJudge({ file: f, isNew, keys: rest }); } // ORACLE-EDIT (HR VIS-5e · controller) 26 Nov R2: + the en-only ICU plural of `{n} people` on the 12 ruled keys (vis5eEnPluralOk) ◂
  if (f === INV) {
   const rows = (s: string | null) => { try { return (JSON.parse(s ?? "{}").rows ?? []) as { page: string; testid: string; wo?: string }[]; } catch { return []; } };
   const was = rows(b), now = rows(rd(f)), key = (r: { page: string; testid: string }) => `${r.page}\u0000${r.testid}`, wasM = new Map(was.map((r) => [key(r), JSON.stringify(r)])), nowK = new Set(now.map(key));

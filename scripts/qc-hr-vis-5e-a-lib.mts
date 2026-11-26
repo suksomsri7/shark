@@ -121,6 +121,38 @@ export function aInboxNameOk(src: string): true | string {
  return !blk ? "hr-inbox-result gone" : /\$\{\s*r\.id\s*\}|\{\s*r\.id\s*\}/.test(blk) ? "result line prints r.id" : true;
 }
 /** HR VIS-5e · A ▸ the lane-A section of qc-hr-vis-5e.mts (A-S1…A-S12 · A-R1…A-R3 · A-N1) — `chk` = that suite's registry · no DB (env loaded only so src/lib/env.ts parses at import) ◂ */
+/** ORACLE-EDIT (HR VIS-5e · controller) 26 Nov ▸ HrOtSection (OT list on the leave page, body pinned by priv-3 S3): the ONE change lane A may make = the date output follows the page locale.
+ *  Inputs = the BASE body and the current body (code only, as priv-3 reads them). Accepted iff, line by line: every line is unchanged, EXCEPT
+ *   (a) a line whose base text calls formatThaiDate(ARG) and whose new text is the same line with that call replaced by formatShortDate(ARG, LOC) or dayLabel(ARG, LOC) — ARG byte-identical, LOC = the identifier declared by the locale line (b) or `await getLocale()`;
+ *   (b) at most ONE added line that only reads the locale (`const <id> = await getLocale();` or `= useLocale();`).
+ *  Anything else (another line, another helper, ARG changed, two locale lines, a removed line) is refused. After the builder's commit the controller pins the new body sha in V5E_OT_PIN (procedure: hr-VIS-5e-merge.md §HrOtSection) ◂ */
+export const V5E_OT_PIN = ""; // ORACLE-EDIT (HR VIS-5e · controller) 26 Nov ▸ sha16 of the builder's HrOtSection body (empty = not built yet → aOtDateOnly decides) ◂
+export function aOtDateOnly(baseBody: string, nowBody: string): true | string {
+ const b = baseBody.split("\n"), n = nowBody.split("\n"), locRe = /^\s*const\s+(\w+)\s*=\s*(?:await\s+getLocale\(\)|useLocale\(\))\s*;?\s*$/;
+ const callArgs = (l: string, name: RegExp): { pre: string; args: string; post: string } | null => { const m = name.exec(l); if (!m) return null; let d = 0, i = m.index + m[0].length - 1; for (; i < l.length; i++) { if (l[i] === "(") d++; else if (l[i] === ")" && --d === 0) break; } return i >= l.length ? null : { pre: l.slice(0, m.index), args: l.slice(m.index + m[0].length, i), post: l.slice(i + 1) }; };
+ let loc = 0, j = 0, swaps = 0; const locName = n.map((l) => locRe.exec(l)?.[1]).find(Boolean) ?? "\u0000";
+ for (let i = 0; i < n.length; i++) {
+  if (j < b.length && n[i] === b[j]) { j++; continue; }
+  if (locRe.test(n[i]!) && !loc) { loc++; continue; }
+  const o = j < b.length ? callArgs(b[j]!, /\bformatThaiDate\(/) : null, c = callArgs(n[i]!, /\b(?:formatShortDate|dayLabel)\(/);
+  if (!o || !c) return `line ${i + 1} changed outside the date call: «${n[i]!.trim().slice(0, 60)}»`;
+  const extra = c.args.startsWith(o.args) ? c.args.slice(o.args.length) : null;
+  if (c.pre !== o.pre || c.post !== o.post || extra === null || !(/^\s*,\s*await\s+getLocale\(\)\s*$/.test(extra) || extra.replace(/^\s*,\s*/, "").trim() === locName)) return `line ${i + 1}: not formatThaiDate(ARG) → formatShortDate|dayLabel(ARG, locale)`;
+  swaps++; j++;
+ }
+ if (j !== b.length) return `${b.length - j} base line(s) removed`;
+ return swaps > 0 || (loc ? "only a locale line added" : "unchanged");
+}
+/** pure controls of aOtDateOnly (qc-hr-vis-5e A-N2) — names of the cases that went the wrong way */
+export function aOtControls(): string[] { // ORACLE-EDIT (HR VIS-5e · controller) 26 Nov ◂
+ const B = ["export async function HrOtSection() {", " const t = await getTranslations(\"hr.ot\");", " return (", "  <b>", "   {formatThaiDate(new Date(`${x.date}T00:00:00Z`))} {OT_HHMM(x.startAt)}", "  </b>", " );", "}"].join("\n");
+ const sw = (r: string, loc = " const locale = await getLocale();") => B.replace("formatThaiDate(new Date(`${x.date}T00:00:00Z`))", r).replace(" return (", `${loc}${loc ? "\n" : ""} return (`);
+ const acc: [string, true | string][] = [["shortDate", aOtDateOnly(B, sw("formatShortDate(new Date(`${x.date}T00:00:00Z`), locale)"))], ["dayLabel", aOtDateOnly(B, sw("dayLabel(new Date(`${x.date}T00:00:00Z`), locale)"))], ["inlineLocale", aOtDateOnly(B, sw("formatShortDate(new Date(`${x.date}T00:00:00Z`), await getLocale())", ""))]];
+ const ref: [string, true | string][] = [["unchanged", aOtDateOnly(B, B)], ["argChanged", aOtDateOnly(B, sw("formatShortDate(new Date(x.date), locale)"))], ["otherHelper", aOtDateOnly(B, sw("formatThaiDateLong(new Date(`${x.date}T00:00:00Z`))"))], ["noLocaleArg", aOtDateOnly(B, sw("formatShortDate(new Date(`${x.date}T00:00:00Z`))"))],
+  ["extraLine", aOtDateOnly(B, sw("formatShortDate(new Date(`${x.date}T00:00:00Z`), locale)").replace("  </b>", "  <i>{x.employeeId}</i>\n  </b>"))], ["otherLineChanged", aOtDateOnly(B, sw("formatShortDate(new Date(`${x.date}T00:00:00Z`), locale)").replace("{OT_HHMM(x.startAt)}", "{x.startAt}"))], ["lineRemoved", aOtDateOnly(B, sw("formatShortDate(new Date(`${x.date}T00:00:00Z`), locale)").replace("  </b>\n", ""))],
+  ["twoLocaleLines", aOtDateOnly(B, sw("formatShortDate(new Date(`${x.date}T00:00:00Z`), locale)", " const locale = await getLocale();\n const lc = await getLocale();"))], ["badLocaleExpr", aOtDateOnly(B, sw("formatShortDate(new Date(`${x.date}T00:00:00Z`), x.employeeName)", ""))]];
+ return [...acc.filter(([, v]) => v !== true).map(([k, v]) => `refused:${k}:${v}`), ...ref.filter(([, v]) => v === true).map(([k]) => `accepted:${k}`)];
+}
 /** ORACLE-EDIT (HR VIS-5e · controller) 26 Nov merge ▸ lane-A ticket base = session/hr when lane A was cut (e2831c861, same pin as lane C) · env QC_VIS5E_A_BASE ◂ */
 export const VIS5E_A_TICKET_BASE = "e2831c8610c29c6088ca65b2190d498ac537fc32";
 export async function aRun(x: { BASE: string; chk: (id: string, ok: boolean, want: string, got: string) => void; imp: (s: string) => Promise<Any>; SUITE: string }): Promise<void> {

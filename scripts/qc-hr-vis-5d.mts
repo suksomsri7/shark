@@ -10,7 +10,7 @@ import { installNetGuard, NET, sweepTenants, sweepResidue } from "./qc-hr-h4.3-l
 import { BASE, hunksOf, changed, installIntl, loadClientSet, inScope, renderTree, CUR, idsWith, elOf, textOfHtml, attrOf, type Rendered } from "./qc-hr-vis-5-lib.mjs";
 import { aSysKeep } from "./qc-hr-vis-5e-a-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · A · takeover round 20 Nov) ▸ I4: the old Thai literal that rulings R4/R8 force to STAY on the two replaced sys-page lines is not a new literal ◂
 import { satArith, minus, idMatch } from "./qc-hr-vis-5a-lib.mjs";
-import { vis5eOk, vis5eKeyOk } from "./qc-hr-vis-5e-lib.mjs"; import { vis5eCardHunkOk } from "./qc-hr-vis-5e-c-lib.mjs"; /* ORACLE-EDIT (HR VIS-5e · lane C oracle) 20 Nov: + vis5eCardHunkOk (S2 card guard) · merge 26 Nov: from the lane-C lib (split) ◂ */ // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov: VIS5E_ALLOW (brief §7.8) — S1 outside · S2 marked/range · S3 untouched · S4 new client · I1 keys accept VIS-5e lane files per the shared predicate ◂
+import { vis5eOk, vis5eKeyOk, vis5eEnPluralOk /* ORACLE-EDIT (HR VIS-5e · controller) 26 Nov R2 ◂ */ } from "./qc-hr-vis-5e-lib.mjs"; import { vis5eCardHunkOk } from "./qc-hr-vis-5e-c-lib.mjs"; /* ORACLE-EDIT (HR VIS-5e · lane C oracle) 20 Nov: + vis5eCardHunkOk (S2 card guard) · merge 26 Nov: from the lane-C lib (split) ◂ */ // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov: VIS5E_ALLOW (brief §7.8) — S1 outside · S2 marked/range · S3 untouched · S4 new client · I1 keys accept VIS-5e lane files per the shared predicate ◂
 
 const SUITE = "qc-hr-vis-5d", ARGV = process.argv.slice(2), FORCE = process.env.QC_FORCE === "1" || ARGV.includes("--force-run"), RECORD = process.env.QC_VIS5D_RECORD === "1", PFX = "qc-hr-vis5d-";
 const H = "src/lib/modules/hr/", APP = "src/app/app/sys/[id]/hr/settings/";
@@ -254,7 +254,7 @@ const SV = { th: flat(MSG.th.hr?.setview ?? {}), en: flat(MSG.en.hr?.setview ?? 
  const r: Record<string, unknown> = {};
  for (const lc of ["th", "en"] as const) {
   const p = lc === "th" ? F.th : F.en, b = flat(JSON.parse(base(p) || "{}")), n = flat(jsonOf(p) ?? {});
-  const moved = [...new Set([...Object.keys(b), ...Object.keys(n)])].filter((k) => JSON.stringify(b[k]) !== JSON.stringify(n[k]) && !k.startsWith("hr.setview.") && !vis5eKeyOk({ key: k, isNew: !(k in b) }) /* ORACLE-EDIT (HR VIS-5e · controller) 20 Nov I1: VIS5E_ALLOW keys (hr.datefield · new keys of a VIS-5e lane block) ◂ */);
+  const moved = [...new Set([...Object.keys(b), ...Object.keys(n)])].filter((k) => JSON.stringify(b[k]) !== JSON.stringify(n[k]) && !k.startsWith("hr.setview.") && !vis5eKeyOk({ key: k, isNew: !(k in b) }) /* ORACLE-EDIT (HR VIS-5e · controller) 20 Nov I1: VIS5E_ALLOW keys (hr.datefield · new keys of a VIS-5e lane block) ◂ */ && !vis5eEnPluralOk(lc, k, b[k], n[k]) /* ORACLE-EDIT (HR VIS-5e · controller) 26 Nov R2: + en-only ICU plural of `{n} people` on the 12 ruled keys (vis5eEnPluralOk) ◂ */);
   r[`${lc}Only`] = !moved.length || moved.slice(0, 3).join(",");
   const hk = Object.keys((jsonOf(p) ?? {}).hr ?? {});
   r[`${lc}After`] = hk.indexOf("setview") > 0 && hk.indexOf("setview") === hk.indexOf("settings") + 1;
