@@ -182,7 +182,7 @@ export async function FilingSection({ systemId, sp }: { systemId: string; sp: Fi
         </form>
       ) : (
         <div className="flex flex-col gap-1">
-          <p className={chip} data-testid="hr-filing-untested">
+          <p className={`${chip} w-fit`} data-testid="hr-filing-untested">{/* HR VIS-5e · B ◂ the chip keeps its own width inside a column (was a full-width empty pill) */}
             {tx.untestedSso}
           </p>
           <p className={muted}>{tx.wageU}</p>
@@ -191,7 +191,7 @@ export async function FilingSection({ systemId, sp }: { systemId: string; sp: Fi
 
       {/* ── ตัวอย่าง ── */}
       {kind !== "SSO110" ? (
-        <p className={chip} data-testid="hr-filing-untested-rd">
+        <p className={`${chip} w-fit`} data-testid="hr-filing-untested-rd">{/* HR VIS-5e · B ◂ the chip keeps its own width inside a column (was a full-width empty pill) */}
           {t("untestedRd")}
         </p>
       ) : null}
