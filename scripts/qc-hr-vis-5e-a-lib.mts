@@ -2,6 +2,7 @@
 import { ROOT, rd } from "./qc-hr-lib.mjs"; // HR VIS-5e · merge 26 Nov (split) ◂
 import { MK5E, OE5E, VIS5E_TICKET_BASE, pinnedBase, type Lane, VIS5E_ALLOW, VIS5E_ORACLE_EDITS, VIS5E_OWN_ORACLES, LANES, laneOf, vis5eIntlWrap, vis5eFrozenOk, VIS5E_FROZEN_SRC, vis5eFrozen, type Hk, type Judge, vis5eJudge, vis5eKeys, vis5eKeyOk, vis5eOk, vis5eAccepts, H, PG, TH, EN, INV, git, gitOk, LANE_TAG, isMsg, hunksAt, atBase, flatJ } from "./qc-hr-vis-5e-lib.mjs"; // HR VIS-5e · merge 26 Nov (split) ◂
 import { aCode, A_MARK, A_LAW, A_TRE, A_LABOR, aLawPageOk, VIS5E_NARROW, aHunks } from "./qc-hr-vis-5e-lib.mjs"; // HR VIS-5e · A ◂ merge 26 Nov (split): lane-A hooks that stay in the core
+import { A_SET, aSettingsPageOk, D_MARK } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ▸ settings page → lane A (narrow) · lane-D hunks of the shared approvals page ◂
 export { aCode, A_MARK, A_LAW, A_TRE, A_LABOR, aLawPageOk, VIS5E_NARROW, aHunks }; // HR VIS-5e · A ◂ merge 26 Nov (split): same names reachable from the lane-A file
 // (lines 124–413 of the merged lib follow; the 24 hook lines listed in the core were taken out) ◂
 // ═════════════ HR VIS-5e · A ▸ lane A (page frame · language · hub) — helpers of the A-* checks in qc-hr-vis-5e.mts (oracle writer lane A · 20 Nov) · pure (strings in → verdict out) so every rule has a synthetic negative control (A-N1) ◂ ═════════════
@@ -10,7 +11,7 @@ export const A_SYS = "src/app/app/sys/[id]/page.tsx", A_APPROVALS = "src/app/app
 /** HR pages that are NOT lane A: payroll (lane B · brief §8 last paragraph) · the two settings pages (VIS-5d) */
 export const A_NOT_PAGES = ["payroll/page.tsx", "settings/page.tsx", "settings/law/page.tsx"].map((p) => `${A_PG}/${p}`);
 /** lane-A src files (brief §8 row A) — `withShared` adds the two shared files (sys/[id]/page.tsx: HR branch only · approvals: one hunk) */
-export const aFiles = (withShared = false): string[] => [...new Set([...VIS5E_ALLOW.A.files, ...aSrcFiles(A_PG).filter((f) => f.endsWith("/page.tsx") && !A_NOT_PAGES.includes(f))])].filter((f) => withShared || (f !== A_SYS && f !== A_APPROVALS && f !== A_LAW /* HR VIS-5e · A ◂ mop-up: one-hunk file like the two shared ones — judged by A-S1 + A-S13 only */));
+export const aFiles = (withShared = false): string[] => [...new Set([...VIS5E_ALLOW.A.files, ...aSrcFiles(A_PG).filter((f) => f.endsWith("/page.tsx") && !A_NOT_PAGES.includes(f))])].filter((f) => withShared || (f !== A_SYS && f !== A_APPROVALS && f !== A_LAW /* HR VIS-5e · A ◂ mop-up: one-hunk file like the two shared ones — judged by A-S1 + A-S13 only */ && f !== A_SET /* ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ▸ settings page: narrow lane-A file — judged by A-S1 (aSettingsPageOk) + A-S16/A-S17 only ◂ */));
 /** Thai letters/marks only — "฿" (U+0E3F) is not language (money stays "฿x.00" — OQ1) */
 export const A_THAI = /[ก-ฺเ-๛]/;
 /** body of `function <name>(` up to the first column-0 `}` · "" when absent */
@@ -37,6 +38,7 @@ export function aHunkOk(file: string, hs: Hk[]): true | string {
  if (i >= 0) return `hunk ${i + 1}/${hs.length} without "HR VIS-5e · A … ◂"`;
  if (file === A_SYS) { const j = hs.findIndex((h) => !h.added.some((l) => /"HR"|\bhr\.|\bHr[A-Z]/.test(aCode(l)))); if (j >= 0) return `sys page hunk ${j + 1} outside the HR branch`; }
  if (file === A_LAW) return aLawPageOk(hs); // HR VIS-5e · A ◂ mop-up 21 Nov
+ if (file === A_SET) return aSettingsPageOk(hs); // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂
  if (file === A_TABS) { const j = hs.findIndex((h) => !h.added.some((l) => /\bwrap\b/.test(aCode(l)))); if (j >= 0) return `module-tabs hunk ${j + 1} not in the wrap branch`; }
  return true;
 }
@@ -125,7 +127,7 @@ export function aInboxNameOk(src: string): true | string {
  *   (a) a line whose base text calls formatThaiDate(ARG) and whose new text is the same line with that call replaced by formatShortDate(ARG, LOC) or dayLabel(ARG, LOC) — ARG byte-identical, LOC = the identifier declared by the locale line (b) or `await getLocale()`;
  *   (b) at most ONE added line that only reads the locale (`const <id> = await getLocale();` or `= useLocale();`).
  *  Anything else (another line, another helper, ARG changed, two locale lines, a removed line) is refused. After the builder's commit the controller pins the new body sha in V5E_OT_PIN (procedure: hr-VIS-5e-merge.md §HrOtSection) ◂ */
-export const V5E_OT_PIN = ""; // ORACLE-EDIT (HR VIS-5e · controller) 26 Nov ▸ sha16 of the builder's HrOtSection body (empty = not built yet → aOtDateOnly decides) ◂
+export const V5E_OT_PIN = "e9457428e5933eb7"; // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ▸ pinned: sha16 of the built HrOtSection body (3ddea94c3 · ot-pin.mjs judge true · uiMarked true · diff = locale line 1177 + date line 1199 only) — any other body is now refused by priv-3 S3 ◂
 export function aOtDateOnly(baseBody: string, nowBody: string): true | string {
  const b = baseBody.split("\n"), n = nowBody.split("\n"), locRe = /^\s*const\s+(\w+)\s*=\s*(?:await\s+getLocale\(\)|useLocale\(\))\s*;?\s*$/;
  const callArgs = (l: string, name: RegExp): { pre: string; args: string; post: string } | null => { const m = name.exec(l); if (!m) return null; let d = 0, i = m.index + m[0].length - 1; for (; i < l.length; i++) { if (l[i] === "(") d++; else if (l[i] === ")" && --d === 0) break; } return i >= l.length ? null : { pre: l.slice(0, m.index), args: l.slice(m.index + m[0].length, i), post: l.slice(i + 1) }; };
@@ -228,11 +230,11 @@ export async function aRun(x: { BASE: string; chk: (id: string, ok: boolean, wan
  const s10 = { key: cardKeys.length > 0 || "no new key with «ติดต่อเจ้าของร้าน»", used: used.length > 0 || "key not used in HrHub", testid: (newIds.length > 0 && newIds.every((id) => inv.some((r) => r.testid === id && r.wo === "VIS-5e"))) || `ids=${newIds.join("/") || "none"}` };
  chk("A-S10", all(s10), "all", fails(s10));
  // A-S11 OQ10
- const s11 = aApprovalsOk(aHunks(BASE, A_APPROVALS));
+ const s11 = aApprovalsOk(aHunks(BASE, A_APPROVALS).filter((hk: Hk) => !hk.added.some((l) => D_MARK.test(l)))); // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ▸ lane-D hunks of the shared page are judged by dSharedOk (vis5eOk) + D-S3, not counted here ◂
  chk("A-S11", s11 === true, "one marked hunk · link + count", String(s11));
  // A-S12 testid ↔ inventory
  const idsIn = (s: string) => [...s.matchAll(/data-testid=["']([\w-]+)["']|testId=["']([\w-]+)["']|data-testid=\{`([\w-]+)\$\{/g)].map((m) => m[1] ?? m[2] ?? `${m[3]}*`);
- const addIds = filesS.flatMap((f) => (at(f) === null ? [] : aHunks(BASE, f).flatMap((hk: Any) => idsIn(aCode(hk.added.join("\n"))))));
+ const addIds = filesS.flatMap((f) => (at(f) === null ? [] : aHunks(BASE, f).filter((hk: Any) => !(f === A_APPROVALS && hk.added.some((l: string) => D_MARK.test(l)))).flatMap((hk: Any) => idsIn(aCode(hk.added.join("\n")))))); // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ▸ lane-D hunks of /app/approvals: the page is outside the fitness-hr F16.8 roots (a row there = «row without code») — the flash id is pinned by D-S3 instead ◂
  const noRow = [...new Set(addIds)].filter((id) => !inv.some((r) => r.wo === "VIS-5e" && (r.testid === id || (id.endsWith("*") && r.testid.startsWith(id.slice(0, -1))))) && !idsIn(filesS.map((f) => at(f) ?? "").join("\n")).includes(id));
  const baseSrc = filesS.map((f) => aCode(at(f) ?? "")).join("\n"), nowSrc = filesS.map((f) => aCode(rd(f))).join("\n"), invB = ((JSON.parse(at(INV) ?? "{}").rows ?? []) as Any[]);
  const gone = [...new Set(invB.map((r) => String(r.testid).replace(/\*$/, "")).filter((id) => id.length > 6 && baseSrc.includes(id) && !nowSrc.includes(id)))];
@@ -302,4 +304,5 @@ export async function aRun(x: { BASE: string; chk: (id: string, ok: boolean, wan
    ["roOk", aRoReasonOk(ro0.replace("<dl>", '<p>{t("roNote")}</p><dl>'), ro0) === true], ["roOkGuard", aRoReasonOk(ro0.replace("</section>", '{!edit && <p>{t("roNote")}</p>}</section>'), ro0) === true], ["ibOk", aInboxNameOk(ib('names.current.get(id) ?? byId.get(id)?.employeeName ?? "—"', "for (const x of list) names.current.set(x.id, x.employeeName);", "{nameOf(r.id)}")) === true]); }
  const nBad = [...refuse.filter(([, ok]) => !ok).map(([n]) => `accepted:${n}`), ...accept.filter(([, ok]) => !ok).map(([n]) => `refused:${n}`)];
  chk("A-N1", !nBad.length, `${refuse.length} refused · ${accept.length} accepted`, L(nBad, 6));
+ await ((await import("./qc-hr-vis-5e-aset-lib.mjs" as string)) as Any).aSetRun(chk, BASE); // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ▸ settings page (A-S16 · A-S17 · A-N3) — body in qc-hr-vis-5e-aset-lib.mts (60 KB cap) ◂
 }

@@ -8,6 +8,7 @@ import { installNetGuard, NET, sweepTenants, sweepResidue } from "./qc-hr-h4.3-l
 import { v1Item, v2Item } from "./qc-hr-h3.8-lib.mjs";
 import { changedFiles, fileAt, bodyOf } from "./qc-hr-priv-2-lib.mjs";
 import { vis5eOk } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov: VIS5E_ALLOW (brief §7.8) ◂
+import { D_NAMED } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov S4: lane-D action files ◂
 import { v5eBNoteNear } from "./qc-hr-vis-5e-b-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · B oracle) 20 Nov C5 ◂
 import { VIEWS, MSG, LOC, installIntlShim, idsIn, idMatch, elById, textOfHtml, THAI, AMOUNT, labelOf, satArith, minus, vis5aUnmarked, oracleEditOk, payrollParams, ROUTES, ROUTE_SRC, spOf, appPages, serverActionCaptures, swcBoundArgs } from "./qc-hr-vis-5a-lib.mjs";
 import { vis5eFrozen as v5eFrozen } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · takeover round 20 Nov) ▸ shared helper for "unchanged since base" checks ◂
@@ -135,7 +136,7 @@ const CH = changedFiles(BASE).filter((f) => !/^(ledger|scratchpad)\//.test(f));
  chk("S3", !bad.length, "", L(bad));
  const s4: string[] = [];
  for (const [f, ns] of BODIES) { const a = stripComments(rd(f)), b = stripComments(fileAt(BASE, f) ?? ""); for (const n of ns) { const x = bodyOf(a, n), y = bodyOf(b, n); if (!x || sha(x) !== sha(y)) s4.push(`${f.split("/").pop()}:${n}${x ? "" : "∅"}`); } }
- for (const f of srcFiles("src/lib/modules/hr").filter((p) => /actions\.ts$/.test(p))) { const a = stripComments(rd(f)), b = stripComments(fileAt(BASE, f) ?? ""); for (const m of b.matchAll(/export\s+async\s+function\s+(\w+)/g)) if (sha(bodyOf(a, m[1]!)) !== sha(bodyOf(b, m[1]!))) s4.push(`${f.split("/").pop()}:${m[1]}`); if (sha(a) !== sha(b)) s4.push(`${f.split("/").pop()}:file`); }
+ for (const f of srcFiles("src/lib/modules/hr").filter((p) => /actions\.ts$/.test(p))) { if (D_NAMED[f] && rd(f) !== (fileAt(BASE, f) ?? "") && vis5eOk(BASE, f) === true) continue; /* ORACLE-EDIT (HR VIS-5e · controller) 27 Nov S4 ▸ a lane-D action file (actions.ts · payroll-actions.ts · payroll-opening-actions.ts) passes when vis5eOk accepts it = every hunk "HR VIS-5e · D … ◂" AND only its named functions differ — every other top-level statement byte-identical (dFnsOk) · anything else still falls to the byte pin below ◂ */ const a = stripComments(rd(f)), b = stripComments(fileAt(BASE, f) ?? ""); for (const m of b.matchAll(/export\s+async\s+function\s+(\w+)/g)) if (sha(bodyOf(a, m[1]!)) !== sha(bodyOf(b, m[1]!))) s4.push(`${f.split("/").pop()}:${m[1]}`); if (sha(a) !== sha(b)) s4.push(`${f.split("/").pop()}:file`); }
  for (const [f, ls] of KEEP) { const t = norm(rd(f)); for (const l of ls) if (!t.includes(norm(l))) s4.push(`${f.split("/").pop()} lost "${l.slice(0, 40)}"`); }
  chk("S4", !s4.length, "", L(s4));
  const s5: string[] = [];

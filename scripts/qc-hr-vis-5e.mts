@@ -3,6 +3,8 @@
 // HR VIS-5e oracle (lane C0 · 19 Nov) ▸ BASE = merge-base(HEAD, local session/hr) · C0 = D11 component (src/lib/modules/hr/date-fields.tsx + date-fields-rules.ts) · lanes A/B/C/D + controller append their sections below (one file — COMMON §G) ◂
 // Method: statics on files + diff vs BASE · pure vectors on the rules file · the client component rendered with renderToStaticMarkup inside NextIntlClientProvider (real message files) —
 //   no DB in C0 (lanes that add DB sections: qc4Env + cleanup in finally + extend C0-Z1). Tapping/picker behaviour = walker NATIVE-PICKER (controller).
+import { D_DEFS, dRun } from "./qc-hr-vis-5e-d-lib.mjs"; // HR VIS-5e · D ◂ FIRST import (sets AsyncLocalStorage before any next/* module loads)
+import { A_SET_DEFS } from "./qc-hr-vis-5e-aset-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂ settings-page checks of lane A
 import { execFileSync } from "node:child_process";
 import { type Any, type Def, ROOT, rd, errText, makeRegistry, stripComments, importsOf, flat, jsonOf, fileAt, srcFiles } from "./qc-hr-lib.mjs";
 import { installNetGuard, NET } from "./qc-hr-h4.3-lib.mjs";
@@ -105,13 +107,13 @@ const CHECKS: Def[] = [
  D("C-R2", "L10 · r1:113", "MR", "[render] SelfWeek week 2026-11-16: range + 7 day lines = dayLabel th/en · en html without Thai"), // HR VIS-5e · C ◂
  D("C-R3", "B12 · B1(1) · §7.3", "MR", "[render] SelfToday: clock refused (ok:false) → no hr-self-clock-btn · canWrite=false → no clock/break button · ok:true but site:null (branch without a usable mobile clock site — the action always refuses) → no clock button, no break button, the hint hr.self.gpsOff still shown · [control] clock ok + usable site + canWrite → button shown and enabled; open state → clock + break buttons, no off-hint · en html without Thai"), // HR VIS-5e · C ◂ mop-up 21 Nov (ruling B12: control fixture has a site · + site:null case)
  D("C-R4", "D11 · OQ2", "MR", "[render] OtRequestForm (date/start/end) · LineSettingsCard (digestAt 17:30) · EmployeeProfileForm (5 dates): each named field = ONE native input inside [data-hr-datefield=<kind>] with the same name + value + test id · en visible text «14 Nov 2026» / «17:30» · en html without Thai"), // HR VIS-5e · C ◂
- // ═════════════ lane D — TODO (append here, only if C2 opens lane D) ═════════════
+ ...A_SET_DEFS, ...D_DEFS, // HR VIS-5e · D ◂ lane D (qc-hr-vis-5e-d-lib) + lane-A settings-page addendum (qc-hr-vis-5e-aset-lib)
  // ═════════════ controller — VIS5E_ALLOW negative control (append when the allowlists land · design in hr-VIS-5e-oracle.md §4) ═════════════
  // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ▸ X-N1…X-N8 synthetic inputs that vis5eJudge must REFUSE · X-N9 the accept case (control: not vacuous) · X-B1 ticket-base pin ◂
  D("X-N1", "§7.8", "CG", "[pure] [control] refused: a lane file with one marked + one unmarked hunk · a hunk with no added line (bare removal)"), // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
  D("X-N2", "§7.8", "CG", "[pure] [control] refused: \"HR VIS-5e … ◂\" only on a REMOVED line"), // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
  D("X-N3", "§7.8", "CG", "[pure] [control] refused: \"HR VIS-5e\" on the added line without \"◂\""), // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
- D("X-N4", "§7.8", "CG", "[pure] [control] refused: fully marked hunks in files of no lane (hr/payroll-rules.ts · prisma/schema.prisma · hr/settings/page.tsx = VIS-5d)"), // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
+ D("X-N4", "§7.8", "CG", "[pure] [control] refused: fully marked hunks in files of no lane (hr/payroll-rules.ts · prisma/schema.prisma · settings/ApiKeysCard.tsx = VIS-5d)"), // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov · 27 Nov ◂
  D("X-N5", "§7.8", "CG", "[pure] [control] refused: fresh file with the marker on line 4 · new file with the marker that is not in a fresh list"), // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
  D("X-N6", "§7.8", "CG", "[pure] [control] refused: messages — existing key outside hr.datefield changed (hr.run2.done th value) · new key outside every lane block · an existing lane-block key re-valued · inventory row without wo VIS-5e / base row gone"), // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
  D("X-N7", "§7.8", "CG", "[pure] [control] refused: cross-lane — lane-B file (payroll-ui.tsx) whose marked hunk claims lane A"), // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
@@ -313,11 +315,7 @@ const ruErr = RU.__err ? `rules ${RU.__err}` : "";
  await AL.aRun({ BASE, chk, imp, SUITE }); // HR VIS-5e · A ◂
 }
 // ═════════════ lane B — payroll · documents · reports (TODO) ═════════════
-//  - same language / th-value / th-TH rules on lane-B files · L11 PAY_SCOPE_EXCLUDED_TEXT via hr.run2.excluded (C5 ORACLE-EDIT of priv-2 S2)
-//  - D1–D9 no ISO period/day on screen (periodLabel/dayLabel) · CSV bytes unchanged (h3.9)
-//  - D11 swap in lane-B files · filings tax-year field = HrYearField name "ty" (B.E. on th · C.E. submitted · label + bulk button B.E.)
-//  - Y14 workedDays vectors (no rows → —, rows all workMin 0 → —, worked days → n) · OQ5
-//  - B3 result codes paid / reversed (allowlist) · B4 banner_DRAFT when 0 · B5/OQ9 split "ต้องแก้ N · เตือน M"
+// (TODO list of the lane-B writer: see hr-VIS-5e-B-oracle.md) HR VIS-5e · D ◂ trimmed for the 60 KB cap
 // HR VIS-5e · B oracle 20 Nov ▸ lane B section — statics + pure vectors, logic in qc-hr-vis-5e-lib v5eBRun (no DB query; qc4Env only loads the QC env so payroll-run-ui can be imported) · contract + walker list in hr-VIS-5e-B-oracle.md ◂
 for (const [id, ok, want, got] of await v5eBRun(BASE, imp)) chk(id, ok, want, got); // HR VIS-5e · B ◂
 // ═════════════ lane C — attendance · roster · kiosk · self · employee form (TODO) ═════════════
@@ -325,8 +323,8 @@ for (const [id, ok, want, got] of await v5eBRun(BASE, imp)) chk(id, ok, want, go
 //  - B7 44 px on lane-C primary buttons and inputs · B12 clock button only when allowed
 // HR VIS-5e · C ▸ lane C section (ids C-*) — body in qc-hr-vis-5e-lib laneCSection (60 KB cap · COMMON §G): statics vs the lane-C pin · pure card-guard control · client renders · walker/visual items in hr-VIS-5e-C-oracle.md ◂
 await laneCSection({ chk, BASE, renderTree, h, textOfHtml, imp }); // HR VIS-5e · C ◂
-// ═════════════ lane D — action results (TODO · only if C2 opens it) ═════════════
-//  - B2/B11: refusals return allowlisted codes instead of throwing · non-viewer refusal bytes identical (PRIV-3 R7) · pressed through the page on every refusal path
+// ═════════════ lane D — action results (B2 · B11 · opening per-person buttons) ═════════════
+await dRun({ BASE, chk, SUITE }); // HR VIS-5e · D ◂ statics + pure + real actions on the lane DB (qc-hr-vis-5e-d-lib · cleanup inside)
 // ═════════════ controller (TODO) ═════════════
 //  - after all lanes: census above = 0 outside date-fields.tsx · testid ↔ inventory for every lane · VIS5E_ALLOW negative control (notes §4)
 // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ▸ VIS5E_ALLOW negative control (pure · synthetic) ◂
@@ -338,7 +336,7 @@ await laneCSection({ chk, BASE, renderTree, h, textOfHtml, imp }); // HR VIS-5e 
   "X-N1": [["mixed", { file: PU, isNew: false, hunks: [hk([`x ${OK}`]), hk(["y"])] }], ["bare", { file: PU, isNew: false, hunks: [hk([`x ${OK}`]), hk([], ["z"])] }], ["none", { file: PU, isNew: false, hunks: [] }]], // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
   "X-N2": [["removedOnly", { file: PU, isNew: false, hunks: [hk(["x"], [`old ${OK}`])] }]], // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
   "X-N3": [["noTri", { file: PU, isNew: false, hunks: [hk(["x // HR VIS-5e"])] }]], // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
-  "X-N4": [["rules", { file: `${H}payroll-rules.ts`, isNew: false, hunks: [hk([`x ${OK}`])] }], ["prisma", { file: "prisma/schema.prisma", isNew: false, hunks: [hk([`x ${OK}`])] }], ["settings", { file: "src/app/app/sys/[id]/hr/settings/page.tsx", isNew: false, hunks: [hk([`x ${OK}`])] }], ["str", { file: `${H}payroll.ts`, isNew: false, hunks: [hk([`const s = "HR VIS-5e ◂";`])] }]], // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
+  "X-N4": [["rules", { file: `${H}payroll-rules.ts`, isNew: false, hunks: [hk([`x ${OK}`])] }], ["prisma", { file: "prisma/schema.prisma", isNew: false, hunks: [hk([`x ${OK}`])] }], ["settings", { file: "src/app/app/sys/[id]/hr/settings/ApiKeysCard.tsx" /* ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂ settings/page.tsx is lane A now (narrow) — another VIS-5d file of no lane */, isNew: false, hunks: [hk([`x ${OK}`])] }], ["str", { file: `${H}payroll.ts`, isNew: false, hunks: [hk([`const s = "HR VIS-5e ◂";`])] }]], // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
   "X-N5": [["line4", { file: `${H}date-fields.tsx`, isNew: true, head3: "\"use client\";\n// date fields\n" }], ["notFresh", { file: `${H}hub-ui2.tsx`, isNew: true, head3: "// HR VIS-5e ◂" }], ["newInEdited", { file: PU, isNew: true, head3: "// HR VIS-5e ◂" }]], // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
   "X-N6": [["run2", { file: TH, isNew: false, keys: [{ key: "hr.run2.done", isNew: false }] }], ["foreignNew", { file: EN, isNew: false, keys: [{ key: "hr.datefield.empty", isNew: true }, { key: "hr.foo.bar", isNew: true }] }], ["reValued", { file: TH, isNew: false, keys: [{ key: "hr.hub.title", isNew: false }] }], ["noKeys", { file: TH, isNew: false, keys: [] }],
    ["invWo", { file: INV, isNew: false, rows: { added: [{ wo: "VIS-5d" }], gone: 0 } }], ["invGone", { file: INV, isNew: false, rows: { added: [{ wo: "VIS-5e" }], gone: 1 } }]], // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂

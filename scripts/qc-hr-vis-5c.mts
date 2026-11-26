@@ -284,8 +284,10 @@ try {
  chk("V7", all(v7), "all", fails(v7));
  // V8 dates
  const odT = textOfHtml(od.html), en = await prof(W.owner, nf, {}, "en"), enT = textOfHtml(en.html);
+ // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov V8 ▸ enNoBE judged on the en text MINUS the fixtures' own data values (name · code · phone · nid/sso/acc full + masked · house) — the phone/acc digits are seeded from Date.now() (l.166-167) and a run whose phone held «2541» was red with no B.E. date on the page; any «2541»/«พ.ย.» produced by rendering (dates, labels, other text) is still caught ◂
+ const enTD = Object.values(E).flatMap((e) => [e.name, e.code, e.phone, ...full(e), ...mask(e)]).filter(Boolean).sort((a, b) => b.length - a.length).reduce((t, v) => t.split(v).join(" "), enT);
  const v8 = { thBirth: odT.includes(M.date.formatThaiDateFull?.("1998-11-14") ?? "∅"), thStart: odT.includes(M.date.formatThaiDateFull?.("2023-03-20") ?? "∅"), noIso: !/1998-11-14|11\/14\/1998|type="date"/.test(od.html),
-  enBirth: enT.includes(M.date.formatShortDate?.(new Date("1998-11-14T00:00:00Z"), "en") ?? "∅"), enNoBE: !/2541|พ\.ย\./.test(enT) };
+  enBirth: enT.includes(M.date.formatShortDate?.(new Date("1998-11-14T00:00:00Z"), "en") ?? "∅"), enNoBE: !/2541|พ\.ย\./.test(enTD) /* ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂ */ };
  chk("V8", all(v8), "all", fails(v8));
  // R9 side panel
  const sp = await list(W.owner, { emp: nf.id }), panel = elOf(sp.html, "hr-people-panel");

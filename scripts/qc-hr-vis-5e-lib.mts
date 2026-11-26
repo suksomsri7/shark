@@ -96,6 +96,13 @@ export function vis5eSharedControls(): string[] {
  return bad;
 }
 // ═════════════ HR VIS-5e ▸ end of the shared takeover block ◂ ═════════════
+// ═════════════ ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ▸ lane D (B2/B11 action results · opening-balance per-person buttons) — file table read by vis5eJudge/vis5eOk (judges registered after the lane-A hooks) ◂ ═════════════
+export const D_ACT = `${H}actions.ts`, D_PAY = `${H}payroll-actions.ts`, D_OPEN = `${H}payroll-opening-actions.ts`, D_OPEN_UI = `${H}payroll-opening-ui.tsx`, D_APPR = "src/app/app/approvals/page.tsx"; // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂
+/** lane D may change ONLY these top-level functions of its action files (+ add these NEW exports · new non-exported helpers / types · import lines) — every other top-level statement byte-identical to the base ◂ */
+export const D_NAMED: Record<string, { fns: string[]; add: string[] }> = { [D_ACT]: { fns: ["cancelLeaveAction"], add: [] }, [D_PAY]: { fns: ["reverseRunAction"], add: [] }, [D_OPEN]: { fns: ["one"], add: ["saveOpeningYtdOneAction", "zeroOpeningYtdOneAction"] } }; // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂
+/** files two lanes share: approvals page (A = OQ10 link · D = the cancel-leave binding + its flash) · opening card (B = O16 fold · D = the two per-person button lines) ◂ */
+export const VIS5E_SHARED: Record<string, Lane[]> = { [D_APPR]: ["A", "D"], [D_OPEN_UI]: ["B", "D"] }; // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂
+export const D_MARK = /HR VIS-5e\s*·\s*D\b[^\n]*◂/; // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂
 
 export type Hk = { added: string[]; removed: string[] };
 export type Judge = { file: string; isNew: boolean; head3?: string; hunks?: Hk[]; keys?: { key: string; isNew: boolean }[]; rows?: { added: { wo?: string }[]; gone: number } };
@@ -117,7 +124,7 @@ export function vis5eJudge(j: Judge): true | string {
  if (j.isNew) return (d.fresh.includes(j.file) && (j.head3 ?? "").includes(MK5E)) || (d.fresh.includes(j.file) ? "new file: no HR VIS-5e in lines 1–3" : "new file not in the lane's fresh list");
  if (!every((l) => l.includes(MK5E) && l.includes("◂"))) return "a hunk without HR VIS-5e … ◂ on an added line";
  const claim = hs.flatMap((h) => h.added.map((l) => LANE_TAG.exec(l)?.[1]).filter(Boolean)) as string[];
- const cross = VIS5E_OWN_ORACLES.includes(j.file) ? undefined : claim.find((c) => c !== lane); // the ticket's own oracle files carry every lane's sections (COMMON §G one file) — no cross-lane rule for them
+ const cross = VIS5E_OWN_ORACLES.includes(j.file) ? undefined : claim.find((c) => c !== lane && !(VIS5E_SHARED[j.file] ?? []).includes(c as Lane)); // the ticket's own oracle files carry every lane's sections (COMMON §G one file) — no cross-lane rule for them · ORACLE-EDIT (HR VIS-5e · controller) 27 Nov lane D ▸ a file shared by two lanes (VIS5E_SHARED) takes hunks of either lane — the narrow judges police the second lane's hunks ◂
  return !cross || `cross-lane: file of lane ${lane}, hunk claims lane ${cross}`;
 }
 
@@ -151,6 +158,136 @@ VIS5E_ALLOW.C0.fresh.push("scripts/qc-hr-vis-5e-a-lib.mts", "scripts/qc-hr-vis-5
 VIS5E_ORACLE_EDITS.push("scripts/qc-hr-priv-3.mts"); // ORACLE-EDIT (HR VIS-5e · controller) 26 Nov ▸ priv-3 S3 HrOtSection date-locale rule (merge round) ◂
 VIS5E_ORACLE_EDITS.push("scripts/qc-hr-vis-5b.mts"); // HR VIS-5e · A ◂ merge 26 Nov (split): moved from the lane-A block into the core hooks (older suites import only the core)
 // ═════════════ HR VIS-5e ▸ end of the lane-A hooks ◂ ═════════════
+// ═════════════ ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ▸ lane D + settings page — narrow judges (pure) and their registration; every older suite that calls vis5eOk gets them ◂ ═════════════
+import ts5 from "typescript"; // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂
+const tagsOf = (l: string) => [...l.matchAll(new RegExp(LANE_TAG.source, "g"))].map((m) => m[1]!); // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ▸ every lane tag on a line (a line may carry two) ◂
+/** -U0 hunks with positions: a/an = base start/length · b/bn = new start/length ◂ */
+export type HkP = Hk & { a: number; an: number; b: number; bn: number };
+export const hunksPos = (base: string, f: string): HkP[] => hunksTextPos(git(["diff", "-U0", base, "--", f])); // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂
+export function hunksTextPos(diff: string): HkP[] { // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂
+ const out: HkP[] = [];
+ for (const l of diff.split("\n")) {
+  const m = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(l);
+  if (m) out.push({ added: [], removed: [], a: +m[1]!, an: m[2] === undefined ? 1 : +m[2], b: +m[3]!, bn: m[4] === undefined ? 1 : +m[4] });
+  else if (out.length && l.startsWith("+") && !l.startsWith("+++")) out.at(-1)!.added.push(l.slice(1));
+  else if (out.length && l.startsWith("-") && !l.startsWith("---")) out.at(-1)!.removed.push(l.slice(1));
+ }
+ return out;
+}
+/** top-level statements of a TS source: key (fn:<name> · var:<names> · type:<name> · import:<spec> · other:<text>) · code text · lines (1-based, leading comments included) ◂ */
+export type DTop = { key: string; name: string; text: string; full: string; exported: boolean; kind: "import" | "fn" | "type" | "other"; from: number; to: number };
+export function dTops(src: string): DTop[] { // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂
+ const sf = ts5.createSourceFile("x.tsx", src, ts5.ScriptTarget.Latest, true, ts5.ScriptKind.TSX), line = (p: number) => sf.getLineAndCharacterOfPosition(p).line + 1;
+ const eof = { key: "eof", name: "", text: sf.endOfFileToken.getFullText(sf).replace(/^\s+/, ""), full: sf.endOfFileToken.getFullText(sf).trim(), exported: false, kind: "other" as const, from: line(sf.endOfFileToken.getFullStart()), to: line(sf.getEnd()) };
+ return [...sf.statements.map((st) => {
+  const exported = !!(ts5.getCombinedModifierFlags(st as unknown as ts5.Declaration) & ts5.ModifierFlags.Export);
+  let kind: DTop["kind"] = "other", name = "";
+  if (ts5.isImportDeclaration(st)) { kind = "import"; name = (st.moduleSpecifier as ts5.StringLiteral).text; }
+  else if (ts5.isFunctionDeclaration(st) && st.name) { kind = "fn"; name = st.name.text; }
+  else if (ts5.isTypeAliasDeclaration(st) || ts5.isInterfaceDeclaration(st)) { kind = "type"; name = st.name.text; }
+  else if (ts5.isVariableStatement(st)) name = st.declarationList.declarations.map((d) => d.name.getText(sf)).join(",");
+  const text = st.getText(sf);
+  return { key: kind === "other" && !name ? `other:${text}` : `${kind === "other" ? "var" : kind}:${name}`, name, text, full: ((tv: string) => (st.getFullStart() > 0 && tv.includes("\n") ? tv.slice(tv.indexOf("\n") + 1) : tv))(src.slice(st.getFullStart(), st.getStart(sf))).concat(text).trim(), /* the part of the leading trivia on the previous statement's last line is that statement's trailing comment — not ours */ exported, kind, from: line(st.getFullStart()) + (src.slice(st.getFullStart(), st.getStart(sf)).startsWith("\n") ? 1 : 0), to: line(st.getEnd()) };
+ }), eof];
+}
+/** lane-D action file: every hunk marked "HR VIS-5e · D … ◂" · every base statement that is not a named function byte-identical (imports may change) · a named function may change but not disappear ·
+ *  a NEW statement: import · non-exported helper · type · or an export listed in `add` · "byte-identical" includes the comment lines above a statement and the end of the file ⇒ a hunk outside the named functions / new statements / imports is refused ◂ */
+export function dFnsOk(file: string, baseSrc: string, nowSrc: string, hs: HkP[]): true | string { // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂
+ const spec = D_NAMED[file];
+ if (!spec) return "no lane-D spec for this file";
+ if (!hs.length) return "no hunk";
+ const um = hs.findIndex((h) => !h.added.some((l) => D_MARK.test(l)));
+ if (um >= 0) return `hunk @${hs[um]!.b} without "HR VIS-5e · D … ◂"`;
+ const B = dTops(baseSrc), N = dTops(nowSrc), bk = new Map(B.map((t) => [t.key, t])), nk = new Map(N.map((t) => [t.key, t])), named = (t: DTop) => t.kind === "fn" && spec.fns.includes(t.name);
+ for (const t of B) {
+  if (t.kind === "import") continue;
+  const n = nk.get(t.key);
+  if (named(t)) { if (!n) return `named function ${t.name} gone`; continue; }
+  if (!n) return `${t.key.slice(0, 50)} changed or gone`;
+  if (n.full !== t.full) return `${t.key.slice(0, 50)} changed (not a named function${n.text === t.text ? " — its leading comment lines" : ""})`;
+ }
+ const fresh = N.filter((t) => !bk.has(t.key) && t.kind !== "import");
+ const badNew = fresh.find((t) => t.exported && t.kind !== "type" && !(t.kind === "fn" && spec.add.includes(t.name)));
+ if (badNew) return `new export ${badNew.key.slice(0, 50)} not listed`;
+ // a hunk outside the named functions / new statements / imports necessarily changes the code or the leading comment lines of a base statement (or the end of the file) — refused above; git may slide an inserted block across identical lines, so hunk positions are not used
+ return true;
+}
+/** shared files: a hunk marked "HR VIS-5e · D … ◂" may remove ONLY the listed lines (the old binding / button / import / page signature) and names no other lane · hunks of the owning lane are left to its own rules ◂ */
+export const D_SHARED_REMOVE: Record<string, RegExp[]> = { // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂
+ [D_APPR]: [/^\s*action=\{cancelLeaveAction\}\s*$/, /^import \{ cancelLeaveAction \} from "@\/lib\/modules\/hr\/actions";/, /^export default async function ApprovalsPage\(\) \{\s*$/],
+ [D_OPEN_UI]: [/^\s*<button type="submit" name="one" value=\{r\.employeeId\} formAction=\{saveOpeningYtdAction\} data-testid=\{`hr-ytd-save-\$\{r\.employeeId\}`\} className=\{btn\}>\s*$/, /^\s*<button type="submit" name="zero" value=\{r\.employeeId\} formAction=\{zeroOpeningYtdAction\} data-testid=\{`hr-ytd-zero-\$\{r\.employeeId\}`\} className=\{ghost\}>\s*$/, /^import \{[^}]*\} from "\.\/payroll-opening-actions";/],
+};
+export function dSharedOk(file: string, hs: Hk[]): true | string { // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂
+ const rm = D_SHARED_REMOVE[file] ?? [];
+ for (const [i, h] of hs.entries()) {
+  if (!h.added.some((l) => D_MARK.test(l))) continue;
+  const other = h.added.flatMap(tagsOf).find((c) => c !== "D");
+  if (other) return `hunk ${i + 1}: lane D + lane ${other} in one hunk`;
+  const bad = h.removed.find((l) => l.trim() && !rm.some((re) => re.test(l)));
+  if (bad) return `hunk ${i + 1}: lane D removes «${bad.trim().slice(0, 50)}»`;
+ }
+ return true;
+}
+/** settings/page.tsx (VIS-5d page, no VIS-5e lane until 27 Nov) → lane A for EXACTLY: (1) the three native date/time inputs → C0 fields (same name · required · test id) · (2) holiday dates + the B.E. year follow the page locale ◂ */
+export const A_SET = "src/app/app/sys/[id]/hr/settings/page.tsx"; // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂
+export const A_SET_SWAPS: { comp: string; removed: RegExp; props: Record<string, string> }[] = [ // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂
+ { comp: "HrTimeField", removed: /^\s*<input name="start" type="time" required className="input min-h-\[44px\]" data-testid="hr-settings-shift-start" \/>\s*$/, props: { name: '"start"', required: "", testId: '"hr-settings-shift-start"' } },
+ { comp: "HrTimeField", removed: /^\s*<input name="end" type="time" required className="input min-h-\[44px\]" data-testid="hr-settings-shift-end" \/>\s*$/, props: { name: '"end"', required: "", testId: '"hr-settings-shift-end"' } },
+ { comp: "HrDateField", removed: /^\s*<input name="date" type="date" required className="input min-h-\[44px\]" data-testid="hr-settings-holiday-date" \/>\s*$/, props: { name: '"date"', required: "", testId: '"hr-settings-holiday-date"' } },
+];
+const A_SET_OPT = ["className", "label", "id"], A_SET_IMP = /from\s+["'](@\/lib\/ui\/date|@\/lib\/modules\/hr\/date-fields|@\/lib\/modules\/hr\/period-label|next-intl\/server)["']/;
+const aSetN = (l: string) => aCode(l).replace(/\{\s*\}/g, "").replace(/\s+/g, " ").trim();
+const aEsc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** one self-closing JSX element → tag + attributes (value text, "" for a bare attribute) · null when it is not exactly one element */
+export function aJsxOne(code: string): { tag: string; attrs: Record<string, string> } | null { // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂
+ const m = /^<([A-Za-z]\w*)((?:\s+[\w-]+(?:=(?:"[^"]*"|\{(?:[^{}]|\{[^{}]*\})*\}))?)*)\s*\/>$/.exec(code.trim());
+ if (!m) return null;
+ const attrs: Record<string, string> = {};
+ for (const a of m[2]!.matchAll(/([\w-]+)(?:=("[^"]*"|\{(?:[^{}]|\{[^{}]*\})*\}))?/g)) { if (a[1]! in attrs) return null; attrs[a[1]!] = a[2] ?? ""; }
+ return { tag: m[1]!, attrs };
+}
+function aSetLineOk(was: string, now: string, loc: string): true | string {
+ const w = aSetN(was), n = aSetN(now), L = `(?:${loc}|await getLocale\\(\\))`;
+ if (!/formatThaiDate\(h\.date\)|year \+ 543/.test(w)) return `changes a line that is not a holiday-date / year line («${w.slice(0, 40)}»)`;
+ const re = aEsc(w.replace(/formatThaiDate\(h\.date\)/g, "\u0001").replace(/year \+ 543/g, "\u0002")).replace(/\u0001/g, `(?:formatShortDate|dayLabel)\\(h\\.date, ?${L}\\)`).replace(/\u0002/g, `\\(?(?:${L} === "en" \\? year : year \\+ 543|${L} === "th" \\? year \\+ 543 : year)\\)?`);
+ return new RegExp(`^${re}$`).test(n) || `«${n.slice(0, 60)}» is not the locale form of «${w.slice(0, 40)}»`;
+}
+export function aSettingsPageOk(hs: Hk[]): true | string { // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂
+ if (!hs.length) return "no hunk";
+ const imp = (l: string) => /^\s*import\b/.test(l), locRe = /^const (\w+) = await getLocale\(\);?$/;
+ const locs = hs.flatMap((h) => h.added.map(aSetN)).map((l) => locRe.exec(l)?.[1]).filter(Boolean) as string[];
+ if (locs.length > 1) return "two locale lines";
+ const loc = locs[0] ? aEsc(locs[0]) : "\u0000", used = new Set<number>();
+ for (const [i, h] of hs.entries()) {
+  if (!h.added.some((l) => A_MARK.test(l))) return `hunk ${i + 1} unmarked`;
+  const other = h.added.flatMap(tagsOf).find((c) => c !== "A");
+  if (other) return `hunk ${i + 1} claims lane ${other}`;
+  const add = h.added.map(aSetN).filter(Boolean), rem = h.removed.map((l) => l.trim()).filter(Boolean);
+  if ([...add, ...rem].some((l) => imp(l) && !A_SET_IMP.test(l))) return `hunk ${i + 1}: import of another module`;
+  const a2 = add.filter((l) => !imp(l) && !locRe.test(l)), r2 = rem.filter((l) => !imp(l));
+  if (!a2.length && !r2.length) continue;
+  const k = r2.length === 1 ? A_SET_SWAPS.findIndex((x) => x.removed.test(r2[0]!)) : -1;
+  if (k >= 0) {
+   if (used.has(k)) return `hunk ${i + 1}: second swap of ${A_SET_SWAPS[k]!.props.testId}`;
+   used.add(k);
+   const el = aJsxOne(a2.join(" ")), sw = A_SET_SWAPS[k]!;
+   if (!el || el.tag !== sw.comp) return `hunk ${i + 1}: added ≠ exactly one <${sw.comp} …/>`;
+   const bad = [...Object.entries(sw.props).filter(([p, v]) => !(p in el.attrs) || el.attrs[p]!.replace(/\s+/g, "") !== v).map(([p]) => `prop ${p}`), ...Object.keys(el.attrs).filter((p) => !(p in sw.props) && !A_SET_OPT.includes(p)).map((p) => `extra ${p}`)];
+   if (bad.length) return `hunk ${i + 1}: ${bad.join(",")}`;
+   continue;
+  }
+  if (r2.some((l) => /type="(date|time|month|datetime-local)"/.test(l))) return `hunk ${i + 1}: native input changed but not a listed swap`;
+  if (r2.length !== a2.length) return `hunk ${i + 1}: ${r2.length} removed vs ${a2.length} added code lines`;
+  for (let j = 0; j < r2.length; j++) { const v = aSetLineOk(r2[j]!, a2[j]!, loc); if (v !== true) return `hunk ${i + 1}: ${v}`; }
+ }
+ return true;
+}
+VIS5E_ALLOW.A.files.push(A_SET); VIS5E_NARROW[A_SET] = aSettingsPageOk; // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ▸ settings page → lane A (two ruled kinds of hunk only) ◂
+VIS5E_ALLOW.D.files.push(D_OPEN); for (const k of ["vis-5a S1", "h3.6 S1.6", "h3.9 S1.5"]) VIS5E_FROZEN_SRC[k]!.push(D_ACT, D_PAY, D_OPEN); /* lane-D action files are judged through vis5eOk (dFnsOk) by the older "unchanged since base" checks that freeze them */ VIS5E_NARROW[D_APPR] = (hs) => dSharedOk(D_APPR, hs); VIS5E_NARROW[D_OPEN_UI] = (hs) => dSharedOk(D_OPEN_UI, hs); // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ▸ lane D files · shared files police lane-D hunks ◂
+/** per-file judges that need both sources (vis5eOk, after VIS5E_NARROW) ◂ */
+export const VIS5E_NARROW_SRC: Record<string, (b: string, n: string, hs: HkP[]) => true | string> = Object.fromEntries(Object.keys(D_NAMED).map((f) => [f, (b: string, n: string, hs: HkP[]) => dFnsOk(f, b, n, hs)])); // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂
+VIS5E_ALLOW.C0.fresh.push("scripts/qc-hr-vis-5e-d-lib.mts", "scripts/qc-hr-vis-5e-aset-lib.mts"); VIS5E_OWN_ORACLES.push("scripts/qc-hr-vis-5e-d-lib.mts", "scripts/qc-hr-vis-5e-aset-lib.mts"); // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ▸ the lane-D lib + the settings-page addendum are the ticket's own oracle files ◂
+// ═════════════ ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ▸ end of the lane-D / settings hooks ◂ ═════════════
 
 const hunksAt = (base: string, f: string): Hk[] => {
  const out: Hk[] = [];
@@ -197,7 +334,9 @@ export function vis5eOk(base: string, f: string): true | string {
   return vis5eJudge({ file: f, isNew, rows: { added: now.filter((r) => wasM.get(key(r)) !== JSON.stringify(r)), gone: was.filter((r) => !nowK.has(key(r))).length } });
  }
  const v5 = vis5eJudge({ file: f, isNew, head3: isNew ? rd(f).split("\n").slice(0, 3).join("\n") : undefined, hunks: isNew ? undefined : hunksAt(base, f) }); // HR VIS-5e · A ◂ mop-up 21 Nov: + per-file narrow judge (next line)
- return v5 === true && !isNew && VIS5E_NARROW[f] ? VIS5E_NARROW[f]!(hunksAt(base, f)) : v5; // HR VIS-5e · A ◂ mop-up 21 Nov: a file with a narrow rule (settings/law/page.tsx) passes only the ruled change
+ if (v5 !== true || isNew) return v5; // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ▸ same result as before for every file without a narrow rule ◂
+ const n1 = VIS5E_NARROW[f] ? VIS5E_NARROW[f]!(hunksAt(base, f)) : true; // HR VIS-5e · A ◂ mop-up 21 Nov: a file with a narrow rule (settings/law/page.tsx) passes only the ruled change
+ return n1 !== true || !VIS5E_NARROW_SRC[f] ? n1 : VIS5E_NARROW_SRC[f]!(b ?? "", rd(f), hunksPos(base, f)); // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ▸ lane-D action files: only the named functions may differ (dFnsOk) ◂
 }
 export const vis5eAccepts = (base: string, f: string) => vis5eOk(base, f) === true;
 export { H, PG, TH, EN, INV, git, gitOk, LANE_TAG, isMsg, hunksAt, atBase, flatJ }; // HR VIS-5e ▸ merge 26 Nov (split): file-private helpers of the core, read by the per-lane lib files ◂

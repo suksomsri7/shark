@@ -1,0 +1,313 @@
+diff --git a/src/app/app/approvals/page.tsx b/src/app/app/approvals/page.tsx
+index ca309f402..7ff10fb1a 100644
+--- a/src/app/app/approvals/page.tsx
++++ b/src/app/app/approvals/page.tsx
+@@ -2,7 +2,8 @@ import { getTranslations } from "next-intl/server";
+ import { requireTenant } from "@/lib/core/context";
+ import { listPending, listMyRequests, listPolicies } from "@/lib/modules/approval/service";
+ import { withdrawMyRequestFormAction } from "@/lib/modules/approval/actions"; // HR LEAVE-3 ▸ W5: ถอนไม่สำเร็จ = แสดงเหตุผลแบบปุ่มยกเลิกอื่นในหน้านี้ ◂
+-import { cancelLeaveAction } from "@/lib/modules/hr/actions"; // HR H0.7 ▸ R5 ยกเลิกใบลาของตัวเอง (ใบลา + คำขอพร้อมกัน) ◂
++import { cancelLeaveAction } from "@/lib/modules/hr/actions"; // HR VIS-5e · D ◂
++import { redirect } from "next/navigation"; // HR VIS-5e · D ◂
+ import { entityLabel } from "@/lib/modules/approval/labels";
+ import { PageHeader } from "@/components/ui/PageHeader";
+ import { Section } from "@/components/ui/Section";
+@@ -35,7 +36,16 @@ const statusTone = (s: string): "muted" | "strong" | "danger" =>
+   s === "APPROVED" ? "strong" : s === "REJECTED" || s === "CANCELLED" ? "danger" : "muted";
+ 
+ // รออนุมัติของฉัน (WO-0049): คำขอที่รอผู้ใช้คนนี้ตัดสิน (ตาม role/step) + ปุ่มอนุมัติ/ไม่อนุมัติ
+-export default async function ApprovalsPage() {
++const HR_LEAVE_CODES = ["invalid", "notFound", "notMine", "decided", "started", "noActor", "stale", "closedRejected", "closedCancelled", "paid", "failed"]; // HR VIS-5e · D ◂
++async function cancelLeaveFromApprovals(fd: FormData) { // HR VIS-5e · D ◂
++  "use server";
++  const r = await cancelLeaveAction(fd);
++  redirect(r.ok ? "/app/approvals" : `/app/approvals?hrleave=${encodeURIComponent(r.code)}`);
++}
++export default async function ApprovalsPage({ searchParams }: { searchParams: Promise<{ hrleave?: string }> }) { // HR VIS-5e · D ◂
++  const sp = await searchParams; // HR VIS-5e · D ◂
++  const tLeave = await getTranslations("hr.leave.cancelMsg"); // HR VIS-5e · D ◂
++  const hrLeaveFlash = sp.hrleave && HR_LEAVE_CODES.includes(sp.hrleave) ? tLeave(sp.hrleave) : ""; // HR VIS-5e · D ◂
+   const auth = await requireTenant();
+   const m = {
+     role: auth.active.role,
+@@ -204,6 +214,7 @@ export default async function ApprovalsPage() {
+         </Section>
+       )}
+ 
++      {hrLeaveFlash && <p role="alert" data-testid="hr-leave-cancel-flash" className="text-sm text-[color:var(--color-danger)]">{hrLeaveFlash}</p>}{/* HR VIS-5e · D ◂ */}
+       <Section title={`คำขอของฉัน (${myRequests.length})`} card>
+         {myRequests.length === 0 ? (
+           <EmptyState text="คุณยังไม่มีคำขอที่ยื่นเข้าสายอนุมัติ" />
+@@ -241,7 +252,7 @@ export default async function ApprovalsPage() {
+                       detail="ใบลาจะถูกยกเลิกและออกจากสายอนุมัติ — ถ้ายังต้องลา ให้ยื่นใบใหม่"
+                       confirmLabel="ยืนยันยกเลิกใบลา"
+                       danger
+-                      action={cancelLeaveAction}
++                      action={cancelLeaveFromApprovals} // HR VIS-5e · D ◂
+                       fields={{ systemId: r.systemId, leaveId: r.entityId }}
+                       testId={`hr-leave-cancel-${r.entityId}`}
+                     />
+diff --git a/src/app/app/sys/[id]/hr/settings/page.tsx b/src/app/app/sys/[id]/hr/settings/page.tsx
+index 972ed2964..3f82c7d59 100644
+--- a/src/app/app/sys/[id]/hr/settings/page.tsx
++++ b/src/app/app/sys/[id]/hr/settings/page.tsx
+@@ -4,7 +4,9 @@ import { getTranslations } from "next-intl/server";
+ import { requireTenant } from "@/lib/core/context";
+ import { prisma } from "@/lib/core/db";
+ import { systemDef } from "@/lib/systems";
+-import { formatThaiDate, thaiDateKey } from "@/lib/ui/date";
++import { formatShortDate, thaiDateKey } from "@/lib/ui/date"; // HR VIS-5e · A ◂
++import { HrDateField, HrTimeField } from "@/lib/modules/hr/date-fields"; // HR VIS-5e · A ◂
++import { getLocale } from "next-intl/server"; // HR VIS-5e · A ◂
+ import { hrTabsFor } from "@/lib/modules/hr/ui"; // HR H2.10 ▸ hrTabsFor ◂
+ import { hrViewerOf } from "@/lib/modules/hr/privacy";
+ // HR H1.2 ▸ ตัวกันของหน้า (F16.3) = ขอบเขตสาขาจาก hr/scope — รายการ/ตัวเลือกสาขาตามขอบเขตของผู้ดู ◂
+@@ -121,6 +123,7 @@ export default async function HrSettingsPage({ params, searchParams }: { params:
+   const ctx = { tenantId: auth.active.tenantId, systemId: id };
+   const thisYear = Number(thaiDateKey(new Date()).slice(0, 4));
+   const year = /^\d{4}$/.test(sp.year ?? "") ? Number(sp.year) : thisYear;
++  const locale = await getLocale(); // HR VIS-5e · A ◂
+   const [shifts, policies, holidays, units] = await Promise.all([listShifts(ctx, { scope }), listLeavePolicies(ctx, { scope }), listHolidays(ctx, { year, scope }), unitsForScope(ctx.tenantId, scope)]);
+   const unitName = new Map(units.map((u) => [u.id, u.name]));
+   // HR H2.4 ▸ ค่าตั้งการลงเวลา — เฉพาะ OWNER/คีย์ hr.employee.create ตรง ๆ (ผู้จัดการที่ไม่มีคีย์ไม่เห็นส่วนนี้) ◂
+@@ -324,11 +327,11 @@ export default async function HrSettingsPage({ params, searchParams }: { params:
+           </label>
+           <label className={fld}>{/* HR VIS-5d ◂ */}
+             {t("shifts.start")}
+-            <input name="start" type="time" required className="input min-h-[44px]" data-testid="hr-settings-shift-start" />
++            <HrTimeField name="start" required className="input min-h-[44px]" testId="hr-settings-shift-start" /> {/* HR VIS-5e · A ◂ */}
+           </label>
+           <label className={fld}>{/* HR VIS-5d ◂ */}
+             {t("shifts.end")}
+-            <input name="end" type="time" required className="input min-h-[44px]" data-testid="hr-settings-shift-end" />
++            <HrTimeField name="end" required testId="hr-settings-shift-end" label={t("shifts.end")} /> {/* HR VIS-5e · A ◂ */}
+           </label>
+           <label className={fld}>{/* HR VIS-5d ◂ */}
+             {t("shifts.break")}
+@@ -469,7 +472,7 @@ export default async function HrSettingsPage({ params, searchParams }: { params:
+ 
+       {tab === "holidays" && (<>{/* HR VIS-5d ▸ holidays panel ◂ */}
+       <SetCard
+-        title={`${t("holidays.title")} ${year + 543}`}
++        title={`${t("holidays.title")} ${locale === "en" ? year : year + 543}`} // HR VIS-5e · A ◂
+         extra={
+           <form method="get" className="ml-auto flex items-end gap-2">{/* HR VIS-5d ▸ year switch keeps the tab (GET) ◂ */}
+             <input type="hidden" name="tab" value="holidays" />{/* HR VIS-5d ◂ */}
+@@ -491,7 +494,7 @@ export default async function HrSettingsPage({ params, searchParams }: { params:
+             <input type="hidden" name="systemId" value={id} />
+             <input type="hidden" name="year" value={year} />
+             <button type="submit" className={`${ghost} w-full @min-[40rem]:w-auto`} data-testid="hr-holiday-preset">{/* HR VIS-5d ▸ secondary button (the add button is the primary one) · เต็มกว้างบนจอแคบ ◂ */}
+-              {t("holidays.presetApply", { year: year + 543 })}
++              {t("holidays.presetApply", { year: locale === "en" ? year : year + 543 })} {/* HR VIS-5e · A ◂ */}
+             </button>
+           </form>
+         )}
+@@ -507,7 +510,7 @@ export default async function HrSettingsPage({ params, searchParams }: { params:
+           <ul className="flex flex-col" data-testid="hr-settings-holiday-list">{/* HR VIS-5d ◂ */}
+             {holidays.map((h) => (
+               <li key={h.id} className={row} data-testid={`hr-settings-holiday-${h.id}`}>
+-                <span className="text-sm tabular-nums">{formatThaiDate(h.date)}</span>{/* HR VIS-5d ▸ date · name · kind · branch as columns ◂ */}
++                <span className="text-sm tabular-nums">{formatShortDate(h.date, locale)}</span> {/* HR VIS-5e · A ◂ */}{/* HR VIS-5d ▸ date · name · kind · branch as columns ◂ */}
+                 <b className="min-w-[7rem] flex-1 text-sm">{h.name}</b>
+                 <span className={`text-sm ${muted}`}>
+                   {t(`kinds.${h.kind}`)}
+@@ -532,7 +535,7 @@ export default async function HrSettingsPage({ params, searchParams }: { params:
+           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">{/* HR VIS-5d ◂ */}
+           <label className={fld}>
+             {t("holidays.date")}
+-            <input name="date" type="date" required className="input min-h-[44px]" data-testid="hr-settings-holiday-date" />
++            <HrDateField name="date" required className="input min-h-[44px]" testId="hr-settings-holiday-date" /> {/* HR VIS-5e · A ◂ */}
+           </label>
+           <label className={fld}>{/* HR VIS-5d ◂ */}
+             {t("holidays.name")}
+diff --git a/src/lib/modules/hr/actions.ts b/src/lib/modules/hr/actions.ts
+index c72cb4dba..9210f89c1 100644
+--- a/src/lib/modules/hr/actions.ts
++++ b/src/lib/modules/hr/actions.ts
+@@ -31,6 +31,7 @@ import { kioskClock } from "./clock"; // HR H2.4 ▸ R9 kiosk · r2 ▸ R1 ช
+ import { canRunKiosk, KIOSK_REFUSED_TEXT } from "./clock-settings"; // VIS-1 C ▸ ด่านจอลงเวลา ◂
+ import { LIFE_TEXT, offboardEmployee } from "./lifecycle"; // HR PRIV-3 ▸ + LIFE_TEXT (R12) ◂ // HR H4.4 ▸ R9 ลบ/สถานะสิ้นสุด = สิ้นสุดการจ้างทางเดียว (PIN · สิทธิ์แอป · คำขอค้าง ในธุรกรรมเดียว) ◂
+ import { thaiDateKey } from "@/lib/ui/date"; // HR H4.4 ◂
++import thMessages from "@/messages/th/common.json"; // HR VIS-5e · D ◂
+ import { employeeProfileInputFromForm, hrPageAccessOf, hrViewerOf } from "./privacy"; // HR PRIV-3 ▸ + hrPageAccessOf (ยื่นใบลาแทน) ◂
+ import { hrTargetOwned } from "./hr-target"; // HR PRIV-3 ▸ R12 ◂
+ import { activeLeavePolicies, attachLeaveFile, leaveAttachmentLink } from "./leave"; // HR H2.7 ▸ R10 ไฟล์แนบใบลา ◂
+@@ -479,15 +480,20 @@ export async function leaveAttachmentLinkAction(formData: FormData): Promise<Lea
+ // HR H0.7 ▸ R5: ผู้ยื่นยกเลิกใบลาของตัวเอง (ปุ่มในหน้า "อนุมัติ" → คำขอของฉัน) — ตัวกันอยู่ใน cancelLeave (ผู้ยื่นเท่านั้น · ยังรอ ·
+ //   ใบของเจ้าของร้านที่ยังไม่ถึงวันลา) · ร้าน = ร้านที่ล็อกอินอยู่ · ไม่ผ่าน = โยนข้อความไทยคงที่ (ไม่ส่งข้อความระบบ) ◂
+ const CANCEL_FORM_INVALID = "ข้อมูลใบลาไม่ครบ กรุณาเปิดหน้าใหม่แล้วลองอีกครั้ง";
+-export async function cancelLeaveAction(formData: FormData): Promise<void> {
++export async function cancelLeaveAction(formData: FormData): Promise<{ ok: true } | { ok: false; code: string; reason: string }> { // HR VIS-5e · D ◂ B2: refusal = result
+   const auth = await requireTenant();
+   const systemId = String(formData.get("systemId") ?? "");
+   const leaveId = String(formData.get("leaveId") ?? "");
+-  if (!systemId || !leaveId) throw new HrLeaveRequestError(CANCEL_FORM_INVALID);
++  if (!systemId || !leaveId) return { ok: false, code: cancelCodeOf(CANCEL_FORM_INVALID), reason: CANCEL_FORM_INVALID }; // HR VIS-5e · D ◂
+   const res = await cancelLeave({ tenantId: auth.active.tenantId, systemId }, leaveId, { actorUserId: auth.active.userId, hideForeign: true }); // HR PRIV-3 ▸ R7 ◂
+-  if (!res.ok) throw new HrLeaveRequestError(res.reason);
++  if (!res.ok) return { ok: false, code: cancelCodeOf(res.reason), reason: res.reason }; // HR VIS-5e · D ◂
+   revalidate(systemId);
+   revalidatePath("/app/approvals");
++  return { ok: true }; // HR VIS-5e · D ◂
++}
++/** ข้อความปฏิเสธ → รหัส (คีย์ hr.leave.cancelMsg ที่ค่าไทยตรงทุกไบต์) · ไม่รู้จัก = failed */ // HR VIS-5e · D ◂
++function cancelCodeOf(reason: string): string { // HR VIS-5e · D ◂
++  return Object.entries(thMessages.hr.leave.cancelMsg as Record<string, string>).find(([, t]) => t === reason)?.[0] ?? "failed";
+ }
+ 
+ // ── อนุมัติ/ปฏิเสธการลา — availability เปลี่ยนเฉพาะเมื่ออนุมัติ (C-2) ──
+diff --git a/src/lib/modules/hr/payroll-actions.ts b/src/lib/modules/hr/payroll-actions.ts
+index 5b1daf567..44a9633e7 100644
+--- a/src/lib/modules/hr/payroll-actions.ts
++++ b/src/lib/modules/hr/payroll-actions.ts
+@@ -22,8 +22,7 @@ import {
+   setSalaryProfile,
+   type AdjustKind,
+   type ApproveExpect,
+-  type Ctx,
+-} from "./payroll";
++  type Ctx, RUN2_REVERSE_TEXT } from "./payroll"; // HR VIS-5e · D ◂
+ import { adjustmentReplyForViewer, screenOtHoursForViewer } from "./privacy";
+ import { adjustmentReplyOutOfPayScope } from "./privacy"; // HR PREPROD-1 ▸ V7 ◂
+ import { confirmBranchHours, createPayrollRunV2, RUN2_TEXT, setAdjustmentConsent, setPayrollEngine } from "./payroll"; // HR H3.4 ▸ รอบจ่ายรุ่น 2 ◂
+@@ -228,21 +227,22 @@ export async function approvePayrollRunAction(formData: FormData): Promise<{ ok:
+ 
+ // ── กลับรายการเงินเดือน (APPROVED/PAID → REVERSED + กลับ JV) — WO Wave2-K ──
+ // สิทธิ์ hr.payroll.approve (คนที่อนุมัติได้ = กลับรายการได้) + ด่าน canViewPayroll ใน assertHrCan
+-export async function reverseRunAction(formData: FormData) {
++export async function reverseRunAction(formData: FormData): Promise<{ ok: true } | { ok: false; code: string; reason: string }> { // HR VIS-5e · D ◂ B11
+   const auth = await requireTenant();
+   // ทุกสาขา: รอบจ่ายเป็นของทั้งระบบ HR (HQ20 · มติ 8)
+   assertHrCan(auth, "hr.payroll.reverse"); // HR H3.4 ▸ R8: กลับรายการ = คีย์ของตัวเอง (เดิมใช้คีย์อนุมัติ) ◂
+   assertRunAllBranches(auth); // HR H1.1 R12 ▸ R12.3 รอบจ่ายครอบคลุมทุกสาขา ◂
+   const systemId = String(formData.get("systemId") ?? "");
+   const runId = String(formData.get("runId") ?? "");
+-  if (!systemId || !runId) return;
+-  if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }))) return; // HR PRIV-3 ▸ R6: ระบบ HR ของร้านอื่น/ไม่มีอยู่ = ไม่เขียนอะไร · รอบที่ไม่พบในระบบของเราเอง = ประวัติปฏิเสธเดิม (controller) ◂
++  if (!systemId || !runId) return { ok: false, code: "NOT_FOUND", reason: RUN2_REVERSE_TEXT.NOT_FOUND! }; // HR VIS-5e · D ◂
++  if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }))) return { ok: false, code: "NOT_FOUND", reason: RUN2_REVERSE_TEXT.NOT_FOUND! }; // HR VIS-5e · D ◂
+   const reason = String(formData.get("reason") ?? "").trim() || undefined;
+   const ctx: Ctx = { tenantId: auth.active.tenantId, systemId };
+   // HR H0.6 ▸ R2 · OQ-5: ผู้กด (actor) ส่งเข้า service — reverseRun ลงประวัติเอง (สำเร็จ `hr.payroll.reverse` · ปฏิเสธ `hr.payroll.reverse.refused`)
+   //   ⇒ ไม่ลง audit ซ้ำที่ชั้น action (เดิมกดครั้งเดียวได้ 2 แถว) · สิทธิ์เดิม hr.payroll.approve + canViewPayroll (ไม่เปลี่ยน) ◂
+-  await reverseRun(ctx, runId, reason, { userId: auth.active.userId, isOwner: auth.active.role === "OWNER" });
++  const r = await reverseRun(ctx, runId, reason, { userId: auth.active.userId, isOwner: auth.active.role === "OWNER" }); // HR VIS-5e · D ◂
+   revalidate(systemId);
++  return r.ok ? { ok: true } : { ok: false, code: r.code ?? "TX_FAILED", reason: r.note }; // HR VIS-5e · D ◂
+ }
+ 
+ // ── จ่ายแล้ว ──
+diff --git a/src/lib/modules/hr/payroll-opening-actions.ts b/src/lib/modules/hr/payroll-opening-actions.ts
+index d1006a9e9..16009460b 100644
+--- a/src/lib/modules/hr/payroll-opening-actions.ts
++++ b/src/lib/modules/hr/payroll-opening-actions.ts
+@@ -55,13 +55,14 @@ function rowOf(fd: FormData, id: string, zero: boolean) {
+ }
+ const back = (systemId: string, year: number, q: string) => `/app/sys/${systemId}/hr/payroll?${year ? `yty=${year}&` : ""}${q}#hr-ytd-card`;
+ 
+-async function one(fd: FormData, zero: boolean): Promise<void> {
++async function one(fd: FormData, zero: boolean, boundId?: unknown): Promise<void> { // HR VIS-5e · D ◂ D2
++  if (boundId !== undefined && (typeof boundId !== "string" || !ID_RE.test(boundId))) redirect(back(s(fd, "systemId"), yearOf(fd), "ymsg=NO")); // HR VIS-5e · D ◂
+   const auth = await requireTenant();
+   const systemId = s(fd, "systemId");
+   if (!ID_RE.test(systemId) || !(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }))) redirect("/app"); // HR PRIV-3 ▸ R11 ◂
+   const year = yearOf(fd);
+   if (!keyGate(auth)) redirect(back(systemId, year, "ymsg=NO"));
+-  const id = s(fd, zero ? "zero" : "one");
++  const id = typeof boundId === "string" ? boundId : s(fd, zero ? "zero" : "one"); // HR VIS-5e · D ◂
+   if (!ID_RE.test(id)) redirect(back(systemId, year, "ymsg=NO"));
+   const row = rowOf(fd, id, zero) ?? { employeeId: id, asOfDay: "", months: null, incomeSatang: null, whtSatang: null, ssoSatang: null, expectRev: revOf(s(fd, `rev_${id}`)) };
+   const r = await saveOpeningYtd({ tenantId: auth.active.tenantId, systemId }, hrViewerOf(auth), { ...row, taxYear: year });
+@@ -76,6 +77,14 @@ export async function saveOpeningYtdAction(fd: FormData): Promise<void> {
+ export async function zeroOpeningYtdAction(fd: FormData): Promise<void> {
+   await one(fd, true);
+ }
++export async function saveOpeningYtdOneAction(employeeId: string, fd: FormData): Promise<void> { // HR VIS-5e · D ◂
++  if (typeof employeeId !== "string" || !ID_RE.test(employeeId)) redirect(back(s(fd, "systemId"), yearOf(fd), "ymsg=NO")); // HR VIS-5e · D ◂
++  await one(fd, false, employeeId);
++}
++export async function zeroOpeningYtdOneAction(employeeId: string, fd: FormData): Promise<void> { // HR VIS-5e · D ◂
++  if (typeof employeeId !== "string" || !ID_RE.test(employeeId)) redirect(back(s(fd, "systemId"), yearOf(fd), "ymsg=NO")); // HR VIS-5e · D ◂
++  await one(fd, true, employeeId);
++}
+ /** บันทึกทั้งหมด — แถวที่กรอก (ไม่ว่างทั้งแถว · ไม่ล็อก) ทั้งตาราง ทั้งหมดหรือไม่มีเลย */
+ export async function saveOpeningYtdBulkAction(fd: FormData): Promise<void> {
+   const auth = await requireTenant();
+diff --git a/src/lib/modules/hr/payroll-opening-ui.tsx b/src/lib/modules/hr/payroll-opening-ui.tsx
+index ba7421fa9..3f67fde4d 100644
+--- a/src/lib/modules/hr/payroll-opening-ui.tsx
++++ b/src/lib/modules/hr/payroll-opening-ui.tsx
+@@ -9,7 +9,7 @@ import { requireTenant } from "@/lib/core/context";
+ import { thaiDateKey } from "@/lib/ui/date";
+ import { hrViewerOf } from "./privacy";
+ import { listOpeningYtd } from "./payroll-opening";
+-import { saveOpeningYtdAction, saveOpeningYtdBulkAction, zeroOpeningYtdAction } from "./payroll-opening-actions";
++import { saveOpeningYtdBulkAction, saveOpeningYtdOneAction, zeroOpeningYtdOneAction } from "./payroll-opening-actions"; // HR VIS-5e · D ◂
+ 
+ const btn = "btn btn-primary min-h-[44px] text-sm";
+ const ghost = "btn btn-ghost min-h-[44px] text-sm";
+@@ -128,10 +128,10 @@ export async function OpeningYtdCard({ systemId, sp }: { systemId: string; sp: {
+                     </label>
+                   </div>
+                   <div className="flex flex-wrap gap-2">
+-                    <button type="submit" name="one" value={r.employeeId} formAction={saveOpeningYtdAction} data-testid={`hr-ytd-save-${r.employeeId}`} className={btn}>
++                    <button type="submit" formAction={saveOpeningYtdOneAction.bind(null, r.employeeId)} data-testid={`hr-ytd-save-${r.employeeId}`} className={btn}>{/* HR VIS-5e · D ◂ */}
+                       {t("save")}
+                     </button>
+-                    <button type="submit" name="zero" value={r.employeeId} formAction={zeroOpeningYtdAction} data-testid={`hr-ytd-zero-${r.employeeId}`} className={ghost}>
++                    <button type="submit" formAction={zeroOpeningYtdOneAction.bind(null, r.employeeId)} data-testid={`hr-ytd-zero-${r.employeeId}`} className={ghost}>{/* HR VIS-5e · D ◂ */}
+                       {t("zero")}
+                     </button>
+                   </div>
+diff --git a/src/messages/en/common.json b/src/messages/en/common.json
+index 880155a0c..210b58e83 100644
+--- a/src/messages/en/common.json
++++ b/src/messages/en/common.json
+@@ -467,7 +467,20 @@
+       "colEntitled": "Entitled (days)",
+       "colUsed": "Used",
+       "colLeft": "Left",
+-      "policyChoose": "Choose a leave type"
++      "policyChoose": "Choose a leave type",
++      "cancelMsg": {
++        "invalid": "[en] invalid",
++        "notFound": "[en] notFound",
++        "notMine": "[en] notMine",
++        "decided": "[en] decided",
++        "started": "[en] started",
++        "noActor": "[en] noActor",
++        "stale": "[en] stale",
++        "closedRejected": "[en] closedRejected",
++        "closedCancelled": "[en] closedCancelled",
++        "paid": "[en] paid",
++        "failed": "Could not cancel the leave — please try again"
++      }
+     },
+     "leaveImpact": {
+       "title": "Shift impact",
+diff --git a/src/messages/th/common.json b/src/messages/th/common.json
+index 1804560bd..ae40171bf 100644
+--- a/src/messages/th/common.json
++++ b/src/messages/th/common.json
+@@ -467,7 +467,20 @@
+       "colEntitled": "สิทธิ์ (วัน)",
+       "colUsed": "ใช้ไป",
+       "colLeft": "คงเหลือ",
+-      "policyChoose": "เลือกประเภทการลา"
++      "policyChoose": "เลือกประเภทการลา",
++      "cancelMsg": {
++        "invalid": "ข้อมูลใบลาไม่ครบ กรุณาเปิดหน้าใหม่แล้วลองอีกครั้ง",
++        "notFound": "ไม่พบใบลา หรืออยู่นอกร้านนี้",
++        "notMine": "ยกเลิกได้เฉพาะใบลาที่คุณยื่นเอง",
++        "decided": "ใบลานี้ตัดสินแล้ว — ยกเลิกเองไม่ได้ หากต้องเปลี่ยน กรุณาติดต่อหัวหน้าหรือเจ้าของกิจการ",
++        "started": "ใบลานี้ถึงวันลาแล้ว — ยกเลิกย้อนหลังไม่ได้",
++        "noActor": "ระบบไม่ทราบผู้ยกเลิกใบลานี้ — กรุณาเข้าสู่ระบบใหม่แล้วลองอีกครั้ง",
++        "stale": "สถานะใบลาเปลี่ยนไปแล้ว กรุณาเปิดดูใหม่",
++        "closedRejected": "ใบลานี้ไม่อนุมัติแล้ว",
++        "closedCancelled": "ใบลานี้ยกเลิกแล้ว",
++        "paid": "เดือนนี้อนุมัติเงินเดือนแล้ว — แก้เวลาย้อนหลังไม่ได้",
++        "failed": "ยกเลิกใบลาไม่สำเร็จ กรุณาลองอีกครั้ง"
++      }
+     },
+     "leaveImpact": {
+       "title": "ผลกระทบต่อกะ",

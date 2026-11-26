@@ -190,7 +190,10 @@ try {
   const ctxOther: Ctx = { tenantId: otherTid, systemId: hrSys.id }; // ร้าน B ถือ systemId ของร้าน A มาลอง
 
   const e1 = await hr.createEmployee(ctx, { name: `ตัวเองทดสอบ ${ts}`, position: "ช่าง", pinCode: "1234" });
-  const e2 = await hr.createEmployee(ctx, { name: `เพื่อนร่วมงาน ${ts}`, position: "แคชเชียร์", pinCode: "5678" });
+  // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ▸ Pr-11: ชื่อของ e2 ไม่มีตัวเลขจากนาฬิกา — เดิม `เพื่อนร่วมงาน ${ts}` ทำให้ JSON ของ DTO มี «5678» เองทุกครั้งที่ Date.now() มีเลขชุดนั้น (26 พ.ย. 1795678xxxxxx แดง 2 รอบ)
+  //   ⇒ ป้ายเดียวกันต่อรอบ แต่เขียนเป็นตัวอักษร a–z (ฐาน 26 ของ ts — ไม่ซ้ำกันข้ามรอบ) · regex ของ Pr-11 ไม่เปลี่ยน ◂
+  const tsTag = ((n: number) => { let o = ""; for (; n > 0; n = Math.floor(n / 26)) o = String.fromCharCode(97 + (n % 26)) + o; return o; })(ts);
+  const e2 = await hr.createEmployee(ctx, { name: `เพื่อนร่วมงาน ${tsTag}`, position: "แคชเชียร์", pinCode: "5678" }); // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂
   await prisma.hrEmployee.update({ where: { id: e1.id }, data: { linkedUserId: U.self } });
   for (const [id, nid, acct] of [
     [e1.id, "1101700000011", "1112223334"],
