@@ -878,6 +878,112 @@ try {
     });
   });
 
+  // ═══════════════ U: มติรอบ 4 T2 (สวิตช์ T69 ชั้นสินค้าชนะในงาน trips.customerMessages) + T3 (ข้อความกำกับใต้ตัวอย่าง) — ORACLE-EDIT r3 (เขียนจากใบ §4.3 §4.6 + มติ T2/T3) ═══════════════
+  //   ฟิกซ์เจอร์ของกลุ่ม: หน่วย uP (Bangkok · OA เดียวกับร้าน A) + สินค้า UA UB UC + การจอง KA KB KC (P1 หน้าร้าน ⇒ ผู้ติดต่อ C1) · ตั้งในกลุ่มเอง (ไม่กระทบกลุ่มก่อนหน้า/PF-3) · คืนค่าตั้งใน finally
+  //   S1 = หน่วยปิดทุกชนิด · UA เปิด 3 ชนิด · UB/UC ไม่ตั้ง (ตามหน่วย)   S2 = หน่วยเปิด 3 ชนิด · UC ปิดทุกชนิด · UA/UB ไม่ตั้ง
+  await group("U", "งาน: สวิตช์ชั้นสินค้าชนะ (มติ T2) · ข้อความกำกับตัวอย่าง (มติ T3)", () => needFeature() ?? needJob(), async () => {
+    const uP = rid("up"); const KX: Record<string, string> = {}; const DUE: Record<string, string> = {}; const EVT: Record<string, string> = {};
+    const ALL_KINDS = [...KINDS_A, ...OTHER_KINDS, "minNotMet", "insuranceMissing", "licenseExpiring", "pdpaRequestDue"];
+    const tbl = (on: readonly string[]) => Object.fromEntries(ALL_KINDS.map((k) => [k, on.includes(k)]));
+    const setUnit = (on: readonly string[]) => setV([{ key: "trips.msg.enabled", scope: "UNIT", scopeId: uP, value: tbl(on) }]);
+    const setProd = (p: string, on: readonly string[]) => setV([{ key: "trips.msg.enabled", scope: "PRODUCT", scopeId: PRD[p].id, value: tbl(on) }]);
+    const clearProds = () => pool.query(`DELETE FROM "SettingValue" WHERE "tenantId" = $1 AND key = 'trips.msg.enabled' AND scope = 'PRODUCT' AND "scopeId" = ANY($2::text[])`, [tA, ["UA", "UB", "UC"].filter((p) => PRD[p]).map((p) => PRD[p].id)]);
+    const S1 = async () => { await clearProds(); await setUnit([]); await setProd("UA", KINDS_A); };
+    const S2 = async () => { await clearProds(); await setUnit(KINDS_A); await setProd("UC", []); };
+    const remKey = (t: string) => keyOf("reminder1Day", { bookingId: KX[t], departureId: DEP[`U${t}`], travelDate: D1 });
+    const confKey = (t: string) => keyOf("confirmation", { bookingId: KX[t] });
+    const dueKey = (t: string) => keyOf("paymentDue", { bookingId: KX[t], dueId: DUE[t], eventId: EVT[t] });
+    const uRows = async () => { const keys = new Set(["A", "B", "C"].flatMap((t) => [remKey(t), confKey(t), dueKey(t)])); return (await tripRows()).filter((r) => keys.has(r.dedupeKey)); };
+    const rowOf = async (k: string) => (await uRows()).find((r) => r.dedupeKey === k);
+    const clearU = async () => { const ks = ["A", "B", "C"].flatMap((t) => [remKey(t), confKey(t), dueKey(t)]); await pool.query(`DELETE FROM "ServiceMessageLog" WHERE "tenantId" = $1 AND "dedupeKey" = ANY($2::text[])`, [tA, ks]); };
+    const seedRow = (k: string, kind: string, status: string, at: Date) => insertRow("ServiceMessageLog", { id: rid("sl"), tenantId: tA, unitId: uP, domain: "trips", messageKey: kind, dedupeKey: k, channel: status === "FAILED" ? "LINE" : "NONE", status, at });
+    try {
+      await insertRow("BusinessUnit", { id: uP, tenantId: tA, type: "TRIPS", status: "ACTIVE", name: "หน่วยพังงา", slug: `${SLUG}p-${STAMP}`, settings: JSON.stringify({ timezone: "Asia/Bangkok" }), updatedAt: new Date() });
+      await setV([{ key: "messaging.lineConnectionId", scope: "UNIT", scopeId: uP, value: conn }, { key: "messaging.quietHours", scope: "UNIT", scopeId: uP, value: { start: "21:00", end: "08:00" } }, { key: "messaging.channelOrder", scope: "UNIT", scopeId: uP, value: ["LINE", "WEB_LINK"] }]);
+      for (const t of ["A", "B", "C"]) {
+        await mkProd(`U${t}`, uP, tA, { th: `ทริปพังงา ${t}`, en: `Phang Nga ${t}` }); await mkDep(`U${t}`, `U${t}`, tA, BKK(D1, "08:00"), D1);
+        KX[t] = await book(`KU${t}`, `U${t}`, `U${t}`, { name: `คุณP1ทดสอบ${STAMP}`, partyId: PTY.P1 });
+        DUE[t] = await insertRow("TripPaymentDue", { id: rid("due"), tenantId: tA, unitId: uP, bookingId: KX[t], seq: 92, kind: "BALANCE", dueAt: BKK("2027-03-01", "20:00"), amountSatang: 100_000, vatableSatang: 0, passThroughSatang: 0, paidSatang: 40_000, status: "PARTLY_PAID", updatedAt: new Date() });
+        EVT[t] = await insertRow("OutboxEvent", { id: rid("ev"), tenantId: tA, unitId: uP, type: "trips.payment.due_soon", idempotencyKey: `qc:t18:u:${t}:${hex(6)}`, payload: JSON.stringify({ dueId: DUE[t], bookingId: KX[t], amountSatang: 60_000, dueAt: BKK("2027-03-01", "20:00").toISOString() }), status: "DONE", createdAt: new Date(NOW0.getTime() - 2 * HOUR), updatedAt: new Date() });
+      }
+      await pool.query(`UPDATE "TripBooking" SET "createdAt" = $2 WHERE id = ANY($1::text[])`, [Object.values(KX), new Date(NOW0.getTime() - 20 * HOUR)]);
+      // ที่มาของการลองซ้ำ confirmation = OutboxEvent จริงของ bookTripsNow ⇒ ย้ายเข้าหน้าต่าง 48 ชม. ของ NOW0
+      const moved = await q<{ id: string }>(`UPDATE "OutboxEvent" SET "createdAt" = $3 WHERE "tenantId" = $1 AND "idempotencyKey" = ANY($2::text[]) RETURNING id`, [tA, Object.values(KX).map((b) => `trips.booking.confirmed:${b}`), new Date(NOW0.getTime() - 2 * HOUR)]);
+      eq(moved.length, 3, "OutboxEvent confirmed ของ KA KB KC");
+
+      await st("U-1", "[job] หน่วยปิดชั้นหน่วย + สินค้า UA เปิด reminder1Day + UB ไม่ตั้ง ⇒ KA ได้เตือน (SENT) · KB ไม่มีแถว (ไม่เรียกประตู)", async () => {
+        await clearU(); await S1(); await runJob(BKK("2027-03-01", "17:00"));
+        eq((await rowOf(remKey("A")))?.status, "SENT", "KA (ตัวควบคุมบวก: สินค้าเปิด ⇒ สแกนหน่วยที่ปิดชั้นหน่วย)");
+        eq(await rowOf(remKey("B")), undefined, "KB (สินค้าไม่ตั้ง ⇒ ตามหน่วยที่ปิด)"); eq(await rowOf(remKey("C")), undefined, "KC");
+      });
+      await st("U-2", "[job] หน่วยเปิด + สินค้า UC ปิด ⇒ KC ไม่มีแถว (งานไม่เรียกประตู) · KB (ตามหน่วย) ได้เตือน · notifyTripBooking ตรง KC ⇒ DISABLED", async () => {
+        await clearU(); await S2(); await runJob(BKK("2027-03-01", "17:00"));
+        eq((await rowOf(remKey("B")))?.status, "SENT", "KB (ตัวควบคุมบวก)"); eq(await rowOf(remKey("C")), undefined, "KC (สินค้าปิด)");
+        eq((await notify(KX.C, "reminder1Day", BKK("2027-03-01", "17:30"), { departureId: DEP.UC, travelDate: D1 }, uP)).status, "DISABLED", "บริการตรง KC");
+        eq(await rowOf(remKey("C")), undefined, "KC หลังเรียกตรง");
+      });
+      await st("U-3", "[job] ลองซ้ำ confirmation (FAILED ≥ 60 นาที) ตัดสินด้วยสินค้าของการจอง ทั้งสองทิศ: S1 ⇒ KA ส่ง KB ไม่ · S2 ⇒ KB ส่ง KC ไม่", async () => {
+        const old = new Date(NOW0.getTime() - 61 * MIN);
+        await clearU(); await S1(); await seedRow(confKey("A"), "confirmation", "FAILED", old); await seedRow(confKey("B"), "confirmation", "FAILED", old);
+        await runJob(NOW0);
+        eq((await rowOf(confKey("A")))?.status, "SENT", "S1 KA (หน่วยปิด · สินค้าเปิด ⇒ ลองซ้ำ)");
+        const b = await rowOf(confKey("B")); eq([b?.status, b?.at?.toISOString()], ["FAILED", old.toISOString()], "S1 KB (ไม่ถูกเรียก)");
+        await clearU(); await S2(); await seedRow(confKey("B"), "confirmation", "FAILED", old); await seedRow(confKey("C"), "confirmation", "FAILED", old);
+        await runJob(NOW0);
+        eq((await rowOf(confKey("B")))?.status, "SENT", "S2 KB (ตัวควบคุมบวก)");
+        const c = await rowOf(confKey("C")); eq([c?.status, c?.at?.toISOString()], ["FAILED", old.toISOString()], "S2 KC (หน่วยเปิด · สินค้าปิด ⇒ ไม่ถูกเรียก)");
+      });
+      await st("U-4", "[job] ลองซ้ำ paymentDue (SKIPPED_QUIET) ตัดสินด้วยสินค้าของการจอง ทั้งสองทิศ: S1 ⇒ KA ส่ง KB ไม่ · S2 ⇒ KB ส่ง KC ไม่", async () => {
+        const night = BKK("2027-02-28", "22:00");
+        await clearU(); await S1(); await seedRow(dueKey("A"), "paymentDue", "SKIPPED_QUIET", night); await seedRow(dueKey("B"), "paymentDue", "SKIPPED_QUIET", night);
+        await runJob(NOW0);
+        eq((await rowOf(dueKey("A")))?.status, "SENT", "S1 KA"); eq((await rowOf(dueKey("B")))?.status, "SKIPPED_QUIET", "S1 KB");
+        await clearU(); await S2(); await seedRow(dueKey("B"), "paymentDue", "SKIPPED_QUIET", night); await seedRow(dueKey("C"), "paymentDue", "SKIPPED_QUIET", night);
+        await runJob(NOW0);
+        eq((await rowOf(dueKey("B")))?.status, "SENT", "S2 KB (ตัวควบคุมบวก)"); eq((await rowOf(dueKey("C")))?.status, "SKIPPED_QUIET", "S2 KC");
+      });
+      await st("U-5", "[job] เวลาเงียบยังเป็นของหน่วย: S1 · 23:00 ในเวลาเงียบของหน่วย ⇒ KA (SKIPPED_QUIET) ไม่ถูกลอง · เปลี่ยนเวลาเงียบของหน่วยเป็น 02:00–03:00 ⇒ 23:00 ลองส่งได้", async () => {
+        try {
+          await clearU(); await S1(); await seedRow(confKey("A"), "confirmation", "SKIPPED_QUIET", BKK("2027-03-01", "21:30"));
+          await runJob(BKK("2027-03-01", "23:00")); eq((await rowOf(confKey("A")))?.status, "SKIPPED_QUIET", "ในเวลาเงียบของหน่วย");
+          await setV([{ key: "messaging.quietHours", scope: "UNIT", scopeId: uP, value: { start: "02:00", end: "03:00" } }]);
+          await runJob(BKK("2027-03-01", "23:00")); eq((await rowOf(confKey("A")))?.status, "SENT", "ตัวควบคุมบวก: นอกเวลาเงียบของหน่วย");
+        } finally { await setV([{ key: "messaging.quietHours", scope: "UNIT", scopeId: uP, value: { start: "21:00", end: "08:00" } }]); }
+      });
+      await st("U-6", "[job] งบคิวรี: ค่าตั้งชั้นสินค้าไม่อ่านต่อการจอง — การจองในหน้าต่างเตือน 1 กับ 4 (สินค้าปิดทั้งหมด) ⇒ คำสั่งที่แตะค่าตั้ง/สินค้าเท่ากัน · รวมต่างกัน ≤ 1", async () => {
+        const extra: string[] = [];
+        try {
+          await clearU(); await clearProds(); await setUnit(["reminder1Day"]); for (const p of ["UA", "UB", "UC"]) await setProd(p, []);
+          for (let i = 0; i < 3; i++) extra.push(await book(`KUX${i}`, "UC", "UC", { name: `คุณP1ทดสอบ${STAMP}`, partyId: PTY.P1 }));
+          await pool.query(`UPDATE "TripBooking" SET "createdAt" = $2 WHERE id = ANY($1::text[])`, [extra, new Date(NOW0.getTime() - 20 * HOUR)]);
+          await pool.query(`UPDATE "TripBooking" SET "travelDate" = $2 WHERE id = ANY($1::text[])`, [[KX.A, KX.B], D5]); // เหลือ KC ตัวเดียวในหน้าต่าง
+          await pool.query(`UPDATE "TripBooking" SET "travelDate" = $2 WHERE id = ANY($1::text[])`, [extra, D5]);
+          const isSet = (s: string) => /"SettingValue"|"SettingProfile"|"TripProduct"/.test(s);
+          const one = await capture(() => runJob(BKK("2027-03-01", "17:00")));
+          await pool.query(`UPDATE "TripBooking" SET "travelDate" = $2 WHERE id = ANY($1::text[])`, [extra, D1]); // KC + 3 = 4 ในหน้าต่าง
+          const four = await capture(() => runJob(BKK("2027-03-01", "17:00")));
+          ok(one.sql.filter(isSet).length > 0, "ตัวควบคุม: งานต้องอ่านค่าตั้ง");
+          ok((await tripRows()).every((r) => !Object.values(KX).concat(extra).some((b) => r.dedupeKey.includes(String(ncFn("keyId")!(b))))), "สินค้าปิดทั้งหมด ⇒ ไม่มีแถวของหน่วย uP");
+          eq(four.sql.filter(isSet).length, one.sql.filter(isSet).length, "คำสั่งค่าตั้ง/สินค้า 4 การจอง vs 1");
+          ok(four.sql.length <= one.sql.length + 1, `คำสั่งรวม 4 การจอง ${four.sql.length} vs 1 การจอง ${one.sql.length}`);
+        } finally {
+          await pool.query(`UPDATE "TripBooking" SET "travelDate" = $2 WHERE id = ANY($1::text[])`, [[KX.A, KX.B, KX.C], D1]);
+          if (extra.length) await pool.query(`UPDATE "TripBooking" SET status = 'CANCELLED' WHERE id = ANY($1::text[])`, [extra]);
+        }
+      });
+      await st("U-7", "[page] มติ T3: ใต้ตัวอย่างข้อความมีข้อความกำกับ 'ตัวอย่าง — ข้อความจริงใช้ชื่อร้าน' (th) + คู่ภาษาอังกฤษไม่มีอักษรไทย · จอใช้คีย์นั้น", () => {
+        const th = asRec(asRec(asRec(JSON.parse(read(MSG_TH) || "{}"))?.settings)?.msgPreview) ?? {}, en = asRec(asRec(asRec(JSON.parse(read(MSG_EN) || "{}"))?.settings)?.msgPreview) ?? {};
+        ok(typeof th.title === "string", "ตัวควบคุม: settings.msgPreview มีอยู่");
+        const k = Object.keys(th).find((x) => /ข้อความจริงใช้ชื่อร้าน/.test(String(th[x]))); ok(k, "ไม่มีข้อความกำกับภาษาไทย");
+        ok(typeof en[k!] === "string" && String(en[k!]).trim() && !/[฀-๿]/.test(String(en[k!])) && /shop/i.test(String(en[k!])), `อังกฤษ: ${fmt(en[k!])}`);
+        ok(read(PREVIEW).includes(`settings.msgPreview.${k}`), "TripsMsgPreview ไม่ได้ใช้คีย์ข้อความกำกับ");
+      });
+    } finally {
+      await clearProds().catch(() => undefined);
+      await pool.query(`DELETE FROM "SettingValue" WHERE "tenantId" = $1 AND key = 'trips.msg.enabled' AND scope = 'UNIT' AND "scopeId" = $2`, [tA, uP]).catch(() => undefined);
+    }
+  });
+
   // ═══════════════ ปิดท้าย ═══════════════
   await st("PC-8", "[service] ไม่มีคำขอใดออกนอกเครื่องตลอดการรัน (BLOCKED ว่าง) · ทุก push ไปที่ตัวจำลองด้วย token ของข้อสอบ", () => {
     eq(BLOCKED, [], "คำขอออกนอก"); ok(FAKE.filter((x) => x.path === "/v2/bot/message/push").every((x) => x.token.startsWith(TOKEN_PREFIX)), "token");
