@@ -391,9 +391,9 @@ async function deliver(a: {
     }
 
     const locale = (contact.lang ?? "").toLowerCase().startsWith("en") ? "en" : "th";
-    // TRIPS T1.8 ▸ ตัวแปรอังกฤษเฉพาะเมื่อข้อความที่เรนเดอร์จริงเป็นอังกฤษ (R6 · missingVarsOf ใช้ชุดเดียวกัน)
+    // TRIPS T1.8 ▸ ตัวแปรอังกฤษเฉพาะเมื่อข้อความที่เรนเดอร์จริงเป็นอังกฤษ (R6 · missingVarsOf ใช้ชุดเดียวกัน) · domain trips เท่านั้น (V6)
     const enVars = input.localized?.en?.vars, tv = a.tplValue;
-    if (locale === "en" && isRec(enVars) && isRec(tv) && typeof tv.en === "string" && tv.en.length > 0) for (const [k, v] of Object.entries(enVars)) if (typeof v === "string") a.vars[k] = v;
+    if (input.domain === "trips" && locale === "en" && isRec(enVars) && isRec(tv) && typeof tv.en === "string" && tv.en.length > 0) for (const [k, v] of Object.entries(enVars)) if (typeof v === "string") a.vars[k] = v;
     // ◂
     missingVars = missingVarsOf(a.tplValue, locale, a.vars);
     const text = renderTemplate(a.tplDef, a.tplValue, a.vars, locale).trim();

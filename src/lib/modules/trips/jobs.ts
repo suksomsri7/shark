@@ -527,6 +527,8 @@ export async function runPdpaPurge(
 //   ต่อร้าน: ค่าตั้งคิวรีเดียวทุกหน่วย (T69 + เวลาเงียบ) · หน่วยในเวลาเงียบ ⇒ ข้าม · เตือนวันก่อนเดินทาง (≥ 17:00 เวลาหน่วย) · ลองซ้ำจาก OutboxEvent (R10)
 //   หมุนลำดับร้านตามนาที · เคารพ signal/deadline (more = หยุดก่อนครบ) · ล้มรายร้าน/หน่วย ⇒ failed (รหัสสั้น) แล้วไปต่อ ◂
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+/** รอบของงาน trips.customerMessages (minute-jobs ลงทะเบียนทุก 15 นาที) — ตัวนับรอบ = floor(now / 15 นาที) ใช้หมุนลำดับร้าน (V2) */
+export const CUSTOMER_MESSAGES_EVERY_MIN = 15;
 export type CustomerMessagesResult = { units: number; reminder: number; retried: number; failed: CapacityJobFailure[]; more: boolean };
 export async function runCustomerMessages(now: Date, opts?: CapacityJobOpts): Promise<CustomerMessagesResult> {
   const out = { units: 0, reminder: 0, retried: 0 };
@@ -543,7 +545,9 @@ export async function runCustomerMessages(now: Date, opts?: CapacityJobOpts): Pr
   const byTenant = new Map<string, typeof units>();
   for (const u of units) byTenant.set(u.tenantId, [...(byTenant.get(u.tenantId) ?? []), u]);
   const tenants = [...byTenant.keys()];
-  const shift = tenants.length ? Math.floor(now.getTime() / 60_000) % tenants.length : 0;
+  // V2: หมุนด้วยตัวนับรอบของงาน (ไม่ใช่นาที — งานรันทุก 15 นาที ⇒ นาที % จำนวนร้าน อาจค้างที่เดิม) ⇒ ร้านท้ายแถวได้คิวเมื่องบหมด
+  const round = Math.floor(now.getTime() / (CUSTOMER_MESSAGES_EVERY_MIN * 60_000));
+  const shift = tenants.length ? round % tenants.length : 0;
   const ctl = { signal: opts?.signal, deadline: opts?.deadline };
   for (const tenantId of [...tenants.slice(shift), ...tenants.slice(0, shift)]) {
     if (tripsOutOfBudget(ctl)) {
@@ -563,6 +567,7 @@ export async function runCustomerMessages(now: Date, opts?: CapacityJobOpts): Pr
       const prodOn = new Map(prods.map((p, ix) => [p.id, { unitId: p.unitId, on: kindsIn(res[list.length + ix]) }]));
       const open = new Map<string, string[]>();
       const anyOn = new Map<string, string[]>(); // ชนิดที่เปิดที่ใดที่หนึ่งในหน่วย (หน่วย ∪ สินค้า)
+      const quotaUnits = new Set<string>(); // V4: หน่วยที่โควตา OA เต็มในรอบนี้ ⇒ ไม่ส่งต่อ
       for (const [ix, u] of list.entries()) {
         out.units++;
         const s = res[ix] ?? {};
@@ -583,6 +588,7 @@ export async function runCustomerMessages(now: Date, opts?: CapacityJobOpts): Pr
           const r = await tripsReminderScan({ tenantId, unitId: u.id }, isRecord(u.settings) ? u.settings.timezone : null, now, ctl, (productId) => kindsOf(u.id, productId).includes("reminder1Day"));
           out.reminder += r.sent;
           more = more || r.more;
+          if (r.quota) quotaUnits.add(u.id);
           if (r.failed) tally.add(tenantId, u.id, "SEND_FAILED", r.failed);
         } catch (e) {
           tally.add(tenantId, u.id, errorCodeOf(e));
@@ -590,7 +596,7 @@ export async function runCustomerMessages(now: Date, opts?: CapacityJobOpts): Pr
       }
       const retryOn = (k: readonly string[]) => k.includes("confirmation") || k.includes("paymentDue");
       if ([...anyOn.values()].some(retryOn) && !tripsOutOfBudget(ctl)) {
-        const r = await tripsRetryScan(tenantId, kindsOf, now, ctl);
+        const r = await tripsRetryScan(tenantId, kindsOf, now, ctl, quotaUnits);
         out.retried += r.sent;
         more = more || r.more;
         if (r.failed) tally.add(tenantId, "", "SEND_FAILED", r.failed);

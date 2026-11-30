@@ -87,3 +87,40 @@
 - ชุดถดถอย SVC/TRIPS อื่น · ภาพฉาก (ลิ้นชัก 1440/390 · ตัวอย่าง th/en + ข้อความกำกับ) · lint — ไม่อยู่ในรายการที่สั่งรัน
 - เส้นเอเจนซี่ A32 (ค่าสดชั้น AGENT) — ข้อสอบไม่มีฟิกซ์เจอร์เอเจนซี่
 - ขนาด bundle ฝั่งเบราว์เซอร์ของ TripsMsgPreview
+
+## รอบ 3 (30 พ.ย. · ผู้สร้าง r3 · มติรอบ 5 V1–V10 · ฐาน ed361b680)
+### ไฟล์ (+/− ของ r3 เทียบ ed361b680 · สะสมเทียบ merge-base effcf8120 · งบมติรอบ 5)
+| ไฟล์ | r3 | สะสม | งบ |
+|---|---|---|---|
+| `src/lib/modules/trips/notify.ts` | +118/−46 | +386 | 420 |
+| `src/lib/modules/trips/jobs.ts` | +8/−2 | +92/−1 | +210 |
+| `src/lib/modules/trips/notify-core.ts` | +11/−2 | +211 | 240 |
+| `src/lib/modules/trips/booking-screens.ts` | +3 | +9/−1 | +46 |
+| `src/lib/platform/notify-customer.ts` | +2/−2 (ในรั้ว `TRIPS T1.8 ▸` บรรทัดเดียว) | +18/−3 | +31/−4 |
+| `src/components/trips/BookingDrawer.tsx` | +2/−2 | +24 | +48 |
+ไม่มี migration/คีย์ใหม่ · ไม่แก้ข้อสอบ · ไม่บีบหลายคำสั่งในบรรทัดเดียว (ฟังก์ชันยาวแยกพารามิเตอร์ต่อบรรทัด)
+
+### การตัดสินใจต่อมติ
+- **V1** `tripsRetryScan` แบ่งหน้า event ละ 1,000 แบบ keyset (createdAt, id) จนหมดช่วง 48 ชม. · ต่อหน้า: จัดกลุ่มต่อหน่วย ⇒ `retryUnit` (log IN · สินค้าของการจองที่ถึงรอบ 1 คิวรี · เรียกประตู) · `seen` ข้ามหน้า กันกุญแจซ้ำ · งบหมด ⇒ `more`
+- **V2** หมุนร้านด้วย `floor(now / 15 นาที) % จำนวนร้าน` (`CUSTOMER_MESSAGES_EVERY_MIN = 15` = ความถี่ที่ลงทะเบียนใน minute-jobs)
+- **V3** `shouldCall`: แถว `SENDING` ที่ `at` เก่ากว่า 2 นาที (= STALE_CLAIM_MS ของประตู) ⇒ เรียกประตู (ประตูยึดคืนเอง) — ใช้ทั้งงานเตือนและลองซ้ำ
+- **V4** ประตูคืน `QUOTA` ⇒ `tripsReminderScan` คืน `quota: true` ทันที · jobs จดหน่วยใน `quotaUnits` ⇒ ลองซ้ำข้ามหน่วยนั้น · ใน `retryUnit` เจอ QUOTA ⇒ หยุดหน่วยทันทีและจดหน่วย
+- **V5** `tripBookingMessages` ครอบ try/catch ⇒ ล้ม = `[]` (ลิ้นชักเปิดได้) · event งวดหาจาก `TripPaymentDue` ของการจอง (1 คิวรี) ⇒ `OutboxEvent.idempotencyKey startsWith "trips.payment.due_soon:<dueId>:"` (รูปคีย์ของ money.ts emitDueReminders) แทนการกรอง JSON payload ทั้งร้าน · การจองไม่มีงวด ⇒ ไม่อ่าน outbox
+- **V6** รั้ว `TRIPS T1.8` ใน `deliver` เพิ่มเงื่อนไข `input.domain === "trips"` (บรรทัดเดียว · ไม่แตะบรรทัดอื่น)
+- **V7** `isAgencyBooking` ใน notify-core (นิพจน์เดียวกับ `cancel-departure.ts:126 isAgency` — ไฟล์นั้นอยู่นอกงบจึงไม่ส่งออกจากที่นั่น) ใช้ใน `msgEligibility` · `agencyWhoOf` อ่าน snapshot ก่อน · collectMode AGENT ที่ไม่มีบัญชีเอเจนซี่และไม่มี snapshot ⇒ AGENCY_RULE (ไม่ส่ง)
+- **V8** `checkTripsMsgTemplate` เพิ่ม `UNKNOWN_VAR` (ตัวแปรนอก 9 ตัวของ T70) ⇒ ใช้กับตัวอย่าง ตอนบันทึก และตอนส่ง (ตอนส่งไม่ผ่าน ⇒ ข้อความมาตรฐาน) · ข้อความไทยใน `tripsTplIssueTh` · VM เพิ่ม `erased` (piiPurgedAt ∨ bookerPartyId null ∨ ป้าย booker.erased = ตัวตัดสินเดียวกับ notify.ts) ⇒ ลิ้นชักใช้ `vm.erased` (ไม่ใส่ใน `customer` เพราะ qc-trips-t1.3 เทียบวัตถุ customer ตรงตัว)
+- **V9** `notify.ts` ไม่ import `notify-customer` ที่หัวไฟล์ · `await import()` ที่จุดเรียกใน `notifyTripBooking`
+- **V10 = หนี้ (ทำบางส่วน)** ทำ: consumer ได้ผล `FAILED` ที่ไม่มีกุญแจ/ล้มก่อน claim ⇒ `logOps WARN` (ไม่หายเงียบจากมุม ops) · **ไม่โยนต่อ** เพราะ (1) consumer ลงใต้ `compose(no-op, …)` ซึ่งตามสัญญาของ compose กลืนความล้มของของแถม (ห้ามแก้ outbox-consumers นอก 2 บรรทัดตามข้อสอบ S-3 :403) (2) ถ้าเปลี่ยนเป็น handler หลักที่โยน ⇒ outbox retry ทั้ง event ⇒ `runForEvent`/journey ของ `trips.booking.confirmed` วิ่งซ้ำ ซึ่งไม่รับประกัน idempotent = กระทบ consumer เดิม (3) สัญญา §4.10 "onTripsNotifyEvent ไม่ throw" · ทางที่ถูก: งานลองซ้ำเห็นกุญแจที่ไม่มีแถว (ต้องมีมติให้ "เริ่มครั้งแรก" จาก event ใน 48 ชม. ได้ ซึ่งขัด §4.5 เรื่องเปิดใช้ครั้งแรก)
+
+### ผลรัน r3
+- `qc-trips-t1.8` = **80/81** — แดง **S-1** อย่างเดียว: `notify.ts +386 (จำกัด +340)` ⇒ ข้อสอบยังใช้งบเดิม 340 (ยังไม่รวม +30 ของ T2 และ 420 ของมติรอบ 5) — เป็นผลจากมติ V ไม่ใช่โค้ดเกินงบใหม่ (`scratchpad/t1.8a/r3-t18.log`) · กลุ่ม U 7/7
+- `qc-trips-t1.6` = 91/91 · `qc-trips-t1.3` = 124/124 (`r3-t1.6.log` · `r3-t1.3.log`)
+- typecheck = 0 error (`r3-tsc.log`) · fitness = 54/54 findings 0 (`r3-fitness.log`)
+- หลังรันทั้งหมด แก้ 2 บรรทัดใน `agencyWhoOf` (สลับลำดับ: อ่าน snapshot ก่อนตรวจ agentAccountId · V7) — ไม่ได้รันข้อสอบ/tsc ซ้ำ (fitness ของ pre-commit รันตอน commit)
+
+### ยังไม่ได้ตรวจ (r3)
+- ข้อสอบยังไม่มีข้อของ V1–V8 (ผู้เขียนข้อสอบเพิ่มหลัง commit) ⇒ V1 (>1,000 event) · V3 (SENDING ค้าง) · V4 (QUOTA หยุดหน่วย) · V5 (ลิ้นชักเมื่อรายการล้ม · คีย์นำหน้า) · V6 · V7 (collectMode AGENT ไม่มีบัญชี) · V8 (UNKNOWN_VAR · vm.erased) ตรวจด้วยการอ่านโค้ดเท่านั้น
+- V5: `startsWith` บน idempotencyKey ใช้ดัชนี unique ได้หรือไม่ขึ้นกับ collation — ไม่ได้ EXPLAIN
+- V9: ตรวจแค่ว่า trips ไม่มี import แบบ static ของ notify-customer · ไม่ได้ไล่กราฟโหลดทั้งหมดของ facade (party/booking/manifest) ว่าไม่ดึง chat/`next/server` ทางอื่น
+- หนี้มติรอบ 5: m4 · m5 · m9 · **m6 (ก่อนขึ้น main ตรวจ SettingValue `trips.msg.enabled` บน prod)** — ไม่ได้ทำในใบนี้
+- ภาพฉาก · lint · ชุดถดถอยเต็ม — ไม่อยู่ในรายการที่สั่งรัน

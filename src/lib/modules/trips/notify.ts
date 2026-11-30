@@ -11,7 +11,6 @@ import { tenantDb } from "@/lib/core/db";
 import { logOps } from "@/lib/core/ops";
 import { resolveSettings } from "@/lib/core/settings";
 import { resolveCanonical } from "@/lib/modules/party";
-import { notifyCustomer } from "@/lib/platform/notify-customer";
 import { bookingPublicToken } from "./booking";
 import { addDaysYmd, normalizeTimezone, utcToLocal } from "./departures-core";
 import { pickupFactsOf } from "./manifest";
@@ -67,8 +66,8 @@ const tzOf = (f: Facts) => normalizeTimezone(isRec(f.unitSettings) ? f.unitSetti
 
 /** A32: ใครส่งข้อความหาลูกค้าของเอเจนซี่ — snapshot ก่อน · ไม่มี ⇒ ค่าสดชั้น AGENT */
 async function agencyWhoOf(ctx: Ctx, f: Facts): Promise<string | null> {
-  if (!f.agentAccountId) return null;
   if (f.agencyWho) return f.agencyWho;
+  if (!f.agentAccountId) return null; // V7: collectMode AGENT ไม่มีบัญชีเอเจนซี่ + ไม่มี snapshot ⇒ null ⇒ AGENCY_RULE (ไม่ส่ง)
   const key = "agency.crm.whoMessagesCustomer";
   const S = await resolveSettings({ tenantId: ctx.tenantId }, [key], { unitId: ctx.unitId, productId: f.productId, agentId: f.agentAccountId, ...(f.agentTierId ? { agentTierId: f.agentTierId } : {}) });
   return typeof S[key]?.value === "string" ? (S[key].value as string) : null;
@@ -159,6 +158,8 @@ export async function notifyTripBooking(ctx: Ctx, i: TripsNotifyInput, opts?: { 
     const token = bookingPublicToken(f.id);
     const link = token ? `${appOrigin()}/book/${f.shopSlug}/my/${token}` : "";
     const base = { shopName: f.shopName, code: f.code, productTitle: f.title, meetingPoint: f.meetingPoint, travelDate, tz, link, pickup, outstandingSatang: due?.outstandingSatang ?? null, dueAt: due?.dueAt ?? null };
+    // V9: โหลดประตูตอนเรียก — ตัด chat / next/server ออกจากกราฟโหลดของ facade trips (หน้าสาธารณะ)
+    const { notifyCustomer } = await import("@/lib/platform/notify-customer");
     const r = await notifyCustomer(
       { tenantId: ctx.tenantId },
       {
@@ -191,8 +192,11 @@ export async function onTripsNotifyEvent(evt: { id: string; tenantId: string; ty
     const unitId = isStr(evt?.unitId) ? evt.unitId : isStr(p.unitId) ? p.unitId : "";
     if (!isStr(evt?.tenantId) || !unitId || !isStr(p.bookingId)) return;
     const ctx = { tenantId: evt.tenantId, unitId };
-    if (evt.type === "trips.booking.confirmed") await notifyTripBooking(ctx, { bookingId: p.bookingId, kind: "confirmation" });
-    else if (evt.type === "trips.payment.due_soon" && isStr(p.dueId) && isStr(evt.id)) await notifyTripBooking(ctx, { bookingId: p.bookingId, kind: "paymentDue", dueId: p.dueId, eventId: evt.id });
+    let r: TripsNotifyOutcome | null = null;
+    if (evt.type === "trips.booking.confirmed") r = await notifyTripBooking(ctx, { bookingId: p.bookingId, kind: "confirmation" });
+    else if (evt.type === "trips.payment.due_soon" && isStr(p.dueId) && isStr(evt.id)) r = await notifyTripBooking(ctx, { bookingId: p.bookingId, kind: "paymentDue", dueId: p.dueId, eventId: evt.id });
+    // V10 (บางส่วน): ล้มก่อน claim (ไม่มีแถว log ⇒ งานลองซ้ำไม่เห็น) ⇒ บันทึก ops ให้ร้าน/ผู้ดูแลเห็น · ไม่โยนต่อ (เหตุใน wo-notes)
+    if (r?.status === "FAILED" && !r.dedupeKey) await logOps("WARN", "trips.notify", `ข้อความ ${r.kind} ล้มก่อนบันทึก — ไม่ได้ส่ง`, { tenantId: ctx.tenantId, detail: `unit=${unitId} event=${String(evt.id).slice(0, 40)}` });
   } catch (e) {
     console.error(`[trips.notify] event ${String(evt?.type).slice(0, 40)} ล้ม`, e instanceof Error ? e.name : "error");
   }
@@ -206,20 +210,32 @@ async function logRowsOf(ctx: Ctx, keys: string[]): Promise<Map<string, LogRow>>
   const rows = await tenantDb(ctx).serviceMessageLog.findMany({ where: { tenantId: ctx.tenantId, dedupeKey: { in: keys } }, select: { dedupeKey: true, status: true, at: true } });
   return new Map(rows.map((r) => [r.dedupeKey, r]));
 }
-/** ควรเรียกประตูไหม: ไม่มีแถว (เฉพาะงานเตือน) · SKIPPED_QUIET · FAILED ที่ห่าง ≥ 60 นาที */
-const shouldCall = (row: LogRow | undefined, now: Date, firstOk: boolean) =>
-  !row ? firstOk : row.status === "SKIPPED_QUIET" || (row.status === "FAILED" && row.at.getTime() <= now.getTime() - RETRY_GAP_MS);
+/** แถว SENDING ที่ค้างนานกว่านี้ = โพรเซสตายกลางทาง ⇒ เรียกประตูซ้ำ (ประตูยึดคืนเอง · = STALE_CLAIM_MS ของประตู · §4.5 · V3) */
+const STALE_SENDING_MS = 2 * 60_000;
+/** ควรเรียกประตูไหม: ไม่มีแถว (เฉพาะงานเตือน) · SKIPPED_QUIET · FAILED ที่ห่าง ≥ 60 นาที · SENDING ค้าง > 2 นาที */
+const shouldCall = (row: LogRow | undefined, now: Date, firstOk: boolean) => {
+  if (!row) return firstOk;
+  if (row.status === "SKIPPED_QUIET") return true;
+  if (row.status === "FAILED") return row.at.getTime() <= now.getTime() - RETRY_GAP_MS;
+  return row.status === "SENDING" && row.at.getTime() < now.getTime() - STALE_SENDING_MS;
+};
 const PAGE = 200;
 
 /**
  * reminder1Day ของหน่วย: เวลาหน่วยอยู่ในหน้าต่าง (≥ 17:00 วันก่อน) ⇒ การจองของวันพรุ่งนี้ (หน้าละ 200) · คืน [ส่งใหม่, ล้ม, ยังเหลือ]
  * `productOn(productId)` (มติ T2) = สวิตช์ที่มีผลของสินค้า (ผู้เรียกอ่านรวมต่อร้าน) — ปิด ⇒ ไม่เรียกประตู (ทั้งครั้งแรกและลองซ้ำ)
  */
-export async function tripsReminderScan(ctx: Ctx, tzRaw: unknown, now: Date, ctl: Ctl, productOn: (productId: string) => boolean = () => true): Promise<{ sent: number; failed: number; more: boolean }> {
+export async function tripsReminderScan(
+  ctx: Ctx,
+  tzRaw: unknown,
+  now: Date,
+  ctl: Ctl,
+  productOn: (productId: string) => boolean = () => true,
+): Promise<{ sent: number; failed: number; more: boolean; quota: boolean }> {
   const tz = normalizeTimezone(tzRaw);
   const ymd = addDaysYmd(utcToLocal(tz, now).ymd, 1);
   const w = reminderWindow(ymd, tz);
-  const out = { sent: 0, failed: 0, more: false };
+  const out = { sent: 0, failed: 0, more: false, quota: false };
   if (now.getTime() < w.from.getTime() || now.getTime() >= w.to.getTime()) return out;
   const db = tenantDb(ctx);
   let cursor: string | null = null;
@@ -237,6 +253,8 @@ export async function tripsReminderScan(ctx: Ctx, tzRaw: unknown, now: Date, ctl
       const x = await notifyTripBooking(ctx, { bookingId: r.id, kind: "reminder1Day", departureId: r.departureId, travelDate: ymd }, { now });
       if (x.status === "SENT" && !x.duplicate) out.sent++;
       else if (x.status === "FAILED") out.failed++;
+      // V4 (OQ95): โควตา OA ของหน่วยเต็ม ⇒ หยุดหน่วยนี้ในรอบงานนี้ทันที
+      if (x.status === "QUOTA") return { ...out, quota: true };
     }
     if (rows.length < PAGE) return out;
     cursor = rows[rows.length - 1].id;
@@ -244,44 +262,83 @@ export async function tripsReminderScan(ctx: Ctx, tzRaw: unknown, now: Date, ctl
 }
 
 const RETRY_TYPES = { "trips.booking.confirmed": "confirmation", "trips.payment.due_soon": "paymentDue" } as const;
+const EVT_PAGE = 1000;
+type RetryItem = { input: TripsNotifyInput; key: string };
 /**
  * ลองซ้ำ (R10): ที่มาของกุญแจ = OutboxEvent ของร้าน (confirmed · due_soon) ที่ createdAt ∈ [now − 48 ชม., now] ⇒ กุญแจตรงตัว ⇒ log IN ⇒
- * เรียกซ้ำเฉพาะ SKIPPED_QUIET / FAILED ห่าง ≥ 60 นาที · ไม่มีแถว ⇒ ไม่เริ่มครั้งแรก
- * `kindsOf(unitId)` = ชนิดที่เปิดที่ใดที่หนึ่งในหน่วย (ตัดก่อนอ่าน log) · `kindsOf(unitId, productId)` = ค่าที่มีผลของสินค้า (มติ T2 · ชั้นสินค้าชนะ) · ผู้เรียกตัดหน่วยในเวลาเงียบออกแล้ว · สินค้าของการจองอ่าน 1 คิวรีต่อหน่วย (ไม่อ่านต่อการจอง)
+ * เรียกซ้ำเฉพาะ SKIPPED_QUIET / FAILED ห่าง ≥ 60 นาที / SENDING ค้าง · ไม่มีแถว ⇒ ไม่เริ่มครั้งแรก
+ * แบ่งหน้า event ละ 1,000 จนหมดช่วง (V1 · ไม่ตัด event ใหม่สุด) · หน่วยที่ได้ QUOTA ⇒ ไม่ส่งต่อในรอบนี้ (V4 · คืนใน `quotaUnits`)
+ * `kindsOf(unitId)` = ชนิดที่เปิดที่ใดที่หนึ่งในหน่วย (ตัดก่อนอ่าน log) · `kindsOf(unitId, productId)` = ค่าที่มีผลของสินค้า (มติ T2 · ชั้นสินค้าชนะ) · ผู้เรียกตัดหน่วยในเวลาเงียบออกแล้ว · สินค้าของการจองอ่าน 1 คิวรีต่อหน่วยต่อหน้า (ไม่อ่านต่อการจอง)
  */
-export async function tripsRetryScan(tenantId: string, kindsOf: (unitId: string, productId?: string) => readonly string[], now: Date, ctl: Ctl): Promise<{ sent: number; failed: number; more: boolean }> {
+export async function tripsRetryScan(
+  tenantId: string,
+  kindsOf: (unitId: string, productId?: string) => readonly string[],
+  now: Date,
+  ctl: Ctl,
+  quotaUnits: Set<string> = new Set(),
+): Promise<{ sent: number; failed: number; more: boolean }> {
   const out = { sent: 0, failed: 0, more: false };
-  const evts = await tenantDb({ tenantId }).outboxEvent.findMany({
-    where: { tenantId, type: { in: Object.keys(RETRY_TYPES) }, createdAt: { gte: new Date(now.getTime() - 48 * 3_600_000), lte: now } },
-    select: { id: true, type: true, unitId: true, payload: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], take: 1000,
-  });
-  const byUnit = new Map<string, { input: TripsNotifyInput; key: string }[]>();
-  for (const e of evts) {
-    const p = isRec(e.payload) ? e.payload : {};
-    const unitId = isStr(e.unitId) ? e.unitId : isStr(p.unitId) ? p.unitId : "";
-    const kind = RETRY_TYPES[e.type as keyof typeof RETRY_TYPES];
-    if (!unitId || !isStr(p.bookingId) || !kindsOf(unitId).includes(kind)) continue;
-    const input: TripsNotifyInput = kind === "paymentDue" ? { bookingId: p.bookingId, kind, dueId: isStr(p.dueId) ? p.dueId : "", eventId: e.id } : { bookingId: p.bookingId, kind };
-    const key = tripsMsgKey(kind, input);
-    if (key) byUnit.set(unitId, [...(byUnit.get(unitId) ?? []), { input, key }]);
-  }
-  for (const [unitId, all] of byUnit) {
-    const ctx = { tenantId, unitId };
-    const log = await logRowsOf(ctx, [...new Set(all.map((x) => x.key))]);
-    const due = all.filter((x) => shouldCall(log.get(x.key), now, false));
-    if (!due.length) continue;
-    const prodOf = new Map(
-      (await tenantDb(ctx).tripBooking.findMany({ where: { tenantId, unitId, id: { in: [...new Set(due.map((x) => x.input.bookingId))] } }, select: { id: true, productId: true } })).map((b) => [b.id, b.productId]),
-    );
-    const seen = new Set<string>();
-    for (const x of due) {
-      if (seen.has(x.key) || !kindsOf(unitId, prodOf.get(x.input.bookingId) ?? "").includes(x.input.kind)) continue;
-      seen.add(x.key);
-      if (tripsOutOfBudget(ctl)) return { ...out, more: true };
-      const r = await notifyTripBooking(ctx, x.input, { now });
-      if (r.status === "SENT" && !r.duplicate) out.sent++;
-      else if (r.status === "FAILED") out.failed++;
+  const seen = new Set<string>();
+  let cursor: { createdAt: Date; id: string } | null = null;
+  for (;;) {
+    if (tripsOutOfBudget(ctl)) return { ...out, more: true };
+    const evts: { id: string; type: string; unitId: string | null; payload: unknown; createdAt: Date }[] = await tenantDb({ tenantId }).outboxEvent.findMany({
+      where: {
+        tenantId,
+        type: { in: Object.keys(RETRY_TYPES) },
+        createdAt: { gte: new Date(now.getTime() - 48 * 3_600_000), lte: now },
+        ...(cursor ? { OR: [{ createdAt: { gt: cursor.createdAt } }, { createdAt: cursor.createdAt, id: { gt: cursor.id } }] } : {}),
+      },
+      select: { id: true, type: true, unitId: true, payload: true, createdAt: true },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: EVT_PAGE,
+    });
+    const byUnit = new Map<string, RetryItem[]>();
+    for (const e of evts) {
+      const p = isRec(e.payload) ? e.payload : {};
+      const unitId = isStr(e.unitId) ? e.unitId : isStr(p.unitId) ? p.unitId : "";
+      const kind = RETRY_TYPES[e.type as keyof typeof RETRY_TYPES];
+      if (!unitId || quotaUnits.has(unitId) || !isStr(p.bookingId) || !kindsOf(unitId).includes(kind)) continue;
+      const input: TripsNotifyInput = kind === "paymentDue" ? { bookingId: p.bookingId, kind, dueId: isStr(p.dueId) ? p.dueId : "", eventId: e.id } : { bookingId: p.bookingId, kind };
+      const key = tripsMsgKey(kind, input);
+      if (key && !seen.has(key)) byUnit.set(unitId, [...(byUnit.get(unitId) ?? []), { input, key }]);
     }
+    for (const [unitId, list] of byUnit) {
+      const r = await retryUnit({ tenantId, unitId }, list, kindsOf, seen, now, ctl);
+      out.sent += r.sent;
+      out.failed += r.failed;
+      if (r.quota) quotaUnits.add(unitId);
+      if (r.more) return { ...out, more: true };
+    }
+    if (evts.length < EVT_PAGE) return out;
+    const last = evts[evts.length - 1];
+    cursor = { createdAt: last.createdAt, id: last.id };
+  }
+}
+/** ลองซ้ำของหน่วยเดียวในหน้าหนึ่ง: log IN ⇒ สินค้าของการจองที่ถึงรอบ (1 คิวรี) ⇒ เรียกประตู · QUOTA ⇒ หยุดหน่วยทันที */
+async function retryUnit(
+  ctx: Ctx,
+  list: RetryItem[],
+  kindsOf: (unitId: string, productId?: string) => readonly string[],
+  seen: Set<string>,
+  now: Date,
+  ctl: Ctl,
+): Promise<{ sent: number; failed: number; more: boolean; quota: boolean }> {
+  const out = { sent: 0, failed: 0, more: false, quota: false };
+  const log = await logRowsOf(ctx, [...new Set(list.map((x) => x.key))]);
+  const due = list.filter((x) => shouldCall(log.get(x.key), now, false));
+  if (!due.length) return out;
+  const bookingIds = [...new Set(due.map((x) => x.input.bookingId))];
+  const prodRows = await tenantDb(ctx).tripBooking.findMany({ where: { tenantId: ctx.tenantId, unitId: ctx.unitId, id: { in: bookingIds } }, select: { id: true, productId: true } });
+  const prodOf = new Map(prodRows.map((b) => [b.id, b.productId]));
+  for (const x of due) {
+    if (seen.has(x.key) || !kindsOf(ctx.unitId, prodOf.get(x.input.bookingId) ?? "").includes(x.input.kind)) continue;
+    seen.add(x.key);
+    if (tripsOutOfBudget(ctl)) return { ...out, more: true };
+    const r = await notifyTripBooking(ctx, x.input, { now });
+    if (r.status === "SENT" && !r.duplicate) out.sent++;
+    else if (r.status === "FAILED") out.failed++;
+    if (r.status === "QUOTA") return { ...out, quota: true };
   }
   return out;
 }
@@ -293,10 +350,25 @@ export type TripBookingMessage = { kind: string; at: string; status: string; fal
  * fallback = แม่แบบที่มีผล ณ ตอนนี้ไม่ผ่านด่าน (ส่งข้อความมาตรฐานแทน) · ไม่มีแถว = ไม่แสดง
  */
 export async function tripBookingMessages(ctx: Ctx, b: { id: string; productId: string; departureId: string; travelDate: string }): Promise<TripBookingMessage[]> {
-  const evts = await tenantDb({ tenantId: ctx.tenantId }).outboxEvent.findMany({
-    where: { tenantId: ctx.tenantId, type: "trips.payment.due_soon", payload: { path: ["bookingId"], equals: b.id } },
-    select: { id: true, payload: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], take: 50,
-  });
+  try {
+    return await bookingMessagesOf(ctx, b);
+  } catch (e) {
+    // V5: รายการข้อความล้ม ⇒ ลิ้นชักยังเปิดได้ (รายการว่าง · ไม่โยน)
+    console.error("[trips.notify] รายการข้อความของการจองล้ม", e instanceof Error ? e.name : "error");
+    return [];
+  }
+}
+async function bookingMessagesOf(ctx: Ctx, b: { id: string; productId: string; departureId: string; travelDate: string }): Promise<TripBookingMessage[]> {
+  // V5: event งวดของการจองนี้หาด้วย idempotencyKey นำหน้า `trips.payment.due_soon:<dueId>:` (money.ts emitDueReminders · ดัชนี unique (tenantId, idempotencyKey)) — ไม่สแกน JSON ทั้งร้าน
+  const dues = await tenantDb(ctx).tripPaymentDue.findMany({ where: { tenantId: ctx.tenantId, unitId: ctx.unitId, bookingId: b.id }, select: { id: true }, take: 50 });
+  const evts = dues.length
+    ? await tenantDb({ tenantId: ctx.tenantId }).outboxEvent.findMany({
+        where: { tenantId: ctx.tenantId, type: "trips.payment.due_soon", OR: dues.map((d) => ({ idempotencyKey: { startsWith: `trips.payment.due_soon:${d.id}:` } })) },
+        select: { id: true, payload: true },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        take: 50,
+      })
+    : [];
   const keys: [string, string | null][] = [
     ["confirmation", tripsMsgKey("confirmation", { bookingId: b.id })],
     ["reminder1Day", tripsMsgKey("reminder1Day", { bookingId: b.id, departureId: b.departureId, travelDate: b.travelDate })],

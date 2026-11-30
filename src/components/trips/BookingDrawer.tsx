@@ -264,7 +264,7 @@ export default function BookingDrawer({ unitSlug, vm, base, q, channels }: { uni
 
           {/* TRIPS T1.8a ▸ ข้อความถึงลูกค้า (ใบ T1.8 §4.9) — สถานะจากบันทึกของประตูส่ง · ป้ายข้อความมาตรฐาน · ไม่มีปุ่มส่งซ้ำ ◂ */}
           <Section data-testid="trips-bk-msgs" title={t("bk.msg.title")}>
-            {vm.customer.purged ? <p className="text-sm text-[color:var(--color-muted)]">{t("bk.msg.erased")}</p> : null}
+            {vm.erased ? <p className="text-sm text-[color:var(--color-muted)]">{t("bk.msg.erased")}</p> : null}
             {vm.messages.length ? (
               <ul className="flex min-w-0 flex-col gap-1.5">
                 {vm.messages.map((m, ix) => (
@@ -277,7 +277,7 @@ export default function BookingDrawer({ unitSlug, vm, base, q, channels }: { uni
                   </li>
                 ))}
               </ul>
-            ) : vm.customer.purged ? null : (
+            ) : vm.erased ? null : (
               <p className="text-sm text-[color:var(--color-muted)]">{t("bk.msg.none")}</p>
             )}
           </Section>

@@ -74,10 +74,13 @@ export type TripsMsgFacts = {
 };
 const DUE_OPEN = ["OPEN", "PARTLY_PAID"];
 
+/** การจองเอเจนซี่ (V7) — ตัวตัดสินเดียวกับ cancel-departure.ts `isAgency` (agentAccountId มีค่า หรือ collectMode AGENT) */
+export const isAgencyBooking = (b: { collectMode: string; agentAccountId: string | null }) => b.collectMode === "AGENT" || b.agentAccountId !== null;
+
 /** ผลก่อน claim — null = ส่งได้ · ตัวกั้นชั่วคราว (คำขอคืนเงินเปิด) = HELD (รอบหน้าตรวจใหม่ · R4) */
 export function msgEligibility(kind: TripsMsgKindA, f: TripsMsgFacts, now: Date): TripsPreGateStatus | null {
   if (!STATUS_OK[kind].includes(f.status) || f.depCancelled || f.erased || CHANNEL_NO[kind].includes(f.channel)) return "BAD_STATE";
-  if (f.agentAccountId && !AGENCY_OK[kind].includes(f.agencyWho ?? "")) return "AGENCY_RULE";
+  if (isAgencyBooking(f) && !AGENCY_OK[kind].includes(f.agencyWho ?? "")) return "AGENCY_RULE";
   if (kind === "paymentDue" && f.collectMode !== "SHOP") return "AGENCY_RULE";
   if (kind === "reminder1Day") {
     const w = f.window;
@@ -143,7 +146,10 @@ export function tripsMsgVars(f: TripsVarFacts, locale: "th" | "en"): Record<stri
 export const templateUses = (value: unknown, name: string): boolean => textsOf(value).some((t) => t.includes(`{${name}}`));
 
 // ─────────────────── ด่านแม่แบบ (§4.7 · R9) ───────────────────
-export type TripsTplIssue = { code: "FORBIDDEN_TERM" | "LINK_REQUIRED" | "TOO_LONG" | "THAI_IN_EN"; term?: string; locale?: "th" | "en" };
+export type TripsTplIssue = { code: "FORBIDDEN_TERM" | "LINK_REQUIRED" | "TOO_LONG" | "THAI_IN_EN" | "UNKNOWN_VAR"; term?: string; locale?: "th" | "en" };
+/** ตัวแปรที่ข้อความใช้ได้ (= คีย์ของ tripsMsgVars · T70 9 ตัว) — นอกนี้ = UNKNOWN_VAR (V8) */
+const KNOWN_VARS: readonly string[] = ["ร้าน", "สินค้า", "วันเดินทาง", "เวลารับ", "จุดนัด", "ยอดค้าง", "ครบกำหนด", "ลิงก์", "รหัสจอง"];
+const VAR_RE = /\{([^{}]+)\}/g;
 const FORBIDDEN = ["อัตโนมัติ", "automatic", "การันตี", "รับประกัน", "guarantee", "คืนเงินภายใน", "refund within"];
 /** "ทันที"/"immediately" ห้ามเฉพาะในวลีคืนเงิน/ยืนยัน (R9) */
 const NOW_PHRASE: readonly [RegExp, string][] = [
@@ -174,6 +180,8 @@ export function checkTripsMsgTemplate(kind: string, value: unknown): { ok: true 
     if (isTripsMsgKindA(kind) && !text.includes("{ลิงก์}")) issues.push({ code: "LINK_REQUIRED", locale });
     if (Array.from(text).length > MAX_CHARS) issues.push({ code: "TOO_LONG", locale });
     if (locale === "en" && THAI_RE.test(text.replace(/\{[^{}]*\}/g, ""))) issues.push({ code: "THAI_IN_EN", locale });
+    for (const name of new Set([...text.matchAll(VAR_RE)].map((m) => m[1].trim())))
+      if (!KNOWN_VARS.includes(name)) issues.push({ code: "UNKNOWN_VAR", term: name, locale });
   }
   return issues.length ? { ok: false, issues } : { ok: true };
 }
@@ -183,6 +191,7 @@ export function tripsTplIssueTh(i: TripsTplIssue): string {
   if (i.code === "FORBIDDEN_TERM") return `${where}มีคำที่ใช้ไม่ได้: «${i.term ?? ""}»`;
   if (i.code === "LINK_REQUIRED") return `${where}ต้องมี {ลิงก์}`;
   if (i.code === "TOO_LONG") return `${where}ยาวเกิน ${MAX_CHARS} ตัวอักษร`;
+  if (i.code === "UNKNOWN_VAR") return `${where}มีตัวแปรที่ไม่รู้จัก: {${i.term ?? ""}}`;
   return "ข้อความภาษาอังกฤษมีอักษรไทยนอกวงเล็บตัวแปร";
 }
 
