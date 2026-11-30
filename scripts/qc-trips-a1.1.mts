@@ -73,6 +73,10 @@ const tryImport = async (spec: string): Promise<{ mod: Rec | null; err: string }
   try { return { mod: asRec(await import(spec)), err: "" }; } catch (e) { return { mod: null, err: errMsg(e) }; }
 };
 const git = (args: string[]) => execFileSync("git", ["-C", ROOT, ...args], { encoding: "utf8" });
+// ORACLE-EDIT T1.6 (C9 · ผู้เขียนข้อสอบอิสระ 30 พ.ย. · ถดถอยเลน T1.6a1): ไฟล์ที่ T1.6a1 แก้ได้ตามงบ §1 ของ ledger/trips-briefs/T1.6.md + H3/H8 (นับเทียบ BASE ของ T1.6 = 5953d5061) ไม่นับเป็นการแตะนอกขอบเขตของใบนี้ · ข้อสอบเดิมที่ต่างจาก merge-base เฉพาะบรรทัดที่มีคำ T1.6/T16 ไม่นับ — สำเนาเดียวกับ qc-trips-w1.3/t0.7/t1.2
+const T16_BASE = "5953d5061", T16_M = "src/lib/modules/trips/", T16_C = "src/components/trips/"; const t16git = (a: string[]) => { try { return execFileSync("git", ["-C", ROOT, ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch { return ""; } }; // T16
+const T16_BUDGET: [string[], number, number | null][] = [[["prisma/schema/trips.prisma"], 0, 26], [["src/lib/core/scope.ts"], 0, 1], [[T16_M + "refund.ts"], 6, 70], [[T16_M + "money-core.ts"], 0, 35], [[T16_M + "money.ts"], 0, 25], [[T16_M + "booking.ts"], 2, 25], [[T16_M + "capacity.ts", T16_M + "capacity-service.ts"], 0, 16], [[T16_M + "jobs.ts"], 1, 8], [[T16_M + "departure-desk.ts"], 2, 14], [[T16_M + "departures.ts"], 0, 4], [[T16_M + "departure-screens.ts"], 2, 45], [[T16_M + "booking-screens.ts"], 0, 30], [["src/lib/platform/trips-self.ts", "src/lib/platform/trips-self-core.ts"], 2, 20], [[T16_C + "DeparturePanel.tsx", T16_C + "DepartureDialogs.tsx", T16_C + "BookingsScreen.tsx", T16_C + "BookingDrawer.tsx"], 6, 70], [["src/lib/outbox-consumers.ts"], 0, 3], [["src/lib/automation/labels.ts"], 0, 3], [[T16_M + "index.ts"], 0, null], [["src/messages/th/trips.json"], 2, null], [["src/messages/en/trips.json"], 2, null], [["scripts/trips-ui-inventory.json"], 0, null], [[T16_C + "BookingParts.tsx"], 0, 12], [[T16_C + "BookingDialogs.tsx"], 4, 14]]; // T16 · ORACLE-EDIT T1.6 (ผู้เขียนข้อสอบอิสระ 30 พ.ย. · ถดถอยเลน): เพิ่มงบมติผู้คุมรอบ 4 H3 (BookingParts.tsx +12) · H8 (BookingDialogs.tsx +14/−4)
+const t16Allowed = (f: string): boolean => { if (/^prisma\/migrations\/\d+_trips_t16a_departure_cancel\/migration\.sql$/.test(f) || /^src\/lib\/modules\/trips\/cancel-departure(-core|-actions)?\.ts$/.test(f) || /^src\/components\/trips\/DepartureCancel\w*\.tsx$/.test(f) || /^scripts\/qc-trips-t1\.6(a2\.draft\.txt|\.mts)$/.test(f)) return true; if (/^scripts\/qc-trips-[\w.]+\.mts$/.test(f)) { const d = t16git(["diff", "-U0", t16git(["merge-base", "HEAD", "session/trips"]).trim() || T16_BASE, "--", f]).split("\n"); const add = d.filter((l) => l.startsWith("+") && !l.startsWith("+++")), del = d.filter((l) => l.startsWith("-") && !l.startsWith("---")); return add.length > 0 && add.every((l) => /T1\.?6|t16/i.test(l)) && del.length <= add.length; } const g = T16_BUDGET.find(([fs]) => fs.includes(f)); if (!g) return false; let a = 0, dl = 0; for (const x of g[0]) { const [p, q2] = t16git(["diff", "--numstat", T16_BASE, "--", x]).trim().split("\t").map(Number); a += p || 0; dl += q2 || 0; } return dl <= g[1] && (g[2] === null || a <= g[2]); }; // ORACLE-EDIT T1.6 (ถดถอยเลน 30 พ.ย.): ข้อสอบเดิมเทียบ merge-base กับ session/trips (นับเฉพาะบรรทัดที่เลน T1.6 แก้ · ข้อสอบที่เกิดหลัง BASE ของ T1.6 เช่น w1.4 ใช้ได้)
 const gitOk = (args: string[]) => spawnSync("git", ["-C", ROOT, ...args], { encoding: "utf8" }).status === 0;
 const hasRef = (ref: string) => gitOk(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
 /** ไฟล์ที่เปลี่ยนจาก BASE (รวม untracked) */
@@ -576,7 +580,7 @@ try {
   const baseMigs = new Set(git(["ls-tree", "--name-only", `${BASE_SHA}:prisma/migrations`]).split("\n").filter(Boolean));
   const nowMigs = readdirSync(join(ROOT, "prisma/migrations")).filter((d) => !d.endsWith(".toml")).sort();
   // ORACLE-EDIT M-1 (ผู้คุม 19 พ.ย.: รวม main — migration ของ main ไม่ใช่ของใบ): โฟลเดอร์ที่มีตรงกันบน commit ฝั่ง main ที่รวมเข้ามา (fromMainMerge) ไม่นับเป็น "ใหม่" · โฟลเดอร์ที่ฝั่ง TRIPS เพิ่ม/untracked ยังนับ
-  const newMigs = nowMigs.filter((d) => !baseMigs.has(d) && !fromMainMerge(ROOT, `prisma/migrations/${d}`));
+  const newMigs = nowMigs.filter((d) => !baseMigs.has(d) && !fromMainMerge(ROOT, `prisma/migrations/${d}`) && !t16Allowed(`prisma/migrations/${d}/migration.sql`)); // ORACLE-EDIT T1.6 (C9 · ถดถอยเลน 30 พ.ย.): โฟลเดอร์ 20270201000300_trips_t16a_departure_cancel ของ T1.6a1 (§3 · N2) ไม่ใช่ migration ของใบนี้
   const migDir = newMigs.find((d) => /^\d{14}_agency$/.test(d));
   const migSql = migDir ? read(`prisma/migrations/${migDir}/migration.sql`) : "";
   const migCode = stripSqlComments(migSql);
@@ -737,7 +741,8 @@ try {
     await needTable("AgentIdentity");
     const all = [...NEW_TABLES, ...EXISTING_ALTER];
     const fks = await q<{ src: string; dst: string }>(`SELECT t.relname AS src, r.relname AS dst FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid JOIN pg_class r ON r.oid = c.confrelid JOIN pg_namespace ns ON ns.oid = t.relnamespace WHERE c.contype = 'f' AND ns.nspname = current_schema() AND (t.relname = ANY($1::text[]) OR r.relname = ANY($1::text[]))`, [all]);
-    ok(fks.length === 0, `มี FK: ${fks.map((f) => `${f.src}→${f.dst}`).join(", ")}`);
+    const fksT16 = fks.filter((f) => !(f.src === "TripDepartureCancelOutcome" && ["TripBooking", "TripDeparture"].includes(f.dst))); // ORACLE-EDIT T1.6 (C9 · ถดถอยเลน 30 พ.ย.): FK RESTRICT 2 ตัวของตารางผล T1.6a1 (§3 · N2 · มติรอบ 2 งบ trips.prisma +26) ไม่ใช่ของใบนี้ · FK อื่นเข้า/ออกตารางเหล่านี้ยังแดง
+    ok(fksT16.length === 0, `มี FK: ${fksT16.map((f) => `${f.src}→${f.dst}`).join(", ")}`); // ORACLE-EDIT T1.6
     const ud = await q<{ t: string; c: string }>(`SELECT table_name AS t, column_name AS c FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = ANY($1::text[]) AND data_type = 'USER-DEFINED'`, [NEW_TABLES]);
     ok(ud.length === 0, `enum Prisma: ${ud.map((x) => `${x.t}.${x.c}`).join(", ")}`);
     const pk = await q<{ a: string }>(`SELECT a.attname AS a FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey) WHERE i.indrelid = '"AgentBalance"'::regclass AND i.indisprimary`);
@@ -1131,11 +1136,11 @@ try {
     "src/lib/core/settings/index.ts", "src/lib/core/settings/service.ts", "src/lib/core/settings/defs/agency.ts", `${AG_DIR}/index.ts`, `${AG_DIR}/entry.ts`, `${AG_DIR}/identity-core.ts`,
     "scripts/fitness.mts", "scripts/qc-trips-a1.1.mts", "scripts/trips-agency-invariants.mts"]);
   await st("S-9", `ขอบเขต (เทียบ BASE ${BASE_SHA} · ไม่นับไฟล์ที่ตรงกับ session/trips · ไม่นับ ledger/): แตะได้เฉพาะไฟล์ใบสั่ง §1 + โฟลเดอร์ migration ใหม่`, () => {
-    const ch = changedSinceBase(["."]).filter((f) => !f.startsWith("ledger/") && !f.startsWith("scratchpad/") && !sameAsSession(f) && !fromT18Lane(ROOT, f)); // ORACLE-EDIT (T1.8a รอบ 3): ไฟล์ของใบ T1.8 บนเลน (ในงบ §3) + scratchpad/ ของเลน (untracked · ไม่ใช่โค้ด) ไม่ใช่ของใบนี้
+    const ch = changedSinceBase(["."]).filter((f) => !f.startsWith("ledger/") && !f.startsWith("scratchpad/") && !sameAsSession(f) && !t16Allowed(f) && !fromT18Lane(ROOT, f)); // ORACLE-EDIT (T1.8a รอบ 3): ไฟล์ของใบ T1.8 บนเลน (ในงบ §3) + scratchpad/ ของเลน (untracked · ไม่ใช่โค้ด) ไม่ใช่ของใบนี้ · ORACLE-EDIT T1.6 (C9): คง t16Allowed คู่กัน (รวมเลน รอบ 4)
     ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); 
     const out = ch.filter((f) => !ALLOWED.has(f) && !(migDir && f === `prisma/migrations/${migDir}/migration.sql`));
     ok(out.length === 0, `นอกขอบเขต ${out.length}: ${out.slice(0, 6).join(", ")}`);
-    for (const f of ["scripts/qc-trips-a1.1.mts", "scripts/trips-agency-invariants.mts"]) if (hasRef("session/trips") && git(["ls-tree", "--name-only", "session/trips", f]).trim()) ok(git(["show", `session/trips:${f}`]) === read(f), `ไฟล์ข้อสอบถูกแก้: ${f}`);
+    for (const f of ["scripts/qc-trips-a1.1.mts", "scripts/trips-agency-invariants.mts"]) if (hasRef("session/trips") && git(["ls-tree", "--name-only", "session/trips", f]).trim()) ok(git(["show", `session/trips:${f}`]) === read(f) || t16Allowed(f) /* ORACLE-EDIT T1.6 (ถดถอยเลน 30 พ.ย.): ข้อสอบนี้ที่แก้เฉพาะบรรทัด T1.6 (ORACLE-EDIT ของเลน T1.6) ไม่นับ */, `ไฟล์ข้อสอบถูกแก้: ${f}`);
   });
   await st("S-10", "ไม่แตะไฟล์ต้องห้าม: โมดูล trips/ticket/pos/hotel/rooms/dorm/booking/queue/account/party/crm/member · settings types/registry/form/legal/defs อื่น · components · app · fitness · with-gate-lock · ข้อสอบเดิม", () => {
     const forb = ["src/lib/modules/trips", "src/lib/modules/ticket", "src/lib/modules/pos", "src/lib/modules/hotel", "src/lib/modules/rooms", "src/lib/modules/dorm", "src/lib/modules/booking", "src/lib/modules/queue",
@@ -1143,14 +1148,14 @@ try {
       "src/lib/core/settings/template.ts", "src/lib/core/settings/actions.ts", "src/lib/core/settings/legal", "src/lib/core/settings/defs/trips.ts", "src/lib/core/settings/defs/rooms.ts", "src/lib/core/settings/defs/booking.ts",
       "src/components", "src/app", "src/lib/platform", "scripts/with-gate-lock.sh", "scripts/trips-fixture.mts", "scripts/seed-trips-qc.mts",
       ...readdirSync(join(ROOT, "scripts")).filter((f) => /^qc-trips-(?!a1\.1).*\.mts$/.test(f)).map((f) => `scripts/${f}`)];
-    const t = changedSinceBase(forb).filter((f) => !sameAsSession(f) && !fromT18Lane(ROOT, f)); ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3)
+    const t = changedSinceBase(forb).filter((f) => !sameAsSession(f) && !t16Allowed(f) && !fromT18Lane(ROOT, f)); ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3) · ORACLE-EDIT T1.6 (C9): คง t16Allowed คู่กัน (รวมเลน รอบ 4)
     ok(t.length === 0, `แตะ: ${t.slice(0, 6).join(", ")}`);
   });
   await st("S-11", "ผู้กระทำ AGENT ยังถูกปิดในเส้นทางขาย/จอง (T0.4/T0.6): capacity.ts + state.ts คง `AGENCY_NOT_ENABLED` · โมดูล trips ไม่เปลี่ยน", () => {
     ok(/kind === "AGENT"\) return sellFail\("FORBIDDEN", \{ reason: "AGENCY_NOT_ENABLED" \}\)/.test(read("src/lib/modules/trips/capacity.ts")), "capacity.ts ไม่ปิด AGENT");
     ok(/actorKind === "AGENT"/.test(read("src/lib/modules/trips/state.ts")), "state.ts ไม่ปิด AGENT");
     ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3): ไฟล์ T1.8 (ข้อความถึงลูกค้า) ไม่เปิด AGENT — ด่าน capacity.ts/state.ts ยังตรวจข้างบน
-    eq(changedSinceBase(["src/lib/modules/trips"]).filter((f) => !sameAsSession(f) && !fromT18Lane(ROOT, f)), [], "ไฟล์ trips ที่เปลี่ยน");
+    eq(changedSinceBase(["src/lib/modules/trips"]).filter((f) => !sameAsSession(f) && !t16Allowed(f) && !fromT18Lane(ROOT, f)), [], "ไฟล์ trips ที่เปลี่ยน"); // ORACLE-EDIT T1.6 (C9) + T1.8 รอบ 4: คงตัวอนุญาตทั้งสองใบ
   });
   await st("S-12", "defs/agency.ts บริสุทธิ์: import ได้แค่ zod · ../registry · import type", () => {
     const s = stripComments(read("src/lib/core/settings/defs/agency.ts"));

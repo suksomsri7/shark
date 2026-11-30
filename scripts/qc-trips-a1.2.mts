@@ -72,6 +72,10 @@ const tryImport = async (spec: string): Promise<{ mod: Rec | null; err: string }
   try { return { mod: asRec(await import(spec)), err: "" }; } catch (e) { return { mod: null, err: errMsg(e) }; }
 };
 const git = (args: string[]) => execFileSync("git", ["-C", ROOT, ...args], { encoding: "utf8" });
+// ORACLE-EDIT T1.6 (C9 · ผู้เขียนข้อสอบอิสระ 30 พ.ย. · ถดถอยเลน T1.6a1): ไฟล์ที่ T1.6a1 แก้ได้ตามงบ §1 ของ ledger/trips-briefs/T1.6.md + H3/H8 (นับเทียบ BASE ของ T1.6 = 5953d5061) ไม่นับเป็นการแตะนอกขอบเขตของใบนี้ · ข้อสอบเดิมที่ต่างจาก merge-base เฉพาะบรรทัดที่มีคำ T1.6/T16 ไม่นับ — สำเนาเดียวกับ qc-trips-w1.3/t0.7/t1.2
+const T16_BASE = "5953d5061", T16_M = "src/lib/modules/trips/", T16_C = "src/components/trips/"; const t16git = (a: string[]) => { try { return execFileSync("git", ["-C", ROOT, ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch { return ""; } }; // T16
+const T16_BUDGET: [string[], number, number | null][] = [[["prisma/schema/trips.prisma"], 0, 26], [["src/lib/core/scope.ts"], 0, 1], [[T16_M + "refund.ts"], 6, 70], [[T16_M + "money-core.ts"], 0, 35], [[T16_M + "money.ts"], 0, 25], [[T16_M + "booking.ts"], 2, 25], [[T16_M + "capacity.ts", T16_M + "capacity-service.ts"], 0, 16], [[T16_M + "jobs.ts"], 1, 8], [[T16_M + "departure-desk.ts"], 2, 14], [[T16_M + "departures.ts"], 0, 4], [[T16_M + "departure-screens.ts"], 2, 45], [[T16_M + "booking-screens.ts"], 0, 30], [["src/lib/platform/trips-self.ts", "src/lib/platform/trips-self-core.ts"], 2, 20], [[T16_C + "DeparturePanel.tsx", T16_C + "DepartureDialogs.tsx", T16_C + "BookingsScreen.tsx", T16_C + "BookingDrawer.tsx"], 6, 70], [["src/lib/outbox-consumers.ts"], 0, 3], [["src/lib/automation/labels.ts"], 0, 3], [[T16_M + "index.ts"], 0, null], [["src/messages/th/trips.json"], 2, null], [["src/messages/en/trips.json"], 2, null], [["scripts/trips-ui-inventory.json"], 0, null], [[T16_C + "BookingParts.tsx"], 0, 12], [[T16_C + "BookingDialogs.tsx"], 4, 14]]; // T16 · ORACLE-EDIT T1.6 (ผู้เขียนข้อสอบอิสระ 30 พ.ย. · ถดถอยเลน): เพิ่มงบมติผู้คุมรอบ 4 H3 (BookingParts.tsx +12) · H8 (BookingDialogs.tsx +14/−4)
+const t16Allowed = (f: string): boolean => { if (/^prisma\/migrations\/\d+_trips_t16a_departure_cancel\/migration\.sql$/.test(f) || /^src\/lib\/modules\/trips\/cancel-departure(-core|-actions)?\.ts$/.test(f) || /^src\/components\/trips\/DepartureCancel\w*\.tsx$/.test(f) || /^scripts\/qc-trips-t1\.6(a2\.draft\.txt|\.mts)$/.test(f)) return true; if (/^scripts\/qc-trips-[\w.]+\.mts$/.test(f)) { const d = t16git(["diff", "-U0", t16git(["merge-base", "HEAD", "session/trips"]).trim() || T16_BASE, "--", f]).split("\n"); const add = d.filter((l) => l.startsWith("+") && !l.startsWith("+++")), del = d.filter((l) => l.startsWith("-") && !l.startsWith("---")); return add.length > 0 && add.every((l) => /T1\.?6|t16/i.test(l)) && del.length <= add.length; } const g = T16_BUDGET.find(([fs]) => fs.includes(f)); if (!g) return false; let a = 0, dl = 0; for (const x of g[0]) { const [p, q2] = t16git(["diff", "--numstat", T16_BASE, "--", x]).trim().split("\t").map(Number); a += p || 0; dl += q2 || 0; } return dl <= g[1] && (g[2] === null || a <= g[2]); }; // ORACLE-EDIT T1.6 (ถดถอยเลน 30 พ.ย.): ข้อสอบเดิมเทียบ merge-base กับ session/trips (นับเฉพาะบรรทัดที่เลน T1.6 แก้ · ข้อสอบที่เกิดหลัง BASE ของ T1.6 เช่น w1.4 ใช้ได้)
 const gitOk = (args: string[]) => spawnSync("git", ["-C", ROOT, ...args], { encoding: "utf8" }).status === 0;
 const hasRef = (ref: string) => gitOk(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
 const changedSinceBase = (paths: string[]): string[] => {
@@ -482,7 +486,7 @@ try {
   const OWNED = new Set([...OWNED_NEW, `${AG_DIR}/entry.ts`, `${AG_DIR}/index.ts`, "src/lib/core/permissions.ts", "src/lib/outbox-consumers.ts", "src/lib/automation/labels.ts", "src/lib/platform/minute-jobs.ts"]);
   await st("S-6", `ขอบเขต (เทียบ ${BASE_SHA} · ไม่นับ ledger/ · ไฟล์ข้อสอบนี้ · ไฟล์ที่ตรง session/trips): แตะได้เฉพาะไฟล์ใบสั่ง §2`, () => {
     needBuilt();
-    const ch = changedSinceBase(["."]).filter((f) => !f.startsWith("ledger/") && !f.startsWith("scratchpad/") /* ORACLE-EDIT (T1.8a รอบ 3): scratchpad/ ของเลน (untracked · log/สำเนา · ไม่ใช่โค้ด) แบบ w1.4 S-1 */ && f !== ORACLE_FILE && !/^scripts\/(probe-trips-a1\.2-hunt-)/.test(f) && !sameAsSession(f) && !fromT18Lane(ROOT, f)); // ORACLE-EDIT (T1.8a รอบ 3)
+    const ch = changedSinceBase(["."]).filter((f) => !f.startsWith("ledger/") && !f.startsWith("scratchpad/") /* ORACLE-EDIT (T1.8a รอบ 3): scratchpad/ ของเลน (untracked · log/สำเนา · ไม่ใช่โค้ด) แบบ w1.4 S-1 */ && f !== ORACLE_FILE && !/^scripts\/(probe-trips-a1\.2-hunt-)/.test(f) && !sameAsSession(f) && !t16Allowed(f) && !fromT18Lane(ROOT, f)); // ORACLE-EDIT (T1.8a รอบ 3) · ORACLE-EDIT T1.6 (C9): คง t16Allowed คู่กัน (รวมเลน รอบ 4)
     ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); 
     const extra = ch.filter((f) => !OWNED.has(f));
     eq(extra, [], "ไฟล์นอกขอบเขต");
@@ -491,7 +495,7 @@ try {
     needBuilt();
     const forb = ["trips", "ticket", "pos", "hotel", "rooms", "dorm", "booking", "queue", "account", "party", "crm", "member"].map((m) => `src/lib/modules/${m}`)
       .concat(["src/lib/core/settings", "src/lib/core/db.ts", "src/lib/core/scope.ts", "src/lib/core/signed-link.ts", "src/lib/core/rate-limit-db.ts", "src/lib/core/email.ts", "src/lib/core/audit.ts", "src/lib/core/outbox.ts", "src/lib/core/session.ts", "src/lib/core/origin.ts", "prisma", "src/app", "src/components", "scripts"]);
-    const t = changedSinceBase(forb).filter((f) => f !== ORACLE_FILE && !/^scripts\/(probe-trips-a1\.2-hunt-)/.test(f) && !sameAsSession(f) && !fromT18Lane(ROOT, f)); // ORACLE-EDIT (T1.8a รอบ 3)
+    const t = changedSinceBase(forb).filter((f) => f !== ORACLE_FILE && !/^scripts\/(probe-trips-a1\.2-hunt-)/.test(f) && !sameAsSession(f) && !t16Allowed(f) && !fromT18Lane(ROOT, f)); // ORACLE-EDIT (T1.8a รอบ 3) · ORACLE-EDIT T1.6 (C9): คง t16Allowed คู่กัน (รวมเลน รอบ 4)
     ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); 
     eq(t, [], "ไฟล์ต้องห้ามที่เปลี่ยน");
   });
@@ -499,7 +503,7 @@ try {
     needBuilt();
     ok(/actorKind === "AGENT"[^\n]*AGENCY_NOT_ENABLED/.test(read("src/lib/modules/trips/state.ts")), "state.ts ไม่มีด่าน AGENT");
     ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3): ไฟล์ T1.8 (ข้อความถึงลูกค้า) ไม่เปิด AGENT — ด่าน state.ts ยังตรวจข้างบน
-    eq(changedSinceBase(["src/lib/modules/trips"]).filter((f) => !sameAsSession(f) && !fromT18Lane(ROOT, f)), [], "ไฟล์ trips");
+    eq(changedSinceBase(["src/lib/modules/trips"]).filter((f) => !sameAsSession(f) && !t16Allowed(f) && !fromT18Lane(ROOT, f)), [], "ไฟล์ trips"); // ORACLE-EDIT T1.6 (C9) + T1.8 รอบ 4: คงตัวอนุญาตทั้งสองใบ
   });
   await st("S-9", "party/crm เรียกผ่าน facade แบบ lazy (`await import(\"@/lib/modules/party\"|crm)`) · ไม่มี import ค่าแบบบนสุด · ไม่มี path ลึก", () => {
     needBuilt();

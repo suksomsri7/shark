@@ -75,6 +75,10 @@ const tryImport = async (spec: string): Promise<{ mod: Rec | null; err: string }
   try { return { mod: asRec(await import(spec)), err: "" }; } catch (e) { return { mod: null, err: errMsg(e) }; }
 };
 const git = (args: string[]) => { try { return execFileSync("git", ["-C", ROOT, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch { return ""; } };
+// ORACLE-EDIT T1.6 (C9 · ผู้เขียนข้อสอบอิสระ 30 พ.ย. · ถดถอยเลน T1.6a1): ไฟล์ที่ T1.6a1 แก้ได้ตามงบ §1 ของ ledger/trips-briefs/T1.6.md + H3/H8 (นับเทียบ BASE ของ T1.6 = 5953d5061) ไม่นับเป็นการแตะนอกขอบเขตของใบนี้ · ข้อสอบเดิมที่ต่างจาก merge-base เฉพาะบรรทัดที่มีคำ T1.6/T16 ไม่นับ — สำเนาเดียวกับ qc-trips-w1.3/t0.7/t1.2
+const T16_BASE = "5953d5061", T16_M = "src/lib/modules/trips/", T16_C = "src/components/trips/"; const t16git = (a: string[]) => { try { return execFileSync("git", ["-C", ROOT, ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch { return ""; } }; // T16
+const T16_BUDGET: [string[], number, number | null][] = [[["prisma/schema/trips.prisma"], 0, 26], [["src/lib/core/scope.ts"], 0, 1], [[T16_M + "refund.ts"], 6, 70], [[T16_M + "money-core.ts"], 0, 35], [[T16_M + "money.ts"], 0, 25], [[T16_M + "booking.ts"], 2, 25], [[T16_M + "capacity.ts", T16_M + "capacity-service.ts"], 0, 16], [[T16_M + "jobs.ts"], 1, 8], [[T16_M + "departure-desk.ts"], 2, 14], [[T16_M + "departures.ts"], 0, 4], [[T16_M + "departure-screens.ts"], 2, 45], [[T16_M + "booking-screens.ts"], 0, 30], [["src/lib/platform/trips-self.ts", "src/lib/platform/trips-self-core.ts"], 2, 20], [[T16_C + "DeparturePanel.tsx", T16_C + "DepartureDialogs.tsx", T16_C + "BookingsScreen.tsx", T16_C + "BookingDrawer.tsx"], 6, 70], [["src/lib/outbox-consumers.ts"], 0, 3], [["src/lib/automation/labels.ts"], 0, 3], [[T16_M + "index.ts"], 0, null], [["src/messages/th/trips.json"], 2, null], [["src/messages/en/trips.json"], 2, null], [["scripts/trips-ui-inventory.json"], 0, null], [[T16_C + "BookingParts.tsx"], 0, 12], [[T16_C + "BookingDialogs.tsx"], 4, 14]]; // T16 · ORACLE-EDIT T1.6 (ผู้เขียนข้อสอบอิสระ 30 พ.ย. · ถดถอยเลน): เพิ่มงบมติผู้คุมรอบ 4 H3 (BookingParts.tsx +12) · H8 (BookingDialogs.tsx +14/−4)
+const t16Allowed = (f: string): boolean => { if (/^prisma\/migrations\/\d+_trips_t16a_departure_cancel\/migration\.sql$/.test(f) || /^src\/lib\/modules\/trips\/cancel-departure(-core|-actions)?\.ts$/.test(f) || /^src\/components\/trips\/DepartureCancel\w*\.tsx$/.test(f) || /^scripts\/qc-trips-t1\.6(a2\.draft\.txt|\.mts)$/.test(f)) return true; if (/^scripts\/qc-trips-[\w.]+\.mts$/.test(f)) { const d = t16git(["diff", "-U0", t16git(["merge-base", "HEAD", "session/trips"]).trim() || T16_BASE, "--", f]).split("\n"); const add = d.filter((l) => l.startsWith("+") && !l.startsWith("+++")), del = d.filter((l) => l.startsWith("-") && !l.startsWith("---")); return add.length > 0 && add.every((l) => /T1\.?6|t16/i.test(l)) && del.length <= add.length; } const g = T16_BUDGET.find(([fs]) => fs.includes(f)); if (!g) return false; let a = 0, dl = 0; for (const x of g[0]) { const [p, q2] = t16git(["diff", "--numstat", T16_BASE, "--", x]).trim().split("\t").map(Number); a += p || 0; dl += q2 || 0; } return dl <= g[1] && (g[2] === null || a <= g[2]); }; // ORACLE-EDIT T1.6 (ถดถอยเลน 30 พ.ย.): ข้อสอบเดิมเทียบ merge-base กับ session/trips (นับเฉพาะบรรทัดที่เลน T1.6 แก้ · ข้อสอบที่เกิดหลัง BASE ของ T1.6 เช่น w1.4 ใช้ได้)
 const STAMP = `${Date.now().toString(36)}${randomBytes(2).toString("hex")}`;
 const rid = (p: string) => `w12bqc_${p}_${Date.now().toString(36)}${randomBytes(3).toString("hex")}`;
 const hex = (n = 6) => randomBytes(n).toString("hex");
@@ -1214,15 +1218,15 @@ try {
   await st("S-1", `ขอบเขต (เทียบ BASE ${BASE_SHA} · ไม่นับไฟล์ที่ตรงกับ session/trips · ไม่นับ scratchpad/ ledger/): แตะได้เฉพาะ ${LIMITED.map(([f]) => f.split("/").pop()).join(" · ")} ตามงบ · ไม่แตะ prisma/platform/party/core/app/components/messages/ข้อสอบเดิม/seed/fixture`, () => {
     const changed = [...new Set([...git(["diff", "--name-only", BASE_SHA, "--", ...FORBIDDEN_PATHS]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", ...FORBIDDEN_PATHS]).split("\n")].filter(Boolean))]
       .filter((f) => !f.startsWith("scratchpad/") && !f.startsWith("ledger/"));
-    const bad = changed.filter((f) => !same(f) && !fromMainMerge(ROOT, f) && !changedOnlyByMainMerge(ROOT, BASE_SHA, f) && !fromT18Lane(ROOT, f)); ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3)
+    const bad = changed.filter((f) => !same(f) && !fromMainMerge(ROOT, f) && !changedOnlyByMainMerge(ROOT, BASE_SHA, f) && !t16Allowed(f) && !fromT18Lane(ROOT, f)); ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3)
     ok(bad.length === 0, `แตะไฟล์นอกขอบเขต: ${bad.slice(0, 6).join(", ")}`);
     for (const [f, maxDel, maxAdd] of LIMITED) {
-      if (same(f)) continue;
+      if (same(f) || t16Allowed(f)) continue; // ORACLE-EDIT T1.6 (C9 · ถดถอยเลน): ส่วนที่ต่างจาก merge-base เป็นของ T1.6a1 และอยู่ในงบ §1 ของ T1.6 (รวมเลน T1.8 รอบ 4)
       const ns = git(["diff", "--numstat", limBase, ...(fromT18Lane(ROOT, f) ? ["session/trips"] : []), "--", f]).trim().split(/\s+/); // ORACLE-EDIT (T1.8a รอบ 3): ไฟล์ที่ T1.8 แตะต่อ ⇒ นับเฉพาะส่วนของใบนี้ (merge-base → session/trips) · ส่วนของ T1.8 มีงบ §3 ของตัวเอง (fromT18Lane)
       const add = Number(ns[0] || 0), del = Number(ns[1] || 0);
       ok(del <= maxDel && add <= maxAdd, `${f}: +${add} −${del} (จำกัด −${maxDel} +${maxAdd})`);
     }
-    const tot = LIMITED.map(([f]) => f).flatMap((f) => git(["diff", "--numstat", limBase, ...(fromT18Lane(ROOT, f) ? ["session/trips"] : []), "--", f]).trim().split("\n").filter(Boolean)).map((l) => l.split(/\s+/).map(Number)); // ORACLE-EDIT (T1.8a รอบ 3): เดียวกัน
+    const tot = LIMITED.map(([f]) => f).filter((f) => !t16Allowed(f)) /* ORACLE-EDIT T1.6 (C9): ไฟล์ในงบ T1.6a1 ไม่นับรวมงบ W1.2b */.flatMap((f) => git(["diff", "--numstat", limBase, ...(fromT18Lane(ROOT, f) ? ["session/trips"] : []), "--", f]).trim().split("\n").filter(Boolean)).map((l) => l.split(/\s+/).map(Number)); // ORACLE-EDIT (T1.8a รอบ 3): เดียวกัน
     const ta = tot.reduce((x, r) => x + (r[0] || 0), 0), td = tot.reduce((x, r) => x + (r[1] || 0), 0);
     ok(ta <= TOTAL_BUDGET.add && td <= TOTAL_BUDGET.del, `รวมทั้งใบ +${ta} −${td} (จำกัด +${TOTAL_BUDGET.add} −${TOTAL_BUDGET.del} · E6)`);
   });
@@ -1236,7 +1240,8 @@ try {
   });
   await st("S-3", "เส้นยืนยันของแพลตฟอร์มไม่เปลี่ยน (รูป/เวลาผลผิดเดิม): trips-self.ts · trips-self-core.ts ตรงกับ session/trips", () => {
     ok(tip, "ไม่มี session/trips ให้เทียบ");
-    for (const f of [SSVC, SCORE]) ok(same(f), `${f} ต่างจาก session/trips`);
+    const t16Fenced = (f: string) => { if (!t16Allowed(f)) return false; const d = git(["diff", "-U0", tip, "--", f]).split("\n"); const add = d.filter((l) => l.startsWith("+") && !l.startsWith("+++")), del = d.filter((l) => l.startsWith("-") && !l.startsWith("---")); return add.length > 0 && add.every((l) => /\/\/ TRIPS T1\.6a1\b.*▸.*◂/.test(l)) && del.length <= add.length; }; // ORACLE-EDIT T1.6 (C9 · ถดถอยเลน 30 พ.ย.): รั้ว §6 ของ T1.6a1 ใน trips-self.ts (งบ −2/+20 · ทุกบรรทัดที่เพิ่ม/แก้ติดป้าย // TRIPS T1.6a1 ▸ … ◂) ไม่นับ · บรรทัดที่ไม่ติดป้ายยังแดง
+    for (const f of [SSVC, SCORE]) ok(same(f) || t16Fenced(f), `${f} ต่างจาก session/trips`); // ORACLE-EDIT T1.6
   });
   await st("S-4", "findBookSelfFacts ยังเป็นคำสั่งอ่านเดิม 2 คำสั่ง ($queryRaw) · ยัง LEFT JOIN Party (ทางสำรอง) · คืน bookerPhoneNorm ชื่อเดิม (ไม่มีคิวรีเพิ่มต่อการยืนยัน)", () => {
     const s = stripComments(read(PUBMOD));
@@ -1250,7 +1255,8 @@ try {
   const T18_SRC_EXCL = () => ["src/lib/platform/notify-customer.ts", "src/lib/core/settings/defs/trips.ts", "src/lib/modules/trips/notify-core.ts", "src/lib/modules/trips/notify.ts", "src/lib/modules/trips/jobs.ts", "src/lib/modules/trips/manifest.ts", "src/lib/modules/trips/trips-settings.ts", "src/lib/modules/trips/booking-screens.ts", "src/lib/modules/trips/index.ts", "src/lib/outbox-consumers.ts", "src/lib/platform/minute-jobs.ts", "src/components/trips/BookingDrawer.tsx", "src/components/trips/TripsMsgPreview.tsx", "src/components/trips/TripsSettings.tsx"].filter((f) => fromT18Lane(ROOT, f)).map((f) => `:(exclude)${f}`); // ORACLE-EDIT (T1.8a รอบ 3)
   await st("S-5", "บรรทัดที่เพิ่มใน src/ ไม่มี console.* / logOps / ข้อความ audit-outbox ใหม่", () => {
     ok(t18ControlOk(ROOT), "ตัวควบคุม T1.8"); // ORACLE-EDIT (T1.8a รอบ 3): บรรทัด log ของไฟล์ T1.8 (notify.ts ฯลฯ · ในงบ §3 ของ T1.8) ไม่ใช่ของใบนี้ ⇒ ตัดด้วย :(exclude) เฉพาะไฟล์ที่ผ่าน fromT18Lane
-    const d = git(["diff", "-U0", limBase, "--", "src", ...T18_SRC_EXCL()]).split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++"));
+    const t16Only = git(["diff", "--name-only", limBase, "--", "src"]).split("\n").filter((f) => f && t16Allowed(f) && !LIMITED.some(([x]) => x === f)); // ORACLE-EDIT T1.6 (C9 · ถดถอยเลน 30 พ.ย.): ไฟล์ที่ T1.6a1 แก้ตามงบ (audit/อีเวนต์ของใบนั้นเอง §8) ไม่นับ · ไฟล์ที่ W1.2b แก้ด้วย (LIMITED) ยังตรวจทั้งไฟล์
+    const d = git(["diff", "-U0", limBase, "--", "src", ...T18_SRC_EXCL(), ...t16Only.map((f) => `:(exclude)${f}`)]).split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++"));
     const bad = d.filter((l) => /console\.|logOps\(|auditBooking\(|auditTx\(|emitOutbox|emitTx\(|emitBooking\(/.test(l));
     ok(bad.length === 0, `มีบรรทัดเพิ่มที่ log/audit/outbox: ${bad.slice(0, 2).join(" | ").slice(0, 200)}`);
   });
@@ -1260,7 +1266,7 @@ try {
   });
   await st("S-7", "ไม่มี migration · ไม่มีคีย์ค่าตั้งใหม่ (prisma/ และ core/settings/defs ตรงกับ BASE ยกเว้นที่มาจากการรวม main)", () => {
     const pr = [...new Set([...git(["diff", "--name-only", BASE_SHA, "--", "prisma", "src/lib/core/settings/defs"]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", "prisma", "src/lib/core/settings/defs"]).split("\n")].filter(Boolean))]
-      .filter((f) => !fromMainMerge(ROOT, f) && !changedOnlyByMainMerge(ROOT, BASE_SHA, f) && !fromT18Lane(ROOT, f)); // ORACLE-EDIT (T1.8a รอบ 3): defs/trips.ts ของ T1.8 = ค่าเริ่ม/writeVia ไม่มีคีย์ใหม่
+      .filter((f) => !fromMainMerge(ROOT, f) && !changedOnlyByMainMerge(ROOT, BASE_SHA, f) && !t16Allowed(f) && !fromT18Lane(ROOT, f)); // ORACLE-EDIT (T1.8a รอบ 3): defs/trips.ts ของ T1.8 = ค่าเริ่ม/writeVia ไม่มีคีย์ใหม่ · ORACLE-EDIT T1.6 (C9): คง t16Allowed คู่กัน (รวมเลน รอบ 4)
     ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); 
     ok(pr.length === 0, `แตะ: ${pr.slice(0, 4).join(", ")}`);
   });
