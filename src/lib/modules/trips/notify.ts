@@ -211,8 +211,11 @@ const shouldCall = (row: LogRow | undefined, now: Date, firstOk: boolean) =>
   !row ? firstOk : row.status === "SKIPPED_QUIET" || (row.status === "FAILED" && row.at.getTime() <= now.getTime() - RETRY_GAP_MS);
 const PAGE = 200;
 
-/** reminder1Day ของหน่วย: เวลาหน่วยอยู่ในหน้าต่าง (≥ 17:00 วันก่อน) ⇒ การจองของวันพรุ่งนี้ (หน้าละ 200) · คืน [ส่งใหม่, ล้ม, ยังเหลือ] */
-export async function tripsReminderScan(ctx: Ctx, tzRaw: unknown, now: Date, ctl: Ctl): Promise<{ sent: number; failed: number; more: boolean }> {
+/**
+ * reminder1Day ของหน่วย: เวลาหน่วยอยู่ในหน้าต่าง (≥ 17:00 วันก่อน) ⇒ การจองของวันพรุ่งนี้ (หน้าละ 200) · คืน [ส่งใหม่, ล้ม, ยังเหลือ]
+ * `productOn(productId)` (มติ T2) = สวิตช์ที่มีผลของสินค้า (ผู้เรียกอ่านรวมต่อร้าน) — ปิด ⇒ ไม่เรียกประตู (ทั้งครั้งแรกและลองซ้ำ)
+ */
+export async function tripsReminderScan(ctx: Ctx, tzRaw: unknown, now: Date, ctl: Ctl, productOn: (productId: string) => boolean = () => true): Promise<{ sent: number; failed: number; more: boolean }> {
   const tz = normalizeTimezone(tzRaw);
   const ymd = addDaysYmd(utcToLocal(tz, now).ymd, 1);
   const w = reminderWindow(ymd, tz);
@@ -222,11 +225,11 @@ export async function tripsReminderScan(ctx: Ctx, tzRaw: unknown, now: Date, ctl
   let cursor: string | null = null;
   for (;;) {
     if (tripsOutOfBudget(ctl)) return { ...out, more: true };
-    const rows: { id: string; departureId: string }[] = await db.tripBooking.findMany({
+    const rows: { id: string; departureId: string; productId: string }[] = await db.tripBooking.findMany({
       where: { tenantId: ctx.tenantId, unitId: ctx.unitId, status: { in: ["CONFIRMED", "PART_PAID", "PAID"] }, travelDate: new Date(`${ymd}T00:00:00.000Z`), createdAt: { lt: w.from }, channel: { not: "OTA" }, ...(cursor ? { id: { gt: cursor } } : {}) },
-      select: { id: true, departureId: true }, orderBy: { id: "asc" }, take: PAGE,
+      select: { id: true, departureId: true, productId: true }, orderBy: { id: "asc" }, take: PAGE,
     });
-    const keyed = rows.map((r) => ({ ...r, key: tripsMsgKey("reminder1Day", { bookingId: r.id, departureId: r.departureId, travelDate: ymd }) ?? "" })).filter((r) => r.key);
+    const keyed = rows.filter((r) => productOn(r.productId)).map((r) => ({ ...r, key: tripsMsgKey("reminder1Day", { bookingId: r.id, departureId: r.departureId, travelDate: ymd }) ?? "" })).filter((r) => r.key);
     const log = await logRowsOf(ctx, keyed.map((r) => r.key));
     for (const r of keyed) {
       if (!shouldCall(log.get(r.key), now, true)) continue;
@@ -243,9 +246,10 @@ export async function tripsReminderScan(ctx: Ctx, tzRaw: unknown, now: Date, ctl
 const RETRY_TYPES = { "trips.booking.confirmed": "confirmation", "trips.payment.due_soon": "paymentDue" } as const;
 /**
  * ลองซ้ำ (R10): ที่มาของกุญแจ = OutboxEvent ของร้าน (confirmed · due_soon) ที่ createdAt ∈ [now − 48 ชม., now] ⇒ กุญแจตรงตัว ⇒ log IN ⇒
- * เรียกซ้ำเฉพาะ SKIPPED_QUIET / FAILED ห่าง ≥ 60 นาที · ไม่มีแถว ⇒ ไม่เริ่มครั้งแรก · `kindsOf(unitId)` = ชนิดที่หน่วยเปิด (ผู้เรียกตัดหน่วยในเวลาเงียบออกแล้ว)
+ * เรียกซ้ำเฉพาะ SKIPPED_QUIET / FAILED ห่าง ≥ 60 นาที · ไม่มีแถว ⇒ ไม่เริ่มครั้งแรก
+ * `kindsOf(unitId)` = ชนิดที่เปิดที่ใดที่หนึ่งในหน่วย (ตัดก่อนอ่าน log) · `kindsOf(unitId, productId)` = ค่าที่มีผลของสินค้า (มติ T2 · ชั้นสินค้าชนะ) · ผู้เรียกตัดหน่วยในเวลาเงียบออกแล้ว · สินค้าของการจองอ่าน 1 คิวรีต่อหน่วย (ไม่อ่านต่อการจอง)
  */
-export async function tripsRetryScan(tenantId: string, kindsOf: (unitId: string) => readonly string[], now: Date, ctl: Ctl): Promise<{ sent: number; failed: number; more: boolean }> {
+export async function tripsRetryScan(tenantId: string, kindsOf: (unitId: string, productId?: string) => readonly string[], now: Date, ctl: Ctl): Promise<{ sent: number; failed: number; more: boolean }> {
   const out = { sent: 0, failed: 0, more: false };
   const evts = await tenantDb({ tenantId }).outboxEvent.findMany({
     where: { tenantId, type: { in: Object.keys(RETRY_TYPES) }, createdAt: { gte: new Date(now.getTime() - 48 * 3_600_000), lte: now } },
@@ -261,12 +265,17 @@ export async function tripsRetryScan(tenantId: string, kindsOf: (unitId: string)
     const key = tripsMsgKey(kind, input);
     if (key) byUnit.set(unitId, [...(byUnit.get(unitId) ?? []), { input, key }]);
   }
-  for (const [unitId, list] of byUnit) {
+  for (const [unitId, all] of byUnit) {
     const ctx = { tenantId, unitId };
-    const log = await logRowsOf(ctx, [...new Set(list.map((x) => x.key))]);
+    const log = await logRowsOf(ctx, [...new Set(all.map((x) => x.key))]);
+    const due = all.filter((x) => shouldCall(log.get(x.key), now, false));
+    if (!due.length) continue;
+    const prodOf = new Map(
+      (await tenantDb(ctx).tripBooking.findMany({ where: { tenantId, unitId, id: { in: [...new Set(due.map((x) => x.input.bookingId))] } }, select: { id: true, productId: true } })).map((b) => [b.id, b.productId]),
+    );
     const seen = new Set<string>();
-    for (const x of list) {
-      if (seen.has(x.key) || !shouldCall(log.get(x.key), now, false)) continue;
+    for (const x of due) {
+      if (seen.has(x.key) || !kindsOf(unitId, prodOf.get(x.input.bookingId) ?? "").includes(x.input.kind)) continue;
       seen.add(x.key);
       if (tripsOutOfBudget(ctl)) return { ...out, more: true };
       const r = await notifyTripBooking(ctx, x.input, { now });

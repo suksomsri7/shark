@@ -551,19 +551,35 @@ export async function runCustomerMessages(now: Date, opts?: CapacityJobOpts): Pr
     }
     const list = byTenant.get(tenantId) ?? [];
     try {
-      const res = await resolveSettingsMany({ tenantId }, ["trips.msg.enabled", "messaging.quietHours"], list.map((u) => ({ unitId: u.id })));
+      // มติ T2 ▸ สวิตช์ T69 ชั้นหน่วย·สินค้า (ชั้นสินค้าชนะ): สินค้าของหน่วย 1 คิวรี + ค่าตั้งหน่วยและสินค้าทั้งร้านใน resolveSettingsMany ครั้งเดียว (ไม่อ่านต่อการจอง)
+      const prods = await prisma.tripProduct.findMany({ where: { tenantId, unitId: { in: list.map((u) => u.id) } }, select: { id: true, unitId: true }, orderBy: { id: "asc" } });
+      const refs = [...list.map((u) => ({ unitId: u.id })), ...prods.map((p) => ({ unitId: p.unitId, productId: p.id }))];
+      const res = await resolveSettingsMany({ tenantId }, ["trips.msg.enabled", "messaging.quietHours"], refs);
+      const kindsIn = (s: (typeof res)[number] | undefined): string[] => {
+        const en = s?.["trips.msg.enabled"]?.value;
+        return isRecord(en) ? TRIPS_MSG_KINDS_A.filter((k) => en[k] === true) : [];
+      };
+      const prodOn = new Map(prods.map((p, ix) => [p.id, { unitId: p.unitId, on: kindsIn(res[list.length + ix]) }]));
       const open = new Map<string, string[]>();
+      const anyOn = new Map<string, string[]>(); // ชนิดที่เปิดที่ใดที่หนึ่งในหน่วย (หน่วย ∪ สินค้า)
       for (const [ix, u] of list.entries()) {
         out.units++;
         const s = res[ix] ?? {};
-        const en = s["trips.msg.enabled"]?.value;
         const q = s["messaging.quietHours"]?.value;
         if (isRecord(q) && typeof q.start === "string" && typeof q.end === "string" && inQuietWindow(now, q.start, q.end)) continue;
-        const on = isRecord(en) ? TRIPS_MSG_KINDS_A.filter((k) => en[k] === true) : [];
-        open.set(u.id, on);
-        if (!on.includes("reminder1Day") || tripsOutOfBudget(ctl)) continue;
+        open.set(u.id, kindsIn(s));
+        anyOn.set(u.id, [...new Set([...kindsIn(s), ...prods.filter((p) => p.unitId === u.id).flatMap((p) => prodOn.get(p.id)!.on)])]);
+      }
+      // ชนิดที่มีผล — หน่วยในเวลาเงียบ ⇒ ไม่มี · ไม่ระบุสินค้า ⇒ anyOn · สินค้าที่ไม่รู้จัก ⇒ ค่าชั้นหน่วย
+      const kindsOf = (unitId: string, productId?: string): readonly string[] => {
+        const p = productId === undefined ? undefined : prodOn.get(productId);
+        return productId === undefined ? (anyOn.get(unitId) ?? []) : p && p.unitId === unitId && open.has(unitId) ? p.on : (open.get(unitId) ?? []);
+      };
+      for (const u of list) {
+        // สแกนเตือนเมื่อหน่วยหรือสินค้าอย่างน้อยหนึ่งตัวของหน่วยเปิด reminder1Day
+        if (!kindsOf(u.id).includes("reminder1Day") || tripsOutOfBudget(ctl)) continue;
         try {
-          const r = await tripsReminderScan({ tenantId, unitId: u.id }, isRecord(u.settings) ? u.settings.timezone : null, now, ctl);
+          const r = await tripsReminderScan({ tenantId, unitId: u.id }, isRecord(u.settings) ? u.settings.timezone : null, now, ctl, (productId) => kindsOf(u.id, productId).includes("reminder1Day"));
           out.reminder += r.sent;
           more = more || r.more;
           if (r.failed) tally.add(tenantId, u.id, "SEND_FAILED", r.failed);
@@ -571,8 +587,9 @@ export async function runCustomerMessages(now: Date, opts?: CapacityJobOpts): Pr
           tally.add(tenantId, u.id, errorCodeOf(e));
         }
       }
-      if ([...open.values()].some((k) => k.includes("confirmation") || k.includes("paymentDue")) && !tripsOutOfBudget(ctl)) {
-        const r = await tripsRetryScan(tenantId, (unitId) => open.get(unitId) ?? [], now, ctl);
+      const retryOn = (k: readonly string[]) => k.includes("confirmation") || k.includes("paymentDue");
+      if ([...anyOn.values()].some(retryOn) && !tripsOutOfBudget(ctl)) {
+        const r = await tripsRetryScan(tenantId, kindsOf, now, ctl);
         out.retried += r.sent;
         more = more || r.more;
         if (r.failed) tally.add(tenantId, "", "SEND_FAILED", r.failed);

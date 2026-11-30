@@ -65,6 +65,8 @@ export default function TripsMsgPreview({ fields, shopName }: { fields: readonly
           </div>
         ))}
       </div>
+      {/* มติ T3 ▸ ตัวอย่างใช้ชื่อหน่วยแทน {ร้าน} — ข้อความจริงใช้ชื่อร้าน ◂ */}
+      <p data-testid="trips-msg-preview-shop-note" className="text-sm text-[color:var(--color-muted)]">{t("settings.msgPreview.shopNote")}</p>
     </section>
   );
 }

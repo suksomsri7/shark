@@ -354,7 +354,8 @@
       "en": "English",
       "sample": "Sample values, not a real booking",
       "fallback": "This text cannot be used; the standard text will be sent instead",
-      "issues": "To fix"
+      "issues": "To fix",
+      "shopNote": "Sample — the real message uses the shop name"
     },
     "title": "Trip bookings",
     "menuHead": "Shop settings",
