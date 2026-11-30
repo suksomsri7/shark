@@ -35,6 +35,7 @@ export const T18_ORACLE: readonly string[] = [
   "scripts/qc-trips-a1.3.mts", "scripts/qc-trips-a1.2.mts", "scripts/qc-trips-a1.1.mts", "scripts/qc-trips-t1.3.mts", "scripts/qc-trips-t0.8.mts",
   "scripts/qc-trips-t0.7.mts", "scripts/qc-trips-t1.2.mts", "scripts/qc-trips-t1.1.mts", "scripts/qc-trips-t0.6.mts", "scripts/qc-trips-t0.5.mts",
   "scripts/qc-trips-t0.4.mts", "scripts/qc-trips-t0.3.mts", "scripts/qc-trips-t0.2.mts",
+  "scripts/qc-trips-t1.6.mts", // รอบ 4 (รวมเลนกับ T1.6a1)
 ];
 
 /** งบของไฟล์ T1.8 (บริสุทธิ์ · ใช้เป็นตัวควบคุมได้) — ไม่อยู่ในรายการ ⇒ false */
