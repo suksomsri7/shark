@@ -402,12 +402,13 @@ export function fullRefundSplitOf(receipts: readonly CancelReceipt[]): FullRefun
   const pt = sum("passThroughSatang");
   return { refundSatang: amount, refundNonPtSatang: amount - pt, refundPassThroughSatang: pt, refundVatSatang: sum("vatSatang") };
 }
-export type FullRefundQuote = RefundQuote & { path: "DEPARTURE_CANCEL"; fullRefund: true };
+export type FullRefundQuote = RefundQuote & { path: FullRefundPath; fullRefund: true }; // TRIPS W1.4b ▸ ป้ายคืนเต็มสองแบบ ◂
 /**
  * ใบเสนอคืน 100 % ของเงินที่รับ (รอบที่ร้านยกเลิก · N4): ยอด/เก็บแทน/VAT ตามใบรับจริง · ไม่ใช้ตารางยกเลิก/ค่าร้านยกเลิกของ snapshot ·
  * ไม่หัก · เก็บแทนคืนแม้มีหลักฐานจ่ายออก · แบ่งตามใบรับ ⇒ planRefundSlices ไม่ OVER_REFUND · refundBp 10000 = หน่วยของ bp (100 %)
  */
-export function fullRefundQuoteFromReceipts(receipts: readonly CancelReceipt[]): FullRefundQuote {
+export function fullRefundQuoteFromReceipts(receipts: readonly CancelReceipt[], path: FullRefundPath = "DEPARTURE_CANCEL"): FullRefundQuote { // TRIPS W1.4b ▸ path (ค่าเริ่มเดิม) ◂
+  if (path !== "DEPARTURE_CANCEL") return { ...fullRefundQuoteFromReceipts(receipts), path }; // TRIPS W1.4b ▸ สูตรเดียวกัน ป้ายต่าง ◂
   const s = fullRefundSplitOf(receipts);
   const lines: CancelLine[] = [
     { itemRef: "receipts:nonPassThrough", paidSatang: s.refundNonPtSatang, refundSatang: s.refundNonPtSatang, keptSatang: 0, rule: "BP" },
@@ -416,3 +417,33 @@ export function fullRefundQuoteFromReceipts(receipts: readonly CancelReceipt[]):
   return { ...s, daysBefore: 0, step: null, refundBp: 10_000, paidSatang: s.refundSatang, keptSatang: 0, keptVatSatang: 0, deductionsSatang: 0, lines, warnings: [], path: "DEPARTURE_CANCEL", fullRefund: true };
 }
 // ── /T1.6a1 คืนเงินเต็ม ──
+
+// TRIPS W1.4b ▸ เงินที่รับหลังถือที่หมดเวลา (ใบสั่ง W1.4b §5.3 §5.6 §6.3) · ป้ายคืนเต็ม 100 % จากใบรับจริง: ร้านยกเลิกรอบ (T1.6) · โอนหลังหมดเวลา ◂
+export type FullRefundPath = "DEPARTURE_CANCEL" | "LATE_PAYMENT";
+export type LateSplit = { amountSatang: number; vatableSatang: number; passThroughSatang: number; vatSatang: number };
+/** ใบรับไม่ผูกงวด (P3): เก็บแทน = pt(min(ก่อน + ยอด, payable)) − pt(min(ก่อน, payable)) · pt = จำลอง allocatePayment บนสำเนางวด (paid 0) · ส่วนเกิน payable = เงินปกติ · ผิดรูป ⇒ null */
+export function lateSplitOf(drafts: readonly DueDraft[], priorNetSatang: number, amountSatang: number, vatCtx: ReceiptVatCtx): LateSplit | null {
+  if (!Array.isArray(drafts) || !drafts.length || !Number.isSafeInteger(priorNetSatang) || priorNetSatang < 0 || !int4(amountSatang) || amountSatang < 1) return null;
+  const payable = sum(drafts.map((d) => d.amountSatang));
+  const states: DueState[] = drafts.map((d) => ({ id: `sim${d.seq}`, seq: d.seq, status: "OPEN", amountSatang: d.amountSatang, vatableSatang: d.vatableSatang, passThroughSatang: d.passThroughSatang, paidSatang: 0, paidPassThroughSatang: 0 }));
+  const ptAt = (x: number): number | null => {
+    const a = Math.min(x, payable) <= 0 ? null : allocatePayment(states, Math.min(x, payable));
+    return a === null ? 0 : a.ok ? sum(a.slices.map((y) => y.passThroughSatang)) : null;
+  };
+  const after = ptAt(priorNetSatang + amountSatang);
+  const before = ptAt(priorNetSatang);
+  if (after === null || before === null) return null;
+  const pt = Math.max(0, Math.min(amountSatang, after - before));
+  return { amountSatang, vatableSatang: amountSatang - pt, passThroughSatang: pt, vatSatang: receiptVatSatang(amountSatang - pt, vatCtx) };
+}
+/** ส่วนที่ยังไม่คืนของแต่ละใบรับ (P2 · ลำดับ/ช่องเดิม + ยอดคงเหลือ): REFUNDED จับคู่ใบรับ (eventId ?? id) ด้วยท้ายคีย์ `trips-ref:<req>:<receivedEventId>` · ชี้ใบที่ไม่มี/คืนเกินใบ ⇒ INTEGRITY */
+export function remainingReceiptsOf<R extends { id?: string; eventId?: string; amountSatang: number; passThroughSatang: number; vatSatang: number }>(received: readonly R[], refunded: readonly { idempotencyKey: string; amountSatang: number; passThroughSatang: number; vatSatang: number }[]): { ok: true; value: (R & { vatableSatang: number })[] } | { ok: false; reason: "INTEGRITY" } {
+  const left = received.map((r) => ({ ...r, vatableSatang: r.amountSatang - r.passThroughSatang }));
+  for (const x of refunded) {
+    const r = left.find((y) => (y.eventId ?? y.id) === (x.idempotencyKey.startsWith("trips-ref:") ? x.idempotencyKey.split(":").slice(2).join(":") : null));
+    if (!r) return { ok: false, reason: "INTEGRITY" };
+    Object.assign(r, { amountSatang: r.amountSatang - x.amountSatang, passThroughSatang: r.passThroughSatang - x.passThroughSatang, vatSatang: r.vatSatang - x.vatSatang, vatableSatang: r.amountSatang - x.amountSatang - (r.passThroughSatang - x.passThroughSatang) });
+    if (r.amountSatang < 0 || r.passThroughSatang < 0 || r.vatSatang < 0 || r.vatableSatang < 0) return { ok: false, reason: "INTEGRITY" };
+  }
+  return { ok: true, value: left };
+}

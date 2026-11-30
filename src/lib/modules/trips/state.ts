@@ -53,6 +53,7 @@ export const BOOKING_TRANSITIONS: readonly BookingTransition[] = [
   { from: "PART_PAID", to: "NO_SHOW", actors: STAFF_ONLY, via: ":696" },
   { from: "PAID", to: "NO_SHOW", actors: STAFF_ONLY, via: ":696" },
   { from: "NO_SHOW", to: "TRAVELLED", actors: STAFF_ONLY, via: ":697" },
+  { from: "EXPIRED", to: "HOLD", actors: STAFF_ONLY, via: "W1.4b รับเงินที่โอนหลังหมดเวลา (ธุรกรรมเดียวกับ HOLD → PART_PAID/PAID)" }, // TRIPS W1.4b ◂
 ];
 
 const STATUS_SET: ReadonlySet<string> = new Set(BOOKING_STATUSES);

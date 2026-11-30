@@ -21,6 +21,7 @@ import { normalizeTimezone } from "./departures-core";
 import { auditMoney, bookingEventPayload, emitMoney, receivedAfterCancelOf, lockMoneyBookingInTx, moneyNsKey, moneyRowId, moneySellCtx, openRefundOf, readMoneyBooking, type MoneyBooking, type MoneyEvt } from "./money";
 import { releasePromoInTx } from "./promo";
 import { fileRefundRequestInTx, withdrawRefundInTx } from "./refund";
+import { lateReceiptOf } from "./money"; // TRIPS W1.4b ▸ R4-2 ◂
 import { auditTx, lockDeparture, releaseUsesTx, type Gate, type TripCtx, type TripOpts } from "./resources";
 
 // ── T1.6a1 cancel-departure ──
@@ -96,7 +97,7 @@ async function advisoryLockTx(tx: Tx, departureId: string): Promise<void> {
 }
 
 /** ด่านสิทธิ์ของทางนี้ (N3): membership สด → หน่วยของร้าน + canAccessUnit (ไม่ได้ ⇒ NOT_FOUND) → TRIPS → ทุกคีย์ต้องผ่าน (ไม่ผ่าน ⇒ FORBIDDEN) */
-async function gateAll(ctx: TripCtx, unitId: unknown, actions: readonly string[]): Promise<Gate | CancelFail> {
+export async function gateAll(ctx: TripCtx, unitId: unknown, actions: readonly string[]): Promise<Gate | CancelFail> { // TRIPS W1.4b ▸ ส่งออก (late-payment.ts) ◂
   if (!isRec(ctx) || typeof ctx.tenantId !== "string" || !ctx.tenantId || typeof ctx.actorUserId !== "string" || !ctx.actorUserId) return fail("NOT_FOUND");
   if (typeof unitId !== "string" || !unitId) return fail("VALIDATION", undefined, { fields: ["unitId"] });
   const db = tenantDb({ tenantId: ctx.tenantId });
@@ -380,7 +381,7 @@ async function fileFullRefundInTx(tx: Tx, c: Ctx, lb: MoneyBooking, o: { kind: s
     autoApproveUpTo: late ? 0 : INT4,
     fullRefund: true,
   });
-  if (f.status !== (late ? "QUOTED" : "APPROVED")) abort("STATE_CONFLICT", "INTEGRITY");
+  if (f.status !== (late || (await lateReceiptOf(tx, g, lb.id)) ? "QUOTED" : "APPROVED")) abort("STATE_CONFLICT", "INTEGRITY"); // TRIPS W1.4b ▸ R4-2 กฎกลาง P6: มีใบรับหลังหมดเวลา ⇒ QUOTED · นอกนั้นตามเดิม ◂
   // F5: เวลาอนุมัติแรก (นาฬิกาของคำขอ) — คำเตือนโอนค้างนับจากเวลานี้ · requote/ยื่นใหม่ไม่รีเซ็ต
   if (f.status === "APPROVED") await tx.$queryRaw`UPDATE "TripRefundRequest" SET "computed" = "computed" || ${JSON.stringify({ approvedAt: c.clock.iso })}::jsonb WHERE "id" = ${f.requestId} AND "tenantId" = ${g.tenantId} RETURNING "id"`;
   await tx.$queryRaw`

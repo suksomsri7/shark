@@ -1829,6 +1829,9 @@ export async function onTripBookingExpired(input: unknown): Promise<SellResult<{
     if (b.status !== "EXPIRED") return { ok: true, value: { released: 0 } };
     const sc: SellCtx = { tenantId: g.tenantId, unitId: g.unitId, channel: "WEB", actor: { kind: "SYSTEM", job: "trips.booking.expired" }, now: new Date() };
     const r = await runBooking(g, async (tx) => {
+      // TRIPS W1.4b ▸ ล็อกการจอง (2b) แล้วตรวจ EXPIRED ใต้ล็อกก่อนคืนโค้ด — ร้านฟื้นการจองไปก่อน (late-payment.ts) ⇒ ไม่คืน (C-W14b-10) ◂
+      const lk = await tx.$queryRaw<{ status: string }[]>`SELECT "status" FROM "TripBooking" WHERE "id" = ${b.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} FOR UPDATE`;
+      if (lk[0]?.status !== "EXPIRED") return 0;
       const rel = await releasePromoInTx(tx, sc, { bookingId: b.id });
       return rel.ok ? rel.value.released : 0;
     });

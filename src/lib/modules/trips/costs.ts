@@ -185,7 +185,8 @@ export async function readMoneyBookings(
         SELECT sum(e."amountSatang") AS "amount", sum(e."vatSatang") AS "vat", sum(e."passThroughSatang") AS "pt", count(*) AS "n"
         FROM "TripMoneyEvent" e WHERE e."bookingId" = b."id" AND e."tenantId" = ${g.tenantId} AND e."kind" = 'RETAINED'
       ) r ON true
-      WHERE b."tenantId" = ${g.tenantId} AND b."unitId" = ${g.unitId} AND ${scope}${product}${channel} AND b."status" = ANY(${READ_STATUSES}::text[])
+      WHERE b."tenantId" = ${g.tenantId} AND b."unitId" = ${g.unitId} AND ${scope}${product}${channel} AND (b."status" = ANY(${READ_STATUSES}::text[]) /* TRIPS W1.4b ▸ P5 เงินรับหลังหมดเวลา ◂ */
+        OR (b."status" = 'EXPIRED' AND (b."paidSatang" > 0 OR EXISTS (SELECT 1 FROM "TripRefundRequest" lq WHERE lq."bookingId" = b."id" AND lq."tenantId" = b."tenantId" AND lq."computed"->>'path' = 'LATE_PAYMENT'))))
       ORDER BY b."createdAt", b."id"${limit}`;
 }
 /** ตัวอ่านค่าตั้ง VAT ของหน่วยที่เดียว (J4) — ผู้เรียกอ่านครั้งเดียวต่อการโหลด · vatRegisteredOf = true/false/null */

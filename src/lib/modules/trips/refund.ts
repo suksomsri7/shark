@@ -54,6 +54,9 @@ import {
   type RefundQuote,
   type RefundReasonKind,
 } from "./money-core";
+import { LATE_PAYMENT_JOB, LATE_PAYMENT_PATH } from "./late-payment-core"; // TRIPS W1.4b ▸ ป้าย · ชื่องาน ◂
+import { lateReceiptOf } from "./money"; // TRIPS W1.4b ▸ กฎกลาง P6 ◂
+import { remainingReceiptsOf, type FullRefundPath } from "./money-core"; // TRIPS W1.4b ▸ ส่วนคงเหลือของใบรับ ◂
 import { releasePromoInTx } from "./promo";
 import { snapshotValue } from "./snapshot";
 import { canTransitionBooking } from "./state";
@@ -83,6 +86,12 @@ const APPROVAL_CONSUMED = "trips.approval.consumed";
 const AUTO_APPROVER: SellActor = { kind: "SYSTEM", job: "trips.refund.autoApprove" };
 // TRIPS T1.6a1 ▸ คำขอของรอบที่ร้านยกเลิก (ป้าย computed.path DEPARTURE_CANCEL + fullRefund · N4) · ผู้ถอนของทางนี้ ◂
 const fullRefundOf = (v: unknown): boolean => isRec(v) && v.path === "DEPARTURE_CANCEL" && v.fullRefund === true;
+// TRIPS W1.4b ▸ ป้ายคืนเต็มสองแบบ · latePathOf เลือกทาง LATE (P1 P9) · กฎกลาง P6: ระบบเขียน APPROVED เองได้เฉพาะไม่ใช่ป้าย LATE ∧ ไม่มีใบรับหลังหมดเวลา ◂
+const fullPathOf = (v: unknown): FullRefundPath | null => (isRec(v) && v.fullRefund === true && (v.path === "DEPARTURE_CANCEL" || v.path === LATE_PAYMENT_PATH) ? v.path : null);
+const latePathOf = (v: unknown): boolean => fullPathOf(v) === LATE_PAYMENT_PATH;
+export async function autoApproveAllowedInTx(tx: Tx, g: { tenantId: string; unitId: string }, b: { id: string }, path: FullRefundPath | null): Promise<boolean> {
+  return path !== LATE_PAYMENT_PATH && !(await lateReceiptOf(tx, g, b.id));
+}
 const DEPARTURE_CANCEL_ACTOR: SellActor = { kind: "SYSTEM", job: "trips.departureCancel" };
 const DEPARTURE_CANCEL_APPROVER_JOB = "trips.departureCancel.autoApprove";
 const DEPARTURE_CANCEL_APPROVER: SellActor = { kind: "SYSTEM", job: DEPARTURE_CANCEL_APPROVER_JOB }; // F3 · auditMoney ไม่จดชื่องาน SYSTEM ⇒ ใส่ใน after.approvedBy ด้วย
@@ -224,10 +233,10 @@ const genOf = (c: { gen?: unknown } | null) => (c && typeof c.gen === "number" &
 
 // ═══════════════════════ ใบเสนอจาก snapshot (ใช้ร่วมกับ tripSellable.cancel QUOTE) ═══════════════════════
 /** ใบเสนอคืนเงินของการจองที่ขายแล้ว ณ ctx.now (ไม่เขียน · อ่านนอก tx หรือใน tx ของผู้เรียก) */
-export async function tripRefundQuote(db: Tx, g: { tenantId: string; unitId: string }, b: MoneyBooking, at: string, reasonKind: RefundReasonKind, deductionsSatang: number, fullRefund = false): Promise<SellResult<RefundQuote>> {
+export async function tripRefundQuote(db: Tx, g: { tenantId: string; unitId: string }, b: MoneyBooking, at: string, reasonKind: RefundReasonKind, deductionsSatang: number, fullRefund: boolean | FullRefundPath | null = false): Promise<SellResult<RefundQuote>> { // TRIPS W1.4b ▸ ป้าย ◂
   // TRIPS T1.6a1 N4 ▸ ป้าย DEPARTURE_CANCEL ⇒ คืน 100 % จากใบรับจริง (ไม่ใช้ตาราง/T21 · ไม่หัก) ◂
   if (fullRefund) return { ok: true, value: fullRefundQuoteFromReceipts(await db.$queryRaw<CancelReceipt[]>`
-    SELECT "kind", "amountSatang", "passThroughSatang", "vatSatang" FROM "TripMoneyEvent" WHERE "bookingId" = ${b.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "kind" IN ('RECEIVED', 'REFUNDED')`) };
+    SELECT "kind", "amountSatang", "passThroughSatang", "vatSatang" FROM "TripMoneyEvent" WHERE "bookingId" = ${b.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "kind" IN ('RECEIVED', 'REFUNDED')`, fullRefund === true ? "DEPARTURE_CANCEL" : fullRefund) }; // TRIPS W1.4b ▸ ทั้งสองป้ายไม่อ่าน T21/ตาราง (P9) ◂
   const paidOut = await passThroughPaidOut(db, g, b);
   const q = refundQuoteFromSnapshot(b.policySnapshot, {
     at,
@@ -293,17 +302,22 @@ type FileArgs = {
   requestHash: string;
   autoApproveUpTo: number;
   fullRefund?: boolean; // TRIPS T1.6a1 ▸ ผู้เรียก (cancel-departure.ts) ส่ง autoApproveUpTo = INT4 ⇒ อนุมัติให้เองไม่ผ่าน X12 ◂
+  fullPath?: FullRefundPath; // TRIPS W1.4b ▸ ป้าย (ไม่ส่ง + fullRefund ⇒ DEPARTURE_CANCEL) · เหตุที่ฟื้นไม่ได้ (computed.late) ◂
+  late?: { reason: string }; // TRIPS W1.4b ◂
 };
 /**
  * แกนยื่นคำขอในธุรกรรมของผู้เรียก — ผู้เรียกถือแถวการจองแล้ว (2b) และตรวจสถานะ/คำขอเปิด/รุ่นแล้ว:
  * ใบเสนอจาก snapshot ณ ctx.now → INSERT QUOTED (2b′ · computed + ข้อเท็จจริงเงิน) → audit → [X12 อนุมัติอัตโนมัติ] → outbox
  */
 async function fileRefundRequestInTx(tx: Tx, c: Ctx, g: Gate, lb: MoneyBooking, a: FileArgs): Promise<RefundRequestValue> {
-  const q = await tripRefundQuote(tx, g, lb, c.clock.iso, a.reasonKind, a.deductionsSatang, a.fullRefund === true);
+  const path = a.fullPath ?? (a.fullRefund === true ? "DEPARTURE_CANCEL" : null); // TRIPS W1.4b ▸ กฎกลาง P6 ก่อนเขียน APPROVED ใด ๆ ◂
+  if (a.autoApproveUpTo > 0 && !(await autoApproveAllowedInTx(tx, g, lb, path))) a = { ...a, autoApproveUpTo: 0 };
+  const q = await tripRefundQuote(tx, g, lb, c.clock.iso, a.reasonKind, a.deductionsSatang, path);
   if (!q.ok) throw new BookingAbort(q.code, q.details);
   const quote = q.value;
   if (quote.refundSatang < 0 || quote.refundSatang > INT4) throw new BookingAbort("VALIDATION", { reason: "OVER_REFUND" });
   const computed: Computed = { ...quote, bookingVersion: lb.version, quotedAt: c.clock.iso, gen: 0, reason: a.reason, facts: await quoteFactsOf(tx, g, lb) };
+  if (a.late) Object.assign(computed, { late: a.late }); // TRIPS W1.4b ◂
   const id = newId("trr_");
   const iso = c.clock.iso;
   // 2b′
@@ -324,6 +338,7 @@ async function fileRefundRequestInTx(tx: Tx, c: Ctx, g: Gate, lb: MoneyBooking, 
     warnings: quote.warnings.join(","),
     idemKeyHash: sha256hex(a.key),
     bodyHash: a.requestHash,
+    ...(c.actor.kind === "SYSTEM" && c.actor.job === LATE_PAYMENT_JOB ? { by: LATE_PAYMENT_JOB } : {}), // TRIPS W1.4b ▸ R4-5 ◂
   });
   let status = "QUOTED";
   // อนุมัติอัตโนมัติ (X12 · ค่าปัจจุบันอ่านนอก tx) — ค่าเริ่ม 0 ⇒ รอคนอนุมัติ
@@ -540,6 +555,7 @@ export async function decideTripRefund(ctx: unknown, input: unknown): Promise<Se
     }
     const comp = computedOf(r.computed);
     if (!comp) return sellFail("VALIDATION", { reason: "SNAPSHOT_INVALID" });
+    if (latePathOf(comp) && (v.decision === "REJECT" || (v.manualDeltaSatang ?? 0) !== 0 || (Array.isArray(r.deductions) && r.deductions.length > 0))) return sellFail("VALIDATION", { reason: v.decision === "REJECT" ? "LATE_PAYMENT_REFUND_ONLY" : "DEPARTURE_CANCEL_FULL_REFUND" }); // TRIPS W1.4b ▸ คืนเต็มเท่านั้น (B2 ร่วม) ◂
     if (fullRefundOf(comp) && ((v.manualDeltaSatang ?? 0) !== 0 || (Array.isArray(r.deductions) && r.deductions.length > 0))) return sellFail("VALIDATION", { reason: "DEPARTURE_CANCEL_FULL_REFUND" }); // TRIPS T1.6a1 B2
     const delta = v.decision === "APPROVE" ? (v.manualDeltaSatang ?? 0) : 0;
     const warnings: string[] = [];
@@ -624,6 +640,7 @@ export async function withdrawTripRefund(ctx: unknown, input: unknown, opts?: Re
     const db = unitClient(g);
     const r = await readRequest(db, g, v.requestId);
     if (!r) return NF();
+    if (latePathOf(r.computed)) return sellFail("VALIDATION", { reason: "LATE_PAYMENT_REFUND_ONLY" }); // TRIPS W1.4b ▸ ถอนได้ในทางรับเงินหลังหมดเวลาเท่านั้น ◂
     const keyHash = sha256hex(`refund-withdraw:${r.id}:${moneyNsKey(c, v.idempotencyKey)}`);
     const bodyHash = holdRequestHash({ op: "trips.refund.withdraw.v1", reason: v.reason });
     const ok = { ok: true as const, value: { requestId: r.id, status: "WITHDRAWN" as const, replayed: true } };
@@ -666,7 +683,7 @@ const executeInput = z.strictObject({
   reference: MONEY_REFERENCE.optional(),
 });
 export type RefundMoneyEventDTO = { id: string; kind: "REFUNDED" | "RETAINED"; receivedEventId: string; tender: string; amountSatang: number; vatSatang: number; passThroughSatang: number };
-export type ExecuteValue = { requestId: string; status: "DONE"; bookingId: string; bookingStatus: "CANCELLED"; refundedSatang: number; events: RefundMoneyEventDTO[]; replayed: boolean };
+export type ExecuteValue = { requestId: string; status: "DONE"; bookingId: string; bookingStatus: "CANCELLED" | "EXPIRED"; refundedSatang: number; events: RefundMoneyEventDTO[]; replayed: boolean }; // TRIPS W1.4b ▸ ทาง LATE คง EXPIRED ◂
 
 /** 1a: คืนที่นั่งของการจอง (จุดปล่อยที่ของ G.3 — มติ §22 ข้อ 3 · ย้ายจุดได้ด้วยการย้ายการเรียกฟังก์ชันนี้ที่เดียว) */
 async function returnSeatsForRefundInTx(tx: Tx, c: Ctx, b: MoneyBooking, policies: CapacityPolicies | undefined): Promise<number> {
@@ -711,7 +728,7 @@ export async function executeTripRefund(ctx: unknown, input: unknown): Promise<S
     const bodyHash = holdRequestHash({ op: "trips.refund.execute.v1", bankTender: v.bankTender ?? null, evidenceFileId: v.evidenceFileId ?? null, reference: v.reference ?? null });
     const fromAudit = async (a: Record<string, unknown>, dbx: Tx): Promise<SellResult<ExecuteValue>> => {
       if (a.bodyHash !== bodyHash) return sellFail("IDEMPOTENCY_CONFLICT");
-      return { ok: true, value: { requestId: r0.id, status: "DONE", bookingId: r0.bookingId, bookingStatus: "CANCELLED", refundedSatang: Number(a.refundedSatang ?? 0), events: await refundEventsOf(dbx, g, r0.bookingId, r0.id), replayed: true } };
+      return { ok: true, value: { requestId: r0.id, status: "DONE", bookingId: r0.bookingId, bookingStatus: a.bookingStatus === "EXPIRED" ? "EXPIRED" : "CANCELLED", refundedSatang: Number(a.refundedSatang ?? 0), events: await refundEventsOf(dbx, g, r0.bookingId, r0.id), replayed: true } }; // TRIPS W1.4b ▸ LATE คง EXPIRED ◂
     };
     const lookup = (dbx: Tx) => idemAudit(dbx, g.tenantId, r0, ["trips.refund.execute"], keyHash);
     if (r0.status !== "APPROVED") {
@@ -725,6 +742,7 @@ export async function executeTripRefund(ctx: unknown, input: unknown): Promise<S
       const f = await db.$queryRaw<{ id: string }[]>`SELECT "id" FROM "FileAsset" WHERE "id" = ${v.evidenceFileId} AND "tenantId" = ${g.tenantId}`;
       if (!f.length) return NF();
     }
+    if (latePathOf(r0.computed)) return executeLateRefund(c, g, r0.id, v, keyHash, bodyHash, lookup, fromAudit); // TRIPS W1.4b ▸ ทางเลือกจากป้ายของคำขอ (P9) ◂
     const b0 = await readMoneyBooking(db, g, r0.bookingId);
     if (!b0) return NF();
     const pol = await loadCapacityPolicies(moneySellCtx(c), { departureIds: [b0.departureId] });
@@ -742,6 +760,7 @@ export async function executeTripRefund(ctx: unknown, input: unknown): Promise<S
       if (!comp) throw new BookingAbort("VALIDATION", { reason: "SNAPSHOT_INVALID" });
       const bu = await readMoneyBooking(tx, g, r.bookingId);
       if (!bu) throw new BookingAbort("NOT_FOUND");
+      if (bu.status === "EXPIRED") throw new BookingAbort("STATE_CONFLICT", { reason: "INTEGRITY" }); // TRIPS W1.4b ▸ EXPIRED ∧ ไม่มีป้าย LATE (ก่อนคืนที่นั่ง · EXPIRED ไม่เกิดจากสถานะที่คืนได้) ◂
       // 1a คืนที่นั่ง
       await returnSeatsForRefundInTx(tx, c, bu, policies);
       // 2b
@@ -858,6 +877,69 @@ export async function executeTripRefund(ctx: unknown, input: unknown): Promise<S
   });
 }
 
+// TRIPS W1.4b ▸ โอนคืนคำขอป้าย LATE (§6.3 P2 P3 P9): ชั้น 0 → คำขอ → 2b ต้อง EXPIRED → 2b′ → 2d REFUNDED ต่อส่วนคงเหลือของใบรับ → 2b CAS คง EXPIRED → โค้ด → 2h · ไม่คืนที่นั่ง · ไม่แตะงวด ◂
+async function executeLateRefund(c: Ctx, g: Gate, requestId: string, v: z.infer<typeof executeInput>, keyHash: string, bodyHash: string, lookup: (dbx: Tx) => Promise<Record<string, unknown> | null>, fromAudit: (a: Record<string, unknown>, dbx: Tx) => Promise<SellResult<ExecuteValue>>): Promise<SellResult<ExecuteValue>> {
+  const INTEGRITY = () => new BookingAbort("STATE_CONFLICT", { reason: "INTEGRITY" });
+  const out = await runTripsTx(g, async (tx): Promise<{ replay: Record<string, unknown> } | { value: ExecuteValue }> => {
+    await lockMoneyKey(tx, "refund", requestId); // ชั้น 0
+    const r = await readRequest(tx, g, requestId);
+    if (!r) throw new BookingAbort("NOT_FOUND");
+    const a = r.status === "DONE" ? await lookup(tx) : null;
+    if (a) return { replay: a };
+    if (r.status !== "APPROVED") throw new BookingAbort("STATE_CONFLICT");
+    const comp = computedOf(r.computed);
+    if (!comp || !latePathOf(comp)) throw INTEGRITY();
+    const b = await lockMoneyBookingInTx(tx, g, r.bookingId); // 2b
+    if (!b) throw new BookingAbort("NOT_FOUND");
+    if (b.status !== "EXPIRED") throw INTEGRITY();
+    const facts = await quoteFactsOf(tx, g, b);
+    if (b.paidSatang - b.refundedSatang !== comp.paidSatang || (comp.facts ? !sameFacts(comp.facts, facts) : false)) throw new BookingAbort("STATE_CONFLICT", { reason: FACTS_CHANGED });
+    const gate = moneyBookingGate(b);
+    if (gate) throw new BookingAbort(gate.code, gate.details);
+    for (const [from, to] of [["APPROVED", "EXECUTING"], ["EXECUTING", "DONE"]] as const) {
+      const x = await tx.$queryRaw<{ id: string }[]>`UPDATE "TripRefundRequest" SET "status" = ${to}, "updatedAt" = now() WHERE "id" = ${r.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "status" = ${from} RETURNING "id"`;
+      if (x.length !== 1) throw new BookingAbort("STATE_CONFLICT");
+    }
+    const rows = await tx.$queryRaw<(RcvRow & { kind: string; idempotencyKey: string })[]>`
+      SELECT "id", "kind", "idempotencyKey", "dueId", "tender", "amountSatang", "vatSatang", "passThroughSatang" FROM "TripMoneyEvent"
+      WHERE "bookingId" = ${b.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "kind" IN ('RECEIVED', 'REFUNDED', 'RETAINED') ORDER BY "createdAt", "id"`;
+    const num = (x: RcvRow) => ({ amountSatang: Number(x.amountSatang), passThroughSatang: Number(x.passThroughSatang), vatSatang: Number(x.vatSatang) });
+    const received = rows.filter((x) => x.kind === "RECEIVED").map((x) => ({ ...num(x), eventId: x.id, dueId: x.dueId, tender: x.tender, vatableSatang: Number(x.amountSatang) - Number(x.passThroughSatang) }));
+    const left = remainingReceiptsOf(received, rows.filter((x) => x.kind !== "RECEIVED").map((x) => ({ ...num(x), idempotencyKey: x.kind === "REFUNDED" ? x.idempotencyKey : "" }))); // RETAINED ⇒ INTEGRITY
+    if (!left.ok || left.value.reduce((s, x) => s + x.amountSatang, 0) !== b.paidSatang - b.refundedSatang || r.manualDeltaSatang !== 0) throw INTEGRITY();
+    const vatCtx = receiptVatCtxOf(b.policySnapshot);
+    const plan = vatCtx ? planRefundSlices({ receipts: left.value.filter((x) => x.amountSatang > 0), refundNonPtSatang: comp.refundNonPtSatang, refundPassThroughSatang: comp.refundPassThroughSatang, vatCtx }) : null;
+    if (!plan?.ok || plan.retained.length || plan.refunded.reduce((s, x) => s + x.amountSatang, 0) !== r.amountSatang) throw INTEGRITY();
+    // R4-6 คืนต่อกลุ่มช่องทางเงิน ≤ ที่ยังไม่คืน (ค่าคงที่เท่าทางเดิม)
+    const room = new Map<string, number>();
+    for (const x of left.value) room.set(String(tenderGroupOf(x.tender)), (room.get(String(tenderGroupOf(x.tender))) ?? 0) + x.amountSatang);
+    for (const x of plan.refunded) room.set(String(tenderGroupOf(x.tender)), (room.get(String(tenderGroupOf(x.tender))) ?? 0) - x.amountSatang);
+    if ([...room.values()].some((n) => n < 0)) throw new BookingAbort("VALIDATION", { reason: "OVER_REFUND" });
+    const iso = c.clock.iso;
+    const events: RefundMoneyEventDTO[] = [];
+    for (const x of plan.refunded) {
+      const id = newId("tme_");
+      const tender = tenderGroupOf(x.tender) === "BANK" && v.bankTender ? v.bankTender : x.tender;
+      await tx.$queryRaw`
+        INSERT INTO "TripMoneyEvent" ("id", "tenantId", "unitId", "bookingId", "kind", "amountSatang", "vatSatang", "passThroughSatang", "dueId", "tender", "postingStatus", "postingAttempts", "slipId", "idempotencyKey", "createdAt", "updatedAt")
+        VALUES (${id}, ${g.tenantId}, ${g.unitId}, ${b.id}, 'REFUNDED', ${x.amountSatang}, ${x.vatSatang}, ${x.passThroughSatang}, ${x.dueId}::text, ${tender}, 'UNPOSTED', 0, NULL, ${`trips-ref:${r.id}:${x.eventId}`}, ${iso}::timestamp, ${iso}::timestamp)
+        RETURNING "id"`;
+      events.push({ id, kind: "REFUNDED", receivedEventId: x.eventId, tender, amountSatang: x.amountSatang, vatSatang: x.vatSatang, passThroughSatang: x.passThroughSatang });
+    }
+    const cas = await tx.$queryRaw<{ version: number }[]>`UPDATE "TripBooking" SET "version" = "version" + 1, "refundedSatang" = "refundedSatang" + ${r.amountSatang}, "updatedAt" = now()
+      WHERE "id" = ${b.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "status" = 'EXPIRED' AND "version" = ${b.version} AND "refundedSatang" + ${r.amountSatang} <= "paidSatang"
+      RETURNING "version"`;
+    if (!cas[0]) throw new BookingAbort("STATE_CONFLICT");
+    await releasePromoInTx(tx, moneySellCtx(c), { bookingId: b.id });
+    await emitMoney(tx, g, [refundEvt("trips.refund.done", r, r.amountSatang, genOf(comp))]);
+    const after = { status: "DONE", bookingId: b.id, bookingVersion: cas[0].version, bookingStatus: "EXPIRED", refundedSatang: r.amountSatang, retainedSatang: 0, bankTender: v.bankTender ?? null, evidenceFileId: v.evidenceFileId ?? null };
+    await auditMoney(tx, audActor(c, g), "trips.refund.execute", { type: "TripRefundRequest", id: r.id }, { ...after, idemKeyHash: keyHash, bodyHash, ...(v.reference ? { reference: v.reference } : {}) }, { status: "APPROVED", bookingStatus: b.status, bookingVersion: b.version });
+    return { value: { requestId: r.id, status: "DONE", bookingId: b.id, bookingStatus: "EXPIRED", refundedSatang: r.amountSatang, events, replayed: false } };
+  });
+  if (!out.ok) return out.code === "STATE_CONFLICT" && out.details?.reason === FACTS_CHANGED ? requoteApproved(c, g, requestId) : out;
+  return "replay" in out.value ? fromAudit(out.value.replay, unitClient(g)) : { ok: true, value: out.value.value };
+}
+
 /** เหตุภายใน: ข้อเท็จจริงเงินเปลี่ยนหลังอนุมัติ (ไม่ส่งถึงผู้เรียก — แปลงเป็นการคำนวณใหม่) */
 const FACTS_CHANGED = "FACTS_CHANGED";
 /**
@@ -876,19 +958,20 @@ async function requoteApproved(c: Ctx, g: Gate, requestId: string): Promise<Sell
     if (!b) throw new BookingAbort("NOT_FOUND");
     const comp = computedOf(r.computed);
     if (r.status !== "APPROVED" || !comp || !canTransitionRefundOps("APPROVED", "QUOTED")) throw new BookingAbort("STATE_CONFLICT", { reason: "NOT_APPROVED", status: r.status });
-    if (!REFUNDABLE.has(b.status)) throw new BookingAbort("STATE_CONFLICT", { reason: "NOT_REFUNDABLE_STATUS" });
+    if (!(latePathOf(comp) ? b.status === "EXPIRED" : REFUNDABLE.has(b.status))) throw new BookingAbort("STATE_CONFLICT", { reason: "NOT_REFUNDABLE_STATUS" }); // TRIPS W1.4b ▸ LATE ยอม EXPIRED ◂
     const facts = await quoteFactsOf(tx, g, b);
     if (comp.facts && sameFacts(comp.facts, facts) && b.paidSatang - b.refundedSatang === comp.paidSatang) {
       return sellFail("STATE_CONFLICT", { reason: "QUOTE_ALREADY_CURRENT", requestId: r.id, status: r.status, amountSatang: r.amountSatang });
     }
     const requested = (Array.isArray(r.deductions) ? r.deductions.filter(isRec) : []).reduce((sum, d) => sum + (typeof d.amountSatang === "number" ? d.amountSatang : 0), 0);
     const full = fullRefundOf(comp); // TRIPS T1.6a1 B2 ▸ ป้าย ⇒ คิดใหม่ด้วยสูตรเต็ม แล้วอนุมัติซ้ำให้เอง (ไม่ค้าง QUOTED) ◂
-    const reapprove = full && !(await receivedAfterCancelOf(tx, g, b.id, b.departureId)); // F1 ▸ มีเงินเข้าหลังร้านยกเลิก ⇒ กลับ QUOTED รอผู้อนุมัติ ◂
-    const q = await tripRefundQuote(tx, g, b, comp.quotedAt, r.reasonKind as RefundReasonKind, requested, full);
+    const reapprove = full && !(await receivedAfterCancelOf(tx, g, b.id, b.departureId)) && (await autoApproveAllowedInTx(tx, g, b, "DEPARTURE_CANCEL")); // F1 ▸ เงินเข้าหลังร้านยกเลิก ⇒ QUOTED ◂ · TRIPS W1.4b ▸ กฎกลาง P6 · LATE (full เท็จ) QUOTED เสมอ ◂
+    const q = await tripRefundQuote(tx, g, b, comp.quotedAt, r.reasonKind as RefundReasonKind, requested, fullPathOf(comp) ?? false);
     if (!q.ok) throw new BookingAbort(q.code, q.details);
     const gen = genOf(comp) + 1;
     const fresh: Computed = { ...q.value, bookingVersion: b.version, quotedAt: comp.quotedAt, requotedAt: c.clock.iso, gen, reason: comp.reason, facts };
     if (full && isRec(r.computed) && typeof r.computed.approvedAt === "string") Object.assign(fresh, { approvedAt: r.computed.approvedAt }); // F5 ▸ ไม่รีเซ็ตเวลาอนุมัติแรก ◂
+    if (isRec(r.computed) && isRec(r.computed.late)) Object.assign(fresh, { late: r.computed.late }); // TRIPS W1.4b ▸ คงเหตุ ◂
     const cas = await tx.$queryRaw<{ id: string }[]>`
       UPDATE "TripRefundRequest" SET "status" = ${reapprove ? "APPROVED" : "QUOTED"}, "amountSatang" = ${q.value.refundSatang}, "manualDeltaSatang" = 0, "approvalId" = NULL, "decidedById" = NULL,
         "computed" = ${JSON.stringify(fresh)}::jsonb, "updatedAt" = now()
@@ -974,7 +1057,7 @@ async function outcomePendingInTx(tx: Tx, g: { tenantId: string; unitId: string 
  * ถอนคำขอเปิด (QUOTED/APPROVED) ในธุรกรรมของผู้เรียก (ผู้เรียกถือแถวการจองแล้ว) — ยกเลิกรอบ (N10) · เงินเข้าหลังยกเลิก (N13)
  * ผู้กระทำ SYSTEM `trips.departureCancel` · แถวผลกลับ PENDING · ไม่ได้แถว ⇒ STATE_CONFLICT (ผู้เรียก rollback)
  */
-export async function withdrawRefundInTx(tx: Tx, g: { tenantId: string; unitId: string }, r: { id: string; status: string }, reason: string): Promise<void> {
+export async function withdrawRefundInTx(tx: Tx, g: { tenantId: string; unitId: string }, r: { id: string; status: string }, reason: string, actor: SellActor = DEPARTURE_CANCEL_ACTOR): Promise<void> { // TRIPS W1.4b ▸ ผู้ถอน (ค่าเริ่มเดิม) ◂
   const cas = await tx.$queryRaw<{ bookingId: string; amountSatang: number }[]>`
     UPDATE "TripRefundRequest" SET "status" = 'WITHDRAWN', "computed" = "computed" || ${JSON.stringify({ withdrawReason: reason })}::jsonb, "updatedAt" = now()
     WHERE "id" = ${r.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "status" = ${r.status} AND "status" IN ('QUOTED', 'APPROVED')
@@ -982,6 +1065,6 @@ export async function withdrawRefundInTx(tx: Tx, g: { tenantId: string; unitId: 
   const x = cas[0];
   if (!x) throw new BookingAbort("STATE_CONFLICT");
   await outcomePendingInTx(tx, g, r.id);
-  await auditMoney(tx, { tenantId: g.tenantId, unitId: g.unitId, actor: DEPARTURE_CANCEL_ACTOR }, "trips.refund.withdraw", { type: "TripRefundRequest", id: r.id }, { status: "WITHDRAWN", bookingId: x.bookingId, amountSatang: Number(x.amountSatang) }, { status: r.status });
+  await auditMoney(tx, { tenantId: g.tenantId, unitId: g.unitId, actor }, "trips.refund.withdraw", { type: "TripRefundRequest", id: r.id }, { status: "WITHDRAWN", bookingId: x.bookingId, amountSatang: Number(x.amountSatang), ...(actor.kind === "SYSTEM" && actor.job === LATE_PAYMENT_JOB ? { by: LATE_PAYMENT_JOB } : {}) }, { status: r.status }); // TRIPS W1.4b ▸ actor · R4-5 ◂
 }
 // ── /T1.6a1 refund ──
