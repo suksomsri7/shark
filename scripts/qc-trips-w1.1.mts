@@ -23,6 +23,7 @@ import { execFileSync } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
 import pg from "pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
+import { fromT18Lane, t18ControlOk } from "./trips-lane-t18.mjs"; // ORACLE-EDIT (T1.8a รอบ 3 · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.8 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §3 ของ T1.8 เท่านั้น
 import { fromMainMerge } from "./trips-main-merge.mjs"; // ORACLE-EDIT (ผู้คุม 19 พ.ย.: รวม main) — commit ฝั่ง main ที่รวมเข้ามา อยู่ที่เดียว
 import * as FX from "./trips-fixture.mjs";
 
@@ -490,12 +491,12 @@ try {
     ok(git(["cat-file", "-t", BASE_SHA]).trim() === "commit", `หา BASE ${BASE_SHA} ไม่เจอ`);
     const sameAsSession = (f: string) => git(["diff", "--name-only", "session/trips", "--", f]).trim() === "" && git(["ls-files", "--others", "--exclude-standard", "--", f]).trim() === "";
     const changed = [...new Set([...git(["diff", "--name-only", BASE_SHA, "--", ...FORBIDDEN_PATHS]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", ...FORBIDDEN_PATHS]).split("\n")].filter(Boolean))];
-    const touched = changed.filter((f) => !sameAsSession(f));
+    const touched = changed.filter((f) => !sameAsSession(f) && !fromT18Lane(ROOT, f)); ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3)
     ok(touched.length === 0, `แตะไฟล์ต้องห้าม: ${touched.slice(0, 6).join(", ")}`);
     const over: string[] = [];
     for (const [f, maxDel, maxAdd] of LIMITED) {
       const line = git(["diff", "--numstat", BASE_SHA, "--", f]).trim();
-      if (!line || sameAsSession(f)) continue;
+      if (!line || sameAsSession(f) || fromT18Lane(ROOT, f)) continue; // ORACLE-EDIT (T1.8a รอบ 3): ต่างจาก session/trips เพราะ T1.8 เท่านั้น (ในงบ §3 ของ T1.8) = ใบนี้ไม่ได้แตะต่อ
       const [a, d] = line.split("\t").map(Number);
       if ((d ?? 0) > maxDel || (maxAdd !== null && (a ?? 0) > maxAdd)) over.push(`${f} +${a}/−${d} (ได้ +${maxAdd ?? "∞"}/−${maxDel})`);
     }

@@ -29,11 +29,13 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import { changedOnlyByMainMerge, fromMainMerge } from "./trips-main-merge.mjs";
+import { fromT18Lane, t18ControlOk } from "./trips-lane-t18.mjs"; // ORACLE-EDIT (T1.8a รอบ 3): ไฟล์ของใบ T1.8 บนเลน
 import * as FX from "./trips-fixture.mjs";
 
 const LABEL = "qc-trips-w1.4";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 loadTripsQcEnv(LABEL);
+(globalThis as Record<string, unknown>).AsyncLocalStorage ??= AsyncLocalStorage; // ORACLE-EDIT (T1.8a รอบ 3): ตั้งก่อนโหลด @/… — facade trips ดึง notify-customer → chat → next/server ตอน import ⇒ ที่เก็บคำขอของ Next ต้องเห็น ALS ตั้งแต่แรก (เดิมตั้งก่อนเรนเดอร์หน้า ⇒ Invariant: AsyncLocalStorage)
 if (process.env.CI) { console.error(`🔴 ${LABEL}: ห้าม export CI (with-gate-lock ข้าม flock)`); process.exit(4); }
 pg.defaults.parseInputDatesAsUTC = true;
 // ═══════════════ ตัวนับคำสั่ง SQL จริง (มติ D3 D9 · แบบ qc-trips-t1.7a2 PF-3) — ฉีด PrismaClient ที่เปิด event query ลง globalThis ก่อนโหลด @/lib/core/db ═══════════════
@@ -474,7 +476,8 @@ try {
   await st("S-1", `[code] ขอบเขต (เทียบ BASE ${BASE_SHA} · ไม่นับไฟล์ที่ตรงกับ session/trips/มาจาก main · ไม่นับ scratchpad/ ledger/): แตะได้เฉพาะไฟล์ใบสั่ง §3 ตามงบ`, () => {
     const changed = [...new Set([...git(["diff", "--name-only", BASE_SHA, "--", ...FORBIDDEN_PATHS]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", ...FORBIDDEN_PATHS]).split("\n")].filter(Boolean))]
       .filter((f) => !f.startsWith("scratchpad/") && !f.startsWith("ledger/"));
-    const bad = changed.filter((f) => !same(f) && !fromMainMerge(ROOT, f) && !changedOnlyByMainMerge(ROOT, BASE_SHA, f));
+    const bad = changed.filter((f) => !same(f) && !fromMainMerge(ROOT, f) && !changedOnlyByMainMerge(ROOT, BASE_SHA, f) && !fromT18Lane(ROOT, f)); // ORACLE-EDIT (T1.8a รอบ 3)
+    ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ");
     ok(bad.length === 0, `แตะไฟล์นอกขอบเขต: ${bad.slice(0, 6).join(", ")}`);
     for (const [f, maxDel, maxAdd] of LIMITED) {
       if (same(f)) continue;
@@ -485,7 +488,8 @@ try {
   });
   await st("S-2", "[code] ไม่มี migration · ไม่มีคีย์ค่าตั้งใหม่ (prisma/ · core/settings ตรงกับ BASE ยกเว้นที่มาจาก main)", () => {
     const pr = [...new Set([...git(["diff", "--name-only", BASE_SHA, "--", "prisma", "src/lib/core/settings"]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", "prisma", "src/lib/core/settings"]).split("\n")].filter(Boolean))]
-      .filter((f) => !fromMainMerge(ROOT, f) && !changedOnlyByMainMerge(ROOT, BASE_SHA, f));
+      .filter((f) => !fromMainMerge(ROOT, f) && !changedOnlyByMainMerge(ROOT, BASE_SHA, f) && !fromT18Lane(ROOT, f)); // ORACLE-EDIT (T1.8a รอบ 3): defs/trips.ts ของ T1.8 (ค่าเริ่ม/writeVia · ไม่มีคีย์ใหม่)
+    ok(t18ControlOk(ROOT), "ตัวควบคุม T1.8");
     ok(pr.length === 0, `แตะ: ${pr.slice(0, 4).join(", ")}`);
   });
   await st("S-3", "[code] ไม่มี server action ใหม่: src/app/book/**/actions.ts ตรงกับ session/trips · ไฟล์ใหม่ใต้ /book ไม่มี 'use server'", () => {

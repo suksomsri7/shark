@@ -21,6 +21,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import pg from "pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
+import { fromT18Lane, t18ControlOk } from "./trips-lane-t18.mjs"; // ORACLE-EDIT (T1.8a รอบ 3 · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.8 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §3 ของ T1.8 เท่านั้น
 import * as FX from "./trips-fixture.mjs";
 
 const LABEL = "qc-trips-t0.6";
@@ -488,7 +489,8 @@ try {
     const changed = [...new Set([...git(["diff", "--name-only", BASE_SHA, "--", ...paths]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", ...paths]).split("\n")].filter(Boolean))];
     if (git(["ls-tree", "--name-only", "session/trips", "scripts/qc-trips-t0.6.mts"]).trim() && git(["show", "session/trips:scripts/qc-trips-t0.6.mts"]) !== read("scripts/qc-trips-t0.6.mts")) changed.push("scripts/qc-trips-t0.6.mts");
     // ORACLE-EDIT S-14 (ผู้คุม 13 พ.ย.): ไฟล์ที่ตรงกับ session/trips ไม่นับ (มาจากใบอื่นที่รับแล้ว เช่น T1.1 แก้ defs/trips.ts · pricing-actions.ts)
-    const ours = changed.filter((f) => git(["diff", "--name-only", "session/trips", "--", f]).trim() !== "" || git(["ls-files", "--others", "--exclude-standard", "--", f]).trim() !== "");
+    const ours = changed.filter((f) => !fromT18Lane(ROOT, f) && (git(["diff", "--name-only", "session/trips", "--", f]).trim() !== "" || git(["ls-files", "--others", "--exclude-standard", "--", f]).trim() !== "")); // ORACLE-EDIT (T1.8a รอบ 3): ไฟล์ของใบ T1.8 บนเลน (ในงบ §3) ไม่ใช่ของใบนี้
+    ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); 
     ok(ours.length === 0, `แตะ: ${ours.slice(0, 6).join(", ")}`);
   });
   await st("S-15", "snapshot.ts + pricing.ts แก้ได้แบบเพิ่มอย่างเดียว (git diff --numstat เทียบ BASE_SHA: ลบ 0 บรรทัด)", () => {

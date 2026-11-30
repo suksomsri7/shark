@@ -22,6 +22,7 @@ import { execFileSync } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
 import pg from "pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
+import { fromT18Lane, t18ControlOk } from "./trips-lane-t18.mjs"; // ORACLE-EDIT (T1.8a รอบ 3 · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.8 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §3 ของ T1.8 เท่านั้น
 import * as FX from "./trips-fixture.mjs";
 
 const LABEL = "qc-trips-t1.4";
@@ -490,7 +491,7 @@ try {
       const ALLOWED = [/^\{cal\.flags\.canReport \? \($/, /^<Link data-testid="trips-dep-reports" href=\{`\/app\/u\/\$\{unitSlug\}\/trips\/reports`\} className=\{BTN\}>$/, /^\{t\("departures\.actions\.reports"\)\}$/, /^<\/Link>$/, /^\) : null\}$/];
       return d0 === 0 && a0 > 0 && a0 <= 10 && added.length === a0 && added.every((l) => ALLOWED.some((re) => re.test(l)));
     };
-    const touched = changed.filter((f) => !sameAsSession(f) && !depsLinkOnly(f));
+    const touched = changed.filter((f) => !sameAsSession(f) && !depsLinkOnly(f) && !fromT18Lane(ROOT, f)); ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3)
     ok(touched.length === 0, `แตะไฟล์ต้องห้าม: ${touched.slice(0, 6).join(", ")}`);
     const over: string[] = [];
     for (const [f, maxDel, maxAdd] of LIMITED) {

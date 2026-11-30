@@ -22,6 +22,7 @@ import { randomBytes } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import pg from "pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
+import { fromT18Lane, t18ControlOk } from "./trips-lane-t18.mjs"; // ORACLE-EDIT (T1.8a รอบ 3 · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.8 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §3 ของ T1.8 เท่านั้น
 import * as FX from "./trips-fixture.mjs";
 
 const LABEL = "qc-trips-t0.2";
@@ -303,7 +304,9 @@ try {
     // ข้อสอบนี้เอง: เทียบกับฉบับใน session/trips (ถ้ามีแล้ว)
     const inBase = git(["ls-tree", "--name-only", "session/trips", "scripts/qc-trips-t0.2.mts"]).trim() !== "";
     if (inBase && git(["show", "session/trips:scripts/qc-trips-t0.2.mts"]) !== read("scripts/qc-trips-t0.2.mts")) changed.push("scripts/qc-trips-t0.2.mts");
-    ok(changed.length === 0, `แตะ: ${changed.slice(0, 6).join(", ")}`);
+    ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3): ไฟล์ของใบ T1.8 บนเลน (ในงบ §3) ไม่ใช่ของใบนี้
+    const changedOurs = changed.filter((f) => !fromT18Lane(ROOT, f));
+    ok(changedOurs.length === 0, `แตะ: ${changedOurs.slice(0, 6).join(", ")}`);
   });
 
   // ═══════════════ C. ฟังก์ชันบริสุทธิ์ ═══════════════

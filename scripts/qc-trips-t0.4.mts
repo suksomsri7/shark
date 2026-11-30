@@ -21,6 +21,7 @@ import { randomBytes } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import pg from "pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
+import { fromT18Lane, t18ControlOk } from "./trips-lane-t18.mjs"; // ORACLE-EDIT (T1.8a รอบ 3 · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.8 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §3 ของ T1.8 เท่านั้น
 import * as FX from "./trips-fixture.mjs";
 
 const LABEL = "qc-trips-t0.4";
@@ -463,7 +464,9 @@ try {
       "scripts/qc-trips-p0.1.mts", "scripts/qc-trips-t0.1.mts", "scripts/qc-trips-t0.2.mts", "scripts/qc-trips-t0.3.mts"];
     const changed = [...new Set([...git(["diff", "--name-only", base, "--", ...paths]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", ...paths]).split("\n")].filter(Boolean))];
     if (git(["ls-tree", "--name-only", "session/trips", "scripts/qc-trips-t0.4.mts"]).trim() && git(["show", "session/trips:scripts/qc-trips-t0.4.mts"]) !== read("scripts/qc-trips-t0.4.mts")) changed.push("scripts/qc-trips-t0.4.mts");
-    ok(changed.length === 0, `แตะ: ${changed.slice(0, 6).join(", ")}`);
+    ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3): ไฟล์ของใบ T1.8 บนเลน (ในงบ §3) ไม่ใช่ของใบนี้
+    const changedOurs = changed.filter((f) => !fromT18Lane(ROOT, f));
+    ok(changedOurs.length === 0, `แตะ: ${changedOurs.slice(0, 6).join(", ")}`);
   });
   groupLine("S");
 

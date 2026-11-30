@@ -25,6 +25,7 @@ import pg from "pg";
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
+import { fromT18Lane, t18ControlOk } from "./trips-lane-t18.mjs"; // ORACLE-EDIT (T1.8a รอบ 3 · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.8 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §3 ของ T1.8 เท่านั้น
 import * as FX from "./trips-fixture.mjs";
 import { fromMainMerge, TRIPS_MAIN_MERGE_SHA } from "./trips-main-merge.mjs";
 
@@ -761,7 +762,7 @@ try {
       "scripts/trips-fixture.mts", "scripts/iso.sh", "scripts/qc-trips.sh", "scripts/trips-main-merge.mts"];
     const sameAsSession = (f: string) => git(["diff", "--name-only", "session/trips", "--", lit(f)]).trim() === "" && git(["ls-files", "--others", "--exclude-standard", "--", lit(f)]).trim() === "";
     const changed = [...new Set([...git(["diff", "--name-only", BASE_SHA, "--", ...forbidden.map(lit)]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", ...forbidden.filter((p) => !/\.\w+$/.test(p)).map(lit)]).split("\n")].filter(Boolean))];
-    const touched = changed.filter((f) => !sameAsSession(f) && !fromMainMerge(ROOT, f));
+    const touched = changed.filter((f) => !sameAsSession(f) && !fromMainMerge(ROOT, f) && !fromT18Lane(ROOT, f)); ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3)
     ok(touched.length === 0, `แตะไฟล์ต้องห้าม: ${touched.slice(0, 6).join(", ")}`);
     const over: string[] = [];
     for (const [f, maxDel, maxAdd] of LIMITED) {
@@ -777,7 +778,7 @@ try {
     const newRoutes = untracked(APP).filter((f) => f !== REPORT_PAGE); ok(newRoutes.length === 0, `route ใหม่นอกรายการ: ${newRoutes.join(", ")}`);
   });
   await st("S-14", "ไม่มี migration · ไม่มีคีย์สิทธิ์ใหม่ · ไม่มีคีย์ค่าตั้งใหม่: prisma/** และ src/lib/core/** ตรง BASE (ไม่นับฝั่ง main) · บล็อก trips ของ permissions.ts มีคีย์ trips.report/cost 3 ตัวเดิม", () => {
-    const d = git(["diff", "--name-only", BASE_SHA, "--", "prisma", "src/lib/core"]).split("\n").filter(Boolean).filter((f) => !fromMainMerge(ROOT, f));
+    const d = git(["diff", "--name-only", BASE_SHA, "--", "prisma", "src/lib/core"]).split("\n").filter(Boolean).filter((f) => !fromMainMerge(ROOT, f) && !fromT18Lane(ROOT, f)); ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3): defs/trips.ts ของ T1.8 (ไม่มีคีย์ใหม่)
     const u = git(["ls-files", "--others", "--exclude-standard", "--", "prisma", "src/lib/core"]).trim();
     ok(d.length === 0 && !u, `prisma/core เปลี่ยน: ${[...d, u].join(" ").slice(0, 200)}`);
     const s = read(PERMS); const block = s.slice(s.indexOf('module: "trips"'), s.indexOf('module: "agency"'));

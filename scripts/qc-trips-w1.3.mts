@@ -28,6 +28,7 @@ import pg from "pg";
 import { createElement } from "react"; // ORACLE-EDIT L7 (ผู้คุม 19 พ.ย. รอบ 2): เรนเดอร์จอจริงแบบ qc-trips-t0.4d G4
 import { renderToStaticMarkup } from "react-dom/server";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
+import { fromT18Lane, t18ControlOk } from "./trips-lane-t18.mjs"; // ORACLE-EDIT (T1.8a รอบ 3 · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.8 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §3 ของ T1.8 เท่านั้น
 import { changedOnlyByMainMerge, fromMainMerge } from "./trips-main-merge.mjs"; // ORACLE-EDIT (ผู้คุม 19 พ.ย.: รวม main) — commit ฝั่ง main ที่รวมเข้ามา อยู่ที่เดียว
 import * as FX from "./trips-fixture.mjs";
 
@@ -35,6 +36,7 @@ const LABEL = "qc-trips-w1.3";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 loadTripsQcEnv(LABEL);
+(globalThis as unknown as Record<string, unknown>).AsyncLocalStorage ??= (await import("node:async_hooks")).AsyncLocalStorage; // ORACLE-EDIT (T1.8a รอบ 3): ตั้งก่อนโหลด @/… — facade trips ดึง notify-customer → chat → next/server ตอน import ⇒ ที่เก็บคำขอของ Next ต้องเห็น ALS ตั้งแต่แรก (เดิมตั้งทีหลัง ⇒ Invariant: AsyncLocalStorage accessed …)
 if (process.env.CI) { console.error(`🔴 ${LABEL}: ห้าม export CI (with-gate-lock ข้าม flock)`); process.exit(4); }
 pg.defaults.parseInputDatesAsUTC = true;
 
@@ -662,7 +664,7 @@ try {
     const same = (f: string) => !!tip && git(["ls-files", "--", f]).trim() !== "" && git(["diff", "--name-only", tip, "--", f]).trim() === "";
     const changed = [...new Set([...git(["diff", "--name-only", BASE_SHA, "--", ...FORBIDDEN_PATHS]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", ...FORBIDDEN_PATHS]).split("\n")].filter(Boolean))]
       .filter((f) => !f.startsWith("scratchpad/"));
-    const bad = changed.filter((f) => !same(f));
+    const bad = changed.filter((f) => !same(f) && !fromT18Lane(ROOT, f)); ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3)
     ok(bad.length === 0, `แตะไฟล์นอกขอบเขต: ${bad.slice(0, 6).join(", ")}`);
     // ฉากภาพ w1.3 ผู้ร่างเพิ่มพร้อมข้อสอบ ⇒ งบของ visual-trips นับจาก commit ล่าสุดที่ลงข้อสอบนี้ (ยังไม่ commit = BASE)
     const oracleBase = git(["log", "-1", "--format=%H", "--", "scripts/qc-trips-w1.3.mts"]).trim() || BASE_SHA;

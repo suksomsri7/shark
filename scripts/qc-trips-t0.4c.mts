@@ -21,6 +21,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import pg from "pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
+import { fromT18Lane, t18ControlOk } from "./trips-lane-t18.mjs"; // ORACLE-EDIT (T1.8a รอบ 3 · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.8 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §3 ของ T1.8 เท่านั้น
 import * as FX from "./trips-fixture.mjs";
 
 const LABEL = "qc-trips-t0.4c";
@@ -415,7 +416,7 @@ try {
     const base = git(["merge-base", "HEAD", "session/trips"]).trim() || BASE_SHA;
     ok(git(["cat-file", "-t", base]).trim() === "commit", `หาฐาน ${base} ไม่เจอ`);
     const changed = [...new Set([...git(["diff", "--name-only", base, "--", "src", "prisma"]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", "src", "prisma"]).split("\n")].filter(Boolean))];
-    const out = changed.filter((f) => !OWN_SRC.includes(f));
+    const out = changed.filter((f) => !OWN_SRC.includes(f) && !fromT18Lane(ROOT, f)); ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3)
     ok(out.length === 0, `แตะนอกไฟล์เจ้าของ: ${out.slice(0, 8).join(", ")}`);
   });
   await st("S-2", "ไม่มี migration/schema ใหม่ (prisma/ ไม่เปลี่ยนเทียบ merge-base) · core/sellable.ts ไม่เปลี่ยน (ไม่มีรหัสผลใหม่)", () => {
