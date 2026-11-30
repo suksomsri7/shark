@@ -79,7 +79,7 @@ export function bookingMoneyOf(b: BookingMoneyIn): BookingMoney {
   const T = b.passThroughSatang;
   const V = b.vatSatang;
   const net = b.paidSatang - b.refundedSatang;
-  if (b.pendingRefund) return { ...ZERO, counted: "PENDING_REFUND", seats: b.seats, heldSatang: net };
+  if (b.pendingRefund) return { ...ZERO, counted: "PENDING_REFUND", seats: b.status === "EXPIRED" ? 0 : b.seats, heldSatang: net }; // TRIPS W1.4b ▸ เงินรับหลังหมดเวลา ที่นั่ง 0 (P5) ◂
   if (b.departureCancelled === true && LIVE_SET.includes(b.status)) return { ...ZERO, counted: "EXCLUDED" };
   if (LIVE_SET.includes(b.status)) {
     const agentCollect = b.collectMode === "AGENT" || b.agentAccountId !== null;
@@ -353,7 +353,7 @@ export function bookingMoneyInOfRow(b: BookingMoneyRow, u: { unitVatRegistered: 
     vatRegistered,
     paidSatang: b.paidSatang,
     refundedSatang: b.refundedSatang,
-    pendingRefund: b.openRefund || (u.departureCancelled && LIVE_SET.includes(b.status) && b.paidSatang - b.refundedSatang > 0),
+    pendingRefund: b.openRefund || (u.departureCancelled && LIVE_SET.includes(b.status) && b.paidSatang - b.refundedSatang > 0) || (b.status === "EXPIRED" && b.paidSatang - b.refundedSatang > 0), // TRIPS W1.4b ▸ P5 ◂
     departureCancelled: u.departureCancelled,
     retained: b.retN > 0 ? [{ amountSatang: b.retAmount, vatSatang: b.retVat, passThroughSatang: b.retPt }] : [],
   };

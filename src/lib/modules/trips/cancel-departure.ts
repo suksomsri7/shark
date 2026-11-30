@@ -96,7 +96,7 @@ async function advisoryLockTx(tx: Tx, departureId: string): Promise<void> {
 }
 
 /** ด่านสิทธิ์ของทางนี้ (N3): membership สด → หน่วยของร้าน + canAccessUnit (ไม่ได้ ⇒ NOT_FOUND) → TRIPS → ทุกคีย์ต้องผ่าน (ไม่ผ่าน ⇒ FORBIDDEN) */
-async function gateAll(ctx: TripCtx, unitId: unknown, actions: readonly string[]): Promise<Gate | CancelFail> {
+export async function gateAll(ctx: TripCtx, unitId: unknown, actions: readonly string[]): Promise<Gate | CancelFail> { // TRIPS W1.4b ▸ ส่งออก (late-payment.ts) ◂
   if (!isRec(ctx) || typeof ctx.tenantId !== "string" || !ctx.tenantId || typeof ctx.actorUserId !== "string" || !ctx.actorUserId) return fail("NOT_FOUND");
   if (typeof unitId !== "string" || !unitId) return fail("VALIDATION", undefined, { fields: ["unitId"] });
   const db = tenantDb({ tenantId: ctx.tenantId });
@@ -380,7 +380,7 @@ async function fileFullRefundInTx(tx: Tx, c: Ctx, lb: MoneyBooking, o: { kind: s
     autoApproveUpTo: late ? 0 : INT4,
     fullRefund: true,
   });
-  if (f.status !== (late ? "QUOTED" : "APPROVED")) abort("STATE_CONFLICT", "INTEGRITY");
+  if (f.status !== "QUOTED" && (late || f.status !== "APPROVED")) abort("STATE_CONFLICT", "INTEGRITY"); // TRIPS W1.4b ▸ QUOTED ได้เสมอ (กฎกลาง P6: มีใบรับหลังหมดเวลา ⇒ ไม่อนุมัติเอง) · APPROVED เฉพาะไม่ late ◂
   // F5: เวลาอนุมัติแรก (นาฬิกาของคำขอ) — คำเตือนโอนค้างนับจากเวลานี้ · requote/ยื่นใหม่ไม่รีเซ็ต
   if (f.status === "APPROVED") await tx.$queryRaw`UPDATE "TripRefundRequest" SET "computed" = "computed" || ${JSON.stringify({ approvedAt: c.clock.iso })}::jsonb WHERE "id" = ${f.requestId} AND "tenantId" = ${g.tenantId} RETURNING "id"`;
   await tx.$queryRaw`

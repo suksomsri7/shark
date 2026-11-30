@@ -409,6 +409,7 @@ export const AUTOMATION_EVENTS: AutomationEventDef[] = [
   { value: "trips.departure.cancelled", label: "เมื่อยกเลิกรอบ" },
   { value: "trips.booking.cancel_choice_offered", label: "เมื่อร้านยกเลิกรอบแล้วเสนอทางเลือกให้การจอง" },
   { value: "trips.booking.cancel_choice_made", label: "เมื่อบันทึกทางเลือกของการจองในรอบที่ร้านยกเลิก" },
+  { value: "trips.booking.paid_after_expiry", label: "เมื่อร้านรับเงินที่ลูกค้าโอนหลังถือที่หมดเวลา" }, // TRIPS W1.4b ◂
   // ◂ TRIPS T0.3
   // ── T0.5 pricing ── TRIPS T0.5 ▸ ตัวยิง trips/prices.ts · trips/promo.ts · payload id/จำนวน/สตางค์ล้วน · เว็บฮุคได้จาก spread (ห้ามประกาศซ้ำที่ webhooks) ◂
   { value: "trips.price.changed", label: "เมื่อแก้ราคา/ฤดูกาล/กฎราคาทัวร์" },

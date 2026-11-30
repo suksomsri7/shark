@@ -275,7 +275,7 @@ export function duesShapeUnchanged(cur: readonly DueRow[], snap: unknown): boole
   });
 }
 /** ชั่วโมงผ่อนผันหลังเลยกำหนด (X11) จาก snapshot — ไม่ได้จด/ผิดรูป ⇒ null */
-function graceHoursOf(snap: unknown): number | null {
+export function graceHoursOf(snap: unknown): number | null { // TRIPS W1.4b ▸ ส่งออก (dueNow ของ late-payment.ts) ◂
   try {
     const v = snapshotValue(snap, "trips", "trips.pay.overdueGraceHours");
     return typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : null;
@@ -400,7 +400,7 @@ const payInput = z.strictObject({
   slipId: ID.optional(),
   reference: MONEY_REFERENCE.optional(),
 });
-type PayInput = z.infer<typeof payInput>;
+export type PayInput = z.infer<typeof payInput>; // TRIPS W1.4b ▸ ส่งออก (receiveInTx) ◂
 export type PaymentEventDTO = { id: string; dueId: string | null; amountSatang: number; vatSatang: number; passThroughSatang: number };
 export type PaymentValue = { bookingId: string; status: string; version: number; paidSatang: number; outstandingSatang: number; events: PaymentEventDTO[]; replayed: boolean };
 type ReceivedRow = { id: string; bookingId: string; kind: string; amountSatang: number; vatSatang: number; passThroughSatang: number; dueId: string | null; tender: string; slipId: string | null };
@@ -440,7 +440,7 @@ async function paymentValueOf(db: Tx, g: Gate, bookingId: string, rows: readonly
   };
 }
 /** สลิปที่อนุมัติแล้วของร้าน+หน่วยนี้ (อ่านอย่างเดียว · §6.3) — ไม่ผ่าน ⇒ Failure */
-async function slipGate(db: Tx, g: Gate, v: PayInput): Promise<Failure | null> {
+export async function slipGate(db: Tx, g: Gate, v: PayInput): Promise<Failure | null> { // TRIPS W1.4b ▸ ส่งออก (G10) ◂
   if (!v.slipId) return null;
   if (v.tender !== "PROMPTPAY" && v.tender !== "TRANSFER") return sellFail("VALIDATION", { reason: "TENDER_NOT_ALLOWED" });
   const rows = await db.$queryRaw<{ id: string; status: string; domain: string; refType: string; refId: string; amountSatang: number | null }[]>`
@@ -486,6 +486,11 @@ async function payTx(tx: Tx, c: Ctx, g: Gate, v: PayInput, base: string, keyHash
   if (shopCancelled && !v.slipId && !(tenderGroupOf(v.tender) === "BANK" && v.reference?.trim())) throw new BookingAbort("STATE_CONFLICT", { reason: "DEPARTURE_CANCELLED_SLIP_ONLY" }); // F1 (ก) สลิป/หลักฐานโอนเท่านั้น
   const refile = shopCancelled ? await (await import("./cancel-departure")).withdrawForPaymentInTx(tx, c, g, b) : null;
   if (await openRefundOf(tx, g, b.id)) throw new BookingAbort("STATE_CONFLICT", { reason: "REFUND_IN_PROGRESS" });
+  // TRIPS W1.4b ▸ เนื้อรับเงินแยกเป็น receiveInTx (ทางฟื้นของ late-payment.ts ใช้ร่วม) · hook รอบที่ร้านยกเลิกอยู่ที่นี่เท่านั้น ◂
+  return receiveInTx(tx, c, g, b, v, base, keyHash, bodyHash, { afterCas: refile ?? undefined, audit: shopCancelled ? { departureCancelled: true } : {} });
+}
+// TRIPS W1.4b ▸ ปันเข้างวด (2d) → CAS การจอง → [afterCas] → 2h · ผู้เรียกถือ advisory pay:<booking> + แถวการจอง (2b) แล้ว · b = แถวใต้ล็อก (สถานะ/รุ่นที่ CAS) ◂
+export async function receiveInTx(tx: Tx, c: Ctx, g: Gate, b: MoneyBooking, v: PayInput, base: string, keyHash: string, bodyHash: string, o: { afterCas?: () => Promise<void>; audit?: MoneyAuditVal } = {}): Promise<{ value: PaymentValue }> {
   const payable = payableOfSnapshot(b.policySnapshot);
   const vatCtx = receiptVatCtxOf(b.policySnapshot);
   if (payable === null || !vatCtx) throw new BookingAbort("VALIDATION", { reason: "SNAPSHOT_INVALID" });
@@ -531,7 +536,7 @@ async function payTx(tx: Tx, c: Ctx, g: Gate, v: PayInput, base: string, keyHash
     RETURNING "version", "paidSatang"`;
   const nb = cas[0];
   if (!nb) throw new BookingAbort("STATE_CONFLICT");
-  if (refile) await refile(); // T1.6a1 N13
+  if (o.afterCas) await o.afterCas(); // T1.6a1 N13 (refile ของ payTx) · TRIPS W1.4b ▸ ผ่านพารามิเตอร์ ◂
   // 2h
   const evts: MoneyEvt[] = events.map((e) => ({ type: "trips.payment.received", key: e.id, payload: { dueId: e.dueId, bookingId: b.id, amountSatang: e.amountSatang, dueAt: new Date(e.dueAt).toISOString() } }));
   if (to !== b.status) {
@@ -553,7 +558,7 @@ async function payTx(tx: Tx, c: Ctx, g: Gate, v: PayInput, base: string, keyHash
       tender: v.tender,
       slices: events.map((e) => `${e.dueId}:${e.amountSatang}:${e.vatSatang}:${e.passThroughSatang}`).join(","),
       slipId: v.slipId ?? null,
-      ...(shopCancelled ? { departureCancelled: true } : {}), // T1.6a1 H7 ▸ ข้อเท็จจริงว่าเข้ากิ่งรอบที่ร้านยกเลิก ◂
+      ...o.audit, // T1.6a1 H7 departureCancelled (จาก payTx) · TRIPS W1.4b ▸ late (ทางฟื้น) ◂
       idemKeyHash: keyHash,
       bodyHash,
       ...(v.reference ? { reference: v.reference } : {}),
@@ -571,6 +576,44 @@ async function payTx(tx: Tx, c: Ctx, g: Gate, v: PayInput, base: string, keyHash
       replayed: false,
     },
   };
+}
+
+// TRIPS W1.4b ▸ เงินที่รับหลังถือที่หมดเวลา (ใบสั่ง W1.4b §5.3 §6.2) — ไม่ผูกงวด · คีย์ใบรับ `rcv:late:<sha40>:<i>` ◂
+export const LATE_RECEIPT_PREFIX = "rcv:late:";
+/** มีใบรับหลังหมดเวลาบนการจองนี้ (ตัวเดียวของเงื่อนไข `rcv:late:` · กฎกลาง P6 อ่านตัวนี้) */
+export async function lateReceiptOf(db: Tx, g: { tenantId: string; unitId: string }, bookingId: string): Promise<boolean> {
+  const rows = await db.$queryRaw<{ x: number }[]>`
+    SELECT 1 AS "x" FROM "TripMoneyEvent" WHERE "bookingId" = ${bookingId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "kind" = 'RECEIVED' AND left("idempotencyKey", ${LATE_RECEIPT_PREFIX.length}) = ${LATE_RECEIPT_PREFIX} LIMIT 1`;
+  return rows.length > 0;
+}
+/** เลขอ้างอิงนี้เคยอยู่ในใบรับ RECEIVED ของร้านนี้ (ทุกหน่วย · lower(trim) · P9 · ไม่มีดัชนี = หนี้ migration Q-R1-4) */
+export async function referenceUsedOf(db: Tx, tenantId: string, reference: string): Promise<boolean> {
+  const rows = await db.$queryRaw<{ x: number }[]>`
+    SELECT 1 AS "x" FROM "TripMoneyEvent" WHERE "tenantId" = ${tenantId} AND "kind" = 'RECEIVED' AND "reference" IS NOT NULL AND lower(trim("reference")) = lower(trim(${reference})) LIMIT 1`;
+  return rows.length > 0;
+}
+/** ใบรับไม่ผูกงวด (dueId null · ไม่แตะงวด P3) + CAS การจอง EXPIRED (paid += n · version + 1) + อีเวนต์/audit เดิม — ผู้เรียกถือ pay:<booking> + 2b แล้ว */
+export async function writeLateReceiptInTx(tx: Tx, c: Ctx, g: Gate, b: MoneyBooking, v: PayInput, base: string, split: { amountSatang: number; vatSatang: number; passThroughSatang: number }): Promise<{ receiptId: string; version: number; paidSatang: number }> {
+  const id = newId("tme_");
+  const iso = c.clock.iso;
+  await tx.$queryRaw`
+    INSERT INTO "TripMoneyEvent" ("id", "tenantId", "unitId", "bookingId", "kind", "amountSatang", "vatSatang", "passThroughSatang", "dueId", "tender",
+      "postingStatus", "postingAttempts", "slipId", "idempotencyKey", "reference", "createdAt", "updatedAt")
+    VALUES (${id}, ${g.tenantId}, ${g.unitId}, ${b.id}, 'RECEIVED', ${split.amountSatang}, ${split.vatSatang}, ${split.passThroughSatang}, NULL, ${v.tender},
+      'UNPOSTED', 0, ${v.slipId ?? null}::text, ${`${base}:1`}, ${v.reference?.trim() || null}::text, ${iso}::timestamp, ${iso}::timestamp)
+    RETURNING "id"`;
+  const cas = await tx.$queryRaw<{ version: number; paidSatang: number }[]>`
+    UPDATE "TripBooking" SET "paidSatang" = "paidSatang" + ${split.amountSatang}, "version" = "version" + 1, "updatedAt" = now()
+    WHERE "id" = ${b.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "status" = 'EXPIRED' AND "version" = ${b.version}
+    RETURNING "version", "paidSatang"`;
+  const nb = cas[0];
+  if (!nb) throw new BookingAbort("STATE_CONFLICT");
+  await emitMoney(tx, g, [{ type: "trips.payment.received", key: id, payload: { dueId: null, bookingId: b.id, amountSatang: split.amountSatang, dueAt: null } }]);
+  await auditMoney(tx, { tenantId: g.tenantId, unitId: g.unitId, actor: c.actor }, "trips.payment.record", { type: "TripBooking", id: b.id }, {
+    status: "EXPIRED", version: nb.version, amountSatang: split.amountSatang, tender: v.tender, slices: `-:${split.amountSatang}:${split.vatSatang}:${split.passThroughSatang}`,
+    slipId: v.slipId ?? null, late: true, ...(v.reference ? { reference: v.reference } : {}),
+  }, { status: "EXPIRED", version: b.version, paidSatang: b.paidSatang });
+  return { receiptId: id, version: nb.version, paidSatang: Number(nb.paidSatang) };
 }
 
 /**

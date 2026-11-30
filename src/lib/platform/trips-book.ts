@@ -26,6 +26,7 @@ import {
   findBookSelfFacts,
   getAvailability,
   holdTrips,
+  lateStateOf, // TRIPS W1.4b ◂
   loadBookCatalog,
   loadBookDay,
   loadBookDeparture,
@@ -1158,7 +1159,8 @@ async function expiredVMOf(o: Opened, unit: { id: string; tz: string }, dep: Boo
   const now: BookExpiredVM["now"] = !a ? null : a.saleBlock !== null ? { state: "CLOSED", left: 0 } : { state: a.publicLeft <= 0 ? "FULL" : a.showLeft ? "LOW" : "OPEN", left: a.publicLeft };
   const agent = row.collectMode === "AGENT" || !facts || facts.channel.startsWith("AGENT") || facts.agentAccountId !== null;
   const secret = o.secret;
-  const open = now !== null && now.state !== "CLOSED" && !agent && (await bookSaleState({ tenantId, unitId: unit.id, productId: dep.productId }, o.now)) === "OPEN";
+  const late = row.paidSatang > 0 || (await lateStateOf({ tenantId, unitId: unit.id }, row.bookingId).catch(() => null))?.hadLateRequest !== false; // TRIPS W1.4b ▸ มีเงิน/คำขอ LATE ⇒ ไม่มีลิงก์ถือใหม่ · ก้อนรอบเต็ม (อ่านไม่ได้ ⇒ ซ่อน) ◂
+  const open = !late && now !== null && now.state !== "CLOSED" && !agent && (await bookSaleState({ tenantId, unitId: unit.id, productId: dep.productId }, o.now)) === "OPEN"; // TRIPS W1.4b ▸ !late ◂
   // มติ D13: รายการเสริมที่พาไปได้ = ที่หน้าสินค้าเสนอจริง (optionsOf ตัวเดียวกับหน้า) · ที่หน้าไม่เสนอ (เช่นต่อวัน/ต่อคืนของทริปหลายวัน) ⇒ ไม่พา + partial
   const slot: BookDaySlot = { departureId: row.departureId, optionId: dep.optionId, optionName: { text: null, fallback: false }, startsAt: dep.startsAt, startTime: dep.startTime, timeText: dep.timeText, status: "OPEN", publicLeft: now?.left ?? 0, saleBlock: null };
   const offered = open ? new Set((await optionsOf(o, ctxOf(o, unit.id, locale), { unitId: unit.id, productId: dep.productId, slot, token: null }, cat).catch(() => null))?.extras.map((e) => e.ref) ?? []) : new Set<string>();
