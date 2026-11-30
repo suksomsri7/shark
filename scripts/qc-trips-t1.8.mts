@@ -415,8 +415,11 @@ try {
     ok(!/@\/lib\/core\/db|prisma|tenantDb/.test(s), "แตะฐาน"); ok(!/Date\.now\(\)|new Date\(\s*\)/.test(s), "อ่านเวลาเครื่อง");
   });
   await st("S-6", "[code] ไฟล์ trips ที่แตะไม่มี AT TIME ZONE · ไม่มี LIKE/startsWith บน dedupeKey (R10)", () => {
+    // ORACLE-EDIT (r2): ไฟล์ที่มีอยู่ก่อนใบ (jobs.ts มี AT TIME ZONE ของ T0.8 runPdpaPurge ตั้งแต่ d13923f8e · ตรงกับ session/trips) ⇒ ตรวจเฉพาะบรรทัดที่ใบนี้เพิ่ม · ไฟล์ใหม่ ⇒ ทั้งไฟล์
     for (const f of [NCORE, NSVC, JOBS, BSCR, MANI]) {
-      const s = stripComments(read(f)); if (!s || same(f)) continue;
+      if (!read(f) || same(f)) continue;
+      const isNew = !BASE || !git(["ls-tree", "--name-only", BASE, "--", f]).trim();
+      const s = stripComments(isNew ? read(f) : git(["diff", "-U0", BASE, "--", f]).split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++")).map((l) => l.slice(1)).join("\n"));
       ok(!/AT TIME ZONE/i.test(s), `${f}: AT TIME ZONE`);
       ok(!/dedupeKey"?\s*(LIKE|ILIKE)|dedupeKey\s*:\s*\{\s*(startsWith|contains)/i.test(s), `${f}: อ่าน dedupeKey แบบคำนำ`);
     }
@@ -455,6 +458,8 @@ try {
   const notify = (bookingId: string, kind: string, now: Date, extra: Rec = {}, unit = uA, tenant = tA) => call(TRI, "notifyTripBooking", { tenantId: tenant, unitId: unit }, { bookingId, kind, ...extra }, { now });
   const runJob = (now: Date, extra: Rec = {}) => call(TRI, "runCustomerMessages", now, { tenantIds: [tA], ...extra });
   const keyOf = (kind: string, p: Rec): string => String(ncFn("tripsMsgKey")?.(kind, p) ?? "");
+  /** ORACLE-EDIT (r2): เวลาเงียบ 1 นาทีที่ห่างเวลาเครื่องตอนนี้ 12 ชม. (เวลาไทย) ⇒ เส้นที่อ่านเวลาเครื่อง (consumer) ไม่ตกเวลาเงียบไม่ว่ารันกี่โมง */
+  const farQuiet = () => { const t = new Date(Date.now() + 7 * HOUR + 12 * HOUR); const hm = (d: Date) => `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`; return { start: hm(t), end: hm(new Date(t.getTime() + MIN)) }; };
   const resetLog = async () => pool.query(`DELETE FROM "ServiceMessageLog" WHERE "tenantId" = ANY($1::text[]) AND domain = 'trips'`, [tenantIds]);
 
   await group("P", "ตัวช่วยบริสุทธิ์ (notify-core)", needCore, async () => {
@@ -465,8 +470,17 @@ try {
     await st("P-2", "[pure] tripsMsgKey: id รูปเบอร์ (tb0812345678…) ⇒ กุญแจไม่ตรง TH_PHONE_RE · ไม่มีตัวเลข · ≤ 200 · รูป §4.5 ครบ 3 ชนิด", () => {
       const f = ncFn("tripsMsgKey")!;
       const ks = [f("confirmation", { bookingId: "tb0812345678ab00" }), f("reminder1Day", { bookingId: "tb0812345678ab00", departureId: "td0899999999zz00", travelDate: "2027-03-02" }), f("paymentDue", { bookingId: "tb0812345678ab00", dueId: "tp0612345678", eventId: "cm0912345678" })].map(String);
-      for (const k of ks) { ok(!TH_PHONE_RE.test(k) && !/\d/.test(k) && k.length <= 200 && /^[A-Za-z:._-]+$/.test(k), `กุญแจ ${k}`); ok(k.startsWith("trips:tbAIBCDEFGHIabAA:"), `คำนำ ${k}`); }
-      ok(ks[0].endsWith(":confirmation") && ks[1].includes(":reminder1Day:") && ks[2].includes(":paymentDue:"), fmt(ks));
+      // ORACLE-EDIT (r2 · มติผู้คุม P-2): ส่วน "ชนิด" (ช่องที่ 3) = ชื่อคงที่จากทะเบียน (reminder1Day มีเลขได้) · ส่วน id/วันที่ต้องไม่มีตัวเลข
+      //   · กุญแจทั้งเส้นต้องผ่านตัวกรองจริงของประตู (DEDUPE_RE + TH_PHONE_RE ของ notify-customer.ts:97–98) — เดิม `!/\d/` ทั้งเส้นขัดกับรูป §4.5 เอง
+      const GATE_DEDUPE_RE = /^[A-Za-z0-9:._-]+$/; // = notify-customer.ts:97
+      for (const [i, k] of ks.entries()) {
+        const seg = k.split(":"); const kind = KINDS_A[i];
+        ok(seg[0] === "trips" && seg[2] === kind, `รูปกุญแจ ${k}`);
+        ok(seg.filter((_, j) => j !== 2).every((x) => !/\d/.test(x)), `ส่วน id/วันที่มีตัวเลข ${k}`);
+        ok(!TH_PHONE_RE.test(k) && GATE_DEDUPE_RE.test(k) && k.length <= 200, `กุญแจไม่ผ่านตัวกรองของประตู ${k}`);
+        ok(k.startsWith("trips:tbAIBCDEFGHIabAA:"), `คำนำ ${k}`);
+      }
+      ok(ks[0] === "trips:tbAIBCDEFGHIabAA:confirmation" && ks[1].split(":").length === 5 && ks[2].split(":").length === 5, fmt(ks));
       ok(f("reminder1Day", { bookingId: "tbaa", departureId: "dd", travelDate: "2027-03-02" }) !== f("reminder1Day", { bookingId: "tbaa", departureId: "dd", travelDate: "2027-03-05" }), "วันต่าง กุญแจต้องต่าง");
     });
     await st("P-3", "[pure] reminderWindow: รอบ 2027-03-02 Bangkok ⇒ [2027-03-01 17:00+07, 2027-03-02 00:00+07) · Tokyo ⇒ เวลาญี่ปุ่น", () => {
@@ -547,17 +561,18 @@ try {
       await resetLog(); const night = BKK("2027-03-01", "23:30");
       await pool.query(`UPDATE "TripBooking" SET "createdAt" = $2 WHERE id = $1`, [BK.K1, BKK("2027-03-01", "23:10")]);
       await pool.query(`UPDATE "TripBooking" SET "createdAt" = $2 WHERE id = $1`, [BK.K2, BKK("2027-03-01", "20:00")]);
-      const a = await notify(BK.K1, "confirmation", night), b = await notify(BK.K2, "confirmation", night);
-      eq(a.status, "SENT", fmt(a)); eq(b.status, "SKIPPED_QUIET", fmt(b)); eq(new Date(String(b.retryAt)).toISOString(), BKK("2027-03-02", "08:00").toISOString(), "retryAt");
-      await pool.query(`UPDATE "TripBooking" SET "createdAt" = $2 WHERE "tenantId" = $1`, [tA, new Date(NOW0.getTime() - 20 * HOUR)]);
+      try { // ORACLE-EDIT (r2): คืนฟิกซ์เจอร์ใน finally (กันแดงลาม)
+        const a = await notify(BK.K1, "confirmation", night), b = await notify(BK.K2, "confirmation", night);
+        eq(a.status, "SENT", fmt(a)); eq(b.status, "SKIPPED_QUIET", fmt(b)); eq(new Date(String(b.retryAt)).toISOString(), BKK("2027-03-02", "08:00").toISOString(), "retryAt");
+      } finally { await pool.query(`UPDATE "TripBooking" SET "createdAt" = $2 WHERE "tenantId" = $1`, [tA, new Date(NOW0.getTime() - 20 * HOUR)]); }
     });
     await st("C-5", "[service] สถานะ HOLD/CANCELLED · ช่องทาง OTA/IMPORT ⇒ ไม่เรียกประตู (ไม่มีแถว · ไม่มี push)", async () => {
       await resetLog(); const m = mark();
       for (const [col, val] of [["status", "HOLD"], ["status", "CANCELLED"], ["channel", "OTA"], ["channel", "IMPORT"]] as const) {
         const prev = (await q<Rec>(`SELECT "${col}" AS v FROM "TripBooking" WHERE id = $1`, [BK.K3]))[0]?.v;
         await pool.query(`UPDATE "TripBooking" SET "${col}" = $2 WHERE id = $1`, [BK.K3, val]);
-        const r = await notify(BK.K3, "confirmation", NOW0); ok(!["SENT", "NO_CHANNEL", "SENDING"].includes(String(r.status)), `${col}=${val}: ${fmt(r)}`);
-        await pool.query(`UPDATE "TripBooking" SET "${col}" = $2 WHERE id = $1`, [BK.K3, prev]);
+        try { const r = await notify(BK.K3, "confirmation", NOW0); ok(!["SENT", "NO_CHANNEL", "SENDING"].includes(String(r.status)), `${col}=${val}: ${fmt(r)}`); }
+        finally { await pool.query(`UPDATE "TripBooking" SET "${col}" = $2 WHERE id = $1`, [BK.K3, prev]); } // ORACLE-EDIT (r2): คืนฟิกซ์เจอร์ใน finally (กันแดงลาม)
       }
       eq(pushesSince(m).length, 0, "push"); eq((await tripRows()).length, 0, "แถว log");
     });
@@ -567,8 +582,8 @@ try {
       ok(!sql.some((s) => /ServiceMessageLog/.test(s)), "แตะ ServiceMessageLog");
       await enableKinds(uA, { confirmation: true });
       await setV([{ key: "trips.msg.enabled", scope: "PRODUCT", scopeId: PRD.R.id, value: Object.fromEntries([...KINDS_A, ...OTHER_KINDS, "minNotMet", "insuranceMissing", "licenseExpiring", "pdpaRequestDue"].map((k) => [k, false])) }]);
-      eq((await notify(BK.K1, "confirmation", NOW0)).status, "DISABLED", "ชั้นสินค้า");
-      await pool.query(`DELETE FROM "SettingValue" WHERE "tenantId" = $1 AND key = 'trips.msg.enabled' AND scope = 'PRODUCT'`, [tA]);
+      try { eq((await notify(BK.K1, "confirmation", NOW0)).status, "DISABLED", "ชั้นสินค้า"); }
+      finally { await pool.query(`DELETE FROM "SettingValue" WHERE "tenantId" = $1 AND key = 'trips.msg.enabled' AND scope = 'PRODUCT'`, [tA]); } // ORACLE-EDIT (r2): คืนฟิกซ์เจอร์ใน finally (กันแดงลาม)
     });
     await st("C-7", "[service] ค่าเริ่มของทะเบียน: หน่วยที่ไม่เคยตั้ง T69 ⇒ ไม่ส่งชนิดใดเลย (R5)", async () => {
       const getDef = fnOf(SETI, "getDef")!; const d = asRec(asRec(getDef("trips.msg.enabled"))?.defaults) ?? {};
@@ -626,20 +641,30 @@ try {
     });
     await st("M-4", "[service] ย้ายรอบระหว่าง claim กับ ส่ง (กุญแจของ D1 · การจองอยู่ D5 แล้ว) ⇒ ยับยั้ง (SKIPPED_PRECHECK_* · ไม่มี push)", async () => {
       await resetLog(); await pool.query(`UPDATE "TripBooking" SET "departureId" = $2, "travelDate" = $3 WHERE id = $1`, [BK.K4, DEP.D5, D5]);
-      const m = mark(); const r = await notify(BK.K4, "reminder1Day", BKK("2027-03-01", "17:00"), { departureId: DEP.D1, travelDate: D1 });
-      ok(r.status !== "SENT", fmt(r)); eq(pushesSince(m).length, 0, "push");
-      await pool.query(`UPDATE "TripBooking" SET "departureId" = $2, "travelDate" = $3 WHERE id = $1`, [BK.K4, DEP.D1, D1]);
+      try { // ORACLE-EDIT (r2): คืนฟิกซ์เจอร์ใน finally (กันแดงลาม)
+        const m = mark(); const r = await notify(BK.K4, "reminder1Day", BKK("2027-03-01", "17:00"), { departureId: DEP.D1, travelDate: D1 });
+        ok(r.status !== "SENT", fmt(r)); eq(pushesSince(m).length, 0, "push");
+      } finally { await pool.query(`UPDATE "TripBooking" SET "departureId" = $2, "travelDate" = $3 WHERE id = $1`, [BK.K4, DEP.D1, D1]); }
     });
     await st("M-5", "[job] คำขอคืนเงินเปิด ⇒ รอบนี้ไม่เตือนและไม่เขียนแถว · คำขอถูกปฏิเสธภายหลัง ⇒ รอบถัดไปเตือนได้ (R4)", async () => {
-      await resetLog(); const rq = await insertRow("TripRefundRequest", { id: rid("rq"), tenantId: tA, unitId: uA, bookingId: BK.K1, status: "REQUESTED", updatedAt: new Date() });
-      await runJob(BKK("2027-03-01", "17:00")); ok(!(await tripRows()).some((x) => x.dedupeKey === remK1()), "มีแถวขณะคำขอเปิด");
-      await pool.query(`UPDATE "TripRefundRequest" SET status = 'REJECTED' WHERE id = $1`, [rq]);
-      await runJob(BKK("2027-03-01", "17:15")); eq((await tripRows()).filter((x) => x.dedupeKey === remK1() && x.status === "SENT").length, 1, "หลังปฏิเสธ");
+      // ORACLE-EDIT (r2): ฟิกซ์เจอร์ต้องผ่าน CHECK ของตาราง (by · reasonKind · choice — migration 20270201000100_trips:958–961) · ลบคำขอใน finally (คำขอเปิดค้าง ⇒ HELD ลามกลุ่ม D)
+      await resetLog(); const rq = await insertRow("TripRefundRequest", { id: rid("rq"), tenantId: tA, unitId: uA, bookingId: BK.K1, status: "REQUESTED", by: "STAFF", reasonKind: "CUSTOMER", choice: "MONEY", updatedAt: new Date() });
+      try {
+        await runJob(BKK("2027-03-01", "17:00")); ok(!(await tripRows()).some((x) => x.dedupeKey === remK1()), "มีแถวขณะคำขอเปิด");
+        await pool.query(`UPDATE "TripRefundRequest" SET status = 'REJECTED' WHERE id = $1`, [rq]);
+        await runJob(BKK("2027-03-01", "17:15")); eq((await tripRows()).filter((x) => x.dedupeKey === remK1() && x.status === "SENT").length, 1, "หลังปฏิเสธ");
+      } finally { await pool.query(`DELETE FROM "TripRefundRequest" WHERE id = $1`, [rq]); }
     });
     await st("M-6", "[job] รอบถูกร้านยกเลิก ⇒ ไม่เตือน", async () => {
+      // ORACLE-EDIT (r2): เดิมนับแถวเตือนทั้งร้าน — 17:00 ไทย = 19:00 JST อยู่ในหน้าต่างของ KT (หน่วยโตเกียว เปิด reminder1Day ตั้งแต่ต้นกลุ่ม) ⇒ 1 แถวเสมอ
+      //   ⇒ นับเฉพาะกุญแจของรอบ D1 + ตัวควบคุมบวก: KT ต้องถูกเตือนในรอบงานเดียวกัน (งานรันจริง) · คืนรอบเป็น OPEN ใน finally (กันแดงลาม M-8 D X E T L)
       await resetLog(); await pool.query(`UPDATE "TripDeparture" SET status = 'CANCELLED' WHERE id = $1`, [DEP.D1]);
-      await runJob(BKK("2027-03-01", "17:00")); eq((await tripRows()).filter((x) => x.messageKey === "reminder1Day").length, 0, "แถวเตือน");
-      await pool.query(`UPDATE "TripDeparture" SET status = 'OPEN' WHERE id = $1`, [DEP.D1]);
+      try {
+        await runJob(BKK("2027-03-01", "17:00")); const rows = (await tripRows()).filter((x) => x.messageKey === "reminder1Day");
+        const d1 = String(ncFn("keyId")!(DEP.D1));
+        eq(rows.filter((x) => x.dedupeKey.includes(`:${d1}:`)).length, 0, "แถวเตือนของรอบที่ยกเลิก");
+        ok(rows.some((x) => x.dedupeKey === keyOf("reminder1Day", { bookingId: BK.KT, departureId: DEP.DT, travelDate: D1 })), "ตัวควบคุม: KT (รอบที่ยังเปิด) ต้องถูกเตือนในรอบงานเดียวกัน");
+      } finally { await pool.query(`UPDATE "TripDeparture" SET status = 'OPEN' WHERE id = $1`, [DEP.D1]); }
     });
     await st("M-7", "[job] หน่วยโตเกียว: 16:30 JST ⇒ ไม่ส่ง · 17:00 JST (= 15:00 ไทย) ⇒ ส่ง (เขตเวลาหน่วย)", async () => {
       await resetLog(); const k = keyOf("reminder1Day", { bookingId: BK.KT, departureId: DEP.DT, travelDate: D1 });
@@ -654,8 +679,14 @@ try {
 
   await group("D", "งวดจ่ายใกล้ครบ (R3)", needFeature, async () => {
     await resetLog(); await enableKinds(uA, { paymentDue: true });
-    const due = await insertRow("TripPaymentDue", { id: rid("due"), tenantId: tA, unitId: uA, bookingId: BK.K1, seq: 91, kind: "BALANCE", dueAt: BKK("2027-03-01", "20:00"), amountSatang: 100_000, vatableSatang: 0, passThroughSatang: 0, paidSatang: 40_000, status: "PARTLY_PAID", updatedAt: new Date() });
-    const evt = (id: string) => ({ id, tenantId: tA, unitId: uA, type: "trips.payment.due_soon", payload: { dueId: due, bookingId: BK.K1, amountSatang: 999_999, dueAt: BKK("2027-03-01", "20:00").toISOString() } });
+    // ORACLE-EDIT (r2): consumer ไม่มี now (สัญญา §4.10 onTripsNotifyEvent(evt)) ⇒ อ่านเวลาเครื่อง · paymentDue เคารพเวลาเงียบ (§4.2) ⇒ D-1..D-3 ขึ้นกับนาฬิกาจริง
+    //   ⇒ ระหว่าง D-1..D-3 ตั้งเวลาเงียบของหน่วยเป็นช่วง 1 นาทีที่ห่างเวลาจริง 12 ชม. (farQuiet) และ dueAt ≥ เวลาจริง + 7 วัน · คืน 21:00–08:00 ใน finally
+    //   · พฤติกรรมเวลาเงียบของ paymentDue ตรวจแบบกำหนดได้ใน D-4 (now จำลอง ผ่าน notifyTripBooking)
+    const dueAt = new Date(Math.max(BKK("2027-03-01", "20:00").getTime(), Date.now() + 7 * 24 * HOUR));
+    const due = await insertRow("TripPaymentDue", { id: rid("due"), tenantId: tA, unitId: uA, bookingId: BK.K1, seq: 91, kind: "BALANCE", dueAt, amountSatang: 100_000, vatableSatang: 0, passThroughSatang: 0, paidSatang: 40_000, status: "PARTLY_PAID", updatedAt: new Date() });
+    const evt = (id: string) => ({ id, tenantId: tA, unitId: uA, type: "trips.payment.due_soon", payload: { dueId: due, bookingId: BK.K1, amountSatang: 999_999, dueAt: dueAt.toISOString() } });
+    await setV([{ key: "messaging.quietHours", scope: "UNIT", scopeId: uA, value: farQuiet() }]);
+    try {
     await st("D-1", "[service] consumer due_soon ⇒ push 1 · กุญแจ = …:paymentDue:<due>:<evt.id> · ยอดค้างจากข้อมูลสด ฿600.00 (ไม่ใช่ payload)", async () => {
       const m = mark(); await call(TRI, "onTripsNotifyEvent", evt("cmqcevtone"));
       eq(pushesSince(m).length, 1, "push"); ok(textOf(pushesSince(m)[0]!).includes("600.00") && !textOf(pushesSince(m)[0]!).includes("9,999"), textOf(pushesSince(m)[0]!).slice(0, 200));
@@ -672,6 +703,21 @@ try {
       await pool.query(`UPDATE "TripBooking" SET currency = 'USD' WHERE id = $1`, [BK.K1]); await call(TRI, "onTripsNotifyEvent", evt("cmqcevtusd")); await pool.query(`UPDATE "TripBooking" SET currency = 'THB' WHERE id = $1`, [BK.K1]);
       await pool.query(`UPDATE "TripBooking" SET "collectMode" = 'AGENT' WHERE id = $1`, [BK.K1]); await call(TRI, "onTripsNotifyEvent", evt("cmqcevtagt")); await pool.query(`UPDATE "TripBooking" SET "collectMode" = 'SHOP' WHERE id = $1`, [BK.K1]);
       eq(pushesSince(m).length, 0, "push");
+      // ORACLE-EDIT (r2): ตัวควบคุมบวกหลังคืนค่า — event ใหม่ของงวดเดิมต้องส่งได้ (กันข้อนี้ผ่านแบบว่างเปล่า)
+      const m2 = mark(); await call(TRI, "onTripsNotifyEvent", evt("cmqcevtctl")); eq(pushesSince(m2).length, 1, "ตัวควบคุม: หลังคืนค่าต้องส่งได้");
+    });
+    } finally {
+      await pool.query(`UPDATE "TripPaymentDue" SET status = 'PARTLY_PAID', "paidSatang" = 40000 WHERE id = $1`, [due]).catch(() => undefined);
+      await pool.query(`UPDATE "TripBooking" SET currency = 'THB', "collectMode" = 'SHOP' WHERE id = $1`, [BK.K1]).catch(() => undefined);
+      await setV([{ key: "messaging.quietHours", scope: "UNIT", scopeId: uA, value: { start: "21:00", end: "08:00" } }]).catch(() => undefined);
+    }
+    // ORACLE-EDIT (r2): ข้อใหม่ — เวลาเงียบของ paymentDue แบบกำหนดได้ (now จำลอง · เวลาเงียบ 21:00–08:00 จริงของหน่วย)
+    await st("D-4", "[service] paymentDue เคารพเวลาเงียบ: 23:00 ⇒ SKIPPED_QUIET + retryAt 08:00 ไม่มี push · กุญแจเดิมหลัง 08:00 ⇒ SENT 1", async () => {
+      const night = BKK("2027-02-28", "23:00"), morning = BKK("2027-03-01", "08:30"); ok(morning.getTime() < dueAt.getTime(), "dueAt");
+      const x = { dueId: due, eventId: "cmqcevtquiet" }; const m = mark();
+      const a = await notify(BK.K1, "paymentDue", night, x); eq(a.status, "SKIPPED_QUIET", fmt(a)); eq(new Date(String(a.retryAt)).toISOString(), BKK("2027-03-01", "08:00").toISOString(), "retryAt");
+      eq(pushesSince(m).length, 0, "push ในเวลาเงียบ");
+      const b = await notify(BK.K1, "paymentDue", morning, x); eq(b.status, "SENT", fmt(b)); eq(b.dedupeKey, a.dedupeKey, "กุญแจเดิม"); eq(pushesSince(m).length, 1, "push หลังเวลาเงียบ");
     });
   });
 
@@ -698,6 +744,9 @@ try {
   await group("E", "ซ้ำ · พร้อมกัน", needFeature, async () => {
     await resetLog(); await enableKinds(uA, { confirmation: true });
     const ev = { id: "cmqcconfone", tenantId: tA, unitId: uA, type: "trips.booking.confirmed", payload: { bookingId: BK.K1, unitId: uA, departureId: DEP.D1, status: "CONFIRMED", channel: "COUNTER", amountSatang: 300_000 } };
+    // ORACLE-EDIT (r2): E-1/E-2 ผ่าน consumer (เวลาเครื่อง) ⇒ เวลาเงียบ farQuiet ระหว่างกลุ่ม · คืน 21:00–08:00 ใน finally (เวลาเงียบของ confirmation ตรวจแบบกำหนดได้ใน C-4 · J-2)
+    await setV([{ key: "messaging.quietHours", scope: "UNIT", scopeId: uA, value: farQuiet() }]);
+    try {
     await st("E-1", "[service] consumer event เดียวกัน 2 ครั้งติด ⇒ push 1", async () => { const m = mark(); await call(TRI, "onTripsNotifyEvent", ev); await call(TRI, "onTripsNotifyEvent", ev); eq(pushesSince(m).length, 1, "push"); });
     await st("E-2", "[service] 8 ทางพร้อมกัน (consumer + notifyTripBooking) ⇒ push 1 · แถว SENT 1", async () => {
       await resetLog(); const m = mark();
@@ -709,12 +758,17 @@ try {
       eq(a.status, "FAILED", fmt(a)); ok(b.status === "FAILED" || b.status === "QUOTA", fmt(b));
       ok((await tripRows()).some((x) => x.status === "QUOTA"), "ไม่มีแถว QUOTA");
     });
+    } finally { FAKE_MODE = "ok"; await setV([{ key: "messaging.quietHours", scope: "UNIT", scopeId: uA, value: { start: "21:00", end: "08:00" } }]).catch(() => undefined); }
   });
 
   await group("J", "งาน: ลองซ้ำ · จังหวะ (R10)", () => needFeature() ?? needJob(), async () => {
     await resetLog(); await enableKinds(uA, { confirmation: true });
     const k1 = keyOf("confirmation", { bookingId: BK.K1 });
-    const ob = await insertRow("OutboxEvent", { id: rid("ob"), tenantId: tA, unitId: uA, type: "trips.booking.confirmed", idempotencyKey: `trips.booking.confirmed:${BK.K1}`, payload: JSON.stringify({ bookingId: BK.K1 }), status: "DONE", createdAt: new Date(NOW0.getTime() - 2 * HOUR), updatedAt: new Date() }).catch(() => "");
+    // ORACLE-EDIT (r2): bookTripsNow เขียน OutboxEvent `trips.booking.confirmed:<K1>` ไว้แล้ว (booking.ts:1102) ⇒ เดิม INSERT ชน unique (tenantId, idempotencyKey)
+    //   ⇒ ใช้แถวจริงของ K1 (payload จริง) ย้าย createdAt เป็น NOW0−2ชม. · event ชนิดลองซ้ำของการจองอื่นย้ายออกนอกหน้าต่าง 48 ชม. (ไม่ขึ้นกับนาฬิกาจริง) · ไม่มีแถวจริง ⇒ INSERT กุญแจไม่ซ้ำ
+    await pool.query(`UPDATE "OutboxEvent" SET "createdAt" = $2 WHERE "tenantId" = $1 AND type IN ('trips.booking.confirmed', 'trips.payment.due_soon')`, [tA, new Date(NOW0.getTime() - 30 * 24 * HOUR)]).catch(() => undefined);
+    const obReal = (await q<{ id: string }>(`UPDATE "OutboxEvent" SET "createdAt" = $3 WHERE "tenantId" = $1 AND "idempotencyKey" = $2 RETURNING id`, [tA, `trips.booking.confirmed:${BK.K1}`, new Date(NOW0.getTime() - 2 * HOUR)]).catch(() => []))[0]?.id ?? "";
+    const ob = obReal || await insertRow("OutboxEvent", { id: rid("ob"), tenantId: tA, unitId: uA, type: "trips.booking.confirmed", idempotencyKey: `qc:t18:j:${hex(6)}`, payload: JSON.stringify({ bookingId: BK.K1, unitId: uA }), status: "DONE", createdAt: new Date(NOW0.getTime() - 2 * HOUR), updatedAt: new Date() }).catch(() => "");
     await st("J-1", "[job] แถว FAILED อายุ 30 นาที ⇒ ไม่ลอง · 61 นาที ⇒ ส่ง (ห่าง ≥ 60 นาที)", async () => {
       ok(ob, "ตั้ง OutboxEvent ไม่ได้");
       await insertRow("ServiceMessageLog", { id: rid("sl"), tenantId: tA, unitId: uA, domain: "trips", messageKey: "confirmation", dedupeKey: k1, channel: "LINE", status: "FAILED", at: new Date(NOW0.getTime() - 30 * MIN) });
@@ -753,8 +807,8 @@ try {
     });
     await st("G-3", "[job] การจอง EXPIRED เงิน 0 ของเว็บที่มีรหัสผูก ⇒ งานไม่ส่งข้อความตามจองค้าง (ย้ายไป T1.8b)", async () => {
       await pool.query(`UPDATE "TripBooking" SET status = 'EXPIRED' WHERE id = $1`, [BK.KL]);
-      const m = mark(); await runJob(BKK("2027-03-01", "12:00")); eq(pushesSince(m).length, 0, "push");
-      await pool.query(`UPDATE "TripBooking" SET status = 'CONFIRMED' WHERE id = $1`, [BK.KL]);
+      try { const m = mark(); await runJob(BKK("2027-03-01", "12:00")); eq(pushesSince(m).length, 0, "push"); }
+      finally { await pool.query(`UPDATE "TripBooking" SET status = 'CONFIRMED' WHERE id = $1`, [BK.KL]); } // ORACLE-EDIT (r2): คืนฟิกซ์เจอร์ใน finally (กันแดงลาม)
     });
     await st("G-4", "[service] หลังทุกกลุ่ม: แถว log ของ domain trips มี messageKey ⊆ {confirmation, reminder1Day, paymentDue}", async () => {
       const ks = [...new Set((await q<{ k: string }>(`SELECT DISTINCT "messageKey" AS k FROM "ServiceMessageLog" WHERE "tenantId" = $1 AND domain = 'trips' AND "dedupeKey" NOT LIKE 'trips:qc:%'`, [tA])).map((r) => r.k))];
@@ -779,10 +833,11 @@ try {
     await st("T-4", "[service] แม่แบบต้องห้ามที่เข้าทางเครื่องยนต์ตรง ⇒ ตอนส่งใช้ข้อความมาตรฐาน · ลิ้นชักแสดง fallback", async () => {
       ok(!needFeature(), "ยังไม่มีบริการ"); await resetLog(); await enableKinds(uA, { confirmation: true });
       await setV([{ key: "trips.msg.confirmation", scope: "UNIT", scopeId: uA, value: { th: "คืนเงินอัตโนมัติ {ลิงก์}", en: "" } }]);
-      const m = mark(); await notify(BK.K1, "confirmation", NOW0); const t = textOf(pushesSince(m)[0] ?? ({} as FakeReq)); ok(t && !t.includes("อัตโนมัติ"), t.slice(0, 200));
-      const vm = await call(TRI, "loadBookingDetailVM", { tenantId: tA, actorUserId: ownerUser }, { unitId: uA, bookingId: BK.K1 }, { now: NOW0 });
-      ok(asArr(asRec(vm.vm)?.messages).some((x) => x.kind === "confirmation" && x.fallback === true), fmt(asRec(vm.vm)?.messages));
-      await pool.query(`DELETE FROM "SettingValue" WHERE "tenantId" = $1 AND key = 'trips.msg.confirmation'`, [tA]);
+      try { // ORACLE-EDIT (r2): คืนฟิกซ์เจอร์ใน finally (กันแดงลาม)
+        const m = mark(); const r = await notify(BK.K1, "confirmation", NOW0); const t = textOf(pushesSince(m)[0] ?? ({} as FakeReq)); ok(t && !t.includes("อัตโนมัติ"), `${fmt(r)} ${t.slice(0, 200)}`);
+        const vm = await call(TRI, "loadBookingDetailVM", { tenantId: tA, actorUserId: ownerUser }, { unitId: uA, bookingId: BK.K1 }, { now: NOW0 });
+        ok(asArr(asRec(vm.vm)?.messages).some((x) => x.kind === "confirmation" && x.fallback === true), fmt(asRec(vm.vm)?.messages));
+      } finally { await pool.query(`DELETE FROM "SettingValue" WHERE "tenantId" = $1 AND key = 'trips.msg.confirmation'`, [tA]); }
     });
   });
 
