@@ -95,3 +95,14 @@
 - คืนหนึ่งคำสั่ง/ประกาศต่อบรรทัด: refund.ts (`fullPathOf`/`latePathOf` · `num`/`received` · `vatCtx`/`plan` · `iso`/`events` · ลูป byGroup 2 ลูป · `!b`/EXPIRED แยกบรรทัด · `FileArgs.fullPath`/`late`) · money-core.ts (`after`/`before`) · `autoApproveAllowedInTx` เป็น `export async function` (§6.4)
 - ไม่เปลี่ยนพฤติกรรม · S-13 = ข้อสอบผิด (ผู้เขียนข้อสอบแก้)
 - +/−: refund.ts −10/+93 · money.ts −5/+61 · money-core.ts −2/+33 · ที่เหลือเท่ารอบ 2 · typecheck 0 error (r3-tsc.log)
+
+## รอบ 4 (มติ R6-1 · คิวรีตรวจซ้ำในทางรับเงินปกติใช้ดัชนีได้)
+- แก้ `money.ts`: ค่าคงที่ `LATE_KEY_RANGE` = `"idempotencyKey" >= 'rcv:late:' AND "idempotencyKey" < 'rcv:late;'` (`:597`) แทน `left(…, 9)` ใน `referenceUsedOf(lateOnly)` · `slipUsedOf` รับ `lateOnly` · `payTx` เรียก `slipUsedOf(…, true)` (`:466`) และ `referenceUsedOf(…, true)` (`:467`) · ทาง LATE (acceptLatePayment) ยังเทียบใบรับทุกใบของร้าน (ไม่ส่ง lateOnly)
+- พฤติกรรมเท่าเดิม: ใน payTx การใช้สลิปซ้ำระหว่างทางปกติด้วยกันถูกกันด้วยคีย์ `rcv:slip:<slipId>` อยู่แล้ว (recordTripPayment ที่มี slipId ใช้คีย์นี้เสมอ) ⇒ จำกัดเฉพาะ `rcv:late:` ไม่ทำให้มีกรณีใดผ่านเพิ่ม
+- หลักฐาน (scratchpad/w1.4b/r4-explain.txt · r4-explain2.txt · สคริปต์อ่านอย่างเดียว/ตาราง TEMP + ROLLBACK):
+  - ดัชนี `TripMoneyEvent_tenantId_idempotencyKey_key` = UNIQUE btree ("tenantId", "idempotencyKey") (migration 20270201000100_trips:871 · pg_indexes ยืนยัน)
+  - collation: ฐาน `datcollate = C.UTF-8` (provider b = builtin) · คอลัมน์ idempotencyKey ใช้ default ⇒ เรียงตามรหัสอักขระ · ตรวจจริง: `'rcv:late:a'` อยู่ในช่วง (true) · `'rcvlatex'` ไม่อยู่ในช่วง (false · เท่ากับ COLLATE "C") ⇒ ช่วงเท่ากับเงื่อนไขขึ้นต้นพอดี
+  - EXPLAIN ANALYZE บนตาราง TEMP 60,000 แถว (3 ร้าน · 1% rcv:late:): left() ⇒ Bitmap Index Scan ด้วย tenantId อย่างเดียว 20,000 แถว · Rows Removed 20,000 · 767 buffers · 4.87 ms — ช่วง ⇒ Index Cond (tenantId + ช่วงคีย์) บนดัชนี (tenantId, idempotencyKey) 200 แถว · 205 buffers · 0.29 ms (เลขอ้างอิง) / 0.25 ms (สลิป)
+  - ตาราง TripMoneyEvent ของฐาน QC ว่าง (0 แถว) ⇒ EXPLAIN บนตารางจริงไม่บอกอะไร (planner เลือกดัชนี tenantId ใดก็ได้) จึงใช้ตาราง TEMP ที่มีดัชนีรูปเดียวกัน
+- หนี้คงเดิม (R6-1): ดัชนี (tenantId, lower(trim(reference))) และ (tenantId, slipId) สำหรับทาง LATE · PF-2
+- ผลรัน r4 (scratchpad/w1.4b/r4-*.log): typecheck 0 error (exit 0) · qc-trips-t0.7 149/150 (S-15 ขอบเขตเดิม) · qc-trips-w1.4b **132/132** (ID-6 ID-7 RC-9 RC-10 PC-6 X-4 เขียว) · SQL ต่อการรับ ฟื้น 57 · คืน 43 · money.ts −5/+67 (งบ −12/+72) · สคริปต์ EXPLAIN เก็บเป็น r4-explain*.mts.txt

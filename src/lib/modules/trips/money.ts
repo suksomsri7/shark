@@ -463,7 +463,7 @@ async function payTx(tx: Tx, c: Ctx, g: Gate, v: PayInput, base: string, keyHash
   const prior = await receiptsByKey(tx, g.tenantId, base);
   if (prior.length) return { replay: prior };
   // TRIPS W1.4b ▸ R4-1 สลิป/เลขอ้างอิงใช้ได้ครั้งเดียวทุกทิศ: สลิปที่มีในร้านแล้ว (คีย์ใดก็ตาม) · เลขอ้างอิงที่ใช้กับใบรับหลังหมดเวลาแล้ว ◂
-  if (v.slipId && (await slipUsedOf(tx, g.tenantId, v.slipId))) throw new BookingAbort("IDEMPOTENCY_CONFLICT", { reason: "SLIP_ALREADY_USED" });
+  if (v.slipId && (await slipUsedOf(tx, g.tenantId, v.slipId, true))) throw new BookingAbort("IDEMPOTENCY_CONFLICT", { reason: "SLIP_ALREADY_USED" });
   if (v.reference?.trim() && (await referenceUsedOf(tx, g.tenantId, v.reference, true))) throw new BookingAbort("IDEMPOTENCY_CONFLICT", { reason: "REFERENCE_ALREADY_USED" });
   const pre = await readMoneyBooking(tx, g, v.bookingId);
   if (!pre) throw new BookingAbort("NOT_FOUND");
@@ -590,16 +590,22 @@ export async function lateReceiptOf(db: Tx, g: { tenantId: string; unitId: strin
     SELECT 1 AS "x" FROM "TripMoneyEvent" WHERE "bookingId" = ${bookingId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "kind" = 'RECEIVED' AND left("idempotencyKey", ${LATE_RECEIPT_PREFIX.length}) = ${LATE_RECEIPT_PREFIX} LIMIT 1`;
   return rows.length > 0;
 }
-/** เลขอ้างอิงนี้เคยอยู่ในใบรับ RECEIVED ของร้านนี้ (ทุกหน่วย · lower(trim) · P9 · ไม่มีดัชนี = หนี้ migration Q-R1-4) · lateOnly = เฉพาะใบรับ `rcv:late:` (R4-1) */
+/**
+ * R6-1: ใบรับ `rcv:late:` เป็นช่วงของคีย์ ⇒ ใช้ดัชนี unique (tenantId, idempotencyKey) ได้ (left() ใช้ไม่ได้) · ถูกต้องเพราะ collation ของฐาน = C.UTF-8 (เรียงตามรหัสอักขระ):
+ * ทุกสตริงที่ขึ้นต้น "rcv:late:" อยู่ใน ["rcv:late:", "rcv:late;") พอดี (';' = ':' + 1) — ผลเท่ากับ left(…, 9) = 'rcv:late:'
+ */
+const LATE_KEY_RANGE = Prisma.sql` AND "idempotencyKey" >= 'rcv:late:' AND "idempotencyKey" < 'rcv:late;'`;
+/** เลขอ้างอิงนี้เคยอยู่ในใบรับ RECEIVED ของร้านนี้ (ทุกหน่วย · lower(trim) · P9 · ไม่มีดัชนี = หนี้ migration Q-R1-4) · lateOnly = เฉพาะใบรับ `rcv:late:` (R4-1 · ทาง payTx) */
 export async function referenceUsedOf(db: Tx, tenantId: string, reference: string, lateOnly = false): Promise<boolean> {
-  const late = lateOnly ? Prisma.sql` AND left("idempotencyKey", ${LATE_RECEIPT_PREFIX.length}) = ${LATE_RECEIPT_PREFIX}` : Prisma.empty;
+  const late = lateOnly ? LATE_KEY_RANGE : Prisma.empty;
   const rows = await db.$queryRaw<{ x: number }[]>`
     SELECT 1 AS "x" FROM "TripMoneyEvent" WHERE "tenantId" = ${tenantId} AND "kind" = 'RECEIVED' AND "reference" IS NOT NULL AND lower(trim("reference")) = lower(trim(${reference}))${late} LIMIT 1`;
   return rows.length > 0;
 }
-/** สลิปนี้อยู่ในแถวเงินของร้านแล้ว (คีย์ใดก็ตาม · R4-1 R4-3) */
-export async function slipUsedOf(db: Tx, tenantId: string, slipId: string): Promise<boolean> {
-  return (await db.$queryRaw<{ x: number }[]>`SELECT 1 AS "x" FROM "TripMoneyEvent" WHERE "tenantId" = ${tenantId} AND "slipId" = ${slipId} LIMIT 1`).length > 0;
+/** สลิปนี้อยู่ในแถวเงินของร้านแล้ว (คีย์ใดก็ตาม · ทาง LATE R4-3) · lateOnly = เฉพาะใบรับ `rcv:late:` (ทาง payTx R4-1 · R6-1 — ทางปกติด้วยกันกันด้วยคีย์ `rcv:slip:` อยู่แล้ว) */
+export async function slipUsedOf(db: Tx, tenantId: string, slipId: string, lateOnly = false): Promise<boolean> {
+  const late = lateOnly ? LATE_KEY_RANGE : Prisma.empty;
+  return (await db.$queryRaw<{ x: number }[]>`SELECT 1 AS "x" FROM "TripMoneyEvent" WHERE "tenantId" = ${tenantId} AND "slipId" = ${slipId}${late} LIMIT 1`).length > 0;
 }
 /** 🔴 ชั้นก่อน 0: advisory เลขอ้างอิงของร้าน (lower(trim)) — ขอก่อนล็อก trips ตัวใดเสมอ (ก่อน pay:<booking>) ห้ามขอหลังล็อกอื่น (R4-1 · R3-9) */
 export async function lockLateRefInTx(tx: Tx, tenantId: string, reference: string): Promise<void> {
