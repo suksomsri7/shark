@@ -87,7 +87,8 @@ const AUTO_APPROVER: SellActor = { kind: "SYSTEM", job: "trips.refund.autoApprov
 // TRIPS T1.6a1 ▸ คำขอของรอบที่ร้านยกเลิก (ป้าย computed.path DEPARTURE_CANCEL + fullRefund · N4) · ผู้ถอนของทางนี้ ◂
 const fullRefundOf = (v: unknown): boolean => isRec(v) && v.path === "DEPARTURE_CANCEL" && v.fullRefund === true;
 // TRIPS W1.4b ▸ ป้ายคืนเต็มสองแบบ · latePathOf เลือกทาง LATE (P1 P9) · กฎกลาง P6: ระบบเขียน APPROVED เองได้เฉพาะไม่ใช่ป้าย LATE ∧ ไม่มีใบรับหลังหมดเวลา ◂
-const fullPathOf = (v: unknown): FullRefundPath | null => (isRec(v) && v.fullRefund === true && (v.path === "DEPARTURE_CANCEL" || v.path === LATE_PAYMENT_PATH) ? v.path : null), latePathOf = (v: unknown): boolean => fullPathOf(v) === LATE_PAYMENT_PATH;
+const fullPathOf = (v: unknown): FullRefundPath | null => (isRec(v) && v.fullRefund === true && (v.path === "DEPARTURE_CANCEL" || v.path === LATE_PAYMENT_PATH) ? v.path : null);
+const latePathOf = (v: unknown): boolean => fullPathOf(v) === LATE_PAYMENT_PATH;
 export async function autoApproveAllowedInTx(tx: Tx, g: { tenantId: string; unitId: string }, b: { id: string }, path: FullRefundPath | null): Promise<boolean> {
   return path !== LATE_PAYMENT_PATH && !(await lateReceiptOf(tx, g, b.id));
 }
@@ -301,7 +302,8 @@ type FileArgs = {
   requestHash: string;
   autoApproveUpTo: number;
   fullRefund?: boolean; // TRIPS T1.6a1 ▸ ผู้เรียก (cancel-departure.ts) ส่ง autoApproveUpTo = INT4 ⇒ อนุมัติให้เองไม่ผ่าน X12 ◂
-  fullPath?: FullRefundPath; late?: { reason: string }; // TRIPS W1.4b ▸ ป้าย (ไม่ส่ง + fullRefund ⇒ DEPARTURE_CANCEL) · เหตุที่ฟื้นไม่ได้ (computed.late) ◂
+  fullPath?: FullRefundPath; // TRIPS W1.4b ▸ ป้าย (ไม่ส่ง + fullRefund ⇒ DEPARTURE_CANCEL) · เหตุที่ฟื้นไม่ได้ (computed.late) ◂
+  late?: { reason: string }; // TRIPS W1.4b ◂
 };
 /**
  * แกนยื่นคำขอในธุรกรรมของผู้เรียก — ผู้เรียกถือแถวการจองแล้ว (2b) และตรวจสถานะ/คำขอเปิด/รุ่นแล้ว:
@@ -888,7 +890,8 @@ async function executeLateRefund(c: Ctx, g: Gate, requestId: string, v: z.infer<
     const comp = computedOf(r.computed);
     if (!comp || !latePathOf(comp)) throw INTEGRITY();
     const b = await lockMoneyBookingInTx(tx, g, r.bookingId); // 2b
-    if (!b || b.status !== "EXPIRED") throw b ? INTEGRITY() : new BookingAbort("NOT_FOUND");
+    if (!b) throw new BookingAbort("NOT_FOUND");
+    if (b.status !== "EXPIRED") throw INTEGRITY();
     const facts = await quoteFactsOf(tx, g, b);
     if (b.paidSatang - b.refundedSatang !== comp.paidSatang || (comp.facts ? !sameFacts(comp.facts, facts) : false)) throw new BookingAbort("STATE_CONFLICT", { reason: FACTS_CHANGED });
     const gate = moneyBookingGate(b);
@@ -900,14 +903,20 @@ async function executeLateRefund(c: Ctx, g: Gate, requestId: string, v: z.infer<
     const rows = await tx.$queryRaw<(RcvRow & { kind: string; idempotencyKey: string })[]>`
       SELECT "id", "kind", "idempotencyKey", "dueId", "tender", "amountSatang", "vatSatang", "passThroughSatang" FROM "TripMoneyEvent"
       WHERE "bookingId" = ${b.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "kind" IN ('RECEIVED', 'REFUNDED', 'RETAINED') ORDER BY "createdAt", "id"`;
-    const num = (x: RcvRow) => ({ amountSatang: Number(x.amountSatang), passThroughSatang: Number(x.passThroughSatang), vatSatang: Number(x.vatSatang) }), received = rows.filter((x) => x.kind === "RECEIVED").map((x) => ({ ...num(x), eventId: x.id, dueId: x.dueId, tender: x.tender, vatableSatang: Number(x.amountSatang) - Number(x.passThroughSatang) }));
+    const num = (x: RcvRow) => ({ amountSatang: Number(x.amountSatang), passThroughSatang: Number(x.passThroughSatang), vatSatang: Number(x.vatSatang) });
+    const received = rows.filter((x) => x.kind === "RECEIVED").map((x) => ({ ...num(x), eventId: x.id, dueId: x.dueId, tender: x.tender, vatableSatang: Number(x.amountSatang) - Number(x.passThroughSatang) }));
     const left = remainingReceiptsOf(received, rows.filter((x) => x.kind !== "RECEIVED").map((x) => ({ ...num(x), idempotencyKey: x.kind === "REFUNDED" ? x.idempotencyKey : "" }))); // RETAINED ⇒ INTEGRITY
     if (!left.ok || left.value.reduce((s, x) => s + x.amountSatang, 0) !== b.paidSatang - b.refundedSatang || r.manualDeltaSatang !== 0) throw INTEGRITY();
-    const vatCtx = receiptVatCtxOf(b.policySnapshot), plan = vatCtx ? planRefundSlices({ receipts: left.value.filter((x) => x.amountSatang > 0), refundNonPtSatang: comp.refundNonPtSatang, refundPassThroughSatang: comp.refundPassThroughSatang, vatCtx }) : null;
+    const vatCtx = receiptVatCtxOf(b.policySnapshot);
+    const plan = vatCtx ? planRefundSlices({ receipts: left.value.filter((x) => x.amountSatang > 0), refundNonPtSatang: comp.refundNonPtSatang, refundPassThroughSatang: comp.refundPassThroughSatang, vatCtx }) : null;
     if (!plan?.ok || plan.retained.length || plan.refunded.reduce((s, x) => s + x.amountSatang, 0) !== r.amountSatang) throw INTEGRITY();
-    const room = new Map<string, number>(); for (const [x, k] of [...left.value.map((y) => [y, 1] as const), ...plan.refunded.map((y) => [y, -1] as const)]) room.set(String(tenderGroupOf(x.tender)), (room.get(String(tenderGroupOf(x.tender))) ?? 0) + k * x.amountSatang); // R4-6 คืนต่อกลุ่มช่องทางเงิน ≤ ที่ยังไม่คืน
+    // R4-6 คืนต่อกลุ่มช่องทางเงิน ≤ ที่ยังไม่คืน (ค่าคงที่เท่าทางเดิม)
+    const room = new Map<string, number>();
+    for (const x of left.value) room.set(String(tenderGroupOf(x.tender)), (room.get(String(tenderGroupOf(x.tender))) ?? 0) + x.amountSatang);
+    for (const x of plan.refunded) room.set(String(tenderGroupOf(x.tender)), (room.get(String(tenderGroupOf(x.tender))) ?? 0) - x.amountSatang);
     if ([...room.values()].some((n) => n < 0)) throw new BookingAbort("VALIDATION", { reason: "OVER_REFUND" });
-    const iso = c.clock.iso, events: RefundMoneyEventDTO[] = [];
+    const iso = c.clock.iso;
+    const events: RefundMoneyEventDTO[] = [];
     for (const x of plan.refunded) {
       const id = newId("tme_");
       const tender = tenderGroupOf(x.tender) === "BANK" && v.bankTender ? v.bankTender : x.tender;

@@ -430,7 +430,8 @@ export function lateSplitOf(drafts: readonly DueDraft[], priorNetSatang: number,
     const a = Math.min(x, payable) <= 0 ? null : allocatePayment(states, Math.min(x, payable));
     return a === null ? 0 : a.ok ? sum(a.slices.map((y) => y.passThroughSatang)) : null;
   };
-  const after = ptAt(priorNetSatang + amountSatang), before = ptAt(priorNetSatang);
+  const after = ptAt(priorNetSatang + amountSatang);
+  const before = ptAt(priorNetSatang);
   if (after === null || before === null) return null;
   const pt = Math.max(0, Math.min(amountSatang, after - before));
   return { amountSatang, vatableSatang: amountSatang - pt, passThroughSatang: pt, vatSatang: receiptVatSatang(amountSatang - pt, vatCtx) };

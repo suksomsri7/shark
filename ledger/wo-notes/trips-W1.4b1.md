@@ -90,3 +90,8 @@
 - SQL ต่อการรับ (PF-1): ฟื้น 57 · คืน 43
 
 ยังไม่ได้ตรวจหลังแก้ S-7 (function กลับ + รวม const 2 จุด): typecheck/ข้อสอบรอบสาม · ถดถอยชุดอื่นนอก t0.7 t1.6 t1.3 · PF-2
+
+## รอบ 3 (จัดรูปเท่านั้น · ผู้คุมเพิ่มงบ refund.ts −10/+100 · money.ts −12/+72)
+- คืนหนึ่งคำสั่ง/ประกาศต่อบรรทัด: refund.ts (`fullPathOf`/`latePathOf` · `num`/`received` · `vatCtx`/`plan` · `iso`/`events` · ลูป byGroup 2 ลูป · `!b`/EXPIRED แยกบรรทัด · `FileArgs.fullPath`/`late`) · money-core.ts (`after`/`before`) · `autoApproveAllowedInTx` เป็น `export async function` (§6.4)
+- ไม่เปลี่ยนพฤติกรรม · S-13 = ข้อสอบผิด (ผู้เขียนข้อสอบแก้)
+- +/−: refund.ts −10/+93 · money.ts −5/+61 · money-core.ts −2/+33 · ที่เหลือเท่ารอบ 2 · typecheck 0 error (r3-tsc.log)
