@@ -54,9 +54,9 @@ import {
   type RefundQuote,
   type RefundReasonKind,
 } from "./money-core";
-import { LATE_PAYMENT_PATH } from "./late-payment-core"; // TRIPS W1.4b ▸ ป้าย · ใบรับหลังหมดเวลา · ส่วนคงเหลือของใบรับ ◂
-import { lateReceiptOf } from "./money";
-import { remainingReceiptsOf, type FullRefundPath } from "./money-core";
+import { LATE_PAYMENT_JOB, LATE_PAYMENT_PATH } from "./late-payment-core"; // TRIPS W1.4b ▸ ป้าย · ชื่องาน ◂
+import { lateReceiptOf } from "./money"; // TRIPS W1.4b ▸ กฎกลาง P6 ◂
+import { remainingReceiptsOf, type FullRefundPath } from "./money-core"; // TRIPS W1.4b ▸ ส่วนคงเหลือของใบรับ ◂
 import { releasePromoInTx } from "./promo";
 import { snapshotValue } from "./snapshot";
 import { canTransitionBooking } from "./state";
@@ -87,8 +87,7 @@ const AUTO_APPROVER: SellActor = { kind: "SYSTEM", job: "trips.refund.autoApprov
 // TRIPS T1.6a1 ▸ คำขอของรอบที่ร้านยกเลิก (ป้าย computed.path DEPARTURE_CANCEL + fullRefund · N4) · ผู้ถอนของทางนี้ ◂
 const fullRefundOf = (v: unknown): boolean => isRec(v) && v.path === "DEPARTURE_CANCEL" && v.fullRefund === true;
 // TRIPS W1.4b ▸ ป้ายคืนเต็มสองแบบ · latePathOf เลือกทาง LATE (P1 P9) · กฎกลาง P6: ระบบเขียน APPROVED เองได้เฉพาะไม่ใช่ป้าย LATE ∧ ไม่มีใบรับหลังหมดเวลา ◂
-const fullPathOf = (v: unknown): FullRefundPath | null => (isRec(v) && v.fullRefund === true && (v.path === "DEPARTURE_CANCEL" || v.path === LATE_PAYMENT_PATH) ? v.path : null);
-const latePathOf = (v: unknown): boolean => fullPathOf(v) === LATE_PAYMENT_PATH;
+const fullPathOf = (v: unknown): FullRefundPath | null => (isRec(v) && v.fullRefund === true && (v.path === "DEPARTURE_CANCEL" || v.path === LATE_PAYMENT_PATH) ? v.path : null), latePathOf = (v: unknown): boolean => fullPathOf(v) === LATE_PAYMENT_PATH;
 export async function autoApproveAllowedInTx(tx: Tx, g: { tenantId: string; unitId: string }, b: { id: string }, path: FullRefundPath | null): Promise<boolean> {
   return path !== LATE_PAYMENT_PATH && !(await lateReceiptOf(tx, g, b.id));
 }
@@ -337,6 +336,7 @@ async function fileRefundRequestInTx(tx: Tx, c: Ctx, g: Gate, lb: MoneyBooking, 
     warnings: quote.warnings.join(","),
     idemKeyHash: sha256hex(a.key),
     bodyHash: a.requestHash,
+    ...(c.actor.kind === "SYSTEM" && c.actor.job === LATE_PAYMENT_JOB ? { by: LATE_PAYMENT_JOB } : {}), // TRIPS W1.4b ▸ R4-5 ◂
   });
   let status = "QUOTED";
   // อนุมัติอัตโนมัติ (X12 · ค่าปัจจุบันอ่านนอก tx) — ค่าเริ่ม 0 ⇒ รอคนอนุมัติ
@@ -900,13 +900,13 @@ async function executeLateRefund(c: Ctx, g: Gate, requestId: string, v: z.infer<
     const rows = await tx.$queryRaw<(RcvRow & { kind: string; idempotencyKey: string })[]>`
       SELECT "id", "kind", "idempotencyKey", "dueId", "tender", "amountSatang", "vatSatang", "passThroughSatang" FROM "TripMoneyEvent"
       WHERE "bookingId" = ${b.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "kind" IN ('RECEIVED', 'REFUNDED', 'RETAINED') ORDER BY "createdAt", "id"`;
-    const num = (x: RcvRow) => ({ amountSatang: Number(x.amountSatang), passThroughSatang: Number(x.passThroughSatang), vatSatang: Number(x.vatSatang) });
-    const received = rows.filter((x) => x.kind === "RECEIVED").map((x) => ({ ...num(x), eventId: x.id, dueId: x.dueId, tender: x.tender, vatableSatang: Number(x.amountSatang) - Number(x.passThroughSatang) }));
+    const num = (x: RcvRow) => ({ amountSatang: Number(x.amountSatang), passThroughSatang: Number(x.passThroughSatang), vatSatang: Number(x.vatSatang) }), received = rows.filter((x) => x.kind === "RECEIVED").map((x) => ({ ...num(x), eventId: x.id, dueId: x.dueId, tender: x.tender, vatableSatang: Number(x.amountSatang) - Number(x.passThroughSatang) }));
     const left = remainingReceiptsOf(received, rows.filter((x) => x.kind !== "RECEIVED").map((x) => ({ ...num(x), idempotencyKey: x.kind === "REFUNDED" ? x.idempotencyKey : "" }))); // RETAINED ⇒ INTEGRITY
     if (!left.ok || left.value.reduce((s, x) => s + x.amountSatang, 0) !== b.paidSatang - b.refundedSatang || r.manualDeltaSatang !== 0) throw INTEGRITY();
-    const vatCtx = receiptVatCtxOf(b.policySnapshot);
-    const plan = vatCtx ? planRefundSlices({ receipts: left.value.filter((x) => x.amountSatang > 0), refundNonPtSatang: comp.refundNonPtSatang, refundPassThroughSatang: comp.refundPassThroughSatang, vatCtx }) : null;
+    const vatCtx = receiptVatCtxOf(b.policySnapshot), plan = vatCtx ? planRefundSlices({ receipts: left.value.filter((x) => x.amountSatang > 0), refundNonPtSatang: comp.refundNonPtSatang, refundPassThroughSatang: comp.refundPassThroughSatang, vatCtx }) : null;
     if (!plan?.ok || plan.retained.length || plan.refunded.reduce((s, x) => s + x.amountSatang, 0) !== r.amountSatang) throw INTEGRITY();
+    const room = new Map<string, number>(); for (const [x, k] of [...left.value.map((y) => [y, 1] as const), ...plan.refunded.map((y) => [y, -1] as const)]) room.set(String(tenderGroupOf(x.tender)), (room.get(String(tenderGroupOf(x.tender))) ?? 0) + k * x.amountSatang); // R4-6 คืนต่อกลุ่มช่องทางเงิน ≤ ที่ยังไม่คืน
+    if ([...room.values()].some((n) => n < 0)) throw new BookingAbort("VALIDATION", { reason: "OVER_REFUND" });
     const iso = c.clock.iso, events: RefundMoneyEventDTO[] = [];
     for (const x of plan.refunded) {
       const id = newId("tme_");
@@ -1056,6 +1056,6 @@ export async function withdrawRefundInTx(tx: Tx, g: { tenantId: string; unitId: 
   const x = cas[0];
   if (!x) throw new BookingAbort("STATE_CONFLICT");
   await outcomePendingInTx(tx, g, r.id);
-  await auditMoney(tx, { tenantId: g.tenantId, unitId: g.unitId, actor }, "trips.refund.withdraw", { type: "TripRefundRequest", id: r.id }, { status: "WITHDRAWN", bookingId: x.bookingId, amountSatang: Number(x.amountSatang) }, { status: r.status }); // TRIPS W1.4b ▸ actor ◂
+  await auditMoney(tx, { tenantId: g.tenantId, unitId: g.unitId, actor }, "trips.refund.withdraw", { type: "TripRefundRequest", id: r.id }, { status: "WITHDRAWN", bookingId: x.bookingId, amountSatang: Number(x.amountSatang), ...(actor.kind === "SYSTEM" && actor.job === LATE_PAYMENT_JOB ? { by: LATE_PAYMENT_JOB } : {}) }, { status: r.status }); // TRIPS W1.4b ▸ actor · R4-5 ◂
 }
 // ── /T1.6a1 refund ──

@@ -68,3 +68,25 @@
 - typecheck หลังการแก้ชุดสุดท้าย (ปรับชื่อช่องตามข้อสอบ · แก้ S-4 EX-6 RP-6) — ตรวจด้วยตาแล้ว · ข้อสอบรันผ่านโค้ดก่อนแก้ชุดสุดท้ายได้ (tsx)
 - ข้อสอบ w1.4b รอบสอง · fitness 2 โหมด (รันโหมดเดียว) · ถดถอย t1.7 w1.2 w1.3 t0.4 t0.4d t0.6 t0.8 · ภาพ/เบราว์เซอร์ (b2)
 - การแข่ง "late ใช้สลิปแล้ว recordTripPayment ใช้สลิปเดิม" (ทางกลับ) ไม่ได้กัน — หนี้
+
+## รอบ 2 (30 พ.ย. · มติผู้คุม R3 + R4 · ผู้ตรวจเงิน FIX FIRST)
+| มติ | ทำอย่างไร (file:line) |
+|---|---|
+| R4-1 / R3-10 | `money.ts:461` payTx มีเลขอ้างอิง ⇒ `lockLateRefInTx` (ชั้นก่อน 0) ก่อน `pay:<booking>` · `:466` หลังตรวจคีย์ซ้ำ (replay ของคำขอเดิมยังได้ผลเดิม): สลิปที่มีใน TripMoneyEvent ของร้าน (คีย์ใดก็ตาม) ⇒ `IDEMPOTENCY_CONFLICT SLIP_ALREADY_USED` · `:467` เลขอ้างอิงตรงกับใบรับ `rcv:late:` ทั้งร้าน ⇒ `REFERENCE_ALREADY_USED` · ตัวช่วย `referenceUsedOf(…, lateOnly)` `slipUsedOf` `lockLateRefInTx` (`money.ts:590–607` · คอมเมนต์ "ห้ามขอหลังล็อกอื่น") · ไม่มีสลิป/เลขอ้างอิง ⇒ พฤติกรรมเดิมทุกแถว · ลำดับล็อกเดิมไม่เปลี่ยน (เพิ่มชั้นก่อน 0 เท่านั้น) |
+| R4-2 / R3-8 | `cancel-departure.ts:384` `want = (late \|\| lateReceiptOf) ? QUOTED : APPROVED` ไม่ตรง ⇒ INTEGRITY · import แยกบรรทัด `:24` (งบลบ −2 ใช้หมด) |
+| R4-3 | `late-payment.ts:273` สลิปซ้ำตรวจซ้ำใต้ `pay:<booking>` |
+| R4-4 | `late-payment.ts:70` reference = MONEY_REFERENCE → trim → min(1) (`"   "` ⇒ VALIDATION) · ทุกที่ใช้ค่าหลัง trim (เก็บ · bodyHash · audit · คีย์ล็อก) |
+| R4-5 / R3-2 | `refund.ts:339` audit `trips.refund.request` + `refund.ts:1059` audit `trips.refund.withdraw` มี `after.by = "trips.latePayment"` เมื่อ actor SYSTEM งานนี้ |
+| R4-6 | `refund.ts:908–910` executeLateRefund ตรวจยอดคืนต่อกลุ่มช่องทางเงิน ≤ ที่ยังไม่คืน (OVER_REFUND) · รั้วที่ import ใหม่ `refund.ts:57–59` · `late-payment.ts:410` คอมเมนต์ตัวช่วยฝั่งเซิร์ฟเวอร์ |
+
+ไฟล์ +/− เทียบงบ (เทียบฐานก่อน r1): money.ts −5/+61 (งบ −12/+64) · refund.ts −10/+84 (งบเต็ม · บีบ helper/const เป็นบรรทัดเดียว 3 จุด) · cancel-departure.ts −2/+3 (−2/+6) · late-payment.ts 421 · ไฟล์อื่นเท่ารอบ 1 · ไม่เกินงบ
+
+ผลรัน r2 (scratchpad/w1.4b/r2-*.log):
+- typecheck 0 error (ทั้งโปรเจกต์) · fitness 54/54
+- t0.7 149/150 (S-15 ขอบเขต) · t1.6 90/91 (S-3 ขอบเขต) · t1.3 123/124 (S-13 ขอบเขต) — ไม่มีแดงจากพฤติกรรม
+- qc-trips-w1.4b (ฉบับ ac345b5c9 · 125 ข้อ) **123/125** — S-4 EX-6 RP-6 ของรอบ 1 เขียวแล้ว · EV-6 ID-7 (R3-2 R3-10) เขียว · แดง:
+  - S-7: ข้อสอบหา `function autoApproveAllowedInTx` — ตอนรันผมบีบเป็น arrow เพื่องบ ⇒ คืนเป็น function แล้วหลังรัน (บีบบรรทัดอื่นแทน) **ยังไม่ได้รันซ้ำ**
+  - S-13: **ข้อสอบผิด (ตัวแยกเนื้อฟังก์ชัน)** — `fnBody` เอา `{` ตัวแรกหลัง `)` ตัวแรก ⇒ ได้ชนิดผลคืน `Promise<{ requestId; amountSatang; status }>` ของ fileFullRefundInTx ไม่ใช่เนื้อฟังก์ชัน (ลายเซ็นเป็นของ T1.6a1) · โค้ดจริงที่ `:384` มี INTEGRITY · "APPROVED" · late · lateReceiptOf ครบ · ถ้าจะให้เขียวฝั่งโค้ดต้องแก้บรรทัดลายเซ็น (งบลบ cancel-departure เกิน) ⇒ ขอ ORACLE-EDIT
+- SQL ต่อการรับ (PF-1): ฟื้น 57 · คืน 43
+
+ยังไม่ได้ตรวจหลังแก้ S-7 (function กลับ + รวม const 2 จุด): typecheck/ข้อสอบรอบสาม · ถดถอยชุดอื่นนอก t0.7 t1.6 t1.3 · PF-2

@@ -15,7 +15,7 @@ import { publicLeftOf } from "./capacity-core";
 import { loadCapacityPolicies } from "./capacity-service";
 import { gateAll, type CancelFail } from "./cancel-departure";
 import { dueNowOf, lateDecisionOf, LATE_PAYMENT_JOB, LATE_PAYMENT_PATH, type LateOutcome, type LateReason } from "./late-payment-core";
-import { currentDues, departureCancelKindOf, emitMoney, graceHoursOf, LATE_RECEIPT_PREFIX, lockMoneyBookingInTx, lockMoneyKey, moneyBookingGate, moneySellCtx, payableOfSnapshot, readMoneyBooking, receiveInTx, referenceUsedOf, slipGate, writeLateReceiptInTx, type MoneyBooking, type PayInput } from "./money";
+import { currentDues, departureCancelKindOf, emitMoney, graceHoursOf, LATE_RECEIPT_PREFIX, lockLateRefInTx, lockMoneyBookingInTx, lockMoneyKey, moneyBookingGate, moneySellCtx, payableOfSnapshot, readMoneyBooking, receiveInTx, referenceUsedOf, slipGate, slipUsedOf, writeLateReceiptInTx, type MoneyBooking, type PayInput } from "./money";
 import { MONEY_REFERENCE, dueDraftsFromSnapshot, lateSplitOf, receiptVatCtxOf, type DueDraft, type ReceiptVatCtx } from "./money-core";
 import { PricingAbort, tripLocalYmd } from "./pricing-core";
 import { assertProductSellableInTx, TripProductNotSellableError } from "./products";
@@ -67,7 +67,7 @@ const acceptInput = z.strictObject({
   expectedVersion: z.number().int().min(0).max(INT4),
   amountSatang: z.number().int().min(1).max(INT4),
   tender: z.string().min(1).max(16),
-  reference: MONEY_REFERENCE,
+  reference: MONEY_REFERENCE.transform((x) => x.trim()).pipe(z.string().min(1)), // R4-4 ค่าหลัง trim ต้องไม่ว่าง · เก็บ/เทียบ/คีย์ล็อกด้วยค่านี้
   slipId: z.string().trim().min(1).max(128).optional(),
   confirmSibling: z.boolean().optional(),
   idempotencyKey: z.string().regex(/^[A-Za-z0-9_-]{8,90}$/),
@@ -249,8 +249,7 @@ export async function acceptLatePayment(ctx: TripCtx, input: unknown, opts?: Tri
   if (v.slipId) {
     const sg = await slipGate(db, cg, pay);
     if (sg) return fromSell(sg);
-    const used = await db.$queryRaw<{ x: number }[]>`SELECT 1 AS "x" FROM "TripMoneyEvent" WHERE "tenantId" = ${g.tenantId} AND "slipId" = ${v.slipId} LIMIT 1`;
-    if (used.length) return fail("IDEMPOTENCY_CONFLICT", "SLIP_ALREADY_USED");
+    if (await slipUsedOf(db, g.tenantId, v.slipId)) return fail("IDEMPOTENCY_CONFLICT", "SLIP_ALREADY_USED");
   }
   const sib = await siblingOf(db, cg, b.id);
   if (sib && v.confirmSibling !== true) return fail("STATE_CONFLICT", "SIBLING_BOOKING", { siblingCode: sib });
@@ -266,11 +265,12 @@ export async function acceptLatePayment(ctx: TripCtx, input: unknown, opts?: Tri
 
   const r = await runTripsTx(cg, async (tx): Promise<TxOut> => {
     // 0: เลขอ้างอิงของร้าน (กันสองการจองใช้เลขเดียวกันพร้อมกัน) → pay:<booking> (ตัวเดียวกับ payTx)
-    await tx.$queryRaw`SELECT 1 AS "locked" FROM pg_advisory_xact_lock(hashtext('trips.lateref'), hashtext(${`${g.tenantId}:${v.reference.trim().toLowerCase()}`}))`;
+    await lockLateRefInTx(tx, g.tenantId, v.reference); // ชั้นก่อน 0 — ไม่มีทางได้ล็อกนี้หลัง pay:<booking>
     await lockMoneyKey(tx, "pay", b.id);
     const again = await auditOf(tx);
     if (again) return { replay: again as Record<string, unknown> };
     if (await referenceUsedOf(tx, g.tenantId, v.reference)) abort("IDEMPOTENCY_CONFLICT", "REFERENCE_ALREADY_USED");
+    if (v.slipId && (await slipUsedOf(tx, g.tenantId, v.slipId))) abort("IDEMPOTENCY_CONFLICT", "SLIP_ALREADY_USED"); // R4-3 ใต้ pay:<booking>
     const pre = await readMoneyBooking(tx, cg, b.id);
     if (!pre) return abort("NOT_FOUND");
     const d0 = await readDepartureTx(tx, cg, pre.departureId);
@@ -407,7 +407,7 @@ export async function quoteLatePayment(ctx: TripCtx, input: unknown, opts?: Trip
     },
   };
 }
-/** สถานะเงินหลังหมดเวลาของการจอง (ระบบ · ผู้เรียกตรวจร้าน/หน่วยแล้ว) — คำขอป้าย LATE ล่าสุดที่ไม่ถูกถอน · ไม่มี id/เลขอ้างอิง */
+/** 🔴 ตัวช่วยฝั่งเซิร์ฟเวอร์ (ไม่ตรวจสิทธิ์เอง — ผู้เรียกต้องตรวจสิทธิ์/ร้าน/หน่วยก่อน · R4-6) · สถานะเงินหลังหมดเวลาของการจอง — คำขอป้าย LATE ล่าสุดที่ไม่ถูกถอน · ไม่มี id/เลขอ้างอิง */
 export async function lateStateOf(g: { tenantId: string; unitId: string }, bookingId: string): Promise<LateStateValue | null> {
   const db = tenantDb({ tenantId: g.tenantId, unitId: g.unitId }) as unknown as Tx;
   const b = (await db.$queryRaw<{ paidSatang: number; refundedSatang: number }[]>`

@@ -458,9 +458,13 @@ type PayTxOut = { replay: ReceivedRow[] } | { value: PaymentValue };
 /** ธุรกรรมรับเงิน (ลำดับ §6.4 · §10) */
 async function payTx(tx: Tx, c: Ctx, g: Gate, v: PayInput, base: string, keyHash: string, bodyHash: string): Promise<PayTxOut> {
   const sc = moneySellCtx(c);
+  if (v.reference?.trim()) await lockLateRefInTx(tx, g.tenantId, v.reference); // TRIPS W1.4b ▸ R4-1 ชั้นก่อน 0 (ก่อน pay:<booking>) ◂
   await lockMoneyKey(tx, "pay", v.bookingId); // ชั้น 0
   const prior = await receiptsByKey(tx, g.tenantId, base);
   if (prior.length) return { replay: prior };
+  // TRIPS W1.4b ▸ R4-1 สลิป/เลขอ้างอิงใช้ได้ครั้งเดียวทุกทิศ: สลิปที่มีในร้านแล้ว (คีย์ใดก็ตาม) · เลขอ้างอิงที่ใช้กับใบรับหลังหมดเวลาแล้ว ◂
+  if (v.slipId && (await slipUsedOf(tx, g.tenantId, v.slipId))) throw new BookingAbort("IDEMPOTENCY_CONFLICT", { reason: "SLIP_ALREADY_USED" });
+  if (v.reference?.trim() && (await referenceUsedOf(tx, g.tenantId, v.reference, true))) throw new BookingAbort("IDEMPOTENCY_CONFLICT", { reason: "REFERENCE_ALREADY_USED" });
   const pre = await readMoneyBooking(tx, g, v.bookingId);
   if (!pre) throw new BookingAbort("NOT_FOUND");
   const pg = payableStatusGate(pre) ?? moneyBookingGate(pre);
@@ -586,11 +590,20 @@ export async function lateReceiptOf(db: Tx, g: { tenantId: string; unitId: strin
     SELECT 1 AS "x" FROM "TripMoneyEvent" WHERE "bookingId" = ${bookingId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "kind" = 'RECEIVED' AND left("idempotencyKey", ${LATE_RECEIPT_PREFIX.length}) = ${LATE_RECEIPT_PREFIX} LIMIT 1`;
   return rows.length > 0;
 }
-/** เลขอ้างอิงนี้เคยอยู่ในใบรับ RECEIVED ของร้านนี้ (ทุกหน่วย · lower(trim) · P9 · ไม่มีดัชนี = หนี้ migration Q-R1-4) */
-export async function referenceUsedOf(db: Tx, tenantId: string, reference: string): Promise<boolean> {
+/** เลขอ้างอิงนี้เคยอยู่ในใบรับ RECEIVED ของร้านนี้ (ทุกหน่วย · lower(trim) · P9 · ไม่มีดัชนี = หนี้ migration Q-R1-4) · lateOnly = เฉพาะใบรับ `rcv:late:` (R4-1) */
+export async function referenceUsedOf(db: Tx, tenantId: string, reference: string, lateOnly = false): Promise<boolean> {
+  const late = lateOnly ? Prisma.sql` AND left("idempotencyKey", ${LATE_RECEIPT_PREFIX.length}) = ${LATE_RECEIPT_PREFIX}` : Prisma.empty;
   const rows = await db.$queryRaw<{ x: number }[]>`
-    SELECT 1 AS "x" FROM "TripMoneyEvent" WHERE "tenantId" = ${tenantId} AND "kind" = 'RECEIVED' AND "reference" IS NOT NULL AND lower(trim("reference")) = lower(trim(${reference})) LIMIT 1`;
+    SELECT 1 AS "x" FROM "TripMoneyEvent" WHERE "tenantId" = ${tenantId} AND "kind" = 'RECEIVED' AND "reference" IS NOT NULL AND lower(trim("reference")) = lower(trim(${reference}))${late} LIMIT 1`;
   return rows.length > 0;
+}
+/** สลิปนี้อยู่ในแถวเงินของร้านแล้ว (คีย์ใดก็ตาม · R4-1 R4-3) */
+export async function slipUsedOf(db: Tx, tenantId: string, slipId: string): Promise<boolean> {
+  return (await db.$queryRaw<{ x: number }[]>`SELECT 1 AS "x" FROM "TripMoneyEvent" WHERE "tenantId" = ${tenantId} AND "slipId" = ${slipId} LIMIT 1`).length > 0;
+}
+/** 🔴 ชั้นก่อน 0: advisory เลขอ้างอิงของร้าน (lower(trim)) — ขอก่อนล็อก trips ตัวใดเสมอ (ก่อน pay:<booking>) ห้ามขอหลังล็อกอื่น (R4-1 · R3-9) */
+export async function lockLateRefInTx(tx: Tx, tenantId: string, reference: string): Promise<void> {
+  await tx.$queryRaw`SELECT 1 AS "locked" FROM pg_advisory_xact_lock(hashtext('trips.lateref'), hashtext(${`${tenantId}:${reference.trim().toLowerCase()}`}))`;
 }
 /** ใบรับไม่ผูกงวด (dueId null · ไม่แตะงวด P3) + CAS การจอง EXPIRED (paid += n · version + 1) + อีเวนต์/audit เดิม — ผู้เรียกถือ pay:<booking> + 2b แล้ว */
 export async function writeLateReceiptInTx(tx: Tx, c: Ctx, g: Gate, b: MoneyBooking, v: PayInput, base: string, split: { amountSatang: number; vatSatang: number; passThroughSatang: number }): Promise<{ receiptId: string; version: number; paidSatang: number }> {

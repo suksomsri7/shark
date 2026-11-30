@@ -21,6 +21,7 @@ import { normalizeTimezone } from "./departures-core";
 import { auditMoney, bookingEventPayload, emitMoney, receivedAfterCancelOf, lockMoneyBookingInTx, moneyNsKey, moneyRowId, moneySellCtx, openRefundOf, readMoneyBooking, type MoneyBooking, type MoneyEvt } from "./money";
 import { releasePromoInTx } from "./promo";
 import { fileRefundRequestInTx, withdrawRefundInTx } from "./refund";
+import { lateReceiptOf } from "./money"; // TRIPS W1.4b ▸ R4-2 ◂
 import { auditTx, lockDeparture, releaseUsesTx, type Gate, type TripCtx, type TripOpts } from "./resources";
 
 // ── T1.6a1 cancel-departure ──
@@ -380,7 +381,7 @@ async function fileFullRefundInTx(tx: Tx, c: Ctx, lb: MoneyBooking, o: { kind: s
     autoApproveUpTo: late ? 0 : INT4,
     fullRefund: true,
   });
-  if (f.status !== "QUOTED" && (late || f.status !== "APPROVED")) abort("STATE_CONFLICT", "INTEGRITY"); // TRIPS W1.4b ▸ QUOTED ได้เสมอ (กฎกลาง P6: มีใบรับหลังหมดเวลา ⇒ ไม่อนุมัติเอง) · APPROVED เฉพาะไม่ late ◂
+  if (f.status !== (late || (await lateReceiptOf(tx, g, lb.id)) ? "QUOTED" : "APPROVED")) abort("STATE_CONFLICT", "INTEGRITY"); // TRIPS W1.4b ▸ R4-2 กฎกลาง P6: มีใบรับหลังหมดเวลา ⇒ QUOTED · นอกนั้นตามเดิม ◂
   // F5: เวลาอนุมัติแรก (นาฬิกาของคำขอ) — คำเตือนโอนค้างนับจากเวลานี้ · requote/ยื่นใหม่ไม่รีเซ็ต
   if (f.status === "APPROVED") await tx.$queryRaw`UPDATE "TripRefundRequest" SET "computed" = "computed" || ${JSON.stringify({ approvedAt: c.clock.iso })}::jsonb WHERE "id" = ${f.requestId} AND "tenantId" = ${g.tenantId} RETURNING "id"`;
   await tx.$queryRaw`
