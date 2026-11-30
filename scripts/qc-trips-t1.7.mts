@@ -482,7 +482,9 @@ try {
     needOwn(); const bad = ownFiles.filter((f) => /:\s*any\b|<any>|as any\b|@ts-ignore|@ts-expect-error/.test(stripComments(read(f)))); ok(bad.length === 0, bad.join(", "));
   });
   await st("S-18", "ไม่มี migration: prisma ตรงกับ BASE (ไม่มีไฟล์เปลี่ยน/untracked)", () => {
-    ok(!git(["diff", "--name-only", BASE_SHA, "--", "prisma"]).trim() && !git(["ls-files", "--others", "--exclude-standard", "--", "prisma"]).trim(), "prisma เปลี่ยน");
+    // ORACLE-EDIT S-18 (ผู้คุม 30 พ.ย. · รวม main รอบ 2): ไฟล์ prisma ที่ตรงกับ commit ฝั่ง main ที่รวมแล้วไม่นับ (แบบเดียวกับ t1.7a2 S-14) · ไฟล์ของ TRIPS เองยังนับ
+    const d = git(["diff", "--name-only", BASE_SHA, "--", "prisma"]).split("\n").filter(Boolean).filter((f) => !fromMainMerge(ROOT, f));
+    ok(d.length === 0 && !git(["ls-files", "--others", "--exclude-standard", "--", "prisma"]).trim(), `prisma เปลี่ยน: ${d.slice(0, 5).join(", ")}`);
   });
   await st("S-19", "การ์ดเงินในแผงรอบ: DeparturePanel ใช้ trips-dep-money เมื่อ money ไม่ null และคง trips-dep-money-note เมื่อ null · ลิงก์ trips-dep-costs ผูก actions.costs", () => {
     const s = read(PANEL);
