@@ -6,6 +6,7 @@
 //   PC ตัวควบคุม (เขียวตั้งแต่ก่อนมีงาน)   S ขอบเขต/กติกาโค้ด (รันได้วันนี้)
 //   P บริสุทธิ์   GW ประตู platform   C ยืนยัน   M เตือนวันก่อนเดินทาง   D งวดจ่าย   R ผู้รับ (R1)   X PDPA   E ซ้ำ/พร้อมกัน
 //   J งาน (ลองซ้ำ · จังหวะ)   G ไม่ส่งของใบอื่น   T แม่แบบ   L รายการข้อความต่อการจอง   PF SQL/EXPLAIN
+//   U มติรอบ 4 (T2/T3)   V มติรอบ 5 (V1–V9 · ORACLE-EDIT รอบ 5)   Y ข้อเพิ่มของผู้ตรวจโค้ด (รอบ 5)
 //   กลุ่มฟีเจอร์ที่ยังไม่มีของ ⇒ แดงข้อเดียว "<กลุ่ม>-0 ยังไม่สร้าง" (ไม่รันข้อย่อย)
 //
 // 🔴 ไม่มีข้อความจริงออกไปเด็ดขาด (แบบ qc-svc-b.9.mts:142–175): ตัวจำลอง LINE node:http 127.0.0.1 + LINE_API_BASE + ครอบ fetch (โฮสต์นอกเครื่อง ⇒ 503 + จด)
@@ -43,6 +44,8 @@ type AnyFn = (...a: unknown[]) => unknown;
 type FakeReq = { method: string; path: string; json: Any; token: string; retryKey: string; status: number };
 const FAKE: FakeReq[] = [];
 let FAKE_MODE: "ok" | "429" | "500" = "ok";
+/** ORACLE-EDIT (รอบ 5 · มติ V4): token ของ OA ที่ตัวจำลองตอบ 429 (โควตาเต็ม) เฉพาะ OA นั้น — OA อื่นยังตอบปกติ */
+const FAKE_QUOTA = new Set<string>();
 const server = createServer((req, res) => {
   const chunks: Buffer[] = [];
   req.on("data", (c: Buffer) => chunks.push(c));
@@ -55,7 +58,7 @@ const server = createServer((req, res) => {
     FAKE.push(rec);
     const send = (code: number, obj: unknown) => { rec.status = code; if (res.writableEnded) return; res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(obj)); };
     if (req.method === "POST" && path === "/v2/bot/message/push") {
-      if (FAKE_MODE === "429") return send(429, { message: "quota" });
+      if (FAKE_MODE === "429" || FAKE_QUOTA.has(rec.token)) return send(429, { message: "quota" });
       if (FAKE_MODE === "500") return send(500, { message: "err" });
       return send(200, { sentMessages: [{ id: `fm${FAKE.length}` }] });
     }
@@ -89,11 +92,14 @@ import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 let sqlLog: string[] = [];
 let counting = false;
+/** ORACLE-EDIT (รอบ 5 · มติ V2/V6): คำสั่ง + ค่าพารามิเตอร์ (ตรวจว่าร้าน/สินค้าใดอยู่ในคิวรี) — เก็บเฉพาะระหว่าง captureFull */
+let sqlFull: { query: string; params: string }[] = [];
 const qcPrisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }), log: [{ emit: "event", level: "query" }] });
-(qcPrisma as unknown as { $on: (e: string, cb: (ev: { query: string }) => void) => void }).$on("query", (ev) => { if (counting) sqlLog.push(ev.query); });
+(qcPrisma as unknown as { $on: (e: string, cb: (ev: { query: string; params?: string }) => void) => void }).$on("query", (ev) => { if (counting) { sqlLog.push(ev.query); sqlFull.push({ query: ev.query, params: String(ev.params ?? "") }); } });
 (globalThis as unknown as { prisma?: unknown }).prisma = qcPrisma;
 const realSql = () => sqlLog.filter((x) => !/^\s*(BEGIN|COMMIT|ROLLBACK|DEALLOCATE|SET|SAVEPOINT|RELEASE)\b/i.test(x));
 const capture = async <T,>(f: () => Promise<T>): Promise<{ r: T; sql: string[] }> => { sqlLog = []; counting = true; try { const r = await f(); return { r, sql: realSql() }; } finally { counting = false; } };
+const captureFull = async <T,>(f: () => Promise<T>): Promise<{ r: T; sql: string[]; full: { query: string; params: string }[] }> => { sqlFull = []; const c = await capture(f); return { ...c, full: sqlFull.slice() }; };
 
 // ═══════════════ harness ═══════════════
 type Res = "PASS" | "FAIL" | "SKIP";
@@ -156,9 +162,11 @@ const DRAWER = "src/components/trips/BookingDrawer.tsx";
 const PREVIEW = "src/components/trips/TripsMsgPreview.tsx";
 const TSCREEN = "src/components/trips/TripsSettings.tsx";
 const MSG_TH = "src/messages/th/trips.json", MSG_EN = "src/messages/en/trips.json";
-/** [ไฟล์, ลบได้สูงสุด, เพิ่มได้สูงสุด] */
-const LIMITED: [string, number, number][] = [[GATE, 4, 30], [DEFS, 4, 8], [NCORE, 0, 220], [NSVC, 0, 340], [JOBS, 2, 140], [MANI, 2, 30], [TSET, 2, 25], [BSCR, 2, 40], [FACADE, 0, 8],
-  [CONSUMERS, 2, 4], [MINUTE, 0, 8], [DRAWER, 2, 45], [PREVIEW, 0, 90], [TSCREEN, 2, 15], [MSG_TH, 0, 30], [MSG_EN, 0, 30]];
+/** [ไฟล์, ลบได้สูงสุด, เพิ่มได้สูงสุด]
+ *  ORACLE-EDIT (รอบ 5 · มติรอบ 5 "งบไฟล์เพิ่มสำหรับ V1–V10" ledger/trips-briefs/T1.8.md:272 — รวมงบมติรอบ 4 T2 แล้ว):
+ *  notify-customer.ts +31/−4 · notify-core.ts 240 · notify.ts 420 · jobs.ts +210 · booking-screens.ts +46 · BookingDrawer.tsx +48 */
+const LIMITED: [string, number, number][] = [[GATE, 4, 31], [DEFS, 4, 8], [NCORE, 0, 240], [NSVC, 0, 420], [JOBS, 2, 210], [MANI, 2, 30], [TSET, 2, 25], [BSCR, 2, 46], [FACADE, 0, 8],
+  [CONSUMERS, 2, 4], [MINUTE, 0, 8], [DRAWER, 2, 48], [PREVIEW, 0, 90], [TSCREEN, 2, 15], [MSG_TH, 0, 30], [MSG_EN, 0, 30]];
 const NEW_FILES = [NCORE, NSVC, PREVIEW];
 const KINDS_A = ["confirmation", "reminder1Day", "paymentDue"] as const;
 const OTHER_KINDS = ["docsMissing", "pickupInfo", "departureChanged", "waitlistOffer", "abandonedBooking", "refunded", "reviewRequest"] as const;
@@ -982,6 +990,314 @@ try {
       await clearProds().catch(() => undefined);
       await pool.query(`DELETE FROM "SettingValue" WHERE "tenantId" = $1 AND key = 'trips.msg.enabled' AND scope = 'UNIT' AND "scopeId" = $2`, [tA, uP]).catch(() => undefined);
     }
+  });
+
+  // ═══════════════ V: มติรอบ 5 (V1–V9) + Y: ข้อเพิ่มของผู้ตรวจโค้ด — ORACLE-EDIT รอบ 5 (ผู้เขียนข้อสอบอิสระ · เขียนจากมติ T1.8.md:260–272 ไม่ใช่จากโค้ด) ═══════════════
+  //   นาฬิกา: ทุกข้อใช้นาฬิกาจำลองล้วน ยกเว้น V-3 ที่ใช้นาฬิกาเครื่องล้วน (ประตูตัดสิน SENDING ค้างด้วยนาฬิกาเครื่อง notify-customer.ts claim) — ไม่ผสมกันในข้อเดียว
+  //   ฟิกซ์เจอร์ทุกข้อติดคำนำหน้าของตัวเอง (qc:t18:v1: · tbqcv · trips-t18-…-v*) และคืนสภาพใน finally
+  const tokOf = async (c: string) => String(asRec((await prisma.chatChannelConnection.findFirst({ where: { id: c }, select: { credentials: true } }))?.credentials)?.channelAccessToken ?? "");
+  const vmOf = async (bookingId: string, unit = uA) => call(TRI, "loadBookingDetailVM", { tenantId: tA, actorUserId: ownerUser }, { unitId: unit, bookingId }, { now: NOW0 });
+  const evtCreatedAt = async (idem: string) => (await q<{ c: Date }>(`SELECT "createdAt" AS c FROM "OutboxEvent" WHERE "tenantId" = $1 AND "idempotencyKey" = $2`, [tA, idem]))[0]?.c ?? null;
+  const setEvtCreatedAt = (idem: string, at: Date) => pool.query(`UPDATE "OutboxEvent" SET "createdAt" = $3 WHERE "tenantId" = $1 AND "idempotencyKey" = $2`, [tA, idem, at]);
+  const seedLog = (unit: string, key: string, kind: string, status: string, at: Date) => insertRow("ServiceMessageLog", { id: rid("sl"), tenantId: tA, unitId: unit, domain: "trips", messageKey: kind, dedupeKey: key, channel: status === "FAILED" ? "LINE" : "NONE", status, at });
+  const rowByKey = async (key: string) => (await logRows()).find((r) => r.dedupeKey === key);
+
+  await group("V", "มติรอบ 5 (V1–V3 · V5–V9)", () => needFeature() ?? needJob(), async () => {
+    const k1 = keyOf("confirmation", { bookingId: BK.K1 });
+    const k1Idem = `trips.booking.confirmed:${BK.K1}`;
+
+    await st("V-1", "[job] มติ V1: event ลองซ้ำในหน้าต่าง 48 ชม. 1,051 ตัว · ตัวใหม่สุด (K1 confirmation) มีแถว FAILED อายุ 61 นาที ⇒ ถูกลองซ้ำ SENT (push 1) · ตัวควบคุม: ก่อนมีแถว ⇒ ไม่ส่ง", async () => {
+      await resetLog(); await enableKinds(uA, { confirmation: true });
+      const prefix = `qc:t18:v1:${STAMP}:`; const prev = await evtCreatedAt(k1Idem);
+      try {
+        ok(prev, "ไม่มี OutboxEvent confirmed ของ K1 (ฟิกซ์เจอร์)");
+        // 1,050 event ชุดเดียว (INSERT…SELECT · idempotencyKey ไม่ซ้ำด้วยคำนำหน้าของข้อ) · การจองสมมุติ (ไม่มีแถว log ⇒ ไม่ถูกเรียก) · เก่ากว่า K1
+        await pool.query(`INSERT INTO "OutboxEvent" (id, "tenantId", "unitId", type, "idempotencyKey", payload, status, "createdAt")
+          SELECT 't18qcvone' || $5::text || g, $1, $2, 'trips.booking.confirmed', $3::text || g, jsonb_build_object('bookingId', 'tbqcvone' || g, 'unitId', $2::text), 'DONE', $4::timestamp + g * interval '1 second' FROM generate_series(1, 1050) g`,
+          [tA, uA, prefix, new Date(NOW0.getTime() - 47 * HOUR), STAMP.toLowerCase()]);
+        await setEvtCreatedAt(k1Idem, new Date(NOW0.getTime() - 30 * MIN)); // K1 = ใหม่สุดในหน้าต่าง
+        const win = await q<{ n: number; newest: string }>(`SELECT count(*)::int AS n, (array_agg("idempotencyKey" ORDER BY "createdAt" DESC, id DESC))[1] AS newest FROM "OutboxEvent" WHERE "tenantId" = $1 AND type IN ('trips.booking.confirmed', 'trips.payment.due_soon') AND "createdAt" >= $2 AND "createdAt" <= $3`, [tA, new Date(NOW0.getTime() - 48 * HOUR), NOW0]);
+        ok((win[0]?.n ?? 0) > 1000 && win[0]?.newest === k1Idem, `ฟิกซ์เจอร์: event ในหน้าต่าง ${fmt(win[0])}`);
+        const m = mark(); await runJob(NOW0); eq(pushesSince(m).length, 0, "ตัวควบคุม: ยังไม่มีแถว log ⇒ ไม่เริ่มครั้งแรก");
+        await seedLog(uA, k1, "confirmation", "FAILED", new Date(NOW0.getTime() - 61 * MIN));
+        await runJob(NOW0);
+        eq(pushesSince(m).length, 1, "push หลังมีแถว FAILED"); eq((await rowByKey(k1))?.status, "SENT", "แถว K1");
+      } finally {
+        await pool.query(`DELETE FROM "OutboxEvent" WHERE "tenantId" = $1 AND "idempotencyKey" LIKE $2`, [tA, `${prefix}%`]);
+        if (prev) await setEvtCreatedAt(k1Idem, prev);
+      }
+    });
+
+    await st("V-2", "[job] มติ V2: ร้าน N = 3 และ 5 · รอบงานติดกันห่าง 15 นาที N รอบ (2 จุดเริ่ม) ⇒ ทุกร้านได้เป็นร้านแรกอย่างน้อยหนึ่งครั้ง · ตัวควบคุม: ทุกรอบงานเห็นครบ N ร้าน", async () => {
+      // ระดับพฤติกรรม: งานรับ tenantIds ⇒ จำกัดเฉพาะร้านทดสอบได้ · "ร้านแรก" = ร้านแรกที่งานอ่านสินค้า (คิวรี TripProduct ต่อร้าน · พารามิเตอร์ = tenantId)
+      //   ร้านแรกของรอบคือร้านที่ได้งบก่อนเมื่องบหมดกลางรอบ ⇒ ครอบทุกร้านใน N รอบ = ร้านท้ายแถวไม่อดตลอด
+      const mk = async (n: number) => { const ids: string[] = []; for (let i = 0; i < n; i++) { const t = rid(`tv${n}${i}`), u = rid(`uv${n}${i}`);
+        await insertRow("Tenant", { id: t, name: `ร้านหมุน ${n}-${i}`, slug: `${SLUG}${STAMP}-v${n}${i}`, status: "ACTIVE", updatedAt: new Date() }); tenantIds.push(t);
+        await insertRow("BusinessUnit", { id: u, tenantId: t, type: "TRIPS", status: "ACTIVE", name: `หน่วยหมุน ${n}-${i}`, slug: `${SLUG}v${n}${i}-${STAMP}`, settings: JSON.stringify({ timezone: "Asia/Bangkok" }), updatedAt: new Date() }); ids.push(t); } return ids; };
+      for (const n of [3, 5]) {
+        const ids = await mk(n);
+        for (const base of [BKK("2027-03-03", "10:00"), BKK("2027-03-04", "13:07")]) {
+          const firsts: string[] = [];
+          for (let k = 0; k < n; k++) {
+            const { r, full } = await captureFull(() => call(TRI, "runCustomerMessages", new Date(base.getTime() + k * 15 * MIN), { tenantIds: [...ids].reverse() }));
+            const order = full.filter((x) => /"TripProduct"/.test(x.query)).map((x) => ids.find((t) => x.params.includes(t))).filter((x): x is string => !!x);
+            eq(new Set(order).size, n, `ตัวควบคุม N=${n} รอบ ${k}: ร้านที่งานอ่าน (${fmt(r)})`);
+            firsts.push(order[0]);
+          }
+          eq(new Set(firsts).size, n, `N=${n} เริ่ม ${base.toISOString()}: ร้านแรกของแต่ละรอบ ${fmt(firsts.map((f) => ids.indexOf(f)))}`);
+        }
+      }
+    });
+
+    await st("V-3", "[job] มติ V3: แถว SENDING อายุ 1 นาที ⇒ งานไม่เรียกประตู (ไม่มีคิวรีข้อเท็จจริงของการจอง · ไม่มี push) · อายุ 3 นาที ⇒ งานเรียกประตูซ้ำ ยึดคืน และ SENT", async () => {
+      // นาฬิกาเครื่องล้วนในข้อนี้: RN จุดเดียว · แถว log/event/เวลาเงียบคิดจาก RN · ประตูตัดสิน "ค้าง > 2 นาที" ด้วยนาฬิกาเครื่อง ⇒ จำลองเวลาไม่ได้
+      //   ไม่ขึ้นกับเวลาของวัน: เวลาเงียบของหน่วย = farQuiet (ห่าง RN 12 ชม.) · เปิดเฉพาะ confirmation (ไม่มีหน้าต่างเตือน) · event อยู่ในหน้าต่าง 48 ชม. ของ RN
+      const RN = new Date(); const prev = await evtCreatedAt(k1Idem);
+      await resetLog(); await enableKinds(uA, { confirmation: true }); await setV([{ key: "messaging.quietHours", scope: "UNIT", scopeId: uA, value: farQuiet() }]);
+      try {
+        ok(prev, "ไม่มี OutboxEvent confirmed ของ K1");
+        await setEvtCreatedAt(k1Idem, new Date(RN.getTime() - 2 * HOUR));
+        const at1 = new Date(RN.getTime() - 1 * MIN); await seedLog(uA, k1, "confirmation", "SENDING", at1);
+        const isFacts = (s: string) => /"TripRefundRequest"/.test(s); // คิวรีข้อเท็จจริงของ notifyTripBooking (เรียกทุกครั้งที่งานเรียกบริการ)
+        let m = mark(); const a = await capture(() => runJob(RN));
+        eq(a.sql.filter(isFacts).length, 0, "อายุ 1 นาที: งานเรียกบริการ"); eq(pushesSince(m).length, 0, "อายุ 1 นาที: push");
+        const r1 = await rowByKey(k1); eq([r1?.status, r1?.at?.toISOString()], ["SENDING", at1.toISOString()], "อายุ 1 นาที: แถวต้องไม่ถูกแตะ");
+        await pool.query(`UPDATE "ServiceMessageLog" SET at = $3 WHERE "tenantId" = $1 AND "dedupeKey" = $2`, [tA, k1, new Date(RN.getTime() - 3 * MIN)]);
+        m = mark(); const b = await capture(() => runJob(RN));
+        ok(b.sql.filter(isFacts).length > 0, "ตัวควบคุม: อายุ 3 นาที งานต้องเรียกบริการ"); eq(pushesSince(m).length, 1, "อายุ 3 นาที: push"); eq((await rowByKey(k1))?.status, "SENT", "อายุ 3 นาที: แถว");
+      } finally {
+        await setV([{ key: "messaging.quietHours", scope: "UNIT", scopeId: uA, value: { start: "21:00", end: "08:00" } }]).catch(() => undefined);
+        if (prev) await setEvtCreatedAt(k1Idem, prev);
+      }
+    });
+
+    await st("V-5", "[service] มติ V5: tripBookingMessages ล้ม (ฉีดความล้มที่ ServiceMessageLog.findMany ของ tenantDb) ⇒ loadBookingDetailVM ยัง ok · messages = [] · ตัวควบคุม: ไม่ฉีด ⇒ มีรายการ", async () => {
+      // ฉีดที่ไคลเอนต์ prisma ของข้อสอบ (globalThis.prisma = qcPrisma): tenantDb() เรียก prisma.$extends ทุกครั้ง ⇒ ครอบ $extends ชั่วคราวให้ต่อ extension ที่โยนเฉพาะ serviceMessageLog.findMany
+      await resetLog(); await enableKinds(uA, { confirmation: true }); eq((await notify(BK.K1, "confirmation", NOW0)).status, "SENT", "ฟิกซ์เจอร์ K1");
+      const base = asArr(asRec((await vmOf(BK.K1)).vm)?.messages); eq(base.map((x) => [x.kind, x.status]), [["confirmation", "SENT"]], "ตัวควบคุม: ไม่ฉีด");
+      const P = qcPrisma as Any; const orig = P.$extends; let fault = false;
+      // ไคลเอนต์ที่ extend แล้วอ่าน $extends จากตัวฐาน (ตัวที่ครอบ) ⇒ ใช้ this และต่อ extension ฉีดด้วย orig ตรง (ไม่วนกลับเข้าตัวครอบ)
+      P.$extends = function (this: unknown, ...a: unknown[]) { const c = orig.apply(this ?? P, a); return fault ? orig.call(c, { query: { serviceMessageLog: { async findMany() { throw new Error("qc-t18-fault"); } } } }) : c; };
+      try {
+        fault = true;
+        const tdb = fnOf(DBI, "tenantDb")!; let threw = false; try { await (tdb({ tenantId: tA }) as Any).serviceMessageLog.findMany({ where: { tenantId: tA, dedupeKey: { in: [k1] } } }); } catch { threw = true; }
+        ok(threw, "ตัวควบคุม: การฉีดต้องทำให้ serviceMessageLog.findMany ของ tenantDb ล้ม");
+        const r = await vmOf(BK.K1); ok(r.ok === true, `ลิ้นชักต้องเปิดได้: ${fmt(r)}`);
+        eq(asArr(asRec(r.vm)?.messages), [], "messages เมื่อรายการล้ม");
+      } finally { fault = false; P.$extends = orig; }
+    });
+
+    await st("V-10", "[service] มติ V5: ร้านมี event due_soon ของงวดอื่น 120 ตัว (ก่อนและหลัง) ⇒ ลิ้นชักของ KM ยังเห็นข้อความงวดของตัวเอง (paymentDue SENT) · คีย์ event รูปเดียวกับ money.ts `trips.payment.due_soon:<dueId>:<d>`", async () => {
+      await resetLog(); const prefix = `trips.payment.due_soon:tpqcvfive${STAMP.replace(/\d/g, "x")}`; let due = ""; let evId = "";
+      try {
+        due = await insertRow("TripPaymentDue", { id: rid("due"), tenantId: tA, unitId: uA, bookingId: BK.KM, seq: 93, kind: "BALANCE", dueAt: BKK("2027-03-01", "20:00"), amountSatang: 100_000, vatableSatang: 0, passThroughSatang: 0, paidSatang: 40_000, status: "PARTLY_PAID", updatedAt: new Date() });
+        evId = rid("evf");
+        await insertRow("OutboxEvent", { id: evId, tenantId: tA, unitId: uA, type: "trips.payment.due_soon", idempotencyKey: `trips.payment.due_soon:${due}:2`, payload: JSON.stringify({ dueId: due, bookingId: BK.KM, amountSatang: 60_000, dueAt: BKK("2027-03-01", "20:00").toISOString() }), status: "DONE", createdAt: new Date(NOW0.getTime() - 3 * HOUR) });
+        await pool.query(`INSERT INTO "OutboxEvent" (id, "tenantId", "unitId", type, "idempotencyKey", payload, status, "createdAt")
+          SELECT 't18qcvfive' || $5::text || g, $1, $2, 'trips.payment.due_soon', $3::text || g || ':2', jsonb_build_object('dueId', 'tpqcvfive' || g, 'bookingId', 'tbqcvfive' || g, 'amountSatang', 1), 'DONE', $4::timestamp + (g - 60) * interval '1 minute' FROM generate_series(1, 120) g`,
+          [tA, uA, prefix, new Date(NOW0.getTime() - 3 * HOUR), STAMP.toLowerCase()]);
+        const key = keyOf("paymentDue", { bookingId: BK.KM, dueId: due, eventId: evId }); ok(key, "กุญแจ");
+        await seedLog(uA, key, "paymentDue", "SENT", new Date(NOW0.getTime() - 2 * HOUR));
+        ok((await rowByKey(key))?.status === "SENT", "ตัวควบคุม: แถว log ของงวด KM มีอยู่");
+        const r = await vmOf(BK.KM); ok(r.ok === true, fmt(r));
+        eq(asArr(asRec(r.vm)?.messages).map((x) => [x.kind, x.status]), [["paymentDue", "SENT"]], "messages ของ KM");
+      } finally {
+        await pool.query(`DELETE FROM "OutboxEvent" WHERE "tenantId" = $1 AND ("idempotencyKey" LIKE $2 OR id = $3)`, [tA, `${prefix}%`, evId]);
+        if (due) await pool.query(`DELETE FROM "TripPaymentDue" WHERE id = $1`, [due]);
+        await resetLog();
+      }
+    });
+
+    await st("V-6", "[service] มติ V6: ประตูจริง domain rooms (ผู้ติดต่อ en · แม่แบบ en ไม่ว่าง) ส่ง localized.en ⇒ ไม่มีผล (ตัวแปรชุดหลัก) · ตัวควบคุม: domain trips ⇒ ใช้ตัวแปร en · [code] เงื่อนไข domain === \"trips\" อยู่ในรั้ว", async () => {
+      const k = STAMP.replace(/\d/g, "x");
+      const vars = { tenantName: "ผู้เช่า", roomNo: "ROOMTH", unitName: "หน่วย", period: "P", amount: "1", dueDate: "D", payLink: "https://qc-trips.invalid/p" };
+      let m = mark();
+      const r = await call(GWI, "notifyCustomer", { tenantId: tA }, { unitId: uA, domain: "rooms", messageKey: "bill", chatContactId: CC.C2, vars, localized: { en: { vars: { roomNo: "ROOMEN" } } }, dedupeKey: `qc:tqe:vsix:${k}`, at: NOW0, bypassQuiet: true });
+      eq(r.status, "SENT", fmt(r)); const t = textOf(pushesSince(m)[0] ?? ({} as FakeReq));
+      ok(/the bill for room/i.test(t), `ตัวควบคุม: ข้อความต้องเป็นแม่แบบอังกฤษ: ${t.slice(0, 160)}`); ok(t.includes("ROOMTH") && !t.includes("ROOMEN"), `rooms ใช้ localized: ${t.slice(0, 160)}`);
+      await setV([{ key: "trips.msg.confirmation", scope: "UNIT", scopeId: uA, value: { th: "ไทย {วันเดินทาง} {ลิงก์}", en: "EN {วันเดินทาง} {ลิงก์}" } }]);
+      try {
+        m = mark(); await call(GWI, "notifyCustomer", { tenantId: tA }, { unitId: uA, domain: "trips", messageKey: "confirmation", chatContactId: CC.C2, vars: { วันเดินทาง: "TH", ลิงก์: "Lth" }, localized: { en: { vars: { วันเดินทาง: "ENDATE", ลิงก์: "Len" } } }, dedupeKey: `trips:qc:vsix${k}`, at: NOW0, bypassQuiet: true });
+        eq(pushesSince(m).map(textOf), ["EN ENDATE Len"], "ตัวควบคุม: trips ใช้ตัวแปร en");
+      } finally { await pool.query(`DELETE FROM "SettingValue" WHERE "tenantId" = $1 AND key = 'trips.msg.confirmation'`, [tA]); }
+      const line = read(GATE).split("\n").find((l) => /a\.vars\[k\]\s*=\s*v/.test(l) && /locale === "en"/.test(l)) ?? ""; // บรรทัดที่เอาตัวแปร en (localized) ไปแทน
+      ok(/input\.domain === "trips"/.test(line), `[code] บรรทัดใช้ localized ต้องมีเงื่อนไข domain trips: ${line.trim().slice(0, 160)}`);
+    });
+
+    await st("V-11", "[service] มติ V6/R8: ผู้เรียกเดิม (domain rooms) ไม่ส่ง scope ⇒ คิวรีค่าตั้งไม่มี productId (refs = { unitId } ตรงตัว) · ตัวควบคุม: ส่ง scope.productId ⇒ id สินค้าอยู่ในพารามิเตอร์", async () => {
+      const k = STAMP.replace(/\d/g, "x");
+      const base = { unitId: uA, domain: "rooms", messageKey: "bill", chatContactId: CC.C1, vars: {}, at: NOW0, bypassQuiet: true };
+      const a = await captureFull(() => call(GWI, "notifyCustomer", { tenantId: tA }, { ...base, dedupeKey: `qc:tqe:vsixb:${k}` }));
+      const setQ = (f: { query: string; params: string }[]) => f.filter((x) => /"SettingValue"/.test(x.query));
+      ok(setQ(a.full).some((x) => x.params.includes(uA)), `ตัวควบคุม: คิวรีค่าตั้งต้องมี unitId (${setQ(a.full).length} คิวรี)`);
+      ok(!a.full.some((x) => x.params.includes(PRD.R.id)), "ไม่ส่ง scope แต่มี productId ในคิวรี");
+      const b = await captureFull(() => call(GWI, "notifyCustomer", { tenantId: tA }, { ...base, scope: { productId: PRD.R.id }, dedupeKey: `qc:tqe:vsixc:${k}` }));
+      ok(setQ(b.full).some((x) => x.params.includes(PRD.R.id)), "ตัวควบคุม: ส่ง scope.productId ต้องเห็นในคิวรีค่าตั้ง");
+    });
+
+    await st("V-7", "[service] มติ V7: K1 collectMode = AGENT · agentAccountId ว่าง · ไม่มี snapshot เอเจนซี่ ⇒ AGENCY_RULE ไม่มีแถว ไม่มี push · ตัวควบคุม: คืน SHOP ⇒ SENT", async () => {
+      await resetLog(); await enableKinds(uA, { confirmation: true });
+      const f = (await q<{ a: unknown; g: string | null; c: string }>(`SELECT "policySnapshot"->'policy'->'agency' AS a, "agentAccountId" AS g, "collectMode" AS c FROM "TripBooking" WHERE id = $1`, [BK.K1]))[0];
+      ok(f && f.a === null && f.g === null && f.c === "SHOP", `ฟิกซ์เจอร์ K1: ${fmt(f)}`);
+      await pool.query(`UPDATE "TripBooking" SET "collectMode" = 'AGENT' WHERE id = $1`, [BK.K1]);
+      try {
+        const m = mark(); const r = await notify(BK.K1, "confirmation", NOW0);
+        eq(r.status, "AGENCY_RULE", fmt(r)); eq(pushesSince(m).length, 0, "push"); eq((await tripRows()).length, 0, "แถว log");
+      } finally { await pool.query(`UPDATE "TripBooking" SET "collectMode" = 'SHOP' WHERE id = $1`, [BK.K1]); }
+      eq((await notify(BK.K1, "confirmation", NOW0)).status, "SENT", "ตัวควบคุม: SHOP ⇒ ส่ง");
+    });
+
+    await st("V-8", "[pure+action] มติ V8: ตัวแปรที่ไม่รู้จัก ⇒ checkTripsMsgTemplate UNKNOWN_VAR (th และ en) · ตัวอย่าง fallback · saveTripsSettings VALIDATION · ตัวควบคุม: ตัวแปรที่รู้จัก ⇒ ผ่าน/บันทึกได้", async () => {
+      const chk = (v: unknown) => asRec(ncFn("checkTripsMsgTemplate")!("confirmation", v)) ?? {};
+      const codes = (r: Rec) => asArr(r.issues).map((i) => i.code);
+      ok(codes(chk({ th: "สวัสดี {ชื่อลูกค้า} {ลิงก์}", en: "" })).includes("UNKNOWN_VAR"), fmt(chk({ th: "สวัสดี {ชื่อลูกค้า} {ลิงก์}", en: "" })));
+      ok(codes(chk({ th: "ok {ลิงก์}", en: "Hi {customerName} {ลิงก์}" })).includes("UNKNOWN_VAR"), "en");
+      eq(chk({ th: "สวัสดี {ร้าน} {ลิงก์}", en: "Hi {ร้าน} {ลิงก์}" }).ok, true, "ตัวควบคุม: ตัวแปรที่รู้จัก");
+      const pv = (v: unknown) => asRec(ncFn("renderTripsPreview")!("confirmation", v, { ร้าน: "ร้าน", ลิงก์: "https://x/y" }, "th")) ?? {};
+      eq(pv({ th: "สวัสดี {ชื่อลูกค้า} {ลิงก์}", en: "" }).fallback, true, "ตัวอย่าง fallback"); eq(pv({ th: "สวัสดี {ร้าน} {ลิงก์}", en: "" }).fallback, false, "ตัวควบคุม: ตัวอย่าง");
+      const save = (value: unknown) => call(TRI, "saveTripsSettings", { tenantId: tA, actorUserId: ownerUser }, { unitId: uA, changes: [{ key: "trips.msg.confirmation", scope: "UNIT", scopeId: uA, value }] });
+      try {
+        eq((await save({ th: "สวัสดี {ชื่อลูกค้า} {ลิงก์}", en: "" })).code, "VALIDATION", "บันทึกตัวแปรที่ไม่รู้จัก");
+        eq((await save({ th: "สวัสดี {ร้าน} {ลิงก์}", en: "" })).ok, true, "ตัวควบคุม: บันทึกตัวแปรที่รู้จัก");
+      } finally { await pool.query(`DELETE FROM "SettingValue" WHERE "tenantId" = $1 AND key = 'trips.msg.confirmation'`, [tA]); }
+    });
+
+    await st("V-12", "[service] มติ V8: แม่แบบมีตัวแปรที่ไม่รู้จักหลุดเข้าฐานทางอื่น (INSERT ตรง SettingValue) ⇒ ตอนส่งใช้ข้อความมาตรฐาน (push 1 · ไม่มีชื่อตัวแปรแปลก · มีลิงก์) · ลิ้นชัก fallback = true", async () => {
+      await resetLog(); await enableKinds(uA, { confirmation: true });
+      await pool.query(`DELETE FROM "SettingValue" WHERE "tenantId" = $1 AND key = 'trips.msg.confirmation'`, [tA]);
+      await insertRow("SettingValue", { id: rid("sv"), tenantId: tA, key: "trips.msg.confirmation", scope: "UNIT", scopeId: uA, value: JSON.stringify({ th: "แปลก {ชื่อลูกค้า} {ลิงก์}", en: "" }), updatedAt: new Date() });
+      try {
+        const m = mark(); const r = await notify(BK.K1, "confirmation", NOW0); eq(r.status, "SENT", fmt(r));
+        const p = pushesSince(m); eq(p.length, 1, "push"); const t = textOf(p[0]!);
+        ok(!t.includes("ชื่อลูกค้า") && !t.startsWith("แปลก"), `ยังใช้แม่แบบเสีย: ${t.slice(0, 160)}`); ok(t.includes("https://qc-trips.invalid/book/"), `ข้อความมาตรฐานต้องมีลิงก์: ${t.slice(0, 160)}`);
+        ok(asArr(asRec((await vmOf(BK.K1)).vm)?.messages).some((x) => x.kind === "confirmation" && x.fallback === true), "ลิ้นชัก fallback");
+      } finally { await pool.query(`DELETE FROM "SettingValue" WHERE "tenantId" = $1 AND key = 'trips.msg.confirmation'`, [tA]); }
+    });
+
+    await st("V-13", "[service] มติ V8: ผู้จองถูกลบ 3 แบบ (piiPurgedAt · bookerPartyId null · ป้าย booker.erased) ⇒ vm.erased = true · ตัวควบคุม: K1 ⇒ false", async () => {
+      const prev = await q<{ id: string; pp: Date | null; bp: string | null; snap: unknown }>(`SELECT id, "piiPurgedAt" AS pp, "bookerPartyId" AS bp, "policySnapshot" AS snap FROM "TripBooking" WHERE id = ANY($1::text[])`, [[BK.K2, BK.K3, BK.K4]]);
+      try {
+        await pool.query(`UPDATE "TripBooking" SET "piiPurgedAt" = $2 WHERE id = $1`, [BK.K3, NOW0]);
+        await pool.query(`UPDATE "TripBooking" SET "bookerPartyId" = NULL WHERE id = $1`, [BK.K4]);
+        await pool.query(`UPDATE "TripBooking" SET "piiPurgedAt" = NULL, "policySnapshot" = COALESCE("policySnapshot", '{}'::jsonb) || '{"booker":{"v":1,"erased":true}}'::jsonb WHERE id = $1`, [BK.K2]);
+        const er = async (b: string) => { const r = await vmOf(b); ok(r.ok === true, `${b}: ${fmt(r)}`); return asRec(r.vm)?.erased; };
+        eq(await er(BK.K1), false, "ตัวควบคุม K1"); eq(await er(BK.K3), true, "piiPurgedAt"); eq(await er(BK.K4), true, "bookerPartyId null"); eq(await er(BK.K2), true, "booker.erased");
+      } finally {
+        for (const p of prev) await pool.query(`UPDATE "TripBooking" SET "piiPurgedAt" = $2, "bookerPartyId" = $3, "policySnapshot" = $4 WHERE id = $1`, [p.id, p.pp, p.bp, p.snap === null ? null : JSON.stringify(p.snap)]);
+      }
+    });
+
+    await st("V-9", "[code] มติ V9: notify.ts ไม่มี static import ของ notify-customer (มี import() ที่จุดเรียก) · กราฟ import แบบ static จาก facade trips (index.ts) ไม่ถึง next/server และไม่ถึง notify-customer", () => {
+      // ระดับโค้ด (เหตุ): พิสูจน์ด้วยการโหลดจริงต้องใช้โพรเซสใหม่ (โพรเซสนี้โหลด chat/notify-customer ไปแล้ว) ซึ่งต้องรัน tsx ซ้อนใน cgroup เดียวกัน ⇒ เดินกราฟ static แทน (ข้าม import type / export type / import())
+      const s = stripComments(read(NSVC));
+      ok(/import\(\s*["']@\/lib\/platform\/notify-customer["']\s*\)/.test(s), "ตัวควบคุม: ต้องมี import() ของ notify-customer ที่จุดเรียก");
+      const specsOf = (src: string): string[] => {
+        const t = stripComments(src); const out: string[] = [];
+        for (const m of t.matchAll(/(?:^|[\n;])\s*(import|export)\s+(type\s+)?([^;'"]*?)\s*from\s*["']([^"']+)["']/g)) if (!m[2]) out.push(m[4]);
+        for (const m of t.matchAll(/(?:^|[\n;])\s*import\s*["']([^"']+)["']/g)) out.push(m[1]);
+        return out;
+      };
+      ok(!specsOf(read(NSVC)).includes("@/lib/platform/notify-customer"), "notify.ts มี static import ของ notify-customer");
+      const resolveSpec = (from: string, spec: string): string | null => {
+        const base = spec.startsWith("@/") ? join("src", spec.slice(2)) : spec.startsWith(".") ? join(dirname(from), spec) : null; if (!base) return null;
+        for (const c of [base, `${base}.ts`, `${base}.tsx`, `${base}.mts`, base.replace(/\.m?js$/, ".ts"), join(base, "index.ts"), join(base, "index.tsx")]) if (existsSync(join(ROOT, c)) && statSync(join(ROOT, c)).isFile()) return c;
+        return null;
+      };
+      const parent = new Map<string, string>([[FACADE, ""]]); const queue = [FACADE]; const bare = new Map<string, string>(); const unresolved: string[] = [];
+      while (queue.length) {
+        const f = queue.shift()!;
+        for (const sp of specsOf(read(f))) {
+          if (!sp.startsWith("@/") && !sp.startsWith(".")) { if (!bare.has(sp)) bare.set(sp, f); continue; }
+          const r = resolveSpec(f, sp); if (!r) { unresolved.push(`${f} → ${sp}`); continue; }
+          if (!parent.has(r)) { parent.set(r, f); queue.push(r); }
+        }
+      }
+      const chain = (f: string) => { const out = [f]; let p = parent.get(f); while (p) { out.unshift(p); p = parent.get(p); } return out.join(" → "); };
+      ok(parent.size > 20 && parent.has(NSVC) && parent.has("src/lib/modules/trips/booking.ts"), `ตัวควบคุม: กราฟต้องเห็น notify.ts และ booking.ts (${parent.size} ไฟล์ · resolve ไม่ได้ ${unresolved.slice(0, 3).join(" | ")})`);
+      const ns = [...bare.keys()].filter((b) => b === "next/server" || b.startsWith("next/server/"));
+      ok(!ns.length, `กราฟ static ของ facade ถึง next/server: ${ns.map((b) => chain(bare.get(b)!)).join(" | ").slice(0, 400)}`);
+      ok(!parent.has(GATE), `กราฟ static ของ facade ถึง notify-customer: ${parent.has(GATE) ? chain(GATE).slice(0, 400) : ""}`);
+    });
+  });
+
+  // ── V-4 + Y-3: หน่วย uQ ที่มี OA ของตัวเอง (connQ · token แยก) ──
+  await group("V4", "มติ V4 (โควตา OA ต่อหน่วย) + ผู้ติดต่อบน OA ของหน่วยอื่น", () => needFeature() ?? needJob(), async () => {
+    const uQ = rid("uq"); const KQ: string[] = []; let connQ = "", tokQ = "", tokA = "";
+    try {
+      await insertRow("BusinessUnit", { id: uQ, tenantId: tA, type: "TRIPS", status: "ACTIVE", name: "หน่วยกระบี่", slug: `${SLUG}q-${STAMP}`, settings: JSON.stringify({ timezone: "Asia/Bangkok" }), updatedAt: new Date() });
+      tokQ = `${TOKEN_PREFIX}Q${hex(6)}`; tokA = await tokOf(conn);
+      connQ = (await prisma.chatChannelConnection.create({ data: { tenantId: tA, systemId: sysChat, type: "LINE", displayName: `qc-t18-q-${STAMP}`, externalAccountId: `qc-t18-q-${STAMP}`, credentials: { channelAccessToken: tokQ, channelSecret: `qct18secQ${hex(6)}` }, meta: { basicId: "@qct18q" } } })).id;
+      await setV([{ key: "messaging.lineConnectionId", scope: "UNIT", scopeId: uQ, value: connQ }, { key: "messaging.quietHours", scope: "UNIT", scopeId: uQ, value: { start: "21:00", end: "08:00" } }, { key: "messaging.channelOrder", scope: "UNIT", scopeId: uQ, value: ["LINE", "WEB_LINK"] }]);
+      await contact("CQ", PTY.P1, "th", {}, tA, connQ); // P1 มีผู้ติดต่อบน OA ของ uQ (P2 ไม่มี — ใช้ใน Y-3)
+      await mkProd("Q", uQ, tA, { th: "ทริปกระบี่", en: "Krabi trip" }); await mkDep("DQ", "Q", tA, BKK(D1, "08:00"), D1);
+      for (let i = 1; i <= 3; i++) KQ.push(await book(`KQ${i}`, "Q", "DQ", { name: `คุณP1ทดสอบ${STAMP}`, partyId: PTY.P1 }));
+      await pool.query(`UPDATE "TripBooking" SET "createdAt" = $2 WHERE id = ANY($1::text[])`, [KQ, new Date(NOW0.getTime() - 20 * HOUR)]);
+      for (const b of [...KQ, BK.K1]) await setEvtCreatedAt(`trips.booking.confirmed:${b}`, new Date(NOW0.getTime() - 2 * HOUR));
+      ok(tokA.startsWith(TOKEN_PREFIX) && tokQ !== tokA, "token ของ OA สองตัว");
+      const seedFailed = async () => { for (const b of KQ) await seedLog(uQ, keyOf("confirmation", { bookingId: b }), "confirmation", "FAILED", new Date(NOW0.getTime() - 61 * MIN)); await seedLog(uA, keyOf("confirmation", { bookingId: BK.K1 }), "confirmation", "FAILED", new Date(NOW0.getTime() - 61 * MIN)); };
+
+      await st("V-4", "[job] มติ V4: OA ของ uQ ตอบโควตาเต็ม ⇒ คำขอ LINE ของ uQ ≤ 1 ต่อรอบงาน ทั้ง (ก) 17:00 เตือน 3 + ลองซ้ำ 3 ในรอบเดียว (ข) 10:00 ลองซ้ำ 3 · แถว QUOTA 1 ที่เหลือไม่ถูกแตะ · หน่วย uA ร้านเดียวกันยังส่งได้", async () => {
+        await enableKinds(uQ, { confirmation: true, reminder1Day: true }); await enableKinds(uA, { confirmation: true, reminder1Day: true });
+        FAKE_QUOTA.add(tokQ);
+        try {
+          await resetLog(); await seedFailed();
+          let m = mark(); await runJob(BKK("2027-03-01", "17:00"));
+          let p = pushesSince(m);
+          eq(p.filter((x) => x.token === tokQ).length, 1, "(ก) คำขอ LINE ของ uQ (ตัวควบคุมล่าง: ต้องลองจริง 1)");
+          ok(p.some((x) => x.token === tokA && x.status === 200), "(ก) ตัวควบคุม: uA ร้านเดียวกันยังส่งได้");
+          const qRows = (await logRows()).filter((r) => KQ.some((b) => r.dedupeKey.includes(String(ncFn("keyId")!(b)))));
+          eq(qRows.filter((r) => r.status === "QUOTA").length, 1, `(ก) แถว QUOTA ของ uQ ${fmt(qRows.map((r) => r.status))}`);
+          await resetLog(); await seedFailed();
+          m = mark(); await runJob(NOW0);
+          p = pushesSince(m);
+          eq(p.filter((x) => x.token === tokQ).length, 1, "(ข) คำขอ LINE ของ uQ ในรอบลองซ้ำ");
+          ok(p.some((x) => x.token === tokA && x.status === 200), "(ข) ตัวควบคุม: uA ลองซ้ำ K1 ส่งได้");
+          const qr = (await logRows()).filter((r) => KQ.some((b) => r.dedupeKey === keyOf("confirmation", { bookingId: b })));
+          eq(qr.map((r) => r.status).sort(), ["FAILED", "FAILED", "QUOTA"], "(ข) สถานะแถวของ uQ");
+        } finally { FAKE_QUOTA.clear(); }
+      });
+
+      await st("Y-3", "[service] ผู้ตรวจโค้ด: P2 มีผู้ติดต่อ LINE เฉพาะบน OA ของ uA · การจองหน้าร้านของ P2 บน uQ ⇒ NO_CHANNEL ไม่มี push · ตัวควบคุม: P1 (มีผู้ติดต่อบน OA ของ uQ) ⇒ SENT ด้วย token ของ uQ", async () => {
+        await resetLog(); await enableKinds(uQ, { confirmation: true });
+        const kp2 = await book("KQP2", "Q", "DQ", { name: `คุณP2ทดสอบ${STAMP}`, partyId: PTY.P2 });
+        let m = mark(); const r = await notify(kp2, "confirmation", NOW0, {}, uQ); eq(r.status, "NO_CHANNEL", fmt(r)); eq(pushesSince(m).length, 0, "push");
+        m = mark(); const c = await notify(KQ[0], "confirmation", NOW0, {}, uQ); eq(c.status, "SENT", fmt(c)); eq(pushesSince(m).map((x) => x.token), [tokQ], "ตัวควบคุม: ส่งผ่าน OA ของ uQ");
+      });
+    } finally { FAKE_QUOTA.clear(); await resetLog().catch(() => undefined); }
+  });
+
+  await group("Y", "ข้อเพิ่มจากผู้ตรวจโค้ด", () => needFeature() ?? needJob(), async () => {
+    await st("Y-1", "[job+service] รอบที่ร้านยกเลิกผ่าน cancelDepartureWithBookings จริง ⇒ การจองบนรอบนั้นไม่ได้เตือนก่อนเดินทาง (งาน 17:00) และไม่ได้เตือนงวด · ตัวควบคุม: ก่อนยกเลิกเตือนงวดส่งได้ · K1 (รอบเปิด) ได้เตือนในรอบงานเดียวกัน", async () => {
+      await resetLog(); await enableKinds(uA, { reminder1Day: true, paymentDue: true });
+      const dep = await mkDep("DC", "R", tA, BKK(D1, "13:00"), D1); // เวลาต่างจาก D1 (unique productId+optionId+startsAt)
+      const kc = await book("KC1", "R", "DC", { name: `คุณP1ทดสอบ${STAMP}`, partyId: PTY.P1 });
+      await pool.query(`UPDATE "TripBooking" SET "createdAt" = $2 WHERE id = $1`, [kc, new Date(NOW0.getTime() - 20 * HOUR)]);
+      const due = await insertRow("TripPaymentDue", { id: rid("due"), tenantId: tA, unitId: uA, bookingId: kc, seq: 94, kind: "BALANCE", dueAt: BKK("2027-03-01", "20:00"), amountSatang: 100_000, vatableSatang: 0, passThroughSatang: 0, paidSatang: 40_000, status: "PARTLY_PAID", updatedAt: new Date() });
+      let m = mark(); const pre = await notify(kc, "paymentDue", NOW0, { dueId: due, eventId: "cmqcycpre" }); eq(pre.status, "SENT", `ตัวควบคุม: ก่อนยกเลิก ${fmt(pre)}`);
+      const ver = Number((await q<{ v: number }>(`SELECT version AS v FROM "TripDeparture" WHERE id = $1`, [dep]))[0]?.v ?? 0);
+      const c = await call(TRI, "cancelDepartureWithBookings", { tenantId: tA, actorUserId: ownerUser }, { unitId: uA, departureId: dep, expectedVersion: ver, kind: "EXTERNAL", reason: "คลื่นลมแรง ประกาศเตือนภัย", confirmBookings: 1, idempotencyKey: `cd${hex(6)}` }, { now: NOW0 });
+      ok(c.ok === true, `ยกเลิกรอบ: ${fmt(c)}`); eq((await q<{ s: string }>(`SELECT status AS s FROM "TripDeparture" WHERE id = $1`, [dep]))[0]?.s, "CANCELLED", "สถานะรอบ");
+      m = mark(); const post = await notify(kc, "paymentDue", BKK("2027-03-01", "12:00"), { dueId: due, eventId: "cmqcycpost" });
+      ok(!["SENT", "SENDING", "SKIPPED_QUIET", "FAILED"].includes(String(post.status)), `เตือนงวดหลังยกเลิกรอบ: ${fmt(post)}`); eq(pushesSince(m).length, 0, "push เตือนงวด");
+      await runJob(BKK("2027-03-01", "17:00"));
+      const rows = await tripRows();
+      eq(rows.filter((r) => r.messageKey === "reminder1Day" && r.dedupeKey.includes(String(ncFn("keyId")!(kc)))).length, 0, "แถวเตือนของการจองบนรอบที่ยกเลิก");
+      ok(rows.some((r) => r.dedupeKey === keyOf("reminder1Day", { bookingId: BK.K1, departureId: DEP.D1, travelDate: D1 }) && r.status === "SENT"), "ตัวควบคุม: K1 ได้เตือนในรอบงานเดียวกัน");
+    });
+
+    await st("Y-2", "[service] ผู้ตรวจโค้ด: ChatLinkCode ของร้าน B ที่ refId = การจองเว็บของร้าน A (KW) ⇒ NO_RECIPIENT ไม่มี push · ตัวควบคุม: รหัสผูกของร้าน A (ผู้ติดต่อ CX) ⇒ SENT", async () => {
+      await resetLog(); await enableKinds(uA, { confirmation: true });
+      const sysB = (await prisma.appSystem.findFirst({ where: { tenantId: tB, type: "CHAT" }, select: { id: true } }))?.id; ok(sysB, "ระบบแชทร้าน B");
+      const ccB = (await prisma.chatContact.create({ data: { tenantId: tB, systemId: sysB, channel: "LINE", channelConnectionId: connB, externalUserId: `Uqct18YB${hex(8)}`, partyId: null, lang: "th" } })).id;
+      await insertRow("ChatLinkCode", { id: rid("lc"), tenantId: tB, connectionId: connB, purpose: "TRIP_BOOKING", refId: BK.KW, codeHash: hex(16), codeLast4: "0000", expiresAt: new Date(NOW0.getTime() + 24 * HOUR), usedAt: new Date(NOW0.getTime() - HOUR), usedByChatContactId: ccB, createdAt: new Date() });
+      try {
+        let m = mark(); const r = await notify(BK.KW, "confirmation", NOW0); eq(r.status, "NO_RECIPIENT", fmt(r)); eq(pushesSince(m).length, 0, "push");
+        await linkCode(BK.KW, CC.CX);
+        m = mark(); const c = await notify(BK.KW, "confirmation", NOW0); eq(c.status, "SENT", `ตัวควบคุม: ${fmt(c)}`);
+        const ext = (await prisma.chatContact.findFirst({ where: { id: CC.CX }, select: { externalUserId: true } }))?.externalUserId; eq(pushesSince(m).map((x) => x.json?.to), [ext], "ผู้รับ");
+      } finally { await pool.query(`DELETE FROM "ChatLinkCode" WHERE "refId" = $1 AND "tenantId" = ANY($2::text[])`, [BK.KW, [tA, tB]]); }
+    });
+    // ผู้ตรวจโค้ด "ผู้รับ lang = en กับแม่แบบ en ว่าง ⇒ ข้อความไทย" ครอบแล้วโดย GW-3 (ประตูจริง ผู้ติดต่อ C2 en + แม่แบบ en ว่าง ⇒ ข้อความไทย + ตัวแปรไทย) — ไม่ซ้ำ
   });
 
   // ═══════════════ ปิดท้าย ═══════════════
