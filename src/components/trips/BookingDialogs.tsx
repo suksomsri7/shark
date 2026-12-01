@@ -335,6 +335,35 @@ export function CashDialog({ cash, base, q, onClose }: { cash: CashDayVM; base: 
         ))}
       </ul>
 
+      {/* TRIPS W1.4b2 P10 ▸ รับเงินที่โอนหลังหมดเวลา (รายการย่อยของยอดรับ · แถวสองบรรทัดแบบรายการของวัน · ว่าง ⇒ ไม่มีส่วน) ◂ */}
+      {cash.late.items.length > 0 ? (
+        <section data-testid="trips-cash-late" className="flex min-w-0 flex-col">
+          <h3 className="pt-1 text-sm font-bold text-[color:var(--color-ink)]">{t("bookings.cash.lateTitle")}</h3>
+          <ul className="flex min-w-0 flex-col">
+            {cash.late.items.map((e) => (
+              <li key={e.key} data-testid="trips-cash-late-row" className="flex min-w-0 flex-col gap-0.5 border-b border-[color:var(--color-line)] py-2 text-sm last:border-b-0">
+                <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3">
+                  <span className="min-w-0 [overflow-wrap:anywhere]">
+                    {e.atLocal.split(" ")[1] ?? e.atLocal} ·{" "}
+                    <Link href={bkHref(base, q, { b: e.bookingId })} scroll={false} onClick={onClose} className="inline-flex min-h-11 items-center font-medium underline underline-offset-2">
+                      {e.code}
+                    </Link>{" "}
+                    · {X.tender(e.tender)}
+                  </span>
+                  <span className="shrink-0 tabular-nums text-[color:var(--color-ink)]">{formatBaht(e.amountSatang)}</span>
+                </div>
+                <span className="text-[color:var(--color-muted)] [overflow-wrap:anywhere]">
+                  {t("bookings.cash.lateMeta", { ref: e.reference ?? t("bookings.cash.lateNoActor"), name: e.actorName ?? t("bookings.cash.lateNoActor"), result: e.outcome === "REVIVED" ? t("bookings.cash.lateRevived") : t("bookings.cash.lateRefund", { reason: e.reason ? t(`bookings.late.reason.${e.reason}`) : t("bookings.cash.lateNoActor") }) })}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p data-testid="trips-cash-late-total" className="pt-1 text-sm text-[color:var(--color-ink-soft)]">
+            {t("bookings.cash.lateTotal", { n: cash.late.count, amount: X.money(cash.late.sumSatang) })}
+          </p>
+        </section>
+      ) : null}
+
       <h3 className="pt-1 text-sm font-bold text-[color:var(--color-ink)]">{t("bookings.cash.events")}</h3>
       {cash.events.length === 0 ? (
         <p className="text-sm text-[color:var(--color-ink-soft)]">{t("bookings.cash.noEvents")}</p>

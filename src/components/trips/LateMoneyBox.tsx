@@ -1,0 +1,66 @@
+"use client";
+// TRIPS W1.4b2 ▸ กล่อง "เงินที่รับหลังหมดเวลา" ในลิ้นชักการจอง (ใบสั่ง W1.4b2 §5.2 · ภาพ 22): ยอดรับ/คืน/รอคืน · คำขอคืนเต็มป้าย LATE · คำเตือน R4-7 · อนุมัติ/บันทึกโอนคืน
+//   🔴 แสดงผลเท่านั้น — ตัวเลข/สิทธิ์/ปุ่มมาจาก vm.lateMoney · ปุ่มใช้ RefundForm ของ T1.6 (กุญแจหนึ่งตัวต่อการเรนเดอร์ · กันกดซ้ำด้วย ref · ผิดพลาด ⇒ รีเฟรช) · ไม่มีปุ่มปฏิเสธ (LATE ปฏิเสธไม่ได้)
+import type { BookingDetailVM } from "@/lib/modules/trips";
+import { decideTripRefundAction, executeTripRefundAction } from "@/lib/modules/trips/money-actions";
+import { INPUT, Pill } from "./ProductsScreenParts";
+import { KV, useBkText } from "./BookingParts";
+import { RefundForm } from "./DepartureCancel";
+import { formatBaht } from "./trips-shared";
+
+const SECTION = "flex min-w-0 flex-col gap-2 border-b border-[color:var(--color-line)] px-5 py-4 last:border-b-0";
+const ROW = "flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-sm";
+
+export function LateMoneyBox({ unitSlug, vm }: { unitSlug: string; vm: BookingDetailVM }) {
+  const X = useBkText();
+  const { t, D } = X;
+  const m = vm.lateMoney;
+  if (!m) return null;
+  const rq = m.request;
+  const amount = rq ? formatBaht(rq.amountSatang) : "";
+  const waiting = rq !== null && ((rq.status === "QUOTED" && !m.canApprove) || (rq.status === "APPROVED" && !m.canExecute));
+  return (
+    <section data-testid="trips-bk-late-money" className={SECTION}>
+      <h3 className="text-sm font-bold text-[color:var(--color-ink)]">{t("bookings.late.moneyTitle")}</h3>
+      <KV label={t("bookings.late.received")} value={formatBaht(m.receivedSatang)} />
+      {m.refundedSatang > 0 ? <KV label={t("bookings.late.refunded")} value={formatBaht(m.refundedSatang)} /> : null}
+      <KV label={t("bookings.late.held")} value={formatBaht(m.heldSatang)} strong />
+      {rq ? (
+        <div data-testid="trips-bk-late-request" data-status={rq.status} className="flex min-w-0 flex-col gap-1 rounded-lg border border-[color:var(--color-line)] px-3 py-2">
+          <div className={ROW}>
+            <span className="min-w-0 text-[color:var(--color-ink)] [overflow-wrap:anywhere]">
+              {rq.status === "DONE" ? t("bookings.late.done", { amount }) : rq.ageDays === 0 ? t("bookings.late.requestToday", { amount }) : t("bookings.late.request", { amount, date: D.short(rq.createdLocal), days: rq.ageDays })}
+            </span>
+            <Pill shape={rq.status === "DONE" ? "solid" : "dashed"}>{X.refundStatus(rq.status)}</Pill>
+          </div>
+          {rq.reason ? <span className="text-sm text-[color:var(--color-ink-soft)] [overflow-wrap:anywhere]">{t("bookings.late.requestReason", { reason: t(`bookings.late.reason.${rq.reason}`) })}</span> : null}
+        </div>
+      ) : null}
+      {m.replacedApproved ? (
+        <p data-testid="trips-bk-late-replaced" role="alert" className="rounded-lg border-2 border-[color:var(--color-danger)] px-3 py-2 text-sm font-medium text-[color:var(--color-danger)] [overflow-wrap:anywhere]">
+          <span aria-hidden="true">⚠ </span>
+          {t("bookings.late.replaced", { amount: formatBaht(m.replacedApproved.amountSatang), date: X.stamp(m.replacedApproved.approvedLocal) })}
+        </p>
+      ) : null}
+      {m.canApprove && rq ? (
+        <RefundForm testid="trips-bk-late-approve" prefix="lap" label={t("bookings.late.approve", { amount })} act={(input) => decideTripRefundAction(unitSlug, input)}>
+          <input type="hidden" name="requestId" value={rq.requestId} />
+          <input type="hidden" name="decision" value="APPROVE" />
+        </RefundForm>
+      ) : null}
+      {m.canExecute && rq ? (
+        <RefundForm testid="trips-bk-late-transfer" prefix="lex" label={t("bookings.late.transfer", { amount })} act={(input) => executeTripRefundAction(unitSlug, input)}>
+          <input type="hidden" name="requestId" value={rq.requestId} />
+          <label className="flex min-w-0 flex-col gap-1 text-sm text-[color:var(--color-ink)]">
+            {t("depCancel.executeTender")}
+            <select name="bankTender" className={INPUT} defaultValue="TRANSFER">
+              <option value="TRANSFER">{t("depCancel.tenderTransfer")}</option>
+              <option value="PROMPTPAY">{t("depCancel.tenderPromptpay")}</option>
+            </select>
+          </label>
+        </RefundForm>
+      ) : null}
+      {waiting ? <p className="text-sm text-[color:var(--color-muted)]">{t("bookings.late.needApprover")}</p> : null}
+    </section>
+  );
+}

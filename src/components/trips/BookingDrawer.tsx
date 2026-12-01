@@ -13,8 +13,10 @@ import { BookingBadge, KV, NotYetButton, bkHref, useBkText, type BkQuery, type P
 import { ApproveDialog, CancelBookingDialog, PayDialog } from "./BookingDialogs";
 import { formatBaht } from "./trips-shared";
 import { BookingCancelChoice } from "./DepartureCancel"; // TRIPS T1.6a1 ◂
+import { LatePaymentDialog } from "./LatePaymentDialog"; // TRIPS W1.4b2 ▸ รับเงินที่โอนหลังหมดเวลา ◂
+import { LateMoneyBox } from "./LateMoneyBox";
 
-type Open = { kind: "pay"; tender: PayTender } | { kind: "cancel" } | { kind: "decide"; decision: "APPROVE" | "REJECT" } | null;
+type Open = { kind: "pay"; tender: PayTender } | { kind: "cancel" } | { kind: "decide"; decision: "APPROVE" | "REJECT" } | { kind: "late" } | null; // TRIPS W1.4b2 ◂
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 const SECTION = "flex min-w-0 flex-col gap-2 border-b border-[color:var(--color-line)] px-5 py-4 last:border-b-0";
 const H3 = "text-sm font-bold text-[color:var(--color-ink)]";
@@ -136,13 +138,20 @@ export default function BookingDrawer({ unitSlug, vm, base, q, channels }: { uni
 
           <Section data-testid="trips-bk-money" title={t("bookings.detail.money")}>
             <KV label={t("bookings.detail.total")} value={formatBaht(vm.payableSatang)} strong />
-            <KV label={t("bookings.detail.paid")} value={formatBaht(vm.paidSatang)} />
-            <KV label={t("bookings.detail.outstanding")} value={formatBaht(vm.outstandingSatang)} strong />
+            {/* TRIPS W1.4b2 ▸ หมดเวลาแต่มีเงิน: "รับหลังหมดเวลา" + "รอคืน" แทน "จ่ายแล้ว / ค้างจ่าย 0.00" (มติผู้คุม รอบ 1) ◂ */}
+            <KV label={t(vm.lateMoney ? "bookings.late.received" : "bookings.detail.paid")} value={formatBaht(vm.lateMoney ? vm.lateMoney.receivedSatang : vm.paidSatang)} />
+            <KV label={t(vm.lateMoney ? "bookings.late.held" : "bookings.detail.outstanding")} value={formatBaht(vm.lateMoney ? vm.lateMoney.heldSatang : vm.outstandingSatang)} strong />
             {vm.refundedSatang > 0 ? <KV label={t("bookings.detail.refunded")} value={formatBaht(vm.refundedSatang)} /> : null}
             <p className="text-sm text-[color:var(--color-ink-soft)] [overflow-wrap:anywhere]">
               {t("bookings.detail.inThisTotal", { preVat: formatBaht(doc.preVatSatang), vat: formatBaht(doc.vatSatang), passThrough: formatBaht(doc.passThroughSatang) })}
             </p>
+            {vm.lateBlocked ? (
+              <p data-testid="trips-bk-late-blocked" role="status" className="rounded-lg border border-dashed border-[color:var(--color-ink-soft)] px-3 py-2 text-sm text-[color:var(--color-ink)] [overflow-wrap:anywhere]">
+                {t("bookings.late.purged")}
+              </p>
+            ) : null}
           </Section>
+          <LateMoneyBox unitSlug={unitSlug} vm={vm} />
 
           <Section data-testid="trips-bk-dues" title={t("bookings.detail.dues")}>
             {vm.dues.length === 0 ? (
@@ -185,6 +194,7 @@ export default function BookingDrawer({ unitSlug, vm, base, q, channels }: { uni
                       <span className="min-w-0 text-[color:var(--color-muted)] [overflow-wrap:anywhere]">
                         {X.stamp(e.atLocal)}
                         {e.reference ? ` · ${t("bookings.detail.reference", { ref: e.reference })}` : ""}
+                        {e.late ? ` · ${t("bookings.detail.lateReceipt")}` : ""}
                       </span>
                       <Pill shape={e.postingStatus === "POSTED" ? "solid" : e.postingStatus === "UNPOSTED" ? "dashed" : "thick"}>{X.posting(e.postingStatus)}</Pill>
                     </div>
@@ -249,7 +259,9 @@ export default function BookingDrawer({ unitSlug, vm, base, q, channels }: { uni
               <ul className="flex min-w-0 flex-col gap-1.5">
                 {vm.refunds.map((r) => (
                   <li key={r.requestId} className={ROW}>
-                    <span className="min-w-0 text-[color:var(--color-ink)] [overflow-wrap:anywhere]">{t("bookings.detail.refundLine", { date: D.short(r.createdLocal), amount: formatBaht(r.amountSatang) })}</span>
+                    <span className="min-w-0 text-[color:var(--color-ink)] [overflow-wrap:anywhere]">{t("bookings.detail.refundLine", { date: D.short(r.createdLocal), amount: formatBaht(r.amountSatang) })}
+                      {r.path === "LATE_PAYMENT" ? ` · ${t("bookings.refunds.reason.LATE_PAYMENT")}` : ""}
+                    </span>
                     <Pill shape={r.status === "DONE" ? "solid" : r.status === "REJECTED" || r.status === "WITHDRAWN" ? "muted" : "dashed"}>{X.refundStatus(r.status)}</Pill>
                   </li>
                 ))}
@@ -261,6 +273,11 @@ export default function BookingDrawer({ unitSlug, vm, base, q, channels }: { uni
 
         {/* ── แถบปุ่มตรึงล่าง (ตาราง 2 คอลัมน์) ── */}
         <footer data-testid="trips-bk-actions" aria-label={t("bookings.actions.aria")} className="grid shrink-0 grid-cols-2 gap-2.5 border-t border-[color:var(--color-line)] bg-[color:var(--color-surface)] px-5 py-3">
+          {a.late ? (
+            <button type="button" data-testid="trips-bk-late" className={`${BTN_PRIMARY} col-span-2 w-full`} onClick={() => setOpen({ kind: "late" })}>
+              {t("bookings.late.open")}
+            </button>
+          ) : null}
           {a.pay ? (
             <button type="button" data-testid="trips-bk-pay" className={`${BTN_PRIMARY} w-full`} onClick={() => setOpen({ kind: "pay", tender: "CASH" })}>
               {t("bookings.actions.pay")}
@@ -293,6 +310,7 @@ export default function BookingDrawer({ unitSlug, vm, base, q, channels }: { uni
 
       {open?.kind === "pay" ? <PayDialog unitSlug={unitSlug} vm={vm} initialTender={open.tender} onClose={() => setOpen(null)} /> : null}
       {open?.kind === "cancel" ? <CancelBookingDialog unitSlug={unitSlug} vm={vm} onClose={() => setOpen(null)} /> : null}
+      {open?.kind === "late" ? <LatePaymentDialog unitSlug={unitSlug} vm={vm} onClose={() => setOpen(null)} /> : null}
       {open?.kind === "decide" ? <ApproveDialog unitSlug={unitSlug} vm={vm} decision={open.decision} onClose={() => setOpen(null)} /> : null}
     </div>
   );

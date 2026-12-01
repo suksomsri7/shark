@@ -17,8 +17,11 @@ import { getProfile, listBriefsByIds, normalizePartyPhone, searchByName } from "
 import { DEPARTURE_SELL_CHANNELS, addDaysYmd, hhmm, localToUtc, normalizeTimezone, utcToLocal } from "./departures-core";
 import { isCalendarYmd } from "./departure-view-core";
 import { TRIP_REFUND_OPEN_STATUSES, TRIP_TENDERS } from "./money-core";
-import { tripMoneySummary } from "./money";
+import { LATE_RECEIPT_PREFIX, tripMoneySummary } from "./money"; // TRIPS W1.4b2 ◂
 import { listTripRefunds } from "./refund";
+import { quoteLatePayment } from "./late-payment"; // TRIPS W1.4b2 ▸ กล่องรับเงินหลังหมดเวลา (อ่าน) ◂
+import { LATE_PAYMENT_PATH, LATE_REASONS, type LateReason } from "./late-payment-core";
+import { listStaffAccess } from "@/lib/staff/service"; // TRIPS W1.4b2 Q-B1 ▸ ชื่อผู้บันทึกในส่วน P10 (บริการสาธารณะของโมดูลพนักงาน) ◂
 import { CANCEL_OVERDUE_DEP, CANCEL_PENDING_DEP, bookingCancelChoiceOf, type BookingCancelChoiceVM } from "./cancel-departure"; // TRIPS T1.6a1 ◂
 import { tripsFail, tripsUnitGate, type TripsFail, type TripsScreenCtx, type TripsUnitGate } from "./pickup";
 import {
@@ -38,6 +41,8 @@ import {
   outstandingOf,
   bookerPhoneKey,
   typedBookerOf,
+  LATE_LIST_DEP, // TRIPS W1.4b2 ◂
+  lateAgeDaysOf,
   type BookingAttention,
   type BookingBadgeShape,
   type BookingListChip,
@@ -85,6 +90,9 @@ const PAYABLE_STATUSES = ["HOLD", "CONFIRMED", "PART_PAID"];
 const UNPAID_CANCEL_STATUSES = ["HOLD", "PENDING"];
 const OPEN_REFUND: string[] = [...TRIP_REFUND_OPEN_STATUSES];
 const OWES: readonly string[] = BOOKING_OWES_STATUSES;
+const pathOf = (c: unknown): string | null => (isRec(c) && typeof c.path === "string" ? c.path : null); // TRIPS W1.4b2 ◂
+const approvedAtOf = (c: unknown): string | null => (isRec(c) && typeof c.approvedAt === "string" ? c.approvedAt : null);
+const lateReasonOf = (c: unknown): LateReason | null => (isRec(c) && isRec(c.late) && (LATE_REASONS as readonly unknown[]).includes(c.late.reason) ? (c.late.reason as LateReason) : null);
 const LIVE: readonly string[] = BOOKING_LIVE_STATUSES;
 
 function parse<S extends z.ZodType>(schema: S, input: unknown): z.output<S> | Fail {
@@ -135,6 +143,13 @@ const ATTENTION_SQL = `(
   OR (b."status" = ANY(${codeArray(LIVE)}) AND EXISTS (SELECT 1 FROM "TripDeparture" dc WHERE dc."id" = b."departureId" AND dc."tenantId" = b."tenantId" AND dc."unitId" = b."unitId" AND dc."status" = 'CANCELLED'))
   OR (b."status" = ANY(${codeArray(OWES)}) AND EXISTS (SELECT 1 FROM "TripPaymentDue" pd WHERE pd."bookingId" = b."id" AND pd."tenantId" = b."tenantId" AND pd."unitId" = b."unitId" AND pd."status" = 'OVERDUE'))
 )`;
+// TRIPS W1.4b2 ▸ คำขอคืนป้าย LATE_PAYMENT ที่ยังเปิด (ตัวกรองรายการอายุ · ชิป · เรียง) ◂
+const LATE_OPEN_STATUSES = ["QUOTED", "APPROVED", "EXECUTING", "FAILED"];
+const LATE_PATHS: string[] = [LATE_PAYMENT_PATH];
+const LATE_OPEN_REQ = `FROM "TripRefundRequest" r WHERE r."bookingId" = b."id" AND r."tenantId" = b."tenantId" AND r."unitId" = b."unitId" AND r."status" = ANY(${codeArray(LATE_OPEN_STATUSES)}) AND r."computed"->>'path' = ANY(${codeArray(LATE_PATHS)})`;
+const LATE_ORDER_SQL = `(SELECT min(r."createdAt") ${LATE_OPEN_REQ}) ASC, b."code" ASC`; // คำขอเก่าสุดก่อน
+/** ใบรับหลังหมดเวลา = แถวรับเงินที่คีย์อยู่ในช่วง rcv:late: (ช่วงคีย์ใช้ดัชนี unique · R6-1) */
+const LATE_RECEIPT_SQL = `e."kind" = 'RECEIVED' AND e."idempotencyKey" >= 'rcv:late:' AND e."idempotencyKey" < 'rcv:late;'`;
 const PAYABLE_SQL = `(b."grossSatang" - b."discountSatang" - b."agentDiscountSatang")`;
 const ROW_COLS = `b."id", b."code", b."status", b."version", b."productId", b."departureId", b."travelDate", b."bookerPartyId", b."piiPurgedAt", b."channel", b."agentAccountId", b."agentRef",
   b."collectMode", b."currency", b."grossSatang", b."discountSatang", b."agentDiscountSatang", b."paidSatang", b."refundedSatang", b."createdAt", b."policySnapshot"->'booker' AS "typedBooker",
@@ -176,6 +191,7 @@ type BaseFilter = {
   code: string | null;
   text: { agentRef: string; partyIds: string[] } | null;
   cancel?: { overdueAt: string | null }; // TRIPS T1.6a1 ▸ รอทางเลือกของรอบที่ร้านยกเลิก (overdueAt = เลยเส้นตาย ณ เวลานี้ · N1) ◂
+  late?: true; // TRIPS W1.4b2 ▸ มีคำขอคืนป้าย LATE เปิดอยู่ (รายการอายุ · P7) ◂
 };
 /** เงื่อนไขของชุดฐาน B (ร้าน + หน่วย + หน้าต่างวัน + สินค้า + ช่องทาง + รอบ + ค้น) */
 function baseWhere(g: TripsUnitGate, f: BaseFilter, p: Params): string {
@@ -193,6 +209,7 @@ function baseWhere(g: TripsUnitGate, f: BaseFilter, p: Params): string {
     const due = f.cancel.overdueAt ? ` AND x."cancelDecideBy" < ${p.add(f.cancel.overdueAt)}::timestamp` : "";
     w.push(`EXISTS (SELECT 1 FROM "TripDepartureCancelOutcome" o JOIN "TripDeparture" x ON x."id" = o."departureId" AND x."tenantId" = o."tenantId" WHERE o."bookingId" = b."id" AND o."departureId" = b."departureId" AND o."tenantId" = b."tenantId" AND o."choice" = 'PENDING'${due})`);
   }
+  if (f.late) w.push(`EXISTS (SELECT 1 ${LATE_OPEN_REQ})`); // TRIPS W1.4b2 ◂
   return w.join(" AND ");
 }
 /** เงื่อนไขของคิวรีชุด "ของการจองชุดนี้" (ร้าน + หน่วย + bookingId ∈ ids) — alias เป็นค่าคงที่ของไฟล์ */
@@ -254,7 +271,9 @@ export type BookingRowVM = {
   /** hold ACTIVE ที่หมดเร็วสุด */
   hold: { expiresAt: string; localDate: string; time: string; expired: boolean } | null;
   /** คำขอคืนเงินเปิดล่าสุด */
-  refund: { requestId: string; status: string; amountSatang: number } | null;
+  refund: { requestId: string; status: string; amountSatang: number; late: boolean } | null;
+  /** TRIPS W1.4b2 ▸ EXPIRED ที่มีเงินค้าง/คำขอเปิดป้าย LATE (ยอดรอคืน · สถานะ/อายุคำขอ LATE เปิดล่าสุด) ◂ */
+  late: { heldSatang: number; requestStatus: string | null; ageDays: number | null } | null;
   attention: BookingAttention[];
   badge: { kind: string; shape: BookingBadgeShape };
   createdAt: string;
@@ -265,7 +284,7 @@ export type BookingListVM = {
   flags: { canPay: boolean; canApprove: boolean; canCancel: boolean; canSeeMoney: boolean; canCreate: false };
   query: { q: string | null; queryMode: "none" | "code" | "text"; product: string | null; when: BookingListWhen; date: string | null; channel: string; chip: BookingListChip; dep: string | null };
   products: { id: string; titleTh: string; titleEn: string | null }[];
-  chips: { all: number; day: { date: string; n: number } | null; hold: number; attention: number };
+  chips: { all: number; day: { date: string; n: number } | null; hold: number; attention: number; late: number }; // TRIPS W1.4b2 ◂
   segments: { refundsOpen: number; docsWaiting: number | null };
   rows: BookingRowVM[];
   total: number;
@@ -287,11 +306,17 @@ export type BookingDetailVM = {
   outstandingSatang: number;
   dues: { id: string | null; seq: number; kind: string; dueAt: string; dueLocal: string; amountSatang: number; paidSatang: number; outstandingSatang: number; status: string }[];
   /** reference = เลขอ้างอิงที่ผู้รับเงินพิมพ์ตอนรับเงิน (ไม่มี ⇒ null) */
-  events: { id: string; kind: string; tender: string; amountSatang: number; vatSatang: number; passThroughSatang: number; postingStatus: string; at: string; atLocal: string; reference: string | null }[];
+  events: { id: string; kind: string; tender: string; amountSatang: number; vatSatang: number; passThroughSatang: number; postingStatus: string; at: string; atLocal: string; reference: string | null; late: boolean }[]; // TRIPS W1.4b2 ◂
   docs: { issued: false; waiting: { eventId: string; kind: string; tender: string; amountSatang: number; vatSatang: number; passThroughSatang: number; atLocal: string; reference: string | null }[]; vatDiffSatang: number };
   travellers: { seats: number; names: string[]; formsAvailable: false };
-  refunds: { requestId: string; status: string; amountSatang: number; createdLocal: string }[];
-  actions: { pay: boolean; qr: boolean; approve: boolean; reject: boolean; cancel: boolean; change: false; refund: false };
+  refunds: { requestId: string; status: string; amountSatang: number; createdLocal: string; path: "LATE_PAYMENT" | "DEPARTURE_CANCEL" | null }[];
+  actions: { pay: boolean; qr: boolean; approve: boolean; reject: boolean; cancel: boolean; change: false; refund: false; late: boolean };
+  /** TRIPS W1.4b2 ▸ กล่องรับเงินหลังหมดเวลา (quote ฝั่งเซิร์ฟเวอร์ · ไม่มี id คำขอ) · เหตุแทนปุ่ม · กล่องเงินในลิ้นชัก (§3.2) ◂ */
+  late: null | { state: "READY" | "NOT_EXPIRED_YET"; version: number; dueNowSatang: number; graceHours: number; payableSatang: number; seats: number; seatsLeftNow: number;
+    predicted: { outcome: "REVIVED" | "REFUND"; reason: LateReason | null }; sibling: { code: string } | null; openRequest: { status: string; amountSatang: number; late: boolean } | null };
+  lateBlocked: null | "BOOKER_PURGED";
+  lateMoney: null | { receivedSatang: number; refundedSatang: number; heldSatang: number; replacedApproved: { amountSatang: number; approvedLocal: string } | null; canApprove: boolean; canExecute: boolean;
+    request: { requestId: string; status: string; amountSatang: number; reason: LateReason | null; createdLocal: string; ageDays: number } | null };
   /** TRIPS T1.6a1 ▸ ทางออกบนรอบที่ร้านยกเลิก (null = รอบปกติ) ◂ */
   cancelChoice: BookingCancelChoiceVM | null;
 };
@@ -314,6 +339,8 @@ export type CashDayVM = {
   expectedSatang: number;
   byTender: Record<"CASH" | "PROMPTPAY" | "TRANSFER" | "CARD", TenderTotals>;
   events: { id: string; bookingId: string; code: string; kind: string; tender: string; amountSatang: number; atLocal: string }[];
+  /** TRIPS W1.4b2 P10 ▸ รับเงินหลังหมดเวลาของวัน (หนึ่งรายการต่อการกดหนึ่งครั้ง · อยู่ในยอดรับ/แยกวิธีจ่ายแล้ว) ◂ */
+  late: { items: { key: string; atLocal: string; bookingId: string; code: string; amountSatang: number; tender: string; reference: string | null; actorName: string | null; outcome: "REVIVED" | "REFUND"; reason: LateReason | null }[]; count: number; sumSatang: number; truncated: boolean };
   total: number;
   shown: number;
   truncated: boolean;
@@ -338,7 +365,7 @@ async function buildRows(g: TripsUnitGate, unit: BookingUnitVM, now: Date, base:
     g.db.tripBookingItem.findMany({ where: { ...scope, bookingId: { in: ids }, active: true }, select: { bookingId: true, kind: true, paxTypeId: true, extraId: true, qty: true, passThrough: true } }),
     listBriefsByIds(g.tenantId, partyIds),
     g.db.tripHold.findMany({ where: { ...scope, bookingId: { in: ids }, status: "ACTIVE" }, select: { bookingId: true, expiresAt: true }, orderBy: [{ expiresAt: "asc" }, { id: "asc" }] }),
-    g.db.tripRefundRequest.findMany({ where: { ...scope, bookingId: { in: ids }, status: { in: OPEN_REFUND } }, select: { id: true, bookingId: true, status: true, amountSatang: true }, orderBy: [{ createdAt: "desc" }, { id: "asc" }] }),
+    g.db.tripRefundRequest.findMany({ where: { ...scope, bookingId: { in: ids }, status: { in: OPEN_REFUND } }, select: { id: true, bookingId: true, status: true, amountSatang: true, computed: true, createdAt: true }, orderBy: [{ createdAt: "desc" }, { id: "asc" }] }), // TRIPS W1.4b2 ◂
     nextDueQ,
     overdueQ,
     lastTenderQ,
@@ -390,6 +417,8 @@ async function buildRows(g: TripsUnitGate, unit: BookingUnitVM, now: Date, base:
     const rf = (refundsOf.get(b.id) ?? [])[0];
     const owes = OWES.includes(b.status);
     const next = owes ? nextDueOf.get(b.id) : undefined;
+    const rfLate = !!rf && pathOf(rf.computed) === LATE_PAYMENT_PATH; // TRIPS W1.4b2 ◂
+    const late = b.status === "EXPIRED" && (b.paidSatang - b.refundedSatang > 0 || rfLate) ? { heldSatang: Math.max(0, b.paidSatang - b.refundedSatang), requestStatus: rfLate ? rf.status : null, ageDays: rfLate ? lateAgeDaysOf(unit.today, localYmd(unit.tz, rf.createdAt)) : null } : null;
     const attention: BookingAttention[] = BOOKING_ATTENTION_KINDS.filter((k) => attentionOf(k, { status: b.status, hasOpenRefund: !!rf, departureStatus: b.depStatus, hasOverdue: overdueSet.has(b.id) }));
     const product = productOf.get(b.productId);
     return {
@@ -422,9 +451,10 @@ async function buildRows(g: TripsUnitGate, unit: BookingUnitVM, now: Date, base:
       lastTender: lastTenderOf.get(b.id) ?? null,
       nextDue: next ? { dueAt: iso(next.dueAt), localDate: localYmd(unit.tz, next.dueAt), amountSatang: Number(next.outstandingSatang) } : null,
       hold: h ? { expiresAt: iso(h.expiresAt), localDate: localYmd(unit.tz, h.expiresAt), time: localHm(unit.tz, h.expiresAt), expired: new Date(h.expiresAt).getTime() <= now.getTime() } : null,
-      refund: rf ? { requestId: rf.id, status: rf.status, amountSatang: rf.amountSatang } : null,
+      refund: rf ? { requestId: rf.id, status: rf.status, amountSatang: rf.amountSatang, late: rfLate } : null, // TRIPS W1.4b2 ◂
+      late,
       attention,
-      badge: bookingBadgeOf({ status: b.status, attention }),
+      badge: late && rfLate ? { kind: "LATE_REFUND", shape: "alert" } : bookingBadgeOf({ status: b.status, attention }), // TRIPS W1.4b2 ▸ ทับ REFUND_OPEN ◂
       createdAt: iso(b.createdAt),
       createdLocal: localYmd(unit.tz, b.createdAt),
     };
@@ -455,7 +485,7 @@ const LIST_IN = z.strictObject({
   date: YMD.optional(),
   channel: z.string().refine((c): c is "all" | "direct" | "agent" | SellChannel => CHANNELS.includes(c)).optional(),
   chip: z.enum(BOOKING_LIST_CHIPS).optional(),
-  dep: ID.optional(),
+  dep: ID.refine((d) => !d.startsWith("late:") || d === LATE_LIST_DEP).optional(), // TRIPS W1.4b2 ▸ late:* อื่น ⇒ INVALID_INPUT ◂
 });
 type Big = bigint | number | string | null;
 type AggRow = { all: number; hold: number; attention: number; day: Date | null; sumAll: Big; sumHold: Big; sumAttention: Big };
@@ -492,6 +522,7 @@ export async function loadBookingListVM(ctx: TripsScreenCtx, input: unknown, opt
   };
   // TRIPS T1.6a1 ▸ ตัวกรอง "รอทางเลือก" / "เลยเส้นตาย" (ทุกวันเดินทาง) ◂
   if (p.dep === CANCEL_PENDING_DEP || p.dep === CANCEL_OVERDUE_DEP) Object.assign(filter, { dep: null, from: null, to: null, cancel: { overdueAt: p.dep === CANCEL_OVERDUE_DEP ? now.toISOString() : null } });
+  if (p.dep === LATE_LIST_DEP) Object.assign(filter, { dep: null, from: null, to: null, late: true }); // TRIPS W1.4b2 ▸ ทุกวันเดินทาง ◂
 
   // ── ชิป + จำนวน + ยอดรวม: คิวรีรวมบนชุดฐาน (ไม่นับจากแถวที่ถูกตัด) ──
   const ap = newParams();
@@ -505,11 +536,14 @@ export async function loadBookingListVM(ctx: TripsScreenCtx, input: unknown, opt
       coalesce(sum(${PAYABLE_SQL}) FILTER (WHERE b."status" = 'HOLD'), 0)::bigint AS "sumHold",
       coalesce(sum(${PAYABLE_SQL}) FILTER (WHERE ${ATTENTION_SQL}), 0)::bigint AS "sumAttention"
     FROM "TripBooking" b WHERE ${aggWhere}`;
-  const [aggRows, products, refundsOpen, docsWaiting] = await Promise.all([
+  const lp = newParams(); // TRIPS W1.4b2 ◂
+  const lateSql = `SELECT count(*)::int AS "n" FROM "TripBooking" b WHERE b."tenantId" = ${lp.add(g.tenantId)} AND b."unitId" = ${lp.add(g.unitId)} AND EXISTS (SELECT 1 ${LATE_OPEN_REQ})`;
+  const [aggRows, products, refundsOpen, docsWaiting, lateRows] = await Promise.all([
     g.db.$queryRawUnsafe<AggRow[]>(aggSql, ...ap.values),
     g.db.tripProduct.findMany({ where: { tenantId: g.tenantId, unitId: g.unitId, status: { not: "ARCHIVED" } }, select: { id: true, title: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], take: PRODUCT_FILTER_CAP }),
     g.db.tripRefundRequest.count({ where: { tenantId: g.tenantId, unitId: g.unitId, status: { in: OPEN_REFUND } } }),
     canSeeMoney ? g.db.tripMoneyEvent.count({ where: { tenantId: g.tenantId, unitId: g.unitId, postingStatus: "UNPOSTED", kind: { in: MONEY_DOC_KINDS } } }) : Promise.resolve(null),
+    g.db.$queryRawUnsafe<DayRow[]>(lateSql, ...lp.values), // TRIPS W1.4b2 ◂
   ]);
   const agg = aggRows[0];
   const dayDate = agg?.day ? ymdOfDate(agg.day) : null;
@@ -522,7 +556,9 @@ export async function loadBookingListVM(ctx: TripsScreenCtx, input: unknown, opt
   const rowWhere = baseWhere(g, filter, rp);
   const chipSql = chip === "hold" ? ` AND b."status" = 'HOLD'` : chip === "attention" ? ` AND ${ATTENTION_SQL}` : chip === "day" ? ` AND b."travelDate" = ${rp.add(dayDate ?? unit.today)}::date` : "";
   const dir = when === "past30" && !p.q && !p.date ? "DESC" : "ASC";
-  const rowSql = `SELECT ${ROW_COLS} ${ROW_FROM} WHERE ${rowWhere}${chipSql}
+  const rowSql = filter.late // TRIPS W1.4b2 ▸ รายการอายุ: คำขอเก่าสุดก่อน (แทนวันเดินทาง) ◂
+    ? `SELECT ${ROW_COLS} ${ROW_FROM} WHERE ${rowWhere}${chipSql} ORDER BY ${LATE_ORDER_SQL} LIMIT ${rp.add(TRIPS_BOOKING_LIST_CAP)}::int`
+    : `SELECT ${ROW_COLS} ${ROW_FROM} WHERE ${rowWhere}${chipSql}
     ORDER BY b."travelDate" ${dir}, d."startsAt" ASC NULLS LAST, b."code" ASC LIMIT ${rp.add(TRIPS_BOOKING_LIST_CAP)}::int`;
   const noDayRows = chip === "day" && dayDate === null;
   const [dayRows, baseRows] = await Promise.all([
@@ -541,7 +577,7 @@ export async function loadBookingListVM(ctx: TripsScreenCtx, input: unknown, opt
       flags: { canPay: canSeeMoney, canApprove: g.can(APPROVE), canCancel: g.can(CANCEL), canSeeMoney, canCreate: false },
       query: { q: p.q ?? null, queryMode, product: p.product ?? null, when, date: p.date ?? null, channel, chip, dep: p.dep ?? null },
       products: products.map((x) => ({ id: x.id, titleTh: i18nTh(x.title), titleEn: i18nEn(x.title) })),
-      chips: { all: numOf(agg?.all), day: dayDate ? { date: dayDate, n: dayN } : null, hold: numOf(agg?.hold), attention: numOf(agg?.attention) },
+      chips: { all: numOf(agg?.all), day: dayDate ? { date: dayDate, n: dayN } : null, hold: numOf(agg?.hold), attention: numOf(agg?.attention), late: numOf(lateRows[0]?.n) }, // TRIPS W1.4b2 ◂
       segments: { refundsOpen, docsWaiting },
       rows,
       total,
@@ -604,13 +640,14 @@ export async function loadBookingDetailVM(ctx: TripsScreenCtx, input: unknown, o
     seats > 0
       ? g.db.tripPassenger.findMany({ where: { tenantId: g.tenantId, unitId: g.unitId, bookingId: b.id }, select: { bookingId: true, fullName: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], take: Math.min(seats, TRAVELLER_NAMES_CAP) })
       : Promise.resolve<{ bookingId: string; fullName: string }[]>([]),
-    g.db.tripMoneyEvent.findMany({ where: { tenantId: g.tenantId, unitId: g.unitId, bookingId: b.id, reference: { not: null } }, select: { id: true, reference: true }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: EVENT_REFERENCE_CAP }),
+    g.db.tripMoneyEvent.findMany({ where: { tenantId: g.tenantId, unitId: g.unitId, bookingId: b.id, reference: { not: null } }, select: { id: true, reference: true, idempotencyKey: true }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: EVENT_REFERENCE_CAP }), // TRIPS W1.4b2 ◂
   ]);
   const referenceOf = new Map(refRows.map((r) => [r.id, r.reference]));
+  const lateEvents = new Set(refRows.filter((r) => r.idempotencyKey.startsWith(LATE_RECEIPT_PREFIX)).map((r) => r.id)); // TRIPS W1.4b2 ▸ ใบรับหลังหมดเวลา (เลขอ้างอิงบังคับ ⇒ อยู่ในชุดนี้เสมอ) ◂
   const paxByCode = new Map(built.paxTypes.filter((x) => x.productId === b.productId).map((x) => [x.code, x]));
   const extraOf = new Map(lineExtras.map((e) => [e.id, e]));
 
-  const events = s.events.map((e) => ({ id: e.id, kind: e.kind, tender: e.tender, amountSatang: e.amountSatang, vatSatang: e.vatSatang, passThroughSatang: e.passThroughSatang, postingStatus: e.postingStatus, at: e.at, atLocal: localStamp(unit.tz, e.at), reference: referenceOf.get(e.id) ?? null }));
+  const events = s.events.map((e) => ({ id: e.id, kind: e.kind, tender: e.tender, amountSatang: e.amountSatang, vatSatang: e.vatSatang, passThroughSatang: e.passThroughSatang, postingStatus: e.postingStatus, at: e.at, atLocal: localStamp(unit.tz, e.at), reference: referenceOf.get(e.id) ?? null, late: lateEvents.has(e.id) })); // TRIPS W1.4b2 ◂
   const waiting = events
     .filter((e) => e.postingStatus === "UNPOSTED" && MONEY_DOC_KINDS.includes(e.kind))
     .map((e) => ({ eventId: e.id, kind: e.kind, tender: e.tender, amountSatang: e.amountSatang, vatSatang: e.vatSatang, passThroughSatang: e.passThroughSatang, atLocal: e.atLocal, reference: e.reference }));
@@ -621,6 +658,26 @@ export async function loadBookingDetailVM(ctx: TripsScreenCtx, input: unknown, o
   const pay =
     g.can(PAY) && PAYABLE_STATUSES.includes(b.status) && s.outstandingSatang > 0 && row.refund === null && !purged && b.currency === "THB" && b.collectMode === "SHOP" && b.agentAccountId === null && holdOk;
   const approve = g.can(APPROVE) && b.status === "PENDING";
+  // TRIPS W1.4b2 ▸ กล่องรับเงินหลังหมดเวลา (§3.2): quote เฉพาะผู้มีสิทธิ์ payment.record ∧ booking.create บน EXPIRED / HOLD ที่ถือหมดแล้ว · NOT_EXPIRED ⇒ "ลองใหม่" · BOOKER_PURGED ⇒ ข้อความแทนปุ่ม · อื่น ⇒ ไม่มีปุ่ม ◂
+  const items = refundList.ok ? refundList.value.items : [];
+  const lq = g.can(PAY) && g.can("trips.booking.create") && (b.status === "EXPIRED" || (b.status === "HOLD" && row.hold?.expired)) ? await quoteLatePayment({ tenantId: g.tenantId, actorUserId: g.actorUserId }, { unitId: g.unitId, bookingId: b.id }, { now }) : null;
+  const lqReason = lq && !lq.ok && lq.code === "STATE_CONFLICT" ? lq.details?.reason : null;
+  const q0 = lq?.ok ? lq.value : null;
+  const oq = q0?.openRequest ?? null;
+  const late: BookingDetailVM["late"] = q0
+    ? { state: "READY", version: q0.version, dueNowSatang: q0.dueNowSatang, graceHours: q0.graceHours, payableSatang: q0.payableSatang, seats: q0.seats, seatsLeftNow: q0.seatsLeftNow, predicted: q0.predicted, sibling: q0.sibling,
+        openRequest: oq ? { status: oq.status, amountSatang: oq.amountSatang, late: items.some((r) => r.id === oq.id && pathOf(r.computed) === LATE_PAYMENT_PATH) } : null }
+    : lqReason === "NOT_EXPIRED" ? { state: "NOT_EXPIRED_YET", version: 0, dueNowSatang: 0, graceHours: 0, payableSatang: 0, seats: 0, seatsLeftNow: 0, predicted: { outcome: "REFUND", reason: null }, sibling: null, openRequest: null } : null;
+  // กล่องเงินในลิ้นชัก (§5.2): คำขอ LATE ล่าสุดที่ไม่ถูกถอน · R4-7 = คำขอ LATE ที่ถอนแล้วซึ่งเคยอนุมัติ (computed.approvedAt) สร้างก่อนคำขอปัจจุบัน (QUOTED/APPROVED)
+  const lateReqs = items.filter((r) => pathOf(r.computed) === LATE_PAYMENT_PATH);
+  const lr = lateReqs.find((r) => r.status !== "WITHDRAWN");
+  const rep = lr && (lr.status === "QUOTED" || lr.status === "APPROVED") ? lateReqs.find((r) => r.status === "WITHDRAWN" && r.createdAt < lr.createdAt && approvedAtOf(r.computed) !== null) : undefined;
+  const lateMoney: BookingDetailVM["lateMoney"] =
+    b.status === "EXPIRED" && (s.paidSatang > 0 || lateReqs.length > 0)
+      ? { receivedSatang: s.paidSatang, refundedSatang: s.refundedSatang, heldSatang: Math.max(0, s.paidSatang - s.refundedSatang), canApprove: !!lr && lr.status === "QUOTED" && g.can("trips.refund.approve"), canExecute: !!lr && lr.status === "APPROVED" && g.can("trips.refund.execute"),
+          request: lr ? { requestId: lr.id, status: lr.status, amountSatang: lr.amountSatang, reason: lateReasonOf(lr.computed), createdLocal: localYmd(unit.tz, lr.createdAt), ageDays: lateAgeDaysOf(unit.today, localYmd(unit.tz, lr.createdAt)) ?? 0 } : null,
+          replacedApproved: rep ? { amountSatang: rep.amountSatang, approvedLocal: localStamp(unit.tz, approvedAtOf(rep.computed) ?? "") } : null }
+      : null;
   return {
     ok: true,
     vm: {
@@ -638,8 +695,11 @@ export async function loadBookingDetailVM(ctx: TripsScreenCtx, input: unknown, o
       events,
       docs: { issued: false, waiting, vatDiffSatang: s.vat.receiptRoundingDiffSatang },
       travellers: { seats, names: passengers.map((x) => x.fullName).filter((n) => n.trim() !== ""), formsAvailable: false },
-      refunds: refundList.ok ? refundList.value.items.map((r) => ({ requestId: r.id, status: r.status, amountSatang: r.amountSatang, createdLocal: localYmd(unit.tz, r.createdAt) })) : [],
-      actions: { pay, qr: pay, approve, reject: approve, cancel: g.can(CANCEL) && UNPAID_CANCEL_STATUSES.includes(b.status), change: false, refund: false },
+      refunds: items.map((r) => ({ requestId: r.id, status: r.status, amountSatang: r.amountSatang, createdLocal: localYmd(unit.tz, r.createdAt), path: pathOf(r.computed) === LATE_PAYMENT_PATH ? LATE_PAYMENT_PATH : pathOf(r.computed) === "DEPARTURE_CANCEL" ? "DEPARTURE_CANCEL" : null })), // TRIPS W1.4b2 ◂
+      actions: { pay, qr: pay, approve, reject: approve, cancel: g.can(CANCEL) && UNPAID_CANCEL_STATUSES.includes(b.status), change: false, refund: false, late: late !== null },
+      late,
+      lateBlocked: lqReason === "BOOKER_PURGED" ? "BOOKER_PURGED" : null,
+      lateMoney,
       cancelChoice: await bookingCancelChoiceOf(g.db as unknown as Parameters<typeof bookingCancelChoiceOf>[0], g, b, now, { refund: g.can("trips.refund.request"), close: g.can(CANCEL), approve: g.can("trips.refund.approve"), execute: g.can("trips.refund.execute") }),
     },
   };
@@ -763,7 +823,22 @@ export async function loadCashDayVM(ctx: TripsScreenCtx, input: unknown, opts?: 
     totals.n += numOf(a.n);
     if (isCashTender(a.tender)) byTender[a.tender][field] += numOf(a.sum);
   }
-  const codes = await codesOf(g, shown.map((e) => e.bookingId));
+  // TRIPS W1.4b2 P10 ▸ ใบรับหลังหมดเวลาของวัน (ช่วงคีย์ rcv:late: · ดัชนี unique) รวมต่อการกด (sha40 = ส่วนที่ 3 ของคีย์) · ผู้กด/เหตุจาก audit ที่ receiptIds มีใบรับแรก · ชื่อผ่าน listStaffAccess (Q-B1) ◂
+  const lsp = newParams(), lcp = newParams();
+  const lateRowSql = `SELECT split_part(e."idempotencyKey", ':', 3) AS "k", e."bookingId", (array_agg(e."id" ORDER BY e."createdAt", e."id"))[1] AS "firstId", (array_agg(e."tender" ORDER BY e."createdAt", e."id"))[1] AS "tender",
+      (array_agg(e."reference" ORDER BY e."createdAt", e."id"))[1] AS "reference", min(e."createdAt") AS "at", sum(e."amountSatang")::bigint AS "sum", bool_or(e."dueId" IS NOT NULL) AS "revived"
+    FROM "TripMoneyEvent" e WHERE ${dayWhere(lsp)} AND ${LATE_RECEIPT_SQL} GROUP BY 1, e."bookingId" ORDER BY "at" ASC, "k" ASC LIMIT ${lsp.add(TRIPS_CASH_EVENTS_CAP)}::int`;
+  const lateAggSql = `SELECT count(DISTINCT split_part(e."idempotencyKey", ':', 3))::int AS "n", coalesce(sum(e."amountSatang"), 0)::bigint AS "sum" FROM "TripMoneyEvent" e WHERE ${dayWhere(lcp)} AND ${LATE_RECEIPT_SQL}`;
+  type LateRow = { k: string; bookingId: string; firstId: string; tender: string; reference: string | null; at: Date; sum: Big; revived: boolean };
+  const [lateRows, lateAgg] = await Promise.all([g.db.$queryRawUnsafe<LateRow[]>(lateRowSql, ...lsp.values), g.db.$queryRawUnsafe<DayRow[]>(lateAggSql, ...lcp.values)]);
+  const audits = lateRows.length
+    ? await g.db.$queryRawUnsafe<{ actorId: string | null; ids: string | null; reason: string | null }[]>(
+        `SELECT "actorId", "after"->>'receiptIds' AS "ids", "after"->>'reason' AS "reason" FROM "AuditLog" WHERE "tenantId" = $1 AND "action" = 'trips.booking.late_payment' AND "targetId" = ANY($2::text[]) AND "createdAt" >= $3::timestamp`,
+        g.tenantId, [...new Set(lateRows.map((r) => r.bookingId))], new Date(Date.parse(from) - DAY_MS).toISOString())
+    : [];
+  const pressLogOf = (firstId: string) => audits.find((a) => (a.ids ?? "").split(",").includes(firstId));
+  const names = audits.some((a) => a.actorId) ? new Map((await listStaffAccess(g.tenantId).catch(() => [])).map((m) => [m.userId, m.employee?.name ?? m.name])) : new Map<string, string>();
+  const codes = await codesOf(g, [...shown.map((e) => e.bookingId), ...lateRows.map((r) => r.bookingId)]);
   return {
     ok: true,
     vm: {
@@ -775,6 +850,16 @@ export async function loadCashDayVM(ctx: TripsScreenCtx, input: unknown, opts?: 
       expectedSatang: byTender.CASH.receivedSatang - byTender.CASH.refundedSatang,
       byTender,
       events: shown.map((e) => ({ id: e.id, bookingId: e.bookingId, code: codes.get(e.bookingId) ?? "", kind: e.kind, tender: e.tender, amountSatang: Number(e.amountSatang), atLocal: localStamp(unit.tz, e.createdAt) })),
+      late: { // TRIPS W1.4b2 ◂
+        items: lateRows.map((r) => {
+          const a = pressLogOf(r.firstId);
+          const reason = a && (LATE_REASONS as readonly unknown[]).includes(a.reason) ? (a.reason as LateReason) : null;
+          return { key: r.k, atLocal: localStamp(unit.tz, r.at), bookingId: r.bookingId, code: codes.get(r.bookingId) ?? "", amountSatang: numOf(r.sum), tender: r.tender, reference: r.reference, actorName: a?.actorId ? (names.get(a.actorId) ?? null) : null, outcome: r.revived ? "REVIVED" : "REFUND", reason };
+        }),
+        count: numOf(lateAgg[0]?.n),
+        sumSatang: numOf(lateAgg[0]?.sum),
+        truncated: numOf(lateAgg[0]?.n) > lateRows.length,
+      },
       total: totals.n,
       shown: shown.length,
       truncated: totals.n > shown.length,

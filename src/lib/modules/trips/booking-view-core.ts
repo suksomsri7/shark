@@ -162,6 +162,30 @@ export function bookerPhoneKey(norm: string): string | null {
   return d.length >= 8 ? d : null;
 }
 
+// TRIPS W1.4b2 ▸ เงินที่รับหลังหมดเวลา (ใบสั่ง W1.4b2 §3.3 §4.4) — ค่าเฝ้าตัวกรอง (ช่อง dep แบบ cancel:pending) · ผลคาดตามยอดที่พิมพ์ · อายุคำขอ ◂
+export const LATE_LIST_DEP = "late:refund";
+const LATE_REASON_CODES: readonly string[] = ["LATE_HISTORY", "OVERPAID", "NOT_SELLABLE", "DEPARTURE_CLOSED", "STARTED", "CUTOFF", "SOLD_OUT", "SHORT", "PROMO_UNAVAILABLE"];
+const LATE_BLOCKED: readonly string[] = ["NOT_SELLABLE", "DEPARTURE_CLOSED", "STARTED", "CUTOFF", "SOLD_OUT"];
+export type LatePredict = { outcome: "REVIVED" | "REFUND"; reason: string | null };
+/** ผลคาดที่ยอด amount จากผลคาดที่ยอด dueNow ของ quote — ลำดับเดียวกับ lateDecisionOf D1–D8 · ผิดรูป ⇒ null (ไม่ throw) */
+export function latePredictOf(base: { predicted: LatePredict; dueNowSatang: number; payableSatang: number }, amountSatang: number): LatePredict | null {
+  const p = base?.predicted;
+  const int = (v: unknown, min: number) => typeof v === "number" && Number.isSafeInteger(v) && v >= min && v <= INT4_MAX;
+  if (!p || !int(amountSatang, 1) || !int(base.dueNowSatang, 0) || !int(base.payableSatang, 0)) return null;
+  if (p.outcome === "REVIVED" ? p.reason !== null : p.outcome !== "REFUND" || typeof p.reason !== "string" || !LATE_REASON_CODES.includes(p.reason)) return null;
+  const refund = (reason: string): LatePredict => ({ outcome: "REFUND", reason });
+  if (p.reason === "LATE_HISTORY") return refund("LATE_HISTORY");
+  if (amountSatang > base.payableSatang) return refund("OVERPAID");
+  if (p.reason !== null && LATE_BLOCKED.includes(p.reason)) return refund(p.reason);
+  if (amountSatang < base.dueNowSatang) return refund("SHORT");
+  return p.reason === "PROMO_UNAVAILABLE" ? refund("PROMO_UNAVAILABLE") : { outcome: "REVIVED", reason: null };
+}
+/** จำนวนวันเต็มจาก ymd ถึง today (วันตามเขตเวลาร้าน · ≥ 0) · ผิดรูป ⇒ null */
+export function lateAgeDaysOf(today: string, ymd: string): number | null {
+  const a = ymdMs(today), b = ymdMs(ymd);
+  return a === null || b === null ? null : Math.max(0, Math.round((a - b) / DAY_MS));
+}
+
 // ═══════════════ คีย์กันกดซ้ำต่อเจตนา ═══════════════
 /** FNV-1a 32 บิต ของข้อความ (หน่วยรหัส UTF-16) ⇒ hex 8 ตัว */
 function fnv1a(text: string): string {

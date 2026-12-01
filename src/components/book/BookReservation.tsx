@@ -8,7 +8,7 @@ import type { BookLocale } from "@/lib/platform/trips-public-core";
 import { BookCancelRows } from "./BookCheckout";
 import { BookUntranslated } from "./BookContent";
 import { BookFull } from "./BookFull"; // TRIPS W1.4a ▸ ◂
-import { BookLines, BookShopBox, BookSteps, bookContactText } from "./BookFlowParts";
+import { BookLines, BookShopBox, BookSteps, bookContactText, bookReachText } from "./BookFlowParts";
 import { bookMoney } from "./BookPrices";
 import { BookShell } from "./BookShell";
 import { bookDateNames, bookT } from "./book-i18n";
@@ -126,6 +126,23 @@ export function BookReservation({ vm, frame, selfTop, selfManage }: { vm: BookRe
                 <p className="text-sm text-[color:var(--color-ink-soft)]">{t("res.reholdNote")}</p>
               </div>
             ) : null}
+            {/* TRIPS W1.4b2 ▸ ร้านรับเงินที่โอนหลังหมดเวลาแล้ว: ได้รับ · สถานะคืน · ติดต่อร้าน (แทนก้อน "โอนไปแล้ว?" · ไม่มีปุ่ม/ฟอร์ม · ไม่มีเลขอ้างอิง/เหตุ) ◂ */}
+            {ex?.late ? (
+              <div data-testid="book-res-late" role="status" className="flex flex-col gap-1.5 border-t pt-3">
+                <h2 className="text-base font-semibold">{t("res.lateTitle")}</h2>
+                <p data-testid="book-res-late-received" className="text-base">
+                  {ex.late.status === "QUOTED" || ex.late.status === "APPROVED" ? t("res.lateRefund", { amount: bookMoney(t, ex.late.heldSatang) }) : t("res.lateReceived", { amount: bookMoney(t, ex.late.receivedSatang) })}
+                </p>
+                {ex.late.status ? (
+                  <p data-testid="book-res-late-status" data-status={ex.late.status} className="text-base font-semibold">
+                    {ex.late.status === "QUOTED" ? t("res.lateQuoted") : ex.late.status === "APPROVED" ? t("res.lateApproved") : t("res.lateDone", { amount: bookMoney(t, ex.late.refundedSatang) })}
+                  </p>
+                ) : null}
+                <p data-testid="book-res-late-ask" className="text-sm text-[color:var(--color-ink-soft)]">
+                  {bookReachText(vm.shop) ? t("res.lateAsk", { contact: bookReachText(vm.shop), code: vm.code }) : t("res.lateAskNoContact", { code: vm.code })}
+                </p>
+              </div>
+            ) : (
             <div data-testid="book-res-expired-paid" className="flex flex-col gap-1 border-t pt-3">
               {ex ? <h2 className="text-base font-semibold">{t("res.expiredPaidTitle")}</h2> : null}
               <p data-testid="book-expired-contact" className="text-base">
@@ -133,6 +150,7 @@ export function BookReservation({ vm, frame, selfTop, selfManage }: { vm: BookRe
               </p>
               {ex && !ex.agency ? <p className="text-sm text-[color:var(--color-ink-soft)]">{t("res.expiredPaidHow")}</p> : null}
             </div>
+            )}
           </section>
         ) : null}
         {vm.state === "EXPIRED" && vm.expired?.full ? <BookFull full={vm.expired.full} locale={vm.locale} /> : null}
@@ -176,6 +194,8 @@ export function BookReservation({ vm, frame, selfTop, selfManage }: { vm: BookRe
           </div>
         </section>
 
+        {/* TRIPS W1.4b2 Q-B4 ▸ มีเงินหลังหมดเวลา ⇒ ไม่แสดงตาราง % คืน (ไม่ใช่กติกาของเงินนี้) ◂ */}
+        {vm.expired?.late ? null : (
         <section className={BOX}>
           <BookCancelRows rows={vm.cancelRows} locale={vm.locale} />
           {vm.cancelUntil.length ? (
@@ -186,6 +206,7 @@ export function BookReservation({ vm, frame, selfTop, selfManage }: { vm: BookRe
             </ul>
           ) : null}
         </section>
+        )}
 
         <BookShopBox shop={vm.shop} locale={vm.locale} />
       </div>

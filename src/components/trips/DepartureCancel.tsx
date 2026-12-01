@@ -134,7 +134,7 @@ function OnceButton({ testid, prefix, className, disabled, label, act, name, val
 }
 
 /** ฟอร์มอนุมัติ/บันทึกโอนคืนของคำขอติดป้าย (H1): ช่องตรงกับ input ของ action เดิม (ไม่มีช่องปรับยอด) · กุญแจซ่อนหนึ่งตัวต่อการเรนเดอร์ · กันกดซ้ำ (ref) · ผิดพลาด ⇒ รีเฟรช */
-function RefundForm({ testid, prefix, label, act, children }: { testid: string; prefix: string; label: string; act: (input: Record<string, string>) => Promise<{ ok: boolean; message?: string; messageTh?: string; code?: string }>; children: ReactNode }) {
+export function RefundForm({ testid, prefix, label, act, children }: { testid: string; prefix: string; label: string; act: (input: Record<string, string>) => Promise<{ ok: boolean; message?: string; messageTh?: string; code?: string }>; children: ReactNode }) { // TRIPS W1.4b2 ◂
   const t = useTranslations("trips");
   const { busy, error, run, router } = useRunner(t("common.failed"));
   const [key] = useState(() => newKey(prefix));

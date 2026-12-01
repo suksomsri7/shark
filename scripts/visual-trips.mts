@@ -48,7 +48,7 @@ type Action =
   | { reveal: string }
   | { pause: number };
 // TRIPS W1.1 ▸ public = หน้าสาธารณะ: ไม่ใส่คุกกี้ session (บริบทเบราว์เซอร์ใหม่) + ตั้งหัว x-forwarded-for (หน้าต้องรู้ IP) · expectStatus = รหัสสถานะที่ต้องได้ (ปริยาย: ต่ำกว่า 400) ◂
-type Spec = { name: string; mockup: "11" | "15" | "16" | "17" | "12" | "18" | "19" | "01" | "07"; path: (ids: Ids) => string; actions?: Action[]; fullPage?: boolean; public?: true; expectStatus?: number; media?: "print"; as?: string; locale?: "en" }; // TRIPS T1.7a1 ▸ as = key ของผู้ใช้ seed (SHOP_DIVE.users[].key · ปริยายเจ้าของร้าน) — บริบทเบราว์เซอร์แยก ◂ TRIPS T1.7a2 ▸ locale = คุกกี้ LOCALE (บริบทแยก) ◂
+type Spec = { name: string; mockup: "11" | "15" | "16" | "17" | "12" | "18" | "19" | "01" | "07" | "21" | "22" | "23" | "24" | "25"; path: (ids: Ids) => string; actions?: Action[]; fullPage?: boolean; public?: true; expectStatus?: number; media?: "print"; as?: string; locale?: "en" }; // TRIPS T1.7a1 ▸ as = key ของผู้ใช้ seed (SHOP_DIVE.users[].key · ปริยายเจ้าของร้าน) — บริบทเบราว์เซอร์แยก ◂ TRIPS T1.7a2 ▸ locale = คุกกี้ LOCALE (บริบทแยก) ◂ TRIPS W1.4b2 ▸ ภาพ 21–25 ◂
 const PUBLIC_CLIENT_IP = "198.51.100.77";
 const BOOK_RACHA = "racha-yai-day-trip";
 // ตัวแก้ตารางของฟอร์มกลาง (ทะเบียนมี tableTh ของขั้นบันได) — ช่องย่อยมีป้ายไทยต่อช่อง [data-table-cell=<ช่อง>]
@@ -62,6 +62,8 @@ const W13_DATES = (() => {
   const base = Date.parse(`${ymd(Date.now() + 7 * 3_600_000)}T00:00:00.000Z`) + 45 * 86_400_000;
   return { d1: ymd(base) };
 })();
+// TRIPS W1.4b2 ▸ กรอกกล่องรับเงินหลังหมดเวลา (ไม่กดยืนยัน) — ประกาศก่อนตารางฉาก ◂
+const LATE_FILL: Action[] = [{ waitFor: '[data-testid="trips-bk-late"]' }, { click: { selector: '[data-testid="trips-bk-late"]' } }, { waitFor: '[data-testid="trips-late-dialog"]' }, { fill: { selector: '[data-testid="trips-late-amount"]', value: "2,100.00" } }, { fill: { selector: '[data-testid="trips-late-reference"]', value: "KBANK 011201 4471" } }, { pause: 400 }];
 const W13_VERIFY: Action[] = [
   { waitFor: '[data-testid="book-verify"]' },
   { pause: 1_500 }, // nonce ของฟอร์มต้องอายุ ≥ 1 วิ (TOO_FAST)
@@ -259,6 +261,23 @@ export const TRIPS_VISUAL_SPECS: Record<string, Spec[]> = {
     { name: "res-expired-full", mockup: "07", public: true, path: () => w14Path("exf", "th"), actions: [{ waitFor: '[data-testid="book-full"]' }] },
     { name: "res-expired-off", mockup: "07", public: true, path: () => w14Path("exc", "th"), actions: [{ waitFor: '[data-testid="book-res-expired-now"]' }] },
   ],
+  // TRIPS W1.4b2 ▸ ภาพ 21–25 · w14bPrepare: รอบชั่วคราว open/full/sib + การจองหมดเวลาผ่านบริการจริง (จองเว็บ → ถือหมด → runExpireHolds → acceptLatePayment/อนุมัติ/โอนคืน)
+  //   ฉากกล่องกรอกแต่ไม่กดยืนยัน (ไม่เขียนฐานระหว่างถ่าย) · ของทั้งหมดเก็บใน W13 ⇒ w13Cleanup ลบใน finally ◂
+  "w1.4b": [
+    { name: "late-dialog-revive", mockup: "21", fullPage: false, path: (i) => w14bDrawer(i, "rev"), actions: LATE_FILL },
+    { name: "late-dialog-revive-en", mockup: "21", fullPage: false, locale: "en", path: (i) => w14bDrawer(i, "rev"), actions: LATE_FILL },
+    { name: "late-dialog-refund", mockup: "21", fullPage: false, path: (i) => w14bDrawer(i, "ref"), actions: LATE_FILL },
+    { name: "late-dialog-sibling", mockup: "21", fullPage: false, path: (i) => w14bDrawer(i, "sibA"), actions: [...LATE_FILL, { waitFor: '[data-testid="trips-late-sibling"]' }] },
+    { name: "late-dialog-notyet", mockup: "21", fullPage: false, path: (i) => w14bDrawer(i, "sibB"), actions: [LATE_FILL[0], LATE_FILL[1], { waitFor: '[data-testid="trips-late-notyet"]' }] },
+    { name: "late-drawer-quoted", mockup: "22", path: (i) => w14bDrawer(i, "q"), actions: [{ waitFor: '[data-testid="trips-bk-late-approve"]' }] },
+    { name: "late-drawer-replaced", mockup: "22", path: (i) => w14bDrawer(i, "rep"), actions: [{ waitFor: '[data-testid="trips-bk-late-replaced"]' }] },
+    { name: "late-list", mockup: "23", path: (i) => `/app/u/${i.unitSlug}/trips/bookings?when=all&dep=late%3Arefund`, actions: [{ waitFor: '[data-testid="trips-bk-filter-late"]' }] },
+    { name: "late-cash", mockup: "24", path: (i) => `/app/u/${i.unitSlug}/trips/bookings?day=${new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10)}`, actions: [{ waitFor: '[data-testid="trips-cash-late"]' }, { reveal: '[data-testid="trips-cash-late"]' }] },
+    { name: "res-late-quoted", mockup: "25", public: true, path: () => w14bRes("q", "th"), actions: [{ waitFor: '[data-testid="book-res-late"]' }] },
+    { name: "res-late-approved", mockup: "25", public: true, path: () => w14bRes("ap", "th"), actions: [{ waitFor: '[data-testid="book-res-late"]' }] },
+    { name: "res-late-done", mockup: "25", public: true, path: () => w14bRes("dn", "th"), actions: [{ waitFor: '[data-testid="book-res-late"]' }] },
+    { name: "res-late-quoted-en", mockup: "25", public: true, path: () => w14bRes("q", "en"), actions: [{ waitFor: '[data-testid="book-res-late"]' }] },
+  ],
 };
 const W14_DAY = (n: number) => new Date(Date.parse(`${W13_DATES.d1}T00:00:00.000Z`) + (5 + n) * 86_400_000).toISOString().slice(0, 10);
 const w14Path = (k: "full" | "exo" | "exf" | "exc", lang: "th" | "en") =>
@@ -289,6 +308,67 @@ async function w14Prepare(ids: Ids): Promise<void> {
   await prisma.tripHold.updateMany({ where: { tenantId, departureId: { in: W13.deps }, status: "ACTIVE" }, data: { expiresAt: new Date(Date.now() - 60_000) } });
   await ((await import("@/lib/modules/trips")) as unknown as { runExpireHolds: (now: Date, o: unknown) => Promise<unknown> }).runExpireHolds(new Date(), { tenantIds: [tenantId] });
   await Promise.all([prisma.tripDeparture.update({ where: { id: dep.exf ?? "" }, data: { sold: 2 } }), prisma.tripDeparture.update({ where: { id: dep.exc ?? "" }, data: { status: "CANCELLED" } })]);
+}
+// TRIPS W1.4b2 ▸ การจองของฉาก w1.4b (id/token ตามกุญแจฉาก) · กรอกกล่องรับเงินหลังหมดเวลา (ไม่กดยืนยัน) ◂
+const W14B: Record<string, string> = {};
+const w14bDrawer = (i: Ids, k: string) => `/app/u/${i.unitSlug}/trips/bookings?when=all&b=${W14B[k] ?? "none"}`;
+const w14bRes = (k: string, lang: "th" | "en") => `/book/${SHOP_DIVE.tenant.slug}/my/${W13.tokens[`w14b:${k}`] ?? "none"}?lang=${lang}`;
+async function w14bPrepare(ids: Ids): Promise<void> {
+  const tenantId = SHOP_DIVE.tenant.id, unitId = SHOP_DIVE.units.trips.id, shop = SHOP_DIVE.tenant.slug, run = Date.now().toString(36);
+  const staff = await prisma.user.findUnique({ where: { email: owner.email }, select: { id: true } });
+  const opt = await prisma.tripOption.findFirst({ where: { tenantId, productId: ids.racha, active: true }, orderBy: { sortOrder: "asc" }, select: { id: true } });
+  if (!staff || !opt) throw new Fatal("ไม่พบเจ้าของร้าน/ตัวเลือกของราชา — รัน scripts/seed-trips-qc.mts ก่อน");
+  const book = (await import("@/lib/platform/trips-book")) as unknown as Record<string, W13Fn> & { issueBookFormNonce: (o: unknown) => string | null };
+  const pub = (await import("@/lib/platform/trips-public")) as unknown as { bookClientKey: (ip: string) => string | null; bookSlotToken: (t: string, d: string) => string | null };
+  const trips = (await import("@/lib/modules/trips")) as unknown as Record<string, W13Fn> & { runExpireHolds: (now: Date, o: unknown) => Promise<unknown> };
+  const ctx = { tenantId, actorUserId: staff.id }, staffCtx = { tenantId, unitId, channel: "COUNTER", actor: { kind: "STAFF", userId: staff.id } };
+  const dep: Record<string, string> = {};
+  for (const [k, n] of [["open", 7], ["full", 8], ["sib", 9]] as const) {
+    const startsAt = new Date(`${W14_DAY(n)}T06:15:00+07:00`);
+    W13.deps.push((dep[k] = (await prisma.tripDeparture.create({ data: { tenantId, unitId, productId: ids.racha, optionId: opt.id, localDate: new Date(`${W14_DAY(n)}T00:00:00.000Z`), startsAt, endsAt: new Date(startsAt.getTime() + 8.5 * 3_600_000), status: "OPEN", capacity: 30, cutoffAt: startsAt }, select: { id: true } })).id));
+  }
+  let ip = 0;
+  const mk = async (k: string, d: "open" | "full" | "sib", n: number, expire = true) => {
+    const clientKey = pub.bookClientKey(`198.51.104.${++ip}`), t = pub.bookSlotToken(tenantId, dep[d] ?? ""), day = W14_DAY(n), sel = { "n.ADULT": "2" };
+    if (!clientKey || !t) throw new Fatal("ทำกุญแจเครื่อง/ตัวอ้างรอบไม่ได้ (ไม่มี SESSION_SECRET?)");
+    W13.clientKeys.push(clientKey);
+    const nonce = (purpose: "hold" | "confirm") => book.issueBookFormNonce({ now: new Date(Date.now() - 60_000), scope: { tenantId, purpose } });
+    const total = String(((await book.quoteBookSelection({ shop, productSlug: BOOK_RACHA, query: { d: day, t, ...sel }, acceptLanguage: "th", clientKey })).summary as { totalSatang?: number } | null)?.totalSatang ?? "");
+    const h = await book.startBookHold({ shop, productSlug: BOOK_RACHA, form: { d: day, t, ...sel, nonce: nonce("hold"), seen: total }, acceptLanguage: "th", clientKey });
+    const c = h.ok === true ? await book.confirmBookHold({ shop, basketToken: h.basketToken, sel: h.sel, form: { name: "มาลี ทองดี", phone: W13_PHONE, email: "", accept: "on", nonce: nonce("confirm"), seen: total }, clientKey }) : h;
+    const b = c.ok === true && typeof c.token === "string" ? await prisma.tripBooking.findFirst({ where: { tenantId, publicTokenHash: sha256(c.token) }, select: { id: true } }) : null;
+    if (!b || typeof c.token !== "string") throw new Fatal(`ฉาก w1.4b: จอง ${k} ไม่ได้ (${JSON.stringify(c).slice(0, 160)})`);
+    W13.bookingIds.push((W14B[k] = b.id));
+    W13.tokens[`w14b:${k}`] = c.token;
+    await prisma.tripHold.updateMany({ where: { tenantId, bookingId: b.id, status: "ACTIVE" }, data: { expiresAt: new Date(Date.now() - 60_000) } });
+    if (expire) await trips.runExpireHolds(new Date(), { tenantIds: [tenantId] });
+  };
+  const accept = async (k: string, amountSatang: number, tender = "TRANSFER") => {
+    const v = (await prisma.tripBooking.findFirst({ where: { id: W14B[k] }, select: { version: true } }))?.version ?? 0;
+    const r = await trips.acceptLatePayment(ctx, { unitId, bookingId: W14B[k], expectedVersion: v, amountSatang, tender, reference: `W14B ${run} ${k} ${amountSatang}`, idempotencyKey: `w14bvis_${run}_${k}_${amountSatang}` });
+    if (r.ok !== true) throw new Fatal(`ฉาก w1.4b: รับเงินหลังหมดเวลา ${k} ไม่ได้ (${JSON.stringify(r).slice(0, 160)})`);
+    return (r.value as { refundRequestId: string | null }).refundRequestId ?? "";
+  };
+  const decide = async (op: "decideTripRefund" | "executeTripRefund", requestId: string) => {
+    const r = await trips[op](staffCtx, { requestId, ...(op === "decideTripRefund" ? { decision: "APPROVE" } : { bankTender: "TRANSFER" }), idempotencyKey: `w14bvis_${run}_${op.slice(0, 6)}_${requestId}`.slice(0, 90) });
+    if (r.ok !== true) throw new Fatal(`ฉาก w1.4b: ${op} ไม่ได้ (${JSON.stringify(r).slice(0, 160)})`);
+  };
+  await mk("cr", "open", 7); // ฟื้น (ส่วนรับเงินของวัน) ต้องสร้างก่อน rev — ไม่งั้น rev เห็นการจองที่ฟื้นเป็นพี่น้อง
+  const q = await trips.quoteLatePayment(ctx, { unitId, bookingId: W14B.cr });
+  await accept("cr", Math.max(1, Number((q.value as { dueNowSatang?: number } | undefined)?.dueNowSatang ?? 210_000)));
+  await mk("rev", "open", 7);
+  for (const k of ["ref", "q", "rep", "ap", "dn"]) await mk(k, "full", 8);
+  await prisma.tripDeparture.update({ where: { id: dep.full ?? "" }, data: { sold: 30 } }); // รอบเต็ม ⇒ ผลคืนเงิน (SOLD_OUT)
+  await accept("q", 210_000, "PROMPTPAY");
+  await decide("decideTripRefund", await accept("rep", 210_000));
+  await accept("rep", 50_000, "PROMPTPAY"); // LATE_HISTORY ⇒ ถอนคำขอที่อนุมัติแล้ว + ยื่นใหม่ยอดรวม (R4-7)
+  await decide("decideTripRefund", await accept("ap", 210_000));
+  const dn = await accept("dn", 210_000);
+  await decide("decideTripRefund", dn);
+  await decide("executeTripRefund", dn);
+  await mk("sibA", "sib", 9);
+  await mk("sibB", "sib", 9, false); // ถือหมดแต่ยังไม่กวาด (สร้างท้ายสุด — หลังจากนี้ไม่มี runExpireHolds) ⇒ sibA เห็นพี่น้อง · sibB เห็น "ลองใหม่ในหนึ่งนาที"
+  console.log(`🧪 w1.4b: รอบชั่วคราว ${W13.deps.length} · การจองทดสอบ ${W13.bookingIds.length}`);
 }
 // TRIPS W1.2 ▸ token ของการจอง 0142 (ฉาก book-voucher) — เติมก่อนถ่ายเมื่อใบ = w1.2 · ไม่มีกุญแจเซิร์ฟเวอร์/ไม่พบการจอง ⇒ หยุด ◂
 let W12_VOUCHER_TOKEN = "";
@@ -612,6 +692,7 @@ try {
   if (WO === "w1.2") W12_VOUCHER_TOKEN = await w12VoucherToken(ids.booking0142); // TRIPS W1.2 ▸ ◂
   if (WO === "w1.3") await w13Prepare(ids); // TRIPS W1.3 ▸ รอบ/การจองของตัวเอง (ลบใน finally) ◂
   if (WO === "w1.4") await w14Prepare(ids); // TRIPS W1.4a ▸ รอบ/การจองของตัวเอง (ลบใน finally ด้วย w13Cleanup) ◂
+  if (WO === "w1.4b") await w14bPrepare(ids); // TRIPS W1.4b2 ▸ รอบ/การจอง/เงินหลังหมดเวลาของตัวเอง (ลบใน finally ด้วย w13Cleanup) ◂
   const cookies = specs.some((s) => !s.public) ? await mintSession() : [];
   const pptr = (await import("/root/dive3d/node_modules/puppeteer-core/lib/esm/puppeteer/puppeteer-core.js" as string).catch((e: unknown) => {
     throw new Fatal(`เปิด puppeteer-core ไม่ได้ (${e instanceof Error ? e.message : e})`);
@@ -668,6 +749,7 @@ try {
   let cleaned: number | null = null;
   if (WO === "w1.3") cleaned = await w13Cleanup().catch((e: unknown) => { console.error(`⚠️ w1.3: ล้างไม่สำเร็จ — ${e instanceof Error ? e.message : String(e)}`); return -1; }); // TRIPS W1.3 ▸ ◂
   if (WO === "w1.4") cleaned = await w13Cleanup().catch((e: unknown) => { console.error(`⚠️ w1.4: ล้างไม่สำเร็จ — ${e instanceof Error ? e.message : String(e)}`); return -1; }); // TRIPS W1.4a ▸ ◂
+  if (WO === "w1.4b") cleaned = await w13Cleanup().catch((e: unknown) => { console.error(`⚠️ w1.4b: ล้างไม่สำเร็จ — ${e instanceof Error ? e.message : String(e)}`); return -1; }); // TRIPS W1.4b2 ▸ ◂
   if (MINE.sessionIds.length) count = (await prisma.session.deleteMany({ where: { id: { in: MINE.sessionIds } } })).count;
   const stale = await prisma.session.deleteMany({ where: { userAgent: UA, expiresAt: { lt: new Date() } } });
   await prisma.$disconnect();

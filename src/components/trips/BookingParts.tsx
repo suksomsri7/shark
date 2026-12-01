@@ -43,7 +43,7 @@ export function bkHref(base: string, q: BkQuery, patch: Partial<BkQuery>): strin
 
 // ═══════════════ รหัสที่มีข้อความ (รหัสนอกชุด ⇒ ข้อความสำรอง ไม่แสดงรหัสดิบ) ═══════════════
 const STATUS_CODES = ["HOLD", "PENDING", "CONFIRMED", "PART_PAID", "PAID", "EXPIRED", "CANCELLED", "TRAVELLED", "NO_SHOW"];
-const ATTENTION_CODES = ["REFUND_OPEN", "PENDING_APPROVAL", "DEPARTURE_CANCELLED", "OVERDUE"];
+const ATTENTION_CODES = ["REFUND_OPEN", "PENDING_APPROVAL", "DEPARTURE_CANCELLED", "OVERDUE", "LATE_REFUND"]; // TRIPS W1.4b2 ▸ LATE_REFUND ◂
 const TENDER_CODES = ["CASH", "PROMPTPAY", "TRANSFER", "CARD", "AGENCY"];
 const DUE_KIND_CODES = ["DEPOSIT", "BALANCE", "INSTALMENT", "PASSENGER_SHARE"];
 const DUE_STATUS_CODES = ["OPEN", "PARTLY_PAID", "PAID", "OVERDUE", "WAIVED", "CANCELLED"];
@@ -68,6 +68,8 @@ const REASON_CODES = [
   "DEPARTURE_CANCELLED_SLIP_ONLY", // TRIPS T1.6a1 H3 ◂
   "DEPARTURE_CANCELLED",
   "DEPARTURE_CANCELLED_USE_RESOLVE",
+  "REFERENCE_ALREADY_USED", // TRIPS W1.4b2 R6 ▸ เลขอ้างอิง/สลิปที่ร้านบันทึกแล้ว (รวมเงินที่รับหลังหมดเวลา) ◂
+  "SLIP_ALREADY_USED",
 ];
 const ERROR_CODES = ["INVALID_INPUT", "VALIDATION", "NOT_FOUND", "FORBIDDEN", "BUSY", "STATE_CONFLICT", "CURRENCY_NOT_ALLOWED", "HOLD_EXPIRED", "IDEMPOTENCY_CONFLICT"];
 /** วิธีจ่ายที่รับที่หน้าร้าน (ลำดับปุ่มในกล่องรับเงิน · ภาพ 18) */
@@ -121,8 +123,14 @@ export function useBkText() {
     return reason ? t("bookings.row.depCancelled", { reason }) : t("bookings.row.depCancelledPlain");
   };
   /** บรรทัดของคอลัมน์ "เงิน" ตามสถานะเงินจากตัวโหลด */
-  const moneyLines = (row: Pick<BookingRowVM, "money" | "lastTender" | "paidSatang" | "outstandingSatang" | "refundedSatang" | "nextDue" | "refund">) => {
+  const moneyLines = (row: Pick<BookingRowVM, "money" | "lastTender" | "paidSatang" | "outstandingSatang" | "refundedSatang" | "nextDue" | "refund" | "late">) => { // TRIPS W1.4b2 ◂
     const out: string[] = [];
+    // TRIPS W1.4b2 ▸ หมดเวลาแต่มีเงิน: รอคืน + สถานะคำขอ + อายุ (แทน "จ่ายแล้ว · ค้าง" ที่ผิดความหมาย · M11) ◂
+    if (row.late) {
+      out.push(t("bookings.moneyText.lateHeld", { amount: formatBaht(row.late.heldSatang), status: refundStatus(row.late.requestStatus ?? "") }));
+      if (row.late.ageDays !== null) out.push(row.late.ageDays === 0 ? t("bookings.moneyText.lateAgeToday") : t("bookings.moneyText.lateAge", { days: row.late.ageDays }));
+      return out;
+    }
     switch (row.money) {
       case "PAID":
         out.push(row.lastTender ? t("bookings.moneyText.paidWith", { tender: tender(row.lastTender) }) : t("bookings.money.PAID"));
