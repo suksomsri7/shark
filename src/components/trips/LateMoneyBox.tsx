@@ -1,10 +1,10 @@
 "use client";
-// TRIPS W1.4b2 ▸ กล่อง "เงินที่รับหลังหมดเวลา" ในลิ้นชักการจอง (ใบสั่ง W1.4b2 §5.2 · ภาพ 22): ยอดรับ/คืน/รอคืน · คำขอคืนเต็มป้าย LATE · คำเตือน R4-7 · อนุมัติ/บันทึกโอนคืน
+// TRIPS W1.4b2 ▸ กล่อง "เงินที่รับหลังหมดเวลา" ในลิ้นชักการจอง (ใบสั่ง W1.4b2 §5.2 · ภาพ 22 · K3 ไม่มียอดซ้ำกับก้อน "เงิน"): คำขอคืนเต็มป้าย LATE · คำเตือน R4-7 · อนุมัติ/บันทึกโอนคืน
 //   🔴 แสดงผลเท่านั้น — ตัวเลข/สิทธิ์/ปุ่มมาจาก vm.lateMoney · ปุ่มใช้ RefundForm ของ T1.6 (กุญแจหนึ่งตัวต่อการเรนเดอร์ · กันกดซ้ำด้วย ref · ผิดพลาด ⇒ รีเฟรช) · ไม่มีปุ่มปฏิเสธ (LATE ปฏิเสธไม่ได้)
 import type { BookingDetailVM } from "@/lib/modules/trips";
 import { decideTripRefundAction, executeTripRefundAction } from "@/lib/modules/trips/money-actions";
-import { INPUT, Pill } from "./ProductsScreenParts";
-import { KV, useBkText } from "./BookingParts";
+import { INPUT } from "./ProductsScreenParts";
+import { useBkText } from "./BookingParts";
 import { RefundForm } from "./DepartureCancel";
 import { formatBaht } from "./trips-shared";
 
@@ -22,16 +22,13 @@ export function LateMoneyBox({ unitSlug, vm }: { unitSlug: string; vm: BookingDe
   return (
     <section data-testid="trips-bk-late-money" className={SECTION}>
       <h3 className="text-sm font-bold text-[color:var(--color-ink)]">{t("bookings.late.moneyTitle")}</h3>
-      <KV label={t("bookings.late.received")} value={formatBaht(m.receivedSatang)} />
-      {m.refundedSatang > 0 ? <KV label={t("bookings.late.refunded")} value={formatBaht(m.refundedSatang)} /> : null}
-      <KV label={t("bookings.late.held")} value={formatBaht(m.heldSatang)} strong />
+      {/* K3: ยอดรับหลังหมดเวลา/รอคืนอยู่ในก้อน "เงิน" ของลิ้นชักแล้ว — กล่องนี้ไม่แสดงซ้ำ */}
       {rq ? (
         <div data-testid="trips-bk-late-request" data-status={rq.status} className="flex min-w-0 flex-col gap-1 rounded-lg border border-[color:var(--color-line)] px-3 py-2">
           <div className={ROW}>
             <span className="min-w-0 text-[color:var(--color-ink)] [overflow-wrap:anywhere]">
-              {rq.status === "DONE" ? t("bookings.late.done", { amount }) : rq.ageDays === 0 ? t("bookings.late.requestToday", { amount }) : t("bookings.late.request", { amount, date: D.short(rq.createdLocal), days: rq.ageDays })}
+              {rq.status === "DONE" ? t("bookings.late.done", { amount }) : rq.ageDays === 0 ? t("bookings.late.requestToday", { amount, status: X.refundStatus(rq.status) }) : t("bookings.late.request", { amount, status: X.refundStatus(rq.status), date: D.short(rq.createdLocal), days: rq.ageDays })}
             </span>
-            <Pill shape={rq.status === "DONE" ? "solid" : "dashed"}>{X.refundStatus(rq.status)}</Pill>
           </div>
           {rq.reason ? <span className="text-sm text-[color:var(--color-ink-soft)] [overflow-wrap:anywhere]">{t("bookings.late.requestReason", { reason: t(`bookings.late.reason.${rq.reason}`) })}</span> : null}
         </div>

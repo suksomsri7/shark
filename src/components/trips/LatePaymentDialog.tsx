@@ -1,11 +1,11 @@
 "use client";
 // TRIPS W1.4b2 ▸ กล่อง "รับเงินที่โอนหลังหมดเวลา" (ใบสั่ง W1.4b2 §4 · ภาพ 21) — ฟอร์มจริงส่ง FormData ครบทุกช่องไปที่ acceptLatePaymentAction ของ b1
 //   🔴 กุญแจกันซ้ำสุ่มครั้งเดียวต่อการเปิดกล่อง (ไม่เปลี่ยนเมื่อแก้ช่อง) · กันกดซ้ำแบบ synchronous (ref) · ผลคาดคิดจาก quote ฝั่งเซิร์ฟเวอร์ + latePredictOf (ไม่คิดเงิน)
-//   🔴 ทุกผลพลาดของ b1 มีข้อความเฉพาะ (lateFailKey) — ไม่ใช้ข้อความไทยของบริการ · แพ้การแข่ง ⇒ รีเฟรช + ล็อกปุ่มจนปิดกล่อง (§4.6)
+//   🔴 ทุกผลพลาดของ b1 มีข้อความเฉพาะ (lateFailKeyOf ของ booking-view-core · K6) — ไม่ใช้ข้อความไทยของบริการ · แพ้การแข่ง ⇒ รีเฟรช + ล็อกปุ่มจนปิดกล่อง (§4.6)
 import { useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { BookingDetailVM, LatePaymentValue } from "@/lib/modules/trips";
-import { amountProblemOf, latePredictOf, parseAmountSatang, type LatePredict } from "@/lib/modules/trips/booking-view-core";
+import { LATE_REASON_CODES, amountProblemOf, lateFailKeyOf, latePredictOf, parseAmountSatang, type LatePredict } from "@/lib/modules/trips/booking-view-core";
 import { acceptLatePaymentAction } from "@/lib/modules/trips/late-payment-actions";
 import { BTN, BTN_PRIMARY, Field, INPUT } from "./ProductsScreenParts";
 import { BkDialog, FieldError, useBkText, useGuardedClose } from "./BookingParts";
@@ -14,19 +14,6 @@ import { formatBaht } from "./trips-shared";
 type Out = { ok: boolean; code?: string; details?: Record<string, unknown>; value?: LatePaymentValue };
 const TENDERS = ["TRANSFER", "PROMPTPAY"] as const;
 const REFERENCE_RE = /^[A-Za-z0-9 ._/-]{1,64}$/;
-const LATE_REASONS = ["LATE_HISTORY", "OVERPAID", "NOT_SELLABLE", "DEPARTURE_CLOSED", "STARTED", "CUTOFF", "SOLD_OUT", "SHORT", "PROMO_UNAVAILABLE"];
-const ERR_REASONS = ["TENDER_NOT_ALLOWED", "AGENCY_NOT_ENABLED", "CURRENCY_NOT_THB", "NOT_EXPIRED", "NOT_LATE_PAYMENT_CASE", "BOOKER_PURGED", "REFERENCE_ALREADY_USED", "SLIP_ALREADY_USED", "SLIP_NOT_APPROVED", "SLIP_MISMATCH", "SIBLING_BOOKING", "SNAPSHOT_INVALID", "POLICIES_REQUIRED", "REFUND_REQUEST_CLOSED", "REFUND_IN_PROGRESS", "INTEGRITY", "PROMO_CHANGED"];
-const ERR_CODES = ["FORBIDDEN", "NOT_FOUND", "VALIDATION", "STATE_CONFLICT", "IDEMPOTENCY_CONFLICT", "BUSY"];
-/** ทำต่อ (§4.7): R = แก้แล้วส่งใหม่ · T = ลองอีกครั้ง (รีเฟรช) · ที่เหลือ = L รีเฟรช + ล็อก */
-const NEXT: Record<string, "R" | "T"> = { VALIDATION: "R", TENDER_NOT_ALLOWED: "R", REFERENCE_ALREADY_USED: "R", SLIP_ALREADY_USED: "R", SLIP_NOT_APPROVED: "R", SLIP_MISMATCH: "R", SIBLING_BOOKING: "R", NOT_EXPIRED: "T", POLICIES_REQUIRED: "T", PROMO_CHANGED: "T", BUSY: "T" };
-const SPECIAL: Record<string, string> = { NOT_EXPIRED: "bookings.late.notYet", BOOKER_PURGED: "bookings.late.purged", SIBLING_BOOKING: "bookings.late.sibling" };
-
-/** ผลพลาดของ acceptLatePaymentAction → คีย์ข้อความ (ใต้ trips.) + ทำต่อ: details.reason ในชุด ⇒ คีย์เหตุ · ไม่งั้น code ในชุด ⇒ คีย์รหัส · ไม่งั้น err.other (L) */
-export function lateFailKey(out: { code?: string; details?: Record<string, unknown> }): { key: string; id: string; next: "R" | "T" | "L" } {
-  const reason = out.details?.reason;
-  const id = typeof reason === "string" && ERR_REASONS.includes(reason) ? reason : out.code && ERR_CODES.includes(out.code) ? out.code : "other";
-  return { key: SPECIAL[id] ?? `bookings.late.err.${id}`, id, next: NEXT[id] ?? "L" };
-}
 function newLateKey(): string {
   const bytes = new Uint8Array(12);
   crypto.getRandomValues(bytes);
@@ -60,9 +47,11 @@ export function LatePaymentDialog({ unitSlug, vm, onClose }: { unitSlug: string;
   const ref = reference.trim();
   const refBad = reference !== "" && !REFERENCE_RE.test(ref) ? t("bookings.pay.invalidReference") : null;
   const p: LatePredict | null = amount !== null ? latePredictOf(L, amount) : null;
-  const reasonText = (r: string | null) => (r && LATE_REASONS.includes(r) ? t(`bookings.late.reason.${r}`) : t("bookings.late.err.other"));
+  const reasonText = (r: string | null) => (r && LATE_REASON_CODES.includes(r) ? t(`bookings.late.reason.${r}`) : t("bookings.late.err.other"));
   const outcomeText = (x: LatePredict) => (x.outcome === "REVIVED" ? t("bookings.late.predictRevive") : t("bookings.late.predictRefund", { reason: reasonText(x.reason) }));
   const ready = L.state === "READY";
+  // K5 ภาพ 21: ยอดรวมชิดขวาแยกจากคำอธิบาย — ตัดข้อความของคีย์ summary (ตามตาราง §9.1) ที่ตำแหน่ง {total}
+  const summaryLead = t("bookings.late.summary", { seats: L.seats, total: "\u0000" }).split("\u0000")[0].trim();
   const canSubmit = ready && !busy && !locked && amount !== null && p !== null && ref !== "" && !refBad && (!sibling || sibOk);
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
@@ -79,13 +68,13 @@ export function LatePaymentDialog({ unitSlug, vm, onClose }: { unitSlug: string;
         router.refresh();
         return;
       }
-      const f = lateFailKey(out);
+      const f = lateFailKeyOf(out);
       const sib = out.details?.siblingCode;
       if (f.id === "SIBLING_BOOKING" && typeof sib === "string") {
         setSibling(sib);
         setSibOk(false);
       } else if (f.id === "REFERENCE_ALREADY_USED") setRefError(t(f.key));
-      else setError({ text: t(f.key, { code: typeof sib === "string" ? sib : "" }), code: out.code ?? "", reason: typeof out.details?.reason === "string" ? out.details.reason : "" });
+      else setError({ text: t(f.key, f.vars), code: out.code ?? "", reason: typeof out.details?.reason === "string" ? out.details.reason : "" });
       if (f.next === "L") setLocked(true);
       if (f.next !== "R") router.refresh();
     } catch {
@@ -123,7 +112,10 @@ export function LatePaymentDialog({ unitSlug, vm, onClose }: { unitSlug: string;
       ) : (
         <>
           <div data-testid="trips-late-summary" className="flex min-w-0 flex-col gap-0.5 text-sm text-[color:var(--color-ink)]">
-            <p className="font-medium">{t("bookings.late.summary", { seats: L.seats, total: X.money(L.payableSatang) })}</p>
+            <p className="flex flex-wrap items-baseline justify-between gap-x-3 font-medium">
+              <span>{summaryLead}</span>
+              <b className="tabular-nums">{X.money(L.payableSatang)}</b>
+            </p>
             <p className="text-[color:var(--color-ink-soft)]">{L.graceHours > 0 ? t("bookings.late.dueNow", { amount: formatBaht(L.dueNowSatang), hours: L.graceHours }) : t("bookings.late.dueNowNoGrace", { amount: formatBaht(L.dueNowSatang) })}</p>
           </div>
           {done ? (
@@ -180,7 +172,7 @@ export function LatePaymentDialog({ unitSlug, vm, onClose }: { unitSlug: string;
                   </label>
                 </div>
               ) : null}
-              <div data-testid="trips-late-predict" data-outcome={p?.outcome ?? "WAIT"} data-reason={p?.reason ?? ""} className={`${PRED} ${!p ? "border border-[color:var(--color-line)] text-[color:var(--color-ink-soft)]" : p.outcome === "REVIVED" ? "border-2 border-[color:var(--color-ink)]" : "border-2 border-dashed border-[color:var(--color-ink-soft)]"}`}>
+              <div data-testid="trips-late-predict" data-outcome={p?.outcome ?? "wait"} data-reason={p?.reason ?? ""} className={`${PRED} ${!p ? "border border-[color:var(--color-line)] text-[color:var(--color-ink-soft)]" : p.outcome === "REVIVED" ? "border-2 border-[color:var(--color-ink)]" : "border-2 border-dashed border-[color:var(--color-ink-soft)]"}`}>
                 {p ? <b>{p.outcome === "REVIVED" ? "✓ " : "↺ "}{outcomeText(p)}</b> : <span>{t("bookings.late.predictWait", { dueNow: formatBaht(L.dueNowSatang), payable: formatBaht(L.payableSatang), base: outcomeText(L.predicted) })}</span>}
                 {p ? <span className="text-[color:var(--color-ink-soft)]">{t("bookings.late.seatsNow", { left: L.seatsLeftNow, seats: L.seats })}</span> : null}
               </div>
