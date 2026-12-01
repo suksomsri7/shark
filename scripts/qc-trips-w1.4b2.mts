@@ -11,7 +11,7 @@
 //     — import ตรงจาก @/lib/modules/trips/booking-view-core (facade index.ts ไม่อยู่ในรายการไฟล์ของใบ)
 //   · bookLateOf(state: LateStateValue | null) ⇒ BookLateVM | null — @/lib/platform/trips-book-core
 //   · LatePaymentDialog: ส่งออก default หรือชื่อ LatePaymentDialog · props ⊇ { unitSlug, vm: BookingDetailVM, onClose } (ข้อสอบส่ง late/code/bookingId เพิ่มด้วย) · ช่องซ่อน <input name> bookingId expectedVersion idempotencyKey อยู่ใน HTML ที่เรนเดอร์
-//   · ตัวแปลงข้อความผิดพลาด: ส่งออก useLateFailText() ⇒ (out) => string หรือ lateFailText(out) / lateFailText(t, out) จาก LatePaymentDialog.tsx (เรียกในคอมโพเนนต์ทดสอบใต้ NextIntlClientProvider)
+//   · ORACLE รอบ 2 (มติ K6 + อินเทอร์เฟซจริงใน wo-notes): ตัวแปลงรหัสผิดพลาด = lateFailKeyOf(fail) ⇒ { key, vars, id, next } ใน booking-view-core · LatePaymentDialog / LateMoneyBox = named export
 //   · LateMoneyBox ตรวจผ่านลิ้นชัก (BookingDrawer) เท่านั้น — ไม่ตรึง props · ปุ่มอนุมัติ/โอน = <form data-testid> ของ RefundForm (T1.6) — ช่องตรง input ของ decide/executeTripRefundAction
 //   · CashDialog({ cash, base, q, onClose }) · BookingsScreen(props เดิม) · BookingDrawer(props เดิม) · ส่วน P10 = vm.late ของ loadCashDayVM ตามใบ §3.4
 // 🔴 นาฬิกา: นาฬิกาเดียว = นาฬิกาเครื่องที่จับครั้งเดียวตอนเริ่ม (RNOW ปัดลงนาที) — ทุกเวลาในฟิกซ์เจอร์/บริการ/ตัวโหลด = RNOW ± ค่าคงที่ (อดีตเสมอ ⇒ action ที่ใช้นาฬิกาจริงมาทีหลังเสมอ)
@@ -100,9 +100,10 @@ const F_DIALOG = CMP + "LatePaymentDialog.tsx", F_BOX = CMP + "LateMoneyBox.tsx"
 const NEW_FILES: [string, number][] = [[F_DIALOG, 200], [F_BOX, 95]];
 /** ไฟล์เดิมที่แก้ได้ (§2): [ไฟล์, ลบสูงสุด, เพิ่มสูงสุด] */
 const LIMITED: [string, number, number][] = [
-  [MOD + "booking-screens.ts", 4, 105], [MOD + "booking-view-core.ts", 0, 22], [CMP + "BookingDrawer.tsx", 3, 24], [CMP + "BookingsScreen.tsx", 0, 14], [CMP + "BookingParts.tsx", 2, 16],
-  [CMP + "BookingDialogs.tsx", 0, 14], [CMP + "DepartureCancel.tsx", 1, 1], ["src/lib/platform/trips-book-core.ts", 0, 20], ["src/lib/platform/trips-book.ts", 2, 16], ["src/components/book/BookReservation.tsx", 6, 42],
-  ["src/messages/th/trips.json", 0, 66], ["src/messages/en/trips.json", 0, 66], ["src/messages/th/book.json", 1, 10], ["src/messages/en/book.json", 1, 10], ["scripts/visual-trips.mts", 1, 85],
+  [MOD + "booking-screens.ts", 18, 110], [MOD + "booking-view-core.ts", 0, 34], [CMP + "BookingDrawer.tsx", 3, 24], [CMP + "BookingsScreen.tsx", 0, 14], [CMP + "BookingParts.tsx", 2, 16],
+  [CMP + "BookingDialogs.tsx", 0, 30], [CMP + "DepartureCancel.tsx", 1, 1], ["src/lib/platform/trips-book-core.ts", 0, 20], ["src/lib/platform/trips-book.ts", 2, 16], ["src/components/book/BookReservation.tsx", 6, 42],
+  ["src/messages/th/trips.json", 6, 106], ["src/messages/en/trips.json", 6, 106], ["src/messages/th/book.json", 2, 10], ["src/messages/en/book.json", 2, 10], ["scripts/visual-trips.mts", 1, 85],
+  ["src/app/book/[shop]/my/[token]/page.tsx", 2, 8], // ORACLE รอบ 2 · มติ K1 (งบใหม่ + หน้า my/[token] จาก K4)
 ];
 /** ไฟล์ของผู้เขียนข้อสอบ/ผู้คุม (ไม่นับเป็นการแตะของ builder) */
 const ORACLE_FILES = ["scripts/qc-trips-w1.4b2.mts"];
@@ -176,7 +177,6 @@ const TRIPS_KEYS: [string, string, string][] = [
   [P_ + "err.AGENCY_NOT_ENABLED", "การจองผ่านเอเจนซี่รับเงินทางนี้ไม่ได้", "Agency bookings can't be paid this way"],
   [P_ + "err.CURRENCY_NOT_THB", "รับเงินทางนี้ได้เฉพาะการจองสกุลบาท", "Only bookings in Thai baht can be paid this way"],
   [P_ + "err.NOT_LATE_PAYMENT_CASE", "การจองนี้ไม่ได้หมดเวลาระหว่างรอโอน — รับเงินทางนี้ไม่ได้", "This booking didn't expire while waiting for a transfer — it can't be paid this way"],
-  [P_ + "err.BOOKER_PURGED", "ข้อมูลผู้จองถูกลบแล้ว — รับเงินที่โอนหลังหมดเวลาในระบบไม่ได้ ถ้าได้รับเงิน ให้คืนลูกค้านอกระบบ", "The booker's details were deleted — a transfer after expiry can't be recorded here. If money arrived, return it outside the system"],
   [P_ + "err.STATE_CONFLICT", "การจองนี้เพิ่งถูกเปลี่ยน (อาจมีคนบันทึกเงินไปแล้ว) — ข้อมูลในลิ้นชักโหลดใหม่แล้ว ตรวจก่อนทำต่อ", "This booking was just changed (someone may have recorded money already) — the drawer has reloaded; check before going on"],
   [P_ + "err.IDEMPOTENCY_CONFLICT", "กล่องนี้ส่งรายการไปแล้วด้วยข้อมูลอื่น — ปิดกล่องแล้วตรวจในลิ้นชักก่อน (อาจบันทึกไปแล้ว)", "This box already sent a record with different details — close it and check the drawer first (it may already be recorded)"],
   [P_ + "err.REFERENCE_ALREADY_USED", "เลขอ้างอิงนี้ถูกบันทึกในร้านแล้ว — ตรวจว่าเป็นเงินก้อนเดียวกันหรือไม่", "This reference is already recorded in the shop — check whether it's the same transfer"],
@@ -202,7 +202,6 @@ const TRIPS_KEYS: [string, string, string][] = [
   ["bookings.reason.REFERENCE_ALREADY_USED", "เลขอ้างอิงนี้ถูกบันทึกในร้านแล้ว (รวมเงินที่รับหลังหมดเวลา) — ตรวจว่าเป็นเงินก้อนเดียวกันหรือไม่", "This reference is already recorded in the shop (including money received after expiry) — check whether it's the same transfer"],
   ["bookings.reason.SLIP_ALREADY_USED", "สลิปนี้ถูกบันทึกในร้านแล้ว", "This slip is already recorded in the shop"],
   ["bookings.cash.lateTitle", "รับเงินที่โอนหลังหมดเวลา (ตรวจกับรายการธนาคาร)", "Transfers received after expiry (check against the bank statement)"],
-  ["bookings.cash.lateLine", "{time} · {code} · {tender}", "{time} · {code} · {tender}"],
   ["bookings.cash.lateMeta", "อ้างอิง {ref} · บันทึกโดย {name} · {result}", "Ref {ref} · recorded by {name} · {result}"],
   ["bookings.cash.lateRevived", "ยืนยันการจองเดิม", "Original booking confirmed"],
   ["bookings.cash.lateRefund", "เปิดคำขอคืน ({reason})", "Refund request opened ({reason})"],
@@ -226,7 +225,7 @@ const ERR_TABLE: [string, string | null, string, "L" | "R" | "T"][] = [
   ["FORBIDDEN", null, P_ + "err.FORBIDDEN", "L"], ["NOT_FOUND", null, P_ + "err.NOT_FOUND", "L"], ["VALIDATION", null, P_ + "err.VALIDATION", "R"],
   ["VALIDATION", "TENDER_NOT_ALLOWED", P_ + "err.TENDER_NOT_ALLOWED", "R"], ["FORBIDDEN", "AGENCY_NOT_ENABLED", P_ + "err.AGENCY_NOT_ENABLED", "L"],
   ["CURRENCY_NOT_ALLOWED", "CURRENCY_NOT_THB", P_ + "err.CURRENCY_NOT_THB", "L"], ["STATE_CONFLICT", "NOT_EXPIRED", P_ + "notYet", "T"],
-  ["VALIDATION", "NOT_LATE_PAYMENT_CASE", P_ + "err.NOT_LATE_PAYMENT_CASE", "L"], ["STATE_CONFLICT", "BOOKER_PURGED", P_ + "err.BOOKER_PURGED", "L"],
+  ["VALIDATION", "NOT_LATE_PAYMENT_CASE", P_ + "err.NOT_LATE_PAYMENT_CASE", "L"], ["STATE_CONFLICT", "BOOKER_PURGED", P_ + "purged", "L"] /* ORACLE รอบ 2: ใบเขียน err.BOOKER_PURGED "= bookings.late.purged" ⇒ คีย์เดียวกัน */,
   ["STATE_CONFLICT", null, P_ + "err.STATE_CONFLICT", "L"], ["IDEMPOTENCY_CONFLICT", null, P_ + "err.IDEMPOTENCY_CONFLICT", "L"],
   ["IDEMPOTENCY_CONFLICT", "REFERENCE_ALREADY_USED", P_ + "err.REFERENCE_ALREADY_USED", "R"], ["IDEMPOTENCY_CONFLICT", "SLIP_ALREADY_USED", P_ + "err.SLIP_ALREADY_USED", "R"],
   ["STATE_CONFLICT", "SLIP_NOT_APPROVED", P_ + "err.SLIP_NOT_APPROVED", "R"], ["VALIDATION", "SLIP_MISMATCH", P_ + "err.SLIP_MISMATCH", "R"],
@@ -421,7 +420,7 @@ try {
     unitSet(u, "trips.tax.vatRegistered", VATREG), unitSet(u, "trips.pay.depositPct", 30), unitSet(u, "trips.pay.depositBase", "TRIP_ONLY"), unitSet(u, "trips.pay.balanceDueDaysBefore", 20),
     unitSet(u, "trips.pay.overdueAction", "AUTO_RELEASE"), unitSet(u, "trips.pay.overdueGraceHours", grace), unitSet(u, "trips.sell.holdMinutes", 15),
     unitSet(u, "trips.cancel.autoApproveUpTo", 100_000_000), unitSet(u, "trips.cancel.shopCancelRefund", { EXTERNAL: 50, MIN_NOT_MET: 100, SHOP_FAULT: 100 }), unitSet(u, "trips.public.bookingEnabled", true),
-    ...(contact ? [unitSet(u, "trips.public.shopContact", { phone: SHOP_PHONE, address: "452 ถนนทดสอบ ภูเก็ต" })] : []), // ไม่มี LINE (คำต้องห้ามของข้อความ · ข้อสอบตรวจก้อนลูกค้าด้วย)
+    ...(contact ? [unitSet(u, "trips.public.shopContact", { phone: SHOP_PHONE, line: null, address: "452 ถนนทดสอบ ภูเก็ต" })] : []), // ไม่มี LINE (คำต้องห้ามของข้อความ · ข้อสอบตรวจก้อนลูกค้าด้วย)
   ];
   const USE_PERMS = (): Rec => asRec((LEVELS.mod?.permissionsForLevel as AnyFn | undefined)?.("trips", "USE", {})) ?? {};
   const VIEW_PERMS = (): Rec => asRec((LEVELS.mod?.permissionsForLevel as AnyFn | undefined)?.("trips", "VIEW", {})) ?? {};
@@ -514,6 +513,8 @@ try {
         const r = await call("cancelDeparture", tc("oa"), { unitId: uA, departureId: DEP.d_D_DC, reason: "ทดสอบรอบปิด" }, { now: addMs(TL, -HOUR) });
         if (r.ok !== true) await pool.query(`UPDATE "TripDeparture" SET status = 'CANCELLED' WHERE id = $1`, [DEP.d_D_DC]);
       });
+      // ORACLE รอบ 2: ตัวกวาดไม่คืนโค้ด — consumer trips.booking.expired จริง (onTripBookingExpired) คืน redemption เป็น RELEASED ก่อน (แบบ qc-trips-w1.4b PR-1) แล้วจึงปิดกฎ
+      for (const k of ["D_PU", "PU2"]) await tryFx(k, async () => { const c = await call("onTripBookingExpired", { tenantId: tA, unitId: uA, bookingId: BK[k]?.id }); ok(c.ok === true && num(asRec(c.value)?.released ?? c.released) >= 1, `consumer ${k}: ${fmt(c)}`); });
       await tryFx("D_PU", () => pool.query(`UPDATE "TripPriceRule" SET active = false WHERE id = $1`, [promoRule]));
       await tryFx("PNR", async () => {
         await insertRow("TripMoneyEvent", { id: rid("tme"), tenantId: tA, unitId: uA, bookingId: BK.PNR?.id, kind: "RECEIVED", amountSatang: DEP1, vatSatang: 13_738, passThroughSatang: 0, dueId: null, tender: "TRANSFER", postingStatus: "UNPOSTED", postingAttempts: 0, idempotencyKey: `rcv:qcrow:${hex(8)}:1`, createdAt: TL, updatedAt: TL });
@@ -672,25 +673,6 @@ try {
     const bck = PUBI.mod?.bookClientKey; ok(typeof bck === "function", `ไม่มี bookClientKey (${PUBI.err.slice(0, 60)})`); const ck = String((bck as AnyFn)(nextIp()));
     return callF(BSI.mod?.openBookReservation, "openBookReservation", { shop: SHOP_A, token: b.token, lang, acceptLanguage: lang, clientKey: ck }, { now: addMs(RNOW, -30 * MIN) });
   };
-  /** ตัวแปลงข้อความผิดพลาดของกล่อง (สัญญาที่ข้อสอบตรึง: useLateFailText() ⇒ fn · หรือ lateFailText(out) / lateFailText(t, out)) — เรียกในคอมโพเนนต์ทดสอบ */
-  const lateFailTexts = (outs: Rec[], locale: "th" | "en"): string[] => {
-    const m = LPD.mod; ok(m, `ยังไม่มี LatePaymentDialog.tsx (${LPD.err.slice(0, 80)})`);
-    const hook = m?.useLateFailText, plain = m?.lateFailText;
-    ok(typeof hook === "function" || typeof plain === "function", "LatePaymentDialog.tsx ไม่ส่งออก useLateFailText / lateFailText (ดูคำถาม Q-O3)");
-    const SEP = "␞";
-    const Probe = () => {
-      const t = (RX?.intl.useTranslations as AnyFn)("trips") as AnyFn;
-      const f = typeof hook === "function" ? (hook as AnyFn)() as AnyFn : null;
-      const one = (o: Rec): string => {
-        if (f) return String(f(o));
-        const p = plain as AnyFn;
-        if (p.length >= 2) { try { const s = p(t, o); if (typeof s === "string") return s; } catch { /* ลองลำดับอื่น */ } return String(p(o, t)); }
-        return String(p(o));
-      };
-      return (RX?.react.createElement as AnyFn)("p", { "data-testid": "qc-probe" }, outs.map(one).join(SEP));
-    };
-    return unent(render(Probe, {}, locale)).split(SEP).map((s) => s.trim());
-  };
   const bkFailText = (out: Rec, locale: "th" | "en"): string => {
     const hook = PARTS.mod?.useBkFailText; ok(typeof hook === "function", "ไม่มี useBkFailText");
     const Probe = () => (RX?.react.createElement as AnyFn)("p", { "data-testid": "qc-probe" }, String(((hook as AnyFn)() as AnyFn)(out)));
@@ -733,7 +715,7 @@ try {
   });
   await st("PC-5", "[page] เครื่องเรนเดอร์หน้า (ตัวควบคุม): หน้าการจองของร้าน (เจ้าของ) มี trips-bk · หน้าลูกค้าของ E0 (หมดเวลา ไม่มีเงิน) มี book-res-expired + book-res-expired-money + ตารางคืนเงิน book-cancel-until (ตัวควบคุมของ CU-1)", async () => {
     ok(has(await bookingsPage("oa", {}), "trips-bk"), "หน้าร้านไม่มี trips-bk");
-    const h = await resHtml(B("E0")); for (const id of ["book-res-expired", "book-res-expired-money", "book-cancel-until"]) ok(has(h, id), `E0 ไม่มี ${id}`);
+    const h = await resHtml(B("E0")); for (const id of ["book-res-expired", "book-res-expired-money", "book-cancel", "book-cancel-until"]) ok(has(h, id), `E0 ไม่มี ${id}`);
   });
   groupLine("PC");
 
@@ -780,7 +762,8 @@ try {
     for (const f of changedVsBase()) if (/^\s*["']use server["']/m.test(read(f))) bad.push(`${f} มี "use server"`);
     const dlg = stripComments(read(F_DIALOG)); if (!dlg) bad.push("ยังไม่มี LatePaymentDialog.tsx"); else if (!/acceptLatePaymentAction/.test(dlg) || !/late-payment-actions/.test(dlg)) bad.push("กล่องไม่เรียก acceptLatePaymentAction");
     const add = addedLines(CMP + "DepartureCancel.tsx"), del = removedLines(CMP + "DepartureCancel.tsx");
-    if (!(add.length === 1 && del.length === 1 && /^export function RefundForm\(/.test(add[0] ?? "") && add[0] === `export ${del[0]}`)) bad.push(`DepartureCancel ต่าง ${fmt([del, add]).slice(0, 160)}`);
+    const noFence = (l: string) => l.replace(/\s*\/\/ TRIPS W1\.4b2[^\n]*$/, ""); // ORACLE รอบ 2: ยอมรั้วท้ายบรรทัด "// TRIPS W1.4b2 ◂"
+    if (!(add.length === 1 && del.length === 1 && /^export function RefundForm\(/.test(add[0] ?? "") && noFence(add[0] ?? "") === `export ${del[0]}`)) bad.push(`DepartureCancel ต่าง ${fmt([del, add]).slice(0, 160)}`);
     const box = stripComments(read(F_BOX)); if (!box) bad.push("ยังไม่มี LateMoneyBox.tsx");
     else { if (!/RefundForm/.test(box)) bad.push("กล่องลิ้นชักไม่ใช้ RefundForm"); if (!/decideTripRefundAction/.test(box) || !/executeTripRefundAction/.test(box)) bad.push("กล่องลิ้นชักไม่ใช้ decide/executeTripRefundAction"); if (/["']REJECT["']/.test(box)) bad.push("มีปุ่มปฏิเสธ"); }
     ok(bad.length === 0, bad.join(" · "));
@@ -909,13 +892,15 @@ try {
     eq((asRec((await detail("oa", B("RQQ"), NV)).lateMoney) ?? {}).replacedApproved ?? null, null, "RQQ");
     const d = asRec((await detail("oa", B("RD"), NV)).lateMoney) ?? {}; eq([d.replacedApproved ?? null, asRec(d.request)?.status, d.heldSatang, d.refundedSatang], [null, "DONE", 0, DEP1], "RD");
   });
-  await st("VM-10", "[vm] R3-7: PU2 (โค้ดส่วนลดปิดหลังหมดเวลา) ⇒ lateMoney.request.reason PROMO_UNAVAILABLE · D_PU ก่อนรับ ⇒ late.predicted REFUND PROMO_UNAVAILABLE · เหตุนอก LATE_REASONS (แถวตรงบนสำเนาคำขอของ PNR) ⇒ request.reason null · PNR (มีเงิน ไม่มีคำขอ) ⇒ lateMoney.request null held 210,000", async () => {
+  await st("VM-10", "[vm] R3-7: PU2 (โค้ดส่วนลดปิดหลังหมดเวลา) ⇒ lateMoney.request.reason PROMO_UNAVAILABLE · D_PU ก่อนรับ ⇒ late.predicted REFUND PROMO_UNAVAILABLE · เหตุนอก LATE_REASONS (แถวตรงบนคำขอของ PU2 · คืนใน finally) ⇒ request.reason null · PNR (มีเงิน ไม่มีคำขอ) ⇒ lateMoney.request null held 210,000", async () => {
     eq(asRec(asRec((await detail("oa", B("PU2"), NV)).lateMoney)?.request)?.reason, "PROMO_UNAVAILABLE", "PU2");
     eq(asRec(asRec((await detail("oa", B("D_PU"), NV)).late)?.predicted), { outcome: "REFUND", reason: "PROMO_UNAVAILABLE" }, "D_PU");
     const p = B("PNR"); const lm0 = asRec((await detail("oa", p, NV)).lateMoney) ?? {}; eq([lm0.request ?? null, lm0.heldSatang], [null, DEP1], "PNR");
-    const src = await curLate(B("RQ").id); const id = rid("rq");
-    await insertRow("TripRefundRequest", { ...(src ?? {}), id, bookingId: p.id, idempotencyKey: `qc:${hex(8)}`, requestHash: `qc${hex(16)}`, computed: JSON.stringify({ ...(asRec(src?.computed) ?? {}), late: { reason: "WHATEVER" } }), deductions: JSON.stringify(src?.deductions ?? []), createdAt: NV, updatedAt: NV });
-    try { eq(asRec(asRec((await detail("oa", p, addMs(NV, MIN))).lateMoney)?.request)?.reason ?? "∅", null, "เหตุนอกชุด"); } finally { await pool.query(`DELETE FROM "TripRefundRequest" WHERE id = $1`, [id]); }
+    // ORACLE รอบ 2: แถวตรงบนคำขอจริงของ PU2 (เดิมแทรกสำเนาคำขอให้ PNR — listTripRefunds ไม่คืนสำเนา) · คืน computed เดิมใน finally
+    const cur = await curLate(B("PU2").id); ok(cur, "PU2 ไม่มีคำขอ"); const c0 = JSON.stringify(cur?.computed ?? {});
+    await pool.query(`UPDATE "TripRefundRequest" SET computed = jsonb_set(computed, '{late,reason}', '"WHATEVER"'::jsonb) WHERE id = $1`, [cur?.id]);
+    try { const r = asRec(asRec((await detail("oa", B("PU2"), NV)).lateMoney)?.request); ok(r, "PU2 ไม่มี request หลังแก้แถว"); eq(r?.reason, null, "เหตุนอกชุด"); }
+    finally { await pool.query(`UPDATE "TripRefundRequest" SET computed = $2::jsonb WHERE id = $1`, [cur?.id, c0]); }
   });
   await st("VM-11", "[vm] รายการอายุ (§3.3): dep=late:refund ⇒ แถว = การจองของหน่วยที่มีคำขอ LATE สถานะ QUOTED/APPROVED/EXECUTING/FAILED (คิดจากฐาน) · เรียง min(createdAt ของคำขอเปิดป้าย LATE) แล้ว code · ไม่มี cX (DEPARTURE_CANCEL) · ไม่มี RD (DONE) · chips.late = จำนวนนั้น (ไม่ขึ้นกับตัวกรองอื่น: when=today เท่ากัน) · query.dep คง \"late:refund\" · dep=late:foo ⇒ INVALID_INPUT · ล้างหน้าต่างวัน: ณ RNOW + 90 วัน RQ ยังอยู่ (ตัวควบคุม: when=upcoming ไม่มี RQ)", async () => {
     needFix(); const LD = "late:refund";
@@ -1029,7 +1014,7 @@ try {
     const k1 = dialogFields((await dialogAt("use", B("RV"), new Date())).html).idempotencyKey, k2 = dialogFields((await dialogAt("use", B("RV"), new Date())).html).idempotencyKey;
     ok(k1 && k2 && k1 !== k2, `กุญแจสองการเรนเดอร์ ${k1} ${k2}`); ok(ref, "AV ไม่มีเลขอ้างอิง");
   });
-  await st("AC-3", "[action] ช่องบังคับ/พี่น้อง บน SIB2 (มีการจองใหม่ของผู้จองเดิม): ไม่มีเลขอ้างอิง ⇒ VALIDATION (fields มี reference) · เลขอ้างอิงช่องว่างล้วน ⇒ VALIDATION · ไม่มียอด ⇒ VALIDATION · CASH ⇒ VALIDATION TENDER_NOT_ALLOWED · ไม่ติ๊กยืนยันพี่น้อง ⇒ STATE_CONFLICT SIBLING_BOOKING (details.siblingCode = รหัสการจองใหม่) — ไม่มีการเขียนทุกกรณี · ติ๊ก (confirmSibling=on) ⇒ สำเร็จ", async () => {
+  await st("AC-3", "[action] ช่องบังคับ/พี่น้อง บน SIB2 (มีการจองใหม่ของผู้จองเดิม): ไม่มีเลขอ้างอิง ⇒ VALIDATION (fields มี reference) · เลขอ้างอิงช่องว่างล้วน ⇒ VALIDATION · ไม่มียอด ⇒ VALIDATION · CASH ⇒ VALIDATION TENDER_NOT_ALLOWED · ไม่ติ๊กยืนยันพี่น้อง ⇒ STATE_CONFLICT SIBLING_BOOKING (details.siblingCode = รหัสการจองใหม่) — ไม่มีการเขียนทุกกรณี · ติ๊ก (confirmSibling=true) ⇒ สำเร็จ", async () => {
     const b = B("SIB2"); const { html } = await dialogAt("use", b, new Date()); const f = dialogFields(html); const w0 = await writeCount(b); const ref = `AC3 ${hex(3)}`;
     const full = { ...f, amountSatang: String(DEP1), tender: "TRANSFER", reference: ref };
     const r1 = await lateAction("use", b, { ...full, reference: "" }); codeR(r1, "VALIDATION", "ไม่มีเลขอ้างอิง"); ok(JSON.stringify(asRec(r1.details)?.fields ?? []).includes("reference"), `fields ${fmt(r1.details)}`); REAL_OUT.VALIDATION = r1;
@@ -1038,7 +1023,7 @@ try {
     const r4 = await lateAction("use", b, { ...full, tender: "CASH" }); codeR(r4, "VALIDATION", "CASH", "TENDER_NOT_ALLOWED"); REAL_OUT.TENDER_NOT_ALLOWED = r4;
     const r5 = await lateAction("use", b, full); codeR(r5, "STATE_CONFLICT", "พี่น้อง", "SIBLING_BOOKING"); eq(asRec(r5.details)?.siblingCode, B("sib_SIB2").code, "siblingCode"); REAL_OUT.SIBLING_BOOKING = r5;
     eq(await writeCount(b), w0, "ไม่มีการเขียน");
-    V(await lateAction("use", b, { ...full, confirmSibling: "on" }), "ติ๊กแล้ว");
+    V(await lateAction("use", b, { ...full, confirmSibling: "true" }), "ติ๊กแล้ว");
   });
   await st("AC-4", "[render+action] รอบเต็ม AF: เลขอ้างอิงที่ RQ ใช้แล้ว ⇒ IDEMPOTENCY_CONFLICT REFERENCE_ALREADY_USED ไม่มีการเขียน · สองแท็บ (สองการเรนเดอร์ expectedVersion เดียวกัน): แท็บ A ⇒ REFUND SOLD_OUT refundSatang 210,000 คำขอ QUOTED · แท็บ B (เลขใหม่) ⇒ STATE_CONFLICT (ไม่มีเหตุ) ไม่มีการเขียนเพิ่ม", async () => {
     const b = B("AF"); ok(REF.RQ, "ไม่มีเลขอ้างอิงของ RQ"); const tA1 = dialogFields((await dialogAt("use", b, new Date())).html), tB1 = dialogFields((await dialogAt("use", b, new Date())).html);
@@ -1090,11 +1075,13 @@ try {
     const enB = unent(byTestid((await drawerAt("oa", B("RV"), NV, "en")).html, "trips-bk-late")); ok(enB.includes(tpl("en", P_ + "open")) && !THAI.test(enB), `en "${enB}"`);
     ok(!has(html, "trips-bk-late-money") && !has(html, "trips-bk-late-blocked"), "มีกล่องเงิน/บรรทัดบล็อก"); ok(!has((await drawerAt("oa", B("NORM2"), NV)).html, "trips-bk-late"), "NORM2 มีปุ่ม");
   });
-  await st("UI-2", "[render] ลิ้นชัก RQ (QUOTED · เจ้าของ): trips-bk-status data-shape=alert ข้อความ \"หมดเวลา · มีเงินรอคืน\" · trips-bk-late-money: รับหลังหมดเวลา ฿2,100.00 · รอคืน · trips-bk-late-request[data-status=QUOTED] มียอด + ข้อความยื่น (วันนี้/วัน) + \"เหตุ: โอนหลังหมดเวลา — เต็ม\" · ฟอร์มอนุมัติ (ปุ่ม \"อนุมัติคืนเงินเต็ม ฿2,100.00\") · ไม่มีฟอร์มโอนคืน · trips-bk-refund-open ต่อท้าย \"โอนหลังหมดเวลา\" · trips-bk-payments ใบรับต่อท้าย \"รับหลังหมดเวลา\" · มติรอบ 1: ก้อน trips-bk-money ไม่มี \"จ่ายแล้ว\"/\"ค้างจ่าย\" แต่มี \"รอคืน\"", async () => {
+  await st("UI-2", "[render] ลิ้นชัก RQ (QUOTED · เจ้าของ): trips-bk-status data-shape=alert ข้อความ \"หมดเวลา · มีเงินรอคืน\" · ก้อน trips-bk-money มี รับหลังหมดเวลา ฿2,100.00 · รอคืน และกล่อง trips-bk-late-money ไม่ซ้ำสองบรรทัดนั้น (K3) · trips-bk-late-request[data-status=QUOTED] มียอด + ข้อความยื่น (วันนี้/วัน) + \"เหตุ: โอนหลังหมดเวลา — เต็ม\" · ฟอร์มอนุมัติ (ปุ่ม \"อนุมัติคืนเงินเต็ม ฿2,100.00\") · ไม่มีฟอร์มโอนคืน · trips-bk-refund-open ต่อท้าย \"โอนหลังหมดเวลา\" · trips-bk-payments ใบรับต่อท้าย \"รับหลังหมดเวลา\" · มติรอบ 1: ก้อน trips-bk-money ไม่มี \"จ่ายแล้ว\"/\"ค้างจ่าย\" แต่มี \"รอคืน\"", async () => {
     const { html } = await drawerAt("oa", B("RQ"), NV); const bad: string[] = [];
     const stt = byTestid(html, "trips-bk-status"); if (attrOf(stt, "data-shape") !== "alert" || !unent(stt).includes(tpl("th", "bookings.attention.LATE_REFUND"))) bad.push(`ป้าย ${fmt([attrOf(stt, "data-shape"), unent(stt)])}`);
-    const box = byTestid(html, "trips-bk-late-money"); const bt = unent(box);
-    if (!bt.includes(tpl("th", P_ + "received")) || !bt.includes(baht(DEP1)) || !bt.includes(tpl("th", P_ + "held"))) bad.push(`กล่องเงิน "${bt.slice(0, 160)}"`);
+    const box = byTestid(html, "trips-bk-late-money"); const bt = unent(box); if (!box) bad.push("ไม่มี trips-bk-late-money");
+    // มติ K3: ยอด (รับหลังหมดเวลา · รอคืน) อยู่ในก้อน "เงิน" ครั้งเดียว — กล่อง trips-bk-late-money ไม่ซ้ำสองบรรทัดนั้น
+    const boxLeaf = [...box.matchAll(/<(\w+)\b[^>]*>([^<]*)<\/\1>/g)].map((m) => norm(decode(m[2] ?? ""))); // ORACLE รอบ 2: เทียบป้ายเป็นองค์ประกอบ (หัว "เงินที่รับหลังหมดเวลา" มีคำว่า "รับหลังหมดเวลา" อยู่ในตัว)
+    if (boxLeaf.includes(tpl("th", P_ + "received")) || boxLeaf.includes(tpl("th", P_ + "held"))) bad.push(`กล่องเงินซ้ำยอด (K3) "${bt.slice(0, 160)}"`);
     const rqf = byTestid(box, "trips-bk-late-request"); const rt = unent(rqf);
     if (attrOf(rqf, "data-status") !== "QUOTED" || !rt.includes(baht(DEP1)) || !(rt.includes(head(tpl("th", P_ + "requestToday"))) || rt.includes(head(tpl("th", P_ + "request"))))) bad.push(`คำขอ "${rt}"`);
     if (!rt.includes(tpl("th", P_ + "requestReason", { reason: tpl("th", P_ + "reason.SOLD_OUT") })) && !bt.includes(tpl("th", P_ + "requestReason", { reason: tpl("th", P_ + "reason.SOLD_OUT") }))) bad.push("ไม่มีบรรทัดเหตุ");
@@ -1103,7 +1090,7 @@ try {
     if (!unent(byTestid(html, "trips-bk-refund-open")).includes(tpl("th", "bookings.refunds.reason.LATE_PAYMENT"))) bad.push("trips-bk-refund-open ไม่มีป้าย P9");
     if (!unent(byTestid(html, "trips-bk-payments")).includes(tpl("th", "bookings.detail.lateReceipt"))) bad.push("trips-bk-payments ไม่มีป้ายใบรับ");
     const mt = unent(byTestid(html, "trips-bk-money")); if (mt.includes(tpl("th", "bookings.detail.paid")) || mt.includes(tpl("th", "bookings.detail.outstanding"))) bad.push(`ก้อนเงินยังมี จ่ายแล้ว/ค้างจ่าย: "${mt.slice(0, 160)}"`);
-    if (!mt.includes("รอคืน")) bad.push(`ก้อนเงินไม่มี "รอคืน": "${mt.slice(0, 120)}"`);
+    if (!mt.includes(tpl("th", P_ + "held")) || !mt.includes(tpl("th", P_ + "received")) || !mt.includes(baht(DEP1))) bad.push(`ก้อนเงินไม่มี "รับหลังหมดเวลา ฿2,100.00 / รอคืน" (K3): "${mt.slice(0, 160)}"`);
     ok(bad.length === 0, bad.join(" · "));
   });
   await st("UI-3", "[render] สิทธิ์ 4 ระดับ + ผู้อนุมัติบนลิ้นชัก RQ/RA (ค่าคาดจาก rbac จริง): ปุ่ม trips-bk-late ⇔ view ∧ payment.record ∧ booking.create · trips-bk-late-money เห็นทุกระดับ · ฟอร์มอนุมัติ (RQ) ⇔ refund.approve · ฟอร์มโอน (RA) ⇔ refund.execute · ไม่มีสิทธิ์ ⇒ บรรทัด needApprover · ตัวควบคุม: เจ้าของเห็นปุ่ม lvl ไม่เห็น", async () => {
@@ -1139,13 +1126,17 @@ try {
   await st("UI-6", "[render] ผู้จองถูกลบ (PG1) ⇒ trips-bk-late-blocked ข้อความ bookings.late.purged · ไม่มีปุ่ม trips-bk-late", async () => {
     const h = (await drawerAt("oa", B("PG1"), NV)).html; ok(unent(byTestid(h, "trips-bk-late-blocked")).includes(tpl("th", P_ + "purged")) && !has(h, "trips-bk-late"), `"${unent(byTestid(h, "trips-bk-late-blocked"))}"`);
   });
-  await st("UI-7", "[render] กล่องรับเงิน RV (READY · ภาพ 21ก ก่อนพิมพ์): trips-late-dialog · summary มี \"2 ที่\" + ฿8,200.00 + บรรทัด dueNowNoGrace (X11 0) ฿2,100.00 · ยอดว่าง (Q-B3) · ปุ่มวิธีรับ TRANSFER/PROMPTPAY เท่านั้น (ไม่มี CASH/CARD) · เลขอ้างอิงว่าง · ผลคาดสีเทา predictWait (฿2,100.00 · ฿8,200.00) · predictNote · ปุ่มยืนยัน \"บันทึกเงิน\" disabled · ไม่มีพี่น้อง/คำขอเดิม/ผล/ข้อผิดพลาด/notyet · GR (X11 24) ⇒ บรรทัด dueNow มี 24", async () => {
+  await st("UI-7", "[render] กล่องรับเงิน RV (READY · ภาพ 21ก ก่อนพิมพ์): trips-late-dialog · summary มี \"2 ที่\" + ฿8,200.00 + บรรทัด dueNowNoGrace (X11 0) ฿2,100.00 · ยอดว่าง (Q-B3) · ปุ่มวิธีรับ TRANSFER/PROMPTPAY เท่านั้น (ไม่มี CASH/CARD) · เลขอ้างอิงว่าง · ผลคาด data-outcome=wait predictWait (฿2,100.00 · ฿8,200.00) · ยอดรวมเป็นองค์ประกอบแยก (K5) · predictNote · ปุ่มยืนยัน \"บันทึกเงิน\" disabled · ไม่มีพี่น้อง/คำขอเดิม/ผล/ข้อผิดพลาด/notyet · GR (X11 24) ⇒ บรรทัด dueNow มี 24", async () => {
     const { html } = await dialogAt("oa", B("RV"), NV); const bad: string[] = [];
     for (const id of ["trips-late-dialog", "trips-late-summary", "trips-late-amount", "trips-late-tender-TRANSFER", "trips-late-tender-PROMPTPAY", "trips-late-reference", "trips-late-predict", "trips-late-confirm"]) if (!has(html, id)) bad.push(`ไม่มี ${id}`);
     for (const id of ["trips-late-tender-CASH", "trips-late-tender-CARD", "trips-late-sibling", "trips-late-replaces", "trips-late-result", "trips-late-error", "trips-late-notyet"]) if (has(html, id)) bad.push(`มี ${id}`);
     const sm = unent(byTestid(html, "trips-late-summary")); if (!sm.includes("2 ที่") || !sm.includes(baht(PAYABLE)) || !sm.includes(norm(tpl("th", P_ + "dueNowNoGrace", { amount: baht(DEP1) })))) bad.push(`summary "${sm}"`);
     const amt = byTestid(html, "trips-late-amount"); if ((attrOf(amt, "value") ?? "") !== "") bad.push(`ยอดเริ่ม ${attrOf(amt, "value")}`);
     if ((attrOf(byTestid(html, "trips-late-reference"), "value") ?? "") !== "") bad.push("เลขอ้างอิงไม่ว่าง");
+    if (attrOf(byTestid(html, "trips-late-predict"), "data-outcome") !== "wait") bad.push(`predict data-outcome ${attrOf(byTestid(html, "trips-late-predict"), "data-outcome")} ต้อง wait (K6)`);
+    // มติ K5: ยอดรวมของการจองเป็นองค์ประกอบแยก (ชิดขวา) ไม่ใช่อยู่ในบรรทัดคำอธิบายบรรทัดเดียว
+    const smh = byTestid(html, "trips-late-summary"); const leaf = [...smh.matchAll(/<(\w+)\b[^>]*>([^<]*)<\/\1>/g)].map((m) => norm(decode(m[2] ?? "")));
+    if (!leaf.some((x) => x.includes(baht(PAYABLE)) && x.length <= 24)) bad.push(`ยอดรวมไม่แยกเป็นองค์ประกอบของตัวเอง (K5): ${fmt(leaf)}`);
     const pr = unent(byTestid(html, "trips-late-predict")); if (!pr.includes(head(tpl("th", P_ + "predictWait"))) || !pr.includes(baht(DEP1)) || !pr.includes(baht(PAYABLE))) bad.push(`predict "${pr}"`);
     if (!unent(html).includes(tpl("th", P_ + "predictNote"))) bad.push("ไม่มี predictNote");
     const cf = byTestid(html, "trips-late-confirm"); if (!isDisabled(cf) || !unent(cf).includes(tpl("th", P_ + "confirm"))) bad.push(`ปุ่มยืนยัน "${unent(cf)}" disabled=${isDisabled(cf)}`);
@@ -1205,7 +1196,7 @@ try {
       const r = rows.find((x) => unent(x).includes(String(it.code)) && unent(x).includes(baht(num(it.amountSatang)))); if (!r) { bad.push(`ไม่มีแถว ${String(it.code)}`); continue; }
       const t = unent(r); const res = it.outcome === "REVIVED" ? tpl("th", "bookings.cash.lateRevived") : tpl("th", "bookings.cash.lateRefund", { reason: tpl("th", `${P_}reason.${String(it.reason)}`) });
       if (!t.includes(String(it.reference)) || !t.includes(head(tpl("th", "bookings.cash.lateMeta").split("·")[1] ?? "บันทึกโดย")) || !t.includes(res) || !t.includes(it.actorName ? String(it.actorName) : "—")) bad.push(`แถว ${String(it.code)} "${t.slice(0, 160)}"`);
-      if (!/href="[^"]*[?&]b=/.test(r)) bad.push(`แถว ${String(it.code)} ไม่มีลิงก์ลิ้นชัก`);
+      if (!/href="[^"]*(\?|&amp;|&)b=/.test(r)) bad.push(`แถว ${String(it.code)} ไม่มีลิงก์ลิ้นชัก`);
     }
     const tot = unent(byTestid(sec, "trips-cash-late-total")); if (!tot.includes(norm(tpl("th", "bookings.cash.lateTotal").split("·")[0]?.replace("{n}", String(items.length)) ?? "")) || !tot.includes(baht(num(asRec(vm.late)?.sumSatang)))) bad.push(`รวม "${tot}"`);
     if (has(cashOf(await cashVM("oa", "2020-01-01", NV)), "trips-cash-late")) bad.push("วันว่างมีส่วน");
@@ -1225,10 +1216,17 @@ try {
     for (const rel of ["trips", "book"]) { const bt0 = Object.keys(flat(baseJson(`src/messages/th/${rel}.json`))), be0 = Object.keys(flat(baseJson(`src/messages/en/${rel}.json`))); const nt = Object.keys(rel === "trips" ? fth : bth).filter((k) => !bt0.includes(k)).sort(), ne = Object.keys(rel === "trips" ? fen : ben).filter((k) => !be0.includes(k)).sort(); if (!isDeepStrictEqual(nt, ne)) bad.push(`${rel} คีย์ใหม่ th/en ต่างกัน`); }
     ok(bad.length === 0, bad.slice(0, 8).join(" · "));
   });
-  await st("TX-2", "[code] ข้อความตรงตามตารางของใบ (§9.1 · §9.2 ตรงตัวหลังรวมช่องว่าง) — รายการที่ไม่ตรงพิมพ์ให้ผู้คุมตัดสิน", () => {
+  /** มติ K2: อังกฤษ "฿{x}" ⇒ "THB {x}" · dueNow "ภายใน {hours} ชั่วโมง" ⇒ "ในอีก {hours} ชั่วโมงข้างหน้า" / "within" ⇒ "in the next" */
+  const k2 = (k: string, t: string, e: string): [string, string] => {
+    let tt = t, ee = e.replace(/฿\{/g, "THB {").replace(/฿/g, "THB"); // ORACLE รอบ 2: "(฿)" ในป้ายอังกฤษ ⇒ "(THB)" (เจตนา K2: ฿ อยู่ในช่วงอักษรไทย)
+    if (k === P_ + "dueNow") { tt = tt.replace("ภายใน {hours} ชั่วโมง", "ในอีก {hours} ชั่วโมงข้างหน้า"); ee = ee.replace("due within {", "due in the next {"); }
+    return [tt, ee];
+  };
+  await st("TX-2", "[code] ข้อความตรงตามตารางของใบ (§9.1 · §9.2 ตรงตัวหลังรวมช่องว่าง · แก้สองจุดตามมติ K2: อังกฤษ THB · dueNow \"ในอีก … ข้างหน้า / in the next\") · คีย์ cash.lateLine ไม่มี (K6) — รายการที่ไม่ตรงพิมพ์ให้ผู้คุมตัดสิน", () => {
+    ok(!fth["bookings.cash.lateLine"] && !fen["bookings.cash.lateLine"], "ยังมีคีย์ cash.lateLine (K6)");
     const bad: string[] = [];
     for (const [rows, a, b, w] of [[TRIPS_KEYS, fth, fen, "trips"], [BOOK_KEYS, bth, ben, "book"]] as const) for (const [k, t, e] of rows) {
-      if (norm(a[k] ?? "") !== norm(t)) bad.push(`${w}:${k} th "${a[k] ?? "∅"}"`); if (norm(b[k] ?? "") !== norm(e)) bad.push(`${w}:${k} en "${b[k] ?? "∅"}"`);
+      const [t2, e2] = k2(k, t, e); if (norm(a[k] ?? "") !== norm(t2)) bad.push(`${w}:${k} th "${a[k] ?? "∅"}"`); if (norm(b[k] ?? "") !== norm(e2)) bad.push(`${w}:${k} en "${b[k] ?? "∅"}"`);
     }
     ok(bad.length === 0, `${bad.length} ไม่ตรง: ${bad.slice(0, 6).join(" · ")}`);
   });
@@ -1259,32 +1257,38 @@ try {
     for (const [, , key] of ERR_TABLE) { if (!fth[key] || !fen[key]) bad.push(`${key} ขาด`); else if (key !== P_ + "err.other" && generic.includes(fth[key] as string)) bad.push(`${key} = ข้อความทั่วไป`); }
     ok(bad.length === 0, bad.join(" · "));
   });
-  await st("TX-5", "[render] ตัวแปลงของกล่อง (§4.7) — ทุกแถวของตาราง (ผลจำลองที่ message เป็นไทยของบริการ) + ผลจริงที่เก็บจาก AC (FORBIDDEN · VALIDATION · TENDER_NOT_ALLOWED · NOT_EXPIRED · STATE_CONFLICT สองแท็บ · IDEMPOTENCY_CONFLICT · REFERENCE_ALREADY_USED · SIBLING_BOOKING) ⇒ ข้อความของคีย์ที่คาดตรงตัว (sibling แทน {code} ด้วย siblingCode) ทั้ง th/en · en ไม่มีอักษรไทย · รหัสนอกชุด ⇒ err.other", () => {
-    const outs: Rec[] = []; const keys: [string, Rec][] = [];
-    for (const [code, reason, key] of ERR_TABLE) { const o: Rec = { ok: false, code, message: "ข้อความไทยของบริการ", ...(reason ? { details: { reason, ...(reason === "SIBLING_BOOKING" ? { siblingCode: "TR-QC-0001" } : {}) } } : {}) }; outs.push(o); keys.push([key, reason === "SIBLING_BOOKING" ? { code: "TR-QC-0001" } : {}]); }
+  await st("TX-5", "[pure] ตัวแปลงรหัสผิดพลาด lateFailKeyOf (มติ K6 · booking-view-core) — ทุกแถวของตาราง §4.7 (ผลจำลองที่ message เป็นไทยของบริการ) + ผลจริงที่เก็บจาก AC (FORBIDDEN · VALIDATION · TENDER_NOT_ALLOWED · NOT_EXPIRED · STATE_CONFLICT สองแท็บ · IDEMPOTENCY_CONFLICT · REFERENCE_ALREADY_USED · SIBLING_BOOKING) ⇒ key ตรงคีย์ที่คาด · vars.code = siblingCode (SIBLING) · next ตรงคอลัมน์ทำต่อ L/R/T · ข้อความของคีย์มีทั้ง th/en (en ไม่มีอักษรไทย) · รหัสนอกชุด ⇒ err.other · ไม่ throw", () => {
+    const f = bvc("lateFailKeyOf"); ok(typeof f === "function", "lateFailKeyOf ไม่ใช่ฟังก์ชัน");
+    const rows: [Rec, string, Rec, string | null][] = [];
+    for (const [code, reason, key, next] of ERR_TABLE) rows.push([{ ok: false, code, message: "ข้อความไทยของบริการ", ...(reason ? { details: { reason, ...(reason === "SIBLING_BOOKING" ? { siblingCode: "TR-QC-0001" } : {}) } } : {}) }, key, reason === "SIBLING_BOOKING" ? { code: "TR-QC-0001" } : {}, next]);
     const realMap: Record<string, string> = { FORBIDDEN: P_ + "err.FORBIDDEN", VALIDATION: P_ + "err.VALIDATION", TENDER_NOT_ALLOWED: P_ + "err.TENDER_NOT_ALLOWED", NOT_EXPIRED: P_ + "notYet", STATE_CONFLICT: P_ + "err.STATE_CONFLICT", IDEMPOTENCY_CONFLICT: P_ + "err.IDEMPOTENCY_CONFLICT", REFERENCE_ALREADY_USED: P_ + "err.REFERENCE_ALREADY_USED", SIBLING_BOOKING: P_ + "sibling" };
     const realMissing = Object.keys(realMap).filter((k) => !REAL_OUT[k]);
-    for (const [k, key] of Object.entries(realMap)) if (REAL_OUT[k]) { outs.push(REAL_OUT[k] as Rec); keys.push([key, k === "SIBLING_BOOKING" ? { code: String(asRec((REAL_OUT[k] as Rec).details)?.siblingCode ?? "") } : {}]); }
+    for (const [k, key] of Object.entries(realMap)) if (REAL_OUT[k]) rows.push([REAL_OUT[k] as Rec, key, k === "SIBLING_BOOKING" ? { code: String(asRec((REAL_OUT[k] as Rec).details)?.siblingCode ?? "") } : {}, null]);
     const bad: string[] = [];
-    for (const lang of ["th", "en"] as const) {
-      const got = lateFailTexts(outs, lang);
-      got.forEach((g, i) => { const [key, vars] = keys[i] ?? ["", {}]; const want = norm(tpl(lang, key, vars)); if (norm(g) !== want) bad.push(`${lang} ${fmt(asRec(outs[i])?.code)}/${fmt(asRec(asRec(outs[i])?.details)?.reason ?? "")}: "${g.slice(0, 60)}" ≠ ${key}`); if (lang === "en" && THAI.test(g)) bad.push(`en ไทย ${key}`); });
+    for (const [out, key, vars, next] of rows) {
+      let r: Rec | null = null; try { r = asRec((f as AnyFn)(out)); } catch (e) { bad.push(`throw ${fmt(out.code)}: ${errMsg(e)}`); continue; }
+      const w = `${String(out.code)}/${String(asRec(out.details)?.reason ?? "")}`;
+      if (r?.key !== key) { bad.push(`${w}: key ${fmt(r?.key)} ≠ ${key}`); continue; }
+      for (const [vk, vv] of Object.entries(vars)) if (String(asRec(r.vars)?.[vk] ?? "") !== String(vv)) bad.push(`${w}: vars.${vk} ${fmt(asRec(r.vars)?.[vk])}`);
+      if (next && r.next !== next) bad.push(`${w}: next ${fmt(r.next)} ≠ ${next}`);
+      const thT = tpl("th", key, asRec(r.vars) ?? {}), enT = tpl("en", key, asRec(r.vars) ?? {});
+      if (thT.startsWith("∅") || enT.startsWith("∅") || THAI.test(enT)) bad.push(`${w}: ข้อความ ${fmt([thT.slice(0, 30), enT.slice(0, 30)])}`);
     }
-    ok(bad.length === 0, bad.slice(0, 5).join(" · ")); ok(realMissing.length === 0, `ผลจริงยังไม่ได้เก็บ (AC ไม่ผ่าน): ${realMissing.join(", ")}`);
+    ok(bad.length === 0, bad.slice(0, 6).join(" · ")); ok(realMissing.length === 0, `ผลจริงยังไม่ได้เก็บ (AC ไม่ผ่าน): ${realMissing.join(", ")}`);
   });
   groupLine("TX");
 
   // ═══════════════ CU หน้าลูกค้า ═══════════════
   console.log("\n── CU: หน้าลูกค้า my/[token] (server component · HTML ฝั่งเซิร์ฟเวอร์ = ใช้ได้เมื่อปิด JS) ──");
   const resLate = async (k: string, lang: "th" | "en" = "th") => { const h = await resHtml(B(k), lang); return { h, blk: byTestid(h, "book-res-late"), exp: byTestid(h, "book-res-expired") }; };
-  await st("CU-1", "[page] RQ (QUOTED · ภาพ 25): book-res-late role=status อยู่ใน book-res-expired แทน book-res-expired-paid · หัว res.lateTitle · received = res.lateRefund (2,100) · status[data-status=QUOTED] = res.lateQuoted · ask = res.lateAsk มีเบอร์ร้าน + รหัสการจอง · ไม่มี book-res-expired-money · ไม่มีลิงก์ถือใหม่ (book-res-rehold) / ก้อนรอบเต็ม (book-full) · ไม่มี book-refund-status (ก้อนจัดการซ้ำ · M12) · ไม่มีตาราง book-cancel-until (Q-B4 · ตัวควบคุม PC-5)", async () => {
+  await st("CU-1", "[page] RQ (QUOTED · ภาพ 25): book-res-late role=status อยู่ใน book-res-expired แทน book-res-expired-paid · หัว res.lateTitle · received = res.lateRefund (2,100) · status[data-status=QUOTED] = res.lateQuoted · ask = res.lateAsk มีเบอร์ร้าน + รหัสการจอง · ไม่มี book-res-expired-money · ไม่มีลิงก์ถือใหม่ (book-res-rehold) / ก้อนรอบเต็ม (book-full) · ไม่มีก้อนจัดการ (book-manage · book-refund-status) และเงื่อนไขการยกเลิกทั้งชุด (book-cancel · book-cancel-until) ตามมติ K4 (ตัวควบคุม PC-5)", async () => {
     const { h, blk, exp: ex } = await resLate("RQ"); const bad: string[] = []; const t = unent(blk);
     if (!blk) bad.push("ไม่มี book-res-late"); if (attrOf(blk, "role") !== "status") bad.push("role ไม่ใช่ status"); if (!ex.includes('data-testid="book-res-late"')) bad.push("ไม่อยู่ใน book-res-expired");
     if (has(h, "book-res-expired-paid")) bad.push("ยังมี book-res-expired-paid");
     if (!t.includes(btpl("th", "res.lateTitle"))) bad.push("หัว"); const rcv = unent(byTestid(blk, "book-res-late-received")); if (!rcv.includes(head(btpl("th", "res.lateRefund"))) || !rcv.includes("2,100")) bad.push(`received "${rcv}"`);
     const s = byTestid(blk, "book-res-late-status"); if (attrOf(s, "data-status") !== "QUOTED" || unent(s) !== norm(btpl("th", "res.lateQuoted"))) bad.push(`status "${unent(s)}"`);
     const ask = unent(byTestid(blk, "book-res-late-ask")); if (!ask.includes(head(btpl("th", "res.lateAsk"))) || !ask.includes(SHOP_PHONE) || !ask.includes(B("RQ").code)) bad.push(`ask "${ask}"`);
-    for (const id of ["book-res-expired-money", "book-res-rehold", "book-full", "book-refund-status", "book-cancel-until"]) if (has(h, id)) bad.push(`มี ${id}`);
+    for (const id of ["book-res-expired-money", "book-res-rehold", "book-full", "book-refund-status", "book-manage", "book-cancel", "book-cancel-until"]) if (has(h, id)) bad.push(`มี ${id}`); // K4: ซ่อนก้อนจัดการทั้งก้อน + เงื่อนไขการยกเลิกทั้งชุด
     ok(bad.length === 0, bad.join(" · "));
   });
   await st("CU-2", "[page] RA (APPROVED) ⇒ status = res.lateApproved · received เดิม (lateRefund) · RD (DONE) ⇒ received = res.lateReceived (2,100) · status[data-status=DONE] = res.lateDone (2,100) · PNR (มีเงิน ไม่มีคำขอ) ⇒ res.lateReceived ไม่มีบรรทัดสถานะ", async () => {
@@ -1298,7 +1302,8 @@ try {
     ok(bad.length === 0, bad.join(" · "));
   });
   await st("CU-3", "[page] ภาษาอังกฤษ (?lang=en · 25 QUOTED อังกฤษ): ก้อน book-res-late ข้อความ en ของ lateTitle/lateQuoted · ไม่มีอักษรไทยในก้อน", async () => {
-    const t = unent((await resLate("RQ", "en")).blk); ok(t.includes(btpl("en", "res.lateTitle")) && t.includes(btpl("en", "res.lateQuoted")) && !THAI.test(t), `en "${t.slice(0, 200)}"`);
+    const t = unent((await resLate("RQ", "en")).blk); const noShop = t.replace(`ทดสอบ W1.4b2 ${STAMP}`, ""); // ORACLE รอบ 2: ชื่อร้าน (ข้อมูลร้าน ไม่ใช่ข้อความระบบ) อยู่ใน {contact}
+    ok(t.includes(btpl("en", "res.lateTitle")) && t.includes(btpl("en", "res.lateQuoted")) && !THAI.test(noShop), `en "${t.slice(0, 400)}"`);
   });
   await st("CU-4", "[page] ข้อมูลภายในไม่รั่ว: HTML ทั้งหน้าของ RQ/PU2 ไม่มีเลขอ้างอิงการโอน · id คำขอ · id ใบรับ · ชื่อพนักงาน (ผู้ทดสอบ …) · รหัสเหตุ (SOLD_OUT/PROMO_UNAVAILABLE) · ข้อความเหตุภายใน (\"โค้ดส่วนลดยืนยันไม่ได้\") · คำว่า LINE ในก้อน", async () => {
     const bad: string[] = [];
@@ -1328,7 +1333,8 @@ try {
     await listVM("oa", { when: "all" }, NV); // อุ่นแคช
     const a = await measure(() => listVM("oa", { when: "all" }, NV)), b = await measure(() => listVM("oa", { dep: "late:refund" }, NV)), c = await measure(() => listVM("oa", { when: "all" }, NV));
     const na = asArr(asRec(a.r)?.rows).length, nb = asArr(asRec(b.r)?.rows).length; ok(na > nb, `แถว when=all ${na} ต้องมากกว่า ${nb}`);
-    const d = await measure(() => detail("oa", B("RQ"), NV)); console.log(`     · SQL รายการ ${a.n} (${na} แถว) · late:refund ${b.n} (${nb} แถว) · ลิ้นชัก RQ ${d.n}`);
+    const d = await measure(() => detail("oa", B("RQ"), NV)); const cd = await measure(() => cashVM("oa", DAY_TL, NV)); // ORACLE รอบ 2: + เงินสดรายวัน (เพิ่มหลังรันรอบ 4 · ยังไม่ได้รัน)
+    console.log(`     · SQL รายการ ${a.n} (${na} แถว) · late:refund ${b.n} (${nb} แถว) · ลิ้นชัก RQ ${d.n} · เงินสดรายวัน ${cd.n} (late ${asArr(asRec(asRec(cd.r)?.late)?.items).length} รายการ)`);
     ok(Math.abs(a.n - b.n) <= 2 && a.n === c.n, `จำนวน SQL ${a.n} / ${b.n} / ${c.n}`);
   });
   groupLine("PF");
