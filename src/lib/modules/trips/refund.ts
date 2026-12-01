@@ -504,7 +504,7 @@ const decideInput = z.strictObject({
   manualReason: tripText(500).optional(),
   approvalId: ID.optional(),
   idempotencyKey: IDEM_KEY,
-  expectedAmountSatang: z.coerce.number().int().min(0).max(INT4).optional(), // TRIPS W1.4b2 L1 ▸ ยอดบนปุ่มที่ผู้อนุมัติเห็น (ทางคืนเต็ม · ไม่ส่ง ⇒ ยอดของคำขอ) ◂
+  expectedAmountSatang: z.preprocess((x) => (x === "" ? undefined : x), z.coerce.number().int().min(0).max(INT4).optional()), // TRIPS W1.4b2 L1 N2 ▸ ยอดบนปุ่มที่ผู้อนุมัติเห็น (ทางคืนเต็ม · ไม่ส่ง/สตริงว่าง ⇒ ยอดของคำขอ) ◂
 });
 export type DecideValue = { requestId: string; status: string; amountSatang: number; manualDeltaSatang: number; warnings: string[]; replayed: boolean };
 const staffOnlyGate = (c: Ctx): Failure | null => (c.actor.kind === "STAFF" ? null : sellFail("FORBIDDEN"));
@@ -620,10 +620,18 @@ export async function decideTripRefund(ctx: unknown, input: unknown): Promise<Se
           WHERE "id" = ${r.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "status" = 'QUOTED' RETURNING "id"`;
         if (rq.length !== 1) throw new BookingAbort("STATE_CONFLICT");
         await emitMoney(tx, g, [refundEvt("trips.refund.requoted", r, fresh.refundSatang, genOf(fresh))]);
-        await auditMoney(tx, audActor(c, g), "trips.refund.requote", { type: "TripRefundRequest", id: r.id }, { status: "QUOTED", bookingId: r.bookingId, amountSatang: fresh.refundSatang, bookingVersion: fresh.bookingVersion, gen: genOf(fresh), changedFacts: "bookingVersion" }, { status: "QUOTED", amountSatang: r.amountSatang, gen: genOf(comp) });
+        const changedFacts = [ // TRIPS W1.4b2 N3 ▸ ช่องที่เปลี่ยนจริง ◂
+          ...(comp.bookingVersion !== fresh.bookingVersion ? ["bookingVersion"] : []),
+          ...(r.amountSatang !== fresh.refundSatang ? ["amount"] : []),
+          ...(comp.paidSatang !== fresh.paidSatang ? ["paid"] : []),
+          ...(JSON.stringify(comp.facts ?? null) !== JSON.stringify(fresh.facts ?? null) ? ["moneyFacts"] : []),
+        ].join(",");
+        await auditMoney(tx, audActor(c, g), "trips.refund.requote", { type: "TripRefundRequest", id: r.id }, { status: "QUOTED", bookingId: r.bookingId, amountSatang: fresh.refundSatang, bookingVersion: fresh.bookingVersion, gen: genOf(fresh), changedFacts }, { status: "QUOTED", amountSatang: r.amountSatang, gen: genOf(comp) });
         return { changed: fresh.refundSatang };
       }
       if (fresh) final = fresh.refundSatang; // ทางคืนเต็มไม่มียอดแก้มือ (ตรวจแล้วด้านบน) ⇒ ยอดอนุมัติ = ใบเสนอใหม่
+      // TRIPS W1.4b2 N1 ▸ ทางคืนเต็ม: ยอดบนปุ่มที่ส่งมาไม่เท่ายอดที่จะอนุมัติ ⇒ QUOTE_CHANGED ไม่เขียนอะไร (ใบเสนอสดก็เช่นกัน · แท็บค้างยอดเก่า) ◂
+      if (fullPathOf(comp) && v.decision === "APPROVE" && v.expectedAmountSatang !== undefined && v.expectedAmountSatang !== final) return { changed: final };
       if (approvalId) await consumeApprovalInTx(tx, c, g, approvalId, r.id);
       const cas = await tx.$queryRaw<{ id: string }[]>`
         UPDATE "TripRefundRequest" SET "status" = ${to}, "amountSatang" = ${final}, "manualDeltaSatang" = ${delta}, "approvalId" = ${approvalId}::text,
@@ -635,7 +643,7 @@ export async function decideTripRefund(ctx: unknown, input: unknown): Promise<Se
         if (a) return { replay: a };
         throw new BookingAbort("STATE_CONFLICT");
       }
-      if (to === "APPROVED") await emitMoney(tx, g, [refundEvt("trips.refund.approved", r, final, genOf(comp))]);
+      if (to === "APPROVED") await emitMoney(tx, g, [refundEvt("trips.refund.approved", r, final, genOf(fresh ?? comp))]); // TRIPS W1.4b2 N3 ▸ gen ใหม่หลังคิดใหม่ ◂
       else await outcomePendingInTx(tx, g, r.id); // TRIPS T1.6a1 ▸ ปฏิเสธคำขอทางนี้ ⇒ แถวผลกลับ PENDING ◂
       await auditMoney(tx, audActor(c, g), to === "APPROVED" ? "trips.refund.approve" : "trips.refund.reject", { type: "TripRefundRequest", id: r.id }, {
         status: to,
@@ -646,6 +654,7 @@ export async function decideTripRefund(ctx: unknown, input: unknown): Promise<Se
         warnings: warnings.join(","),
         idemKeyHash: keyHash,
         bodyHash,
+        ...(fresh ? { requotedFrom: genOf(comp) } : {}), // TRIPS W1.4b2 N3 ◂
       }, { status: "QUOTED", amountSatang: r.amountSatang });
       return { value: { requestId: r.id, status: to, amountSatang: final, manualDeltaSatang: delta, warnings, replayed: false } };
     });

@@ -175,3 +175,11 @@ refund.ts −3/+38 (งบ −6/+40) · booking-screens −19/+110 (K1 −18/+11
 - **ลบ `Object.assign(manage, { refund: null })`** ใน trips-book.ts — ไม่มีผลต่อพฤติกรรมจริง: page.tsx ไม่ส่งก้อนจัดการเมื่อ `vm.expired.late` (K4) และ `selfPanel`/`top` อ่านเฉพาะ `manage.cancel` (การจองหมดเวลา = null) ⇒ `manage.refund` ไม่ถูกแสดงที่ใด
 - งบ: DepartureCancel.tsx จริง −2/+11 (งบ −2/+8 · **เกิน 3**: state + ตัวห่อ run 6 บรรทัด + บรรทัดข้อความ + ช่องซ่อน) · LateMoneyBox 65 · trips-book.ts −2/+4
 - ผลรัน (scratchpad/w1.4b2/r4-*.log): typecheck exit 0 · qc-trips-w1.4b 130/132 (แดง S-1 S-3 = ขอบเขต · **S-4 เขียว**) · qc-trips-t1.6 90/91 (แดง S-3 = ขอบเขต · แตะ refund.ts ตาม L1)
+
+---
+# รอบ 5 (มติผู้คุม รอบ 4 · N1–N3 · refund.ts เท่านั้น)
+- N2: `expectedAmountSatang` ผ่าน `z.preprocess` — สตริงว่าง ⇒ undefined (ไม่แปลงเป็น 0)
+- N1: หลังขั้นคิดใหม่ — ทางคืนเต็ม ∧ APPROVE ∧ ส่งยอดมา ∧ ยอด ≠ ยอดที่จะอนุมัติ (`final`) ⇒ คืน `QUOTE_CHANGED` (ยอดปัจจุบัน) ก่อนการเขียนใด ๆ (ก่อน consumeApproval/CAS) — ใบเสนอสดก็เช่นกัน · ใบเสนอไม่สดและยอดคิดใหม่ต่าง ⇒ เขียน requote แล้วคืน QUOTE_CHANGED (เดิม) · ทางตารางยกเลิกปกติไม่อ่านช่องนี้
+- N3: audit `trips.refund.approve` มี `requotedFrom` (gen เดิม) เมื่ออนุมัติหลังคิดใหม่ · event `trips.refund.approved` ใช้ `genOf(fresh ?? comp)` · audit `trips.refund.requote` `changedFacts` = รายการที่เปลี่ยนจริง (bookingVersion · amount · paid · moneyFacts)
+- งบ refund.ts −4/+48 (งบใหม่ −6/+50)
+- ผลรัน (scratchpad/w1.4b2/r5-*.log): typecheck exit 0 · qc-trips-w1.4b2 75/76 — แดง S-1 เท่านั้น: ข้อสอบยังใช้งบเก่าของ refund.ts (+40/−6) ⇒ ต้องปรับเป็น −6/+50 ตามมติ N (ORACLE-EDIT) · กลุ่ม L1 เขียวทั้งหมด · qc-trips-t1.6 90/91 (S-3 ขอบเขต) · qc-trips-w1.4b 130/132 (S-1 S-3 ขอบเขต · S-4 เขียว)
