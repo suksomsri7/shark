@@ -608,3 +608,11 @@ export type { CancelDepartureValue, CancelFail, ResolveValue } from "./cancel-de
 export { fullRefundQuoteFromReceipts } from "./money-core";
 export type { FullRefundQuote } from "./money-core";
 // ── /T1.6a1 cancel-departure ──
+
+// TRIPS W1.4b ▸ ร้านรับเงินที่ลูกค้าโอนหลังถือที่หมดเวลา (ใบสั่ง ledger/trips-briefs/W1.4b.md · b1 บริการ — จอ = b2) ◂
+export { LATE_OUTCOMES, LATE_REASONS, LATE_PAYMENT_PATH, dueNowOf, lateDecisionOf } from "./late-payment-core";
+export type { LateOutcome, LateReason, LateFacts, LateDecision, LateDue } from "./late-payment-core";
+export { lateSplitOf, remainingReceiptsOf } from "./money-core";
+export type { FullRefundPath, LateSplit } from "./money-core";
+export { acceptLatePayment, quoteLatePayment, lateStateOf } from "./late-payment";
+export type { LatePaymentValue, LateQuoteValue, LateStateValue, LateFail } from "./late-payment";
