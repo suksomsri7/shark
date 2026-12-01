@@ -361,6 +361,11 @@ export function CashDialog({ cash, base, q, onClose }: { cash: CashDayVM; base: 
           <p data-testid="trips-cash-late-total" className="pt-1 text-sm text-[color:var(--color-ink-soft)]">
             {t("bookings.cash.lateTotal", { n: cash.late.count, amount: X.money(cash.late.sumSatang) })}
           </p>
+          {cash.late.truncated ? (
+            <p data-testid="trips-cash-late-truncated" role="status" className="text-sm font-medium text-[color:var(--color-ink)]">
+              {t("bookings.cash.lateShown", { shown: cash.late.items.length, total: cash.late.count })}
+            </p>
+          ) : null}
         </section>
       ) : null}
 

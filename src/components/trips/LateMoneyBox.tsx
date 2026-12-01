@@ -1,6 +1,7 @@
 "use client";
 // TRIPS W1.4b2 ▸ กล่อง "เงินที่รับหลังหมดเวลา" ในลิ้นชักการจอง (ใบสั่ง W1.4b2 §5.2 · ภาพ 22 · K3 ไม่มียอดซ้ำกับก้อน "เงิน"): คำขอคืนเต็มป้าย LATE · คำเตือน R4-7 · อนุมัติ/บันทึกโอนคืน
 //   🔴 แสดงผลเท่านั้น — ตัวเลข/สิทธิ์/ปุ่มมาจาก vm.lateMoney · ปุ่มใช้ RefundForm ของ T1.6 (กุญแจหนึ่งตัวต่อการเรนเดอร์ · กันกดซ้ำด้วย ref · ผิดพลาด ⇒ รีเฟรช) · ไม่มีปุ่มปฏิเสธ (LATE ปฏิเสธไม่ได้)
+import { useState } from "react";
 import type { BookingDetailVM } from "@/lib/modules/trips";
 import { decideTripRefundAction, executeTripRefundAction } from "@/lib/modules/trips/money-actions";
 import { INPUT } from "./ProductsScreenParts";
@@ -14,11 +15,20 @@ const ROW = "flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y
 export function LateMoneyBox({ unitSlug, vm }: { unitSlug: string; vm: BookingDetailVM }) {
   const X = useBkText();
   const { t, D } = X;
+  const [changed, setChanged] = useState<number | null>(null);
   const m = vm.lateMoney;
   if (!m) return null;
   const rq = m.request;
   const amount = rq ? formatBaht(rq.amountSatang) : "";
-  const waiting = rq !== null && ((rq.status === "QUOTED" && !m.canApprove) || (rq.status === "APPROVED" && !m.canExecute));
+  // L5 ▸ ไม่มีปุ่มให้ผู้ใช้นี้: รออนุมัติ ⇒ needApprover · อนุมัติแล้ว ⇒ needExecutor · สถานะอื่นที่ไม่ใช่ DONE ⇒ noAction ◂
+  const idle = !rq || rq.status === "DONE" ? null : rq.status === "QUOTED" ? (m.canApprove ? null : "needApprover") : rq.status === "APPROVED" ? (m.canExecute ? null : "needExecutor") : "noAction";
+  // L1 ▸ ใบเสนอถูกคิดใหม่จากใบรับ (ยอดต่างจากปุ่ม) ⇒ ไม่อนุมัติ · RefundForm รีเฟรชลิ้นชักให้ปุ่มแสดงยอดใหม่ + ข้อความเฉพาะ ◂
+  const approve = async (input: Record<string, string>) => {
+    const r = await decideTripRefundAction(unitSlug, input);
+    const d = !r.ok && "details" in r && typeof r.details === "object" && r.details !== null ? (r.details as Record<string, unknown>) : null;
+    setChanged(d?.reason === "QUOTE_CHANGED" ? Number(d.amountSatang) : null);
+    return d?.reason === "QUOTE_CHANGED" ? { ok: true } : r;
+  };
   return (
     <section data-testid="trips-bk-late-money" className={SECTION}>
       <h3 className="text-sm font-bold text-[color:var(--color-ink)]">{t("bookings.late.moneyTitle")}</h3>
@@ -40,9 +50,10 @@ export function LateMoneyBox({ unitSlug, vm }: { unitSlug: string; vm: BookingDe
         </p>
       ) : null}
       {m.canApprove && rq ? (
-        <RefundForm testid="trips-bk-late-approve" prefix="lap" label={t("bookings.late.approve", { amount })} act={(input) => decideTripRefundAction(unitSlug, input)}>
+        <RefundForm testid="trips-bk-late-approve" prefix="lap" label={t("bookings.late.approve", { amount })} act={approve}>
           <input type="hidden" name="requestId" value={rq.requestId} />
           <input type="hidden" name="decision" value="APPROVE" />
+          <input type="hidden" name="expectedAmountSatang" value={rq.amountSatang} />
         </RefundForm>
       ) : null}
       {m.canExecute && rq ? (
@@ -57,7 +68,12 @@ export function LateMoneyBox({ unitSlug, vm }: { unitSlug: string; vm: BookingDe
           </label>
         </RefundForm>
       ) : null}
-      {waiting ? <p className="text-sm text-[color:var(--color-muted)]">{t("bookings.late.needApprover")}</p> : null}
+      {changed !== null ? (
+        <p data-testid="trips-bk-late-quote-changed" role="alert" className="text-sm font-medium text-[color:var(--color-danger)] [overflow-wrap:anywhere]">
+          {t("bookings.late.quoteChanged", { amount: formatBaht(changed) })}
+        </p>
+      ) : null}
+      {idle ? <p data-testid="trips-bk-late-idle" data-kind={idle} className="text-sm text-[color:var(--color-muted)]">{t(`bookings.late.${idle}`)}</p> : null}
     </section>
   );
 }

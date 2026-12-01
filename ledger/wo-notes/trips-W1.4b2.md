@@ -124,3 +124,47 @@
 
 ## ยังไม่ได้ตรวจ (คงจากรอบ 1)
 ภาพจริง/ฉาก w1.4b ยังไม่เคยรัน · จำนวนคิวรียังไม่ได้วัด · ปิด JS / กดรัว / สองแท็บ รอนักล่า · ข้อสอบ qc-trips-w1.4b2 ไม่ได้รัน
+
+---
+# รอบ 3 (มติผู้คุม L1–L10 · ต่อจาก a9b2fee2a)
+
+## L1 — เส้นทางที่ยืนยันจากโค้ด
+- `pdpa.ts:734–746` `onBookerPartyErased` (เรียกจาก `outbox-consumers.ts:1477/1483` เมื่อ CRM/สมาชิกลบลูกค้า) ทำ `"version" = "version" + 1` ทุกการจองของ Party (ทุกสถานะ · ไม่มีเงื่อนไขเงิน)
+- `refund.ts:511–515` `lockFreshBooking`: `b.version !== comp.bookingVersion` ⇒ `STALE_QUOTE` · เรียกจาก `decideTripRefund` (เดิม :592) ทุกครั้ง
+- ทางคำนวณใหม่ที่มี (`requoteApproved` :952) รับเฉพาะ APPROVED ⇒ คำขอ QUOTED ไม่มีทางทำให้สด · ทาง LATE ถอน/ปฏิเสธบนจอไม่ได้ (มติ) ⇒ ค้างถาวร
+- **ทางร้านยกเลิกรอบ (T1.6a1 · `fullRefund`/`path = DEPARTURE_CANCEL`) มีอาการเดียวกัน** เมื่อคำขอ QUOTED (เงินเข้าหลังร้านยกเลิก F1 หรือกฎกลาง P6 ไม่ให้อนุมัติเอง) — `decideTripRefund` เส้นเดียวกัน
+## L1 — สิ่งที่แก้ (refund.ts ในรั้ว TRIPS W1.4b2 · −3/+38)
+- `decideInput` +`expectedAmountSatang` (ไม่บังคับ · z.coerce เพราะ RefundForm ส่งสตริง) :507
+- `freshOrRequoteFullInTx` :518–539 — ไม่ใช่ทางคืนเต็ม ⇒ `lockFreshBooking` เดิม · ทางคืนเต็ม: ล็อก 2b · สด ⇒ null · ไม่สด ⇒ ตรวจสถานะ (LATE: EXPIRED · ร้านยกเลิก: REFUNDABLE — ตัวเดียวกับ requoteApproved) แล้ว `tripRefundQuote(…, fullPath)` จากใบรับจริง · gen + 1 · คง `late`
+- `decideTripRefund` :614–627 (APPROVE เท่านั้น · REJECT ทางเดิม): ใบเสนอใหม่ยอด ≠ `expectedAmountSatang ?? r.amountSatang` ⇒ UPDATE คำขอ QUOTED ด้วยยอด/computed ใหม่ (CAS status QUOTED) + event `trips.refund.requoted` + audit `trips.refund.requote` แล้ว commit · คืน `STATE_CONFLICT { reason: "QUOTE_CHANGED", requestId, amountSatang }` (:653) · ยอดเท่า ⇒ อนุมัติต่อในธุรกรรมนั้นด้วย `final = ใบเสนอใหม่` และ `computed = COALESCE(ใบเสนอใหม่, เดิม) || merge` (:630)
+- เหตุที่ไม่กระทบทางอื่น: ทางตารางยกเลิกปกติ (`fullPathOf` = null) ยังผ่าน `lockFreshBooking` ตัวเดิมทุกไบต์ · REJECT ไม่เปลี่ยน · ไม่มีการเขียน APPROVED นอกการกดของคน (P6/R4-2 — เขียน APPROVED เฉพาะใน decide ที่มีคนกด และเมื่อยอดตรงยอดบนปุ่ม) · `fileFullRefundInTx`/`executeLateRefund` (INTEGRITY) ไม่แตะ · สูตรเงิน = `tripRefundQuote` เดิม (ใบรับจริง)
+- จอ: `LateMoneyBox` ส่ง `expectedAmountSatang` = ยอดบนปุ่ม · ได้ QUOTE_CHANGED ⇒ ไม่ขึ้นข้อผิดพลาดทั่วไป (ห่อ act คืน ok ให้ RefundForm รีเฟรช) + `trips-bk-late-quote-changed` role=alert `late.quoteChanged` {amount ใหม่}
+- หนี้: ฟอร์มอนุมัติของทางร้านยกเลิกรอบ (DepartureCancel.tsx · งบ −1/+1) ไม่ส่ง expectedAmountSatang ⇒ ถอยไปยอดของคำขอ (ครั้งแรกได้ QUOTE_CHANGED + ข้อความทั่วไปของ RefundForm · กดอีกครั้งอนุมัติยอดใหม่)
+
+## L2–L10
+- L2 `lateAmountOf(text)` booking-view-core:194–200 (จุลภาคเฉพาะหลักพัน · trim ขอบ · ช่องว่างกลาง/`2100,00`/`1,2,3` ⇒ format) · กล่องใช้แทน parseAmountSatang (LatePaymentDialog:55–57) · ยอด > ยอดรวม ⇒ `trips-late-over` role=alert `late.overTotal` (ยังกดได้) · ตัวแปลงของกล่องรับเงินปกติไม่แตะ
+- L3 LatePaymentDialog:43–51 — สภาพ NOT_EXPIRED_YET: หลังโหลดใหม่ `vm.late` READY ⇒ รับค่าสด (version/ผลคาด/พี่น้อง) · `vm.late` null ⇒ ปิดกล่อง
+- L4 booking-view-core:190–191 — VALIDATION ที่มี details.reason นอกชุด ⇒ `other` (L)
+- L5 LateMoneyBox — `trips-bk-late-idle[data-kind]`: QUOTED ไม่มีสิทธิ์อนุมัติ ⇒ `late.needApprover` · APPROVED ไม่มีสิทธิ์บันทึกโอน ⇒ `late.needExecutor` · สถานะอื่นที่ไม่ใช่ DONE ⇒ `late.noAction`
+- L6 LatePaymentDialog:64,129 — dueNow = INT4 ⇒ ไม่แสดงบรรทัด dueNow · กล่องรอผลแสดง amountHint แทน predictWait
+- L7 booking-screens:665–666 quote คู่กับ bookingCancelChoiceOf (Promise.all) · เงินสดรายวัน audit มีขอบบน `< ต้นวันถัดไป + 1 นาที` และรันคู่กับ codesOf · `staffNameOf` (:95) ไม่ใช้ชื่อที่ listStaffAccess เติมจากส่วนหน้าอีเมล/คำแทน ⇒ "—" · trips-book.ts ลบการคำนวณ selfManageVMOf ซ้ำ (เหลือ `Object.assign(manage, { refund: null })` บรรทัดเดียวเมื่อมีก้อน late — ข้อสอบ VM-16 ตรวจ manage.refund = null)
+- L8 BookingDialogs — `trips-cash-late-truncated` role=status `cash.lateShown` {shown, total}
+- L9 aria-describedby ของช่องยอด/เลขอ้างอิงชี้ข้อความผิดพลาด · `aria-live="polite"` บน trips-late-predict · ช่องที่มองเห็นชื่อ `referenceText` · ช่องซ่อน `reference` = ค่าที่ trim
+- L10 คีย์ `late.summaryLead` (ลบ `late.summary`) · ยอดรวม `X.money(payable)` ชิดขวา
+
+## คีย์ข้อความใหม่ (th/en)
+`bookings.late.summaryLead` (แทน summary) · `late.overTotal` · `late.quoteChanged` · `late.needExecutor` · `late.noAction` · `cash.lateShown`
+## testid ใหม่
+`trips-late-over` · `trips-bk-late-quote-changed` · `trips-bk-late-idle[data-kind=needApprover|needExecutor|noAction]` · `trips-cash-late-truncated`
+
+## ไฟล์ +/− (จาก 0bb675b36)
+refund.ts −3/+38 (งบ −6/+40) · booking-screens −19/+110 (K1 −18/+110 · − เกิน 1 = บรรทัด cancelChoice) · booking-view-core +42 (K1 +30 · **เกิน 12**: lateAmountOf L2 + L4) · LatePaymentDialog 208 (≤200 · **เกิน 8**: L2 alert · L3 effect · L6 · L9) · LateMoneyBox 79 (≤95) · BookingDialogs +34 (K1 +30 · **เกิน 4**: L8) · BookingDrawer −4/+22 · BookingParts −2/+10 · BookingsScreen +7 · DepartureCancel −1/+1 · trips-book-core +13 · trips-book −2/+5 · BookReservation −1/+22 · page.tsx −1/+2 · trips.json −6/+108 ต่อไฟล์ (K1 +106 · เกิน 2: คีย์ใหม่ของ L) · book.json −2/+10 · visual-trips −1/+83
+
+## ผลรันรอบ 3 (scratchpad/w1.4b2/r3-*.log)
+- typecheck (1 รอบ): 1 error (ชนิดของตัวแปรใน decide — `{ fresh, b }` ผสมชนิด) ⇒ แก้ให้ตัวช่วยคืน `Computed | null` · **ไม่ได้รันซ้ำ** (ข้อสอบที่รันด้วย tsx หลังแก้โหลด refund.ts ได้)
+- qc-trips-w1.4b2: 59/65 · แดง S-1 S-3 (แตะ refund.ts ตาม L1 · ข้อสอบต้องปรับ) · UI-3 (คาด needApprover บน RA — L5 ให้ข้อความแยก needExecutor) · TX-1 TX-2 (คาดคีย์ `late.summary` — L10 แทนด้วย summaryLead) · VM-16 (manage.refund ≠ null หลังลบ selfManageVMOf ตาม L7) ⇒ **แก้แล้ว** (`Object.assign(manage, { refund: null })`) ไม่ได้รันซ้ำ
+- qc-trips-w1.4b: 129/132 · S-1 S-3 (ขอบเขต) · S-4 (refund.ts บรรทัด UPDATE ใน template SQL ไม่มีรั้ว) ⇒ **แก้แล้ว** (คอมเมนต์ SQL `-- TRIPS W1.4b2 L1 ◂` ท้ายบรรทัด) ไม่ได้รันซ้ำ
+- qc-trips-t1.6: 90/91 · S-3 (ขอบเขต · แตะ refund.ts ตาม L1) · ข้อพฤติกรรม T1.6 ทั้งหมดเขียว
+- fitness: 54/54 · CRITICAL 0 · MAJOR 0 · MINOR 0
+## ยังไม่ได้ตรวจ
+ภาพจริง/ฉาก w1.4b · ไม่มีข้อสอบพฤติกรรมของ L1 (QUOTE_CHANGED/อนุมัติหลังลบลูกค้า) — ต้องให้ผู้ตรวจโค้ดเงิน + ข้อสอบเพิ่ม · ปิด JS/กดรัว/สองแท็บ รอนักล่า

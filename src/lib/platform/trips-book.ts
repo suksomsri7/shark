@@ -1114,8 +1114,7 @@ export async function openBookReservation(input: { shop: unknown; token: unknown
     const manage = selfManageVMOf({ status: row.status, startsAt: dep.startsAt, now: o.now.toISOString(), holdExpiresAt: row.holdExpiresAt, paidSatang: row.paidSatang, facts });
     // TRIPS W1.4a ▸ ก้อนหมดเวลา (ใบสั่ง W1.4 §4.2) — สถานะอื่น ⇒ null ◂
     const expired = finalState === "EXPIRED" ? await expiredVMOf(o, unit, dep, row, items, cat, facts, lang === "th" || lang === "en" ? lang : null, locale) : null;
-    // TRIPS W1.4b2 §7.3 ▸ มีก้อนเงินหลังหมดเวลา ⇒ ก้อนจัดการไม่แสดงคำขอคืนซ้ำ (facts.refund = null · ไม่แตะ trips-self*) ◂
-    if (expired?.late && facts) Object.assign(manage, selfManageVMOf({ status: row.status, startsAt: dep.startsAt, now: o.now.toISOString(), holdExpiresAt: row.holdExpiresAt, paidSatang: row.paidSatang, facts: { ...facts, refund: null } }));
+    if (expired?.late) Object.assign(manage, { refund: null }); // TRIPS W1.4b2 §7.3 ▸ ก้อนจัดการไม่ถือสถานะคำขอ LATE ซ้ำ (หน้าไม่แสดงก้อนนี้แล้ว · K4) ◂
     return {
       ok: true,
       vm: {

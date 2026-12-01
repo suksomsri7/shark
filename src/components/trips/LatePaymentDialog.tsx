@@ -2,10 +2,10 @@
 // TRIPS W1.4b2 ▸ กล่อง "รับเงินที่โอนหลังหมดเวลา" (ใบสั่ง W1.4b2 §4 · ภาพ 21) — ฟอร์มจริงส่ง FormData ครบทุกช่องไปที่ acceptLatePaymentAction ของ b1
 //   🔴 กุญแจกันซ้ำสุ่มครั้งเดียวต่อการเปิดกล่อง (ไม่เปลี่ยนเมื่อแก้ช่อง) · กันกดซ้ำแบบ synchronous (ref) · ผลคาดคิดจาก quote ฝั่งเซิร์ฟเวอร์ + latePredictOf (ไม่คิดเงิน)
 //   🔴 ทุกผลพลาดของ b1 มีข้อความเฉพาะ (lateFailKeyOf ของ booking-view-core · K6) — ไม่ใช้ข้อความไทยของบริการ · แพ้การแข่ง ⇒ รีเฟรช + ล็อกปุ่มจนปิดกล่อง (§4.6)
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { BookingDetailVM, LatePaymentValue } from "@/lib/modules/trips";
-import { LATE_REASON_CODES, amountProblemOf, lateFailKeyOf, latePredictOf, parseAmountSatang, type LatePredict } from "@/lib/modules/trips/booking-view-core";
+import { LATE_REASON_CODES, lateAmountOf, lateFailKeyOf, latePredictOf, type LatePredict } from "@/lib/modules/trips/booking-view-core";
 import { acceptLatePaymentAction } from "@/lib/modules/trips/late-payment-actions";
 import { BTN, BTN_PRIMARY, Field, INPUT } from "./ProductsScreenParts";
 import { BkDialog, FieldError, useBkText, useGuardedClose } from "./BookingParts";
@@ -14,6 +14,7 @@ import { formatBaht } from "./trips-shared";
 type Out = { ok: boolean; code?: string; details?: Record<string, unknown>; value?: LatePaymentValue };
 const TENDERS = ["TRANSFER", "PROMPTPAY"] as const;
 const REFERENCE_RE = /^[A-Za-z0-9 ._/-]{1,64}$/;
+const INT4 = 2_147_483_647;
 function newLateKey(): string {
   const bytes = new Uint8Array(12);
   crypto.getRandomValues(bytes);
@@ -24,7 +25,7 @@ export function LatePaymentDialog({ unitSlug, vm, onClose }: { unitSlug: string;
   const X = useBkText();
   const { t } = X;
   const router = useRouter();
-  const [L] = useState(vm.late); // ค่าตอนเปิดกล่อง — ลิ้นชักข้างหลังรีเฟรชได้ แต่กล่องนี้ยังอ้าง expectedVersion/ผลคาดเดิม (§4.6)
+  const [L, setL] = useState(vm.late); // ค่าตอนเปิดกล่อง — ลิ้นชักข้างหลังรีเฟรชได้ แต่กล่องนี้ยังอ้าง expectedVersion/ผลคาดเดิม (§4.6)
   const [key] = useState(newLateKey);
   const [amountText, setAmountText] = useState("");
   const [tender, setTender] = useState<(typeof TENDERS)[number]>("TRANSFER");
@@ -39,10 +40,20 @@ export function LatePaymentDialog({ unitSlug, vm, onClose }: { unitSlug: string;
   const inflight = useRef(false);
   const dirty = !done && (amountText !== "" || reference !== "" || tender !== "TRANSFER" || sibOk);
   const close = useGuardedClose(onClose, busy, dirty);
+  // L3 ▸ "ยังไม่ถูกปิดเป็นหมดเวลา": หลังโหลดใหม่ ถ้าตัวกวาดปิดแล้ว ⇒ รับค่าสด (พร้อมรับเงิน) · ไม่ใช่กรณีนี้แล้ว (late = null) ⇒ ปิดกล่อง
+  useEffect(() => {
+    if (L?.state !== "NOT_EXPIRED_YET") return;
+    if (vm.late?.state === "READY") {
+      setL(vm.late);
+      setSibling(vm.late.sibling?.code ?? null);
+    }
+    else if (vm.late === null) onClose();
+  }, [vm.late, L, onClose]);
   if (!L) return null;
 
-  const amount = parseAmountSatang(amountText);
-  const problem = amountText === "" ? null : amountProblemOf(amountText);
+  const parsed = lateAmountOf(amountText); // L2 ▸ ตัวแปลงของกล่องนี้ (จุลภาคเฉพาะหลักพัน) ◂
+  const amount = parsed.satang;
+  const problem = amountText === "" ? null : parsed.problem;
   const amountError = problem === "zero" ? t("bookings.pay.amountZero") : problem ? t("bookings.pay.invalidAmount") : null;
   const ref = reference.trim();
   const refBad = reference !== "" && !REFERENCE_RE.test(ref) ? t("bookings.pay.invalidReference") : null;
@@ -50,8 +61,7 @@ export function LatePaymentDialog({ unitSlug, vm, onClose }: { unitSlug: string;
   const reasonText = (r: string | null) => (r && LATE_REASON_CODES.includes(r) ? t(`bookings.late.reason.${r}`) : t("bookings.late.err.other"));
   const outcomeText = (x: LatePredict) => (x.outcome === "REVIVED" ? t("bookings.late.predictRevive") : t("bookings.late.predictRefund", { reason: reasonText(x.reason) }));
   const ready = L.state === "READY";
-  // K5 ภาพ 21: ยอดรวมชิดขวาแยกจากคำอธิบาย — ตัดข้อความของคีย์ summary (ตามตาราง §9.1) ที่ตำแหน่ง {total}
-  const summaryLead = t("bookings.late.summary", { seats: L.seats, total: "\u0000" }).split("\u0000")[0].trim();
+  const dueKnown = L.dueNowSatang < INT4; // L6 ▸ quote ไม่รู้ยอดที่ครบกำหนด (INT4) ⇒ ไม่แสดงบรรทัด dueNow ◂
   const canSubmit = ready && !busy && !locked && amount !== null && p !== null && ref !== "" && !refBad && (!sibling || sibOk);
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
@@ -113,10 +123,10 @@ export function LatePaymentDialog({ unitSlug, vm, onClose }: { unitSlug: string;
         <>
           <div data-testid="trips-late-summary" className="flex min-w-0 flex-col gap-0.5 text-sm text-[color:var(--color-ink)]">
             <p className="flex flex-wrap items-baseline justify-between gap-x-3 font-medium">
-              <span>{summaryLead}</span>
+              <span>{t("bookings.late.summaryLead", { seats: L.seats })}</span>
               <b className="tabular-nums">{X.money(L.payableSatang)}</b>
             </p>
-            <p className="text-[color:var(--color-ink-soft)]">{L.graceHours > 0 ? t("bookings.late.dueNow", { amount: formatBaht(L.dueNowSatang), hours: L.graceHours }) : t("bookings.late.dueNowNoGrace", { amount: formatBaht(L.dueNowSatang) })}</p>
+            {dueKnown ? <p className="text-[color:var(--color-ink-soft)]">{L.graceHours > 0 ? t("bookings.late.dueNow", { amount: formatBaht(L.dueNowSatang), hours: L.graceHours }) : t("bookings.late.dueNowNoGrace", { amount: formatBaht(L.dueNowSatang) })}</p> : null}
           </div>
           {done ? (
             <div data-testid="trips-late-result" data-outcome={done.v.outcome} data-replayed={done.v.replayed ? "true" : "false"} role="status" className={`${PRED} border-2 ${done.v.outcome === "REVIVED" ? "border-[color:var(--color-ink)]" : "border-dashed border-[color:var(--color-ink-soft)]"}`}>
@@ -131,11 +141,17 @@ export function LatePaymentDialog({ unitSlug, vm, onClose }: { unitSlug: string;
               <input type="hidden" name="idempotencyKey" value={key} />
               <input type="hidden" name="amountSatang" value={amount ?? ""} />
               <input type="hidden" name="tender" value={tender} />
+              <input type="hidden" name="reference" value={ref} />
               <div className="flex min-w-0 flex-col gap-1">
                 <Field label={t("bookings.late.amount")} hint={t("bookings.late.amountHint")}>
-                  <input data-testid="trips-late-amount" name="amountText" className={`${INPUT} text-right tabular-nums`} inputMode="decimal" autoComplete="off" value={amountText} aria-invalid={amountError !== null} onChange={(e) => setAmountText(e.target.value)} />
+                  <input data-testid="trips-late-amount" name="amountText" className={`${INPUT} text-right tabular-nums`} inputMode="decimal" autoComplete="off" value={amountText} aria-invalid={amountError !== null} aria-describedby={amountError !== null ? "trips-late-amount-error" : undefined} onChange={(e) => setAmountText(e.target.value)} />
                 </Field>
                 <FieldError id="trips-late-amount-error" text={amountError} />
+                {amount !== null && amount > L.payableSatang ? (
+                  <p data-testid="trips-late-over" role="alert" className="text-sm font-medium text-[color:var(--color-danger)] [overflow-wrap:anywhere]">
+                    {t("bookings.late.overTotal", { amount: formatBaht(amount), total: formatBaht(L.payableSatang) })}
+                  </p>
+                ) : null}
               </div>
               <div className="flex min-w-0 flex-col gap-1">
                 <span className="text-sm font-medium text-[color:var(--color-ink)]">{t("bookings.late.tender")}</span>
@@ -149,7 +165,7 @@ export function LatePaymentDialog({ unitSlug, vm, onClose }: { unitSlug: string;
               </div>
               <div className="flex min-w-0 flex-col gap-1">
                 <Field label={t("bookings.late.reference")}>
-                  <input data-testid="trips-late-reference" name="reference" required className={INPUT} maxLength={64} autoComplete="off" value={reference} aria-invalid={(refBad ?? refError) !== null} onChange={(e) => {
+                  <input data-testid="trips-late-reference" name="referenceText" required className={INPUT} maxLength={64} autoComplete="off" value={reference} aria-invalid={(refBad ?? refError) !== null} aria-describedby={(refBad ?? refError) !== null ? "trips-late-reference-error" : undefined} onChange={(e) => {
                       setReference(e.target.value);
                       setRefError(null);
                     }}
@@ -172,8 +188,8 @@ export function LatePaymentDialog({ unitSlug, vm, onClose }: { unitSlug: string;
                   </label>
                 </div>
               ) : null}
-              <div data-testid="trips-late-predict" data-outcome={p?.outcome ?? "wait"} data-reason={p?.reason ?? ""} className={`${PRED} ${!p ? "border border-[color:var(--color-line)] text-[color:var(--color-ink-soft)]" : p.outcome === "REVIVED" ? "border-2 border-[color:var(--color-ink)]" : "border-2 border-dashed border-[color:var(--color-ink-soft)]"}`}>
-                {p ? <b>{p.outcome === "REVIVED" ? "✓ " : "↺ "}{outcomeText(p)}</b> : <span>{t("bookings.late.predictWait", { dueNow: formatBaht(L.dueNowSatang), payable: formatBaht(L.payableSatang), base: outcomeText(L.predicted) })}</span>}
+              <div data-testid="trips-late-predict" data-outcome={p?.outcome ?? "wait"} data-reason={p?.reason ?? ""} aria-live="polite" className={`${PRED} ${!p ? "border border-[color:var(--color-line)] text-[color:var(--color-ink-soft)]" : p.outcome === "REVIVED" ? "border-2 border-[color:var(--color-ink)]" : "border-2 border-dashed border-[color:var(--color-ink-soft)]"}`}>
+                {p ? <b>{p.outcome === "REVIVED" ? "✓ " : "↺ "}{outcomeText(p)}</b> : <span>{dueKnown ? t("bookings.late.predictWait", { dueNow: formatBaht(L.dueNowSatang), payable: formatBaht(L.payableSatang), base: outcomeText(L.predicted) }) : t("bookings.late.amountHint")}</span>}
                 {p ? <span className="text-[color:var(--color-ink-soft)]">{t("bookings.late.seatsNow", { left: L.seatsLeftNow, seats: L.seats })}</span> : null}
               </div>
               <p className="text-sm text-[color:var(--color-muted)]">{t("bookings.late.predictNote")}</p>

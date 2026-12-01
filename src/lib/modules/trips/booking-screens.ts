@@ -91,6 +91,8 @@ const UNPAID_CANCEL_STATUSES = ["HOLD", "PENDING"];
 const OPEN_REFUND: string[] = [...TRIP_REFUND_OPEN_STATUSES];
 const OWES: readonly string[] = BOOKING_OWES_STATUSES;
 const pathOf = (c: unknown): string | null => (isRec(c) && typeof c.path === "string" ? c.path : null); // TRIPS W1.4b2 ◂
+/** L7 ▸ ชื่อผู้กด: ทะเบียน HR → ชื่อบัญชีที่ตั้งจริง · ชื่อที่ listStaffAccess เติมให้เอง (ส่วนหน้าอีเมล/คำแทน) ⇒ null ("—") ◂ */
+const staffNameOf = (m: { name: string; email: string; employee: { name: string } | null }): string | null => m.employee?.name || (m.name && m.name !== m.email.split("@")[0] && m.name !== "สมาชิก" && m.name !== "ผู้ใช้งาน" ? m.name : null);
 const approvedAtOf = (c: unknown): string | null => (isRec(c) && typeof c.approvedAt === "string" ? c.approvedAt : null);
 const lateReasonOf = (c: unknown): LateReason | null => (isRec(c) && isRec(c.late) && (LATE_REASONS as readonly unknown[]).includes(c.late.reason) ? (c.late.reason as LateReason) : null);
 const LIVE: readonly string[] = BOOKING_LIVE_STATUSES;
@@ -660,7 +662,8 @@ export async function loadBookingDetailVM(ctx: TripsScreenCtx, input: unknown, o
   const approve = g.can(APPROVE) && b.status === "PENDING";
   // TRIPS W1.4b2 ▸ กล่องรับเงินหลังหมดเวลา (§3.2): quote เฉพาะผู้มีสิทธิ์ payment.record ∧ booking.create บน EXPIRED / HOLD ที่ถือหมดแล้ว · NOT_EXPIRED ⇒ "ลองใหม่" · BOOKER_PURGED ⇒ ข้อความแทนปุ่ม · อื่น ⇒ ไม่มีปุ่ม ◂
   const items = refundList.ok ? refundList.value.items : [];
-  const lq = g.can(PAY) && g.can("trips.booking.create") && (b.status === "EXPIRED" || (b.status === "HOLD" && row.hold?.expired)) ? await quoteLatePayment({ tenantId: g.tenantId, actorUserId: g.actorUserId }, { unitId: g.unitId, bookingId: b.id }, { now }) : null;
+  const lqP = g.can(PAY) && g.can("trips.booking.create") && (b.status === "EXPIRED" || (b.status === "HOLD" && row.hold?.expired)) ? quoteLatePayment({ tenantId: g.tenantId, actorUserId: g.actorUserId }, { unitId: g.unitId, bookingId: b.id }, { now }) : null;
+  const [lq, cancelChoice] = await Promise.all([lqP, bookingCancelChoiceOf(g.db as unknown as Parameters<typeof bookingCancelChoiceOf>[0], g, b, now, { refund: g.can("trips.refund.request"), close: g.can(CANCEL), approve: g.can("trips.refund.approve"), execute: g.can("trips.refund.execute") })]); // L7 ▸ quote คู่กับทางออกของรอบที่ร้านยกเลิก ◂
   const lqReason = lq && !lq.ok && lq.code === "STATE_CONFLICT" ? lq.details?.reason : null;
   const q0 = lq?.ok ? lq.value : null;
   const oq = q0?.openRequest ?? null;
@@ -700,7 +703,7 @@ export async function loadBookingDetailVM(ctx: TripsScreenCtx, input: unknown, o
       late,
       lateBlocked: lqReason === "BOOKER_PURGED" ? "BOOKER_PURGED" : null,
       lateMoney,
-      cancelChoice: await bookingCancelChoiceOf(g.db as unknown as Parameters<typeof bookingCancelChoiceOf>[0], g, b, now, { refund: g.can("trips.refund.request"), close: g.can(CANCEL), approve: g.can("trips.refund.approve"), execute: g.can("trips.refund.execute") }),
+      cancelChoice,
     },
   };
 }
@@ -831,14 +834,17 @@ export async function loadCashDayVM(ctx: TripsScreenCtx, input: unknown, opts?: 
   const lateAggSql = `SELECT count(DISTINCT split_part(e."idempotencyKey", ':', 3))::int AS "n", coalesce(sum(e."amountSatang"), 0)::bigint AS "sum" FROM "TripMoneyEvent" e WHERE ${dayWhere(lcp)} AND ${LATE_RECEIPT_SQL}`;
   type LateRow = { k: string; bookingId: string; firstId: string; tender: string; reference: string | null; at: Date; sum: Big; revived: boolean };
   const [lateRows, lateAgg] = await Promise.all([g.db.$queryRawUnsafe<LateRow[]>(lateRowSql, ...lsp.values), g.db.$queryRawUnsafe<DayRow[]>(lateAggSql, ...lcp.values)]);
-  const audits = lateRows.length
-    ? await g.db.$queryRawUnsafe<{ actorId: string | null; ids: string | null; reason: string | null }[]>(
-        `SELECT "actorId", "after"->>'receiptIds' AS "ids", "after"->>'reason' AS "reason" FROM "AuditLog" WHERE "tenantId" = $1 AND "action" = 'trips.booking.late_payment' AND "targetId" = ANY($2::text[]) AND "createdAt" >= $3::timestamp`,
-        g.tenantId, [...new Set(lateRows.map((r) => r.bookingId))], new Date(Date.parse(from) - DAY_MS).toISOString())
-    : [];
+  type PressLog = { actorId: string | null; ids: string | null; reason: string | null };
+  const [audits, codes] = await Promise.all([
+    lateRows.length
+      ? g.db.$queryRawUnsafe<PressLog[]>(
+          `SELECT "actorId", "after"->>'receiptIds' AS "ids", "after"->>'reason' AS "reason" FROM "AuditLog" WHERE "tenantId" = $1 AND "action" = 'trips.booking.late_payment' AND "targetId" = ANY($2::text[]) AND "createdAt" >= $3::timestamp AND "createdAt" < $4::timestamp`,
+          g.tenantId, [...new Set(lateRows.map((r) => r.bookingId))], new Date(Date.parse(from) - DAY_MS).toISOString(), new Date(Date.parse(to) + 60_000).toISOString()) // L7 ▸ ขอบบน = ต้นวันถัดไป (+1 นาทีเผื่อ audit ในธุรกรรมเดียวกับใบรับ) ◂
+      : Promise.resolve<PressLog[]>([]),
+    codesOf(g, [...shown.map((e) => e.bookingId), ...lateRows.map((r) => r.bookingId)]),
+  ]);
   const pressLogOf = (firstId: string) => audits.find((a) => (a.ids ?? "").split(",").includes(firstId));
-  const names = audits.some((a) => a.actorId) ? new Map((await listStaffAccess(g.tenantId).catch(() => [])).map((m) => [m.userId, m.employee?.name ?? m.name])) : new Map<string, string>();
-  const codes = await codesOf(g, [...shown.map((e) => e.bookingId), ...lateRows.map((r) => r.bookingId)]);
+  const names = audits.some((a) => a.actorId) ? new Map((await listStaffAccess(g.tenantId).catch(() => [])).map((m) => [m.userId, staffNameOf(m)])) : new Map<string, string | null>();
   return {
     ok: true,
     vm: {

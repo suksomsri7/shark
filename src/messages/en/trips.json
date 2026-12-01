@@ -1050,7 +1050,8 @@
       "lateRevived": "Original booking confirmed",
       "lateRefund": "Refund request opened ({reason})",
       "lateTotal": "{n, plural, one {# entry} other {# entries}} · total {amount} (already in today's received total)",
-      "lateNoActor": "—"
+      "lateNoActor": "—",
+      "lateShown": "Showing {shown} of {total} entries"
     },
     "pay": {
       "title": "Take payment {code}",
@@ -1146,11 +1147,12 @@
     "late": {
       "open": "Record transfer received after expiry",
       "title": "Transfer received after expiry · {code}",
-      "summary": "Hold expired · {seats, plural, one {# seat} other {# seats}} · booking total {total}",
+      "summaryLead": "Hold expired · {seats, plural, one {# seat} other {# seats}} · booking total",
       "dueNow": "At least THB {amount} (including instalments due in the next {hours, plural, one {# hour} other {# hours}}) is needed to confirm the original booking",
       "dueNowNoGrace": "At least THB {amount} (instalments already due) is needed to confirm the original booking",
       "amount": "Amount received (THB)",
       "amountHint": "Type the amount that actually reached the shop's account",
+      "overTotal": "This will record THB {amount}, more than the booking total THB {total} — check the amount again",
       "tender": "Received by",
       "reference": "Transfer reference (required · can be used once per shop)",
       "predictWait": "Type the amount first — with at least THB {dueNow} and no more than THB {payable}, the expected result is: {base}",
@@ -1196,6 +1198,9 @@
       "transfer": "Record refund paid THB {amount}",
       "done": "Refunded THB {amount}",
       "needApprover": "Someone allowed to approve refunds must approve this",
+      "needExecutor": "Approved — someone allowed to record refund payouts must record this one",
+      "noAction": "There's no action for this status on this screen — tell your system admin if it doesn't change",
+      "quoteChanged": "The refund was recalculated from the money actually received to THB {amount} — check the amount on the button and approve again",
       "err": {
         "FORBIDDEN": "This account can't record money after expiry (it needs payment and booking permissions)",
         "NOT_FOUND": "This booking can no longer be found — reload the page",

@@ -504,6 +504,7 @@ const decideInput = z.strictObject({
   manualReason: tripText(500).optional(),
   approvalId: ID.optional(),
   idempotencyKey: IDEM_KEY,
+  expectedAmountSatang: z.coerce.number().int().min(0).max(INT4).optional(), // TRIPS W1.4b2 L1 ▸ ยอดบนปุ่มที่ผู้อนุมัติเห็น (ทางคืนเต็ม · ไม่ส่ง ⇒ ยอดของคำขอ) ◂
 });
 export type DecideValue = { requestId: string; status: string; amountSatang: number; manualDeltaSatang: number; warnings: string[]; replayed: boolean };
 const staffOnlyGate = (c: Ctx): Failure | null => (c.actor.kind === "STAFF" ? null : sellFail("FORBIDDEN"));
@@ -513,6 +514,27 @@ async function lockFreshBooking(tx: Tx, g: Gate, r: ReqRow, comp: Computed): Pro
   if (!b) throw new BookingAbort("NOT_FOUND");
   if (b.version !== comp.bookingVersion || b.paidSatang - b.refundedSatang !== comp.paidSatang) throw new BookingAbort("STATE_CONFLICT", { reason: "STALE_QUOTE" });
   return b;
+}
+/**
+ * TRIPS W1.4b2 L1 ▸ ทางคืนเต็มจากใบรับ (ป้าย LATE / ร้านยกเลิกรอบ) ที่ใบเสนอไม่สดเพราะ version ขยับจากเหตุที่ไม่ใช่เงิน (เช่น onBookerPartyErased):
+ *   คิดใบเสนอใหม่ใต้ล็อก 2b จากใบรับจริง (สูตรเดียวกับ requoteApproved · คง QUOTED · gen + 1) — ใบเสนอสด ⇒ null (ทางเดิม) · ไม่สด ⇒ ใบเสนอใหม่ (ยังไม่เขียน)
+ *   ไม่ใช่ทางคืนเต็ม ⇒ lockFreshBooking เดิม (STALE_QUOTE) · ไม่อนุมัติให้เอง (ผู้เรียกคือ decide ที่มีคนกดเท่านั้น) ◂
+ */
+async function freshOrRequoteFullInTx(tx: Tx, c: Ctx, g: Gate, r: ReqRow, comp: Computed): Promise<Computed | null> {
+  const fp = fullPathOf(comp);
+  if (!fp) {
+    await lockFreshBooking(tx, g, r, comp);
+    return null;
+  }
+  const b = await lockMoneyBookingInTx(tx, g, r.bookingId);
+  if (!b) throw new BookingAbort("NOT_FOUND");
+  if (b.version === comp.bookingVersion && b.paidSatang - b.refundedSatang === comp.paidSatang) return null;
+  if (!(latePathOf(comp) ? b.status === "EXPIRED" : REFUNDABLE.has(b.status))) throw new BookingAbort("STATE_CONFLICT", { reason: "NOT_REFUNDABLE_STATUS" });
+  const q = await tripRefundQuote(tx, g, b, comp.quotedAt, r.reasonKind as RefundReasonKind, 0, fp);
+  if (!q.ok) throw new BookingAbort(q.code, q.details);
+  const fresh: Computed = { ...q.value, bookingVersion: b.version, quotedAt: comp.quotedAt, requotedAt: c.clock.iso, gen: genOf(comp) + 1, reason: comp.reason, facts: await quoteFactsOf(tx, g, b) };
+  if (isRec(r.computed) && isRec(r.computed.late)) Object.assign(fresh, { late: r.computed.late });
+  return fresh;
 }
 /** คำอนุมัติใช้ได้ครั้งเดียว: advisory ต่อ id → หาแถว trips.approval.consumed → เขียนแถว (แบบ T0.6 consumeApprovalsInTx · ดัชนี AuditLog_action_idx) */
 async function consumeApprovalInTx(tx: Tx, c: Ctx, g: Gate, approvalId: string, requestId: string): Promise<void> {
@@ -588,12 +610,24 @@ export async function decideTripRefund(ctx: unknown, input: unknown): Promise<Se
       decisionWarnings: warnings,
       ...(to === "APPROVED" ? { approvedAt: c.clock.iso } : {}), // TRIPS T1.6a1 F5 ▸ เวลาอนุมัติ (นาฬิกาของคำขอ) ◂
     });
-    const out = await runTripsTx(g, async (tx): Promise<{ replay: Record<string, unknown> } | { value: DecideValue }> => {
-      await lockFreshBooking(tx, g, r, comp); // 2b
+    const out = await runTripsTx(g, async (tx): Promise<{ replay: Record<string, unknown> } | { value: DecideValue } | { changed: number }> => {
+      // TRIPS W1.4b2 L1 ▸ ทางคืนเต็มที่ใบเสนอไม่สด: คิดใหม่ · ยอดตรงยอดบนปุ่ม ⇒ อนุมัติด้วยใบเสนอใหม่ · ต่าง ⇒ บันทึกใบเสนอใหม่ (QUOTED) แล้วคืน QUOTE_CHANGED ◂
+      const fresh = v.decision === "APPROVE" ? await freshOrRequoteFullInTx(tx, c, g, r, comp) : null; // 2b (ทางคืนเต็ม: คิดใหม่เมื่อไม่สด)
+      if (v.decision !== "APPROVE") await lockFreshBooking(tx, g, r, comp); // 2b (ปฏิเสธ: ทางเดิม)
+      if (fresh && fresh.refundSatang !== (v.expectedAmountSatang ?? r.amountSatang)) {
+        const rq = await tx.$queryRaw<{ id: string }[]>`
+          UPDATE "TripRefundRequest" SET "amountSatang" = ${fresh.refundSatang}, "computed" = ${JSON.stringify(fresh)}::jsonb, "updatedAt" = now()
+          WHERE "id" = ${r.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "status" = 'QUOTED' RETURNING "id"`;
+        if (rq.length !== 1) throw new BookingAbort("STATE_CONFLICT");
+        await emitMoney(tx, g, [refundEvt("trips.refund.requoted", r, fresh.refundSatang, genOf(fresh))]);
+        await auditMoney(tx, audActor(c, g), "trips.refund.requote", { type: "TripRefundRequest", id: r.id }, { status: "QUOTED", bookingId: r.bookingId, amountSatang: fresh.refundSatang, bookingVersion: fresh.bookingVersion, gen: genOf(fresh), changedFacts: "bookingVersion" }, { status: "QUOTED", amountSatang: r.amountSatang, gen: genOf(comp) });
+        return { changed: fresh.refundSatang };
+      }
+      if (fresh) final = fresh.refundSatang; // ทางคืนเต็มไม่มียอดแก้มือ (ตรวจแล้วด้านบน) ⇒ ยอดอนุมัติ = ใบเสนอใหม่
       if (approvalId) await consumeApprovalInTx(tx, c, g, approvalId, r.id);
       const cas = await tx.$queryRaw<{ id: string }[]>`
         UPDATE "TripRefundRequest" SET "status" = ${to}, "amountSatang" = ${final}, "manualDeltaSatang" = ${delta}, "approvalId" = ${approvalId}::text,
-          "decidedById" = ${c.actor.kind === "STAFF" ? c.actor.userId : null}::text, "computed" = "computed" || ${merge}::jsonb, "updatedAt" = now()
+          "decidedById" = ${c.actor.kind === "STAFF" ? c.actor.userId : null}::text, "computed" = COALESCE(${fresh ? JSON.stringify(fresh) : null}::jsonb, "computed") || ${merge}::jsonb, "updatedAt" = now() -- TRIPS W1.4b2 L1 ◂ ใบเสนอใหม่แทน computed เดิมเมื่อคิดใหม่
         WHERE "id" = ${r.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "status" = 'QUOTED'
         RETURNING "id"`;
       if (cas.length !== 1) {
@@ -616,6 +650,7 @@ export async function decideTripRefund(ctx: unknown, input: unknown): Promise<Se
       return { value: { requestId: r.id, status: to, amountSatang: final, manualDeltaSatang: delta, warnings, replayed: false } };
     });
     if (!out.ok) return out;
+    if ("changed" in out.value) return sellFail("STATE_CONFLICT", { reason: "QUOTE_CHANGED", requestId: r.id, amountSatang: out.value.changed }); // TRIPS W1.4b2 L1 ◂
     return "replay" in out.value ? fromAudit(out.value.replay) : { ok: true, value: out.value.value };
   });
 }
