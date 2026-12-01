@@ -6,7 +6,7 @@
 //   PC ตัวควบคุม (เขียวตั้งแต่ก่อนมีงาน)   S ขอบเขต/กติกาโค้ด (รันได้วันนี้)
 //   P บริสุทธิ์   GW ประตู platform   C ยืนยัน   M เตือนวันก่อนเดินทาง   D งวดจ่าย   R ผู้รับ (R1)   X PDPA   E ซ้ำ/พร้อมกัน
 //   J งาน (ลองซ้ำ · จังหวะ)   G ไม่ส่งของใบอื่น   T แม่แบบ   L รายการข้อความต่อการจอง   PF SQL/EXPLAIN
-//   U มติรอบ 4 (T2/T3)   V มติรอบ 5 (V1–V9 · ORACLE-EDIT รอบ 5)   Y ข้อเพิ่มของผู้ตรวจโค้ด (รอบ 5)
+//   U มติรอบ 4 (T2/T3)   V มติรอบ 5 (V1–V9 · ORACLE-EDIT รอบ 5)   Y ข้อเพิ่มของผู้ตรวจโค้ด (รอบ 5)   W มติรอบ 6 (W1–W6 · ORACLE-EDIT รอบ 6)
 //   กลุ่มฟีเจอร์ที่ยังไม่มีของ ⇒ แดงข้อเดียว "<กลุ่ม>-0 ยังไม่สร้าง" (ไม่รันข้อย่อย)
 //
 // 🔴 ไม่มีข้อความจริงออกไปเด็ดขาด (แบบ qc-svc-b.9.mts:142–175): ตัวจำลอง LINE node:http 127.0.0.1 + LINE_API_BASE + ครอบ fetch (โฮสต์นอกเครื่อง ⇒ 503 + จด)
@@ -164,9 +164,11 @@ const TSCREEN = "src/components/trips/TripsSettings.tsx";
 const MSG_TH = "src/messages/th/trips.json", MSG_EN = "src/messages/en/trips.json";
 /** [ไฟล์, ลบได้สูงสุด, เพิ่มได้สูงสุด]
  *  ORACLE-EDIT (รอบ 5 · มติรอบ 5 "งบไฟล์เพิ่มสำหรับ V1–V10" ledger/trips-briefs/T1.8.md:272 — รวมงบมติรอบ 4 T2 แล้ว):
- *  notify-customer.ts +31/−4 · notify-core.ts 240 · notify.ts 420 · jobs.ts +210 · booking-screens.ts +46 · BookingDrawer.tsx +48 */
-const LIMITED: [string, number, number][] = [[GATE, 4, 31], [DEFS, 4, 8], [NCORE, 0, 240], [NSVC, 0, 420], [JOBS, 2, 210], [MANI, 2, 30], [TSET, 2, 25], [BSCR, 2, 46], [FACADE, 0, 8],
-  [CONSUMERS, 2, 4], [MINUTE, 0, 8], [DRAWER, 2, 48], [PREVIEW, 0, 90], [TSCREEN, 2, 15], [MSG_TH, 0, 30], [MSG_EN, 0, 30]];
+ *  notify-customer.ts +31/−4 · notify-core.ts 240 · notify.ts 420 · jobs.ts +210 · booking-screens.ts +46 · BookingDrawer.tsx +48
+ *  ORACLE-EDIT (รอบ 6 · มติรอบ 6 "งบเพิ่ม"): BookingDrawer.tsx +60 · notify.ts 450 · notify-core.ts 270 · booking-screens.ts +56 · TripsSettings.tsx +30 · trips-settings.ts +45 ·
+ *  jobs.ts +220 · ข้อความ th/en +30 เดิม +20 = +50 ต่อไฟล์ · defs/trips.ts +8/−4 (คงเดิม · เฉพาะป้าย) */
+const LIMITED: [string, number, number][] = [[GATE, 4, 31], [DEFS, 4, 8], [NCORE, 0, 270], [NSVC, 0, 450], [JOBS, 2, 220], [MANI, 2, 30], [TSET, 2, 45], [BSCR, 2, 56], [FACADE, 0, 8],
+  [CONSUMERS, 2, 4], [MINUTE, 0, 8], [DRAWER, 2, 60], [PREVIEW, 0, 90], [TSCREEN, 2, 30], [MSG_TH, 0, 50], [MSG_EN, 0, 50]];
 const NEW_FILES = [NCORE, NSVC, PREVIEW];
 const KINDS_A = ["confirmation", "reminder1Day", "paymentDue"] as const;
 const OTHER_KINDS = ["docsMissing", "pickupInfo", "departureChanged", "waitlistOffer", "abandonedBooking", "refunded", "reviewRequest"] as const;
@@ -496,13 +498,21 @@ try {
       const a = asRec(f(D1, "Asia/Bangkok")); eq([(a?.from as Date)?.toISOString(), (a?.to as Date)?.toISOString()], [BKK("2027-03-01", "17:00").toISOString(), BKK(D1, "00:00").toISOString()], "Bangkok");
       const b = asRec(f(D1, "Asia/Tokyo")); eq([(b?.from as Date)?.toISOString(), (b?.to as Date)?.toISOString()], [JST("2027-03-01", "17:00").toISOString(), JST(D1, "00:00").toISOString()], "Tokyo");
     });
-    await st("P-4", "[pure] checkTripsMsgTemplate: คำต้องห้าม · {ลิงก์} บังคับ · ยาวเกิน · ไทยในอังกฤษ · 'ทันที' ห้ามเฉพาะวลีคืนเงิน/ยืนยัน · ค่าเริ่ม 3 ชนิดผ่าน", () => {
+    await st("P-4", "[pure] checkTripsMsgTemplate: คำต้องห้าม · {ลิงก์} บังคับ · ยาวเกิน · ไทยในอังกฤษ · มติ W4 คำเดี่ยว+normalize (5 ทางเลี่ยงของนักล่าถูกปฏิเสธ) · ค่าเริ่ม 3 ชนิด (th/en) ผ่าน", () => {
       const f = (k: string, v: unknown) => asRec(ncFn("checkTripsMsgTemplate")!(k, v)) ?? {};
       const codes = (r: Rec) => asArr(r.issues).map((i) => i.code);
       ok(codes(f("confirmation", { th: "คืนเงินอัตโนมัติ {ลิงก์}" })).includes("FORBIDDEN_TERM"), "อัตโนมัติ");
       ok(codes(f("confirmation", { th: "ok {ลิงก์}", en: "refund within 7 days {ลิงก์}" })).includes("FORBIDDEN_TERM"), "refund within");
       ok(codes(f("confirmation", { th: "ยืนยันทันที {ลิงก์}" })).includes("FORBIDDEN_TERM"), "ยืนยันทันที");
-      eq(f("reminder1Day", { th: "พรุ่งนี้เจอกัน ติดต่อร้านได้ทันที {ลิงก์}" }).ok, true, "'ทันที' นอกวลีคืนเงิน/ยืนยัน ต้องผ่าน");
+      // ORACLE-EDIT (รอบ 6 · มติ W4): เดิม "'ทันที' นอกวลีคืนเงิน/ยืนยันต้องผ่าน" (R9) — มติ W4 ห้ามคำเดี่ยว ไม่ใช้ระยะห่างระหว่างคำ ⇒ ต้องถูกปฏิเสธ
+      ok(codes(f("reminder1Day", { th: "พรุ่งนี้เจอกัน ติดต่อร้านได้ทันที {ลิงก์}" })).includes("FORBIDDEN_TERM"), "W4: 'ทันที' คำเดี่ยว");
+      // 5 ทางเลี่ยงที่นักล่าพบ (ช่องว่างแทรก · คำแทรกยาว · อักขระความกว้างศูนย์ · คำแทรกอังกฤษ · คำพ้อง right away)
+      for (const [loc, text] of [["th", "ยืนยัน ทันที"], ["th", "ยืนยันการจองของท่านแล้วทันที"], ["th", "อัต\u200Bโนมัติ"], ["en", "confirm your dive trip booking immediately"], ["en", "we refund you right away"]] as const) {
+        const v = loc === "th" ? { th: `${text} {ลิงก์}`, en: "" } : { th: "ข้อความ {ลิงก์}", en: `${text} {ลิงก์}` };
+        ok(codes(f("confirmation", v)).includes("FORBIDDEN_TERM"), `W4 ทางเลี่ยง (${loc}): ${JSON.stringify(text)}`);
+      }
+      for (const w of ["instantly", "Automatically", "guaranteed", "การันตี", "รับประกัน"]) ok(codes(f("paymentDue", { th: "ข้อความ {ลิงก์}", en: `pay ${w} {ลิงก์}` })).includes("FORBIDDEN_TERM") || codes(f("paymentDue", { th: `${w} {ลิงก์}`, en: "" })).includes("FORBIDDEN_TERM"), `W4 คำเดี่ยว ${w}`);
+      eq(f("reminder1Day", { th: "พรุ่งนี้เจอกัน ติดต่อร้านได้ตลอด {ลิงก์}", en: "See you tomorrow, contact the shop any time {ลิงก์}" }).ok, true, "ตัวควบคุม: ข้อความปกติต้องผ่าน");
       ok(codes(f("reminder1Day", { th: "พรุ่งนี้เจอกัน" })).includes("LINK_REQUIRED"), "ไม่มีลิงก์");
       ok(codes(f("paymentDue", { th: `${"ก".repeat(1001)}{ลิงก์}` })).includes("TOO_LONG"), "ยาว");
       ok(codes(f("confirmation", { th: "x {ลิงก์}", en: "Booked at ร้าน {ลิงก์}" })).includes("THAI_IN_EN"), "ไทยใน en"); eq(f("confirmation", { th: "x {ลิงก์}", en: "Booked {ร้าน} {ลิงก์}" }).ok, true, "{ร้าน} ใน en ผ่าน");
@@ -1217,6 +1227,156 @@ try {
       const ns = [...bare.keys()].filter((b) => b === "next/server" || b.startsWith("next/server/"));
       ok(!ns.length, `กราฟ static ของ facade ถึง next/server: ${ns.map((b) => chain(bare.get(b)!)).join(" | ").slice(0, 400)}`);
       ok(!parent.has(GATE), `กราฟ static ของ facade ถึง notify-customer: ${parent.has(GATE) ? chain(GATE).slice(0, 400) : ""}`);
+    });
+  });
+
+  // ═══════════════ W: มติรอบ 6 (W1–W6) — ORACLE-EDIT รอบ 6 (เขียนจากมติ T1.8.md "มติรอบ 6" · ภาพจริงของ W1/W3/W6 เป็นของนักล่า) ═══════════════
+  await group("W", "มติรอบ 6 (W1–W6)", () => needFeature() ?? needJob(), async () => {
+    const k1IdemW = `trips.booking.confirmed:${BK.K1}`;
+    const NMOD = await tryImport("@/lib/modules/trips/notify");
+    const reachOf = async (bookingId: string, unit = uA) => { const r = await vmOf(bookingId, unit); ok(r.ok === true, `ลิ้นชัก ${bookingId}: ${fmt(r)}`); return asRec(r.vm)?.messagesReach; };
+    const clearProdEnabled = () => pool.query(`DELETE FROM "SettingValue" WHERE "tenantId" = $1 AND key = 'trips.msg.enabled' AND scope = 'PRODUCT' AND "scopeId" = $2`, [tA, PRD.R.id]);
+
+    await st("W-1", "[code] มติ W1: ป้ายสถานะข้อความในลิ้นชัก (trips-bk-msg-status) ตัดบรรทัดได้ — whitespace-normal + break-words + max-w-full · ไม่ใช้ Pill กลาง (nowrap) ในก้อนข้อความ · ตัวควบคุม: ก้อน trips-bk-msgs มีอยู่", () => {
+      const s = read(DRAWER); const i = s.indexOf('data-testid="trips-bk-msgs"'); ok(i > 0, "ตัวควบคุม: ไม่มีก้อน trips-bk-msgs");
+      const sec = s.slice(i, s.indexOf("</Section>", i)); ok(/data-testid="trips-bk-msg-status"/.test(sec), "ไม่มี trips-bk-msg-status");
+      ok(!/<Pill\b/.test(sec), "ก้อนข้อความยังใช้ Pill กลาง (whitespace-nowrap)");
+      const cls = (/data-testid="trips-bk-msg-status"\s+className=\{`\$\{(\w+)\}/.exec(sec) ?? [])[1]; ok(cls, "หา className ของป้ายไม่เจอ");
+      const def = (new RegExp(`const ${cls} = "([^"]+)"`).exec(s) ?? [])[1] ?? "";
+      for (const c of ["whitespace-normal", "break-words", "max-w-full", "min-w-0"]) ok(def.split(/\s+/).includes(c), `${cls} ไม่มี ${c}: ${def}`);
+      ok(!/nowrap|truncate/.test(def), `${cls} มี nowrap/truncate`);
+      const en = asRec(asRec(asRec(JSON.parse(read(MSG_EN) || "{}"))?.bk)?.msg)?.st as Rec | undefined; ok(String(en?.NO_CHANNEL ?? "").length > 40, `ตัวควบคุม: ข้อความอังกฤษยาวของ NO_CHANNEL (${fmt(en?.NO_CHANNEL)})`);
+    });
+
+    await st("W-2", "[service] มติ W2: reach ของลิ้นชัก — K1 หน้าร้านมี LINE ⇒ null · KL เว็บมีรหัสผูก ⇒ null · KW เว็บไม่มีรหัสผูก ⇒ NO_RECIPIENT · เอเจนซี่ ⇒ AGENCY · สวิตช์ปิด (หน่วย/สินค้า) ⇒ OFF · เปิดลิ้นชักไม่เขียนแถว · ข้อความ th/en ตามมติ", async () => {
+      await resetLog(); await clearProdEnabled(); await enableKinds(uA, { confirmation: true });
+      try {
+        eq(await reachOf(BK.K1), null, "K1 (มีช่องทาง ⇒ ไม่ขึ้น)"); eq(await reachOf(BK.KL), null, "KL (รหัสผูก ⇒ ไม่ขึ้น)");
+        eq(await reachOf(BK.KW), "NO_RECIPIENT", "KW"); eq((await tripRows()).length, 0, "เปิดลิ้นชักต้องไม่เขียนแถว");
+        await pool.query(`UPDATE "TripBooking" SET "collectMode" = 'AGENT' WHERE id = $1`, [BK.K1]);
+        try { eq(await reachOf(BK.K1), "AGENCY", "เอเจนซี่ (collectMode AGENT)"); } finally { await pool.query(`UPDATE "TripBooking" SET "collectMode" = 'SHOP' WHERE id = $1`, [BK.K1]); }
+        await enableKinds(uA, {}); eq(await reachOf(BK.KW), "OFF", "สวิตช์หน่วยปิดทุกชนิด (แม้ไม่มีช่องทาง ⇒ OFF ไม่ใช่ NO_RECIPIENT)");
+        await enableKinds(uA, { paymentDue: true }); eq(await reachOf(BK.KW), "NO_RECIPIENT", "ตัวควบคุม: ชนิดใดชนิดหนึ่งเปิด ⇒ NO_RECIPIENT");
+        await setV([{ key: "trips.msg.enabled", scope: "PRODUCT", scopeId: PRD.R.id, value: Object.fromEntries([...KINDS_A, ...OTHER_KINDS, "minNotMet", "insuranceMissing", "licenseExpiring", "pdpaRequestDue"].map((k) => [k, false])) }]);
+        eq(await reachOf(BK.KW), "OFF", "หน่วยเปิด · สินค้าปิดทุกชนิด ⇒ OFF");
+        eq((await tripRows()).length, 0, "ทั้งข้อไม่เขียนแถว");
+        const th = asRec(asRec(asRec(JSON.parse(read(MSG_TH) || "{}"))?.bk)?.msg)?.reach as Rec | undefined, en = asRec(asRec(asRec(JSON.parse(read(MSG_EN) || "{}"))?.bk)?.msg)?.reach as Rec | undefined;
+        ok(/ไม่มีช่องทาง LINE/.test(String(th?.NO_RECIPIENT)) && /ติดต่อเอง/.test(String(th?.NO_RECIPIENT)) && /ยังไม่เปิดข้อความแจ้งเตือน/.test(String(th?.OFF)) && /เอเจนซี่เป็นผู้แจ้งลูกค้า/.test(String(th?.AGENCY)), `ข้อความไทย ${fmt(th)}`);
+        ok(["OFF", "AGENCY", "NO_RECIPIENT"].every((k) => String(en?.[k] ?? "").trim() && !/[฀-๿]/.test(String(en?.[k]))), `ข้อความอังกฤษ ${fmt(en)}`);
+        ok(/data-testid="trips-bk-msg-reach"/.test(read(DRAWER)) && /bk\.msg\.reach\./.test(read(DRAWER)), "[code] ลิ้นชักไม่แสดง reach");
+      } finally { await clearProdEnabled(); }
+    });
+
+    await st("W-3", "[service] มติ W2: งบคิวรีของรายการข้อความเพิ่ม ≤ 2 เทียบสูตรของโค้ดก่อน W2 — ไม่มีแถว log: ฐาน = งวด + (outbox เมื่อมีงวด) + log · มีแถว: ฐาน + ค่าตั้ง 2", async () => {
+      // ฐานเทียบนับจากโค้ดก่อน W2 (3e8d6d706 bookingMessagesOf): คิวรีงวด → (มีงวด ⇒ outbox) → log → ไม่มีแถวคืนเลย · มีแถว ⇒ + ค่าตั้ง (แถว + โปรไฟล์ = 2)
+      const f = fnOf(NMOD, "tripBookingMessages"); ok(f, `ไม่มี tripBookingMessages (${NMOD.err.slice(0, 80)})`);
+      await resetLog(); await enableKinds(uA, { confirmation: true });
+      const bk = async (id: string) => (await q<{ productId: string; departureId: string; d: string }>(`SELECT "productId", "departureId", to_char("travelDate", 'YYYY-MM-DD') AS d FROM "TripBooking" WHERE id = $1`, [id]))[0];
+      const run = async (id: string) => { const b = await bk(id); return capture(() => f!({ tenantId: tA, unitId: uA }, { id, productId: b.productId, departureId: b.departureId, travelDate: b.d }) as Promise<unknown>); };
+      const base0 = async (id: string) => 2 + ((await q(`SELECT 1 FROM "TripPaymentDue" WHERE "bookingId" = $1 LIMIT 1`, [id])).length ? 1 : 0);
+      const a = await run(BK.KL); ok(asRec(a.r) && Array.isArray(asRec(a.r)?.messages), `ผล ${fmt(a.r)}`); const ba = await base0(BK.KL);
+      ok(a.sql.length <= ba + 2, `ไม่มีแถว: ${a.sql.length} คำสั่ง (ฐาน ${ba} + 2)`);
+      eq((await notify(BK.K3, "confirmation", NOW0)).status, "NO_CHANNEL", "ฟิกซ์เจอร์ K3");
+      const b = await run(BK.K3); eq(asArr(asRec(b.r)?.messages).length, 1, "ตัวควบคุม: K3 มีแถว 1"); const bb = (await base0(BK.K3)) + 2;
+      ok(b.sql.length <= bb + 2, `มีแถว: ${b.sql.length} คำสั่ง (ฐาน ${bb} + 2)`);
+      console.log(`  ℹ️  W-3 คำสั่งจริง: ไม่มีแถว ${a.sql.length} (ฐาน ${ba}) · มีแถว ${b.sql.length} (ฐาน ${bb})`);
+    });
+
+    await st("W-4", "[service] มติ W2+V5: รายการข้อความล้ม ⇒ ลิ้นชักยังเปิด · messages [] · messagesReach null · ตัวควบคุม: ไม่ฉีด ⇒ KW reach NO_RECIPIENT", async () => {
+      await resetLog(); await enableKinds(uA, { confirmation: true }); eq(await reachOf(BK.KW), "NO_RECIPIENT", "ตัวควบคุม");
+      const P = qcPrisma as Any; const orig = P.$extends; let fault = false;
+      P.$extends = function (this: unknown, ...a: unknown[]) { const c = orig.apply(this ?? P, a); return fault ? orig.call(c, { query: { serviceMessageLog: { async findMany() { throw new Error("qc-t18-fault"); } } } }) : c; };
+      try {
+        fault = true; const r = await vmOf(BK.KW); ok(r.ok === true, `ลิ้นชักต้องเปิดได้: ${fmt(r)}`);
+        eq([asArr(asRec(r.vm)?.messages).length, asRec(r.vm)?.messagesReach], [0, null], "messages/reach เมื่อล้ม");
+      } finally { fault = false; P.$extends = orig; }
+    });
+
+    await st("W-5", "[service] ข้อสังเกตผู้สร้าง W2 (รายงานผลตามจริง · ผู้คุมตัดสิน): KW มีรหัสผูกที่ใช้แล้วแต่ผู้ติดต่อ (C1) เป็น Party อื่น ⇒ ตอนส่งไม่ส่ง (ไม่ใช่ SENT · ไม่มี push) · บันทึกว่าลิ้นชักบอก reach อะไร", async () => {
+      await resetLog(); await enableKinds(uA, { confirmation: true });
+      await linkCode(BK.KW, CC.C1);
+      try {
+        const m = mark(); const r = await notify(BK.KW, "confirmation", NOW0);
+        ok(r.status !== "SENT", fmt(r)); eq(pushesSince(m).length, 0, "push");
+        const reach = await reachOf(BK.KW);
+        console.log(`  ℹ️  W-5 ผลจริง: ตอนส่ง status=${String(r.status)} · ลิ้นชัก messagesReach=${fmt(reach)} (${reach === "NO_RECIPIENT" ? "ตรงกับตอนส่ง" : "ไม่บอกว่าไม่มีช่องทาง ทั้งที่ตอนส่งข้ามผู้ติดต่อนั้น"})`);
+      } finally { await pool.query(`DELETE FROM "ChatLinkCode" WHERE "tenantId" = $1 AND "refId" = $2`, [tA, BK.KW]); }
+    });
+
+    await st("W-6", "[service+code] มติ W3: หน่วยมีสินค้า 7 ตัว · 6 ตัวตั้งค่าข้อความของตัวเอง (บางตัว 2 คีย์) ⇒ VM productOverrides ให้สินค้าไม่ซ้ำ 6 ตัวพร้อมชื่อ · จอ: จำนวนไม่ซ้ำ + ชื่อไม่เกิน 5 + \"และอีก N\" · ข้อความ th/en ตามมติ", async () => {
+      const uW = rid("uw"); const keys: string[] = [];
+      await insertRow("BusinessUnit", { id: uW, tenantId: tA, type: "TRIPS", status: "ACTIVE", name: "หน่วยตรัง", slug: `${SLUG}w-${STAMP}`, settings: JSON.stringify({ timezone: "Asia/Bangkok" }), updatedAt: new Date() });
+      for (let i = 1; i <= 7; i++) { await mkProd(`W${i}`, uW, tA, { th: `ทริปตรัง ${i}`, en: `Trang ${i}` }); keys.push(`W${i}`); }
+      const tbl = (on: boolean) => Object.fromEntries([...KINDS_A, ...OTHER_KINDS, "minNotMet", "insuranceMissing", "licenseExpiring", "pdpaRequestDue"].map((k) => [k, on]));
+      await setV(keys.slice(0, 6).map((k) => ({ key: "trips.msg.confirmation", scope: "PRODUCT", scopeId: PRD[k].id, value: { th: `ตรัง {ลิงก์}`, en: "" } })));
+      await setV([{ key: "trips.msg.enabled", scope: "PRODUCT", scopeId: PRD.W1.id, value: tbl(false) }]);
+      const r = await call(TRI, "loadTripsSettingsVM", { tenantId: tA, actorUserId: ownerUser }, { unitId: uW }, { now: NOW0 }); ok(r.ok === true, fmt(r));
+      const po = asArr(asRec(r.vm)?.productOverrides).filter((o) => String(o.key).startsWith("trips.msg."));
+      const ids = [...new Set(po.map((o) => String(o.productId)))];
+      eq(ids.sort(), keys.slice(0, 6).map((k) => PRD[k].id).sort(), "สินค้าที่ตั้งค่าข้อความเอง (ไม่ซ้ำ · ไม่รวม W7)");
+      ok(po.every((o) => /^ทริปตรัง \d$/.test(String(o.titleTh))), `ชื่อสินค้า ${fmt(po.map((o) => o.titleTh))}`);
+      const s = read(TSCREEN).replace(/\s+/g, " ");
+      ok(/data-testid="trips-settings-msg-own-products"/.test(s), "[code] ไม่มี testid");
+      ok(/productOverrides\.filter\(\(o\) => o\.key\.startsWith\("trips\.msg\."\)\)/.test(s) && /new Map\(/.test(s), "[code] จำนวนต้องนับสินค้าไม่ซ้ำจาก productOverrides คีย์ trips.msg.*");
+      ok(/\.slice\(0, 5\)/.test(s) && /settings\.msgPreview\.ownMore", \{ n: msgOwn\.length - 5 \}/.test(s) && /msgOwn\.length > 5/.test(s), "[code] ชื่อไม่เกิน 5 แล้ว 'และอีก N'");
+      ok(/vm\.scope === "UNIT"/.test(s), "[code] แสดงเฉพาะชั้นหน่วย");
+      const th = asRec(asRec(asRec(JSON.parse(read(MSG_TH) || "{}"))?.settings)?.msgPreview) ?? {}, en = asRec(asRec(asRec(JSON.parse(read(MSG_EN) || "{}"))?.settings)?.msgPreview) ?? {};
+      eq(th.ownProducts, "สินค้า {n} รายการตั้งค่าข้อความของตัวเอง — การเปลี่ยนที่นี่ไม่มีผลกับสินค้านั้น", "ข้อความไทย (มติ W3)"); eq(th.ownMore, "และอีก {n}", "และอีก N");
+      ok(/\{n\}/.test(String(en.ownProducts)) && /\{n\}/.test(String(en.ownMore)) && !/[฀-๿]/.test(String(en.ownProducts) + String(en.ownMore)), `อังกฤษ ${fmt([en.ownProducts, en.ownMore])}`);
+    });
+
+    await st("W-7", "[service] มติ W5: ลิงก์ในข้อความไทยมี ?lang=th (K1 · ผู้ติดต่อ th) · ตัวควบคุม: ข้อความอังกฤษ (KL · CX en) มี ?lang=en", async () => {
+      await resetLog(); await enableKinds(uA, { confirmation: true });
+      const tok = String(fnOf(TRI, "bookingPublicToken")?.(BK.K1) ?? "?");
+      let m = mark(); eq((await notify(BK.K1, "confirmation", NOW0)).status, "SENT", "K1");
+      const t = textOf(pushesSince(m)[0] ?? ({} as FakeReq)); ok(t.includes(`https://qc-trips.invalid/book/${SA}/my/${tok}?lang=th`), `ลิงก์ไทย: ${t.slice(0, 200)}`);
+      m = mark(); eq((await notify(BK.KL, "confirmation", NOW0)).status, "SENT", "KL"); ok(/\/my\/[^\s?]+\?lang=en/.test(textOf(pushesSince(m)[0] ?? ({} as FakeReq))), "ตัวควบคุม en");
+    });
+
+    await st("W-8", "[pure+code] มติ W5: ปัญหาของแม่แบบแสดงตามภาษาของหน้า — tripsTplIssueText(i, 'en') ไม่มีอักษรไทยนอก {…}/«…» ทุกรหัส · 'th' เป็นไทย · ตัวอย่างข้อความใช้ useLocale()", () => {
+      const f = fnOf(NCI, "tripsTplIssueText"); ok(f, "ไม่มี tripsTplIssueText");
+      const issues = [{ code: "FORBIDDEN_TERM", term: "ทันที", locale: "th" }, { code: "LINK_REQUIRED", locale: "en" }, { code: "TOO_LONG", locale: "th" }, { code: "THAI_IN_EN", locale: "en" }, { code: "UNKNOWN_VAR", term: "ชื่อลูกค้า", locale: "th" }];
+      for (const i of issues) {
+        const en = String(f!(i, "en")), th = String(f!(i, "th"));
+        ok(en.trim() && !/[฀-๿]/.test(en.replace(/\{[^}]*\}|«[^»]*»/g, "")), `${i.code} en: ${en}`);
+        ok(/[฀-๿]/.test(th.replace(/\{[^}]*\}|«[^»]*»/g, "")), `${i.code} th: ${th}`);
+      }
+      const s = read(PREVIEW).replace(/\s+/g, " "); ok(/useLocale\(\)/.test(s) && /tripsTplIssueText\(i, locale\)/.test(s), "[code] TripsMsgPreview ไม่ได้ใช้ภาษาของหน้า");
+    });
+
+    await st("W-9", "[service] มติ W5: ลิ้นชักแสดงเวลาของแต่ละข้อความตามเขตเวลาร้าน — แถว at 2027-03-01T03:00Z ⇒ หน่วย Bangkok '2027-03-01 10:00' · หน่วย Tokyo '2027-03-01 12:00' · [code] testid trips-bk-msg-at", async () => {
+      await resetLog(); const at = new Date("2027-03-01T03:00:00.000Z");
+      await seedLog(uA, keyOf("confirmation", { bookingId: BK.K1 }), "confirmation", "SENT", at);
+      await insertRow("ServiceMessageLog", { id: rid("sl"), tenantId: tA, unitId: uT, domain: "trips", messageKey: "confirmation", dedupeKey: keyOf("confirmation", { bookingId: BK.KT }), channel: "LINE", status: "SENT", at });
+      const one = async (b: string, u: string) => asArr(asRec((await vmOf(b, u)).vm)?.messages).map((x) => [x.kind, x.atLocal]);
+      eq(await one(BK.K1, uA), [["confirmation", "2027-03-01 10:00"]], "Bangkok"); eq(await one(BK.KT, uT), [["confirmation", "2027-03-01 12:00"]], "Tokyo");
+      ok(/data-testid="trips-bk-msg-at"[^>]*>\s*\{m\.atLocal\}/.test(read(DRAWER)), "[code] ลิ้นชักไม่แสดง atLocal");
+      await resetLog();
+    });
+
+    await st("W-10", "[job] มติ W5: ตัวนับ rows ของงานแยกสถานะตรงกับแถวที่งานเขียนจริงในรอบนั้น (เตือน 17:00 + ลองซ้ำ FAILED) · ตัวควบคุม: มีอย่างน้อย 3 สถานะ", async () => {
+      await resetLog(); await enableKinds(uA, { confirmation: true, reminder1Day: true });
+      const prev = await evtCreatedAt(k1IdemW);
+      try {
+        await setEvtCreatedAt(k1IdemW, new Date(NOW0.getTime() - 2 * HOUR));
+        await seedLog(uA, keyOf("confirmation", { bookingId: BK.K1 }), "confirmation", "FAILED", new Date(NOW0.getTime() - 61 * MIN));
+        const r = await runJob(BKK("2027-03-01", "17:00"));
+        const written: Record<string, number> = {}; for (const x of await tripRows()) written[x.status] = (written[x.status] ?? 0) + 1;
+        ok(Object.keys(written).length >= 3, `ตัวควบคุม: สถานะที่เขียน ${fmt(written)}`);
+        ok(written.SENT >= 2 && (written.NO_CHANNEL ?? 0) >= 1, `ตัวควบคุม: ต้องมี SENT (เตือน + ลองซ้ำ) และ NO_CHANNEL ${fmt(written)}`);
+        eq(asRec(r.rows), written, "rows ของงาน vs แถวที่เขียนจริง");
+      } finally { if (prev) await setEvtCreatedAt(k1IdemW, prev); await resetLog(); }
+    });
+
+    await st("W-11", "[pure] มติ W6: ตาราง trips.msg.enabled — ป้ายของ 11 ชนิดที่ยังไม่ส่งมี \"(ยังไม่เปิดใช้)\" · 3 ชนิดที่ส่งไม่มี · คำอธิบาย en มี \"(not available yet)\" · [code] จอมีบรรทัด trips-settings-msg-notyet", () => {
+      const d = asRec(fnOf(SETI, "getDef")!("trips.msg.enabled")); const fields = asRec(asRec(d?.tableTh)?.fields) ?? {};
+      const ks = Object.keys(fields); eq(ks.length, 14, `ตัวควบคุม: จำนวนชนิดในตาราง ${fmt(ks)}`);
+      const notYet = ks.filter((k) => !(KINDS_A as readonly string[]).includes(k));
+      eq(notYet.length, 11, "11 ชนิด");
+      for (const k of notYet) { const f = asRec(fields[k]) ?? {}; ok(String(f.labelTh).includes("(ยังไม่เปิดใช้)") && String(f.shortTh ?? f.labelTh).includes("(ยังไม่เปิดใช้)"), `${k}: ${fmt([f.labelTh, f.shortTh])}`); }
+      for (const k of KINDS_A) { const f = asRec(fields[k]) ?? {}; ok(f.labelTh && !String(f.labelTh).includes("ยังไม่เปิดใช้") && !String(f.shortTh ?? "").includes("ยังไม่เปิดใช้"), `${k} ต้องไม่มีป้าย: ${fmt([f.labelTh, f.shortTh])}`); }
+      const en = asRec(asRec(asRec(JSON.parse(read(MSG_EN) || "{}"))?.settings)?.msgPreview) ?? {}; ok(String(en.notYet ?? "").includes("(not available yet)"), `en ${fmt(en.notYet)}`);
+      ok(/data-testid="trips-settings-msg-notyet"/.test(read(TSCREEN)), "[code] testid");
     });
   });
 
