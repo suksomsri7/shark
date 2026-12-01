@@ -15,7 +15,12 @@
       },
       "fallback": "Standard text used instead",
       "none": "No messages yet",
-      "erased": "Booker data erased — no messages are sent"
+      "erased": "Booker data erased — no messages are sent",
+      "reach": {
+        "OFF": "The shop has not turned on customer messages",
+        "AGENCY": "The agency informs the customer",
+        "NO_RECIPIENT": "No customer LINE channel — the shop must contact the customer"
+      }
     }
   },
   "nav": {
@@ -355,7 +360,10 @@
       "sample": "Sample values, not a real booking",
       "fallback": "This text cannot be used; the standard text will be sent instead",
       "issues": "To fix",
-      "shopNote": "Sample — the real message uses the shop name"
+      "shopNote": "Sample — the real message uses the shop name",
+      "ownProducts": "{n} products have their own message settings — changes here do not apply to them",
+      "ownMore": "and {n} more",
+      "notYet": "Message types marked (not available yet) send nothing even when switched on"
     },
     "title": "Trip bookings",
     "menuHead": "Shop settings",

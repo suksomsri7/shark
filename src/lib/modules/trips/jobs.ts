@@ -529,9 +529,13 @@ export async function runPdpaPurge(
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 /** รอบของงาน trips.customerMessages (minute-jobs ลงทะเบียนทุก 15 นาที) — ตัวนับรอบ = floor(now / 15 นาที) ใช้หมุนลำดับร้าน (V2) */
 export const CUSTOMER_MESSAGES_EVERY_MIN = 15;
-export type CustomerMessagesResult = { units: number; reminder: number; retried: number; failed: CapacityJobFailure[]; more: boolean };
+/** rows (W5) = แถว log ที่งานเขียนในรอบนี้ แยกตามสถานะ (SENT · NO_CHANNEL · SKIPPED_QUIET · FAILED · QUOTA · SKIPPED_PRECHECK_* …) */
+export type CustomerMessagesResult = { units: number; reminder: number; retried: number; rows: Record<string, number>; failed: CapacityJobFailure[]; more: boolean };
 export async function runCustomerMessages(now: Date, opts?: CapacityJobOpts): Promise<CustomerMessagesResult> {
-  const out = { units: 0, reminder: 0, retried: 0 };
+  const out = { units: 0, reminder: 0, retried: 0, rows: {} as Record<string, number> };
+  const addRows = (rows: Record<string, number>) => {
+    for (const [st, n] of Object.entries(rows)) out.rows[st] = (out.rows[st] ?? 0) + n;
+  };
   const tally = new FailureTally();
   let more = false;
   const scoped = Array.isArray(opts?.tenantIds);
@@ -587,6 +591,7 @@ export async function runCustomerMessages(now: Date, opts?: CapacityJobOpts): Pr
         try {
           const r = await tripsReminderScan({ tenantId, unitId: u.id }, isRecord(u.settings) ? u.settings.timezone : null, now, ctl, (productId) => kindsOf(u.id, productId).includes("reminder1Day"));
           out.reminder += r.sent;
+          addRows(r.rows);
           more = more || r.more;
           if (r.quota) quotaUnits.add(u.id);
           if (r.failed) tally.add(tenantId, u.id, "SEND_FAILED", r.failed);
@@ -598,6 +603,7 @@ export async function runCustomerMessages(now: Date, opts?: CapacityJobOpts): Pr
       if ([...anyOn.values()].some(retryOn) && !tripsOutOfBudget(ctl)) {
         const r = await tripsRetryScan(tenantId, kindsOf, now, ctl, quotaUnits);
         out.retried += r.sent;
+        addRows(r.rows);
         more = more || r.more;
         if (r.failed) tally.add(tenantId, "", "SEND_FAILED", r.failed);
       }

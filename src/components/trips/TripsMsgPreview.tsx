@@ -2,9 +2,9 @@
 // TRIPS T1.8a ▸ ตัวอย่างข้อความถึงลูกค้า (ใบ T1.8 §4.8) — เลือกชนิด → ข้อความ th/en จากข้อความที่ยังไม่บันทึก (แก้ในกล่องนี้ได้) แทนค่าตัวอย่างคงที่
 //   ร้าน = ชื่อจริง · ค่าอื่นสมมุติ · ด่านเดียวกับตอนส่ง (checkTripsMsgTemplate) · ไม่ผ่าน ⇒ ป้าย "ใช้ข้อความมาตรฐานแทน" + แสดงข้อความมาตรฐาน · ไม่อ่านการจองจริง ◂
 import { useMemo, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import type { SettingsField } from "@/components/settings/settings-shared";
-import { TRIPS_MSG_KINDS_A, checkTripsMsgTemplate, tripsMsgVars, tripsPreviewWith, tripsTplIssueTh, type TripsMsgKindA } from "@/lib/modules/trips/notify-core";
+import { TRIPS_MSG_KINDS_A, checkTripsMsgTemplate, tripsMsgVars, tripsPreviewWith, tripsTplIssueText, type TripsMsgKindA } from "@/lib/modules/trips/notify-core";
 
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const textOf = (v: unknown, l: "th" | "en") => (typeof v === "string" ? (l === "th" ? v : "") : isRec(v) && typeof v[l] === "string" ? (v[l] as string) : "");
@@ -12,6 +12,7 @@ const BOX = "min-h-24 w-full min-w-0 rounded-lg border border-[color:var(--color
 
 export default function TripsMsgPreview({ fields, shopName }: { fields: readonly SettingsField[]; shopName: string }) {
   const t = useTranslations("trips");
+  const locale = useLocale(); // W5: รายการปัญหาตามภาษาของหน้า
   const byKind = useMemo(() => new Map(fields.map((f) => [f.key.slice("trips.msg.".length), f])), [fields]);
   const kinds = TRIPS_MSG_KINDS_A.filter((k) => byKind.has(k));
   const [kind, setKind] = useState<TripsMsgKindA>(kinds[0] ?? "confirmation");
@@ -49,7 +50,7 @@ export default function TripsMsgPreview({ fields, shopName }: { fields: readonly
           <p className="font-bold">{`${t("bk.msg.fallback")} · ${t("settings.msgPreview.fallback")}`}</p>
           <ul className="list-disc pl-5">
             {check.issues.map((i, ix) => (
-              <li key={ix}>{tripsTplIssueTh(i)}</li>
+              <li key={ix}>{tripsTplIssueText(i, locale)}</li>
             ))}
           </ul>
         </div>

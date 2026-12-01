@@ -474,6 +474,9 @@ const TABLE_TH: Record<string, TableSpecTh> = {
     ]),
   },
 };
+// T1.8 ▸ W6: สวิตช์ของ 11 ชนิดที่ T1.8a ยังไม่ส่ง ⇒ ป้าย "(ยังไม่เปิดใช้)" ◂
+for (const [k, f] of Object.entries(TABLE_TH["trips.msg.enabled"].fields ?? {}))
+  if (!["confirmation", "reminder1Day", "paymentDue"].includes(k)) Object.assign(f, { labelTh: `${f.labelTh} (ยังไม่เปิดใช้)`, shortTh: `${f.shortTh ?? f.labelTh} (ยังไม่เปิดใช้)` });
 
 // ─────────────────── defs ───────────────────
 const DEFS: SettingDef[] = [

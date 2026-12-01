@@ -56,6 +56,8 @@ export default function TripsSettings({ vm, unitSlug, actions }: Props) {
   );
   const fields = useMemo(() => vm.form.groups.flatMap((g) => g.fields), [vm.form]);
   const msgFields = fields.filter((f) => /^trips\.msg\.(confirmation|reminder1Day|paymentDue)$/.test(f.key)); // TRIPS T1.8a ▸ ตัวอย่างข้อความ ◂
+  // TRIPS T1.8a ▸ W3: สินค้าที่ตั้งค่าข้อความของตัวเอง (ชั้นหน่วย) — ชื่อไม่เกิน 5 แล้ว "และอีก N" ◂
+  const msgOwn = vm.scope === "UNIT" ? [...new Map(vm.productOverrides.filter((o) => o.key.startsWith("trips.msg.")).map((o) => [o.productId, o.titleTh])).values()] : [];
   const productName = vm.productId ? (vm.products.find((p) => p.id === vm.productId)?.titleTh ?? "") : null;
 
   const editModel = useMemo(() => {
@@ -227,6 +229,17 @@ export default function TripsSettings({ vm, unitSlug, actions }: Props) {
                 {fs.map((f) => (
                   <FieldRow key={f.key} f={f} vm={vm} t={t} />
                 ))}
+                {s.groups.includes("msg") && msgOwn.length ? (
+                  <p data-testid="trips-settings-msg-own-products" data-count={msgOwn.length} className="break-words text-sm text-[color:var(--color-ink-soft)]">
+                    {`${t("settings.msgPreview.ownProducts", { n: msgOwn.length })}: ${msgOwn.slice(0, 5).join(", ")}`}
+                    {msgOwn.length > 5 ? ` ${t("settings.msgPreview.ownMore", { n: msgOwn.length - 5 })}` : ""}
+                  </p>
+                ) : null}
+                {s.groups.includes("msg") ? (
+                  <p data-testid="trips-settings-msg-notyet" className="text-sm text-[color:var(--color-muted)]">
+                    {t("settings.msgPreview.notYet")}
+                  </p>
+                ) : null}
                 {s.groups.includes("msg") && msgFields.length ? <TripsMsgPreview fields={msgFields} shopName={vm.unitName} /> : null}
               </section>
             );

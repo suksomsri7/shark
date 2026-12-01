@@ -4,7 +4,7 @@
 //   ตัวแปร th/en (ไม่มีชื่อ/เบอร์/อีเมล) · ด่านแม่แบบ (R9) · ตัวแสดงตัวอย่าง
 // 🔴 pure: ไม่แตะฐาน · ไม่อ่านเวลาเครื่อง (ผู้เรียกส่ง now) · ไม่ใช่ T1.8b (ชนิดอื่นนอก a = ไม่ส่ง)
 // ─────────────────────────────────────────────────────────────
-import { findForbiddenTerms } from "@/lib/core/settings/legal/th-rental-2568";
+import { findForbiddenTerms, normalizeLegalText } from "@/lib/core/settings/legal/th-rental-2568";
 import { getDef } from "@/lib/core/settings/registry";
 import { renderTemplate } from "@/lib/core/settings/template";
 import type { SettingDef } from "@/lib/core/settings/types";
@@ -129,7 +129,8 @@ export type TripsVarFacts = {
 export function tripsMsgVars(f: TripsVarFacts, locale: "th" | "en"): Record<string, string> {
   const title = localize(isRec(f.productTitle) ? (f.productTitle as I18nText) : null, locale).text ?? "";
   const mp = isRec(f.meetingPoint) && isRec(f.meetingPoint.text) ? localize(f.meetingPoint.text as I18nText, locale).text : null;
-  const link = f.link ? (locale === "en" ? `${f.link}${f.link.includes("?") ? "&" : "?"}lang=en` : f.link) : "";
+  // W5: ลิงก์มีภาษาเสมอ (th ⇒ ?lang=th · en ⇒ ?lang=en)
+  const link = f.link ? `${f.link}${f.link.includes("?") ? "&" : "?"}lang=${locale}` : "";
   return {
     ร้าน: f.shopName,
     สินค้า: title,
@@ -150,12 +151,12 @@ export type TripsTplIssue = { code: "FORBIDDEN_TERM" | "LINK_REQUIRED" | "TOO_LO
 /** ตัวแปรที่ข้อความใช้ได้ (= คีย์ของ tripsMsgVars · T70 9 ตัว) — นอกนี้ = UNKNOWN_VAR (V8) */
 const KNOWN_VARS: readonly string[] = ["ร้าน", "สินค้า", "วันเดินทาง", "เวลารับ", "จุดนัด", "ยอดค้าง", "ครบกำหนด", "ลิงก์", "รหัสจอง"];
 const VAR_RE = /\{([^{}]+)\}/g;
-const FORBIDDEN = ["อัตโนมัติ", "automatic", "การันตี", "รับประกัน", "guarantee", "คืนเงินภายใน", "refund within"];
-/** "ทันที"/"immediately" ห้ามเฉพาะในวลีคืนเงิน/ยืนยัน (R9) */
-const NOW_PHRASE: readonly [RegExp, string][] = [
-  [/(คืนเงิน|ยืนยัน)\S{0,12}ทันที|ทันที\S{0,6}(คืนเงิน|ยืนยัน)/, "ทันที"],
-  [/\b(refund\w*|confirm\w*)\W+(\w+\W+){0,2}immediately\b|\bimmediately\W+(\w+\W+){0,2}(refund\w*|confirm\w*)/i, "immediately"],
-];
+/**
+ * W4: คำต้องห้ามแบบคำเดี่ยว (ไม่มีเงื่อนไขระยะห่างระหว่างคำ) — เทียบหลัง normalizeLegalText ของแกน
+ * (ตัดอักขระความกว้างศูนย์/ช่องว่าง/เครื่องหมาย · ตัวพิมพ์เล็ก) ⇒ "right away" = "rightaway" · automatic ครอบ automatically · guarantee ครอบ guaranteed
+ */
+const FORBIDDEN = ["ทันที", "อัตโนมัติ", "การันตี", "รับประกัน", "คืนเงินภายใน", "immediately", "instantly", "right away", "automatic", "guarantee", "refund within"];
+const FORBIDDEN_NORM = FORBIDDEN.map((term) => ({ term, norm: normalizeLegalText(term) }));
 const MAX_CHARS = 1000;
 const THAI_RE = /[฀-๿]/;
 function textsOf(value: unknown): string[] {
@@ -174,8 +175,8 @@ export function checkTripsMsgTemplate(kind: string, value: unknown): { ok: true 
   for (const locale of ["th", "en"] as const) {
     const text = v[locale];
     if (locale === "en" && !text) continue;
-    const low = text.toLowerCase();
-    for (const term of [...FORBIDDEN.filter((x) => low.includes(x)), ...findForbiddenTerms(text), ...NOW_PHRASE.filter(([re]) => re.test(text)).map(([, t]) => t)])
+    const hay = normalizeLegalText(text);
+    for (const term of [...FORBIDDEN_NORM.filter((x) => hay.includes(x.norm)).map((x) => x.term), ...findForbiddenTerms(text)])
       issues.push({ code: "FORBIDDEN_TERM", term, locale });
     if (isTripsMsgKindA(kind) && !text.includes("{ลิงก์}")) issues.push({ code: "LINK_REQUIRED", locale });
     if (Array.from(text).length > MAX_CHARS) issues.push({ code: "TOO_LONG", locale });
@@ -185,15 +186,18 @@ export function checkTripsMsgTemplate(kind: string, value: unknown): { ok: true 
   }
   return issues.length ? { ok: false, issues } : { ok: true };
 }
-/** ข้อความไทยของปัญหาแม่แบบ (ตอนบันทึก) */
-export function tripsTplIssueTh(i: TripsTplIssue): string {
-  const where = i.locale === "en" ? "ข้อความภาษาอังกฤษ" : "ข้อความภาษาไทย";
-  if (i.code === "FORBIDDEN_TERM") return `${where}มีคำที่ใช้ไม่ได้: «${i.term ?? ""}»`;
-  if (i.code === "LINK_REQUIRED") return `${where}ต้องมี {ลิงก์}`;
-  if (i.code === "TOO_LONG") return `${where}ยาวเกิน ${MAX_CHARS} ตัวอักษร`;
-  if (i.code === "UNKNOWN_VAR") return `${where}มีตัวแปรที่ไม่รู้จัก: {${i.term ?? ""}}`;
-  return "ข้อความภาษาอังกฤษมีอักษรไทยนอกวงเล็บตัวแปร";
+/** ข้อความของปัญหาแม่แบบตามภาษาของหน้า (W5 · th = ตอนบันทึก/ค่าเริ่ม) */
+export function tripsTplIssueText(i: TripsTplIssue, locale: string = "th"): string {
+  const en = locale === "en";
+  const where = i.locale === "en" ? (en ? "English text" : "ข้อความภาษาอังกฤษ") : en ? "Thai text" : "ข้อความภาษาไทย";
+  const term = i.term ?? "";
+  if (i.code === "FORBIDDEN_TERM") return en ? `${where} contains a word that cannot be used: «${term}»` : `${where}มีคำที่ใช้ไม่ได้: «${term}»`;
+  if (i.code === "LINK_REQUIRED") return en ? `${where} must include {ลิงก์}` : `${where}ต้องมี {ลิงก์}`;
+  if (i.code === "TOO_LONG") return en ? `${where} is longer than ${MAX_CHARS} characters` : `${where}ยาวเกิน ${MAX_CHARS} ตัวอักษร`;
+  if (i.code === "UNKNOWN_VAR") return en ? `${where} has an unknown variable: {${term}}` : `${where}มีตัวแปรที่ไม่รู้จัก: {${term}}`;
+  return en ? "The English text has Thai letters outside variable braces" : "ข้อความภาษาอังกฤษมีอักษรไทยนอกวงเล็บตัวแปร";
 }
+export const tripsTplIssueTh = (i: TripsTplIssue): string => tripsTplIssueText(i, "th");
 
 /** ข้อความมาตรฐานของทะเบียน (ค่าเริ่ม _fallback ของ trips.msg.<kind>) */
 export function tripsStandardText(kind: string): unknown {

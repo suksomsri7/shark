@@ -23,6 +23,13 @@ const ROW = "flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y
 // TRIPS T1.8a ▸ สถานะแถวบันทึกข้อความ ⇒ ป้าย (SKIPPED_PRECHECK_ERASED = ลบข้อมูลผู้จอง · SKIPPED_PRECHECK_* อื่น = การจองเปลี่ยน) ◂
 const MSG_ST = ["SENT", "NO_CHANNEL", "SKIPPED_CONSENT", "SKIPPED_QUIET", "FAILED", "QUOTA", "SENDING"];
 const msgStKey = (s: string) => (s === "SKIPPED_PRECHECK_ERASED" ? "bk.msg.erased" : `bk.msg.st.${MSG_ST.includes(s) ? s : "CHANGED"}`);
+// W1 ▸ ป้ายสถานะข้อความตัดบรรทัดได้ (Pill กลาง nowrap ⇒ ล้นจอ 360–414 เมื่ออังกฤษยาว) ◂
+const MSG_PILL = "inline-flex max-w-full min-w-0 items-center whitespace-normal break-words rounded-md px-2 py-0.5 text-left text-sm";
+const MSG_PILL_SHAPE = {
+  solid: "border border-[color:var(--color-ink)] text-[color:var(--color-ink)]",
+  dashed: "border border-dashed border-[color:var(--color-ink-soft)] text-[color:var(--color-ink-soft)]",
+  muted: "border border-transparent bg-[color:var(--color-surface-2)] text-[color:var(--color-muted)]",
+} as const;
 
 function Section({ "data-testid": testid, title, children }: { "data-testid"?: string; title: string; children: ReactNode }) {
   return (
@@ -265,14 +272,27 @@ export default function BookingDrawer({ unitSlug, vm, base, q, channels }: { uni
           {/* TRIPS T1.8a ▸ ข้อความถึงลูกค้า (ใบ T1.8 §4.9) — สถานะจากบันทึกของประตูส่ง · ป้ายข้อความมาตรฐาน · ไม่มีปุ่มส่งซ้ำ ◂ */}
           <Section data-testid="trips-bk-msgs" title={t("bk.msg.title")}>
             {vm.erased ? <p className="text-sm text-[color:var(--color-muted)]">{t("bk.msg.erased")}</p> : null}
+            {/* W2 ▸ ทำไมลูกค้าอาจไม่ได้ข้อความ (สวิตช์ปิด · เอเจนซี่แจ้งเอง · ไม่มีช่องทาง LINE) ◂ */}
+            {!vm.erased && vm.messagesReach ? (
+              <p data-testid="trips-bk-msg-reach" data-reach={vm.messagesReach} className="break-words text-sm text-[color:var(--color-ink-soft)]">
+                {t(`bk.msg.reach.${vm.messagesReach}`)}
+              </p>
+            ) : null}
             {vm.messages.length ? (
               <ul className="flex min-w-0 flex-col gap-1.5">
                 {vm.messages.map((m, ix) => (
                   <li key={`${m.kind}-${ix}`} data-testid={`trips-bk-msg-${m.kind}`} data-status={m.status} className={ROW}>
-                    <span className="min-w-0 text-[color:var(--color-ink)]">{t(`bk.msg.kind.${m.kind}`)}</span>
-                    <span className="flex flex-wrap items-center gap-1">
-                      <Pill shape={m.status === "SENT" ? "solid" : "dashed"}>{t(msgStKey(m.status))}</Pill>
-                      {m.fallback ? <Pill shape="muted">{t("bk.msg.fallback")}</Pill> : null}
+                    <span className="min-w-0 text-[color:var(--color-ink)]">
+                      {t(`bk.msg.kind.${m.kind}`)}
+                      <span data-testid="trips-bk-msg-at" className="ml-2 text-[color:var(--color-muted)]">
+                        {m.atLocal}
+                      </span>
+                    </span>
+                    <span className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
+                      <span data-testid="trips-bk-msg-status" className={`${MSG_PILL} ${MSG_PILL_SHAPE[m.status === "SENT" ? "solid" : "dashed"]}`}>
+                        {t(msgStKey(m.status))}
+                      </span>
+                      {m.fallback ? <span className={`${MSG_PILL} ${MSG_PILL_SHAPE.muted}`}>{t("bk.msg.fallback")}</span> : null}
                     </span>
                   </li>
                 ))}

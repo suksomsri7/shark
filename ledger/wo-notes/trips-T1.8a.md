@@ -124,3 +124,45 @@
 - V9: ตรวจแค่ว่า trips ไม่มี import แบบ static ของ notify-customer · ไม่ได้ไล่กราฟโหลดทั้งหมดของ facade (party/booking/manifest) ว่าไม่ดึง chat/`next/server` ทางอื่น
 - หนี้มติรอบ 5: m4 · m5 · m9 · **m6 (ก่อนขึ้น main ตรวจ SettingValue `trips.msg.enabled` บน prod)** — ไม่ได้ทำในใบนี้
 - ภาพฉาก · lint · ชุดถดถอยเต็ม — ไม่อยู่ในรายการที่สั่งรัน
+
+## รอบ 4 (1 ธ.ค. · ผู้สร้าง r4 · มติรอบ 6 W1–W6 · ฐาน a5c8995ab)
+### ไฟล์ (+/− ของ r4 เทียบ a5c8995ab · สะสมเทียบ merge-base effcf8120 · งบมติรอบ 6)
+| ไฟล์ | r4 | สะสม | งบ |
+|---|---|---|---|
+| `src/lib/modules/trips/notify.ts` | +53/−20 | +419 | 450 |
+| `src/lib/modules/trips/notify-core.ts` | +22/−18 | +215 | 270 |
+| `src/lib/modules/trips/jobs.ts` | +8/−2 | +98/−1 | +220 |
+| `src/lib/modules/trips/booking-screens.ts` | +7/−4 | +12/−1 | +56 |
+| `src/components/trips/BookingDrawer.tsx` | +24/−4 | +44 | +60 |
+| `src/components/trips/TripsSettings.tsx` | +13 | +16 | +30 |
+| `src/components/trips/TripsMsgPreview.tsx` | +4/−3 | +73 | +90 |
+| `src/lib/core/settings/defs/trips.ts` | +3 (ป้ายเท่านั้น) | +8/−4 | +8/−4 |
+| `src/messages/{th,en}/trips.json` | +10/−2 ต่อไฟล์ | +37 ต่อไฟล์ | +30 เดิม +20 |
+ไม่แตะ notify-customer.ts · trips-settings.ts · ไม่มี migration/คีย์ใหม่ · ไม่แก้ข้อสอบ
+
+### การตัดสินใจต่อมติ
+- **W1** ลิ้นชักไม่ใช้ `Pill` กลาง (nowrap · ProductsScreenParts อยู่นอกงบ) สำหรับป้ายข้อความ — ใช้ span ของลิ้นชักเอง `whitespace-normal break-words max-w-full` รูปเดียวกับ Pill (solid/dashed/muted) · testid `trips-bk-msg-status`
+- **W2** `tripBookingMessages` คืน `{ messages, reach }` · คิวรีงวดเดิมถูกแทนด้วยคิวรีดิบเดียว (งวดของการจอง + ช่องทาง/ผู้จอง/collectMode/agentAccountId/snapshot agencyWho + EXISTS รหัสผูก TRIP_BOOKING ที่ใช้แล้ว) · ค่าตั้งอ่านทุกครั้ง (สวิตช์ + แม่แบบ 3 ชนิดคิวรีเดียว · เดิมอ่านเฉพาะเมื่อมีแถว) ⇒ คิวรีเพิ่มสูงสุด 2 (แถวค่าตั้ง + โปรไฟล์ เมื่อการจองไม่มีแถว log) · ตัดสิน: สวิตช์ของสินค้าปิดทุกชนิด ⇒ `OFF` · การจองเอเจนซี่ (V7) ที่ snapshot ไม่ใช่ SHOP_FULL/SHOP_OPS_ONLY ⇒ `AGENCY` · ไม่มีรหัสผูก และไม่ใช่ (COUNTER/POS + มีผู้จอง) ⇒ `NO_RECIPIENT` · อื่น ⇒ null · ล้ม ⇒ `{ messages: [], reach: null }` (V5) · VM `messagesReach` · ลิ้นชักแสดงเมื่อไม่ถูกลบ: testid `trips-bk-msg-reach` + `data-reach`
+- **W3** ไม่แตะ screens.ts (นอกงบ) — ใช้ `vm.productOverrides` ที่มีอยู่ (คีย์ `trips.msg.*` · ชั้นหน่วย) ⇒ จำนวนสินค้าไม่ซ้ำ + ชื่อ ≤ 5 + "และอีก N" · testid `trips-settings-msg-own-products` + `data-count`
+- **W4** `checkTripsMsgTemplate` เทียบบน `normalizeLegalText` (ส่งออกจาก `core/settings/legal/th-rental-2568` ไฟล์เดียวกับ `findForbiddenTerms` ที่ notify-core import อยู่แล้ว ⇒ ไม่มีเส้นโมดูลใหม่ · fitness ผ่าน) · คำเดี่ยว: ทันที อัตโนมัติ การันตี รับประกัน คืนเงินภายใน immediately instantly right away automatic guarantee refund within (automatic ครอบ automatically · guarantee ครอบ guaranteed) · ลบเงื่อนไขวลี "ทันที" เดิม · แม่แบบมาตรฐาน 10 ชนิดไม่มีคำเหล่านี้ (P-4 ส่วน "ค่าเริ่ม 3 ชนิดผ่าน" ยังเขียว)
+- **W5** (ก) `tripsTplIssueText(issue, locale)` th/en · ตัวอย่างใช้ `useLocale()` · ตอนบันทึก (`trips-settings.ts` → `messageTh` ของเครื่องยนต์) ยังไทย — ฝั่งเซิร์ฟเวอร์ไม่รู้ภาษาของหน้าและช่องของแกนชื่อ messageTh (หนี้) · (ข) ลิงก์ไทยมี `?lang=th` เสมอ · (ค) VM `messages[].atLocal` = `localStamp(unit.tz, at)` · ลิ้นชัก testid `trips-bk-msg-at` · (ง) งานคืน `rows: Record<สถานะ, จำนวน>` นับทุกผลที่เขียนแถว (มีกุญแจ · ไม่ซ้ำ · ไม่ใช่ผลก่อนประตู) ทั้งเตือนและลองซ้ำ
+- **W6** `defs/trips.ts` เติม " (ยังไม่เปิดใช้)" ที่ labelTh/shortTh ของ 11 ชนิดในตาราง `trips.msg.enabled` (หลังสร้าง TABLE_TH · ไม่แก้บรรทัดเดิม เพื่อคง −4) · หน้าตั้งค่ามีบรรทัดอธิบาย `settings.msgPreview.notYet` (th/en) testid `trips-settings-msg-notyet` · ป้ายแถวของเครื่องยนต์เป็นไทยอย่างเดียว (ฟอร์มกลางไม่มี en) ⇒ หน้า en เห็น "(ยังไม่เปิดใช้)" ที่แถว + คำอธิบายอังกฤษ "(not available yet)" (หนี้แกน)
+
+### ข้อความใหม่ (th / en)
+- `bk.msg.reach.OFF` ร้านยังไม่เปิดข้อความแจ้งเตือน / The shop has not turned on customer messages
+- `bk.msg.reach.AGENCY` เอเจนซี่เป็นผู้แจ้งลูกค้า / The agency informs the customer
+- `bk.msg.reach.NO_RECIPIENT` ไม่มีช่องทาง LINE ของลูกค้า — ร้านต้องติดต่อเอง / No customer LINE channel — the shop must contact the customer
+- `settings.msgPreview.ownProducts` สินค้า {n} รายการตั้งค่าข้อความของตัวเอง — การเปลี่ยนที่นี่ไม่มีผลกับสินค้านั้น / {n} products have their own message settings — changes here do not apply to them
+- `settings.msgPreview.ownMore` และอีก {n} / and {n} more
+- `settings.msgPreview.notYet` ชนิดที่มีป้าย (ยังไม่เปิดใช้) ยังไม่ส่งข้อความแม้เปิดสวิตช์ / Message types marked (not available yet) send nothing even when switched on
+
+### ผลรัน r4b
+- `qc-trips-t1.8` = **94/97** (`scratchpad/t1.8a/r4b-t18.log`) — แดง: **P-4** (บรรทัด 505 "'ทันที' นอกวลีคืนเงิน/ยืนยันต้องผ่าน" ขัดมติ W4) · **S-1** (`TripsSettings.tsx +16` จำกัด +15 ในข้อสอบ · มติให้ +30 · ไฟล์ข้อความ +37 จะแดงต่อ (ข้อสอบ +30 · มติ +50)) · **S-3** (`automation/labels.ts` ต่างจาก session/trips — session/trips เดินหน้า (W1.4b1 · 422bea918) หลังรวมเข้ากิ่งนี้ · ไม่ใช่ไฟล์ของใบ)
+- `qc-trips-t1.3` = 123/124 — แดง **S-13** แตะ `src/lib/platform/trips-book.ts` = ต่างจาก session/trips ปลายทางเดียวกัน (W1.4b1) ไม่ใช่งานของใบ
+- `qc-trips-t0.1` = 96/96 · typecheck 0 error · fitness 54/54 findings 0
+
+### ยังไม่ได้ตรวจ (r4)
+- ภาพจริงของลิ้นชัก 360–414 (W1) และหน้าตั้งค่า (W3 · W6) — ห้าม build/เปิดเซิร์ฟเวอร์
+- W2 ใช้ "มีรหัสผูกที่ใช้แล้ว" แทนการตรวจ Party ของผู้ติดต่อเทียบผู้จองแบบ recipientOf (อาจบอกว่ามีช่องทางทั้งที่ตอนส่งจะข้ามผู้ติดต่อนั้น) · เอเจนซี่ที่ไม่มี snapshot ⇒ AGENCY (ตอนส่งอ่านค่าสดชั้น AGENT)
+- ข้อสอบยังไม่มีข้อของ W1–W6
+- กิ่งตามหลัง session/trips (W1.4b1) ⇒ ควรรวม session/trips ก่อนรับ

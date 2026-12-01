@@ -19,7 +19,7 @@ import { isCalendarYmd } from "./departure-view-core";
 import { TRIP_REFUND_OPEN_STATUSES, TRIP_TENDERS } from "./money-core";
 import { tripMoneySummary } from "./money";
 import { listTripRefunds } from "./refund";
-import { tripBookingMessages, type TripBookingMessage } from "./notify"; // TRIPS T1.8a ▸ ◂
+import { tripBookingMessages, type TripBookingMessage, type TripMsgReach } from "./notify"; // TRIPS T1.8a ▸ ◂
 import { CANCEL_OVERDUE_DEP, CANCEL_PENDING_DEP, bookingCancelChoiceOf, type BookingCancelChoiceVM } from "./cancel-departure"; // TRIPS T1.6a1 ◂
 import { tripsFail, tripsUnitGate, type TripsFail, type TripsScreenCtx, type TripsUnitGate } from "./pickup";
 import {
@@ -294,7 +294,9 @@ export type BookingDetailVM = {
   refunds: { requestId: string; status: string; amountSatang: number; createdLocal: string }[];
   actions: { pay: boolean; qr: boolean; approve: boolean; reject: boolean; cancel: boolean; change: false; refund: false };
   /** TRIPS T1.8a ▸ ข้อความถึงลูกค้าของการจองนี้ (กุญแจตรงตัว · ไม่มีแถว = ไม่แสดง · fallback = ส่งข้อความมาตรฐานแทนแม่แบบของร้าน) ◂ */
-  messages: TripBookingMessage[];
+  messages: (TripBookingMessage & { atLocal: string })[];
+  /** TRIPS T1.8a ▸ W2: ทำไมลูกค้าอาจไม่ได้ข้อความ (OFF · AGENCY · NO_RECIPIENT · null = ส่งได้) — คำนวณตอนเปิด ไม่เขียนแถว ◂ */
+  messagesReach: TripMsgReach;
   /** TRIPS T1.8a ▸ ผู้จองถูกลบทุกแบบ (piiPurgedAt · ไม่มีผู้จอง · ป้าย booker.erased) = ตัวตัดสินเดียวกับ notify.ts ⇒ ไม่ส่งข้อความ (V8) ◂ */
   erased: boolean;
   /** TRIPS T1.6a1 ▸ ทางออกบนรอบที่ร้านยกเลิก (null = รอบปกติ) ◂ */
@@ -588,7 +590,7 @@ export async function loadBookingDetailVM(ctx: TripsScreenCtx, input: unknown, o
   if (!b) return tripsFail("NOT_FOUND");
   const sctx = sellCtxOf(g, now);
   const purged = b.piiPurgedAt !== null;
-  const [built, summary, refundList, profile, messages] = await Promise.all([
+  const [built, summary, refundList, profile, msgs] = await Promise.all([
     buildRows(g, unit, now, [b]),
     tripMoneySummary(sctx, { bookingId: b.id }),
     listTripRefunds(sctx, { bookingId: b.id, limit: 50 }),
@@ -646,7 +648,8 @@ export async function loadBookingDetailVM(ctx: TripsScreenCtx, input: unknown, o
       travellers: { seats, names: passengers.map((x) => x.fullName).filter((n) => n.trim() !== ""), formsAvailable: false },
       refunds: refundList.ok ? refundList.value.items.map((r) => ({ requestId: r.id, status: r.status, amountSatang: r.amountSatang, createdLocal: localYmd(unit.tz, r.createdAt) })) : [],
       actions: { pay, qr: pay, approve, reject: approve, cancel: g.can(CANCEL) && UNPAID_CANCEL_STATUSES.includes(b.status), change: false, refund: false },
-      messages,
+      messages: msgs.messages.map((m) => ({ ...m, atLocal: localStamp(unit.tz, m.at) })), // T1.8a ▸ W5 เวลาตามเขตเวลาร้าน ◂
+      messagesReach: msgs.reach,
       erased: purged || b.bookerPartyId === null || (isRec(b.typedBooker) && b.typedBooker.erased === true), // T1.8a ▸ V8 ◂
       cancelChoice: await bookingCancelChoiceOf(g.db as unknown as Parameters<typeof bookingCancelChoiceOf>[0], g, b, now, { refund: g.can("trips.refund.request"), close: g.can(CANCEL), approve: g.can("trips.refund.approve"), execute: g.can("trips.refund.execute") }),
     },
