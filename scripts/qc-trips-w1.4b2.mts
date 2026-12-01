@@ -104,7 +104,7 @@ const LIMITED: [string, number, number][] = [
   [CMP + "BookingDialogs.tsx", 0, 34], [CMP + "DepartureCancel.tsx", 2, 11], ["src/lib/platform/trips-book-core.ts", 0, 20], ["src/lib/platform/trips-book.ts", 2, 16], ["src/components/book/BookReservation.tsx", 6, 42],
   ["src/messages/th/trips.json", 6, 108], ["src/messages/en/trips.json", 6, 108], ["src/messages/th/book.json", 2, 10], ["src/messages/en/book.json", 2, 10], ["scripts/visual-trips.mts", 1, 85],
   ["src/app/book/[shop]/my/[token]/page.tsx", 2, 8], // ORACLE รอบ 2 · มติ K1 (งบใหม่ + หน้า my/[token] จาก K4)
-  [MOD + "refund.ts", 6, 40], // ORACLE รอบ 3 · มติ L1: ไฟล์ b1 ไฟล์เดียวที่แก้ได้ (ในรั้ว TRIPS W1.4b2 — S-3)
+  [MOD + "refund.ts", 6, 50], // ORACLE รอบ 4 · มติ N (เดิม −6/+40) · รอบ 3 · มติ L1: ไฟล์ b1 ไฟล์เดียวที่แก้ได้ (ในรั้ว TRIPS W1.4b2 — S-3)
 ];
 /** ไฟล์ของผู้เขียนข้อสอบ/ผู้คุม (ไม่นับเป็นการแตะของ builder) */
 const ORACLE_FILES = ["scripts/qc-trips-w1.4b2.mts"];
@@ -495,7 +495,7 @@ try {
       // ── วันนี้ uA (ความจุ 10 = รอบว่าง) ──
       for (const k of ["RV", "LV", "AV", "E0", "PG1", "AG", "USD", "PEN", "PNR", "D_RV", "D_SH", "D_OV", "D_LH", "D_ST", "D_CU", "D_DC", "D_NS", "VMRO"]) await exp(k);
       // ── รอบที่จะเต็มหลังหมดเวลา (ความจุ 2) · รอบ 3: QA QB (มติ L1) · NN (L7 ผู้ใช้ไม่มีชื่อ) ──
-      for (const k of ["SIB", "RQ", "RA", "RD", "RR", "RR2", "RQQ", "LO", "D_SO", "AF", "AF2", "M6", "QA", "QB", "NN"]) await exp(k, { cap: 2 });
+      for (const k of ["SIB", "RQ", "RA", "RD", "RR", "RR2", "RQQ", "LO", "D_SO", "AF", "AF2", "M6", "QA", "QB", "NN", "N1L", "N2L", "N2C", "N1R"]) await exp(k, { cap: 2 });
       await exp("SIB2", { cap: 6 });
       await exp("D_PU", { promo: promoCode }); await exp("PU2", { promo: promoCode });
       await exp("GR", { prod: "PG" }); // หน่วย X11 = 24 ชม.
@@ -507,7 +507,7 @@ try {
       // ตัวกวาดจริง: เมื่อวานก่อน แล้ววันนี้
       for (const at of [addMs(TX, -DAY), TX]) { const ex = await call("runExpireHolds", at, { tenantIds: [tA] }); ok(ex.ok !== "THROW", `runExpireHolds ${isoOf(at)}: ${fmt(ex)}`); }
       // เติมรอบให้เต็ม (การจองจริงที่จ่ายครบ)
-      for (const k of ["RQ", "RA", "RD", "RR", "RR2", "RQQ", "LO", "D_SO", "AF", "AF2", "M6", "QA", "QB", "NN"]) await tryFx(k, () => fill(`fill_${k}`, `d_${k}`, 2));
+      for (const k of ["RQ", "RA", "RD", "RR", "RR2", "RQQ", "LO", "D_SO", "AF", "AF2", "M6", "QA", "QB", "NN", "N1L", "N2L", "N2C", "N1R"]) await tryFx(k, () => fill(`fill_${k}`, `d_${k}`, 2));
       await tryFx("NC", () => fill("fill_NC", "d_NC", 2, { prod: "PN" }));
       // พี่น้อง (§4.2): ผู้จองเดิม (เบอร์/ชื่อเดิม) จองรอบเดิมหลังหมดเวลา — SIB เต็ม (จ่ายครบ) · SIB2 ยังมีที่ (CONFIRMED ไม่จ่าย)
       for (const [k, payFull] of [["SIB", true], ["SIB2", false]] as const) await tryFx(k, async () => {
@@ -561,19 +561,22 @@ try {
       // ── ORACLE รอบ 3 · มติ L1 / L7 ──
       for (const [k, m] of [["QA", 10], ["QB", 11]] as const) await tryFx(k, () => lateOk(BK[k] as Bk, DEP1, { now: addMs(TL, m * MIN) })); // คำขอ LATE QUOTED
       await tryFx("NN", () => lateOk(BK.NN as Bk, DEP1, { now: addMs(TL, 9 * MIN), who: "nn" })); // ผู้กดไม่มีชื่อ
-      await tryFx("DX", async () => { // คำขอคืนเต็มของรอบที่ร้านยกเลิก ที่ QUOTED (เงินเข้าหลังยกเลิก · F1) — T1.6a1 จริง
-        await mkDep("d_DX"); const dx = await mkBk("DX", "d_DX", { pay: "PAY_LATER", now: addMs(TX, MIN) });
-        V(await call("recordTripPayment", staff({ now: addMs(TX, 2 * MIN) }), { bookingId: dx.id, amountSatang: DEP1, tender: "TRANSFER", reference: `DX1 ${hex(4)}`, idempotencyKey: `c${hex(6)}` }), "มัดจำ DX");
-        const d = (await q<Rec>(`SELECT version FROM "TripDeparture" WHERE id = $1`, [DEP.d_DX]))[0] ?? {};
-        V(await call("cancelDepartureWithBookings", tc("oa"), { unitId: uA, departureId: DEP.d_DX, expectedVersion: num(d.version), kind: "EXTERNAL", reason: "คลื่นลมแรง ประกาศเตือนภัย", confirmBookings: 1, idempotencyKey: `cd${hex(6)}` }, { now: addMs(TL, -HOUR) }), "ยกเลิกรอบ d_DX");
-        V(await call("recordTripPayment", staff({ now: addMs(TL, -40 * MIN) }), { bookingId: dx.id, amountSatang: 50_000, tender: "TRANSFER", reference: `DX2 ${hex(4)}`, idempotencyKey: `c${hex(6)}` }), "เงินเข้าหลังยกเลิก DX");
-        V(await call("resolveCancelledBooking", tc("oa"), { unitId: uA, bookingId: dx.id, expectedVersion: num((await bk(dx.id)).version), choice: "REFUND", idempotencyKey: `rs${hex(6)}` }, { now: addMs(TL, -30 * MIN) }), "resolve REFUND DX");
+      const mkDepCancelQuoted = (k: string) => tryFx(k, async () => { // คำขอคืนเต็มของรอบที่ร้านยกเลิก ที่ QUOTED (เงินเข้าหลังยกเลิก · F1) — T1.6a1 จริง
+        await mkDep(`d_${k}`); const dx = await mkBk(k, `d_${k}`, { pay: "PAY_LATER", now: addMs(TX, MIN) });
+        V(await call("recordTripPayment", staff({ now: addMs(TX, 2 * MIN) }), { bookingId: dx.id, amountSatang: DEP1, tender: "TRANSFER", reference: `${k}1 ${hex(4)}`, idempotencyKey: `c${hex(6)}` }), `มัดจำ ${k}`);
+        const d = (await q<Rec>(`SELECT version FROM "TripDeparture" WHERE id = $1`, [DEP[`d_${k}`]]))[0] ?? {};
+        V(await call("cancelDepartureWithBookings", tc("oa"), { unitId: uA, departureId: DEP[`d_${k}`], expectedVersion: num(d.version), kind: "EXTERNAL", reason: "คลื่นลมแรง ประกาศเตือนภัย", confirmBookings: 1, idempotencyKey: `cd${hex(6)}` }, { now: addMs(TL, -HOUR) }), `ยกเลิกรอบ d_${k}`);
+        V(await call("recordTripPayment", staff({ now: addMs(TL, -40 * MIN) }), { bookingId: dx.id, amountSatang: 50_000, tender: "TRANSFER", reference: `${k}2 ${hex(4)}`, idempotencyKey: `c${hex(6)}` }), `เงินเข้าหลังยกเลิก ${k}`);
+        V(await call("resolveCancelledBooking", tc("oa"), { unitId: uA, bookingId: dx.id, expectedVersion: num((await bk(dx.id)).version), choice: "REFUND", idempotencyKey: `rs${hex(6)}` }, { now: addMs(TL, -30 * MIN) }), `resolve REFUND ${k}`);
       });
-      await tryFx("QS", async () => { // ตัวควบคุม: คำขอตามตารางยกเลิกปกติ (ไม่ใช่ทางคืนเต็ม) QUOTED — หน่วย uR (ไม่อนุมัติเอง)
-        await mkDep("d_QS", { prod: "PR" }); const b = await mkBk("QS", "d_QS", { prod: "PR", pay: "PAY_LATER", now: addMs(TX, MIN) });
-        V(await call("recordTripPayment", staff({ unit: uR, now: addMs(TX, 2 * MIN) }), { bookingId: b.id, amountSatang: DEP1, tender: "TRANSFER", reference: `QS ${hex(4)}`, idempotencyKey: `c${hex(6)}` }), "มัดจำ QS");
-        V(await call("requestTripRefund", staff({ unit: uR, now: TL }), { bookingId: b.id, expectedVersion: num((await bk(b.id)).version), reasonKind: "CUSTOMER", choice: "MONEY", reason: "ลูกค้าขอยกเลิก", idempotencyKey: `r${hex(6)}` }), "ยื่นคืน QS");
+      const mkLadderQuoted = (k: string) => tryFx(k, async () => { // ตัวควบคุม: คำขอคืนตามตารางยกเลิกปกติ (ไม่ใช่ทางคืนเต็ม) QUOTED — หน่วย uR (ไม่อนุมัติเอง)
+        await mkDep(`d_${k}`, { prod: "PR" }); const b = await mkBk(k, `d_${k}`, { prod: "PR", pay: "PAY_LATER", now: addMs(TX, MIN) });
+        V(await call("recordTripPayment", staff({ unit: uR, now: addMs(TX, 2 * MIN) }), { bookingId: b.id, amountSatang: DEP1, tender: "TRANSFER", reference: `${k} ${hex(4)}`, idempotencyKey: `c${hex(6)}` }), `มัดจำ ${k}`);
+        V(await call("requestTripRefund", staff({ unit: uR, now: TL }), { bookingId: b.id, expectedVersion: num((await bk(b.id)).version), reasonKind: "CUSTOMER", choice: "MONEY", reason: "ลูกค้าขอยกเลิก", idempotencyKey: `r${hex(6)}` }), `ยื่นคืน ${k}`);
       });
+      for (const k of ["DX", "N1D"]) await mkDepCancelQuoted(k);
+      for (const k of ["QS", "N1S"]) await mkLadderQuoted(k);
+      for (const [k, m] of [["N1L", 12], ["N2L", 13], ["N2C", 14], ["N1R", 15]] as const) await tryFx(k, () => lateOk(BK[k] as Bk, DEP1, { now: addMs(TL, m * MIN) })); // รอบ 4 · มติ N
     } catch (e) { fixErr = errMsg(e); console.log(`  ⚠️ ฟิกซ์เจอร์ล้ม: ${fixErr}`); }
   }
   const needFix = () => { needSetup(); ok(!fixErr, `ฟิกซ์เจอร์ล้ม: ${fixErr}`); };
@@ -1414,6 +1417,77 @@ try {
     eq((await reqRowOf(rq?.id)).status, "APPROVED", "APPROVED");
   });
   groupLine("L1");
+
+  // ═══════════════ N มติรอบ 4 (N1–N3 + ผู้ตรวจโค้ดเงิน · ORACLE รอบ 4) ═══════════════
+  console.log("\n── N: ยอดบนปุ่มบังคับเสมอบนทางคืนเต็ม · สตริงว่าง · audit/event หลังคิดใหม่ ──");
+  const decideAct = (tag: string, b: Bk, rqId: unknown, expected?: string) => runAction(MACT.mod?.decideTripRefundAction, tag, b.unit, [UNIT_SLUG[b.unit], { requestId: rqId, decision: "APPROVE", ...(expected === undefined ? {} : { expectedAmountSatang: expected }), idempotencyKey: `n${hex(6)}` }]);
+  /** ภาพถ่ายสิ่งที่การอนุมัติอาจเขียน: แถวคำขอ (status amount computed updatedAt) · audit ที่ targetId = คำขอ · outbox ที่ payload.requestId = คำขอ */
+  const reqSnap = async (id: unknown) => {
+    const r = await reqRowOf(id); const au = num((await q<{ n: number }>(`SELECT count(*)::int AS n FROM "AuditLog" WHERE "tenantId" = $1 AND "targetId" = $2`, [tA, String(id)]))[0]?.n);
+    const ob = num((await q<{ n: number }>(`SELECT count(*)::int AS n FROM "OutboxEvent" WHERE "tenantId" = $1 AND payload->>'requestId' = $2`, [tA, String(id)]).catch(() => [{ n: -1 }]))[0]?.n);
+    return [r.status, num(r.amountSatang), JSON.stringify(r.computed), isoOf(r.updatedAt), au, ob];
+  };
+  const NR: Record<string, string> = {};
+  await st("N-1", "[action] N1 ใบเสนอสดแต่ยอดบนปุ่มเก่า (แท็บค้าง): ทาง LATE (N1L) และทางร้านยกเลิกรอบ (N1D) — expectedAmountSatang = ยอด − 100 ⇒ STATE_CONFLICT QUOTE_CHANGED details.amountSatang = ยอดปัจจุบัน · แถวคำขอ/audit/event ไม่เปลี่ยน (ไม่มีการเขียนใด ๆ) · คำขอยัง QUOTED · ส่งยอดตรง ⇒ APPROVED · ตัวควบคุม: ทางตารางยกเลิกปกติ (N1S · สด) ส่งยอดผิดมาก็อนุมัติตามทางเดิม (ไม่อ่านช่องนี้)", async () => {
+    const bad: string[] = [];
+    for (const [k, path] of [["N1L", "LATE_PAYMENT"], ["N1D", "DEPARTURE_CANCEL"]] as const) {
+      const b = B(k); const rq = (await reqs(b.id)).filter((x) => asRec(x.computed)?.path === path).pop(); if (rq?.status !== "QUOTED") { bad.push(`${k} ${fmt(rq?.status)}`); continue; }
+      if (await staleOf(b, rq)) bad.push(`${k}: ใบเสนอไม่สด (ฟิกซ์เจอร์)`); const amt = num(rq.amountSatang); const s0 = await reqSnap(rq.id);
+      const r = await decideAct("appr", b, rq.id, String(amt - 100)); NR[`${k}.stale-tab`] = fmt([r.code, asRec(r.details)?.reason, asRec(r.details)?.amountSatang]);
+      if (!(r.ok === false && r.code === "STATE_CONFLICT" && asRec(r.details)?.reason === "QUOTE_CHANGED" && num(asRec(r.details)?.amountSatang) === amt)) bad.push(`${k} ยอดเก่า: ${fmt(r)}`);
+      if (!isDeepStrictEqual(await reqSnap(rq.id), s0)) bad.push(`${k}: มีการเขียน ${fmt(await reqSnap(rq.id))} ≠ ${fmt(s0)}`);
+      const r2 = await decideAct("appr", b, rq.id, String(amt)); NR[`${k}.exact`] = fmt([r2.ok, r2.code]); if (r2.ok !== true || (await reqRowOf(rq.id)).status !== "APPROVED") bad.push(`${k} ยอดตรง: ${fmt(r2)}`);
+    }
+    const sb = B("N1S"); const sq = (await reqs(sb.id))[0]; const r3 = await decideAct("appr", sb, sq?.id, String(num(sq?.amountSatang) + 12_345)); NR["N1S.ladder-wrong-amount"] = fmt([r3.ok, r3.code]);
+    if (r3.ok !== true || (await reqRowOf(sq?.id)).status !== "APPROVED") bad.push(`ตัวควบคุมทางตารางปกติ: ${fmt(r3)}`);
+    ok(bad.length === 0, bad.join(" · "));
+  });
+  await st("N-2", "[action] N2 expectedAmountSatang เป็นสตริงว่าง = ไม่ได้ส่ง: คำขอ LATE สด (N2L) ⇒ APPROVED ยอดเต็ม (ไม่ได้ QUOTE_CHANGED ยอด 0) · ตัวควบคุม: \"0\" ⇒ QUOTE_CHANGED ไม่มีการเขียน", async () => {
+    const b = B("N2L"); const rq = await curLate(b.id); ok(rq?.status === "QUOTED", `N2L ${fmt(rq?.status)}`); const s0 = await reqSnap(rq?.id);
+    const z = await decideAct("appr", b, rq?.id, "0"); codeR(z, "STATE_CONFLICT", "\"0\"", "QUOTE_CHANGED"); eq(await reqSnap(rq?.id), s0, "\"0\" ไม่มีการเขียน");
+    const r = await decideAct("appr", b, rq?.id, ""); NR["N2L.empty"] = fmt([r.ok, r.code, asRec(r.details)?.reason]); ok(r.ok === true, `สตริงว่าง: ${fmt(r)}`);
+    eq([(await reqRowOf(rq?.id)).status, num((await reqRowOf(rq?.id)).amountSatang)], ["APPROVED", DEP1], "APPROVED");
+  });
+  await st("N-3", "[db] N3 audit/event หลังคิดใหม่: QA (L1-2 · อนุมัติผ่านทางคิดใหม่ ยอดเท่า) ⇒ audit trips.refund.approve มี requotedFrom = gen เดิม · computed.gen ของคำขอ = requotedFrom + 1 · event trips.refund.approved ใช้ gen ใหม่ (คีย์ …:g<gen ใหม่>) · audit trips.refund.requote: QB (ยอดเปลี่ยน) changedFacts มี amount · DX (แค่ version · ส่งยอดผิด) มี bookingVersion ไม่มี amount — สองกรณีต่างกัน · ไม่มีชื่อ/เบอร์ผู้จองใน audit/event ของคำขอเหล่านี้", async () => {
+    const qa = B("QA"); const rq = await curLate(qa.id); ok(rq?.status === "DONE" || rq?.status === "APPROVED", `ต้องผ่าน L1-2 ก่อน (${fmt(rq?.status)})`);
+    const ap = (await q<Rec>(`SELECT after FROM "AuditLog" WHERE "tenantId" = $1 AND action = 'trips.refund.approve' AND "targetId" = $2`, [tA, rq?.id]))[0]; const from = asRec(ap?.after)?.requotedFrom;
+    ok(typeof from === "number", `audit อนุมัติไม่มี requotedFrom: ${fmt(ap?.after)}`); NR["QA.requotedFrom"] = String(from);
+    const gen = num(asRec(rq?.computed)?.gen); eq(gen, num(from) + 1, "gen ใหม่ = requotedFrom + 1");
+    const evk = (await q<Rec>(`SELECT "idempotencyKey" FROM "OutboxEvent" WHERE "tenantId" = $1 AND type = 'trips.refund.approved' AND payload->>'requestId' = $2`, [tA, rq?.id])).map((e) => String(e.idempotencyKey));
+    eq(evk.map((k) => k.endsWith(`:g${gen}`)), [true], `event approved ${fmt(evk)}`);
+    const cf = async (k: string, path: string) => { const id = (await reqs(B(k).id)).filter((x) => asRec(x.computed)?.path === path).pop()?.id; const a = await q<Rec>(`SELECT after FROM "AuditLog" WHERE "tenantId" = $1 AND action = 'trips.refund.requote' AND "targetId" = $2`, [tA, id]); return a.map((x) => String(asRec(x.after)?.changedFacts ?? "")); };
+    const qb = await cf("QB", "LATE_PAYMENT"), dx = await cf("DX", "DEPARTURE_CANCEL"); NR["requote.QB"] = fmt(qb); NR["requote.DX"] = fmt(dx);
+    ok(qb.length === 1 && qb[0]?.split(",").includes("amount"), `QB changedFacts ${fmt(qb)}`); ok(dx.length === 1 && dx[0]?.split(",").includes("bookingVersion") && !dx[0]?.split(",").includes("amount"), `DX changedFacts ${fmt(dx)}`); ok(qb[0] !== dx[0], "สองกรณีเหมือนกัน");
+    const bad: string[] = [];
+    for (const k of ["QA", "QB", "DX"]) { const b = BK[k] as Bk; const ids = (await reqs(b.id)).map((x) => String(x.id));
+      const txt = JSON.stringify([...(await q<Rec>(`SELECT after, before FROM "AuditLog" WHERE "tenantId" = $1 AND "targetId" = ANY($2::text[])`, [tA, ids])), ...(await q<Rec>(`SELECT payload FROM "OutboxEvent" WHERE "tenantId" = $1 AND payload->>'requestId' = ANY($2::text[])`, [tA, ids]))]);
+      if (txt.includes(b.name) || txt.includes(b.phone)) bad.push(`${k}: มีชื่อ/เบอร์ผู้จอง`); }
+    ok(bad.length === 0, bad.join(" · "));
+  });
+  await st("N-4", "[service] ผู้อนุมัติสองคนกดพร้อมกัน (Promise.all · appr + เจ้าของ · คำขอ LATE สด N2C) ⇒ APPROVED รายเดียว: สำเร็จ ≤ 1 ใหม่ (อีกรายเป็นผลพลาด/replay) · audit trips.refund.approve 1 แถว · event trips.refund.approved 1 แถว · ไม่มี deadlock/throw", async () => {
+    const b = B("N2C"); const rq = await curLate(b.id); ok(rq?.status === "QUOTED", `N2C ${fmt(rq?.status)}`); const at = addMs(TL, 40 * MIN);
+    const one = (who: string) => call("decideTripRefund", staff({ unit: b.unit, now: at, who }), { requestId: rq?.id, decision: "APPROVE", expectedAmountSatang: DEP1, idempotencyKey: `nc${hex(6)}` });
+    const rs = await Promise.all([one("appr"), one("oa")]); NR["N2C.concurrent"] = fmt(rs.map((r) => [r.ok, r.code, asRec(r.details)?.reason]));
+    for (const r of rs) ok(r.ok !== "THROW" && !/40P01|deadlock/i.test(fmt(r)), `ผลแข่งกัน ${fmt(r)}`);
+    const au = await q<Rec>(`SELECT id FROM "AuditLog" WHERE "tenantId" = $1 AND action = 'trips.refund.approve' AND "targetId" = $2`, [tA, rq?.id]);
+    const ev = await q<Rec>(`SELECT id FROM "OutboxEvent" WHERE "tenantId" = $1 AND type = 'trips.refund.approved' AND payload->>'requestId' = $2`, [tA, rq?.id]);
+    eq([(await reqRowOf(rq?.id)).status, au.length, ev.length, rs.filter((r) => r.ok === true && asRec(r.value)?.replayed !== true).length], ["APPROVED", 1, 1, 1], "APPROVED รายเดียว");
+  });
+  await st("N-5", "[service] คำขอ LATE ที่การจองไม่ใช่ EXPIRED แล้ว (N1R · แถวตรง: สถานะ PART_PAID + version + 1 ⇒ ใบเสนอไม่สด) ⇒ ไม่ถูกคิดใหม่: ผลพลาด (รายงานรหัสจริง · คาด STATE_CONFLICT NOT_REFUNDABLE_STATUS) · คำขอยัง QUOTED ไม่มีการเขียน (คืนสถานะการจองใน finally) · ตัวควบคุม: หลังคืนเป็น EXPIRED อนุมัติด้วยยอดบนปุ่ม ⇒ APPROVED", async () => {
+    const b = B("N1R"); const rq = await curLate(b.id); ok(rq?.status === "QUOTED", `N1R ${fmt(rq?.status)}`); const row0 = await bk(b.id);
+    await pool.query(`UPDATE "TripBooking" SET status = 'PART_PAID', version = version + 1 WHERE id = $1`, [b.id]); let r: Rec = {}; const s0 = await reqSnap(rq?.id);
+    try { r = await call("decideTripRefund", staff({ unit: b.unit, now: addMs(TL, 41 * MIN), who: "appr" }), { requestId: rq?.id, decision: "APPROVE", expectedAmountSatang: DEP1, idempotencyKey: `nr${hex(6)}` }); NR["N1R.revived"] = fmt([r.ok, r.code, asRec(r.details)?.reason]); eq(await reqSnap(rq?.id), s0, "ไม่มีการเขียน"); }
+    finally { await pool.query(`UPDATE "TripBooking" SET status = $2 WHERE id = $1`, [b.id, row0.status]); }
+    codeR(r, "STATE_CONFLICT", "ฟื้นแล้ว", "NOT_REFUNDABLE_STATUS");
+    V(await call("decideTripRefund", staff({ unit: b.unit, now: addMs(TL, 42 * MIN), who: "appr" }), { requestId: rq?.id, decision: "APPROVE", expectedAmountSatang: DEP1, idempotencyKey: `nr${hex(6)}` }), "ตัวควบคุม EXPIRED");
+  });
+  await st("N-6", "[service] หลังอนุมัติแล้ว version ขยับอีก (ลบลูกค้าของ N1L ที่ APPROVED จาก N-1) ⇒ บันทึกโอนคืนยังผ่าน ⇒ DONE · refunded = paid", async () => {
+    const b = B("N1L"); const rq = await curLate(b.id); ok(rq?.status === "APPROVED", `ต้องผ่าน N-1 ก่อน (${fmt(rq?.status)})`); await erase(b);
+    const x = await call("executeTripRefund", staff({ unit: b.unit, now: addMs(TL, 45 * MIN), who: "appr" }), { requestId: rq?.id, idempotencyKey: `nx${hex(6)}` }); NR["N1L.execute-after-erase"] = fmt([x.ok, x.code, asRec(x.details)?.reason]);
+    V(x, "โอนคืนหลังลบลูกค้า"); const row = await bk(b.id); eq([(await curLate(b.id))?.status, num(row.refundedSatang), num(row.paidSatang)], ["DONE", DEP1, DEP1], "DONE");
+  });
+  console.log(`     · ผลจริงกลุ่ม N: ${JSON.stringify(NR)}`);
+  groupLine("N");
 
   // ═══════════════ LR มติ L2–L9 (ORACLE รอบ 3) ═══════════════
   console.log("\n── LR: มติ L2–L9 ──");
