@@ -134,17 +134,24 @@ function OnceButton({ testid, prefix, className, disabled, label, act, name, val
 }
 
 /** ฟอร์มอนุมัติ/บันทึกโอนคืนของคำขอติดป้าย (H1): ช่องตรงกับ input ของ action เดิม (ไม่มีช่องปรับยอด) · กุญแจซ่อนหนึ่งตัวต่อการเรนเดอร์ · กันกดซ้ำ (ref) · ผิดพลาด ⇒ รีเฟรช */
-export function RefundForm({ testid, prefix, label, act, children }: { testid: string; prefix: string; label: string; act: (input: Record<string, string>) => Promise<{ ok: boolean; message?: string; messageTh?: string; code?: string }>; children: ReactNode }) { // TRIPS W1.4b2 ◂
+export function RefundForm({ testid, prefix, label, act, children }: { testid: string; prefix: string; label: string; act: (input: Record<string, string>) => Promise<{ ok: boolean; message?: string; messageTh?: string; code?: string; details?: unknown }>; children: ReactNode }) { // TRIPS W1.4b2 ◂
   const t = useTranslations("trips");
   const { busy, error, run, router } = useRunner(t("common.failed"));
   const [key] = useState(() => newKey(prefix));
+  const [changed, setChanged] = useState<number | null>(null); // TRIPS W1.4b2 L1 ▸ ยอดใหม่เมื่อใบเสนอถูกคิดใหม่ (QUOTE_CHANGED) ◂
   const inflight = useRef(false);
   const submit = async (form: HTMLFormElement) => {
     if (inflight.current) return;
     inflight.current = true;
     try {
       const input = Object.fromEntries([...new FormData(form).entries()].map(([k, v]) => [k, String(v)]));
-      if (!(await run(() => act(input)))) router.refresh();
+      const ok = await run(async () => {
+        const r = await act(input); // TRIPS W1.4b2 L1 ▸ QUOTE_CHANGED ⇒ ไม่ขึ้นข้อความทั่วไป: รีเฟรช (ทางสำเร็จของ run) + ข้อความเฉพาะพร้อมยอดใหม่ ◂
+        const d = typeof r.details === "object" && r.details !== null ? (r.details as Record<string, unknown>) : null;
+        setChanged(!r.ok && d?.reason === "QUOTE_CHANGED" ? Number(d.amountSatang) : null);
+        return !r.ok && d?.reason === "QUOTE_CHANGED" ? { ok: true } : r;
+      });
+      if (!ok) router.refresh();
     } finally {
       inflight.current = false;
     }
@@ -164,6 +171,7 @@ export function RefundForm({ testid, prefix, label, act, children }: { testid: s
         {label}
       </button>
       <ErrorLine text={error} />
+      {changed !== null ? <p data-testid={`${testid}-quote-changed`} role="alert" className="text-sm font-medium text-[color:var(--color-danger)]">{t("bookings.late.quoteChanged", { amount: formatBaht(changed) })}</p> : null}
     </form>
   );
 }
@@ -212,6 +220,7 @@ export function BookingCancelChoice({ unitSlug, bookingId, tz, cc }: { unitSlug:
         <RefundForm testid="trips-bk-depcancel-approve" prefix="ap" label={t("depCancel.approve", { x: formatBaht(rq.amountSatang) })} act={(input) => decideTripRefundAction(unitSlug, input)}>
           <input type="hidden" name="requestId" value={rq.requestId} />
           <input type="hidden" name="decision" value="APPROVE" />
+          <input type="hidden" name="expectedAmountSatang" value={rq.amountSatang} />
         </RefundForm>
       ) : null}
       {cc.canExecute && rq ? (

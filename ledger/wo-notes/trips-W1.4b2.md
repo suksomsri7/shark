@@ -168,3 +168,10 @@ refund.ts −3/+38 (งบ −6/+40) · booking-screens −19/+110 (K1 −18/+11
 - fitness: 54/54 · CRITICAL 0 · MAJOR 0 · MINOR 0
 ## ยังไม่ได้ตรวจ
 ภาพจริง/ฉาก w1.4b · ไม่มีข้อสอบพฤติกรรมของ L1 (QUOTE_CHANGED/อนุมัติหลังลบลูกค้า) — ต้องให้ผู้ตรวจโค้ดเงิน + ข้อสอบเพิ่ม · ปิด JS/กดรัว/สองแท็บ รอนักล่า
+
+---
+# รอบ 4 (มติผู้คุมหลัง r3)
+- **ฟอร์มอนุมัติทางร้านยกเลิกรอบ:** ย้ายการจัดการ QUOTE_CHANGED เข้า `RefundForm` (DepartureCancel.tsx) ให้ใช้ร่วมทั้งสองทาง — ได้ `details.reason = QUOTE_CHANGED` ⇒ ส่ง ok ให้ `run` (รีเฟรชลิ้นชัก) + ข้อความ role=alert `${testid}-quote-changed` คีย์ `bookings.late.quoteChanged` {ยอดใหม่} · ผลพลาดอื่นทางเดิม · ฟอร์มอนุมัติของ `BookingCancelChoice` ส่ง `expectedAmountSatang` = ยอดบนปุ่ม · LateMoneyBox ลบตัวห่อของตัวเอง (ใช้ของ RefundForm) ⇒ testid ข้อความเปลี่ยนเป็น `trips-bk-late-approve-quote-changed` (ของทางร้านยกเลิก: `trips-bk-depcancel-approve-quote-changed`)
+- **ลบ `Object.assign(manage, { refund: null })`** ใน trips-book.ts — ไม่มีผลต่อพฤติกรรมจริง: page.tsx ไม่ส่งก้อนจัดการเมื่อ `vm.expired.late` (K4) และ `selfPanel`/`top` อ่านเฉพาะ `manage.cancel` (การจองหมดเวลา = null) ⇒ `manage.refund` ไม่ถูกแสดงที่ใด
+- งบ: DepartureCancel.tsx จริง −2/+11 (งบ −2/+8 · **เกิน 3**: state + ตัวห่อ run 6 บรรทัด + บรรทัดข้อความ + ช่องซ่อน) · LateMoneyBox 65 · trips-book.ts −2/+4
+- ผลรัน (scratchpad/w1.4b2/r4-*.log): typecheck exit 0 · qc-trips-w1.4b 130/132 (แดง S-1 S-3 = ขอบเขต · **S-4 เขียว**) · qc-trips-t1.6 90/91 (แดง S-3 = ขอบเขต · แตะ refund.ts ตาม L1)
