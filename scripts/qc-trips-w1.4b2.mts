@@ -100,7 +100,7 @@ const F_DIALOG = CMP + "LatePaymentDialog.tsx", F_BOX = CMP + "LateMoneyBox.tsx"
 const NEW_FILES: [string, number][] = [[F_DIALOG, 200], [F_BOX, 95]];
 /** ไฟล์เดิมที่แก้ได้ (§2): [ไฟล์, ลบสูงสุด, เพิ่มสูงสุด] */
 const LIMITED: [string, number, number][] = [
-  [MOD + "booking-screens.ts", 18, 110], [MOD + "booking-view-core.ts", 0, 34], [CMP + "BookingDrawer.tsx", 3, 24], [CMP + "BookingsScreen.tsx", 0, 14], [CMP + "BookingParts.tsx", 2, 16],
+  [MOD + "booking-screens.ts", 18, 110], [MOD + "booking-view-core.ts", 0, 34], [CMP + "BookingDrawer.tsx", 4, 24] /* ORACLE-EDIT ผู้คุม 1 ธ.ค.: งบลบ −4 (บรรทัดเดิมที่ต้องแก้จริง) */, [CMP + "BookingsScreen.tsx", 0, 14], [CMP + "BookingParts.tsx", 2, 16],
   [CMP + "BookingDialogs.tsx", 0, 30], [CMP + "DepartureCancel.tsx", 1, 1], ["src/lib/platform/trips-book-core.ts", 0, 20], ["src/lib/platform/trips-book.ts", 2, 16], ["src/components/book/BookReservation.tsx", 6, 42],
   ["src/messages/th/trips.json", 6, 106], ["src/messages/en/trips.json", 6, 106], ["src/messages/th/book.json", 2, 10], ["src/messages/en/book.json", 2, 10], ["scripts/visual-trips.mts", 1, 85],
   ["src/app/book/[shop]/my/[token]/page.tsx", 2, 8], // ORACLE รอบ 2 · มติ K1 (งบใหม่ + หน้า my/[token] จาก K4)
