@@ -12,7 +12,7 @@ const CELL =
   "data-[state=PAST]:border-transparent data-[state=PAST]:bg-[color:var(--color-surface-2)] data-[state=PAST]:text-[color:var(--color-muted)] " +
   "data-[state=NONE]:border-transparent data-[state=NONE]:text-[color:var(--color-muted)] " +
   "data-[state=NOT_RUNNING]:bg-[repeating-linear-gradient(135deg,transparent_0_6px,var(--color-line)_6px_8px)] data-[state=NOT_RUNNING]:text-[color:var(--color-ink-soft)] " +
-  "data-[selected=true]:border-2 data-[selected=true]:border-[color:var(--color-accent)] data-[selected=true]:bg-[color:var(--color-accent-soft)]";
+  "data-[selected=true]:border-2 data-[selected=true]:border-[color:var(--book-accent-line,var(--color-accent))] data-[selected=true]:bg-[color:var(--color-accent-soft)]";
 const IN_TABLE = "h-full min-h-[76px] w-full";
 const AS_CHIP = "min-h-[72px] w-[74px]";
 const DAY_NO = "text-base font-semibold leading-none group-data-[state=NOT_RUNNING]:line-through";
@@ -147,7 +147,7 @@ export function BookCalendar({ vm, carry }: Props) {
 
       <ul data-testid="book-legend" className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-[color:var(--color-ink-soft)]">
         <li className="inline-flex items-center gap-2">
-          <span aria-hidden="true" className="h-4 w-4 shrink-0 rounded border-2 border-[color:var(--color-accent)] bg-[color:var(--color-accent-soft)]" />
+          <span aria-hidden="true" className="h-4 w-4 shrink-0 rounded border-2 border-[color:var(--book-accent-line,var(--color-accent))] bg-[color:var(--color-accent-soft)]" />
           {t("legend.selected")}
         </li>
         <li className="inline-flex items-center gap-2">

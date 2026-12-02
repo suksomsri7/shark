@@ -52,7 +52,7 @@ function ageText(t: ReturnType<typeof bookT>, min: number | null, max: number | 
 export function BookSelectPanel({ data, locale }: { data: BookSelectData; locale: BookLocale }) {
   const t = bookT(locale);
   const o = data.options;
-  const path = bookHref(data.shop, data.productSlug);
+  const path = `${bookHref(data.shop, data.productSlug)}#book-select`;
   const people = selectionPeople(data.state);
   const qtyOf = (code: string): number => data.state.pax.find((p) => p.code === code)?.qty ?? 0;
   const extraOn = (ref: string): boolean => data.state.extras.some((x) => x.ref === ref);

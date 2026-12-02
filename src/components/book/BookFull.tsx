@@ -9,7 +9,7 @@ import { bookDateNames, bookT } from "./book-i18n";
 
 const BOX = "flex flex-col gap-3 rounded-2xl border border-[color:var(--color-danger)] bg-[color:var(--color-surface)] p-5";
 const ITEM = "flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl border px-4 py-2 text-base hover:border-[color:var(--color-accent)]";
-const CHOOSE = "text-sm font-semibold text-[color:var(--color-accent)]";
+const CHOOSE = "text-sm font-semibold text-[color:var(--book-accent-ink,var(--color-accent))]";
 
 export function BookFull({ full, locale }: { full: BookFullVM; locale: BookLocale }) {
   const t = bookT(locale);

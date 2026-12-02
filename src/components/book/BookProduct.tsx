@@ -16,8 +16,8 @@ import { bookDateNames, bookGmtOffset, bookT } from "./book-i18n";
 const CTA = "inline-flex min-h-12 items-center justify-center rounded-xl bg-[color:var(--color-accent)] px-5 text-base font-semibold text-[color:var(--color-accent-fg)] disabled:cursor-not-allowed disabled:opacity-50";
 const BADGE = "inline-flex w-fit items-center rounded-lg border px-2.5 py-1 text-sm font-medium group-data-[state=LOW]:border-dashed group-data-[state=LOW]:border-[color:var(--color-danger)] group-data-[state=LOW]:text-[color:var(--color-danger)]";
 
-const SLOT = "group flex flex-col gap-1.5 rounded-xl border p-3 data-[selected=true]:border-2 data-[selected=true]:border-[color:var(--color-accent)]";
-const PICK = "inline-flex min-h-11 w-fit max-w-full items-center rounded-lg border px-3 text-sm font-medium text-[color:var(--color-accent)] hover:border-[color:var(--color-accent)]";
+const SLOT = "group flex flex-col gap-1.5 rounded-xl border p-3 data-[selected=true]:border-2 data-[selected=true]:border-[color:var(--book-accent-line,var(--color-accent))]";
+const PICK = "inline-flex min-h-11 w-fit max-w-full items-center rounded-lg border px-3 text-sm font-medium text-[color:var(--book-accent-ink,var(--color-accent))] hover:border-[color:var(--color-accent)]";
 
 /**
  * select = แผงเลือกคน/รับส่ง/เสริม + สรุป + ถือที่ (W1.2 · มีเมื่อปุ่มจองเปิด) · ไม่มี ⇒ หน้าอ่านอย่างเดียวแบบ W1.1
@@ -117,7 +117,7 @@ export function BookProduct({ vm, carry, select, closed: closedByHold }: { vm: B
                       <div className="text-sm text-[color:var(--color-ink-soft)]">{t("slot.closesAt", { at: closeText(s.cutoffLocal) })}</div>
                       {s.from ? <div className="text-sm font-medium tabular-nums">{s.from.unitSatang === 0 ? t("pax.free") : t("slot.from", { amount: bookMoney(t, s.from.unitSatang) })}</div> : null}
                       {multi && s.selected ? (
-                        <div aria-current="true" className="text-sm font-semibold text-[color:var(--color-accent)]">
+                        <div aria-current="true" className="text-sm font-semibold text-[color:var(--book-accent-ink,var(--color-accent))]">
                           {t("slot.chosen")}
                         </div>
                       ) : null}
@@ -174,7 +174,7 @@ export function BookProduct({ vm, carry, select, closed: closedByHold }: { vm: B
       </article>
 
       {/* แถบล่างติดจอ (จอเล็กกว่า xl): ราคาเริ่มต้นต่อคน + ปุ่มหลัก (ยังปิด) — เปลือกเว้นท้ายหน้าไว้แล้ว ไม่บังเนื้อหา */}
-      <div data-testid="book-bottom-bar" className="fixed inset-x-0 bottom-0 z-10 border-t bg-[color:var(--color-surface)] px-4 py-3 xl:hidden">
+      <div data-testid="book-bottom-bar" data-book-bottombar className="fixed inset-x-0 bottom-0 z-10 border-t bg-[color:var(--color-surface)] px-4 py-3 xl:hidden">
         {select ? <>{holdDate}<BookSelectBottom data={select} locale={vm.locale} /></> : (
         <div className="mx-auto flex w-full max-w-[1360px] items-center justify-between gap-3">
           <div className="min-w-0">

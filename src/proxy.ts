@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { bookLocaleOf } from "@/lib/platform/trips-public-core";
 
 // Next 16: `proxy` แทน `middleware` (ดู AGENTS.md)
 // หน้าที่ Stage A: resolve tenant จาก custom domain / subdomain → header ให้ app อ่าน
@@ -33,9 +34,25 @@ function browserBlockedFromApp(request: NextRequest): boolean {
   return !(request.headers.get("user-agent") ?? "").includes("SharkApp");
 }
 
+// TRIPS W1.5a ▸ หน้าจองสาธารณะ `/book/*`: ส่งภาษาของหน้าให้ root layout ทางหัวคำขอภายใน `x-shark-book-locale` (<html lang> + ไม่ห่อข้อความแอป)
+//   ค่าคิดแบบเดียวกับหน้า (bookLocaleOf · `lang` ซ้ำ ⇒ null เหมือน parseBookQuery) · หัวที่ลูกค้าส่งมาเองถูกลบทุกทางออก (ต่างจาก x-shark-host)
+//   ไม่ใช่ /book และไม่มีหัวขาเข้า ⇒ null ⇒ ทางเดิมทุกบรรทัด (NextResponse.next() / rewrite เดิม · ไม่มีหัว x-middleware-* เพิ่ม) ◂
+function bookRequestHeaders(request: NextRequest): Headers | null {
+  const book = /^\/book(\/|$)/.test(request.nextUrl.pathname);
+  if (!book && !request.headers.has("x-shark-book-locale")) return null;
+  const headers = new Headers(request.headers);
+  headers.delete("x-shark-book-locale");
+  if (book) {
+    const all = request.nextUrl.searchParams.getAll("lang");
+    headers.set("x-shark-book-locale", bookLocaleOf(all.length === 1 ? all[0] : null, request.headers.get("accept-language")));
+  }
+  return headers;
+}
+
 export function proxy(request: NextRequest) {
   const host = (request.headers.get("host") ?? "").split(":")[0].toLowerCase();
-  const res = NextResponse.next();
+  const bookHeaders = bookRequestHeaders(request);
+  const res = bookHeaders ? NextResponse.next({ request: { headers: bookHeaders } }) : NextResponse.next();
   // CRM C2.6 ▸ ฟอร์มสาธารณะ `/f/<token>` ต้องฝังใน iframe บนเว็บของร้านได้ (โค้ดฝังของหน้า `/crm/settings/forms`)
   //   ⇒ เส้นทางนี้ **เท่านั้น** ที่ไม่ส่ง `X-Frame-Options: DENY` · เส้นอื่นทั้งระบบ (รวม `/app/*`) ยัง DENY เหมือนเดิม
   //   (มติผู้คุมงาน 24 ก.ย. ข้อ 10 · ข้อสอบ C2.6-S6.8 + C2.6W-S6.5 ให้เบราว์เซอร์จริงเป็นผู้ตัดสิน) ◂
@@ -59,7 +76,7 @@ export function proxy(request: NextRequest) {
     const url = request.nextUrl.clone();
     url.pathname = "/use-app";
     url.search = "";
-    return applySecurity(NextResponse.rewrite(url), framable, publicDoc);
+    return applySecurity(bookHeaders ? NextResponse.rewrite(url, { request: { headers: bookHeaders } }) : NextResponse.rewrite(url), framable, publicDoc);
   }
   return applySecurity(res, framable, publicDoc);
 }
