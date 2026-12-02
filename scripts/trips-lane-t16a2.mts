@@ -16,20 +16,23 @@ const M = "src/lib/modules/trips/", C = "src/components/trips/";
 const isDepCancelTsx = (p: string) => /^src\/components\/trips\/DepartureCancel\w*\.tsx$/.test(p);
 /** [ชื่อกลุ่ม, ตัวจับ path, ลบได้สูงสุด, เพิ่มได้สูงสุด] — งบรวมของทุกไฟล์ในกลุ่ม · ใบ T1.6 §1 [a2] + มติ a2-1 A5 */
 export const T16A2_FILES: readonly (readonly [string, (p: string) => boolean, number, number])[] = [
-  [M + "cancel-departure.ts", (p) => p === M + "cancel-departure.ts", 12, 240], // §1 a2 +180 → A5 +240 (รวมตัวโหลดรอบปลายทางของลิ้นชัก)
-  [M + "cancel-departure-core.ts", (p) => p === M + "cancel-departure-core.ts", 4, 50], // §1 a2 +50 · moveTargetProblemOf
+  [M + "cancel-departure.ts", (p) => p === M + "cancel-departure.ts", 12, 260], // §1 a2 +180 → A5 +240 → a2-4 +260
+  [M + "cancel-departure-core.ts", (p) => p === M + "cancel-departure-core.ts", 4, 70], // §1 a2 +50 → a2-4 +70 (ตัว normalize F1 · resolveFailureOf F3)
   [M + "cancel-departure-actions.ts", (p) => p === M + "cancel-departure-actions.ts", 2, 10], // §1 a2 +10 ฟิลด์ consent
-  [C + "DepartureCancel*.tsx", isDepCancelTsx, 6, 120], // §1 a2 +120 ตัวเลือกรอบ + consent
+  [C + "DepartureCancel*.tsx", isDepCancelTsx, 10, 170], // §1 a2 +120 → a2-4 +150/−10 → a2-5 +170/−10
   [M + "booking.ts", (p) => p === M + "booking.ts", 0, 35], // §1 a2 (−0/+35) moveCancelledBookingInTx
   [M + "snapshot.ts", (p) => p === M + "snapshot.ts", 0, 25], // §1 a2 (−0/+25) rebaseSnapshotTravel
-  ["src/messages/th/trips.json", (p) => p === "src/messages/th/trips.json", 2, 30], // A5 +30
-  ["src/messages/en/trips.json", (p) => p === "src/messages/en/trips.json", 2, 30], // A5 +30
+  ["src/messages/th/trips.json", (p) => p === "src/messages/th/trips.json", 2, 40], // A5 +30 → a2-4 +40
+  ["src/messages/en/trips.json", (p) => p === "src/messages/en/trips.json", 2, 40], // A5 +30 → a2-4 +40
   [M + "index.ts", (p) => p === M + "index.ts", 0, 20], // facade (§1 a1 −0/+∞)
   ["scripts/trips-ui-inventory.json", (p) => p === "scripts/trips-ui-inventory.json", 0, 30], // testid ใหม่ (§1 a1 −0/+∞)
   // ORACLE-EDIT T1.6a2 รอบ 2 (มติ a2-2 C1): ไฟล์ที่ A2/A6 ต้องแตะ · refund.ts ไม่อยู่ในตาราง (C1: จำเป็น ⇒ รายงานก่อน)
   [M + "money.ts", (p) => p === M + "money.ts", 2, 25], // C1 +25 (งบลบ −2 ตามคำสั่งผู้คุมรอบ 2)
   [M + "pdpa.ts", (p) => p === M + "pdpa.ts", 0, 15], // C1 +15
   [M + "jobs.ts", (p) => p === M + "jobs.ts", 0, 25], // C1 +25 (ผู้สร้างรอบ 1 ไม่แตะ)
+  // ORACLE-EDIT รอบ 4 (มติ a2-5): ที่ติดตั้งป้ายฝั่งแพ้/ย้ายแล้วเลยกำหนด (F2 F5)
+  [C + "BookingDrawer.tsx", (p) => p === C + "BookingDrawer.tsx", 0, 2],
+  [M + "booking-screens.ts", (p) => p === M + "booking-screens.ts", 0, 4],
 ];
 
 /** ไฟล์ข้อสอบ/ตัวช่วยข้อสอบที่แก้ด้วย ORACLE-EDIT ระหว่างใบ T1.6a2 (ไม่ใช่โค้ดของผู้สร้าง) */
@@ -80,7 +83,9 @@ export function t16a2ControlOk(root: string): boolean {
   return !rawLane(root, M + "capacity.ts") && !rawLane(root, M + "refund.ts") && !rawLane(root, "prisma/schema/trips.prisma") && !rawLane(root, "src/lib/core/rbac.ts")
     && !t16a2BudgetOk(M + "money.ts", 26, 0) && !t16a2BudgetOk(M + "money.ts", 0, 3) && t16a2BudgetOk(M + "money.ts", 25, 2) && !t16a2BudgetOk(M + "pdpa.ts", 16, 0) && !t16a2BudgetOk(M + "pdpa.ts", 0, 1) && !t16a2BudgetOk(M + "jobs.ts", 26, 0)
     && !t16a2BudgetOk(M + "booking.ts", 36, 0) && !t16a2BudgetOk(M + "booking.ts", 0, 1) && t16a2BudgetOk(M + "booking.ts", 35, 0) && t16a2BudgetOk(C + "DepartureCancelMove.tsx", 120, 6)
-    && !t16a2BudgetOk(C + "DepartureCancel.tsx", 121, 0) && !t16a2BudgetOk(M + "refund.ts", 0, 0);
+    && !t16a2BudgetOk(C + "DepartureCancel.tsx", 171, 0) && !t16a2BudgetOk(C + "DepartureCancelMove.tsx", 0, 11) && t16a2BudgetOk(C + "DepartureCancelMove.tsx", 170, 10) && !t16a2BudgetOk(M + "refund.ts", 0, 0)
+    && !t16a2BudgetOk(C + "BookingDrawer.tsx", 3, 0) && !t16a2BudgetOk(C + "BookingDrawer.tsx", 0, 1) && !t16a2BudgetOk(M + "booking-screens.ts", 5, 0) && !t16a2BudgetOk(M + "cancel-departure.ts", 261, 0) && !t16a2BudgetOk("src/messages/th/trips.json", 41, 0)
+    && !rawLane(root, C + "BookingsScreen.tsx") && !rawLane(root, C + "BookingParts.tsx");
 }
 
 let ctl: boolean | null = null;
