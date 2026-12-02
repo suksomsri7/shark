@@ -1,0 +1,45 @@
+# VIS-5e — fix round (controller, 2 Dec 2026) · one tree, one branch, oracle edits first, then ONE builder
+
+Tree `/root/projects/shark-hr` · branch `wip/hr-vis-5e-merge` (head e6e03919b) · lane DB ep-nameless-sea · port 3271.
+Read: `hr-brief-COMMON.md` → `hr-brief-VIS-5e-LANES.md` (wrappers, typecheck/build rules, marker rules, "Step 2") → `wo-notes/hr-VIS-5e-visual-r1.md` (fix-now table; on session/hr, i.e. `/root/projects/shark-hr-merge/ledger/…`) → `wo-notes/hr-VIS-5e-D-oracle.md` (lane D contract; on the branch) → this file (wins over all of them).
+No push, no production, no `.env*` reading/editing, no edits in any other tree, kill by PID only. TRIPS shares the machine: one heavy job at a time, always through `iso.sh` + the gate lock; typecheck needs MemAvailable ≥ 15 GB, build ≥ 17 GB.
+
+## Rulings (final — do not reopen)
+| # (visual r1) | lane | what to do |
+|---|---|---|
+| 1, 2 | A | settings page: C0 fields for shift start/end + holiday date; holiday dates and year by locale (A-S16/A-S17) |
+| 3 | D | opening balance per-person buttons, bound ids (contract D2) |
+| — | D | `cancelLeaveAction`, `reverseRunAction` return codes (contract D1/B11). Scope stays at these two. The other throwing spots in `actions.ts` (72, 84, 193, 200, 226, 436) are debt |
+| R3 | D | `hr.leave.cancelMsg` en = short English |
+| R4 | B | result of reverseRun shown through the payroll page's existing flash (`RUN2_MSG` / `hr.run2.*`), hunk tagged B |
+| R5 | D | `failed` uses a Thai sentence that already exists in the product; none suitable → stop and ask |
+| 4 | A | add-employee card in the page flow (pushes the list down); never covers search, filters or rows |
+| 5 | C | roster publish AND generate dialogs: cancel label by locale ("Cancel" / «ยกเลิก») |
+| 6 | B | hours view: the attendance block shows the selected period only; if its figures come from another source than the table, one line says so (existing wording preferred; a new th sentence is allowed here, short) — the two may not contradict silently |
+| 7 | B | payroll-branch opening a view it may not use: a no-access line (existing wording), not an empty page. No new access |
+| 8 | A | leave form: reason on its own full-width row |
+| 9 | A | employee cards at 390: second line wraps, name link ≥ 44 px, "Open full profile" on its own line |
+| 10 | A | shorter en search placeholder |
+| 11 | A | hub bar text on a leave row = shift + time only |
+| 12 | B | no raw minutes: run table and time report use one hours/minutes format per column. CSV/XLSX values do NOT change |
+| 13 | A | leave and kiosk pages: tab strip and content at the normal HR content width. Kiosk header (O9) = debt |
+| 14 | A | «จัดการการเชื่อมระบบ →» hidden exactly when the destination would refuse the viewer (use the destination's own rule, do not invent one) |
+| 15 | — | no change (mockup wording) |
+| 16 | tool | walker state `02-employees-delete-confirm` (placeholder `{emp.fill1}` not resolved) |
+| R1 | tool | payrollSelf = payroll officer → inventory `hr-run2*` (16 rows) lose `payrollSelf` from `hiddenFor`, same method and controls as the attendance rows |
+| plurals | A/B/C | remaining en plurals ("1 times/days/shifts/changes") → ICU plural, en only, th byte-identical |
+
+Everything in the reviewer's COSMETIC list stays out of this round.
+
+## Step 1 — oracle writer (only `scripts/`, `ledger/wo-notes/`)
+1. Re-run `qc-hr-vis-5e` on the head (the suite was not re-run after the last one-line cast). Expected 96/109, the 13 listed reds.
+2. R1 inventory; #16 walker; plural exception widened to every key of the three lanes' blocks, en only, th byte-identical, with a negative control.
+3. Check that the file/hunk judges ALLOW the builder to do every row above and nothing wider: in particular `hr/leave/page.tsx`, `hr/kiosk/page.tsx`, the HR branch of `sys/[id]/page.tsx`, the flash hunk in `hr/payroll/page.tsx` + `payroll-ui.tsx`, the new message keys. Open only what is missing, narrowly.
+4. Add checks, red first, for the rows that can be judged by rendering or pure functions: 5, 7, 11, 12 (incl. CSV unchanged), 14 (viewer matrix), B11 display. Rows 4, 6, 8, 9, 10, 13 are judged by the walk and the visual reviewer; put them on the walker list, do not fake a static check.
+5. Older suites must stay as before; every red has the right reason. Notes `ledger/wo-notes/hr-VIS-5e-FIX-oracle.md` + red output. Commit.
+
+## Step 2 — builder (never `scripts/`)
+All rows, then LANES "Step 2" in full: suites, typecheck 0, ONE build, full matrix walk into `/root/qc/hr-vis5e-fix/`, real presses on the final build: per-person opening buttons as owner and as payroll; cancel leave (success + a refusal); reverse run (success + refusal); shift and holiday fields; both roster dialogs; add employee at 1440 and 390. Open the picture of every row yourself. `seed-hr-walk --down`, server stopped. Notes `hr-VIS-5e-FIX-build.md`.
+
+## Step 3 — independent
+Visual reviewer r2, code reviewer + hunter for lane D (results of actions changed) → controller merges into `session/hr`.
