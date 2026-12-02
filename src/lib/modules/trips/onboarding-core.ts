@@ -4,7 +4,8 @@
 // 🔴 pure: ไม่แตะฐาน · ไม่อ่านเวลาเครื่อง · ใช้ได้ทั้งบริการและจอ (T1.9b)
 // ─────────────────────────────────────────────────────────────
 import { z } from "zod";
-import "@/lib/core/settings/defs/trips"; // ลงทะเบียน defs trips ก่อนอ่าน (templateChangesOf ใช้ทะเบียน)
+import "@/lib/core/settings/defs/trips"; // ลงทะเบียน defs trips/agency ก่อนอ่าน (templateChangesOf ใช้ทะเบียน)
+import "@/lib/core/settings/defs/agency";
 import { listDefs } from "@/lib/core/settings/registry";
 import { slugify } from "@/lib/slug";
 
@@ -13,7 +14,7 @@ export type SetupBusinessType = (typeof SETUP_BUSINESS_TYPES)[number];
 export const SETUP_ERROR_CODES = [
   "INVALID_INPUT", "NOT_FOUND", "UNIT_NOT_TRIPS", "FORBIDDEN", "OWNER_ONLY", "TYPE_NOT_AVAILABLE", "TYPE_CONFLICT", "CONFIRM_REQUIRED",
   "PRODUCT_TYPE_NOT_AVAILABLE", "CAPACITY_BELOW_MIN", "SLUG_CONFLICT", "NOT_RESUMABLE", "PART_FAILED", "RECEIVER_EXISTS", "PROMPTPAY_INVALID",
-  "NO_RECEIVER", "NO_FUTURE_DEPARTURE", "NO_SELLABLE_DEPARTURE", "BUSY",
+  "NO_RECEIVER", "NO_FUTURE_DEPARTURE", "NO_SELLABLE_DEPARTURE", "NO_PRICE", "BUSY",
 ] as const;
 export type SetupErrorCode = (typeof SETUP_ERROR_CODES)[number];
 export const SETUP_MSG: Record<SetupErrorCode, string> = {
@@ -35,6 +36,7 @@ export const SETUP_MSG: Record<SetupErrorCode, string> = {
   NO_RECEIVER: "ตั้งพร้อมเพย์ก่อน — ไม่งั้นลูกค้าจองแล้วจ่ายเงินไม่ได้",
   NO_FUTURE_DEPARTURE: "ยังไม่มีรอบให้จอง",
   NO_SELLABLE_DEPARTURE: "ยังไม่มีรอบที่ลูกค้าจองได้",
+  NO_PRICE: "ทริปนี้ยังไม่มีราคาผู้ใหญ่ — ตั้งราคาก่อนเปิดรับจอง",
   BUSY: "มีคนทำรายการนี้อยู่พร้อมกัน — ลองอีกครั้ง",
 };
 
@@ -106,13 +108,13 @@ function sameJson(a: unknown, b: unknown): boolean {
 }
 export type TemplateChange = { key: string; before: unknown; after: unknown };
 /**
- * M-4: คีย์ trips ที่ "ค่าที่มีผล" จะเปลี่ยนเมื่อใช้แม่แบบใหม่ = ไม่มีแถวชั้น UNIT ของหน่วย (customizedKeys)
- *   ∧ defaults[แม่แบบเดิม | _fallback] ≠ defaults[แม่แบบใหม่] · ค่าชั้น PRODUCT/DEPARTURE ไม่เปลี่ยนตามแม่แบบ
+ * M-4: คีย์ของโดเมน (ค่าเริ่ม trips · มติรอบ 3 E5 เรียกซ้ำกับ agency) ที่ "ค่าที่มีผล" จะเปลี่ยนเมื่อใช้แม่แบบใหม่
+ *   = ไม่มีแถวชั้น UNIT ของหน่วย (customizedKeys) ∧ defaults[แม่แบบเดิม | _fallback] ≠ defaults[แม่แบบใหม่] · ค่าชั้น PRODUCT/DEPARTURE ไม่เปลี่ยนตามแม่แบบ
  */
-export function templateChangesOf(oldKey: string | null, newKey: string, customizedKeys: readonly string[]): TemplateChange[] {
+export function templateChangesOf(oldKey: string | null, newKey: string, customizedKeys: readonly string[], domain: "trips" | "agency" = "trips"): TemplateChange[] {
   const custom = new Set(customizedKeys);
   const out: TemplateChange[] = [];
-  for (const d of listDefs("trips")) {
+  for (const d of listDefs(domain)) {
     if (custom.has(d.key)) continue;
     const before = d.defaults[oldKey ?? "_fallback"];
     const after = d.defaults[newKey];
@@ -145,7 +147,7 @@ export type SetupProductFacts = {
   status: string;
   createdAtMs: number;
   hasOption: boolean;
-  /** แถวราคา ADULT ใด ๆ หรือแถวไม่ระบุประเภทคน */
+  /** แถวราคาฐาน (ไม่ระบุตัวเลือก/ฤดู/รอบ/วัน · THB) ของ ADULT หรือไม่ระบุประเภทคน (มติรอบ 3 E4) */
   hasAdultPrice: boolean;
   hasSchedule: boolean;
   /** รอบอนาคตที่ไม่ CANCELLED */
@@ -213,6 +215,9 @@ export type SetupVM = {
   firstProduct: { id: string; slug: string; titleTh: string; status: string; missing: SetupMissing[] } | null;
   productCount: number;
   hasTourSchedule: boolean;
+  /** E5: สินค้า ACTIVE อื่น (นอก firstProduct) ที่สวิตช์ระดับหน่วยจะเปิดจองออนไลน์ด้วย */
+  otherActiveProducts: number;
+  /** masked ⇒ value/templateValue = null · differs = false (ไม่เผยแม้ 1 บิต · E6) */
   defaults: { key: string; section: string; value: unknown; templateValue: unknown; differs: boolean; masked: boolean }[] | null;
   childPct: number | null;
   vatLabel: "NONE" | "INC" | "EXC";

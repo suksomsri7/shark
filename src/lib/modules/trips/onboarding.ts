@@ -15,8 +15,8 @@ import { receiverFor } from "@/lib/payment/receiver";
 import { canManagePaymentProfile, getPaymentProfile, maskPromptPayId, savePaymentProfile } from "@/lib/payment/service";
 import { TRIPS_PRICE_EXAMPLE_DEFAULT, bookProductUrl, bookShopUrl, sectionOfGroup } from "@/components/trips/trips-shared";
 import { vatRegisteredOf } from "./costs";
-import { MATERIALIZE_ACTION_MAX_CHUNKS, createSchedule, materializeSchedule } from "./departures";
-import { addDaysYmd, normalizeTimezone, utcToLocal } from "./departures-core";
+import { MATERIALIZE_ACTION_MAX_CHUNKS, createSchedule, materializeSchedule, pauseSchedule } from "./departures";
+import { addDaysYmd, normalizeTimezone, stopSellBlocks, utcToLocal } from "./departures-core";
 import { SETUP_DEFAULT_ROWS, SETUP_MSG, cutoffTextOf, differsOf, hhmmToMin, minToHhmm, productMissingOf, tokenSuffixOf, templateChangesOf } from "./onboarding-core";
 import { setupCurrentOf, setupFirstProductOf, setupSlugOf, setupStepsOf, setupTodoOf } from "./onboarding-core";
 import { applySetupTypeInput, createSetupProductInput, openSetupBookingInput, previewSetupBookingInput, saveSetupPromptpayInput, setupVMInput } from "./onboarding-core";
@@ -43,6 +43,8 @@ const nowOf = (opts?: Opts): Date => (opts?.now instanceof Date ? opts.now : new
 const SETTINGS_ANY = ["trips.settings.edit", "trips.settings.money"] as const;
 const PRODUCT_VIEW_ANY = ["trips.product.view", "trips.product.edit", "trips.product.publish"] as const;
 const SELLABLE_STATUSES = ["OPEN", "GUARANTEED"];
+/** E4: แถวราคาฐาน — ไม่ระบุตัวเลือก/ฤดู/รอบ/เคบิน/วันในสัปดาห์/ช่วงจอง/ช่วงเดินทาง · บาท */
+const BASE_PRICE_WHERE = { optionId: null, seasonId: null, departureId: null, cabinTypeId: null, weekdayMask: null, bookFrom: null, travelFrom: null, currency: "THB" } as const;
 
 /** สมาชิกภาพสด → หน่วยของร้าน → TRIPS (ด่านเดียวกับจอ TRIPS) */
 async function gateOf(ctx: unknown, input: unknown): Promise<TripsUnitGate | Fail> {
@@ -86,7 +88,7 @@ async function readProductFacts(g: TripsUnitGate, now: Date, productId?: string)
   const [opts, pax, prices, scheds, deps] = await Promise.all([
     g.db.tripOption.groupBy({ by: ["productId"], where: { ...inIds, active: true }, _count: { _all: true } }),
     g.db.tripPaxType.findMany({ where: inIds, select: { id: true, productId: true, code: true, active: true } }),
-    g.db.tripPrice.findMany({ where: inIds, distinct: ["productId", "paxTypeId"], select: { productId: true, paxTypeId: true } }),
+    g.db.tripPrice.findMany({ where: { ...inIds, ...BASE_PRICE_WHERE }, distinct: ["productId", "paxTypeId"], select: { productId: true, paxTypeId: true } }),
     g.db.tripSchedule.groupBy({ by: ["productId"], where: inIds, _count: { _all: true } }),
     g.db.tripDeparture.groupBy({ by: ["productId"], where: { ...inIds, startsAt: { gt: now }, status: { not: "CANCELLED" } }, _count: { _all: true } }),
   ]);
@@ -124,7 +126,7 @@ async function lineOf(tenantId: string, lineConnectionId: unknown): Promise<Setu
 const lineHrefOf = (l: SetupLineVM) => (l.chatSystemId ? `/app/sys/${l.chatSystemId}` : "/app/settings/systems");
 
 // ═══════════════ loadSetupGate · loadSetupVM ═══════════════
-export async function loadSetupGate(ctx: Ctx, input: unknown): Promise<{ ok: true; canSetup: boolean } | Fail> {
+async function loadSetupGateRun(ctx: Ctx, input: unknown): Promise<{ ok: true; canSetup: boolean } | Fail> {
   const g = await gateOf(ctx, input);
   if (isFail(g)) return g;
   return { ok: true, canSetup: g.canAny([...SETTINGS_ANY, "trips.product.edit"]) };
@@ -136,7 +138,7 @@ const VM_KEYS = [
   "trips.public.bookingEnabled", "trips.public.shopContact", "trips.sell.confirmMode", "trips.tax.priceIncludesVat", "trips.tax.vatRegistered", "trips.pax.childPricePct",
   "trips.sell.departureHorizonDays", "trips.license.oneTimeNotice", "messaging.lineConnectionId", "payments.receiver",
 ];
-export async function loadSetupVM(ctx: Ctx, input: unknown, opts?: Opts): Promise<{ ok: true; vm: SetupVM } | Fail> {
+async function loadSetupVMRun(ctx: Ctx, input: unknown, opts?: Opts): Promise<{ ok: true; vm: SetupVM } | Fail> {
   const g = await gateOf(ctx, input);
   if (isFail(g)) return g;
   if (!g.canAny([...SETTINGS_ANY, "trips.product.edit"])) return fail("FORBIDDEN", { missing: [...SETTINGS_ANY, "trips.product.edit"] });
@@ -190,7 +192,7 @@ export async function loadSetupVM(ctx: Ctx, input: unknown, opts?: Opts): Promis
         const value = valueOf(s, key);
         const templateValue = def?.defaults[templateKey ?? "_fallback"];
         const masked = !isOwner && (def?.ownerOnly === true || def?.sensitivity === "PRIVACY");
-        return { key, section: sectionOfGroup(def?.group ?? ""), value: masked ? null : value, templateValue: masked ? null : templateValue, differs: differsOf(value, templateValue), masked };
+        return { key, section: sectionOfGroup(def?.group ?? ""), value: masked ? null : value, templateValue: masked ? null : templateValue, differs: masked ? false : differsOf(value, templateValue), masked };
       })
     : null;
   const vatReg = vatRegisteredOf(s);
@@ -210,6 +212,7 @@ export async function loadSetupVM(ctx: Ctx, input: unknown, opts?: Opts): Promis
     firstProduct: first ? { id: first.id, slug: first.slug, titleTh: first.titleTh, status: first.status, missing: productMissingOf(first) } : null,
     productCount: pf.facts.filter((x) => x.status !== "ARCHIVED").length,
     hasTourSchedule: pf.tourScheduleIds.size > 0,
+    otherActiveProducts: pf.facts.filter((x) => x.status === "ACTIVE" && x.id !== first?.id).length,
     defaults,
     childPct: typeof valueOf(s, "trips.pax.childPricePct") === "number" ? (valueOf(s, "trips.pax.childPricePct") as number) : null,
     vatLabel: vatReg === false ? "NONE" : valueOf(s, "trips.tax.priceIncludesVat") === false ? "EXC" : "INC",
@@ -225,7 +228,7 @@ export async function loadSetupVM(ctx: Ctx, input: unknown, opts?: Opts): Promis
 }
 
 // ═══════════════ ขั้น 1 · ประเภทกิจการ (applyTemplate · KEEP_CUSTOM เสมอ · trips แล้ว agency · ไม่เรียก ticket) ═══════════════
-export async function applySetupType(ctx: Ctx, input: unknown, _opts?: Opts): Promise<{ ok: true; templateKey: string; trips: "APPLIED" | "SKIPPED"; agency: "APPLIED" | "SKIPPED" | "FAILED" } | Fail> {
+async function applySetupTypeRun(ctx: Ctx, input: unknown, _opts?: Opts): Promise<{ ok: true; templateKey: string; trips: "APPLIED" | "SKIPPED"; agency: "APPLIED" | "SKIPPED" | "FAILED" } | Fail> {
   const g = await gateOf(ctx, input);
   if (isFail(g)) return g;
   const p = applySetupTypeInput.safeParse(input);
@@ -237,17 +240,19 @@ export async function applySetupType(ctx: Ctx, input: unknown, _opts?: Opts): Pr
     g.db.settingProfile.findMany({ where: { domain: { in: ["trips", "agency"] } }, select: { domain: true, templateKey: true } }),
     g.db.tripProduct.count(),
     key === "LIVEABOARD" ? g.db.tripSchedule.findMany({ select: { productId: true }, distinct: ["productId"] }) : Promise.resolve([]),
-    tenantDb({ tenantId: g.tenantId }).settingValue.findMany({ where: { scope: "UNIT", scopeId: g.unitId, key: { startsWith: "trips." } }, select: { key: true } }),
+    tenantDb({ tenantId: g.tenantId }).settingValue.findMany({ where: { scope: "UNIT", scopeId: g.unitId, OR: [{ key: { startsWith: "trips." } }, { key: { startsWith: "agency." } }] }, select: { key: true } }),
   ]);
   if (tourSched.length && (await g.db.tripProduct.count({ where: { id: { in: tourSched.map((x) => x.productId) }, productType: "TOUR" } })) > 0) return fail("TYPE_CONFLICT");
   const prof = (d: string) => profiles.find((x) => x.domain === d)?.templateKey ?? null;
-  const oldTrips = prof("trips");
+  const [oldTrips, oldAgency] = [prof("trips"), prof("agency")];
   const doTrips = oldTrips !== key;
-  const doAgency = prof("agency") !== key;
+  const doAgency = oldAgency !== key;
   if (!doTrips && !doAgency) return { ok: true, templateKey: key, trips: "SKIPPED", agency: "SKIPPED" };
-  // M-4: โปรไฟล์ trips ที่ต่าง หรือหน่วยมีสินค้า ⇒ ต้องยืนยัน (ตัวช่วยไม่เปลี่ยนค่าใดโดยไม่ถาม)
-  if (p.data.confirmChange !== true && ((oldTrips !== null && oldTrips !== key) || products > 0)) {
-    return fail("CONFIRM_REQUIRED", { changes: templateChangesOf(oldTrips, key, [...new Set(custom.map((c) => c.key))]) });
+  // M-4 (+ E5): โปรไฟล์ trips/agency ที่ต่าง หรือหน่วยมีสินค้า ⇒ ต้องยืนยัน (ตัวช่วยไม่เปลี่ยนค่าใดโดยไม่ถาม) · changes รวมสองโดเมน
+  const differs = (old: string | null) => old !== null && old !== key;
+  if (p.data.confirmChange !== true && (differs(oldTrips) || differs(oldAgency) || products > 0)) {
+    const customKeys = [...new Set(custom.map((c) => c.key))];
+    return fail("CONFIRM_REQUIRED", { changes: [...templateChangesOf(oldTrips, key, customKeys), ...templateChangesOf(oldAgency, key, customKeys, "agency")] });
   }
   const apply = (domain: "trips" | "agency") =>
     applyTemplate(settingsActorOf(g), { tenantId: g.tenantId }, { unitId: g.unitId, domain, templateKey: key, overwrite: "KEEP_CUSTOM" }).catch(() => ({ ok: false as const, code: "EXCEPTION" as const }));
@@ -262,9 +267,10 @@ export async function applySetupType(ctx: Ctx, input: unknown, _opts?: Opts): Pr
 // ═══════════════ ขั้น 2 · สินค้าแรก — ตัวเรียงลำดับ สินค้า → ตัวเลือก → ราคา → กฎรอบ → รอบ (ทำต่อได้ทุกชิ้น) ═══════════════
 const CREATE_PERMS = ["trips.product.edit", "trips.price.edit", "trips.departure.edit"] as const;
 const BASE_PRICE = { optionId: null, seasonId: null, departureId: null, cabinTypeId: null } as const;
-type CreateOk = { ok: true; productId: string; productSlug: string; resumed: boolean; departuresCreated: number; complete: boolean };
+/** priceKept (E4): แถวราคาฐานที่มีอยู่แล้วจึงคงไว้ ไม่เขียนทับด้วยค่าจากฟอร์ม — จอบอก "ใช้ราคาเดิม ฿x · แก้ที่หน้าสินค้า" */
+type CreateOk = { ok: true; productId: string; productSlug: string; resumed: boolean; departuresCreated: number; complete: boolean; priceKept: { code: "ADULT" | "CHILD"; amountSatang: number }[] };
 
-export async function createSetupProduct(ctx: Ctx, input: unknown, opts?: Opts): Promise<CreateOk | Fail> {
+async function createSetupProductRun(ctx: Ctx, input: unknown, opts?: Opts): Promise<CreateOk | Fail> {
   const g = await gateOf(ctx, input);
   if (isFail(g)) return g;
   // ด่านรวม (ไม่เขียน) — ด่านเดียวของราคา: setPrice ไม่ตรวจสิทธิ์เอง
@@ -286,23 +292,34 @@ export async function createSetupProduct(ctx: Ctx, input: unknown, opts?: Opts):
   const minPax = minPaxOf(valueOf(s, "trips.sell.minToDepart"));
   if (minPax !== null && v.capacity < minPax) return fail("CAPACITY_BELOW_MIN", { minPax });
 
-  // ── 1) สินค้า: resumeProductId (ชี้ตัว) หรือ token (หาด้วย token อย่างเดียว · ไม่เทียบชื่อ) หรือสร้างใหม่ ──
+  // ── 1) สินค้า: resumeProductId (ชี้ตัว) หรือ token หรือสร้างใหม่ ──
+  //   E3: ทาง token แตะเฉพาะสินค้า DRAFT ทัวร์ที่ตัวช่วยออก slug ให้ = slug เท่ากับ setupSlugOf(ชื่อไทยที่บันทึก, token) ตรงตัว
+  //   (ชื่อในฟอร์มที่แก้ระหว่างพังไม่ใช้ · สินค้าที่ร้านตั้ง slug เองแต่ท้ายบังเอิญตรง 6 ตัวของ token ไม่ถูกแตะ)
   const tc = tripCtx(g);
-  const byToken = () =>
-    g.db.tripProduct.findFirst({ where: { status: "DRAFT", slug: { endsWith: tokenSuffixOf(v.clientToken ?? "") } }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true, slug: true } });
+  const token = v.clientToken ?? "";
+  const byToken = async (): Promise<{ id: string; slug: string } | null> => {
+    const rows = await g.db.tripProduct.findMany({
+      where: { status: "DRAFT", productType: "TOUR", slug: { endsWith: tokenSuffixOf(token) } },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { id: true, slug: true, title: true },
+      take: 20,
+    });
+    const mine = rows.find((r) => r.slug === setupSlugOf(i18nTh(r.title), token));
+    return mine ? { id: mine.id, slug: mine.slug } : null;
+  };
   let product: { id: string; slug: string } | null;
   let resumed = true;
   if (v.resumeProductId !== undefined) {
     const pf = await readProductFacts(g, now, v.resumeProductId);
     const row = pf.rows[0];
     if (!row) return fail("NOT_FOUND");
-    if (row.status !== "DRAFT" || productMissingOf(pf.facts[0]).length === 0) return fail("NOT_RESUMABLE");
+    if (row.status !== "DRAFT" || row.productType !== "TOUR" || productMissingOf(pf.facts[0]).length === 0) return fail("NOT_RESUMABLE");
     product = { id: row.id, slug: row.slug };
   } else {
     product = await byToken();
     if (!product) {
       resumed = false;
-      const slug = setupSlugOf(v.titleTh, v.clientToken ?? "");
+      const slug = setupSlugOf(v.titleTh, token);
       let r: Awaited<ReturnType<typeof createProduct>> | null = null;
       try {
         r = await createProduct(tc, { unitId: g.unitId, productType: "TOUR", slug, title: { th: v.titleTh } });
@@ -344,34 +361,44 @@ export async function createSetupProduct(ctx: Ctx, input: unknown, opts?: Opts):
   });
   if (isFail(optionId)) return optionId;
 
-  // ── 3) ราคา ADULT (+ CHILD เมื่อแก้) แถวฐาน THB — มีแถวของประเภทนั้นแล้ว ⇒ ข้าม (เขียนเฉพาะชิ้นที่ขาด) ──
-  const priced = await stage("PRICE_ADULT", async (): Promise<true | Fail> => {
+  // ── 3) ราคา ADULT (+ CHILD เมื่อแก้) แถวฐาน THB — มีแถวฐานของประเภทนั้นแล้ว ⇒ คงไว้ + บอกใน priceKept (E4 · เขียนเฉพาะชิ้นที่ขาด) ──
+  const priced = await stage("PRICE_ADULT", async (): Promise<CreateOk["priceKept"] | Fail> => {
     const [pax, rows] = await Promise.all([
       g.db.tripPaxType.findMany({ where: { productId, active: true, code: { in: ["ADULT", "CHILD"] } }, orderBy: [{ sortOrder: "asc" }, { id: "asc" }], select: { id: true, code: true } }),
-      g.db.tripPrice.findMany({ where: { productId }, select: { paxTypeId: true } }),
+      g.db.tripPrice.findMany({ where: { productId, ...BASE_PRICE_WHERE }, select: { paxTypeId: true, amountMinor: true } }),
     ]);
-    const ids = new Set(rows.map((r) => r.paxTypeId));
+    const kept: CreateOk["priceKept"] = [];
     const sc = sellCtx(g, "COUNTER", now);
-    const want: [PartStage, string, number | null][] = [["PRICE_ADULT", "ADULT", v.adultPriceSatang], ["PRICE_CHILD", "CHILD", v.childPriceSatang]];
+    const want: [PartStage, "ADULT" | "CHILD", number | null][] = [["PRICE_ADULT", "ADULT", v.adultPriceSatang], ["PRICE_CHILD", "CHILD", v.childPriceSatang]];
     for (const [st, code, amount] of want) {
       if (amount === null) continue;
       const pt = pax.find((x) => x.code === code);
       if (!pt) return partFailed(st, productId, `NO_${code}_PAX_TYPE`);
-      if (ids.has(pt.id) || (code === "ADULT" && ids.has(null))) continue;
+      const existing = rows.find((r) => r.paxTypeId === pt.id || (code === "ADULT" && r.paxTypeId === null));
+      if (existing) {
+        kept.push({ code, amountSatang: existing.amountMinor });
+        continue;
+      }
       // ลำดับ ADULT → CHILD (ตั้งใจ await ทีละตัว · ≤ 2 รอบ) · throw ⇒ null
       const r = await setPrice(sc, { productId, paxTypeId: pt.id, ...BASE_PRICE, currency: "THB", amountMinor: amount }).catch(() => null);
       if (!r?.ok) return partFailed(st, productId, r ? r.code : "EXCEPTION");
     }
-    return true;
+    return kept;
   });
   if (isFail(priced)) return priced;
 
-  // ── 4) กฎรอบ: มีแล้ว ⇒ ใช้เดิม (ไม่แก้) · 5) รอบ ≤ MATERIALIZE_ACTION_MAX_CHUNKS ช่วง (ที่เหลืองานรายวัน) ──
+  // ── 4) กฎรอบ: มีแล้ว ⇒ ใช้ตัวแรก (ไม่แก้) · สร้างแล้วไม่ใช่ตัวแรก (อีกคำขอสร้างก่อน) ⇒ พักกฎของตัวเอง แล้วใช้ตัวแรก ก่อนสร้างรอบ (E1 · แบบ D-9) ──
+  //   5) รอบ ≤ MATERIALIZE_ACTION_MAX_CHUNKS ช่วง (ที่เหลืองานรายวัน)
+  const firstSchedule = () => g.db.tripSchedule.findFirst({ where: { productId }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true } });
   const sched = await stage("SCHEDULE", async (): Promise<{ id: string; created: boolean } | Fail> => {
-    const cur = await g.db.tripSchedule.findFirst({ where: { productId }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true } });
+    const cur = await firstSchedule();
     if (cur) return { id: cur.id, created: false };
     const r = await createSchedule(tc, { unitId: g.unitId, productId, optionId, rule: v.rule, departTimeMin: hhmmToMin(v.startHhmm), capacity: v.capacity, dateFrom: v.dateFrom }, { now });
-    return r.ok ? { id: r.id, created: true } : partFailed("SCHEDULE", productId, r.code);
+    if (!r.ok) return partFailed("SCHEDULE", productId, r.code);
+    const first = (await firstSchedule())?.id ?? r.id;
+    if (first === r.id) return { id: r.id, created: true };
+    const off = await pauseSchedule(tc, { unitId: g.unitId, scheduleId: r.id }, { now });
+    return off.ok ? { id: first, created: false } : partFailed("SCHEDULE", productId, off.code);
   });
   if (isFail(sched)) return sched;
   const created = await stage("MATERIALIZE", async (): Promise<{ n: number; any: boolean } | Fail> => {
@@ -381,11 +408,11 @@ export async function createSetupProduct(ctx: Ctx, input: unknown, opts?: Opts):
     return r.ok ? { n: r.created.length, any: !!has || r.created.length > 0 } : partFailed("MATERIALIZE", productId, r.code);
   });
   if (isFail(created)) return created;
-  return { ok: true, productId, productSlug: product.slug, resumed, departuresCreated: created.n, complete: created.any };
+  return { ok: true, productId, productSlug: product.slug, resumed, departuresCreated: created.n, complete: created.any, priceKept: priced };
 }
 
 // ═══════════════ ขั้น 3 · พร้อมเพย์ระดับร้าน (เฉพาะเมื่อยังไม่มี · D-6) ═══════════════
-export async function saveSetupPromptpay(ctx: Ctx, input: unknown, _opts?: Opts): Promise<{ ok: true; masked: string } | Fail> {
+async function saveSetupPromptpayRun(ctx: Ctx, input: unknown, _opts?: Opts): Promise<{ ok: true; masked: string } | Fail> {
   const g = await gateOf(ctx, input);
   if (isFail(g)) return g;
   // ด่านรวม = ด่านเดียว (savePaymentProfile ไม่ตรวจสิทธิ์) · ตัดสินจาก role ของสมาชิกภาพสด ไม่ใช่ permissions JSON
@@ -399,20 +426,26 @@ export async function saveSetupPromptpay(ctx: Ctx, input: unknown, _opts?: Opts)
     const row = await savePaymentProfile({ tenantId: g.tenantId, actorUserId: g.actorUserId }, { promptpayId: p.data.promptpayId, ...(p.data.displayName ? { displayName: p.data.displayName } : {}) });
     return { ok: true, masked: maskPromptPayId(row.promptpayId) ?? "" };
   } catch {
-    return fail("PROMPTPAY_INVALID"); // บริการเดิม throw ข้อความไทยเมื่อเลขผิด — ไม่ส่งต่อ (อาจมีเลข)
+    // E2: เลขตรวจรูปแล้วข้างบน ⇒ throw ที่นี่ = ชน UNIQUE/แข่งกัน/ฐานสะดุด — อ่านซ้ำ: มีเลขแล้ว = RECEIVER_EXISTS · อื่น = BUSY (ไม่ส่งข้อความดิบออก)
+    const again = await getPaymentProfile({ tenantId: g.tenantId }).catch(() => null);
+    return (again?.promptpayId ?? "").trim() !== "" ? fail("RECEIVER_EXISTS") : fail("BUSY");
   }
 }
 
 // ═══════════════ ขั้น 4 · เปิดรับจองออนไลน์ (ช่องทางติดต่อ → เผยแพร่ → สวิตช์ · กดซ้ำข้ามชิ้นที่เสร็จ) ═══════════════
 type OpenOk = { ok: true; published: boolean; switched: boolean; contactSaved: boolean; confirmMode: string; bookUrl: string; productUrl: string };
-const sellableDeparture = (g: TripsUnitGate, productId: string, now: Date, beforeCutoff: boolean) =>
-  g.db.tripDeparture.findFirst({
+/** รอบขายได้ (OPEN/GUARANTEED · อนาคต · + ก่อนปิดรับเมื่อขอ) เรียงเวลา ไม่เกิน take แถว */
+const sellableDepartures = (g: TripsUnitGate, productId: string, now: Date, beforeCutoff: boolean, take: number) =>
+  g.db.tripDeparture.findMany({
     where: { productId, status: { in: SELLABLE_STATUSES }, startsAt: { gt: now }, ...(beforeCutoff ? { OR: [{ cutoffAt: null }, { cutoffAt: { gt: now } }] } : {}) },
     orderBy: [{ startsAt: "asc" }, { id: "asc" }],
-    select: { id: true, startsAt: true, endsAt: true },
+    select: { id: true, startsAt: true, endsAt: true, stopSell: true },
+    take,
   });
+/** E6: ลองเป็นลูกค้าข้ามรอบที่หยุดขายช่อง WEB (ตัวตีความเดียวของ departures-core) · มองล่วงหน้า 31 รอบ */
+const PREVIEW_LOOKAHEAD = 31;
 
-export async function openSetupBooking(ctx: Ctx, input: unknown, opts?: Opts): Promise<OpenOk | Fail> {
+async function openSetupBookingRun(ctx: Ctx, input: unknown, opts?: Opts): Promise<OpenOk | Fail> {
   const g = await gateOf(ctx, input);
   if (isFail(g)) return g;
   const p = openSetupBookingInput.safeParse(input); // m-13: รูป contact ตรวจก่อนเขียนอะไร
@@ -422,14 +455,18 @@ export async function openSetupBooking(ctx: Ctx, input: unknown, opts?: Opts): P
   if (!prod) return fail("NOT_FOUND");
   const missing = missingOf(g, prod.status === "DRAFT" ? ["trips.settings.edit", "trips.product.publish"] : ["trips.settings.edit"]);
   if (missing.length) return fail("FORBIDDEN", { missing });
-  const [rc, dep, s, shop] = await Promise.all([
+  const [rc, dep, s, shop, adults, basePrices] = await Promise.all([
     receiverFor({ tenantId: g.tenantId }, g.unitId),
-    sellableDeparture(g, prod.id, now, false),
+    sellableDepartures(g, prod.id, now, false, 1),
     resolveSettings({ tenantId: g.tenantId }, ["trips.public.shopContact", "trips.public.bookingEnabled", "trips.sell.confirmMode"], { unitId: g.unitId, productId: prod.id }, now),
     tenantDb({ tenantId: g.tenantId }).tenant.findFirst({ where: { id: g.tenantId }, select: { slug: true } }),
+    g.db.tripPaxType.findMany({ where: { productId: prod.id, code: "ADULT" }, select: { id: true } }),
+    g.db.tripPrice.findMany({ where: { productId: prod.id, ...BASE_PRICE_WHERE }, select: { paxTypeId: true } }),
   ]);
   if (!rc) return fail("NO_RECEIVER");
-  if (!dep) return fail("NO_FUTURE_DEPARTURE");
+  if (!dep.length) return fail("NO_FUTURE_DEPARTURE");
+  // E4: ไม่มีราคาฐานผู้ใหญ่ (หรือแถวฐานไม่ระบุประเภทคน) ⇒ ไม่เผยแพร่ — หน้าจองจะแสดงทริปที่คิดราคาไม่ได้
+  if (!basePrices.some((r) => r.paxTypeId === null || adults.some((a) => a.id === r.paxTypeId))) return fail("NO_PRICE");
   const tc = tripCtx(g);
   const save = (key: string, value: unknown) => saveTripsSettings(tc, { unitId: g.unitId, changes: [{ key, scope: "UNIT", scopeId: g.unitId, value }] });
   const run = async (st: PartStage, fn: () => Promise<{ ok: boolean; code?: string }>): Promise<Fail | null> => {
@@ -475,7 +512,7 @@ export type SetupPreviewVM = {
   confirmMode: string;
 };
 
-export async function previewSetupBooking(ctx: Ctx, input: unknown, opts?: Opts): Promise<{ ok: true; preview: SetupPreviewVM } | Fail> {
+async function previewSetupBookingRun(ctx: Ctx, input: unknown, opts?: Opts): Promise<{ ok: true; preview: SetupPreviewVM } | Fail> {
   const g = await gateOf(ctx, input);
   if (isFail(g)) return g;
   if (!g.canAny(PRODUCT_VIEW_ANY)) return fail("FORBIDDEN", { missing: [...PRODUCT_VIEW_ANY] });
@@ -484,12 +521,13 @@ export async function previewSetupBooking(ctx: Ctx, input: unknown, opts?: Opts)
   const now = nowOf(opts);
   const prod = await g.db.tripProduct.findFirst({ where: { id: p.data.productId }, select: { id: true, status: true } });
   if (!prod) return fail("NOT_FOUND");
-  const [dep, pax, tz, s] = await Promise.all([
-    prod.status === "ARCHIVED" ? Promise.resolve(null) : sellableDeparture(g, prod.id, now, true),
+  const [deps, pax, tz, s] = await Promise.all([
+    prod.status === "ARCHIVED" ? Promise.resolve([]) : sellableDepartures(g, prod.id, now, true, PREVIEW_LOOKAHEAD),
     g.db.tripPaxType.findMany({ where: { productId: prod.id, active: true }, orderBy: [{ sortOrder: "asc" }, { id: "asc" }], select: { id: true, code: true, label: true } }),
     tzOf(g),
     resolveSettings({ tenantId: g.tenantId }, ["trips.sell.holdMinutes", "trips.sell.cutoff", "trips.sell.confirmMode"], { unitId: g.unitId, productId: prod.id }, now),
   ]);
+  const dep = deps.find((d) => !stopSellBlocks(d.stopSell, "WEB", null, now));
   if (!dep) return fail("NO_SELLABLE_DEPARTURE", { reason: "NO_DEPARTURE" });
   const want = pax.filter((x) => (TRIPS_PRICE_EXAMPLE_DEFAULT.pax[x.code] ?? 0) > 0).map((x) => ({ paxTypeId: x.id, qty: TRIPS_PRICE_EXAMPLE_DEFAULT.pax[x.code] }));
   if (!want.length) return fail("NO_SELLABLE_DEPARTURE", { reason: "NO_PAX_TYPE" });
@@ -515,3 +553,16 @@ export async function previewSetupBooking(ctx: Ctx, input: unknown, opts?: Opts)
   };
   return { ok: true, preview };
 }
+
+// ═══════════════ E6: ทุกบริการคืนผล ไม่ throw — การอ่าน/เขียนที่หลุด try (ด่าน · ค่าตั้ง · ข้อเท็จจริง) ⇒ BUSY (ไม่ส่งข้อความดิบออก) ═══════════════
+const guarded =
+  <A extends unknown[], R>(fn: (...a: A) => Promise<R>) =>
+  (...a: A): Promise<R | Fail> =>
+    fn(...a).catch(() => fail("BUSY"));
+export const loadSetupGate = guarded(loadSetupGateRun);
+export const loadSetupVM = guarded(loadSetupVMRun);
+export const applySetupType = guarded(applySetupTypeRun);
+export const createSetupProduct = guarded(createSetupProductRun);
+export const saveSetupPromptpay = guarded(saveSetupPromptpayRun);
+export const openSetupBooking = guarded(openSetupBookingRun);
+export const previewSetupBooking = guarded(previewSetupBookingRun);

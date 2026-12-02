@@ -33,12 +33,24 @@
 10. ชนิด `SetupVM` อยู่ใน `onboarding-core.ts` (จอ T1.9b import ได้โดยไม่ลากบริการ) · `SetupPreviewVM` อยู่ใน `onboarding.ts`
 11. ฟิกซ์เจอร์ร้านกะตะไม่อยู่ใน `TRIPS_SHOPS` / `TRIPS_TENANT_IDS` / `TRIPS_EMAILS` (ตัวนับของข้อสอบเดิมไม่ขยับ) · หน่วยไม่ตั้ง `timezone` (ค่าเริ่ม Asia/Bangkok) · `trips-expected.json` เพิ่มคีย์ `kata`
 
+## รอบ r2 (มติผู้คุมรอบ 3 · E1–E6 · รายงานผู้ตรวจ `scratchpad/t1.9/review-code-a.md`)
+- **E1** หลัง `createSchedule` อ่านกฎตัวแรกของสินค้า (`createdAt, id`) · ไม่ใช่ของตัวเอง ⇒ `pauseSchedule` (บริการเดิม) แล้วใช้ตัวแรก (`created:false`) ก่อน materialize — กฎที่ไม่พักเหลือ 1 แถว รอบมาจากกฎเดียว
+- **E2** `savePaymentProfile` throw ⇒ อ่านโปรไฟล์ซ้ำ: มีเลข ⇒ `RECEIVER_EXISTS` · อื่น ⇒ `BUSY` (เลขผิดรูปถูกปฏิเสธก่อนถึงบริการแล้ว — catch ไม่ตอบ "เลขไม่ถูกต้อง" อีก)
+- **E3** ทาง token: `status DRAFT ∧ productType TOUR ∧ slug ลงท้าย -token6` แล้วต้อง `slug === setupSlugOf(ชื่อไทยที่บันทึก, token)` ตรงตัว · `resumeProductId` ไม่ใช่ TOUR ⇒ `NOT_RESUMABLE` · สินค้าของ token ที่ครบแล้ว ⇒ ok ไม่เขียน (P-7 ตรึงพฤติกรรมนี้ไว้ — ไม่ใช้ `NOT_RESUMABLE` กับทาง token ที่ครบ)
+- **E4** "มีราคาแล้ว" นับเฉพาะแถวฐาน (`optionId/seasonId/departureId/cabinTypeId/weekdayMask/bookFrom/travelFrom = null ∧ THB`) ทั้งตอนข้ามและใน facts (ขั้น 2 · missing) · ผล `createSetupProduct.priceKept = [{ code, amountSatang }]` · `openSetupBooking` ไม่มีราคาฐานผู้ใหญ่ ⇒ `NO_PRICE` (รหัสใหม่ใน §3.3 ของตัวช่วย) หลัง `NO_FUTURE_DEPARTURE` ก่อนเขียนใด ๆ
+- **E5** VM `otherActiveProducts` (สินค้า ACTIVE อื่นนอก firstProduct · จาก facts เดิม ไม่เพิ่มคิวรี) · `CONFIRM_REQUIRED.details.changes` = trips + agency (`templateChangesOf(…, "agency")` · คีย์ UNIT ของ agency ตัดออก) · โปรไฟล์ agency ที่ต่างนับเป็นเงื่อนไขยืนยันด้วย
+- **E6** บริการ 7 ตัวห่อด้วย `guarded` (throw ที่หลุด ⇒ `BUSY`) · ลองเป็นลูกค้าอ่านรอบขายได้ ≤ 31 แถวแล้วข้ามรอบที่ `stopSellBlocks(stopSell, "WEB")` · แถว masked ส่ง `differs:false`
+- จุดเบี่ยงเพิ่ม: บริการส่งออกเป็น `export const X = guarded(XRun)` (ไม่ใช่ `export async function`) · core import `defs/agency` เพิ่ม (side-effect ลงทะเบียน)
+
 ## ผลรัน
 - `qc-trips-t1.9` 114/114 (รอบ 1 ก่อน commit · รอบ 2 หลัง commit + seed ×2) · ใกล้เคียง t1.1 100/100 · t1.2 98/98 · t0.8 160/160 · tsc 0 · fitness 54/54
+- r2: `qc-trips-t1.9` 113/114 — แดง S-1 เพราะข้อสอบ/ตัวช่วยเลน (`A_FILES` · `trips-lane-t19.mts` `T19_FILES`) ยังตรึงงบ `onboarding.ts` +520 ของมติเดิม (r2 = +568 ภายในงบใหม่ ≤ 600) · tsc 0 · fitness 54/54
 
 ## หนี้
 - งบคิวรีวัดรอบแรก (ยังไม่ตรึง · M-5): `loadSetupVM` 20 · ร้านเต็ม 20 · 2 ระบบแชท 17 (LINE 3) · `previewSetupBooking` 22 · ร้านเต็ม 22 · `loadSetupGate` 2 — `receiverFor` + `getPaymentProfile` อ่านซ้ำส่วนที่ `resolveSettings` อ่านแล้ว (เรียกบริการเดิมตามใบ)
-- กฎรอบซ้ำ 2 แถวเมื่อสองคำขอ token เดียวพร้อมกัน (ไม่กระทบที่นั่ง — UNIQUE กันรอบซ้อน) · TOCTOU พร้อมเพย์สองคน · รอบเกิน 62 วันรองานรายวัน (ตามใบ §10)
+- ~~กฎรอบซ้ำ~~ ปิดใน r2 (E1) · พร้อมเพย์: ร้านไม่มีแถว ⇒ คนแรกชนะ คนหลัง `RECEIVER_EXISTS` (E2) · เหลือหนี้เฉพาะแถว PaymentProfile เลขว่างที่สองคนเขียนพร้อมกัน ⇒ คนหลังทับ (กันจริงต้อง conditional update ในบริการเดิม = ใบอื่น) · รอบเกิน 62 วันรองานรายวัน (ตามใบ §10)
+- E1 ช่องที่เหลือ: "กฎตัวแรก" ตัดสินด้วย `createdAt, id` — ถ้าธุรกรรมของคำขอที่เริ่มก่อน (createdAt น้อยกว่า) commit หลังอีกคำขออ่านไปแล้ว ทั้งสองอาจเห็นตัวเองเป็นตัวแรก (หน้าต่างแคบมาก · ปิดจริงต้องล็อกต่อสินค้าในบริการเดิม)
+- LINE ระบบแชทลำดับที่ 4+ ไม่ถูกอ่าน (เพดาน 3 ตามใบ · N-3)
 - รอบ materialize ช่วงแรกสำเร็จ ช่วงสองล้ม ⇒ สินค้ามีรอบอนาคตแล้ว กดซ้ำจะไม่เติมช่วงที่ขาด (งานรายวันเติม)
 
 ## สิ่งที่ยังไม่ได้พิสูจน์
