@@ -22,6 +22,7 @@ import { isDeepStrictEqual } from "node:util";
 import { createRequire } from "node:module";
 import pg from "pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
+import { fromT18Lane, t18ControlOk } from "./trips-lane-t18.mjs"; // ORACLE-EDIT (T1.8a รอบ 3 · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.8 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §3 ของ T1.8 เท่านั้น
 import * as FX from "./trips-fixture.mjs";
 import { fromMainMerge, TRIPS_MAIN_MERGE_SHA } from "./trips-main-merge.mjs";
 
@@ -29,6 +30,7 @@ const LABEL = "qc-trips-t1.7";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 loadTripsQcEnv(LABEL);
+(globalThis as unknown as Record<string, unknown>).AsyncLocalStorage ??= (await import("node:async_hooks")).AsyncLocalStorage; // ORACLE-EDIT (T1.8a รอบ 3): ตั้งก่อนโหลด @/… — facade trips ดึง notify-customer → chat → next/server ตอน import ⇒ ที่เก็บคำขอของ Next ต้องเห็น ALS ตั้งแต่แรก (เดิมตั้งทีหลัง ⇒ Invariant: AsyncLocalStorage accessed …)
 if (process.env.CI) { console.error(`🔴 ${LABEL}: ห้าม export CI (with-gate-lock ข้าม flock)`); process.exit(4); }
 pg.defaults.parseInputDatesAsUTC = true;
 
@@ -454,7 +456,7 @@ try {
       "scripts/trips-fixture.mts", "scripts/iso.sh", "scripts/qc-trips.sh", "scripts/trips-main-merge.mts"];
     const sameAsSession = (f: string) => git(["diff", "--name-only", "session/trips", "--", lit(f)]).trim() === "" && git(["ls-files", "--others", "--exclude-standard", "--", lit(f)]).trim() === "";
     const changed = [...new Set([...git(["diff", "--name-only", BASE_SHA, "--", ...forbidden.map(lit)]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", ...forbidden.filter((p) => !/\.\w+$/.test(p)).map(lit)]).split("\n")].filter(Boolean))];
-    const touched = changed.filter((f) => !sameAsSession(f) && !fromMainMerge(ROOT, f) && !t16Allowed(f)); // ORACLE-EDIT T1.6 (C9 · ถดถอยเลน 30 พ.ย.): ไฟล์ของ T1.6a1 ตามงบ §1 + H3/H8 ไม่นับ
+    const touched = changed.filter((f) => !sameAsSession(f) && !fromMainMerge(ROOT, f) && !t16Allowed(f) && !fromT18Lane(ROOT, f)); ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3) · ORACLE-EDIT T1.6 (C9): คง t16Allowed คู่กัน (รวมเลน รอบ 4)
     ok(touched.length === 0, `แตะไฟล์ต้องห้าม: ${touched.slice(0, 6).join(", ")}`);
     const over: string[] = [];
     for (const [f, maxDel, maxAdd] of LIMITED) {

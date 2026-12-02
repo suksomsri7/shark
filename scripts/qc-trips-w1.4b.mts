@@ -44,6 +44,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import * as FX from "./trips-fixture.mjs";
 import { fromMainMerge } from "./trips-main-merge.mjs";
+import { fromT18Lane, t18ControlOk } from "./trips-lane-t18.mjs"; // ORACLE-EDIT (T1.8a รอบ 6 · รวมเลน): ไฟล์ของใบ T1.8 บนเลน (ในงบของ T1.8) + ไฟล์ข้อสอบ ORACLE-EDIT ของใบ T1.8 ไม่ใช่ของใบนี้
 
 const LABEL = "qc-trips-w1.4b";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -542,7 +543,7 @@ try {
   const lit = (p: string) => `:(literal)${p}`;
   const sameAsSession = (f: string) => git(["diff", "--name-only", "session/trips", "--", lit(f)]).trim() === "" && git(["ls-files", "--others", "--exclude-standard", "--", lit(f)]).trim() === "";
   const changedVsBase = (): string[] => [...new Set([...git(["diff", "--name-only", BASE]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard"]).split("\n")].filter(Boolean))]
-    .filter((f) => !f.startsWith("scratchpad/") && !f.startsWith("ledger/") && !ORACLE_FILES.includes(f) && !oracleEditOnly(f) && !sameAsSession(f) && !fromMainMerge(ROOT, f));
+    .filter((f) => !f.startsWith("scratchpad/") && !f.startsWith("ledger/") && !ORACLE_FILES.includes(f) && !oracleEditOnly(f) && !sameAsSession(f) && !fromMainMerge(ROOT, f) && !fromT18Lane(ROOT, f)); // ORACLE-EDIT (T1.8a รอบ 6): ตัวอนุญาตของ T1.8 (ตัวควบคุม t18ControlOk ใน S-1)
   /** ORACLE-EDIT ถดถอยเลน (30 พ.ย.): ข้อสอบเดิม scripts/qc-trips-*.mts ที่ต่างจาก BASE เฉพาะบรรทัดติดป้าย W1.4b (ORACLE-EDIT ของผู้เขียนข้อสอบ) ไม่นับเป็นการแตะของ builder */
   function oracleEditOnly(f: string): boolean {
     if (!/^scripts\/qc-trips-[\w.]+\.mts$/.test(f)) return false;
@@ -560,7 +561,8 @@ try {
     return src.slice(i);
   };
   await st("S-1", `[code] ขอบเขต §1 เทียบ BASE (merge-base กับ session/trips · ไม่นับไฟล์ที่ตรงกับ session/trips · ที่มาจาก main · scratchpad/ ledger/ · ไฟล์ข้อสอบ/ORACLE-EDIT ที่คาด): แตะเฉพาะไฟล์ใหม่ 3 ไฟล์ (≤ 130/430/50 บรรทัด) + ไฟล์เดิม 12 ไฟล์ตามงบ −/+`, () => {
-    ok(BASE, "ไม่มี BASE"); const allowed = new Set([...NEW_FILES.map(([f]) => f), ...LIMITED.map(([f]) => f)]);
+    ok(BASE, "ไม่มี BASE"); ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 6)
+    const allowed = new Set([...NEW_FILES.map(([f]) => f), ...LIMITED.map(([f]) => f)]);
     const ch = changedVsBase(); const out = ch.filter((f) => !allowed.has(f)); ok(out.length === 0, `แตะนอกขอบเขต: ${out.slice(0, 8).join(", ")}`);
     const bad: string[] = [];
     for (const [f, maxL] of NEW_FILES) { const s = read(f); if (s && s.split("\n").length > maxL + 1) bad.push(`${f} ${s.split("\n").length} บรรทัด (≤ ${maxL})`); }

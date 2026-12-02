@@ -20,6 +20,7 @@ import { execFileSync } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
 import pg from "pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
+import { fromT18Lane, t18ControlOk } from "./trips-lane-t18.mjs"; // ORACLE-EDIT (T1.8a รอบ 3 · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.8 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §3 ของ T1.8 เท่านั้น
 import * as FX from "./trips-fixture.mjs";
 
 const LABEL = "qc-trips-t1.2";
@@ -375,7 +376,8 @@ try {
     try { out = execFileSync("git", ["diff", "--numstat", BASE_COMMIT, "--", ...T0X_FILES, ...ADDITIVE_ONLY, ...FROZEN_DIRS], { cwd: ROOT, encoding: "utf8" }); } catch (e) { throw new AssertFail(`git diff ไม่ได้: ${errMsg(e)}`); }
     // ORACLE-EDIT S-13 (ผู้คุม 13 พ.ย.): ไฟล์ที่ตรงกับ session/trips ไม่นับ (ใบที่รับภายหลัง เช่น T0.6 แก้ capacity/pricing/sellable-impl/snapshot)
     const sameAsSession = (f: string) => { try { execFileSync("git", ["diff", "--quiet", "session/trips", "--", f], { cwd: ROOT }); return true; } catch { return false; } };
-    const rows = out.trim().split("\n").filter(Boolean).map((l) => l.split("\t")).filter(([, , f]) => !sameAsSession(f) && !t16Allowed(f)); // ORACLE-EDIT T1.6 (C9): ไฟล์ที่ T1.6a1 แก้ในงบ §1 ไม่นับ
+    const rows = out.trim().split("\n").filter(Boolean).map((l) => l.split("\t")).filter(([, , f]) => !sameAsSession(f) && !t16Allowed(f) && !fromT18Lane(ROOT, f)); // ORACLE-EDIT (T1.8a รอบ 3): ไฟล์ของใบ T1.8 บนเลน (ในงบ §3) ไม่ใช่ของใบนี้ · ORACLE-EDIT T1.6 (C9): คง t16Allowed คู่กัน (รวมเลน รอบ 4)
+    ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); 
     const t0 = rows.filter(([, , f]) => T0X_FILES.includes(f)).map(([a, d, f]) => `${f} +${a}/−${d}`);
     const del = rows.filter(([, d, f]) => ADDITIVE_ONLY.includes(f) && Number(d) > 0).map(([, d, f]) => `${f} −${d}`);
     const frozen = rows.filter(([, , f]) => FROZEN_DIRS.some((dir) => f.startsWith(dir))).map(([a, d, f]) => `${f} +${a}/−${d}`);

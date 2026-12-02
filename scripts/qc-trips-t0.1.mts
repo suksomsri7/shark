@@ -140,7 +140,7 @@ const TPLS = ["DIVE_SHOP", "DAY_TOUR", "LIVEABOARD", "ATTRACTION"] as const;
 type Tpl = (typeof TPLS)[number];
 /** ค่าเริ่มที่ฝัง: [DS, DT, LA] (+ AT ถ้าต่างจาก DT) — ใบสั่ง §4 / TD */
 const LADDER = [{ fromDaysBefore: 30, refundPct: 100 }, { fromDaysBefore: 15, refundPct: 50 }, { fromDaysBefore: 0, refundPct: 0 }];
-const MSG_ON = (la: boolean) => Object.fromEntries([...MSG_CUSTOMER, ...MSG_SHOP].map((k) => [k, k === "paymentDue" || k === "docsMissing" ? la : true]));
+const MSG_OFF = Object.fromEntries([...MSG_CUSTOMER, ...MSG_SHOP].map((k) => [k, false])); // ORACLE-EDIT (T1.8a · R5)
 const DEF: Record<string, { v: [unknown, unknown, unknown]; at?: unknown }> = {
   "trips.general.businessType": { v: ["DIVE_SHOP", "DAY_TOUR", "LIVEABOARD"], at: "ATTRACTION" },
   "trips.general.customerLocales": { v: [["th", "en"], ["th", "en"], ["th", "en"]] },
@@ -204,7 +204,8 @@ const DEF: Record<string, { v: [unknown, unknown, unknown]; at?: unknown }> = {
   "trips.pdpa.ropaAutoDraft": { v: [true, false, true], at: false },
   "trips.waiver.requiredFor": { v: ["SCUBA_ONLY", "NONE", "ALL"] },
   "trips.waiver.identityProof": { v: ["LINE_IF_AVAILABLE_ELSE_OTP", "LINE_IF_AVAILABLE_ELSE_OTP", "LINE_IF_AVAILABLE_ELSE_OTP"] },
-  "trips.msg.enabled": { v: [MSG_ON(false), MSG_ON(false), MSG_ON(true)] },
+  // ORACLE-EDIT (T1.8a · มติ R5 + D-3 ใบ T1.8): ค่าเริ่ม T69 = ปิดทุกชนิดทุกแม่แบบ (ร้านเปิดเองในหน้า ตั้งค่าทัวร์ › ข้อความแจ้งเตือน) · เดิม [MSG_ON(false), MSG_ON(false), MSG_ON(true)]
+  "trips.msg.enabled": { v: [MSG_OFF, MSG_OFF, MSG_OFF] },
   "trips.sell.confirmMode": { v: ["AUTO", "AUTO", "AUTO"] },
   "trips.sell.shopConfirmHours": { v: [12, 12, 48] },
   "trips.sell.codePrefix": { v: ["TR", "TR", "LB"] },
