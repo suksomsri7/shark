@@ -8,7 +8,7 @@
 - **รอบแก้ VIS-5e** ทรี `/root/projects/shark-hr` สาขา `wip/hr-vis-5e-merge` (ฐาน ep-nameless-sea · พอร์ต 3271)
   - ใบสั่ง + คำตัดสินทั้งหมด: `hr-briefs/hr-brief-VIS-5e-FIX.md`
   - ขั้น 1 ข้อสอบ ✅ dd1e74526 (ฐาน 102/123 · ตัวจำลอง 123/123 · บันทึก `wo-notes/hr-VIS-5e-FIX-oracle.md` บนสาขา)
-  - ขั้น 2 ผู้สร้าง: เปิดแล้ว · ผล = ท้าย HR-RESUME + `wo-notes/hr-VIS-5e-FIX-build.md` บนสาขา · ถ้าไม่มีบรรทัดผล = session ตายกลางทาง → `git -C /root/projects/shark-hr log --oneline dd1e74526..` + `git status` + อ่านบันทึก แล้วเปิดผู้สร้างใหม่ต่อจากนั้น · ตรวจพอร์ต 3271 และรัน `seed-hr-walk --down`
+  - ขั้น 2 ผู้สร้าง ✅ หัว **360810153** (โค้ด + build = 401c1d53d · `FJcbMJ1E-dxgWXfofD702`) · vis-5e 123/123 ×3 · typecheck rc 0 · บันทึก `wo-notes/hr-VIS-5e-FIX-build.md` · ภาพ `/root/qc/hr-vis5e-fix/` (เดิน 1,709 ช่อง · ช่องที่มี FAIL 549 → 389 · ที่เหลือ 384 = EN-THAI) · กดจริงรอบนี้ 66 ขั้นไม่พัง · ค้าง: ข้อ 2 ครึ่งเดียว (ช่องปีวันหยุดหน้าไทยยังแสดง 2026) · ตัวเลขทั้งหมดมาจากรายงานผู้สร้าง ผู้คุมยังไม่ได้รันซ้ำ
   - ขั้น 3 ผู้ตรวจ: **ยังไม่เปิด**
 - **hotfix หน้าแรก** ทรี `shark-hr-hf` สาขา `hotfix/app-home-calendar` **1269774f4** (บน origin/main 58c828d82 · ไม่มี migration · ยังไม่ push)
   - `/app` และ `/app/calendar` ไม่ 500 สำหรับผู้ไม่มี `calendar.event.read` · คนกลุ่มนี้ได้หน้าแรกไม่มีตัวเลขร้าน เพราะการ์ด widget ไม่กรองสิทธิ์
@@ -16,6 +16,10 @@
   - ไม่ได้ทำ production build และไม่ได้ลองบน prod
 
 ## 2. งานถัดไปเมื่อเจ้าของสั่งต่อ
+0. ผู้คุมตัดสิน 3 ข้อจากผู้สร้างก่อนเปิดผู้ตรวจ (ยังไม่ตัดสิน · ข้อเสนอในวงเล็บ):
+   - ช่องปีวันหยุดใช้ `HrYearField` ได้ไหม — ตัวตัดสิน `aSettingsPageOk` (A-S16) ยังไม่ยอม (เสนอ: ให้ · เปิดแบบแคบ · คำตัดสินเดิมคือหน้าไทยแสดง 2569 ส่ง ค.ศ.)
+   - ปุ่มยืนยันของ dialog กลางสูง 38 px ที่ 390 · ทุกโมดูลใช้ไฟล์นี้ (เสนอ: ใบติดตามหลัง production)
+   - **ฟอร์มใบลา 500**: พนักงานไม่มี `hr.leave.request` ยังเห็นฟอร์มและส่งแล้ว 500 · วันลาทับกันก็ 500 (`requestLeaveAction` · เดิมจดเป็นหนี้ R2 · เสนอ: แก้ก่อน production เพราะผู้ใช้ปกติเจอได้)
 1. ขั้น 3 ของรอบแก้: ผู้ตรวจภาพ r2 (ภาพ `/root/qc/hr-vis5e-fix/`) + ผู้ตรวจโค้ด + hunter ของเลน D (ผลของ server action เปลี่ยน) → merge เข้า session/hr
 2. รวม `origin/main` ตาม `wo-notes/hr-MAIN-MERGE-rehearsal.md`: ตรวจแล้ว 2 ธ.ค. ชน 6 ไฟล์ตรงกับที่ซ้อม · **ยังไม่ได้ลองว่า patch ลงได้หลัง VIS-5c/5d/5e** · ถ้า hotfix หน้าแรกขึ้น main แล้ว จะมี `app/page.tsx` + `app/calendar/page.tsx` เพิ่ม
 3. ใบ TENANT-V2 → ด่าน pm-full QC4 → push session/hr = 41/44 → เดินทั้งระบบ = 42/44 → production = 43/44 (H4.7 ตัด)
