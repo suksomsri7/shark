@@ -171,7 +171,7 @@ export function BookingBadge({ row, today, "data-testid": testid }: { row: Pick<
     return (
       <span data-testid={testid} data-status={row.status} data-shape="alert" className="inline-flex max-w-full items-center gap-1 rounded-md border-2 border-[color:var(--color-danger)] px-2 py-0.5 text-sm font-bold text-[color:var(--color-danger)]">
         <span aria-hidden="true">⚠</span>
-        <span className="[overflow-wrap:anywhere]">{text}</span>
+        <span className="[overflow-wrap:anywhere] md:whitespace-nowrap">{text}</span>
       </span>
     );
   }

@@ -359,7 +359,8 @@ export function CashDialog({ cash, base, q, onClose }: { cash: CashDayVM; base: 
             ))}
           </ul>
           <p data-testid="trips-cash-late-total" className="pt-1 text-sm text-[color:var(--color-ink-soft)]">
-            {t("bookings.cash.lateTotal", { n: cash.late.count, amount: X.money(cash.late.sumSatang) })}
+            {/* TRIPS W1.4b2 Q6 ▸ วันเก่า ⇒ "ของวันนั้น" (ไม่เขียน "ของวันนี้") ◂ */}
+            {t(cash.businessDate === cash.unit.today ? "bookings.cash.lateTotal" : "bookings.cash.lateTotalPast", { n: cash.late.count, amount: X.money(cash.late.sumSatang) })}
           </p>
           {cash.late.truncated ? (
             <p data-testid="trips-cash-late-truncated" role="status" className="text-sm font-medium text-[color:var(--color-ink)]">

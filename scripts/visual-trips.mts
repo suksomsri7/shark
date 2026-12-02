@@ -63,7 +63,10 @@ const W13_DATES = (() => {
   return { d1: ymd(base) };
 })();
 // TRIPS W1.4b2 ▸ กรอกกล่องรับเงินหลังหมดเวลา (ไม่กดยืนยัน) — ประกาศก่อนตารางฉาก ◂
-const LATE_FILL: Action[] = [{ waitFor: '[data-testid="trips-bk-late"]' }, { click: { selector: '[data-testid="trips-bk-late"]' } }, { waitFor: '[data-testid="trips-late-dialog"]' }, { fill: { selector: '[data-testid="trips-late-amount"]', value: "2,100.00" } }, { fill: { selector: '[data-testid="trips-late-reference"]', value: "KBANK 011201 4471" } }, { pause: 400 }];
+const lateFill = (amount: string): Action[] => [{ waitFor: '[data-testid="trips-bk-late"]' }, { click: { selector: '[data-testid="trips-bk-late"]' } }, { waitFor: '[data-testid="trips-late-dialog"]' }, { fill: { selector: '[data-testid="trips-late-amount"]', value: amount } }, { fill: { selector: '[data-testid="trips-late-reference"]', value: "KBANK 011201 4471" } }, { pause: 400 }];
+const LATE_FILL = lateFill("2,100.00"); // ฉากคืนเงิน (รอบเต็ม) · พี่น้อง · ยังไม่ปิด
+// TRIPS W1.4b2 Q4 ▸ ฉากฟื้น: ร้าน seed ตั้งผ่อนผัน 24 ชม. ⇒ ยอดที่ต้องได้ = ยอดการจอง ฿8,200 (2 ผู้ใหญ่) — พิมพ์เท่ายอดการจอง ⇒ ผลคาด "ยืนยันการจองเดิม" ◂
+const LATE_FILL_REVIVE: Action[] = [...lateFill("8,200.00"), { waitFor: '[data-testid="trips-late-predict"][data-outcome="REVIVED"]' }];
 const W13_VERIFY: Action[] = [
   { waitFor: '[data-testid="book-verify"]' },
   { pause: 1_500 }, // nonce ของฟอร์มต้องอายุ ≥ 1 วิ (TOO_FAST)
@@ -264,9 +267,9 @@ export const TRIPS_VISUAL_SPECS: Record<string, Spec[]> = {
   // TRIPS W1.4b2 ▸ ภาพ 21–25 · w14bPrepare: รอบชั่วคราว open/full/sib + การจองหมดเวลาผ่านบริการจริง (จองเว็บ → ถือหมด → runExpireHolds → acceptLatePayment/อนุมัติ/โอนคืน)
   //   ฉากกล่องกรอกแต่ไม่กดยืนยัน (ไม่เขียนฐานระหว่างถ่าย) · ของทั้งหมดเก็บใน W13 ⇒ w13Cleanup ลบใน finally ◂
   "w1.4b": [
-    { name: "late-dialog-revive", mockup: "21", fullPage: false, path: (i) => w14bDrawer(i, "rev"), actions: LATE_FILL },
-    { name: "late-dialog-revive-en", mockup: "21", fullPage: false, locale: "en", path: (i) => w14bDrawer(i, "rev"), actions: LATE_FILL },
-    { name: "late-dialog-refund", mockup: "21", fullPage: false, path: (i) => w14bDrawer(i, "ref"), actions: LATE_FILL },
+    { name: "late-dialog-revive", mockup: "21", fullPage: false, path: (i) => w14bDrawer(i, "rev"), actions: LATE_FILL_REVIVE },
+    { name: "late-dialog-revive-en", mockup: "21", fullPage: false, locale: "en", path: (i) => w14bDrawer(i, "rev"), actions: LATE_FILL_REVIVE },
+    { name: "late-dialog-refund", mockup: "21", fullPage: false, path: (i) => w14bDrawer(i, "ref"), actions: [...LATE_FILL, { waitFor: '[data-testid="trips-late-predict"][data-outcome="REFUND"]' }] }, // TRIPS W1.4b2 Q4 ▸ ผลคาดคืนเงินจริง ◂
     { name: "late-dialog-sibling", mockup: "21", fullPage: false, path: (i) => w14bDrawer(i, "sibA"), actions: [...LATE_FILL, { waitFor: '[data-testid="trips-late-sibling"]' }] },
     { name: "late-dialog-notyet", mockup: "21", fullPage: false, path: (i) => w14bDrawer(i, "sibB"), actions: [LATE_FILL[0], LATE_FILL[1], { waitFor: '[data-testid="trips-late-notyet"]' }] },
     { name: "late-drawer-quoted", mockup: "22", path: (i) => w14bDrawer(i, "q"), actions: [{ waitFor: '[data-testid="trips-bk-late-approve"]' }] },

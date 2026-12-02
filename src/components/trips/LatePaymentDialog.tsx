@@ -34,10 +34,16 @@ export function LatePaymentDialog({ unitSlug, vm, onClose }: { unitSlug: string;
   const [sibOk, setSibOk] = useState(false);
   const [busy, setBusy] = useState(false);
   const [locked, setLocked] = useState(false);
-  const [error, setError] = useState<{ text: string; code: string; reason: string } | null>(null);
+  const [error, setError] = useState<{ text: string; code: string; reason: string; reopen: boolean } | null>(null);
   const [refError, setRefError] = useState<string | null>(null);
   const [done, setDone] = useState<{ v: LatePaymentValue; amount: number; differs: boolean } | null>(null);
   const inflight = useRef(false);
+  const amountRef = useRef<HTMLInputElement>(null);
+  const referenceRef = useRef<HTMLInputElement>(null);
+  const siblingRef = useRef<HTMLInputElement>(null);
+  const resultRef = useRef<HTMLDivElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
+  const [focusTo, setFocusTo] = useState<{ n: number; to: "out" | "reference" | "sibling" } | null>(null);
   const dirty = !done && (amountText !== "" || reference !== "" || tender !== "TRANSFER" || sibOk);
   const close = useGuardedClose(onClose, busy, dirty);
   // L3 ▸ "ยังไม่ถูกปิดเป็นหมดเวลา": หลังโหลดใหม่ ถ้าตัวกวาดปิดแล้ว ⇒ รับค่าสด (พร้อมรับเงิน) · ไม่ใช่กรณีนี้แล้ว (late = null) ⇒ ปิดกล่อง
@@ -49,6 +55,17 @@ export function LatePaymentDialog({ unitSlug, vm, onClose }: { unitSlug: string;
     }
     else if (vm.late === null) onClose();
   }, [vm.late, L, onClose]);
+  // Q2 ▸ เปิดกล่อง (หรือโหลดใหม่จนพร้อมรับเงิน) ⇒ โฟกัสช่องยอด — Dialog โฟกัส input แรกซึ่งเป็นช่องซ่อน (โฟกัสไม่ได้ ⇒ หลุดไป body) ◂
+  const openReady = L?.state === "READY";
+  useEffect(() => {
+    if (openReady) amountRef.current?.focus();
+  }, [openReady]);
+  // Q2 ▸ หลังเซิร์ฟเวอร์ตอบ ⇒ โฟกัสข้อความผล/ข้อผิดพลาด (ผิดที่ช่องเลขอ้างอิง/พี่น้อง ⇒ ช่องนั้น ซึ่งชี้ข้อความด้วย aria-describedby) ◂
+  useEffect(() => {
+    if (!focusTo) return;
+    const target = focusTo.to === "reference" ? referenceRef.current : focusTo.to === "sibling" ? siblingRef.current : (resultRef.current ?? errorRef.current);
+    target?.focus();
+  }, [focusTo]);
   if (!L) return null;
 
   const parsed = lateAmountOf(amountText); // L2 ▸ ตัวแปลงของกล่องนี้ (จุลภาคเฉพาะหลักพัน) ◂
@@ -71,6 +88,7 @@ export function LatePaymentDialog({ unitSlug, vm, onClose }: { unitSlug: string;
     setBusy(true);
     setError(null);
     setRefError(null);
+    let to: "out" | "reference" | "sibling" = "out";
     try {
       const out = (await acceptLatePaymentAction(unitSlug, new FormData(e.currentTarget))) as Out;
       if (out.ok && out.value) {
@@ -78,20 +96,24 @@ export function LatePaymentDialog({ unitSlug, vm, onClose }: { unitSlug: string;
         router.refresh();
         return;
       }
-      const f = lateFailKeyOf(out);
+      const f = lateFailKeyOf(out, L.state); // Q1 ▸ กล่องเปิดมาพร้อมรับเงินแล้วได้ NOT_EXPIRED ⇒ แพ้การแข่ง (ล็อก) ◂
       const sib = out.details?.siblingCode;
       if (f.id === "SIBLING_BOOKING" && typeof sib === "string") {
         setSibling(sib);
         setSibOk(false);
-      } else if (f.id === "REFERENCE_ALREADY_USED") setRefError(t(f.key));
-      else setError({ text: t(f.key, f.vars), code: out.code ?? "", reason: typeof out.details?.reason === "string" ? out.details.reason : "" });
+        to = "sibling";
+      } else if (f.id === "REFERENCE_ALREADY_USED") {
+        setRefError(t(f.key));
+        to = "reference";
+      } else setError({ text: t(f.key, f.vars), code: out.code ?? "", reason: typeof out.details?.reason === "string" ? out.details.reason : "", reopen: f.id !== "NOT_EXPIRED" });
       if (f.next === "L") setLocked(true);
       if (f.next !== "R") router.refresh();
     } catch {
-      setError({ text: t("bookings.late.err.network"), code: "NETWORK", reason: "" });
+      setError({ text: t("bookings.late.err.network"), code: "NETWORK", reason: "", reopen: false });
     } finally {
       inflight.current = false;
       setBusy(false);
+      setFocusTo((x) => ({ n: (x?.n ?? 0) + 1, to }));
     }
   };
 
@@ -129,7 +151,7 @@ export function LatePaymentDialog({ unitSlug, vm, onClose }: { unitSlug: string;
             {dueKnown ? <p className="text-[color:var(--color-ink-soft)]">{L.graceHours > 0 ? t("bookings.late.dueNow", { amount: formatBaht(L.dueNowSatang), hours: L.graceHours }) : t("bookings.late.dueNowNoGrace", { amount: formatBaht(L.dueNowSatang) })}</p> : null}
           </div>
           {done ? (
-            <div data-testid="trips-late-result" data-outcome={done.v.outcome} data-replayed={done.v.replayed ? "true" : "false"} role="status" className={`${PRED} border-2 ${done.v.outcome === "REVIVED" ? "border-[color:var(--color-ink)]" : "border-dashed border-[color:var(--color-ink-soft)]"}`}>
+            <div ref={resultRef} tabIndex={-1} data-testid="trips-late-result" data-outcome={done.v.outcome} data-replayed={done.v.replayed ? "true" : "false"} role="status" className={`${PRED} border-2 ${done.v.outcome === "REVIVED" ? "border-[color:var(--color-ink)]" : "border-dashed border-[color:var(--color-ink-soft)]"}`}>
               <b>{done.v.outcome === "REVIVED" ? t("bookings.late.resultRevive", { status: X.status(done.v.status), outstanding: formatBaht(done.v.outstandingSatang) }) : t("bookings.late.resultRefund", { amount: formatBaht(done.amount), refund: formatBaht(done.v.refundSatang), reason: reasonText(done.v.reason) })}</b>
               {done.v.replayed ? <span>{t("bookings.late.replayed")}</span> : null}
               {done.differs ? <span>{t("bookings.late.resultDiffers")}</span> : null}
@@ -144,7 +166,7 @@ export function LatePaymentDialog({ unitSlug, vm, onClose }: { unitSlug: string;
               <input type="hidden" name="reference" value={ref} />
               <div className="flex min-w-0 flex-col gap-1">
                 <Field label={t("bookings.late.amount")} hint={t("bookings.late.amountHint")}>
-                  <input data-testid="trips-late-amount" name="amountText" className={`${INPUT} text-right tabular-nums`} inputMode="decimal" autoComplete="off" value={amountText} aria-invalid={amountError !== null} aria-describedby={amountError !== null ? "trips-late-amount-error" : undefined} onChange={(e) => setAmountText(e.target.value)} />
+                  <input ref={amountRef} data-testid="trips-late-amount" name="amountText" className={`${INPUT} text-right tabular-nums`} inputMode="decimal" autoComplete="off" value={amountText} aria-invalid={amountError !== null} aria-describedby={amountError !== null ? "trips-late-amount-error" : undefined} onChange={(e) => setAmountText(e.target.value)} />
                 </Field>
                 <FieldError id="trips-late-amount-error" text={amountError} />
                 {amount !== null && amount > L.payableSatang ? (
@@ -165,7 +187,7 @@ export function LatePaymentDialog({ unitSlug, vm, onClose }: { unitSlug: string;
               </div>
               <div className="flex min-w-0 flex-col gap-1">
                 <Field label={t("bookings.late.reference")}>
-                  <input data-testid="trips-late-reference" name="referenceText" required className={INPUT} maxLength={64} autoComplete="off" value={reference} aria-invalid={(refBad ?? refError) !== null} aria-describedby={(refBad ?? refError) !== null ? "trips-late-reference-error" : undefined} onChange={(e) => {
+                  <input ref={referenceRef} data-testid="trips-late-reference" name="referenceText" required className={INPUT} maxLength={64} autoComplete="off" value={reference} aria-invalid={(refBad ?? refError) !== null} aria-describedby={(refBad ?? refError) !== null ? "trips-late-reference-error" : undefined} onChange={(e) => {
                       setReference(e.target.value);
                       setRefError(null);
                     }}
@@ -183,7 +205,7 @@ export function LatePaymentDialog({ unitSlug, vm, onClose }: { unitSlug: string;
                 <div data-testid="trips-late-sibling" role="alert" className="flex min-w-0 flex-col gap-2 rounded-lg border-2 border-[color:var(--color-danger)] px-3 py-2 text-sm">
                   <b className="text-[color:var(--color-danger)]">⚠ {t("bookings.late.sibling", { code: sibling })}</b>
                   <label className="flex min-h-11 items-center gap-2 text-[color:var(--color-ink)]">
-                    <input type="checkbox" data-testid="trips-late-sibling-confirm" name="confirmSibling" value="true" checked={sibOk} onChange={(e) => setSibOk(e.target.checked)} />
+                    <input ref={siblingRef} type="checkbox" data-testid="trips-late-sibling-confirm" name="confirmSibling" value="true" checked={sibOk} onChange={(e) => setSibOk(e.target.checked)} />
                     {t("bookings.late.siblingConfirm")}
                   </label>
                 </div>
@@ -196,9 +218,9 @@ export function LatePaymentDialog({ unitSlug, vm, onClose }: { unitSlug: string;
             </form>
           )}
           {error ? (
-            <div data-testid="trips-late-error" data-code={error.code} data-reason={error.reason} role="alert" className="rounded-lg border-2 border-[color:var(--color-danger)] px-3 py-2 text-sm text-[color:var(--color-danger)]">
+            <div ref={errorRef} tabIndex={-1} data-testid="trips-late-error" data-code={error.code} data-reason={error.reason} role="alert" className="rounded-lg border-2 border-[color:var(--color-danger)] px-3 py-2 text-sm text-[color:var(--color-danger)]">
               <p className="font-medium">⚠ {error.text}</p>
-              {locked ? <p className="text-[color:var(--color-ink)]">{t("bookings.late.reopen")}</p> : null}
+              {locked && error.reopen ? <p className="text-[color:var(--color-ink)]">{t("bookings.late.reopen")}</p> : null}
             </div>
           ) : null}
         </>

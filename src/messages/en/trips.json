@@ -1050,6 +1050,7 @@
       "lateRevived": "Original booking confirmed",
       "lateRefund": "Refund request opened ({reason})",
       "lateTotal": "{n, plural, one {# entry} other {# entries}} · total {amount} (already in today's received total)",
+      "lateTotalPast": "{n, plural, one {# entry} other {# entries}} · total {amount} (already in that day's received total)",
       "lateNoActor": "—",
       "lateShown": "Showing {shown} of {total} entries"
     },
@@ -1183,6 +1184,7 @@
       "replayed": "This was already recorded earlier — nothing was recorded twice",
       "resultDiffers": "The result differs from the expected one because details changed in the meantime",
       "notYet": "This booking hasn't been closed as expired yet. Try again in a minute.",
+      "revivedElsewhere": "This booking was already confirmed from another screen — close this box and open the booking again.",
       "reload": "Reload",
       "reopen": "Close this box and open it again to see the latest details",
       "purged": "The booker's details were deleted — a transfer after expiry can't be recorded here. If money arrived, return it outside the system",

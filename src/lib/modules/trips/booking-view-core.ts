@@ -184,11 +184,16 @@ const LATE_ERR_REASONS: readonly string[] = ["TENDER_NOT_ALLOWED", "AGENCY_NOT_E
 const LATE_ERR_CODES: readonly string[] = ["FORBIDDEN", "NOT_FOUND", "VALIDATION", "STATE_CONFLICT", "IDEMPOTENCY_CONFLICT", "BUSY"];
 const LATE_ERR_NEXT: Record<string, "R" | "T"> = { VALIDATION: "R", TENDER_NOT_ALLOWED: "R", REFERENCE_ALREADY_USED: "R", SLIP_ALREADY_USED: "R", SLIP_NOT_APPROVED: "R", SLIP_MISMATCH: "R", SIBLING_BOOKING: "R", NOT_EXPIRED: "T", POLICIES_REQUIRED: "T", PROMO_CHANGED: "T", BUSY: "T" };
 const LATE_ERR_KEY: Record<string, string> = { NOT_EXPIRED: "bookings.late.notYet", BOOKER_PURGED: "bookings.late.purged", SIBLING_BOOKING: "bookings.late.sibling" };
-/** ผลพลาดของ acceptLatePayment → คีย์ (ใต้ trips.) + ตัวแปร · id = เหตุ/รหัสที่ใช้ · next: R แก้แล้วส่งใหม่ · T ลองอีกครั้ง · L รีเฟรช + ล็อก (§4.7 · เหตุก่อนรหัส · นอกชุด ⇒ err.other) */
-export function lateFailKeyOf(fail: { code?: unknown; details?: unknown }): { key: string; vars: Record<string, string>; id: string; next: "R" | "T" | "L" } {
+/**
+ * ผลพลาดของ acceptLatePayment → คีย์ (ใต้ trips.) + ตัวแปร · id = เหตุ/รหัสที่ใช้ · next: R แก้แล้วส่งใหม่ · T ลองอีกครั้ง · L รีเฟรช + ล็อก (§4.7 · เหตุก่อนรหัส · นอกชุด ⇒ err.other)
+ * Q1 ▸ openedAs = สภาพของกล่องตอนเปิด (vm.late.state) · กล่องที่เปิดมาพร้อมรับเงิน (READY) แล้วได้ NOT_EXPIRED = อีกหน้าจอยืนยัน/ฟื้นการจองไปแล้ว ⇒ แพ้การแข่ง (คีย์ revivedElsewhere · ล็อก)
+ *   "ยังไม่ถูกปิดเป็นหมดเวลา" (notYet · ลองอีกครั้ง) ใช้เมื่อกล่องเปิดมาในสภาพนั้น หรือไม่ระบุสภาพ ◂
+ */
+export function lateFailKeyOf(fail: { code?: unknown; details?: unknown }, openedAs?: "READY" | "NOT_EXPIRED_YET"): { key: string; vars: Record<string, string>; id: string; next: "R" | "T" | "L" } {
   const d = typeof fail?.details === "object" && fail.details !== null ? (fail.details as Record<string, unknown>) : {};
   const known = typeof d.reason === "string" && LATE_ERR_REASONS.includes(d.reason);
   const id = known ? String(d.reason) : typeof fail?.code === "string" && LATE_ERR_CODES.includes(fail.code) && !(fail.code === "VALIDATION" && typeof d.reason === "string") ? fail.code : "other"; // L4 ▸ VALIDATION + เหตุนอกชุด ⇒ other (ล็อก) ◂
+  if (id === "NOT_EXPIRED" && openedAs === "READY") return { key: "bookings.late.revivedElsewhere", vars: {}, id, next: "L" };
   return { key: LATE_ERR_KEY[id] ?? `bookings.late.err.${id}`, vars: id === "SIBLING_BOOKING" ? { code: typeof d.siblingCode === "string" ? d.siblingCode : "" } : {}, id, next: LATE_ERR_NEXT[id] ?? "L" };
 }
 /** L2 ▸ ยอดในกล่องรับเงินหลังหมดเวลา: จุลภาคเฉพาะตัวคั่นหลักพันที่ถูกรูป · ช่องว่างกลางเลข/"2100,00"/"1,2,3" ⇒ format (ไม่แตะ parseAmountSatang ของกล่องรับเงินปกติ) ◂ */

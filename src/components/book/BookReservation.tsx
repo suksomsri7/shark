@@ -112,7 +112,8 @@ export function BookReservation({ vm, frame, selfTop, selfManage }: { vm: BookRe
             <h1 className="text-lg font-semibold">{t(ex ? "res.expiredTitle" : "res.expired")}</h1>
             {ex?.heldUntilLocal && ex.heldUntilDate ? <p data-testid="book-res-expired-when" className="text-base">{t("res.expiredWhen", { time: ex.heldUntilLocal, date: formatYmd(ex.heldUntilDate, names) })}</p> : null}
             {ex && vm.paidSatang === 0 ? <p data-testid="book-res-expired-money" className="text-base">{t("res.expiredMoney")}</p> : null}
-            {ex?.now && (ex.open || ex.now.state === "FULL" || ex.now.state === "CLOSED") ? (
+            {/* TRIPS W1.4b2 Q3 ▸ มีก้อนเงินหลังหมดเวลา ⇒ ไม่บอกที่ว่างของรอบเดิม (ภาพ 25) ◂ */}
+            {ex?.now && !ex.late && (ex.open || ex.now.state === "FULL" || ex.now.state === "CLOSED") ? (
               <p data-testid="book-res-expired-now" data-state={ex.now.state} className="text-base font-semibold">
                 {ex.now.state === "CLOSED" ? t("res.expiredNowClosed") : ex.now.state === "FULL" ? t("res.expiredNowFull") : t("res.expiredNowOpen", { n: ex.now.left })}
               </p>

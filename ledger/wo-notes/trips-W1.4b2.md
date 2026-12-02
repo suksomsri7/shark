@@ -183,3 +183,30 @@ refund.ts −3/+38 (งบ −6/+40) · booking-screens −19/+110 (K1 −18/+11
 - N3: audit `trips.refund.approve` มี `requotedFrom` (gen เดิม) เมื่ออนุมัติหลังคิดใหม่ · event `trips.refund.approved` ใช้ `genOf(fresh ?? comp)` · audit `trips.refund.requote` `changedFacts` = รายการที่เปลี่ยนจริง (bookingVersion · amount · paid · moneyFacts)
 - งบ refund.ts −4/+48 (งบใหม่ −6/+50)
 - ผลรัน (scratchpad/w1.4b2/r5-*.log): typecheck exit 0 · qc-trips-w1.4b2 75/76 — แดง S-1 เท่านั้น: ข้อสอบยังใช้งบเก่าของ refund.ts (+40/−6) ⇒ ต้องปรับเป็น −6/+50 ตามมติ N (ORACLE-EDIT) · กลุ่ม L1 เขียวทั้งหมด · qc-trips-t1.6 90/91 (S-3 ขอบเขต) · qc-trips-w1.4b 130/132 (S-1 S-3 ขอบเขต · S-4 เขียว)
+
+---
+# รอบ 6 (มติผู้คุม รอบ 5 · Q1–Q7 · หลังนักล่าบนเบราว์เซอร์)
+- **Q1** `booking-view-core.ts:187–198` `lateFailKeyOf(fail, openedAs?)` — พารามิเตอร์ที่ 2 = สภาพของกล่องตอนเปิด (`vm.late.state`) · `NOT_EXPIRED` ∧ `openedAs = "READY"` ⇒ `{ key: "bookings.late.revivedElsewhere", id: "NOT_EXPIRED", next: "L" }` (ล็อก + รีเฟรช) · ไม่ระบุ/`NOT_EXPIRED_YET` ⇒ `notYet` T เหมือนเดิม (ฟังก์ชันยังบริสุทธิ์) · กล่อง `LatePaymentDialog.tsx:99` ส่ง `L.state` · ข้อความล็อกของกรณีนี้ไม่ต่อบรรทัด `late.reopen` (ข้อความใหม่บอกให้ปิดกล่องแล้วเปิดใหม่อยู่แล้ว · `reopen` ในสถานะ error :108) · `trips-late-error[data-code=STATE_CONFLICT][data-reason=NOT_EXPIRED]`
+- **Q2** `LatePaymentDialog.tsx:58–68` — สาเหตุที่หลุดไป body: `Dialog` โฟกัส `input` ตัวแรกในกล่อง ซึ่งเป็นช่องซ่อน (`type=hidden` โฟกัสไม่ได้) · แก้: ref ที่ช่องยอด + effect เมื่อกล่องอยู่ในสภาพ READY (รวมหลังโหลดใหม่จาก notYet) · หลังเซิร์ฟเวอร์ตอบ (สำเร็จ/ผิด/โยน) ใน `finally` ตั้ง `focusTo` ⇒ effect โฟกัส `trips-late-result` / `trips-late-error` (`tabIndex=-1`) · ผิดที่เลขอ้างอิง ⇒ ช่องเลขอ้างอิง (ชี้ข้อความด้วย aria-describedby เดิม) · พี่น้อง ⇒ ช่องติ๊ก `trips-late-sibling-confirm`
+- **Q3** `BookReservation.tsx:115–116` — บรรทัด `book-res-expired-now` แสดงเมื่อ `!ex.late` เท่านั้น
+- **Q4** `visual-trips.mts:66–69` `lateFill(amount)` · ฉาก `late-dialog-revive`/`-en` ใช้ `LATE_FILL_REVIVE` = ยอด "8,200.00" (seed ผ่อนผัน 24 ชม. ⇒ ยอดที่ต้องได้ = ยอดการจอง) + รอ `trips-late-predict[data-outcome=REVIVED]` · `late-dialog-refund` คงยอด 2,100 + รอ `[data-outcome=REFUND]` (:272) · sibling/notyet ไม่เปลี่ยน · **ไม่ได้รันฉาก** (ห้ามตามคำสั่ง) — ยอด 8,200 มาจากมติ/ภาพรายการ ไม่ได้วัดใหม่
+- **Q5** `refund.ts:627–628` — **สาเหตุ:** `comp.facts` อ่านกลับจากคอลัมน์ jsonb ซึ่ง Postgres เก็บคีย์ในลำดับของตัวเอง (สั้นก่อน แล้วเรียงไบต์: departureId · snapshotSha · moneyEventIds · passThroughPaidOut) ส่วน `fresh.facts` สร้างใหม่ตามลำดับใน `quoteFactsOf` (moneyEventIds · departureId · passThroughPaidOut · snapshotSha) ⇒ `JSON.stringify` ไม่เท่ากันเสมอแม้ค่าทุกช่องเท่าเดิม ⇒ ติด `moneyFacts` ทุกครั้ง · แก้: เทียบด้วย `sameFacts` เดิมของไฟล์ (ช่องต่อช่อง · ตัวเดียวกับที่บันทึกโอนคืนใช้) · ไม่มี facts ฝั่งใด ⇒ ติด `moneyFacts` เหมือนเดิม · ไม่เปลี่ยนสูตรเงิน/ค่าที่เขียนลงคำขอ/การอนุมัติ (เปลี่ยนเฉพาะสตริง `changedFacts` ใน audit)
+- **Q6** `BookingDialogs.tsx:362–363` — `cash.businessDate === cash.unit.today` ⇒ `cash.lateTotal` เดิม · วันอื่น ⇒ `cash.lateTotalPast`
+- **Q7** `BookingParts.tsx:174` — ข้อความป้าย alert เพิ่ม `md:whitespace-nowrap` (ตารางคิดความกว้างคอลัมน์สถานะจาก min-content ซึ่ง `overflow-wrap:anywhere` ทำให้แคบจนตัด · มือถือคงตัดได้) · ใช้กับป้าย alert ทุกชนิด (ข้อความสั้นตายตัว) · BookingsTable.tsx ไม่แตะ
+
+## คีย์ข้อความใหม่ (th / en)
+- `trips.bookings.late.revivedElsewhere` — "การจองนี้ถูกยืนยันแล้วจากอีกหน้าจอ — ปิดกล่องแล้วเปิดดูการจองใหม่" / "This booking was already confirmed from another screen — close this box and open the booking again."
+- `trips.bookings.cash.lateTotalPast` — "{n} รายการ · รวม {amount} (อยู่ในยอดรับของวันนั้นแล้ว)" / "{n, plural, one {# entry} other {# entries}} · total {amount} (already in that day's received total)"
+- testid ใหม่: ไม่มี (`trips-late-result` / `trips-late-error` ได้ `tabIndex=-1`)
+
+## ไฟล์ +/− (จาก 422bea918 · เทียบงบรอบนี้)
+LatePaymentDialog 230 บรรทัด (ข้อสอบนับ 231 · ≤ 235) · booking-view-core +47 (≤ +52) · trips.json −6/+110 ต่อไฟล์ (≤ +114) · BookingDialogs +35 (≤ +38) · BookReservation −2/+24 (≤ −6/+42) · refund.ts −4/+49 (≤ −6/+54) · visual-trips −1/+86 (≤ −2/+90) · **BookingParts −3/+11 (งบ −2/+16 · − เกิน 1 = บรรทัดป้ายที่แก้ตาม Q7)**
+
+## ผลรันรอบ 6 (scratchpad/w1.4b2/r6-*.log)
+- typecheck 1 รอบ: ไม่มี error ใน log (tsc จบเอง เขียน tsconfig.tsbuildinfo 04:18) · **exit code ไม่ได้จับ** — ตัวห่อ bash ของผมถูก `timeout 590` ตัดก่อน tsc จบ (tsc ทำงานต่อจนจบ ผมรอ pid จนออก) · ไม่ได้รันซ้ำ
+- qc-trips-w1.4b2: 81/82 · แดง S-1 = งบเก่าในข้อสอบ (LatePaymentDialog ≤ 215 · booking-view-core +42 · BookingDialogs +34 · trips.json +108 · visual +85 · BookingParts −2) ⇒ ORACLE-EDIT ตามงบมติรอบ 5 (ยกเว้น BookingParts − เกิน 1 ตามด้านบน)
+- qc-trips-w1.4b: 130/132 · แดง S-1 S-3 (ขอบเขตของใบ b1 · เดิม)
+- qc-trips-t1.6: 90/91 · แดง S-3 (ขอบเขต · แตะ refund.ts ตาม L1 · เดิม)
+- fitness: 54/54 · CRITICAL 0 · MAJOR 0 · MINOR 0
+## ยังไม่ได้ตรวจ
+ไม่มีข้อสอบของ Q1 Q2 Q3 Q5 Q6 Q7 (ผู้เขียนข้อสอบเพิ่มตามลำดับในมติ) · ฉากภาพไม่ได้รัน (Q4 · Q7 ยังไม่เห็นภาพจริง) · โฟกัส (Q2) ยังไม่ลองในเบราว์เซอร์ · Q5 ยังไม่มีข้อที่ตรวจว่า DX ไม่มี moneyFacts (N-3 ตรวจแค่ bookingVersion/amount)

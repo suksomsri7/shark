@@ -624,7 +624,8 @@ export async function decideTripRefund(ctx: unknown, input: unknown): Promise<Se
           ...(comp.bookingVersion !== fresh.bookingVersion ? ["bookingVersion"] : []),
           ...(r.amountSatang !== fresh.refundSatang ? ["amount"] : []),
           ...(comp.paidSatang !== fresh.paidSatang ? ["paid"] : []),
-          ...(JSON.stringify(comp.facts ?? null) !== JSON.stringify(fresh.facts ?? null) ? ["moneyFacts"] : []),
+          // TRIPS W1.4b2 Q5 ▸ เทียบช่องต่อช่อง (sameFacts) ไม่เทียบข้อความ JSON — comp.facts อ่านกลับจาก jsonb ซึ่งเรียงคีย์ใหม่ ⇒ ข้อความไม่เท่ากันเสมอแม้ข้อเท็จจริงเท่าเดิม ◂
+          ...(!comp.facts || !fresh.facts || !sameFacts(comp.facts, fresh.facts) ? ["moneyFacts"] : []),
         ].join(",");
         await auditMoney(tx, audActor(c, g), "trips.refund.requote", { type: "TripRefundRequest", id: r.id }, { status: "QUOTED", bookingId: r.bookingId, amountSatang: fresh.refundSatang, bookingVersion: fresh.bookingVersion, gen: genOf(fresh), changedFacts }, { status: "QUOTED", amountSatang: r.amountSatang, gen: genOf(comp) });
         return { changed: fresh.refundSatang };
