@@ -553,7 +553,7 @@ export async function HrEmployeesSection({ systemId, unit, query = {} }: { syste
       <div className={`flex min-w-0 flex-col gap-3 ${pv ? "xl:pb-10 xl:pr-6" : ""}`}>
         {/* หัว: ชื่อหน้า · จำนวนต่อสาขา — ทะเบียนลูกจ้างตามกฎหมาย · + พนักงาน (ไม่มีนำเข้า CSV — owner list) */}
         <div className="relative">{/* HR VIS-5e · A ◂ ปุ่ม + พนักงาน ตรึงมุมขวาบน · การ์ดเพิ่มอยู่ในลำดับหน้า (ดันรายการลง ไม่ทับช่องค้น/ตัวกรอง/แถว) */}
-          <div className={canEdit ? "min-w-0 pr-32" : "min-w-0"}>{/* HR VIS-5e · A ◂ เว้นที่ให้ปุ่ม */}
+          <div className={canEdit ? "min-w-0 pr-[7.25rem]" : "min-w-0"}>{/* HR VIS-5e · A ◂ เว้นที่ให้ปุ่ม */}
             <h2 className="text-2xl font-bold">{t("title")}</h2>
             <p className={`mt-1 text-[13px] ${muted}`}>
               {summary}
@@ -770,7 +770,7 @@ export async function HrEmployeesSection({ systemId, unit, query = {} }: { syste
                           {pay && <small className={`block text-xs ${muted}`}>{pay}</small>}
                         </td>
                         <td className={`${col.start} md:whitespace-nowrap md:px-2 md:py-2 md:align-middle`}>{e.startDate ? formatShortDate(e.startDate, locale) : "—"}</td>
-                        <td className={`block shrink-0 ${td}`}>
+                        <td className={`block shrink-0 ${td} ${canEdit && isEnded ? "max-md:pr-2" : ""}`}>{/* HR VIS-5e · A ◂ 390: ไม่มีปุ่ม ⋯ ต่อท้าย — ป้ายไม่ชิดขอบการ์ด */}
                           <span data-testid={`hr-register-status-${e.id}`} className={status.cls}>
                             {status.text}
                           </span>
