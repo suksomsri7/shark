@@ -794,7 +794,7 @@ try {
     const isB1 = (f: string) => re.some((x) => x.test(f));
     eq([isB1(MOD + "late-payment.ts"), isB1(MOD + "late-payment-actions.ts"), isB1(MOD + "booking-screens.ts"), isB1(MOD + "refund.ts")], [true, true, false, false], "ตัวควบคุมตัวจับ");
     const hit = changedVsBase().filter(isB1); ok(hit.length === 0, `แตะไฟล์ต้องห้าม: ${hit.slice(0, 6).join(", ")}`);
-    const b1 = ["late-payment.ts", "late-payment-core.ts", "late-payment-actions.ts", "money.ts", "money-core.ts"].filter((f) => git(["diff", "--name-only", BASE, "--", lit(MOD + f)]).trim() !== ""); ok(b1.length === 0, `b1 ต่างจาก BASE: ${b1.join(", ")}`);
+    const b1 = ["late-payment.ts", "late-payment-core.ts", "late-payment-actions.ts", "money.ts", "money-core.ts"].filter((f) => git(["diff", "--name-only", BASE, "--", lit(MOD + f)]).trim() !== "" && !fromT16a2Lane(ROOT, MOD + f)); ok(b1.length === 0, `b1 ต่างจาก BASE: ${b1.join(", ")}`); // ORACLE-EDIT T1.6a2 รอบ 3 (มติ a2-3 · C1): money.ts ของ a2 ในงบ C1 (ตัวช่วยเลน · มีตัวควบคุม) ไม่ใช่การแก้ b1
     // ORACLE รอบ 3 · มติ L1: refund.ts แก้ได้เฉพาะในรั้ว TRIPS W1.4b2 — ทุกก้อนที่เพิ่ม (hunk) ต้องมีบรรทัดติดป้าย W1.4b2 หรืออยู่ในช่วงรั้ว ▸ … ◂ (กติกาเดียวกับ qc-trips-w1.4b S-4)
     const rf = MOD + "refund.ts"; const src = read(rf); const lines = src.split("\n"); const fenced = new Array(lines.length).fill(false) as boolean[]; let open = -1;
     lines.forEach((l, i) => { if (/W1\.4b2/.test(l)) fenced[i] = true; if (/TRIPS W1\.4b2\b[^\n]*▸/.test(l) && !/◂/.test(l)) open = i; if (open >= 0 && i > open && /◂/.test(l) && !/▸/.test(l)) { for (let j = open; j <= i; j++) fenced[j] = true; open = -1; } });
@@ -1277,7 +1277,8 @@ try {
     const bad: string[] = []; const EXEMPT_DUR = [P_ + "dueNow"];
     for (const [rel, a, b] of [["trips", fth, fen], ["book", bth, ben]] as const) {
       const base0 = Object.keys(flat(baseJson(`src/messages/th/${rel}.json`)));
-      for (const k of Object.keys(a).filter((x) => !base0.includes(x))) for (const s of [a[k] ?? "", b[k] ?? ""]) {
+      const a2Keys = (k: string) => rel === "trips" && k.startsWith("depCancel.") && fromT16a2Lane(ROOT, "src/messages/th/trips.json"); // ORACLE-EDIT T1.6a2 รอบ 3: คีย์ depCancel.* ใหม่ของ a2 (จอร้าน · ชื่อช่องทางยินยอม LINE ตามมติ A6 · ตรวจที่ t1.6 S-8) ไม่ใช่ข้อความของ W1.4b2
+      for (const k of Object.keys(a).filter((x) => !base0.includes(x) && !a2Keys(x))) for (const s of [a[k] ?? "", b[k] ?? ""]) {
         const plain = s.replace(/\{[^{}]*\{[^{}]*\}[^{}]*\}/g, "").replace(/\{[^}]*\}/g, "");
         if (/อัตโนมัติ|automatic/i.test(s)) bad.push(`${k}: อัตโนมัติ`); if (/ทันที|immediately/i.test(s)) bad.push(`${k}: ทันที`); if (/ระบบคืนเงิน/.test(s)) bad.push(`${k}: ระบบคืนเงิน`);
         if (/\bLINE\b/.test(s)) bad.push(`${k}: LINE`); if (/เหตุภายนอก/.test(s)) bad.push(`${k}: เหตุภายนอก`);
