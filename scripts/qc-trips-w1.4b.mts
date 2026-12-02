@@ -45,7 +45,7 @@ import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import * as FX from "./trips-fixture.mjs";
 import { fromMainMerge } from "./trips-main-merge.mjs";
 import { fromT18Lane, t18ControlOk } from "./trips-lane-t18.mjs"; // ORACLE-EDIT (T1.8a รอบ 6 · รวมเลน): ไฟล์ของใบ T1.8 บนเลน (ในงบของ T1.8) + ไฟล์ข้อสอบ ORACLE-EDIT ของใบ T1.8 ไม่ใช่ของใบนี้
-import { fromW14b2Lane } from "./trips-lane-w14b2.mjs"; // ORACLE-EDIT W1.4b2 รอบ 6 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ W1.4b2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ W1.4b2 เท่านั้น (ตัวควบคุมในตัวช่วย)
+import { fromW14b2Lane } from "./trips-lane-w14b2.mjs"; import { fromW15Lane } from "./trips-lane-w15.mjs"; /* ORACLE-EDIT W1.5a รอบ 0 (ผู้เขียนข้อสอบ · คู่ fromW14b2Lane): ไฟล์ของใบ W1.5a บนเลน l2 ในงบ §2.1 */ // ORACLE-EDIT W1.4b2 รอบ 6 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ W1.4b2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ W1.4b2 เท่านั้น (ตัวควบคุมในตัวช่วย)
 
 const LABEL = "qc-trips-w1.4b";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -544,7 +544,7 @@ try {
   const lit = (p: string) => `:(literal)${p}`;
   const sameAsSession = (f: string) => git(["diff", "--name-only", "session/trips", "--", lit(f)]).trim() === "" && git(["ls-files", "--others", "--exclude-standard", "--", lit(f)]).trim() === "";
   const changedVsBase = (): string[] => [...new Set([...git(["diff", "--name-only", BASE]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard"]).split("\n")].filter(Boolean))]
-    .filter((f) => !f.startsWith("scratchpad/") && !f.startsWith("ledger/") && !ORACLE_FILES.includes(f) && !oracleEditOnly(f) && !sameAsSession(f) && !fromMainMerge(ROOT, f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f)); // ORACLE-EDIT (T1.8a รอบ 6): ตัวอนุญาตของ T1.8 (ตัวควบคุม t18ControlOk ใน S-1)
+    .filter((f) => !f.startsWith("scratchpad/") && !f.startsWith("ledger/") && !ORACLE_FILES.includes(f) && !oracleEditOnly(f) && !sameAsSession(f) && !fromMainMerge(ROOT, f) && !fromT18Lane(ROOT, f) && !(fromW14b2Lane(ROOT, f) || fromW15Lane(ROOT, f))); // ORACLE-EDIT (T1.8a รอบ 6): ตัวอนุญาตของ T1.8 (ตัวควบคุม t18ControlOk ใน S-1)
   /** ORACLE-EDIT ถดถอยเลน (30 พ.ย.): ข้อสอบเดิม scripts/qc-trips-*.mts ที่ต่างจาก BASE เฉพาะบรรทัดติดป้าย W1.4b (ORACLE-EDIT ของผู้เขียนข้อสอบ) ไม่นับเป็นการแตะของ builder */
   function oracleEditOnly(f: string): boolean {
     if (!/^scripts\/qc-trips-[\w.]+\.mts$/.test(f)) return false;

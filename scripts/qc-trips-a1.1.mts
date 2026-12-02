@@ -26,7 +26,7 @@ import { isDeepStrictEqual } from "node:util";
 import pg from "pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import { fromT18Lane, t18ControlOk } from "./trips-lane-t18.mjs"; // ORACLE-EDIT (T1.8a รอบ 3 · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.8 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §3 ของ T1.8 เท่านั้น
-import { fromW14b2Lane } from "./trips-lane-w14b2.mjs"; // ORACLE-EDIT W1.4b2 รอบ 6 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ W1.4b2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ W1.4b2 เท่านั้น (ตัวควบคุมในตัวช่วย)
+import { fromW14b2Lane } from "./trips-lane-w14b2.mjs"; import { fromW15Lane } from "./trips-lane-w15.mjs"; /* ORACLE-EDIT W1.5a รอบ 0 (ผู้เขียนข้อสอบ · คู่ fromW14b2Lane): ไฟล์ของใบ W1.5a บนเลน l2 ในงบ §2.1 */ // ORACLE-EDIT W1.4b2 รอบ 6 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ W1.4b2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ W1.4b2 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { changedOnlyByMainMerge, fromMainMerge } from "./trips-main-merge.mjs"; // ORACLE-EDIT (ผู้คุม 19 พ.ย.: รวม main) — commit ฝั่ง main ที่รวมเข้ามา อยู่ที่เดียว
 
 const LABEL = "qc-trips-a1.1";
@@ -1146,11 +1146,11 @@ try {
     "src/lib/core/settings/index.ts", "src/lib/core/settings/service.ts", "src/lib/core/settings/defs/agency.ts", `${AG_DIR}/index.ts`, `${AG_DIR}/entry.ts`, `${AG_DIR}/identity-core.ts`,
     "scripts/fitness.mts", "scripts/qc-trips-a1.1.mts", "scripts/trips-agency-invariants.mts"]);
   await st("S-9", `ขอบเขต (เทียบ BASE ${BASE_SHA} · ไม่นับไฟล์ที่ตรงกับ session/trips · ไม่นับ ledger/): แตะได้เฉพาะไฟล์ใบสั่ง §1 + โฟลเดอร์ migration ใหม่`, () => {
-    const ch = changedSinceBase(["."]).filter((f) => !f.startsWith("ledger/") && !f.startsWith("scratchpad/") && !sameAsSession(f) && !t16Allowed(f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f)); // ORACLE-EDIT (T1.8a รอบ 3): ไฟล์ของใบ T1.8 บนเลน (ในงบ §3) + scratchpad/ ของเลน (untracked · ไม่ใช่โค้ด) ไม่ใช่ของใบนี้ · ORACLE-EDIT T1.6 (C9): คง t16Allowed คู่กัน (รวมเลน รอบ 4) · ORACLE-EDIT (T1.8a รอบ 6 · รวม W1.4b1): t16Allowed ของ session/trips รวม w14bAllowed แล้ว ⇒ ครบสามตัวอนุญาต
+    const ch = changedSinceBase(["."]).filter((f) => !f.startsWith("ledger/") && !f.startsWith("scratchpad/") && !sameAsSession(f) && !t16Allowed(f) && !fromT18Lane(ROOT, f) && !(fromW14b2Lane(ROOT, f) || fromW15Lane(ROOT, f))); // ORACLE-EDIT (T1.8a รอบ 3): ไฟล์ของใบ T1.8 บนเลน (ในงบ §3) + scratchpad/ ของเลน (untracked · ไม่ใช่โค้ด) ไม่ใช่ของใบนี้ · ORACLE-EDIT T1.6 (C9): คง t16Allowed คู่กัน (รวมเลน รอบ 4) · ORACLE-EDIT (T1.8a รอบ 6 · รวม W1.4b1): t16Allowed ของ session/trips รวม w14bAllowed แล้ว ⇒ ครบสามตัวอนุญาต
     ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); 
     const out = ch.filter((f) => !ALLOWED.has(f) && !(migDir && f === `prisma/migrations/${migDir}/migration.sql`) && !t16Allowed(f)); // ORACLE-EDIT T1.6 (C9 · ถดถอยเลน 30 พ.ย.): ไฟล์ของ T1.6a1 ตามงบ §1 + H3/H8 ไม่นับ
     ok(out.length === 0, `นอกขอบเขต ${out.length}: ${out.slice(0, 6).join(", ")}`);
-    for (const f of ["scripts/qc-trips-a1.1.mts", "scripts/trips-agency-invariants.mts"]) if (hasRef("session/trips") && git(["ls-tree", "--name-only", "session/trips", f]).trim()) ok(git(["show", `session/trips:${f}`]) === read(f) || t16Allowed(f) /* ORACLE-EDIT T1.6 (ถดถอยเลน 30 พ.ย.): ข้อสอบนี้ที่แก้เฉพาะบรรทัด T1.6 (ORACLE-EDIT ของเลน T1.6) ไม่นับ */ || fromT18Lane(ROOT, f) || fromW14b2Lane(ROOT, f) /* ORACLE-EDIT (T1.8a รอบ 4): ข้อสอบนี้แก้ด้วย ORACLE-EDIT ของใบ T1.8 (T18_ORACLE) */, `ไฟล์ข้อสอบถูกแก้: ${f}`);
+    for (const f of ["scripts/qc-trips-a1.1.mts", "scripts/trips-agency-invariants.mts"]) if (hasRef("session/trips") && git(["ls-tree", "--name-only", "session/trips", f]).trim()) ok(git(["show", `session/trips:${f}`]) === read(f) || t16Allowed(f) /* ORACLE-EDIT T1.6 (ถดถอยเลน 30 พ.ย.): ข้อสอบนี้ที่แก้เฉพาะบรรทัด T1.6 (ORACLE-EDIT ของเลน T1.6) ไม่นับ */ || fromT18Lane(ROOT, f) || (fromW14b2Lane(ROOT, f) || fromW15Lane(ROOT, f)) /* ORACLE-EDIT (T1.8a รอบ 4): ข้อสอบนี้แก้ด้วย ORACLE-EDIT ของใบ T1.8 (T18_ORACLE) */, `ไฟล์ข้อสอบถูกแก้: ${f}`);
   });
   await st("S-10", "ไม่แตะไฟล์ต้องห้าม: โมดูล trips/ticket/pos/hotel/rooms/dorm/booking/queue/account/party/crm/member · settings types/registry/form/legal/defs อื่น · components · app · fitness · with-gate-lock · ข้อสอบเดิม", () => {
     const forb = ["src/lib/modules/trips", "src/lib/modules/ticket", "src/lib/modules/pos", "src/lib/modules/hotel", "src/lib/modules/rooms", "src/lib/modules/dorm", "src/lib/modules/booking", "src/lib/modules/queue",
@@ -1158,14 +1158,14 @@ try {
       "src/lib/core/settings/template.ts", "src/lib/core/settings/actions.ts", "src/lib/core/settings/legal", "src/lib/core/settings/defs/trips.ts", "src/lib/core/settings/defs/rooms.ts", "src/lib/core/settings/defs/booking.ts",
       "src/components", "src/app", "src/lib/platform", "scripts/with-gate-lock.sh", "scripts/trips-fixture.mts", "scripts/seed-trips-qc.mts",
       ...readdirSync(join(ROOT, "scripts")).filter((f) => /^qc-trips-(?!a1\.1).*\.mts$/.test(f)).map((f) => `scripts/${f}`)];
-    const t = changedSinceBase(forb).filter((f) => !sameAsSession(f) && !t16Allowed(f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f)); ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3) · ORACLE-EDIT T1.6 (C9): คง t16Allowed คู่กัน (รวมเลน รอบ 4)
+    const t = changedSinceBase(forb).filter((f) => !sameAsSession(f) && !t16Allowed(f) && !fromT18Lane(ROOT, f) && !(fromW14b2Lane(ROOT, f) || fromW15Lane(ROOT, f))); ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3) · ORACLE-EDIT T1.6 (C9): คง t16Allowed คู่กัน (รวมเลน รอบ 4)
     ok(t.length === 0, `แตะ: ${t.slice(0, 6).join(", ")}`);
   });
   await st("S-11", "ผู้กระทำ AGENT ยังถูกปิดในเส้นทางขาย/จอง (T0.4/T0.6): capacity.ts + state.ts คง `AGENCY_NOT_ENABLED` · โมดูล trips ไม่เปลี่ยน", () => {
     ok(/kind === "AGENT"\) return sellFail\("FORBIDDEN", \{ reason: "AGENCY_NOT_ENABLED" \}\)/.test(read("src/lib/modules/trips/capacity.ts")), "capacity.ts ไม่ปิด AGENT");
     ok(/actorKind === "AGENT"/.test(read("src/lib/modules/trips/state.ts")), "state.ts ไม่ปิด AGENT");
     ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3): ไฟล์ T1.8 (ข้อความถึงลูกค้า) ไม่เปิด AGENT — ด่าน capacity.ts/state.ts ยังตรวจข้างบน
-    eq(changedSinceBase(["src/lib/modules/trips"]).filter((f) => !sameAsSession(f) && !t16Allowed(f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f)), [], "ไฟล์ trips ที่เปลี่ยน"); // ORACLE-EDIT T1.6 (C9) + T1.8 รอบ 4: คงตัวอนุญาตทั้งสองใบ
+    eq(changedSinceBase(["src/lib/modules/trips"]).filter((f) => !sameAsSession(f) && !t16Allowed(f) && !fromT18Lane(ROOT, f) && !(fromW14b2Lane(ROOT, f) || fromW15Lane(ROOT, f))), [], "ไฟล์ trips ที่เปลี่ยน"); // ORACLE-EDIT T1.6 (C9) + T1.8 รอบ 4: คงตัวอนุญาตทั้งสองใบ
   });
   await st("S-12", "defs/agency.ts บริสุทธิ์: import ได้แค่ zod · ../registry · import type", () => {
     const s = stripComments(read("src/lib/core/settings/defs/agency.ts"));

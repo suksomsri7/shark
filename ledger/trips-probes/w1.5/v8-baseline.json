@@ -1,0 +1,203 @@
+{
+ "note": "W1.5a V8 baseline — normV8 ของ scripts/qc-trips-w1.5a.mts (ตัด buildId · ชื่อไฟล์ static/(chunks|css|media) · nonce) · หัวตัด date/etag/set-cookie/content-length/x-nextjs-*",
+ "git": "ba79a0e4d",
+ "at": "2026-12-02T10:57:54.303Z",
+ "pages": [
+  {
+   "name": "home",
+   "path": "/",
+   "status": 200,
+   "location": null,
+   "bytes": 561083,
+   "sha256": "3a696a16d1d36cef2ec865d7a2df79c98be45159ba2024262bbe3dda8d8f9c55",
+   "headers": [
+    "cache-control: private, no-cache, no-store, max-age=0, must-revalidate",
+    "content-encoding: gzip",
+    "content-type: text/html; charset=utf-8",
+    "link: </_next/static/media/0d4277ce62acaedf-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/4e2312c98e240c05-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/5fcb63deed33aab6-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/66c5464579bf95d1-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/861fabf8a4ffc042-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/bfdf244a9384e8b2-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/d13ab8ed065835e4-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/f83e5507ec3854fa-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/css/dfcb27e3d01bb04a.css>; rel=preload; as=\"style\", </_next/static/css/999e9bf4af0546a7.css>; rel=preload; as=\"style\"",
+    "permissions-policy: camera=(self), microphone=(), geolocation=()",
+    "referrer-policy: strict-origin-when-cross-origin",
+    "strict-transport-security: max-age=63072000; includeSubDomains",
+    "vary: rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Accept-Encoding",
+    "x-content-type-options: nosniff",
+    "x-frame-options: DENY",
+    "x-shark-host: 127.0.0.1",
+    "x-shark-surface: app"
+   ],
+   "appMessages": [
+    "pos.register",
+    "trips.bk"
+   ],
+   "lang": "th",
+   "buildId": "TjcQMWd8j5vQ8acc313Qv"
+  },
+  {
+   "name": "home-en",
+   "path": "/",
+   "status": 200,
+   "location": null,
+   "bytes": 342767,
+   "sha256": "e172d0cdbfd69c78f1cffa9e6b771d794f32e5ac4ef847061336c7be01d6ecb5",
+   "headers": [
+    "cache-control: private, no-cache, no-store, max-age=0, must-revalidate",
+    "content-encoding: gzip",
+    "content-type: text/html; charset=utf-8",
+    "link: </_next/static/media/0d4277ce62acaedf-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/4e2312c98e240c05-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/5fcb63deed33aab6-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/66c5464579bf95d1-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/861fabf8a4ffc042-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/bfdf244a9384e8b2-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/d13ab8ed065835e4-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/f83e5507ec3854fa-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/css/dfcb27e3d01bb04a.css>; rel=preload; as=\"style\", </_next/static/css/999e9bf4af0546a7.css>; rel=preload; as=\"style\"",
+    "permissions-policy: camera=(self), microphone=(), geolocation=()",
+    "referrer-policy: strict-origin-when-cross-origin",
+    "strict-transport-security: max-age=63072000; includeSubDomains",
+    "vary: rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Accept-Encoding",
+    "x-content-type-options: nosniff",
+    "x-frame-options: DENY",
+    "x-shark-host: 127.0.0.1",
+    "x-shark-surface: app"
+   ],
+   "appMessages": [
+    "pos.register",
+    "trips.bk"
+   ],
+   "lang": "en",
+   "buildId": "TjcQMWd8j5vQ8acc313Qv"
+  },
+  {
+   "name": "login",
+   "path": "/login",
+   "status": 200,
+   "location": null,
+   "bytes": 537025,
+   "sha256": "d5b3c2beca88e16b8aae59d9c3f3ce5712f251f0e9e6bc10486381e939dcd81a",
+   "headers": [
+    "cache-control: private, no-cache, no-store, max-age=0, must-revalidate",
+    "content-encoding: gzip",
+    "content-type: text/html; charset=utf-8",
+    "link: </_next/static/media/0d4277ce62acaedf-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/4e2312c98e240c05-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/5fcb63deed33aab6-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/66c5464579bf95d1-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/861fabf8a4ffc042-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/bfdf244a9384e8b2-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/d13ab8ed065835e4-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/f83e5507ec3854fa-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\"",
+    "permissions-policy: camera=(self), microphone=(), geolocation=()",
+    "referrer-policy: strict-origin-when-cross-origin",
+    "strict-transport-security: max-age=63072000; includeSubDomains",
+    "vary: rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Accept-Encoding",
+    "x-content-type-options: nosniff",
+    "x-frame-options: DENY",
+    "x-shark-host: 127.0.0.1",
+    "x-shark-surface: app"
+   ],
+   "appMessages": [
+    "pos.register",
+    "trips.bk"
+   ],
+   "lang": "th",
+   "buildId": "TjcQMWd8j5vQ8acc313Qv"
+  },
+  {
+   "name": "app",
+   "path": "/app",
+   "status": 200,
+   "location": null,
+   "bytes": 548396,
+   "sha256": "4cee005d8778f3a5ef610f77553f88dade6f3a881be2ca37f5e3318fe9261dc4",
+   "headers": [
+    "cache-control: private, no-cache, no-store, max-age=0, must-revalidate",
+    "content-encoding: gzip",
+    "content-type: text/html; charset=utf-8",
+    "link: </_next/static/media/0d4277ce62acaedf-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/4e2312c98e240c05-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/5fcb63deed33aab6-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/66c5464579bf95d1-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/861fabf8a4ffc042-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/bfdf244a9384e8b2-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/d13ab8ed065835e4-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/f83e5507ec3854fa-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/css/dfcb27e3d01bb04a.css>; rel=preload; as=\"style\", </_next/static/css/999e9bf4af0546a7.css>; rel=preload; as=\"style\"",
+    "permissions-policy: camera=(self), microphone=(), geolocation=()",
+    "referrer-policy: strict-origin-when-cross-origin",
+    "strict-transport-security: max-age=63072000; includeSubDomains",
+    "vary: rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Accept-Encoding",
+    "x-content-type-options: nosniff",
+    "x-frame-options: DENY",
+    "x-shark-host: 127.0.0.1",
+    "x-shark-surface: app"
+   ],
+   "appMessages": [
+    "pos.register",
+    "trips.bk"
+   ],
+   "lang": "th",
+   "buildId": "TjcQMWd8j5vQ8acc313Qv"
+  },
+  {
+   "name": "app-branding",
+   "path": "/app/settings/branding",
+   "status": 200,
+   "location": null,
+   "bytes": 553795,
+   "sha256": "e00dd847de132357a0753515b080e22b739925be9f0b0dbe0ef9235bc8a88fd2",
+   "headers": [
+    "cache-control: private, no-cache, no-store, max-age=0, must-revalidate",
+    "content-encoding: gzip",
+    "content-type: text/html; charset=utf-8",
+    "link: </_next/static/media/0d4277ce62acaedf-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/4e2312c98e240c05-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/5fcb63deed33aab6-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/66c5464579bf95d1-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/861fabf8a4ffc042-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/bfdf244a9384e8b2-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/d13ab8ed065835e4-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/f83e5507ec3854fa-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/css/dfcb27e3d01bb04a.css>; rel=preload; as=\"style\", </_next/static/css/999e9bf4af0546a7.css>; rel=preload; as=\"style\"",
+    "permissions-policy: camera=(self), microphone=(), geolocation=()",
+    "referrer-policy: strict-origin-when-cross-origin",
+    "strict-transport-security: max-age=63072000; includeSubDomains",
+    "vary: rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Accept-Encoding",
+    "x-content-type-options: nosniff",
+    "x-frame-options: DENY",
+    "x-shark-host: 127.0.0.1",
+    "x-shark-surface: app"
+   ],
+   "appMessages": [
+    "pos.register",
+    "trips.bk"
+   ],
+   "lang": "th",
+   "buildId": "TjcQMWd8j5vQ8acc313Qv"
+  },
+  {
+   "name": "app-branding-en",
+   "path": "/app/settings/branding",
+   "status": 200,
+   "location": null,
+   "bytes": 335798,
+   "sha256": "cc8a15193af9765902c865b10e6f67518e729e3f5deaa6d8a324e2cb5c692dbb",
+   "headers": [
+    "cache-control: private, no-cache, no-store, max-age=0, must-revalidate",
+    "content-encoding: gzip",
+    "content-type: text/html; charset=utf-8",
+    "link: </_next/static/media/0d4277ce62acaedf-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/4e2312c98e240c05-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/5fcb63deed33aab6-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/66c5464579bf95d1-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/861fabf8a4ffc042-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/bfdf244a9384e8b2-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/d13ab8ed065835e4-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/f83e5507ec3854fa-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/css/dfcb27e3d01bb04a.css>; rel=preload; as=\"style\", </_next/static/css/999e9bf4af0546a7.css>; rel=preload; as=\"style\"",
+    "permissions-policy: camera=(self), microphone=(), geolocation=()",
+    "referrer-policy: strict-origin-when-cross-origin",
+    "strict-transport-security: max-age=63072000; includeSubDomains",
+    "vary: rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Accept-Encoding",
+    "x-content-type-options: nosniff",
+    "x-frame-options: DENY",
+    "x-shark-host: 127.0.0.1",
+    "x-shark-surface: app"
+   ],
+   "appMessages": [
+    "pos.register",
+    "trips.bk"
+   ],
+   "lang": "en",
+   "buildId": "TjcQMWd8j5vQ8acc313Qv"
+  },
+  {
+   "name": "portal",
+   "path": "/b/andaman-dive",
+   "status": 404,
+   "location": null,
+   "bytes": 527355,
+   "sha256": "12cecaa973a1f038a0e3a4328273f208fd1116b0c5ca29451ac0e6c2e2213e58",
+   "headers": [
+    "cache-control: private, no-cache, no-store, max-age=0, must-revalidate",
+    "content-encoding: gzip",
+    "content-type: text/html; charset=utf-8",
+    "link: </_next/static/media/0d4277ce62acaedf-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/4e2312c98e240c05-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/5fcb63deed33aab6-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/66c5464579bf95d1-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/861fabf8a4ffc042-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/bfdf244a9384e8b2-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/d13ab8ed065835e4-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/f83e5507ec3854fa-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/css/dfcb27e3d01bb04a.css>; rel=preload; as=\"style\", </_next/static/css/999e9bf4af0546a7.css>; rel=preload; as=\"style\"",
+    "permissions-policy: camera=(self), microphone=(), geolocation=()",
+    "referrer-policy: strict-origin-when-cross-origin",
+    "strict-transport-security: max-age=63072000; includeSubDomains",
+    "vary: rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Accept-Encoding",
+    "x-content-type-options: nosniff",
+    "x-frame-options: DENY",
+    "x-shark-host: 127.0.0.1",
+    "x-shark-surface: app"
+   ],
+   "appMessages": [
+    "pos.register",
+    "trips.bk"
+   ],
+   "lang": null,
+   "buildId": "TjcQMWd8j5vQ8acc313Qv"
+  }
+ ]
+}

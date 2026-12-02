@@ -1,0 +1,1769 @@
+{
+ "note": "W1.5a รอบ 0 ค่าตั้งต้นก่อนมีงาน (probe-trips-book.mts) — สรุปย่อ · ผลเต็มอยู่ scratchpad/w1.5/baseline/{perf,a11y}.json (ไม่ commit)",
+ "git": "ba79a0e4d",
+ "perfAt": "2026-12-02T10:37:44.869Z",
+ "a11yAt": "2026-12-02T11:08:41.290Z",
+ "a11yP5Note": "P5 ของ --a11y มาจากรอบแยก (--only P5 · ถือที่รอบหลักติดถังถือ HOLD_LIMITED)",
+ "runs": 7,
+ "bookDate": "2026-12-31",
+ "pages": {
+  "P1.th": {
+   "path": "/book/andaman-dive?lang=th",
+   "html": {
+    "status": 200,
+    "htmlLang": "th",
+    "appMessages": [
+     "pos.register",
+     "trips.bk"
+    ],
+    "rawBytes": 538546,
+    "gzipBytes": 106726,
+    "scriptTags": 18
+   },
+   "slow": {
+    "lcp": {
+     "p50": 1540,
+     "p90": 1664,
+     "iqr": 202,
+     "iqrPct": 13.1
+    },
+    "cls": 0,
+    "ttfb": {
+     "p50": 150.3,
+     "p90": 171.36,
+     "iqrPct": 3.5
+    },
+    "bytes": {
+     "document": 109938,
+     "script": 141793,
+     "stylesheet": 29752,
+     "font": 88976,
+     "other": 26262
+    },
+    "requests": 18,
+    "unstable": false,
+    "remeasured": false,
+    "status": [
+     200
+    ]
+   },
+   "fast": {
+    "lcp": {
+     "p50": 540,
+     "p90": 1014.4,
+     "iqr": 84,
+     "iqrPct": 15.6
+    },
+    "cls": 0,
+    "ttfb": {
+     "p50": 92.1,
+     "p90": 261.96,
+     "iqrPct": 81.9
+    },
+    "bytes": {
+     "document": 109938,
+     "script": 141793,
+     "stylesheet": 29752,
+     "font": 88976,
+     "other": 26262
+    },
+    "requests": 18,
+    "unstable": true,
+    "remeasured": true,
+    "status": [
+     200
+    ]
+   },
+   "none": {
+    "lcp": {
+     "p50": 236,
+     "p90": 344.8,
+     "iqr": 128,
+     "iqrPct": 54.2
+    },
+    "cls": 0,
+    "ttfb": {
+     "p50": 72.5,
+     "p90": 90.38,
+     "iqrPct": 16.4
+    },
+    "bytes": {
+     "document": 109938,
+     "script": 141793,
+     "stylesheet": 29752,
+     "font": 88976,
+     "other": 26262
+    },
+    "requests": 18,
+    "unstable": true,
+    "remeasured": true,
+    "status": [
+     200
+    ]
+   }
+  },
+  "P1.en": {
+   "path": "/book/andaman-dive?lang=en",
+   "html": {
+    "status": 200,
+    "htmlLang": "th",
+    "appMessages": [
+     "pos.register",
+     "trips.bk"
+    ],
+    "rawBytes": 537344,
+    "gzipBytes": 106691,
+    "scriptTags": 18
+   },
+   "slow": {
+    "lcp": {
+     "p50": 1616,
+     "p90": 1767.2,
+     "iqr": 182,
+     "iqrPct": 11.3
+    },
+    "cls": 0,
+    "ttfb": {
+     "p50": 150.6,
+     "p90": 175.16,
+     "iqrPct": 9.7
+    },
+    "bytes": {
+     "document": 109634,
+     "script": 141793,
+     "stylesheet": 29752,
+     "font": 88976,
+     "other": 26262
+    },
+    "requests": 18,
+    "unstable": false,
+    "remeasured": true,
+    "status": [
+     200
+    ]
+   },
+   "fast": {
+    "lcp": {
+     "p50": 644,
+     "p90": 828.8,
+     "iqr": 194,
+     "iqrPct": 30.1
+    },
+    "cls": 0,
+    "ttfb": {
+     "p50": 105.2,
+     "p90": 154.16,
+     "iqrPct": 37.6
+    },
+    "bytes": {
+     "document": 109634,
+     "script": 141793,
+     "stylesheet": 29752,
+     "font": 88976,
+     "other": 26262
+    },
+    "requests": 18,
+    "unstable": true,
+    "remeasured": true,
+    "status": [
+     200
+    ]
+   },
+   "none": {
+    "lcp": {
+     "p50": 348,
+     "p90": 456,
+     "iqr": 76,
+     "iqrPct": 21.8
+    },
+    "cls": 0,
+    "ttfb": {
+     "p50": 108.1,
+     "p90": 165.3,
+     "iqrPct": 68.7
+    },
+    "bytes": {
+     "document": 109634,
+     "script": 141793,
+     "stylesheet": 29752,
+     "font": 88976,
+     "other": 26262
+    },
+    "requests": 18,
+    "unstable": true,
+    "remeasured": true,
+    "status": [
+     200
+    ]
+   }
+  },
+  "P2.th": {
+   "path": "/book/andaman-dive/t/racha-yai-day-trip?lang=th",
+   "html": {
+    "status": 200,
+    "htmlLang": "th",
+    "appMessages": [
+     "pos.register",
+     "trips.bk"
+    ],
+    "rawBytes": 674207,
+    "gzipBytes": 116469,
+    "scriptTags": 42
+   },
+   "slow": {
+    "lcp": {
+     "p50": 2312,
+     "p90": 2665.6,
+     "iqr": 136,
+     "iqrPct": 5.9
+    },
+    "cls": 0,
+    "ttfb": {
+     "p50": 823.9,
+     "p90": 864.22,
+     "iqrPct": 6.2
+    },
+    "bytes": {
+     "document": 131328,
+     "script": 141793,
+     "stylesheet": 29752,
+     "font": 88976,
+     "other": 26262
+    },
+    "requests": 18,
+    "unstable": false,
+    "remeasured": false,
+    "status": [
+     200
+    ]
+   },
+   "fast": {
+    "lcp": {
+     "p50": 1244,
+     "p90": 1486.4,
+     "iqr": 68,
+     "iqrPct": 5.5
+    },
+    "cls": 0,
+    "ttfb": {
+     "p50": 732.8,
+     "p90": 765.16,
+     "iqrPct": 3.1
+    },
+    "bytes": {
+     "document": 131328,
+     "script": 141793,
+     "stylesheet": 29752,
+     "font": 88976,
+     "other": 26262
+    },
+    "requests": 18,
+    "unstable": false,
+    "remeasured": false,
+    "status": [
+     200
+    ]
+   },
+   "none": {
+    "lcp": {
+     "p50": 896,
+     "p90": 929.6,
+     "iqr": 52,
+     "iqrPct": 5.8
+    },
+    "cls": 0,
+    "ttfb": {
+     "p50": 704.1,
+     "p90": 765.58,
+     "iqrPct": 4.6
+    },
+    "bytes": {
+     "document": 131328,
+     "script": 141793,
+     "stylesheet": 29752,
+     "font": 88976,
+     "other": 26262
+    },
+    "requests": 18,
+    "unstable": false,
+    "remeasured": true,
+    "status": [
+     200
+    ]
+   }
+  },
+  "P2.en": {
+   "path": "/book/andaman-dive/t/racha-yai-day-trip?lang=en",
+   "html": {
+    "status": 200,
+    "htmlLang": "th",
+    "appMessages": [
+     "pos.register",
+     "trips.bk"
+    ],
+    "rawBytes": 676496,
+    "gzipBytes": 116801,
+    "scriptTags": 44
+   },
+   "slow": {
+    "lcp": {
+     "p50": 2332,
+     "p90": 2846.4,
+     "iqr": 186,
+     "iqrPct": 8
+    },
+    "cls": 0,
+    "ttfb": {
+     "p50": 778.1,
+     "p90": 1197.82,
+     "iqrPct": 21.9
+    },
+    "bytes": {
+     "document": 131341,
+     "script": 141793,
+     "stylesheet": 29752,
+     "font": 88976,
+     "other": 26262
+    },
+    "requests": 18,
+    "unstable": false,
+    "remeasured": false,
+    "status": [
+     200
+    ]
+   },
+   "fast": {
+    "lcp": {
+     "p50": 1292,
+     "p90": 1372,
+     "iqr": 78,
+     "iqrPct": 6
+    },
+    "cls": 0,
+    "ttfb": {
+     "p50": 792.9,
+     "p90": 867.46,
+     "iqrPct": 8.5
+    },
+    "bytes": {
+     "document": 131341,
+     "script": 141793,
+     "stylesheet": 29752,
+     "font": 88976,
+     "other": 26262
+    },
+    "requests": 18,
+    "unstable": false,
+    "remeasured": false,
+    "status": [
+     200
+    ]
+   },
+   "none": {
+    "lcp": {
+     "p50": 896,
+     "p90": 1007.2,
+     "iqr": 68,
+     "iqrPct": 7.6
+    },
+    "cls": 0,
+    "ttfb": {
+     "p50": 708.4,
+     "p90": 795.44,
+     "iqrPct": 7.7
+    },
+    "bytes": {
+     "document": 131341,
+     "script": 141793,
+     "stylesheet": 29752,
+     "font": 88976,
+     "other": 26262
+    },
+    "requests": 18,
+    "unstable": false,
+    "remeasured": false,
+    "status": [
+     200
+    ]
+   }
+  },
+  "P3.th": {
+   "path": "/book/andaman-dive/t/racha-yai-day-trip?lang=th&m=2026-12&d=2026-12-31",
+   "html": {
+    "status": 200,
+    "htmlLang": "th",
+    "appMessages": [
+     "pos.register",
+     "trips.bk"
+    ],
+    "rawBytes": 674328,
+    "gzipBytes": 116499,
+    "scriptTags": 42
+   },
+   "slow": {
+    "lcp": {
+     "p50": 2304,
+     "p90": 3043.2,
+     "iqr": 274,
+     "iqrPct": 11.9
+    },
+    "cls": 0,
+    "ttfb": {
+     "p50": 817.5,
+     "p90": 1121.52,
+     "iqrPct": 24.8
+    },
+    "bytes": {
+     "document": 131363,
+     "script": 141793,
+     "stylesheet": 29752,
+     "font": 88976,
+     "other": 26262
+    },
+    "requests": 18,
+    "unstable": false,
+    "remeasured": true,
+    "status": [
+     200
+    ]
+   },
+   "fast": {
+    "lcp": {
+     "p50": 1300,
+     "p90": 2130.4,
+     "iqr": 550,
+     "iqrPct": 42.3
+    },
+    "cls": 0,
+    "ttfb": {
+     "p50": 849.9,
+     "p90": 1330.02,
+     "iqrPct": 43
+    },
+    "bytes": {
+     "document": 131363,
+     "script": 141793,
+     "stylesheet": 29752,
+     "font": 88976,
+     "other": 26262
+    },
+    "requests": 18,
+    "unstable": true,
+    "remeasured": true,
+    "status": [
+     200
+    ]
+   },
+   "none": {
+    "lcp": {
+     "p50": 976,
+     "p90": 1046.4,
+     "iqr": 30,
+     "iqrPct": 3.1
+    },
+    "cls": 0,
+    "ttfb": {
+     "p50": 801.4,
+     "p90": 845.66,
+     "iqrPct": 4
+    },
+    "bytes": {
+     "document": 131363,
+     "script": 141793,
+     "stylesheet": 29752,
+     "font": 88976,
+     "other": 26262
+    },
+    "requests": 18,
+    "unstable": false,
+    "remeasured": false,
+    "status": [
+     200
+    ]
+   }
+  },
+  "P3.en": {
+   "path": "/book/andaman-dive/t/racha-yai-day-trip?lang=en&m=2026-12&d=2026-12-31",
+   "html": {
+    "status": 200,
+    "htmlLang": "th",
+    "appMessages": [
+     "pos.register",
+     "trips.bk"
+    ],
+    "rawBytes": 676617,
+    "gzipBytes": 116831,
+    "scriptTags": 44
+   },
+   "slow": {
+    "lcp": {
+     "p50": 2300,
+     "p90": 2507.2,
+     "iqr": 66,
+     "iqrPct": 2.9
+    },
+    "cls": 0,
+    "ttfb": {
+     "p50": 828,
+     "p90": 999.08,
+     "iqrPct": 9.5
+    },
+    "bytes": {
+     "document": 131378,
+     "script": 141793,
+     "stylesheet": 29752,
+     "font": 88976,
+     "other": 26262
+    },
+    "requests": 18,
+    "unstable": false,
+    "remeasured": false,
+    "status": [
+     200
+    ]
+   },
+   "fast": {
+    "lcp": {
+     "p50": 1320,
+     "p90": 1437.6,
+     "iqr": 172,
+     "iqrPct": 13
+    },
+    "cls": 0,
+    "ttfb": {
+     "p50": 757.6,
+     "p90": 857.32,
+     "iqrPct": 15.6
+    },
+    "bytes": {
+     "document": 131378,
+     "script": 141793,
+     "stylesheet": 29752,
+     "font": 88976,
+     "other": 26262
+    },
+    "requests": 18,
+    "unstable": false,
+    "remeasured": false,
+    "status": [
+     200
+    ]
+   },
+   "none": {
+    "lcp": {
+     "p50": 912,
+     "p90": 1286.4,
+     "iqr": 158,
+     "iqrPct": 17.3
+    },
+    "cls": 0,
+    "ttfb": {
+     "p50": 735.6,
+     "p90": 983.2,
+     "iqrPct": 13
+    },
+    "bytes": {
+     "document": 131378,
+     "script": 141793,
+     "stylesheet": 29752,
+     "font": 88976,
+     "other": 26262
+    },
+    "requests": 18,
+    "unstable": false,
+    "remeasured": false,
+    "status": [
+     200
+    ]
+   }
+  },
+  "P4.th": {
+   "path": "/book/andaman-dive/t/racha-yai-day-trip?lang=th&m=2026-12&d=2026-12-31&n.ADULT=2&n.CHILD=1",
+   "html": {
+    "status": 200,
+    "htmlLang": "th",
+    "appMessages": [
+     "pos.register",
+     "trips.bk"
+    ],
+    "rawBytes": 684735,
+    "gzipBytes": 117905,
+    "scriptTags": 42
+   },
+   "slow": {
+    "lcp": {
+     "p50": 2236,
+     "p90": 2359.2,
+     "iqr": 184,
+     "iqrPct": 8.2
+    },
+    "cls": 0,
+    "ttfb": {
+     "p50": 794.5,
+     "p90": 919.38,
+     "iqrPct": 8.6
+    },
+    "bytes": {
+     "document": 133323,
+     "script": 141793,
+     "stylesheet": 29752,
+     "font": 88976,
+     "other": 26262
+    },
+    "requests": 18,
+    "unstable": false,
+    "remeasured": false,
+    "status": [
+     200
+    ]
+   },
+   "fast": {
+    "lcp": {
+     "p50": 1336,
+     "p90": 1380.8,
+     "iqr": 80,
+     "iqrPct": 6
+    },
+    "cls": 0,
+    "ttfb": {
+     "p50": 802.2,
+     "p90": 832.4,
+     "iqrPct": 5.3
+    },
+    "bytes": {
+     "document": 133324,
+     "script": 141793,
+     "stylesheet": 29752,
+     "font": 88976,
+     "other": 26262
+    },
+    "requests": 18,
+    "unstable": false,
+    "remeasured": false,
+    "status": [
+     200
+    ]
+   },
+   "none": {
+    "lcp": {
+     "p50": 1184,
+     "p90": 1414.4,
+     "iqr": 262,
+     "iqrPct": 22.1
+    },
+    "cls": 0,
+    "ttfb": {
+     "p50": 920.5,
+     "p90": 952,
+     "iqrPct": 8.9
+    },
+    "bytes": {
+     "document": 133324,
+     "script": 141793,
+     "stylesheet": 29752,
+     "font": 88976,
+     "other": 26262
+    },
+    "requests": 18,
+    "unstable": false,
+    "remeasured": true,
+    "status": [
+     200
+    ]
+   }
+  },
+  "P4.en": {
+   "path": "/book/andaman-dive/t/racha-yai-day-trip?lang=en&m=2026-12&d=2026-12-31&n.ADULT=2&n.CHILD=1",
+   "html": {
+    "status": 200,
+    "htmlLang": "th",
+    "appMessages": [
+     "pos.register",
+     "trips.bk"
+    ],
+    "rawBytes": 686529,
+    "gzipBytes": 118184,
+    "scriptTags": 45
+   },
+   "slow": {
+    "lcp": {
+     "p50": 2284,
+     "p90": 2936,
+     "iqr": 334,
+     "iqrPct": 14.6
+    },
+    "cls": 0,
+    "ttfb": {
+     "p50": 917.4,
+     "p90": 1122.38,
+     "iqrPct": 9.3
+    },
+    "bytes": {
+     "document": 133315,
+     "script": 141793,
+     "stylesheet": 29752,
+     "font": 88976,
+     "other": 26262
+    },
+    "requests": 18,
+    "unstable": false,
+    "remeasured": false,
+    "status": [
+     200
+    ]
+   },
+   "fast": {
+    "lcp": {
+     "p50": 1352,
+     "p90": 1376,
+     "iqr": 42,
+     "iqrPct": 3.1
+    },
+    "cls": 0,
+    "ttfb": {
+     "p50": 803.4,
+     "p90": 868.54,
+     "iqrPct": 7.1
+    },
+    "bytes": {
+     "document": 133318,
+     "script": 141793,
+     "stylesheet": 29752,
+     "font": 88976,
+     "other": 26262
+    },
+    "requests": 18,
+    "unstable": false,
+    "remeasured": false,
+    "status": [
+     200
+    ]
+   },
+   "none": {
+    "lcp": {
+     "p50": 948,
+     "p90": 1131.2,
+     "iqr": 106,
+     "iqrPct": 11.2
+    },
+    "cls": 0,
+    "ttfb": {
+     "p50": 759.8,
+     "p90": 912.28,
+     "iqrPct": 12.1
+    },
+    "bytes": {
+     "document": 133316,
+     "script": 141793,
+     "stylesheet": 29752,
+     "font": 88976,
+     "other": 26262
+    },
+    "requests": 18,
+    "unstable": false,
+    "remeasured": true,
+    "status": [
+     200
+    ]
+   }
+  },
+  "P5.th": {
+   "path": "/book/andaman-dive/c/…?sel=…&lang=th",
+   "html": {
+    "status": 200,
+    "htmlLang": "th",
+    "appMessages": [
+     "pos.register",
+     "trips.bk"
+    ],
+    "rawBytes": 540714,
+    "gzipBytes": 107486,
+    "scriptTags": 17
+   },
+   "fast": {
+    "lcp": {
+     "p50": 532,
+     "p90": 552.8,
+     "iqr": 46,
+     "iqrPct": 8.6
+    },
+    "cls": 0,
+    "ttfb": {
+     "p50": 121.8,
+     "p90": 145.56,
+     "iqrPct": 22.1
+    },
+    "bytes": {
+     "document": 110871,
+     "script": 141793,
+     "stylesheet": 29752,
+     "font": 88976,
+     "other": 26262
+    },
+    "requests": 18,
+    "unstable": false,
+    "remeasured": false,
+    "status": [
+     200
+    ]
+   },
+   "none": {
+    "lcp": {
+     "p50": 300,
+     "p90": 449.6,
+     "iqr": 116,
+     "iqrPct": 38.7
+    },
+    "cls": 0,
+    "ttfb": {
+     "p50": 126.6,
+     "p90": 178.72,
+     "iqrPct": 25.4
+    },
+    "bytes": {
+     "document": 110871,
+     "script": 141793,
+     "stylesheet": 29752,
+     "font": 88976,
+     "other": 26262
+    },
+    "requests": 18,
+    "unstable": true,
+    "remeasured": true,
+    "status": [
+     200
+    ]
+   }
+  },
+  "P5.en": {
+   "path": "/book/andaman-dive/c/…?sel=…&lang=en",
+   "html": {
+    "status": 200,
+    "htmlLang": "th",
+    "appMessages": [
+     "pos.register",
+     "trips.bk"
+    ],
+    "rawBytes": 540257,
+    "gzipBytes": 107512,
+    "scriptTags": 17
+   },
+   "fast": {
+    "lcp": {
+     "p50": 496,
+     "p90": 516,
+     "iqr": 34,
+     "iqrPct": 6.9
+    },
+    "cls": 0,
+    "ttfb": {
+     "p50": 115.9,
+     "p90": 129.88,
+     "iqrPct": 13.8
+    },
+    "bytes": {
+     "document": 110835,
+     "script": 141793,
+     "stylesheet": 29752,
+     "font": 88976,
+     "other": 26262
+    },
+    "requests": 18,
+    "unstable": false,
+    "remeasured": false,
+    "status": [
+     200
+    ]
+   },
+   "none": {
+    "lcp": {
+     "p50": 256,
+     "p90": 301.6,
+     "iqr": 26,
+     "iqrPct": 10.2
+    },
+    "cls": 0,
+    "ttfb": {
+     "p50": 134.8,
+     "p90": 184.28,
+     "iqrPct": 21.7
+    },
+    "bytes": {
+     "document": 110835,
+     "script": 141793,
+     "stylesheet": 29752,
+     "font": 88976,
+     "other": 26262
+    },
+    "requests": 18,
+    "unstable": true,
+    "remeasured": true,
+    "status": [
+     200
+    ]
+   }
+  },
+  "P6.th": {
+   "path": "/book/andaman-dive/t/similan-4-nights?lang=th",
+   "html": {
+    "status": 404,
+    "htmlLang": null,
+    "appMessages": [
+     "pos.register",
+     "trips.bk"
+    ],
+    "rawBytes": 529913,
+    "gzipBytes": 104997,
+    "scriptTags": 13
+   },
+   "slow": {
+    "lcp": {
+     "p50": 2800,
+     "p90": 2976.8,
+     "iqr": 90,
+     "iqrPct": 3.2
+    },
+    "cls": 0,
+    "ttfb": {
+     "p50": 151.8,
+     "p90": 154.16,
+     "iqrPct": 2.1
+    },
+    "bytes": {
+     "document": 107469,
+     "script": 141793,
+     "stylesheet": 29752,
+     "font": 88976,
+     "other": 26262
+    },
+    "requests": 18,
+    "unstable": false,
+    "remeasured": false,
+    "status": [
+     404
+    ]
+   },
+   "fast": {
+    "lcp": {
+     "p50": 1192,
+     "p90": 1252.8,
+     "iqr": 54,
+     "iqrPct": 4.5
+    },
+    "cls": 0,
+    "ttfb": {
+     "p50": 68.7,
+     "p90": 77.82,
+     "iqrPct": 6.3
+    },
+    "bytes": {
+     "document": 107469,
+     "script": 141793,
+     "stylesheet": 29752,
+     "font": 88976,
+     "other": 52524
+    },
+    "requests": 19,
+    "unstable": false,
+    "remeasured": false,
+    "status": [
+     404
+    ]
+   },
+   "none": {
+    "lcp": {
+     "p50": 648,
+     "p90": 1135.2,
+     "iqr": 436,
+     "iqrPct": 67.3
+    },
+    "cls": 0,
+    "ttfb": {
+     "p50": 107.1,
+     "p90": 206.12,
+     "iqrPct": 49.1
+    },
+    "bytes": {
+     "document": 107469,
+     "script": 141793,
+     "stylesheet": 29752,
+     "font": 88976,
+     "other": 52524
+    },
+    "requests": 19,
+    "unstable": true,
+    "remeasured": true,
+    "status": [
+     404
+    ]
+   }
+  },
+  "P6.en": {
+   "path": "/book/andaman-dive/t/similan-4-nights?lang=en",
+   "html": {
+    "status": 404,
+    "htmlLang": null,
+    "appMessages": [
+     "pos.register",
+     "trips.bk"
+    ],
+    "rawBytes": 529913,
+    "gzipBytes": 104996,
+    "scriptTags": 13
+   },
+   "slow": {
+    "lcp": {
+     "p50": 2888,
+     "p90": 2985.6,
+     "iqr": 126,
+     "iqrPct": 4.4
+    },
+    "cls": 0,
+    "ttfb": {
+     "p50": 150.2,
+     "p90": 152.76,
+     "iqrPct": 0.7
+    },
+    "bytes": {
+     "document": 107467,
+     "script": 141793,
+     "stylesheet": 29752,
+     "font": 88976,
+     "other": 26262
+    },
+    "requests": 18,
+    "unstable": false,
+    "remeasured": false,
+    "status": [
+     404
+    ]
+   },
+   "fast": {
+    "lcp": {
+     "p50": 1228,
+     "p90": 1263.2,
+     "iqr": 132,
+     "iqrPct": 10.7
+    },
+    "cls": 0,
+    "ttfb": {
+     "p50": 74.6,
+     "p90": 111.48,
+     "iqrPct": 27.5
+    },
+    "bytes": {
+     "document": 107467,
+     "script": 141793,
+     "stylesheet": 29752,
+     "font": 88976,
+     "other": 52524
+    },
+    "requests": 19,
+    "unstable": false,
+    "remeasured": true,
+    "status": [
+     404
+    ]
+   },
+   "none": {
+    "lcp": {
+     "p50": 412,
+     "p90": 580.8,
+     "iqr": 84,
+     "iqrPct": 20.4
+    },
+    "cls": 0,
+    "ttfb": {
+     "p50": 71.9,
+     "p90": 111.6,
+     "iqrPct": 35
+    },
+    "bytes": {
+     "document": 107467,
+     "script": 141793,
+     "stylesheet": 29752,
+     "font": 88976,
+     "other": 52524
+    },
+    "requests": 19,
+    "unstable": true,
+    "remeasured": true,
+    "status": [
+     404
+    ]
+   }
+  }
+ },
+ "a11y": {
+  "summary": {
+   "none": {
+    "B1.book": 6,
+    "B5.book": 13,
+    "B2.book": 36,
+    "B8.book": 2
+   },
+   "seed": {
+    "B1.book": 6,
+    "B5.book": 13,
+    "B2.book": 36,
+    "B8.book": 2
+   },
+   "yellow": {
+    "B1.book": 16,
+    "B10.book": 12,
+    "B5.book": 13,
+    "B2.book": 36
+   }
+  },
+  "seedBrand": null,
+  "restored": true,
+  "released": 0,
+  "fatal": null,
+  "distinct": [
+   {
+    "brand": "none",
+    "b": "B1",
+    "src": "book",
+    "where": "book-chip-2026-12-31 › span.text-sm.leading-none.text-[color:var(--color-muted)]",
+    "detail": "4.19 < 4.5",
+    "pages": [
+     "P2.en.390",
+     "P2.th.390",
+     "P3.en.390",
+     "P3.th.390",
+     "P4.en.390",
+     "P4.th.390"
+    ],
+    "n": 6
+   },
+   {
+    "brand": "none",
+    "b": "B5",
+    "src": "book",
+    "where": "book-pax-INFANT › button",
+    "detail": "ถูกบังโดย a@book-bottom-bar",
+    "pages": [
+     "P2.th.390",
+     "P3.th.390"
+    ],
+    "n": 2
+   },
+   {
+    "brand": "none",
+    "b": "B5",
+    "src": "book",
+    "where": "book-select › button",
+    "detail": "ถูกบังโดย div@book-bottom-bar",
+    "pages": [
+     "P2.th.390",
+     "P3.th.390"
+    ],
+    "n": 2
+   },
+   {
+    "brand": "none",
+    "b": "B2",
+    "src": "book",
+    "where": "book-summary-line-2 › div.text-xs.text-[color:var(--color-muted)]",
+    "detail": "12px",
+    "pages": [
+     "P4.en.1440",
+     "P4.en.390",
+     "P4.th.1440",
+     "P4.th.390",
+     "P5.en.1440",
+     "P5.en.390",
+     "P5.th.1440",
+     "P5.th.390"
+    ],
+    "n": 8
+   },
+   {
+    "brand": "none",
+    "b": "B2",
+    "src": "book",
+    "where": "book-summary-line-3 › div.text-xs.text-[color:var(--color-muted)]",
+    "detail": "12px",
+    "pages": [
+     "P4.en.1440",
+     "P4.en.390",
+     "P4.th.1440",
+     "P4.th.390",
+     "P5.en.1440",
+     "P5.en.390",
+     "P5.th.1440",
+     "P5.th.390"
+    ],
+    "n": 8
+   },
+   {
+    "brand": "none",
+    "b": "B5",
+    "src": "book",
+    "where": "book-pax-INFANT › button",
+    "detail": "ถูกบังโดย button@book-bottom-bar",
+    "pages": [
+     "P4.th.390"
+    ],
+    "n": 1
+   },
+   {
+    "brand": "none",
+    "b": "B5",
+    "src": "book",
+    "where": "book-select › button",
+    "detail": "ถูกบังโดย span@book-bottom-bar",
+    "pages": [
+     "P4.th.390"
+    ],
+    "n": 1
+   },
+   {
+    "brand": "none",
+    "b": "B2",
+    "src": "book",
+    "where": "book-steps › span.truncate.text-xs.text-[color:var(--color-muted)]",
+    "detail": "12px",
+    "pages": [
+     "P5.en.1440",
+     "P5.en.390",
+     "P5.th.1440",
+     "P5.th.390"
+    ],
+    "n": 12
+   },
+   {
+    "brand": "none",
+    "b": "B2",
+    "src": "book",
+    "where": "book-steps › span.truncate.text-xs.font-semibold",
+    "detail": "12px",
+    "pages": [
+     "P5.en.1440",
+     "P5.en.390",
+     "P5.th.1440",
+     "P5.th.390"
+    ],
+    "n": 4
+   },
+   {
+    "brand": "none",
+    "b": "B2",
+    "src": "book",
+    "where": "book-terms-version › p.text-xs.text-[color:var(--color-muted)]",
+    "detail": "12px",
+    "pages": [
+     "P5.en.1440",
+     "P5.en.390",
+     "P5.th.1440",
+     "P5.th.390"
+    ],
+    "n": 4
+   },
+   {
+    "brand": "none",
+    "b": "B8",
+    "src": "book",
+    "where": "P4",
+    "detail": "หลังกด + : hash \"\"",
+    "pages": [
+     "extra.en",
+     "extra.th"
+    ],
+    "n": 2
+   },
+   {
+    "brand": "none",
+    "b": "B5",
+    "src": "book",
+    "where": "book-pax-CHILD › button",
+    "detail": "ถูกบังโดย a@book-bottom-bar",
+    "pages": [
+     "P2.en.390",
+     "P3.en.390"
+    ],
+    "n": 2
+   },
+   {
+    "brand": "none",
+    "b": "B5",
+    "src": "book",
+    "where": "book-pax-INFANT › button",
+    "detail": "ถูกบังโดย div@book-bottom-bar",
+    "pages": [
+     "P2.en.390",
+     "P3.en.390",
+     "P4.en.390"
+    ],
+    "n": 3
+   },
+   {
+    "brand": "none",
+    "b": "B5",
+    "src": "book",
+    "where": "book-pax-CHILD › button",
+    "detail": "ถูกบังโดย button@book-bottom-bar",
+    "pages": [
+     "P4.en.390"
+    ],
+    "n": 2
+   },
+   {
+    "brand": "seed",
+    "b": "B1",
+    "src": "book",
+    "where": "book-chip-2026-12-31 › span.text-sm.leading-none.text-[color:var(--color-muted)]",
+    "detail": "4.19 < 4.5",
+    "pages": [
+     "P2.en.390",
+     "P2.th.390",
+     "P3.en.390",
+     "P3.th.390",
+     "P4.en.390",
+     "P4.th.390"
+    ],
+    "n": 6
+   },
+   {
+    "brand": "seed",
+    "b": "B5",
+    "src": "book",
+    "where": "book-pax-INFANT › button",
+    "detail": "ถูกบังโดย a@book-bottom-bar",
+    "pages": [
+     "P2.th.390",
+     "P3.th.390"
+    ],
+    "n": 2
+   },
+   {
+    "brand": "seed",
+    "b": "B5",
+    "src": "book",
+    "where": "book-select › button",
+    "detail": "ถูกบังโดย div@book-bottom-bar",
+    "pages": [
+     "P2.th.390",
+     "P3.th.390"
+    ],
+    "n": 2
+   },
+   {
+    "brand": "seed",
+    "b": "B2",
+    "src": "book",
+    "where": "book-summary-line-2 › div.text-xs.text-[color:var(--color-muted)]",
+    "detail": "12px",
+    "pages": [
+     "P4.en.1440",
+     "P4.en.390",
+     "P4.th.1440",
+     "P4.th.390",
+     "P5.en.1440",
+     "P5.en.390",
+     "P5.th.1440",
+     "P5.th.390"
+    ],
+    "n": 8
+   },
+   {
+    "brand": "seed",
+    "b": "B2",
+    "src": "book",
+    "where": "book-summary-line-3 › div.text-xs.text-[color:var(--color-muted)]",
+    "detail": "12px",
+    "pages": [
+     "P4.en.1440",
+     "P4.en.390",
+     "P4.th.1440",
+     "P4.th.390",
+     "P5.en.1440",
+     "P5.en.390",
+     "P5.th.1440",
+     "P5.th.390"
+    ],
+    "n": 8
+   },
+   {
+    "brand": "seed",
+    "b": "B5",
+    "src": "book",
+    "where": "book-pax-INFANT › button",
+    "detail": "ถูกบังโดย button@book-bottom-bar",
+    "pages": [
+     "P4.th.390"
+    ],
+    "n": 1
+   },
+   {
+    "brand": "seed",
+    "b": "B5",
+    "src": "book",
+    "where": "book-select › button",
+    "detail": "ถูกบังโดย span@book-bottom-bar",
+    "pages": [
+     "P4.th.390"
+    ],
+    "n": 1
+   },
+   {
+    "brand": "seed",
+    "b": "B2",
+    "src": "book",
+    "where": "book-steps › span.truncate.text-xs.text-[color:var(--color-muted)]",
+    "detail": "12px",
+    "pages": [
+     "P5.en.1440",
+     "P5.en.390",
+     "P5.th.1440",
+     "P5.th.390"
+    ],
+    "n": 12
+   },
+   {
+    "brand": "seed",
+    "b": "B2",
+    "src": "book",
+    "where": "book-steps › span.truncate.text-xs.font-semibold",
+    "detail": "12px",
+    "pages": [
+     "P5.en.1440",
+     "P5.en.390",
+     "P5.th.1440",
+     "P5.th.390"
+    ],
+    "n": 4
+   },
+   {
+    "brand": "seed",
+    "b": "B2",
+    "src": "book",
+    "where": "book-terms-version › p.text-xs.text-[color:var(--color-muted)]",
+    "detail": "12px",
+    "pages": [
+     "P5.en.1440",
+     "P5.en.390",
+     "P5.th.1440",
+     "P5.th.390"
+    ],
+    "n": 4
+   },
+   {
+    "brand": "seed",
+    "b": "B8",
+    "src": "book",
+    "where": "P4",
+    "detail": "หลังกด + : hash \"\"",
+    "pages": [
+     "extra.en",
+     "extra.th"
+    ],
+    "n": 2
+   },
+   {
+    "brand": "seed",
+    "b": "B5",
+    "src": "book",
+    "where": "book-pax-CHILD › button",
+    "detail": "ถูกบังโดย a@book-bottom-bar",
+    "pages": [
+     "P2.en.390",
+     "P3.en.390"
+    ],
+    "n": 2
+   },
+   {
+    "brand": "seed",
+    "b": "B5",
+    "src": "book",
+    "where": "book-pax-INFANT › button",
+    "detail": "ถูกบังโดย div@book-bottom-bar",
+    "pages": [
+     "P2.en.390",
+     "P3.en.390",
+     "P4.en.390"
+    ],
+    "n": 3
+   },
+   {
+    "brand": "seed",
+    "b": "B5",
+    "src": "book",
+    "where": "book-pax-CHILD › button",
+    "detail": "ถูกบังโดย button@book-bottom-bar",
+    "pages": [
+     "P4.en.390"
+    ],
+    "n": 2
+   },
+   {
+    "brand": "yellow",
+    "b": "B1",
+    "src": "book",
+    "where": "book-card-racha-yai-day-trip › span.mt-auto.pt-2.text-sm",
+    "detail": "1.53 < 4.5",
+    "pages": [
+     "P1.en.1440",
+     "P1.en.390",
+     "P1.th.1440",
+     "P1.th.390"
+    ],
+    "n": 4
+   },
+   {
+    "brand": "yellow",
+    "b": "B1",
+    "src": "book",
+    "where": "book-card-phiphi-khai-speedboat › span.mt-auto.pt-2.text-sm",
+    "detail": "1.53 < 4.5",
+    "pages": [
+     "P1.en.1440",
+     "P1.en.390",
+     "P1.th.1440",
+     "P1.th.390"
+    ],
+    "n": 4
+   },
+   {
+    "brand": "yellow",
+    "b": "B1",
+    "src": "book",
+    "where": "book-card-racha-noi-3-dives › span.mt-auto.pt-2.text-sm",
+    "detail": "1.53 < 4.5",
+    "pages": [
+     "P1.en.1440",
+     "P1.en.390",
+     "P1.th.1440",
+     "P1.th.390"
+    ],
+    "n": 4
+   },
+   {
+    "brand": "yellow",
+    "b": "B10",
+    "src": "book",
+    "where": "book-chip-2026-12-31 › a.group.flex.flex-col",
+    "detail": "1.53 < 3",
+    "pages": [
+     "P2.en.390",
+     "P2.th.390",
+     "P3.en.390",
+     "P3.th.390",
+     "P4.en.390",
+     "P4.th.390"
+    ],
+    "n": 6
+   },
+   {
+    "brand": "yellow",
+    "b": "B5",
+    "src": "book",
+    "where": "book-pax-INFANT › button",
+    "detail": "ถูกบังโดย a@book-bottom-bar",
+    "pages": [
+     "P2.th.390",
+     "P3.th.390"
+    ],
+    "n": 2
+   },
+   {
+    "brand": "yellow",
+    "b": "B5",
+    "src": "book",
+    "where": "book-select › button",
+    "detail": "ถูกบังโดย div@book-bottom-bar",
+    "pages": [
+     "P2.th.390",
+     "P3.th.390"
+    ],
+    "n": 2
+   },
+   {
+    "brand": "yellow",
+    "b": "B10",
+    "src": "book",
+    "where": "book-day-2026-12-31 › a.group.flex.flex-col",
+    "detail": "1.53 < 3",
+    "pages": [
+     "P2.en.1440",
+     "P2.th.1440",
+     "P3.en.1440",
+     "P3.th.1440",
+     "P4.en.1440",
+     "P4.th.1440"
+    ],
+    "n": 6
+   },
+   {
+    "brand": "yellow",
+    "b": "B2",
+    "src": "book",
+    "where": "book-summary-line-2 › div.text-xs.text-[color:var(--color-muted)]",
+    "detail": "12px",
+    "pages": [
+     "P4.en.1440",
+     "P4.en.390",
+     "P4.th.1440",
+     "P4.th.390",
+     "P5.en.1440",
+     "P5.en.390",
+     "P5.th.1440",
+     "P5.th.390"
+    ],
+    "n": 8
+   },
+   {
+    "brand": "yellow",
+    "b": "B2",
+    "src": "book",
+    "where": "book-summary-line-3 › div.text-xs.text-[color:var(--color-muted)]",
+    "detail": "12px",
+    "pages": [
+     "P4.en.1440",
+     "P4.en.390",
+     "P4.th.1440",
+     "P4.th.390",
+     "P5.en.1440",
+     "P5.en.390",
+     "P5.th.1440",
+     "P5.th.390"
+    ],
+    "n": 8
+   },
+   {
+    "brand": "yellow",
+    "b": "B5",
+    "src": "book",
+    "where": "book-pax-INFANT › button",
+    "detail": "ถูกบังโดย button@book-bottom-bar",
+    "pages": [
+     "P4.th.390"
+    ],
+    "n": 1
+   },
+   {
+    "brand": "yellow",
+    "b": "B5",
+    "src": "book",
+    "where": "book-select › button",
+    "detail": "ถูกบังโดย span@book-bottom-bar",
+    "pages": [
+     "P4.th.390"
+    ],
+    "n": 1
+   },
+   {
+    "brand": "yellow",
+    "b": "B2",
+    "src": "book",
+    "where": "book-steps › span.truncate.text-xs.text-[color:var(--color-muted)]",
+    "detail": "12px",
+    "pages": [
+     "P5.en.1440",
+     "P5.en.390",
+     "P5.th.1440",
+     "P5.th.390"
+    ],
+    "n": 12
+   },
+   {
+    "brand": "yellow",
+    "b": "B2",
+    "src": "book",
+    "where": "book-steps › span.truncate.text-xs.font-semibold",
+    "detail": "12px",
+    "pages": [
+     "P5.en.1440",
+     "P5.en.390",
+     "P5.th.1440",
+     "P5.th.390"
+    ],
+    "n": 4
+   },
+   {
+    "brand": "yellow",
+    "b": "B1",
+    "src": "book",
+    "where": "book-hold-until › p.text-sm.font-semibold.text-[color:var(--color-accent)]",
+    "detail": "1.47 < 4.5",
+    "pages": [
+     "P5.en.1440",
+     "P5.en.390",
+     "P5.th.1440",
+     "P5.th.390"
+    ],
+    "n": 4
+   },
+   {
+    "brand": "yellow",
+    "b": "B2",
+    "src": "book",
+    "where": "book-terms-version › p.text-xs.text-[color:var(--color-muted)]",
+    "detail": "12px",
+    "pages": [
+     "P5.en.1440",
+     "P5.en.390",
+     "P5.th.1440",
+     "P5.th.390"
+    ],
+    "n": 4
+   },
+   {
+    "brand": "yellow",
+    "b": "B5",
+    "src": "book",
+    "where": "book-pax-CHILD › button",
+    "detail": "ถูกบังโดย a@book-bottom-bar",
+    "pages": [
+     "P2.en.390",
+     "P3.en.390"
+    ],
+    "n": 2
+   },
+   {
+    "brand": "yellow",
+    "b": "B5",
+    "src": "book",
+    "where": "book-pax-INFANT › button",
+    "detail": "ถูกบังโดย div@book-bottom-bar",
+    "pages": [
+     "P2.en.390",
+     "P3.en.390",
+     "P4.en.390"
+    ],
+    "n": 3
+   },
+   {
+    "brand": "yellow",
+    "b": "B5",
+    "src": "book",
+    "where": "book-pax-CHILD › button",
+    "detail": "ถูกบังโดย button@book-bottom-bar",
+    "pages": [
+     "P4.en.390"
+    ],
+    "n": 2
+   }
+  ],
+  "axe": [
+   {
+    "brand": "none",
+    "id": "color-contrast",
+    "impact": "serious",
+    "pages": 6
+   },
+   {
+    "brand": "seed",
+    "id": "color-contrast",
+    "impact": "serious",
+    "pages": 6
+   },
+   {
+    "brand": "yellow",
+    "id": "color-contrast",
+    "impact": "serious",
+    "pages": 8
+   }
+  ]
+ }
+}

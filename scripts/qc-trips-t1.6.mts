@@ -35,7 +35,7 @@ import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import { fromT18Lane, t18ControlOk } from "./trips-lane-t18.mjs"; // ORACLE-EDIT (T1.8a รอบ 3 · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.8 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §3 ของ T1.8 เท่านั้น
-import { fromW14b2Lane } from "./trips-lane-w14b2.mjs"; // ORACLE-EDIT W1.4b2 รอบ 6 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ W1.4b2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ W1.4b2 เท่านั้น (ตัวควบคุมในตัวช่วย)
+import { fromW14b2Lane } from "./trips-lane-w14b2.mjs"; import { fromW15Lane } from "./trips-lane-w15.mjs"; /* ORACLE-EDIT W1.5a รอบ 0 (ผู้เขียนข้อสอบ · คู่ fromW14b2Lane): ไฟล์ของใบ W1.5a บนเลน l2 ในงบ §2.1 */ // ORACLE-EDIT W1.4b2 รอบ 6 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ W1.4b2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ W1.4b2 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import * as FX from "./trips-fixture.mjs";
 import { fromMainMerge, TRIPS_MAIN_MERGE_SHA } from "./trips-main-merge.mjs";
 
@@ -663,12 +663,12 @@ try {
       ...atBase("scripts").filter((f) => /^scripts\/(qc-trips-[\w.]+\.mts|probe-trips-[\w.-]+\.mts)$/.test(f) && !DRAFTER_FILES.includes(f)), "scripts/fitness.mts", "scripts/with-gate-lock.sh", "scripts/seed-trips-qc.mts",
       "scripts/trips-fixture.mts", "scripts/iso.sh", "scripts/qc-trips.sh", "scripts/trips-main-merge.mts"];
     const changed = [...new Set([...git(["diff", "--name-only", BASE_SHA, "--", ...forbidden.map(lit)]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", ...forbidden.filter((p) => !/\.\w+$/.test(p)).map(lit)]).split("\n")].filter(Boolean))];
-    const touched = changed.filter((f) => !sameAsSession(f) && !fromMainMerge(ROOT, f) && !w14bAllowed(f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f)); ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 4 · รวมเลน): ไฟล์ของใบ T1.8 บนเลน (ในงบ §3 ของ T1.8) ไม่ใช่ของใบนี้ · ORACLE-EDIT W1.4b1: ไฟล์ของ W1.4b1 ตามงบ (w14bAllowed) — คงคู่กัน (T1.8a รอบ 6 รวมเลน)
+    const touched = changed.filter((f) => !sameAsSession(f) && !fromMainMerge(ROOT, f) && !w14bAllowed(f) && !fromT18Lane(ROOT, f) && !(fromW14b2Lane(ROOT, f) || fromW15Lane(ROOT, f))); ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 4 · รวมเลน): ไฟล์ของใบ T1.8 บนเลน (ในงบ §3 ของ T1.8) ไม่ใช่ของใบนี้ · ORACLE-EDIT W1.4b1: ไฟล์ของ W1.4b1 ตามงบ (w14bAllowed) — คงคู่กัน (T1.8a รอบ 6 รวมเลน)
     ok(touched.length === 0, `แตะไฟล์ต้องห้าม: ${touched.slice(0, 6).join(", ")}`);
     const over: string[] = [];
     for (const [fs, maxDel, maxAdd] of LIMITED) {
       let a = 0, d = 0;
-      for (const f of fs) { const line = git(["diff", "--numstat", BASE_SHA, ...(fromT18Lane(ROOT, f) ? ["session/trips"] : []), "--", lit(f)]).trim(); /* ORACLE-EDIT (T1.8a รอบ 4): ไฟล์ที่ T1.8 แตะต่อ ⇒ นับเฉพาะส่วนของ T1.6 (BASE → session/trips) */ if (!line || sameAsSession(f) || fromMainMerge(ROOT, f) || w14bAllowed(f) /* W1.4b: ส่วนที่ต่างจาก session/trips เป็นของ W1.4b1 ตามงบของมัน (คงคู่กับ T1.8 · รอบ 6) */ || fromW14b2Lane(ROOT, f) /* ORACLE-EDIT W1.4b2 รอบ 6: ส่วนที่ต่างจาก session/trips เป็นของ W1.4b2 ในงบ §2 ของมัน */) continue; const [x, y] = line.split("\t").map(Number); a += x ?? 0; d += y ?? 0; }
+      for (const f of fs) { const line = git(["diff", "--numstat", BASE_SHA, ...(fromT18Lane(ROOT, f) ? ["session/trips"] : []), "--", lit(f)]).trim(); /* ORACLE-EDIT (T1.8a รอบ 4): ไฟล์ที่ T1.8 แตะต่อ ⇒ นับเฉพาะส่วนของ T1.6 (BASE → session/trips) */ if (!line || sameAsSession(f) || fromMainMerge(ROOT, f) || w14bAllowed(f) /* W1.4b: ส่วนที่ต่างจาก session/trips เป็นของ W1.4b1 ตามงบของมัน (คงคู่กับ T1.8 · รอบ 6) */ || (fromW14b2Lane(ROOT, f) || fromW15Lane(ROOT, f)) /* ORACLE-EDIT W1.4b2 รอบ 6: ส่วนที่ต่างจาก session/trips เป็นของ W1.4b2 ในงบ §2 ของมัน */) continue; const [x, y] = line.split("\t").map(Number); a += x ?? 0; d += y ?? 0; }
       if (d > maxDel || (maxAdd !== null && a > maxAdd)) over.push(`${fs.join("+")} +${a}/−${d} (ได้ +${maxAdd ?? "∞"}/−${maxDel})`);
     }
     ok(over.length === 0, `เกินงบ: ${over.join(" · ")}`);
