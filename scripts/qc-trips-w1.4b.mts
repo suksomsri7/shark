@@ -45,6 +45,7 @@ import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import * as FX from "./trips-fixture.mjs";
 import { fromMainMerge } from "./trips-main-merge.mjs";
 import { fromT18Lane, t18ControlOk } from "./trips-lane-t18.mjs"; // ORACLE-EDIT (T1.8a รอบ 6 · รวมเลน): ไฟล์ของใบ T1.8 บนเลน (ในงบของ T1.8) + ไฟล์ข้อสอบ ORACLE-EDIT ของใบ T1.8 ไม่ใช่ของใบนี้
+import { fromW14b2Lane } from "./trips-lane-w14b2.mjs"; // ORACLE-EDIT W1.4b2 รอบ 6 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ W1.4b2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ W1.4b2 เท่านั้น (ตัวควบคุมในตัวช่วย)
 
 const LABEL = "qc-trips-w1.4b";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -543,13 +544,14 @@ try {
   const lit = (p: string) => `:(literal)${p}`;
   const sameAsSession = (f: string) => git(["diff", "--name-only", "session/trips", "--", lit(f)]).trim() === "" && git(["ls-files", "--others", "--exclude-standard", "--", lit(f)]).trim() === "";
   const changedVsBase = (): string[] => [...new Set([...git(["diff", "--name-only", BASE]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard"]).split("\n")].filter(Boolean))]
-    .filter((f) => !f.startsWith("scratchpad/") && !f.startsWith("ledger/") && !ORACLE_FILES.includes(f) && !oracleEditOnly(f) && !sameAsSession(f) && !fromMainMerge(ROOT, f) && !fromT18Lane(ROOT, f)); // ORACLE-EDIT (T1.8a รอบ 6): ตัวอนุญาตของ T1.8 (ตัวควบคุม t18ControlOk ใน S-1)
+    .filter((f) => !f.startsWith("scratchpad/") && !f.startsWith("ledger/") && !ORACLE_FILES.includes(f) && !oracleEditOnly(f) && !sameAsSession(f) && !fromMainMerge(ROOT, f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f)); // ORACLE-EDIT (T1.8a รอบ 6): ตัวอนุญาตของ T1.8 (ตัวควบคุม t18ControlOk ใน S-1)
   /** ORACLE-EDIT ถดถอยเลน (30 พ.ย.): ข้อสอบเดิม scripts/qc-trips-*.mts ที่ต่างจาก BASE เฉพาะบรรทัดติดป้าย W1.4b (ORACLE-EDIT ของผู้เขียนข้อสอบ) ไม่นับเป็นการแตะของ builder */
   function oracleEditOnly(f: string): boolean {
     if (!/^scripts\/qc-trips-[\w.]+\.mts$/.test(f)) return false;
     const d = git(["diff", "-U0", BASE, "--", f]).split("\n"); const add = d.filter((l) => l.startsWith("+") && !l.startsWith("+++")), del = d.filter((l) => l.startsWith("-") && !l.startsWith("---"));
-    return add.length > 0 && add.every((l) => /W1\.?4b|w14b/i.test(l)) && del.length <= add.length;
+    return oracleEditLinesOnly(add, del); // ORACLE-EDIT W1.4b2 รอบ 6: แยกเป็นตัวตัดสินบริสุทธิ์ (ตัวควบคุมใน S-3 ไม่ขึ้นกับว่าไฟล์นี้ต่างจาก BASE อย่างไร)
   }
+  function oracleEditLinesOnly(add: string[], del: string[]): boolean { return add.length > 0 && add.every((l) => /W1\.?4b|w14b/i.test(l)) && del.length <= add.length; } // ORACLE-EDIT W1.4b2 รอบ 6
   // ORACLE-EDIT รอบ 3 (มติ R5-2 · ผู้สร้างชี้ · ผู้เขียนข้อสอบยืนยันแล้ว): เดิมหยิบ "{" ตัวแรกหลัง ")" ตัวแรก ⇒ ได้ชนิดผลคืน Promise<{…}> แทนเนื้อฟังก์ชัน
   //   ใหม่: จับคู่วงเล็บพารามิเตอร์ด้วยความลึก แล้วเนื้อฟังก์ชัน = "{" ตัวแรกที่ท้ายบรรทัด (หลังชนิดผลคืน) — ตัวควบคุมใน S-13
   const fnBody = (src: string, name: string): string => {
@@ -579,7 +581,7 @@ try {
     const re = [/^src\/lib\/modules\/trips\/(capacity[\w-]*|jobs|pdpa|promo|pricing[\w-]*|snapshot|products)\.ts$/, /^src\/lib\/platform\/trips-self[\w-]*\.ts$/, /^src\/lib\/(staff|payment)\//, /^src\/app\/api\//, /^src\/app\/book\/.*actions\.ts$/,
       /^src\/components\//, /^src\/messages\//, /^src\/proxy\.ts$/, /^next\.config\./, /^scripts\/(qc-trips-[\w.]+\.mts|seed-trips[\w.-]*|trips-fixture\.mts|probe-trips[\w.-]*)$/];
     const hit = changedVsBase().filter((f) => re.some((x) => x.test(f))); ok(hit.length === 0, `แตะไฟล์ต้องห้าม: ${hit.slice(0, 6).join(", ")}`);
-    eq([oracleEditOnly("scripts/qc-trips-w1.4b.mts"), oracleEditOnly(MOD + "refund.ts"), oracleEditOnly("scripts/trips-fixture.mts")], [false, false, false], "ตัวควบคุม: ตัวยกเว้นข้อสอบเดิมไม่ยกเว้นไฟล์อื่น");
+    eq([oracleEditLinesOnly(["+  const x = 1;"], []), oracleEditLinesOnly(["+ // ORACLE-EDIT W1.4b", "+ y"], []), oracleEditLinesOnly(["+ // W1.4b"], ["-a", "-b"]), oracleEditLinesOnly(["+ // ORACLE-EDIT W1.4b"], []), oracleEditOnly(MOD + "refund.ts"), oracleEditOnly("scripts/trips-fixture.mts")], [false, false, false, true, false, false], "ตัวควบคุม: ตัวยกเว้นข้อสอบเดิมไม่ยกเว้นไฟล์อื่น"); // ORACLE-EDIT W1.4b2 รอบ 6: เดิมตรวจ oracleEditOnly(ไฟล์ข้อสอบนี้) = false — หลังรวม T1.8a BASE = session/trips ไฟล์นี้ต่างแค่บรรทัด ORACLE-EDIT W1.4b2 (ติดป้าย) จึงเป็น true โดยชอบ ⇒ ตรวจตัวตัดสินด้วยบรรทัดสังเคราะห์แทน
   });
   await st("S-4", "[code] การแก้ไฟล์เดิมอยู่ในรั้ว `// TRIPS W1.4b ▸ … ◂` (ทุกไฟล์เดิมที่แก้มีรั้วเปิด/ปิด · ทุกบรรทัดที่เพิ่มอยู่ในหรือติดรั้ว) · late-payment-core.ts import ค่าได้เฉพาะ ./money-core (import type ได้) · ไม่มี I/O (prisma/db/fetch)", () => {
     const bad: string[] = []; const ch = changedVsBase();

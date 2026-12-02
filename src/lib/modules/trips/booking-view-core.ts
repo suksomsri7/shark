@@ -162,6 +162,53 @@ export function bookerPhoneKey(norm: string): string | null {
   return d.length >= 8 ? d : null;
 }
 
+// TRIPS W1.4b2 ▸ เงินที่รับหลังหมดเวลา (ใบสั่ง W1.4b2 §3.3 §4.4) — ค่าเฝ้าตัวกรอง (ช่อง dep แบบ cancel:pending) · ผลคาดตามยอดที่พิมพ์ · อายุคำขอ ◂
+export const LATE_LIST_DEP = "late:refund";
+export const LATE_REASON_CODES: readonly string[] = ["LATE_HISTORY", "OVERPAID", "NOT_SELLABLE", "DEPARTURE_CLOSED", "STARTED", "CUTOFF", "SOLD_OUT", "SHORT", "PROMO_UNAVAILABLE"];
+const LATE_BLOCKED: readonly string[] = ["NOT_SELLABLE", "DEPARTURE_CLOSED", "STARTED", "CUTOFF", "SOLD_OUT"];
+export type LatePredict = { outcome: "REVIVED" | "REFUND"; reason: string | null };
+/** ผลคาดที่ยอด amount จากผลคาดที่ยอด dueNow ของ quote — ลำดับเดียวกับ lateDecisionOf D1–D8 · ผิดรูป ⇒ null (ไม่ throw) */
+export function latePredictOf(base: { predicted: LatePredict; dueNowSatang: number; payableSatang: number }, amountSatang: number): LatePredict | null {
+  const p = base?.predicted;
+  const int = (v: unknown, min: number) => typeof v === "number" && Number.isSafeInteger(v) && v >= min && v <= INT4_MAX;
+  if (!p || !int(amountSatang, 1) || !int(base.dueNowSatang, 0) || !int(base.payableSatang, 0)) return null;
+  if (p.outcome === "REVIVED" ? p.reason !== null : p.outcome !== "REFUND" || typeof p.reason !== "string" || !LATE_REASON_CODES.includes(p.reason)) return null;
+  const refund = (reason: string): LatePredict => ({ outcome: "REFUND", reason });
+  if (p.reason === "LATE_HISTORY") return refund("LATE_HISTORY");
+  if (amountSatang > base.payableSatang) return refund("OVERPAID");
+  if (p.reason !== null && LATE_BLOCKED.includes(p.reason)) return refund(p.reason);
+  if (amountSatang < base.dueNowSatang) return refund("SHORT");
+  return p.reason === "PROMO_UNAVAILABLE" ? refund("PROMO_UNAVAILABLE") : { outcome: "REVIVED", reason: null };
+}
+const LATE_ERR_REASONS: readonly string[] = ["TENDER_NOT_ALLOWED", "AGENCY_NOT_ENABLED", "CURRENCY_NOT_THB", "NOT_EXPIRED", "NOT_LATE_PAYMENT_CASE", "BOOKER_PURGED", "REFERENCE_ALREADY_USED", "SLIP_ALREADY_USED", "SLIP_NOT_APPROVED", "SLIP_MISMATCH", "SIBLING_BOOKING", "SNAPSHOT_INVALID", "POLICIES_REQUIRED", "REFUND_REQUEST_CLOSED", "REFUND_IN_PROGRESS", "INTEGRITY", "PROMO_CHANGED"];
+const LATE_ERR_CODES: readonly string[] = ["FORBIDDEN", "NOT_FOUND", "VALIDATION", "STATE_CONFLICT", "IDEMPOTENCY_CONFLICT", "BUSY"];
+const LATE_ERR_NEXT: Record<string, "R" | "T"> = { VALIDATION: "R", TENDER_NOT_ALLOWED: "R", REFERENCE_ALREADY_USED: "R", SLIP_ALREADY_USED: "R", SLIP_NOT_APPROVED: "R", SLIP_MISMATCH: "R", SIBLING_BOOKING: "R", NOT_EXPIRED: "T", POLICIES_REQUIRED: "T", PROMO_CHANGED: "T", BUSY: "T" };
+const LATE_ERR_KEY: Record<string, string> = { NOT_EXPIRED: "bookings.late.notYet", BOOKER_PURGED: "bookings.late.purged", SIBLING_BOOKING: "bookings.late.sibling" };
+/**
+ * ผลพลาดของ acceptLatePayment → คีย์ (ใต้ trips.) + ตัวแปร · id = เหตุ/รหัสที่ใช้ · next: R แก้แล้วส่งใหม่ · T ลองอีกครั้ง · L รีเฟรช + ล็อก (§4.7 · เหตุก่อนรหัส · นอกชุด ⇒ err.other)
+ * Q1 ▸ openedAs = สภาพของกล่องตอนเปิด (vm.late.state) · กล่องที่เปิดมาพร้อมรับเงิน (READY) แล้วได้ NOT_EXPIRED = อีกหน้าจอยืนยัน/ฟื้นการจองไปแล้ว ⇒ แพ้การแข่ง (คีย์ revivedElsewhere · ล็อก)
+ *   "ยังไม่ถูกปิดเป็นหมดเวลา" (notYet · ลองอีกครั้ง) ใช้เมื่อกล่องเปิดมาในสภาพนั้น หรือไม่ระบุสภาพ ◂
+ */
+export function lateFailKeyOf(fail: { code?: unknown; details?: unknown }, openedAs?: "READY" | "NOT_EXPIRED_YET"): { key: string; vars: Record<string, string>; id: string; next: "R" | "T" | "L" } {
+  const d = typeof fail?.details === "object" && fail.details !== null ? (fail.details as Record<string, unknown>) : {};
+  const known = typeof d.reason === "string" && LATE_ERR_REASONS.includes(d.reason);
+  const id = known ? String(d.reason) : typeof fail?.code === "string" && LATE_ERR_CODES.includes(fail.code) && !(fail.code === "VALIDATION" && typeof d.reason === "string") ? fail.code : "other"; // L4 ▸ VALIDATION + เหตุนอกชุด ⇒ other (ล็อก) ◂
+  if (id === "NOT_EXPIRED" && openedAs === "READY") return { key: "bookings.late.revivedElsewhere", vars: {}, id, next: "L" };
+  return { key: LATE_ERR_KEY[id] ?? `bookings.late.err.${id}`, vars: id === "SIBLING_BOOKING" ? { code: typeof d.siblingCode === "string" ? d.siblingCode : "" } : {}, id, next: LATE_ERR_NEXT[id] ?? "L" };
+}
+/** L2 ▸ ยอดในกล่องรับเงินหลังหมดเวลา: จุลภาคเฉพาะตัวคั่นหลักพันที่ถูกรูป · ช่องว่างกลางเลข/"2100,00"/"1,2,3" ⇒ format (ไม่แตะ parseAmountSatang ของกล่องรับเงินปกติ) ◂ */
+export function lateAmountOf(text: string): { satang: number | null; problem: "format" | "zero" | "tooHigh" | null } {
+  const s = typeof text === "string" ? text.trim() : "";
+  if (!/^(\d{1,3}(,\d{3})+|\d+)(\.\d{1,2})?$/.test(s)) return { satang: null, problem: "format" };
+  const satang = parseAmountSatang(s);
+  return { satang, problem: satang === null ? amountProblemOf(s) : null };
+}
+/** จำนวนวันเต็มจาก ymd ถึง today (วันตามเขตเวลาร้าน · ≥ 0) · ผิดรูป ⇒ null */
+export function lateAgeDaysOf(today: string, ymd: string): number | null {
+  const a = ymdMs(today), b = ymdMs(ymd);
+  return a === null || b === null ? null : Math.max(0, Math.round((a - b) / DAY_MS));
+}
+
 // ═══════════════ คีย์กันกดซ้ำต่อเจตนา ═══════════════
 /** FNV-1a 32 บิต ของข้อความ (หน่วยรหัส UTF-16) ⇒ hex 8 ตัว */
 function fnv1a(text: string): string {

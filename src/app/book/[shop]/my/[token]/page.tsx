@@ -81,7 +81,8 @@ export default async function BookReservationPage(props: Props) {
       frame={{ locale: vm.locale, homeHref: bookHref(slug, null, { lang }), langHrefs: { th: bookReservationHref(slug, token, "th"), en: bookReservationHref(slug, token, "en") } }}
       selfTop={top}
       selfManage={
-        top ? null : (
+        // TRIPS W1.4b2 K4 ▸ หมดเวลาแต่มีเงินหลังหมดเวลา/เคยมีคำขอ LATE ⇒ ไม่มีก้อนจัดการ (เหลือก้อน book-res-late + ช่องทางติดต่อ) ◂
+        top || vm.expired?.late ? null : (
           <BookSelfManage manage={vm.manage} shop={vm.shop} code={vm.code} locale={vm.locale} cancelHref={selfReservationHref(slug, token, lang, { act: "cancel" })} done={self.done} state={vm.state} cancelledBySelf={vm.selfCancelled} />
         )
       }

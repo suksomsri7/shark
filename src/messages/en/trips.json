@@ -868,7 +868,8 @@
       "agent": "Via agency",
       "onDate": "Only {date}",
       "departure": "Showing one departure only",
-      "clearDeparture": "Show all departures"
+      "clearDeparture": "Show all departures",
+      "late": "Money to refund (paid after expiry) {n}"
     },
     "when": {
       "upcoming": "From today",
@@ -910,7 +911,8 @@
       "REFUND_OPEN": "Cancel / refund requested",
       "PENDING_APPROVAL": "Awaiting approval",
       "DEPARTURE_CANCELLED": "Departure cancelled",
-      "OVERDUE": "Payment overdue"
+      "OVERDUE": "Payment overdue",
+      "LATE_REFUND": "Expired · money to refund"
     },
     "money": {
       "AGENT_COLLECTS": "Agency collects",
@@ -925,7 +927,10 @@
       "partPaid": "Paid {paid} · due {due}",
       "dueOn": "Due {date}",
       "refunded": "Refunded {amount}",
-      "refundOpen": "Refund {amount} · {status}"
+      "refundOpen": "Refund {amount} · {status}",
+      "lateHeld": "To refund {amount} · {status}",
+      "lateAge": "Waiting {days, plural, one {# day} other {# days}}",
+      "lateAgeToday": "Filed today"
     },
     "tender": {
       "CASH": "Cash",
@@ -1038,7 +1043,8 @@
       "loadFailed": "This booking cannot be opened — its price record is incomplete. Contact support.",
       "qty": "× {qty}",
       "baht": "THB {amount}",
-      "reference": "Ref {ref}"
+      "reference": "Ref {ref}",
+      "lateReceipt": "Received after expiry"
     },
     "docs": {
       "title": "Money documents to issue",
@@ -1075,7 +1081,15 @@
       "truncated": "Showing the latest {shown} of {total}",
       "close": "Close today’s cash",
       "totalReceived": "Total received",
-      "totalRefunded": "Total refunded"
+      "totalRefunded": "Total refunded",
+      "lateTitle": "Transfers received after expiry (check against the bank statement)",
+      "lateMeta": "Ref {ref} · recorded by {name} · {result}",
+      "lateRevived": "Original booking confirmed",
+      "lateRefund": "Refund request opened ({reason})",
+      "lateTotal": "{n, plural, one {# entry} other {# entries}} · total {amount} (already in today's received total)",
+      "lateTotalPast": "{n, plural, one {# entry} other {# entries}} · total {amount} (already in that day's received total)",
+      "lateNoActor": "—",
+      "lateShown": "Showing {shown} of {total} entries"
     },
     "pay": {
       "title": "Take payment {code}",
@@ -1145,7 +1159,9 @@
       "BOOKER_PURGED": "The booker’s details were deleted — ask the customer to book again",
       "SLIP_REQUIRED": "A checked transfer slip is required",
       "TRANSITION_NOT_ALLOWED": "This cannot be done for a booking in this status — reload and look again",
-      "REFUND_REQUIRED": "This booking is already paid — it must be cancelled through a refund request, which is not available yet"
+      "REFUND_REQUIRED": "This booking is already paid — it must be cancelled through a refund request, which is not available yet",
+      "REFERENCE_ALREADY_USED": "This reference is already recorded in the shop (including money received after expiry) — check whether it's the same transfer",
+      "SLIP_ALREADY_USED": "This slip is already recorded in the shop"
     },
     "channel": {
       "WEB": "Website",
@@ -1160,6 +1176,94 @@
       "API": "External system",
       "IMPORT": "Import",
       "CHAT_AI": "AI chat assistant"
+    },
+    "refunds": {
+      "reason": {
+        "LATE_PAYMENT": "Transferred after expiry"
+      }
+    },
+    "late": {
+      "open": "Record transfer received after expiry",
+      "title": "Transfer received after expiry · {code}",
+      "summaryLead": "Hold expired · {seats, plural, one {# seat} other {# seats}} · booking total",
+      "dueNow": "At least THB {amount} (including instalments due in the next {hours, plural, one {# hour} other {# hours}}) is needed to confirm the original booking",
+      "dueNowNoGrace": "At least THB {amount} (instalments already due) is needed to confirm the original booking",
+      "amount": "Amount received (THB)",
+      "amountHint": "Type the amount that actually reached the shop's account",
+      "overTotal": "This will record THB {amount}, more than the booking total THB {total} — check the amount again",
+      "tender": "Received by",
+      "reference": "Transfer reference (required · can be used once per shop)",
+      "predictWait": "Type the amount first — with at least THB {dueNow} and no more than THB {payable}, the expected result is: {base}",
+      "predictRevive": "Seats available — the original booking will be confirmed (same code, same price)",
+      "predictRefund": "The original booking can't be confirmed ({reason}) — the money will be recorded and a full refund request opened for approval",
+      "seatsNow": "Seats free now {left} · this booking needs {seats}",
+      "predictNote": "The actual result is decided when you record, from the seats and details at that moment",
+      "reason": {
+        "LATE_HISTORY": "Money already received after expiry",
+        "OVERPAID": "More than the amount due",
+        "NOT_SELLABLE": "Not on sale",
+        "DEPARTURE_CLOSED": "Departure closed",
+        "STARTED": "Already departed",
+        "CUTOFF": "Past cut-off",
+        "SOLD_OUT": "Full",
+        "SHORT": "Below the amount now due",
+        "PROMO_UNAVAILABLE": "The discount code can't be confirmed"
+      },
+      "sibling": "The customer has a newer booking {code} on this departure — check it isn't a double payment",
+      "siblingConfirm": "Checked — record this payment for this booking",
+      "replacesQuoted": "The refund request of THB {amount} awaiting approval will be replaced by a new request for the combined amount",
+      "replacesApproved": "The approved refund request of THB {amount} will be replaced by a new request for the combined amount and needs approval again — don't pay out the old request",
+      "confirmRevive": "Record and confirm booking",
+      "confirmRefund": "Record and open refund request",
+      "confirm": "Record money",
+      "resultRevive": "Original booking confirmed — {status} · THB {outstanding} outstanding",
+      "resultRefund": "THB {amount} recorded — a full refund request of THB {refund} is open for approval ({reason})",
+      "replayed": "This was already recorded earlier — nothing was recorded twice",
+      "resultDiffers": "The result differs from the expected one because details changed in the meantime",
+      "notYet": "This booking hasn't been closed as expired yet. Try again in a minute.",
+      "revivedElsewhere": "This booking was already confirmed from another screen — close this box and open the booking again.",
+      "reload": "Reload",
+      "reopen": "Close this box and open it again to see the latest details",
+      "purged": "The booker's details were deleted — a transfer after expiry can't be recorded here. If money arrived, return it outside the system",
+      "moneyTitle": "Money received after expiry",
+      "received": "Received after expiry",
+      "refunded": "Refunded",
+      "held": "To refund",
+      "request": "Full refund request THB {amount} · {status} · filed {date} · {days, plural, one {# day} other {# days}}",
+      "requestToday": "Full refund request THB {amount} · {status} · filed today",
+      "requestReason": "Reason: transferred after expiry — {reason}",
+      "replaced": "The refund request of THB {amount} approved on {date} was replaced by this one (new combined amount) — if you already paid out the old request, don't pay again; ask the approver to check first",
+      "approve": "Approve full refund THB {amount}",
+      "transfer": "Record refund paid THB {amount}",
+      "done": "Refunded THB {amount}",
+      "needApprover": "Someone allowed to approve refunds must approve this",
+      "needExecutor": "Approved — someone allowed to record refund payouts must record this one",
+      "noAction": "There's no action for this status on this screen — tell your system admin if it doesn't change",
+      "quoteChanged": "The refund was recalculated from the money actually received to THB {amount} — check the amount on the button and approve again",
+      "err": {
+        "FORBIDDEN": "This account can't record money after expiry (it needs payment and booking permissions)",
+        "NOT_FOUND": "This booking can no longer be found — reload the page",
+        "VALIDATION": "Some details are missing or in the wrong format — check the amount and reference",
+        "TENDER_NOT_ALLOWED": "Only bank transfer or PromptPay can be recorded here",
+        "AGENCY_NOT_ENABLED": "Agency bookings can't be paid this way",
+        "CURRENCY_NOT_THB": "Only bookings in Thai baht can be paid this way",
+        "NOT_LATE_PAYMENT_CASE": "This booking didn't expire while waiting for a transfer — it can't be paid this way",
+        "STATE_CONFLICT": "This booking was just changed (someone may have recorded money already) — the drawer has reloaded; check before going on",
+        "IDEMPOTENCY_CONFLICT": "This box already sent a record with different details — close it and check the drawer first (it may already be recorded)",
+        "REFERENCE_ALREADY_USED": "This reference is already recorded in the shop — check whether it's the same transfer",
+        "SLIP_ALREADY_USED": "This slip is already recorded in the shop",
+        "SLIP_NOT_APPROVED": "This slip hasn't been checked yet",
+        "SLIP_MISMATCH": "The slip amount doesn't match the amount recorded",
+        "SNAPSHOT_INVALID": "The price details saved with this booking can't be read — it can't be paid this way; tell your system admin",
+        "POLICIES_REQUIRED": "The seat settings of this departure couldn't be read — try again",
+        "REFUND_REQUEST_CLOSED": "This was already recorded, but its refund request is closed — see the status in the drawer",
+        "REFUND_IN_PROGRESS": "A refund is in progress on this booking — wait until the payout is recorded",
+        "INTEGRITY": "The seat or money details of this departure don't match, so nothing was recorded — tell your system admin",
+        "PROMO_CHANGED": "The discount code of this booking was just used, so nothing was recorded — record again to see the new result",
+        "BUSY": "Someone is working on this booking or departure at the same time — wait a moment and try again",
+        "network": "Sending failed and we can't tell whether it was recorded — you can press again; this box reuses the same code, so nothing is recorded twice",
+        "other": "Couldn't record — reload and check the status before trying again"
+      }
     }
   },
   "manifest": {

@@ -23,6 +23,7 @@ import { isDeepStrictEqual } from "node:util";
 import pg from "pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import { fromT18Lane, t18ControlOk } from "./trips-lane-t18.mjs"; // ORACLE-EDIT (T1.8a รอบ 3 · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.8 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §3 ของ T1.8 เท่านั้น
+import { fromW14b2Lane } from "./trips-lane-w14b2.mjs"; // ORACLE-EDIT W1.4b2 รอบ 6 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ W1.4b2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ W1.4b2 เท่านั้น (ตัวควบคุมในตัวช่วย)
 
 const LABEL = "qc-trips-t0.8";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -507,7 +508,7 @@ try {
     const ours = changed.filter((f) => !t16Allowed(f) /* ORACLE-EDIT T1.6 (C9 · ถดถอยเลน 30 พ.ย.): ไฟล์ของ T1.6a1 ตามงบ §1 + H3/H8 ไม่นับ */ && (git(["diff", "--name-only", "session/trips", "--", f]).trim() !== "" || git(["ls-files", "--others", "--exclude-standard", "--", f]).trim() !== ""));
     const allowed = new Set(["src/app/api/files/[id]/route.ts", "src/lib/storage/private-links.ts", "src/lib/modules/trips/booking-core.ts" /* ORACLE-EDIT S-8 (ผู้คุม 13 พ.ย.): มติ P7 — export text เพิ่ม 1 บรรทัด */]);
     ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3): ไฟล์ของใบ T1.8 บนเลน (ในงบ §3) ไม่ใช่ของใบนี้
-    ok(ours.filter((f) => !allowed.has(f) && !fromT18Lane(ROOT, f)).length === 0, `แตะ: ${ours.filter((f) => !allowed.has(f) && !fromT18Lane(ROOT, f)).slice(0, 6).join(", ")}`);
+    ok(ours.filter((f) => !allowed.has(f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f)).length === 0, `แตะ: ${ours.filter((f) => !allowed.has(f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f)).slice(0, 6).join(", ")}`);
     const rows = [git(["diff", "--numstat", BASE_SHA, "--", "src/app/api/files/[id]/route.ts", "src/lib/storage/private-links.ts"]), git(["diff", "--numstat", "session/trips", "--", "src/lib/modules/trips/booking-core.ts"]) /* ORACLE-EDIT S-8 (ผู้คุม 13 พ.ย.): booking-core เทียบ session/trips (T0.7a ที่รับแล้วแก้ไฟล์นี้ด้วย) */].join("\n").split("\n").filter(Boolean).map((l) => l.split("\t"));
     const del = rows.filter((r) => Number(r[1]) > (r[2].endsWith("private-links.ts") ? 2 : 0)).map((r) => `${r[2]} −${r[1]}`);
     ok(del.length === 0, `route ไฟล์กลางลบ/แก้บรรทัดเกินที่อนุญาต: ${del.join(", ")}`);
