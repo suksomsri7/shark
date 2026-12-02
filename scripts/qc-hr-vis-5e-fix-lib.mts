@@ -16,12 +16,13 @@ export const F_DEFS: Def[] = [
  d("F-R5", "row 5", "M", "RED", "[render] RosterBoard (props of the real roster page, publish allowed) with the dialogs open: the generate AND the publish sheet have a cancel button «Cancel» on en · «ยกเลิก» on th"),
  d("F-C5", "row 5", "M", "GREEN", "[render] [control] the shared ConfirmDialog without the new prop (every other module): cancel button «ยกเลิก» on th and en, as today"),
  d("F-R11", "row 11", "M", "RED", "[render] HrTodayBoard: the bar of a leave row shows exactly «<shift> 12:00–20:00» (th · en) · the leave type is still in the status column · bars of normal / late rows unchanged"),
- d("F-R12a", "row 12", "M", "RED", "[render] time report + OT report (th · en): every cell of a minute column (rows + totals; 0 · 18 · 60 · 3374 · 10080) prints hours/minutes in ONE format per column («H ชม. [M นาที]» / «H h [M min]» or «H:MM») with the right value — no raw minutes"),
- d("F-C12", "row 12", "C", "GREEN", "[pure] [control] CSV/XLSX input of the same DTO still carries the raw minutes (reportTable th + en · CSV text) and reports.ts / reports-rules.ts are byte-identical to the fix base"),
+ d("F-R12a", "row 12", "M", "RED", "[render] time report + OT report (th · en): every cell of a minute column (rows + totals; 0 · 18 · 60 · 3374 · 10080) prints hours/minutes in ONE format per column («H ชม. [M นาที]» / «H h [M min]» or «H:MM») with the right value — no raw minutes · the SCREEN header of those columns has no «(นาที)» / «(min)» (the rest of the label and every other header unchanged)"),
+ d("F-C12", "row 12", "C", "GREEN", "[pure] [control] CSV/XLSX input of the same DTO still carries the raw minutes AND the catalog headers with «(นาที)» / «(min)» (reportTable th + en · CSV text) and reports.ts / reports-rules.ts are byte-identical to the fix base"),
  d("F-R12b", "row 12", "M", "RED", "[db] run page of a branch manager (hr-run2-minutes): worked / unpaid leave / holiday columns print hours/minutes in ONE format per column, no raw minutes · right values · no ฿"),
  d("F-R7", "row 7", "M", "RED", "[db] payroll page, viewer × ?view= matrix (engine 1 and 2 shops): a view that is not in the viewer's own sub-nav shows an existing no-access text (hr.hub.noAccess | hr.ytd.err_NO wording) and no form/table/button — never an empty page · a view in the sub-nav does not show it"),
  d("F-C7", "row 7", "C", "GREEN", "[db] [control] no new access: the sub-nav of every viewer is exactly today's list"),
- d("F-R14", "row 14", "M", "RED", "[db] HR system page, 13 viewers (th · en): the link to /app/settings/connections is there exactly when the destination serves the viewer — asked from the destination itself: hidden when BOTH its actions (link / unlink, empty form, nothing written) throw ForbiddenError, shown otherwise"),
+ d("F-C1", "R1 inventory", "M", "GREEN", "[db] [control] payroll page rendered for the payroll-key viewer and for the same keys linked to an employee (payrollSelf): identical hr-run2* ids on 4 states (draft + drawer + flash · empty period · approved) · together they show every hr-run2* row the inventory no longer hides from payrollSelf · hr-run2-excluded shows only for the branch-limited payroll viewer ⇒ its row keeps payrollSelf in hiddenFor"),
+ d("F-R14", "row 14", "M", "RED", "[db] HR system page, 14 viewers (th · en): the link to /app/settings/connections is there exactly when the destination serves the viewer — asked from the destination itself: hidden when BOTH its actions (link / unlink, empty form, nothing written) throw ForbiddenError, shown otherwise"),
  d("F-R4", "B11 display (R4)", "C", "RED", "[db] v1 «กลับรายการ» dialog of the real payroll page (engine-1 shop run view · engine-2 shop ?view=history): its action redirects back to the payroll page with a code (?r2=, no reason text in the URL) and the page that opens shows ONE line — refusal = today's RUN2_MSG text in role=alert · success = hr.run2.reversed in role=status (th · en) · stored row as before"),
  d("F-Z1", "residue", "M", "GREEN", "[db] fix-round fixtures removed"),
 ];
@@ -122,12 +123,17 @@ export async function fRun(x: { BASE: string; chk: Chk; imp: (s: string) => Prom
    if (r.err) bad.push(`${rep}/${lc} ${r.err}`);
    const cells = (id: string) => [...elOf(r.html, id).matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/g)].map((m) => textOfHtml(m[1]!));
    for (const k of mins) { const i = cols.findIndex((c) => c.key === k), list = [...VAL.map((n, q) => ({ min: n, text: cells(`hr-report-row-qcE${q}`)[i] ?? "∅" })), { min: Number(totals[k]), text: cells("hr-report-totals")[i] ?? "∅" }], b = hmBad(list, lc); if (b.length) bad.push(`${rep}/${lc} ${k}: ${L(b, 2)}`); }
+   const ths = [...elOf(r.html, "hr-report-table").matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/g)].map((m) => textOfHtml(m[1]!)), UNIT = /\s*\((?:นาที|min)\)$/; // row 12 ruling 2 Dec: header changed at render time only
+   const hb = cols.flatMap((c, i) => { const label = String(lc === "en" ? c.en : c.th), want = mins.includes(c.key) ? label.replace(UNIT, "") : label; return ths[i] === want ? [] : [`«${ths[i]}» want «${want}»`]; });
+   if (hb.length) bad.push(`${rep}/${lc} header ${hb.length}: ${L(hb, 2)}`);
+   if (!mins.some((k) => UNIT.test(String(cols.find((c) => c.key === k)![lc])))) c12.push(`${rep}/${lc}: catalog has no unit in its headers (control)`);
    if (!mins.length) bad.push(`${rep}: no minute column (catalog changed?)`);
    const tb: string[][] = RR.reportTable({ report: rep, keys: cols.map((c) => c.key), rows: rows.map((q) => q.values), totals, locale: lc }), csv = new TextDecoder().decode(RR.reportBytes(tb, "CSV")), at = tb.findIndex((l) => l.includes("3374")), i0 = tb[at]?.indexOf("3374") ?? -1;
    if (at < 0 || !VAL.every((n) => tb.some((l) => l[i0] === String(n))) || !csv.includes("10080") || /\d (ชม\.|h\b)|56:14/.test(csv)) c12.push(`${rep}/${lc}`);
+   if (JSON.stringify(tb[0]) !== JSON.stringify(cols.map((c) => (lc === "en" ? c.en : c.th))) || !cols.every((c) => csv.split(/\r?\n/)[0]!.includes(String(lc === "en" ? c.en : c.th)))) c12.push(`${rep}/${lc}: file header changed`);
   }
   for (const f of ["src/lib/modules/hr/reports.ts", "src/lib/modules/hr/reports-rules.ts"]) if (rd(f) !== (fileAt(PIN, f) ?? "∅")) c12.push(`${f.split("/").pop()} changed`);
-  chk("F-R12a", !bad.length, "one hours/minutes format per column", `${bad.length}: ${L(bad, 4)}`);
+  chk("F-R12a", !bad.length, "one hours/minutes format per column", `${bad.length}: ${L(bad, 8)}`);
   chk("F-C12", !c12.length, "raw minutes in the files", L(c12));
  }
  try { await fDb(chk, imp, SUITE, thN, enN); } catch (e) { console.log(`🔴 fix-round DB part: ${errText(e)} ${(e as Error)?.stack?.split("\n").slice(1, 3).join(" | ")}`); }
@@ -146,9 +152,10 @@ async function fDb(chk: Chk, imp: (s: string) => Promise<Any>, SUITE: string, th
   await P.appSystem.update({ where: { id: S2 }, data: { settings: { hrPayroll: { engineVersion: 2 } } } });
   const PK = { "hr.payroll.read": true, "hr.payroll.create": true, "hr.payroll.approve": true, "hr.payroll.pay": true, "hr.payroll.reverse": true };
   const mk = (k: string, r: "OWNER" | "MANAGER" | "STAFF", ua: string[], p: Record<string, boolean>) => fx.mkUser(T, k, `QCV5eF ${k} ${tag}`, r, ua, p);
-  const W: Record<string, Any> = { owner: await mk("owner", "OWNER", [], {}), pay: await mk("pay", "STAFF", [], PK), payU1: await mk("payu1", "STAFF", [U1], PK), mgr: await mk("mgr", "MANAGER", [], {}), mgrU1: await mk("mgru1", "MANAGER", [U1], {}), key: await mk("key", "STAFF", [], { "hr.employee.create": true }), member: await mk("member", "STAFF", [], {}), kiosk: await mk("kiosk", "STAFF", [U1], { "hr.attendance.create": true }),
+  const W: Record<string, Any> = { owner: await mk("owner", "OWNER", [], {}), pay: await mk("pay", "STAFF", [], PK), paySelf: await mk("payself", "STAFF", [], PK), payU1: await mk("payu1", "STAFF", [U1], PK), mgr: await mk("mgr", "MANAGER", [], {}), mgrU1: await mk("mgru1", "MANAGER", [U1], {}), key: await mk("key", "STAFF", [], { "hr.employee.create": true }), member: await mk("member", "STAFF", [], {}), kiosk: await mk("kiosk", "STAFF", [U1], { "hr.attendance.create": true }),
    stock: await mk("stock", "STAFF", [], { "hr.payadjust.request": true }), linker: await mk("linker", "STAFF", [], { "systems.link.create": true }), unlinker: await mk("unlinker", "STAFF", [U1], { "systems.link.delete": true }), sysAll: await mk("sysall", "STAFF", [], { "systems.*": true }), hrAll: await mk("hrall", "STAFF", [], { "hr.*": true }) };
   const e1 = await fx.mkEmp(T, S2, `QCV5eF e1 ${tag}`, { unitId: U1, startDate: "2020-01-01" }), e2 = await fx.mkEmp(T, S2, `QCV5eF e2 ${tag}`, { unitId: U1, startDate: "2020-01-01" });
+  const e4 = await fx.mkEmp(T, S2, `QCV5eF e4 ${tag}`, { unitId: U2, startDate: "2020-01-01" }); await fx.mkEmp(T, S2, `QCV5eF e5 ${tag}`, { unitId: U1, startDate: "2020-01-01", linkedUserId: W.paySelf.id });
   await fx.mkEmp(T, S1, `QCV5eF e3 ${tag}`, { unitId: U1, startDate: "2020-01-01" });
   // ── row 5 · roster dialogs ──
   {
@@ -175,6 +182,20 @@ async function fDb(chk: Chk, imp: (s: string) => Promise<Any>, SUITE: string, th
     if (/฿/.test(el)) bad.push(`${lc}: money in the minutes table`);
    }
    chk("F-R12b", !bad.length, "one hours/minutes format per column", L(bad));
+  }
+  // ── R1 · payrollSelf = payroll officer ──
+  {
+   const run = async (periodKey: string, status: string) => { const id = (await P.hrPayrollRun.create({ data: { tenantId: T, systemId: S2, periodKey, payDate: new Date(`${periodKey}-28T03:00:00Z`), engineVersion: 2, status } })).id as string; for (const e of [e1, e4]) await P.hrPayrollItem.create({ data: { tenantId: T, systemId: S2, runId: id, employeeId: e, grossSatang: 100, ssoBaseSatang: 0, ssoEmployeeSatang: 0, ssoEmployerSatang: 0, whtSatang: 0, netSatang: 100, snapshotJson: { flags: ["SSO_MIN_BASE"], ytdOpening: "MISSING" } } }); return id; };
+   await run("2025-04", "DRAFT"); await run("2025-05", "APPROVED");
+   const STATES: Record<string, string>[] = [{ period: "2025-04", emp: e1, r2: "done" }, { period: "2025-07" }, { period: "2025-05" }], idsOf = async (w: Any) => { const o: string[][] = []; for (const sp of STATES) { const r = await payPage(S2, w, sp); o.push(r.err ? [r.err] : [...new Set([...idsWith(r.html, "hr-run2-"), ...(r.html.includes('data-testid="hr-run2"') ? ["hr-run2"] : [])])].sort()); } return o; };
+   const a = await idsOf(W.pay), b = await idsOf(W.paySelf), u = await idsOf(W.payU1), seen = new Set(a.flat()), bad: string[] = [], inv = ((j(rd("scripts/hr-ui-inventory.json")).rows ?? []) as Any[]).filter((r) => r.page === "/app/sys/[id]/hr/payroll" && /^hr-run2(-|$)/.test(r.testid)), shown = (id: string) => [...seen].some((x) => (id.endsWith("*") ? x.startsWith(id.slice(0, -1)) : x === id));
+   if (JSON.stringify(a) !== JSON.stringify(b)) bad.push("payroll and payrollSelf see different ids");
+   const open = inv.filter((r) => !(r.hiddenFor ?? []).includes("payrollSelf")).map((r) => String(r.testid)), shut = inv.filter((r) => (r.hiddenFor ?? []).includes("payrollSelf")).map((r) => String(r.testid));
+   bad.push(...open.filter((x) => !shown(x)).map((x) => `${x}: open in the inventory, not rendered`), ...shut.filter(shown).map((x) => `${x}: rendered but hiddenFor payrollSelf`));
+   if (shut.sort().join() !== "hr-run2-excluded,hr-run2-minutes" || open.length !== 23) bad.push(`open=${open.length} hidden=${shut.join(",")}`);
+   if (!u.flat().includes("hr-run2-excluded")) bad.push("control: branch-limited payroll viewer has no hr-run2-excluded");
+   await P.hrPayrollRun.deleteMany({ where: { tenantId: T, systemId: S2, periodKey: { in: ["2025-04", "2025-05"] } } }); // an APPROVED later run would (rightly) refuse the 2025-02 reversal of F-R4
+   chk("F-C1", !bad.length, "same ids · inventory = page", L(bad, 8));
   }
   // ── row 7 · no-access line + nav unchanged ──
   {

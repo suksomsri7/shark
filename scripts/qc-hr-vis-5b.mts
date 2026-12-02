@@ -10,6 +10,12 @@ import { aVis5eId } from "./qc-hr-vis-5e-a-lib.mjs"; // ORACLE-EDIT (HR VIS-5e �
 import { H, BASE, OWN, diffStatics, msgStatics, invHas, baseIdsGone, pinned, installIntl, loadClientSet, renderTree, renderPage, inScope, CUR, idsWith, elOf, showsNum, attrOf, hrefsIn, queryOf, textOfHtml, hunksOf, sha16, h, type Rendered } from "./qc-hr-vis-5-lib.mjs";
 
 const SUITE = "qc-hr-vis-5b", ARGV = process.argv.slice(2), FORCE = process.env.QC_FORCE === "1" || ARGV.includes("--force-run"), PFX = "qc-hr-vis5b-";
+// ORACLE-EDIT (HR VIS-5e · controller) 2 Dec follow-up ▸ clock of this run = the 15th of the current Bangkok month, 14:00 (ticks on from there) — the fixture needs 3 late days inside "this month" (HR_PATTERN_THRESHOLD.lateCount = 3): on the 1st–3rd they do not exist yet, so M1/F5 were red with a correct page (card and report both 0).
+//   Only Date moves (page, services and fixture run in this process and read the same clock); fixtures, premises and rules are unchanged · QC_VIS5B_NOW=real | <ISO instant> replays any other day (proof in hr-VIS-5e-FIX-oracle.md §8) ◂
+const RealDate = Date, REAL_NOW = RealDate.now(), CLOCK = (() => { const v = process.env.QC_VIS5B_NOW ?? ""; return v === "real" ? REAL_NOW : RealDate.parse(v || `${new RealDate(REAL_NOW + 7 * 3_600_000).toISOString().slice(0, 7)}-15T14:00:00+07:00`); })(); // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ◂
+if (!Number.isFinite(CLOCK)) throw new Error("QC_VIS5B_NOW must be `real` or an ISO instant"); // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ◂
+globalThis.Date = class extends RealDate { constructor(...a: Any[]) { if (a.length) super(...(a as [number])); else super(RealDate.now() + CLOCK - REAL_NOW); } static now() { return RealDate.now() + CLOCK - REAL_NOW; } } as unknown as DateConstructor; // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ◂
+console.log(`clock ${new Date().toISOString()} (real ${new RealDate(REAL_NOW).toISOString()})`); // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ◂
 const F = { sys: "src/app/app/sys/[id]/page.tsx", tabs: "src/components/module-tabs.tsx", ui: `${H}ui.tsx`, ov: `${H}overview-ui.tsx`, ib: `${H}InboxBatch.tsx`, hubUi: `${H}hub-ui.tsx`, rules: `${H}hub-rules.ts` };
 const HUB = "/app/sys/[id]";
 const NEW_IDS = ["hr-hub-unit", "hr-hub-day-prev", "hr-hub-day-next", "hr-hub-roster-link", "hr-hub-add-employee", "hr-hub-kpi-arrived", "hr-hub-kpi-late", "hr-hub-kpi-notin", "hr-hub-kpi-leave", "hr-hub-board", "hr-hub-board-row-*", "hr-hub-month", "hr-hub-month-talk-*", "hr-hub-due", "hr-hub-due-*", "hr-hub-kiosk-link"];
@@ -135,8 +141,8 @@ const SAMPLE_TABS = [{ href: "/app/sys/x", label: "Overview" }, { href: "/app/sy
 }
 const own = (w: Any) => ({ role: w.role, unitAccess: w.unitAccess, permissions: w.permissions, userId: w.id });
 
-const tag = tagOf(String(Date.now())) + Math.random().toString(36).slice(2, 5).replace(/\d/g, "q");
-const SLUG = `${PFX}${Date.now()}${tag}`, fx = makeFixtures(P, coreHash, SLUG);
+const tag = tagOf(String(RealDate.now())) + Math.random().toString(36).slice(2, 5).replace(/\d/g, "q"); // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ▸ unique per real run ◂
+const SLUG = `${PFX}${RealDate.now()}${tag}`, fx = makeFixtures(P, coreHash, SLUG); // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ▸ unique per real run ◂
 const D0 = new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10), DM1 = addDay(D0, -1), MONTH = D0.slice(0, 7);
 const bkk = (day: string, min: number) => new Date(Date.parse(`${day}T00:00:00+07:00`) + min * 60_000);
 const bkkMinNow = Math.floor(((Date.now() + 7 * 3_600_000) % 86_400_000) / 60_000);
