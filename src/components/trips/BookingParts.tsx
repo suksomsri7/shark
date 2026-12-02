@@ -165,13 +165,16 @@ export function useBkText() {
 // ═══════════════ ป้ายสถานะ (แยกด้วยรูปทรง: ทึบ = ยืนยัน · เส้นประ = ถือที่ · กรอบแดง + ไอคอน = ต้องทำ · เทา = จบแล้ว) ═══════════════
 export function BookingBadge({ row, today, "data-testid": testid }: { row: Pick<BookingRowVM, "badge" | "hold" | "status">; today: string; "data-testid"?: string }) {
   const X = useBkText();
+  const locale = useLocale();
   const text = X.badge(row, today);
   const shape = row.badge.shape;
   if (shape === "alert") {
+    // TRIPS W1.4b2 Q7 R2 ▸ ไทยไม่มีช่องว่าง เบราว์เซอร์จึงตัดกลางวลี ⇒ ไม่ตัดตั้งแต่จอ xl (1280) · อังกฤษตัดที่ช่องว่างได้ (สองบรรทัดอ่านได้ ตารางไม่ล้นกรอบ) · จอ ≤ 1024 เหมือนก่อน Q7 ◂
+    const keep = locale === "th" ? "xl:whitespace-nowrap" : "";
     return (
       <span data-testid={testid} data-status={row.status} data-shape="alert" className="inline-flex max-w-full items-center gap-1 rounded-md border-2 border-[color:var(--color-danger)] px-2 py-0.5 text-sm font-bold text-[color:var(--color-danger)]">
         <span aria-hidden="true">⚠</span>
-        <span className="[overflow-wrap:anywhere] md:whitespace-nowrap">{text}</span>
+        <span className={`[overflow-wrap:anywhere] ${keep}`}>{text}</span>
       </span>
     );
   }
@@ -199,12 +202,24 @@ export function NotYetButton({ "data-testid": testid, label, hint, className }: 
  * Escape: Dialog ถามเองแล้ว — จดไว้เฉพาะช่วงที่กำลังส่งต่อปุ่ม Escape ครั้งนั้น (ล้างทันทีหลังตัวจัดการทำงานจบ) เพื่อไม่ถามซ้ำ
  *   ไม่พึ่ง keyup: กล่องยืนยันของเบราว์เซอร์ที่เปิดระหว่าง keydown กลืน keyup ได้ ⇒ ถ้าค้างไว้ ปุ่มปิดครั้งถัดไปจะทิ้งค่าโดยไม่ถาม
  */
-export function BkDialog({ "data-testid": testid, title, busy, dirty, onClose, footer, wide, children }: { "data-testid": string; title: string; busy: boolean; dirty: boolean; onClose: () => void; footer?: ReactNode; wide?: boolean; children: ReactNode }) {
+export function BkDialog({ "data-testid": testid, title, busy, dirty, onClose, footer, wide, settled, children }: { "data-testid": string; title: string; busy: boolean; dirty: boolean; onClose: () => void; footer?: ReactNode; wide?: boolean; settled?: boolean; children: ReactNode }) {
   const t = useTranslations("trips");
   const escDown = useRef(false);
+  // TRIPS W1.4b2 R1 ▸ settled = งานของกล่องจบแล้ว (เช่นผลบันทึกขึ้นแล้ว) ⇒ Escape ปิดทันทีแบบปุ่ม "ปิด" — ดักก่อน Dialog (capture) ซึ่งถามเมื่อเคยพิมพ์ในกล่อง ◂
+  const settledClose = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    settledClose.current = settled ? onClose : null;
+  }, [settled, onClose]);
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
+      const quick = settledClose.current;
+      if (quick) {
+        e.preventDefault();
+        e.stopPropagation();
+        quick();
+        return;
+      }
       escDown.current = true;
       window.setTimeout(() => {
         escDown.current = false;

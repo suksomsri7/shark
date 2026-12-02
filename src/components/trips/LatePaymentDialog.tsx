@@ -133,7 +133,7 @@ export function LatePaymentDialog({ unitSlug, vm, onClose }: { unitSlug: string;
   );
   const PRED = "flex min-w-0 flex-col gap-1 rounded-lg bg-[color:var(--color-surface-2)] px-3 py-2 text-sm text-[color:var(--color-ink)]";
   return (
-    <BkDialog data-testid="trips-late-dialog" title={t("bookings.late.title", { code: vm.row.code })} busy={busy} dirty={dirty} onClose={onClose} footer={footer}>
+    <BkDialog data-testid="trips-late-dialog" title={t("bookings.late.title", { code: vm.row.code })} busy={busy} dirty={dirty} settled={done !== null} onClose={onClose} footer={footer}>
       {!ready ? (
         <div data-testid="trips-late-notyet" role="status" className="flex min-w-0 flex-col items-start gap-2 text-sm text-[color:var(--color-ink)]">
           <p>{t("bookings.late.notYet")}</p>
