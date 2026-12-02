@@ -986,4 +986,4 @@ GO HF-TENANT · รูปแบบเงินในตารางรอบจ�
 
 ## 🤝 รับไม้ — 2026-12-02 (บัญชี B · เจ้าของสั่ง "ทำ hr v2 ต่อ") · 40/44
 - ทุกทรีสะอาด ไม่มี server/งานค้าง · ใบสั่งรอบแก้ = `hr-briefs/hr-brief-VIS-5e-FIX.md` (รวมคำตัดสิน r1 + R1–R5) · เปิดผู้เขียนข้อสอบก่อน → ผู้สร้าง 1 ตัวบน `wip/hr-vis-5e-merge`
-- `origin/main` = 58c828d82 (session/hr ตามหลัง 123 commit) · migration ใหม่บน main 11 โฟลเดอร์ · ลอง merge-tree ชน 6 ไฟล์: payroll.prisma · crm-cron.mts · app/layout.tsx · ai/tools.ts · hr/actions.ts · hr/payroll-actions.ts (runbook เดิมคาดไว้ 3 ไฟล์เล็ก → ต้องปรับ)
+- `origin/main` = 58c828d82 · หลัง hotfix 3700aad0c มีเพิ่มแค่ 1 commit (แอปมือถือ 2 ไฟล์ ไม่แตะ HR) · ลอง merge-tree กับ session/hr: ชน 6 ไฟล์ = ชุดที่ซ้อมไว้แล้วใน `wo-notes/hr-MAIN-MERGE-rehearsal.md` (§2 สามไฟล์ + §4 สามไฟล์ของ hotfix) · migration 11 โฟลเดอร์ = 10 + hotfix ตรง §3 → ใช้ runbook เดิมได้ · ยังต้องลองว่า patch ยังลงได้หลัง VIS-5c/5d/5e
