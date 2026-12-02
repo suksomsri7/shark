@@ -45,10 +45,35 @@ export function moveTargetProblemOf(src: MoveSource, t: MoveTargetFacts | null, 
   if (x16 === null || !Number.isFinite(days) || days > x16) return "MOVE_TARGET_INVALID";
   return t.status !== "FULL" && t.free >= src.seats ? null : "SOLD_OUT";
 }
-/** บันทึกความยินยอมต้องไม่มีเบอร์โทร (เลข ≥ 9 หลักติดกันหรือคั่นด้วยขีด/ช่องว่าง) หรืออีเมล (A6 · CONSENT_NOTE_PII) */
+/** ตัวคั่นระหว่างตัวเลขที่ตัดทิ้งก่อนตรวจ (เว้นวรรคทุกแบบ · ขีดทุกแบบ · จุด · ทับ · วงเล็บ · จุลภาค · คำ "ต่อ") — F1 */
+const DIGIT_SEP = /(\d)(?:[\s\-\u2010-\u2015\u2212._/\\()[\]{},:;·]|ต่อ)+(?=\+?\d)/g;
+/** F1: เลขไทย ๐–๙ และเลขเต็มความกว้าง (NFKC) → อารบิก แล้วต่อเลขที่ถูกคั่นให้เป็นก้อนเดียว ⇒ ก้อนตัวเลข (อาจขึ้นต้น +) */
+function digitRunsOf(s: string): string[] {
+  const d = s.normalize("NFKC").replace(/[\u0E50-\u0E59]/g, (c) => String(c.charCodeAt(0) - 0x0e50));
+  return d.replace(DIGIT_SEP, "$1").match(/\+?\d+/g) ?? [];
+}
+/** F1: อีเมลหลัง normalize — ＠ (NFKC) · (at) [at] {at} <at> · (dot) [dot] · เว้นวรรครอบ @ และ . */
+function hasEmail(s: string): boolean {
+  const e = s.normalize("NFKC").replace(/\s*[([{<]\s*at\s*[)\]}>]\s*/gi, "@").replace(/\s*[([{<]\s*dot\s*[)\]}>]\s*/gi, ".").replace(/\s*@\s*/g, "@").replace(/\s*\.\s*/g, ".");
+  return /[^\s@]+@[^\s@]+\.[a-z]{2,}/i.test(e);
+}
+/** บันทึกความยินยอม (A6 · F1): ก้อนตัวเลข ≥ 9 หลักหลัง normalize (เบอร์ทุกแบบ) หรืออีเมล ⇒ CONSENT_NOTE_PII */
 export function consentNoteHasPii(note: string): boolean {
-  const phone = (note.match(/\+?\d[\d\s().-]{7,}\d/g) ?? []).some((m) => m.replace(/\D/g, "").length >= 9);
-  return phone || /[^\s@]+@[^\s@]+\.[^\s@]{2,}/.test(note);
+  return digitRunsOf(note).some((r) => r.replace(/\D/g, "").length >= 9) || hasEmail(note);
+}
+/** เลขอ้างอิงหลักฐาน (F3): ปฏิเสธเฉพาะรูปเบอร์โทรไทย (0 + 8–9 หลัก · +66/66 + 8–9 หลัก) และอีเมล — เลขอ้างอิงธนาคารล้วนตัวเลข (เช่น 12 หลัก) ผ่าน */
+export function evidenceRefHasPii(ref: string): boolean {
+  return digitRunsOf(ref).some((r) => /^(?:0\d{8,9}|\+?66\d{8,9})$/.test(r)) || hasEmail(ref);
+}
+/** F2 F3 ▸ ผลพลาดของทางออกในลิ้นชัก ⇒ แพ้การแข่ง (อีกหน้าจอบันทึกก่อน) · เหตุที่มีข้อความเฉพาะ · ช่องของฟอร์มที่ผิด (ชื่อตาม §9 · C5) */
+const FORM_FIELD: Record<string, string> = { "consent.note": "consentNote", "consent.evidenceRef": "consentEvidenceRef", "consent.at": "consentAt", "consent.channel": "consentChannel", consent: "consentNote", balanceDueAt: "balanceDueAt", targetDepartureId: "targetDepartureId", reason: "reason" };
+const LOSER_REASONS: readonly unknown[] = [undefined, "CHOICE_ALREADY_MADE", "NOT_CANCELLED_BY_SHOP", "CHOICE_CHANGED"];
+const OWN_TEXT = ["CONSENT_NOTE_PII", "CONSENT_AT_INVALID", "BALANCE_DUE_AT_INVALID", "MOVE_TARGET_INVALID", "SOLD_OUT", "REFUND_IN_PROGRESS", "MOVE_NOT_OFFERED", "REASON_REQUIRED"];
+export function resolveFailureOf(r: { ok: boolean; code?: string; details?: unknown }): { lost: boolean; reason: string | null; field: string | null } {
+  const d = typeof r.details === "object" && r.details !== null ? (r.details as Record<string, unknown>) : {};
+  const f0 = Array.isArray(d.fields) && typeof d.fields[0] === "string" ? d.fields[0] : null;
+  const reason = typeof d.reason === "string" && OWN_TEXT.includes(d.reason) ? d.reason : null;
+  return { lost: !r.ok && r.code === "STATE_CONFLICT" && LOSER_REASONS.includes(d.reason), reason, field: f0 ? (FORM_FIELD[f0] ?? null) : null };
 }
 /** เวลาจากฟอร์ม/บริการ: ISO ที่มีเขตเวลา (Z หรือ ±hh:mm) หรือ datetime-local "YYYY-MM-DDTHH:mm" ตามเวลาหน่วย (C5) · อื่น ⇒ null */
 export function instantOf(s: string, tz: string): Date | null {

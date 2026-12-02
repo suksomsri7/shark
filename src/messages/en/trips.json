@@ -1833,7 +1833,23 @@
       "due": "Due date for the unpaid amount (optional · blank = the original rule, but not earlier than 24 hours from now)",
       "submit": "Record the move",
       "none": "No departure to move to yet (same product and option · within the move window · enough seats)",
-      "unavailable": "This booking cannot be moved in the system (its booking record has no move window) — use the full refund, or contact the shop's system administrator"
+      "unavailable": "This booking cannot be moved in the system (its booking record has no move window) — use the full refund, or contact the shop's system administrator",
+      "cancelledAt": "The shop cancelled this departure at {date} — the consent time cannot be earlier than this or later than now",
+      "lost": "This booking was already recorded from another screen — see the latest result below",
+      "movedOverdue": "The shop moved this booking to another departure — the system does not release the seats automatically; the shop decides",
+      "label": { "consentNote": "Consent note", "consentEvidenceRef": "Evidence reference", "consentAt": "Time of consent", "consentChannel": "Consent channel", "balanceDueAt": "Due date", "targetDepartureId": "New departure", "reason": "Reason" },
+      "err": {
+        "piiNote": "The consent note looks like it contains a phone number or email — remove it and try again",
+        "piiRef": "The evidence reference looks like a phone number or email — use the chat, email or bank reference instead",
+        "CONSENT_AT_INVALID": "The time of consent cannot be earlier than when the shop cancelled the departure, or later than now",
+        "BALANCE_DUE_AT_INVALID": "The due date must be at least 24 hours from now (or the grace period if longer) and not after the departure starts",
+        "MOVE_TARGET_INVALID": "This departure can no longer be used — reload and choose another",
+        "SOLD_OUT": "The new departure no longer has enough seats — choose another",
+        "REFUND_IN_PROGRESS": "This booking has an open refund request — withdraw it first",
+        "MOVE_NOT_OFFERED": "This departure does not offer a date change — use the full refund",
+        "REASON_REQUIRED": "Agency bookings need a reason",
+        "field": "\"{field}\" is not valid — check it and try again"
+      }
     }
   }
 }

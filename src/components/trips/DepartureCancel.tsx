@@ -11,7 +11,7 @@ import { decideTripRefundAction, executeTripRefundAction } from "@/lib/modules/t
 import { BTN, Dialog, ErrorLine, INPUT, useRunner } from "./ProductsScreenParts";
 import { BTN_DANGER, useDepDates, useTitle } from "./DepartureParts";
 import { formatBaht } from "./trips-shared";
-import { BookingMoveForm } from "./DepartureCancelMove"; // TRIPS T1.6a2 ◂
+import { BookingMoveForm, noteLoser } from "./DepartureCancelMove"; // TRIPS T1.6a2 ◂
 
 const KINDS = ["EXTERNAL", "MIN_NOT_MET", "SHOP_FAULT"] as const;
 const TRANSFER_DUE_DAYS = 3;
@@ -186,14 +186,16 @@ export function BookingCancelChoice({ unitSlug, bookingId, tz, cc }: { unitSlug:
   const when = new Intl.DateTimeFormat(locale === "en" ? "en-GB" : "th-TH", { dateStyle: "medium", timeStyle: "short", timeZone: tz }).format(new Date(cc.decideBy));
   const pending = cc.choice === "PENDING";
   const rq = cc.refund;
-  const resolve = (choice: "REFUND" | "NO_MONEY") => (key: string) => {
+  const resolve = (choice: "REFUND" | "NO_MONEY") => async (key: string) => {
     const f = new FormData();
     f.set("bookingId", bookingId);
     f.set("expectedVersion", String(cc.version));
     f.set("choice", choice);
     f.set("idempotencyKey", key);
     if (reason.trim()) f.set("reason", reason.trim());
-    return resolveCancelledBookingAction(unitSlug, f);
+    const r = await resolveCancelledBookingAction(unitSlug, f);
+    noteLoser(bookingId, r); // TRIPS T1.6a2 F2 ▸ แพ้การแข่ง ⇒ ป้ายค้างหลังรีเฟรช ◂
+    return r;
   };
   const reasonOk = !cc.reasonRequired || reason.trim().length >= 3;
   const statusText = rq ? (rq.status === "QUOTED" ? "depCancel.reqQuoted" : rq.status === "APPROVED" ? "depCancel.reqApproved" : rq.status === "DONE" ? "depCancel.reqDone" : "depCancel.choiceRefund") : null;
