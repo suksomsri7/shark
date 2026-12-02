@@ -807,7 +807,7 @@ try {
   });
   await st("S-16", "ไม่เพิ่มแท็บ (C2): TRIPS_NAV_KEYS 6 ค่าเดิม · TripsNav.tsx trips-shared.ts ไม่เปลี่ยน", () => {
     ok(/TRIPS_NAV_KEYS = \["products", "departures", "bookings", "agents", "channels", "settings"\] as const/.test(read(`${COMP}/trips-shared.ts`)), "TRIPS_NAV_KEYS เปลี่ยน");
-    ok(git(["diff", "--name-only", BASE_SHA, "--", `${COMP}/TripsNav.tsx`, `${COMP}/trips-shared.ts`]).trim() === "", "ไฟล์แถบเปลี่ยน");
+    ok(git(["diff", "--name-only", BASE_SHA, "--", `${COMP}/TripsNav.tsx`, `${COMP}/trips-shared.ts`]).split("\n").filter((x) => x && !fromT19Lane(ROOT, x)).length === 0, "ไฟล์แถบเปลี่ยน"); // ORACLE-EDIT T1.9a รอบ 2 (ถดถอยเลน): trips-shared.ts ที่ T1.9a เพิ่ม bookShopUrl/bookProductUrl ในงบ §2 (+15/−0) ไม่นับ — TRIPS_NAV_KEYS ยังตรวจด้วย regex บรรทัดบน
   });
   await st("S-17", "ทางเข้า: departure-screens.ts DepFlags มี canReport = can(\"trips.report.view\") · DeparturesScreen แสดง trips-dep-reports เมื่อ cal.flags.canReport · href ไป /trips/reports · ใช้ข้อความ departures.actions.reports", () => {
     const ds = stripComments(read(MOD + "departure-screens.ts")), sc = stripComments(read(DEPSCREEN));

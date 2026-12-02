@@ -533,7 +533,8 @@ try {
   });
   await st("S-7", "[code] W1.4a อ่านอย่างเดียว: บรรทัดที่เพิ่มใน src/ ไม่มีคำสั่งเขียน (INSERT/UPDATE/DELETE · .create/.update/.upsert/.delete · emitOutbox · audit) และไม่เรียกบริการเขียนของ trips", () => {
     const t16Only = git(["diff", "--name-only", limBase, "--", "src"]).split("\n").filter((f) => f && t16Allowed(f) && !LIMITED.some(([x]) => x === f)); // ORACLE-EDIT T1.6 (C9 · ถดถอยเลน 30 พ.ย.): ไฟล์ที่ T1.6a1 แก้ตามงบ (ทางเขียนของใบนั้นเอง) ไม่นับ · ไฟล์ที่ W1.4a แก้ด้วย (LIMITED) ยังตรวจทั้งไฟล์
-    const d = git(["diff", "-U0", limBase, "--", "src", ...t16Only.map((f) => `:(exclude)${f}`)]).split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++"));
+    const t19Only = git(["diff", "--name-only", limBase, "--", "src"]).split("\n").filter((f) => f && fromT19Lane(ROOT, f) && !LIMITED.some(([x]) => x === f)); // ORACLE-EDIT T1.9a รอบ 2 (ถดถอยเลน): ไฟล์ของใบ T1.9a บนเลน l3 (ทางเขียนของตัวช่วยเอง · ในงบ §2 ของ T1.9) ไม่นับ
+    const d = git(["diff", "-U0", limBase, "--", "src", ...t16Only.map((f) => `:(exclude)${f}`), ...t19Only.map((f) => `:(exclude)${f}`)]).split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++"));
     const bad = d.filter((l) => /\b(INSERT|UPDATE|DELETE)\b|\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|emitOutbox|audit[A-Z]\w*\(|holdTrips|confirmTrips|bookTripsNow|recordTripPayment|cancelTripBooking|joinWaitlist/.test(l));
     ok(bad.length === 0, `มีบรรทัดเขียน: ${bad.slice(0, 2).join(" | ").slice(0, 200)}`);
   });
