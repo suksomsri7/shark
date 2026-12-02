@@ -13,10 +13,10 @@ import { execFileSync } from "node:child_process";
 
 const M = "src/lib/modules/trips/";
 export const T19_FIXTURE_MARK = "// ── T1.9 setup ──";
-/** [ไฟล์, ลบได้สูงสุด, เพิ่มได้สูงสุด] — ไฟล์ใหม่ = [ไฟล์, 0, จำนวนบรรทัดสูงสุด] · ใบ T1.9 §2 รอบ a */
+/** [ไฟล์, ลบได้สูงสุด, เพิ่มได้สูงสุด] — ไฟล์ใหม่ = [ไฟล์, 0, จำนวนบรรทัดสูงสุด] · ใบ T1.9 §2 รอบ a · ORACLE-EDIT รอบ 2: มติผู้คุมรอบ 3 (onboarding.ts 600 · onboarding-core.ts 290) + มติรอบ 2 (งบฟิกซ์เจอร์) */
 export const T19_FILES: readonly (readonly [string, number, number])[] = [
-  [M + "onboarding-core.ts", 0, 260],
-  [M + "onboarding.ts", 0, 520],
+  [M + "onboarding-core.ts", 0, 290],
+  [M + "onboarding.ts", 0, 600],
   [M + "onboarding-actions.ts", 0, 130],
   [M + "index.ts", 0, 12],
   ["src/components/trips/trips-shared.ts", 0, 15],
@@ -74,7 +74,7 @@ function rawLane(root: string, path: string): boolean {
 export function t19ControlOk(root: string): boolean {
   return !rawLane(root, M + "products.ts") && !rawLane(root, M + "prices.ts") && !rawLane(root, "src/components/trips/SetupWizard.tsx") && !rawLane(root, "src/lib/core/rbac.ts")
     && !rawLane(root, "src/lib/payment/service.ts")
-    && !t19BudgetOk(M + "onboarding.ts", 521, 0) && !t19BudgetOk(M + "index.ts", 1, 1) && t19BudgetOk(M + "onboarding.ts", 520, 0) && !t19BudgetOk(M + "screens.ts", 0, 0)
+    && !t19BudgetOk(M + "onboarding.ts", 601, 0) && !t19BudgetOk(M + "onboarding-core.ts", 291, 0) && !t19BudgetOk(M + "index.ts", 1, 1) && t19BudgetOk(M + "onboarding.ts", 600, 0) && t19BudgetOk(M + "onboarding-core.ts", 290, 0) && !t19BudgetOk(M + "screens.ts", 0, 0)
     && t19FixtureMarked([`  ${T19_FIXTURE_MARK}`, "x"]) && !t19FixtureMarked(["const x = 1;"]);
 }
 

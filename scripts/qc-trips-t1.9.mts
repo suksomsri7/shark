@@ -6,8 +6,9 @@
 //   PC ตัวควบคุม (เขียวก่อนมีงาน)   S ขอบเขตไฟล์/กติกาโค้ด §2 §6 (รันได้วันนี้)   U บริสุทธิ์ (onboarding-core · trips-shared)
 //   T แม่แบบ (ขั้น 1 · M-4 · D-3)   P สินค้าแรก (ขั้น 2 · ตัวเรียงลำดับ · token · PART_FAILED · D-9)   R รับเงิน (ขั้น 3 · D-6 m-1 m-2)
 //   L LINE (ขั้น 3 · B-1 · D-5)   O เปิดขาย (ขั้น 4 · D-8 m-13)   V ลองเป็นลูกค้า (D-4 · M-6 · OQ102)   ST สถานะ + รายการทำต่อ (§1.0 §1.5 · D-2 m-8 m-15)
-//   G ด่านสิทธิ์ต่อขั้น §3.2 + tenant/หน่วยอื่น §4   X ร้านเต็ม (อันดามันไดฟ์ · m-14)   K งบคิวรี (M-5: วัดและรายงาน · ยังไม่ตรึง)
+//   G ด่านสิทธิ์ต่อขั้น §3.2 + tenant/หน่วยอื่น §4   X ร้านเต็ม (อันดามันไดฟ์ · m-14)   K งบคิวรี (M-5: ตรึงรอบ 2 ที่ค่าที่วัดหลัง r2)
 //   กลุ่มที่ของยังไม่มี (onboarding.ts / ฟังก์ชัน) ⇒ แดงข้อเดียว "<กลุ่ม>-0 ยังไม่สร้าง" (notBuilt) · ข้อสอบ/ฟิกซ์เจอร์พัง ⇒ broken (PC-* · *-X · FATAL)
+//   ORACLE-EDIT T1.9a รอบ 2 (มติผู้คุมรอบ 3 E1–E6): T-13 T-14 (E5) · P-27…P-29 (E1) · P-30 P-31 (E3) · P-32 P-33 (E4) · R-7 (E2) · V-5 (E6) · O-8 (E4) · ST-13 (E5) · ST-14 (E6) · G-12 (E6) · K-5 ตรึงงบ · งบไฟล์ 600/290
 //
 // 🔴 นาฬิกา: บริการทุกตัวรับ opts.now = NOW0 (2027-03-01 10:00 เวลาไทย) · "พรุ่งนี้" = 2027-03-02 · ร้านเต็มใช้เวลาจริง
 // 🔴 ร้านชั่วคราว slug `trips-t19-*` (ผู้ใช้ `trips-t19-*@qc.invalid`) ลบใน finally + กวาดค้างตอนเริ่ม · ร้าน seed (อันดามันไดฟ์) อ่าน/นับอย่างเดียว
@@ -116,8 +117,8 @@ const validPhone = () => `08${String(10_000_000 + (parseInt(hex(4), 16) % 89_999
 // ═══════════════ สเปก (ใบสั่ง §2 §3) ═══════════════
 const M = "src/lib/modules/trips/";
 const CORE = M + "onboarding-core.ts", SVC = M + "onboarding.ts", ACT = M + "onboarding-actions.ts", FACADE = M + "index.ts", SHARED = "src/components/trips/trips-shared.ts";
-/** [ไฟล์, ลบได้สูงสุด, เพิ่มได้สูงสุด] — ตาราง §2 รอบ a · ฟิกซ์เจอร์: ใบให้ "บล็อก" ไม่ให้ตัวเลข ⇒ งบชั่วคราวของผู้เขียนข้อสอบ (รอผู้คุม) */
-const A_FILES: [string, number, number][] = [[CORE, 0, 260], [SVC, 0, 520], [ACT, 0, 130], [FACADE, 0, 12], [SHARED, 0, 15], ["scripts/trips-fixture.mts", 2, 160], ["scripts/seed-trips-qc.mts", 2, 200]];
+/** [ไฟล์, ลบได้สูงสุด, เพิ่มได้สูงสุด] — ตาราง §2 รอบ a · ORACLE-EDIT T1.9a รอบ 2 (มติผู้คุมรอบ 3: onboarding.ts ≤ 600 · onboarding-core.ts ≤ 290) · ฟิกซ์เจอร์: ใบให้ "บล็อก" ไม่ให้ตัวเลข ⇒ งบชั่วคราวของผู้เขียนข้อสอบ (รอผู้คุม) */
+const A_FILES: [string, number, number][] = [[CORE, 0, 290], [SVC, 0, 600], [ACT, 0, 130], [FACADE, 0, 12], [SHARED, 0, 15], ["scripts/trips-fixture.mts", 2, 160], ["scripts/seed-trips-qc.mts", 2, 200]];
 const NEW_FILES = [CORE, SVC, ACT];
 const SERVICES = ["loadSetupGate", "loadSetupVM", "applySetupType", "createSetupProduct", "saveSetupPromptpay", "openSetupBooking", "previewSetupBooking"] as const;
 const ACTIONS = ["applySetupTypeAction", "createSetupProductAction", "saveSetupPromptpayAction", "openSetupBookingAction", "previewSetupBookingAction"] as const;
@@ -210,6 +211,8 @@ async function sweepTriggers() {
 const tenantIds: string[] = [];
 let exitCode = 1;
 const KMEAS: Record<string, number> = {};
+/** ORACLE-EDIT T1.9a รอบ 2: งบคิวรีที่ตรึง (วัดหลังผู้สร้าง r2 · f5ae91762) */
+const QBUDGET: Record<string, number> = { loadSetupVM: 20, loadSetupVM_2chat: 17, previewSetupBooking: 22, loadSetupGate: 2, loadSetupVM_fullShop: 20, previewSetupBooking_fullShop: 22 };
 
 try {
   try { await sweepTriggers(); const stale = (await q<{ id: string }>(`SELECT id FROM "Tenant" WHERE slug LIKE $1`, [`${SLUG}%`])).map((r) => r.id); if (stale.length) await cleanupTenants(stale); await cleanupUsers(); } catch (e) { console.log(`  ⚠️ กวาดค้าง: ${errMsg(e)}`); }
@@ -242,7 +245,7 @@ try {
   const missingOf = (r: Rec): string[] => (Array.isArray(asRec(r.details)?.missing) ? (asRec(r.details)!.missing as unknown[]).map(String) : []);
 
   // ═══════════════ ฟิกซ์เจอร์ ═══════════════
-  const tK = rid("tk"), tR = rid("tr"), tL = rid("tl"), tB = rid("tb");
+  const tK = rid("tk"), tR = rid("tr"), tL = rid("tl"), tB = rid("tb"), tE = rid("te"); // tE: ORACLE-EDIT รอบ 2 (E2 พร้อมเพย์แข่งกัน)
   const U: Record<string, string> = {}; // หน่วยของ tK (+ uR uL uB)
   const USR: Record<string, string> = {};
   const P: Record<string, { id: string; opt: string; adult: string; slug: string }> = {};
@@ -291,7 +294,7 @@ try {
   try {
     if (!prisma) throw new AssertFail(`ไม่มี prisma (${DBI.err})`);
     await loadTenantTables();
-    for (const [t, name, key] of [[tK, "ร้านดำน้ำกะตะ T19", "k"], [tR, "ร้านรับเงิน T19", "r"], [tL, "ร้าน LINE T19", "l"], [tB, "ร้านอื่น T19", "b"]] as const) {
+    for (const [t, name, key] of [[tK, "ร้านดำน้ำกะตะ T19", "k"], [tR, "ร้านรับเงิน T19", "r"], [tL, "ร้าน LINE T19", "l"], [tB, "ร้านอื่น T19", "b"], [tE, "ร้านแข่งพร้อมเพย์ T19", "e"]] as const) {
       await insertRow("Tenant", { id: t, name, slug: `${SLUG}${STAMP}-${key}`, status: "ACTIVE", updatedAt: new Date() }); tenantIds.push(t);
     }
     await mkUser(tK, "owner", "OWNER"); await mkUser(tK, "manager", "MANAGER");
@@ -305,13 +308,18 @@ try {
     await mkUser(tR, "rowner", "OWNER"); await mkUser(tR, "rmanager", "MANAGER");
     await mkUser(tL, "lowner", "OWNER");
     await mkUser(tB, "bowner", "OWNER");
+    await mkUser(tE, "eowner", "OWNER"); await mkUser(tE, "emanager", "MANAGER"); // ORACLE-EDIT รอบ 2 (E2)
     for (const [k, n] of [["main", "หน่วยกะตะหลัก"], ["legacy", "หน่วยเก่า"], ["day", "หน่วยเดย์ทัวร์"], ["live", "หน่วยเรือ"], ["conf", "หน่วยมีกฎรอบ"], ["liveok", "หน่วยมีสินค้าไม่มีกฎ"], ["tpl", "หน่วยแม่แบบ"],
-      ["inj", "หน่วยฉีดล้ม"], ["conc", "หน่วยพร้อมกัน"], ["thai", "หน่วยภาษาไทย"], ["slug", "หน่วยชื่อลิงก์"], ["res", "หน่วยทำต่อ"], ["m8", "หน่วยรอบมือ"], ["arch", "หน่วยเก็บแล้ว"], ["vat", "หน่วยภาษี"], ["shopc", "หน่วยร้านยืนยัน"]] as const) await mkUnit(tK, k, n);
+      ["inj", "หน่วยฉีดล้ม"], ["conc", "หน่วยพร้อมกัน"], ["thai", "หน่วยภาษาไทย"], ["slug", "หน่วยชื่อลิงก์"], ["res", "หน่วยทำต่อ"], ["m8", "หน่วยรอบมือ"], ["arch", "หน่วยเก็บแล้ว"], ["vat", "หน่วยภาษี"], ["shopc", "หน่วยร้านยืนยัน"],
+      // ORACLE-EDIT รอบ 2 (มติ E1–E6): หน่วยของข้อใหม่
+      ["conc2", "หน่วยพร้อมกัน 2"], ["conc3", "หน่วยพร้อมกันเวลาต่าง"], ["own", "หน่วยสินค้าร้านทำเอง"], ["e4", "หน่วยราคาฐาน"], ["nopr", "หน่วยไม่มีราคา"], ["multi", "หน่วยหลายทริป"], ["agcy", "หน่วยเอเจนซี่ต่าง"], ["live2", "หน่วยเปลี่ยนเป็นเรือ"]] as const) await mkUnit(tK, k, n);
     await mkUnit(tK, "non", "หน่วยจองคิว", "BOOKING");
-    await mkUnit(tR, "r", "หน่วยรับเงิน"); await mkUnit(tL, "l", "หน่วย LINE"); await mkUnit(tB, "b", "หน่วยร้านอื่น");
+    await mkUnit(tR, "r", "หน่วยรับเงิน"); await mkUnit(tL, "l", "หน่วย LINE"); await mkUnit(tB, "b", "หน่วยร้านอื่น"); await mkUnit(tE, "e", "หน่วยแข่งพร้อมเพย์");
     // โปรไฟล์ด้วยเครื่องยนต์เดิม (ไม่พึ่งงานของผู้สร้าง)
     const own = USR.owner;
-    for (const k of ["main", "inj", "conc", "thai", "slug", "res", "m8", "vat", "shopc", "conf"]) await applyCore(tK, U[k], own, "DIVE_SHOP");
+    for (const k of ["main", "inj", "conc", "thai", "slug", "res", "m8", "vat", "shopc", "conf", "conc2", "conc3", "own", "e4", "live2"]) await applyCore(tK, U[k], own, "DIVE_SHOP");
+    for (const k of ["live2"]) await applyCore(tK, U[k], own, "DIVE_SHOP", "agency");
+    await applyCore(tK, U.agcy, own, "DAY_TOUR"); await applyCore(tK, U.agcy, own, "DIVE_SHOP", "agency"); // E5: trips ตรง DAY_TOUR · agency ต่าง
     await applyCore(tK, U.day, own, "DAY_TOUR"); await applyCore(tK, U.live, own, "LIVEABOARD");
     await applyCore(tR, U.r, USR.rowner, "DIVE_SHOP"); await applyCore(tL, U.l, USR.lowner, "DIVE_SHOP"); await applyCore(tB, U.b, USR.bowner, "DIVE_SHOP");
     // หน่วยเก่า: มีสินค้า ไม่มีโปรไฟล์ · หน่วยมีกฎรอบทัวร์ · หน่วยสินค้าไม่มีกฎ · รอบมือ (m-8) · สินค้าเก็บแล้ว · ร้านอื่น
@@ -335,15 +343,20 @@ try {
   const pricesOf = (pid: string) => q<{ code: string | null; amountMinor: number; optionId: string | null; seasonId: string | null; departureId: string | null; currency: string }>(`SELECT pt.code, p."amountMinor", p."optionId", p."seasonId", p."departureId", p.currency FROM "TripPrice" p LEFT JOIN "TripPaxType" pt ON pt.id = p."paxTypeId" WHERE p."productId" = $1`, [pid]);
   const schedsOf = (pid: string) => q<{ id: string; rule: Any; departTimeMin: number; capacity: number; dateFrom: string; optionId: string | null }>(`SELECT id, rule, "departTimeMin", capacity, to_char("dateFrom", 'YYYY-MM-DD') AS "dateFrom", "optionId" FROM "TripSchedule" WHERE "productId" = $1`, [pid]);
   const depsOf = (pid: string) => q<{ id: string; localDate: string; startsAt: Date; endsAt: Date; status: string; optionId: string | null }>(`SELECT id, to_char("localDate", 'YYYY-MM-DD') AS "localDate", "startsAt", "endsAt", status, "optionId" FROM "TripDeparture" WHERE "productId" = $1 ORDER BY "startsAt"`, [pid]);
+  /** ORACLE-EDIT รอบ 2 (E1): จำนวนวันที่มีรอบไม่ยกเลิก > 1 รอบ */
+  const dupDays = async (pid: string) => (await q<{ n: number }>(`SELECT count(*)::int AS n FROM (SELECT "localDate" FROM "TripDeparture" WHERE "productId" = $1 AND status <> 'CANCELLED' GROUP BY "localDate" HAVING count(*) > 1) x`, [pid]))[0]?.n ?? -1;
+  const activeScheds = async (pid: string) => q<{ id: string }>(`SELECT id FROM "TripSchedule" WHERE "productId" = $1 AND "pausedAt" IS NULL`, [pid]);
   const dupStarts = async (pid: string) => (await q<{ n: number }>(`SELECT count(*)::int AS n FROM (SELECT "startsAt" FROM "TripDeparture" WHERE "productId" = $1 AND status <> 'CANCELLED' GROUP BY "startsAt" HAVING count(*) > 1) x`, [pid]))[0]?.n ?? -1;
   const auditCount = async (tenant: string, action?: string) => (await q<{ n: number }>(`SELECT count(*)::int AS n FROM "AuditLog" WHERE "tenantId" = $1 ${action ? `AND action = $2` : ""}`, action ? [tenant, action] : [tenant]))[0]?.n ?? -1;
   const outboxCount = async (tenant: string, type?: string) => (await q<{ n: number }>(`SELECT count(*)::int AS n FROM "OutboxEvent" WHERE "tenantId" = $1 ${type ? `AND type = $2` : ""}`, type ? [tenant, type] : [tenant]))[0]?.n ?? -1;
   const profileOf = async (unit: string, domain = "trips") => (await q<{ templateKey: string }>(`SELECT "templateKey" FROM "SettingProfile" WHERE "unitId" = $1 AND domain = $2`, [unit, domain]))[0]?.templateKey ?? null;
   const unitSetting = async (tenant: string, key: string, unit: string) => (await q<{ value: Any }>(`SELECT value FROM "SettingValue" WHERE "tenantId" = $1 AND key = $2 AND scope = 'UNIT' AND "scopeId" = $3`, [tenant, key, unit]))[0]?.value;
   // ค่าคาดหวังจากทะเบียนค่าตั้ง (คิดเอง · §1.1 M-4): คีย์ trips ที่ไม่ได้ตั้งเองชั้น UNIT ∧ defaults[เดิม|_fallback] ≠ defaults[ใหม่]
-  const tripsDefs = (): Rec[] => { const f = fnOf(SETI, "listDefs"); return f ? asArr(f("trips")) : []; };
-  const expectedChanges = (oldKey: string | null, newKey: string, customized: string[] = []) =>
-    tripsDefs().filter((d) => !customized.includes(String(d.key))).filter((d) => { const df = asRec(d.defaults) ?? {}; return !isDeepStrictEqual(df[oldKey ?? "_fallback"], df[newKey]); }).map((d) => String(d.key)).sort();
+  const domainDefs = (domain = "trips"): Rec[] => { const f = fnOf(SETI, "listDefs"); return f ? asArr(f(domain)) : []; };
+  const expectedChanges = (oldKey: string | null, newKey: string, customized: string[] = [], domain = "trips") =>
+    domainDefs(domain).filter((d) => !customized.includes(String(d.key))).filter((d) => { const df = asRec(d.defaults) ?? {}; return !isDeepStrictEqual(df[oldKey ?? "_fallback"], df[newKey]); }).map((d) => String(d.key)).sort();
+  /** ORACLE-EDIT T1.9a รอบ 2 (มติ E5): details.changes = คีย์ trips (เทียบโปรไฟล์ trips เดิม) ∪ คีย์ agency (เทียบโปรไฟล์ agency เดิม) */
+  const expectedAll = (oldTrips: string | null, oldAgency: string | null, newKey: string, customized: string[] = []) => [...expectedChanges(oldTrips, newKey, customized), ...expectedChanges(oldAgency, newKey, customized, "agency")].sort();
 
   // ═══════════════ PC ตัวควบคุม ═══════════════
   console.log("\n── PC: ตัวควบคุม ──");
@@ -534,7 +547,7 @@ try {
       await setRaw(tK, "trips.sell.minToDepart", U.tpl, customMin);
       const f0 = await fingerprint([tK]); const r = await svc("applySetupType", C("owner"), { unitId: U.tpl, businessType: "DAY_TOUR" });
       codeR(r, "CONFIRM_REQUIRED", "ไม่ยืนยัน"); const got = changesKeys(r);
-      eq(got, expectedChanges("DIVE_SHOP", "DAY_TOUR", ["trips.sell.minToDepart"]), "changes"); ok(!got.includes("trips.sell.minToDepart"), "รวมคีย์ที่ตั้งเอง");
+      eq(got, expectedAll("DIVE_SHOP", "DIVE_SHOP", "DAY_TOUR", ["trips.sell.minToDepart"]), "changes"); ok(!got.includes("trips.sell.minToDepart"), "รวมคีย์ที่ตั้งเอง");
       eq(fpDiff(f0, await fingerprint([tK])), [], "แถวเปลี่ยน");
     });
     await st("T-6", "[service] ยืนยัน ⇒ APPLIED DAY_TOUR · KEEP_CUSTOM: แถว UNIT ที่ร้านตั้งเองคงอยู่ค่าเดิม", async () => {
@@ -543,7 +556,7 @@ try {
     });
     await st("T-7", "[service] หน่วยเก่า (มีสินค้า ไม่มีโปรไฟล์) เลือก DAY_TOUR ไม่ยืนยัน ⇒ CONFIRM_REQUIRED · changes = _fallback→DAY_TOUR (มี minToDepart) · ไม่เขียนแถวใด", async () => {
       const f0 = await fingerprint([tK]); const r = await svc("applySetupType", C("owner"), { unitId: U.legacy, businessType: "DAY_TOUR" });
-      codeR(r, "CONFIRM_REQUIRED", "หน่วยเก่า"); eq(changesKeys(r), expectedChanges(null, "DAY_TOUR"), "changes"); eq(fpDiff(f0, await fingerprint([tK])), [], "แถวเปลี่ยน");
+      codeR(r, "CONFIRM_REQUIRED", "หน่วยเก่า"); eq(changesKeys(r), expectedAll(null, null, "DAY_TOUR"), "changes"); eq(fpDiff(f0, await fingerprint([tK])), [], "แถวเปลี่ยน");
     });
     await st("T-8", "[service] หน่วยเก่าเลือก DIVE_SHOP (= ค่าเริ่มต้นเดิม) ก็ยังต้องยืนยัน (M-4 ข · ไม่เปลี่ยนค่าใดโดยไม่ถาม) · changes = [] · ไม่เขียน", async () => {
       const f0 = await fingerprint([tK]); const r = await svc("applySetupType", C("owner"), { unitId: U.legacy, businessType: "DIVE_SHOP" });
@@ -564,6 +577,18 @@ try {
     await st("T-12", "[service] input ผิด (businessType อื่น · คีย์เกิน strict) ⇒ INVALID_INPUT ไม่ throw", async () => {
       codeR(await svc("applySetupType", C("owner"), { unitId: U.tpl, businessType: "HOTEL" }), "INVALID_INPUT", "ชนิดผิด");
       codeR(await svc("applySetupType", C("owner"), { unitId: U.tpl, businessType: "DIVE_SHOP", overwrite: "RESET_ALL" }), "INVALID_INPUT", "คีย์เกิน");
+    });
+    // ── ORACLE-EDIT T1.9a รอบ 2 · มติ E5 (m6): changes รวมโดเมน agency · โปรไฟล์ agency ต่าง ⇒ ต้องยืนยัน ──
+    await st("T-13", "[service] E5: หน่วยว่าง DIVE_SHOP (ทั้งสองโดเมน) เลือก LIVEABOARD ไม่ยืนยัน ⇒ CONFIRM_REQUIRED · changes = คีย์ trips ∪ คีย์ agency ที่เปลี่ยน (มีคีย์ agency.* — ตัวควบคุม: ทะเบียนมีคีย์ agency ที่ต่าง)", async () => {
+      const exp = expectedAll("DIVE_SHOP", "DIVE_SHOP", "LIVEABOARD"); ok(exp.some((k) => k.startsWith("agency.")), `ตัวควบคุม: ทะเบียน agency ไม่มีคีย์ที่ต่าง DIVE_SHOP→LIVEABOARD (${fmt(exp)})`);
+      const f0 = await fingerprint([tK]); const r = await svc("applySetupType", C("owner"), { unitId: U.live2, businessType: "LIVEABOARD" });
+      codeR(r, "CONFIRM_REQUIRED", "เรือ"); eq(changesKeys(r), exp, "changes"); eq(fpDiff(f0, await fingerprint([tK])), [], "แถวเปลี่ยน");
+    });
+    await st("T-14", "[service] E5: trips ตรงแม่แบบที่เลือกแล้วแต่โปรไฟล์ agency ต่าง (หน่วยไม่มีสินค้า) ⇒ CONFIRM_REQUIRED ไม่เขียน · ยืนยัน ⇒ trips SKIPPED · agency APPLIED (ตัวควบคุม)", async () => {
+      const f0 = await fingerprint([tK]); const r = await svc("applySetupType", C("owner"), { unitId: U.agcy, businessType: "DAY_TOUR" });
+      codeR(r, "CONFIRM_REQUIRED", "agency ต่าง"); eq(changesKeys(r), expectedAll("DAY_TOUR", "DIVE_SHOP", "DAY_TOUR"), "changes"); eq(fpDiff(f0, await fingerprint([tK])), [], "แถวเปลี่ยน");
+      const r2 = await svc("applySetupType", C("owner"), { unitId: U.agcy, businessType: "DAY_TOUR", confirmChange: true }); okR(r2, "ยืนยัน");
+      eq([r2.trips, r2.agency], ["SKIPPED", "APPLIED"], "ผล"); eq(await profileOf(U.agcy, "agency"), "DAY_TOUR", "agency");
     });
   });
 
@@ -705,6 +730,60 @@ try {
       const r = await svc("createSetupProduct", C("owner"), { unitId: U.res, resumeProductId: pid, ...FORM() }); okR(r, "resume");
       const os = await optsOf(pid); eq(os.length, 1, "ตัวเลือก"); eq((await schedsOf(pid))[0]?.optionId, os[0].id, "กฎผูกตัวเดิม");
     });
+    // ── ORACLE-EDIT T1.9a รอบ 2 · มติ E1 (MAJOR-1 กฎรอบแฝด) ──
+    await st("P-27", "[service] E1: ตัวควบคุมตัวนับ \"รอบมากกว่า 1 ต่อวัน\" (ใส่รอบมือ 2 รอบวันเดียวกัน ⇒ จับได้) · 3 คำขอพร้อมกัน token เดียว ค่าเดียวกัน ⇒ กฎไม่พัก 1 แถว · ทุกรอบมาจากกฎนั้น · วันละรอบ", async () => {
+      const a = await mkDep("M8", tK, U.m8, "2027-04-20"); const s2 = BKK("2027-04-20", "13:00");
+      const b = await insertRow("TripDeparture", { id: rid("d"), tenantId: tK, unitId: U.m8, productId: P.M8.id, optionId: P.M8.opt, scheduleId: null, localDate: "2027-04-20", startsAt: s2, endsAt: new Date(s2.getTime() + HOUR), status: "OPEN", capacity: 20, sold: 0, held: 0, reserved: 0, minPax: null, cutoffAt: s2, version: 0, updatedAt: new Date() });
+      const det = await dupDays(P.M8.id); await q(`DELETE FROM "TripDeparture" WHERE id = ANY($1::text[])`, [[a, b]]); ok(det >= 1, "ตัวควบคุม: ตัวนับไม่เห็นวันที่มี 2 รอบ");
+      const t = tok(); const rs = await Promise.all([0, 1, 2].map(() => svc("createSetupProduct", C("owner"), { unitId: U.conc2, clientToken: t, ...FORM({ titleTh: "Race E1" }) })));
+      ok(rs.every((r) => r.ok !== "THROW"), `throw: ${fmt(rs)}`); ok(rs.some((r) => r.ok === true), `ไม่มีคำขอสำเร็จ: ${fmt(rs)}`);
+      const ps = (await prodsOfUnit(U.conc2)).filter((x) => x.slug.endsWith(`-${t.slice(0, 6)}`)); eq(ps.length, 1, "สินค้า"); const pid = ps[0].id;
+      const act = await activeScheds(pid); eq(act.length, 1, "กฎที่ไม่พัก");
+      const sids = await q<{ s: string | null }>(`SELECT DISTINCT "scheduleId" AS s FROM "TripDeparture" WHERE "productId" = $1`, [pid]); eq(sids.map((x) => x.s), [act[0].id], "รอบมาจากกฎเดียว");
+      eq(await dupDays(pid), 0, "วันที่มีหลายรอบ"); INFO.push(`P-27 กฎทั้งหมด ${(await schedsOf(pid)).length} (พักแล้ว ${(await schedsOf(pid)).length - 1}) · ผล ${rs.map((r) => (r.ok === true ? "ok" : r.code)).join("/")}`);
+    });
+    await st("P-28", "[service] E1: 2 คำขอพร้อมกัน token เดียว เวลาต่างกัน (08:00–16:30 · 09:00–17:00) ⇒ กฎไม่พัก 1 แถว · วันละ 1 รอบ (ไม่มีรอบซ้อนต่างเวลา)", async () => {
+      const t = tok();
+      const rs = await Promise.all([FORM({ titleTh: "Race E1 time" }), FORM({ titleTh: "Race E1 time", startHhmm: "09:00", endHhmm: "17:00" })].map((f) => svc("createSetupProduct", C("owner"), { unitId: U.conc3, clientToken: t, ...f })));
+      ok(rs.every((r) => r.ok !== "THROW"), `throw: ${fmt(rs)}`); ok(rs.some((r) => r.ok === true), `ไม่มีคำขอสำเร็จ: ${fmt(rs)}`);
+      const ps = (await prodsOfUnit(U.conc3)).filter((x) => x.slug.endsWith(`-${t.slice(0, 6)}`)); eq(ps.length, 1, "สินค้า");
+      eq((await activeScheds(ps[0].id)).length, 1, "กฎที่ไม่พัก"); eq(await dupDays(ps[0].id), 0, "วันที่มีหลายรอบ"); ok((await depsOf(ps[0].id)).length > 0, "ไม่มีรอบ");
+    });
+    await st("P-29", "[service] E1: กฎที่ถูกพัก (ถ้าการแข่งเกิดกฎแฝด) ⇒ materializeSchedule ไม่สร้างรอบ (SCHEDULE_PAUSED) · ไม่มีแถวใหม่", async () => {
+      const paused = await q<{ id: string; unitId: string }>(`SELECT id, "unitId" FROM "TripSchedule" WHERE "tenantId" = $1 AND "unitId" = ANY($2::text[]) AND "pausedAt" IS NOT NULL`, [tK, [U.conc, U.conc2, U.conc3]]);
+      INFO.push(`P-29 กฎที่ถูกพักจากการแข่ง: ${paused.length}`);
+      for (const x of paused) {
+        const f0 = await fingerprint([tK]); const r = await ext(TRI, "materializeSchedule", C("owner"), { unitId: x.unitId, scheduleId: x.id }, { now: NOW0, maxChunks: 2 });
+        codeR(r, "SCHEDULE_PAUSED", "กฎพัก"); eq(fpDiff(f0, await fingerprint([tK])).filter((d) => d.startsWith("TripDeparture")), [], "รอบใหม่");
+      }
+    });
+    // ── มติ E3 (m2) ──
+    await st("P-30", "[service] E3: สินค้า DRAFT ที่ร้านสร้างเอง slug ลงท้าย -<6 ตัวแรกของ token> ⇒ ตัวช่วยไม่แตะสินค้านั้น (ไม่มีตัวเลือก/ราคา/กฎ/รอบ) · สร้างสินค้าของตัวเองแยก", async () => {
+      const t = tok(); const ownId = rid("pown");
+      await insertRow("TripProduct", { id: ownId, tenantId: tK, unitId: U.own, slug: `t19qc-own-${t.slice(0, 6)}`, productType: "TOUR", sourceKind: "OWN", status: "DRAFT", title: JSON.stringify({ th: "ทริปร้านทำเอง" }), body: "{}", currency: "THB", deepDive: false, crossBorder: false, updatedAt: new Date() });
+      const r = await svc("createSetupProduct", C("owner"), { unitId: U.own, clientToken: t, ...FORM({ titleTh: "Own trip E3" }) }); okR(r, "สร้าง");
+      ok(r.productId !== ownId, "ตัวช่วยใช้สินค้าของร้าน"); eq(r.productSlug, expectedSlug("Own trip E3", t), "slug ของตัวช่วย");
+      eq([(await optsOf(ownId)).length, (await pricesOf(ownId)).length, (await schedsOf(ownId)).length, (await depsOf(ownId)).length], [0, 0, 0, 0], "สินค้าของร้านถูกแตะ");
+      eq(asRec((await q<{ title: Any }>(`SELECT title FROM "TripProduct" WHERE id = $1`, [ownId]))[0]?.title)?.th, "ทริปร้านทำเอง", "ชื่อ");
+    });
+    await st("P-31", "[service] E3: resumeProductId ของสินค้าไม่ใช่ทัวร์ (LIVEABOARD DRAFT ที่ขาด) ⇒ NOT_RESUMABLE ไม่เขียน (ตัวควบคุม: P-23 ทัวร์ทำต่อได้)", async () => {
+      const lb = await mkProd("NT", tK, U.res, { status: "DRAFT", type: "LIVEABOARD", withPrice: false, withOption: false });
+      const f0 = await fingerprint([tK]); codeR(await svc("createSetupProduct", C("owner"), { unitId: U.res, resumeProductId: lb.id, ...FORM() }), "NOT_RESUMABLE", "ไม่ใช่ทัวร์"); eq(fpDiff(f0, await fingerprint([tK])), [], "แถวเปลี่ยน");
+    });
+    // ── มติ E4 (m3) ──
+    const baseRows = async (pid: string) => (await pricesOf(pid)).filter((x) => x.optionId === null && x.seasonId === null && x.departureId === null);
+    await st("P-32", "[service] E4: สินค้ามีแค่ราคาผู้ใหญ่เฉพาะรอบ (ไม่มีแถวฐาน) ⇒ ทำต่อแล้วเขียนราคาฐาน ADULT จากฟอร์ม · priceKept = [] · แถวเฉพาะรอบคงอยู่", async () => {
+      const p = await mkProd("E4A", tK, U.e4, { status: "DRAFT", withPrice: false }); const d = await mkDep("E4A", tK, U.e4, "2027-03-20");
+      await insertRow("TripPrice", { id: rid("pr"), tenantId: tK, unitId: U.e4, productId: p.id, optionId: null, paxTypeId: p.adult, cabinTypeId: null, seasonId: null, departureId: d, currency: "THB", amountMinor: 99_000, weekdayMask: null, priority: 0, updatedAt: new Date() });
+      const r = await svc("createSetupProduct", C("owner"), { unitId: U.e4, resumeProductId: p.id, ...FORM() }); okR(r, "resume");
+      eq(r.priceKept, [], "priceKept"); eq((await baseRows(p.id)).map((x) => [x.code, x.amountMinor]), [["ADULT", 350_000]], "ราคาฐาน");
+      eq((await pricesOf(p.id)).filter((x) => x.departureId === d).map((x) => x.amountMinor), [99_000], "ราคาเฉพาะรอบ");
+    });
+    await st("P-33", "[service] E4: สินค้ามีราคาฐานผู้ใหญ่แล้ว (150,000) ทำต่อด้วยฟอร์ม 350,000 ⇒ ไม่ทับ · priceKept = [{ code: ADULT, amountSatang: 150000 }]", async () => {
+      const p = await mkProd("E4B", tK, U.e4, { status: "DRAFT" });
+      const r = await svc("createSetupProduct", C("owner"), { unitId: U.e4, resumeProductId: p.id, ...FORM() }); okR(r, "resume");
+      eq(r.priceKept, [{ code: "ADULT", amountSatang: 150_000 }], "priceKept"); eq((await baseRows(p.id)).map((x) => [x.code, x.amountMinor]), [["ADULT", 150_000]], "ราคาฐาน");
+    });
   });
 
   // ═══════════════ R รับเงิน (ขั้น 3) — ร้าน R + ร้าน K ═══════════════
@@ -746,6 +825,19 @@ try {
       ok(all.every((a) => !a.j.includes(PHONE_K)), "เลขเต็มใน audit/outbox"); ok(logs.every((l) => !l.includes(PHONE_K)), "เลขเต็มใน console");
       eq((await q(`SELECT 1 FROM "SettingValue" WHERE "tenantId" = $1 AND key = 'payments.receiver'`, [tK])).length, 0, "payments.receiver");
     });
+    // ── ORACLE-EDIT T1.9a รอบ 2 · มติ E2 (m1) ──
+    await st("R-7", "[service] E2: เจ้าของ + ผู้จัดการตั้งพร้อมเพย์พร้อมกัน (ร้านไม่มีแถว · 3 รอบ) ⇒ สำเร็จ 1 · อีกคน RECEIVER_EXISTS (ไม่ใช่ PROMPTPAY_INVALID / throw) · แถวเป็นเลขของผู้ชนะ", async () => {
+      const seen: string[] = [];
+      for (let round = 0; round < 3; round++) {
+        await q(`DELETE FROM "PaymentProfile" WHERE "tenantId" = $1`, [tE]);
+        const nums = [validPhone(), validPhone()];
+        const rs = await Promise.all([["eowner", nums[0]], ["emanager", nums[1]]].map(([u, n]) => svc("saveSetupPromptpay", { tenantId: tE, actorUserId: USR[u] }, { unitId: U.e, promptpayId: n })));
+        seen.push(rs.map((r) => (r.ok === true ? "ok" : String(r.code))).join("/"));
+        eq(rs.filter((r) => r.ok === true).length, 1, `รอบ ${round} สำเร็จ`); const lose = rs.find((r) => r.ok !== true)!; eq(lose.code, "RECEIVER_EXISTS", `รอบ ${round} ผู้แพ้`);
+        const win = nums[rs.findIndex((r) => r.ok === true)]; eq((await q<{ p: string }>(`SELECT "promptpayId" AS p FROM "PaymentProfile" WHERE "tenantId" = $1`, [tE])).map((x) => x.p), [win], "แถว");
+      }
+      INFO.push(`R-7 ผลแข่ง: ${seen.join(" · ")}`);
+    });
   });
 
   // ═══════════════ V ลองเป็นลูกค้า — ก่อนเผยแพร่ ═══════════════
@@ -771,6 +863,17 @@ try {
     await st("V-4", "[service] สินค้าไม่มีรอบขายได้ ⇒ NO_SELLABLE_DEPARTURE · สินค้าร้านอื่น ⇒ NOT_FOUND", async () => {
       codeR(await svc("previewSetupBooking", C("owner"), { unitId: U.legacy, productId: P.LEG.id }), "NO_SELLABLE_DEPARTURE", "ไม่มีรอบ");
       codeR(await svc("previewSetupBooking", C("owner"), { unitId: U.main, productId: P.B.id }), "NOT_FOUND", "ร้านอื่น");
+    });
+    // ── ORACLE-EDIT T1.9a รอบ 2 · มติ E6 (m8) ──
+    await st("V-5", "[service] E6: รอบแรกหยุดขายช่อง WEB ⇒ preview ข้ามไปรอบถัดไป · ตัวควบคุม: หยุดขายเฉพาะ COUNTER ⇒ ยังเป็นรอบแรก · ไม่เขียน", async () => {
+      const d1 = (await depsOf(MAIN.pid)).find((d) => d.localDate === TOMORROW); ok(d1, "ไม่มีรอบพรุ่งนี้");
+      try {
+        await q(`UPDATE "TripDeparture" SET "stopSell" = $2 WHERE id = $1`, [d1!.id, JSON.stringify({ channels: ["COUNTER"], reason: "qc" })]);
+        const c = await svc("previewSetupBooking", C("owner"), { unitId: U.main, productId: MAIN.pid }); okR(c, "COUNTER"); eq(asRec(asRec(c.preview)?.departure)?.localDate, TOMORROW, "ตัวควบคุม COUNTER");
+        await q(`UPDATE "TripDeparture" SET "stopSell" = $2 WHERE id = $1`, [d1!.id, JSON.stringify({ channels: ["WEB"], reason: "qc" })]);
+        const f0 = await fingerprint([tK]); const r = await svc("previewSetupBooking", C("owner"), { unitId: U.main, productId: MAIN.pid }); okR(r, "WEB");
+        eq(asRec(asRec(r.preview)?.departure)?.localDate, ymdAdd(TOMORROW, 1), "ข้ามรอบที่หยุดขาย WEB"); eq(fpDiff(f0, await fingerprint([tK])), [], "แถวเปลี่ยน");
+      } finally { await q(`UPDATE "TripDeparture" SET "stopSell" = NULL WHERE id = $1`, [d1!.id]); }
     });
   });
 
@@ -813,6 +916,15 @@ try {
     });
     await st("O-7", "[service] ร้านโหมด SHOP_CONFIRMS ⇒ confirmMode = SHOP_CONFIRMS", async () => {
       const pid = (await prodsOfUnit(U.shopc))[0]?.id; const r = await svc("openSetupBooking", C("owner"), { unitId: U.shopc, productId: pid }); okR(r, "เปิด"); eq(r.confirmMode, "SHOP_CONFIRMS", "confirmMode");
+    });
+    // ── ORACLE-EDIT T1.9a รอบ 2 · มติ E4 (m4) ──
+    await st("O-8", "[service] E4: สินค้า DRAFT มีรอบแต่ไม่มีราคาฐานผู้ใหญ่ ⇒ NO_PRICE ไม่เขียนอะไร · ตัวควบคุม: ใส่ราคาฐานแล้ว ⇒ เปิดได้", async () => {
+      const p = await mkProd("NOP", tK, U.nopr, { status: "DRAFT", withPrice: false }); await mkDep("NOP", tK, U.nopr, "2027-03-20");
+      await insertRow("TripPrice", { id: rid("pr"), tenantId: tK, unitId: U.nopr, productId: p.id, optionId: p.opt, paxTypeId: p.adult, cabinTypeId: null, seasonId: null, departureId: null, currency: "THB", amountMinor: 80_000, weekdayMask: null, priority: 0, updatedAt: new Date() }); // ราคาเฉพาะตัวเลือก ≠ ฐาน
+      const f0 = await fingerprint([tK]); codeR(await svc("openSetupBooking", C("owner"), { unitId: U.nopr, productId: p.id, contact: { phone: "076-222-333", line: null } }), "NO_PRICE", "ไม่มีราคาฐาน");
+      eq(fpDiff(f0, await fingerprint([tK])), [], "แถวเปลี่ยน");
+      await insertRow("TripPrice", { id: rid("pr"), tenantId: tK, unitId: U.nopr, productId: p.id, optionId: null, paxTypeId: p.adult, cabinTypeId: null, seasonId: null, departureId: null, currency: "THB", amountMinor: 100_000, weekdayMask: null, priority: 0, updatedAt: new Date() });
+      const r = await svc("openSetupBooking", C("owner"), { unitId: U.nopr, productId: p.id }); okR(r, "มีราคาฐาน"); eq(r.published, true, "เผยแพร่");
     });
   });
 
@@ -937,6 +1049,17 @@ try {
       const c = asRec(asRec((await vmU(U.main, "noprice")).actor)?.can) ?? {}; eq([c.product, c.price, c.departure, c.applyType, c.payment], [true, false, true, false, false], "can");
       const o = asRec((await vmU(U.main)).actor) ?? {}; eq(o.isOwner, true, "owner");
     });
+    // ── ORACLE-EDIT T1.9a รอบ 2 · มติ E5 (m5) · E6 (m9) ──
+    await st("ST-13", "[service] E5: otherActiveProducts = สินค้า ACTIVE อื่นของหน่วย (หน่วย 3 ทริป ACTIVE ⇒ 2) · หน่วยหลัก (ทริปเดียว) ⇒ 0", async () => {
+      for (const k of ["MU1", "MU2", "MU3"]) { await mkProd(k, tK, U.multi); await mkDep(k, tK, U.multi, "2027-03-20"); }
+      eq((await vmU(U.multi)).otherActiveProducts, 2, "หน่วย 3 ทริป"); eq((await vmU(U.main)).otherActiveProducts, 0, "หน่วยหลัก");
+    });
+    await st("ST-14", "[service] E6: ค่าที่ปิดบัง (trips.waiver.requiredFor · PRIVACY) ตั้งต่างจากแม่แบบ ⇒ MANAGER: masked:true · differs:false · ไม่มีค่า · OWNER: differs:true (ตัวควบคุม)", async () => {
+      const k = "trips.waiver.requiredFor"; ok(asRec((fnOf(SETI, "getDef") as AnyFn)(k))?.sensitivity === "PRIVACY", "ตัวควบคุม: waiver ไม่ใช่ PRIVACY");
+      await setRaw(tK, k, U.vat, "ALL");
+      const mg = asArr((await vmU(U.vat, "manager")).defaults).find((r) => r.key === k) ?? {}, ow = asArr((await vmU(U.vat)).defaults).find((r) => r.key === k) ?? {};
+      eq([mg.masked, mg.differs], [true, false], "MANAGER"); ok(!JSON.stringify(mg).includes("\"ALL\""), `ค่ารั่ว: ${fmt(mg)}`); eq([ow.masked, ow.differs], [false, true], "OWNER");
+    });
   });
 
   // ═══════════════ G ด่านสิทธิ์ต่อขั้น + tenant ═══════════════
@@ -996,6 +1119,16 @@ try {
       codeR(await svc("loadSetupVM", { tenantId: tK, actorUserId: "nobody-t19" }, { unitId: U.main }), "NOT_FOUND", "ไม่เป็นสมาชิก");
       codeR(await svc("loadSetupVM", {} as Rec, { unitId: U.main }), "NOT_FOUND", "ctx ว่าง");
     });
+    // ── ORACLE-EDIT T1.9a รอบ 2 · มติ E6 (m7): การอ่านฐานที่ล้ม ⇒ BUSY ไม่ throw ──
+    await st("G-12", "[service] E6: ฉีดล้มทางอ่าน (ctx มีอักขระ NUL ⇒ PostgreSQL ปฏิเสธคิวรี) ⇒ ทุกบริการคืน { ok:false } ไม่ throw · อย่างน้อยหนึ่งทางได้ BUSY · ตัวควบคุม: คิวรีดิบที่มี NUL throw จริง", async () => {
+      let raw = false; try { await prisma.membership.findFirst({ where: { userId: "t19\u0000x" } }); } catch { raw = true; } ok(raw, "ตัวควบคุม: คิวรี NUL ไม่ล้ม");
+      const bad = { tenantId: tK, actorUserId: "t19qc\u0000bad" };
+      const inputs: [string, Rec][] = [["loadSetupGate", { unitId: U.main }], ["loadSetupVM", { unitId: U.main }], ["applySetupType", { unitId: U.main, businessType: "DIVE_SHOP" }], ["createSetupProduct", { unitId: U.main, clientToken: tok(), ...FORM() }],
+        ["saveSetupPromptpay", { unitId: U.main, promptpayId: validPhone() }], ["openSetupBooking", { unitId: U.main, productId: MAIN.pid }], ["previewSetupBooking", { unitId: U.main, productId: MAIN.pid }]];
+      const codes: string[] = [];
+      for (const [n, inp] of inputs) { const r = await svc(n, bad, inp); ok(r.ok === false, `${n}: ${fmt(r)}`); codes.push(`${n}=${String(r.code)}`); }
+      INFO.push(`G-12 ${codes.join(" ")}`); ok(codes.some((c) => c.endsWith("=BUSY")), `ไม่มีทางใดได้ BUSY (อาจถูก zod ปฏิเสธก่อนถึงฐาน): ${codes.join(" ")}`);
+    });
   });
 
   // ═══════════════ X ร้านเต็ม (อันดามันไดฟ์ · seed) ═══════════════
@@ -1025,8 +1158,8 @@ try {
     });
   });
 
-  // ═══════════════ K งบคิวรี (วัด · ยังไม่ตรึง · M-5) ═══════════════
-  await group("K", "งบคิวรี (M-5: วัดและรายงาน · ตรึงหลังผู้สร้างรอบแรก — เกณฑ์ ≤ ค่าที่วัด + 0)", needSvc("loadSetupVM", "previewSetupBooking"), async () => {
+  // ═══════════════ K งบคิวรี (M-5 · ตรึงรอบ 2) ═══════════════
+  await group("K", "งบคิวรี (M-5: ตรึงรอบ 2 ที่ค่าที่วัดหลังผู้สร้าง r2 — เกณฑ์ ≤ ค่าที่วัด + 0)", needSvc("loadSetupVM", "previewSetupBooking"), async () => {
     needFx();
     await st("K-1", "[service] วัด loadSetupVM (หน่วยหลัก · ร้านไม่มีระบบแชท) — 0 คำสั่งเขียน · จดจำนวนคำสั่ง", async () => {
       const c = await capture(() => svc("loadSetupVM", C("owner"), { unitId: U.main })); okR(c.r, "vm"); eq(writesOf(c.sql), [], "คำสั่งเขียน"); KMEAS.loadSetupVM = c.sql.length;
@@ -1036,6 +1169,11 @@ try {
       const line = c.sql.filter((s) => /"AppSystem"|"ChatChannelConnection"/.test(s)).length; KMEAS.lineQueries_2chat = line; ok(line <= 4, `คำสั่ง LINE ${line} > 4`);
     });
     await st("K-3", "[service] วัด loadSetupGate — 0 เขียน", async () => { const c = await capture(() => svc("loadSetupGate", C("owner"), { unitId: U.main })); okR(c.r, "gate"); eq(writesOf(c.sql), [], "คำสั่งเขียน"); KMEAS.loadSetupGate = c.sql.length; });
+    // ORACLE-EDIT T1.9a รอบ 2 (มติ M-5 + มติผู้คุมรอบ 3): ตรึงงบที่ค่าที่วัดหลัง r2 — เกณฑ์ ≤ ค่าที่วัด + 0 · เพิ่มคำสั่งภายหลัง = ต้องมติผู้คุม
+    await st("K-5", `[service] งบคิวรีตรึง (M-5): ${Object.entries(QBUDGET).map(([k, v]) => `${k} ≤ ${v}`).join(" · ")}`, () => {
+      const over = Object.entries(QBUDGET).filter(([k, v]) => !(typeof KMEAS[k] === "number" && KMEAS[k] <= v)).map(([k, v]) => `${k}=${KMEAS[k] ?? "ไม่ได้วัด"} (≤ ${v})`);
+      ok(over.length === 0, `เกินงบ/ไม่ได้วัด: ${over.join(" · ")}`);
+    });
     await st("K-4", "[code] ค่าตั้งของตัวช่วยอ่านด้วย resolveSettings ครั้งเดียวใน loadSetupVM (ไม่ใช้ resolveSetting ทีละคีย์ · M-5)", () => {
       const s = svcSrc(); ok(/resolveSettings\s*\(/.test(s), "ไม่ใช้ resolveSettings"); ok(!/\bresolveSetting\s*\(/.test(s), "ใช้ resolveSetting ทีละคีย์");
     });
@@ -1069,7 +1207,7 @@ const otherRed = failed.filter((c) => !notBuilt.includes(c.id) && !broken.includ
 console.log(`\n===== QC TRIPS T1.9a · ตัวช่วยเปิดร้าน (บริการ + ตัวเรียงลำดับ) =====\nผ่าน ${passed}/${cks.length} · ไม่ผ่าน ${failed.length} · ข้าม ${skipped.length}`);
 console.log(`ต่อกลุ่ม: ${Object.entries(groupsOut).map(([g, v]) => `${g} ${v}`).join(" · ")}`);
 console.log(`แดง "ยังไม่สร้าง": ${notBuilt.join(" ") || "ไม่มี"} · พัง (ข้อสอบ/ฟิกซ์เจอร์): ${broken.join(" ") || "ไม่มี"} · แดงอื่น: ${otherRed.join(" ") || "ไม่มี"}`);
-console.log(`งบคิวรีที่วัด (M-5 · ยังไม่ตรึง): ${Object.entries(KMEAS).map(([k, v]) => `${k}=${v}`).join(" · ") || "ยังวัดไม่ได้"}`);
+console.log(`งบคิวรีที่วัด (ตรึงที่ ${fmt(QBUDGET)}): ${Object.entries(KMEAS).map(([k, v]) => `${k}=${v}`).join(" · ") || "ยังวัดไม่ได้"}`);
 for (const i of INFO) console.log(`ℹ️ ${i}`);
 console.log(`JSON_SUMMARY ${JSON.stringify({ suite: LABEL, total: cks.length, passed, failed: failed.map((c) => c.id), notBuilt, broken, otherRed, skipped: skipped.map((c) => c.id), groups: groupsOut, queries: KMEAS })}`);
 process.exit(exitCode);
