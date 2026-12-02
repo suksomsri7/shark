@@ -483,7 +483,20 @@ export type BookExpiredVM = {
   open: boolean;
   /** การจองผ่านเอเจนซี่ (เงินอยู่ที่เอเจนซี่ ⇒ ไม่มีข้อความ "ร้านจะตรวจรายการโอน" · มติ D7) */
   agency: boolean;
+  /** TRIPS W1.4b2 ▸ เงินที่ร้านรับหลังหมดเวลา (null = ไม่มีเงิน/คำขอ หรืออ่านไม่ได้ · ใบสั่ง W1.4b2 §7.1) ◂ */
+  late: BookLateVM | null;
 };
+/** TRIPS W1.4b2 ▸ ก้อนเงินหลังหมดเวลาของลูกค้า — ไม่มี id · เลขอ้างอิง · เหตุ · ชื่อผู้กด ◂ */
+export type BookLateVM = { receivedSatang: number; refundedSatang: number; heldSatang: number; status: "QUOTED" | "APPROVED" | "DONE" | null };
+/** ผลของ lateStateOf → BookLateVM: ไม่มีเงินและไม่เคยมีคำขอ ⇒ null · APPROVED/EXECUTING/FAILED ⇒ APPROVED (ลูกค้าไม่เห็นขั้นภายใน) · ค่าไม่ใช่จำนวนเต็ม ≥ 0 ⇒ null ทั้งก้อน */
+export function bookLateOf(s: { paidSatang: number; refundedSatang: number; hadLateRequest: boolean; refund: { status: string; amountSatang: number } | null } | null): BookLateVM | null {
+  const int = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+  if (!isRec(s) || !int(s.paidSatang) || !int(s.refundedSatang) || typeof s.hadLateRequest !== "boolean") return null;
+  if (s.paidSatang === 0 && !s.hadLateRequest) return null;
+  const st = isRec(s.refund) ? s.refund.status : null;
+  const status = st === "QUOTED" ? "QUOTED" : st === "APPROVED" || st === "EXECUTING" || st === "FAILED" ? "APPROVED" : st === "DONE" ? "DONE" : null;
+  return { receivedSatang: s.paidSatang, refundedSatang: s.refundedSatang, heldSatang: Math.max(0, s.paidSatang - s.refundedSatang), status };
+}
 const lineIdOf = (l: Record<string, unknown>, field: string, prefix: string): string | null =>
   typeof l[field] === "string" && l[field] !== "" ? String(l[field]) : typeof l.itemRef === "string" && l.itemRef.startsWith(prefix) ? (l.itemRef.slice(prefix.length).split(":")[0] ?? null) || null : null;
 /**

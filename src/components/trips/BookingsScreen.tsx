@@ -15,6 +15,7 @@ import BookingDocs from "./BookingDocs";
 import BookingDrawer from "./BookingDrawer";
 import { cancelListHref } from "./DepartureCancel"; // TRIPS T1.6a1 ◂
 import { CashDialog } from "./BookingDialogs";
+import { LATE_LIST_DEP } from "@/lib/modules/trips/booking-view-core"; // TRIPS W1.4b2 ◂
 
 const WHENS = ["upcoming", "today", "tomorrow", "next7", "past30", "all"] as const;
 const CHIP = "inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-sm";
@@ -231,6 +232,12 @@ export default function BookingsScreen({
             <Link data-testid="trips-bk-filter-cancel-overdue" href={cancelListHref(unitSlug, "overdue")} scroll={false} aria-current={q.dep === "cancel:overdue" ? "true" : undefined} className={chipCls("cancel:overdue")}>
               {t("depCancel.filterOverdue")}
             </Link>
+            {/* TRIPS W1.4b2 ▸ รายการอายุของเงินรอคืน (โอนหลังหมดเวลา · P7) — ลิงก์ GET ทุกวันเดินทาง · ไม่มีรายการ ⇒ ไม่แสดงชิป (Q-B6) ◂ */}
+            {chips.late > 0 || q.dep === LATE_LIST_DEP ? (
+              <Link data-testid="trips-bk-filter-late" href={`${base}?when=all&dep=${encodeURIComponent(LATE_LIST_DEP)}`} scroll={false} aria-current={q.dep === LATE_LIST_DEP ? "true" : undefined} className={q.dep === LATE_LIST_DEP ? CHIP_ON : CHIP_OFF}>
+                {t("bookings.filter.late", { n: chips.late })}
+              </Link>
+            ) : null}
           </nav>
 
           <BookingsTable vm={list} base={base} q={q} channels={channels} />

@@ -1,0 +1,135 @@
+<style>
+/* W1.4b2 · เลียนแบบจอจริง (BookingDrawer / BkDialog / BookingsTable / CashDialog / BookReservation) — โทเคนสีเดิม ไม่เพิ่มสี */
+.q-xw{display:flex;flex-direction:column;gap:14px}
+.q-xrow{display:flex;gap:26px;align-items:flex-start;flex-wrap:wrap}
+.q-xd{width:1440px;position:relative;overflow:hidden;background:var(--stage);border:1px solid var(--line2);border-radius:8px;font-size:14px}
+.q-xd .q-side{position:absolute;left:0;top:0;bottom:0;width:288px;background:var(--sf);border-right:1px solid var(--line);padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.q-xd .q-side .q-sh{display:flex;gap:10px;align-items:center;font-weight:700}.q-xd .q-side .q-sh i{width:34px;height:34px;border-radius:8px;background:var(--acc);color:#fff;display:grid;place-items:center;font-style:normal;font-size:12px}
+.q-xd .q-side .q-it{padding:9px 10px;border-radius:8px;color:var(--ink2)}.q-xd .q-side .q-it.q-on{border:1px solid var(--line);color:var(--acc);font-weight:700}
+.q-xd .q-main{margin-left:288px;padding:0 24px 24px;min-height:100%}
+.q-xd .q-unav{display:flex;gap:26px;align-items:center;height:72px;border-bottom:1px solid var(--line);color:var(--ink2)}
+.q-xd .q-unav b.q-u{display:flex;align-items:center;gap:8px;color:var(--ink)}.q-xd .q-unav b.q-u i{width:30px;height:30px;border-radius:7px;background:var(--ink);color:#fff;display:grid;place-items:center;font-style:normal;font-size:11px}
+.q-xd .q-unav span.q-on{background:var(--sf2);padding:8px 14px;border-radius:8px;font-weight:700;color:var(--ink)}
+.q-scrim{position:absolute;inset:0;background:rgba(0,0,0,.4)}
+.q-drw{position:absolute;right:0;top:0;bottom:0;width:600px;background:var(--sf);display:flex;flex-direction:column;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+.q-drw.q-m{width:100%;position:relative;box-shadow:none;height:calc(100% - 52px)}
+.q-dhd{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:12px 20px;border-bottom:1px solid var(--line)}
+.q-dhd h2{font-size:18px;font-weight:700;line-height:1.35}.q-dhd small{display:block;color:var(--mut);font-size:14px}
+.q-dhd .q-r{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.q-dbd{flex:1;overflow:hidden}
+.q-sec{padding:16px 20px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+.q-sec h3{font-size:14px;font-weight:700}
+.q-kv{display:flex;justify-content:space-between;gap:12px;align-items:baseline}.q-kv span:first-child{color:var(--ink2)}.q-kv span:last-child{font-variant-numeric:tabular-nums}.q-kv.q-kb span:last-child{font-weight:700;font-size:16px}
+.q-mut{color:var(--mut)}.q-soft{color:var(--ink2)}.q-dg{color:var(--dg)}
+.q-dft{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px 20px;border-top:1px solid var(--line);background:var(--sf)}
+.q-b{display:inline-flex;min-height:44px;align-items:center;justify-content:center;gap:6px;border-radius:8px;border:1px solid var(--line);background:var(--sf);padding:8px 12px;font-size:14px;color:var(--ink);text-align:center;line-height:1.3}
+.q-b.q-p{background:var(--ink);color:#fff;font-weight:700;border-color:transparent;padding:8px 16px}.q-b.q-p.q-off{opacity:.45}
+.q-b.q-ny{color:var(--mut)}.q-b.q-ny em{font-style:normal;font-size:13px}
+.q-b.q-w{width:100%}
+.q-pl{display:inline-flex;align-items:center;gap:4px;border-radius:6px;padding:1px 8px;font-size:14px;white-space:nowrap;border:1px solid var(--ink)}
+.q-pl.q-da{border:1px dashed var(--ink2);color:var(--ink2)}.q-pl.q-mu{border-color:var(--line2);color:var(--mut)}
+.q-pl.q-al{border:2px solid var(--dg);color:var(--dg);font-weight:700}
+.q-dlg{position:absolute;left:50%;transform:translateX(-50%);width:576px;background:var(--sf);border-radius:16px;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,.3);display:flex;flex-direction:column}
+.q-dlg.q-sh{position:absolute;left:0;right:0;bottom:0;transform:none;width:auto;border-radius:16px 16px 0 0}
+.q-dlh{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 20px;border-bottom:1px solid var(--line)}.q-dlh h2{font-size:16px;font-weight:700}
+.q-dlb{padding:20px 20px 16px;display:flex;flex-direction:column;gap:12px}
+.q-dlf{display:flex;gap:8px;flex-wrap:wrap;padding:12px 20px;border-top:1px solid var(--line);background:var(--sf)}
+.q-fl{display:flex;flex-direction:column;gap:4px}.q-fl>label{font-size:14px;font-weight:500}.q-fl .q-hint{font-size:14px;color:var(--mut)}
+.q-in{min-height:44px;border:1px solid var(--line2);border-radius:8px;padding:10px 12px;font-size:14px;display:flex;align-items:center;background:#fff}.q-in.q-r{justify-content:flex-end;font-variant-numeric:tabular-nums}.q-in.q-e{color:var(--mut2)}
+.q-in.q-bad{border-color:var(--dg)}
+.q-tg{display:grid;grid-template-columns:1fr 1fr;gap:8px}.q-tg div{min-height:44px;border:1px solid var(--line);border-radius:8px;display:grid;place-items:center;color:var(--ink2)}.q-tg div.q-on{border:2px solid var(--ink);font-weight:700;color:var(--ink)}
+.q-note{border:1px dashed var(--ink2);border-radius:8px;padding:8px 12px}
+.q-pr{border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:4px;background:var(--sf2)}
+.q-pr.q-rv{border:2px solid var(--ink)}.q-pr.q-rf{border:2px dashed var(--ink2)}.q-pr.q-wt{border:1px solid var(--line);color:var(--ink2)}
+.q-pr b{font-size:15px}
+.q-al{border:2px solid var(--dg);border-radius:8px;padding:8px 12px;color:var(--dg)}
+.q-al.q-soft2{border-width:1px}
+.q-ck{display:flex;gap:10px;align-items:flex-start}.q-ck i{width:20px;height:20px;border:2px solid var(--ink2);border-radius:4px;flex:none;margin-top:1px;display:grid;place-items:center;font-style:normal;font-size:13px}.q-ck i.q-on{background:var(--ink);border-color:var(--ink);color:#fff}
+.q-fe{color:var(--dg);font-weight:500}
+.q-tid{font:500 11px/1.3 ui-monospace,Menlo,monospace;color:var(--acc);background:var(--acc-bg);border-radius:4px;padding:1px 5px;white-space:nowrap}
+.q-xm{width:390px;height:844px;position:relative;overflow:hidden;background:var(--sf);border:1px solid var(--line2);border-radius:22px;font-size:14px}
+.q-xm.q-auto{height:auto;min-height:844px}
+.q-mtop{height:52px;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--line);font-weight:700}
+.q-chips{display:flex;gap:8px;flex-wrap:wrap}
+.q-cp{display:inline-flex;min-height:44px;align-items:center;gap:6px;border-radius:8px;padding:0 12px;border:1px solid var(--line);color:var(--ink2);background:var(--sf)}
+.q-cp.q-on{border:2px solid var(--ink);color:var(--ink);font-weight:700}.q-cp.q-al{border:2px solid var(--dg);color:var(--dg);font-weight:700}.q-cp.q-da{border-style:dashed}
+.q-tbl{width:100%;border-collapse:collapse;background:var(--sf)}
+.q-tbl th{font-size:13px;text-align:left;color:var(--ink2);font-weight:700;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--sf2)}
+.q-tbl td{padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top}.q-tbl td small{display:block;color:var(--mut);font-size:13px}
+.q-tbl td.q-n{text-align:right;font-variant-numeric:tabular-nums}
+.q-cardx{border:1px solid var(--line);border-radius:16px;background:var(--sf);overflow:hidden}
+.q-box{border:1px solid var(--line);border-radius:16px;background:var(--sf);padding:20px;display:flex;flex-direction:column;gap:12px}
+.q-cap2{font-size:12.5px;color:var(--mut);max-width:1440px}
+.q-lbl{font-size:12px;font-weight:700;color:var(--ink2);margin:0 0 4px 2px}
+</style>
+<div class="wrap"><p class="cap" style="margin:0">22 · ลิ้นชักการจองที่หมดเวลาแล้วมีเงินรอคืน (W1.4b2 §5) <span>— TR-6912-0203: 10:40 รับโอน ฿2,100 (รอบเต็ม ⇒ คำขอคืน) → 11:05 ผู้จัดการอนุมัติ → 13:20 ลูกค้าโอนเพิ่ม ฿500 ⇒ คำขอเดิมถูกถอน ยื่นใหม่ยอดรวม ฿2,600 (QUOTED) ⇒ คำเตือน R4-7 · ป้ายหัว "หมดเวลา · มีเงินรอคืน" (ไม่ใช่ "ขอยกเลิก/คืนเงิน") · เหตุ "โอนหลังหมดเวลา" (ไม่ใช่ "เหตุภายนอก") · ใบรับมีป้าย "รับหลังหมดเวลา" · ปุ่มอนุมัติ/โอนคืนใช้ฟอร์มเดิมของ T1.6 (ไม่มีปุ่มปฏิเสธ)</span></p>
+<div><p class="q-lbl">22 · ลิ้นชัก — 1440 (ผู้ใช้มีสิทธิ์อนุมัติ · มีปุ่มรับเงินหลังหมดเวลาเพราะยังรับโอนเพิ่มได้ ⇒ ผลจะเป็น "เคยรับเงินหลังหมดเวลาแล้ว")</p><div class="q-xd" style="height:1230px"><div class="q-side"><div class="q-sh"><i>AD</i>อันดามันไดฟ์</div><div class="q-it">หน้าหลัก</div><div class="q-it q-on">หน่วย ทัวร์ราชา</div><div class="q-it">คลังความรู้ (KB)</div></div><div class="q-main"><div class="q-unav"><b class="q-u"><i>ทร</i>หน่วย ทัวร์ราชา</b><span class="">สินค้า</span><span class="">รอบและที่ว่าง</span><span class="q-on">การจอง</span><span class="">เอเจนซี่</span><span class="">รายงาน</span></div>
+<p class="q-mut" style="margin:16px 0 10px">การจอง</p>
+<div style="display:flex;gap:10px;align-items:center;margin-bottom:14px"><span class="q-cp q-on">การจองทั้งหมด</span><span class="q-cp">เอกสารเงินรอออก 3</span><span class="q-b q-ny">คำขอคืนเงิน 2 <em>· ยังไม่เปิดใช้</em></span></div>
+<div class="q-cardx" style="padding:12px 20px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center"><div><b>เงินสดหน้าร้าน</b><div class="q-soft">เงินสดการจองเก็บแยก ไม่ใส่ลิ้นชัก POS</div></div><div><span class="q-soft">เงินสดที่ต้องมี อ. 1 ธ.ค.</span><div style="font-size:20px;font-weight:700">฿4,100.00</div></div><span class="q-b">ดูรายละเอียด</span></div>
+<div style="display:flex;gap:8px;margin-bottom:12px"><div class="q-in q-e" style="flex:1">เลขจอง · ชื่อผู้จอง · เลขอ้างอิงเอเจนซี่</div><span class="q-b">ค้นหา</span><div class="q-in" style="width:180px">ทุกสินค้า</div><div class="q-in" style="width:160px">ทุกวัน</div><div class="q-in" style="width:160px">ทุกช่องทาง</div></div>
+<div class="q-chips" style="margin-bottom:12px"><span class="q-cp q-on">ทั้งหมด 23</span><span class="q-cp">เดินทาง ส. 26 ธ.ค. · 4</span><span class="q-cp q-da">ถือที่ 0</span><span class="q-cp q-al">⚠ ต้องทำ 3</span><span class="q-cp">รอทางเลือก</span><span class="q-cp">เลยกำหนดเลือก</span><span class="q-cp">มีเงินรอคืน (โอนหลังหมดเวลา) 2</span></div>
+<div class="q-cardx"><table class="q-tbl"><tr><th>เลขจอง</th><th>ลูกค้า · ช่องทาง</th><th>ทริป</th><th style="text-align:right">ยอดรวม</th><th>เงิน</th><th>สถานะ</th></tr><tr><td><b>TR-6912-0203</b><small>จอง อ. 1 ธ.ค.</small></td><td>มาลี ทองดี<small>หน้าเว็บ</small></td><td>เกาะราชา · ส. 26 ธ.ค.<small>2 ผู้ใหญ่</small></td><td class="q-n">8,200.00</td><td>ยังไม่จ่าย</td><td><span class="q-pl q-mu">หมดเวลา</span></td></tr>
+<tr><td><b>TR-6912-0188</b><small>จอง พ. 25 พ.ย.</small></td><td>ภัทรา ส.<small>หน้าเว็บ</small></td><td>เกาะราชา · ส. 26 ธ.ค.<small>2 ผู้ใหญ่ 1 เด็ก</small></td><td class="q-n">11,450.00</td><td>จ่ายครบ · พร้อมเพย์</td><td><span class="q-pl">ยืนยันแล้ว</span></td></tr>
+<tr><td><b>TR-6912-0190</b><small>จอง พฤ. 26 พ.ย.</small></td><td>Chen Yu<small>หน้าเว็บ</small></td><td>เกาะราชา · อา. 27 ธ.ค.<small>2 ผู้ใหญ่</small></td><td class="q-n">8,200.00</td><td>จ่ายแล้ว 2,100.00 · ค้าง 6,100.00</td><td><span class="q-pl">มัดจำแล้ว</span></td></tr>
+<tr><td><b>TR-6912-0195</b><small>จอง ศ. 27 พ.ย.</small></td><td>สมชาย ใจดี<small>หน้าร้าน</small></td><td>เกาะพีพี · จ. 28 ธ.ค.<small>4 ผู้ใหญ่</small></td><td class="q-n">16,400.00</td><td>จ่ายครบ · เงินสด</td><td><span class="q-pl">ยืนยันแล้ว</span></td></tr>
+<tr><td><b>TR-6912-0199</b><small>จอง อา. 29 พ.ย.</small></td><td>Sarah Lee<small>หน้าเว็บ</small></td><td>เกาะราชา · อ. 29 ธ.ค.<small>1 ผู้ใหญ่</small></td><td class="q-n">4,100.00</td><td>จ่ายครบ · โอน</td><td><span class="q-pl">ยืนยันแล้ว</span></td></tr></table></div>
+</div><div class="q-scrim"></div><aside class="q-drw">
+<div class="q-dhd"><div><h2>TR-6912-0203</h2><small>จอง อ. 1 ธ.ค.</small></div><div class="q-r"><span class="q-pl q-al">⚠ หมดเวลา · มีเงินรอคืน</span><span class="q-b" style="padding:8px 12px">✕</span></div></div>
+<div class="q-dbd">
+<div class="q-sec"><h3>ลูกค้า</h3><div class="q-kv"><span style="color:var(--ink)">มาลี ทองดี</span><span class="q-soft">081-xxx-5523</span></div></div>
+<div class="q-sec"><h3>ทริป</h3><div>เกาะราชาใหญ่ เดย์ทริป</div><div class="q-soft">ส. 26 ธ.ค. · 08:00–16:30 · หน้าเว็บ</div></div>
+<div class="q-sec"><h3>เงิน</h3><div class="q-kv q-kb"><span>ยอดรวม</span><span>8,200.00</span></div><div class="q-kv"><span>จ่ายแล้ว</span><span>2,600.00</span></div><div class="q-kv q-kb"><span>ค้างจ่าย</span><span>0.00</span></div></div>
+<div class="q-sec"><h3>เงินที่รับหลังหมดเวลา <span class="q-tid">trips-bk-late-money</span></h3>
+<div class="q-kv"><span>รับหลังหมดเวลา</span><span>2,600.00</span></div><div class="q-kv q-kb"><span>รอคืน</span><span>2,600.00</span></div>
+<div style="border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:4px"><div class="q-kv"><span style="color:var(--ink)">คำขอคืนเงินเต็ม ฿2,600.00 · ยื่นวันนี้</span><span class="q-pl q-da">รออนุมัติ</span></div><span class="q-soft">เหตุ: โอนหลังหมดเวลา — เคยรับเงินหลังหมดเวลาแล้ว</span></div>
+<p class="q-al" role="alert">⚠ คำขอคืน ฿2,100.00 ที่อนุมัติแล้วเมื่อ อ. 1 ธ.ค. 11:05 ถูกแทนด้วยคำขอนี้ (ยอดรวมใหม่) — ถ้าโอนคืนตามคำขอเดิมไปแล้ว อย่าโอนซ้ำ ให้ผู้อนุมัติตรวจก่อน</p><span class="q-b q-w">อนุมัติคืนเงินเต็ม ฿2,600.00</span></div><div class="q-sec"><h3>การรับเงิน</h3>
+<div class="q-kv"><span style="color:var(--ink)">รับเงิน · โอน</span><span>2,100.00</span></div><div class="q-kv"><span class="q-mut">อ. 1 ธ.ค. 10:40 · อ้างอิง KBANK 011201 4471 · รับหลังหมดเวลา</span><span class="q-pl q-da">รอออกเอกสาร</span></div>
+<div class="q-kv"><span style="color:var(--ink)">รับเงิน · พร้อมเพย์</span><span>500.00</span></div><div class="q-kv"><span class="q-mut">อ. 1 ธ.ค. 13:20 · อ้างอิง PP 88213 · รับหลังหมดเวลา</span><span class="q-pl q-da">รอออกเอกสาร</span></div></div>
+<div class="q-sec"><h3>คำขอคืนเงิน</h3>
+<div class="q-kv"><span style="color:var(--ink)">อ. 1 ธ.ค. · คืน 2,600.00 · โอนหลังหมดเวลา</span><span class="q-pl q-da">รออนุมัติ</span></div>
+<div class="q-kv"><span style="color:var(--ink)">อ. 1 ธ.ค. · คืน 2,100.00 · โอนหลังหมดเวลา</span><span class="q-pl q-mu">ถอนคำขอแล้ว</span></div></div>
+</div>
+<div class="q-dft"><span class="q-b q-p q-w" style="grid-column:1 / -1">รับเงินที่โอนหลังหมดเวลา <span class="q-tid" style="background:#fff3">trips-bk-late</span></span><span class="q-b q-ny">เลื่อนวัน / แก้คน <em>· ยังไม่เปิดใช้</em></span><span class="q-b q-ny">ขอยกเลิก / คืนเงิน <em>· ยังไม่เปิดใช้</em></span></div>
+</aside></div></div>
+<div class="q-xrow"><div><p class="q-lbl">22 · 390 (อนุมัติได้)</p><div class="q-xm" style="height:1240px"><div class="q-mtop">☰ หน่วย ทัวร์ราชา</div><aside class="q-drw q-m">
+<div class="q-dhd"><div><h2>TR-6912-0203</h2><small>จอง อ. 1 ธ.ค.</small></div><div class="q-r"><span class="q-pl q-al">⚠ หมดเวลา · มีเงินรอคืน</span><span class="q-b" style="padding:8px 12px">✕</span></div></div>
+<div class="q-dbd">
+<div class="q-sec"><h3>ลูกค้า</h3><div class="q-kv"><span style="color:var(--ink)">มาลี ทองดี</span><span class="q-soft">081-xxx-5523</span></div></div>
+<div class="q-sec"><h3>ทริป</h3><div>เกาะราชาใหญ่ เดย์ทริป</div><div class="q-soft">ส. 26 ธ.ค. · 08:00–16:30 · หน้าเว็บ</div></div>
+<div class="q-sec"><h3>เงิน</h3><div class="q-kv q-kb"><span>ยอดรวม</span><span>8,200.00</span></div><div class="q-kv"><span>จ่ายแล้ว</span><span>2,600.00</span></div><div class="q-kv q-kb"><span>ค้างจ่าย</span><span>0.00</span></div></div>
+<div class="q-sec"><h3>เงินที่รับหลังหมดเวลา</h3>
+<div class="q-kv"><span>รับหลังหมดเวลา</span><span>2,600.00</span></div><div class="q-kv q-kb"><span>รอคืน</span><span>2,600.00</span></div>
+<div style="border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:4px"><div class="q-kv"><span style="color:var(--ink)">คำขอคืนเงินเต็ม ฿2,600.00 · ยื่นวันนี้</span><span class="q-pl q-da">รออนุมัติ</span></div><span class="q-soft">เหตุ: โอนหลังหมดเวลา — เคยรับเงินหลังหมดเวลาแล้ว</span></div>
+<p class="q-al" role="alert">⚠ คำขอคืน ฿2,100.00 ที่อนุมัติแล้วเมื่อ อ. 1 ธ.ค. 11:05 ถูกแทนด้วยคำขอนี้ (ยอดรวมใหม่) — ถ้าโอนคืนตามคำขอเดิมไปแล้ว อย่าโอนซ้ำ ให้ผู้อนุมัติตรวจก่อน</p><span class="q-b q-w">อนุมัติคืนเงินเต็ม ฿2,600.00</span></div><div class="q-sec"><h3>การรับเงิน</h3>
+<div class="q-kv"><span style="color:var(--ink)">รับเงิน · โอน</span><span>2,100.00</span></div><div class="q-kv"><span class="q-mut">อ. 1 ธ.ค. 10:40 · อ้างอิง KBANK 011201 4471 · รับหลังหมดเวลา</span><span class="q-pl q-da">รอออกเอกสาร</span></div>
+<div class="q-kv"><span style="color:var(--ink)">รับเงิน · พร้อมเพย์</span><span>500.00</span></div><div class="q-kv"><span class="q-mut">อ. 1 ธ.ค. 13:20 · อ้างอิง PP 88213 · รับหลังหมดเวลา</span><span class="q-pl q-da">รอออกเอกสาร</span></div></div>
+<div class="q-sec"><h3>คำขอคืนเงิน</h3>
+<div class="q-kv"><span style="color:var(--ink)">อ. 1 ธ.ค. · คืน 2,600.00 · โอนหลังหมดเวลา</span><span class="q-pl q-da">รออนุมัติ</span></div>
+<div class="q-kv"><span style="color:var(--ink)">อ. 1 ธ.ค. · คืน 2,100.00 · โอนหลังหมดเวลา</span><span class="q-pl q-mu">ถอนคำขอแล้ว</span></div></div>
+</div>
+<div class="q-dft"><span class="q-b q-p q-w" style="grid-column:1 / -1">รับเงินที่โอนหลังหมดเวลา</span><span class="q-b q-ny">เลื่อนวัน / แก้คน <em>· ยังไม่เปิดใช้</em></span><span class="q-b q-ny">ขอยกเลิก / คืนเงิน <em>· ยังไม่เปิดใช้</em></span></div>
+</aside></div></div><div><p class="q-lbl">22 · 390 · ผู้ใช้ไม่มีสิทธิ์อนุมัติ/รับเงิน (ระดับ "ใช้งาน")</p><div class="q-xm" style="height:1240px"><div class="q-mtop">☰ หน่วย ทัวร์ราชา</div><aside class="q-drw q-m">
+<div class="q-dhd"><div><h2>TR-6912-0203</h2><small>จอง อ. 1 ธ.ค.</small></div><div class="q-r"><span class="q-pl q-al">⚠ หมดเวลา · มีเงินรอคืน</span><span class="q-b" style="padding:8px 12px">✕</span></div></div>
+<div class="q-dbd">
+<div class="q-sec"><h3>ลูกค้า</h3><div class="q-kv"><span style="color:var(--ink)">มาลี ทองดี</span><span class="q-soft">081-xxx-5523</span></div></div>
+<div class="q-sec"><h3>ทริป</h3><div>เกาะราชาใหญ่ เดย์ทริป</div><div class="q-soft">ส. 26 ธ.ค. · 08:00–16:30 · หน้าเว็บ</div></div>
+<div class="q-sec"><h3>เงิน</h3><div class="q-kv q-kb"><span>ยอดรวม</span><span>8,200.00</span></div><div class="q-kv"><span>จ่ายแล้ว</span><span>2,600.00</span></div><div class="q-kv q-kb"><span>ค้างจ่าย</span><span>0.00</span></div></div>
+<div class="q-sec"><h3>เงินที่รับหลังหมดเวลา</h3>
+<div class="q-kv"><span>รับหลังหมดเวลา</span><span>2,600.00</span></div><div class="q-kv q-kb"><span>รอคืน</span><span>2,600.00</span></div>
+<div style="border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:4px"><div class="q-kv"><span style="color:var(--ink)">คำขอคืนเงินเต็ม ฿2,600.00 · ยื่นวันนี้</span><span class="q-pl q-da">รออนุมัติ</span></div><span class="q-soft">เหตุ: โอนหลังหมดเวลา — เคยรับเงินหลังหมดเวลาแล้ว</span></div>
+<p class="q-mut">ต้องให้ผู้มีสิทธิ์อนุมัติคืนเงินเป็นผู้อนุมัติ</p></div>
+</div>
+<div class="q-dft"><span class="q-b q-ny">เลื่อนวัน / แก้คน <em>· ยังไม่เปิดใช้</em></span><span class="q-b q-ny">ขอยกเลิก / คืนเงิน <em>· ยังไม่เปิดใช้</em></span></div>
+</aside></div></div><div><p class="q-lbl">22 · 390 · คำขอ APPROVED ⇒ ฟอร์มบันทึกโอนคืน</p><div class="q-xm" style="height:1240px"><div class="q-mtop">☰ หน่วย ทัวร์ราชา</div><aside class="q-drw q-m">
+<div class="q-dhd"><div><h2>TR-6912-0203</h2><small>จอง อ. 1 ธ.ค.</small></div><div class="q-r"><span class="q-pl q-al">⚠ หมดเวลา · มีเงินรอคืน</span><span class="q-b" style="padding:8px 12px">✕</span></div></div>
+<div class="q-dbd">
+<div class="q-sec"><h3>ลูกค้า</h3><div class="q-kv"><span style="color:var(--ink)">มาลี ทองดี</span><span class="q-soft">081-xxx-5523</span></div></div>
+<div class="q-sec"><h3>ทริป</h3><div>เกาะราชาใหญ่ เดย์ทริป</div><div class="q-soft">ส. 26 ธ.ค. · 08:00–16:30 · หน้าเว็บ</div></div>
+<div class="q-sec"><h3>เงิน</h3><div class="q-kv q-kb"><span>ยอดรวม</span><span>8,200.00</span></div><div class="q-kv"><span>จ่ายแล้ว</span><span>2,100.00</span></div><div class="q-kv q-kb"><span>ค้างจ่าย</span><span>0.00</span></div></div>
+<div class="q-sec"><h3>เงินที่รับหลังหมดเวลา</h3><div class="q-kv"><span>รับหลังหมดเวลา</span><span>2,100.00</span></div><div class="q-kv q-kb"><span>รอคืน</span><span>2,100.00</span></div>
+<div style="border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:4px"><div class="q-kv"><span style="color:var(--ink)">คำขอคืนเงินเต็ม ฿2,100.00 · ยื่น จ. 30 พ.ย. · 1 วัน</span><span class="q-pl q-da">อนุมัติแล้ว รอโอนคืน</span></div><span class="q-soft">เหตุ: โอนหลังหมดเวลา — เต็ม</span></div>
+<div class="q-fl"><label>โอนคืนทาง</label><div class="q-in">โอน ▾</div></div><span class="q-b q-w">บันทึกว่าโอนคืนแล้ว ฿2,100.00</span></div>
+</div>
+<div class="q-dft"><span class="q-b q-p q-w" style="grid-column:1 / -1">รับเงินที่โอนหลังหมดเวลา</span><span class="q-b q-ny">เลื่อนวัน / แก้คน <em>· ยังไม่เปิดใช้</em></span><span class="q-b q-ny">ขอยกเลิก / คืนเงิน <em>· ยังไม่เปิดใช้</em></span></div>
+</aside></div></div></div></div>

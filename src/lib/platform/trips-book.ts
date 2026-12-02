@@ -85,6 +85,7 @@ import {
   type BookSelection,
   type BookShopInfo,
   type BookSummaryVM,
+  bookLateOf, // TRIPS W1.4b2 ◂
 } from "./trips-book-core";
 import { selfManageVMOf } from "./trips-self-core"; // TRIPS W1.3 ▸ ก้อน "จัดการการจอง" ◂
 import { issueSelfFormNonce } from "./trips-self"; // TRIPS W1.3 ▸ nonce ฟอร์มยืนยันเบอร์ออกจากตัวเปิดหน้า (มติ L6) ◂
@@ -1159,7 +1160,8 @@ async function expiredVMOf(o: Opened, unit: { id: string; tz: string }, dep: Boo
   const now: BookExpiredVM["now"] = !a ? null : a.saleBlock !== null ? { state: "CLOSED", left: 0 } : { state: a.publicLeft <= 0 ? "FULL" : a.showLeft ? "LOW" : "OPEN", left: a.publicLeft };
   const agent = row.collectMode === "AGENT" || !facts || facts.channel.startsWith("AGENT") || facts.agentAccountId !== null;
   const secret = o.secret;
-  const late = row.paidSatang > 0 || (await lateStateOf({ tenantId, unitId: unit.id }, row.bookingId).catch(() => null))?.hadLateRequest !== false; // TRIPS W1.4b ▸ มีเงิน/คำขอ LATE ⇒ ไม่มีลิงก์ถือใหม่ · ก้อนรอบเต็ม (อ่านไม่ได้ ⇒ ซ่อน) ◂
+  const lateState = await lateStateOf({ tenantId, unitId: unit.id }, row.bookingId).catch(() => null); // TRIPS W1.4b2 ▸ ผลเดียวใช้ทั้งซ่อนลิงก์ (เดิม) และก้อนลูกค้า (bookLateOf) ◂
+  const late = row.paidSatang > 0 || lateState?.hadLateRequest !== false; // TRIPS W1.4b ▸ มีเงิน/คำขอ LATE ⇒ ไม่มีลิงก์ถือใหม่ · ก้อนรอบเต็ม (อ่านไม่ได้ ⇒ ซ่อน) ◂
   const open = !late && now !== null && now.state !== "CLOSED" && !agent && (await bookSaleState({ tenantId, unitId: unit.id, productId: dep.productId }, o.now)) === "OPEN"; // TRIPS W1.4b ▸ !late ◂
   // มติ D13: รายการเสริมที่พาไปได้ = ที่หน้าสินค้าเสนอจริง (optionsOf ตัวเดียวกับหน้า) · ที่หน้าไม่เสนอ (เช่นต่อวัน/ต่อคืนของทริปหลายวัน) ⇒ ไม่พา + partial
   const slot: BookDaySlot = { departureId: row.departureId, optionId: dep.optionId, optionName: { text: null, fallback: false }, startsAt: dep.startsAt, startTime: dep.startTime, timeText: dep.timeText, status: "OPEN", publicLeft: now?.left ?? 0, saleBlock: null };
@@ -1180,7 +1182,7 @@ async function expiredVMOf(o: Opened, unit: { id: string; tz: string }, dep: Boo
   const nq = Object.fromEntries(Object.entries(sel?.query ?? {}).filter(([k]) => k.startsWith("n.")));
   // ก้อนรอบเต็มเฉพาะเมื่อถือใหม่ทางเว็บได้ (ไม่ใช่เอเจนซี่ · สินค้ายังรับจองทันที · มติ D4)
   const full = open && now?.state === "FULL" ? await bookFullOf(o.shop, { productId: dep.productId, productSlug: dep.product.slug, unit, date: dep.localDate, slot: t, error: null, want: seats > 0 ? seats : null, nq, lang, locale }, o.now) : null;
-  return { heldUntilDate: held ? utcToLocal(unit.tz, held).ymd : null, heldUntilLocal: held ? localHm(unit.tz, held) : null, now, rehold, full, open, agency: agent };
+  return { heldUntilDate: held ? utcToLocal(unit.tz, held).ymd : null, heldUntilLocal: held ? localHm(unit.tz, held) : null, now, rehold, full, open, agency: agent, late: bookLateOf(lateState) }; // TRIPS W1.4b2 ▸ late ◂
 }
 /** สินค้านี้ต้องเซ็นเอกสารรับทราบความเสี่ยงไหม (ค่าตั้ง trips.waiver.requiredFor · อ่านไม่ได้ ⇒ ไม่แสดงรายการนี้) */
 async function waiverRequiredOf(tenantId: string, unitId: string, dep: BookDepartureRow, now: Date): Promise<boolean> {

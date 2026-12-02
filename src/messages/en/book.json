@@ -243,7 +243,7 @@
     "reholdNote": "You'll get a new booking code and need to enter your details again. Prices are current prices. Please check pickup and extras again on the next page.",
     "reholdPartial": "Some of your earlier choices are no longer available — check before holding",
     "expiredPaidTitle": "Already transferred after the hold expired?",
-    "expiredPaidHow": "The shop will check your transfer and confirm the booking if seats are still available, or refund you in full.",
+    "expiredPaidHow": "The shop will check your transfer and confirm the booking if seats are still available and the amount covers what is due, or refund you in full.",
     "code": "Booking code {code}",
     "total": "Booking total",
     "pay": {
@@ -271,7 +271,15 @@
     "cancelled": "This booking has been cancelled",
     "ended": "This trip has been completed. Thank you for travelling with us.",
     "lines": "Items",
-    "pending": "This booking is waiting for the shop to confirm. If you have questions, contact the shop {contact} with booking code {code}"
+    "pending": "This booking is waiting for the shop to confirm. If you have questions, contact the shop {contact} with booking code {code}",
+    "lateTitle": "The shop has recorded the transfer you made after your hold expired",
+    "lateRefund": "We received {amount}, but this booking can no longer be confirmed. The shop will refund this amount in full.",
+    "lateReceived": "The shop received {amount}",
+    "lateQuoted": "The shop is reviewing the refund",
+    "lateApproved": "The shop has approved the refund and will transfer it back",
+    "lateDone": "The shop has recorded the refund of {amount}",
+    "lateAsk": "Questions about this money? Contact the shop {contact} with booking code {code}",
+    "lateAskNoContact": "Questions about this money? Contact the shop with booking code {code}"
   },
   "todo": {
     "title": "Before you travel",
