@@ -1817,12 +1817,13 @@ async function changeImpl(ctx: unknown, input: unknown, opts?: BookingOpts): Pro
 }
 
 // TRIPS T1.6a2 ▸ ย้ายการจองออกจากรอบที่ร้านยกเลิก (ลูกผสม N6 · มติ A1 A2 A7 · ผู้เรียก = resolveCancelledBooking MOVE ในธุรกรรมของตัวเอง หลังด่านความยินยอม/ปลายทาง) ◂
+export type MoveCancelledResult = { version: number; status: string; dueAt: string; snapshotSha256Before: string };
 export type MoveCancelledInput = { bookingId: string; expectedVersion: number; fromDepartureId: string; to: RebaseTarget; seats: number; balanceDueAt: Date | null };
 /**
  * ลำดับล็อก: advisory การจอง (คลาสเดียวกับ change) → สินค้า + สองรอบเรียง id (moveCoreTx · ctx ช่องทาง COUNTER) → การจอง FOR UPDATE (รุ่น/สถานะ/รอบต้นทาง) →
  * snapshot ลูกผสม (rebaseSnapshotTravel) → การจอง/รายการ active → งวด (retimeTripDuesInTx · ยอดเดิม · dueAt ใหม่) · ไม่แตะเงิน/โปรโมชัน/ตารางยกเลิก · ผิด ⇒ throw BookingAbort
  */
-export async function moveCancelledBookingInTx(tx: Tx, c: Ctx, g: Gate, policies: CapacityPolicies, v: MoveCancelledInput): Promise<{ version: number; status: string; dueAt: string; snapshotSha256Before: string }> {
+export async function moveCancelledBookingInTx(tx: Tx, c: Ctx, g: Gate, policies: CapacityPolicies, v: MoveCancelledInput): Promise<MoveCancelledResult> {
   await lockTripsKey(tx, "change", v.bookingId);
   if (v.seats > 0) await moveCoreTx(tx, g, c, { fromDepartureId: v.fromDepartureId, toDepartureId: v.to.id, qty: v.seats }, policies);
   const b = (await tx.$queryRaw<{ status: string; version: number; departureId: string; policySnapshot: unknown }[]>`
