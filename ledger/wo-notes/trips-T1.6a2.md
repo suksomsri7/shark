@@ -30,3 +30,16 @@
 - ราคาเทียบในลิ้นชักไม่รวมของเสริม/รถรับส่ง (ข้อ 5)
 - testid ใหม่ (`trips-bk-resolve-move` · `trips-bk-resolve-move-none`) ยังไม่อยู่ใน `scripts/trips-ui-inventory.json` (a1 ก็ไม่ได้เพิ่ม)
 - ยังไม่ได้ลองบนเบราว์เซอร์ (ภาพ 1440/390 th/en · กดจริง: ย้ายแล้วรัน runPaymentDue)
+
+## งบ (เทียบ merge-base(HEAD, session/trips) = 3fd817c97)
+cancel-departure.ts +153/−9 (+240/−12) · cancel-departure-core.ts +25/−0 (+50/−4) · cancel-departure-actions.ts +6/−2 (+10/−2) · DepartureCancel*.tsx +104/−1 (+120/−6 · DepartureCancelMove.tsx ใหม่ 100) · booking.ts +31/−0 (+35/−0) · snapshot.ts +22/−0 (+25/−0) · th +20/−1 · en +20/−1 (+30/−2) · money.ts +11/−1 (C1 +25 · ลบ 1 = บรรทัดกุญแจเตือน) · pdpa.ts +9/−0 (C1 +15) · jobs.ts 0 · refund.ts 0 · index.ts 0 · ไม่มี migration
+
+## ผลรัน (ครั้งสุดท้าย · หลัง 9925eb559)
+- `qc-trips-t1.6` **112/116** (a1 90/91 · a2 22/25) — PC 9/9 · S 10/11 · P 5/5 · CD 16/16 · GD 6/6 · RF 13/13 · NM 11/11 · MV 22/25 · RC 3/3 · AC 4/4 · PG 10/10 · PM 3/3
+  - งบ (รอผู้เขียนข้อสอบเพิ่ม C1 ในตัวช่วยเลน): **S-3** (pdpa.ts "ต้องห้าม") · **MV-1** (money.ts · pdpa.ts "นอกตาราง a2")
+  - **ข้อสอบน่าจะผิด MV-4** (ข้อย่อยสุดท้าย "กุญแจเตือน 1 วัน"): `tripsMsgKey` (notify-core.ts:28–34 · ของ T1.8) รับ id เฉพาะ `^[a-z0-9_-]{1,64}$` และ**แปลงตัวเลขเป็นตัวอักษร** (`keyId` 0–9 → A–J) ⇒ (ก) id รอบของฟิกซ์เจอร์ `rid("T")` = `t16qc_T_…` มีตัวพิมพ์ใหญ่ ⇒ คืน null ("กุญแจเตือน 1 วัน null") (ข) ต่อให้ id ถูกรูป กุญแจก็ไม่มีทางมี `D("T")` หรือ `"2027-04-21"` ดิบ ๆ อยู่ข้างใน · ส่วนของใบในข้อนี้ผ่านหมด (daysBefore 0→1 · cancelChoice null · quoteBookSelfCancel เปิด · TripBooking.departureId/travelDate = รอบใหม่ ซึ่งเป็นอินพุตของกุญแจ)
+  - **ข้อสอบน่าจะผิด MV-12**: ข้อตรวจ `movedProblems(Wp1, …, p1)` รันหลังย้าย Wp2 ออกจากรอบ W เดียวกันแล้ว ⇒ sold ของ W 2→0 แต่ข้อสอบคาด 2−1 = 1 ("ที่นั่ง ต้นทาง 2→0 ปลายทาง 0→1 (qty 1)") · ส่วนตัดสินของ X16 (−102/+91 ปฏิเสธไม่เขียน · +90 · −87 ผ่าน) ผ่าน
+- `qc-trips-w1.4b` 129/132 — S-1 S-3 (pdpa.ts นอกขอบเขต) · S-4 (money.ts ก้อนที่ไม่มีป้าย W1.4b — ของ a2) = งบ/ขอบเขต C1 ทั้งหมด
+- `qc-trips-t1.8` 107/108 — S-1 (money.ts · pdpa.ts นอกขอบเขต §3 ของ T1.8) = งบ C1
+- `qc-trips-t1.3` 124/124
+- typecheck (ครั้งเดียว) สะอาด exit 0 · fitness 54/54 (CRITICAL 0 MAJOR 0 MINOR 0)
