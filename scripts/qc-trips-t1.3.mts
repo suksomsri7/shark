@@ -22,6 +22,7 @@ import { isDeepStrictEqual } from "node:util";
 import pg from "pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import { fromT18Lane, t18ControlOk } from "./trips-lane-t18.mjs"; // ORACLE-EDIT (T1.8a รอบ 3 · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.8 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §3 ของ T1.8 เท่านั้น
+import { fromW14b2Lane } from "./trips-lane-w14b2.mjs"; // ORACLE-EDIT W1.4b2 รอบ 6 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ W1.4b2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ W1.4b2 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import * as FX from "./trips-fixture.mjs";
 
 const LABEL = "qc-trips-t1.3";
@@ -120,6 +121,8 @@ const ROW_KEYS = ["bookingId", "code", "status", "version", "productId", "produc
   "bookerName", "bookerPurged", "channel", "agentAccountId", "agentRef", "collectMode", "currency", "pax", "extras", "payableSatang", "paidSatang", "refundedSatang", "outstandingSatang", "money",
   "lastTender", "nextDue", "hold", "refund", "attention", "badge", "createdAt", "createdLocal"];
 const DETAIL_ACTIONS = ["pay", "qr", "approve", "reject", "cancel", "change", "refund"];
+/** ORACLE-EDIT W1.4b2 รอบ 6 (มติ K7 ของใบ W1.4b2 · ถดถอยเลน): ชิป chips.late / ปุ่ม actions.late ของใบ W1.4b2 — มีคีย์ ⇒ ต้องเท่าค่าที่คาด (seed ไม่มีการจองหมดเวลาที่มีเงิน ⇒ 0 / false) · ไม่มีคีย์ (ก่อนรวม) ⇒ ไม่เพิ่ม */
+const w14b2Late = (o: unknown, want: number | boolean): Record<string, unknown> => (o !== null && typeof o === "object" && "late" in (o as object) ? { late: want } : {});
 const TESTIDS_FIXED = ["trips-bk", "trips-bk-seg-all", "trips-bk-seg-refunds", "trips-bk-seg-docs", "trips-bk-new", "trips-bk-search", "trips-bk-filter-product", "trips-bk-filter-when",
   "trips-bk-filter-channel", "trips-bk-chip-all", "trips-bk-chip-day", "trips-bk-chip-hold", "trips-bk-chip-attention", "trips-bk-table", "trips-bk-cards", "trips-bk-empty", "trips-bk-truncated",
   "trips-bk-footer", "trips-bk-name-capped", "trips-bk-detail", "trips-bk-detail-close", "trips-bk-status", "trips-bk-customer", "trips-bk-items", "trips-bk-money", "trips-bk-dues", "trips-bk-payments",
@@ -452,12 +455,12 @@ try {
     ok(git(["cat-file", "-t", BASE_SHA]).trim() === "commit", `หา BASE ${BASE_SHA} ไม่เจอ`);
     const sameAsSession = (f: string) => git(["diff", "--name-only", "session/trips", "--", f]).trim() === "" && git(["ls-files", "--others", "--exclude-standard", "--", f]).trim() === "";
     const changed = [...new Set([...git(["diff", "--name-only", BASE_SHA, "--", ...FORBIDDEN_PATHS]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", ...FORBIDDEN_PATHS]).split("\n")].filter(Boolean))];
-    const touched = changed.filter((f) => !sameAsSession(f) && !t16Allowed(f) && !fromT18Lane(ROOT, f)); ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3) · ORACLE-EDIT T1.6 (C9): คง t16Allowed คู่กัน (รวมเลน รอบ 4)
+    const touched = changed.filter((f) => !sameAsSession(f) && !t16Allowed(f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f)); ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3) · ORACLE-EDIT T1.6 (C9): คง t16Allowed คู่กัน (รวมเลน รอบ 4)
     ok(touched.length === 0, `แตะไฟล์ต้องห้าม: ${touched.slice(0, 6).join(", ")}`);
     const over: string[] = [];
     for (const [f, maxDel, maxAdd] of LIMITED) {
       const line = git(["diff", "--numstat", BASE_SHA, "--", f]).trim();
-      if (!line || sameAsSession(f) || t16Allowed(f)) continue; // ORACLE-EDIT T1.6 (C9 · ถดถอยเลน): ส่วนที่ต่างจาก session/trips เป็นของ T1.6a1 และอยู่ในงบ §1 ของ T1.6
+      if (!line || sameAsSession(f) || t16Allowed(f) || fromW14b2Lane(ROOT, f)) continue; // ORACLE-EDIT T1.6 (C9 · ถดถอยเลน): ส่วนที่ต่างจาก session/trips เป็นของ T1.6a1 และอยู่ในงบ §1 ของ T1.6
       const [a, d] = line.split("\t").map(Number);
       if (d > maxDel || (maxAdd !== null && a > maxAdd)) over.push(`${f} +${a}/−${d} (ได้ +${maxAdd ?? "∞"}/−${maxDel})`);
     }
@@ -677,7 +680,7 @@ try {
   });
   await st("LV-5", "ชิป/ท้ายตาราง (ภาพ :41 :55): ทั้งหมด 3 · เดินทาง 2026-11-14 = 3 · ถือที่ 0 · ต้องทำ 0 · total 3 shown 3 ไม่ถูกตัด · ยอดรวม ฿23,750.00 · คำขอคืนเงินเปิด 0 · เอกสารรอออก 0", () => {
     eq([L0.chips, L0.total, L0.shown, L0.truncated, L0.cap, L0.sumPayableSatang, L0.segments],
-      [{ all: 3, day: { date: D14, n: 3 }, hold: 0, attention: 0 }, 3, 3, false, constOf("TRIPS_BOOKING_LIST_CAP"), SEED_PAYABLE.pattra + SEED_PAYABLE.chen + SEED_PAYABLE.wittaya, { refundsOpen: 0, docsWaiting: 0 }], "ชิป/ท้าย");
+      [{ all: 3, day: { date: D14, n: 3 }, hold: 0, attention: 0, ...w14b2Late(L0.chips, 0) }, 3, 3, false, constOf("TRIPS_BOOKING_LIST_CAP"), SEED_PAYABLE.pattra + SEED_PAYABLE.chen + SEED_PAYABLE.wittaya, { refundsOpen: 0, docsWaiting: 0 }], "ชิป/ท้าย");
   });
   await st("LV-6", "หน้าต่างวัน ณ 12 พ.ย.: today 0 · tomorrow 0 · next7 3 · past30 0 · all 3 · date=2026-11-14 3 · date=2026-11-15 0", async () => {
     const n = async (i: Rec) => num(VM(await lvSeed(i), fmt(i)).total);
@@ -769,7 +772,7 @@ try {
     eq(D0.travellers, { seats: 3, names: [], formsAvailable: false }, "ผู้เดินทาง");
   });
   await st("DV-7", "ปุ่มของเจ้าของ (CONFIRMED · ค้าง · THB · ร้านเก็บ): pay qr = true · approve reject cancel = false · change refund = false เสมอ", () => {
-    eq(D0.actions, { pay: true, qr: true, approve: false, reject: false, cancel: false, change: false, refund: false }, "actions");
+    eq(D0.actions, { pay: true, qr: true, approve: false, reject: false, cancel: false, change: false, refund: false, ...w14b2Late(D0.actions, false) }, "actions");
   });
   await st("DV-8", "ไม่มี/คีย์แปลก: bookingId ที่ไม่มี ⇒ NOT_FOUND · คีย์แปลก ⇒ INVALID_INPUT · Chen Yu ที่นั่ง 2 บรรทัด 2", async () => {
     codeR(await dvSeed("nope-booking"), "NOT_FOUND", "ไม่มี");
@@ -934,7 +937,7 @@ try {
     const b = await needB("conf", () => mkBooking());
     const vm = VM(await lv("v", { when: "all" }), "v list");
     eq([vm.flags, asRec(vm.segments)?.docsWaiting], [{ canPay: false, canApprove: false, canCancel: false, canSeeMoney: false, canCreate: false }, null], "flags");
-    eq(asRec(VM(await dv("v", b.id), "v detail").actions), Object.fromEntries(DETAIL_ACTIONS.map((k) => [k, false])), "actions");
+    const vAct = asRec(VM(await dv("v", b.id), "v detail").actions); eq(vAct, { ...Object.fromEntries(DETAIL_ACTIONS.map((k) => [k, false])), ...w14b2Late(vAct, false) }, "actions");
     codeR(await call("loadBookingDocsVM", ctxOf("v"), { unitId: uA }, { now: new Date(NOW0) }), "FORBIDDEN", "docs");
     codeR(await call("loadCashDayVM", ctxOf("v"), { unitId: uA }, { now: new Date(NOW0) }), "FORBIDDEN", "cash");
     okR(await call("tripsPageGate", ctxOf("v"), { unitId: uA, page: "bookings" }), "pageGate v");
@@ -944,7 +947,7 @@ try {
     const b = await needB("conf", () => mkBooking());
     const vm = VM(await lv("vp", { when: "all" }), "vp list");
     eq([asRec(vm.flags)?.canPay, asRec(vm.flags)?.canSeeMoney, asRec(vm.flags)?.canApprove], [true, true, false], "flags");
-    eq(asRec(VM(await dv("vp", b.id), "vp detail").actions), { pay: true, qr: true, approve: false, reject: false, cancel: false, change: false, refund: false }, "actions");
+    const vpAct = asRec(VM(await dv("vp", b.id), "vp detail").actions); eq(vpAct, { pay: true, qr: true, approve: false, reject: false, cancel: false, change: false, refund: false, ...w14b2Late(vpAct, false) }, "actions");
     VM(await call("loadBookingDocsVM", ctxOf("vp"), { unitId: uA }, { now: new Date(NOW0) }), "docs vp");
     VM(await call("loadCashDayVM", ctxOf("vp"), { unitId: uA }, { now: new Date(NOW0) }), "cash vp");
   });

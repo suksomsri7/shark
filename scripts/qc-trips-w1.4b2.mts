@@ -36,6 +36,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import * as FX from "./trips-fixture.mjs";
 import { fromMainMerge } from "./trips-main-merge.mjs";
+import { W14B2_FILES, W14B2_ORACLE, w14b2ControlOk } from "./trips-lane-w14b2.mjs"; // ORACLE รอบ 6: ตัวช่วยเลนของใบนี้ (ใช้ในข้อขอบเขตของใบอื่น) — S-1 ตรวจว่าตารางเท่ากับของข้อสอบนี้
 
 const LABEL = "qc-trips-w1.4b2";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -101,14 +102,14 @@ const F_DIALOG = CMP + "LatePaymentDialog.tsx", F_BOX = CMP + "LateMoneyBox.tsx"
 const NEW_FILES: [string, number][] = [[F_DIALOG, 235], [F_BOX, 95]]; // ORACLE รอบ 5: กล่อง ≤ 235 (มติรอบ 5 · Q1–Q7) · รอบ 3: ≤ 215 (มติ L)
 /** ไฟล์เดิมที่แก้ได้ (§2): [ไฟล์, ลบสูงสุด, เพิ่มสูงสุด] */
 const LIMITED: [string, number, number][] = [
-  [MOD + "booking-screens.ts", 19, 110], [MOD + "booking-view-core.ts", 0, 52] /* ORACLE รอบ 5: +52 */, [CMP + "BookingDrawer.tsx", 4, 24] /* ORACLE-EDIT ผู้คุม 1 ธ.ค.: งบลบ −4 (บรรทัดเดิมที่ต้องแก้จริง) */, [CMP + "BookingsScreen.tsx", 0, 14], [CMP + "BookingParts.tsx", 3, 16] /* ORACLE รอบ 5: ผู้คุมรับฝั่งลบ −3 (บรรทัดป้าย Q7) */,
+  [MOD + "booking-screens.ts", 19, 110], [MOD + "booking-view-core.ts", 0, 52] /* ORACLE รอบ 5: +52 */, [CMP + "BookingDrawer.tsx", 4, 24] /* ORACLE-EDIT ผู้คุม 1 ธ.ค.: งบลบ −4 (บรรทัดเดิมที่ต้องแก้จริง) */, [CMP + "BookingsScreen.tsx", 0, 14], [CMP + "BookingParts.tsx", 4, 27] /* ORACLE รอบ 6: มติผู้คุม −4/+27 (ตัวดัก Esc ของ R1 + การอ่านภาษาของ R2) · รอบ 5: −3/+16 */,
   [CMP + "BookingDialogs.tsx", 0, 38] /* ORACLE รอบ 5: +38 */, [CMP + "DepartureCancel.tsx", 2, 11], ["src/lib/platform/trips-book-core.ts", 0, 20], ["src/lib/platform/trips-book.ts", 2, 16], ["src/components/book/BookReservation.tsx", 6, 42],
   ["src/messages/th/trips.json", 6, 114], ["src/messages/en/trips.json", 6, 114] /* ORACLE รอบ 5: −6/+114 */, ["src/messages/th/book.json", 2, 10], ["src/messages/en/book.json", 2, 10], ["scripts/visual-trips.mts", 2, 90] /* ORACLE รอบ 5: −2/+90 */,
   ["src/app/book/[shop]/my/[token]/page.tsx", 2, 8], // ORACLE รอบ 2 · มติ K1 (งบใหม่ + หน้า my/[token] จาก K4)
   [MOD + "refund.ts", 6, 54], // ORACLE รอบ 5 · มติรอบ 5 (Q5) −6/+54 · รอบ 4 · มติ N (เดิม −6/+40) · รอบ 3 · มติ L1: ไฟล์ b1 ไฟล์เดียวที่แก้ได้ (ในรั้ว TRIPS W1.4b2 — S-3)
 ];
 /** ไฟล์ของผู้เขียนข้อสอบ/ผู้คุม (ไม่นับเป็นการแตะของ builder) */
-const ORACLE_FILES = ["scripts/qc-trips-w1.4b2.mts"];
+const ORACLE_FILES = ["scripts/qc-trips-w1.4b2.mts", ...W14B2_ORACLE]; // ORACLE รอบ 6: + ตัวช่วยเลน + ข้อสอบใบอื่นที่แก้ ORACLE-EDIT W1.4b2 (ถดถอยเลน)
 const LATE_REASONS = ["LATE_HISTORY", "OVERPAID", "NOT_SELLABLE", "DEPARTURE_CLOSED", "STARTED", "CUTOFF", "SOLD_OUT", "SHORT", "PROMO_UNAVAILABLE"];
 const R = FX.PRODUCT_RACHA;
 const ADULT = R.adultSatang, PARK = R.parkAdultSatang; // 350,000 · 60,000
@@ -778,6 +779,9 @@ try {
       const [a, d] = line.split("\t").map(Number); if ((d ?? 0) > maxD || (a ?? 0) > maxA) bad.push(`${f} +${a}/−${d} (ได้ +${maxA}/−${maxD})`);
     }
     ok(bad.length === 0, `เกินงบ: ${bad.join(" · ")}`);
+    // ORACLE รอบ 6: ตารางของตัวช่วยเลน (trips-lane-w14b2 · ใช้ในข้อขอบเขตของใบอื่น) = NEW_FILES + LIMITED ของข้อนี้ · ตัวควบคุมของตัวช่วยผ่าน (ปฏิเสธไฟล์นอกตาราง/เกินงบ)
+    const mine = [...NEW_FILES.map(([f, n]) => `${f}|0|${n}`), ...LIMITED.map(([f, d, a]) => `${f}|${d}|${a}`)].sort(), lane = W14B2_FILES.map(([f, d, a]) => `${f}|${d}|${a}`).sort();
+    eq(lane, mine, "ตารางตัวช่วยเลน W1.4b2"); ok(w14b2ControlOk(ROOT), "ตัวควบคุมของตัวช่วยเลน W1.4b2 ไม่ผ่าน");
   });
   await st("S-2", "[code] ไม่มี migration · ไม่มีคีย์ค่าตั้ง/คีย์สิทธิ์ใหม่: prisma/** src/lib/core/** src/lib/staff/** src/lib/payment/** src/app/api/** proxy.ts next.config.* ไม่ถูกแตะ", () => {
     const re = [/^prisma\//, /^src\/lib\/(core|staff|payment)\//, /^src\/app\/api\//, /^(src\/)?proxy\.ts$/, /^next\.config\./];
@@ -1626,17 +1630,55 @@ try {
     const fb = [...FORBID(fth["bookings.cash.lateTotalPast"] ?? ""), ...FORBID(fen["bookings.cash.lateTotalPast"] ?? "")]; if (fb.length) bad.push(`คำต้องห้าม ${fb.join(",")}`);
     ok(bad.length === 0, bad.join(" · "));
   });
-  await st("R5-7", "[render+code] Q7 (ระดับโค้ด — ภาพจอ 1440/มือถือเป็นของผู้คุม/นักล่า): ป้าย alert LATE_REFUND (BookingBadge) — องค์ประกอบข้อความมีคลาส md:whitespace-nowrap (ไม่ตัดบนจอกว้าง) และไม่มี whitespace-nowrap/truncate ไร้เงื่อนไข (ตัดได้บนมือถือ) · ข้อความ = \"หมดเวลา · มีเงินรอคืน\" · ตัวควบคุม: ป้าย EXPIRED ธรรมดาเรนเดอร์ได้", () => {
-    const Badge = PARTS.mod?.BookingBadge; const h = render(Badge, { row: { badge: { kind: "LATE_REFUND", shape: "alert" }, hold: null, status: "EXPIRED" }, today: ymdBkk(RNOW), "data-testid": "qc-badge" });
-    const label = tpl("th", "bookings.attention.LATE_REFUND"); ok(unent(h).includes(label), `ป้าย "${unent(h)}"`);
-    const el = [...h.matchAll(/<(\w+)\b([^>]*)>([^<]*)<\/\1>/g)].find((m) => norm(decode(m[3] ?? "")) === label); ok(el, `ไม่พบองค์ประกอบข้อความ "${label}" ใน ${h.slice(0, 300)}`);
-    const cls = (/\sclass="([^"]*)"/.exec(el?.[2] ?? "")?.[1] ?? "").split(/\s+/); const outer = (/\sclass="([^"]*)"/.exec(/^<\w+\b[^>]*>/.exec(h)?.[0] ?? "")?.[1] ?? "").split(/\s+/);
-    ok(cls.includes("md:whitespace-nowrap"), `คลาสข้อความ ${fmt(cls)} ไม่มี md:whitespace-nowrap`);
-    ok(![...cls, ...outer].some((c) => c === "whitespace-nowrap" || c === "truncate"), `มี nowrap/truncate ไร้เงื่อนไข ${fmt([cls, outer])}`);
-    const h0 = render(Badge, { row: { badge: { kind: "EXPIRED", shape: "muted" }, hold: null, status: "EXPIRED" }, today: ymdBkk(RNOW), "data-testid": "qc-badge" }); ok(unent(h0).includes(tpl("th", "bookings.status.EXPIRED")), "ตัวควบคุม");
+  await st("R5-7", "[render+code] Q7 → มติ R2 (ORACLE รอบ 6 · ระดับโค้ด/เรนเดอร์ — ความกว้างตารางจริงที่ 1024/1280/1440 เป็นของผู้คุมบนเบราว์เซอร์): ป้าย alert LATE_REFUND (BookingBadge) — ไทย: องค์ประกอบข้อความไม่ตัดบรรทัดตั้งแต่ 1280 (xl:whitespace-nowrap หรือ min-[1280px]:whitespace-nowrap) · อังกฤษ: ไม่มี nowrap ทุกเบรกพอยต์ (ตัดที่ช่องว่างได้) · ทุกภาษา: ไม่มี nowrap ที่เบรกพอยต์ต่ำกว่า xl (ไม่มี md:/lg:/sm:whitespace-nowrap ⇒ จอ 1024 ไม่กว้างกว่าก่อน Q7) ไม่มี whitespace-nowrap/truncate ไร้เงื่อนไข · ข้อความตรงคีย์ th/en · ตัวควบคุม: ป้าย EXPIRED ธรรมดาเรนเดอร์ได้", () => {
+    const Badge = PARTS.mod?.BookingBadge; const bad: string[] = [];
+    const classesOf = (lang: "th" | "en") => {
+      const h = render(Badge, { row: { badge: { kind: "LATE_REFUND", shape: "alert" }, hold: null, status: "EXPIRED" }, today: ymdBkk(RNOW), "data-testid": "qc-badge" }, lang);
+      const label = tpl(lang, "bookings.attention.LATE_REFUND"); const el = [...h.matchAll(/<(\w+)\b([^>]*)>([^<]*)<\/\1>/g)].find((m) => norm(decode(m[3] ?? "")) === norm(label));
+      if (!el) { bad.push(`${lang}: ไม่พบองค์ประกอบข้อความ "${label}" ใน ${h.slice(0, 200)}`); return null; }
+      const cls = (/\sclass="([^"]*)"/.exec(el[2] ?? "")?.[1] ?? "").split(/\s+/).filter(Boolean); const outer = (/\sclass="([^"]*)"/.exec(/^<\w+\b[^>]*>/.exec(h)?.[0] ?? "")?.[1] ?? "").split(/\s+/).filter(Boolean);
+      return { cls, all: [...cls, ...outer] };
+    };
+    const XL = new Set(["xl:whitespace-nowrap", "min-[1280px]:whitespace-nowrap"]);
+    const NOWRAP = (c: string) => /(^|:)whitespace-nowrap$/.test(c) || /(^|:)truncate$/.test(c) || /(^|:)text-nowrap$/.test(c);
+    const th = classesOf("th"), en = classesOf("en");
+    if (th) { if (!th.cls.some((c) => XL.has(c))) bad.push(`ไทย: ไม่มี nowrap ตั้งแต่ 1280 ${fmt(th.cls)}`); const low = th.all.filter((c) => NOWRAP(c) && !XL.has(c) && !/^2xl:/.test(c)); if (low.length) bad.push(`ไทย: nowrap ต่ำกว่า xl/ไร้เงื่อนไข ${fmt(low)}`); }
+    if (en) { const nw = en.all.filter(NOWRAP); if (nw.length) bad.push(`อังกฤษ: มี nowrap ${fmt(nw)} (ต้องตัดได้)`); }
+    const h0 = render(Badge, { row: { badge: { kind: "EXPIRED", shape: "muted" }, hold: null, status: "EXPIRED" }, today: ymdBkk(RNOW), "data-testid": "qc-badge" }); if (!unent(h0).includes(tpl("th", "bookings.status.EXPIRED"))) bad.push("ตัวควบคุม EXPIRED");
+    ok(bad.length === 0, bad.join(" · "));
   });
   console.log(`     · ผลจริงกลุ่ม R5: ${JSON.stringify(R5R)}`);
   groupLine("R5");
+
+  // ═══════════════ R6 มติผู้คุม รอบ 6 · R1 (ORACLE รอบ 6 · ระดับโค้ด/เรนเดอร์ — การกด Esc จริงบนเบราว์เซอร์เป็นของผู้คุม) ═══════════════
+  console.log("\n── R6: มติรอบ 6 R1 (หลังผลบันทึกขึ้น Esc ปิดทันทีไม่ถาม · ก่อนบันทึกยังถาม) [โค้ด] ──");
+  await st("R6-1", "[code+render] R1: (ก) กล่องรับเงินหลังหมดเวลาบอก BkDialog ว่างานจบเมื่อผลบันทึกขึ้น (settled ผูกกับสภาพที่เรนเดอร์ trips-late-result) · (ข) BkDialog มีตัวดัก keydown แบบ capture (ทำงานก่อนตัวดักของ Dialog ซึ่งถาม) ที่เมื่อ settled: Escape ⇒ หยุดการส่งต่อ + เรียก onClose ตรง (ไม่ผ่าน window.confirm) · ตัวดักนี้ไม่มี confirm · (ค) ตัวควบคุม ก่อนบันทึกยังถาม: เมื่อไม่ settled ตัวดักไม่ปิดเอง (ค่าที่ใช้ = null) · close ของ BkDialog ยังมี window.confirm เมื่อ dirty · Dialog (ProductsScreenParts.tsx) ตรงกับ BASE และยังถามเมื่อ dirty/พิมพ์ · กล่องอื่นที่ใช้ BkDialog ไม่ส่ง settled (พฤติกรรมเดิม) · กล่อง RV ก่อนบันทึกเรนเดอร์ได้ ไม่มีก้อนผล", async () => {
+    const bad: string[] = []; const dlg = stripComments(read(F_DIALOG)); const parts = stripComments(read(CMP + "BookingParts.tsx"));
+    const bkTag = /<BkDialog\b[^>]*data-testid="trips-late-dialog"[^>]*>/.exec(dlg)?.[0] ?? ""; const sv = /\ssettled=\{([^}]*)\}/.exec(bkTag)?.[1]?.trim() ?? "";
+    const doneVar = /^(?:(\w+)\s*!==?\s*null|!!\s*(\w+)|(\w+)\s*!=\s*null|Boolean\(\s*(\w+)\s*\))$/.exec(sv); const dv = doneVar ? (doneVar[1] ?? doneVar[2] ?? doneVar[3] ?? doneVar[4]) : "";
+    if (!bkTag) bad.push("ไม่พบ <BkDialog data-testid=trips-late-dialog>"); else if (!dv) bad.push(`กล่องไม่ส่ง settled ที่ผูกกับผล (settled={${sv}})`);
+    else if (!new RegExp(`\\{\\s*${dv}\\s*\\?[\\s\\S]{0,400}data-testid="trips-late-result"`).test(dlg)) bad.push(`ก้อนผล trips-late-result ไม่ได้เรนเดอร์ใต้ ${dv} (settled ไม่ผูกกับก้อนผล)`);
+    const i0 = parts.indexOf("export function BkDialog"); const bkd = i0 < 0 ? "" : parts.slice(i0, parts.indexOf("\nexport function", i0 + 10));
+    if (!bkd) bad.push("ไม่พบ BkDialog"); else {
+      if (!/^export function BkDialog\(\{[^}]*\bsettled\b/.test(bkd)) bad.push("BkDialog ไม่รับ settled");
+      const cap = /addEventListener\(\s*"keydown"\s*,\s*(\w+)\s*,\s*true\s*\)/.exec(bkd); const hn = cap?.[1] ?? "";
+      if (!hn) bad.push("ไม่มีตัวดัก keydown แบบ capture"); else {
+        const hs = bkd.indexOf(`const ${hn} =`); const body = hs < 0 ? "" : bkd.slice(hs, bkd.indexOf("\n    };", hs) + 7);
+        if (!/Escape/.test(body)) bad.push("ตัวดักไม่ดู Escape"); if (/confirm\(/.test(body)) bad.push("ตัวดัก capture มี confirm");
+        if (!/stopPropagation\(\)/.test(body) && !/stopImmediatePropagation\(\)/.test(body)) bad.push("ตัวดักไม่หยุดการส่งต่อ (Dialog จะถามต่อ)");
+        const ref = /(\w+)\.current\s*=\s*settled\s*\?\s*onClose\s*:\s*null/.exec(bkd); const direct = /if\s*\(\s*settled\s*\)[^;]*onClose\(/.test(body);
+        if (!ref && !direct) bad.push("เมื่อ settled ไม่เรียก onClose ตรง (หรือไม่เป็น null เมื่อไม่ settled)");
+        else if (ref && !new RegExp(`${ref[1]}\\.current`).test(body)) bad.push(`ตัวดักไม่อ่าน ${ref[1]}`);
+      }
+      const close = /const close = \(\) => \{[\s\S]*?\n  \};/.exec(bkd)?.[0] ?? ""; if (!/dirty[\s\S]*window\.confirm\(/.test(close)) bad.push("ตัวควบคุม: close ของ BkDialog ไม่ถามเมื่อ dirty แล้ว");
+    }
+    const psp = "src/components/trips/ProductsScreenParts.tsx"; if (git(["diff", "--name-only", BASE, "--", psp]).trim()) bad.push("ตัวควบคุม: Dialog (ProductsScreenParts.tsx) ต่างจาก BASE");
+    if (!/\(st\.dirty \|\| touchedRef\.current\) && !window\.confirm\(/.test(read(psp))) bad.push("ตัวควบคุม: Dialog ไม่ถามเมื่อ dirty/พิมพ์");
+    const others = git(["grep", "-l", "<BkDialog", "--", "src"]).split("\n").filter((f) => f && f !== F_DIALOG); const withSettled = others.filter((f) => /<BkDialog\b[^>]*\ssettled=/.test(read(f))); if (!others.length) bad.push("ตัวควบคุม: ไม่พบกล่องอื่นที่ใช้ BkDialog"); if (withSettled.length) bad.push(`กล่องอื่นส่ง settled: ${withSettled.join(", ")}`);
+    const h = (await dialogAt("oa", B("RV"), NV)).html; if (!has(h, "trips-late-dialog") || has(h, "trips-late-result")) bad.push("ตัวควบคุมเรนเดอร์ RV ก่อนบันทึก");
+    ok(bad.length === 0, bad.join(" · "));
+  });
+  groupLine("R6");
 
   // ═══════════════ PF ต้นทุน ═══════════════
   console.log("\n── PF: ต้นทุน ──");
