@@ -1829,8 +1829,10 @@ export async function moveCancelledBookingInTx(tx: Tx, c: Ctx, g: Gate, policies
   const b = (await tx.$queryRaw<{ status: string; version: number; departureId: string; policySnapshot: unknown }[]>`
     SELECT "status", "version", "departureId", "policySnapshot" FROM "TripBooking" WHERE "id" = ${v.bookingId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} FOR UPDATE`)[0];
   if (!b || b.version !== v.expectedVersion || b.departureId !== v.fromDepartureId || !REFUNDABLE_SOLD.has(b.status)) throw new BookingAbort("STATE_CONFLICT");
-  const paidIdx = new Set((await currentDues(tx, g, v.bookingId)).flatMap((d, i) => (d.status === "PAID" ? [i] : [])));
-  const rb = rebaseSnapshotTravel(b.policySnapshot, v.to, c.clock.now, v.balanceDueAt, paidIdx);
+  // D5 ▸ งวดในตาราง (เรียง seq) ↔ แถว paymentSchedule ของ snapshot (เรียง seq) — seq ของตารางต่อจากของเดิมได้หลังแก้การจอง (replaceTripDuesInTx) ◂
+  const schSeqs = (isRec(b.policySnapshot) && Array.isArray(b.policySnapshot.paymentSchedule) ? b.policySnapshot.paymentSchedule : []).map((s) => Number(isRec(s) ? s.seq : NaN)).sort((x, y) => x - y);
+  const paidSeqs = new Set((await currentDues(tx, g, v.bookingId)).flatMap((d, i) => (d.status === "PAID" && schSeqs[i] !== undefined ? [schSeqs[i]] : [])));
+  const rb = rebaseSnapshotTravel(b.policySnapshot, v.to, c.clock.now, v.balanceDueAt, paidSeqs);
   if (!rb.ok) throw new BookingAbort("VALIDATION", { reason: rb.reason });
   const upd = await tx.$queryRaw<{ version: number }[]>`
     UPDATE "TripBooking" SET "version" = "version" + 1, "departureId" = ${v.to.id}, "travelDate" = ${v.to.localDate}::date, "policySnapshot" = ${JSON.stringify(rb.snap)}::jsonb, "updatedAt" = now()

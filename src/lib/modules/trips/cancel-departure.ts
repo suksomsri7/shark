@@ -79,6 +79,7 @@ const REASON_TH: Record<string, string> = {
   CONSENT_NOTE_PII: "บันทึกความยินยอมห้ามมีชื่อ เบอร์โทร หรืออีเมล",
   BALANCE_DUE_AT_INVALID: "วันครบกำหนดจ่ายต้องห่างจากตอนนี้อย่างน้อย 24 ชั่วโมง (หรือช่วงผ่อนผันถ้ายาวกว่า) และไม่หลังเวลาออกเดินทาง",
   REFUND_IN_PROGRESS: "การจองนี้มีคำขอคืนเงินค้างอยู่ — ถอนคำขอก่อนจึงย้ายได้",
+  CONSENT_AT_INVALID: "เวลาที่ลูกค้ายินยอมต้องอยู่หลังเวลาที่ร้านยกเลิกรอบ และไม่เลยเวลาปัจจุบัน",
 };
 const fail = (code: string, reason?: string, extra?: Record<string, unknown>): CancelFail => ({
   ok: false,
@@ -407,7 +408,7 @@ async function fileFullRefundInTx(tx: Tx, c: Ctx, lb: MoneyBooking, o: { kind: s
 }
 
 // ═══════════════════════ T1.6a2 ย้ายรอบ (§4.2 · มติ A1–A9 C2–C7) ═══════════════════════
-const CONSENT_IN = z.strictObject({ channel: z.enum(CONSENT_CHANNELS), at: z.string().trim().min(16).max(40), note: z.string().trim().min(3).max(300), evidenceRef: z.string().trim().min(1).max(120).optional() });
+const CONSENT_IN = z.strictObject({ channel: z.enum(CONSENT_CHANNELS), at: z.string().trim().min(16).max(40), note: z.string().trim().min(3).max(300), evidenceRef: z.string().trim().regex(/^[A-Za-z0-9 ._/-]{1,120}$/).optional() }); // D2 ▸ เลขอ้างอิงแบบเงิน ◂
 type MoveIn = { ok: true; target: string; consent: { channel: string; at: string; note: string; evidenceRef?: string }; balanceDueAt: Date | null };
 /** ช่องของ MOVE: ปลายทาง · ความยินยอม { channel, at ≤ now, note 3–300 ไม่มีเบอร์/อีเมล, evidenceRef? } (A6) · AGENT เฉพาะการจองเอเจนซี่ · balanceDueAt (ISO หรือเวลาหน่วย · C5) */
 function moveInputOf(v: z.infer<typeof resolveInput>, b: MoneyBooking, tz: string, now: Date): MoveIn | CancelFail {
@@ -415,8 +416,8 @@ function moveInputOf(v: z.infer<typeof resolveInput>, b: MoneyBooking, tz: strin
   const cp = CONSENT_IN.safeParse(v.consent);
   if (!cp.success) return fail("VALIDATION", undefined, { fields: [...new Set(cp.error.issues.map((i) => ["consent", ...i.path].join(".")))].slice(0, 8) });
   const at = instantOf(cp.data.at, tz);
-  if (!at || at.getTime() > now.getTime()) return fail("VALIDATION", undefined, { fields: ["consent.at"] });
-  if (consentNoteHasPii(cp.data.note)) return fail("VALIDATION", "CONSENT_NOTE_PII", { fields: ["consent.note"] });
+  if (!at || at.getTime() > now.getTime()) return fail("VALIDATION", "CONSENT_AT_INVALID", { fields: ["consent.at"] }); // D3 (ขอบล่าง = เวลาที่ร้านยกเลิกรอบ · ตรวจใน moveChosen)
+  if (consentNoteHasPii(cp.data.note) || (cp.data.evidenceRef !== undefined && consentNoteHasPii(cp.data.evidenceRef))) return fail("VALIDATION", "CONSENT_NOTE_PII", { fields: ["consent.note"] });
   if (cp.data.channel === "AGENT" && !isAgency(b)) return fail("VALIDATION", undefined, { fields: ["consent.channel"] });
   const due = v.balanceDueAt === undefined ? null : instantOf(v.balanceDueAt, tz);
   if (v.balanceDueAt !== undefined && !due) return fail("VALIDATION", undefined, { fields: ["balanceDueAt"] });
@@ -447,9 +448,9 @@ async function moveTargetsOf(db: Tx, g: CGate, s: MoveSource, x16: number | null
   });
 }
 /** ต้นทางของการย้าย: รอบที่ร้านยกเลิก (ตัวเลือก · วัน · ทางเลือกของรอบ) + snapshot ของการจอง (ที่นั่ง · ผัง · X16) */
-async function moveSourceOf(db: Tx, g: CGate, b: MoneyBooking): Promise<{ s: MoveSource; x16: number | null; options: unknown } | null> {
-  const d = (await db.$queryRaw<{ options: unknown; optionId: string | null; localDate: string }[]>`
-    SELECT "cancelOptions" AS "options", "optionId", to_char("localDate", 'YYYY-MM-DD') AS "localDate" FROM "TripDeparture" WHERE "id" = ${b.departureId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}`)[0];
+async function moveSourceOf(db: Tx, g: CGate, b: MoneyBooking): Promise<{ s: MoveSource; x16: number | null; options: unknown; cancelledAt: Date | null } | null> {
+  const d = (await db.$queryRaw<{ options: unknown; optionId: string | null; localDate: string; cancelledAt: Date | null }[]>`
+    SELECT "cancelOptions" AS "options", "optionId", to_char("localDate", 'YYYY-MM-DD') AS "localDate", "cancelledAt" FROM "TripDeparture" WHERE "id" = ${b.departureId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}`)[0];
   if (!d) return null;
   const snap = b.policySnapshot;
   let x16: number | null = null;
@@ -460,7 +461,7 @@ async function moveSourceOf(db: Tx, g: CGate, b: MoneyBooking): Promise<{ s: Mov
     x16 = null; // ไม่ได้จด ⇒ ย้ายไม่ได้ (ไม่ตกไปอ่านค่าตั้งสด)
   }
   const deck = isRec(snap) && typeof snap.deckPlanVersionId === "string" ? snap.deckPlanVersionId : null;
-  return { s: { departureId: b.departureId, productId: b.productId, optionId: d.optionId, deckPlanVersionId: deck, localDate: d.localDate, seats: seatsOfSnapshot(snap as SnapshotShape) }, x16, options: d.options };
+  return { s: { departureId: b.departureId, productId: b.productId, optionId: d.optionId, deckPlanVersionId: deck, localDate: d.localDate, seats: seatsOfSnapshot(snap as SnapshotShape) }, x16, options: d.options, cancelledAt: d.cancelledAt ? new Date(d.cancelledAt) : null };
 }
 /**
  * MOVE หลังด่านร่วม (แถวผล PENDING · เอเจนซี่ · รุ่น): MOVE_DATE ∈ cancelOptions → ไม่มีคำขอคืนเปิด (A4) → ปลายทาง → วันครบ (ตรวจก่อน) →
@@ -470,6 +471,7 @@ async function moveChosen(g: Gate, c: Ctx, db: Tx, b: MoneyBooking, mv: MoveIn, 
   const cg: CGate = { tenantId: g.tenantId, unitId: g.unitId, tz: g.tz };
   const src = await moveSourceOf(db, cg, b);
   if (!src || !Array.isArray(src.options) || !src.options.includes("MOVE_DATE")) return fail("VALIDATION", "MOVE_NOT_OFFERED");
+  if (!src.cancelledAt || Date.parse(mv.consent.at) < src.cancelledAt.getTime()) return fail("VALIDATION", "CONSENT_AT_INVALID", { fields: ["consent.at"] }); // D3 ▸ ยินยอมก่อนร้านยกเลิกรอบไม่ได้ ◂
   if (await openRefundOf(db, cg, b.id)) return fail("STATE_CONFLICT", "REFUND_IN_PROGRESS");
   const t = (await moveTargetsOf(db, cg, src.s, src.x16, now, mv.target))[0];
   const problem = t ? t.problem : "MOVE_TARGET_INVALID";
@@ -487,8 +489,12 @@ async function moveChosen(g: Gate, c: Ctx, db: Tx, b: MoneyBooking, mv: MoveIn, 
     if (o2.choice !== "PENDING") return abort("STATE_CONFLICT", "CHOICE_ALREADY_MADE");
     if (await openRefundOf(tx, cg, b.id)) return abort("STATE_CONFLICT", "REFUND_IN_PROGRESS");
     // ความยินยอมเต็ม + วันครบที่ใช้จริงอยู่ในแถวผลเท่านั้น (C13 · C6) — audit/อีเวนต์มีแค่ช่องทาง
+    // D4 ▸ ผู้จองถูกลบแล้ว (ตัวตัดสินเดียวกับ T1.8a V8 · อ่านใต้ล็อกการจองของ tx นี้) ⇒ ไม่เก็บ note/evidenceRef ◂
+    const erased = (await tx.$queryRaw<{ e: boolean }[]>`
+      SELECT ("piiPurgedAt" IS NOT NULL OR "bookerPartyId" IS NULL OR COALESCE("policySnapshot"->'booker'->>'erased', '') = 'true') AS "e" FROM "TripBooking" WHERE "id" = ${b.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}`)[0]?.e !== false;
+    const kept = erased ? { channel: mv.consent.channel, at: mv.consent.at } : mv.consent;
     await tx.$queryRaw`
-      UPDATE "TripDepartureCancelOutcome" SET "choice" = 'MOVED', "by" = 'STAFF', "refundRequestId" = NULL, "consent" = ${JSON.stringify({ ...mv.consent, balanceDueAt: m.dueAt })}::jsonb, "at" = ${c.clock.iso}::timestamp, "updatedAt" = ${c.clock.iso}::timestamp
+      UPDATE "TripDepartureCancelOutcome" SET "choice" = 'MOVED', "by" = 'STAFF', "refundRequestId" = NULL, "consent" = ${JSON.stringify({ ...kept, balanceDueAt: m.dueAt })}::jsonb, "at" = ${c.clock.iso}::timestamp, "updatedAt" = ${c.clock.iso}::timestamp
       WHERE "id" = ${o2.id} AND "tenantId" = ${g.tenantId} AND "choice" = 'PENDING' RETURNING "id"`;
     const seq = await choiceSeqOf(tx, cg, b.id);
     const made = madeEvt(b.id, b.departureId, "MOVE", seq, "STAFF", null);
@@ -686,7 +692,7 @@ export type BookingCancelChoiceVM = {
   canExecute: boolean;
   refund: { requestId: string; status: string; amountSatang: number; transferDue: boolean } | null;
   /** T1.6a2: ย้ายรอบ (booking.edit · MOVE_DATE ∈ cancelOptions · แถวผล PENDING · ไม่ใช่เอเจนซี่ที่มีเงิน) · priceSatang = ราคารอบปลายทางตามจำนวนคนเดิม ไม่รวมของเสริม (null = เทียบไม่ได้ · A9) */
-  move: { targets: { id: string; localDate: string; startsAt: string; free: number; priceSatang: number | null }[]; payableSatang: number; agency: boolean } | null;
+  move: { targets: { id: string; localDate: string; startsAt: string; free: number; priceSatang: number | null }[]; payableSatang: number; agency: boolean; noWindow: boolean } | null; // noWindow (D7) = snapshot ไม่มี X16 ⇒ ย้ายในระบบไม่ได้
 };
 /** T1.6a2 ▸ ตัวโหลดรอบปลายทางของลิ้นชัก (A8 A9): ปลายทางที่ย้ายได้ (moveTargetsOf · problem = null) + ราคารอบปลายทางเทียบ (ยอดการจองคงเดิม · N6) ◂ */
 async function moveOptionsOf(db: Tx, g: { tenantId: string; unitId: string; actorUserId?: string }, bookingId: string, now: Date): Promise<BookingCancelChoiceVM["move"]> {
@@ -695,6 +701,7 @@ async function moveOptionsOf(db: Tx, g: { tenantId: string; unitId: string; acto
   const b = await readMoneyBooking(db, cg, bookingId);
   const src = b ? await moveSourceOf(db, cg, b) : null;
   if (!b || !src) return null;
+  if (src.x16 === null) return { targets: [], payableSatang: payableOfSnapshot(b.policySnapshot) ?? 0, agency: isAgency(b), noWindow: true }; // D7 ▸ ลิ้นชักบอกเหตุแทนปุ่ม ◂
   const targets = (await moveTargetsOf(db, cg, src.s, src.x16, now)).filter((t) => t.problem === null);
   const items = await db.$queryRaw<{ kind: string; paxTypeId: string | null; tripUnitId: string | null; qty: number }[]>`
     SELECT "kind", "paxTypeId", "tripUnitId", "qty" FROM "TripBookingItem" WHERE "bookingId" = ${b.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "active"`;
@@ -707,7 +714,7 @@ async function moveOptionsOf(db: Tx, g: { tenantId: string; unitId: string; acto
     const q = priceable ? await quoteTrips(sc, { lines: [{ productKind: "TRIP", unitId: g.unitId, productId: b.productId, slotId: t.id, ...(src.s.optionId ? { optionId: src.s.optionId } : {}), pax }] }) : null;
     return { id: t.id, localDate: t.localDate, startsAt: t.startsAt.toISOString(), free: t.free, priceSatang: q?.ok ? q.value.totals.payable.satang : null };
   }));
-  return { targets: priced, payableSatang: payableOfSnapshot(b.policySnapshot) ?? 0, agency: isAgency(b) };
+  return { targets: priced, payableSatang: payableOfSnapshot(b.policySnapshot) ?? 0, agency: isAgency(b), noWindow: false };
 }
 /** ทางออกของการจองบนรอบที่ร้านยกเลิก (ลิ้นชัก) · null = ไม่อยู่ในรอบที่ร้านยกเลิก */
 export async function bookingCancelChoiceOf(

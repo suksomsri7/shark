@@ -1832,7 +1832,8 @@
       "evidence": "Evidence reference, e.g. chat or email number (optional)",
       "due": "Due date for the unpaid amount (optional · blank = the original rule, but not earlier than 24 hours from now)",
       "submit": "Record the move",
-      "none": "No departure to move to yet (same product and option · within the move window · enough seats)"
+      "none": "No departure to move to yet (same product and option · within the move window · enough seats)",
+      "unavailable": "This booking cannot be moved in the system (its booking record has no move window) — use the full refund, or contact the shop's system administrator"
     }
   }
 }

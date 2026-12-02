@@ -32,6 +32,7 @@ export function BookingMoveForm({ unitSlug, bookingId, tz, cc, move, reason }: {
       inflight.current = false;
     }
   };
+  if (move.noWindow) return <p data-testid="trips-bk-resolve-move-unavailable" className="text-[color:var(--color-muted)]">{t("depCancel.move.unavailable")}</p>; // D7
   if (!move.targets.length) return <p data-testid="trips-bk-resolve-move-none" className="text-[color:var(--color-muted)]">{t("depCancel.move.none")}</p>;
   return (
     <form
