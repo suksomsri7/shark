@@ -27,6 +27,7 @@ import {
   TRIPS_ACCEPTED_AT,
   TRIPS_EMAILS,
   TRIPS_SEED_PRODUCTS,
+  SHOP_KATA, // ── T1.9 setup ──
   assertFixtureArithmetic,
   // ── T0.5 pricing ──
   PRODUCT_RACHA,
@@ -704,6 +705,21 @@ console.log(`T0.3: รอบ ${Object.keys(tripsDepartures.departureIds).length}
 }
 // ── /T0.6 booking ──
 
+// ── T1.9 setup ── ร้านดำน้ำกะตะ (ใบ T1.9 §8.4 · ค่าใน trips-fixture SHOP_KATA): ร้าน · หน่วย TRIPS 2 · ผู้ใช้ 5 บทบาท
+//   หน่วย setup ว่าง (ไม่ใช้แม่แบบ · ไม่มีสินค้า) · หน่วย legacy มีสินค้า DRAFT 1 ตัว ผ่าน facade trips (เจ้าของร้าน) · รันซ้ำ = อ่านเทียบ ไม่เขียน
+const K = SHOP_KATA;
+await ensureTenant(K.tenant);
+for (const u of [K.units.setup, K.units.legacy]) await ensureUnit(K.tenant.id, u);
+for (const u of K.users) await ensureUser(K.tenant.id, u);
+const kataCtx = { tenantId: K.tenant.id, actorUserId: K.users[0].userId };
+const kataLegacy = await trips.getProductBySlug(kataCtx, { unitId: K.units.legacy.id, slug: K.legacyProduct.slug });
+if (!kataLegacy.ok && kataLegacy.code !== "NOT_FOUND") throw new Error(`kata getProductBySlug: ${kataLegacy.code} ${kataLegacy.message}`);
+if (!kataLegacy.ok) {
+  bump(created, "tripProduct");
+  must(await trips.createProduct(kataCtx, { unitId: K.units.legacy.id, productType: "TOUR", slug: K.legacyProduct.slug, title: K.legacyProduct.title }), "kata legacy product");
+}
+// ── /T1.9 setup ──
+
 // ═══════════════ สรุป (ต้องเหมือนเดิมทุกตัวอักษรเมื่อรันซ้ำ) ═══════════════
 async function countsOf(tenantId: string) {
   const w = { tenantId };
@@ -756,6 +772,9 @@ Object.assign(expected.dive, { departureIds: tripsDepartures.departureIds, resou
 // ── T0.6 booking ── ข้อสอบ T0.6 (SD) อ่านรอบที่ `dive.departures` — ชื่อเดียวกับ departureIds (ค่าเดียวกัน) ◂
 Object.assign(expected.dive, { departures: tripsDepartures.departureIds });
 // ── /T0.6 booking ──
+// ── T1.9 setup ── id ของร้านดำน้ำกะตะ (ฉากภาพ T1.9b) ◂
+Object.assign(expected, { kata: { tenantId: K.tenant.id, slug: K.tenant.slug, setupUnitId: K.units.setup.id, legacyUnitId: K.units.legacy.id, userIds: Object.fromEntries(K.users.map((u) => [u.key, u.userId])) } });
+// ── /T1.9 setup ──
 writeFileSync(TRIPS_EXPECTED_PATH, JSON.stringify(expected, null, 2) + "\n");
 
 const wrote = has(created) || has(updated);
