@@ -43,3 +43,21 @@ cancel-departure.ts +153/−9 (+240/−12) · cancel-departure-core.ts +25/−0 
 - `qc-trips-t1.8` 107/108 — S-1 (money.ts · pdpa.ts นอกขอบเขต §3 ของ T1.8) = งบ C1
 - `qc-trips-t1.3` 124/124
 - typecheck (ครั้งเดียว) สะอาด exit 0 · fitness 54/54 (CRITICAL 0 MAJOR 0 MINOR 0)
+
+---
+## r2 — มติ a2-3 (D1–D7) · commit 7017b9a94
+- **D1** `jobs.ts` คิวลองยื่น AUTO_RELEASE ซ้ำ: เพิ่ม `NOT EXISTS (แถวผล MOVED ของการจอง)` ใน WHERE ของหน้า retry (+1 บรรทัด) ⇒ งวดของการจองที่ย้ายแล้วไม่กินเพดาน 50 แถว · `more.retry` ไม่ค้างจริงเพราะแถวเหล่านี้
+- **D2** `evidenceRef` = `[A-Za-z0-9 ._/-]{1,120}` (หลัง trim · นอกนี้ VALIDATION) + ผ่าน `consentNoteHasPii` ⇒ `CONSENT_NOTE_PII` (ยกเลิกจุดเบี่ยง 6 ของ r1)
+- **D3** `consent.at` > now ⇒ `VALIDATION CONSENT_AT_INVALID` (moveInputOf) · `consent.at` < `TripDeparture.cancelledAt` ของรอบต้นทาง ⇒ `VALIDATION CONSENT_AT_INVALID` (moveChosen · หลังด่านร่วม)
+- **D4** ในธุรกรรม หลังล็อกการจอง: erased = `piiPurgedAt IS NOT NULL ∨ bookerPartyId IS NULL ∨ policySnapshot.booker.erased = true` (ตัวตัดสินเดียวกับ notify.ts:48 / booking-screens.ts:716) ⇒ แถวผลเก็บเฉพาะ `{channel, at, balanceDueAt}` · ย้ายได้ตามปกติ
+- **D5** `rebaseSnapshotTravel(…, paidSeqs)` จับด้วย `paymentSchedule[k].seq` · booking.ts จับคู่งวดในตาราง (currentDues เรียง seq) กับ seq ของ snapshot ที่เรียงแล้ว (seq ของตารางต่อจากของเดิมได้หลัง replaceTripDuesInTx) · หมายเหตุ: `retimeTripDuesInTx` (ของเดิม · money.ts:290) ยังจับคู่ตามลำดับอาร์เรย์ของ snapshot — ตรงกันเมื่ออาร์เรย์เรียงตาม seq ซึ่ง pricing-core.ts:1131–1149 สร้างเรียงเสมอ
+- **D6 (ยืนยันจากโค้ด · ไม่แก้)** การจองเอเจนซี่วันนี้ไม่มีที่นั่งจากโควตา: `reserveInTx` ปฏิเสธ `qtyAllot > 0` (capacity.ts:1160 FORBIDDEN AGENCY_NOT_ENABLED) · `convertCoreTx` ปฏิเสธ hold ที่มี qtyAllot (capacity.ts:871) · `releaseCoreTx` (capacity.ts:948) · ทางจองของ booking.ts ส่ง `qtyAllot: 0` เสมอ (booking.ts:455 :468) · `holdFromReservedInTx`/`reserveSeatsInTx` มีแต่ส่งออกใน index.ts:237–239 ไม่มีผู้เรียกใน src · ไม่มีโค้ดใดเขียน `TripBookingItem.allotmentId` ⇒ sold ทุกที่มาจากที่สาธารณะ · **หนี้ A1.4:** `moveCoreTx` ใช้ `returnSoldSql`/`moveInSql` (ที่สาธารณะ · capacity.ts:1062–1063) ไม่ใช่ `returnSoldToReservedSql` — เมื่อ A1.4 เปิดโควตา การย้ายการจองที่มาจากโควตาต้องคืนเข้าโควตา (หรือปฏิเสธ AGENCY_NOT_ENABLED)
+- **D7** `moveOptionsOf` snapshot ไม่มี X16 ⇒ `move.noWindow = true` · ลิ้นชักแสดง `trips-bk-resolve-move-unavailable` (th/en `depCancel.move.unavailable`) แทนฟอร์ม · **การจองจากทางปกติมีคีย์เสมอ:** `snapshotPolicy` (core/settings/service.ts:623–626) เขียนทุกคีย์ของ `SNAPSHOT_KEYS["trips.booking"]` (ไม่มีค่า ⇒ null) และรายการนี้มี `trips.cancel.moveFreeWithinDays` (defs/trips.ts:700 · ค่าเริ่ม 90 :567) · quote/จองทุกทางเรียก snapshotPolicy("trips.booking") (pricing.ts:194) ⇒ ไม่มีคีย์ได้เฉพาะ snapshot ที่สร้างก่อนคีย์นี้เข้ารายการ หรือแถวที่เขียนด้วย SQL ตรง · ฟิกซ์เจอร์ของข้อสอบมีคีย์ (MV-12 ตรวจ = 90)
+
+### งบ r2 (เทียบ merge-base 3fd817c97)
+cancel-departure.ts +160/−9 (+240/−12) · booking.ts +33/−0 (+35/−0) · snapshot.ts +22/−0 (+25/−0) · jobs.ts +1/−0 (C1 +25) · DepartureCancel*.tsx +105/−1 (+120/−6) · th/en +21/−1 (+30/−2) · core +25 · actions +6/−2 · money.ts +11/−1 · pdpa.ts +9
+
+### ผลรัน r2
+- `qc-trips-t1.6` **96/116** (a1 91/91 · a2 5/25) — แดง 20 ข้อ MV ทั้งหมดด้วยเหตุเดียว: **D3** — ฟิกซ์เจอร์ `consentOf` ตั้ง `at = NOW − 1 ชม.` แต่ร้านยกเลิกรอบ ณ NOW ⇒ `CONSENT_AT_INVALID` (คาด: ผู้เขียนข้อสอบปรับฟิกซ์เจอร์ตาม D3) · MV-22/23 (นาฬิกาจริง · ยินยอมหลังยกเลิก) ผ่าน = ทางย้ายผ่านฟอร์มจริงยังทำงาน · S 11/11 (งบ C1 เข้าแล้ว)
+- `qc-trips-t0.7` 150/150 · `qc-trips-t1.8` 108/108 · typecheck สะอาด (exit 0) · fitness 54/54
+- **ยังไม่ได้พิสูจน์ด้วยข้อสอบ:** D2 D4 D5 D7 (ข้อสอบผู้เขียนข้อสอบเพิ่มทีหลัง) · D1 ผ่าน t0.7 JB/RL (คิวเดิมไม่ถดถอย) แต่ไม่มีข้อ ≥ 50 แถว MOVED
