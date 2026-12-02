@@ -24,6 +24,7 @@ import { randomBytes } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import pg from "pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
+import { fromT18Lane, t18ControlOk } from "./trips-lane-t18.mjs"; // ORACLE-EDIT (T1.8a รอบ 3 · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.8 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §3 ของ T1.8 เท่านั้น
 import * as FX from "./trips-fixture.mjs";
 
 const LABEL = "qc-trips-t0.3";
@@ -331,8 +332,9 @@ try {
     ].filter(Boolean))];
     const inBase = git(["ls-tree", "--name-only", "session/trips", "scripts/qc-trips-t0.3.mts"]).trim() !== "";
     if (inBase && git(["show", "session/trips:scripts/qc-trips-t0.3.mts"]) !== read("scripts/qc-trips-t0.3.mts")) changed.push("scripts/qc-trips-t0.3.mts");
-    const changedT16 = changed.filter((f) => !t16Allowed(f)); // ORACLE-EDIT T1.6 (C9 · ถดถอยเลน 30 พ.ย.): ไฟล์ของ T1.6a1 ตามงบ §1 (migration 20270201000300_trips_t16a_departure_cancel · trips.prisma +26) และข้อสอบที่แก้เฉพาะบรรทัด T1.6 ไม่นับ
-    ok(changedT16.length === 0, `แตะ: ${changedT16.slice(0, 6).join(", ")}`); // ORACLE-EDIT T1.6
+    ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3): ไฟล์ของใบ T1.8 บนเลน (ในงบ §3) ไม่ใช่ของใบนี้
+    const changedOurs = changed.filter((f) => !t16Allowed(f) && !fromT18Lane(ROOT, f)); // ORACLE-EDIT T1.6 (C9) + T1.8 รอบ 4: คงตัวอนุญาตทั้งสองใบ
+    ok(changedOurs.length === 0, `แตะ: ${changedOurs.slice(0, 6).join(", ")}`);
   });
   await st("S-14", "zod strict ใน departures.ts + resources.ts · resources.ts จับ 23P01 ใต้ SAVEPOINT (EXCLUDE = ด่านสุดท้าย)", () => {
     const d = srcOf("src/lib/modules/trips/departures.ts"), r = srcOf("src/lib/modules/trips/resources.ts");

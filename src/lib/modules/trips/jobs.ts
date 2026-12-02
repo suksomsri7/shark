@@ -22,9 +22,12 @@ import { expireHoldsBatch, jobGate, sweepPolicies } from "./capacity-service";
 import { offerWaitlistForDeparture } from "./waitlist";
 // ── /T0.4 capacity ──
 // ── T0.7 money ── (งาน trips.paymentDue)
-import { resolveSettings } from "@/lib/core/settings";
+import { resolveSettings, resolveSettingsMany } from "@/lib/core/settings"; // T1.8a ▸ + resolveSettingsMany ◂
 import { emitDueReminders, markTripDueOverdue, reminderDayOf, retryTripAutoRelease, type AutoReleaseInTx } from "./money";
 import { autoReleaseOverdueInTx } from "./refund";
+import { inQuietWindow } from "@/lib/core/quiet-hours"; // T1.8a ▸ ◂
+import { TRIPS_MSG_KINDS_A } from "./notify-core";
+import { tripsOutOfBudget, tripsReminderScan, tripsRetryScan } from "./notify";
 // ── /T0.7 money ──
 
 export type TripJobOpts = { tenantIds?: string[]; signal?: AbortSignal };
@@ -519,3 +522,97 @@ export async function runPdpaPurge(
   return { ok: true, value: out };
 }
 // ── /T0.8 pdpa ──
+// ── T1.8a customer messages ──
+// TRIPS T1.8a ▸ งาน trips.customerMessages (ใบสั่ง T1.8 §4.6 · ทุก 15 นาที) — prisma ดิบอ่านหน่วย TRIPS ข้ามร้านอย่างเดียว (หาร้าน/หน่วย "ก่อนรู้ร้าน")
+//   ต่อร้าน: ค่าตั้งคิวรีเดียวทุกหน่วย (T69 + เวลาเงียบ) · หน่วยในเวลาเงียบ ⇒ ข้าม · เตือนวันก่อนเดินทาง (≥ 17:00 เวลาหน่วย) · ลองซ้ำจาก OutboxEvent (R10)
+//   หมุนลำดับร้านตามนาที · เคารพ signal/deadline (more = หยุดก่อนครบ) · ล้มรายร้าน/หน่วย ⇒ failed (รหัสสั้น) แล้วไปต่อ ◂
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+/** รอบของงาน trips.customerMessages (minute-jobs ลงทะเบียนทุก 15 นาที) — ตัวนับรอบ = floor(now / 15 นาที) ใช้หมุนลำดับร้าน (V2) */
+export const CUSTOMER_MESSAGES_EVERY_MIN = 15;
+/** rows (W5) = แถว log ที่งานเขียนในรอบนี้ แยกตามสถานะ (SENT · NO_CHANNEL · SKIPPED_QUIET · FAILED · QUOTA · SKIPPED_PRECHECK_* …) */
+export type CustomerMessagesResult = { units: number; reminder: number; retried: number; rows: Record<string, number>; failed: CapacityJobFailure[]; more: boolean };
+export async function runCustomerMessages(now: Date, opts?: CapacityJobOpts): Promise<CustomerMessagesResult> {
+  const out = { units: 0, reminder: 0, retried: 0, rows: {} as Record<string, number> };
+  const addRows = (rows: Record<string, number>) => {
+    for (const [st, n] of Object.entries(rows)) out.rows[st] = (out.rows[st] ?? 0) + n;
+  };
+  const tally = new FailureTally();
+  let more = false;
+  const scoped = Array.isArray(opts?.tenantIds);
+  const ids = scoped ? (opts!.tenantIds as unknown[]).filter((x): x is string => typeof x === "string" && !!x) : [];
+  if (scoped && !ids.length) return { ...out, failed: [], more };
+  const units = await prisma.businessUnit.findMany({
+    where: { type: "TRIPS", status: "ACTIVE", ...(scoped ? { tenantId: { in: ids } } : {}) },
+    select: { id: true, tenantId: true, settings: true },
+    orderBy: [{ tenantId: "asc" }, { id: "asc" }],
+  });
+  const byTenant = new Map<string, typeof units>();
+  for (const u of units) byTenant.set(u.tenantId, [...(byTenant.get(u.tenantId) ?? []), u]);
+  const tenants = [...byTenant.keys()];
+  // V2: หมุนด้วยตัวนับรอบของงาน (ไม่ใช่นาที — งานรันทุก 15 นาที ⇒ นาที % จำนวนร้าน อาจค้างที่เดิม) ⇒ ร้านท้ายแถวได้คิวเมื่องบหมด
+  const round = Math.floor(now.getTime() / (CUSTOMER_MESSAGES_EVERY_MIN * 60_000));
+  const shift = tenants.length ? round % tenants.length : 0;
+  const ctl = { signal: opts?.signal, deadline: opts?.deadline };
+  for (const tenantId of [...tenants.slice(shift), ...tenants.slice(0, shift)]) {
+    if (tripsOutOfBudget(ctl)) {
+      more = true;
+      break;
+    }
+    const list = byTenant.get(tenantId) ?? [];
+    try {
+      // มติ T2 ▸ สวิตช์ T69 ชั้นหน่วย·สินค้า (ชั้นสินค้าชนะ): สินค้าของหน่วย 1 คิวรี + ค่าตั้งหน่วยและสินค้าทั้งร้านใน resolveSettingsMany ครั้งเดียว (ไม่อ่านต่อการจอง)
+      const prods = await prisma.tripProduct.findMany({ where: { tenantId, unitId: { in: list.map((u) => u.id) } }, select: { id: true, unitId: true }, orderBy: { id: "asc" } });
+      const refs = [...list.map((u) => ({ unitId: u.id })), ...prods.map((p) => ({ unitId: p.unitId, productId: p.id }))];
+      const res = await resolveSettingsMany({ tenantId }, ["trips.msg.enabled", "messaging.quietHours"], refs);
+      const kindsIn = (s: (typeof res)[number] | undefined): string[] => {
+        const en = s?.["trips.msg.enabled"]?.value;
+        return isRecord(en) ? TRIPS_MSG_KINDS_A.filter((k) => en[k] === true) : [];
+      };
+      const prodOn = new Map(prods.map((p, ix) => [p.id, { unitId: p.unitId, on: kindsIn(res[list.length + ix]) }]));
+      const open = new Map<string, string[]>();
+      const anyOn = new Map<string, string[]>(); // ชนิดที่เปิดที่ใดที่หนึ่งในหน่วย (หน่วย ∪ สินค้า)
+      const quotaUnits = new Set<string>(); // V4: หน่วยที่โควตา OA เต็มในรอบนี้ ⇒ ไม่ส่งต่อ
+      for (const [ix, u] of list.entries()) {
+        out.units++;
+        const s = res[ix] ?? {};
+        const q = s["messaging.quietHours"]?.value;
+        if (isRecord(q) && typeof q.start === "string" && typeof q.end === "string" && inQuietWindow(now, q.start, q.end)) continue;
+        open.set(u.id, kindsIn(s));
+        anyOn.set(u.id, [...new Set([...kindsIn(s), ...prods.filter((p) => p.unitId === u.id).flatMap((p) => prodOn.get(p.id)!.on)])]);
+      }
+      // ชนิดที่มีผล — หน่วยในเวลาเงียบ ⇒ ไม่มี · ไม่ระบุสินค้า ⇒ anyOn · สินค้าที่ไม่รู้จัก ⇒ ค่าชั้นหน่วย
+      const kindsOf = (unitId: string, productId?: string): readonly string[] => {
+        const p = productId === undefined ? undefined : prodOn.get(productId);
+        return productId === undefined ? (anyOn.get(unitId) ?? []) : p && p.unitId === unitId && open.has(unitId) ? p.on : (open.get(unitId) ?? []);
+      };
+      for (const u of list) {
+        // สแกนเตือนเมื่อหน่วยหรือสินค้าอย่างน้อยหนึ่งตัวของหน่วยเปิด reminder1Day
+        if (!kindsOf(u.id).includes("reminder1Day") || tripsOutOfBudget(ctl)) continue;
+        try {
+          const r = await tripsReminderScan({ tenantId, unitId: u.id }, isRecord(u.settings) ? u.settings.timezone : null, now, ctl, (productId) => kindsOf(u.id, productId).includes("reminder1Day"));
+          out.reminder += r.sent;
+          addRows(r.rows);
+          more = more || r.more;
+          if (r.quota) quotaUnits.add(u.id);
+          if (r.failed) tally.add(tenantId, u.id, "SEND_FAILED", r.failed);
+        } catch (e) {
+          tally.add(tenantId, u.id, errorCodeOf(e));
+        }
+      }
+      const retryOn = (k: readonly string[]) => k.includes("confirmation") || k.includes("paymentDue");
+      if ([...anyOn.values()].some(retryOn) && !tripsOutOfBudget(ctl)) {
+        const r = await tripsRetryScan(tenantId, kindsOf, now, ctl, quotaUnits);
+        out.retried += r.sent;
+        addRows(r.rows);
+        more = more || r.more;
+        if (r.failed) tally.add(tenantId, "", "SEND_FAILED", r.failed);
+      }
+    } catch (e) {
+      tally.add(tenantId, "", errorCodeOf(e));
+    }
+  }
+  const failed = tally.list();
+  await reportFailures("trips.customerMessages", failed);
+  return { ...out, failed, more };
+}
+// ── /T1.8a customer messages ──

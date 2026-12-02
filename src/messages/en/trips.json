@@ -1,4 +1,28 @@
 {
+  "bk": {
+    "msg": {
+      "title": "Messages to customer",
+      "kind": {"confirmation": "Booking confirmation", "reminder1Day": "Trip reminder", "paymentDue": "Payment due"},
+      "st": {
+        "SENT": "Sent",
+        "NO_CHANNEL": "No LINE channel (customer not reached — contact them yourself)",
+        "SKIPPED_CONSENT": "Customer opted out",
+        "SKIPPED_QUIET": "Waiting until quiet hours end",
+        "FAILED": "Not delivered — will retry",
+        "QUOTA": "Shop LINE quota is full",
+        "SENDING": "Sending",
+        "CHANGED": "Not sent because the booking changed"
+      },
+      "fallback": "Standard text used instead",
+      "none": "No messages yet",
+      "erased": "Booker data erased — no messages are sent",
+      "reach": {
+        "OFF": "The shop has not turned on customer messages",
+        "AGENCY": "The agency informs the customer",
+        "NO_RECIPIENT": "No customer LINE channel — the shop must contact the customer"
+      }
+    }
+  },
   "nav": {
     "products": "Products",
     "departures": "Departures",
@@ -328,6 +352,19 @@
     }
   },
   "settings": {
+    "msgPreview": {
+      "title": "Message preview",
+      "kind": "Message type",
+      "th": "Thai",
+      "en": "English",
+      "sample": "Sample values, not a real booking",
+      "fallback": "This text cannot be used; the standard text will be sent instead",
+      "issues": "To fix",
+      "shopNote": "Sample — the real message uses the shop name",
+      "ownProducts": "{n} products have their own message settings — changes here do not apply to them",
+      "ownMore": "and {n} more",
+      "notYet": "Message types marked (not available yet) send nothing even when switched on"
+    },
     "title": "Trip bookings",
     "menuHead": "Shop settings",
     "sectionsAria": "Tour settings sections",
