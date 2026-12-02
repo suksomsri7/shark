@@ -1836,7 +1836,7 @@
       "unavailable": "This booking cannot be moved in the system (its booking record has no move window) — use the full refund, or contact the shop's system administrator",
       "cancelledAt": "The shop cancelled this departure at {date} — the consent time cannot be earlier than this or later than now",
       "lost": "This booking was already recorded from another screen — see the latest result below",
-      "movedOverdue": "The shop moved this booking to another departure — the system does not release the seats automatically; the shop decides",
+      "movedOverdue": "The shop moved this booking to another departure — the system will not release the seats or cancel by itself when a payment is overdue; the shop decides",
       "label": { "consentNote": "Consent note", "consentEvidenceRef": "Evidence reference", "consentAt": "Time of consent", "consentChannel": "Consent channel", "balanceDueAt": "Due date", "targetDepartureId": "New departure", "reason": "Reason" },
       "err": {
         "piiNote": "The consent note looks like it contains a phone number or email — remove it and try again",
