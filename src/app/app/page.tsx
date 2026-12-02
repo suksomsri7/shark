@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requireTenant } from "@/lib/core/context";
 import { prisma } from "@/lib/core/db";
+import { evaluate } from "@/lib/core/rbac";
 import { systemDef } from "@/lib/systems";
 import { activeAnnouncements } from "@/lib/announce/service";
 import { dismissAnnouncementAction } from "@/lib/announce/actions";
@@ -21,6 +22,24 @@ export default async function DashboardPage({
   const { ym } = await searchParams;
   const auth = await requireTenant();
   const tenantId = auth.active.tenantId;
+
+  // ไม่มีสิทธิ์ดูปฏิทินรวม (พนักงานที่ได้คีย์เฉพาะระบบ) — เดิม getCalendarEventsAction โยน ForbiddenError ทำหน้าแรกเป็น 500
+  // 🔴 การ์ดตัวเลขของร้าน (ยอดขาย/บิล/ใบลา) ยังไม่กรองตามสิทธิ์ ⇒ ผู้ใช้กลุ่มนี้ได้หน้าแรกที่ไม่มีตัวเลข และไม่ยิงคิวรีของร้าน
+  const canReadCalendar = evaluate(
+    {
+      role: auth.active.role,
+      unitAccess: auth.active.unitAccess as string[],
+      permissions: auth.active.permissions as Record<string, unknown>,
+    },
+    { module: "calendar", action: "calendar.event.read" },
+  );
+  if (!canReadCalendar) {
+    return (
+      <div className="card py-8 text-center text-sm text-[color:var(--color-muted)]" data-testid="home-limited">
+        เลือกระบบที่ต้องการใช้งานจากเมนู
+      </div>
+    );
+  }
 
   // ช่วงเวลา "วันนี้" ตามโซนกรุงเทพ (UTC+7 คงที่) เพื่อนับนัดหมาย
   const now = new Date();
