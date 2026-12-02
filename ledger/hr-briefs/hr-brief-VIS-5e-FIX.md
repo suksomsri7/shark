@@ -43,3 +43,11 @@ All rows, then LANES "Step 2" in full: suites, typecheck 0, ONE build, full matr
 
 ## Step 3 — independent
 Visual reviewer r2, code reviewer + hunter for lane D (results of actions changed) → controller merges into `session/hr`.
+
+## Rulings after step 1 (controller, 2 Dec 2026 · oracle head 50e35aa8b)
+- **Row 14 confirmed:** hide the link when both the link and the unlink action would refuse the viewer (F-R14 as written). The destination page itself is not changed.
+- **R1:** the 7 further `hr-run2*` rows get the same correction, after checking each one is visible to `payroll` by design.
+- **Row 12:** the SCREEN header must not say "(นาที)" / "(min)" over hour values. Change it at render time in the lane B page; the frozen column file and CSV/XLSX headers and values stay byte-identical.
+- **vis-5b M1, F5:** find the cause and prove it on another date; a date-dependent fixture is made deterministic without loosening the rule.
+- **Follow-up after production, not this round:** en plurals outside the A/B/C blocks; «ยกเลิก» on en in the other HR dialogs (copy week etc.).
+- **R4, builder:** the page draws the flash itself on engine-1 shops and on `?view=history`.
