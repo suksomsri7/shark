@@ -128,14 +128,14 @@ export function BookCalendar({ vm, carry }: Props) {
                 aria-label={dayLabel(t, d, formatYmd(d.date, names))}
                 className={`group ${CELL} ${AS_CHIP}`}
               >
-                <span className="text-sm leading-none text-[color:var(--color-muted)]">{names.weekdays[weekdayIndex(vm, d.date)] ?? ""}</span>
+                <span className="text-sm leading-none text-[color:var(--color-muted)] group-data-[selected=true]:text-[color:var(--color-ink-soft)]">{names.weekdays[weekdayIndex(vm, d.date)] ?? ""}</span>
                 <span className={DAY_NO}>{d.day}</span>
                 <span className={DAY_TEXT}>{dayText(t, d)}</span>
                 {d.departures > 1 ? <span className={DAY_COUNT}>{countText(t, d)}</span> : null}
               </a>
             ) : (
               <div data-testid={`book-chip-${d.date}`} data-state={d.state} data-selected="false" title={dayLabel(t, d, formatYmd(d.date, names))} className={`group ${CELL} ${AS_CHIP}`}>
-                <span className="text-sm leading-none text-[color:var(--color-muted)]">{names.weekdays[weekdayIndex(vm, d.date)] ?? ""}</span>
+                <span className="text-sm leading-none text-[color:var(--color-muted)] group-data-[selected=true]:text-[color:var(--color-ink-soft)]">{names.weekdays[weekdayIndex(vm, d.date)] ?? ""}</span>
                 <span className={DAY_NO}>{d.day}</span>
                 <span className={DAY_TEXT}>{dayText(t, d)}</span>
               </div>
