@@ -4,7 +4,7 @@
 //   กติกา: path อยู่ในตาราง [a2] ของใบ T1.6 §1 + มติ A5 (cancel-departure.ts a2 +240 · ข้อความ th/en +30 ต่อไฟล์) และความต่างเทียบ merge-base(HEAD, session/trips)
 //          อยู่ในงบ ⇒ ไม่นับเป็นของใบอื่น · เกินงบ/นอกตาราง/ยังไม่ commit ⇒ ยังนับ (ข้อของใบอื่นยังแดงตามเจตนาเดิม)
 //   งบลบของไฟล์ "ใหม่ของ a1" (cancel-departure*.ts · DepartureCancel*.tsx) ใบไม่ระบุ ⇒ ผู้เขียนข้อสอบให้งบแก้บรรทัดเดิมเล็กน้อย (ดูตัวเลขด้านล่าง · ผู้คุมตัดสินได้)
-//   🔴 ไฟล์ที่มติ A2/A6 ต้องแตะแต่ §1/A5 ไม่ให้งบ (jobs.ts · money.ts · refund.ts · pdpa.ts) — ยังไม่อยู่ในตาราง (ผู้เขียนข้อสอบไม่แจกงบเอง · รอผู้คุม)
+//   ORACLE-EDIT รอบ 2 (มติ a2-2 C1): jobs.ts +25 · money.ts +25/−2 · pdpa.ts +15 เข้าตาราง · refund.ts ยังไม่อยู่ (C1)
 //   ไฟล์ข้อสอบ/ตัวช่วยที่แก้ด้วย ORACLE-EDIT ในใบ a2 (T16A2_ORACLE) ไม่ใช่โค้ดของผู้สร้าง ⇒ ไม่นับ
 //   ตัวควบคุม (positive control) ในตัว: ครั้งแรกที่เรียก ตรวจว่าตัวช่วยปฏิเสธไฟล์นอกตาราง/เกินงบ — ไม่ผ่าน ⇒ คืน false ทุกไฟล์ (ข้อขอบเขตของใบอื่นแดง ไม่เงียบ)
 //   หลังรวม a2 เข้า session/trips ทุกไฟล์ตรงกับ session/trips ⇒ ตัวช่วยนี้ไม่มีผล
@@ -26,6 +26,10 @@ export const T16A2_FILES: readonly (readonly [string, (p: string) => boolean, nu
   ["src/messages/en/trips.json", (p) => p === "src/messages/en/trips.json", 2, 30], // A5 +30
   [M + "index.ts", (p) => p === M + "index.ts", 0, 20], // facade (§1 a1 −0/+∞)
   ["scripts/trips-ui-inventory.json", (p) => p === "scripts/trips-ui-inventory.json", 0, 30], // testid ใหม่ (§1 a1 −0/+∞)
+  // ORACLE-EDIT T1.6a2 รอบ 2 (มติ a2-2 C1): ไฟล์ที่ A2/A6 ต้องแตะ · refund.ts ไม่อยู่ในตาราง (C1: จำเป็น ⇒ รายงานก่อน)
+  [M + "money.ts", (p) => p === M + "money.ts", 2, 25], // C1 +25 (งบลบ −2 ตามคำสั่งผู้คุมรอบ 2)
+  [M + "pdpa.ts", (p) => p === M + "pdpa.ts", 0, 15], // C1 +15
+  [M + "jobs.ts", (p) => p === M + "jobs.ts", 0, 25], // C1 +25 (ผู้สร้างรอบ 1 ไม่แตะ)
 ];
 
 /** ไฟล์ข้อสอบ/ตัวช่วยข้อสอบที่แก้ด้วย ORACLE-EDIT ระหว่างใบ T1.6a2 (ไม่ใช่โค้ดของผู้สร้าง) */
@@ -71,11 +75,12 @@ function rawLane(root: string, path: string): boolean {
   }
 }
 
-/** ตัวควบคุม: ไฟล์นอกตาราง (capacity.ts · jobs.ts · trips.prisma · rbac) ⇒ false · เกินงบ ⇒ false · ในงบ ⇒ true */
+/** ตัวควบคุม: ไฟล์นอกตาราง (capacity.ts · refund.ts · trips.prisma · rbac) ⇒ false · เกินงบ ⇒ false · ในงบ ⇒ true */
 export function t16a2ControlOk(root: string): boolean {
-  return !rawLane(root, M + "capacity.ts") && !rawLane(root, M + "jobs.ts") && !rawLane(root, "prisma/schema/trips.prisma") && !rawLane(root, "src/lib/core/rbac.ts")
+  return !rawLane(root, M + "capacity.ts") && !rawLane(root, M + "refund.ts") && !rawLane(root, "prisma/schema/trips.prisma") && !rawLane(root, "src/lib/core/rbac.ts")
+    && !t16a2BudgetOk(M + "money.ts", 26, 0) && !t16a2BudgetOk(M + "money.ts", 0, 3) && t16a2BudgetOk(M + "money.ts", 25, 2) && !t16a2BudgetOk(M + "pdpa.ts", 16, 0) && !t16a2BudgetOk(M + "pdpa.ts", 0, 1) && !t16a2BudgetOk(M + "jobs.ts", 26, 0)
     && !t16a2BudgetOk(M + "booking.ts", 36, 0) && !t16a2BudgetOk(M + "booking.ts", 0, 1) && t16a2BudgetOk(M + "booking.ts", 35, 0) && t16a2BudgetOk(C + "DepartureCancelMove.tsx", 120, 6)
-    && !t16a2BudgetOk(C + "DepartureCancel.tsx", 121, 0) && !t16a2BudgetOk(M + "money.ts", 0, 0) && !t16a2BudgetOk(M + "refund.ts", 0, 0);
+    && !t16a2BudgetOk(C + "DepartureCancel.tsx", 121, 0) && !t16a2BudgetOk(M + "refund.ts", 0, 0);
 }
 
 let ctl: boolean | null = null;

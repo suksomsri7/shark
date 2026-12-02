@@ -23,6 +23,7 @@
 // ORACLE-EDIT T1.6 รอบ 6 (มติ H1–H7): +S-10 S-11 CD-16 NM-11 PG-6 … PG-10 · รวม 91 ข้อ
 // ORACLE-EDIT T1.6a2 (ผู้เขียนข้อสอบ · 2 ธ.ค. 2569 · มติรอบ a2-1 A1–A10 ท้ายใบ ชนะ §4.2 §5.2): +กลุ่ม MV 25 ข้อ (MV-1…MV-24 หลัง NM ก่อน RC · MV-25 หลัง RC) · รวม 116 ข้อ · ลบร่าง qc-trips-t1.6a2.draft.txt
 //   ข้อ a1 ที่ปรับให้จริงทั้งก่อน/หลัง a2: NM-1 AC-2 (MOVE ไม่มีปลายทาง/consent ⇒ VALIDATION แทน MOVE_NOT_AVAILABLE_YET) · PG-4 (ตัดข้อย่อย "ไม่มีปุ่มย้าย") · S-11 (ตัดข้อย่อยแม่แบบ "ย้ายแล้ว") · S-3 (+ตัวช่วยเลน trips-lane-t16a2) · RC-1…3 (ปรับตาม b1/b9 ที่ย้าย)
+// ORACLE-EDIT T1.6a2 รอบ 2 (มติ a2-2 C1–C7 · ข้ออ้างผู้สร้าง 2 ข้อตรวจแล้วจริง): MV-4 กุญแจเตือน 1 วันเทียบด้วย tripsMsgKey ของรอบใหม่/เดิม (id รอบตัวพิมพ์เล็ก) · MV-12 ตรวจทีละใบ + Wp3 ไม่มี X16 · MV-10 ตัวควบคุมกุญแจรูปเดิม · MV-13 VALIDATION · C2 งวด PAID คงเดิม · C3 ลำดับรหัส (MV-17 MV-18) · C5 ชื่อช่องฟอร์ม (MV-23) · C6 snapshotSha256Before/balanceDueAt ใน audit (MV-6 MV-7) · งบ C1 ในตัวช่วยเลน
 //   ร้าน D ชั่วคราว (slug trips-t16-*-d) สำหรับงานงวด/เตือนของ MV-7…MV-10 · JSON_SUMMARY.notBuilt = ข้อ MV ที่แดงเพราะ a2 ยังไม่สร้าง · broken = แดงด้วยเหตุอื่น
 // รัน: bash scripts/iso.sh bash scripts/qc-trips.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-trips-t1.6.mts   (ห้าม timeout ครอบ · ห้าม kill กลางคัน)
 // ผลที่ถูกต้องก่อนมีงาน T1.6a1: PC เขียวทั้งหมด · S-3 เขียว · ที่เหลือแดงพร้อมเหตุ ("ยังไม่มี…" / "migration missing")
@@ -313,7 +314,7 @@ try {
   };
   const mkDep = async (key: string, date: string, o: { prod?: string; cap?: number; minPax?: number | null; hm?: string; opt?: string } = {}): Promise<string> => { // ORACLE-EDIT T1.6a2: opt (ตัวเลือกอื่นของสินค้าเดียวกัน · MV-11)
     const p = PRD[o.prod ?? "PR"]; if (!p) throw new AssertFail(`ไม่มีสินค้า ${o.prod ?? "PR"}`);
-    const startsAt = new Date(BKK(date, o.hm ?? "08:00").getTime() + (seq++ % 600) * 60_000); const id = rid(`d${key}`);
+    const startsAt = new Date(BKK(date, o.hm ?? "08:00").getTime() + (seq++ % 600) * 60_000); const id = rid(`d${key}`.toLowerCase()); // ORACLE-EDIT T1.6a2 รอบ 2: id ตัวพิมพ์เล็ก (keyId ของ notify-core รับ [a-z0-9_-] · MV-4)
     await insertRow("TripDeparture", { id, tenantId: p.tenant, unitId: p.unit, productId: p.id, optionId: o.opt ?? p.opt, scheduleId: null, localDate: date, startsAt, endsAt: new Date(startsAt.getTime() + 8 * HOUR),
       status: "OPEN", capacity: o.cap ?? 20, sold: 0, held: 0, reserved: 0, minPax: o.minPax ?? null, cutoffAt: startsAt, version: 0, updatedAt: new Date() });
     DEP[key] = id; return id;
@@ -1338,7 +1339,10 @@ try {
     const du = await dues(b.id);
     if (du.length !== pre.dues.length || du.some((d, i) => num(d.amountSatang) !== num(pre.dues[i]?.amountSatang) || num(d.paidSatang) !== num(pre.dues[i]?.paidSatang))) bad.push("งวด: จำนวน/ยอดเปลี่ยน");
     for (const d of du) {
-      if (d.status === "PAID") { const d0 = pre.dues.find((x) => x.id === d.id); if (d0 && isoOf(d0.dueAt) !== isoOf(d.dueAt) && d0.status === "PAID") { /* งวดจ่ายครบแล้วจะคงหรือขยับก็ได้ (ใบไม่ระบุ) */ } continue; }
+      if (d.status === "PAID") { // ORACLE-EDIT รอบ 2 (มติ C2): งวดที่จ่ายครบแล้ว วันครบคงเดิมทั้งในตารางงวดและ snapshot
+        const d0 = pre.dues.find((x) => x.id === d.id); const s0 = sch0.find((x) => num(x.seq) === num(d.seq)); const s1 = sch.find((x) => num(x.seq) === num(d.seq));
+        if (d0?.status === "PAID" && (isoOf(d0.dueAt) !== isoOf(d.dueAt) || !s0 || !s1 || new Date(String(s0.dueAt)).getTime() !== new Date(String(s1.dueAt)).getTime() || new Date(String(s1.dueAt)).getTime() !== new Date(d.dueAt as string).getTime())) bad.push(`C2 งวด PAID ${d.seq}: ตาราง ${isoOf(d0.dueAt)}→${isoOf(d.dueAt)} snapshot ${s0?.dueAt}→${s1?.dueAt}`);
+        continue; }
       const s1 = sch.find((x) => num(x.seq) === num(d.seq)); if (!s1 || new Date(String(s1.dueAt)).getTime() !== new Date(d.dueAt as string).getTime()) bad.push(`A1 งวด ${d.seq}: snapshot ${s1?.dueAt} ≠ ตาราง ${isoOf(d.dueAt)}`);
       if (!["OPEN", "PARTLY_PAID"].includes(String(d.status))) bad.push(`งวด ${d.seq} สถานะ ${d.status}`);
     }
@@ -1395,7 +1399,7 @@ try {
       await mkDep("Nopt", "2027-05-16", { opt: OPT2 }); await mkDep("Ndeck", "2027-05-17"); await pool.query(`UPDATE "TripDeparture" SET "deckPlanVersionId" = 'qc-deck-other' WHERE id = $1`, [D("Ndeck")]); // แถวตรง: ผังต่าง
       await mkDep("Nprod", "2027-05-18", { prod: "PR2" }); await mkDep("Ncut", "2027-04-16", { hm: "12:00" });
       // W: X16 สองทิศ (A8)
-      await mkDep("W", "2027-09-30"); await paidBk("Wp1", "W"); await paidBk("Wp2", "W");
+      await mkDep("W", "2027-09-30"); await paidBk("Wp1", "W"); await paidBk("Wp2", "W"); await paidBk("Wp3", "W"); // Wp3: X16 ไม่จดใน snapshot (รอบ 2)
       await mkDep("Wm102", "2027-06-20"); await mkDep("Wm87", "2027-07-05"); await mkDep("Wp91", "2027-12-30"); await mkDep("Wp90", "2027-12-29");
       // R3: สินค้า T22 [REFUND_100]
       await mkDep("R3", "2027-05-11", { prod: "PR3" }); await paidBk("R3p", "R3", { prod: "PR3" }); await mkDep("R3T", "2027-05-12", { prod: "PR3" });
@@ -1406,7 +1410,7 @@ try {
       await mkDep("I", "2027-05-24"); await depBk("Ip", "I"); await depBk("Ic", "I"); await mkDep("IT", "2027-05-25"); await mkDep("IT2", "2027-05-26");
       await mkDep("G", "2027-05-27"); await paidBk("Gp", "G"); await paidBk("Gp2", "G"); await mkDep("GT", "2027-05-28"); await mkDep("GO", "2027-05-29");
       await mkDep("P", "2027-06-05"); for (const k of ["Pe", "Pu", "Pw", "Pm", "Pf"]) await paidBk(k, "P"); await mkDep("PT", "2027-06-06");
-      for (const [dep, n] of [["N", 2], ["W", 2], ["R3", 1], ["K", 3], ["F", 2], ["I", 2], ["G", 2], ["P", 5]] as const) V(await cancelSvc("oa", D(dep), { confirm: n }), `ยกเลิก d${dep}`);
+      for (const [dep, n] of [["N", 2], ["W", 3], ["R3", 1], ["K", 3], ["F", 2], ["I", 2], ["G", 2], ["P", 5]] as const) V(await cancelSvc("oa", D(dep), { confirm: n }), `ยกเลิก d${dep}`);
       // ร้าน D: งานงวด/เตือน (A2) — uD X11 = 24 · uD0 X11 = 0 · AUTO_RELEASE · เตือน [7, 1]
       await insertRow("Tenant", { id: tD, name: "ทดสอบ T1.6 d", slug: `${SLUG}${STAMP}-d`, updatedAt: new Date() }); tenantIds.push(tD);
       for (const [id, tag] of [[uD, "d"], [uD0, "d0"]] as const) await insertRow("BusinessUnit", { id, tenantId: tD, type: "TRIPS", name: `หน่วย ${tag}`, slug: `${SLUG}${tag}-${STAMP}`, settings: JSON.stringify({ timezone: "Asia/Bangkok" }), updatedAt: new Date() });
@@ -1453,7 +1457,7 @@ try {
       const bad = await movedProblems(b, D("C"), D("T"), pre); ok(bad.length === 0, bad.join(" · "));
       eq(num(asRec(asRec((await bk(b.id)).policySnapshot)?.totals)?.payableSatang), 2 * ONE, "ยอดคงเดิม (ราคาปลายทางสูงกว่า ไม่เก็บเพิ่ม · A9)");
     });
-    await st("MV-4", "[บริการ] หลังย้าย (A1 · A7 · C10): ตารางยกเลิกนับจากวันใหม่ — recomputeFromSnapshot CANCEL CUSTOMER ณ 2027-04-20 12:00 ของ b1 ⇒ daysBefore 1 (ตัวควบคุม: snapshot ก่อนย้าย ⇒ 0) · cancelChoice ของลิ้นชัก = null · ทางลูกค้า quoteBookSelfCancel เปิดตามปกติ · กุญแจเตือน 1 วัน (tripsMsgKey reminder1Day) ใช้รอบ/วันใหม่", async () => {
+    await st("MV-4", "[บริการ] หลังย้าย (A1 · A7 · C10): ตารางยกเลิกนับจากวันใหม่ — recomputeFromSnapshot CANCEL CUSTOMER ณ 2027-04-20 12:00 ของ b1 ⇒ daysBefore 1 (ตัวควบคุม: snapshot ก่อนย้าย ⇒ 0) · cancelChoice ของลิ้นชัก = null · ทางลูกค้า quoteBookSelfCancel เปิดตามปกติ · กุญแจเตือน 1 วัน (tripsMsgKey reminder1Day จากแถวการจอง) = กุญแจของรอบ/วันใหม่ ≠ ของรอบเดิม", async () => {
       needMV(); const b = B("b1"); needMoved((await bk(b.id)).departureId === D("T"), "b1 ยังไม่ถูกย้าย (MV-3)");
       const rc = SNAPM.mod?.recomputeFromSnapshot; ok(typeof rc === "function", "ไม่มี recomputeFromSnapshot");
       const at = "2027-04-20T05:00:00.000Z"; const d = (snap: unknown) => asRec(asRec((rc as AnyFn)(snap, { kind: "CANCEL", at, reasonKind: "CUSTOMER" }))?.value)?.daysBefore;
@@ -1461,8 +1465,10 @@ try {
       eq(await vmChoice(b, NOW), null, "cancelChoice หลังย้าย");
       const sq = await selfQuote(b, addMs(NOW, HOUR)); ok(sq.ok === true, `quoteBookSelfCancel หลังย้าย: ${fmt(sq)}`);
       const NC = await tryImport("@/lib/modules/trips/notify-core"); const mk = NC.mod?.tripsMsgKey; ok(typeof mk === "function", "ไม่มี tripsMsgKey");
-      const row = await bk(b.id); const key = String((mk as AnyFn)("reminder1Day", { bookingId: b.id, departureId: row.departureId, travelDate: await travelDateOf(b.id) }));
-      ok(key.includes(D("T")) && key.includes("2027-04-21"), `กุญแจเตือน 1 วัน ${key}`);
+      // ORACLE-EDIT T1.6a2 รอบ 2 (ข้ออ้างผู้สร้างจริง: keyId รับเฉพาะ [a-z0-9_-] และแปลงเลขเป็น A–J ⇒ กุญแจไม่มี id/วันดิบ): เทียบกุญแจจากแถวการจองจริงกับกุญแจที่คาดของรอบใหม่ (ฟังก์ชันจริง) · ตัวควบคุม: กุญแจของรอบเดิมต่างกัน
+      const row = await bk(b.id); const kOf = (dep: unknown, ymd: unknown) => (mk as AnyFn)("reminder1Day", { bookingId: b.id, departureId: dep, travelDate: ymd }) as string | null;
+      const got = kOf(row.departureId, await travelDateOf(b.id)), want = kOf(D("T"), "2027-04-21"), old = kOf(D("C"), "2027-04-20");
+      ok(typeof got === "string" && got === want && typeof old === "string" && old !== got, `กุญแจเตือน 1 วัน: แถว ${got} · คาด ${want} · รอบเดิม ${old}`);
     });
     await st("MV-5", "[บริการ] b9 (โค้ดส่วนลด 10% · 375,000) → dT ⇒ TripPromoRedemption ยัง ACTIVE (ไม่ปล่อย · ไม่ dropPromo · N6) · ยอด 375,000 · snapshot.promo เดิม · cancelChoice ก่อนย้าย ≠ null (ตัวควบคุม) หลังย้าย = null (A7)", async () => {
       needMV(); const b = B("b9"); ok((await vmChoice(b, NOW)) !== null, "ตัวควบคุม: cancelChoice ก่อนย้ายต้องไม่ใช่ null"); const pre = await preOf(b, D("C"), D("T"));
@@ -1476,7 +1482,7 @@ try {
       const bad: string[] = []; const cs = asRec(oc.consent) ?? {};
       if (cs.channel !== "PHONE" || cs.note !== MV_NOTE || cs.evidenceRef !== "QC-EVID-b1" || isoOf(cs.at) !== addMs(NOW, -HOUR).toISOString() || oc.by !== "STAFF" || isoOf(oc.at) !== NOW.toISOString()) bad.push(`แถวผล ${fmt([cs, oc.by, isoOf(oc.at)])}`);
       const au = (await audits("trips.booking.cancel_choice")).filter((a) => a.targetId === b.id); const last = au[au.length - 1] ?? {}; const aj = JSON.stringify([last.before, last.after]);
-      for (const s of ["MOVE", "PHONE", D("C"), D("T")]) if (!aj.includes(s)) bad.push(`audit ไม่มี ${s}`); if (hex64(aj) < 3) bad.push(`audit hash < 3 (${hex64(aj)} · ต้องมี sha256 snapshot เดิม)`);
+      for (const s of ["MOVE", "PHONE", D("C"), D("T")]) if (!aj.includes(s)) bad.push(`audit ไม่มี ${s}`); if (hex64(aj) < 3) bad.push(`audit hash < 3 (${hex64(aj)} · ต้องมี sha256 snapshot เดิม)`); if (!/^[0-9a-f]{64}$/.test(String(asRec(last.after)?.snapshotSha256Before ?? ""))) bad.push("C6 audit after.snapshotSha256Before"); // ORACLE-EDIT รอบ 2 (มติ C6)
       const mo = (await choiceMade(b)).filter((e) => asRec(e.payload)?.choice === "MOVE"); if (mo.length !== 1 || !mo[0]?.idempotencyKey.includes(":MOVE:") || asRec(mo[0]?.payload)?.targetDepartureId !== D("T")) bad.push(`cancel_choice_made ${fmt(mo)}`);
       const ch = (await outbox("trips.booking.changed")).filter((e) => asRec(e.payload)?.bookingId === b.id);
       const all = JSON.stringify([last, mo, ch]); if (all.includes(MV_NOTE) || all.includes("QC-EVID-b1") || all.includes("ลูกค้ายินยอม")) bad.push("note/evidenceRef รั่วใน audit/outbox");
@@ -1493,6 +1499,7 @@ try {
         const iso = isoOf(last.dueAt).slice(0, 16); const oc = (await q<Rec>(`SELECT consent FROM "TripDepartureCancelOutcome" WHERE "departureId" = $1 AND "bookingId" = $2`, [D("DC"), b.id]))[0];
         const au = (await audits("trips.booking.cancel_choice", tD)).filter((a) => a.targetId === b.id).pop();
         if (!JSON.stringify(oc?.consent ?? {}).includes(iso)) bad.push(`${k}: แถวผล (consent) ไม่จดวันครบ ${iso}`); if (!JSON.stringify([au?.before, au?.after]).includes(iso)) bad.push(`${k}: audit ไม่จดวันครบ ${iso}`);
+        if (isoOf(asRec(au?.after)?.balanceDueAt) !== isoOf(last.dueAt)) bad.push(`${k}: C6 audit after.balanceDueAt ${String(asRec(au?.after)?.balanceDueAt)} ≠ ${isoOf(last.dueAt)}`); // ORACLE-EDIT รอบ 2 (มติ C6)
       };
       const near = (d: Rec) => { const t = new Date(d.dueAt as string).getTime(); return t >= nowPlus && t <= nowPlus + 60_000 ? null : `dueAt ${isoOf(d.dueAt)} ≠ NOW+24 ชม.`; };
       await one("m2a", "DT", (d) => near(d) ?? (d.status === "OPEN" ? null : `สถานะ ${d.status} (OVERDUE ต้องกลับ OPEN)`));
@@ -1535,6 +1542,9 @@ try {
       const open = (await dues(b.id)).filter((d) => d.status !== "PAID"); if (open.some((d) => isoOf(d.dueAt) !== "2027-05-21T16:59:00.000Z")) bad.push(`dueAt ${fmt(open.map((d) => isoOf(d.dueAt)))}`);
       await fn("runPaymentDue")(new Date("2027-05-15T00:00:00Z"), { tenantIds: [tD] });
       if (!((await soon()) > s0)) bad.push(`เตือนวันใหม่ไม่ยิง (${s0} → ${await soon()})`);
+      // ORACLE-EDIT รอบ 2 (จุดเบี่ยงกุญแจ <dueId>:<d>:<dueAt> ของผู้สร้าง): ตัวควบคุม — การจองที่ไม่ได้ย้าย (cq) ยังใช้กุญแจรูปเดิม trips.payment.due_soon:<dueId>:<d> (t0.7 JB-2)
+      { const cqIds = (await dues(MB("cq").id)).map((d) => String(d.id)); const ks = (await outbox("trips.payment.due_soon", tD)).map((e) => e.idempotencyKey).filter((k) => cqIds.some((x) => k.includes(x)));
+        if (!ks.length || !ks.every((k) => cqIds.some((x) => new RegExp(`^trips\\.payment\\.due_soon:${x}:\\d+$`).test(k)))) bad.push(`ตัวควบคุม cq กุญแจเตือน ${fmt(ks)}`); }
       for (const k of [...moved, "rM"]) if ((await reqs(MB(k).id)).length) bad.push(`${k}: มีคำขอคืน (คิวลองซ้ำ)`);
       ok(bad.length === 0, bad.join(" · "));
     });
@@ -1550,16 +1560,21 @@ try {
       if (num((await depRow(D("Ngood"))).reserved) !== r0) x1.push("reserved ของ dNgood เปลี่ยน"); if (num(asRec(asRec((await bk(b.id)).policySnapshot)?.totals)?.payableSatang) !== ONE) x1.push("ยอดไม่ใช่ 410,000 (ราคาปลายทางต่ำกว่า ⇒ คงยอดเดิม · A9)");
       ok(x2.length === 0 && x1.length === 0, [...x2.map((x) => `Np2 ${x}`), ...x1.map((x) => `Np1 ${x}`)].join(" · "));
     });
-    await st("MV-12", "[บริการ] X16 สองทิศ (A8 · |Δวัน| ≤ X16 จาก snapshot = 90 · นับจากวันเดินทางของรอบที่ยกเลิก 30 ก.ย.): Wp1 → −102 วัน / +91 วัน ⇒ MOVE_TARGET_INVALID ไม่เขียน · Wp1 → +90 (ขอบ) ok · Wp2 → −87 ok", async () => {
+    await st("MV-12", "[บริการ] X16 สองทิศ (A8 · |Δวัน| ≤ X16 จาก snapshot = 90 · นับจากวันเดินทางของรอบที่ยกเลิก 30 ก.ย.): Wp1 → −102 วัน / +91 วัน ⇒ MOVE_TARGET_INVALID ไม่เขียน · Wp1 → +90 (ขอบ) ok · Wp2 → −87 ok · Wp3 (แถวตรง: snapshot ไม่มี X16) ⇒ ปฏิเสธ ไม่เขียน", async () => {
       needMV(); const b = MB("Wp1"); const x16 = asRec(asRec(asRec(asRec((await bk(b.id)).policySnapshot)?.policy)?.trips)?.values)?.["trips.cancel.moveFreeWithinDays"]; eq(x16, 90, "ฟิกซ์เจอร์: X16 ใน snapshot");
       const all = ["W", "Wm102", "Wp91", "Wp90", "Wm87"].map(D); const st0 = await stateOf(b, all);
       mvNo(await moveSvc("oa", b, D("Wm102")), "−102 วัน", ["MOVE_TARGET_INVALID"]); mvNo(await moveSvc("oa", b, D("Wp91")), "+91 วัน", ["MOVE_TARGET_INVALID"]); eq(await stateOf(b, all), st0, "ไม่เขียน");
-      const p1 = await preOf(b, D("W"), D("Wp90")); mvOk(await moveSvc("oa", b, D("Wp90")), "+90 วัน"); const b2 = MB("Wp2"); const p2 = await preOf(b2, D("W"), D("Wm87")); mvOk(await moveSvc("oa", b2, D("Wm87")), "−87 วัน");
-      const bad = [...(await movedProblems(b, D("W"), D("Wp90"), p1)), ...(await movedProblems(b2, D("W"), D("Wm87"), p2))]; ok(bad.length === 0, bad.join(" · "));
+      // ORACLE-EDIT T1.6a2 รอบ 2 (ข้ออ้างผู้สร้างจริง: เดิมตรวจที่นั่งต้นทางของ Wp1 หลังย้าย Wp2 ออกจากรอบเดียวกันแล้ว) ⇒ ตรวจผลของแต่ละใบทันทีหลังย้ายใบนั้น
+      const p1 = await preOf(b, D("W"), D("Wp90")); mvOk(await moveSvc("oa", b, D("Wp90")), "+90 วัน"); const bad = await movedProblems(b, D("W"), D("Wp90"), p1);
+      const b2 = MB("Wp2"); const p2 = await preOf(b2, D("W"), D("Wm87")); mvOk(await moveSvc("oa", b2, D("Wm87")), "−87 วัน"); bad.push(...(await movedProblems(b2, D("W"), D("Wm87"), p2)));
+      // ORACLE-EDIT รอบ 2 (จุดเบี่ยง 7 ของผู้สร้าง · A8 "X16 อ่านจาก snapshot" · ห้ามตกไปอ่านค่าตั้งสด): snapshot ไม่มี X16 (แถวตรง) ⇒ ปฏิเสธ ไม่เขียน · ตัวควบคุม = Wp1/Wp2 ข้างบน
+      const b3 = MB("Wp3"); await pool.query(`UPDATE "TripBooking" SET "policySnapshot" = "policySnapshot" #- '{policy,trips,values,trips.cancel.moveFreeWithinDays}' WHERE id = $1`, [b3.id]);
+      const all3 = ["W", "Wm87"].map(D); const s3 = await stateOf(b3, all3); mvNo(await moveSvc("oa", b3, D("Wm87")), "X16 ไม่จดใน snapshot"); if ((await stateOf(b3, all3)) !== s3) bad.push("Wp3 (ไม่มี X16) เขียนแล้ว");
+      ok(bad.length === 0, bad.join(" · "));
     });
     await st("MV-13", "[บริการ] ทางเลือกต้องอยู่ใน cancelOptions (§5.2 · A8): สินค้า PR3 (T22 [REFUND_100]) ⇒ รอบที่ยกเลิกมี cancelOptions [REFUND_100] · MOVE ⇒ ปฏิเสธ ไม่เขียน (ตัวควบคุม: สินค้าค่าเริ่ม ย้ายได้ = MV-3)", async () => {
       needMV(); eq((await depRow(D("R3"))).cancelOptions, ["REFUND_100"], "ฟิกซ์เจอร์ cancelOptions"); const b = MB("R3p"); const all = [D("R3"), D("R3T")]; const st0 = await stateOf(b, all);
-      mvNo(await moveSvc("oa", b, D("R3T")), "MOVE นอก cancelOptions"); eq(await stateOf(b, all), st0, "ไม่เขียน");
+      mvNo(await moveSvc("oa", b, D("R3T")), "MOVE นอก cancelOptions", ["VALIDATION"]); // รอบ 2: code VALIDATION (reason ไม่ตรึง · ผู้สร้างใช้ MOVE_NOT_OFFERED) eq(await stateOf(b, all), st0, "ไม่เขียน");
     });
     await st("MV-14", "[บริการ] consent (A6 · §4.2): Kp → dKT — ไม่มี consent · note 2 ตัว · note 301 ตัว · note มีเบอร์โทร/อีเมล (CONSENT_NOTE_PII) · at อนาคต · ไม่มี at · ช่องทางนอกชุด · AGENT บนการจองที่ไม่ใช่เอเจนซี่ ⇒ VALIDATION ไม่เขียน · ตัวควบคุม: consent ถูกต้อง ⇒ ok", async () => {
       needMV(); const b = MB("Kp"); const all = [D("K"), D("KT")]; const st0 = await stateOf(b, all); const bad: string[] = [];
@@ -1597,6 +1612,7 @@ try {
       await pool.query(`UPDATE "TripRefundRequest" SET status = 'WITHDRAWN' WHERE id = $1`, [r1.id]); const p1 = await preOf(f1, D("F"), D("FT")); mvOk(await moveSvc("oa", f1, D("FT")), "ตัวควบคุม Fp1"); bad.push(...(await movedProblems(f1, D("F"), D("FT"), p1)).map((x) => `Fp1 ${x}`));
       const f2 = MB("Fp2"); V(await resolveSvc("oa", f2, "REFUND"), "REFUND Fp2"); const s2 = await stateOf(f2, all);
       mvNo(await moveSvc("oa", f2, D("FT")), "Fp2 แถวผล REFUND", ["CHOICE_ALREADY_MADE", "REFUND_IN_PROGRESS"]); if ((await stateOf(f2, all)) !== s2) bad.push("Fp2 เขียนแล้ว");
+      { const r = await moveSvc("oa", f2, D("FT"), { version: num((await bk(f2.id)).version) - 1 }); if (!(r.ok === false && tags(r)[0] === "STATE_CONFLICT" && !tags(r).includes("CHOICE_ALREADY_MADE"))) bad.push(`C3 รุ่นผิดต้องมาก่อน CHOICE_ALREADY_MADE: ${fmt(r).slice(0, 100)}`); if ((await stateOf(f2, all)) !== s2) bad.push("C3 เขียน"); } // ORACLE-EDIT รอบ 2 (มติ C3)
       V(await call("withdrawTripRefund", staff(), { requestId: (await flaggedOf(f2)).id, reason: "ลูกค้าขอย้ายวันแทน", idempotencyKey: `w${hex(6)}` }, { canDecide: true }), "ถอน Fp2");
       const p2 = await preOf(f2, D("F"), D("FT")); mvOk(await moveSvc("oa", f2, D("FT")), "Fp2 หลังถอน"); bad.push(...(await movedProblems(f2, D("F"), D("FT"), p2)).map((x) => `Fp2 ${x}`));
       if ((await openMarked(f1)).length + (await openMarked(f2)).length) bad.push("ยังมีคำขอติดป้ายเปิดหลังย้าย");
@@ -1613,7 +1629,9 @@ try {
       const s2 = await stateOf(b, all); const r2 = await moveSvc("oa", b, D("IT"), { key: K, consent: c, version: v0, now: addMs(NOW, 2 * HOUR) }); if (!(r2.ok === true && replayedOf(r2))) bad.push(`ซ้ำหลังแก้: ${fmt(r2)}`); if ((await stateOf(b, all)) !== s2) bad.push("ซ้ำ 2 เขียน");
       const conf: [string, string, Rec, string | undefined][] = [["note ต่าง", D("IT"), { ...c, note: `${MV_NOTE} (แก้)` }, undefined], ["ปลายทางต่าง", D("IT2"), c, undefined], ["balanceDueAt", D("IT"), c, addMs(NOW, 3 * DAY).toISOString()]];
       for (const [n, t, cc, due] of conf) { const r = await moveSvc("oa", b, t, { key: K, version: v0, consent: cc, balanceDueAt: due }); if (!tags(r).includes("IDEMPOTENCY_CONFLICT")) bad.push(`${n}: ${fmt(r).slice(0, 80)}`); }
-      if ((await stateOf(b, all)) !== s2) bad.push("IDEMPOTENCY_CONFLICT เขียน"); ok(bad.length === 0, bad.join(" · "));
+      if ((await stateOf(b, all)) !== s2) bad.push("IDEMPOTENCY_CONFLICT เขียน");
+      { const r = await moveSvc("oa", b, D("IT2"), { now: addMs(NOW, 3 * HOUR) }); if (!(r.ok === false && tags(r)[0] === "STATE_CONFLICT" && tags(r).includes("NOT_CANCELLED_BY_SHOP"))) bad.push(`C3 คีย์ใหม่หลังย้าย: ${fmt(r).slice(0, 100)}`); if ((await stateOf(b, all)) !== s2) bad.push("C3 คีย์ใหม่หลังย้าย เขียน"); } // ORACLE-EDIT รอบ 2 (มติ C3)
+      ok(bad.length === 0, bad.join(" · "));
     });
     await st("MV-19", "[บริการ] หลังย้าย (C10): Gp ย้ายไป dGT แล้ว changeTripBooking → dGO (รอบปกติ ราคาเท่ากัน) ⇒ ok ตามทางปกติ (ไม่ถูกรั้วรอบที่ร้านยกเลิก) · แถวผล (dG, Gp) ยัง MOVED · Gp2 ย้ายไป dGT แล้วร้านยกเลิก dGT ⇒ แถวผลใหม่ (dGT, Gp2) PENDING · แถวผลเดิม (dG, Gp2) ยัง MOVED", async () => {
       needMV(); const g = MB("Gp"), g2 = MB("Gp2"); mvOk(await moveSvc("oa", g, D("GT")), "ย้าย Gp"); mvOk(await moveSvc("oa", g2, D("GT")), "ย้าย Gp2");
@@ -1672,7 +1690,8 @@ try {
       needMV(); ok(RM?.a, "MV-22 ไม่ผ่าน (ไม่มีรอบเล็ก)"); const b = RM?.a as Bk; const real = new Date(); const bad: string[] = [];
       const h = await drawerAt("edt", b, real); if (!has(h, "trips-bk-resolve-move")) { if (!A2_BUILT) nb("ลิ้นชักยังไม่มี trips-bk-resolve-move"); throw new AssertFail("ลิ้นชักไม่มี trips-bk-resolve-move"); }
       const frag = byTestid(h, "trips-bk-resolve-move"); const fl = fieldsOf(frag);
-      for (const n of ["targetDepartureId", "consentChannel", "consentNote"]) if (!(n in fl) && !choicesOf(frag, n).length) bad.push(`ฟอร์มขาดช่อง ${n}`);
+      for (const n of ["targetDepartureId", "consentChannel", "consentNote", "consentAt", "consentEvidenceRef", "balanceDueAt"]) if (!(n in fl) && !choicesOf(frag, n).length) bad.push(`ฟอร์มขาดช่อง ${n}`); // รอบ 2: +ชื่อช่องมติ C5
+      if (fl.consentAt) bad.push(`C5 consentAt ต้องว่างเป็นค่าเริ่ม (ได้ ${fl.consentAt})`);
       const opts = choicesOf(frag, "targetDepartureId"); if (!opts.includes(D("MVRT"))) bad.push(`ตัวเลือกรอบไม่มี dMVRT (${opts.length})`); for (const x of ["MVRX", "MVRO", "MVRC", "MVR"]) if (opts.includes(D(x))) bad.push(`ตัวเลือกรอบมี d${x}`);
       const tx = unent(frag); if (!tx.includes("ตารางคืนเงินนับจากวันเดินทางใหม่")) bad.push("ไม่มีบรรทัด ตารางคืนเงินนับจากวันเดินทางใหม่ (A6/Q7)"); if (!tx.includes("ห้ามใส่ชื่อ")) bad.push("ไม่มีคำเตือน ห้ามใส่ชื่อ/เบอร์");
       for (const c of RAW_CODES) if (tx.includes(c)) bad.push(`รหัสดิบ ${c}`); if (/อัตโนมัติ/.test(tx)) bad.push("อัตโนมัติ");
