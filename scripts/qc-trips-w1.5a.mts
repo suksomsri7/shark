@@ -58,13 +58,15 @@ const realSql = () => sqlLog.filter((x) => !/^\s*(BEGIN|COMMIT|ROLLBACK|DEALLOCA
 const measure = async <T,>(f: () => Promise<T>): Promise<{ n: number; r: T }> => { await f(); sqlLog = []; counting = true; try { const r = await f(); return { n: realSql().length, r }; } finally { counting = false; } };
 
 // ═══════════════ harness ═══════════════
-type Res = "PASS" | "FAIL" | "SKIP" | "NOTBUILT";
+type Res = "PASS" | "FAIL" | "SKIP" | "NOTBUILT" | "KNOWNRED";
 type Rec = Record<string, unknown>;
 type AnyFn = (...a: unknown[]) => unknown;
 const cks: { id: string; res: Res; why: string }[] = [];
 class AssertFail extends Error {}
 class NotBuilt extends Error {}
 class Skip extends Error {}
+/** ORACLE-EDIT W1.5a รอบ 1 (มติ R1): แดงที่รับเป็นหนี้ที่ระบุชื่อ — ข้อยังรัน · ไม่นับเป็นไม่ผ่าน (exit) แต่แสดงทุกครั้ง · ถ้าอาการเปลี่ยนจากที่ระบุ ⇒ FAIL/NOTBUILT ตามปกติ */
+class KnownRed extends Error {}
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").slice(0, 300);
 const fmt = (v: unknown): string => { try { return (JSON.stringify(v) ?? String(v)).slice(0, 300); } catch { return String(v); } };
 const ok = (cond: unknown, why: string): void => { if (!cond) throw new AssertFail(why); };
@@ -74,12 +76,12 @@ const built = (cond: unknown, why: string): void => { if (!cond) throw new NotBu
 const needBase = () => { if (!BASE_URL) throw new Skip("ต้องมี --base (เซิร์ฟเวอร์ QC)"); };
 const record = (id: string, name: string, res: Res, why: string) => {
   cks.push({ id, res, why });
-  const icon = res === "PASS" ? "✅" : res === "FAIL" ? "❌" : res === "NOTBUILT" ? "🚧" : "⏭️ ";
+  const icon = res === "PASS" ? "✅" : res === "FAIL" ? "❌" : res === "NOTBUILT" ? "🚧" : res === "KNOWNRED" ? "🟥" : "⏭️ ";
   console.log(`  ${icon} [${id}] ${name}${res !== "PASS" && why ? ` — ${res === "NOTBUILT" ? "ยังไม่สร้าง: " : res === "SKIP" ? "SKIP: " : ""}${why}` : ""}`);
 };
 const st = async (id: string, name: string, fn: () => unknown | Promise<unknown>) => {
   try { await fn(); record(id, name, "PASS", ""); } catch (e) {
-    record(id, name, e instanceof NotBuilt ? "NOTBUILT" : e instanceof Skip ? "SKIP" : "FAIL", e instanceof AssertFail || e instanceof NotBuilt || e instanceof Skip ? e.message : `throw: ${errMsg(e)}`);
+    record(id, name, e instanceof NotBuilt ? "NOTBUILT" : e instanceof Skip ? "SKIP" : e instanceof KnownRed ? "KNOWNRED" : "FAIL", e instanceof AssertFail || e instanceof NotBuilt || e instanceof Skip || e instanceof KnownRed ? e.message : `throw: ${errMsg(e)}`);
   }
 };
 const groupLine = (g: string) => { const m = cks.filter((c) => c.id.replace(/-\d+$/, "") === g); console.log(`  ── สรุป ${g}: ผ่าน ${m.filter((c) => c.res === "PASS").length}/${m.length}`); };
@@ -108,7 +110,7 @@ const BK = "src/components/book/";
 /** [ไฟล์, ลบได้สูงสุด, เพิ่มได้สูงสุด] — ใบ §2.1 (ต้องเท่ากับ W15A_FILES ของ scripts/trips-lane-w15.mts) */
 const SCOPE: [string, number, number][] = [
   ["src/proxy.ts", 3, 22], ["src/app/layout.tsx", 3, 12], [BK + "BookShell.tsx", 2, 32], [BK + "BookIndex.tsx", 1, 1], [BK + "BookProduct.tsx", 4, 4], [BK + "BookFull.tsx", 1, 1],
-  [BK + "BookCheckout.tsx", 7, 8] /* ใบ :40 −1/+1 + :44,49,53,57,63,68 "−5/+6" — 6 บรรทัดที่ระบุ + ค่าคงที่ id 1 บรรทัด ⇒ −6/+7 · ผู้เขียนข้อสอบใช้ −7/+8 (รวม :40) — แจ้งผู้คุม */, [BK + "BookCalendar.tsx", 2, 2], [BK + "BookFlowParts.tsx", 4, 4] /* ใบ −3/+4 แต่ต้องแก้ 4 บรรทัด (text-xs ×2 · ลายเซ็น BookError · กล่องรับ id) — แจ้งผู้คุม */, [BK + "BookSelect.tsx", 1, 1],
+  [BK + "BookCheckout.tsx", 7, 8] /* ใบ :40 −1/+1 + :44,49,53,57,63,68 "−5/+6" — 6 บรรทัดที่ระบุ + ค่าคงที่ id 1 บรรทัด ⇒ −6/+7 · ผู้เขียนข้อสอบใช้ −7/+8 (รวม :40) — แจ้งผู้คุม */, [BK + "BookCalendar.tsx", 6, 6] /* ORACLE-EDIT W1.5a รอบ 1 · มติ R2: +4/−4 เพิ่ม (:131,138) */, [BK + "BookFlowParts.tsx", 4, 4] /* ใบ −3/+4 แต่ต้องแก้ 4 บรรทัด (text-xs ×2 · ลายเซ็น BookError · กล่องรับ id) — แจ้งผู้คุม */, [BK + "BookSelect.tsx", 1, 1],
 ];
 const ORACLE_FILES = [...W15_ORACLE];
 const FORBIDDEN: RegExp[] = [/^prisma\//, /^src\/lib\/core\//, /^src\/lib\/branding\//, /^src\/lib\/modules\/trips\//, /^src\/lib\/platform\/trips-(book|self)[\w-]*\.ts$/, /^src\/app\/book\/.*actions\.ts$/,
@@ -148,15 +150,42 @@ const APP_MSG = [{ name: "pos.register", re: /\\*"pos\\*":\s*\{\s*\\*"register\\
 const appMsgIn = (html: string) => APP_MSG.filter((m) => m.re.test(html)).map((m) => m.name);
 const htmlLang = (html: string): string | null => /<html\b[^>]*\slang="([^"]*)"/i.exec(html)?.[1] ?? null;
 /** V8: ตัดค่าที่เปลี่ยนต่อ build/ต่อคำขอ */
+/** ตัวตัดรุ่น 1 (รอบ 0) — ใช้ยืนยันว่า HTML ดิบคือชุดเดียวกับค่าตั้งต้นก่อน rehash เท่านั้น */
+function normV8Legacy(html: string, buildId: string | null): string {
+  let s = html;
+  if (buildId) s = s.split(buildId).join("<BUILD>");
+  return s.replace(/(static\/(?:chunks|css|media)\/)[^"'\s\\)?]+/g, "$1<F>").replace(/\snonce="[^"]*"/g, ' nonce="<N>"');
+}
 function normV8(html: string, buildId: string | null): string {
   let s = html;
   if (buildId) s = s.split(buildId).join("<BUILD>");
   s = s.replace(/(static\/(?:chunks|css|media)\/)[^"'\s\\)?]+/g, "$1<F>");
   s = s.replace(/\snonce="[^"]*"/g, ' nonce="<N>"');
+  // ORACLE-EDIT W1.5a รอบ 1 (ตัวตัดรุ่น 2): RSC payload ถูกตัดเป็นก้อน <script>self.__next_f.push([1,"…"])</script> ตามจังหวะสตรีม (ต่อคำขอ) และแถวที่ resolve ช้าเร็วสลับลำดับได้
+  //   ⇒ ดึงทุกก้อนออก ต่อกัน แยกเป็นแถว (\n) เรียง แล้วต่อท้ายเอกสาร — เนื้อหาทุกแถวยังต้องเท่ากันทุกไบต์ · โครง HTML ที่เหลือต้องเท่ากันทุกไบต์
+  const parts: string[] = [];
+  s = s.replace(/<script[^>]*>self\.__next_f\.push\(\[1,"((?:[^"\\]|\\.)*)"\]\)<\/script>/g, (_m, p1: string) => { parts.push(p1); return ""; });
+  if (parts.length) s += `<!--RSC:v2-->${parts.join("").split("\\n").sort().join("\\n")}`;
   return s;
 }
+const V8_NORM = 2;
 const V8_DROP_HDR = /^(date|etag|set-cookie|content-length|x-nextjs-[\w-]+|keep-alive|connection|transfer-encoding)$/i;
-const hdrList = (h: Headers) => [...h.entries()].filter(([k]) => !V8_DROP_HDR.test(k)).map(([k, v]) => `${k.toLowerCase()}: ${v}`).sort();
+// ORACLE-EDIT W1.5a รอบ 1: ค่าในหัวตอบ (Link preload) ตัดชื่อไฟล์ static แบบเดียวกับ HTML (มติ R4 — CSS ของ Tailwind เปลี่ยน hash เมื่อมีคลาสใหม่) · จำนวน/ลำดับคงเดิม
+const normHdr = (v: string) => v.replace(/(static\/(?:chunks|css|media)\/)[^"'\s\\)?<>;,]+/g, "$1<F>"); // ไม่จับ "<" ⇒ ตัดซ้ำได้ผลเดิม
+const hdrList = (h: Headers | string[]) => (Array.isArray(h) ? h.map((x) => { const i = x.indexOf(": "); return [x.slice(0, i), x.slice(i + 2)] as [string, string]; }) : [...h.entries()]).filter(([k]) => !V8_DROP_HDR.test(k)).map(([k, v]) => `${k.toLowerCase()}: ${normHdr(v)}`).sort();
+
+// ORACLE-EDIT W1.5a รอบ 1: --rehash-v8 = คิด sha256 ของค่าตั้งต้น V8 ใหม่ด้วยตัวตัดรุ่นปัจจุบัน จาก HTML ดิบที่บันทึกรอบ 0 (V8_RAW_DIR · build ก่อนมีงาน) — ไม่ยิงเซิร์ฟเวอร์ · ไม่แตะฐาน
+if (argv.includes("--rehash-v8")) {
+  const base = JSON.parse(read(V8_FILE)) as { norm?: number; pages: Rec[] } & Rec;
+  for (const p of base.pages) {
+    const raw = read(join(V8_RAW_DIR, `${String(p.name)}.html`)); if (!raw) { console.error(`🔴 ไม่มี HTML ดิบ ${V8_RAW_DIR}/${String(p.name)}.html`); process.exit(2); }
+    if (Buffer.byteLength(raw) !== p.bytes) { console.error(`🔴 ${String(p.name)}: HTML ดิบ ${Buffer.byteLength(raw)} ไบต์ ≠ ค่าตั้งต้น ${String(p.bytes)}`); process.exit(2); }
+    if (sha(normV8Legacy(raw, (p.buildId as string | null) ?? null)) !== (p.sha256_r0 ?? p.sha256)) { console.error(`🔴 ${String(p.name)}: HTML ดิบไม่ใช่ชุดเดียวกับค่าตั้งต้น (sha รุ่น 1 ไม่ตรง)`); process.exit(2); }
+    p.sha256_r0 = p.sha256_r0 ?? p.sha256; p.sha256 = sha(normV8(raw, (p.buildId as string | null) ?? null)); p.headers = hdrList(p.headers as string[]);
+  }
+  base.norm = V8_NORM; base.rehash = `${new Date().toISOString()} · ตัวตัดรุ่น ${V8_NORM} (ORACLE-EDIT W1.5a รอบ 1 · จาก HTML ดิบรอบ 0 ชุดเดิม — ตรวจ sha รุ่น 1 ตรงก่อน)`;
+  writeFileSync(join(ROOT, V8_FILE), JSON.stringify(base, null, 1)); console.log(`✅ rehash ${base.pages.length} หน้า → ${V8_FILE}`); process.exit(0);
+}
 
 // ═══════════════ ฐาน · ร้านชั่วคราว ═══════════════
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 10 });
@@ -205,6 +234,17 @@ type Got = { status: number; html: string; headers: Headers; location: string | 
 const get = async (path: string, h: Record<string, string> = {}): Promise<Got> => {
   const r = await fetch(`${BASE_URL}${path}`, { headers: { "x-forwarded-for": nextIp(), ...h }, redirect: "manual", signal: AbortSignal.timeout(90_000) });
   return { status: r.status, html: await r.text(), headers: r.headers, location: r.headers.get("location") };
+};
+/** ORACLE-EDIT W1.5a รอบ 1: ส่งเฉพาะหัวที่ระบุ (fetch ของ Node เติม accept-language: * เอง ⇒ "ไม่มีหัว" ของ A1 ไม่จริง · bookLocaleOf("*") = en) */
+const rawGet = async (path: string, h: Record<string, string>): Promise<Got> => {
+  const http = await import("node:http");
+  return new Promise<Got>((resolve, reject) => {
+    const req = http.request(`${BASE_URL}${path}`, { method: "GET", headers: h, timeout: 90_000 }, (res) => {
+      const chunks: Buffer[] = []; res.on("data", (c: Buffer) => chunks.push(c));
+      res.on("end", () => { const hd = new Headers(); for (const [k, v] of Object.entries(res.headers)) if (v !== undefined) hd.set(k, Array.isArray(v) ? v.join(", ") : v); resolve({ status: res.statusCode ?? 0, html: Buffer.concat(chunks).toString("utf8"), headers: hd, location: hd.get("location") }); });
+    });
+    req.on("error", reject); req.on("timeout", () => req.destroy(new Error("timeout"))); req.end();
+  });
 };
 type Dom = { evaluate<R>(f: string, ...a: unknown[]): Promise<R> };
 let domPage: Dom | null = null;
@@ -316,6 +356,9 @@ try {
     const a = `<script src="/_next/static/chunks/abc123.js" nonce="r1"></script>B1`, b = `<script src="/_next/static/chunks/zz9.js" nonce="r2"></script>B2`;
     eq(normV8(a, "B1"), normV8(b, "B2"), "normV8 ตัดค่าที่เปลี่ยนต่อ build"); ok(normV8(a, "B1") !== normV8(a + `<script src="/_next/static/chunks/q.js"></script>`, "B1"), "normV8 ต้องจับ <script> ที่เพิ่ม");
     eq(KS.length, 17, "k 1.00 … 0.20");
+    eq(normV8(`<p>x</p><script>self.__next_f.push([1,"a:1\\nb:2"])</script><script>self.__next_f.push([1,"\\nc:3\\n"])</script>`, null), normV8(`<p>x</p><script>self.__next_f.push([1,"c:3\\na:1\\n"])</script><script>self.__next_f.push([1,"b:2\\n"])</script>`, null), "normV8 รุ่น 2: ก้อน/ลำดับแถว RSC");
+    ok(normV8(`<script>self.__next_f.push([1,"a:1\\n"])</script>`, null) !== normV8(`<script>self.__next_f.push([1,"a:2\\n"])</script>`, null), "normV8 รุ่น 2 ต้องจับเนื้อหาแถวที่ต่าง");
+    eq(hdrList(["link: </_next/static/css/abc.css>; rel=preload, </_next/static/media/x-s.p.woff2>; rel=preload"]), hdrList(["link: </_next/static/css/zzz9.css>; rel=preload, </_next/static/media/y-s.p.woff2>; rel=preload"]), "normHdr ตัดชื่อไฟล์"); ok(!isDeepStrictEqual(hdrList(["link: </_next/static/css/a.css>; rel=preload"]), hdrList(["link: </_next/static/css/a.css>; rel=preload, </_next/static/css/b.css>; rel=preload"])), "normHdr ต้องจับ preload ที่เพิ่ม"); eq(hdrList(hdrList(["link: </_next/static/media/q.woff2>; rel=preload"])), hdrList(["link: </_next/static/media/q.woff2>; rel=preload"]), "normHdr ตัดซ้ำได้ผลเดิม");
   });
   await st("PC-1", "[code] ขอบเขต: BASE = merge-base(HEAD, session/trips) มีจริง · ตารางตัวช่วยเลน = SCOPE ของข้อนี้ · ตัวควบคุมของตัวช่วยเลนผ่าน · fromMainMerge ไม่รับไฟล์ของใบ", () => {
     ok(git(["merge-base", "HEAD", "session/trips"]).trim(), "ไม่มี BASE");
@@ -401,7 +444,11 @@ try {
       !/data-book-bottombar/.test(prod) && "data-book-bottombar", !/BOOK_CHECKOUT_ERR_ID/.test(co) && "BOOK_CHECKOUT_ERR_ID", !/aria-describedby/.test(co) && "aria-describedby"].filter(Boolean);
     built(miss.length === 0, `ยังไม่มี: ${miss.join(" · ")}`);
     ok(!bookFiles().some((f) => /dangerouslySetInnerHTML/.test(src(f))), "มี dangerouslySetInnerHTML ใต้ book");
-    ok(/<style[^>]*>\s*\{[^}]+\}\s*<\/style>/.test(stripComments(shell)), "<style> ต้องเป็นข้อความลูก ({ข้อความ})");
+    // ORACLE-EDIT W1.5a รอบ 1: ข้อความลูกเป็นสตริงตรงตัว หรือชื่อค่าคงที่ที่ประกาศในไฟล์เป็นสตริงเท่ากับ STYLE ทุกตัวอักษร (เดิม [^}]+ จับรูปสตริงตรงตัวที่มี } ไม่ได้)
+    const styleOf = (text: string): string | undefined => { const sm = /<style[^>]*>\s*\{\s*(?:"([^"]*)"|'([^']*)'|`([^`$]*)`|([A-Za-z_$][\w$]*))\s*\}\s*<\/style>/.exec(text); if (!sm) return undefined;
+      return sm[1] ?? sm[2] ?? sm[3] ?? (sm[4] ? new RegExp(`const\\s+${sm[4]}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|\`([^\`$]*)\`)\\s*;`).exec(text)?.slice(1).find((x) => x !== undefined) : undefined); };
+    eq([styleOf(`<style>{"a{b}"}</style>`), styleOf(`const S = "a{b}";\n<style>{S}</style>`), styleOf(`<style dangerouslySetInnerHTML={{ __html: "a{b}" }} />`), styleOf(`const S = x + "y";\n<style>{S}</style>`)], ["a{b}", "a{b}", undefined, undefined], "ตัวควบคุมตัวอ่าน <style>");
+    eq(styleOf(stripComments(shell)), STYLE, "<style> ต้องเป็นข้อความลูก (สตริงหรือค่าคงที่สตริง) เท่ากับสัญญา");
     ok(/function BookError\([^)]*\bid\b/.test(parts.replace(/\s+/g, " ")), "BookError ไม่รับ id");
   });
   await st("S-8", "[code] §3.3 ซอร์ส: proxy อ่าน searchParams.getAll(\"lang\") + bookLocaleOf จาก trips-public-core + ลบ/ตั้งหัว x-shark-book-locale · layout อ่านหัวด้วย headers() · ไม่มี import ที่หนัก (prisma/@/lib/core/db) ใน proxy", () => {
@@ -531,6 +578,7 @@ try {
   const holdNoJs = async (ip: string): Promise<string> => {
     const p4 = await fetch(`${BASE_URL}${P("th").P4}`, { headers: { "x-forwarded-for": ip } }); const f = await facts(await p4.text());
     if (!f.hold) throw new Error("ไม่มีฟอร์มถือที่บน P4");
+    await new Promise((r) => setTimeout(r, 2_500)); // ORACLE-EDIT W1.5a รอบ 1: nonce ของฟอร์มต้องอายุ ≥ BOOK_FORM_MIN_SEC (ไม่งั้น e=TOO_FAST) — แบบ visual-trips w1.2-flow
     const h = await postForm(P("th").P4, f.hold.fields, ip); if (!h.location || !/\/c\//.test(h.location)) throw new Error(`ถือที่: HTTP ${h.status} → ${h.location}`);
     const u = new URL(h.location, BASE_URL); return u.pathname + u.search;
   };
@@ -540,6 +588,7 @@ try {
       const ip = nextIp(); const c2 = await holdNoJs(ip);
       const co = await fetch(`${BASE_URL}${c2}`, { headers: { "x-forwarded-for": ip } }); const cf = await facts(await co.text());
       if (!cf.checkout) throw new Error("ไม่มีฟอร์มยืนยัน");
+      await new Promise((r) => setTimeout(r, 2_500)); // W1.5a รอบ 1: กัน TOO_FAST
       const fields = cf.checkout.fields.filter(([k]) => !["name", "phone", "email", "accept"].includes(k)).concat([["name", "ทดสอบ ยืนยัน"], ["phone", "0890001515"], ["accept", "on"]]);
       const c = await postForm(c2, fields, ip); if (!c.location || !/\/my\//.test(c.location)) throw new Error(`ยืนยัน: HTTP ${c.status} → ${c.location}`);
       flow.my = new URL(c.location, BASE_URL).pathname;
@@ -557,10 +606,10 @@ try {
       ["en", "&lang=th", { "accept-language": "en-US" }, "en"], ["en", "&lang=th", { "accept-language": "th" }, "th"], ["EN", "", { "accept-language": "th" }, "th"], ["xx", "", { "accept-language": "en" }, "en"]];
     const bad: string[] = [];
     for (const [lang, extra, h, exp] of cases) for (const [name, path] of lang === null ? routesOf(null) : Object.entries(P(lang, extra)).filter(([n]) => n !== "P6").concat([["c", coPath(lang, extra)], ["my", `${myPath(lang)}${extra}`]])) {
-      const g = await get(path, h); const shell = /data-testid="book-shell"[^>]*\slang="([^"]+)"|\slang="([^"]+)"[^>]*data-testid="book-shell"/.exec(g.html); const sl = shell ? shell[1] ?? shell[2] : null;
+      const g = await rawGet(path, { "x-forwarded-for": nextIp(), ...h }); const shell = /data-testid="book-shell"[^>]*\slang="([^"]+)"|\slang="([^"]+)"[^>]*data-testid="book-shell"/.exec(g.html); const sl = shell ? shell[1] ?? shell[2] : null;
       if (htmlLang(g.html) !== exp || (sl !== null && sl !== exp)) bad.push(`${name} lang=${lang}${extra} ${fmt(h)} ⇒ html ${htmlLang(g.html)} shell ${sl} (HTTP ${g.status}) ต้อง ${exp}`);
     }
-    for (const [h, exp] of [[{}, "th"], [{ "accept-language": "en" }, "en"]] as [Record<string, string>, string][]) { const r = await fetch(`${BASE_URL}${P(null).P1}`, { headers: h }); const html = await r.text(); if (!/data-testid="book-rate-limited"/.test(html)) bad.push(`ไม่มี IP ⇒ ไม่ใช่หน้าถูกจำกัด (ตัวควบคุม)`); else if (htmlLang(html) !== exp) bad.push(`ถูกจำกัด ${fmt(h)} ⇒ ${htmlLang(html)} ต้อง ${exp}`); }
+    for (const [h, exp] of [[{}, "th"], [{ "accept-language": "en" }, "en"]] as [Record<string, string>, string][]) { const html = (await rawGet(P(null).P1, h)).html; if (!/data-testid="book-rate-limited"/.test(html)) bad.push(`ไม่มี IP ⇒ ไม่ใช่หน้าถูกจำกัด (ตัวควบคุม)`); else if (htmlLang(html) !== exp) bad.push(`ถูกจำกัด ${fmt(h)} ⇒ ${htmlLang(html)} ต้อง ${exp}`); }
     ok(bad.length === 0, `${bad.length} กรณี: ${bad.slice(0, 4).join(" · ")}`);
   });
   await st("H-2", "[http] หัวปลอม x-shark-book-locale (§3.3 ข้อ 3): / และ /login ส่งหัว en (ไม่มีคุกกี้) ⇒ <html lang=\"th\"> เหมือนไม่ส่ง · /book?lang=th + หัว en ⇒ th · หน้าร้านอังกฤษ + หัว th ⇒ en", async () => {
@@ -643,17 +692,18 @@ try {
         const { norm: _n, raw: _r, ...keep } = a; rows.push(keep); }
       ok(diff.length === 0, `2 รอบต่างกัน: ${diff.join(", ")} (ดู ${V8_RAW_DIR}/*.norm.html)`);
       mkdirSync(join(ROOT, dirname(V8_FILE)), { recursive: true });
-      writeFileSync(join(ROOT, V8_FILE), JSON.stringify({ note: "W1.5a V8 baseline — normV8 ของ scripts/qc-trips-w1.5a.mts (ตัด buildId · ชื่อไฟล์ static/(chunks|css|media) · nonce) · หัวตัด date/etag/set-cookie/content-length/x-nextjs-*", git: git(["rev-parse", "--short", "HEAD"]).trim(), at: new Date().toISOString(), pages: rows }, null, 1));
+      writeFileSync(join(ROOT, V8_FILE), JSON.stringify({ norm: V8_NORM, note: "W1.5a V8 baseline — normV8 ของ scripts/qc-trips-w1.5a.mts (ตัด buildId · ชื่อไฟล์ static/(chunks|css|media) · nonce) · หัวตัด date/etag/set-cookie/content-length/x-nextjs-*", git: git(["rev-parse", "--short", "HEAD"]).trim(), at: new Date().toISOString(), pages: rows }, null, 1));
       V8_RECORDED = true;
     });
   } else {
     await st("H-9", "[http] V8: HTML ของหน้านอก /book (/ th/en · /login · /app + /app/settings/branding ล็อกอินเจ้าของร้าน seed th/en · /b/<slug>) เท่าค่าตั้งต้นทุกไบต์หลัง normV8 + หัวตอบเท่าเดิม (ชื่อ+ค่า) + สถานะ/Location เดิม · ไม่มี x-middleware-* ในหัวตอบ", async () => {
-      needBase(); const base = asRec(JSON.parse(read(V8_FILE) || "null")); ok(base && Array.isArray(base.pages), `ไม่มีค่าตั้งต้น ${V8_FILE}`);
+      needBase(); const base = asRec(JSON.parse(read(V8_FILE) || "null")); ok(base && Array.isArray(base.pages), `ไม่มีค่าตั้งต้น ${V8_FILE}`); ok(base!.norm === V8_NORM, `ค่าตั้งต้นยังเป็นตัวตัดรุ่น ${String(base!.norm ?? 1)} (ต้อง ${V8_NORM} · --rehash-v8 จาก HTML ดิบรอบ 0)`);
       const pages = await v8Pages(); const bad: string[] = [];
       for (const p of pages) { const b = (base!.pages as Rec[]).find((x) => x.name === p.name); if (!b) { bad.push(`${p.name} ไม่มีในค่าตั้งต้น`); continue; } const a = await v8Snap(p);
         if (a.status !== b.status || a.location !== b.location) bad.push(`${p.name} สถานะ ${a.status} ${a.location} ≠ ${b.status} ${b.location}`);
         if (a.sha256 !== b.sha256) bad.push(`${p.name} HTML ต่าง (${a.bytes} ไบต์ · เดิม ${b.bytes})`);
-        if (!isDeepStrictEqual(a.headers, b.headers)) bad.push(`${p.name} หัวต่าง: เพิ่ม ${fmt(a.headers.filter((x) => !(b.headers as string[]).includes(x)))} ขาด ${fmt((b.headers as string[]).filter((x) => !a.headers.includes(x)))}`);
+        const bh = hdrList(b.headers as string[]); // W1.5a รอบ 1: ค่าตั้งต้นเก็บดิบ ⇒ ตัดแบบเดียวกันตอนเทียบ
+        if (!isDeepStrictEqual(a.headers, bh)) bad.push(`${p.name} หัวต่าง: เพิ่ม ${fmt(a.headers.filter((x) => !bh.includes(x)))} ขาด ${fmt(bh.filter((x) => !a.headers.includes(x)))}`);
         if (a.headers.some((x) => x.startsWith("x-middleware-"))) bad.push(`${p.name} มี x-middleware-*`);
         if (a.sha256 !== b.sha256) { mkdirSync(join(ROOT, "scratchpad/w1.5/v8-now"), { recursive: true }); writeFileSync(join(ROOT, "scratchpad/w1.5/v8-now", `${p.name}.norm.html`), a.norm); } }
       ok(bad.length === 0, bad.slice(0, 4).join(" · "));
@@ -669,10 +719,18 @@ try {
       if (f.h1 !== 1 || f.mains !== 1) bad.push(`${lang} h1×${f.h1} main×${f.mains}`); if (appMsgIn(g.html).length) bad.push(`${lang} ข้อความแอป`);
     }
     // รอบ 0 (ก่อนงาน): ทุกหน้า 404 ใต้ /book ได้โครง <html id="__next_error__"> (ไม่มี lang · body ว่าง · เนื้อหามาจาก RSC ฝั่งลูกค้า) — หน้า 404 นอก /book เรนเดอร์ปกติ
-    built(bad.length === 0, `${shell ? `โครง __next_error__ ${shell}/4 หน้า · ` : ""}${bad.slice(0, 4).join(" · ")}`);
+    // ORACLE-EDIT W1.5a รอบ 1 (มติ R1 · ยืนยันแล้วว่าเป็นพฤติกรรมของ Next 16.2.11: notFound() ในหน้า dynamic นอก /book ก็ได้โครงเดียวกัน — ดู H-11):
+    //   ถ้าแดงเพราะโครง __next_error__ ทั้ง 4 หน้า และสถานะยังเป็น 404 ⇒ KNOWNRED หนี้ "W15-NF-SHELL" · ถ้าไม่มีโครงแต่ยังผิด ⇒ FAIL (งานผิด) · เขียวเมื่อแก้ได้
+    if (bad.length && shell === 4 && !bad.some((x) => /HTTP/.test(x))) throw new KnownRed(`หนี้ W15-NF-SHELL (มติ R1): โครง __next_error__ 4/4 หน้า · ${bad.slice(0, 3).join(" · ")}`);
+    ok(bad.length === 0, `${shell ? `โครง __next_error__ ${shell}/4 หน้า · ` : ""}${bad.slice(0, 4).join(" · ")}`);
+  });
+  await st("H-11", "[http] หลักฐานของหนี้ W15-NF-SHELL (มติ R1): หน้า dynamic นอก /book ที่เรียก notFound() (/b/<slug> ของร้านที่ไม่มีพอร์ทัล) ก็ได้โครง __next_error__ 404 เหมือนกัน · ตัวควบคุม: URL ที่ไม่มี route (/zz-nope-…) ได้หน้า 404 ปกติที่มี <html lang>", async () => {
+    needBase();
+    const dyn = await get(`/b/${FX.SHOP_DIVE.tenant.slug}`), none = await get(`/zz-nope-${STAMP}`);
+    eq([dyn.status, /<html[^>]*id="__next_error__"/.test(dyn.html), none.status, /<html[^>]*id="__next_error__"/.test(none.html), htmlLang(none.html) !== null], [404, true, 404, false, true], "404 dynamic vs ไม่มี route");
   });
   groupLine("H");
-  exitCode = cks.some((c) => c.res !== "PASS" && c.res !== "SKIP") ? 1 : 0;
+  exitCode = cks.some((c) => c.res !== "PASS" && c.res !== "SKIP" && c.res !== "KNOWNRED") ? 1 : 0;
 } catch (e) {
   record("FATAL", "ข้อสอบล้มกลางทาง (ไม่ควรเกิด)", "FAIL", errMsg(e));
   exitCode = 1;
@@ -698,7 +756,7 @@ try {
 const by = (r: Res) => cks.filter((c) => c.res === r).map((c) => c.id);
 const groupsOut: Record<string, string> = {};
 for (const c of cks) { const g = c.id.replace(/-\d+$/, ""); const [p0, t0] = (groupsOut[g] ?? "0/0").split("/").map(Number); groupsOut[g] = `${(p0 ?? 0) + (c.res === "PASS" ? 1 : 0)}/${(t0 ?? 0) + 1}`; }
-console.log(`\n===== QC TRIPS W1.5a · หน้าจอง: ความเร็วส่วนเอกสาร + <html lang> + AA ฝั่งเซิร์ฟเวอร์ =====\nผ่าน ${by("PASS").length}/${cks.length} · ยังไม่สร้าง ${by("NOTBUILT").length} · ไม่ผ่าน ${by("FAIL").length} · ข้าม ${by("SKIP").length}${BASE_URL ? "" : " (ไม่มี --base)"}${V8_RECORDED ? ` · บันทึก ${V8_FILE} แล้ว` : ""}`);
+console.log(`\n===== QC TRIPS W1.5a · หน้าจอง: ความเร็วส่วนเอกสาร + <html lang> + AA ฝั่งเซิร์ฟเวอร์ =====\nผ่าน ${by("PASS").length}/${cks.length} · ยังไม่สร้าง ${by("NOTBUILT").length} · ไม่ผ่าน ${by("FAIL").length} · ข้าม ${by("SKIP").length} · หนี้ (KNOWNRED) ${by("KNOWNRED").join(" ") || "ไม่มี"}${BASE_URL ? "" : " (ไม่มี --base)"}${V8_RECORDED ? ` · บันทึก ${V8_FILE} แล้ว` : ""}`);
 console.log(`ต่อกลุ่ม: ${Object.entries(groupsOut).map(([g, v]) => `${g} ${v}`).join(" · ")}`);
-console.log(`JSON_SUMMARY ${JSON.stringify({ suite: LABEL, base: BASE_URL || null, total: cks.length, passed: by("PASS").length, notBuilt: by("NOTBUILT"), failed: by("FAIL"), skipped: by("SKIP"), groups: groupsOut })}`);
+console.log(`JSON_SUMMARY ${JSON.stringify({ suite: LABEL, base: BASE_URL || null, total: cks.length, passed: by("PASS").length, notBuilt: by("NOTBUILT"), failed: by("FAIL"), skipped: by("SKIP"), knownRed: by("KNOWNRED"), groups: groupsOut })}`);
 process.exit(exitCode);

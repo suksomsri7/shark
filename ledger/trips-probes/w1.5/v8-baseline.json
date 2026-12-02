@@ -9,12 +9,12 @@
    "status": 200,
    "location": null,
    "bytes": 561083,
-   "sha256": "3a696a16d1d36cef2ec865d7a2df79c98be45159ba2024262bbe3dda8d8f9c55",
+   "sha256": "b45db517f55aec49a2c944f2f90c3631159b22c6b78d6ea92218bd4584638a04",
    "headers": [
     "cache-control: private, no-cache, no-store, max-age=0, must-revalidate",
     "content-encoding: gzip",
     "content-type: text/html; charset=utf-8",
-    "link: </_next/static/media/0d4277ce62acaedf-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/4e2312c98e240c05-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/5fcb63deed33aab6-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/66c5464579bf95d1-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/861fabf8a4ffc042-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/bfdf244a9384e8b2-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/d13ab8ed065835e4-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/f83e5507ec3854fa-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/css/dfcb27e3d01bb04a.css>; rel=preload; as=\"style\", </_next/static/css/999e9bf4af0546a7.css>; rel=preload; as=\"style\"",
+    "link: </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/css/<F>>; rel=preload; as=\"style\", </_next/static/css/<F>>; rel=preload; as=\"style\"",
     "permissions-policy: camera=(self), microphone=(), geolocation=()",
     "referrer-policy: strict-origin-when-cross-origin",
     "strict-transport-security: max-age=63072000; includeSubDomains",
@@ -29,7 +29,8 @@
     "trips.bk"
    ],
    "lang": "th",
-   "buildId": "TjcQMWd8j5vQ8acc313Qv"
+   "buildId": "TjcQMWd8j5vQ8acc313Qv",
+   "sha256_r0": "3a696a16d1d36cef2ec865d7a2df79c98be45159ba2024262bbe3dda8d8f9c55"
   },
   {
    "name": "home-en",
@@ -37,12 +38,12 @@
    "status": 200,
    "location": null,
    "bytes": 342767,
-   "sha256": "e172d0cdbfd69c78f1cffa9e6b771d794f32e5ac4ef847061336c7be01d6ecb5",
+   "sha256": "4a0d0e36e2acdb87930fe4a766d0a11ee7c9c962490cd1c193189f52b364a7ac",
    "headers": [
     "cache-control: private, no-cache, no-store, max-age=0, must-revalidate",
     "content-encoding: gzip",
     "content-type: text/html; charset=utf-8",
-    "link: </_next/static/media/0d4277ce62acaedf-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/4e2312c98e240c05-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/5fcb63deed33aab6-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/66c5464579bf95d1-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/861fabf8a4ffc042-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/bfdf244a9384e8b2-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/d13ab8ed065835e4-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/f83e5507ec3854fa-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/css/dfcb27e3d01bb04a.css>; rel=preload; as=\"style\", </_next/static/css/999e9bf4af0546a7.css>; rel=preload; as=\"style\"",
+    "link: </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/css/<F>>; rel=preload; as=\"style\", </_next/static/css/<F>>; rel=preload; as=\"style\"",
     "permissions-policy: camera=(self), microphone=(), geolocation=()",
     "referrer-policy: strict-origin-when-cross-origin",
     "strict-transport-security: max-age=63072000; includeSubDomains",
@@ -57,7 +58,8 @@
     "trips.bk"
    ],
    "lang": "en",
-   "buildId": "TjcQMWd8j5vQ8acc313Qv"
+   "buildId": "TjcQMWd8j5vQ8acc313Qv",
+   "sha256_r0": "e172d0cdbfd69c78f1cffa9e6b771d794f32e5ac4ef847061336c7be01d6ecb5"
   },
   {
    "name": "login",
@@ -65,12 +67,12 @@
    "status": 200,
    "location": null,
    "bytes": 537025,
-   "sha256": "d5b3c2beca88e16b8aae59d9c3f3ce5712f251f0e9e6bc10486381e939dcd81a",
+   "sha256": "7218fc1414ee57982eae405ecdaa27018d0898454de8a0e56fa76e25ce2f0912",
    "headers": [
     "cache-control: private, no-cache, no-store, max-age=0, must-revalidate",
     "content-encoding: gzip",
     "content-type: text/html; charset=utf-8",
-    "link: </_next/static/media/0d4277ce62acaedf-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/4e2312c98e240c05-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/5fcb63deed33aab6-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/66c5464579bf95d1-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/861fabf8a4ffc042-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/bfdf244a9384e8b2-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/d13ab8ed065835e4-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/f83e5507ec3854fa-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\"",
+    "link: </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\"",
     "permissions-policy: camera=(self), microphone=(), geolocation=()",
     "referrer-policy: strict-origin-when-cross-origin",
     "strict-transport-security: max-age=63072000; includeSubDomains",
@@ -85,7 +87,8 @@
     "trips.bk"
    ],
    "lang": "th",
-   "buildId": "TjcQMWd8j5vQ8acc313Qv"
+   "buildId": "TjcQMWd8j5vQ8acc313Qv",
+   "sha256_r0": "d5b3c2beca88e16b8aae59d9c3f3ce5712f251f0e9e6bc10486381e939dcd81a"
   },
   {
    "name": "app",
@@ -93,12 +96,12 @@
    "status": 200,
    "location": null,
    "bytes": 548396,
-   "sha256": "4cee005d8778f3a5ef610f77553f88dade6f3a881be2ca37f5e3318fe9261dc4",
+   "sha256": "3fd6a83346d31add31b3c136e5efb3d9a007de42991bb5ff80d16d75a2eeb1ac",
    "headers": [
     "cache-control: private, no-cache, no-store, max-age=0, must-revalidate",
     "content-encoding: gzip",
     "content-type: text/html; charset=utf-8",
-    "link: </_next/static/media/0d4277ce62acaedf-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/4e2312c98e240c05-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/5fcb63deed33aab6-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/66c5464579bf95d1-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/861fabf8a4ffc042-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/bfdf244a9384e8b2-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/d13ab8ed065835e4-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/f83e5507ec3854fa-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/css/dfcb27e3d01bb04a.css>; rel=preload; as=\"style\", </_next/static/css/999e9bf4af0546a7.css>; rel=preload; as=\"style\"",
+    "link: </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/css/<F>>; rel=preload; as=\"style\", </_next/static/css/<F>>; rel=preload; as=\"style\"",
     "permissions-policy: camera=(self), microphone=(), geolocation=()",
     "referrer-policy: strict-origin-when-cross-origin",
     "strict-transport-security: max-age=63072000; includeSubDomains",
@@ -113,7 +116,8 @@
     "trips.bk"
    ],
    "lang": "th",
-   "buildId": "TjcQMWd8j5vQ8acc313Qv"
+   "buildId": "TjcQMWd8j5vQ8acc313Qv",
+   "sha256_r0": "4cee005d8778f3a5ef610f77553f88dade6f3a881be2ca37f5e3318fe9261dc4"
   },
   {
    "name": "app-branding",
@@ -121,12 +125,12 @@
    "status": 200,
    "location": null,
    "bytes": 553795,
-   "sha256": "e00dd847de132357a0753515b080e22b739925be9f0b0dbe0ef9235bc8a88fd2",
+   "sha256": "88345332842e0d28562388a110c09d647915135815b60e1e56c75eb62897db69",
    "headers": [
     "cache-control: private, no-cache, no-store, max-age=0, must-revalidate",
     "content-encoding: gzip",
     "content-type: text/html; charset=utf-8",
-    "link: </_next/static/media/0d4277ce62acaedf-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/4e2312c98e240c05-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/5fcb63deed33aab6-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/66c5464579bf95d1-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/861fabf8a4ffc042-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/bfdf244a9384e8b2-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/d13ab8ed065835e4-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/f83e5507ec3854fa-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/css/dfcb27e3d01bb04a.css>; rel=preload; as=\"style\", </_next/static/css/999e9bf4af0546a7.css>; rel=preload; as=\"style\"",
+    "link: </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/css/<F>>; rel=preload; as=\"style\", </_next/static/css/<F>>; rel=preload; as=\"style\"",
     "permissions-policy: camera=(self), microphone=(), geolocation=()",
     "referrer-policy: strict-origin-when-cross-origin",
     "strict-transport-security: max-age=63072000; includeSubDomains",
@@ -141,7 +145,8 @@
     "trips.bk"
    ],
    "lang": "th",
-   "buildId": "TjcQMWd8j5vQ8acc313Qv"
+   "buildId": "TjcQMWd8j5vQ8acc313Qv",
+   "sha256_r0": "e00dd847de132357a0753515b080e22b739925be9f0b0dbe0ef9235bc8a88fd2"
   },
   {
    "name": "app-branding-en",
@@ -149,12 +154,12 @@
    "status": 200,
    "location": null,
    "bytes": 335798,
-   "sha256": "cc8a15193af9765902c865b10e6f67518e729e3f5deaa6d8a324e2cb5c692dbb",
+   "sha256": "a0c88457e1b521ff1275c972d6ddc10f69c810ad089b6be2fc7d52a67a794c3a",
    "headers": [
     "cache-control: private, no-cache, no-store, max-age=0, must-revalidate",
     "content-encoding: gzip",
     "content-type: text/html; charset=utf-8",
-    "link: </_next/static/media/0d4277ce62acaedf-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/4e2312c98e240c05-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/5fcb63deed33aab6-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/66c5464579bf95d1-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/861fabf8a4ffc042-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/bfdf244a9384e8b2-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/d13ab8ed065835e4-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/f83e5507ec3854fa-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/css/dfcb27e3d01bb04a.css>; rel=preload; as=\"style\", </_next/static/css/999e9bf4af0546a7.css>; rel=preload; as=\"style\"",
+    "link: </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/css/<F>>; rel=preload; as=\"style\", </_next/static/css/<F>>; rel=preload; as=\"style\"",
     "permissions-policy: camera=(self), microphone=(), geolocation=()",
     "referrer-policy: strict-origin-when-cross-origin",
     "strict-transport-security: max-age=63072000; includeSubDomains",
@@ -169,7 +174,8 @@
     "trips.bk"
    ],
    "lang": "en",
-   "buildId": "TjcQMWd8j5vQ8acc313Qv"
+   "buildId": "TjcQMWd8j5vQ8acc313Qv",
+   "sha256_r0": "cc8a15193af9765902c865b10e6f67518e729e3f5deaa6d8a324e2cb5c692dbb"
   },
   {
    "name": "portal",
@@ -177,12 +183,12 @@
    "status": 404,
    "location": null,
    "bytes": 527355,
-   "sha256": "12cecaa973a1f038a0e3a4328273f208fd1116b0c5ca29451ac0e6c2e2213e58",
+   "sha256": "b080404203a3116d78d14b0b48c5a29690b0b1721d5f207c6cf39aedb3a66547",
    "headers": [
     "cache-control: private, no-cache, no-store, max-age=0, must-revalidate",
     "content-encoding: gzip",
     "content-type: text/html; charset=utf-8",
-    "link: </_next/static/media/0d4277ce62acaedf-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/4e2312c98e240c05-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/5fcb63deed33aab6-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/66c5464579bf95d1-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/861fabf8a4ffc042-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/bfdf244a9384e8b2-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/d13ab8ed065835e4-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/f83e5507ec3854fa-s.p.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/css/dfcb27e3d01bb04a.css>; rel=preload; as=\"style\", </_next/static/css/999e9bf4af0546a7.css>; rel=preload; as=\"style\"",
+    "link: </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/media/<F>>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\", </_next/static/css/<F>>; rel=preload; as=\"style\", </_next/static/css/<F>>; rel=preload; as=\"style\"",
     "permissions-policy: camera=(self), microphone=(), geolocation=()",
     "referrer-policy: strict-origin-when-cross-origin",
     "strict-transport-security: max-age=63072000; includeSubDomains",
@@ -197,7 +203,10 @@
     "trips.bk"
    ],
    "lang": null,
-   "buildId": "TjcQMWd8j5vQ8acc313Qv"
+   "buildId": "TjcQMWd8j5vQ8acc313Qv",
+   "sha256_r0": "12cecaa973a1f038a0e3a4328273f208fd1116b0c5ca29451ac0e6c2e2213e58"
   }
- ]
+ ],
+ "norm": 2,
+ "rehash": "2026-12-02T12:21:45.847Z · ตัวตัดรุ่น 2 (ORACLE-EDIT W1.5a รอบ 1 · จาก HTML ดิบรอบ 0 ชุดเดิม — ตรวจ sha รุ่น 1 ตรงก่อน)"
 }

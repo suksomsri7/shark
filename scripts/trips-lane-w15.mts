@@ -16,7 +16,7 @@ export const W15A_FILES: readonly (readonly [string, number, number])[] = [
   [B + "BookProduct.tsx", 4, 4], // :19 :20 :120 :177
   [B + "BookFull.tsx", 1, 1], // :12
   [B + "BookCheckout.tsx", 7, 8], // :40 (−1/+1) + :44,49,53,57,63,68 (ใบเขียน −5/+6 แต่ระบุ 6 บรรทัด + ค่าคงที่ id ⇒ −6/+7) — รวม −7/+8
-  [B + "BookCalendar.tsx", 2, 2], // :15 :150
+  [B + "BookCalendar.tsx", 6, 6], // :15 :150 + มติ R2 (:131,138 · +4/−4 เพิ่ม · ORACLE-EDIT W1.5a รอบ 1)
   [B + "BookFlowParts.tsx", 4, 4] /* ใบ −3/+4 · ต้องแก้ 4 บรรทัด */, [B + "BookSelect.tsx", 1, 1],
 ];
 

@@ -164,7 +164,8 @@ export async function runA11y(c: Ctx): Promise<Record<string, unknown>> {
   if (!tenant) throw new Error(`ไม่พบร้าน ${c.shop} — รัน seed ก่อน`);
   const origFull = await prisma.tenantBranding.findUnique({ where: { tenantId: tenant.id } });
   const orig: BrandRow = origFull ? { brandColor: origFull.brandColor, brandFg: origFull.brandFg } : null;
-  const brands = ([["none", null], ["seed", "keep"], ["yellow", YELLOW]] as [string, string | null | "keep"][]).filter(([n]) => !c.brands || c.brands.includes(n));
+  // --brands: none · seed · yellow (#facc15) · หรือ hex ใดก็ได้ (#rrggbb = สีทดสอบเพิ่ม)
+  const brands = ([["none", null], ["seed", "keep"], ["yellow", YELLOW], ...(c.brands ?? []).filter((x) => /^#[0-9a-f]{6}$/i.test(x)).map((x) => [x.toLowerCase(), x.toLowerCase()])] as [string, string | null | "keep"][]).filter(([n]) => !c.brands || c.brands.map((x) => x.toLowerCase()).includes(n));
   const out: Record<string, unknown> = { seedBrand: orig?.brandColor ?? null, seedApplyStorefront: origFull?.applyStorefront ?? null, brands: {} as Record<string, unknown> };
   const summary: Record<string, Record<string, number>> = {};
   try {
@@ -183,7 +184,7 @@ export async function runA11y(c: Ctx): Promise<Record<string, unknown>> {
           for (const f of r.fails) { const k = `${f.b}.${f.src}`; (summary[name] ??= {})[k] = (summary[name][k] ?? 0) + 1; }
           console.log(`  ♿ ${name} ${id} ${lang} ${w}: ${r.fails.length} ข้อตก · axe ${Array.isArray(r.axe) ? r.axe.length : "—"}`);
         }
-        if (name !== "yellow") { const ex = await extraChecks(c, lang); pages[`extra.${lang}`] = ex; for (const f of ex) { const k = `${f.b}.${f.src}`; (summary[name] ??= {})[k] = (summary[name][k] ?? 0) + 1; } }
+        if (name === "none" || name === "seed") { /* B6 B8 B11 ไม่ขึ้นกับสี */ const ex = await extraChecks(c, lang); pages[`extra.${lang}`] = ex; for (const f of ex) { const k = `${f.b}.${f.src}`; (summary[name] ??= {})[k] = (summary[name][k] ?? 0) + 1; } }
       }
       (out.brands as Record<string, unknown>)[name] = pages;
     }

@@ -533,7 +533,10 @@ try {
   await st("S-7", "[code] W1.4a อ่านอย่างเดียว: บรรทัดที่เพิ่มใน src/ ไม่มีคำสั่งเขียน (INSERT/UPDATE/DELETE · .create/.update/.upsert/.delete · emitOutbox · audit) และไม่เรียกบริการเขียนของ trips", () => {
     const t16Only = git(["diff", "--name-only", limBase, "--", "src"]).split("\n").filter((f) => f && t16Allowed(f) && !LIMITED.some(([x]) => x === f)); // ORACLE-EDIT T1.6 (C9 · ถดถอยเลน 30 พ.ย.): ไฟล์ที่ T1.6a1 แก้ตามงบ (ทางเขียนของใบนั้นเอง) ไม่นับ · ไฟล์ที่ W1.4a แก้ด้วย (LIMITED) ยังตรวจทั้งไฟล์
     const d = git(["diff", "-U0", limBase, "--", "src", ...t16Only.map((f) => `:(exclude)${f}`)]).split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++"));
-    const bad = d.filter((l) => /\b(INSERT|UPDATE|DELETE)\b|\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|emitOutbox|audit[A-Z]\w*\(|holdTrips|confirmTrips|bookTripsNow|recordTripPayment|cancelTripBooking|joinWaitlist/.test(l));
+    const W15_HDR_DEL = /^\+\s*\w+\.delete\(\s*["']x-shark-book-locale["']\s*\);?\s*$/; // ORACLE-EDIT W1.5a รอบ 1 (ผู้เขียนข้อสอบ · คู่ w1.5a S-8): ลบหัวคำขอภายในใน src/proxy.ts (Headers.delete) ไม่ใช่การเขียนฐาน — บรรทัดรูปนี้ตรงตัวเท่านั้น
+    const isWrite = (l: string) => !W15_HDR_DEL.test(l) && /\b(INSERT|UPDATE|DELETE)\b|\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|emitOutbox|audit[A-Z]\w*\(|holdTrips|confirmTrips|bookTripsNow|recordTripPayment|cancelTripBooking|joinWaitlist/.test(l); // W1.5a
+    eq([isWrite(`+  headers.delete("x-shark-book-locale");`), isWrite(`+  await prisma.tripBooking.delete({ where });`), isWrite(`+  headers.delete("x-shark-book-locale"); await db.tripHold.delete({ where });`), isWrite(`+  h.delete("x-other");`)], [false, true, true, true], "ตัวควบคุมตัวจับการเขียน (W1.5a)");
+    const bad = d.filter(isWrite); // W1.5a
     ok(bad.length === 0, `มีบรรทัดเขียน: ${bad.slice(0, 2).join(" | ").slice(0, 200)}`);
   });
   const th = (() => { try { return JSON.parse(read(MSG_TH)) as Rec; } catch { return {}; } })(), en = (() => { try { return JSON.parse(read(MSG_EN)) as Rec; } catch { return {}; } })();
