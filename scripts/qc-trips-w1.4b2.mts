@@ -12,6 +12,7 @@
 //   · bookLateOf(state: LateStateValue | null) ⇒ BookLateVM | null — @/lib/platform/trips-book-core
 //   · LatePaymentDialog: ส่งออก default หรือชื่อ LatePaymentDialog · props ⊇ { unitSlug, vm: BookingDetailVM, onClose } (ข้อสอบส่ง late/code/bookingId เพิ่มด้วย) · ช่องซ่อน <input name> bookingId expectedVersion idempotencyKey อยู่ใน HTML ที่เรนเดอร์
 //   · ORACLE รอบ 2 (มติ K6 + อินเทอร์เฟซจริงใน wo-notes): ตัวแปลงรหัสผิดพลาด = lateFailKeyOf(fail) ⇒ { key, vars, id, next } ใน booking-view-core · LatePaymentDialog / LateMoneyBox = named export
+//   · ORACLE รอบ 5 (มติผู้คุม รอบ 5 Q1–Q7 · กลุ่ม R5): lateFailKeyOf(fail, openedAs?) — openedAs = vm.late.state ("READY" | "NOT_EXPIRED_YET") · ไม่ระบุ = แบบเดิม · คีย์ใหม่ bookings.late.revivedElsewhere · bookings.cash.lateTotalPast
 //   · LateMoneyBox ตรวจผ่านลิ้นชัก (BookingDrawer) เท่านั้น — ไม่ตรึง props · ปุ่มอนุมัติ/โอน = <form data-testid> ของ RefundForm (T1.6) — ช่องตรง input ของ decide/executeTripRefundAction
 //   · CashDialog({ cash, base, q, onClose }) · BookingsScreen(props เดิม) · BookingDrawer(props เดิม) · ส่วน P10 = vm.late ของ loadCashDayVM ตามใบ §3.4
 // 🔴 นาฬิกา: นาฬิกาเดียว = นาฬิกาเครื่องที่จับครั้งเดียวตอนเริ่ม (RNOW ปัดลงนาที) — ทุกเวลาในฟิกซ์เจอร์/บริการ/ตัวโหลด = RNOW ± ค่าคงที่ (อดีตเสมอ ⇒ action ที่ใช้นาฬิกาจริงมาทีหลังเสมอ)
@@ -97,14 +98,14 @@ const INT4 = 2_147_483_647;
 const MOD = "src/lib/modules/trips/";
 const CMP = "src/components/trips/";
 const F_DIALOG = CMP + "LatePaymentDialog.tsx", F_BOX = CMP + "LateMoneyBox.tsx";
-const NEW_FILES: [string, number][] = [[F_DIALOG, 215], [F_BOX, 95]]; // ORACLE รอบ 3: กล่อง ≤ 215 (มติ L)
+const NEW_FILES: [string, number][] = [[F_DIALOG, 235], [F_BOX, 95]]; // ORACLE รอบ 5: กล่อง ≤ 235 (มติรอบ 5 · Q1–Q7) · รอบ 3: ≤ 215 (มติ L)
 /** ไฟล์เดิมที่แก้ได้ (§2): [ไฟล์, ลบสูงสุด, เพิ่มสูงสุด] */
 const LIMITED: [string, number, number][] = [
-  [MOD + "booking-screens.ts", 19, 110], [MOD + "booking-view-core.ts", 0, 42], [CMP + "BookingDrawer.tsx", 4, 24] /* ORACLE-EDIT ผู้คุม 1 ธ.ค.: งบลบ −4 (บรรทัดเดิมที่ต้องแก้จริง) */, [CMP + "BookingsScreen.tsx", 0, 14], [CMP + "BookingParts.tsx", 2, 16],
-  [CMP + "BookingDialogs.tsx", 0, 34], [CMP + "DepartureCancel.tsx", 2, 11], ["src/lib/platform/trips-book-core.ts", 0, 20], ["src/lib/platform/trips-book.ts", 2, 16], ["src/components/book/BookReservation.tsx", 6, 42],
-  ["src/messages/th/trips.json", 6, 108], ["src/messages/en/trips.json", 6, 108], ["src/messages/th/book.json", 2, 10], ["src/messages/en/book.json", 2, 10], ["scripts/visual-trips.mts", 1, 85],
+  [MOD + "booking-screens.ts", 19, 110], [MOD + "booking-view-core.ts", 0, 52] /* ORACLE รอบ 5: +52 */, [CMP + "BookingDrawer.tsx", 4, 24] /* ORACLE-EDIT ผู้คุม 1 ธ.ค.: งบลบ −4 (บรรทัดเดิมที่ต้องแก้จริง) */, [CMP + "BookingsScreen.tsx", 0, 14], [CMP + "BookingParts.tsx", 3, 16] /* ORACLE รอบ 5: ผู้คุมรับฝั่งลบ −3 (บรรทัดป้าย Q7) */,
+  [CMP + "BookingDialogs.tsx", 0, 38] /* ORACLE รอบ 5: +38 */, [CMP + "DepartureCancel.tsx", 2, 11], ["src/lib/platform/trips-book-core.ts", 0, 20], ["src/lib/platform/trips-book.ts", 2, 16], ["src/components/book/BookReservation.tsx", 6, 42],
+  ["src/messages/th/trips.json", 6, 114], ["src/messages/en/trips.json", 6, 114] /* ORACLE รอบ 5: −6/+114 */, ["src/messages/th/book.json", 2, 10], ["src/messages/en/book.json", 2, 10], ["scripts/visual-trips.mts", 2, 90] /* ORACLE รอบ 5: −2/+90 */,
   ["src/app/book/[shop]/my/[token]/page.tsx", 2, 8], // ORACLE รอบ 2 · มติ K1 (งบใหม่ + หน้า my/[token] จาก K4)
-  [MOD + "refund.ts", 6, 50], // ORACLE รอบ 4 · มติ N (เดิม −6/+40) · รอบ 3 · มติ L1: ไฟล์ b1 ไฟล์เดียวที่แก้ได้ (ในรั้ว TRIPS W1.4b2 — S-3)
+  [MOD + "refund.ts", 6, 54], // ORACLE รอบ 5 · มติรอบ 5 (Q5) −6/+54 · รอบ 4 · มติ N (เดิม −6/+40) · รอบ 3 · มติ L1: ไฟล์ b1 ไฟล์เดียวที่แก้ได้ (ในรั้ว TRIPS W1.4b2 — S-3)
 ];
 /** ไฟล์ของผู้เขียนข้อสอบ/ผู้คุม (ไม่นับเป็นการแตะของ builder) */
 const ORACLE_FILES = ["scripts/qc-trips-w1.4b2.mts"];
@@ -493,9 +494,9 @@ try {
       // ── ห่วงเมื่อวาน (P10 วันอื่น): จอง T0 − 1 วัน → หมดเวลา TX − 1 วัน → รับ TL − 1 วัน ──
       await exp("PRV", { now: addMs(T0, -DAY) });
       // ── วันนี้ uA (ความจุ 10 = รอบว่าง) ──
-      for (const k of ["RV", "LV", "AV", "E0", "PG1", "AG", "USD", "PEN", "PNR", "D_RV", "D_SH", "D_OV", "D_LH", "D_ST", "D_CU", "D_DC", "D_NS", "VMRO"]) await exp(k);
+      for (const k of ["RV", "LV", "AV", "E0", "PG1", "AG", "USD", "PEN", "PNR", "D_RV", "D_SH", "D_OV", "D_LH", "D_ST", "D_CU", "D_DC", "D_NS", "VMRO", "Q1R", "Q3V"]) await exp(k); // ORACLE รอบ 5: Q1R (Q1 สองแท็บ · รอบว่าง) · Q3V (Q3 รอบว่าง + เงินหลังหมดเวลา)
       // ── รอบที่จะเต็มหลังหมดเวลา (ความจุ 2) · รอบ 3: QA QB (มติ L1) · NN (L7 ผู้ใช้ไม่มีชื่อ) ──
-      for (const k of ["SIB", "RQ", "RA", "RD", "RR", "RR2", "RQQ", "LO", "D_SO", "AF", "AF2", "M6", "QA", "QB", "NN", "N1L", "N2L", "N2C", "N1R"]) await exp(k, { cap: 2 });
+      for (const k of ["SIB", "RQ", "RA", "RD", "RR", "RR2", "RQQ", "LO", "D_SO", "AF", "AF2", "M6", "QA", "QB", "NN", "N1L", "N2L", "N2C", "N1R", "Q3E", "Q5L"]) await exp(k, { cap: 2 }); // ORACLE รอบ 5: Q3E (ตัวควบคุม Q3 รอบเต็มไม่มีเงิน) · Q5L (Q5 ทาง LATE ลบลูกค้าอย่างเดียว)
       await exp("SIB2", { cap: 6 });
       await exp("D_PU", { promo: promoCode }); await exp("PU2", { promo: promoCode });
       await exp("GR", { prod: "PG" }); // หน่วย X11 = 24 ชม.
@@ -507,7 +508,7 @@ try {
       // ตัวกวาดจริง: เมื่อวานก่อน แล้ววันนี้
       for (const at of [addMs(TX, -DAY), TX]) { const ex = await call("runExpireHolds", at, { tenantIds: [tA] }); ok(ex.ok !== "THROW", `runExpireHolds ${isoOf(at)}: ${fmt(ex)}`); }
       // เติมรอบให้เต็ม (การจองจริงที่จ่ายครบ)
-      for (const k of ["RQ", "RA", "RD", "RR", "RR2", "RQQ", "LO", "D_SO", "AF", "AF2", "M6", "QA", "QB", "NN", "N1L", "N2L", "N2C", "N1R"]) await tryFx(k, () => fill(`fill_${k}`, `d_${k}`, 2));
+      for (const k of ["RQ", "RA", "RD", "RR", "RR2", "RQQ", "LO", "D_SO", "AF", "AF2", "M6", "QA", "QB", "NN", "N1L", "N2L", "N2C", "N1R", "Q3E", "Q5L"]) await tryFx(k, () => fill(`fill_${k}`, `d_${k}`, 2));
       await tryFx("NC", () => fill("fill_NC", "d_NC", 2, { prod: "PN" }));
       // พี่น้อง (§4.2): ผู้จองเดิม (เบอร์/ชื่อเดิม) จองรอบเดิมหลังหมดเวลา — SIB เต็ม (จ่ายครบ) · SIB2 ยังมีที่ (CONFIRMED ไม่จ่าย)
       for (const [k, payFull] of [["SIB", true], ["SIB2", false]] as const) await tryFx(k, async () => {
@@ -577,6 +578,8 @@ try {
       for (const k of ["DX", "N1D"]) await mkDepCancelQuoted(k);
       for (const k of ["QS", "N1S"]) await mkLadderQuoted(k);
       for (const [k, m] of [["N1L", 12], ["N2L", 13], ["N2C", 14], ["N1R", 15]] as const) await tryFx(k, () => lateOk(BK[k] as Bk, DEP1, { now: addMs(TL, m * MIN) })); // รอบ 4 · มติ N
+      await tryFx("Q3V", () => lateOk(BK.Q3V as Bk, 100_000, { now: addMs(TL, 16 * MIN) })); // ORACLE รอบ 5 · Q3: รอบว่าง ยอดไม่ถึงงวด ⇒ SHORT คำขอ QUOTED
+      await tryFx("Q5L", () => lateOk(BK.Q5L as Bk, DEP1, { now: addMs(TL, 17 * MIN) })); // ORACLE รอบ 5 · Q5: คำขอ LATE QUOTED (รอบเต็ม)
     } catch (e) { fixErr = errMsg(e); console.log(`  ⚠️ ฟิกซ์เจอร์ล้ม: ${fixErr}`); }
   }
   const needFix = () => { needSetup(); ok(!fixErr, `ฟิกซ์เจอร์ล้ม: ${fixErr}`); };
@@ -765,7 +768,7 @@ try {
     .filter((f) => !f.startsWith("scratchpad/") && !f.startsWith("ledger/") && !ORACLE_FILES.includes(f) && !oracleEditOnly(f) && !sameAsSession(f) && !fromMainMerge(ROOT, f));
   const addedLines = (f: string): string[] => git(["diff", "-U0", BASE, "--", lit(f)]).split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++")).map((l) => l.slice(1));
   const removedLines = (f: string): string[] => git(["diff", "-U0", BASE, "--", lit(f)]).split("\n").filter((l) => l.startsWith("-") && !l.startsWith("---")).map((l) => l.slice(1));
-  await st("S-1", "[code] ขอบเขต §2 เทียบ BASE (ไม่นับไฟล์ที่ตรงกับ session/trips · ที่มาจาก main · scratchpad/ ledger/ · ไฟล์ข้อสอบ/ORACLE-EDIT): แตะเฉพาะ LatePaymentDialog.tsx (≤ 200) · LateMoneyBox.tsx (≤ 95) + ไฟล์เดิม 15 ไฟล์ตามงบ −/+ ของตาราง §2", () => {
+  await st("S-1", "[code] ขอบเขต §2 เทียบ BASE (ไม่นับไฟล์ที่ตรงกับ session/trips · ที่มาจาก main · scratchpad/ ledger/ · ไฟล์ข้อสอบ/ORACLE-EDIT): แตะเฉพาะ LatePaymentDialog.tsx (≤ 235 · ORACLE รอบ 5) · LateMoneyBox.tsx (≤ 95) + ไฟล์เดิม 15 ไฟล์ตามงบ −/+ ของตาราง §2", () => {
     ok(BASE, "ไม่มี BASE"); const allowed = new Set([...NEW_FILES.map(([f]) => f), ...LIMITED.map(([f]) => f)]);
     const ch = changedVsBase(); const out = ch.filter((f) => !allowed.has(f)); ok(out.length === 0, `แตะนอกขอบเขต: ${out.slice(0, 8).join(", ")}`);
     const bad: string[] = [];
@@ -1448,7 +1451,7 @@ try {
     const r = await decideAct("appr", b, rq?.id, ""); NR["N2L.empty"] = fmt([r.ok, r.code, asRec(r.details)?.reason]); ok(r.ok === true, `สตริงว่าง: ${fmt(r)}`);
     eq([(await reqRowOf(rq?.id)).status, num((await reqRowOf(rq?.id)).amountSatang)], ["APPROVED", DEP1], "APPROVED");
   });
-  await st("N-3", "[db] N3 audit/event หลังคิดใหม่: QA (L1-2 · อนุมัติผ่านทางคิดใหม่ ยอดเท่า) ⇒ audit trips.refund.approve มี requotedFrom = gen เดิม · computed.gen ของคำขอ = requotedFrom + 1 · event trips.refund.approved ใช้ gen ใหม่ (คีย์ …:g<gen ใหม่>) · audit trips.refund.requote: QB (ยอดเปลี่ยน) changedFacts มี amount · DX (แค่ version · ส่งยอดผิด) มี bookingVersion ไม่มี amount — สองกรณีต่างกัน · ไม่มีชื่อ/เบอร์ผู้จองใน audit/event ของคำขอเหล่านี้", async () => {
+  await st("N-3", "[db] N3 audit/event หลังคิดใหม่: QA (L1-2 · อนุมัติผ่านทางคิดใหม่ ยอดเท่า) ⇒ audit trips.refund.approve มี requotedFrom = gen เดิม · computed.gen ของคำขอ = requotedFrom + 1 · event trips.refund.approved ใช้ gen ใหม่ (คีย์ …:g<gen ใหม่>) · audit trips.refund.requote: QB (ยอดเปลี่ยน) changedFacts มี amount · DX (แค่ version · ส่งยอดผิด) มี bookingVersion ไม่มี amount ไม่มี moneyFacts (ORACLE รอบ 5 · Q5) · QB มี moneyFacts — สองกรณีต่างกัน · ไม่มีชื่อ/เบอร์ผู้จองใน audit/event ของคำขอเหล่านี้", async () => {
     const qa = B("QA"); const rq = await curLate(qa.id); ok(rq?.status === "DONE" || rq?.status === "APPROVED", `ต้องผ่าน L1-2 ก่อน (${fmt(rq?.status)})`);
     const ap = (await q<Rec>(`SELECT after FROM "AuditLog" WHERE "tenantId" = $1 AND action = 'trips.refund.approve' AND "targetId" = $2`, [tA, rq?.id]))[0]; const from = asRec(ap?.after)?.requotedFrom;
     ok(typeof from === "number", `audit อนุมัติไม่มี requotedFrom: ${fmt(ap?.after)}`); NR["QA.requotedFrom"] = String(from);
@@ -1457,7 +1460,9 @@ try {
     eq(evk.map((k) => k.endsWith(`:g${gen}`)), [true], `event approved ${fmt(evk)}`);
     const cf = async (k: string, path: string) => { const id = (await reqs(B(k).id)).filter((x) => asRec(x.computed)?.path === path).pop()?.id; const a = await q<Rec>(`SELECT after FROM "AuditLog" WHERE "tenantId" = $1 AND action = 'trips.refund.requote' AND "targetId" = $2`, [tA, id]); return a.map((x) => String(asRec(x.after)?.changedFacts ?? "")); };
     const qb = await cf("QB", "LATE_PAYMENT"), dx = await cf("DX", "DEPARTURE_CANCEL"); NR["requote.QB"] = fmt(qb); NR["requote.DX"] = fmt(dx);
-    ok(qb.length === 1 && qb[0]?.split(",").includes("amount"), `QB changedFacts ${fmt(qb)}`); ok(dx.length === 1 && dx[0]?.split(",").includes("bookingVersion") && !dx[0]?.split(",").includes("amount"), `DX changedFacts ${fmt(dx)}`); ok(qb[0] !== dx[0], "สองกรณีเหมือนกัน");
+    ok(qb.length === 1 && qb[0]?.split(",").includes("amount"), `QB changedFacts ${fmt(qb)}`); ok(dx.length === 1 && dx[0]?.split(",").includes("bookingVersion") && !dx[0]?.split(",").includes("amount"), `DX changedFacts ${fmt(dx)}`);
+    // ORACLE รอบ 5 · มติ Q5: แค่ version (DX ลบลูกค้าอย่างเดียว) ⇒ ไม่ติด moneyFacts (เดิมรอบ 4 บันทึกว่า DX ติด moneyFacts) · มีเงินก้อนใหม่ (QB) ⇒ ติด moneyFacts
+    ok(!dx[0]?.split(",").includes("moneyFacts"), `DX (แค่ version) ติด moneyFacts: ${fmt(dx)} (มติ Q5)`); ok(qb[0]?.split(",").includes("moneyFacts"), `QB (เงินก้อนใหม่) ไม่ติด moneyFacts: ${fmt(qb)}`); ok(qb[0] !== dx[0], "สองกรณีเหมือนกัน");
     const bad: string[] = [];
     for (const k of ["QA", "QB", "DX"]) { const b = BK[k] as Bk; const ids = (await reqs(b.id)).map((x) => String(x.id));
       const txt = JSON.stringify([...(await q<Rec>(`SELECT after, before FROM "AuditLog" WHERE "tenantId" = $1 AND "targetId" = ANY($2::text[])`, [tA, ids])), ...(await q<Rec>(`SELECT payload FROM "OutboxEvent" WHERE "tenantId" = $1 AND payload->>'requestId' = ANY($2::text[])`, [tA, ids]))]);
@@ -1545,6 +1550,93 @@ try {
     ok(bad.length === 0, bad.join(" · "));
   });
   groupLine("LR");
+
+  // ═══════════════ R5 มติผู้คุม รอบ 5 (Q1–Q7 · ORACLE รอบ 5 · เขียนจากมติ — Q4 เป็นฉากภาพของผู้คุม) ═══════════════
+  console.log("\n── R5: มติรอบ 5 (Q1 แพ้การแข่งหลังอีกแท็บฟื้น · Q2 โฟกัส [โค้ด] · Q3 หน้าลูกค้า · Q5 audit คิดใหม่ · Q6 เงินสดวันเก่า · Q7 ป้ายไม่ตัด [โค้ด]) ──");
+  const Q1_TH = "การจองนี้ถูกยืนยันแล้วจากอีกหน้าจอ — ปิดกล่องแล้วเปิดดูการจองใหม่"; // ข้อความของมติ Q1 ตรงตัว
+  const FORBID = (s: string): string[] => { const out: string[] = []; const plain = s.replace(/\{[^{}]*\{[^{}]*\}[^{}]*\}/g, "").replace(/\{[^}]*\}/g, "");
+    if (/อัตโนมัติ|automatic/i.test(s)) out.push("อัตโนมัติ"); if (/ทันที|immediately/i.test(s)) out.push("ทันที"); if (/ระบบคืนเงิน/.test(s)) out.push("ระบบคืนเงิน"); if (/\bLINE\b/.test(s)) out.push("LINE"); if (/เหตุภายนอก/.test(s)) out.push("เหตุภายนอก");
+    if (/ภายใน|\bwithin\b/i.test(plain) || /\d+\s*(วัน|ชั่วโมง|นาที|days?|hours?|minutes?)\b/i.test(plain)) out.push("ระยะเวลา"); return out; };
+  const R5R: Record<string, string> = {};
+  await st("R5-1", "[pure+code] Q1 lateFailKeyOf(fail, สภาพตอนเปิด): STATE_CONFLICT NOT_EXPIRED + READY ⇒ bookings.late.revivedElsewhere next L (ล็อก) · + NOT_EXPIRED_YET / ไม่ระบุ ⇒ notYet next T (เดิม) · ตัวควบคุม: รหัสอื่นกับ READY ไม่เปลี่ยน (STATE_CONFLICT ไม่มีเหตุ ⇒ err.STATE_CONFLICT L · BUSY ⇒ err.BUSY T · SIBLING ⇒ sibling R) · ข้อความ th = มติตรงตัว · en มี ไม่มีอักษรไทย ไม่มีคำต้องห้าม · กล่องส่งสภาพตอนเปิดเป็นอาร์กิวเมนต์ที่ 2", () => {
+    const f = bvc("lateFailKeyOf") as AnyFn; const k = (o: Rec, s?: string) => { const r = asRec(s === undefined ? f(o) : f(o, s)) ?? {}; return [r.key, r.next]; };
+    const ne = { ok: false, code: "STATE_CONFLICT", message: "ข้อความไทยของบริการ", details: { reason: "NOT_EXPIRED" } };
+    eq([k(ne, "READY"), k(ne, "NOT_EXPIRED_YET"), k(ne)], [[P_ + "revivedElsewhere", "L"], [P_ + "notYet", "T"], [P_ + "notYet", "T"]], "NOT_EXPIRED ตามสภาพตอนเปิด");
+    eq([k({ code: "STATE_CONFLICT" }, "READY"), k({ code: "BUSY" }, "READY"), k({ code: "STATE_CONFLICT", details: { reason: "SIBLING_BOOKING", siblingCode: "X" } }, "READY")], [[P_ + "err.STATE_CONFLICT", "L"], [P_ + "err.BUSY", "T"], [P_ + "sibling", "R"]], "ตัวควบคุมรหัสอื่น");
+    const th0 = fth[P_ + "revivedElsewhere"] ?? "", en0 = fen[P_ + "revivedElsewhere"] ?? "";
+    eq(norm(th0), Q1_TH, "ข้อความ th"); ok(en0 && !THAI.test(en0) && en0 !== th0, `en "${en0}"`); const fb = [...FORBID(th0), ...FORBID(en0)]; ok(fb.length === 0, `คำต้องห้าม ${fb.join(",")}`);
+    ok(/lateFailKeyOf\(\s*[\w.]+\s*,\s*[\w.?]+\s*\)/.test(stripComments(read(F_DIALOG))), "กล่องไม่ส่งสภาพตอนเปิดให้ lateFailKeyOf (อาร์กิวเมนต์ที่ 2)");
+  });
+  await st("R5-2", "[render+action] Q1 เส้นจริง (Q1R · หมดเวลาในรอบที่ยังว่าง): เรนเดอร์กล่องสองชุด (สองแท็บ · สภาพ READY ทั้งคู่ · กุญแจต่างกัน) → ชุดแรกส่งผ่าน acceptLatePaymentAction ⇒ REVIVED → ชุดที่สองส่ง (เลขอ้างอิงใหม่) ⇒ STATE_CONFLICT NOT_EXPIRED จาก action จริง · ไม่มีการเขียน · ใบรับ rcv:late: ใบเดียว · ตัวแปลงกับสภาพตอนเปิด (READY) ⇒ revivedElsewhere ล็อก · ตัวควบคุม: ผลเดียวกันไม่ส่งสภาพ ⇒ notYet · NY (เปิดมาเป็นยังไม่ถูกปิด) ผลจริง NOT_EXPIRED + สภาพของ NY ⇒ notYet T", async () => {
+    const b = B("Q1R"); const t1 = await dialogAt("use", b, new Date()), t2 = await dialogAt("use", b, new Date()); const s1 = String(asRec(t1.vm.late)?.state), s2 = String(asRec(t2.vm.late)?.state);
+    eq([s1, s2], ["READY", "READY"], "สภาพตอนเปิดของสองแท็บ"); const f1 = dialogFields(t1.html), f2 = dialogFields(t2.html); ok(f1.idempotencyKey && f1.idempotencyKey !== f2.idempotencyKey && f1.expectedVersion === f2.expectedVersion, `กุญแจ/version ${fmt([f1, f2])}`);
+    const v1 = V(await lateAction("use", b, { ...f1, amountSatang: String(DEP1), tender: "TRANSFER", reference: `Q1A ${hex(3)}` }), "แท็บแรก"); eq([v1.outcome, (await bk(b.id)).status], ["REVIVED", "PART_PAID"], "แท็บแรกฟื้น");
+    const w1 = await writeCount(b); const r2 = await lateAction("use", b, { ...f2, amountSatang: String(DEP1), tender: "TRANSFER", reference: `Q1B ${hex(3)}` }); R5R["Q1R.tab2"] = fmt([r2.ok, r2.code, asRec(r2.details)?.reason]);
+    codeR(r2, "STATE_CONFLICT", "แท็บที่สอง (หลังอีกแท็บฟื้น)", "NOT_EXPIRED"); eq([await writeCount(b), (await lateRcv(b.id)).length], [w1, 1], "ไม่มีการเขียน · ใบรับเดียว");
+    const f = bvc("lateFailKeyOf") as AnyFn; const kk = (o: Rec, s?: string) => { const r = asRec(s === undefined ? f(o) : f(o, s)) ?? {}; return [r.key, r.next]; };
+    eq([kk(r2, s2), kk(r2)], [[P_ + "revivedElsewhere", "L"], [P_ + "notYet", "T"]], "ตัวแปลงกับผลจริง");
+    const nyS = String(asRec((await detail("oa", B("NY"), addMs(RNOW, -HOUR))).late)?.state); ok(nyS !== "READY", `NY เปิดมาเป็น ${nyS}`); ok(REAL_OUT.NOT_EXPIRED, "ไม่มีผลจริงของ NY (AC-7)");
+    eq(kk(REAL_OUT.NOT_EXPIRED as Rec, nyS), [P_ + "notYet", "T"], "NY");
+  });
+  await st("R5-3", "[code+render] Q2 (ระดับโค้ด/DOM — พฤติกรรมโฟกัสจริงเป็นของนักล่า): ช่องยอด trips-late-amount ไม่ใช่ช่องซ่อน มี ref และมีการเรียก <ref>.current?.focus() · ก้อน trips-late-result และ trips-late-error มี tabIndex={-1} และ ref ที่ถูกใช้ (โฟกัสได้) · ตัวควบคุม: กล่อง RV ที่เรนเดอร์มีช่องยอดที่มองเห็น (type ไม่ใช่ hidden)", async () => {
+    const src = stripComments(read(F_DIALOG)); const bad: string[] = [];
+    const tagOf = (id: string) => (new RegExp(`<\\w+\\b[^<>]*data-testid="${id}"[^<>]*>`).exec(src)?.[0] ?? "");
+    const am = tagOf("trips-late-amount"); const amRef = /\sref=\{(\w+)\}/.exec(am)?.[1];
+    if (!am) bad.push("ไม่พบช่องยอด"); else if (/type="hidden"/.test(am)) bad.push("ช่องยอดเป็นช่องซ่อน");
+    if (!amRef) bad.push("ช่องยอดไม่มี ref"); else if (!new RegExp(`\\b${amRef}\\.current\\??\\.focus\\(`).test(src)) bad.push(`ไม่มี ${amRef}.current?.focus()`);
+    for (const id of ["trips-late-result", "trips-late-error"]) { const tg = tagOf(id); const rf = /\sref=\{(\w+)\}/.exec(tg)?.[1];
+      if (!tg) { bad.push(`ไม่พบ ${id}`); continue; } if (!/\stabIndex=\{-1\}/.test(tg)) bad.push(`${id} ไม่มี tabIndex={-1}`);
+      if (!rf) bad.push(`${id} ไม่มี ref`); else if ((src.match(new RegExp(`\\b${rf}\\b`, "g")) ?? []).length < 3) bad.push(`${id} ref ${rf} ไม่ถูกใช้โฟกัส`); }
+    const h = (await dialogAt("oa", B("RV"), NV)).html; const ai = byTestid(h, "trips-late-amount"); if (!ai || /\stype="hidden"/.test(ai)) bad.push(`กล่อง RV ช่องยอด ${ai.slice(0, 80)}`);
+    ok(bad.length === 0, bad.join(" · "));
+  });
+  await st("R5-4", "[page] Q3 (ภาพ 25): หน้าลูกค้าที่มีก้อน book-res-late ไม่มีบรรทัด book-res-expired-now ทั้งรอบเต็ม (RQ) และรอบว่าง (Q3V · SHORT) · ตัวควบคุม: การจองหมดเวลาที่ไม่มีเงินหลังหมดเวลายังมีบรรทัดนี้ — รอบว่าง (E0) และรอบเต็ม (Q3E · data-state FULL)", async () => {
+    const bad: string[] = [];
+    for (const k of ["RQ", "Q3V"]) { const h = await resHtml(B(k)); if (!has(h, "book-res-late")) bad.push(`${k}: ไม่มี book-res-late (ฟิกซ์เจอร์)`); if (has(h, "book-res-expired-now")) bad.push(`${k}: มี book-res-expired-now "${unent(byTestid(h, "book-res-expired-now"))}"`); }
+    for (const [k, st0] of [["E0", null], ["Q3E", "FULL"]] as const) { const h = await resHtml(B(k)); const n = byTestid(h, "book-res-expired-now");
+      if (has(h, "book-res-late")) bad.push(`${k}: มี book-res-late`); if (!n) bad.push(`ตัวควบคุม ${k}: ไม่มี book-res-expired-now`); else if (st0 && attrOf(n, "data-state") !== st0) bad.push(`ตัวควบคุม ${k}: data-state ${attrOf(n, "data-state")}`); }
+    ok(bad.length === 0, bad.join(" · "));
+  });
+  await st("R5-5", "[action+db] Q5 audit trips.refund.requote: คำขอ LATE (Q5L · QUOTED 210,000) → ลบลูกค้าอย่างเดียว (ไม่มีเงินก้อนใหม่) → ฟอร์มอนุมัติส่งยอดผิด (+1) ⇒ QUOTE_CHANGED ยอดเดิม 210,000 → audit requote changedFacts = bookingVersion เท่านั้น (ไม่มี moneyFacts · ไม่มี amount) → กดด้วยยอดบนปุ่ม ⇒ APPROVED 210,000 (ยอด/การอนุมัติไม่เปลี่ยน) · ตัวควบคุม: QB (เงินก้อนใหม่ · L1-3) changedFacts มี amount และ moneyFacts", async () => {
+    const b = B("Q5L"); const rq = await curLate(b.id); ok(rq?.status === "QUOTED" && num(rq?.amountSatang) === DEP1, `Q5L ${fmt([rq?.status, rq?.amountSatang])}`); const e0 = (await evs(b.id)).length;
+    await erase(b); ok(await staleOf(b, rq), "ใบเสนอยังสด"); eq((await evs(b.id)).length, e0, "ลบลูกค้าไม่เพิ่มเงิน");
+    const w = await submitForm("appr", b, "trips-bk-late-approve", "decideTripRefundAction", { expectedAmountSatang: String(DEP1 + 1) }); R5R["Q5L.wrong"] = fmt([w.r.code, asRec(w.r.details)?.reason, asRec(w.r.details)?.amountSatang]);
+    codeR(w.r, "STATE_CONFLICT", "ยอดผิด", "QUOTE_CHANGED"); eq([num(asRec(w.r.details)?.amountSatang), (await reqRowOf(rq?.id)).status, num((await reqRowOf(rq?.id)).amountSatang)], [DEP1, "QUOTED", DEP1], "ยอดเดิม · ยัง QUOTED");
+    const au = (await q<Rec>(`SELECT after FROM "AuditLog" WHERE "tenantId" = $1 AND action = 'trips.refund.requote' AND "targetId" = $2`, [tA, rq?.id])).map((x) => String(asRec(x.after)?.changedFacts ?? "")); R5R["Q5L.changedFacts"] = fmt(au);
+    eq(au.map((x) => x.split(",").filter(Boolean).sort()), [["bookingVersion"]], "changedFacts (แค่ version)");
+    const okA = await submitForm("appr", b, "trips-bk-late-approve", "decideTripRefundAction"); eq(okA.inp.expectedAmountSatang, String(DEP1), "ยอดบนปุ่ม"); ok(okA.r.ok === true, `อนุมัติ: ${fmt(okA.r)}`);
+    eq([(await reqRowOf(rq?.id)).status, num((await reqRowOf(rq?.id)).amountSatang)], ["APPROVED", DEP1], "APPROVED ยอดเดิม");
+    const qbId = (await lateReqs(B("QB").id)).pop()?.id; const qb = (await q<Rec>(`SELECT after FROM "AuditLog" WHERE "tenantId" = $1 AND action = 'trips.refund.requote' AND "targetId" = $2`, [tA, qbId])).map((x) => String(asRec(x.after)?.changedFacts ?? "").split(","));
+    ok(qb.length === 1 && qb[0]?.includes("amount") && qb[0]?.includes("moneyFacts"), `ตัวควบคุม QB ${fmt(qb)}`);
+  });
+  await st("R5-6", "[vm+render] Q6 เงินสดรายวัน ส่วนรับเงินหลังหมดเวลา: วันเก่า (วันของ PRV · ดู ณ NV) ⇒ trips-cash-late-total ใช้ lateTotalPast (th \"…(อยู่ในยอดรับของวันนั้นแล้ว)\" ไม่มี \"ของวันนี้\" · en \"that day's\" ไม่มี \"today's\" · ไม่มีอักษรไทย) · วันนี้ (วันของ TL ดู ณ TL · unit.today = วันนั้น) ⇒ lateTotal เดิม (th \"ของวันนี้\" · en \"today's\") · ทั้งสองมี \"{n} รายการ\" + ยอดรวม", async () => {
+    const dayP = ymdBkk(addMs(TL, -DAY)); const bad: string[] = [];
+    const chk = async (day: string, now: Date, past: boolean) => {
+      const vm = await cashVM("oa", day, now); const l = asRec(vm.late) ?? {}; const n = num(l.count), sum = num(l.sumSatang);
+      if (n < 1) { bad.push(`${day}: ไม่มีรายการ (ฟิกซ์เจอร์)`); return; }
+      if (past === (String(asRec(vm.unit)?.today) === day)) bad.push(`${day}: unit.today ${fmt(asRec(vm.unit)?.today)} (ฟิกซ์เจอร์)`);
+      const th1 = unent(byTestid(cashOf(vm), "trips-cash-late-total")), en1 = unent(byTestid(cashOf(vm, "en"), "trips-cash-late-total"));
+      const want = norm(tpl("th", past ? "bookings.cash.lateTotalPast" : "bookings.cash.lateTotal", { n, amount: "" }).replace(/รวม\s+\(/, "รวม ("));
+      const tail = past ? "(อยู่ในยอดรับของวันนั้นแล้ว)" : "(อยู่ในยอดรับของวันนี้แล้ว)";
+      if (!th1.includes(`${n} รายการ`) || !th1.includes(baht(sum)) || !th1.endsWith(tail) || (past && th1.includes("ของวันนี้"))) bad.push(`${day} th "${th1}" (คาดท้าย ${tail} · แม่แบบ ${want})`);
+      if (THAI.test(en1) || !en1.includes(baht(sum)) || !en1.includes(past ? "already in that day's received total" : "already in today's received total") || (past && /today/i.test(en1))) bad.push(`${day} en "${en1}"`);
+    };
+    await chk(dayP, NV, true); await chk(DAY_TL, TL, false);
+    ok(norm(tpl("th", "bookings.cash.lateTotalPast")).endsWith("(อยู่ในยอดรับของวันนั้นแล้ว)"), `คีย์ lateTotalPast th "${tpl("th", "bookings.cash.lateTotalPast")}"`);
+    const fb = [...FORBID(fth["bookings.cash.lateTotalPast"] ?? ""), ...FORBID(fen["bookings.cash.lateTotalPast"] ?? "")]; if (fb.length) bad.push(`คำต้องห้าม ${fb.join(",")}`);
+    ok(bad.length === 0, bad.join(" · "));
+  });
+  await st("R5-7", "[render+code] Q7 (ระดับโค้ด — ภาพจอ 1440/มือถือเป็นของผู้คุม/นักล่า): ป้าย alert LATE_REFUND (BookingBadge) — องค์ประกอบข้อความมีคลาส md:whitespace-nowrap (ไม่ตัดบนจอกว้าง) และไม่มี whitespace-nowrap/truncate ไร้เงื่อนไข (ตัดได้บนมือถือ) · ข้อความ = \"หมดเวลา · มีเงินรอคืน\" · ตัวควบคุม: ป้าย EXPIRED ธรรมดาเรนเดอร์ได้", () => {
+    const Badge = PARTS.mod?.BookingBadge; const h = render(Badge, { row: { badge: { kind: "LATE_REFUND", shape: "alert" }, hold: null, status: "EXPIRED" }, today: ymdBkk(RNOW), "data-testid": "qc-badge" });
+    const label = tpl("th", "bookings.attention.LATE_REFUND"); ok(unent(h).includes(label), `ป้าย "${unent(h)}"`);
+    const el = [...h.matchAll(/<(\w+)\b([^>]*)>([^<]*)<\/\1>/g)].find((m) => norm(decode(m[3] ?? "")) === label); ok(el, `ไม่พบองค์ประกอบข้อความ "${label}" ใน ${h.slice(0, 300)}`);
+    const cls = (/\sclass="([^"]*)"/.exec(el?.[2] ?? "")?.[1] ?? "").split(/\s+/); const outer = (/\sclass="([^"]*)"/.exec(/^<\w+\b[^>]*>/.exec(h)?.[0] ?? "")?.[1] ?? "").split(/\s+/);
+    ok(cls.includes("md:whitespace-nowrap"), `คลาสข้อความ ${fmt(cls)} ไม่มี md:whitespace-nowrap`);
+    ok(![...cls, ...outer].some((c) => c === "whitespace-nowrap" || c === "truncate"), `มี nowrap/truncate ไร้เงื่อนไข ${fmt([cls, outer])}`);
+    const h0 = render(Badge, { row: { badge: { kind: "EXPIRED", shape: "muted" }, hold: null, status: "EXPIRED" }, today: ymdBkk(RNOW), "data-testid": "qc-badge" }); ok(unent(h0).includes(tpl("th", "bookings.status.EXPIRED")), "ตัวควบคุม");
+  });
+  console.log(`     · ผลจริงกลุ่ม R5: ${JSON.stringify(R5R)}`);
+  groupLine("R5");
 
   // ═══════════════ PF ต้นทุน ═══════════════
   console.log("\n── PF: ต้นทุน ──");
