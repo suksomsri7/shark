@@ -1299,6 +1299,7 @@ try {
         const m = mark(); const r = await notify(BK.KW, "confirmation", NOW0);
         ok(r.status !== "SENT", fmt(r)); eq(pushesSince(m).length, 0, "push");
         const reach = await reachOf(BK.KW);
+        eq(reach, "NO_RECIPIENT", "ลิ้นชักต้องบอกว่าไม่มีช่องทาง (ORACLE-EDIT ผู้คุม 2 ธ.ค. · มติรอบ 7 X1: ตัดสินด้วยตรรกะเดียวกับตอนส่ง)");
         console.log(`  ℹ️  W-5 ผลจริง: ตอนส่ง status=${String(r.status)} · ลิ้นชัก messagesReach=${fmt(reach)} (${reach === "NO_RECIPIENT" ? "ตรงกับตอนส่ง" : "ไม่บอกว่าไม่มีช่องทาง ทั้งที่ตอนส่งข้ามผู้ติดต่อนั้น"})`);
       } finally { await pool.query(`DELETE FROM "ChatLinkCode" WHERE "tenantId" = $1 AND "refId" = $2`, [tA, BK.KW]); }
     });
