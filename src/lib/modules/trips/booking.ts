@@ -51,6 +51,7 @@ import {
   holdRequestHash,
   insertHoldInTx,
   invalidInput,
+  moveCoreTx,
   moveSoldInTx,
   parseCtx,
   rekeyHoldsToContactInTx,
@@ -74,6 +75,7 @@ import { TripProductNotSellableError, assertProductSellableInTx } from "./produc
 import { redeemPromosInTx, releasePromoInTx } from "./promo";
 import { findSelfReplay } from "./public-booking"; // TRIPS W1.3 ▸ ตัวอ่านผลเดิมของฟอร์มลูกค้า (K5) ◂
 import { recomputeFromSnapshot, type TripsBookingSnapshot } from "./snapshot";
+import { rebaseSnapshotTravel, type RebaseTarget } from "./snapshot"; // TRIPS T1.6a2 ◂
 import { canTransitionBooking, initialBookingStatus, isBookingStatus, type BookingStatus, type InitialHoldMode } from "./state";
 // TRIPS T0.7 ▸ เงินฝั่ง trips: งวดในธุรกรรมยืนยัน · ยกเลิก/แก้การจองที่ขายแล้ว (ใบสั่ง T0.7 §9) ◂
 import { currentDues, departureCancelKindOf, duesShapeUnchanged, ensureTripDuesInTx, openRefundOf, readMoneyBooking, replaceTripDuesInTx, retimeTripDuesInTx } from "./money";
@@ -1812,6 +1814,34 @@ async function changeImpl(ctx: unknown, input: unknown, opts?: BookingOpts): Pro
     return { bookingId: b.id, version: nv, departureId: to };
   });
   return r;
+}
+
+// TRIPS T1.6a2 ▸ ย้ายการจองออกจากรอบที่ร้านยกเลิก (ลูกผสม N6 · มติ A1 A2 A7 · ผู้เรียก = resolveCancelledBooking MOVE ในธุรกรรมของตัวเอง หลังด่านความยินยอม/ปลายทาง) ◂
+export type MoveCancelledInput = { bookingId: string; expectedVersion: number; fromDepartureId: string; to: RebaseTarget; seats: number; balanceDueAt: Date | null };
+/**
+ * ลำดับล็อก: advisory การจอง (คลาสเดียวกับ change) → สินค้า + สองรอบเรียง id (moveCoreTx · ctx ช่องทาง COUNTER) → การจอง FOR UPDATE (รุ่น/สถานะ/รอบต้นทาง) →
+ * snapshot ลูกผสม (rebaseSnapshotTravel) → การจอง/รายการ active → งวด (retimeTripDuesInTx · ยอดเดิม · dueAt ใหม่) · ไม่แตะเงิน/โปรโมชัน/ตารางยกเลิก · ผิด ⇒ throw BookingAbort
+ */
+export async function moveCancelledBookingInTx(tx: Tx, c: Ctx, g: Gate, policies: CapacityPolicies, v: MoveCancelledInput): Promise<{ version: number; status: string; dueAt: string; snapshotSha256Before: string }> {
+  await lockTripsKey(tx, "change", v.bookingId);
+  if (v.seats > 0) await moveCoreTx(tx, g, c, { fromDepartureId: v.fromDepartureId, toDepartureId: v.to.id, qty: v.seats }, policies);
+  const b = (await tx.$queryRaw<{ status: string; version: number; departureId: string; policySnapshot: unknown }[]>`
+    SELECT "status", "version", "departureId", "policySnapshot" FROM "TripBooking" WHERE "id" = ${v.bookingId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} FOR UPDATE`)[0];
+  if (!b || b.version !== v.expectedVersion || b.departureId !== v.fromDepartureId || !REFUNDABLE_SOLD.has(b.status)) throw new BookingAbort("STATE_CONFLICT");
+  const paidIdx = new Set((await currentDues(tx, g, v.bookingId)).flatMap((d, i) => (d.status === "PAID" ? [i] : [])));
+  const rb = rebaseSnapshotTravel(b.policySnapshot, v.to, c.clock.now, v.balanceDueAt, paidIdx);
+  if (!rb.ok) throw new BookingAbort("VALIDATION", { reason: rb.reason });
+  const upd = await tx.$queryRaw<{ version: number }[]>`
+    UPDATE "TripBooking" SET "version" = "version" + 1, "departureId" = ${v.to.id}, "travelDate" = ${v.to.localDate}::date, "policySnapshot" = ${JSON.stringify(rb.snap)}::jsonb, "updatedAt" = now()
+    WHERE "id" = ${v.bookingId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "version" = ${v.expectedVersion} RETURNING "version"`;
+  const nv = upd[0]?.version;
+  if (nv === undefined) throw new BookingAbort("STATE_CONFLICT");
+  await tx.$queryRaw`
+    UPDATE "TripBookingItem" SET "departureId" = ${v.to.id}, "updatedAt" = now()
+    WHERE "bookingId" = ${v.bookingId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "active" AND "departureId" = ${v.fromDepartureId} RETURNING "id"`;
+  await retimeTripDuesInTx(tx, g, v.bookingId, rb.snap, c.clock.now);
+  const sha = sha256hex(JSON.stringify(isRec(b.policySnapshot) && "booker" in b.policySnapshot ? { ...b.policySnapshot, booker: undefined } : b.policySnapshot)); // แฮชแบบเดียวกับ change (ตัด booker · W1.2b)
+  return { version: nv, status: b.status, dueAt: rb.dueAt.toISOString(), snapshotSha256Before: sha };
 }
 
 // ═══════════════════════ consumer ของ trips.booking.expired (ใบสั่ง §11 ข้อ 6) ═══════════════════════

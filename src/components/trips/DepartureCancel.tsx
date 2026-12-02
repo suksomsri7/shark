@@ -11,6 +11,7 @@ import { decideTripRefundAction, executeTripRefundAction } from "@/lib/modules/t
 import { BTN, Dialog, ErrorLine, INPUT, useRunner } from "./ProductsScreenParts";
 import { BTN_DANGER, useDepDates, useTitle } from "./DepartureParts";
 import { formatBaht } from "./trips-shared";
+import { BookingMoveForm } from "./DepartureCancelMove"; // TRIPS T1.6a2 ◂
 
 const KINDS = ["EXTERNAL", "MIN_NOT_MET", "SHOP_FAULT"] as const;
 const TRANSFER_DUE_DAYS = 3;
@@ -101,6 +102,7 @@ export function DepartureCancelStatus({ unitSlug, vm }: { unitSlug: string; vm: 
       <p className="break-words">
         {t("depCancel.status", { a: s.pending, o: s.overdue, qa: s.awaitingApproval, q: formatBaht(s.awaitingApprovalSatang), c: s.approved, y: formatBaht(s.toTransferSatang), d: s.refunded, e: s.noMoney })}
       </p>
+      {s.moved > 0 ? <p>{t("depCancel.statusMoved", { b: s.moved })}</p> : null}
       <Link data-testid="trips-depcancel-list" href={cancelListHref(unitSlug, "pending")} className="inline-flex min-h-11 items-center font-medium underline underline-offset-2">
         {t("depCancel.list")}
       </Link>
@@ -208,7 +210,7 @@ export function BookingCancelChoice({ unitSlug, bookingId, tz, cc }: { unitSlug:
           {t("depCancel.transferDue", { days: TRANSFER_DUE_DAYS })}
         </p>
       ) : null}
-      {pending && cc.reasonRequired && (cc.canRefund || cc.canClose) ? (
+      {pending && cc.reasonRequired && (cc.canRefund || cc.canClose || cc.move) ? (
         <label className="flex min-w-0 flex-col gap-1">
           {t("depCancel.reasonAgency")}
           <input name="reason" className={INPUT} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
@@ -216,6 +218,7 @@ export function BookingCancelChoice({ unitSlug, bookingId, tz, cc }: { unitSlug:
       ) : null}
       {cc.canRefund ? <OnceButton testid="trips-bk-resolve-refund" prefix="rf" className={BTN} disabled={!reasonOk} label={t("depCancel.refund", { x: formatBaht(cc.moneySatang) })} act={resolve("REFUND")} /> : null}
       {cc.canClose ? <OnceButton testid="trips-bk-resolve-close" prefix="nm" name="choice" value="NO_MONEY" className={BTN_DANGER} disabled={!reasonOk} label={t("depCancel.close")} act={resolve("NO_MONEY")} /> : null}
+      {cc.move ? <BookingMoveForm unitSlug={unitSlug} bookingId={bookingId} tz={tz} cc={cc} move={cc.move} reason={reason} /> : null}
       {cc.canApprove && rq ? (
         <RefundForm testid="trips-bk-depcancel-approve" prefix="ap" label={t("depCancel.approve", { x: formatBaht(rq.amountSatang) })} act={(input) => decideTripRefundAction(unitSlug, input)}>
           <input type="hidden" name="requestId" value={rq.requestId} />

@@ -33,6 +33,31 @@ export function cancelOptionsOf(t22: { options?: readonly unknown[] | null } | n
 export function cancelOutcomeOf(row: { choice: string }, now: Date, decideBy: Date | null): { choice: string; overdue: boolean } {
   return { choice: row.choice, overdue: row.choice === "PENDING" && decideBy !== null && now.getTime() > decideBy.getTime() };
 }
+// ── T1.6a2 ▸ ย้ายรอบ (ใบสั่ง §4.2 · มติ A6 A8) ──
+/** ข้อเท็จจริงของรอบปลายทาง (อ่านจากแถวรอบ · saleBlock = เหตุขายไม่ได้ทางช่อง COUNTER จาก blockOf · free = capacity − sold − held − reserved) */
+export type MoveTargetFacts = { id: string; productId: string; optionId: string | null; deckPlanVersionId: string | null; localDate: string; startsAt: Date; status: string; cancelKind: string | null; free: number; saleBlock: string | null };
+export type MoveSource = { departureId: string; productId: string; optionId: string | null; deckPlanVersionId: string | null; localDate: string; seats: number };
+/** ปลายทางใช้ได้หรือไม่ (null = ได้): สินค้า/ตัวเลือก/ผังเดียวกัน · ไม่ยกเลิก · ยังไม่เริ่ม · ขายทาง COUNTER ได้ · |Δวัน| ≤ X16 (จาก snapshot) · ที่ไม่พอ ⇒ SOLD_OUT */
+export function moveTargetProblemOf(src: MoveSource, t: MoveTargetFacts | null, now: Date, x16: number | null): "MOVE_TARGET_INVALID" | "SOLD_OUT" | null {
+  if (!t || t.id === src.departureId || t.productId !== src.productId || t.optionId !== src.optionId || t.deckPlanVersionId !== src.deckPlanVersionId) return "MOVE_TARGET_INVALID";
+  if (t.cancelKind !== null || !["OPEN", "GUARANTEED", "FULL"].includes(t.status) || t.startsAt.getTime() <= now.getTime() || t.saleBlock !== null) return "MOVE_TARGET_INVALID";
+  const days = Math.abs(Date.parse(`${t.localDate}T00:00:00Z`) - Date.parse(`${src.localDate}T00:00:00Z`)) / 86_400_000;
+  if (x16 === null || !Number.isFinite(days) || days > x16) return "MOVE_TARGET_INVALID";
+  return t.status !== "FULL" && t.free >= src.seats ? null : "SOLD_OUT";
+}
+/** บันทึกความยินยอมต้องไม่มีเบอร์โทร (เลข ≥ 9 หลักติดกันหรือคั่นด้วยขีด/ช่องว่าง) หรืออีเมล (A6 · CONSENT_NOTE_PII) */
+export function consentNoteHasPii(note: string): boolean {
+  const phone = (note.match(/\+?\d[\d\s().-]{7,}\d/g) ?? []).some((m) => m.replace(/\D/g, "").length >= 9);
+  return phone || /[^\s@]+@[^\s@]+\.[^\s@]{2,}/.test(note);
+}
+/** เวลาจากฟอร์ม/บริการ: ISO ที่มีเขตเวลา (Z หรือ ±hh:mm) หรือ datetime-local "YYYY-MM-DDTHH:mm" ตามเวลาหน่วย (C5) · อื่น ⇒ null */
+export function instantOf(s: string, tz: string): Date | null {
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})$/.exec(s);
+  if (m) return Number(m[2]) < 24 && Number(m[3]) < 60 ? localToUtc(tz, m[1] ?? "", Number(m[2]) * 60 + Number(m[3])) : null;
+  const t = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/.test(s) ? Date.parse(s) : Number.NaN;
+  return Number.isFinite(t) ? new Date(t) : null;
+}
+// ── /T1.6a2 ──
 /** คืนเต็มจากใบรับจริง — ตัวคิดอยู่ใน money-core (ไฟล์บริสุทธิ์ของเงิน · import ได้แค่ money-math/snapshot/booking-core) ส่งออกต่อที่นี่ตามสัญญา §5.4 */
 export { fullRefundSplitOf, type CancelReceipt, type FullRefundSplit } from "./money-core";
 // ── /T1.6a1 cancel-departure-core ──

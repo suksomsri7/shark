@@ -1814,6 +1814,25 @@
     "tenderPromptpay": "PromptPay",
     "mismatch": "The number typed ({typed}) does not match the number of bookings ({n})",
     "useNewButton": "This departure has bookings — use \"Cancel departure (has bookings)\" in the departure panel",
-    "payReferenceRequired": "Transfer reference (required — the shop cancelled this departure)"
+    "payReferenceRequired": "Transfer reference (required — the shop cancelled this departure)",
+    "statusMoved": "Moved {b}",
+    "move": {
+      "title": "Move to another departure (only with the customer's consent)",
+      "target": "New departure",
+      "pick": "Choose a departure",
+      "option": "{date} · {free} seats free · this departure's price THB {x}",
+      "optionNoPrice": "{date} · {free} seats free",
+      "priceNote": "This booking keeps its amount THB {x} — no extra charge and no refund of the difference (the new departure's price uses the same people, without extras)",
+      "ladderNote": "The refund table counts from the new travel date · a later date change follows the normal change rules",
+      "channel": "Customer consented via",
+      "ch": { "PHONE": "Phone", "LINE": "LINE", "EMAIL": "Email", "IN_PERSON": "In person", "AGENT": "Through the agency" },
+      "at": "Time of consent (shop time)",
+      "note": "Consent note (3–300 characters)",
+      "noteWarn": "Do not put the customer's name, phone number or email in this note",
+      "evidence": "Evidence reference, e.g. chat or email number (optional)",
+      "due": "Due date for the unpaid amount (optional · blank = the original rule, but not earlier than 24 hours from now)",
+      "submit": "Record the move",
+      "none": "No departure to move to yet (same product and option · within the move window · enough seats)"
+    }
   }
 }
