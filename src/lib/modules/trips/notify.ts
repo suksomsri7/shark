@@ -73,20 +73,38 @@ async function agencyWhoOf(ctx: Ctx, f: Facts): Promise<string | null> {
   return typeof S[key]?.value === "string" ? (S[key].value as string) : null;
 }
 
-/** ผู้รับ (R1): ทาง ก = ผู้ติดต่อจากรหัสผูก TRIP_BOOKING ของการจองนี้ (Party ของผู้ติดต่อต้องไม่ใช่คนอื่น) · ทาง ข = Party (ตัวหลัก) เฉพาะช่องทางพนักงาน */
-async function recipientOf(ctx: Ctx, f: Facts): Promise<{ chatContactId: string } | { partyId: string } | null> {
-  const linked = await tenantDb({ tenantId: ctx.tenantId }).$queryRawUnsafe<{ id: string; partyId: string | null }[]>(
-    `SELECT c."id", c."partyId" FROM "ChatLinkCode" l JOIN "ChatContact" c ON c."id" = l."usedByChatContactId" AND c."tenantId" = l."tenantId"
-     WHERE l."tenantId" = $1 AND l."purpose" = 'TRIP_BOOKING' AND l."refId" = $2 AND l."usedAt" IS NOT NULL ORDER BY l."usedAt" DESC, l."id" DESC LIMIT 5`,
+/** ผู้ติดต่อจากรหัสผูก TRIP_BOOKING ที่ใช้แล้ว (ใหม่สุด 5) — ส่วน FROM/WHERE ร่วมของตอนส่งและลิ้นชัก (X1) · ผู้ใช้ต่อท้ายเงื่อนไขร้าน/การจองเอง */
+const LINKED_FROM = `FROM "ChatLinkCode" l JOIN "ChatContact" c ON c."id" = l."usedByChatContactId" AND c."tenantId" = l."tenantId"
+     WHERE l."purpose" = 'TRIP_BOOKING' AND l."usedAt" IS NOT NULL`;
+const LINKED_ORDER = `ORDER BY l."usedAt" DESC, l."id" DESC LIMIT 5`;
+type LinkedContact = { id: string; partyId: string | null };
+type Recipient = { chatContactId: string } | { partyId: string } | null;
+
+/** ผู้รับ (R1) ของการจอง — อ่านผู้ติดต่อที่ผูกแล้ว (1 คิวรี) แล้วตัดสินด้วย pickRecipient */
+async function recipientOf(ctx: Ctx, f: Pick<Facts, "id" | "bookerPartyId" | "channel">): Promise<Recipient> {
+  const linked = await tenantDb({ tenantId: ctx.tenantId }).$queryRawUnsafe<LinkedContact[]>(
+    `SELECT c."id", c."partyId" ${LINKED_FROM} AND l."tenantId" = $1 AND l."refId" = $2 ${LINKED_ORDER}`,
     ctx.tenantId, f.id,
   );
+  return pickRecipient(ctx, f, linked);
+}
+/**
+ * ตัวตัดสินผู้รับตัวเดียว (ตอนส่ง + ป้ายลิ้นชัก X1): ทาง ก = ผู้ติดต่อที่ผูกแล้ว ซึ่ง Party ไม่ใช่คนอื่น (หลัง resolveCanonical ทั้งคู่) ·
+ * ทาง ข = Party (ตัวหลัก) เฉพาะช่องทางพนักงาน · `canonBooker: false` = ลิ้นชักต้องการแค่ "มีผู้รับไหม" ⇒ ทาง ข ไม่ไล่ Party ตัวหลัก
+ */
+async function pickRecipient(
+  ctx: Ctx,
+  f: Pick<Facts, "bookerPartyId" | "channel">,
+  linked: readonly LinkedContact[],
+  opts: { canonBooker?: boolean } = {},
+): Promise<Recipient> {
   let booker: string | null = null;
   const bookerCanon = async () => (booker ??= f.bookerPartyId ? await resolveCanonical(ctx.tenantId, f.bookerPartyId) : "");
   for (const c of linked) {
     if (!c.partyId || !f.bookerPartyId || c.partyId === f.bookerPartyId) return { chatContactId: c.id };
     if ((await resolveCanonical(ctx.tenantId, c.partyId)) === (await bookerCanon())) return { chatContactId: c.id };
   }
-  if (TRIPS_STAFF_CHANNELS.includes(f.channel) && f.bookerPartyId) return { partyId: await bookerCanon() };
+  if (TRIPS_STAFF_CHANNELS.includes(f.channel) && f.bookerPartyId) return { partyId: opts.canonBooker === false ? f.bookerPartyId : await bookerCanon() };
   return null;
 }
 
@@ -371,16 +389,16 @@ export async function tripBookingMessages(ctx: Ctx, b: { id: string; productId: 
     return { messages: [], reach: null };
   }
 }
-type ReachRow = { channel: string; bookerPartyId: string | null; collectMode: string; agentAccountId: string | null; agencyWho: string | null; dueIds: string[] | null; linked: boolean };
+type ReachRow = { channel: string; bookerPartyId: string | null; collectMode: string; agentAccountId: string | null; agencyWho: string | null; dueIds: string[] | null; linked: LinkedContact[] | null };
 const SHOP_MESSAGES = ["SHOP_FULL", "SHOP_OPS_ONLY"];
 async function bookingMessagesOf(ctx: Ctx, b: { id: string; productId: string; departureId: string; travelDate: string }): Promise<TripBookingMessagesVM> {
-  // คิวรีเดียว: งวดของการจอง (V5) + ข้อเท็จจริงของผู้รับ/เอเจนซี่ (W2) — แทนคิวรีงวดเดิม
+  // คิวรีเดียว: งวดของการจอง (V5) + ข้อเท็จจริงของผู้รับ/เอเจนซี่ (W2) + ผู้ติดต่อที่ผูกแล้ว (X1 · ส่วน SQL เดียวกับ recipientOf) — แทนคิวรีงวดเดิม
   const facts = await tenantDb(ctx).$queryRawUnsafe<ReachRow[]>(
     `SELECT b."channel", b."bookerPartyId", b."collectMode", b."agentAccountId",
        b."policySnapshot"->'policy'->'agency'->'values'->>'agency.crm.whoMessagesCustomer' AS "agencyWho",
        ARRAY(SELECT d."id" FROM "TripPaymentDue" d WHERE d."tenantId" = b."tenantId" AND d."bookingId" = b."id" ORDER BY d."seq", d."id" LIMIT 50) AS "dueIds",
-       EXISTS (SELECT 1 FROM "ChatLinkCode" l WHERE l."tenantId" = b."tenantId" AND l."purpose" = 'TRIP_BOOKING' AND l."refId" = b."id"
-         AND l."usedAt" IS NOT NULL AND l."usedByChatContactId" IS NOT NULL) AS "linked"
+       (SELECT json_agg(json_build_object('id', x."id", 'partyId', x."partyId"))
+          FROM (SELECT c."id", c."partyId" ${LINKED_FROM} AND l."tenantId" = b."tenantId" AND l."refId" = b."id" ${LINKED_ORDER}) x) AS "linked"
      FROM "TripBooking" b WHERE b."tenantId" = $1 AND b."unitId" = $2 AND b."id" = $3 LIMIT 1`,
     ctx.tenantId, ctx.unitId, b.id,
   );
@@ -414,6 +432,7 @@ async function bookingMessagesOf(ctx: Ctx, b: { id: string; productId: string; d
   let reach: TripMsgReach = null;
   if (!f || !on.length) reach = "OFF";
   else if (isAgencyBooking(f) && !SHOP_MESSAGES.includes(f.agencyWho ?? "")) reach = "AGENCY";
-  else if (!f.linked && !(TRIPS_STAFF_CHANNELS.includes(f.channel) && f.bookerPartyId)) reach = "NO_RECIPIENT";
+  // X1: ตัดสินด้วย pickRecipient ตัวเดียวกับตอนส่ง (recipientOf) (รหัสผูกที่ใช้แล้ว + Party เดียวกับผู้จองหลัง resolveCanonical · ทาง COUNTER/POS)
+  else if (!(await pickRecipient(ctx, f, f.linked ?? [], { canonBooker: false }))) reach = "NO_RECIPIENT";
   return { messages, reach };
 }
