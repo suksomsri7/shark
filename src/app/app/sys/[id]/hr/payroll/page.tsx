@@ -19,7 +19,7 @@ import { thaiDateKey } from "@/lib/ui/date";
 import { getLocale, getTranslations } from "next-intl/server"; // HR VIS-5a ▸ getLocale (F9) ◂
 // HR H3.4 ▸ รอบจ่ายรุ่น 2 (ภาพ 06) — ส่วน payroll-run-ui · ผลการกด ?r2= รหัสคงที่ (RUN2_MSG) · ?run= รอบที่เลือก ◂
 import { PayrollRunSection, RUN2_MSG, run2MsgCode } from "@/lib/modules/hr/payroll-run-ui";
-import { approveRunV2Action, confirmBranchHoursAction, createPayrollRunV2Action, payRunV2Action, recomputeRunV2Action, reverseRunV2Action } from "@/lib/modules/hr/payroll-actions";
+import { approveRunV2Action, confirmBranchHoursAction, createPayrollRunV2Action, payRunV2Action, recomputeRunV2Action, reverseRunAction, reverseRunV2Action } from "@/lib/modules/hr/payroll-actions"; // HR VIS-5e · B ◂
 import { syncAttendanceDeductionsAction } from "@/lib/modules/hr/attendance-pay-actions";
 // HR VIS-5a ▸ one page, sub-views ?view= (run · hours · adjust · profiles · docs · ytd · history) — nav shows a view only when an existing gate of its sections passes ◂
 import { PAY_VIEWS, payViewOf, type PayView } from "@/lib/modules/hr/pay-run-view";
@@ -36,6 +36,13 @@ function run2Back(id: string, period: string, code: string, run: string): never 
   redirect(`/app/sys/${id}/hr/payroll?period=${period}${run ? `&run=${encodeURIComponent(run)}` : ""}&r2=${encodeURIComponent(code)}#hr-run2`);
 }
 // ◂ HR VIS-5a
+// HR VIS-5e · B ▸ B11: ปุ่ม "กลับรายการ" ในรายการรอบจ่ายเดิม — ระดับโมดูล (r4 A1) · กลับหน้าที่กดพร้อมรหัสผลเดียวกับรอบรุ่น 2 (RUN2_MSG) ◂
+async function reverseFromList(from: "run" | "history", fd: FormData): Promise<void> {
+  "use server";
+  const r = await reverseRunAction(fd); // HR VIS-5e · B ◂
+  // at = ครั้งที่กด — เปลี่ยน key ของกล่องยืนยันให้ปิดเอง (ไม่งั้นกล่องที่ค้างเปิดบังข้อความปฏิเสธ)
+  redirect(`/app/sys/${encodeURIComponent(String(fd.get("systemId") ?? ""))}/hr/payroll?view=${from === "run" ? "run" : "history"}&r2=${encodeURIComponent(r.ok ? "reversed" : run2MsgCode(r.reason))}&at=${Date.now()}`);
+}
 
 // หน้าย่อย "เงินเดือน" ของระบบ HR — โปรไฟล์เงินเดือน + รอบจ่าย + สลิป
 // 🔒 PayrollSection มี canViewPayroll guard ในตัว (PDPA — เห็นเฉพาะ OWNER/ผู้มีสิทธิ์)
@@ -157,6 +164,8 @@ export default async function HrPayrollPage({
     history: payViewer && v2, // engine-1 shops: the run view already lists runs (ruling r2 §3) — ?view=history still renders
   };
   const tView = await getTranslations("hr.payview");
+  const tHub = await getTranslations("hr.hub"); // HR VIS-5e · B ◂ ข้อความ "ยังไม่มีสิทธิ์" เดิมของหน้าภาพรวม
+  const at = /^\d{1,16}$/.test(one(sp.at) ?? "") ? one(sp.at)! : ""; // HR VIS-5e · B ◂ B11
   const loc = await getLocale(); // HR VIS-5a ▸ F9: period labels in the legacy parts ◂
   const wide = view === "run" || view === "hours" || view === "docs";
   const tabCls = (on: boolean) => `inline-flex min-h-[44px] items-center rounded-[10px] px-3.5 text-sm ${on ? "bg-[color:var(--color-surface)] font-semibold shadow-sm" : "text-[color:var(--color-muted)]"}`;
@@ -174,9 +183,21 @@ export default async function HrPayrollPage({
           </a>
         ))}
       </nav>
+      {/* HR VIS-5e · B ▸ B11: ร้านเครื่องคิดเงินรุ่น 1 และหน้าประวัติไม่มี PayrollRunSection ที่วาดผลการกด — วาดที่นี่ที่เดียว (หน้าตาเดียวกัน) ◂ */}
+      {r2Flash && payViewer && (view === "history" || (view === "run" && !v2)) && (
+        <p role={r2Ok ? "status" : "alert"} className={`rounded-xl border p-3 text-sm font-medium ${r2Ok ? "border-[color:var(--color-ink)] bg-[color:var(--color-surface)]" : "border-[color:var(--color-danger)] text-[color:var(--color-danger)]"}`}>
+          {r2Flash}
+        </p>
+      )}
+      {/* HR VIS-5e · B ▸ เปิดลิงก์หน้าย่อยที่ตัวเองไม่มีสิทธิ์ = บอกตรง ๆ (เดิมหน้าว่าง) · ด่านเดิมของแต่ละส่วนไม่เปลี่ยน · ?view=history ของร้านรุ่น 1 ยังเปิดได้สำหรับผู้ดูเงินเดือน ◂ */}
+      {!navOn[view] && !(view === "history" && payViewer) && (
+        <p role="note" className="rounded-xl border border-[color:var(--color-line)] bg-[color:var(--color-surface)] p-4 text-sm">
+          {tHub("noAccess")}
+        </p>
+      )}
       <div className={wide ? "contents" : "flex w-full max-w-2xl flex-col gap-5"}>{/* HR VIS-5a ▸ F8 ◂ */}
       {/* HR VIS-5a ▸ run view: viewer without payroll access sees the PayrollSection no-access notice here only · engine-1 shop = legacy create + runs ◂ */}
-      {view === "run" && (!payViewer || !v2) && <PayrollSection systemId={id} locale={loc} parts={["create", "runs"]} />}
+      {view === "run" && (!payViewer || !v2) && <PayrollSection systemId={id} locale={loc} parts={["create", "runs"]} onReverse={reverseFromList.bind(null, "run")} dialogKey={at} />}{/* HR VIS-5e · B ◂ B11 */}
       {view === "hours" && (<>{/* HR VIS-5a ▸ hours = work-entry panel + attendance part ◂ */}
       <WorkEntriesPanel systemId={id} periodKey={period} flash={weFlash} onBuild={onBuild} after={weAfter} onFinalize={onFinalize} /> {/* HR H3.1 ◂ */}
       {payViewer && <PayrollSection systemId={id} locale={loc} parts={["attendance"]} period={period} />}{/* HR VIS-5e · B ◂ O15 */}
@@ -204,7 +225,7 @@ export default async function HrPayrollPage({
       <SalaryCertSection systemId={id} sc={one(sp.sc)} />
       </>)}{/* HR VIS-5a ◂ */}
       {view === "profiles" && payViewer && <PayrollSection systemId={id} locale={loc} parts={["profiles"]} />}{/* HR VIS-5a ▸ profiles ◂ */}
-      {view === "history" && payViewer && <PayrollSection systemId={id} locale={loc} parts={["create", "runs"]} />}{/* HR VIS-5a ▸ history = create + run list (v1 runs, exclusions, stranded, slip chips) ◂ */}
+      {view === "history" && payViewer && <PayrollSection systemId={id} locale={loc} parts={["create", "runs"]} onReverse={reverseFromList.bind(null, "history")} dialogKey={at} />}{/* HR VIS-5e · B ◂ B11 */}{/* HR VIS-5a ▸ history = create + run list (v1 runs, exclusions, stranded, slip chips) ◂ */}
       </div>{/* HR VIS-5a ▸ F8 ◂ */}
     </div>
   );

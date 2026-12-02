@@ -384,7 +384,7 @@ export async function HrLeaveSection({ systemId }: { systemId: string }) {
               {tg("leave.to") /* HR VIS-5e · A ◂ */}
               <HrDateField name="toDate" required label={tg("leave.to")} className="w-40" /* HR VIS-5e · A ◂ D11 */ />
             </label>
-            <label className={`flex flex-1 flex-col gap-1 text-xs ${muted}`}>
+            <label className={`flex w-full basis-full flex-col gap-1 text-xs ${muted}`}>{/* HR VIS-5e · A ◂ เหตุผลเต็มแถว (เดิมเหลือ ~70 px) */}
               {tg("leave.reasonLabel") /* HR VIS-5e · A ◂ */}
               <input name="reason" placeholder={tg("leave.reasonPh") /* HR VIS-5e · A ◂ */} className="input min-w-0" />
             </label>
@@ -552,8 +552,8 @@ export async function HrEmployeesSection({ systemId, unit, query = {} }: { syste
     <div /* HR VIS-5c */ className={pv ? "xl:-mb-10 xl:-mr-6 xl:grid xl:grid-cols-[minmax(0,1fr)_400px] xl:max-[1359px]:grid-cols-[minmax(0,1fr)_380px] 2xl:grid-cols-[minmax(0,1fr)_440px]" : ""}>
       <div className={`flex min-w-0 flex-col gap-3 ${pv ? "xl:pb-10 xl:pr-6" : ""}`}>
         {/* หัว: ชื่อหน้า · จำนวนต่อสาขา — ทะเบียนลูกจ้างตามกฎหมาย · + พนักงาน (ไม่มีนำเข้า CSV — owner list) */}
-        <div className="flex items-start gap-3">
-          <div className="min-w-0 flex-1">
+        <div className="relative">{/* HR VIS-5e · A ◂ ปุ่ม + พนักงาน ตรึงมุมขวาบน · การ์ดเพิ่มอยู่ในลำดับหน้า (ดันรายการลง ไม่ทับช่องค้น/ตัวกรอง/แถว) */}
+          <div className={canEdit ? "min-w-0 pr-32" : "min-w-0"}>{/* HR VIS-5e · A ◂ เว้นที่ให้ปุ่ม */}
             <h2 className="text-2xl font-bold">{t("title")}</h2>
             <p className={`mt-1 text-[13px] ${muted}`}>
               {summary}
@@ -562,11 +562,11 @@ export async function HrEmployeesSection({ systemId, unit, query = {} }: { syste
             </p>
           </div>
           {canEdit && ( // HR VIS-5c ◂
-            <details open={query.add === "1"} className="relative shrink-0">
-              <summary data-testid="hr-people-add" className="btn btn-primary min-h-[44px] cursor-pointer list-none whitespace-nowrap text-sm [&::-webkit-details-marker]:hidden">
+            <details open={query.add === "1"} >{/* HR VIS-5e · A ◂ */}
+              <summary data-testid="hr-people-add" className="absolute right-0 top-0 btn btn-primary min-h-[44px] cursor-pointer list-none whitespace-nowrap text-sm [&::-webkit-details-marker]:hidden">
                 {t("add")}
               </summary>
-              <div className="absolute right-0 top-full z-30 mt-2 w-[min(calc(100vw-2rem),560px)] rounded-2xl border border-[color:var(--color-line)] bg-[color:var(--color-surface)] p-4 shadow-lg">
+              <div className="ml-auto mt-3 max-w-[560px] rounded-2xl border border-[color:var(--color-line)] bg-[color:var(--color-surface)] p-4">{/* HR VIS-5e · A ◂ */}
                 <h3 className="mb-3 text-base font-bold">{t("addPanel.title")}</h3>
                 <form action={createEmployeeAction} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <input type="hidden" name="systemId" value={systemId} />
@@ -734,7 +734,7 @@ export async function HrEmployeesSection({ systemId, unit, query = {} }: { syste
                         key={e.id}
                         data-testid={`hr-people-row-${e.id}`}
                         aria-selected={sel || undefined}
-                        className={`flex items-center gap-2 border-b border-[color:var(--color-line)] py-2 pl-3 pr-1 last:border-b-0 md:table-row md:p-0 ${sel ? "bg-[color:var(--color-accent-soft)] md:shadow-[inset_3px_0_0_var(--color-accent)]" : ""} ${isEnded ? muted : ""}`}
+                        className={`flex flex-wrap items-center gap-2 border-b border-[color:var(--color-line)] py-2 pl-3 pr-1 last:border-b-0 md:table-row md:p-0 ${sel ? "bg-[color:var(--color-accent-soft)] md:shadow-[inset_3px_0_0_var(--color-accent)]" : ""} ${isEnded ? muted : ""}`} // HR VIS-5e · A ◂ 390: แถวตัดบรรทัดได้
                       >
                         <td className={`block min-w-0 flex-1 ${td} md:pl-4`}>
                           <div className="flex min-w-0 items-center gap-2.5">
@@ -745,10 +745,10 @@ export async function HrEmployeesSection({ systemId, unit, query = {} }: { syste
                               <Link href={href({ emp: e.id })} scroll={false} title={e.name} data-testid={`hr-people-name-${e.id}`} className={`hidden font-semibold hover:underline xl:block ${one}`}>
                                 {e.name}
                               </Link>
-                              <Link href={profileHref(systemId, e.id)} title={e.name} data-testid={`hr-people-name-${e.id}`} className={`font-semibold hover:underline xl:hidden ${one}`}>
+                              <Link href={profileHref(systemId, e.id)} title={e.name} data-testid={`hr-people-name-${e.id}`} className={`font-semibold max-md:py-3 hover:underline xl:hidden ${one}`}>{/* HR VIS-5e · A ◂ 5c-N3: ชื่อกดได้ ≥ 44 px บนจอแคบ */}
                                 {e.name}
                               </Link>
-                              <small className={`text-xs ${muted} ${one}`} title={[e.code, e.position, unitTxt].filter(Boolean).join(" · ")}>
+                              <small className={`text-xs ${muted} ${one} max-md:whitespace-normal`} title={[e.code, e.position, unitTxt].filter(Boolean).join(" · ")}>{/* HR VIS-5e · A ◂ 390: สาขาไม่หายหลัง "…" */}
                                 {e.code || "—"}
                                 <span className={`hidden md:inline ${col.typeFold}`}>{` · ${typeTxt}`}</span>
                                 <span className="md:hidden">{[e.position, unitTxt].filter((x) => x && x !== "—").map((x) => ` · ${x}`).join("")}</span>
@@ -782,7 +782,7 @@ export async function HrEmployeesSection({ systemId, unit, query = {} }: { syste
                         <td className={`${col.acct} md:whitespace-nowrap md:px-2 md:py-2 md:align-middle`}>
                           <span className={e.linkedUserId && !isEnded ? "font-semibold" : muted}>{isEnded ? t("closed") : e.linkedUserId ? `✓ ${t("accountYes")}` : "—"}</span>
                         </td>
-                        <td className="block shrink-0 text-right md:table-cell md:py-0.5 md:pr-3 md:align-middle">
+                        <td className={`block shrink-0 text-right md:table-cell md:py-0.5 md:pr-3 md:align-middle ${canEdit && isEnded ? "max-md:basis-full max-md:pl-11 max-md:text-left" : ""}`}>{/* HR VIS-5e · A ◂ 390: "เปิดโปรไฟล์เต็ม"/กู้คืน อยู่บรรทัดของตัวเอง */}
                           {canEdit && isEnded ? (
                             // HR H1.1 R12 ▸ R12.4: สถานะ "สิ้นสุด" กู้คืนตรง ๆ ไม่ได้ — เปลี่ยนสถานะที่โปรไฟล์ก่อน (action ปฏิเสธซ้ำ) ◂
                             e.employmentStatus === "ENDED" ? (

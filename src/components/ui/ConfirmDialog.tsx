@@ -17,6 +17,8 @@ type Props = {
   reasonField?: { name: string; label: string; required?: boolean };
   /** WO 9.1 — ให้ QC script หาปุ่มเปิด/แผ่นยืนยันเจอแน่นอน (ไม่ต้องเดาจากข้อความปุ่ม) */
   testId?: string;
+  /** ข้อความปุ่มยกเลิก — ไม่ส่ง = «ยกเลิก» */ // HR VIS-5e · C ◂
+  cancelLabel?: string; // HR VIS-5e · C ◂
 };
 
 function ConfirmButton({ label, danger }: { label: string; danger?: boolean }) {
@@ -44,6 +46,7 @@ export default function ConfirmDialog({
   fields,
   reasonField,
   testId,
+  cancelLabel = "ยกเลิก", // HR VIS-5e · C ◂
 }: Props) {
   const [open, setOpen] = useState(false);
   return (
@@ -78,7 +81,7 @@ export default function ConfirmDialog({
               )}
               <div className="flex justify-end gap-2">
                 <button type="button" className="btn btn-ghost text-sm" onClick={() => setOpen(false)}>
-                  ยกเลิก
+                  {cancelLabel /* HR VIS-5e · C ◂ */}
                 </button>
                 <ConfirmButton label={confirmLabel} danger={danger} />
               </div>

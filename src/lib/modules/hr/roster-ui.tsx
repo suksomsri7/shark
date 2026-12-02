@@ -498,6 +498,7 @@ export function RosterBoard({ board, systemId, basePath, labor }: Props) { // HR
               title={t("generateTitle")}
               detail={t("generateDetail", { range })}
               confirmLabel={t("generateConfirm")}
+              cancelLabel={t("cancel")} // HR VIS-5e · C ◂
               action={() => run(() => generateRosterAction({ systemId, from: b.monday, to: sunday, unitId: unitArg }), skipText)}
             />
           )}
@@ -511,6 +512,7 @@ export function RosterBoard({ board, systemId, basePath, labor }: Props) { // HR
                 title={t("publishTitle", { range, n: b.unpublishedCount })}
                 detail={b.warnings.filter((w) => w.rule !== "HOLIDAY_WORK" && w.rule !== "ON_LEAVE").length ? t("publishWarn", { w: b.warnings.filter((w) => w.rule !== "HOLIDAY_WORK" && w.rule !== "ON_LEAVE").length }) : undefined}
                 confirmLabel={t("publishConfirm")}
+                cancelLabel={t("cancel")} // HR VIS-5e · C ◂
                 action={() => run(() => publishRosterAction({ systemId, from: b.monday, to: sunday, unitId: unitArg }), (r) => t("result.published", { n: r.published ?? 0 }))}
               />
             ) : (

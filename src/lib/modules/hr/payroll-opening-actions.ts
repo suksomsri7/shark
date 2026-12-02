@@ -55,13 +55,13 @@ function rowOf(fd: FormData, id: string, zero: boolean) {
 }
 const back = (systemId: string, year: number, q: string) => `/app/sys/${systemId}/hr/payroll?${year ? `yty=${year}&` : ""}${q}#hr-ytd-card`;
 
-async function one(fd: FormData, zero: boolean): Promise<void> {
+async function one(fd: FormData, zero: boolean, boundId?: string): Promise<void> { // HR VIS-5e · D ◂ D2: boundId = id ที่ผูกกับปุ่มของแถว
   const auth = await requireTenant();
   const systemId = s(fd, "systemId");
   if (!ID_RE.test(systemId) || !(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }))) redirect("/app"); // HR PRIV-3 ▸ R11 ◂
   const year = yearOf(fd);
   if (!keyGate(auth)) redirect(back(systemId, year, "ymsg=NO"));
-  const id = s(fd, zero ? "zero" : "one");
+  const id = boundId ?? s(fd, zero ? "zero" : "one"); // HR VIS-5e · D ◂
   if (!ID_RE.test(id)) redirect(back(systemId, year, "ymsg=NO"));
   const row = rowOf(fd, id, zero) ?? { employeeId: id, asOfDay: "", months: null, incomeSatang: null, whtSatang: null, ssoSatang: null, expectRev: revOf(s(fd, `rev_${id}`)) };
   const r = await saveOpeningYtd({ tenantId: auth.active.tenantId, systemId }, hrViewerOf(auth), { ...row, taxYear: year });
@@ -75,6 +75,16 @@ export async function saveOpeningYtdAction(fd: FormData): Promise<void> {
 /** "ไม่มีรายได้ก่อนใช้ระบบ" — บันทึกยอดศูนย์ (ปุ่ม name="zero" value=<employeeId>) · การกระทำที่ลงประวัติของผู้ผ่านด่าน (Q3) */
 export async function zeroOpeningYtdAction(fd: FormData): Promise<void> {
   await one(fd, true);
+}
+// HR VIS-5e · D ▸ D2: ปุ่มรายคน — ผูกรหัสพนักงานกับ action (React เขียนทับ name/value ของปุ่มที่มี formAction เป็นฟังก์ชัน ค่าจึงไม่เคยถึงเซิร์ฟเวอร์)
+//   รหัสที่ผูกมาจากเบราว์เซอร์ได้ ⇒ ตรวจรูปแบบก่อนทุกอย่าง แล้วผ่านด่านเดิมครบใน one() + service ◂
+export async function saveOpeningYtdOneAction(employeeId: string, fd: FormData): Promise<void> { // HR VIS-5e · D ◂
+  if (typeof employeeId !== "string" || !ID_RE.test(employeeId)) redirect(back(s(fd, "systemId"), yearOf(fd), "ymsg=NO")); // HR VIS-5e · D ◂
+  await one(fd, false, employeeId);
+}
+export async function zeroOpeningYtdOneAction(employeeId: string, fd: FormData): Promise<void> { // HR VIS-5e · D ◂
+  if (typeof employeeId !== "string" || !ID_RE.test(employeeId)) redirect(back(s(fd, "systemId"), yearOf(fd), "ymsg=NO")); // HR VIS-5e · D ◂
+  await one(fd, true, employeeId);
 }
 /** บันทึกทั้งหมด — แถวที่กรอก (ไม่ว่างทั้งแถว · ไม่ล็อก) ทั้งตาราง ทั้งหมดหรือไม่มีเลย */
 export async function saveOpeningYtdBulkAction(fd: FormData): Promise<void> {

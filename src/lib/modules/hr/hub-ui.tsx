@@ -127,11 +127,10 @@ function slotState(t: T, ta: T, s: AttendanceSlotDto): { text: string; tone: Ton
   if (s.status === "PENDING") return { text: s.phase === "UPCOMING" ? ta("status.UPCOMING") : ta("status.PENDING"), tone: TONE.wait };
   return { text: ta(`status.${s.status}`), tone: TONE.ink };
 }
-// HR VIS-5e · A ▸ Y4: ข้อความบนแถบกะ (สั้น) — ชื่อกะ + เวลา (+ ป้ายลา) ◂
+// HR VIS-5e · A ▸ Y4: ข้อความบนแถบกะ (สั้น) — ชื่อกะ + เวลาเท่านั้น ◂
 function barSpan(s: AttendanceSlotDto): string {
   const sh = s.shift!;
-  const span = `${sh.name} ${hhmm(sh.startMin)}–${hhmm(sh.endMin)}`;
-  return s.status === "LEAVE" && s.leave?.label ? `${span} · ${s.leave.label}` : span;
+  return `${sh.name} ${hhmm(sh.startMin)}–${hhmm(sh.endMin)}`; // HR VIS-5e · A ◂ ประเภทการลาอยู่ในคอลัมน์สถานะแล้ว (เดิมถูกตัดกลางคำ)
 } // HR VIS-5e · A ◂
 function barText(t: T, s: AttendanceSlotDto, inLabel: string): string {
   const sh = s.shift!;

@@ -31,6 +31,7 @@ import { kioskClock } from "./clock"; // HR H2.4 ▸ R9 kiosk · r2 ▸ R1 ช�
 import { canRunKiosk, KIOSK_REFUSED_TEXT } from "./clock-settings"; // VIS-1 C ▸ ด่านจอลงเวลา ◂
 import { LIFE_TEXT, offboardEmployee } from "./lifecycle"; // HR PRIV-3 ▸ + LIFE_TEXT (R12) ◂ // HR H4.4 ▸ R9 ลบ/สถานะสิ้นสุด = สิ้นสุดการจ้างทางเดียว (PIN · สิทธิ์แอป · คำขอค้าง ในธุรกรรมเดียว) ◂
 import { thaiDateKey } from "@/lib/ui/date"; // HR H4.4 ◂
+import thMessages from "@/messages/th/common.json"; // HR VIS-5e · D ◂
 import { employeeProfileInputFromForm, hrPageAccessOf, hrViewerOf } from "./privacy"; // HR PRIV-3 ▸ + hrPageAccessOf (ยื่นใบลาแทน) ◂
 import { hrTargetOwned } from "./hr-target"; // HR PRIV-3 ▸ R12 ◂
 import { activeLeavePolicies, attachLeaveFile, leaveAttachmentLink } from "./leave"; // HR H2.7 ▸ R10 ไฟล์แนบใบลา ◂
@@ -479,15 +480,20 @@ export async function leaveAttachmentLinkAction(formData: FormData): Promise<Lea
 // HR H0.7 ▸ R5: ผู้ยื่นยกเลิกใบลาของตัวเอง (ปุ่มในหน้า "อนุมัติ" → คำขอของฉัน) — ตัวกันอยู่ใน cancelLeave (ผู้ยื่นเท่านั้น · ยังรอ ·
 //   ใบของเจ้าของร้านที่ยังไม่ถึงวันลา) · ร้าน = ร้านที่ล็อกอินอยู่ · ไม่ผ่าน = โยนข้อความไทยคงที่ (ไม่ส่งข้อความระบบ) ◂
 const CANCEL_FORM_INVALID = "ข้อมูลใบลาไม่ครบ กรุณาเปิดหน้าใหม่แล้วลองอีกครั้ง";
-export async function cancelLeaveAction(formData: FormData): Promise<void> {
+export async function cancelLeaveAction(formData: FormData): Promise<{ ok: true } | { ok: false; code: string; reason: string }> { // HR VIS-5e · D ◂ B2: refusal = result
   const auth = await requireTenant();
   const systemId = String(formData.get("systemId") ?? "");
   const leaveId = String(formData.get("leaveId") ?? "");
-  if (!systemId || !leaveId) throw new HrLeaveRequestError(CANCEL_FORM_INVALID);
+  if (!systemId || !leaveId) return { ok: false, code: cancelCodeOf(CANCEL_FORM_INVALID), reason: CANCEL_FORM_INVALID }; // HR VIS-5e · D ◂
   const res = await cancelLeave({ tenantId: auth.active.tenantId, systemId }, leaveId, { actorUserId: auth.active.userId, hideForeign: true }); // HR PRIV-3 ▸ R7 ◂
-  if (!res.ok) throw new HrLeaveRequestError(res.reason);
+  if (!res.ok) return { ok: false, code: cancelCodeOf(res.reason), reason: res.reason }; // HR VIS-5e · D ◂
   revalidate(systemId);
   revalidatePath("/app/approvals");
+  return { ok: true }; // HR VIS-5e · D ◂
+}
+/** ข้อความปฏิเสธ → รหัส (คีย์ hr.leave.cancelMsg ที่ค่าไทยตรงทุกไบต์) · ไม่รู้จัก = failed */ // HR VIS-5e · D ◂
+function cancelCodeOf(reason: string): string { // HR VIS-5e · D ◂
+  return Object.entries(thMessages.hr.leave.cancelMsg as Record<string, string>).find(([, t]) => t === reason)?.[0] ?? "failed";
 }
 
 // ── อนุมัติ/ปฏิเสธการลา — availability เปลี่ยนเฉพาะเมื่ออนุมัติ (C-2) ──

@@ -19,7 +19,7 @@ export default async function HrLeavePage({ params }: { params: Promise<{ id: st
   const def = systemDef(sys.type);
 
   return (
-    <div className="flex max-w-2xl flex-col gap-5">
+    <div className="flex w-full max-w-[1200px] flex-col gap-5">{/* HR VIS-5e · A ◂ ความกว้างหน้า HR ปกติ (แถบแท็บบรรทัดเดียวที่ 1440) */}
       <PageHeader title={`${def?.icon ?? ""} ${sys.name}`.trim()} desc={(await getTranslations("hr.nav"))("descLeave")} /* HR VIS-5e · A ◂ L2 */ />
       {/* HR H2.10 ▸ แท็บตามผู้ดู (hrNavFilter) ◂ */}
       <ModuleTabs items={await hrTabsFor(id)} wrap /* HR VIS-5e · A ◂ Y1 */ />

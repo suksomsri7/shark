@@ -3,6 +3,7 @@ import { requireTenant } from "@/lib/core/context";
 import { listPending, listMyRequests, listPolicies } from "@/lib/modules/approval/service";
 import { withdrawMyRequestFormAction } from "@/lib/modules/approval/actions"; // HR LEAVE-3 ▸ W5: ถอนไม่สำเร็จ = แสดงเหตุผลแบบปุ่มยกเลิกอื่นในหน้านี้ ◂
 import { cancelLeaveAction } from "@/lib/modules/hr/actions"; // HR H0.7 ▸ R5 ยกเลิกใบลาของตัวเอง (ใบลา + คำขอพร้อมกัน) ◂
+import { redirect } from "next/navigation"; // HR VIS-5e · D ◂
 import { entityLabel } from "@/lib/modules/approval/labels";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Section } from "@/components/ui/Section";
@@ -34,8 +35,21 @@ const STATUS_MAP = { PENDING: "รออนุมัติ", APPROVED: "อน�
 const statusTone = (s: string): "muted" | "strong" | "danger" =>
   s === "APPROVED" ? "strong" : s === "REJECTED" || s === "CANCELLED" ? "danger" : "muted";
 
+// HR VIS-5e · D ▸ B2: ยกเลิกใบลาไม่สำเร็จ = กลับมาหน้านี้พร้อมรหัสคงที่ (?hrleave=) แล้วแสดงข้อความ hr.leave.cancelMsg — ไม่มีข้อความอิสระบน URL ◂
+const HR_LEAVE_CODES = ["invalid", "notFound", "notMine", "decided", "started", "noActor", "stale", "closedRejected", "closedCancelled", "paid", "failed"]; // HR VIS-5e · D ◂
+async function cancelLeaveFromApprovals(fd: FormData): Promise<void> { // HR VIS-5e · D ◂
+  "use server";
+  const r = await cancelLeaveAction(fd);
+  // at = ครั้งที่กด — เปลี่ยน key ของกล่องยืนยันให้ปิดเอง (ไม่งั้นกล่องที่ค้างเปิดบังข้อความปฏิเสธ)
+  redirect(r.ok ? "/app/approvals" : `/app/approvals?hrleave=${encodeURIComponent(r.code)}&at=${Date.now()}`);
+}
+
 // รออนุมัติของฉัน (WO-0049): คำขอที่รอผู้ใช้คนนี้ตัดสิน (ตาม role/step) + ปุ่มอนุมัติ/ไม่อนุมัติ
-export default async function ApprovalsPage() {
+export default async function ApprovalsPage({ searchParams }: { searchParams: Promise<{ hrleave?: string | string[]; at?: string | string[] }> }) { // HR VIS-5e · D ◂
+  const sp = await searchParams; // HR VIS-5e · D ◂
+  const tLeave = await getTranslations("hr.leave.cancelMsg"); // HR VIS-5e · D ◂
+  const hrLeaveFlash = typeof sp.hrleave === "string" && HR_LEAVE_CODES.includes(sp.hrleave) ? tLeave(sp.hrleave) : ""; // HR VIS-5e · D ◂
+  const hrLeaveAt = typeof sp.at === "string" && /^\d{1,16}$/.test(sp.at) ? sp.at : ""; // HR VIS-5e · D ◂
   const auth = await requireTenant();
   const m = {
     role: auth.active.role,
@@ -111,6 +125,12 @@ export default async function ApprovalsPage() {
         </Link>
       )))}
 
+      {/* HR VIS-5e · D ▸ ผลยกเลิกใบลาที่ถูกปฏิเสธ — บนสุดของหน้า (กดจากท้ายรายการก็เห็น) ◂ */}
+      {hrLeaveFlash && (
+        <p role="alert" data-testid="hr-leave-cancel-flash" className="rounded-xl border border-[color:var(--color-danger)] p-3 text-sm font-medium text-[color:var(--color-danger)]">
+          {hrLeaveFlash}
+        </p>
+      )}
       <Section title={`คำขอรอตัดสิน (${pending.length})`} card>
         {pending.length === 0 ? (
           <EmptyState text="ไม่มีคำขอที่รอคุณตัดสินตอนนี้" />
@@ -235,13 +255,14 @@ export default async function ApprovalsPage() {
                 {r.status === "PENDING" && r.entityType === "HrLeave" && r.systemId && (
                   <div className="flex shrink-0 items-center gap-2" data-testid={`hr-leave-cancel-${r.entityId}`}>
                     <ConfirmDialog
+                      key={`leave-${r.entityId}-${hrLeaveAt}`} // HR VIS-5e · D ◂
                       triggerLabel="ยกเลิกใบลา"
                       triggerClassName="btn-sm min-h-11"
                       title="ยกเลิกใบลานี้?"
                       detail="ใบลาจะถูกยกเลิกและออกจากสายอนุมัติ — ถ้ายังต้องลา ให้ยื่นใบใหม่"
                       confirmLabel="ยืนยันยกเลิกใบลา"
                       danger
-                      action={cancelLeaveAction}
+                      action={cancelLeaveFromApprovals} // HR VIS-5e · D ◂
                       fields={{ systemId: r.systemId, leaveId: r.entityId }}
                       testId={`hr-leave-cancel-${r.entityId}`}
                     />

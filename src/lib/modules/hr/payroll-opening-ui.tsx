@@ -9,7 +9,7 @@ import { requireTenant } from "@/lib/core/context";
 import { thaiDateKey } from "@/lib/ui/date";
 import { hrViewerOf } from "./privacy";
 import { listOpeningYtd } from "./payroll-opening";
-import { saveOpeningYtdAction, saveOpeningYtdBulkAction, zeroOpeningYtdAction } from "./payroll-opening-actions";
+import { saveOpeningYtdBulkAction, saveOpeningYtdOneAction, zeroOpeningYtdOneAction } from "./payroll-opening-actions"; // HR VIS-5e · D ◂
 
 const btn = "btn btn-primary min-h-[44px] text-sm";
 const ghost = "btn btn-ghost min-h-[44px] text-sm";
@@ -128,10 +128,10 @@ export async function OpeningYtdCard({ systemId, sp }: { systemId: string; sp: {
                     </label>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    <button type="submit" name="one" value={r.employeeId} formAction={saveOpeningYtdAction} data-testid={`hr-ytd-save-${r.employeeId}`} className={btn}>
+                    <button type="submit" formAction={saveOpeningYtdOneAction.bind(null, r.employeeId)} data-testid={`hr-ytd-save-${r.employeeId}`} className={btn}>{/* HR VIS-5e · D ◂ */}
                       {t("save")}
                     </button>
-                    <button type="submit" name="zero" value={r.employeeId} formAction={zeroOpeningYtdAction} data-testid={`hr-ytd-zero-${r.employeeId}`} className={ghost}>
+                    <button type="submit" formAction={zeroOpeningYtdOneAction.bind(null, r.employeeId)} data-testid={`hr-ytd-zero-${r.employeeId}`} className={ghost}>{/* HR VIS-5e · D ◂ */}
                       {t("zero")}
                     </button>
                   </div>

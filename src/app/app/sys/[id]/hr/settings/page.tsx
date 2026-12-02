@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server"; // HR VIS-5e · A ◂
 import { requireTenant } from "@/lib/core/context";
 import { prisma } from "@/lib/core/db";
 import { systemDef } from "@/lib/systems";
-import { formatThaiDate, thaiDateKey } from "@/lib/ui/date";
+import { formatShortDate, thaiDateKey } from "@/lib/ui/date"; // HR VIS-5e · A ◂
+import { HrDateField, HrTimeField } from "@/lib/modules/hr/date-fields"; // HR VIS-5e · A ◂
 import { hrTabsFor } from "@/lib/modules/hr/ui"; // HR H2.10 ▸ hrTabsFor ◂
 import { hrViewerOf } from "@/lib/modules/hr/privacy";
 // HR H1.2 ▸ ตัวกันของหน้า (F16.3) = ขอบเขตสาขาจาก hr/scope — รายการ/ตัวเลือกสาขาตามขอบเขตของผู้ดู ◂
@@ -121,6 +122,7 @@ export default async function HrSettingsPage({ params, searchParams }: { params:
   const ctx = { tenantId: auth.active.tenantId, systemId: id };
   const thisYear = Number(thaiDateKey(new Date()).slice(0, 4));
   const year = /^\d{4}$/.test(sp.year ?? "") ? Number(sp.year) : thisYear;
+  const locale = await getLocale(); // HR VIS-5e · A ◂
   const [shifts, policies, holidays, units] = await Promise.all([listShifts(ctx, { scope }), listLeavePolicies(ctx, { scope }), listHolidays(ctx, { year, scope }), unitsForScope(ctx.tenantId, scope)]);
   const unitName = new Map(units.map((u) => [u.id, u.name]));
   // HR H2.4 ▸ ค่าตั้งการลงเวลา — เฉพาะ OWNER/คีย์ hr.employee.create ตรง ๆ (ผู้จัดการที่ไม่มีคีย์ไม่เห็นส่วนนี้) ◂
@@ -324,11 +326,11 @@ export default async function HrSettingsPage({ params, searchParams }: { params:
           </label>
           <label className={fld}>{/* HR VIS-5d ◂ */}
             {t("shifts.start")}
-            <input name="start" type="time" required className="input min-h-[44px]" data-testid="hr-settings-shift-start" />
+            <HrTimeField name="start" required label={t("shifts.start")} testId="hr-settings-shift-start" /> {/* HR VIS-5e · A ◂ */}
           </label>
           <label className={fld}>{/* HR VIS-5d ◂ */}
             {t("shifts.end")}
-            <input name="end" type="time" required className="input min-h-[44px]" data-testid="hr-settings-shift-end" />
+            <HrTimeField name="end" required testId="hr-settings-shift-end" label={t("shifts.end")} /> {/* HR VIS-5e · A ◂ */}
           </label>
           <label className={fld}>{/* HR VIS-5d ◂ */}
             {t("shifts.break")}
@@ -469,7 +471,7 @@ export default async function HrSettingsPage({ params, searchParams }: { params:
 
       {tab === "holidays" && (<>{/* HR VIS-5d ▸ holidays panel ◂ */}
       <SetCard
-        title={`${t("holidays.title")} ${year + 543}`}
+        title={`${t("holidays.title")} ${locale === "en" ? year : year + 543}`} // HR VIS-5e · A ◂
         extra={
           <form method="get" className="ml-auto flex items-end gap-2">{/* HR VIS-5d ▸ year switch keeps the tab (GET) ◂ */}
             <input type="hidden" name="tab" value="holidays" />{/* HR VIS-5d ◂ */}
@@ -491,7 +493,7 @@ export default async function HrSettingsPage({ params, searchParams }: { params:
             <input type="hidden" name="systemId" value={id} />
             <input type="hidden" name="year" value={year} />
             <button type="submit" className={`${ghost} w-full @min-[40rem]:w-auto`} data-testid="hr-holiday-preset">{/* HR VIS-5d ▸ secondary button (the add button is the primary one) · เต็มกว้างบนจอแคบ ◂ */}
-              {t("holidays.presetApply", { year: year + 543 })}
+              {t("holidays.presetApply", { year: locale === "en" ? year : year + 543 })} {/* HR VIS-5e · A ◂ */}
             </button>
           </form>
         )}
@@ -507,7 +509,7 @@ export default async function HrSettingsPage({ params, searchParams }: { params:
           <ul className="flex flex-col" data-testid="hr-settings-holiday-list">{/* HR VIS-5d ◂ */}
             {holidays.map((h) => (
               <li key={h.id} className={row} data-testid={`hr-settings-holiday-${h.id}`}>
-                <span className="text-sm tabular-nums">{formatThaiDate(h.date)}</span>{/* HR VIS-5d ▸ date · name · kind · branch as columns ◂ */}
+                <span className="text-sm tabular-nums">{formatShortDate(h.date, locale)}</span> {/* HR VIS-5e · A ◂ */}{/* HR VIS-5d ▸ date · name · kind · branch as columns ◂ */}
                 <b className="min-w-[7rem] flex-1 text-sm">{h.name}</b>
                 <span className={`text-sm ${muted}`}>
                   {t(`kinds.${h.kind}`)}
@@ -532,7 +534,7 @@ export default async function HrSettingsPage({ params, searchParams }: { params:
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">{/* HR VIS-5d ◂ */}
           <label className={fld}>
             {t("holidays.date")}
-            <input name="date" type="date" required className="input min-h-[44px]" data-testid="hr-settings-holiday-date" />
+            <HrDateField name="date" required label={t("holidays.date")} testId="hr-settings-holiday-date" /> {/* HR VIS-5e · A ◂ */}
           </label>
           <label className={fld}>{/* HR VIS-5d ◂ */}
             {t("holidays.name")}

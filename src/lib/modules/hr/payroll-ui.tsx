@@ -22,7 +22,7 @@ import { giveBackPeriodOf } from "./payroll"; // HR H3.7 ▸ fix r3 (3) ◂
 import RunRowActions, { CreateRunForm, StrandedMoveButton } from "./RunRowActions"; // H0.1 ▸ R6 · CR12: "อนุมัติ" / "ดึงข้อมูลใหม่" (คำนวณใหม่) / "ลบร่าง" ของรอบร่าง + เหตุผลที่ถูกปฏิเสธในแถว ◂ · H0.2 ▸ ฟอร์มสร้างรอบ + ปุ่มย้ายรายการค้าง ◂
 import {
   markPaidAction,
-  reverseRunAction,
+  // HR VIS-5e · B ◂ B11: reverseRunAction is called by the page (onReverse) — its result is shown there
   setSalaryProfileAction,
 } from "./payroll-actions";
 import { dayLabel, periodLabel } from "./period-label"; // HR VIS-5a ▸ F9 · P3 ◂
@@ -55,7 +55,7 @@ const labelsOf = (t: Tr, prefix: string, codes: readonly string[]): Record<strin
 // ───────────── PayrollSection (หน้าย่อย /app/sys/[id]/hr/payroll) ─────────────
 // HR VIS-5a ▸ parts = which legacy parts to render (views of /hr/payroll) · omitted = every part (old output) · loaders unchanged; reads that feed only hidden parts are skipped ◂
 export type PayrollPart = "profiles" | "attendance" | "adjust" | "create" | "runs";
-export async function PayrollSection({ systemId, parts, locale = "th", period }: { systemId: string; parts?: PayrollPart[]; locale?: string; period?: string }) { // HR VIS-5e · B ◂ O15: attendance block follows the selected period (page passes it · omitted = this month) // HR VIS-5a ▸ F9: locale for period labels (page passes it) ◂
+export async function PayrollSection({ systemId, parts, locale = "th", period, onReverse, dialogKey = "" }: { systemId: string; parts?: PayrollPart[]; locale?: string; period?: string; onReverse?: (fd: FormData) => Promise<void>; dialogKey?: string }) { // HR VIS-5e · B ◂ B11: onReverse = server function of the page (no function = no reverse button) · dialogKey = changes per press so the dialog closes // HR VIS-5e · B ◂ O15: attendance block follows the selected period (page passes it · omitted = this month) // HR VIS-5a ▸ F9: locale for period labels (page passes it) ◂
   const auth = await requireTenant();
   const show = (p: PayrollPart) => !parts || parts.includes(p); // HR VIS-5a ◂
   const pl = (k: string) => periodLabel(k, locale); // HR VIS-5a ▸ F9: "มิ.ย. 2569" / "Jun 2026" instead of ISO on screen ◂
@@ -105,13 +105,12 @@ export async function PayrollSection({ systemId, parts, locale = "th", period }:
   // 🔴 ระบบไม่หักเงินอัตโนมัติจากการสาย/ขาด: เป็นนโยบายของร้าน + มีผลทางกฎหมาย ต้องให้คนตัดสิน
   const [byy, bmm] = (period && /^\d{4}-(0[1-9]|1[0-2])$/.test(period) ? `${period}-01` : bkkParts(new Date()).dateStr).split("-").map(Number); // HR VIS-5e · B ◂ O15
   const thisMonth = new Date(Date.UTC(byy!, bmm! - 1, 1));
-  const prevMonth = new Date(Date.UTC(byy!, bmm! - 2, 1));
+  // HR VIS-5e · B ◂ O15: the selected period only (the month before is gone)
   const monthName = (d: Date) => pl(d.toISOString().slice(0, 7)); // HR VIS-5e · B ◂ L10: periodLabel of the month (th B.E. · en C.E.) instead of th-TH on every page
   const attendance = await Promise.all( // HR VIS-5a ▸ attendance part only (empty list otherwise) ◂
     (show("attendance") ? employees : []).map(async (e) => ({
       emp: e,
-      now: await monthlyAttendance(ctx, e.id, thisMonth),
-      prev: await monthlyAttendance(ctx, e.id, prevMonth),
+      now: await monthlyAttendance(ctx, e.id, thisMonth), // HR VIS-5e · B ◂ one month read (was two)
     })),
   );
   const profileByEmp = new Map(profiles.map((p) => [p.employeeId, p]));
@@ -212,13 +211,13 @@ export async function PayrollSection({ systemId, parts, locale = "th", period }:
             <p className={`text-xs ${muted}`}>
               {t("attNote1")}<b>{t("attNote2")}</b>{t("attNote3")}{/* HR VIS-5e · B ◂ */}
             </p>
-            {attendance.map(({ emp, now, prev }) => (
+            <p role="note" className={`text-xs ${muted}`}>{t("attSource")}{/* HR VIS-5e · B ◂ O15: other source than the work-hours table above (raw clock records + weekly schedule) */}</p>
+            {attendance.map(({ emp, now }) => ( // HR VIS-5e · B ◂
               <div key={emp.id} className="rounded-lg border px-3 py-2">
                 <div className="truncate text-sm font-medium">{emp.name}</div>
                 {scheduled.has(emp.id) ? (
                   <div className={`mt-0.5 flex flex-col gap-0.5 text-xs ${muted}`}>
-                    <span>{t("attLine", { month: monthName(thisMonth), late: now.lateCount, absent: now.absentDays, leave: now.leaveDays, hours: Math.floor(now.workedMinutes / 60) })}</span>{/* HR VIS-5e · B ◂ */}
-                    <span>{t("attLine", { month: monthName(prevMonth), late: prev.lateCount, absent: prev.absentDays, leave: prev.leaveDays, hours: Math.floor(prev.workedMinutes / 60) })}</span>{/* HR VIS-5e · B ◂ */}
+                    <span>{t("attLine", { month: monthName(thisMonth), late: now.lateCount, absent: now.absentDays, leave: now.leaveDays, hours: Math.floor(now.workedMinutes / 60) })}</span>{/* HR VIS-5e · B ◂ O15: one line = the selected period */}
                   </div>
                 ) : (
                   <p className={`mt-0.5 text-xs ${muted}`}>{t("noSchedule")}{/* HR VIS-5e · B ◂ */}</p>
@@ -412,15 +411,16 @@ export async function PayrollSection({ systemId, parts, locale = "th", period }:
                     fields={{ systemId, runId: r.id }}
                   />
                 )}
-                {allBranches && (r.status === "APPROVED" || r.status === "PAID") && (
+                {allBranches && onReverse && (r.status === "APPROVED" || r.status === "PAID") && ( // HR VIS-5e · B ◂
                   <ConfirmDialog
+                    key={`reverse-${r.id}-${dialogKey}`} // HR VIS-5e · B ◂
                     triggerLabel={t("reverse")} // HR VIS-5e · B ◂ B7: trigger 44 px
                     triggerClassName="min-h-[44px] rounded-full border px-3 text-xs text-[color:var(--color-danger)] hover:bg-[color:var(--color-surface-2)]"
                     title={t("reverseTitle", { period: pl(r.periodKey) })} // HR VIS-5a ◂
                     detail={t("reverseDetail", { gross: formatBaht(r.totalGrossSatang), net: formatBaht(r.totalNetSatang) })}
                     confirmLabel={t("reverseConfirm")}
                     danger
-                    action={reverseRunAction}
+                    action={onReverse} // HR VIS-5e · B ◂
                     fields={{ systemId, runId: r.id }}
                     reasonField={{ name: "reason", label: t("reasonOptional") }} // HR VIS-5e · B ◂
                   />

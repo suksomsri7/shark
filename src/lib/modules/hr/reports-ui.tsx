@@ -60,7 +60,7 @@ export async function HrReportsSection(p: ReportPageProps) {
   const tRun = await getTranslations("hr.run2");
   const RUN_ST = ["DRAFT", "APPROVED", "PAID", "REVERSED"];
   // HR VIS-5e · B ◂ D9: ISO days/periods in cells as labels · D10: minute columns (key …Min) as «56 ชม. 14 นาที» — screen only, the DTO/CSV stay as they are
-  const asText = (key: string, v: string) => (/^\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(v) ? dayLabel(v, locale) : /^\d{4}-(0[1-9]|1[0-2])$/.test(v) ? periodLabel(v, locale) : /Min$/.test(key) && /^\d+$/.test(v) && Number(v) >= 60 ? t("hm", { h: Math.floor(Number(v) / 60), m: Number(v) % 60 }) : v); // HR VIS-5e · B ◂
+  const asText = (key: string, v: string) => (/^\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(v) ? dayLabel(v, locale) : /^\d{4}-(0[1-9]|1[0-2])$/.test(v) ? periodLabel(v, locale) : /Min$/.test(key) && /^\d+$/.test(v) ? t("hm", { h: Math.floor(Number(v) / 60), m: Number(v) % 60 }) : v); // HR VIS-5e · B ◂
   // HR VIS-5e · B ◂ O17 (owner + controller ruling 20 Nov): payroll-month / payroll-year print employee SSO · deductions · withholding tax negated at draw time, like the pay-run page (payroll-run-ui cellsOf) — zero and blank stay as they are · DTO/CSV untouched
   const NEG_KEYS = p.report === "payroll-month" || p.report === "payroll-year" ? ["ssoEmployee", "deduct", "wht"] : []; // HR VIS-5e · B ◂ O17
   const drawn = (key: string, v: string) => (NEG_KEYS.includes(key) && /^-?\d+\.\d{2}$/.test(v) && !/^-?0+\.00$/.test(v) ? (v.startsWith("-") ? v.slice(1) : `-${v}`) : v); // HR VIS-5e · B ◂ O17
@@ -149,7 +149,7 @@ export async function HrReportsSection(p: ReportPageProps) {
                 <tr>
                   {cols.map((c, i) => ( // HR VIS-5a ▸ cols · pin ◂
                     <th key={c.key} scope="col" className={`border-b border-[color:var(--color-line)] px-1.5 py-2 text-left font-medium ${i === 1 ? "sticky left-0 bg-[color:var(--color-surface)]" : ""} ${pin(c.key)}`}>{/* HR VIS-5e · B ◂ 6 px cells: the payroll table (11 columns, million-baht row) fits the card at 1440 — nothing slides under the pinned net column */}
-                      {c.label}
+                      {/Min$/.test(c.key) ? c.label.replace(/\s*\([^()]*\)$/, "") : c.label /* HR VIS-5e · B ◂ D10: cells print hours + minutes, so the unit in brackets stays in the files only */}
                     </th>
                   ))}
                 </tr>

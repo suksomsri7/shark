@@ -72,7 +72,7 @@
       "titleFull": "Roster · {range} · {unit}",
       "allUnits": "All branches",
       "branches": "Branches",
-      "people": "{n} people",
+      "people": "{n, plural, one {# person} other {# people}}",
       "peopleBorrowed": "({n} borrowed)",
       "copyPrev": "Copy last week",
       "copyTitle": "Copy the roster from last week?",
@@ -83,14 +83,14 @@
       "generateDetail": "Creates shifts for {range} from each person's weekly schedule · days that already have shifts are skipped",
       "generateConfirm": "Create shifts",
       "publish": "Publish to team",
-      "publishTitle": "Publish the {range} roster to the team · {n} changes",
-      "publishWarn": "{w} warnings — you can still publish",
+      "publishTitle": "Publish the {range} roster to the team · {n, plural, one {# change} other {# changes}}",
+      "publishWarn": "{w, plural, one {# warning} other {# warnings}} — you can still publish",
       "publishConfirm": "Publish",
       "pastHint": "This week is over — past days can't be changed",
       "weekPrev": "Previous week",
       "weekNext": "Next week",
       "weekToday": "This week",
-      "unpublished": "Not published ({n} changes)",
+      "unpublished": "Not published ({n, plural, one {# change} other {# changes}})",
       "publishedState": "Published",
       "legend": {
         "m": "Morning",
@@ -109,8 +109,8 @@
       "probation": "Probation",
       "borrowed": "Borrowed",
       "borrowedFrom": "Borrowed from {unit}",
-      "shiftCount": "{n} shifts",
-      "leaveDays": "+ {n} days leave",
+      "shiftCount": "{n, plural, one {# shift} other {# shifts}}",
+      "leaveDays": "+ {n, plural, one {# day} other {# days}} leave",
       "over": "Over {n}",
       "total": "Total {n} hrs",
       "weekHours": "{n} hrs/week",
@@ -172,8 +172,8 @@
         "OTHER": "other {n}"
       },
       "result": {
-        "created": "Created {created} shifts · skipped {skipped}",
-        "published": "Published {n} shifts",
+        "created": "Created {created, plural, one {# shift} other {# shifts}} · skipped {skipped}",
+        "published": "Published {n, plural, one {# shift} other {# shifts}}",
         "saved": "Saved"
       },
       "dow": {
@@ -224,7 +224,8 @@
         "tooMany": "Too many entries to publish at once — please choose a shorter range",
         "noSystem": "This staff system was not found",
         "failed": "Couldn't save the roster — please try again"
-      }
+      },
+      "cancel": "Cancel"
     },
     "settings": {
       "title": "Time and leave settings",
@@ -467,7 +468,20 @@
       "colEntitled": "Entitled (days)",
       "colUsed": "Used",
       "colLeft": "Left",
-      "policyChoose": "Choose a leave type"
+      "policyChoose": "Choose a leave type",
+      "cancelMsg": {
+        "invalid": "Some leave details are missing. Please reload the page and try again",
+        "notFound": "This leave request was not found in this shop",
+        "notMine": "You can only cancel leave requests you filed yourself",
+        "decided": "This request has already been decided. Please contact your manager or the business owner",
+        "started": "This leave has already started, so it can no longer be cancelled",
+        "noActor": "We could not confirm who is cancelling. Please sign in again and retry",
+        "stale": "The status of this leave has changed. Please open it again",
+        "closedRejected": "This leave request was not approved",
+        "closedCancelled": "This leave request is already cancelled",
+        "paid": "Payroll for this month is already approved, so past times cannot be changed",
+        "failed": "That didn't work. Please try again"
+      }
     },
     "leaveImpact": {
       "title": "Shift impact",
@@ -635,10 +649,10 @@
         "leave": "Leave",
         "missingOut": "Missed clock-out",
         "worked": "Hours worked",
-        "days": "{n} days",
-        "times": "{n} times · {m} min",
+        "days": "{n, plural, one {# day} other {# days}}",
+        "times": "{n, plural, one {# time} other {# times}} · {m} min",
         "hours": "{n} h",
-        "count": "{n} times"
+        "count": "{n, plural, one {# time} other {# times}}"
       },
       "selfTitle": "My attendance calendar",
       "dow": {
@@ -664,7 +678,7 @@
         "m11": "Nov",
         "m12": "Dec"
       },
-      "needsRecompute": "{n} days need a recompute — the roster changed after the result was saved (hours still count from the saved result)",
+      "needsRecompute": "{n, plural, one {# day needs} other {# days need}} a recompute — the roster changed after the result was saved (hours still count from the saved result)",
       "scrollHint": "Scroll the table sideways to see every column (hours · OT · actions) →",
       "countsTitleDay": "Summary for {day}",
       "dayListTitle": "Per day — tap a day to see its times"
@@ -680,13 +694,13 @@
         "onboarding": "Onboarding open",
         "offboarding": "Offboarding open",
         "none": "None",
-        "items": "{n} items"
+        "items": "{n, plural, one {# item} other {# items}}"
       },
       "banner": {
         "probation": "Probation · ends {date} ({left})",
-        "left": "in {n} days",
+        "left": "in {n, plural, one {# day} other {# days}}",
         "today": "ends today",
-        "over": "{n} days overdue",
+        "over": "{n, plural, one {# day} other {# days}} overdue",
         "contract": "Contract until {date}",
         "start": "Started {date}",
         "pass": "Pass probation"
@@ -779,8 +793,8 @@
     "people": {
       "deptOf": "Dept. {dept}",
       "title": "Employees",
-      "people": "{n} people",
-      "branches": "{n} branches",
+      "people": "{n, plural, one {# person} other {# people}}",
+      "branches": "{n, plural, one {# branch} other {# branches}}",
       "unitPeople": "{name} {n}",
       "add": "+ Employee",
       "tab": {
@@ -791,7 +805,7 @@
         "ended": "Ended",
         "label": "Employment status"
       },
-      "search": "Search name · code · phone",
+      "search": "Name · code · phone",
       "searchGo": "Search",
       "branch": "Branch",
       "allBranches": "All branches",
@@ -822,7 +836,7 @@
       "status": {
         "active": "Working",
         "probation": "Probation",
-        "probationLeft": "Probation · {n} days",
+        "probationLeft": "Probation · {n, plural, one {# day} other {# days}}",
         "ended": "Ended",
         "endedOn": "Ended {date}",
         "removed": "Removed",
@@ -887,7 +901,7 @@
         "save": "Save schedule",
         "hint": "Unticked days = not set (never judged late) · half day = set a shorter time",
         "none": "No schedule yet",
-        "perWeek": "{n} days a week",
+        "perWeek": "{n, plural, one {# day} other {# days}} a week",
         "off": "Day off",
         "unset": "Not set",
         "graceRead": "{n} min grace"
@@ -958,7 +972,7 @@
           "unlimited": "Unlimited",
           "none": "No leave policy applies to this employee yet",
           "no": "You cannot see this employee's leave balance",
-          "days": "{n} days"
+          "days": "{n, plural, one {# day} other {# days}}"
         },
         "pay": {
           "title": "Pay",
@@ -1079,7 +1093,7 @@
         "HOURLY": "Hourly"
       },
       "prob": {
-        "stats": "Started {date} · {days} days",
+        "stats": "Started {date} · {days, plural, one {# day} other {# days}}",
         "counts": "Late {late} · Absent {absent} · OT {ot} h",
         "review": "Review"
       },
@@ -1122,7 +1136,7 @@
       "maxAheadDays": "File ahead up to (days)",
       "otRoundMin": "Round paid minutes down by (minutes)",
       "policySave": "Save OT rules",
-      "keptHoliday": "Cancelled — the {n} holiday-work minutes actually worked are still paid (not paid twice by the payroll run)"
+      "keptHoliday": "Cancelled — the {n, plural, one {# holiday-work minute actually worked is} other {# holiday-work minutes actually worked are}} still paid (not paid twice by the payroll run)"
     },
     "correction": {
       "tab": "Time corrections",
@@ -1171,7 +1185,7 @@
       "evidenceShift": "POS shift #{no} closed {open}–{close} ✓",
       "evidenceForced": "POS shift #{no} {open}–{close} (closed by system)",
       "evidenceNone": "No POS evidence for that day",
-      "repeat": "{n} time-fix requests this month",
+      "repeat": "{n, plural, one {# time-fix request} other {# time-fix requests}} this month",
       "status": {
         "PENDING": "Pending",
         "APPROVED": "Approved",
@@ -1281,8 +1295,8 @@
       "balUsed": "Used",
       "balPending": "Pending",
       "noBalances": "No leave types available yet",
-      "daysN": "{n} days",
-      "unpaidDaysN": "{n} days unpaid",
+      "daysN": "{n, plural, one {# day} other {# days}}",
+      "unpaidDaysN": "{n, plural, one {# day} other {# days}} unpaid",
       "hoursN": "{n} h",
       "minutesN": "{n} min",
       "reqTitle": "Requests",
@@ -1508,11 +1522,11 @@
       "desc": "From the roster, stored attendance, leave and holidays — minutes only, no money yet",
       "period": "Period {period}",
       "build": "Pull work hours",
-      "built": "Work hours pulled — {n} days changed · {review} days need review",
+      "built": "Work hours pulled — {n, plural, one {# day} other {# days}} changed · {review, plural, one {# day needs} other {# days need}} review",
       "empty": "No employees in this period yet",
-      "days": "{n} days",
-      "late": "{n} times · {min} min",
-      "reviewCount": "{n} days to review",
+      "days": "{n, plural, one {# day} other {# days}}",
+      "late": "{n, plural, one {# time} other {# times}} · {min} min",
+      "reviewCount": "{n, plural, one {# day} other {# days}} to review",
       "otNote": "OT shown is measured minutes only — OT is paid only through approved OT items",
       "monthTitle": "Work hours pulled into payroll",
       "workShort": "Worked {hm}",
@@ -1566,10 +1580,10 @@
         "HOLIDAY_LEAVE": "Leave on a holiday (counted per ruling — accountant to check)"
       },
       "buildMore": "Continue pulling work hours",
-      "more": "Partly pulled ({n} days) — not everyone yet, press 'Continue pulling work hours'",
+      "more": "Partly pulled ({n, plural, one {# day} other {# days}}) — not everyone yet, press 'Continue pulling work hours'",
       "finalize": "Close pending days",
       "finalizeHint": "Days whose attendance result was never stored (e.g. older than 7 days)?",
-      "finalized": "Closed {n} pending slots — press 'Pull work hours' again"
+      "finalized": "Closed {n, plural, one {# pending slot} other {# pending slots}} — press 'Pull work hours' again"
     },
     "run2": {
       "title": "Pay run",
@@ -1654,7 +1668,7 @@
       "fl_CARRY_FORWARD": "Carried to next period",
       "fl_RECEIVABLE": "Employee receivable",
       "fl_REFUND_HELD": "Refund held (its deduction no longer stands)",
-      "review": "{n} items to review",
+      "review": "{n, plural, one {# item} other {# items}} to review",
       "reviewNone": "Nothing to review",
       "wholePeriod": "whole period",
       "rv_WORKED_ON_LEAVE": "Worked on leave",
@@ -1662,13 +1676,13 @@
       "rv_HOLIDAY_LEAVE": "Leave on a holiday",
       "rv_PENDING_LEAVE": "Leave pending",
       "rv_RECEIVABLE": "Employee receivable (uncollected deductions)",
-      "mgrRow": "{name} · {days} days · worked {work} min · unpaid leave {unpaid} min · holiday work {holiday} min",
+      "mgrRow": "{name} · {days, plural, one {# day} other {# days}} · worked {work} min · unpaid leave {unpaid} min · holiday work {holiday} min",
       "rebuild": "Refresh data",
       "approve": "Approve this run",
       "pay": "Mark as paid",
       "reverse": "Reverse",
       "warnings": "Warnings",
-      "branchOpen": "{n} branches not confirmed (optional)",
+      "branchOpen": "{n, plural, one {# branch} other {# branches}} not confirmed (optional)",
       "branchAll": "All branches confirmed",
       "branchDone": "{name}: confirmed",
       "branchConfirm": "Confirm hours {name}",
@@ -1721,7 +1735,7 @@
       "jvTitle": "Automatic posting:",
       "jv": "when a book is linked — approving the run accrues salaries, social security and withholding tax · marking it paid posts the payment from the cash account · amounts are in Accounting",
       "latest": "See the latest run ({period})",
-      "banner_DRAFT": "Draft · {n} items to review before approval",
+      "banner_DRAFT": "Draft · {n, plural, one {# item} other {# items}} to review before approval",
       "banner_APPROVED": "Approved · waiting to be marked paid",
       "banner_PAID": "Paid · pay date {date}",
       "banner_REVERSED": "Reversed — this run is read-only · you can create a new run for this period below",
@@ -1748,7 +1762,7 @@
       "mcol_unpaid": "Unpaid leave",
       "mcol_holiday": "Holiday work",
       "minVal": "{n} min",
-      "excluded": "Not including {n} employees whose pay you cannot view",
+      "excluded": "Not including {n, plural, one {# employee} other {# employees}} whose pay you cannot view",
       "paid": "Marked as paid",
       "reversed": "Run reversed",
       "draftBanner": "Draft · {parts}",
@@ -1758,7 +1772,8 @@
       "stepFix": "{n} to fix",
       "askOwner": "ask the shop owner or payroll admin",
       "drawerHead": "{name} · line sources",
-      "engineRoNote": "Only the shop owner can change the payroll engine · you can view it"
+      "engineRoNote": "Only the shop owner can change the payroll engine · you can view it",
+      "hm": "{h} h {m} min"
     },
     "payview": {
       "run": "Pay run",
@@ -1786,7 +1801,7 @@
       "step": "Round minutes down by",
       "stepOpt": "{n} min",
       "save": "Save rule",
-      "summary": "Late: {late} · early: {early} · absence: {absent} · {free} free minutes · step {step} min",
+      "summary": "Late: {late} · early: {early} · absence: {absent} · {free, plural, one {# free minute} other {# free minutes}} · step {step} min",
       "yes": "yes",
       "no": "no",
       "panelTitle": "Sent to payroll (late / absence)",
@@ -1796,7 +1811,7 @@
       "none": "No data for this employee in this period",
       "lateLine": "Late/early {n} min",
       "absentLine": "Absent {n} min",
-      "daysLine": "{n} days",
+      "daysLine": "{n, plural, one {# day} other {# days}}",
       "entitled": "Due: late/early ฿{late} · absence ฿{absent}",
       "pending": "Pending ฿{n}",
       "approved": "Approved ฿{n}",
@@ -1889,11 +1904,11 @@
       "f": {
         "filed": "Filed",
         "waited": "Waiting",
-        "waitedDays": "{n} days",
+        "waitedDays": "{n, plural, one {# day} other {# days}}",
         "waitedToday": "today",
         "dates": "Leave dates",
         "days": "Days",
-        "daysN": "{n} days",
+        "daysN": "{n, plural, one {# day} other {# days}}",
         "halfDay": "Half day",
         "hours": "Hours",
         "policy": "Type",
@@ -1928,7 +1943,7 @@
         "original": "Was",
         "proposed": "Asked",
         "onBehalf": "Filed on behalf",
-        "repeatN": "{n} time fixes this month",
+        "repeatN": "{n, plural, one {# time fix} other {# time fixes}} this month",
         "evidence": "POS shift evidence",
         "evidenceShift": "Shift #{n}",
         "amount": "Amount",
@@ -1960,7 +1975,7 @@
         "used": "Used",
         "unlimited": "Unlimited",
         "duty": "Shifts affected",
-        "dutyN": "{n} shifts affected",
+        "dutyN": "{n, plural, one {# shift} other {# shifts}} affected",
         "dutyNone": "No shift affected",
         "dutyHidden": "Shifts not visible",
         "othersOff": "Others off at the same time",
@@ -2027,7 +2042,7 @@
       "hours": "{h} h",
       "hoursMin": "{h} h {m} m",
       "kpi": {
-        "ofPeople": "of {n} people",
+        "ofPeople": "of {n, plural, one {# person} other {# people}}",
         "lateWho": "{name} {n} min · in {time}",
         "notInWho": "{name} starts {start}"
       },
@@ -2040,7 +2055,7 @@
         "now": "Now",
         "off": "Off today: {names}",
         "planned": "Planned hours",
-        "plannedSub": "{n} people · breaks included",
+        "plannedSub": "{n, plural, one {# person} other {# people}} · breaks included",
         "worked": "Worked",
         "workedNow": "Worked until {time}",
         "workedSub": "{n} clocked in",
@@ -2059,8 +2074,8 @@
         "others": "others {n}",
         "talk": "Worth a talk",
         "talkNone": "Nobody meets the pattern yet",
-        "talkLine": "late {n} times, {min} min in total",
-        "talkAbsent": "absent {n} days",
+        "talkLine": "late {n, plural, one {# time} other {# times}}, {min} min in total",
+        "talkAbsent": "absent {n, plural, one {# day} other {# days}}",
         "calendar": "View calendar"
       },
       "unit": {
@@ -2084,7 +2099,7 @@
         "leaveValue": "{n} pending",
         "leaveDesc": "Approve / file leave",
         "emp": "Employees",
-        "empValue": "{n} people",
+        "empValue": "{n, plural, one {# person} other {# people}}",
         "empDesc": "List + add employees",
         "pay": "Payroll",
         "payDesc": "Profiles + pay runs + payslips",
@@ -2142,7 +2157,7 @@
         "reasonPh": "e.g. taking my child to the doctor",
         "submit": "+ File leave",
         "history": "Leave history",
-        "paidSplit": "Paid {paid} days · unpaid {unpaid} days",
+        "paidSplit": "Paid {paid, plural, one {# day} other {# days}} · unpaid {unpaid, plural, one {# day} other {# days}}",
         "historyEmpty": "No leave history yet"
       },
       "kiosk": {
@@ -2274,7 +2289,7 @@
       "encTis620": "TIS-620 / Windows-874",
       "presetSave": "Save column set",
       "presetDelete": "Delete",
-      "presetCols": "{n} columns",
+      "presetCols": "{n, plural, one {# column} other {# columns}}",
       "justMade": "File created — use Download below"
     },
     "report": {
@@ -2315,7 +2330,7 @@
       "year": "Tax year (YYYY)",
       "show": "Preview",
       "tile": "{kind} period {period}",
-      "tileLine": "{n} lines · amount ฿{amount} · tax/contributions ฿{tax}",
+      "tileLine": "{n, plural, one {# line} other {# lines}} · amount ฿{amount} · tax/contributions ฿{tax}",
       "tileSsoNote": "Contributions include employee and employer shares as stored in the run",
       "tileTaxNote": "Income and tax by the actual pay date",
       "kind_PND1": "PND 1",
@@ -2336,8 +2351,8 @@
       "generate": "Make file",
       "files": "Files made (kept 7 days)",
       "noFiles": "No files yet",
-      "fileLine": "{n} lines · ฿{amount} · {excluded} not in the file",
-      "fileMeta": "Made {when} by {by} · downloaded {downloads} times",
+      "fileLine": "{n, plural, one {# line} other {# lines}} · ฿{amount} · {excluded} not in the file",
+      "fileMeta": "Made {when} by {by} · downloaded {downloads, plural, one {# time} other {# times}}",
       "expires": "Expires {when}",
       "expired": "Expired",
       "download": "Download",
@@ -2616,7 +2631,7 @@
       "bulkSave": "Save all",
       "bulkNote": "Saves every filled row at once — if any row fails, nothing is saved",
       "locked": "50 Tawi already issued — void it before editing",
-      "summary": "up to {asOf} · {months} months · income {income} · tax {wht} · social security {sso}",
+      "summary": "up to {asOf} · {months, plural, one {# month} other {# months}} · income {income} · tax {wht} · social security {sso}",
       "ok_saved": "Opening figures saved",
       "ok_savedWarn": "Opening figures saved — the social security contribution is above the monthly legal maximum, please check the figures",
       "ok_bulk": "Opening figures saved for {n, plural, one {# person} other {# people}}",
@@ -2688,7 +2703,7 @@
       "attNote1": "The system ",
       "attNote2": "does not deduct pay automatically",
       "attNote3": " for lateness/absence — these figures are for reference before setting earnings/deductions (for employees without a work schedule the system does not judge lateness)",
-      "attLine": "{month}: late {late} times · absent {absent} days · leave {leave} days · worked {hours} h",
+      "attLine": "{month}: late {late, plural, one {# time} other {# times}} · absent {absent, plural, one {# day} other {# days}} · leave {leave, plural, one {# day} other {# days}} · worked {hours} h",
       "noSchedule": "No work schedule yet — set it on the “Employees” tab",
       "adjTitle": "OT · Commission · Deductions",
       "adjNote1": "Submit an item to a period →",
@@ -2709,7 +2724,7 @@
       "createNeedProfile": "Set the salary of at least one employee before creating a pay run",
       "runsTitle": "Pay runs ({n})",
       "exclTitle": "Period {period}: {n, plural, one {# person} other {# people}} not in this run",
-      "strandedTitle": "{n} stranded items — their period already has a pay run; they are not paid until moved to the next period",
+      "strandedTitle": "{n, plural, one {# stranded item} other {# stranded items}} — their period already has a pay run; they are not paid until moved to the next period",
       "refundBehind": "Refunds in a period without a pay run while a later run of the employee is approved — move them to the next period without a pay run (for people who have left, refund outside payroll)",
       "strandedLine": "{name} · {kind} {sign}{amount} · period {period} · {status}",
       "crmMoves": "Commission from CRM — CRM moves the period itself",
@@ -2780,7 +2795,8 @@
       "gbPeriod": "Refund period",
       "gbSave": "Save refund",
       "gbDone": "Refund saved — waiting for approval",
-      "failedPrefix": "Failed: "
+      "failedPrefix": "Failed: ",
+      "attSource": "Counted from clock-in/out records and the weekly schedule, so these figures may differ from the table above"
     }
   }
 }

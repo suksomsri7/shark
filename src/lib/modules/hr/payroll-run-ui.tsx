@@ -513,9 +513,9 @@ export async function PayrollRunSection({ systemId, periodKey, runId, flash, fla
                     <tr key={r.employeeId} className="border-t border-[color:var(--color-line)]">
                       <td className="px-3 py-2.5 font-medium">{r.name}</td>
                       <td className={num}>{r.days}</td>
-                      <td className={num}>{t("minVal", { n: r.workMin })}</td>
-                      <td className={`${md} ${num}`}>{t("minVal", { n: r.unpaidLeaveMin })}</td>
-                      <td className={`${md} ${num}`}>{t("minVal", { n: r.holidayWorkMin })}</td>
+                      <td className={num}>{t("hm", { h: Math.floor(r.workMin / 60), m: r.workMin % 60 })}</td>{/* HR VIS-5e · B ◂ */}
+                      <td className={`${md} ${num}`}>{t("hm", { h: Math.floor(r.unpaidLeaveMin / 60), m: r.unpaidLeaveMin % 60 })}</td>{/* HR VIS-5e · B ◂ */}
+                      <td className={`${md} ${num}`}>{t("hm", { h: Math.floor(r.holidayWorkMin / 60), m: r.holidayWorkMin % 60 })}</td>{/* HR VIS-5e · B ◂ */}
                     </tr>
                   ))}
                 </tbody>,
