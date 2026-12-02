@@ -51,3 +51,5 @@ Visual reviewer r2, code reviewer + hunter for lane D (results of actions change
 - **vis-5b M1, F5:** find the cause and prove it on another date; a date-dependent fixture is made deterministic without loosening the rule.
 - **Follow-up after production, not this round:** en plurals outside the A/B/C blocks; «ยกเลิก» on en in the other HR dialogs (copy week etc.).
 - **R4, builder:** the page draws the flash itself on engine-1 shops and on `?view=history`.
+- **OT report header «นาทีที่อนุมัติ»:** stays this round (follow-up after production, needs wording).
+- Oracle head for the builder: **dd1e74526** (base 102/123, simulation 123/123). `hr-run2-excluded` keeps its inventory row.
