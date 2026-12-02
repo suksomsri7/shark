@@ -20,6 +20,7 @@ import {
   PAYROLL_RULES_FILE, PAYROLL_RULES_SHA, baseRef, pathInBase, changedVsBase, diffHunks, makeRegistry, qc4Env, makeFixtures, cleanupFx, residueOf,
   vOf, fitnessNoEnv, importsOf, jsonOf, testidsOf, loadOpt, modState, sha, keysDeep, HR_FORBIDDEN_DTO_KEYS, tokensOnly,
 } from "./qc-hr-lib.mjs";
+import { vis5eWasWo } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ◂
 
 const SUITE = "qc-hr-h3.1";
 const ARGV = process.argv.slice(2);
@@ -367,7 +368,7 @@ function runStatic(): void {
     const tok = tokensOnly(stripComments(ui));
     const r = {
       server: /^\s*["']use server["']/.test(a) && fns.length >= 2 && fns.every((m) => /requireTenant\(/.test(m[2]!)), noNow: !!a && !/\bnow\s*:/.test(a),
-      ids: TESTIDS.every((t) => ids.has(t)), inv: TESTIDS.every((t) => inv.some((x) => x.testid === t && x.wo === "H3.1" && x.oracle === SUITE)),
+      ids: TESTIDS.every((t) => ids.has(t)), inv: TESTIDS.every((t) => inv.some((x) => x.testid === t && vis5eWasWo(x) === "H3.1" && x.oracle === SUITE)), // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ▸ a row whose hiddenFor VIS-5e corrected is still this ticket's row ◂
       msg: !!th && !!en && srt(Object.keys(th)) === srt(Object.keys(en)) && Object.keys(th).length >= 5, tokens: !!ui && Object.values(tok).every(Boolean), h44: /min-h-\[44px\]|min-height:\s*44px|h-11\b|min-h-11/.test(ui),
       mounts: /work-entries-ui/.test(rd(F.payPage)) && (/work-entries-ui/.test(rd(F.attPage)) || /work-entries-ui/.test(rd(F.attUi))),
     };

@@ -3,6 +3,7 @@ import { ROOT, rd } from "./qc-hr-lib.mjs"; // HR VIS-5e · merge 26 Nov (split)
 import { MK5E, OE5E, VIS5E_TICKET_BASE, pinnedBase, type Lane, VIS5E_ALLOW, VIS5E_ORACLE_EDITS, VIS5E_OWN_ORACLES, LANES, laneOf, vis5eIntlWrap, vis5eFrozenOk, VIS5E_FROZEN_SRC, vis5eFrozen, type Hk, type Judge, vis5eJudge, vis5eKeys, vis5eKeyOk, vis5eOk, vis5eAccepts, H, PG, TH, EN, INV, git, gitOk, LANE_TAG, isMsg, hunksAt, atBase, flatJ } from "./qc-hr-vis-5e-lib.mjs"; // HR VIS-5e · merge 26 Nov (split) ◂
 // ═════════════ lane B helpers (HR VIS-5e · B oracle · 20 Nov) — payroll · documents · reports · used by qc-hr-vis-5e §lane B + the C5 ORACLE-EDITs (priv-2 S2 · vis-5a K4) · every export is prefixed v5eB / V5EB ◂ ═════════════
 import { createRequire as createRequireB } from "node:module"; // HR VIS-5e · B ◂
+import { vis5eUnplural } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ◂
 import { VIS5E_SHARED, D_MARK, D_NAMED } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ▸ lane D (shared opening card · payroll-actions reverseRunAction) ◂
 import { jsonOf as jsonOfB, stripComments as stripB, fileAt as fileAtB, qc4Env as qc4EnvB } from "./qc-hr-lib.mjs"; // HR VIS-5e · B ◂
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -173,7 +174,7 @@ export function v5eBNoteKey(src: string): string | null {
  const th = v5eBMsgs("th"), en = v5eBMsgs("en"), code = stripB(src);
  for (const [k, v] of Object.entries(th)) {
   const e = en[k], leaf = k.split(".").pop()!;
-  if (v === note && typeof e === "string" && e.trim() && !V5EB_THAI.test(e) && e.includes("{n}") && new RegExp(`\\b\\w*\\(\\s*["'\`]${leaf}["'\`]`).test(code)) return leaf;
+  if (v === note && typeof e === "string" && e.trim() && !V5EB_THAI.test(e) && (e.includes("{n}") || !!vis5eUnplural(e)?.includes("{n}")) /* ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ▸ en plural of {n} keeps the count ◂ */ && new RegExp(`\\b\\w*\\(\\s*["'\`]${leaf}["'\`]`).test(code)) return leaf;
  }
  return null;
 }

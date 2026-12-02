@@ -28,7 +28,8 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renam
 import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process"; // HR VIS-5e: build stamp ◂
 import { HQC, addDays, bahtText } from "./hr-qc-env.mjs";
-import { WALK_EMPLOYEES, WALK_DATA_STRINGS, fitBoxOf, v5eOf, crashFinding, compactResults, effectiveSizes, invLeaks, refusalLeakNames, onlyMatch, selfTest, scrollTop } from "./walk-hr-lib.mjs"; // HR VIS-5e ◂
+import { WALK_EMPLOYEES, WALK_DATA_STRINGS, fitBoxOf, v5eOf, crashFinding, compactResults, effectiveSizes, invLeaks, refusalLeakNames, onlyMatch, selfTest, scrollTop } from "./walk-hr-lib.mjs";
+import { fillTpl } from "./walk-hr-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec #16 ◂ // HR VIS-5e ◂
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
@@ -124,11 +125,7 @@ function placeholderIds(): Ids {
   }
   return ids;
 }
-const fill = (tpl: string, ids: Ids) =>
-  tpl.replace(/\{([a-zA-Z.]+)\}/g, (_m, k: string) => {
-    if (!(k in ids) || !ids[k]) throw new Error(`ไม่รู้จักค่า {${k}} ใน "${tpl}"`);
-    return ids[k]!;
-  });
+const fill = fillTpl; // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ▸ #16: ตัวเดิมรับเฉพาะตัวอักษร ⇒ {emp.fill1} ไม่ถูกแทน (ไม่ฟ้อง) — ตัวใหม่อยู่ใน walk-hr-lib (+ ฟ้องเมื่อเหลือ {…}) · --selftest คุม ◂
 
 // ═══════════════════ 5. ขยายเป็นช่อง ═══════════════════
 type Cell = { key: string; kind: "state" | "refusal"; state: string; row: string; page: string; v: string; viewer: ViewerDef; size: Size; lang: string; tpl: string; unknownTpl?: string; def: State | Refusal; primary: boolean };

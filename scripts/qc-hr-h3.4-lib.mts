@@ -2,6 +2,7 @@
 // ⚠️ Oracle under change control — ORACLE-EDIT only. Every check builds its own HR system inside the suite's tenant (no shared literals with S4.5–S4.15)
 //   and is RED-able by breaking the code path it names. Money literals = hand arithmetic (wo-notes/hr-H3.4.md fix round 1).
 import { type Any, short, errText, dbDate, canon, modState, rd, stripComments, sha, PAYROLL_RULES_FILE, PAYROLL_RULES_SHA, pathInBase, changedVsBase, diffHunks, fileAt, srcFiles, importsOf, jsonOf, testidsOf, msgParity, tokensOnly } from "./qc-hr-lib.mjs";
+import { vis5eWasWo } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ◂
 
 // ═════════════════════════ pure (moved verbatim from qc-hr-h3.4.mts — fix round 1, file size) ═════════════════════════
 let FX: Any = null;
@@ -276,7 +277,7 @@ export function runStaticH34(E: { F: Record<string, string>; FROZEN: string[]; T
     const th = jsonOf(F.th)?.hr?.run2 ?? {};
     const en = jsonOf(F.en)?.hr?.run2 ?? {};
     const mp = msgParity(th, en, []);
-    const inv = ((jsonOf(F.inv)?.rows ?? []) as Any[]).filter((x) => x.wo === "H3.4");
+    const inv = ((jsonOf(F.inv)?.rows ?? []) as Any[]).filter((x) => vis5eWasWo(x) === "H3.4"); // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ▸ a row whose hiddenFor VIS-5e corrected is still this ticket's row ◂
     const tok = tokensOnly(stripComments(ui));
     const engine = srcFiles("src").some((p) => /\.tsx$/.test(p) && rd(p).includes("hr-run2-engine"));
     const r = {

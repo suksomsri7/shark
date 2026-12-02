@@ -1,0 +1,1102 @@
+diff --git a/src/app/app/approvals/page.tsx b/src/app/app/approvals/page.tsx
+index ca309f402..7ff10fb1a 100644
+--- a/src/app/app/approvals/page.tsx
++++ b/src/app/app/approvals/page.tsx
+@@ -2,7 +2,8 @@ import { getTranslations } from "next-intl/server";
+ import { requireTenant } from "@/lib/core/context";
+ import { listPending, listMyRequests, listPolicies } from "@/lib/modules/approval/service";
+ import { withdrawMyRequestFormAction } from "@/lib/modules/approval/actions"; // HR LEAVE-3 ▸ W5: ถอนไม่สำเร็จ = แสดงเหตุผลแบบปุ่มยกเลิกอื่นในหน้านี้ ◂
+-import { cancelLeaveAction } from "@/lib/modules/hr/actions"; // HR H0.7 ▸ R5 ยกเลิกใบลาของตัวเอง (ใบลา + คำขอพร้อมกัน) ◂
++import { cancelLeaveAction } from "@/lib/modules/hr/actions"; // HR VIS-5e · D ◂
++import { redirect } from "next/navigation"; // HR VIS-5e · D ◂
+ import { entityLabel } from "@/lib/modules/approval/labels";
+ import { PageHeader } from "@/components/ui/PageHeader";
+ import { Section } from "@/components/ui/Section";
+@@ -35,7 +36,16 @@ const statusTone = (s: string): "muted" | "strong" | "danger" =>
+   s === "APPROVED" ? "strong" : s === "REJECTED" || s === "CANCELLED" ? "danger" : "muted";
+ 
+ // รออนุมัติของฉัน (WO-0049): คำขอที่รอผู้ใช้คนนี้ตัดสิน (ตาม role/step) + ปุ่มอนุมัติ/ไม่อนุมัติ
+-export default async function ApprovalsPage() {
++const HR_LEAVE_CODES = ["invalid", "notFound", "notMine", "decided", "started", "noActor", "stale", "closedRejected", "closedCancelled", "paid", "failed"]; // HR VIS-5e · D ◂
++async function cancelLeaveFromApprovals(fd: FormData) { // HR VIS-5e · D ◂
++  "use server";
++  const r = await cancelLeaveAction(fd);
++  redirect(r.ok ? "/app/approvals" : `/app/approvals?hrleave=${encodeURIComponent(r.code)}`);
++}
++export default async function ApprovalsPage({ searchParams }: { searchParams: Promise<{ hrleave?: string }> }) { // HR VIS-5e · D ◂
++  const sp = await searchParams; // HR VIS-5e · D ◂
++  const tLeave = await getTranslations("hr.leave.cancelMsg"); // HR VIS-5e · D ◂
++  const hrLeaveFlash = sp.hrleave && HR_LEAVE_CODES.includes(sp.hrleave) ? tLeave(sp.hrleave) : ""; // HR VIS-5e · D ◂
+   const auth = await requireTenant();
+   const m = {
+     role: auth.active.role,
+@@ -204,6 +214,7 @@ export default async function ApprovalsPage() {
+         </Section>
+       )}
+ 
++      {hrLeaveFlash && <p role="alert" data-testid="hr-leave-cancel-flash" className="text-sm text-[color:var(--color-danger)]">{hrLeaveFlash}</p>}{/* HR VIS-5e · D ◂ */}
+       <Section title={`คำขอของฉัน (${myRequests.length})`} card>
+         {myRequests.length === 0 ? (
+           <EmptyState text="คุณยังไม่มีคำขอที่ยื่นเข้าสายอนุมัติ" />
+@@ -241,7 +252,7 @@ export default async function ApprovalsPage() {
+                       detail="ใบลาจะถูกยกเลิกและออกจากสายอนุมัติ — ถ้ายังต้องลา ให้ยื่นใบใหม่"
+                       confirmLabel="ยืนยันยกเลิกใบลา"
+                       danger
+-                      action={cancelLeaveAction}
++                      action={cancelLeaveFromApprovals} // HR VIS-5e · D ◂
+                       fields={{ systemId: r.systemId, leaveId: r.entityId }}
+                       testId={`hr-leave-cancel-${r.entityId}`}
+                     />
+diff --git a/src/app/app/sys/[id]/hr/kiosk/page.tsx b/src/app/app/sys/[id]/hr/kiosk/page.tsx
+index 3a5a79da6..37fb153fb 100644
+--- a/src/app/app/sys/[id]/hr/kiosk/page.tsx
++++ b/src/app/app/sys/[id]/hr/kiosk/page.tsx
+@@ -20,7 +20,7 @@ export default async function HrKioskPage({ params }: { params: Promise<{ id: st
+   const def = systemDef(sys.type);
+ 
+   return (
+-    <div className="flex max-w-2xl flex-col gap-5">
++    <div className="flex w-full max-w-[1200px] flex-col gap-5">{/* HR VIS-5e · A ◂ row 13 */}
+       <PageHeader title={`${def?.icon ?? ""} ${sys.name}`.trim()} desc={(await getTranslations("hr.nav"))("descKiosk")} /* HR VIS-5e · A ◂ L2 */ />
+       {/* HR H2.10 ▸ แท็บตามผู้ดู (hrNavFilter) ◂ */}
+       <ModuleTabs items={await hrTabsFor(id)} wrap /* HR VIS-5e · A ◂ Y1 */ />
+diff --git a/src/app/app/sys/[id]/hr/leave/page.tsx b/src/app/app/sys/[id]/hr/leave/page.tsx
+index f21d1c631..726e77b87 100644
+--- a/src/app/app/sys/[id]/hr/leave/page.tsx
++++ b/src/app/app/sys/[id]/hr/leave/page.tsx
+@@ -19,7 +19,7 @@ export default async function HrLeavePage({ params }: { params: Promise<{ id: st
+   const def = systemDef(sys.type);
+ 
+   return (
+-    <div className="flex max-w-2xl flex-col gap-5">
++    <div className="flex w-full max-w-[1200px] flex-col gap-5">{/* HR VIS-5e · A ◂ row 13 */}
+       <PageHeader title={`${def?.icon ?? ""} ${sys.name}`.trim()} desc={(await getTranslations("hr.nav"))("descLeave")} /* HR VIS-5e · A ◂ L2 */ />
+       {/* HR H2.10 ▸ แท็บตามผู้ดู (hrNavFilter) ◂ */}
+       <ModuleTabs items={await hrTabsFor(id)} wrap /* HR VIS-5e · A ◂ Y1 */ />
+diff --git a/src/app/app/sys/[id]/hr/payroll/page.tsx b/src/app/app/sys/[id]/hr/payroll/page.tsx
+index c6b9d787f..9f8738281 100644
+--- a/src/app/app/sys/[id]/hr/payroll/page.tsx
++++ b/src/app/app/sys/[id]/hr/payroll/page.tsx
+@@ -19,7 +19,7 @@ import { thaiDateKey } from "@/lib/ui/date";
+ import { getLocale, getTranslations } from "next-intl/server"; // HR VIS-5a ▸ getLocale (F9) ◂
+ // HR H3.4 ▸ รอบจ่ายรุ่น 2 (ภาพ 06) — ส่วน payroll-run-ui · ผลการกด ?r2= รหัสคงที่ (RUN2_MSG) · ?run= รอบที่เลือก ◂
+ import { PayrollRunSection, RUN2_MSG, run2MsgCode } from "@/lib/modules/hr/payroll-run-ui";
+-import { approveRunV2Action, confirmBranchHoursAction, createPayrollRunV2Action, payRunV2Action, recomputeRunV2Action, reverseRunV2Action } from "@/lib/modules/hr/payroll-actions";
++import { approveRunV2Action, confirmBranchHoursAction, createPayrollRunV2Action, payRunV2Action, recomputeRunV2Action, reverseRunAction, reverseRunV2Action } from "@/lib/modules/hr/payroll-actions"; // HR VIS-5e · B ◂
+ import { syncAttendanceDeductionsAction } from "@/lib/modules/hr/attendance-pay-actions";
+ // HR VIS-5a ▸ one page, sub-views ?view= (run · hours · adjust · profiles · docs · ytd · history) — nav shows a view only when an existing gate of its sections passes ◂
+ import { PAY_VIEWS, payViewOf, type PayView } from "@/lib/modules/hr/pay-run-view";
+@@ -36,6 +36,13 @@ function run2Back(id: string, period: string, code: string, run: string): never
+   redirect(`/app/sys/${id}/hr/payroll?period=${period}${run ? `&run=${encodeURIComponent(run)}` : ""}&r2=${encodeURIComponent(code)}#hr-run2`);
+ }
+ // ◂ HR VIS-5a
++// HR VIS-5e · B ◂ B11 display: the v1 reverse dialog — plain module-level server function
++async function reverseV1(fd: FormData): Promise<void> {
++  "use server";
++  const r = await reverseRunAction(fd); // HR VIS-5e · B ◂
++  const sys = String(fd.get("systemId") ?? "");
++  redirect(`/app/sys/${encodeURIComponent(sys)}/hr/payroll?view=history&r2=${encodeURIComponent(r.ok ? "reversed" : run2MsgCode(r.reason))}`);
++}
+ 
+ // หน้าย่อย "เงินเดือน" ของระบบ HR — โปรไฟล์เงินเดือน + รอบจ่าย + สลิป
+ // 🔒 PayrollSection มี canViewPayroll guard ในตัว (PDPA — เห็นเฉพาะ OWNER/ผู้มีสิทธิ์)
+@@ -157,6 +164,7 @@ export default async function HrPayrollPage({
+     history: payViewer && v2, // engine-1 shops: the run view already lists runs (ruling r2 §3) — ?view=history still renders
+   };
+   const tView = await getTranslations("hr.payview");
++  const tHub = await getTranslations("hr.hub"); // HR VIS-5e · B ◂
+   const loc = await getLocale(); // HR VIS-5a ▸ F9: period labels in the legacy parts ◂
+   const wide = view === "run" || view === "hours" || view === "docs";
+   const tabCls = (on: boolean) => `inline-flex min-h-[44px] items-center rounded-[10px] px-3.5 text-sm ${on ? "bg-[color:var(--color-surface)] font-semibold shadow-sm" : "text-[color:var(--color-muted)]"}`;
+@@ -174,9 +182,11 @@ export default async function HrPayrollPage({
+           </a>
+         ))}
+       </nav>
++      {r2Flash && (view === "history" || !v2) && payViewer && <p role={r2Ok ? "status" : "alert"} className="rounded-xl border p-3 text-sm font-medium">{r2Flash}</p>}{/* HR VIS-5e · B ◂ */}
++      {!navOn[view] && !(view === "history" && payViewer) && <p role="note" className="rounded-xl border p-3 text-sm">{tHub("noAccess")}</p>}{/* HR VIS-5e · B ◂ row 7 */}
+       <div className={wide ? "contents" : "flex w-full max-w-2xl flex-col gap-5"}>{/* HR VIS-5a ▸ F8 ◂ */}
+       {/* HR VIS-5a ▸ run view: viewer without payroll access sees the PayrollSection no-access notice here only · engine-1 shop = legacy create + runs ◂ */}
+-      {view === "run" && (!payViewer || !v2) && <PayrollSection systemId={id} locale={loc} parts={["create", "runs"]} />}
++      {view === "run" && (!payViewer || !v2) && <PayrollSection systemId={id} locale={loc} parts={["create", "runs"]} onReverse={reverseV1} />}{/* HR VIS-5e · B ◂ */}
+       {view === "hours" && (<>{/* HR VIS-5a ▸ hours = work-entry panel + attendance part ◂ */}
+       <WorkEntriesPanel systemId={id} periodKey={period} flash={weFlash} onBuild={onBuild} after={weAfter} onFinalize={onFinalize} /> {/* HR H3.1 ◂ */}
+       {payViewer && <PayrollSection systemId={id} locale={loc} parts={["attendance"]} period={period} />}{/* HR VIS-5e · B ◂ O15 */}
+@@ -204,7 +214,7 @@ export default async function HrPayrollPage({
+       <SalaryCertSection systemId={id} sc={one(sp.sc)} />
+       </>)}{/* HR VIS-5a ◂ */}
+       {view === "profiles" && payViewer && <PayrollSection systemId={id} locale={loc} parts={["profiles"]} />}{/* HR VIS-5a ▸ profiles ◂ */}
+-      {view === "history" && payViewer && <PayrollSection systemId={id} locale={loc} parts={["create", "runs"]} />}{/* HR VIS-5a ▸ history = create + run list (v1 runs, exclusions, stranded, slip chips) ◂ */}
++      {view === "history" && payViewer && <PayrollSection systemId={id} locale={loc} parts={["create", "runs"]} onReverse={reverseV1} />}{/* HR VIS-5e · B ◂ */}{/* HR VIS-5a ▸ history = create + run list (v1 runs, exclusions, stranded, slip chips) ◂ */}
+       </div>{/* HR VIS-5a ▸ F8 ◂ */}
+     </div>
+   );
+diff --git a/src/app/app/sys/[id]/hr/settings/page.tsx b/src/app/app/sys/[id]/hr/settings/page.tsx
+index 972ed2964..3f82c7d59 100644
+--- a/src/app/app/sys/[id]/hr/settings/page.tsx
++++ b/src/app/app/sys/[id]/hr/settings/page.tsx
+@@ -4,7 +4,9 @@ import { getTranslations } from "next-intl/server";
+ import { requireTenant } from "@/lib/core/context";
+ import { prisma } from "@/lib/core/db";
+ import { systemDef } from "@/lib/systems";
+-import { formatThaiDate, thaiDateKey } from "@/lib/ui/date";
++import { formatShortDate, thaiDateKey } from "@/lib/ui/date"; // HR VIS-5e · A ◂
++import { HrDateField, HrTimeField } from "@/lib/modules/hr/date-fields"; // HR VIS-5e · A ◂
++import { getLocale } from "next-intl/server"; // HR VIS-5e · A ◂
+ import { hrTabsFor } from "@/lib/modules/hr/ui"; // HR H2.10 ▸ hrTabsFor ◂
+ import { hrViewerOf } from "@/lib/modules/hr/privacy";
+ // HR H1.2 ▸ ตัวกันของหน้า (F16.3) = ขอบเขตสาขาจาก hr/scope — รายการ/ตัวเลือกสาขาตามขอบเขตของผู้ดู ◂
+@@ -121,6 +123,7 @@ export default async function HrSettingsPage({ params, searchParams }: { params:
+   const ctx = { tenantId: auth.active.tenantId, systemId: id };
+   const thisYear = Number(thaiDateKey(new Date()).slice(0, 4));
+   const year = /^\d{4}$/.test(sp.year ?? "") ? Number(sp.year) : thisYear;
++  const locale = await getLocale(); // HR VIS-5e · A ◂
+   const [shifts, policies, holidays, units] = await Promise.all([listShifts(ctx, { scope }), listLeavePolicies(ctx, { scope }), listHolidays(ctx, { year, scope }), unitsForScope(ctx.tenantId, scope)]);
+   const unitName = new Map(units.map((u) => [u.id, u.name]));
+   // HR H2.4 ▸ ค่าตั้งการลงเวลา — เฉพาะ OWNER/คีย์ hr.employee.create ตรง ๆ (ผู้จัดการที่ไม่มีคีย์ไม่เห็นส่วนนี้) ◂
+@@ -324,11 +327,11 @@ export default async function HrSettingsPage({ params, searchParams }: { params:
+           </label>
+           <label className={fld}>{/* HR VIS-5d ◂ */}
+             {t("shifts.start")}
+-            <input name="start" type="time" required className="input min-h-[44px]" data-testid="hr-settings-shift-start" />
++            <HrTimeField name="start" required className="input min-h-[44px]" testId="hr-settings-shift-start" /> {/* HR VIS-5e · A ◂ */}
+           </label>
+           <label className={fld}>{/* HR VIS-5d ◂ */}
+             {t("shifts.end")}
+-            <input name="end" type="time" required className="input min-h-[44px]" data-testid="hr-settings-shift-end" />
++            <HrTimeField name="end" required testId="hr-settings-shift-end" label={t("shifts.end")} /> {/* HR VIS-5e · A ◂ */}
+           </label>
+           <label className={fld}>{/* HR VIS-5d ◂ */}
+             {t("shifts.break")}
+@@ -469,7 +472,7 @@ export default async function HrSettingsPage({ params, searchParams }: { params:
+ 
+       {tab === "holidays" && (<>{/* HR VIS-5d ▸ holidays panel ◂ */}
+       <SetCard
+-        title={`${t("holidays.title")} ${year + 543}`}
++        title={`${t("holidays.title")} ${locale === "en" ? year : year + 543}`} // HR VIS-5e · A ◂
+         extra={
+           <form method="get" className="ml-auto flex items-end gap-2">{/* HR VIS-5d ▸ year switch keeps the tab (GET) ◂ */}
+             <input type="hidden" name="tab" value="holidays" />{/* HR VIS-5d ◂ */}
+@@ -491,7 +494,7 @@ export default async function HrSettingsPage({ params, searchParams }: { params:
+             <input type="hidden" name="systemId" value={id} />
+             <input type="hidden" name="year" value={year} />
+             <button type="submit" className={`${ghost} w-full @min-[40rem]:w-auto`} data-testid="hr-holiday-preset">{/* HR VIS-5d ▸ secondary button (the add button is the primary one) · เต็มกว้างบนจอแคบ ◂ */}
+-              {t("holidays.presetApply", { year: year + 543 })}
++              {t("holidays.presetApply", { year: locale === "en" ? year : year + 543 })} {/* HR VIS-5e · A ◂ */}
+             </button>
+           </form>
+         )}
+@@ -507,7 +510,7 @@ export default async function HrSettingsPage({ params, searchParams }: { params:
+           <ul className="flex flex-col" data-testid="hr-settings-holiday-list">{/* HR VIS-5d ◂ */}
+             {holidays.map((h) => (
+               <li key={h.id} className={row} data-testid={`hr-settings-holiday-${h.id}`}>
+-                <span className="text-sm tabular-nums">{formatThaiDate(h.date)}</span>{/* HR VIS-5d ▸ date · name · kind · branch as columns ◂ */}
++                <span className="text-sm tabular-nums">{formatShortDate(h.date, locale)}</span> {/* HR VIS-5e · A ◂ */}{/* HR VIS-5d ▸ date · name · kind · branch as columns ◂ */}
+                 <b className="min-w-[7rem] flex-1 text-sm">{h.name}</b>
+                 <span className={`text-sm ${muted}`}>
+                   {t(`kinds.${h.kind}`)}
+@@ -532,7 +535,7 @@ export default async function HrSettingsPage({ params, searchParams }: { params:
+           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">{/* HR VIS-5d ◂ */}
+           <label className={fld}>
+             {t("holidays.date")}
+-            <input name="date" type="date" required className="input min-h-[44px]" data-testid="hr-settings-holiday-date" />
++            <HrDateField name="date" required className="input min-h-[44px]" testId="hr-settings-holiday-date" /> {/* HR VIS-5e · A ◂ */}
+           </label>
+           <label className={fld}>{/* HR VIS-5d ◂ */}
+             {t("holidays.name")}
+diff --git a/src/app/app/sys/[id]/page.tsx b/src/app/app/sys/[id]/page.tsx
+index 1950880c4..d7c1ff06a 100644
+--- a/src/app/app/sys/[id]/page.tsx
++++ b/src/app/app/sys/[id]/page.tsx
+@@ -71,6 +71,7 @@ export default async function SystemPage({
+   // HF-POS-PAGES: ยอด/บิลของ POS เฉพาะคนที่ขายได้ และเฉพาะสาขาที่เข้าได้ (เดิมสมาชิกทุกคนเห็นทุกสาขา) · null = ไม่แสดงส่วนยอดขาย
+   const posScope = sys.type === "POS" ? posSalesScope(posMembership(auth.active)) : null;
+ 
++  const canLinkHr = sys.type === "HR" && ["systems.link.create", "systems.link.delete"].some((action) => evaluate({ role: auth.active.role, unitAccess: auth.active.unitAccess as string[], permissions: auth.active.permissions as Record<string, unknown> }, { module: "systems", action })); // HR VIS-5e · A ◂ row 14
+   const tNav = sys.type === "HR" ? await getTranslations("hr.nav") : null; // HR VIS-5e · A ◂ L2/L3 คำอธิบาย + ลิงก์เชื่อมระบบของระบบ HR สองภาษา (ระบบอื่นคงเดิม)
+   // เชื่อมระบบย้ายไปจัดการรวมที่ /app/settings/connections แล้ว
+   // สาขาเดียว = ซ่อนทั้งหมด (createSystemAutoLink เชื่อมให้แล้ว) · หลายสาขา = โชว์ลิงก์เล็ก ๆ
+@@ -92,7 +93,7 @@ export default async function SystemPage({
+       )}
+ 
+       {/* ลิงก์นี้ของสาขา CHAT ไม่ได้หายไป — ย้ายเข้าเมนู ⋮ ของหัวรายการแชท (ส่งผ่าน prop ข้างล่าง) */}
+-      {!isChat && unitCount > 1 && (
++      {!isChat && unitCount > 1 && (sys.type !== "HR" || canLinkHr) && ( /* HR VIS-5e · A ◂ row 14 */
+         <Link
+           href="/app/settings/connections"
+           className="text-sm text-[color:var(--color-accent)]"
+diff --git a/src/components/ui/ConfirmDialog.tsx b/src/components/ui/ConfirmDialog.tsx
+index 7ec8abd79..a4f313d84 100644
+--- a/src/components/ui/ConfirmDialog.tsx
++++ b/src/components/ui/ConfirmDialog.tsx
+@@ -17,6 +17,7 @@ type Props = {
+   reasonField?: { name: string; label: string; required?: boolean };
+   /** WO 9.1 — ให้ QC script หาปุ่มเปิด/แผ่นยืนยันเจอแน่นอน (ไม่ต้องเดาจากข้อความปุ่ม) */
+   testId?: string;
++  cancelLabel?: string; // HR VIS-5e · C ◂ row 5
+ };
+ 
+ function ConfirmButton({ label, danger }: { label: string; danger?: boolean }) {
+@@ -44,6 +45,7 @@ export default function ConfirmDialog({
+   fields,
+   reasonField,
+   testId,
++  cancelLabel = "ยกเลิก", // HR VIS-5e · C ◂ row 5
+ }: Props) {
+   const [open, setOpen] = useState(false);
+   return (
+@@ -78,7 +80,7 @@ export default function ConfirmDialog({
+               )}
+               <div className="flex justify-end gap-2">
+                 <button type="button" className="btn btn-ghost text-sm" onClick={() => setOpen(false)}>
+-                  ยกเลิก
++                  {cancelLabel /* HR VIS-5e · C ◂ */}
+                 </button>
+                 <ConfirmButton label={confirmLabel} danger={danger} />
+               </div>
+diff --git a/src/lib/modules/hr/actions.ts b/src/lib/modules/hr/actions.ts
+index c72cb4dba..9210f89c1 100644
+--- a/src/lib/modules/hr/actions.ts
++++ b/src/lib/modules/hr/actions.ts
+@@ -31,6 +31,7 @@ import { kioskClock } from "./clock"; // HR H2.4 ▸ R9 kiosk · r2 ▸ R1 ช
+ import { canRunKiosk, KIOSK_REFUSED_TEXT } from "./clock-settings"; // VIS-1 C ▸ ด่านจอลงเวลา ◂
+ import { LIFE_TEXT, offboardEmployee } from "./lifecycle"; // HR PRIV-3 ▸ + LIFE_TEXT (R12) ◂ // HR H4.4 ▸ R9 ลบ/สถานะสิ้นสุด = สิ้นสุดการจ้างทางเดียว (PIN · สิทธิ์แอป · คำขอค้าง ในธุรกรรมเดียว) ◂
+ import { thaiDateKey } from "@/lib/ui/date"; // HR H4.4 ◂
++import thMessages from "@/messages/th/common.json"; // HR VIS-5e · D ◂
+ import { employeeProfileInputFromForm, hrPageAccessOf, hrViewerOf } from "./privacy"; // HR PRIV-3 ▸ + hrPageAccessOf (ยื่นใบลาแทน) ◂
+ import { hrTargetOwned } from "./hr-target"; // HR PRIV-3 ▸ R12 ◂
+ import { activeLeavePolicies, attachLeaveFile, leaveAttachmentLink } from "./leave"; // HR H2.7 ▸ R10 ไฟล์แนบใบลา ◂
+@@ -479,15 +480,20 @@ export async function leaveAttachmentLinkAction(formData: FormData): Promise<Lea
+ // HR H0.7 ▸ R5: ผู้ยื่นยกเลิกใบลาของตัวเอง (ปุ่มในหน้า "อนุมัติ" → คำขอของฉัน) — ตัวกันอยู่ใน cancelLeave (ผู้ยื่นเท่านั้น · ยังรอ ·
+ //   ใบของเจ้าของร้านที่ยังไม่ถึงวันลา) · ร้าน = ร้านที่ล็อกอินอยู่ · ไม่ผ่าน = โยนข้อความไทยคงที่ (ไม่ส่งข้อความระบบ) ◂
+ const CANCEL_FORM_INVALID = "ข้อมูลใบลาไม่ครบ กรุณาเปิดหน้าใหม่แล้วลองอีกครั้ง";
+-export async function cancelLeaveAction(formData: FormData): Promise<void> {
++export async function cancelLeaveAction(formData: FormData): Promise<{ ok: true } | { ok: false; code: string; reason: string }> { // HR VIS-5e · D ◂ B2: refusal = result
+   const auth = await requireTenant();
+   const systemId = String(formData.get("systemId") ?? "");
+   const leaveId = String(formData.get("leaveId") ?? "");
+-  if (!systemId || !leaveId) throw new HrLeaveRequestError(CANCEL_FORM_INVALID);
++  if (!systemId || !leaveId) return { ok: false, code: cancelCodeOf(CANCEL_FORM_INVALID), reason: CANCEL_FORM_INVALID }; // HR VIS-5e · D ◂
+   const res = await cancelLeave({ tenantId: auth.active.tenantId, systemId }, leaveId, { actorUserId: auth.active.userId, hideForeign: true }); // HR PRIV-3 ▸ R7 ◂
+-  if (!res.ok) throw new HrLeaveRequestError(res.reason);
++  if (!res.ok) return { ok: false, code: cancelCodeOf(res.reason), reason: res.reason }; // HR VIS-5e · D ◂
+   revalidate(systemId);
+   revalidatePath("/app/approvals");
++  return { ok: true }; // HR VIS-5e · D ◂
++}
++/** ข้อความปฏิเสธ → รหัส (คีย์ hr.leave.cancelMsg ที่ค่าไทยตรงทุกไบต์) · ไม่รู้จัก = failed */ // HR VIS-5e · D ◂
++function cancelCodeOf(reason: string): string { // HR VIS-5e · D ◂
++  return Object.entries(thMessages.hr.leave.cancelMsg as Record<string, string>).find(([, t]) => t === reason)?.[0] ?? "failed";
+ }
+ 
+ // ── อนุมัติ/ปฏิเสธการลา — availability เปลี่ยนเฉพาะเมื่ออนุมัติ (C-2) ──
+diff --git a/src/lib/modules/hr/hub-ui.tsx b/src/lib/modules/hr/hub-ui.tsx
+index 3b537b461..c398ad8e9 100644
+--- a/src/lib/modules/hr/hub-ui.tsx
++++ b/src/lib/modules/hr/hub-ui.tsx
+@@ -130,8 +130,7 @@ function slotState(t: T, ta: T, s: AttendanceSlotDto): { text: string; tone: Ton
+ // HR VIS-5e · A ▸ Y4: ข้อความบนแถบกะ (สั้น) — ชื่อกะ + เวลา (+ ป้ายลา) ◂
+ function barSpan(s: AttendanceSlotDto): string {
+   const sh = s.shift!;
+-  const span = `${sh.name} ${hhmm(sh.startMin)}–${hhmm(sh.endMin)}`;
+-  return s.status === "LEAVE" && s.leave?.label ? `${span} · ${s.leave.label}` : span;
++  return `${sh.name} ${hhmm(sh.startMin)}–${hhmm(sh.endMin)}`; // HR VIS-5e · A ◂ row 11
+ } // HR VIS-5e · A ◂
+ function barText(t: T, s: AttendanceSlotDto, inLabel: string): string {
+   const sh = s.shift!;
+diff --git a/src/lib/modules/hr/payroll-actions.ts b/src/lib/modules/hr/payroll-actions.ts
+index 5b1daf567..44a9633e7 100644
+--- a/src/lib/modules/hr/payroll-actions.ts
++++ b/src/lib/modules/hr/payroll-actions.ts
+@@ -22,8 +22,7 @@ import {
+   setSalaryProfile,
+   type AdjustKind,
+   type ApproveExpect,
+-  type Ctx,
+-} from "./payroll";
++  type Ctx, RUN2_REVERSE_TEXT } from "./payroll"; // HR VIS-5e · D ◂
+ import { adjustmentReplyForViewer, screenOtHoursForViewer } from "./privacy";
+ import { adjustmentReplyOutOfPayScope } from "./privacy"; // HR PREPROD-1 ▸ V7 ◂
+ import { confirmBranchHours, createPayrollRunV2, RUN2_TEXT, setAdjustmentConsent, setPayrollEngine } from "./payroll"; // HR H3.4 ▸ รอบจ่ายรุ่น 2 ◂
+@@ -228,21 +227,22 @@ export async function approvePayrollRunAction(formData: FormData): Promise<{ ok:
+ 
+ // ── กลับรายการเงินเดือน (APPROVED/PAID → REVERSED + กลับ JV) — WO Wave2-K ──
+ // สิทธิ์ hr.payroll.approve (คนที่อนุมัติได้ = กลับรายการได้) + ด่าน canViewPayroll ใน assertHrCan
+-export async function reverseRunAction(formData: FormData) {
++export async function reverseRunAction(formData: FormData): Promise<{ ok: true } | { ok: false; code: string; reason: string }> { // HR VIS-5e · D ◂ B11
+   const auth = await requireTenant();
+   // ทุกสาขา: รอบจ่ายเป็นของทั้งระบบ HR (HQ20 · มติ 8)
+   assertHrCan(auth, "hr.payroll.reverse"); // HR H3.4 ▸ R8: กลับรายการ = คีย์ของตัวเอง (เดิมใช้คีย์อนุมัติ) ◂
+   assertRunAllBranches(auth); // HR H1.1 R12 ▸ R12.3 รอบจ่ายครอบคลุมทุกสาขา ◂
+   const systemId = String(formData.get("systemId") ?? "");
+   const runId = String(formData.get("runId") ?? "");
+-  if (!systemId || !runId) return;
+-  if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }))) return; // HR PRIV-3 ▸ R6: ระบบ HR ของร้านอื่น/ไม่มีอยู่ = ไม่เขียนอะไร · รอบที่ไม่พบในระบบของเราเอง = ประวัติปฏิเสธเดิม (controller) ◂
++  if (!systemId || !runId) return { ok: false, code: "NOT_FOUND", reason: RUN2_REVERSE_TEXT.NOT_FOUND! }; // HR VIS-5e · D ◂
++  if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }))) return { ok: false, code: "NOT_FOUND", reason: RUN2_REVERSE_TEXT.NOT_FOUND! }; // HR VIS-5e · D ◂
+   const reason = String(formData.get("reason") ?? "").trim() || undefined;
+   const ctx: Ctx = { tenantId: auth.active.tenantId, systemId };
+   // HR H0.6 ▸ R2 · OQ-5: ผู้กด (actor) ส่งเข้า service — reverseRun ลงประวัติเอง (สำเร็จ `hr.payroll.reverse` · ปฏิเสธ `hr.payroll.reverse.refused`)
+   //   ⇒ ไม่ลง audit ซ้ำที่ชั้น action (เดิมกดครั้งเดียวได้ 2 แถว) · สิทธิ์เดิม hr.payroll.approve + canViewPayroll (ไม่เปลี่ยน) ◂
+-  await reverseRun(ctx, runId, reason, { userId: auth.active.userId, isOwner: auth.active.role === "OWNER" });
++  const r = await reverseRun(ctx, runId, reason, { userId: auth.active.userId, isOwner: auth.active.role === "OWNER" }); // HR VIS-5e · D ◂
+   revalidate(systemId);
++  return r.ok ? { ok: true } : { ok: false, code: r.code ?? "TX_FAILED", reason: r.note }; // HR VIS-5e · D ◂
+ }
+ 
+ // ── จ่ายแล้ว ──
+diff --git a/src/lib/modules/hr/payroll-opening-actions.ts b/src/lib/modules/hr/payroll-opening-actions.ts
+index d1006a9e9..16009460b 100644
+--- a/src/lib/modules/hr/payroll-opening-actions.ts
++++ b/src/lib/modules/hr/payroll-opening-actions.ts
+@@ -55,13 +55,14 @@ function rowOf(fd: FormData, id: string, zero: boolean) {
+ }
+ const back = (systemId: string, year: number, q: string) => `/app/sys/${systemId}/hr/payroll?${year ? `yty=${year}&` : ""}${q}#hr-ytd-card`;
+ 
+-async function one(fd: FormData, zero: boolean): Promise<void> {
++async function one(fd: FormData, zero: boolean, boundId?: unknown): Promise<void> { // HR VIS-5e · D ◂ D2
++  if (boundId !== undefined && (typeof boundId !== "string" || !ID_RE.test(boundId))) redirect(back(s(fd, "systemId"), yearOf(fd), "ymsg=NO")); // HR VIS-5e · D ◂
+   const auth = await requireTenant();
+   const systemId = s(fd, "systemId");
+   if (!ID_RE.test(systemId) || !(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }))) redirect("/app"); // HR PRIV-3 ▸ R11 ◂
+   const year = yearOf(fd);
+   if (!keyGate(auth)) redirect(back(systemId, year, "ymsg=NO"));
+-  const id = s(fd, zero ? "zero" : "one");
++  const id = typeof boundId === "string" ? boundId : s(fd, zero ? "zero" : "one"); // HR VIS-5e · D ◂
+   if (!ID_RE.test(id)) redirect(back(systemId, year, "ymsg=NO"));
+   const row = rowOf(fd, id, zero) ?? { employeeId: id, asOfDay: "", months: null, incomeSatang: null, whtSatang: null, ssoSatang: null, expectRev: revOf(s(fd, `rev_${id}`)) };
+   const r = await saveOpeningYtd({ tenantId: auth.active.tenantId, systemId }, hrViewerOf(auth), { ...row, taxYear: year });
+@@ -76,6 +77,14 @@ export async function saveOpeningYtdAction(fd: FormData): Promise<void> {
+ export async function zeroOpeningYtdAction(fd: FormData): Promise<void> {
+   await one(fd, true);
+ }
++export async function saveOpeningYtdOneAction(employeeId: string, fd: FormData): Promise<void> { // HR VIS-5e · D ◂
++  if (typeof employeeId !== "string" || !ID_RE.test(employeeId)) redirect(back(s(fd, "systemId"), yearOf(fd), "ymsg=NO")); // HR VIS-5e · D ◂
++  await one(fd, false, employeeId);
++}
++export async function zeroOpeningYtdOneAction(employeeId: string, fd: FormData): Promise<void> { // HR VIS-5e · D ◂
++  if (typeof employeeId !== "string" || !ID_RE.test(employeeId)) redirect(back(s(fd, "systemId"), yearOf(fd), "ymsg=NO")); // HR VIS-5e · D ◂
++  await one(fd, true, employeeId);
++}
+ /** บันทึกทั้งหมด — แถวที่กรอก (ไม่ว่างทั้งแถว · ไม่ล็อก) ทั้งตาราง ทั้งหมดหรือไม่มีเลย */
+ export async function saveOpeningYtdBulkAction(fd: FormData): Promise<void> {
+   const auth = await requireTenant();
+diff --git a/src/lib/modules/hr/payroll-opening-ui.tsx b/src/lib/modules/hr/payroll-opening-ui.tsx
+index ba7421fa9..3f67fde4d 100644
+--- a/src/lib/modules/hr/payroll-opening-ui.tsx
++++ b/src/lib/modules/hr/payroll-opening-ui.tsx
+@@ -9,7 +9,7 @@ import { requireTenant } from "@/lib/core/context";
+ import { thaiDateKey } from "@/lib/ui/date";
+ import { hrViewerOf } from "./privacy";
+ import { listOpeningYtd } from "./payroll-opening";
+-import { saveOpeningYtdAction, saveOpeningYtdBulkAction, zeroOpeningYtdAction } from "./payroll-opening-actions";
++import { saveOpeningYtdBulkAction, saveOpeningYtdOneAction, zeroOpeningYtdOneAction } from "./payroll-opening-actions"; // HR VIS-5e · D ◂
+ 
+ const btn = "btn btn-primary min-h-[44px] text-sm";
+ const ghost = "btn btn-ghost min-h-[44px] text-sm";
+@@ -128,10 +128,10 @@ export async function OpeningYtdCard({ systemId, sp }: { systemId: string; sp: {
+                     </label>
+                   </div>
+                   <div className="flex flex-wrap gap-2">
+-                    <button type="submit" name="one" value={r.employeeId} formAction={saveOpeningYtdAction} data-testid={`hr-ytd-save-${r.employeeId}`} className={btn}>
++                    <button type="submit" formAction={saveOpeningYtdOneAction.bind(null, r.employeeId)} data-testid={`hr-ytd-save-${r.employeeId}`} className={btn}>{/* HR VIS-5e · D ◂ */}
+                       {t("save")}
+                     </button>
+-                    <button type="submit" name="zero" value={r.employeeId} formAction={zeroOpeningYtdAction} data-testid={`hr-ytd-zero-${r.employeeId}`} className={ghost}>
++                    <button type="submit" formAction={zeroOpeningYtdOneAction.bind(null, r.employeeId)} data-testid={`hr-ytd-zero-${r.employeeId}`} className={ghost}>{/* HR VIS-5e · D ◂ */}
+                       {t("zero")}
+                     </button>
+                   </div>
+diff --git a/src/lib/modules/hr/payroll-run-ui.tsx b/src/lib/modules/hr/payroll-run-ui.tsx
+index dfcd8c29a..8f5d70f2c 100644
+--- a/src/lib/modules/hr/payroll-run-ui.tsx
++++ b/src/lib/modules/hr/payroll-run-ui.tsx
+@@ -513,9 +513,9 @@ export async function PayrollRunSection({ systemId, periodKey, runId, flash, fla
+                     <tr key={r.employeeId} className="border-t border-[color:var(--color-line)]">
+                       <td className="px-3 py-2.5 font-medium">{r.name}</td>
+                       <td className={num}>{r.days}</td>
+-                      <td className={num}>{t("minVal", { n: r.workMin })}</td>
+-                      <td className={`${md} ${num}`}>{t("minVal", { n: r.unpaidLeaveMin })}</td>
+-                      <td className={`${md} ${num}`}>{t("minVal", { n: r.holidayWorkMin })}</td>
++                      <td className={num}>{t("hm", { h: Math.floor(r.workMin / 60), m: r.workMin % 60 })}</td>{/* HR VIS-5e · B ◂ */}
++                      <td className={`${md} ${num}`}>{t("hm", { h: Math.floor(r.unpaidLeaveMin / 60), m: r.unpaidLeaveMin % 60 })}</td>{/* HR VIS-5e · B ◂ */}
++                      <td className={`${md} ${num}`}>{t("hm", { h: Math.floor(r.holidayWorkMin / 60), m: r.holidayWorkMin % 60 })}</td>{/* HR VIS-5e · B ◂ */}
+                     </tr>
+                   ))}
+                 </tbody>,
+diff --git a/src/lib/modules/hr/payroll-ui.tsx b/src/lib/modules/hr/payroll-ui.tsx
+index cbe42a287..6651a8f5f 100644
+--- a/src/lib/modules/hr/payroll-ui.tsx
++++ b/src/lib/modules/hr/payroll-ui.tsx
+@@ -22,7 +22,7 @@ import { giveBackPeriodOf } from "./payroll"; // HR H3.7 ▸ fix r3 (3) ◂
+ import RunRowActions, { CreateRunForm, StrandedMoveButton } from "./RunRowActions"; // H0.1 ▸ R6 · CR12: "อนุมัติ" / "ดึงข้อมูลใหม่" (คำนวณใหม่) / "ลบร่าง" ของรอบร่าง + เหตุผลที่ถูกปฏิเสธในแถว ◂ · H0.2 ▸ ฟอร์มสร้างรอบ + ปุ่มย้ายรายการค้าง ◂
+ import {
+   markPaidAction,
+-  reverseRunAction,
++  // HR VIS-5e · B ◂ reverseRunAction is bound by the page
+   setSalaryProfileAction,
+ } from "./payroll-actions";
+ import { dayLabel, periodLabel } from "./period-label"; // HR VIS-5a ▸ F9 · P3 ◂
+@@ -55,7 +55,7 @@ const labelsOf = (t: Tr, prefix: string, codes: readonly string[]): Record<strin
+ // ───────────── PayrollSection (หน้าย่อย /app/sys/[id]/hr/payroll) ─────────────
+ // HR VIS-5a ▸ parts = which legacy parts to render (views of /hr/payroll) · omitted = every part (old output) · loaders unchanged; reads that feed only hidden parts are skipped ◂
+ export type PayrollPart = "profiles" | "attendance" | "adjust" | "create" | "runs";
+-export async function PayrollSection({ systemId, parts, locale = "th", period }: { systemId: string; parts?: PayrollPart[]; locale?: string; period?: string }) { // HR VIS-5e · B ◂ O15: attendance block follows the selected period (page passes it · omitted = this month) // HR VIS-5a ▸ F9: locale for period labels (page passes it) ◂
++export async function PayrollSection({ systemId, parts, locale = "th", period, onReverse }: { systemId: string; parts?: PayrollPart[]; locale?: string; period?: string; onReverse?: (fd: FormData) => Promise<void> }) { // HR VIS-5e · B ◂ // HR VIS-5e · B ◂ O15: attendance block follows the selected period (page passes it · omitted = this month) // HR VIS-5a ▸ F9: locale for period labels (page passes it) ◂
+   const auth = await requireTenant();
+   const show = (p: PayrollPart) => !parts || parts.includes(p); // HR VIS-5a ◂
+   const pl = (k: string) => periodLabel(k, locale); // HR VIS-5a ▸ F9: "มิ.ย. 2569" / "Jun 2026" instead of ISO on screen ◂
+@@ -105,13 +105,13 @@ export async function PayrollSection({ systemId, parts, locale = "th", period }:
+   // 🔴 ระบบไม่หักเงินอัตโนมัติจากการสาย/ขาด: เป็นนโยบายของร้าน + มีผลทางกฎหมาย ต้องให้คนตัดสิน
+   const [byy, bmm] = (period && /^\d{4}-(0[1-9]|1[0-2])$/.test(period) ? `${period}-01` : bkkParts(new Date()).dateStr).split("-").map(Number); // HR VIS-5e · B ◂ O15
+   const thisMonth = new Date(Date.UTC(byy!, bmm! - 1, 1));
+-  const prevMonth = new Date(Date.UTC(byy!, bmm! - 2, 1));
++  // HR VIS-5e · B ◂ row 6
+   const monthName = (d: Date) => pl(d.toISOString().slice(0, 7)); // HR VIS-5e · B ◂ L10: periodLabel of the month (th B.E. · en C.E.) instead of th-TH on every page
+   const attendance = await Promise.all( // HR VIS-5a ▸ attendance part only (empty list otherwise) ◂
+     (show("attendance") ? employees : []).map(async (e) => ({
+       emp: e,
+       now: await monthlyAttendance(ctx, e.id, thisMonth),
+-      prev: await monthlyAttendance(ctx, e.id, prevMonth),
++      // HR VIS-5e · B ◂ row 6
+     })),
+   );
+   const profileByEmp = new Map(profiles.map((p) => [p.employeeId, p]));
+@@ -210,15 +210,15 @@ export async function PayrollSection({ systemId, parts, locale = "th", period }:
+         ) : (
+           <div className="flex flex-col gap-2">
+             <p className={`text-xs ${muted}`}>
+-              {t("attNote1")}<b>{t("attNote2")}</b>{t("attNote3")}{/* HR VIS-5e · B ◂ */}
++              {t("attSource")} {/* HR VIS-5e · B ◂ row 6 */}{t("attNote1")}<b>{t("attNote2")}</b>{t("attNote3")}{/* HR VIS-5e · B ◂ */}
+             </p>
+-            {attendance.map(({ emp, now, prev }) => (
++            {attendance.map(({ emp, now }) => /* HR VIS-5e · B ◂ */ (
+               <div key={emp.id} className="rounded-lg border px-3 py-2">
+                 <div className="truncate text-sm font-medium">{emp.name}</div>
+                 {scheduled.has(emp.id) ? (
+                   <div className={`mt-0.5 flex flex-col gap-0.5 text-xs ${muted}`}>
+                     <span>{t("attLine", { month: monthName(thisMonth), late: now.lateCount, absent: now.absentDays, leave: now.leaveDays, hours: Math.floor(now.workedMinutes / 60) })}</span>{/* HR VIS-5e · B ◂ */}
+-                    <span>{t("attLine", { month: monthName(prevMonth), late: prev.lateCount, absent: prev.absentDays, leave: prev.leaveDays, hours: Math.floor(prev.workedMinutes / 60) })}</span>{/* HR VIS-5e · B ◂ */}
++                    {/* HR VIS-5e · B ◂ row 6: selected period only */}
+                   </div>
+                 ) : (
+                   <p className={`mt-0.5 text-xs ${muted}`}>{t("noSchedule")}{/* HR VIS-5e · B ◂ */}</p>
+@@ -412,7 +412,7 @@ export async function PayrollSection({ systemId, parts, locale = "th", period }:
+                     fields={{ systemId, runId: r.id }}
+                   />
+                 )}
+-                {allBranches && (r.status === "APPROVED" || r.status === "PAID") && (
++                {allBranches && onReverse && (r.status === "APPROVED" || r.status === "PAID") && ( // HR VIS-5e · B ◂
+                   <ConfirmDialog
+                     triggerLabel={t("reverse")} // HR VIS-5e · B ◂ B7: trigger 44 px
+                     triggerClassName="min-h-[44px] rounded-full border px-3 text-xs text-[color:var(--color-danger)] hover:bg-[color:var(--color-surface-2)]"
+@@ -420,7 +420,7 @@ export async function PayrollSection({ systemId, parts, locale = "th", period }:
+                     detail={t("reverseDetail", { gross: formatBaht(r.totalGrossSatang), net: formatBaht(r.totalNetSatang) })}
+                     confirmLabel={t("reverseConfirm")}
+                     danger
+-                    action={reverseRunAction}
++                    action={onReverse} // HR VIS-5e · B ◂
+                     fields={{ systemId, runId: r.id }}
+                     reasonField={{ name: "reason", label: t("reasonOptional") }} // HR VIS-5e · B ◂
+                   />
+diff --git a/src/lib/modules/hr/reports-ui.tsx b/src/lib/modules/hr/reports-ui.tsx
+index fd50aaa73..d333de080 100644
+--- a/src/lib/modules/hr/reports-ui.tsx
++++ b/src/lib/modules/hr/reports-ui.tsx
+@@ -60,7 +60,7 @@ export async function HrReportsSection(p: ReportPageProps) {
+   const tRun = await getTranslations("hr.run2");
+   const RUN_ST = ["DRAFT", "APPROVED", "PAID", "REVERSED"];
+   // HR VIS-5e · B ◂ D9: ISO days/periods in cells as labels · D10: minute columns (key …Min) as «56 ชม. 14 นาที» — screen only, the DTO/CSV stay as they are
+-  const asText = (key: string, v: string) => (/^\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(v) ? dayLabel(v, locale) : /^\d{4}-(0[1-9]|1[0-2])$/.test(v) ? periodLabel(v, locale) : /Min$/.test(key) && /^\d+$/.test(v) && Number(v) >= 60 ? t("hm", { h: Math.floor(Number(v) / 60), m: Number(v) % 60 }) : v); // HR VIS-5e · B ◂
++  const asText = (key: string, v: string) => (/^\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(v) ? dayLabel(v, locale) : /^\d{4}-(0[1-9]|1[0-2])$/.test(v) ? periodLabel(v, locale) : /Min$/.test(key) && /^\d+$/.test(v) ? t("hm", { h: Math.floor(Number(v) / 60), m: Number(v) % 60 }) : v); // HR VIS-5e · B ◂
+   // HR VIS-5e · B ◂ O17 (owner + controller ruling 20 Nov): payroll-month / payroll-year print employee SSO · deductions · withholding tax negated at draw time, like the pay-run page (payroll-run-ui cellsOf) — zero and blank stay as they are · DTO/CSV untouched
+   const NEG_KEYS = p.report === "payroll-month" || p.report === "payroll-year" ? ["ssoEmployee", "deduct", "wht"] : []; // HR VIS-5e · B ◂ O17
+   const drawn = (key: string, v: string) => (NEG_KEYS.includes(key) && /^-?\d+\.\d{2}$/.test(v) && !/^-?0+\.00$/.test(v) ? (v.startsWith("-") ? v.slice(1) : `-${v}`) : v); // HR VIS-5e · B ◂ O17
+diff --git a/src/lib/modules/hr/roster-ui.tsx b/src/lib/modules/hr/roster-ui.tsx
+index 933f0f35c..da29a4865 100644
+--- a/src/lib/modules/hr/roster-ui.tsx
++++ b/src/lib/modules/hr/roster-ui.tsx
+@@ -498,6 +498,7 @@ export function RosterBoard({ board, systemId, basePath, labor }: Props) { // HR
+               title={t("generateTitle")}
+               detail={t("generateDetail", { range })}
+               confirmLabel={t("generateConfirm")}
++              cancelLabel={t("cancel")} // HR VIS-5e · C ◂
+               action={() => run(() => generateRosterAction({ systemId, from: b.monday, to: sunday, unitId: unitArg }), skipText)}
+             />
+           )}
+@@ -511,6 +512,7 @@ export function RosterBoard({ board, systemId, basePath, labor }: Props) { // HR
+                 title={t("publishTitle", { range, n: b.unpublishedCount })}
+                 detail={b.warnings.filter((w) => w.rule !== "HOLIDAY_WORK" && w.rule !== "ON_LEAVE").length ? t("publishWarn", { w: b.warnings.filter((w) => w.rule !== "HOLIDAY_WORK" && w.rule !== "ON_LEAVE").length }) : undefined}
+                 confirmLabel={t("publishConfirm")}
++                cancelLabel={t("cancel")} // HR VIS-5e · C ◂
+                 action={() => run(() => publishRosterAction({ systemId, from: b.monday, to: sunday, unitId: unitArg }), (r) => t("result.published", { n: r.published ?? 0 }))}
+               />
+             ) : (
+diff --git a/src/lib/modules/hr/ui.tsx b/src/lib/modules/hr/ui.tsx
+index d504a2611..aa7c53bd8 100644
+--- a/src/lib/modules/hr/ui.tsx
++++ b/src/lib/modules/hr/ui.tsx
+@@ -384,7 +384,7 @@ export async function HrLeaveSection({ systemId }: { systemId: string }) {
+               {tg("leave.to") /* HR VIS-5e · A ◂ */}
+               <HrDateField name="toDate" required label={tg("leave.to")} className="w-40" /* HR VIS-5e · A ◂ D11 */ />
+             </label>
+-            <label className={`flex flex-1 flex-col gap-1 text-xs ${muted}`}>
++            <label className={`flex w-full basis-full flex-col gap-1 text-xs ${muted}`}>{/* HR VIS-5e · A ◂ row 8 */}
+               {tg("leave.reasonLabel") /* HR VIS-5e · A ◂ */}
+               <input name="reason" placeholder={tg("leave.reasonPh") /* HR VIS-5e · A ◂ */} className="input min-w-0" />
+             </label>
+@@ -552,7 +552,7 @@ export async function HrEmployeesSection({ systemId, unit, query = {} }: { syste
+     <div /* HR VIS-5c */ className={pv ? "xl:-mb-10 xl:-mr-6 xl:grid xl:grid-cols-[minmax(0,1fr)_400px] xl:max-[1359px]:grid-cols-[minmax(0,1fr)_380px] 2xl:grid-cols-[minmax(0,1fr)_440px]" : ""}>
+       <div className={`flex min-w-0 flex-col gap-3 ${pv ? "xl:pb-10 xl:pr-6" : ""}`}>
+         {/* หัว: ชื่อหน้า · จำนวนต่อสาขา — ทะเบียนลูกจ้างตามกฎหมาย · + พนักงาน (ไม่มีนำเข้า CSV — owner list) */}
+-        <div className="flex items-start gap-3">
++        <div className="flex flex-wrap items-start gap-3">{/* HR VIS-5e · A ◂ row 4 */}
+           <div className="min-w-0 flex-1">
+             <h2 className="text-2xl font-bold">{t("title")}</h2>
+             <p className={`mt-1 text-[13px] ${muted}`}>
+@@ -562,11 +562,11 @@ export async function HrEmployeesSection({ systemId, unit, query = {} }: { syste
+             </p>
+           </div>
+           {canEdit && ( // HR VIS-5c ◂
+-            <details open={query.add === "1"} className="relative shrink-0">
++            <details open={query.add === "1"} className="shrink-0 open:basis-full">{/* HR VIS-5e · A ◂ row 4 */}
+               <summary data-testid="hr-people-add" className="btn btn-primary min-h-[44px] cursor-pointer list-none whitespace-nowrap text-sm [&::-webkit-details-marker]:hidden">
+                 {t("add")}
+               </summary>
+-              <div className="absolute right-0 top-full z-30 mt-2 w-[min(calc(100vw-2rem),560px)] rounded-2xl border border-[color:var(--color-line)] bg-[color:var(--color-surface)] p-4 shadow-lg">
++              <div className="mt-2 max-w-[560px] rounded-2xl border border-[color:var(--color-line)] bg-[color:var(--color-surface)] p-4">{/* HR VIS-5e · A ◂ row 4 */}
+                 <h3 className="mb-3 text-base font-bold">{t("addPanel.title")}</h3>
+                 <form action={createEmployeeAction} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                   <input type="hidden" name="systemId" value={systemId} />
+@@ -734,7 +734,7 @@ export async function HrEmployeesSection({ systemId, unit, query = {} }: { syste
+                         key={e.id}
+                         data-testid={`hr-people-row-${e.id}`}
+                         aria-selected={sel || undefined}
+-                        className={`flex items-center gap-2 border-b border-[color:var(--color-line)] py-2 pl-3 pr-1 last:border-b-0 md:table-row md:p-0 ${sel ? "bg-[color:var(--color-accent-soft)] md:shadow-[inset_3px_0_0_var(--color-accent)]" : ""} ${isEnded ? muted : ""}`}
++                        /* HR VIS-5e · A ◂ row 9 */ className={`flex flex-wrap items-center gap-2 border-b border-[color:var(--color-line)] py-2 pl-3 pr-1 last:border-b-0 md:table-row md:p-0 ${sel ? "bg-[color:var(--color-accent-soft)] md:shadow-[inset_3px_0_0_var(--color-accent)]" : ""} ${isEnded ? muted : ""}`}
+                       >
+                         <td className={`block min-w-0 flex-1 ${td} md:pl-4`}>
+                           <div className="flex min-w-0 items-center gap-2.5">
+@@ -745,10 +745,10 @@ export async function HrEmployeesSection({ systemId, unit, query = {} }: { syste
+                               <Link href={href({ emp: e.id })} scroll={false} title={e.name} data-testid={`hr-people-name-${e.id}`} className={`hidden font-semibold hover:underline xl:block ${one}`}>
+                                 {e.name}
+                               </Link>
+-                              <Link href={profileHref(systemId, e.id)} title={e.name} data-testid={`hr-people-name-${e.id}`} className={`font-semibold hover:underline xl:hidden ${one}`}>
++                              <Link href={profileHref(systemId, e.id)} title={e.name} data-testid={`hr-people-name-${e.id}`} className={`max-md:min-h-11 max-md:content-center font-semibold hover:underline xl:hidden ${one}`}>{/* HR VIS-5e · A ◂ row 9 */}
+                                 {e.name}
+                               </Link>
+-                              <small className={`text-xs ${muted} ${one}`} title={[e.code, e.position, unitTxt].filter(Boolean).join(" · ")}>
++                              <small className={`text-xs ${muted} ${one} max-md:whitespace-normal`} title={[e.code, e.position, unitTxt].filter(Boolean).join(" · ")}>{/* HR VIS-5e · A ◂ row 9 */}
+                                 {e.code || "—"}
+                                 <span className={`hidden md:inline ${col.typeFold}`}>{` · ${typeTxt}`}</span>
+                                 <span className="md:hidden">{[e.position, unitTxt].filter((x) => x && x !== "—").map((x) => ` · ${x}`).join("")}</span>
+diff --git a/src/messages/en/common.json b/src/messages/en/common.json
+index 880155a0c..93466d3b2 100644
+--- a/src/messages/en/common.json
++++ b/src/messages/en/common.json
+@@ -72,7 +72,7 @@
+       "titleFull": "Roster · {range} · {unit}",
+       "allUnits": "All branches",
+       "branches": "Branches",
+-      "people": "{n} people",
++      "people": "{n, plural, one {# person} other {# people}}",
+       "peopleBorrowed": "({n} borrowed)",
+       "copyPrev": "Copy last week",
+       "copyTitle": "Copy the roster from last week?",
+@@ -83,14 +83,14 @@
+       "generateDetail": "Creates shifts for {range} from each person's weekly schedule · days that already have shifts are skipped",
+       "generateConfirm": "Create shifts",
+       "publish": "Publish to team",
+-      "publishTitle": "Publish the {range} roster to the team · {n} changes",
+-      "publishWarn": "{w} warnings — you can still publish",
++      "publishTitle": "Publish the {range} roster to the team · {n, plural, one {# change} other {# changes}}",
++      "publishWarn": "{w, plural, one {# warning} other {# warnings}} — you can still publish",
+       "publishConfirm": "Publish",
+       "pastHint": "This week is over — past days can't be changed",
+       "weekPrev": "Previous week",
+       "weekNext": "Next week",
+       "weekToday": "This week",
+-      "unpublished": "Not published ({n} changes)",
++      "unpublished": "Not published ({n, plural, one {# change} other {# changes}})",
+       "publishedState": "Published",
+       "legend": {
+         "m": "Morning",
+@@ -109,8 +109,8 @@
+       "probation": "Probation",
+       "borrowed": "Borrowed",
+       "borrowedFrom": "Borrowed from {unit}",
+-      "shiftCount": "{n} shifts",
+-      "leaveDays": "+ {n} days leave",
++      "shiftCount": "{n, plural, one {# shift} other {# shifts}}",
++      "leaveDays": "+ {n, plural, one {# day} other {# days}} leave",
+       "over": "Over {n}",
+       "total": "Total {n} hrs",
+       "weekHours": "{n} hrs/week",
+@@ -172,8 +172,8 @@
+         "OTHER": "other {n}"
+       },
+       "result": {
+-        "created": "Created {created} shifts · skipped {skipped}",
+-        "published": "Published {n} shifts",
++        "created": "Created {created, plural, one {# shift} other {# shifts}} · skipped {skipped}",
++        "published": "Published {n, plural, one {# shift} other {# shifts}}",
+         "saved": "Saved"
+       },
+       "dow": {
+@@ -224,7 +224,8 @@
+         "tooMany": "Too many entries to publish at once — please choose a shorter range",
+         "noSystem": "This staff system was not found",
+         "failed": "Couldn't save the roster — please try again"
+-      }
++      },
++      "cancel": "Cancel"
+     },
+     "settings": {
+       "title": "Time and leave settings",
+@@ -467,7 +468,20 @@
+       "colEntitled": "Entitled (days)",
+       "colUsed": "Used",
+       "colLeft": "Left",
+-      "policyChoose": "Choose a leave type"
++      "policyChoose": "Choose a leave type",
++      "cancelMsg": {
++        "invalid": "This leave cannot be cancelled (invalid)",
++        "notFound": "This leave cannot be cancelled (notFound)",
++        "notMine": "This leave cannot be cancelled (notMine)",
++        "decided": "This leave cannot be cancelled (decided)",
++        "started": "This leave cannot be cancelled (started)",
++        "noActor": "This leave cannot be cancelled (noActor)",
++        "stale": "This leave cannot be cancelled (stale)",
++        "closedRejected": "This leave cannot be cancelled (closedRejected)",
++        "closedCancelled": "This leave cannot be cancelled (closedCancelled)",
++        "paid": "This leave cannot be cancelled (paid)",
++        "failed": "This leave cannot be cancelled (failed)"
++      }
+     },
+     "leaveImpact": {
+       "title": "Shift impact",
+@@ -635,10 +649,10 @@
+         "leave": "Leave",
+         "missingOut": "Missed clock-out",
+         "worked": "Hours worked",
+-        "days": "{n} days",
+-        "times": "{n} times · {m} min",
++        "days": "{n, plural, one {# day} other {# days}}",
++        "times": "{n, plural, one {# time} other {# times}} · {m} min",
+         "hours": "{n} h",
+-        "count": "{n} times"
++        "count": "{n, plural, one {# time} other {# times}}"
+       },
+       "selfTitle": "My attendance calendar",
+       "dow": {
+@@ -664,7 +678,7 @@
+         "m11": "Nov",
+         "m12": "Dec"
+       },
+-      "needsRecompute": "{n} days need a recompute — the roster changed after the result was saved (hours still count from the saved result)",
++      "needsRecompute": "{n, plural, one {# day needs} other {# days need}} a recompute — the roster changed after the result was saved (hours still count from the saved result)",
+       "scrollHint": "Scroll the table sideways to see every column (hours · OT · actions) →",
+       "countsTitleDay": "Summary for {day}",
+       "dayListTitle": "Per day — tap a day to see its times"
+@@ -680,13 +694,13 @@
+         "onboarding": "Onboarding open",
+         "offboarding": "Offboarding open",
+         "none": "None",
+-        "items": "{n} items"
++        "items": "{n, plural, one {# item} other {# items}}"
+       },
+       "banner": {
+         "probation": "Probation · ends {date} ({left})",
+-        "left": "in {n} days",
++        "left": "in {n, plural, one {# day} other {# days}}",
+         "today": "ends today",
+-        "over": "{n} days overdue",
++        "over": "{n, plural, one {# day} other {# days}} overdue",
+         "contract": "Contract until {date}",
+         "start": "Started {date}",
+         "pass": "Pass probation"
+@@ -779,8 +793,8 @@
+     "people": {
+       "deptOf": "Dept. {dept}",
+       "title": "Employees",
+-      "people": "{n} people",
+-      "branches": "{n} branches",
++      "people": "{n, plural, one {# person} other {# people}}",
++      "branches": "{n, plural, one {# branch} other {# branches}}",
+       "unitPeople": "{name} {n}",
+       "add": "+ Employee",
+       "tab": {
+@@ -791,7 +805,7 @@
+         "ended": "Ended",
+         "label": "Employment status"
+       },
+-      "search": "Search name · code · phone",
++      "search": "Name · code · phone",
+       "searchGo": "Search",
+       "branch": "Branch",
+       "allBranches": "All branches",
+@@ -822,7 +836,7 @@
+       "status": {
+         "active": "Working",
+         "probation": "Probation",
+-        "probationLeft": "Probation · {n} days",
++        "probationLeft": "Probation · {n, plural, one {# day} other {# days}}",
+         "ended": "Ended",
+         "endedOn": "Ended {date}",
+         "removed": "Removed",
+@@ -887,7 +901,7 @@
+         "save": "Save schedule",
+         "hint": "Unticked days = not set (never judged late) · half day = set a shorter time",
+         "none": "No schedule yet",
+-        "perWeek": "{n} days a week",
++        "perWeek": "{n, plural, one {# day} other {# days}} a week",
+         "off": "Day off",
+         "unset": "Not set",
+         "graceRead": "{n} min grace"
+@@ -958,7 +972,7 @@
+           "unlimited": "Unlimited",
+           "none": "No leave policy applies to this employee yet",
+           "no": "You cannot see this employee's leave balance",
+-          "days": "{n} days"
++          "days": "{n, plural, one {# day} other {# days}}"
+         },
+         "pay": {
+           "title": "Pay",
+@@ -1079,7 +1093,7 @@
+         "HOURLY": "Hourly"
+       },
+       "prob": {
+-        "stats": "Started {date} · {days} days",
++        "stats": "Started {date} · {days, plural, one {# day} other {# days}}",
+         "counts": "Late {late} · Absent {absent} · OT {ot} h",
+         "review": "Review"
+       },
+@@ -1122,7 +1136,7 @@
+       "maxAheadDays": "File ahead up to (days)",
+       "otRoundMin": "Round paid minutes down by (minutes)",
+       "policySave": "Save OT rules",
+-      "keptHoliday": "Cancelled — the {n} holiday-work minutes actually worked are still paid (not paid twice by the payroll run)"
++      "keptHoliday": "Cancelled — the {n, plural, one {# holiday-work minute actually worked is} other {# holiday-work minutes actually worked are}} still paid (not paid twice by the payroll run)"
+     },
+     "correction": {
+       "tab": "Time corrections",
+@@ -1171,7 +1185,7 @@
+       "evidenceShift": "POS shift #{no} closed {open}–{close} ✓",
+       "evidenceForced": "POS shift #{no} {open}–{close} (closed by system)",
+       "evidenceNone": "No POS evidence for that day",
+-      "repeat": "{n} time-fix requests this month",
++      "repeat": "{n, plural, one {# time-fix request} other {# time-fix requests}} this month",
+       "status": {
+         "PENDING": "Pending",
+         "APPROVED": "Approved",
+@@ -1281,8 +1295,8 @@
+       "balUsed": "Used",
+       "balPending": "Pending",
+       "noBalances": "No leave types available yet",
+-      "daysN": "{n} days",
+-      "unpaidDaysN": "{n} days unpaid",
++      "daysN": "{n, plural, one {# day} other {# days}}",
++      "unpaidDaysN": "{n, plural, one {# day} other {# days}} unpaid",
+       "hoursN": "{n} h",
+       "minutesN": "{n} min",
+       "reqTitle": "Requests",
+@@ -1508,11 +1522,11 @@
+       "desc": "From the roster, stored attendance, leave and holidays — minutes only, no money yet",
+       "period": "Period {period}",
+       "build": "Pull work hours",
+-      "built": "Work hours pulled — {n} days changed · {review} days need review",
++      "built": "Work hours pulled — {n, plural, one {# day} other {# days}} changed · {review, plural, one {# day needs} other {# days need}} review",
+       "empty": "No employees in this period yet",
+-      "days": "{n} days",
+-      "late": "{n} times · {min} min",
+-      "reviewCount": "{n} days to review",
++      "days": "{n, plural, one {# day} other {# days}}",
++      "late": "{n, plural, one {# time} other {# times}} · {min} min",
++      "reviewCount": "{n, plural, one {# day} other {# days}} to review",
+       "otNote": "OT shown is measured minutes only — OT is paid only through approved OT items",
+       "monthTitle": "Work hours pulled into payroll",
+       "workShort": "Worked {hm}",
+@@ -1566,10 +1580,10 @@
+         "HOLIDAY_LEAVE": "Leave on a holiday (counted per ruling — accountant to check)"
+       },
+       "buildMore": "Continue pulling work hours",
+-      "more": "Partly pulled ({n} days) — not everyone yet, press 'Continue pulling work hours'",
++      "more": "Partly pulled ({n, plural, one {# day} other {# days}}) — not everyone yet, press 'Continue pulling work hours'",
+       "finalize": "Close pending days",
+       "finalizeHint": "Days whose attendance result was never stored (e.g. older than 7 days)?",
+-      "finalized": "Closed {n} pending slots — press 'Pull work hours' again"
++      "finalized": "Closed {n, plural, one {# pending slot} other {# pending slots}} — press 'Pull work hours' again"
+     },
+     "run2": {
+       "title": "Pay run",
+@@ -1654,7 +1668,7 @@
+       "fl_CARRY_FORWARD": "Carried to next period",
+       "fl_RECEIVABLE": "Employee receivable",
+       "fl_REFUND_HELD": "Refund held (its deduction no longer stands)",
+-      "review": "{n} items to review",
++      "review": "{n, plural, one {# item} other {# items}} to review",
+       "reviewNone": "Nothing to review",
+       "wholePeriod": "whole period",
+       "rv_WORKED_ON_LEAVE": "Worked on leave",
+@@ -1662,13 +1676,13 @@
+       "rv_HOLIDAY_LEAVE": "Leave on a holiday",
+       "rv_PENDING_LEAVE": "Leave pending",
+       "rv_RECEIVABLE": "Employee receivable (uncollected deductions)",
+-      "mgrRow": "{name} · {days} days · worked {work} min · unpaid leave {unpaid} min · holiday work {holiday} min",
++      "mgrRow": "{name} · {days, plural, one {# day} other {# days}} · worked {work} min · unpaid leave {unpaid} min · holiday work {holiday} min",
+       "rebuild": "Refresh data",
+       "approve": "Approve this run",
+       "pay": "Mark as paid",
+       "reverse": "Reverse",
+       "warnings": "Warnings",
+-      "branchOpen": "{n} branches not confirmed (optional)",
++      "branchOpen": "{n, plural, one {# branch} other {# branches}} not confirmed (optional)",
+       "branchAll": "All branches confirmed",
+       "branchDone": "{name}: confirmed",
+       "branchConfirm": "Confirm hours {name}",
+@@ -1721,7 +1735,7 @@
+       "jvTitle": "Automatic posting:",
+       "jv": "when a book is linked — approving the run accrues salaries, social security and withholding tax · marking it paid posts the payment from the cash account · amounts are in Accounting",
+       "latest": "See the latest run ({period})",
+-      "banner_DRAFT": "Draft · {n} items to review before approval",
++      "banner_DRAFT": "Draft · {n, plural, one {# item} other {# items}} to review before approval",
+       "banner_APPROVED": "Approved · waiting to be marked paid",
+       "banner_PAID": "Paid · pay date {date}",
+       "banner_REVERSED": "Reversed — this run is read-only · you can create a new run for this period below",
+@@ -1748,7 +1762,7 @@
+       "mcol_unpaid": "Unpaid leave",
+       "mcol_holiday": "Holiday work",
+       "minVal": "{n} min",
+-      "excluded": "Not including {n} employees whose pay you cannot view",
++      "excluded": "Not including {n, plural, one {# employee} other {# employees}} whose pay you cannot view",
+       "paid": "Marked as paid",
+       "reversed": "Run reversed",
+       "draftBanner": "Draft · {parts}",
+@@ -1758,7 +1772,8 @@
+       "stepFix": "{n} to fix",
+       "askOwner": "ask the shop owner or payroll admin",
+       "drawerHead": "{name} · line sources",
+-      "engineRoNote": "Only the shop owner can change the payroll engine · you can view it"
++      "engineRoNote": "Only the shop owner can change the payroll engine · you can view it",
++      "hm": "{h} h {m} min"
+     },
+     "payview": {
+       "run": "Pay run",
+@@ -1786,7 +1801,7 @@
+       "step": "Round minutes down by",
+       "stepOpt": "{n} min",
+       "save": "Save rule",
+-      "summary": "Late: {late} · early: {early} · absence: {absent} · {free} free minutes · step {step} min",
++      "summary": "Late: {late} · early: {early} · absence: {absent} · {free, plural, one {# free minute} other {# free minutes}} · step {step} min",
+       "yes": "yes",
+       "no": "no",
+       "panelTitle": "Sent to payroll (late / absence)",
+@@ -1796,7 +1811,7 @@
+       "none": "No data for this employee in this period",
+       "lateLine": "Late/early {n} min",
+       "absentLine": "Absent {n} min",
+-      "daysLine": "{n} days",
++      "daysLine": "{n, plural, one {# day} other {# days}}",
+       "entitled": "Due: late/early ฿{late} · absence ฿{absent}",
+       "pending": "Pending ฿{n}",
+       "approved": "Approved ฿{n}",
+@@ -1889,11 +1904,11 @@
+       "f": {
+         "filed": "Filed",
+         "waited": "Waiting",
+-        "waitedDays": "{n} days",
++        "waitedDays": "{n, plural, one {# day} other {# days}}",
+         "waitedToday": "today",
+         "dates": "Leave dates",
+         "days": "Days",
+-        "daysN": "{n} days",
++        "daysN": "{n, plural, one {# day} other {# days}}",
+         "halfDay": "Half day",
+         "hours": "Hours",
+         "policy": "Type",
+@@ -1928,7 +1943,7 @@
+         "original": "Was",
+         "proposed": "Asked",
+         "onBehalf": "Filed on behalf",
+-        "repeatN": "{n} time fixes this month",
++        "repeatN": "{n, plural, one {# time fix} other {# time fixes}} this month",
+         "evidence": "POS shift evidence",
+         "evidenceShift": "Shift #{n}",
+         "amount": "Amount",
+@@ -1960,7 +1975,7 @@
+         "used": "Used",
+         "unlimited": "Unlimited",
+         "duty": "Shifts affected",
+-        "dutyN": "{n} shifts affected",
++        "dutyN": "{n, plural, one {# shift} other {# shifts}} affected",
+         "dutyNone": "No shift affected",
+         "dutyHidden": "Shifts not visible",
+         "othersOff": "Others off at the same time",
+@@ -2027,7 +2042,7 @@
+       "hours": "{h} h",
+       "hoursMin": "{h} h {m} m",
+       "kpi": {
+-        "ofPeople": "of {n} people",
++        "ofPeople": "of {n, plural, one {# person} other {# people}}",
+         "lateWho": "{name} {n} min · in {time}",
+         "notInWho": "{name} starts {start}"
+       },
+@@ -2040,7 +2055,7 @@
+         "now": "Now",
+         "off": "Off today: {names}",
+         "planned": "Planned hours",
+-        "plannedSub": "{n} people · breaks included",
++        "plannedSub": "{n, plural, one {# person} other {# people}} · breaks included",
+         "worked": "Worked",
+         "workedNow": "Worked until {time}",
+         "workedSub": "{n} clocked in",
+@@ -2059,8 +2074,8 @@
+         "others": "others {n}",
+         "talk": "Worth a talk",
+         "talkNone": "Nobody meets the pattern yet",
+-        "talkLine": "late {n} times, {min} min in total",
+-        "talkAbsent": "absent {n} days",
++        "talkLine": "late {n, plural, one {# time} other {# times}}, {min} min in total",
++        "talkAbsent": "absent {n, plural, one {# day} other {# days}}",
+         "calendar": "View calendar"
+       },
+       "unit": {
+@@ -2084,7 +2099,7 @@
+         "leaveValue": "{n} pending",
+         "leaveDesc": "Approve / file leave",
+         "emp": "Employees",
+-        "empValue": "{n} people",
++        "empValue": "{n, plural, one {# person} other {# people}}",
+         "empDesc": "List + add employees",
+         "pay": "Payroll",
+         "payDesc": "Profiles + pay runs + payslips",
+@@ -2142,7 +2157,7 @@
+         "reasonPh": "e.g. taking my child to the doctor",
+         "submit": "+ File leave",
+         "history": "Leave history",
+-        "paidSplit": "Paid {paid} days · unpaid {unpaid} days",
++        "paidSplit": "Paid {paid, plural, one {# day} other {# days}} · unpaid {unpaid, plural, one {# day} other {# days}}",
+         "historyEmpty": "No leave history yet"
+       },
+       "kiosk": {
+@@ -2274,7 +2289,7 @@
+       "encTis620": "TIS-620 / Windows-874",
+       "presetSave": "Save column set",
+       "presetDelete": "Delete",
+-      "presetCols": "{n} columns",
++      "presetCols": "{n, plural, one {# column} other {# columns}}",
+       "justMade": "File created — use Download below"
+     },
+     "report": {
+@@ -2315,7 +2330,7 @@
+       "year": "Tax year (YYYY)",
+       "show": "Preview",
+       "tile": "{kind} period {period}",
+-      "tileLine": "{n} lines · amount ฿{amount} · tax/contributions ฿{tax}",
++      "tileLine": "{n, plural, one {# line} other {# lines}} · amount ฿{amount} · tax/contributions ฿{tax}",
+       "tileSsoNote": "Contributions include employee and employer shares as stored in the run",
+       "tileTaxNote": "Income and tax by the actual pay date",
+       "kind_PND1": "PND 1",
+@@ -2336,8 +2351,8 @@
+       "generate": "Make file",
+       "files": "Files made (kept 7 days)",
+       "noFiles": "No files yet",
+-      "fileLine": "{n} lines · ฿{amount} · {excluded} not in the file",
+-      "fileMeta": "Made {when} by {by} · downloaded {downloads} times",
++      "fileLine": "{n, plural, one {# line} other {# lines}} · ฿{amount} · {excluded} not in the file",
++      "fileMeta": "Made {when} by {by} · downloaded {downloads, plural, one {# time} other {# times}}",
+       "expires": "Expires {when}",
+       "expired": "Expired",
+       "download": "Download",
+@@ -2616,7 +2631,7 @@
+       "bulkSave": "Save all",
+       "bulkNote": "Saves every filled row at once — if any row fails, nothing is saved",
+       "locked": "50 Tawi already issued — void it before editing",
+-      "summary": "up to {asOf} · {months} months · income {income} · tax {wht} · social security {sso}",
++      "summary": "up to {asOf} · {months, plural, one {# month} other {# months}} · income {income} · tax {wht} · social security {sso}",
+       "ok_saved": "Opening figures saved",
+       "ok_savedWarn": "Opening figures saved — the social security contribution is above the monthly legal maximum, please check the figures",
+       "ok_bulk": "Opening figures saved for {n, plural, one {# person} other {# people}}",
+@@ -2688,7 +2703,7 @@
+       "attNote1": "The system ",
+       "attNote2": "does not deduct pay automatically",
+       "attNote3": " for lateness/absence — these figures are for reference before setting earnings/deductions (for employees without a work schedule the system does not judge lateness)",
+-      "attLine": "{month}: late {late} times · absent {absent} days · leave {leave} days · worked {hours} h",
++      "attLine": "{month}: late {late, plural, one {# time} other {# times}} · absent {absent, plural, one {# day} other {# days}} · leave {leave, plural, one {# day} other {# days}} · worked {hours} h",
+       "noSchedule": "No work schedule yet — set it on the “Employees” tab",
+       "adjTitle": "OT · Commission · Deductions",
+       "adjNote1": "Submit an item to a period →",
+@@ -2709,7 +2724,7 @@
+       "createNeedProfile": "Set the salary of at least one employee before creating a pay run",
+       "runsTitle": "Pay runs ({n})",
+       "exclTitle": "Period {period}: {n, plural, one {# person} other {# people}} not in this run",
+-      "strandedTitle": "{n} stranded items — their period already has a pay run; they are not paid until moved to the next period",
++      "strandedTitle": "{n, plural, one {# stranded item} other {# stranded items}} — their period already has a pay run; they are not paid until moved to the next period",
+       "refundBehind": "Refunds in a period without a pay run while a later run of the employee is approved — move them to the next period without a pay run (for people who have left, refund outside payroll)",
+       "strandedLine": "{name} · {kind} {sign}{amount} · period {period} · {status}",
+       "crmMoves": "Commission from CRM — CRM moves the period itself",
+@@ -2780,7 +2795,8 @@
+       "gbPeriod": "Refund period",
+       "gbSave": "Save refund",
+       "gbDone": "Refund saved — waiting for approval",
+-      "failedPrefix": "Failed: "
++      "failedPrefix": "Failed: ",
++      "attSource": "Counted from clock records only."
+     }
+   }
+ }
+diff --git a/src/messages/th/common.json b/src/messages/th/common.json
+index 1804560bd..c27dfd162 100644
+--- a/src/messages/th/common.json
++++ b/src/messages/th/common.json
+@@ -224,7 +224,8 @@
+         "tooMany": "รายการมากเกินไปสำหรับการเผยแพร่ครั้งเดียว — กรุณาเลือกช่วงวันให้สั้นลง",
+         "noSystem": "ไม่พบระบบพนักงานนี้",
+         "failed": "บันทึกตารางกะไม่สำเร็จ — กรุณาลองใหม่"
+-      }
++      },
++      "cancel": "ยกเลิก"
+     },
+     "settings": {
+       "title": "ตั้งค่าเวลาและการลา",
+@@ -467,7 +468,20 @@
+       "colEntitled": "สิทธิ์ (วัน)",
+       "colUsed": "ใช้ไป",
+       "colLeft": "คงเหลือ",
+-      "policyChoose": "เลือกประเภทการลา"
++      "policyChoose": "เลือกประเภทการลา",
++      "cancelMsg": {
++        "invalid": "ข้อมูลใบลาไม่ครบ กรุณาเปิดหน้าใหม่แล้วลองอีกครั้ง",
++        "notFound": "ไม่พบใบลา หรืออยู่นอกร้านนี้",
++        "notMine": "ยกเลิกได้เฉพาะใบลาที่คุณยื่นเอง",
++        "decided": "ใบลานี้ตัดสินแล้ว — ยกเลิกเองไม่ได้ หากต้องเปลี่ยน กรุณาติดต่อหัวหน้าหรือเจ้าของกิจการ",
++        "started": "ใบลานี้ถึงวันลาแล้ว — ยกเลิกย้อนหลังไม่ได้",
++        "noActor": "ระบบไม่ทราบผู้ยกเลิกใบลานี้ — กรุณาเข้าสู่ระบบใหม่แล้วลองอีกครั้ง",
++        "stale": "สถานะใบลาเปลี่ยนไปแล้ว กรุณาเปิดดูใหม่",
++        "closedRejected": "ใบลานี้ไม่อนุมัติแล้ว",
++        "closedCancelled": "ใบลานี้ยกเลิกแล้ว",
++        "paid": "เดือนนี้อนุมัติเงินเดือนแล้ว — แก้เวลาย้อนหลังไม่ได้",
++        "failed": "ทำรายการไม่สำเร็จ — กรุณาลองอีกครั้ง"
++      }
+     },
+     "leaveImpact": {
+       "title": "ผลกระทบต่อกะ",
+@@ -1758,7 +1772,8 @@
+       "stepFix": "ต้องแก้ {n}",
+       "askOwner": "แจ้งเจ้าของร้าน/ผู้ดูแลเงินเดือน",
+       "drawerHead": "{name} · ที่มาทุกบรรทัด",
+-      "engineRoNote": "เครื่องคิดเงินเดือนแก้ได้เฉพาะเจ้าของร้าน · คุณดูค่าได้อย่างเดียว"
++      "engineRoNote": "เครื่องคิดเงินเดือนแก้ได้เฉพาะเจ้าของร้าน · คุณดูค่าได้อย่างเดียว",
++      "hm": "{h} ชม. {m} นาที"
+     },
+     "payview": {
+       "run": "รอบจ่าย",
+@@ -2780,7 +2795,8 @@
+       "gbPeriod": "งวดที่คืน",
+       "gbSave": "บันทึกคืนเงิน",
+       "gbDone": "บันทึกการคืนเงินแล้ว — รออนุมัติ",
+-      "failedPrefix": "ไม่สำเร็จ: "
++      "failedPrefix": "ไม่สำเร็จ: ",
++      "attSource": "นับจากเวลาเข้า–ออกที่บันทึกไว้เท่านั้น"
+     }
+   }
+ }

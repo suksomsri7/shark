@@ -288,6 +288,22 @@ VIS5E_ALLOW.D.files.push(D_OPEN); for (const k of ["vis-5a S1", "h3.6 S1.6", "h3
 export const VIS5E_NARROW_SRC: Record<string, (b: string, n: string, hs: HkP[]) => true | string> = Object.fromEntries(Object.keys(D_NAMED).map((f) => [f, (b: string, n: string, hs: HkP[]) => dFnsOk(f, b, n, hs)])); // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂
 VIS5E_ALLOW.C0.fresh.push("scripts/qc-hr-vis-5e-d-lib.mts", "scripts/qc-hr-vis-5e-aset-lib.mts"); VIS5E_OWN_ORACLES.push("scripts/qc-hr-vis-5e-d-lib.mts", "scripts/qc-hr-vis-5e-aset-lib.mts"); // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ▸ the lane-D lib + the settings-page addendum are the ticket's own oracle files ◂
 // ═════════════ ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ▸ end of the lane-D / settings hooks ◂ ═════════════
+// ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ▸ row 5: src/components/ui/ConfirmDialog.tsx (shared by every module) → lane C for EXACTLY one optional prop `cancelLabel` whose default is today's «ยกเลิก»: undoing the prop (type line · parameter · the label expression) must give the base file back (comments and white space aside) ⇒ every caller without the prop renders byte-identically ◂
+export const C_DIALOG = "src/components/ui/ConfirmDialog.tsx"; // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ◂
+export function cDialogOk(baseSrc: string, nowSrc: string, hs: Hk[]): true | string { // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ◂
+ if (!hs.length) return "no hunk";
+ const i = hs.findIndex((h) => !h.added.some((l) => /HR VIS-5e\s*·\s*C\b[^\n]*◂/.test(l)));
+ if (i >= 0) return `hunk ${i + 1} without "HR VIS-5e · C … ◂"`;
+ const norm = (x: string) => aCode(x).replace(/\{\s*\}/g, " ").replace(/\s+/g, " ").trim(); // an emptied `{/* … */}` = nothing (the base file has no `{}`)
+ let n = norm(nowSrc); const b = norm(baseSrc), once = (re: RegExp, to: string, what: string): string => { const c = (n.match(new RegExp(re.source, "g")) ?? []).length; if (c !== 1) return `${what} ×${c}`; n = n.replace(re, to); return ""; };
+ const e = once(/ cancelLabel\?: string;/, "", "type line `cancelLabel?: string;`") || (/ cancelLabel = "ยกเลิก",/.test(n) ? once(/ cancelLabel = "ยกเลิก",/, "", "parameter") || once(/\{cancelLabel ?\}/, "ยกเลิก", "label {cancelLabel}") : once(/ cancelLabel,/, "", "parameter cancelLabel") || once(/\{cancelLabel \?\? "ยกเลิก" ?\}/, "ยกเลิก", "label {cancelLabel ?? «ยกเลิก»}"));
+ return e || n === b || "something else in the shared dialog changed";
+}
+VIS5E_ALLOW.C.files.push(C_DIALOG); VIS5E_NARROW_SRC[C_DIALOG] = cDialogOk; // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ▸ (laneCFiles() leaves it out: its Thai default belongs to every module) ◂
+/** ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ▸ the ticket an inventory row belonged to before a VIS-5e `hiddenFor` correction (its note records «(was wo X)») — older suites that read `wo` see the row as theirs; every other row = its own wo ◂ */
+export const vis5eWasWo = (r: { wo?: string; note?: string }): string => (r.wo === "VIS-5e" ? /ORACLE-EDIT \(HR VIS-5e[^()]*\)[^()]*\(was wo ([\w.-]+)\)/.exec(r.note ?? "")?.[1] : undefined) ?? r.wo ?? ""; // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ◂
+VIS5E_ORACLE_EDITS.push("scripts/qc-hr-h3.1.mts", "scripts/qc-hr-h3.4-lib.mts"); // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ▸ S1.7 / S1.9 read vis5eWasWo (rows corrected 27 Nov + 2 Dec) ◂
+VIS5E_ALLOW.C0.fresh.push("scripts/qc-hr-vis-5e-fix-lib.mts"); VIS5E_OWN_ORACLES.push("scripts/qc-hr-vis-5e-fix-lib.mts"); // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ▸ fix-round checks (F-*) ◂
 
 const hunksAt = (base: string, f: string): Hk[] => {
  const out: Hk[] = [];
@@ -307,19 +323,37 @@ export function vis5eKeys(base: string, f: string): { key: string; isNew: boolea
 /** one message key acceptable for VIS-5e (for suites that judge key by key, e.g. vis-5-lib msgStatics) */
 export const vis5eKeyOk = (k: { key: string; isNew: boolean }) => vis5eJudge({ file: TH, isNew: false, keys: [k] }) === true;
 /** ORACLE-EDIT (HR VIS-5e · controller) 26 Nov ▸ lane-B request R2: en «1 people» — for EXACTLY these keys an en-only value change is accepted when it only turns `{n} people` into an ICU plural (`{n, plural, one {# person} other {# people}}`, `=1` for `one` allowed, white space free) · th never (returns false for th) · every other placeholder and every other character kept (the new value with the plural put back to `{n} people` must equal the old value) · used by vis-5e C0-S5 · vis-5d I1 · vis-5-lib msgStatics (vis-5b S5 / vis-5c S5) ◂ */
-export const VIS5E_EN_PLURAL_KEYS = ["hr.payadj.flagLine", "hr.payadj.exclTitle", "hr.payadj.runSecondary", "hr.payadj.approveDetail", "hr.bank.tile", "hr.bank.fileMeta", "hr.ytd.ok_bulk", "hr.ytd.ok_bulkWarn", "hr.ytd.truncated", "hr.run2.subline", "hr.run2.tileNotePeople", "hr.run2.totalsRow"]; // ORACLE-EDIT (HR VIS-5e · controller) 26 Nov R2 ◂
-const V5E_PLURAL = /\{n,\s*plural,\s*(?:one|=1)\s*\{\s*#\s*person\s*\}\s*other\s*\{\s*#\s*people\s*\}\s*\}/g; // ORACLE-EDIT (HR VIS-5e · controller) 26 Nov R2 ◂
-export function vis5eEnPluralOk(lc: string, key: string, before: unknown, after: unknown): boolean { // ORACLE-EDIT (HR VIS-5e · controller) 26 Nov R2 ◂
- if (lc !== "en" || !VIS5E_EN_PLURAL_KEYS.includes(key) || typeof before !== "string" || typeof after !== "string" || !before.includes("{n} people")) return false;
- const k = (after.match(V5E_PLURAL) ?? []).length;
- return k > 0 && k === before.split("{n} people").length - 1 && after.replace(V5E_PLURAL, "{n} people") === before;
+// ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ▸ fix round: the en-only ICU plural is allowed for EVERY existing key of the three lane blocks (A · B · C; not hr.leave/datefield, not hr.law/slip/settings …) — reversible: each plural put back to `{v} <other text>` must give the old value character for character · the one-form = the other-form with nouns made singular / the verb agreed, nothing else · + ONE re-worded en value (row 10): hr.people.search ◂
+export const VIS5E_PLURAL_BLOCKS = (["A", "B", "C"] as Lane[]).flatMap((l) => VIS5E_ALLOW[l].blocks); // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ◂
+export const VIS5E_EN_SHORT = { key: "hr.people.search", max: 22 }; // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec row 10 ▸ at 1024/1280 the field shows ~22 characters ◂
+const V5E_IRREG: Record<string, string> = { people: "person", need: "needs", are: "is", have: "has", were: "was", do: "does" }; // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ◂
+const v5eOneWord = (w: string): string[] => (w in V5E_IRREG ? [V5E_IRREG[w]!] : [/ies$/.test(w) ? w.replace(/ies$/, "y") : "", /(ch|sh|ss|x)es$/.test(w) ? w.replace(/es$/, "") : "", /[^s]s$/.test(w) ? w.replace(/s$/, "") : ""].filter(Boolean)); // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ◂
+/** `{v, plural, one|=1 {# a} other {# b}}` → `{v} b` when a is the singular of b · null = some plural is not of that shape ◂ */
+export function vis5eUnplural(after: string): string | null { // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ◂
+ let bad = false, n = 0;
+ const out = after.replace(/\{(\w+),\s*plural,\s*(?:one|=1)\s*\{([^{}]*)\}\s*other\s*\{([^{}]*)\}\s*\}/g, (_m, v: string, one: string, other: string) => {
+  const a = one.trim().split(/ +/), b = other.trim().split(/ +/), diff = a.filter((w, i) => w !== b[i]).length; n++;
+  if (a[0] !== "#" || b[0] !== "#" || a.length !== b.length || b.length < 2 || !diff || !a.every((w, i) => w === b[i] || v5eOneWord(b[i]!).includes(w)) || !/^#( [A-Za-z'-]+)+$/.test(other.trim())) bad = true;
+  return `{${v}} ${b.slice(1).join(" ")}`;
+ });
+ return bad || !n || /,\s*plural\b|#/.test(out) ? null : out;
+}
+export function vis5eEnPluralOk(lc: string, key: string, before: unknown, after: unknown): boolean { // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ▸ (name kept — every older suite calls it) ◂
+ if (lc !== "en" || typeof before !== "string" || typeof after !== "string" || before === after) return false;
+ if (key === VIS5E_EN_SHORT.key) return after.trim() === after && after.length > 0 && after.length <= VIS5E_EN_SHORT.max && after.length < before.length && /^[\x20-\x7E·]+$/.test(after) && !/[{}<>]/.test(after);
+ return VIS5E_PLURAL_BLOCKS.some((b) => key.startsWith(`hr.${b}.`)) && !/,\s*plural\b/.test(before) && vis5eUnplural(after) === before;
 }
 /** ORACLE-EDIT (HR VIS-5e · controller) 26 Nov R2 ▸ pure controls (qc-hr-vis-5e X-N11): returns the names of the cases that went the wrong way ◂ */
 export function vis5eEnPluralControls(): string[] { // ORACLE-EDIT (HR VIS-5e · controller) 26 Nov R2 ◂
  const P = "{n, plural, one {# person} other {# people}}", b = "Total {n} people", bad: string[] = [];
  const acc: [string, boolean][] = [["exact", vis5eEnPluralOk("en", "hr.run2.totalsRow", b, `Total ${P}`)], ["eq1", vis5eEnPluralOk("en", "hr.run2.totalsRow", b, "Total {n, plural, =1 {# person} other {# people}}")], ["twoPlaceholders", vis5eEnPluralOk("en", "hr.bank.tile", "Transfer {n} people · ฿{amount}", `Transfer ${P} · ฿{amount}`)]];
- const ref: [string, boolean][] = [["th", vis5eEnPluralOk("th", "hr.run2.totalsRow", b, `Total ${P}`)], ["unlistedKey", vis5eEnPluralOk("en", "hr.run2.title", b, `Total ${P}`)], ["placeholderDropped", vis5eEnPluralOk("en", "hr.bank.tile", "Transfer {n} people · ฿{amount}", `Transfer ${P}`)],
-  ["otherWordChanged", vis5eEnPluralOk("en", "hr.run2.totalsRow", b, `Sum ${P}`)], ["noPlural", vis5eEnPluralOk("en", "hr.run2.totalsRow", b, "Total {n} persons")], ["wrongVar", vis5eEnPluralOk("en", "hr.run2.totalsRow", b, "Total {x, plural, one {# person} other {# people}}")], ["newKey", vis5eEnPluralOk("en", "hr.run2.totalsRow", undefined, `Total ${P}`)], ["otherForm", vis5eEnPluralOk("en", "hr.run2.totalsRow", b, "Total {n, plural, one {# guy} other {# people}}")]];
+ const ref: [string, boolean][] = [["th", vis5eEnPluralOk("th", "hr.run2.totalsRow", b, `Total ${P}`)], ["unlistedKey", vis5eEnPluralOk("en", "pos.report.title" /* ORACLE-EDIT (HR VIS-5e · controller) 2 Dec: was hr.run2.title (lane block — allowed now) ◂ */, b, `Total ${P}`)], ["placeholderDropped", vis5eEnPluralOk("en", "hr.bank.tile", "Transfer {n} people · ฿{amount}", `Transfer ${P}`)],
+  ["otherWordChanged", vis5eEnPluralOk("en", "hr.run2.totalsRow", b, `Sum ${P}`)], ["noPlural", vis5eEnPluralOk("en", "hr.run2.totalsRow", b, "Total {n} persons")], ["wrongVar", vis5eEnPluralOk("en", "hr.run2.totalsRow", b, "Total {x, plural, one {# person} other {# people}}")], ["newKey", vis5eEnPluralOk("en", "hr.run2.totalsRow", undefined, `Total ${P}`)], ["otherForm", vis5eEnPluralOk("en", "hr.run2.totalsRow", b, "Total {n, plural, one {# guy} other {# people}}")],
+  ["blockLeave", vis5eEnPluralOk("en", "hr.leave.days", "{n} days", "{n, plural, one {# day} other {# days}}")], ["blockSlip", vis5eEnPluralOk("en", "hr.slip.qtyDays", "{n} days", "{n, plural, one {# day} other {# days}}")], ["blockPrefix", vis5eEnPluralOk("en", "hr.hubs.x", "{n} days", "{n, plural, one {# day} other {# days}}")], ["sameForms", vis5eEnPluralOk("en", "hr.hub.x", "{n} days", "{n, plural, one {# days} other {# days}}")], ["extraWord", vis5eEnPluralOk("en", "hr.hub.x", "{n} days", "{n, plural, one {# full day} other {# full days}}")],
+  ["oneDropsWord", vis5eEnPluralOk("en", "hr.hub.x", "{n} days overdue", "{n, plural, one {# day} other {# days overdue}}")], ["noCount", vis5eEnPluralOk("en", "hr.hub.x", "{n} days", "{n, plural, one {a day} other {# days}}")], ["tailReworded", vis5eEnPluralOk("en", "hr.hub.x", "late {n} times", "was late {n, plural, one {# time} other {# times}}")], ["varSwapped", vis5eEnPluralOk("en", "hr.we.late", "{n} times · {min} min", "{min, plural, one {# time} other {# times}} · {n} min")], ["zeroBranch", vis5eEnPluralOk("en", "hr.hub.x", "{n} days", "{n, plural, =0 {none} one {# day} other {# days}}")],
+  ["thPlural", vis5eEnPluralOk("th", "hr.hub.x", "{n} วัน", "{n, plural, one {# วัน} other {# วัน}}")], ["searchTh", vis5eEnPluralOk("th", "hr.people.search", "Search name · code · phone", "Name · code · phone")], ["searchLong", vis5eEnPluralOk("en", "hr.people.search", "Search name · code · phone", "Search name, code, phone")], ["searchThai", vis5eEnPluralOk("en", "hr.people.search", "Search name · code · phone", "ค้นชื่อ")], ["searchEmpty", vis5eEnPluralOk("en", "hr.people.search", "Search name · code · phone", "")], ["otherShort", vis5eEnPluralOk("en", "hr.people.searchGo", "Search", "Go")]]; // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ◂
+ const D1 = "{n, plural, one {# day} other {# days}}"; acc.push(["days", vis5eEnPluralOk("en", "hr.attendance.sum.days", "{n} days", D1)], ["twoVars", vis5eEnPluralOk("en", "hr.we.built", "{n} days changed · {review} days need review", "{n, plural, one {# day changed} other {# days changed}} · {review, plural, =1 {# day needs review} other {# days need review}}")], ["mixed", vis5eEnPluralOk("en", "hr.hub.month.talkLine", "late {n} times, {min} min in total", "late {n, plural, one {# time} other {# times}}, {min} min in total")],
+  ["ies", vis5eEnPluralOk("en", "hr.bank.x", "{n} branches · {k} entries", "{n, plural, one {# branch} other {# branches}} · {k, plural, one {# entry} other {# entries}}")], ["hyphen", vis5eEnPluralOk("en", "hr.correction.repeat", "{n} time-fix requests this month", "{n, plural, one {# time-fix request this month} other {# time-fix requests this month}}")], ["search", vis5eEnPluralOk("en", "hr.people.search", "Search name · code · phone", "Name · code · phone")]); // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ◂
  for (const [n, ok] of acc) if (!ok) bad.push(`refused:${n}`);
  for (const [n, ok] of ref) if (ok) bad.push(`accepted:${n}`);
  return bad;

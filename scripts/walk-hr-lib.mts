@@ -180,6 +180,15 @@ export function effectiveSizes(s: { id: string; sizes?: string[]; extraSizes?: s
   for (const [k, zs] of Object.entries(m.extraSizesFor ?? {})) if (k.startsWith("$") ? false : k.endsWith("*") ? s.id.startsWith(k.slice(0, -1)) : s.id === k) for (const z of zs) want.add(norm(z));
   return m.sizes.map((x) => x.id).filter((id) => want.has(id)).concat([...want].filter((z) => !m.sizes.some((x) => x.id === z)));
 }
+/** ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ▸ #16: แทน {key} ใน path/selector — คีย์มีตัวเลขได้ ({emp.fill1}) · ไม่รู้จัก/ว่าง = โยน · เหลือ {…} = โยน (เดิมปล่อยผ่านเงียบ ๆ) ◂ */
+export function fillTpl(tpl: string, ids: Record<string, string>): string {
+  const out = tpl.replace(/\{([a-zA-Z][a-zA-Z0-9.]*)\}/g, (_m, k: string) => {
+    if (!(k in ids) || !ids[k]) throw new Error(`ไม่รู้จักค่า {${k}} ใน "${tpl}"`);
+    return ids[k]!;
+  });
+  if (/\{[^}]*\}/.test(out)) throw new Error(`เหลือ placeholder ที่แทนไม่ได้ใน "${out}"`);
+  return out;
+}
 /** INV-LEAK: แถวทะเบียนที่ hiddenFor บทบาทนี้ แต่มี testid ตรงบนหน้า */
 export function invLeaks(inv: { testid: string; hiddenFor?: string[]; re: RegExp }[], testids: string[], role: string | null): string[] {
   if (!role) return [];
@@ -275,6 +284,10 @@ export async function selfTest(page: Any): Promise<Check[]> {
   push("INV-LEAK other role / row not seen / no role", "negative", invLeaks(inv, ["hr-people-add"], "owner").length === 0 && invLeaks(inv, ["y"], "staff").length === 0 && invLeaks(inv, ["hr-people-add"], null).length === 0, []);
   push("REFUSAL-LEAK employee name on refusal page", "positive", refusalLeakNames("ไม่พบหน้านี้\nน้ำฝน", ["น้ำฝน", "เจ"]).join() === "น้ำฝน", refusalLeakNames("ไม่พบหน้านี้\nน้ำฝน", ["น้ำฝน", "เจ"]));
   push("REFUSAL-LEAK name inside a Thai word (เจ ⊂ เจ้าของร้าน)", "negative", refusalLeakNames("ติดต่อเจ้าของร้าน", ["เจ", "ต้น"]).length === 0, []);
+  // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec #16 ▸ placeholder fill ◂
+  const ft = (t: string) => { try { return fillTpl(t, { hr: "S1", "emp.fill1": "E9", "emp.empty": "" }); } catch { return "throw"; } };
+  push("FILL {emp.fill1} (digit in the key) + {hr} resolved", "positive", ft('/app/sys/{hr}/x [data-testid="hr-people-more-{emp.fill1}"]') === '/app/sys/S1/x [data-testid="hr-people-more-E9"]', ft("{emp.fill1}"));
+  push("FILL unknown · empty · malformed placeholder throws (never left in the selector)", "negative", ["{emp.nobody1}", "{emp.empty}", "{emp_fill1}", "{1}"].every((t) => ft(t) === "throw"), ["{emp.nobody1}", "{emp.empty}", "{emp_fill1}", "{1}"].map(ft));
   push("--only refusal,cov- picks refusals + coverage only", "positive", onlyMatch("refusal,cov-", { state: "r-law", row: "refusal" }) && onlyMatch("refusal,cov-", { state: "cov-15-law", row: "cov" }) && !onlyMatch("refusal,cov-", { state: "15-law", row: "15" }), []);
   return out;
 }

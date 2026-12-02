@@ -4,6 +4,7 @@
 // Method: statics on files + diff vs BASE · pure vectors on the rules file · the client component rendered with renderToStaticMarkup inside NextIntlClientProvider (real message files) —
 //   no DB in C0 (lanes that add DB sections: qc4Env + cleanup in finally + extend C0-Z1). Tapping/picker behaviour = walker NATIVE-PICKER (controller).
 import { D_DEFS, dRun } from "./qc-hr-vis-5e-d-lib.mjs"; // HR VIS-5e · D ◂ FIRST import (sets AsyncLocalStorage before any next/* module loads)
+import { F_DEFS, fRun } from "./qc-hr-vis-5e-fix-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ◂
 import { A_SET_DEFS } from "./qc-hr-vis-5e-aset-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂ settings-page checks of lane A
 import { execFileSync } from "node:child_process";
 import { type Any, type Def, ROOT, rd, errText, makeRegistry, stripComments, importsOf, flat, jsonOf, fileAt, srcFiles } from "./qc-hr-lib.mjs";
@@ -107,7 +108,7 @@ const CHECKS: Def[] = [
  D("C-R2", "L10 · r1:113", "MR", "[render] SelfWeek week 2026-11-16: range + 7 day lines = dayLabel th/en · en html without Thai"), // HR VIS-5e · C ◂
  D("C-R3", "B12 · B1(1) · §7.3", "MR", "[render] SelfToday: clock refused (ok:false) → no hr-self-clock-btn · canWrite=false → no clock/break button · ok:true but site:null (branch without a usable mobile clock site — the action always refuses) → no clock button, no break button, the hint hr.self.gpsOff still shown · [control] clock ok + usable site + canWrite → button shown and enabled; open state → clock + break buttons, no off-hint · en html without Thai"), // HR VIS-5e · C ◂ mop-up 21 Nov (ruling B12: control fixture has a site · + site:null case)
  D("C-R4", "D11 · OQ2", "MR", "[render] OtRequestForm (date/start/end) · LineSettingsCard (digestAt 17:30) · EmployeeProfileForm (5 dates): each named field = ONE native input inside [data-hr-datefield=<kind>] with the same name + value + test id · en visible text «14 Nov 2026» / «17:30» · en html without Thai"), // HR VIS-5e · C ◂
- ...A_SET_DEFS, ...D_DEFS, // HR VIS-5e · D ◂ lane D (qc-hr-vis-5e-d-lib) + lane-A settings-page addendum (qc-hr-vis-5e-aset-lib)
+ ...A_SET_DEFS, ...D_DEFS, ...F_DEFS, // HR VIS-5e · D ◂ lane D (qc-hr-vis-5e-d-lib) + lane-A settings-page addendum (qc-hr-vis-5e-aset-lib)
  // ═════════════ controller — VIS5E_ALLOW negative control (append when the allowlists land · design in hr-VIS-5e-oracle.md §4) ═════════════
  // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ▸ X-N1…X-N8 synthetic inputs that vis5eJudge must REFUSE · X-N9 the accept case (control: not vacuous) · X-B1 ticket-base pin ◂
  D("X-N1", "§7.8", "CG", "[pure] [control] refused: a lane file with one marked + one unmarked hunk · a hunk with no added line (bare removal)"), // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
@@ -120,7 +121,7 @@ const CHECKS: Def[] = [
  D("X-N8", "§7.8", "CG", "[pure] [control] refused: older oracle edited with \"HR VIS-5e … ◂\" but no \"ORACLE-EDIT (HR VIS-5e\" · an oracle not in VIS5E_ORACLE_EDITS"), // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
  D("X-N9", "§7.8", "CG", "[pure] [control] ACCEPTED: lane-B file all hunks marked (one claims B) · ui.tsx lane A · C0 fresh file marker line 1 · new hr.nav key + hr.datefield key · VIS-5e inventory row · controller oracle edit"), // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
  D("X-N10", "takeover 20 Nov", "CG", "[pure] [control] shared helpers of the takeover round: vis5eFrozenOk refuses an unlisted file / a file its lane judge refuses / an unknown check · every listed file belongs to a lane or is a listed oracle edit · a next-intl client probe THROWS without a provider and renders inside vis5eIntlWrap (th · en · missing key visible)"), // HR VIS-5e ◂ shared (takeover)
- D("X-N11", "merge 26 Nov", "CG", "[pure] [control] R2: vis5eEnPluralOk (en-only `{n} people` → ICU plural, 12 ruled keys) — cases in qc-hr-vis-5e-lib vis5eEnPluralControls"), // ORACLE-EDIT (HR VIS-5e · controller) 26 Nov R2 ◂
+ D("X-N11", "merge 26 Nov", "CG", "[pure] [control] R2: vis5eEnPluralOk (en-only ICU plurals, lane A/B/C blocks · hr.people.search) — cases in qc-hr-vis-5e-lib vis5eEnPluralControls"), // ORACLE-EDIT (HR VIS-5e · controller) 26 Nov R2 ◂
  D("A-N2", "merge 26 Nov", "CG", "[pure] [control] priv-3 S3 HrOtSection date-locale rule aOtDateOnly — cases in qc-hr-vis-5e-a-lib aOtControls"), // ORACLE-EDIT (HR VIS-5e · controller) 26 Nov ◂
  D("X-B1", "post-merge", "CG", "[git] [control] ticket bases: pinnedBase(VIS-5e 747095210) = pin (ancestor of HEAD) · non-ancestor pin → falls back to merge-base · vis-5c ticketBase = 7d532038e"), // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
 ];
@@ -319,14 +320,11 @@ const ruErr = RU.__err ? `rules ${RU.__err}` : "";
 // HR VIS-5e · B oracle 20 Nov ▸ lane B section — statics + pure vectors, logic in qc-hr-vis-5e-lib v5eBRun (no DB query; qc4Env only loads the QC env so payroll-run-ui can be imported) · contract + walker list in hr-VIS-5e-B-oracle.md ◂
 for (const [id, ok, want, got] of await v5eBRun(BASE, imp)) chk(id, ok, want, got); // HR VIS-5e · B ◂
 // ═════════════ lane C — attendance · roster · kiosk · self · employee form (TODO) ═════════════
-//  - same language / th-value / th-TH rules on lane-C files · D11 swap in lane-C files (self-ui DateField → HrDateField controlled mode)
-//  - B7 44 px on lane-C primary buttons and inputs · B12 clock button only when allowed
 // HR VIS-5e · C ▸ lane C section (ids C-*) — body in qc-hr-vis-5e-lib laneCSection (60 KB cap · COMMON §G): statics vs the lane-C pin · pure card-guard control · client renders · walker/visual items in hr-VIS-5e-C-oracle.md ◂
 await laneCSection({ chk, BASE, renderTree, h, textOfHtml, imp }); // HR VIS-5e · C ◂
 // ═════════════ lane D — action results (B2 · B11 · opening per-person buttons) ═════════════
 await dRun({ BASE, chk, SUITE }); // HR VIS-5e · D ◂ statics + pure + real actions on the lane DB (qc-hr-vis-5e-d-lib · cleanup inside)
-// ═════════════ controller (TODO) ═════════════
-//  - after all lanes: census above = 0 outside date-fields.tsx · testid ↔ inventory for every lane · VIS5E_ALLOW negative control (notes §4)
+await fRun({ BASE, chk, imp, SUITE }); // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ◂ fix round F-* (qc-hr-vis-5e-fix-lib)
 // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ▸ VIS5E_ALLOW negative control (pure · synthetic) ◂
 {
  const hk = (added: string[], removed: string[] = []) => ({ added, removed }), OK = "// HR VIS-5e ◂", PU = `${H}payroll-ui.tsx`; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂

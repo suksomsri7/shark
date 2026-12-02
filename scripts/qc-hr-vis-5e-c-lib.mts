@@ -5,6 +5,7 @@ import { MK5E, OE5E, VIS5E_TICKET_BASE, pinnedBase, type Lane, VIS5E_ALLOW, VIS5
 // HR VIS-5e · C ▸ helpers of the lane-C section of qc-hr-vis-5e (ids C-*) + the settings-card guard used by qc-hr-vis-5d S2 (ORACLE-EDIT) ·
 //   TS AST, not regexes: literals = StringLiteral / NoSubstitutionTemplate / template parts / JsxText (comments never count) ·
 //   JSX elements with their attribute initialiser text (whitespace-normalised) ◂
+import { C_DIALOG, vis5eEnPluralOk } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ◂
 import ts from "typescript"; // HR VIS-5e · C ◂
 import { randomBytes } from "node:crypto"; // HR VIS-5e · C ◂
 import { readdirSync } from "node:fs"; // HR VIS-5e · C ◂
@@ -13,7 +14,7 @@ import { srcFiles as lcSrcFiles, fileAt, flat, jsonOf, stripComments, importsOf 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- HR VIS-5e · C ▸ rendered props / module records (same as qc-hr-lib Any) ◂
 type LcAny = any;
 /** HR VIS-5e · C ▸ lane-C files (VIS5E_ALLOW.C list + every .tsx under src/app/app/me/hr) ◂ */
-export const laneCFiles = (): string[] => [...VIS5E_ALLOW.C.files, ...lcSrcFiles("src/app/app/me/hr").filter((f) => VIS5E_ALLOW.C.pattern!.test(f)).sort()];
+export const laneCFiles = (): string[] => [...VIS5E_ALLOW.C.files.filter((f) => f !== C_DIALOG) /* ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ▸ shared dialog: judged by cDialogOk only ◂ */, ...lcSrcFiles("src/app/app/me/hr").filter((f) => VIS5E_ALLOW.C.pattern!.test(f)).sort()];
 const lcSf = (src: string) => ts.createSourceFile("x.tsx", src, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const lcLine = (sf: ts.SourceFile, n: ts.Node) => sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
 /** HR VIS-5e · C ▸ every string / template part / JSX text that matches `re` (default: Thai) — comments are not nodes, so never counted ◂ */
@@ -136,7 +137,7 @@ export async function laneCSection(x: { chk: (id: string, ok: boolean, want: str
  const s2: string[] = [];
  for (const [lc, b, n] of [["th", thB, thN], ["en", enB, enN]] as const) for (const k of new Set([...Object.keys(b), ...Object.keys(n)])) {
   if (!inBlk(k)) continue;
-  if (k in b) { if (JSON.stringify(b[k]) !== JSON.stringify(n[k])) s2.push(`${lc}:${k}:${k in n ? "re-valued" : "gone"}`); }
+  if (k in b) { if (JSON.stringify(b[k]) !== JSON.stringify(n[k]) && !vis5eEnPluralOk(lc, k, b[k], n[k]) /* ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ▸ en plurals · hr.people.search (row 10) ◂ */) s2.push(`${lc}:${k}:${k in n ? "re-valued" : "gone"}`); }
   else if (lc === "th" && !(typeof n[k] === "string" && (frag.has(ph(n[k] as string)) || old.has(n[k] as string) || ph(n[k] as string) in VIS5E_C_NEW_TH || laneCInMockup(n[k] as string, MOCK)))) s2.push(`th:${k}:new wording «${String(n[k]).slice(0, 20)}»`);
  }
  const f2 = laneCFragments("const x = `ทำงาน ${n} วัน`; const y = <b>ลา {d} วัน</b>;").map(ph), c2 = f2.includes(ph("ทำงาน {n} วัน")) && f2.includes(ph("ลา {days} วัน")) && !f2.includes(ph("ทำงาน {n} วันนะ")) && c2m;
