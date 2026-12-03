@@ -1,5 +1,7 @@
 # HR VIS-5e — fix round 2, step 1 (oracle writer) · 3 Dec 2026
 
+**§9 (after the controller's rulings) wins over §1, §3, §4, §5 and §6 where they differ.**
+
 Tree `/root/projects/shark-hr` · branch `wip/hr-vis-5e-merge` · base = builder head 360810153 · lane DB ep-nameless-sea. Only `scripts/` and these notes changed; every hunk in an existing file is marked `ORACLE-EDIT (HR VIS-5e · controller) 3 Dec … ◂`. Red output: `hr-VIS-5e-FIX2-red.txt`. New checks: `scripts/qc-hr-vis-5e-fix2-lib.mts` (ids `F2-*`, registered and run through the F section of `qc-hr-vis-5e`; main file untouched, 59.7 KB).
 
 ## 0. Re-run of the builder's figure
@@ -109,3 +111,56 @@ Mutants on the simulation, each caught:
 - F2-Y1 reads the server-rendered default; the typed value is covered only by the rule vectors of `date-fields-rules.ts`.
 - Suites of the picker list not run in this step: attendance, roster, booking, payroll, AI, CRM, account, h0.3–h0.6, h2.1–h2.6, h2.9, h2.11, h3.x, h4.2, h4.4–h4.8, preprod-1b, money-2.
 - Ruling 4 above (branch-limited on-behalf refusal).
+
+## 9. After the rulings on §6 (brief, "Rulings after the round-2 oracle") — this section wins
+Rulings 1 and 2 accepted as built (F2-L1 unchanged; one `evaluate(… "hr.leave.request")` line in `ui.tsx`, `privacy.ts` frozen). Two ORACLE-EDITs, both in `scripts/qc-hr-vis-5e-fix2-lib.mts`:
+
+**Ruling 3 — every leave refusal is returned.**
+- **F2-L6** is now RED-first (was a control): nine refusals that are an `HrLeaveRequestError` today must come back as `{ ok: false, code, reason }`, nothing else in the object, `reason` = the sentence the service itself gives for the same input (asked from `requestLeave` directly before the action is called), th of the code = `reason`, nothing written. Cases: not linked to an employee · to-date before from-date · half day over two days · hours on a type without hours · unknown leave type · employee ended · employee not found · outside the employment dates · all days are holidays (a holiday row on that day).
+  Kept as controls inside it: a refusal that is neither `HrLeaveRequestError` nor `ForbiddenError` — the other-branch target of a branch manager (`HrBranchError` from `hrTarget`) — may still throw with today's bytes (or be returned), and never carries the unit id; a form without dates neither throws nor writes.
+- **F2-M1**: the block needs a code for each of the 20 sentences a request can meet (table below), th byte-identical; the no-permission code = th of `hr.hub.noAccess` only (`hr.ytd.err_NO` is no longer accepted, also in F2-L1/L2/L7); a code `failed` whose th = th of `hr.leave.cancelMsg.failed`, for a leave refusal with any other text (e.g. the paid-period refusals of an owner's own leave) — `reason` still carries that text. Every th value must exist at 360810153 (message file, `leave-rules.ts`, `time-rules.ts`, `service.ts`, `actions.ts`). en: the no-permission code stays English (no Thai, ≤ 100 characters); every refusal code may be the Thai sentence itself, or English ≤ 100 characters.
+- **F2-L7**: one more press (to-date before from-date → code in the URL → its sentence in `role=alert`), and **every code of the block is on the page's allowlist**: the page opened with that code prints its th text once in `role=alert`. Unknown and free-text codes still print nothing.
+
+**Ruling 4 — second key test.** **F2-L2** has an eighth case: a holder of `hr.leave.request` + `hr.leave.decide` whose branch list passes the HR scope but not the core unit test (the stored id has a leading space: `hrScopeOf` trims it, `canAccessUnit` compares the raw string), filing for an employee of that branch. It is the only way to reach the second test: every ordinary branch mismatch is stopped by `hrTarget` first. Wanted: the same bytes as the first key test; the unit id appears in none of the eight answers. Base: `THROW ForbiddenError: ไม่มีสิทธิ์: hr.leave.request @<unit id>`.
+
+**Contract (replaces the "every other refusal" line of §3).** `requestLeaveAction` returns `{ ok: false, code, reason }` for: both key tests (code of `hr.hub.noAccess`, `reason` = that sentence) and every `HrLeaveRequestError` (its own `LEAVE_NO_EMPLOYEE` included; `reason` = the error's message, `code` = the key whose th equals it, else `failed`). Only other errors propagate. The page allowlist = every key of `hr.leave.requestMsg`.
+
+**Code → sentence** (key names are the builder's choice except `failed`; the checks find a code by its th value):
+| source of the sentence | when | th (the new key's value must equal it byte for byte) |
+|---|---|---|
+| `hr.hub.noAccess` (message file) | no permission — both key tests | ยังไม่มีสิทธิ์ — ติดต่อเจ้าของร้าน |
+| `LEAVE_TEXT.policyNf` | policyNf | ไม่พบประเภทการลานี้ หรือปิดใช้แล้ว — กรุณาเลือกใหม่ |
+| `LEAVE_TEXT.halfNotAllowed` | halfNotAllowed | ประเภทการลานี้ลาครึ่งวันไม่ได้ |
+| `LEAVE_TEXT.hoursNotAllowed` | hoursNotAllowed | ประเภทการลานี้ลาเป็นชั่วโมงไม่ได้ |
+| `LEAVE_TEXT.hoursBad` | hoursBad | ลาเป็นชั่วโมงได้ครั้งละ 1 วัน จำนวน 1 ถึง 7 ชั่วโมงเต็ม |
+| `LEAVE_TEXT.halfAndHours` | halfAndHours | เลือกลาครึ่งวันหรือลาเป็นชั่วโมงอย่างใดอย่างหนึ่ง |
+| `LEAVE_TEXT.crossYear` | crossYear | ใบลาข้ามปีการลา — กรุณาแยกเป็น 2 ใบตามปีการลา |
+| `LEAVE_TEXT.outOfEmployment` | outOfEmployment | วันลาอยู่นอกช่วงการจ้างงาน — ตรวจวันที่อีกครั้ง |
+| `LEAVE_TEXT.noStart` | noStart | ยังไม่ได้บันทึกวันเริ่มงานของพนักงาน — ให้ผู้จัดการบันทึกก่อน |
+| `LEAVE_TEXT.notEligible` | notEligible | ยังไม่ครบอายุงานสำหรับการลาประเภทนี้ |
+| `LEAVE_TEXT.overlap` | overlap | ช่วงนี้มีใบลาที่รออนุมัติหรืออนุมัติแล้ว — ยกเลิกใบเดิมก่อน หรือเลือกวันอื่น |
+| `LEAVE_TEXT.zeroDays` | zeroDays | ช่วงที่เลือกเป็นวันหยุดทั้งหมด — ไม่ต้องยื่นลา |
+| `LEAVE_TEXT.balance` | balance | วันลาคงเหลือไม่พอสำหรับใบลานี้ — ดูยอดคงเหลือก่อนยื่น |
+| `TIME_RULE_TEXT.badDay` | badDay | วันที่ไม่ถูกต้อง |
+| `TIME_RULE_TEXT.leaveRange` | leaveRange | วันเริ่มลาต้องไม่หลังวันสิ้นสุด |
+| `TIME_RULE_TEXT.halfDayRange` | halfDayRange | ลาครึ่งวันได้ครั้งละ 1 วัน |
+| `TIME_RULE_TEXT.leaveTooLong` | leaveTooLong | ใบลาหนึ่งใบยาวได้ไม่เกิน 366 วัน |
+| `LEAVE_EMPLOYEE_NOT_FOUND` | LEAVE_EMPLOYEE_NOT_FOUND | ไม่พบพนักงานคนนี้ในระบบพนักงานนี้ — กรุณารีเฟรชหน้าแล้วเลือกใหม่ |
+| `LEAVE_EMPLOYEE_ENDED` | LEAVE_EMPLOYEE_ENDED | พนักงานคนนี้พ้นสภาพแล้ว — ยื่นใบลาใหม่ไม่ได้ |
+| `LEAVE_NO_REQUESTER` | LEAVE_NO_REQUESTER | ใบลานี้ยังไม่มีบัญชีผู้ยื่น — ให้ผู้จัดการยื่นแทน |
+| `LEAVE_NO_EMPLOYEE` | LEAVE_NO_EMPLOYEE | บัญชีของคุณยังไม่ได้ผูกกับรายชื่อพนักงาน — ให้ผู้จัดการยื่นใบลาแทน หรือขอให้ผู้ดูแลผูกบัญชีก่อน |
+| `hr.leave.cancelMsg.failed` (message file) | code `failed`: a leave refusal with any other text (reason still = that text) | ทำรายการไม่สำเร็จ — กรุณาลองอีกครั้ง |
+
+**Runs.**
+| | base = 360810153 src + this oracle | simulated builder (throwaway worktree, removed) |
+|---|---|---|
+| qc-hr-vis-5e | **127/136** forced ×2 + unforced, residue none | **136/136** |
+| vis-5a · vis-5d · priv-3 | 42/42 · 28/28 · 27/28 (S4, known) | same |
+| priv-3b · h0.7 · h2.7 · vis-5b · vis-5c · priv-2 · leave-3 · preprod-1 · hf-hr-privacy · h4.3 · h4.1 · h1.1 · h0.1 · h0.2 · h2.10 · h1.2 | not re-run on the base (no src change, these suites do not read the edited lib) | 20 · 74 · 94 · 34 · 43 · 47 · 53 · 57 · green · 45 · 47 · 81 · 67 · 58 · 57 · 73, all green |
+| fitness · fitness-hr, with and without DB env | rc 0 ×4 | — |
+| typecheck | inner exit code 0 | — |
+Red on base (9, all intended): F2-S2 F2-Y1 F2-M1 F2-L1 F2-L2 F2-L3 F2-L5 **F2-L6** F2-L7. F2-L6 prints, for each of the nine cases, `THROW HrLeaveRequestError: <sentence> (= today's text, thrown)`; no premise failed. `hr-VIS-5e-FIX2-red.txt` and `hr-VIS-5e-FIX2-sim.diff.txt` are replaced by this round's.
+h1.2 first showed 70/73 in the simulation: the throwaway tree lacked the git-ignored `scripts/hr-expected.json`; with the file copied in, 73/73.
+The first round's mutants were not repeated and no new mutant was run for this edit; the evidence that the new clauses decide is the base run (each new clause red with today's behaviour) against the simulation (green).
+
+**Not verified in this follow-up.** `failed` fallback and `LEAVE_NO_REQUESTER`, balance, cross-year, eligibility, half-day-not-allowed sentences are pinned as message keys and allowlist entries only, not produced through the action (they share the one catch path) · the paid-period refusal of an owner's own leave · no build / browser / press · the picker-list suites named in §8.

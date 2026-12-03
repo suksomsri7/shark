@@ -14,21 +14,23 @@ export const VIS5E_FIX2_BASE = "3608101531686ae1b6a24df8b13a5a427d174f7b";
 /** message block of the request-leave result codes (th value = the refusal sentence, byte for byte) */
 export const REQ_BLOCK = "hr.leave.requestMsg";
 /** existing sentences that may stand for «no permission» (same two as fix-round row 7) */
-export const NOPERM_KEYS = ["hr.hub.noAccess", "hr.ytd.err_NO"];
+export const NOPERM_KEYS = ["hr.hub.noAccess"]; // ruling after the round-2 oracle: this sentence, not hr.ytd.err_NO
+/** refusal sentences a request can meet today (ruling 3): names in leave-rules.ts LEAVE_TEXT · time-rules.ts TIME_RULE_TEXT · constants of service.ts / actions.ts */
+export const REQ_RULES = { leave: ["policyNf", "halfNotAllowed", "hoursNotAllowed", "hoursBad", "halfAndHours", "crossYear", "outOfEmployment", "noStart", "notEligible", "overlap", "zeroDays", "balance"], time: ["badDay", "leaveRange", "halfDayRange", "leaveTooLong"], consts: ["LEAVE_EMPLOYEE_NOT_FOUND", "LEAVE_EMPLOYEE_ENDED", "LEAVE_NO_REQUESTER", "LEAVE_NO_EMPLOYEE"] };
 const d = (id: string, g: string, sev: "C" | "M", base: "RED" | "GREEN", t: string): Def => [id, g, sev === "C" ? "CRITICAL" : "MAJOR", base, t];
 export const F2_DEFS: Def[] = [
  d("F2-N1", "fix-2 judges", "C", "GREEN", "[pure] [control] dFnsOk on the REAL actions.ts of the fix-2 base: a marked change inside requestLeaveAction (+ a new private helper) accepted · refused: unmarked · lane-A marker · decideLeaveAction · LEAVE_NO_EMPLOYEE text · a new export · [live] actions.ts and the settings page are unchanged or accepted by their judges (the year-swap controls live in A-N3)"),
  d("F2-S1", "F2-3 · freeze", "C", "GREEN", "[static] [control] actions.ts vs the fix-2 base: ONLY requestLeaveAction differs (imports / new private helpers / types allowed) · inside it: first test of hr.leave.request before any form read · leaveOnBehalf from privacy.ts · hrTarget · employeeOfUser(own) · the requestLeave(ctx, {…}) call text identical · no transaction / db client of its own · service.ts · leave.ts · leave-rules.ts · privacy.ts · core/rbac.ts byte-identical"),
  d("F2-S2", "F2-1 · page", "M", "RED", "[static] hr/settings/page.tsx: <HrYearField name=\"year\" defaultValue={String(year)} testId=\"hr-settings-holiday-year\"> · no native year input left · vs the fix-2 base the page differs by exactly that one line (+ the date-fields import line)"),
  d("F2-Y1", "F2-1 · shown / submitted", "M", "RED", "[db] settings page ?tab=holidays&year=2031 as owner: the visible field (test id hr-settings-holiday-year) shows 2574 on th and 2031 on en · the GET form submits exactly one year = 2031 (C.E.) on both · tab=holidays kept · [pure] typing 2575 (th) / 2032 (en) submits 2032"),
- d("F2-M1", "F2-3 · messages", "M", "RED", `[static] ${REQ_BLOCK}.<code> in th + en (same keys): one code whose th = the overlap sentence of leave-rules.ts byte for byte · one whose th = the th value of ${NOPERM_KEYS.join(" | ")} · EVERY th value of the block is a sentence the fix-2 base already has (message file · leave-rules.ts · service.ts · actions.ts) · en: non-empty, no Thai, ≤ 100 characters`),
+ d("F2-M1", "F2-3 · messages", "M", "RED", `[static] ${REQ_BLOCK}.<code> in th + en (same keys): a code for EACH of the ${REQ_RULES.leave.length + REQ_RULES.time.length + REQ_RULES.consts.length} refusal sentences a request can meet today (LEAVE_TEXT ${REQ_RULES.leave.join(" · ")} · TIME_RULE_TEXT ${REQ_RULES.time.join(" · ")} · ${REQ_RULES.consts.join(" · ")}), th = that sentence byte for byte · one code whose th = th of ${NOPERM_KEYS[0]} · code «failed» for a leave refusal with any other text, th = th of hr.leave.cancelMsg.failed · EVERY th value of the block is a sentence the fix-2 base already has · en: the no-permission code = English (no Thai, ≤ 100 characters) · the refusal codes = the Thai sentence itself or English ≤ 100 characters`),
  d("F2-L1", "F2-3a · form matrix", "C", "RED", "[db] leave page, COMMON §C.2 viewers: request form shown to owner · manager · staff with request + decide keys (with the employee picker) and to the linked employee with hr.leave.request (no picker) — as today · NOT shown to a linked employee without the key (payroll officer · leave reader) nor to an on-behalf viewer without the key (hr.employee.create only): there the page prints the existing no-permission sentence (th · en) · unlinked viewers have no form, as today · plain member / other tenant = 404, as today"),
- d("F2-L2", "F2-3b · no permission", "C", "RED", "[db] requestLeaveAction by 5 viewers without hr.leave.request (linked payroll officer · linked leave reader · hr.employee.create holder posting another employee · plain member · member of another tenant) + an empty form + an unknown employee id: returns { ok: false, code, reason } (no throw) · ONE byte-identical answer for all · th of the code = reason = an existing no-permission sentence · no key name / unit id in it · nothing written"),
+ d("F2-L2", "F2-3b · no permission", "C", "RED", "[db] requestLeaveAction by 5 viewers without hr.leave.request (linked payroll officer · linked leave reader · hr.employee.create holder posting another employee · plain member · member of another tenant) + an empty form + an unknown employee id + the SECOND key test (holder of the keys whose branch list passes the HR scope but not the core unit test, filing for an employee of that branch): returns { ok: false, code, reason } (no throw) · ONE byte-identical answer for all · th of the code = reason = th of hr.hub.noAccess · no key name / unit id in it · nothing written"),
  d("F2-L3", "F2-3b · overlap", "C", "RED", "[db] a second request on dates that already carry a pending leave (own · on behalf): { ok: false, code, reason } — reason = the overlap sentence of leave-rules.ts · th of the code = reason · code ≠ the no-permission code · no new leave / approval request / event"),
  d("F2-L4", "F2-3 · success rows", "C", "GREEN", "[db] [control] success (own · on behalf by the manager), shop with an approval chain: exactly one leave (PENDING · posted employeeId of a plain employee ignored · filedById null / = manager) + exactly one PENDING approval request + one hr.leave.submitted event · the stored leave row equals, column for column, the row the service itself writes for the same input"),
  d("F2-L5", "F2-3 · success result", "M", "RED", "[db] the same success calls return exactly { ok: true }"),
- d("F2-L6", "F2-3 · scope", "M", "GREEN", "[db] [control] every other refusal keeps today's bytes (thrown HrLeaveRequestError, or — if the builder also turns it into a result — reason = the same text): key holder not linked to an employee · a rule refusal of the service (to-date before from-date) · a form without dates neither throws nor writes · nothing written"),
- d("F2-L7", "F2-3 · on screen", "C", "RED", "[db] the request form of the real leave page, pressed: overlap → redirect to the leave page with a code only (no sentence in the URL) and the page that opens shows the overlap sentence once more in role=alert (th · en text of the code) · the same form pressed by a viewer without the key → the no-permission sentence the same way · an unknown / free-text code shows nothing (allowlist) · success → no alert, one new leave"),
+ d("F2-L6", "F2-3 · every leave refusal", "C", "RED", "[db] every refusal that is an HrLeaveRequestError today is RETURNED { ok: false, code, reason } — reason = today's sentence (asked from the service itself for the same input), th of the code = reason, nothing written: not linked to an employee · to-date before from-date · half day over two days · hours on a type without hours · unknown leave type · employee ended · employee not found · outside the employment dates · all days are holidays · [control] a refusal that is neither HrLeaveRequestError nor ForbiddenError (other-branch target of a branch manager) keeps today's bytes, thrown or returned · a form without dates neither throws nor writes"),
+ d("F2-L7", "F2-3 · on screen", "C", "RED", "[db] the request form of the real leave page, pressed: overlap → redirect to the leave page with a code only (no sentence in the URL) and the page that opens shows the overlap sentence once more in role=alert (th · en text of the code) · the same form pressed by a viewer without the key → the no-permission sentence the same way · a rule refusal (to-date before from-date) the same way · EVERY code of the block is on the page's allowlist (the page prints its th text in role=alert) · an unknown / free-text code shows nothing · success → no alert, one new leave"),
  d("F2-Z1", "residue", "M", "GREEN", "[db] fix-round-2 fixtures removed"),
 ];
 type Chk = (id: string, ok: boolean, want: string, got: string) => void;
@@ -53,7 +55,7 @@ export function f2ActsDiff(pin: string, now: string): string[] {
 /** sentences the product already has at `pin`: th message values · string constants / rule texts of the leave sources */
 function existing(pin: string): Set<string> {
  const out = new Set<string>(Object.values(flatJ(j(fileAt(pin, TH)))).filter((v): v is string => typeof v === "string"));
- for (const f of ["src/lib/modules/hr/leave-rules.ts", "src/lib/modules/hr/service.ts", D_ACT]) for (const m of (fileAt(pin, f) ?? "").matchAll(/(?:^|\n)\s*(?:export )?(?:const \w+ =|\w+:) "([^"\n]*)"[,;]?/g)) out.add(m[1]!);
+ for (const f of ["src/lib/modules/hr/leave-rules.ts", "src/lib/modules/hr/time-rules.ts", "src/lib/modules/hr/service.ts", D_ACT]) for (const m of (fileAt(pin, f) ?? "").matchAll(/(?:^|\n)\s*(?:export )?(?:const \w+ =|\w+:) "([^"\n]*)"[,;]?/g)) out.add(m[1]!);
  return out;
 }
 const formOf = (html: string) => { const at = html.indexOf('name="toDate"'), s = at < 0 ? -1 : html.lastIndexOf("<form", at); return s < 0 ? "" : html.slice(s, html.indexOf("</form>", at) + 7); };
@@ -65,6 +67,8 @@ export async function f2Run(x: { BASE: string; chk: Chk; imp: (s: string) => Pro
  const { BASE, chk, imp, SUITE } = x, PIN = pinnedBase(VIS5E_FIX2_BASE, BASE, "QC_VIS5E_FIX2_BASE"), at = (f: string) => fileAt(PIN, f) ?? "";
  const thN = flatJ(j(rd(TH))), enN = flatJ(j(rd(EN))), thP = flatJ(j(at(TH))), acts0 = at(D_ACT), actsN = rd(D_ACT), code = (s: string) => stripComments(s);
  const OVERLAP = /\n\s*overlap: "([^"\n]*)"/.exec(at("src/lib/modules/hr/leave-rules.ts"))?.[1] ?? "∅overlap", NOPERM = NOPERM_KEYS.map((k) => String(thP[k] ?? `∅${k}`)), NO_EMP = /const LEAVE_NO_EMPLOYEE = "([^"\n]*)"/.exec(acts0)?.[1] ?? "∅noEmp";
+ const txtOf = (f: string, n: string, c = false) => (c ? new RegExp(`const ${n} = "([^"\\n]*)"`) : new RegExp(`\\n\\s*${n}: "((?:[^"\\\\\\n]|\\\\.)*)"`)).exec(at(f))?.[1]?.replace(/\\"/g, '"') ?? `∅${n}`;
+ const NEED: [string, string][] = [...REQ_RULES.leave.map((n) => [n, txtOf("src/lib/modules/hr/leave-rules.ts", n)] as [string, string]), ...REQ_RULES.time.map((n) => [n, txtOf("src/lib/modules/hr/time-rules.ts", n)] as [string, string]), ...REQ_RULES.consts.map((n) => [n, txtOf(n === "LEAVE_NO_EMPLOYEE" ? D_ACT : "src/lib/modules/hr/service.ts", n, true)] as [string, string])];
  // F2-N1
  {
   const M = " // HR VIS-5e · D ◂", G = '  assertHrCan(auth, "hr.leave.request");\n  const onBehalf', judge = (b: string, mk = M) => dFnsOk(D_ACT, acts0, b, diffT(acts0, b));
@@ -107,17 +111,18 @@ export async function f2Run(x: { BASE: string; chk: Chk; imp: (s: string) => Pro
   const keys = Object.keys(thN).filter((k) => k.startsWith(`${REQ_BLOCK}.`)), ek = Object.keys(enN).filter((k) => k.startsWith(`${REQ_BLOCK}.`)), EX = existing(PIN), bad: string[] = [];
   if (keys.length < 2) bad.push(`${REQ_BLOCK}: ${keys.length} th key(s)`);
   if (keys.slice().sort().join() !== ek.slice().sort().join()) bad.push("th / en keys differ");
-  if (!keys.some((k) => thN[k] === OVERLAP)) bad.push("no code whose th = the overlap sentence");
+  for (const [n, t] of NEED) if (t.startsWith("∅")) bad.push(`control: ${t} not found at the fix-2 base`); else if (!keys.some((k) => thN[k] === t)) bad.push(`no code for ${n}`);
+  if (thN[`${REQ_BLOCK}.failed`] !== thP["hr.leave.cancelMsg.failed"] || NEED.some(([, t]) => t === thN[`${REQ_BLOCK}.failed`])) bad.push("no code «failed» with the th of hr.leave.cancelMsg.failed");
   if (!keys.some((k) => NOPERM.includes(String(thN[k])))) bad.push(`no code whose th = ${NOPERM_KEYS.join(" | ")}`);
-  for (const k of keys) { const t = thN[k], e = enN[k], c = k.slice(REQ_BLOCK.length + 1); if (typeof t !== "string" || !EX.has(t) || !THAI.test(t)) bad.push(`${c}: th is not a sentence the product already has`); if (typeof e !== "string" || !e.trim()) bad.push(`${c}: en missing`); else if (THAI.test(e) || e.length > 100) bad.push(`${c}: en ${THAI.test(e) ? "has Thai" : `${e.length} characters`}`); if (!/^[\w]{1,40}$/.test(c)) bad.push(`${c}: code shape`); }
+  for (const k of keys) { const t = thN[k], e = enN[k], c = k.slice(REQ_BLOCK.length + 1); if (typeof t !== "string" || !EX.has(t) || !THAI.test(t)) bad.push(`${c}: th is not a sentence the product already has`); if (typeof e !== "string" || !e.trim()) bad.push(`${c}: en missing`); else if (NOPERM.includes(String(t)) ? THAI.test(e) || e.length > 100 : e !== t && (THAI.test(e) || e.length > 100)) bad.push(`${c}: en ${THAI.test(e) ? "has Thai and is not the th sentence" : `${e.length} characters`}`); if (!/^[\w]{1,40}$/.test(c)) bad.push(`${c}: code shape`); }
   if (!EX.has(OVERLAP) || NOPERM.some((t) => !EX.has(t)) || EX.has("ประโยคที่ไม่มีในระบบ qc")) bad.push("control: existing-sentence set");
-  chk("F2-M1", !bad.length, "codes with existing sentences", L(bad));
+  chk("F2-M1", !bad.length, "codes with existing sentences", `${bad.length}: ${L(bad, 5)}`);
  }
- try { await f2Db(chk, imp, SUITE, { thN, enN, OVERLAP, NOPERM, NO_EMP }); } catch (e) { console.log(`🔴 fix-round-2 DB part: ${errText(e)} ${(e as Error)?.stack?.split("\n").slice(1, 3).join(" | ")}`); }
+ try { await f2Db(chk, imp, SUITE, { thN, enN, OVERLAP, NOPERM, NO_EMP, RANGE: NEED.find(([n]) => n === "leaveRange")?.[1] ?? "∅leaveRange" }); } catch (e) { console.log(`🔴 fix-round-2 DB part: ${errText(e)} ${(e as Error)?.stack?.split("\n").slice(1, 3).join(" | ")}`); }
 }
 
-async function f2Db(chk: Chk, imp: (s: string) => Promise<Any>, SUITE: string, K: { thN: Record<string, unknown>; enN: Record<string, unknown>; OVERLAP: string; NOPERM: string[]; NO_EMP: string }): Promise<void> {
- const { thN, enN, OVERLAP, NOPERM, NO_EMP } = K, { P, coreHash } = await qc4Env(SUITE), SYS = (await import("@/lib/modules/system/service" as string)) as Any, APPR = (await import("@/lib/modules/approval/service" as string)) as Any, SVC = (await import("@/lib/modules/hr/service" as string)) as Any;
+async function f2Db(chk: Chk, imp: (s: string) => Promise<Any>, SUITE: string, K: { thN: Record<string, unknown>; enN: Record<string, unknown>; OVERLAP: string; NOPERM: string[]; NO_EMP: string; RANGE: string }): Promise<void> {
+ const { thN, enN, OVERLAP, NOPERM, NO_EMP, RANGE } = K, { P, coreHash } = await qc4Env(SUITE), SYS = (await import("@/lib/modules/system/service" as string)) as Any, APPR = (await import("@/lib/modules/approval/service" as string)) as Any, SVC = (await import("@/lib/modules/hr/service" as string)) as Any;
  const tag = tagOf(String(Date.now())) + Math.random().toString(36).slice(2, 5).replace(/\d/g, "q"), SLUG = `qc-hr-v5e2-${tag}`, fx = makeFixtures(P, coreHash, SLUG);
  const mute = async <T,>(f: () => Promise<T>): Promise<T> => { const e = console.error; console.error = () => undefined; try { return await f(); } finally { console.error = e; } };
  const caught = (e: unknown): Res => { const g = String((e as Any)?.digest ?? ""); return g.startsWith("NEXT_REDIRECT") ? { kind: "REDIRECT", url: g.split(";").slice(2, -2).join(";") } : { kind: "THROW", name: (e as Any)?.name ?? "Error", msg: (e as Any)?.message ?? String(e) }; };
@@ -126,11 +131,14 @@ async function f2Db(chk: Chk, imp: (s: string) => Promise<Any>, SUITE: string, K
   const T = await fx.newTenant("", "QC V5e2 shop"), T2 = await fx.newTenant("-b", "QC V5e2 other shop"), U1 = await fx.newUnit(T, `QCV5e2 one ${tag}`, "u1");
   const S = (await SYS.createSystem(T, "HR", `HR ${tag}`)).id as string, SB = (await SYS.createSystem(T2, "HR", `HRB ${tag}`)).id as string; await SYS.linkUnit(T, S, U1).catch(() => undefined);
   const PK = { "hr.payroll.read": true, "hr.payroll.create": true, "hr.payroll.approve": true, "hr.payroll.pay": true, "hr.payroll.reverse": true }, REQ = { "hr.leave.request": true };
-  const mk = (k: string, r: "OWNER" | "MANAGER" | "STAFF", p: Record<string, boolean>, t = T) => fx.mkUser(t, k, `QCV5e2 ${k} ${tag}`, r, [], p);
+  const U2 = await fx.newUnit(T, `QCV5e2 two ${tag}`, "u2"); await SYS.linkUnit(T, S, U2).catch(() => undefined);
+  const mk = (k: string, r: "OWNER" | "MANAGER" | "STAFF", p: Record<string, boolean>, t = T, ua: string[] = []) => fx.mkUser(t, k, `QCV5e2 ${k} ${tag}`, r, ua, p);
   const W: Record<string, Any> = { owner: await mk("owner", "OWNER", {}), mgr: await mk("mgr", "MANAGER", {}), both: await mk("both", "STAFF", { ...REQ, "hr.leave.decide": true }), self: await mk("self", "STAFF", REQ), paySelf: await mk("payself", "STAFF", PK), reader: await mk("reader", "STAFF", { "hr.leave.read": true }),
-   key: await mk("key", "STAFF", { "hr.employee.create": true }), pay: await mk("pay", "STAFF", PK), req2: await mk("req2", "STAFF", REQ), member: await mk("member", "STAFF", {}), t2owner: await mk("t2owner", "OWNER", {}, T2), t2member: await mk("t2member", "STAFF", {}, T2) };
+   key: await mk("key", "STAFF", { "hr.employee.create": true }), pay: await mk("pay", "STAFF", PK), req2: await mk("req2", "STAFF", REQ), member: await mk("member", "STAFF", {}), t2owner: await mk("t2owner", "OWNER", {}, T2), t2member: await mk("t2member", "STAFF", {}, T2),
+   pad: await mk("pad", "STAFF", { ...REQ, "hr.leave.decide": true }, T, [` ${U1}`]) /* HR scope trims the id (branch U1) · core canAccessUnit compares the raw string ⇒ the first key test passes, the second (unit of the target) refuses — the only way to reach it: every other branch mismatch is stopped by hrTarget first */, mgrU1: await mk("mgru1", "MANAGER", {}, T, [U1]) };
   const emp = (n: string, linkedUserId?: string) => fx.mkEmp(T, S, `QCV5e2 ${n} ${tag}`, { unitId: U1, startDate: "2020-01-01", linkedUserId });
-  const E = { self: await emp("eSelf", W.self.id), ps: await emp("ePs", W.paySelf.id), rd: await emp("eRd", W.reader.id), x: await emp("eX"), y: await emp("eY") }; await fx.mkEmp(T2, SB, `QCV5e2 eT2 ${tag}`, { startDate: "2020-01-01" });
+  const E = { self: await emp("eSelf", W.self.id), ps: await emp("ePs", W.paySelf.id), rd: await emp("eRd", W.reader.id), x: await emp("eX"), y: await emp("eY"), end: await fx.mkEmp(T, S, `QCV5e2 eEnd ${tag}`, { unitId: U1, startDate: "2020-01-01", active: false }), out: await fx.mkEmp(T, S, `QCV5e2 eOut ${tag}`, { unitId: U1, startDate: "2020-01-01", endDate: "2030-12-31" }), u2: await fx.mkEmp(T, S, `QCV5e2 eU2 ${tag}`, { unitId: U2, startDate: "2020-01-01" }) };
+  await P.hrHoliday.create({ data: { tenantId: T, systemId: S, date: new Date("2031-04-14T00:00:00Z"), name: `QCV5e2 หยุด ${tag}`, kind: "PUBLIC" } }); await fx.mkEmp(T2, SB, `QCV5e2 eT2 ${tag}`, { startDate: "2020-01-01" });
   await APPR.createPolicy({ tenantId: T }, { name: `QCV5e2 ลา ${tag}`, entityType: "HrLeave", systemId: S, steps: [{ order: 1, approverRole: "OWNER" }] });
   const ACT = await imp("@/lib/modules/hr/actions"), LP = await imp("@/app/app/sys/[id]/hr/leave/page"), SP = await imp("@/app/app/sys/[id]/hr/settings/page"), DR = await imp("@/lib/modules/hr/date-fields-rules"), PATH = `/app/sys/${S}/hr/leave`;
   const page = (mod: Any, path: string, w: Any, sp: Record<string, string>, lc: "th" | "en"): Promise<Rendered> => (mod.__err ? Promise.resolve({ html: "", client: [], clientText: "", err: String(mod.__err) }) : mute(() => renderPage(mod, w.cookie, path, { id: S }, sp, lc)));
@@ -194,22 +202,35 @@ async function f2Db(chk: Chk, imp: (s: string) => Promise<Any>, SUITE: string, K
   let noPermCode = "";
   {
    const bad: string[] = [], s0 = await snap(), outs: [string, Res][] = [];
-   for (const [n, w, f] of [["payroll officer (linked)", W.paySelf, form(D.free)], ["leave reader (linked)", W.reader, form(D.free)], ["hr.employee.create holder for another", W.key, form(D.free, { employeeId: E.x })], ["plain member", W.member, form(D.free)], ["member of another tenant", W.t2member, form(D.free)], ["empty form", W.paySelf, {}], ["unknown employee id", W.key, form(D.free, { employeeId: "qcv5e2nosuchemployee" })]] as [string, Any, Record<string, string>][]) outs.push([n, await call(ACT.requestLeaveAction, w, f, PATH)]);
+   for (const [n, w, f] of [["payroll officer (linked)", W.paySelf, form(D.free)], ["leave reader (linked)", W.reader, form(D.free)], ["hr.employee.create holder for another", W.key, form(D.free, { employeeId: E.x })], ["plain member", W.member, form(D.free)], ["member of another tenant", W.t2member, form(D.free)], ["empty form", W.paySelf, {}], ["unknown employee id", W.key, form(D.free, { employeeId: "qcv5e2nosuchemployee" })], ["second key test (unit of the target)", W.pad, form(D.free, { employeeId: E.x })]] as [string, Any, Record<string, string>][]) outs.push([n, await call(ACT.requestLeaveAction, w, f, PATH)]);
    const first = outs[0]![1], v = first.v as Any;
    for (const [n, r] of outs) { const q = r.v as Any; if (r.kind !== "RET" || q?.ok !== false || typeof q?.code !== "string" || typeof q?.reason !== "string") bad.push(`${n}: ${show(r)}`); else if (JSON.stringify(q) !== JSON.stringify(v)) bad.push(`${n}: answer differs from the first`); }
-   if (first.kind === "RET" && v?.ok === false) { noPermCode = String(v.code); if (!NOPERM.includes(v.reason) || thN[`${REQ_BLOCK}.${v.code}`] !== v.reason) bad.push(`reason «${String(v.reason).slice(0, 50)}» is not ${NOPERM_KEYS.join(" | ")} / th of the code`); if (/hr\.|@|leave\.request/.test(JSON.stringify(v)) || Object.keys(v).sort().join() !== "code,ok,reason") bad.push(`answer carries more than a code + sentence: ${JSON.stringify(v).slice(0, 80)}`); if (v.code === overlapCode) bad.push("same code as overlap"); }
+   if (first.kind === "RET" && v?.ok === false) { noPermCode = String(v.code); if (!NOPERM.includes(v.reason) || thN[`${REQ_BLOCK}.${v.code}`] !== v.reason) bad.push(`reason «${String(v.reason).slice(0, 50)}» is not ${NOPERM_KEYS.join(" | ")} / th of the code`); if (/hr\.|@|leave\.request/.test(JSON.stringify(v)) || JSON.stringify(outs.map(([, r]) => r)).includes(U1) || Object.keys(v).sort().join() !== "code,ok,reason") bad.push(`answer carries more than a code + sentence: ${JSON.stringify(v).slice(0, 80)}`); if (v.code === overlapCode) bad.push("same code as overlap"); }
    if (s0 !== (await snap())) bad.push("rows changed");
    chk("F2-L2", !bad.length, "{ ok: false, code, reason } — one answer for all", L(bad, 8));
   }
-  // ── F2-L6 · other refusals as today ──
+  // ── F2-L6 · every leave refusal is returned ──
   {
-   const bad: string[] = [], s0 = await snap(), asToday = (n: string, r: Res, text: string) => { const v = r.v as Any; if (!((r.kind === "THROW" && r.name === "HrLeaveRequestError" && r.msg === text) || (r.kind === "RET" && v?.ok === false && v?.reason === text))) bad.push(`${n}: ${show(r)} — today «${text.slice(0, 40)}»`); };
-   asToday("not linked", await call(ACT.requestLeaveAction, W.req2, form(D.free), PATH), NO_EMP);
-   let rule = ""; try { await SVC.requestLeave({ tenantId: T, systemId: S }, { employeeId: E.self, actorUserId: W.self.id, type: "PERSONAL", fromDate: "2031-04-09", toDate: "2031-04-08", reason: null, policyId: null, halfDay: null, hours: null }); rule = "∅ the service accepted it"; } catch (e) { rule = (e as Any)?.name === "HrLeaveRequestError" ? String((e as Any).message) : `∅ ${errText(e)}`; }
-   if (rule.startsWith("∅") || rule === OVERLAP) bad.push(`control premise: ${rule}`); else asToday("to before from", await call(ACT.requestLeaveAction, W.self, { ...form("2031-04-09"), toDate: "2031-04-08" }, PATH), rule);
+   const bad: string[] = [], done: string[] = [], inputOf = (w: Any, f: Record<string, string>, employeeId: string) => ({ employeeId, actorUserId: w.id, type: "PERSONAL", fromDate: f.fromDate, toDate: f.toDate, reason: f.reason || null, policyId: f.policyId || null, halfDay: f.halfDay || null, hours: f.hours || null });
+   const CASES: [string, Any, Record<string, string>, string | null][] = [ // name · viewer · form · employee the service is asked about (null = the action's own LEAVE_NO_EMPLOYEE)
+    ["not linked", W.req2, form(D.free), null], ["to before from", W.self, { ...form("2031-04-09"), toDate: "2031-04-08" }, E.self], ["half day over two days", W.self, { ...form("2031-04-21"), toDate: "2031-04-22", halfDay: "AM" }, E.self], ["hours on a type without hours", W.self, form("2031-04-21", { hours: "3" }), E.self],
+    ["unknown leave type", W.self, form("2031-04-21", { policyId: "qcv5e2nosuchpolicy" }), E.self], ["employee ended", W.mgr, form(D.free, { employeeId: E.end }), E.end], ["employee not found", W.mgr, form(D.free, { employeeId: "qcv5e2nosuchemployee" }), "qcv5e2nosuchemployee"],
+    ["outside the employment dates", W.mgr, form(D.free, { employeeId: E.out }), E.out], ["all days are holidays", W.self, form("2031-04-14"), E.self]];
+   const texts: string[] = [];
+   for (const [n, w, f, e] of CASES) { let t = NO_EMP; if (e) try { await SVC.requestLeave({ tenantId: T, systemId: S }, inputOf(w, f, e)); t = "∅ the service accepted it"; } catch (x) { t = (x as Any)?.name === "HrLeaveRequestError" ? String((x as Any).message) : `∅ ${errText(x)}`; } texts.push(t); if (t.startsWith("∅") || t === OVERLAP) bad.push(`premise ${n}: ${t.slice(0, 60)}`); }
+   const s0 = await snap();
+   for (const [k, [n, w, f]] of CASES.entries()) {
+    const text = texts[k]!, r = await call(ACT.requestLeaveAction, w, f, PATH), v = r.v as Any;
+    if (text.startsWith("∅")) continue;
+    if (r.kind !== "RET" || v?.ok !== false || v?.reason !== text || typeof v?.code !== "string" || (thN[`${REQ_BLOCK}.${v.code}`] !== text && v.code !== "failed") || Object.keys(v).sort().join() !== "code,ok,reason") bad.push(`${n}: ${show(r)}${r.kind === "THROW" && r.msg === text ? " (= today's text, thrown)" : ` — today «${text.slice(0, 30)}»`}`); else done.push(v.code);
+   }
+   if (new Set(texts).size < 8) bad.push(`premise: only ${new Set(texts).size} different sentences`);
+   // control: a refusal that is not an HrLeaveRequestError / ForbiddenError (branch of the target, hrTarget) keeps today's bytes
+   const br = await call(ACT.requestLeaveAction, W.mgrU1, form(D.free, { employeeId: E.u2 }), PATH), bv = br.v as Any;
+   if (!((br.kind === "THROW" && br.name === "HrBranchError" && THAI.test(br.msg ?? "")) || (br.kind === "RET" && bv?.ok === false && THAI.test(String(bv?.reason)))) || JSON.stringify(br).includes(U2)) bad.push(`control other branch: ${show(br)}`);
    const nd = await call(ACT.requestLeaveAction, W.self, { systemId: S }, PATH); if (nd.kind !== "RET") bad.push(`no dates: ${show(nd)}`);
    if (s0 !== (await snap())) bad.push("rows changed");
-   chk("F2-L6", !bad.length, "today's bytes", L(bad));
+   chk("F2-L6", !bad.length, `${CASES.length} refusals returned with today's sentence`, `${bad.length}: ${L(bad, 9)} · codes ${done.join(",") || "-"}`);
   }
   // ── F2-L7 · on screen ──
   {
@@ -217,18 +238,24 @@ async function f2Db(chk: Chk, imp: (s: string) => Promise<Any>, SUITE: string, K
    if (typeof act !== "function" || hidden.systemId !== S) bad.push(`no request form action on the page (${r0.err.slice(0, 60)} systemId=${hidden.systemId})`);
    else {
     const press = (w: Any, day: string) => call(act, w, { ...hidden, type: "PERSONAL", fromDate: day, toDate: day }, PATH), base = async (w: Any, lc: "th" | "en") => alerts((await page(LP, PATH, w, {}, lc)).html).length;
-    for (const [n, w, day, th, c] of [["overlap", W.self, D.own, OVERLAP, overlapCode], ["no permission", W.paySelf, D.free, "", noPermCode]] as [string, Any, string, string, string][]) {
-     const s0 = await snap(), r = await press(w, day);
+    let pk = "";
+    for (const [n, w, day, th, c, to] of [["overlap", W.self, D.own, OVERLAP, overlapCode, ""], ["no permission", W.paySelf, D.free, "", noPermCode, ""], ["to before from", W.self, "2031-04-09", RANGE, Object.keys(thN).find((k) => k.startsWith(`${REQ_BLOCK}.`) && thN[k] === RANGE)?.slice(REQ_BLOCK.length + 1) ?? "", "2031-04-08"]] as [string, Any, string, string, string, string][]) {
+     const s0 = await snap(), r = to ? await call(act, w, { ...hidden, type: "PERSONAL", fromDate: day, toDate: to }, PATH) : await press(w, day);
      if (s0 !== (await snap())) bad.push(`${n}: rows changed`);
      if (r.kind !== "REDIRECT") { bad.push(`${n}: ${show(r)}`); continue; }
      const u = new URL(r.url ?? "", "http://x"), sp = Object.fromEntries(u.searchParams.entries());
      if (u.pathname !== PATH || !Object.keys(sp).length || !Object.values(sp).every((q) => /^[\w.-]{1,40}$/.test(q)) || THAI.test(decodeURIComponent(r.url ?? ""))) { bad.push(`${n}: url ${String(r.url).slice(0, 120)}`); continue; }
+     if (n === "overlap") pk = Object.keys(sp).find((k) => sp[k] === c) ?? "";
      for (const lc of ["th", "en"] as const) {
       const want = lc === "th" ? (th ? [th] : NOPERM) : c ? [String(enN[`${REQ_BLOCK}.${c}`] ?? "∅")] : ["∅ code unknown (F2-L2/L3 red)"], q = await page(LP, PATH, w, sp, lc), hit = alerts(q.html).filter((t) => want.some((x) => t.includes(x))), n0 = await base(w, lc);
       if (hit.length !== 1 || alerts(q.html).length !== n0 + 1) bad.push(`${n}/${lc}: «${want[0]!.slice(0, 24)}» in role=alert ×${hit.length} (alerts ${alerts(q.html).length}, without the code ${n0}) ${q.err.slice(0, 40)}`);
      }
      for (const junk of ["qcjunk_zz", "ข้อความอิสระ qc"]) { const q = await page(LP, PATH, w, Object.fromEntries(Object.keys(sp).map((k) => [k, junk])), "th"); if (q.err || textOfHtml(q.html).includes(junk) || alerts(q.html).length !== (await base(w, "th"))) bad.push(`${n}: code «${junk}» is shown / raises an alert ${q.err.slice(0, 40)}`); }
     }
+    // every code of the block is on the allowlist
+    const codes = Object.keys(thN).filter((k) => k.startsWith(`${REQ_BLOCK}.`)).map((k) => k.slice(REQ_BLOCK.length + 1)), off: string[] = [];
+    if (!pk) bad.push("allowlist: the parameter that carries the code is unknown (overlap press red)"); else for (const c of codes) { const q = await page(LP, PATH, W.self, { [pk]: c }, "th"); if (alerts(q.html).filter((t) => t.includes(String(thN[`${REQ_BLOCK}.${c}`]))).length !== 1) off.push(c); }
+    if (off.length || (pk && codes.length < 2)) bad.push(`allowlist: ${off.length} of ${codes.length} codes not shown (${off.slice(0, 6).join(",")})`);
     const before = (await leaves(E.self)).length, ok = await press(W.self, D.press), after = await leaves(E.self), u = ok.kind === "REDIRECT" ? new URL(ok.url ?? "", "http://x") : null;
     if (ok.kind === "THROW" || (u && u.pathname !== PATH) || after.length !== before + 1) bad.push(`success: ${show(ok)} leaves +${after.length - before}`);
     else { const q = await page(LP, PATH, W.self, u ? Object.fromEntries(u.searchParams.entries()) : {}, "th"); if (q.err || alerts(q.html).length !== (await base(W.self, "th"))) bad.push(`success: an alert on the page that opens ${q.err.slice(0, 40)}`); }

@@ -56,7 +56,7 @@ index a4657ddc2..eaea36bb6 100644
     "page": "/app/sys/[id]/hr/leave",
     "testid": "hr-leave-balance",
 diff --git a/src/app/app/sys/[id]/hr/leave/page.tsx b/src/app/app/sys/[id]/hr/leave/page.tsx
-index f0ca281c4..f1ff09648 100644
+index f0ca281c4..8ea1ebe25 100644
 --- a/src/app/app/sys/[id]/hr/leave/page.tsx
 +++ b/src/app/app/sys/[id]/hr/leave/page.tsx
 @@ -1,4 +1,5 @@
@@ -66,12 +66,13 @@ index f0ca281c4..f1ff09648 100644
  import { requireTenant } from "@/lib/core/context";
  import { prisma } from "@/lib/core/db";
  import { systemDef } from "@/lib/systems";
-@@ -10,20 +11,29 @@ import { ModuleTabs } from "@/components/module-tabs";
+@@ -10,20 +11,30 @@ import { ModuleTabs } from "@/components/module-tabs";
  import { getTranslations } from "next-intl/server"; // HR VIS-5e · A ◂ L2
  
  // หน้าย่อย "ใบลา" ของระบบ HR — ใบลารออนุมัติ + ยื่นใบลา + ประวัติการลา
 -export default async function HrLeavePage({ params }: { params: Promise<{ id: string }> }) {
-+const LEAVE_MSG = ["noPermission", "overlap"]; // HR VIS-5e · A ◂ F2-3 allowlist
++import thMessages from "@/messages/th/common.json"; // HR VIS-5e · A ◂
++const LEAVE_MSG = Object.keys(thMessages.hr.leave.requestMsg); // HR VIS-5e · A ◂ F2-3 allowlist
 +export default async function HrLeavePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams?: Promise<{ lmsg?: string }> }) { // HR VIS-5e · A ◂
    const { id } = await params;
 +  const lmsg = (await searchParams)?.lmsg; // HR VIS-5e · A ◂
@@ -121,7 +122,7 @@ index b657b25ae..1789513c9 100644
              <button type="submit" className={`${ghost} min-w-11`} data-testid="hr-settings-holiday-year-go">{/* HR VIS-5d ▸ กว้าง ≥ 44 px ◂ */}
                {t("holidays.year")}
 diff --git a/src/lib/modules/hr/actions.ts b/src/lib/modules/hr/actions.ts
-index 9210f89c1..9b1706429 100644
+index 9210f89c1..7cb174bf4 100644
 --- a/src/lib/modules/hr/actions.ts
 +++ b/src/lib/modules/hr/actions.ts
 @@ -414,10 +414,10 @@ export async function kioskClockAction(systemId: string, _prev: KioskState, form
@@ -137,7 +138,7 @@ index 9210f89c1..9b1706429 100644
    const onBehalf = hrPageAccessOf(hrViewerOf(auth)).leaveOnBehalf; // HR PRIV-3 ▸ ยื่นแทน = สองคีย์เดิม (hr.employee.create ∨ hr.leave.decide) ย้ายไปที่ privacy.ts ที่เดียว — ฟอร์มหน้าใบลาใช้ค่าเดียวกัน ◂
    let systemId = String(formData.get("systemId") ?? "");
    const posted = onBehalf ? String(formData.get("employeeId") ?? "").trim() : ""; // พนักงานทั่วไป: ไม่อ่านช่องนี้เลย
-@@ -425,7 +425,7 @@ export async function requestLeaveAction(formData: FormData) {
+@@ -425,16 +425,16 @@ export async function requestLeaveAction(formData: FormData) {
    const type = (LEAVE_TYPES.has(rawType as HrLeaveType) ? rawType : "PERSONAL") as HrLeaveType;
    const fromDate = String(formData.get("fromDate") ?? "").trim();
    const toDate = String(formData.get("toDate") ?? "").trim();
@@ -146,6 +147,17 @@ index 9210f89c1..9b1706429 100644
    let employeeId = posted;
    if (employeeId) {
      // HR H1.1 ▸ R5: ยื่นแทน = แถวที่มีวันที่ ⇒ สาขาประจำ หรือยืมตัวที่ครอบวันเริ่มลา ◂
+     const t = await hrTarget(auth, { tenantId: auth.active.tenantId, systemId }, employeeId, /^\d{4}-\d{2}-\d{2}$/.test(fromDate) ? new Date(`${fromDate}T00:00:00Z`) : new Date());
+-    assertHrCan(auth, "hr.leave.request", t.unitId);
++    if (!evaluate(memberOf(auth), { module: "hr", action: "hr.leave.request", ...(t.unitId ? { unitId: t.unitId } : {}) })) return leaveRefusal("noPermission"); // HR VIS-5e · D ◂
+   }
+   if (!employeeId) {
+     const own = await employeeOfUser(auth.active.tenantId, auth.active.userId);
+-    if (!own) throw new HrLeaveRequestError(LEAVE_NO_EMPLOYEE);
++    if (!own) return leaveRefusalOf(LEAVE_NO_EMPLOYEE); // HR VIS-5e · D ◂
+     employeeId = own.employeeId;
+     systemId = own.systemId; // ใบลาอยู่ในระบบ HR ของแถวพนักงานตัวเอง
+   }
 @@ -442,6 +442,7 @@ export async function requestLeaveAction(formData: FormData) {
    // VIS-1 D3 ▸ ฟอร์มมีช่องประเภทช่องเดียว: ส่งประเภทการลา (policyId) โดยไม่มี type ⇒ หมวด = หมวดของประเภทนั้น (ไม่พบ = ตามเดิม · planLeaveRequest ตอบ policyNf เอง) ◂
    const postedPolicy = String(formData.get("policyId") ?? "").trim();
@@ -154,12 +166,12 @@ index 9210f89c1..9b1706429 100644
    await requestLeave(ctx, {
      employeeId,
      actorUserId: auth.active.userId,
-@@ -455,7 +456,16 @@ export async function requestLeaveAction(formData: FormData) {
+@@ -455,7 +456,19 @@ export async function requestLeaveAction(formData: FormData) {
      hours: String(formData.get("hours") ?? "").trim() || null,
      // ◂ HR H2.7
    });
 +  } catch (e) { // HR VIS-5e · D ◂
-+    if (e instanceof HrLeaveRequestError && e.message === REQUEST_MSG.overlap) return leaveRefusal("overlap");
++    if (e instanceof HrLeaveRequestError) return leaveRefusalOf(e.message);
 +    throw e;
 +  }
    revalidate(systemId);
@@ -168,6 +180,9 @@ index 9210f89c1..9b1706429 100644
 +const REQUEST_MSG = thMessages.hr.leave.requestMsg as Record<string, string>; // HR VIS-5e · D ◂
 +function leaveRefusal(code: string): { ok: false; code: string; reason: string } { // HR VIS-5e · D ◂
 +  return { ok: false, code, reason: REQUEST_MSG[code] ?? "" };
++}
++function leaveRefusalOf(reason: string): { ok: false; code: string; reason: string } { // HR VIS-5e · D ◂
++  return { ok: false, code: Object.entries(REQUEST_MSG).find(([k, t]) => k !== "noPermission" && t === reason)?.[0] ?? "failed", reason };
  }
  
  // HR H2.7 ▸ R10 (Q10) · r2 มติ D3: ไฟล์แนบใบลาปิดในใบนี้ — สองทางนี้ปฏิเสธทุกครั้งด้วยข้อความไทยคงที่ ไม่รับรหัสไฟล์ ไม่เขียนอะไร ไม่สร้างลิงก์ ·
@@ -208,31 +223,71 @@ index 31a59e7fb..fa58e1e2e 100644
              {leaveOnBehalf && ( // HR PRIV-3 ▸ ช่องเลือกพนักงานเฉพาะผู้ยื่นแทนได้ ◂
              <label className={`flex flex-col gap-1 text-xs ${muted}`}>
 diff --git a/src/messages/en/common.json b/src/messages/en/common.json
-index ec859e77e..a715c73c7 100644
+index ec859e77e..699c030da 100644
 --- a/src/messages/en/common.json
 +++ b/src/messages/en/common.json
-@@ -469,6 +469,10 @@
+@@ -469,6 +469,30 @@
        "colUsed": "Used",
        "colLeft": "Left",
        "policyChoose": "Choose a leave type",
 +      "requestMsg": {
 +        "noPermission": "No access yet — contact the shop owner",
-+        "overlap": "These dates already have a pending or approved leave — cancel it first or pick other dates"
++        "failed": "ทำรายการไม่สำเร็จ — กรุณาลองอีกครั้ง",
++        "policyNf": "ไม่พบประเภทการลานี้ หรือปิดใช้แล้ว — กรุณาเลือกใหม่",
++        "halfNotAllowed": "ประเภทการลานี้ลาครึ่งวันไม่ได้",
++        "hoursNotAllowed": "ประเภทการลานี้ลาเป็นชั่วโมงไม่ได้",
++        "hoursBad": "ลาเป็นชั่วโมงได้ครั้งละ 1 วัน จำนวน 1 ถึง 7 ชั่วโมงเต็ม",
++        "halfAndHours": "เลือกลาครึ่งวันหรือลาเป็นชั่วโมงอย่างใดอย่างหนึ่ง",
++        "crossYear": "ใบลาข้ามปีการลา — กรุณาแยกเป็น 2 ใบตามปีการลา",
++        "outOfEmployment": "วันลาอยู่นอกช่วงการจ้างงาน — ตรวจวันที่อีกครั้ง",
++        "noStart": "ยังไม่ได้บันทึกวันเริ่มงานของพนักงาน — ให้ผู้จัดการบันทึกก่อน",
++        "notEligible": "ยังไม่ครบอายุงานสำหรับการลาประเภทนี้",
++        "overlap": "ช่วงนี้มีใบลาที่รออนุมัติหรืออนุมัติแล้ว — ยกเลิกใบเดิมก่อน หรือเลือกวันอื่น",
++        "zeroDays": "ช่วงที่เลือกเป็นวันหยุดทั้งหมด — ไม่ต้องยื่นลา",
++        "balance": "วันลาคงเหลือไม่พอสำหรับใบลานี้ — ดูยอดคงเหลือก่อนยื่น",
++        "badDay": "วันที่ไม่ถูกต้อง",
++        "leaveRange": "วันเริ่มลาต้องไม่หลังวันสิ้นสุด",
++        "halfDayRange": "ลาครึ่งวันได้ครั้งละ 1 วัน",
++        "leaveTooLong": "ใบลาหนึ่งใบยาวได้ไม่เกิน 366 วัน",
++        "employeeNotFound": "ไม่พบพนักงานคนนี้ในระบบพนักงานนี้ — กรุณารีเฟรชหน้าแล้วเลือกใหม่",
++        "employeeEnded": "พนักงานคนนี้พ้นสภาพแล้ว — ยื่นใบลาใหม่ไม่ได้",
++        "noRequester": "ใบลานี้ยังไม่มีบัญชีผู้ยื่น — ให้ผู้จัดการยื่นแทน",
++        "noEmployee": "บัญชีของคุณยังไม่ได้ผูกกับรายชื่อพนักงาน — ให้ผู้จัดการยื่นใบลาแทน หรือขอให้ผู้ดูแลผูกบัญชีก่อน"
 +      },
        "cancelMsg": {
          "invalid": "Some leave details are missing. Please reload the page and try again",
          "notFound": "This leave request was not found in this shop",
 diff --git a/src/messages/th/common.json b/src/messages/th/common.json
-index 77653b5ef..ddcbe23db 100644
+index 77653b5ef..e54c35811 100644
 --- a/src/messages/th/common.json
 +++ b/src/messages/th/common.json
-@@ -469,6 +469,10 @@
+@@ -469,6 +469,30 @@
        "colUsed": "ใช้ไป",
        "colLeft": "คงเหลือ",
        "policyChoose": "เลือกประเภทการลา",
 +      "requestMsg": {
 +        "noPermission": "ยังไม่มีสิทธิ์ — ติดต่อเจ้าของร้าน",
-+        "overlap": "ช่วงนี้มีใบลาที่รออนุมัติหรืออนุมัติแล้ว — ยกเลิกใบเดิมก่อน หรือเลือกวันอื่น"
++        "failed": "ทำรายการไม่สำเร็จ — กรุณาลองอีกครั้ง",
++        "policyNf": "ไม่พบประเภทการลานี้ หรือปิดใช้แล้ว — กรุณาเลือกใหม่",
++        "halfNotAllowed": "ประเภทการลานี้ลาครึ่งวันไม่ได้",
++        "hoursNotAllowed": "ประเภทการลานี้ลาเป็นชั่วโมงไม่ได้",
++        "hoursBad": "ลาเป็นชั่วโมงได้ครั้งละ 1 วัน จำนวน 1 ถึง 7 ชั่วโมงเต็ม",
++        "halfAndHours": "เลือกลาครึ่งวันหรือลาเป็นชั่วโมงอย่างใดอย่างหนึ่ง",
++        "crossYear": "ใบลาข้ามปีการลา — กรุณาแยกเป็น 2 ใบตามปีการลา",
++        "outOfEmployment": "วันลาอยู่นอกช่วงการจ้างงาน — ตรวจวันที่อีกครั้ง",
++        "noStart": "ยังไม่ได้บันทึกวันเริ่มงานของพนักงาน — ให้ผู้จัดการบันทึกก่อน",
++        "notEligible": "ยังไม่ครบอายุงานสำหรับการลาประเภทนี้",
++        "overlap": "ช่วงนี้มีใบลาที่รออนุมัติหรืออนุมัติแล้ว — ยกเลิกใบเดิมก่อน หรือเลือกวันอื่น",
++        "zeroDays": "ช่วงที่เลือกเป็นวันหยุดทั้งหมด — ไม่ต้องยื่นลา",
++        "balance": "วันลาคงเหลือไม่พอสำหรับใบลานี้ — ดูยอดคงเหลือก่อนยื่น",
++        "badDay": "วันที่ไม่ถูกต้อง",
++        "leaveRange": "วันเริ่มลาต้องไม่หลังวันสิ้นสุด",
++        "halfDayRange": "ลาครึ่งวันได้ครั้งละ 1 วัน",
++        "leaveTooLong": "ใบลาหนึ่งใบยาวได้ไม่เกิน 366 วัน",
++        "employeeNotFound": "ไม่พบพนักงานคนนี้ในระบบพนักงานนี้ — กรุณารีเฟรชหน้าแล้วเลือกใหม่",
++        "employeeEnded": "พนักงานคนนี้พ้นสภาพแล้ว — ยื่นใบลาใหม่ไม่ได้",
++        "noRequester": "ใบลานี้ยังไม่มีบัญชีผู้ยื่น — ให้ผู้จัดการยื่นแทน",
++        "noEmployee": "บัญชีของคุณยังไม่ได้ผูกกับรายชื่อพนักงาน — ให้ผู้จัดการยื่นใบลาแทน หรือขอให้ผู้ดูแลผูกบัญชีก่อน"
 +      },
        "cancelMsg": {
          "invalid": "ข้อมูลใบลาไม่ครบ กรุณาเปิดหน้าใหม่แล้วลองอีกครั้ง",
