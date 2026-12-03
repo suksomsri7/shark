@@ -319,7 +319,7 @@ export async function HrLeaveSection({ systemId, flash, onRequest }: { systemId:
         {hadLeaveForm && !showLeaveForm && <p className={`mt-1 text-sm ${muted}`} data-testid="hr-leave-request-none">{tl("requestMsg.noPermission")}</p>}{/* HR VIS-5e · A ◂ F2-3: ไม่มีสิทธิ์ยื่นใบลา = บรรทัดแทนฟอร์ม */}
         {/* ยื่นใบลา */}
         {showLeaveForm && ( // HR PRIV-3 ◂
-          <form action={onRequest ?? requestLeaveAction} className="mt-1 flex flex-wrap items-end gap-2">{/* HR VIS-5e · A ◂ F2-3 */}
+          <form action={onRequest ?? (requestLeaveAction as unknown as (fd: FormData) => Promise<void>)} className="mt-1 flex flex-wrap items-end gap-2">{/* HR VIS-5e · A ◂ F2-3: หน้าใบลาส่ง onRequest เสมอ (พากลับพร้อมรหัสผล) */}
             <input type="hidden" name="systemId" value={systemId} />
             {leaveOnBehalf && ( // HR PRIV-3 ▸ ช่องเลือกพนักงานเฉพาะผู้ยื่นแทนได้ ◂
             <label className={`flex flex-col gap-1 text-xs ${muted}`}>
