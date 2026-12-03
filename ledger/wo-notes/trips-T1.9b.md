@@ -70,3 +70,68 @@
 - ข้อที่เขียวก่อนมีจอ (เหตุผล): PC-1–6 ตัวควบคุม · S-1 ขอบเขต (ยังไม่แตะไฟล์ใด + ตัวควบคุม 2 ชั้นพิสูจน์ว่าแดงได้) · S-3 ตารางตัวช่วยเลน = ตารางข้อสอบ · S-4 ห้ามแตะ (ยังไม่มีการแตะ + ตัวควบคุมตัวจับ) · AC-1–3 ด่านชั้น action ของ T1.9a ที่จอเรียก (ข้อถดถอย — ต้องเขียวต่อหลังรอบ b) · PV-1 P9 ของเส้น action ลองเป็นลูกค้า (T1.9a · ส่วนของจอ = PV-3/PV-4 ยัง notBuilt)
 - `pnpm fitness` 54/54 (`scratchpad/t1.9/fitness-t19b-r0.log`)
 - ยังไม่ได้ตรวจในรอบนี้: ข้อทั้งหมดในกลุ่ม SC TX UI EN NV PV(3–4) ER IV ยังไม่เคยรันกับจอจริง — ผู้สร้างเจอข้อแดงที่น่าจะเป็นของข้อสอบ ⇒ รายงานพร้อมหลักฐาน ไม่แก้ข้อสอบ
+
+---
+
+# ส่วนผู้สร้าง รอบ 1 (3 ธ.ค. 2569 · กิ่ง `wip/trips-t1.9` · commit adea05ee4 + d02a38d61)
+
+## F. สิ่งที่สร้าง
+- หน้า `trips/setup/page.tsx` (บาง: requireUnit → loadSetupVM → `<SetupWizard>` · FORBIDDEN ⇒ `<TripsForbidden />` · BUSY ⇒ throw ให้ขอบเขตผิดพลาด · อื่น ⇒ notFound · `?step=` `?pick=`)
+- `SetupWizard.tsx` กรอบ + แถบ 4 ขั้น (P5) + การ์ดค่าเริ่มต้น 12 แถว (P3 · พับที่ 390) + ตัวจัดรูปค่า + token sessionStorage `trips-setup-token:<unitId>` (ห่อ try · อ่านไม่ได้ ⇒ token ในหน่วยความจำของฟอร์ม · ล้างเมื่อ `complete`)
+- `SetupStepType.tsx` ขั้น 1 + แถวการ์ด (ใช้ซ้ำที่ขั้น 2 แบบลิงก์ `?step=1&pick=`) + กล่องยืนยัน P1 (ทุกคีย์ของ `details.changes` รวม agency)
+- `SetupStepProduct.tsx` ขั้น 2 (ฟอร์ม · ทริปค้าง · มีทริปแล้ว · ขาดสิทธิ์ P7 · กล่องสร้างไม่ครบ ค · แถบสำเร็จ ข5)
+- `SetupStepPay.tsx` ขั้น 3 (พร้อมเพย์ ง1–ง3 · LINE 3 สถานะ) + ชิ้นท้ายของขั้น 2 (แถวรูป/Excel · การ์ดล่าง 3 ใบ) — ย้ายมาเพราะงบ 220 ของ SetupStepProduct
+- `SetupStepLink.tsx` ขั้น 4 + `?step=done` (ลิงก์ · คัดลอก · QR · เปิดรับจอง + เหตุที่ปิด · ช่องทางติดต่อ · คำเตือน E5 · ลองเป็นลูกค้า · รายการทำต่อ)
+- `SetupParts.tsx` ส่งออก `SetupPreviewCard({ preview })` + `useSetupErrText()` (R2) + รายการทำต่อ + กล่องสร้างไม่ครบ + แถบปุ่มล่าง (sticky ที่จอเล็ก) + Notice + ขั้นบันไดคืนเงิน
+- ทางเข้า: ปุ่ม `trips-product-setup` ในกล่องว่าง (ProductsScreen +5/−0 · `canSetup` ส่งผ่าน `Object.assign(list.vm, …)` จาก `loadSetupGate` ในหน้าสินค้า ⇒ ไม่แก้บรรทัดเดิมของ ProductsScreen/หน้า) · `UNIT_NAV.TRIPS` +1 · redirect `/trips` เมื่อหน่วยไม่มีสินค้าสถานะใดเลย (รวม ARCHIVED) ∧ canSetup
+- R1: `cutoffRawOf` (onboarding-core +9) · `SetupPreviewVM.cutoff` (onboarding.ts +4 · import แยกบรรทัดเพื่อไม่แก้บรรทัดเดิม) — `cutoffText` คงเดิม
+- ทะเบียนปุ่ม 46 แถว (37 ตายตัว + 6 แพตเทิร์น + `trips-setup-skip-step` + `trips-setup-done-title` + `trips-product-setup`) · roles: owner/editor (ผู้จัดการ) · viewer = hiddenFor (เข้าไม่ได้ — ดู G7)
+- ฉากภาพ `t1.9b` 16 ฉาก (ดู G8)
+
+## G. จุดเบี่ยง / ข้อสงสัย (ผู้คุมตัดสิน)
+1. **งบข้อความเกิน:** `src/messages/{th,en}/trips.json` +245/−0 ต่อไฟล์ (งบ ≤ +170) — คีย์บังคับของ §5 + err 20 + P11 + R3 `.label` เขียนแบบเดิมของไฟล์ (1 คีย์ต่อบรรทัด) แล้วได้ 245 · ไม่บีบหลายคีย์ลงบรรทัดเดียว ⇒ t1.9b S-1 จะแดงที่งบเมื่อข้อ R1 ผ่าน · ขอมติงบ (หรือยอมรูปออบเจกต์บรรทัดเดียวแบบ `bk.kind` ที่มีในไฟล์แล้ว)
+2. **R1 vs ข้อสอบ:** t1.9b S-1/S-4 แดงเพราะแตะ `onboarding*.ts` (ข้อสอบยังไม่มีข้อยกเว้น R1) · t1.9 S-1/S-4 แดงตามแผน ORACLE-EDIT ที่ R10 อนุมัติแล้ว (§B)
+3. **t1.1 S-9 แดง (ข้อสอบเดิม — ไม่มี ORACLE-EDIT รองรับ):** regex `SETTING_KEY_RE` จับ (ก) คีย์สิทธิ์ `"trips.price.edit"` ใน SetupStepProduct (กลุ่ม `price` ซ้ำชื่อกลุ่มค่าตั้ง — จับผิดตัว) (ข) ตัวจัดรูป 12 แถวของการ์ดค่าเริ่มต้นใน SetupWizard ที่ต้องแยกตามคีย์ค่าตั้ง (VM ส่งค่าดิบตามคีย์ · อ่านอย่างเดียว ไม่เขียน) — ไม่เลี่ยงด้วยการแปลงชื่อคีย์ (จะเป็นการเขียนโค้ดเอาใจข้อสอบ) · ขอ ORACLE-EDIT ยกเว้นไฟล์ Setup* หรือมติให้ VM ส่งชนิดการแสดงผล (แบบ fieldViews) ในใบถัดไป
+4. **QR:** ใช้ไลบรารี `qrcode` ตรง (ตัวเดียวกับ `QrCode`) แทนคอมโพเนนต์ `components/qr-code.tsx` เพราะคอมโพเนนต์นั้นมีไทยตายตัว ("กำลังสร้าง QR…" · alt "QR รับบัตรคิว") ⇒ จออังกฤษมีไทย · alt ของเรา = `setup.link.title`
+5. **หลังสร้างทริปในขั้น 2:** อยู่ขั้น 2 แสดงแถบ ข5 ("สร้างรอบแล้ว {n} รอบ…" n จริง) + แถวรูปกลายเป็นลิงก์ แล้วปุ่ม "ต่อไป: รับเงิน" เป็นลิงก์ไปขั้น 3 (ไม่ข้ามไปเองทันที — ไม่งั้นไม่เห็นจำนวนรอบจริงตาม X-15)
+6. **ทำต่อทริปค้าง (ข2):** แสดงช่องราคาเฉพาะเมื่อขาด PRICE (หรือ T28 = null) · ถ้าไม่ขาด ส่ง `adultPriceSatang: 1` เพราะ zod บังคับ ≥ 1 แต่บริการคงราคาฐานเดิม (E4 priceKept) — ⚠️ ถ้าราคาฐานถูกลบระหว่างโหลดหน้ากับกด จะเขียนราคา 1 สตางค์ · เสนอ: บริการรับ `adultPriceSatang: null` เมื่อ resume (ใบถัดไป)
+7. **R7 ทำไม่ได้โดยไม่แตะบริการ ⇒ หยุดส่วนนี้:** ผู้มีแค่ `trips.product.view` ได้ `FORBIDDEN` จาก `loadSetupVM` (ด่าน §3.2 แถวแรกในบริการ) ⇒ ไม่มี VM ให้แสดงหน้าแบบปุ่มปิด · ตอนนี้หน้าแสดง `TripsForbidden` (UI-13 เขียว) · ถ้าต้องการตาม R7 ต้องเปิดด่าน loadSetupVM ให้ product.view (นอก R1)
+8. **ฉากภาพ:** เรียงลำดับและเขียนฐานเลนจริง (เลือก ร้านดำน้ำ → กรอก → สร้างทริป → ตั้งพร้อมเพย์ 0812345678 → เปิดรับจอง) ⇒ รันครั้งเดียวบน seed ใหม่ · เพิ่มฉาก `setup-step2-created` (ข5 · ทำให้มีทริปให้ขั้น 4) · `setup-step2-partial` ไม่มีฉากอัตโนมัติ (ต้องฉีดล้ม — งานนักล่า) · `mintSession` หาผู้ใช้ใน SHOP_KATA ด้วย (คุกกี้ร้านยังเป็นร้าน DIVE แต่ getAuth ตกไปสมาชิกภาพแรกของผู้ใช้ = ร้านกะตะ)
+9. **R8 แถวใบเสร็จ:** แสดง `labelTh` ของทะเบียน "ออกเอกสารรับเงินทุกงวด รวมมัดจำ" (ค่า true) / "<ป้าย>: ปิด" (false) — ⚠️ อ่านได้ว่า "ระบบออกให้" (ชน X-9 ตามที่ A12 ทัก) · และเป็นไทยบนจออังกฤษ (ทะเบียนไทยอย่างเดียว — นอกสองแหล่งที่ R6 ยกเว้น) · เช่นเดียวกับป้าย/ค่า enum ของคีย์นอก 12 แถวในกล่องยืนยัน P1 (ป้ายทะเบียน)
+10. **การ์ดล่างใบที่ 3 ของขั้น 2:** หัว "หลังเปิดร้าน" (P11 · TX-7) แทน "ทำต่อเมื่อพร้อม" ในภาพ ข0 (เนื้อการ์ดขึ้นต้นด้วย 'รายการ "ทำต่อเมื่อพร้อม"' อยู่แล้ว)
+11. **หัวการ์ดค่าเริ่มต้น (A22):** ขั้น 1 = "ระบบจะตั้งให้จากแม่แบบ …" · ขั้น 2 = `defaults.title` "ระบบตั้งให้แล้วจากแม่แบบ …" · ชื่อแม่แบบใช้ `type.<KEY>.label` ตามภาษา (ไม่ใช้ `labelTh` ของทะเบียน)
+12. **ปุ่มเปิดรับจองปิด:** `data-blocked` = NO_PERM → NO_RECEIVER → NO_FUTURE_DEPARTURE → NO_PRICE (ลำดับตรวจ) + ข้อความเหตุ · NO_RECEIVER มีลิงก์ "ตั้งพร้อมเพย์ ›" ไปขั้น 3 · หลังเปิดแล้วไม่มีปุ่มปิดกลับ
+13. **?pick= (X-14):** หน้า ขั้น 1 ทำเหมือนกดการ์ดครั้งเดียว (เรียก action ไม่ส่ง confirmChange ⇒ CONFIRM_REQUIRED ขึ้นกล่อง) แล้วลบ pick ออกจาก URL · เฉพาะเจ้าของ · ผู้อื่นไม่มีผล
+14. agency `FAILED` ⇒ แสดง err.BUSY ใต้การ์ด · กดการ์ดเดิมซ้ำ = ลองใหม่ (upsert ปลอดภัย)
+15. ช่องเวลาเป็นช่องข้อความ placeholder 08:00 / 16:30 (X-16) รับ 8:00 · 0800 · 08.00 · ช่องราคาไม่มี "฿" (อักษร ฿ อยู่ในช่วง Unicode ไทย — ข้อสอบนับเป็นอักษรไทย) · ยอดรวมในการ์ดตัวอย่างใช้ `settings.view.baht`
+16. ไม่มีหัวส่วน LINE (P11 อนุญาตแต่ภาพไม่มี) · ขั้น 2 จอใหญ่: แถบปุ่มอยู่ใต้คอลัมน์ฟอร์ม (นอกกรอบการ์ดฟอร์ม) — เพื่อให้จอ 390 ปุ่มติดล่างทั้งหน้า
+17. หน้าสินค้าเรียก `loadSetupGate` เพิ่ม 1 ครั้ง · `/trips` เรียก `loadProductListVM(includeArchived)` + `loadSetupGate` ก่อน redirect
+
+## H. ข้อความที่ผู้สร้างเขียนเอง (ไม่อยู่ใน §5 ตรงตัว — ให้ผู้คุมตรวจ)
+| คีย์ `trips.setup.*` | ไทย | อังกฤษ |
+|---|---|---|
+| skipNow | ข้ามไปก่อน (R8) | Skip for now |
+| pending / pendingCta (แยกจาก §5 คีย์เดียว) | ทริป {name} ยังขาด: {list} · เติมให้ครบด้วยตัวช่วย | {name} is still missing: {list} · Finish it with the setup helper |
+| missingPerm / missingPermList (แยกบรรทัดตามภาพ) | ให้เจ้าของร้านหรือผู้จัดการทำขั้นนี้ · สิทธิ์ที่ยังไม่มี: {list} | Ask the owner or a manager to do this step · Missing permissions: {list} |
+| doneTitle · afterTitle | ร้านพร้อมขายแล้ว · หลังเปิดร้าน | Your shop is ready to sell · After you open |
+| type.<KEY>.hint (en) | (ไทยตามภาพ) | Day trips + courses · certification level and gear sizes · risk acknowledgement / Hotel pickup · adult/child prices · minimum to depart / Deck plan · cabins · deposit + instalments · passport details / Time slots · single tickets · gate scanning |
+| defaults.willSet · defaults.fold | ระบบจะตั้งให้จากแม่แบบ "{name}" · ระบบจะตั้งให้ {n} ข้อ | Will be set up from the "{name}" template · {n} setting(s) set up for you |
+| defaults.ladderNote (R8) | ตามประกาศธุรกิจนำเที่ยว · ร้านเดย์ทริปส่วนมากตั้งผ่อนกว่านี้ | Follows the tour-business notice · most day-trip shops set gentler terms |
+| rows.* (7 ป้าย · ไทยตามภาพ) | ช่วงอายุเด็ก · ร้านยกเลิกรอบ · ข้อมูลผู้เดินทาง · เอกสารก่อนเดินทาง · ใบเสร็จ/ใบกำกับ · แจ้งเตือนลูกค้า · ภาษาหน้าจอง | Child ages · Shop cancels a departure · Traveller details · Pre-trip documents · Receipts/tax invoices · Customer notifications · Booking page languages |
+| v.ageBand · v.pct · v.off · v.msgOn | {from}–{to} ปี · {n}% ของค่าทริป · ปิด · เปิดแล้ว # ชนิด | Ages {from}–{to} · {n}% of the trip price · Off · # type(s) on |
+| v.waiver.ALL/SCUBA_ONLY/NONE | ทุกสินค้า · เฉพาะดำน้ำลึก · ไม่ต้องลงนาม (= ป้าย enum ของทะเบียน) | All trips · Scuba dives only · Not required |
+| v.locale.th/en | ไทย · English | Thai · English (zh ⇒ ป้ายตัวเลือกของทะเบียน — ห้ามมีคีย์ zh ในไฟล์ตาม t1.1 S-10) |
+| partial.fix · pay.manage · pay.staff | แก้ในหน้าสินค้า · จัดการบัญชีรับเงิน · ให้เจ้าของร้านหรือผู้จัดการตั้ง | Fix it on the trips page · Manage payment account · Ask the owner or a manager to set this up |
+| open.others (E5 · P11) | สินค้าที่เปิดขายอยู่อีก # รายการ จะเปิดรับจองพร้อมกัน | # other live trip(s) will open for online booking at the same time |
+| preview.cutoff · preview.cutoffSameDay (R1/P4) | {hm} · {days} วันก่อนเดินทาง · {hm} · วันเดินทาง | {hm} · # day(s) before travel · {hm} on the travel day |
+| todo.<key> (en ทั้ง 10) | (ไทยตาม §1.5) | Add photos and description · Connect LINE · Embed booking on your website · Invite your first agent · Add staff · Import existing bookings · Set up PromptPay · Shop contact on the booking page · Turn on customer notifications · Infant price (not shown on the booking page yet) |
+| err.* (en ทั้ง 20 · ไทยส่วนใหญ่จาก SETUP_MSG ของบริการ) | ปรับเอง: OWNER_ONLY "เฉพาะเจ้าของร้านเลือกประเภทกิจการได้" · TYPE_CONFLICT (สลับลำดับประโยค) · PRODUCT_TYPE_NOT_AVAILABLE "…ข้ามขั้นนี้ไปก่อน" · CAPACITY_BELOW_MIN เพิ่ม "({min} คน)" · NO_RECEIVER "ตั้งพร้อมเพย์ก่อนเปิดรับจอง — ไม่งั้นลูกค้าจ่ายเงินไม่ได้" · NO_FUTURE_DEPARTURE "ทริปนี้ยังไม่มีรอบในอนาคตให้จอง" · NO_SELLABLE_DEPARTURE "ยังไม่มีรอบที่ลูกค้าจองได้ตอนนี้" · **BUSY "ระบบยังทำรายการนี้ไม่สำเร็จ — ลองอีกครั้งในอีกสักครู่"** (เป็นข้อความกลางของ P8 ด้วย จึงไม่ใช้ "มีคนทำรายการอยู่พร้อมกัน") | ดูไฟล์ en |
+| `UNIT_NAV.TRIPS` (หน้าหน่วย · ไทยตายตัวแบบรายการข้างเคียง) | ตัวช่วยเปิดร้าน | — |
+
+## I. ผลรัน (iso + qc-trips.sh + gate-lock · log ใน `scratchpad/t1.9b-build/`)
+- `qc-trips-t1.9b` 55/57 · notBuilt 0 · broken 0 · แดง S-1 S-4 (แตะ onboarding*.ts ตาม R1 — ข้อสอบยังไม่ยกเว้น) · งบข้อความ (G1) จะแดงต่อเมื่อ S-1 ผ่านเรื่องขอบเขต
+- `qc-trips-t1.9` 128/130 · แดง S-1 S-4 (ORACLE-EDIT ที่ R10 อนุมัติ) · K งบคิวรีเขียว (R1 ไม่เพิ่มคำสั่ง)
+- `qc-trips-t1.1` 99/100 · แดง S-9 (G3) · S-10 เขียวหลังลบคีย์ zh
+- `qc-trips-t1.2` 98/98
+- typecheck 0 error · `pnpm fitness` 54/54
+- **ยังไม่ได้เห็นเบราว์เซอร์** — 390/1440 · ปุ่มติดล่าง · ป้าย en ล้น · QR สแกน · คัดลอก · ดับเบิลคลิก/รีโหลด · ภาพคู่ MOCKUP|RENDER ยังไม่ได้ตรวจ
