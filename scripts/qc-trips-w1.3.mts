@@ -595,6 +595,10 @@ try {
   const compFiles = walk(COMP);
   const selfComp = compFiles.filter((f) => /BookSelf/.test(basename(f)));
   const uiSrc = [PAGE_RES, ACTIONS, ...compFiles].map((f) => stripComments(read(f))).join("\n");
+  const W15B_LIVE = "src/components/book/BookLive.tsx"; // ORACLE-EDIT W1.5b OE-4 (มติรอบ 8 · ใบ W1.5 §4.3): ตัวเกาะที่ว่างสด — ชื่อไฟล์ตรงตัว · ยกเว้นเฉพาะ fetch( (dangerouslySetInnerHTML ยังครอบทั้ง uiSrc)
+  const uiSrcNoLive = [PAGE_RES, ACTIONS, ...compFiles].filter((f) => f !== W15B_LIVE).map((f) => stripComments(read(f))).join("\n");
+  const W15B_ROUTE = "src/app/book/[shop]/t/[productSlug]/live/route.ts"; // ORACLE-EDIT W1.5b OE-5: endpoint ที่ว่างสด — path ตรงตัว · loading/error ยังห้ามทุกที่ · route อื่นยังห้าม
+  const bookSpecial = (fs: string[]) => fs.filter((f) => /\/(route|loading|error)\.tsx?$/.test(f) && f !== W15B_ROUTE);
   const needOwn = () => { const miss = OWN.filter((f) => !existsSync(join(ROOT, f))); ok(miss.length === 0, `ยังไม่มีไฟล์: ${miss.join(", ")}`); };
   await st("S-1", `ไฟล์ของใบมีครบ: ${OWN.map((f) => basename(f)).join(" · ")} + จอ BookSelf*.tsx ≥ 1`, () => { needOwn(); ok(selfComp.length >= 1, "ไม่มี src/components/book/BookSelf*.tsx"); });
   await st("S-2", `trips-self-core ส่งออก ${SCORE_NAMES.length} ชื่อ · trips-self ส่งออก ${SSVC_FNS.join(" · ")} · actions ส่งออก ${ACTION_NAMES.join(" · ")} เท่านั้น ('use server') · facade มี TRIPS_PUBLIC_SELF_REASON`, () => {
@@ -645,9 +649,11 @@ try {
     // ORACLE-EDIT S-6 (ผู้คุม 19 พ.ย. รอบ 4 · มติ V1): ห้าม metadata referrer no-referrer (ฟอร์มปิด JS ส่ง Origin: null ⇒ 500) — กันรั่วด้วยหัว Referrer-Policy ของ proxy (ตรวจใน V1-1 · L10-1)
     ok(/robots\s*:\s*\{\s*index\s*:\s*false\s*,\s*follow\s*:\s*false\s*\}/.test(s) && !/referrer\s*:\s*["']no-referrer["']/.test(s), "ต้อง noindex และห้าม metadata referrer: no-referrer");
     ok(!/cookies\(\)[\s\S]{0,40}\.set\(|Set-Cookie/.test(uiSrc), "ห้ามตั้งคุกกี้");
-    ok(!/dangerouslySetInnerHTML/.test(uiSrc) && !/\bfetch\(/.test(uiSrc), "ห้าม dangerouslySetInnerHTML/fetch");
+    ok(!/dangerouslySetInnerHTML/.test(uiSrc) && !/\bfetch\(/.test(uiSrcNoLive), "ห้าม dangerouslySetInnerHTML/fetch"); // OE-4
+    ok(uiSrcNoLive.split("\n").length === uiSrc.split("\n").length - (compFiles.includes(W15B_LIVE) ? stripComments(read(W15B_LIVE)).split("\n").length : 0), "ตัวควบคุม OE-4: ตัดได้เฉพาะ BookLive.tsx");
     ok(/<form[^>]*action=\{/.test(selfComp.map((f) => read(f)).join("\n") + read(PAGE_RES)), "ไม่มี <form action={serverAction}> ในจอของใบ");
-    ok(!walk("src/app/book").some((f) => /\/(route|loading|error)\.tsx?$/.test(f)), "ห้าม route/loading/error ใต้ /book");
+    eq(bookSpecial([W15B_ROUTE, "src/app/book/[shop]/t/[productSlug]/live/loading.tsx", "src/app/book/[shop]/t/[productSlug]/live/error.tsx", "src/app/book/[shop]/x/route.ts", "src/app/book/[shop]/t/[productSlug]/live/route.tsx"]).length, 4, "ตัวควบคุม OE-5");
+    ok(bookSpecial(walk("src/app/book")).length === 0, "ห้าม route/loading/error ใต้ /book"); // OE-5: ยกเว้น path ตรงตัว W15B_ROUTE
   });
   await st("S-7", `data-testid ของใบครบ ${TESTIDS.length} ตัว`, () => {
     needOwn();

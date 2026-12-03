@@ -110,8 +110,8 @@ const ROUTE_FILE = BK_T + "live/route.ts";
 const PAGE_FILE = BK_T + "page.tsx";
 /** [ไฟล์, ลบได้สูงสุด, เพิ่มได้สูงสุด] — ใบ §2.3 + หนี้มติรอบ 7 (★ ชั่วคราว · ต้องเท่ากับ W15B_FILES ของ scripts/trips-lane-w15.mts — PC-1) */
 const SCOPE_B: [string, number, number][] = [
-  ["src/lib/platform/trips-public-core.ts", 0, 45], ["src/lib/platform/trips-public.ts", 3, 80], [ROUTE_FILE, 0, 45], [PAGE_FILE, 1, 14],
-  [BK + "BookProduct.tsx", 3, 9], [LIVE_FILE, 0, 150], ["src/messages/th/book.json", 2, 12], ["src/messages/en/book.json", 10, 22],
+  ["src/lib/platform/trips-public-core.ts", 0, 45], ["src/lib/platform/trips-public.ts", 8, 80] /* มติรอบ 9 */, [ROUTE_FILE, 0, 45], [PAGE_FILE, 1, 14],
+  [BK + "BookProduct.tsx", 3, 9], [LIVE_FILE, 0, 150], ["src/messages/th/book.json", 2, 13] /* มติรอบ 9 */, ["src/messages/en/book.json", 10, 22],
   ["scripts/visual-trips.mts", 0, 30], ["scripts/probe-trips-book.mts", 0, 80], [BK + "book-i18n.ts", 3, 25], [BK + "BookSelect.tsx", 2, 10],
 ];
 /** commit ที่รับ W1.5a (มติรอบ 7 · e80acc5d0) — ฐานของ b จนกว่า a จะรวมเข้า session/trips */
@@ -238,6 +238,27 @@ function liveProps(html: string): { hrefs: string[]; sigs: string[]; departs: nu
   return { hrefs, sigs, departs, gone, goneN };
 }
 
+/** ผู้เขียนข้อสอบ W1.5b รอบ 1 (รัดรูปตามที่ผู้สร้างจดใน wo-notes · มติรอบ 8/9): วัตถุ props ทั้งก้อนของตัวเกาะ (element ที่ props มี "href":"/book/…/live") จาก RSC payload */
+function islandProps(html: string): Rec[] {
+  const t = rscOf(html); const out: Rec[] = [];
+  for (const m of t.matchAll(/null,\{"href":"\/book\/[^"]*\/live/g)) {
+    const i = m.index! + "null,".length; let depth = 0, j = i;
+    for (; j < t.length; j++) { if (t[j] === '"') { j++; while (j < t.length && t[j] !== '"') { if (t[j] === "\\") j++; j++; } continue; } if (t[j] === "{") depth++; else if (t[j] === "}") { depth--; if (depth === 0) break; } }
+    try { const o = asRec(JSON.parse(t.slice(i, j + 1))); if (o) out.push(o); } catch { /* */ }
+  }
+  return out;
+}
+const GONE_KEYS = ["CLOSED", "FULL", "NOT_RUNNING", "PAST"];
+/** รูป props ของตัวเกาะ: {href, sig, departAtMs, goneHrefs{FULL,CLOSED,NOT_RUNNING,PAST}, text{updated,changed,refresh,alternatives,gone{…4}}} — ค่าเป็นสตริง/ตัวเลขตามชนิด · ไม่มีคีย์อื่น ⇒ [] (ไม่ตรง ⇒ รายการที่ผิด) */
+const islandShapeBad = (o: Rec): string[] => {
+  const bad: string[] = []; const keys = (x: unknown) => Object.keys(asRec(x) ?? {}).sort();
+  if (!isDeepStrictEqual(keys(o), ["departAtMs", "goneHrefs", "href", "sig", "text"])) bad.push(`คีย์ ${fmt(keys(o))}`);
+  if (typeof o.href !== "string" || typeof o.sig !== "string" || !(typeof o.departAtMs === "number" || o.departAtMs === null)) bad.push(`ชนิด href/sig/departAtMs ${fmt([typeof o.href, typeof o.sig, typeof o.departAtMs])}`);
+  const g = asRec(o.goneHrefs); if (!isDeepStrictEqual(keys(g), GONE_KEYS) || !Object.values(g ?? {}).every((v) => typeof v === "string" && v.startsWith("/book/"))) bad.push(`goneHrefs ${fmt(g)}`);
+  const tx = asRec(o.text); if (!isDeepStrictEqual(keys(tx), ["alternatives", "changed", "gone", "refresh", "updated"]) || !isDeepStrictEqual(keys(tx?.gone), GONE_KEYS) || ![tx?.alternatives, tx?.changed, tx?.refresh, tx?.updated, ...Object.values(asRec(tx?.gone) ?? {})].every((v) => typeof v === "string" && v.length > 0)) bad.push(`text ${fmt(tx).slice(0, 120)}`);
+  return bad;
+};
+
 let exitCode = 1;
 const holdIdsAll: string[] = [];
 let seedActiveBefore = -1;
@@ -340,6 +361,14 @@ try {
     eq([isWriteSql(`INSERT INTO "ChatRateBucket"`), isWriteSql(`WITH rb AS (INSERT INTO "ChatRateBucket" (x) VALUES (1) ON CONFLICT DO UPDATE SET x=1 RETURNING 1) SELECT 1`), isWriteSql(`SELECT "id" FROM "TripProduct"`), isWriteSql(`WITH a AS (SELECT 1) SELECT * FROM a`)], [true, true, false, false], "isWriteSql");
     eq([/\b1 seats\b/i.test("Only 1 seats left"), /\b1 seats\b/i.test("11 seats left"), /\b1 seats\b/i.test("1 seat left")], [true, false, false], "ตัวจับ 1 seats");
     const want = createHmac("sha256", "k".repeat(32)).update("trips.book.live.v1:t:p:F").digest("base64url").slice(0, 22); ok(SIG_RE.test(want), `HMAC ตัวอย่างไม่ตรงรูป ${want}`);
+    // รอบ 1: ตัวแยก props ทั้งก้อน + ตัวตรวจรูป (ตัวควบคุม: รูปถูก ⇒ [] · ขาด/เกินคีย์ · gone ขาด PAST · text ไม่มี gone ⇒ จับได้)
+    const gh = { FULL: "/book/s/t/p?e=SOLD_OUT", CLOSED: "/book/s/t/p?d=1", NOT_RUNNING: "/book/s/t/p?d=1", PAST: "/book/s/t/p?m=1" };
+    const tx = { updated: "u", changed: "c", refresh: "r", alternatives: "a", gone: { FULL: "f", CLOSED: "c", NOT_RUNNING: "n", PAST: "p" } };
+    const good = { href: "/book/s/t/p/live?m=2027-01", sig: "abcdefghijABCDEFGHIJ_-", departAtMs: 1798000000000, goneHrefs: gh, text: tx };
+    const wrap = (o: object) => `<script>self.__next_f.push([1,"${JSON.stringify(`1a:["$","$L2",null,${JSON.stringify(o)}]`).slice(1, -1)}"])</script>`;
+    const ip = islandProps(wrap(good)); eq([ip.length, ip[0] && islandShapeBad(ip[0])], [1, []], "islandProps รูปถูก");
+    const badOnes = [{ ...good, extra: 1 }, { ...good, goneHrefs: { ...gh, PAST: undefined } }, { ...good, text: { ...tx, gone: undefined } }, (({ sig: _s, ...r }) => r)(good)].map((o) => islandShapeBad(islandProps(wrap(o))[0] ?? {}).length > 0);
+    eq(badOnes, [true, true, true, true], "ตัวตรวจรูป props จับรูปผิด");
   });
   await st("PC-1", "[code] ขอบเขต: ฐานของ b = A_ACCEPTED (บรรพบุรุษของ HEAD) หรือ merge-base(HEAD, session/trips) เมื่อ a รวมแล้ว · ตาราง W15B_FILES ของตัวช่วยเลน = SCOPE_B · ตัวควบคุมของตัวช่วยเลนผ่าน · ตัวช่วยเลนไม่รับไฟล์นอกตาราง/ไฟล์ §2.5", () => {
     ok(git(["rev-parse", "--verify", `${A_ACCEPTED}^{commit}`]).trim(), `ไม่มี ${A_ACCEPTED}`);
@@ -393,6 +422,9 @@ try {
     ok(BBASE, "ไม่มีฐานของ b");
     const c1 = verdict(["src/lib/platform/trips-book.ts", "src/lib/platform/trips-public.ts"], () => ({ a: 81, d: 0 })), c2 = verdict([LIVE_FILE], () => ({ a: 150, d: 0 }));
     eq([c1.out, c1.over.length, c2.out, c2.over], [["src/lib/platform/trips-book.ts"], 1, [], []], "ตัวควบคุมตัวตัดสิน");
+    // ผู้เขียนข้อสอบ W1.5b รอบ 1 (มติรอบ 9 งบ): ทุกแถวของ SCOPE_B — พอดีงบผ่าน · เกิน + หรือ − หนึ่งบรรทัดแดง
+    const edge = SCOPE_B.map(([f, md, ma]) => [verdict([f], () => ({ a: ma, d: md })).over.length, verdict([f], () => ({ a: ma + 1, d: md })).over.length, verdict([f], () => ({ a: ma, d: md + 1 })).over.length]);
+    eq(edge, SCOPE_B.map(() => [0, 1, 1]), "ตัวควบคุมขอบงบทุกแถว");
     const ch = changedVsB(); const v = verdict(ch, numstat);
     const aStill = W15A_FILES.map(([f]) => f).filter((f) => !SCOPE_B.some(([x]) => x === f) && ch.includes(f));
     ok(v.out.length === 0 && v.over.length === 0, `นอกขอบเขต ${fmt(v.out.slice(0, 6))}${aStill.length ? ` (ไฟล์ของ a ที่ b แตะ ${fmt(aStill)})` : ""} · เกินงบ ${fmt(v.over)}`);
@@ -420,6 +452,12 @@ try {
     const sat = [LIVE_FILE, ROUTE_FILE].filter((f) => /Satang/.test(src(f)));
     const uc = files.filter((f) => f !== LIVE_FILE && /^\s*["']use client["']/m.test(read(f)));
     ok(!dsi.length && !sat.length && !uc.length, `dangerouslySetInnerHTML ${fmt(dsi)} · Satang ${fmt(sat)} · use client ${fmt(uc)}`);
+  });
+  await st("S-5", "[code] หนี้ 3 ถอนแล้ว (มติรอบ 9): BookFull.tsx ไม่ถูกแตะเทียบฐานของ b (และ A_ACCEPTED) · BookProduct คืนลำดับเดิมในซอร์ส: {vm.full ? <BookFull} → <BookCalendar → <BookLive → <BookSelectPanel … anchor={!vm.full} ภายใน BookSelectAnchor (แบบ W1.4a)", () => {
+    ok(BBASE, "ไม่มีฐานของ b"); const f = BK + "BookFull.tsx";
+    eq([git(["diff", "--name-only", BBASE, "--", lit(f)]).trim(), git(["diff", "--name-only", A_ACCEPTED, "--", lit(f)]).trim(), git(["ls-files", "--", lit(f)]).trim()], ["", "", f], "BookFull.tsx");
+    const p = src(BK + "BookProduct.tsx"); const i = ["<BookSelectAnchor", "<BookFull", "<BookCalendar", "<BookLive", "<BookSelectPanel", "</BookSelectAnchor>"].map((x) => p.indexOf(x));
+    ok(i.every((x, k) => x >= 0 && (k === 0 || x > i[k - 1]!)) && /<BookSelectPanel[^>]*anchor=\{!vm\.full\}/.test(p), `ลำดับในซอร์ส ${fmt(i)}`);
   });
   groupLine("S");
 
@@ -573,6 +611,16 @@ try {
     const bad = [a, b, c!].map((r, i) => { const n = Number(r.body?.retryAfterSec); return r.status === 429 && isDeepStrictEqual(Object.keys(r.body ?? {}).sort(), ["code", "retryAfterSec", "v"]) && r.body?.v === 1 && r.body?.code === "RATE_LIMITED" && Number.isInteger(n) && n >= 1 && r.headers.get("retry-after") === String(n) && r.headers.get("cache-control") === HDR_WANT[0] ? null : `${["ถังเต็ม", "ไม่มี IP", "ไม่มีกุญแจ"][i]}: ${r.status} ${r.text.slice(0, 80)} Retry-After ${r.headers.get("retry-after")}`; }).filter(Boolean);
     ok(bad.length === 0, bad.join(" · "));
   });
+  await st("R-5", "[route] สัญญาที่ผู้สร้างจด (wo-notes r1 · รอบ 1 รัดรูป): query อ่านจาก URL ของ request · พารามิเตอร์ซ้ำ (m/d/t ×2) ⇒ ถือว่าไม่มี (= loadBookLive ที่ค่านั้น null) · หัวคำขอจากอาร์กิวเมนต์ request (x-forwarded-for ต่างเครื่อง ⇒ ถังต่าง) · ไม่ใช้ headers()/cookies() ของ next/headers", async () => {
+    needFx(); const t = tok(DEP.L10a!); const s0 = routeSrc(); ok(!/from\s+["']next\/headers["']/.test(s0), "route import next/headers");
+    const cases: [string, Rec][] = [[`?m=${M}&m=${M}&d=${DL(10)}&t=${t}`, { m: null, d: DL(10), t }], [`?m=${M}&d=${DL(10)}&d=${DL(11)}`, { m: M, d: null, t: null }], [`?m=${M}&d=${DL(10)}&t=${t}&t=${t}`, { m: M, d: DL(10), t: null }], [`?m=${M}&d=${DL(10)}&t=${t}`, { m: M, d: DL(10), t }]];
+    const bad: string[] = [];
+    for (const [qs, qy] of cases) { const r = await callRoute(SA, PRD.L!.slug, qs); const lv = await live(qy); if (r.status !== 200 || r.body?.sig !== lv.sig || r.body?.pick !== lv.pick) bad.push(`${qs}: ${r.status} ${fmt([r.body?.sig, r.body?.pick])} ≠ ${fmt([lv.sig, lv.pick])}`); }
+    ok(new Set(cases.map(([, qy]) => fmt(qy))).size === 4, "ตัวควบคุม");
+    const ip = nextIp(); const ck = bookClientKey(ip); await callRoute(SA, PRD.L!.slug, `?m=${M}`, { "x-forwarded-for": ip });
+    const n = Number((await q<{ n: number }>(`SELECT COALESCE(max("count"),0)::int AS n FROM "ChatRateBucket" WHERE key = $1`, [`trips:book:${tA}:${ck}`]))[0]?.n ?? -1); if (n !== 1) bad.push(`ถังของ IP ใน request = ${n} (ต้อง 1)`);
+    ok(bad.length === 0, bad.slice(0, 3).join(" · "));
+  });
   groupLine("R");
 
   // ═══════════════ C ตัวเกาะ BookLive.tsx (ซอร์ส) ═══════════════
@@ -701,6 +749,12 @@ try {
       if (!lp.sigs.includes(String(lv.sig))) bad.push(`${c.name}: sig ${fmt(lp.sigs)} ไม่มี ${String(lv.sig)}`);
       if (!lp.departs.length || !lp.departs.every((x) => x === BKK(c.want.d, c.want.dep === DEP.L10b ? "13:00" : "08:00").getTime())) bad.push(`${c.name}: departAtMs ${fmt(lp.departs)}`);
       if (!lp.gone || lp.goneN !== 1 || !(["FULL", "CLOSED", "NOT_RUNNING", "PAST"] as const).every((k) => lp.gone![k] === gw[k])) bad.push(`${c.name}: goneHrefs ${fmt(lp.gone)} ≠ ${fmt(gw)}`);
+      // รอบ 1 (รัดรูปตาม wo-notes ผู้สร้าง r1 · มติรอบ 9 รับ text ใน BookProduct): props ทั้งก้อนของตัวเกาะ = {href, sig, departAtMs, goneHrefs{4}, text} ตัวเดียว · text ตรงข้อความ live.* ของภาษาหน้า
+      const isl = islandProps(g.html); const lang = (c.q.lang ?? "th") as "th" | "en"; const mm = msgOf(lang);
+      if (isl.length !== 1) bad.push(`${c.name}: props ตัวเกาะ ×${isl.length}`);
+      else { const sb = islandShapeBad(isl[0]!); if (sb.length) bad.push(`${c.name}: รูป props ${sb.join(" · ")}`);
+        const tx = asRec(isl[0]!.text); const wantTx = { updated: keyAt(mm, "live.updated"), changed: keyAt(mm, "live.changed"), refresh: keyAt(mm, "live.refresh"), alternatives: keyAt(mm, "live.alternatives"), gone: { FULL: keyAt(mm, "live.gone.FULL"), CLOSED: keyAt(mm, "live.gone.CLOSED"), NOT_RUNNING: keyAt(mm, "live.gone.NOT_RUNNING"), PAST: keyAt(mm, "live.gone.PAST") } };
+        if (!isDeepStrictEqual(tx, wantTx)) bad.push(`${c.name}: text ${fmt(tx).slice(0, 100)} ≠ live.* ของ ${lang}`); }
     }
     const gz = await get(`/book/${SA}/t/${PRD.Z!.slug}?m=${M}`); const fz = await liveDom(gz.html); if (gz.status !== 200 || fz.lives !== 0 || liveProps(gz.html).hrefs.length) bad.push(`สินค้าไม่มีรอบ: HTTP ${gz.status} book-live ×${fz.lives}`);
     ok(bad.length === 0, bad.slice(0, 4).join(" · "));
@@ -801,6 +855,20 @@ try {
     ok(!ctl, `ตัวควบคุม: ${ctl}`);
     debt(bad.length === 0, bad.join(" · "));
   });
+  await st("H-10", "[http] หนี้ 3 ถอนแล้ว (มติรอบ 9 · ลำดับแบบ W1.4a): หน้าที่มีก้อนรอบเต็ม (…n.ADULT=3&e=SOLD_OUT · th/en · ปิด JS) ลำดับ DOM = book-full → book-cal → book-live → book-select · หน้าไม่มีก้อน (ไม่มี e) = book-cal → book-live → book-select ไม่มี book-full (ตัวควบคุม: ตัววัดลำดับจับลำดับสลับได้)", async () => {
+    needBase(); needFx(); const t = tok(DEP.L15!); const bad: string[] = [];
+    const order = (html: string) => (async () => (await dom()).evaluate<string[]>(String.raw`((html) => { const d = new DOMParser().parseFromString(html, "text/html");
+      const ids = ["book-full", "book-cal", "book-live", "book-select"]; const els = ids.map((x) => [x, d.querySelector('[data-testid="' + x + '"]')]).filter(([, e]) => e);
+      els.sort((a, b) => (a[1].compareDocumentPosition(b[1]) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1)); return els.map(([x]) => x); })(${JSON.stringify(html)})`))();
+    eq(await order(`<div data-testid="book-cal"></div><div data-testid="book-full"></div><div data-testid="book-select"></div>`), ["book-cal", "book-full", "book-select"], "ตัวควบคุมตัววัดลำดับ");
+    for (const lang of ["th", "en"]) {
+      const gf = await get(`${L()}?lang=${lang}&m=${M}&d=${DL(15)}&t=${t}&n.ADULT=3&e=SOLD_OUT`), gn = await get(`${L()}?lang=${lang}&m=${M}&d=${DL(15)}&t=${t}&n.ADULT=3`);
+      const of = await order(gf.html), on = await order(gn.html);
+      if (!isDeepStrictEqual(of, ["book-full", "book-cal", "book-live", "book-select"])) bad.push(`${lang} มีก้อน: ${fmt(of)}`);
+      if (!isDeepStrictEqual(on, ["book-cal", "book-live", "book-select"])) bad.push(`${lang} ไม่มีก้อน: ${fmt(on)}`);
+    }
+    ok(bad.length === 0, bad.join(" · "));
+  });
   // ── V8 หน้านอก /book (ค่าตั้งต้น + ตัวตัดรุ่น 4 ของ trips-w15-v8 · แบบ qc-trips-w1.5a H-9) ──
   await st("H-9", "[http] V8: HTML ของหน้านอก /book 7 หน้า (/ th/en · /login · /app + /app/settings/branding ล็อกอินเจ้าของร้าน seed th/en · /b/<slug>) เท่าค่าตั้งต้น W1.5a ทุกไบต์หลัง normV8 รุ่น 4 + หัวตอบเท่าเดิม + สถานะเดิม · ไม่มี x-middleware-*", async () => {
     needBase(); const base = asRec(JSON.parse(read(V8_FILE) || "null")); ok(base && Array.isArray(base.pages) && base.norm === V8_NORM, `ค่าตั้งต้นไม่ใช่รุ่น ${V8_NORM}`);
@@ -843,7 +911,7 @@ try {
     const tmpHolds = (await q<{ n: number }>(`SELECT count(*)::int AS n FROM "TripHold" h JOIN "Tenant" t ON t.id = h."tenantId" WHERE t.slug LIKE $1`, [`${SLUG}%`]))[0]?.n ?? -1;
     console.log(`  🧹 หลังลบ: ร้านชั่วคราวค้าง ${left} · ผู้ใช้ชั่วคราวค้าง ${leftU} · session ค้าง ${leftS} · hold ของร้านชั่วคราวค้าง ${tmpHolds} · hold ACTIVE ร้าน seed ก่อน ${seedActiveBefore} หลัง ${seedHolds}`);
   } catch (e) { console.log(`  ⚠️ ตรวจของค้าง: ${errMsg(e)}`); }
-  try { await browser?.close(); } catch { /* */ }
+  try { await (browser as { close(): Promise<void> } | null)?.close(); } catch { /* */ } // TS2339: ตัวแปรถูกกำหนดในฟังก์ชัน ⇒ TS แคบเป็น null ตรงนี้ — ปิดเบราว์เซอร์จริงเหมือนเดิม
   try { const { rmSync } = await import("node:fs"); for (const d of [profile, `/tmp/snap-private-tmp/snap.chromium${profile}`]) rmSync(d, { recursive: true, force: true }); } catch { /* */ }
   try { const dbm = await tryImport("@/lib/core/db"); const p = asRec(dbm.mod?.prisma); const dc = p?.$disconnect; if (typeof dc === "function") await (dc as AnyFn).call(p); } catch { /* */ }
   try { await qcPrisma.$disconnect(); } catch { /* */ }

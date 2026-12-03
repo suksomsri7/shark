@@ -524,7 +524,10 @@ try {
     ok(/<a\b[^>]*href=/.test(s) || /Link\b/.test(s), "ไม่มีลิงก์ <a href>");
   });
   await st("S-6", "[code] ไม่มี route/loading/error ใต้ /book · ไม่มี dangerouslySetInnerHTML/fetch/any ในไฟล์ของใบ", () => {
-    ok(!walk("src/app/book").some((f) => /\/(route|loading|error)\.tsx?$/.test(f)), "มี route/loading/error");
+    const W15B_ROUTE = "src/app/book/[shop]/t/[productSlug]/live/route.ts"; // ORACLE-EDIT W1.5b OE-6 (มติรอบ 8 · ใบ W1.5 §4.3): endpoint ที่ว่างสด — path ตรงตัว · loading/error ยังห้ามทุกที่ · route อื่นยังห้าม
+    const bookSpecial = (fs: string[]) => fs.filter((f) => /\/(route|loading|error)\.tsx?$/.test(f) && f !== W15B_ROUTE);
+    eq(bookSpecial([W15B_ROUTE, "src/app/book/[shop]/t/[productSlug]/live/loading.tsx", "src/app/book/[shop]/t/[productSlug]/live/error.tsx", "src/app/book/[shop]/x/route.ts", "src/app/book/[shop]/t/[productSlug]/live/route.tsx"]).length, 4, "ตัวควบคุม OE-6");
+    ok(bookSpecial(walk("src/app/book")).length === 0, "มี route/loading/error");
     for (const f of [PCORE, PSVC, BCORE, BSVC, PUBMOD, COMP_FULL, COMP_PROD, COMP_RES]) {
       const s = stripComments(read(f));
       ok(!/dangerouslySetInnerHTML|\bfetch\(/.test(s), `${f}: dangerouslySetInnerHTML/fetch`);
@@ -536,8 +539,10 @@ try {
     const t19Only = git(["diff", "--name-only", limBase, "--", "src"]).split("\n").filter((f) => f && fromT19Lane(ROOT, f) && !LIMITED.some(([x]) => x === f)); // ORACLE-EDIT T1.9a รอบ 2 (ถดถอยเลน): ไฟล์ของใบ T1.9a บนเลน l3 (ทางเขียนของตัวช่วยเอง · ในงบ §2 ของ T1.9) ไม่นับ
     const d = git(["diff", "-U0", limBase, "--", "src", ...t16Only.map((f) => `:(exclude)${f}`), ...t19Only.map((f) => `:(exclude)${f}`)]).split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++"));
     const W15_HDR_DEL = /^\+\s*\w+\.delete\(\s*["']x-shark-book-locale["']\s*\);?\s*$/; // ORACLE-EDIT W1.5a รอบ 1 (ผู้เขียนข้อสอบ · คู่ w1.5a S-8): ลบหัวคำขอภายในใน src/proxy.ts (Headers.delete) ไม่ใช่การเขียนฐาน — บรรทัดรูปนี้ตรงตัวเท่านั้น
-    const isWrite = (l: string) => !W15_HDR_DEL.test(l) && /\b(INSERT|UPDATE|DELETE)\b|\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|emitOutbox|audit[A-Z]\w*\(|holdTrips|confirmTrips|bookTripsNow|recordTripPayment|cancelTripBooking|joinWaitlist/.test(l); // W1.5a
+    const W15B_HMAC = /\bcreateHmac\(\s*"sha256"\s*,\s*\w+\s*\)\.update\(/g; // ORACLE-EDIT W1.5b มติรอบ 9: createHmac("sha256", key).update( ของ bookLiveSig ไม่ใช่การเขียนฐาน — ตัดเฉพาะรูปนี้ตรงตัวออกก่อนตรวจ · .update( อื่นในบรรทัดเดียวกัน/บรรทัดอื่นยังแดง
+    const isWrite = (l0: string) => { const l = l0.replace(W15B_HMAC, "createHmac(/*W15B*/)"); return !W15_HDR_DEL.test(l) && /\b(INSERT|UPDATE|DELETE)\b|\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|emitOutbox|audit[A-Z]\w*\(|holdTrips|confirmTrips|bookTripsNow|recordTripPayment|cancelTripBooking|joinWaitlist/.test(l); }; // W1.5a · W1.5b
     eq([isWrite(`+  headers.delete("x-shark-book-locale");`), isWrite(`+  await prisma.tripBooking.delete({ where });`), isWrite(`+  headers.delete("x-shark-book-locale"); await db.tripHold.delete({ where });`), isWrite(`+  h.delete("x-other");`)], [false, true, true, true], "ตัวควบคุมตัวจับการเขียน (W1.5a)");
+    eq([isWrite(`+  return createHmac("sha256", secret).update(\`trips.book.live.v1:\${x}\`).digest("base64url").slice(0, 22);`), isWrite(`+  return createHmac("sha256", secret).update(x).digest("hex"); await prisma.tripHold.update({ where });`), isWrite(`+  hash.update(x);`), isWrite(`+  await db.tripProduct.update({ where, data });`), isWrite(`+  createHmac("sha256", s); x.update(y);`)], [false, true, true, true, true], "ตัวควบคุมตัวจับการเขียน (W1.5b HMAC)");
     const bad = d.filter(isWrite); // W1.5a
     ok(bad.length === 0, `มีบรรทัดเขียน: ${bad.slice(0, 2).join(" | ").slice(0, 200)}`);
   });

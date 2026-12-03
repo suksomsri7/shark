@@ -26,6 +26,7 @@ import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import { changedOnlyByMainMerge, fromMainMerge } from "./trips-main-merge.mjs";
 import { fromT18Lane } from "./trips-lane-t18.mjs";
 import { fromW14b2Lane } from "./trips-lane-w14b2.mjs";
+import { fromW15Lane } from "./trips-lane-w15.mjs"; // ORACLE-EDIT W1.5 มติรอบ 6 (ลงในรอบข้อสอบ W1.5b รอบ 1): ไฟล์ของ W1.5a/b บนเลน l2 ในงบ ไม่ใช่งานของ T1.9
 import { T19_FILES, T19_FIXTURE_FILES, T19_ORACLE, t19ControlOk, t19FixtureMarked } from "./trips-lane-t19.mjs";
 
 const LABEL = "qc-trips-t1.9";
@@ -434,7 +435,7 @@ try {
   const same = (f: string) => !!tip && git(["diff", "--name-only", tip, "--", f]).trim() === "" && git(["ls-files", "--others", "--exclude-standard", "--", f]).trim() === "" && git(["ls-files", "--", f]).trim() !== "";
   const changedFiles = () => [...new Set([...git(["diff", "--name-only", BASE, "--", "prisma", "src", "next.config.ts", "scripts/fitness.mts", "scripts/trips-fixture.mts", "scripts/seed-trips-qc.mts"]).split("\n"),
     ...git(["ls-files", "--others", "--exclude-standard", "--", "prisma", "src", "scripts/trips-fixture.mts", "scripts/seed-trips-qc.mts"]).split("\n")].filter(Boolean))]
-    .filter((f) => !same(f) && !fromMainMerge(ROOT, f) && !changedOnlyByMainMerge(ROOT, BASE, f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f));
+    .filter((f) => !same(f) && !fromMainMerge(ROOT, f) && !changedOnlyByMainMerge(ROOT, BASE, f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f) && !fromW15Lane(ROOT, f));
   const numstat = (f: string): [number, number] => {
     const ns = git(["diff", "--numstat", BASE, "--", f]).trim().split(/\s+/);
     if (ns[0]) return [Number(ns[0]), Number(ns[1] || 0)];

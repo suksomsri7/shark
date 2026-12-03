@@ -712,6 +712,8 @@ try {
   const compFiles = walk(COMP);
   const appFiles = walk(APP);
   const uiSrc = [...compFiles, ...appFiles].map((f) => stripComments(read(f))).join("\n");
+  const W15B_LIVE = "src/components/book/BookLive.tsx"; // ORACLE-EDIT W1.5b OE-2/OE-3 (มติรอบ 8 · ใบ W1.5 §4.3): ตัวเกาะที่ว่างสดมีกฎแทนของตัวเอง (qc-trips-w1.5b C-2) — ชื่อไฟล์ตรงตัว · ยกเว้นเฉพาะ new Date( / Date.now( (S-6) และ fetch( (S-7)
+  const uiSrcNoLive = [...compFiles, ...appFiles].filter((f) => f !== W15B_LIVE).map((f) => stripComments(read(f))).join("\n");
   const needOwn = () => { const miss = OWN.filter((f) => !existsSync(join(ROOT, f))); ok(miss.length === 0, `ไฟล์ของใบยังไม่ครบ: ${miss.join(", ")}`); };
   await st("S-1", "ไฟล์เจ้าของครบ: trips-book-core · trips-book · modules/trips/public-booking · app/book/[shop]/actions.ts · c/[basket]/page.tsx · my/[token]/page.tsx · ไม่มี loading/route/error ใต้ app/book", () => {
     needOwn();
@@ -779,7 +781,8 @@ try {
   await st("S-6", "จอไม่คิดเงิน/ไม่จัดรูปเงินเอง (toFixed · toLocaleString · parseFloat · Intl.NumberFormat · Satang [*/+-] · reduce( กับเงิน) · ไม่มี dangerouslySetInnerHTML · ไม่มี new Date( / Date.now ในจอและหน้า", () => {
     needOwn();
     for (const [re, what] of [[/\.toFixed\(/, "toFixed"], [/\.toLocaleString\(/, "toLocaleString"], [/parseFloat\(/, "parseFloat"], [/Intl\.NumberFormat/, "Intl.NumberFormat"], [/Satang\s*[/*+-]\s*[\w(]|[\w)]\s*[*+-]\s*\w*Satang\b/, "คิดเลขกับ Satang"],
-      [/\.reduce\(/, "reduce("], [/dangerouslySetInnerHTML/, "dangerouslySetInnerHTML"], [/new Date\(/, "new Date("], [/Date\.now\(/, "Date.now"]] as const) ok(!re.test(uiSrc), `จอ/หน้า มี ${what}`);
+      [/\.reduce\(/, "reduce("], [/dangerouslySetInnerHTML/, "dangerouslySetInnerHTML"], [/new Date\(/, "new Date("], [/Date\.now\(/, "Date.now"]] as const) ok(!re.test(what === "new Date(" || what === "Date.now" ? uiSrcNoLive : uiSrc), `จอ/หน้า มี ${what}`); // OE-2: 2 regex นี้ไม่ครอบ BookLive.tsx
+    ok(uiSrcNoLive.split("\n").length === uiSrc.split("\n").length - (compFiles.includes(W15B_LIVE) ? stripComments(read(W15B_LIVE)).split("\n").length : 0), "ตัวควบคุม OE-2: ตัดได้เฉพาะ BookLive.tsx");
     ok(/formatBaht\(/.test(uiSrc), "จอไม่ใช้ formatBaht");
   });
   await st("S-7", `data-testid ของใบครบ ${TESTIDS_W12.length} ตัว + แพตเทิร์น ${TESTID_PATTERNS_W12.join(" ")} · ฟอร์มยืนยัน/ถือที่เป็น <form action={…}> (ไม่มี fetch/onClick ส่งเอง) · หน้า my/c ตั้ง referrer no-referrer + robots noindex`, () => {
@@ -789,7 +792,7 @@ try {
     const missP = TESTID_PATTERNS_W12.filter((t) => !uiSrc.includes(`\`${t}\${`));
     ok(missP.length === 0, `ไม่มีแพตเทิร์น testid: ${missP.join(", ")}`);
     ok(/<form[^>]*action=\{/.test(uiSrc), "ไม่มี <form action={serverAction}>");
-    ok(!/\bfetch\(/.test(uiSrc), "จอมี fetch(");
+    ok(!/\bfetch\(/.test(uiSrcNoLive), "จอมี fetch("); // OE-3: ไม่ครอบ BookLive.tsx (กฎแทน: fetch( จุดเดียวจาก href ของ prop — qc-trips-w1.5b C-2)
     for (const f of [PAGE_CHECKOUT, PAGE_RES]) {
       const s = stripComments(read(f));
       // ORACLE-EDIT S-7 (ผู้คุม 19 พ.ย. · W1.3a มติ V1/V4): metadata referrer no-referrer ทำให้ฟอร์ม POST ปิด JS ส่ง Origin: null ⇒ Next ตีกลับ server action (500)

@@ -41,7 +41,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import * as FX from "./trips-fixture.mjs";
 import { fromMainMerge } from "./trips-main-merge.mjs";
-import { W15A_FILES, W15_ORACLE, w15ControlOk } from "./trips-lane-w15.mjs";
+import { W15A_FILES, W15B_FILES, W15_ORACLE, w15ControlOk } from "./trips-lane-w15.mjs";
 import { V8_NORM, V8_TODAY_PAGES, bkkYmd, hdrList, normV8, normV8Legacy, thDayLabel, todayHits, v8TodayControls, v8TodayOf } from "./trips-w15-v8.mjs"; // ORACLE W1.5b รอบ 0: ตัวตัด V8 ใช้ร่วม (รุ่น 4)
 
 const LABEL = "qc-trips-w1.5a";
@@ -122,6 +122,10 @@ const SCOPE: [string, number, number][] = [
   [BK + "BookCheckout.tsx", 7, 8] /* ใบ :40 −1/+1 + :44,49,53,57,63,68 "−5/+6" — 6 บรรทัดที่ระบุ + ค่าคงที่ id 1 บรรทัด ⇒ −6/+7 · ผู้เขียนข้อสอบใช้ −7/+8 (รวม :40) — แจ้งผู้คุม */, [BK + "BookCalendar.tsx", 6, 6] /* ORACLE-EDIT W1.5a รอบ 1 · มติ R2: +4/−4 เพิ่ม (:131,138) */, [BK + "BookFlowParts.tsx", 4, 4] /* ใบ −3/+4 แต่ต้องแก้ 4 บรรทัด (text-xs ×2 · ลายเซ็น BookError · กล่องรับ id) — แจ้งผู้คุม */, [BK + "BookSelect.tsx", 3, 9] /* ORACLE-EDIT W1.5a รอบ 2 · มติรอบ 4 งบ G1 */,
 ];
 const ORACLE_FILES = [...W15_ORACLE];
+/** ORACLE-EDIT W1.5b รอบ 1 (มติรอบ 8: w1.5a S-1 S-2 รับไฟล์ของ b ในงบ): ตาราง a + ตาราง b (W15B_FILES ของตัวช่วยเลน · ใบ §2.3 + มติรอบ 9) — ไฟล์ที่อยู่ทั้งสองตาราง งบ = a + b (เทียบ BASE เห็นงานทั้งสองใบ) */
+const SCOPE_AB: [string, number, number][] = (() => { const m = new Map<string, [number, number]>(); for (const [f, d, a] of [...SCOPE, ...W15B_FILES]) { const c = m.get(f) ?? [0, 0]; m.set(f, [c[0] + d, c[1] + a]); } return [...m.entries()].map(([f, [d, a]]) => [f, d, a]); })();
+/** ORACLE-EDIT W1.5b รอบ 1: ข้อความของ b (ใบ §2.3 ให้แตะ book.json สองไฟล์) — ไฟล์ messages อื่นยังห้าม */
+const W15B_MSG = new Set(["src/messages/th/book.json", "src/messages/en/book.json"]);
 const FORBIDDEN: RegExp[] = [/^prisma\//, /^src\/lib\/core\//, /^src\/lib\/branding\//, /^src\/lib\/modules\/trips\//, /^src\/lib\/platform\/trips-(book|self)[\w-]*\.ts$/, /^src\/app\/book\/.*actions\.ts$/,
   /^next\.config\./, /^src\/app\/globals\.css$/, /^src\/i18n\//, /^package\.json$/, /^pnpm-lock\.yaml$/, /^src\/messages\//, /^src\/components\/book\/Book(Reservation|Self|Prices)\.tsx$/,
   /^scripts\/(seed-trips[\w.-]*|trips-fixture\.mts|qc-trips-[\w.]+\.mts)$/];
@@ -442,12 +446,17 @@ try {
   const src = (f: string) => stripComments(read(f));
   const bookFiles = () => [...walk("src/components/book"), ...walk("src/app/book")];
   await st("S-1", "[code] ขอบเขต §2.1 เทียบ BASE (ไม่นับ scratchpad/ ledger/ ไฟล์ผู้เขียนข้อสอบ · ไฟล์ที่ตรง session/trips · ที่มาจาก main): แตะเฉพาะ 10 ไฟล์ของตาราง (proxy.ts layout.tsx Book*.tsx) ตามงบ −/+ · ไม่มีไฟล์ใหม่ใน src/", () => {
-    ok(BASE, "ไม่มี BASE"); const allowed = new Set(SCOPE.map(([f]) => f));
-    const verdict = (ch: string[], ns: (f: string) => { a: number; d: number }) => ({ out: ch.filter((f) => !allowed.has(f)),
-      over: SCOPE.filter(([f]) => ch.includes(f)).map(([f, md, ma]) => ({ f, ...ns(f), md, ma })).filter((x) => x.d > x.md || x.a > x.ma).map((x) => `${x.f} +${x.a}/−${x.d} (ได้ +${x.ma}/−${x.md})`) });
-    // ORACLE W1.5a รอบ 2 — ตัวควบคุม: ไฟล์นอกตาราง (บริการหน้าจอง · ไฟล์ของ b) ⇒ นอกขอบเขต · BookSelect +10/−3 (เกินงบใหม่ +9/−3 ของมติรอบ 4 หนึ่งบรรทัด) ⇒ เกินงบ · ในงบ ⇒ ไม่ติด
-    const c = verdict(["src/lib/platform/trips-public.ts", BK + "BookLive.tsx", BK + "BookSelect.tsx", BK + "BookIndex.tsx"], (f) => (f.endsWith("BookSelect.tsx") ? { a: 10, d: 3 } : { a: 1, d: 1 }));
+    ok(BASE, "ไม่มี BASE"); const allowed = new Set(SCOPE_AB.map(([f]) => f));
+    const verdictOf = (rows: [string, number, number][], ok0: Set<string>) => (ch: string[], ns: (f: string) => { a: number; d: number }) => ({ out: ch.filter((f) => !ok0.has(f)),
+      over: rows.filter(([f]) => ch.includes(f)).map(([f, md, ma]) => ({ f, ...ns(f), md, ma })).filter((x) => x.d > x.md || x.a > x.ma).map((x) => `${x.f} +${x.a}/−${x.d} (ได้ +${x.ma}/−${x.md})`) });
+    const verdict = verdictOf(SCOPE_AB, allowed);
+    // ORACLE W1.5a รอบ 2 — ตัวควบคุม (ตาราง a ล้วน): ไฟล์นอกตาราง (บริการหน้าจอง · ไฟล์ของ b) ⇒ นอกขอบเขต · BookSelect +10/−3 (เกินงบใหม่ +9/−3 ของมติรอบ 4 หนึ่งบรรทัด) ⇒ เกินงบ · ในงบ ⇒ ไม่ติด
+    const c = verdictOf(SCOPE, new Set(SCOPE.map(([f]) => f)))(["src/lib/platform/trips-public.ts", BK + "BookLive.tsx", BK + "BookSelect.tsx", BK + "BookIndex.tsx"], (f) => (f.endsWith("BookSelect.tsx") ? { a: 10, d: 3 } : { a: 1, d: 1 }));
     eq([c.out, c.over.length, c.over[0]?.startsWith(BK + "BookSelect.tsx")], [["src/lib/platform/trips-public.ts", BK + "BookLive.tsx"], 1, true], "ตัวควบคุมของตัวตัดสินขอบเขต");
+    // ORACLE-EDIT W1.5b รอบ 1 — ตัวควบคุมตาราง a + b: ไฟล์นอกทั้งสองตาราง (trips-book.ts · BookReservation) ⇒ นอก · ไฟล์ b เกินงบ b หนึ่งบรรทัด (BookLive +151 · th/book.json +14 · trips-public −9) ⇒ เกิน · BookSelect เกินงบรวม a+b (+20/−5) ⇒ เกิน · ในงบ ⇒ ไม่ติด
+    const cb = verdict(["src/lib/platform/trips-book.ts", BK + "BookReservation.tsx", BK + "BookLive.tsx", "src/messages/th/book.json", "src/lib/platform/trips-public.ts", BK + "BookSelect.tsx", "src/messages/en/book.json", BK + "BookIndex.tsx"],
+      (f) => (f.endsWith("BookLive.tsx") ? { a: 151, d: 0 } : f === "src/messages/th/book.json" ? { a: 14, d: 2 } : f.endsWith("trips-public.ts") ? { a: 80, d: 9 } : f.endsWith("BookSelect.tsx") ? { a: 20, d: 5 } : { a: 1, d: 1 }));
+    eq([cb.out, cb.over.map((x) => x.split(" ")[0]).sort()], [["src/lib/platform/trips-book.ts", BK + "BookReservation.tsx"], [BK + "BookLive.tsx", BK + "BookSelect.tsx", "src/lib/platform/trips-public.ts", "src/messages/th/book.json"].sort()], "ตัวควบคุมตาราง a + b (W1.5b)");
     const v = verdict(changedVsBase(), numstat);
     ok(v.out.length === 0, `แตะนอกขอบเขต: ${v.out.slice(0, 8).join(", ")}`);
     ok(v.over.length === 0, `เกินงบ: ${v.over.join(" · ")}`);
@@ -455,7 +464,10 @@ try {
   await st("S-2", "[code] §2.5 ห้ามแตะ: prisma core branding modules/trips trips-book*/self* actions.ts next.config globals.css i18n package/lockfile messages BookReservation/Self/Prices ข้อสอบ/seed/fixture เดิม · layout.tsx: ฟอนต์/metadata/viewport (บรรทัด 1–30) เท่า BASE ทุกตัวอักษร · ตัวควบคุม: ตัวจับรู้จักไฟล์ต้องห้าม", () => {
     const hit = (f: string) => FORBIDDEN.some((r) => r.test(f));
     eq([hit("src/lib/platform/trips-book-core.ts"), hit("src/i18n/request.ts"), hit("scripts/qc-trips-w1.4.mts"), hit("src/proxy.ts"), hit(BK + "BookShell.tsx")], [true, true, true, false, false], "ตัวควบคุมตัวจับ");
-    const bad = changedVsBase().filter(hit); ok(bad.length === 0, `แตะไฟล์ต้องห้าม: ${bad.slice(0, 6).join(", ")}`);
+    // ORACLE-EDIT W1.5b รอบ 1 (มติรอบ 8): book.json สองไฟล์ของ b ไม่นับ (งบตรวจที่ S-1) · messages อื่นยังห้าม (ตัวควบคุม)
+    const hitB = (f: string) => hit(f) && !W15B_MSG.has(f);
+    eq([hitB("src/messages/th/book.json"), hitB("src/messages/en/book.json"), hitB("src/messages/th/common.json"), hitB("src/messages/en/app.json"), hitB("src/messages/fr/book.json")], [false, false, true, true, true], "ตัวควบคุม book.json (W1.5b)");
+    const bad = changedVsBase().filter(hitB); ok(bad.length === 0, `แตะไฟล์ต้องห้าม: ${bad.slice(0, 6).join(", ")}`);
     const head = (s: string) => { const i = s.indexOf("export default"); return i < 0 ? s : s.slice(0, i).replace(/^import [^\n]*\n/gm, ""); };
     const now = read("src/app/layout.tsx"), was = atBase("src/app/layout.tsx"); ok(was, "อ่าน layout ที่ BASE ไม่ได้");
     const pick = (s: string) => [/const appSans[\s\S]*?\}\);/, /export const metadata[\s\S]*?\n\};/, /export const viewport[\s\S]*?\n\};/].map((r) => r.exec(head(s))?.[0] ?? "");

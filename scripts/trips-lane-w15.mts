@@ -27,9 +27,9 @@ export const W15A_FILES: readonly (readonly [string, number, number])[] = [
 const BK_T = "src/app/book/[shop]/t/[productSlug]/";
 /** [ไฟล์, ลบได้สูงสุด, เพิ่มได้สูงสุด] — ใบ W1.5 §2.3 (W1.5b) + หนี้มติรอบ 7 (ชั่วคราว · ★) — ต้องเท่ากับ SCOPE_B ของ scripts/qc-trips-w1.5b.mts (ข้อ PC-1 ตรวจ) */
 export const W15B_FILES: readonly (readonly [string, number, number])[] = [
-  ["src/lib/platform/trips-public-core.ts", 0, 45], ["src/lib/platform/trips-public.ts", 3, 80], [BK_T + "live/route.ts", 0, 45], [BK_T + "page.tsx", 1, 14],
+  ["src/lib/platform/trips-public-core.ts", 0, 45], ["src/lib/platform/trips-public.ts", 8, 80] /* มติรอบ 9: −8 (prices=false แบบตรง) */, [BK_T + "live/route.ts", 0, 45], [BK_T + "page.tsx", 1, 14],
   [B + "BookProduct.tsx", 3, 9] /* ใบ −0/+6 + ★หนี้ 3 (ผังที่ 1440 ปิด JS) −3/+3 */, [B + "BookLive.tsx", 0, 150],
-  ["src/messages/th/book.json", 2, 12] /* ใบ +9 + ★หนี้ 2 (ข้อความเตือน) +1 + ★หนี้ 1 เผื่อ 2 */, ["src/messages/en/book.json", 10, 22] /* ใบ +9 + ★หนี้ 1 (พหูพจน์ ICU ≤ 10 ข้อความ −10/+10) + ★หนี้ 2 +1 + เผื่อ 2 */,
+  ["src/messages/th/book.json", 2, 13] /* ใบ +9 + ★หนี้ 2 (ข้อความเตือน) +1 + ★หนี้ 1 เผื่อ 2 · มติรอบ 9: +13 */, ["src/messages/en/book.json", 10, 22] /* ใบ +9 + ★หนี้ 1 (พหูพจน์ ICU ≤ 10 ข้อความ −10/+10) + ★หนี้ 2 +1 + เผื่อ 2 */,
   ["scripts/visual-trips.mts", 0, 30], ["scripts/probe-trips-book.mts", 0, 80],
   [B + "book-i18n.ts", 3, 25] /* ★หนี้ 1: ตัวจัดรูปพหูพจน์ ICU ใน bookT */, [B + "BookSelect.tsx", 2, 10] /* ★หนี้ 2: เตือนจำนวนคนเกินที่ว่าง */,
 ];
@@ -49,6 +49,7 @@ export const W15_ORACLE: readonly string[] = [
   "scripts/qc-trips-t1.2.mts", "scripts/qc-trips-t1.3.mts", "scripts/qc-trips-t1.4.mts", "scripts/qc-trips-t1.6.mts", "scripts/qc-trips-t1.7.mts", "scripts/qc-trips-t1.7a2.mts",
   "scripts/qc-trips-t1.8.mts", "scripts/qc-trips-w1.1.mts", "scripts/qc-trips-w1.2.mts", "scripts/qc-trips-w1.2b.mts", "scripts/qc-trips-w1.3.mts", "scripts/qc-trips-w1.4.mts",
   "scripts/qc-trips-w1.4b.mts", "scripts/qc-trips-w1.4b2.mts",
+  "scripts/qc-trips-t1.9.mts", // W1.5b รอบ 1: ORACLE-EDIT t1.9 S-1 (มติรอบ 6)
 ];
 
 const okIn = (rows: readonly (readonly [string, number, number])[], path: string, add: number, del: number): boolean => {
@@ -92,7 +93,11 @@ export function w15ControlOk(root: string): boolean {
     && !rawLane(root, "next.config.ts") && !rawLane(root, "src/i18n/request.ts") && !rawLane(root, "src/app/book/[shop]/actions.ts") && !rawLane(root, BK_T + "live/loading.tsx")
     && !w15BudgetOk("src/proxy.ts", 23, 0) && !w15BudgetOk(B + "BookSelect.tsx", 10, 3) && !w15BudgetOk(B + "BookSelect.tsx", 9, 4) && !w15BudgetOk(B + "BookProduct.tsx", 12, 9) && w15BudgetOk(B + "BookSelect.tsx", 9, 3) && w15BudgetOk("src/proxy.ts", 22, 3) && !w15BudgetOk("src/i18n/request.ts", 0, 0)
     && !w15BudgetOk("src/lib/platform/trips-public.ts", 1, 0) && w15bBudgetOk("src/lib/platform/trips-public.ts", 80, 3) && !w15bBudgetOk("src/lib/platform/trips-public.ts", 81, 0) && !w15bBudgetOk(B + "BookLive.tsx", 151, 0) && !w15bBudgetOk(BK_T + "live/route.ts", 46, 0)
-    && !w15bBudgetOk("src/proxy.ts", 1, 0) && w15LaneBudgetOk(B + "BookProduct.tsx", 20, 12) && !w15LaneBudgetOk(B + "BookProduct.tsx", 21, 12) && !w15LaneBudgetOk(B + "BookProduct.tsx", 20, 13) && w15LaneBudgetOk("src/proxy.ts", 22, 3) && !w15LaneBudgetOk("src/proxy.ts", 23, 3);
+    && !w15bBudgetOk("src/proxy.ts", 1, 0)
+    // มติรอบ 9 (ผู้เขียนข้อสอบ W1.5b รอบ 1): งบใหม่ผ่านพอดี · เกินหนึ่งบรรทัดแดง
+    && w15bBudgetOk("src/messages/th/book.json", 13, 2) && !w15bBudgetOk("src/messages/th/book.json", 14, 2) && !w15bBudgetOk("src/messages/th/book.json", 13, 3)
+    && w15bBudgetOk("src/lib/platform/trips-public.ts", 80, 8) && !w15bBudgetOk("src/lib/platform/trips-public.ts", 80, 9)
+    && w15bBudgetOk("scripts/visual-trips.mts", 30, 0) && !w15bBudgetOk("scripts/visual-trips.mts", 31, 0) && !w15bBudgetOk("scripts/visual-trips.mts", 30, 1) && w15LaneBudgetOk(B + "BookProduct.tsx", 20, 12) && !w15LaneBudgetOk(B + "BookProduct.tsx", 21, 12) && !w15LaneBudgetOk(B + "BookProduct.tsx", 20, 13) && w15LaneBudgetOk("src/proxy.ts", 22, 3) && !w15LaneBudgetOk("src/proxy.ts", 23, 3);
 }
 
 let ctl: boolean | null = null;
