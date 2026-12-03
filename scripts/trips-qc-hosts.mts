@@ -4,7 +4,7 @@
 //   ตัวเลือกมาจาก env TRIPS_QC_HOST ที่ scripts/qc-trips.sh ตั้งหลังตรวจ host จริงแล้ว · ไม่มี/ไม่ตรงรายการ ⇒ ฐานหลัก
 // 🔴 ไม่ import อะไรเลย (ใช้ได้จาก fitness/ไม่มี env) · migration ใหม่ต้องลงทุกฐานที่เลนใช้ · จบ RUN ลบทั้ง 3 branch
 export const TRIPS_QC_MAIN_HOST = "ep-wandering-butterfly-aogzkfrd";
-export const TRIPS_QC_HOSTS = [TRIPS_QC_MAIN_HOST, "ep-green-sound-aokclp5k", "ep-calm-sun-ao0wyfu5", "ep-red-cake-aozcx44y"] as const; // l3 = ep-red-cake-aozcx44y (wo-trips-qc-l3 · 13 พ.ย. · เจ้าของสั่งเพิ่มเลน)
+export const TRIPS_QC_HOSTS = [TRIPS_QC_MAIN_HOST, "ep-green-sound-aokclp5k", "ep-calm-sun-ao0wyfu5", "ep-red-cake-aozcx44y", "ep-polished-art-aoux8zyb"] as const; // l3 = ep-red-cake-aozcx44y (wo-trips-qc-l3 · 13 พ.ย. · เจ้าของสั่งเพิ่มเลน) · l4 = ep-polished-art-aoux8zyb (wo-trips-qc-l4 · 3 ธ.ค. · เจ้าของอนุญาต)
 export function tripsQcHostMark(): string {
   const h = process.env.TRIPS_QC_HOST ?? "";
   return (TRIPS_QC_HOSTS as readonly string[]).includes(h) ? h : TRIPS_QC_MAIN_HOST;
