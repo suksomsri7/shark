@@ -104,7 +104,7 @@ export function DepartureCancelStatus({ unitSlug, vm }: { unitSlug: string; vm: 
     <section data-testid="trips-depcancel-status" className={`${BOX} flex min-w-0 flex-col gap-1`}>
       <p className="font-bold">{t("depCancel.statusTitle")}</p>
       <p className="break-words">
-        {t("depCancel.status", { a: s.pending, o: s.overdue, qa: s.awaitingApproval, q: formatBaht(s.awaitingApprovalSatang), c: s.approved, y: formatBaht(s.toTransferSatang), d: s.refunded, e: s.noMoney })}
+        {t("depCancel.status", { a: s.pending, o: s.overdue, qa: s.awaitingApproval, q: formatBaht(s.recon.awaitingApprovalSatang), c: s.approved, y: formatBaht(s.recon.toTransferSatang), d: s.refunded, e: s.noMoney })}
       </p>
       {s.moved > 0 ? <p>{t("depCancel.statusMoved", { b: s.moved })}</p> : null}
       {/* T1.6b1 §6.2 ▸ งานเลยเส้นตาย: ยื่น/ปิดให้ · เลยกำหนดแต่ไม่ยื่น (ต่อเหตุ) · พักหลังถอน · กระทบยอด ◂ */}

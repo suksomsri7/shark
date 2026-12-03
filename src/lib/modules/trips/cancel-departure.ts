@@ -396,6 +396,8 @@ async function fileFullRefundInTx(tx: Tx, c: Ctx, lb: MoneyBooking, o: { kind: s
   const byJob = c.actor.kind === "SYSTEM" && c.actor.job === DEFAULT_JOB;
   const approveUpTo = byJob ? (payableOfSnapshot(lb.policySnapshot) ?? 0) : INT4;
   const by: string | null = byJob ? "SYSTEM_DEFAULT" : o.lateMoney === true ? null : "STAFF";
+  // T1.6b1 M1 ▸ ปิดเมื่อไม่รู้จัก: ผู้กระทำที่ไม่ใช่ STAFF · ไม่ใช่งานนี้ · ไม่ใช่ทางยื่นใหม่ของ payTx ⇒ ห้ามตกเป็น STAFF + อนุมัติเองไม่จำกัด ◂
+  if (!byJob && o.lateMoney !== true && c.actor.kind !== "STAFF") abort("STATE_CONFLICT", "INTEGRITY");
   // F1 (ข): มีใบรับบันทึกหลังแถวผล (เงินเข้าหลังร้านยกเลิก) ⇒ ไม่อนุมัติให้เอง — QUOTED (ยังติดป้าย · ปรับยอดไม่ได้) รอผู้ถือ trips.refund.approve
   const late = o.lateMoney === true || (await receivedAfterCancelOf(tx, g, lb.id, lb.departureId)); // H7: ยื่นใหม่ใน payTx = หลังยกเลิกเสมอ
   const requestHash = sha256hex(JSON.stringify(["trips.depcancel.refund.v1", lb.id, o.kind, o.reason]));
@@ -412,9 +414,12 @@ async function fileFullRefundInTx(tx: Tx, c: Ctx, lb: MoneyBooking, o: { kind: s
   if (f.status !== (late || f.amountSatang > approveUpTo || (await lateReceiptOf(tx, g, lb.id)) ? "QUOTED" : "APPROVED")) abort("STATE_CONFLICT", "INTEGRITY"); // TRIPS W1.4b ▸ R4-2 กฎกลาง P6: มีใบรับหลังหมดเวลา ⇒ QUOTED · นอกนั้นตามเดิม ◂
   // F5: เวลาอนุมัติแรก (นาฬิกาของคำขอ) — คำเตือนโอนค้างนับจากเวลานี้ · requote/ยื่นใหม่ไม่รีเซ็ต
   if (f.status === "APPROVED") await tx.$queryRaw`UPDATE "TripRefundRequest" SET "computed" = "computed" || ${JSON.stringify({ approvedAt: c.clock.iso })}::jsonb WHERE "id" = ${f.requestId} AND "tenantId" = ${g.tenantId} RETURNING "id"`;
+  // T1.6b1 M7 ▸ แถวผลต้องเปลี่ยนจริง 1 แถว (0 ⇒ คำขอเปิดที่แถวผลไม่ชี้ ⇒ INTEGRITY) ◂
+  const upd: unknown =
   await tx.$queryRaw`
     UPDATE "TripDepartureCancelOutcome" SET "choice" = 'REFUND', "refundRequestId" = ${f.requestId}, "by" = COALESCE(${by}::text, "by"), "at" = ${c.clock.iso}::timestamp, "updatedAt" = ${c.clock.iso}::timestamp
     WHERE "id" = ${o.outcomeId} AND "tenantId" = ${g.tenantId} AND "choice" = 'PENDING' RETURNING "id"`;
+  if (!Array.isArray(upd) || upd.length !== 1) abort("STATE_CONFLICT", "INTEGRITY");
   return { requestId: f.requestId, amountSatang: f.amountSatang, status: f.status };
 }
 
@@ -641,8 +646,13 @@ export async function withdrawForPaymentInTx(tx: Tx, c: Ctx, g: CGate, b: MoneyB
 export function defaultEligibleSql(now: Date, as: "where" | "held" = "where"): Prisma.Sql {
   const at = now.toISOString();
   const overdue = Prisma.sql`d."cancelKind" IS NOT NULL AND d."cancelDecideBy" < ${at}::timestamp`;
+  // T1.6b1 M4 ▸ เงินติดลบ · ไม่มีเงินแต่ที่ขายของรอบน้อยกว่าที่นั่งของการจอง (returnSoldInTx จะปฏิเสธ) ⇒ ไม่อยู่ในชุด ⇒ ANOMALY (ไม่ raced เงียบทุกรอบ) ◂
+  const seats = Prisma.sql`(SELECT COALESCE(sum(CASE WHEN jsonb_typeof(l->'qty') = 'number' THEN (l->>'qty')::numeric ELSE 0 END), 0) FROM jsonb_array_elements(
+    CASE WHEN jsonb_typeof(b."policySnapshot"->'lines') = 'array' THEN b."policySnapshot"->'lines' ELSE '[]'::jsonb END) l
+    WHERE l->>'kind' = 'SEAT' AND COALESCE(l->>'usesCapacity', '') <> 'false')`;
+  const sane = Prisma.sql`(b."paidSatang" - b."refundedSatang" > 0 OR (b."paidSatang" - b."refundedSatang" = 0 AND d."sold" >= ${seats}))`;
   const sold = Prisma.sql`(b."departureId" = o."departureId" AND b."status" IN ('CONFIRMED', 'PART_PAID', 'PAID')
-    AND EXISTS (SELECT 1 FROM "BusinessUnit" u WHERE u."id" = o."unitId" AND u."tenantId" = o."tenantId" AND u."type" = 'TRIPS' AND u."status" = 'ACTIVE'))`;
+    AND EXISTS (SELECT 1 FROM "BusinessUnit" u WHERE u."id" = o."unitId" AND u."tenantId" = o."tenantId" AND u."type" = 'TRIPS' AND u."status" = 'ACTIVE') AND ${sane})`;
   const agency = Prisma.sql`(o."choice" = 'AGENCY_MONEY_HELD' OR ((b."collectMode" = 'AGENT' OR b."agentAccountId" IS NOT NULL) AND b."paidSatang" - b."refundedSatang" > 0))`;
   const thb = Prisma.sql`(b."currency" = 'THB' OR b."paidSatang" - b."refundedSatang" = 0)`;
   const open = Prisma.sql`EXISTS (SELECT 1 FROM "TripRefundRequest" r WHERE r."tenantId" = b."tenantId" AND r."bookingId" = b."id"
@@ -695,6 +705,12 @@ export async function defaultResolveOne(g: Gate, row: { outcomeId: string; booki
     if (!o2) return abort("STATE_CONFLICT", "NOT_CANCELLED_BY_SHOP");
     if (o2.choice !== "PENDING") return abort("STATE_CONFLICT", "CHOICE_ALREADY_MADE");
     if (await openRefundOf(tx, cg, lb.id)) return abort("STATE_CONFLICT", "REFUND_IN_PROGRESS");
+    // T1.6b1 M2 ▸ ตรวจชุดซ้ำใต้ล็อกการจอง+แถวผล (รวมช่วงพัก 24 ชม.): ร้านยื่น+ถอนเพื่อย้ายหลังงานอ่านหน้า ⇒ ไม่อยู่ในชุดแล้ว ⇒ raced ไม่ยื่นทับ ◂
+    const still = await tx.$queryRaw<{ n: number }[]>`
+      SELECT count(*)::int AS "n" FROM "TripDepartureCancelOutcome" o JOIN "TripDeparture" d ON d."id" = o."departureId" AND d."tenantId" = o."tenantId"
+        JOIN "TripBooking" b ON b."id" = o."bookingId" AND b."tenantId" = o."tenantId"
+      WHERE o."id" = ${o2.id} AND o."tenantId" = ${g.tenantId} AND ${defaultEligibleSql(now)}`;
+    if (Number(still[0]?.n ?? 0) !== 1) return abort("STATE_CONFLICT");
     // §1.5 รุ่น n = จำนวนคำขอในช่วงกุญแจของงานต่อ (การจอง, รอบ) — คำขอที่ร้านยื่น/ยื่นใหม่ของ payTx ไม่อยู่ในช่วงนี้
     const prefix = defaultRefundKeyOf(lb.id, lb.departureId, 0).slice(0, -2); // `refund:<b>:sys:<งาน>:<d>:`
     const gens = await tx.$queryRaw<{ n: number }[]>`
@@ -854,6 +870,15 @@ async function moveOptionsOf(db: Tx, g: { tenantId: string; unitId: string; acto
   }));
   return { targets: priced, payableSatang: payableOfSnapshot(b.policySnapshot) ?? 0, agency: isAgency(b), noWindow: false, cancelledAt: src.cancelledAt?.toISOString() ?? null };
 }
+/** T1.6b1 M5 ▸ ย้ายได้จริงตอนนี้: snapshot มี X16 ∧ มีรอบปลายทางในหน้าต่างที่ย้ายได้ (moveTargetsOf · problem = null — ตัวเดียวกับฟอร์มย้าย) ◂ */
+async function movableNow(db: Tx, g: { tenantId: string; unitId: string }, bookingId: string, now: Date): Promise<boolean> {
+  const unit = (await db.$queryRaw<{ tz: string | null }[]>`SELECT "settings"->>'timezone' AS "tz" FROM "BusinessUnit" WHERE "id" = ${g.unitId} AND "tenantId" = ${g.tenantId}`)[0];
+  const cg: CGate = { tenantId: g.tenantId, unitId: g.unitId, tz: normalizeTimezone(unit?.tz ?? null) };
+  const b = await readMoneyBooking(db, cg, bookingId);
+  const src = b ? await moveSourceOf(db, cg, b) : null;
+  if (!src || src.x16 === null) return false;
+  return (await moveTargetsOf(db, cg, src.s, src.x16, now)).some((t) => t.problem === null);
+}
 /** ทางออกของการจองบนรอบที่ร้านยกเลิก (ลิ้นชัก) · null = ไม่อยู่ในรอบที่ร้านยกเลิก */
 export async function bookingCancelChoiceOf(
   db: Tx,
@@ -884,7 +909,7 @@ export async function bookingCancelChoiceOf(
   const withdrawable = o.choice === "REFUND" && (o.reqStatus === "QUOTED" || o.reqStatus === "APPROVED") && Array.isArray(o.options) && o.options.includes("MOVE_DATE");
   return {
     by: ext.by === "SYSTEM_DEFAULT" ? "SYSTEM_DEFAULT" : "STAFF",
-    canWithdrawForMove: withdrawable && !agency && can.refund && can.approve === true,
+    canWithdrawForMove: withdrawable && !agency && can.refund && can.approve === true && g.can?.(P_EDIT) === true && (await movableNow(db, g, b.id, now)), // T1.6b1 M5 ▸ ย้ายได้จริง ◂
     coolingUntil: coolEnd > now.getTime() ? new Date(coolEnd).toISOString() : null,
     departureId: b.departureId,
     choice: o.choice,

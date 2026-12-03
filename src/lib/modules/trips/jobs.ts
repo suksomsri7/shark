@@ -640,10 +640,31 @@ const DEPARTURE_CANCEL_DEFAULT_EVERY_MIN = 15;
 /** เพดานการจองที่งานลงมือต่อร้านต่อรอบ (B10 · ค่าทางเทคนิค ไม่ใช่ตัวเลขธุรกิจ) */
 const DEPARTURE_CANCEL_DEFAULT_PER_TENANT = 100;
 type DefaultRow = { outcomeId: string; unitId: string; bookingId: string; departureId: string; decideBy: Date };
+type DefaultFail = { outcomeId: string; tenantId: string; unitId: string; code: string };
+/**
+ * T1.6b1 M3 ▸ รายงานล้มต่อแถวไม่เกินวันละครั้ง (วัน UTC ของนาฬิกาที่ฉีด): เครื่องหมาย `<outcomeId>@<วัน>` ใน detail ของ OpsEvent ของงาน ·
+ * พบแล้วใน 200 รายงานล่าสุดของงาน (≥ 2 วันที่ 96 รอบ/วัน · ไม่อ่านนาฬิกาฐาน · ดัชนี OpsEvent(source, createdAt)) ⇒ ไม่รายงานซ้ำ · ไม่มีข้อมูลบุคคล · ความล้มนอกแถวรายงานทุกครั้ง ◂
+ */
+async function reportDepartureCancelFailures(now: Date, rows: DefaultFail[], other: CapacityJobFailure[]): Promise<void> {
+  const day = Math.floor(now.getTime() / 86_400_000);
+  const markOf = (r: DefaultFail) => `${r.outcomeId}@${day}`;
+  const marks = [...new Set(rows.map(markOf))];
+  const seen = new Set(marks.length ? (await prisma.$queryRaw<{ m: string }[]>`
+    WITH recent AS (SELECT e."detail" FROM "OpsEvent" e WHERE e."source" = 'trips.jobs' AND e."message" LIKE ${`${DEPARTURE_CANCEL_DEFAULT_JOB}%`} ORDER BY e."createdAt" DESC LIMIT 200)
+    SELECT m FROM unnest(${marks}::text[]) AS m WHERE EXISTS (SELECT 1 FROM recent WHERE strpos(recent."detail", m) > 0)`).map((x) => x.m) : []);
+  const fresh = rows.filter((r) => !seen.has(markOf(r)));
+  const t = new FailureTally();
+  for (const r of fresh) t.add(r.tenantId, r.unitId, r.code);
+  const list = [...t.list(), ...other];
+  if (!list.length) return;
+  const detail = JSON.stringify({ rows: [...new Set(fresh.map(markOf))].slice(0, 60), failed: list.slice(0, 20) });
+  await logOps("WARN", "trips.jobs", `${DEPARTURE_CANCEL_DEFAULT_JOB}: ล้ม ${list.length} รายการ`, { detail });
+}
 export async function runDepartureCancelDefault(now: Date, opts?: DepartureCancelDefaultOpts): Promise<DepartureCancelDefaultResult> {
   const out = { refunds: 0, refundsAwaitingApproval: 0, noMoney: 0, raced: 0 };
   const held: Record<DepartureCancelHeldReason, number> = { AGENCY_HELD: 0, CURRENCY: 0, OPEN_REFUND: 0, COOLING: 0, CAP: 0, ANOMALY: 0 };
   const tally = new FailureTally();
+  const fails: DefaultFail[] = [];
   let more = false;
   try {
     const iso = now.toISOString();
@@ -684,13 +705,17 @@ export async function runDepartureCancelDefault(now: Date, opts?: DepartureCance
             walking = false;
             break;
           }
-          acted++;
           cursor = { at: new Date(r.decideBy).toISOString(), id: r.bookingId };
+          // M3 ▸ เพดานนับเฉพาะผลสำเร็จ (REFUND/QUOTED/NO_MONEY) ⇒ แถวล้มถาวรไม่บังแถวปกติของร้านเดียวกัน · ล้มนับใน failed ทุกรอบ · รายงาน ops วันละครั้งต่อแถว ◂
+          const fail = (code: string) => {
+            tally.add(tenantId, r.unitId, code);
+            fails.push({ outcomeId: r.outcomeId, tenantId, unitId: r.unitId, code });
+          };
           try {
             if (!gates.has(r.unitId)) gates.set(r.unitId, await systemGate(tenantId, r.unitId));
             const g = gates.get(r.unitId);
             if (!g) {
-              tally.add(tenantId, r.unitId, "UNIT_NOT_TRIPS");
+              fail("UNIT_NOT_TRIPS");
               continue;
             }
             const x = await defaultResolveOne(g, r, now);
@@ -698,9 +723,10 @@ export async function runDepartureCancelDefault(now: Date, opts?: DepartureCance
             else if (x === "QUOTED") out.refundsAwaitingApproval++;
             else if (x === "NO_MONEY") out.noMoney++;
             else if (x === "RACED") out.raced++;
-            else tally.add(tenantId, r.unitId, x.failed);
+            else fail(x.failed);
+            if (x === "REFUND" || x === "QUOTED" || x === "NO_MONEY") acted++;
           } catch (e) {
-            tally.add(tenantId, r.unitId, capCodeOf(e));
+            fail(capCodeOf(e));
           }
         }
         if (walking && acted >= perTenant) {
@@ -724,7 +750,7 @@ export async function runDepartureCancelDefault(now: Date, opts?: DepartureCance
     tally.add("", "", capCodeOf(e));
   }
   const failed = tally.list();
-  await reportFailures(DEPARTURE_CANCEL_DEFAULT_JOB, failed).catch(() => undefined);
+  await reportDepartureCancelFailures(now, fails, failed.filter((f) => f.tenantId === "")).catch(() => undefined);
   return { ...out, held, failed, more };
 }
 // ── /T1.6b1 departure cancel default ──
