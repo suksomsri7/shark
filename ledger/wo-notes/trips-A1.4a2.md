@@ -173,3 +173,26 @@
   1. t1.8 S-3 (`qc-trips-t1.8.mts:415–418`): ตัดเฉพาะบรรทัด `"agency.allotment.released":` ของ a1 · a2 เพิ่ม consumer `agency.request.created|decided|expired` (outbox-consumers +3 ในงบ a2) ⇒ "บรรทัดที่เพิ่มนอก 2 consumer" · เสนอ: เติม 3 event ใน regex ยกเว้น (เมื่อ fromA14Lane)
   2. w1.4b S-7 (`qc-trips-w1.4b.mts:622–632`): กฎ P6 ของคำขอคืนเงินสแกนทุก `SET "status" = 'APPROVED'`/`? "APPROVED" :` ใน modules/trips ⇒ จับ `UPDATE "AgentRequest" SET "status" = 'APPROVED'` (quota.ts:586) และ ternary quota.ts:538 ซึ่งเป็นคำขอของเอเจนซี่ ไม่ใช่ TripRefundRequest · เสนอ: จำกัดตัวสแกนที่ตาราง/ฟังก์ชันคำขอคืน หรือข้าม quota.ts ที่อยู่ในงบ A1.4
   3. t0.7 S-11 (`qc-trips-t0.7.mts:438–440`): ORACLE-EDIT §13 นับ capacity.ts ช่วง BASE→session/trips เมื่อไฟล์อยู่ในงบ A1.4 — หลัง a1 รวมเข้า session/trips ช่วงนั้นมีส่วนของ a1 (+26/−9) ⇒ 77+/17− = 94 > 59 · ไม่เกี่ยวกับ a2 (a2 ไม่อยู่ใน session/trips) · คาดว่าแดงบน session/trips เองด้วย (ไม่ได้รันยืนยัน) · เสนอ: หักส่วน A1.4 (numstat 6d515c241..2178d3e1c) หรือเพิ่มเพดาน +35
+
+---
+
+# ผู้สร้าง รอบ 2 (builder r2 · 4 ธ.ค. 2569 · เลน l4 · `wip/trips-a1.4` · มติ §17 P1–P8 · §18)
+
+## แต่ละข้อเปลี่ยนอะไร
+- **P1** `capacity.ts convertCoreTx`: เพิ่มบรรทัด `if (h0.agentAccountId !== null && !allowAllot) throw STATE_CONFLICT {reason AGENCY_NOT_ENABLED}` ใต้ด่านเดิม `qtyAllot > 0 && !allowAllot` (สองบรรทัดรวม = `(qtyAllot > 0 || agentAccountId !== null) && !allowAllot` ตามมติ · คงบรรทัดเดิมตรงตัวเพื่อไม่ให้ตัวตรวจรูป a1.4a2 S-7 / a1.4a1 S-8 แดง) · `assertHoldOwner`: PUBLIC + `h.agentAccountId !== null` ⇒ `HOLD_NOT_FOUND` ก่อนเทียบ capKey (ครอบ convert/release/extend ทุกทางที่เรียก assertHoldOwner)
+- **P2** รูปผล: `AgentHoldValue` เพิ่มคีย์ **`holdStatus` เฉพาะผลคีย์ซ้ำ** (`duplicated: true`) = สถานะจริงของ hold (`ACTIVE | EXPIRED | RELEASED | CONVERTED` · ACTIVE ที่ `expiresAt ≤ now` แต่ยังไม่กวาด ⇒ `EXPIRED`) — ผลถือใหม่คง 9 คีย์เดิม (H-1) · ชั้น agency `placeAgentHold.status` = `HELD | REQUESTED` เมื่อ hold ยังมีชีวิต · ไม่งั้น = `holdStatus` (`EXPIRED | RELEASED | CONVERTED`) · `expiresAt` ยังเป็นค่าเดิมของ hold (ไม่ตอบ HELD คู่กับเวลาที่ผ่านแล้ว)
+- **P3** ทางเอเจนซี่เท่านั้น: คีย์ที่เก็บ = `idemKeyFor(actor, key)` = `ag:<acc>:<key>` (ไม่ต่อ `@unit`) + `readHoldByKey(…, anyUnit = true)` ค้นทั้งร้าน ⇒ คีย์เดิมกับรอบ/หน่วยอื่น ⇒ แฮชต่าง ⇒ `IDEMPOTENCY_CONFLICT` · ทาง PUBLIC/STAFF/SYSTEM ใช้ `storedIdemKey …@unit` เหมือนเดิม (unique `TripHold(tenantId, idempotencyKey)` ทั้งร้านอยู่แล้ว · AgentRequest ใช้คีย์เดียวกัน)
+- **P4** `productGateInTx`: AGENT ใช้กติกา PUBLIC (`publicRule`) — สินค้าไม่ ACTIVE/ARCHIVED/ตัวเลือกปิด ⇒ `NOT_FOUND` · `agentSlotsOf` กรอง `publicVisible` (สินค้า ACTIVE + ตัวเลือกเปิด) ⇒ DRAFT ไม่อยู่ในผล
+- **P5** ที่ปฏิเสธ: (ก) trips `agentSlotsOf`: หน่วยนอก `unitIds` (กฎเดียว `agentAccountAdmits({status: ACTIVE, unitIds}, unit)`) ⇒ คืน `[]` · saleBlock `AGENT_NOT_IN_UNIT` เลิกใช้ในตัวอ่านนี้ (บัญชีไม่ ACTIVE ยังเป็น `AGENT_SUSPENDED` ตาม G-14) (ข) agency `agent-sell.ts unitGate` ใน `agentAvailability` และ `placeAgentHold` หลัง `seatOf` ก่อน rate limit/ค่าตั้ง ⇒ `NOT_FOUND` ข้อความเดียวกับรอบ/สินค้าที่ไม่มีจริง · ชั้น trips `agentHoldInTx` คง `SLOT_CLOSED AGENT_NOT_IN_UNIT` ที่ 0′ (A-3 A-5 ตรึงไว้) · ปล่อย/ถอน hold เดิมไม่ผ่าน unitGate (ของตัวเองที่ถืออยู่แล้ว)
+- **P6** `jobs.ts runRequestsReconcile`: แถวล้มเก็บคีย์ `<requestId>@<YYYY-MM-DD ของ now ที่ส่งเข้า>` → ตัดคีย์ที่อยู่ใน detail ของ OpsEvent `trips.jobs` ข้อความขึ้นต้น `agency.requestsExpire` วันเดียวกัน → รายงานเป็นก้อน (`reportChunks`) — กลไกเดียวกับ `runReleaseAllotments` · `failed` ในผลคง tally เดิม
+- **P7** `requests.ts listAgentRequests`: `AND (${unrestricted}::boolean OR h."unitId" = ANY(unitAccess))` ใน SQL ก่อน `LIMIT 500` (ตัดตัวกรอง JS หลัง LIMIT)
+- **P8** audit after: `agency.hold.place` + `requestId` (null เมื่อไม่ใช่คำขอ) · `agency.hold.release` + `requestId` · `agency.request.cancel` + `holdId` · `agency.request.approve|reject` (quota.ts) + `holdId` — targetId เดิม · ไม่มีข้อมูลบุคคล (id/จำนวน/enum เท่านั้น)
+
+## ไม่เปลี่ยน
+- ลำดับล็อก §4.1 · คำสั่งตัวนับคำสั่งเดียว §4.2 · ตัวเลข §4.4 (EX 7/7 ของ a2 · EX 9/9 ของ a1 เขียว) · พายุ ST 12/12 (a2) · 10/10 (a1) ไม่มี 40P01
+
+## ผลรัน (ก่อนผู้เขียนข้อสอบรอบ 2 · log `scratchpad/a14a2r2/`)
+- `qc-trips-a1.4a2` **117/117** (G-16 เขียว: audit ที่อ้างไม่ได้ 0 แถว) · ข้อของ P1–P7 ยังไม่มี (ผู้เขียนข้อสอบรอบ 2 เพิ่ม)
+- `qc-trips-a1.4a1` 120/120 · `qc-trips-t0.4` 107/107
+- typecheck ครั้งเดียว: **0 error · exit 0** · `pnpm fitness` 54/54 · FINDINGS 0
+- ผลรัน (บนโค้ดที่ commit d3c2b80a5)
