@@ -8,6 +8,7 @@
 // ─────────────────────────────────────────────────────────────
 import type { PolicySnapshot } from "@/lib/core/settings";
 import { normalizeTimezone, utcToLocal } from "./departures-core";
+import { addDaysYmd, localToUtc } from "./departures-core"; // TRIPS T1.6a2 ▸ rebaseSnapshotTravel (มติ A1: ไม่ใช้ pricing-core) ◂
 import { BP_UNIT, allocateWithin, mulBpHalfUp, mulDivHalfUp, vatOfExclusive, vatOfInclusive } from "./money-math";
 
 // ═══════════════ ชนิด (เลี่ยง import จาก pricing-core — ข้อสอบ S-3 จำกัด import ของไฟล์นี้) ═══════════════
@@ -347,6 +348,27 @@ function cancelOf(snap: TripsBookingSnapshot, ev: Extract<RecomputeEvent, { kind
       lines,
     },
   };
+}
+
+// TRIPS T1.6a2 ▸ ย้ายรอบที่ร้านยกเลิก (ลูกผสม N6 · มติ A1 A2 C2 C7): แก้เฉพาะ travel · refs.slotId · dueAt ของงวดที่ยังไม่จ่ายครบ — คงอย่างอื่นทั้งหมด (บริสุทธิ์ · ไม่แก้อินพุต) ◂
+export type RebaseTarget = { id: string; localDate: string; startsAt: string; deckPlanVersionId: string | null };
+/** วันครบ = balanceDueAt ที่ร้านกรอก (ต้องอยู่ใน [now + max(X11, 24 ชม.), เวลาเริ่ม]) หรือ max(สูตร balanceDueDaysBefore 23:59 เวลาร้าน, ขั้นต่ำ) ไม่เกินเวลาเริ่ม · paidSeqs = seq ของงวดใน paymentSchedule ที่จ่ายครบ (ไม่แตะ · C2 · จับคู่ด้วย seq · D5) */
+export function rebaseSnapshotTravel(raw: unknown, target: RebaseTarget, now: Date, balanceDueAt: Date | null, paidSeqs: ReadonlySet<number> = new Set()): { ok: true; snap: TripsBookingSnapshot; dueAt: Date } | { ok: false; reason: "MOVE_TARGET_INVALID" | "BALANCE_DUE_AT_INVALID" } {
+  const snap = json(readSnap(raw));
+  if (!isRec(snap) || !isRec(snap.travel) || !Array.isArray(snap.paymentSchedule) || (snap.deckPlanVersionId ?? null) !== target.deckPlanVersionId) return { ok: false, reason: "MOVE_TARGET_INVALID" };
+  const vals: unknown = isRec(snap.policy) && isRec(snap.policy.trips) ? snap.policy.trips.values : null;
+  const opt = (k: string): unknown => (isRec(vals) && Object.prototype.hasOwnProperty.call(vals, k) ? vals[k] : null);
+  const grace = opt("trips.pay.overdueGraceHours");
+  const min = now.getTime() + Math.max(intOk(grace) ? grace : 0, 24) * 3_600_000;
+  const start = Date.parse(target.startsAt);
+  const days = opt("trips.pay.balanceDueDaysBefore");
+  const formula = intOk(days) ? localToUtc(snap.travel.tz, addDaysYmd(target.localDate, -days), 1439).getTime() : min;
+  const due = balanceDueAt ? balanceDueAt.getTime() : Math.min(Math.max(formula, min), start);
+  if (!Number.isFinite(due) || !Number.isFinite(start) || (balanceDueAt !== null && (due < min || due > start))) return { ok: false, reason: "BALANCE_DUE_AT_INVALID" };
+  snap.travel = { ...snap.travel, localDate: target.localDate, startsAt: new Date(start).toISOString() };
+  snap.refs = { ...snap.refs, slotId: target.id };
+  snap.paymentSchedule = snap.paymentSchedule.map((s) => (paidSeqs.has(s.seq) ? s : { ...s, dueAt: new Date(due).toISOString() }));
+  return { ok: true, snap, dueAt: new Date(due) };
 }
 
 function commissionOf(snap: TripsBookingSnapshot, ev: Extract<RecomputeEvent, { kind: "COMMISSION" }>): RecomputeResult {

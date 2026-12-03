@@ -18,6 +18,7 @@ import { DEPARTURE_SELL_CHANNELS, addDaysYmd, hhmm, localToUtc, normalizeTimezon
 import { isCalendarYmd } from "./departure-view-core";
 import { TRIP_REFUND_OPEN_STATUSES, TRIP_TENDERS } from "./money-core";
 import { LATE_RECEIPT_PREFIX, tripMoneySummary } from "./money"; // TRIPS W1.4b2 ◂
+import { movedByShopOf } from "./money"; // TRIPS T1.6a2 F5 ◂
 import { listTripRefunds } from "./refund";
 import { quoteLatePayment } from "./late-payment"; // TRIPS W1.4b2 ▸ กล่องรับเงินหลังหมดเวลา (อ่าน) ◂
 import { LATE_PAYMENT_PATH, LATE_REASONS, type LateReason } from "./late-payment-core";
@@ -328,6 +329,8 @@ export type BookingDetailVM = {
   erased: boolean;
   /** TRIPS T1.6a1 ▸ ทางออกบนรอบที่ร้านยกเลิก (null = รอบปกติ) ◂ */
   cancelChoice: BookingCancelChoiceVM | null;
+  /** TRIPS T1.6a2 F5 ▸ ร้านย้ายรอบให้ (มีแถวผล MOVED) ⇒ งานงวดไม่ปล่อยที่อัตโนมัติ ◂ */
+  movedByShop: boolean;
 };
 export type BookingDocsVM = {
   unit: BookingUnitVM;
@@ -715,6 +718,7 @@ export async function loadBookingDetailVM(ctx: TripsScreenCtx, input: unknown, o
       messagesReach: msgs.reach,
       erased: purged || b.bookerPartyId === null || (isRec(b.typedBooker) && b.typedBooker.erased === true), // T1.8a ▸ V8 ◂
       cancelChoice,
+      movedByShop: await movedByShopOf(g.db as unknown as Parameters<typeof movedByShopOf>[0], g, b.id), // TRIPS T1.6a2 F5 ◂
     },
   };
 }

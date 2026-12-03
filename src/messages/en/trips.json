@@ -2064,6 +2064,43 @@
     "tenderPromptpay": "PromptPay",
     "mismatch": "The number typed ({typed}) does not match the number of bookings ({n})",
     "useNewButton": "This departure has bookings — use \"Cancel departure (has bookings)\" in the departure panel",
-    "payReferenceRequired": "Transfer reference (required — the shop cancelled this departure)"
+    "payReferenceRequired": "Transfer reference (required — the shop cancelled this departure)",
+    "statusMoved": "Moved {b}",
+    "move": {
+      "title": "Move to another departure (only with the customer's consent)",
+      "target": "New departure",
+      "pick": "Choose a departure",
+      "option": "{date} · {free} seats free · this departure's price THB {x}",
+      "optionNoPrice": "{date} · {free} seats free",
+      "priceNote": "This booking keeps its amount THB {x} — no extra charge and no refund of the difference (the new departure's price uses the same people, without extras)",
+      "ladderNote": "The refund table counts from the new travel date · a later date change follows the normal change rules",
+      "channel": "Customer consented via",
+      "ch": { "PHONE": "Phone", "LINE": "LINE", "EMAIL": "Email", "IN_PERSON": "In person", "AGENT": "Through the agency" },
+      "at": "Time of consent (shop time)",
+      "note": "Consent note (3–300 characters)",
+      "noteWarn": "Do not put the customer's name, phone number or email in this note",
+      "evidence": "Evidence reference, e.g. chat or email number (optional)",
+      "due": "Due date for the unpaid amount (optional · blank = the original rule, but not earlier than 24 hours from now)",
+      "submit": "Record the move",
+      "none": "No departure to move to yet (same product and option · within the move window · enough seats)",
+      "unavailable": "This booking cannot be moved in the system (its booking record has no move window) — use the full refund, or contact the shop's system administrator",
+      "cancelledAt": "The shop cancelled this departure at {date} — the consent time cannot be earlier than this or later than now",
+      "lost": "This booking was already recorded from another screen — see the latest result below",
+      "movedOverdue": "The shop moved this booking to another departure — the system will not release the seats or cancel by itself when a payment is overdue; the shop decides",
+      "label": { "consentNote": "Consent note", "consentEvidenceRef": "Evidence reference", "consentAt": "Time of consent", "consentChannel": "Consent channel", "balanceDueAt": "Due date", "targetDepartureId": "New departure", "reason": "Reason" },
+      "err": {
+        "piiNote": "The consent note looks like it contains a phone number or email (or a number of 9 or more digits) — remove it and try again · if it is an evidence reference number, put it in the evidence reference field",
+        "piiRef": "The evidence reference looks like a phone number or email — use the chat, email or bank reference instead",
+        "refChars": "The evidence reference may only use A–Z a–z 0–9, spaces and . _ / - (up to 120 characters)",
+        "CONSENT_AT_INVALID": "The time of consent cannot be earlier than when the shop cancelled the departure, or later than now",
+        "BALANCE_DUE_AT_INVALID": "The due date must be at least 24 hours from now (or the grace period if longer) and not after the departure starts",
+        "MOVE_TARGET_INVALID": "This departure can no longer be used — reload and choose another",
+        "SOLD_OUT": "The new departure no longer has enough seats — choose another",
+        "REFUND_IN_PROGRESS": "This booking has an open refund request — withdraw it first",
+        "MOVE_NOT_OFFERED": "This departure does not offer a date change — use the full refund",
+        "REASON_REQUIRED": "Agency bookings need a reason",
+        "field": "\"{field}\" is not valid — check it and try again"
+      }
+    }
   }
 }

@@ -13,6 +13,7 @@ import { BookingBadge, KV, NotYetButton, bkHref, useBkText, type BkQuery, type P
 import { ApproveDialog, CancelBookingDialog, PayDialog } from "./BookingDialogs";
 import { formatBaht } from "./trips-shared";
 import { BookingCancelChoice } from "./DepartureCancel"; // TRIPS T1.6a1 ◂
+import { CancelSideNotices } from "./DepartureCancelMove"; // TRIPS T1.6a2 F2 F5 ◂
 import { LatePaymentDialog } from "./LatePaymentDialog"; // TRIPS W1.4b2 ▸ รับเงินที่โอนหลังหมดเวลา ◂
 import { LateMoneyBox } from "./LateMoneyBox";
 
@@ -131,6 +132,7 @@ export default function BookingDrawer({ unitSlug, vm, base, q, channels }: { uni
             </p>
             {cancelled ? <p className="text-sm font-medium text-[color:var(--color-danger)] [overflow-wrap:anywhere]">{cancelled}</p> : null}
             {vm.cancelChoice ? <BookingCancelChoice unitSlug={unitSlug} bookingId={row.bookingId} tz={vm.unit.tz} cc={vm.cancelChoice} /> : null}
+            <CancelSideNotices bookingId={row.bookingId} movedOverdue={vm.movedByShop && vm.dues.some((d) => d.status === "OVERDUE")} />
           </Section>
 
           <Section data-testid="trips-bk-items" title={t("bookings.detail.items")}>

@@ -155,6 +155,11 @@ export async function receivedAfterCancelOf(db: Tx, g: { tenantId: string; unitI
   // H7: รับเงินผ่านกิ่งรอบที่ร้านยกเลิกของ payTx (audit after.departureCancelled) ⇒ หลังยกเลิกเสมอ ไม่ขึ้นกับนาฬิกาของคำขอ
   return rows.length > 0 || (await db.$queryRaw<{ x: number }[]>`SELECT 1 AS "x" FROM "AuditLog" WHERE "tenantId" = ${g.tenantId} AND "action" = 'trips.payment.record' AND "targetId" = ${bookingId} AND "after"->>'departureCancelled' = 'true' LIMIT 1`).length > 0;
 }
+/** T1.6a2 A2 ▸ การจองที่ร้านย้ายรอบให้ (มีแถวผล MOVED · ดัชนี TripDepartureCancelOutcome_bookingId_idx) ⇒ งานงวดใช้ทาง NOTIFY_SHOP · กุญแจเตือนผูกวันครบ ◂ */
+export async function movedByShopOf(db: Tx, g: { tenantId: string }, bookingId: string): Promise<boolean> {
+  const rows = await db.$queryRaw<{ x: number }[]>`SELECT 1 AS "x" FROM "TripDepartureCancelOutcome" WHERE "bookingId" = ${bookingId} AND "tenantId" = ${g.tenantId} AND "choice" = 'MOVED' LIMIT 1`;
+  return rows.length > 0;
+}
 
 // ═══════════════════════ audit · outbox ═══════════════════════
 export type MoneyAuditVal = Record<string, string | number | boolean | null>;
@@ -886,8 +891,11 @@ export function reminderDayOf(dueAt: Date, days: readonly number[], now: Date): 
  */
 export async function emitDueReminders(g: Gate, items: readonly { due: DueTickRow; d: number }[]): Promise<number> {
   if (!items.length) return 0;
-  const keyOf = (x: { due: DueTickRow; d: number }) => `trips.payment.due_soon:${x.due.id}:${x.d}`;
   const db = unitClient(g);
+  // T1.6a2 A2 ▸ การจองที่ร้านย้ายรอบให้: กุญแจผูกวันครบ (เตือนของงวดก่อนย้ายไม่กันเตือนของวันครบใหม่) · การจองอื่นคงคีย์ <dueId>:<d> ◂
+  const moved = new Set((await db.$queryRaw<{ id: string }[]>`
+    SELECT DISTINCT "bookingId" AS "id" FROM "TripDepartureCancelOutcome" WHERE "tenantId" = ${g.tenantId} AND "bookingId" = ANY(${[...new Set(items.map((x) => x.due.bookingId))]}::text[]) AND "choice" = 'MOVED'`).map((r) => r.id));
+  const keyOf = (x: { due: DueTickRow; d: number }) => `trips.payment.due_soon:${x.due.id}:${x.d}${moved.has(x.due.bookingId) ? `:${new Date(x.due.dueAt).toISOString()}` : ""}`;
   const have = await db.$queryRaw<{ k: string }[]>`
     SELECT "idempotencyKey" AS "k" FROM "OutboxEvent" WHERE "tenantId" = ${g.tenantId} AND "idempotencyKey" = ANY(${items.map(keyOf)}::text[])`;
   const seen = new Set(have.map((r) => r.k));
@@ -929,6 +937,7 @@ export async function markTripDueOverdue(g: Gate, due: { id: string; bookingId: 
     } catch {
       throw new BookingAbort("VALIDATION", { reason: "SNAPSHOT_INVALID" });
     }
+    if (await movedByShopOf(tx, g, b.id)) action = "NOTIFY_SHOP"; // T1.6a2 A2 ▸ การจองที่ร้านย้ายรอบให้: ไม่ AUTO_RELEASE ไม่ว่า snapshot จดอะไร (ร้านตัดสินเอง) ◂
     const grace = graceHoursOf(b.policySnapshot);
     if (grace === null || typeof action !== "string") throw new BookingAbort("VALIDATION", { reason: "SNAPSHOT_INVALID" });
     const due0 = new Date(d.dueAt).getTime();
@@ -976,6 +985,7 @@ export async function retryTripAutoRelease(g: Gate, due: { id: string; bookingId
     const d = rows[0];
     if (!d || d.status !== "OVERDUE" || d.paidSatang >= d.amountSatang) return false;
     if (await openRefundOf(tx, g, b.id)) return false;
+    if (await movedByShopOf(tx, g, b.id)) return false; // T1.6a2 A2 ◂
     let action: unknown;
     try {
       action = snapshotValue(b.policySnapshot, "trips", "trips.pay.overdueAction");
