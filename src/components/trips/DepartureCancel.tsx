@@ -11,6 +11,7 @@ import { decideTripRefundAction, executeTripRefundAction, withdrawTripRefundActi
 import { BTN, Dialog, ErrorLine, INPUT, useRunner } from "./ProductsScreenParts";
 import { BTN_DANGER, useDepDates, useTitle } from "./DepartureParts";
 import { formatBaht } from "./trips-shared";
+import { DEFAULT_COOLDOWN_MS } from "@/lib/modules/trips/cancel-departure-core"; // r4 Q4 ▸ ช่วงพักจากค่าคงที่เดียวกับงาน ◂
 import { BookingMoveForm, noteLoser } from "./DepartureCancelMove"; // TRIPS T1.6a2 ◂
 
 const KINDS = ["EXTERNAL", "MIN_NOT_MET", "SHOP_FAULT"] as const;
@@ -126,10 +127,15 @@ export function DepartureCancelStatus({ unitSlug, vm }: { unitSlug: string; vm: 
           moved: formatBaht(s.recon.movedSatang),
           waiting: formatBaht(s.recon.waitingSatang),
         })}
+        {/* r4 Q2 ▸ ยอดยังรอแยกกลุ่ม (เล่าเรื่องเดียวกับจำนวน "รอทางเลือก") · Q1 ▸ ถังต้องตรวจ (ANOMALY) แสดงเมื่อมีการจองในถัง ◂ */}
+        {s.recon.agencyCount + s.recon.reviewCount > 0 ? t("depCancel.reconWaitingSplit", { a: s.recon.pendingCount, p: formatBaht(s.recon.pendingSatang), m: s.recon.agencyCount, q: formatBaht(s.recon.agencySatang) }) : null}
+        {s.recon.reviewCount > 0 ? t("depCancel.reconReview", { n: s.recon.reviewCount, x: formatBaht(s.recon.reviewSatang) }) : null}
       </p>
+      {s.pending > 0 ? (
       <Link data-testid="trips-depcancel-list" href={cancelListHref(unitSlug, "pending")} className="inline-flex min-h-11 items-center font-medium underline underline-offset-2">
         {t("depCancel.list")}
       </Link>
+      ) : null}
     </section>
   );
 }
@@ -224,6 +230,17 @@ export function BookingCancelChoice({ unitSlug, bookingId, tz, cc }: { unitSlug:
   const reasonOk = !cc.reasonRequired || reason.trim().length >= 3;
   const coolingWhen = cc.coolingUntil ? new Intl.DateTimeFormat(locale === "en" ? "en-GB" : "th-TH", { dateStyle: "medium", timeStyle: "short", timeZone: tz }).format(new Date(cc.coolingUntil)) : null;
   const statusText = rq ? (rq.status === "QUOTED" ? "depCancel.reqQuoted" : rq.status === "APPROVED" ? "depCancel.reqApproved" : rq.status === "DONE" ? "depCancel.reqDone" : "depCancel.choiceRefund") : null;
+  // r4 Q1 ▸ การจองที่งานจัดเป็น ANOMALY: คำเตือนเดียวกับการ์ด · ไม่เสนอฟอร์มย้าย/ทางออก/ข้อความ "ยังคืนเงินเต็มได้" ◂
+  if (cc.anomaly) {
+    return (
+      <section data-testid="trips-bk-depcancel" className={`${BOX} flex min-w-0 flex-col gap-2`}>
+        <p className="font-bold">{t("depCancel.drawerTitle")}</p>
+        <p data-testid="trips-bk-depcancel-anomaly" role="alert" className="font-medium text-[color:var(--color-danger)]">
+          {t("depCancel.anomaly")}
+        </p>
+      </section>
+    );
+  }
   return (
     <section data-testid="trips-bk-depcancel" className={`${BOX} flex min-w-0 flex-col gap-2`}>
       <p className="font-bold">{t("depCancel.drawerTitle")}</p>
@@ -235,6 +252,11 @@ export function BookingCancelChoice({ unitSlug, bookingId, tz, cc }: { unitSlug:
           {t(cc.choice === "REFUND" ? "depCancel.bySystemRefund" : "depCancel.bySystemClosed")}
         </p>
       ) : null}
+      {cc.quotedWhy.map((k) => (
+        <p key={k} data-testid="trips-bk-depcancel-quoted-why">
+          {t(`depCancel.quotedWhy.${k}`)}
+        </p>
+      ))}
       {coolingWhen ? <p data-testid="trips-bk-depcancel-cooling">{t("depCancel.coolingUntil", { date: coolingWhen })}</p> : null}
       {cc.choice === "MOVED" ? <p>{t("depCancel.choiceMoved")}</p> : null}
       {cc.choice === "AGENCY_MONEY_HELD" ? <p>{t("depCancel.choiceAgency")}</p> : null}
@@ -260,10 +282,17 @@ export function BookingCancelChoice({ unitSlug, bookingId, tz, cc }: { unitSlug:
         </RefundForm>
       ) : null}
       {cc.canWithdrawForMove && rq ? (
-        <RefundForm testid="trips-bk-depcancel-withdraw" prefix="wd" label={t("depCancel.withdraw", { x: formatBaht(rq.amountSatang) })} act={(input) => withdrawTripRefundAction(unitSlug, input)}>
-          <input type="hidden" name="requestId" value={rq.requestId} />
-          <input type="hidden" name="reason" value={WITHDRAW_FOR_MOVE_REASON} />
-        </RefundForm>
+        /* r4 Q4 ▸ ขั้นยืนยัน (details · ฟอร์มอยู่ใน HTML ตั้งแต่แรก ไม่ต้องใช้ JS) บอกผลช่วงพัก 24 ชม. · หน้าตาเส้นประสีเตือน ต่างจากปุ่มบันทึกโอน ◂ */
+        <details data-testid="trips-bk-depcancel-withdraw-step" className="rounded-lg border border-dashed border-[color:var(--color-danger)] px-3">
+          <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium text-[color:var(--color-danger)]">{t("depCancel.withdraw", { x: formatBaht(rq.amountSatang) })}</summary>
+          <div className="flex min-w-0 flex-col gap-2 pb-2">
+            <p>{t("depCancel.withdrawEffect", { x: formatBaht(rq.amountSatang), h: DEFAULT_COOLDOWN_MS / 3_600_000 })}</p>
+            <RefundForm testid="trips-bk-depcancel-withdraw" prefix="wd" label={t("depCancel.withdrawConfirm", { x: formatBaht(rq.amountSatang) })} act={(input) => withdrawTripRefundAction(unitSlug, input)}>
+              <input type="hidden" name="requestId" value={rq.requestId} />
+              <input type="hidden" name="reason" value={WITHDRAW_FOR_MOVE_REASON} />
+            </RefundForm>
+          </div>
+        </details>
       ) : null}
       {cc.canExecute && rq ? (
         <RefundForm testid="trips-bk-depcancel-transfer" prefix="ex" label={t("depCancel.execute", { x: formatBaht(rq.amountSatang) })} act={(input) => executeTripRefundAction(unitSlug, input)}>

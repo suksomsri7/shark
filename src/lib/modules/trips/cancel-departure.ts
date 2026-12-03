@@ -821,6 +821,7 @@ async function systemStatusOf(db: Tx, g: { tenantId: string; unitId: string }, d
       heldSatang: Number(r.held),
       request: r.reqStatus ? { status: r.reqStatus, amountSatang: Number(r.amount ?? 0) } : null,
       movedSatang: r.choice === "MOVED" ? (movedOf.get(r.bookingId) ?? 0) : 0,
+      review: r.nf === "ANOMALY", // r4 Q1 ▸ ANOMALY อยู่ในถัง "ต้องตรวจ" ไม่หายจากยอดรวม ◂
     }))),
   };
 }
@@ -845,6 +846,9 @@ export type BookingCancelChoiceVM = {
   by: "STAFF" | "SYSTEM_DEFAULT";
   canWithdrawForMove: boolean;
   coolingUntil: string | null;
+  /** r4 Q1: งานจัดการจองนี้เป็น ANOMALY (defaultEligibleSql "held" · เลยกำหนดเท่านั้น) ⇒ ลิ้นชักเตือน ไม่เสนอทางออก · Q3: เหตุที่คำขอซึ่งระบบยื่นต้องให้คนอนุมัติ (QUOTED · by SYSTEM_DEFAULT) */
+  anomaly: boolean;
+  quotedWhy: ("LATE_MONEY" | "OVER_SALE")[];
 };
 /** T1.6a2 ▸ ตัวโหลดรอบปลายทางของลิ้นชัก (A8 A9): ปลายทางที่ย้ายได้ (moveTargetsOf · problem = null) + ราคารอบปลายทางเทียบ (ยอดการจองคงเดิม · N6) ◂ */
 async function moveOptionsOf(db: Tx, g: { tenantId: string; unitId: string; actorUserId?: string }, bookingId: string, now: Date): Promise<BookingCancelChoiceVM["move"]> {
@@ -888,9 +892,11 @@ export async function bookingCancelChoiceOf(
   const rows = await db.$queryRaw<{ choice: string; decideBy: Date | null; reqId: string | null; reqStatus: string | null; amount: number | null; approvedAt: string | null; options: unknown }[]>`
     SELECT o."choice", d."cancelDecideBy" AS "decideBy", r."id" AS "reqId", r."status" AS "reqStatus", r."amountSatang" AS "amount",
       d."cancelOptions" AS "options",
+      ${defaultEligibleSql(now, "held")} AS "nf", b."policySnapshot" AS "snap",
       o."by" AS "by", (SELECT max(x."updatedAt") FROM "TripRefundRequest" x WHERE x."bookingId" = o."bookingId" AND x."tenantId" = o."tenantId" AND x."computed"->>'path' = 'DEPARTURE_CANCEL' AND x."status" IN ('WITHDRAWN', 'REJECTED')) AS "closedAt",
       (SELECT min(x."computed"->>'approvedAt') FROM "TripRefundRequest" x WHERE x."bookingId" = o."bookingId" AND x."tenantId" = o."tenantId" AND x."computed"->>'path' = 'DEPARTURE_CANCEL') AS "approvedAt"
     FROM "TripDepartureCancelOutcome" o JOIN "TripDeparture" d ON d."id" = o."departureId" AND d."tenantId" = o."tenantId"
+    JOIN "TripBooking" b ON b."id" = o."bookingId" AND b."tenantId" = o."tenantId"
     LEFT JOIN "TripRefundRequest" r ON r."id" = o."refundRequestId" AND r."tenantId" = o."tenantId"
     WHERE o."bookingId" = ${b.id} AND o."departureId" = ${b.departureId} AND o."tenantId" = ${g.tenantId} AND o."unitId" = ${g.unitId} AND d."cancelKind" IS NOT NULL LIMIT 1`;
   const o = rows[0];
@@ -902,13 +908,19 @@ export async function bookingCancelChoiceOf(
   const approvedAt = o.approvedAt ? Date.parse(o.approvedAt) : NaN;
   const canMove = pending && Array.isArray(o.options) && o.options.includes("MOVE_DATE") && g.can?.(P_EDIT) === true && !(agency && money > 0);
   // T1.6b1 §4 §6.1 ▸ ช่องที่เพิ่มในคิวรีเดียวกัน (by · closedAt = คำขอติดป้ายที่ถูกถอน/ปฏิเสธล่าสุด) ◂
-  const ext = o as typeof o & { by: string; closedAt: Date | null };
+  const ext = o as typeof o & { by: string; closedAt: Date | null; nf: string | null; snap: unknown };
+  // r4 Q3 ▸ เหตุของ QUOTED ตามด่านของ fileFullRefundInTx: เงินเข้าหลังร้านยกเลิกรอบ · ยอดคืนเกินยอดขายของ snapshot ◂
+  const sysQuoted = o.choice === "REFUND" && o.reqStatus === "QUOTED" && ext.by === "SYSTEM_DEFAULT";
+  const overSale = sysQuoted && Number(o.amount ?? 0) > (payableOfSnapshot(ext.snap) ?? 0);
+  const lateMoney = sysQuoted && (await receivedAfterCancelOf(db, g, b.id, b.departureId));
   const coolEnd = pending && ext.closedAt ? new Date(ext.closedAt).getTime() + DEFAULT_COOLDOWN_MS : Number.NaN;
   const withdrawable = o.choice === "REFUND" && (o.reqStatus === "QUOTED" || o.reqStatus === "APPROVED") && Array.isArray(o.options) && o.options.includes("MOVE_DATE");
   return {
     by: ext.by === "SYSTEM_DEFAULT" ? "SYSTEM_DEFAULT" : "STAFF",
     canWithdrawForMove: withdrawable && !agency && can.refund && can.approve === true && g.can?.(P_EDIT) === true && (await movableNow(db, g, b.id, now)), // T1.6b1 M5 ▸ ย้ายได้จริง ◂
     coolingUntil: coolEnd > now.getTime() ? new Date(coolEnd).toISOString() : null,
+    anomaly: ext.nf === "ANOMALY",
+    quotedWhy: [...(lateMoney ? ["LATE_MONEY" as const] : []), ...(overSale ? ["OVER_SALE" as const] : [])],
     departureId: b.departureId,
     choice: o.choice,
     overdue: pending && now.getTime() > decideBy.getTime(),

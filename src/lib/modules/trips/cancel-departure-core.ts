@@ -99,8 +99,10 @@ export function defaultRefundKeyOf(bookingId: string, departureId: string, n: nu
   return `refund:${bookingId}:sys:${DEFAULT_JOB}:${departureId}:g${n}`;
 }
 /** แถวของกระทบยอด: heldSatang = paid − refunded ตอนนี้ · request = คำขอที่แถวผลชี้ · movedSatang = เงินที่ย้ายไป ณ ตอนย้าย (MOVED · อื่น 0) */
-export type DepCancelReconRow = { choice: string; heldSatang: number; request: { status: string; amountSatang: number } | null; movedSatang: number };
-export type DepCancelRecon = { heldSatang: number; refundedSatang: number; refundingSatang: number; awaitingApprovalSatang: number; toTransferSatang: number; movedSatang: number; waitingSatang: number };
+export type DepCancelReconRow = { choice: string; heldSatang: number; request: { status: string; amountSatang: number } | null; movedSatang: number; review?: boolean };
+/** T1.6b1 r4 Q1 Q2 ▸ waiting = pending (แถวผล PENDING) + agency (AGENCY_MONEY_HELD) · review = แถวที่งานจัดเป็น ANOMALY (ไม่อยู่ใน waiting) ◂ */
+export type DepCancelRecon = { heldSatang: number; refundedSatang: number; refundingSatang: number; awaitingApprovalSatang: number; toTransferSatang: number; movedSatang: number; waitingSatang: number;
+  pendingSatang: number; agencySatang: number; reviewSatang: number; pendingCount: number; agencyCount: number; reviewCount: number };
 const RECON_AWAITING = ["REQUESTED", "QUOTED"];
 const RECON_TRANSFER = ["APPROVED", "EXECUTING", "FAILED"];
 /** T1.6b1 M6 ▸ ถังของคำขอบนการ์ดรอบ — นิยามเดียวของทั้งยอด (depCancelReconOf) และจำนวน (qa/c): DONE = คืนแล้ว · AWAITING = REQUESTED/QUOTED · TRANSFER = APPROVED/EXECUTING/FAILED · ไม่ใช่แถวผล REFUND/สถานะอื่น ⇒ null ◂ */
@@ -109,9 +111,9 @@ export function reconBucketOf(choice: string, status: string | null | undefined)
   if (status === "DONE") return "DONE";
   return RECON_AWAITING.includes(status) ? "AWAITING" : RECON_TRANSFER.includes(status) ? "TRANSFER" : null;
 }
-/** held = คืนแล้ว + กำลังคืน (รออนุมัติ + ต้องโอน) + ย้าย + ยังรอ (PENDING + AGENCY_MONEY_HELD) · ค่าที่ไม่ใช่จำนวนเต็มบวก ⇒ 0 */
+/** held = คืนแล้ว + กำลังคืน (รออนุมัติ + ต้องโอน) + ย้าย + ยังรอ (PENDING + AGENCY_MONEY_HELD) + ต้องตรวจ (ANOMALY · r4 Q1) · ค่าที่ไม่ใช่จำนวนเต็มบวก ⇒ 0 */
 export function depCancelReconOf(rows: readonly DepCancelReconRow[]): DepCancelRecon {
-  const r: DepCancelRecon = { heldSatang: 0, refundedSatang: 0, refundingSatang: 0, awaitingApprovalSatang: 0, toTransferSatang: 0, movedSatang: 0, waitingSatang: 0 };
+  const r: DepCancelRecon = { heldSatang: 0, refundedSatang: 0, refundingSatang: 0, awaitingApprovalSatang: 0, toTransferSatang: 0, movedSatang: 0, waitingSatang: 0, pendingSatang: 0, agencySatang: 0, reviewSatang: 0, pendingCount: 0, agencyCount: 0, reviewCount: 0 };
   const pos = (n: number) => (Number.isSafeInteger(n) && n > 0 ? n : 0);
   for (const x of rows) {
     const k = reconBucketOf(x.choice, x.request?.status);
@@ -120,10 +122,14 @@ export function depCancelReconOf(rows: readonly DepCancelReconRow[]): DepCancelR
     if (k === "AWAITING") r.awaitingApprovalSatang += amount;
     if (k === "TRANSFER") r.toTransferSatang += amount;
     if (x.choice === "MOVED") r.movedSatang += pos(x.movedSatang);
-    if (x.choice === "PENDING" || x.choice === "AGENCY_MONEY_HELD") r.waitingSatang += pos(x.heldSatang);
+    const waiting = x.choice === "PENDING" || x.choice === "AGENCY_MONEY_HELD";
+    const k2 = !waiting ? null : x.review === true ? "review" : x.choice === "PENDING" ? "pending" : "agency";
+    if (k2) r[`${k2}Satang` as const] += pos(x.heldSatang);
+    if (k2) r[`${k2}Count` as const] += 1;
   }
   r.refundingSatang = r.awaitingApprovalSatang + r.toTransferSatang;
-  r.heldSatang = r.refundedSatang + r.refundingSatang + r.movedSatang + r.waitingSatang;
+  r.waitingSatang = r.pendingSatang + r.agencySatang;
+  r.heldSatang = r.refundedSatang + r.refundingSatang + r.movedSatang + r.waitingSatang + r.reviewSatang;
   return r;
 }
 // ── /T1.6b1 ──

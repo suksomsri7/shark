@@ -118,3 +118,51 @@ cancel-departure.ts +179/−13 (งบ +225/−16) · cancel-departure-core.ts +
 - ข้อเท็จจริง: TimeZone ฐานเลน = GMT (ค่าเริ่ม · ออฟเซ็ต 0) ⇒ updatedAt ของถอนห่างนาฬิกาจริง −66 ms · ช่วงพัก 24 ชม. จริง · collation = default ของฐาน C.UTF-8 ⇒ ช่วง 'g'…'h' ถูก (กุญแจล่อ …gz:g0 / …:G0 อยู่นอกช่วง) · `returnSoldInTx` เมื่อ sold < ที่นั่ง ⇒ STATE_CONFLICT (ไม่สำเร็จ · ทางร้าน NO_MONEY ก็ STATE_CONFLICT) · ระบายอีเวนต์ของงานด้วยตัวรับจริง ⇒ ไม่มี ServiceMessageLog/บัญชีใหม่
 - **ผลรัน** (`/root/trips-runs/l1-t16b1-r1/summary.txt`): รันแรก t1.6b 52/53 (RV-1 แดงเพราะข้อสอบเองเทียบชื่อโซน "UTC" แต่ฐาน = "GMT" ออฟเซ็ต 0 — แก้ข้อให้ตัดสินจากออฟเซ็ต · พฤติกรรมผ่านทุกข้อ) · ถดถอยเลน: t1.6b 53/53 · t1.6 125/125 · w1.4b2 w1.4b t1.8 w1.4 t1.7a2 w1.2b w1.3 t1.7 t0.4d t0.4c t1.1 t0.5 t0.4 t0.3 t0.2 t0.1 เขียวหมด · fitness 54/54 · แดง: t1.9 S-1 S-4 (ไฟล์ b1 · ชุดไม่มีตัวช่วยเลน · ไม่มีมติ) + R-7 (แข่งพร้อมเพย์ของ T1.9a · รู้แล้ว) · w1.2 a1.3 t1.4 w1.1 a1.2 t1.3 t0.8 t0.7 a1.1 t1.2 t0.6 = ฐานเลื่อน (A1.4a1 รวมระหว่างรัน · ไฟล์ A1.4 ล้วน)
 - **หลังรวม session/trips 073e74387** (merge c1d61f838 · ฐาน b1 = 08f18296c · ชุดข้อสอบรวมแบบ union fromT16bLane + fromA14Lane · src jobs.ts/index.ts/minute-jobs.ts = ส่วนเพิ่มคนละที่ ไม่ทับ): t1.6b 53/53 · t1.6 125/125 · t0.4 107/107 · ชุดที่แดง/แตะทั้งหมดเขียว · fitness 54/54 · แดงคงเหลือ: a1.4a1 S-1 S-3 + t1.9 S-1 S-4 (ไฟล์ b1 · ชุดไม่มี fromT16bLane · รอมติ) · t0.7 S-11 (capacity.ts ของ A1.4 · ไม่ใช่ b1)
+
+## ซ. ผู้สร้าง รอบ 4 (มติผู้คุมรอบ 5 Q1–Q4 · 4 ธ.ค. 2569)
+ฐานงบ = merge-base `1069a784a` (session/trips) · ไม่แตะงาน/ยอด/สถานะ/สิทธิ์ · ไม่แตะ refund.ts money.ts booking-screens.ts inventory
+
+### ซ.1 สิ่งที่เปลี่ยน
+- **Q1** `depCancelReconOf`: แถวรับธง `review` (การ์ด: `nf = 'ANOMALY'` จาก `defaultEligibleSql(now,"held")` ตัวเดิม) ⇒ ถังใหม่ `reviewSatang`/`reviewCount` · แยก `waitingSatang` = `pendingSatang` (PENDING) + `agencySatang` (AGENCY_MONEY_HELD) พร้อมจำนวน `pendingCount`/`agencyCount` · `held = คืนแล้ว + กำลังคืน + ย้าย + ยังรอ + ต้องตรวจ` · ฟิลด์เดิม 7 ตัวคงนิยาม (ไม่มี ANOMALY ⇒ ค่าเท่าเดิมทุกสตางค์)
+  - **ถังศูนย์:** บรรทัด "ต้องตรวจ" ต่อท้ายสมการ**เมื่อ reviewCount > 0 เท่านั้น** (นับราย ไม่ใช่ยอด — ANOMALY เงินติดลบได้ยอด ฿0.00 แต่ยังเห็นราย) · §2.1 ไม่มี ⇒ สมการเหมือนใบทุกตัวอักษร + วงเล็บแยกกลุ่มของ "ยังรอ" (Q2)
+  - ลิ้นชัก: `BookingCancelChoiceVM.anomaly` (คิวรีเดิม JOIN TripBooking + นิพจน์ held เดียวกับการ์ด) ⇒ คอมโพเนนต์คืนส่วนหัว + คำเตือน `trips-bk-depcancel-anomaly` เท่านั้น (ไม่มีฟอร์มย้าย · ไม่มี "ยังคืนเงินเต็มได้" · ไม่มีปุ่มทางออก)
+- **Q2** en "filed a full refund request" · ICU plural ใน `system` `notFiledWhy.*` (+ th "ราย") · `reconWaitingSplit` แสดงเมื่อมีกลุ่มเอเจนซี่หรือต้องตรวจ: "(รอทางเลือก {a} ราย ฿p · เอเจนซี่ถือเงิน {m} ราย ฿q)" · ลิงก์ `trips-depcancel-list` แสดงเมื่อ `pending > 0`
+- **Q3** `BookingCancelChoiceVM.quotedWhy` (เฉพาะ REFUND + QUOTED + by SYSTEM_DEFAULT): LATE_MONEY = `receivedAfterCancelOf` (ตัวเดียวกับด่านใน fileFullRefundInTx) · OVER_SALE = ยอดคำขอ > `payableOfSnapshot` · บรรทัด `trips-bk-depcancel-quoted-why` ต่อเหตุ · คิวรี +1 เฉพาะลิ้นชักของคำขอ QUOTED ที่ระบบยื่น · กรณีเหลือ (ใบรับ `rcv:late:` อย่างเดียว) ⇒ ไม่มีบรรทัด
+- **Q4** ฟอร์มถอนอยู่ใน `<details data-testid="trips-bk-depcancel-withdraw-step">` (กรอบเส้นประสีเตือน · summary ข้อความสีเตือน ≠ ปุ่ม BTN "บันทึกว่าโอนคืนแล้ว") · เปิดแล้วเห็นผล (พัก {h} ชม. จาก `DEFAULT_COOLDOWN_MS`) + ปุ่ม "ยืนยันถอน…" · ฟอร์ม/testid `trips-bk-depcancel-withdraw`/hidden เดิมอยู่ใน HTML ตั้งแต่แรก (ไม่ต้องใช้ JS)
+  - `{h}` แทนเลข 24 ตรง ๆ: ค่ามาจากค่าคงที่เดียวกับงาน — หมายเหตุ: ตัวตรวจ t1.6 S-8 (ห้ามสัญญาระยะเวลาคืนเงิน) จับ "คืน…24 ชั่วโมง" แบบตัวเลขตรง ๆ เป็นบวกปลอม (ข้อความนี้บอกว่าระบบ*จะไม่*ยื่น ไม่ใช่สัญญาระยะเวลาโอน) — ผู้คุมตัดสินว่ารับได้หรือให้ข้อสอบแยกกรณี
+
+### ซ.2 ข้อความที่เพิ่ม/แก้ (ฉบับเต็ม)
+| คีย์ `trips.depCancel.*` | th | en |
+|---|---|---|
+| bySystemRefund (แก้ en) | ระบบยื่นคืนเงินเต็มเมื่อเลยกำหนด — แจ้งลูกค้าเอง | The system filed a full refund request after the deadline — tell the customer yourself |
+| system (แก้ en) | ระบบยื่นคืนให้ {a} ราย · ปิดให้ {b} ราย — แจ้งลูกค้าเอง | The system filed refund requests for {a, plural, one {# booking} other {# bookings}} and closed {b, plural, one {# booking} other {# bookings}} — tell these customers yourself |
+| notFiledWhy.AGENCY_HELD | เอเจนซี่ถือเงิน {n} ราย | Agency holds the money: {n, plural, one {# booking} other {# bookings}} |
+| notFiledWhy.CURRENCY | สกุลเงินอื่น {n} ราย | Other currency: {n, plural, …} |
+| notFiledWhy.OPEN_REFUND | มีคำขอคืนเงินค้าง {n} ราย | Open refund request: {n, plural, …} |
+| notFiledWhy.CAP | ถูกถอนหรือปฏิเสธครบจำนวนครั้งแล้ว {n} ราย | Withdrawn or rejected too many times: {n, plural, …} |
+| notFiledWhy.ANOMALY | ข้อมูลเงินหรือที่นั่งของการจองผิดปกติ — ต้องตรวจ {n} ราย | Booking money or seat data is inconsistent — needs review: {n, plural, …} |
+| reconWaitingSplit (ใหม่) | ␠(รอทางเลือก {a} ราย ฿{p} · เอเจนซี่ถือเงิน {m} ราย ฿{q}) | ␠(awaiting a choice: {a, plural, …} THB {p} · agency holds the money: {m, plural, …} THB {q}) |
+| reconReview (ใหม่) | ␠+ ต้องตรวจ (ข้อมูลเงินหรือที่นั่งผิดปกติ) {n} ราย ฿{x} | ␠+ needs review (money or seat data inconsistent): {n, plural, …} THB {x} |
+| anomaly (ใหม่) | ข้อมูลเงินหรือที่นั่งของการจองผิดปกติ — ต้องตรวจ | Booking money or seat data is inconsistent — needs review |
+| quotedWhy.LATE_MONEY (ใหม่) | รอผู้มีสิทธิ์อนุมัติคืนเงิน เพราะมีเงินเข้าหลังร้านยกเลิกรอบ | A person with refund approval rights must approve: money arrived after the shop cancelled the departure |
+| quotedWhy.OVER_SALE (ใหม่) | รอผู้มีสิทธิ์อนุมัติคืนเงิน เพราะยอดคืนเกินยอดขาย | A person with refund approval rights must approve: the refund exceeds the sale amount |
+| withdraw (เดิม · ตอนนี้เป็นหัว details) | ถอนคำขอคืน ฿{x} เพื่อย้ายรอบ | Withdraw the THB {x} refund request to move the booking |
+| withdrawEffect (ใหม่) | ก่อนถอน: คำขอคืน ฿{x} จะถูกถอน และระบบจะไม่ยื่นคืนเงินใหม่ {h} ชั่วโมง — บันทึกการย้ายภายในเวลานี้ | Before you withdraw: the THB {x} refund request will be withdrawn and the system will not file a new refund for {h} hours — record the move within that time |
+| withdrawConfirm (ใหม่) | ยืนยันถอนคำขอคืน ฿{x} | Confirm: withdraw the THB {x} refund request |
+("{n, plural, …}" = `{n, plural, one {# booking} other {# bookings}}` · ␠ = ขึ้นต้นด้วยช่องว่าง)
+
+### ซ.3 ข้อความที่เรนเดอร์จริง (DepartureCancelStatus/BookingCancelChoice ผ่าน renderToStaticMarkup + NextIntlClientProvider · VM สังเคราะห์ที่ recon มาจาก `depCancelReconOf` จริง)
+- §2.1 th: "…เลยกำหนดแต่ระบบไม่ยื่นให้ 1 ราย — ร้านต้องตัดสิน · เอเจนซี่ถือเงิน 1 ราย เงินที่รับไว้ ฿22,960.00 = คืนแล้ว ฿4,100.00 + กำลังคืน ฿13,760.00 (รออนุมัติ ฿3,460.00 · ต้องโอน ฿10,300.00) + ย้ายไปรอบอื่น ฿4,100.00 + ยังรอ ฿1,000.00 (รอทางเลือก 0 ราย ฿0.00 · เอเจนซี่ถือเงิน 1 ราย ฿1,000.00)" · ไม่มีลิงก์ (รอทางเลือก 0)
+- §2.1 en: "…The system filed refund requests for 5 bookings and closed 2 bookings — tell these customers yourself Past the deadline but not filed by the system: 1 — the shop must decide · Agency holds the money: 1 booking Money received THB 22,960.00 = refunded THB 4,100.00 + being refunded THB 13,760.00 (awaiting approval THB 3,460.00 · to transfer THB 10,300.00) + moved to another departure THB 4,100.00 + still waiting THB 1,000.00 (awaiting a choice: 0 bookings THB 0.00 · agency holds the money: 1 booking THB 1,000.00)"
+- §2.1 + ANOMALY 1 ราย (PENDING ฿2,500 เลยกำหนด) th: "…เงินที่รับไว้ ฿25,460.00 = … + ยังรอ ฿1,000.00 (รอทางเลือก 0 ราย ฿0.00 · เอเจนซี่ถือเงิน 1 ราย ฿1,000.00) + ต้องตรวจ (ข้อมูลเงินหรือที่นั่งผิดปกติ) 1 ราย ฿2,500.00 ดูการจองที่ยังรอทางเลือก"
+- ข้อจำกัดที่รู้: บรรทัดสถานะเดิม "รอทางเลือก {a}" นับแถวผล PENDING รวมราย ANOMALY (a = 1 ในตัวอย่าง) — วงเล็บของกระทบยอดแยกเป็น 0 + ต้องตรวจ 1 · ไม่แก้นิยามจำนวนเดิมเพราะลิงก์/ตัวกรองรายการใช้นิยามเดียวกัน
+
+### ซ.4 งบ (เทียบ 1069a784a)
+cancel-departure.ts +191/−13 (≤ +255/−16) · cancel-departure-core.ts +45 (≤ +60) · DepartureCancel.tsx +68/−2 (≤ +130/−2) · th/en trips.json +24/+24 (≤ +34) · ไฟล์อื่นไม่เปลี่ยน
+
+### ซ.5 ผลรัน r4 (ฐาน QC ของเลน l1)
+- `qc-trips-t1.6b` **53/53** exit 0 (S งบ/ข้อความผ่าน · RC2/P ตัวเลข §2.1 ไม่เปลี่ยน · WM ถอนผ่านฟอร์มใน details ได้)
+- `qc-trips-t1.6` 124/125 exit 1 — แดง **PG-2** เท่านั้น: ข้อตรึงลิงก์ `trips-depcancel-list` บนรอบ dAC (รอทางเลือก 0) ⇒ Q2 ตั้งใจซ่อนลิงก์เมื่อรอ 0 ⇒ ต้อง ORACLE-EDIT (ตรวจลิงก์เมื่อ pending > 0 · ไม่มีลิงก์เมื่อ 0)
+  - รันแรกของ r4 แดง S-8 เพิ่ม (เลข "24 ชั่วโมง" หลังคำ "คืน" ใน withdrawEffect = บวกปลอมของตัวตรวจ "สัญญาระยะเวลาคืนเงิน") ⇒ เปลี่ยนเป็น `{h}` จาก DEFAULT_COOLDOWN_MS (ข้อความที่เรนเดอร์ยังเป็น 24) — ผู้คุมตัดสิน
+- typecheck ครั้งเดียว: 0 error · exit 0 · `pnpm fitness` 54/54 exit 0
+- ไม่ได้ตรวจ: เบราว์เซอร์จริง (หน้าตา details/summary · 390) · การ์ด ANOMALY จากฐานจริง (ตัวอย่างข้างบนเป็น VM สังเคราะห์) · ข้อสอบเฉพาะ Q1–Q4 = ผู้เขียนข้อสอบรอบ 3
