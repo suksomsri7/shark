@@ -255,6 +255,102 @@ export async function runWaitlistOffers(
   return { ...out, failed };
 }
 // ── /T0.4 capacity ──
+// ── A1.4 quota ── TRIPS A1.4a1 ▸ งานคืนโควตาตามวัน = ขั้นแรกของ agency.releaseAllotments (ใบสั่ง ledger/trips-briefs/A1.4.md §1.3 · MAJOR-1/2 · H4 H9) ◂
+//   ค้นข้ามร้านด้วย prisma ดิบ (อ่านอย่างเดียว · สถานะบัญชี CLOSED อ่านที่นี่ "ก่อน" เปิด tx · §4.1 OQ103) แล้วเขียนต่อรอบผ่าน quota.ts (tenantDb · runTx)
+import { releaseAllotmentsCoreTx } from "./quota";
+import { runTx } from "./capacity-service";
+type DueAllot = { id: string; tenantId: string; unitId: string; slotId: string; cancelled: boolean };
+type AllotJobFailure = TripJobFailure & { key: string };
+export type ReleaseAllotmentsJobResult = { released: number; departures: number; more: boolean; failed: CapacityJobFailure[] };
+/** หน้าต่างหมุนลำดับ (ชั่วโมง · แบบ jobs.ts:470) · รายงานแถวล้มเป็นชุด (ค่าทางเทคนิค ไม่ใช่ตัวเลขธุรกิจ) */
+const RELEASE_ROTATE_MS = 3_600_000;
+const RELEASE_REPORT_CHUNK = 15;
+/**
+ * แถวโควตาที่ยังไม่คืนและ (ถึงวันคืน ∨ รอบ CANCELLED ∨ บัญชี CLOSED) · ORDER BY md5(id ‖ ชั่วโมง) LIMIT 200 วนหน้า · รอบที่ทำแล้ว/ล้มในรอบงานนี้อยู่ในชุดข้าม skip ⇒ จบเสมอ ·
+ * tx ละรอบ (ทุกแถวของรอบ ไม่ใช่เฉพาะแถวในหน้า): DUE ทุกแถวที่ถึงวันคืน · รอบ CANCELLED ⇒ NOW ทั้งรอบ · บัญชี CLOSED ⇒ NOW เฉพาะแถวนั้น (อ่านก่อน tx) ·
+ * รอบที่ล้มไม่บังรอบอื่น (คิวอุดตัน ST-16) ·
+ * แถวล้มรายงาน (reportFailures) ครั้งเดียวต่อ (แถว, วันของ now) — คีย์ "<allotmentId>@<YYYY-MM-DD>" ใน detail ของ OpsEvent · more = หยุดเพราะ signal/deadline
+ */
+export async function runReleaseAllotments(now: Date, opts?: CapacityJobOpts): Promise<ReleaseAllotmentsJobResult> {
+  const out = { released: 0, departures: 0, more: false };
+  const tally = new FailureTally();
+  const rowFails: AllotJobFailure[] = [];
+  const skip = new Set<string>();
+  const gates = new Map<string, Gate | null>();
+  const iso = now.toISOString();
+  const day = iso.slice(0, 10);
+  const bucket = String(Math.floor(now.getTime() / RELEASE_ROTATE_MS));
+  for (;;) {
+    if (stopped(opts)) {
+      out.more = true;
+      break;
+    }
+    const tenantFilter = opts?.tenantIds ? Prisma.sql`AND a."tenantId" = ANY(${opts.tenantIds}::text[])` : Prisma.empty;
+    const skipFilter = skip.size ? Prisma.sql`AND NOT (a."slotId" = ANY(${[...skip]}::text[]))` : Prisma.empty;
+    const due = await prisma.$queryRaw<DueAllot[]>`
+      SELECT a."id", a."tenantId", d."unitId", a."slotId", (d."status" = 'CANCELLED') AS "cancelled"
+      FROM "AgentAllotment" a JOIN "TripDeparture" d ON d."id" = a."slotId" AND d."tenantId" = a."tenantId"
+        LEFT JOIN "AgentAccount" acc ON acc."id" = a."agentAccountId" AND acc."tenantId" = a."tenantId"
+      WHERE a."releasedAt" IS NULL AND a."productKind" = 'TRIP' AND (a."releaseAt" <= ${iso}::timestamp OR d."status" = 'CANCELLED' OR acc."status" = 'CLOSED')
+        ${tenantFilter} ${skipFilter}
+      ORDER BY md5(a."id" || ${bucket}) LIMIT ${SWEEP_PAGE_SIZE}`;
+    if (!due.length) break;
+    const byDep = new Map<string, DueAllot[]>();
+    for (const r of due) byDep.set(r.slotId, [...(byDep.get(r.slotId) ?? []), r]);
+    for (const [departureId, rows] of byDep) {
+      if (stopped(opts)) break;
+      skip.add(departureId);
+      const { tenantId, unitId } = rows[0];
+      let code: string | null = null;
+      try {
+        const uk = `${tenantId}|${unitId}`;
+        if (!gates.has(uk)) gates.set(uk, await jobGate(tenantId, unitId));
+        const g = gates.get(uk);
+        if (!g) code = "UNIT_NOT_TRIPS";
+        else {
+          const clock = { now, iso };
+          const cancelled = rows.some((r) => r.cancelled);
+          const closedIds = cancelled
+            ? []
+            : (
+                await prisma.$queryRaw<{ id: string }[]>`
+                  SELECT a."id" FROM "AgentAllotment" a JOIN "AgentAccount" acc ON acc."id" = a."agentAccountId" AND acc."tenantId" = a."tenantId"
+                  WHERE a."tenantId" = ${tenantId} AND a."slotId" = ${departureId} AND a."releasedAt" IS NULL AND acc."status" = 'CLOSED'`
+              ).map((r) => r.id);
+          const res = await runTx(g, async (tx) => {
+            let n = (await releaseAllotmentsCoreTx(tx, g, clock, { departureId, mode: cancelled ? "NOW" : "DUE" })).released.length;
+            if (closedIds.length) n += (await releaseAllotmentsCoreTx(tx, g, clock, { departureId, mode: "NOW", allotmentIds: closedIds })).released.length;
+            return n;
+          });
+          if (res.ok) {
+            out.released += res.value;
+            out.departures++;
+          } else code = res.code;
+        }
+      } catch (e) {
+        code = capCodeOf(e);
+      }
+      if (code === null) continue;
+      tally.add(tenantId, unitId, code, rows.length);
+      // ทุกแถวที่ค้างของรอบนี้ (ไม่ใช่เฉพาะแถวในหน้า) ⇒ คีย์ (แถว, วัน) คงที่ข้ามรอบงาน
+      const stuck = await prisma.$queryRaw<{ id: string }[]>`
+        SELECT a."id" FROM "AgentAllotment" a WHERE a."tenantId" = ${tenantId} AND a."slotId" = ${departureId} AND a."releasedAt" IS NULL AND a."productKind" = 'TRIP' ORDER BY a."id"`;
+      for (const r of stuck) rowFails.push({ tenantId, unitId, departureId, code, key: `${r.id}@${day}` });
+    }
+  }
+  if (rowFails.length) {
+    // H9: ครั้งเดียวต่อ (แถว, วัน) — ตัดแถวที่รายงานแล้ววันนี้ (คีย์อยู่ใน detail ของ OpsEvent ของงานนี้)
+    const seen = await prisma.opsEvent.findMany({
+      where: { source: "trips.jobs", message: { startsWith: "trips.releaseAllotments" }, detail: { contains: `@${day}` }, createdAt: { gte: new Date(Date.now() - 2 * 86_400_000) } },
+      select: { detail: true },
+    });
+    const known = seen.map((x) => x.detail ?? "").join("\n");
+    const fresh = rowFails.filter((f) => !known.includes(`"${f.key}"`));
+    for (let i = 0; i < fresh.length; i += RELEASE_REPORT_CHUNK) await reportFailures("trips.releaseAllotments", fresh.slice(i, i + RELEASE_REPORT_CHUNK));
+  }
+  return { ...out, failed: tally.list() };
+}
+// ── /A1.4 quota ──
 
 // ── T0.7 money ──
 // TRIPS T0.7 ▸ งาน trips.paymentDue (ใบสั่ง T0.7 §13 · CC :926) — อ่านไม่ล็อกข้ามร้านด้วย prisma ดิบ (ดัชนี TripPaymentDue_status_dueAt_idx · หน้าละ 200 · keyset)

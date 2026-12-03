@@ -712,3 +712,35 @@ export async function listAgentTeam(actor: { agentUserId: string }): Promise<Tea
   });
 }
 // ◂ TRIPS A1.2a
+
+// ── A1.4 quota ── TRIPS A1.4a1 ▸ งานสร้างโควตาจากแม่แบบ = ขั้นที่สองของ agency.releaseAllotments (ใบสั่ง A1.4 §1.3 · CC §J.2 · H4) ◂
+//   ค้นแม่แบบที่เปิดอยู่ "ข้ามร้าน" ด้วย prisma ดิบ (อ่านอย่างเดียว · ไฟล์เดียวของ agency ที่ import prisma · F5 นับแล้ว) แล้วสร้างต่อร้านผ่าน allotment.ts (tenantDb)
+//   หมุนลำดับแม่แบบด้วย md5(id ‖ ชั่วโมง) (แบบ trips/jobs.ts) · เคารพ signal/deadline (more) · ล้มต่อแม่แบบ = จดใน failed แล้วไปต่อ · ซ้ำ = ข้าม (มีแถวแล้ว)
+export type MaterializeAllotmentsResult = { blocks: number; created: number; partial: number; more: boolean; failed: { tenantId: string; blockId: string; code: string }[] };
+export async function runMaterializeAllotments(now: Date, opts: { tenantIds?: string[]; signal?: AbortSignal; deadline?: number } = {}): Promise<MaterializeAllotmentsResult> {
+  const out: MaterializeAllotmentsResult = { blocks: 0, created: 0, partial: 0, more: false, failed: [] };
+  const stopped = () => opts.signal?.aborted === true || (typeof opts.deadline === "number" && Date.now() >= opts.deadline);
+  const bucket = String(Math.floor(now.getTime() / 3_600_000));
+  const tf = opts.tenantIds ? Prisma.sql`AND "tenantId" = ANY(${opts.tenantIds}::text[])` : Prisma.empty;
+  const blocks = await prisma.$queryRaw<{ id: string; tenantId: string }[]>`
+    SELECT "id", "tenantId" FROM "AgentAllotmentBlock" WHERE "active" = true AND "productKind" = 'TRIP' ${tf} ORDER BY md5("id" || ${bucket})`;
+  const { materializeBlockById } = await import("./allotment");
+  for (const b of blocks) {
+    if (stopped()) {
+      out.more = true;
+      break;
+    }
+    try {
+      const r = await materializeBlockById(b.tenantId, b.id, now, { aheadDays: null, actor: { kind: "SYSTEM", job: "agency.releaseAllotments" }, stop: stopped });
+      out.blocks++;
+      out.created += r.created;
+      out.partial += r.partial.length;
+      for (const code of new Set(r.failed)) out.failed.push({ tenantId: b.tenantId, blockId: b.id, code });
+    } catch (e) {
+      out.failed.push({ tenantId: b.tenantId, blockId: b.id, code: e instanceof Error ? e.name.slice(0, 40) : "ERROR" });
+    }
+  }
+  if (out.failed.length) await logOps("WARN", "agency.jobs", `agency.materializeAllotments: ล้ม ${out.failed.length} แม่แบบ`, { detail: JSON.stringify(out.failed.slice(0, 100)) }).catch(() => undefined);
+  return out;
+}
+// ── /A1.4 quota ──

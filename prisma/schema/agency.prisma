@@ -343,6 +343,7 @@ model AgentAllotmentBlock {
 
 // โควตาต่อรอบ · SQL มือ: AgentAllotment_releaseAt_open_idx ("releaseAt") WHERE "releasedAt" IS NULL · AgentAllotment_productKind_check · ตัวเลข >= 0
 //   AgentAllotment_counters_check (used + held + returnedToPublic <= qty · คิดแบบ bigint) · AgentAllotment_released_check
+//   TRIPS A1.4a1 ▸ AgentAllotment_releaseAt_trip_check · AgentRequest_holdId_key (unique WHERE holdId NOT NULL) · AgentStopSell_agent_open_idx (migration «agency_a14») ◂
 model AgentAllotment {
   id               String    @id @default(cuid())
   tenantId         String

@@ -832,7 +832,8 @@ export const agencyPricingPort: { load(ctx: SellCtx, q: AgencyPricingQuery): Pro
     if (!c.success || !q.agentAccountId || !AGENCY_ID_RE.test(q.agentAccountId)) return null;
     const unitId = c.data.unitId;
     // ด่านสถานะ/หน่วยก่อนอ่านค่าตั้ง — บัญชีที่ไม่ควรเปิดได้ null เสมอ (ไม่ throw แม้ค่าตั้งผิดรูป)
-    const admit = (a: { status: string; unitIds: string[] }) => a.status === "ACTIVE" && (a.unitIds.length === 0 || a.unitIds.includes(unitId));
+    const { agentAccountAdmits } = await import("@/lib/modules/trips"); // TRIPS A1.4a1 ▸ กฎรับบัญชีแหล่งเดียว (Q-9) ◂
+    const admit = (a: { status: string; unitIds: string[] }) => agentAccountAdmits(a, unitId);
     const currency = typeof q.currency === "string" && /^[A-Z]{3}$/.test(q.currency) ? q.currency : null;
     const loaded = await loadFacts({ tenantId: c.data.tenantId, unitId, agentAccountId: q.agentAccountId, productId: q.productId, departureId: q.departureId, travelDate: q.travelDate, currency, at: q.at }, admit);
     if (loaded === null) return null;

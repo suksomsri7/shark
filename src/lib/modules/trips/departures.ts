@@ -38,6 +38,7 @@ import {
   type T7Value,
 } from "./departures-core";
 import { TripProductNotSellableError, assertProductSellableInTx } from "./products";
+import { quotaOnlyOf, releaseDepartureQuotaTx, type QuotaOnlyDetails } from "./quota"; // TRIPS A1.4a1 ▸ ยกเลิกรอบที่มีแต่โควตา (ใบ A1.4 §1.7 · H1) ◂
 import {
   ID,
   INT4_MAX,
@@ -880,7 +881,7 @@ const updateDepartureInput = z.strictObject({
 });
 const capacityInput = z.strictObject({ unitId: ID, departureId: ID, capacity: z.number().int().min(0).max(INT4_MAX) });
 const statusInput = z.strictObject({ unitId: ID, departureId: ID, status: z.enum(DEPARTURE_STATUSES) });
-const cancelInput = z.strictObject({ unitId: ID, departureId: ID, reason: z.string().trim().min(3).max(500) });
+const cancelInput = z.strictObject({ unitId: ID, departureId: ID, reason: z.string().trim().min(3).max(500), releaseAgentQuota: z.boolean().optional() });
 const depRefInput = z.strictObject({ unitId: ID, departureId: ID });
 const listDeparturesInput = z.strictObject({ unitId: ID, from: YMD, to: YMD, productId: ID.optional(), status: z.enum(DEPARTURE_STATUSES).optional() });
 const refreshInput = z.strictObject({ unitId: ID, productId: ID.optional() });
@@ -1090,8 +1091,12 @@ async function casStatus(
   return true;
 }
 
-/** ยกเลิกรอบว่าง (X9): CAS + เงื่อนไขทั้งหมดในคำสั่งเดียว — มีคนจอง/ถือที่ ⇒ HAS_BOOKINGS ไม่เปลี่ยนอะไร (T1.6) */
-export async function cancelDeparture(ctx: TripCtx, input: unknown, opts?: TripOpts): Promise<{ ok: true; status: "CANCELLED" } | DepartureFail> {
+/**
+ * ยกเลิกรอบว่าง (X9): CAS + เงื่อนไขทั้งหมดในคำสั่งเดียว — มีคนจอง/ถือที่ ⇒ HAS_BOOKINGS ไม่เปลี่ยนอะไร (T1.6)
+ * TRIPS A1.4a1 ▸ รอบที่มีแต่โควตา (sold = held = 0 ∧ reserved > 0): ไม่ส่ง releaseAgentQuota ⇒ HAS_BOOKINGS + details QUOTA_ONLY ·
+ *   ส่งธง ⇒ 1a → คืนโควตาทุกแถว (mode NOW · event released) → ยกเลิก ในธุรกรรมเดียว (ยกเลิกไม่ผ่าน ⇒ rollback การคืนด้วย) ◂
+ */
+export async function cancelDeparture(ctx: TripCtx, input: unknown, opts?: TripOpts): Promise<{ ok: true; status: "CANCELLED" } | (DepartureFail & { details?: QuotaOnlyDetails })> {
   const g = await gateUnit(ctx, unitIdOf(input), "status");
   if (isFail(g)) return g;
   const p = cancelInput.safeParse(input);
@@ -1101,9 +1106,18 @@ export async function cancelDeparture(ctx: TripCtx, input: unknown, opts?: TripO
   if (!now) return badNow();
   const nowIso = iso(now);
   return inTx(g, async (tx) => {
-    const dep = await lockDeparture(tx, g, v.departureId);
+    let dep = await lockDeparture(tx, g, v.departureId);
     if (!dep) return failOf("NOT_FOUND");
     if (!canTransitionDeparture(dep.status, "CANCELLED", "STAFF")) return failOf("FORBIDDEN_TRANSITION", "รอบนี้ยกเลิกแล้ว");
+    const quotaOnly = dep.sold === 0 && dep.held === 0 && dep.reserved > 0;
+    if (quotaOnly && !v.releaseAgentQuota) {
+      const q = await quotaOnlyOf(tx, g, dep.id);
+      return { ...failOf("HAS_BOOKINGS", q.message, { used: dep.reserved }), details: q.details };
+    }
+    if (quotaOnly) {
+      await releaseDepartureQuotaTx(tx, g, now, dep.id);
+      dep = (await lockDeparture(tx, g, dep.id)) ?? dep; // version/ตัวนับหลังคืน
+    }
     const rows = await tx.$queryRaw<{ id: string; version: number }[]>`
       UPDATE "TripDeparture" SET "status" = 'CANCELLED', "version" = "version" + 1, "cancelReason" = ${v.reason}, "cancelledAt" = ${nowIso}::timestamp, "updatedAt" = ${nowIso}::timestamp
       WHERE "id" = ${dep.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "status" = ${dep.status} AND "version" = ${dep.version}
@@ -1112,7 +1126,7 @@ export async function cancelDeparture(ctx: TripCtx, input: unknown, opts?: TripO
         AND NOT EXISTS (SELECT 1 FROM "TripBooking" b WHERE b."tenantId" = ${g.tenantId} AND b."unitId" = ${g.unitId} AND b."departureId" = ${dep.id}
                           AND b."status" IN ('HOLD', 'PENDING', 'CONFIRMED', 'PART_PAID', 'PAID'))
       RETURNING "id", "version"`;
-    if (rows.length !== 1) return failOf("HAS_BOOKINGS", undefined, { used: dep.sold + dep.held + dep.reserved });
+    if (rows.length !== 1) return (quotaOnly ? abortTx : (f: DepartureFail) => f)(failOf("HAS_BOOKINGS", undefined, { used: dep.sold + dep.held + dep.reserved }));
     await releaseUsesTx(tx, g, dep.id, now);
     await emitDeparture(tx, g, "trips.departure.cancelled", `trips.departure.cancelled:${dep.id}`, { id: dep.id, productId: dep.productId, status: "CANCELLED", sold: dep.sold, minPax: dep.minPax });
     await auditTx(tx, g, "trips.departure.cancel", "TripDeparture", dep.id, { status: "CANCELLED", reason: v.reason }, { status: dep.status });

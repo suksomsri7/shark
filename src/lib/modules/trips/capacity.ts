@@ -48,6 +48,7 @@ import {
 import { cutoffsFor, normalizeTimezone, saleBlockReason, type SaleBlockReason, type T6Value } from "./departures-core";
 import { departureGuaranteedAtAfterCountersSql, departureStatusAfterCountersSql } from "./departures";
 import { TripProductNotSellableError, assertProductSellableInTx } from "./products";
+import { convertAllotTx, lockAllotsOfHoldsTx, releaseHeldSeatsTx, settleRequestsTx } from "./quota"; // TRIPS A1.4a1 ▸ ฝั่งโควตาของปล่อย/กวาด/แปลง (§1.7 · Q-9) ◂
 
 // ── T0.4 capacity ──
 export type Tx = Prisma.TransactionClient;
@@ -93,6 +94,15 @@ export const REASON_TH: Record<string, string> = {
   PUBLIC_NOT_ALLOWED: "ทำรายการนี้ผ่านหน้าสาธารณะไม่ได้",
   // T0.4c: เพดานที่ลูกค้าออนไลน์ถือรอชำระต่อรอบ (ไม่ใช่ "ที่นั่งไม่พอ" · ไม่บอกจำนวน)
   PUBLIC_UNPAID_SHARE: "ที่นั่งรอบนี้ถูกลูกค้าคนอื่นถือไว้ชั่วคราวระหว่างรอชำระ ลองใหม่ในอีกไม่กี่นาที",
+  // TRIPS A1.4 ▸ โควตาเอเจนซี่ (ใบ A1.4 §5.9) ◂
+  AGENT_STOP_SELL: "เอเจนซี่นี้ถูกหยุดขายรอบนี้",
+  AGENT_SEATS_CAP: "ถือที่พร้อมกันครบเพดานของเอเจนซี่แล้ว",
+  AGENT_NOT_IN_UNIT: "เอเจนซี่นี้ไม่ได้รับสิทธิ์ขายสินค้านี้",
+  ALLOTMENT_RELEASED: "โควตานี้คืนเข้าที่ว่างรวมแล้ว",
+  RELEASE_PASSED: "เลยวันคืนโควตาของรอบนี้แล้ว",
+  BELOW_USED: "ลดโควตาต่ำกว่าที่ขาย/ถืออยู่ไม่ได้",
+  QUOTA_ONLY: "รอบนี้มีโควตาของเอเจนซี่ค้างอยู่ ต้องคืนโควตาก่อน",
+  EXTEND_STAFF_ONLY: "ต่ออายุที่ถือได้เฉพาะร้าน",
 };
 
 export type Failure = { ok: false; code: SellErrorCode; messageTh: string; retryable: boolean; details?: Record<string, unknown> };
@@ -645,7 +655,7 @@ async function assertPublicShareInTx(tx: Tx, g: Gate, c: Ctx, d: DepRow, qty: nu
   const seats = rows[0]?.seats ?? 0;
   const first = rows[0]?.first ?? null;
   // ตะกร้าแรก = ยังไม่มีแถวที่นับ (ไม่รวมก้อนของตะกร้านี้เอง · ข้อยกเว้นเดิม) · มีแล้ว ⇒ นับก้อนก่อนหน้าของตะกร้านี้ด้วย (D4)
-  if (seats === 0 || seats + prior + qty <= Math.ceil((d.capacity * pol.unpaidHoldMaxPct) / 100)) return;
+  if (seats === 0 || seats + prior + qty <= Math.ceil(((d.capacity - d.reserved) * pol.unpaidHoldMaxPct) / 100)) return; // TRIPS A1.4a1 ▸ ฐาน = ความจุ − โควตา (Q-12) ◂
   // มติผู้คุม (PH-8): ไม่บอกลูกค้าให้รอนานกว่าเวลาถือรอชำระของร้าน (T5) — ที่ถือแบบรอร้านยืนยัน (X2) อายุเป็นชั่วโมง ไม่ใช่เวลาที่ควรกลับมาลอง
   const untilFirst = Math.max(1, Math.ceil(((first ? new Date(first).getTime() : c.clock.now.getTime()) - c.clock.now.getTime()) / 1000));
   const retryAfterSec = pol.durations.holdMinutes ? Math.min(untilFirst, pol.durations.holdMinutes * 60) : untilFirst;
@@ -862,15 +872,16 @@ const withOfferFailures = <T extends object>(v: T, c: Ctx): T & { offerFailures?
 export const holdRefInput = z.strictObject({ holdId: ID, capKey: CAP_KEY.optional() });
 export type ConvertValue = { holdId: string; departureId: string; qty: number; sold: number };
 /** อ่าน hold ไม่ล็อก → 1a ล็อกรอบ → CAS hold ACTIVE → CONVERTED (expiresAt > now) → held − q, sold + q ด้วย q ของแถว → ข้อเสนอ ⇒ ACCEPTED */
-export async function convertCoreTx(tx: Tx, g: Gate, c: Ctx, holdId: string, capKey: string | undefined, forBookingId?: string): Promise<ConvertValue> {
+export async function convertCoreTx(tx: Tx, g: Gate, c: Ctx, holdId: string, capKey: string | undefined, forBookingId?: string, allowAllot = false): Promise<ConvertValue> {
   const h0 = await readHold(tx, g, holdId);
   if (!h0) throw new CapacityAbort("HOLD_NOT_FOUND");
   assertHoldOwner(c, h0, capKey);
   // T0.6 S1 ▸ hold ที่ผูกการจองแล้วแปลงได้เฉพาะผ่านการจองนั้น (booking.ts ส่ง forBookingId) — ก่อนและหลังล็อกรอบ ◂
   if (h0.bookingId !== null && h0.bookingId !== forBookingId) throw new CapacityAbort("STATE_CONFLICT", { reason: "HOLD_HAS_BOOKING" });
-  if (h0.qtyAllot > 0) throw new CapacityAbort("STATE_CONFLICT", { reason: "AGENCY_NOT_ENABLED" });
+  if (h0.qtyAllot > 0 && !allowAllot) throw new CapacityAbort("STATE_CONFLICT", { reason: "AGENCY_NOT_ENABLED" }); // A1.4a1: allowAllot = primitive ภายใน (ทางที่ส่งออกคงด่านจน A1.5 · MAJOR-4)
   const d = await lockDeparture(tx, g, h0.departureId); // 1a
   if (!d) throw new CapacityAbort("HOLD_NOT_FOUND");
+  if (h0.qtyAllot > 0) await lockAllotsOfHoldsTx(tx, g, [h0.id]); // 1b
   const h1 = await readHold(tx, g, holdId);
   if (h1 && h1.bookingId !== null && h1.bookingId !== forBookingId) throw new CapacityAbort("STATE_CONFLICT", { reason: "HOLD_HAS_BOOKING" });
   if (d.status === "CANCELLED") throw new CapacityAbort("SLOT_CLOSED");
@@ -885,6 +896,7 @@ export async function convertCoreTx(tx: Tx, g: Gate, c: Ctx, holdId: string, cap
   const h = expectRows(cas, "HOLD_EXPIRED");
   const q = h.qtyPublic + h.qtyAllot;
   const counters = await convertSeatsSql(tx, g, d.id, q, c.clock);
+  if (h.qtyAllot > 0 && h0.allotmentId) await convertAllotTx(tx, g, h0.allotmentId, h.qtyAllot); // (3e′)
   if (h.purpose === "WAITLIST_OFFER") await settleOfferRows(tx, g, [h0.id], "ACCEPTED");
   await audit(tx, g, c, "trips.hold.convert", "TripHold", h0.id, { departureId: d.id, qty: q });
   return { holdId: h0.id, departureId: d.id, qty: q, sold: counters.sold };
@@ -922,17 +934,19 @@ export const releaseInput = z.strictObject({ holdId: ID, reason: z.string().trim
 
 /** ปล่อย hold ที่ CAS ได้ใต้ล็อกรอบ (ผู้เรียกล็อกรอบแล้ว) — คืนตัวนับ · ข้อเสนอที่ถืออยู่ ⇒ แถวรายการรอ (offerTo) · คืนแถวรอบล่าสุด */
 async function releaseLockedHold(tx: Tx, g: Gate, c: Ctx, d: DepRow, holdId: string, reason: string, offerTo: "CANCELLED" | "DECLINED"): Promise<{ dep: DepRow; released: boolean; current: string | null }> {
-  const cas = await tx.$queryRaw<{ qtyPublic: number; qtyAllot: number; purpose: string }[]>`
+  const allots = await lockAllotsOfHoldsTx(tx, g, [holdId]); // TRIPS A1.4a1 ▸ 1b ของ hold โควตา ก่อน CAS (§4.1) ◂
+  const cas = await tx.$queryRaw<{ qtyPublic: number; qtyAllot: number; purpose: string; allotmentId: string | null }[]>`
     UPDATE "TripHold" SET "status" = 'RELEASED', "releasedReason" = ${reason}, "updatedAt" = now()
     WHERE "id" = ${holdId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "departureId" = ${d.id} AND "status" = 'ACTIVE'
-    RETURNING "qtyPublic", "qtyAllot", "purpose"`;
+    RETURNING "qtyPublic", "qtyAllot", "purpose", "allotmentId"`;
   if (!cas.length) {
     const cur = await readHold(tx, g, holdId);
     return { dep: d, released: false, current: cur?.status ?? null };
   }
   const h = expectRows(cas, "HOLD_EXPIRED");
-  const counters = await releaseSeatsSql(tx, g, d.id, h.qtyPublic + h.qtyAllot, c.clock);
+  const counters = await releaseHeldSeatsTx(tx, g, d.id, [h], allots, c.clock); // D.1(4) สองสาขาตาม releasedAt
   if (h.purpose === "WAITLIST_OFFER") await settleOfferRows(tx, g, [holdId], offerTo);
+  if (h.purpose === "AGENT_REQUEST") await settleRequestsTx(tx, g, [holdId], "CANCELLED"); // 2a′ (Q-3 · I9)
   return { dep: withCounters(d, counters), released: true, current: "RELEASED" };
 }
 
@@ -945,7 +959,6 @@ export async function releaseCoreTx(tx: Tx, g: Gate, c: Ctx, v: z.infer<typeof r
   if (h0.status === "RELEASED") return { holdId: v.holdId, status: "RELEASED", duplicated: true };
   if (h0.status === "CONVERTED") throw new CapacityAbort("STATE_CONFLICT");
   if (h0.status === "EXPIRED") throw new CapacityAbort("HOLD_EXPIRED");
-  if (h0.qtyAllot > 0) throw new CapacityAbort("STATE_CONFLICT", { reason: "AGENCY_NOT_ENABLED" });
   const pol = departurePolicyOf(policies, g, h0.departureId); // ไม่มี ⇒ ไม่เสนอ (งาน 5 นาทีเป็นตัวสำรอง)
   const d = await lockDeparture(tx, g, h0.departureId); // 1a
   if (!d) throw new CapacityAbort("HOLD_NOT_FOUND");
@@ -1238,7 +1251,7 @@ export async function rekeyHoldsToContactInTx(tx: unknown, ctx: unknown, input: 
 }
 
 // ═══════════════════════ ตัวกวาด (CC §D.4 · ตัวห่อใน capacity-service · งานใน jobs.ts) ═══════════════════════
-type ExpiredHold = { id: string; departureId: string; qtyPublic: number; qtyAllot: number; bookingId: string | null; channel: string; purpose: string };
+type ExpiredHold = { id: string; departureId: string; qtyPublic: number; qtyAllot: number; bookingId: string | null; channel: string; purpose: string; allotmentId: string | null };
 export type SweepGroup = { departureId: string; holdIds: readonly string[] };
 /**
  * หลายรอบของหน่วยเดียวในธุรกรรมเดียว (r2 ข้อ 12 · throughput): 1a ล็อกทุกรอบเรียง id (คำสั่งเดียว) → 2a CAS hold ที่ครบกำหนดจริงทั้งหมด
@@ -1256,11 +1269,12 @@ export async function sweepDeparturesTx(tx: Tx, g: Gate, groups: readonly SweepG
   const missing = depIds.filter((id) => !byId.has(id));
   const ids = [...new Set(groups.filter((x) => byId.has(x.departureId)).flatMap((x) => x.holdIds))].sort();
   if (!ids.length) return { expired: 0, offered: 0, departures: 0, missing, offerFailures };
+  const allots = await lockAllotsOfHoldsTx(tx, g, ids); // TRIPS A1.4a1 ▸ 1b โควตาที่ hold ในชุดอ้าง เรียง id (§4.1) ◂
   const cas = await tx.$queryRaw<ExpiredHold[]>`
     UPDATE "TripHold" SET "status" = 'EXPIRED', "updatedAt" = now()
     WHERE "id" = ANY(${ids}::text[]) AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "departureId" = ANY(${[...byId.keys()]}::text[])
       AND "status" = 'ACTIVE' AND "expiresAt" <= ${clock.iso}::timestamp
-    RETURNING "id", "departureId", "qtyPublic", "qtyAllot", "bookingId", "channel", "purpose"`;
+    RETURNING "id", "departureId", "qtyPublic", "qtyAllot", "bookingId", "channel", "purpose", "allotmentId"`;
   if (!cas.length) return { expired: 0, offered: 0, departures: 0, missing, offerFailures };
   const totals = new Map<string, number>();
   for (const h of cas) totals.set(h.departureId, (totals.get(h.departureId) ?? 0) + h.qtyPublic + h.qtyAllot);
@@ -1268,9 +1282,10 @@ export async function sweepDeparturesTx(tx: Tx, g: Gate, groups: readonly SweepG
   for (const id of [...totals.keys()].sort()) {
     const d = byId.get(id);
     if (!d) continue;
-    after.set(id, withCounters(d, await releaseSeatsSql(tx, g, id, totals.get(id) ?? 0, clock)));
+    after.set(id, withCounters(d, await releaseHeldSeatsTx(tx, g, id, cas.filter((h) => h.departureId === id), allots, clock)));
   }
   await settleOfferRows(tx, g, cas.filter((h) => h.purpose === "WAITLIST_OFFER").map((h) => h.id), "EXPIRED");
+  await settleRequestsTx(tx, g, cas.filter((h) => h.purpose === "AGENT_REQUEST").map((h) => h.id), "EXPIRED"); // 2a′ (Q-3)
   let offered = 0;
   for (const [id, d] of [...after.entries()].sort(([a], [b]) => (a < b ? -1 : 1))) {
     offered += (await offerNextInTx(tx, g, d, departurePolicyOf(policies, g, id), clock, offerFailures)).offered.length;
@@ -1425,4 +1440,6 @@ export async function offerWaitlistTx(tx: Tx, g: Gate, c: Ctx, departureId: stri
   if (o.offered.length) await audit(tx, g, c, "trips.waitlist.offer", "TripDeparture", d.id, { offered: o.offered.length });
   return { offered: o.offered, expired: 0 };
 }
+// TRIPS A1.4a1 ▸ คำสั่ง SQL ฝั่งรอบให้ quota.ts (ส่งออกระหว่างไฟล์ใน modules/trips/ เท่านั้น · ไม่ผ่าน index.ts · §1.9) ◂
+export { releaseSeatsSql, unholdToReservedSql, reserveSeatsSql, unreserveSeatsSql, returnSoldSql, returnSoldToReservedSql };
 // ── /T0.4 capacity ──

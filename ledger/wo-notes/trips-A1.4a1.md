@@ -55,3 +55,55 @@
 - ลำดับ `pg_constraint` จริงบนฐานเลนหลังลง CHECK (ข้อ 6 · 13 ของแผน) · drift ของ Prisma ต่อดัชนี partial ใหม่ (ข้อ 9)
 - ผลของข้อที่เป็นบริการทั้งหมด (ยังไม่มีโค้ด) — โดยเฉพาะรูป input/ผลที่เดาตามใบ (ข้อ 3–6 ข้างบน) อาจต้อง ORACLE-EDIT เมื่อผู้คุมตัดสิน
 - เวลารันของพายุ ST-16 (≈ 250 แถว + 20 บัญชี) และ ST-4 บนฐานเลน
+
+---
+
+# ผู้สร้าง รอบ 1 (builder r1 · 3 ธ.ค. 2569 · เลน l4 · `wip/trips-a1.4`)
+
+## §2.2 คิวรีตรวจก่อนลง (ฐานเลน `ep-polished-art-aoux8zyb` · รันก่อน `prisma migrate deploy`)
+| บรรทัด | ผล |
+|---|---|
+| TripHold `qtyAllot`↔`allotmentId` ไม่ตรง | 0 |
+| TripHold AGENT_HOLD/AGENT_REQUEST/allotment ไม่มี `agentAccountId` | 0 |
+| AgentAllotment TRIP `releaseAt` NULL | 0 |
+| AgentRequest `holdId` ซ้ำ | 0 (ว่าง) |
+| count AgentAllotment / AgentRequest | 0 / 0 |
+- ทุกบรรทัด 0 ⇒ ลง migration `20270202000000_agency_a14` บนฐานเลนแล้ว (`prisma migrate deploy` · 1 applied) · ไม่ได้ลบข้อมูลใด
+
+## รูปที่ผู้สร้างเลือก (H3 H4 H6 H7 — ให้ผู้เขียนข้อสอบรัดตามนี้)
+**facade trips (§5.3 · ในธุรกรรมของผู้เรียก · ปฏิเสธ = โยน `CapacityAbort` · ctx ชั้นความจุ STAFF/SYSTEM — PUBLIC ⇒ VALIDATION/FORBIDDEN · AGENT ⇒ FORBIDDEN AGENCY_NOT_ENABLED)**
+- `setAllotmentInTx(tx, ctx, {departureId, agentAccountId, qty, expectedQty, releaseAt, blockId?})` → `{ok:true, value:{allotmentId, qty, reserved, publicLeft, replayed}}` · ลำดับตัดสิน: คืนแล้ว ⇒ `STATE_CONFLICT ALLOTMENT_RELEASED` → เป้าเท่าค่าปัจจุบัน ⇒ `replayed` → expectedQty ≠ ปัจจุบัน ⇒ `STALE` → releaseAt (ของแถว/ที่ส่งตอนสร้าง) ≤ now ⇒ `RELEASE_PASSED` (สร้าง·เพิ่ม·ลด · H12) → เพิ่ม: FULL/ไม่พอ ⇒ `SOLD_OUT {publicLeft}` · ไม่ OPEN/GUARANTEED ⇒ `SLOT_CLOSED` · ลดต่ำกว่า used+held+rtp ⇒ `STATE_CONFLICT BELOW_USED` · releaseAt ของแถวใหม่ = min(ที่ส่ง, startsAt)
+- `grantFromBlockInTx(tx, ctx, {departureId, agentAccountId, qtyWanted, releaseAt, blockId})` → `{ok:true, value:{allotmentId: string|null, granted, wanted, existed}}` · ข้าม (allotmentId null · ไม่มีแถว) เมื่อ releaseAt ≤ now หรือรอบไม่ OPEN/GUARANTEED
+- `releaseAllotmentsInTx(tx, ctx, {departureId, allotmentIds?, mode})` → `{ok:true, value:{released:[{allotmentId, agentAccountId, qty}], reserved}}` (released รวมแถวที่คืน 0 ด้วย · event เฉพาะ qty > 0 · H8) · reserved ของรอบ < Σ ⇒ `STATE_CONFLICT {reason: INTEGRITY}` (ไม่ติด incident — ดูข้อเบี่ยง 3)
+- `pullAllotmentForCounterInTx(tx, ctx, {departureId, allotmentId, qty ≥ 1})` → `{ok:true, value:{reserved, allotLeft}}` · ไม่ผ่าน ⇒ `SOLD_OUT {allotLeft}`
+- `lockDeparturesInTx(tx, ctx, {departureIds 1–62})` → `{ok:true, value:{departureIds}}` · `lockProductForStopSellInTx(tx, ctx, {productId})` → `{ok:true, value:{productId}}` · ไม่พบ ⇒ NOT_FOUND
+- ตัวอ่าน (H3 · นอก tx): `departureAllotmentsOf(ctx, {departureIds ≤ 62})` → array ตรง (แถว §5.3 · `releaseAt/releasedAt` เป็น ISO string) · `departuresForBlock(ctx, {unitId, productId, optionId?, from, to})` → array `{departureId, localDate, startsAt(ISO), status, hasAllotmentFor}` (ทุกสถานะ · ช่วง ≤ 400 วัน · unitId ≠ ctx ⇒ NOT_FOUND) · ปฏิเสธ = คืนวัตถุ `Failure` (ไม่ throw)
+- `agentAccountAdmits({status, unitIds}, unitId)` (capacity-core) · `releaseAtOf(tz, localDate, daysBefore, startsAt)` (capacity-core · **ส่งออกทาง facade ด้วย** เพราะ agency ต้องคำนวณ releaseAt — ดูข้อเบี่ยง 1)
+- `runReleaseAllotments(now, {tenantIds?, signal?, deadline?})` → `{released, departures, more, failed: CapacityJobFailure[]}` (H4)
+**primitive ภายใน (H7 · ส่งออกระดับไฟล์ ไม่ผ่าน index.ts)**
+- `convertCoreTx(tx, g, c, holdId, capKey, forBookingId?, allowAllot = false)` (capacity.ts) — g = `gateOfTx` · c = `parseCtx(...).c` · allowAllot ⇒ 1b ล็อกโควตาของ hold ก่อน CAS แล้ว (3e′) held − qa, used + qa
+- `returnAllotSeatsInTx(tx, ctx, {departureId, allotmentId, qty, returnToQuota: boolean})` (quota.ts) → `{ok:true, value:{departureId, capacity, sold, held, reserved, status}}` · returnToQuota = X25 ที่ผู้เรียกอ่านจาก snapshot `agency.booking` ของการจอง · 5b เมื่อ returnToQuota ∧ ยังไม่คืน · อื่น 5c
+- `splitAgentQty(n, allotLeft, freeSale)` → `{nAllot, nPublic} | null` (capacity-core) — a2 ใช้
+- quota.ts ส่งออกระดับไฟล์ให้ capacity.ts/jobs.ts/departures.ts/departure-desk.ts: `lockAllotsOfHoldsTx` `releaseHeldSeatsTx` `convertAllotTx` `settleRequestsTx` `releaseAllotmentsCoreTx` `releaseDepartureQuotaTx` `quotaOnlyOf`
+**บริการร้าน agency (§5.4 · `(ctx {tenantId, actorUserId}, input, opts?{now})` · ไม่ throw)** — รูปตาม rates.ts (`items` สำหรับรายการ)
+- `listAllotmentBlocks` → `{ok, items: [{id, agentAccountId, productId, optionId, qtyPerSlot, releaseDaysBefore, requestFirst, freeSale, holdHours, validFrom, validTo, active, updatedAt, resolved: {freeSale|requestFirst|holdMinutes|requestHours|maxSeats|releaseDays: {value, source: "BLOCK"|"SETTING"}} | null}]}`
+- `saveAllotmentBlock` → `{ok, id, replayed, applied: {created: number, partial: [{departureId, granted, wanted}], deferredAfter: ymd|null}}` (แก้ = ต้องส่ง expectedUpdatedAt ตรง ไม่งั้น STALE)
+- `setDepartureAllotment` → `{ok, allotmentId, qty, reserved, publicLeft, replayed}` · `releaseAllotmentNow` → `{ok, releasedQty, replayed}` · `listDepartureAllotments` → `{ok, items: [แถว §5.3 + code + displayName]}` · `agentQuotaSummary` → `{ok, openAllotments, seats, departures}` · `listAgentStopSells` → `{ok, items}` · `createAgentStopSell` / `liftAgentStopSell` → `{ok, id, replayed}`
+- AgencyFail (H5): รหัสใน AGENCY_ERROR_CODES เท่านั้น · STATE_CONFLICT STALE ⇒ `STALE` · STATE_CONFLICT อื่น ⇒ `BAD_STATE` reason = เหตุ (BELOW_USED · RELEASE_PASSED · ALLOTMENT_RELEASED) · SOLD_OUT/SLOT_CLOSED ⇒ `BAD_STATE` reason = รหัส trips · BLOCK_OVERLAP/ACCOUNT_NOT_ACTIVE/AGENT_NOT_IN_UNIT ⇒ `BAD_STATE` reason · SCOPE_REQUIRED/CHANNEL_NOT_AGENT/BAD_RANGE ⇒ `VALIDATION` reason · ไม่มี PRODUCT_NOT_FOUND
+- `runMaterializeAllotments(now, {tenantIds?, signal?, deadline?})` (agency/entry.ts · ส่งออกทาง facade agency) → `{blocks, created, partial, more, failed: [{tenantId, blockId, code}]}`
+
+## ข้อเบี่ยง / ข้อสงสัย (ให้ผู้คุม/ผู้ตรวจดู)
+1. `releaseAtOf` + `agentAccountAdmits` ส่งออกทาง facade trips (H7 บอก primitive ไม่ผ่าน index) — agency ต้องใช้ทั้งสอง (คำนวณ releaseAt ตอนตั้งรายรอบ/สร้างจากแม่แบบ · กฎรับบัญชี) และ import ไฟล์ใน trips ตรงไม่ได้ (F2) · `splitAgentQty` ไม่ส่งออก
+2. ตัวอ่านนอก tx สองตัวใน quota.ts ขอ client ของหน่วยจาก `capacity-service` ด้วย `await import("./capacity-service")` (หัวไฟล์จด) — ฟังก์ชัน *InTx ไม่แตะ connection ที่สอง
+3. reserved ของรอบ < Σ ที่จะคืน ⇒ STATE_CONFLICT INTEGRITY **ไม่ติด incident** (ใบ §4.2 (6) ว่า "incident") — ถ้าติด incident ทุกครั้ง runTx จะลง ERROR+อีเมลทุก 15 นาทีต่อรอบที่ค้าง ขัด H9 "รายงานครั้งเดียวต่อ (แถว, วัน)" · งานคืนรายงานเองแบบ WARN (source trips.jobs · message `trips.releaseAllotments: …` · detail มีคีย์ `"<allotmentId>@<YYYY-MM-DD>"` ใช้กันซ้ำ) · ทางร้าน/ยกเลิกรอบเห็นผลเป็น STATE_CONFLICT ตรง ๆ
+4. งานคืน: หน้า LIMIT 200 เลือก "รอบ" แล้วคืน **ทุกแถวของรอบ** ในธุรกรรมเดียว (DUE ทั้งรอบ · รอบ CANCELLED ⇒ NOW ทั้งรอบ · บัญชี CLOSED ⇒ NOW เฉพาะแถวนั้น — อ่านก่อน tx) แทนการส่งเฉพาะแถวในหน้า (แบบหลังทำให้แถวที่ไม่อยู่ในหน้าแรกของรอบนั้นค้างถึงรอบงานหน้าเพราะรอบเข้า skip — เจอจริงใน ST-16 รันแรก) · แถวที่รายงานล้ม = ทุกแถวที่ยังไม่คืนของรอบที่ล้ม (รวมแถวที่ยังไม่ถึงวันคืนของรอบนั้น)
+5. agency อ่าน `AgentAllotment` ตรงผ่าน tenantDb (ORM อ่านอย่างเดียว) สองที่: `releaseAllotmentNow` (หา slotId/unitId ของแถว) · `agentQuotaSummary` (นับข้ามรอบของบัญชี) — §5.1 ว่า agency อ่านผ่าน facade trips แต่ facade §5.3 ไม่มีตัวอ่านตาม allotmentId/บัญชี · การเขียนทั้งหมดผ่าน trips · agency อ่าน `TripProduct/TripDeparture/TripOption` ด้วย SQL อ่านอย่างเดียวที่ผูก tenantId (ตาราง unit-scoped ใน tenantDb · แบบ rates.ts loadFacts)
+6. ปล่อย hold (releaseLockedHold) ปิดคำขอ ⇒ CANCELLED เฉพาะ purpose AGENT_REQUEST (CAS PENDING) · ตัวกวาด ⇒ EXPIRED · ปฏิเสธ (REJECTED) = a2
+7. ยกเลิกรอบแบบง่าย + ธง: ถ้า UPDATE ยกเลิกไม่ผ่านหลังคืนโควตาแล้ว ⇒ `abortTx` (rollback การคืน) · คืนโควตาโยน CapacityAbort (INTEGRITY) ใน inTx ของ departures.ts ⇒ cancelDeparture throw (ไม่แปลงรหัส · เกิดเฉพาะข้อมูลเพี้ยน)
+8. รวมรอบ + ธง: `isMergeTarget` คิดที่ต้องการของต้นทางโดยไม่นับ reserved (โควตาคืน ไม่ย้าย)
+9. setDepartureAllotment: เพิ่มให้บัญชีที่ไม่ผ่าน agentAccountAdmits ⇒ `BAD_STATE ACCOUNT_NOT_ACTIVE | AGENT_NOT_IN_UNIT` (ใบไม่ระบุ) · ลดได้ทุกสถานะบัญชี · N วันคืน = แม่แบบเปิดที่ครอบวัน (releaseDaysBefore ไม่ null) ?? A18
+10. แม่แบบ: ช่วงซ้อนเทียบเฉพาะ optionId เดียวกัน (null = null) ตามใบ · บันทึกแม่แบบ active=false ⇒ ไม่สร้างทันที · ACCOUNT_NOT_ACTIVE เช็คเฉพาะ active=true · หยุดขายซ้ำ = มิติ (agentAccountId · productId · slotId · channel) เท่ากัน (ไม่เทียบ from/to)
+11. T8 = null (ปิดสร้างล่วงหน้า) ⇒ งานสร้างโควตามองไปไม่เกิน 365 วัน (QUOTA_LIMITS.horizonFallbackDays)
+
+## ข้อสอบที่ผู้สร้างเห็นว่าผิด (ไม่ได้แก้ · ให้ผู้เขียนข้อสอบ)
+- **F-7 ฟิกซ์เจอร์ละเมิด I11 ของข้อสอบเอง**: `fxAllot(d, ACC.BP, 5, addMin(REL20, 3 * 24 * 60))` = releaseAt 21 มี.ค. 00:00 +07 > startsAt ของรอบ (20 มี.ค. 08:00 +07) ⇒ แถวนี้ค้างในร้าน A ⇒ `invOk` ทุกข้อหลังจากนั้น (F-9 R-* J-* D-* EX-* ST-* Z-2) แดงด้วย `I11 <id ของแถวนี้>` · ผู้สร้างรันสำเนาใน `scratchpad/a14b/qc-copy.mts` ที่เปลี่ยนเฉพาะค่านี้เป็น `addMin(REL20, 1 * 24 * 60)` (ยัง "ไม่ถึงวันคืน" ตอน DUE) ⇒ **97/97** · แนะนำแก้ที่ `scripts/qc-trips-a1.4a1.mts:671`
