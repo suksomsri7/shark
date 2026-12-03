@@ -38,6 +38,8 @@ export const T16B_ORACLE: readonly string[] = ["scripts/qc-trips-t1.6b.mts", "sc
   "scripts/qc-trips-t1.6.mts", "scripts/trips-lane-t16a2.mts",
   "scripts/qc-trips-a1.1.mts", "scripts/qc-trips-a1.2.mts", "scripts/qc-trips-a1.3.mts", "scripts/qc-trips-t0.4d.mts", "scripts/qc-trips-w1.4.mts", "scripts/qc-trips-w1.2b.mts",
   "scripts/qc-trips-w1.4b.mts", "scripts/qc-trips-w1.4b2.mts", "scripts/qc-trips-t1.8.mts",
+  // ORACLE-EDIT ผู้เขียนข้อสอบรอบ 2 (ผู้คุม 3 ธ.ค.): ข้อขอบเขตของ a1.4a1 S-1/S-3 · t1.9 S-1/S-4 เติม fromT16bLane
+  "scripts/qc-trips-a1.4a1.mts", "scripts/qc-trips-t1.9.mts",
 ];
 
 const git = (root: string, args: string[]): string => execFileSync("git", ["-C", root, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
