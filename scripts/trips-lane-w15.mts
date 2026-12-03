@@ -4,7 +4,11 @@
 //          และความต่างเทียบ merge-base(HEAD, session/trips) อยู่ในงบ ⇒ ไม่นับเป็นของใบอื่น · เกินงบ/นอกตาราง/ยังไม่ commit ⇒ ยังนับ (ข้อของใบอื่นยังแดงตามเจตนาเดิม)
 //   ไฟล์ข้อสอบ/ตัวช่วย/โพรบของผู้เขียนข้อสอบ W1.5 (W15_ORACLE) ไม่ใช่โค้ดของผู้สร้าง ⇒ ไม่นับ
 //   ตัวควบคุม (positive control) ในตัว: ครั้งแรกที่เรียก ตรวจว่าตัวช่วยปฏิเสธไฟล์นอกตาราง/เกินงบ — ไม่ผ่าน ⇒ คืน false ทุกไฟล์ (ข้อขอบเขตของใบอื่นแดง ไม่เงียบ)
-//   W1.5b: ตารางนี้ครอบเฉพาะ a — ผู้คุมต่อแถวของ b ตอน ORACLE-EDIT §4.3 · หลังรวมเข้า session/trips ทุกไฟล์ตรง session/trips ⇒ ตัวช่วยนี้ไม่มีผล
+//   W1.5b (ผู้เขียนข้อสอบ W1.5b รอบ 0 · 3 ธ.ค. 2569): + W15B_FILES (ใบ §2.3 + หนี้ 3 ข้อของมติรอบ 7 — งบหนี้เป็นค่าชั่วคราวของผู้เขียนข้อสอบ รอผู้คุมยืนยัน · wo-notes trips-W1.5b)
+//     ตัวตัดสินเลนรับไฟล์ของ a หรือ b · ไฟล์ที่อยู่ทั้งสองตาราง (BookProduct · BookSelect) งบ = a + b (a ยังไม่รวมเข้า session/trips ⇒ เทียบ merge-base ยังเห็นงานของ a ด้วย)
+//     w15BudgetOk = งบของ a เท่านั้น (ความหมายเดิม · w1.3 L10-1 ใช้) · w15bBudgetOk = งบของ b · w15LaneBudgetOk = งบรวมที่ตัวตัดสินเลนใช้
+//     ตัวควบคุมย้ายไปใช้ไฟล์นอกทั้งสองตาราง (trips-book.ts · BookReservation · globals.css · next.config · i18n) + เกินงบ a/b/รวม
+//   หลังรวมเข้า session/trips ทุกไฟล์ตรง session/trips ⇒ ตัวช่วยนี้ไม่มีผล
 // 🔴 ไม่ import อะไรนอก node: (ใช้ได้จากทุกข้อสอบ)
 import { execFileSync } from "node:child_process";
 
@@ -20,9 +24,26 @@ export const W15A_FILES: readonly (readonly [string, number, number])[] = [
   [B + "BookFlowParts.tsx", 4, 4] /* ใบ −3/+4 · ต้องแก้ 4 บรรทัด */, [B + "BookSelect.tsx", 3, 9] /* มติรอบ 4 งบ G1 (ORACLE-EDIT W1.5a รอบ 2) */,
 ];
 
+const BK_T = "src/app/book/[shop]/t/[productSlug]/";
+/** [ไฟล์, ลบได้สูงสุด, เพิ่มได้สูงสุด] — ใบ W1.5 §2.3 (W1.5b) + หนี้มติรอบ 7 (ชั่วคราว · ★) — ต้องเท่ากับ SCOPE_B ของ scripts/qc-trips-w1.5b.mts (ข้อ PC-1 ตรวจ) */
+export const W15B_FILES: readonly (readonly [string, number, number])[] = [
+  ["src/lib/platform/trips-public-core.ts", 0, 45], ["src/lib/platform/trips-public.ts", 3, 80], [BK_T + "live/route.ts", 0, 45], [BK_T + "page.tsx", 1, 14],
+  [B + "BookProduct.tsx", 3, 9] /* ใบ −0/+6 + ★หนี้ 3 (ผังที่ 1440 ปิด JS) −3/+3 */, [B + "BookLive.tsx", 0, 150],
+  ["src/messages/th/book.json", 2, 12] /* ใบ +9 + ★หนี้ 2 (ข้อความเตือน) +1 + ★หนี้ 1 เผื่อ 2 */, ["src/messages/en/book.json", 10, 22] /* ใบ +9 + ★หนี้ 1 (พหูพจน์ ICU ≤ 10 ข้อความ −10/+10) + ★หนี้ 2 +1 + เผื่อ 2 */,
+  ["scripts/visual-trips.mts", 0, 30], ["scripts/probe-trips-book.mts", 0, 80],
+  [B + "book-i18n.ts", 3, 25] /* ★หนี้ 1: ตัวจัดรูปพหูพจน์ ICU ใน bookT */, [B + "BookSelect.tsx", 2, 10] /* ★หนี้ 2: เตือนจำนวนคนเกินที่ว่าง */,
+];
+/** งบรวมที่ตัวตัดสินเลนใช้ (a ยังไม่รวม ⇒ ไฟล์ที่อยู่ทั้งสองตารางเห็นงานของ a + b) */
+const laneRows = (): (readonly [string, number, number])[] => {
+  const m = new Map<string, [number, number]>();
+  for (const [f, d, a] of [...W15A_FILES, ...W15B_FILES]) { const c = m.get(f) ?? [0, 0]; m.set(f, [c[0] + d, c[1] + a]); }
+  return [...m.entries()].map(([f, [d, a]]) => [f, d, a] as const);
+};
+
 /** ไฟล์ของผู้เขียนข้อสอบ W1.5 (โพรบ · ข้อสอบ · ตัวช่วยนี้) + ข้อสอบใบอื่นที่ต่อตัวช่วยนี้เข้าข้อขอบเขต (ORACLE-EDIT W1.5a รอบ 0) */
 export const W15_ORACLE: readonly string[] = [
   "scripts/probe-trips-book.mts", "scripts/probe-trips-book-a11y.mts", "scripts/qc-trips-w1.5a.mts", "scripts/trips-lane-w15.mts",
+  "scripts/qc-trips-w1.5b.mts", "scripts/trips-w15-v8.mts", // W1.5b รอบ 0
   "scripts/qc-trips-a1.1.mts", "scripts/qc-trips-a1.2.mts", "scripts/qc-trips-a1.3.mts", "scripts/qc-trips-t0.2.mts", "scripts/qc-trips-t0.3.mts", "scripts/qc-trips-t0.4.mts",
   "scripts/qc-trips-t0.4c.mts", "scripts/qc-trips-t0.4d.mts", "scripts/qc-trips-t0.6.mts", "scripts/qc-trips-t0.7.mts", "scripts/qc-trips-t0.8.mts", "scripts/qc-trips-t1.1.mts",
   "scripts/qc-trips-t1.2.mts", "scripts/qc-trips-t1.3.mts", "scripts/qc-trips-t1.4.mts", "scripts/qc-trips-t1.6.mts", "scripts/qc-trips-t1.7.mts", "scripts/qc-trips-t1.7a2.mts",
@@ -30,37 +51,52 @@ export const W15_ORACLE: readonly string[] = [
   "scripts/qc-trips-w1.4b.mts", "scripts/qc-trips-w1.4b2.mts",
 ];
 
+const okIn = (rows: readonly (readonly [string, number, number])[], path: string, add: number, del: number): boolean => {
+  const row = rows.find(([f]) => f === path);
+  return !!row && Number.isFinite(add) && Number.isFinite(del) && add <= row[2] && del <= row[1];
+};
 /** งบของไฟล์ W1.5a (บริสุทธิ์ · ใช้เป็นตัวควบคุมได้) — ไม่อยู่ในตาราง ⇒ false */
 export function w15BudgetOk(path: string, add: number, del: number): boolean {
-  const row = W15A_FILES.find(([f]) => f === path);
-  return !!row && Number.isFinite(add) && Number.isFinite(del) && add <= row[2] && del <= row[1];
+  return okIn(W15A_FILES, path, add, del);
+}
+/** งบของไฟล์ W1.5b (บริสุทธิ์) — ไม่อยู่ในตาราง b ⇒ false */
+export function w15bBudgetOk(path: string, add: number, del: number): boolean {
+  return okIn(W15B_FILES, path, add, del);
+}
+/** งบรวม a + b ที่ตัวตัดสินเลนใช้ (บริสุทธิ์) */
+export function w15LaneBudgetOk(path: string, add: number, del: number): boolean {
+  return okIn(laneRows(), path, add, del);
 }
 
 const git = (root: string, args: string[]): string => execFileSync("git", ["-C", root, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
 
 function rawLane(root: string, path: string): boolean {
   if (W15_ORACLE.includes(path)) return true;
-  if (!W15A_FILES.some(([f]) => f === path)) return false;
+  if (!laneRows().some(([f]) => f === path)) return false;
   try {
     const mb = git(root, ["merge-base", "HEAD", "session/trips"]).trim();
     if (!mb) return false;
     if (git(root, ["ls-files", "--others", "--exclude-standard", "--", `:(literal)${path}`]).trim()) return false; // ต้อง commit แล้ว
     if (git(root, ["diff", "--name-only", "HEAD", "--", `:(literal)${path}`]).trim()) return false; // ยังแก้ค้างไม่ commit ⇒ นับ
     const ns = git(root, ["diff", "--numstat", mb, "HEAD", "--", `:(literal)${path}`]).trim().split(/\s+/);
-    return w15BudgetOk(path, Number(ns[0] || 0), Number(ns[1] || 0));
+    return w15LaneBudgetOk(path, Number(ns[0] || 0), Number(ns[1] || 0));
   } catch {
     return false;
   }
 }
 
-/** ตัวควบคุม: ไฟล์นอกตาราง (ข้อมูล/บริการหน้าจอง · ไฟล์ของ b · core) ⇒ false · เกินงบ ⇒ false · ในงบ ⇒ true */
+/** ตัวควบคุม: ไฟล์นอกตาราง a และ b (บริการจอง · คอมโพเนนต์ที่ห้ามแตะ · globals · next.config · i18n · actions) ⇒ false · เกินงบ a/b/รวม ⇒ false · ในงบ ⇒ true
+ *  (W1.5b รอบ 0: trips-public.ts / BookLive.tsx เป็นไฟล์ของ b แล้ว ⇒ ย้ายตัวควบคุมไปไฟล์ที่ห้ามแตะของ §2.5) */
 export function w15ControlOk(root: string): boolean {
-  return !rawLane(root, "src/lib/platform/trips-public.ts") && !rawLane(root, B + "BookLive.tsx") && !rawLane(root, B + "BookReservation.tsx") && !rawLane(root, "src/app/globals.css")
-    && !rawLane(root, "next.config.ts") && !w15BudgetOk("src/proxy.ts", 23, 0) && !w15BudgetOk(B + "BookSelect.tsx", 10, 3) && !w15BudgetOk(B + "BookSelect.tsx", 9, 4) && !w15BudgetOk(B + "BookProduct.tsx", 12, 9) && w15BudgetOk(B + "BookSelect.tsx", 9, 3) && w15BudgetOk("src/proxy.ts", 22, 3) && !w15BudgetOk("src/i18n/request.ts", 0, 0);
+  return !rawLane(root, "src/lib/platform/trips-book.ts") && !rawLane(root, B + "BookReservation.tsx") && !rawLane(root, B + "BookPrices.tsx") && !rawLane(root, "src/app/globals.css")
+    && !rawLane(root, "next.config.ts") && !rawLane(root, "src/i18n/request.ts") && !rawLane(root, "src/app/book/[shop]/actions.ts") && !rawLane(root, BK_T + "live/loading.tsx")
+    && !w15BudgetOk("src/proxy.ts", 23, 0) && !w15BudgetOk(B + "BookSelect.tsx", 10, 3) && !w15BudgetOk(B + "BookSelect.tsx", 9, 4) && !w15BudgetOk(B + "BookProduct.tsx", 12, 9) && w15BudgetOk(B + "BookSelect.tsx", 9, 3) && w15BudgetOk("src/proxy.ts", 22, 3) && !w15BudgetOk("src/i18n/request.ts", 0, 0)
+    && !w15BudgetOk("src/lib/platform/trips-public.ts", 1, 0) && w15bBudgetOk("src/lib/platform/trips-public.ts", 80, 3) && !w15bBudgetOk("src/lib/platform/trips-public.ts", 81, 0) && !w15bBudgetOk(B + "BookLive.tsx", 151, 0) && !w15bBudgetOk(BK_T + "live/route.ts", 46, 0)
+    && !w15bBudgetOk("src/proxy.ts", 1, 0) && w15LaneBudgetOk(B + "BookProduct.tsx", 20, 12) && !w15LaneBudgetOk(B + "BookProduct.tsx", 21, 12) && !w15LaneBudgetOk(B + "BookProduct.tsx", 20, 13) && w15LaneBudgetOk("src/proxy.ts", 22, 3) && !w15LaneBudgetOk("src/proxy.ts", 23, 3);
 }
 
 let ctl: boolean | null = null;
-/** path เป็นไฟล์ของใบ W1.5a บนเลนและอยู่ในงบ (เทียบ merge-base กับ session/trips) หรือเป็นไฟล์ของผู้เขียนข้อสอบ W1.5 · ตัวควบคุมไม่ผ่าน/git อ่านไม่ได้ ⇒ false */
+/** path เป็นไฟล์ของใบ W1.5a/W1.5b บนเลนและอยู่ในงบรวม (เทียบ merge-base กับ session/trips) หรือเป็นไฟล์ของผู้เขียนข้อสอบ W1.5 · ตัวควบคุมไม่ผ่าน/git อ่านไม่ได้ ⇒ false */
 export function fromW15Lane(root: string, path: string): boolean {
   if (ctl === null) ctl = w15ControlOk(root);
   return ctl && rawLane(root, path);

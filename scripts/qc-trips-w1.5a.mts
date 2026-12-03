@@ -26,6 +26,8 @@
 //   หนี้ที่ระบุชื่อ (KNOWNRED · ไม่นับไม่ผ่าน): W15-NF-SHELL (H-10) · W15-PX-MATCHER (H-14) · W15-G2-FRAGMENT (H-15)
 // ORACLE W1.5a รอบ 3 (3 ธ.ค. 2569 · มติผู้คุมรอบ 5): ตัวตัด V8 รุ่น 3 — ตัดเฉพาะ "วันนี้" ของหน้า /app (ป้ายวัน CalendarDayNav ทั้งก้อน + ค่าของคีย์ todayStr · วันที่ไทย ณ เวลายิง)
 //   rehash ค่าตั้งต้นจาก HTML ดิบรอบ 0 (วันนี้ = วันที่ไทยของ base.at) · PC-6 ตัวควบคุม: เลื่อนวันนี้ ⇒ เท่า · วันอื่นไม่ถูกตัด · แก้ตัวอักษรอื่น 1 ตัว ⇒ ต่าง
+// ORACLE W1.5b รอบ 0 (3 ธ.ค. 2569 · มติผู้คุมรอบ 6 หนี้): ตัวตัด V8 รุ่น 4 — ตัดปี/เดือนของ "วันนี้" ด้วย (prop {"year","month","events","todayStr"} ของปฏิทินเดือน /app · รุ่น 3 แดงเมื่อข้ามเดือน)
+//   ตัวตัดย้ายไป scripts/trips-w15-v8.mts (ใช้ร่วม qc-trips-w1.5b) · rehash ค่าตั้งต้นจาก HTML ดิบรอบ 0 ชุดเดิม (--rehash-v8) · PC-6 = v8TodayControls (+30/+60 ข้ามเดือน/ปี ⇒ เท่า · ปี/เดือนค้าง ⇒ ต่าง · ปี/เดือนอื่นไม่ตัด · 1 ตัวอักษร ⇒ ต่าง)
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -40,6 +42,7 @@ import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import * as FX from "./trips-fixture.mjs";
 import { fromMainMerge } from "./trips-main-merge.mjs";
 import { W15A_FILES, W15_ORACLE, w15ControlOk } from "./trips-lane-w15.mjs";
+import { V8_NORM, V8_TODAY_PAGES, bkkYmd, hdrList, normV8, normV8Legacy, thDayLabel, todayHits, v8TodayControls, v8TodayOf } from "./trips-w15-v8.mjs"; // ORACLE W1.5b รอบ 0: ตัวตัด V8 ใช้ร่วม (รุ่น 4)
 
 const LABEL = "qc-trips-w1.5a";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -155,44 +158,9 @@ function expectAccent(hex: string | null): { ink: Set<string | null>; line: Set<
 const APP_MSG = [{ name: "pos.register", re: /\\*"pos\\*":\s*\{\s*\\*"register\\*":/ }, { name: "trips.bk", re: /\\*"trips\\*":\s*\{\s*\\*"bk\\*":/ }];
 const appMsgIn = (html: string) => APP_MSG.filter((m) => m.re.test(html)).map((m) => m.name);
 const htmlLang = (html: string): string | null => /<html\b[^>]*\slang="([^"]*)"/i.exec(html)?.[1] ?? null;
-/** V8: ตัดค่าที่เปลี่ยนต่อ build/ต่อคำขอ */
-/** ตัวตัดรุ่น 1 (รอบ 0) — ใช้ยืนยันว่า HTML ดิบคือชุดเดียวกับค่าตั้งต้นก่อน rehash เท่านั้น */
-function normV8Legacy(html: string, buildId: string | null): string {
-  let s = html;
-  if (buildId) s = s.split(buildId).join("<BUILD>");
-  return s.replace(/(static\/(?:chunks|css|media)\/)[^"'\s\\)?]+/g, "$1<F>").replace(/\snonce="[^"]*"/g, ' nonce="<N>"');
-}
-// ORACLE-EDIT W1.5a รอบ 3 (มติผู้คุมรอบ 5 · ตัวตัดรุ่น 3): หน้า /app แสดง "วันนี้" (ป้ายวันของ CalendarDayNav + prop todayStr) ⇒ ค่าตั้งต้นผูกวันที่
-//   ตัดเฉพาะข้อความของ "วันนี้" ณ เวลาที่ยิง (เวลาไทย) — ป้ายวันต้องตรงทั้งก้อน ">ป้าย<" และ todayStr ต้องเป็นค่าของคีย์ todayStr เท่านั้น · วันที่อื่น/ที่อื่นไม่ตัด · ใช้เฉพาะหน้าใน V8_TODAY_PAGES
-const V8_TODAY_PAGES = new Set(["app"]);
-const bkkYmd = (ms: number) => new Date(ms + 7 * 3_600_000).toISOString().slice(0, 10);
-const addYmd = (ymd: string, n: number) => new Date(Date.parse(`${ymd}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
-/** ป้ายวันแบบเดียวกับ dayLabel ของ src/components/calendar/CalendarDayNav.tsx (th-TH · weekday long · day numeric · month short · year numeric · Asia/Bangkok) */
-const thDayLabel = (ymd: string) => new Date(`${ymd}T12:00:00+07:00`).toLocaleDateString("th-TH", { weekday: "long", day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Bangkok" });
-const todayKeyRe = (ymd: string) => new RegExp(`(\\\\*"todayStr\\\\*":\\\\*")${ymd}(\\\\*")`, "g");
-function cutToday(html: string, ymd: string): string {
-  return html.split(`>${thDayLabel(ymd)}<`).join(">[TODAY-LABEL]<").replace(todayKeyRe(ymd), "$1[TODAY]$2");
-}
-const todayHits = (html: string, ymd: string) => ({ label: html.split(`>${thDayLabel(ymd)}<`).length - 1, key: [...html.matchAll(todayKeyRe(ymd))].length });
-function normV8(html: string, buildId: string | null, today: string | null = null): string {
-  let s = today ? cutToday(html, today) : html;
-  if (buildId) s = s.split(buildId).join("<BUILD>");
-  s = s.replace(/(static\/(?:chunks|css|media)\/)[^"'\s\\)?]+/g, "$1<F>");
-  s = s.replace(/\snonce="[^"]*"/g, ' nonce="<N>"');
-  // ORACLE-EDIT W1.5a รอบ 1 (ตัวตัดรุ่น 2): RSC payload ถูกตัดเป็นก้อน <script>self.__next_f.push([1,"…"])</script> ตามจังหวะสตรีม (ต่อคำขอ) และแถวที่ resolve ช้าเร็วสลับลำดับได้
-  //   ⇒ ดึงทุกก้อนออก ต่อกัน แยกเป็นแถว (\n) เรียง แล้วต่อท้ายเอกสาร — เนื้อหาทุกแถวยังต้องเท่ากันทุกไบต์ · โครง HTML ที่เหลือต้องเท่ากันทุกไบต์
-  const parts: string[] = [];
-  s = s.replace(/<script[^>]*>self\.__next_f\.push\(\[1,"((?:[^"\\]|\\.)*)"\]\)<\/script>/g, (_m, p1: string) => { parts.push(p1); return ""; });
-  if (parts.length) s += `<!--RSC:v2-->${parts.join("").split("\\n").sort().join("\\n")}`;
-  return s;
-}
-const V8_NORM = 3;
-/** วันนี้ของหน้า (เฉพาะหน้าใน V8_TODAY_PAGES) — ค่าตั้งต้น: p.today (บันทึกตอน rehash จากเวลาบันทึก base.at) */
-const v8TodayOf = (p: Rec) => (V8_TODAY_PAGES.has(String(p.name)) ? (p.today as string | undefined) ?? null : null);
-const V8_DROP_HDR = /^(date|etag|set-cookie|content-length|x-nextjs-[\w-]+|keep-alive|connection|transfer-encoding)$/i;
-// ORACLE-EDIT W1.5a รอบ 1: ค่าในหัวตอบ (Link preload) ตัดชื่อไฟล์ static แบบเดียวกับ HTML (มติ R4 — CSS ของ Tailwind เปลี่ยน hash เมื่อมีคลาสใหม่) · จำนวน/ลำดับคงเดิม
-const normHdr = (v: string) => v.replace(/(static\/(?:chunks|css|media)\/)[^"'\s\\)?<>;,]+/g, "$1<F>"); // ไม่จับ "<" ⇒ ตัดซ้ำได้ผลเดิม
-const hdrList = (h: Headers | string[]) => (Array.isArray(h) ? h.map((x) => { const i = x.indexOf(": "); return [x.slice(0, i), x.slice(i + 2)] as [string, string]; }) : [...h.entries()]).filter(([k]) => !V8_DROP_HDR.test(k)).map(([k, v]) => `${k.toLowerCase()}: ${normHdr(v)}`).sort();
+/** V8: ตัดค่าที่เปลี่ยนต่อ build/ต่อคำขอ — ORACLE W1.5b รอบ 0 (มติผู้คุมรอบ 6 หนี้ตัวตัดรุ่น 3 ไม่ตัดค่าเดือน): ย้ายตัวตัดไป scripts/trips-w15-v8.mts (ใช้ร่วมกับ qc-trips-w1.5b)
+ *  รุ่น 1–3 ความหมายเดิม (buildId · ชื่อไฟล์ static · nonce · ก้อน RSC เรียงแถว · ป้ายวัน + todayStr ของ "วันนี้") + รุ่น 4 = ปี/เดือนของ "วันนี้" ในวัตถุเดียวกับ todayStr (prop ปฏิทินเดือนของ /app) · ตัวควบคุม PC-6 (v8TodayControls) */
+// (นิยามเดิม: normV8Legacy · normV8 · cutToday · todayHits · thDayLabel · todayKeyRe · bkkYmd · addYmd · V8_TODAY_PAGES · v8TodayOf · V8_NORM · V8_DROP_HDR · normHdr · hdrList — อยู่ใน trips-w15-v8.mts)
 
 // ORACLE-EDIT W1.5a รอบ 1: --rehash-v8 = คิด sha256 ของค่าตั้งต้น V8 ใหม่ด้วยตัวตัดรุ่นปัจจุบัน จาก HTML ดิบที่บันทึกรอบ 0 (V8_RAW_DIR · build ก่อนมีงาน) — ไม่ยิงเซิร์ฟเวอร์ · ไม่แตะฐาน
 if (argv.includes("--rehash-v8")) {
@@ -203,10 +171,10 @@ if (argv.includes("--rehash-v8")) {
     if (sha(normV8Legacy(raw, (p.buildId as string | null) ?? null)) !== (p.sha256_r0 ?? p.sha256)) { console.error(`🔴 ${String(p.name)}: HTML ดิบไม่ใช่ชุดเดียวกับค่าตั้งต้น (sha รุ่น 1 ไม่ตรง)`); process.exit(2); }
     p.sha256_r0 = p.sha256_r0 ?? p.sha256; p.headers = hdrList(p.headers as string[]);
     // รุ่น 3 (ORACLE-EDIT W1.5a รอบ 3): วันนี้ของ HTML ดิบ = วันที่ไทยของเวลาบันทึก base.at · ต้องพบป้ายวัน 1 + todayStr 1 พอดี
-    if (V8_TODAY_PAGES.has(String(p.name))) { const t = bkkYmd(Date.parse(String(base.at))); const h = todayHits(raw, t); if (h.label !== 1 || h.key !== 1) { console.error(`🔴 ${String(p.name)}: HTML ดิบรอบ 0 ไม่มี "วันนี้" ${t} ครบ (ป้าย ${h.label} · todayStr ${h.key})`); process.exit(2); } p.today = t; }
+    if (V8_TODAY_PAGES.has(String(p.name))) { const t = bkkYmd(Date.parse(String(base.at))); const h = todayHits(raw, t); if (h.label !== 1 || h.key !== 1 || h.ym !== 1) { console.error(`🔴 ${String(p.name)}: HTML ดิบรอบ 0 ไม่มี "วันนี้" ${t} ครบ (ป้าย ${h.label} · todayStr ${h.key} · ปี/เดือน ${h.ym})`); process.exit(2); } p.today = t; }
     p.sha256 = sha(normV8(raw, (p.buildId as string | null) ?? null, v8TodayOf(p)));
   }
-  base.norm = V8_NORM; base.rehash = `${new Date().toISOString()} · ตัวตัดรุ่น ${V8_NORM} (ORACLE-EDIT W1.5a รอบ 1/3 · จาก HTML ดิบรอบ 0 ชุดเดิม — ตรวจ sha รุ่น 1 ตรงก่อน${V8_NORM >= 3 ? " · รุ่น 3 ตัด \"วันนี้\" ของหน้า /app ตามมติรอบ 5" : ""})`;
+  base.norm = V8_NORM; base.rehash = `${new Date().toISOString()} · ตัวตัดรุ่น ${V8_NORM} (ORACLE-EDIT W1.5a รอบ 1/3 · จาก HTML ดิบรอบ 0 ชุดเดิม — ตรวจ sha รุ่น 1 ตรงก่อน${V8_NORM >= 3 ? " · รุ่น 3 ตัด \"วันนี้\" ของหน้า /app ตามมติรอบ 5" : ""}${V8_NORM >= 4 ? " · รุ่น 4 ตัดปี/เดือนของวันนี้ (มติรอบ 6 · ORACLE W1.5b รอบ 0)" : ""})`;
   writeFileSync(join(ROOT, V8_FILE), JSON.stringify(base, null, 1)); console.log(`✅ rehash ${base.pages.length} หน้า → ${V8_FILE}`); process.exit(0);
 }
 
@@ -450,44 +418,15 @@ try {
     ok(bad.length === 0, bad.slice(0, 4).join(" · "));
   });
   // ORACLE W1.5a รอบ 3 · มติผู้คุมรอบ 5 (H-9 ผูกวันที่): ตัวควบคุมของตัวตัด V8 รุ่น 3 บน HTML ดิบรอบ 0 ของหน้า /app (ไม่ต้องมีเซิร์ฟเวอร์)
-  await st("PC-6", "[code] ตัวควบคุม V8 ตัวตัดรุ่น 3 (ตัด \"วันนี้\" ของ /app): ดิบรอบ 0 มีป้ายวัน 1 + todayStr 1 ของวันบันทึก ⇒ sha เท่าค่าตั้งต้น · ย้ายวันนี้ไป +1/+30 วัน (ทั้งป้ายและ todayStr) ⇒ sha เท่าเดิม · วันที่ที่ไม่ใช่วันนี้ไม่ถูกตัด (ตัดด้วยวันอื่น ⇒ ต่าง · ป้าย/คีย์อื่น/ค่า date อื่นคงอยู่) · แก้ตัวอักษรอื่น 1 ตัว (ตัวอย่าง ≥ 150 ตำแหน่ง + ขอบป้าย/คีย์/ในป้าย/ในค่า todayStr) ⇒ ต่างทุกตำแหน่ง", () => {
+  await st("PC-6", "[code] ตัวควบคุม V8 ตัวตัดรุ่น 3+4 (ตัด \"วันนี้\" ของ /app: ป้ายวัน · todayStr · ปี/เดือนในวัตถุเดียวกัน): ดิบรอบ 0 มีป้าย 1 + todayStr 1 + ปี/เดือน 1 ของวันบันทึก ⇒ sha เท่าค่าตั้งต้น · ย้ายวันนี้ไป +1/+30/+60 วัน (ข้ามเดือน/ข้ามปี · ทั้งป้าย todayStr ปี/เดือน) ⇒ sha เท่าเดิม · ปี/เดือนค้างของเดือนเก่า ⇒ ต่าง · วันที่/ปี-เดือนที่ไม่ใช่วันนี้ไม่ถูกตัด · แก้ตัวอักษรอื่น 1 ตัว (≥ 150 ตำแหน่ง + ขอบป้าย/คีย์/ค่า) ⇒ ต่างทุกตำแหน่ง (ORACLE W1.5b รอบ 0 · มติรอบ 6)", () => {
     const base = asRec(JSON.parse(read(V8_FILE) || "null")); ok(base && Array.isArray(base.pages) && base.norm === V8_NORM, `ค่าตั้งต้น ${V8_FILE} ไม่ใช่รุ่น ${V8_NORM}`);
     const p = (base!.pages as Rec[]).find((x) => x.name === "app"); ok(p, "ค่าตั้งต้นไม่มีหน้า app");
     const t0 = v8TodayOf(p!); ok(typeof t0 === "string" && /^\d{4}-\d{2}-\d{2}$/.test(t0), `ค่าตั้งต้นหน้า app ไม่มี today (${String(t0)})`);
     eq(t0, bkkYmd(Date.parse(String(base!.at))), "today ของค่าตั้งต้น = วันที่ไทยของเวลาบันทึก");
     const raw = read(join(V8_RAW_DIR, "app.html")); ok(raw, `ไม่มี HTML ดิบ ${V8_RAW_DIR}/app.html`);
-    const bid = (p!.buildId as string | null) ?? null; const n0 = sha(normV8(raw, bid, t0!));
-    eq(todayHits(raw, t0!), { label: 1, key: 1 }, "ดิบรอบ 0: ป้ายวัน/todayStr ของวันบันทึก");
-    eq(n0, p!.sha256, "ดิบรอบ 0 ⇒ sha เท่าค่าตั้งต้น");
     eq(thDayLabel("2026-12-02"), "วันพุธที่ 2 ธ.ค. 2569", "ป้ายวันแบบ CalendarDayNav (ตัวควบคุมรูปแบบ)");
-    const moveTo = (html: string, from: string, to: string) => html.split(`>${thDayLabel(from)}<`).join(`>${thDayLabel(to)}<`).replace(todayKeyRe(from), `$1${to}$2`);
-    const bad: string[] = [];
-    // (1) วันนี้เลื่อน ⇒ เท่าเดิม
-    for (const n of [1, 30]) { const t = addYmd(t0!, n); const m = moveTo(raw, t0!, t); if (m === raw) bad.push(`+${n}: สร้างหน้าวันอื่นไม่ได้`); if (sha(normV8(m, bid, t)) !== n0) bad.push(`วันนี้ +${n} (${t}) ⇒ sha ต่าง (ตัวตัดไม่พอ)`); }
-    // (2) วันที่ที่ไม่ใช่วันนี้ห้ามถูกตัด
-    const t1 = addYmd(t0!, 1);
-    if (sha(normV8(raw, bid, t1)) === n0) bad.push(`ตัดด้วยวันอื่น (${t1}) ⇒ sha เท่า (ตัดวันที่ที่ไม่ใช่วันนี้)`);
-    { const o = normV8(raw, bid, t1); if (!o.includes(`>${thDayLabel(t0!)}<`) || todayHits(o, t0!).key !== 1) bad.push("ตัดด้วยวันอื่น ⇒ ป้าย/todayStr ของวันบันทึกหายไป"); }
-    { const s = `<b>${thDayLabel(t1)}</b><i>x ${thDayLabel(t0!)}</i><script>self.__next_f.push([1,"{\\"todayStr\\":\\"${t1}\\",\\"date\\":\\"${t0}\\",\\"d\\":\\"${t0}\\"}\\n"])</script>`;
-      const o = normV8(s, null, t0!);
-      if (!o.includes(`>${thDayLabel(t1)}<`) || !o.includes(`\\"todayStr\\":\\"${t1}\\"`) || !o.includes(`\\"date\\":\\"${t0}\\"`) || !o.includes(`x ${thDayLabel(t0!)}`) || o.includes("[TODAY")) bad.push(`สังเคราะห์: ตัดของที่ไม่ใช่วันนี้/ไม่ใช่ทั้งก้อน (${o.slice(0, 160)})`); }
-    // (3) แก้ตัวอักษรอื่น 1 ตัว ⇒ ต่าง (เว้นช่วงที่ตัวตัดรุ่น 1–2 ตัดอยู่แล้ว ±2: buildId · ชื่อไฟล์ static · nonce)
-    const mask = new Uint8Array(raw.length); const cover = (a: number, b: number) => { for (let i = Math.max(0, a - 2); i < Math.min(raw.length, b + 2); i++) mask[i] = 1; };
-    if (bid) for (let i = raw.indexOf(bid); i >= 0; i = raw.indexOf(bid, i + 1)) cover(i, i + bid.length);
-    for (const m of raw.matchAll(/static\/(?:chunks|css|media)\/[^"'\s\\)?]+/g)) cover(m.index!, m.index! + m[0].length);
-    for (const m of raw.matchAll(/\snonce="[^"]*"/g)) cover(m.index!, m.index! + m[0].length);
-    const li = raw.indexOf(`>${thDayLabel(t0!)}<`), lab = thDayLabel(t0!), ki = raw.search(todayKeyRe(t0!)); ok(li >= 0 && ki >= 0, "หาตำแหน่งป้าย/คีย์ไม่พบ");
-    const kv = raw.indexOf(t0!, ki);
-    const pos = new Set<number>([li, li + 1, li + lab.length, li + lab.length + 1, li + 1 + lab.length + 1, li - 1, li + 3, li + lab.length - 1, ki, ki + 3, kv - 1, kv, kv + 9, kv + 10, kv + 11]);
-    const step = Math.floor(raw.length / 160); for (let i = 7; i < raw.length; i += step) pos.add(i);
-    let tried = 0;
-    for (const i of pos) {
-      if (i < 0 || i >= raw.length || mask[i]) continue; const c = raw.charCodeAt(i); if (c >= 0xd800 && c <= 0xdfff) continue;
-      const ch = raw[i]!; const m = raw.slice(0, i) + (ch === "x" ? "y" : "x") + raw.slice(i + 1); tried++;
-      if (sha(normV8(m, bid, t0!)) === n0) bad.push(`แก้ตำแหน่ง ${i} (${JSON.stringify(raw.slice(Math.max(0, i - 12), i + 12))}) ⇒ sha เท่าเดิม`);
-    }
-    ok(tried >= 150, `ตำแหน่งที่ลอง ${tried} (ต้อง ≥ 150)`);
-    ok(bad.length === 0, bad.slice(0, 4).join(" · "));
+    const r = v8TodayControls(raw, (p!.buildId as string | null) ?? null, t0!, String(p!.sha256));
+    ok(r.bad.length === 0, r.bad.slice(0, 4).join(" · "));
   });
   groupLine("PC");
 

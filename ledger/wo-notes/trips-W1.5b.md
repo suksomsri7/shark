@@ -1,0 +1,60 @@
+# wo-notes · TRIPS W1.5b — ที่ว่างสด + เขตเวลาเครื่อง + หนี้มติรอบ 7
+
+## ผู้เขียนข้อสอบ รอบ 0 (3 ธ.ค. 2569 · ก่อนผู้สร้าง b)
+
+ไฟล์: `scripts/qc-trips-w1.5b.mts` (ใหม่ · 45 ข้อ) · `scripts/trips-w15-v8.mts` (ใหม่ · ตัวตัด V8 ใช้ร่วม รุ่น 4) · `scripts/trips-lane-w15.mts` (+ W15B_FILES) · `scripts/qc-trips-w1.5a.mts` (ตัวตัด V8 → โมดูลร่วม · PC-6 = v8TodayControls · rehash) · `ledger/trips-probes/w1.5/v8-baseline.json` (rehash รุ่น 4 — เปลี่ยน sha ของหน้า app อย่างเดียว)
+
+ผลรันครั้งเดียวบนโค้ดวันนี้ (ไม่มี --base · log `/root/trips-runs/w15b-oracle-r0.log`): **ผ่าน 11 · ยังไม่สร้าง 24 · ไม่ผ่าน 0 · ข้าม 10 · ล้ม 0** · เก็บกวาด: ร้าน/ผู้ใช้/session ชั่วคราวค้าง 0 · hold ร้านชั่วคราวค้าง 0 · hold ACTIVE ร้าน seed ก่อน 0 หลัง 0 · `pnpm fitness` 54/54
+
+ข้อที่เขียวก่อนมีงาน (เหตุผล):
+| ข้อ | ทำไมเขียวได้ก่อนมีงาน |
+|---|---|
+| PC-0 | ตัวช่วยของข้อสอบเอง (ตัวแยก RSC payload · ตัวจับคำสั่งเขียน · ตัวจับ "1 seats" · HMAC) |
+| PC-1 | ตัวช่วยเลน/ตารางขอบเขตของผู้เขียนข้อสอบ + A_ACCEPTED เป็นบรรพบุรุษของ HEAD |
+| PC-2 | ตัวควบคุมฟิกซ์เจอร์บนโค้ดเดิม: ทุกสภาพ (OPEN/LOW/FULL/CLOSED/NOT_RUNNING/NONE/PAST) เกิดได้จริง · holdTrips/releaseHold จริงเปลี่ยน/คืนที่ว่าง · สินค้าซ่อน/ของร้านอื่น ⇒ NOT_FOUND — ยืนยันว่าข้อ F จะวัดของจริงได้ |
+| PC-3 | ตัวควบคุมของตัวตัด V8 รุ่น 4 (งานของรอบนี้ · มติรอบ 6) |
+| S-2 S-3 S-4 | กฎ "ห้าม" ที่โค้ดวันนี้ไม่ละเมิด (ห้ามแตะ §2.5 · ไม่มี next/link/router.push · ไม่มี route/loading/error · ไม่มี dangerouslySetInnerHTML/"use client" อื่น) — ต้องยังเขียวหลังงาน b |
+| V6-1..4 | คำสั่ง SQL ของหน้า = ค่าตรึงรอบ 0 ของ a พอดี (4/161/161/177 · ฟิกซ์เจอร์ V ชุดเดียวกับ w1.5a) — เกณฑ์คือ "ไม่เพิ่ม" หลัง b เพิ่ม `requested` |
+
+## ก. ความกำกวม / ทางเลือกชั่วคราวของผู้เขียนข้อสอบ (ให้ผู้คุมตัดสิน)
+1. **route อ่านหัวคำขอจากอาร์กิวเมนต์ `request`** (ไม่ใช่ `headers()` ของ next/headers) และ query จาก URL ของ request ⇒ ข้อ R เรียก `GET(new NextRequest(url), { params: Promise })` ตรงได้ (§4.2 "ยิง route handler ตรง") — ถ้าผู้สร้างใช้ `headers()` ข้อ R จะล้ม (throw นอก request scope)
+2. **รูป props ของตัวเกาะ** ใน RSC payload: คีย์ `href` · `sig` · `departAtMs` · `goneHrefs` (ใบ §2.3) · `goneHrefs = { FULL, CLOSED, NOT_RUNNING, PAST }` (NONE ใช้ PAST) · ค่าตามตาราง §1.3 ข้อ 6 จาก VM ที่แสดง (m = vm.month · d = vm.selected.date · t = token ของรอบ `selected:true` · lang/a = carry)
+3. **token ใน `live.href`** = token ของรอบ `selected:true` เสมอ (แม้วันมีรอบเดียว) — ต่างจากลิงก์สลับภาษาที่ใส่ t เฉพาะเมื่อมีหลายรอบ (`BookProduct.tsx` `view.t`) · ใบ §1.3 ข้อ 1 อ่านได้แบบนี้
+4. `bookLiveHref`: ลำดับ m d t · ผิดรูปตัดทีละตัว · ไม่เหลือ ⇒ ไม่มี `?` · เข้ารหัส path ด้วย encodeURIComponent (แบบ `bookHref`)
+5. `bookLiveFactsOf` "จาก … เท่านั้น": ข้อสอบตรึงว่าเปลี่ยนราคา/ข้อความ/full/cta/requested/locale/ร้าน/tz/เวลา-ความจุ-ราคาเริ่ม-ชื่อตัวเลือก-ปิดรับของรอบ ⇒ เท่าเดิม · **ไม่ตรึง** ธง `selected` ของช่องวัน/รอบ และ `month/prevMonth/nextMonth` (ใบไม่ระบุชัด)
+6. กุญแจ `SESSION_SECRET` อ่าน ณ เวลาเรียก (แบบ `bookClientKey`) — ข้อ F-6 F-12 R-4 ลบ env ชั่วคราวในโพรเซส · ถ้าผู้สร้างแคชกุญแจตอนโหลดโมดูล ข้อเหล่านี้แดง
+7. ไม่มีกุญแจ ⇒ `RATE_LIMITED` + `reason: "LIMITER_DOWN"` (ใบ §3.1 ท้ายลำดับ) · ข้อสอบไม่ตรึงว่าต้องตัดสินก่อนถามฐาน
+8. endpoint ที่ไม่มี `d` (หรือ d ผิดรูป) ⇒ 200 `pick: null` (requested null) — ใบไม่พูดถึง
+9. **B9 "live region ตัวเดียวของหน้า"** ขัดของเดิม: `BookSelect.tsx` มี `aria-live="polite"` ที่ตัวเลขจำนวนคนทุกแถว + `role="status"` ของ BookFull/requested-unavailable/closed · ข้อสอบตรวจเฉพาะ "BookLive มี live region ตัวเดียว (role=status ×1 · ไม่มี aria-live/role=alert อื่นในไฟล์)" + ตัวเกาะตัวเดียวต่อหน้า — ระดับหน้า = นักล่า
+10. **หนี้มติรอบ 7 ไม่มีไฟล์/งบในใบ** ⇒ ผู้เขียนข้อสอบตั้งงบชั่วคราว (★ ใน SCOPE_B และ W15B_FILES): `book-i18n.ts` −3/+25 (ICU ใน bookT) · `BookSelect.tsx` −2/+10 (เตือน) · `BookProduct.tsx` b −3/+9 (ใบ +6 + หนี้ 3) · `th/book.json` −2/+12 · `en/book.json` −10/+22 — **หนี้ 3 อาจต้องแก้ `BookFull.tsx` (ห้ามแตะยกเว้น :12 ตาม §2.5)** ⇒ ผู้คุมตัดสินว่าจะให้แตะหรือแก้ทางอื่น (เช่นย้าย/ย่อหัวก้อนที่ BookProduct/BookSelectAnchor)
+11. หนี้ 1 ตรวจที่ตัวแปล `bookT` (D-1 · มติบอก "ICU") + หน้าอังกฤษจริง (H-6) — ถ้าผู้สร้างเลือกแก้ที่คอมโพเนนต์ (เลือกคีย์ `…One` แบบ `full.leftOne` เดิม) D-1 จะแดงทั้งที่หน้าถูก ⇒ ผู้คุมเลือกแนวทาง
+12. หนี้ 2: testid `book-pax-over` อยู่ในแผงเลือก/`#book-select` · ข้อความมีเลขที่ว่าง · ≤ ที่ว่าง ⇒ ไม่มี · ไม่ตรึง role · ไม่ตรึงว่าปุ่ม + ต้องปิด
+13. หนี้ 3: เกณฑ์ = 1440×900 ปิด JS ลง `…e=SOLD_OUT#book-select` ⇒ หัว book-full top ≥ 0 **และ** แถว `book-pax-ADULT` อยู่ในจอทั้งแถว (th/en)
+14. `scripts/probe-trips-book.mts` อยู่ทั้งตาราง b (−0/+80 `--live`) และ W15_ORACLE (ไฟล์ผู้เขียนข้อสอบของ a) — ใครเขียน `--live`? ชั่วคราว: นับงบใน S-1 ของ b (ไม่ยกเว้น)
+15. V6 ใช้ค่าตรึงรอบ 0 ของ a (161/177 ไม่ใช่ 97 ของใบ — มติรอบ 2) ด้วยฟิกซ์เจอร์ V ชุดเดียวกัน · วัดซ้ำได้เท่าเดิมทุกตัว
+16. ฐานขอบเขตของ b = `A_ACCEPTED = e80acc5d0` (มติรอบ 7) จนกว่า a รวมเข้า session/trips แล้วจึงเป็น merge-base — ถ้าผู้คุมรวม/rebase ต่างจากนี้ต้องแก้ค่าคงที่ในข้อสอบ
+17. สภาพ CLOSED ในฟิกซ์เจอร์ = `status CLOSED` (ไม่ได้ทดสอบ stopSell/เลยเวลาปิดรับ) · NOT_RUNNING = `status CANCELLED` ไม่มี cancelKind
+18. H-4 ตรึง "ตำแหน่งเลื่อนเดิม + ไม่โหลดหน้าใหม่" หลัง `router.refresh()` (ใบ R3 ยังไม่ยืนยัน) — ถ้า Next 16.2 รีเซ็ตเลื่อนจริง ข้อนี้แดง ผู้คุมตัดสินว่าเป็นข้อบกพร่องหรือรับ
+19. ตรวจอัตโนมัติไม่ได้ (ต้องควบคุมนาฬิกาเบราว์เซอร์) ⇒ นักล่า: แท็บซ่อนไม่ถาม · กลับมาถาม ≥ 15 วิ · รีเฟรช ≤ 1/120 วิ · หยุดหลัง 30 รอบไม่โต้ตอบ · ผิด 3 ครั้งหยุด · sig ไม่ตรง 3 ครั้ง ⇒ paused · ฟอร์มที่ถูกแก้ ⇒ ปุ่ม refresh · Safari · 200 ครั้ง/นาที — ข้อสอบตรวจได้แค่ซอร์ส (C-1..C-3: ตัวฟังเหตุการณ์ · ค่าคงที่จาก core · ไม่ฝังตัวเลขเวลา)
+20. ข้อความ: ห้าม "นาที/minute/วินาที/second/นับถอยหลัง" ใน live.* และใน BookLive.tsx (2.2.1) — เข้มกว่าใบเล็กน้อย
+21. **ตัวตัด V8 รุ่น 4** ตัดเฉพาะ `"year":Y,"month":M` ที่ตามด้วย `,"events":` ในวัตถุเดียวกับ `"todayStr":"<วันนี้>"` · ความเสี่ยงที่เหลือ: prop `events` ของปฏิทินเดือน /app ของร้าน seed ในเดือนใหม่ไม่ว่าง (ข้อมูล ไม่ใช่โค้ด) ⇒ H-9 แดงเท็จได้ — ค่าตั้งต้นรอบ 0 `events: []`
+
+## ข. แผน ORACLE-EDIT §4.3 (ตรวจบรรทัดจริงแล้ว · ยังไม่ลง)
+| # | ใบ | บรรทัดจริงตอนนี้ | กฎ | แก้เป็น |
+|---|---|---|---|---|
+| OE-1 | w1.1:457-460 | `scripts/qc-trips-w1.1.mts:460-461` (S-7 · `uiSrc` นิยาม :339 = compFiles + appFiles) | `new Date(` / `Date.now(` บน uiSrc | ทดสอบ 2 regex นี้บน uiSrc ที่ไม่รวม `src/components/book/BookLive.tsx` (ชื่อไฟล์ตรงตัว) · regex อื่นของ :459-461 ยังครอบ BookLive |
+| OE-2 | w1.2:774-777 | `scripts/qc-trips-w1.2.mts:781-782` (S-6 · uiSrc :714) | เหมือน OE-1 | เหมือน OE-1 |
+| OE-3 | w1.2:787 | `scripts/qc-trips-w1.2.mts:792` (S-7) | `!/\bfetch\(/.test(uiSrc)` | uiSrc ไม่รวม BookLive.tsx |
+| OE-4 | w1.3:647 | `scripts/qc-trips-w1.3.mts:648` (S-6 · uiSrc :597 = PAGE_RES + ACTIONS + compFiles) | `dangerouslySetInnerHTML` + `fetch(` | แยก: dangerouslySetInnerHTML ยังทั้ง uiSrc · fetch( ไม่รวม BookLive.tsx |
+| OE-5 | w1.3:649 | `scripts/qc-trips-w1.3.mts:650` | ห้าม route/loading/error ใต้ src/app/book | ยกเว้น path ตรงตัว `src/app/book/[shop]/t/[productSlug]/live/route.ts` (loading/error ยังห้าม) |
+| OE-6 | w1.4:526 | `scripts/qc-trips-w1.4.mts:527` (S-6) | เหมือน OE-5 | เหมือน OE-5 |
+
+ORACLE-EDIT เพิ่มที่คาดว่าต้องมี (นอก §4.3 · ข้อเก่าที่จะแดงเมื่อ b ลง):
+- `qc-trips-w1.5a` **S-1** (ไฟล์ของ b อยู่นอก SCOPE ของ a) → เติม W15B_FILES/`fromW15Lane` ในข้อ · **S-2** (FORBIDDEN มี `/^src\/messages\//` — b ได้รับ book.json) → ยกเว้น `src/messages/{th,en}/book.json` · **S-5** ถ้าหนี้ 2 ลบบรรทัดใน BookSelect.tsx (ยอมแค่ 3 แบบของ G1)
+- `qc-trips-t1.9` S-1: เติม `fromW15Lane` (มติรอบ 6 อนุมัติแล้ว · ยังไม่ลง) — ตัวช่วยเลนตอนนี้รับไฟล์ของ b ในงบด้วย ⇒ ข้อขอบเขตของใบอื่นที่เรียก fromW15Lane (27 ชุด) ไม่ต้องแก้เพิ่ม
+- อาจแดง (ตรวจตอนรันถดถอย): w1.1 S-3 (trips-public-core ต้องคง pure ไม่มี import ค่า — ฟังก์ชันใหม่ของ b ต้องตามนี้) · w1.1/w1.2 S-4 (import ของ BookLive = react/next/navigation/trips-public-core ผ่านอยู่แล้ว · route.ts = next/server + trips-public ผ่าน) · w1.4 S-6 (trips-public.ts ห้าม fetch( — ผู้สร้างต้องไม่ใช้)
+
+## ค. สิ่งที่ยังไม่ได้ยืนยันด้วยการรันจริง
+- ข้อ H ทั้งหมด (ต้องมี build + เซิร์ฟเวอร์ :3242) โดยเฉพาะ H-4 (รอการถามสดจริง ≤ 80 วิ) H-5 (emulateTimezone + DST) H-8 (ผัง 1440) — ตัวแยก RSC payload ผ่านตัวควบคุมสังเคราะห์ (PC-0) เท่านั้น ยังไม่เคยเห็น payload ของ client component จริงของ Next 16.2
+- ข้อ R (route ตรง) ยังไม่เคยเรียก NextRequest จริงกับ route ของโปรเจกต์
+- `qc-trips-w1.5a` หลังแก้ตัวตัด: รันเฉพาะ `--rehash-v8` (ไม่ใช้ฐาน/เซิร์ฟเวอร์) · PC-6 ของ w1.5a ใช้ `v8TodayControls` ตัวเดียวกับ PC-3 ของ w1.5b ที่ผ่าน แต่ตัวชุด w1.5a ไม่ได้รันในรอบนี้ (ตามคำสั่ง)

@@ -1,0 +1,860 @@
+// QC — TRIPS W1.5b · หน้าจองสาธารณะ /book/[shop]: ที่ว่างสด (ลายเซ็น + router.refresh) + เขตเวลาเครื่องลูกค้า + หนี้มติรอบ 7 (พหูพจน์ · เตือนจำนวนคนเกิน · ผังที่ 1440 ปิด JS)
+// oracle ของผู้เขียนข้อสอบอิสระ W1.5b รอบ 0 (3 ธ.ค. 2569 · เขียนจากใบ ledger/trips-briefs/W1.5.md §1.3 §2.3 §3 §4.2 §4.3 + มติผู้คุมรอบ 1–7 — ก่อนผู้สร้าง b แตะโค้ด) — builder ห้ามแก้ไฟล์นี้ (แย้ง = wo-notes · ORACLE-EDIT เฉพาะผู้คุม)
+//
+// ป้ายระดับ: [pure] ฟังก์ชันบริสุทธิ์ · [code] อ่านซอร์ส/git · [db] ตัวโหลดจริงบนร้านชั่วคราว + ตัวนับ SQL · [route] เรียก GET ของ route handler ตรง (NextRequest · ไม่ต้องมีเซิร์ฟเวอร์)
+//            [http] ยิงเซิร์ฟเวอร์ QC (--base · ไม่มี ⇒ SKIP) + DOMParser/เบราว์เซอร์ chromium (puppeteer-core ของ /root/dive3d)
+// กลุ่ม: PC ตัวควบคุม · S ขอบเขต/ซอร์ส (§2.3 §2.5 §4.3 กฎแทน) · F ฟังก์ชัน §3.1 · R HTTP §3.2 (route ตรง) · C ตัวเกาะ BookLive.tsx (กฎแทน §4.3 + §1.3 ข้อ 4–7 เท่าที่ตรวจจากซอร์สได้)
+//        D หนี้มติรอบ 7 ข้อ 1 (บริสุทธิ์) · V6 คำสั่ง SQL ของหน้าไม่เพิ่ม · H หน้าเว็บจริง (endpoint · props ของตัวเกาะ · ปิด JS V7 · สด/หายบนเบราว์เซอร์ · เขตเวลา · หนี้ 1–3 · V8)
+// ผลต่อข้อ: PASS · FAIL · NOTBUILT (ยังไม่มีงานของใบ) · SKIP (ต้องมี --base) — NOTBUILT นับเป็นไม่ผ่าน (exit 1) · เกณฑ์รับ §4.2 ข้อ 1 = ทุกข้อ PASS เมื่อรันพร้อม --base
+//   ข้อหนี้ (D · H-6..8): งานยังไม่เริ่ม (ไม่มี BookLive.tsx / live/route.ts / loadBookLive) ⇒ NOTBUILT · เริ่มแล้วแต่ยังไม่แก้ ⇒ FAIL
+//
+// 🔴 สัญญาที่ข้อสอบตรึงเพิ่มจากใบ (ผู้เขียนข้อสอบเลือก · แย้งได้ทาง wo-notes · รายการเต็ม ledger/wo-notes/trips-W1.5b.md §ก):
+//   · route handler อ่านหัวคำขอจากอาร์กิวเมนต์ request (ไม่ใช่ headers() ของ next/headers) และ query จาก URL ของ request ⇒ เรียก GET(new NextRequest(url), { params: Promise }) ตรงได้
+//   · props ของตัวเกาะใน RSC payload มีคีย์ href · sig · departAtMs · goneHrefs (ใบ §2.3) · goneHrefs = { FULL, CLOSED, NOT_RUNNING, PAST } (NONE ใช้ PAST) · ค่าตามตาราง §1.3 ข้อ 6 จาก VM ที่แสดง
+//   · หนี้ 2: กล่องเตือน data-testid="book-pax-over" ใน #book-select/แผงเลือก เมื่อจำนวนที่นั่งที่เลือก > ที่ว่างของรอบ (ข้อความมีตัวเลขที่ว่าง) · ≤ ที่ว่าง ⇒ ไม่มี
+//   · หนี้ 1: bookT("en") ของทุกข้อความที่มีตัวแปรตามด้วย seats ⇒ ค่า 1 ไม่ได้ "1 seats" และค่า 2 ได้ "2 seats" (ICU ตามมติ) · หน้าอังกฤษจริงไม่มี "1 seats"
+//   · หนี้ 3: 1440×900 ปิด JS ลง …e=SOLD_OUT#book-select ⇒ หัวก้อน book-full มองเห็น และแถวจำนวนคน book-pax-ADULT อยู่ในจอทั้งแถว
+//   · V6 = ฟิกซ์เจอร์ V ชุดเดียวกับ qc-trips-w1.5a (ค่าตรึงรอบ 0 ของ a: P1 4 · P2 161 · P3 161 · P4 177) · endpoint ≤ 30 เขียน 1 (ChatRateBucket)
+// 🔴 ร้านชั่วคราว slug `trips-w15b-*` (+ ร้าน B ของ "ร้านอื่น") · ผู้ใช้ `trips-w15b-*@shark.local` · ลบใน finally + กวาดค้างตอนเริ่ม · การถือที่ทั้งหมดอยู่ในร้านชั่วคราว (ร้าน seed ไม่ถูกถือ — ตรวจ ACTIVE ก่อน/หลัง)
+// รัน: bash scripts/iso.sh bash scripts/qc-trips.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-trips-w1.5b.mts [--base http://127.0.0.1:3242]
+//   (ห้าม timeout ครอบ · ห้าม kill กลางคัน · ห้ามรันพร้อมข้อสอบ TRIPS อื่น) · ข้อ H-4 รอการถามสดจริง ≤ 80 วิ
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { createHmac, randomBytes } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { isDeepStrictEqual } from "node:util";
+import pg from "pg";
+import { PrismaClient } from "@prisma/client";
+import { PrismaPg } from "@prisma/adapter-pg";
+import { loadTripsQcEnv } from "./trips-qc-env.mjs";
+import * as FX from "./trips-fixture.mjs";
+import { fromMainMerge } from "./trips-main-merge.mjs";
+import { W15A_FILES, W15B_FILES, W15_ORACLE, fromW15Lane, w15ControlOk } from "./trips-lane-w15.mjs";
+import { V8_NORM, bkkYmd, hdrList, normV8, sha, v8TodayControls, v8TodayOf, V8_TODAY_PAGES, todayHits } from "./trips-w15-v8.mjs";
+
+const LABEL = "qc-trips-w1.5b";
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+loadTripsQcEnv(LABEL);
+(globalThis as Record<string, unknown>).AsyncLocalStorage ??= AsyncLocalStorage;
+if (process.env.CI) { console.error(`🔴 ${LABEL}: ห้าม export CI (with-gate-lock ข้าม flock)`); process.exit(4); }
+pg.defaults.parseInputDatesAsUTC = true;
+const argv = process.argv.slice(2);
+const argOf = (k: string) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; };
+const BASE_URL = (argOf("--base") ?? "").replace(/\/+$/, "");
+if (BASE_URL && new URL(BASE_URL).port === "3215") { console.error("🔴 :3215 คือ server ของ CRM"); process.exit(2); }
+
+// ═══════════════ ตัวนับคำสั่ง SQL จริง (ก่อน import @/lib/core/db · แบบ qc-trips-w1.5a) ═══════════════
+let sqlLog: string[] = [];
+let counting = false;
+const qcPrisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }), log: [{ emit: "event", level: "query" }] });
+(qcPrisma as unknown as { $on: (e: string, cb: (ev: { query: string }) => void) => void }).$on("query", (ev) => { if (counting) sqlLog.push(ev.query); });
+(globalThis as unknown as { prisma?: unknown }).prisma = qcPrisma;
+const realSql = () => sqlLog.filter((x) => !/^\s*(BEGIN|COMMIT|ROLLBACK|DEALLOCATE|SET|SAVEPOINT|RELEASE)\b/i.test(x));
+/** นับคำสั่งของการเรียกครั้งที่ 2 (ครั้งแรกอุ่น) */
+const measure = async <T,>(f: () => Promise<T>, warm = true): Promise<{ n: number; r: T; sql: string[] }> => { if (warm) await f(); sqlLog = []; counting = true; try { const r = await f(); return { n: realSql().length, r, sql: realSql() }; } finally { counting = false; } };
+const isWriteSql = (x: string) => /^\s*(INSERT|UPDATE|DELETE|MERGE)\b/i.test(x) || (/^\s*WITH\b/i.test(x) && /\b(INSERT\s+INTO|UPDATE\s+"|DELETE\s+FROM)\b/i.test(x));
+
+// ═══════════════ harness (แบบ qc-trips-w1.5a) ═══════════════
+type Res = "PASS" | "FAIL" | "SKIP" | "NOTBUILT";
+type Rec = Record<string, unknown>;
+type AnyFn = (...a: unknown[]) => unknown;
+const cks: { id: string; res: Res; why: string }[] = [];
+class AssertFail extends Error {}
+class NotBuilt extends Error {}
+class Skip extends Error {}
+const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").slice(0, 300);
+const fmt = (v: unknown): string => { try { return (JSON.stringify(v) ?? String(v)).slice(0, 300); } catch { return String(v); } };
+const ok = (cond: unknown, why: string): void => { if (!cond) throw new AssertFail(why); };
+const eq = (act: unknown, exp: unknown, what: string): void => { if (!isDeepStrictEqual(act, exp)) throw new AssertFail(`${what}: ได้ ${fmt(act)} ต้องเป็น ${fmt(exp)}`); };
+const built = (cond: unknown, why: string): void => { if (!cond) throw new NotBuilt(why); };
+const needBase = () => { if (!BASE_URL) throw new Skip("ต้องมี --base (เซิร์ฟเวอร์ QC)"); };
+const record = (id: string, name: string, res: Res, why: string) => {
+  cks.push({ id, res, why });
+  const icon = res === "PASS" ? "✅" : res === "FAIL" ? "❌" : res === "NOTBUILT" ? "🚧" : "⏭️ ";
+  console.log(`  ${icon} [${id}] ${name}${res !== "PASS" && why ? ` — ${res === "NOTBUILT" ? "ยังไม่สร้าง: " : res === "SKIP" ? "SKIP: " : ""}${why}` : ""}`);
+};
+const st = async (id: string, name: string, fn: () => unknown | Promise<unknown>) => {
+  try { await fn(); record(id, name, "PASS", ""); } catch (e) {
+    record(id, name, e instanceof NotBuilt ? "NOTBUILT" : e instanceof Skip ? "SKIP" : "FAIL", e instanceof AssertFail || e instanceof NotBuilt || e instanceof Skip ? e.message : `throw: ${errMsg(e)}`);
+  }
+};
+const groupLine = (g: string) => { const m = cks.filter((c) => c.id.replace(/-\d+$/, "") === g); console.log(`  ── สรุป ${g}: ผ่าน ${m.filter((c) => c.res === "PASS").length}/${m.length}`); };
+const read = (rel: string) => (existsSync(join(ROOT, rel)) ? readFileSync(join(ROOT, rel), "utf8") : "");
+const stripComments = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\{\s*\/\*[\s\S]*?\*\/\s*\}/g, "").replace(/(^|[^:"'`\\])\/\/[^\n]*/g, "$1");
+const asRec = (v: unknown): Rec | null => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Rec) : null);
+const tryImport = async (spec: string): Promise<{ mod: Rec | null; err: string }> => { try { return { mod: asRec(await import(spec)), err: "" }; } catch (e) { return { mod: null, err: errMsg(e) }; } };
+const git = (args: string[]) => { try { return execFileSync("git", ["-C", ROOT, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch { return ""; } };
+const walk = (rel: string): string[] => {
+  const abs = join(ROOT, rel); if (!existsSync(abs)) return [];
+  const out: string[] = [];
+  for (const n of readdirSync(abs)) { const p = join(rel, n); if (statSync(join(ROOT, p)).isDirectory()) out.push(...walk(p)); else if (/\.(ts|tsx|mts)$/.test(n)) out.push(p); }
+  return out;
+};
+const STAMP = `${Date.now().toString(36)}${randomBytes(2).toString("hex")}`;
+const rid = (p: string) => `w15bqc_${p}_${Date.now().toString(36)}${randomBytes(3).toString("hex")}`;
+const hex = (n: number) => randomBytes(n).toString("hex");
+const SLUG = "trips-w15b-";
+const EMAIL_PREFIX = "trips-w15b-";
+const DAY = 86_400_000;
+const BKK = (ymd: string, hm: string) => new Date(`${ymd}T${hm}:00+07:00`);
+const ymdBkk = (ms: number) => new Date(ms + 7 * 3_600_000).toISOString().slice(0, 10);
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// ═══════════════ สเปก (ใบ §2.3 · §2.5 · §3 · §4.3) ═══════════════
+const BK = "src/components/book/";
+const BK_T = "src/app/book/[shop]/t/[productSlug]/";
+const LIVE_FILE = BK + "BookLive.tsx";
+const ROUTE_FILE = BK_T + "live/route.ts";
+const PAGE_FILE = BK_T + "page.tsx";
+/** [ไฟล์, ลบได้สูงสุด, เพิ่มได้สูงสุด] — ใบ §2.3 + หนี้มติรอบ 7 (★ ชั่วคราว · ต้องเท่ากับ W15B_FILES ของ scripts/trips-lane-w15.mts — PC-1) */
+const SCOPE_B: [string, number, number][] = [
+  ["src/lib/platform/trips-public-core.ts", 0, 45], ["src/lib/platform/trips-public.ts", 3, 80], [ROUTE_FILE, 0, 45], [PAGE_FILE, 1, 14],
+  [BK + "BookProduct.tsx", 3, 9], [LIVE_FILE, 0, 150], ["src/messages/th/book.json", 2, 12], ["src/messages/en/book.json", 10, 22],
+  ["scripts/visual-trips.mts", 0, 30], ["scripts/probe-trips-book.mts", 0, 80], [BK + "book-i18n.ts", 3, 25], [BK + "BookSelect.tsx", 2, 10],
+];
+/** commit ที่รับ W1.5a (มติรอบ 7 · e80acc5d0) — ฐานของ b จนกว่า a จะรวมเข้า session/trips */
+const A_ACCEPTED = "e80acc5d0";
+/** §2.5 ห้ามแตะ (a และ b) — messages/BookSelect/book-i18n/visual-trips/probe ได้รับในตาราง b ⇒ ไม่อยู่ในนี้ */
+const FORBIDDEN: RegExp[] = [/^prisma\//, /^src\/lib\/core\//, /^src\/lib\/branding\//, /^src\/lib\/modules\/trips\//, /^src\/lib\/platform\/trips-(book|self)[\w-]*\.ts$/, /^src\/app\/book\/.*actions\.ts$/,
+  /^next\.config\./, /^src\/app\/globals\.css$/, /^src\/i18n\//, /^package\.json$/, /^pnpm-lock\.yaml$/, /^src\/components\/book\/Book(Reservation|Self|Prices|Full)\.tsx$/, /^src\/proxy\.ts$/, /^src\/app\/layout\.tsx$/,
+  /^scripts\/(seed-trips[\w.-]*|trips-fixture\.mts|qc-trips-[\w.]+\.mts)$/];
+const LIVE_CONSTS: Record<string, number> = { BOOK_LIVE_POLL_SEC: 60, BOOK_LIVE_IDLE_POLLS: 30, BOOK_LIVE_ERROR_STOP: 3, BOOK_LIVE_REFRESH_GAP_SEC: 120, BOOK_LIVE_MISMATCH_STOP: 3, BOOK_LIVE_REVISIT_SEC: 15 };
+const PICKS = ["OPEN", "LOW", "FULL", "CLOSED", "NOT_RUNNING", "PAST", "NONE"];
+const LIVE_KEYS = ["live.updated", "live.changed", "live.refresh", "live.gone.FULL", "live.gone.CLOSED", "live.gone.NOT_RUNNING", "live.gone.PAST", "live.alternatives", "tz.device"];
+const SIG_RE = /^[A-Za-z0-9_-]{22}$/;
+const V6_PIN: Record<string, number> = { P1: 4, P2: 161, P3: 161, P4: 177 }; // ค่าตรึงรอบ 0 ของ qc-trips-w1.5a (ฟิกซ์เจอร์ V ชุดเดียวกัน · นาฬิกาตรึง)
+const NOW_V6 = new Date("2027-03-01T03:00:00.000Z");
+const V6_DATE = "2027-03-20";
+const R = FX.PRODUCT_RACHA;
+const AD = R.adultSatang, CH = R.childSatang, PA = R.parkAdultSatang, PC_ = R.parkChildSatang;
+const V8_FILE = "ledger/trips-probes/w1.5/v8-baseline.json";
+const V8_RAW_DIR = "scratchpad/w1.5/baseline/v8";
+const msgOf = (lang: "th" | "en"): Rec => { try { return JSON.parse(read(`src/messages/${lang}/book.json`)) as Rec; } catch { return {}; } };
+const keyAt = (o: Rec, k: string): unknown => k.split(".").reduce<unknown>((c, p) => asRec(c)?.[p], o);
+
+// ═══════════════ ฐาน · ร้านชั่วคราว (แบบ qc-trips-w1.5a) ═══════════════
+const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 10 });
+const q = async <T extends pg.QueryResultRow = Rec>(sql: string, params: unknown[] = []) => (await pool.query<T>(sql, params)).rows;
+type ColRow = { column_name: string; data_type: string; udt_name: string; is_nullable: string; column_default: string | null };
+const colCache = new Map<string, ColRow[]>();
+const cols = async (t: string) => { if (!colCache.has(t)) colCache.set(t, await q<ColRow>(`SELECT column_name, data_type, udt_name, is_nullable, column_default FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1 ORDER BY ordinal_position`, [t])); return colCache.get(t) ?? []; };
+async function insertRow(table: string, vals: Rec): Promise<string> {
+  const c0 = await cols(table); if (!c0.length) throw new AssertFail(`ยังไม่มีตาราง ${table}`);
+  const v: Rec = { ...vals }; const names = new Set(c0.map((c) => c.column_name));
+  for (const k of Object.keys(v)) if (!names.has(k)) delete v[k];
+  for (const c of c0) {
+    if (c.column_name in v || c.is_nullable === "YES" || c.column_default !== null) continue;
+    if (c.column_name === "id") { v.id = rid("id"); continue; }
+    if (c.column_name === "updatedAt" || c.column_name === "createdAt") { v[c.column_name] = new Date(); continue; }
+    const t = c.data_type;
+    if (t === "USER-DEFINED") { v[c.column_name] = (await q<{ l: string }>(`SELECT e.enumlabel AS l FROM pg_enum e JOIN pg_type ty ON ty.oid = e.enumtypid WHERE ty.typname = $1 ORDER BY e.enumsortorder LIMIT 1`, [c.udt_name]))[0]?.l ?? null; continue; }
+    v[c.column_name] = t === "text" || t.startsWith("character") ? `qc${randomBytes(3).toString("hex")}` : ["integer", "bigint", "numeric", "double precision", "smallint"].includes(t) ? 0 : t === "boolean" ? false : t === "jsonb" || t === "json" ? "{}" : t === "ARRAY" ? [] : null;
+  }
+  const keys = Object.keys(v);
+  await pool.query(`INSERT INTO "${table}" (${keys.map((k) => `"${k}"`).join(", ")}) VALUES (${keys.map((_, i) => `$${i + 1}`).join(", ")})`, keys.map((k) => v[k]));
+  return String(v.id ?? "");
+}
+async function cleanupTenants(tids: string[]) {
+  if (!tids.length) return;
+  try { for (const t of tids) await pool.query(`DELETE FROM "ChatRateBucket" WHERE key LIKE $1`, [`trips:%:${t}:%`]); } catch { /* ถัง */ }
+  try { const us = (await q<{ id: string }>(`SELECT id FROM "BusinessUnit" WHERE "tenantId" = ANY($1::text[])`, [tids])).map((r) => r.id); for (const u of us) await pool.query(`DELETE FROM "ChatRateBucket" WHERE key LIKE $1`, [`trips:view:${u}:%`]); } catch { /* ถัง */ }
+  let pending = (await q<{ t: string }>(`SELECT c.table_name AS t FROM information_schema.columns c JOIN information_schema.tables t ON t.table_name = c.table_name AND t.table_schema = c.table_schema WHERE c.table_schema = current_schema() AND c.column_name = 'tenantId' AND t.table_type = 'BASE TABLE'`)).map((r) => r.t).filter((t) => t !== "Tenant");
+  for (let pass = 0; pass < 14 && pending.length; pass++) { const next: string[] = []; for (const t of pending) { try { await pool.query(`DELETE FROM "${t}" WHERE "tenantId" = ANY($1::text[])`, [tids]); } catch { next.push(t); } } pending = next; }
+  try { await pool.query(`DELETE FROM "Tenant" WHERE id = ANY($1::text[])`, [tids]); } catch (e) { console.log(`  ⚠️ cleanup tenant: ${errMsg(e)}`); }
+}
+async function cleanupUsers() {
+  const us = (await q<{ id: string }>(`SELECT id FROM "User" WHERE email LIKE $1`, [`${EMAIL_PREFIX}%`])).map((r) => r.id);
+  if (!us.length) return;
+  for (const t of ["Membership", "Session"]) { try { await pool.query(`DELETE FROM "${t}" WHERE "userId" = ANY($1::text[])`, [us]); } catch { /* */ } }
+  await pool.query(`DELETE FROM "User" WHERE id = ANY($1::text[])`, [us]);
+}
+const tenantIds: string[] = [];
+const sessionIds: string[] = [];
+const ipsUsed: string[] = [];
+let ipN = 0;
+const nextIp = () => { ipN++; const ip = `100.70.${(ipN >> 8) & 255}.${ipN & 255}`; ipsUsed.push(ip); return ip; };
+
+// ═══════════════ HTTP + เบราว์เซอร์ ═══════════════
+type Got = { status: number; html: string; headers: Headers; location: string | null };
+const get = async (path: string, h: Record<string, string> = {}, method = "GET"): Promise<Got> => {
+  const r = await fetch(`${BASE_URL}${path}`, { method, headers: { "x-forwarded-for": nextIp(), ...h }, redirect: "manual", signal: AbortSignal.timeout(90_000) });
+  return { status: r.status, html: await r.text(), headers: r.headers, location: r.headers.get("location") };
+};
+type Pg = { evaluate<T>(f: string, ...a: unknown[]): Promise<T>; setJavaScriptEnabled(v: boolean): Promise<void>; setViewport(v: object): Promise<void>; setExtraHTTPHeaders(h: Record<string, string>): Promise<void>; goto(u: string, o?: object): Promise<unknown>; close(): Promise<void>;
+  emulateTimezone(tz?: string): Promise<void>; emulateMediaFeatures(f: { name: string; value: string }[]): Promise<void>; on(ev: string, cb: (x: unknown) => void): void };
+let browser: { newPage(): Promise<Pg>; close(): Promise<void> } | null = null;
+let domPage: Pg | null = null;
+const profile = `/tmp/chr-qc-w15b-${process.pid}`;
+async function newPage(): Promise<Pg> {
+  if (!browser) {
+    const pptr = (await import("/root/dive3d/node_modules/puppeteer-core/lib/esm/puppeteer/puppeteer-core.js" as string)) as { default: { launch(o: object): Promise<{ newPage(): Promise<Pg>; close(): Promise<void> }> } };
+    browser = await pptr.default.launch({ executablePath: "/usr/bin/chromium-browser", args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", `--user-data-dir=${profile}`] });
+  }
+  return browser.newPage();
+}
+async function dom(): Promise<Pg> { if (!domPage) domPage = await newPage(); return domPage; }
+/** เปิดหน้าบนเบราว์เซอร์จริง · js = เปิด JS ของหน้า · tz = เขตเวลาเครื่อง · คืนหน้า + บันทึก console error/pageerror */
+async function openPage(path: string, o: { w: number; h?: number; js: boolean; tz?: string }): Promise<{ p: Pg; errs: string[] }> {
+  const p = await newPage(); const errs: string[] = [];
+  p.on("console", (m) => { const x = m as { type(): string; text(): string }; if (x.type() === "error") errs.push(x.text().slice(0, 200)); });
+  p.on("pageerror", (e) => errs.push(`pageerror ${errMsg(e)}`));
+  await p.setJavaScriptEnabled(o.js); await p.setViewport({ width: o.w, height: o.h ?? 844, deviceScaleFactor: 1 }); await p.setExtraHTTPHeaders({ "x-forwarded-for": nextIp() });
+  await p.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
+  if (o.tz) await p.emulateTimezone(o.tz);
+  await p.goto(`${BASE_URL}${path}`, { waitUntil: "networkidle0", timeout: 90_000 });
+  return { p, errs };
+}
+const HYDRATION_RE = /hydrat|did not match|Minified React error #(418|423|425)|server rendered/i;
+/** ข้อเท็จจริงของ HTML (DOMParser · ไม่รันสคริปต์ของหน้า) */
+type LiveDom = { lives: number; state: string | null; text: string; cls: string; afterCal: boolean; inBar: boolean; notes: number; noteRole: string | null; noteText: string; tzDevice: number; tzNote: string; body: string; select: boolean; paxOver: { n: number; text: string; inSelect: boolean }; slots: string[] };
+async function liveDom(html: string): Promise<LiveDom> {
+  return (await dom()).evaluate<LiveDom>(String.raw`((html) => {
+    const d = new DOMParser().parseFromString(html, "text/html");
+    const ls = d.querySelectorAll('[data-testid="book-live"]'), l = ls[0], cal = d.querySelector('[data-testid="book-cal"]');
+    const n = d.querySelector('[data-testid="book-live-note"]');
+    for (const x of d.querySelectorAll("script,style,template")) x.remove();
+    const po = [...d.querySelectorAll('[data-testid="book-pax-over"]')], sel = d.querySelector('[data-testid="book-select"]');
+    return { lives: ls.length, state: l ? l.getAttribute("data-state") : null, text: l ? l.textContent.trim() : "", cls: l ? l.getAttribute("class") || "" : "",
+      afterCal: !!(l && cal && !cal.contains(l) && (cal.compareDocumentPosition(l) & Node.DOCUMENT_POSITION_FOLLOWING)), inBar: !!(l && l.closest("[data-book-bottombar]")),
+      notes: d.querySelectorAll('[data-testid="book-live-note"]').length, noteRole: n ? n.getAttribute("role") : null, noteText: n ? n.textContent.trim() : "",
+      tzDevice: d.querySelectorAll('[data-testid="book-tz-device"]').length, tzNote: (d.querySelector('[data-testid="book-tz-note"]') || { textContent: "" }).textContent.replace(/\s+/g, " ").trim(),
+      body: d.body.textContent.replace(/\s+/g, " "), select: !!sel,
+      paxOver: { n: po.length, text: po.map((x) => x.textContent.trim()).join(" | "), inSelect: po.length > 0 && po.every((x) => !!(sel && sel.contains(x)) || !!x.closest("#book-select")) },
+      slots: [...d.querySelectorAll('[data-testid^="book-slot-"]')].map((s) => s.getAttribute("data-state")) };
+  })(${JSON.stringify(html)})`);
+}
+/** ข้อความ RSC payload (ถอดหนีอักขระ) */
+const rscOf = (html: string) => [...html.matchAll(/self\.__next_f\.push\(\[1,"((?:[^"\\]|\\.)*)"\]\)/g)].map((m) => { try { return JSON.parse(`"${m[1]}"`) as string; } catch { return ""; } }).join("");
+/** props ของตัวเกาะจาก RSC payload: href ของ /live · sig · departAtMs · goneHrefs */
+function liveProps(html: string): { hrefs: string[]; sigs: string[]; departs: number[]; gone: Rec | null; goneN: number } {
+  const t = rscOf(html);
+  const hrefs = [...t.matchAll(/"href":"(\/book\/[^"]*\/live(?:\?[^"]*)?)"/g)].map((m) => { try { return JSON.parse(`"${m[1]}"`) as string; } catch { return m[1]!; } });
+  const sigs = [...t.matchAll(/"sig":"([^"]*)"/g)].map((m) => m[1]!);
+  const departs = [...t.matchAll(/"departAtMs":\$?n?(-?\d+)/g)].map((m) => Number(m[1]));
+  let gone: Rec | null = null; const gi = t.indexOf('"goneHrefs":'); let goneN = 0; for (let i = t.indexOf('"goneHrefs":'); i >= 0; i = t.indexOf('"goneHrefs":', i + 1)) goneN++;
+  if (gi >= 0) { let i = gi + '"goneHrefs":'.length; if (t[i] === "{") { let depth = 0, j = i; for (; j < t.length; j++) { if (t[j] === '"') { j++; while (j < t.length && t[j] !== '"') { if (t[j] === "\\") j++; j++; } continue; } if (t[j] === "{") depth++; else if (t[j] === "}") { depth--; if (depth === 0) break; } } try { gone = JSON.parse(t.slice(i, j + 1)) as Rec; } catch { gone = null; } } }
+  return { hrefs, sigs, departs, gone, goneN };
+}
+
+let exitCode = 1;
+const holdIdsAll: string[] = [];
+let seedActiveBefore = -1;
+try {
+  try { const stale = (await q<{ id: string }>(`SELECT id FROM "Tenant" WHERE slug LIKE $1`, [`${SLUG}%`])).map((r) => r.id); if (stale.length) await cleanupTenants(stale); await cleanupUsers(); } catch (e) { console.log(`  ⚠️ กวาดค้าง: ${errMsg(e)}`); }
+  try { seedActiveBefore = (await q<{ n: number }>(`SELECT count(*)::int AS n FROM "TripHold" WHERE "tenantId" = $1 AND status = 'ACTIVE'`, [FX.SHOP_DIVE.tenant.id]))[0]?.n ?? -1; } catch { /* */ }
+  const PUBI = await tryImport("@/lib/platform/trips-public");
+  const PCI = await tryImport("@/lib/platform/trips-public-core");
+  const BSI = await tryImport("@/lib/platform/trips-book");
+  const BCI = await tryImport("@/lib/platform/trips-book-core");
+  const SETI = await tryImport("@/lib/core/settings");
+  const TRI = await tryImport("@/lib/modules/trips");
+  const I18N = await tryImport("@/components/book/book-i18n");
+  const pfn = (m: { mod: Rec | null; err: string }, n: string): AnyFn => { const f = m.mod?.[n]; if (typeof f !== "function") throw new AssertFail(`ไม่มี ${n} (${m.err.slice(0, 100)})`); return f as AnyFn; };
+  /** ฟังก์ชันของใบ b — ไม่มี ⇒ NOTBUILT */
+  const bfn = (m: { mod: Rec | null; err: string }, n: string): AnyFn => { const f = m.mod?.[n]; built(typeof f === "function", `ยังไม่มี ${n}`); return f as AnyFn; };
+  const bookClientKey = (ip: string) => pfn(PUBI, "bookClientKey")(ip) as string;
+  /** งาน b เริ่มแล้วหรือยัง (ข้อหนี้: ยังไม่เริ่ม ⇒ NOTBUILT · เริ่มแล้วยังไม่แก้ ⇒ FAIL) */
+  const bStarted = existsSync(join(ROOT, LIVE_FILE)) || existsSync(join(ROOT, ROUTE_FILE)) || typeof PUBI.mod?.loadBookLive === "function";
+  const debt = (fixed: boolean, why: string) => { if (!fixed) throw bStarted ? new AssertFail(why) : new NotBuilt(why); };
+  const tcall = async (name: string, ...a: unknown[]): Promise<Rec> => { const f = TRI.mod?.[name]; if (typeof f !== "function") return { ok: "NOFN" }; try { return asRec(await (f as AnyFn)(...a)) ?? { ok: "NONE" }; } catch (e) { return { ok: "THROW", e: errMsg(e) }; } };
+
+  // ── ร้านชั่วคราว A: หน่วย TRIPS · สินค้า L (สด · เดือน M) · V (V6 · ชุดเดียวกับ w1.5a) · X (ซ่อน) · T (เดือนกรกฎาคม · เขตเวลา DST) · Z (ไม่มีรอบ) · ร้าน B (สินค้าของร้านอื่น) ──
+  const tA = rid("t"), uA = rid("u"), owner = rid("uo"), SA = `${SLUG}${STAMP}`;
+  const tB = rid("tb"), uB = rid("ub"), SB = `${SLUG}b-${STAMP}`;
+  const PRD: Record<string, { id: string; slug: string; opt: string; pt: Record<string, string>; tenantId: string; unitId: string }> = {};
+  const DEP: Record<string, string> = {};
+  const todayShop = ymdBkk(Date.now());
+  const M = ymdBkk(Date.now() + 45 * DAY).slice(0, 7);
+  const DL = (n: number) => `${M}-${String(n).padStart(2, "0")}`;
+  const DST_DATE = (() => { for (let k = 30; k < 400; k++) { const d = ymdBkk(Date.now() + k * DAY); if (d.slice(5, 7) === "07") return d; } return ymdBkk(Date.now() + 200 * DAY); })();
+  let setupErr = "";
+  const mkProd = async (key: string, tenantId = tA, unitId = uA, status = "ACTIVE") => {
+    const id = rid(`p${key}`), opt = rid(`o${key}`), slug = `w15bqc-${key.toLowerCase()}-${STAMP}`;
+    await insertRow("TripProduct", { id, tenantId, unitId, slug, productType: "TOUR", sourceKind: "OWN", status, title: JSON.stringify({ th: `${R.name} ${key}`, en: `Racha test ${key}` }), body: JSON.stringify({ summary: { th: `สรุป ${key}`, en: `Summary ${key}` } }), currency: "THB", deepDive: false, crossBorder: false, publishedAt: status === "ACTIVE" ? new Date("2026-01-01T00:00:00Z") : null, updatedAt: new Date() });
+    await insertRow("TripOption", { id: opt, tenantId, unitId, productId: id, name: JSON.stringify({ th: "ร่วมกลุ่ม", en: "Join-in" }), durationMin: 510, sortOrder: 1, active: true, updatedAt: new Date() });
+    const pt: Record<string, string> = {};
+    for (const [i, code] of ["ADULT", "CHILD", "INFANT"].entries()) pt[code] = await insertRow("TripPaxType", { id: rid(`pt${code}`), tenantId, unitId, productId: id, code, label: JSON.stringify({ th: code === "ADULT" ? "ผู้ใหญ่" : code === "CHILD" ? "เด็ก" : "ทารก", en: code === "ADULT" ? "Adult" : code === "CHILD" ? "Child" : "Infant" }), ageMin: code === "CHILD" ? R.childAge.min : code === "ADULT" ? 12 : null, ageMax: code === "CHILD" ? R.childAge.max : code === "INFANT" ? 3 : null, countsCapacity: code !== "INFANT", active: true, sortOrder: i, updatedAt: new Date() });
+    await insertRow("TripExtra", { id: rid("xpark"), tenantId, unitId, productId: id, kind: "PARK_FEE", basis: "PER_PAX", mandatory: true, priceMinor: PA, currency: "THB", commissionable: false, discountable: false, passThrough: true, taxKind: "NONE", name: JSON.stringify({ th: "ค่าอุทยาน", en: "Park fee" }), paxPrices: JSON.stringify({ ADULT: PA, CHILD: PC_ }), active: true, sortOrder: 0, updatedAt: new Date() });
+    for (const [code, amount] of [["ADULT", AD], ["CHILD", CH], ["INFANT", 0]] as const) await insertRow("TripPrice", { id: rid("pr"), tenantId, unitId, productId: id, optionId: null, paxTypeId: pt[code], cabinTypeId: null, seasonId: null, departureId: null, currency: "THB", amountMinor: amount, weekdayMask: null, priority: 0, updatedAt: new Date() });
+    PRD[key] = { id, slug, opt, pt, tenantId, unitId };
+  };
+  const mkDep = async (key: string, date: string, hm = "08:00", o: { sold?: number; capacity?: number; status?: string } = {}) => {
+    const p = PRD[key]!; const startsAt = BKK(date, hm);
+    return insertRow("TripDeparture", { id: rid("d"), tenantId: p.tenantId, unitId: p.unitId, productId: p.id, optionId: p.opt, scheduleId: null, localDate: date, startsAt, endsAt: new Date(startsAt.getTime() + 8.5 * 3_600_000), status: o.status ?? "OPEN", capacity: o.capacity ?? 30, sold: o.sold ?? 0, held: 0, reserved: 0, minPax: null, cutoffAt: startsAt, version: 0, updatedAt: new Date(), ...(o.status === "CANCELLED" ? { cancelledAt: new Date(), cancelReason: "qc w1.5b" } : {}) });
+  };
+  try {
+    await insertRow("Tenant", { id: tA, name: "ทดสอบ W1.5b", slug: SA, status: "ACTIVE", updatedAt: new Date() }); tenantIds.push(tA);
+    await insertRow("BusinessUnit", { id: uA, tenantId: tA, type: "TRIPS", status: "ACTIVE", name: "หน่วยทดสอบ", slug: `${SLUG}u-${STAMP}`, settings: JSON.stringify({}), updatedAt: new Date() });
+    await insertRow("User", { id: owner, email: `${EMAIL_PREFIX}o-${STAMP}@shark.local`, name: "ผู้ทดสอบ", updatedAt: new Date() });
+    await insertRow("Membership", { id: rid("mb"), userId: owner, tenantId: tA, role: "OWNER", unitAccess: JSON.stringify(["*"]), permissions: "{}", acceptedAt: new Date(), updatedAt: new Date() });
+    await insertRow("PaymentProfile", { id: rid("pp"), tenantId: tA, promptpayId: "0812345678", displayName: `ร้าน W15b ${STAMP}`, updatedAt: new Date() });
+    await mkProd("V"); await mkDep("V", V6_DATE); await mkDep("V", V6_DATE, "13:00"); await mkDep("V", "2027-03-21");
+    await mkProd("L");
+    DEP.L10a = await mkDep("L", DL(10), "08:00", { capacity: 8 }); DEP.L10b = await mkDep("L", DL(10), "13:00", { capacity: 8 }); DEP.L11 = await mkDep("L", DL(11), "08:00", { capacity: 8 });
+    DEP.L12 = await mkDep("L", DL(12), "08:00", { capacity: 8, status: "CANCELLED" }); DEP.L13 = await mkDep("L", DL(13), "08:00", { capacity: 8, status: "CLOSED" }); DEP.L15 = await mkDep("L", DL(15), "08:00", { capacity: 8, sold: 7 });
+    await mkProd("X", tA, uA, "DRAFT"); await mkDep("X", DL(10));
+    await mkProd("T"); DEP.T = await mkDep("T", DST_DATE, "08:00", { capacity: 8 });
+    await mkProd("Z");
+    const r = asRec(await pfn(SETI, "setSettings")({ role: "OWNER", unitAccess: ["*"], permissions: {}, userId: owner }, { tenantId: tA }, [
+      { key: "trips.public.bookingEnabled", scope: "UNIT", scopeId: uA, value: true },
+      { key: "trips.public.unpaidHoldMaxPct", scope: "UNIT", scopeId: uA, value: 100 },
+      { key: "trips.public.shopContact", scope: "UNIT", scopeId: uA, value: { phone: "076-000-515", line: "@w15bqc", address: "15 ถนนทดสอบ ภูเก็ต" } }], { ackLegalWarn: true })) ?? {};
+    if (r.ok !== true) throw new Error(`setSettings: ${fmt(r)}`);
+    await insertRow("Tenant", { id: tB, name: "ร้านอื่น W1.5b", slug: SB, status: "ACTIVE", updatedAt: new Date() }); tenantIds.push(tB);
+    await insertRow("BusinessUnit", { id: uB, tenantId: tB, type: "TRIPS", status: "ACTIVE", name: "หน่วยร้านอื่น", slug: `${SLUG}ub-${STAMP}`, settings: JSON.stringify({}), updatedAt: new Date() });
+    await mkProd("B", tB, uB); await mkDep("B", DL(10));
+  } catch (e) { setupErr = errMsg(e); console.log(`  ⚠️ ตั้งร้านชั่วคราวไม่สำเร็จ: ${setupErr}`); }
+  const needFx = () => ok(!setupErr && PRD.L && PRD.V && PRD.T && PRD.B, `ไม่มีร้านทดสอบ (${setupErr || "ยังไม่ตั้ง"})`);
+  const tok = (depId: string) => pfn(PUBI, "bookSlotToken")(tA, depId) as string;
+  const openProduct = (slug: string, query: Rec, now?: Date) => pfn(PUBI, "openBookProduct")({ shop: SA, productSlug: slug, query, acceptLanguage: "th", clientKey: bookClientKey(nextIp()), countView: false }, now ? { now } : undefined) as Promise<Rec>;
+  const live = (query: Rec, o: { shop?: string; slug?: string; ck?: string | null; now?: Date } = {}) => bfn(PUBI, "loadBookLive")({ shop: o.shop ?? SA, productSlug: o.slug ?? PRD.L?.slug, query, clientKey: o.ck === undefined ? bookClientKey(nextIp()) : o.ck }, o.now ? { now: o.now } : undefined) as Promise<Rec>;
+  const refL = () => ({ tenantId: tA, productId: PRD.L!.id });
+  /** ถือที่จริงผ่าน quoteTrips → holdTrips (PUBLIC · เครื่องละ clientKey) ⇒ holdIds */
+  const holdSeats = async (depKey: string, qty: number): Promise<string[]> => {
+    const p = PRD[depKey.startsWith("T") ? "T" : "L"]!;
+    const ctx = { tenantId: tA, unitId: uA, channel: "WEB", actor: { kind: "PUBLIC", clientKey: `pc_${hex(20)}` }, now: new Date() };
+    const line = { productKind: "TRIP", unitId: uA, productId: p.id, slotId: DEP[depKey], optionId: p.opt, pax: [{ paxTypeId: p.pt.ADULT, qty }] };
+    const qt = await tcall("quoteTrips", ctx, { lines: [line] }); ok(qt.ok === true, `quoteTrips ${depKey}×${qty}: ${fmt(qt)}`);
+    const qv = asRec(qt.value) ?? {};
+    const h = await tcall("holdTrips", ctx, { quote: { lines: [line] }, quoteId: qv.quoteId, quoteExpiresAt: qv.expiresAt, idempotencyKey: `w15bq_${hex(6)}`, basketToken: randomBytes(32).toString("base64url") });
+    ok(h.ok === true, `holdTrips ${depKey}×${qty}: ${fmt(h)}`);
+    const ids = ((asRec(h.value)?.holdIds as unknown[]) ?? []).map(String); holdIdsAll.push(...ids); return ids;
+  };
+  const releaseAll = async (ids: string[]) => {
+    for (const holdId of ids) {
+      const r = await tcall("releaseHold", { tenantId: tA, unitId: uA, channel: "COUNTER", actor: { kind: "STAFF", userId: owner }, now: new Date() }, { holdId, reason: "qc w1.5b" });
+      ok(r.ok === true, `releaseHold: ${fmt(r)}`); const i = holdIdsAll.indexOf(holdId); if (i >= 0) holdIdsAll.splice(i, 1);
+    }
+  };
+  const cellOf = (vm: Rec | null, date: string) => ((vm?.weeks as (Rec | null)[][] | undefined) ?? []).flat().find((c) => c?.date === date) ?? null;
+  const slotsOf = (vm: Rec | null) => ((asRec(vm?.selected)?.slots as Rec[] | undefined) ?? []);
+
+  // ═══════════════ PC ตัวควบคุม ═══════════════
+  console.log("\n── PC: ตัวควบคุม ──");
+  await st("PC-0", "[pure] ตัวช่วยของข้อสอบ: ตัวแยก props ของตัวเกาะจาก RSC payload (หนีอักขระ) อ่าน href/sig/departAtMs/goneHrefs ได้ · ตัวจับคำสั่งเขียน · ตัวจับ \"1 seats\" · HMAC ตามใบ (เทียบ createHmac ตรง)", () => {
+    const payload = JSON.stringify(JSON.stringify(["$", "$L1", null, { href: "/book/s/t/p/live?m=2027-01&d=2027-01-10", sig: "abcdefghijABCDEFGHIJ_-", departAtMs: 1798000000000, goneHrefs: { FULL: "/book/s/t/p?m=2027-01&d=2027-01-10&e=SOLD_OUT", PAST: "/book/s/t/p?m=2027-01" } }])).slice(1, -1);
+    const lp = liveProps(`<script>self.__next_f.push([1,"${payload}"])</script>`);
+    eq([lp.hrefs, lp.sigs, lp.departs, asRec(lp.gone)?.FULL, lp.goneN], [["/book/s/t/p/live?m=2027-01&d=2027-01-10"], ["abcdefghijABCDEFGHIJ_-"], [1798000000000], "/book/s/t/p?m=2027-01&d=2027-01-10&e=SOLD_OUT", 1], "liveProps");
+    eq([isWriteSql(`INSERT INTO "ChatRateBucket"`), isWriteSql(`WITH rb AS (INSERT INTO "ChatRateBucket" (x) VALUES (1) ON CONFLICT DO UPDATE SET x=1 RETURNING 1) SELECT 1`), isWriteSql(`SELECT "id" FROM "TripProduct"`), isWriteSql(`WITH a AS (SELECT 1) SELECT * FROM a`)], [true, true, false, false], "isWriteSql");
+    eq([/\b1 seats\b/i.test("Only 1 seats left"), /\b1 seats\b/i.test("11 seats left"), /\b1 seats\b/i.test("1 seat left")], [true, false, false], "ตัวจับ 1 seats");
+    const want = createHmac("sha256", "k".repeat(32)).update("trips.book.live.v1:t:p:F").digest("base64url").slice(0, 22); ok(SIG_RE.test(want), `HMAC ตัวอย่างไม่ตรงรูป ${want}`);
+  });
+  await st("PC-1", "[code] ขอบเขต: ฐานของ b = A_ACCEPTED (บรรพบุรุษของ HEAD) หรือ merge-base(HEAD, session/trips) เมื่อ a รวมแล้ว · ตาราง W15B_FILES ของตัวช่วยเลน = SCOPE_B · ตัวควบคุมของตัวช่วยเลนผ่าน · ตัวช่วยเลนไม่รับไฟล์นอกตาราง/ไฟล์ §2.5", () => {
+    ok(git(["rev-parse", "--verify", `${A_ACCEPTED}^{commit}`]).trim(), `ไม่มี ${A_ACCEPTED}`);
+    ok(execOk(["merge-base", "--is-ancestor", A_ACCEPTED, "HEAD"]), `${A_ACCEPTED} ไม่ใช่บรรพบุรุษของ HEAD`);
+    eq(W15B_FILES.map(([f, d, a]) => `${f}|${d}|${a}`).sort(), SCOPE_B.map(([f, d, a]) => `${f}|${d}|${a}`).sort(), "ตาราง W15B_FILES");
+    ok(W15A_FILES.length === 10, "ตาราง W15A_FILES ถูกแก้");
+    ok(w15ControlOk(ROOT), "ตัวควบคุมของตัวช่วยเลน W1.5 ไม่ผ่าน");
+    eq([fromW15Lane(ROOT, "src/lib/platform/trips-book.ts"), fromW15Lane(ROOT, BK + "BookReservation.tsx"), fromW15Lane(ROOT, "src/app/globals.css"), fromW15Lane(ROOT, "scripts/qc-trips-w1.5b.mts")], [false, false, false, true], "fromW15Lane");
+  });
+  await st("PC-2", "[db] ฟิกซ์เจอร์ทำได้ทุกสภาพบนโค้ดวันนี้ (openBookProduct · dayCellOf เดิม): วัน 10 OPEN 2 รอบ · 11 OPEN · 12 NOT_RUNNING · 13 CLOSED · 14 NONE · 15 LOW 1 ที่ · นาฬิกาหลังวัน 10 ⇒ PAST · ถือจริง 4 ที่ (holdTrips) ⇒ รอบ 08:00 เหลือ 4 LOW · ถือเพิ่ม 4 ⇒ รอบเต็ม/วันยัง OPEN (13:00) · ปล่อย (releaseHold) ⇒ กลับ OPEN 8 · สินค้าซ่อน/ของร้านอื่น ⇒ NOT_FOUND · token รอบ = bookSlotToken", async () => {
+    needFx();
+    const v = await openProduct(PRD.L!.slug, { m: M, d: DL(10) }); ok(v.ok === true, `openBookProduct: ${fmt(v)}`); const vm = asRec(v.vm);
+    eq([10, 11, 12, 13, 14, 15].map((n) => cellOf(vm, DL(n))?.state), ["OPEN", "OPEN", "NOT_RUNNING", "CLOSED", "NONE", "LOW"], "สภาพวัน");
+    eq(slotsOf(vm).map((s) => [s.state, s.left, s.token === tok(DEP.L10a!) || s.token === tok(DEP.L10b!)]), [["OPEN", 8, true], ["OPEN", 8, true]], "รอบวัน 10");
+    const past = await openProduct(PRD.L!.slug, { m: M, d: DL(10) }, BKK(DL(11), "12:00")); eq(cellOf(asRec(past.vm), DL(10))?.state, "PAST", "นาฬิกาหลังวัน 10");
+    const h1 = await holdSeats("L10a", 4);
+    const a = asRec((await openProduct(PRD.L!.slug, { m: M, d: DL(10) })).vm); eq(slotsOf(a).map((s) => [s.state, s.left]), [["LOW", 4], ["OPEN", 8]], "ถือ 4");
+    const h2 = await holdSeats("L10a", 4);
+    const b = asRec((await openProduct(PRD.L!.slug, { m: M, d: DL(10) })).vm); eq([cellOf(b, DL(10))?.state, slotsOf(b).map((s) => s.state)], ["OPEN", ["FULL", "OPEN"]], "ถือ 8");
+    await releaseAll([...h1, ...h2]);
+    const c = asRec((await openProduct(PRD.L!.slug, { m: M, d: DL(10) })).vm); eq(slotsOf(c).map((s) => [s.state, s.left]), [["OPEN", 8], ["OPEN", 8]], "ปล่อยแล้ว");
+    for (const [what, r] of [["ซ่อน", await openProduct(PRD.X!.slug, {})], ["ร้านอื่น", await openProduct(PRD.B!.slug, {})]] as const) eq([r.ok, r.code], [false, "NOT_FOUND"], what);
+  });
+  await st("PC-3", "[code] ตัวควบคุม V8 ตัวตัดรุ่น 4 (มติรอบ 6 หนี้ · ใช้ร่วม qc-trips-w1.5a PC-6): ค่าตั้งต้นเป็นรุ่น 4 · ย้ายวันนี้ +1/+30/+60 (ข้ามเดือน/ปี) ⇒ เท่า · ปี/เดือนค้าง ⇒ ต่าง · ปี/เดือน/วันที่อื่นไม่ถูกตัด · แก้ตัวอักษรอื่น 1 ตัว ⇒ ต่าง", () => {
+    const base = asRec(JSON.parse(read(V8_FILE) || "null")); ok(base && Array.isArray(base.pages) && base.norm === V8_NORM, `ค่าตั้งต้น ${V8_FILE} ไม่ใช่รุ่น ${V8_NORM} (--rehash-v8 ของ qc-trips-w1.5a)`);
+    const p = (base!.pages as Rec[]).find((x) => x.name === "app"); ok(p, "ไม่มีหน้า app"); const t0 = v8TodayOf(p!); ok(t0 === bkkYmd(Date.parse(String(base!.at))), `today ${String(t0)}`);
+    const raw = read(join(V8_RAW_DIR, "app.html")); ok(raw, "ไม่มี HTML ดิบ app");
+    const r = v8TodayControls(raw, (p!.buildId as string | null) ?? null, t0!, String(p!.sha256)); ok(r.bad.length === 0, r.bad.slice(0, 4).join(" · "));
+    for (const x of (base!.pages as Rec[]).filter((y) => y.name !== "app")) { const rw = read(join(V8_RAW_DIR, `${String(x.name)}.html`)); if (rw && sha(normV8(rw, (x.buildId as string | null) ?? null, null)) !== x.sha256) throw new AssertFail(`${String(x.name)}: ดิบรอบ 0 ⇒ sha ≠ ค่าตั้งต้น`); }
+  });
+  await st("PC-4", "[http] เซิร์ฟเวอร์ตอบ: หน้าสินค้า L ของร้านชั่วคราว 200 มีปฏิทิน + รอบวัน 10 (ตัวควบคุมของ H)", async () => {
+    needBase(); needFx();
+    const g = await get(`/book/${SA}/t/${PRD.L!.slug}?m=${M}&d=${DL(10)}`); const f = await liveDom(g.html);
+    eq([g.status, f.slots], [200, ["OPEN", "OPEN"]], "หน้า L");
+  });
+  groupLine("PC");
+
+  // ═══════════════ S ขอบเขต · ซอร์ส ═══════════════
+  console.log("\n── S: ขอบเขต · ซอร์ส ──");
+  const BBASE = (() => { const mb = git(["merge-base", "HEAD", "session/trips"]).trim(); return execOk(["merge-base", "--is-ancestor", A_ACCEPTED, "session/trips"]) ? mb : execOk(["merge-base", "--is-ancestor", A_ACCEPTED, "HEAD"]) ? A_ACCEPTED : ""; })();
+  const lit = (p: string) => `:(literal)${p}`;
+  const sameAsSession = (f: string) => git(["diff", "--name-only", "session/trips", "--", lit(f)]).trim() === "" && git(["ls-files", "--others", "--exclude-standard", "--", lit(f)]).trim() === "";
+  const ORACLE_B = new Set(W15_ORACLE.filter((f) => f !== "scripts/probe-trips-book.mts")); // โพรบอยู่ในตาราง b (−0/+80) ⇒ นับงบ
+  const changedVsB = (): string[] => [...new Set([...git(["diff", "--name-only", BBASE]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard"]).split("\n")].filter(Boolean))]
+    .filter((f) => !f.startsWith("scratchpad/") && !f.startsWith("ledger/") && !ORACLE_B.has(f) && !(sameAsSession(f) && !SCOPE_B.some(([x]) => x === f)) && !fromMainMerge(ROOT, f));
+  const numstat = (f: string) => { const untracked = git(["ls-files", "--others", "--exclude-standard", "--", lit(f)]).trim(); if (untracked) return { a: read(f).split("\n").length - (read(f).endsWith("\n") ? 1 : 0), d: 0 }; const l = git(["diff", "--numstat", BBASE, "--", lit(f)]).trim(); const [a, d] = l ? l.split("\t").map(Number) : [0, 0]; return { a: a ?? 0, d: d ?? 0 }; };
+  const src = (f: string) => stripComments(read(f));
+  const verdict = (ch: string[], ns: (f: string) => { a: number; d: number }) => ({ out: ch.filter((f) => !SCOPE_B.some(([x]) => x === f)),
+    over: SCOPE_B.filter(([f]) => ch.includes(f)).map(([f, md, ma]) => ({ f, ...ns(f), md, ma })).filter((x) => x.d > x.md || x.a > x.ma).map((x) => `${x.f} +${x.a}/−${x.d} (ได้ +${x.ma}/−${x.md})`) });
+  await st("S-1", "[code] ขอบเขต §2.3 (+ หนี้มติรอบ 7 ★) เทียบฐานของ b (A_ACCEPTED จนกว่า a รวม · แล้ว merge-base) — ไฟล์ของ a ที่ยังไม่รวมไม่นับเป็นงาน b · แตะเฉพาะตาราง ตามงบ −/+ (ไฟล์ใหม่นับทั้งไฟล์) · ไม่มีไฟล์ใหม่นอกตาราง (ตัวควบคุม: นอกตาราง/เกินงบ ⇒ จับได้)", () => {
+    ok(BBASE, "ไม่มีฐานของ b");
+    const c1 = verdict(["src/lib/platform/trips-book.ts", "src/lib/platform/trips-public.ts"], () => ({ a: 81, d: 0 })), c2 = verdict([LIVE_FILE], () => ({ a: 150, d: 0 }));
+    eq([c1.out, c1.over.length, c2.out, c2.over], [["src/lib/platform/trips-book.ts"], 1, [], []], "ตัวควบคุมตัวตัดสิน");
+    const ch = changedVsB(); const v = verdict(ch, numstat);
+    const aStill = W15A_FILES.map(([f]) => f).filter((f) => !SCOPE_B.some(([x]) => x === f) && ch.includes(f));
+    ok(v.out.length === 0 && v.over.length === 0, `นอกขอบเขต ${fmt(v.out.slice(0, 6))}${aStill.length ? ` (ไฟล์ของ a ที่ b แตะ ${fmt(aStill)})` : ""} · เกินงบ ${fmt(v.over)}`);
+    built(existsSync(join(ROOT, LIVE_FILE)) || existsSync(join(ROOT, ROUTE_FILE)), `ยังไม่มีงาน b (แตะ ${ch.length} ไฟล์ในขอบเขต)`);
+  });
+  await st("S-2", "[code] §2.5 ห้ามแตะ (a และ b) เทียบฐานของ b: prisma core branding modules/trips trips-book*/self* actions.ts next.config globals.css i18n package/lockfile BookReservation/Self/Prices/Full proxy.ts layout.tsx ข้อสอบ/seed/fixture เดิม (ตัวควบคุม: รูปแบบจับตัวอย่างได้)", () => {
+    eq(["prisma/schema/x.prisma", "src/lib/platform/trips-book.ts", "src/app/book/[shop]/actions.ts", "src/components/book/BookFull.tsx", "src/proxy.ts", "scripts/qc-trips-w1.4.mts", "src/components/book/BookLive.tsx"].map((f) => FORBIDDEN.some((re) => re.test(f))), [true, true, true, true, true, true, false], "ตัวควบคุมรูปแบบ");
+    ok(BBASE, "ไม่มีฐานของ b");
+    const hit = [...new Set([...git(["diff", "--name-only", BBASE]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard"]).split("\n")].filter(Boolean))].filter((f) => FORBIDDEN.some((re) => re.test(f)) && !ORACLE_B.has(f) && !sameAsSession(f) && !fromMainMerge(ROOT, f));
+    ok(hit.length === 0, `แตะไฟล์ห้ามแตะ: ${fmt(hit)}`);
+  });
+  await st("S-3", "[code] กฎแทน §4.3 (ทั้งโฟลเดอร์ book): ไม่มี next/link · router.push( · router.replace( · ไม่มี loading/error ใต้ src/app/book · route ใต้ src/app/book มีเฉพาะ path ตรงตัว " + ROUTE_FILE + " · fetch( / new Date( / Date.now( ในไฟล์ book อื่นนอก BookLive.tsx ไม่มีเพิ่ม (ตัวควบคุม: ตัวจับจับตัวอย่างได้)", () => {
+    const BAD = /from\s+["']next\/link["']|router\.(push|replace)\s*\(/;
+    eq([BAD.test(`import Link from "next/link"`), BAD.test("router.push(x)"), BAD.test("router.refresh()")], [true, true, false], "ตัวควบคุม");
+    const files = [...walk("src/components/book"), ...walk("src/app/book")];
+    const bad = files.filter((f) => BAD.test(src(f)));
+    const special = listAll("src/app/book").filter((f) => /\/(loading|error)\.(t|j)sx?$/.test(f));
+    const routes = listAll("src/app/book").filter((f) => /\/route\.(t|j)sx?$/.test(f) && f !== ROUTE_FILE);
+    const clock = files.filter((f) => f !== LIVE_FILE && /\bfetch\(|new Date\(|Date\.now\(/.test(src(f)) && !/new Date\(|Date\.now\(|fetch\(/.test(stripComments(git(["show", `${BBASE || A_ACCEPTED}:${f}`]))));
+    ok(!bad.length && !special.length && !routes.length && !clock.length, `next/link/router.push|replace ${fmt(bad)} · loading/error ${fmt(special)} · route อื่น ${fmt(routes)} · นาฬิกา/fetch ใหม่ ${fmt(clock)}`);
+  });
+  await st("S-4", "[code] ไฟล์ book ทุกไฟล์ (รวม BookLive.tsx · route.ts): ไม่มี dangerouslySetInnerHTML · BookLive/route ไม่มี Satang · ไม่มี \"use client\" ในไฟล์ book อื่นนอก BookLive.tsx (หน้าอื่นยังเป็นเซิร์ฟเวอร์ล้วน)", () => {
+    const files = [...walk("src/components/book"), ...walk("src/app/book")];
+    const dsi = files.filter((f) => /dangerouslySetInnerHTML/.test(src(f)));
+    const sat = [LIVE_FILE, ROUTE_FILE].filter((f) => /Satang/.test(src(f)));
+    const uc = files.filter((f) => f !== LIVE_FILE && /^\s*["']use client["']/m.test(read(f)));
+    ok(!dsi.length && !sat.length && !uc.length, `dangerouslySetInnerHTML ${fmt(dsi)} · Satang ${fmt(sat)} · use client ${fmt(uc)}`);
+  });
+  groupLine("S");
+
+  // ═══════════════ F ฟังก์ชัน §3.1 ═══════════════
+  console.log("\n── F: ฟังก์ชัน §3.1 ──");
+  await st("F-1", "[pure] ค่าคงที่ใน trips-public-core: BOOK_LIVE_POLL_SEC 60 · IDLE_POLLS 30 · ERROR_STOP 3 · REFRESH_GAP_SEC 120 · MISMATCH_STOP 3 · REVISIT_SEC 15", () => {
+    const got = Object.fromEntries(Object.keys(LIVE_CONSTS).map((k) => [k, PCI.mod?.[k]]));
+    built(Object.values(got).some((v) => v !== undefined), "ยังไม่มีค่าคงที่ BOOK_LIVE_*");
+    eq(got, LIVE_CONSTS, "ค่าคงที่");
+  });
+  await st("F-2", "[pure] bookLiveHref(shop, slug, { m, d, t }) = /book/<shop>/t/<slug>/live?m=&d=[&t=] · เข้ารหัส path · ลำดับ m d t · t null ⇒ ไม่มี t · ผิดรูป (isBookMonth/isBookYmd/BOOK_SLOT_TOKEN_RE) ⇒ ตัดพารามิเตอร์นั้น · ไม่เหลือ ⇒ ไม่มี ?", () => {
+    const f = bfn(PCI, "bookLiveHref");
+    eq(f("andaman-dive", "racha", { m: "2027-01", d: "2027-01-10", t: "abcdefghijk2" }), "/book/andaman-dive/t/racha/live?m=2027-01&d=2027-01-10&t=abcdefghijk2", "ครบ");
+    eq(f("andaman-dive", "racha", { m: "2027-01", d: "2027-01-10", t: null }), "/book/andaman-dive/t/racha/live?m=2027-01&d=2027-01-10", "ไม่มี t");
+    eq(f("a b", "x/y", { m: "2027-13", d: "2027-02-30", t: "ABCDEFGHIJKL" }), "/book/a%20b/t/x%2Fy/live", "ผิดรูปทั้งหมด");
+    eq(f("s", "p", { m: "2027-02", d: "2027-02-30", t: "abcdefghijk2" }), "/book/s/t/p/live?m=2027-02&t=abcdefghijk2", "d ผิดรูป");
+    eq(f("s", "p", { m: "x&y=1", d: "2027-02-03", t: "../../etc" }), "/book/s/t/p/live?d=2027-02-03", "m/t ปลอม");
+  });
+  let vmTh: Rec | null = null, vmEn: Rec | null = null;
+  await st("F-3", "[db+pure] bookLiveFactsOf(vm): สตริง · VM th = en · เปลี่ยนราคา/ข้อความ/full/cta/requested/locale/ร้าน/เขตเวลา/ช่องอื่นของรอบ (เวลา ความจุ ราคาเริ่มต้น ชื่อตัวเลือก ปิดรับ) ⇒ เท่าเดิม · เปลี่ยน state/left/departures/selectable/date ของช่องวัน หรือ selected.date / token/state/left/selectable ของรอบ ⇒ ต่าง", async () => {
+    needFx(); const f = bfn(PCI, "bookLiveFactsOf");
+    vmTh = asRec((await pfn(PUBI, "openBookProduct")({ shop: SA, productSlug: PRD.L!.slug, query: { lang: "th", m: M, d: DL(10) }, acceptLanguage: "th", clientKey: bookClientKey(nextIp()), countView: false }) as Rec).vm);
+    vmEn = asRec((await pfn(PUBI, "openBookProduct")({ shop: SA, productSlug: PRD.L!.slug, query: { lang: "en", m: M, d: DL(10) }, acceptLanguage: "en", clientKey: bookClientKey(nextIp()), countView: false }) as Rec).vm);
+    ok(vmTh && vmEn, "เปิดหน้าไม่ได้"); const base = f(vmTh); ok(typeof base === "string" && base.length > 0, `ไม่ใช่สตริง: ${fmt(base)}`); eq(f(vmEn), base, "th = en");
+    const mut = (fn: (v: Rec) => void) => { const c = structuredClone(vmTh) as Rec; fn(c); return f(c); };
+    const same: [string, (v: Rec) => void][] = [["price", (v) => { asRec(v.selected)!.price = null; }], ["title", (v) => { asRec(asRec(v.product)!.title)!.text = "zz"; }], ["full", (v) => { v.full = { want: 3, left: 1, date: DL(10), nearby: [], sameDay: [], contact: "", keep: {} }; }],
+      ["cta", (v) => { v.cta = { enabled: false, reason: "BOOKING_OFF" }; }], ["requested", (v) => { v.requested = null; }], ["locale", (v) => { v.locale = "en"; }], ["shop", (v) => { asRec(v.shop)!.name = "zz"; }], ["tz", (v) => { v.tz = { name: "Europe/London", offsetMin: 0 }; }],
+      ["slot.timeText", (v) => { slotsOf(v)[0]!.timeText = "99:99"; }], ["slot.capacity", (v) => { slotsOf(v)[0]!.capacity = 999; }], ["slot.from", (v) => { slotsOf(v)[0]!.from = null; }], ["slot.optionName", (v) => { slotsOf(v)[0]!.optionName = { text: "x", fallback: true }; }], ["slot.cutoffLocal", (v) => { slotsOf(v)[0]!.cutoffLocal = "x"; }]];
+    const diff: [string, (v: Rec) => void][] = [["cell.state", (v) => { cellOf(v, DL(11))!.state = "LOW"; }], ["cell.left", (v) => { cellOf(v, DL(11))!.left = 3; }], ["cell.departures", (v) => { cellOf(v, DL(11))!.departures = 5; }], ["cell.selectable", (v) => { cellOf(v, DL(11))!.selectable = false; }], ["cell.date", (v) => { cellOf(v, DL(11))!.date = DL(19); }],
+      ["selected.date", (v) => { asRec(v.selected)!.date = DL(11); }], ["slot.token", (v) => { slotsOf(v)[0]!.token = "zzzzzzzzzzzz"; }], ["slot.state", (v) => { slotsOf(v)[0]!.state = "FULL"; }], ["slot.left", (v) => { slotsOf(v)[0]!.left = 1; }], ["slot.selectable", (v) => { slotsOf(v)[0]!.selectable = false; }]];
+    const badSame = same.filter(([, fn]) => mut(fn) !== base).map(([n]) => n), badDiff = diff.filter(([, fn]) => mut(fn) === base).map(([n]) => n);
+    ok(!badSame.length && !badDiff.length, `ไม่ควรเปลี่ยนแต่เปลี่ยน ${fmt(badSame)} · ควรเปลี่ยนแต่ไม่เปลี่ยน ${fmt(badDiff)}`);
+  });
+  await st("F-4", "[pure] bookLivePickOf(vm) = requested.slotState ?? requested.dayState · requested null ⇒ null", () => {
+    const f = bfn(PCI, "bookLivePickOf"); const v = (requested: unknown) => ({ ...(vmTh ?? {}), requested });
+    eq([f(v(null)), f(v({ date: DL(10), dayState: "OPEN", slotState: "FULL" })), f(v({ date: DL(10), dayState: "LOW", slotState: null })), f(v({ date: DL(12), dayState: "NOT_RUNNING", slotState: null })), f(v({ date: DL(10), dayState: "PAST", slotState: null }))],
+      [null, "FULL", "LOW", "NOT_RUNNING", "PAST"], "pick");
+  });
+  await st("F-5", "[db] BookProductVM.requested (คิดก่อนเลือกแทน): d+t ของรอบที่ขายได้ ⇒ {date, OPEN, OPEN} · ไม่มี t ⇒ slotState null · d ผิดรูป/นอกเดือนที่แสดง ⇒ null · t รูปถูกแต่ไม่มีในวัน ⇒ slotState null · วันยกเลิก + t ของรอบนั้น (หน้าย้ายวัน) ⇒ {NOT_RUNNING, null} · วันปิดรับ ⇒ CLOSED · วันไม่มีรอบ ⇒ NONE", async () => {
+    needFx();
+    const rq = async (query: Rec) => { const v = asRec((await openProduct(PRD.L!.slug, query)).vm); built(v && "requested" in v, "VM ยังไม่มี requested"); return v!.requested; };
+    eq(await rq({ m: M, d: DL(10), t: tok(DEP.L10b!) }), { date: DL(10), dayState: "OPEN", slotState: "OPEN" }, "d+t");
+    eq(await rq({ m: M, d: DL(10) }), { date: DL(10), dayState: "OPEN", slotState: null }, "ไม่มี t");
+    eq([await rq({ m: M, d: `${M}-1` }), await rq({ m: M, d: ymdBkk(Date.parse(`${DL(10)}T00:00:00Z`) + 40 * DAY) }), await rq({})], [null, null, null], "d ผิดรูป/นอกเดือน/ไม่มี d");
+    eq(await rq({ m: M, d: DL(10), t: "abcdefghijk2" }), { date: DL(10), dayState: "OPEN", slotState: null }, "t ไม่มีในวัน");
+    eq(await rq({ m: M, d: DL(12), t: tok(DEP.L12!) }), { date: DL(12), dayState: "NOT_RUNNING", slotState: null }, "วันยกเลิก");
+    eq([await rq({ m: M, d: DL(13) }), await rq({ m: M, d: DL(14) })], [{ date: DL(13), dayState: "CLOSED", slotState: null }, { date: DL(14), dayState: "NONE", slotState: null }], "ปิดรับ/ไม่มีรอบ");
+  });
+  await st("F-6", "[db] bookLiveSig(vm, ref) = HMAC-SHA256(SESSION_SECRET, \"trips.book.live.v1:\"+tenantId+\":\"+productId+\":\"+bookLiveFactsOf(vm)) base64url 22 ตัว · th = en · ref ต่าง ⇒ ต่าง · ไม่มีกุญแจ ⇒ null", async () => {
+    needFx(); const sigF = bfn(PUBI, "bookLiveSig"), facts = bfn(PCI, "bookLiveFactsOf"); ok(vmTh && vmEn, "ไม่มี VM (F-3)");
+    const s = sigF(vmTh, refL()); ok(typeof s === "string" && SIG_RE.test(s), `รูป sig: ${fmt(s)}`);
+    const want = createHmac("sha256", String(process.env.SESSION_SECRET)).update(`trips.book.live.v1:${tA}:${PRD.L!.id}:${String(facts(vmTh))}`).digest("base64url").slice(0, 22);
+    eq([s, sigF(vmEn, refL())], [want, want], "HMAC ตามใบ · th = en");
+    ok(sigF(vmTh, { tenantId: tA, productId: PRD.V!.id }) !== s && sigF(vmTh, { tenantId: tB, productId: PRD.L!.id }) !== s, "ref ต่างแต่ sig เท่า");
+    const keep = process.env.SESSION_SECRET; try { delete process.env.SESSION_SECRET; eq(sigF(vmTh, refL()), null, "ไม่มีกุญแจ"); process.env.SESSION_SECRET = "short"; eq(sigF(vmTh, refL()), null, "กุญแจสั้น"); } finally { process.env.SESSION_SECRET = keep; }
+  });
+  const sigOfPage = async (query: Rec, now?: Date) => { const v = asRec((await openProduct(PRD.L!.slug, query, now)).vm); return { sig: bfn(PUBI, "bookLiveSig")(v, refL()), pick: bfn(PCI, "bookLivePickOf")(v), vm: v }; };
+  await st("F-7", "[db] คุณสมบัติ: (m,d,t) เดียวกัน + ฐานเดียวกัน ⇒ loadBookLive(...).sig === bookLiveSig(openBookProduct(...).vm) และ pick === bookLivePickOf(vm) · ผล ok มีคีย์ ok/sig/pick เท่านั้น (8 ชุด: d+t · d · วันอื่น · วันยกเลิก+t · ไม่มีรอบ · ปิดรับ · m อย่างเดียว · ว่าง)", async () => {
+    needFx();
+    const sets: Rec[] = [{ m: M, d: DL(10), t: tok(DEP.L10a!) }, { m: M, d: DL(10) }, { m: M, d: DL(11) }, { m: M, d: DL(12), t: tok(DEP.L12!) }, { m: M, d: DL(14) }, { m: M, d: DL(13) }, { m: M }, {}];
+    const bad: string[] = [];
+    for (const qy of sets) { const r = await live(qy); const p = await sigOfPage(qy);
+      if (!isDeepStrictEqual(Object.keys(r).sort(), ["ok", "pick", "sig"])) bad.push(`${fmt(qy)} คีย์ ${fmt(Object.keys(r))}`);
+      if (r.ok !== true || r.sig !== p.sig || r.pick !== p.pick) bad.push(`${fmt(qy)}: live ${fmt([r.ok, r.sig, r.pick])} ≠ หน้า ${fmt([p.sig, p.pick])}`); }
+    ok(bad.length === 0, bad.slice(0, 3).join(" · "));
+  });
+  await st("F-8", "[db] B1 (ถือจริงผ่าน holdTrips): รอบ 08:00 ของวัน 10 (วันยังมีรอบ 13:00) — เริ่ม OPEN · ถือ 4 ⇒ pick LOW + sig เปลี่ยน · ถือเพิ่ม 4 ⇒ pick FULL + sig เปลี่ยน · หน้า (d,t เดิม) ช่องวันยัง OPEN · ปล่อยทั้งหมด ⇒ pick OPEN และ sig เท่าตอนเริ่ม", async () => {
+    needFx(); const qy = { m: M, d: DL(10), t: tok(DEP.L10a!) }; bfn(PUBI, "loadBookLive");
+    const s0 = await live(qy); eq(s0.pick, "OPEN", "เริ่ม"); const ids: string[] = [];
+    try {
+      ids.push(...(await holdSeats("L10a", 4))); const s1 = await live(qy);
+      ids.push(...(await holdSeats("L10a", 4))); const s2 = await live(qy); const p2 = await sigOfPage(qy);
+      eq([s1.pick, s1.sig !== s0.sig, s2.pick, s2.sig !== s1.sig, cellOf(p2.vm, DL(10))?.state, s2.sig === p2.sig], ["LOW", true, "FULL", true, "OPEN", true], "LOW/FULL");
+    } finally { await releaseAll(ids); }
+    const s3 = await live(qy); eq([s3.pick, s3.sig], ["OPEN", s0.sig], "ปล่อยแล้วกลับ");
+  });
+  await st("F-9", "[db] สภาพอื่น: ทั้งวันเต็ม (วัน 11 sold = ความจุ) ⇒ FULL · รอบยกเลิก ⇒ NOT_RUNNING · ปิดรับ ⇒ CLOSED · ไม่มีรอบ ⇒ NONE · วันผ่าน (นาฬิกา opts หลังวัน 10) ⇒ PAST · เหลือ 1 ⇒ LOW", async () => {
+    needFx(); bfn(PUBI, "loadBookLive");
+    const picks: unknown[] = [];
+    await pool.query(`UPDATE "TripDeparture" SET sold = capacity WHERE id = $1`, [DEP.L11]);
+    try { picks.push((await live({ m: M, d: DL(11) })).pick, (await live({ m: M, d: DL(11), t: tok(DEP.L11!) })).pick); } finally { await pool.query(`UPDATE "TripDeparture" SET sold = 0 WHERE id = $1`, [DEP.L11]); }
+    picks.push((await live({ m: M, d: DL(12), t: tok(DEP.L12!) })).pick, (await live({ m: M, d: DL(13) })).pick, (await live({ m: M, d: DL(14) })).pick, (await live({ m: M, d: DL(10), t: tok(DEP.L10a!) }, { now: BKK(DL(11), "12:00") })).pick, (await live({ m: M, d: DL(15) })).pick);
+    eq(picks, ["FULL", "FULL", "NOT_RUNNING", "CLOSED", "NONE", "PAST", "LOW"], "pick");
+  });
+  await st("F-10", "[db] ภาระ: loadBookLive ≤ 30 คำสั่ง · เขียน 1 คำสั่ง = ถังอ่าน ChatRateBucket (ไม่แตะ TripLinkStat/ถังกันนับซ้ำ) · ถังอ่าน trips:book:<ร้าน>:<เครื่อง> +1 ต่อครั้ง · TripLinkStat.views เท่าเดิมหลัง 5 ครั้ง", async () => {
+    needFx(); bfn(PUBI, "loadBookLive"); const ck = bookClientKey(nextIp()); const qy = { m: M, d: DL(10), t: tok(DEP.L10a!) };
+    const m = await measure(() => live(qy, { ck })); const w = m.sql.filter(isWriteSql);
+    const views = async () => Number((await q<{ n: number }>(`SELECT COALESCE(sum(views),0)::int AS n FROM "TripLinkStat" WHERE "unitId" = $1`, [uA]))[0]?.n ?? -1);
+    const bucket = async () => Number((await q<{ n: number }>(`SELECT COALESCE(max("count"),0)::int AS n FROM "ChatRateBucket" WHERE key = $1`, [`trips:book:${tA}:${ck}`]))[0]?.n ?? -1);
+    const v0 = await views(), b0 = await bucket(); for (let i = 0; i < 5; i++) await live(qy, { ck }); const v1 = await views(), b1 = await bucket();
+    const vb = Number((await q<{ n: number }>(`SELECT count(*)::int AS n FROM "ChatRateBucket" WHERE key LIKE $1 AND key LIKE $2`, [`trips:view:${uA}:%`, `%${ck}`]))[0]?.n ?? -1);
+    console.log(`  ℹ️ endpoint: ${m.n} คำสั่ง · เขียน ${w.length}`);
+    eq([m.n <= 30, w.length, w.every((x) => /"ChatRateBucket"/.test(x) && !/TripLinkStat/.test(x)), v1 - v0, b1 - b0, vb], [true, 1, true, 0, 5, 0], `คำสั่ง ${m.n} · เขียน ${fmt(w.map((x) => x.slice(0, 80)))}`);
+  });
+  await st("F-11", "[db] ไม่พบ = {ok:false, code:\"NOT_FOUND\"} ตัวเดียวทุกสาเหตุ (ร้านไม่มี · slug ร้านผิดรูป · สินค้าไม่มี · สินค้าซ่อน DRAFT · สินค้าของร้านอื่น) + นับในถังเดา · clientKey ผิดรูป ⇒ RATE_LIMITED/NO_CLIENT ไม่ถามฐาน (0 คำสั่ง)", async () => {
+    needFx(); bfn(PUBI, "loadBookLive"); const qy = { m: M, d: DL(10) };
+    const rs = [await live(qy, { shop: `nope-${STAMP}` }), await live(qy, { shop: "../x" }), await live(qy, { slug: `nope-${STAMP}` }), await live(qy, { slug: PRD.X!.slug }), await live(qy, { slug: PRD.B!.slug })];
+    eq(rs, rs.map(() => ({ ok: false, code: "NOT_FOUND" })), "ไม่พบ");
+    const ck = bookClientKey(nextIp()); await live(qy, { slug: `nope-${STAMP}`, ck });
+    eq(Number((await q<{ n: number }>(`SELECT COALESCE(max("count"),0)::int AS n FROM "ChatRateBucket" WHERE key = $1`, [`trips:book:none:${ck}`]))[0]?.n), 1, "ถังเดา");
+    const m = await measure(() => live(qy, { ck: "pc_bad" }), false); eq([m.r.ok, m.r.code, m.r.reason, m.n], [false, "RATE_LIMITED", "NO_CLIENT", 0], "NO_CLIENT");
+  });
+  await st("F-12", "[db] ถี่เกิน: ถังอ่านของเครื่องเต็ม 120 ⇒ RATE_LIMITED/LIMIT + retryAfterSec 1–60 · ไม่มีกุญแจเซิร์ฟเวอร์ (หรือสั้นกว่า 32) ⇒ RATE_LIMITED/LIMITER_DOWN (ไม่คืน sig)", async () => {
+    needFx(); bfn(PUBI, "loadBookLive"); const ck = bookClientKey(nextIp()); const qy = { m: M, d: DL(10) };
+    await insertRow("ChatRateBucket", { id: rid("rb"), key: `trips:book:${tA}:${ck}`, count: 120, windowStart: new Date(), updatedAt: new Date() });
+    const r = await live(qy, { ck }); ok(r.ok === false && r.code === "RATE_LIMITED" && r.reason === "LIMIT" && Number(r.retryAfterSec) >= 1 && Number(r.retryAfterSec) <= 60, `ถังเต็ม: ${fmt(r)}`);
+    const ck2 = bookClientKey(nextIp()); const keep = process.env.SESSION_SECRET; let r2: Rec = {}, r3: Rec = {};
+    try { delete process.env.SESSION_SECRET; r2 = await live(qy, { ck: ck2 }); process.env.SESSION_SECRET = "short-secret"; r3 = await live(qy, { ck: ck2 }); } finally { process.env.SESSION_SECRET = keep; }
+    eq([r2.ok, r2.code, r2.reason, "sig" in r2, r3.code, r3.reason], [false, "RATE_LIMITED", "LIMITER_DOWN", false, "RATE_LIMITED", "LIMITER_DOWN"], "ไม่มีกุญแจ");
+  });
+  groupLine("F");
+
+  // ═══════════════ R HTTP §3.2 (route handler ตรง) ═══════════════
+  console.log("\n── R: route handler §3.2 ──");
+  const routeSrc = () => src(ROUTE_FILE);
+  await st("R-1", `[code] ${ROUTE_FILE}: มีจริง · export เฉพาะ async function GET · ≤ 45 บรรทัด · ใช้ bookRequestFromHeaders + loadBookLive · ไม่มี fetch( / new Date( / Date.now( / Satang · ไม่ log (console.) · ไม่ตั้งคุกกี้`, () => {
+    built(existsSync(join(ROOT, ROUTE_FILE)), "ยังไม่มี route.ts"); const s = routeSrc(), lines = read(ROUTE_FILE).split("\n").filter((l, i, a) => i < a.length - 1 || l !== "").length;
+    const ex = [...s.matchAll(/export\s+(?:async\s+)?(?:function|const|let|var|class)\s+(\w+)|export\s*\{([^}]*)\}|export\s+default/g)].map((m) => m[1] ?? (m[2] ? `{${m[2].trim()}}` : "default"));
+    eq([ex, lines <= 45, /export\s+async\s+function\s+GET\b/.test(s), /bookRequestFromHeaders/.test(s), /loadBookLive/.test(s), /\bfetch\(|new Date\(|Date\.now\(|Satang|console\.|cookies\(\)|Set-Cookie/i.test(s)], [["GET"], true, true, true, true, false], `export ${fmt(ex)} · ${lines} บรรทัด`);
+  });
+  type RouteRes = { status: number; body: Rec | null; text: string; headers: Headers };
+  const callRoute = async (shop: string, slug: string, qs: string, h: Record<string, string> = { "x-forwarded-for": nextIp() }): Promise<RouteRes> => {
+    built(existsSync(join(ROOT, ROUTE_FILE)), "ยังไม่มี route.ts");
+    const mod = asRec(await import(join(ROOT, ROUTE_FILE))); const GET = mod?.GET; ok(typeof GET === "function", "route ไม่มี GET");
+    const { NextRequest } = (await import("next/server")) as unknown as { NextRequest: new (u: string, i?: object) => Request };
+    const r = (await (GET as AnyFn)(new NextRequest(`http://127.0.0.1/book/${encodeURIComponent(shop)}/t/${encodeURIComponent(slug)}/live${qs}`, { headers: h }), { params: Promise.resolve({ shop, productSlug: slug }) })) as Response;
+    const text = await r.text(); let body: Rec | null = null; try { body = asRec(JSON.parse(text)); } catch { /* */ }
+    return { status: r.status, body, text, headers: r.headers };
+  };
+  const hdrOk = (r: RouteRes) => [r.headers.get("cache-control"), r.headers.get("x-robots-tag"), (r.headers.get("content-type") ?? "").replace(/\s+/g, "").toLowerCase(), r.headers.get("set-cookie"), r.headers.get("etag")];
+  const HDR_WANT = ["private, no-store, max-age=0", "noindex", "application/json;charset=utf-8", null, null];
+  await st("R-2", "[route] 200: body คีย์ครบ {v:1, sig, pick, next:60} ไม่มีคีย์อื่น · sig 22 ตัว = loadBookLive · pick ∈ enum/null · หัว Cache-Control private, no-store, max-age=0 · X-Robots-Tag noindex · Content-Type application/json; charset=utf-8 · ไม่มี Set-Cookie/ETag · ไม่สะท้อนพารามิเตอร์ (shop/slug/m/d/t) · ไม่มี id ภายใน · ตัวเลขใน body มีแค่ v/next", async () => {
+    needFx(); const t = tok(DEP.L10a!); const r = await callRoute(SA, PRD.L!.slug, `?m=${M}&d=${DL(10)}&t=${t}`);
+    eq([r.status, Object.keys(r.body ?? {}).sort(), r.body?.v, r.body?.next, SIG_RE.test(String(r.body?.sig)), r.body?.pick], [200, ["next", "pick", "sig", "v"], 1, 60, true, "OPEN"], `body ${r.text.slice(0, 120)}`);
+    eq(hdrOk(r), HDR_WANT, "หัว");
+    const lv = await live({ m: M, d: DL(10), t }); eq(r.body?.sig, lv.sig, "sig = loadBookLive");
+    const leak = [SA, PRD.L!.slug, M, DL(10), t, tA, uA, PRD.L!.id, DEP.L10a!].filter((x) => r.text.includes(x)); ok(!leak.length, `สะท้อน/รั่ว: ${fmt(leak)}`);
+    const nums = (r.text.match(/-?\d+(\.\d+)?(?=[,}\]])/g) ?? []).map(Number); eq(nums.sort((a, b) => a - b), [1, 60], "ตัวเลขใน body");
+    const r0 = await callRoute(SA, PRD.L!.slug, `?m=xx&d=yy&t=../../etc`); eq([r0.status, r0.body?.pick, /"(xx|yy|\.\.\/\.\.\/etc)"/.test(r0.text)], [200, null, false], "พารามิเตอร์ผิดรูป");
+  });
+  await st("R-3", "[route] 404 = {\"v\":1,\"code\":\"NOT_FOUND\"} ตัวเดียวทุกสาเหตุ (ร้านไม่มี · สินค้าไม่มี · สินค้าซ่อน · สินค้าของร้านอื่น) + หัวชุดเดียวกับ 200", async () => {
+    needFx(); const rs = [await callRoute(`nope-${STAMP}`, PRD.L!.slug, `?m=${M}`), await callRoute(SA, `nope-${STAMP}`, `?m=${M}`), await callRoute(SA, PRD.X!.slug, `?m=${M}`), await callRoute(SA, PRD.B!.slug, `?m=${M}`)];
+    eq(rs.map((r) => [r.status, r.text.trim()]), rs.map(() => [404, `{"v":1,"code":"NOT_FOUND"}`]), "404");
+    eq(rs.map(hdrOk), rs.map(() => HDR_WANT), "หัว 404");
+  });
+  await st("R-4", "[route] 429 = {\"v\":1,\"code\":\"RATE_LIMITED\",\"retryAfterSec\":n} + Retry-After: n — ถังเต็ม · ไม่มีหัว IP (ไม่รู้ว่าใคร) · ไม่มีกุญแจเซิร์ฟเวอร์", async () => {
+    needFx(); const ip = nextIp(); const ck = bookClientKey(ip);
+    await insertRow("ChatRateBucket", { id: rid("rb"), key: `trips:book:${tA}:${ck}`, count: 120, windowStart: new Date(), updatedAt: new Date() });
+    const a = await callRoute(SA, PRD.L!.slug, `?m=${M}`, { "x-forwarded-for": ip }); const b = await callRoute(SA, PRD.L!.slug, `?m=${M}`, {});
+    const keep = process.env.SESSION_SECRET; let c: RouteRes | null = null; try { delete process.env.SESSION_SECRET; c = await callRoute(SA, PRD.L!.slug, `?m=${M}`); } finally { process.env.SESSION_SECRET = keep; }
+    const bad = [a, b, c!].map((r, i) => { const n = Number(r.body?.retryAfterSec); return r.status === 429 && isDeepStrictEqual(Object.keys(r.body ?? {}).sort(), ["code", "retryAfterSec", "v"]) && r.body?.v === 1 && r.body?.code === "RATE_LIMITED" && Number.isInteger(n) && n >= 1 && r.headers.get("retry-after") === String(n) && r.headers.get("cache-control") === HDR_WANT[0] ? null : `${["ถังเต็ม", "ไม่มี IP", "ไม่มีกุญแจ"][i]}: ${r.status} ${r.text.slice(0, 80)} Retry-After ${r.headers.get("retry-after")}`; }).filter(Boolean);
+    ok(bad.length === 0, bad.join(" · "));
+  });
+  groupLine("R");
+
+  // ═══════════════ C ตัวเกาะ BookLive.tsx (ซอร์ส) ═══════════════
+  console.log("\n── C: ตัวเกาะ BookLive.tsx ──");
+  const liveSrc = () => { built(existsSync(join(ROOT, LIVE_FILE)), "ยังไม่มี BookLive.tsx"); return src(LIVE_FILE); };
+  await st("C-1", "[code] BookLive.tsx: \"use client\" บรรทัดแรกที่เป็นคำสั่ง · ≤ 150 บรรทัด · export BookLive + BookTzDevice · ไม่ import next-intl / book-i18n / @/messages / trips-public (เซิร์ฟเวอร์) / @/lib/core / node: · ค่าคงที่ BOOK_LIVE_* มาจาก trips-public-core (ไม่ฝังตัวเลขเวลา 60/120/15 วิ)", () => {
+    const s = liveSrc(); const raw = read(LIVE_FILE); const lines = raw.split("\n").length - (raw.endsWith("\n") ? 1 : 0);
+    const imports = [...s.matchAll(/import[\s\S]*?from\s+["']([^"']+)["']/g)].map((m) => m[1]!);
+    const badImp = imports.filter((i) => /next-intl|book-i18n|@\/messages|trips-public["']?$|\/trips-public$|@\/lib\/core|^node:|trips-book(?!-core)/.test(i));
+    const usedConsts = Object.keys(LIVE_CONSTS).filter((k) => new RegExp(`\\b${k}\\b`).test(s));
+    eq([/^\s*["']use client["']/.test(stripComments(raw).trimStart()), lines <= 150, /export\s+function\s+BookLive\b|export\s+const\s+BookLive\b/.test(s), /export\s+function\s+BookTzDevice\b|export\s+const\s+BookTzDevice\b/.test(s), badImp, usedConsts.length >= 4, /\b(60_?000|120_?000|15_?000)\b|\b(60|120|15)\s*\*\s*1_?000\b/.test(s)],
+      [true, true, true, true, [], true, false], `บรรทัด ${lines} · import ${fmt(imports)} · ค่าคงที่ที่ใช้ ${fmt(usedConsts)}`);
+  });
+  await st("C-2", "[code] กฎแทน §4.3: fetch( จุดเดียว อาร์กิวเมนต์แรกเป็นตัวแปร (href จาก prop · ไม่ประกอบ /book/ เอง) + credentials \"omit\" + cache \"no-store\" · new Date( รับ departAtMs เท่านั้น · ไม่มี Date.now( / performance.now( / toLocale* / Intl.DateTimeFormat / Satang / dangerouslySetInnerHTML / router.push|replace · มี useRouter + .refresh()", () => {
+    const s = liveSrc();
+    const fetches = [...s.matchAll(/\bfetch\(\s*([^,)]+)\s*(?:,([\s\S]{0,200}?))?\)/g)];
+    const dates = [...s.matchAll(/new Date\(([^)]*)\)/g)].map((m) => m[1]!.trim());
+    eq([fetches.length, fetches.every((m) => /^[\w.]+$/.test(m[1]!.trim()) && /href/i.test(m[1]!)), /credentials\s*:\s*["']omit["']/.test(s), /cache\s*:\s*["']no-store["']/.test(s), /["'`]\/book\//.test(s), dates.every((d) => /^([\w.]+\.)?departAtMs$/.test(d)),
+      /Date\.now\(|performance\.now\(|toLocale\w*\(|Intl\.DateTimeFormat|Satang|dangerouslySetInnerHTML|router\.(push|replace)\s*\(|\.push\(\s*["'`]\//.test(s), /useRouter\s*\(/.test(s), /\.refresh\(\s*\)/.test(s)],
+      [1, true, true, true, false, true, false, true, true], `fetch ${fmt(fetches.map((m) => m[0].slice(0, 60)))} · new Date ${fmt(dates)}`);
+  });
+  await st("C-3", "[code] §1.3 ข้อ 4–7 จากซอร์ส: ฟัง visibilitychange + pageshow (persisted) · ฟัง input/change ใน #book-select และ submit · จัดการ 429 ด้วย retryAfterSec · สภาพ off/idle/changed/gone/paused · testid book-live / book-live-note (role=\"status\" ตัวเดียว · ไม่มี role=\"alert\"/aria-live อื่น) / book-live-refresh (button type=\"button\") / book-live-alternatives (<a href>) / book-tz-device · data-pick · min-h-6 · ไม่มีนาฬิกานับถอยหลัง (expires/countdown/holdMin/นาที/minute)", () => {
+    const s = liveSrc();
+    const need: [string, boolean][] = [["visibilitychange", /["']visibilitychange["']/.test(s)], ["pageshow+persisted", /["']pageshow["']/.test(s) && /\.persisted\b/.test(s)], ["input", /["']input["']/.test(s)], ["change", /["']change["']/.test(s)], ["submit", /["']submit["']/.test(s)], ["book-select", /book-select/.test(s)],
+      ["429", /\b429\b/.test(s) && /retryAfterSec/.test(s)], ["states", ["off", "idle", "changed", "gone", "paused"].every((x) => new RegExp(`["'\`]${x}["'\`]`).test(s))],
+      ["testids", ["book-live", "book-live-note", "book-live-refresh", "book-live-alternatives", "book-tz-device"].every((x) => new RegExp(`data-testid=["{]?["'\`]?${x}["'\`]`).test(s))],
+      ["role=status ×1", (s.match(/role=["']status["']/g) ?? []).length === 1 && !/role=["']alert["']|aria-live/.test(s)], ["button type=button", /<button[^>]*type=["']button["']/.test(s)], ["<a href", /<a\b[^>]*href=/.test(s)], ["data-pick", /data-pick/.test(s)], ["min-h-6", /\bmin-h-6\b/.test(s)],
+      ["ไม่นับถอยหลัง", !/expires|countdown|holdMin|นาที|minute/i.test(s)]];
+    const miss = need.filter(([, v]) => !v).map(([k]) => k); ok(miss.length === 0, `ขาด/ผิด: ${fmt(miss)}`);
+  });
+  await st("C-4", "[code] BookProduct.tsx: <BookLive ตัวเดียว ต่อจาก <BookCalendar (คอลัมน์หลัก · ก่อนแถบล่าง data-book-bottombar) · <BookTzDevice ต่อ book-tz-note · import จาก ./BookLive · page.tsx สร้าง live จาก VM (vm.month · vm.selected) ด้วย bookLiveHref + bookLiveSig เฉพาะเมื่อมี vm.selected · goneHrefs ใช้ bookSelectHref(…\"SOLD_OUT\") + bookHref · ไม่ใช้ sp/q.m/q.d ในลิงก์สด", () => {
+    built(existsSync(join(ROOT, LIVE_FILE)), "ยังไม่มี BookLive.tsx");
+    const p = src(BK + "BookProduct.tsx"), pg0 = src(PAGE_FILE);
+    const iLive = p.indexOf("<BookLive"), iCal = p.indexOf("<BookCalendar"), iBar = p.indexOf("data-book-bottombar"), iTz = p.indexOf("<BookTzDevice"), iNote = p.indexOf('data-testid="book-tz-note"');
+    const call = /bookLiveHref\(([^;]*?)\)/.exec(pg0)?.[1] ?? "";
+    eq([(p.match(/<BookLive\b/g) ?? []).length, iCal >= 0 && iLive > iCal, iBar < 0 || iLive < iBar, iTz > iNote && iNote >= 0, /from\s+["']\.\/BookLive["']/.test(p),
+      /bookLiveHref/.test(pg0) && /bookLiveSig/.test(pg0), /vm\.month/.test(call) && /selected/.test(call), !/\bsp\b|\bq\.(m|d)\b|searchParams/.test(call), /vm\.selected/.test(pg0), /bookSelectHref\([\s\S]*?["']SOLD_OUT["']/.test(pg0), /goneHrefs/.test(pg0) && /departAtMs/.test(pg0)],
+      [1, true, true, true, true, true, true, true, true, true, true], `bookLiveHref(${call.slice(0, 80)})`);
+  });
+  await st("C-5", "[code] ข้อความ book.json (th/en ครบ 9 คีย์ live.updated · live.changed · live.refresh · live.gone.FULL/CLOSED/NOT_RUNNING/PAST · live.alternatives · tz.device มี {offset}) · ภาษาคนทั่วไป: ไม่มี อัตโนมัติ/เรียลไทม์/real-time/ทันที/instant/automatic · ไม่บอกเวลานับถอยหลัง/นาที", () => {
+    const th = msgOf("th"), en = msgOf("en"); built(LIVE_KEYS.some((k) => keyAt(th, k) !== undefined || keyAt(en, k) !== undefined), "ยังไม่มีข้อความ live.*");
+    const miss = (["th", "en"] as const).flatMap((l) => LIVE_KEYS.filter((k) => typeof keyAt(l === "th" ? th : en, k) !== "string").map((k) => `${l}:${k}`));
+    const txt = LIVE_KEYS.map((k) => `${String(keyAt(th, k) ?? "")} ${String(keyAt(en, k) ?? "")}`).join(" ");
+    eq([miss, /\{offset\}/.test(String(keyAt(th, "tz.device"))) && /\{offset\}/.test(String(keyAt(en, "tz.device"))), /อัตโนมัติ|เรียลไทม์|real[- ]?time|ทันที|instant|automatic|immediate/i.test(txt), /นาที|วินาที|minute|second|countdown|นับถอยหลัง/i.test(txt)], [[], true, false, false], "ข้อความ");
+  });
+  await st("C-6", "[code] เขตเวลาเครื่อง (BookTzDevice ในไฟล์ BookLive.tsx): getTimezoneOffset() ของ new Date(departAtMs) เทียบ offsetMin ของร้าน · ไม่ import bookGmtOffset/book-i18n (ตัวจัดรูปภายในไฟล์) · ไม่อ่านนาฬิกา/เขตเวลาตอน render ฝั่งเซิร์ฟเวอร์ (ใช้ใน useEffect/สถานะหลัง mount — กันไฮเดรตไม่ตรง)", () => {
+    const s = liveSrc();
+    eq([/getTimezoneOffset\(\)/.test(s), /offsetMin/.test(s), /bookGmtOffset/.test(s), /useEffect\s*\(/.test(s), /useState\s*\(/.test(s) || /useSyncExternalStore\s*\(/.test(s)], [true, true, false, true, true], "BookTzDevice");
+  });
+  groupLine("C");
+
+  // ═══════════════ D หนี้มติรอบ 7 ข้อ 1 (บริสุทธิ์) ═══════════════
+  console.log("\n── D: หนี้มติรอบ 7 (พหูพจน์) ──");
+  await st("D-1", "[pure] หนี้ 1 (ICU พหูพจน์): bookT(\"en\") ของทุกข้อความใน book.json ที่ตัวแปรตามด้วย seat(s) — ค่า 1 ⇒ ไม่มี \"1 seats\" (ต้อง \"1 seat\") · ค่า 2 ⇒ \"2 seats\" · ไม่มีไวยากรณ์ ICU ค้างในผล · ไทยค่า 1 ⇒ มีเลข 1 ไม่มีไวยากรณ์ค้าง", () => {
+    const T = pfn(I18N, "bookT"); const en = T("en") as AnyFn, th = T("th") as AnyFn;
+    const keys: string[] = []; const walkK = (o: unknown, p: string) => { const r = asRec(o); if (!r) { if (typeof o === "string" && /\{[^}]+\}[^{}]{0,3}seat|\{\w+,\s*plural/i.test(o)) keys.push(p); return; } for (const [k, v] of Object.entries(r)) walkK(v, p ? `${p}.${k}` : k); }; walkK(msgOf("en"), "");
+    ok(keys.length >= 6, `พบข้อความ seats ${keys.length} (ตัวควบคุม: ต้อง ≥ 6 — ${fmt(keys)})`);
+    const vars = (n: number) => ({ n, left: n, want: 3, count: n, total: 5, min: 1, max: 2 });
+    const one = keys.map((k) => [k, String(en(k, vars(1)))]).filter(([, v]) => /\b1 seats\b/i.test(v) || /plural|\{/.test(v));
+    const two = keys.map((k) => [k, String(en(k, vars(2)))]).filter(([, v]) => !/\b2 seats\b/i.test(v) && /\b2 seat\b/i.test(v));
+    const thBad = keys.map((k) => [k, String(th(k, vars(1)))]).filter(([, v]) => /plural|\{/.test(v));
+    debt(!one.length && !two.length && !thBad.length, `en ค่า 1: ${fmt(one.slice(0, 3))} · en ค่า 2: ${fmt(two.slice(0, 2))} · th: ${fmt(thBad.slice(0, 2))}`);
+  });
+  groupLine("D");
+
+  // ═══════════════ V6 คำสั่ง SQL ของหน้า (ฟิกซ์เจอร์ V ชุดเดียวกับ qc-trips-w1.5a) ═══════════════
+  console.log("\n── V6: คำสั่ง SQL ของหน้าไม่เพิ่ม (requested ไม่เพิ่มคำสั่ง) ──");
+  const V6_MEASURED: Record<string, number> = {};
+  const pageSql = async (id: string): Promise<number> => {
+    const ck = bookClientKey(nextIp());
+    if (id === "P1") return (await measure(() => pfn(PUBI, "openBookShop")({ shop: SA, query: { lang: "th" }, acceptLanguage: "th", clientKey: ck }, { now: NOW_V6 }) as Promise<Rec>)).n;
+    const query: Rec = id === "P2" ? { lang: "th" } : { lang: "th", m: V6_DATE.slice(0, 7), d: V6_DATE };
+    const sel: Rec = id === "P4" ? { "n.ADULT": "2", "n.CHILD": "1" } : {};
+    const run = async () => {
+      const r = (await pfn(PUBI, "openBookProduct")({ shop: SA, productSlug: PRD.V!.slug, query: { ...query, ...sel }, acceptLanguage: "th", clientKey: ck, countView: false }, { now: NOW_V6 })) as Rec;
+      const vm = asRec(r.vm); const chosen = slotsOf(vm).find((s) => s.selected === true && s.selectable === true);
+      if (r.ok === true && asRec(vm?.cta)?.enabled === true && chosen) await pfn(BSI, "quoteBookSelection")({ shop: SA, productSlug: PRD.V!.slug, query: { lang: "th", m: vm?.month, d: asRec(vm?.selected)?.date, ...(chosen.token ? { t: chosen.token } : {}), ...sel }, acceptLanguage: "th", clientKey: ck }, { now: NOW_V6 });
+      return r;
+    };
+    return (await measure(run)).n;
+  };
+  for (const id of ["P1", "P2", "P3", "P4"]) {
+    await st(`V6-${id.slice(1)}`, `[db] V6 ${id}: คำสั่ง SQL ของหน้า (ฟิกซ์เจอร์ V · นาฬิกาตรึง) ≤ ค่าตรึงรอบ 0 ของ a (${V6_PIN[id]})`, async () => { needFx(); const n = await pageSql(id); V6_MEASURED[id] = n; ok(n <= V6_PIN[id]!, `${n} > ${V6_PIN[id]}`); });
+  }
+  console.log(`  ℹ️ V6 วัดได้: ${fmt(V6_MEASURED)}`);
+  groupLine("V6");
+
+  // ═══════════════ H หน้าเว็บจริง (--base) ═══════════════
+  console.log("\n── H: หน้าเว็บจริง ──");
+  const L = () => `/book/${SA}/t/${PRD.L!.slug}`;
+  const textNoLive = (b: string, lang: "th" | "en") => { const m = msgOf(lang); return LIVE_KEYS.filter((k) => k !== "tz.device").map((k) => String(keyAt(m, k) ?? "")).filter((x) => x.length > 3 && b.includes(x)); };
+  await st("H-1", "[http] endpoint บนเซิร์ฟเวอร์จริง: GET 200 (หัว/คีย์ตาม §3.2 · sig = loadBookLive) · ร้าน/สินค้าไม่มี ⇒ 404 body เดียว · POST ⇒ 405 · ถังเต็มของ IP นั้น ⇒ 429 + Retry-After · ไม่มี Set-Cookie ทุกแบบ", async () => {
+    needBase(); needFx(); const t = tok(DEP.L10a!);
+    const g = await get(`${L()}/live?m=${M}&d=${DL(10)}&t=${t}`); built(g.headers.get("content-type")?.includes("json"), `ยังไม่มี endpoint (HTTP ${g.status} ${g.headers.get("content-type")})`);
+    const b = asRec(JSON.parse(g.html)); const lv = await live({ m: M, d: DL(10), t });
+    eq([g.status, Object.keys(b ?? {}).sort(), b?.sig, b?.pick, g.headers.get("cache-control"), g.headers.get("x-robots-tag"), (g.headers.get("content-type") ?? "").replace(/\s+/g, "").toLowerCase()], [200, ["next", "pick", "sig", "v"], lv.sig, "OPEN", HDR_WANT[0], "noindex", HDR_WANT[2]], "200");
+    const n1 = await get(`/book/nope-${STAMP}/t/x/live?m=${M}`), n2 = await get(`${L().replace(PRD.L!.slug, PRD.X!.slug)}/live?m=${M}`); eq([n1.status, n1.html, n2.status, n2.html], [404, `{"v":1,"code":"NOT_FOUND"}`, 404, `{"v":1,"code":"NOT_FOUND"}`], "404");
+    const po = await get(`${L()}/live?m=${M}`, {}, "POST"); eq(po.status, 405, "POST");
+    const ip = nextIp(); await insertRow("ChatRateBucket", { id: rid("rb"), key: `trips:book:${tA}:${bookClientKey(ip)}`, count: 120, windowStart: new Date(), updatedAt: new Date() });
+    const rl = await get(`${L()}/live?m=${M}`, { "x-forwarded-for": ip }); const rb = asRec(JSON.parse(rl.html));
+    eq([rl.status, rb?.code, rl.headers.get("retry-after"), [g, n1, rl].map((x) => x.headers.get("set-cookie"))], [429, "RATE_LIMITED", String(rb?.retryAfterSec), [null, null, null]], "429");
+  });
+  /** ลิงก์ที่คาดตามตาราง §1.3 ข้อ 6 (จาก VM ที่แสดง) */
+  const goneWant = (q0: { lang?: string; n?: Record<string, string> }, vm: Rec, token: string | null) => {
+    const bookHref = pfn(PCI, "bookHref"), sel = pfn(BCI, "bookSelectHref"); const m = String(vm.month), d = String(asRec(vm.selected)?.date), lang = q0.lang ?? null;
+    return { FULL: q0.n && Object.keys(q0.n).length ? sel(SA, { productSlug: PRD.L!.slug, query: { ...(lang ? { lang } : {}), m, d, ...(token ? { t: token } : {}), ...q0.n } }, "SOLD_OUT") : bookHref(SA, PRD.L!.slug, { lang, m, d }),
+      CLOSED: bookHref(SA, PRD.L!.slug, { lang, m, d }), NOT_RUNNING: bookHref(SA, PRD.L!.slug, { lang, m, d }), PAST: bookHref(SA, PRD.L!.slug, { lang, m }) };
+  };
+  await st("H-2", "[http] props ของตัวเกาะ (HTML เซิร์ฟเวอร์ · ไม่รันสคริปต์): book-live ตัวเดียว data-state=off ว่าง min-h-6 ต่อจาก book-cal ไม่อยู่ในแถบล่าง · book-tz-device ไม่มีใน HTML เซิร์ฟเวอร์ · RSC payload: href = bookLiveHref(วัน/รอบที่แสดง) · sig = loadBookLive · departAtMs = เวลาออกของรอบที่แสดง · goneHrefs ตาราง §1.3 ข้อ 6 — P2 (ไม่มีพารามิเตอร์ ⇒ ตรึงวันที่แสดง) · P3 th/en · P4 มี n.* + t · สินค้าไม่มีรอบ ⇒ ไม่มีตัวเกาะ", async () => {
+    needBase(); needFx(); const bad: string[] = []; const t = tok(DEP.L10a!), t2 = tok(DEP.L10b!);
+    const cases: { name: string; path: string; q: { lang?: string; n?: Record<string, string> }; want: { d: string; t: string | null; dep: string } }[] = [
+      { name: "P2", path: L(), q: {}, want: { d: DL(10), t: null, dep: DEP.L10a! } },
+      { name: "P3.th", path: `${L()}?lang=th&m=${M}&d=${DL(10)}`, q: { lang: "th" }, want: { d: DL(10), t: null, dep: DEP.L10a! } },
+      { name: "P3.en.t", path: `${L()}?lang=en&m=${M}&d=${DL(10)}&t=${t2}`, q: { lang: "en" }, want: { d: DL(10), t: t2, dep: DEP.L10b! } },
+      { name: "P4", path: `${L()}?lang=th&m=${M}&d=${DL(10)}&t=${t}&n.ADULT=2`, q: { lang: "th", n: { "n.ADULT": "2" } }, want: { d: DL(10), t, dep: DEP.L10a! } }];
+    for (const c of cases) {
+      const g = await get(c.path); const f = await liveDom(g.html); const lp = liveProps(g.html);
+      if (f.lives === 0 && !bStarted) throw new NotBuilt(`${c.name}: ยังไม่มี book-live`);
+      if (g.status !== 200 || f.lives !== 1 || f.state !== "off" || f.text !== "" || !/\bmin-h-6\b/.test(f.cls) || !f.afterCal || f.inBar || f.tzDevice !== 0) bad.push(`${c.name}: HTTP ${g.status} ×${f.lives} state ${f.state} text "${f.text.slice(0, 30)}" cls ${f.cls.slice(0, 40)} หลังปฏิทิน ${f.afterCal} ในแถบล่าง ${f.inBar} tz-device ${f.tzDevice}`);
+      // หน้าแสดงรอบไหนจริง (รอบ selected ของ VM เดียวกับที่หน้าใช้)
+      const qy: Rec = Object.fromEntries(new URL(c.path, "http://x").searchParams); const vm = asRec((await openProduct(PRD.L!.slug, qy)).vm)!; const shown = slotsOf(vm).find((s) => s.selected === true);
+      const wantT = (shown?.token as string | null | undefined) ?? null; if (c.want.t && wantT !== c.want.t) bad.push(`${c.name}: VM เลือกรอบ ${String(wantT)} ≠ ${c.want.t} (ฟิกซ์เจอร์)`);
+      const wantHref = pfn(PCI, "bookLiveHref")(SA, PRD.L!.slug, { m: vm.month, d: asRec(vm.selected)?.date, t: wantT }); const lv = await live({ m: vm.month, d: asRec(vm.selected)?.date, t: wantT });
+      const gw = goneWant(c.q, vm, wantT);
+      if (!isDeepStrictEqual(lp.hrefs, [wantHref])) bad.push(`${c.name}: href ${fmt(lp.hrefs)} ≠ ${wantHref}`);
+      if (!lp.sigs.includes(String(lv.sig))) bad.push(`${c.name}: sig ${fmt(lp.sigs)} ไม่มี ${String(lv.sig)}`);
+      if (!lp.departs.length || !lp.departs.every((x) => x === BKK(c.want.d, c.want.dep === DEP.L10b ? "13:00" : "08:00").getTime())) bad.push(`${c.name}: departAtMs ${fmt(lp.departs)}`);
+      if (!lp.gone || lp.goneN !== 1 || !(["FULL", "CLOSED", "NOT_RUNNING", "PAST"] as const).every((k) => lp.gone![k] === gw[k])) bad.push(`${c.name}: goneHrefs ${fmt(lp.gone)} ≠ ${fmt(gw)}`);
+    }
+    const gz = await get(`/book/${SA}/t/${PRD.Z!.slug}?m=${M}`); const fz = await liveDom(gz.html); if (gz.status !== 200 || fz.lives !== 0 || liveProps(gz.html).hrefs.length) bad.push(`สินค้าไม่มีรอบ: HTTP ${gz.status} book-live ×${fz.lives}`);
+    ok(bad.length === 0, bad.slice(0, 4).join(" · "));
+  });
+  await st("H-3", "[http] V7 ปิด JS: P2–P4 th/en = 200 · ไม่มีข้อความ live.* ในหน้า · book-tz-device ไม่มี · ข้อความ book-tz-note เหมือนเดิม (เวลาร้าน) · ปุ่ม + (ฟอร์ม GET) ⇒ 200 มีแผงเลือก · ฟอร์มถือที่ยังเป็น POST server action · เบราว์เซอร์จริงปิด JS: book-live ว่าง data-state=off", async () => {
+    needBase(); needFx(); const bad: string[] = [];
+    for (const lang of ["th", "en"] as const) for (const p of [`${L()}?lang=${lang}`, `${L()}?lang=${lang}&m=${M}&d=${DL(11)}`, `${L()}?lang=${lang}&m=${M}&d=${DL(11)}&n.ADULT=2`]) {
+      const g = await get(p); const f = await liveDom(g.html); const leak = textNoLive(f.body, lang);
+      if (g.status !== 200 || leak.length || f.tzDevice || !/GMT\+7/.test(f.tzNote)) bad.push(`${p.replace(L(), "")}: HTTP ${g.status} ข้อความสด ${fmt(leak)} tz-device ${f.tzDevice} tz-note "${f.tzNote.slice(0, 50)}"`);
+    }
+    const g4 = await get(`${L()}?lang=th&m=${M}&d=${DL(11)}&n.ADULT=2`);
+    const forms = await (await dom()).evaluate<{ plus: string | null; hold: string | null }>(String.raw`((html) => { const d = new DOMParser().parseFromString(html, "text/html"); const s = d.querySelector('[data-testid="book-select"]');
+      const b = s ? [...s.querySelectorAll('form[method="get" i] button')].find((x) => !x.hasAttribute("disabled") && x.textContent.trim() === "+") : null;
+      const u = b ? (() => { const f = b.form; const q = new URLSearchParams([...f.querySelectorAll("input[name]")].map((i) => [i.name, i.value])); return (f.getAttribute("action") || "").replace(/#.*/, "") + "?" + q; })() : null;
+      const h = d.querySelector('[data-testid="book-continue"]'); const hf = h && (h.form || h.closest("form")); return { plus: u, hold: hf ? (hf.getAttribute("method") || "get") + "|" + (hf.getAttribute("action") || "") : null }; })(${JSON.stringify(g4.html)})`);
+    if (!forms.plus) bad.push("ไม่มีปุ่ม +"); else { const g = await get(forms.plus); if (g.status !== 200 || !/data-testid="book-select"/.test(g.html)) bad.push(`ปุ่ม + ⇒ ${g.status}`); }
+    if (!forms.hold || !/^post\|/i.test(forms.hold)) bad.push(`ฟอร์มถือที่ ${forms.hold}`);
+    const { p } = await openPage(`${L()}?lang=th&m=${M}&d=${DL(11)}`, { w: 390, js: false });
+    try { const s = await p.evaluate<{ n: number; st: string | null; tx: string }>(`(() => { const l = document.querySelectorAll('[data-testid="book-live"]'); return { n: l.length, st: l[0] ? l[0].getAttribute("data-state") : null, tx: l[0] ? l[0].textContent.trim() : "" }; })()`);
+      if (!bStarted && s.n === 0) throw new NotBuilt("ยังไม่มี book-live"); if (s.n !== 1 || s.st !== "off" || s.tx) bad.push(`เบราว์เซอร์ปิด JS: ${fmt(s)}`); } finally { await p.close(); }
+    ok(bad.length === 0, bad.slice(0, 4).join(" · "));
+  });
+  await st("H-4", "[http] เบราว์เซอร์เปิด JS (390 · reduced-motion): โหลดแล้ว book-live พร้อม (ไม่ใช่ off) · ข้อความสดว่าง (ไม่ประกาศตอนโหลด) · ไม่มี error ไฮเดรต · ถือจริงหลังเปิดหน้า: (A) หน้า d=11 ไม่มี n.* — วัน 11 เหลือ 4 ⇒ ≤ 80 วิ รีเฟรชเอง (ตัวเลขใหม่ LOW · book-live-note มีข้อความ · ไม่โหลดหน้าใหม่ · ตำแหน่งเลื่อนเดิม · ไม่มีแอนิเมชัน) (B) หน้า P4 รอบ 08:00 วัน 10 + n.ADULT=2 — รอบเต็ม ⇒ ≤ 80 วิ data-state=gone · data-pick=FULL · ลิงก์ = bookSelectHref(…SOLD_OUT) · ไม่รีเฟรช (รอบยังแสดงเดิม)", async () => {
+    needBase(); needFx(); const t = tok(DEP.L10a!);
+    const pA = `${L()}?lang=th&m=${M}&d=${DL(11)}`, pB = `${L()}?lang=th&m=${M}&d=${DL(10)}&t=${t}&n.ADULT=2`;
+    const A = await openPage(pA, { w: 390, js: true }), B = await openPage(pB, { w: 390, js: true }); const ids: string[] = [];
+    type Snap = { st: string | null; note: string; pick: string | null; alt: string | null; mark: boolean; sy: number; slot0: string | null; anim: number };
+    const snap = (p: Pg) => p.evaluate<Snap>(`(() => { const l = document.querySelector('[data-testid="book-live"]'), n = document.querySelector('[data-testid="book-live-note"]'), a = document.querySelector('[data-testid="book-live-alternatives"]');
+      return { st: l ? l.getAttribute("data-state") : null, note: n ? n.textContent.trim() : "", pick: n ? n.getAttribute("data-pick") : null, alt: a ? a.getAttribute("href") : null, mark: window.__w15b === 1, sy: Math.round(scrollY),
+        slot0: (document.querySelector('[data-testid="book-slot-0"]') || { getAttribute: () => null }).getAttribute("data-state"), anim: document.getAnimations().length }; })()`);
+    try {
+      await sleep(2_500); const a0 = await snap(A.p), b0 = await snap(B.p);
+      if (!bStarted && a0.st === null) throw new NotBuilt("ยังไม่มี book-live");
+      const errs0 = [...A.errs, ...B.errs].filter((e) => HYDRATION_RE.test(e));
+      ok(a0.st !== null && a0.st !== "off" && !a0.note && b0.st !== null && b0.st !== "off" && !b0.note && !errs0.length, `หลังโหลด: A ${fmt(a0)} · B ${fmt(b0)} · ไฮเดรต ${fmt(errs0)}`);
+      for (const x of [A.p, B.p]) await x.evaluate(`(() => { window.__w15b = 1; window.scrollTo(0, 300); })()`);
+      const syA = (await snap(A.p)).sy;
+      ids.push(...(await holdSeats("L11", 4)), ...(await holdSeats("L10a", 8)));
+      let a1 = await snap(A.p), b1 = await snap(B.p);
+      for (let i = 0; i < 40 && !((a1.slot0 === "LOW" && a1.note) && b1.st === "gone"); i++) { await sleep(2_000); a1 = await snap(A.p); b1 = await snap(B.p); }
+      const gw = goneWant({ lang: "th", n: { "n.ADULT": "2" } }, asRec((await openProduct(PRD.L!.slug, { lang: "th", m: M, d: DL(10), t })).vm)!, t);
+      const bad: string[] = [];
+      if (!(a1.slot0 === "LOW" && a1.note && a1.mark && Math.abs(a1.sy - syA) <= 2 && a1.anim === 0)) bad.push(`A (รีเฟรชเอง): ${fmt(a1)} (เลื่อนเดิม ${syA})`);
+      if (!(b1.st === "gone" && b1.pick === "FULL" && b1.alt === gw.FULL && b1.mark && b1.slot0 === "OPEN" && b1.note)) bad.push(`B (รอบเต็ม): ${fmt(b1)} · ลิงก์ที่คาด ${gw.FULL}`);
+      const errs = [...A.errs, ...B.errs].filter((e) => HYDRATION_RE.test(e)); if (errs.length) bad.push(`ไฮเดรต ${fmt(errs)}`);
+      ok(bad.length === 0, bad.join(" · "));
+    } finally { await releaseAll(ids).catch((e) => console.log(`  ⚠️ ปล่อยที่ H-4: ${errMsg(e)}`)); await A.p.close(); await B.p.close(); }
+  });
+  await st("H-5", "[http] เขตเวลาเครื่อง (เบราว์เซอร์เปิด JS): Europe/London + รอบเดือน M (GMT+0) ⇒ book-tz-device = tz.device แทน {offset} = \"+0\" · รอบกรกฎาคม (DST) ⇒ \"+1\" (ตามวันเดินทาง ไม่ใช่วันนี้) · Asia/Bangkok ⇒ ไม่มี · ปิด JS ⇒ ไม่มี · ข้อความเวลาร้าน (book-tz-note ส่วนเดิม · เวลารอบ) ไม่เปลี่ยนตามเขตเครื่อง · ไม่มี error ไฮเดรต", async () => {
+    needBase(); needFx(); const bad: string[] = [];
+    const tpl = (lang: "th" | "en") => String(keyAt(msgOf(lang), "tz.device") ?? "");
+    const read0 = (p: Pg) => p.evaluate<{ dev: string[]; note: string; slot: string }>(`(() => ({ dev: [...document.querySelectorAll('[data-testid="book-tz-device"]')].map((x) => x.textContent.replace(/\\s+/g, " ").trim()), note: (document.querySelector('[data-testid="book-tz-note"]') || { textContent: "" }).textContent.replace(/\\s+/g, " ").trim(),
+      slot: (document.querySelector('[data-testid="book-slot-0"] span') || { textContent: "" }).textContent.trim() }))()`);
+    const runs: [string, string, "th" | "en", string, boolean, string | null][] = [
+      ["Bangkok", `${L()}?lang=en&m=${M}&d=${DL(11)}`, "en", "Asia/Bangkok", true, null], ["London เดือน M", `${L()}?lang=en&m=${M}&d=${DL(11)}`, "en", "Europe/London", true, "+0"],
+      ["London กรกฎาคม", `/book/${SA}/t/${PRD.T!.slug}?lang=th&m=${DST_DATE.slice(0, 7)}&d=${DST_DATE}`, "th", "Europe/London", true, "+1"], ["London ปิด JS", `${L()}?lang=en&m=${M}&d=${DL(11)}`, "en", "Europe/London", false, null]];
+    let shopNote = "", shopSlot = "";
+    for (const [name, path, lang, tz, js, off] of runs) {
+      const { p, errs } = await openPage(path, { w: 390, js, tz });
+      try { if (js) await sleep(1_500); const r = await read0(p); const hy = errs.filter((e) => HYDRATION_RE.test(e));
+        if (name === "Bangkok") { shopNote = r.note; shopSlot = r.slot; }
+        const want = off === null ? [] : [tpl(lang).replace("{offset}", off)];
+        if (off !== null && !bStarted && r.dev.length === 0) throw new NotBuilt("ยังไม่มี book-tz-device");
+        if (!(r.dev.length === want.length && r.dev.every((x, i) => x.includes(want[i]!))) || hy.length) bad.push(`${name}: tz-device ${fmt(r.dev)} ≠ ${fmt(want)} · ไฮเดรต ${fmt(hy)}`);
+        if (name === "London เดือน M" && shopNote && (!r.note.startsWith(shopNote.slice(0, 20)) || r.slot !== shopSlot)) bad.push(`เวลาร้านเปลี่ยนตามเขตเครื่อง: "${r.note.slice(0, 60)}" / ${r.slot} ≠ ${shopSlot}`);
+      } finally { await p.close(); }
+    }
+    ok(bad.length === 0, bad.slice(0, 4).join(" · "));
+  });
+  await st("H-6", "[http] หนี้ 1 (พหูพจน์) บนหน้าอังกฤษจริง: รอบวัน 15 เหลือ 1 ที่ (P3 · P4 · ก้อนรอบเต็มเมื่อขอ 3 + e=SOLD_OUT) ⇒ ไม่มี \"1 seats\" ในข้อความที่มองเห็น (ตัวควบคุม: หน้ามีรอบ LOW + ก้อน book-full จริง)", async () => {
+    needBase(); needFx(); const t = tok(DEP.L15!); const bad: string[] = []; let ctl = 0;
+    for (const p of [`${L()}?lang=en&m=${M}&d=${DL(15)}`, `${L()}?lang=en&m=${M}&d=${DL(15)}&t=${t}&n.ADULT=1`, `${L()}?lang=en&m=${M}&d=${DL(15)}&t=${t}&n.ADULT=3&e=SOLD_OUT`]) {
+      const g = await get(p); const f = await liveDom(g.html); if (f.slots.includes("LOW")) ctl++; if (p.includes("SOLD_OUT") && /data-testid="book-full"/.test(g.html)) ctl++;
+      const hit = f.body.match(/.{0,30}\b1 seats\b.{0,20}/gi); if (hit) bad.push(`${p.replace(L(), "")}: ${fmt(hit.slice(0, 2))}`);
+    }
+    ok(ctl === 4, `ตัวควบคุม: รอบ LOW/ก้อนรอบเต็มไม่ครบ (${ctl}/4)`);
+    debt(bad.length === 0, bad.join(" · "));
+  });
+  await st("H-7", "[http] หนี้ 2 (เตือนก่อนกดถือที่): P4 อังกฤษ/ไทย รอบเหลือ 1 + n.ADULT=3 (ไม่มี e) ⇒ data-testid=book-pax-over ในแผงเลือก ข้อความมีเลขที่ว่าง (1) · n.ADULT=1 ⇒ ไม่มี (ตัวควบคุม: แผงเลือกมีจริงทั้งสองกรณี)", async () => {
+    needBase(); needFx(); const t = tok(DEP.L15!); const bad: string[] = [];
+    for (const lang of ["en", "th"]) {
+      const over = await liveDom((await get(`${L()}?lang=${lang}&m=${M}&d=${DL(15)}&t=${t}&n.ADULT=3`)).html), fine = await liveDom((await get(`${L()}?lang=${lang}&m=${M}&d=${DL(15)}&t=${t}&n.ADULT=1`)).html);
+      ok(over.select && fine.select, `ตัวควบคุม ${lang}: ไม่มีแผงเลือก (${over.select}/${fine.select})`);
+      if (!(over.paxOver.n === 1 && over.paxOver.inSelect && /\b1\b|๑/.test(over.paxOver.text)) || fine.paxOver.n !== 0) bad.push(`${lang}: เกิน ⇒ ${fmt(over.paxOver)} · ไม่เกิน ⇒ ×${fine.paxOver.n}`);
+    }
+    debt(bad.length === 0, bad.join(" · "));
+  });
+  await st("H-8", "[http] หนี้ 3 (ผังที่ 1440 ปิด JS): ลง …e=SOLD_OUT#book-select (ขอ 3 · เหลือ 1) ที่ 1440×900 ⇒ หัวก้อน book-full มองเห็น (top ≥ 0) และแถว book-pax-ADULT อยู่ในจอทั้งแถว (bottom ≤ 900) · th/en (ตัวควบคุม: 390×844 วัดได้จริง · เลื่อนลงสุดแล้วตัววัดบอกว่าไม่อยู่ในจอ)", async () => {
+    needBase(); needFx(); const t = tok(DEP.L15!); const bad: string[] = []; let ctl = "";
+    const measureP = (p: Pg) => p.evaluate<{ full: number | null; paxTop: number | null; paxBot: number | null; vh: number }>(`(() => { const r = (s) => { const e = document.querySelector(s); return e ? e.getBoundingClientRect() : null; }; const f = r('[data-testid="book-full"]'), x = r('[data-testid="book-pax-ADULT"]');
+      return { full: f ? Math.round(f.top) : null, paxTop: x ? Math.round(x.top) : null, paxBot: x ? Math.round(x.bottom) : null, vh: innerHeight }; })()`);
+    const vis = (m: { full: number | null; paxTop: number | null; paxBot: number | null; vh: number }) => m.full !== null && m.full >= -1 && m.paxTop !== null && m.paxTop >= 0 && m.paxBot !== null && m.paxBot <= m.vh;
+    for (const lang of ["en", "th"]) {
+      const path = `${L()}?lang=${lang}&m=${M}&d=${DL(15)}&t=${t}&n.ADULT=3&e=SOLD_OUT#book-select`;
+      const s = await openPage(path, { w: 390, h: 844, js: false }); try { const m = await measureP(s.p); await s.p.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)"); const m2 = await measureP(s.p); if (m.full === null || m.full < -1 || m.paxTop === null || vis(m2)) ctl += `${lang} 390 ${fmt(m)} / ลงสุด ${fmt(m2)} `; } finally { await s.p.close(); }
+      const w = await openPage(path, { w: 1440, h: 900, js: false }); try { const m = await measureP(w.p); if (!vis(m)) bad.push(`${lang} 1440: ${fmt(m)}`); } finally { await w.p.close(); }
+    }
+    ok(!ctl, `ตัวควบคุม: ${ctl}`);
+    debt(bad.length === 0, bad.join(" · "));
+  });
+  // ── V8 หน้านอก /book (ค่าตั้งต้น + ตัวตัดรุ่น 4 ของ trips-w15-v8 · แบบ qc-trips-w1.5a H-9) ──
+  await st("H-9", "[http] V8: HTML ของหน้านอก /book 7 หน้า (/ th/en · /login · /app + /app/settings/branding ล็อกอินเจ้าของร้าน seed th/en · /b/<slug>) เท่าค่าตั้งต้น W1.5a ทุกไบต์หลัง normV8 รุ่น 4 + หัวตอบเท่าเดิม + สถานะเดิม · ไม่มี x-middleware-*", async () => {
+    needBase(); const base = asRec(JSON.parse(read(V8_FILE) || "null")); ok(base && Array.isArray(base.pages) && base.norm === V8_NORM, `ค่าตั้งต้นไม่ใช่รุ่น ${V8_NORM}`);
+    const owner0 = FX.SHOP_DIVE.users[0]!; const u = (await q<{ id: string }>(`SELECT id FROM "User" WHERE email = $1`, [owner0.email]))[0]; ok(u, "ไม่พบเจ้าของร้าน seed");
+    const token = "w15b" + randomBytes(24).toString("hex"); const sid = rid("s"); const ttl = new Date(Date.now() + 3_600_000);
+    const hash = (await import("@/lib/core/hash")) as { sha256: (s: string) => string };
+    await insertRow("Session", { id: sid, userId: u!.id, tokenHash: hash.sha256(token), userAgent: "qc-trips-w1.5b", idleExpiresAt: ttl, expiresAt: ttl, createdAt: new Date(), updatedAt: new Date() }); sessionIds.push(sid);
+    const app = `shark_session=${token}; shark_tenant=${FX.SHOP_DIVE.tenant.id}`;
+    const pages = [{ name: "home", path: "/", cookie: "" }, { name: "home-en", path: "/", cookie: "LOCALE=en" }, { name: "login", path: "/login", cookie: "" }, { name: "app", path: "/app", cookie: app },
+      { name: "app-branding", path: "/app/settings/branding", cookie: app }, { name: "app-branding-en", path: "/app/settings/branding", cookie: `${app}; LOCALE=en` }, { name: "portal", path: `/b/${FX.SHOP_DIVE.tenant.slug}`, cookie: "" }];
+    const buildIdOf = (html: string) => /"buildId":"([^"]+)"|\\"b\\":\\"([^\\"]+)\\"|"b":"([^"]+)"/.exec(html)?.slice(1).find(Boolean) ?? null;
+    const bad: string[] = [];
+    for (const pg0 of pages) {
+      const b = (base!.pages as Rec[]).find((x) => x.name === pg0.name); if (!b) { bad.push(`${pg0.name} ไม่มีในค่าตั้งต้น`); continue; }
+      let g: Got | null = null, today = ""; for (let k = 0; k < 2; k++) { const a0 = bkkYmd(Date.now()); g = await get(pg0.path, pg0.cookie ? { cookie: pg0.cookie } : {}); today = bkkYmd(Date.now()); if (a0 === today) break; }
+      const td = V8_TODAY_PAGES.has(pg0.name) ? today : null; const s = sha(normV8(g!.html, buildIdOf(g!.html), td)); const hd = hdrList(g!.headers), bh = hdrList(b.headers as string[]);
+      if (g!.status !== b.status || g!.location !== b.location) bad.push(`${pg0.name} สถานะ ${g!.status} ≠ ${String(b.status)}`);
+      if (s !== b.sha256) bad.push(`${pg0.name} HTML ต่าง${td ? ` (วันนี้ ${td} ${fmt(todayHits(g!.html, td))})` : ""}`);
+      if (!isDeepStrictEqual(hd, bh)) bad.push(`${pg0.name} หัวต่าง: เพิ่ม ${fmt(hd.filter((x) => !bh.includes(x)))} ขาด ${fmt(bh.filter((x) => !hd.includes(x)))}`);
+      if (hd.some((x) => x.startsWith("x-middleware-"))) bad.push(`${pg0.name} มี x-middleware-*`);
+    }
+    ok(bad.length === 0, bad.slice(0, 4).join(" · "));
+  });
+  groupLine("H");
+  exitCode = cks.some((c) => c.res !== "PASS" && c.res !== "SKIP") ? 1 : 0;
+} catch (e) {
+  record("FATAL", "ข้อสอบล้มกลางทาง (ไม่ควรเกิด)", "FAIL", errMsg(e));
+  exitCode = 1;
+} finally {
+  try { if (holdIdsAll.length) console.log(`  ⚠️ hold ค้างก่อนลบร้าน ${holdIdsAll.length} (ลบไปพร้อมร้านชั่วคราว)`); } catch { /* */ }
+  try { const PUB = (await import("@/lib/platform/trips-public")) as { bookClientKey: (ip: string) => string | null }; const ks = [...new Set(ipsUsed.map((ip) => PUB.bookClientKey(ip)).filter(Boolean))] as string[];
+    for (let i = 0; i < ks.length; i += 200) await pool.query(`DELETE FROM "ChatRateBucket" WHERE key = ANY($1::text[])`, [ks.slice(i, i + 200).flatMap((k) => [`trips:book:none:${k}`, `trips:token:none:${k}`])]); } catch (e) { console.log(`  ⚠️ cleanup ถังของเครื่อง: ${errMsg(e)}`); }
+  try { if (sessionIds.length) await pool.query(`DELETE FROM "Session" WHERE id = ANY($1::text[])`, [sessionIds]); } catch (e) { console.log(`  ⚠️ cleanup session: ${errMsg(e)}`); }
+  try { await cleanupTenants(tenantIds); await cleanupUsers(); } catch (e) { console.log(`  ⚠️ cleanup: ${errMsg(e)}`); }
+  try {
+    const left = (await q<{ n: number }>(`SELECT count(*)::int AS n FROM "Tenant" WHERE slug LIKE $1`, [`${SLUG}%`]))[0]?.n ?? -1;
+    const leftU = (await q<{ n: number }>(`SELECT count(*)::int AS n FROM "User" WHERE email LIKE $1`, [`${EMAIL_PREFIX}%`]))[0]?.n ?? -1;
+    const leftS = (await q<{ n: number }>(`SELECT count(*)::int AS n FROM "Session" WHERE "userAgent" = 'qc-trips-w1.5b'`))[0]?.n ?? -1;
+    const seedHolds = (await q<{ n: number }>(`SELECT count(*)::int AS n FROM "TripHold" WHERE "tenantId" = $1 AND status = 'ACTIVE'`, [FX.SHOP_DIVE.tenant.id]))[0]?.n ?? -1;
+    const tmpHolds = (await q<{ n: number }>(`SELECT count(*)::int AS n FROM "TripHold" h JOIN "Tenant" t ON t.id = h."tenantId" WHERE t.slug LIKE $1`, [`${SLUG}%`]))[0]?.n ?? -1;
+    console.log(`  🧹 หลังลบ: ร้านชั่วคราวค้าง ${left} · ผู้ใช้ชั่วคราวค้าง ${leftU} · session ค้าง ${leftS} · hold ของร้านชั่วคราวค้าง ${tmpHolds} · hold ACTIVE ร้าน seed ก่อน ${seedActiveBefore} หลัง ${seedHolds}`);
+  } catch (e) { console.log(`  ⚠️ ตรวจของค้าง: ${errMsg(e)}`); }
+  try { await browser?.close(); } catch { /* */ }
+  try { const { rmSync } = await import("node:fs"); for (const d of [profile, `/tmp/snap-private-tmp/snap.chromium${profile}`]) rmSync(d, { recursive: true, force: true }); } catch { /* */ }
+  try { const dbm = await tryImport("@/lib/core/db"); const p = asRec(dbm.mod?.prisma); const dc = p?.$disconnect; if (typeof dc === "function") await (dc as AnyFn).call(p); } catch { /* */ }
+  try { await qcPrisma.$disconnect(); } catch { /* */ }
+  await pool.end().catch(() => undefined);
+}
+function execOk(args: string[]): boolean { try { execFileSync("git", ["-C", ROOT, ...args], { stdio: "ignore" }); return true; } catch { return false; } }
+function listAll(rel: string): string[] { const abs = join(ROOT, rel); if (!existsSync(abs)) return []; const out: string[] = []; for (const n of readdirSync(abs)) { const p = join(rel, n); if (statSync(join(ROOT, p)).isDirectory()) out.push(...listAll(p)); else out.push(p); } return out; }
+const by = (r: Res) => cks.filter((c) => c.res === r).map((c) => c.id);
+const groupsOut: Record<string, string> = {};
+for (const c of cks) { const g = c.id.replace(/-\d+$/, ""); const [p0, t0] = (groupsOut[g] ?? "0/0").split("/").map(Number); groupsOut[g] = `${(p0 ?? 0) + (c.res === "PASS" ? 1 : 0)}/${(t0 ?? 0) + 1}`; }
+console.log(`\n===== QC TRIPS W1.5b · หน้าจอง: ที่ว่างสด + เขตเวลาเครื่อง + หนี้มติรอบ 7 =====\nผ่าน ${by("PASS").length}/${cks.length} · ยังไม่สร้าง ${by("NOTBUILT").length} · ไม่ผ่าน ${by("FAIL").length} · ข้าม ${by("SKIP").length}${BASE_URL ? "" : " (ไม่มี --base)"}`);
+console.log(`ต่อกลุ่ม: ${Object.entries(groupsOut).map(([g, v]) => `${g} ${v}`).join(" · ")}`);
+console.log(`JSON_SUMMARY ${JSON.stringify({ suite: LABEL, base: BASE_URL || null, total: cks.length, passed: by("PASS").length, notBuilt: by("NOTBUILT"), failed: by("FAIL"), skipped: by("SKIP"), groups: groupsOut })}`);
+process.exit(exitCode);

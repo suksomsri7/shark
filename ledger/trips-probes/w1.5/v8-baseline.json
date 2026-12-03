@@ -96,7 +96,7 @@
    "status": 200,
    "location": null,
    "bytes": 548396,
-   "sha256": "55d0e82c5e9a50a45c0553ee68ceedab0c2ced6e59a503aa4ab96646c74f5346",
+   "sha256": "b2623f106ac5d3656ebac4081c78a24c3c6c7043fcdb0a74a7f8c0265de6de8b",
    "headers": [
     "cache-control: private, no-cache, no-store, max-age=0, must-revalidate",
     "content-encoding: gzip",
@@ -208,6 +208,6 @@
    "sha256_r0": "12cecaa973a1f038a0e3a4328273f208fd1116b0c5ca29451ac0e6c2e2213e58"
   }
  ],
- "norm": 3,
- "rehash": "2026-12-03T12:33:50.533Z · ตัวตัดรุ่น 3 (ORACLE-EDIT W1.5a รอบ 1/3 · จาก HTML ดิบรอบ 0 ชุดเดิม — ตรวจ sha รุ่น 1 ตรงก่อน · รุ่น 3 ตัด \"วันนี้\" ของหน้า /app ตามมติรอบ 5)"
+ "norm": 4,
+ "rehash": "2026-12-03T15:28:48.037Z · ตัวตัดรุ่น 4 (ORACLE-EDIT W1.5a รอบ 1/3 · จาก HTML ดิบรอบ 0 ชุดเดิม — ตรวจ sha รุ่น 1 ตรงก่อน · รุ่น 3 ตัด \"วันนี้\" ของหน้า /app ตามมติรอบ 5 · รุ่น 4 ตัดปี/เดือนของวันนี้ (มติรอบ 6 · ORACLE W1.5b รอบ 0))"
 }
