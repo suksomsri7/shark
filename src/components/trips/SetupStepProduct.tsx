@@ -41,7 +41,6 @@ export default function SetupStepProduct({ vm, base, unitSlug, defaults, token }
   const showForm = !!created || formOpen || (!pending && !hasProducts && !liveaboard);
   const adultS = bahtToSatang(f.adult);
   const derived = !childEdited && vm.childPct !== null && adultS !== null ? formatBahtShort(Math.round((adultS * vm.childPct) / 100)) : "";
-  const needPrice = !pending || pending.missing.includes("PRICE") || vm.childPct === null;
   const tk = vm.template?.key ?? "DIVE_SHOP";
 
   const submit = async (resume: boolean) => {
@@ -117,19 +116,23 @@ export default function SetupStepProduct({ vm, base, unitSlug, defaults, token }
       </label>
     </>
   );
-  const priceFields = (
+  // U2 (มติรอบ 7): kept = ทำต่อทริปที่มีราคาฐานแล้ว ⇒ ราคาผู้ใหญ่อ่านอย่างเดียว + ลิงก์หน้าสินค้า · ช่องเด็กเฉพาะเมื่อบริการใช้ค่า (T28 null ⇒ ค่าที่กรอกเขียนแถว CHILD)
+  const priceFields = (kept: boolean) => (
     <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
-      <label data-testid="trips-setup-f-adult" data-vat={vm.vatLabel} className={LBL}>
+      <label data-testid="trips-setup-f-adult" data-vat={vm.vatLabel} data-readonly={String(kept)} className={LBL}>
         {t(vm.vatLabel === "INC" ? "setup.f.adultInc" : vm.vatLabel === "EXC" ? "setup.f.adultEx" : "setup.f.adult")}
-        <input className={INPUT} inputMode="decimal" value={f.adult} onChange={(e) => set("adult", e.target.value)} />
+        {kept ? <a href={`${base}/products?p=${encodeURIComponent(fp?.id ?? "")}`} className="w-fit underline">{`✓ ${t("setup.partial.fix")}`}</a> : null}
+        {kept ? null : <input className={INPUT} inputMode="decimal" value={f.adult} onChange={(e) => set("adult", e.target.value)} />}
       </label>
-      <label data-testid="trips-setup-f-child" data-derived={String(!childEdited && vm.childPct !== null)} className={LBL}>
-        {t("setup.f.child")}
-        <span className="relative flex min-w-0 items-center">
-          <input className={INPUT} inputMode="decimal" value={childEdited ? f.child : derived} onChange={(e) => editChild(e.target.value)} />
-          {!childEdited && vm.childPct !== null ? <span className="pointer-events-none absolute right-2 rounded-md border border-[color:var(--color-line)] px-1.5 text-sm text-[color:var(--color-muted)]">{t("setup.f.childPct", { pct: vm.childPct })}</span> : null}
-        </span>
-      </label>
+      {kept && vm.childPct !== null ? null : (
+        <label data-testid="trips-setup-f-child" data-derived={String(!childEdited && vm.childPct !== null)} className={LBL}>
+          {t("setup.f.child")}
+          <span className="relative flex min-w-0 items-center">
+            <input className={INPUT} inputMode="decimal" value={childEdited ? f.child : derived} onChange={(e) => editChild(e.target.value)} />
+            {!childEdited && vm.childPct !== null ? <span className="pointer-events-none absolute right-2 rounded-md border border-[color:var(--color-line)] px-1.5 text-sm text-[color:var(--color-muted)]">{t("setup.f.childPct", { pct: vm.childPct })}</span> : null}
+          </span>
+        </label>
+      )}
     </div>
   );
   const nav = (
@@ -163,7 +166,7 @@ export default function SetupStepProduct({ vm, base, unitSlug, defaults, token }
         {pending ? (
           <section data-testid="trips-setup-pending-product" className={`${CARD} border-2 border-[color:var(--color-ink)]`}>
             <h2 className="font-bold">{t("setup.pending", { name: pending.titleTh, list: pending.missing.map((m) => t(`setup.part.${m === "PRICE" ? "PRICE_ADULT" : m === "DEPARTURES" ? "MATERIALIZE" : m}`)).join(" · ") })}</h2>
-            {needPrice ? priceFields : null}
+            {priceFields(!pending.missing.includes("PRICE"))}
             {schedFields}
             <button type="button" data-testid="trips-setup-resume" className={`${NAV_PRIMARY} w-fit`} disabled={busy || blocked} onClick={() => void submit(true)}>
               {t("setup.pendingCta")}
@@ -197,7 +200,7 @@ export default function SetupStepProduct({ vm, base, unitSlug, defaults, token }
                 {t("setup.f.title")}
                 <input className={INPUT} maxLength={160} value={f.title} onChange={(e) => set("title", e.target.value)} />
               </label>
-              {priceFields}
+              {priceFields(false)}
               {schedFields}
             </fieldset>
             <PhotoImportRows base={base} createdId={created?.id ?? null} />

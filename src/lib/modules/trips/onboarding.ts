@@ -424,6 +424,24 @@ async function saveSetupPromptpayRun(ctx: Ctx, input: unknown, _opts?: Opts): Pr
   const p = saveSetupPromptpayInput.safeParse(input);
   if (!p.success) return fail("INVALID_INPUT");
   if (!isValidPromptPayId(p.data.promptpayId)) return fail("PROMPTPAY_INVALID");
+  // U1 (มติรอบ 7): "ตรวจ + บันทึก" = หน่วยเดียวต่อร้าน — ธุรกรรมนี้ถือ advisory lock ต่อ tenant จนผู้ถือบันทึกเสร็จ
+  //   savePaymentProfile ใช้ tenantDb ของตัวเอง (อีก connection ของ pool · autocommit ทีละคำสั่ง ⇒ เข้าร่วมธุรกรรมนี้ไม่ได้)
+  //   แต่เมื่อมันคืนค่า แถวถูก commit แล้ว ⇒ ล็อกปล่อย (commit ของธุรกรรมนี้) หลังเลขผู้ชนะ commit เสมอ
+  //   คนถัดไปได้ล็อกแล้วตรวจใหม่ (read committed) ⇒ เห็นเลขผู้ชนะ ⇒ RECEIVER_EXISTS · ไม่มีการเขียนทับ
+  //   lock_timeout กันรอค้าง (เช่น pool เต็มด้วยผู้รอล็อก) ⇒ ผู้หมดเวลาอ่านซ้ำ: มีเลขแล้ว = RECEIVER_EXISTS · อื่น = BUSY
+  try {
+    return await g.db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT set_config('lock_timeout', '10s', true) AS "t"`;
+      await tx.$queryRaw`SELECT 1 AS "locked" FROM pg_advisory_xact_lock(hashtext('trips.setup.promptpay'), hashtext(${g.tenantId}))`;
+      return promptpaySaveLocked(g, p);
+    });
+  } catch {
+    const again = await getPaymentProfile({ tenantId: g.tenantId }).catch(() => null);
+    return (again?.promptpayId ?? "").trim() !== "" ? fail("RECEIVER_EXISTS") : fail("BUSY");
+  }
+}
+/** U1: เรียกใต้ล็อกของ saveSetupPromptpayRun เท่านั้น — ตรวจ "มีผู้รับแล้ว" ซ้ำแล้วบันทึก (บรรทัดเดิมของ T1.9a) */
+async function promptpaySaveLocked(g: TripsUnitGate, p: { data: { promptpayId: string; displayName?: string } }): Promise<{ ok: true; masked: string } | Fail> {
   const [rc, pp] = await Promise.all([receiverFor({ tenantId: g.tenantId }, g.unitId), getPaymentProfile({ tenantId: g.tenantId })]);
   if (rc !== null || (pp?.promptpayId ?? "").trim() !== "") return fail("RECEIVER_EXISTS");
   try {
