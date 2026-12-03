@@ -413,7 +413,12 @@ try {
   await st("S-3", "[code] ไม่มี event ใหม่: automation/labels.ts · webhooks/labels.ts ตรงกับ session/trips · outbox-consumers ไม่มีคีย์ travelled/cancel_choice/paid_after_expiry ใหม่", () => {
     ok(["src/lib/automation/labels.ts", "src/lib/webhooks/labels.ts"].every((f) => same(f) || fromA14Lane(ROOT, f)) /* ORACLE-EDIT A1.4a1 รอบ 2 (มติ §13): ไฟล์ของ A1.4a1 ในงบ §5.2 (fromA14Lane · เกินงบ/นอกตาราง ⇒ ยังนับ) */, "ทะเบียน label เปลี่ยน");
     const a14c = fromA14Lane(ROOT, CONSUMERS); // ORACLE-EDIT A1.4a1 รอบ 2 (มติ §13): consumer ของ event A1.4 §5.8 (agency.allotment.released) เมื่อไฟล์อยู่ในงบ A1.4 เท่านั้น — บรรทัดอื่นยังตรวจ
-    const added = git(["diff", "-U0", BASE, "--", CONSUMERS]).split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++") && !(a14c && /^\+\s*"agency\.allotment\.released":/.test(l)));
+    // ORACLE-EDIT A1.4a2 รอบ 2 (มติ §18): + consumer ของ a2 agency.request.created|decided|expired — เฉพาะเมื่อไฟล์อยู่ในงบ A1.4 (a14c) · consumer ใหม่อื่นยังแดง (ตัวควบคุมข้างล่าง)
+    const a14Line = (c: boolean, l: string) => c && /^\+\s*"agency\.(allotment\.released|request\.(created|decided|expired))":/.test(l);
+    const keep = (c: boolean, ls: string[]) => ls.filter((l) => l.startsWith("+") && !l.startsWith("+++") && !a14Line(c, l));
+    const ctlLines = ['+  "agency.request.created": withAutomation(async () => {}),', '+  "agency.request.approved": withAutomation(async () => {}),', '+  "trips.waitlist.offered": withAutomation(async () => {}),'];
+    ok(isDeepStrictEqual(keep(true, ctlLines), ctlLines.slice(1)) && keep(false, ctlLines).length === 3, "ตัวควบคุม: ตัวกรอง a2 ต้องข้ามเฉพาะ 3 event ของ a2 และเฉพาะเมื่อในงบ");
+    const added = keep(a14c, git(["diff", "-U0", BASE, "--", CONSUMERS]).split("\n"));
     ok(!added.some((l) => /trips\.booking\.(travelled|cancel_choice|paid_after_expiry)|trips\.(waitlist|refund|departure)\./.test(l)), `บรรทัดใหม่: ${added.slice(0, 2).join(" | ").slice(0, 200)}`);
     ok(added.every((l) => /trips\.booking\.confirmed|trips\.payment\.due_soon|onTripsNotifyEvent|^\+\s*$|^\+\s*\/\//.test(l)), "บรรทัดที่เพิ่มนอก 2 consumer");
   });
