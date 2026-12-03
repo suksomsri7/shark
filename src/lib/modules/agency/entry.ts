@@ -712,3 +712,57 @@ export async function listAgentTeam(actor: { agentUserId: string }): Promise<Tea
   });
 }
 // ◂ TRIPS A1.2a
+
+// ── A1.4 quota ── TRIPS A1.4a1 ▸ งานสร้างโควตาจากแม่แบบ = ขั้นที่สองของ agency.releaseAllotments (ใบสั่ง A1.4 §1.3 · CC §J.2 · H4) ◂
+//   ค้นแม่แบบที่เปิดอยู่ "ข้ามร้าน" ด้วย prisma ดิบ (อ่านอย่างเดียว · ไฟล์เดียวของ agency ที่ import prisma · F5 นับแล้ว) แล้วสร้างต่อร้านผ่าน allotment.ts (tenantDb)
+//   หมุนลำดับแม่แบบด้วย md5(id ‖ ชั่วโมง) (แบบ trips/jobs.ts) · เคารพ signal/deadline (more) · ล้มต่อแม่แบบ = จดใน failed แล้วไปต่อ · ซ้ำ = ข้าม (มีแถวแล้ว)
+export type MaterializeAllotmentsResult = { blocks: number; created: number; partial: number; more: boolean; failed: { tenantId: string; blockId: string; code: string }[] };
+export async function runMaterializeAllotments(now: Date, opts: { tenantIds?: string[]; signal?: AbortSignal; deadline?: number } = {}): Promise<MaterializeAllotmentsResult> {
+  const out: MaterializeAllotmentsResult = { blocks: 0, created: 0, partial: 0, more: false, failed: [] };
+  const stopped = () => opts.signal?.aborted === true || (typeof opts.deadline === "number" && Date.now() >= opts.deadline);
+  const bucket = String(Math.floor(now.getTime() / 3_600_000));
+  const tf = opts.tenantIds ? Prisma.sql`AND "tenantId" = ANY(${opts.tenantIds}::text[])` : Prisma.empty;
+  const blocks = await prisma.$queryRaw<{ id: string; tenantId: string }[]>`
+    SELECT "id", "tenantId" FROM "AgentAllotmentBlock" WHERE "active" = true AND "productKind" = 'TRIP' ${tf} ORDER BY md5("id" || ${bucket})`;
+  const { materializeBlockById } = await import("./allotment");
+  for (const b of blocks) {
+    if (stopped()) {
+      out.more = true;
+      break;
+    }
+    try {
+      const r = await materializeBlockById(b.tenantId, b.id, now, { aheadDays: null, actor: { kind: "SYSTEM", job: "agency.releaseAllotments" }, stop: stopped });
+      out.blocks++;
+      out.created += r.created;
+      out.partial += r.partial.length;
+      for (const code of new Set(r.failed)) out.failed.push({ tenantId: b.tenantId, blockId: b.id, code });
+    } catch (e) {
+      out.failed.push({ tenantId: b.tenantId, blockId: b.id, code: e instanceof Error ? e.name.slice(0, 40) : "ERROR" });
+    }
+  }
+  if (out.failed.length) await reportMaterializeFailures(out.failed, now);
+  return out;
+}
+/**
+ * J2: รายงานแม่แบบที่ล้มครั้งเดียวต่อ (แม่แบบ, รหัส, วันของ now) แบบงานคืน (trips/jobs.ts) — คีย์ "<blockId>:<code>@<YYYY-MM-DD>" หน้าแถวใน detail ·
+ * วันจาก now ที่ส่งเข้าเท่านั้น · ก้อนตามขนาด (< DETAIL_MAX 4000) · รหัสที่มีเหตุผิดปกติของตัวนับ (มี ":") ⇒ ERROR · อื่น WARN
+ */
+async function reportMaterializeFailures(failed: MaterializeAllotmentsResult["failed"], now: Date): Promise<void> {
+  const day = now.toISOString().slice(0, 10);
+  const seen = await prisma.opsEvent.findMany({ where: { source: "agency.jobs", message: { startsWith: "agency.materializeAllotments" }, detail: { contains: `@${day}` } }, select: { detail: true } });
+  const known = seen.map((x) => x.detail ?? "").join("\n");
+  const fresh = failed.map((f) => ({ key: `${f.blockId}:${f.code}@${day}`, ...f })).filter((f) => !known.includes(`"${f.key}"`));
+  let chunk: typeof fresh = [];
+  let size = 2;
+  for (const [i, f] of fresh.entries()) {
+    chunk.push(f);
+    size += JSON.stringify(f).length + 1;
+    const next = fresh[i + 1];
+    if (next && size + JSON.stringify(next).length + 1 <= 3_500 && chunk.length < 100) continue;
+    const level = chunk.some((x) => x.code.includes(":")) ? "ERROR" : "WARN";
+    await logOps(level, "agency.jobs", `agency.materializeAllotments: ล้ม ${chunk.length} แม่แบบ`, { detail: JSON.stringify(chunk) }).catch(() => undefined);
+    chunk = [];
+    size = 2;
+  }
+}
+// ── /A1.4 quota ──
