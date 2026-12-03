@@ -29,7 +29,7 @@ import { createElement } from "react"; // ORACLE-EDIT L7 (ผู้คุม 19 
 import { renderToStaticMarkup } from "react-dom/server";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import { fromT18Lane, t18ControlOk } from "./trips-lane-t18.mjs"; // ORACLE-EDIT (T1.8a รอบ 3 · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.8 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §3 ของ T1.8 เท่านั้น
-import { fromW14b2Lane } from "./trips-lane-w14b2.mjs"; import { fromW15Lane } from "./trips-lane-w15.mjs"; /* ORACLE-EDIT W1.5a รอบ 0 (ผู้เขียนข้อสอบ · คู่ fromW14b2Lane): ไฟล์ของใบ W1.5a บนเลน l2 ในงบ §2.1 */ // ORACLE-EDIT W1.4b2 รอบ 6 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ W1.4b2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ W1.4b2 เท่านั้น (ตัวควบคุมในตัวช่วย)
+import { fromW14b2Lane } from "./trips-lane-w14b2.mjs"; import { fromW15Lane, w15BudgetOk } from "./trips-lane-w15.mjs"; /* ORACLE-EDIT W1.5a รอบ 3: + w15BudgetOk (ตัวควบคุม L10-1) */ /* ORACLE-EDIT W1.5a รอบ 0 (ผู้เขียนข้อสอบ · คู่ fromW14b2Lane): ไฟล์ของใบ W1.5a บนเลน l2 ในงบ §2.1 */ // ORACLE-EDIT W1.4b2 รอบ 6 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ W1.4b2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ W1.4b2 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromT19Lane } from "./trips-lane-t19.mjs"; // ORACLE-EDIT T1.9a รอบ 1 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.9a บนเลน l3 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ T1.9 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { changedOnlyByMainMerge, fromMainMerge } from "./trips-main-merge.mjs"; // ORACLE-EDIT (ผู้คุม 19 พ.ย.: รวม main) — commit ฝั่ง main ที่รวมเข้ามา อยู่ที่เดียว
 import * as FX from "./trips-fixture.mjs";
@@ -1765,7 +1765,10 @@ try {
     ok(/headers\.set\(\s*["']Referrer-Policy["']\s*,[^)]*(no-referrer|strict-origin-when-cross-origin)/.test(px), "proxy ไม่ตั้ง Referrer-Policy");
     const pg = read("src/app/book/[shop]/my/[token]/page.tsx");
     ok(/export const dynamic\s*=\s*["']force-dynamic["']/.test(pg), "หน้าไม่ใช่ force-dynamic");
-    eq(git(["diff", "--name-only", "session/trips", "--", NEXT_CONFIG, "src/proxy.ts"]).trim(), "", "แตะ next.config/proxy");
+    // ORACLE-EDIT W1.5a รอบ 3 (มติผู้คุมรอบ 5): src/proxy.ts ของใบ W1.5a บนเลน l2 ในงบ §2.1 (fromW15Lane: commit แล้ว · ในตาราง · ในงบ −3/+22) ไม่นับ — next.config ไม่ยกเว้นเลย · proxy นอกงบ/ยังไม่ commit ⇒ ยังแดง
+    const w15Px = (f: string) => f === "src/proxy.ts" && fromW15Lane(ROOT, f);
+    ok(!w15Px(NEXT_CONFIG) && !w15Px("next.config.ts") && !w15Px("next.config.mjs") && !w15BudgetOk("src/proxy.ts", 23, 0) && !w15BudgetOk("src/proxy.ts", 0, 4) && w15BudgetOk("src/proxy.ts", 22, 3), "ตัวควบคุม: ยกเว้นเฉพาะ src/proxy.ts ในงบ W1.5a (next.config/เกินงบ ⇒ ต้องไม่ยกเว้น)");
+    eq(git(["diff", "--name-only", "session/trips", "--", NEXT_CONFIG, "src/proxy.ts"]).split("\n").filter((f) => f && !w15Px(f)).join(","), "", "แตะ next.config/proxy");
   });
   groupLine("L10");
 

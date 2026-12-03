@@ -96,7 +96,7 @@
    "status": 200,
    "location": null,
    "bytes": 548396,
-   "sha256": "3fd6a83346d31add31b3c136e5efb3d9a007de42991bb5ff80d16d75a2eeb1ac",
+   "sha256": "55d0e82c5e9a50a45c0553ee68ceedab0c2ced6e59a503aa4ab96646c74f5346",
    "headers": [
     "cache-control: private, no-cache, no-store, max-age=0, must-revalidate",
     "content-encoding: gzip",
@@ -117,7 +117,8 @@
    ],
    "lang": "th",
    "buildId": "TjcQMWd8j5vQ8acc313Qv",
-   "sha256_r0": "4cee005d8778f3a5ef610f77553f88dade6f3a881be2ca37f5e3318fe9261dc4"
+   "sha256_r0": "4cee005d8778f3a5ef610f77553f88dade6f3a881be2ca37f5e3318fe9261dc4",
+   "today": "2026-12-02"
   },
   {
    "name": "app-branding",
@@ -207,6 +208,6 @@
    "sha256_r0": "12cecaa973a1f038a0e3a4328273f208fd1116b0c5ca29451ac0e6c2e2213e58"
   }
  ],
- "norm": 2,
- "rehash": "2026-12-02T12:21:45.847Z · ตัวตัดรุ่น 2 (ORACLE-EDIT W1.5a รอบ 1 · จาก HTML ดิบรอบ 0 ชุดเดิม — ตรวจ sha รุ่น 1 ตรงก่อน)"
+ "norm": 3,
+ "rehash": "2026-12-03T12:33:50.533Z · ตัวตัดรุ่น 3 (ORACLE-EDIT W1.5a รอบ 1/3 · จาก HTML ดิบรอบ 0 ชุดเดิม — ตรวจ sha รุ่น 1 ตรงก่อน · รุ่น 3 ตัด \"วันนี้\" ของหน้า /app ตามมติรอบ 5)"
 }

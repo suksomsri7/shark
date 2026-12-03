@@ -24,6 +24,8 @@
 //   + H-12 (G1 ก้อนรอบเต็มอยู่ใน/หลังเป้า #book-select · DOM + เบราว์เซอร์ 390 ปิด JS) · H-13 (G3 ป้ายขั้นปัจจุบันไม่ถูกตัดที่ 320 th/en) · H-14 (G4 หัวบน path ที่ matcher ข้าม = หนี้ W15-PX-MATCHER)
 //   + H-15 (G2 = หนี้ W15-G2-FRAGMENT · KNOWNRED) · PC-5 (ตัวควบคุมตัวตัด V8 รุ่น 2: แถว provider ลบ/แก้ ⇒ จับได้) · H-10 รัดหนี้ W15-NF-SHELL (เฉพาะอาการโครง 404 ล้วน) · S-1 ตัวควบคุมของตัวตัดสินขอบเขต
 //   หนี้ที่ระบุชื่อ (KNOWNRED · ไม่นับไม่ผ่าน): W15-NF-SHELL (H-10) · W15-PX-MATCHER (H-14) · W15-G2-FRAGMENT (H-15)
+// ORACLE W1.5a รอบ 3 (3 ธ.ค. 2569 · มติผู้คุมรอบ 5): ตัวตัด V8 รุ่น 3 — ตัดเฉพาะ "วันนี้" ของหน้า /app (ป้ายวัน CalendarDayNav ทั้งก้อน + ค่าของคีย์ todayStr · วันที่ไทย ณ เวลายิง)
+//   rehash ค่าตั้งต้นจาก HTML ดิบรอบ 0 (วันนี้ = วันที่ไทยของ base.at) · PC-6 ตัวควบคุม: เลื่อนวันนี้ ⇒ เท่า · วันอื่นไม่ถูกตัด · แก้ตัวอักษรอื่น 1 ตัว ⇒ ต่าง
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -160,8 +162,20 @@ function normV8Legacy(html: string, buildId: string | null): string {
   if (buildId) s = s.split(buildId).join("<BUILD>");
   return s.replace(/(static\/(?:chunks|css|media)\/)[^"'\s\\)?]+/g, "$1<F>").replace(/\snonce="[^"]*"/g, ' nonce="<N>"');
 }
-function normV8(html: string, buildId: string | null): string {
-  let s = html;
+// ORACLE-EDIT W1.5a รอบ 3 (มติผู้คุมรอบ 5 · ตัวตัดรุ่น 3): หน้า /app แสดง "วันนี้" (ป้ายวันของ CalendarDayNav + prop todayStr) ⇒ ค่าตั้งต้นผูกวันที่
+//   ตัดเฉพาะข้อความของ "วันนี้" ณ เวลาที่ยิง (เวลาไทย) — ป้ายวันต้องตรงทั้งก้อน ">ป้าย<" และ todayStr ต้องเป็นค่าของคีย์ todayStr เท่านั้น · วันที่อื่น/ที่อื่นไม่ตัด · ใช้เฉพาะหน้าใน V8_TODAY_PAGES
+const V8_TODAY_PAGES = new Set(["app"]);
+const bkkYmd = (ms: number) => new Date(ms + 7 * 3_600_000).toISOString().slice(0, 10);
+const addYmd = (ymd: string, n: number) => new Date(Date.parse(`${ymd}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+/** ป้ายวันแบบเดียวกับ dayLabel ของ src/components/calendar/CalendarDayNav.tsx (th-TH · weekday long · day numeric · month short · year numeric · Asia/Bangkok) */
+const thDayLabel = (ymd: string) => new Date(`${ymd}T12:00:00+07:00`).toLocaleDateString("th-TH", { weekday: "long", day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Bangkok" });
+const todayKeyRe = (ymd: string) => new RegExp(`(\\\\*"todayStr\\\\*":\\\\*")${ymd}(\\\\*")`, "g");
+function cutToday(html: string, ymd: string): string {
+  return html.split(`>${thDayLabel(ymd)}<`).join(">[TODAY-LABEL]<").replace(todayKeyRe(ymd), "$1[TODAY]$2");
+}
+const todayHits = (html: string, ymd: string) => ({ label: html.split(`>${thDayLabel(ymd)}<`).length - 1, key: [...html.matchAll(todayKeyRe(ymd))].length });
+function normV8(html: string, buildId: string | null, today: string | null = null): string {
+  let s = today ? cutToday(html, today) : html;
   if (buildId) s = s.split(buildId).join("<BUILD>");
   s = s.replace(/(static\/(?:chunks|css|media)\/)[^"'\s\\)?]+/g, "$1<F>");
   s = s.replace(/\snonce="[^"]*"/g, ' nonce="<N>"');
@@ -172,7 +186,9 @@ function normV8(html: string, buildId: string | null): string {
   if (parts.length) s += `<!--RSC:v2-->${parts.join("").split("\\n").sort().join("\\n")}`;
   return s;
 }
-const V8_NORM = 2;
+const V8_NORM = 3;
+/** วันนี้ของหน้า (เฉพาะหน้าใน V8_TODAY_PAGES) — ค่าตั้งต้น: p.today (บันทึกตอน rehash จากเวลาบันทึก base.at) */
+const v8TodayOf = (p: Rec) => (V8_TODAY_PAGES.has(String(p.name)) ? (p.today as string | undefined) ?? null : null);
 const V8_DROP_HDR = /^(date|etag|set-cookie|content-length|x-nextjs-[\w-]+|keep-alive|connection|transfer-encoding)$/i;
 // ORACLE-EDIT W1.5a รอบ 1: ค่าในหัวตอบ (Link preload) ตัดชื่อไฟล์ static แบบเดียวกับ HTML (มติ R4 — CSS ของ Tailwind เปลี่ยน hash เมื่อมีคลาสใหม่) · จำนวน/ลำดับคงเดิม
 const normHdr = (v: string) => v.replace(/(static\/(?:chunks|css|media)\/)[^"'\s\\)?<>;,]+/g, "$1<F>"); // ไม่จับ "<" ⇒ ตัดซ้ำได้ผลเดิม
@@ -185,9 +201,12 @@ if (argv.includes("--rehash-v8")) {
     const raw = read(join(V8_RAW_DIR, `${String(p.name)}.html`)); if (!raw) { console.error(`🔴 ไม่มี HTML ดิบ ${V8_RAW_DIR}/${String(p.name)}.html`); process.exit(2); }
     if (Buffer.byteLength(raw) !== p.bytes) { console.error(`🔴 ${String(p.name)}: HTML ดิบ ${Buffer.byteLength(raw)} ไบต์ ≠ ค่าตั้งต้น ${String(p.bytes)}`); process.exit(2); }
     if (sha(normV8Legacy(raw, (p.buildId as string | null) ?? null)) !== (p.sha256_r0 ?? p.sha256)) { console.error(`🔴 ${String(p.name)}: HTML ดิบไม่ใช่ชุดเดียวกับค่าตั้งต้น (sha รุ่น 1 ไม่ตรง)`); process.exit(2); }
-    p.sha256_r0 = p.sha256_r0 ?? p.sha256; p.sha256 = sha(normV8(raw, (p.buildId as string | null) ?? null)); p.headers = hdrList(p.headers as string[]);
+    p.sha256_r0 = p.sha256_r0 ?? p.sha256; p.headers = hdrList(p.headers as string[]);
+    // รุ่น 3 (ORACLE-EDIT W1.5a รอบ 3): วันนี้ของ HTML ดิบ = วันที่ไทยของเวลาบันทึก base.at · ต้องพบป้ายวัน 1 + todayStr 1 พอดี
+    if (V8_TODAY_PAGES.has(String(p.name))) { const t = bkkYmd(Date.parse(String(base.at))); const h = todayHits(raw, t); if (h.label !== 1 || h.key !== 1) { console.error(`🔴 ${String(p.name)}: HTML ดิบรอบ 0 ไม่มี "วันนี้" ${t} ครบ (ป้าย ${h.label} · todayStr ${h.key})`); process.exit(2); } p.today = t; }
+    p.sha256 = sha(normV8(raw, (p.buildId as string | null) ?? null, v8TodayOf(p)));
   }
-  base.norm = V8_NORM; base.rehash = `${new Date().toISOString()} · ตัวตัดรุ่น ${V8_NORM} (ORACLE-EDIT W1.5a รอบ 1 · จาก HTML ดิบรอบ 0 ชุดเดิม — ตรวจ sha รุ่น 1 ตรงก่อน)`;
+  base.norm = V8_NORM; base.rehash = `${new Date().toISOString()} · ตัวตัดรุ่น ${V8_NORM} (ORACLE-EDIT W1.5a รอบ 1/3 · จาก HTML ดิบรอบ 0 ชุดเดิม — ตรวจ sha รุ่น 1 ตรงก่อน${V8_NORM >= 3 ? " · รุ่น 3 ตัด \"วันนี้\" ของหน้า /app ตามมติรอบ 5" : ""})`;
   writeFileSync(join(ROOT, V8_FILE), JSON.stringify(base, null, 1)); console.log(`✅ rehash ${base.pages.length} หน้า → ${V8_FILE}`); process.exit(0);
 }
 
@@ -416,18 +435,58 @@ try {
     const bad: string[] = []; let tested = 0;
     for (const p of base!.pages as Rec[]) {
       const raw = read(join(V8_RAW_DIR, `${String(p.name)}.html`)); if (!raw) { bad.push(`${String(p.name)} ไม่มี HTML ดิบ ${V8_RAW_DIR}`); continue; }
-      const bid = (p.buildId as string | null) ?? null; const n0 = sha(normV8(raw, bid));
+      const bid = (p.buildId as string | null) ?? null; const td = v8TodayOf(p); const n0 = sha(normV8(raw, bid, td)); // รุ่น 3: วันนี้ของหน้า /app
       if (n0 !== p.sha256) { bad.push(`${String(p.name)} ดิบเดิม sha ≠ ค่าตั้งต้น`); continue; }
       const rows = payloadOf(raw).split("\\n"); const pi = rows.findIndex((r) => r.includes(PROV)); if (pi < 0 || pi === rows.length - 1) continue; tested++;
       const shuffled = [...rows.slice(0, -1).reverse(), rows[rows.length - 1]!].join("\\n"); // แถวสุดท้ายคงท้าย (ทุกแถวอื่นมี \\n ตามหลัง ⇒ escape ไม่ขาด)
-      if (sha(normV8(rebuild(raw, shuffled, 7), bid)) !== n0) bad.push(`${String(p.name)} ตัดก้อนใหม่/สลับแถว ⇒ sha เปลี่ยน (ตัวตัดหลวมไม่พอ)`);
+      if (sha(normV8(rebuild(raw, shuffled, 7), bid, td)) !== n0) bad.push(`${String(p.name)} ตัดก้อนใหม่/สลับแถว ⇒ sha เปลี่ยน (ตัวตัดหลวมไม่พอ)`);
       const without = rows.filter((_, i) => i !== pi).join("\\n");
       const changed = rows.map((r, i) => (i === pi ? (r.includes('\\"locale\\":\\"th\\"') ? r.replace('\\"locale\\":\\"th\\"', '\\"locale\\":\\"en\\"') : r.replace('\\"locale\\":\\"en\\"', '\\"locale\\":\\"th\\"')) : r)).join("\\n");
       const shaved = rows.map((r, i) => (i === pi ? r.slice(1) : r)).join("\\n");
       if (changed === rows.join("\\n")) bad.push(`${String(p.name)} แถว provider ไม่มี locale (ตัวควบคุมสร้างไม่ได้)`);
-      for (const [what, pl] of [["ลบแถว provider", without], ["แก้ locale ในแถว provider", changed], ["ลบ 1 ตัวอักษรแรกของแถว provider", shaved]] as const) if (sha(normV8(rebuild(raw, pl, 3), bid)) === n0) bad.push(`${String(p.name)} ${what} ⇒ sha เท่าเดิม (ตัวตัดจับไม่ได้)`);
+      for (const [what, pl] of [["ลบแถว provider", without], ["แก้ locale ในแถว provider", changed], ["ลบ 1 ตัวอักษรแรกของแถว provider", shaved]] as const) if (sha(normV8(rebuild(raw, pl, 3), bid, td)) === n0) bad.push(`${String(p.name)} ${what} ⇒ sha เท่าเดิม (ตัวตัดจับไม่ได้)`);
     }
     ok(tested >= 3, `หน้าที่มีแถว provider ใน HTML ดิบ ${tested} (ต้อง ≥ 3)`);
+    ok(bad.length === 0, bad.slice(0, 4).join(" · "));
+  });
+  // ORACLE W1.5a รอบ 3 · มติผู้คุมรอบ 5 (H-9 ผูกวันที่): ตัวควบคุมของตัวตัด V8 รุ่น 3 บน HTML ดิบรอบ 0 ของหน้า /app (ไม่ต้องมีเซิร์ฟเวอร์)
+  await st("PC-6", "[code] ตัวควบคุม V8 ตัวตัดรุ่น 3 (ตัด \"วันนี้\" ของ /app): ดิบรอบ 0 มีป้ายวัน 1 + todayStr 1 ของวันบันทึก ⇒ sha เท่าค่าตั้งต้น · ย้ายวันนี้ไป +1/+30 วัน (ทั้งป้ายและ todayStr) ⇒ sha เท่าเดิม · วันที่ที่ไม่ใช่วันนี้ไม่ถูกตัด (ตัดด้วยวันอื่น ⇒ ต่าง · ป้าย/คีย์อื่น/ค่า date อื่นคงอยู่) · แก้ตัวอักษรอื่น 1 ตัว (ตัวอย่าง ≥ 150 ตำแหน่ง + ขอบป้าย/คีย์/ในป้าย/ในค่า todayStr) ⇒ ต่างทุกตำแหน่ง", () => {
+    const base = asRec(JSON.parse(read(V8_FILE) || "null")); ok(base && Array.isArray(base.pages) && base.norm === V8_NORM, `ค่าตั้งต้น ${V8_FILE} ไม่ใช่รุ่น ${V8_NORM}`);
+    const p = (base!.pages as Rec[]).find((x) => x.name === "app"); ok(p, "ค่าตั้งต้นไม่มีหน้า app");
+    const t0 = v8TodayOf(p!); ok(typeof t0 === "string" && /^\d{4}-\d{2}-\d{2}$/.test(t0), `ค่าตั้งต้นหน้า app ไม่มี today (${String(t0)})`);
+    eq(t0, bkkYmd(Date.parse(String(base!.at))), "today ของค่าตั้งต้น = วันที่ไทยของเวลาบันทึก");
+    const raw = read(join(V8_RAW_DIR, "app.html")); ok(raw, `ไม่มี HTML ดิบ ${V8_RAW_DIR}/app.html`);
+    const bid = (p!.buildId as string | null) ?? null; const n0 = sha(normV8(raw, bid, t0!));
+    eq(todayHits(raw, t0!), { label: 1, key: 1 }, "ดิบรอบ 0: ป้ายวัน/todayStr ของวันบันทึก");
+    eq(n0, p!.sha256, "ดิบรอบ 0 ⇒ sha เท่าค่าตั้งต้น");
+    eq(thDayLabel("2026-12-02"), "วันพุธที่ 2 ธ.ค. 2569", "ป้ายวันแบบ CalendarDayNav (ตัวควบคุมรูปแบบ)");
+    const moveTo = (html: string, from: string, to: string) => html.split(`>${thDayLabel(from)}<`).join(`>${thDayLabel(to)}<`).replace(todayKeyRe(from), `$1${to}$2`);
+    const bad: string[] = [];
+    // (1) วันนี้เลื่อน ⇒ เท่าเดิม
+    for (const n of [1, 30]) { const t = addYmd(t0!, n); const m = moveTo(raw, t0!, t); if (m === raw) bad.push(`+${n}: สร้างหน้าวันอื่นไม่ได้`); if (sha(normV8(m, bid, t)) !== n0) bad.push(`วันนี้ +${n} (${t}) ⇒ sha ต่าง (ตัวตัดไม่พอ)`); }
+    // (2) วันที่ที่ไม่ใช่วันนี้ห้ามถูกตัด
+    const t1 = addYmd(t0!, 1);
+    if (sha(normV8(raw, bid, t1)) === n0) bad.push(`ตัดด้วยวันอื่น (${t1}) ⇒ sha เท่า (ตัดวันที่ที่ไม่ใช่วันนี้)`);
+    { const o = normV8(raw, bid, t1); if (!o.includes(`>${thDayLabel(t0!)}<`) || todayHits(o, t0!).key !== 1) bad.push("ตัดด้วยวันอื่น ⇒ ป้าย/todayStr ของวันบันทึกหายไป"); }
+    { const s = `<b>${thDayLabel(t1)}</b><i>x ${thDayLabel(t0!)}</i><script>self.__next_f.push([1,"{\\"todayStr\\":\\"${t1}\\",\\"date\\":\\"${t0}\\",\\"d\\":\\"${t0}\\"}\\n"])</script>`;
+      const o = normV8(s, null, t0!);
+      if (!o.includes(`>${thDayLabel(t1)}<`) || !o.includes(`\\"todayStr\\":\\"${t1}\\"`) || !o.includes(`\\"date\\":\\"${t0}\\"`) || !o.includes(`x ${thDayLabel(t0!)}`) || o.includes("[TODAY")) bad.push(`สังเคราะห์: ตัดของที่ไม่ใช่วันนี้/ไม่ใช่ทั้งก้อน (${o.slice(0, 160)})`); }
+    // (3) แก้ตัวอักษรอื่น 1 ตัว ⇒ ต่าง (เว้นช่วงที่ตัวตัดรุ่น 1–2 ตัดอยู่แล้ว ±2: buildId · ชื่อไฟล์ static · nonce)
+    const mask = new Uint8Array(raw.length); const cover = (a: number, b: number) => { for (let i = Math.max(0, a - 2); i < Math.min(raw.length, b + 2); i++) mask[i] = 1; };
+    if (bid) for (let i = raw.indexOf(bid); i >= 0; i = raw.indexOf(bid, i + 1)) cover(i, i + bid.length);
+    for (const m of raw.matchAll(/static\/(?:chunks|css|media)\/[^"'\s\\)?]+/g)) cover(m.index!, m.index! + m[0].length);
+    for (const m of raw.matchAll(/\snonce="[^"]*"/g)) cover(m.index!, m.index! + m[0].length);
+    const li = raw.indexOf(`>${thDayLabel(t0!)}<`), lab = thDayLabel(t0!), ki = raw.search(todayKeyRe(t0!)); ok(li >= 0 && ki >= 0, "หาตำแหน่งป้าย/คีย์ไม่พบ");
+    const kv = raw.indexOf(t0!, ki);
+    const pos = new Set<number>([li, li + 1, li + lab.length, li + lab.length + 1, li + 1 + lab.length + 1, li - 1, li + 3, li + lab.length - 1, ki, ki + 3, kv - 1, kv, kv + 9, kv + 10, kv + 11]);
+    const step = Math.floor(raw.length / 160); for (let i = 7; i < raw.length; i += step) pos.add(i);
+    let tried = 0;
+    for (const i of pos) {
+      if (i < 0 || i >= raw.length || mask[i]) continue; const c = raw.charCodeAt(i); if (c >= 0xd800 && c <= 0xdfff) continue;
+      const ch = raw[i]!; const m = raw.slice(0, i) + (ch === "x" ? "y" : "x") + raw.slice(i + 1); tried++;
+      if (sha(normV8(m, bid, t0!)) === n0) bad.push(`แก้ตำแหน่ง ${i} (${JSON.stringify(raw.slice(Math.max(0, i - 12), i + 12))}) ⇒ sha เท่าเดิม`);
+    }
+    ok(tried >= 150, `ตำแหน่งที่ลอง ${tried} (ต้อง ≥ 150)`);
     ok(bad.length === 0, bad.slice(0, 4).join(" · "));
   });
   groupLine("PC");
@@ -737,8 +796,11 @@ try {
   };
   const buildIdOf = (html: string) => /"buildId":"([^"]+)"|\\"b\\":\\"([^\\"]+)\\"|"b":"([^"]+)"/.exec(html)?.slice(1).find(Boolean) ?? null;
   const v8Snap = async (pg0: { name: string; path: string; cookie: string }) => {
-    const g = await get(pg0.path, pg0.cookie ? { cookie: pg0.cookie } : {}); const bid = buildIdOf(g.html); const norm = normV8(g.html, bid);
-    return { name: pg0.name, path: pg0.path, status: g.status, location: g.location, bytes: Buffer.byteLength(g.html), sha256: sha(norm), headers: hdrList(g.headers), appMessages: appMsgIn(g.html), lang: htmlLang(g.html), norm, raw: g.html, buildId: bid };
+    // ORACLE-EDIT W1.5a รอบ 3 (ตัวตัดรุ่น 3): วันนี้ = วันที่ไทย ณ เวลายิง (ก่อน/หลังคำขอต้องเป็นวันเดียวกัน — ข้ามเที่ยงคืนระหว่างยิง ⇒ ยิงใหม่ 1 ครั้ง) · เฉพาะหน้าใน V8_TODAY_PAGES
+    let g = null as Awaited<ReturnType<typeof get>> | null, today: string | null = null;
+    for (let k = 0; k < 2; k++) { const a0 = bkkYmd(Date.now()); g = await get(pg0.path, pg0.cookie ? { cookie: pg0.cookie } : {}); const a1 = bkkYmd(Date.now()); today = a1; if (a0 === a1) break; }
+    const td = V8_TODAY_PAGES.has(pg0.name) ? today : null; const bid = buildIdOf(g!.html); const norm = normV8(g!.html, bid, td);
+    return { name: pg0.name, path: pg0.path, status: g!.status, location: g!.location, bytes: Buffer.byteLength(g!.html), sha256: sha(norm), headers: hdrList(g!.headers), appMessages: appMsgIn(g!.html), lang: htmlLang(g!.html), norm, raw: g!.html, buildId: bid, ...(td ? { today: td, todayHits: todayHits(g!.html, td) } : {}) };
   };
   if (RECORD_V8) {
     await st("H-9", "[http] V8 บันทึกค่าตั้งต้น (--record-v8): หน้านอก /book 7 หน้า ยิง 2 รอบต้องได้ normV8 เท่ากัน (ตัวกรองค่าต่อคำขอพอ) ⇒ เขียน " + V8_FILE, async () => {
@@ -758,7 +820,7 @@ try {
       const pages = await v8Pages(); const bad: string[] = [];
       for (const p of pages) { const b = (base!.pages as Rec[]).find((x) => x.name === p.name); if (!b) { bad.push(`${p.name} ไม่มีในค่าตั้งต้น`); continue; } const a = await v8Snap(p);
         if (a.status !== b.status || a.location !== b.location) bad.push(`${p.name} สถานะ ${a.status} ${a.location} ≠ ${b.status} ${b.location}`);
-        if (a.sha256 !== b.sha256) bad.push(`${p.name} HTML ต่าง (${a.bytes} ไบต์ · เดิม ${b.bytes})`);
+        if (a.sha256 !== b.sha256) bad.push(`${p.name} HTML ต่าง (${a.bytes} ไบต์ · เดิม ${b.bytes})${"todayHits" in a ? ` · วันนี้ ${String(a.today)} ป้าย ${a.todayHits!.label} todayStr ${a.todayHits!.key}` : ""}`);
         const bh = hdrList(b.headers as string[]); // W1.5a รอบ 1: ค่าตั้งต้นเก็บดิบ ⇒ ตัดแบบเดียวกันตอนเทียบ
         if (!isDeepStrictEqual(a.headers, bh)) bad.push(`${p.name} หัวต่าง: เพิ่ม ${fmt(a.headers.filter((x) => !bh.includes(x)))} ขาด ${fmt(bh.filter((x) => !a.headers.includes(x)))}`);
         if (a.headers.some((x) => x.startsWith("x-middleware-"))) bad.push(`${p.name} มี x-middleware-*`);
