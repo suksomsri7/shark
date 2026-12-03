@@ -175,3 +175,42 @@
 - งบ (เทียบ merge-base 6d515c241): quota +449/−0 (500) · allotment +554 (645) · departures +36/−6 (37) · jobs +115 (140) · entry +54 (105) · capacity +27/−10 (170/40) · departure-desk ไม่แตะ
 - ผล: a1.4a1 105/106 — แดง S-1 = departures.ts +36 เกินงบเก่า +25 ในตัวช่วยเลน (งบ r2 = 37 ยังไม่ลงใน `trips-lane-a14.mts` — ORACLE-EDIT ของผู้เขียนข้อสอบ) · t0.4 107/107 · typecheck 0 error (exit 0) · fitness 54/54
 - ไม่ได้ยืนยันด้วยการรัน: ทาง INTEGRITY ของ releaseAllotmentNow / cancelDeparture+ธง / J2 / J3 (id ยาว >15 แถว) / J5 — ยังไม่มีข้อสอบ (ผู้เขียนข้อสอบรอบ 2)
+
+---
+
+# ผู้เขียนข้อสอบ รอบ 2 (oracle r2 · 3 ธ.ค. 2569 · เลน l4 · มติ §12 §13)
+
+## งบ r2 (มติ §12) — `scripts/trips-lane-a14.mts` (S-1 ของ a1.4a1 ใช้ตารางเดียวกัน)
+quota 480→500 · allotment 620→645 · departures 25→37 · departure-desk 40→48 · jobs 130→140 · entry 90→105 · ตัวควบคุม `a14ControlOk`: ขอบใหม่ทุกไฟล์ในงบพอดี ⇒ true · เกิน 1 ⇒ false (quota 501 · allotment 646 · departures 38 · desk 49 · jobs 141 · entry 106)
+
+## ORACLE-EDIT §13 (11 ชุด · ทุกจุดยกเว้นเฉพาะไฟล์ที่ `fromA14Lane` = ในตาราง §5.2 + ในงบ + commit แล้ว)
+| ชุด · ข้อ | ที่แก้ | แตะนอกงบยังแดงเพราะ |
+|---|---|---|
+| t1.9 S-1 S-3 S-4 | `changedFiles` กรอง `!fromA14Lane` (+ import) · S-3 ลูป `same(f)` ของ permissions/labels/defs เติม `|| fromA14Lane` | ตัวช่วยคืน false เมื่อเกินงบ/นอกตาราง (ตัวควบคุมในตัว `a14ControlOk` · a1.4a1 PC-5) ⇒ ไฟล์ยังถูกนับ · defs/* ไม่อยู่ตาราง A1.4 ⇒ ยังแดง |
+| t1.8 S-2 S-3 | permissions.ts / labels ×2 `same || fromA14Lane` · บรรทัด consumer `"agency.allotment.released":` ไม่นับเฉพาะเมื่อ outbox-consumers ผ่าน `fromA14Lane` | เดียวกัน · consumer บรรทัดอื่นยังตรวจ |
+| t1.6 S-1 S-3 | `newMigrations` กรองโฟลเดอร์ที่ `fromA14Lane(prisma/migrations/<d>/migration.sql)` | กลุ่มงบ migration+schema 30 บรรทัด — เกิน ⇒ นับเป็น migration ใหม่ ⇒ แดง |
+| w1.2b S-5 | `:(exclude)` ไฟล์ src ของ A14_FILES ที่ `fromA14Lane` | เกินงบ ⇒ ไม่ตัด ⇒ บรรทัด logOps/audit ของไฟล์นั้นยังแดง |
+| w1.3 S-10 · w1.2 S-10 · w1.1 S-12 · t1.7 S-18 · t0.4c S-2 · t0.4d S-1 | ตัวกรองไฟล์ prisma เติม `!fromA14Lane` | เดียวกัน |
+| t0.4d S-4 | ลูปงบรายไฟล์ (capacity-core ≤ +4/−2) ข้ามไฟล์ที่ `fromA14Lane` | เดียวกัน |
+| t0.7 S-11 | capacity.ts ที่ `fromA14Lane` ⇒ numstat `BASE_SHA → session/trips` (ส่วนของ A1.4 ไม่นับ) | เกินงบ ⇒ numstat เต็มเทียบ HEAD ⇒ แดงเหมือนเดิม |
+- A14_ORACLE เติม `scripts/qc-trips-t1.9.mts` (ชุดเดียวของ §13 ที่ยังไม่อยู่ในรายการ)
+
+## a1.4a1 กลุ่ม N (14 ข้อ · วิธีแดง)
+- N-1 J1(a) releaseAllotmentNow บนรอบ reserved 2 < Σ 7 ⇒ `{ok:false, BAD_STATE, reason INTEGRITY}` · OpsEvent ERROR +1 (ร้าน และทั้งฐาน) · ภาพรอบ (row_to_json ทั้งแถว · ทุกแถวโควตา · hold · นับ outbox/audit) เท่าเดิม — แดงถ้า: ไม่มี ops/มีสองแถว · รหัสอื่น · throw · rollback ไม่ครบ
+- N-2 / N-3 J1(b)(c) cancelDeparture+ธง / decideBelowMin MERGE+ธง ⇒ `STATE_CONFLICT details.reason INTEGRITY` · แบบเดียวกัน
+- N-4 abort กลางธุรกรรม agency: saveAllotmentBlock 5 รอบ · รอบที่ 3 มีแถวปลอมร้าน B ชน unique ทั่วฐาน ⇒ trips reserve แล้ว INSERT 0 แถว ⇒ STATE_CONFLICT · หน่วยงาน = tx ละรอบ (§1.3 §5.4) ⇒ รอบ 3 เท่าเดิมทุกช่อง · รอบอื่นได้ qty 2 · created 4 — แดงถ้าครึ่งทาง (reserved ค้าง) หรือรอบหลังหยุด
+- N-5 setDepartureAllotment: สร้าง (reserve แล้ว INSERT ชน ⇒ `BAD_STATE reason STATE_CONFLICT`) · เพิ่มเกิน ⇒ SOLD_OUT · ภาพเท่าเดิม
+- N-6 J2 แม่แบบล้มถาวร (SettingValue A18 ชั้นสินค้า = "x" ⇒ SETTINGS_INVALID) · คีย์ `<block>:<code>@<วันของ now>` 1 แถว · รอบสองวันเดียวกัน 1 (ไม่เพิ่ม) · วันถัดไป 1 · คีย์วันจริง 0 — แดงถ้ารายงานซ้ำ/ไม่รายงาน/ใช้นาฬิกาจริง · ตัวควบคุม: ต้องเห็นแม่แบบใน failed รอบ 1
+- N-7 J3 รอบเดียว 18 แถวล้ม id/บัญชี ~200 ตัวอักษร (2 ก้อน · ยาวสุด 3,461) · ทุกคีย์ 1 ครั้ง · JSON ครบ · รอบสอง 0 · วันถัดไป 1 · วันในคีย์ = {05-10, 05-11} เท่านั้น — แดงถ้า detail ถูกตัด (คีย์หาย ⇒ รายงานซ้ำ) หรือใช้ Date.now
+- N-8 J4 hold บนรอบ X อ้างโควตาของรอบ Y: แปลง primitive ⇒ STATE_CONFLICT INTEGRITY · ปล่อย ⇒ STATE_CONFLICT INTEGRITY · กวาด ⇒ ไม่ขยับ · แถว Y และสองรอบเท่าเดิม — แดงถ้า convertAllotTx ไม่ผูก slotId (แถว Y held−2 used+2)
+- N-9 J5 ผู้ใช้หน่วย uA2 ⇒ ตัวเลขตรง SQL เฉพาะหน่วยนั้น · เจ้าของ > ผู้ใช้ (ตัวควบคุม)
+- N-10 J7 audit `agency.quota.release` 1 แถวต่อรอบ (ยกเลิก 2 เอเจนซี่ · รวมรอบ) ระบุ allotmentId/qty + actorId · ไม่ส่งธง/รอบว่าง ⇒ 0
+- N-11 พายุ กวาด ×8 ∥ งานคืน ×8 ∥ ลด (trips 16 + agency 8) บน 8 รอบ ⇒ ไม่มี 40P01 · I1–I12 ระหว่างยิง (สุ่มอ่าน 269) · event 1 ต่อแถว
+- N-12 รวม+ธง ขณะขายแทรก (ถือล็อกรอบ → desk อ่านแล้วรอล็อก (ยืนยันจาก pg_stat_activity) → sold+1 commit) ⇒ **HAS_BOOKINGS** · ไม่ยกเลิก · sold 1 reserved 3 โควตาไม่คืน ไม่มี event/audit
+- N-13 รวม+ธง ∥ ขายจริง ×6 ⇒ ผลจริง: 3 คู่ ขายก่อน (รวม HAS_BOOKINGS) · 3 คู่ รวมก่อน (ขาย hold SLOT_CLOSED) · ไม่มีคู่ที่ทั้งสองสำเร็จ · sold = CONVERTED
+- N-14 `prisma migrate diff` ฐานเลน → schema: ไม่มีคำสั่งอ้าง `AgentRequest_holdId_key`/AgentRequest.holdId (diff ทั้งฐาน 71 คำสั่ง ของ RUN อื่น) · ตัวควบคุมตัวกรองจับ DROP/CREATE ได้
+- t1.9 S-1 แก้เพิ่ม (commit ที่สอง): ลูปงบรายไฟล์ของ A_FILES ข้ามไฟล์ที่ `fromA14Lane` ด้วย (รันแรกแดง `trips/index.ts +19 −4 (จำกัด +12 −0)` — ช่องโหว่ในงานแก้ของผู้เขียนข้อสอบเอง)
+
+## ผลรันรอบ 2 (ฐานเลน l4 · `/root/trips-runs/l4-a14a1-r2/summary.txt`)
+- a1.4a1 **120/120** (N 14/14) · t1.8 108/108 · t1.6 91/91 · w1.2b 72/72 · w1.3 120/120 · t1.7 111/111 · t0.4d 51/51 · t0.4c 51/51 · w1.2 99/99 · w1.1 84/84 · t0.7 150/150 · t0.4 107/107 · a1.1 125/125 · a1.3 121/121 · fitness 54/54
+- t1.9 รันแรก 128/130: S-1 (ช่องโหว่ข้างบน) · R-7 (แข่งตั้งพร้อมเพย์ เจ้าของ ∥ ผู้จัดการ: สำเร็จ 2 ต้องเป็น 1 — เส้นทางชำระเงินที่ A1.4 ไม่แตะ · r1 เขียว) · รันซ้ำหลังแก้ S-1 ครั้งเดียว **130/130** (R-7 เขียว) ⇒ R-7 = แดงไม่สม่ำเสมอของข้อแข่ง ไม่อยู่ในมติใด ไม่ได้แก้ · ให้ผู้คุมดู
