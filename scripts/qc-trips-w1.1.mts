@@ -512,7 +512,7 @@ try {
     const over: string[] = [];
     for (const [f, maxDel, maxAdd] of LIMITED) {
       const line = git(["diff", "--numstat", BASE_SHA, "--", f]).trim();
-      if (!line || sameAsSession(f) || t16Allowed(f) || fromT18Lane(ROOT, f) || fromW14b2Lane(ROOT, f) || fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f)) continue; // ORACLE-EDIT (T1.8a รอบ 3): ต่างจาก session/trips เพราะ T1.8 เท่านั้น (ในงบ §3 ของ T1.8) = ใบนี้ไม่ได้แตะต่อ · ORACLE-EDIT T1.6 (C9): คง t16Allowed คู่กัน (รวมเลน รอบ 4)
+      if (!line || sameAsSession(f) || t16Allowed(f) || fromT18Lane(ROOT, f) || fromW14b2Lane(ROOT, f) || fromT16a2Lane(ROOT, f) || fromT19Lane(ROOT, f)) continue; /* ORACLE-EDIT T1.9b รอบ 2 (ฐานรวม 8aa92df29): คืน "|| fromT19Lane" ที่การรวม T1.6a2 แทนเป็น "&& !fromT19Lane" — union ของตัวช่วยสองเลน */ // ORACLE-EDIT (T1.8a รอบ 3): ต่างจาก session/trips เพราะ T1.8 เท่านั้น (ในงบ §3 ของ T1.8) = ใบนี้ไม่ได้แตะต่อ · ORACLE-EDIT T1.6 (C9): คง t16Allowed คู่กัน (รวมเลน รอบ 4)
       const [a, d] = line.split("\t").map(Number);
       if ((d ?? 0) > maxDel || (maxAdd !== null && (a ?? 0) > maxAdd)) over.push(`${f} +${a}/−${d} (ได้ +${maxAdd ?? "∞"}/−${maxDel})`);
     }

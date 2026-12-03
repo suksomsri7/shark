@@ -1237,7 +1237,7 @@ try {
     const bad = changed.filter((f) => !same(f) && !fromMainMerge(ROOT, f) && !changedOnlyByMainMerge(ROOT, BASE_SHA, f) && !t16Allowed(f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f)); ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3)
     ok(bad.length === 0, `แตะไฟล์นอกขอบเขต: ${bad.slice(0, 6).join(", ")}`);
     for (const [f, maxDel, maxAdd] of LIMITED) {
-      if (same(f) || t16Allowed(f) || fromW14b2Lane(ROOT, f) || fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f)) continue; // ORACLE-EDIT T1.6 (C9 · ถดถอยเลน): ส่วนที่ต่างจาก merge-base เป็นของ T1.6a1 และอยู่ในงบ §1 ของ T1.6 (รวมเลน T1.8 รอบ 4)
+      if (same(f) || t16Allowed(f) || fromW14b2Lane(ROOT, f) || fromT16a2Lane(ROOT, f) || fromT19Lane(ROOT, f)) continue; /* ORACLE-EDIT T1.9b รอบ 2 (ฐานรวม 8aa92df29): คืน "|| fromT19Lane" ที่การรวม T1.6a2 แทนเป็น "&& !fromT19Lane" — union ของตัวช่วยสองเลน */ // ORACLE-EDIT T1.6 (C9 · ถดถอยเลน): ส่วนที่ต่างจาก merge-base เป็นของ T1.6a1 และอยู่ในงบ §1 ของ T1.6 (รวมเลน T1.8 รอบ 4)
       const ns = git(["diff", "--numstat", limBase, ...(fromT18Lane(ROOT, f) ? ["session/trips"] : []), "--", f]).trim().split(/\s+/); // ORACLE-EDIT (T1.8a รอบ 3): ไฟล์ที่ T1.8 แตะต่อ ⇒ นับเฉพาะส่วนของใบนี้ (merge-base → session/trips) · ส่วนของ T1.8 มีงบ §3 ของตัวเอง (fromT18Lane)
       const add = Number(ns[0] || 0), del = Number(ns[1] || 0);
       ok(del <= maxDel && add <= maxAdd, `${f}: +${add} −${del} (จำกัด −${maxDel} +${maxAdd})`);

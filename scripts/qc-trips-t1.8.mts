@@ -403,7 +403,7 @@ try {
     const allowed = new Set(LIMITED.map(([f]) => f)); ok(w14b2ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย W1.4b2 ต้องปฏิเสธไฟล์นอกตาราง/เกินงบ"); // ORACLE-EDIT W1.4b2 รอบ 6
     const bad = changedFiles().filter((f) => !allowed.has(f));
     ok(bad.length === 0, `แตะไฟล์นอกขอบเขต: ${bad.slice(0, 6).join(", ")}`);
-    for (const [f, maxDel, maxAdd] of LIMITED) { if (same(f) || fromW14b2Lane(ROOT, f) || fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f)) continue; /* ORACLE-EDIT W1.4b2 รอบ 6: ส่วนที่ต่างจาก session/trips เป็นของ W1.4b2 และอยู่ในงบ §2 ของ W1.4b2 */ const [add, del] = numstat(f); ok(add <= maxAdd && del <= maxDel, `${f}: +${add} −${del} (จำกัด +${maxAdd} −${maxDel})`); }
+    for (const [f, maxDel, maxAdd] of LIMITED) { if (same(f) || fromW14b2Lane(ROOT, f) || fromT16a2Lane(ROOT, f) || fromT19Lane(ROOT, f)) continue; /* ORACLE-EDIT T1.9b รอบ 2 (ฐานรวม 8aa92df29): คืน "|| fromT19Lane" ที่การรวม T1.6a2 แทนเป็น "&& !fromT19Lane" — union ของตัวช่วยสองเลน */ /* ORACLE-EDIT W1.4b2 รอบ 6: ส่วนที่ต่างจาก session/trips เป็นของ W1.4b2 และอยู่ในงบ §2 ของ W1.4b2 */ const [add, del] = numstat(f); ok(add <= maxAdd && del <= maxDel, `${f}: +${add} −${del} (จำกัด +${maxAdd} −${maxDel})`); }
   });
   await st("S-2", "[code] ไม่มี migration · ไม่แตะ prisma/ · src/lib/core/** แตะได้เฉพาะ defs/trips.ts · ไม่มีคีย์สิทธิ์ใหม่ (permissions.ts ตรงกับ session/trips)", () => {
     const bad = changedFiles().filter((f) => f.startsWith("prisma/") || (f.startsWith("src/lib/core/") && f !== DEFS));

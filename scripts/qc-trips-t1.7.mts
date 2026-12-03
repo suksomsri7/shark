@@ -464,7 +464,7 @@ try {
     const over: string[] = [];
     for (const [f, maxDel, maxAdd] of LIMITED) {
       const line = git(["diff", "--numstat", BASE_SHA, "--", lit(f)]).trim();
-      if (!line || sameAsSession(f) || fromMainMerge(ROOT, f) || t16Allowed(f) || fromW14b2Lane(ROOT, f) || fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f)) continue; // ORACLE-EDIT T1.6 (C9 · ถดถอยเลน): ส่วนที่ต่างจาก session/trips เป็นของ T1.6a1 และอยู่ในงบ §1 ของ T1.6
+      if (!line || sameAsSession(f) || fromMainMerge(ROOT, f) || t16Allowed(f) || fromW14b2Lane(ROOT, f) || fromT16a2Lane(ROOT, f) || fromT19Lane(ROOT, f)) continue; /* ORACLE-EDIT T1.9b รอบ 2 (ฐานรวม 8aa92df29): คืน "|| fromT19Lane" ที่การรวม T1.6a2 แทนเป็น "&& !fromT19Lane" — union ของตัวช่วยสองเลน */ // ORACLE-EDIT T1.6 (C9 · ถดถอยเลน): ส่วนที่ต่างจาก session/trips เป็นของ T1.6a1 และอยู่ในงบ §1 ของ T1.6
       const [a, d] = line.split("\t").map(Number);
       if (d > maxDel || (maxAdd !== null && a > maxAdd)) over.push(`${f} +${a}/−${d} (ได้ +${maxAdd ?? "∞"}/−${maxDel})`);
     }

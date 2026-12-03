@@ -685,7 +685,7 @@ try {
     // ฉากภาพ w1.3 ผู้ร่างเพิ่มพร้อมข้อสอบ ⇒ งบของ visual-trips นับจาก commit ล่าสุดที่ลงข้อสอบนี้ (ยังไม่ commit = BASE)
     const oracleBase = git(["log", "-1", "--format=%H", "--", "scripts/qc-trips-w1.3.mts"]).trim() || BASE_SHA;
     for (const [f, maxDel, maxAdd] of LIMITED) {
-      if (same(f) || t16Allowed(f) || fromW14b2Lane(ROOT, f) || fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f)) continue; // ORACLE-EDIT T1.6 (C9): ส่วนที่ต่างจาก merge-base เป็นของ T1.6a1 และอยู่ในงบ §1 ของ T1.6
+      if (same(f) || t16Allowed(f) || fromW14b2Lane(ROOT, f) || fromT16a2Lane(ROOT, f) || fromT19Lane(ROOT, f)) continue; /* ORACLE-EDIT T1.9b รอบ 2 (ฐานรวม 8aa92df29): คืน "|| fromT19Lane" ที่การรวม T1.6a2 แทนเป็น "&& !fromT19Lane" — union ของตัวช่วยสองเลน */ // ORACLE-EDIT T1.6 (C9): ส่วนที่ต่างจาก merge-base เป็นของ T1.6a1 และอยู่ในงบ §1 ของ T1.6
       // ORACLE-EDIT S-10 (ผู้คุม 19 พ.ย. รอบ 2): งบนับจาก merge-base กับ session/trips (เลนรวม T0.4c/T0.4d/main เข้ามาแล้ว ⇒ นับเฉพาะการแก้ของใบนี้) · ไม่มี session/trips ⇒ BASE
       const limBase = git(["merge-base", "HEAD", "session/trips"]).trim() || BASE_SHA;
       const ns = git(["diff", "--numstat", f === "scripts/visual-trips.mts" ? oracleBase : limBase, "--", f]).trim().split(/\s+/);

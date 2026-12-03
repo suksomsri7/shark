@@ -496,7 +496,7 @@ try {
     ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ");
     ok(bad.length === 0, `แตะไฟล์นอกขอบเขต: ${bad.slice(0, 6).join(", ")}`);
     for (const [f, maxDel, maxAdd] of LIMITED) {
-      if (same(f) || fromW14b2Lane(ROOT, f) || fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f)) continue; // ORACLE-EDIT W1.4b2 รอบ 6: ส่วนที่ต่างจาก session/trips (limBase) เป็นของ W1.4b2 ในงบ §2 ของมัน
+      if (same(f) || fromW14b2Lane(ROOT, f) || fromT16a2Lane(ROOT, f) || fromT19Lane(ROOT, f)) continue; /* ORACLE-EDIT T1.9b รอบ 2 (ฐานรวม 8aa92df29): คืน "|| fromT19Lane" ที่การรวม T1.6a2 แทนเป็น "&& !fromT19Lane" — union ของตัวช่วยสองเลน */ // ORACLE-EDIT W1.4b2 รอบ 6: ส่วนที่ต่างจาก session/trips (limBase) เป็นของ W1.4b2 ในงบ §2 ของมัน
       const ns = git(["diff", "--numstat", limBase, "--", f]).trim().split(/\s+/);
       const add = ns[0] ? Number(ns[0]) : existsSync(join(ROOT, f)) ? read(f).split("\n").length : 0, del = Number(ns[1] || 0);
       ok(del <= maxDel && add <= maxAdd, `${f}: +${add} −${del} (จำกัด −${maxDel} +${maxAdd})`);

@@ -900,6 +900,7 @@ try {
     // ═══ ORACLE-EDIT T1.9b รอบ 2 (ผู้เขียนข้อสอบ · มติรอบ 7 U1 + รอบ 9 "รับ U1"): R-7 ไม่ขึ้นกับจังหวะ — บังคับให้สองคำขอเข้าช่วง "ตรวจ + บันทึก" พร้อมกันทุกคู่ ═══
     //   วิธี: ข้อสอบถือ advisory lock คีย์เดียวกับบริการ (hashtext('trips.setup.promptpay'), hashtext(tenantId) — สัญญาที่มติรอบ 9 รับ) จาก connection แยก ⇒ ยิงคู่ ⇒ รอจนทั้งสองค้างที่ล็อก (pg_locks) ⇒ ปล่อย
     //   ทางที่ "ตรวจ + บันทึก" ไม่อยู่ใต้ล็อกนี้ ⇒ คำขอจบระหว่างข้อสอบถือล็อก ⇒ แดงทันทีตั้งแต่คู่แรก (ไม่ขึ้นกับโหลดเครื่อง) · ทางที่ถูก ⇒ ผู้ได้ล็อกก่อนบันทึก อีกคนเห็นเลขแล้ว ⇒ RECEIVER_EXISTS
+    //   ล็อกของข้อสอบต้องเป็นแบบธุรกรรม (BEGIN + pg_advisory_xact_lock … COMMIT): ฐาน QC ต่อผ่าน pooler โหมดธุรกรรม — ล็อกระดับ session ไปติดกับ connection ที่ pooler ส่งต่อให้คำขออื่น (ล็อกซ้ำได้ในตัว) ⇒ ข้อสอบแดงปลอม (ดีบัก 3 ธ.ค.)
     //   ถ้าคำขอที่สองมาไม่ถึงล็อกใน 3.5 วิ (เครื่องช้า) ⇒ ปล่อยก่อน (กัน timeout 5 วิของธุรกรรม Prisma) · นับเป็นคู่ไม่บังคับ แต่ผลยังต้องถูก · ต้องบังคับได้ ≥ 1 คู่ (ตัวควบคุมของกลไก)
     const PP_KEY = "trips.setup.promptpay";
     const lockWaiters = async (tenant: string) => (await q<{ n: number }>(`SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND objsubid = 2 AND classid::text::bigint = (hashtext($1)::bigint & 4294967295) AND objid::text::bigint = (hashtext($2)::bigint & 4294967295)`, [PP_KEY, tenant]))[0]?.n ?? 0;
@@ -911,7 +912,7 @@ try {
         const nums = [validPhone(), validPhone()];
         const lc = await pool.connect(); let settledEarly = 0; let rs: Rec[] = [];
         try {
-          await lc.query(`SELECT pg_advisory_lock(hashtext($1), hashtext($2))`, [PP_KEY, tE]);
+          await lc.query("BEGIN"); await lc.query(`SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))`, [PP_KEY, tE]);
           let done = 0; const calls = [["eowner", nums[0]], ["emanager", nums[1]]].map(([u, n]) => svc("saveSetupPromptpay", { tenantId: tE, actorUserId: USR[u!] }, { unitId: U.e, promptpayId: n }).finally(() => { done++; }));
           let firstSeen = 0; const t0 = Date.now();
           for (;;) {
@@ -921,9 +922,9 @@ try {
             if ((firstSeen && Date.now() - firstSeen > 3500) || Date.now() - t0 > 15_000) break;
             await new Promise((r) => setTimeout(r, 25));
           }
-          await lc.query(`SELECT pg_advisory_unlock(hashtext($1), hashtext($2))`, [PP_KEY, tE]);
+          await lc.query("COMMIT");
           rs = await Promise.all(calls);
-        } finally { lc.release(); }
+        } finally { await lc.query("ROLLBACK").catch(() => undefined); lc.release(); }
         const key = rs.map((r) => (r.ok === true ? "ok" : String(r.code))).sort().join("/"); seen[key] = (seen[key] ?? 0) + 1;
         if (settledEarly) bad.push(`คู่ ${round}: คำขอจบ ${settledEarly} ตัวระหว่างข้อสอบถือล็อกของร้าน (ตรวจ+บันทึกไม่อยู่ใต้ล็อกเดียวกัน)`);
         const wins = rs.filter((r) => r.ok === true).length, lose = rs.find((r) => r.ok !== true);
@@ -943,7 +944,7 @@ try {
         new Promise<Rec>((res) => setTimeout(() => res({ ok: "HANG" }), 20_000)),
       ])));
       const codes = rs.map((r) => (r.ok === true ? "ok" : String(r.code ?? r.ok)));
-      INFO.push(`R-7b ผล 12 คำขอ: ${codes.join(",")} · เวลาสูงสุด ${Math.max(...dur.filter((x) => x !== undefined))} ms`);
+      INFO.push(`R-7b ผล 12 คำขอ: ${codes.join(",")} · เวลา ms ${fmt(dur)} · แถวหลังจบ ${fmt(await ppRows(tE))} (เลขที่ส่ง ${fmt(nums)})`);
       eq(codes.filter((c) => c === "ok").length, 1, `จำนวนสำเร็จ (${codes.join(",")})`);
       const other = codes.filter((c) => c !== "ok" && c !== "RECEIVER_EXISTS" && c !== "BUSY"); ok(other.length === 0, `ผลอื่น: ${other.join(",")}`);
       const slow = dur.map((d, i) => [i, d] as const).filter(([, d]) => d === undefined || d > 15_000); ok(slow.length === 0 && dur.filter((x) => x !== undefined).length === 12, `คืนผลช้ากว่า 15 วิ/ค้าง: ${fmt(slow)}`);
@@ -954,13 +955,13 @@ try {
       await q(`DELETE FROM "PaymentProfile" WHERE "tenantId" = $1`, [tE]);
       const lc = await pool.connect();
       try {
-        await lc.query(`SELECT pg_advisory_lock(hashtext($1), hashtext($2))`, [PP_KEY, tE]);
+        await lc.query("BEGIN"); await lc.query(`SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))`, [PP_KEY, tE]);
         let done = false; const n = validPhone(); const call = svc("saveSetupPromptpay", { tenantId: tE, actorUserId: USR.eowner }, { unitId: U.e, promptpayId: n }).finally(() => { done = true; });
         let w = 0; const t0 = Date.now(); while (Date.now() - t0 < 4000 && !done && (w = await lockWaiters(tE)) < 1) await new Promise((r) => setTimeout(r, 25));
         const otherShop = await lockWaiters(tK);
-        await lc.query(`SELECT pg_advisory_unlock(hashtext($1), hashtext($2))`, [PP_KEY, tE]);
+        await lc.query("COMMIT");
         const r = await call; ok(!done || w >= 1, "คำขอจบก่อนข้อสอบเห็นผู้รอ"); eq([w >= 1, otherShop], [true, 0], "ผู้รอที่ล็อก (ร้านนี้ · ร้านอื่น)"); okR(r, "หลังปล่อย"); eq(await ppRows(tE), [n], "แถว");
-      } finally { lc.release(); }
+      } finally { await lc.query("ROLLBACK").catch(() => undefined); lc.release(); }
     });
   });
 

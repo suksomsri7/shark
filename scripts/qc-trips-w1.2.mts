@@ -834,7 +834,7 @@ try {
     for (const [f, maxDel, maxAdd] of LIMITED) {
       const ns = git(["diff", "--numstat", BASE_SHA, "--", f]).trim().split(/\s+/);
       const add = Number(ns[0] ?? 0), del = Number(ns[1] ?? 0);
-      if (same(f) || t16Allowed(f) || fromT18Lane(ROOT, f) || fromW14b2Lane(ROOT, f) || fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f)) continue; // ORACLE-EDIT (T1.8a รอบ 3): ไฟล์ที่ต่างจาก session/trips เพราะ T1.8 เท่านั้น (ในงบ §3 ของ T1.8) = ใบนี้ไม่ได้แตะต่อ เหมือน same() · ORACLE-EDIT T1.6 (C9): คง t16Allowed คู่กัน (รวมเลน รอบ 4)
+      if (same(f) || t16Allowed(f) || fromT18Lane(ROOT, f) || fromW14b2Lane(ROOT, f) || fromT16a2Lane(ROOT, f) || fromT19Lane(ROOT, f)) continue; /* ORACLE-EDIT T1.9b รอบ 2 (ฐานรวม 8aa92df29): คืน "|| fromT19Lane" ที่การรวม T1.6a2 แทนเป็น "&& !fromT19Lane" — union ของตัวช่วยสองเลน */ // ORACLE-EDIT (T1.8a รอบ 3): ไฟล์ที่ต่างจาก session/trips เพราะ T1.8 เท่านั้น (ในงบ §3 ของ T1.8) = ใบนี้ไม่ได้แตะต่อ เหมือน same() · ORACLE-EDIT T1.6 (C9): คง t16Allowed คู่กัน (รวมเลน รอบ 4)
       ok(del <= maxDel && (maxAdd === null || add <= maxAdd), `${f}: +${add} −${del} (จำกัด −${maxDel}${maxAdd === null ? "" : ` +${maxAdd}`})`);
     }
     // ORACLE-EDIT S-10 (ผู้คุม 19 พ.ย.: รวม main — migration ของ main ไม่ใช่ของใบ): ไฟล์ใต้ prisma ที่ตรงกับ commit ฝั่ง main ที่รวมเข้ามา (fromMainMerge · scripts/trips-main-merge.mts) ไม่นับ · ฝั่ง TRIPS เพิ่ม/แก้ หรือ untracked ใต้ prisma ยังแดง
