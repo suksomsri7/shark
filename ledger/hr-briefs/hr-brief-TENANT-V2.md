@@ -36,3 +36,9 @@ Then ONE builder, reviewer + hunter (privacy/tenant ticket), merge after VIS-5e 
 - **R5** accepted: on a system that is not the caller's, the guard's refusal comes before the service's own validation message.
 - **R6** builder's target = 22/23 with M1 the only red; 23/23 is required at the gate after the main merge.
 - Builder also runs the older suites that read these files (picker list) — the oracle writer did not.
+
+## Rulings after the builder (controller, 3 Dec 2026 · builder head e03592077 · tenant-v2 22/23, M1 only · typecheck 0 · 6 src files +27 −1)
+- The 21 new reds in 11 older suites are file/hunk freezes that know no ticket after VIS-5e. They are not accepted as "lane state": several pin a ticket base and would stay red after the merge. **ORACLE-EDIT granted, narrowly:** one shared predicate "TENANT-V2 change set" = the two oracle files · add-only hunks in `actions.ts`, `ot-actions.ts`, `lifecycle-actions.ts`, `line-actions.ts`, `swap-actions.ts` whose every added line carries `HR TENANT-V2` and `◂` · in `service.ts` exactly the hunk `const CANCEL_NOT_FOUND` → `export const CANCEL_NOT_FOUND` with the string unchanged. Each judge (vis-5e C0-S1 D-S1 D-S2 · vis-5a S1 S2 S4 · vis-5d S1 S3 I4 · priv-2 S4 S5 · leave-3 ST2 ST3 · preprod-1 PP1-ST2 · h3.2 S1.8 · h3.4 S1.6 · h3.6 S1.6 · h3.9 S1.5 · h4.3 S1.6) accepts that set and nothing wider, with a negative control (an unmarked line, a changed string, a deletion). Body-hash pins of the guarded actions are re-pinned only after showing the body differs from the old one by the marked lines alone.
+- R4 stands over vis-5d I4 and the h3.x freezes (same one-word hunk).
+- h3.6 S1.6 "bank changed: bank-files/ui.tsx": find out whether that is a second cause or the same one; do not cover it with the predicate.
+- Then independent reviewer + hunter on e03592077.
