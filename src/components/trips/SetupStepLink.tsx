@@ -15,17 +15,19 @@ import { NAV_BTN, NAV_PRIMARY, Notice, SetupNav, SetupPreviewCard, SetupTodoList
 function LinkCard({ vm, done }: { vm: SetupVM; done: boolean }) {
   const t = useTranslations("trips");
   const url = vm.booking.bookUrl;
+  const full = /^https?:\/\//.test(url); // V12: QR เป็น URL เต็มเสมอ — ที่อยู่เว็บไม่ได้ตั้ง (ลิงก์สัมพัทธ์) ⇒ ไม่วาด QR + บอกเหตุ
   const [qr, setQr] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     let alive = true;
+    if (!full) return;
     QRCode.toDataURL(url, { margin: 1, width: 132, errorCorrectionLevel: "M" })
       .then((d: string) => alive && setQr(d))
       .catch(() => alive && setQr(null));
     return () => {
       alive = false;
     };
-  }, [url]);
+  }, [url, full]);
   const copy = () => {
     void navigator.clipboard?.writeText(url).then(() => setCopied(true), () => setCopied(false));
   };
@@ -40,7 +42,8 @@ function LinkCard({ vm, done }: { vm: SetupVM; done: boolean }) {
       )}
       <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-start">
         <div data-testid="trips-setup-qr" className="order-last h-[148px] w-[148px] shrink-0 rounded-xl border border-[color:var(--color-line)] bg-[color:var(--color-surface)] p-2 sm:order-first">
-          {qr ? <img src={qr} alt={t("setup.link.title")} width={132} height={132} /> : null}
+          {qr && full ? <img src={qr} alt={t("setup.link.title")} width={132} height={132} /> : null}
+          {full ? null : <p className="text-sm text-[color:var(--color-muted)]">{t("setup.link.noQr")}</p>}
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-2">
           <div className="flex min-w-0 items-center gap-2 rounded-lg border border-[color:var(--color-line)] bg-[color:var(--color-surface-2)] py-1 pl-3 pr-1">
@@ -74,7 +77,8 @@ export default function SetupStepLink({ vm, base, unitSlug }: { vm: SetupVM; bas
   const [previewErr, setPreviewErr] = useState<string | null>(null);
   const opened = openedNow ?? (vm.steps[3]?.state === "DONE" ? { confirm: vm.booking.confirmMode === "SHOP_CONFIRMS" } : null);
   const can = vm.actor.can;
-  const blockedBy = !can.settings || (fp?.status === "DRAFT" && !can.publish) ? "NO_PERM" : !vm.receiver ? "NO_RECEIVER" : !fp || fp.missing.includes("DEPARTURES") ? "NO_FUTURE_DEPARTURE" : fp.missing.includes("PRICE") ? "NO_PRICE" : null;
+  // มติรอบ 8 V8: ผู้รับเงินตามเกณฑ์เดียวกับบริการ (receiverFor ⇒ สถานะขั้น 3) ไม่ใช่แค่มีแถวโปรไฟล์
+  const blockedBy = !can.settings || (fp?.status === "DRAFT" && !can.publish) ? "NO_PERM" : vm.steps[2]?.state !== "DONE" ? "NO_RECEIVER" : !fp || fp.missing.includes("DEPARTURES") ? "NO_FUTURE_DEPARTURE" : fp.missing.includes("PRICE") ? "NO_PRICE" : null;
   const reason = blockedBy === "NO_PERM" ? t("setup.open.noPerm") : blockedBy === "NO_RECEIVER" ? t("setup.open.noReceiver") : blockedBy === "NO_FUTURE_DEPARTURE" ? t("setup.open.noDeparture") : blockedBy ? errText({ ok: false, code: blockedBy }) : null;
   const run = async (fn: () => Promise<SetupOut>, onOk: (r: SetupOut) => void, onFail: (r: SetupOut) => void) => {
     if (busy) return;
@@ -134,10 +138,15 @@ export default function SetupStepLink({ vm, base, unitSlug }: { vm: SetupVM; bas
                 <p className="text-sm text-[color:var(--color-muted)]">{t("setup.contact.public")}</p>
               </div>
             ) : null}
-            <button type="button" data-testid="trips-setup-open" data-blocked={blockedBy ?? ""} className={`${NAV_PRIMARY} w-fit`} disabled={!!blockedBy || busy} onClick={open}>
+            <button type="button" data-testid="trips-setup-open" data-blocked={blockedBy ?? ""} aria-describedby={reason ? "trips-setup-open-why" : undefined} className={`${NAV_PRIMARY} w-fit`} disabled={!!blockedBy || busy} onClick={open}>
               {t("setup.open.btn")}
             </button>
-            {reason ? <Notice mark="!">{reason}</Notice> : null}
+            {fp?.status === "DRAFT" ? <p data-testid="trips-setup-open-product" className="text-sm font-bold">{t("setup.open.willPublish", { name: fp.titleTh || fp.slug })}</p> : null}
+            {reason ? (
+              <Notice id="trips-setup-open-why" mark="!">
+                {reason}
+              </Notice>
+            ) : null}
             {blockedBy === "NO_RECEIVER" ? <a href={`${base}/setup?step=3`} className="w-fit text-sm underline">{`${t("setup.todo.promptpay")} ›`}</a> : null}
             {vm.otherActiveProducts > 0 ? <p className="text-sm text-[color:var(--color-ink-soft)]">{t("setup.open.others", { n: vm.otherActiveProducts })}</p> : null}
             <ErrorLine text={err} />

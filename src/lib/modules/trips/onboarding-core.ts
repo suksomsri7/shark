@@ -8,6 +8,7 @@ import "@/lib/core/settings/defs/trips"; // ลงทะเบียน defs tri
 import "@/lib/core/settings/defs/agency";
 import { listDefs } from "@/lib/core/settings/registry";
 import { slugify } from "@/lib/slug";
+import type { SetupLabels } from "./onboarding-labels"; // มติรอบ 8 V11
 
 export const SETUP_BUSINESS_TYPES = ["DIVE_SHOP", "DAY_TOUR", "LIVEABOARD", "ATTRACTION"] as const;
 export type SetupBusinessType = (typeof SETUP_BUSINESS_TYPES)[number];
@@ -238,6 +239,9 @@ export type SetupVM = {
   booking: { enabled: boolean; confirmMode: string; contactEmpty: boolean; bookUrl: string; productUrl: string | null };
   licenseNotice: boolean;
   todo: SetupTodoItem[];
+  /** มติรอบ 8 V10: วันนี้ตามเขตเวลาหน่วย (YYYY-MM-DD · เซิร์ฟเวอร์คิดครั้งเดียว) · V11: ป้ายไทยของแถวค่าเริ่มต้น (จอไม่ import ทะเบียน) */
+  today: string;
+  labels: Record<string, SetupLabels>;
 };
 
 // ═══════════════ รายการ "ทำต่อเมื่อพร้อม" (§1.5 · ไม่มีตาราง ไม่มีติ๊ก) ═══════════════

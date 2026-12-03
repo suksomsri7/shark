@@ -15,7 +15,7 @@ export function NextStepCards({ vm, className = "" }: { vm: SetupVM; className?:
   const t = useTranslations("trips");
   const cards: [string, string][] = [
     [`${t("setup.step.of", { n: 3 })} · ${t("setup.step.3")}`, t("setup.next3.card")],
-    [`${t("setup.step.of", { n: 4 })} · ${t("setup.step.4")}`, t("setup.next4.card", { shop: vm.shop.slug })],
+    [`${t("setup.step.of", { n: 4 })} · ${t("setup.step.4")}`, t("setup.next4.card", { url: vm.booking.bookUrl.replace(/^https?:\/\//, "") })],
     [t("setup.afterTitle"), t("setup.after.card")],
   ];
   return (
@@ -66,6 +66,7 @@ export default function SetupStepPay({ vm, base, unitSlug }: { vm: SetupVM; base
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const rc = vm.receiver;
+  const usable = vm.steps[2]?.state === "DONE"; // มติรอบ 8 V8: เกณฑ์เดียวกับขั้น 4/บริการ (receiverFor) — แถวโปรไฟล์ที่ใช้ไม่ได้ ⇒ บอกเหตุ ไม่ขึ้น ✓
   const save = async () => {
     if (busy) return;
     setBusy(true);
@@ -87,7 +88,8 @@ export default function SetupStepPay({ vm, base, unitSlug }: { vm: SetupVM; base
       <section data-testid="trips-setup-promptpay" className={CARD}>
         <h2 className="text-base font-bold">{t("setup.pay.title")}</h2>
         <p className="text-sm text-[color:var(--color-ink-soft)]">{t("setup.pay.direct")}</p>
-        {rc ? (
+        {rc && !usable ? <Notice mark="!">{t("setup.err.NO_RECEIVER")}</Notice> : null}
+        {rc && usable ? (
           <p data-testid="trips-setup-receiver" data-source={rc.source} className="flex items-center gap-2 rounded-xl border-2 border-[color:var(--color-ink)] px-3 py-2 text-sm font-bold">
             <span aria-hidden className={`${DOT} bg-[color:var(--color-ink)] text-[color:var(--color-surface)]`}>
               ✓

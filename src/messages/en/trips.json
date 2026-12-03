@@ -66,6 +66,8 @@
       "childPct": "{pct}% of adult",
       "capacity": "Seats per departure",
       "time": "Time",
+      "start": "Start time",
+      "end": "End time",
       "days": "Runs on",
       "daily": "Every day",
       "weekly": "Some days",
@@ -168,7 +170,8 @@
       "copied": "Copied",
       "open": "Open booking page",
       "allUnits": "This link shows all your shop's trips",
-      "slugHint": "You can rename the trip link on the trips page"
+      "slugHint": "You can rename the trip link on the trips page",
+      "noQr": "QR not available — the site address is not set up yet; copy the link instead"
     },
     "open": {
       "btn": "Open online booking",
@@ -177,7 +180,8 @@
       "noPerm": "Ask the owner or a manager to open it",
       "done": "Online booking is open",
       "doneConfirm": "Booking requests are open — you confirm each one",
-      "others": "{n, plural, one {# other live trip} other {# other live trips}} will open for online booking at the same time"
+      "others": "{n, plural, one {# other live trip} other {# other live trips}} will open for online booking at the same time",
+      "willPublish": "This will publish the trip {name}"
     },
     "contact": {
       "title": "Shop contact on the booking page",
@@ -199,7 +203,7 @@
       "card": "Add your PromptPay number (money goes straight to you — SHARK never holds it) · check your LINE OA — optional, the booking link works without it"
     },
     "next4": {
-      "card": "shark.in.th/book/{shop} + QR + try it as a customer (preview, no booking made)"
+      "card": "{url} + QR + try it as a customer (preview, no booking made)"
     },
     "after": {
       "card": "\"When you're ready\": photos · LINE · website embed · first agent · staff · import bookings"

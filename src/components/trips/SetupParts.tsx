@@ -5,7 +5,6 @@ import type { ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import type { SetupPreviewVM } from "@/lib/modules/trips/onboarding";
 import type { SetupTodoItem } from "@/lib/modules/trips/onboarding-core";
-import { SETUP_ERROR_CODES } from "@/lib/modules/trips/onboarding-core";
 import { formatBahtShort, ladderTiers, type LadderTier } from "./trips-shared";
 import { BTN, BTN_PRIMARY, useYmd } from "./ProductsScreenParts";
 
@@ -19,18 +18,18 @@ export const hhmmOf = (s: string): string | null => {
   const m = /^(\d{1,2})[:.]?(\d{2})$/.exec(s.trim());
   return m && Number(m[1]) < 24 && Number(m[2]) < 60 ? `${m[1].padStart(2, "0")}:${m[2]}` : null;
 };
-/** วันนี้ตามเขตเวลาของหน่วย + n วัน (YYYY-MM-DD) */
-export const ymdIn = (tz: string, addDays: number): string => {
-  const d = new Date(`${new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())}T00:00:00Z`);
+/** วันนี้ของหน่วย (vm.today · เซิร์ฟเวอร์คิด — มติรอบ 8 V10 ไม่ใช้นาฬิกาเครื่อง) + n วัน (YYYY-MM-DD) */
+export const ymdIn = (today: string, addDays: number): string => {
+  const d = new Date(`${today}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + addDays);
   return d.toISOString().slice(0, 10);
 };
 
-/** P8: ทุกรหัสของบริการตัวช่วย ⇒ setup.err.<รหัส> · รหัสอื่น (ของบริการเดิม) ⇒ setup.err.BUSY — ไม่แสดงรหัสดิบ */
+/** P8: ทุกรหัสของบริการตัวช่วย ⇒ setup.err.<รหัส> · รหัสอื่น (ของบริการเดิม) ⇒ setup.err.BUSY — ไม่แสดงรหัสดิบ · V11: ตรวจจากคีย์ข้อความ (ไม่ import onboarding-core ที่มี side effect) */
 export function useSetupErrText(): (out: SetupOut) => string {
   const t = useTranslations("trips");
   return (out) => {
-    const code = (SETUP_ERROR_CODES as readonly string[]).includes(String(out.code)) ? String(out.code) : "BUSY";
+    const code = /^[A-Z_]+$/.test(String(out.code)) && t.has(`setup.err.${String(out.code)}`) ? String(out.code) : "BUSY";
     const d = rec(out.details);
     const stage = typeof d.stage === "string" && (PART_ORDER as readonly string[]).concat(["CONTACT", "PUBLISH", "BOOKING_SWITCH"]).includes(d.stage) ? t(`setup.part.${d.stage}`) : "";
     return t(`setup.err.${code}`, { min: typeof d.minPax === "number" ? d.minPax : "", stage });
@@ -61,9 +60,9 @@ export function LadderBoxes({ value }: { value: unknown }) {
 }
 
 /** กล่องข้อความเส้นประ (ข้อมูล / เตือน) — ภาพ 14ข แถบ i / ! */
-export function Notice({ testid, mark = "i", children }: { testid?: string; mark?: "i" | "!"; children: ReactNode }) {
+export function Notice({ testid, id, mark = "i", children }: { testid?: string; id?: string; mark?: "i" | "!"; children: ReactNode }) {
   return (
-    <div data-testid={testid} role="note" className="flex min-w-0 items-start gap-2 rounded-xl border border-dashed border-[color:var(--color-ink-soft)] px-3 py-2 text-sm">
+    <div data-testid={testid} id={id} role="note" className="flex min-w-0 items-start gap-2 rounded-xl border border-dashed border-[color:var(--color-ink-soft)] px-3 py-2 text-sm">
       <span aria-hidden className={`${DOT} border border-[color:var(--color-ink-soft)]`}>
         {mark}
       </span>
@@ -107,7 +106,7 @@ export function SetupPreviewCard({ preview }: { preview: SetupPreviewVM }) {
       {row(t("example.departure"), `${ymd(preview.departure.localDate)} · ${preview.departure.startHhmm}–${preview.departure.endHhmm}`)}
       <div className="flex flex-col gap-1 border-t border-[color:var(--color-line)] pt-2">
         {preview.lines.map((l, i) => (
-          <div key={i}>{row(`${locale === "th" ? l.labelTh : l.labelEn} ${l.qty} × ${formatBahtShort(l.unitSatang)}`, formatBahtShort(l.totalSatang))}</div>
+          <div key={i}>{row(`${locale === "th" ? l.labelTh : (l.labelEn ?? (t.has(`pax.codes.${l.paxCode}`) ? t(`pax.codes.${l.paxCode}`) : l.paxCode))} ${l.qty} × ${formatBahtShort(l.unitSatang)}`, formatBahtShort(l.totalSatang))}</div>
         ))}
         {row(t("example.total"), t("settings.view.baht", { amount: formatBahtShort(preview.totalSatang) }), true)}
       </div>

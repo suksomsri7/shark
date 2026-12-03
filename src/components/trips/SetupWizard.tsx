@@ -4,7 +4,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import type { SetupVM } from "@/lib/modules/trips/onboarding-core";
-import { getDef } from "@/lib/core/settings/registry";
+import type { SetupLabels } from "@/lib/modules/trips/onboarding-labels";
 import { CARD } from "./ProductsScreenParts";
 import { LadderBoxes, Notice } from "./SetupParts";
 import SetupStepType, { SETUP_TYPES } from "./SetupStepType";
@@ -12,16 +12,17 @@ import SetupStepProduct from "./SetupStepProduct";
 import SetupStepPay from "./SetupStepPay";
 import SetupStepLink from "./SetupStepLink";
 
-export type ValueText = (key: string, value: unknown) => ReactNode;
+export type ValueText = (key: string, value: unknown, labels?: SetupLabels) => ReactNode;
 const rec = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const APPLIED_KEYS = new Set(["trips.sell.holdMinutes", "trips.sell.cutoff", "trips.sell.minToDepart", "trips.cancel.ladder", "trips.pay.depositPct"]);
 const hhmm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 
-/** ค่าที่มีผล → ข้อความตามภาษาจอ (P2 P3 · ข้อความของแอป) · ป้ายช่องผู้เดินทาง/ใบเสร็จมาจากทะเบียนค่าตั้ง (R6 R8) */
-function useValueText(): ValueText {
+/** ค่าที่มีผล → ข้อความตามภาษาจอ (P2 P3 · ข้อความของแอป) · ป้ายช่องผู้เดินทาง/enum มาจากป้ายที่บริการส่งมา (V11 · R6 R8) */
+function useValueText(vmLabels: Record<string, SetupLabels>): ValueText {
   const t = useTranslations("trips");
-  return (key, v) => {
+  return (key, v, labels) => {
     const r = rec(v);
+    const lb = labels ?? vmLabels[key];
     switch (key) {
       case "trips.pax.childAgeBand":
         return t("setup.v.ageBand", { from: String(r.childFrom ?? "—"), to: String(r.childTo ?? "—") });
@@ -33,14 +34,13 @@ function useValueText(): ValueText {
       case "trips.sell.minToDepart":
         return typeof r.minPax === "number" ? t("applied.view.minPax", { n: r.minPax }) : t("applied.view.noMin");
       case "trips.pay.depositPct":
-        return v === 100 ? t("applied.view.full") : t("setup.v.pct", { n: String(v) });
+        return v === 100 ? t("applied.view.full") : typeof v === "number" ? t("setup.v.pct", { n: String(v) }) : "—";
       case "trips.cancel.ladder":
         return <LadderBoxes value={v} />;
       case "trips.cancel.shopCancelOptions":
         return Array.isArray(r.options) ? r.options.map((o) => t(`settings.view.cancelOption.${String(o)}`)).join(" · ") : "—";
       case "trips.pax.fields": {
-        const fields = getDef(key)?.tableTh?.fields ?? {};
-        const req = Object.entries(r).filter(([, x]) => x === "REQUIRED").map(([k]) => fields[k]?.labelTh ?? k);
+        const req = Object.entries(r).filter(([, x]) => x === "REQUIRED").map(([k]) => lb?.fields[k] ?? k);
         return `${t("settings.view.pax.REQUIRED")}: ${req.join(", ")}`;
       }
       case "trips.waiver.requiredFor":
@@ -52,11 +52,11 @@ function useValueText(): ValueText {
         return n ? t("setup.v.msgOn", { n }) : t("setup.defaults.msgOff");
       }
       case "trips.general.customerLocales":
-        return Array.isArray(v) ? v.map((l) => (t.has(`setup.v.locale.${String(l)}`) ? t(`setup.v.locale.${String(l)}`) : (getDef(key)?.tableTh?.item?.options?.[String(l)] ?? String(l)))).join(" · ") : "—";
+        return Array.isArray(v) ? v.map((l) => (t.has(`setup.v.locale.${String(l)}`) ? t(`setup.v.locale.${String(l)}`) : (lb?.options[String(l)] ?? String(l)))).join(" · ") : "—";
       default: {
         if (v === null || v === undefined) return "—";
         if (typeof v === "boolean") return v ? "✓" : t("setup.v.off");
-        if (typeof v === "string") return getDef(key)?.enumLabelsTh?.[v] ?? v;
+        if (typeof v === "string") return lb?.enums[v] ?? v;
         if (typeof v === "number") return String(v);
         return Array.isArray(v) && v.every((x) => typeof x !== "object") ? v.join(", ") : "…";
       }
@@ -64,20 +64,20 @@ function useValueText(): ValueText {
   };
 }
 /** ป้ายแถวค่าตั้ง: 5 คีย์ใช้ป้ายของจอสินค้า (applied.keys) · 7 คีย์ใหม่ (setup.rows) · อื่น = ป้ายไทยของทะเบียน (กล่องยืนยัน P1) */
-export function useRowLabel(): (key: string) => string {
+export function useRowLabel(vmLabels: Record<string, SetupLabels>): (key: string, labels?: SetupLabels) => string {
   const t = useTranslations("trips");
-  return (key) => {
+  return (key, labels) => {
     const k = key.replace(/\./g, "_");
     if (APPLIED_KEYS.has(key)) return t(`applied.keys.${k}`);
     if (t.has(`setup.rows.${k}`)) return t(`setup.rows.${k}`);
-    return getDef(key)?.labelTh ?? key;
+    return (labels ?? vmLabels[key])?.label ?? key;
   };
 }
 
 /** การ์ด "ระบบตั้งให้ … จากแม่แบบ" 12 แถว (P3) — อ่านอย่างเดียว ทุกแถวลิงก์ /trips/settings?section= · 390 พับได้ */
 function SetupDefaultsCard({ vm, base, title, valueText }: { vm: SetupVM; base: string; title: string; valueText: ValueText }) {
   const t = useTranslations("trips");
-  const label = useRowLabel();
+  const label = useRowLabel(vm.labels);
   const [open, setOpen] = useState(false);
   if (!vm.defaults) return null;
   return (
@@ -161,7 +161,7 @@ function SetupSteps({ vm, base }: { vm: SetupVM; base: string }) {
           const dot = s.state === "DONE" ? "bg-[color:var(--color-ink)] text-[color:var(--color-surface)]" : tick ? "bg-[color:var(--color-surface-2)] text-[color:var(--color-muted)]" : s.state === "BLOCKED" ? "border-2 border-dashed border-[color:var(--color-ink-soft)]" : on ? "border-2 border-[color:var(--color-ink)]" : "border border-[color:var(--color-line)] text-[color:var(--color-muted)]";
           return (
             <li key={s.key} data-testid={`trips-setup-step-${s.key}`} data-state={s.state} className={`min-w-0 ${on ? "bg-[color:var(--color-surface-2)] font-bold" : ""}`}>
-              <a href={`${base}/setup?step=${s.key}`} aria-current={on ? "step" : undefined} className="flex min-h-12 min-w-0 items-center justify-center gap-2 px-2 text-sm lg:justify-start lg:px-4">
+              <a href={`${base}/setup?step=${s.key}`} aria-label={t(`setup.step.${s.key}`)} aria-current={on ? "step" : undefined} className="flex min-h-12 min-w-0 items-center justify-center gap-2 px-2 text-sm lg:justify-start lg:px-4">
                 <span aria-hidden className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm ${dot}`}>{tick ? "✓" : s.key}</span>
                 <span className="hidden min-w-0 flex-col lg:flex">
                   {t(`setup.step.${s.key}`)}
@@ -180,8 +180,8 @@ function SetupSteps({ vm, base }: { vm: SetupVM; base: string }) {
 export default function SetupWizard({ vm, unitSlug, pick }: { vm: SetupVM; unitSlug: string; pick: string | null }) {
   const t = useTranslations("trips");
   const base = `/app/u/${unitSlug}/trips`;
-  const valueText = useValueText();
-  const rowLabel = useRowLabel();
+  const valueText = useValueText(vm.labels);
+  const rowLabel = useRowLabel(vm.labels);
   const token = useSetupToken(vm.unit.id);
   const tk = vm.template?.key ?? "";
   const name = (SETUP_TYPES as readonly string[]).includes(tk) ? t(`setup.type.${tk}.label`) : (vm.template?.labelTh ?? t("setup.type.DIVE_SHOP.label"));

@@ -20,7 +20,7 @@ export default function SetupStepProduct({ vm, base, unitSlug, defaults, token }
   const t = useTranslations("trips");
   const ymd = useYmd();
   const errText = useSetupErrText();
-  const [f, setF] = useState({ title: "", adult: "", child: "", capacity: "", start: "", end: "", rule: "DAILY", days: [] as number[], from: ymdIn(vm.unit.tz, 1) });
+  const [f, setF] = useState({ title: "", adult: "", child: "", capacity: "", start: "", end: "", rule: "DAILY", days: [] as number[], from: ymdIn(vm.today, 1) });
   const [childEdited, setChildEdited] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -42,21 +42,26 @@ export default function SetupStepProduct({ vm, base, unitSlug, defaults, token }
   const adultS = bahtToSatang(f.adult);
   const derived = !childEdited && vm.childPct !== null && adultS !== null ? formatBahtShort(Math.round((adultS * vm.childPct) / 100)) : "";
   const tk = vm.template?.key ?? "DIVE_SHOP";
+  // มติรอบ 8 V5: การ์ดทำต่อถามเฉพาะที่ขาด — มีตัวเลือก + กฎรอบแล้ว ⇒ ไม่มีช่องรอบ (บริการใช้ของเดิม) · V6: ไม่มีชื่อไทย ⇒ ช่องชื่อ
+  const schedNeeded = !pending || pending.missing.includes("OPTION") || pending.missing.includes("SCHEDULE");
 
   const submit = async (resume: boolean) => {
     if (busy || blocked) return;
     const st = hhmmOf(f.start), en = hhmmOf(f.end), cap = intOrNull(f.capacity);
     const child = childEdited ? bahtToSatang(f.child) : null;
     const price = resume && pending && !pending.missing.includes("PRICE") ? undefined : adultS; // T3: ทำต่อ + มีราคาฐานแล้ว ⇒ ไม่ส่งราคา (บริการคงราคาเดิม)
-    const ok = (resume || f.title.trim()) && (price === undefined ? resume : price) && (childEdited ? child !== null : vm.childPct !== null) && cap && cap <= 999 && st && en && (f.rule === "DAILY" || f.days.length);
+    const sendSched = !(resume && pending) || schedNeeded;
+    const title = resume && pending?.titleTh ? pending.titleTh : f.title.trim();
+    const ok = title && (price === undefined ? resume : price) && (childEdited ? child !== null : vm.childPct !== null) && (!sendSched || (cap && cap <= 999 && st && en && (f.rule === "DAILY" || f.days.length)));
     if (!ok) return setErr(errText({ ok: false, code: "INVALID_INPUT" }));
-    if (vm.minPax !== null && cap !== null && cap < vm.minPax) return setErr(errText({ ok: false, code: "CAPACITY_BELOW_MIN", details: { minPax: vm.minPax } }));
+    if (sendSched && vm.minPax !== null && cap !== null && cap < vm.minPax) return setErr(errText({ ok: false, code: "CAPACITY_BELOW_MIN", details: { minPax: vm.minPax } }));
     setBusy(true);
     setErr(null);
     try {
-      const who = resume && pending ? { resumeProductId: pending.id, titleTh: pending.titleTh } : { clientToken: token.get(), titleTh: f.title.trim() };
+      const who = resume && pending ? { resumeProductId: pending.id, titleTh: title } : { clientToken: token.get(), titleTh: title };
       const rule = f.rule === "DAILY" ? { kind: "DAILY" } : { kind: "WEEKLY", weekdays: [...f.days].sort() };
-      const r = (await createSetupProductAction(unitSlug, { ...who, adultPriceSatang: price, childPriceSatang: child, capacity: cap, startHhmm: st, endHhmm: en, rule, dateFrom: f.from })) as SetupOut & { productId?: string; departuresCreated?: number; complete?: boolean };
+      const sched = sendSched ? { capacity: cap, startHhmm: st, endHhmm: en, rule, dateFrom: f.from } : {};
+      const r = (await createSetupProductAction(unitSlug, { ...who, adultPriceSatang: price, childPriceSatang: child, ...sched })) as SetupOut & { productId?: string; departuresCreated?: number; complete?: boolean };
       if (r.ok) {
         if (r.complete) token.clear();
         setPart(null);
@@ -81,11 +86,11 @@ export default function SetupStepProduct({ vm, base, unitSlug, defaults, token }
           <legend className="pb-1">{t("setup.f.time")}</legend>
           <div className="flex min-w-0 items-center gap-2">
             <label data-testid="trips-setup-f-start" className="min-w-0 flex-1">
-              <input className={INPUT} aria-label={t("setup.f.time")} placeholder="08:00" value={f.start} onChange={(e) => set("start", e.target.value)} />
+              <input className={INPUT} aria-label={t("setup.f.start")} placeholder="08:00" value={f.start} onChange={(e) => set("start", e.target.value)} />
             </label>
             –
             <label data-testid="trips-setup-f-end" className="min-w-0 flex-1">
-              <input className={INPUT} aria-label={t("setup.f.time")} placeholder="16:30" value={f.end} onChange={(e) => set("end", e.target.value)} />
+              <input className={INPUT} aria-label={t("setup.f.end")} placeholder="16:30" value={f.end} onChange={(e) => set("end", e.target.value)} />
             </label>
           </div>
         </fieldset>
@@ -111,12 +116,24 @@ export default function SetupStepProduct({ vm, base, unitSlug, defaults, token }
       </div>
       <label data-testid="trips-setup-f-from" className={LBL}>
         {t("setup.f.from", { date: ymd(f.from, false) })}
-        <input type="date" className={INPUT} value={f.from} min={ymdIn(vm.unit.tz, 1)} max={vm.horizonDays !== null ? ymdIn(vm.unit.tz, vm.horizonDays) : undefined} onChange={(e) => set("from", e.target.value)} />
+        <input type="date" className={INPUT} value={f.from} min={ymdIn(vm.today, 1)} max={vm.horizonDays !== null ? ymdIn(vm.today, vm.horizonDays) : undefined} onChange={(e) => set("from", e.target.value)} />
         {vm.horizonDays !== null ? <span className="text-[color:var(--color-muted)]">{t("setup.f.horizon", { n: vm.horizonDays })}</span> : null}
       </label>
     </>
   );
   // U2 (มติรอบ 7): kept = ทำต่อทริปที่มีราคาฐานแล้ว ⇒ ราคาผู้ใหญ่อ่านอย่างเดียว + ลิงก์หน้าสินค้า · ช่องเด็กเฉพาะเมื่อบริการใช้ค่า (T28 null ⇒ ค่าที่กรอกเขียนแถว CHILD)
+  const titleField = (
+    <label data-testid="trips-setup-f-title" className={LBL}>
+      {t("setup.f.title")}
+      <input className={INPUT} maxLength={160} value={f.title} onChange={(e) => set("title", e.target.value)} />
+    </label>
+  );
+  const permNotice = (id?: string) => (
+    <Notice testid="trips-setup-missing-perm" id={id} mark="!">
+      <strong className="block">{t("setup.missingPerm")}</strong>
+      {t("setup.missingPermList", { list: missingPerms.map((k) => permissionLabel(k)).join(" · ") })}
+    </Notice>
+  );
   const priceFields = (kept: boolean) => (
     <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
       <label data-testid="trips-setup-f-adult" data-vat={vm.vatLabel} data-readonly={String(kept)} className={LBL}>
@@ -140,7 +157,7 @@ export default function SetupStepProduct({ vm, base, unitSlug, defaults, token }
       <a data-testid="trips-setup-back" href={`${base}/setup?step=1`} className={NAV_BTN}>
         {t("setup.back")}
       </a>
-      {showForm && !created ? (
+      {(showForm || (pending && blocked)) && !created ? (
         <button type="button" data-testid="trips-setup-next" className={NAV_PRIMARY} disabled={busy || blocked} onClick={() => void submit(false)}>
           {t("setup.next.3")}
         </button>
@@ -165,10 +182,12 @@ export default function SetupStepProduct({ vm, base, unitSlug, defaults, token }
         {liveaboard && !showForm ? <Notice>{t("setup.liveaboard.later")}</Notice> : null}
         {pending ? (
           <section data-testid="trips-setup-pending-product" className={`${CARD} border-2 border-[color:var(--color-ink)]`}>
-            <h2 className="font-bold">{t("setup.pending", { name: pending.titleTh, list: pending.missing.map((m) => t(`setup.part.${m === "PRICE" ? "PRICE_ADULT" : m === "DEPARTURES" ? "MATERIALIZE" : m}`)).join(" · ") })}</h2>
+            <h2 className="font-bold">{t("setup.pending", { name: pending.titleTh || pending.slug, list: pending.missing.map((m) => t(`setup.part.${m === "PRICE" ? "PRICE_ADULT" : m === "DEPARTURES" ? "MATERIALIZE" : m}`)).join(" · ") })}</h2>
+            {pending.titleTh ? null : titleField}
             {priceFields(!pending.missing.includes("PRICE"))}
-            {schedFields}
-            <button type="button" data-testid="trips-setup-resume" className={`${NAV_PRIMARY} w-fit`} disabled={busy || blocked} onClick={() => void submit(true)}>
+            {schedNeeded ? schedFields : null}
+            {blocked ? permNotice("trips-setup-resume-why") : null}
+            <button type="button" data-testid="trips-setup-resume" aria-describedby={blocked ? "trips-setup-resume-why" : undefined} className={`${NAV_PRIMARY} w-fit`} disabled={busy || blocked || liveaboard} onClick={() => void submit(true)}>
               {t("setup.pendingCta")}
             </button>
           </section>
@@ -179,34 +198,27 @@ export default function SetupStepProduct({ vm, base, unitSlug, defaults, token }
             <a href={`${base}/products`} className="text-sm underline">{`${t("nav.products")} ›`}</a>
           </section>
         ) : null}
-        {!showForm ? (
+        {!showForm && !liveaboard ? (
           <button type="button" aria-expanded={false} onClick={() => setFormOpen(true)} className={`${CARD} flex-row items-center justify-between font-bold`}>
             {t("setup.addNew")} <span aria-hidden>▾</span>
           </button>
-        ) : (
+        ) : null}
+        {showForm ? (
           <section data-testid="trips-setup-form" className={CARD}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-base font-bold">{t("setup.product.title")}</h2>
               <span className="text-sm text-[color:var(--color-muted)]">{t("setup.product.fill5")}</span>
             </div>
-            {blocked ? (
-              <Notice testid="trips-setup-missing-perm" mark="!">
-                <strong className="block">{t("setup.missingPerm")}</strong>
-                {t("setup.missingPermList", { list: missingPerms.map((k) => permissionLabel(k)).join(" · ") })}
-              </Notice>
-            ) : null}
+            {blocked ? permNotice() : null}
             <fieldset disabled={blocked || !!created} className={`flex min-w-0 flex-col gap-3 ${blocked ? "opacity-60" : ""}`}>
-              <label data-testid="trips-setup-f-title" className={LBL}>
-                {t("setup.f.title")}
-                <input className={INPUT} maxLength={160} value={f.title} onChange={(e) => set("title", e.target.value)} />
-              </label>
+              {titleField}
               {priceFields(false)}
               {schedFields}
             </fieldset>
             <PhotoImportRows base={base} createdId={created?.id ?? null} />
             {created ? <p role="status" className="rounded-xl border-2 border-[color:var(--color-ink)] px-3 py-2 text-sm font-bold">{`✓ ${t("setup.created", { n: created.n })}`}</p> : null}
           </section>
-        )}
+        ) : null}
         {part ? <SetupPartial out={part.out} withChild={childEdited} fixHref={typeof (part.out.details as { productId?: unknown })?.productId === "string" ? `${base}/products?p=${encodeURIComponent(String((part.out.details as { productId: string }).productId))}` : null} busy={busy} onResume={() => void submit(part.resume)} /> : null}
         <ErrorLine text={err} />
       </div>

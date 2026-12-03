@@ -22,6 +22,7 @@ import { setupCurrentOf, setupFirstProductOf, setupSlugOf, setupStepsOf, setupTo
 import { applySetupTypeInput, createSetupProductInput, openSetupBookingInput, previewSetupBookingInput, saveSetupPromptpayInput, setupVMInput } from "./onboarding-core";
 import type { SetupErrorCode, SetupFacts, SetupLineVM, SetupProductFacts, SetupVM } from "./onboarding-core";
 import { cutoffRawOf } from "./onboarding-core"; // มติรอบ 5 R1 (T1.9b)
+import { setupLabelMapOf } from "./onboarding-labels"; // มติรอบ 8 V11
 import { TRIPS_MSG_KINDS_A } from "./notify-core";
 import { tripsUnitGate, type TripsUnitGate } from "./pickup";
 import { setPrice } from "./prices";
@@ -44,6 +45,8 @@ const nowOf = (opts?: Opts): Date => (opts?.now instanceof Date ? opts.now : new
 const SETTINGS_ANY = ["trips.settings.edit", "trips.settings.money"] as const;
 const PRODUCT_VIEW_ANY = ["trips.product.view", "trips.product.edit", "trips.product.publish"] as const;
 const SELLABLE_STATUSES = ["OPEN", "GUARANTEED"];
+/** มติรอบ 8 V5: ค่าเติมเพื่อตรวจรูป เมื่อทำต่อโดยไม่ส่งช่องรอบ (ไม่ถูกเขียน — ทางสร้างตัวเลือก/กฎรอบปฏิเสธเมื่อ noSched) */
+const SCHED_FILL = { capacity: 1, startHhmm: "08:00", endHhmm: "09:00", rule: { kind: "DAILY" }, dateFrom: "2000-01-01" } as const;
 /** E4: แถวราคาฐาน — ไม่ระบุตัวเลือก/ฤดู/รอบ/เคบิน/วันในสัปดาห์/ช่วงจอง/ช่วงเดินทาง · บาท */
 const BASE_PRICE_WHERE = { optionId: null, seasonId: null, departureId: null, cabinTypeId: null, weekdayMask: null, bookFrom: null, travelFrom: null, currency: "THB" } as const;
 
@@ -224,6 +227,8 @@ async function loadSetupVMRun(ctx: Ctx, input: unknown, opts?: Opts): Promise<{ 
     booking: { enabled: facts.bookingEnabled, confirmMode: String(valueOf(s, "trips.sell.confirmMode") ?? "AUTO"), contactEmpty: !contactAny, bookUrl: bookShopUrl(origin, shopSlug), productUrl: first ? bookProductUrl(origin, shopSlug, first.slug) : null },
     licenseNotice: valueOf(s, "trips.license.oneTimeNotice") === true,
     todo: setupTodoOf(facts),
+    today: utcToLocal(tz, now).ymd,
+    labels: setupLabelMapOf(SETUP_DEFAULT_ROWS, getDef),
   };
   return { ok: true, vm };
 }
@@ -253,7 +258,8 @@ async function applySetupTypeRun(ctx: Ctx, input: unknown, _opts?: Opts): Promis
   const differs = (old: string | null) => old !== null && old !== key;
   if (p.data.confirmChange !== true && (differs(oldTrips) || differs(oldAgency) || products > 0)) {
     const customKeys = [...new Set(custom.map((c) => c.key))];
-    return fail("CONFIRM_REQUIRED", { changes: [...templateChangesOf(oldTrips, key, customKeys), ...templateChangesOf(oldAgency, key, customKeys, "agency")] });
+    const changes = [...templateChangesOf(oldTrips, key, customKeys), ...templateChangesOf(oldAgency, key, customKeys, "agency")];
+    return fail("CONFIRM_REQUIRED", { changes, labels: setupLabelMapOf(changes.map((c) => c.key), getDef) }); // V11: ป้ายของกล่องยืนยัน P1
   }
   const apply = (domain: "trips" | "agency") =>
     applyTemplate(settingsActorOf(g), { tenantId: g.tenantId }, { unitId: g.unitId, domain, templateKey: key, overwrite: "KEEP_CUSTOM" }).catch(() => ({ ok: false as const, code: "EXCEPTION" as const }));
@@ -277,7 +283,9 @@ async function createSetupProductRun(ctx: Ctx, input: unknown, opts?: Opts): Pro
   // ด่านรวม (ไม่เขียน) — ด่านเดียวของราคา: setPrice ไม่ตรวจสิทธิ์เอง
   const missing = missingOf(g, CREATE_PERMS);
   if (missing.length) return fail("FORBIDDEN", { missing });
-  const p = createSetupProductInput.safeParse(input);
+  // มติรอบ 8 V5: ทำต่อทริปที่มีตัวเลือก + กฎรอบแล้ว ⇒ จอไม่ส่งช่องรอบ — เติมค่าเพื่อตรวจรูปเท่านั้น · ทางที่จะใช้ค่าเหล่านี้ (สร้างตัวเลือก/กฎรอบ) ปฏิเสธ ไม่เขียนค่าแทน
+  const noSched = isRec(input) && input.resumeProductId !== undefined && input.capacity === undefined && input.startHhmm === undefined && input.endHhmm === undefined && input.rule === undefined;
+  const p = createSetupProductInput.safeParse(noSched ? { ...(input as Record<string, unknown>), ...SCHED_FILL } : input);
   if (!p.success) return fail("INVALID_INPUT");
   const v = p.data;
   const now = nowOf(opts);
@@ -288,9 +296,11 @@ async function createSetupProductRun(ctx: Ctx, input: unknown, opts?: Opts): Pro
   if (s["trips.sell.minToDepart"]?.templateKey === "LIVEABOARD") return fail("PRODUCT_TYPE_NOT_AVAILABLE");
   if (v.childPriceSatang === null && typeof valueOf(s, "trips.pax.childPricePct") !== "number") return fail("INVALID_INPUT", { field: "childPriceSatang" });
   const today = utcToLocal(tz, now).ymd;
+  if (noSched) v.dateFrom = addDaysYmd(today, 1);
   const horizon = valueOf(s, "trips.sell.departureHorizonDays");
   if (v.dateFrom < addDaysYmd(today, 1) || (typeof horizon === "number" && v.dateFrom > addDaysYmd(today, horizon))) return fail("INVALID_INPUT", { field: "dateFrom" });
   const minPax = minPaxOf(valueOf(s, "trips.sell.minToDepart"));
+  if (noSched) v.capacity = Math.max(v.capacity, minPax ?? 1);
   if (minPax !== null && v.capacity < minPax) return fail("CAPACITY_BELOW_MIN", { minPax });
 
   // ── 1) สินค้า: resumeProductId (ชี้ตัว) หรือ token หรือสร้างใหม่ ──
@@ -351,6 +361,7 @@ async function createSetupProductRun(ctx: Ctx, input: unknown, opts?: Opts): Pro
   const optionId = await stage("OPTION", async (): Promise<string | Fail> => {
     const cur = await activeOptions();
     if (cur[0]) return cur[0].id;
+    if (noSched) return fail("INVALID_INPUT", { field: "startHhmm" }); // V5: ตัวเลือกหายระหว่างทาง ⇒ ปฏิเสธ
     const locales = valueOf(s, "trips.general.customerLocales");
     const name = Array.isArray(locales) && locales.includes("en") ? { th: "รอบปกติ", en: "Standard" } : { th: "รอบปกติ" };
     const co = await createOption(tc, { unitId: g.unitId, productId, name, durationMin: hhmmToMin(v.endHhmm) - hhmmToMin(v.startHhmm) });
@@ -397,6 +408,7 @@ async function createSetupProductRun(ctx: Ctx, input: unknown, opts?: Opts): Pro
   const sched = await stage("SCHEDULE", async (): Promise<{ id: string; created: boolean } | Fail> => {
     const cur = await firstSchedule();
     if (cur) return { id: cur.id, created: false };
+    if (noSched) return fail("INVALID_INPUT", { field: "capacity" }); // V5: กฎรอบหายระหว่างทาง ⇒ ปฏิเสธ
     const r = await createSchedule(tc, { unitId: g.unitId, productId, optionId, rule: v.rule, departTimeMin: hhmmToMin(v.startHhmm), capacity: v.capacity, dateFrom: v.dateFrom }, { now });
     if (!r.ok) return partFailed("SCHEDULE", productId, r.code);
     const first = (await firstSchedule())?.id ?? r.id;
@@ -525,7 +537,7 @@ async function openSetupBookingRun(ctx: Ctx, input: unknown, opts?: Opts): Promi
 // ═══════════════ ขั้น 4 · ลองเป็นลูกค้า (จำลอง · 0 คำสั่งเขียน · actor STAFF ⇒ คิดราคาสินค้า DRAFT ได้ · M-6) ═══════════════
 export type SetupPreviewVM = {
   departure: { localDate: string; startHhmm: string; endHhmm: string };
-  lines: { labelTh: string; labelEn: string; qty: number; unitSatang: number; totalSatang: number }[];
+  lines: { labelTh: string; labelEn: string | null; paxCode: string; qty: number; unitSatang: number; totalSatang: number }[];
   totalSatang: number;
   passThroughSatang: number;
   holdMinutes: number | null;
@@ -558,6 +570,7 @@ async function previewSetupBookingRun(ctx: Ctx, input: unknown, opts?: Opts): Pr
   const q = await quoteTripLine(sellCtx(g, "WEB", now), { productKind: "TRIP", unitId: g.unitId, productId: prod.id, slotId: dep.id, pax: want });
   if (!q.ok) return fail("NO_SELLABLE_DEPARTURE", { reason: q.code });
   const labelOf = new Map(pax.map((x) => [x.id, isRec(x.label) ? x.label : {}]));
+  const codeOf = new Map(pax.map((x) => [x.id, x.code])); // V12: จอ en ไม่มีชื่อ en ⇒ ป้ายตามรหัสประเภทคน (ไม่ตกเป็นไทย)
   const start = utcToLocal(tz, dep.startsAt);
   const hold = valueOf(s, "trips.sell.holdMinutes");
   const preview: SetupPreviewVM = {
@@ -566,7 +579,7 @@ async function previewSetupBookingRun(ctx: Ctx, input: unknown, opts?: Opts): Pr
       .filter((it) => it.kind === "SEAT")
       .map((it) => {
         const l = labelOf.get(it.paxTypeId ?? "") ?? {};
-        return { labelTh: typeof l.th === "string" ? l.th : it.label, labelEn: typeof l.en === "string" ? l.en : it.label, qty: it.qty, unitSatang: it.unitMinor, totalSatang: it.amountSatang };
+        return { labelTh: typeof l.th === "string" ? l.th : it.label, labelEn: typeof l.en === "string" ? l.en : null, paxCode: codeOf.get(it.paxTypeId ?? "") ?? "", qty: it.qty, unitSatang: it.unitMinor, totalSatang: it.amountSatang };
       }),
     totalSatang: q.value.totals.payableSatang,
     passThroughSatang: q.value.totals.passThroughSatang,

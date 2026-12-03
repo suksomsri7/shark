@@ -1,6 +1,7 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { requireUnit } from "@/lib/core/context";
 import { loadSetupVM } from "@/lib/modules/trips";
+import { setupCurrentOf } from "@/lib/modules/trips/onboarding-core";
 import TripsForbidden from "@/components/trips/TripsForbidden";
 import SetupWizard from "@/components/trips/SetupWizard";
 
@@ -23,5 +24,8 @@ export default async function TripsSetupPage({ params, searchParams }: { params:
     if (r.code === "BUSY") throw new Error("trips setup: BUSY");
     notFound();
   }
+  // มติรอบ 8 V1: ไม่มี ?step= ⇒ ตรึงขั้นปัจจุบันไว้ใน URL ครั้งเดียว (หลังเขียนสำเร็จ จอไม่กระโดดขั้นเอง) · V9: ?step=done ทั้งที่ยังไม่ครบ ⇒ ขั้นปัจจุบัน
+  const current = setupCurrentOf(r.vm.steps);
+  if (step === undefined || (step === "done" && current !== "done")) redirect(`/app/u/${unitSlug}/trips/setup?step=${current}`);
   return <SetupWizard vm={r.vm} unitSlug={unitSlug} pick={one(sp.pick) ?? null} />;
 }
