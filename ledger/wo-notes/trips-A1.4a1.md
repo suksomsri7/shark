@@ -114,3 +114,52 @@
 - `qc-trips-a1.3` 118/121 · แดง S-6 S-7 S-9 (ขอบเขตไฟล์ trips/agency ของเลน · แถว 10 11)
 - `qc-trips-a1.1` 112/125 · แดง M-1 (แถว 8) · C-6 C-10 C-11 C-14 U-7 X1-1 X1-3 (valid AgentAllotment ไม่มี releaseAt · แถว 7) · S-9 S-10 S-11 (แถว 11) · G-1 (t0.1 C-1 · แถว 6) · G-2 (p0.1 C-9 · checkLits ไม่เรียง · แถว 13)
 - typecheck (ครั้งเดียว): 4 error (allotment.ts ×2 ชนิด · departure-desk.ts ×2 `CancelFail` ไม่เข้า `DecideBelowMinResult` เพราะช่อง details) — แก้แล้วก่อน commit e4875fd14 (รวมอยู่ใน commit นั้น) **ยังไม่ได้รัน typecheck ซ้ำ** (กติกา: ครั้งเดียว) · fitness 54/54
+
+---
+
+# ผู้เขียนข้อสอบ รอบ 1 (oracle r1 · 3 ธ.ค. 2569 · เลน l4 · `wip/trips-a1.4`)
+
+## ตารางจับคู่ ORACLE-EDIT ทาง (ข) — ข้อเดิมใน t0.4 → ข้อใน `qc-trips-a1.4a1` ที่จับความผิดเดียวกัน (เขียนก่อนตัด · มติ §11)
+| ข้อเดิม (t0.4) | ความผิดที่ข้อเดิมจับ | ข้อใหม่ | จับอย่างไร |
+|---|---|---|---|
+| RS-4 ขา reserve เกินความจุ | `reserveSeatsSql` ไม่มี `sold+held+reserved+q ≤ capacity` ⇒ เกินความจุ | **RS-4m** (เรียก `reserveSeatsSql` ระดับไฟล์ capacity.ts ตัวเดียวกับที่ quota.ts ใช้ · ค่าคาดเดิม c10 s3: 6 ได้ · 2 ⇒ SOLD_OUT) + **F-3** (`setAllotmentInTx` เพิ่มเกิน ⇒ SOLD_OUT ไม่เปลี่ยน) | ตัด WHERE ⇒ RS-4m ได้ ok แทน SOLD_OUT · F-3 reserved เกิน/ค่าคงที่ I1 แดง |
+| RS-4 ขา unreserve เกิน reserved (M-1) | `unreserveSeatsSql` ไม่มี `reserved ≥ q` ⇒ reserved ติดลบ | **RS-4m** (unreserve 4 ได้ · 3 ⇒ STATE_CONFLICT · reserved 2) + **F-8** (คืนโควตาเมื่อ reserved < Σ ⇒ STATE_CONFLICT rollback) + **F-4** (ลดต่ำกว่าที่ใช้ ⇒ BELOW_USED) | ตัด WHERE ⇒ RS-4m ได้ ok/ reserved −1 · I1 ของตัวตรวจต่อข้อแดง |
+| RS-5 ขา holdFromReserved | held+n reserved−n เกิน reserved / หลังปิดรับ ⇒ ต้อง INSUFFICIENT_ALLOTMENT | **RS-5m** (ตัวห่อระดับไฟล์ `holdFromReservedInTx` ที่ยังอยู่ใน capacity.ts · ค่าคาดเดิมทุกช่อง) — ในรอบ a1 ไม่มีผู้เรียก (ถือของเอเจนซี่ = a2) · ถ้าตัวห่อถูกลบ ⇒ notBuilt และย้ายไปข้อถือของเอเจนซี่ใน a2 | ตัด `reserved ≥ n`/cutoff ⇒ RS-5m ได้ ok |
+| RS-5 ขา unholdToReserved | held−n reserved+n ไม่มี `held ≥ n` | **RS-5m** (`unholdToReservedSql` ระดับไฟล์ · กลับ [0,4] · เกิน held ⇒ STATE_CONFLICT) + **R-1 R-3 R-4** (ปล่อย/กวาด hold โควตาก่อนวันคืน ⇒ reserved + q · I2/I4) | ตัด WHERE ⇒ RS-5m ข้อ "คืนเกิน held" ได้ ok · R-* ตัวนับผิดสาขา ⇒ csh/qurt ไม่ตรง |
+| DL-3 (เรียกผิดว่า "พายุ") | convert ∥ returnSold ∥ unreserve ∥ sweep บนรอบเดียว ⇒ 40P01 หรือตัวนับเพี้ยน | **RS-DL3** (โครงเดิม 50 รอบ · op unreserve แทนด้วย `releaseAllotmentsInTx` NOW ทีละแถวบนโควตา 60 แถว qty 1 บัญชีสุ่ม · ตัวสุ่มอ่าน I1–I12 ระหว่างยิง · ค่าคาดเดิม `[reserved 10, held 0, sold 60]`) | deadlock ⇒ noThrow แดง · นับซ้ำ/หาย ⇒ ค่าคาดแดง |
+
+## ORACLE-EDIT ที่ลงแล้ว (ไฟล์:บรรทัดจริงหลังแก้ · ทุกข้อยังจับความผิดเดิม)
+| # | ชุด · ข้อ | ที่แก้ | ยังจับความผิดเดิมอย่างไร |
+|---|---|---|---|
+| 1 | t0.4 CAP-7 | `qc-trips-t0.4.mts` INSERT TripHold ใน CAP-7 เติม `agentAccountId: \`qc-${hex(4)}\`` | ค่าคาด "สำเร็จ 6 พอดี" เดิม · ไม่เกี่ยวกับ agentAccountId |
+| 2 | t0.4 S-2 | `SVC_FNS` ตัดสี่ชื่อ · `WITHDRAWN_FNS` ใหม่ · S-2 เพิ่ม "ต้องไม่ส่งออก" (facade + ข้อความ index.ts ที่ตัดคอมเมนต์) | ขาดฟังก์ชันอื่นยังแดงเหมือนเดิม · ส่งออกตัวห่อกลับ ⇒ แดง |
+| 3 | t0.4 RS-4 RS-5 DL-3 | ตัดออก เหลือคอมเมนต์ชี้ไป a1.4a1 กลุ่ม RS (ตารางบน) | ดูตารางจับคู่ |
+| 4 | t0.1 checkValues | ข้าม CHECK ที่มี `"agentAccountId" IS NOT NULL` ของ TripHold (บรรทัดหลังข้อยกเว้น C9) | CHECK เดิมของ purpose ยังถูกเลือก/เทียบ |
+| 5 | a1.1 `valid("AgentAllotment")` | เติม `releaseAt: 2027-01-01` | NUM/CROSS/U-7 ยังเจอชื่อ CHECK ของตัวเอง (แถวตั้งต้นไม่ชน CHECK ใหม่อีก) |
+| 6 | a1.1 M-1 | `newMigs` กรอง `fromA14Lane(ROOT, prisma/migrations/<d>/migration.sql)` | โฟลเดอร์อื่น/เกินงบยังนับ |
+| 7 | 26 ชุดที่กรองด้วยตัวช่วยเลน | ทุก `!fromT19Lane(ROOT, x)` ⇒ `&& !fromA14Lane(ROOT, x)` · `|| fromT19Lane` ⇒ `|| fromA14Lane` · w1.4 `t19Only` รวม a14 · import ตัวช่วย | ตัวช่วยมีตัวควบคุมในตัว (นอกตาราง/เกินงบ/ยังไม่ commit ⇒ ยังนับ) · ไฟล์ที่ไม่ใช่ของ A1.4 ไม่ได้รับยกเว้น |
+| 8 | `trips-lane-a14.mts` | A14_ORACLE เติม 13 ชุดที่แก้ข้อ 7 · งบ departure-desk +40 (H2) · agent-side 0/0 (H13) | ตัวควบคุม a14ControlOk เดิม |
+| 9 | checkLits ไม่เรียง | ไม่แก้ (รอผลรันถดถอย · แก้เฉพาะชุดที่แดงจริง) | — |
+
+## a1.4a1 รอบ 1 — สิ่งที่เปลี่ยน (ทุกข้อแดงได้ · วิธีแดงในวงเล็บ)
+- **F-7 ฟิกซ์เจอร์ (ยืนยันข้อสังเกตผู้สร้างด้วยตัวเอง):** releaseAt ของ a2 = 18 มี.ค.+3 วัน = 21 มี.ค. 00:00 +07 > startsAt 20 มี.ค. 08:00+ ⇒ I11 ของข้อสอบเอง · แถวสร้างด้วย SQL ดิบ (`fxAllot`) ไม่ใช่ทางบริการ · ทางบริการตัด `min(releaseAt, startsAt)` (`quota.ts` setAllotmentInTx/grantFromBlockInTx) ⇒ **ข้อสอบผิด ไม่ใช่ของจริง** · แก้เป็น +1 วัน (19 มี.ค. 00:00 +07)
+- **ด่านค่าคงที่ต่อข้อ** (`st`): อ่านค่าผิด I1–I12 ของร้าน A B C ก่อนเริ่มข้อ (ไม่นับในข้อ · จด INFO) และหลังจบ — ค่าผิด "ใหม่" ที่ข้อทิ้งไว้ ⇒ ข้อนั้นแดง (ไม่ลามข้อหลัง) · `invOk`/ตัวสุ่มอ่านพายุกรองค่าค้าง · LIMIT 40→500 · PC-8 = ตัวควบคุม (ฝังแถว I11 แบบ F-7 ⇒ ด่านเห็น)
+- **H5:** `failIs` = code ∈ AGENCY_ERROR_CODES · รหัสในรายการ ⇒ code ตรง · นอกรายการ ⇒ `reason` เท่านั้น · G-3 สินค้าร้านอื่น = NOT_FOUND ข้อความเดียวกับ id ที่ไม่มี (ไม่มี PRODUCT_NOT_FOUND) · **G-13** ทุกผลล้มของกลุ่ม G
+- **H6 รูป (ชุดคีย์ตรง):** setAllotmentInTx · grantFromBlockInTx (+ข้าม `allotmentId null`) · releaseAllotmentsInTx (+ released[]) · pull · lock×2 · ตัวอ่านคืน array ตรง (H3) + ISO string · runReleaseAllotments {released, departures, more, failed} · runMaterializeAllotments {blocks, created, partial, more, failed} ทาง agency/index.ts เท่านั้น (ตัดทาง entry.ts) · saveAllotmentBlock {ok,id,replayed,applied{created,partial,deferredAfter}} · **deferredAfter = "2027-03-21"** (รอบ PHI ล่าสุด ≤ 31 วัน) · setDepartureAllotment · releaseAllotmentNow · list* `{ok, items}` · agentQuotaSummary · stop-sell `{ok,id,replayed}` · resolved ทุกช่อง `{value, source: BLOCK|SETTING}`
+- **H7:** import `capacity.ts`/`quota.ts`/`capacity-core.ts` ระดับไฟล์ · EX-1 ขั้น 3 ใช้ `convertCoreTx(…, allowAllot=true)` แทนฟิกซ์เจอร์ · **EX-8** ข 3ข (24/7/0/0 · 10/3/0/0 rel 7 · pub 17) · **EX-9** ง (X25 จริง s4 r10 pub 10 · เท็จ s4 r8 rtp2 pub 12 · หลังวันคืน 5c pub 20 · คืนเกิน used ⇒ STATE_CONFLICT) · **C-3** releaseAtOf/splitAgentQty
+- **H8:** EV-1 event = 0 พอดี + released มีแถว qty 0 · **H12:** F-5 ลดตรงวันคืน ⇒ RELEASE_PASSED ไม่เปลี่ยน
+- **ข้อเบี่ยง 3:** ST-16 ขยาย — รอบ 1 ทุกแถวล้ม 200 แถวรายงาน 1 ครั้งพอดี (นับคีย์ใน OpsEvent) · รอบ 2 วันเดียวกัน 0 · วันถัดไปครบอีก 1 ครั้ง · ผลงาน `failed` มีร้านใหญ่ทุกรอบ (ไม่หายเงียบ)
+- **ข้อเบี่ยง 4:** ST-16 คงคิวอุดตัน 200+50 · **ST-19** (ก) แถวปกติถึงวันคืนทีละ 15 นาที ⇒ คืนในรอบงานแรกที่ถึงทุกรอบ แม้แถวล้ม 200 ค้าง · (ข) เส้นตาย 3 วิ ต่อเนื่อง ≤ 20 รอบ ⇒ คืนครบ
+
+## ผลรันรอบ 1 (ฐานเลน l4 · `/root/trips-runs/l4-a14a1-r1/summary.txt`)
+- `qc-trips-a1.4a1` ครั้งแรก **106/106** · ในชุดถดถอยอีกครั้ง 106/106 · ไม่มี INFO "ค่าคงที่ผิดค้างจากข้อก่อน" (ไม่มีข้อลามแล้ว)
+- ถดถอย: เขียวครบ w1.4b2 w1.4b w1.4 t1.7a2 a1.3 t1.4 a1.2 t1.3 t0.8 a1.1 (125/125 · G-1 t0.1 และ G-2 p0.1 เขียว ⇒ checkLits ไม่เรียงไม่แดงจริง · ไม่แก้) t1.2 t1.1 t0.6 t0.5 t0.4 (107/107) t0.3 t0.2 t0.1 · fitness 54/54
+- **แดงนอกแผน ORACLE-EDIT (ไม่ได้แก้ · ให้ผู้คุมตัดสิน) — ทั้งหมดเป็นข้อขอบเขตที่ไม่ใช้ตัวช่วยเลน เห็นไฟล์ของ A1.4a1 (ไม่ใช่ของจริงพัง):**
+  - t1.9 S-1 S-3 S-4 (ไฟล์ A1.4 นอกตาราง T1.9 · prisma/permissions · บริการ trips เดิม)
+  - t1.8 S-2 S-3 (permissions.ts · labels เปลี่ยน)
+  - t1.6 S-1 S-3 (นับ migration ใหม่ 2 โฟลเดอร์ — แบบเดียวกับ a1.1 M-1 ที่อนุมัติ)
+  - w1.2b S-5 (บรรทัดเพิ่มใน src/ มี logOps/audit/outbox — ของ agency/allotment.ts · jobs.ts)
+  - w1.3 S-10 · w1.2 S-10 · w1.1 S-12 · t1.7 S-18 · t0.4c S-2 · t0.4d S-1 (prisma/migration เปลี่ยน)
+  - t0.4d S-4 (capacity-core.ts ≤ +4/−2 ของ T0.4d · A1.4 เพิ่ม 18)
+  - t0.7 S-11 (capacity.ts แก้ ≤ 8 บรรทัดเทียบ BASE · ได้ 77+/17−)
+  - ทางแก้ที่เสนอ (ต้องมีมติ): เติม `fromA14Lane` ในตัวกรองของข้อเหล่านี้แบบเดียวกับข้อ 7 ของตาราง

@@ -23,14 +23,14 @@ export const A14_FILES: readonly (readonly [readonly string[], number, number])[
   [[T + "capacity-core.ts"], 4, 50],
   [[T + "jobs.ts"], 6, 130],
   [[T + "departures.ts"], 6, 25],
-  [[T + "departure-desk.ts"], 6, 25],
+  [[T + "departure-desk.ts"], 6, 40], // มติ §11 H2: งบ +40
   [[T + "index.ts"], 35, 35],
   [[A + "allotment-core.ts"], 0, 220],
   [[A + "allotment.ts"], 0, 620],
   [[A + "entry.ts"], 4, 90],
   [[A + "rates.ts"], 2, 2],
   [[A + "index.ts"], 2, 40],
-  [[A + "agent-side.ts"], 2, 8],
+  [[A + "agent-side.ts"], 0, 0], // มติ §11 H13: = 0 ในรอบ a1
   [["src/lib/platform/minute-jobs.ts"], 2, 22],
   [["src/lib/core/permissions.ts"], 1, 4],
   [["src/lib/outbox-consumers.ts"], 1, 5],
@@ -44,6 +44,8 @@ export const A14_ORACLE: readonly string[] = [
   "scripts/qc-trips-t1.2.mts", "scripts/qc-trips-t1.3.mts", "scripts/qc-trips-t1.6.mts", "scripts/qc-trips-w1.2.mts", "scripts/qc-trips-w1.4.mts", "scripts/qc-trips-p0.1.mts",
   "scripts/qc-trips-a1.1.mts", "scripts/qc-trips-a1.2.mts", "scripts/qc-trips-a1.3.mts",
   "scripts/probe-trips-t0.4-storm.mts", "scripts/probe-trips-t0.4-races.mts",
+  // ORACLE-EDIT A1.4a1 รอบ 1 (ผู้เขียนข้อสอบ · มติ §11): ชุดถดถอยที่เติม fromA14Lane ในตัวกรองเลน
+  "scripts/qc-trips-t0.2.mts", "scripts/qc-trips-t0.3.mts", "scripts/qc-trips-t0.8.mts", "scripts/qc-trips-t1.1.mts", "scripts/qc-trips-t1.4.mts", "scripts/qc-trips-t1.7.mts", "scripts/qc-trips-t1.7a2.mts", "scripts/qc-trips-t1.8.mts", "scripts/qc-trips-w1.1.mts", "scripts/qc-trips-w1.2b.mts", "scripts/qc-trips-w1.3.mts", "scripts/qc-trips-w1.4b.mts", "scripts/qc-trips-w1.4b2.mts",
 ];
 
 const groupOf = (path: string) => A14_FILES.find(([fs]) => fs.includes(path));
