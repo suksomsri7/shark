@@ -43,9 +43,10 @@ import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import { fromT18Lane, t18ControlOk } from "./trips-lane-t18.mjs"; // ORACLE-EDIT (T1.8a รอบ 3 · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.8 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §3 ของ T1.8 เท่านั้น
-import { fromT16a2Lane, t16a2ControlOk, t16a2ScopeProblems } from "./trips-lane-t16a2.mjs"; // ORACLE-EDIT T1.6a2 (ผู้เขียนข้อสอบ · มติ a2-1 A5 A10): ตัวช่วยเลนของ a2 — ไฟล์ในงบ [a2] ไม่นับในขอบเขต a1 (S-3) · ขอบเขต a2 ตรวจที่ MV-1
+import { fromT16a2Lane, t16a2ControlOk, t16a2ScopeProblems, t16a2ScopeControlOk, t16a2RangeOf } from "./trips-lane-t16a2.mjs"; // ORACLE-EDIT T1.6a2 (ผู้เขียนข้อสอบ · มติ a2-1 A5 A10): ตัวช่วยเลนของ a2 — ไฟล์ในงบ [a2] ไม่นับในขอบเขต a1 (S-3) · ขอบเขต a2 ตรวจที่ MV-1
 import { fromW14b2Lane } from "./trips-lane-w14b2.mjs"; // ORACLE-EDIT W1.4b2 รอบ 6 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ W1.4b2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ W1.4b2 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromT19Lane } from "./trips-lane-t19.mjs"; // ORACLE-EDIT T1.9a รอบ 1 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.9a บนเลน l3 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ T1.9 เท่านั้น (ตัวควบคุมในตัวช่วย)
+import { fromT16bLane, t16bControlOk } from "./trips-lane-t16b.mjs"; // ORACLE-EDIT T1.6b1 รอบ 1 (ผู้เขียนข้อสอบ · มติรอบ 2 ข.2): ไฟล์ของใบ T1.6b1 บนเลน (ในงบ §8.1 + มติรอบ 3–4) ไม่ใช่ของ a1 — ตัวควบคุมในตัวช่วย
 import * as FX from "./trips-fixture.mjs";
 import { fromMainMerge, TRIPS_MAIN_MERGE_SHA } from "./trips-main-merge.mjs";
 
@@ -677,12 +678,12 @@ try {
       ...atBase("scripts").filter((f) => /^scripts\/(qc-trips-[\w.]+\.mts|probe-trips-[\w.-]+\.mts)$/.test(f) && !DRAFTER_FILES.includes(f)), "scripts/fitness.mts", "scripts/with-gate-lock.sh", "scripts/seed-trips-qc.mts",
       "scripts/trips-fixture.mts", "scripts/iso.sh", "scripts/qc-trips.sh", "scripts/trips-main-merge.mts"];
     const changed = [...new Set([...git(["diff", "--name-only", BASE_SHA, "--", ...forbidden.map(lit)]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", ...forbidden.filter((p) => !/\.\w+$/.test(p)).map(lit)]).split("\n")].filter(Boolean))];
-    const touched = changed.filter((f) => !sameAsSession(f) && !fromMainMerge(ROOT, f) && !w14bAllowed(f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f)); ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); ok(t16a2ControlOk(ROOT), "ตัวควบคุม: ตัวช่วยเลน T1.6a2 ต้องปฏิเสธไฟล์นอกตาราง/เกินงบ"); // ORACLE-EDIT T1.6a2 (A5): ไฟล์ในงบ [a2] ตรวจที่ MV-1 ไม่ใช่ที่นี่ // ORACLE-EDIT (T1.8a รอบ 4 · รวมเลน): ไฟล์ของใบ T1.8 บนเลน (ในงบ §3 ของ T1.8) ไม่ใช่ของใบนี้ · ORACLE-EDIT W1.4b1: ไฟล์ของ W1.4b1 ตามงบ (w14bAllowed) — คงคู่กัน (T1.8a รอบ 6 รวมเลน)
+    const touched = changed.filter((f) => !sameAsSession(f) && !fromMainMerge(ROOT, f) && !w14bAllowed(f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f) && !fromT16bLane(ROOT, f)); ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); ok(t16a2ControlOk(ROOT), "ตัวควบคุม: ตัวช่วยเลน T1.6a2 ต้องปฏิเสธไฟล์นอกตาราง/เกินงบ"); ok(t16bControlOk(ROOT), "ตัวควบคุม: ตัวช่วยเลน T1.6b1 ต้องปฏิเสธไฟล์นอกตาราง/เกินงบ"); /* ORACLE-EDIT T1.6b1 รอบ 1 (ข.2) */ // ORACLE-EDIT T1.6a2 (A5): ไฟล์ในงบ [a2] ตรวจที่ MV-1 ไม่ใช่ที่นี่ // ORACLE-EDIT (T1.8a รอบ 4 · รวมเลน): ไฟล์ของใบ T1.8 บนเลน (ในงบ §3 ของ T1.8) ไม่ใช่ของใบนี้ · ORACLE-EDIT W1.4b1: ไฟล์ของ W1.4b1 ตามงบ (w14bAllowed) — คงคู่กัน (T1.8a รอบ 6 รวมเลน)
     ok(touched.length === 0, `แตะไฟล์ต้องห้าม: ${touched.slice(0, 6).join(", ")}`);
     const over: string[] = [];
     for (const [fs, maxDel, maxAdd] of LIMITED) {
       let a = 0, d = 0;
-      for (const f of fs) { const line = git(["diff", "--numstat", BASE_SHA, ...(fromT18Lane(ROOT, f) ? ["session/trips"] : []), "--", lit(f)]).trim(); /* ORACLE-EDIT (T1.8a รอบ 4): ไฟล์ที่ T1.8 แตะต่อ ⇒ นับเฉพาะส่วนของ T1.6 (BASE → session/trips) */ if (!line || sameAsSession(f) || fromMainMerge(ROOT, f) || w14bAllowed(f) /* W1.4b: ส่วนที่ต่างจาก session/trips เป็นของ W1.4b1 ตามงบของมัน (คงคู่กับ T1.8 · รอบ 6) */ || fromW14b2Lane(ROOT, f) || fromT19Lane(ROOT, f) /* ORACLE-EDIT W1.4b2 รอบ 6: ส่วนที่ต่างจาก session/trips เป็นของ W1.4b2 ในงบ §2 ของมัน */ || fromT16a2Lane(ROOT, f) /* ORACLE-EDIT T1.6a2: ส่วนที่ต่างจาก session/trips เป็นของ a2 ในงบ [a2] (MV-1) */) continue; const [x, y] = line.split("\t").map(Number); a += x ?? 0; d += y ?? 0; }
+      for (const f of fs) { const line = git(["diff", "--numstat", BASE_SHA, ...(fromT18Lane(ROOT, f) ? ["session/trips"] : []), "--", lit(f)]).trim(); /* ORACLE-EDIT (T1.8a รอบ 4): ไฟล์ที่ T1.8 แตะต่อ ⇒ นับเฉพาะส่วนของ T1.6 (BASE → session/trips) */ if (!line || sameAsSession(f) || fromMainMerge(ROOT, f) || w14bAllowed(f) /* W1.4b: ส่วนที่ต่างจาก session/trips เป็นของ W1.4b1 ตามงบของมัน (คงคู่กับ T1.8 · รอบ 6) */ || fromW14b2Lane(ROOT, f) || fromT19Lane(ROOT, f) /* ORACLE-EDIT W1.4b2 รอบ 6: ส่วนที่ต่างจาก session/trips เป็นของ W1.4b2 ในงบ §2 ของมัน */ || fromT16a2Lane(ROOT, f) /* ORACLE-EDIT T1.6a2: ส่วนที่ต่างจาก session/trips เป็นของ a2 ในงบ [a2] (MV-1) */ || fromT16bLane(ROOT, f) /* ORACLE-EDIT T1.6b1 รอบ 1 (ข.2): ส่วนของ b1 ในงบ §8.1 + มติรอบ 3–4 (ตรวจที่ t1.6b S-1) */) continue; const [x, y] = line.split("\t").map(Number); a += x ?? 0; d += y ?? 0; }
       if (d > maxDel || (maxAdd !== null && a > maxAdd)) over.push(`${fs.join("+")} +${a}/−${d} (ได้ +${maxAdd ?? "∞"}/−${maxDel})`);
     }
     ok(over.length === 0, `เกินงบ: ${over.join(" · ")}`);
@@ -884,7 +885,7 @@ try {
       eq((await outbox("trips.booking.cancelled")).filter((e) => [B("b3").id, B("b4").id].includes(String(asRec(e.payload)?.bookingId))).length, 0, "อีเวนต์ยกเลิก");
       eq(await Promise.all(["b1", "b2", "b6", "b9", "b11"].map(async (k) => (await bk(B(k).id)).status)), ["PAID", "PART_PAID", "PAID", "PAID", "PART_PAID"], "การจองที่มีเงิน");
     });
-    await st("CD-7", "[บริการ] อีเวนต์: trips.departure.cancelled ของ dC 1 แถว (kind EXTERNAL · decideBy · affected 9 · noMoney 2 · agencyHeld 0) · trips.booking.cancel_choice_offered 9 แถว คีย์ไม่ซ้ำ · **ไม่มี decideBy** (N1) · recipient CUSTOMER ทุกใบยกเว้น b4 = AGENT + agentAccountId · options [MOVE_DATE, REFUND_100] · ไม่มีชื่อ/เบอร์ใน payload", async () => {
+    await st("CD-7", "[บริการ] อีเวนต์: trips.departure.cancelled ของ dC 1 แถว (kind EXTERNAL · decideBy · affected 9 · noMoney 2 · agencyHeld 0) · trips.booking.cancel_choice_offered 9 แถว คีย์ไม่ซ้ำ · decideBy = cancelDecideBy ของรอบ (ORACLE-EDIT T1.6b1 ข.1 · ใบ b §7 [b1] แทน N1 เดิม «ไม่มี decideBy») · recipient CUSTOMER ทุกใบยกเว้น b4 = AGENT + agentAccountId · options [MOVE_DATE, REFUND_100] · ไม่มีชื่อ/เบอร์ใน payload", async () => {
       needC(); const dc = (await outbox("trips.departure.cancelled")).filter((e) => asRec(e.payload)?.id === D("C") || asRec(e.payload)?.departureId === D("C"));
       ok(dc.length === 1, `departure.cancelled ${dc.length}`); const p = asRec(dc[0]?.payload) ?? {};
       eq([p.kind, isoOf(p.decideBy), p.affected, p.noMoney, p.agencyHeld], ["EXTERNAL", DECIDE_BY, 9, 2, 0], "payload รอบ");
@@ -893,7 +894,7 @@ try {
       const bad: string[] = [];
       for (const e of of) {
         const x = asRec(e.payload) ?? {}; const isB4 = x.bookingId === B("b4").id;
-        if ("decideBy" in x) bad.push("มี decideBy"); if (x.recipient !== (isB4 ? "AGENT" : "CUSTOMER")) bad.push(`recipient ${x.recipient}`); if (isB4 && !x.agentAccountId) bad.push("b4 ไม่มี agentAccountId");
+        if (isoOf(x.decideBy) !== DECIDE_BY) bad.push(`decideBy ${fmt(x.decideBy)} ≠ ${DECIDE_BY}`); /* ORACLE-EDIT T1.6b1 รอบ 1 (ข.1 · มติรอบ 2 A8): offered ต้องมีเส้นตายตัวเดียวกับรอบ */ if (x.recipient !== (isB4 ? "AGENT" : "CUSTOMER")) bad.push(`recipient ${x.recipient}`); if (isB4 && !x.agentAccountId) bad.push("b4 ไม่มี agentAccountId");
         if (!isDeepStrictEqual(x.options, ["MOVE_DATE", "REFUND_100"])) bad.push(`options ${fmt(x.options)}`);
       }
       const all = JSON.stringify([...dc, ...of].map((e) => e.payload)); for (const s of piiOf(PENDING_KEYS.map(B))) if (all.includes(s)) bad.push(`ข้อมูลบุคคล ${s}`);
@@ -1450,8 +1451,9 @@ try {
     } catch (e) { mvFixErr = errMsg(e); console.log(`  ⚠️ ฟิกซ์เจอร์ MV ไม่สำเร็จ: ${mvFixErr}`); }
     console.log(`  ℹ️ a2 ${A2_BUILT ? "สร้างแล้ว (MOVE ไม่ตอบ MOVE_NOT_AVAILABLE_YET)" : "ยังไม่สร้าง (MOVE ⇒ MOVE_NOT_AVAILABLE_YET) — ข้อที่ต้องใช้ทางย้ายจะแดงแบบ notBuilt"}`);
 
-    await st("MV-1", "[โค้ด] ขอบเขต a2 (§1 [a2] · A5): ทุกไฟล์ที่ต่างจาก merge-base(HEAD, session/trips) อยู่ในตาราง a2 + งบ (cancel-departure.ts +240 · core +50 · actions +10 · DepartureCancel*.tsx +120 · booking.ts +35/−0 · snapshot.ts +25/−0 · ข้อความ th/en +30) · ไม่มี migration ใหม่ · trips.prisma ไม่เปลี่ยน · ตัวควบคุมของตัวช่วยเลนผ่าน", () => {
+    await st("MV-1", "[โค้ด] ขอบเขต a2 (§1 [a2] · A5): ทุกไฟล์ที่ต่างจากฐานของ a2 (ก่อนรวม = merge-base(HEAD, session/trips) · หลังรวม = ช่วงคงที่ของ a2 · ORACLE-EDIT T1.6b1 ข.3) อยู่ในตาราง a2 + งบ (cancel-departure.ts +240 · core +50 · actions +10 · DepartureCancel*.tsx +120 · booking.ts +35/−0 · snapshot.ts +25/−0 · ข้อความ th/en +30) · ไม่มี migration ใหม่ · trips.prisma ไม่เปลี่ยน · ตัวควบคุมของตัวช่วยเลนผ่าน", () => {
       ok(t16a2ControlOk(ROOT), "ตัวควบคุมของตัวช่วยเลน T1.6a2 ไม่ผ่าน"); const mb = git(["merge-base", "HEAD", "session/trips"]).trim(); ok(mb, "ไม่มี merge-base");
+      ok(t16a2ScopeControlOk(), "ตัวควบคุมของตัวตัดสินขอบเขต a2 ไม่ผ่าน (นอกตาราง/เกินงบต้องถูกจับ)"); console.log(`    ℹ️ ขอบเขต a2: ${JSON.stringify(t16a2RangeOf(ROOT))}`); // ORACLE-EDIT T1.6b1 รอบ 1 (ข.3): หลัง a2 รวม ⇒ ช่วงคงที่ของ a2 (ไม่ใช่งานของ b1)
       const p = t16a2ScopeProblems(ROOT); ok(p.length === 0, p.slice(0, 6).join(" · "));
       eq(git(["diff", "--name-only", mb, "--", "prisma"]).trim() + git(["ls-files", "--others", "--exclude-standard", "--", "prisma"]).trim(), "", "prisma/ เปลี่ยน (a2 ไม่มี migration)");
     });
@@ -2076,12 +2078,14 @@ try {
       const rec = await evs(b.id, "RECEIVED"), rf = await evs(b.id, "REFUNDED"); const sm = (a: Rec[], k: string) => a.reduce((x, y) => x + num(y[k]), 0);
       eq([bad, (await flaggedOf(b)).status, sm(rf, "amountSatang"), sm(rf, "passThroughSatang")], [[], "DONE", sm(rec, "amountSatang"), sm(rec, "passThroughSatang")], "โอนคืน");
     });
-    await st("PG-8", "[หน้า] H1 H6 การ์ดสถานะของรอบ (รอบเล็ก HC: b QUOTED มัดจำ + สลิป 50,000 · c APPROVED 410,000 · u ปิดไม่มีเงิน) ⇒ trips-depcancel-status แยก \"รออนุมัติ ฿(มัดจำ+500)\" กับ \"ต้องโอน ฿4,100.00\" · มี \"ปิดแบบไม่มีเงิน 1\" · ไม่มี \"ย้ายแล้ว\" (th) · en ไม่มี Moved", async () => {
+    await st("PG-8", "[หน้า] H1 H6 การ์ดสถานะของรอบ (รอบเล็ก HC: b QUOTED มัดจำ + สลิป 50,000 · c APPROVED 410,000 · u ปิดไม่มีเงิน) ⇒ trips-depcancel-status แยก \"รออนุมัติ ฿(มัดจำ+500)\" กับ \"ต้องโอน ฿4,100.00\" · มี \"ปิดแบบไม่มีเงิน 1\" · ไม่มี \"ย้ายแล้ว\" (th) · en ไม่มี Moved — นอกบล็อก trips-depcancel-recon (ORACLE-EDIT T1.6b1 ข.5)", async () => {
       needFix(); const M = await mkQuotedMarked("HC"); V(await resolveSvc("oa", M.u, "NO_MONEY", { now: new Date() }), "ปิด u"); const bad: string[] = [];
       const x = num((await flaggedOf(M.b)).amountSatang); const baht = (n: number) => (n / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-      const th0 = unent(byTestid(await pageAt("departures", { dep: M.b.dep }), "trips-depcancel-status")), en0 = unent(byTestid(await pageAt("departures", { dep: M.b.dep }, "oa", "en"), "trips-depcancel-status"));
+      const st0 = byTestid(await pageAt("departures", { dep: M.b.dep }), "trips-depcancel-status"), st1 = byTestid(await pageAt("departures", { dep: M.b.dep }, "oa", "en"), "trips-depcancel-status");
+      const th0 = unent(st0), en0 = unent(st1);
+      const outRecon = (h: string) => { const r = byTestid(h, "trips-depcancel-recon"); return unent(r ? h.replace(r, "") : h); }; // ORACLE-EDIT T1.6b1 รอบ 1 (ข.5 · มติรอบ 3): บรรทัดกระทบยอด §6.2 มี "moved to another departure ฿x" ตามใบ b ⇒ คำ ย้ายแล้ว/Moved ตรวจเฉพาะนอกบล็อกนี้
       if (!/รออนุมัติ/.test(th0) || !th0.includes(baht(x)) || !th0.includes("4,100.00")) bad.push(`ยอดแยก (รออนุมัติ ${baht(x)} · ต้องโอน 4,100.00): "${th0}"`);
-      if (!/ปิดแบบไม่มีเงิน\s*1/.test(th0)) bad.push("ไม่มี ปิดแบบไม่มีเงิน 1"); if (/ย้ายแล้ว/.test(th0) || /Moved/i.test(en0)) bad.push("ยังมี ย้ายแล้ว/Moved");
+      if (!/ปิดแบบไม่มีเงิน\s*1/.test(th0)) bad.push("ไม่มี ปิดแบบไม่มีเงิน 1"); if (/ย้ายแล้ว/.test(outRecon(st0)) || /Moved/i.test(outRecon(st1))) bad.push("ยังมี ย้ายแล้ว/Moved (นอกบล็อกกระทบยอด)");
       ok(bad.length === 0, bad.join(" · "));
     });
     await st("PG-9", "[หน้า] H3 ลิ้นชักการจองที่มียอดค้างบนรอบที่ร้านยกเลิก ⇒ ไม่มีปุ่ม QR (trips-bk-qr) · ตัวควบคุม: การจองยังไม่จ่ายบนรอบปกติมี trips-bk-qr · (ทางเลือกช่องทางในกล่องรับเงิน + ช่องเลขอ้างอิงบังคับ = ด่านภาพ/กดจริง)", async () => {
