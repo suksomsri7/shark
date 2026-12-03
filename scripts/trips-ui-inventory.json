@@ -424,6 +424,17 @@
     },
     {
       "page": "/app/u/[unitSlug]/trips/setup",
+      "testid": "trips-setup-open-product",
+      "kind": "notice",
+      "roles": ["owner", "editor"],
+      "hiddenFor": ["viewer"],
+      "expect": {"type": "ui", "target": "trips-setup-open-product", "state": "appears", "note": "ชื่อทริปที่จะเผยแพร่ (เฉพาะทริปแรกยังเป็น DRAFT)"},
+      "wo": "T1.9b",
+      "oracle": "qc-trips-t1.9b#UI-10",
+      "system": "TRIPS"
+    },
+    {
+      "page": "/app/u/[unitSlug]/trips/setup",
       "testid": "trips-setup-contact",
       "kind": "form",
       "roles": ["owner", "editor"],
