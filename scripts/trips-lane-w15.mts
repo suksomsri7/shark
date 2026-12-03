@@ -50,6 +50,7 @@ export const W15_ORACLE: readonly string[] = [
   "scripts/qc-trips-t1.8.mts", "scripts/qc-trips-w1.1.mts", "scripts/qc-trips-w1.2.mts", "scripts/qc-trips-w1.2b.mts", "scripts/qc-trips-w1.3.mts", "scripts/qc-trips-w1.4.mts",
   "scripts/qc-trips-w1.4b.mts", "scripts/qc-trips-w1.4b2.mts",
   "scripts/qc-trips-t1.9.mts", // W1.5b รอบ 1: ORACLE-EDIT t1.9 S-1 (มติรอบ 6)
+  "scripts/qc-trips-a1.4a1.mts", // W1.5b รอบ 1 (ถดถอยเลน): ORACLE-EDIT a1.4a1 S-1/S-3 (fromW15Lane ในตัวกรองขอบเขต)
 ];
 
 const okIn = (rows: readonly (readonly [string, number, number])[], path: string, add: number, del: number): boolean => {
