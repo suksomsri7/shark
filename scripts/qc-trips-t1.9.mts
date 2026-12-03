@@ -25,6 +25,7 @@ import pg from "pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import { changedOnlyByMainMerge, fromMainMerge } from "./trips-main-merge.mjs";
 import { fromT18Lane } from "./trips-lane-t18.mjs";
+import { fromA14Lane } from "./trips-lane-a14.mjs"; // ORACLE-EDIT A1.4a1 รอบ 2 (ผู้เขียนข้อสอบ · มติ §13): ไฟล์ของใบ A1.4a1 บนเลน l4 ไม่ใช่ของใบนี้ — อยู่ในตาราง/งบ §5.2 ของ A1.4 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromW14b2Lane } from "./trips-lane-w14b2.mjs";
 import { T19_FILES, T19_FIXTURE_FILES, T19_ORACLE, t19ControlOk, t19FixtureMarked } from "./trips-lane-t19.mjs";
 
@@ -434,7 +435,7 @@ try {
   const same = (f: string) => !!tip && git(["diff", "--name-only", tip, "--", f]).trim() === "" && git(["ls-files", "--others", "--exclude-standard", "--", f]).trim() === "" && git(["ls-files", "--", f]).trim() !== "";
   const changedFiles = () => [...new Set([...git(["diff", "--name-only", BASE, "--", "prisma", "src", "next.config.ts", "scripts/fitness.mts", "scripts/trips-fixture.mts", "scripts/seed-trips-qc.mts"]).split("\n"),
     ...git(["ls-files", "--others", "--exclude-standard", "--", "prisma", "src", "scripts/trips-fixture.mts", "scripts/seed-trips-qc.mts"]).split("\n")].filter(Boolean))]
-    .filter((f) => !same(f) && !fromMainMerge(ROOT, f) && !changedOnlyByMainMerge(ROOT, BASE, f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f));
+    .filter((f) => !same(f) && !fromMainMerge(ROOT, f) && !changedOnlyByMainMerge(ROOT, BASE, f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f) && !fromA14Lane(ROOT, f)); // ORACLE-EDIT A1.4a1 รอบ 2 (มติ §13): ไฟล์ของ A1.4a1 ในงบ §5.2 (fromA14Lane · เกินงบ/นอกตาราง ⇒ ยังนับ)
   const numstat = (f: string): [number, number] => {
     const ns = git(["diff", "--numstat", BASE, "--", f]).trim().split(/\s+/);
     if (ns[0]) return [Number(ns[0]), Number(ns[1] || 0)];
@@ -457,7 +458,7 @@ try {
   await st("S-3", "[code] ไม่มี migration · ไม่แตะ prisma/ src/lib/core/ payment/ platform/ chat/ app/book/ systems · ไม่มีคีย์สิทธิ์ใหม่ (permissions.ts) · ไม่มีคีย์ค่าตั้งใหม่ (defs/*) · ไม่มีชนิด event ใหม่ (labels)", () => {
     const bad = changedFiles().filter((f) => /^(prisma\/|src\/lib\/core\/|src\/lib\/payment\/|src\/lib\/platform\/|src\/lib\/modules\/chat\/|src\/app\/book\/|src\/components\/settings\/)/.test(f) || f === "src/lib/systems.ts" || f === "src/lib/actions/systems.ts");
     ok(bad.length === 0, `แตะ: ${bad.slice(0, 4).join(", ")}`);
-    for (const f of ["src/lib/core/permissions.ts", "src/lib/automation/labels.ts", "src/lib/webhooks/labels.ts", "src/lib/core/settings/defs/trips.ts", "src/lib/core/settings/defs/agency.ts", "src/lib/systems.ts"]) ok(!existsSync(join(ROOT, f)) || same(f), `${f} เปลี่ยน`);
+    for (const f of ["src/lib/core/permissions.ts", "src/lib/automation/labels.ts", "src/lib/webhooks/labels.ts", "src/lib/core/settings/defs/trips.ts", "src/lib/core/settings/defs/agency.ts", "src/lib/systems.ts"]) ok(!existsSync(join(ROOT, f)) || same(f) || fromA14Lane(ROOT, f) /* ORACLE-EDIT A1.4a1 รอบ 2 (มติ §13): ไฟล์ของ A1.4a1 ในงบ §5.2 (fromA14Lane · เกินงบ/นอกตาราง ⇒ ยังนับ) */, `${f} เปลี่ยน`);
   });
   await st("S-4", "[code] ไฟล์บริการ trips เดิม/TRIPS_NAV/ProductsScreen/layout ไม่ถูกแตะในรอบ a (ทุกการเขียนผ่าน facade)", () => {
     const bad = changedFiles().filter((f) => f.startsWith(M) && ![CORE, SVC, ACT, FACADE].includes(f));

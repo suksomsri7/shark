@@ -624,7 +624,7 @@ try {
   const sameAsSession = (f: string) => git(["diff", "--name-only", "session/trips", "--", lit(f)]).trim() === "" && git(["ls-files", "--others", "--exclude-standard", "--", lit(f)]).trim() === "";
   const newMigrations = () => {
     const base = new Set(git(["ls-tree", "--name-only", `${BASE_SHA}:prisma/migrations`]).split("\n").filter(Boolean));
-    return existsSync(join(ROOT, "prisma/migrations")) ? readdirSync(join(ROOT, "prisma/migrations")).filter((n) => !base.has(n) && existsSync(join(ROOT, "prisma/migrations", n, "migration.sql")) && !fromMainMerge(ROOT, `prisma/migrations/${n}`)) : []; // ORACLE-EDIT (ผู้คุม 30 พ.ย. · รวม main รอบ 2): โฟลเดอร์ migration ที่ตรงกับ main ที่รวมแล้วไม่ใช่ของใบนี้
+    return existsSync(join(ROOT, "prisma/migrations")) ? readdirSync(join(ROOT, "prisma/migrations")).filter((n) => !base.has(n) && existsSync(join(ROOT, "prisma/migrations", n, "migration.sql")) && !fromMainMerge(ROOT, `prisma/migrations/${n}`) && !fromA14Lane(ROOT, `prisma/migrations/${n}/migration.sql`) /* ORACLE-EDIT A1.4a1 รอบ 2 (มติ §13): ไฟล์ของ A1.4a1 ในงบ §5.2 (fromA14Lane · เกินงบ/นอกตาราง ⇒ ยังนับ) */) : []; // ORACLE-EDIT (ผู้คุม 30 พ.ย. · รวม main รอบ 2): โฟลเดอร์ migration ที่ตรงกับ main ที่รวมแล้วไม่ใช่ของใบนี้
   };
   const fnBody = (src: string, name: string): string => {
     const i = src.search(new RegExp(`(async\\s+)?function\\s+${name}\\b`)); if (i < 0) return "";

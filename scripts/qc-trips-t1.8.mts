@@ -407,11 +407,12 @@ try {
   });
   await st("S-2", "[code] ไม่มี migration · ไม่แตะ prisma/ · src/lib/core/** แตะได้เฉพาะ defs/trips.ts · ไม่มีคีย์สิทธิ์ใหม่ (permissions.ts ตรงกับ session/trips)", () => {
     const bad = changedFiles().filter((f) => f.startsWith("prisma/") || (f.startsWith("src/lib/core/") && f !== DEFS));
-    ok(bad.length === 0, `แตะ: ${bad.slice(0, 4).join(", ")}`); ok(same("src/lib/core/permissions.ts"), "permissions.ts เปลี่ยน");
+    ok(bad.length === 0, `แตะ: ${bad.slice(0, 4).join(", ")}`); ok(same("src/lib/core/permissions.ts") || fromA14Lane(ROOT, "src/lib/core/permissions.ts") /* ORACLE-EDIT A1.4a1 รอบ 2 (มติ §13): ไฟล์ของ A1.4a1 ในงบ §5.2 (fromA14Lane · เกินงบ/นอกตาราง ⇒ ยังนับ) */, "permissions.ts เปลี่ยน");
   });
   await st("S-3", "[code] ไม่มี event ใหม่: automation/labels.ts · webhooks/labels.ts ตรงกับ session/trips · outbox-consumers ไม่มีคีย์ travelled/cancel_choice/paid_after_expiry ใหม่", () => {
-    ok(same("src/lib/automation/labels.ts") && same("src/lib/webhooks/labels.ts"), "ทะเบียน label เปลี่ยน");
-    const added = git(["diff", "-U0", BASE, "--", CONSUMERS]).split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++"));
+    ok(["src/lib/automation/labels.ts", "src/lib/webhooks/labels.ts"].every((f) => same(f) || fromA14Lane(ROOT, f)) /* ORACLE-EDIT A1.4a1 รอบ 2 (มติ §13): ไฟล์ของ A1.4a1 ในงบ §5.2 (fromA14Lane · เกินงบ/นอกตาราง ⇒ ยังนับ) */, "ทะเบียน label เปลี่ยน");
+    const a14c = fromA14Lane(ROOT, CONSUMERS); // ORACLE-EDIT A1.4a1 รอบ 2 (มติ §13): consumer ของ event A1.4 §5.8 (agency.allotment.released) เมื่อไฟล์อยู่ในงบ A1.4 เท่านั้น — บรรทัดอื่นยังตรวจ
+    const added = git(["diff", "-U0", BASE, "--", CONSUMERS]).split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++") && !(a14c && /^\+\s*"agency\.allotment\.released":/.test(l)));
     ok(!added.some((l) => /trips\.booking\.(travelled|cancel_choice|paid_after_expiry)|trips\.(waitlist|refund|departure)\./.test(l)), `บรรทัดใหม่: ${added.slice(0, 2).join(" | ").slice(0, 200)}`);
     ok(added.every((l) => /trips\.booking\.confirmed|trips\.payment\.due_soon|onTripsNotifyEvent|^\+\s*$|^\+\s*\/\//.test(l)), "บรรทัดที่เพิ่มนอก 2 consumer");
   });

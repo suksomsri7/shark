@@ -18,16 +18,16 @@ export const A14_MIGRATION = "prisma/migrations/20270202000000_agency_a14/migrat
 /** [ไฟล์ทั้งหมดในกลุ่มงบ, ลบได้สูงสุด, เพิ่มได้สูงสุด] — ใบ A1.4 §5.2 รอบ a1 (+ ข้อยกเว้น §10) · ไฟล์ใหม่ลบ 0 */
 export const A14_FILES: readonly (readonly [readonly string[], number, number])[] = [
   [[A14_MIGRATION, "prisma/schema/agency.prisma", "prisma/schema/trips.prisma"], 4, 30],
-  [[T + "quota.ts"], 0, 480],
+  [[T + "quota.ts"], 0, 500], // มติ §12: r2 +20
   [[T + "capacity.ts"], 40, 170],
   [[T + "capacity-core.ts"], 4, 50],
-  [[T + "jobs.ts"], 6, 130],
-  [[T + "departures.ts"], 6, 25],
-  [[T + "departure-desk.ts"], 6, 40], // มติ §11 H2: งบ +40
+  [[T + "jobs.ts"], 6, 140], // มติ §12: r2 +10
+  [[T + "departures.ts"], 6, 37], // มติ §12: r2 +12
+  [[T + "departure-desk.ts"], 6, 48], // มติ §11 H2: งบ +40 · มติ §12: r2 +8
   [[T + "index.ts"], 35, 35],
   [[A + "allotment-core.ts"], 0, 220],
-  [[A + "allotment.ts"], 0, 620],
-  [[A + "entry.ts"], 4, 90],
+  [[A + "allotment.ts"], 0, 645], // มติ §12: r2 +25
+  [[A + "entry.ts"], 4, 105], // มติ §12: r2 +15
   [[A + "rates.ts"], 2, 2],
   [[A + "index.ts"], 2, 40],
   [[A + "agent-side.ts"], 0, 0], // มติ §11 H13: = 0 ในรอบ a1
@@ -46,6 +46,8 @@ export const A14_ORACLE: readonly string[] = [
   "scripts/probe-trips-t0.4-storm.mts", "scripts/probe-trips-t0.4-races.mts",
   // ORACLE-EDIT A1.4a1 รอบ 1 (ผู้เขียนข้อสอบ · มติ §11): ชุดถดถอยที่เติม fromA14Lane ในตัวกรองเลน
   "scripts/qc-trips-t0.2.mts", "scripts/qc-trips-t0.3.mts", "scripts/qc-trips-t0.8.mts", "scripts/qc-trips-t1.1.mts", "scripts/qc-trips-t1.4.mts", "scripts/qc-trips-t1.7.mts", "scripts/qc-trips-t1.7a2.mts", "scripts/qc-trips-t1.8.mts", "scripts/qc-trips-w1.1.mts", "scripts/qc-trips-w1.2b.mts", "scripts/qc-trips-w1.3.mts", "scripts/qc-trips-w1.4b.mts", "scripts/qc-trips-w1.4b2.mts",
+  // ORACLE-EDIT A1.4a1 รอบ 2 (ผู้เขียนข้อสอบ · มติ §13): ชุดที่เติม fromA14Lane ในข้อขอบเขต (ชุดอื่นของ §13 อยู่ในรายการข้างบนแล้ว)
+  "scripts/qc-trips-t1.9.mts",
 ];
 
 const groupOf = (path: string) => A14_FILES.find(([fs]) => fs.includes(path));
@@ -80,8 +82,11 @@ function rawLane(root: string, path: string): boolean {
 export function a14ControlOk(root: string): boolean {
   return !rawLane(root, T + "cancel-departure.ts") && !rawLane(root, T + "booking.ts") && !rawLane(root, T + "money.ts") && !rawLane(root, T + "capacity-service.ts")
     && !rawLane(root, A + "accounts.ts") && !rawLane(root, "src/lib/platform/sellables.ts") && !rawLane(root, "src/components/trips/DeparturePanel.tsx")
-    && !a14BudgetOk(T + "quota.ts", 481, 0) && !a14BudgetOk(T + "capacity.ts", 171, 0) && !a14BudgetOk(A + "rates.ts", 3, 0) && !a14BudgetOk(A14_MIGRATION, 31, 0)
-    && a14BudgetOk(T + "quota.ts", 480, 0) && a14BudgetOk(A + "allotment.ts", 620, 0) && !a14BudgetOk(T + "departures-core.ts", 0, 0);
+    && !a14BudgetOk(T + "quota.ts", 501, 0) && !a14BudgetOk(T + "capacity.ts", 171, 0) && !a14BudgetOk(A + "rates.ts", 3, 0) && !a14BudgetOk(A14_MIGRATION, 31, 0)
+    // ORACLE-EDIT A1.4a1 รอบ 2 (มติ §12 งบ r2): ขอบใหม่ของทุกไฟล์ที่ได้งบเพิ่ม — ในงบพอดี ⇒ true · เกิน 1 ⇒ false
+    && !a14BudgetOk(A + "allotment.ts", 646, 0) && !a14BudgetOk(T + "departures.ts", 38, 0) && !a14BudgetOk(T + "departure-desk.ts", 49, 0) && !a14BudgetOk(T + "jobs.ts", 141, 0) && !a14BudgetOk(A + "entry.ts", 106, 0)
+    && a14BudgetOk(T + "departures.ts", 37, 6) && a14BudgetOk(T + "departure-desk.ts", 48, 6) && a14BudgetOk(T + "jobs.ts", 140, 6) && a14BudgetOk(A + "entry.ts", 105, 4)
+    && a14BudgetOk(T + "quota.ts", 500, 0) && a14BudgetOk(A + "allotment.ts", 645, 0) && !a14BudgetOk(T + "departures-core.ts", 0, 0);
 }
 
 let ctl: boolean | null = null;

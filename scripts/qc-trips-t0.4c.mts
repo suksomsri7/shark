@@ -437,7 +437,7 @@ try {
   });
   await st("S-2", "ไม่มี migration/schema ใหม่ (prisma/ ไม่เปลี่ยนเทียบ merge-base) · core/sellable.ts ไม่เปลี่ยน (ไม่มีรหัสผลใหม่)", () => {
     const base = git(["merge-base", "HEAD", "session/trips"]).trim() || BASE_SHA;
-    const ch = [...git(["diff", "--name-only", base, "--", "prisma", "src/lib/core/sellable.ts"]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", "prisma"]).split("\n")].filter(Boolean).filter((f) => !t16Allowed(f)); // ORACLE-EDIT T1.6 (C9 · ถดถอยเลน 30 พ.ย.): migration 20270201000300_trips_t16a_departure_cancel + trips.prisma (+26) ของ T1.6a1 ไม่นับ
+    const ch = [...git(["diff", "--name-only", base, "--", "prisma", "src/lib/core/sellable.ts"]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", "prisma"]).split("\n")].filter(Boolean).filter((f) => !t16Allowed(f) && !fromA14Lane(ROOT, f) /* ORACLE-EDIT A1.4a1 รอบ 2 (มติ §13): ไฟล์ของ A1.4a1 ในงบ §5.2 (fromA14Lane · เกินงบ/นอกตาราง ⇒ ยังนับ) */); // ORACLE-EDIT T1.6 (C9 · ถดถอยเลน 30 พ.ย.): migration 20270201000300_trips_t16a_departure_cancel + trips.prisma (+26) ของ T1.6a1 ไม่นับ
     ok(ch.length === 0, `เปลี่ยน: ${ch.slice(0, 6).join(", ")}`);
   });
   await st("S-3", `คีย์ ${KEY}: domain trips · type percent · chain มี UNIT (⊆ UNIT/PRODUCT/DEPARTURE) · ค่าเริ่ม ${KEY_DEFAULT} ทุกแม่แบบ + _fallback · schema รับ 1/50/100 ปฏิเสธ 0/101/1.5/"50"`, () => {

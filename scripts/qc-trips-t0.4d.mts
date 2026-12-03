@@ -573,7 +573,7 @@ try {
   const sameAsSession = (f: string) => git(["rev-parse", "--verify", "-q", "session/trips"]).trim() !== "" && git(["diff", "--name-only", "session/trips", "--", f]).trim() === "" && git(["ls-files", "--others", "--exclude-standard", "--", f]).trim() === "";
   const changedOf = (base: string, paths: string[]) => [...new Set([...git(["diff", "--name-only", base, "--", ...paths]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", ...paths]).split("\n")].filter(Boolean))].filter((f) => !sameAsSession(f) && !t16Allowed(f)); // ORACLE-EDIT T1.6 (C9 · ถดถอยเลน 30 พ.ย.): ไฟล์ของ T1.6a1 ตามงบ §1 + H3/H8 (migration · trips.prisma · src · ข้อสอบที่แก้เฉพาะบรรทัด T1.6) ไม่นับใน S-1..S-4
   await st("S-1", "ไม่มี migration/schema ใหม่ (prisma/ ไม่เปลี่ยน) · core/sellable.ts ไม่เปลี่ยน", () => {
-    const ch = changedOf(baseOf(), ["prisma", "src/lib/core/sellable.ts"]);
+    const ch = changedOf(baseOf(), ["prisma", "src/lib/core/sellable.ts"]).filter((f) => !fromA14Lane(ROOT, f)) /* ORACLE-EDIT A1.4a1 รอบ 2 (มติ §13): ไฟล์ของ A1.4a1 ในงบ §5.2 (fromA14Lane · เกินงบ/นอกตาราง ⇒ ยังนับ) */;
     ok(ch.length === 0, `เปลี่ยน: ${ch.slice(0, 6).join(", ")}`);
   });
   await st("S-2", "ไม่มีค่าตั้งใหม่: src/lib/core/settings/ ไม่เปลี่ยน · ledger/TRIPS-DEFAULTS.md ไม่เปลี่ยน", () => {
@@ -599,7 +599,7 @@ try {
     }
     ok(add <= BUDGET.add && del <= BUDGET.del, `รวม +${add}/−${del}: ${per.join(" · ")}`);
     const over = Object.entries(LIMITED_FILES).filter(([f, lim]) => {
-      if (sameAsSession(f)) return false;
+      if (sameAsSession(f) || fromA14Lane(ROOT, f) /* ORACLE-EDIT A1.4a1 รอบ 2 (มติ §13): ไฟล์ของ A1.4a1 ในงบ §5.2 (fromA14Lane · เกินงบ/นอกตาราง ⇒ ยังนับ) */) return false;
       const [x, y] = (git(["diff", "--numstat", base, "--", f]).trim() || "0\t0").split("\t").map(Number);
       return (x || 0) > lim.add || (y || 0) > lim.del;
     });

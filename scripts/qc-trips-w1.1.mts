@@ -518,7 +518,7 @@ try {
     }
     ok(over.length === 0, over.join(" · "));
     // ORACLE-EDIT S-12 (ผู้คุม 19 พ.ย.: รวม main — migration ของ main ไม่ใช่ของใบ): ไฟล์ใต้ prisma ที่ตรงกับ commit ฝั่ง main ที่รวมเข้ามา (fromMainMerge · scripts/trips-main-merge.mts) ไม่นับ — migration ที่ฝั่ง TRIPS เพิ่ม/แก้ หรือ untracked ยังแดง
-    const prismaNew = [...new Set([...git(["diff", "--name-only", BASE_SHA, "--", "prisma/migrations"]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", "prisma"]).split("\n")].filter(Boolean))].filter((f) => !fromMainMerge(ROOT, f) && !t16Allowed(f)); // ORACLE-EDIT T1.6 (C9 · ถดถอยเลน 30 พ.ย.): migration 20270201000300_trips_t16a_departure_cancel ของ T1.6a1 ไม่นับ
+    const prismaNew = [...new Set([...git(["diff", "--name-only", BASE_SHA, "--", "prisma/migrations"]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", "prisma"]).split("\n")].filter(Boolean))].filter((f) => !fromMainMerge(ROOT, f) && !t16Allowed(f) && !fromA14Lane(ROOT, f) /* ORACLE-EDIT A1.4a1 รอบ 2 (มติ §13): ไฟล์ของ A1.4a1 ในงบ §5.2 (fromA14Lane · เกินงบ/นอกตาราง ⇒ ยังนับ) */); // ORACLE-EDIT T1.6 (C9 · ถดถอยเลน 30 พ.ย.): migration 20270201000300_trips_t16a_departure_cancel ของ T1.6a1 ไม่นับ
     ok(prismaNew.length === 0, `มี migration/ไฟล์ prisma ใหม่: ${prismaNew.slice(0, 4).join(", ")}`);
   });
   groupLine("S");
