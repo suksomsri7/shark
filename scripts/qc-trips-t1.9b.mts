@@ -21,6 +21,7 @@
 // 🔴 ร้านชั่วคราว slug `trips-t19b-*` (ผู้ใช้ `trips-t19b-*@qc.invalid`) ลบใน finally + กวาดค้างตอนเริ่ม · ไม่พึ่ง/ไม่แตะร้าน seed · ไม่มีการเขียนจากข้อสอบนอกร้านชั่วคราว
 // 🔴 APP_URL = https://qc-trips.invalid ระหว่างรัน · fetch ออกนอกเครื่องถูกปิด
 // รัน: bash scripts/iso.sh bash scripts/qc-trips.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-trips-t1.9b.mts   (ห้าม timeout ครอบ · ห้าม kill กลางคัน)
+// ORACLE-EDIT รอบ 2 (ผู้เขียนข้อสอบ · 3 ธ.ค. 2569 · มติรอบ 7–9): งบรอบ 8+9 (B_FILES · S-1 S-4 · onboarding-labels.ts) · UI-12 ตาม V9 · testid trips-setup-open-product (V2) · ส่วน R2: U2-1 W1-1 V6-1 W2-1 W3-1 V1-1…V1-4 V2-1 V3-1 V4-1 V5-1 V7-1 V8-1 V10-1 V11-1 V12-1…V12-3 · ฟิกซ์เจอร์ + 13 หน่วย
 // ผลที่ถูกต้องก่อนมีจอ: PC เขียว · S-1 S-3 S-4 เขียว (ขอบเขต: ยังไม่มีการแตะ + ตัวควบคุมพิสูจน์ว่าแดงได้) · AC PV-1 เขียว (ชั้น action ของ T1.9a ที่จอเรียก — ข้อถดถอย) · ที่เหลือ notBuilt
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -131,12 +132,15 @@ const STEP_FILES = [C + "SetupStepType.tsx", C + "SetupStepProduct.tsx", C + "Se
 const NEW_UI = [PAGE, WIZ, ...STEP_FILES, PARTS];
 const MSG_TH = "src/messages/th/trips.json", MSG_EN = "src/messages/en/trips.json", INV = "scripts/trips-ui-inventory.json", VIS = "scripts/visual-trips.mts";
 const SVC_CORE = "src/lib/modules/trips/onboarding-core.ts", SVC_MAIN = "src/lib/modules/trips/onboarding.ts"; // ORACLE-EDIT รอบ 1 (R1 + T3)
+const SVC_LABELS = "src/lib/modules/trips/onboarding-labels.ts"; // ORACLE-EDIT รอบ 2 (มติรอบ 8 V11: ไฟล์ใหม่บริสุทธิ์ 1 ไฟล์ ≤ +40)
 /** [ไฟล์, ลบได้สูงสุด, เพิ่มได้สูงสุด] — ตาราง §2 รอบ b (ไฟล์ใหม่ = [ไฟล์, 0, บรรทัดสูงสุด]) · visual-trips −2 · ทะเบียนปุ่ม 0/600 = งบชั่วคราวของผู้เขียนข้อสอบ (ใบไม่ให้ตัวเลข · รอผู้คุม) */
 const B_FILES: [string, number, number][] = [
-  [PAGE, 0, 70], [TRIPS_INDEX, 2, 10], [UNIT_PAGE, 0, 1], [PROD_PAGE, 0, 6], [PS, 0, 6], [WIZ, 0, 220],
-  [STEP_FILES[0], 0, 220], [STEP_FILES[1], 0, 220], [STEP_FILES[2], 0, 220], [STEP_FILES[3], 0, 220], [PARTS, 0, 200],
-  [MSG_TH, 0, 260], [MSG_EN, 0, 260], [INV, 0, 600], [VIS, 2, 50], // ORACLE-EDIT รอบ 1: ข้อความ ≤ +260/−0 (มติรอบ 6 T1)
-  [SVC_CORE, 2, 16], [SVC_MAIN, 2, 20], // ORACLE-EDIT รอบ 1: ข้อยกเว้นบริการรอบ b (มติรอบ 5 R1 + รอบ 6 T3 · รวมทั้งรอบ)
+  // ORACLE-EDIT รอบ 2 (มติรอบ 8 งบใหม่): หน้า ≤ +80 · จอ ≤ +260 ต่อไฟล์ · Parts ≤ +230 · ข้อความ ≤ +275
+  [PAGE, 0, 80], [TRIPS_INDEX, 2, 10], [UNIT_PAGE, 0, 1], [PROD_PAGE, 0, 6], [PS, 0, 6], [WIZ, 0, 260],
+  [STEP_FILES[0], 0, 260], [STEP_FILES[1], 0, 260], [STEP_FILES[2], 0, 260], [STEP_FILES[3], 0, 260], [PARTS, 0, 230],
+  [MSG_TH, 0, 275], [MSG_EN, 0, 275], [INV, 0, 600], [VIS, 2, 50], // ORACLE-EDIT รอบ 1: ข้อความ ≤ +260/−0 (มติรอบ 6 T1) · รอบ 2: ≤ +275 (มติรอบ 8)
+  // ORACLE-EDIT รอบ 1: ข้อยกเว้นบริการรอบ b (มติรอบ 5 R1 + รอบ 6 T3 · รวมทั้งรอบ) · รอบ 2: core ≤ +30/−4 (มติรอบ 8) · onboarding.ts ≤ +62/−6 (มติรอบ 9 W2) · onboarding-labels.ts ใหม่ ≤ +40 (V11)
+  [SVC_CORE, 4, 30], [SVC_MAIN, 6, 62], [SVC_LABELS, 0, 40],
 ];
 /** ไฟล์ของผู้เขียนข้อสอบ/ผู้คุม (ไม่นับเป็นการแตะของ builder) */
 const ORACLE_FILES = new Set<string>([...T19_ORACLE, "scripts/qc-trips-t1.9b.mts", "scripts/trips-lane-t19.mts"]);
@@ -145,7 +149,8 @@ const TESTIDS_FIXED = ["trips-setup", "trips-setup-skip", "trips-setup-steps", "
   "trips-setup-f-title", "trips-setup-f-adult", "trips-setup-f-child", "trips-setup-f-capacity", "trips-setup-f-start", "trips-setup-f-end", "trips-setup-f-rule", "trips-setup-f-from",
   "trips-setup-photos", "trips-setup-import", "trips-setup-defaults", "trips-setup-license", "trips-setup-next", "trips-setup-back", "trips-setup-partial", "trips-setup-resume",
   "trips-setup-pending-product", "trips-setup-has-products", "trips-setup-missing-perm", "trips-setup-receiver", "trips-setup-promptpay", "trips-setup-line", "trips-setup-link",
-  "trips-setup-copy", "trips-setup-qr", "trips-setup-open", "trips-setup-contact", "trips-setup-preview-btn", "trips-setup-preview", "trips-setup-todo", "trips-setup-done"];
+  "trips-setup-copy", "trips-setup-qr", "trips-setup-open", "trips-setup-contact", "trips-setup-preview-btn", "trips-setup-preview", "trips-setup-todo", "trips-setup-done",
+  "trips-setup-open-product"]; // ORACLE-EDIT รอบ 2 (มติรอบ 8 V2): ชื่อทริปที่จะถูกเปิดขาย
 /** §3.5 testid แบบมีตัวแปร (ลงท้ายด้วยค่า) */
 const TESTID_PATTERNS = ["trips-setup-step-", "trips-setup-type-", "trips-setup-type-change-", "trips-setup-f-weekday-", "trips-setup-default-", "trips-setup-todo-"];
 const PRODUCT_SETUP_ID = "trips-product-setup";
@@ -308,6 +313,8 @@ try {
   const PROD: Record<string, { id: string; opt: string; adult: string; slug: string; title: string }> = {};
   const USER_DATA: string[] = []; // ข้อมูลผู้ใช้ (ชื่อร้าน/หน่วย/ทริป/บัญชี) — ตัดออกก่อนตรวจอักษรไทยในจอภาษาอังกฤษ
   let setupErr = "";
+  const MSG_A: string[] = Array.isArray((await tryImport("@/lib/modules/trips/notify-core")).mod?.TRIPS_MSG_KINDS_A) ? [...((await tryImport("@/lib/modules/trips/notify-core")).mod!.TRIPS_MSG_KINDS_A as string[])] : []; // ORACLE-EDIT รอบ 2 (W3)
+  let MSG_OUTSIDE = "";
   const actorOf = (role: string, userId: string) => ({ role, unitAccess: ["*"], permissions: {}, userId });
   const applyCore = async (tenant: string, unit: string, owner: string, key: string, domain = "trips") => {
     const f = fnOf(SETI, "applyTemplate"); ok(f, "ไม่มี applyTemplate");
@@ -325,10 +332,10 @@ try {
     await insertRow("BusinessUnit", { id, tenantId: tenant, type: "TRIPS", status: "ACTIVE", name, slug, settings: JSON.stringify({ timezone: "Asia/Bangkok" }), updatedAt: new Date() });
     U[key] = { id, slug, tenant, name }; USER_DATA.push(name); return id;
   };
-  const mkProd = async (key: string, unitKey: string, o: { status?: string; withPrice?: boolean; created?: Date } = {}) => {
+  const mkProd = async (key: string, unitKey: string, o: { status?: string; withPrice?: boolean; created?: Date; title?: Rec } = {}) => { // ORACLE-EDIT รอบ 2: + title (W2 ทริปไม่มีชื่อไทย)
     const u = U[unitKey]!; const id = rid(`p${key}`), opt = rid(`o${key}`), slug = `t19bqc-${key.toLowerCase()}-${STAMP}`, title = `ทริปทดสอบ ${key}`;
     const status = o.status ?? "ACTIVE";
-    await insertRow("TripProduct", { id, tenantId: u.tenant, unitId: u.id, slug, productType: "TOUR", sourceKind: "OWN", status, title: JSON.stringify({ th: title, en: `Test ${key}` }),
+    await insertRow("TripProduct", { id, tenantId: u.tenant, unitId: u.id, slug, productType: "TOUR", sourceKind: "OWN", status, title: JSON.stringify(o.title ?? { th: title, en: `Test ${key}` }),
       body: JSON.stringify({}), currency: "THB", deepDive: false, crossBorder: false, publishedAt: status === "ACTIVE" ? new Date(RNOW.getTime() - 30 * DAY) : null, createdAt: o.created ?? new Date(), updatedAt: new Date() });
     await insertRow("TripOption", { id: opt, tenantId: u.tenant, unitId: u.id, productId: id, name: JSON.stringify({ th: "รอบปกติ", en: "Standard" }), durationMin: 510, sortOrder: 1, active: true, updatedAt: new Date() });
     const adult = await insertRow("TripPaxType", { id: rid("pt"), tenantId: u.tenant, unitId: u.id, productId: id, code: "ADULT", label: JSON.stringify({ th: "ผู้ใหญ่", en: "Adult" }), ageMin: 12, ageMax: null, countsCapacity: true, active: true, sortOrder: 1, updatedAt: new Date() });
@@ -373,6 +380,30 @@ try {
     await mkProd("T3P", "t3", { status: "DRAFT" }); await mkProd("T3N", "t3", { status: "DRAFT", withPrice: false }); await mkProd("T3C", "t3c", { status: "DRAFT" });
     await pool.query(`DELETE FROM "SettingValue" WHERE "tenantId" = $1 AND key = 'trips.pax.childPricePct' AND scope = 'UNIT' AND "scopeId" = $2`, [tK, U.t3c!.id]);
     await insertRow("SettingValue", { id: rid("sv"), tenantId: tK, key: "trips.pax.childPricePct", scope: "UNIT", scopeId: U.t3c!.id, value: "null", effectiveFrom: new Date("1970-01-01T00:00:00Z"), updatedAt: new Date() });
+    // ═══ ORACLE-EDIT รอบ 2 (ผู้เขียนข้อสอบ · มติรอบ 7 U2 · รอบ 8 V1–V12 · รอบ 9 W1–W3 · V9): หน่วยของข้อใหม่ ═══
+    //   ร้าน K: v1 (ว่าง ไม่มีโปรไฟล์ · V1 ขั้น 1→2) · u2pd/u2nd/u2pn/u2nn (U2 W1: มีราคา/ไม่มีราคา × มี/ไม่มีราคาเด็กตั้งต้น) · v5 (มีกฎรอบ ไม่มีราคา) · w2 (ทริปไม่มีชื่อไทย) · w2t (มีชื่อไทย)
+    //           lb (แม่แบบ LIVEABOARD) · w3a (msg: เปิดเฉพาะชนิดนอกชุด A) · w3b (confirmation + ชนิดนอกชุด A)
+    //   ร้าน R: rdone (ร้านครบ: ACTIVE + เปิดจองออนไลน์ ⇒ หน้าเสร็จ · V9) · rsc (ทริปร่างครบ + ร้านยืนยันเอง · V1 ขั้น 4 · V2)
+    const svSet = async (tenant: string, unit: string, key: string, value: unknown) => {
+      await pool.query(`DELETE FROM "SettingValue" WHERE "tenantId" = $1 AND key = $2 AND scope = 'UNIT' AND "scopeId" = $3`, [tenant, key, unit]);
+      await insertRow("SettingValue", { id: rid("sv"), tenantId: tenant, key, scope: "UNIT", scopeId: unit, value: JSON.stringify(value), effectiveFrom: new Date("1970-01-01T00:00:00Z"), updatedAt: new Date() });
+    };
+    await mkUnit(tK, "v1", "หน่วยตรึงขั้น");
+    for (const [k, n, tpl0] of [["u2pd", "หน่วยมีราคามีเด็ก", "DIVE_SHOP"], ["u2nd", "หน่วยไม่มีราคามีเด็ก", "DIVE_SHOP"], ["u2pn", "หน่วยมีราคาไม่มีเด็ก", "DIVE_SHOP"], ["u2nn", "หน่วยไม่มีราคาไม่มีเด็ก", "DIVE_SHOP"], ["v5", "หน่วยมีกฎรอบ", "DIVE_SHOP"],
+      ["w2", "หน่วยไม่มีชื่อไทย", "DIVE_SHOP"], ["w2t", "หน่วยมีชื่อไทย", "DIVE_SHOP"], ["lb", "หน่วยเรือ", "LIVEABOARD"], ["w3a", "หน่วยข้อความนอกชุด", "DIVE_SHOP"], ["w3b", "หน่วยข้อความในชุด", "DIVE_SHOP"]] as const) { await mkUnit(tK, k, n); await applyCore(tK, U[k]!.id, USR.owner!.id, tpl0); }
+    for (const k of ["u2pn", "u2nn"]) await svSet(tK, U[k]!.id, "trips.pax.childPricePct", null);
+    await mkProd("U2PD", "u2pd", { status: "DRAFT" }); await mkProd("U2ND", "u2nd", { status: "DRAFT", withPrice: false }); await mkProd("U2PN", "u2pn", { status: "DRAFT" }); await mkProd("U2NN", "u2nn", { status: "DRAFT", withPrice: false });
+    await mkProd("V5", "v5", { status: "DRAFT", withPrice: false }); await mkSchedule("V5", "v5");
+    await mkProd("W2N", "w2", { status: "DRAFT", title: { en: "English only W2" } }); USER_DATA.push("English only W2");
+    await mkProd("W2T", "w2t", { status: "DRAFT", title: { th: "ชื่อเดิม W2T", en: "Old W2T" } }); USER_DATA.push("ชื่อเดิม W2T");
+    const msgDef = asRec((fnOf(SETI, "getDef") as AnyFn | null)?.("trips.msg.enabled")); const msgBase = asRec(asRec(msgDef?.defaults)?.DIVE_SHOP) ?? asRec(asRec(msgDef?.defaults)?._fallback) ?? {};
+    const allOff = Object.fromEntries(Object.keys(msgBase).map((k) => [k, false]));
+    MSG_OUTSIDE = Object.keys(msgBase).find((k) => !MSG_A.includes(k)) ?? "";
+    await svSet(tK, U.w3a!.id, "trips.msg.enabled", { ...allOff, [MSG_OUTSIDE]: true });
+    await svSet(tK, U.w3b!.id, "trips.msg.enabled", { ...allOff, confirmation: true, [MSG_OUTSIDE]: true });
+    for (const [k, n] of [["rdone", "หน่วยร้านครบ"], ["rsc", "หน่วยร้านยืนยันเอง"]] as const) { await mkUnit(tR, k, n); await applyCore(tR, U[k]!.id, USR.rowner!.id, "DIVE_SHOP"); }
+    await mkProd("RDONE", "rdone"); await mkSchedule("RDONE", "rdone"); await mkDep("RDONE", "rdone", ymdAdd(TODAY, 4)); await svSet(tR, U.rdone!.id, "trips.public.bookingEnabled", true);
+    await mkProd("RSC", "rsc", { status: "DRAFT" }); await mkDep("RSC", "rsc", ymdAdd(TODAY, 4)); await svSet(tR, U.rsc!.id, "trips.sell.confirmMode", "SHOP_CONFIRMS");
   } catch (e) { setupErr = errMsg(e); console.log(`  ⚠️ ตั้งร้านชั่วคราวไม่สำเร็จ: ${setupErr}`); }
   const needFx = () => ok(!setupErr && U.main && USR.owner, `ไม่มีฟิกซ์เจอร์ (${setupErr || "ยังไม่ตั้ง"})`);
   const CTX = (user: string) => ({ tenantId: USR[user]!.tenant, actorUserId: USR[user]!.id });
@@ -449,15 +480,18 @@ try {
     ok(!r.err, `หน้าสินค้า throw (${user}@${unitKey}): ${r.err.slice(0, 120)} ${r.digest}`); return r.html;
   };
   const pageBuilt = () => (existsSync(join(ROOT, PAGE)) ? null : `ไม่มีไฟล์ ${PAGE}`);
+  // ORACLE-EDIT รอบ 2 (V1 V9): ขั้นปัจจุบันจาก vm.steps (ขั้นแรกที่ไม่ DONE/DEFAULTED · ครบ = done — §3.1) · ปลายทาง redirect จาก digest NEXT_REDIRECT (แบบ NV-2)
+  const currentOf = (steps: Rec[]): string => String(steps.find((x) => x.state !== "DONE" && x.state !== "DEFAULTED")?.key ?? "done");
+  const redirectOf = (r: PageOut): string => (/NEXT_REDIRECT/.test(r.digest) ? (r.digest.split(";")[2] ?? "") : `ไม่ redirect (err="${r.err.slice(0, 60)}" html=${r.html.length})`);
   const permLabel = (k: string): string => { const f = fnOf(PERM, "permissionLabel"); return f ? String(f(k)) : k; };
 
   // ═══════════════ PC ตัวควบคุม ═══════════════
   console.log("\n── PC: ตัวควบคุม ──");
-  await st("PC-1", "[db] ฟิกซ์เจอร์: 2 ร้านชั่วคราว · หน่วย TRIPS 11 (ORACLE-EDIT รอบ 1: + t3 t3c) · โปรไฟล์ DIVE_SHOP ด้วย applyTemplate เดิม · ร้าน K ไม่มี PaymentProfile/ระบบแชท · ร้าน R มีพร้อมเพย์ 0812345678", async () => {
+  await st("PC-1", "[db] ฟิกซ์เจอร์: 2 ร้านชั่วคราว · หน่วย TRIPS 24 (ORACLE-EDIT รอบ 1: + t3 t3c · รอบ 2: + 13) · โปรไฟล์ DIVE_SHOP ด้วย applyTemplate เดิม · ร้าน K ไม่มี PaymentProfile/ระบบแชท · ร้าน R มีพร้อมเพย์ 0812345678", async () => {
     needFx();
     eq((await q(`SELECT 1 FROM "PaymentProfile" WHERE "tenantId" = $1`, [tK])).length, 0, "PaymentProfile ร้าน K");
     eq((await q(`SELECT 1 FROM "AppSystem" WHERE "tenantId" = $1`, [tK])).length, 0, "ระบบแชทร้าน K");
-    eq((await q<{ n: number }>(`SELECT count(*)::int AS n FROM "BusinessUnit" WHERE "tenantId" = ANY($1::text[]) AND type = 'TRIPS'`, [[tK, tR]]))[0]?.n, 11, "หน่วย");
+    eq((await q<{ n: number }>(`SELECT count(*)::int AS n FROM "BusinessUnit" WHERE "tenantId" = ANY($1::text[]) AND type = 'TRIPS'`, [[tK, tR]]))[0]?.n, 24, "หน่วย (ORACLE-EDIT รอบ 2: + 13 หน่วยของ U2 V1–V12 W1–W3)");
     eq((await q(`SELECT 1 FROM "SettingProfile" WHERE "unitId" = $1`, [U.empty!.id])).length, 0, "หน่วยว่างไม่มีโปรไฟล์");
   });
   await st("PC-2", "[page] เครื่องเรนเดอร์หน้า (ตัวควบคุม · หน้าเดิม T1.1): หน้าสินค้าของหน่วยว่าง (เจ้าของ) มี trips-product-empty · ผู้ไม่มีสิทธิ์ trips ⇒ trips-forbidden", async () => {
@@ -507,11 +541,12 @@ try {
     ok(BASE, "ไม่มี session/trips");
     // ตัวควบคุม (1) ตัวจัดกลุ่ม: นอกตาราง/เกินงบ ⇒ แดง · ในงบ ⇒ เขียว
     eq(scopeBad([PS, "src/lib/modules/trips/products.ts", "src/app/app/u/[unitSlug]/trips/layout.tsx"]), ["src/lib/modules/trips/products.ts", "src/app/app/u/[unitSlug]/trips/layout.tsx"], "ตัวควบคุม scopeBad");
-    eq([budgetBad(PS, 7, 0), budgetBad(PS, 6, 1), budgetBad(PS, 6, 0), budgetBad(PARTS, 201, 0), budgetBad(TRIPS_INDEX, 10, 2)], [true, true, false, true, false], "ตัวควบคุม budgetBad");
-    // ORACLE-EDIT รอบ 1: ขอบงบใหม่ (R1+T3 · T1) — เกิน ⇒ แดง · พอดี ⇒ เขียว · บริการ trips อื่นยังนอกตาราง
-    eq([budgetBad(SVC_CORE, 17, 0), budgetBad(SVC_CORE, 16, 3), budgetBad(SVC_CORE, 16, 2), budgetBad(SVC_MAIN, 21, 0), budgetBad(SVC_MAIN, 20, 3), budgetBad(SVC_MAIN, 20, 2), budgetBad(MSG_TH, 261, 0), budgetBad(MSG_EN, 260, 0), budgetBad(MSG_EN, 260, 1)],
-      [true, true, false, true, true, false, true, false, true], "ตัวควบคุมงบ R1+T3 · T1");
-    eq(scopeBad(["src/lib/modules/trips/onboarding-actions.ts", "src/lib/modules/trips/prices.ts", SVC_MAIN]), ["src/lib/modules/trips/onboarding-actions.ts", "src/lib/modules/trips/prices.ts"], "ตัวควบคุม scopeBad บริการ");
+    eq([budgetBad(PS, 7, 0), budgetBad(PS, 6, 1), budgetBad(PS, 6, 0), budgetBad(PARTS, 231, 0), budgetBad(PARTS, 230, 0), budgetBad(TRIPS_INDEX, 10, 2)], [true, true, false, true, false, false], "ตัวควบคุม budgetBad");
+    // ORACLE-EDIT รอบ 2 (มติรอบ 8 + 9): ขอบงบใหม่ — เกินหนึ่งบรรทัด ⇒ แดง · พอดี ⇒ เขียว · บริการ trips อื่นยังนอกตาราง
+    eq([budgetBad(SVC_CORE, 31, 0), budgetBad(SVC_CORE, 30, 5), budgetBad(SVC_CORE, 30, 4), budgetBad(SVC_MAIN, 63, 0), budgetBad(SVC_MAIN, 62, 7), budgetBad(SVC_MAIN, 62, 6), budgetBad(MSG_TH, 276, 0), budgetBad(MSG_EN, 275, 0), budgetBad(MSG_EN, 275, 1),
+      budgetBad(SVC_LABELS, 41, 0), budgetBad(SVC_LABELS, 40, 1), budgetBad(SVC_LABELS, 40, 0), budgetBad(PAGE, 81, 0), budgetBad(PAGE, 80, 0), ...[WIZ, ...STEP_FILES].flatMap((f) => [budgetBad(f, 261, 0), budgetBad(f, 260, 0)])],
+      [true, true, false, true, true, false, true, false, true, true, true, false, true, false, ...[WIZ, ...STEP_FILES].flatMap(() => [true, false])], "ตัวควบคุมงบรอบ 8 + 9");
+    eq(scopeBad(["src/lib/modules/trips/onboarding-actions.ts", "src/lib/modules/trips/prices.ts", SVC_MAIN, SVC_LABELS, "src/lib/modules/trips/onboarding-labels2.ts", "src/components/trips/setup-labels.ts"]), ["src/lib/modules/trips/onboarding-actions.ts", "src/lib/modules/trips/prices.ts", "src/lib/modules/trips/onboarding-labels2.ts", "src/components/trips/setup-labels.ts"], "ตัวควบคุม scopeBad บริการ (รอบ 2: ไฟล์ใหม่ที่อนุญาตมีไฟล์เดียว)");
     // ตัวควบคุม (2) เส้น git จริง: จากก่อน T1.9a (พ่อของ commit แรกที่มี onboarding.ts) ⇒ เห็น onboarding.ts ⇒ scopeBad แดง
     // ORACLE-EDIT รอบ 1: onboarding.ts อยู่ในตารางแล้ว (ข้อยกเว้น R1+T3) ⇒ ตัวควบคุมใช้ onboarding-actions.ts (ไฟล์รอบ a เท่านั้น)
     const firstA = git(["log", "--format=%H", "--diff-filter=A", tip || "HEAD", "--", "src/lib/modules/trips/onboarding-actions.ts"]).trim().split("\n").pop() ?? "";
@@ -544,15 +579,17 @@ try {
   });
   await st("S-3", "[code] ตัวช่วยเลน trips-lane-t19: T19B_FILES = ตาราง B_FILES ของข้อสอบนี้ · ตัวควบคุมของตัวช่วยผ่าน (ปฏิเสธนอกตาราง/เกินงบ ทั้งรอบ a และ b) · T19_ORACLE มีข้อสอบนี้", () => {
     eq(T19B_FILES.map((x) => [...x]), B_FILES, "งบในตัวช่วยเลน"); ok(t19ControlOk(ROOT), "ตัวควบคุมตัวช่วยเลน T1.9"); ok(T19_ORACLE.includes("scripts/qc-trips-t1.9b.mts"), "T19_ORACLE");
-    ok(!t19bBudgetOk(PS, 7, 0) && t19bBudgetOk(PS, 6, 0), "t19bBudgetOk");
+    ok(!t19bBudgetOk(PS, 7, 0) && t19bBudgetOk(PS, 6, 0) && !t19bBudgetOk(SVC_LABELS, 41, 0) && t19bBudgetOk(SVC_LABELS, 40, 0), "t19bBudgetOk");
   });
   await st("S-4", "[code] ห้ามแตะ (§2): prisma/ · src/lib/core/ · components/settings/ · systems.ts · actions/systems.ts · payment/ · modules/chat/ · platform/ · app/book/ · บริการ trips ทั้งโมดูล (รวม onboarding*.ts · TRIPS_NAV · defs) · trips/layout.tsx · ฟิกซ์เจอร์/seed", () => {
     const re = [/^prisma\//, /^src\/lib\/core\//, /^src\/components\/settings\//, /^src\/lib\/systems\.ts$/, /^src\/lib\/actions\/systems\.ts$/, /^src\/lib\/payment\//, /^src\/lib\/modules\/chat\//, /^src\/lib\/platform\//, /^src\/app\/book\//,
       /^src\/lib\/modules\/trips\//, /^src\/app\/app\/u\/\[unitSlug\]\/trips\/layout\.tsx$/, /^scripts\/(trips-fixture|seed-trips-qc)\.mts$/];
     eq([re.some((x) => x.test("src/lib/modules/trips/onboarding.ts")), re.some((x) => x.test(PS))], [true, false], "ตัวควบคุมตัวจับ");
-    // ORACLE-EDIT รอบ 1 (มติรอบ 5 R1 + รอบ 6 T3): onboarding-core.ts / onboarding.ts ได้รับยกเว้นเฉพาะเมื่ออยู่ในงบ (+16/−2 · +20/−2) — เกินงบ/ไฟล์บริการอื่น ⇒ แดง
-    const svcExempt = (f: string, a: number, d: number) => (f === SVC_CORE || f === SVC_MAIN) && !budgetBad(f, a, d);
-    eq([svcExempt(SVC_MAIN, 20, 2), svcExempt(SVC_MAIN, 21, 0), svcExempt(SVC_CORE, 16, 3), svcExempt("src/lib/modules/trips/onboarding-actions.ts", 1, 0), svcExempt("src/lib/modules/trips/prices.ts", 0, 0)], [true, false, false, false, false], "ตัวควบคุมข้อยกเว้น R1+T3");
+    // ORACLE-EDIT รอบ 1 (มติรอบ 5 R1 + รอบ 6 T3): onboarding-core.ts / onboarding.ts ได้รับยกเว้นเฉพาะเมื่ออยู่ในงบ — เกินงบ/ไฟล์บริการอื่น ⇒ แดง
+    // ORACLE-EDIT รอบ 2 (มติรอบ 8 + 9): งบ +30/−4 · +62/−6 · + ไฟล์ใหม่ onboarding-labels.ts ≤ +40 (V11 · บริสุทธิ์ — ตรวจที่ V11)
+    const svcExempt = (f: string, a: number, d: number) => (f === SVC_CORE || f === SVC_MAIN || f === SVC_LABELS) && !budgetBad(f, a, d);
+    eq([svcExempt(SVC_MAIN, 62, 6), svcExempt(SVC_MAIN, 63, 0), svcExempt(SVC_CORE, 30, 5), svcExempt(SVC_LABELS, 40, 0), svcExempt(SVC_LABELS, 41, 0), svcExempt("src/lib/modules/trips/onboarding-actions.ts", 1, 0), svcExempt("src/lib/modules/trips/prices.ts", 0, 0)],
+      [true, false, false, true, false, false, false], "ตัวควบคุมข้อยกเว้น R1+T3 · รอบ 8 + 9");
     const hit = changedFiles().filter((f) => re.some((x) => x.test(f)) && !svcExempt(f, ...numstat(f))); ok(hit.length === 0, `แตะ: ${hit.slice(0, 6).map((f) => `${f} +${numstat(f).join("/−")}`).join(", ")}`);
   });
 
@@ -752,9 +789,15 @@ try {
       const c = byTestid(h, "trips-setup-contact"); ok(c && inputsIn(c).length >= 2 && unent(c).includes(FTH["setup.contact.public"] ?? "∅"), "กล่องช่องทางติดต่อ");
       const h1 = await setupPage("rowner", "rone", "4"); eq((await vmOf("rowner", "rone")).otherActiveProducts, 0, "ฟิกซ์เจอร์ rone"); ok(!unent(h1).includes(head(FTH[wk[0]!] ?? "∅").slice(0, 12) || "∅∅"), "หน่วยทริปเดียวมีคำเตือน");
     });
-    await st("UI-12", "[page] ?step=done (ฉ): trips-setup-done + รายการทำต่อ 10 แถว · data-step=done", async () => {
-      needFx(); const h = await setupPage("owner", "full", "done"); ok(has(h, "trips-setup-done-title") && has(h, "trips-setup-todo"), "ไม่มี done-title/todo");
-      // ORACLE-EDIT รอบ 1 (มติรอบ 5 R8): หัวหน้าเสร็จ = trips-setup-done-title ("ร้านพร้อมขายแล้ว" · ไม่ใช่ trips-setup-done) · trips-setup-done ถ้ามี = ปุ่มเสร็จเท่านั้น
+    // ORACLE-EDIT รอบ 2 (มติรอบ 8 V9 · รอบ 9): ?step=done ⇒ ร้านยังไม่ครบ = redirect ไปขั้นปัจจุบัน (ไม่ขึ้นหน้าเสร็จ) · ร้านครบ (rdone: ผู้รับ + ACTIVE + เปิดจองออนไลน์) = หน้าเสร็จ
+    await st("UI-12", "[page] ?step=done (ฉ · V9): ร้านยังไม่ครบ (full · main) ⇒ redirect ?step=<ขั้นปัจจุบันจาก vm.steps> ไม่มี done-title · ร้านครบ (rdone) ⇒ หัว trips-setup-done-title \"ร้านพร้อมขายแล้ว\" + รายการทำต่อ 10 แถว · data-step=done · trips-setup-done = ปุ่มเสร็จเท่านั้น", async () => {
+      needFx();
+      for (const unit of ["full", "main"]) {
+        const cur = currentOf(asArr((await vmOf("owner", unit)).steps)); ok(cur !== "done", `ฟิกซ์เจอร์ ${unit} ต้องยังไม่ครบ`);
+        const r = await renderPage(PAGE, "/trips/setup", "owner", unit, { step: "done" }); eq(redirectOf(r), `/app/u/${U[unit]!.slug}/trips/setup?step=${cur}`, `${unit}: ?step=done (ยังไม่ครบ) ⇒ redirect`); ok(!has(r.html, "trips-setup-done-title"), `${unit}: ขึ้นหน้าเสร็จ`);
+      }
+      eq(currentOf(asArr((await vmOf("rowner", "rdone")).steps)), "done", "ฟิกซ์เจอร์ rdone ต้องครบ");
+      const h = await setupPage("rowner", "rdone", "done"); ok(has(h, "trips-setup-done-title") && has(h, "trips-setup-todo"), "ไม่มี done-title/todo");
       const ttl = byTestid(h, "trips-setup-done-title"); ok(/^<h[1-6]\b/.test(ttl) && unent(ttl).includes("ร้านพร้อมขายแล้ว") && !/data-testid="trips-setup-done"/.test(ttl), `หัวหน้าเสร็จ: ${ttl.slice(0, 100)}`);
       ok(h.split(`data-testid="trips-setup-done"`).length - 1 <= 1 && (!has(h, "trips-setup-done") || (/^<(a|button)\b/.test(byTestid(h, "trips-setup-done")) && unent(byTestid(h, "trips-setup-done")) === (FTH["setup.next.done"] ?? "∅"))), "trips-setup-done ไม่ใช่ปุ่มเสร็จ");
       eq(attrOf(byTestid(h, "trips-setup"), "data-step"), "done", "data-step"); eq(testidsWithPrefix(byTestid(h, "trips-setup-todo"), "trips-setup-todo-").length, 10, "จำนวนแถว");
@@ -886,6 +929,180 @@ try {
       INFO.push(`ข้อค้นพบ 4 · ${unit} (childPct=${fmt(vm.childPct)} · missing=${fmt(asRec(vm.firstProduct)?.missing)} · ราคาฐาน ${PROD[pk]!.title} มี): การ์ดทริปค้าง${card ? "มี" : "ไม่มี"} · ช่องราคาผู้ใหญ่ ${ad ? `มี (input ${inputsIn(ad).length} · disabled=${/\sdisabled/.test(inputsIn(ad)[0] ?? "")} · ป้าย "${unent(ad).slice(0, 40)}")` : "ไม่มี"} · ช่องราคาเด็ก ${ch ? "มี" : "ไม่มี"} · ช่องทั้งหมดในการ์ด ${inputsIn(card).length}`);
     } catch (e) { INFO.push(`ข้อค้นพบ 4 · ${unit}: ตรวจไม่ได้ (${errMsg(e)})`); }
   }
+
+
+  // ═══════════════ R2 · มติรอบ 7–9 (U2 · V1–V12 · W1–W3) — ORACLE-EDIT รอบ 2 (ผู้เขียนข้อสอบ) ═══════════════
+  console.log("\n── R2: มติรอบ 7–9 (U2 · V1–V12 · W1–W3 · หนี้) ──");
+  const WIZ_M = existsSync(join(ROOT, WIZ)) ? await tryImport("@/components/trips/SetupWizard") : { mod: null, err: `ไม่มีไฟล์ ${WIZ}` };
+  const ctT = (l: "th" | "en") => (RX?.intl.createTranslator as AnyFn)({ locale: l, messages: { trips: l === "th" ? TH : EN }, namespace: "trips", onError: () => undefined }) as AnyFn;
+  const card2 = async (user: string, unit: string) => byTestid(await setupPage(user, unit, "2"), "trips-setup-pending-product");
+  const priceByCode = (pid: string) => q<{ code: string; amountMinor: number }>(`SELECT pt.code, p."amountMinor" FROM "TripPrice" p JOIN "TripPaxType" pt ON pt.id = p."paxTypeId" WHERE p."productId" = $1 ORDER BY pt.code`, [pid]);
+  const titleOf = async (pid: string) => (await q<{ t: unknown }>(`SELECT title AS t FROM "TripProduct" WHERE id = $1`, [pid]))[0]?.t;
+  const clientFiles = NEW_UI.filter((f) => f !== PAGE);
+
+  await st("U2-1", "[page] U2 + W1 การ์ดทำต่อ 4 กรณี (ทริปมีราคา/ไม่มี × หน่วยมี/ไม่มีราคาเด็กตั้งต้น · เข้าแบบ ?step=2): มีราคา ⇒ ไม่มีช่องกรอกราคาผู้ใหญ่และไม่มีช่องราคาเด็ก (f-adult อ่านอย่างเดียว) · ไม่มีราคา ⇒ มีช่องผู้ใหญ่ · ไม่มีราคา + ไม่มีราคาเด็กตั้งต้น ⇒ มีช่องราคาเด็ก (บริการบังคับ) · ตัวควบคุม: vm.childPct ของหน่วยตรงกรณี", async () => {
+    needFx(); const bad: string[] = [];
+    for (const [unit, priced, childDefault] of [["u2pd", true, true], ["u2pn", true, false], ["u2nd", false, true], ["u2nn", false, false]] as const) {
+      const vm = await vmOf("owner", unit); eq(typeof vm.childPct === "number", childDefault, `ตัวควบคุม ${unit}: childPct ${fmt(vm.childPct)}`);
+      const c = await card2("owner", unit); if (!c) { bad.push(`${unit}: ไม่มีการ์ดทำต่อ`); continue; }
+      const ad = inputsIn(byTestid(c, "trips-setup-f-adult")).length, ch = inputsIn(byTestid(c, "trips-setup-f-child")).length;
+      if (priced && (ad || ch)) bad.push(`${unit} (มีราคา): ช่องผู้ใหญ่ ${ad} · ช่องเด็ก ${ch}`);
+      if (!priced && !ad) bad.push(`${unit} (ไม่มีราคา): ไม่มีช่องราคาผู้ใหญ่`);
+      if (!priced && !childDefault && !ch) bad.push(`${unit} (ไม่มีราคา · ไม่มีราคาเด็กตั้งต้น): ไม่มีช่องราคาเด็ก (บริการตอบ INVALID_INPUT)`);
+      INFO.push(`U2-1 ${unit}: ช่องผู้ใหญ่ ${ad} · ช่องเด็ก ${ch} · ช่องทั้งการ์ด ${inputsIn(c).length}`);
+    }
+    ok(bad.length === 0, bad.join(" · "));
+  });
+  await st("W1-1", "[service] W1 ทำต่อทริปที่มีราคาผู้ใหญ่แล้ว แม้ผู้เรียกส่งราคาเด็ก (123,400 สตางค์) ⇒ ok · ไม่มีแถว CHILD · แถวราคาเดิมไม่เปลี่ยน (หน่วยมี/ไม่มีราคาเด็กตั้งต้น) · ตัวควบคุม: ทริปไม่มีราคา + ส่งผู้ใหญ่ + เด็ก ⇒ เขียน CHILD จริง", async () => {
+    needFx();
+    for (const [unit, pk] of [["u2pd", "U2PD"], ["u2pn", "U2PN"]] as const) {
+      const p0 = await priceByCode(PROD[pk]!.id); eq(p0.map((x) => x.code), ["ADULT"], `ฟิกซ์เจอร์ ${pk}`);
+      const r = await svc("createSetupProduct", CTX("owner"), { unitId: U[unit]!.id, resumeProductId: PROD[pk]!.id, titleTh: PROD[pk]!.title, ...T3_FORM, childPriceSatang: 123_400 });
+      ok(r.ok === true, `${pk}: ${fmt(r)}`); eq(await priceByCode(PROD[pk]!.id), p0, `${pk}: แถวราคาหลังทำต่อ (ห้ามมี CHILD)`);
+    }
+    const r = await svc("createSetupProduct", CTX("owner"), { unitId: U.u2nn!.id, resumeProductId: PROD.U2NN!.id, titleTh: PROD.U2NN!.title, ...T3_FORM, adultPriceSatang: 300_000, childPriceSatang: 150_000 });
+    ok(r.ok === true, `ตัวควบคุม U2NN: ${fmt(r)}`); eq((await priceByCode(PROD.U2NN!.id)).map((x) => [x.code, Number(x.amountMinor)]), [["ADULT", 300_000], ["CHILD", 150_000]], "ตัวควบคุม: ทริปไม่มีราคา ⇒ เขียน ADULT + CHILD");
+  });
+  await st("V6-1", "[page] V6 ทริปร่างไม่มีชื่อไทย (w2): การ์ดทำต่อมีช่อง trips-setup-f-title ให้กรอก · ตัวควบคุม: ทริปมีชื่อไทย (w2t) ไม่มีช่องชื่อ", async () => {
+    needFx(); const c = await card2("owner", "w2"); ok(c, "ไม่มีการ์ดทำต่อ"); ok(inputsIn(byTestid(c, "trips-setup-f-title")).length === 1, "ไม่มีช่องชื่อในการ์ด");
+    const ct = await card2("owner", "w2t"); ok(ct && !has(ct, "trips-setup-f-title"), "ตัวควบคุม: ทริปมีชื่อไทยแต่มีช่องชื่อ");
+  });
+  await st("W2-1", "[service] W2 ทำต่อทริปร่างไม่มีชื่อไทย ⇒ ชื่อที่ส่งถูกบันทึกเป็น title.th · ภาษาอื่นคงเดิม · ทริปมีชื่อไทยแล้ว (ส่งชื่ออื่น) ⇒ title ไม่เปลี่ยนเลย", async () => {
+    needFx();
+    const r = await svc("createSetupProduct", CTX("owner"), { unitId: U.w2!.id, resumeProductId: PROD.W2N!.id, titleTh: "ชื่อไทยใหม่ W2", ...T3_FORM }); ok(r.ok === true, `w2: ${fmt(r)}`);
+    eq(await titleOf(PROD.W2N!.id), { en: "English only W2", th: "ชื่อไทยใหม่ W2" }, "title หลังทำต่อ (ไม่มีชื่อไทย)");
+    const t0 = await titleOf(PROD.W2T!.id);
+    const r2 = await svc("createSetupProduct", CTX("owner"), { unitId: U.w2t!.id, resumeProductId: PROD.W2T!.id, titleTh: "ชื่ออื่นที่ไม่ควรเขียน", ...T3_FORM }); ok(r2.ok === true, `w2t: ${fmt(r2)}`);
+    eq(await titleOf(PROD.W2T!.id), t0, "title ของทริปที่มีชื่อไทยแล้ว"); eq(t0, { th: "ชื่อเดิม W2T", en: "Old W2T" }, "ฟิกซ์เจอร์ w2t");
+  });
+  await st("W3-1", "[page] W3 จำนวนชนิดข้อความบนการ์ดค่าเริ่มต้น = ชุดของรายการทำต่อ (TRIPS_MSG_KINDS_A): w3a เปิดเฉพาะชนิดนอกชุด ⇒ การ์ด defaults.msgOff + รายการทำต่อ messages TODO · w3b เปิด confirmation + นอกชุด ⇒ การ์ด msgOn n=1 + messages DONE · ตัวควบคุม: ค่าจริงมี true 1/2 ช่อง (นับทุกช่องจะได้ 1/2 ≠ 0/1)", async () => {
+    needFx(); ok(MSG_A.length >= 1 && MSG_OUTSIDE && !MSG_A.includes(MSG_OUTSIDE), `ฟิกซ์เจอร์: ชุด A ${fmt(MSG_A)} · นอกชุด "${MSG_OUTSIDE}"`);
+    const bad: string[] = [];
+    for (const [unit, nA, nAll, todo] of [["w3a", 0, 1, "TODO"], ["w3b", 1, 2, "DONE"]] as const) {
+      const vm = await vmOf("owner", unit); const v = asRec(asArr(vm.defaults).find((r) => r.key === "trips.msg.enabled")?.value) ?? {};
+      eq([MSG_A.filter((k) => v[k] === true).length, Object.values(v).filter((x) => x === true).length], [nA, nAll], `ตัวควบคุม ${unit}: ค่าที่มีผล`);
+      const row = unent(byTestid(byTestid(await setupPage("owner", unit, "1"), "trips-setup-defaults"), "trips-setup-default-trips.msg.enabled"));
+      const want = nA ? String(ctT("th")("setup.v.msgOn", { n: nA })) : tpl("th", "setup.defaults.msgOff"); if (!row.includes(want)) bad.push(`${unit}: การ์ด "${row}" ต้องมี "${want}"`);
+      if (nAll && !nA && row.includes(String(ctT("th")("setup.v.msgOn", { n: nAll })))) bad.push(`${unit}: การ์ดนับชนิดนอกชุด`);
+      const st4 = attrOf(byTestid(byTestid(await setupPage("owner", unit, "4"), "trips-setup-todo"), "trips-setup-todo-messages"), "data-state"); if (st4 !== todo) bad.push(`${unit}: รายการทำต่อ messages ${st4} ต้อง ${todo}`);
+    }
+    ok(bad.length === 0, bad.join(" · "));
+  });
+  await st("V1-1", "[page] V1 เข้าแบบไม่มี ?step= ⇒ redirect ไป ?step=<ขั้นปัจจุบันจาก vm.steps> (empty=1 · main=2 · full=3 · rdone=done) · เข้าด้วย ?step=<ปัจจุบัน> ⇒ ไม่ redirect (ครั้งเดียว) data-step ตรง", async () => {
+    needFx(); const bad: string[] = [];
+    for (const [who, unit, want] of [["owner", "empty", "1"], ["owner", "main", "2"], ["owner", "full", "3"], ["rowner", "rdone", "done"]] as const) {
+      const cur = currentOf(asArr((await vmOf(who, unit)).steps)); if (cur !== want) bad.push(`ฟิกซ์เจอร์ ${unit}: ขั้นปัจจุบัน ${cur} ≠ ${want}`);
+      const r = await renderPage(PAGE, "/trips/setup", who, unit, {}); const to = redirectOf(r); if (to !== `/app/u/${U[unit]!.slug}/trips/setup?step=${cur}`) bad.push(`${unit}: ไม่มี ?step= ⇒ ${to}`);
+      const r2 = await renderPage(PAGE, "/trips/setup", who, unit, { step: cur }); if (r2.err || r2.digest) bad.push(`${unit}: ?step=${cur} ⇒ ${r2.err.slice(0, 60)} ${r2.digest}`); else if (attrOf(byTestid(r2.html, "trips-setup"), "data-step") !== cur) bad.push(`${unit}: data-step ${attrOf(byTestid(r2.html, "trips-setup"), "data-step")}`);
+    }
+    ok(bad.length === 0, bad.join(" · "));
+  });
+  await st("V1-2", "[code] V1 จอไม่กระโดดขั้นเองหลัง action สำเร็จ: ไฟล์ขั้น 1–4 ไม่มี router.push/replace · location.* · redirect() — การเปลี่ยนขั้นมีแต่ลิงก์ ?step= ที่ผู้ใช้กด · หลังสำเร็จเรียกได้แค่ router.refresh() · ตัวควบคุม: ซอร์สปลอมที่ router.push ⇒ จับได้", () => {
+    const NAV = /\brouter\s*\.\s*(push|replace)\s*\(|\b(window\.)?location\s*\.\s*(href|assign|replace)\b|\bredirect\s*\(/;
+    ok(NAV.test("if (r.ok) router.push(`${base}/setup?step=2`);") && NAV.test("window.location.href = x") && !NAV.test("router.refresh();"), "ตัวควบคุม");
+    const hit = clientFiles.filter((f) => NAV.test(stripComments(read(f)))); ok(hit.length === 0, `นำทางเอง: ${hit.join(", ")}`);
+  });
+  await st("V1-3", "[action+page] V1 ขั้น 1 → 2 (หน่วย v1 ว่าง): ไม่มี ?step= ⇒ ?step=1 · applySetupTypeAction DAY_TOUR ok ⇒ เรนเดอร์ ?step=1 ซ้ำ (ที่ router.refresh ได้) ยัง data-step=1 · การ์ด DAY_TOUR ถูกเลือก · createSetupProductAction ok (สร้างรอบ ≥ 1) ⇒ ?step=2 ยัง data-step=2 · จอขั้น 2 แสดงแถบ setup.created ด้วยจำนวนจากผล action (ตรวจซอร์ส — สถานะ client)", async () => {
+    needFx();
+    eq(redirectOf(await renderPage(PAGE, "/trips/setup", "owner", "v1", {})), `/app/u/${U.v1!.slug}/trips/setup?step=1`, "ก่อนเลือกประเภท");
+    const a = await runAction("applySetupTypeAction", "owner", "v1", { businessType: "DAY_TOUR" }); ok(a.ok === true, `applySetupTypeAction: ${fmt(a)}`);
+    const h1 = await setupPage("owner", "v1", "1"); eq(attrOf(byTestid(h1, "trips-setup"), "data-step"), "1", "data-step หลังเลือกประเภท"); eq(attrOf(byTestid(h1, "trips-setup-type-DAY_TOUR"), "data-selected"), "true", "การ์ด DAY_TOUR");
+    const c = await runAction("createSetupProductAction", "owner", "v1", { clientToken: `t19bv1${hex(8)}`, titleTh: "ทริปตรึงขั้น", adultPriceSatang: 120_000, childPriceSatang: 60_000, capacity: 10, startHhmm: "08:00", endHhmm: "12:00", rule: { kind: "DAILY" }, dateFrom: TOMORROW });
+    ok(c.ok === true && Number(c.departuresCreated) >= 1, `createSetupProductAction: ${fmt(c)}`);
+    const h2 = await setupPage("owner", "v1", "2"); eq(attrOf(byTestid(h2, "trips-setup"), "data-step"), "2", "data-step หลังสร้างทริป");
+    const src = stripComments(read(C + "SetupStepProduct.tsx")); ok(/setCreated\(\s*\{\s*n:\s*r\.departuresCreated/.test(src) && /t\(\s*"setup\.created"\s*,\s*\{\s*n:\s*created\.n\s*\}\s*\)/.test(src) && /role="status"/.test(src), "ซอร์สขั้น 2: แถบ setup.created ไม่ได้มาจากผล action");
+    INFO.push("V1-3 แถบ \"สร้างรอบแล้ว N รอบ\" เป็นสถานะ client หลังกด — ข้อสอบเรนเดอร์ฝั่งเซิร์ฟเวอร์ตรวจได้ระดับซอร์ส · การกดจริงในเบราว์เซอร์ = นักล่า");
+  });
+  await st("V2-1", "[page] V2 ขั้น 4 ทริปร่าง: trips-setup-open-product ใต้ปุ่มเปิดรับจองบอกชื่อทริป = vm.firstProduct (ข้อความ setup.open.willPublish) · rsc (ทริปเดียว) · other (ทริปร่างเก่าสุดที่พร้อม OTH1) · ภาษาอังกฤษไม่มีอักษรไทยนอกชื่อทริป", async () => {
+    needFx(); const bad: string[] = [];
+    for (const [unit, pk] of [["rsc", "RSC"], ["other", "OTH1"]] as const) {
+      const vm = await vmOf("rowner", unit); eq(asRec(vm.firstProduct)?.id, PROD[pk]!.id, `ตัวควบคุม ${unit}: firstProduct`);
+      const h = await setupPage("rowner", unit, "4"); const op = byTestid(h, "trips-setup-open-product"); const want = String(ctT("th")("setup.open.willPublish", { name: PROD[pk]!.title }));
+      if (!op || unent(op) !== want) bad.push(`${unit}: "${unent(op)}" ต้อง "${want}"`);
+      if (op && h.indexOf('data-testid="trips-setup-open-product"') < h.indexOf('data-testid="trips-setup-open"')) bad.push(`${unit}: ชื่อทริปอยู่ก่อนปุ่ม`);
+      const e = unent(byTestid(await setupPage("rowner", unit, "4", "en"), "trips-setup-open-product")).split(PROD[pk]!.title).join(" "); if (!e || THAI.test(e)) bad.push(`${unit} en: "${e}"`);
+    }
+    ok(bad.length === 0, bad.join(" · "));
+  });
+  await st("V1-4", "[action+page] V1 ขั้น 4 (rsc · ร้านยืนยันเอง): ก่อนเปิด ปุ่มกดได้ ไม่มีแถบสำเร็จ · openSetupBookingAction ok (SHOP_CONFIRMS) ⇒ ทริปที่ V2 บอกชื่อ (RSC) เป็น ACTIVE · เรนเดอร์ ?step=4 ซ้ำ ⇒ ยัง data-step=4 · แถบสำเร็จ ✓ + open.doneConfirm (ไม่ใช่ open.done) · ไม่ขึ้นหน้าเสร็จ · ไม่มี ?step= ⇒ redirect ?step=done", async () => {
+    needFx();
+    const h0 = await setupPage("rowner", "rsc", "4"); const op0 = byTestid(h0, "trips-setup-open"); ok(op0 && !isDisabled(op0), `ปุ่มเปิดก่อนเปิดถูกปิด (${attrOf(op0, "data-blocked")})`); ok(!unent(h0).includes(tpl("th", "setup.open.doneConfirm")), "มีแถบสำเร็จก่อนเปิด");
+    const r = await runAction("openSetupBookingAction", "rowner", "rsc", { productId: PROD.RSC!.id, contact: { phone: "0811112222", line: null } }); ok(r.ok === true && r.confirmMode === "SHOP_CONFIRMS", `open: ${fmt(r)}`);
+    eq((await q<{ s: string }>(`SELECT status AS s FROM "TripProduct" WHERE id = $1`, [PROD.RSC!.id]))[0]?.s, "ACTIVE", "ทริปที่ถูกเปิดขาย");
+    const h = await setupPage("rowner", "rsc", "4"); eq(attrOf(byTestid(h, "trips-setup"), "data-step"), "4", "data-step หลังเปิด");
+    const bar = [...h.matchAll(/<p\b[^>]*role="status"[^>]*>([\s\S]*?)<\/p>/g)].map((m) => unent(m[1] ?? "")); ok(bar.some((x) => x.includes(`✓ ${tpl("th", "setup.open.doneConfirm")}`)), `แถบสำเร็จ: ${fmt(bar)}`);
+    ok(!bar.some((x) => x.includes(`✓ ${tpl("th", "setup.open.done")}`) && !x.includes(tpl("th", "setup.open.doneConfirm"))), "แถบสำเร็จเป็นข้อความโหมดยืนยันอัตโนมัติ"); ok(!has(h, "trips-setup-done-title"), "ขึ้นหน้าเสร็จทั้งที่ ?step=4");
+    eq(redirectOf(await renderPage(PAGE, "/trips/setup", "rowner", "rsc", {})), `/app/u/${U.rsc!.slug}/trips/setup?step=done`, "ไม่มี ?step= หลังครบ");
+  });
+  await st("V3-1", "[page] V3 เปิดลิงก์ ?step=1&pick=<ประเภท> ไม่เขียนอะไร: หน่วยไม่มีโปรไฟล์ (empty · pick=DAY_TOUR) + หน่วยมีโปรไฟล์ (main · pick=LIVEABOARD) + ผู้จัดการ ⇒ 0 คำสั่งเขียนระหว่างเรนเดอร์ (ยกเว้น Session) · ลายนิ้วมือทุกตารางของทั้งสองร้านเท่าเดิม · ไม่ redirect", async () => {
+    needFx(); const f0 = await fingerprint([tK, tR]); const outs: PageOut[] = [];
+    const { sql } = await capture(async () => { for (const [who, unit, pick] of [["owner", "empty", "DAY_TOUR"], ["owner", "main", "LIVEABOARD"], ["manager", "main", "DAY_TOUR"]] as const) outs.push(await renderPage(PAGE, "/trips/setup", who, unit, { step: "1", pick })); });
+    ok(outs.every((o) => !o.err && !o.digest && has(o.html, "trips-setup")), `เรนเดอร์: ${fmt(outs.map((o) => o.err || o.digest))}`);
+    eq(writesOf(sql).filter((x) => !/"Session"/.test(x)), [], "คำสั่งเขียน"); eq(fpDiff(f0, await fingerprint([tK, tR])), [], "แถวเปลี่ยน");
+  });
+  await st("V4-1", "[page] V4 ทริปค้าง + ขาดสิทธิ์ (STAFF ไม่มีราคา · pend): ปุ่มทำต่อปิด + aria-describedby ชี้กล่องเหตุที่มีอยู่จริงและบอกสิทธิ์ที่ขาด (ป้าย trips.price.edit) · ไม่มีปุ่มข้ามขั้น (trips-setup-skip-step) ทั้งหน้า", async () => {
+    needFx(); const h = await setupPage("noprice", "pend", "2"); const c = byTestid(h, "trips-setup-pending-product"); ok(c, "ไม่มีการ์ดทำต่อ");
+    const b = byTestid(c, "trips-setup-resume"); ok(b && isDisabled(b), "ปุ่มทำต่อไม่ปิด"); const why = attrOf(b, "aria-describedby"); ok(why, "ปุ่มไม่มี aria-describedby");
+    const box = (() => { const i = h.indexOf(`id="${why}"`); if (i < 0) return ""; const st0 = h.lastIndexOf("<", i); const tag = /^<(\w+)/.exec(h.slice(st0))?.[1] ?? "div"; const end = h.indexOf(`</${tag}>`, i); return h.slice(st0, end); })();
+    ok(box && unent(box).includes(permLabel("trips.price.edit")), `กล่องเหตุ (${why}): "${unent(box).slice(0, 100)}"`); ok(!has(h, "trips-setup-skip-step"), "มีปุ่มข้ามขั้น");
+  });
+  await st("V5-1", "[page] V5 การ์ดทำต่อถามเฉพาะที่ขาด: ทริปมีตัวเลือก + กฎรอบแล้ว (v5 · ขาดแค่ราคา/รอบ) ⇒ ไม่มีช่องความจุ/เวลาเริ่ม/จบ/วันที่/กฎ · ตัวควบคุม: ทริปไม่มีกฎรอบ (pend) ⇒ มีช่องความจุ", async () => {
+    needFx(); const vm = await vmOf("owner", "v5"); ok(!fmt(asRec(vm.firstProduct)?.missing).includes("SCHEDULE") && !fmt(asRec(vm.firstProduct)?.missing).includes("OPTION"), `ฟิกซ์เจอร์ v5 missing ${fmt(asRec(vm.firstProduct)?.missing)}`);
+    const c = await card2("owner", "v5"); ok(c, "ไม่มีการ์ดทำต่อ"); const got = ["capacity", "start", "end", "from", "rule"].filter((k) => has(c, `trips-setup-f-${k}`)); eq(got, [], "ช่องรอบในการ์ด");
+    ok(inputsIn(byTestid(await card2("owner", "pend"), "trips-setup-f-capacity")).length === 1, "ตัวควบคุม: pend ไม่มีช่องความจุ");
+  });
+  await st("V7-1", "[page] V7 แม่แบบ LIVEABOARD (lb) ขั้น 2: ไม่มีฟอร์ม trips-setup-form · ไม่มีปุ่มเปิดฟอร์ม (addNew) · ไม่มีช่องกรอก · มีเหตุ setup.liveaboard.later · ตัวควบคุม: vm.template = LIVEABOARD", async () => {
+    needFx(); eq(asRec((await vmOf("owner", "lb")).template)?.key, "LIVEABOARD", "ตัวควบคุม");
+    const h = await setupPage("owner", "lb", "2"); const root = byTestid(h, "trips-setup");
+    ok(!has(h, "trips-setup-form") && !unent(root).includes(tpl("th", "setup.addNew")) && inputsIn(root).length === 0, `ฟอร์มเปิด/มีช่อง ${inputsIn(root).length}`); ok(unent(root).includes(tpl("th", "setup.liveaboard.later")), "ไม่มีเหตุ liveaboard.later");
+  });
+  await st("V8-1", "[page] V8 ร้านมีแถว PaymentProfile ที่ใช้ไม่ได้ (เลข \"123\"): ขั้น 3 ไม่ขึ้น ✓ (ไม่มี trips-setup-receiver · step-3 ไม่ DONE · มีเหตุ err.NO_RECEIVER) · ขั้น 4 ปุ่มเปิด data-blocked=NO_RECEIVER — สองขั้นตรงกัน · ตัวควบคุม: เลขใช้ได้ ⇒ ขั้น 3 ✓ ขั้น 4 ไม่ NO_RECEIVER", async () => {
+    needFx(); const orig = (await q<{ p: string }>(`SELECT "promptpayId" AS p FROM "PaymentProfile" WHERE "tenantId" = $1`, [tR]))[0]?.p; ok(orig === "0812345678", `ฟิกซ์เจอร์ ${orig}`);
+    const view = async () => { const h3 = await setupPage("rowner", "rone", "3"), h4 = await setupPage("rowner", "rone", "4"); return { rc: has(h3, "trips-setup-receiver"), s3: attrOf(byTestid(h3, "trips-setup-step-3"), "data-state"), why: unent(byTestid(h3, "trips-setup-promptpay")).includes(tpl("th", "setup.err.NO_RECEIVER")), blk: attrOf(byTestid(h4, "trips-setup-open"), "data-blocked") }; };
+    const good = await view(); ok(good.rc && good.s3 === "DONE" && good.blk !== "NO_RECEIVER", `ตัวควบคุม: ${fmt(good)}`);
+    try {
+      await q(`UPDATE "PaymentProfile" SET "promptpayId" = '123' WHERE "tenantId" = $1`, [tR]);
+      const v = await view(); ok(!v.rc && v.s3 !== "DONE" && v.why && v.blk === "NO_RECEIVER", `ขั้น 3/4 กับโปรไฟล์ใช้ไม่ได้ (ต้อง ไม่มี ✓ · step-3 ไม่ DONE · มีเหตุ NO_RECEIVER · ขั้น 4 NO_RECEIVER): ${fmt(v)}`);
+    } finally { await q(`UPDATE "PaymentProfile" SET "promptpayId" = $2 WHERE "tenantId" = $1`, [tR, orig]); }
+  });
+  await st("V10-1", "[code+render] V10 ไฟล์จอไม่มี new Date() / Date.now() (วันที่ทุกตัวคิดจาก vm.today) · เรนเดอร์ SetupWizard ด้วย vm.today = 2031-05-10 ⇒ วันเริ่ม 2031-05-11 (min ตรง) · ตัวควบคุม: ตัวจับเจอ new Date() ในซอร์สปลอม", async () => {
+    const NOW = /\bnew\s+Date\s*\(\s*\)|\bDate\s*\.\s*now\s*\(/; ok(NOW.test("const d = new Date();") && NOW.test("Date.now()") && !NOW.test("new Date(`${today}T00:00:00Z`)"), "ตัวควบคุม");
+    const hit = clientFiles.filter((f) => NOW.test(stripComments(read(f)))); ok(hit.length === 0, `ใช้นาฬิกาเครื่องตอนเรนเดอร์: ${hit.join(", ")}`);
+    needFx(); ok(typeof WIZ_M.mod?.default === "function", `โหลด SetupWizard ไม่ได้ (${WIZ_M.err.slice(0, 80)})`);
+    const vm = await vmOf("owner", "main"); const h = render(WIZ_M.mod?.default, { vm: { ...vm, today: "2031-05-10", current: 2 }, unitSlug: U.main!.slug, pick: null });
+    const fr = inputsIn(byTestid(h, "trips-setup-f-from"))[0] ?? ""; ok(/\svalue="2031-05-11"/.test(fr) && /\smin="2031-05-11"/.test(fr), `ช่องวันเริ่ม: ${fr}`);
+  });
+  await st("V11-1", "[code] V11 client component ไม่ import ทะเบียนค่าตั้ง: ไฟล์จอ (ยกเว้น page) ไม่มี import ค่าจาก @/lib/core/settings* · ไม่มี getDef · ไม่ import ค่าจาก onboarding-core/onboarding (ลากทะเบียน · import type ได้) · onboarding-labels.ts บริสุทธิ์ (import type เท่านั้น · ≤ 40 บรรทัด · ไม่มีคำสั่งระดับบนนอก export) · ตัวควบคุม: บรรทัด import getDef ปลอม ⇒ จับได้", () => {
+    const valImports = (src: string) => [...src.matchAll(/^\s*import\s+(type\s+)?([^;]*?)\s*from\s*["']([^"']+)["']/gm)].filter((m) => !m[1] && !/^\{\s*type\s[^,}]*\}$/.test((m[2] ?? "").trim())).map((m) => m[3] ?? "").concat([...src.matchAll(/^\s*import\s+["']([^"']+)["']/gm)].map((m) => m[1] ?? ""));
+    const BAD = (spec: string) => /^@\/lib\/core\/settings(\/|$)/.test(spec) || /^@\/lib\/modules\/trips\/onboarding(-core)?$/.test(spec);
+    ok(valImports(`import { getDef } from "@/lib/core/settings";\nimport type { SetupVM } from "@/lib/modules/trips/onboarding-core";`).filter(BAD).length === 1, "ตัวควบคุม");
+    const bad = clientFiles.flatMap((f) => { const s0 = stripComments(read(f)); return [...valImports(s0).filter(BAD).map((x) => `${f} → ${x}`), ...(/\bgetDef\b/.test(s0) ? [`${f}: getDef`] : [])]; }); ok(bad.length === 0, bad.join(" · "));
+    const lab = read(SVC_LABELS); ok(lab, `ไม่มี ${SVC_LABELS}`); const ls = stripComments(lab);
+    ok(valImports(ls).length === 0, `onboarding-labels.ts import ค่า: ${valImports(ls).join(", ")}`); ok(lab.split("\n").length <= 41, `ยาว ${lab.split("\n").length} บรรทัด`);
+    const top = ls.split("\n").filter((l) => /^\S/.test(l) && !/^(import\s+type|export\s+(type|function|const)\b|\}|\/\/)/.test(l)); ok(top.length === 0, `คำสั่งระดับบน: ${top.slice(0, 3).join(" | ")}`);
+  });
+  await st("V12-1", "[page] V12 a11y: ลิงก์แถบขั้น 4 ตัวมี aria-label ไม่ว่าง ไม่ซ้ำ · ช่องเวลาเริ่ม/จบ aria-label ไม่ซ้ำ · ทุก aria-describedby ในทุกหน้าที่เรนเดอร์ชี้ id ที่มีในหน้าเดียวกัน · ไม่มี \"null%\"/\"undefined\"/\"NaN\" ในข้อความที่มองเห็น", async () => {
+    needFx(); const h = await setupPage("owner", "main", "2"); const bad: string[] = [];
+    const al = [1, 2, 3, 4].map((k) => { const li = byTestid(h, `trips-setup-step-${k}`); return /<a\b[^>]*\saria-label="([^"]*)"/.exec(li)?.[1] ?? ""; }); if (al.some((x) => !x.trim()) || new Set(al).size !== 4) bad.push(`แถบขั้น aria-label ${fmt(al)}`);
+    const tl = ["start", "end"].map((k) => /\saria-label="([^"]*)"/.exec(inputsIn(byTestid(byTestid(h, "trips-setup-form"), `trips-setup-f-${k}`))[0] ?? "")?.[1] ?? ""); if (tl.some((x) => !x.trim()) || tl[0] === tl[1]) bad.push(`เวลา aria-label ${fmt(tl)}`);
+    ok(RENDERED.length >= 20, `เรนเดอร์น้อยเกิน (${RENDERED.length})`);
+    for (const r of RENDERED.filter((x) => x.tag.startsWith("setup/page"))) {
+      for (const m of r.html.matchAll(/\saria-describedby="([^"]+)"/g)) for (const id of (m[1] ?? "").split(/\s+/)) if (!r.html.includes(` id="${id}"`)) bad.push(`${r.tag}: aria-describedby="${id}" ไม่มีเป้า`);
+      const tx = unent(r.html); const m2 = /null\s?%|\bundefined\b|\bNaN\b/.exec(tx); if (m2) bad.push(`${r.tag}: "${tx.slice(Math.max(0, m2.index - 20), m2.index + 20)}"`);
+    }
+    ok(bad.length === 0, [...new Set(bad)].slice(0, 6).join(" · "));
+  });
+  await st("V12-2", "[code] V12 ไม่เขียนโดเมนตายตัว: ข้อความ setup.* (th/en) ไม่มี shark.in.th / http(s):// / ชื่อโดเมน · ซอร์สจอไม่มี \"shark.in.th\" · ตัวควบคุม: ตัวจับเจอ \"shark.in.th/book/x\"", () => {
+    const DOM = /shark\.in\.th|https?:\/\/|\b[a-z0-9-]+\.(com|co\.th|in\.th|net|org)\b/i; ok(DOM.test("ลิงก์ shark.in.th/book/x") && !DOM.test("/book/{slug}"), "ตัวควบคุม");
+    const bad = [...Object.keys(FTH).filter((k) => k.startsWith("setup.") && DOM.test(FTH[k] ?? "")).map((k) => `th:${k}`), ...Object.keys(FEN).filter((k) => k.startsWith("setup.") && DOM.test(FEN[k] ?? "")).map((k) => `en:${k}`), ...NEW_UI.filter((f) => /shark\.in\.th/.test(stripComments(read(f))))];
+    ok(bad.length === 0, bad.slice(0, 6).join(", "));
+  });
+  await st("V12-3", "[render] V12 QR เป็น URL เต็มเสมอ: vm.booking.bookUrl สัมพัทธ์ (\"/book/x\" = APP_URL ว่าง) ⇒ trips-setup-qr ไม่มีรูป + ข้อความ setup.link.noQr · URL เต็ม (https://qc-trips.invalid/book/…) ⇒ ไม่มีข้อความ noQr · ลิงก์ที่แสดงคือ bookUrl จริง", async () => {
+    needFx(); ok(typeof WIZ_M.mod?.default === "function", `โหลด SetupWizard ไม่ได้ (${WIZ_M.err.slice(0, 80)})`); const vm = await vmOf("owner", "main"); const bk = asRec(vm.booking) ?? {};
+    ok(String(bk.bookUrl).startsWith(`${ORIGIN}/book/`), `ฟิกซ์เจอร์ bookUrl ${fmt(bk.bookUrl)}`); const noQr = tpl("th", "setup.link.noQr");
+    const rel = byTestid(render(WIZ_M.mod?.default, { vm: { ...vm, current: 4, booking: { ...bk, bookUrl: "/book/x" } }, unitSlug: U.main!.slug, pick: null }), "trips-setup-qr"); ok(rel && !/<img\b/.test(rel) && unent(rel).includes(noQr), `ลิงก์สัมพัทธ์: ${rel.slice(0, 160)}`);
+    const abs = render(WIZ_M.mod?.default, { vm: { ...vm, current: 4 }, unitSlug: U.main!.slug, pick: null }); ok(!unent(byTestid(abs, "trips-setup-qr")).includes(noQr) && unent(byTestid(abs, "trips-setup-link")).includes(String(bk.bookUrl).replace(/^https?:\/\//, "")), "URL เต็ม: มี noQr หรือไม่แสดงลิงก์จริง");
+  });
 
   // ═══════════════ PV ลองเป็นลูกค้า ═══════════════
   console.log("\n── PV: ลองเป็นลูกค้า (P4 P9 · OQ102) ──");

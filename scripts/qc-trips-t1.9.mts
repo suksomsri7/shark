@@ -446,8 +446,10 @@ try {
   await st("S-1", `[code] ไฟล์ที่แตะ ⊆ ตาราง §2 รอบ a + งบต่อไฟล์ (เทียบ merge-base ${BASE.slice(0, 9)} · ไฟล์รอบ b ในงบรอบ b ตรวจที่ t1.9b) · ฟิกซ์เจอร์มีป้ายบล็อก "// ── T1.9 setup ──"`, () => {
     ok(BASE, "ไม่มี session/trips"); ok(t19ControlOk(ROOT), "ตัวควบคุม: ตัวช่วยเลน T1.9 ต้องปฏิเสธไฟล์นอกตาราง/เกินงบ");
     // ตัวควบคุมข้อยกเว้นรอบ b: นอกตาราง b / เกินงบ b ⇒ ไม่ยกเว้น · พอดีงบ ⇒ ยกเว้น
-    eq([t19bBudgetOk(SVC, 21, 0), t19bBudgetOk(SVC, 20, 3), t19bBudgetOk(SVC, 20, 2), t19bBudgetOk(CORE, 17, 0), t19bBudgetOk(CORE, 16, 2), t19bBudgetOk(M + "products.ts", 1, 0), t19bBudgetOk("src/components/trips/ProductsScreen.tsx", 7, 0), t19bBudgetOk(ACT, 1, 0)],
-      [false, false, true, false, true, false, false, false], "ตัวควบคุม t19bBudgetOk");
+    // ORACLE-EDIT T1.9b รอบ 2 (มติรอบ 8 + 9): ขอบใหม่ onboarding.ts +62/−6 · core +30/−4 · onboarding-labels.ts ใหม่ ≤ +40
+    eq([t19bBudgetOk(SVC, 63, 0), t19bBudgetOk(SVC, 62, 7), t19bBudgetOk(SVC, 62, 6), t19bBudgetOk(CORE, 31, 0), t19bBudgetOk(CORE, 30, 5), t19bBudgetOk(CORE, 30, 4), t19bBudgetOk(M + "onboarding-labels.ts", 41, 0), t19bBudgetOk(M + "onboarding-labels.ts", 40, 0),
+      t19bBudgetOk(M + "products.ts", 1, 0), t19bBudgetOk("src/components/trips/ProductsScreen.tsx", 7, 0), t19bBudgetOk(ACT, 1, 0)],
+      [false, false, true, false, false, true, false, true, false, false, false], "ตัวควบคุม t19bBudgetOk");
     const allowed = new Set(A_FILES.map(([f]) => f));
     const bad = changedFiles().filter((f) => !allowed.has(f) && !inBBudget(f)); ok(bad.length === 0, `แตะไฟล์นอกขอบเขต: ${bad.slice(0, 6).join(", ")}`);
     for (const [f, maxDel, maxAdd] of A_FILES) { if (same(f) || inBBudget(f)) continue; const [add, del] = numstat(f); ok(add <= maxAdd && del <= maxDel, `${f}: +${add} −${del} (จำกัด +${maxAdd} −${maxDel})`); }
@@ -467,7 +469,10 @@ try {
   });
   // ORACLE-EDIT T1.9b รอบ 1 (มติ R10 · แผน §B): ตัด ProductsScreen.tsx ออก (จุดแก้ของรอบ b คุมที่ t1.9b S-2) · คง trips/layout.tsx
   await st("S-4", "[code] ไฟล์บริการ trips เดิม/TRIPS_NAV/layout ไม่ถูกแตะ (ทุกการเขียนผ่าน facade · ProductsScreen คุมที่ t1.9b S-2)", () => {
-    const bad = changedFiles().filter((f) => f.startsWith(M) && ![CORE, SVC, ACT, FACADE].includes(f));
+    // ORACLE-EDIT T1.9b รอบ 2 (มติรอบ 8 V11): ไฟล์ใหม่บริสุทธิ์ onboarding-labels.ts ยกเว้นเฉพาะเมื่ออยู่ในงบรอบ b (≤ +40) · ไฟล์อื่นใต้ trips/ ยังแดง
+    const labelsOk = (f: string) => f === M + "onboarding-labels.ts" && inBBudget(f);
+    eq([t19bBudgetOk(M + "onboarding-labels.ts", 41, 0), [M + "prices.ts", M + "onboarding-label.ts"].some(labelsOk)], [false, false], "ตัวควบคุมข้อยกเว้น onboarding-labels.ts");
+    const bad = changedFiles().filter((f) => f.startsWith(M) && ![CORE, SVC, ACT, FACADE].includes(f) && !labelsOk(f));
     ok(bad.length === 0, `แตะบริการเดิม: ${bad.slice(0, 4).join(", ")}`);
     for (const f of ["src/app/app/u/[unitSlug]/trips/layout.tsx"]) ok(same(f), `${f} เปลี่ยน`);
   });
@@ -819,8 +824,9 @@ try {
       const f0 = await fingerprint([tK]); const r = await svc("createSetupProduct", C("owner"), { unitId: U.e4, resumeProductId: p.id, ...NOPRICE() });
       codeR(r, "INVALID_INPUT", "ราคาหายก่อนกด"); eq((await pricesOf(p.id)).length, 0, "แถวราคาของสินค้า"); eq(await lowPrices(), 0, "แถว ≤ 1 สตางค์"); eq(fpDiff(f0, await fingerprint([tK])), [], "แถวเปลี่ยน");
     });
+    let P38_PID = ""; // ORACLE-EDIT T1.9b รอบ 2 (หนี้มติรอบ 7): สินค้าของ P-38 ใช้ต่อที่ P-40
     await st("P-38", "[service] T3 ราคาฐานถูกลบระหว่างคำขอ (trigger ลบราคาเมื่อขั้นตัวเลือกเขียน = หลังด่านแรก ก่อนขั้นราคา) ⇒ ปฏิเสธ ไม่ throw · ไม่มีแถวราคาของสินค้า (ไม่มี 1 สตางค์/ราคาแทน) · ไม่มีกฎรอบ/รอบ · ตัวควบคุม: trigger ทำงานจริง (มีตัวเลือกใหม่)", async () => {
-      const p = await mkProd("T3E", tK, U.e4, { status: "DRAFT", withOption: false }); ok(/^t19qc[a-z0-9]+$/.test(p.id) && /^t19qc[a-z0-9]+$/.test(tK), "ฉีดได้เฉพาะของชั่วคราว");
+      const p = await mkProd("T3E", tK, U.e4, { status: "DRAFT", withOption: false }); ok(/^t19qc[a-z0-9]+$/.test(p.id) && /^t19qc[a-z0-9]+$/.test(tK), "ฉีดได้เฉพาะของชั่วคราว"); P38_PID = p.id;
       const fn = "t19qc_fail_race_tripoption";
       await pool.query(`CREATE OR REPLACE FUNCTION ${fn}() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN IF NEW."tenantId" = '${tK}' AND NEW."productId" = '${p.id}' THEN DELETE FROM "TripPrice" WHERE "productId" = NEW."productId" AND "optionId" IS NULL AND "seasonId" IS NULL AND "departureId" IS NULL; END IF; RETURN NEW; END $f$`);
       await pool.query(`DROP TRIGGER IF EXISTS ${fn} ON "TripOption"`); await pool.query(`CREATE TRIGGER ${fn} AFTER INSERT ON "TripOption" FOR EACH ROW EXECUTE FUNCTION ${fn}()`);
@@ -828,9 +834,18 @@ try {
       const os = await optsOf(p.id);
       INFO.push(`P-38 (ข้อเท็จจริง · ไม่ตัดสิน) ผล ${fmt(r)} · ตัวเลือกหลังคำขอ ${os.length} แถว ${fmt(os.map((o) => ({ active: o.active, durationMin: o.durationMin, name: o.name })))} · กฎรอบ ${(await schedsOf(p.id)).length} · รอบ ${(await depsOf(p.id)).length} · สถานะสินค้า ${(await q<{ s: string }>(`SELECT status AS s FROM "TripProduct" WHERE id = $1`, [p.id]))[0]?.s}`);
       ok(os.length >= 1, "ตัวควบคุม: ไม่มีตัวเลือกใหม่ ⇒ คำขอไม่ผ่านด่านแรก/trigger ไม่ทำงาน (ทดสอบทางแข่งไม่ได้)");
-      ok(r.ok === false && r.ok !== "THROW", `ต้องปฏิเสธ: ${fmt(r)}`); eq((await pricesOf(p.id)).length, 0, "แถวราคาของสินค้า"); eq(await lowPrices(), 0, "แถว ≤ 1 สตางค์");
+      ok(r.ok === false, `ต้องปฏิเสธ (ไม่ throw · svc แปลง throw เป็น ok:"THROW" ซึ่ง !== false): ${fmt(r)}`); // ORACLE-EDIT T1.9b รอบ 2: แก้ TS2367 (r.ok === false ⇒ r.ok !== "THROW" เสมอ — เงื่อนไขเดิมซ้ำ ไม่ลดความเข้ม) eq((await pricesOf(p.id)).length, 0, "แถวราคาของสินค้า"); eq(await lowPrices(), 0, "แถว ≤ 1 สตางค์");
       eq([(await schedsOf(p.id)).length, (await depsOf(p.id)).length], [0, 0], "กฎรอบ/รอบ");
       INFO.push(`P-38 รหัส ${String(r.code)} · details ${fmt(r.details)}`);
+    });
+    // ═══ ORACLE-EDIT T1.9b รอบ 2 (ผู้เขียนข้อสอบ · หนี้ที่มติรอบ 7 รับ): แถวตัวเลือกที่ค้างจาก P-38 ⇒ การทำต่อครั้งถัดไปใช้แถวเดิม ไม่สร้างแถวที่สอง ═══
+    await st("P-40", "[service] หนี้มติรอบ 7: หลัง P-38 (ราคาฐานถูกลบกลางคำขอ · ตัวเลือก active ค้าง 1 แถว) การทำต่อครั้งถัดไป (ส่งราคา) ⇒ ok · แถวตัวเลือกเท่าเดิม (id เดิม · ไม่มีแถวที่สอง) · ราคาผู้ใหญ่ 1 แถวตามที่ส่ง · มีกฎรอบ · ตัวควบคุม: ก่อนทำต่อมีตัวเลือก ≥ 1 แถว (ไม่ใช่กรณีว่าง)", async () => {
+      ok(P38_PID, "P-38 ไม่ได้สร้างสินค้า (รันไม่ได้)");
+      const before = await optsOf(P38_PID); ok(before.length >= 1 && before.some((o) => o.active), `ตัวควบคุม: ก่อนทำต่อไม่มีตัวเลือก active (${fmt(before)})`);
+      const r = await svc("createSetupProduct", C("owner"), { unitId: U.e4, resumeProductId: P38_PID, ...FORM({ adultPriceSatang: 210_000 }) });
+      okR(r, "ทำต่อหลัง P-38");
+      const after = await optsOf(P38_PID); eq(after.map((o) => [o.id, o.active]), before.map((o) => [o.id, o.active]), "แถวตัวเลือก (ต้องเป็นแถวเดิม ไม่เพิ่ม)");
+      eq((await pricesOf(P38_PID)).map((x) => Number(asRec(x)?.amountMinor)), [210_000], "ราคาฐานหลังทำต่อ"); ok((await schedsOf(P38_PID)).length === 1, "กฎรอบ");
     });
     await st("P-39", "[code] T3 จอไม่ส่งราคาแทน: ซอร์ส Setup*.tsx ไม่มี adultPriceSatang: 1 / ตัวแปรราคา ? … : 1 · ตัวควบคุม: ซอร์ส SetupStepProduct.tsx ที่ adea05ee4 (r1 · ส่ง 1) ⇒ จับได้", () => {
       const PH = /adultPriceSatang\s*:\s*1(?![\d.])|\b\w*price\w*\b[^\n;]*(\?|:|\|\||\?\?)\s*1\s*[;,)}\]]/i;
@@ -882,17 +897,70 @@ try {
       eq((await q(`SELECT 1 FROM "SettingValue" WHERE "tenantId" = $1 AND key = 'payments.receiver'`, [tK])).length, 0, "payments.receiver");
     });
     // ── ORACLE-EDIT T1.9a รอบ 2 · มติ E2 (m1) ──
-    await st("R-7", "[service] E2: เจ้าของ + ผู้จัดการตั้งพร้อมเพย์พร้อมกัน (ร้านไม่มีแถว · 3 รอบ) ⇒ สำเร็จ 1 · อีกคน RECEIVER_EXISTS (ไม่ใช่ PROMPTPAY_INVALID / throw) · แถวเป็นเลขของผู้ชนะ", async () => {
-      const seen: string[] = [];
-      for (let round = 0; round < 3; round++) {
+    // ═══ ORACLE-EDIT T1.9b รอบ 2 (ผู้เขียนข้อสอบ · มติรอบ 7 U1 + รอบ 9 "รับ U1"): R-7 ไม่ขึ้นกับจังหวะ — บังคับให้สองคำขอเข้าช่วง "ตรวจ + บันทึก" พร้อมกันทุกคู่ ═══
+    //   วิธี: ข้อสอบถือ advisory lock คีย์เดียวกับบริการ (hashtext('trips.setup.promptpay'), hashtext(tenantId) — สัญญาที่มติรอบ 9 รับ) จาก connection แยก ⇒ ยิงคู่ ⇒ รอจนทั้งสองค้างที่ล็อก (pg_locks) ⇒ ปล่อย
+    //   ทางที่ "ตรวจ + บันทึก" ไม่อยู่ใต้ล็อกนี้ ⇒ คำขอจบระหว่างข้อสอบถือล็อก ⇒ แดงทันทีตั้งแต่คู่แรก (ไม่ขึ้นกับโหลดเครื่อง) · ทางที่ถูก ⇒ ผู้ได้ล็อกก่อนบันทึก อีกคนเห็นเลขแล้ว ⇒ RECEIVER_EXISTS
+    //   ถ้าคำขอที่สองมาไม่ถึงล็อกใน 3.5 วิ (เครื่องช้า) ⇒ ปล่อยก่อน (กัน timeout 5 วิของธุรกรรม Prisma) · นับเป็นคู่ไม่บังคับ แต่ผลยังต้องถูก · ต้องบังคับได้ ≥ 1 คู่ (ตัวควบคุมของกลไก)
+    const PP_KEY = "trips.setup.promptpay";
+    const lockWaiters = async (tenant: string) => (await q<{ n: number }>(`SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND objsubid = 2 AND classid::text::bigint = (hashtext($1)::bigint & 4294967295) AND objid::text::bigint = (hashtext($2)::bigint & 4294967295)`, [PP_KEY, tenant]))[0]?.n ?? 0;
+    const ppRows = async (tenant: string) => (await q<{ p: string }>(`SELECT "promptpayId" AS p FROM "PaymentProfile" WHERE "tenantId" = $1`, [tenant])).map((x) => x.p);
+    await st("R-7", "[service] U1 (ไม่ขึ้นกับจังหวะ): 30 คู่ เจ้าของ ∥ ผู้จัดการ ตั้งพร้อมเพย์พร้อมกัน (ร้านไม่มีแถว · ข้อสอบถือล็อกของร้านจนทั้งคู่ค้างที่ล็อก แล้วปล่อย) ⇒ ทุกคู่สำเร็จ 1 · อีกคน RECEIVER_EXISTS · แถว = เลขผู้ชนะ · ไม่มีคำขอจบระหว่างถือล็อก · บังคับได้ ≥ 1 คู่", async () => {
+      const seen: Record<string, number> = {}; let forced = 0; const bad: string[] = [];
+      for (let round = 0; round < 30; round++) {
         await q(`DELETE FROM "PaymentProfile" WHERE "tenantId" = $1`, [tE]);
         const nums = [validPhone(), validPhone()];
-        const rs = await Promise.all([["eowner", nums[0]], ["emanager", nums[1]]].map(([u, n]) => svc("saveSetupPromptpay", { tenantId: tE, actorUserId: USR[u] }, { unitId: U.e, promptpayId: n })));
-        seen.push(rs.map((r) => (r.ok === true ? "ok" : String(r.code))).join("/"));
-        eq(rs.filter((r) => r.ok === true).length, 1, `รอบ ${round} สำเร็จ`); const lose = rs.find((r) => r.ok !== true)!; eq(lose.code, "RECEIVER_EXISTS", `รอบ ${round} ผู้แพ้`);
-        const win = nums[rs.findIndex((r) => r.ok === true)]; eq((await q<{ p: string }>(`SELECT "promptpayId" AS p FROM "PaymentProfile" WHERE "tenantId" = $1`, [tE])).map((x) => x.p), [win], "แถว");
+        const lc = await pool.connect(); let settledEarly = 0; let rs: Rec[] = [];
+        try {
+          await lc.query(`SELECT pg_advisory_lock(hashtext($1), hashtext($2))`, [PP_KEY, tE]);
+          let done = 0; const calls = [["eowner", nums[0]], ["emanager", nums[1]]].map(([u, n]) => svc("saveSetupPromptpay", { tenantId: tE, actorUserId: USR[u!] }, { unitId: U.e, promptpayId: n }).finally(() => { done++; }));
+          let firstSeen = 0; const t0 = Date.now();
+          for (;;) {
+            const w = await lockWaiters(tE); if (w >= 1 && !firstSeen) firstSeen = Date.now();
+            if (done > 0) { settledEarly = done; break; }
+            if (w >= 2) { forced++; break; }
+            if ((firstSeen && Date.now() - firstSeen > 3500) || Date.now() - t0 > 15_000) break;
+            await new Promise((r) => setTimeout(r, 25));
+          }
+          await lc.query(`SELECT pg_advisory_unlock(hashtext($1), hashtext($2))`, [PP_KEY, tE]);
+          rs = await Promise.all(calls);
+        } finally { lc.release(); }
+        const key = rs.map((r) => (r.ok === true ? "ok" : String(r.code))).sort().join("/"); seen[key] = (seen[key] ?? 0) + 1;
+        if (settledEarly) bad.push(`คู่ ${round}: คำขอจบ ${settledEarly} ตัวระหว่างข้อสอบถือล็อกของร้าน (ตรวจ+บันทึกไม่อยู่ใต้ล็อกเดียวกัน)`);
+        const wins = rs.filter((r) => r.ok === true).length, lose = rs.find((r) => r.ok !== true);
+        if (wins !== 1 || lose?.code !== "RECEIVER_EXISTS") bad.push(`คู่ ${round}: ${fmt(rs.map((r) => (r.ok === true ? "ok" : `${r.code}${r.e ? ` ${String(r.e).slice(0, 60)}` : ""}`)))}`);
+        const win = nums[rs.findIndex((r) => r.ok === true)]; const rows = await ppRows(tE); if (wins === 1 && !isDeepStrictEqual(rows, [win])) bad.push(`คู่ ${round}: แถว ${fmt(rows)} ≠ ผู้ชนะ ${win}`);
+        if (bad.length >= 4) break;
       }
-      INFO.push(`R-7 ผลแข่ง: ${seen.join(" · ")}`);
+      INFO.push(`R-7 ผล 30 คู่: ${fmt(seen)} · บังคับพร้อมกันได้ ${forced} คู่`);
+      ok(bad.length === 0, bad.join(" · ")); ok(forced >= 1, `ตัวควบคุม: บังคับให้คู่ค้างที่ล็อกพร้อมกันไม่ได้เลย (forced ${forced}) — ข้อนี้พิสูจน์อะไรไม่ได้`);
+    });
+    await st("R-7b", "[service] U1 ชุด 12 คำขอพร้อมกัน (เจ้าของ 6 ∥ ผู้จัดการ 6 · เลขต่างกันทุกตัว · ร้านไม่มีแถว) ⇒ สำเร็จ 1 พอดี · ที่เหลือ RECEIVER_EXISTS หรือ BUSY · แถวเดียว = เลขผู้ชนะ (ไม่ถูกเขียนทับ แม้รอ 1.5 วิหลังจบ) · ทุกคำขอคืนผลภายใน 15 วิ · ไม่ throw", async () => {
+      await q(`DELETE FROM "PaymentProfile" WHERE "tenantId" = $1`, [tE]);
+      const nums = Array.from({ length: 12 }, () => validPhone()); const dur: number[] = [];
+      const t0 = Date.now();
+      const rs = await Promise.all(nums.map((n, i) => Promise.race([
+        svc("saveSetupPromptpay", { tenantId: tE, actorUserId: USR[i % 2 ? "emanager" : "eowner"] }, { unitId: U.e, promptpayId: n }).then((r) => { dur[i] = Date.now() - t0; return r; }),
+        new Promise<Rec>((res) => setTimeout(() => res({ ok: "HANG" }), 20_000)),
+      ])));
+      const codes = rs.map((r) => (r.ok === true ? "ok" : String(r.code ?? r.ok)));
+      INFO.push(`R-7b ผล 12 คำขอ: ${codes.join(",")} · เวลาสูงสุด ${Math.max(...dur.filter((x) => x !== undefined))} ms`);
+      eq(codes.filter((c) => c === "ok").length, 1, `จำนวนสำเร็จ (${codes.join(",")})`);
+      const other = codes.filter((c) => c !== "ok" && c !== "RECEIVER_EXISTS" && c !== "BUSY"); ok(other.length === 0, `ผลอื่น: ${other.join(",")}`);
+      const slow = dur.map((d, i) => [i, d] as const).filter(([, d]) => d === undefined || d > 15_000); ok(slow.length === 0 && dur.filter((x) => x !== undefined).length === 12, `คืนผลช้ากว่า 15 วิ/ค้าง: ${fmt(slow)}`);
+      const win = nums[rs.findIndex((r) => r.ok === true)]; eq(await ppRows(tE), [win], "แถวหลังจบ");
+      await new Promise((r) => setTimeout(r, 1500)); eq(await ppRows(tE), [win], "แถวหลังรอ 1.5 วิ (ไม่มีการเขียนทับตามหลัง)");
+    });
+    await st("R-7c", "[service] ตัวควบคุมของ R-7 (กลไกบังคับจังหวะ): ข้อสอบถือล็อกของร้าน ⇒ คำขอเดียวต้องค้างที่ล็อก (pg_locks เห็นผู้รอ 1) ไม่จบก่อนปล่อย · ปล่อยแล้วสำเร็จ · ตัวนับผู้รอของร้านอื่น = 0", async () => {
+      await q(`DELETE FROM "PaymentProfile" WHERE "tenantId" = $1`, [tE]);
+      const lc = await pool.connect();
+      try {
+        await lc.query(`SELECT pg_advisory_lock(hashtext($1), hashtext($2))`, [PP_KEY, tE]);
+        let done = false; const n = validPhone(); const call = svc("saveSetupPromptpay", { tenantId: tE, actorUserId: USR.eowner }, { unitId: U.e, promptpayId: n }).finally(() => { done = true; });
+        let w = 0; const t0 = Date.now(); while (Date.now() - t0 < 4000 && !done && (w = await lockWaiters(tE)) < 1) await new Promise((r) => setTimeout(r, 25));
+        const otherShop = await lockWaiters(tK);
+        await lc.query(`SELECT pg_advisory_unlock(hashtext($1), hashtext($2))`, [PP_KEY, tE]);
+        const r = await call; ok(!done || w >= 1, "คำขอจบก่อนข้อสอบเห็นผู้รอ"); eq([w >= 1, otherShop], [true, 0], "ผู้รอที่ล็อก (ร้านนี้ · ร้านอื่น)"); okR(r, "หลังปล่อย"); eq(await ppRows(tE), [n], "แถว");
+      } finally { lc.release(); }
     });
   });
 

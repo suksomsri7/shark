@@ -1274,18 +1274,26 @@ try {
     }
     ok(bad.length === 0, `${bad.length} ไม่ตรง: ${bad.slice(0, 6).join(" · ")}`);
   });
+  /** ORACLE-EDIT T1.9b รอบ 2 (U3): ตัวตรวจคำต้องห้ามของ TX-3 ต่อคีย์ (เดิมอยู่ในลูป) · lineExempt = คีย์ setup.* ของ T1.9 */
+  const tx3Issues = (k: string, s: string, exemptDur: readonly string[], lineExempt: boolean): string[] => {
+    const out: string[] = []; const plain = s.replace(/\{[^{}]*\{[^{}]*\}[^{}]*\}/g, "").replace(/\{[^}]*\}/g, "");
+    if (/อัตโนมัติ|automatic/i.test(s)) out.push(`${k}: อัตโนมัติ`); if (/ทันที|immediately/i.test(s)) out.push(`${k}: ทันที`); if (/ระบบคืนเงิน/.test(s)) out.push(`${k}: ระบบคืนเงิน`);
+    if (!lineExempt && /\bLINE\b/.test(s)) out.push(`${k}: LINE`); if (/เหตุภายนอก/.test(s)) out.push(`${k}: เหตุภายนอก`);
+    if (!exemptDur.includes(k) && (/ภายใน|\bwithin\b/i.test(plain) || /\d+\s*(วัน|ชั่วโมง|นาที|days?|hours?|minutes?)\b/i.test(plain))) out.push(`${k}: ระยะเวลา "${s.slice(0, 40)}"`);
+    return out;
+  };
   await st("TX-3", "[code] คำต้องห้าม (§9) ในทุกคีย์ใหม่ th/en ของ trips.json + book.json: อัตโนมัติ/automatic · ทันที/immediately · ระบบคืนเงิน · LINE · เหตุภายนอก · ระยะเวลา (ภายใน/within/ตัวเลข+วัน|ชั่วโมง|นาที|day|hour|minute) — ยกเว้นตัวแปร {hours}/{days} และคีย์ dueNow ที่ใบเขียนเอง (\"ภายใน {hours} ชั่วโมง\" — ดู Q-O6)", () => {
     const bad: string[] = []; const EXEMPT_DUR = [P_ + "dueNow"];
     for (const [rel, a, b] of [["trips", fth, fen], ["book", bth, ben]] as const) {
       const base0 = Object.keys(flat(baseJson(`src/messages/th/${rel}.json`)));
       const a2Keys = (k: string) => rel === "trips" && k.startsWith("depCancel.") && fromT16a2Lane(ROOT, "src/messages/th/trips.json"); // ORACLE-EDIT T1.6a2 รอบ 3: คีย์ depCancel.* ใหม่ของ a2 (จอร้าน · ชื่อช่องทางยินยอม LINE ตามมติ A6 · ตรวจที่ t1.6 S-8) ไม่ใช่ข้อความของ W1.4b2
-      for (const k of Object.keys(a).filter((x) => !base0.includes(x) && !a2Keys(x))) for (const s of [a[k] ?? "", b[k] ?? ""]) {
-        const plain = s.replace(/\{[^{}]*\{[^{}]*\}[^{}]*\}/g, "").replace(/\{[^}]*\}/g, "");
-        if (/อัตโนมัติ|automatic/i.test(s)) bad.push(`${k}: อัตโนมัติ`); if (/ทันที|immediately/i.test(s)) bad.push(`${k}: ทันที`); if (/ระบบคืนเงิน/.test(s)) bad.push(`${k}: ระบบคืนเงิน`);
-        if (/\bLINE\b/.test(s)) bad.push(`${k}: LINE`); if (/เหตุภายนอก/.test(s)) bad.push(`${k}: เหตุภายนอก`);
-        if (!EXEMPT_DUR.includes(k) && (/ภายใน|\bwithin\b/i.test(plain) || /\d+\s*(วัน|ชั่วโมง|นาที|days?|hours?|minutes?)\b/i.test(plain))) bad.push(`${k}: ระยะเวลา "${s.slice(0, 40)}"`);
-      }
+      // ORACLE-EDIT T1.9b รอบ 2 (ผู้เขียนข้อสอบ · มติ T1.9 รอบ 7 U3): ข้อห้ามคำ "LINE" ไม่ครอบคีย์ใต้ setup.* ของ T1.9 (§5 ให้พูดถึง LINE) — เฉพาะเมื่อข้อความเป็นของเลน T1.9 ในงบ (fromT19Lane)
+      //   ยกเว้นเฉพาะคำ LINE · คำต้องห้ามอื่นยังตรวจคีย์ setup.* ตามเดิม · คีย์ใหม่นอก setup.* ที่มี LINE ยังแดง (ตัวควบคุมข้างล่าง)
+      const t19Line = (k: string) => rel === "trips" && k.startsWith("setup.") && fromT19Lane(ROOT, "src/messages/th/trips.json");
+      for (const k of Object.keys(a).filter((x) => !base0.includes(x) && !a2Keys(x))) for (const s of [a[k] ?? "", b[k] ?? ""]) bad.push(...tx3Issues(k, s, EXEMPT_DUR, t19Line(k)));
     }
+    // ตัวควบคุม U3: คีย์ใหม่นอก setup.* ที่มี LINE ⇒ แดง · คีย์ setup.* ที่มี LINE (ยกเว้น) ⇒ ไม่แดงเฉพาะ LINE แต่คำต้องห้ามอื่นยังแดง
+    eq([tx3Issues("bk.newKey", "ส่งทาง LINE", [], false).length, tx3Issues("setup.line.none", "ยังไม่ได้ต่อ LINE", [], true).length, tx3Issues("setup.x", "LINE อัตโนมัติ", [], true).length, tx3Issues("bk.x", "ไม่มีคำห้าม", [], false).length], [1, 0, 1, 0], "ตัวควบคุม TX-3 (U3)");
     ok(bad.length === 0, bad.slice(0, 8).join(" · "));
   });
   await st("TX-4", "[code] คลังรหัสผิดพลาดของ b1 (ไล่จาก session/trips late-payment.ts: fail()/abort()/CapacityAbort INTEGRITY + moneyBookingGate/slipGate ของ money.ts) ⊆ ตาราง §4.7 · ทุกคีย์ของตารางมีข้อความ th/en เฉพาะ (ไม่ซ้ำ err.other / common.failed)", () => {
