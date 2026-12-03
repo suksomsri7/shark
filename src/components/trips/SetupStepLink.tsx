@@ -1,7 +1,7 @@
 "use client";
 // TRIPS T1.9b ▸ ขั้น 4 ได้ลิงก์จอง + หน้าเสร็จ (ภาพ 14ข-4 จ1–จ5 · 14ข-5 ฉ): ลิงก์ /book/<ร้าน> + คัดลอก + QR · เปิดรับจองออนไลน์ (D-8 · E5) · ลองเป็นลูกค้า (จำลอง · P9) · รายการทำต่อ
 //   ปุ่มเปิดรับจองปิดพร้อมเหตุเมื่อขาดสิทธิ์/ผู้รับเงิน/รอบ/ราคา (§3.2 · R7) · ไม่มีปุ่มปิดกลับ · ไม่มีเลขจอง/QR จ่ายเงินในตัวอย่าง
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import QRCode from "qrcode";
@@ -9,7 +9,7 @@ import type { SetupVM } from "@/lib/modules/trips/onboarding-core";
 import type { SetupPreviewVM } from "@/lib/modules/trips/onboarding";
 import { openSetupBookingAction, previewSetupBookingAction } from "@/lib/modules/trips/onboarding-actions";
 import { BTN, CARD, ErrorLine, INPUT } from "./ProductsScreenParts";
-import { NAV_BTN, NAV_PRIMARY, Notice, SetupNav, SetupPreviewCard, SetupTodoList, useSetupErrText, type SetupOut } from "./SetupParts";
+import { NAV_BTN, NAV_PRIMARY, Notice, SetupNav, SetupPreviewCard, SetupTodoList, useSetupErrText, withTimeout, type SetupOut } from "./SetupParts";
 
 /** การ์ดลิงก์หน้าจองของร้าน (OQ8 · รวมทุกหน่วยทัวร์) — QR วาดในเครื่องจากลิงก์เดียวกัน */
 function LinkCard({ vm, done }: { vm: SetupVM; done: boolean }) {
@@ -17,7 +17,8 @@ function LinkCard({ vm, done }: { vm: SetupVM; done: boolean }) {
   const url = vm.booking.bookUrl;
   const full = /^https?:\/\//.test(url); // V12: QR เป็น URL เต็มเสมอ — ที่อยู่เว็บไม่ได้ตั้ง (ลิงก์สัมพัทธ์) ⇒ ไม่วาด QR + บอกเหตุ
   const [qr, setQr] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"yes" | "manual" | null>(null);
+  const urlRef = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     let alive = true;
     if (!full) return;
@@ -28,8 +29,27 @@ function LinkCard({ vm, done }: { vm: SetupVM; done: boolean }) {
       alive = false;
     };
   }, [url, full]);
+  // X7: http ธรรมดาไม่มี navigator.clipboard ⇒ ทางสำรอง execCommand (ลิงก์เต็ม) · ไม่ได้ ⇒ เลือกข้อความลิงก์บนจอให้ + บอกให้คัดลอกเอง
+  const fallback = () => {
+    const ta = document.createElement("textarea");
+    ta.value = url;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try {
+      ok = document.execCommand("copy");
+    } catch {
+      ok = false;
+    }
+    ta.remove();
+    if (!ok && urlRef.current) window.getSelection()?.selectAllChildren(urlRef.current);
+    setCopied(ok ? "yes" : "manual");
+  };
   const copy = () => {
-    void navigator.clipboard?.writeText(url).then(() => setCopied(true), () => setCopied(false));
+    if (!navigator.clipboard) return fallback();
+    navigator.clipboard.writeText(url).then(() => setCopied("yes"), fallback);
   };
   return (
     <section data-testid="trips-setup-link" className={CARD}>
@@ -40,18 +60,23 @@ function LinkCard({ vm, done }: { vm: SetupVM; done: boolean }) {
       ) : (
         <h2 className="text-base font-bold">{t("setup.link.title")}</h2>
       )}
-      <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-start">
-        <div data-testid="trips-setup-qr" className="order-last h-[148px] w-[148px] shrink-0 rounded-xl border border-[color:var(--color-line)] bg-[color:var(--color-surface)] p-2 sm:order-first">
-          {qr && full ? <img src={qr} alt={t("setup.link.title")} width={132} height={132} /> : null}
+      {/* X6: หน้าเสร็จ = QR เล็กมุมขวาบนข้างลิงก์ (ภาพ 14ข-5) · ขั้น 4 = QR ซ้าย */}
+      <div className={`flex min-w-0 gap-4 ${done ? "flex-row items-start" : "flex-col sm:flex-row sm:items-start"}`}>
+        <div data-testid="trips-setup-qr" className={`order-last shrink-0 rounded-xl border border-[color:var(--color-line)] bg-[color:var(--color-surface)] p-2 ${done ? "h-24 w-24" : "h-[148px] w-[148px] sm:order-first"}`}>
+          {qr && full ? <img src={qr} alt={t("setup.link.title")} width={done ? 78 : 132} height={done ? 78 : 132} /> : null}
           {full ? null : <p className="text-sm text-[color:var(--color-muted)]">{t("setup.link.noQr")}</p>}
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-2">
           <div className="flex min-w-0 items-center gap-2 rounded-lg border border-[color:var(--color-line)] bg-[color:var(--color-surface-2)] py-1 pl-3 pr-1">
-            <span className="min-w-0 flex-1 break-all text-sm font-bold">{url.replace(/^https?:\/\//, "")}</span>
+            {/* X6: ไม่ตัดกลางคำที่ 390 — ตัดที่ / หรือ - ก่อน (break-words แทน break-all) */}
+            <span ref={urlRef} className="min-w-0 flex-1 break-words text-sm font-bold">
+              {url.replace(/^https?:\/\//, "")}
+            </span>
             <button type="button" data-testid="trips-setup-copy" className={BTN} onClick={copy}>
-              {copied ? t("setup.link.copied") : t("setup.link.copy")}
+              {copied === "yes" ? t("setup.link.copied") : t("setup.link.copy")}
             </button>
           </div>
+          {copied === "manual" ? <p role="status" className="text-sm">{t("setup.link.manual")}</p> : null}
           <a href={url} target="_blank" rel="noopener noreferrer" className={`${BTN} w-fit`}>
             {`${t("setup.link.open")} ↗`}
           </a>
@@ -84,11 +109,11 @@ export default function SetupStepLink({ vm, base, unitSlug }: { vm: SetupVM; bas
     if (busy) return;
     setBusy(true);
     try {
-      const r = await fn();
+      const r = await withTimeout(fn());
       if (r.ok) onOk(r);
       else onFail(r);
     } catch {
-      onFail({ ok: false, code: "BUSY" });
+      onFail({ ok: false, code: "NET" });
     } finally {
       setBusy(false);
     }

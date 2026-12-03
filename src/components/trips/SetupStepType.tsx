@@ -1,14 +1,14 @@
 "use client";
 // TRIPS T1.9b ▸ ขั้น 1 ประเภทกิจการ (ภาพ 14ข-1 ก–ก5): การ์ด 4 ใบ · กดการ์ด = applySetupTypeAction (เจ้าของเท่านั้น) · CONFIRM_REQUIRED ⇒ กล่องยืนยัน (P1)
 //   ขั้น 2 ใช้แถวการ์ดเดียวกันแบบลิงก์ ?step=1&pick=<KEY> (X-14) — มติรอบ 8 V3: pick แค่เลื่อน/โฟกัสการ์ด ไม่เรียก action
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import type { SetupVM } from "@/lib/modules/trips/onboarding-core";
 import type { SetupLabels } from "@/lib/modules/trips/onboarding-labels";
 import { applySetupTypeAction } from "@/lib/modules/trips/onboarding-actions";
-import { BTN, BTN_PRIMARY, Dialog, ErrorLine } from "./ProductsScreenParts";
-import { NAV_PRIMARY, Notice, SetupNav, useSetupErrText, type SetupOut } from "./SetupParts";
+import { BTN, BTN_PRIMARY, ErrorLine } from "./ProductsScreenParts";
+import { NAV_PRIMARY, Notice, SetupNav, useSetupErrText, withTimeout, type SetupOut } from "./SetupParts";
 
 export const SETUP_TYPES = ["DIVE_SHOP", "DAY_TOUR", "LIVEABOARD", "ATTRACTION"] as const;
 type Change = { key: string; before: unknown; after: unknown };
@@ -59,37 +59,64 @@ export function TypeCards({ vm, base, mode, selected, busy, onPick, className = 
   );
 }
 
-/** P1: กล่องยืนยันเปลี่ยนแม่แบบ — ทุกคีย์ที่ details.changes คืน (trips + agency) · ป้ายสั้น + ค่าเดิม → ค่าใหม่ */
+/** P1: กล่องยืนยันเปลี่ยนแม่แบบ — ทุกคีย์ที่ details.changes คืน (trips + agency) · ป้ายสั้น + ค่าเดิม → ค่าใหม่
+ *  X5: แผ่นล่างของตัวเอง — ปุ่มยกเลิก/เปลี่ยนติดล่างแผ่น (ไม่มีปุ่ม "ปิด" เพิ่ม) · Esc = ยกเลิก · Tab วนในกล่อง · ปิดแล้วจอคืนโฟกัสการ์ดที่กด */
 function ConfirmDialog({ changes, labels, hasProducts, busy, onCancel, onConfirm, valueText, rowLabel }: { changes: Change[]; labels: Labels; hasProducts: boolean; busy: boolean; onCancel: () => void; onConfirm: () => void; valueText: ValueTextFn; rowLabel: RowLabelFn }) {
   const t = useTranslations("trips");
+  const box = useRef<HTMLDivElement>(null);
+  const cancel = useRef(onCancel);
+  const busyRef = useRef(busy);
+  useEffect(() => {
+    cancel.current = onCancel;
+    busyRef.current = busy;
+  }, [onCancel, busy]);
+  useEffect(() => {
+    const btns = () => Array.from(box.current?.querySelectorAll<HTMLElement>("button:not([disabled])") ?? []);
+    btns()[0]?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !busyRef.current) cancel.current();
+      if (e.key !== "Tab") return;
+      const list = btns();
+      const i = list.indexOf(document.activeElement as HTMLElement);
+      if (i === -1 || (e.shiftKey ? i === 0 : i === list.length - 1)) {
+        e.preventDefault();
+        list[e.shiftKey ? list.length - 1 : 0]?.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
   return (
-    <Dialog title={t("setup.type.confirmTitle")} onClose={onCancel} closeLabel={t("common.close")} busy={busy}>
-      <div data-testid="trips-setup-type-confirm" className="flex min-w-0 flex-col gap-3 text-sm">
-        <dl className="flex min-w-0 flex-col">
-          {changes.map((c) => (
-            <div key={c.key} data-testid={`trips-setup-type-change-${c.key}`} className="grid min-w-0 grid-cols-1 gap-1 border-t border-[color:var(--color-line)] py-2 sm:grid-cols-[minmax(0,10rem)_minmax(0,1fr)_auto_minmax(0,1fr)] sm:gap-3">
-              <dt className="font-medium">{rowLabel(c.key, labels[c.key])}</dt>
-              <dd className="text-[color:var(--color-ink-soft)]">{valueText(c.key, c.before, labels[c.key])}</dd>
-              <dd aria-hidden className="hidden sm:block">→</dd>
-              <dd className="font-bold">
-                <span className="sm:hidden">→ </span>
-                {valueText(c.key, c.after, labels[c.key])}
-              </dd>
-            </div>
-          ))}
-        </dl>
-        <p>{t("setup.type.confirm")}</p>
-        {hasProducts ? <p>{t("setup.type.keepProduct")}</p> : null}
-        <div className="flex flex-wrap justify-end gap-2">
-          <button type="button" className={BTN} onClick={onCancel} disabled={busy}>
+    <div role="dialog" aria-modal="true" aria-label={t("setup.type.confirmTitle")} className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center sm:p-4">
+      <div ref={box} data-testid="trips-setup-type-confirm" className="flex max-h-[92dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-2xl bg-[color:var(--color-surface)] text-sm sm:rounded-2xl">
+        <h2 className="shrink-0 border-b border-[color:var(--color-line)] px-5 py-3 text-base font-bold">{t("setup.type.confirmTitle")}</h2>
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-5 py-3">
+          <dl className="flex min-w-0 flex-col">
+            {changes.map((c) => (
+              <div key={c.key} data-testid={`trips-setup-type-change-${c.key}`} className="grid min-w-0 grid-cols-1 gap-1 border-t border-[color:var(--color-line)] py-2 sm:grid-cols-[minmax(0,10rem)_minmax(0,1fr)_auto_minmax(0,1fr)] sm:gap-3">
+                <dt className="font-medium">{rowLabel(c.key, labels[c.key])}</dt>
+                <dd className="text-[color:var(--color-ink-soft)]">{valueText(c.key, c.before, labels[c.key])}</dd>
+                <dd aria-hidden className="hidden sm:block">→</dd>
+                <dd className="font-bold">
+                  <span className="sm:hidden">→ </span>
+                  {valueText(c.key, c.after, labels[c.key])}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <p>{t("setup.type.confirm")}</p>
+          {hasProducts ? <p>{t("setup.type.keepProduct")}</p> : null}
+        </div>
+        <div className="flex shrink-0 gap-2 border-t border-[color:var(--color-line)] px-5 py-3 sm:justify-end">
+          <button type="button" className={`${BTN} flex-1 sm:flex-none`} onClick={onCancel} disabled={busy}>
             {t("common.cancel")}
           </button>
-          <button type="button" className={BTN_PRIMARY} onClick={onConfirm} disabled={busy}>
+          <button type="button" className={`${BTN_PRIMARY} flex-1 sm:flex-none`} onClick={onConfirm} disabled={busy}>
             {t("setup.type.change")}
           </button>
         </div>
       </div>
-    </Dialog>
+    </div>
   );
 }
 
@@ -100,6 +127,12 @@ export default function SetupStepType({ vm, base, unitSlug, pick, defaults, valu
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [ask, setAsk] = useState<{ key: string; changes: Change[]; labels: Labels } | null>(null);
+  const opener = useRef<string | null>(null); // X5: การ์ดที่เปิดกล่องยืนยัน
+  useEffect(() => {
+    if (ask || !opener.current) return;
+    document.querySelector<HTMLElement>(`[data-testid="trips-setup-type-${opener.current}"]`)?.focus();
+    opener.current = null;
+  }, [ask]);
   const current = vm.template?.key ?? null;
   const owner = vm.actor.can.applyType;
   const choose = async (k: string, confirm = false) => {
@@ -107,16 +140,18 @@ export default function SetupStepType({ vm, base, unitSlug, pick, defaults, valu
     setBusy(true);
     setErr(null);
     try {
-      const r = (await applySetupTypeAction(unitSlug, { businessType: k, ...(confirm ? { confirmChange: true } : {}) })) as SetupOut & { agency?: string };
+      const r = (await withTimeout(applySetupTypeAction(unitSlug, { businessType: k, ...(confirm ? { confirmChange: true } : {}) }))) as SetupOut & { agency?: string };
       const d = (r.details ?? {}) as { changes?: unknown; labels?: Labels };
       if (r.ok) {
         setAsk(null);
         if (r.agency === "FAILED") setErr(errText({ ok: false, code: "BUSY" }));
         router.refresh();
-      } else if (r.code === "CONFIRM_REQUIRED") setAsk({ key: k, changes: Array.isArray(d.changes) ? (d.changes as Change[]) : [], labels: d.labels ?? {} });
-      else setErr(errText(r));
+      } else if (r.code === "CONFIRM_REQUIRED") {
+        opener.current = k;
+        setAsk({ key: k, changes: Array.isArray(d.changes) ? (d.changes as Change[]) : [], labels: d.labels ?? {} });
+      } else setErr(errText(r));
     } catch {
-      setErr(errText({ ok: false, code: "BUSY" }));
+      setErr(errText({ ok: false, code: "NET" }));
     } finally {
       setBusy(false);
     }

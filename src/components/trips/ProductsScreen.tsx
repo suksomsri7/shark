@@ -68,7 +68,7 @@ export default function ProductsScreen({ unitSlug, list, editor, filters }: { un
           <p data-testid="trips-product-empty" className="p-4 text-sm text-[color:var(--color-muted)]">
             {filters.q || filters.type ? t("products.emptyFiltered") : t("products.empty")}
             {canSetup ? (
-              <a data-testid="trips-product-setup" href={`/app/u/${unitSlug}/trips/setup`} className={`${BTN_PRIMARY} mt-3 flex w-full`}>{t("products.setupCta.label")}</a>
+              <a data-testid="trips-product-setup" href={`/app/u/${unitSlug}/trips/setup`} className={`${BTN_PRIMARY} mt-3 flex w-full whitespace-nowrap`}>{t("products.setupCta.label")}</a>
             ) : null}
             {canSetup ? <span className="mt-2 block">{t("products.setupCta.hint")}</span> : null}
           </p>

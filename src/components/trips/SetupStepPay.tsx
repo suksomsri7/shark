@@ -8,7 +8,8 @@ import { useTranslations } from "next-intl";
 import type { SetupVM } from "@/lib/modules/trips/onboarding-core";
 import { saveSetupPromptpayAction } from "@/lib/modules/trips/onboarding-actions";
 import { BTN, BTN_PRIMARY, CARD, ErrorLine, INPUT } from "./ProductsScreenParts";
-import { DOT, NAV_BTN, NAV_PRIMARY, Notice, SetupNav, useSetupErrText } from "./SetupParts";
+import { DOT, NAV_BTN, NAV_PRIMARY, Notice, SetupNav, useSetupErrText, withTimeout } from "./SetupParts";
+const ICON = "w-5 shrink-0 text-center text-[color:var(--color-ink-soft)]"; // X6: ไอคอนแถวรูป ↑ / Excel ↓ (ภาพ 14ข)
 
 /** การ์ดล่างของขั้น 2 (§5 next3.card · next4.card · after.card) */
 export function NextStepCards({ vm, className = "" }: { vm: SetupVM; className?: string }) {
@@ -37,18 +38,29 @@ export function PhotoImportRows({ base, createdId }: { base: string; createdId: 
     <>
       {createdId ? (
         <a data-testid="trips-setup-photos" href={`${base}/products?p=${encodeURIComponent(createdId)}#content`} className="flex min-h-11 items-center justify-between gap-2 rounded-xl border border-[color:var(--color-line)] px-3 py-2 text-sm">
-          <span>
+          <span aria-hidden className={ICON}>
+            ↑
+          </span>
+          <span className="min-w-0 flex-1">
             {t("setup.photos.label")} <span className="block text-[color:var(--color-muted)]">{t("setup.photos.hint")}</span>
           </span>
           ›
         </a>
       ) : (
-        <div data-testid="trips-setup-photos" aria-disabled="true" className="rounded-xl bg-[color:var(--color-surface-2)] px-3 py-2 text-sm text-[color:var(--color-muted)]">
-          {t("setup.photos.label")} <span className="block">{t("setup.photos.first")}</span>
+        <div data-testid="trips-setup-photos" aria-disabled="true" className="flex items-center gap-2 rounded-xl bg-[color:var(--color-surface-2)] px-3 py-2 text-sm text-[color:var(--color-muted)]">
+          <span aria-hidden className={ICON}>
+            ↑
+          </span>
+          <span className="min-w-0 flex-1">
+            {t("setup.photos.label")} <span className="block">{t("setup.photos.first")}</span>
+          </span>
         </div>
       )}
       <div data-testid="trips-setup-import" data-soon="true" className="flex items-center justify-between gap-2 rounded-xl bg-[color:var(--color-surface-2)] px-3 py-2 text-sm text-[color:var(--color-muted)]">
-        <span>
+        <span aria-hidden className={ICON}>
+          ↓
+        </span>
+        <span className="min-w-0 flex-1">
           {t("setup.import.label")} <span className="block">{t("setup.import.hint")}</span>
         </span>
         <span className="whitespace-nowrap rounded-md border border-[color:var(--color-line)] px-2">{t("setup.type.soon")}</span>
@@ -72,11 +84,12 @@ export default function SetupStepPay({ vm, base, unitSlug }: { vm: SetupVM; base
     setBusy(true);
     setErr(null);
     try {
-      const r = await saveSetupPromptpayAction(unitSlug, { promptpayId: num.replace(/[\s-]/g, ""), ...(name.trim() ? { displayName: name.trim() } : {}) });
+      const r = await withTimeout(saveSetupPromptpayAction(unitSlug, { promptpayId: num.replace(/[\s-]/g, ""), ...(name.trim() ? { displayName: name.trim() } : {}) }));
       if (r.ok) router.refresh();
       else setErr(errText(r));
+      if (!r.ok && r.code === "RECEIVER_EXISTS") router.refresh(); // X3: แท็บที่แพ้ตอนตั้งพร้อมกัน ⇒ โหลดสถานะ "มีบัญชีแล้ว"
     } catch {
-      setErr(errText({ ok: false, code: "BUSY" }));
+      setErr(errText({ ok: false, code: "NET" }));
     } finally {
       setBusy(false);
     }

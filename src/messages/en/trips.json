@@ -7,6 +7,9 @@
     "skipStep": "Skip this step",
     "back": "Back",
     "resume": "Continue",
+    "creating": "Creating…",
+    "zeroHas": "No new departures were created — this trip already has open departures; see or edit it on the products page",
+    "zeroNone": "No departures were created — the chosen days fall outside the booking window; check the days and try again",
     "created": "{n, plural, one {# departure} other {# departures}} created — more are added every day",
     "hasProducts": "{n, plural, one {# trip} other {# trips}} already set up",
     "addNew": "Add another trip with the helper",
@@ -72,7 +75,18 @@
       "daily": "Every day",
       "weekly": "Some days",
       "from": "From {date}",
-      "horizon": "Bookable {n, plural, one {# day} other {# days}} ahead"
+      "horizon": "Bookable {n, plural, one {# day} other {# days}} ahead",
+      "cur": "THB",
+      "timeRule": "Use 15-minute steps, e.g. 08:00, 08:15, 08:30 · the end time must be after the start time"
+    },
+    "fe": {
+      "title": "Enter a trip name",
+      "adult": "Enter an adult price above 0",
+      "child": "Enter the child price as a number",
+      "capacity": "Enter 1–999 seats",
+      "time": "Times must be in 15-minute steps and the end must be after the start",
+      "days": "Pick at least one day",
+      "from": "Pick a start date in the booking window (from tomorrow)"
     },
     "photos": {
       "label": "Add photos and description",
@@ -87,6 +101,7 @@
       "title": "Set up for you from the \"{name}\" template",
       "willSet": "Will be set up from the \"{name}\" template",
       "fold": "{n, plural, one {# setting} other {# settings}} set up for you",
+      "foldDone": "{n, plural, one {# setting} other {# settings}} set up for you",
       "editable": "Everything can be changed",
       "default": "Default",
       "differs": "Differs from template",
@@ -106,6 +121,9 @@
     "v": {
       "ageBand": "Ages {from}–{to}",
       "pct": "{n}% of the trip price",
+      "on": "On",
+      "see": "See settings",
+      "cutoff": "{hm} · {days, plural, one {# day} other {# days}} before",
       "off": "Off",
       "receipt": "The shop issues a receipt for every payment, including deposits",
       "msgOn": "{n, plural, one {# type on} other {# types on}}",
@@ -168,6 +186,7 @@
       "title": "Your booking page",
       "copy": "Copy",
       "copied": "Copied",
+      "manual": "The link is selected — copy it yourself (Ctrl+C or long-press)",
       "open": "Open booking page",
       "allUnits": "This link shows all your shop's trips",
       "slugHint": "You can rename the trip link on the trips page",
@@ -242,6 +261,8 @@
       "NO_FUTURE_DEPARTURE": "This trip has no upcoming departures to book",
       "NO_SELLABLE_DEPARTURE": "There are no departures customers can book right now",
       "NO_PRICE": "This trip has no adult price yet — set one before opening bookings",
+      "NET": "The connection dropped or took too long — check your internet and press again (nothing is created twice)",
+      "TOKEN_DONE": "The trip from your earlier request is already complete — see the products page. To add a new trip, press \"Add another trip with the helper\"",
       "BUSY": "That didn't go through — please try again in a moment"
     }
   },

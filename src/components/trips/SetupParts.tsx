@@ -1,7 +1,7 @@
 "use client";
 // TRIPS T1.9b ▸ ชิ้นส่วนร่วมของตัวช่วยเปิดร้าน (ภาพ 14ข): ข้อความผิดพลาด · การ์ด "ลูกค้าจะเห็นแบบนี้" · รายการทำต่อ · กล่องสร้างไม่ครบ · แถบปุ่มล่าง
 //   🔴 แสดงเฉพาะสิ่งที่บริการคืน (onboarding.ts) · ไม่มีข้อความไทยตายตัว · รหัสดิบไม่ขึ้นจอ (P8 ⇒ err.<รหัส> หรือ err.BUSY)
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import type { SetupPreviewVM } from "@/lib/modules/trips/onboarding";
 import type { SetupTodoItem } from "@/lib/modules/trips/onboarding-core";
@@ -18,6 +18,44 @@ export const hhmmOf = (s: string): string | null => {
   const m = /^(\d{1,2})[:.]?(\d{2})$/.exec(s.trim());
   return m && Number(m[1]) < 24 && Number(m[2]) < 60 ? `${m[1].padStart(2, "0")}:${m[2]}` : null;
 };
+/** X3: คำขอที่ไม่กลับภายใน ms ⇒ throw "NET" (จอบอกให้ลองใหม่ ไม่ค้างเทาเงียบ · token เดิมกันสร้างซ้ำ) */
+export function withTimeout<T>(p: Promise<T>, ms = 30_000): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const h = setTimeout(() => reject(new Error("NET")), ms);
+    p.then(
+      (v) => {
+        clearTimeout(h);
+        resolve(v);
+      },
+      (e: unknown) => {
+        clearTimeout(h);
+        reject(e);
+      },
+    );
+  });
+}
+/** X6: ช่องราคามีสกุลเงินนำหน้า (ภาพ 14ข "฿3,500" · en "THB") — ข้อความจาก setup.f.cur */
+export function BahtInput(props: ComponentProps<"input">) {
+  const t = useTranslations("trips");
+  const cur = t("setup.f.cur");
+  return (
+    <span className="relative flex min-w-0 items-center">
+      <span aria-hidden className="pointer-events-none absolute left-3 text-sm">
+        {cur}
+      </span>
+      <input {...props} className={`${props.className ?? ""} ${cur.length > 1 ? "pl-12" : "pl-7"}`} />
+    </span>
+  );
+}
+/** X4: ข้อความผิดใต้ช่อง (คู่กับ aria-invalid + aria-describedby ของช่อง) */
+export function FieldErr({ id, text }: { id: string; text: string | undefined }) {
+  if (!text) return null;
+  return (
+    <span id={id} className="text-sm text-[color:var(--color-danger)]">
+      {text}
+    </span>
+  );
+}
 /** วันนี้ของหน่วย (vm.today · เซิร์ฟเวอร์คิด — มติรอบ 8 V10 ไม่ใช้นาฬิกาเครื่อง) + n วัน (YYYY-MM-DD) */
 export const ymdIn = (today: string, addDays: number): string => {
   const d = new Date(`${today}T00:00:00Z`);
@@ -88,6 +126,7 @@ export function SetupPreviewCard({ preview }: { preview: SetupPreviewVM }) {
   const locale = useLocale();
   const ymd = useYmd();
   const c = preview.cutoff;
+  const baht = (satang: number) => t("bookings.detail.baht", { amount: formatBahtShort(satang) }); // X6: ฿ นำหน้า (en "THB")
   const hm = c ? `${String(Math.floor(c.atMin / 60) % 24).padStart(2, "0")}:${String(c.atMin % 60).padStart(2, "0")}` : "";
   const cutoff = !c ? "—" : c.daysBefore === 0 ? t("setup.preview.cutoffSameDay", { hm }) : t("setup.preview.cutoff", { hm, days: c.daysBefore });
   const ladder = Array.isArray(preview.ladder) ? preview.ladder.map((s) => ({ fromDaysBefore: rec(s).daysBefore, refundPct: Number(rec(s).refundBp) / 100 })) : null;
@@ -106,9 +145,9 @@ export function SetupPreviewCard({ preview }: { preview: SetupPreviewVM }) {
       {row(t("example.departure"), `${ymd(preview.departure.localDate)} · ${preview.departure.startHhmm}–${preview.departure.endHhmm}`)}
       <div className="flex flex-col gap-1 border-t border-[color:var(--color-line)] pt-2">
         {preview.lines.map((l, i) => (
-          <div key={i}>{row(`${locale === "th" ? l.labelTh : (l.labelEn ?? (t.has(`pax.codes.${l.paxCode}`) ? t(`pax.codes.${l.paxCode}`) : l.paxCode))} ${l.qty} × ${formatBahtShort(l.unitSatang)}`, formatBahtShort(l.totalSatang))}</div>
+          <div key={i}>{row(`${locale === "th" ? l.labelTh : (l.labelEn ?? (t.has(`pax.codes.${l.paxCode}`) ? t(`pax.codes.${l.paxCode}`) : l.paxCode))} ${l.qty} × ${baht(l.unitSatang)}`, baht(l.totalSatang))}</div>
         ))}
-        {row(t("example.total"), t("settings.view.baht", { amount: formatBahtShort(preview.totalSatang) }), true)}
+        {row(t("example.total"), baht(preview.totalSatang), true)}
       </div>
       <div className="flex flex-col gap-1 border-t border-[color:var(--color-line)] pt-2">
         {preview.holdMinutes !== null ? row(t("applied.keys.trips_sell_holdMinutes"), t("applied.view.minutes", { n: preview.holdMinutes })) : null}
@@ -166,12 +205,27 @@ export function SetupPartial({ out, withChild, fixHref, busy, onResume }: { out:
   const d = rec(out.details);
   const stages = PART_ORDER.filter((s) => s !== "PRICE_CHILD" || withChild);
   const at = Math.max(0, stages.indexOf(String(d.stage) as (typeof stages)[number]));
-  const list = (xs: readonly string[]) => xs.map((s) => t(`setup.part.${s}`)).join(" · ");
   return (
     <section data-testid="trips-setup-partial" data-stage={String(d.stage ?? "")} role="alert" className="flex min-w-0 flex-col gap-2 rounded-xl border-2 border-[color:var(--color-danger)] p-4 text-sm">
       <h3 className="font-bold text-[color:var(--color-danger)]">{t("setup.partial.title")}</h3>
-      {at > 0 ? <p>{`✓ ${t("setup.partial.done", { list: list(stages.slice(0, at)) })}`}</p> : null}
-      <p>{`○ ${t("setup.partial.missing", { list: list(stages.slice(at)) })}`}</p>
+      {/* X6: รายการรายชิ้นพร้อมไอคอน (✓ ทึบ = สร้างแล้ว · วงว่าง = ยังขาด) */}
+      {([[stages.slice(0, at), "done"], [stages.slice(at), "missing"]] as const).map(([xs, k]) =>
+        xs.length ? (
+          <div key={k} className="flex flex-col gap-1">
+            <span>{t(`setup.partial.${k}`, { list: "" }).trim()}</span>
+            <ul className="flex flex-col gap-1">
+              {xs.map((x) => (
+                <li key={x} className="flex items-center gap-2">
+                  <span aria-hidden className={`${DOT} ${k === "done" ? "bg-[color:var(--color-ink)] text-[color:var(--color-surface)]" : "border border-[color:var(--color-ink-soft)]"}`}>
+                    {k === "done" ? "✓" : ""}
+                  </span>
+                  {t(`setup.part.${x}`)}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null,
+      )}
       <p className="text-[color:var(--color-ink-soft)]">{errText({ ok: false, code: String(d.cause ?? "") })}</p>
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" data-testid="trips-setup-resume" className={BTN_PRIMARY} disabled={busy} onClick={onResume}>
