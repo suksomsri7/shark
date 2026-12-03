@@ -111,7 +111,7 @@ export function reconBucketOf(choice: string, status: string | null | undefined)
   if (status === "DONE") return "DONE";
   return RECON_AWAITING.includes(status) ? "AWAITING" : RECON_TRANSFER.includes(status) ? "TRANSFER" : null;
 }
-/** held = คืนแล้ว + กำลังคืน (รออนุมัติ + ต้องโอน) + ย้าย + ยังรอ (PENDING + AGENCY_MONEY_HELD) + ต้องตรวจ (ANOMALY · r4 Q1) · ค่าที่ไม่ใช่จำนวนเต็มบวก ⇒ 0 */
+/** held = คืนแล้ว + กำลังคืน (รออนุมัติ + ต้องโอน) + ย้าย + ยังรอ (PENDING + AGENCY_MONEY_HELD) + ต้องตรวจ (ANOMALY · r4 Q1) · ค่าที่ไม่ใช่จำนวนเต็มบวก ⇒ 0 ยกเว้นต้องตรวจ (มีเครื่องหมาย · r5) */
 export function depCancelReconOf(rows: readonly DepCancelReconRow[]): DepCancelRecon {
   const r: DepCancelRecon = { heldSatang: 0, refundedSatang: 0, refundingSatang: 0, awaitingApprovalSatang: 0, toTransferSatang: 0, movedSatang: 0, waitingSatang: 0, pendingSatang: 0, agencySatang: 0, reviewSatang: 0, pendingCount: 0, agencyCount: 0, reviewCount: 0 };
   const pos = (n: number) => (Number.isSafeInteger(n) && n > 0 ? n : 0);
@@ -124,7 +124,8 @@ export function depCancelReconOf(rows: readonly DepCancelReconRow[]): DepCancelR
     if (x.choice === "MOVED") r.movedSatang += pos(x.movedSatang);
     const waiting = x.choice === "PENDING" || x.choice === "AGENCY_MONEY_HELD";
     const k2 = !waiting ? null : x.review === true ? "review" : x.choice === "PENDING" ? "pending" : "agency";
-    if (k2) r[`${k2}Satang` as const] += pos(x.heldSatang);
+    // r5 Q1-2 ▸ ต้องตรวจ = ยอดสุทธิจริงมีเครื่องหมาย (ANOMALY อาจติดลบ: refunded > paid) ⇒ held = ผลรวมจริง ตรงใบเงินทุกสตางค์ · ถังอื่นคงตัดค่าไม่ใช่บวกเป็น 0 ◂
+    if (k2) r[`${k2}Satang` as const] += k2 === "review" ? (Number.isSafeInteger(x.heldSatang) ? x.heldSatang : 0) : pos(x.heldSatang);
     if (k2) r[`${k2}Count` as const] += 1;
   }
   r.refundingSatang = r.awaitingApprovalSatang + r.toTransferSatang;
