@@ -163,3 +163,15 @@
   - t0.4d S-4 (capacity-core.ts ≤ +4/−2 ของ T0.4d · A1.4 เพิ่ม 18)
   - t0.7 S-11 (capacity.ts แก้ ≤ 8 บรรทัดเทียบ BASE · ได้ 77+/17−)
   - ทางแก้ที่เสนอ (ต้องมีมติ): เติม `fromA14Lane` ในตัวกรองของข้อเหล่านี้แบบเดียวกับข้อ 7 ของตาราง
+
+---
+
+# ผู้สร้าง รอบ 2 (builder r2 · 3 ธ.ค. 2569 · J1–J7 ของมติ §12)
+- **J1** `releaseAllotmentNow` (และบริการร้านทุกตัวที่ผ่าน `safely`): CapacityAbort ที่มี `incident` หรือ `details.reason = INTEGRITY` ⇒ ops ERROR หนึ่งแถว (source `agency.quota` · หลัง rollback) แล้วคืน AgencyFail ตาม H5 = `BAD_STATE reason INTEGRITY` (STATE_CONFLICT ไม่อยู่ใน AGENCY_ERROR_CODES) · `cancelDeparture` + ธง (รวมทาง `decideBelowMin` CANCEL/MERGE): คืนโควตาโยน CapacityAbort ⇒ `abortTx` (rollback ทั้ง tx) ⇒ คืน `{ok:false, code:"STATE_CONFLICT", details:{reason:"INTEGRITY"}}` (ชนิด `QuotaIntegrityFail`) + ops ERROR หนึ่งแถว (source `trips.departures`) · ไม่ throw · `materializeBlockById`: incident ⇒ รหัส `<code>:<เหตุ>` ใน failed · ทางบันทึกแม่แบบ (STAFF) ⇒ ops ERROR ทันที · ทางงาน ⇒ รายงานของงานเป็น ERROR (วันละครั้ง J2)
+- **J2** `agency/entry.ts reportMaterializeFailures`: คีย์ `"<blockId>:<code>@<YYYY-MM-DD ของ now>"` หน้าแถว · ตัดคีย์ที่อยู่ใน OpsEvent (`agency.jobs` · ข้อความ `agency.materializeAllotments`) ของวันนั้นแล้ว · ก้อนตามขนาด ≤ 3,500 ตัวอักษร / ≤ 100 รายการ
+- **J3** `trips/jobs.ts`: ตัด `createdAt ≥ Date.now() − 2 วัน` (วันมาจาก now ที่ส่งเข้าในคีย์เท่านั้น) · คีย์อยู่หน้าแถว · ก้อนตามขนาด JSON (≤ 3,500 < DETAIL_MAX 4,000) แทน 15 รายการ
+- **J4** `convertAllotTx(t, g, departureId, allotmentId, qa)` ผูก `"slotId"` · `lockAllotsOfHoldsTx(t, g, departureIds, holdIds)` กรอง `a."slotId" = ANY(departureIds)` (ผู้เรียก: convertCoreTx `[d.id]` · releaseLockedHold `[d.id]` · กวาด = รอบที่ล็อก 1a แล้ว)
+- **J5** `agentQuotaSummary` นับเฉพาะแถวที่ `unitVisible(g, unitId)` · **J6** คอมเมนต์หัว allotment.ts เป็น "คำสั่งเขียน AgentAllotment/AgentRequest" · **J7** ยกเลิก/รวมรอบ + ธงสำเร็จ ⇒ audit `agency.quota.release` (target TripDeparture · after `{departureId, released[], by, actorId}`) หนึ่งรายการต่อรอบ ใน tx เดียวกัน
+- งบ (เทียบ merge-base 6d515c241): quota +449/−0 (500) · allotment +554 (645) · departures +36/−6 (37) · jobs +115 (140) · entry +54 (105) · capacity +27/−10 (170/40) · departure-desk ไม่แตะ
+- ผล: a1.4a1 105/106 — แดง S-1 = departures.ts +36 เกินงบเก่า +25 ในตัวช่วยเลน (งบ r2 = 37 ยังไม่ลงใน `trips-lane-a14.mts` — ORACLE-EDIT ของผู้เขียนข้อสอบ) · t0.4 107/107 · typecheck 0 error (exit 0) · fitness 54/54
+- ไม่ได้ยืนยันด้วยการรัน: ทาง INTEGRITY ของ releaseAllotmentNow / cancelDeparture+ธง / J2 / J3 (id ยาว >15 แถว) / J5 — ยังไม่มีข้อสอบ (ผู้เขียนข้อสอบรอบ 2)
