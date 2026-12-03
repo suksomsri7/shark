@@ -3,7 +3,7 @@
 //   แม่แบบโควตา · ตั้ง/คืนโควตารายรอบ · สร้างจากแม่แบบ (บันทึก = ≤ 31 วัน · งาน = ถึงขอบ T8) · หยุดขาย · สรุปโควตา · ตัวโหลดนโยบาย
 //
 // 🔴 ตาราง tenant ผ่าน tenantDb เท่านั้น (F5 +0) · ไม่แตะตาราง global ของตัวตนเอเจนซี่ (ชื่อแสดงผ่าน entry.identityPublicByIds · F17.1)
-// 🔴 ตัวนับโควตา (INSERT/UPDATE "AgentAllotment" · "AgentRequest") = trips/quota.ts เท่านั้น (Q-9 · §5.1) — ไฟล์นี้เรียก *InTx ของ facade trips ในธุรกรรมของตัวเอง
+// 🔴 คำสั่งเขียน AgentAllotment/AgentRequest (ตัวนับโควตา) = trips/quota.ts เท่านั้น (Q-9 · §5.1) — ไฟล์นี้เรียก *InTx ของ facade trips ในธุรกรรมของตัวเอง
 //    แล้วลง audit ใน tx เดียวกัน · trips ผ่าน facade แบบ lazy `import("@/lib/modules/trips")` (มติ R2) · trips ไม่ import agency
 // 🔴 ลำดับล็อก (§4.1): ไม่ล็อก AgentAccount ในไฟล์นี้ · แม่แบบ = advisory (ร้าน, บัญชี:สินค้า) → trips 1a/1b · หยุดขาย = trips 1a / สินค้า FOR UPDATE ก่อนเขียน
 // 🔴 บริการไม่ throw · zod strict · ร้านอื่น/ไม่พบ/มองไม่เห็น = NOT_FOUND ข้อความเดียว · รหัสใช้ AGENCY_ERROR_CODES เท่านั้น เหตุอยู่ที่ reason (H5)
@@ -112,12 +112,27 @@ async function logUnexpected(where: string, e: unknown, tenantId: string | undef
   const detail = { where, name: err ? err.name || "Error" : typeof e, code: typeof code === "string" ? code.slice(0, 16) : null, frames };
   await logOps("ERROR", "agency.quota", `ข้อผิดพลาดที่ไม่คาดคิดใน ${where}`, { tenantId, detail: JSON.stringify(detail) }).catch(() => undefined);
 }
-/** ห่อบริการ: ไม่ throw · Abort ⇒ ผลมีชื่อ · CapacityAbort ของ trips ⇒ แปลงรหัส (H5) · deadlock/lock ⇒ BUSY · อื่น ⇒ ops + BUSY */
+/** เหตุผิดปกติของตัวนับจาก trips (incident · หรือ STATE_CONFLICT INTEGRITY) — null = ปฏิเสธปกติ (J1) */
+function incidentOf(e: unknown): string | null {
+  if (!(e instanceof Error) || e.name !== "CapacityAbort") return null;
+  const x = e as Error & { code?: unknown; details?: unknown; incident?: unknown };
+  if (typeof x.incident === "string" && x.incident) return x.incident;
+  return isRec(x.details) && x.details.reason === "INTEGRITY" ? "INTEGRITY" : null;
+}
+/** J1: เหตุผิดปกติ ⇒ ops ERROR หนึ่งครั้ง (หลัง rollback · ไม่มีข้อมูลบุคคล) */
+async function logIncident(where: string, e: unknown, inc: string, tenantId: string | undefined): Promise<void> {
+  const x = e as Error & { code?: unknown; details?: unknown };
+  const detail = JSON.stringify({ where, incident: inc, code: String(x.code), details: isRec(x.details) ? x.details : null });
+  await logOps("ERROR", "agency.quota", `ตัวนับโควตาผิดปกติใน ${where} (${inc})`, { tenantId, detail }).catch(() => undefined);
+}
+/** ห่อบริการ: ไม่ throw · Abort ⇒ ผลมีชื่อ · CapacityAbort ของ trips ⇒ แปลงรหัส (H5 · เหตุผิดปกติ ⇒ ops ERROR) · deadlock/lock ⇒ BUSY · อื่น ⇒ ops + BUSY */
 async function safely<T>(where: string, ctx: unknown, fn: () => Promise<T | AgencyFail>): Promise<T | AgencyFail> {
   try {
     return await fn();
   } catch (e) {
     if (e instanceof Abort) return e.fail;
+    const inc = incidentOf(e);
+    if (inc) await logIncident(where, e, inc, tenantOf(ctx));
     if (e instanceof Error && e.name === "CapacityAbort") return tripsFail(String((e as Error & { code?: unknown }).code), (e as Error & { details?: unknown }).details);
     const code = pgErrorCode(e);
     if (isPgRetryable(code) || code === "55P03" || code === "TX_TIMEOUT") return agencyFail("BUSY", { reason: "LOCK" });
@@ -265,7 +280,9 @@ export async function materializeBlockById(tenantId: string, blockId: string, no
       last = d.localDate;
       if (x.granted < x.wanted) out.partial.push({ departureId: d.departureId, granted: x.granted, wanted: x.wanted });
     } catch (e) {
-      out.failed.push(e instanceof Abort ? e.fail.code : e instanceof Error && e.name === "CapacityAbort" ? String((e as Error & { code?: unknown }).code) : "ERROR");
+      const inc = incidentOf(e); // J1: เหตุผิดปกติ ⇒ รหัส "<code>:<เหตุ>" (งานรายงาน ERROR วันละครั้ง) · บันทึกของร้าน ⇒ ops ERROR ทันที
+      if (inc && opts.actor.kind === "STAFF") await logIncident("saveAllotmentBlock", e, inc, tenantId);
+      out.failed.push(e instanceof Abort ? e.fail.code : e instanceof Error && e.name === "CapacityAbort" ? `${String((e as Error & { code?: unknown }).code)}${inc ? `:${inc}` : ""}` : "ERROR");
     }
   }
   if (todo.some((d) => d.localDate > applyTo)) out.deferredAfter = last ?? applyTo;
@@ -449,7 +466,8 @@ export async function agentQuotaSummary(ctx: QuotaCtx, input: unknown): Promise<
     const g = await readGate(ctx);
     const i = parseIn(z.object({ agentAccountId: ID }).strict(), input);
     const acc = await accountOf(g, i.agentAccountId);
-    const rows = await g.db.agentAllotment.findMany({ where: { tenantId: g.tenantId, agentAccountId: acc.id, productKind: "TRIP", releasedAt: null }, select: { slotId: true, qty: true, used: true, held: true, returnedToPublic: true } });
+    const all = await g.db.agentAllotment.findMany({ where: { tenantId: g.tenantId, agentAccountId: acc.id, productKind: "TRIP", releasedAt: null }, select: { slotId: true, unitId: true, qty: true, used: true, held: true, returnedToPublic: true } });
+    const rows = all.filter((r) => unitVisible(g, r.unitId)); // J5: เฉพาะหน่วยที่ผู้ใช้มองเห็น
     return { ok: true as const, openAllotments: rows.length, seats: rows.reduce((s, r) => s + r.qty - r.used - r.held - r.returnedToPublic, 0), departures: new Set(rows.map((r) => r.slotId)).size };
   });
 }

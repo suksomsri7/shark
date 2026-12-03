@@ -264,7 +264,26 @@ type AllotJobFailure = TripJobFailure & { key: string };
 export type ReleaseAllotmentsJobResult = { released: number; departures: number; more: boolean; failed: CapacityJobFailure[] };
 /** หน้าต่างหมุนลำดับ (ชั่วโมง · แบบ jobs.ts:470) · รายงานแถวล้มเป็นชุด (ค่าทางเทคนิค ไม่ใช่ตัวเลขธุรกิจ) */
 const RELEASE_ROTATE_MS = 3_600_000;
-const RELEASE_REPORT_CHUNK = 15;
+/** ขนาด detail ต่อก้อนรายงาน (< DETAIL_MAX 4000 ของ ops) · แบ่งตามขนาดจริง ไม่ใช่จำนวน ⇒ คีย์ทุกตัวไม่ถูกตัดแม้ id ยาว/รอบละหลายแถว (J3) */
+const RELEASE_REPORT_CHARS = 3_500;
+/** ก้อนรายงานตามขนาด JSON (≤ 100 รายการ = เพดานของ reportFailures) — คีย์อยู่หน้าแถวเสมอ */
+function reportChunks<T>(items: readonly T[], maxChars = RELEASE_REPORT_CHARS): T[][] {
+  const out: T[][] = [];
+  let cur: T[] = [];
+  let size = 2;
+  for (const it of items) {
+    const n = JSON.stringify(it).length + 1;
+    if (cur.length && (size + n > maxChars || cur.length >= 100)) {
+      out.push(cur);
+      cur = [];
+      size = 2;
+    }
+    cur.push(it);
+    size += n;
+  }
+  if (cur.length) out.push(cur);
+  return out;
+}
 /**
  * แถวโควตาที่ยังไม่คืนและ (ถึงวันคืน ∨ รอบ CANCELLED ∨ บัญชี CLOSED) · ORDER BY md5(id ‖ ชั่วโมง) LIMIT 200 วนหน้า · รอบที่ทำแล้ว/ล้มในรอบงานนี้อยู่ในชุดข้าม skip ⇒ จบเสมอ ·
  * tx ละรอบ (ทุกแถวของรอบ ไม่ใช่เฉพาะแถวในหน้า): DUE ทุกแถวที่ถึงวันคืน · รอบ CANCELLED ⇒ NOW ทั้งรอบ · บัญชี CLOSED ⇒ NOW เฉพาะแถวนั้น (อ่านก่อน tx) ·
@@ -335,18 +354,18 @@ export async function runReleaseAllotments(now: Date, opts?: CapacityJobOpts): P
       // ทุกแถวที่ค้างของรอบนี้ (ไม่ใช่เฉพาะแถวในหน้า) ⇒ คีย์ (แถว, วัน) คงที่ข้ามรอบงาน
       const stuck = await prisma.$queryRaw<{ id: string }[]>`
         SELECT a."id" FROM "AgentAllotment" a WHERE a."tenantId" = ${tenantId} AND a."slotId" = ${departureId} AND a."releasedAt" IS NULL AND a."productKind" = 'TRIP' ORDER BY a."id"`;
-      for (const r of stuck) rowFails.push({ tenantId, unitId, departureId, code, key: `${r.id}@${day}` });
+      for (const r of stuck) rowFails.push({ key: `${r.id}@${day}`, tenantId, unitId, departureId, code }); // คีย์หน้าแถว
     }
   }
   if (rowFails.length) {
     // H9: ครั้งเดียวต่อ (แถว, วัน) — ตัดแถวที่รายงานแล้ววันนี้ (คีย์อยู่ใน detail ของ OpsEvent ของงานนี้)
     const seen = await prisma.opsEvent.findMany({
-      where: { source: "trips.jobs", message: { startsWith: "trips.releaseAllotments" }, detail: { contains: `@${day}` }, createdAt: { gte: new Date(Date.now() - 2 * 86_400_000) } },
+      where: { source: "trips.jobs", message: { startsWith: "trips.releaseAllotments" }, detail: { contains: `@${day}` } }, // วันจาก now ที่ส่งเข้าเท่านั้น (J3)
       select: { detail: true },
     });
     const known = seen.map((x) => x.detail ?? "").join("\n");
     const fresh = rowFails.filter((f) => !known.includes(`"${f.key}"`));
-    for (let i = 0; i < fresh.length; i += RELEASE_REPORT_CHUNK) await reportFailures("trips.releaseAllotments", fresh.slice(i, i + RELEASE_REPORT_CHUNK));
+    for (const chunk of reportChunks(fresh)) await reportFailures("trips.releaseAllotments", chunk);
   }
   return { ...out, failed: tally.list() };
 }

@@ -740,7 +740,29 @@ export async function runMaterializeAllotments(now: Date, opts: { tenantIds?: st
       out.failed.push({ tenantId: b.tenantId, blockId: b.id, code: e instanceof Error ? e.name.slice(0, 40) : "ERROR" });
     }
   }
-  if (out.failed.length) await logOps("WARN", "agency.jobs", `agency.materializeAllotments: ล้ม ${out.failed.length} แม่แบบ`, { detail: JSON.stringify(out.failed.slice(0, 100)) }).catch(() => undefined);
+  if (out.failed.length) await reportMaterializeFailures(out.failed, now);
   return out;
+}
+/**
+ * J2: รายงานแม่แบบที่ล้มครั้งเดียวต่อ (แม่แบบ, รหัส, วันของ now) แบบงานคืน (trips/jobs.ts) — คีย์ "<blockId>:<code>@<YYYY-MM-DD>" หน้าแถวใน detail ·
+ * วันจาก now ที่ส่งเข้าเท่านั้น · ก้อนตามขนาด (< DETAIL_MAX 4000) · รหัสที่มีเหตุผิดปกติของตัวนับ (มี ":") ⇒ ERROR · อื่น WARN
+ */
+async function reportMaterializeFailures(failed: MaterializeAllotmentsResult["failed"], now: Date): Promise<void> {
+  const day = now.toISOString().slice(0, 10);
+  const seen = await prisma.opsEvent.findMany({ where: { source: "agency.jobs", message: { startsWith: "agency.materializeAllotments" }, detail: { contains: `@${day}` } }, select: { detail: true } });
+  const known = seen.map((x) => x.detail ?? "").join("\n");
+  const fresh = failed.map((f) => ({ key: `${f.blockId}:${f.code}@${day}`, ...f })).filter((f) => !known.includes(`"${f.key}"`));
+  let chunk: typeof fresh = [];
+  let size = 2;
+  for (const [i, f] of fresh.entries()) {
+    chunk.push(f);
+    size += JSON.stringify(f).length + 1;
+    const next = fresh[i + 1];
+    if (next && size + JSON.stringify(next).length + 1 <= 3_500 && chunk.length < 100) continue;
+    const level = chunk.some((x) => x.code.includes(":")) ? "ERROR" : "WARN";
+    await logOps(level, "agency.jobs", `agency.materializeAllotments: ล้ม ${chunk.length} แม่แบบ`, { detail: JSON.stringify(chunk) }).catch(() => undefined);
+    chunk = [];
+    size = 2;
+  }
 }
 // ── /A1.4 quota ──

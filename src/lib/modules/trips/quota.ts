@@ -292,12 +292,15 @@ export async function pullAllotmentForCounterInTx(tx: unknown, ctx: unknown, inp
 
 // ═══════════════════════ ฝั่งโควตาของ ปล่อย/กวาด/แปลง/คืนหลังขาย (capacity.ts เรียก · ไม่ส่งออกทาง index.ts) ═══════════════════════
 export type AllotLocks = ReadonlyMap<string, { releasedAt: Date | null }>;
-/** 1b ของ hold (หลัง 1a · ก่อน CAS hold): แถวโควตาที่ hold ในชุดอ้าง เรียง id FOR UPDATE — allotmentId ของ hold ไม่เปลี่ยนหลัง INSERT (MINOR-7) */
-export async function lockAllotsOfHoldsTx(t: Tx, g: Gate, holdIds: readonly string[]): Promise<AllotLocks> {
+/**
+ * 1b ของ hold (หลัง 1a · ก่อน CAS hold): แถวโควตาที่ hold ในชุดอ้าง เรียง id FOR UPDATE — allotmentId ของ hold ไม่เปลี่ยนหลัง INSERT (MINOR-7) ·
+ * จำกัดเฉพาะแถวของรอบที่ผู้เรียกถือ 1a แล้ว (departureIds · J4 · §4.1) — แถวของรอบอื่น (I7 เพี้ยน) ไม่ถูกล็อก ⇒ releaseHeldSeatsTx โยน HOLD_ALLOTMENT_MISSING
+ */
+export async function lockAllotsOfHoldsTx(t: Tx, g: Gate, departureIds: readonly string[], holdIds: readonly string[]): Promise<AllotLocks> {
   if (!holdIds.length) return new Map();
   const rows = await t.$queryRaw<{ id: string; releasedAt: Date | null }[]>`
     SELECT a."id", a."releasedAt" FROM "AgentAllotment" a
-    WHERE a."tenantId" = ${g.tenantId} AND a."id" IN (
+    WHERE a."tenantId" = ${g.tenantId} AND a."slotId" = ANY(${[...departureIds]}::text[]) AND a."id" IN (
       SELECT h."allotmentId" FROM "TripHold" h WHERE h."id" = ANY(${[...holdIds]}::text[]) AND h."tenantId" = ${g.tenantId} AND h."allotmentId" IS NOT NULL)
     ORDER BY a."id" FOR UPDATE`;
   return new Map(rows.map((r) => [r.id, { releasedAt: r.releasedAt }]));
@@ -333,11 +336,11 @@ export async function releaseHeldSeatsTx(t: Tx, g: Gate, departureId: string, ho
   if (!k) throw new CapacityAbort("STATE_CONFLICT", { reason: "INTEGRITY" }, "EMPTY_HOLD");
   return k;
 }
-/** D.1(3e′) แปลง (primitive · ผ่าน convertCoreTx allowAllot เท่านั้น): โควตา held − qa, used + qa */
-export async function convertAllotTx(t: Tx, g: Gate, allotmentId: string, qa: number): Promise<void> {
+/** D.1(3e′) แปลง (primitive · ผ่าน convertCoreTx allowAllot เท่านั้น): โควตา held − qa, used + qa · ผูก slotId = รอบที่ล็อก 1a (ด่าน I7 · J4) */
+export async function convertAllotTx(t: Tx, g: Gate, departureId: string, allotmentId: string, qa: number): Promise<void> {
   const rows = await t.$queryRaw<{ id: string }[]>`
     UPDATE "AgentAllotment" SET "held" = "held" - ${qa}, "used" = "used" + ${qa}, "updatedAt" = now()
-    WHERE "id" = ${allotmentId} AND "tenantId" = ${g.tenantId} AND "held" >= ${qa}
+    WHERE "id" = ${allotmentId} AND "tenantId" = ${g.tenantId} AND "slotId" = ${departureId} AND "held" >= ${qa}
     RETURNING "id"`;
   expectRows(rows, "STATE_CONFLICT", { reason: "INTEGRITY" }, "ALLOT_HELD_BELOW_HOLDS");
 }

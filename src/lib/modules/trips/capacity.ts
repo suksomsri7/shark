@@ -881,7 +881,7 @@ export async function convertCoreTx(tx: Tx, g: Gate, c: Ctx, holdId: string, cap
   if (h0.qtyAllot > 0 && !allowAllot) throw new CapacityAbort("STATE_CONFLICT", { reason: "AGENCY_NOT_ENABLED" }); // A1.4a1: allowAllot = primitive ภายใน (ทางที่ส่งออกคงด่านจน A1.5 · MAJOR-4)
   const d = await lockDeparture(tx, g, h0.departureId); // 1a
   if (!d) throw new CapacityAbort("HOLD_NOT_FOUND");
-  if (h0.qtyAllot > 0) await lockAllotsOfHoldsTx(tx, g, [h0.id]); // 1b
+  if (h0.qtyAllot > 0) await lockAllotsOfHoldsTx(tx, g, [d.id], [h0.id]); // 1b
   const h1 = await readHold(tx, g, holdId);
   if (h1 && h1.bookingId !== null && h1.bookingId !== forBookingId) throw new CapacityAbort("STATE_CONFLICT", { reason: "HOLD_HAS_BOOKING" });
   if (d.status === "CANCELLED") throw new CapacityAbort("SLOT_CLOSED");
@@ -896,7 +896,7 @@ export async function convertCoreTx(tx: Tx, g: Gate, c: Ctx, holdId: string, cap
   const h = expectRows(cas, "HOLD_EXPIRED");
   const q = h.qtyPublic + h.qtyAllot;
   const counters = await convertSeatsSql(tx, g, d.id, q, c.clock);
-  if (h.qtyAllot > 0 && h0.allotmentId) await convertAllotTx(tx, g, h0.allotmentId, h.qtyAllot); // (3e′)
+  if (h.qtyAllot > 0 && h0.allotmentId) await convertAllotTx(tx, g, d.id, h0.allotmentId, h.qtyAllot); // (3e′)
   if (h.purpose === "WAITLIST_OFFER") await settleOfferRows(tx, g, [h0.id], "ACCEPTED");
   await audit(tx, g, c, "trips.hold.convert", "TripHold", h0.id, { departureId: d.id, qty: q });
   return { holdId: h0.id, departureId: d.id, qty: q, sold: counters.sold };
@@ -934,7 +934,7 @@ export const releaseInput = z.strictObject({ holdId: ID, reason: z.string().trim
 
 /** ปล่อย hold ที่ CAS ได้ใต้ล็อกรอบ (ผู้เรียกล็อกรอบแล้ว) — คืนตัวนับ · ข้อเสนอที่ถืออยู่ ⇒ แถวรายการรอ (offerTo) · คืนแถวรอบล่าสุด */
 async function releaseLockedHold(tx: Tx, g: Gate, c: Ctx, d: DepRow, holdId: string, reason: string, offerTo: "CANCELLED" | "DECLINED"): Promise<{ dep: DepRow; released: boolean; current: string | null }> {
-  const allots = await lockAllotsOfHoldsTx(tx, g, [holdId]); // TRIPS A1.4a1 ▸ 1b ของ hold โควตา ก่อน CAS (§4.1) ◂
+  const allots = await lockAllotsOfHoldsTx(tx, g, [d.id], [holdId]); // TRIPS A1.4a1 ▸ 1b ของ hold โควตา ก่อน CAS (§4.1) ◂
   const cas = await tx.$queryRaw<{ qtyPublic: number; qtyAllot: number; purpose: string; allotmentId: string | null }[]>`
     UPDATE "TripHold" SET "status" = 'RELEASED', "releasedReason" = ${reason}, "updatedAt" = now()
     WHERE "id" = ${holdId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "departureId" = ${d.id} AND "status" = 'ACTIVE'
@@ -1269,7 +1269,7 @@ export async function sweepDeparturesTx(tx: Tx, g: Gate, groups: readonly SweepG
   const missing = depIds.filter((id) => !byId.has(id));
   const ids = [...new Set(groups.filter((x) => byId.has(x.departureId)).flatMap((x) => x.holdIds))].sort();
   if (!ids.length) return { expired: 0, offered: 0, departures: 0, missing, offerFailures };
-  const allots = await lockAllotsOfHoldsTx(tx, g, ids); // TRIPS A1.4a1 ▸ 1b โควตาที่ hold ในชุดอ้าง เรียง id (§4.1) ◂
+  const allots = await lockAllotsOfHoldsTx(tx, g, [...byId.keys()], ids); // TRIPS A1.4a1 ▸ 1b โควตาที่ hold ในชุดอ้าง เรียง id (§4.1) ◂
   const cas = await tx.$queryRaw<ExpiredHold[]>`
     UPDATE "TripHold" SET "status" = 'EXPIRED', "updatedAt" = now()
     WHERE "id" = ANY(${ids}::text[]) AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "departureId" = ANY(${[...byId.keys()]}::text[])

@@ -38,7 +38,8 @@ import {
   type T7Value,
 } from "./departures-core";
 import { TripProductNotSellableError, assertProductSellableInTx } from "./products";
-import { quotaOnlyOf, releaseDepartureQuotaTx, type QuotaOnlyDetails } from "./quota"; // TRIPS A1.4a1 ▸ ยกเลิกรอบที่มีแต่โควตา (ใบ A1.4 §1.7 · H1) ◂
+import { quotaOnlyOf, releaseDepartureQuotaTx, type QuotaOnlyDetails, type ReleaseAllotmentsValue } from "./quota"; // TRIPS A1.4a1 ▸ ยกเลิกรอบที่มีแต่โควตา (ใบ A1.4 §1.7 · H1) ◂
+import { logOps } from "@/lib/core/ops"; // TRIPS A1.4a1 ▸ J1: INTEGRITY ตอนคืนโควตา ⇒ ops ERROR หลัง rollback ◂
 import {
   ID,
   INT4_MAX,
@@ -1096,7 +1097,8 @@ async function casStatus(
  * TRIPS A1.4a1 ▸ รอบที่มีแต่โควตา (sold = held = 0 ∧ reserved > 0): ไม่ส่ง releaseAgentQuota ⇒ HAS_BOOKINGS + details QUOTA_ONLY ·
  *   ส่งธง ⇒ 1a → คืนโควตาทุกแถว (mode NOW · event released) → ยกเลิก ในธุรกรรมเดียว (ยกเลิกไม่ผ่าน ⇒ rollback การคืนด้วย) ◂
  */
-export async function cancelDeparture(ctx: TripCtx, input: unknown, opts?: TripOpts): Promise<{ ok: true; status: "CANCELLED" } | (DepartureFail & { details?: QuotaOnlyDetails })> {
+export type QuotaIntegrityFail = { ok: false; code: "STATE_CONFLICT"; message: string; details: { reason: "INTEGRITY" } }; // TRIPS A1.4a1 ▸ J1 ◂
+export async function cancelDeparture(ctx: TripCtx, input: unknown, opts?: TripOpts): Promise<{ ok: true; status: "CANCELLED" } | (DepartureFail & { details?: QuotaOnlyDetails }) | QuotaIntegrityFail> {
   const g = await gateUnit(ctx, unitIdOf(input), "status");
   if (isFail(g)) return g;
   const p = cancelInput.safeParse(input);
@@ -1105,7 +1107,9 @@ export async function cancelDeparture(ctx: TripCtx, input: unknown, opts?: TripO
   const now = nowOf(opts);
   if (!now) return badNow();
   const nowIso = iso(now);
-  return inTx(g, async (tx) => {
+  const bad: { e?: { code: string; incident?: string; details?: unknown } } = {}; // J1: คืนโควตาล้ม (CapacityAbort) ⇒ rollback ทั้งก้อน แล้ว ops ERROR นอก tx
+  const res = await inTx(g, async (tx) => {
+    bad.e = undefined;
     let dep = await lockDeparture(tx, g, v.departureId);
     if (!dep) return failOf("NOT_FOUND");
     if (!canTransitionDeparture(dep.status, "CANCELLED", "STAFF")) return failOf("FORBIDDEN_TRANSITION", "รอบนี้ยกเลิกแล้ว");
@@ -1114,8 +1118,16 @@ export async function cancelDeparture(ctx: TripCtx, input: unknown, opts?: TripO
       const q = await quotaOnlyOf(tx, g, dep.id);
       return { ...failOf("HAS_BOOKINGS", q.message, { used: dep.reserved }), details: q.details };
     }
+    let rel: ReleaseAllotmentsValue | null = null;
     if (quotaOnly) {
-      await releaseDepartureQuotaTx(tx, g, now, dep.id);
+      try {
+        rel = await releaseDepartureQuotaTx(tx, g, now, dep.id);
+      } catch (e) {
+        if (!(e instanceof Error && e.name === "CapacityAbort")) throw e;
+        const x = e as Error & { code: string; incident?: string; details?: unknown };
+        bad.e = { code: x.code, incident: x.incident, details: x.details };
+        abortTx(failOf("BAD_STATE"));
+      }
       dep = (await lockDeparture(tx, g, dep.id)) ?? dep; // version/ตัวนับหลังคืน
     }
     const rows = await tx.$queryRaw<{ id: string; version: number }[]>`
@@ -1130,8 +1142,12 @@ export async function cancelDeparture(ctx: TripCtx, input: unknown, opts?: TripO
     await releaseUsesTx(tx, g, dep.id, now);
     await emitDeparture(tx, g, "trips.departure.cancelled", `trips.departure.cancelled:${dep.id}`, { id: dep.id, productId: dep.productId, status: "CANCELLED", sold: dep.sold, minPax: dep.minPax });
     await auditTx(tx, g, "trips.departure.cancel", "TripDeparture", dep.id, { status: "CANCELLED", reason: v.reason }, { status: dep.status });
+    if (rel) await auditTx(tx, g, "agency.quota.release", "TripDeparture", dep.id, { departureId: dep.id, released: rel.released, by: g.actorType, actorId: g.actorId }); // J7
     return { ok: true as const, status: "CANCELLED" as const };
   });
+  if (!bad.e) return res;
+  await logOps("ERROR", "trips.departures", `คืนโควตาตอนยกเลิกรอบไม่สำเร็จ (ตัวนับผิดปกติ) — ${bad.e.code}`, { tenantId: g.tenantId, detail: JSON.stringify({ unitId: g.unitId, departureId: v.departureId, ...bad.e }) }).catch(() => undefined);
+  return { ok: false, code: "STATE_CONFLICT", message: "ข้อมูลโควตาของรอบนี้ไม่ตรงกัน ยกเลิกรอบไม่ได้ — แจ้งผู้ดูแลระบบ", details: { reason: "INTEGRITY" } };
 }
 
 export async function getDeparture(ctx: TripCtx, input: unknown, opts?: TripOpts): Promise<{ ok: true; departure: DepartureDTO } | DepartureFail> {
