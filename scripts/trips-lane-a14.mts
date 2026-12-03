@@ -5,10 +5,16 @@
 //          ⇒ ไม่นับเป็นของใบอื่น · เกินงบ/นอกตาราง/ยังไม่ commit ⇒ ยังนับ (ข้อของใบอื่นยังแดงตามเจตนาเดิม)
 //   งบ "ลบ" ของไฟล์เดิม: ใบให้เฉพาะงบเพิ่ม (+N) ⇒ งบลบเป็นค่าชั่วคราวของผู้เขียนข้อสอบ (รอผู้คุมยืนยัน · wo-notes/trips-A1.4a1.md)
 //   กลุ่มงบร่วม: migration + คอมเมนต์ "SQL มือ" ใน agency.prisma/trips.prisma ใช้งบเดียว 30 บรรทัด (§5.2 แถวแรก)
-//   ไฟล์รอบ a2 (capacity-service.ts · requests.ts · agent-sell.ts) และรอบ b (จอ · ข้อความ) ไม่อยู่ในตัวช่วยนี้ — เพิ่มเมื่อรอบนั้นเริ่ม
+//   ไฟล์รอบ a2 (capacity-service.ts · requests.ts · agent-sell.ts …) อยู่ในตาราง A14A2_FILES ข้างล่าง (รอบ a2) · รอบ b (จอ · ข้อความ) ยังไม่อยู่ — เพิ่มเมื่อรอบนั้นเริ่ม
 //   ไฟล์ข้อสอบ/ตัวช่วยที่แก้ด้วย ORACLE-EDIT ในใบ A1.4 (A14_ORACLE) ไม่ใช่โค้ดของผู้สร้าง ⇒ ไม่นับ
 //   ตัวควบคุม (positive control) ในตัว: ครั้งแรกที่เรียก ตรวจว่าตัวช่วยปฏิเสธไฟล์นอกตาราง/เกินงบ — ตัวควบคุมไม่ผ่าน ⇒ คืน false ทุกไฟล์
 //   หลังรวม A1.4a1 เข้า session/trips ทุกไฟล์ตรงกับ session/trips ⇒ ตัวช่วยนี้ไม่มีผล
+// ── รอบ a2 (ผู้เขียนข้อสอบ A1.4a2 รอบ 0 · 3 ธ.ค. 2569) ──
+//   ฐานขอบเขต: a1 รวมเข้า session/trips แล้ว (073e74387) ⇒ merge-base(HEAD, session/trips) = สถานะหลัง a1 ⇒ ความต่างที่วัด = งาน a2 เท่านั้น
+//   ⇒ ไฟล์ในตาราง a2 (A14A2_FILES · ใบ §5.2 แถว a2 + ส่วนที่เหลือของแถว "a1/a2") ใช้งบ a2 · ไฟล์ของ a1 อย่างเดียว (departures · desk · allotment* · entry · rates ·
+//      migration/prisma) ต้องไม่เปลี่ยน (ความต่าง 0) · นอกทั้งสองตาราง ⇒ นับเสมอ (ข้อของใบอื่นยังแดง)
+//   งบแถว "a1/a2" = งบแถว − ที่ a1 ใช้จริง (numstat 6d515c241..2178d3e1c) · งบลบ = ค่าชั่วคราวของผู้เขียนข้อสอบ (รอผู้คุม · wo-notes/trips-A1.4a2.md)
+//   ตัวควบคุม a2 ในตัว (a14a2ControlOk) — ไม่ผ่าน ⇒ fromA14Lane คืน false ทุกไฟล์
 // 🔴 ไม่ import อะไรนอก node: (ใช้ได้จากทุกข้อสอบ)
 import { execFileSync } from "node:child_process";
 
@@ -37,6 +43,24 @@ export const A14_FILES: readonly (readonly [readonly string[], number, number])[
   [["src/lib/automation/labels.ts"], 1, 5],
   [["src/lib/webhooks/labels.ts"], 1, 5],
 ];
+/** [ไฟล์ในกลุ่มงบ, ลบได้สูงสุด, เพิ่มได้สูงสุด] — ใบ A1.4 §5.2 รอบ a2 (เทียบ merge-base หลังรวม a1) · ไฟล์ใหม่ลบ 0 */
+export const A14A2_FILES: readonly (readonly [readonly string[], number, number])[] = [
+  [[T + "quota.ts"], 20, 260], // §5.2 a2 +260
+  [[T + "capacity.ts", T + "agent-hold.ts"], 30, 180], // §5.2 a2 +180 (แยก «trips/agent-hold.ts» ได้ · กลุ่มงบเดียว) · ลบ = 40 − 10 ที่ a1 ใช้
+  [[T + "capacity-core.ts"], 4, 32], // a1/a2 +50 − a1 18
+  [[T + "jobs.ts"], 6, 24], // a1/a2 +130 (+10 มติ §12) − a1 116 · ⚠ แคบสำหรับ runRequestsReconcile (wo-notes ข้อกำกวม)
+  [[T + "capacity-service.ts"], 6, 70], // §5.2 a2 +70
+  [[T + "index.ts"], 4, 16], // ±35 − a1 (+19 −4)
+  [[A + "requests.ts"], 0, 260], // ใหม่ §5.6
+  [[A + "agent-sell.ts"], 0, 320], // ใหม่ §5.5
+  [[A + "index.ts"], 2, 21], // +40 − a1 19
+  [[A + "agent-side.ts"], 0, 8], // +8 (a1 = 0 · มติ H13)
+  [["src/lib/platform/minute-jobs.ts"], 2, 10], // +22 − a1 12
+  [["src/lib/core/permissions.ts"], 1, 2], // +4 − a1 2
+  [["src/lib/outbox-consumers.ts"], 1, 4], // +5 − a1 1
+  [["src/lib/automation/labels.ts"], 1, 4], // +5 − a1 1
+  [["src/lib/webhooks/labels.ts"], 1, 5], // +5 − a1 0
+];
 /** ไฟล์ข้อสอบ/ตัวช่วยข้อสอบที่แก้ด้วย ORACLE-EDIT ระหว่างใบ A1.4 (ไม่ใช่โค้ดของผู้สร้าง · §2.3 + §5.1 ด่าน fitness) */
 export const A14_ORACLE: readonly string[] = [
   "scripts/qc-trips-a1.4a1.mts", "scripts/trips-lane-a14.mts", "scripts/fitness.mts",
@@ -48,6 +72,8 @@ export const A14_ORACLE: readonly string[] = [
   "scripts/qc-trips-t0.2.mts", "scripts/qc-trips-t0.3.mts", "scripts/qc-trips-t0.8.mts", "scripts/qc-trips-t1.1.mts", "scripts/qc-trips-t1.4.mts", "scripts/qc-trips-t1.7.mts", "scripts/qc-trips-t1.7a2.mts", "scripts/qc-trips-t1.8.mts", "scripts/qc-trips-w1.1.mts", "scripts/qc-trips-w1.2b.mts", "scripts/qc-trips-w1.3.mts", "scripts/qc-trips-w1.4b.mts", "scripts/qc-trips-w1.4b2.mts",
   // ORACLE-EDIT A1.4a1 รอบ 2 (ผู้เขียนข้อสอบ · มติ §13): ชุดที่เติม fromA14Lane ในข้อขอบเขต (ชุดอื่นของ §13 อยู่ในรายการข้างบนแล้ว)
   "scripts/qc-trips-t1.9.mts",
+  // ผู้เขียนข้อสอบ A1.4a2 รอบ 0
+  "scripts/qc-trips-a1.4a2.mts",
 ];
 
 const groupOf = (path: string) => A14_FILES.find(([fs]) => fs.includes(path));
@@ -57,11 +83,22 @@ export function a14BudgetOk(path: string, add: number, del: number): boolean {
   return !!row && Number.isFinite(add) && Number.isFinite(del) && add <= row[2] && del <= row[1];
 }
 
+const groupOf2 = (path: string) => A14A2_FILES.find(([fs]) => fs.includes(path));
+/** กติกา a2 (บริสุทธิ์ · ใช้เป็นตัวควบคุมได้): ในตาราง a2 ⇒ งบ a2 · ไฟล์ของ a1 อย่างเดียว ⇒ ต้องไม่เปลี่ยน · นอกตาราง ⇒ false */
+export function a14a2FileOk(path: string, add: number, del: number): boolean {
+  if (!Number.isFinite(add) || !Number.isFinite(del)) return false;
+  const r2 = groupOf2(path);
+  if (r2) return add <= r2[2] && del <= r2[1];
+  return !!groupOf(path) && add === 0 && del === 0;
+}
+/** กลุ่มงบที่ใช้วัด path (ตาราง a2 ก่อน · ไม่งั้นกลุ่ม a1) */
+const budgetGroupOf = (path: string) => groupOf2(path) ?? groupOf(path);
+
 const git = (root: string, args: string[]): string => execFileSync("git", ["-C", root, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
 
 function rawLane(root: string, path: string): boolean {
   if (A14_ORACLE.includes(path)) return true;
-  const row = groupOf(path);
+  const row = budgetGroupOf(path);
   if (!row) return false;
   try {
     const mb = git(root, ["merge-base", "HEAD", "session/trips"]).trim();
@@ -72,7 +109,7 @@ function rawLane(root: string, path: string): boolean {
       const ns = git(root, ["diff", "--numstat", mb, "--", `:(literal)${f}`]).trim().split(/\s+/);
       add += Number(ns[0] || 0); del += Number(ns[1] || 0);
     }
-    return a14BudgetOk(path, add, del);
+    return a14a2FileOk(path, add, del); // A1.4a2: a1 อยู่ในฐานแล้ว ⇒ วัดด้วยกติกา a2 (ตาราง a2 / ไฟล์ a1 ต้องไม่เปลี่ยน)
   } catch {
     return false;
   }
@@ -80,7 +117,7 @@ function rawLane(root: string, path: string): boolean {
 
 /** ตัวควบคุม: ไฟล์นอกตาราง (ไฟล์ห้ามแตะ §5.2 · รอบ a2/b) ⇒ false · เกินงบ ⇒ false · ในงบ ⇒ true */
 export function a14ControlOk(root: string): boolean {
-  return !rawLane(root, T + "cancel-departure.ts") && !rawLane(root, T + "booking.ts") && !rawLane(root, T + "money.ts") && !rawLane(root, T + "capacity-service.ts")
+  return !rawLane(root, T + "cancel-departure.ts") && !rawLane(root, T + "booking.ts") && !rawLane(root, T + "money.ts") && !rawLane(root, T + "state.ts") // A1.4a2: capacity-service.ts อยู่ในตาราง a2 แล้ว ⇒ ตัวควบคุมใช้ state.ts (ห้ามแตะทุกรอบ) แทน
     && !rawLane(root, A + "accounts.ts") && !rawLane(root, "src/lib/platform/sellables.ts") && !rawLane(root, "src/components/trips/DeparturePanel.tsx")
     && !a14BudgetOk(T + "quota.ts", 501, 0) && !a14BudgetOk(T + "capacity.ts", 171, 0) && !a14BudgetOk(A + "rates.ts", 3, 0) && !a14BudgetOk(A14_MIGRATION, 31, 0)
     // ORACLE-EDIT A1.4a1 รอบ 2 (มติ §12 งบ r2): ขอบใหม่ของทุกไฟล์ที่ได้งบเพิ่ม — ในงบพอดี ⇒ true · เกิน 1 ⇒ false
@@ -89,9 +126,20 @@ export function a14ControlOk(root: string): boolean {
     && a14BudgetOk(T + "quota.ts", 500, 0) && a14BudgetOk(A + "allotment.ts", 645, 0) && !a14BudgetOk(T + "departures-core.ts", 0, 0);
 }
 
+/** ตัวควบคุมรอบ a2: ขอบงบ a2 พอดี ⇒ true · เกิน 1 ⇒ false · ไฟล์ a1 อย่างเดียวที่เปลี่ยน ⇒ false · ไฟล์ห้ามแตะ/จอ ⇒ false */
+export function a14a2ControlOk(root: string): boolean {
+  return a14a2FileOk(T + "quota.ts", 260, 20) && !a14a2FileOk(T + "quota.ts", 261, 0) && !a14a2FileOk(T + "quota.ts", 0, 21)
+    && a14a2FileOk(T + "agent-hold.ts", 180, 0) && !a14a2FileOk(T + "capacity.ts", 181, 0)
+    && a14a2FileOk(A + "agent-sell.ts", 320, 0) && !a14a2FileOk(A + "agent-sell.ts", 321, 0) && !a14a2FileOk(A + "requests.ts", 261, 0) && !a14a2FileOk(T + "jobs.ts", 25, 0)
+    && !a14a2FileOk(T + "capacity-service.ts", 71, 0) && !a14a2FileOk(A + "agent-side.ts", 9, 0) && !a14a2FileOk("src/lib/core/permissions.ts", 3, 0)
+    && a14a2FileOk(T + "departures.ts", 0, 0) && !a14a2FileOk(T + "departures.ts", 1, 0) && !a14a2FileOk(A + "allotment.ts", 1, 0) && !a14a2FileOk(A14_MIGRATION, 1, 0)
+    && !a14a2FileOk(T + "booking.ts", 0, 0) && !a14a2FileOk("src/lib/platform/agent-auth.ts", 0, 0) && !a14a2FileOk("src/components/trips/DeparturePanel.tsx", 0, 0)
+    && !rawLane(root, T + "cancel-departure-core.ts") && !rawLane(root, "src/lib/platform/sellables.ts");
+}
+
 let ctl: boolean | null = null;
 /** path เป็นไฟล์ของใบ A1.4a1 บนเลนและอยู่ในงบ (เทียบ merge-base กับ session/trips) หรือเป็นไฟล์ข้อสอบ ORACLE-EDIT ของใบ A1.4 · ตัวควบคุมไม่ผ่าน/git อ่านไม่ได้ ⇒ false */
 export function fromA14Lane(root: string, path: string): boolean {
-  if (ctl === null) ctl = a14ControlOk(root);
+  if (ctl === null) ctl = a14ControlOk(root) && a14a2ControlOk(root);
   return ctl && rawLane(root, path);
 }
