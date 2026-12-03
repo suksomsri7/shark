@@ -24,7 +24,7 @@ export function BookLive({ href, sig, goneHrefs, text }: BookLiveProps) {
   }
   const [view, setView] = useState<View>({ state: "off", note: "", pick: null });
   /** ตัวนับ (วินาทีของตัวเกาะ · รอบที่ถาม) — ไม่ใช่นาฬิกา */
-  const c = useRef({ base: sig, sinceAsk: 0, sinceRefresh: BOOK_LIVE_REFRESH_GAP_SEC, idle: 0, errors: 0, mismatch: 0, afterRefresh: false, wait: 0, dirty: false, busy: false, done: false });
+  const c = useRef({ base: sig, sinceAsk: 0, sinceRefresh: BOOK_LIVE_REFRESH_GAP_SEC, idle: 0, errors: 0, limited: 0, mismatch: 0, afterRefresh: false, wait: 0, dirty: false, busy: false, done: false });
 
   useEffect(() => void (c.current.base = sig), [sig]);
 
@@ -34,20 +34,28 @@ export function BookLive({ href, sig, goneHrefs, text }: BookLiveProps) {
     if (!nav) return;
     setView((v) => (v.state === "off" ? { ...v, state: "idle" } : v));
     const show = (next: View) => setView(next);
+    // N5: คำขอที่ค้างตอนถอด/effect รันใหม่ ⇒ ยกเลิก และไม่แตะสถานะ/ไม่ refresh() (เช็ก aborted หลังทุก await)
+    const ac = new AbortController();
     const ask = async () => {
       if (k.busy || k.done || k.wait > 0) return;
       k.busy = true;
       k.sinceAsk = 0;
       try {
-        const res = await fetch(href, { credentials: "omit", cache: "no-store" });
+        const res = await fetch(href, { credentials: "omit", cache: "no-store", signal: ac.signal });
         const body: unknown = await res.json().catch(() => null);
+        if (ac.signal.aborted) return;
         const b = body !== null && typeof body === "object" ? (body as Record<string, unknown>) : {};
         if (res.status === 429) {
-          k.wait = typeof b.retryAfterSec === "number" && b.retryAfterSec > 0 ? Math.ceil(b.retryAfterSec) : BOOK_LIVE_POLL_SEC;
+          // N4: 429 นับเป็นรอบ idle (แท็บที่ทิ้งไว้หยุดเสมอ) + ถอยห่าง 1·2·4·8·16 เท่าของรอบถาม (ไม่น้อยกว่า retryAfterSec)
+          k.idle += 1;
+          k.limited += 1;
+          const after = typeof b.retryAfterSec === "number" && b.retryAfterSec > 0 ? Math.ceil(b.retryAfterSec) : 0;
+          k.wait = Math.max(after, BOOK_LIVE_POLL_SEC * 2 ** Math.min(k.limited - 1, 4));
           return;
         }
         if (!res.ok || b.v !== 1 || typeof b.sig !== "string") throw new Error("live");
         k.errors = 0;
+        k.limited = 0;
         k.idle += 1;
         const fresh = b.sig !== k.base;
         if (k.afterRefresh) {
@@ -58,7 +66,8 @@ export function BookLive({ href, sig, goneHrefs, text }: BookLiveProps) {
             return show({ state: "paused", note: "", pick: null });
           }
         }
-        if (!fresh) return;
+        // N6: ที่ว่างกลับมาเท่าที่หน้าแสดง ⇒ สภาพ changed กลับเป็นปกติ (ข้อความว่าง · ไม่ประกาศซ้ำ)
+        if (!fresh) return setView((v) => (v.state === "changed" ? { state: "idle", note: "", pick: null } : v));
         const pick = (typeof b.pick === "string" ? b.pick : null) as BookLivePick | null;
         if (pick !== "OPEN" && pick !== "LOW") {
           const gone: Gone = pick === "FULL" || pick === "CLOSED" || pick === "NOT_RUNNING" ? pick : "PAST";
@@ -71,6 +80,7 @@ export function BookLive({ href, sig, goneHrefs, text }: BookLiveProps) {
         nav.refresh();
         show({ state: "idle", note: text.updated, pick: null });
       } catch {
+        if (ac.signal.aborted) return;
         k.errors += 1;
         if (k.errors >= BOOK_LIVE_ERROR_STOP) k.done = true;
       } finally {
@@ -94,6 +104,7 @@ export function BookLive({ href, sig, goneHrefs, text }: BookLiveProps) {
     for (const a of ["pointerdown", "keydown", "scroll", "input"]) subs.push([window, a, onActive]);
     for (const [target, name, fn] of subs) target.addEventListener(name, fn, { passive: true });
     return () => {
+      ac.abort();
       window.clearInterval(timer);
       for (const [target, name, fn] of subs) target.removeEventListener(name, fn);
     };

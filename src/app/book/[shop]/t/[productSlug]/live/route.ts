@@ -16,7 +16,7 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ shop: s
   const req = bookRequestFromHeaders((name) => request.headers.get(name));
   const sp = request.nextUrl.searchParams;
   const one = (k: string): string | null => (sp.getAll(k).length === 1 ? sp.get(k) : null);
-  const r = await loadBookLive({ shop, productSlug, query: { m: one("m"), d: one("d"), t: one("t") }, clientKey: req.clientKey });
+  const r = await loadBookLive({ shop, productSlug, query: { m: one("m"), d: one("d"), t: one("t"), lang: one("lang") }, clientKey: req.clientKey, acceptLanguage: req.acceptLanguage });
   if (r.ok) return reply(200, { v: 1, sig: r.sig, pick: r.pick, next: BOOK_LIVE_POLL_SEC });
   if (r.code === "NOT_FOUND") return reply(404, { v: 1, code: "NOT_FOUND" });
   return reply(429, { v: 1, code: "RATE_LIMITED", retryAfterSec: r.retryAfterSec }, { "Retry-After": String(r.retryAfterSec) });

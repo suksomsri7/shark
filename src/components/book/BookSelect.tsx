@@ -36,6 +36,8 @@ export type BookSelectData = {
   seller: BookShopInfo;
   productSlug: string;
   holdAction: (formData: FormData) => void | Promise<void>;
+  /** TRIPS W1.5b ▸ ที่นั่งที่ขอ (ประเภทที่ใช้ที่นั่ง · คิดที่ platform `bookSeatsRequested`) — คำเตือน book-pax-over (จอไม่คำนวณ) ◂ */
+  requested: number;
 };
 
 const STEP = "inline-flex h-11 w-11 items-center justify-center rounded-xl border text-lg font-semibold disabled:cursor-not-allowed disabled:opacity-40";
@@ -63,7 +65,6 @@ export function BookSelectPanel({ data, locale, anchor = true }: { data: BookSel
   const qtyOf = (code: string): number => data.state.pax.find((p) => p.code === code)?.qty ?? 0;
   const extraOn = (ref: string): boolean => data.state.extras.some((x) => x.ref === ref);
   const paxOnly: BookSelection = { pax: data.state.pax, extras: [], zone: null };
-  const seats = data.state.pax.reduce((n, p) => n + (o.pax.find((x) => x.code === p.code)?.seat ? p.qty : 0), 0);
   return (
     <section data-testid="book-select" id={anchor ? "book-select" : undefined} className="flex flex-col gap-5 rounded-2xl border bg-[color:var(--color-surface)] p-5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -120,9 +121,9 @@ export function BookSelectPanel({ data, locale, anchor = true }: { data: BookSel
         </ul>
         <p className="text-sm text-[color:var(--color-muted)]">{t("select.maxSeats", { n: o.maxSeats })}</p>
         {/* TRIPS W1.5b ▸ หนี้มติรอบ 7 ข้อ 2: ที่นั่งที่เลือก (ประเภทที่ใช้ที่นั่ง) เกินที่ว่างของรอบ ⇒ บอกก่อนกดถือที่ (ฝั่งเซิร์ฟเวอร์ · ไม่ต้องมี JS) ◂ */}
-        {seats > o.left ? (
+        {data.requested > o.left ? (
           <p data-testid="book-pax-over" className="rounded-xl border border-[color:var(--color-danger)] px-3 py-2 text-sm font-medium text-[color:var(--color-danger)]">
-            {t("full.short", { left: o.left, want: seats })}
+            {t("full.short", { left: o.left, want: data.requested })}
           </p>
         ) : null}
       </div>

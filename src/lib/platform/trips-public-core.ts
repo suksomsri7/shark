@@ -583,9 +583,9 @@ export function bookLiveFactsOf(vm: Pick<BookProductVM, "weeks" | "selected">): 
 export function bookLivePickOf(vm: Pick<BookProductVM, "requested">): BookLivePick | null {
   return vm.requested ? (vm.requested.slotState ?? vm.requested.dayState) : null;
 }
-/** ลิงก์ของ endpoint สด `/book/<shop>/t/<slug>/live?m=&d=[&t=]` — ค่าที่ผิดรูปถูกตัดทีละตัว (ไม่สะท้อนค่าที่ไม่ผ่านการตรวจ) */
-export function bookLiveHref(shop: string, productSlug: string, q: { m: string; d: string; t: string | null }): string {
-  const parts = [isBookMonth(q.m) ? `m=${q.m}` : "", isBookYmd(q.d) ? `d=${q.d}` : "", typeof q.t === "string" && BOOK_SLOT_TOKEN_RE.test(q.t) ? `t=${q.t}` : ""].filter(Boolean);
+/** ลิงก์ของ endpoint สด `/book/<shop>/t/<slug>/live?m=&d=[&t=][&lang=]` (lang = ภาษาของหน้า ⇒ endpoint คิดตัวอ้างรอบด้วยภาษาเดียวกัน · N2) — ค่าที่ผิดรูปถูกตัดทีละตัว (ไม่สะท้อนค่าที่ไม่ผ่านการตรวจ) */
+export function bookLiveHref(shop: string, productSlug: string, q: { m: string; d: string; t: string | null; lang?: BookLocale | null }): string {
+  const parts = [isBookMonth(q.m) ? `m=${q.m}` : "", isBookYmd(q.d) ? `d=${q.d}` : "", typeof q.t === "string" && BOOK_SLOT_TOKEN_RE.test(q.t) ? `t=${q.t}` : "", isBookLocale(q.lang) ? `lang=${q.lang}` : ""].filter(Boolean);
   return `/book/${encodeURIComponent(String(shop))}/t/${encodeURIComponent(String(productSlug))}/live${parts.length ? `?${parts.join("&")}` : ""}`;
 }
 /** เวลาออก (ms) ของรอบที่หน้าเลือก = วันที่ + "HH:MM" ของรอบ (เวลาร้าน) − ส่วนต่างเวลาร้าน ณ เวลาออก (VM คิดแล้ว) · ไม่มีรอบ/ผิดรูป ⇒ null */
@@ -595,4 +595,10 @@ export function bookLiveDepartMs(vm: Pick<BookProductVM, "selected" | "tz">): nu
   if (!vm.selected || !hm || !isBookYmd(vm.selected.date) || !Number.isFinite(vm.tz.offsetMin)) return null;
   const d = vm.selected.date;
   return Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10))) + (Number(hm[1]) * 60 + Number(hm[2]) - vm.tz.offsetMin) * 60_000;
+}
+/** ที่นั่งที่ขอของการเลือก = ผลรวมจำนวนของประเภทคนที่ใช้ที่นั่ง (W1.5b N9 · คำเตือน book-pax-over · จอไม่คำนวณ) */
+export function bookSeatsRequested(pax: readonly { code: string; qty: number }[], types: readonly { code: string; seat: boolean }[]): number {
+  let n = 0;
+  for (const p of pax) if (types.some((x) => x.code === p.code && x.seat)) n += p.qty;
+  return n;
 }

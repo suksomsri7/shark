@@ -283,8 +283,8 @@ export const TRIPS_VISUAL_SPECS: Record<string, Spec[]> = {
     { name: "res-late-quoted-en", mockup: "25", public: true, path: () => w14bRes("q", "en"), actions: [{ waitFor: '[data-testid="book-res-late"]' }] },
   ],
   "w1.5": [ // TRIPS W1.5b ▸ ไม่มีภาพออกแบบ (D13 · ↔ ภาพ 01 หน้าสินค้า) · w15Prepare: รอบชั่วคราวต่ออุปกรณ์ · ถือจริงหลังเปิดหน้า (2 ⇒ อัปเดตแล้ว · อีก 6 ⇒ เต็ม — ฉากที่สองต่อจากฉากแรก) · รอตัวเกาะถาม (60 วิ) ◂
-    { name: "live-updated", mockup: "01", public: true, path: () => `/book/${SHOP_DIVE.tenant.slug}/t/${BOOK_RACHA}?lang=th&m=${W15.day.slice(0, 7)}&d=${W15.day}`, actions: [{ run: () => w15Hold(2) }, { pause: 75_000 }, { waitFor: '[data-testid="book-live-note"]:not(:empty)' }, { reveal: '[data-testid="book-live"]' }] },
-    { name: "live-gone-full", mockup: "01", public: true, path: () => `/book/${SHOP_DIVE.tenant.slug}/t/${BOOK_RACHA}?lang=th&m=${W15.day.slice(0, 7)}&d=${W15.day}&n.ADULT=2`, actions: [{ run: () => w15Hold(6) }, { pause: 75_000 }, { waitFor: '[data-testid="book-live"][data-state="gone"]' }, { reveal: '[data-testid="book-live"]' }] },
+    { name: "live-updated", mockup: "01", public: true, path: () => `/book/${SHOP_DIVE.tenant.slug}/t/${BOOK_RACHA}?lang=th&m=${W15.day.slice(0, 7)}&d=${W15.day}&t=${W15.t[W13_DEV] ?? ""}`, actions: [{ run: () => w15Hold(2) }, { pause: 75_000 }, { waitFor: '[data-testid="book-live-note"]:not(:empty)' }, { reveal: '[data-testid="book-live"]' }] },
+    { name: "live-gone-full", mockup: "01", public: true, path: () => `/book/${SHOP_DIVE.tenant.slug}/t/${BOOK_RACHA}?lang=th&m=${W15.day.slice(0, 7)}&d=${W15.day}&t=${W15.t[W13_DEV] ?? ""}&n.ADULT=2`, actions: [{ run: () => w15Hold(6) }, { pause: 75_000 }, { waitFor: '[data-testid="book-live"][data-state="gone"]' }, { reveal: '[data-testid="book-live"]' }] },
   ],
 };
 const W14_DAY = (n: number) => new Date(Date.parse(`${W13_DATES.d1}T00:00:00.000Z`) + (5 + n) * 86_400_000).toISOString().slice(0, 10);
@@ -317,22 +317,25 @@ async function w14Prepare(ids: Ids): Promise<void> {
   await ((await import("@/lib/modules/trips")) as unknown as { runExpireHolds: (now: Date, o: unknown) => Promise<unknown> }).runExpireHolds(new Date(), { tenantIds: [tenantId] });
   await Promise.all([prisma.tripDeparture.update({ where: { id: dep.exf ?? "" }, data: { sold: 2 } }), prisma.tripDeparture.update({ where: { id: dep.exc ?? "" }, data: { status: "CANCELLED" } })]);
 }
-const W15 = { day: W14_DAY(9), racha: "", opt: "", pt: "", a: {} as Record<string, string> }; // TRIPS W1.5b ▸ รอบ 06:15 (ที่ถือ) + 13:15 ต่ออุปกรณ์ · ความจุ 8 · ลบใน finally ด้วย w13Cleanup ◂
+const W15 = { day: W14_DAY(9), racha: "", opt: "", pt: "", a: {} as Record<string, string>, t: {} as Record<string, string> }; // TRIPS W1.5b ▸ รอบเช้า (ที่ถือ · token ใน path) + บ่ายต่ออุปกรณ์ เวลาไม่ซ้ำกัน (unique productId·optionId·startsAt) · ความจุ 8 · ลบใน finally ด้วย w13Cleanup ◂
 async function w15Prepare(ids: Ids): Promise<void> {
   const tenantId = SHOP_DIVE.tenant.id, unitId = SHOP_DIVE.units.trips.id;
   const opt = await prisma.tripOption.findFirst({ where: { tenantId, productId: ids.racha, active: true }, orderBy: { sortOrder: "asc" }, select: { id: true } });
   const pt = await prisma.tripPaxType.findFirst({ where: { tenantId, productId: ids.racha, code: "ADULT" }, select: { id: true } });
   if (!opt || !pt) throw new Fatal("ไม่พบตัวเลือก/ประเภทคนของราชา — รัน scripts/seed-trips-qc.mts ก่อน");
   Object.assign(W15, { racha: ids.racha, opt: opt.id, pt: pt.id });
-  for (const dev of DEVICES) for (const hm of ["06:15", "13:15"]) {
+  const pub = (await import("@/lib/platform/trips-public")) as unknown as { bookSlotToken: (t: string, d: string) => string | null };
+  for (const [i, dev] of DEVICES.entries()) for (const hm of [`06:${15 + 30 * i}`, `13:${15 + 30 * i}`]) {
     const id = (await prisma.tripDeparture.create({ data: { tenantId, unitId, productId: ids.racha, optionId: opt.id, localDate: new Date(`${W15.day}T00:00:00.000Z`), startsAt: new Date(`${W15.day}T${hm}:00+07:00`), endsAt: new Date(Date.parse(`${W15.day}T${hm}:00+07:00`) + 8.5 * 3_600_000), status: "OPEN", capacity: 8, cutoffAt: new Date(`${W15.day}T${hm}:00+07:00`) }, select: { id: true } })).id;
     W13.deps.push(id);
-    if (hm === "06:15") W15.a[dev.device] = id;
+    if (hm.startsWith("06:")) W15.a[dev.device] = id;
+    if (hm.startsWith("06:")) W15.t[dev.device] = pub.bookSlotToken(tenantId, id) ?? "";
   }
 }
 async function w15Hold(qty: number): Promise<void> {
   const trips = (await import("@/lib/modules/trips")) as unknown as Record<string, W13Fn>;
   const ctx = { tenantId: SHOP_DIVE.tenant.id, unitId: SHOP_DIVE.units.trips.id, channel: "WEB", actor: { kind: "PUBLIC", clientKey: `pc_${Buffer.from(crypto.getRandomValues(new Uint8Array(20))).toString("hex")}` }, now: new Date() };
+  W13.clientKeys.push(ctx.actor.clientKey); // ตัวเก็บกวาดลบแถวถังอัตราของ clientKey นี้ (w13Cleanup) ◂
   const lines = [{ productKind: "TRIP", unitId: ctx.unitId, productId: W15.racha, slotId: W15.a[W13_DEV], optionId: W15.opt, pax: [{ paxTypeId: W15.pt, qty }] }];
   const q = (await trips.quoteTrips(ctx, { lines })).value as { quoteId?: string; expiresAt?: string } | undefined;
   const h = await trips.holdTrips(ctx, { quote: { lines }, quoteId: q?.quoteId, quoteExpiresAt: q?.expiresAt, idempotencyKey: `w15vis_${W13_DEV}_${qty}_${Date.now()}`, basketToken: Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url") });

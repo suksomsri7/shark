@@ -655,10 +655,10 @@ export function bookLiveSig(vm: BookProductVM, ref: { tenantId: string; productI
 /**
  * endpoint สดของหน้าสินค้า: ไม่รู้ว่าใคร ⇒ ปิด → ร้าน → สินค้าที่มองเห็น (ตัวเดียวกับหน้า) → ด่านอ่าน (เขียนถังเดียว · ไม่นับเปิดดู)
  * → ที่ว่างของเดือน + วันที่ขอ (ไม่คิดราคา/ตราสินค้า) → ลายเซ็น + สภาพของวัน/รอบที่ขอ · ไม่มีกุญแจเซิร์ฟเวอร์ ⇒ ถูกจำกัด (LIMITER_DOWN)
- * คุณสมบัติ: (m,d,t) เดียวกัน + ฐานเดียวกัน ⇒ sig = bookLiveSig(vm ของหน้า) และ pick = bookLivePickOf(vm ของหน้า)
+ * คุณสมบัติ: (m,d,t,lang) เดียวกัน + ฐานเดียวกัน ⇒ sig = bookLiveSig(vm ของหน้า) และ pick = bookLivePickOf(vm ของหน้า)
  */
 export async function loadBookLive(
-  input: { shop: unknown; productSlug: unknown; query?: unknown; clientKey: string | null },
+  input: { shop: unknown; productSlug: unknown; query?: unknown; clientKey: string | null; acceptLanguage?: string | null },
   opts?: BookOpts,
 ): Promise<{ ok: true; sig: string; pick: BookLivePick | null } | OpenFail> {
   const i: Record<string, unknown> = isRec(input) ? input : {};
@@ -671,7 +671,7 @@ export async function loadBookLive(
   if (!p) return miss(clientKey, opts);
   const g = await bookPageGate({ tenantId: r.shop.tenantId, unit: null, productId: null, clientKey, channel: "WEB", linkCode: null }, opts);
   if (!g.ok) return g;
-  const vm = await productVM(r.shop, { productSlug: p.productSlug, productId: p.productId, unit: p.unit, locale: "th", month: q.m, date: q.d, slot: parseBookSlot(i.query) }, nowOf(opts), false);
+  const vm = await productVM(r.shop, { productSlug: p.productSlug, productId: p.productId, unit: p.unit, locale: bookLocaleOf(q.lang, i.acceptLanguage), month: q.m, date: q.d, slot: parseBookSlot(i.query) }, nowOf(opts), false); // N2: ภาษาเดียวกับหน้าที่ขอ (lang ของลิงก์สด → Accept-Language) ⇒ ตัวอ้างรอบ/sig ตรงหน้า en
   if (!vm) return notFound();
   const sig = bookLiveSig(vm, { tenantId: r.shop.tenantId, productId: p.productId });
   return sig === null ? limiterDown() : { ok: true, sig, pick: bookLivePickOf(vm) };
