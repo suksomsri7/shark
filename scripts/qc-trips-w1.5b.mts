@@ -321,6 +321,7 @@ try {
     await mkProd("L");
     DEP.L10a = await mkDep("L", DL(10), "08:00", { capacity: 8 }); DEP.L10b = await mkDep("L", DL(10), "13:00", { capacity: 8 }); DEP.L11 = await mkDep("L", DL(11), "08:00", { capacity: 8 }); if (DNOW) DEP.Lnow = await mkDep("L", DNOW, "08:00", { capacity: 8 });
     DEP.L12 = await mkDep("L", DL(12), "08:00", { capacity: 8, status: "CANCELLED" }); DEP.L13 = await mkDep("L", DL(13), "08:00", { capacity: 8, status: "CLOSED" }); DEP.L15 = await mkDep("L", DL(15), "08:00", { capacity: 8, sold: 7 });
+    DEP.L16a = await mkDep("L", DL(16), "08:00", { capacity: 8 }); DEP.L16b = await mkDep("L", DL(16), "13:00", { capacity: 8 }); // รอบ 1: H-4 D (ปิดรับรอบหนึ่ง วันยังมีรอบอื่นขายได้)
     await insertRow("TripExtra", { id: rid("xeq"), tenantId: tA, unitId: uA, productId: PRD.L!.id, kind: "EQUIPMENT", basis: "PER_BOOKING", mandatory: false, priceMinor: 50_000, currency: "THB", commissionable: false, discountable: false, passThrough: false, taxKind: "NONE", name: JSON.stringify({ th: "เช่าอุปกรณ์", en: "Gear rental" }), active: true, sortOrder: 1, updatedAt: new Date() }); // รอบ 1: ตัวเลือกเสริมที่ติ๊กได้ (H-4 C · ค่าที่ติ๊กคงอยู่)
     await mkProd("X", tA, uA, "DRAFT"); await mkDep("X", DL(10));
     await mkProd("T"); DEP.T = await mkDep("T", DST_DATE, "08:00", { capacity: 8 });
@@ -758,7 +759,7 @@ try {
       if (!lp.departs.length || !lp.departs.every((x) => x === BKK(want.d, want.dep === DEP.L10b ? "13:00" : "08:00").getTime())) bad.push(`${c.name}: departAtMs ${fmt(lp.departs)}`);
       if (!lp.gone || lp.goneN !== 1 || !(["FULL", "CLOSED", "NOT_RUNNING", "PAST"] as const).every((k) => lp.gone![k] === gw[k])) bad.push(`${c.name}: goneHrefs ${fmt(lp.gone)} ≠ ${fmt(gw)}`);
       // รอบ 1 (รัดรูปตาม wo-notes ผู้สร้าง r1 · มติรอบ 9 รับ text ใน BookProduct): props ทั้งก้อนของตัวเกาะ = {href, sig, departAtMs, goneHrefs{4}, text} ตัวเดียว · text ตรงข้อความ live.* ของภาษาหน้า
-      const isl = islandProps(g.html); const lang = (c.q.lang ?? (/<html[^>]*\blang="en"/.test(g.html) ? "en" : "th")) as "th" | "en"; // P2 ไม่มี lang/Accept-Language ⇒ ภาษาของหน้าจริง (<html lang>) const mm = msgOf(lang);
+      const isl = islandProps(g.html); const lang = (c.q.lang ?? (/<html[^>]*\blang="en"/.test(g.html) ? "en" : "th")) as "th" | "en"; const mm = msgOf(lang); // P2 ไม่มี lang/Accept-Language ⇒ ภาษาของหน้าจริง (<html lang>)
       if (isl.length !== 1) bad.push(`${c.name}: props ตัวเกาะ ×${isl.length}`);
       else { const sb = islandShapeBad(isl[0]!); if (sb.length) bad.push(`${c.name}: รูป props ${sb.join(" · ")}`);
         const tx = asRec(isl[0]!.text); const wantTx = { updated: keyAt(mm, "live.updated"), changed: keyAt(mm, "live.changed"), refresh: keyAt(mm, "live.refresh"), alternatives: keyAt(mm, "live.alternatives"), gone: { FULL: keyAt(mm, "live.gone.FULL"), CLOSED: keyAt(mm, "live.gone.CLOSED"), NOT_RUNNING: keyAt(mm, "live.gone.NOT_RUNNING"), PAST: keyAt(mm, "live.gone.PAST") } };
@@ -789,7 +790,7 @@ try {
     needBase(); needFx(); const t = tok(DEP.L10a!); const bookHrefOf = pfn(PCI, "bookHref") as (s: string, p: string, q: Rec) => string;
     const pA = `${L()}?lang=th&m=${M}&d=${DL(11)}`, pB = `${L()}?lang=th&m=${M}&d=${DL(10)}&t=${t}&n.ADULT=2`;
     const pC = `${L()}?lang=th&m=${M}&d=${DL(11)}&t=${tok(DEP.L11!)}&n.ADULT=1`;
-    const pD = `${L()}?lang=th&m=${M}&d=${DL(10)}&t=${tok(DEP.L10b!)}`, pE = `/book/${SA}/t/${PRD.T!.slug}?lang=en&m=${DST_DATE.slice(0, 7)}&d=${DST_DATE}&t=${tok(DEP.T!)}`;
+    const pD = `${L()}?lang=th&m=${M}&d=${DL(16)}&t=${tok(DEP.L16b!)}`, pE = `/book/${SA}/t/${PRD.T!.slug}?lang=en&m=${DST_DATE.slice(0, 7)}&d=${DST_DATE}&t=${tok(DEP.T!)}`;
     const A = await openPage(pA, { w: 390, js: true, own: true }), B = await openPage(pB, { w: 390, js: true, own: true }), C = await openPage(pC, { w: 390, js: true, own: true });
     const D = await openPage(pD, { w: 390, js: true, own: true }), E = await openPage(pE, { w: 390, js: true, own: true }); const ids: string[] = []; let statusSet = false;
     const tickOf = (p: Pg) => p.evaluate<{ n: number; on: number; btn: boolean; st: string | null; slot0: string | null; note: string; mark: boolean; sy: number }>(`(() => { const xs = [...document.querySelectorAll('#book-select input[type="checkbox"]')]; const l = document.querySelector('[data-testid="book-live"]');
@@ -805,20 +806,20 @@ try {
       const errs0 = [...A.errs, ...B.errs].filter((e) => HYDRATION_RE.test(e));
       const vis = [await A.p.evaluate<string>("document.visibilityState"), await B.p.evaluate<string>("document.visibilityState")]; ok(vis[0] === "visible" && vis[1] === "visible", `ตัวควบคุม: สองแท็บต้องมองเห็นทั้งคู่ ${fmt(vis)}`);
       ok(a0.st !== null && a0.st !== "off" && !a0.note && b0.st !== null && b0.st !== "off" && !b0.note && !errs0.length, `หลังโหลด: A ${fmt(a0)} · B ${fmt(b0)} · ไฮเดรต ${fmt(errs0)}`);
-      for (const x of [A.p, B.p, C.p]) await x.evaluate(`(() => { window.__w15b = 1; window.scrollTo(0, 300); })()`);
+      for (const x of [A.p, B.p, C.p, D.p, E.p]) await x.evaluate(`(() => { window.__w15b = 1; window.scrollTo(0, 300); })()`);
       const syA = (await snap(A.p)).sy;
       await C.p.evaluate(`(() => { const x = document.querySelector('#book-select input[type="checkbox"]'); if (x) x.click(); window.scrollTo(0, 300); })()`); const c0 = await tickOf(C.p);
       ok(c0.n >= 1 && c0.on === 1, `ตัวควบคุม C: ติ๊กตัวเลือกเสริมไม่ได้ ${fmt(c0)}`);
+      const gw = goneWant({ lang: "th", n: { "n.ADULT": "2" } }, asRec((await openProduct(PRD.L!.slug, { lang: "th", m: M, d: DL(10), t })).vm)!, t); // ลิงก์คิดจาก VM ตอนเปิดหน้า (ก่อนถือ — หลังถือวัน 10 เลือกไม่ได้ ตัวโหลดย้ายวัน)
       ids.push(...(await holdSeats("L11", 4)), ...(await holdSeats("L10a", 8)));
       // รอบ 1 (สภาพ gone อื่น · ใบ §1.3 ข้อ 6): D ดูรอบ 13:00 วัน 10 → ร้านปิดรับรอบนั้น (CLOSED) · E ดูรอบของสินค้า T → รอบยกเลิก (NOT_RUNNING) — คืนสถานะใน finally
-      statusSet = true; await pool.query(`UPDATE "TripDeparture" SET status = 'CLOSED' WHERE id = $1`, [DEP.L10b]); await pool.query(`UPDATE "TripDeparture" SET status = 'CANCELLED', "cancelledAt" = now(), "cancelReason" = 'qc w1.5b H-4' WHERE id = $1`, [DEP.T]);
+      statusSet = true; await pool.query(`UPDATE "TripDeparture" SET status = 'CLOSED' WHERE id = $1`, [DEP.L16b]); await pool.query(`UPDATE "TripDeparture" SET status = 'CANCELLED', "cancelledAt" = now(), "cancelReason" = 'qc w1.5b H-4' WHERE id = $1`, [DEP.T]);
       let a1 = await snap(A.p), b1 = await snap(B.p);
       for (let i = 0; i < 40 && !((a1.slot0 === "LOW" && a1.note) && b1.st === "gone"); i++) { await sleep(2_000); a1 = await snap(A.p); b1 = await snap(B.p); }
-      const gw = goneWant({ lang: "th", n: { "n.ADULT": "2" } }, asRec((await openProduct(PRD.L!.slug, { lang: "th", m: M, d: DL(10), t })).vm)!, t);
       const bad: string[] = [];
       if (!(a1.slot0 === "LOW" && a1.note && a1.mark && Math.abs(a1.sy - syA) <= 2 && a1.anim === 0)) bad.push(`A (รีเฟรชเอง): ${fmt(a1)} (เลื่อนเดิม ${syA}) · คำขอ live ${fmt(A.lives)}`);
       if (!(b1.st === "gone" && b1.pick === "FULL" && b1.alt === gw.FULL && b1.mark && b1.slot0 === "OPEN" && b1.note)) bad.push(`B (รอบเต็ม): ${fmt(b1)} · ลิงก์ที่คาด ${gw.FULL} · คำขอ live ${fmt(B.lives)}`);
-      for (const [nm, P0, pick, want] of [["D", D, "CLOSED", bookHrefOf(SA, PRD.L!.slug, { lang: "th", m: M, d: DL(10) })], ["E", E, "NOT_RUNNING", bookHrefOf(SA, PRD.T!.slug, { lang: "en", m: DST_DATE.slice(0, 7), d: DST_DATE })]] as const) {
+      for (const [nm, P0, pick, want] of [["D", D, "CLOSED", bookHrefOf(SA, PRD.L!.slug, { lang: "th", m: M, d: DL(16) })], ["E", E, "NOT_RUNNING", bookHrefOf(SA, PRD.T!.slug, { lang: "en", m: DST_DATE.slice(0, 7), d: DST_DATE })]] as const) {
         let x = await snap(P0.p); for (let i = 0; i < 15 && x.st !== "gone"; i++) { await sleep(2_000); x = await snap(P0.p); }
         const txt = String(keyAt(msgOf(nm === "D" ? "th" : "en"), `live.gone.${pick}`));
         if (!(x.st === "gone" && x.pick === pick && x.alt === want && x.note === txt && x.mark)) bad.push(`${nm} (${pick}): ${fmt(x)} · ลิงก์ที่คาด ${want} · คำขอ live ${fmt(P0.lives)}`);
@@ -835,7 +836,7 @@ try {
       console.log(`  ℹ️ H-4 คำขอ live: A ${fmt(A.lives)} · B ${fmt(B.lives)} · C ${fmt(C.lives)}`);
       ok(bad.length === 0, bad.join(" · "));
     } finally { await releaseAll(ids).catch((e) => console.log(`  ⚠️ ปล่อยที่ H-4: ${errMsg(e)}`)); await A.p.close(); await B.p.close(); await C.p.close(); await D.p.close(); await E.p.close();
-      if (statusSet) { await pool.query(`UPDATE "TripDeparture" SET status = 'OPEN' WHERE id = $1`, [DEP.L10b]); await pool.query(`UPDATE "TripDeparture" SET status = 'OPEN', "cancelledAt" = NULL, "cancelReason" = NULL WHERE id = $1`, [DEP.T]); } }
+      if (statusSet) { await pool.query(`UPDATE "TripDeparture" SET status = 'OPEN' WHERE id = $1`, [DEP.L16b]); await pool.query(`UPDATE "TripDeparture" SET status = 'OPEN', "cancelledAt" = NULL, "cancelReason" = NULL WHERE id = $1`, [DEP.T]); } }
   });
   await st("H-5", "[http] เขตเวลาเครื่อง (เบราว์เซอร์เปิด JS): Europe/London + รอบเดือน M (GMT+0) ⇒ book-tz-device = tz.device แทน {offset} = \"+0\" · รอบกรกฎาคม (DST) ⇒ \"+1\" (ตามวันเดินทาง ไม่ใช่วันนี้) · Asia/Bangkok ⇒ ไม่มี · ปิด JS ⇒ ไม่มี · ข้อความเวลาร้าน (book-tz-note ส่วนเดิม · เวลารอบ) ไม่เปลี่ยนตามเขตเครื่อง · ไม่มี error ไฮเดรต", async () => {
     needBase(); needFx(); const bad: string[] = [];
