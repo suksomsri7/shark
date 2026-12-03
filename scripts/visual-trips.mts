@@ -334,6 +334,13 @@ async function w15Prepare(ids: Ids): Promise<void> {
 }
 async function w15Hold(qty: number): Promise<void> {
   const trips = (await import("@/lib/modules/trips")) as unknown as Record<string, W13Fn>;
+  if (qty > 2) {
+    // TRIPS W1.5b r4 O2 ▸ gone-full: 2+6 ชนเพดาน X31 ⇒ ที่ถือของฉากก่อนหมดเวลา (runExpireHolds) + ความจุ = qty ⇒ ตะกร้าแรก (Q1) ถือครบ ⇒ FULL ◂
+    const depId = W15.a[W13_DEV] ?? "";
+    await prisma.tripHold.updateMany({ where: { tenantId: SHOP_DIVE.tenant.id, departureId: depId, status: "ACTIVE" }, data: { expiresAt: new Date(Date.now() - 60_000) } });
+    await (trips as unknown as { runExpireHolds: (now: Date, o: unknown) => Promise<unknown> }).runExpireHolds(new Date(), { tenantIds: [SHOP_DIVE.tenant.id] });
+    await prisma.tripDeparture.update({ where: { id: depId }, data: { capacity: qty } });
+  }
   const ctx = { tenantId: SHOP_DIVE.tenant.id, unitId: SHOP_DIVE.units.trips.id, channel: "WEB", actor: { kind: "PUBLIC", clientKey: `pc_${Buffer.from(crypto.getRandomValues(new Uint8Array(20))).toString("hex")}` }, now: new Date() };
   W13.clientKeys.push(ctx.actor.clientKey); // ตัวเก็บกวาดลบแถวถังอัตราของ clientKey นี้ (w13Cleanup) ◂
   const lines = [{ productKind: "TRIP", unitId: ctx.unitId, productId: W15.racha, slotId: W15.a[W13_DEV], optionId: W15.opt, pax: [{ paxTypeId: W15.pt, qty }] }];

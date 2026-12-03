@@ -1,10 +1,10 @@
 "use client";
 // components/book/BookLive.tsx — ตัวเกาะที่ว่างสดของหน้าสินค้า + ป้ายเขตเวลาเครื่องลูกค้า (RUN TRIPS W1.5b · ใบ ledger/trips-briefs/W1.5.md §1.3)
 // เซิร์ฟเวอร์ render กล่องว่าง data-state="off" (ปิด JS ⇒ หน้าเหมือนก่อนใบนี้) · เปิด JS ⇒ ถาม endpoint สด (ลิงก์/ลายเซ็น/ข้อความทั้งหมดมาจาก prop)
-// ลายเซ็นต่าง + รอบที่ดูยังจองได้ ⇒ router.refresh() (≤ 1 ครั้งต่อช่วง · ฟอร์มที่ถูกแก้ ⇒ ปุ่มแทน) · รอบที่ดูใช้ไม่ได้แล้ว ⇒ ข้อความตามสภาพ + ลิงก์ทางเลือก (ไม่รีเฟรช)
+// ลายเซ็นต่าง + รอบที่ดูยังจองได้ ⇒ รีเฟรช (≤ 1 ครั้งต่อช่วง · ฟอร์มที่ถูกแก้ ⇒ ปุ่มแทน) · รอบที่ดูใช้ไม่ได้แล้ว ⇒ ข้อความตามสภาพ + ลิงก์ทางเลือก (ไม่รีเฟรช)
 // 🔴 นับเวลาด้วยตัวนับวินาทีของตัวเกาะ (ไม่อ่านนาฬิกา) · ไม่คิดวันของธุรกิจ · ไม่แสดงเวลาถือที่ · live region ตัวเดียว (book-live-note)
-import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+// O1 (r4): ไฟล์นี้ไม่ import next/navigation — router.refresh() อยู่ใน BookLiveRefresh ที่โหลดด้วย import() เมื่อต้องรีเฟรชครั้งแรกเท่านั้น
+import { useEffect, useRef, useState, type ComponentType } from "react";
 import { BOOK_LIVE_ERROR_STOP, BOOK_LIVE_IDLE_POLLS, BOOK_LIVE_MISMATCH_STOP, BOOK_LIVE_POLL_SEC, BOOK_LIVE_REFRESH_GAP_SEC, BOOK_LIVE_REVISIT_SEC, type BookLivePick } from "@/lib/platform/trips-public-core";
 
 type Gone = "FULL" | "CLOSED" | "NOT_RUNNING" | "PAST";
@@ -14,15 +14,23 @@ type View = { state: "off" | "idle" | "changed" | "gone" | "paused"; note: strin
 
 const SEC = 1000;
 const BTN = "inline-flex min-h-11 items-center rounded-lg border px-3 text-sm font-semibold";
+type Refresher = ComponentType<{ n: number }>;
+let lazy: Promise<Refresher> | null = null;
+/** ขอรีเฟรช: นับครั้ง + โหลดส่วนรีเฟรช (ครั้งเดียวต่อหน้า · โหลดไม่ได้ ⇒ ลองใหม่ครั้งถัดไป) */
+function want(setN: (f: (x: number) => number) => void, setR: (f: () => Refresher) => void): void {
+  setN((x) => x + 1);
+  lazy ??= import("./BookLiveRefresh").then((m) => m.BookLiveRefresh);
+  lazy.then(
+    (R) => setR(() => R),
+    () => void (lazy = null),
+  );
+}
 
 export function BookLive({ href, sig, goneHrefs, text }: BookLiveProps) {
-  let router: ReturnType<typeof useRouter> | null = null;
-  try {
-    router = useRouter();
-  } catch {
-    // ไม่มี app router (หน้าถูก render ตรงด้วย react-dom/server นอก Next) ⇒ ตัวเกาะไม่ทำงาน (คงกล่องว่าง off)
-  }
   const [view, setView] = useState<View>({ state: "off", note: "", pick: null });
+  const [n, setN] = useState(0);
+  const [Refresh, setRefresh] = useState<Refresher | null>(null);
+  const note = useRef<HTMLParagraphElement>(null);
   /** ตัวนับ (วินาทีของตัวเกาะ · รอบที่ถาม) — ไม่ใช่นาฬิกา */
   const c = useRef({ base: sig, sinceAsk: 0, sinceRefresh: BOOK_LIVE_REFRESH_GAP_SEC, idle: 0, errors: 0, limited: 0, mismatch: 0, afterRefresh: false, wait: 0, dirty: false, busy: false, done: false });
 
@@ -30,8 +38,6 @@ export function BookLive({ href, sig, goneHrefs, text }: BookLiveProps) {
 
   useEffect(() => {
     const k = c.current;
-    const nav = router;
-    if (!nav) return;
     setView((v) => (v.state === "off" ? { ...v, state: "idle" } : v));
     const show = (next: View) => setView(next);
     // N5: คำขอที่ค้างตอนถอด/effect รันใหม่ ⇒ ยกเลิก และไม่แตะสถานะ/ไม่ refresh() (เช็ก aborted หลังทุก await)
@@ -77,7 +83,7 @@ export function BookLive({ href, sig, goneHrefs, text }: BookLiveProps) {
         if (k.dirty || k.sinceRefresh < BOOK_LIVE_REFRESH_GAP_SEC) return show({ state: "changed", note: text.changed, pick: null });
         k.sinceRefresh = 0;
         k.afterRefresh = true;
-        nav.refresh();
+        want(setN, setRefresh);
         show({ state: "idle", note: text.updated, pick: null });
       } catch {
         if (ac.signal.aborted) return;
@@ -108,17 +114,18 @@ export function BookLive({ href, sig, goneHrefs, text }: BookLiveProps) {
       window.clearInterval(timer);
       for (const [target, name, fn] of subs) target.removeEventListener(name, fn);
     };
-  }, [href, router, text]);
+  }, [href, text]);
 
   const update = () => {
     c.current.sinceRefresh = 0;
     c.current.afterRefresh = true;
-    router?.refresh();
+    want(setN, setRefresh);
     setView({ state: "idle", note: text.updated, pick: null });
+    note.current?.focus(); // O3: ปุ่มจะหาย ⇒ โฟกัสไปกล่องสถานะ (ไม่ตกไป body)
   };
   return (
     <div data-testid="book-live" data-state={view.state} className="flex min-h-6 flex-wrap items-center gap-x-3 gap-y-2">
-      <p data-testid="book-live-note" role="status" data-pick={view.pick ?? undefined} className="text-sm font-medium">
+      <p ref={note} tabIndex={-1} data-testid="book-live-note" role="status" data-pick={view.pick ?? undefined} className="text-sm font-medium">
         {view.note}
       </p>
       {view.state === "changed" ? (
@@ -131,6 +138,7 @@ export function BookLive({ href, sig, goneHrefs, text }: BookLiveProps) {
           {text.alternatives}
         </a>
       ) : null}
+      {Refresh ? <Refresh n={n} /> : null}
     </div>
   );
 }
