@@ -825,6 +825,18 @@ registerMinuteJob({
   cadence: "hourly",
   run: async (now, _budgetMs, ctrl) => (await import("@/lib/platform/agent-auth")).sweepAgentAuth({ now, signal: ctrl.signal }),
 });
+// TRIPS A1.4a1 ▸ โควตาเอเจนซี่ (ใบสั่ง A1.4 §1.3): คืนตามวันก่อน (trips/jobs.ts · รวมรอบ CANCELLED/บัญชี CLOSED) แล้วสร้างจากแม่แบบ (agency/entry.ts · ขอบ T8) ·
+//   งบแยก: คืน ≤ 60% ของงบ · คืนไม่เสร็จ (more) ⇒ ไม่เริ่มสร้าง · ทั้งสองขั้น idempotent (CAS releasedAt · unique + ตรวจใต้ล็อกรอบ) ◂
+registerMinuteJob({
+  name: "agency.releaseAllotments",
+  everyMinutes: 15,
+  cadence: "minute",
+  run: async (now, budgetMs, ctrl) => {
+    const release = await (await import("@/lib/modules/trips")).runReleaseAllotments(now, { signal: ctrl.signal, deadline: Math.min(ctrl.deadline, Date.now() + Math.floor(budgetMs * 0.6)) });
+    if (release.more || ctrl.signal.aborted) return { release, materialize: null };
+    return { release, materialize: await (await import("@/lib/modules/agency")).runMaterializeAllotments(now, { signal: ctrl.signal, deadline: ctrl.deadline }) };
+  },
+});
 
 function errorText(e: unknown): string {
   let s: string;

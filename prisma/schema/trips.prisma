@@ -345,6 +345,7 @@ model TripPromoRedemption {
 // ที่ถือ — expiresAt = แหล่งเดียวของเวลาหมด · SQL มือ: INDEX "TripHold_expiresAt_active_idx" ("expiresAt") WHERE status = 'ACTIVE'
 //          INDEX "TripHold_capKeyHash_active_idx" ("capKeyHash") WHERE status = 'ACTIVE' (เพดานถือ §D.6)
 //          TRIPS A1.1 ▸ INDEX "TripHold_agentAccountId_active_idx" ("agentAccountId") WHERE status = 'ACTIVE' AND "agentAccountId" IS NOT NULL (ที่ถือของเอเจนซี่ · มติ R9 · O4) ◂
+//          TRIPS A1.4a1 ▸ CHECK TripHold_allot_check · TripHold_agent_check · INDEX "TripHold_allotmentId_active_idx" ("allotmentId") WHERE ACTIVE (migration «agency_a14») ◂
 model TripHold {
   id             String   @id @default(cuid())
   tenantId       String

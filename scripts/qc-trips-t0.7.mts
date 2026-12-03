@@ -25,6 +25,7 @@ import { fromT18Lane, t18ControlOk } from "./trips-lane-t18.mjs"; // ORACLE-EDIT
 import { fromW14b2Lane } from "./trips-lane-w14b2.mjs"; // ORACLE-EDIT W1.4b2 รอบ 6 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ W1.4b2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ W1.4b2 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromT16a2Lane } from "./trips-lane-t16a2.mjs"; // ORACLE-EDIT T1.6a2 (ผู้เขียนข้อสอบ · มติ a2-1 A5): ไฟล์ของใบ T1.6a2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ [a2] ของ T1.6 §1 + A5 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromT19Lane } from "./trips-lane-t19.mjs"; // ORACLE-EDIT T1.9a รอบ 1 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.9a บนเลน l3 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ T1.9 เท่านั้น (ตัวควบคุมในตัวช่วย)
+import { fromA14Lane } from "./trips-lane-a14.mjs"; // ORACLE-EDIT A1.4a1 รอบ 1 (ผู้เขียนข้อสอบ · มติ §11): ไฟล์ของใบ A1.4a1 บนเลน l4 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในตาราง/งบ §5.2 ของ A1.4 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import * as FX from "./trips-fixture.mjs";
 
 const LABEL = "qc-trips-t0.7";
@@ -434,7 +435,7 @@ try {
     const s = srcOf(D + "capacity.ts");
     const i = s.indexOf('type: "trips.booking.expired"'); ok(i > 0, "ไม่พบตัวยิง");
     ok(!/amountSatang:\s*b\.grossSatang/.test(s.slice(i, i + 600)), "ยังใช้ grossSatang");
-    const rows = git(["diff", "--numstat", BASE_SHA, "--", D + "capacity.ts"]).trim().split(/\s+/);
+    const rows = git(["diff", "--numstat", BASE_SHA, ...(fromA14Lane(ROOT, D + "capacity.ts") ? ["session/trips"] : []), "--", D + "capacity.ts"]).trim().split(/\s+/); // ORACLE-EDIT A1.4a1 รอบ 2 (มติ §13): capacity.ts อยู่ในงบ A1.4 ⇒ นับเฉพาะส่วน BASE → session/trips (ส่วนของ A1.4 มีงบ §5.2 ของตัวเอง · เกินงบ ⇒ นับทั้งหมด ยังแดง)
     // ORACLE-EDIT S-11 (T0.4c มติ R2 R5 · ใบ §2 ไฟล์เจ้าของ capacity.ts): ใบ T0.4c แก้ capacity.ts 40+/2− (เพดาน PUBLIC + assertDeparturesSellableInTx + เพดาน retryAfterSec ของผู้คุม) — โควตาเดิม 8 + 42 = 50 · ส่วนของ T0.7 ยังตรวจด้วยตัวยิงข้างบน
     ok(Number(rows[0] ?? 0) + Number(rows[1] ?? 0) <= 8 + 42 + 8 + 1 /* ORACLE-EDIT S-11 (ผู้คุม 19 พ.ย. รอบ 3 · W1.3a มติ L5): +1 บรรทัด audit ของ trips.hold.release จากเส้นลูกค้า (รูป K3) ⇒ 59 */ /* ORACLE-EDIT S-11 (ผู้คุม 19 พ.ย. · T0.4d มติ D3 D4 G2): ใบ T0.4d แก้ capacity.ts ตามใบ (นับเฉพาะผู้กระทำ PUBLIC · prior ของตะกร้า) ⇒ เทียบ BASE 50+/8− = 58 */, `capacity.ts แก้ ${rows[0]}+/${rows[1]}−`);
   });
@@ -469,7 +470,7 @@ try {
     // ORACLE-EDIT S-15 (ผู้คุม 13 พ.ย.): รอบแก้ r1 — อนุญาต th-tour-2569.ts (มติ V5 · ฟังก์ชันขั้นต่ำคืนเงิน) · booking-actions.ts (มติ V2 · สิทธิ์ยื่นคืนเงิน) · qc-trips-t0.6.mts (ผู้คุมแก้ CN-3 เอง)
     const ALLOW_R1 = ["src/lib/core/settings/legal/th-tour-2569.ts", "src/lib/modules/trips/booking-actions.ts", "scripts/qc-trips-t0.6.mts"];
     ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3): ไฟล์ของใบ T1.8 บนเลน (ในงบ §3) ไม่ใช่ของใบนี้
-    const ours = changed.filter((f) => !ALLOW_R1.includes(f) && !t16Allowed(f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f) && (git(["diff", "--name-only", "session/trips", "--", f]).trim() !== "" || git(["ls-files", "--others", "--exclude-standard", "--", f]).trim() !== "")); // ORACLE-EDIT T1.6 (C9) + T1.8 รอบ 4: คงตัวอนุญาตทั้งสองใบ
+    const ours = changed.filter((f) => !ALLOW_R1.includes(f) && !t16Allowed(f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f) && !fromA14Lane(ROOT, f) && (git(["diff", "--name-only", "session/trips", "--", f]).trim() !== "" || git(["ls-files", "--others", "--exclude-standard", "--", f]).trim() !== "")); // ORACLE-EDIT T1.6 (C9) + T1.8 รอบ 4: คงตัวอนุญาตทั้งสองใบ
     ok(ours.length === 0, `แตะ: ${ours.slice(0, 6).join(", ")}`);
   });
   await st("S-16", "ไม่มีค่าธุรกิจตายตัวในไฟล์ของใบ (อัตรา VAT 700 · 7% · ขั้นบันได 30/15/50 · เพดาน 200000) — อ่านจาก snapshot/ค่าตั้ง", () => {

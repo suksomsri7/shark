@@ -29,6 +29,7 @@ import { fromT18Lane, t18ControlOk } from "./trips-lane-t18.mjs"; // ORACLE-EDIT
 import { fromW14b2Lane } from "./trips-lane-w14b2.mjs"; // ORACLE-EDIT W1.4b2 รอบ 6 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ W1.4b2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ W1.4b2 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromT16a2Lane } from "./trips-lane-t16a2.mjs"; // ORACLE-EDIT T1.6a2 (ผู้เขียนข้อสอบ · มติ a2-1 A5): ไฟล์ของใบ T1.6a2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ [a2] ของ T1.6 §1 + A5 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromT19Lane } from "./trips-lane-t19.mjs"; // ORACLE-EDIT T1.9a รอบ 1 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.9a บนเลน l3 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ T1.9 เท่านั้น (ตัวควบคุมในตัวช่วย)
+import { fromA14Lane } from "./trips-lane-a14.mjs"; // ORACLE-EDIT A1.4a1 รอบ 1 (ผู้เขียนข้อสอบ · มติ §11): ไฟล์ของใบ A1.4a1 บนเลน l4 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในตาราง/งบ §5.2 ของ A1.4 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import * as FX from "./trips-fixture.mjs";
 import { fromMainMerge, TRIPS_MAIN_MERGE_SHA } from "./trips-main-merge.mjs";
 
@@ -778,12 +779,12 @@ try {
       "scripts/trips-fixture.mts", "scripts/iso.sh", "scripts/qc-trips.sh", "scripts/trips-main-merge.mts"];
     const sameAsSession = (f: string) => git(["diff", "--name-only", "session/trips", "--", lit(f)]).trim() === "" && git(["ls-files", "--others", "--exclude-standard", "--", lit(f)]).trim() === "";
     const changed = [...new Set([...git(["diff", "--name-only", BASE_SHA, "--", ...forbidden.map(lit)]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", ...forbidden.filter((p) => !/\.\w+$/.test(p)).map(lit)]).split("\n")].filter(Boolean))];
-    const touched = changed.filter((f) => !sameAsSession(f) && !fromMainMerge(ROOT, f) && !t16Allowed(f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f)); ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3) · ORACLE-EDIT T1.6 (C9): คง t16Allowed คู่กัน (รวมเลน รอบ 4)
+    const touched = changed.filter((f) => !sameAsSession(f) && !fromMainMerge(ROOT, f) && !t16Allowed(f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f) && !fromA14Lane(ROOT, f)); ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3) · ORACLE-EDIT T1.6 (C9): คง t16Allowed คู่กัน (รวมเลน รอบ 4)
     ok(touched.length === 0, `แตะไฟล์ต้องห้าม: ${touched.slice(0, 6).join(", ")}`);
     const over: string[] = [];
     for (const [f, maxDel, maxAdd] of LIMITED) {
       const line = git(["diff", "--numstat", BASE_SHA, "--", lit(f)]).trim();
-      if (!line || sameAsSession(f) || fromMainMerge(ROOT, f) || t16Allowed(f) || fromW14b2Lane(ROOT, f) || fromT16a2Lane(ROOT, f) || fromT19Lane(ROOT, f)) continue; /* ORACLE-EDIT T1.9b รอบ 2 (ฐานรวม 8aa92df29): คืน "|| fromT19Lane" ที่การรวม T1.6a2 แทนเป็น "&& !fromT19Lane" — union ของตัวช่วยสองเลน */ // ORACLE-EDIT T1.6 (C9 · ถดถอยเลน): ส่วนที่ต่างจาก session/trips เป็นของ T1.6a1 และอยู่ในงบ §1 ของ T1.6
+      if (!line || sameAsSession(f) || fromMainMerge(ROOT, f) || t16Allowed(f) || fromW14b2Lane(ROOT, f) || fromT16a2Lane(ROOT, f) || fromT19Lane(ROOT, f) || fromA14Lane(ROOT, f)) continue; // ORACLE-EDIT T1.6 (C9 · ถดถอยเลน): ส่วนที่ต่างจาก session/trips เป็นของ T1.6a1 และอยู่ในงบ §1 ของ T1.6
       const [a, d] = line.split("\t").map(Number);
       if (d > maxDel || (maxAdd !== null && a > maxAdd)) over.push(`${f} +${a}/−${d} (ได้ +${maxAdd ?? "∞"}/−${maxDel})`);
     }
@@ -794,7 +795,7 @@ try {
     const newRoutes = untracked(APP).filter((f) => f !== REPORT_PAGE); ok(newRoutes.length === 0, `route ใหม่นอกรายการ: ${newRoutes.join(", ")}`);
   });
   await st("S-14", "ไม่มี migration · ไม่มีคีย์สิทธิ์ใหม่ · ไม่มีคีย์ค่าตั้งใหม่: prisma/** และ src/lib/core/** ตรง BASE (ไม่นับฝั่ง main) · บล็อก trips ของ permissions.ts มีคีย์ trips.report/cost 3 ตัวเดิม", () => {
-    const d = git(["diff", "--name-only", BASE_SHA, "--", "prisma", "src/lib/core"]).split("\n").filter(Boolean).filter((f) => !fromMainMerge(ROOT, f) && !t16Allowed(f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f)); ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3): defs/trips.ts ของ T1.8 (ไม่มีคีย์ใหม่) · ORACLE-EDIT T1.6 (C9): คง t16Allowed คู่กัน (รวมเลน รอบ 4)
+    const d = git(["diff", "--name-only", BASE_SHA, "--", "prisma", "src/lib/core"]).split("\n").filter(Boolean).filter((f) => !fromMainMerge(ROOT, f) && !t16Allowed(f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f) && !fromA14Lane(ROOT, f)); ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3): defs/trips.ts ของ T1.8 (ไม่มีคีย์ใหม่) · ORACLE-EDIT T1.6 (C9): คง t16Allowed คู่กัน (รวมเลน รอบ 4)
     const u = git(["ls-files", "--others", "--exclude-standard", "--", "prisma", "src/lib/core"]).trim();
     ok(d.length === 0 && !u, `prisma/core เปลี่ยน: ${[...d, u].join(" ").slice(0, 200)}`);
     const s = read(PERMS); const block = s.slice(s.indexOf('module: "trips"'), s.indexOf('module: "agency"'));
@@ -808,7 +809,7 @@ try {
   });
   await st("S-16", "ไม่เพิ่มแท็บ (C2): TRIPS_NAV_KEYS 6 ค่าเดิม · TripsNav.tsx trips-shared.ts ไม่เปลี่ยน", () => {
     ok(/TRIPS_NAV_KEYS = \["products", "departures", "bookings", "agents", "channels", "settings"\] as const/.test(read(`${COMP}/trips-shared.ts`)), "TRIPS_NAV_KEYS เปลี่ยน");
-    ok(git(["diff", "--name-only", BASE_SHA, "--", `${COMP}/TripsNav.tsx`, `${COMP}/trips-shared.ts`]).split("\n").filter((x) => x && !fromT19Lane(ROOT, x)).length === 0, "ไฟล์แถบเปลี่ยน"); // ORACLE-EDIT T1.9a รอบ 2 (ถดถอยเลน): trips-shared.ts ที่ T1.9a เพิ่ม bookShopUrl/bookProductUrl ในงบ §2 (+15/−0) ไม่นับ — TRIPS_NAV_KEYS ยังตรวจด้วย regex บรรทัดบน
+    ok(git(["diff", "--name-only", BASE_SHA, "--", `${COMP}/TripsNav.tsx`, `${COMP}/trips-shared.ts`]).split("\n").filter((x) => x && !fromT19Lane(ROOT, x) && !fromA14Lane(ROOT, x)).length === 0, "ไฟล์แถบเปลี่ยน"); // ORACLE-EDIT T1.9a รอบ 2 (ถดถอยเลน): trips-shared.ts ที่ T1.9a เพิ่ม bookShopUrl/bookProductUrl ในงบ §2 (+15/−0) ไม่นับ — TRIPS_NAV_KEYS ยังตรวจด้วย regex บรรทัดบน
   });
   await st("S-17", "ทางเข้า: departure-screens.ts DepFlags มี canReport = can(\"trips.report.view\") · DeparturesScreen แสดง trips-dep-reports เมื่อ cal.flags.canReport · href ไป /trips/reports · ใช้ข้อความ departures.actions.reports", () => {
     const ds = stripComments(read(MOD + "departure-screens.ts")), sc = stripComments(read(DEPSCREEN));

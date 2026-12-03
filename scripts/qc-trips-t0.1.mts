@@ -351,6 +351,7 @@ const checkValues = async (table: string, col: string): Promise<string[] | null>
   for (const d of await checksOf(table)) {
     if (!colRe(col).test(d)) continue;
     if (table === "TripDeparture" && /"cancelKind"/.test(d) && !/^(cancelKind|cancelDecideBy|cancelOptions)$/.test(col)) continue; // ORACLE-EDIT T1.6 (C9 · ถดถอยเลน 30 พ.ย.): CHECK รวม TripDeparture_cancelWithBookings_check ของ T1.6a1 (§3 · N2) อ้าง status = 'CANCELLED' ด้วย — ไม่ใช่ชุดค่าของคอลัมน์ status · CHECK เดิมของ status ยังต้องตรง
+    if (table === "TripHold" && /"agentAccountId" IS NOT NULL/.test(d)) continue; // ORACLE-EDIT A1.4a1 รอบ 1 (มติ §11 · ใบ §2.3): TripHold_agent_check ของ A1.4 อ้าง "purpose" NOT IN ('AGENT_HOLD','AGENT_REQUEST') — ไม่ใช่ชุดค่าของคอลัมน์ purpose · CHECK เดิมของ purpose ยังต้องตรง
     const lits = literalsOf(d);
     if (lits.length) return [...new Set(lits)].sort();
   }

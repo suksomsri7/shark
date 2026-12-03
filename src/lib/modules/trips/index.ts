@@ -234,10 +234,6 @@ export {
   convertHoldInTx,
   returnSoldInTx,
   moveSoldInTx,
-  reserveSeatsInTx,
-  unreserveSeatsInTx,
-  holdFromReservedInTx,
-  unholdToReservedInTx,
   reserveInTx,
   insertHoldInTx,
   acquireHoldCapInTx,
@@ -623,3 +619,22 @@ export type { SetupVM, SetupStep, SetupTodoItem, SetupLineVM, SetupErrorCode, Se
 export { loadSetupGate, loadSetupVM, applySetupType, createSetupProduct, saveSetupPromptpay, openSetupBooking, previewSetupBooking } from "./onboarding";
 export type { SetupPreviewVM } from "./onboarding";
 // ◂ TRIPS T1.9
+
+// TRIPS A1.4 ▸ โควตาเอเจนซี่ รอบ a1 (ใบสั่ง ledger/trips-briefs/A1.4.md §5.3 · ผู้กระทำ STAFF/SYSTEM) — ฝั่งโควตาของตัวนับ (quota.ts เจ้าของคำสั่งแหล่งเดียว · Q-9) ·
+//   สี่ตัวห่อครึ่งฝั่งรอบ (reserve/unreserve/holdFromReserved/unholdToReserved) เลิกส่งออก (§1.9 · MAJOR-5) · primitive ภายใน (allowAllot · returnAllotSeatsInTx) ไม่ส่งออก ◂
+export {
+  setAllotmentInTx,
+  grantFromBlockInTx,
+  releaseAllotmentsInTx,
+  pullAllotmentForCounterInTx,
+  departureAllotmentsOf,
+  departuresForBlock,
+  lockDeparturesInTx,
+  lockProductForStopSellInTx,
+  ALLOTMENT_RELEASED_EVENT,
+} from "./quota";
+export type { SetAllotmentValue, GrantValue, ReleasedAllotment, ReleaseAllotmentsValue, PullValue, DepartureAllotmentRow, BlockDepartureRow, QuotaOnlyDetails } from "./quota";
+export { agentAccountAdmits, releaseAtOf } from "./capacity-core";
+export { runReleaseAllotments } from "./jobs";
+export type { ReleaseAllotmentsJobResult } from "./jobs";
+// ◂ TRIPS A1.4
