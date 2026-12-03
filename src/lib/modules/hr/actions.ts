@@ -433,9 +433,9 @@ export async function requestLeaveAction(formData: FormData): Promise<{ ok: true
     try { // HR VIS-5e · D ◂ G1
       t = await hrTarget(auth, { tenantId: auth.active.tenantId, systemId }, employeeId, /^\d{4}-\d{2}-\d{2}$/.test(fromDate) ? new Date(`${fromDate}T00:00:00Z`) : new Date()); // HR VIS-5e · D ◂ G1
     } catch (e) { // HR VIS-5e · D ◂ G1
-      if (branchText(e)) return leaveRefusal("noPermission");
-      throw e;
-    }
+      if (branchText(e)) return leaveRefusal("noPermission"); // HR VIS-5e · D ◂ G1
+      throw e; // HR VIS-5e · D ◂ G1
+    } // HR VIS-5e · D ◂ G1
     if (!evaluate(memberOf(auth), { module: "hr", action: "hr.leave.request", ...(t.unitId ? { unitId: t.unitId } : {}) })) return leaveRefusal("noPermission"); // HR VIS-5e · D ◂ F2-3: ด่านเดิม (คีย์ ณ สาขาของเป้าหมาย) — ผลเดียวกับด่านแรก ไม่มีรหัสสาขา
   }
   if (!employeeId) {

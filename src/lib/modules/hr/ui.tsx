@@ -30,6 +30,7 @@ import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import BulkLeaveApprovals from "./BulkLeaveApprovals";
 import { hrViewerOf, leaveItemsForViewer } from "./privacy"; // HF-HR-0 (D9) ▸ เหตุผลการลาเฉพาะ hr.leave.read ◂
 import { hrPageAccessOf } from "./privacy"; // HR PRIV-3 ▸ ตัวเลือกยื่นแทน (leaveOnBehalf) + การ์ด hub = ด่านเดียวกับหน้า ◂
+import { leaveBranchRefusal } from "./service"; // HR VIS-5e · A ◂ G7 3b ตัวตัดสินสาขาเดียวกับ action ตัดสินใบลา
 import PinField from "./PinField";
 import KioskClock from "./KioskClock";
 import { getTranslations } from "next-intl/server"; // HR H2.4 ▸ ข้อความจอ kiosk ◂
@@ -272,10 +273,17 @@ export async function HrLeaveSection({ systemId, flash, onRequest }: { systemId:
     if (d.item.needsAttachment && !d.item.hasAttachment) parts.push(tl("needsAttachment"));
     pendingMeta.set(it.id, parts.filter(Boolean).join(" · "));
   }
-  // HR VIS-5e · A ▸ G7: ช่องเลือก + ปุ่มอนุมัติ/ไม่อนุมัติ แสดงเมื่อผู้ดูตัดสินใบที่แสดงได้อย่างน้อย 1 ใบ — ตัวอ่านเดิมของกล่องคำขอ (ไม่มีใบของตัวเอง · คีย์ hr.leave.decide ณ สาขาของพนักงาน) ·
-  //   ใบที่อยู่ในสายอนุมัติ (CHAIN) ไม่นับเป็นเหตุซ่อนในรอบนี้ (คงเดิม) ◂
-  const decidable = pending.length ? await listInbox(ctx, viewer, { type: "LEAVE" }) : null; // HR VIS-5e · A ◂ G7
-  const canDecideAny = !!decidable && decidable.items.some((i) => (i.canDecide || i.blocker === "CHAIN") && pending.some((p) => p.id === i.id)); // HR VIS-5e · A ◂ G7
+  // HR VIS-5e · A ▸ G7 (3b): ช่องเลือก + ปุ่มอนุมัติ/ไม่อนุมัติ แสดงเมื่อผู้ดูตัดสินใบที่แสดงได้อย่างน้อย 1 ใบ = สามเงื่อนไขของ action ตัดสินใบลา:
+  //   ถือคีย์ hr.leave.decide · ไม่ใช่ใบลาของตัวเอง (เทียบในโค้ด — พนักงานที่ยังไม่ผูกบัญชี linkedUserId = null ไม่ใช่ "ของตัวเอง") ·
+  //   สาขาของพนักงาน ณ วันเริ่มลาอยู่ในขอบเขตของผู้ดู (leaveBranchRefusal = ตัวตัดสินเดียวกับ action) · หยุดที่ใบแรกที่ผ่าน · ไม่ดูสายอนุมัติ ◂
+  const holdsDecideKey = pending.length > 0 && evaluate(viewer, { module: "hr", action: "hr.leave.decide" }); // HR VIS-5e · A ◂ G7 3b
+  const pendingOwners = holdsDecideKey ? await tenantDb(ctx).hrLeave.findMany({ where: { id: { in: pending.map((p) => p.id) } }, select: { id: true, employee: { select: { linkedUserId: true } } }, take: 100 }) : []; // HR VIS-5e · A ◂ G7 3b
+  const ownLeaveIds = new Set(pendingOwners.filter((l) => !!l.employee.linkedUserId && l.employee.linkedUserId === auth.active.userId).map((l) => l.id)); // HR VIS-5e · A ◂ G7 3b
+  let canDecideAny = false; // HR VIS-5e · A ◂ G7 3b
+  for (const p of holdsDecideKey ? pending : []) { // HR VIS-5e · A ◂ G7 3b (ลำดับเดียวกับรายการที่แสดง)
+    if (ownLeaveIds.has(p.id)) continue; // HR VIS-5e · A ◂ G7 3b
+    if ((await leaveBranchRefusal(ctx, viewer, p.id)) === null) { canDecideAny = true; break; } // HR VIS-5e · A ◂ G7 3b
+  } // HR VIS-5e · A ◂ G7 3b
   const anyHours = policies.some((p) => p.allowHours);
   const attachNote = policies.some((p) => p.attachmentAfterDays !== null);
   // ◂ HR H2.7
@@ -313,7 +321,8 @@ export async function HrLeaveSection({ systemId, flash, onRequest }: { systemId:
             {pending.map((it) => (
               <li key={it.id} className="flex min-h-[44px] flex-col justify-center rounded-lg border px-3 py-2 text-sm">
                 <span className="block truncate font-medium">{`${it.employeeName} · ${leaveTypeOf(tg, it.type)}`}</span>
-                <span className={`block text-xs ${muted}`}>{[dateRange(it.fromDate, it.toDate, lc), pendingMeta.get(it.id), it.reason].filter(Boolean).join(" · ")}</span>
+                <span className={`block whitespace-normal break-words text-xs ${muted}`}>{[dateRange(it.fromDate, it.toDate, lc), pendingMeta.get(it.id), it.reason].filter(Boolean).join(" · ")}</span>{/* HR VIS-5e · A ◂ G7 3b: ตัดบรรทัดแบบเดียวกับแถวปกติ */}
+                {pendingImpact.has(it.id) && impactOf(pendingImpact.get(it.id)!)}{/* HR VIS-5e · A ◂ G7 3b: บรรทัดผลกระทบต่อกะ เหมือนแถวปกติ */}
               </li>
             ))}
           </ul>
