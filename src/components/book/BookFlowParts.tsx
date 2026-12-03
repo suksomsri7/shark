@@ -19,7 +19,7 @@ export function BookSteps({ current, locale }: { current: BookStepKey; locale: B
         {BOOK_STEP_KEYS.map((k, i) => (
           <li key={k} aria-current={i === at ? "step" : undefined} className="flex flex-col gap-1">
             <span className={`h-1 rounded-full ${i <= at ? "bg-[color:var(--color-ink)]" : "bg-[color:var(--color-surface-3,#e5e7eb)]"}`} />
-            <span className={`truncate text-sm ${i === at ? "font-semibold" : "text-[color:var(--color-muted)]"}`}>{t(`steps.${k}`)}</span>
+            <span className={`text-sm ${i === at ? "break-words font-semibold" : "truncate text-[color:var(--color-muted)]"}`}>{t(`steps.${k}`)}</span>
           </li>
         ))}
       </ol>

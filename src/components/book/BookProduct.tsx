@@ -9,7 +9,7 @@ import { BookCalendar } from "./BookCalendar";
 import { BookFull } from "./BookFull"; // TRIPS W1.4a ▸ ◂
 import { BookSection, BookUntranslated, shopLang } from "./BookContent";
 import { BookCancel, BookPrices, bookMoney } from "./BookPrices";
-import { BookSelectBottom, BookSelectPanel, BookSummaryPanel, type BookSelectData } from "./BookSelect";
+import { BookSelectAnchor, BookSelectBottom, BookSelectPanel, BookSummaryPanel, type BookSelectData } from "./BookSelect";
 import { BookShell } from "./BookShell";
 import { bookDateNames, bookGmtOffset, bookT } from "./book-i18n";
 
@@ -82,10 +82,12 @@ export function BookProduct({ vm, carry, select, closed: closedByHold }: { vm: B
             </p>
           ) : null}
 
-          {/* TRIPS W1.4a ▸ ก้อนรอบเต็มของวันที่ขอ (ทางเลือกเป็นลิงก์ · ไม่ต้องมี JS) ◂ */}
-          {vm.full ? <BookFull full={vm.full} locale={vm.locale} /> : null}
-          <BookCalendar vm={vm} carry={carry} />
-          {select ? <BookSelectPanel data={select} locale={vm.locale} /> : null}
+          {/* TRIPS W1.4a ▸ ก้อนรอบเต็มของวันที่ขอ (ทางเลือกเป็นลิงก์ · ไม่ต้องมี JS) ◂ · W1.5a G1: มีก้อน + แผงเลือก ⇒ #book-select ครอบตั้งแต่ก้อน */}
+          <BookSelectAnchor on={!!(vm.full && select)}>
+            {vm.full ? <BookFull full={vm.full} locale={vm.locale} /> : null}
+            <BookCalendar vm={vm} carry={carry} />
+            {select ? <BookSelectPanel data={select} locale={vm.locale} anchor={!vm.full} /> : null}
+          </BookSelectAnchor>
           {sel ? <BookPrices price={price} locale={vm.locale} /> : null}
           <BookSection testId="book-itinerary" title={t("product.itinerary")} value={vm.product.itinerary} locale={vm.locale} />
           <BookSection testId="book-includes" title={t("product.includes")} value={vm.product.includes} locale={vm.locale} />

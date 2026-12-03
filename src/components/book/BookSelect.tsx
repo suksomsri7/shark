@@ -1,6 +1,7 @@
 // components/book/BookSelect.tsx — เลือกคน · รับส่ง · รายการเสริม + สรุปราคา + ปุ่มถือที่ (ภาพ 01ข · 19) · RUN TRIPS W1.2a
 // ทั้งเส้นใช้ได้โดยไม่มี JS: ปุ่ม − + = ปุ่มส่งของฟอร์ม GET (ฟอร์มละปุ่ม พาการเลือกทั้งหมดไปกับลิงก์) · รับส่ง/รายการเสริม = ฟอร์ม GET + ปุ่ม "คำนวณราคาใหม่"
 // · ถือที่ = <form action={server action}> (nonce + ยอดที่เห็น) · ยอดทุกตัวจาก VM (บริการราคา) — ไฟล์นี้ไม่คิดเงิน
+import type { ReactNode } from "react";
 import { bookHref } from "@/lib/platform/trips-public-core";
 import {
   selectionPeople,
@@ -48,8 +49,13 @@ function ageText(t: ReturnType<typeof bookT>, min: number | null, max: number | 
   return "";
 }
 
+/** เป้า #book-select (ฟอร์ม GET · ปุ่มแถบล่าง · URL หลังถือที่ไม่สำเร็จตอนปิด JS) — on ⇒ ครอบก้อนรอบเต็มถึงแผงเลือก ให้ลูกค้าเห็นเหตุก่อน (W1.5a G1) */
+export function BookSelectAnchor({ on, children }: { on: boolean; children: ReactNode }) {
+  return on ? <div id="book-select" className="flex min-w-0 flex-col gap-5">{children}</div> : <>{children}</>;
+}
+
 /** แผงเลือก (คอลัมน์หลัก): จำนวนคน · รับส่ง · รายการเสริม */
-export function BookSelectPanel({ data, locale }: { data: BookSelectData; locale: BookLocale }) {
+export function BookSelectPanel({ data, locale, anchor = true }: { data: BookSelectData; locale: BookLocale; anchor?: boolean }) {
   const t = bookT(locale);
   const o = data.options;
   const path = `${bookHref(data.shop, data.productSlug)}#book-select`;
@@ -58,7 +64,7 @@ export function BookSelectPanel({ data, locale }: { data: BookSelectData; locale
   const extraOn = (ref: string): boolean => data.state.extras.some((x) => x.ref === ref);
   const paxOnly: BookSelection = { pax: data.state.pax, extras: [], zone: null };
   return (
-    <section data-testid="book-select" id="book-select" className="flex flex-col gap-5 rounded-2xl border bg-[color:var(--color-surface)] p-5">
+    <section data-testid="book-select" id={anchor ? "book-select" : undefined} className="flex flex-col gap-5 rounded-2xl border bg-[color:var(--color-surface)] p-5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-lg font-semibold">{t("select.title")}</h2>
         <span className="text-sm text-[color:var(--color-ink-soft)]">
