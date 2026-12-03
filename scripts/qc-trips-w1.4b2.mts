@@ -975,24 +975,55 @@ try {
     return [...g.entries()].map(([k, rs]) => {
       const first = rs[0] ?? {}; const au = audits.find((a) => String(asRec(a.after)?.receiptIds ?? "").split(",").includes(String(first.id)));
       return { k, bookingId: String(first.bookingId), amountSatang: rs.reduce((s, r) => s + num(r.amountSatang), 0), tender: String(first.tender), reference: first.reference ?? null, outcome: rs.some((r) => r.dueId !== null) ? "REVIVED" : "REFUND",
-        reason: rs.some((r) => r.dueId !== null) ? null : (asRec(au?.after)?.reason ?? null), actorName: au ? (names.get(String(au.actorId)) ?? null) : null, at: first.createdAt as Date, n: rs.length };
+        reason: rs.some((r) => r.dueId !== null) ? null : (asRec(au?.after)?.reason ?? null), actorName: au ? (names.get(String(au.actorId)) ?? null) : null, at: first.createdAt as Date, n: rs.length, hasAudit: !!au /* ORACLE-EDIT T1.9b รอบ 3 */ };
     });
   };
-  await st("VM-13", "[vm] เงินสดรายวัน P10 (§3.4) วันของ TL: late.items = หนึ่งรายการต่อการกด (กลุ่มคีย์ rcv:late:<sha>) คิดจากฐาน · LV ฟื้นสองใบรับ = หนึ่งรายการ 300,000 REVIVED · ช่องต่อรายการ bookingId code amount(Σ) tender reference outcome reason(audit) · actorName = ชื่อผู้กดตรงตัว (ผู้ไม่มีชื่อ ⇒ null · L7) · atLocal มีเวลา HH:MM ของใบรับแรก · key ไม่ซ้ำ · count/sumSatang ตรง · truncated false · ไม่มีใบรับของเมื่อวาน (PRV) · ไม่มีเงินสดปกติ (NORM)", async () => {
-    needFix(); const exp1 = await lateGroupsOf(DAY_TL); const vm = await cashVM("oa", DAY_TL, NV); const l = asRec(vm.late) ?? {}; const items = asArr(l.items);
-    ok(exp1.length >= 5, `ฟิกซ์เจอร์ของวันน้อยไป (${exp1.length})`);
-    const lv = exp1.find((x) => x.bookingId === B("LV").id); eq([lv?.n, lv?.amountSatang, lv?.outcome], [2, 300_000, "REVIVED"], "LV ในฐาน");
-    eq([items.length, l.count, l.sumSatang, l.truncated], [exp1.length, exp1.length, exp1.reduce((s, x) => s + x.amountSatang, 0), false], "จำนวน/รวม");
-    eq(new Set(items.map((i) => i.key)).size, items.length, "key ไม่ซ้ำ");
+  // ═══ ORACLE-EDIT T1.9b รอบ 3 (ผู้เขียนข้อสอบ T1.9 · มติรอบ 11 — ฟิกซ์เจอร์ขึ้นกับนาฬิกา ไม่ใช่ข้อบกพร่องของสินค้า) ═══
+  //   ใบรับถูกบันทึกที่นาฬิกาฉีด (TL ± นาที) แต่แถว audit trips.booking.late_payment ได้ createdAt = เวลาจริงของฐาน ⇒ รันช่วง 00:00–03:00 เวลาไทย
+  //   audit ตกนอกหน้าต่างของตัวโหลด (createdAt < ต้นวันถัดจาก DAY_TL + 1 นาที · booking-screens.ts loadCashDayVM) ⇒ reason/actorName เป็น null
+  //   ของจริง audit อยู่ในธุรกรรมเดียวกับใบรับ ⇒ เวลาเดียวกัน: ข้อสอบเลื่อน createdAt ของแถว audit ที่ข้อสอบสร้างเอง (ร้านชั่วคราว tA เท่านั้น) ให้ = เวลาใบรับแรกใน receiptIds
+  //   (ทำซ้ำได้ · ไม่เปลี่ยนจำนวนแถว · ไม่แตะโค้ดสินค้า) — เรียกก่อนอ่านเงินสดรายวันใน VM-13 และ UI-12 (รวมแถวที่ข้อก่อนหน้าสร้างเพิ่ม)
+  const alignLateAudits = async (): Promise<number> => (await pool.query(
+    `UPDATE "AuditLog" a SET "createdAt" = r.at FROM (SELECT a2.id, min(e."createdAt") AS at FROM "AuditLog" a2 JOIN "TripMoneyEvent" e ON e."tenantId" = a2."tenantId" AND e.id = ANY(string_to_array(a2.after->>'receiptIds', ','))
+       WHERE a2."tenantId" = $1 AND a2.action = 'trips.booking.late_payment' GROUP BY a2.id) r WHERE a.id = r.id AND a."createdAt" IS DISTINCT FROM r.at`, [tA])).rowCount ?? 0;
+  /** ผลต่างระหว่างที่คาด (exp จากฐาน) กับรายการของตัวโหลด — รวมกติกาว่าทุกการกดต้องมี audit · REFUND ต้องมีเหตุ · ผู้กดต้องมีชื่อ (ยกเว้น NN ผู้ไม่มีชื่อ · L7) */
+  const vm13Bad = (exp1: Awaited<ReturnType<typeof lateGroupsOf>>, items: Rec[]): string[] => {
     const bad: string[] = []; const codes = new Map(Object.values(BK).map((b) => [b.id, b.code]));
     for (const x of exp1) {
+      if (!x.hasAudit) bad.push(`${codes.get(x.bookingId)}: ไม่มีแถว audit trips.booking.late_payment ของใบรับ`);
+      if (x.outcome === "REFUND" && !x.reason) bad.push(`${codes.get(x.bookingId)}: REFUND แต่ audit ไม่มีเหตุ`);
+      if (!x.actorName && x.bookingId !== BK.NN?.id) bad.push(`${codes.get(x.bookingId)}: ไม่มีผู้กด (actorName null)`);
       const it = items.find((i) => i.bookingId === x.bookingId && i.amountSatang === x.amountSatang && i.reference === x.reference); if (!it) { bad.push(`ไม่มีรายการของ ${codes.get(x.bookingId)} ${x.amountSatang}`); continue; }
       const want = [codes.get(x.bookingId), x.tender, x.outcome, x.reason];
       if (!isDeepStrictEqual([it.code, it.tender, it.outcome, it.reason ?? null], want)) bad.push(`${it.code}: ${fmt([it.code, it.tender, it.outcome, it.reason])} ต้อง ${fmt(want)}`);
       if ((it.actorName ?? null) !== x.actorName) bad.push(`${it.code}: actorName ${fmt(it.actorName)} ต้อง ${fmt(x.actorName)}`); // ORACLE รอบ 3: Q-B1 รับแล้ว (มีชื่อ) ⇒ ตรงตัว
       if (!String(it.atLocal ?? "").includes(hmBkk(x.at))) bad.push(`${it.code}: atLocal ${fmt(it.atLocal)}`);
     }
-    if (items.some((i) => i.bookingId === B("PRV").id || i.bookingId === B("NORM").id)) bad.push("มี PRV/NORM");
+    if (items.some((i) => i.bookingId === BK.PRV?.id || i.bookingId === BK.NORM?.id)) bad.push("มี PRV/NORM");
+    return bad;
+  };
+  await st("VM-13", "[vm] เงินสดรายวัน P10 (§3.4) วันของ TL: late.items = หนึ่งรายการต่อการกด (กลุ่มคีย์ rcv:late:<sha>) คิดจากฐาน · LV ฟื้นสองใบรับ = หนึ่งรายการ 300,000 REVIVED · ช่องต่อรายการ bookingId code amount(Σ) tender reference outcome reason(audit) · actorName = ชื่อผู้กดตรงตัว (ผู้ไม่มีชื่อ ⇒ null · L7) · atLocal มีเวลา HH:MM ของใบรับแรก · key ไม่ซ้ำ · count/sumSatang ตรง · truncated false · ไม่มีใบรับของเมื่อวาน (PRV) · ไม่มีเงินสดปกติ (NORM)", async () => {
+    needFix(); console.log(`  ℹ VM-13 นาฬิกาจริง ${new Date().toISOString()} (ไทย ${hmBkk(new Date())}) · DAY_TL ${DAY_TL} · เลื่อน createdAt ของ audit ${await alignLateAudits()} แถว`); // ORACLE-EDIT T1.9b รอบ 3
+    const exp1 = await lateGroupsOf(DAY_TL); const vm = await cashVM("oa", DAY_TL, NV); const l = asRec(vm.late) ?? {}; const items = asArr(l.items);
+    ok(exp1.length >= 5, `ฟิกซ์เจอร์ของวันน้อยไป (${exp1.length})`);
+    const lv = exp1.find((x) => x.bookingId === B("LV").id); eq([lv?.n, lv?.amountSatang, lv?.outcome], [2, 300_000, "REVIVED"], "LV ในฐาน");
+    eq([items.length, l.count, l.sumSatang, l.truncated], [exp1.length, exp1.length, exp1.reduce((s, x) => s + x.amountSatang, 0), false], "จำนวน/รวม");
+    eq(new Set(items.map((i) => i.key)).size, items.length, "key ไม่ซ้ำ");
+    const bad = vm13Bad(exp1, items);
+    // ORACLE-EDIT T1.9b รอบ 3 — ตัวควบคุม (ฐานจริง · คืนค่าทุกครั้ง): (ก) audit ของ RQ หายจากหน้าต่าง (createdAt + 2 วัน = อาการเดิมตอนตีหนึ่ง) ⇒ ตัวโหลดได้ reason/actorName null ⇒ แดง
+    //   (ข) audit ของ RQ ไม่มีผู้กด (actorId NULL) ⇒ แดง · (ค) audit ของ RQ หายจริง (เปลี่ยน action ชั่วคราว) ⇒ แดง · หลังคืนค่า ⇒ ไม่มีผลต่าง
+    const rqA = (await q<{ id: string; a: string | null }>(`SELECT a.id, a."actorId" AS a FROM "AuditLog" a WHERE a."tenantId" = $1 AND a.action = 'trips.booking.late_payment' AND a."targetId" = $2`, [tA, B("RQ").id]))[0];
+    ok(rqA?.a, "ตัวควบคุม: ไม่มี audit ของ RQ ที่มีผู้กด");
+    const ctlBad = async (mut: string, undo: string): Promise<string[]> => {
+      await q(mut, [rqA!.id]);
+      try { return vm13Bad(await lateGroupsOf(DAY_TL), asArr(asRec((await cashVM("oa", DAY_TL, NV)).late)?.items)).filter((x) => x.startsWith(String(B("RQ").code))); } finally { await q(undo, [rqA!.id, rqA!.a]); await alignLateAudits(); }
+    };
+    const cA = await ctlBad(`UPDATE "AuditLog" SET "createdAt" = "createdAt" + interval '2 days' WHERE id = $1`, `UPDATE "AuditLog" SET "actorId" = $2 WHERE id = $1`);
+    const cB = await ctlBad(`UPDATE "AuditLog" SET "actorId" = NULL WHERE id = $1`, `UPDATE "AuditLog" SET "actorId" = $2 WHERE id = $1`);
+    const cC = await ctlBad(`UPDATE "AuditLog" SET action = 'qc.hidden.late_payment' WHERE id = $1`, `UPDATE "AuditLog" SET action = 'trips.booking.late_payment', "actorId" = $2 WHERE id = $1`);
+    const back = vm13Bad(await lateGroupsOf(DAY_TL), asArr(asRec((await cashVM("oa", DAY_TL, NV)).late)?.items)).filter((x) => x.startsWith(String(B("RQ").code)));
+    console.log(`  ℹ VM-13 ตัวควบคุม: หน้าต่าง ${cA.length} · ไม่มีผู้กด ${cB.length} · audit หาย ${cC.length} · หลังคืน ${back.length} (${fmt(cA[0] ?? "")})`);
+    ok(cA.length > 0 && cB.length > 0 && cC.length > 0 && back.length === 0, `ตัวควบคุม: ${fmt({ cA, cB, cC, back })}`);
     ok(bad.length === 0, bad.slice(0, 5).join(" · "));
   });
   await st("VM-14", "[vm] กระทบยอด P10: Σ late.sumSatang ≤ receivedSatang ของวัน · ต่อวิธีจ่าย Σ รายการ late ≤ byTender[วิธี].receivedSatang (เป็นรายการย่อย ไม่ใช่ยอดเพิ่ม) · NORM เงินสด 100,000 อยู่ใน byTender.CASH · วันเมื่อวาน (PRV) มีรายการ late 1 รายการ 100,000 · วันที่ไม่มีอะไร (2020-01-01) ⇒ late.items ว่าง count 0 · ผู้ระดับใช้งานล้วน (lvl) ⇒ FORBIDDEN (ด่านเดิม)", async () => {
@@ -1234,7 +1265,9 @@ try {
     ok(has(await bookingsPage("oa", { b: B("RV").id }), "trips-bk-late") && !has(await bookingsPage("lvl", { b: B("RV").id }), "trips-bk-late"), "ปุ่มตามสิทธิ์บนหน้า");
   });
   await st("UI-12", "[render] เงินสดรายวัน (ภาพ 24 · CashDialog กับ VM จริงของวัน TL): ส่วน trips-cash-late หัว lateTitle · แถว trips-cash-late-row = จำนวนรายการ · แต่ละแถวมีรหัส · ยอด · เลขอ้างอิง · \"บันทึกโดย\" + ชื่อหรือ \"—\" · ผล (ยืนยันการจองเดิม / เปิดคำขอคืน (เหตุ)) · ลิงก์เปิดลิ้นชัก (?b=) · ไม่เป็น <table> · trips-cash-late-total มี \"{n} รายการ\" + ยอดรวม · วันว่าง ⇒ ไม่มีส่วน · en ไม่มีไทยในส่วน", async () => {
+    await alignLateAudits(); // ORACLE-EDIT T1.9b รอบ 3: audit ที่ข้อก่อนหน้าสร้างเพิ่มให้ตรงเวลาใบรับ (ฟิกซ์เจอร์ไม่ขึ้นกับนาฬิกา · ดู VM-13)
     const vm = await cashVM("oa", DAY_TL, NV); const items = asArr(asRec(vm.late)?.items); const h = cashOf(vm); const sec = byTestid(h, "trips-cash-late"); const bad: string[] = [];
+    if (items.some((it) => it.outcome === "REFUND" && !it.reason)) bad.push(`รายการ REFUND ไม่มีเหตุจากตัวโหลด: ${items.filter((it) => it.outcome === "REFUND" && !it.reason).map((it) => String(it.code)).join(",")}`); // ORACLE-EDIT T1.9b รอบ 3: ไม่ปล่อย "reason.null" ผ่าน
     if (!sec) bad.push("ไม่มี trips-cash-late"); if (/<table\b/.test(sec)) bad.push("เป็นตาราง"); if (!unent(sec).includes(tpl("th", "bookings.cash.lateTitle"))) bad.push("ไม่มีหัว");
     const rows = allByTestid(sec, "trips-cash-late-row"); if (rows.length !== items.length) bad.push(`แถว ${rows.length} ≠ ${items.length}`);
     for (const it of items) {

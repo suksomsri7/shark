@@ -448,7 +448,8 @@ try {
     ok(BASE, "ไม่มี session/trips"); ok(t19ControlOk(ROOT), "ตัวควบคุม: ตัวช่วยเลน T1.9 ต้องปฏิเสธไฟล์นอกตาราง/เกินงบ");
     // ตัวควบคุมข้อยกเว้นรอบ b: นอกตาราง b / เกินงบ b ⇒ ไม่ยกเว้น · พอดีงบ ⇒ ยกเว้น
     // ORACLE-EDIT T1.9b รอบ 2 (มติรอบ 8 + 9): ขอบใหม่ onboarding.ts +62/−6 · core +30/−4 · onboarding-labels.ts ใหม่ ≤ +40
-    eq([t19bBudgetOk(SVC, 63, 0), t19bBudgetOk(SVC, 62, 7), t19bBudgetOk(SVC, 62, 6), t19bBudgetOk(CORE, 31, 0), t19bBudgetOk(CORE, 30, 5), t19bBudgetOk(CORE, 30, 4), t19bBudgetOk(M + "onboarding-labels.ts", 41, 0), t19bBudgetOk(M + "onboarding-labels.ts", 40, 0),
+    // ORACLE-EDIT T1.9b รอบ 3 (มติรอบ 10/11): onboarding.ts รวม ≤ +75/−8 — +76/−0 · +75/−9 ⇒ ไม่ยกเว้น · +75/−8 ⇒ ยกเว้น
+    eq([t19bBudgetOk(SVC, 76, 0), t19bBudgetOk(SVC, 75, 9), t19bBudgetOk(SVC, 75, 8), t19bBudgetOk(CORE, 31, 0), t19bBudgetOk(CORE, 30, 5), t19bBudgetOk(CORE, 30, 4), t19bBudgetOk(M + "onboarding-labels.ts", 41, 0), t19bBudgetOk(M + "onboarding-labels.ts", 40, 0),
       t19bBudgetOk(M + "products.ts", 1, 0), t19bBudgetOk("src/components/trips/ProductsScreen.tsx", 7, 0), t19bBudgetOk(ACT, 1, 0)],
       [false, false, true, false, false, true, false, true, false, false, false], "ตัวควบคุม t19bBudgetOk");
     const allowed = new Set(A_FILES.map(([f]) => f));
@@ -905,6 +906,9 @@ try {
     //   ถ้าคำขอที่สองมาไม่ถึงล็อกใน 3.5 วิ (เครื่องช้า) ⇒ ปล่อยก่อน (กัน timeout 5 วิของธุรกรรม Prisma) · นับเป็นคู่ไม่บังคับ แต่ผลยังต้องถูก · ต้องบังคับได้ ≥ 1 คู่ (ตัวควบคุมของกลไก)
     const PP_KEY = "trips.setup.promptpay";
     const lockWaiters = async (tenant: string) => (await q<{ n: number }>(`SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND objsubid = 2 AND classid::text::bigint = (hashtext($1)::bigint & 4294967295) AND objid::text::bigint = (hashtext($2)::bigint & 4294967295)`, [PP_KEY, tenant]))[0]?.n ?? 0;
+    // ORACLE-EDIT T1.9b รอบ 3 (มติรอบ 11): เวลาสร้าง/แก้ของแถว (ข้อความ ISO ความละเอียด µs จากฐาน) · overwritten = updatedAt ≠ createdAt
+    const ppStamps = async (tenant: string) => q<{ p: string; c: string; u: string }>(`SELECT "promptpayId" AS p, to_char("createdAt", 'YYYY-MM-DD"T"HH24:MI:SS.US') AS c, to_char("updatedAt", 'YYYY-MM-DD"T"HH24:MI:SS.US') AS u FROM "PaymentProfile" WHERE "tenantId" = $1`, [tenant]);
+    const overwritten = (r: { c: string; u: string }) => r.c !== r.u;
     const ppRows = async (tenant: string) => (await q<{ p: string }>(`SELECT "promptpayId" AS p FROM "PaymentProfile" WHERE "tenantId" = $1`, [tenant])).map((x) => x.p);
     await st("R-7", "[service] U1 (ไม่ขึ้นกับจังหวะ): 30 คู่ เจ้าของ ∥ ผู้จัดการ ตั้งพร้อมเพย์พร้อมกัน (ร้านไม่มีแถว · ข้อสอบถือล็อกของร้านจนทั้งคู่ค้างที่ล็อก แล้วปล่อย) ⇒ ทุกคู่สำเร็จ 1 · อีกคน RECEIVER_EXISTS · แถว = เลขผู้ชนะ · ไม่มีคำขอจบระหว่างถือล็อก · บังคับได้ ≥ 1 คู่", async () => {
       const seen: Record<string, number> = {}; let forced = 0; const bad: string[] = [];
@@ -951,6 +955,13 @@ try {
       const slow = dur.map((d, i) => [i, d] as const).filter(([, d]) => d === undefined || d > 15_000); ok(slow.length === 0 && dur.filter((x) => x !== undefined).length === 12, `คืนผลช้ากว่า 15 วิ/ค้าง: ${fmt(slow)}`);
       const win = nums[rs.findIndex((r) => r.ok === true)]; eq(await ppRows(tE), [win], "แถวหลังจบ");
       await new Promise((r) => setTimeout(r, 1500)); eq(await ppRows(tE), [win], "แถวหลังรอ 1.5 วิ (ไม่มีการเขียนทับตามหลัง)");
+      // ORACLE-EDIT T1.9b รอบ 3 (มติรอบ 11): อ่านแถวผู้ชนะตรง ๆ — ร้านนี้มีแถวเดียวพอดี · updatedAt = createdAt (สร้างแล้วไม่ถูกเขียนทับ แม้เลขเดิม)
+      const rows = await ppStamps(tE);
+      INFO.push(`R-7b แถวผู้ชนะ: ${rows.length} แถว · createdAt ${rows[0]?.c ?? "-"} · updatedAt ${rows[0]?.u ?? "-"} · เท่ากัน ${rows.length === 1 && !overwritten(rows[0]!)}`);
+      eq(rows.length, 1, "จำนวนแถวของร้าน"); eq(rows[0]?.p, win, "เลขในแถว"); ok(!overwritten(rows[0]!), `แถวถูกเขียนทับหลังสร้าง: createdAt ${rows[0]?.c} · updatedAt ${rows[0]?.u}`);
+      // ตัวควบคุม: เขียนทับด้วยเลขเดิม (ตัวตรวจเลขมองไม่เห็น) ⇒ ตัวตรวจ updatedAt ต้องจับได้
+      await q(`UPDATE "PaymentProfile" SET "promptpayId" = $2, "updatedAt" = "createdAt" + interval '1 millisecond' WHERE "tenantId" = $1`, [tE, win]);
+      const after = await ppStamps(tE); ok(after.length === 1 && after[0]!.p === win && overwritten(after[0]!), `ตัวควบคุม: เขียนทับเลขเดิมแล้วตัวตรวจไม่จับ ${fmt(after)}`);
     });
     await st("R-7c", "[service] ตัวควบคุมของ R-7 (กลไกบังคับจังหวะ): ข้อสอบถือล็อกของร้าน ⇒ คำขอเดียวต้องค้างที่ล็อก (pg_locks เห็นผู้รอ 1) ไม่จบก่อนปล่อย · ปล่อยแล้วสำเร็จ · ตัวนับผู้รอของร้านอื่น = 0", async () => {
       await q(`DELETE FROM "PaymentProfile" WHERE "tenantId" = $1`, [tE]);
@@ -962,6 +973,8 @@ try {
         const otherShop = await lockWaiters(tK);
         await lc.query("COMMIT");
         const r = await call; ok(!done || w >= 1, "คำขอจบก่อนข้อสอบเห็นผู้รอ"); eq([w >= 1, otherShop], [true, 0], "ผู้รอที่ล็อก (ร้านนี้ · ร้านอื่น)"); okR(r, "หลังปล่อย"); eq(await ppRows(tE), [n], "แถว");
+        // ORACLE-EDIT T1.9b รอบ 3: ตัวควบคุมฝั่งบวกของตัวตรวจ updatedAt ใน R-7b — การสร้างครั้งเดียวไม่แข่ง ⇒ updatedAt = createdAt (ถ้าไม่เท่าแม้สร้างครั้งเดียว ตัวตรวจ R-7b พิสูจน์อะไรไม่ได้)
+        const st1 = await ppStamps(tE); ok(st1.length === 1 && !overwritten(st1[0]!), `สร้างครั้งเดียวแต่ updatedAt ≠ createdAt: ${fmt(st1)}`);
       } finally { await lc.query("ROLLBACK").catch(() => undefined); lc.release(); }
     });
   });

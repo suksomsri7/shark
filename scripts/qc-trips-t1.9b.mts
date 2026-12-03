@@ -140,7 +140,7 @@ const B_FILES: [string, number, number][] = [
   [STEP_FILES[0], 0, 260], [STEP_FILES[1], 0, 260], [STEP_FILES[2], 0, 260], [STEP_FILES[3], 0, 260], [PARTS, 0, 230],
   [MSG_TH, 0, 275], [MSG_EN, 0, 275], [INV, 0, 600], [VIS, 2, 50], // ORACLE-EDIT รอบ 1: ข้อความ ≤ +260/−0 (มติรอบ 6 T1) · รอบ 2: ≤ +275 (มติรอบ 8)
   // ORACLE-EDIT รอบ 1: ข้อยกเว้นบริการรอบ b (มติรอบ 5 R1 + รอบ 6 T3 · รวมทั้งรอบ) · รอบ 2: core ≤ +30/−4 (มติรอบ 8) · onboarding.ts ≤ +62/−6 (มติรอบ 9 W2) · onboarding-labels.ts ใหม่ ≤ +40 (V11)
-  [SVC_CORE, 4, 30], [SVC_MAIN, 6, 62], [SVC_LABELS, 0, 40],
+  [SVC_CORE, 4, 30], [SVC_MAIN, 8, 75], [SVC_LABELS, 0, 40], // ORACLE-EDIT รอบ 3: onboarding.ts รวม ≤ +75/−8 (มติรอบ 10/11)
 ];
 /** ไฟล์ของผู้เขียนข้อสอบ/ผู้คุม (ไม่นับเป็นการแตะของ builder) */
 const ORACLE_FILES = new Set<string>([...T19_ORACLE, "scripts/qc-trips-t1.9b.mts", "scripts/trips-lane-t19.mts"]);
@@ -543,7 +543,7 @@ try {
     eq(scopeBad([PS, "src/lib/modules/trips/products.ts", "src/app/app/u/[unitSlug]/trips/layout.tsx"]), ["src/lib/modules/trips/products.ts", "src/app/app/u/[unitSlug]/trips/layout.tsx"], "ตัวควบคุม scopeBad");
     eq([budgetBad(PS, 7, 0), budgetBad(PS, 6, 1), budgetBad(PS, 6, 0), budgetBad(PARTS, 231, 0), budgetBad(PARTS, 230, 0), budgetBad(TRIPS_INDEX, 10, 2)], [true, true, false, true, false, false], "ตัวควบคุม budgetBad");
     // ORACLE-EDIT รอบ 2 (มติรอบ 8 + 9): ขอบงบใหม่ — เกินหนึ่งบรรทัด ⇒ แดง · พอดี ⇒ เขียว · บริการ trips อื่นยังนอกตาราง
-    eq([budgetBad(SVC_CORE, 31, 0), budgetBad(SVC_CORE, 30, 5), budgetBad(SVC_CORE, 30, 4), budgetBad(SVC_MAIN, 63, 0), budgetBad(SVC_MAIN, 62, 7), budgetBad(SVC_MAIN, 62, 6), budgetBad(MSG_TH, 276, 0), budgetBad(MSG_EN, 275, 0), budgetBad(MSG_EN, 275, 1),
+    eq([budgetBad(SVC_CORE, 31, 0), budgetBad(SVC_CORE, 30, 5), budgetBad(SVC_CORE, 30, 4), budgetBad(SVC_MAIN, 76, 0), budgetBad(SVC_MAIN, 75, 9), budgetBad(SVC_MAIN, 75, 8), /* ORACLE-EDIT รอบ 3: ขอบ +75/−8 */ budgetBad(MSG_TH, 276, 0), budgetBad(MSG_EN, 275, 0), budgetBad(MSG_EN, 275, 1),
       budgetBad(SVC_LABELS, 41, 0), budgetBad(SVC_LABELS, 40, 1), budgetBad(SVC_LABELS, 40, 0), budgetBad(PAGE, 81, 0), budgetBad(PAGE, 80, 0), ...[WIZ, ...STEP_FILES].flatMap((f) => [budgetBad(f, 261, 0), budgetBad(f, 260, 0)])],
       [true, true, false, true, true, false, true, false, true, true, true, false, true, false, ...[WIZ, ...STEP_FILES].flatMap(() => [true, false])], "ตัวควบคุมงบรอบ 8 + 9");
     eq(scopeBad(["src/lib/modules/trips/onboarding-actions.ts", "src/lib/modules/trips/prices.ts", SVC_MAIN, SVC_LABELS, "src/lib/modules/trips/onboarding-labels2.ts", "src/components/trips/setup-labels.ts"]), ["src/lib/modules/trips/onboarding-actions.ts", "src/lib/modules/trips/prices.ts", "src/lib/modules/trips/onboarding-labels2.ts", "src/components/trips/setup-labels.ts"], "ตัวควบคุม scopeBad บริการ (รอบ 2: ไฟล์ใหม่ที่อนุญาตมีไฟล์เดียว)");
@@ -552,6 +552,15 @@ try {
     const firstA = git(["log", "--format=%H", "--diff-filter=A", tip || "HEAD", "--", "src/lib/modules/trips/onboarding-actions.ts"]).trim().split("\n").pop() ?? "";
     ok(firstA, "หา commit ที่เพิ่ม onboarding-actions.ts ไม่ได้ (ตัวควบคุม)");
     const ctl = rawChanged(`${firstA}^`, false); ok(ctl.includes("src/lib/modules/trips/onboarding-actions.ts") && scopeBad(ctl).includes("src/lib/modules/trips/onboarding-actions.ts"), `ตัวควบคุม git: ${fmt(ctl.slice(0, 5))}`);
+    // ORACLE-EDIT รอบ 3 (มติรอบ 11): ไฟล์ข้อสอบที่ผู้เขียนข้อสอบแก้บนเลน (ORACLE_FILES ⊇ T19_ORACLE · รวม qc-trips-a1.4a1.mts ของ 59e3139d2) ไม่นับ —
+    //   แต่ยกเว้นได้เฉพาะเมื่อทุก commit (ไม่นับ merge) ที่แตะไฟล์นั้นตั้งแต่ merge-base เป็น commit ข้อสอบ ("qc(") · ผู้สร้างแตะไฟล์ข้อสอบ ⇒ แดง
+    const touchers = (f: string) => git(["log", "--no-merges", "--format=%s", `${BASE}..HEAD`, "--", lit(f)]).split("\n").filter(Boolean);
+    const oracleOnly = (f: string) => touchers(f).every((x) => /^qc\(/.test(x));
+    ok(ORACLE_FILES.has("scripts/qc-trips-a1.4a1.mts") && !ORACLE_FILES.has("scripts/trips-fixture.mts") && !ORACLE_FILES.has(INV), "ตัวควบคุม ORACLE_FILES");
+    eq(scopeBad(["scripts/qc-trips-a1.4a1.mts", "src/lib/modules/trips/products.ts", "scripts/trips-fixture.mts"].filter((f) => !ORACLE_FILES.has(f))), ["src/lib/modules/trips/products.ts", "scripts/trips-fixture.mts"], "ตัวควบคุม: ไฟล์ไม่ใช่ข้อสอบที่ผู้สร้างแตะยังถูกจับ");
+    ok(touchers(SVC_MAIN).length > 0 && !oracleOnly(SVC_MAIN) && touchers(INV).length > 0 && !oracleOnly(INV) && oracleOnly("scripts/qc-trips-a1.4a1.mts"), `ตัวควบคุม oracleOnly: ${fmt(touchers(INV).map((x) => x.slice(0, 20)))}`);
+    const forged = rawChanged(BASE, false).filter((f) => ORACLE_FILES.has(f) && !same(f) && !fromMainMerge(ROOT, f) && !changedOnlyByMainMerge(ROOT, BASE, f) && !oracleOnly(f));
+    ok(forged.length === 0, `ไฟล์ข้อสอบถูกแตะโดย commit ที่ไม่ใช่ข้อสอบ: ${forged.map((f) => `${f} (${touchers(f).filter((x) => !/^qc\(/.test(x)).map((x) => x.slice(0, 30)).join(" | ")})`).join(", ")}`);
     // ข้อจริง
     const ch = changedFiles(); const out = scopeBad(ch); ok(out.length === 0, `แตะไฟล์นอกขอบเขต: ${out.slice(0, 8).join(", ")}`);
     const over = ch.map((f) => { const [a, d] = numstat(f); return budgetBad(f, a, d) ? `${f} +${a}/−${d}` : ""; }).filter(Boolean); ok(over.length === 0, `เกินงบ: ${over.join(" · ")}`);
@@ -588,8 +597,9 @@ try {
     // ORACLE-EDIT รอบ 1 (มติรอบ 5 R1 + รอบ 6 T3): onboarding-core.ts / onboarding.ts ได้รับยกเว้นเฉพาะเมื่ออยู่ในงบ — เกินงบ/ไฟล์บริการอื่น ⇒ แดง
     // ORACLE-EDIT รอบ 2 (มติรอบ 8 + 9): งบ +30/−4 · +62/−6 · + ไฟล์ใหม่ onboarding-labels.ts ≤ +40 (V11 · บริสุทธิ์ — ตรวจที่ V11)
     const svcExempt = (f: string, a: number, d: number) => (f === SVC_CORE || f === SVC_MAIN || f === SVC_LABELS) && !budgetBad(f, a, d);
-    eq([svcExempt(SVC_MAIN, 62, 6), svcExempt(SVC_MAIN, 63, 0), svcExempt(SVC_CORE, 30, 5), svcExempt(SVC_LABELS, 40, 0), svcExempt(SVC_LABELS, 41, 0), svcExempt("src/lib/modules/trips/onboarding-actions.ts", 1, 0), svcExempt("src/lib/modules/trips/prices.ts", 0, 0)],
-      [true, false, false, true, false, false, false], "ตัวควบคุมข้อยกเว้น R1+T3 · รอบ 8 + 9");
+    // ORACLE-EDIT รอบ 3 (มติรอบ 10/11): onboarding.ts ≤ +75/−8 — +76/−0 · +75/−9 ⇒ ไม่ยกเว้น
+    eq([svcExempt(SVC_MAIN, 75, 8), svcExempt(SVC_MAIN, 76, 0), svcExempt(SVC_MAIN, 75, 9), svcExempt(SVC_CORE, 30, 5), svcExempt(SVC_LABELS, 40, 0), svcExempt(SVC_LABELS, 41, 0), svcExempt("src/lib/modules/trips/onboarding-actions.ts", 1, 0), svcExempt("src/lib/modules/trips/prices.ts", 0, 0)],
+      [true, false, false, false, true, false, false, false], "ตัวควบคุมข้อยกเว้น R1+T3 · รอบ 8 + 9 + 10");
     const hit = changedFiles().filter((f) => re.some((x) => x.test(f)) && !svcExempt(f, ...numstat(f))); ok(hit.length === 0, `แตะ: ${hit.slice(0, 6).map((f) => `${f} +${numstat(f).join("/−")}`).join(", ")}`);
   });
 

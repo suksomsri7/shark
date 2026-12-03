@@ -8,6 +8,7 @@
 //          งบที่ใบไม่ให้ตัวเลข (ลบของ visual-trips · ทะเบียนปุ่ม) = งบชั่วคราวของผู้เขียนข้อสอบ — รอผู้คุมยืนยัน (ledger/wo-notes/trips-T1.9b.md)
 //   ORACLE-EDIT T1.9b รอบ 1 (ผู้เขียนข้อสอบ · มติรอบ 5 R1 · รอบ 6 T1 T3): ข้อความ ≤ +260/−0 · onboarding-core.ts ≤ +16/−2 · onboarding.ts ≤ +20/−2 (อยู่ใน T19B_FILES · ตัวควบคุมพิสูจน์ขอบ)
 //   ORACLE-EDIT T1.9b รอบ 2 (ผู้เขียนข้อสอบ · มติรอบ 8 งบใหม่ + รอบ 9 W2): จอ ≤ +260 ต่อไฟล์ · SetupParts ≤ +230 · setup/page ≤ +80 · ข้อความ ≤ +275 · onboarding.ts ≤ +62/−6 · onboarding-core.ts ≤ +30/−4 · ไฟล์ใหม่ onboarding-labels.ts ≤ +40 (V11)
+//   ORACLE-EDIT T1.9b รอบ 3 (ผู้เขียนข้อสอบ · มติรอบ 10/11): onboarding.ts รวม ≤ +75/−8 · T19_ORACLE + qc-trips-a1.4a1.mts (แก้โดยผู้เขียนข้อสอบ 59e3139d2)
 //   ไฟล์ข้อสอบ/ตัวช่วยที่แก้ด้วย ORACLE-EDIT ในใบ T1.9 (T19_ORACLE) ไม่ใช่โค้ดของผู้สร้าง ⇒ ไม่นับ
 //   ตัวควบคุม (positive control) ในตัว: ครั้งแรกที่เรียก ตรวจว่าตัวช่วยปฏิเสธไฟล์นอกตาราง/เกินงบ — ตัวควบคุมไม่ผ่าน ⇒ คืน false ทุกไฟล์ (ข้อขอบเขตของใบอื่นแดง ไม่เงียบ)
 //   หลังรวม T1.9a เข้า session/trips ทุกไฟล์ตรงกับ session/trips ⇒ ตัวช่วยนี้ไม่มีผล (ข้อเดิมตัดด้วย same()/sameAsSession ของตัวเอง)
@@ -48,7 +49,7 @@ export const T19B_FILES: readonly (readonly [string, number, number])[] = [
   // ORACLE-EDIT T1.9b รอบ 1: ข้อยกเว้นรอบ b ของบริการ (มติรอบ 5 R1 + รอบ 6 T3 · รวมทั้งรอบ เทียบ merge-base หลังรวม T1.9a)
   // ORACLE-EDIT T1.9b รอบ 2: มติรอบ 8 (onboarding-core.ts รวม ≤ +30/−4) + รอบ 9 W2 (onboarding.ts รวม ≤ +62/−6) + ไฟล์ใหม่บริสุทธิ์ของ V11 (≤ +40)
   [M + "onboarding-core.ts", 4, 30],
-  [M + "onboarding.ts", 6, 62],
+  [M + "onboarding.ts", 8, 75], // ORACLE-EDIT T1.9b รอบ 3: มติรอบ 10 (รวม ≤ +75/−8)
   [M + "onboarding-labels.ts", 0, 40],
 ];
 /** งบของไฟล์ T1.9b (บริสุทธิ์ · ใช้เป็นตัวควบคุมได้) — ไม่อยู่ในตาราง ⇒ false */
@@ -68,6 +69,7 @@ export const T19_ORACLE: readonly string[] = [
   "scripts/qc-trips-t1.1.mts", "scripts/qc-trips-t1.2.mts", "scripts/qc-trips-t1.3.mts", "scripts/qc-trips-t1.4.mts", "scripts/qc-trips-t1.6.mts",
   "scripts/qc-trips-t1.7.mts", "scripts/qc-trips-t1.7a2.mts", "scripts/qc-trips-t1.8.mts",
   "scripts/qc-trips-w1.1.mts", "scripts/qc-trips-w1.2.mts", "scripts/qc-trips-w1.2b.mts", "scripts/qc-trips-w1.3.mts", "scripts/qc-trips-w1.4.mts", "scripts/qc-trips-w1.4b.mts", "scripts/qc-trips-w1.4b2.mts",
+  "scripts/qc-trips-a1.4a1.mts", // ORACLE-EDIT T1.9b รอบ 3: แก้โดยผู้เขียนข้อสอบ (59e3139d2 · fromT19Lane) ไม่ใช่ผู้สร้าง
 ];
 
 /** งบของไฟล์ T1.9a (บริสุทธิ์ · ใช้เป็นตัวควบคุมได้) — ไม่อยู่ในตาราง ⇒ false */
@@ -113,7 +115,8 @@ export function t19ControlOk(root: string): boolean {
     // ORACLE-EDIT T1.9b รอบ 1: ขอบงบใหม่ (R1+T3 · T1) — เกิน ⇒ false · พอดี ⇒ true
     // ORACLE-EDIT T1.9b รอบ 2 (มติรอบ 8 + 9): ขอบงบใหม่ — เกินหนึ่งบรรทัด ⇒ false · พอดี ⇒ true · ไฟล์อื่นใต้ trips/ ⇒ false
     && !t19bBudgetOk(M + "onboarding-core.ts", 31, 0) && !t19bBudgetOk(M + "onboarding-core.ts", 30, 5) && t19bBudgetOk(M + "onboarding-core.ts", 30, 4)
-    && !t19bBudgetOk(M + "onboarding.ts", 63, 0) && !t19bBudgetOk(M + "onboarding.ts", 62, 7) && t19bBudgetOk(M + "onboarding.ts", 62, 6)
+    // ORACLE-EDIT T1.9b รอบ 3 (มติรอบ 10): onboarding.ts รวม ≤ +75/−8 — เกินหนึ่งบรรทัด ⇒ false · พอดี ⇒ true
+    && !t19bBudgetOk(M + "onboarding.ts", 76, 0) && !t19bBudgetOk(M + "onboarding.ts", 75, 9) && t19bBudgetOk(M + "onboarding.ts", 75, 8)
     && !t19bBudgetOk(M + "onboarding-labels.ts", 41, 0) && !t19bBudgetOk(M + "onboarding-labels.ts", 40, 1) && t19bBudgetOk(M + "onboarding-labels.ts", 40, 0) && !t19bBudgetOk(M + "onboarding-label.ts", 1, 0)
     && !t19bBudgetOk(C + "SetupWizard.tsx", 261, 0) && t19bBudgetOk(C + "SetupWizard.tsx", 260, 0) && !t19bBudgetOk(C + "SetupStepLink.tsx", 261, 0) && t19bBudgetOk(C + "SetupStepProduct.tsx", 260, 0) && !t19bBudgetOk(C + "SetupStepProduct.tsx", 260, 1)
     && !t19bBudgetOk(C + "SetupParts.tsx", 231, 0) && t19bBudgetOk(C + "SetupParts.tsx", 230, 0) && !t19bBudgetOk(A + "trips/setup/page.tsx", 81, 0) && t19bBudgetOk(A + "trips/setup/page.tsx", 80, 0)
