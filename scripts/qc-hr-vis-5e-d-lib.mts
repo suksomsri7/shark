@@ -3,6 +3,7 @@
 //   (Next request scope as in qc-hr-h0.1 · fixtures in the qc-hr-lib house style · cleanup in finally · D-Z1 residue 0) · notes ledger/wo-notes/hr-VIS-5e-D-oracle.md
 //   🔴 this lib is the FIRST import of qc-hr-vis-5e.mts: AsyncLocalStorage must be on globalThis before any next/* module loads
 import { AsyncLocalStorage } from "node:async_hooks";
+import { tv2LostAt, tv2Only, tv2IsSrc, tv2View, tv2NowView, tv2DiffView } from "./qc-hr-tenant-v2-set.mjs"; // ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ shared predicate "TENANT-V2 change set" ◂
 import { type Any, type Def, rd, errText, fileAt, stripComments, qc4Env, makeFixtures, cleanupFx, residueOf, dbDate, tagOf } from "./qc-hr-lib.mjs";
 import { D_ACT, D_PAY, D_OPEN, D_OPEN_UI, D_APPR, D_NAMED, VIS5E_SHARED, dFnsOk, dSharedOk, dTops, hunksPos, hunksTextPos, laneOf, vis5eOk, pinnedBase, TH, EN, flatJ, type HkP, type Hk } from "./qc-hr-vis-5e-lib.mjs";
 (globalThis as Any).AsyncLocalStorage ??= AsyncLocalStorage;
@@ -98,11 +99,12 @@ export async function dRun(x: { BASE: string; chk: Chk; SUITE: string }): Promis
  const FILES = [D_ACT, D_PAY, D_OPEN, D_APPR, D_OPEN_UI], s1: string[] = [];
  if (laneOf(D_ACT) !== "D" || laneOf(D_PAY) !== "D" || laneOf(D_OPEN) !== "D") s1.push(`lanes ${laneOf(D_ACT)}/${laneOf(D_PAY)}/${laneOf(D_OPEN)}`);
  if (laneOf(D_APPR) !== "A" || !(VIS5E_SHARED[D_APPR] ?? []).includes("D") || laneOf(D_OPEN_UI) !== "B" || !(VIS5E_SHARED[D_OPEN_UI] ?? []).includes("D")) s1.push("shared files");
- for (const f of FILES) if (rd(f) !== (fileAt(BASE, f) ?? "") && vis5eOk(BASE, f) !== true) s1.push(`${nm(f)}: ${vis5eOk(BASE, f)}`);
+ for (const f of FILES) if (rd(f) !== (fileAt(BASE, f) ?? "") && !tv2Only(BASE, f) && vis5eOk(BASE, f) !== true) s1.push(`${nm(f)}: ${vis5eOk(BASE, f)}`); /* ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ TENANT-V2 change set (qc-hr-tenant-v2-set) ◂ */
  chk("D-S1", !s1.length, "registered · unchanged or accepted", L(s1));
  // D-S2
  const s2: string[] = [];
- for (const f of Object.keys(D_NAMED)) if (rd(f) !== at(f)) { const v = dFnsOk(f, at(f), rd(f), hunksPos(PIN, f)); if (v !== true) s2.push(`${nm(f)}: ${v}`); }
+ for (const f of Object.keys(D_NAMED)) if (tv2LostAt(PIN, f).length) s2.push(`${nm(f)}: a TENANT-V2 line of the pin was removed`); /* ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ a set line of the base may not disappear behind the view (tv2LostAt) ◂ */
+ for (const f of Object.keys(D_NAMED)) if (tv2NowView(f) !== tv2View(f, at(f))) { const v = dFnsOk(f, tv2View(f, at(f)), tv2NowView(f), tv2IsSrc(f) ? hunksTextPos(tv2DiffView(PIN, f)) : hunksPos(PIN, f)); if (v !== true) s2.push(`${nm(f)}: ${v}`); } /* ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ TENANT-V2 change set (qc-hr-tenant-v2-set) ◂ */
  const nowActs = rd(D_ACT), nowPay = rd(D_PAY), nowOpen = rd(D_OPEN);
  const keep: [string, string, RegExp][] = [[nowActs, "cancelLeaveAction", /requireTenant\(\)/], [nowActs, "cancelLeaveAction", /cancelLeave\(\s*\{\s*tenantId:\s*auth\.active\.tenantId,\s*systemId\s*\},\s*leaveId,\s*\{\s*actorUserId:\s*auth\.active\.userId,\s*hideForeign:\s*true\s*\}\s*\)/],
   [nowPay, "reverseRunAction", /assertHrCan\(auth,\s*"hr\.payroll\.reverse"\)/], [nowPay, "reverseRunAction", /assertRunAllBranches\(auth\)/], [nowPay, "reverseRunAction", /hrTargetOwned\(\{\s*tenantId:\s*auth\.active\.tenantId,\s*systemId\s*\}\)/], [nowPay, "reverseRunAction", /reverseRun\(ctx,\s*runId,\s*reason,\s*\{\s*userId:\s*auth\.active\.userId,\s*isOwner:\s*auth\.active\.role === "OWNER"\s*\}\)/],

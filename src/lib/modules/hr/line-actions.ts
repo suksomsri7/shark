@@ -5,6 +5,7 @@
 import { revalidatePath } from "next/cache";
 import { requireMembership, requireTenant } from "@/lib/core/context";
 import type { SelfActor } from "./self";
+import { hrTargetOwned } from "./hr-target"; // HR TENANT-V2 ◂
 import { adminUnlinkLine, LINE_LINK_TEXT, unlinkMyLine } from "./line-link";
 import { LINE_SETTINGS_TEXT, saveLineNotifyPolicy } from "./line-notify";
 import { HR_LINE_EVENTS } from "./line-rules";
@@ -30,6 +31,8 @@ export async function adminUnlinkLineAction(fd: FormData): Promise<{ ok: boolean
   const auth = await requireTenant();
   const systemId = field(fd, "systemId");
   if (!systemId) return { ok: false, reason: LINE_LINK_TEXT.notFound };
+  const employeeId = field(fd, "employeeId"); // HR TENANT-V2 ◂
+  if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }, { employeeId }))) return { ok: false, reason: LINE_LINK_TEXT.notFound }; // HR TENANT-V2 ▸ ระบบ HR + พนักงานต้องอยู่ในร้านผู้กด (ร้านอื่น/ไม่มีอยู่/ไม่ใช่ HR = คำตอบเดิม · ไม่เขียนอะไร · ก่อนล็อกใด ๆ) ◂
   const r = await adminUnlinkLine({ tenantId: auth.active.tenantId, systemId }, await actorOf(auth), { employeeId: field(fd, "employeeId") });
   if (r.ok) revalidatePath(`/app/sys/${systemId}/hr/employees/${field(fd, "employeeId")}`);
   return r.ok ? { ok: true } : { ok: false, reason: r.reason };
