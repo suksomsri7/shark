@@ -616,3 +616,10 @@ export { lateSplitOf, remainingReceiptsOf } from "./money-core";
 export type { FullRefundPath, LateSplit } from "./money-core";
 export { acceptLatePayment, quoteLatePayment, lateStateOf } from "./late-payment";
 export type { LatePaymentValue, LateQuoteValue, LateStateValue, LateFail } from "./late-payment";
+
+// TRIPS T1.9 ▸ ตัวช่วยเปิดร้าน 4 ขั้น: บริการ + ตัวเรียงลำดับ (ใบสั่ง ledger/trips-briefs/T1.9.md · a — จอ = b) ◂
+export { SETUP_BUSINESS_TYPES, SETUP_ERROR_CODES, SETUP_DEFAULT_ROWS, SETUP_TODO_KEYS, setupStepsOf, setupTodoOf, setupSlugOf, templateChangesOf, differsOf } from "./onboarding-core";
+export type { SetupVM, SetupStep, SetupTodoItem, SetupLineVM, SetupErrorCode, SetupBusinessType, TemplateChange } from "./onboarding-core";
+export { loadSetupGate, loadSetupVM, applySetupType, createSetupProduct, saveSetupPromptpay, openSetupBooking, previewSetupBooking } from "./onboarding";
+export type { SetupPreviewVM } from "./onboarding";
+// ◂ TRIPS T1.9

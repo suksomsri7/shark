@@ -131,3 +131,13 @@ export function ladderTiers(value: unknown): LadderTier[] | null {
   rows.sort((a, b) => b.from - a.from);
   return rows.map((r, i) => ({ pct: r.pct, from: r.from, to: i === 0 ? null : rows[i - 1].from - 1 }));
 }
+
+// ═══════════════ ลิงก์หน้าจองสาธารณะ (T1.9 ตัวช่วยเปิดร้าน · W3.2 ใช้ตัวเดียวกัน) ═══════════════
+/** หน้าจองของร้าน `<origin>/book/<ร้าน>` (OQ8 · รวมทุกหน่วยทัวร์ของร้าน) */
+export function bookShopUrl(origin: string, tenantSlug: string): string {
+  return `${origin}/book/${encodeURIComponent(tenantSlug)}`;
+}
+/** หน้าทริปบนหน้าจอง `<origin>/book/<ร้าน>/t/<slug>` (เส้นทาง app/book/[shop]/t/[productSlug]) */
+export function bookProductUrl(origin: string, tenantSlug: string, productSlug: string): string {
+  return `${bookShopUrl(origin, tenantSlug)}/t/${encodeURIComponent(productSlug)}`;
+}
