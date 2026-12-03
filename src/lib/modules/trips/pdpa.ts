@@ -743,5 +743,14 @@ export async function onBookerPartyErased(evt: { tenantId: string; payload: unkn
     UPDATE "TripBooking" SET "policySnapshot" = "policySnapshot" || '{"booker":{"v":1,"erased":true}}'::jsonb, "version" = "version" + 1, "updatedAt" = now()
     WHERE "tenantId" = ${evt.tenantId} AND ("bookerPartyId" = ANY(${ids}::text[]) OR "bookerPartyId" IN (SELECT "id" FROM ps))
       AND jsonb_typeof("policySnapshot") = 'object' AND "policySnapshot"->'booker' IS DISTINCT FROM '{"v":1,"erased":true}'::jsonb`;
+  // TRIPS T1.6a2 A6 ▸ ความยินยอมย้ายรอบของการจองของผู้จองนี้: ล้าง note + evidenceRef (คง channel · at · วันครบ) — ไม่ขึ้นกับว่าป้ายลบใน snapshot มีแล้วหรือยัง ◂
+  await tenantDb({ tenantId: evt.tenantId }).$executeRaw`
+    WITH RECURSIVE ps("id") AS (
+      SELECT "id" FROM "Party" WHERE "tenantId" = ${evt.tenantId} AND "id" = ANY(${ids}::text[])
+      UNION SELECT c."id" FROM "Party" c JOIN ps ON c."mergedIntoId" = ps."id" WHERE c."tenantId" = ${evt.tenantId}
+    )
+    UPDATE "TripDepartureCancelOutcome" o SET "consent" = o."consent" - 'note' - 'evidenceRef', "updatedAt" = now()
+    FROM "TripBooking" b WHERE o."bookingId" = b."id" AND o."tenantId" = ${evt.tenantId} AND b."tenantId" = ${evt.tenantId} AND o."consent" IS NOT NULL AND (o."consent"->>'note' IS NOT NULL OR o."consent"->>'evidenceRef' IS NOT NULL)
+      AND (b."bookerPartyId" = ANY(${ids}::text[]) OR b."bookerPartyId" IN (SELECT "id" FROM ps))`;
   return { n };
 }

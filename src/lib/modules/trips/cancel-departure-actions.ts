@@ -11,6 +11,8 @@ import { cancelDepartureWithBookings, resolveCancelledBooking } from "./cancel-d
 const FORBIDDEN = { ok: false as const, code: "FORBIDDEN", message: "ไม่มีสิทธิ์ทำรายการนี้" };
 const CANCEL_FIELDS = ["departureId", "kind", "reason", "confirmBookings", "expectedVersion", "idempotencyKey"] as const;
 const RESOLVE_FIELDS = ["bookingId", "expectedVersion", "choice", "reason", "idempotencyKey"] as const;
+/** T1.6a2 §9 · C5: ช่องของการย้าย (consentAt = datetime-local เวลาร้าน · action ไม่สร้างเวลาเอง · บริการตีความตามเขตเวลาหน่วย) */
+const MOVE_FIELDS = ["targetDepartureId", "consentChannel", "consentAt", "consentNote", "consentEvidenceRef", "balanceDueAt"] as const;
 const NUMERIC: ReadonlySet<string> = new Set(["confirmBookings", "expectedVersion"]);
 
 /** FormData หรือ object → ค่าของช่องที่รู้จักเท่านั้น (ตัวเลขแปลงเป็น number · ช่องว่างไม่ส่ง) */
@@ -46,9 +48,11 @@ export async function cancelDepartureWithBookingsAction(unitSlug: string, form: 
 
 /** ร้านบันทึกทางออกของการจอง: REFUND (refund.request) · NO_MONEY (booking.cancel) · MOVE (booking.edit · a2) */
 export async function resolveCancelledBookingAction(unitSlug: string, form: unknown) {
-  const f = fieldsOf(form, RESOLVE_FIELDS);
+  const f = fieldsOf(form, [...RESOLVE_FIELDS, ...MOVE_FIELDS]);
   const key = f.choice === "NO_MONEY" ? "trips.booking.cancel" : f.choice === "MOVE" ? "trips.booking.edit" : "trips.refund.request";
   const e = await enter(unitSlug, [key]);
   if (!e) return FORBIDDEN;
-  return resolveCancelledBooking(e.ctx, { ...f, unitId: e.unitId });
+  const { consentChannel: channel, consentAt: at, consentNote: note, consentEvidenceRef: evidenceRef, ...rest } = f; // T1.6a2 ▸ ช่องแบนของฟอร์ม ⇒ consent ของบริการ ◂
+  const consent = f.choice === "MOVE" && [channel, at, note].some((x) => x !== undefined) ? { channel, at, note, ...(evidenceRef === undefined ? {} : { evidenceRef }) } : undefined;
+  return resolveCancelledBooking(e.ctx, { ...rest, ...(consent ? { consent } : {}), unitId: e.unitId });
 }
