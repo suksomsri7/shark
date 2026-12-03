@@ -22,6 +22,7 @@
 // 🔴 APP_URL = https://qc-trips.invalid ระหว่างรัน · fetch ออกนอกเครื่องถูกปิด
 // รัน: bash scripts/iso.sh bash scripts/qc-trips.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-trips-t1.9b.mts   (ห้าม timeout ครอบ · ห้าม kill กลางคัน)
 // ORACLE-EDIT รอบ 2 (ผู้เขียนข้อสอบ · 3 ธ.ค. 2569 · มติรอบ 7–9): งบรอบ 8+9 (B_FILES · S-1 S-4 · onboarding-labels.ts) · UI-12 ตาม V9 · testid trips-setup-open-product (V2) · ส่วน R2: U2-1 W1-1 V6-1 W2-1 W3-1 V1-1…V1-4 V2-1 V3-1 V4-1 V5-1 V7-1 V8-1 V10-1 V11-1 V12-1…V12-3 · ฟิกซ์เจอร์ + 13 หน่วย
+// ORACLE-EDIT รอบ 4 (ผู้เขียนข้อสอบ · 4 ธ.ค. 2569 · มติรอบ 12–13): งบใหม่ (B_FILES · S-1 S-4) · กลุ่ม X1a–X1f (กุญแจกันซ้ำเทียบเนื้อหา · ลำดับนักล่า · พร้อมกัน · 0 รอบ) · X4 (ชี้ช่อง) · XV (X3 X5 X6 X7) · ร้านชั่วคราว tX · เครื่องเรนเดอร์สด (กดปุ่มจริง)
 // ผลที่ถูกต้องก่อนมีจอ: PC เขียว · S-1 S-3 S-4 เขียว (ขอบเขต: ยังไม่มีการแตะ + ตัวควบคุมพิสูจน์ว่าแดงได้) · AC PV-1 เขียว (ชั้น action ของ T1.9a ที่จอเรียก — ข้อถดถอย) · ที่เหลือ notBuilt
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -136,11 +137,12 @@ const SVC_LABELS = "src/lib/modules/trips/onboarding-labels.ts"; // ORACLE-EDIT 
 /** [ไฟล์, ลบได้สูงสุด, เพิ่มได้สูงสุด] — ตาราง §2 รอบ b (ไฟล์ใหม่ = [ไฟล์, 0, บรรทัดสูงสุด]) · visual-trips −2 · ทะเบียนปุ่ม 0/600 = งบชั่วคราวของผู้เขียนข้อสอบ (ใบไม่ให้ตัวเลข · รอผู้คุม) */
 const B_FILES: [string, number, number][] = [
   // ORACLE-EDIT รอบ 2 (มติรอบ 8 งบใหม่): หน้า ≤ +80 · จอ ≤ +260 ต่อไฟล์ · Parts ≤ +230 · ข้อความ ≤ +275
-  [PAGE, 0, 80], [TRIPS_INDEX, 2, 10], [UNIT_PAGE, 0, 1], [PROD_PAGE, 0, 6], [PS, 0, 6], [WIZ, 0, 260],
-  [STEP_FILES[0], 0, 260], [STEP_FILES[1], 0, 260], [STEP_FILES[2], 0, 260], [STEP_FILES[3], 0, 260], [PARTS, 0, 230],
-  [MSG_TH, 0, 275], [MSG_EN, 0, 275], [INV, 0, 600], [VIS, 2, 50], // ORACLE-EDIT รอบ 1: ข้อความ ≤ +260/−0 (มติรอบ 6 T1) · รอบ 2: ≤ +275 (มติรอบ 8)
+  // ORACLE-EDIT รอบ 4 (มติรอบ 12): จอ Setup*.tsx ≤ +300 ต่อไฟล์ · SetupParts ≤ +270 · ข้อความ ≤ +290 ต่อไฟล์
+  [PAGE, 0, 80], [TRIPS_INDEX, 2, 10], [UNIT_PAGE, 0, 1], [PROD_PAGE, 0, 6], [PS, 0, 6], [WIZ, 0, 300],
+  [STEP_FILES[0], 0, 300], [STEP_FILES[1], 0, 300], [STEP_FILES[2], 0, 300], [STEP_FILES[3], 0, 300], [PARTS, 0, 270],
+  [MSG_TH, 0, 290], [MSG_EN, 0, 290], [INV, 0, 600], [VIS, 2, 50], // ORACLE-EDIT รอบ 1: ข้อความ ≤ +260/−0 (มติรอบ 6 T1) · รอบ 2: ≤ +275 (มติรอบ 8) · รอบ 4: ≤ +290 (มติรอบ 12)
   // ORACLE-EDIT รอบ 1: ข้อยกเว้นบริการรอบ b (มติรอบ 5 R1 + รอบ 6 T3 · รวมทั้งรอบ) · รอบ 2: core ≤ +30/−4 (มติรอบ 8) · onboarding.ts ≤ +62/−6 (มติรอบ 9 W2) · onboarding-labels.ts ใหม่ ≤ +40 (V11)
-  [SVC_CORE, 4, 30], [SVC_MAIN, 8, 75], [SVC_LABELS, 0, 40], // ORACLE-EDIT รอบ 3: onboarding.ts รวม ≤ +75/−8 (มติรอบ 10/11)
+  [SVC_CORE, 4, 30], [SVC_MAIN, 10, 100], [SVC_LABELS, 0, 40], // ORACLE-EDIT รอบ 3: onboarding.ts รวม ≤ +75/−8 (มติรอบ 10/11) · รอบ 4: ≤ +100/−10 (มติรอบ 13)
 ];
 /** ไฟล์ของผู้เขียนข้อสอบ/ผู้คุม (ไม่นับเป็นการแตะของ builder) */
 const ORACLE_FILES = new Set<string>([...T19_ORACLE, "scripts/qc-trips-t1.9b.mts", "scripts/trips-lane-t19.mts"]);
@@ -541,10 +543,11 @@ try {
     ok(BASE, "ไม่มี session/trips");
     // ตัวควบคุม (1) ตัวจัดกลุ่ม: นอกตาราง/เกินงบ ⇒ แดง · ในงบ ⇒ เขียว
     eq(scopeBad([PS, "src/lib/modules/trips/products.ts", "src/app/app/u/[unitSlug]/trips/layout.tsx"]), ["src/lib/modules/trips/products.ts", "src/app/app/u/[unitSlug]/trips/layout.tsx"], "ตัวควบคุม scopeBad");
-    eq([budgetBad(PS, 7, 0), budgetBad(PS, 6, 1), budgetBad(PS, 6, 0), budgetBad(PARTS, 231, 0), budgetBad(PARTS, 230, 0), budgetBad(TRIPS_INDEX, 10, 2)], [true, true, false, true, false, false], "ตัวควบคุม budgetBad");
+    eq([budgetBad(PS, 7, 0), budgetBad(PS, 6, 1), budgetBad(PS, 6, 0), budgetBad(PARTS, 271, 0), budgetBad(PARTS, 270, 0), budgetBad(TRIPS_INDEX, 10, 2)], [true, true, false, true, false, false], "ตัวควบคุม budgetBad"); // ORACLE-EDIT รอบ 4: Parts +270
     // ORACLE-EDIT รอบ 2 (มติรอบ 8 + 9): ขอบงบใหม่ — เกินหนึ่งบรรทัด ⇒ แดง · พอดี ⇒ เขียว · บริการ trips อื่นยังนอกตาราง
-    eq([budgetBad(SVC_CORE, 31, 0), budgetBad(SVC_CORE, 30, 5), budgetBad(SVC_CORE, 30, 4), budgetBad(SVC_MAIN, 76, 0), budgetBad(SVC_MAIN, 75, 9), budgetBad(SVC_MAIN, 75, 8), /* ORACLE-EDIT รอบ 3: ขอบ +75/−8 */ budgetBad(MSG_TH, 276, 0), budgetBad(MSG_EN, 275, 0), budgetBad(MSG_EN, 275, 1),
-      budgetBad(SVC_LABELS, 41, 0), budgetBad(SVC_LABELS, 40, 1), budgetBad(SVC_LABELS, 40, 0), budgetBad(PAGE, 81, 0), budgetBad(PAGE, 80, 0), ...[WIZ, ...STEP_FILES].flatMap((f) => [budgetBad(f, 261, 0), budgetBad(f, 260, 0)])],
+    // ORACLE-EDIT รอบ 4 (มติรอบ 12–13): ขอบ onboarding.ts +100/−10 · ข้อความ +290 · จอ +300
+    eq([budgetBad(SVC_CORE, 31, 0), budgetBad(SVC_CORE, 30, 5), budgetBad(SVC_CORE, 30, 4), budgetBad(SVC_MAIN, 101, 0), budgetBad(SVC_MAIN, 100, 11), budgetBad(SVC_MAIN, 100, 10), budgetBad(MSG_TH, 291, 0), budgetBad(MSG_EN, 290, 0), budgetBad(MSG_EN, 290, 1),
+      budgetBad(SVC_LABELS, 41, 0), budgetBad(SVC_LABELS, 40, 1), budgetBad(SVC_LABELS, 40, 0), budgetBad(PAGE, 81, 0), budgetBad(PAGE, 80, 0), ...[WIZ, ...STEP_FILES].flatMap((f) => [budgetBad(f, 301, 0), budgetBad(f, 300, 0)])],
       [true, true, false, true, true, false, true, false, true, true, true, false, true, false, ...[WIZ, ...STEP_FILES].flatMap(() => [true, false])], "ตัวควบคุมงบรอบ 8 + 9");
     eq(scopeBad(["src/lib/modules/trips/onboarding-actions.ts", "src/lib/modules/trips/prices.ts", SVC_MAIN, SVC_LABELS, "src/lib/modules/trips/onboarding-labels2.ts", "src/components/trips/setup-labels.ts"]), ["src/lib/modules/trips/onboarding-actions.ts", "src/lib/modules/trips/prices.ts", "src/lib/modules/trips/onboarding-labels2.ts", "src/components/trips/setup-labels.ts"], "ตัวควบคุม scopeBad บริการ (รอบ 2: ไฟล์ใหม่ที่อนุญาตมีไฟล์เดียว)");
     // ตัวควบคุม (2) เส้น git จริง: จากก่อน T1.9a (พ่อของ commit แรกที่มี onboarding.ts) ⇒ เห็น onboarding.ts ⇒ scopeBad แดง
@@ -597,8 +600,8 @@ try {
     // ORACLE-EDIT รอบ 1 (มติรอบ 5 R1 + รอบ 6 T3): onboarding-core.ts / onboarding.ts ได้รับยกเว้นเฉพาะเมื่ออยู่ในงบ — เกินงบ/ไฟล์บริการอื่น ⇒ แดง
     // ORACLE-EDIT รอบ 2 (มติรอบ 8 + 9): งบ +30/−4 · +62/−6 · + ไฟล์ใหม่ onboarding-labels.ts ≤ +40 (V11 · บริสุทธิ์ — ตรวจที่ V11)
     const svcExempt = (f: string, a: number, d: number) => (f === SVC_CORE || f === SVC_MAIN || f === SVC_LABELS) && !budgetBad(f, a, d);
-    // ORACLE-EDIT รอบ 3 (มติรอบ 10/11): onboarding.ts ≤ +75/−8 — +76/−0 · +75/−9 ⇒ ไม่ยกเว้น
-    eq([svcExempt(SVC_MAIN, 75, 8), svcExempt(SVC_MAIN, 76, 0), svcExempt(SVC_MAIN, 75, 9), svcExempt(SVC_CORE, 30, 5), svcExempt(SVC_LABELS, 40, 0), svcExempt(SVC_LABELS, 41, 0), svcExempt("src/lib/modules/trips/onboarding-actions.ts", 1, 0), svcExempt("src/lib/modules/trips/prices.ts", 0, 0)],
+    // ORACLE-EDIT รอบ 3 (มติรอบ 10/11): onboarding.ts ≤ +75/−8 · รอบ 4 (มติรอบ 13): ≤ +100/−10 — +101/−0 · +100/−11 ⇒ ไม่ยกเว้น
+    eq([svcExempt(SVC_MAIN, 100, 10), svcExempt(SVC_MAIN, 101, 0), svcExempt(SVC_MAIN, 100, 11), svcExempt(SVC_CORE, 30, 5), svcExempt(SVC_LABELS, 40, 0), svcExempt(SVC_LABELS, 41, 0), svcExempt("src/lib/modules/trips/onboarding-actions.ts", 1, 0), svcExempt("src/lib/modules/trips/prices.ts", 0, 0)],
       [true, false, false, false, true, false, false, false], "ตัวควบคุมข้อยกเว้น R1+T3 · รอบ 8 + 9 + 10");
     const hit = changedFiles().filter((f) => re.some((x) => x.test(f)) && !svcExempt(f, ...numstat(f))); ok(hit.length === 0, `แตะ: ${hit.slice(0, 6).map((f) => `${f} +${numstat(f).join("/−")}`).join(", ")}`);
   });
@@ -1192,6 +1195,382 @@ try {
     });
   });
 
+
+  // ═══════════════ ORACLE-EDIT รอบ 4 (ผู้เขียนข้อสอบ · 4 ธ.ค. 2569 · มติรอบ 12 X1 X3–X7 + รอบ 13 X1 แก้) ═══════════════
+  //   ร้านชั่วคราวที่สาม tX (ไม่แตะร้าน K/R · PC-1 นับเฉพาะ K/R) · เครื่องเรนเดอร์ "สด": หน้าจริง (server component) → คอมโพเนนต์ client จริง → กดปุ่มจริง (onClick/onChange ของ element)
+  //   → action จริงในขอบเขตคำขอ → เรนเดอร์ซ้ำด้วยสถานะที่ค้างไว้ (useState ของ SetupStepProduct/SetupStepType/SetupStepLink เก็บในที่เก็บของข้อสอบ) · router.refresh() = โหลดหน้าใหม่ (vm ใหม่ · สถานะ client คงอยู่)
+  //   window.sessionStorage ปลอม (Map) มีอยู่เฉพาะช่วงกดปุ่มแบบ sync ⇒ token ของตัวช่วยจริง (useSetupToken) ถูกอ่าน/ล้างตามที่เบราว์เซอร์ทำ
+  const tX = rid("tx");
+  const SSP_M = await tryImport("@/components/trips/SetupStepProduct"), SST_M = await tryImport("@/components/trips/SetupStepType"), SSL_M = await tryImport("@/components/trips/SetupStepLink");
+  const compOf = (m: { mod: Rec | null }): AnyFn | null => { const d = m.mod?.default; return typeof d === "function" ? (d as AnyFn) : typeof asRec(d)?.default === "function" ? (asRec(d)!.default as AnyFn) : null; };
+  const SSP = compOf(SSP_M), SST = compOf(SST_M), SSL = compOf(SSL_M);
+  const JR: Rec[] = (() => { const out: Rec[] = []; for (const n of ["react/jsx-runtime", "react/jsx-dev-runtime"]) { try { out.push(req(n) as Rec); } catch { /* */ } } return out; })();
+  const LIVE = { on: false, props: [] as Rec[], inside: null as null | { store: unknown[]; i: number }, captured: new Map<unknown, Rec>(), stores: new Map<unknown, unknown[]>(), wrapped: new Map<unknown, AnyFn>() };
+  const wrapLive = (C: AnyFn) => LIVE.wrapped.set(C, (...a: unknown[]) => {
+    const props = asRec(a[0]) ?? {}; const store = LIVE.stores.get(C) ?? []; LIVE.stores.set(C, store); LIVE.captured.set(C, props);
+    const prev = LIVE.inside; LIVE.inside = { store, i: 0 };
+    try { return C(props); } finally { LIVE.inside = prev; }
+  });
+  for (const C of [SSP, SST, SSL]) if (C) wrapLive(C);
+  /** คอมโพเนนต์ภายใน (ไม่ส่งออก) ที่ถือสถานะของปุ่ม — จับจากชื่อฟังก์ชันตอนสร้าง element (LinkCard ของ SetupStepLink: สถานะ copied) */
+  const LIVE_INNER = new Set(["LinkCard"]);
+  const ORIG: { useState?: AnyFn; jsx: [Rec, string, AnyFn][] } = { jsx: [] };
+  const livePatch = (on: boolean) => {
+    const R = RX?.react as Rec | undefined; if (!R || LIVE.on === on) return;
+    if (on) {
+      ORIG.useState = R.useState as AnyFn;
+      R.useState = (init: unknown) => {
+        const ctx = LIVE.inside; if (!ctx) return (ORIG.useState as AnyFn)(init);
+        const i = ctx.i++, store = ctx.store;
+        if (!(i in store)) store[i] = typeof init === "function" ? (init as AnyFn)() : init;
+        return [store[i], (v: unknown) => { store[i] = typeof v === "function" ? (v as AnyFn)(store[i]) : v; }];
+      };
+      for (const m of JR) for (const n of ["jsx", "jsxs", "jsxDEV"]) {
+        const f = m[n]; if (typeof f !== "function") continue; ORIG.jsx.push([m, n, f as AnyFn]);
+        m[n] = (type: unknown, props: unknown, ...rest: unknown[]) => { const p = asRec(props); if (LIVE.on && p) LIVE.props.push(p); if (LIVE.on && typeof type === "function" && LIVE_INNER.has(type.name) && !LIVE.wrapped.has(type)) wrapLive(type as AnyFn); return (f as AnyFn)(LIVE.on ? (LIVE.wrapped.get(type) ?? type) : type, props, ...rest); };
+      }
+    } else {
+      if (ORIG.useState) R.useState = ORIG.useState;
+      for (const [m, n, f] of ORIG.jsx) m[n] = f; ORIG.jsx = [];
+    }
+    LIVE.on = on;
+  };
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  type Live = { user: string; unitKey: string; locale: "th" | "en"; sp: Record<string, string>; el: unknown; refresh: boolean; storage: Map<string, string>; html: string; pre: string };
+  const liveWrap = (s: Live): string => {
+    const ce = RX?.react.createElement as AnyFn; const router = { push() {}, replace() {}, refresh() { s.refresh = true; }, back() {}, forward() {}, prefetch() {} };
+    const u = U[s.unitKey]!; const path = `/app/u/${u.slug}/trips/setup`;
+    const messages = { ...(s.locale === "th" ? COMMON_TH : COMMON_EN), trips: s.locale === "th" ? TH : EN };
+    const intl = ce(RX?.intl.NextIntlClientProvider, { locale: s.locale, messages, timeZone: "Asia/Bangkok", onError: () => undefined }, s.el);
+    const sp = ce(asRec(RX?.hcc.SearchParamsContext)?.Provider, { value: new URLSearchParams(s.sp) }, ce(asRec(RX?.hcc.PathnameContext)?.Provider, { value: path }, intl));
+    LIVE.props = [];
+    s.html = String((RX?.rds.renderToStaticMarkup as AnyFn)(ce(asRec(RX?.arc.AppRouterContext)?.Provider, { value: router }, sp)));
+    return s.html;
+  };
+  const liveLoad = async (s: Live) => {
+    const PG = await pageMod(PAGE); ok(typeof PG.mod?.default === "function", `${NB}: โหลดหน้า ${PAGE} ไม่ได้`);
+    const u = U[s.unitKey]!; const path = `/app/u/${u.slug}/trips/setup`; const search = `?${new URLSearchParams(s.sp)}`;
+    const cookie = `${await sessionCookie(s.user)}${s.locale === "en" ? "; LOCALE=en" : ""}`;
+    s.el = await inRequest(path, search, "render", { cookie, "accept-language": s.locale }, () => (PG.mod?.default as AnyFn)({ params: Promise.resolve({ unitSlug: u.slug }), searchParams: Promise.resolve(s.sp) }));
+    ok(s.el, "หน้าไม่คืน element"); s.refresh = false;
+  };
+  const liveOpen = async (user: string, unitKey: string, sp: Record<string, string>, locale: "th" | "en" = "th"): Promise<Live> => {
+    ok(SSP && SST && SSL && JR.length, `เครื่องเรนเดอร์สดไม่พร้อม (${SSP_M.err.slice(0, 60)})`);
+    livePatch(true); LIVE.stores.clear(); LIVE.captured.clear();
+    const s: Live = { user, unitKey, locale, sp, el: null, refresh: false, storage: new Map(), html: "", pre: "" }; await liveLoad(s); liveWrap(s); return s;
+  };
+  /** ตัวแปรของเบราว์เซอร์ที่ปุ่มใช้ — มีเฉพาะช่วงกดแบบ sync (token.get/clear · ทางสำรองของปุ่มคัดลอก) */
+  const withBrowser = <T,>(s: Live, f: () => T): T => {
+    const g = globalThis as unknown as Rec; const saved = { window: g.window, document: g.document, navigator: Object.getOwnPropertyDescriptor(g, "navigator") };
+    const ss = { getItem: (k: string) => s.storage.get(k) ?? null, setItem: (k: string, v: string) => { s.storage.set(k, String(v)); }, removeItem: (k: string) => { s.storage.delete(k); } };
+    g.window = { sessionStorage: ss, getSelection: () => ({ selectAllChildren() {} }) };
+    g.document = { createElement: () => ({ style: {}, select() {}, remove() {}, value: "" }), body: { appendChild() {} }, execCommand: () => false };
+    Object.defineProperty(g, "navigator", { value: {}, configurable: true, writable: true });
+    try { return f(); } finally {
+      if (saved.window === undefined) delete g.window; else g.window = saved.window;
+      if (saved.document === undefined) delete g.document; else g.document = saved.document;
+      if (saved.navigator) Object.defineProperty(g, "navigator", saved.navigator); else delete g.navigator;
+    }
+  };
+  const propsByTid = (id: string): Rec | null => { for (let i = LIVE.props.length - 1; i >= 0; i--) if (LIVE.props[i]!["data-testid"] === id) return LIVE.props[i]!; return null; };
+  const kids = (p: Rec | null): Rec[] => { const out: Rec[] = []; const walk = (c: unknown) => { if (Array.isArray(c)) c.forEach(walk); else { const e = asRec(c); const pp = asRec(e?.props); if (pp) { out.push(pp); walk(pp.children); } } }; walk(p?.children); return out; };
+  const textOfKids = (c: unknown): string => (Array.isArray(c) ? c.map(textOfKids).join("") : typeof c === "string" || typeof c === "number" ? String(c) : "");
+  const liveType = (id: string, value: string) => { const p = propsByTid(id); const inp = [p, ...kids(p)].find((x) => typeof x?.onChange === "function"); ok(inp, `ไม่มีช่อง ${id}`); (inp!.onChange as AnyFn)({ target: { value }, currentTarget: { value } }); };
+  const livePress = (p: Rec | null | undefined, what: string) => { ok(p && typeof p.onClick === "function", `ไม่มีปุ่ม ${what}`); (p!.onClick as AnyFn)({ preventDefault() {}, stopPropagation() {}, currentTarget: {}, target: {} }); };
+  /** กดปุ่มในขอบเขตคำขอ (action ที่ปุ่มเรียกอ่านคุกกี้ของผู้ใช้) */
+  const liveClickAct = async (s: Live, p: Rec | null | undefined, what: string) => {
+    const cookie = await sessionCookie(s.user); const u = U[s.unitKey]!;
+    await withBrowser(s, () => inRequest(`/app/u/${u.slug}/trips/setup`, "", "action", { cookie }, () => livePress(p, what)));
+  };
+  /** เรนเดอร์ซ้ำจนเงื่อนไขจริง (action จบ) · refresh ที่ขอไว้ ⇒ โหลดหน้าใหม่ก่อนคืน */
+  const settle = async (s: Live, done: (h: string) => boolean, ms = 120_000): Promise<string> => {
+    const t0 = Date.now();
+    for (;;) {
+      let h = liveWrap(s);
+      if (done(h)) { s.pre = h; if (s.refresh) { await liveLoad(s); h = liveWrap(s); } return h; }
+      if (Date.now() - t0 > ms) throw new AssertFail(`รอผลเกิน ${ms / 1000} วิ`);
+      await sleep(100);
+    }
+  };
+  const TR = (l: "th" | "en") => (RX?.intl.createTranslator as AnyFn)({ locale: l, messages: { trips: l === "th" ? TH : EN }, namespace: "trips", onError: () => undefined }) as (k: string, v?: Rec) => string;
+  const creating = (l: "th" | "en") => TR(l)("setup.creating");
+  const idle = (l: "th" | "en") => (h: string) => !unent(h).includes(creating(l));
+  type UiForm = { title: string; adult: string; child?: string; capacity: string; start: string; end: string; weekly?: number[]; from?: string };
+  const liveFill = (s: Live, f: UiForm) => {
+    liveType("trips-setup-f-title", f.title); liveType("trips-setup-f-adult", f.adult); if (f.child !== undefined) liveType("trips-setup-f-child", f.child);
+    liveType("trips-setup-f-capacity", f.capacity); liveType("trips-setup-f-start", f.start); liveType("trips-setup-f-end", f.end);
+    if (f.from !== undefined) liveType("trips-setup-f-from", f.from);
+    if (f.weekly) {
+      const wk = TR(s.locale)("setup.f.weekly"); livePress(kids(propsByTid("trips-setup-f-rule")).find((x) => textOfKids(x.children) === wk), "รายสัปดาห์"); liveWrap(s);
+      for (const d of f.weekly) { livePress(propsByTid(`trips-setup-f-weekday-${d}`), `วัน ${d}`); liveWrap(s); }
+    }
+    liveWrap(s);
+  };
+  /** กด "ต่อไป" ของขั้น 2 → html ทันทีหลังกด (ระหว่างรอ) + html หลัง action จบ */
+  const liveSubmit = async (s: Live): Promise<{ busy: string; after: string }> => {
+    await liveClickAct(s, propsByTid("trips-setup-next"), "trips-setup-next"); const busy = liveWrap(s);
+    return { busy, after: await settle(s, idle(s.locale)) };
+  };
+  const tokKey = (unitKey: string) => `trips-setup-token:${U[unitKey]!.id}`;
+  const tokX = () => `${randomBytes(12).toString("hex")}`.replace(/^[0-9]/, "q");
+  const okBar = (h: string) => [...byTestid(h, "trips-setup-form").matchAll(/<p role="status"[^>]*>[\s\S]*?<\/p>/g)].map((m) => unent(m[0])).join(" | ");
+  const prodsIn = async (unitKey: string) => q<{ id: string; slug: string; title: Rec; status: string }>(`SELECT id, slug, title, status FROM "TripProduct" WHERE "unitId" = $1 ORDER BY "createdAt", id`, [U[unitKey]!.id]);
+  const futureDeps = async (pid: string) => Number((await q<{ n: number }>(`SELECT count(*)::int AS n FROM "TripDeparture" WHERE "productId" = $1 AND "startsAt" > now() AND status <> 'CANCELLED'`, [pid]))[0]?.n ?? 0);
+  const shapeOf = async (pid: string) => (await q<{ o: number; s: number; p: number; d: number; dup: number }>(`SELECT
+      (SELECT count(*)::int FROM "TripOption" WHERE "productId" = $1 AND active) AS o,
+      (SELECT count(*)::int FROM "TripSchedule" WHERE "productId" = $1 AND "pausedAt" IS NULL) AS s,
+      (SELECT count(*)::int FROM "TripPrice" p JOIN "TripPaxType" x ON x.id = p."paxTypeId" WHERE p."productId" = $1 AND x.code = 'ADULT' AND p."optionId" IS NULL AND p."seasonId" IS NULL AND p."departureId" IS NULL) AS p,
+      (SELECT count(*)::int FROM "TripDeparture" WHERE "productId" = $1 AND status <> 'CANCELLED') AS d,
+      (SELECT count(*)::int FROM (SELECT 1 FROM "TripDeparture" WHERE "productId" = $1 AND status <> 'CANCELLED' GROUP BY "startsAt" HAVING count(*) > 1) z) AS dup`, [pid]))[0];
+  const SVCF = (o: Rec = {}): Rec => ({ titleTh: "ทริปคิวซี X1", adultPriceSatang: 120_000, childPriceSatang: null, capacity: 12, startHhmm: "09:00", endHhmm: "11:00", rule: { kind: "DAILY" }, dateFrom: TOMORROW, ...o });
+  const UIF = (o: Partial<UiForm> = {}): UiForm => ({ title: "ทริปคิวซี X1", adult: "1200", capacity: "12", start: "09:00", end: "11:00", ...o });
+  const XCTX = () => CTX("xowner");
+  let XFX = "";
+  const needX = () => { ok(!XFX, `ไม่มีฟิกซ์เจอร์ร้าน tX (${XFX})`); ok(U.x1a && USR.xowner, "ไม่มีฟิกซ์เจอร์ร้าน tX"); };
+  try {
+    await insertRow("Tenant", { id: tX, name: "ร้านคิวซี X1 ทดสอบ", slug: `${SLUG}${STAMP}-x`, status: "ACTIVE", updatedAt: new Date() }); tenantIds.push(tX); USER_DATA.push("ร้านคิวซี X1 ทดสอบ");
+    await mkUser(tX, "xowner", "OWNER");
+    for (const k of ["x1a", "x1b", "x1c", "x1d", "x1e", "x1f", "x4", "x5"]) { await mkUnit(tX, k, `หน่วยคิวซี ${k}`); await applyCore(tX, U[k]!.id, USR.xowner!.id, "DIVE_SHOP"); }
+    await mkUnit(tX, "xnew", "หน่วยคิวซี ยังไม่เลือกประเภท");
+  } catch (e) { XFX = errMsg(e); console.log(`  ⚠️ ตั้งร้าน tX ไม่สำเร็จ: ${XFX}`); }
+
+  await group("X1a", "X1 เล่นซ้ำ: token เดิม + ข้อมูลเดิม ⇒ สำเร็จแบบเล่นซ้ำ (มติรอบ 13)", pageBuilt, async () => {
+    const tA = tokX(); let pid = ""; let STALE_A: unknown = null;
+    await st("X1a-1", "[service] สร้างด้วย token แล้วส่งซ้ำ token เดิม + ข้อมูลเดิม ⇒ ok · resumed:true · productId เดิม · departuresCreated 0 · departuresTotal = รอบอนาคตจริง · title = ชื่อที่บันทึก · titleDiffers false · ลายนิ้วมือทั้งร้านไม่เปลี่ยน · ตัวควบคุม: ครั้งแรก resumed:false สร้างรอบ ≥ 1", async () => {
+      needX(); STALE_A = (await liveOpen("xowner", "x1a", { step: "2" }, "th")).el; // หน้าที่เปิดไว้ก่อนสร้าง (ใช้ที่ X1a-2)
+      const r1 = await svc("createSetupProduct", XCTX(), { unitId: U.x1a!.id, clientToken: tA, ...SVCF() });
+      ok(r1.ok === true && r1.resumed === false && Number(r1.departuresCreated) > 0, `ครั้งแรก: ${fmt(r1)}`); pid = String(r1.productId);
+      const f0 = await fingerprint([tX]); const r2 = await svc("createSetupProduct", XCTX(), { unitId: U.x1a!.id, clientToken: tA, ...SVCF() });
+      eq([r2.ok, r2.resumed, r2.productId, r2.departuresCreated, r2.titleDiffers], [true, true, pid, 0, false], "ผลเล่นซ้ำ");
+      eq(r2.departuresTotal, await futureDeps(pid), "departuresTotal = รอบจริง"); eq(asRec(r2.title)?.th, "ทริปคิวซี X1", "title");
+      eq(fpDiff(f0, await fingerprint([tX])), [], "แถวเปลี่ยน"); eq((await prodsIn("x1a")).length, 1, "จำนวนสินค้า");
+    });
+    let busyHtml = "";
+    for (const locale of ["th", "en"] as const) await st(`X1a-${locale === "th" ? 2 : 3}`, `[render+action] ${locale}: หน้าขั้น 2 ที่เปิดค้าง (ก่อนสร้าง) · sessionStorage มี token ที่สร้างไปแล้ว · กรอกข้อมูลเดิมแล้วกด "ต่อไป" ⇒ แถบ ✓ "ทริป "<ชื่อที่บันทึก>" สร้างไว้แล้ว · มีรอบ N รอบ" (N จริง) · ไม่มี "สร้างรอบแล้ว 0 รอบ"/ข้อความ TOKEN_DONE · ไม่มีสินค้าที่สอง`, async () => {
+      needX(); const unit = locale === "th" ? "x1a" : "x1b";
+      const n0 = (await prodsIn(unit)).length; const s = await liveOpen("xowner", unit, { step: "2" }, locale); if (locale === "th") { ok(STALE_A, "X1a-1 ไม่ได้เปิดหน้า"); s.el = STALE_A; liveWrap(s); } ok(has(s.html, "trips-setup-form"), "หน้าขั้น 2 ไม่มีฟอร์ม (ตัวควบคุม)");
+      const tok = locale === "th" ? tA : tokX(); const title = locale === "th" ? "ทริปคิวซี X1" : "QC replay trip EN";
+      let p = pid;
+      if (locale === "en") { const r1 = await svc("createSetupProduct", XCTX(), { unitId: U.x1b!.id, clientToken: tok, ...SVCF({ titleTh: title }) }); ok(r1.ok === true, `สร้าง en: ${fmt(r1)}`); p = String(r1.productId); }
+      s.storage.set(tokKey(unit), tok); liveFill(s, UIF({ title }));
+      const { busy, after } = await liveSubmit(s); if (locale === "th") busyHtml = busy;
+      const n = await futureDeps(p); ok(n > 0, "ไม่มีรอบ (ตัวควบคุม)");
+      const bar = okBar(after); const want = TR(locale)("setup.replayed", { title, n });
+      ok(bar.includes(want), `แถบ: "${bar}" ต้องมี "${want}"`);
+      ok(!unent(after).includes(head(TR(locale)("setup.created", { n: 0 }))) && !unent(after).includes(head(TR(locale)("setup.err.TOKEN_DONE"))), `มีข้อความสร้าง/TOKEN_DONE: ${bar}`);
+      eq((await prodsIn(unit)).length, n0 + (locale === "en" ? 1 : 0), "จำนวนสินค้า (ไม่มีตัวที่สองจากการกด)");
+    });
+    await st("X1a-4", "[render] X3: ระหว่างรอ action ปุ่ม \"ต่อไป\" แสดง setup.creating และถูกปิด (html ทันทีหลังกดของ X1a-2) · หลังจบไม่มีคำ creating", () => {
+      ok(busyHtml, "ไม่มี html ระหว่างรอ (X1a-2 ไม่ได้กด)"); const b = byTestid(busyHtml, "trips-setup-next");
+      ok(unent(b).includes(creating("th")) && isDisabled(b), `ปุ่มระหว่างรอ: ${b.slice(0, 200)}`);
+    });
+  });
+
+  let STALE_B: unknown = null;
+  await group("X1b", "X1 ต่างแค่ชื่อ ⇒ เล่นซ้ำ · ชื่อที่บันทึกไม่เปลี่ยน · titleDiffers (มติรอบ 13)", pageBuilt, async () => {
+    await st("X1b-1", "[service] token เดิม + ข้อมูลเดิมแต่ชื่ออื่น ⇒ ok · resumed:true · productId เดิม · departuresTotal จริง · title.th = ชื่อเดิม · titleDiffers:true · ชื่อในฐานไม่เปลี่ยน · ลายนิ้วมือทั้งร้านไม่เปลี่ยน", async () => {
+      needX(); const t = tokX(); const r1 = await svc("createSetupProduct", XCTX(), { unitId: U.x1b!.id, clientToken: t, ...SVCF({ titleTh: "ชื่อเดิม X1B" }) }); ok(r1.ok === true, `สร้าง: ${fmt(r1)}`);
+      const f0 = await fingerprint([tX]); const r2 = await svc("createSetupProduct", XCTX(), { unitId: U.x1b!.id, clientToken: t, ...SVCF({ titleTh: "ชื่อใหม่ X1B" }) });
+      eq([r2.ok, r2.resumed, r2.productId, r2.departuresCreated, r2.titleDiffers, asRec(r2.title)?.th], [true, true, r1.productId, 0, true, "ชื่อเดิม X1B"], "ผล");
+      eq(r2.departuresTotal, await futureDeps(String(r1.productId)), "departuresTotal"); eq(fpDiff(f0, await fingerprint([tX])), [], "แถวเปลี่ยน");
+      eq(asRec((await prodsIn("x1b")).find((p) => p.id === r1.productId)?.title)?.th, "ชื่อเดิม X1B", "ชื่อในฐาน");
+    });
+    for (const locale of ["th", "en"] as const) await st(`X1b-${locale === "th" ? 2 : 3}`, `[render+action] ${locale}: กรอกชื่ออื่น token เดิม ⇒ แถบ "ทริป "<ชื่อเดิม>" สร้างไว้แล้ว · N รอบ" + บรรทัด setup.replayTitle (ชื่อที่กรอกครั้งนี้ไม่ได้ถูกบันทึก) + ลิงก์ไปหน้าสินค้าของทริปนั้น (?p=<id>) · ไม่มีสินค้าใหม่`, async () => {
+      needX(); const t = tokX(); const old = `ชื่อเดิม X1B ${locale}`;
+      const s = await liveOpen("xowner", "x1c", { step: "2" }, locale); if (STALE_B) { s.el = STALE_B; liveWrap(s); } else STALE_B = s.el; ok(has(s.html, "trips-setup-form"), "หน้าขั้น 2 ไม่มีฟอร์ม (ตัวควบคุม · หน้าที่เปิดก่อนสร้าง)");
+      const r1 = await svc("createSetupProduct", XCTX(), { unitId: U.x1c!.id, clientToken: t, ...SVCF({ titleTh: old, adultPriceSatang: 150_000 }) }); ok(r1.ok === true, `สร้าง: ${fmt(r1)}`);
+      const n0 = (await prodsIn("x1c")).length;
+      s.storage.set(tokKey("x1c"), t); liveFill(s, UIF({ title: `ชื่อที่กรอกใหม่ ${locale}`, adult: "1500" }));
+      const { after } = await liveSubmit(s); const n = await futureDeps(String(r1.productId)); const form = byTestid(after, "trips-setup-form"); const tx = unent(form);
+      ok(okBar(after).includes(TR(locale)("setup.replayed", { title: old, n })), `แถบ: "${okBar(after)}"`);
+      ok(tx.includes(TR(locale)("setup.replayTitle")), `ไม่มีบรรทัด replayTitle: ${tx.slice(-300)}`);
+      const href = `/app/u/${U.x1c!.slug}/trips/products?p=${encodeURIComponent(String(r1.productId))}`; ok(hrefsOf(form).includes(href), `ไม่มีลิงก์ ${href}: ${fmt(hrefsOf(form))}`);
+      eq((await prodsIn("x1c")).length, n0, "จำนวนสินค้า");
+      eq(asRec((await prodsIn("x1c")).find((p) => p.id === r1.productId)?.title)?.th, old, "ชื่อในฐาน");
+    });
+  });
+
+  await group("X1c", "X1 ข้อมูลต่าง ⇒ NOT_RESUMABLE ไม่เขียนอะไร · จอแสดง TOKEN_DONE ไม่ใช่แถบสำเร็จ (มติรอบ 13)", pageBuilt, async () => {
+    const tC = tokX(); let made = ""; let STALE_EL: unknown = null;
+    const VARS: [string, string, Rec, Partial<UiForm>][] = [
+      ["1", "ราคาผู้ใหญ่", { adultPriceSatang: 130_000 }, { adult: "1300" }],
+      ["2", "ความจุ", { capacity: 13 }, { capacity: "13" }],
+      ["3", "เวลา (เริ่มต่าง ความยาวเท่าเดิม)", { startHhmm: "10:00", endHhmm: "12:00" }, { start: "10:00", end: "12:00" }],
+      ["4", "กฎวัน (WEEKLY)", { rule: { kind: "WEEKLY", weekdays: [1, 3] } }, { weekly: [1, 3] }],
+      ["5", "วันเริ่ม", { dateFrom: ymdAdd(TOMORROW, 1) }, { from: ymdAdd(TOMORROW, 1) }],
+    ];
+    for (const [n, what, svcO, uiO] of VARS) await st(`X1c-${n}`, `[service+render+action] token เดิม (สร้างครบแล้ว) + ${what} ต่าง ⇒ บริการ NOT_RESUMABLE · ลายนิ้วมือทั้งร้านไม่เปลี่ยน · จอ (หน้าขั้น 2 ที่เปิดค้าง) แสดง setup.err.TOKEN_DONE · ไม่มีแถบ ✓ · ลายนิ้วมือไม่เปลี่ยนหลังกด`, async () => {
+      needX();
+      if (!made) { const s0 = await liveOpen("xowner", "x5", { step: "2" }, "th"); ok(has(s0.html, "trips-setup-form"), "ไม่มีฟอร์ม"); STALE_EL = s0.el; const r1 = await svc("createSetupProduct", XCTX(), { unitId: U.x5!.id, clientToken: tC, ...SVCF({ titleTh: "ทริป X1C" }) }); ok(r1.ok === true && Number(r1.departuresCreated) > 0, `สร้าง: ${fmt(r1)}`); made = String(r1.productId); }
+      const f0 = await fingerprint([tX]); const r = await svc("createSetupProduct", XCTX(), { unitId: U.x5!.id, clientToken: tC, ...SVCF({ titleTh: "ทริป X1C", ...svcO }) });
+      ok(r.ok === false && r.code === "NOT_RESUMABLE", `บริการ: ${fmt(r)}`); eq(fpDiff(f0, await fingerprint([tX])), [], "แถวเปลี่ยน (บริการ)");
+      // หน้าที่เปิดค้างตั้งแต่ก่อนสร้าง (element ของหน้าที่โหลดตอนหน่วยยังว่าง · vm เดิม) — แบบเบราว์เซอร์ที่ยังไม่ได้รีโหลด
+      const s = await liveOpen("xowner", "x5", { step: "2" }, "th"); s.el = STALE_EL; liveWrap(s);
+      ok(has(s.html, "trips-setup-form"), "หน้าค้าง (vm ก่อนสร้าง) ไม่มีฟอร์ม");
+      s.storage.set(tokKey("x5"), tC); liveFill(s, UIF({ title: "ทริป X1C", ...uiO }));
+      const f1 = await fingerprint([tX]); const { after } = await liveSubmit(s); const tx = unent(after);
+      ok(tx.includes(head(TR("th")("setup.err.TOKEN_DONE"))), `ไม่มี TOKEN_DONE: ${tx.slice(-300)}`);
+      ok(okBar(after) === "" && okBar(s.pre) === "", `มีแถบสำเร็จ: "${okBar(s.pre)}" / "${okBar(after)}"`); eq(fpDiff(f1, await fingerprint([tX])), [], "แถวเปลี่ยน (จอ)");
+      eq((await prodsIn("x5")).length, 1, "จำนวนสินค้า");
+    });
+  });
+
+  await group("X1d", "X1 ลำดับของนักล่า (reload2.mjs): token ค้าง → รีโหลด → \"เพิ่มทริปใหม่ด้วยตัวช่วย\" ⇒ token ใหม่ ⇒ ทริปที่สองถูกสร้างจริง", pageBuilt, async () => {
+    await st("X1d-1", "[render+action] สร้างทริป A ด้วย token tA (คำตอบหาย · tA ค้างใน sessionStorage) → โหลดหน้าใหม่ ⇒ การ์ดมีทริปแล้ว + ปุ่มเพิ่มทริปใหม่ (ไม่มีฟอร์ม) · ตัวควบคุม: token ของจอก่อนกด = tA · กดปุ่ม ⇒ tA ถูกล้าง ฟอร์มเปิด · กรอกทริป B (ชื่อ/ราคาอื่น) กดต่อไป ⇒ token ใหม่ ≠ tA · สินค้า 2 ตัว แต่ละตัวมีรอบของตัวเอง · แถบ setup.created ด้วยจำนวนรอบของ B · ไม่มี TOKEN_DONE", async () => {
+      needX(); const s = await liveOpen("xowner", "x1d", { step: "2" }, "th"); ok(has(s.html, "trips-setup-form"), "หน่วยว่างไม่มีฟอร์ม (ตัวควบคุม)");
+      const tA = tokX(); s.storage.set(tokKey("x1d"), tA);
+      const rA = await svc("createSetupProduct", XCTX(), { unitId: U.x1d!.id, clientToken: tA, ...SVCF({ titleTh: "ทริปรีโหลดระหว่างส่ง" }) }); ok(rA.ok === true && Number(rA.departuresCreated) > 0, `สร้าง A: ${fmt(rA)}`);
+      await liveLoad(s); let h = liveWrap(s);
+      ok(has(h, "trips-setup-has-products") && !has(h, "trips-setup-form"), `หลังรีโหลด: has-products=${has(h, "trips-setup-has-products")} form=${has(h, "trips-setup-form")}`);
+      const tokObj = asRec(LIVE.captured.get(SSP)?.token); ok(typeof tokObj?.get === "function", "ไม่มี token ใน props ของ SetupStepProduct");
+      eq(withBrowser(s, () => (tokObj!.get as AnyFn)()), tA, "ตัวควบคุม: token ของจอก่อนกดปุ่ม (ค้างจาก sessionStorage)");
+      const addNew = TR("th")("setup.addNew"); const btn = LIVE.props.find((p) => typeof p.onClick === "function" && textOfKids(p.children).includes(addNew));
+      withBrowser(s, () => livePress(btn, "เพิ่มทริปใหม่ด้วยตัวช่วย")); h = liveWrap(s);
+      ok(has(h, "trips-setup-form"), "กดเพิ่มทริปใหม่แล้วไม่มีฟอร์ม"); ok(s.storage.get(tokKey("x1d")) !== tA, `token เดิมยังอยู่: ${s.storage.get(tokKey("x1d"))}`);
+      liveFill(s, UIF({ title: "ทริปที่สองคนละชื่อ", adult: "999" }));
+      let sent = ""; const tokNow = asRec(LIVE.captured.get(SSP)?.token); sent = String(withBrowser(s, () => (tokNow!.get as AnyFn)())); ok(sent && sent !== tA, `token ที่จะส่ง = ${sent} (ต้องไม่ใช่ tA)`);
+      const { after } = await liveSubmit(s);
+      const ps = await prodsIn("x1d"); eq(ps.map((p) => asRec(p.title)?.th).sort(), ["ทริปที่สองคนละชื่อ", "ทริปรีโหลดระหว่างส่ง"].sort(), "สินค้าในหน่วย");
+      const nA = await futureDeps(String(rA.productId)); const pB = ps.find((p) => asRec(p.title)?.th === "ทริปที่สองคนละชื่อ")!; const nB = await futureDeps(pB.id);
+      ok(nA > 0 && nB > 0, `รอบ A=${nA} B=${nB}`); eq((await q<{ n: number }>(`SELECT count(*)::int AS n FROM "TripPrice" WHERE "productId" = $1 AND "amountMinor" = 99900`, [pB.id]))[0]?.n, 1, "ราคาของ B");
+      ok(okBar(after).includes(TR("th")("setup.created", { n: nB })), `แถบ: "${okBar(after)}" (B มี ${nB} รอบ)`);
+      ok(!unent(after).includes(head(TR("th")("setup.err.TOKEN_DONE"))), "มี TOKEN_DONE");
+    });
+  });
+
+  await group("X1e", "X1 คำขอซ้ำพร้อมกัน (token เดียวกัน ข้อมูลเดียวกัน · 10 คู่)", () => (fnOf(ONB, "createSetupProduct") ? null : "ไม่มี createSetupProduct"), async () => {
+    await st("X1e-1", "[service] 10 คู่ · แต่ละคู่ยิงพร้อมกัน ⇒ สินค้า 1 ตัวต่อคู่ · ผลทั้งสองเป็น ok (สร้าง 1 + เล่นซ้ำ) หรือหนึ่งในนั้นเป็นข้อผิดที่ลองใหม่ได้ (BUSY · PART_FAILED) · ไม่มีคู่ที่ resumed:false สองตัว · สินค้าครบ: ตัวเลือกเปิด 1 · กฎรอบที่ไม่พัก 1 · ราคาฐานผู้ใหญ่ 1 · รอบ > 0 ไม่ซ้อน", async () => {
+      needX(); const bad: string[] = [];
+      for (let i = 0; i < 10; i++) {
+        const t = tokX(); const title = `X1E คู่ ${i}`; const inp = { unitId: U.x1e!.id, clientToken: t, ...SVCF({ titleTh: title }) };
+        const rs = await Promise.all([svc("createSetupProduct", XCTX(), inp), svc("createSetupProduct", XCTX(), inp)]);
+        const ps = (await prodsIn("x1e")).filter((p) => asRec(p.title)?.th === title);
+        const oks = rs.filter((r) => r.ok === true); const errs = rs.filter((r) => r.ok !== true);
+        if (ps.length !== 1) { bad.push(`คู่ ${i}: สินค้า ${ps.length}`); continue; }
+        if (!(oks.length === 2 || (oks.length === 1 && ["BUSY", "PART_FAILED"].includes(String(errs[0]?.code))))) bad.push(`คู่ ${i}: ${fmt(rs.map((r) => r.ok === true ? `ok resumed=${r.resumed}` : r.code ?? r.e))}`);
+        if (oks.filter((r) => r.resumed === false).length > 1) bad.push(`คู่ ${i}: resumed:false สองตัว`);
+        const sh = await shapeOf(ps[0]!.id); if (!sh || sh.o !== 1 || sh.s !== 1 || sh.p !== 1 || sh.d < 1 || sh.dup !== 0) bad.push(`คู่ ${i}: ไม่ครบ/ซ้อน ${fmt(sh)}`);
+      }
+      ok(bad.length === 0, bad.slice(0, 4).join(" · "));
+    });
+  });
+
+  await group("X1f", "X1 สร้างแล้วได้ 0 รอบ ⇒ ไม่ใช่สำเร็จ + บอกเหตุ (มติรอบ 12)", pageBuilt, async () => {
+    let s: Live | null = null; let edge = ""; const S0 = () => s as unknown as Live;
+    await st("X1f-1", "[render+action] วันเริ่ม = วันสุดท้ายที่ช่องวันอนุญาต (วันนี้ + horizonDays = max ของช่อง) ⇒ บริการสร้าง 0 รอบ · จอไม่มีแถบ ✓/ข้อความสร้างแล้ว · แสดงเหตุ setup.zeroNone · ตัวควบคุม: ฐานมีสินค้า 1 ตัว 0 รอบ", async () => {
+      needX(); s = await liveOpen("xowner", "x1f", { step: "2" }, "th"); ok(has(s.html, "trips-setup-form"), "ไม่มีฟอร์ม");
+      const fromInp = [propsByTid("trips-setup-f-from"), ...kids(propsByTid("trips-setup-f-from"))].find((x) => x?.type === "date" || typeof x?.max === "string"); edge = String(fromInp?.max ?? ""); ok(/^\d{4}-\d{2}-\d{2}$/.test(edge), `ช่องวันไม่มี max: ${fmt(fromInp)}`);
+      liveFill(s, UIF({ title: "ทริปศูนย์รอบ", from: edge })); const { after } = await liveSubmit(s);
+      const ps = await prodsIn("x1f"); ok(ps.length === 1 && (await futureDeps(ps[0]!.id)) === 0, `ตัวควบคุม: ${fmt(ps.map((p) => p.status))}`);
+      ok(okBar(after) === "" && okBar(S0().pre) === "", `มีแถบ ✓: "${okBar(S0().pre)}"`); ok(!unent(S0().pre).includes(head(TR("th")("setup.created", { n: 0 }))), "มีข้อความสร้างรอบแล้ว");
+      ok(unent(after).includes(TR("th")("setup.zeroNone")), `ไม่มีเหตุ zeroNone: ${unent(after).slice(-300)}`);
+    });
+    await st("X1f-2", "[render+action] ทำตามเหตุที่จอบอก (\"ตรวจวันแล้วลองอีกครั้ง\"): แก้วันเริ่มเป็นพรุ่งนี้ (ช่องที่จอมีให้ — ฟอร์มหรือการ์ดทำต่อ) แล้วกดปุ่มที่จอมี ⇒ ทริปนั้นมีรอบ > 0 และจอแสดงแถบ ✓ (ค่าที่แก้ไม่ถูกทิ้ง)", async () => {
+      ok(s, "X1f-1 ไม่ได้รัน"); const S = s as Live; let h = liveWrap(S);
+      const canDate = has(h, "trips-setup-f-from"); if (canDate) { liveType("trips-setup-f-from", TOMORROW); h = liveWrap(S); }
+      const btn = propsByTid("trips-setup-next") && typeof propsByTid("trips-setup-next")?.onClick === "function" ? propsByTid("trips-setup-next") : propsByTid("trips-setup-resume");
+      ok(typeof btn?.onClick === "function", `จอหลังได้ 0 รอบไม่มีช่องแก้วัน/ปุ่มสร้าง/ปุ่มทำต่อ — ที่มีบนจอ: ${testidsWithPrefix(h, "trips-setup-").filter((x) => !/^trips-setup-(default|step|type)-/.test(x)).join(", ")} · ข้อความ: "${unent(h).match(/(ยังไม่มีรอบ|ยังขาด)[^·]{0,80}/)?.[0] ?? ""}"`);
+      await liveClickAct(S, btn, "ต่อไป/ทำต่อ"); const after = await settle(S, idle("th"));
+      const ps = await prodsIn("x1f"); const n = ps.length ? await futureDeps(ps[0]!.id) : 0;
+      ok(n > 0 && okBar(after) !== "", `ช่องวันบนจอ=${canDate} · สินค้า ${ps.length} · รอบ ${n} · แถบ="${okBar(after)}" · ข้อความ="${unent(after).match(/(ยังไม่มีรอบ|ไม่ได้สร้างรอบ|ทำต่อด้วยตัวช่วยไม่ได้)[^·]{0,60}/)?.[0] ?? ""}"`);
+    });
+  });
+
+  // ═══════════════ X4 ข้อผิดรายช่อง ═══════════════
+  const X4: [string, string, Rec, Partial<UiForm>, string[], string][] = [
+    ["title", "ชื่อ 161 ตัว", { titleTh: "ก".repeat(161) }, { title: "ก".repeat(161) }, ["titleTh"], "server"],
+    ["adult", "ราคาผู้ใหญ่ ฿1,000,000", { adultPriceSatang: 100_000_000 }, { adult: "1000000" }, ["adultPriceSatang"], "server"],
+    ["child", "ราคาเด็ก ฿1,000,000", { childPriceSatang: 100_000_000 }, { child: "1000000" }, ["childPriceSatang"], "server"],
+    ["capacity", "ความจุ 1000", { capacity: 1000 }, { capacity: "1000" }, ["capacity"], "client"],
+    ["time", "เวลาไม่ลง 15 นาที (08:10)", { startHhmm: "08:10", endHhmm: "11:00" }, { start: "08:10" }, ["startHhmm", "endHhmm"], "client"],
+    ["days", "รายสัปดาห์ไม่เลือกวัน", { rule: { kind: "WEEKLY", weekdays: [] } }, { weekly: [] }, ["rule"], "client"],
+    ["from", "วันเริ่มเกินช่วงเปิดขาย", { dateFrom: ymdAdd(TODAY, 91) }, { from: ymdAdd(TODAY, 91) }, ["dateFrom"], "server"],
+  ];
+  await group("X4", "X4 ข้อผิด INVALID_INPUT ชี้ช่อง (มติรอบ 12)", pageBuilt, async () => {
+    for (const [i, [k, what, svcO, , fields]] of X4.entries()) await st(`X4-${i + 1}`, `[service] ${k}: ${what} ⇒ INVALID_INPUT · details.field ∈ ${fields.join("|")} · ไม่เขียนอะไร`, async () => {
+      needX(); const f0 = await fingerprint([tX]); const r = await svc("createSetupProduct", XCTX(), { unitId: U.x4!.id, clientToken: tokX(), ...SVCF(svcO) });
+      ok(r.ok === false && r.code === "INVALID_INPUT" && fields.includes(String(asRec(r.details)?.field)), `ได้ ${fmt(r)}`); eq(fpDiff(f0, await fingerprint([tX])), [], "แถวเปลี่ยน");
+    });
+    for (const [i, [k, what, , uiO, , path]] of X4.entries()) await st(`X4-${i + 8}`, `[render${path === "server" ? "+action" : ""}] ${what} ⇒ ฟอร์มขั้น 2 ทำเครื่องหมายเฉพาะช่อง ${k}: aria-invalid="true" ในก้อน trips-setup-f-${k === "time" ? "start/end" : k === "days" ? "rule (ข้อความเท่านั้น)" : k} เท่านั้น · ข้อความ setup.fe.${k} ใต้ช่อง (id trips-setup-fe-${k}) เป็นข้อความรายช่องเดียว · ไม่สร้างสินค้า`, async () => {
+      needX(); const n0 = (await prodsIn("x4")).length; const s = await liveOpen("xowner", "x4", { step: "2" }, "th"); ok(has(s.html, "trips-setup-form"), "ไม่มีฟอร์ม");
+      liveFill(s, UIF({ title: `ทริป X4 ${k}`, ...uiO })); const { after } = await liveSubmit(s); const form = byTestid(after, "trips-setup-form");
+      const ids = [...form.matchAll(/id="(trips-setup-fe-[a-z]+)"/g)].map((m) => m[1]); eq(ids, [`trips-setup-fe-${k}`], "ข้อความรายช่องที่แสดง");
+      const msg = /id="trips-setup-fe-[a-z]+"[^>]*>([^<]*)</.exec(form)?.[1] ?? ""; eq(decode(msg), TR("th")(`setup.fe.${k}`), "ข้อความใต้ช่อง");
+      const holders = k === "time" ? ["trips-setup-f-start", "trips-setup-f-end"] : k === "days" ? [] : [`trips-setup-f-${k}`];
+      for (const id of holders) ok(/aria-invalid="true"/.test(byTestid(form, id)), `${id} ไม่มี aria-invalid="true"`);
+      eq((form.match(/aria-invalid="true"/g) ?? []).length, holders.length, "จำนวนช่องที่ aria-invalid");
+      if (k === "days") ok(byTestid(form, "trips-setup-f-rule").includes(`id="trips-setup-fe-days"`), "ข้อความวันไม่อยู่ในกลุ่มวัน");
+      eq((await prodsIn("x4")).length, n0, "สินค้าใหม่");
+    });
+    await st("X4-15", "[render] กติกา 15 นาที (setup.f.timeRule) อยู่ใต้ช่องเวลา (หลัง trips-setup-f-end ก่อน trips-setup-f-rule) ทั้ง th/en · en ไม่มีอักษรไทย", async () => {
+      needX();
+      for (const l of ["th", "en"] as const) {
+        const h = byTestid(await setupPageX(l), "trips-setup-form"); const t = TR(l)("setup.f.timeRule"); const i = h.indexOf(t.replace(/&/g, "&amp;")), e = h.indexOf('data-testid="trips-setup-f-end"'), r = h.indexOf('data-testid="trips-setup-f-rule"');
+        ok(t && !t.startsWith("setup.") && i > e && e > 0 && i < r, `${l}: ตำแหน่ง timeRule=${i} end=${e} rule=${r}`); if (l === "en") ok(!THAI.test(t), "en มีไทย");
+      }
+    });
+  });
+  async function setupPageX(l: "th" | "en"): Promise<string> { const r = await renderPage(PAGE, "/trips/setup", "xowner", "x4", { step: "2" }, l); ok(!r.err, `หน้า throw: ${r.err.slice(0, 100)}`); return r.html; }
+
+  // ═══════════════ XV: X3 X5 X6 X7 (ที่ตรวจได้จาก html/ซอร์ส) ═══════════════
+  await group("XV", "X3 X5 X6 X7 จาก html ที่เรนเดอร์ (มติรอบ 12–13)", pageBuilt, async () => {
+    await st("XV-1", "[code] X3: ป้ายระหว่างรอ setup.creating มีทั้ง th/en (ต่างจากป้าย next.3 · en ไม่มีไทย) · ข้อความ NET (หมดเวลา/เน็ตหลุด) มี · ซอร์สขั้น 2 ใช้ creating ทั้งปุ่มสร้างและปุ่มทำต่อ", () => {
+      for (const l of ["th", "en"] as const) { const c = TR(l)("setup.creating"); ok(c && !c.startsWith("setup.") && c !== TR(l)("setup.next.3") && (l === "th" || !THAI.test(c)), `${l}: creating="${c}"`); ok(!TR(l)("setup.err.NET").startsWith("setup."), `${l}: ไม่มี err.NET`); }
+      const src = stripComments(read(C + "SetupStepProduct.tsx")); eq((src.match(/t\("setup\.creating"\)/g) ?? []).length >= 2, true, "creating ในปุ่มสร้าง + ปุ่มทำต่อ");
+    });
+    for (const l of ["th", "en"] as const) await st(`XV-2${l}`, `[render+action] X5 ${l}: เจ้าของกดการ์ดประเภทอื่นบนหน่วยที่มีแม่แบบ ⇒ แผ่นยืนยัน trips-setup-type-confirm มีปุ่ม 2 ปุ่ม (ยกเลิก · เปลี่ยน) ไม่มีปุ่มปิด · ค่าในแต่ละแถวอ่านออก: ไม่ใช่ "…" ล้วน · ไม่มี "… → …" · ไม่มี ✓ · ไม่เขียนอะไร`, async () => {
+      needX(); const f0 = await fingerprint([tX]); const s = await liveOpen("xowner", "x4", { step: "1" }, l);
+      await liveClickAct(s, propsByTid("trips-setup-type-DAY_TOUR"), "การ์ด DAY_TOUR"); const h = await settle(s, (x) => has(x, "trips-setup-type-confirm") || !isDisabled(byTestid(x, "trips-setup-type-DAY_TOUR")), 60_000);
+      const dlg = byTestid(h, "trips-setup-type-confirm"); ok(dlg, `ไม่มีแผ่นยืนยัน: ${unent(h).slice(0, 200)}`);
+      const btns = [...dlg.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].map((m) => unent(m[1] ?? "")); eq(btns.length, 2, `ปุ่มในแผ่น (${fmt(btns)})`); ok(!btns.some((b) => /^(ปิด|close|×|✕)$/i.test(b)), `มีปุ่มปิด: ${fmt(btns)}`);
+      const rows = testidsWithPrefix(dlg, "trips-setup-type-change-"); ok(rows.length > 0, "ไม่มีแถวเปลี่ยน");
+      const bad: string[] = [];
+      for (const id of rows) { const fr = byTestid(dlg, id); const dds = [...fr.matchAll(/<dd\b[^>]*>([\s\S]*?)<\/dd>/g)].map((m) => unent(m[1] ?? "")).filter((x) => x !== "→"); const t = unent(fr);
+        if (dds.some((x) => x === "" || /^…$|^\.\.\.$/.test(x.replace(/^→\s*/, ""))) || /…\s*→\s*…/.test(t) || /✓/.test(t)) bad.push(`${id}: ${t.slice(0, 80)}`); }
+      ok(bad.length === 0, bad.slice(0, 3).join(" · ")); eq(fpDiff(f0, await fingerprint([tX])), [], "แถวเปลี่ยน (เปิดแผ่นยืนยันไม่เขียน)");
+    });
+    await st("XV-3", "[render] X6 สกุลเงินนำหน้า: ช่องราคาผู้ใหญ่/เด็กของขั้น 2 มีตัวนำหน้า th \"฿\" · en \"THB\" (en ไม่มี ฿) อยู่ก่อน <input> · ยอดในการ์ดตัวอย่าง th \"฿9,450\" · en \"THB 9,450\"", async () => {
+      needX();
+      for (const [l, cur] of [["th", "฿"], ["en", "THB"]] as const) {
+        const h = await setupPageX(l);
+        for (const id of ["trips-setup-f-adult", "trips-setup-f-child"]) { const fr = byTestid(h, id); const i = fr.indexOf("<input"); const pre = unent(fr.slice(0, i)); ok(i > 0 && pre.endsWith(cur) && (l === "th" || !fr.includes("฿")), `${l} ${id}: ก่อนช่อง="${pre.slice(-30)}"`); }
+      }
+      ok(PREVIEW, "ไม่มีผล preview จาก PV-1"); const pc = PARTS_M.mod?.SetupPreviewCard;
+      ok(unent(render(pc, { preview: PREVIEW }, "th")).includes("฿9,450"), "th ไม่มี ฿9,450"); const en = unent(render(pc, { preview: PREVIEW }, "en")); ok(/THB\s?9,450/.test(en) && !en.includes("฿"), `en: ${en.slice(0, 200)}`);
+    });
+    await st("XV-4", "[page] X6: การ์ดทริปค้าง (ข2 · หน่วย pend) ไม่มีปุ่ม \"ข้ามขั้นนี้\" (trips-setup-skip-step / ข้อความ setup.skipStep) · ตัวควบคุม: หน่วยมีทริปครบ (full) ยังมีปุ่มนั้น", async () => {
+      needFx(); const h = await setupPage("owner", "pend", "2"); ok(has(h, "trips-setup-pending-product"), "ไม่มีการ์ดทริปค้าง (ตัวควบคุม)");
+      ok(!has(h, "trips-setup-skip-step") && !unent(h).includes(FTH["setup.skipStep"] ?? "∅"), "มีปุ่มข้ามขั้นนี้");
+      ok(has(await setupPage("owner", "full", "2"), "trips-setup-skip-step"), "ตัวควบคุม: หน่วยมีทริปครบไม่มีปุ่มข้ามขั้นนี้");
+    });
+    for (const l of ["th", "en"] as const) await st(`XV-5${l}`, `[page] X7 ${l}: หัวการ์ดค่าเริ่มต้นกับแถบพับใช้กาลเดียวกัน — ยังไม่เลือกประเภท (หน่วย xnew) ทั้งคู่ "จะ"/"will" · เลือกแล้ว (หน่วย x4) ทั้งคู่ "แล้ว"/ไม่มี "will" · ข้อความสองสถานะต่างกัน`, async () => {
+      needX(); const parts = async (unit: string) => { const r = await renderPage(PAGE, "/trips/setup", "xowner", unit, { step: "1" }, l); ok(!r.err, r.err); const c = byTestid(r.html, "trips-setup-defaults"); ok(c, `${unit}: ไม่มีการ์ดค่าเริ่มต้น`); return { title: unent(/<h2\b[^>]*>([\s\S]*?)<\/h2>/.exec(c)?.[1] ?? ""), fold: unent(/<button\b[^>]*aria-expanded[^>]*>([\s\S]*?)<\/button>/.exec(c)?.[1] ?? "") }; };
+      const will = await parts("xnew"), done = await parts("x4"); const all = fmt({ will, done });
+      ok(will.title && will.fold && done.title && done.fold, `อ่านหัว/แถบพับไม่ได้: ${all}`);
+      if (l === "th") ok(/จะ/.test(will.title) && /จะ/.test(will.fold) && /แล้ว/.test(done.title) && /แล้ว/.test(done.fold) && !/จะ/.test(done.fold), all);
+      else ok(/\bwill\b/i.test(will.title) && /\bwill\b/i.test(will.fold) && !/\bwill\b/i.test(done.title) && !/\bwill\b/i.test(done.fold), all);
+      ok(will.fold !== done.fold, `แถบพับสองสถานะเหมือนกัน: ${all}`);
+    });
+    await st("XV-6", "[pure] X7 setup.v.cutoff: en 1 ⇒ \"1 day\" (ไม่ใช่ \"1 days\") · 2 ⇒ \"2 days\" · th มีตัวคั่น \"18:00 · 1 วันก่อน\" · ตัวควบคุม: แถวปิดรับของการ์ดค่าเริ่มต้น (หน่วย x4 en) = ข้อความจากค่าจริง", async () => {
+      const en1 = TR("en")("setup.v.cutoff", { hm: "18:00", days: 1 }), en2 = TR("en")("setup.v.cutoff", { hm: "18:00", days: 2 }), th1 = TR("th")("setup.v.cutoff", { hm: "18:00", days: 1 });
+      ok(/\b1 day\b/.test(en1) && !/1 days/.test(en1) && /\b2 days\b/.test(en2), `en: "${en1}" · "${en2}"`); ok(th1.includes("18:00 · 1 วันก่อน"), `th: "${th1}"`);
+      needX(); const vm = await vmOf("xowner", "x4"); const c = asRec(asArr(vm.defaults).find((d) => d.key === "trips.sell.cutoff")?.value);
+      if (c && typeof c.daysBefore === "number" && c.daysBefore > 0 && typeof c.atMin === "number") {
+        const hm = `${String(Math.floor(c.atMin / 60)).padStart(2, "0")}:${String(c.atMin % 60).padStart(2, "0")}`; const want = TR("en")("setup.v.cutoff", { hm, days: c.daysBefore });
+        const r = await renderPage(PAGE, "/trips/setup", "xowner", "x4", { step: "1" }, "en"); ok(unent(byTestid(r.html, "trips-setup-default-trips.sell.cutoff")).includes(want), `แถวปิดรับ en ไม่มี "${want}"`);
+      }
+    });
+    await st("XV-7", "[render+action] X7 ปุ่มคัดลอกบน http (ไม่มี navigator.clipboard · execCommand ล้ม) ⇒ แสดง setup.link.manual (role=status) · คีย์มีทั้ง th/en · en ไม่มีไทย · ซอร์สเลือกข้อความลิงก์ให้ (selectAllChildren/Range)", async () => {
+      for (const l of ["th", "en"] as const) { const m = TR(l)("setup.link.manual"); ok(m && !m.startsWith("setup.") && (l === "th" || !THAI.test(m)), `${l}: "${m}"`); }
+      ok(/selectAllChildren|createRange|\.select\(\)/.test(stripComments(read(C + "SetupStepLink.tsx"))), "ไม่มีทางเลือกข้อความให้");
+      needFx(); const s = await liveOpen("rowner", "rsc", { step: "4" }, "th"); ok(has(s.html, "trips-setup-copy"), "ไม่มีปุ่มคัดลอก (ตัวควบคุม)");
+      const cp = propsByTid("trips-setup-copy"); const btn = typeof cp?.onClick === "function" ? cp : kids(cp).find((x) => typeof x.onClick === "function");
+      withBrowser(s, () => livePress(btn, "คัดลอก")); const h = liveWrap(s);
+      ok(unent(h).includes(TR("th")("setup.link.manual")), `ไม่มีข้อความทางสำรอง: ${unent(byTestid(h, "trips-setup-link")).slice(0, 200)}`);
+    });
+  });
+
+  livePatch(false); // ORACLE-EDIT รอบ 4: คืน useState/jsx เดิม
   await st("PC-6", "[db] ไม่มีคำขอใดออกนอกเครื่องตลอดการรัน", () => { eq(BLOCKED, [], "คำขอออกนอก"); });
   exitCode = cks.some((c) => c.res !== "PASS") ? 1 : 0;
 } catch (e) {
