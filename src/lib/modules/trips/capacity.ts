@@ -501,14 +501,16 @@ export async function readHold(db: Tx, g: Gate, id: string): Promise<HoldRow | n
   const rows = await db.$queryRaw<HoldRow[]>`SELECT ${HOLD_COLS} FROM "TripHold" WHERE "id" = ${id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}`;
   return rows[0] ?? null;
 }
-/** ค้นคีย์กันซ้ำในหน่วยเดียวกัน (r2 ข้อ 6) */
-export async function readHoldByKey(db: Tx, g: Gate, key: string): Promise<HoldRow | null> {
-  const rows = await db.$queryRaw<HoldRow[]>`SELECT ${HOLD_COLS} FROM "TripHold" WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "idempotencyKey" = ${key}`;
+/** ค้นคีย์กันซ้ำในหน่วยเดียวกัน (r2 ข้อ 6) · anyUnit = ทั้งร้าน (ทางเอเจนซี่ · A1.4a2 P3) */
+export async function readHoldByKey(db: Tx, g: Gate, key: string, anyUnit = false): Promise<HoldRow | null> {
+  const unit = anyUnit ? Prisma.empty : Prisma.sql`AND "unitId" = ${g.unitId}`;
+  const rows = await db.$queryRaw<HoldRow[]>`SELECT ${HOLD_COLS} FROM "TripHold" WHERE "tenantId" = ${g.tenantId} ${unit} AND "idempotencyKey" = ${key}`;
   return rows[0] ?? null;
 }
 /** ผู้กระทำสาธารณะต้องแสดง capKey ของ hold เอง (ความลับของตะกร้า · r2 ข้อ 9) — ไม่ใช่ ⇒ HOLD_NOT_FOUND (ไม่บอกว่ามีอยู่) */
 function assertHoldOwner(c: Ctx, h: HoldRow, capKey: string | undefined): void {
   if (!isPublic(c)) return;
+  if (h.agentAccountId !== null) throw new CapacityAbort("HOLD_NOT_FOUND"); // A1.4a2 P1: hold ของเอเจนซี่ปิดสำหรับสาธารณะโดยชนิด (ไม่พึ่งความลับของ id)
   if (!capKey || holdCapKeyHash(capKey) !== h.capKeyHash) throw new CapacityAbort("HOLD_NOT_FOUND");
 }
 
@@ -593,6 +595,8 @@ async function countCap(tx: Tx, tenantId: string, capKeyHash: string, clock: Clo
 }
 
 // ═══════════════════════ สินค้า (r2 ข้อ 4) ═══════════════════════
+/** A1.4a2 P4: เอเจนซี่ใช้กติกาสินค้าเดียวกับ PUBLIC (เห็น/ถือได้เฉพาะสินค้าที่เปิดขาย) */
+const publicRule = (c: Ctx) => isPublic(c) || c.actor.kind === "AGENT";
 /**
  * สินค้า FOR SHARE (หลังชั้น 0 ก่อน 1a) · สาธารณะ: เฉพาะสินค้า ACTIVE + ตัวเลือกเปิด (อื่น ⇒ NOT_FOUND ข้อความเดียวกับไม่มีจริง)
  * พนักงาน/ระบบ: DRAFT ได้ · ARCHIVED/ตัวเลือกปิด ⇒ SLOT_CLOSED (ไม่มีใครถือบนสินค้า ARCHIVED ได้)
@@ -600,9 +604,9 @@ async function countCap(tx: Tx, tenantId: string, capKeyHash: string, clock: Clo
 async function productGateInTx(tx: Tx, g: Gate, c: Ctx, d: { productId: string; optionId: string | null }): Promise<void> {
   try {
     const p = await assertProductSellableInTx(tx, { tenantId: g.tenantId, unitId: g.unitId, productId: d.productId, optionId: d.optionId });
-    if (isPublic(c) && p.status !== "ACTIVE") throw new CapacityAbort("NOT_FOUND");
+    if (publicRule(c) && p.status !== "ACTIVE") throw new CapacityAbort("NOT_FOUND");
   } catch (e) {
-    if (e instanceof TripProductNotSellableError) throw new CapacityAbort(isPublic(c) || e.code === "NOT_FOUND" ? "NOT_FOUND" : "SLOT_CLOSED");
+    if (e instanceof TripProductNotSellableError) throw new CapacityAbort(publicRule(c) || e.code === "NOT_FOUND" ? "NOT_FOUND" : "SLOT_CLOSED");
     throw e;
   }
 }
@@ -825,16 +829,17 @@ const AGENT_POLICY = z.strictObject({
   releaseDays: z.number().int().min(0).max(3_650),
 });
 const agentHoldInput = z.strictObject({ departureId: ID, qty: QTY, idempotencyKey: IDEM_KEY, policy: AGENT_POLICY });
-export type AgentHoldValue = { holdId: string; purpose: string; qtyAllot: number; qtyPublic: number; allotmentId: string | null; requestId: string | null; expiresAt: string; agentLeft: number; duplicated: boolean };
+export type AgentHoldValue = { holdId: string; purpose: string; qtyAllot: number; qtyPublic: number; allotmentId: string | null; requestId: string | null; expiresAt: string; agentLeft: number; duplicated: boolean; holdStatus?: string };
 /** agentLeft (§1.8) = allotLeft + (freeSale ? publicLeft : 0) */
 const agentLeftOf = (allotLeft: number, k: Counters, freeSale: boolean) => Math.max(0, allotLeft) + (freeSale ? Math.max(0, publicLeftOf(k)) : 0);
-/** ผลของคีย์ซ้ำ (hold เดิม · อ่านไม่ล็อก) */
+/** ผลของคีย์ซ้ำ (hold เดิม · อ่านไม่ล็อก) · holdStatus = สถานะจริง (A1.4a2 P2: ACTIVE ที่เลยเวลาแล้ว ⇒ EXPIRED) */
 async function agentDupValue(t: Tx, g: Gate, h: HoldRow, freeSale: boolean, now: Date): Promise<AgentHoldValue> {
   const d = await readDepartureTx(t, g, h.departureId);
   const a = h.agentAccountId ? await lockAllotOfAgent(t, g, h.departureId, h.agentAccountId, false) : null;
   const agentLeft = d ? agentLeftOf(a ? allotLeftOf(a, now) : 0, d, freeSale) : 0;
   const requestId = await requestIdOfHoldTx(t, g, h.id);
-  return { holdId: h.id, purpose: h.purpose, qtyAllot: h.qtyAllot, qtyPublic: h.qtyPublic, allotmentId: h.allotmentId, requestId, expiresAt: h.expiresAt.toISOString(), agentLeft, duplicated: true };
+  return { holdId: h.id, purpose: h.purpose, qtyAllot: h.qtyAllot, qtyPublic: h.qtyPublic, allotmentId: h.allotmentId, requestId, expiresAt: h.expiresAt.toISOString(), agentLeft, duplicated: true,
+    holdStatus: h.status === "ACTIVE" && h.expiresAt.getTime() <= now.getTime() ? "EXPIRED" : h.status };
 }
 /**
  * เอเจนซี่ถือ/ขอ (§4.1 แถวแรก): 0 advisory trips-agentcap:<agent> → คีย์ซ้ำ (hold เดิม ACTIVE ⇒ ผลเดิม · มติ §15) → 0′ บัญชี FOR SHARE → เพดาน A17 (I8) →
@@ -853,10 +858,10 @@ export async function agentHoldInTx(tx: unknown, ctx: unknown, input: unknown, p
   if (pol.agentAccountId !== acc) abortOf(sellFail("FORBIDDEN"));
   const g = await gateOfTx(t, c);
   if (!g) throw new CapacityAbort("NOT_FOUND");
-  const idemKey = storedIdemKey(g, c.actor, v.idempotencyKey);
+  const idemKey = idemKeyFor(c.actor, v.idempotencyKey); // A1.4a2 P3: ทั้งร้าน (ไม่ต่อ @unit) ⇒ คีย์เดิมกับรอบ/หน่วยอื่น = IDEMPOTENCY_CONFLICT
   const requestHash = holdRequestHash({ departureId: v.departureId, qty: v.qty }); // purpose ไม่อยู่ในแฮช (MINOR-14)
   await t.$queryRaw`SELECT 1 AS "locked" FROM pg_advisory_xact_lock(hashtext('trips-agentcap:' || ${acc}))`; // ชั้น 0
-  const dup = await readHoldByKey(t, g, idemKey);
+  const dup = await readHoldByKey(t, g, idemKey, true);
   if (dup && dup.requestHash !== requestHash) throw new CapacityAbort("IDEMPOTENCY_CONFLICT", { holdId: dup.id, sameRequest: false });
   if (dup?.status === "ACTIVE") return { ok: true, value: await agentDupValue(t, g, dup, pol.freeSale, c.clock.now) };
   await agentGateTx(t, g, acc); // 0′ (agentAccountAdmits)
@@ -1000,6 +1005,7 @@ export async function convertCoreTx(tx: Tx, g: Gate, c: Ctx, holdId: string, cap
   // T0.6 S1 ▸ hold ที่ผูกการจองแล้วแปลงได้เฉพาะผ่านการจองนั้น (booking.ts ส่ง forBookingId) — ก่อนและหลังล็อกรอบ ◂
   if (h0.bookingId !== null && h0.bookingId !== forBookingId) throw new CapacityAbort("STATE_CONFLICT", { reason: "HOLD_HAS_BOOKING" });
   if (h0.qtyAllot > 0 && !allowAllot) throw new CapacityAbort("STATE_CONFLICT", { reason: "AGENCY_NOT_ENABLED" }); // A1.4a1: allowAllot = primitive ภายใน (ทางที่ส่งออกคงด่านจน A1.5 · MAJOR-4)
+  if (h0.agentAccountId !== null && !allowAllot) throw new CapacityAbort("STATE_CONFLICT", { reason: "AGENCY_NOT_ENABLED" }); // A1.4a2 P1: hold เอเจนซี่ qtyAllot 0 ด้วย
   const d = await lockDeparture(tx, g, h0.departureId); // 1a
   if (!d) throw new CapacityAbort("HOLD_NOT_FOUND");
   if (h0.qtyAllot > 0) await lockAllotsOfHoldsTx(tx, g, [d.id], [h0.id]); // 1b

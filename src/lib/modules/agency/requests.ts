@@ -172,14 +172,14 @@ export async function listAgentRequests(ctx: RequestsCtx, input: unknown = {}, o
   return guarded("listAgentRequests", tenantOf(ctx), async () => {
     const g = await shopGate(ctx, "view");
     const i = parseIn(LIST_INPUT, input ?? {});
-    const rows = await g.db.$queryRaw<ListRow[]>`
+    const seen = await g.db.$queryRaw<ListRow[]>`
       SELECT r."id", r."agentAccountId", r."productId", r."qty", r."status", r."createdAt", to_char(d."localDate", 'YYYY-MM-DD') AS "localDate", h."expiresAt" AS "holdExpiresAt", h."unitId", p."title"
       FROM "AgentRequest" r JOIN "TripHold" h ON h."id" = r."holdId" AND h."tenantId" = r."tenantId"
         JOIN "TripDeparture" d ON d."id" = h."departureId" AND d."tenantId" = h."tenantId" LEFT JOIN "TripProduct" p ON p."id" = d."productId" AND p."tenantId" = d."tenantId"
       WHERE r."tenantId" = ${g.tenantId} AND r."kind" = 'BOOKING' AND (${i.status ?? null}::text IS NULL OR r."status" = ${i.status ?? null})
         AND (${i.agentAccountId ?? null}::text IS NULL OR r."agentAccountId" = ${i.agentAccountId ?? null}) AND (${i.productId ?? null}::text IS NULL OR r."productId" = ${i.productId ?? null})
+        AND (${g.unrestricted}::boolean OR h."unitId" = ANY(${g.member.unitAccess}::text[])) -- A1.4a2 P7: กรองหน่วยก่อน LIMIT (unitVisible)
       ORDER BY r."createdAt" DESC, r."id" DESC LIMIT 500`;
-    const seen = rows.filter((r) => unitVisible(g, r.unitId));
     const accs = await g.db.agentAccount.findMany({ where: { tenantId: g.tenantId, id: { in: [...new Set(seen.map((r) => r.agentAccountId))] } }, select: { id: true, code: true, legalName: true, identityId: true } });
     const names = await identityPublicByIds(accs.map((a) => a.identityId ?? ""));
     const accOf = new Map(accs.map((a) => [a.id, { code: a.code, displayName: (a.identityId ? names.get(a.identityId)?.displayName : undefined) ?? a.legalName ?? a.code }]));

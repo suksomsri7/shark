@@ -379,6 +379,12 @@ export async function runRequestsReconcile(now: Date, opts?: CapacityJobOpts): P
   const tally = new FailureTally();
   const skip = new Set<string>();
   const gates = new Map<string, Gate | null>();
+  const day = now.toISOString().slice(0, 10);
+  const rowFails: AllotJobFailure[] = [];
+  const fail = (r: StuckRequest, code: string) => {
+    tally.add(r.tenantId, r.unitId, code);
+    rowFails.push({ key: `${r.id}@${day}`, tenantId: r.tenantId, unitId: r.unitId, departureId: r.departureId, code }); // คีย์หน้าแถว
+  };
   for (;;) {
     if (stopped(opts)) {
       out.more = true;
@@ -400,16 +406,25 @@ export async function runRequestsReconcile(now: Date, opts?: CapacityJobOpts): P
         if (!gates.has(uk)) gates.set(uk, await jobGate(r.tenantId, r.unitId));
         const g = gates.get(uk);
         const res = g ? await runTx(g, (tx) => reconcileRequestTx(tx, g, r.id, r.departureId)) : null;
-        if (!res) tally.add(r.tenantId, r.unitId, "UNIT_NOT_TRIPS");
+        if (!res) fail(r, "UNIT_NOT_TRIPS");
         else if (res.ok) out.reconciled += res.value;
-        else tally.add(r.tenantId, r.unitId, res.code);
+        else fail(r, res.code);
       } catch (e) {
-        tally.add(r.tenantId, r.unitId, capCodeOf(e));
+        fail(r, capCodeOf(e));
       }
     }
   }
+  if (rowFails.length) {
+    // A1.4a2 P6: ครั้งเดียวต่อ (คำขอ, วันของ now) แบบงานคืน (H9 · J3) — ตัดแถวที่รายงานแล้ววันนี้
+    const seen = await prisma.opsEvent.findMany({
+      where: { source: "trips.jobs", message: { startsWith: "agency.requestsExpire" }, detail: { contains: `@${day}` } },
+      select: { detail: true },
+    });
+    const known = seen.map((x) => x.detail ?? "").join("\n");
+    const fresh = rowFails.filter((f) => !known.includes(`"${f.key}"`));
+    for (const chunk of reportChunks(fresh)) await reportFailures("agency.requestsExpire", chunk);
+  }
   const failed = tally.list();
-  await reportFailures("agency.requestsExpire", failed);
   if (out.reconciled > 0) await logOps("WARN", "trips.jobs", `agency.requestsExpire: ปิดคำขอค้าง ${out.reconciled} ใบ (hold ไม่ ACTIVE แต่คำขอยัง PENDING · I9)`, { detail: JSON.stringify({ reconciled: out.reconciled }) });
   return { ...out, failed };
 }

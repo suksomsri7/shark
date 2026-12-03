@@ -31,6 +31,7 @@ import {
   unwrapTrips,
   ymdOf,
   type Db,
+  type TripsMod,
 } from "./requests";
 
 type Tx = Prisma.TransactionClient;
@@ -40,7 +41,7 @@ const RATE_WINDOW_MS = 3_600_000;
 const ACTOR = z.object({ agentUserId: z.string().min(1).max(64) }).strict();
 const TID = z.string().trim().min(1).max(128);
 const CHANNEL = z.enum(AGENT_CHANNELS).optional();
-type Seat = { tenantId: string; agentAccountId: string; agentUserId: string; memberId: string; tierId: string | null };
+type Seat = { tenantId: string; agentAccountId: string; agentUserId: string; memberId: string; tierId: string | null; unitIds: string[] };
 
 /** ผู้กระทำ → บัญชีในร้านที่ `find` พบเป้าหมาย (ลองทุกร้านที่ผู้ใช้เป็นสมาชิก active) · ไม่พบ ⇒ NOT_FOUND · บทบาทขายไม่ได้ ⇒ FORBIDDEN */
 async function seatOf<T>(actor: unknown, find: (db: Db, tenantId: string, agentAccountId: string) => Promise<T | null>): Promise<{ seat: Seat; found: T }> {
@@ -52,12 +53,14 @@ async function seatOf<T>(actor: unknown, find: (db: Db, tenantId: string, agentA
     if (found === null) continue;
     if (!SELL_ROLES.has(x.role)) return halt("FORBIDDEN");
     const m = await db.agentAccountMember.findFirst({ where: { tenantId: x.tenantId, agentAccountId: x.agentAccountId, agentUserId: a.data.agentUserId, active: true }, select: { id: true } });
-    const acc = await db.agentAccount.findFirst({ where: { id: x.agentAccountId, tenantId: x.tenantId }, select: { tierId: true } });
+    const acc = await db.agentAccount.findFirst({ where: { id: x.agentAccountId, tenantId: x.tenantId }, select: { tierId: true, unitIds: true } });
     if (!m || !acc) return halt("NOT_FOUND");
-    return { seat: { tenantId: x.tenantId, agentAccountId: x.agentAccountId, agentUserId: a.data.agentUserId, memberId: m.id, tierId: acc.tierId }, found };
+    return { seat: { tenantId: x.tenantId, agentAccountId: x.agentAccountId, agentUserId: a.data.agentUserId, memberId: m.id, tierId: acc.tierId, unitIds: acc.unitIds }, found };
   }
   return halt("NOT_FOUND");
 }
+/** A1.4a2 P5: รอบ/สินค้าของหน่วยนอก unitIds ⇒ NOT_FOUND ข้อความเดียวกับไม่มีจริง (ไม่ยืนยันว่ามีอยู่ · กฎเดียว agentAccountAdmits · สถานะบัญชีตัดสินที่ 0′) */
+const unitGate = (t: TripsMod, s: Seat, unitId: string): void => (t.agentAccountAdmits({ status: "ACTIVE", unitIds: s.unitIds }, unitId) ? undefined : halt("NOT_FOUND"));
 /** ctx ผู้กระทำ AGENT ของ trips (ทางเดียวที่ AGENT เข้า trips · parseAgentCtx) */
 const agentCtx = (s: Seat, unitId: string, now: Date, channel: string) => ({ tenantId: s.tenantId, unitId, channel, actor: { kind: "AGENT", agentAccountId: s.agentAccountId, agentUserId: s.agentUserId }, now, locale: "th" });
 const auditAgent = (tx: Tx, s: Seat, unitId: string, action: string, targetType: string, targetId: string, after: Record<string, string | number | boolean | null>) =>
@@ -77,9 +80,10 @@ export async function agentAvailability(actor: unknown, input: unknown, opts?: A
     const { seat: s, found: p } = await seatOf(actor, async (db, tenantId) =>
       (await db.$queryRaw<{ id: string; unitId: string; productType: string }[]>`SELECT "id", "unitId", "productType"::text AS "productType" FROM "TripProduct" WHERE "tenantId" = ${tenantId} AND "id" = ${i.productId}`)[0] ?? null,
     );
+    const t = await trips();
+    unitGate(t, s, p.unitId);
     const db = tenantDb({ tenantId: s.tenantId });
     const polOf = await sellPolicyLoader(db, s.tenantId, { id: s.agentAccountId, tierId: s.tierId }, { unitId: p.unitId, productId: p.id, productType: p.productType }, now);
-    const t = await trips();
     const rows = await t.agentSlotsOf(tripsCtx(s.tenantId, p.unitId, now, null), { productId: p.id, from: i.from, to: i.to, agentAccountId: s.agentAccountId, channel: i.channel ?? "AGENT_PORTAL" });
     if (!Array.isArray(rows)) return tripsFailOf(rows.code, rows.details);
     const opt = new Map(
@@ -96,24 +100,28 @@ export async function agentAvailability(actor: unknown, input: unknown, opts?: A
 
 // ═══════════════ ถือ/ขอ (§1.5 · §4.1 แถวแรก) ═══════════════
 const PLACE_INPUT = z.object({ departureId: TID, qty: z.number().int().min(1).max(50), idempotencyKey: z.string().regex(/^[A-Za-z0-9_-]{8,100}$/), channel: CHANNEL }).strict();
-export type PlaceAgentHoldResult = { ok: true; holdId: string; status: "HELD" | "REQUESTED"; requestId?: string; expiresAt: string; qtyAllot: number; qtyPublic: number };
+/** status: HELD | REQUESTED · คีย์ซ้ำที่ hold เดิมไม่ ACTIVE แล้ว ⇒ สถานะจริงของ hold (EXPIRED | RELEASED | CONVERTED · A1.4a2 P2) */
+export type PlaceAgentHoldResult = { ok: true; holdId: string; status: "HELD" | "REQUESTED" | "EXPIRED" | "RELEASED" | "CONVERTED"; requestId?: string; expiresAt: string; qtyAllot: number; qtyPublic: number };
 /** rate limit (นอก tx) → AgentSellPolicy + ค่าตั้งของรอบ (ก่อน tx) → tx: agentHoldInTx (0 → 0′ → … → 2a′) + audit · คีย์ซ้ำ ⇒ holdId เดิม */
 export async function placeAgentHold(actor: unknown, input: unknown, opts?: AgentSellOpts): Promise<PlaceAgentHoldResult | AgencyFail> {
   return guarded("placeAgentHold", undefined, async () => {
     const i = parseIn(PLACE_INPUT, input);
     const now = nowOf(opts);
     const { seat: s, found: d } = await seatOf(actor, (db, tenantId) => departureFacts(db, tenantId, i.departureId));
+    const t = await trips();
+    unitGate(t, s, d.unitId);
     const verdict = await checkRateLimitDb(`agency:hold:${s.tenantId}:${s.agentAccountId}`, { limit: AGENT_SELL_LIMITS.holdsPerHour, windowMs: RATE_WINDOW_MS }, now.getTime());
     if (!verdict.ok) return agencyFail("RATE_LIMITED", verdict.retryAfterSec !== undefined ? { retryAfterSec: verdict.retryAfterSec } : {});
     const policy = (await sellPolicyLoader(tenantDb({ tenantId: s.tenantId }), s.tenantId, { id: s.agentAccountId, tierId: s.tierId }, d, now))(ymdOf(d.localDate), d.optionId);
-    const t = await trips();
     const caps = await capacityPolicies(t, s.tenantId, d.unitId, d.id, now);
     const v = await agencyTx(s.tenantId, async (tx) => {
       const r = unwrapTrips(await t.agentHoldInTx(tx, agentCtx(s, d.unitId, now, i.channel ?? "AGENT_PORTAL"), { departureId: d.id, qty: i.qty, idempotencyKey: i.idempotencyKey, policy }, caps));
-      if (!r.duplicated) await auditAgent(tx, s, d.unitId, "agency.hold.place", "TripHold", r.holdId, { departureId: d.id, qty: i.qty, purpose: r.purpose });
+      if (!r.duplicated) await auditAgent(tx, s, d.unitId, "agency.hold.place", "TripHold", r.holdId, { departureId: d.id, qty: i.qty, purpose: r.purpose, requestId: r.requestId });
       return r;
     });
-    return { ok: true as const, holdId: v.holdId, status: v.purpose === "AGENT_REQUEST" ? "REQUESTED" : "HELD", ...(v.requestId ? { requestId: v.requestId } : {}), expiresAt: v.expiresAt, qtyAllot: v.qtyAllot, qtyPublic: v.qtyPublic };
+    const live = v.holdStatus === undefined || v.holdStatus === "ACTIVE";
+    const status: PlaceAgentHoldResult["status"] = !live ? (v.holdStatus as "EXPIRED" | "RELEASED" | "CONVERTED") : v.purpose === "AGENT_REQUEST" ? "REQUESTED" : "HELD";
+    return { ok: true as const, holdId: v.holdId, status, ...(v.requestId ? { requestId: v.requestId } : {}), expiresAt: v.expiresAt, qtyAllot: v.qtyAllot, qtyPublic: v.qtyPublic };
   });
 }
 
@@ -127,7 +135,7 @@ export async function releaseAgentHold(actor: unknown, input: unknown, opts?: Ag
     const t = await trips();
     const v = await agencyTx(s.tenantId, async (tx) => {
       const r = unwrapTrips(await t.agentReleaseInTx(tx, agentCtx(s, h.unitId, now, i.channel ?? "AGENT_PORTAL"), { holdId: h.id }));
-      if (!r.duplicated) await auditAgent(tx, s, h.unitId, "agency.hold.release", "TripHold", h.id, { withRequest: r.requestId !== undefined });
+      if (!r.duplicated) await auditAgent(tx, s, h.unitId, "agency.hold.release", "TripHold", h.id, { withRequest: r.requestId !== undefined, requestId: r.requestId ?? null });
       return r;
     });
     return { ok: true as const, holdId: v.holdId, ...(v.requestId ? { requestId: v.requestId } : {}), replayed: v.duplicated };
@@ -151,7 +159,7 @@ export async function cancelAgentRequest(actor: unknown, input: unknown, opts?: 
       unwrapTrips(await t.agentReleaseInTx(tx, agentCtx(s, r.unitId, now, i.channel ?? "AGENT_PORTAL"), { holdId: r.holdId }));
       const cur = await tx.agentRequest.findFirst({ where: { id: r.id, tenantId: s.tenantId }, select: { status: true } });
       if (cur?.status !== "CANCELLED") throw new SellAbort(agencyFail("BAD_STATE", { reason: "REQUEST_NOT_PENDING" })); // อนุมัติแทรกก่อน ⇒ rollback การปล่อย
-      await auditAgent(tx, s, r.unitId, "agency.request.cancel", "AgentRequest", r.id, { status: "CANCELLED" });
+      await auditAgent(tx, s, r.unitId, "agency.request.cancel", "AgentRequest", r.id, { status: "CANCELLED", holdId: r.holdId });
     });
     return { ok: true as const, requestId: r.id, replayed: false };
   });

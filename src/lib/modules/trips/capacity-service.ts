@@ -375,7 +375,7 @@ export type AgentSlotRow = { slotId: string; localDate: string; startsAt: string
 const agentSlotsInput = z.strictObject({ productId: ID, from: z.string().refine(isYmd), to: z.string().refine(isYmd), agentAccountId: ID, channel: z.enum(SELL_CHANNELS) });
 /**
  * ตัวอ่าน (ctx STAFF/SYSTEM ของหน่วย · คืน array ตรง แบบ H3): ต่อรอบของสินค้าในช่วง ≤ 62 วัน — publicLeft (0 เมื่อขายไม่ได้) · allotLeft ของเอเจนซี่นี้
- * (0 เมื่อคืนแล้ว/เลย releaseAt · MINOR-5) · saleBlock = เหตุขายไม่ได้ของช่องทาง (STATUS STARTED CUTOFF STOP_SELL) → บัญชี (AGENT_SUSPENDED · AGENT_NOT_IN_UNIT) →
+ * (0 เมื่อคืนแล้ว/เลย releaseAt · MINOR-5) · saleBlock = เหตุขายไม่ได้ของช่องทาง (STATUS STARTED CUTOFF STOP_SELL) → บัญชี (AGENT_SUSPENDED · หน่วยนอก unitIds ⇒ ไม่คืนแถว P5) →
  * AGENT_STOP_SELL · ไม่มีตัวเลขของเอเจนซี่อื่น · agency คิด agentLeft = saleBlock ? 0 : allotLeft + (freeSale ? publicLeft : 0)
  */
 export async function agentSlotsOf(ctx: unknown, input: unknown): Promise<AgentSlotRow[] | Failure> {
@@ -392,13 +392,15 @@ export async function agentSlotsOf(ctx: unknown, input: unknown): Promise<AgentS
   const g = await gateOf(pc.c);
   if (!g) return sellFail("NOT_FOUND");
   const now = pc.c.clock.now;
-  const rows = await unitClient(g).$queryRaw<AvRow[]>`
+  const all = await unitClient(g).$queryRaw<AvRow[]>`
     SELECT ${DEP_COLS}, p."status" AS "productStatus", o."active" AS "optionActive" ${AV_FROM}
     WHERE d."tenantId" = ${g.tenantId} AND d."unitId" = ${g.unitId} AND d."productId" = ${v.productId} AND d."localDate" >= ${v.from}::date AND d."localDate" <= ${v.to}::date
     ORDER BY d."startsAt", d."id"`;
+  const rows = all.filter(publicVisible); // A1.4a2 P4: เอเจนซี่เห็นเฉพาะสินค้าที่เปิดขาย (กติกาเดียวกับ PUBLIC)
   const f = await agentSlotFactsOf(unitClient(g), g, { agentAccountId: v.agentAccountId, productId: v.productId, channel: v.channel, now, slotIds: rows.map((d) => d.id) });
   if (!f.account) return sellFail("NOT_FOUND");
-  const accBlock = agentAccountAdmits(f.account, g.unitId) ? null : f.account.status !== "ACTIVE" ? "AGENT_SUSPENDED" : "AGENT_NOT_IN_UNIT";
+  if (!agentAccountAdmits({ status: "ACTIVE", unitIds: f.account.unitIds }, g.unitId)) return []; // A1.4a2 P5: หน่วยนอก unitIds ⇒ ไม่คืนแถว
+  const accBlock = agentAccountAdmits(f.account, g.unitId) ? null : "AGENT_SUSPENDED";
   try {
     const pols = await policiesFor(g, rows, now);
     return rows.map((d) => {

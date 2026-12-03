@@ -568,7 +568,7 @@ export async function decideAgentRequestInTx(tx: unknown, ctx: unknown, input: u
     const rel = await releaseLockedHold(t, g, c, d, h0.id, "AGENT_REQUEST_REJECTED", "CANCELLED", "REJECTED");
     if (!rel.released) return holdGoneTx(t, g, c, d.id, h0.id, policies);
     await offerNextInTx(t, g, rel.dep, departurePolicyOf(policies, g, d.id), c.clock, c.offerFailures);
-    await audit(t, g, c, "agency.request.reject", "AgentRequest", r.id, { decision: "REJECT" });
+    await audit(t, g, c, "agency.request.reject", "AgentRequest", r.id, { decision: "REJECT", holdId: h0.id });
     return { settled: "REJECTED", replayed: false };
   }
   const pol = departurePolicyOf(policies, g, d.id);
@@ -588,7 +588,7 @@ export async function decideAgentRequestInTx(tx: unknown, ctx: unknown, input: u
     RETURNING "id"`;
   expectRows(up, "STATE_CONFLICT", { reason: "INTEGRITY" }, "REQUEST_NOT_PENDING_UNDER_1A");
   await requestEvents(t, g, [r.id], "APPROVED");
-  await audit(t, g, c, "agency.request.approve", "AgentRequest", r.id, { decision: "APPROVE", expiresAt: exp });
+  await audit(t, g, c, "agency.request.approve", "AgentRequest", r.id, { decision: "APPROVE", holdId: h0.id, expiresAt: exp });
   return { settled: "APPROVED", replayed: false };
 }
 /** ร้านต่ออายุ hold ของเอเจนซี่ (OQ104 · MINOR-12): holdMinutes ของ AgentSellPolicy · ผู้กระทำ AGENT ⇒ FORBIDDEN EXTEND_STAFF_ONLY */
