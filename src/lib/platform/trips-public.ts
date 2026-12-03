@@ -427,8 +427,6 @@ async function productVM(shop: BookShop, ask: ProductAsk, now: Date, prices = tr
     loadPublicProduct(refOf(shop), { productSlug: ask.productSlug, locale: ask.locale, from: range.from, to: range.to, found: { productId: ask.productId, unitId: ask.unit.id, tz } }, { now }),
   ]);
   if (!data) return null;
-  // TRIPS W1.5b ▸ ตัวอ่านที่ว่างสด (prices=false · loadBookLive) ไม่คิดราคา/ตราสินค้า — ภาระฐานของ endpoint (ใบ §1.3) ◂
-  if (!prices) Object.assign(data, { priceOf: async () => ({ ok: false as const, code: "NOT_FOUND" }), fromOf: async () => null });
 
   const byDate = new Map<string, number[]>();
   data.slots.forEach((s, idx) => {
@@ -482,9 +480,10 @@ async function productVM(shop: BookShop, ask: ProductAsk, now: Date, prices = tr
     // รอบที่หน้าอ้างถึง: รอบที่ขอ (ตัวอ้างตรงรูปและเป็นรอบที่ขายได้ของวันนี้) ไม่งั้นรอบแรกที่ขายได้ — หัวหน้า/ตารางราคา/ที่ว่างมาจากรอบนี้รอบเดียว (มติ X4)
     const want = typeof ask.slot === "string" ? ask.slot : null;
     const chosen = (want === null ? undefined : shown.find((d) => d.sellable && d.token !== null && d.token === want)) ?? shown.find((d) => d.sellable) ?? null;
-    const pr = chosen === null ? null : await data.priceOf(chosen.idx);
+    // TRIPS W1.5b ▸ ตัวอ่านที่ว่างสด (prices=false · loadBookLive) ไม่คิดราคา/ตราสินค้า — ภาระฐานของ endpoint (ใบ §1.3) ◂
+    const pr = chosen === null || !prices ? null : await data.priceOf(chosen.idx);
     const price = pr && pr.ok ? pr.price : null;
-    const froms = await Promise.all(shown.map((d) => (d === chosen ? Promise.resolve(price ? price.headline : null) : d.sellable ? data.fromOf(d.idx) : Promise.resolve(null))));
+    const froms = await Promise.all(shown.map((d) => (d === chosen ? Promise.resolve(price ? price.headline : null) : d.sellable && prices ? data.fromOf(d.idx) : Promise.resolve(null))));
     const slots: BookSlotVM[] = shown.map((d, k) => ({
       timeText: d.s.timeText,
       optionName: d.s.optionName,

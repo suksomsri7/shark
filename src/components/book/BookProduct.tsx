@@ -86,10 +86,9 @@ export function BookProduct({ vm, carry, select, closed: closedByHold, live }: {
           {/* TRIPS W1.4a ▸ ก้อนรอบเต็มของวันที่ขอ (ทางเลือกเป็นลิงก์ · ไม่ต้องมี JS) ◂ · W1.5a G1: มีก้อน + แผงเลือก ⇒ #book-select ครอบตั้งแต่ก้อน */}
           <BookSelectAnchor on={!!(vm.full && select)}>
             {vm.full ? <BookFull full={vm.full} locale={vm.locale} /> : null}
-            {select && vm.full ? <BookSelectPanel data={select} locale={vm.locale} anchor={false} /> : null}
             <BookCalendar vm={vm} carry={carry} />
             {live ? <BookLive {...live} text={bookLiveText(vm.locale)} /> : null}
-            {select && !vm.full ? <BookSelectPanel data={select} locale={vm.locale} /> : null}
+            {select ? <BookSelectPanel data={select} locale={vm.locale} anchor={!vm.full} /> : null}
           </BookSelectAnchor>
           {sel ? <BookPrices price={price} locale={vm.locale} /> : null}
           <BookSection testId="book-itinerary" title={t("product.itinerary")} value={vm.product.itinerary} locale={vm.locale} />
