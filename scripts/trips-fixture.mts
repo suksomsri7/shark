@@ -1129,3 +1129,25 @@ export const TRIPS_VISUAL_SIMILAN_LADDER = [
   { fromDaysBefore: 0, refundPct: 0 },
 ] as const;
 // ── /T1.1 screens ──
+
+// ── T1.9 setup ── ร้านใหม่แยก "ร้านดำน้ำกะตะ" (ใบ T1.9 §8.4 · ฉากภาพตัวช่วยเปิดร้าน T1.9b) — ร้านแยกเพื่อไม่ให้หน้า /book/<ร้าน> ของฉากเดิมเปลี่ยน
+//   ไม่อยู่ใน TRIPS_SHOPS / TRIPS_TENANT_IDS / TRIPS_EMAILS (ตัวนับของข้อสอบเดิมไม่ขยับ) · เขตเวลา = ค่าเริ่ม Asia/Bangkok (หน่วยไม่ตั้ง timezone)
+//   หน่วย setup = TRIPS ว่าง (ไม่มีโปรไฟล์ · ไม่มีสินค้า) · ร้านไม่มี PaymentProfile / ระบบแชท · หน่วย legacy = มีสินค้า DRAFT 1 ตัว ไม่มีโปรไฟล์ (M-4 · m-15)
+const KATA_SETUP_UNIT: FixtureUnit = { id: "tripsqc-unit-kata-trips", type: "TRIPS", slug: "kata-dive-trips", name: "ร้านดำน้ำกะตะ" };
+const KATA_LEGACY_UNIT: FixtureUnit = { id: "tripsqc-unit-kata-legacy", type: "TRIPS", slug: "kata-dive-legacy", name: "ร้านดำน้ำกะตะ (หน่วยเดิม)" };
+export const SHOP_KATA = {
+  key: "kata",
+  tenant: { id: "tripsqc-tenant-kata", slug: "kata-dive", name: "ร้านดำน้ำกะตะ" },
+  units: { setup: KATA_SETUP_UNIT, legacy: KATA_LEGACY_UNIT },
+  users: [
+    user("kata", "owner", "เจ้าของ (ร้านดำน้ำกะตะ QC)", "OWNER", ["*"]),
+    user("kata", "manager", "ผู้จัดการ (ร้านดำน้ำกะตะ QC)", "MANAGER", ["*"]),
+    user("kata", "staff-noprice", "พนักงานไม่มีสิทธิ์ราคา (ร้านดำน้ำกะตะ QC)", "STAFF", ["*"], ["trips.product.edit", "trips.departure.edit"]),
+    user("kata", "staff-view", "พนักงานดูอย่างเดียว (ร้านดำน้ำกะตะ QC)", "STAFF", ["*"], ["trips.product.view"]),
+    user("kata", "staff-none", "พนักงานไม่มีสิทธิ์ทัวร์ (ร้านดำน้ำกะตะ QC)", "STAFF", ["*"]),
+  ],
+  legacyProduct: { slug: "kata-legacy-snorkel", title: { th: "ดำน้ำตื้นเกาะราชา (ทริปเดิม)", en: "Racha snorkel (existing trip)" } },
+  /** ฉาก setup-step2 (ใบ §8.3) */
+  step2Form: { titleTh: "เกาะราชาใหญ่ เดย์ทริป ดำน้ำตื้น", adultBaht: 3500, capacity: 24, start: "08:00", end: "16:30", rule: "DAILY" },
+} as const;
+// ── /T1.9 setup ──
