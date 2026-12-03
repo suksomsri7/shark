@@ -1452,7 +1452,8 @@ try {
 
     await st("MV-1", "[โค้ด] ขอบเขต a2 (§1 [a2] · A5): ทุกไฟล์ที่ต่างจาก merge-base(HEAD, session/trips) อยู่ในตาราง a2 + งบ (cancel-departure.ts +240 · core +50 · actions +10 · DepartureCancel*.tsx +120 · booking.ts +35/−0 · snapshot.ts +25/−0 · ข้อความ th/en +30) · ไม่มี migration ใหม่ · trips.prisma ไม่เปลี่ยน · ตัวควบคุมของตัวช่วยเลนผ่าน", () => {
       ok(t16a2ControlOk(ROOT), "ตัวควบคุมของตัวช่วยเลน T1.6a2 ไม่ผ่าน"); const mb = git(["merge-base", "HEAD", "session/trips"]).trim(); ok(mb, "ไม่มี merge-base");
-      const p = t16a2ScopeProblems(ROOT); ok(p.length === 0, p.slice(0, 6).join(" · "));
+      // ORACLE-EDIT T1.9b รอบ 2 (ถดถอยเลน l3 · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.9 บนเลน l3 ในงบ §2 ของ T1.9 (fromT19Lane · ตัวควบคุมในตัวช่วย) ไม่ใช่ของ a2 — ปัญหาอื่น (เกินงบ a2 · ไฟล์นอกตารางที่ไม่ใช่ของ T1.9) ยังแดง
+      const p = t16a2ScopeProblems(ROOT).filter((x) => { const m = /^นอกตาราง a2: (.+)$/.exec(x); return !(m && fromT19Lane(ROOT, m[1] ?? "")); }); ok(p.length === 0, p.slice(0, 6).join(" · "));
       eq(git(["diff", "--name-only", mb, "--", "prisma"]).trim() + git(["ls-files", "--others", "--exclude-standard", "--", "prisma"]).trim(), "", "prisma/ เปลี่ยน (a2 ไม่มี migration)");
     });
     await st("MV-2", "[โค้ด] สัญญาโค้ด (§1 · §5.4 · A1): snapshot.ts ส่งออก rebaseSnapshotTravel และไม่ import pricing-core/pricing · booking.ts มี moveCancelledBookingInTx ที่เรียก moveCoreTx + retimeTripDuesInTx + rebaseSnapshotTravel · cancel-departure-core ส่งออก moveTargetProblemOf", async () => {
