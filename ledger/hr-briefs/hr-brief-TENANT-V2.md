@@ -27,3 +27,12 @@ No cross-shop read, write or existence oracle: every V2 HR query is scoped to th
 ## Oracle (first; only `scripts/`, `ledger/wo-notes/`)
 `scripts/qc-hr-tenant-v2.mts`, same house style as `qc-hr-hf-tenant`: static placement check per action (guard present, first await after `requireTenant`, `hr-target.ts` byte-identical to main's blob); live matrix per action with two shops on the lane DB — own HR system (unchanged result, same stored rows as before), other shop's HR system, unknown id, own non-HR system (all three: the same refusal bytes, zero rows written, zero rows changed in either shop, no lock held); a residue fixture (own-shop employee/leave/OT row tagged with the other shop's system id) proves the action no longer writes; legitimate-caller regression for every action in scope. Red first for the right reason, residue 0. Notes `hr-TENANT-V2-oracle.md` + `-red.txt`.
 Then ONE builder, reviewer + hunter (privacy/tenant ticket), merge after VIS-5e and the main merge.
+
+## Rulings after the oracle (controller, 3 Dec 2026 · oracle head d153dbc58 · base 10/23, intended reds S1–S6 L1–L5 K1 M1 · simulation 22/23, with the main-merge patch 23/23)
+- **R1** `requestOtAction`: today's answers win (`OT_TEXT.noEmp` on the self path, `OT_TEXT.noPermRequest` on behalf; `notFound` only for an empty system). The table row T2 above is corrected by this line. ORACLE-EDIT of the two pinned lines.
+- **R2** `revalidatePath` on the refused lifecycle path: not required to change; stays an INFO line.
+- **R3** `requireMembership` directly after `requireTenant()` counts as the session; no reorder.
+- **R4** `CANCEL_NOT_FOUND`: export it from `service.ts` (that one word is the only hunk allowed in the file); do not repeat the text.
+- **R5** accepted: on a system that is not the caller's, the guard's refusal comes before the service's own validation message.
+- **R6** builder's target = 22/23 with M1 the only red; 23/23 is required at the gate after the main merge.
+- Builder also runs the older suites that read these files (picker list) — the oracle writer did not.
