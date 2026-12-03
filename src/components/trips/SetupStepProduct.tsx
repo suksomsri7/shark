@@ -48,11 +48,11 @@ export default function SetupStepProduct({ vm, base, unitSlug, defaults, token }
   const submit = async (resume: boolean) => {
     if (busy || blocked) return;
     const st = hhmmOf(f.start), en = hhmmOf(f.end), cap = intOrNull(f.capacity);
-    const child = childEdited ? bahtToSatang(f.child) : null;
+    const child = childEdited && !(resume && pending && !pending.missing.includes("PRICE")) ? bahtToSatang(f.child) : null; // W1: ทริปมีราคาแล้ว ⇒ ไม่ส่งราคาเด็ก
     const price = resume && pending && !pending.missing.includes("PRICE") ? undefined : adultS; // T3: ทำต่อ + มีราคาฐานแล้ว ⇒ ไม่ส่งราคา (บริการคงราคาเดิม)
     const sendSched = !(resume && pending) || schedNeeded;
     const title = resume && pending?.titleTh ? pending.titleTh : f.title.trim();
-    const ok = title && (price === undefined ? resume : price) && (childEdited ? child !== null : vm.childPct !== null) && (!sendSched || (cap && cap <= 999 && st && en && (f.rule === "DAILY" || f.days.length)));
+    const ok = title && (price === undefined ? resume : price) && (price === undefined || (childEdited ? child !== null : vm.childPct !== null)) && (!sendSched || (cap && cap <= 999 && st && en && (f.rule === "DAILY" || f.days.length)));
     if (!ok) return setErr(errText({ ok: false, code: "INVALID_INPUT" }));
     if (sendSched && vm.minPax !== null && cap !== null && cap < vm.minPax) return setErr(errText({ ok: false, code: "CAPACITY_BELOW_MIN", details: { minPax: vm.minPax } }));
     setBusy(true);
@@ -121,7 +121,7 @@ export default function SetupStepProduct({ vm, base, unitSlug, defaults, token }
       </label>
     </>
   );
-  // U2 (มติรอบ 7): kept = ทำต่อทริปที่มีราคาฐานแล้ว ⇒ ราคาผู้ใหญ่อ่านอย่างเดียว + ลิงก์หน้าสินค้า · ช่องเด็กเฉพาะเมื่อบริการใช้ค่า (T28 null ⇒ ค่าที่กรอกเขียนแถว CHILD)
+  // U2 (มติรอบ 7) + W1 (มติรอบ 9): kept = ทำต่อทริปที่มีราคาฐานแล้ว ⇒ ✓ + ลิงก์หน้าสินค้า · ไม่มีช่องราคาใด ๆ (ผู้ใหญ่/เด็กแก้ในหน้าสินค้า)
   const titleField = (
     <label data-testid="trips-setup-f-title" className={LBL}>
       {t("setup.f.title")}
@@ -141,7 +141,7 @@ export default function SetupStepProduct({ vm, base, unitSlug, defaults, token }
         {kept ? <a href={`${base}/products?p=${encodeURIComponent(fp?.id ?? "")}`} className="w-fit underline">{`✓ ${t("setup.partial.fix")}`}</a> : null}
         {kept ? null : <input className={INPUT} inputMode="decimal" value={f.adult} onChange={(e) => set("adult", e.target.value)} />}
       </label>
-      {kept && vm.childPct !== null ? null : (
+      {kept ? null : (
         <label data-testid="trips-setup-f-child" data-derived={String(!childEdited && vm.childPct !== null)} className={LBL}>
           {t("setup.f.child")}
           <span className="relative flex min-w-0 items-center">

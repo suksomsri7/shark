@@ -28,6 +28,7 @@ import { tripsUnitGate, type TripsUnitGate } from "./pickup";
 import { setPrice } from "./prices";
 import { quoteTripLine } from "./pricing";
 import { createOption, createProduct, publishProduct, setOptionActive } from "./products";
+import { updateProduct } from "./products"; // มติรอบ 9 W2
 import { settingsActorOf } from "./screens";
 import { saveTripsSettings } from "./trips-settings";
 
@@ -229,6 +230,7 @@ async function loadSetupVMRun(ctx: Ctx, input: unknown, opts?: Opts): Promise<{ 
     todo: setupTodoOf(facts),
     today: utcToLocal(tz, now).ymd,
     labels: setupLabelMapOf(SETUP_DEFAULT_ROWS, getDef),
+    msgKinds: TRIPS_MSG_KINDS_A, // W3: ชุดเดียวกับ msgAnyEnabled ของรายการทำต่อ
   };
   return { ok: true, vm };
 }
@@ -294,7 +296,7 @@ async function createSetupProductRun(ctx: Ctx, input: unknown, opts?: Opts): Pro
     resolveSettings({ tenantId: g.tenantId }, ["trips.general.customerLocales", "trips.pax.childPricePct", "trips.sell.departureHorizonDays", "trips.sell.minToDepart"], { unitId: g.unitId }, now),
   ]);
   if (s["trips.sell.minToDepart"]?.templateKey === "LIVEABOARD") return fail("PRODUCT_TYPE_NOT_AVAILABLE");
-  if (v.childPriceSatang === null && typeof valueOf(s, "trips.pax.childPricePct") !== "number") return fail("INVALID_INPUT", { field: "childPriceSatang" });
+  if (v.childPriceSatang === null && v.adultPriceSatang !== undefined && typeof valueOf(s, "trips.pax.childPricePct") !== "number") return fail("INVALID_INPUT", { field: "childPriceSatang" });
   const today = utcToLocal(tz, now).ymd;
   if (noSched) v.dateFrom = addDaysYmd(today, 1);
   const horizon = valueOf(s, "trips.sell.departureHorizonDays");
@@ -327,6 +329,12 @@ async function createSetupProductRun(ctx: Ctx, input: unknown, opts?: Opts): Pro
     if (row.status !== "DRAFT" || row.productType !== "TOUR" || productMissingOf(pf.facts[0]).length === 0) return fail("NOT_RESUMABLE");
     // มติรอบ 6 T3: ทำต่อโดยไม่ส่งราคา ⇒ ต้องมีราคาฐานผู้ใหญ่อยู่แล้ว (ปฏิเสธก่อนเขียนอะไร · ไม่มีราคาแทน)
     if (v.adultPriceSatang === undefined && !pf.facts[0]?.hasAdultPrice) return fail("INVALID_INPUT", { field: "adultPriceSatang" });
+    if (pf.facts[0]?.hasAdultPrice) v.childPriceSatang = null; // มติรอบ 9 W1: ทริปมีราคาผู้ใหญ่แล้ว ⇒ ไม่เขียนแถว CHILD (ราคาทุกชนิดแก้ในหน้าสินค้า)
+    // W2: ทริปร่างไม่มีชื่อไทย ⇒ บันทึกชื่อที่กรอกตอนทำต่อ · มีชื่อไทยแล้ว ⇒ ไม่แตะ
+    if (!i18nTh(row.title).trim()) {
+      const u = await updateProduct(tc, { unitId: g.unitId, productId: row.id, title: { ...(isRec(row.title) ? row.title : {}), th: v.titleTh } }).catch(() => null);
+      if (!u?.ok) return partFailed("PRODUCT", row.id, u ? u.code : "EXCEPTION");
+    }
     product = { id: row.id, slug: row.slug };
   } else {
     product = await byToken();

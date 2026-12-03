@@ -18,7 +18,7 @@ const APPLIED_KEYS = new Set(["trips.sell.holdMinutes", "trips.sell.cutoff", "tr
 const hhmm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 
 /** ค่าที่มีผล → ข้อความตามภาษาจอ (P2 P3 · ข้อความของแอป) · ป้ายช่องผู้เดินทาง/enum มาจากป้ายที่บริการส่งมา (V11 · R6 R8) */
-function useValueText(vmLabels: Record<string, SetupLabels>): ValueText {
+function useValueText(vmLabels: Record<string, SetupLabels>, msgKinds: readonly string[]): ValueText {
   const t = useTranslations("trips");
   return (key, v, labels) => {
     const r = rec(v);
@@ -48,7 +48,7 @@ function useValueText(vmLabels: Record<string, SetupLabels>): ValueText {
       case "trips.tax.invoiceOnEachPayment":
         return v === true ? t("setup.v.receipt") : t("setup.v.off"); // มติรอบ 6 T4: ร้านเป็นประธาน · ไม่ใช้ป้ายทะเบียน
       case "trips.msg.enabled": {
-        const n = Object.values(r).filter((x) => x === true).length;
+        const n = msgKinds.filter((k) => r[k] === true).length; // มติรอบ 9 W3: นับเฉพาะชุดเดียวกับรายการทำต่อ
         return n ? t("setup.v.msgOn", { n }) : t("setup.defaults.msgOff");
       }
       case "trips.general.customerLocales":
@@ -180,7 +180,7 @@ function SetupSteps({ vm, base }: { vm: SetupVM; base: string }) {
 export default function SetupWizard({ vm, unitSlug, pick }: { vm: SetupVM; unitSlug: string; pick: string | null }) {
   const t = useTranslations("trips");
   const base = `/app/u/${unitSlug}/trips`;
-  const valueText = useValueText(vm.labels);
+  const valueText = useValueText(vm.labels, vm.msgKinds);
   const rowLabel = useRowLabel(vm.labels);
   const token = useSetupToken(vm.unit.id);
   const tk = vm.template?.key ?? "";
