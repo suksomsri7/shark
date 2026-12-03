@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { type Any, ROOT, rd, stripComments, srcFiles, flat, jsonOf, fileAt, errText, importsOf } from "./qc-hr-lib.mjs";
 import { textOfAny, bodyOf } from "./qc-hr-priv-2-lib.mjs";
+import { tv2Accepts } from "./qc-hr-tenant-v2-set.mjs"; // ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ shared predicate "TENANT-V2 change set" ◂
 import { vis5eOk, vis5eKeyOk, vis5eJudge, pinnedBase, vis5eEnPluralOk /* ORACLE-EDIT (HR VIS-5e · controller) 26 Nov R2 ◂ */ } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov: VIS5E_ALLOW (S1/S2/S5 of 5b/5c) + ticket-base pin ◂
 import { aSysKeep } from "./qc-hr-vis-5e-a-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · A · takeover round 20 Nov) ▸ msgStatics noThaiLiteral: the old Thai literal that rulings R4/R8 force to STAY on the two replaced sys-page lines is not a new literal ◂
 
@@ -79,6 +80,7 @@ export function diffStatics(tk: Tk): { outside: string[]; bad: string[]; files: 
   const otherTk: Tk = tk === "5b" ? "5c" : "5b"; // ORACLE-EDIT (HR VIS-5c · controller) ◂
   if (other.files.includes(f) && hunksOf(f).length > 0 && hunksOf(f).every((h) => marked(h, MARK[otherTk]))) continue; // ORACLE-EDIT (HR VIS-5c · controller) ◂
   if (other.fresh.includes(f) && fileAt(BASE, f) === null && rd(f).split("\n").slice(0, 3).join("\n").includes(MARK[otherTk])) continue; // ORACLE-EDIT (HR VIS-5c · controller) ◂
+  if (tv2Accepts(BASE, f)) continue; // ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ vis-5b S1 · vis-5c S1 (ruling after the first judge round): TENANT-V2 change set (qc-hr-tenant-v2-set) — anything else still outside ◂
   outside.push(f + (other.files.includes(f) || other.fresh.includes(f) ? "(other ticket)" : ""));
  }
  // ui.tsx is shared by range: own hunks in own ranges (or the import block) carry the own marker · the other ticket's hunks only in its ranges with its marker

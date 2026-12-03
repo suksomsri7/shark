@@ -18,7 +18,7 @@ export const TV2_ACTIONS: readonly string[] = ["actions.ts", "ot-actions.ts", "l
 export const TV2_SERVICE = `${H}service.ts`;
 export const TV2_SRC: readonly string[] = [...TV2_ACTIONS, TV2_SERVICE];
 /** older oracle files that carry an ORACLE-EDIT for this ruling (every hunk marked — tv2OracleEditOk) */
-export const TV2_EDITED: readonly string[] = ["vis-5e", "vis-5e-lib", "vis-5e-d-lib", "vis-5a", "vis-5d", "priv-2", "leave-3", "preprod-1", "h3.2", "h3.4-lib", "h3.6", "h3.9", "h4.3-lib"].map((x) => `scripts/qc-hr-${x}.mts`);
+export const TV2_EDITED: readonly string[] = ["vis-5e", "vis-5e-lib", "vis-5e-d-lib", "vis-5a", "vis-5d", "priv-2", "leave-3", "preprod-1", "h3.2", "h3.4-lib", "h3.6", "h3.9", "h4.3-lib", "vis-5-lib"].map((x) => `scripts/qc-hr-${x}.mts`);
 export const TV2_CANCEL_OLD = 'const CANCEL_NOT_FOUND = "ไม่พบใบลา หรืออยู่นอกร้านนี้";';
 export const TV2_CANCEL_NEW = `export ${TV2_CANCEL_OLD}`;
 
