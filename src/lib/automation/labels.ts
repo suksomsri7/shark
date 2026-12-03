@@ -450,6 +450,7 @@ export const AUTOMATION_EVENTS: AutomationEventDef[] = [
   { value: "agency.account.applied", label: "เมื่อเอเจนซี่สมัครหรือรอร้านอนุมัติ" },
   { value: "agency.account.approved", label: "เมื่อเอเจนซี่ได้รับอนุมัติ/เริ่มใช้งาน" },
   { value: "agency.account.suspended", label: "เมื่อระงับบัญชีเอเจนซี่" },
+  { value: "agency.allotment.released", label: "เมื่อโควตาเอเจนซี่ที่ยังไม่ขายคืนเข้าที่ว่างรวม" }, // TRIPS A1.4a1 ▸ ตัวยิง trips/quota.ts · เว็บฮุคได้จาก spread ◂
 ];
 
 // event code → ป้ายไทย (สำหรับ body แจ้งเตือน + รายการกติกา) — ไม่รู้จัก → คืน code เดิม

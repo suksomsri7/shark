@@ -1600,6 +1600,7 @@ const baseConsumers: Record<string, OutboxHandler> = {
   "agency.account.applied": withAutomation(async () => {}),
   "agency.account.approved": withAutomation(async () => {}),
   "agency.account.suspended": withAutomation(async () => {}),
+  "agency.allotment.released": withAutomation(async () => {}), // TRIPS A1.4a1 ▸ trips/quota.ts ยิงใน tx เดียวกับการคืนโควตา · payload {allotmentId, slotId, qty, agentAccountId} ◂
 };
 
 // POS P3.6 ▸ R11: คืนเงินบิลหน้าร้าน → หักจากดีล CRM ที่นับบิลนั้นไว้ (แถว POS_REFUND ติดลบ · pos/crm-link.dealOnSaleRefunded → seam ของ CRM) —

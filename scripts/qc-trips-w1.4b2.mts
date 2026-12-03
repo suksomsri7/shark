@@ -39,6 +39,7 @@ import { fromMainMerge } from "./trips-main-merge.mjs";
 import { W14B2_FILES, W14B2_ORACLE, w14b2ControlOk } from "./trips-lane-w14b2.mjs"; // ORACLE รอบ 6: ตัวช่วยเลนของใบนี้ (ใช้ในข้อขอบเขตของใบอื่น) — S-1 ตรวจว่าตารางเท่ากับของข้อสอบนี้
 import { fromT16a2Lane } from "./trips-lane-t16a2.mjs"; // ORACLE-EDIT T1.6a2 (ผู้เขียนข้อสอบ · มติ a2-1 A5): ตัวช่วยเลนของ a2 (ตัวควบคุมในตัวช่วย)
 import { fromT19Lane } from "./trips-lane-t19.mjs"; // ORACLE-EDIT T1.9a รอบ 1 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.9a บนเลน l3 ไม่ใช่ของใบนี้
+import { fromA14Lane } from "./trips-lane-a14.mjs"; // ORACLE-EDIT A1.4a1 รอบ 1 (ผู้เขียนข้อสอบ · มติ §11): ไฟล์ของใบ A1.4a1 บนเลน l4 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในตาราง/งบ §5.2 ของ A1.4 เท่านั้น (ตัวควบคุมในตัวช่วย)
 
 const LABEL = "qc-trips-w1.4b2";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -768,7 +769,7 @@ try {
     return add.length > 0 && add.every((l) => /W1\.?4b2|w14b2/i.test(l)) && del.length <= add.length;
   };
   const changedVsBase = (): string[] => [...new Set([...git(["diff", "--name-only", BASE]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard"]).split("\n")].filter(Boolean))]
-    .filter((f) => !f.startsWith("scratchpad/") && !f.startsWith("ledger/") && !ORACLE_FILES.includes(f) && !oracleEditOnly(f) && !sameAsSession(f) && !fromMainMerge(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f)); // ORACLE-EDIT T1.6a2 (A5): ไฟล์ของ T1.6a2 บนเลนในงบ [a2] ไม่ใช่ของใบนี้ · ORACLE-EDIT T1.9a รอบ 1 (ถดถอยเลน): ไฟล์ของใบ T1.9a บนเลน l3 ในงบ §2 ของ T1.9
+    .filter((f) => !f.startsWith("scratchpad/") && !f.startsWith("ledger/") && !ORACLE_FILES.includes(f) && !oracleEditOnly(f) && !sameAsSession(f) && !fromMainMerge(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f) && !fromA14Lane(ROOT, f)); // ORACLE-EDIT T1.6a2 (A5): ไฟล์ของ T1.6a2 บนเลนในงบ [a2] ไม่ใช่ของใบนี้ · ORACLE-EDIT T1.9a รอบ 1 (ถดถอยเลน): ไฟล์ของใบ T1.9a บนเลน l3 ในงบ §2 ของ T1.9
   const addedLines = (f: string): string[] => git(["diff", "-U0", BASE, "--", lit(f)]).split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++")).map((l) => l.slice(1));
   const removedLines = (f: string): string[] => git(["diff", "-U0", BASE, "--", lit(f)]).split("\n").filter((l) => l.startsWith("-") && !l.startsWith("---")).map((l) => l.slice(1));
   await st("S-1", "[code] ขอบเขต §2 เทียบ BASE (ไม่นับไฟล์ที่ตรงกับ session/trips · ที่มาจาก main · scratchpad/ ledger/ · ไฟล์ข้อสอบ/ORACLE-EDIT): แตะเฉพาะ LatePaymentDialog.tsx (≤ 235 · ORACLE รอบ 5) · LateMoneyBox.tsx (≤ 95) + ไฟล์เดิม 15 ไฟล์ตามงบ −/+ ของตาราง §2", () => {
