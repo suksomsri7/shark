@@ -320,10 +320,24 @@ async function createSetupProductRun(ctx: Ctx, input: unknown, opts?: Opts): Pro
     const mine = rows.find((r) => r.slug === setupSlugOf(i18nTh(r.title), token));
     return mine ? { id: mine.id, slug: mine.slug } : null;
   };
-  // X1 (มติรอบ 12): ทาง token ห้ามใช้ซ้ำกับสินค้าที่ไม่ขาดอะไรแล้ว (E3) ⇒ NOT_RESUMABLE — ไม่ตอบสำเร็จ "สร้าง 0 รอบ" ให้ทริปอื่นที่กรอกมา
-  const tokenDone = async (id: string): Promise<boolean> => {
+  // X1 (มติรอบ 13): กุญแจกันซ้ำเทียบเนื้อหา — token เดิม + สินค้าครบแล้ว ⇒ เล่นซ้ำได้เฉพาะเมื่อค่าที่ส่งตรงกับที่ token นี้สร้างทุกตัว:
+  //   ราคาฐานผู้ใหญ่ (สตางค์) · ราคาฐานเด็ก (null = ไม่มีแถว CHILD) · ความจุ · เวลาเริ่ม (นาที) · ความยาวรอบ (จบ−เริ่ม) · กฎวัน (ชนิด + วันเรียง) · วันเริ่ม
+  //   ชื่อไม่เทียบ (E3 · P-8: แก้ชื่อระหว่างพังแล้วส่งซ้ำ = คำขอเดิม) · ต่างแม้ตัวเดียว ⇒ NOT_RESUMABLE ไม่เขียนอะไร · สินค้ายังขาด ⇒ ทำต่อตามเดิม
+  const tokenDiffers = async (id: string): Promise<boolean> => {
     const f = (await readProductFacts(g, now, id)).facts[0];
-    return f !== undefined && productMissingOf(f).length === 0;
+    if (f === undefined || productMissingOf(f).length > 0) return false;
+    const [opt, sch, pr, pax] = await Promise.all([
+      g.db.tripOption.findFirst({ where: { productId: id, active: true }, orderBy: [{ sortOrder: "asc" }, { id: "asc" }], select: { durationMin: true } }),
+      g.db.tripSchedule.findFirst({ where: { productId: id }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { rule: true, departTimeMin: true, capacity: true, dateFrom: true } }),
+      g.db.tripPrice.findMany({ where: { productId: id, ...BASE_PRICE_WHERE }, select: { paxTypeId: true, amountMinor: true } }),
+      g.db.tripPaxType.findMany({ where: { productId: id }, select: { id: true, code: true } }),
+    ]);
+    const codeOf = (pid: string | null) => (pid === null ? "ADULT" : pax.find((x) => x.id === pid)?.code);
+    const price = (c: string) => pr.find((x) => codeOf(x.paxTypeId) === c)?.amountMinor ?? null;
+    const rule = (r: unknown) => (isRec(r) ? `${String(r.kind)}:${Array.isArray(r.weekdays) ? [...r.weekdays].map(Number).sort((a, b) => a - b).join(",") : ""}` : "");
+    const had = [price("ADULT"), price("CHILD"), sch?.capacity, sch?.departTimeMin, opt?.durationMin, rule(sch?.rule), sch?.dateFrom.toISOString().slice(0, 10)];
+    const sent = [v.adultPriceSatang, v.childPriceSatang, v.capacity, hhmmToMin(v.startHhmm), hhmmToMin(v.endHhmm) - hhmmToMin(v.startHhmm), rule(v.rule), v.dateFrom];
+    return JSON.stringify(had) !== JSON.stringify(sent);
   };
   let product: { id: string; slug: string } | null;
   let resumed = true;
@@ -343,7 +357,7 @@ async function createSetupProductRun(ctx: Ctx, input: unknown, opts?: Opts): Pro
     product = { id: row.id, slug: row.slug };
   } else {
     product = await byToken();
-    if (product && (await tokenDone(product.id))) return fail("NOT_RESUMABLE");
+    if (product && (await tokenDiffers(product.id))) return fail("NOT_RESUMABLE");
     if (!product) {
       resumed = false;
       const slug = setupSlugOf(v.titleTh, token);
@@ -357,7 +371,7 @@ async function createSetupProductRun(ctx: Ctx, input: unknown, opts?: Opts): Pro
       else if (r.code === "SLUG_TAKEN") {
         product = await byToken(); // อีกคำขอของ token เดียวกันสร้างไปก่อน ⇒ ทำต่อตัวนั้น
         if (!product) return fail("SLUG_CONFLICT");
-        if (await tokenDone(product.id)) return fail("NOT_RESUMABLE"); // X1: อีกคำขอของ token นี้ทำครบไปแล้ว
+        if (await tokenDiffers(product.id)) return fail("NOT_RESUMABLE"); // X1: อีกคำขอของ token นี้ทำครบไปแล้วด้วยค่าอื่น
         resumed = true;
       } else return partFailed("PRODUCT", null, r.code);
     }
@@ -439,6 +453,12 @@ async function createSetupProductRun(ctx: Ctx, input: unknown, opts?: Opts): Pro
     return r.ok ? { n: r.created.length, any: !!has || r.created.length > 0 } : partFailed("MATERIALIZE", productId, r.code);
   });
   if (isFail(created)) return created;
+  // X1 r7: ทำต่อ/เล่นซ้ำที่ไม่สร้างรอบใหม่ ⇒ แนบ departuresTotal = รอบอนาคตที่เปิดอยู่จริง (จอบอก "สร้างไว้แล้ว · มีรอบ N รอบ" ไม่ใช่ "สร้าง 0 รอบ")
+  if (resumed && created.n === 0) {
+    const departuresTotal = await g.db.tripDeparture.count({ where: { productId, startsAt: { gt: now }, status: { not: "CANCELLED" } } });
+    const replay: CreateOk & { departuresTotal: number } = { ok: true, productId, productSlug: product.slug, resumed, departuresCreated: 0, complete: created.any, priceKept: priced, departuresTotal };
+    return replay;
+  }
   return { ok: true, productId, productSlug: product.slug, resumed, departuresCreated: created.n, complete: created.any, priceKept: priced };
 }
 

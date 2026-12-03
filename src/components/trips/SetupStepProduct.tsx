@@ -31,7 +31,7 @@ export default function SetupStepProduct({ vm, base, unitSlug, defaults, token }
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [part, setPart] = useState<{ out: SetupOut; resume: boolean } | null>(null);
-  const [created, setCreated] = useState<{ n: number; id: string } | null>(null);
+  const [created, setCreated] = useState<{ n: number; id: string; replay?: boolean } | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const set = (k: keyof typeof f, v: string | number[]) => setF((x) => ({ ...x, [k]: v }));
   const editChild = (v: string) => {
@@ -78,12 +78,17 @@ export default function SetupStepProduct({ vm, base, unitSlug, defaults, token }
       const who = resume && pending ? { resumeProductId: pending.id, titleTh: title } : { clientToken: token.get(), titleTh: title };
       const rule = f.rule === "DAILY" ? { kind: "DAILY" } : { kind: "WEEKLY", weekdays: [...f.days].sort() };
       const sched = sendSched ? { capacity: cap, startHhmm: st, endHhmm: en, rule, dateFrom: f.from } : {};
-      const r = (await withTimeout(createSetupProductAction(unitSlug, { ...who, adultPriceSatang: price, childPriceSatang: child, ...sched }))) as SetupOut & { productId?: string; departuresCreated?: number; complete?: boolean };
+      const r = (await withTimeout(createSetupProductAction(unitSlug, { ...who, adultPriceSatang: price, childPriceSatang: child, ...sched }))) as SetupOut & { productId?: string; departuresCreated?: number; departuresTotal?: number; complete?: boolean };
       const field = (r.details as { field?: unknown } | undefined)?.field;
       if (r.ok && r.complete) token.clear();
       if (r.ok && (r.departuresCreated ?? 0) > 0) {
         setPart(null);
         setCreated({ n: r.departuresCreated ?? 0, id: String(r.productId) });
+      } else if (r.ok && (r.departuresTotal ?? 0) > 0) {
+        // X1 r7: เล่นซ้ำ (token + ค่าเดิม) หรือทำต่อที่มีรอบแล้ว ⇒ "ทริปนี้สร้างไว้แล้ว · มีรอบ N รอบ" (จำนวนจริง · ไม่ใช่ "สร้าง 0 รอบ")
+        setPart(null);
+        setCreated({ n: r.departuresTotal ?? 0, id: String(r.productId), replay: true });
+        router.refresh();
       } else if (r.ok || (r.code === "NOT_RESUMABLE" && !resume)) {
         // X1: 0 รอบ = ไม่สำเร็จ + บอกเหตุ · ทาง token ชนทริปที่ครบแล้ว ⇒ บอกเหตุ + token ใหม่ + โหลดสถานะใหม่ (ค่าที่กรอกยังอยู่ ไม่ทิ้งเงียบ)
         setPart(null);
@@ -262,7 +267,7 @@ export default function SetupStepProduct({ vm, base, unitSlug, defaults, token }
                 <span aria-hidden className={`${DOT} bg-[color:var(--color-ink)] text-[color:var(--color-surface)]`}>
                   ✓
                 </span>
-                {t("setup.created", { n: created.n })}
+                {created.replay ? t("setup.replayed", { n: created.n }) : t("setup.created", { n: created.n })}
               </p>
             ) : null}
             {nav}

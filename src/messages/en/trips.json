@@ -7,6 +7,7 @@
     "skipStep": "Skip this step",
     "back": "Back",
     "resume": "Continue",
+    "replayed": "This trip already exists · {n, plural, one {# departure} other {# departures}}",
     "creating": "Creating…",
     "zeroHas": "No new departures were created — this trip already has open departures; see or edit it on the products page",
     "zeroNone": "No departures were created — the chosen days fall outside the booking window; check the days and try again",
