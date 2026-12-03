@@ -456,7 +456,8 @@ async function createSetupProductRun(ctx: Ctx, input: unknown, opts?: Opts): Pro
   // X1 r7: ทำต่อ/เล่นซ้ำที่ไม่สร้างรอบใหม่ ⇒ แนบ departuresTotal = รอบอนาคตที่เปิดอยู่จริง (จอบอก "สร้างไว้แล้ว · มีรอบ N รอบ" ไม่ใช่ "สร้าง 0 รอบ")
   if (resumed && created.n === 0) {
     const departuresTotal = await g.db.tripDeparture.count({ where: { productId, startsAt: { gt: now }, status: { not: "CANCELLED" } } });
-    const replay: CreateOk & { departuresTotal: number } = { ok: true, productId, productSlug: product.slug, resumed, departuresCreated: 0, complete: created.any, priceKept: priced, departuresTotal };
+    const stored = (await g.db.tripProduct.findUnique({ where: { id: productId }, select: { title: true } }))?.title; // r7b: ชื่อที่บันทึก (จอบอกชื่อ · ชื่อที่กรอกครั้งนี้ไม่ถูกบันทึก)
+    const replay: CreateOk & { departuresTotal: number; title: Record<string, unknown>; titleDiffers: boolean } = { ok: true, productId, productSlug: product.slug, resumed, departuresCreated: 0, complete: created.any, priceKept: priced, departuresTotal, title: isRec(stored) ? stored : {}, titleDiffers: i18nTh(stored).trim() !== v.titleTh };
     return replay;
   }
   return { ok: true, productId, productSlug: product.slug, resumed, departuresCreated: created.n, complete: created.any, priceKept: priced };

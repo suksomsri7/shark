@@ -3,7 +3,7 @@
 //   ขาดสิทธิ์ (§3.2) ⇒ ฟอร์มจาง ปุ่มต่อไปปิด ไม่มีปุ่มข้าม (P7) · PART_FAILED ⇒ กล่องสร้างไม่ครบ (ค) · การ์ดประเภท = ลิงก์ไปขั้น 1 (X-14)
 import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import type { SetupVM } from "@/lib/modules/trips/onboarding-core";
 import { createSetupProductAction } from "@/lib/modules/trips/onboarding-actions";
 import { permissionLabel } from "@/lib/core/permissions";
@@ -31,7 +31,8 @@ export default function SetupStepProduct({ vm, base, unitSlug, defaults, token }
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [part, setPart] = useState<{ out: SetupOut; resume: boolean } | null>(null);
-  const [created, setCreated] = useState<{ n: number; id: string; replay?: boolean } | null>(null);
+  const [created, setCreated] = useState<{ n: number; id: string; replay?: boolean; title?: string; titleDiffers?: boolean } | null>(null);
+  const locale = useLocale();
   const [formOpen, setFormOpen] = useState(false);
   const set = (k: keyof typeof f, v: string | number[]) => setF((x) => ({ ...x, [k]: v }));
   const editChild = (v: string) => {
@@ -78,7 +79,7 @@ export default function SetupStepProduct({ vm, base, unitSlug, defaults, token }
       const who = resume && pending ? { resumeProductId: pending.id, titleTh: title } : { clientToken: token.get(), titleTh: title };
       const rule = f.rule === "DAILY" ? { kind: "DAILY" } : { kind: "WEEKLY", weekdays: [...f.days].sort() };
       const sched = sendSched ? { capacity: cap, startHhmm: st, endHhmm: en, rule, dateFrom: f.from } : {};
-      const r = (await withTimeout(createSetupProductAction(unitSlug, { ...who, adultPriceSatang: price, childPriceSatang: child, ...sched }))) as SetupOut & { productId?: string; departuresCreated?: number; departuresTotal?: number; complete?: boolean };
+      const r = (await withTimeout(createSetupProductAction(unitSlug, { ...who, adultPriceSatang: price, childPriceSatang: child, ...sched }))) as SetupOut & { productId?: string; departuresCreated?: number; departuresTotal?: number; complete?: boolean; title?: Record<string, unknown>; titleDiffers?: boolean };
       const field = (r.details as { field?: unknown } | undefined)?.field;
       if (r.ok && r.complete) token.clear();
       if (r.ok && (r.departuresCreated ?? 0) > 0) {
@@ -87,7 +88,8 @@ export default function SetupStepProduct({ vm, base, unitSlug, defaults, token }
       } else if (r.ok && (r.departuresTotal ?? 0) > 0) {
         // X1 r7: เล่นซ้ำ (token + ค่าเดิม) หรือทำต่อที่มีรอบแล้ว ⇒ "ทริปนี้สร้างไว้แล้ว · มีรอบ N รอบ" (จำนวนจริง · ไม่ใช่ "สร้าง 0 รอบ")
         setPart(null);
-        setCreated({ n: r.departuresTotal ?? 0, id: String(r.productId), replay: true });
+        const named = r.title?.[locale] ?? r.title?.th; // r7b: ชื่อที่บันทึกตามภาษาจอ (ไม่มี ⇒ ไทย)
+        setCreated({ n: r.departuresTotal ?? 0, id: String(r.productId), replay: true, title: typeof named === "string" ? named : "", titleDiffers: r.titleDiffers === true });
         router.refresh();
       } else if (r.ok || (r.code === "NOT_RESUMABLE" && !resume)) {
         // X1: 0 รอบ = ไม่สำเร็จ + บอกเหตุ · ทาง token ชนทริปที่ครบแล้ว ⇒ บอกเหตุ + token ใหม่ + โหลดสถานะใหม่ (ค่าที่กรอกยังอยู่ ไม่ทิ้งเงียบ)
@@ -267,7 +269,15 @@ export default function SetupStepProduct({ vm, base, unitSlug, defaults, token }
                 <span aria-hidden className={`${DOT} bg-[color:var(--color-ink)] text-[color:var(--color-surface)]`}>
                   ✓
                 </span>
-                {created.replay ? t("setup.replayed", { n: created.n }) : t("setup.created", { n: created.n })}
+                {created.replay ? t("setup.replayed", { title: created.title ?? "", n: created.n }) : t("setup.created", { n: created.n })}
+              </p>
+            ) : null}
+            {created?.replay && created.titleDiffers ? (
+              <p className="text-sm">
+                {t("setup.replayTitle")}{" "}
+                <a href={`${base}/products?p=${encodeURIComponent(created.id)}`} className="underline">
+                  {t("setup.partial.fix")}
+                </a>
               </p>
             ) : null}
             {nav}
