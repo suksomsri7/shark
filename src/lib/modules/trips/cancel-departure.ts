@@ -483,7 +483,7 @@ async function moveChosen(g: Gate, c: Ctx, db: Tx, b: MoneyBooking, mv: MoveIn, 
   if (!policies) return fail("VALIDATION", "SETTINGS_INVALID");
   const to = { id: t.facts.id, localDate: t.facts.localDate, startsAt: t.facts.startsAt.toISOString(), deckPlanVersionId: t.facts.deckPlanVersionId };
   const pre = rebaseSnapshotTravel(b.policySnapshot, to, now, mv.balanceDueAt);
-  if (!pre.ok) return fail("VALIDATION", pre.reason);
+  if (!pre.ok) return fail("VALIDATION", pre.reason, pre.reason === "BALANCE_DUE_AT_INVALID" ? { fields: ["balanceDueAt"] } : undefined); // K2 ▸ ชี้ช่องวันครบ ◂
   const money = b.paidSatang - b.refundedSatang;
   const r = await txOf(cg, async (tx): Promise<ResolveValue> => {
     const m = await moveCancelledBookingInTx(tx, c, cg, policies, { bookingId: b.id, expectedVersion: h.expectedVersion, fromDepartureId: b.departureId, to, seats: src.s.seats, balanceDueAt: mv.balanceDueAt });

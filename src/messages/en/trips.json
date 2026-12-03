@@ -1839,8 +1839,9 @@
       "movedOverdue": "The shop moved this booking to another departure — the system will not release the seats or cancel by itself when a payment is overdue; the shop decides",
       "label": { "consentNote": "Consent note", "consentEvidenceRef": "Evidence reference", "consentAt": "Time of consent", "consentChannel": "Consent channel", "balanceDueAt": "Due date", "targetDepartureId": "New departure", "reason": "Reason" },
       "err": {
-        "piiNote": "The consent note looks like it contains a phone number or email — remove it and try again",
+        "piiNote": "The consent note looks like it contains a phone number or email (or a number of 9 or more digits) — remove it and try again · if it is an evidence reference number, put it in the evidence reference field",
         "piiRef": "The evidence reference looks like a phone number or email — use the chat, email or bank reference instead",
+        "refChars": "The evidence reference may only use A–Z a–z 0–9, spaces and . _ / - (up to 120 characters)",
         "CONSENT_AT_INVALID": "The time of consent cannot be earlier than when the shop cancelled the departure, or later than now",
         "BALANCE_DUE_AT_INVALID": "The due date must be at least 24 hours from now (or the grace period if longer) and not after the departure starts",
         "MOVE_TARGET_INVALID": "This departure can no longer be used — reload and choose another",

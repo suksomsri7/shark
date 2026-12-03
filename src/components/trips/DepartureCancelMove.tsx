@@ -53,7 +53,6 @@ export function BookingMoveForm({ unitSlug, bookingId, tz, cc, move, reason }: {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<{ text: string; field: string | null } | null>(null);
   const [key] = useState(newKey);
-  const [nowLocal] = useState(() => localInput(new Date(), tz));
   const inflight = useRef(false);
   const when = new Intl.DateTimeFormat(locale === "en" ? "en-GB" : "th-TH", { dateStyle: "medium", timeStyle: "short", timeZone: tz });
   const channels = CHANNELS.filter((c) => c !== "AGENT" || move.agency);
@@ -81,6 +80,7 @@ export function BookingMoveForm({ unitSlug, bookingId, tz, cc, move, reason }: {
     const { reason, field } = resolveFailureOf(r);
     if (reason === "CONSENT_NOTE_PII") return { text: t(field === "consentEvidenceRef" ? "depCancel.move.err.piiRef" : "depCancel.move.err.piiNote"), field };
     if (reason) return { text: t(`depCancel.move.err.${reason}`), field };
+    if (field === "consentEvidenceRef") return { text: t("depCancel.move.err.refChars"), field }; // K5
     if (field) return { text: t("depCancel.move.err.field", { field: t(`depCancel.move.label.${field}`) }), field };
     return { text: locale === "th" && r.message ? r.message : t("common.failed"), field: null };
   };
@@ -131,7 +131,7 @@ export function BookingMoveForm({ unitSlug, bookingId, tz, cc, move, reason }: {
       </label>
       <label className={LABEL}>
         {t("depCancel.move.at")}
-        <input type="datetime-local" name="consentAt" className={INPUT} required defaultValue="" min={move.cancelledAt ? localInput(new Date(move.cancelledAt), tz) : undefined} max={nowLocal} aria-invalid={err?.field === "consentAt" || undefined} suppressHydrationWarning />
+        <input type="datetime-local" name="consentAt" className={INPUT} required defaultValue="" min={move.cancelledAt ? localInput(new Date(move.cancelledAt), tz) : undefined} aria-invalid={err?.field === "consentAt" || undefined} />
         {move.cancelledAt ? <span className="text-[color:var(--color-muted)]">{t("depCancel.move.cancelledAt", { date: when.format(new Date(move.cancelledAt)) })}</span> : null}
         {fieldErr("consentAt")}
       </label>

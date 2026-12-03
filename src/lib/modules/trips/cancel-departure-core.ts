@@ -47,14 +47,19 @@ export function moveTargetProblemOf(src: MoveSource, t: MoveTargetFacts | null, 
 }
 /** ตัวคั่นระหว่างตัวเลขที่ตัดทิ้งก่อนตรวจ (เว้นวรรคทุกแบบ · ขีดทุกแบบ · จุด · ทับ · วงเล็บ · จุลภาค · คำ "ต่อ") — F1 */
 const DIGIT_SEP = /(\d)(?:[\s\-\u2010-\u2015\u2212._/\\()[\]{},:;·]|ต่อ)+(?=\+?\d)/g;
-/** F1: เลขไทย ๐–๙ และเลขเต็มความกว้าง (NFKC) → อารบิก แล้วต่อเลขที่ถูกคั่นให้เป็นก้อนเดียว ⇒ ก้อนตัวเลข (อาจขึ้นต้น +) */
-function digitRunsOf(s: string): string[] {
-  const d = s.normalize("NFKC").replace(/[\u0E50-\u0E59]/g, (c) => String(c.charCodeAt(0) - 0x0e50));
-  return d.replace(DIGIT_SEP, "$1").match(/\+?\d+/g) ?? [];
+/** อักขระความกว้างศูนย์ (U+200B–200D · U+2060 · U+FEFF) — ตัดทิ้งก่อนตรวจ (K4) */
+const ZERO_WIDTH = /[\u200B-\u200D\u2060\uFEFF]/g;
+/** F1 K4: NFKC (เลข/＠ เต็มความกว้าง) · ตัดอักขระความกว้างศูนย์ · เลขไทย ๐–๙ และอาราบิก-อินดิก (U+0660–0669 · U+06F0–06F9) → อารบิก (ทุกชุดเริ่มที่ …0 ⇒ รหัส mod 16 = ค่าเลข) */
+function normalizedOf(s: string): string {
+  return s.normalize("NFKC").replace(ZERO_WIDTH, "").replace(/[\u0E50-\u0E59\u0660-\u0669\u06F0-\u06F9]/g, (c) => String(c.charCodeAt(0) % 16));
 }
-/** F1: อีเมลหลัง normalize — ＠ (NFKC) · (at) [at] {at} <at> · (dot) [dot] · เว้นวรรครอบ @ และ . */
+/** F1: หลัง normalize ต่อเลขที่ถูกคั่นให้เป็นก้อนเดียว ⇒ ก้อนตัวเลข (อาจขึ้นต้น +) */
+function digitRunsOf(s: string): string[] {
+  return normalizedOf(s).replace(DIGIT_SEP, "$1").match(/\+?\d+/g) ?? [];
+}
+/** F1 K4: อีเมลหลัง normalize — ＠ (NFKC) · (at) [at] {at} <at> · (dot) [dot] (.) [.] · เว้นวรรครอบ @ และ . */
 function hasEmail(s: string): boolean {
-  const e = s.normalize("NFKC").replace(/\s*[([{<]\s*at\s*[)\]}>]\s*/gi, "@").replace(/\s*[([{<]\s*dot\s*[)\]}>]\s*/gi, ".").replace(/\s*@\s*/g, "@").replace(/\s*\.\s*/g, ".");
+  const e = normalizedOf(s).replace(/\s*[([{<]\s*at\s*[)\]}>]\s*/gi, "@").replace(/\s*[([{<]\s*(?:dot|\.)\s*[)\]}>]\s*/gi, ".").replace(/\s*@\s*/g, "@").replace(/\s*\.\s*/g, ".");
   return /[^\s@]+@[^\s@]+\.[a-z]{2,}/i.test(e);
 }
 /** บันทึกความยินยอม (A6 · F1): ก้อนตัวเลข ≥ 9 หลักหลัง normalize (เบอร์ทุกแบบ) หรืออีเมล ⇒ CONSENT_NOTE_PII */
