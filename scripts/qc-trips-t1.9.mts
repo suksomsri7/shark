@@ -445,7 +445,7 @@ try {
     ok(BASE, "ไม่มี session/trips"); ok(t19ControlOk(ROOT), "ตัวควบคุม: ตัวช่วยเลน T1.9 ต้องปฏิเสธไฟล์นอกตาราง/เกินงบ");
     const allowed = new Set(A_FILES.map(([f]) => f));
     const bad = changedFiles().filter((f) => !allowed.has(f)); ok(bad.length === 0, `แตะไฟล์นอกขอบเขต: ${bad.slice(0, 6).join(", ")}`);
-    for (const [f, maxDel, maxAdd] of A_FILES) { if (same(f)) continue; const [add, del] = numstat(f); ok(add <= maxAdd && del <= maxDel, `${f}: +${add} −${del} (จำกัด +${maxAdd} −${maxDel})`); }
+    for (const [f, maxDel, maxAdd] of A_FILES) { if (same(f) || fromA14Lane(ROOT, f) /* ORACLE-EDIT A1.4a1 รอบ 2 (มติ §13): ส่วนที่ต่างจาก merge-base เป็นของ A1.4a1 ในงบ §5.2 (เกินงบ ⇒ ยังนับ) */) continue; const [add, del] = numstat(f); ok(add <= maxAdd && del <= maxDel, `${f}: +${add} −${del} (จำกัด +${maxAdd} −${maxDel})`); }
     for (const f of T19_FIXTURE_FILES) {
       if (same(f)) continue;
       const added = git(["diff", "-U0", BASE, "--", f]).split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++")).map((l) => l.slice(1));
