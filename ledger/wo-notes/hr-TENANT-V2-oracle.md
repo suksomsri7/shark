@@ -115,3 +115,62 @@ fitness.mts 54/54 and fitness-hr.mts 9/9 (through iso.sh, with and without the l
 - Re-run after the edit — base 360810153, forced, twice: **10/23**, as registered 23/23, same 13 intended reds, `RESIDUE none` (`hr-TENANT-V2-red.txt` replaced). L2 on the base now fails on 4 drives, all residue writes.
 - Simulation re-run (worktree `/tmp/tv2-sim`, removed): guards with R1's answers + `export const CANCEL_NOT_FOUND` in `service.ts` imported by `actions.ts` (6 files, +27 −2) → `--static` only M1 red · live **22/23, only M1 red**, RESIDUE none. Not re-run: the variant with the main-merge patch on top (23/23 was shown before the edit).
 - Typecheck not repeated (the edit changes one regex source string and adds two string constants; no type touched). Fitness not repeated.
+
+## ORACLE-EDIT after the builder — "TENANT-V2 change set" in the older file/hunk judges (controller ruling "Rulings after the builder", 3 Dec 2026)
+Builder head e03592077. No `src/` edit. New file `scripts/qc-hr-tenant-v2-set.mts` (node built-ins + git only, no suite import) holds the one shared predicate; 13 older oracle files call it; every added/changed line there carries `ORACLE-EDIT (HR TENANT-V2`.
+
+### The predicate
+- The set: (a) the three ticket oracle files, by name · (b) in `actions.ts` `ot-actions.ts` `lifecycle-actions.ts` `line-actions.ts` `swap-actions.ts`: add-only lines that each carry `HR TENANT-V2` and `◂` · (c) in `service.ts` exactly `const CANCEL_NOT_FOUND = "ไม่พบใบลา หรืออยู่นอกร้านนี้";` → `export const …` (same string) · (d) the 13 older oracle files edited here, when every added line of every hunk carries `ORACLE-EDIT (HR TENANT-V2` (not in the ruling's wording — needed because those judges also judge each other's files).
+- Independent of the merge-base: it compares two texts after taking the set out of both (`tv2View`), so the answer is the same against a moving merge-base, a pinned ticket base (vis-5e lane D pin, h3.x bases) and after the merge. A set line that is already in the base may not disappear again (`tv2Lost` / `tv2LostAt`).
+- Functions: `tv2Only(base, f)` (a set src file whose whole difference is the set) · `tv2Accepts(base, f)` (= own oracle by name ∨ `tv2Only` ∨ marked older-oracle edit) · `tv2View` / `tv2NowView` / `tv2DiffView` (text with the set taken out, for judges that hash bodies or read hunks of a file that also carries another ticket's hunks) · `tv2RestHunks` (hunk level) · `tv2LostAt`.
+
+### Where each judge uses it
+| suite · check | edit |
+|---|---|
+| vis-5e C0-S1 | `outside` list: `&& !tv2Accepts(BASE, f)` |
+| vis-5e D-S1 | `&& !tv2Only(BASE, f)`; `actions.ts` (VIS-5e lane D hunks + the set) goes through `vis5eOk`, which now judges the VIEW of a set file (hunks from `tv2DiffView`, texts from `tv2View`) and drops marked TENANT-V2 hunks of an edited older oracle before its own marker rule |
+| vis-5e D-S2 | `dFnsOk` gets the view of pin and tree for a set file (pin unchanged: `VIS5E_D_TICKET_BASE`) + "a TENANT-V2 line of the pin was removed" |
+| vis-5a S1 · S2 | `|| tv2Only(BASE, f)` · `&& !tv2Accepts(BASE, f)` |
+| vis-5a S4 (body hashes) | **not re-pinned**: both sides are hashed on the view, i.e. hash(new body minus the marked lines) = hash(base body) for all 17 guarded actions — the comparison itself shows new = old + marked lines; + removed-set-line guard |
+| vis-5d S1 · S3 | `&& !tv2Accepts(BASE, f)` · `&& !tv2Only(BASE, f)` |
+| vis-5d I4 | the ruled `service.ts` hunk is dropped (`tv2RestHunks`) before the Thai-literal scan (R4: same one-word hunk) |
+| priv-2 S4 · S5 | frozen list `&& !tv2Only` · oracle list `if (tv2Accepts(BASE, f)) return false` · S5 outside + unmarked-hunk lists `&& !tv2Only` |
+| leave-3 ST2 · ST3 | allowed `|| tv2Accepts` · frozen `&& !tv2Only` · ST3 file list `&& !tv2Only` |
+| preprod-1 PP1-ST2 | `!tv2Only(BASE, f) &&` |
+| h3.2 S1.8 | `if (tv2Only(BASE, f)) return false` + hunk level (`tv2RestHunks`) before the later-ticket marker rule |
+| h3.4 S1.6 | `&& !tv2Only(BASE, p)` + `laterOnly` on `tv2RestHunks` |
+| h3.6 S1.6 · h3.9 S1.5 | `!tv2Only(BASE, f) &&` |
+| h4.3 S1.6 | other-oracles list `!tv2Accepts(BASE, f) &&` |
+h3.2 / h3.4 needed the hunk level: their base is merge-base(HEAD, `origin/session/hr`), older than the local `session/hr`, so `service.ts` there also carries other tickets' (marked) hunks.
+Wider than the 21 listed checks in one place, stated openly: `vis5eOk` is called by other checks and suites too; for a set file / an edited oracle they now see the same view. No other check changed its result (figures below).
+
+### Figures (lane DB, forced; before = builder head e03592077, measured by me; after = final files of this commit, one clean pass)
+| suite | before | after | residue |
+|---|---|---|---|
+| qc-hr-vis-5e | 120/123 (C0-S1 D-S1 D-S2) | 123/123 | none |
+| qc-hr-vis-5a | 39/42 (S1 S2 S4) | 42/42 | none |
+| qc-hr-vis-5d | 25/28 (S1 S3 I4) | 28/28 | none |
+| qc-hr-priv-2 | 45/47 (S4 S5) | 47/47 | none |
+| qc-hr-leave-3 | 51/53 (ST2 ST3) | 53/53 | none |
+| qc-hr-preprod-1 | 56/57 (PP1-ST2) | 57/57 | none |
+| qc-hr-h3.2 | 63/64 (S1.8) | 64/64 | none |
+| qc-hr-h3.4 | 84/85 (S1.6) | 85/85 | none |
+| qc-hr-h3.6 | 61/62 (S1.6) | 62/62 | none |
+| qc-hr-h3.9 | 59/60 (S1.5) | 60/60 | none |
+| qc-hr-h4.3 | 44/45 (S1.6) | 45/45 | none |
+| qc-hr-tenant-v2 | 22/23 (M1) | **23/24** (M1 only; new check P1 green) | none |
+typecheck exit 0 · fitness 54/54 · fitness-hr 9/9.
+
+### h3.6 S1.6 "bank changed: src/lib/modules/hr/bank-files/ui.tsx" — not a second cause
+The check has three keys (`shaOk`, `frozen`, `bank`). On the builder head only `frozen` failed (`frozen changed: …/service.ts`). The text `bank changed: …/bank-files/ui.tsx` is the check's detail string, printed on any failure whatever the `bank` key says; a refused bank file would add ` unmarked <file>` and there was none. `bank-files/ui.tsx` differs from the merge-base by VIS-5e lane-B hunks only (9+/5−, every added line carries `HR VIS-5e`; last commit b6c3b5a39), is named for this check in `VIS5E_FROZEN_SRC["h3.6 S1.6"]`, and is untouched by TENANT-V2 (`git diff 360810153..HEAD -- bank-files` empty). With `service.ts` accepted the check is green (62/62) with no edit to the bank part.
+
+### Negative controls
+Check **P1** of `qc-hr-tenant-v2` (static, pure, on git objects pinned to ticket base 360810153 and builder head e03592077 — does not move with the merge-base): the builder's six files accepted · **32 controls refused, 0 problems**:
+- each of the six files: an unmarked added line · a marked line replacing an existing line · a deleted line · a set line of the base removed again (24);
+- `service.ts`: changed string in `CANCEL_NOT_FOUND` · a marked added line · a second `export` beside the old line (3);
+- a marked hunk in a file outside the set (`roster-actions.ts`) · an unlisted oracle file · older oracle: unmarked hunk / hunk with one unmarked added line / pure deletion (5).
+These run on the shared predicate, which is the only thing each judge was given; they were NOT run as live `src` edits against each of the 21 judges (no `src` edit allowed in the lane tree; the older suites read the working directory, so a worktree without the lane env cannot run them).
+
+### Found outside the 11 suites (not edited — outside the grant)
+- **qc-hr-vis-5b S1 and qc-hr-vis-5c S1 are red (33/34 · 42/43)**: same class of judge ("only VIS-5b/5c files"), not in the builder's picker list and not in the ruling's list. They refuse the ticket's oracle files, the set's src files and the older oracles edited here. State on the builder head before my edits: not measured (deduced red: the ticket's own files are in their lists). Fix would be the same one predicate (`!tv2Accepts(BASE, f)`), one line each — needs a ruling.
+- qc-hr-priv-3 27/28 (S4) and qc-hr-h4.2 56/57 (S1.7): same figures as the builder's table; their lists are cut at 6–8 entries, so whether the files edited here are also in them was not determined.

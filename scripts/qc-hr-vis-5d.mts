@@ -3,6 +3,7 @@
 // Method: statics vs merge-base(HEAD, session/hr) (QC_VIS5_BASE overrides) · TS AST of the inline actions · settingsTabOf vectors · pages rendered in-process as 8 viewers on a fixture shop ·
 //   the 22 wrappers invoked (minimal form) to read their redirect. Fold / height / tab strip / disabled reasons in a browser = walk-hr.mts states 14* 15*.
 import { createRequire } from "node:module";
+import { tv2Only, tv2Accepts, tv2RestHunks } from "./qc-hr-tenant-v2-set.mjs"; // ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ shared predicate "TENANT-V2 change set" ◂
 import { join } from "node:path";
 import { execFileSync } from "node:child_process"; // ORACLE-EDIT (HR VIS-5d · controller) re-merge 20 Nov ◂
 import { type Any, type Def, ROOT, rd, errText, makeRegistry, qc4Env, makeFixtures, cleanupFx, residueOf, tagOf, sha, stripComments, fileAt, srcFiles, jsonOf, flat, PAYROLL_RULES_FILE, PAYROLL_RULES_SHA, changedVsBase, loadOpt, modState } from "./qc-hr-lib.mjs";
@@ -157,7 +158,7 @@ const oeOk = (f: string) => !isNew(f) && hunksOf(f).length > 0 && hunksOf(f).eve
 const v5e = (f: string) => vis5eOk(BASE, f) === true; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov: a VIS-5e lane file (fresh: marker in lines 1–3 · edited: every hunk "HR VIS-5e … ◂", own lane) · a VIS-5e oracle edit ("ORACLE-EDIT (HR VIS-5e … ◂") ◂
 {
  const cardFiles = CARD_FNS.map(([f]) => f), allowed = (f: string) => WHOLE.includes(f) || cardFiles.includes(f) || NEW_SRC.includes(f) || (isTre(f) && isNew(f)) || DATA.includes(f) || OWN.includes(f);
- const out = CH.filter((f) => !allowed(f) && !((TOOLS.includes(f) || /^scripts\/qc-[^/]+\.mts$/.test(f)) && oeOk(f)) && !v5e(f)); /* ORACLE-EDIT (HR VIS-5e · controller) 20 Nov S1: + v5e ◂ */
+ const out = CH.filter((f) => !allowed(f) && !((TOOLS.includes(f) || /^scripts\/qc-[^/]+\.mts$/.test(f)) && oeOk(f)) && !v5e(f) && !tv2Accepts(BASE, f)); /* ORACLE-EDIT (HR VIS-5e · controller) 20 Nov S1: + v5e ◂ */ /* ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ TENANT-V2 change set (qc-hr-tenant-v2-set) ◂ */
  chk("S1", !out.length, "none outside", `outside=${L(out)} base=${BASE.slice(0, 9)}`);
  const bad: string[] = [];
  for (const f of CH) {
@@ -176,7 +177,7 @@ const v5e = (f: string) => vis5eOk(BASE, f) === true; // ORACLE-EDIT (HR VIS-5e 
   }
  }
  chk("S2", !bad.length, "all marked · in range", L(bad));
- const u0 = changedVsBase(BASE, UNTOUCHED), u1 = u0.startsWith("changed: ") ? u0.slice(9).split(",").filter((f) => !v5e(f)) : null, u = u1 && !u1.length ? "unchanged" : u1 ? `changed: ${u1.join(",")}` : u0; /* ORACLE-EDIT (HR VIS-5e · controller) 20 Nov S3: a VIS-5e lane-D file (payroll-actions.ts) accepted by VIS5E_ALLOW is not "touched" ◂ */
+ const u0 = changedVsBase(BASE, UNTOUCHED), u1 = u0.startsWith("changed: ") ? u0.slice(9).split(",").filter((f) => !v5e(f) && !tv2Only(BASE, f)) : null, u = u1 && !u1.length ? "unchanged" : u1 ? `changed: ${u1.join(",")}` : u0; /* ORACLE-EDIT (HR VIS-5e · controller) 20 Nov S3: a VIS-5e lane-D file (payroll-actions.ts) accepted by VIS5E_ALLOW is not "touched" ◂ */ /* ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ TENANT-V2 change set (qc-hr-tenant-v2-set) ◂ */
  const ps = sha(rd(PAYROLL_RULES_FILE)) === PAYROLL_RULES_SHA;
  chk("S3", u === "unchanged" && ps, "unchanged", `${u.slice(0, 160)} payroll-rules=${ps}`);
  const s4: string[] = [];
@@ -567,7 +568,7 @@ try {
   const th = await page("O"), hd = textOfHtml(th.html.slice(0, th.html.indexOf('data-testid="hr-set-nav"') > 0 ? th.html.indexOf('data-testid="hr-set-nav"') : 4000));
   const thaiLines: string[] = [];
   for (const f of CH.filter((p) => /^src\/.*\.tsx?$/.test(p))) {
-   const lines = isNew(f) ? rd(f).split("\n") : hunksOf(f).flatMap((h) => h.added.map((l) => aSysKeep(f, h, l))); // ORACLE-EDIT (HR VIS-5e · A · takeover round 20 Nov) ▸ aSysKeep drops only the kept old literal inside a hunk that passes aSysLineOk (controls: vis-5e A-N1 sysKeep*) ◂
+   const lines = isNew(f) ? rd(f).split("\n") : tv2RestHunks(f, hunksOf(f)).flatMap((h) => h.added.map((l) => aSysKeep(f, h, l))); // ORACLE-EDIT (HR VIS-5e · A · takeover round 20 Nov) ▸ aSysKeep drops only the kept old literal inside a hunk that passes aSysLineOk (controls: vis-5e A-N1 sysKeep*) ◂ /* ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ TENANT-V2 change set (qc-hr-tenant-v2-set) ◂ */
    const hit2 = lines.map((l) => (v5e(f) && /^\s*\*(\s|\/|$)/.test(l) ? "" : l)).map((l) => stripComments(l).replace(/\{\/\*.*?\*\/\}/g, "")).filter((l) => /[ก-ฺเ-๛]/.test(l)); // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov I4: in a VIS5E_ALLOW file a JSDoc continuation line (" * …", Thai comments = repo convention) is a comment, not a literal — stripComments sees one line at a time ◂
    if (f === C_DIALOG && vis5eOk(BASE, f) === true) continue; // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ▸ row 5: the kept default «ยกเลิก» of the shared dialog (cDialogOk = nothing else changed) ◂
    if (hit2.length) thaiLines.push(`${f.split("/").pop()}:${hit2.length}`);

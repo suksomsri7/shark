@@ -9,6 +9,7 @@
 import { randomBytes } from "node:crypto";
 import { type Any, type Def, type Who, errText, makeRegistry, qc4Env, makeFixtures, cleanupFx, residueOf, tagOf } from "./qc-hr-lib.mjs";
 import { installNetGuard, sweepTenants, sweepResidue } from "./qc-hr-h4.3-lib.mjs";
+import { tv2Controls } from "./qc-hr-tenant-v2-set.mjs"; // ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ◂
 import { rd, F, SPECS, staticRows, targetFileProblems, typedMissing, saveOtPolicySha, SAVE_OT_POLICY_SHA, inScopeTags, answerOf, makeDigest, lockProbe, buildWorld, type World } from "./qc-hr-tenant-v2-lib.mjs";
 
 const SUITE = "qc-hr-tenant-v2", ARGV = process.argv.slice(2), FORCE = process.env.QC_FORCE === "1", DUMP = process.env.QC_TV2_DUMP === "1", PFX = "qc-hr-tv2-";
@@ -22,6 +23,7 @@ const CHECKS: Def[] = [
   D("L6", "T6", "MG", "[live · control] T6 stubs: same answer bytes for own / other shop's / unknown / non-HR system and for empty ids · nothing written (they refuse everyone today — the guard changes no byte)"),
   D("K1", "T1 T3 T5", "CR", "[live] no advisory lock before the guard: with the key of one of A's rows held elsewhere, B's call on A's system (cancel leave · offboard · start checklist · swap respond/cancel/decide) answers without waiting"),
   ...[1, 2, 3, 4, 5, 6].map((n) => D(`C${n}`, `T${n}`, "CG", `[live · control] ${ROW[n]}: the rightful caller of shop A on its own system — same answer, same tables written, same stored state as on the ticket base (after B's attempts)`)),
+  D("P1", "older judges", "CG", "[static · control] the shared \"TENANT-V2 change set\" predicate (qc-hr-tenant-v2-set, used by the 21 older file/hunk judges): the builder's six files are accepted · an unmarked added line, a marked line replacing a line, a deleted line, a set line of the base removed again (each of the six files), a changed CANCEL_NOT_FOUND string, a marked line in service.ts, a marked hunk outside the set, an unlisted oracle file and unmarked oracle hunks are all refused"), // ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ◂
   D("M1", "out of scope", "CR", "[static · reminder — RED UNTIL THE MAIN MERGE] the five direct-argument actions (saveEmployeeProfile · setPin · kioskClock · bulkDecideLeave · requestAdjustment) start with their typeof line (hr-MAIN-MERGE-hf-resolution.patch)"),
   D("Z1", "-", "CG", "residue none in both shops"),
 ];
@@ -37,6 +39,7 @@ function runStatic(): void {
   for (const n of [1, 2, 3, 4, 5, 6]) chk(`S${n}`, !rows[n]!.length, `${SPECS.filter((s) => s[0] === n).length} guarded action(s)`, L(rows[n]!, 8));
   const s7 = saveOtPolicySha();
   chk("S7", s7 === SAVE_OT_POLICY_SHA, SAVE_OT_POLICY_SHA.slice(0, 16), s7.slice(0, 16));
+  { const c = tv2Controls(); chk("P1", !c.problems.length && c.accepted.length === 6 && c.refused.length >= 32, "6 accepted · ≥32 controls refused · 0 problems", `accepted=${c.accepted.length} refused=${c.refused.length} problems=${L(c.problems)}`); } // ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ◂
   const m = typedMissing();
   chk("M1", !m.length, "5 typeof lines (arrive with the main merge — expected RED before it)", m.length ? `missing in: ${m.join(", ")}` : "present");
 }

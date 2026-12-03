@@ -8,6 +8,7 @@
 //   · inventory: every added/changed row has wo "VIS-5e" and no base row is gone
 //   Pure core `vis5eJudge` (inputs given) is what qc-hr-vis-5e X-N1… exercises; `vis5eOk(base, f)` builds the inputs from git.
 import { execFileSync } from "node:child_process";
+import { tv2LostAt, tv2IsSrc, tv2ParseU0, tv2DiffView, tv2RestHunks, tv2View, tv2NowView } from "./qc-hr-tenant-v2-set.mjs"; // ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ shared predicate "TENANT-V2 change set" ◂
 import { ROOT, rd } from "./qc-hr-lib.mjs";
 
 export const MK5E = "HR VIS-5e", OE5E = "ORACLE-EDIT (HR VIS-5e";
@@ -360,17 +361,19 @@ export function vis5eEnPluralControls(): string[] { // ORACLE-EDIT (HR VIS-5e ·
 }
 /** git-backed: true | reason */
 export function vis5eOk(base: string, f: string): true | string {
- const b = atBase(base, f), isNew = b === null;
- if (isMsg(f)) { const ks = vis5eKeys(base, f), sj = (x: string | null): Record<string, unknown> => { try { return flatJ(JSON.parse(x || "{}")); } catch { return {}; } }, a5 = sj(b), n5 = sj(rd(f)), rest = ks.filter((k) => !vis5eEnPluralOk(f === EN ? "en" : "th", k.key, a5[k.key], n5[k.key])); return ks.length > 0 && !rest.length ? true : vis5eJudge({ file: f, isNew, keys: rest }); } // ORACLE-EDIT (HR VIS-5e · controller) 26 Nov R2: + the en-only ICU plural of `{n} people` on the 12 ruled keys (vis5eEnPluralOk) ◂
+ const b = atBase(base, f), isNew = b === null; /* ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ TENANT-V2 change set (qc-hr-tenant-v2-set) ◂ */
+ const tv5 = tv2IsSrc(f), hA5 = (): Hk[] => (tv5 ? tv2ParseU0(tv2DiffView(base, f)) : tv2RestHunks(f, hunksAt(base, f))), hP5 = (): HkP[] => (tv5 ? hunksTextPos(tv2DiffView(base, f)) : tv2RestHunks(f, hunksPos(base, f))); /* ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ TENANT-V2 change set (qc-hr-tenant-v2-set) ◂ */
+ if (tv5 && tv2LostAt(base, f).length) return "a TENANT-V2 line of the base was removed"; /* ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ a set line of the base may not disappear behind the view (tv2LostAt) ◂ */
+ if (isMsg(f)) { const ks = vis5eKeys(base, f), sj = (x: string | null): Record<string, unknown> => { try { return flatJ(JSON.parse(x || "{}")); } catch { return {}; } }, a5 = sj(b), n5 = sj(rd(f)), rest = ks.filter((k) => !vis5eEnPluralOk(f === EN ? "en" : "th", k.key, a5[k.key], n5[k.key])); return ks.length > 0 && !rest.length ? true : vis5eJudge({ file: f, isNew, keys: rest }); } // ORACLE-EDIT (HR VIS-5e · controller) 26 Nov R2: + the en-only ICU plural of `{n} people` on the 12 ruled keys (vis5eEnPluralOk) ◂ /* ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ TENANT-V2 change set (qc-hr-tenant-v2-set) ◂ */
  if (f === INV) {
   const rows = (s: string | null) => { try { return (JSON.parse(s ?? "{}").rows ?? []) as { page: string; testid: string; wo?: string }[]; } catch { return []; } };
   const was = rows(b), now = rows(rd(f)), key = (r: { page: string; testid: string }) => `${r.page}\u0000${r.testid}`, wasM = new Map(was.map((r) => [key(r), JSON.stringify(r)])), nowK = new Set(now.map(key));
   return vis5eJudge({ file: f, isNew, rows: { added: now.filter((r) => wasM.get(key(r)) !== JSON.stringify(r)), gone: was.filter((r) => !nowK.has(key(r))).length } });
  }
- const v5 = vis5eJudge({ file: f, isNew, head3: isNew ? rd(f).split("\n").slice(0, 3).join("\n") : undefined, hunks: isNew ? undefined : hunksAt(base, f) }); // HR VIS-5e · A ◂ mop-up 21 Nov: + per-file narrow judge (next line)
+ const v5 = vis5eJudge({ file: f, isNew, head3: isNew ? rd(f).split("\n").slice(0, 3).join("\n") : undefined, hunks: isNew ? undefined : hA5() }); // HR VIS-5e · A ◂ mop-up 21 Nov: + per-file narrow judge (next line) /* ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ TENANT-V2 change set (qc-hr-tenant-v2-set) ◂ */
  if (v5 !== true || isNew) return v5; // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ▸ same result as before for every file without a narrow rule ◂
- const n1 = VIS5E_NARROW[f] ? VIS5E_NARROW[f]!(hunksAt(base, f)) : true; // HR VIS-5e · A ◂ mop-up 21 Nov: a file with a narrow rule (settings/law/page.tsx) passes only the ruled change
- return n1 !== true || !VIS5E_NARROW_SRC[f] ? n1 : VIS5E_NARROW_SRC[f]!(b ?? "", rd(f), hunksPos(base, f)); // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ▸ lane-D action files: only the named functions may differ (dFnsOk) ◂
+ const n1 = VIS5E_NARROW[f] ? VIS5E_NARROW[f]!(hA5()) : true; // HR VIS-5e · A ◂ mop-up 21 Nov: a file with a narrow rule (settings/law/page.tsx) passes only the ruled change /* ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ TENANT-V2 change set (qc-hr-tenant-v2-set) ◂ */
+ return n1 !== true || !VIS5E_NARROW_SRC[f] ? n1 : VIS5E_NARROW_SRC[f]!(tv5 ? tv2View(f, b ?? "") : b ?? "", tv5 ? tv2NowView(f) : rd(f), hP5()); // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ▸ lane-D action files: only the named functions may differ (dFnsOk) ◂ /* ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ TENANT-V2 change set (qc-hr-tenant-v2-set) ◂ */
 }
 export const vis5eAccepts = (base: string, f: string) => vis5eOk(base, f) === true;
 export { H, PG, TH, EN, INV, git, gitOk, LANE_TAG, isMsg, hunksAt, atBase, flatJ }; // HR VIS-5e ▸ merge 26 Nov (split): file-private helpers of the core, read by the per-lane lib files ◂

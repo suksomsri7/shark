@@ -7,6 +7,7 @@
 // Base for statics = baseRef("QC_H32_BASE") (merge-base HEAD origin/session/hr) · base-diff parts n/a once attendance-pay.ts is in the base
 // Run: bash scripts/iso.sh bash scripts/qc-hr.sh bash scripts/with-gate-lock.sh env QC_FORCE=1 pnpm exec tsx scripts/qc-hr-h3.2.mts
 import { existsSync } from "node:fs";
+import { tv2Only, tv2RestHunks } from "./qc-hr-tenant-v2-set.mjs"; // ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ shared predicate "TENANT-V2 change set" ◂
 import { join } from "node:path";
 import {
   type Any, type Base, type Sev, ROOT, rd, short, errText, textOf, srt, failedKeys, stripComments, dk, dbDate, tagOf, canon,
@@ -225,8 +226,9 @@ function runStatic(): void {
     const ch = changedVsBase(BASE, FROZEN);
     const PP1_S18 = new Set(["leave.ts", "privacy.ts", "self.ts", "service.ts", "settings.ts", "stock-charge.ts", "work-entries.ts", "work-entries-rules.ts", "payroll.ts", "payroll-actions.ts", "payroll-ui.tsx", "scope.ts", "ui.tsx", "self-ui.tsx"].map((x) => `src/lib/modules/hr/${x}`)); // ORACLE-EDIT (HR PREPROD-1 · controller): brief-allowed files of the later ticket ◂
     const bad = ch === "unchanged" ? [] : ch.startsWith("changed: ") ? ch.slice(9).split(",").filter((f) => {
-      const hs = diffHunks(BASE, f);
-      if (PP1_S18.has(f) && !!hs && hs.length > 0 && hs.every((h) => h.added.some((l) => /HR PREPROD-1/.test(l)))) return false; // ORACLE-EDIT (HR PREPROD-1 · controller): explicit file list, every hunk marked ◂
+      const hs = diffHunks(BASE, f); /* ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ TENANT-V2 change set (qc-hr-tenant-v2-set) ◂ */
+      if (tv2Only(BASE, f)) return false; /* ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ TENANT-V2 change set (qc-hr-tenant-v2-set) ◂ */
+      if (PP1_S18.has(f) && !!hs && hs.length > 0 && hs.every((h) => h.added.some((l) => /HR PREPROD-1/.test(l)))) return false; // ORACLE-EDIT (HR PREPROD-1 · controller): explicit file list, every hunk marked ◂ /* ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ TENANT-V2 change set (qc-hr-tenant-v2-set) ◂ */
       // ORACLE-EDIT (builder HR-SET-1 · 13 Nov) S1.8: a later fix ticket's hunks ("HR-SET-<n>") count as marked like "HR H<n>" ones · unmarked still fails ◂
       // ORACLE-EDIT (HF-SSO-2569 · later-ticket static, pre-authorised) S1.8: + hotfix hunks marked "HR HF-SSO" (law.ts ssoDay) ◂
       // ORACLE-EDIT (HR-MONEY-2 builder · pre-authorised) S1.8: "HR MONEY-2" hunks count as marked like "HR-SET-<n>" ones · unmarked still fails ◂
@@ -235,7 +237,7 @@ function runStatic(): void {
       const hfSso = f === `${H}law.ts`;
       // ORACLE-EDIT (HR LEAVE-3 · controller) S1.8: explicit allowlist — "HR LEAVE-3" counts only in the LEAVE-3 files this list covers (judge.ts · service.ts · work-entries-rules.ts) · unmarked still fails ◂
       const l3 = [`${H}judge.ts`, `${H}service.ts`, `${H}work-entries-rules.ts`, `${H}ot.ts`].includes(f); // ORACLE-EDIT (HR LEAVE-3 · controller) ◂ // ORACLE-EDIT (HR LEAVE-3 · controller r3b): + ot.ts (W3) ◂
-      return !hs || hs.some((h) => h.added.concat(h.removed).some((l) => /HR H3\.2/.test(l)) || !h.added.concat(h.removed).some((l) => /HR H\d|HR-SET-\d|HR MONEY-2|HR PRIV-\d/.test(l) || (hfSso && /HR HF-SSO/.test(l)) || (l3 && /HR LEAVE-3/.test(l)) || (PP1_S18.has(f) && /HR PREPROD-1/.test(l)))); // ORACLE-EDIT (HR LEAVE-3 · controller): + l3 ◂ // ORACLE-EDIT (HR LEAVE-3 · controller merge): per hunk, a PREPROD-1 mark in its own files too (files changed by both tickets) ◂
+      return !hs || tv2RestHunks(f, hs).some((h) => h.added.concat(h.removed).some((l) => /HR H3\.2/.test(l)) || !h.added.concat(h.removed).some((l) => /HR H\d|HR-SET-\d|HR MONEY-2|HR PRIV-\d/.test(l) || (hfSso && /HR HF-SSO/.test(l)) || (l3 && /HR LEAVE-3/.test(l)) || (PP1_S18.has(f) && /HR PREPROD-1/.test(l)))); // ORACLE-EDIT (HR LEAVE-3 · controller): + l3 ◂ // ORACLE-EDIT (HR LEAVE-3 · controller merge): per hunk, a PREPROD-1 mark in its own files too (files changed by both tickets) ◂ /* ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ hunk level: the set's hunks are taken out before the later-ticket marker rule (base older than the last merge ⇒ service.ts carries other tickets' hunks too) ◂ */
     }) : [ch];
     ck("S1.8", { sha: shaOk, frozen: bad.length === 0 }, "unchanged", bad.join(","));
   }
