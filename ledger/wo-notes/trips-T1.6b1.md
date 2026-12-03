@@ -54,3 +54,39 @@
 - ตรวจหลังลบ: 17 ร้านชั่วคราว · ทุกตารางที่มี tenantId = 0 แถว · Tenant/User ชั่วคราว 0 · trigger ชั่วคราว 0 ⇒ `ok`
 - `pnpm fitness` 54/54
 - ไม่ได้รัน: ชุดถดถอย · typecheck · build (ตามคำสั่ง) · ข้อที่ใช้งานจริงยังไม่เคยวิ่งถึงบรรทัด assert (ต้องรอผู้สร้าง) — โดยเฉพาะ JB-8 (ล็อกแถวรอบรอให้งานไปรอ) · JB-12 (EXPLAIN ด้วย params ที่จับจาก log ของ Prisma) · JB-13 (trigger) เป็นกลไกข้อสอบใหม่ที่ยังไม่พิสูจน์บนโค้ดจริง — ถ้าแดงด้วยเหตุของกลไก ผู้เขียนข้อสอบแก้รอบถัดไป
+
+## จ. ผู้สร้าง รอบ 1 (3 ธ.ค. 2569 · ทรี l1 `wip/trips-t1.6b`)
+
+### จ.1 รูปที่เลือกเอง (ใบเปิดไว้)
+- `defaultEligibleSql(now, as = "where" | "held")` — ตัวเดียวทั้งชุดที่เลือกและเหตุที่ไม่ยื่น: "where" = เงื่อนไขชุด §1.2 · "held" = `CASE` คืนเหตุแรกตามลำดับ A5 (ANOMALY → AGENCY_HELD → CURRENCY → OPEN_REFUND → COOLING → CAP) ของแถว PENDING/AGENCY_MONEY_HELD ที่เลยเส้นตาย · NULL = อยู่ในชุด/ยังไม่เลย ⇒ งาน (§1.4) และการ์ด (§6.2) ใช้นิพจน์เดียวกัน
+- A13: ตัดใน SQL เฉพาะ "เอเจนซี่ **ที่มีเงิน**" (`collectMode AGENT ∨ agentAccountId` ∧ paid − refunded > 0) + แถว AGENCY_MONEY_HELD ⇒ AGENCY_HELD · เอเจนซี่ไม่มีเงิน (e7) ยังปิดได้ตาม §2.1
+- ช่วงพัก: `r."updatedAt" > now − 86,400,000 ms` (ครบ 24 ชม. พอดี = ยื่น · A4) · เพดาน: นับกุญแจในช่วง `prefix||'g'` … `prefix||'h'` ≥ 3 = CAP
+- `defaultResolveOne` คืน `"REFUND" | "QUOTED" | "NO_MONEY" | "RACED" | { failed }` · raced = STATE_CONFLICT ใด ๆ ยกเว้น INTEGRITY + เหตุ HAS_MONEY_USE_REFUND / NO_MONEY_USE_CLOSE / AGENCY_NOT_ENABLED / CURRENCY_NOT_THB · failed code = INTEGRITY/OVER_REFUND (จาก details.reason) หรือรหัส · ข้อผิดพลาดฐาน (โยน) ⇒ งานจับแล้วนับ `capCodeOf(e)`
+- ใต้ล็อกทาง REFUND: รุ่น n ≥ 3 ⇒ STATE_CONFLICT (raced) · ไม่ตรวจช่วงพักซ้ำใต้ล็อก (แถว PENDING ไม่มีคำขอเปิดให้ถอน/ปฏิเสธระหว่างอ่านกับล็อก)
+- audit ของงาน: REFUND `{choice, by, job, departureId, refundRequestId, amountSatang, requestStatus, gen, seq, idemKeyHash = sha256(กุญแจ)}` · NO_MONEY = audit เดิมของ settleNoMoneyInTx + `{job, amountSatang: 0, seq}` (เฉพาะ by SYSTEM_DEFAULT · idemKeyHash = sha256(งาน:แถวผล:รุ่นการจอง))
+- งาน: ร้าน = DISTINCT tenantId ที่มีแถว PENDING/AGENCY_MONEY_HELD เลยเส้นตาย (ดัชนีบางส่วน cancelDecideBy) · หมุน floor(now/15 นาที) % จำนวนร้าน · keyset (cancelDecideBy, bookingId) หน้า 200 · เพดานนับการจองที่ลงมือ (รวม raced/failed) · นับ held 1 คำสั่ง/ร้านหลังเดิน (ร้านที่ถูกตัดด้วย deadline ไม่นับ) · deadline ผ่านแล้วตั้งแต่เริ่ม ⇒ ไม่อ่านอะไร `more = true` (A16) · `reportFailures` ครั้งเดียว · ทั้งงานห่อ try ⇒ ไม่ throw
+- `depCancelReconOf` ใช้รูปแถวชั่วคราว A6 ตรงตัว · REQUESTED นับใน "รออนุมัติ" (เพื่อ กำลังคืน = รออนุมัติ + ต้องโอน เสมอ · P-3) · ค่าไม่ใช่จำนวนเต็มบวก ⇒ 0
+- การ์ด: `systemStatusOf` คิวรีเพิ่ม 2 (แถวผล+การจอง+คำขอ+เหตุ · ยอดย้ายจาก AuditLog) · `cooling` = จำนวนเหตุ COOLING (A7)
+- ลิ้นชัก: `coolingUntil` คิดเฉพาะแถวผล PENDING (คำขอติดป้ายที่ WITHDRAWN/REJECTED ล่าสุดของการจอง + 24 ชม. > now) — แถวผล REFUND ที่ payTx ถอน+ยื่นใหม่ไม่ขึ้นบรรทัดพัก · `by` อ่านในคิวรีเดิม (บรรทัดเพิ่ม) · `canWithdrawForMove` = REFUND ∧ คำขอ QUOTED/APPROVED ∧ MOVE_DATE ∈ options ∧ ไม่ใช่เอเจนซี่ ∧ can.refund ∧ can.approve
+- testid ใหม่ (ลง inventory ใน b2 ตาม A23): `trips-depcancel-system` `trips-depcancel-notfiled` `trips-depcancel-cooling` `trips-depcancel-recon` `trips-bk-depcancel-by` `trips-bk-depcancel-withdraw` `trips-bk-depcancel-cooling`
+
+### จ.2 ทางเบี่ยงจากถ้อยคำใบ (ผลเท่ากัน · ผู้คุมตัดสิน) 🔴
+- **งบลบ −6 ของ cancel-departure.ts ไม่พอแบบตามใบ** — แบบตามใบต้องแก้ 9 บรรทัดเดิม: ลายเซ็น fileFullRefundInTx (เพิ่ม `by?`/`approveUpTo?`) · autoApproveUpTo · ด่าน INTEGRITY · `"by" = 'STAFF'` · audit ของ settleNoMoneyInTx · resolve ของร้านส่ง `"STAFF"` · payload offered · madeEvt/audit ของยื่นใหม่ใน payTx (2) ⇒ ทำแบบนี้ (ลบ 6 พอดี):
+  1. **ไม่เพิ่มพารามิเตอร์** `by`/`approveUpTo` — ตัดสินในตัว fileFullRefundInTx จากผู้กระทำ: ผู้กระทำ SYSTEM `trips.departureCancelDefault` ⇒ by SYSTEM_DEFAULT + `approveUpTo = payableOfSnapshot ?? 0` · `lateMoney` (ยื่นใหม่ payTx) ⇒ by คงค่าเดิม (`COALESCE(null, "by")`) · อื่น (ร้าน) ⇒ STAFF ⇒ บรรทัด resolve ของร้านไม่ต้องแก้ · `autoApproveUpTo: late ? 0 : approveUpTo` · INTEGRITY คาด QUOTED เมื่อ `late ∨ amount > approveUpTo ∨ lateReceiptOf` — ผลเงินเท่ากับใบ §2 ทุกทาง
+  2. offered `decideBy`: เติมด้วยคำสั่งใหม่หลังลูปแถวผล (`for (const e of evts) if (offered) e.payload.decideBy = …`) แทนแก้บรรทัด payload
+  - ถ้าผู้คุมต้องการลายเซ็นตามใบ ⇒ ต้องขยายงบลบเป็น −9 (หรือ −8 ถ้าคงข้อ 2)
+- ยื่นใหม่ใน payTx: อ่าน `by` ของแถวผลหลังยื่น (คำสั่งเพิ่ม 1) แล้วใช้ใน madeEvt/audit
+- `booking-screens.ts` ไม่แตะ (A3 · ส่ง gate/can ครบแล้ว)
+
+### จ.3 ตัวเลข §2.1 ที่โค้ดได้ (qc-trips-t1.6b JB-1 JB-2 JB-7 JB-14 RC2-1..3 ผ่าน · ตรวจจากแถวจริง)
+- งานรอบ 1 (NOW_J1): refunds 4 · refundsAwaitingApproval 1 · noMoney 2 · raced 0 · held {AGENCY_HELD 1} · failed [] · more false · รอบ 2 ทันที: ทุกตัว 0 + AGENCY_HELD 1
+- e1 APPROVED g0 410,000 (pt 60,000) · e2 APPROVED 210,000 (pt 0 · งวดไม่แตะ) · e3 NO_MONEY · e4 QUOTED 173,000 (pt 25,317) · e7 NO_MONEY · e9 APPROVED g0 410,000 · e12 APPROVED 123,000 (pt 18,000) → สลิป ⇒ ยื่นใหม่ QUOTED 173,000 · แถวผลยัง SYSTEM_DEFAULT · VAT = Σ ใบรับ · e5 e6 e8 e10 e11 ไม่แตะ · ไม่มี TripMoneyEvent/อีเวนต์ trips.payment.*/ServiceMessageLog ใหม่
+- ที่นั่ง dB 10 → 7 · e9: ถอนที่ NOW_W ⇒ +23 ชม. COOLING 1 · +24 ชม. + 1 ms ⇒ g1 APPROVED 410,000
+- การ์ด dB หลังทุกขั้น: systemRefund 5 · systemClosed 2 · notFiled {AGENCY_HELD 1} · cooling 0 · recon held 2,296,000 = คืนแล้ว 410,000 + กำลังคืน 1,376,000 (รออนุมัติ 346,000 · ต้องโอน 1,030,000) + ย้าย 410,000 + ยังรอ 100,000 = ยอดอิสระจากแถวเงิน (RC2-3)
+- JB-12: งานบนร้าน M 82 คำสั่ง (เพดานชั่วคราว 172) · EXPLAIN ไม่ seq scan
+
+### จ.4 ผลรัน (โค้ด d265ec11c · ฐาน QC ของเลน l1)
+- `qc-trips-t1.6b`: **42/42 ผ่าน** · notBuilt 0 · broken 0 · หลังลบ ok
+- `qc-trips-t1.6`: 121/125 — แดง S-3 (jobs.ts เกินงบ a1 ⇒ ORACLE-EDIT ข.2) · CD-7 (มี decideBy ⇒ ข.1) · MV-1 (minute-jobs.ts/jobs.ts/ไฟล์ข้อสอบ b1 นอกตาราง a2 ⇒ ข.3) · **PG-8 (ไม่อยู่ในแผน ข.)**: `/Moved/i` บนการ์ด en ชนบรรทัดกระทบยอด §6.2 "…moved to another departure THB {moved}" (ฝั่ง th ผ่าน — "ย้ายไปรอบอื่น" ไม่ใช่ "ย้ายแล้ว") · ข้อนี้ตรึง H6 ของ a1 (a1 ไม่แสดงจำนวนย้าย) ซึ่งใบ b1 §6.2 เปลี่ยนแล้ว ⇒ เสนอ ORACLE-EDIT ข.5: PG-8 ตรวจ en เฉพาะนอก `trips-depcancel-recon` (ผู้สร้างไม่เลี่ยงถ้อยคำ)
+- `qc-trips-t1.8`: 108/108 · `qc-trips-w1.4b`: 130/132 — S-1 S-3 แดงจากไฟล์ข้อสอบ `scripts/qc-trips-t1.6b.mts` `scripts/trips-lane-t16b.mts` เท่านั้น (commit ผู้เขียนข้อสอบ cd5cf2683 · ไม่ใช่โค้ด b1) ⇒ ข.4
+- typecheck ครั้งเดียว: 0 error · exit 0 · `pnpm fitness` 54/54
