@@ -57,7 +57,7 @@ export const createSetupProductInput = z
     clientToken: z.string().regex(/^[a-z0-9]{16,40}$/).optional(),
     resumeProductId: ID.optional(),
     titleTh: z.string().trim().min(1).max(160),
-    adultPriceSatang: SATANG.min(1),
+    adultPriceSatang: SATANG.min(1).optional(), // มติรอบ 6 T3: ไม่ส่งได้เฉพาะทำต่อ (บริการตัดสินกับราคาที่มีจริง)
     childPriceSatang: SATANG.nullable(),
     capacity: z.number().int().min(1).max(999),
     startHhmm: HHMM,
@@ -69,6 +69,7 @@ export const createSetupProductInput = z
     dateFrom: YMD,
   })
   .refine((v) => (v.clientToken === undefined) !== (v.resumeProductId === undefined), { message: "ต้องมี clientToken หรือ resumeProductId อย่างใดอย่างหนึ่ง" })
+  .refine((v) => v.adultPriceSatang !== undefined || v.resumeProductId !== undefined, { message: "สร้างใหม่ต้องมีราคาผู้ใหญ่" })
   .refine((v) => v.rule.kind !== "WEEKLY" || new Set(v.rule.weekdays).size === v.rule.weekdays.length, { message: "วันซ้ำ" })
   .refine((v) => hhmmToMin(v.startHhmm) % 15 === 0 && hhmmToMin(v.endHhmm) % 15 === 0, { message: "เวลาต้องลงช่วง 15 นาที" })
   .refine((v) => hhmmToMin(v.startHhmm) < hhmmToMin(v.endHhmm), { message: "เวลาเริ่มต้องก่อนเวลาจบ" });

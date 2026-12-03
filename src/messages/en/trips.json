@@ -105,6 +105,7 @@
       "ageBand": "Ages {from}–{to}",
       "pct": "{n}% of the trip price",
       "off": "Off",
+      "receipt": "The shop issues a receipt for every payment, including deposits",
       "msgOn": "{n, plural, one {# type on} other {# types on}}",
       "waiver": {
         "ALL": "All trips",

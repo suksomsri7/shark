@@ -48,8 +48,8 @@ export default function SetupStepProduct({ vm, base, unitSlug, defaults, token }
     if (busy || blocked) return;
     const st = hhmmOf(f.start), en = hhmmOf(f.end), cap = intOrNull(f.capacity);
     const child = childEdited ? bahtToSatang(f.child) : null;
-    const price = needPrice || !resume ? adultS : 1; // ทำต่อ + มีราคาฐานแล้ว ⇒ บริการคงราคาเดิม (E4 priceKept) — ค่านี้ไม่ถูกเขียน
-    const ok = (resume || f.title.trim()) && price && (childEdited ? child !== null : vm.childPct !== null) && cap && cap <= 999 && st && en && (f.rule === "DAILY" || f.days.length);
+    const price = resume && pending && !pending.missing.includes("PRICE") ? undefined : adultS; // T3: ทำต่อ + มีราคาฐานแล้ว ⇒ ไม่ส่งราคา (บริการคงราคาเดิม)
+    const ok = (resume || f.title.trim()) && (price === undefined ? resume : price) && (childEdited ? child !== null : vm.childPct !== null) && cap && cap <= 999 && st && en && (f.rule === "DAILY" || f.days.length);
     if (!ok) return setErr(errText({ ok: false, code: "INVALID_INPUT" }));
     if (vm.minPax !== null && cap !== null && cap < vm.minPax) return setErr(errText({ ok: false, code: "CAPACITY_BELOW_MIN", details: { minPax: vm.minPax } }));
     setBusy(true);

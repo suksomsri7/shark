@@ -46,7 +46,7 @@ function useValueText(): ValueText {
       case "trips.waiver.requiredFor":
         return typeof v === "string" ? t(`setup.v.waiver.${v}`) : "—";
       case "trips.tax.invoiceOnEachPayment":
-        return v === true ? (getDef(key)?.labelTh ?? "—") : `${getDef(key)?.labelTh ?? ""}: ${t("setup.v.off")}`;
+        return v === true ? t("setup.v.receipt") : t("setup.v.off"); // มติรอบ 6 T4: ร้านเป็นประธาน · ไม่ใช้ป้ายทะเบียน
       case "trips.msg.enabled": {
         const n = Object.values(r).filter((x) => x === true).length;
         return n ? t("setup.v.msgOn", { n }) : t("setup.defaults.msgOff");

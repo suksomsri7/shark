@@ -315,6 +315,8 @@ async function createSetupProductRun(ctx: Ctx, input: unknown, opts?: Opts): Pro
     const row = pf.rows[0];
     if (!row) return fail("NOT_FOUND");
     if (row.status !== "DRAFT" || row.productType !== "TOUR" || productMissingOf(pf.facts[0]).length === 0) return fail("NOT_RESUMABLE");
+    // มติรอบ 6 T3: ทำต่อโดยไม่ส่งราคา ⇒ ต้องมีราคาฐานผู้ใหญ่อยู่แล้ว (ปฏิเสธก่อนเขียนอะไร · ไม่มีราคาแทน)
+    if (v.adultPriceSatang === undefined && !pf.facts[0]?.hasAdultPrice) return fail("INVALID_INPUT", { field: "adultPriceSatang" });
     product = { id: row.id, slug: row.slug };
   } else {
     product = await byToken();
@@ -370,7 +372,7 @@ async function createSetupProductRun(ctx: Ctx, input: unknown, opts?: Opts): Pro
     ]);
     const kept: CreateOk["priceKept"] = [];
     const sc = sellCtx(g, "COUNTER", now);
-    const want: [PartStage, "ADULT" | "CHILD", number | null][] = [["PRICE_ADULT", "ADULT", v.adultPriceSatang], ["PRICE_CHILD", "CHILD", v.childPriceSatang]];
+    const want: [PartStage, "ADULT" | "CHILD", number | null | undefined][] = [["PRICE_ADULT", "ADULT", v.adultPriceSatang], ["PRICE_CHILD", "CHILD", v.childPriceSatang]];
     for (const [st, code, amount] of want) {
       if (amount === null) continue;
       const pt = pax.find((x) => x.code === code);
@@ -380,6 +382,7 @@ async function createSetupProductRun(ctx: Ctx, input: unknown, opts?: Opts): Pro
         kept.push({ code, amountSatang: existing.amountMinor });
         continue;
       }
+      if (amount === undefined) return fail("INVALID_INPUT", { field: "adultPriceSatang" }); // T3: ราคาฐานหายระหว่างทาง ⇒ ปฏิเสธ ไม่เขียนราคาแทน
       // ลำดับ ADULT → CHILD (ตั้งใจ await ทีละตัว · ≤ 2 รอบ) · throw ⇒ null
       const r = await setPrice(sc, { productId, paxTypeId: pt.id, ...BASE_PRICE, currency: "THB", amountMinor: amount }).catch(() => null);
       if (!r?.ok) return partFailed(st, productId, r ? r.code : "EXCEPTION");
