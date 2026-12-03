@@ -6,6 +6,7 @@
 //          + บรรทัดที่เพิ่มต้องมีป้ายบล็อก — รอผู้คุมยืนยันตัวเลข
 //   ORACLE-EDIT T1.9b รอบ 0 (ผู้เขียนข้อสอบ · 3 ธ.ค. 2569): ไฟล์รอบ b (จอ · ข้อความ · หน้า · ทะเบียนปุ่ม · ฉากภาพ) = T19B_FILES (ตาราง §2 รอบ b · ตรงกับ B_FILES ของ scripts/qc-trips-t1.9b.mts — S-3 ของใบตรวจว่าเท่ากัน)
 //          งบที่ใบไม่ให้ตัวเลข (ลบของ visual-trips · ทะเบียนปุ่ม) = งบชั่วคราวของผู้เขียนข้อสอบ — รอผู้คุมยืนยัน (ledger/wo-notes/trips-T1.9b.md)
+//   ORACLE-EDIT T1.9b รอบ 1 (ผู้เขียนข้อสอบ · มติรอบ 5 R1 · รอบ 6 T1 T3): ข้อความ ≤ +260/−0 · onboarding-core.ts ≤ +16/−2 · onboarding.ts ≤ +20/−2 (อยู่ใน T19B_FILES · ตัวควบคุมพิสูจน์ขอบ)
 //   ไฟล์ข้อสอบ/ตัวช่วยที่แก้ด้วย ORACLE-EDIT ในใบ T1.9 (T19_ORACLE) ไม่ใช่โค้ดของผู้สร้าง ⇒ ไม่นับ
 //   ตัวควบคุม (positive control) ในตัว: ครั้งแรกที่เรียก ตรวจว่าตัวช่วยปฏิเสธไฟล์นอกตาราง/เกินงบ — ตัวควบคุมไม่ผ่าน ⇒ คืน false ทุกไฟล์ (ข้อขอบเขตของใบอื่นแดง ไม่เงียบ)
 //   หลังรวม T1.9a เข้า session/trips ทุกไฟล์ตรงกับ session/trips ⇒ ตัวช่วยนี้ไม่มีผล (ข้อเดิมตัดด้วย same()/sameAsSession ของตัวเอง)
@@ -39,10 +40,13 @@ export const T19B_FILES: readonly (readonly [string, number, number])[] = [
   [C + "SetupStepPay.tsx", 0, 220],
   [C + "SetupStepLink.tsx", 0, 220],
   [C + "SetupParts.tsx", 0, 200],
-  ["src/messages/th/trips.json", 0, 170],
-  ["src/messages/en/trips.json", 0, 170],
+  ["src/messages/th/trips.json", 0, 260], // ORACLE-EDIT T1.9b รอบ 1: มติรอบ 6 T1 (≤ +260/−0 ต่อไฟล์)
+  ["src/messages/en/trips.json", 0, 260],
   ["scripts/trips-ui-inventory.json", 0, 600],
   ["scripts/visual-trips.mts", 2, 50],
+  // ORACLE-EDIT T1.9b รอบ 1: ข้อยกเว้นรอบ b ของบริการ (มติรอบ 5 R1 + รอบ 6 T3 · รวมทั้งรอบ เทียบ merge-base หลังรวม T1.9a)
+  [M + "onboarding-core.ts", 2, 16],
+  [M + "onboarding.ts", 2, 20],
 ];
 /** งบของไฟล์ T1.9b (บริสุทธิ์ · ใช้เป็นตัวควบคุมได้) — ไม่อยู่ในตาราง ⇒ false */
 export function t19bBudgetOk(path: string, add: number, del: number): boolean {
@@ -103,6 +107,10 @@ export function t19ControlOk(root: string): boolean {
   return !rawLane(root, M + "products.ts") && !rawLane(root, M + "prices.ts") && !rawLane(root, "src/components/trips/BookingsScreen.tsx") && !rawLane(root, "src/app/app/u/[unitSlug]/trips/layout.tsx") && !rawLane(root, "src/lib/core/rbac.ts")
     && !t19bBudgetOk(C + "ProductsScreen.tsx", 7, 0) && !t19bBudgetOk(C + "ProductsScreen.tsx", 1, 1) && t19bBudgetOk(C + "ProductsScreen.tsx", 6, 0) && !t19bBudgetOk(C + "SetupParts.tsx", 201, 0) && !t19bBudgetOk("src/messages/th/trips.json", 10, 1) && !t19bBudgetOk(C + "BookingsScreen.tsx", 0, 0)
     && !rawLane(root, "src/lib/payment/service.ts")
+    // ORACLE-EDIT T1.9b รอบ 1: ขอบงบใหม่ (R1+T3 · T1) — เกิน ⇒ false · พอดี ⇒ true
+    && !t19bBudgetOk(M + "onboarding-core.ts", 17, 0) && !t19bBudgetOk(M + "onboarding-core.ts", 16, 3) && t19bBudgetOk(M + "onboarding-core.ts", 16, 2)
+    && !t19bBudgetOk(M + "onboarding.ts", 21, 0) && !t19bBudgetOk(M + "onboarding.ts", 20, 3) && t19bBudgetOk(M + "onboarding.ts", 20, 2)
+    && !t19bBudgetOk("src/messages/th/trips.json", 261, 0) && t19bBudgetOk("src/messages/en/trips.json", 260, 0) && !t19bBudgetOk("src/messages/en/trips.json", 1, 1)
     && !t19BudgetOk(M + "onboarding.ts", 601, 0) && !t19BudgetOk(M + "onboarding-core.ts", 291, 0) && !t19BudgetOk(M + "index.ts", 1, 1) && t19BudgetOk(M + "onboarding.ts", 600, 0) && t19BudgetOk(M + "onboarding-core.ts", 290, 0) && !t19BudgetOk(M + "screens.ts", 0, 0)
     && t19FixtureMarked([`  ${T19_FIXTURE_MARK}`, "x"]) && !t19FixtureMarked(["const x = 1;"]);
 }

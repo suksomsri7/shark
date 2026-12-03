@@ -310,7 +310,25 @@ try {
     const tsx = compFiles.filter((f) => /from\s*["']@\/components\/settings\/SettingsForm["']/.test(read(f)));
     ok(tsx.length > 0, "ไม่มีคอมโพเนนต์ trips ที่ import SettingsForm");
     ok(/loadSettingsForm\(/.test(stripComments(read(MOD + "screens.ts")) + stripComments(read(MOD + "trips-settings.ts"))), "screens/trips-settings ไม่เรียก loadSettingsForm");
-    const bad = uiFiles.filter((f) => SETTING_KEY_RE.test(stripComments(read(f))));
+    // ORACLE-EDIT T1.9b รอบ 1 (ผู้เขียนข้อสอบ · มติผู้คุมรอบ 6 T5): ยกเว้นแบบเจาะจง 2 อย่าง (ก) คีย์สิทธิ์ "trips.price.edit" (regex จับผิดตัว — กลุ่ม price ซ้ำชื่อกลุ่มค่าตั้ง)
+    //   (ข) ตัวจัดรูปค่า 12 แถวของการ์ดค่าเริ่มต้นแบบอ่านอย่างเดียวใน SetupWizard.tsx (เฉพาะ 12 คีย์ของ SETUP_DEFAULT_ROWS) — ไฟล์จอตัวช่วยที่เขียนค่าตั้งเอง ⇒ ยกเว้น (ข) เป็นโมฆะและแดง
+    //   คีย์ค่าตั้งนอก 12 แถว / ไฟล์อื่น / คีย์สิทธิ์อื่นที่ชนกลุ่มค่าตั้ง ⇒ ยังแดง (ตัวควบคุมข้างล่าง)
+    const S9_WIZ = COMP + "/SetupWizard.tsx";
+    const S9_ROWS = ["trips.pax.childAgeBand", "trips.sell.holdMinutes", "trips.sell.cutoff", "trips.sell.minToDepart", "trips.pay.depositPct", "trips.cancel.ladder", "trips.cancel.shopCancelOptions",
+      "trips.pax.fields", "trips.waiver.requiredFor", "trips.tax.invoiceOnEachPayment", "trips.msg.enabled", "trips.general.customerLocales"];
+    const S9_WRITE_RE = /\b(saveTripsSettings\w*|saveSettings\w*|saveSetting\w*|setSetting\w*|upsertSetting\w*|applyTemplate\w*|resetSetting\w*|settingValue\s*\.\s*(create|update|upsert|delete)\w*)\s*\(/;
+    const s9Bad = (f: string, src: string): boolean => {
+      let s = stripComments(src).split(`"trips.price.edit"`).join(`""`);
+      if (/\/Setup[A-Za-z]*\.tsx$/.test(f) && S9_WRITE_RE.test(s)) return true; // ไฟล์จอตัวช่วยเขียนค่าตั้งเอง
+      if (f === S9_WIZ) for (const k of S9_ROWS) s = s.split(`"${k}"`).join(`""`);
+      return SETTING_KEY_RE.test(s);
+    };
+    // ตัวควบคุม: ยกเว้นทำงาน (ซอร์สจริงของ SetupWizard + บรรทัดสิทธิ์) และยังแดงเมื่อ: คีย์นอก 12 แถวใน SetupWizard · คีย์ 12 แถวในไฟล์อื่น · คีย์ราคานอกสิทธิ์ · ไฟล์จอเขียนค่าตั้ง
+    const wizSrc = read(S9_WIZ) || `const x = "trips.sell.cutoff";`;
+    eq([s9Bad(S9_WIZ, `const a = "trips.sell.cutoff"; const p = "trips.price.edit";`), s9Bad(S9_WIZ, `${wizSrc}\nconst q = "trips.sell.departureHorizonDays";`), s9Bad(COMP + "/ProductsScreen.tsx", `const q = "trips.sell.cutoff";`),
+      s9Bad(COMP + "/SetupStepProduct.tsx", `const q = "trips.price.rounding";`), s9Bad(COMP + "/SetupStepPay.tsx", `await saveTripsSettingsAction(slug, {});`), s9Bad(S9_WIZ, `${wizSrc}\nvoid applyTemplate(a, b, c);`), s9Bad(COMP + "/SetupStepProduct.tsx", `const p = "trips.price.edit";`)],
+      [false, true, true, true, true, true, false], "ตัวควบคุมข้อยกเว้น S-9");
+    const bad = uiFiles.filter((f) => s9Bad(f, read(f)));
     ok(bad.length === 0, `มีคีย์ค่าตั้งใน UI: ${bad.join(", ")}`);
   });
   await st("S-10", "i18n: src/messages/{th,en}/trips.json คีย์ตรงกัน · คีย์ขั้นต่ำครบ · ไม่มีจีน · request.ts โหลด namespace trips", () => {

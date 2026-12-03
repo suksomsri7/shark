@@ -26,7 +26,7 @@ import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import { changedOnlyByMainMerge, fromMainMerge } from "./trips-main-merge.mjs";
 import { fromT18Lane } from "./trips-lane-t18.mjs";
 import { fromW14b2Lane } from "./trips-lane-w14b2.mjs";
-import { T19_FILES, T19_FIXTURE_FILES, T19_ORACLE, t19ControlOk, t19FixtureMarked } from "./trips-lane-t19.mjs";
+import { T19_FILES, T19_FIXTURE_FILES, T19_ORACLE, t19ControlOk, t19FixtureMarked, t19bBudgetOk } from "./trips-lane-t19.mjs"; // ORACLE-EDIT T1.9b รอบ 1: + t19bBudgetOk (S-1 · R10)
 
 const LABEL = "qc-trips-t1.9";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -440,11 +440,17 @@ try {
     if (ns[0]) return [Number(ns[0]), Number(ns[1] || 0)];
     return existsSync(join(ROOT, f)) && git(["ls-files", "--", f]).trim() === "" ? [read(f).split("\n").length, 0] : [0, 0];
   };
-  await st("S-1", `[code] ไฟล์ที่แตะ ⊆ ตาราง §2 รอบ a + งบต่อไฟล์ (เทียบ merge-base ${BASE.slice(0, 9)} · ไฟล์จอรอบ b ยังไม่อนุญาต) · ฟิกซ์เจอร์มีป้ายบล็อก "// ── T1.9 setup ──"`, () => {
+  // ORACLE-EDIT T1.9b รอบ 1 (ผู้เขียนข้อสอบ · มติ R10 แผน §B ของ wo-notes T1.9b): ไฟล์ของรอบ b (T19B_FILES) ที่อยู่ในงบรอบ b (t19bBudgetOk — รวมข้อยกเว้นบริการ R1+T3) ไม่นับที่นี่
+  //   (ขอบเขต/งบรอบ b ตรวจที่ qc-trips-t1.9b S-1) · ไฟล์รอบ b เกินงบ ⇒ ยังนับ (นอกขอบเขต/เกินงบรอบ a ⇒ แดง)
+  const inBBudget = (f: string) => { const [a, d] = numstat(f); return t19bBudgetOk(f, a, d); };
+  await st("S-1", `[code] ไฟล์ที่แตะ ⊆ ตาราง §2 รอบ a + งบต่อไฟล์ (เทียบ merge-base ${BASE.slice(0, 9)} · ไฟล์รอบ b ในงบรอบ b ตรวจที่ t1.9b) · ฟิกซ์เจอร์มีป้ายบล็อก "// ── T1.9 setup ──"`, () => {
     ok(BASE, "ไม่มี session/trips"); ok(t19ControlOk(ROOT), "ตัวควบคุม: ตัวช่วยเลน T1.9 ต้องปฏิเสธไฟล์นอกตาราง/เกินงบ");
+    // ตัวควบคุมข้อยกเว้นรอบ b: นอกตาราง b / เกินงบ b ⇒ ไม่ยกเว้น · พอดีงบ ⇒ ยกเว้น
+    eq([t19bBudgetOk(SVC, 21, 0), t19bBudgetOk(SVC, 20, 3), t19bBudgetOk(SVC, 20, 2), t19bBudgetOk(CORE, 17, 0), t19bBudgetOk(CORE, 16, 2), t19bBudgetOk(M + "products.ts", 1, 0), t19bBudgetOk("src/components/trips/ProductsScreen.tsx", 7, 0), t19bBudgetOk(ACT, 1, 0)],
+      [false, false, true, false, true, false, false, false], "ตัวควบคุม t19bBudgetOk");
     const allowed = new Set(A_FILES.map(([f]) => f));
-    const bad = changedFiles().filter((f) => !allowed.has(f)); ok(bad.length === 0, `แตะไฟล์นอกขอบเขต: ${bad.slice(0, 6).join(", ")}`);
-    for (const [f, maxDel, maxAdd] of A_FILES) { if (same(f)) continue; const [add, del] = numstat(f); ok(add <= maxAdd && del <= maxDel, `${f}: +${add} −${del} (จำกัด +${maxAdd} −${maxDel})`); }
+    const bad = changedFiles().filter((f) => !allowed.has(f) && !inBBudget(f)); ok(bad.length === 0, `แตะไฟล์นอกขอบเขต: ${bad.slice(0, 6).join(", ")}`);
+    for (const [f, maxDel, maxAdd] of A_FILES) { if (same(f) || inBBudget(f)) continue; const [add, del] = numstat(f); ok(add <= maxAdd && del <= maxDel, `${f}: +${add} −${del} (จำกัด +${maxAdd} −${maxDel})`); }
     for (const f of T19_FIXTURE_FILES) {
       if (same(f)) continue;
       const added = git(["diff", "-U0", BASE, "--", f]).split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++")).map((l) => l.slice(1));
@@ -459,10 +465,11 @@ try {
     ok(bad.length === 0, `แตะ: ${bad.slice(0, 4).join(", ")}`);
     for (const f of ["src/lib/core/permissions.ts", "src/lib/automation/labels.ts", "src/lib/webhooks/labels.ts", "src/lib/core/settings/defs/trips.ts", "src/lib/core/settings/defs/agency.ts", "src/lib/systems.ts"]) ok(!existsSync(join(ROOT, f)) || same(f), `${f} เปลี่ยน`);
   });
-  await st("S-4", "[code] ไฟล์บริการ trips เดิม/TRIPS_NAV/ProductsScreen/layout ไม่ถูกแตะในรอบ a (ทุกการเขียนผ่าน facade)", () => {
+  // ORACLE-EDIT T1.9b รอบ 1 (มติ R10 · แผน §B): ตัด ProductsScreen.tsx ออก (จุดแก้ของรอบ b คุมที่ t1.9b S-2) · คง trips/layout.tsx
+  await st("S-4", "[code] ไฟล์บริการ trips เดิม/TRIPS_NAV/layout ไม่ถูกแตะ (ทุกการเขียนผ่าน facade · ProductsScreen คุมที่ t1.9b S-2)", () => {
     const bad = changedFiles().filter((f) => f.startsWith(M) && ![CORE, SVC, ACT, FACADE].includes(f));
     ok(bad.length === 0, `แตะบริการเดิม: ${bad.slice(0, 4).join(", ")}`);
-    for (const f of ["src/components/trips/ProductsScreen.tsx", "src/app/app/u/[unitSlug]/trips/layout.tsx"]) ok(same(f), `${f} เปลี่ยน (รอบ b เท่านั้น)`);
+    for (const f of ["src/app/app/u/[unitSlug]/trips/layout.tsx"]) ok(same(f), `${f} เปลี่ยน`);
   });
   const svcSrc = () => stripComments(read(SVC)), coreSrc = () => stripComments(read(CORE)), actSrc = () => stripComments(read(ACT));
   const needFile = (f: string) => () => (existsSync(join(ROOT, f)) ? null : `ไม่มีไฟล์ ${f}`);
@@ -783,6 +790,55 @@ try {
       const p = await mkProd("E4B", tK, U.e4, { status: "DRAFT" });
       const r = await svc("createSetupProduct", C("owner"), { unitId: U.e4, resumeProductId: p.id, ...FORM() }); okR(r, "resume");
       eq(r.priceKept, [{ code: "ADULT", amountSatang: 150_000 }], "priceKept"); eq((await baseRows(p.id)).map((x) => [x.code, x.amountMinor]), [["ADULT", 150_000]], "ราคาฐาน");
+    });
+    // ═══ ORACLE-EDIT T1.9b รอบ 1 (ผู้เขียนข้อสอบ · มติรอบ 6 T3 · เงิน): ไม่ส่งราคา = ได้เฉพาะทำต่อที่มีราคาฐานแล้ว · ไม่มีราคาแทน (1 สตางค์) ในทุกทาง ═══
+    const NOPRICE = (o: Rec = {}): Rec => { const f = FORM(o); delete f.adultPriceSatang; return f; };
+    const priceSnap = (pid: string) => q(`SELECT p.*, p."updatedAt"::text AS "uTxt" FROM "TripPrice" p WHERE p."productId" = $1 ORDER BY p.id`, [pid]);
+    const lowPrices = async () => (await q<{ n: number }>(`SELECT count(*)::int AS n FROM "TripPrice" WHERE "tenantId" = $1 AND "amountMinor" <= 1`, [tK]))[0]?.n ?? -1;
+    const childRuleSnap = () => q(`SELECT id, scope, "scopeId", value, "updatedAt"::text AS u FROM "SettingValue" WHERE "tenantId" = $1 AND key = 'trips.pax.childPricePct' ORDER BY id`, [tK]);
+    await st("P-34", "[service] T3 สร้างใหม่ (clientToken) ไม่ส่งราคาผู้ใหญ่ ⇒ INVALID_INPUT · ไม่มีแถวใดเปลี่ยน (ลายนิ้วมือทั้งร้าน)", async () => {
+      const f0 = await fingerprint([tK]); codeR(await svc("createSetupProduct", C("owner"), { unitId: U.e4, clientToken: tok(), ...NOPRICE({ titleTh: "Fresh no price T3" }) }), "INVALID_INPUT", "สร้างใหม่ไม่มีราคา");
+      eq(fpDiff(f0, await fingerprint([tK])), [], "แถวเปลี่ยน");
+    });
+    await st("P-35", "[service] T3 ทำต่อทริปที่มีราคาฐานผู้ใหญ่ ไม่ส่งราคา ⇒ ok resumed · แถวราคาทุกคอลัมน์ก่อน/หลังเท่ากัน · ไม่มีแถว CHILD · กฎราคาเด็ก (T28 SettingValue) ไม่เปลี่ยน · ราคาผู้ใหญ่ที่ขาย (quote) = ราคาเดิม 150,000", async () => {
+      const p = await mkProd("T3A", tK, U.e4, { status: "DRAFT" }); const p0 = await priceSnap(p.id); const c0 = await childRuleSnap(); eq(p0.map((x) => x.amountMinor), [150_000], "ฟิกซ์เจอร์");
+      const r = await svc("createSetupProduct", C("owner"), { unitId: U.e4, resumeProductId: p.id, ...NOPRICE() }); okR(r, "ทำต่อไม่ส่งราคา");
+      eq([r.resumed, r.priceKept], [true, [{ code: "ADULT", amountSatang: 150_000 }]], "resumed/priceKept");
+      eq(await priceSnap(p.id), p0, "แถวราคา (ทุกคอลัมน์)"); eq(await childRuleSnap(), c0, "กฎราคาเด็ก T28"); eq(await lowPrices(), 0, "แถวราคา ≤ 1 สตางค์");
+      const d = (await depsOf(p.id))[0]; ok(d, "ไม่มีรอบหลังทำต่อ");
+      const q1 = await ext(TRI, "quoteTripLine", { tenantId: tK, unitId: U.e4, channel: "COUNTER", actor: { kind: "STAFF", userId: USR.owner }, now: NOW0 }, { productKind: "TRIP", unitId: U.e4, productId: p.id, slotId: d!.id, pax: [{ paxTypeId: p.adult, qty: 1 }] });
+      okR(q1, "quote ผู้ใหญ่"); eq(asArr(asRec(q1.value)?.items).find((x) => x.paxTypeCode === "ADULT")?.unitMinor, 150_000, "ราคาผู้ใหญ่ที่ขาย");
+    });
+    await st("P-36", "[service] T3 ทำต่อทริปที่ไม่มีราคาฐาน (ไม่มีตัวเลือกด้วย) ไม่ส่งราคา ⇒ INVALID_INPUT details.field = adultPriceSatang · ไม่เขียนอะไร (ไม่สร้างตัวเลือก)", async () => {
+      const p = await mkProd("T3B", tK, U.e4, { status: "DRAFT", withPrice: false, withOption: false });
+      const f0 = await fingerprint([tK]); const r = await svc("createSetupProduct", C("owner"), { unitId: U.e4, resumeProductId: p.id, ...NOPRICE() });
+      codeR(r, "INVALID_INPUT", "ไม่มีราคา"); eq(asRec(r.details)?.field, "adultPriceSatang", "details.field"); eq(fpDiff(f0, await fingerprint([tK])), [], "แถวเปลี่ยน"); eq((await optsOf(p.id)).length, 0, "ตัวเลือก");
+    });
+    await st("P-37", "[service] T3 ราคาฐานถูกลบหลังโหลดจอ ก่อนกด (ทำต่อไม่ส่งราคา) ⇒ ปฏิเสธ (INVALID_INPUT) · ไม่มีแถวราคาของสินค้า · ไม่มีแถว ≤ 1 สตางค์ · ไม่มีแถวใดเปลี่ยน", async () => {
+      const p = await mkProd("T3D", tK, U.e4, { status: "DRAFT", withOption: false }); await q(`DELETE FROM "TripPrice" WHERE "productId" = $1`, [p.id]);
+      const f0 = await fingerprint([tK]); const r = await svc("createSetupProduct", C("owner"), { unitId: U.e4, resumeProductId: p.id, ...NOPRICE() });
+      codeR(r, "INVALID_INPUT", "ราคาหายก่อนกด"); eq((await pricesOf(p.id)).length, 0, "แถวราคาของสินค้า"); eq(await lowPrices(), 0, "แถว ≤ 1 สตางค์"); eq(fpDiff(f0, await fingerprint([tK])), [], "แถวเปลี่ยน");
+    });
+    await st("P-38", "[service] T3 ราคาฐานถูกลบระหว่างคำขอ (trigger ลบราคาเมื่อขั้นตัวเลือกเขียน = หลังด่านแรก ก่อนขั้นราคา) ⇒ ปฏิเสธ ไม่ throw · ไม่มีแถวราคาของสินค้า (ไม่มี 1 สตางค์/ราคาแทน) · ไม่มีกฎรอบ/รอบ · ตัวควบคุม: trigger ทำงานจริง (มีตัวเลือกใหม่)", async () => {
+      const p = await mkProd("T3E", tK, U.e4, { status: "DRAFT", withOption: false }); ok(/^t19qc[a-z0-9]+$/.test(p.id) && /^t19qc[a-z0-9]+$/.test(tK), "ฉีดได้เฉพาะของชั่วคราว");
+      const fn = "t19qc_fail_race_tripoption";
+      await pool.query(`CREATE OR REPLACE FUNCTION ${fn}() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN IF NEW."tenantId" = '${tK}' AND NEW."productId" = '${p.id}' THEN DELETE FROM "TripPrice" WHERE "productId" = NEW."productId" AND "optionId" IS NULL AND "seasonId" IS NULL AND "departureId" IS NULL; END IF; RETURN NEW; END $f$`);
+      await pool.query(`DROP TRIGGER IF EXISTS ${fn} ON "TripOption"`); await pool.query(`CREATE TRIGGER ${fn} AFTER INSERT ON "TripOption" FOR EACH ROW EXECUTE FUNCTION ${fn}()`);
+      let r: Rec; try { r = await svc("createSetupProduct", C("owner"), { unitId: U.e4, resumeProductId: p.id, ...NOPRICE() }); } finally { await pool.query(`DROP TRIGGER IF EXISTS ${fn} ON "TripOption"`); await pool.query(`DROP FUNCTION IF EXISTS ${fn}()`); }
+      const os = await optsOf(p.id);
+      INFO.push(`P-38 (ข้อเท็จจริง · ไม่ตัดสิน) ผล ${fmt(r)} · ตัวเลือกหลังคำขอ ${os.length} แถว ${fmt(os.map((o) => ({ active: o.active, durationMin: o.durationMin, name: o.name })))} · กฎรอบ ${(await schedsOf(p.id)).length} · รอบ ${(await depsOf(p.id)).length} · สถานะสินค้า ${(await q<{ s: string }>(`SELECT status AS s FROM "TripProduct" WHERE id = $1`, [p.id]))[0]?.s}`);
+      ok(os.length >= 1, "ตัวควบคุม: ไม่มีตัวเลือกใหม่ ⇒ คำขอไม่ผ่านด่านแรก/trigger ไม่ทำงาน (ทดสอบทางแข่งไม่ได้)");
+      ok(r.ok === false && r.ok !== "THROW", `ต้องปฏิเสธ: ${fmt(r)}`); eq((await pricesOf(p.id)).length, 0, "แถวราคาของสินค้า"); eq(await lowPrices(), 0, "แถว ≤ 1 สตางค์");
+      eq([(await schedsOf(p.id)).length, (await depsOf(p.id)).length], [0, 0], "กฎรอบ/รอบ");
+      INFO.push(`P-38 รหัส ${String(r.code)} · details ${fmt(r.details)}`);
+    });
+    await st("P-39", "[code] T3 จอไม่ส่งราคาแทน: ซอร์ส Setup*.tsx ไม่มี adultPriceSatang: 1 / ตัวแปรราคา ? … : 1 · ตัวควบคุม: ซอร์ส SetupStepProduct.tsx ที่ adea05ee4 (r1 · ส่ง 1) ⇒ จับได้", () => {
+      const PH = /adultPriceSatang\s*:\s*1(?![\d.])|\b\w*price\w*\b[^\n;]*(\?|:|\|\||\?\?)\s*1\s*[;,)}\]]/i;
+      const hits = (src: string) => stripComments(src).split("\n").filter((l) => PH.test(l));
+      const old = git(["show", "adea05ee4:src/components/trips/SetupStepProduct.tsx"]); ok(old && hits(old).length >= 1, `ตัวควบคุม: จับซอร์ส r1 ไม่ได้ (${old.length})`);
+      const files = ["SetupWizard", "SetupStepType", "SetupStepProduct", "SetupStepPay", "SetupStepLink", "SetupParts"].map((n) => `src/components/trips/${n}.tsx`);
+      ok(files.every((f) => existsSync(join(ROOT, f))), "ไม่มีไฟล์จอ T1.9b");
+      const bad = files.flatMap((f) => hits(read(f)).map((l) => `${f.split("/").pop()}: ${l.trim().slice(0, 90)}`)); ok(bad.length === 0, bad.join(" · "));
     });
   });
 
