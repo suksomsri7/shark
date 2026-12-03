@@ -4,6 +4,7 @@
 //   กติกา: path อยู่ในตาราง [a2] ของใบ T1.6 §1 + มติ A5 (cancel-departure.ts a2 +240 · ข้อความ th/en +30 ต่อไฟล์) และความต่างเทียบ merge-base(HEAD, session/trips)
 //          อยู่ในงบ ⇒ ไม่นับเป็นของใบอื่น · เกินงบ/นอกตาราง/ยังไม่ commit ⇒ ยังนับ (ข้อของใบอื่นยังแดงตามเจตนาเดิม)
 //   งบลบของไฟล์ "ใหม่ของ a1" (cancel-departure*.ts · DepartureCancel*.tsx) ใบไม่ระบุ ⇒ ผู้เขียนข้อสอบให้งบแก้บรรทัดเดิมเล็กน้อย (ดูตัวเลขด้านล่าง · ผู้คุมตัดสินได้)
+//   ORACLE-EDIT รอบ 5 (มติ a2-6): cancel-departure.ts +275 · core +95 · DepartureCancel*.tsx +180/−16 · ข้อความ th/en +46 · ตัวควบคุมขอบงบใหม่
 //   ORACLE-EDIT รอบ 2 (มติ a2-2 C1): jobs.ts +25 · money.ts +25/−2 · pdpa.ts +15 เข้าตาราง · refund.ts ยังไม่อยู่ (C1)
 //   ไฟล์ข้อสอบ/ตัวช่วยที่แก้ด้วย ORACLE-EDIT ในใบ a2 (T16A2_ORACLE) ไม่ใช่โค้ดของผู้สร้าง ⇒ ไม่นับ
 //   ตัวควบคุม (positive control) ในตัว: ครั้งแรกที่เรียก ตรวจว่าตัวช่วยปฏิเสธไฟล์นอกตาราง/เกินงบ — ไม่ผ่าน ⇒ คืน false ทุกไฟล์ (ข้อขอบเขตของใบอื่นแดง ไม่เงียบ)
@@ -16,14 +17,14 @@ const M = "src/lib/modules/trips/", C = "src/components/trips/";
 const isDepCancelTsx = (p: string) => /^src\/components\/trips\/DepartureCancel\w*\.tsx$/.test(p);
 /** [ชื่อกลุ่ม, ตัวจับ path, ลบได้สูงสุด, เพิ่มได้สูงสุด] — งบรวมของทุกไฟล์ในกลุ่ม · ใบ T1.6 §1 [a2] + มติ a2-1 A5 */
 export const T16A2_FILES: readonly (readonly [string, (p: string) => boolean, number, number])[] = [
-  [M + "cancel-departure.ts", (p) => p === M + "cancel-departure.ts", 12, 260], // §1 a2 +180 → A5 +240 → a2-4 +260
-  [M + "cancel-departure-core.ts", (p) => p === M + "cancel-departure-core.ts", 4, 70], // §1 a2 +50 → a2-4 +70 (ตัว normalize F1 · resolveFailureOf F3)
+  [M + "cancel-departure.ts", (p) => p === M + "cancel-departure.ts", 12, 275], // §1 a2 +180 → A5 +240 → a2-4 +260 → a2-6 +275 (K2)
+  [M + "cancel-departure-core.ts", (p) => p === M + "cancel-departure-core.ts", 4, 95], // §1 a2 +50 → a2-4 +70 (ตัว normalize F1 · resolveFailureOf F3) → a2-6 +95 (K4)
   [M + "cancel-departure-actions.ts", (p) => p === M + "cancel-departure-actions.ts", 2, 10], // §1 a2 +10 ฟิลด์ consent
-  [C + "DepartureCancel*.tsx", isDepCancelTsx, 10, 170], // §1 a2 +120 → a2-4 +150/−10 → a2-5 +170/−10
+  [C + "DepartureCancel*.tsx", isDepCancelTsx, 16, 180], // §1 a2 +120 → a2-4 +150/−10 → a2-5 +170/−10 → a2-6 +180/−16 (K1 K5)
   [M + "booking.ts", (p) => p === M + "booking.ts", 0, 35], // §1 a2 (−0/+35) moveCancelledBookingInTx
   [M + "snapshot.ts", (p) => p === M + "snapshot.ts", 0, 25], // §1 a2 (−0/+25) rebaseSnapshotTravel
-  ["src/messages/th/trips.json", (p) => p === "src/messages/th/trips.json", 2, 40], // A5 +30 → a2-4 +40
-  ["src/messages/en/trips.json", (p) => p === "src/messages/en/trips.json", 2, 40], // A5 +30 → a2-4 +40
+  ["src/messages/th/trips.json", (p) => p === "src/messages/th/trips.json", 2, 46], // A5 +30 → a2-4 +40 → a2-6 +46 (K3 K5)
+  ["src/messages/en/trips.json", (p) => p === "src/messages/en/trips.json", 2, 46], // A5 +30 → a2-4 +40 → a2-6 +46 (K3 K5)
   [M + "index.ts", (p) => p === M + "index.ts", 0, 20], // facade (§1 a1 −0/+∞)
   ["scripts/trips-ui-inventory.json", (p) => p === "scripts/trips-ui-inventory.json", 0, 30], // testid ใหม่ (§1 a1 −0/+∞)
   // ORACLE-EDIT T1.6a2 รอบ 2 (มติ a2-2 C1): ไฟล์ที่ A2/A6 ต้องแตะ · refund.ts ไม่อยู่ในตาราง (C1: จำเป็น ⇒ รายงานก่อน)
@@ -83,8 +84,9 @@ export function t16a2ControlOk(root: string): boolean {
   return !rawLane(root, M + "capacity.ts") && !rawLane(root, M + "refund.ts") && !rawLane(root, "prisma/schema/trips.prisma") && !rawLane(root, "src/lib/core/rbac.ts")
     && !t16a2BudgetOk(M + "money.ts", 26, 0) && !t16a2BudgetOk(M + "money.ts", 0, 3) && t16a2BudgetOk(M + "money.ts", 25, 2) && !t16a2BudgetOk(M + "pdpa.ts", 16, 0) && !t16a2BudgetOk(M + "pdpa.ts", 0, 1) && !t16a2BudgetOk(M + "jobs.ts", 26, 0)
     && !t16a2BudgetOk(M + "booking.ts", 36, 0) && !t16a2BudgetOk(M + "booking.ts", 0, 1) && t16a2BudgetOk(M + "booking.ts", 35, 0) && t16a2BudgetOk(C + "DepartureCancelMove.tsx", 120, 6)
-    && !t16a2BudgetOk(C + "DepartureCancel.tsx", 171, 0) && !t16a2BudgetOk(C + "DepartureCancelMove.tsx", 0, 11) && t16a2BudgetOk(C + "DepartureCancelMove.tsx", 170, 10) && !t16a2BudgetOk(M + "refund.ts", 0, 0)
-    && !t16a2BudgetOk(C + "BookingDrawer.tsx", 3, 0) && !t16a2BudgetOk(C + "BookingDrawer.tsx", 0, 1) && !t16a2BudgetOk(M + "booking-screens.ts", 5, 0) && !t16a2BudgetOk(M + "cancel-departure.ts", 261, 0) && !t16a2BudgetOk("src/messages/th/trips.json", 41, 0)
+    && !t16a2BudgetOk(C + "DepartureCancel.tsx", 181, 0) && !t16a2BudgetOk(C + "DepartureCancelMove.tsx", 0, 17) && t16a2BudgetOk(C + "DepartureCancelMove.tsx", 180, 16) && !t16a2BudgetOk(C + "DepartureCancelMove.tsx", 181, 0) && !t16a2BudgetOk(M + "refund.ts", 0, 0)
+    && !t16a2BudgetOk(C + "BookingDrawer.tsx", 3, 0) && !t16a2BudgetOk(C + "BookingDrawer.tsx", 0, 1) && !t16a2BudgetOk(M + "booking-screens.ts", 5, 0) && !t16a2BudgetOk(M + "cancel-departure.ts", 276, 0) && t16a2BudgetOk(M + "cancel-departure.ts", 275, 12) && !t16a2BudgetOk(M + "cancel-departure-core.ts", 96, 0) && t16a2BudgetOk(M + "cancel-departure-core.ts", 95, 4) && !t16a2BudgetOk(M + "cancel-departure-core.ts", 0, 5)
+    && !t16a2BudgetOk("src/messages/th/trips.json", 47, 0) && !t16a2BudgetOk("src/messages/en/trips.json", 47, 0) && t16a2BudgetOk("src/messages/en/trips.json", 46, 2)
     && !rawLane(root, C + "BookingsScreen.tsx") && !rawLane(root, C + "BookingParts.tsx");
 }
 

@@ -26,6 +26,8 @@
 // ORACLE-EDIT T1.6a2 รอบ 2 (มติ a2-2 C1–C7 · ข้ออ้างผู้สร้าง 2 ข้อตรวจแล้วจริง): MV-4 กุญแจเตือน 1 วันเทียบด้วย tripsMsgKey ของรอบใหม่/เดิม (id รอบตัวพิมพ์เล็ก) · MV-12 ตรวจทีละใบ + Wp3 ไม่มี X16 · MV-10 ตัวควบคุมกุญแจรูปเดิม · MV-13 VALIDATION · C2 งวด PAID คงเดิม · C3 ลำดับรหัส (MV-17 MV-18) · C5 ชื่อช่องฟอร์ม (MV-23) · C6 snapshotSha256Before/balanceDueAt ใน audit (MV-6 MV-7) · งบ C1 ในตัวช่วยเลน
 // ORACLE-EDIT T1.6a2 รอบ 3 (มติ a2-3 D1–D7 · ข้ออ้าง D3 ของผู้สร้างจริง): การย้ายเริ่มต้น ณ MVNOW = NOW + 30 นาที · consent.at = now − 10 นาที · +MV-26 (D1) MV-27 (ยกเลิกปลายทางซ้ำ) MV-28 (MOVE×payTx สองลำดับ) MV-29 (D5) · D2 D3 ใน MV-14 · D4 ใน MV-16 · D7 ใน MV-12 · จับคู่งวดตามลำดับ seq (D5) · รวม 120 ข้อ
 // ORACLE-EDIT T1.6a2 รอบ 4 (มติ a2-4 F1–F5 · a2-5 งบ): +MV-30 (F1 F3) MV-31 (F4) MV-32 (F5 · F2 ระดับโค้ด/เรนเดอร์) · งบในตัวช่วยเลน · รวม 123 ข้อ
+// ORACLE-EDIT T1.6a2 รอบ 5 (มติ a2-6 K1–K5): MV-31 ตรึงใหม่ (K1 ช่อง consentAt มี min ไม่มี max + บริการ: at อนาคต 1 นาที ⇒ CONSENT_AT_INVALID ช่อง consent.at → ช่องฟอร์ม consentAt) · MV-8 (K2 fields balanceDueAt + ตัวแปลงช่องของจอ)
+//   +MV-33 (K4 normalize ด้วยสตริงที่หลุดของนักล่า + ตัวควบคุม · ฟิกซ์เจอร์ dK4/dK4T การจอง K4p) MV-34 (K3 K5 ข้อความ + ลำดับทางเลือกข้อความ) · งบ a2-6 ในตัวช่วยเลน · รวม 125 ข้อ
 //   ร้าน D ชั่วคราว (slug trips-t16-*-d) สำหรับงานงวด/เตือนของ MV-7…MV-10 · JSON_SUMMARY.notBuilt = ข้อ MV ที่แดงเพราะ a2 ยังไม่สร้าง · broken = แดงด้วยเหตุอื่น
 // รัน: bash scripts/iso.sh bash scripts/qc-trips.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-trips-t1.6.mts   (ห้าม timeout ครอบ · ห้าม kill กลางคัน)
 // ผลที่ถูกต้องก่อนมีงาน T1.6a1: PC เขียวทั้งหมด · S-3 เขียว · ที่เหลือแดงพร้อมเหตุ ("ยังไม่มี…" / "migration missing")
@@ -1421,7 +1423,8 @@ try {
       await mkDep("G", "2027-05-27"); await paidBk("Gp", "G"); await paidBk("Gp2", "G"); await mkDep("GT", "2027-05-28"); await mkDep("GO", "2027-05-29");
       await mkDep("F4s", "2027-06-18"); await paidBk("F4a", "F4s"); await paidBk("F4b", "F4s"); await mkDep("F4t", "2027-06-19"); V(await cancelSvc("oa", D("F4s"), { confirm: 2, now: addMs(NOW, 40_000) }), "ยกเลิก dF4s (ณ NOW + 40 วินาที · F4)"); // รอบ 4
       await mkDep("P", "2027-06-05"); for (const k of ["Pe", "Pu", "Pw", "Pm", "Pf"]) await paidBk(k, "P"); await mkDep("PT", "2027-06-06");
-      for (const [dep, n] of [["N", 2], ["W", 3], ["R3", 1], ["K", 5], ["F", 2], ["I", 2], ["G", 2], ["P", 5]] as const) V(await cancelSvc("oa", D(dep), { confirm: n }), `ยกเลิก d${dep}`);
+      await mkDep("K4", "2027-06-21"); await paidBk("K4p", "K4"); await mkDep("K4T", "2027-06-22"); // ORACLE-EDIT รอบ 5 (มติ a2-6 K4 · MV-33)
+      for (const [dep, n] of [["N", 2], ["W", 3], ["R3", 1], ["K", 5], ["F", 2], ["I", 2], ["G", 2], ["P", 5], ["K4", 1]] as const) V(await cancelSvc("oa", D(dep), { confirm: n }), `ยกเลิก d${dep}`);
       // ร้าน D: งานงวด/เตือน (A2) — uD X11 = 24 · uD0 X11 = 0 · AUTO_RELEASE · เตือน [7, 1]
       await insertRow("Tenant", { id: tD, name: "ทดสอบ T1.6 d", slug: `${SLUG}${STAMP}-d`, updatedAt: new Date() }); tenantIds.push(tD);
       for (const [id, tag] of [[uD, "d"], [uD0, "d0"]] as const) await insertRow("BusinessUnit", { id, tenantId: tD, type: "TRIPS", name: `หน่วย ${tag}`, slug: `${SLUG}${tag}-${STAMP}`, settings: JSON.stringify({ timezone: "Asia/Bangkok" }), updatedAt: new Date() });
@@ -1521,9 +1524,18 @@ try {
     });
     await st("MV-8", "[บริการ] balanceDueAt ที่ร้านกรอก (A2 · A3): m2c → dDT ด้วย NOW + 1 ชม. (เร็วกว่า NOW + 24 ชม.) ⇒ VALIDATION ไม่เขียน · หลังเวลาเริ่มรอบปลายทาง ⇒ VALIDATION ไม่เขียน · NOW + 3 วัน ⇒ ok และงวดค้าง dueAt = ค่าที่กรอกตรงตัว · ค่าอยู่ในแถวผล/audit", async () => {
       needMV(); const b = MB("m2c"); const st0 = await stateOf(b, [D("DC"), D("DT")]); const tg = await depInfo(D("DT"));
-      mvNo(await moveSvc("od", b, D("DT"), { balanceDueAt: addMs(MVNOW, HOUR).toISOString() }), "balanceDueAt เร็วไป", ["VALIDATION"]);
-      mvNo(await moveSvc("od", b, D("DT"), { balanceDueAt: addMs(new Date(tg?.s ?? 0), HOUR).toISOString() }), "balanceDueAt หลังเริ่ม", ["VALIDATION"]);
+      const rE = await moveSvc("od", b, D("DT"), { balanceDueAt: addMs(MVNOW, HOUR).toISOString() }); mvNo(rE, "balanceDueAt เร็วไป", ["VALIDATION"]);
+      const rL = await moveSvc("od", b, D("DT"), { balanceDueAt: addMs(new Date(tg?.s ?? 0), HOUR).toISOString() }); mvNo(rL, "balanceDueAt หลังเริ่ม", ["VALIDATION"]);
       eq(await stateOf(b, [D("DC"), D("DT")]), st0, "ไม่เขียน");
+      // ORACLE-EDIT รอบ 5 (มติ a2-6 K2): BALANCE_DUE_AT_INVALID คืน fields ที่มี balanceDueAt · ตัวแปลงของจอ (resolveFailureOf) ⇒ เหตุ BALANCE_DUE_AT_INVALID ช่อง balanceDueAt · ช่อง balanceDueAt ของฟอร์มผูก aria-invalid + ข้อความใต้ช่อง
+      const k2: string[] = []; const rfo = (await tryImport("@/lib/modules/trips/cancel-departure-core")).mod?.resolveFailureOf as AnyFn | undefined; if (typeof rfo !== "function") k2.push("ไม่มี resolveFailureOf");
+      for (const [n, r] of [["เร็วไป", rE], ["หลังเริ่ม", rL]] as const) {
+        if (!(tags(r).includes("BALANCE_DUE_AT_INVALID") && ((asRec(r.details)?.fields as unknown[] | undefined) ?? []).includes("balanceDueAt"))) k2.push(`K2 ${n}: ${fmt(r).slice(0, 120)}`);
+        if (typeof rfo === "function") { const m = asRec(rfo(r)) ?? {}; if (m.reason !== "BALANCE_DUE_AT_INVALID" || m.field !== "balanceDueAt") k2.push(`K2 ${n} จอ: ${fmt(m)}`); }
+      }
+      const mvSrc = stripComments(read(`${COMP}/DepartureCancelMove.tsx`)); const dueLbl = /<label\b[^>]*>(?:(?!<\/label>)[\s\S])*name="balanceDueAt"(?:(?!<\/label>)[\s\S])*<\/label>/.exec(mvSrc)?.[0] ?? "";
+      if (!/aria-invalid=\{err\?\.field === "balanceDueAt"/.test(dueLbl) || !/fieldErr\("balanceDueAt"\)/.test(dueLbl)) k2.push(`K2 ช่อง balanceDueAt ไม่ผูก aria-invalid/ข้อความใต้ช่อง (${dueLbl.slice(0, 80)})`);
+      ok(k2.length === 0, k2.join(" · "));
       const want = addMs(MVNOW, 3 * DAY).toISOString(); const pre = await preOf(b, D("DC"), D("DT")); mvOk(await moveSvc("od", b, D("DT"), { balanceDueAt: want }), "ย้าย m2c");
       const bad = await movedProblems(b, D("DC"), D("DT"), pre); const open = (await dues(b.id)).filter((d) => d.status !== "PAID");
       if (!open.length || open.some((d) => isoOf(d.dueAt) !== want)) bad.push(`dueAt ${fmt(open.map((d) => isoOf(d.dueAt)))} ≠ ${want}`);
@@ -1812,14 +1824,18 @@ try {
       for (const f of ["consentNote", "consentEvidenceRef", "consentAt", "balanceDueAt"]) { const ks = Object.keys(fth).filter((k) => k.startsWith("depCancel.") && k.endsWith(`.${f}`)); if (!ks.length || ks.some((k) => !fen[k] || THAI.test(fen[k] ?? ""))) bad.push(`ป้ายช่อง ${f} th/en`); }
       ok(bad.length === 0, bad.slice(0, 8).join(" · "));
     });
-    await st("MV-31", "[บริการ+หน้า] F4: รอบ dF4s ร้านยกเลิก ณ 12:00:40 (เวลาร้าน) · ลิ้นชัก F4b แสดงเวลาที่ร้านยกเลิก \"12:00\" และช่อง consentAt มี min = 2027-04-15T12:00 + max · consentAt 11:59:59 (นาทีก่อนหน้า) ⇒ VALIDATION CONSENT_AT_INVALID ช่อง consent.at ไม่เขียน · 12:00:00 และ 12:00:30 (นาทีเดียวกัน ก่อนวินาทีที่ยกเลิก) ⇒ ย้ายได้", async () => {
+    await st("MV-31", "[บริการ+หน้า] F4: รอบ dF4s ร้านยกเลิก ณ 12:00:40 (เวลาร้าน) · ลิ้นชัก F4b แสดงเวลาที่ร้านยกเลิก \"12:00\" และช่อง consentAt มี min = 2027-04-15T12:00 และไม่มี max (K1 · ORACLE-EDIT รอบ 5) · consentAt 11:59:59 (นาทีก่อนหน้า) ⇒ VALIDATION CONSENT_AT_INVALID ช่อง consent.at ไม่เขียน · K1: at = เวลาบริการ + 1 นาที (อนาคต) ⇒ VALIDATION CONSENT_AT_INVALID ช่อง consent.at ไม่เขียน และจอแปลงเป็นช่อง consentAt · 12:00:00 และ 12:00:30 (นาทีเดียวกัน ก่อนวินาทีที่ยกเลิก) ⇒ ย้ายได้", async () => {
       needMV(); const a = MB("F4a"), b = MB("F4b"); const bad: string[] = []; eq(isoOf((await depRow(D("F4s"))).cancelledAt), addMs(NOW, 40_000).toISOString(), "ฟิกซ์เจอร์ เวลายกเลิก");
       for (const L of ["th", "en"] as const) { const h = await drawerAt("oa", b, MVNOW, L); if (!has(h, "trips-bk-resolve-move")) { if (!A2_BUILT) nb("ไม่มีฟอร์มย้าย"); bad.push(`${L}: ไม่มีฟอร์มย้าย`); continue; }
         const frag = byTestid(h, "trips-bk-resolve-move"); const inp = /<input\b[^>]*name="consentAt"[^>]*>/.exec(frag)?.[0] ?? "";
-        if (!/\smin="2027-04-15T12:00"/.test(inp) || !/\smax="[^"]+"/.test(inp)) bad.push(`${L}: ช่อง consentAt ${inp.slice(0, 160)}`); if (!unent(frag).includes("12:00")) bad.push(`${L}: ไม่แสดงเวลาที่ร้านยกเลิก 12:00`); }
+        if (!/\smin="2027-04-15T12:00"/.test(inp) || /\smax=/.test(inp)) bad.push(`${L}: ช่อง consentAt ${inp.slice(0, 160)}`); if (!unent(frag).includes("12:00")) bad.push(`${L}: ไม่แสดงเวลาที่ร้านยกเลิก 12:00`); }
       const all = [D("F4s"), D("F4t")]; const s0 = await stateOf(b, all);
       const r0 = await moveSvc("oa", b, D("F4t"), { consent: consentOf(MVNOW, { at: "2027-04-15T04:59:59.000Z" }) }); if (notYet(r0)) nb("MOVE_NOT_AVAILABLE_YET");
       if (!(r0.ok === false && tags(r0).includes("CONSENT_AT_INVALID") && ((asRec(r0.details)?.fields as unknown[] | undefined) ?? []).includes("consent.at"))) bad.push(`นาทีก่อนหน้า: ${fmt(r0).slice(0, 100)}`); if ((await stateOf(b, all)) !== s0) bad.push("นาทีก่อนหน้าเขียนแล้ว");
+      // ORACLE-EDIT รอบ 5 (มติ a2-6 K1): ช่องไม่มี max แล้ว ⇒ เซิร์ฟเวอร์เป็นผู้ตัดสินอนาคต — at = MVNOW + 1 นาที (บริการรันที่ MVNOW) ⇒ CONSENT_AT_INVALID ช่อง consent.at · ไม่เขียน · resolveFailureOf ⇒ ช่องฟอร์ม consentAt
+      const rF = await moveSvc("oa", b, D("F4t"), { consent: consentOf(MVNOW, { at: addMs(MVNOW, 60_000).toISOString() }) });
+      if (!(rF.ok === false && tags(rF)[0] === "VALIDATION" && tags(rF).includes("CONSENT_AT_INVALID") && ((asRec(rF.details)?.fields as unknown[] | undefined) ?? []).includes("consent.at"))) bad.push(`K1 อนาคต 1 นาที: ${fmt(rF).slice(0, 100)}`); if ((await stateOf(b, all)) !== s0) bad.push("K1 อนาคตเขียนแล้ว");
+      const rfo = (await tryImport("@/lib/modules/trips/cancel-departure-core")).mod?.resolveFailureOf as AnyFn | undefined; const mF = typeof rfo === "function" ? asRec(rfo(rF)) ?? {} : {}; if (mF.reason !== "CONSENT_AT_INVALID" || mF.field !== "consentAt") bad.push(`K1 จอ: ${fmt(mF)}`);
       for (const [x, at] of [[a, "2027-04-15T05:00:00.000Z"], [b, "2027-04-15T05:00:30.000Z"]] as const) { const r = await moveSvc("oa", x, D("F4t"), { consent: consentOf(MVNOW, { at }) }); if (r.ok !== true) bad.push(`${x.key} at ${at}: ${fmt(r).slice(0, 100)}`); }
       ok(bad.length === 0, bad.join(" · "));
     });
@@ -1840,6 +1856,51 @@ try {
         if (!fnName) bad.push("ป้ายฝั่งแพ้ไม่อยู่ในคอมโพเนนต์เดียวกับป้ายย้ายแล้วเลยกำหนด"); else if (!new RegExp(`<${fnName}\\b`).test(stripComments(read(`${COMP}/BookingDrawer.tsx`)))) bad.push(`BookingDrawer ไม่ติดตั้ง ${fnName}`);
       }
       const lostK = Object.keys(fth).find((k) => k.startsWith("depCancel.") && /อีกหน้าจอ/.test(fth[k] ?? "")); if (!lostK || !fen[lostK] || THAI.test(fen[lostK] ?? "")) bad.push(`ข้อความฝั่งแพ้ th/en (${lostK})`);
+      ok(bad.length === 0, bad.join(" · "));
+    });
+    // ═══ ORACLE-EDIT T1.6a2 รอบ 5 (มติ a2-6 K1–K5 · K1 อยู่ใน MV-31 · K2 อยู่ใน MV-8) ═══
+    let k5Res: Rec[] = []; // ผลบริการของ evidenceRef ทั่วไป/เบอร์ (เก็บใน MV-33 ก่อน K4p ถูกย้าย · ตรวจใน MV-34)
+    await st("MV-33", "[บริการ+บริสุทธิ์] K4: note ที่หลุดตัวตรวจในรอบนักล่า (สตริงตรงตัว: 081␣ZWSP␣234␣ZWSP␣5678 · somchai@gmail[.]com · เลขอาราบิก-อินดิก ٠٨١٢٣٤٥٦٧٨ · somchai (at) gmail [.] com) + ZWNJ ZWJ U+2060 FEFF ระหว่างเลข + เลขอาราบิก-อินดิกขยาย ۰۸۱۲۳۴۵۶۷۸ + (.) + เลขอ้างอิง 12 หลักใน note ⇒ CONSENT_NOTE_PII ช่อง consent.note ไม่เขียน · evidenceRef เบอร์มี ZWSP / เลขอาราบิก-อินดิก ⇒ VALIDATION ช่อง consent.evidenceRef · ตัวควบคุม: ประโยคไทยธรรมดา (รวม ZWSP ตัดคำ) + เลขสั้น < 9 หลัก ⇒ consentNoteHasPii เท็จ · evidenceRefHasPii(202612021234) เท็จ · ย้าย K4p ด้วย note ไทยมี ZWSP + เลข 8 หลัก และ evidenceRef 202612021234 ⇒ ok", async () => {
+      needMV(); const b = MB("K4p"); const all = [D("K4"), D("K4T")]; const s0 = await stateOf(b, all); const bad: string[] = []; const fieldsOf3 = (r: Rec) => (asRec(r.details)?.fields as unknown[] | undefined) ?? [];
+      const NOTE_BAD = ["โทร 081​234​5678 ยินยอม", "ส่ง somchai@gmail[.]com ยินยอม", "โทร ٠٨١٢٣٤٥٦٧٨ ยินยอม", "ส่ง somchai (at) gmail [.] com ยินยอม", // สตริงของนักล่า (scratchpad/hunter-t1.6a2-r2/f1.mjs PROBE-*)
+        "โทร 081‌234‌5678 ยินยอม", "โทร 081‍234‍5678 ยินยอม", "โทร 081⁠234⁠5678 ยินยอม", "โทร 081﻿234﻿5678 ยินยอม", "โทร 0​8‌1‍2⁠3﻿4​5​6​7​8 ยินยอม",
+        "โทร ۰۸۱۲۳۴۵۶۷۸ ยินยอม", "โทร ٠٨١-٢٣٤-٥٦٧٨ ยินยอม", "ส่ง somchai@gmail(.)com ยินยอม", "ส่ง somchai [at] gmail (.) com ยินยอม", "สลิปเลขที่ 202612021234 ยินยอม"];
+      for (const x of NOTE_BAD) { const r = await moveSvc("oa", b, D("K4T"), { consent: consentOf(MVNOW, { note: x }) }); if (notYet(r)) nb("MOVE_NOT_AVAILABLE_YET");
+        if (!(r.ok === false && tags(r).includes("CONSENT_NOTE_PII") && fieldsOf3(r).includes("consent.note"))) bad.push(`note ${JSON.stringify(x)}: ${fmt(r).slice(0, 90)}`); }
+      for (const x of ["081​234​5678", "٠٨١٢٣٤٥٦٧٨", "۰۸۱۲۳۴۵۶۷۸", "somchai@gmail[.]com"]) { const r = await moveSvc("oa", b, D("K4T"), { consent: consentOf(MVNOW, { evidenceRef: x }) });
+        if (!(r.ok === false && tags(r)[0] === "VALIDATION" && fieldsOf3(r).includes("consent.evidenceRef"))) bad.push(`evidenceRef ${JSON.stringify(x)}: ${fmt(r).slice(0, 90)}`); }
+      k5Res = [await moveSvc("oa", b, D("K4T"), { consent: consentOf(MVNOW, { evidenceRef: "SLIP#2027" }) }), await moveSvc("oa", b, D("K4T"), { consent: consentOf(MVNOW, { evidenceRef: "0812345678" }) })];
+      if ((await stateOf(b, all)) !== s0) bad.push("ถูกปฏิเสธแล้วยังเขียน");
+      const core = (await tryImport("@/lib/modules/trips/cancel-departure-core")).mod ?? {}; const nH = core.consentNoteHasPii as AnyFn | undefined, eH = core.evidenceRefHasPii as AnyFn | undefined;
+      if (typeof nH !== "function" || typeof eH !== "function") bad.push("ไม่มี consentNoteHasPii/evidenceRefHasPii"); else {
+        const NOTE_OK = ["ลูกค้ายินยอมทางโทรศัพท์ ไปรอบ 22 ม.ค.", "ลูกค้า​ยินยอม​ย้ายรอบ 2 คน", "ลูกค้าโทรมาตอน 10.30 น. ยืนยันย้าย 2 คน", "โอนมัดจำแล้ว 12,345,678 บาท", "รหัสจอง 12345678", "สลิป ٨٧٦٥٤٣٢١", "นัดที่ท่าเรือ ๐๗.๓๐ น. ห้อง ๑๒๐๔"];
+        for (const x of NOTE_OK) if (nH(x) !== false) bad.push(`ตัวควบคุม note ${JSON.stringify(x)} ถูกจับ`);
+        for (const x of ["202612021234", "QC-EVID-K4", "LINE-CHAT/2027.04_ok 15"]) if (eH(x) !== false) bad.push(`ตัวควบคุม evidenceRef ${x} ถูกจับ`);
+        for (const x of NOTE_BAD) if (nH(x) !== true) bad.push(`บริสุทธิ์ note ${JSON.stringify(x)} ไม่ถูกจับ`);
+      }
+      const pre = await preOf(b, D("K4"), D("K4T")); const okR = await moveSvc("oa", b, D("K4T"), { consent: consentOf(MVNOW, { note: "ลูกค้า​ยินยอม​ย้ายรอบ 2 คน รหัสจอง 12345678", evidenceRef: "202612021234" }) });
+      if (okR.ok !== true) bad.push(`ตัวควบคุมบริการ: ${fmt(okR).slice(0, 120)}`); else { bad.push(...(await movedProblems(b, D("K4"), D("K4T"), pre))); const c = asRec((await outOf(b)).consent) ?? {}; if (c.evidenceRef !== "202612021234") bad.push(`evidenceRef ที่เก็บ ${c.evidenceRef}`); }
+      ok(bad.length === 0, bad.slice(0, 8).join(" · "));
+    });
+    await st("MV-34", "[ข้อความ+โค้ด] K3 K5: ข้อความ PII ของ note (คีย์ depCancel.* ที่มี pii + note) บอกให้ใส่เลขอ้างอิงหลักฐานในช่องเลขอ้างอิง (th: เลขอ้างอิง + ช่อง · en: evidence reference + field · en ไม่มีอักษรไทย) · ข้อความ evidenceRef ทั่วไป (คีย์ depCancel.* ที่ไม่ใช่ pii และไม่ใช่ป้ายช่อง ซึ่งจอใช้เมื่อช่อง consentEvidenceRef) บอกอักขระที่ใช้ได้ A–Z a–z 0–9 เว้นวรรค . _ / - (th/en) · จอเลือกข้อความทั่วไปเฉพาะเมื่อไม่มีเหตุเฉพาะ (หลังทาง reason/PII) · บริการ (K4p ใน MV-33 ก่อนย้าย): evidenceRef SLIP#2027 ⇒ ไม่มีเหตุเฉพาะ ช่อง consentEvidenceRef · 0812345678 ⇒ เหตุ CONSENT_NOTE_PII", async () => {
+      needMV(); const bad: string[] = [];
+      const noteK = Object.keys(fth).filter((k) => k.startsWith("depCancel.") && /pii/i.test(k) && /note/i.test(k));
+      if (noteK.length !== 1) bad.push(`คีย์ PII ของ note ${noteK.join(",")}`);
+      for (const k of noteK) { const th = fth[k] ?? "", en = fen[k] ?? ""; if (!/เลขอ้างอิง/.test(th) || !/ช่อง/.test(th) || !/ใส่/.test(th)) bad.push(`K3 th ${k}: ${th}`); if (!/evidence reference/i.test(en) || !/field/i.test(en) || THAI.test(en)) bad.push(`K3 en ${k}: ${en}`); }
+      const src = stripComments(read(`${COMP}/DepartureCancelMove.tsx`)); const errFn = /const errOf\s*=[\s\S]*?\n {2}\};/.exec(src)?.[0] ?? "";
+      if (!errFn) bad.push("ไม่พบ errOf ในจอ"); const genM = /if \(field === "consentEvidenceRef"\) return \{ text: t\("([^"]+)"\)/.exec(errFn); const genK = genM?.[1] ?? "";
+      if (!genK) bad.push("จอไม่มีทางข้อความทั่วไปของ consentEvidenceRef"); else {
+        const th = fth[genK] ?? "", en = fen[genK] ?? ""; if (/pii/i.test(genK)) bad.push(`ข้อความทั่วไปใช้คีย์ PII ${genK}`);
+        const chars = (s: string) => /A[–-]Z/.test(s) && /a[–-]z/.test(s) && /0[–-]9/.test(s) && /\.\s*_\s*\/\s*-/.test(s);
+        if (!th || !chars(th) || !/เว้นวรรค/.test(th)) bad.push(`K5 th ${genK}: ${th}`); if (!en || !chars(en) || !/space/i.test(en) || THAI.test(en)) bad.push(`K5 en ${genK}: ${en}`);
+        const iGen = errFn.indexOf(genM?.[0] ?? "\u0000"), iReason = errFn.search(/if \(reason\) return/), iPii = errFn.search(/if \(reason === "CONSENT_NOTE_PII"\)/);
+        if (iReason < 0 || iPii < 0 || iGen < iReason || iGen < iPii) bad.push("ข้อความทั่วไปของ evidenceRef ไม่ได้อยู่หลังทางเหตุเฉพาะ");
+      }
+      const rfo = (await tryImport("@/lib/modules/trips/cancel-departure-core")).mod?.resolveFailureOf as AnyFn | undefined; const [g, p] = k5Res;
+      if (typeof rfo !== "function" || !g || !p) bad.push("ไม่มี resolveFailureOf / ผลบริการจาก MV-33"); else {
+        const mg = asRec(rfo(g)) ?? {}; if (g.ok !== false || mg.reason !== null || mg.field !== "consentEvidenceRef") bad.push(`SLIP#2027: ${fmt(g).slice(0, 80)} → ${fmt(mg)}`);
+        const mp = asRec(rfo(p)) ?? {}; if (p.ok !== false || mp.reason !== "CONSENT_NOTE_PII" || mp.field !== "consentEvidenceRef") bad.push(`0812345678: ${fmt(p).slice(0, 80)} → ${fmt(mp)}`);
+      }
       ok(bad.length === 0, bad.join(" · "));
     });
   });
