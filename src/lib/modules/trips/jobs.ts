@@ -529,6 +529,7 @@ export async function runPaymentDue(
       Prisma.sql`'OVERDUE'`,
       Prisma.sql`d."paidSatang" < d."amountSatang" AND ${ACTION_SQL} = 'AUTO_RELEASE'
         AND NOT EXISTS (SELECT 1 FROM "TripRefundRequest" x WHERE x."tenantId" = d."tenantId" AND x."idempotencyKey" = ${keySql})
+        AND NOT EXISTS (SELECT 1 FROM "TripDepartureCancelOutcome" o WHERE o."bookingId" = b."id" AND o."tenantId" = b."tenantId" AND o."choice" = 'MOVED') /* TRIPS T1.6a2 D1 ▸ การจองที่ร้านย้ายรอบให้ไม่ AUTO_RELEASE (money.ts) ⇒ ไม่เข้าคิว ไม่บังงวดของการจองปกติ ◂ */
         AND NOT (d."id" = ANY(${flipped}::text[]))`,
       null,
       AUTO_RELEASE_RETRY_CAP,

@@ -33,6 +33,61 @@ export function cancelOptionsOf(t22: { options?: readonly unknown[] | null } | n
 export function cancelOutcomeOf(row: { choice: string }, now: Date, decideBy: Date | null): { choice: string; overdue: boolean } {
   return { choice: row.choice, overdue: row.choice === "PENDING" && decideBy !== null && now.getTime() > decideBy.getTime() };
 }
+// ── T1.6a2 ▸ ย้ายรอบ (ใบสั่ง §4.2 · มติ A6 A8) ──
+/** ข้อเท็จจริงของรอบปลายทาง (อ่านจากแถวรอบ · saleBlock = เหตุขายไม่ได้ทางช่อง COUNTER จาก blockOf · free = capacity − sold − held − reserved) */
+export type MoveTargetFacts = { id: string; productId: string; optionId: string | null; deckPlanVersionId: string | null; localDate: string; startsAt: Date; status: string; cancelKind: string | null; free: number; saleBlock: string | null };
+export type MoveSource = { departureId: string; productId: string; optionId: string | null; deckPlanVersionId: string | null; localDate: string; seats: number };
+/** ปลายทางใช้ได้หรือไม่ (null = ได้): สินค้า/ตัวเลือก/ผังเดียวกัน · ไม่ยกเลิก · ยังไม่เริ่ม · ขายทาง COUNTER ได้ · |Δวัน| ≤ X16 (จาก snapshot) · ที่ไม่พอ ⇒ SOLD_OUT */
+export function moveTargetProblemOf(src: MoveSource, t: MoveTargetFacts | null, now: Date, x16: number | null): "MOVE_TARGET_INVALID" | "SOLD_OUT" | null {
+  if (!t || t.id === src.departureId || t.productId !== src.productId || t.optionId !== src.optionId || t.deckPlanVersionId !== src.deckPlanVersionId) return "MOVE_TARGET_INVALID";
+  if (t.cancelKind !== null || !["OPEN", "GUARANTEED", "FULL"].includes(t.status) || t.startsAt.getTime() <= now.getTime() || t.saleBlock !== null) return "MOVE_TARGET_INVALID";
+  const days = Math.abs(Date.parse(`${t.localDate}T00:00:00Z`) - Date.parse(`${src.localDate}T00:00:00Z`)) / 86_400_000;
+  if (x16 === null || !Number.isFinite(days) || days > x16) return "MOVE_TARGET_INVALID";
+  return t.status !== "FULL" && t.free >= src.seats ? null : "SOLD_OUT";
+}
+/** ตัวคั่นระหว่างตัวเลขที่ตัดทิ้งก่อนตรวจ (เว้นวรรคทุกแบบ · ขีดทุกแบบ · จุด · ทับ · วงเล็บ · จุลภาค · คำ "ต่อ") — F1 */
+const DIGIT_SEP = /(\d)(?:[\s\-\u2010-\u2015\u2212._/\\()[\]{},:;·]|ต่อ)+(?=\+?\d)/g;
+/** อักขระความกว้างศูนย์ (U+200B–200D · U+2060 · U+FEFF) — ตัดทิ้งก่อนตรวจ (K4) */
+const ZERO_WIDTH = /[\u200B-\u200D\u2060\uFEFF]/g;
+/** F1 K4: NFKC (เลข/＠ เต็มความกว้าง) · ตัดอักขระความกว้างศูนย์ · เลขไทย ๐–๙ และอาราบิก-อินดิก (U+0660–0669 · U+06F0–06F9) → อารบิก (ทุกชุดเริ่มที่ …0 ⇒ รหัส mod 16 = ค่าเลข) */
+function normalizedOf(s: string): string {
+  return s.normalize("NFKC").replace(ZERO_WIDTH, "").replace(/[\u0E50-\u0E59\u0660-\u0669\u06F0-\u06F9]/g, (c) => String(c.charCodeAt(0) % 16));
+}
+/** F1: หลัง normalize ต่อเลขที่ถูกคั่นให้เป็นก้อนเดียว ⇒ ก้อนตัวเลข (อาจขึ้นต้น +) */
+function digitRunsOf(s: string): string[] {
+  return normalizedOf(s).replace(DIGIT_SEP, "$1").match(/\+?\d+/g) ?? [];
+}
+/** F1 K4: อีเมลหลัง normalize — ＠ (NFKC) · (at) [at] {at} <at> · (dot) [dot] (.) [.] · เว้นวรรครอบ @ และ . */
+function hasEmail(s: string): boolean {
+  const e = normalizedOf(s).replace(/\s*[([{<]\s*at\s*[)\]}>]\s*/gi, "@").replace(/\s*[([{<]\s*(?:dot|\.)\s*[)\]}>]\s*/gi, ".").replace(/\s*@\s*/g, "@").replace(/\s*\.\s*/g, ".");
+  return /[^\s@]+@[^\s@]+\.[a-z]{2,}/i.test(e);
+}
+/** บันทึกความยินยอม (A6 · F1): ก้อนตัวเลข ≥ 9 หลักหลัง normalize (เบอร์ทุกแบบ) หรืออีเมล ⇒ CONSENT_NOTE_PII */
+export function consentNoteHasPii(note: string): boolean {
+  return digitRunsOf(note).some((r) => r.replace(/\D/g, "").length >= 9) || hasEmail(note);
+}
+/** เลขอ้างอิงหลักฐาน (F3): ปฏิเสธเฉพาะรูปเบอร์โทรไทย (0 + 8–9 หลัก · +66/66 + 8–9 หลัก) และอีเมล — เลขอ้างอิงธนาคารล้วนตัวเลข (เช่น 12 หลัก) ผ่าน */
+export function evidenceRefHasPii(ref: string): boolean {
+  return digitRunsOf(ref).some((r) => /^(?:0\d{8,9}|\+?66\d{8,9})$/.test(r)) || hasEmail(ref);
+}
+/** F2 F3 ▸ ผลพลาดของทางออกในลิ้นชัก ⇒ แพ้การแข่ง (อีกหน้าจอบันทึกก่อน) · เหตุที่มีข้อความเฉพาะ · ช่องของฟอร์มที่ผิด (ชื่อตาม §9 · C5) */
+const FORM_FIELD: Record<string, string> = { "consent.note": "consentNote", "consent.evidenceRef": "consentEvidenceRef", "consent.at": "consentAt", "consent.channel": "consentChannel", consent: "consentNote", balanceDueAt: "balanceDueAt", targetDepartureId: "targetDepartureId", reason: "reason" };
+const LOSER_REASONS: readonly unknown[] = [undefined, "CHOICE_ALREADY_MADE", "NOT_CANCELLED_BY_SHOP", "CHOICE_CHANGED"];
+const OWN_TEXT = ["CONSENT_NOTE_PII", "CONSENT_AT_INVALID", "BALANCE_DUE_AT_INVALID", "MOVE_TARGET_INVALID", "SOLD_OUT", "REFUND_IN_PROGRESS", "MOVE_NOT_OFFERED", "REASON_REQUIRED"];
+export function resolveFailureOf(r: { ok: boolean; code?: string; details?: unknown }): { lost: boolean; reason: string | null; field: string | null } {
+  const d = typeof r.details === "object" && r.details !== null ? (r.details as Record<string, unknown>) : {};
+  const f0 = Array.isArray(d.fields) && typeof d.fields[0] === "string" ? d.fields[0] : null;
+  const reason = typeof d.reason === "string" && OWN_TEXT.includes(d.reason) ? d.reason : null;
+  return { lost: !r.ok && r.code === "STATE_CONFLICT" && LOSER_REASONS.includes(d.reason), reason, field: f0 ? (FORM_FIELD[f0] ?? null) : null };
+}
+/** เวลาจากฟอร์ม/บริการ: ISO ที่มีเขตเวลา (Z หรือ ±hh:mm) หรือ datetime-local "YYYY-MM-DDTHH:mm" ตามเวลาหน่วย (C5) · อื่น ⇒ null */
+export function instantOf(s: string, tz: string): Date | null {
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})$/.exec(s);
+  if (m) return Number(m[2]) < 24 && Number(m[3]) < 60 ? localToUtc(tz, m[1] ?? "", Number(m[2]) * 60 + Number(m[3])) : null;
+  const t = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/.test(s) ? Date.parse(s) : Number.NaN;
+  return Number.isFinite(t) ? new Date(t) : null;
+}
+// ── /T1.6a2 ──
 /** คืนเต็มจากใบรับจริง — ตัวคิดอยู่ใน money-core (ไฟล์บริสุทธิ์ของเงิน · import ได้แค่ money-math/snapshot/booking-core) ส่งออกต่อที่นี่ตามสัญญา §5.4 */
 export { fullRefundSplitOf, type CancelReceipt, type FullRefundSplit } from "./money-core";
 // ── /T1.6a1 cancel-departure-core ──
