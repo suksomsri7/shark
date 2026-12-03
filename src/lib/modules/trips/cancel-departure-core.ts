@@ -103,16 +103,22 @@ export type DepCancelReconRow = { choice: string; heldSatang: number; request: {
 export type DepCancelRecon = { heldSatang: number; refundedSatang: number; refundingSatang: number; awaitingApprovalSatang: number; toTransferSatang: number; movedSatang: number; waitingSatang: number };
 const RECON_AWAITING = ["REQUESTED", "QUOTED"];
 const RECON_TRANSFER = ["APPROVED", "EXECUTING", "FAILED"];
+/** T1.6b1 M6 ▸ ถังของคำขอบนการ์ดรอบ — นิยามเดียวของทั้งยอด (depCancelReconOf) และจำนวน (qa/c): DONE = คืนแล้ว · AWAITING = REQUESTED/QUOTED · TRANSFER = APPROVED/EXECUTING/FAILED · ไม่ใช่แถวผล REFUND/สถานะอื่น ⇒ null ◂ */
+export function reconBucketOf(choice: string, status: string | null | undefined): "DONE" | "AWAITING" | "TRANSFER" | null {
+  if (choice !== "REFUND" || !status) return null;
+  if (status === "DONE") return "DONE";
+  return RECON_AWAITING.includes(status) ? "AWAITING" : RECON_TRANSFER.includes(status) ? "TRANSFER" : null;
+}
 /** held = คืนแล้ว + กำลังคืน (รออนุมัติ + ต้องโอน) + ย้าย + ยังรอ (PENDING + AGENCY_MONEY_HELD) · ค่าที่ไม่ใช่จำนวนเต็มบวก ⇒ 0 */
 export function depCancelReconOf(rows: readonly DepCancelReconRow[]): DepCancelRecon {
   const r: DepCancelRecon = { heldSatang: 0, refundedSatang: 0, refundingSatang: 0, awaitingApprovalSatang: 0, toTransferSatang: 0, movedSatang: 0, waitingSatang: 0 };
   const pos = (n: number) => (Number.isSafeInteger(n) && n > 0 ? n : 0);
   for (const x of rows) {
-    const st = x.choice === "REFUND" ? x.request?.status : undefined;
+    const k = reconBucketOf(x.choice, x.request?.status);
     const amount = pos(x.request?.amountSatang ?? 0);
-    if (st === "DONE") r.refundedSatang += amount;
-    if (st && RECON_AWAITING.includes(st)) r.awaitingApprovalSatang += amount;
-    if (st && RECON_TRANSFER.includes(st)) r.toTransferSatang += amount;
+    if (k === "DONE") r.refundedSatang += amount;
+    if (k === "AWAITING") r.awaitingApprovalSatang += amount;
+    if (k === "TRANSFER") r.toTransferSatang += amount;
     if (x.choice === "MOVED") r.movedSatang += pos(x.movedSatang);
     if (x.choice === "PENDING" || x.choice === "AGENCY_MONEY_HELD") r.waitingSatang += pos(x.heldSatang);
   }

@@ -90,3 +90,21 @@
 - `qc-trips-t1.6`: 121/125 — แดง S-3 (jobs.ts เกินงบ a1 ⇒ ORACLE-EDIT ข.2) · CD-7 (มี decideBy ⇒ ข.1) · MV-1 (minute-jobs.ts/jobs.ts/ไฟล์ข้อสอบ b1 นอกตาราง a2 ⇒ ข.3) · **PG-8 (ไม่อยู่ในแผน ข.)**: `/Moved/i` บนการ์ด en ชนบรรทัดกระทบยอด §6.2 "…moved to another departure THB {moved}" (ฝั่ง th ผ่าน — "ย้ายไปรอบอื่น" ไม่ใช่ "ย้ายแล้ว") · ข้อนี้ตรึง H6 ของ a1 (a1 ไม่แสดงจำนวนย้าย) ซึ่งใบ b1 §6.2 เปลี่ยนแล้ว ⇒ เสนอ ORACLE-EDIT ข.5: PG-8 ตรวจ en เฉพาะนอก `trips-depcancel-recon` (ผู้สร้างไม่เลี่ยงถ้อยคำ)
 - `qc-trips-t1.8`: 108/108 · `qc-trips-w1.4b`: 130/132 — S-1 S-3 แดงจากไฟล์ข้อสอบ `scripts/qc-trips-t1.6b.mts` `scripts/trips-lane-t16b.mts` เท่านั้น (commit ผู้เขียนข้อสอบ cd5cf2683 · ไม่ใช่โค้ด b1) ⇒ ข.4
 - typecheck ครั้งเดียว: 0 error · exit 0 · `pnpm fitness` 54/54
+
+## ฉ. ผู้สร้าง รอบ 2–3 (มติผู้คุมรอบ 3 M1–M7 · รอบ 4)
+r2 = `a4ab59180` · r3 = commit ถัดจาก `727369845` (typecheck 0 exit 0 · fitness 54/54) · ฐานงบ = merge-base `4352d6c14`
+
+### ฉ.1 สิ่งที่เปลี่ยน
+- **M1** `fileFullRefundInTx`: ผู้กระทำที่ไม่ใช่ STAFF · ไม่ใช่งาน `trips.departureCancelDefault` · ไม่ใช่ทาง `lateMoney` ⇒ `abort("STATE_CONFLICT","INTEGRITY")` ก่อนยื่น (ปิดเมื่อไม่รู้จัก · ไม่ตกเป็น STAFF + เพดาน INT4)
+- **M2** `defaultResolveOne` ทางมีเงิน · ลำดับใต้ล็อก: การจอง FOR UPDATE → ตรวจรุ่น/รอบ/สถานะ/เงิน/สกุล/เอเจนซี่ → แถวผล FOR UPDATE ยัง PENDING → `openRefundOf` → **ตรวจชุดซ้ำ** (`count(*)` ของแถวผลนี้ JOIN รอบ+การจอง `WHERE defaultEligibleSql(now)` ทั้งชุด รวมช่วงพัก 24 ชม.) ≠ 1 ⇒ `abort("STATE_CONFLICT")` ⇒ งานนับ `raced` (ไม่ยื่นทับการถอนเพื่อย้าย) → นับรุ่น n → ยื่น · คำสั่ง +1 ต่อแถวมีเงิน (JB-12 = 84 · เพดาน 172)
+- **M3** `runDepartureCancelDefault`: เพดานต่อร้านนับเฉพาะผลสำเร็จ (REFUND/QUOTED/NO_MONEY) · raced/failed ไม่กินเพดาน ⇒ แถวล้มถาวรไม่บังแถวปกติ · `failed` ของผลงานยังนับทุกรอบ · รายงาน ops (`reportDepartureCancelFailures`) ลดซ้ำด้วยเครื่องหมาย `<outcomeId>@<floor(now ที่ฉีด / 1 วัน)>` ใน detail ของ OpsEvent (source `trips.jobs` · message ขึ้นต้นชื่องาน) — พบใน 200 รายงานล่าสุดของงาน ⇒ ไม่รายงานซ้ำ · ไม่อ่านนาฬิกาฐาน · ความล้มทั้งงาน (tenantId "") รายงานทุกครั้ง · **ขอบ:** detail เก็บเครื่องหมายได้ ≤ 60 แถวต่อรายงาน (DETAIL_MAX 4000) ⇒ แถวล้มใหม่เกิน 60 ในรอบเดียว ส่วนเกินรายงานในรอบถัดไป (ไม่หาย · มติรอบ 4 รับ)
+- **M4** `defaultEligibleSql` เพิ่ม `sane` ใน `sold`: `paid − refunded > 0` ∨ (`paid − refunded = 0` ∧ `d.sold ≥ ที่นั่งของ snapshot`) · ที่นั่ง = Σ `lines[].qty` ของ `kind = 'SEAT'` ∧ `usesCapacity ≠ false` (สูตรเดียวกับ `seatsOfSnapshot` · ไม่ใช่ array/ไม่ใช่ตัวเลข ⇒ 0) ⇒ เงินติดลบ / ไม่มีเงินแต่ sold < ที่นั่ง ไม่อยู่ในชุด ⇒ held = ANOMALY (การ์ด notFiled.ANOMALY)
+- **M5** (ระดับปุ่มเท่านั้น · มติรอบ 4) `canWithdrawForMove` = REFUND ∧ คำขอ QUOTED/APPROVED ∧ MOVE_DATE ∈ options ∧ ไม่ใช่เอเจนซี่ ∧ refund.request ∧ refund.approve ∧ `booking.edit` ∧ `movableNow` (snapshot มี X16 ∧ `moveTargetsOf` มีปลายทาง problem = null) · บริการถอนไม่แตะ (refund.ts)
+- **M6** ถังเดียว `reconBucketOf(choice, status)` ใน core: DONE · AWAITING = REQUESTED/QUOTED · TRANSFER = APPROVED/EXECUTING/FAILED · ใช้ทั้ง `depCancelReconOf` (ยอด) และจำนวน `awaitingApproval`/`approved` (qa/c) ของการ์ด · ยอดบนบรรทัดสถานะอ่าน `s.recon.awaitingApprovalSatang`/`s.recon.toTransferSatang` · ลบฟิลด์ VM `toTransferSatang` `awaitingApprovalSatang` (ไม่มีผู้อ่าน)
+- **M7** UPDATE แถวผลใน `fileFullRefundInTx` เก็บผลแล้วตรวจ 1 แถว · ไม่ใช่ ⇒ `abort("STATE_CONFLICT","INTEGRITY")`
+
+### ฉ.2 งบ (r3 · เทียบ 4352d6c14)
+cancel-departure.ts +179/−13 (งบ +225/−16) · cancel-departure-core.ts +39/−0 (+45) · jobs.ts +137/−0 (+175) · DepartureCancel.tsx +39/−2 (+90/−2) · ไฟล์อื่นไม่เปลี่ยนจาก r1
+
+### ฉ.3 ผลรัน r3
+- `qc-trips-t1.6b` 36/42 — WM-1..4 PM-1 (ฟิกซ์เจอร์ `wd` ไม่มี booking.edit ⇒ M5 · รอผู้เขียนข้อสอบ) · S-1 (ตัวตรวจงบยังเป็น +190/−6 ของใบเดิม · มติรอบ 3/4 ขยายเป็น +225/−16 ⇒ รอ ORACLE-EDIT) · JB 14/14 · RC2 4/4 · ตัวเลข §2.1 ไม่เปลี่ยน

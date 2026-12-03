@@ -33,7 +33,7 @@ import { quoteTrips } from "./pricing";
 import { rebaseSnapshotTravel, snapshotValue } from "./snapshot";
 // ── T1.6b1 ▸ งานเลยเส้นตาย · ถอนเพื่อย้าย · การ์ด/ลิ้นชัก (ใบ T1.6b §1 §4 §6 [b1]) ◂
 import { Prisma } from "@prisma/client";
-import { DEFAULT_COOLDOWN_MS, DEFAULT_GEN_CAP, DEFAULT_JOB, defaultRefundKeyOf, depCancelReconOf, type DepCancelRecon } from "./cancel-departure-core";
+import { DEFAULT_COOLDOWN_MS, DEFAULT_GEN_CAP, DEFAULT_JOB, defaultRefundKeyOf, depCancelReconOf, reconBucketOf, type DepCancelRecon } from "./cancel-departure-core";
 
 // ── T1.6a1 cancel-departure ──
 const INT4 = 2_147_483_647;
@@ -744,9 +744,9 @@ export type DepartureCancelVM = {
   confirm: { bookings: number; heldSatang: number; agency: number; noMoney: number };
   /** หลังร้านยกเลิก: การ์ดสถานะ · null = รอบไม่ได้ถูกยกเลิกทางนี้ */
   status: {
-    kind: string; decideBy: string; pending: number; overdue: number; moved: number; refunding: number; toTransferSatang: number; refunded: number; noMoney: number; agencyHeld: number;
-    /** H1: คำขอคืนเต็มที่ยังรอผู้อนุมัติ (QUOTED) แยกจากที่อนุมัติแล้วรอโอน (APPROVED) */
-    awaitingApproval: number; awaitingApprovalSatang: number; approved: number;
+    kind: string; decideBy: string; pending: number; overdue: number; moved: number; refunding: number; refunded: number; noMoney: number; agencyHeld: number;
+    /** H1 + T1.6b1 M6: จำนวนคำขอรออนุมัติ (REQUESTED/QUOTED) · อนุมัติแล้วรอโอน (APPROVED/EXECUTING/FAILED) — ถังเดียวกับยอดของ recon (reconBucketOf) · ยอดเงินอ่านจาก recon */
+    awaitingApproval: number; approved: number;
     /** T1.6b1 §6.2: งานยื่นคืน/ปิดให้ · เลยกำหนดแต่งานไม่ยื่น (ต่อเหตุ) · อยู่ในช่วงพักหลังถอน/ปฏิเสธ · กระทบยอด (depCancelReconOf) */
     systemRefund: number; systemClosed: number; notFiled: Record<DepCancelNotFiled, number>; cooling: number; recon: DepCancelRecon;
   } | null;
@@ -784,10 +784,8 @@ export async function departureCancelSummaryOf(db: Tx, g: { tenantId: string; un
       overdue: n((r) => r.choice === "PENDING" && now.getTime() > decideBy.getTime()),
       moved: n((r) => r.choice === "MOVED"),
       refunding: refunding.length,
-      toTransferSatang: refunding.filter((r) => r.reqStatus === "APPROVED").reduce((t, r) => t + Number(r.amount ?? 0), 0),
-      awaitingApproval: refunding.filter((r) => r.reqStatus === "QUOTED").length,
-      awaitingApprovalSatang: refunding.filter((r) => r.reqStatus === "QUOTED").reduce((t, r) => t + Number(r.amount ?? 0), 0),
-      approved: refunding.filter((r) => r.reqStatus === "APPROVED").length,
+      awaitingApproval: n((r) => reconBucketOf(r.choice, r.reqStatus) === "AWAITING"),
+      approved: n((r) => reconBucketOf(r.choice, r.reqStatus) === "TRANSFER"),
       refunded: n((r) => r.choice === "REFUND" && r.reqStatus === "DONE"),
       noMoney: n((r) => r.choice === "NO_MONEY"),
       agencyHeld: n((r) => r.choice === "AGENCY_MONEY_HELD"),
