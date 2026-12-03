@@ -5,9 +5,17 @@
 import { type Any, type Def, ROOT, rd, errText, makeRegistry, qc4Env, makeFixtures, cleanupFx, residueOf, tagOf, addDay, dbDate, PAYROLL_RULES_FILE, PAYROLL_RULES_SHA, sha, stripComments, importsOf, fileAt } from "./qc-hr-lib.mjs";
 import { installNetGuard, NET, sweepTenants, sweepResidue } from "./qc-hr-h4.3-lib.mjs";
 import { bodyOf } from "./qc-hr-priv-2-lib.mjs";
+import { aSysLineOk } from "./qc-hr-vis-5e-a-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller ruling R4/R8 · 20 Nov) ▸ lane A may replace exactly the HR description line + the connections-link text on the sys page (hr.nav key whose th = the old literal) ◂
+import { aVis5eId } from "./qc-hr-vis-5e-a-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · A · takeover round 20 Nov) ▸ S6: an hr-hub-* id that is new in VIS-5e (absent at the VIS-5e ticket base · inventory row wo "VIS-5e" on the hub page) is not a VIS-5b id without a row ◂
 import { H, BASE, OWN, diffStatics, msgStatics, invHas, baseIdsGone, pinned, installIntl, loadClientSet, renderTree, renderPage, inScope, CUR, idsWith, elOf, showsNum, attrOf, hrefsIn, queryOf, textOfHtml, hunksOf, sha16, h, type Rendered } from "./qc-hr-vis-5-lib.mjs";
 
 const SUITE = "qc-hr-vis-5b", ARGV = process.argv.slice(2), FORCE = process.env.QC_FORCE === "1" || ARGV.includes("--force-run"), PFX = "qc-hr-vis5b-";
+// ORACLE-EDIT (HR VIS-5e · controller) 2 Dec follow-up ▸ clock of this run = the 15th of the current Bangkok month, 14:00 (ticks on from there) — the fixture needs 3 late days inside "this month" (HR_PATTERN_THRESHOLD.lateCount = 3): on the 1st–3rd they do not exist yet, so M1/F5 were red with a correct page (card and report both 0).
+//   Only Date moves (page, services and fixture run in this process and read the same clock); fixtures, premises and rules are unchanged · QC_VIS5B_NOW=real | <ISO instant> replays any other day (proof in hr-VIS-5e-FIX-oracle.md §8) ◂
+const RealDate = Date, REAL_NOW = RealDate.now(), CLOCK = (() => { const v = process.env.QC_VIS5B_NOW ?? ""; return v === "real" ? REAL_NOW : RealDate.parse(v || `${new RealDate(REAL_NOW + 7 * 3_600_000).toISOString().slice(0, 7)}-15T14:00:00+07:00`); })(); // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ◂
+if (!Number.isFinite(CLOCK)) throw new Error("QC_VIS5B_NOW must be `real` or an ISO instant"); // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ◂
+globalThis.Date = class extends RealDate { constructor(...a: Any[]) { if (a.length) super(...(a as [number])); else super(RealDate.now() + CLOCK - REAL_NOW); } static now() { return RealDate.now() + CLOCK - REAL_NOW; } } as unknown as DateConstructor; // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ◂
+console.log(`clock ${new Date().toISOString()} (real ${new RealDate(REAL_NOW).toISOString()})`); // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ◂
 const F = { sys: "src/app/app/sys/[id]/page.tsx", tabs: "src/components/module-tabs.tsx", ui: `${H}ui.tsx`, ov: `${H}overview-ui.tsx`, ib: `${H}InboxBatch.tsx`, hubUi: `${H}hub-ui.tsx`, rules: `${H}hub-rules.ts` };
 const HUB = "/app/sys/[id]";
 const NEW_IDS = ["hr-hub-unit", "hr-hub-day-prev", "hr-hub-day-next", "hr-hub-roster-link", "hr-hub-add-employee", "hr-hub-kpi-arrived", "hr-hub-kpi-late", "hr-hub-kpi-notin", "hr-hub-kpi-leave", "hr-hub-board", "hr-hub-board-row-*", "hr-hub-month", "hr-hub-month-talk-*", "hr-hub-due", "hr-hub-due-*", "hr-hub-kiosk-link"];
@@ -82,7 +90,7 @@ if (!built && !FORCE) R.skipExit(["no HR VIS-5b marker in hub-rules.ts / ui.tsx"
  chk("S5", all(m), "all", fails(m));
  const inv = invHas([...NEW_IDS, ...HUB_INBOX_IDS], HUB, "VIS-5b"), src = [F.ui, F.ov, F.hubUi, F.sys].map(rd).join("\n");
  const inCode = [...new Set([...src.matchAll(/hr-hub-[a-z0-9-]*[a-z0-9-](\$\{)?/g)].map((x) => (x[1] ? `${x[0].slice(0, -2)}*` : x[0])))];
- const missing = NEW_IDS.filter((id) => !src.includes(id.replace(/\*$/, ""))), noRow = inCode.filter((id) => invHas([id], HUB, "VIS-5b").length);
+ const missing = NEW_IDS.filter((id) => !src.includes(id.replace(/\*$/, ""))), noRow = inCode.filter((id) => invHas([id], HUB, "VIS-5b").length && !aVis5eId(id, HUB, [F.ui, F.ov, F.hubUi, F.sys])); // ORACLE-EDIT (HR VIS-5e · A · takeover round 20 Nov) ▸ + ids born in VIS-5e with their own VIS-5e row (hr-hub-noaccess · OQ7) — an id without any row, or an old id whose row was re-labelled, is still codeNoRow (controls: vis-5e A-N1 idOldAtBase/idNoRow/idOtherPage) ◂
  chk("S6", !inv.length && !missing.length && !noRow.length, "rows + code", `noRow=${L(inv, 5)} notInCode=${L(missing, 5)} codeNoRow=${L(noRow, 4)}`);
  const gone = baseIdsGone(HUB);
  chk("S7", !gone.length, "all present", L(gone));
@@ -92,7 +100,7 @@ if (!built && !FORCE) R.skipExit(["no HR VIS-5b marker in hub-rules.ts / ui.tsx"
  chk("S8", all(s8), "all", fails(s8));
  const ib = (s: string) => importsOf(stripComments(s)).map((i) => `${i.type ? "t:" : ""}${i.spec}`).sort().join(",");
  const tf = bodyOf(stripComments(rd(F.ui)), "hrTabsFor");
- const sysBad = hunksOf(F.sys).filter((h) => h.added.concat(h.removed).some((l) => l.trim() && !/HrHub|"HR"|max-w-7xl|max-w-2xl|HR VIS-5b|\bday\b|\bunit\b|searchParams|sp\./.test(l)));
+ const sysBad = hunksOf(F.sys).filter((h) => h.added.concat(h.removed).some((l) => l.trim() && !/HrHub|"HR"|max-w-7xl|max-w-2xl|HR VIS-5b|\bday\b|\bunit\b|searchParams|sp\./.test(l)) && aSysLineOk(h) !== true); // ORACLE-EDIT (HR VIS-5e · controller ruling R4/R8 · 20 Nov) ▸ + the narrow lane-A L2/L3 hunk (aSysLineOk: marked · only the two old lines · HR branch · hr.nav th = old text) — anything else still sysBad ◂
  const s10 = { inboxImports: ib(rd(F.ib)) === ib(fileAt(BASE, F.ib) ?? ""), noApproval: !/modules\/approval|bulkDecide/.test(rd(F.ib)), action: /decideInboxAction\(/.test(rd(F.ib)), sysPage: !sysBad.length || `${sysBad.length} hunk(s)`, tabsFor: /===\s*systemId/.test(tf.slice(0, 1200)) };
  chk("S10", all(s10), "all", fails(s10));
  // ORACLE-EDIT (HR VIS-5b F5 · controller) ▸ F4: the reads sit under the page gates (R-F5-2) ◂
@@ -133,8 +141,8 @@ const SAMPLE_TABS = [{ href: "/app/sys/x", label: "Overview" }, { href: "/app/sy
 }
 const own = (w: Any) => ({ role: w.role, unitAccess: w.unitAccess, permissions: w.permissions, userId: w.id });
 
-const tag = tagOf(String(Date.now())) + Math.random().toString(36).slice(2, 5).replace(/\d/g, "q");
-const SLUG = `${PFX}${Date.now()}${tag}`, fx = makeFixtures(P, coreHash, SLUG);
+const tag = tagOf(String(RealDate.now())) + Math.random().toString(36).slice(2, 5).replace(/\d/g, "q"); // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ▸ unique per real run ◂
+const SLUG = `${PFX}${RealDate.now()}${tag}`, fx = makeFixtures(P, coreHash, SLUG); // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ▸ unique per real run ◂
 const D0 = new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10), DM1 = addDay(D0, -1), MONTH = D0.slice(0, 7);
 const bkk = (day: string, min: number) => new Date(Date.parse(`${day}T00:00:00+07:00`) + min * 60_000);
 const bkkMinNow = Math.floor(((Date.now() + 7 * 3_600_000) % 86_400_000) / 60_000);

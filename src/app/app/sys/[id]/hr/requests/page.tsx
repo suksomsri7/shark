@@ -44,7 +44,7 @@ export default async function HrRequestsPage({ params, searchParams }: { params:
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title={`${def?.icon ?? ""} ${sys.name}`.trim()} desc={t("desc")} />
-      <ModuleTabs items={tabs} />
+      <ModuleTabs items={tabs} wrap /* HR VIS-5e · A ◂ Y1 */ />
       <h1 className="text-2xl font-semibold">{t("title")}</h1>
       {tabs.some((x) => x.href === "/app/me/hr") && <a href="/app/me/hr/requests" className="inline-flex min-h-[44px] items-center self-start text-sm text-[color:var(--color-accent)] underline">{t("mine")}</a> /* คำขอของตัวเองอยู่ที่ "ของฉัน" (Q7) */}
       <HrRequestsView systemId={id} list={list} quota={quota} units={units} filter={{ type, unitId, minAgeDays, cursor }} focus={focus} />

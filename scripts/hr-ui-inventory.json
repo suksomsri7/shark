@@ -1946,6 +1946,32 @@
    "note": "การ์ดลิงก์จากหน้าภาพรวม HR"
   },
   {
+   "page": "/app/sys/[id]",
+   "testid": "hr-hub-noaccess",
+   "kind": "display",
+   "interactive": false,
+   "file": "src/lib/modules/hr/ui.tsx",
+   "conditional": "ผู้ที่หน้าภาพรวม HR ไม่มีอะไรให้ดู: แท็บเดียว (ภาพรวม) · ไม่มีภาพรวมทีม · ไม่มีการ์ดลิงก์ (สมาชิกร้านที่ไม่มีสิทธิ์ HR และไม่ผูกพนักงาน)",
+   "roles": [
+    "member"
+   ],
+   "hiddenFor": [
+    "owner",
+    "manager",
+    "manager-branch",
+    "payroll",
+    "payrollSelf",
+    "staff",
+    "kiosk"
+   ],
+   "expect": {
+    "type": "ui"
+   },
+   "wo": "VIS-5e",
+   "oracle": "qc-hr-vis-5e",
+   "note": "OQ7/Y11 การ์ดข้อความ «ยังไม่มีสิทธิ์ — ติดต่อเจ้าของร้าน» — ไม่มีลิงก์ ไม่มีชื่อ/จำนวนพนักงาน"
+  },
+  {
    "page": "/app/sys/[id]/hr/roster",
    "testid": "hr-roster-page",
    "kind": "display",
@@ -3658,6 +3684,79 @@
   },
   {
    "page": "/app/sys/[id]/hr/leave",
+   "testid": "hr-leave-pending-readonly",
+   "kind": "display",
+   "interactive": false,
+   "file": "src/lib/modules/hr/ui.tsx",
+   "conditional": "มีใบลารออนุมัติ แต่ผู้ดูตัดสินใบที่แสดงไม่ได้เลย (เช่น พนักงานดูใบลาของตัวเอง)",
+   "roles": [
+    "staff"
+   ],
+   "hiddenFor": [
+    "owner",
+    "manager",
+    "kiosk",
+    "member"
+   ],
+   "expect": {
+    "type": "display"
+   },
+   "wo": "VIS-5e",
+   "oracle": "qc-hr-vis-5e",
+   "note": "G7 รายการใบลารออนุมัติแบบอ่านอย่างเดียว (ไม่มีช่องเลือก/ปุ่มอนุมัติ)"
+  },
+  {
+   "page": "/app/sys/[id]/hr/leave",
+   "testid": "hr-leave-request-flash",
+   "kind": "display",
+   "interactive": false,
+   "file": "src/lib/modules/hr/ui.tsx",
+   "conditional": "หลังยื่นใบลาไม่ผ่าน (?lmsg= รหัสจากรายการที่อนุญาต)",
+   "roles": [
+    "owner",
+    "manager",
+    "manager-branch",
+    "staff",
+    "payrollSelf"
+   ],
+   "hiddenFor": [
+    "kiosk",
+    "member"
+   ],
+   "expect": {
+    "type": "display"
+   },
+   "wo": "VIS-5e",
+   "oracle": "qc-hr-vis-5e",
+   "note": "F2-3 ผลการยื่นใบลาที่ไม่ผ่าน (role=alert) — ข้อความ hr.leave.requestMsg"
+  },
+  {
+   "page": "/app/sys/[id]/hr/leave",
+   "testid": "hr-leave-request-none",
+   "kind": "display",
+   "interactive": false,
+   "file": "src/lib/modules/hr/ui.tsx",
+   "conditional": "ผู้ดูที่เคยเห็นฟอร์มยื่นใบลาแต่ไม่มีสิทธิ์ hr.leave.request",
+   "roles": [
+    "payrollSelf"
+   ],
+   "hiddenFor": [
+    "owner",
+    "manager",
+    "manager-branch",
+    "staff",
+    "kiosk",
+    "member"
+   ],
+   "expect": {
+    "type": "display"
+   },
+   "wo": "VIS-5e",
+   "oracle": "qc-hr-vis-5e",
+   "note": "F2-3 บรรทัดแทนฟอร์มยื่นใบลา (action จะปฏิเสธผู้ดู)"
+  },
+  {
+   "page": "/app/sys/[id]/hr/leave",
    "testid": "hr-leave-balance",
    "kind": "display",
    "interactive": false,
@@ -4213,16 +4312,15 @@
    ],
    "hiddenFor": [
     "payroll",
-    "payrollSelf",
     "kiosk",
     "member"
    ],
    "expect": {
     "type": "none"
    },
-   "wo": "H2.5",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h2.5",
-   "note": "หน้าลงเวลา (ผู้อ่านตารางกะ = ทีมรายวัน/ปฏิทิน · พนักงานที่ผูกบัญชี = ปฏิทินของตัวเอง · อื่น ๆ 404)"
+   "note": "หน้าลงเวลา (ผู้อ่านตารางกะ = ทีมรายวัน/ปฏิทิน · พนักงานที่ผูกบัญชี = ปฏิทินของตัวเอง · อื่น ๆ 404) · ORACLE-EDIT (HR VIS-5e · controller) 27 Nov: payrollSelf removed from hiddenFor (was wo H2.5) — on this page payrollSelf (STAFF + payroll keys, no hr.employee.create ⇒ canReadRoster false, roster-board.ts:60) always takes the non-reader branch, page.tsx:138-185: myAttendanceMonth → employeeOfUser (judge.ts:551-562) · correctablePunches without ids → own link (correction.ts:739-741) · myCorrections → own employee/requests (correction.ts:710-713) · WorkEntriesMonth self (work-entries-ui.tsx:124) — the same own-data view as staff; rows hidden for staff stay hidden for payrollSelf"
   },
   {
    "page": "/app/sys/[id]/hr/attendance",
@@ -4419,17 +4517,15 @@
    ],
    "hiddenFor": [
     "payroll",
-    "payrollSelf",
     "kiosk",
-    "member",
-    "staff"
+    "member"
    ],
    "expect": {
     "type": "none"
    },
-   "wo": "H2.5",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h2.5",
-   "note": "ช่องของกะ (* = id แถวตารางกะ หรือ DAY) — ทั้งบอร์ดรายวันและปฏิทิน"
+   "note": "ช่องของกะ (* = id แถวตารางกะ หรือ DAY) — ทั้งบอร์ดรายวันและปฏิทิน · ORACLE-EDIT (HR VIS-5e · controller) 26 Nov: staff removed from hiddenFor (row was wo H2.5) — a staff member (not a roster reader) gets ONLY their own month calendar: page.tsx:137-185 (!reader ⇒ myAttendanceMonth by the user's own employee link, judge.ts:551-562 · people=[] · ?employee= / ?view=day not read) ⇒ the slots a staff member sees are their own shifts. Other people's data stays guarded for staff by hr-att-row-* / the reader views (hiddenFor staff kept there) · ORACLE-EDIT (HR VIS-5e · controller) 27 Nov: payrollSelf removed from hiddenFor (was wo VIS-5e) — on this page payrollSelf (STAFF + payroll keys, no hr.employee.create ⇒ canReadRoster false, roster-board.ts:60) always takes the non-reader branch, page.tsx:138-185: myAttendanceMonth → employeeOfUser (judge.ts:551-562) · correctablePunches without ids → own link (correction.ts:739-741) · myCorrections → own employee/requests (correction.ts:710-713) · WorkEntriesMonth self (work-entries-ui.tsx:124) — the same own-data view as staff; rows hidden for staff stay hidden for payrollSelf"
   },
   {
    "page": "/app/sys/[id]/hr/attendance",
@@ -4496,16 +4592,15 @@
    ],
    "hiddenFor": [
     "payroll",
-    "payrollSelf",
     "kiosk",
     "member"
    ],
    "expect": {
     "type": "none"
    },
-   "wo": "H2.5",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h2.5",
-   "note": "ปฏิทินเดือน (04B) — ผู้อ่าน + ปฏิทินของตัวเอง"
+   "note": "ปฏิทินเดือน (04B) — ผู้อ่าน + ปฏิทินของตัวเอง · ORACLE-EDIT (HR VIS-5e · controller) 27 Nov: payrollSelf removed from hiddenFor (was wo H2.5) — on this page payrollSelf (STAFF + payroll keys, no hr.employee.create ⇒ canReadRoster false, roster-board.ts:60) always takes the non-reader branch, page.tsx:138-185: myAttendanceMonth → employeeOfUser (judge.ts:551-562) · correctablePunches without ids → own link (correction.ts:739-741) · myCorrections → own employee/requests (correction.ts:710-713) · WorkEntriesMonth self (work-entries-ui.tsx:124) — the same own-data view as staff; rows hidden for staff stay hidden for payrollSelf"
   },
   {
    "page": "/app/sys/[id]/hr/attendance",
@@ -4521,16 +4616,15 @@
    ],
    "hiddenFor": [
     "payroll",
-    "payrollSelf",
     "kiosk",
     "member"
    ],
    "expect": {
     "type": "none"
    },
-   "wo": "H2.5",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h2.5",
-   "note": "ช่องวันในปฏิทิน · * = YYYY-MM-DD"
+   "note": "ช่องวันในปฏิทิน · * = YYYY-MM-DD · ORACLE-EDIT (HR VIS-5e · controller) 27 Nov: payrollSelf removed from hiddenFor (was wo H2.5) — on this page payrollSelf (STAFF + payroll keys, no hr.employee.create ⇒ canReadRoster false, roster-board.ts:60) always takes the non-reader branch, page.tsx:138-185: myAttendanceMonth → employeeOfUser (judge.ts:551-562) · correctablePunches without ids → own link (correction.ts:739-741) · myCorrections → own employee/requests (correction.ts:710-713) · WorkEntriesMonth self (work-entries-ui.tsx:124) — the same own-data view as staff; rows hidden for staff stay hidden for payrollSelf"
   },
   {
    "page": "/app/sys/[id]/hr/attendance",
@@ -4546,16 +4640,15 @@
    ],
    "hiddenFor": [
     "payroll",
-    "payrollSelf",
     "kiosk",
     "member"
    ],
    "expect": {
     "type": "none"
    },
-   "wo": "H2.5",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h2.5",
-   "note": "สรุปเดือน (ทำงาน · สาย · ขาด · OT · ลา · ลืมลงเวลาออก · ชั่วโมง) — ไม่มีเงิน (Q8)"
+   "note": "สรุปเดือน (ทำงาน · สาย · ขาด · OT · ลา · ลืมลงเวลาออก · ชั่วโมง) — ไม่มีเงิน (Q8) · ORACLE-EDIT (HR VIS-5e · controller) 27 Nov: payrollSelf removed from hiddenFor (was wo H2.5) — on this page payrollSelf (STAFF + payroll keys, no hr.employee.create ⇒ canReadRoster false, roster-board.ts:60) always takes the non-reader branch, page.tsx:138-185: myAttendanceMonth → employeeOfUser (judge.ts:551-562) · correctablePunches without ids → own link (correction.ts:739-741) · myCorrections → own employee/requests (correction.ts:710-713) · WorkEntriesMonth self (work-entries-ui.tsx:124) — the same own-data view as staff; rows hidden for staff stay hidden for payrollSelf"
   },
   {
    "page": "/app/sys/[id]/hr/attendance",
@@ -4747,7 +4840,7 @@
   {
    "page": "/app/sys/[id]/hr/attendance",
    "file": "src/lib/modules/hr/attendance-ui.tsx",
-   "wo": "H2.5",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h2.5",
    "testid": "hr-att-daylist",
    "kind": "display",
@@ -4761,19 +4854,18 @@
    ],
    "hiddenFor": [
     "payroll",
-    "payrollSelf",
     "kiosk",
     "member"
    ],
    "expect": {
     "type": "none"
    },
-   "note": "VIS-1 A3: แถวรายวันใต้ปฏิทินบนจอแคบ"
+   "note": "VIS-1 A3: แถวรายวันใต้ปฏิทินบนจอแคบ · ORACLE-EDIT (HR VIS-5e · controller) 27 Nov: payrollSelf removed from hiddenFor (was wo H2.5) — on this page payrollSelf (STAFF + payroll keys, no hr.employee.create ⇒ canReadRoster false, roster-board.ts:60) always takes the non-reader branch, page.tsx:138-185: myAttendanceMonth → employeeOfUser (judge.ts:551-562) · correctablePunches without ids → own link (correction.ts:739-741) · myCorrections → own employee/requests (correction.ts:710-713) · WorkEntriesMonth self (work-entries-ui.tsx:124) — the same own-data view as staff; rows hidden for staff stay hidden for payrollSelf"
   },
   {
    "page": "/app/sys/[id]/hr/attendance",
    "file": "src/lib/modules/hr/attendance-ui.tsx",
-   "wo": "H2.5",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h2.5",
    "testid": "hr-att-dayrow-*",
    "kind": "button",
@@ -4787,7 +4879,6 @@
    ],
    "hiddenFor": [
     "payroll",
-    "payrollSelf",
     "kiosk",
     "member"
    ],
@@ -4795,7 +4886,7 @@
     "type": "ui",
     "target": "เวลาเข้า–ออก/ชม./OT + คิดผลใหม่ของวันนั้น"
    },
-   "note": "VIS-1 A3 · * = วันที่ YYYY-MM-DD"
+   "note": "VIS-1 A3 · * = วันที่ YYYY-MM-DD · ORACLE-EDIT (HR VIS-5e · controller) 27 Nov: payrollSelf removed from hiddenFor (was wo H2.5) — on this page payrollSelf (STAFF + payroll keys, no hr.employee.create ⇒ canReadRoster false, roster-board.ts:60) always takes the non-reader branch, page.tsx:138-185: myAttendanceMonth → employeeOfUser (judge.ts:551-562) · correctablePunches without ids → own link (correction.ts:739-741) · myCorrections → own employee/requests (correction.ts:710-713) · WorkEntriesMonth self (work-entries-ui.tsx:124) — the same own-data view as staff; rows hidden for staff stay hidden for payrollSelf"
   },
   {
    "page": "/app/sys/[id]/hr/employees",
@@ -5663,7 +5754,6 @@
    ],
    "hiddenFor": [
     "payroll",
-    "payrollSelf",
     "kiosk",
     "member"
    ],
@@ -5671,9 +5761,9 @@
     "type": "navigation",
     "target": "/app/sys/[id]/hr/attendance?view=corrections"
    },
-   "wo": "H2.6",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h2.6",
-   "note": "พนักงาน: คำขอแก้เวลาของฉัน"
+   "note": "พนักงาน: คำขอแก้เวลาของฉัน · ORACLE-EDIT (HR VIS-5e · controller) 27 Nov: payrollSelf removed from hiddenFor (was wo H2.6) — on this page payrollSelf (STAFF + payroll keys, no hr.employee.create ⇒ canReadRoster false, roster-board.ts:60) always takes the non-reader branch, page.tsx:138-185: myAttendanceMonth → employeeOfUser (judge.ts:551-562) · correctablePunches without ids → own link (correction.ts:739-741) · myCorrections → own employee/requests (correction.ts:710-713) · WorkEntriesMonth self (work-entries-ui.tsx:124) — the same own-data view as staff; rows hidden for staff stay hidden for payrollSelf"
   },
   {
    "page": "/app/sys/[id]/hr/attendance",
@@ -5687,7 +5777,6 @@
    ],
    "hiddenFor": [
     "payroll",
-    "payrollSelf",
     "kiosk",
     "member"
    ],
@@ -5695,9 +5784,9 @@
     "type": "navigation",
     "target": "/app/sys/[id]/hr/attendance?view=month"
    },
-   "wo": "H2.6",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h2.6",
-   "note": "กลับปฏิทินของตัวเอง"
+   "note": "กลับปฏิทินของตัวเอง · ORACLE-EDIT (HR VIS-5e · controller) 27 Nov: payrollSelf removed from hiddenFor (was wo H2.6) — on this page payrollSelf (STAFF + payroll keys, no hr.employee.create ⇒ canReadRoster false, roster-board.ts:60) always takes the non-reader branch, page.tsx:138-185: myAttendanceMonth → employeeOfUser (judge.ts:551-562) · correctablePunches without ids → own link (correction.ts:739-741) · myCorrections → own employee/requests (correction.ts:710-713) · WorkEntriesMonth self (work-entries-ui.tsx:124) — the same own-data view as staff; rows hidden for staff stay hidden for payrollSelf"
   },
   {
    "page": "/app/sys/[id]/hr/attendance",
@@ -5713,7 +5802,6 @@
    ],
    "hiddenFor": [
     "payroll",
-    "payrollSelf",
     "kiosk",
     "member"
    ],
@@ -5721,9 +5809,9 @@
     "type": "ui",
     "target": "ฟอร์มคำขอแก้เวลา"
    },
-   "wo": "H2.6",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h2.6",
-   "note": "04A แถว \"แก้เวลา\" (ยื่นแทน) · 04B \"ขอแก้เวลา\" (ของตัวเอง/คนที่เลือก)"
+   "note": "04A แถว \"แก้เวลา\" (ยื่นแทน) · 04B \"ขอแก้เวลา\" (ของตัวเอง/คนที่เลือก) · ORACLE-EDIT (HR VIS-5e · controller) 27 Nov: payrollSelf removed from hiddenFor (was wo H2.6) — on this page payrollSelf (STAFF + payroll keys, no hr.employee.create ⇒ canReadRoster false, roster-board.ts:60) always takes the non-reader branch, page.tsx:138-185: myAttendanceMonth → employeeOfUser (judge.ts:551-562) · correctablePunches without ids → own link (correction.ts:739-741) · myCorrections → own employee/requests (correction.ts:710-713) · WorkEntriesMonth self (work-entries-ui.tsx:124) — the same own-data view as staff; rows hidden for staff stay hidden for payrollSelf"
   },
   {
    "page": "/app/sys/[id]/hr/attendance",
@@ -5740,7 +5828,6 @@
    ],
    "hiddenFor": [
     "payroll",
-    "payrollSelf",
     "kiosk",
     "member"
    ],
@@ -5748,9 +5835,9 @@
     "type": "mutation",
     "target": "requestCorrection"
    },
-   "wo": "H2.6",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h2.6",
-   "note": "ชนิดคำขอ · ชนิดการลงเวลา · เวลาเดิม · วันเวลา · เหตุผล"
+   "note": "ชนิดคำขอ · ชนิดการลงเวลา · เวลาเดิม · วันเวลา · เหตุผล · ORACLE-EDIT (HR VIS-5e · controller) 27 Nov: payrollSelf removed from hiddenFor (was wo H2.6) — on this page payrollSelf (STAFF + payroll keys, no hr.employee.create ⇒ canReadRoster false, roster-board.ts:60) always takes the non-reader branch, page.tsx:138-185: myAttendanceMonth → employeeOfUser (judge.ts:551-562) · correctablePunches without ids → own link (correction.ts:739-741) · myCorrections → own employee/requests (correction.ts:710-713) · WorkEntriesMonth self (work-entries-ui.tsx:124) — the same own-data view as staff; rows hidden for staff stay hidden for payrollSelf"
   },
   {
    "page": "/app/sys/[id]/hr/attendance",
@@ -5767,16 +5854,15 @@
    ],
    "hiddenFor": [
     "payroll",
-    "payrollSelf",
     "kiosk",
     "member"
    ],
    "expect": {
     "type": "none"
    },
-   "wo": "H2.6",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h2.6",
-   "note": "ADD เพิ่ม · CHANGE แก้ · VOID ยกเลิก"
+   "note": "ADD เพิ่ม · CHANGE แก้ · VOID ยกเลิก · ORACLE-EDIT (HR VIS-5e · controller) 27 Nov: payrollSelf removed from hiddenFor (was wo H2.6) — on this page payrollSelf (STAFF + payroll keys, no hr.employee.create ⇒ canReadRoster false, roster-board.ts:60) always takes the non-reader branch, page.tsx:138-185: myAttendanceMonth → employeeOfUser (judge.ts:551-562) · correctablePunches without ids → own link (correction.ts:739-741) · myCorrections → own employee/requests (correction.ts:710-713) · WorkEntriesMonth self (work-entries-ui.tsx:124) — the same own-data view as staff; rows hidden for staff stay hidden for payrollSelf"
   },
   {
    "page": "/app/sys/[id]/hr/attendance",
@@ -5793,16 +5879,15 @@
    ],
    "hiddenFor": [
     "payroll",
-    "payrollSelf",
     "kiosk",
     "member"
    ],
    "expect": {
     "type": "none"
    },
-   "wo": "H2.6",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h2.6",
-   "note": "ชนิดการลงเวลา (ใช้กับ ADD)"
+   "note": "ชนิดการลงเวลา (ใช้กับ ADD) · ORACLE-EDIT (HR VIS-5e · controller) 27 Nov: payrollSelf removed from hiddenFor (was wo H2.6) — on this page payrollSelf (STAFF + payroll keys, no hr.employee.create ⇒ canReadRoster false, roster-board.ts:60) always takes the non-reader branch, page.tsx:138-185: myAttendanceMonth → employeeOfUser (judge.ts:551-562) · correctablePunches without ids → own link (correction.ts:739-741) · myCorrections → own employee/requests (correction.ts:710-713) · WorkEntriesMonth self (work-entries-ui.tsx:124) — the same own-data view as staff; rows hidden for staff stay hidden for payrollSelf"
   },
   {
    "page": "/app/sys/[id]/hr/attendance",
@@ -5819,16 +5904,15 @@
    ],
    "hiddenFor": [
     "payroll",
-    "payrollSelf",
     "kiosk",
     "member"
    ],
    "expect": {
     "type": "none"
    },
-   "wo": "H2.6",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h2.6",
-   "note": "แถวเดิม (ใช้กับ CHANGE/VOID) — จาก correctablePunches"
+   "note": "แถวเดิม (ใช้กับ CHANGE/VOID) — จาก correctablePunches · ORACLE-EDIT (HR VIS-5e · controller) 27 Nov: payrollSelf removed from hiddenFor (was wo H2.6) — on this page payrollSelf (STAFF + payroll keys, no hr.employee.create ⇒ canReadRoster false, roster-board.ts:60) always takes the non-reader branch, page.tsx:138-185: myAttendanceMonth → employeeOfUser (judge.ts:551-562) · correctablePunches without ids → own link (correction.ts:739-741) · myCorrections → own employee/requests (correction.ts:710-713) · WorkEntriesMonth self (work-entries-ui.tsx:124) — the same own-data view as staff; rows hidden for staff stay hidden for payrollSelf"
   },
   {
    "page": "/app/sys/[id]/hr/attendance",
@@ -5845,16 +5929,15 @@
    ],
    "hiddenFor": [
     "payroll",
-    "payrollSelf",
     "kiosk",
     "member"
    ],
    "expect": {
     "type": "none"
    },
-   "wo": "H2.6",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h2.6",
-   "note": "วันเวลาไทย (datetime-local)"
+   "note": "วันเวลาไทย (datetime-local) · ORACLE-EDIT (HR VIS-5e · controller) 27 Nov: payrollSelf removed from hiddenFor (was wo H2.6) — on this page payrollSelf (STAFF + payroll keys, no hr.employee.create ⇒ canReadRoster false, roster-board.ts:60) always takes the non-reader branch, page.tsx:138-185: myAttendanceMonth → employeeOfUser (judge.ts:551-562) · correctablePunches without ids → own link (correction.ts:739-741) · myCorrections → own employee/requests (correction.ts:710-713) · WorkEntriesMonth self (work-entries-ui.tsx:124) — the same own-data view as staff; rows hidden for staff stay hidden for payrollSelf"
   },
   {
    "page": "/app/sys/[id]/hr/attendance",
@@ -5871,16 +5954,15 @@
    ],
    "hiddenFor": [
     "payroll",
-    "payrollSelf",
     "kiosk",
     "member"
    ],
    "expect": {
     "type": "none"
    },
-   "wo": "H2.6",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h2.6",
-   "note": "เหตุผล 3–200 ตัวอักษร"
+   "note": "เหตุผล 3–200 ตัวอักษร · ORACLE-EDIT (HR VIS-5e · controller) 27 Nov: payrollSelf removed from hiddenFor (was wo H2.6) — on this page payrollSelf (STAFF + payroll keys, no hr.employee.create ⇒ canReadRoster false, roster-board.ts:60) always takes the non-reader branch, page.tsx:138-185: myAttendanceMonth → employeeOfUser (judge.ts:551-562) · correctablePunches without ids → own link (correction.ts:739-741) · myCorrections → own employee/requests (correction.ts:710-713) · WorkEntriesMonth self (work-entries-ui.tsx:124) — the same own-data view as staff; rows hidden for staff stay hidden for payrollSelf"
   },
   {
    "page": "/app/sys/[id]/hr/attendance",
@@ -5897,7 +5979,6 @@
    ],
    "hiddenFor": [
     "payroll",
-    "payrollSelf",
     "kiosk",
     "member"
    ],
@@ -5905,9 +5986,9 @@
     "type": "mutation",
     "target": "requestMyCorrectionAction | requestCorrectionForAction"
    },
-   "wo": "H2.6",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h2.6",
-   "note": "ส่งคำขอ → redirect ?msg=c.*"
+   "note": "ส่งคำขอ → redirect ?msg=c.* · ORACLE-EDIT (HR VIS-5e · controller) 27 Nov: payrollSelf removed from hiddenFor (was wo H2.6) — on this page payrollSelf (STAFF + payroll keys, no hr.employee.create ⇒ canReadRoster false, roster-board.ts:60) always takes the non-reader branch, page.tsx:138-185: myAttendanceMonth → employeeOfUser (judge.ts:551-562) · correctablePunches without ids → own link (correction.ts:739-741) · myCorrections → own employee/requests (correction.ts:710-713) · WorkEntriesMonth self (work-entries-ui.tsx:124) — the same own-data view as staff; rows hidden for staff stay hidden for payrollSelf"
   },
   {
    "page": "/app/sys/[id]/hr/attendance",
@@ -5924,16 +6005,15 @@
    ],
    "hiddenFor": [
     "payroll",
-    "payrollSelf",
     "kiosk",
     "member"
    ],
    "expect": {
     "type": "none"
    },
-   "wo": "H2.6",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h2.6",
-   "note": "รายการการ์ดคำขอแก้เวลา"
+   "note": "รายการการ์ดคำขอแก้เวลา · ORACLE-EDIT (HR VIS-5e · controller) 27 Nov: payrollSelf removed from hiddenFor (was wo H2.6) — on this page payrollSelf (STAFF + payroll keys, no hr.employee.create ⇒ canReadRoster false, roster-board.ts:60) always takes the non-reader branch, page.tsx:138-185: myAttendanceMonth → employeeOfUser (judge.ts:551-562) · correctablePunches without ids → own link (correction.ts:739-741) · myCorrections → own employee/requests (correction.ts:710-713) · WorkEntriesMonth self (work-entries-ui.tsx:124) — the same own-data view as staff; rows hidden for staff stay hidden for payrollSelf"
   },
   {
    "page": "/app/sys/[id]/hr/attendance",
@@ -5950,16 +6030,15 @@
    ],
    "hiddenFor": [
     "payroll",
-    "payrollSelf",
     "kiosk",
     "member"
    ],
    "expect": {
     "type": "none"
    },
-   "wo": "H2.6",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h2.6",
-   "note": "การ์ดคำขอ · * = id HrTimeCorrection"
+   "note": "การ์ดคำขอ · * = id HrTimeCorrection · ORACLE-EDIT (HR VIS-5e · controller) 27 Nov: payrollSelf removed from hiddenFor (was wo H2.6) — on this page payrollSelf (STAFF + payroll keys, no hr.employee.create ⇒ canReadRoster false, roster-board.ts:60) always takes the non-reader branch, page.tsx:138-185: myAttendanceMonth → employeeOfUser (judge.ts:551-562) · correctablePunches without ids → own link (correction.ts:739-741) · myCorrections → own employee/requests (correction.ts:710-713) · WorkEntriesMonth self (work-entries-ui.tsx:124) — the same own-data view as staff; rows hidden for staff stay hidden for payrollSelf"
   },
   {
    "page": "/app/sys/[id]/hr/attendance",
@@ -5976,16 +6055,15 @@
    ],
    "hiddenFor": [
     "payroll",
-    "payrollSelf",
     "kiosk",
     "member"
    ],
    "expect": {
     "type": "none"
    },
-   "wo": "H2.6",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h2.6",
-   "note": "หลักฐานปิดกะ POS (snapshot ตอนยื่น · ไม่มีเงิน)"
+   "note": "หลักฐานปิดกะ POS (snapshot ตอนยื่น · ไม่มีเงิน) · ORACLE-EDIT (HR VIS-5e · controller) 27 Nov: payrollSelf removed from hiddenFor (was wo H2.6) — on this page payrollSelf (STAFF + payroll keys, no hr.employee.create ⇒ canReadRoster false, roster-board.ts:60) always takes the non-reader branch, page.tsx:138-185: myAttendanceMonth → employeeOfUser (judge.ts:551-562) · correctablePunches without ids → own link (correction.ts:739-741) · myCorrections → own employee/requests (correction.ts:710-713) · WorkEntriesMonth self (work-entries-ui.tsx:124) — the same own-data view as staff; rows hidden for staff stay hidden for payrollSelf"
   },
   {
    "page": "/app/sys/[id]/hr/attendance",
@@ -6080,7 +6158,6 @@
    ],
    "hiddenFor": [
     "payroll",
-    "payrollSelf",
     "kiosk",
     "member"
    ],
@@ -6088,9 +6165,9 @@
     "type": "mutation",
     "target": "cancelCorrectionAction"
    },
-   "wo": "H2.6",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h2.6",
-   "note": "ยกเลิกคำขอ (ผู้ยื่น/พนักงานเอง)"
+   "note": "ยกเลิกคำขอ (ผู้ยื่น/พนักงานเอง) · ORACLE-EDIT (HR VIS-5e · controller) 27 Nov: payrollSelf removed from hiddenFor (was wo H2.6) — on this page payrollSelf (STAFF + payroll keys, no hr.employee.create ⇒ canReadRoster false, roster-board.ts:60) always takes the non-reader branch, page.tsx:138-185: myAttendanceMonth → employeeOfUser (judge.ts:551-562) · correctablePunches without ids → own link (correction.ts:739-741) · myCorrections → own employee/requests (correction.ts:710-713) · WorkEntriesMonth self (work-entries-ui.tsx:124) — the same own-data view as staff; rows hidden for staff stay hidden for payrollSelf"
   },
   {
    "page": "/app/sys/[id]/hr/attendance",
@@ -6107,16 +6184,15 @@
    ],
    "hiddenFor": [
     "payroll",
-    "payrollSelf",
     "kiosk",
     "member"
    ],
    "expect": {
     "type": "none"
    },
-   "wo": "H2.6",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h2.6",
-   "note": "ป้าย \"แก้โดยเจ้าของเอง\" · * = id HrTimeCorrection"
+   "note": "ป้าย \"แก้โดยเจ้าของเอง\" · * = id HrTimeCorrection · ORACLE-EDIT (HR VIS-5e · controller) 27 Nov: payrollSelf removed from hiddenFor (was wo H2.6) — on this page payrollSelf (STAFF + payroll keys, no hr.employee.create ⇒ canReadRoster false, roster-board.ts:60) always takes the non-reader branch, page.tsx:138-185: myAttendanceMonth → employeeOfUser (judge.ts:551-562) · correctablePunches without ids → own link (correction.ts:739-741) · myCorrections → own employee/requests (correction.ts:710-713) · WorkEntriesMonth self (work-entries-ui.tsx:124) — the same own-data view as staff; rows hidden for staff stay hidden for payrollSelf"
   },
   {
    "page": "/app/me/hr",
@@ -8792,15 +8868,14 @@
    "hiddenFor": [
     "kiosk",
     "member",
-    "payroll",
-    "payrollSelf"
+    "payroll"
    ],
    "expect": {
     "type": "display"
    },
-   "wo": "H3.1",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h3.1",
-   "note": "สรุปนาทีของเดือน (ภาพ 04B)"
+   "note": "สรุปนาทีของเดือน (ภาพ 04B) · ORACLE-EDIT (HR VIS-5e · controller) 27 Nov: payrollSelf removed from hiddenFor (was wo H3.1) — on this page payrollSelf (STAFF + payroll keys, no hr.employee.create ⇒ canReadRoster false, roster-board.ts:60) always takes the non-reader branch, page.tsx:138-185: myAttendanceMonth → employeeOfUser (judge.ts:551-562) · correctablePunches without ids → own link (correction.ts:739-741) · myCorrections → own employee/requests (correction.ts:710-713) · WorkEntriesMonth self (work-entries-ui.tsx:124) — the same own-data view as staff; rows hidden for staff stay hidden for payrollSelf"
   },
   {
    "page": "/app/sys/[id]/hr/attendance",
@@ -8818,15 +8893,14 @@
    "hiddenFor": [
     "kiosk",
     "member",
-    "payroll",
-    "payrollSelf"
+    "payroll"
    ],
    "expect": {
     "type": "display"
    },
-   "wo": "H3.1",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h3.1",
-   "note": "* = YYYY-MM-DD · ลิงก์ที่มา: ผลลงเวลารายวัน · ใบลา (ไม่แสดงให้พนักงานเอง)"
+   "note": "* = YYYY-MM-DD · ลิงก์ที่มา: ผลลงเวลารายวัน · ใบลา (ไม่แสดงให้พนักงานเอง) · ORACLE-EDIT (HR VIS-5e · controller) 27 Nov: payrollSelf removed from hiddenFor (was wo H3.1) — on this page payrollSelf (STAFF + payroll keys, no hr.employee.create ⇒ canReadRoster false, roster-board.ts:60) always takes the non-reader branch, page.tsx:138-185: myAttendanceMonth → employeeOfUser (judge.ts:551-562) · correctablePunches without ids → own link (correction.ts:739-741) · myCorrections → own employee/requests (correction.ts:710-713) · WorkEntriesMonth self (work-entries-ui.tsx:124) — the same own-data view as staff; rows hidden for staff stay hidden for payrollSelf"
   },
   {
    "page": "/app/sys/[id]/hr/settings",
@@ -10084,15 +10158,14 @@
    "hiddenFor": [
     "kiosk",
     "member",
-    "staff",
-    "payrollSelf"
+    "staff"
    ],
    "expect": {
     "type": "display"
    },
-   "wo": "H3.4",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h3.4",
-   "note": "ส่วนรอบจ่ายรุ่น 2 (ภาพ 06) · ผู้จัดการเห็นนาทีเท่านั้น"
+   "note": "ส่วนรอบจ่ายรุ่น 2 (ภาพ 06) · ผู้จัดการเห็นนาทีเท่านั้น · ORACLE-EDIT (HR VIS-5e · controller) 2 Dec R1: payrollSelf removed from hiddenFor (was wo H3.4) — payrollSelf = STAFF + the same payroll keys as `payroll`, all branches, linked to an employee (hr-qc-env.mts:287 · PAYROLL_KEYS) ⇒ payroll officer: requireHrPage payroll passes, payroll-run-ui.tsx:81 payV true, previewPayrollRunV2 = every in-scope row — by design; rows hidden for payroll stay hidden for payrollSelf"
   },
   {
    "page": "/app/sys/[id]/hr/payroll",
@@ -10108,15 +10181,14 @@
    "hiddenFor": [
     "kiosk",
     "member",
-    "staff",
-    "payrollSelf"
+    "staff"
    ],
    "expect": {
     "type": "display"
    },
-   "wo": "H3.4",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h3.4",
-   "note": "ผลการกด (role=alert เมื่อถูกปฏิเสธ) — ข้อความคงที่ RUN2_MSG"
+   "note": "ผลการกด (role=alert เมื่อถูกปฏิเสธ) — ข้อความคงที่ RUN2_MSG · ORACLE-EDIT (HR VIS-5e · controller) 2 Dec R1 follow-up: payrollSelf removed from hiddenFor (was wo H3.4) — same keys and branches as `payroll`; visible to payroll by design: section returns null unless payV/mgrV; the flash line has no further gate (payroll-run-ui.tsx:241) · rendered proof qc-hr-vis-5e F-C1"
   },
   {
    "page": "/app/sys/[id]/hr/payroll",
@@ -10133,15 +10205,14 @@
    "hiddenFor": [
     "kiosk",
     "member",
-    "staff",
-    "payrollSelf"
+    "staff"
    ],
    "expect": {
     "type": "display"
    },
-   "wo": "VIS-5a",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-vis-5a",
-   "note": "ป้ายสถานะรอบ: ร่าง · อนุมัติแล้ว · จ่ายแล้ว · กลับรายการ (ดูอย่างเดียว · role=note) · รอบเครื่องรุ่นเดิม (ลิงก์ ?view=history)"
+   "note": "ป้ายสถานะรอบ: ร่าง · อนุมัติแล้ว · จ่ายแล้ว · กลับรายการ (ดูอย่างเดียว · role=note) · รอบเครื่องรุ่นเดิม (ลิงก์ ?view=history) · ORACLE-EDIT (HR VIS-5e · controller) 2 Dec R1: payrollSelf removed from hiddenFor (was wo VIS-5a) — payrollSelf = STAFF + the same payroll keys as `payroll`, all branches, linked to an employee (hr-qc-env.mts:287 · PAYROLL_KEYS) ⇒ payroll officer: requireHrPage payroll passes, payroll-run-ui.tsx:81 payV true, previewPayrollRunV2 = every in-scope row — by design; rows hidden for payroll stay hidden for payrollSelf"
   },
   {
    "page": "/app/sys/[id]/hr/payroll",
@@ -10158,16 +10229,15 @@
    "hiddenFor": [
     "kiosk",
     "member",
-    "staff",
-    "payrollSelf"
+    "staff"
    ],
    "expect": {
     "type": "navigation",
     "target": "?period=*&run=*"
    },
-   "wo": "H3.4",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h3.4",
-   "note": "แถวรอบ (* = id รอบ) — เลือกรอบ"
+   "note": "แถวรอบ (* = id รอบ) — เลือกรอบ · ORACLE-EDIT (HR VIS-5e · controller) 2 Dec R1: payrollSelf removed from hiddenFor (was wo H3.4) — payrollSelf = STAFF + the same payroll keys as `payroll`, all branches, linked to an employee (hr-qc-env.mts:287 · PAYROLL_KEYS) ⇒ payroll officer: requireHrPage payroll passes, payroll-run-ui.tsx:81 payV true, previewPayrollRunV2 = every in-scope row — by design; rows hidden for payroll stay hidden for payrollSelf"
   },
   {
    "page": "/app/sys/[id]/hr/payroll",
@@ -10184,7 +10254,6 @@
     "kiosk",
     "member",
     "staff",
-    "payrollSelf",
     "manager"
    ],
    "expect": {
@@ -10192,9 +10261,9 @@
     "target": "createPayrollRunV2Action",
     "db": "HrPayrollRun engineVersion 2 + items"
    },
-   "wo": "H3.4",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h3.4",
-   "note": "สร้างรอบ (ดึงชั่วโมงจนครบก่อน)"
+   "note": "สร้างรอบ (ดึงชั่วโมงจนครบก่อน) · ORACLE-EDIT (HR VIS-5e · controller) 2 Dec R1 follow-up: payrollSelf removed from hiddenFor (was wo H3.4) — same keys and branches as `payroll`; visible to payroll by design: act.create (payV) ∧ allRun (all branches) ∧ no live run of the period (payroll-run-ui.tsx canCreate) · rendered proof qc-hr-vis-5e F-C1"
   },
   {
    "page": "/app/sys/[id]/hr/payroll",
@@ -10211,16 +10280,15 @@
     "kiosk",
     "member",
     "staff",
-    "payrollSelf",
     "manager"
    ],
    "expect": {
     "type": "mutation",
     "target": "buildWorkEntriesAction + syncAttendanceDeductionsAction (วน next)"
    },
-   "wo": "H3.4",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h3.4",
-   "note": "ดึงชั่วโมงทำงาน → คำนวณรายการหักสาย/ขาด (D-H32-ui-payroll)"
+   "note": "ดึงชั่วโมงทำงาน → คำนวณรายการหักสาย/ขาด (D-H32-ui-payroll) · ORACLE-EDIT (HR VIS-5e · controller) 2 Dec R1: payrollSelf removed from hiddenFor (was wo H3.4) — payrollSelf = STAFF + the same payroll keys as `payroll`, all branches, linked to an employee (hr-qc-env.mts:287 · PAYROLL_KEYS) ⇒ payroll officer: requireHrPage payroll passes, payroll-run-ui.tsx:81 payV true, previewPayrollRunV2 = every in-scope row — by design; rows hidden for payroll stay hidden for payrollSelf"
   },
   {
    "page": "/app/sys/[id]/hr/payroll",
@@ -10237,15 +10305,14 @@
    "hiddenFor": [
     "kiosk",
     "member",
-    "staff",
-    "payrollSelf"
+    "staff"
    ],
    "expect": {
     "type": "display"
    },
-   "wo": "H3.4",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h3.4",
-   "note": "ขั้น ร่าง · ตรวจ · อนุมัติ · จ่าย · ลงบัญชี"
+   "note": "ขั้น ร่าง · ตรวจ · อนุมัติ · จ่าย · ลงบัญชี · ORACLE-EDIT (HR VIS-5e · controller) 2 Dec R1: payrollSelf removed from hiddenFor (was wo H3.4) — payrollSelf = STAFF + the same payroll keys as `payroll`, all branches, linked to an employee (hr-qc-env.mts:287 · PAYROLL_KEYS) ⇒ payroll officer: requireHrPage payroll passes, payroll-run-ui.tsx:81 payV true, previewPayrollRunV2 = every in-scope row — by design; rows hidden for payroll stay hidden for payrollSelf"
   },
   {
    "page": "/app/sys/[id]/hr/payroll",
@@ -10262,15 +10329,14 @@
     "kiosk",
     "member",
     "staff",
-    "payrollSelf",
     "manager"
    ],
    "expect": {
     "type": "display"
    },
-   "wo": "H3.4",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h3.4",
-   "note": "ไทล์ยอดรวม"
+   "note": "ไทล์ยอดรวม · ORACLE-EDIT (HR VIS-5e · controller) 2 Dec R1: payrollSelf removed from hiddenFor (was wo H3.4) — payrollSelf = STAFF + the same payroll keys as `payroll`, all branches, linked to an employee (hr-qc-env.mts:287 · PAYROLL_KEYS) ⇒ payroll officer: requireHrPage payroll passes, payroll-run-ui.tsx:81 payV true, previewPayrollRunV2 = every in-scope row — by design; rows hidden for payroll stay hidden for payrollSelf"
   },
   {
    "page": "/app/sys/[id]/hr/payroll",
@@ -10287,15 +10353,14 @@
     "kiosk",
     "member",
     "staff",
-    "payrollSelf",
     "manager"
    ],
    "expect": {
     "type": "display"
    },
-   "wo": "H3.4",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h3.4",
-   "note": "ตารางต่อคน"
+   "note": "ตารางต่อคน · ORACLE-EDIT (HR VIS-5e · controller) 2 Dec R1: payrollSelf removed from hiddenFor (was wo H3.4) — payrollSelf = STAFF + the same payroll keys as `payroll`, all branches, linked to an employee (hr-qc-env.mts:287 · PAYROLL_KEYS) ⇒ payroll officer: requireHrPage payroll passes, payroll-run-ui.tsx:81 payV true, previewPayrollRunV2 = every in-scope row — by design; rows hidden for payroll stay hidden for payrollSelf"
   },
   {
    "page": "/app/sys/[id]/hr/payroll",
@@ -10312,16 +10377,15 @@
     "kiosk",
     "member",
     "staff",
-    "payrollSelf",
     "manager"
    ],
    "expect": {
     "type": "navigate",
     "target": "?view=run&period=*&run=*&emp=*#hr-run2-drawer"
    },
-   "wo": "H3.4",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h3.4",
-   "note": "ชื่อพนักงานในแถว (* = id พนักงาน) → เปิดลิ้นชัก \"ที่มาทุกบรรทัด\" (?emp=) · VIS-5a: เดิมเป็น <details> ในแถว"
+   "note": "ชื่อพนักงานในแถว (* = id พนักงาน) → เปิดลิ้นชัก \"ที่มาทุกบรรทัด\" (?emp=) · VIS-5a: เดิมเป็น <details> ในแถว · ORACLE-EDIT (HR VIS-5e · controller) 2 Dec R1: payrollSelf removed from hiddenFor (was wo H3.4) — payrollSelf = STAFF + the same payroll keys as `payroll`, all branches, linked to an employee (hr-qc-env.mts:287 · PAYROLL_KEYS) ⇒ payroll officer: requireHrPage payroll passes, payroll-run-ui.tsx:81 payV true, previewPayrollRunV2 = every in-scope row — by design; rows hidden for payroll stay hidden for payrollSelf"
   },
   {
    "page": "/app/sys/[id]/hr/payroll",
@@ -10338,15 +10402,14 @@
     "kiosk",
     "member",
     "staff",
-    "payrollSelf",
     "manager"
    ],
    "expect": {
     "type": "display"
    },
-   "wo": "VIS-5a",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-vis-5a",
-   "note": "แถวรวมท้ายตาราง (ยอดของรอบ = ยอดของแถวที่ผู้ดูเห็น)"
+   "note": "แถวรวมท้ายตาราง (ยอดของรอบ = ยอดของแถวที่ผู้ดูเห็น) · ORACLE-EDIT (HR VIS-5e · controller) 2 Dec R1: payrollSelf removed from hiddenFor (was wo VIS-5a) — payrollSelf = STAFF + the same payroll keys as `payroll`, all branches, linked to an employee (hr-qc-env.mts:287 · PAYROLL_KEYS) ⇒ payroll officer: requireHrPage payroll passes, payroll-run-ui.tsx:81 payV true, previewPayrollRunV2 = every in-scope row — by design; rows hidden for payroll stay hidden for payrollSelf"
   },
   {
    "page": "/app/sys/[id]/hr/payroll",
@@ -10363,15 +10426,14 @@
     "kiosk",
     "member",
     "staff",
-    "payrollSelf",
     "manager"
    ],
    "expect": {
     "type": "display"
    },
-   "wo": "VIS-5a",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-vis-5a",
-   "note": "ลิ้นชักที่มาทุกบรรทัดของพนักงานหนึ่งคน (≥1280 ด้านขวาตาราง · จอเล็กอยู่ใต้ตาราง)"
+   "note": "ลิ้นชักที่มาทุกบรรทัดของพนักงานหนึ่งคน (≥1280 ด้านขวาตาราง · จอเล็กอยู่ใต้ตาราง) · ORACLE-EDIT (HR VIS-5e · controller) 2 Dec R1 follow-up: payrollSelf removed from hiddenFor (was wo VIS-5a) — same keys and branches as `payroll`; visible to payroll by design: canMoney ∧ ?emp= is a row of the viewer's own preview (payroll-run-ui.tsx sel) · rendered proof qc-hr-vis-5e F-C1"
   },
   {
    "page": "/app/sys/[id]/hr/payroll",
@@ -10413,15 +10475,14 @@
     "kiosk",
     "member",
     "staff",
-    "payrollSelf",
     "manager"
    ],
    "expect": {
     "type": "display"
    },
-   "wo": "VIS-5a",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-vis-5a",
-   "note": "แถบปุ่มของสถานะ (อนุมัติ · จ่าย · กลับรายการ) — 390: รอบร่างติดขอบล่าง"
+   "note": "แถบปุ่มของสถานะ (อนุมัติ · จ่าย · กลับรายการ) — 390: รอบร่างติดขอบล่าง · ORACLE-EDIT (HR VIS-5e · controller) 2 Dec R1: payrollSelf removed from hiddenFor (was wo VIS-5a) — payrollSelf = STAFF + the same payroll keys as `payroll`, all branches, linked to an employee (hr-qc-env.mts:287 · PAYROLL_KEYS) ⇒ payroll officer: requireHrPage payroll passes, payroll-run-ui.tsx:81 payV true, previewPayrollRunV2 = every in-scope row — by design; rows hidden for payroll stay hidden for payrollSelf"
   },
   {
    "page": "/app/sys/[id]/hr/payroll",
@@ -10438,16 +10499,15 @@
     "kiosk",
     "member",
     "staff",
-    "payrollSelf",
     "manager"
    ],
    "expect": {
     "type": "navigate",
     "target": "?view=docs&bank=*#hr-bank | ?view=docs&fk=PND1&fp=*#hr-filing | ?view=docs&fk=SSO110&frun=*#hr-filing"
    },
-   "wo": "VIS-5a",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-vis-5a",
-   "note": "ลิงก์เอกสารของรอบ (* = bank | pnd1 | sso110)"
+   "note": "ลิงก์เอกสารของรอบ (* = bank | pnd1 | sso110) · ORACLE-EDIT (HR VIS-5e · controller) 2 Dec R1 follow-up: payrollSelf removed from hiddenFor (was wo VIS-5a) — same keys and branches as `payroll`; visible to payroll by design: canMoney ∧ canUseBankFiles/canUseFilings = hr.payroll.read + hr.payroll.pay, all branches (payroll-run-ui.tsx docLinks) · rendered proof qc-hr-vis-5e F-C1"
   },
   {
    "page": "/app/sys/[id]/hr/payroll",
@@ -10464,15 +10524,14 @@
     "kiosk",
     "member",
     "staff",
-    "payrollSelf",
     "manager"
    ],
    "expect": {
     "type": "display"
    },
-   "wo": "VIS-5a",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-vis-5a",
-   "note": "กล่องลงบัญชีอัตโนมัติ — ถ้อยคำเท่านั้น ไม่มียอด (Q3)"
+   "note": "กล่องลงบัญชีอัตโนมัติ — ถ้อยคำเท่านั้น ไม่มียอด (Q3) · ORACLE-EDIT (HR VIS-5e · controller) 2 Dec R1: payrollSelf removed from hiddenFor (was wo VIS-5a) — payrollSelf = STAFF + the same payroll keys as `payroll`, all branches, linked to an employee (hr-qc-env.mts:287 · PAYROLL_KEYS) ⇒ payroll officer: requireHrPage payroll passes, payroll-run-ui.tsx:81 payV true, previewPayrollRunV2 = every in-scope row — by design; rows hidden for payroll stay hidden for payrollSelf"
   },
   {
    "page": "/app/sys/[id]/hr/payroll",
@@ -10489,15 +10548,14 @@
     "kiosk",
     "member",
     "staff",
-    "payrollSelf",
     "manager"
    ],
    "expect": {
     "type": "display"
    },
-   "wo": "H3.4",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h3.4",
-   "note": "คำเตือน §5.1 (ไม่บล็อก)"
+   "note": "คำเตือน §5.1 (ไม่บล็อก) · ORACLE-EDIT (HR VIS-5e · controller) 2 Dec R1: payrollSelf removed from hiddenFor (was wo H3.4) — payrollSelf = STAFF + the same payroll keys as `payroll`, all branches, linked to an employee (hr-qc-env.mts:287 · PAYROLL_KEYS) ⇒ payroll officer: requireHrPage payroll passes, payroll-run-ui.tsx:81 payV true, previewPayrollRunV2 = every in-scope row — by design; rows hidden for payroll stay hidden for payrollSelf"
   },
   {
    "page": "/app/sys/[id]/hr/payroll",
@@ -10514,15 +10572,14 @@
     "kiosk",
     "member",
     "staff",
-    "payrollSelf",
     "manager"
    ],
    "expect": {
     "type": "display"
    },
-   "wo": "H3.4",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h3.4",
-   "note": "รายการต้องตรวจ (รวมลูกหนี้พนักงาน)"
+   "note": "รายการต้องตรวจ (รวมลูกหนี้พนักงาน) · ORACLE-EDIT (HR VIS-5e · controller) 2 Dec R1: payrollSelf removed from hiddenFor (was wo H3.4) — payrollSelf = STAFF + the same payroll keys as `payroll`, all branches, linked to an employee (hr-qc-env.mts:287 · PAYROLL_KEYS) ⇒ payroll officer: requireHrPage payroll passes, payroll-run-ui.tsx:81 payV true, previewPayrollRunV2 = every in-scope row — by design; rows hidden for payroll stay hidden for payrollSelf"
   },
   {
    "page": "/app/sys/[id]/hr/payroll",
@@ -10563,16 +10620,15 @@
    "hiddenFor": [
     "kiosk",
     "member",
-    "staff",
-    "payrollSelf"
+    "staff"
    ],
    "expect": {
     "type": "mutation",
     "target": "confirmBranchHoursAction"
    },
-   "wo": "H3.4",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h3.4",
-   "note": "ยืนยันชั่วโมงของสาขา (* = id สาขา · ไม่บังคับ)"
+   "note": "ยืนยันชั่วโมงของสาขา (* = id สาขา · ไม่บังคับ) · ORACLE-EDIT (HR VIS-5e · controller) 2 Dec R1: payrollSelf removed from hiddenFor (was wo H3.4) — payrollSelf = STAFF + the same payroll keys as `payroll`, all branches, linked to an employee (hr-qc-env.mts:287 · PAYROLL_KEYS) ⇒ payroll officer: requireHrPage payroll passes, payroll-run-ui.tsx:81 payV true, previewPayrollRunV2 = every in-scope row — by design; rows hidden for payroll stay hidden for payrollSelf"
   },
   {
    "page": "/app/sys/[id]/hr/payroll",
@@ -10589,16 +10645,15 @@
     "kiosk",
     "member",
     "staff",
-    "payrollSelf",
     "manager"
    ],
    "expect": {
     "type": "mutation",
     "target": "recomputeRunV2Action"
    },
-   "wo": "H3.4",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h3.4",
-   "note": "ดึงข้อมูลใหม่ (ผู้กดเป็นผู้สร้าง)"
+   "note": "ดึงข้อมูลใหม่ (ผู้กดเป็นผู้สร้าง) · ORACLE-EDIT (HR VIS-5e · controller) 2 Dec R1: payrollSelf removed from hiddenFor (was wo H3.4) — payrollSelf = STAFF + the same payroll keys as `payroll`, all branches, linked to an employee (hr-qc-env.mts:287 · PAYROLL_KEYS) ⇒ payroll officer: requireHrPage payroll passes, payroll-run-ui.tsx:81 payV true, previewPayrollRunV2 = every in-scope row — by design; rows hidden for payroll stay hidden for payrollSelf"
   },
   {
    "page": "/app/sys/[id]/hr/payroll",
@@ -10615,16 +10670,15 @@
     "kiosk",
     "member",
     "staff",
-    "payrollSelf",
     "manager"
    ],
    "expect": {
     "type": "mutation",
     "target": "approveRunV2Action"
    },
-   "wo": "H3.4",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h3.4",
-   "note": "อนุมัติ (ผู้สร้าง ≠ ผู้อนุมัติ)"
+   "note": "อนุมัติ (ผู้สร้าง ≠ ผู้อนุมัติ) · ORACLE-EDIT (HR VIS-5e · controller) 2 Dec R1: payrollSelf removed from hiddenFor (was wo H3.4) — payrollSelf = STAFF + the same payroll keys as `payroll`, all branches, linked to an employee (hr-qc-env.mts:287 · PAYROLL_KEYS) ⇒ payroll officer: requireHrPage payroll passes, payroll-run-ui.tsx:81 payV true, previewPayrollRunV2 = every in-scope row — by design; rows hidden for payroll stay hidden for payrollSelf"
   },
   {
    "page": "/app/sys/[id]/hr/payroll",
@@ -10641,16 +10695,15 @@
     "kiosk",
     "member",
     "staff",
-    "payrollSelf",
     "manager"
    ],
    "expect": {
     "type": "mutation",
     "target": "markPaidAction"
    },
-   "wo": "H3.4",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h3.4",
-   "note": "บันทึกจ่ายแล้ว"
+   "note": "บันทึกจ่ายแล้ว · ORACLE-EDIT (HR VIS-5e · controller) 2 Dec R1 follow-up: payrollSelf removed from hiddenFor (was wo H3.4) — same keys and branches as `payroll`; visible to payroll by design: run APPROVED ∧ allRun ∧ act.pay (payV) · payRunV2Action = hr.payroll.pay · rendered proof qc-hr-vis-5e F-C1"
   },
   {
    "page": "/app/sys/[id]/hr/payroll",
@@ -10667,16 +10720,15 @@
     "kiosk",
     "member",
     "staff",
-    "payrollSelf",
     "manager"
    ],
    "expect": {
     "type": "mutation",
     "target": "reverseRunAction"
    },
-   "wo": "H3.4",
+   "wo": "VIS-5e",
    "oracle": "qc-hr-h3.4",
-   "note": "กลับรายการ (CARRY_BOUND)"
+   "note": "กลับรายการ (CARRY_BOUND) · ORACLE-EDIT (HR VIS-5e · controller) 2 Dec R1 follow-up: payrollSelf removed from hiddenFor (was wo H3.4) — same keys and branches as `payroll`; visible to payroll by design: run APPROVED/PAID ∧ allRun ∧ act.reverse (payV) · reverseRunV2Action = hr.payroll.reverse · rendered proof qc-hr-vis-5e F-C1"
   },
   {
    "page": "/app/sys/[id]/hr/settings",
@@ -18039,6 +18091,33 @@
    "wo": "VIS-5d",
    "oracle": "qc-hr-vis-5d",
    "note": "เปิดฟอร์มเพิ่มชุดคอลัมน์ CSV/Excel (พับไว้)"
+  },
+  {
+   "page": "/app/me/hr",
+   "testid": "hr-me-empty-home",
+   "kind": "link",
+   "interactive": true,
+   "file": "src/lib/modules/hr/self-ui.tsx",
+   "conditional": "บัญชีที่ไม่ผูกกับพนักงาน / ร้านไม่มีระบบ HR",
+   "roles": [
+    "member",
+    "owner",
+    "manager",
+    "payroll",
+    "kiosk",
+    "manager-branch"
+   ],
+   "hiddenFor": [
+    "staff",
+    "payrollSelf"
+   ],
+   "expect": {
+    "type": "navigation",
+    "target": "/app"
+   },
+   "wo": "VIS-5e",
+   "oracle": "qc-hr-vis-5e",
+   "note": "HR VIS-5e · C ▸ O13 ทางกลับหน้าแรกของบัญชีที่ยังไม่ผูก"
   }
  ]
 }

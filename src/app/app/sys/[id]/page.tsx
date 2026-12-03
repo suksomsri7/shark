@@ -71,6 +71,8 @@ export default async function SystemPage({
   // HF-POS-PAGES: ยอด/บิลของ POS เฉพาะคนที่ขายได้ และเฉพาะสาขาที่เข้าได้ (เดิมสมาชิกทุกคนเห็นทุกสาขา) · null = ไม่แสดงส่วนยอดขาย
   const posScope = sys.type === "POS" ? posSalesScope(posMembership(auth.active)) : null;
 
+  const canLinkHr = sys.type === "HR" && ["systems.link.create", "systems.link.delete"].some((action) => evaluate({ role: auth.active.role, unitAccess: auth.active.unitAccess as string[], permissions: auth.active.permissions as Record<string, unknown> }, { module: "systems", action })); // HR VIS-5e · A ◂ ลิงก์เชื่อมระบบบนหน้า HR = เฉพาะผู้ที่ปลายทางให้ผูกหรือเลิกผูกได้ (คีย์เดียวกับ linkUnitAction / unlinkUnitAction)
+  const tNav = sys.type === "HR" ? await getTranslations("hr.nav") : null; // HR VIS-5e · A ◂ L2/L3 คำอธิบาย + ลิงก์เชื่อมระบบของระบบ HR สองภาษา (ระบบอื่นคงเดิม)
   // เชื่อมระบบย้ายไปจัดการรวมที่ /app/settings/connections แล้ว
   // สาขาเดียว = ซ่อนทั้งหมด (createSystemAutoLink เชื่อมให้แล้ว) · หลายสาขา = โชว์ลิงก์เล็ก ๆ
   const unitCount = await prisma.businessUnit.count({
@@ -86,17 +88,17 @@ export default async function SystemPage({
       {!isChat && (
         <PageHeader
           title={`${def?.icon ?? ""} ${sys.name}`.trim()}
-          desc={`ระบบ${def?.label ?? ""}`}
+          desc={sys.type === "HR" && tNav ? tNav("desc") : `ระบบ${def?.label ?? ""}`} /* HR VIS-5e · A ◂ L2 */
         />
       )}
 
       {/* ลิงก์นี้ของสาขา CHAT ไม่ได้หายไป — ย้ายเข้าเมนู ⋮ ของหัวรายการแชท (ส่งผ่าน prop ข้างล่าง) */}
-      {!isChat && unitCount > 1 && (
+      {!isChat && unitCount > 1 && (sys.type !== "HR" || canLinkHr) && ( /* HR VIS-5e · A ◂ */
         <Link
           href="/app/settings/connections"
           className="text-sm text-[color:var(--color-accent)]"
         >
-          จัดการการเชื่อมระบบ →
+          {sys.type === "HR" && tNav ? <span className="inline-flex min-h-11 items-center">{tNav("links")}</span> : "จัดการการเชื่อมระบบ →" /* HR VIS-5e · A ◂ L3 · B8 ลิงก์ของกิ่ง "HR" สูง 44 px */}
         </Link>
       )}
 

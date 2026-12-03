@@ -129,8 +129,10 @@ export function v5eOf(o: { mobile: boolean; width: number; declared: string[] })
   }
   // TAP-44 ปุ่มหลัก (จอมือถือเท่านั้น): .btn-primary · button/input[type=submit] ที่มองเห็น < 44 px ด้านใดด้านหนึ่ง
   const tapPrimary: string[] = [];
+  // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ▸ "ซ่อนด้วยสายตา" = กล่อง ≤ 1×1 px และถูกตัดทิ้ง (clip: rect(0 0 0 0) แบบ Tailwind 3 · clip-path: inset(50%) แบบ Tailwind 4) — 1×1 ที่ไม่ถูกตัด / ปุ่มเล็กที่มองเห็น ยังนับ ◂
+  const visuallyHidden = (e: Element) => { const r = (e as HTMLElement).getBoundingClientRect(), cs = getComputedStyle(e); return r.width <= 1 && r.height <= 1 && (/^rect\(0(px)?,? 0(px)?,? 0(px)?,? 0(px)?\)$/.test(cs.clip) || cs.clipPath === "inset(50%)"); };
   if (o.mobile) for (const el of Array.from(document.querySelectorAll('.btn-primary, button[type="submit"], input[type="submit"]'))) {
-    if (!shown(el)) continue;
+    if (!shown(el) || visuallyHidden(el)) continue; // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ▸ ปุ่มซ่อนสำหรับโปรแกรมอ่านจอ (sr-only: ≤ 1×1 + ตัดด้วย clip/clip-path) ไม่ใช่ปุ่มที่นิ้วกด — ไม่นับ ◂
     const r = (el as HTMLElement).getBoundingClientRect();
     if (r.height < 44 || r.width < 44) tapPrimary.push(`${desc(el)} ${Math.round(r.width)}×${Math.round(r.height)} "${txt(el)}"`);
   }
@@ -178,6 +180,15 @@ export function effectiveSizes(s: { id: string; sizes?: string[]; extraSizes?: s
   for (const [k, zs] of Object.entries(m.extraSizesFor ?? {})) if (k.startsWith("$") ? false : k.endsWith("*") ? s.id.startsWith(k.slice(0, -1)) : s.id === k) for (const z of zs) want.add(norm(z));
   return m.sizes.map((x) => x.id).filter((id) => want.has(id)).concat([...want].filter((z) => !m.sizes.some((x) => x.id === z)));
 }
+/** ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ▸ #16: แทน {key} ใน path/selector — คีย์มีตัวเลขได้ ({emp.fill1}) · ไม่รู้จัก/ว่าง = โยน · เหลือ {…} = โยน (เดิมปล่อยผ่านเงียบ ๆ) ◂ */
+export function fillTpl(tpl: string, ids: Record<string, string>): string {
+  const out = tpl.replace(/\{([a-zA-Z][a-zA-Z0-9.]*)\}/g, (_m, k: string) => {
+    if (!(k in ids) || !ids[k]) throw new Error(`ไม่รู้จักค่า {${k}} ใน "${tpl}"`);
+    return ids[k]!;
+  });
+  if (/\{[^}]*\}/.test(out)) throw new Error(`เหลือ placeholder ที่แทนไม่ได้ใน "${out}"`);
+  return out;
+}
 /** INV-LEAK: แถวทะเบียนที่ hiddenFor บทบาทนี้ แต่มี testid ตรงบนหน้า */
 export function invLeaks(inv: { testid: string; hiddenFor?: string[]; re: RegExp }[], testids: string[], role: string | null): string[] {
   if (!role) return [];
@@ -207,6 +218,9 @@ export const FIXTURES: Record<string, string> = {
   disNeg: `${CSS}<main><form data-testid="frm"><input name="name" value=""><button type="submit" data-testid="x-add" class="btn btn-primary" disabled>เพิ่ม</button></form><button data-testid="x-del" disabled title="ลบไม่ได้ — มีรอบจ่ายแล้ว">ลบ</button><button data-testid="x-mark" disabled data-disabled-until="filled">ส่ง</button></main>`,
   tapPos: `${CSS}<main><button class="btn btn-primary" style="height:32px">บันทึก</button></main>`,
   tapNeg: `${CSS}<main><button class="btn btn-primary" style="height:48px;min-width:96px">บันทึก</button><button class="btn btn-ghost" style="height:30px">ยกเลิก</button></main>`,
+  // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ▸ TAP-44 ปุ่มซ่อน sr-only (ทั้งแบบ clip-path ของ Tailwind 4 และ clip ของ Tailwind 3) = ไม่นับ · 1×1 ที่ไม่ถูกตัด + ปุ่ม 32 px ข้างปุ่มซ่อน = ยังนับ ◂
+  tapSrNeg: `${CSS}<main><form><input name="q"><button type="submit" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border-width:0">ค้นหา</button><button type="submit" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border-width:0">ไป</button></form></main>`,
+  tapSrPos: `${CSS}<main><form><button type="submit" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);border-width:0">ค้นหา</button><button type="submit" style="width:1px;height:1px;padding:0;overflow:hidden;border-width:0">x</button><button type="submit" class="btn btn-primary" style="height:32px">บันทึก</button></form></main>`,
   scrollPos: `${CSS}<main><div data-testid="wrap" style="overflow-x:auto;width:500px"><table style="width:900px"><tr><td>a</td></tr></table></div></main>`,
   scrollNeg: `${CSS}<main><div data-testid="wrap" style="overflow-x:auto;width:500px"><table style="width:400px"><tr><td>a</td></tr></table></div></main>`,
   tall: `${CSS}<header style="position:sticky;top:0;background:#fff">HEAD</header><main class="tall"><a id="far" style="position:absolute;top:2500px">far</a></main>`,
@@ -235,6 +249,8 @@ export async function selfTest(page: Any): Promise<Check[]> {
   r = await v("tapPos", 390, true); push("TAP-44 primary 32 px at 390", "positive", r.tapPrimary.length === 1, r.tapPrimary);
   r = await v("tapNeg", 390, true); push("TAP-44 primary 48 px · small ghost not primary", "negative", r.tapPrimary.length === 0, r.tapPrimary);
   r = await v("tapPos", 1440, false); push("TAP-44 primary rule only at mobile sizes", "negative", r.tapPrimary.length === 0, r.tapPrimary);
+  r = await v("tapSrNeg", 390, true); push("TAP-44 sr-only submit (clip-path inset(50%) · clip rect 0) not counted", "negative", r.tapPrimary.length === 0, r.tapPrimary); // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂
+  r = await v("tapSrPos", 390, true); push("TAP-44 unclipped 1×1 submit + visible 32 px still counted next to an sr-only one", "positive", r.tapPrimary.length === 2 && r.tapPrimary.some((x: string) => /1×1/.test(x)) && r.tapPrimary.some((x: string) => /×32/.test(x)), r.tapPrimary); // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂
   // (c) table wrapper h-scroll ≥ 1024
   r = await v("scrollPos", 1440); push("HSCROLL-EL table wrapper at 1440 undeclared → FAIL", "positive", r.tableScroll.length === 1 && !r.tableScroll[0].declared, r.tableScroll);
   r = await v("scrollPos", 1440, false, ['[data-testid="wrap"]']); push("HSCROLL-EL declared wrapper → WARN", "negative", r.tableScroll.length === 1 && !!r.tableScroll[0].declared, r.tableScroll);
@@ -268,6 +284,10 @@ export async function selfTest(page: Any): Promise<Check[]> {
   push("INV-LEAK other role / row not seen / no role", "negative", invLeaks(inv, ["hr-people-add"], "owner").length === 0 && invLeaks(inv, ["y"], "staff").length === 0 && invLeaks(inv, ["hr-people-add"], null).length === 0, []);
   push("REFUSAL-LEAK employee name on refusal page", "positive", refusalLeakNames("ไม่พบหน้านี้\nน้ำฝน", ["น้ำฝน", "เจ"]).join() === "น้ำฝน", refusalLeakNames("ไม่พบหน้านี้\nน้ำฝน", ["น้ำฝน", "เจ"]));
   push("REFUSAL-LEAK name inside a Thai word (เจ ⊂ เจ้าของร้าน)", "negative", refusalLeakNames("ติดต่อเจ้าของร้าน", ["เจ", "ต้น"]).length === 0, []);
+  // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec #16 ▸ placeholder fill ◂
+  const ft = (t: string) => { try { return fillTpl(t, { hr: "S1", "emp.fill1": "E9", "emp.empty": "" }); } catch { return "throw"; } };
+  push("FILL {emp.fill1} (digit in the key) + {hr} resolved", "positive", ft('/app/sys/{hr}/x [data-testid="hr-people-more-{emp.fill1}"]') === '/app/sys/S1/x [data-testid="hr-people-more-E9"]', ft("{emp.fill1}"));
+  push("FILL unknown · empty · malformed placeholder throws (never left in the selector)", "negative", ["{emp.nobody1}", "{emp.empty}", "{emp_fill1}", "{1}"].every((t) => ft(t) === "throw"), ["{emp.nobody1}", "{emp.empty}", "{emp_fill1}", "{1}"].map(ft));
   push("--only refusal,cov- picks refusals + coverage only", "positive", onlyMatch("refusal,cov-", { state: "r-law", row: "refusal" }) && onlyMatch("refusal,cov-", { state: "cov-15-law", row: "cov" }) && !onlyMatch("refusal,cov-", { state: "15-law", row: "15" }), []);
   return out;
 }

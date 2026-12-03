@@ -28,7 +28,8 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renam
 import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process"; // HR VIS-5e: build stamp ◂
 import { HQC, addDays, bahtText } from "./hr-qc-env.mjs";
-import { WALK_EMPLOYEES, WALK_DATA_STRINGS, fitBoxOf, v5eOf, crashFinding, compactResults, effectiveSizes, invLeaks, refusalLeakNames, onlyMatch, selfTest, scrollTop } from "./walk-hr-lib.mjs"; // HR VIS-5e ◂
+import { WALK_EMPLOYEES, WALK_DATA_STRINGS, fitBoxOf, v5eOf, crashFinding, compactResults, effectiveSizes, invLeaks, refusalLeakNames, onlyMatch, selfTest, scrollTop } from "./walk-hr-lib.mjs";
+import { fillTpl } from "./walk-hr-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec #16 ◂ // HR VIS-5e ◂
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
@@ -124,11 +125,7 @@ function placeholderIds(): Ids {
   }
   return ids;
 }
-const fill = (tpl: string, ids: Ids) =>
-  tpl.replace(/\{([a-zA-Z.]+)\}/g, (_m, k: string) => {
-    if (!(k in ids) || !ids[k]) throw new Error(`ไม่รู้จักค่า {${k}} ใน "${tpl}"`);
-    return ids[k]!;
-  });
+const fill = fillTpl; // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ▸ #16: ตัวเดิมรับเฉพาะตัวอักษร ⇒ {emp.fill1} ไม่ถูกแทน (ไม่ฟ้อง) — ตัวใหม่อยู่ใน walk-hr-lib (+ ฟ้องเมื่อเหลือ {…}) · --selftest คุม ◂
 
 // ═══════════════════ 5. ขยายเป็นช่อง ═══════════════════
 type Cell = { key: string; kind: "state" | "refusal"; state: string; row: string; page: string; v: string; viewer: ViewerDef; size: Size; lang: string; tpl: string; unknownTpl?: string; def: State | Refusal; primary: boolean };
@@ -260,10 +257,11 @@ if (DRY) {
     for (const z of zs) if (!M.sizes.some((x) => x.id === z)) errs.push(`extraSizesFor ${k}: ขนาด ${z} ไม่อยู่ใน sizes`);
     if (!M.states.some((s) => (k.endsWith("*") ? s.id.startsWith(k.slice(0, -1)) : s.id === k))) (k.endsWith("*") ? warns : errs).push(`extraSizesFor ${k}: ไม่ตรง state ใด`);
   }
+  const covOfFirst = (id: string) => id.startsWith("cov-") && M.states.find((s) => s.page === M.states.find((x) => x.id === id.slice(4))?.page && !s.todoInventoryPrefix && !s.click)?.id === id.slice(4); // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂
   for (const d of M.hscrollDeclared ?? []) {
     r2Sels.push([`hscrollDeclared`, d.sel]);
     if (!d.why) errs.push(`hscrollDeclared ${d.sel}: ต้องมี why`);
-    for (const id of d.states ?? []) if (!M.states.some((s) => s.id === id)) errs.push(`hscrollDeclared ${d.sel}: state ${id} ไม่มี`);
+    for (const id of d.states ?? []) if (!M.states.some((s) => s.id === id) && !covOfFirst(id)) errs.push(`hscrollDeclared ${d.sel}: state ${id} ไม่มี`); // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ▸ cov-<id> ได้เฉพาะเมื่อ <id> เป็น state แรกของหน้า (ตัวที่ช่องครอบคลุมใช้จริง) ◂
   } // ◂ HR VIS-5e
   const covered = new Set([...M.states.filter((s) => !s.todoInventoryPrefix).map((s) => s.page), ...M.refusals.map((r) => r.page)]);
   const notCovered = invPages.filter((p) => !covered.has(p) && !M.excludedInventoryPages[p]);

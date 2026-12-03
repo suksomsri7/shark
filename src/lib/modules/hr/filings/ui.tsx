@@ -24,6 +24,9 @@ import {
   type FilingRequest,
 } from "./service";
 import { roNoteCls, SetReadOnly } from "../settings-ui"; // HR VIS-5d ▸ read-only values + reason (§7.3) ◂
+import { HrMonthField, HrYearField } from "../date-fields"; // HR VIS-5e · B ◂ D11 · OQ2: month / tax-year fields (B.E. shown on th, C.E. submitted)
+import { yearFieldText } from "../date-fields-rules"; // HR VIS-5e · B ◂
+import { dayLabel, periodLabel } from "../period-label"; // HR VIS-5e · B ◂ D5
 
 const btn = "btn btn-primary min-h-[44px] text-sm";
 const ghost = "btn btn-ghost min-h-[44px] text-sm";
@@ -93,6 +96,8 @@ export async function FilingSection({ systemId, sp }: { systemId: string; sp: Fi
   const t = await getTranslations("hr.filing");
   const lang = langOf(await getLocale());
   const tx = filingTextFor(lang);
+  const per = (p: string) => (/^\d{4}$/.test(p) ? yearFieldText(p, lang) : periodLabel(p, lang)); // HR VIS-5e · B ◂ D5: «พ.ย. 2569» / «Nov 2026» · a PND1A year in B.E. on th
+  const whenOf = (iso: string) => { const k = bkkTime(iso); return `${dayLabel(k.slice(0, 10), lang)} ${k.slice(11)}`; }; // HR VIS-5e · B ◂ D5: file times
   const owner = auth.active.role === "OWNER";
   const thisYear = Number(new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 4));
   const kind = sp.fk === "PND1A" || sp.fk === "SSO110" ? sp.fk : "PND1";
@@ -160,7 +165,7 @@ export async function FilingSection({ systemId, sp }: { systemId: string; sp: Fi
         {runItems.length === 0 ? <span className={muted}>{t("noRuns")}</span> : null}
         {runItems.map((r) => (
           <Link key={r.id} href={`${base}?fk=SSO110&frun=${encodeURIComponent(r.id)}#hr-filing`} className={frun === r.id ? btn : ghost} data-testid={`hr-filing-sso-${r.id}`}>
-            {r.periodKey}
+            {periodLabel(r.periodKey, lang)}{/* HR VIS-5e · B ◂ D5 */}
           </Link>
         ))}
       </div>
@@ -168,8 +173,8 @@ export async function FilingSection({ systemId, sp }: { systemId: string; sp: Fi
         <form method="get" action={`${base}#hr-filing`} className="flex flex-wrap items-end gap-2">
           <input type="hidden" name="fk" value={kind} />
           <label className={label}>
-            {kind === "PND1" ? t("month") : t("year")}
-            <input name="fp" defaultValue={fp} placeholder={kind === "PND1" ? "2026-11" : "2026"} pattern={kind === "PND1" ? "\\d{4}-\\d{2}" : "\\d{4}"} className={input} data-testid="hr-filing-period" />
+            {kind === "PND1" ? t("periodMonth") : t("periodYear")}{/* HR VIS-5e · B ◂ OQ2: month field / B.E. year field, the URL keeps YYYY-MM / C.E. */}
+            {kind === "PND1" ? <HrMonthField className="min-w-[8rem]" name="fp" defaultValue={fp} label={t("periodMonth")} testId="hr-filing-period" /> : <HrYearField name="fp" defaultValue={fp} label={t("periodYear")} testId="hr-filing-period" />}{/* HR VIS-5e · B ◂ empty field keeps a usable width */}
           </label>
           <button type="submit" className={ghost} data-testid="hr-filing-show">
             {t("show")}
@@ -177,7 +182,7 @@ export async function FilingSection({ systemId, sp }: { systemId: string; sp: Fi
         </form>
       ) : (
         <div className="flex flex-col gap-1">
-          <p className={chip} data-testid="hr-filing-untested">
+          <p className={`${chip} w-fit`} data-testid="hr-filing-untested">{/* HR VIS-5e · B ◂ the chip keeps its own width inside a column (was a full-width empty pill) */}
             {tx.untestedSso}
           </p>
           <p className={muted}>{tx.wageU}</p>
@@ -186,7 +191,7 @@ export async function FilingSection({ systemId, sp }: { systemId: string; sp: Fi
 
       {/* ── ตัวอย่าง ── */}
       {kind !== "SSO110" ? (
-        <p className={chip} data-testid="hr-filing-untested-rd">
+        <p className={`${chip} w-fit`} data-testid="hr-filing-untested-rd">{/* HR VIS-5e · B ◂ the chip keeps its own width inside a column (was a full-width empty pill) */}
           {t("untestedRd")}
         </p>
       ) : null}
@@ -194,7 +199,7 @@ export async function FilingSection({ systemId, sp }: { systemId: string; sp: Fi
       {preview && preview.ok ? (
         <div className="flex flex-col gap-3">
           <div className={box} data-testid="hr-filing-tile">
-            <span className="text-sm font-semibold">{t("tile", { kind: t(`kind_${preview.kind}`), period: preview.period })}</span>
+            <span className="text-sm font-semibold">{t("tile", { kind: t(`kind_${preview.kind}`), period: per(preview.period) })}{/* HR VIS-5e · B ◂ D5 */}</span>
             <span className="text-sm">{t("tileLine", { n: preview.lineCount, amount: baht(preview.totalSatang), tax: baht(preview.taxSatang) })}</span>
             <span className={muted}>{preview.kind === "SSO110" ? t("tileSsoNote") : t("tileTaxNote")}</span>
           </div>
@@ -284,10 +289,10 @@ export async function FilingSection({ systemId, sp }: { systemId: string; sp: Fi
           return (
             <li key={f.id} className={`${box} ${f.id === justMade ? "border-[color:var(--color-primary)]" : ""}`}>
               <span className="text-sm">
-                {t(`kind_${f.kind}`)} · {f.period} · {t("fileLine", { n: f.lineCount, amount: baht(f.totalSatang), excluded: f.excludedCount })}
+                {t(`kind_${f.kind}`)} · {per(f.period)} · {/* HR VIS-5e · B ◂ D5 */}{t("fileLine", { n: f.lineCount, amount: baht(f.totalSatang), excluded: f.excludedCount })}
               </span>
               <span className={muted}>
-                {t("fileMeta", { when: bkkTime(f.createdAt), by: f.createdByName ?? "-", downloads: f.downloads })} · {live ? t("expires", { when: bkkTime(f.expiresAt) }) : t("expired")}
+                {t("fileMeta", { when: whenOf(f.createdAt), by: f.createdByName ?? "-", downloads: f.downloads })} · {live ? t("expires", { when: whenOf(f.expiresAt) }) : t("expired")}{/* HR VIS-5e · B ◂ D5 */}
               </span>
               {live ? (
                 <a href={`${base}/filing/${encodeURIComponent(f.id)}`} download className={f.id === justMade ? btn : ghost} data-testid={`hr-filing-dl-${f.id}`}>
@@ -306,8 +311,8 @@ export async function FilingSection({ systemId, sp }: { systemId: string; sp: Fi
       </p>
       <form method="get" action={`${base}#hr-filing`} className="flex flex-wrap items-end gap-2">
         <label className={label}>
-          {t("taxYear")}
-          <input name="ty" defaultValue={String(ty)} pattern="\d{4}" className={input} data-testid="hr-taxcert-year" />
+          {t("taxYearBE")}{/* HR VIS-5e · B ◂ OQ2: B.E. on th · the form still sends ty in C.E. */}
+          <HrYearField name="ty" defaultValue={String(ty)} label={t("taxYearBE")} testId="hr-taxcert-year" />
         </label>
         <button type="submit" className={ghost} data-testid="hr-taxcert-show">
           {t("show")}
@@ -316,7 +321,7 @@ export async function FilingSection({ systemId, sp }: { systemId: string; sp: Fi
       <form action={issueTaxCertsBulkAction}>
         {hidden}
         <button type="submit" className={btn} data-testid="hr-taxcert-bulk">
-          {t("bulk", { year: ty + 543 })}
+          {t("bulk", { year: yearFieldText(String(ty), lang) })}{/* HR VIS-5e · B ◂ OQ2: th B.E. · en C.E. */}
         </button>
       </form>
       <ul className="flex flex-col gap-2" data-testid="hr-taxcert-list">
@@ -417,8 +422,8 @@ export async function FilingSettingsCard({ systemId, msg }: { systemId: string; 
   const flash = msg ? await flashOf(msg) : null;
   const L = FIELD_LABEL[lang] as Record<string, string>;
   const tv = await getTranslations("hr.setview"); // HR VIS-5d ◂
-  const text = (k: string, v: string | null | undefined, extra: Record<string, string | number> = {}) => (
-    <label key={k} className={label}>
+  const text = (k: string, v: string | null | undefined, extra: Record<string, string | number> = {}, wide = "") => ( // HR VIS-5e · B ◂ VIS-5d r3 V5: a wide field spans two columns
+    <label key={k} className={wide ? `${label} ${wide}` : label}>{/* HR VIS-5e · B ◂ VIS-5d r3 V5 */}
       {L[k] ?? k}
       <input name={k} defaultValue={v ?? ""} disabled={!owner} className={input} data-testid={`hr-filing-profile-f-${kebab(k)}`} {...extra} />
     </label>
@@ -445,26 +450,25 @@ export async function FilingSettingsCard({ systemId, msg }: { systemId: string; 
         />
       ) : null}{/* HR VIS-5d ▸ §7.3: non-owner sees values as text + the reason (the form below renders for the owner only) ◂ */}
       {owner && (<>{/* HR VIS-5d ◂ */}
-      <form action={saveFilingProfileAction} className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">{/* HR VIS-5d ▸ three columns on wide screens ◂ */}
+      <form action={saveFilingProfileAction} className="grid grid-flow-row-dense grid-cols-1 gap-x-2 gap-y-1.5 sm:grid-cols-2 xl:grid-cols-3">{/* HR VIS-5d ▸ three columns on wide screens ◂ */}{/* HR VIS-5e · B ◂ VIS-5d r3 V5: dense flow — the two wide fields leave no hole */}
         <input type="hidden" name="systemId" value={systemId} />
         {text("taxId", p?.taxId, { inputMode: "numeric", maxLength: 13 })}
         {text("branchNo", p?.branchNo ?? "000000", { inputMode: "numeric", maxLength: 6 })}
-        {text("employerName", p?.employerName, { maxLength: 100 })}
-        {text("employerAddress", p?.employerAddress, { maxLength: 300 })}
+        {text("employerName", p?.employerName, { maxLength: 100 }, "sm:max-xl:col-span-2")}{/* HR VIS-5e · B ◂ VIS-5d r1 §8.8: the company name gets the full row in the two-column layout (1024) */}
+        {text("employerAddress", p?.employerAddress, { maxLength: 300 }, "sm:col-span-2")}{/* HR VIS-5e · B ◂ VIS-5d r3 V5: the address is no longer cut */}
         {text("deptName", p?.deptName ?? "สำนักงานใหญ่", { maxLength: 80 })}
         {text("rdUserId", p?.rdUserId, { maxLength: 20 })}
         {text("ssoAccountNo", p?.ssoAccountNo, { inputMode: "numeric", maxLength: 10 })}
         {text("ssoBranchNo", p?.ssoBranchNo ?? "000000", { inputMode: "numeric", maxLength: 6 })}
         {text("signerName", p?.signerName, { maxLength: 100 })}
         {text("certPrefix", p?.certPrefix ?? "HR50", { maxLength: 8 })}
-        <label className={label}>
-          {L.formFlag}
+        <label className={`${label} sm:col-span-2`}>{/* HR VIS-5e · B ◂ VIS-5d r3 V5: the filing-channel option shows whole */}
+          <span className="flex flex-wrap items-baseline gap-x-2">{L.formFlag}<span className={muted}>{t("formFlagHint")}</span></span>{/* HR VIS-5e · B ◂ VIS-5d r3 V5: the hint sits beside the label (the wide field adds no height — pay tab stays ≤ 2400 px at 1440) */}
           <select name="rdFormFlag" defaultValue={String(p?.rdFormFlag ?? 2)} disabled={!owner} className={input} data-testid="hr-filing-profile-formflag">
             <option value="1">{t("formFlag1")}</option>
             <option value="2">{t("formFlag2")}</option>
           </select>
-          <span className={muted}>{t("formFlagHint")}</span>
-        </label>
+        </label>{/* HR VIS-5e · B ◂ VIS-5d r3 V5 */}
         <label className={label}>
           {L.slashMode}
           <select name="rdSlashMode" defaultValue={p?.rdSlashMode ?? "DASH"} disabled={!owner} className={input} data-testid="hr-filing-profile-slashmode">
@@ -518,7 +522,8 @@ export async function MyTaxCertCard() {
   const r = await listMyTaxCertificates(selfActorOf(auth));
   if (!r.ok) return null;
   const t = await getTranslations("hr.filing");
-  const tx = filingTextFor(langOf(await getLocale()));
+  const myLang = langOf(await getLocale()); // HR VIS-5e · B ◂
+  const tx = filingTextFor(myLang);
   return (
     <section className={card} data-testid="hr-mytaxcert" aria-labelledby="hr-mytaxcert-title">
       <h2 id="hr-mytaxcert-title" className="text-lg font-semibold">
@@ -529,7 +534,7 @@ export async function MyTaxCertCard() {
         {r.items.map((c) => (
           <li key={c.id} className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-sm">
-              {t("myCertLine", { year: c.taxYear + 543, docNo: c.docNo })} · {t(`certKind_${c.kind}`)}
+              {t("myCertLine", { year: yearFieldText(String(c.taxYear), myLang), docNo: c.docNo })} · {t(`certKind_${c.kind}`)}{/* HR VIS-5e · B ◂ th B.E. · en C.E. */}
             </span>
             <a href={`/app/me/hr/tax-cert/${encodeURIComponent(c.id)}`} download className={ghost} data-testid={`hr-mytaxcert-dl-${c.id}`}>
               {t("downloadPdf")}

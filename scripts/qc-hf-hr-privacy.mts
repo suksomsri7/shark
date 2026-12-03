@@ -28,6 +28,7 @@
 //
 // รัน (POS lane): bash scripts/iso.sh bash scripts/qc4.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-hf-hr-privacy.mts
 import { existsSync, readFileSync } from "node:fs";
+import { v5eBLitOk } from "./qc-hr-vis-5e-b-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · B oracle) 20 Nov R-B2 (controller) ◂
 import { spawn, spawnSync } from "node:child_process";
 import { loadLegacyQcEnv } from "./qc-env-guard.mjs";
 loadLegacyQcEnv("qc-hf-hr-privacy"); // 🔴 กัน prod
@@ -189,7 +190,10 @@ try {
   const ctxOther: Ctx = { tenantId: otherTid, systemId: hrSys.id }; // ร้าน B ถือ systemId ของร้าน A มาลอง
 
   const e1 = await hr.createEmployee(ctx, { name: `ตัวเองทดสอบ ${ts}`, position: "ช่าง", pinCode: "1234" });
-  const e2 = await hr.createEmployee(ctx, { name: `เพื่อนร่วมงาน ${ts}`, position: "แคชเชียร์", pinCode: "5678" });
+  // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ▸ Pr-11: ชื่อของ e2 ไม่มีตัวเลขจากนาฬิกา — เดิม `เพื่อนร่วมงาน ${ts}` ทำให้ JSON ของ DTO มี «5678» เองทุกครั้งที่ Date.now() มีเลขชุดนั้น (26 พ.ย. 1795678xxxxxx แดง 2 รอบ)
+  //   ⇒ ป้ายเดียวกันต่อรอบ แต่เขียนเป็นตัวอักษร a–z (ฐาน 26 ของ ts — ไม่ซ้ำกันข้ามรอบ) · regex ของ Pr-11 ไม่เปลี่ยน ◂
+  const tsTag = ((n: number) => { let o = ""; for (; n > 0; n = Math.floor(n / 26)) o = String.fromCharCode(97 + (n % 26)) + o; return o; })(ts);
+  const e2 = await hr.createEmployee(ctx, { name: `เพื่อนร่วมงาน ${tsTag}`, position: "แคชเชียร์", pinCode: "5678" }); // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂
   await prisma.hrEmployee.update({ where: { id: e1.id }, data: { linkedUserId: U.self } });
   for (const [id, nid, acct] of [
     [e1.id, "1101700000011", "1112223334"],
@@ -1231,7 +1235,7 @@ const payForm = rd("src/lib/modules/hr/PayAdjustForm.tsx");
 const hoursInput = /<input name="hours"[^>]*>/.exec(payForm)?.[0] ?? "";
 // รอบ 5b (H4) — ORACLE-EDIT (แจ้งผู้คุมงาน): ข้อเดิม "step 0.25 · min 0.25" บล็อกค่าที่ server รับจากผู้ดูเงินเดือน (0.1 / 1.3 ชม.) ⇒ เปลี่ยนเป็นข้อนี้
 chk("OT-7", "ฟอร์ม OT: ช่องชั่วโมง step any · min 0 · max 744 (ไม่บล็อกค่าที่ server รับจากผู้ดูเงินเดือน — กติกาจริงอยู่ฝั่ง server) + คำแนะนำ 'กรอกทีละ 0.25 ชม.'",
-  /type="number"/.test(hoursInput) && /step="any"/.test(hoursInput) && /min="0"/.test(hoursInput) && /max="744"/.test(hoursInput) && payForm.includes("กรอกทีละ 0.25 ชม."), "มี", hoursInput, "MINOR");
+  /type="number"/.test(hoursInput) && /step="any"/.test(hoursInput) && /min="0"/.test(hoursInput) && /max="744"/.test(hoursInput) && v5eBLitOk(payForm, "กรอกทีละ 0.25 ชม."), "มี", hoursInput, "MINOR"); // ORACLE-EDIT (HR VIS-5e · B oracle) 20 Nov R-B2 (controller): literal in source OR lane-B key with th = literal ◂
 const apSrc = rd("src/lib/modules/approval/service.ts");
 const apDecideBody = apSrc.slice(apSrc.indexOf("export async function decide("), apSrc.indexOf("// ── ตัดสินหลายใบพร้อมกัน"));
 const ownAt = apDecideBody.indexOf("isOwnHrSubject(");

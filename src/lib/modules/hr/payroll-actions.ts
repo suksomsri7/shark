@@ -23,6 +23,7 @@ import {
   type AdjustKind,
   type ApproveExpect,
   type Ctx,
+  RUN2_REVERSE_TEXT, // HR VIS-5e · D ◂
 } from "./payroll";
 import { adjustmentReplyForViewer, screenOtHoursForViewer } from "./privacy";
 import { adjustmentReplyOutOfPayScope } from "./privacy"; // HR PREPROD-1 ▸ V7 ◂
@@ -228,21 +229,22 @@ export async function approvePayrollRunAction(formData: FormData): Promise<{ ok:
 
 // ── กลับรายการเงินเดือน (APPROVED/PAID → REVERSED + กลับ JV) — WO Wave2-K ──
 // สิทธิ์ hr.payroll.approve (คนที่อนุมัติได้ = กลับรายการได้) + ด่าน canViewPayroll ใน assertHrCan
-export async function reverseRunAction(formData: FormData) {
+export async function reverseRunAction(formData: FormData): Promise<{ ok: true } | { ok: false; code: string; reason: string }> { // HR VIS-5e · D ◂ B11: คืนผลจริงของ reverseRun (ด่านสิทธิ์ยังโยนเหมือนเดิม)
   const auth = await requireTenant();
   // ทุกสาขา: รอบจ่ายเป็นของทั้งระบบ HR (HQ20 · มติ 8)
   assertHrCan(auth, "hr.payroll.reverse"); // HR H3.4 ▸ R8: กลับรายการ = คีย์ของตัวเอง (เดิมใช้คีย์อนุมัติ) ◂
   assertRunAllBranches(auth); // HR H1.1 R12 ▸ R12.3 รอบจ่ายครอบคลุมทุกสาขา ◂
   const systemId = String(formData.get("systemId") ?? "");
   const runId = String(formData.get("runId") ?? "");
-  if (!systemId || !runId) return;
-  if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }))) return; // HR PRIV-3 ▸ R6: ระบบ HR ของร้านอื่น/ไม่มีอยู่ = ไม่เขียนอะไร · รอบที่ไม่พบในระบบของเราเอง = ประวัติปฏิเสธเดิม (controller) ◂
+  if (!systemId || !runId) return { ok: false, code: "NOT_FOUND", reason: RUN2_REVERSE_TEXT.NOT_FOUND! }; // HR VIS-5e · D ◂
+  if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }))) return { ok: false, code: "NOT_FOUND", reason: RUN2_REVERSE_TEXT.NOT_FOUND! }; // HR VIS-5e · D ◂
   const reason = String(formData.get("reason") ?? "").trim() || undefined;
   const ctx: Ctx = { tenantId: auth.active.tenantId, systemId };
   // HR H0.6 ▸ R2 · OQ-5: ผู้กด (actor) ส่งเข้า service — reverseRun ลงประวัติเอง (สำเร็จ `hr.payroll.reverse` · ปฏิเสธ `hr.payroll.reverse.refused`)
   //   ⇒ ไม่ลง audit ซ้ำที่ชั้น action (เดิมกดครั้งเดียวได้ 2 แถว) · สิทธิ์เดิม hr.payroll.approve + canViewPayroll (ไม่เปลี่ยน) ◂
-  await reverseRun(ctx, runId, reason, { userId: auth.active.userId, isOwner: auth.active.role === "OWNER" });
+  const r = await reverseRun(ctx, runId, reason, { userId: auth.active.userId, isOwner: auth.active.role === "OWNER" }); // HR VIS-5e · D ◂
   revalidate(systemId);
+  return r.ok ? { ok: true } : { ok: false, code: r.code ?? "TX_FAILED", reason: r.note }; // HR VIS-5e · D ◂
 }
 
 // ── จ่ายแล้ว ──

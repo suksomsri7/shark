@@ -2,9 +2,11 @@
 //   server component ล้วน (ไม่มี "use client" — ไฟล์นี้อ่าน lifecycle.ts ได้ · client ไม่ได้รับอะไรนอกจาก HTML) · ฟอร์ม = server action ของ lifecycle-actions.ts ·
 //   ข้อความจาก src/messages hr.life · ผลการกดอ่านจาก ?life= ผ่านรายการ LIFE_MSG เท่านั้น · ไม่มีแท็บใหม่ (Q6) ◂
 import Link from "next/link";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server"; // HR VIS-5e · A ◂ + getLocale
 import { requireTenant } from "@/lib/core/context";
-import { formatDateTh, formatThaiDate, thaiDateKey } from "@/lib/ui/date";
+import { thaiDateKey } from "@/lib/ui/date"; // HR VIS-5e · A ◂
+import { dayLabel } from "./period-label"; // HR VIS-5e · A ◂ L10 · D12 วันรูปเดียวตามภาษา (th "26 พ.ย. 2569" · en "26 Nov 2026")
+import { HrDateField } from "./date-fields"; // HR VIS-5e · A ◂ D11
 import { hrViewerOf } from "./privacy";
 import {
   canOffboard,
@@ -41,7 +43,9 @@ const muted = "text-[color:var(--color-muted)]";
 const btn = "btn btn-primary min-h-[44px] text-sm";
 const ghost = "btn btn-ghost min-h-[44px] text-sm";
 // VIS-1 G: วันที่มีปี = พ.ศ. รูปสั้น (formatThaiDate "26 พ.ย. 69") เหมือนหน้าอื่นของ HR · ไม่มีปี = "26 พ.ย."
-const dateTh = (day: string | null | undefined) => (day ? formatThaiDate(`${day}T00:00:00+07:00`) : "—");
+//   HR VIS-5e · A ▸ D12: ทุกวันในการ์ด = รูปเดียว (dayLabel · ปี 4 หลัก) · ไม่มีปี = ตัดปีออกจากรูปเดียวกัน ◂
+const dateTh = (day: string | Date | null | undefined, lc: string) => (day ? dayLabel(day, lc) : "—"); // HR VIS-5e · A ◂
+const dayNoYear = (day: string, lc: string) => dayLabel(day, lc).replace(/\s\d{4}$/, ""); // HR VIS-5e · A ◂
 const dayMs = (day: string) => new Date(`${day}T00:00:00Z`).getTime();
 const daysFrom = (today: string, day: string) => Math.round((dayMs(day) - dayMs(today)) / 86_400_000);
 
@@ -66,6 +70,7 @@ export async function LifecycleDuePanel({ systemId }: { systemId: string }) {
   const due = await lifecycleDue({ tenantId: auth.active.tenantId, systemId }, hrViewerOf(auth));
   if (!due) return null;
   const t = await getTranslations("hr.life");
+  const lc = await getLocale(); // HR VIS-5e · A ◂
   const groups: { kind: LifeDueItem["kind"]; label: string }[] = [
     { kind: "PROBATION_END", label: t("due.probation") },
     { kind: "CONTRACT_END", label: t("due.contract") },
@@ -95,7 +100,7 @@ export async function LifecycleDuePanel({ systemId }: { systemId: string }) {
                       className={`inline-flex min-h-11 items-center text-xs underline-offset-2 hover:underline ${muted}`}
                     >
                       {i.name}
-                      {i.date ? ` · ${formatDateTh(`${i.date}T00:00:00+07:00`, { withYear: false })}` : ""}
+                      {i.date ? ` · ${dayNoYear(i.date, lc)}` : "" /* HR VIS-5e · A ◂ */}
                     </Link>
                   </li>
                 ))}
@@ -118,7 +123,7 @@ type ProfileProps = {
   active: boolean;
 };
 
-function Task({ t, systemId, employeeId, item, today }: { t: Awaited<ReturnType<typeof getTranslations>>; systemId: string; employeeId: string; item: ChecklistItem; today: string }) {
+function Task({ t, systemId, employeeId, item, today, lc }: { t: Awaited<ReturnType<typeof getTranslations>>; systemId: string; employeeId: string; item: ChecklistItem; today: string; lc: string }) { // HR VIS-5e · A ◂ + lc
   const late = !item.done && item.dueDate && item.dueDate < today;
   return (
     <form action={setTaskDoneAction} className="contents">
@@ -139,7 +144,7 @@ function Task({ t, systemId, employeeId, item, today }: { t: Awaited<ReturnType<
         <span className="min-w-0 flex-1 truncate">{item.title}</span>
         {item.hasCard && <span className={`text-xs font-normal ${muted}`}>{t("checklist.card")}</span>}
         {!item.done && item.dueDate && (
-          <span className={`text-xs font-normal ${late ? "text-[color:var(--color-danger)]" : muted}`}>{formatDateTh(`${item.dueDate}T00:00:00+07:00`, { withYear: false })}</span>
+          <span className={`text-xs font-normal ${late ? "text-[color:var(--color-danger)]" : muted}`}>{dayNoYear(item.dueDate, lc) /* HR VIS-5e · A ◂ */}</span>
         )}
       </button>
     </form>
@@ -158,6 +163,7 @@ export async function LifecycleBanner({ systemId, employeeId, life, active }: Pr
   const isSelf = await isLinkedTo(ctx, viewer.userId, employeeId);
   const records = canSeeLifecycle(viewer);
   const t = await getTranslations("hr.life");
+  const lc = await getLocale(); // HR VIS-5e · A ◂
   const today = thaiDateKey(new Date());
   const hidden = (
     <>
@@ -178,21 +184,21 @@ export async function LifecycleBanner({ systemId, employeeId, life, active }: Pr
     <div data-testid="hr-life-banner" className={`flex flex-wrap items-center gap-3 rounded-2xl border-[1.5px] px-4 py-3 ${tone}`}>
       <div className="min-w-0 flex-1">
         {probation ? (
-          <b className="block text-[color:var(--color-accent)]">{t("banner.probation", { date: dateTh(probation), left: leftText })}</b>
+          <b className="block text-[color:var(--color-accent)]">{t("banner.probation", { date: dateTh(probation, lc /* HR VIS-5e · A ◂ */), left: leftText })}</b>
         ) : ended ? (
           <b className={`block ${head}`}>{t("ended.title")}</b>
         ) : (
           <b className={`block ${head}`}>
-            {t("banner.contract", { date: dateTh(life.contractEndAt) })} · {cLeftText}
+            {t("banner.contract", { date: dateTh(life.contractEndAt, lc /* HR VIS-5e · A ◂ */) })} · {cLeftText}
           </b>
         )}
         <small className="mt-1 block text-[color:var(--color-ink-soft)]">
-          {life.startDate ? t("banner.start", { date: dateTh(life.startDate) }) : ""}
-          {probation && life.contractEndAt ? ` · ${t("banner.contract", { date: dateTh(life.contractEndAt) })}` : ""}
+          {life.startDate ? t("banner.start", { date: dateTh(life.startDate, lc /* HR VIS-5e · A ◂ */) }) : ""}
+          {probation && life.contractEndAt ? ` · ${t("banner.contract", { date: dateTh(life.contractEndAt, lc /* HR VIS-5e · A ◂ */) })}` : ""}
         </small>
         {ended && life.offboard && (
           <small className="mt-1 block">
-            {t("ended.detail", { date: dateTh(life.offboard.endDate), reason: life.offboard.reason ? t(`reason.${life.offboard.reason}`) : "—" })}
+            {t("ended.detail", { date: dateTh(life.offboard.endDate, lc /* HR VIS-5e · A ◂ */), reason: life.offboard.reason ? t(`reason.${life.offboard.reason}`) : "—" })}
             {life.offboard.note ? ` · ${t("ended.note", { note: life.offboard.note })}` : ""}
           </small>
         )}
@@ -222,6 +228,7 @@ export async function LifecycleProfile({ systemId, employeeId, life, active }: P
   const offOk = canOffboard(viewer) && active && !isSelf;
   if (!ops && !offOk) return null;
   const t = await getTranslations("hr.life");
+  const lc = await getLocale(); // HR VIS-5e · A ◂
   const today = thaiDateKey(new Date());
   const [check, notes, policy] = await Promise.all([
     ops ? listChecklist(ctx, viewer, employeeId) : Promise.resolve(null),
@@ -254,7 +261,7 @@ export async function LifecycleProfile({ systemId, employeeId, life, active }: P
               </div>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {check.onboarding.map((x) => (
-                  <Task key={x.id} t={t} systemId={systemId} employeeId={employeeId} item={x} today={today} />
+                  <Task key={x.id} t={t} systemId={systemId} employeeId={employeeId} item={x} today={today} lc={lc} /* HR VIS-5e · A ◂ */ />
                 ))}
               </div>
               {policy.kanban.enabled && <p className={`text-xs ${muted}`}>{t("checklist.kanbanOn")}</p>}
@@ -277,7 +284,7 @@ export async function LifecycleProfile({ systemId, employeeId, life, active }: P
               {check.offboarding.length > 0 ? (
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {check.offboarding.map((x) => (
-                    <Task key={x.id} t={t} systemId={systemId} employeeId={employeeId} item={x} today={today} />
+                    <Task key={x.id} t={t} systemId={systemId} employeeId={employeeId} item={x} today={today} lc={lc} /* HR VIS-5e · A ◂ */ />
                   ))}
                 </div>
               ) : records ? (
@@ -306,7 +313,7 @@ export async function LifecycleProfile({ systemId, employeeId, life, active }: P
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="rounded-full border px-2 py-0.5 text-xs">{t(`notes.kinds.${n.kind}`)}</span>
                   <b className="min-w-0 flex-1 truncate">{n.title}</b>
-                  <span className={`text-xs ${muted}`}>{formatThaiDate(n.createdAt)}</span>
+                  <span className={`text-xs ${muted}`}>{dateTh(n.createdAt, lc) /* HR VIS-5e · A ◂ */}</span>
                 </div>
                 <p className="mt-1 whitespace-pre-wrap">{n.body}</p>
                 <p className={`mt-1 text-xs ${muted}`}>
@@ -315,7 +322,7 @@ export async function LifecycleProfile({ systemId, employeeId, life, active }: P
                     n.score !== null ? t("notes.scoreOf", { n: n.score }) : null,
                     n.authorName ? t("notes.by", { name: n.authorName }) : null,
                     n.visibleToEmployee ? t("notes.shown") : t("notes.hidden"),
-                    n.acknowledgedAt ? t("notes.acked", { date: formatThaiDate(n.acknowledgedAt) }) : null,
+                    n.acknowledgedAt ? t("notes.acked", { date: dateTh(n.acknowledgedAt, lc) }) /* HR VIS-5e · A ◂ */ : null,
                   ]
                     .filter(Boolean)
                     .join(" · ")}
@@ -388,7 +395,7 @@ export async function LifecycleProfile({ systemId, employeeId, life, active }: P
             {hidden}
             <label className={`flex flex-col gap-1 text-xs ${muted}`}>
               {t("offboard.date")}
-              <input type="date" name="endDate" max={today} defaultValue={today} data-testid="hr-life-offboard-date" className="input min-h-11" />
+              <HrDateField name="endDate" max={today} defaultValue={today} testId="hr-life-offboard-date" label={t("offboard.date")} /* HR VIS-5e · A ◂ D11 */ />
             </label>
             <p className={`text-xs ${muted}`}>{t("offboard.future")}</p>
             <label className={`flex flex-col gap-1 text-xs ${muted}`}>
@@ -410,9 +417,10 @@ export async function LifecycleProfile({ systemId, employeeId, life, active }: P
             </label>
             {/* r2-1: ร้านตั้งให้ถอนสิทธิ์ ⇒ เฉพาะเจ้าของร้านเลือกไม่ถอนได้ (คนอื่นเห็นช่องติ๊กแบบล็อก + ค่าที่ส่งจริง) */}
             <label className="flex min-h-11 items-center gap-2 text-sm">
-              <input type="checkbox" name="revokeAccess" defaultChecked={policy.revokeAppAccess} disabled={policy.revokeAppAccess && viewer.role !== "OWNER"} data-testid="hr-life-offboard-access" className="h-5 w-5" />
+              <input type="checkbox" name="revokeAccess" defaultChecked={policy.revokeAppAccess} disabled={policy.revokeAppAccess && viewer.role !== "OWNER"} aria-describedby={policy.revokeAppAccess && viewer.role !== "OWNER" ? "hr-life-offboard-access-why" : undefined} /* HR VIS-5e · A ◂ */ data-testid="hr-life-offboard-access" className="h-5 w-5" />
               {t("offboard.access")}
             </label>
+            {policy.revokeAppAccess && viewer.role !== "OWNER" && <p id="hr-life-offboard-access-why" className={`text-xs ${muted}`}>{t("settings.ownerSwitch")}</p> /* HR VIS-5e · A ◂ B1 เหตุผลของช่องที่ล็อก (ข้อความเดิมของการ์ดตั้งค่า) */}
             {policy.revokeAppAccess && viewer.role !== "OWNER" && <input type="hidden" name="revokeAccess" value="on" />}
             <div role="note" className="rounded-lg border border-[color:var(--color-danger)] px-3 py-2 text-xs">
               <p>{t("offboard.effects")}</p>
@@ -484,11 +492,11 @@ function SettingsForm({ systemId, pol, boards, t, tv, editable, owner }: { syste
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className={`flex flex-col gap-1 text-xs ${muted}`}>
               {t("settings.leadProbation")}
-              <input type="number" name="probationLeadDays" min={0} max={90} defaultValue={pol.probationLeadDays} data-testid="hr-life-lead-probation" className="input min-h-11" />
+              <input type="number" name="probationLeadDays" min={0} max={90} defaultValue={pol.probationLeadDays} data-testid="hr-life-lead-probation" className="input min-h-11 text-[color:var(--color-ink)]" />{/* HR VIS-5e · A ◂ 5d-N4 ค่าในช่องเป็นสีตัวอักษรปกติ */}
             </label>
             <label className={`flex flex-col gap-1 text-xs ${muted}`}>
               {t("settings.leadContract")}
-              <input type="number" name="contractLeadDays" min={0} max={180} defaultValue={pol.contractLeadDays} data-testid="hr-life-lead-contract" className="input min-h-11" />
+              <input type="number" name="contractLeadDays" min={0} max={180} defaultValue={pol.contractLeadDays} data-testid="hr-life-lead-contract" className="input min-h-11 text-[color:var(--color-ink)]" />{/* HR VIS-5e · A ◂ 5d-N4 ค่าในช่องเป็นสีตัวอักษรปกติ */}
             </label>
           </div>
           <label className="flex min-h-11 items-center gap-2 text-sm">
@@ -498,7 +506,7 @@ function SettingsForm({ systemId, pol, boards, t, tv, editable, owner }: { syste
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className={`flex flex-col gap-1 text-xs ${muted}`}>
               {t("settings.board")}
-              <select name="boardId" defaultValue={pol.kanban.boardId ?? ""} className="input min-h-11">
+              <select name="boardId" defaultValue={pol.kanban.boardId ?? ""} className="input min-h-11 text-[color:var(--color-ink)]">{/* HR VIS-5e · A ◂ 5d-N4 */}
                 <option value="">{t("settings.noBoard")}</option>
                 {boards.map((b) => (
                   <option key={b.id} value={b.id}>
@@ -509,7 +517,7 @@ function SettingsForm({ systemId, pol, boards, t, tv, editable, owner }: { syste
             </label>
             <label className={`flex flex-col gap-1 text-xs ${muted}`}>
               {t("settings.assign")}
-              <select name="assignTo" defaultValue={pol.assignTo} className="input min-h-11">
+              <select name="assignTo" defaultValue={pol.assignTo} className="input min-h-11 text-[color:var(--color-ink)]">{/* HR VIS-5e · A ◂ 5d-N4 */}
                 <option value="UNIT_MANAGER">{t("settings.assignManager")}</option>
                 <option value="OWNER">{t("settings.assignOwner")}</option>
               </select>

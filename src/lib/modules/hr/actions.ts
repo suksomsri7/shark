@@ -31,6 +31,7 @@ import { kioskClock } from "./clock"; // HR H2.4 ▸ R9 kiosk · r2 ▸ R1 ช�
 import { canRunKiosk, KIOSK_REFUSED_TEXT } from "./clock-settings"; // VIS-1 C ▸ ด่านจอลงเวลา ◂
 import { LIFE_TEXT, offboardEmployee } from "./lifecycle"; // HR PRIV-3 ▸ + LIFE_TEXT (R12) ◂ // HR H4.4 ▸ R9 ลบ/สถานะสิ้นสุด = สิ้นสุดการจ้างทางเดียว (PIN · สิทธิ์แอป · คำขอค้าง ในธุรกรรมเดียว) ◂
 import { thaiDateKey } from "@/lib/ui/date"; // HR H4.4 ◂
+import thMessages from "@/messages/th/common.json"; // HR VIS-5e · D ◂
 import { employeeProfileInputFromForm, hrPageAccessOf, hrViewerOf } from "./privacy"; // HR PRIV-3 ▸ + hrPageAccessOf (ยื่นใบลาแทน) ◂
 import { hrTargetOwned } from "./hr-target"; // HR PRIV-3 ▸ R12 ◂
 import { activeLeavePolicies, attachLeaveFile, leaveAttachmentLink } from "./leave"; // HR H2.7 ▸ R10 ไฟล์แนบใบลา ◂
@@ -413,10 +414,10 @@ export async function kioskClockAction(systemId: string, _prev: KioskState, form
 //   ผู้จัดการ/เจ้าของ/ผู้ถือคีย์ข้างต้น ยื่นแทนพนักงานของระบบนี้ได้ (ระบบอื่น/ร้านอื่น = ไม่พบ — ตรวจใน requestLeave) + "ยื่นโดย" (filedById)
 //   ผู้กด (auth user id) ส่งเข้า requestLeave เสมอ ⇒ ผู้ยื่นในสายอนุมัติ = user id (R2) · ปฏิเสธ = โยน HrLeaveRequestError (ข้อความไทย) ◂
 const LEAVE_NO_EMPLOYEE = "บัญชีของคุณยังไม่ได้ผูกกับรายชื่อพนักงาน — ให้ผู้จัดการยื่นใบลาแทน หรือขอให้ผู้ดูแลผูกบัญชีก่อน";
-export async function requestLeaveAction(formData: FormData) {
+export async function requestLeaveAction(formData: FormData): Promise<{ ok: true } | { ok: false; code: string; reason: string }> { // HR VIS-5e · D ◂ F2-3: ปฏิเสธ = คืนผล { ok:false, code, reason } ไม่โยน
   const auth = await requireTenant();
   // ทุกสาขา: ด่านคีย์ระดับร้าน — ยื่นแทนคนอื่นตรวจสาขา (ณ วันเริ่มลา) ด้วย hrTarget ด้านล่าง · ยื่นของตัวเอง = แถวของตัวเอง
-  assertHrCan(auth, "hr.leave.request");
+  if (!evaluate(memberOf(auth), { module: "hr", action: "hr.leave.request" })) return leaveRefusal("noPermission"); // HR VIS-5e · D ◂ F2-3: ด่านเดิม (คีย์ระดับร้าน) — ไม่ผ่าน = คืนผลเดียวกันทุกคน
   const onBehalf = hrPageAccessOf(hrViewerOf(auth)).leaveOnBehalf; // HR PRIV-3 ▸ ยื่นแทน = สองคีย์เดิม (hr.employee.create ∨ hr.leave.decide) ย้ายไปที่ privacy.ts ที่เดียว — ฟอร์มหน้าใบลาใช้ค่าเดียวกัน ◂
   let systemId = String(formData.get("systemId") ?? "");
   const posted = onBehalf ? String(formData.get("employeeId") ?? "").trim() : ""; // พนักงานทั่วไป: ไม่อ่านช่องนี้เลย
@@ -424,16 +425,22 @@ export async function requestLeaveAction(formData: FormData) {
   const type = (LEAVE_TYPES.has(rawType as HrLeaveType) ? rawType : "PERSONAL") as HrLeaveType;
   const fromDate = String(formData.get("fromDate") ?? "").trim();
   const toDate = String(formData.get("toDate") ?? "").trim();
-  if (!systemId || !fromDate || !toDate) return;
+  if (!systemId || !fromDate || !toDate) return { ok: true }; // HR VIS-5e · D ◂ F2-3: ฟอร์มไม่ครบ = ไม่ทำอะไรตามเดิม
   let employeeId = posted;
   if (employeeId) {
     // HR H1.1 ▸ R5: ยื่นแทน = แถวที่มีวันที่ ⇒ สาขาประจำ หรือยืมตัวที่ครอบวันเริ่มลา ◂
-    const t = await hrTarget(auth, { tenantId: auth.active.tenantId, systemId }, employeeId, /^\d{4}-\d{2}-\d{2}$/.test(fromDate) ? new Date(`${fromDate}T00:00:00Z`) : new Date());
-    assertHrCan(auth, "hr.leave.request", t.unitId);
+    let t: { unitId?: string }; // HR VIS-5e · D ◂ G1: เป้าหมายนอกสาขา ณ วันเริ่มลา (HrBranchError) = ผลไม่มีสิทธิ์ ไบต์เดียวกับด่านคีย์ ไม่มีรหัสสาขา
+    try { // HR VIS-5e · D ◂ G1
+      t = await hrTarget(auth, { tenantId: auth.active.tenantId, systemId }, employeeId, /^\d{4}-\d{2}-\d{2}$/.test(fromDate) ? new Date(`${fromDate}T00:00:00Z`) : new Date()); // HR VIS-5e · D ◂ G1
+    } catch (e) { // HR VIS-5e · D ◂ G1
+      if (branchText(e)) return leaveRefusal("noPermission"); // HR VIS-5e · D ◂ G1
+      throw e; // HR VIS-5e · D ◂ G1
+    } // HR VIS-5e · D ◂ G1
+    if (!evaluate(memberOf(auth), { module: "hr", action: "hr.leave.request", ...(t.unitId ? { unitId: t.unitId } : {}) })) return leaveRefusal("noPermission"); // HR VIS-5e · D ◂ F2-3: ด่านเดิม (คีย์ ณ สาขาของเป้าหมาย) — ผลเดียวกับด่านแรก ไม่มีรหัสสาขา
   }
   if (!employeeId) {
     const own = await employeeOfUser(auth.active.tenantId, auth.active.userId);
-    if (!own) throw new HrLeaveRequestError(LEAVE_NO_EMPLOYEE);
+    if (!own) return leaveRefusalOf(LEAVE_NO_EMPLOYEE); // HR VIS-5e · D ◂ F2-3
     employeeId = own.employeeId;
     systemId = own.systemId; // ใบลาอยู่ในระบบ HR ของแถวพนักงานตัวเอง
   }
@@ -441,6 +448,7 @@ export async function requestLeaveAction(formData: FormData) {
   // VIS-1 D3 ▸ ฟอร์มมีช่องประเภทช่องเดียว: ส่งประเภทการลา (policyId) โดยไม่มี type ⇒ หมวด = หมวดของประเภทนั้น (ไม่พบ = ตามเดิม · planLeaveRequest ตอบ policyNf เอง) ◂
   const postedPolicy = String(formData.get("policyId") ?? "").trim();
   const leaveType = !formData.has("type") && postedPolicy ? ((await activeLeavePolicies(ctx)).find((p) => p.id === postedPolicy)?.category ?? type) : type;
+  try { // HR VIS-5e · D ◂ F2-3: คำปฏิเสธของ requestLeave (HrLeaveRequestError) = คืนผล · ข้อผิดพลาดอื่นโยนต่อ
   await requestLeave(ctx, {
     employeeId,
     actorUserId: auth.active.userId,
@@ -454,7 +462,20 @@ export async function requestLeaveAction(formData: FormData) {
     hours: String(formData.get("hours") ?? "").trim() || null,
     // ◂ HR H2.7
   });
+  } catch (e) { // HR VIS-5e · D ◂ F2-3
+    if (e instanceof HrLeaveRequestError) return leaveRefusalOf(e.message);
+    throw e;
+  }
   revalidate(systemId);
+  return { ok: true }; // HR VIS-5e · D ◂ F2-3
+}
+// HR VIS-5e · D ▸ F2-3: รหัสผลของการยื่นใบลา = คีย์ของ hr.leave.requestMsg ที่ข้อความไทยตรงกับคำปฏิเสธเดิมทุกตัวอักษร (ไม่พบ = failed) ◂
+const REQUEST_MSG = thMessages.hr.leave.requestMsg as Record<string, string>; // HR VIS-5e · D ◂
+function leaveRefusal(code: string): { ok: false; code: string; reason: string } { // HR VIS-5e · D ◂
+  return { ok: false, code, reason: REQUEST_MSG[code] ?? "" };
+}
+function leaveRefusalOf(reason: string): { ok: false; code: string; reason: string } { // HR VIS-5e · D ◂
+  return { ok: false, code: Object.entries(REQUEST_MSG).find(([k, t]) => k !== "noPermission" && t === reason)?.[0] ?? "failed", reason };
 }
 
 // HR H2.7 ▸ R10 (Q10) · r2 มติ D3: ไฟล์แนบใบลาปิดในใบนี้ — สองทางนี้ปฏิเสธทุกครั้งด้วยข้อความไทยคงที่ ไม่รับรหัสไฟล์ ไม่เขียนอะไร ไม่สร้างลิงก์ ·
@@ -479,15 +500,20 @@ export async function leaveAttachmentLinkAction(formData: FormData): Promise<Lea
 // HR H0.7 ▸ R5: ผู้ยื่นยกเลิกใบลาของตัวเอง (ปุ่มในหน้า "อนุมัติ" → คำขอของฉัน) — ตัวกันอยู่ใน cancelLeave (ผู้ยื่นเท่านั้น · ยังรอ ·
 //   ใบของเจ้าของร้านที่ยังไม่ถึงวันลา) · ร้าน = ร้านที่ล็อกอินอยู่ · ไม่ผ่าน = โยนข้อความไทยคงที่ (ไม่ส่งข้อความระบบ) ◂
 const CANCEL_FORM_INVALID = "ข้อมูลใบลาไม่ครบ กรุณาเปิดหน้าใหม่แล้วลองอีกครั้ง";
-export async function cancelLeaveAction(formData: FormData): Promise<void> {
+export async function cancelLeaveAction(formData: FormData): Promise<{ ok: true } | { ok: false; code: string; reason: string }> { // HR VIS-5e · D ◂ B2: refusal = result
   const auth = await requireTenant();
   const systemId = String(formData.get("systemId") ?? "");
   const leaveId = String(formData.get("leaveId") ?? "");
-  if (!systemId || !leaveId) throw new HrLeaveRequestError(CANCEL_FORM_INVALID);
+  if (!systemId || !leaveId) return { ok: false, code: cancelCodeOf(CANCEL_FORM_INVALID), reason: CANCEL_FORM_INVALID }; // HR VIS-5e · D ◂
   const res = await cancelLeave({ tenantId: auth.active.tenantId, systemId }, leaveId, { actorUserId: auth.active.userId, hideForeign: true }); // HR PRIV-3 ▸ R7 ◂
-  if (!res.ok) throw new HrLeaveRequestError(res.reason);
+  if (!res.ok) return { ok: false, code: cancelCodeOf(res.reason), reason: res.reason }; // HR VIS-5e · D ◂
   revalidate(systemId);
   revalidatePath("/app/approvals");
+  return { ok: true }; // HR VIS-5e · D ◂
+}
+/** ข้อความปฏิเสธ → รหัส (คีย์ hr.leave.cancelMsg ที่ค่าไทยตรงทุกไบต์) · ไม่รู้จัก = failed */ // HR VIS-5e · D ◂
+function cancelCodeOf(reason: string): string { // HR VIS-5e · D ◂
+  return Object.entries(thMessages.hr.leave.cancelMsg as Record<string, string>).find(([, t]) => t === reason)?.[0] ?? "failed";
 }
 
 // ── อนุมัติ/ปฏิเสธการลา — availability เปลี่ยนเฉพาะเมื่ออนุมัติ (C-2) ──

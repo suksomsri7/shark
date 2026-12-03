@@ -2,6 +2,7 @@
 // ⚠️ Oracle under change control — builder: ask for an ORACLE-EDIT (check id · exact hunk · reason), never edit.
 // Notes: ledger/wo-notes/hr-H4.3-oracle.md (names/shapes pinned where the brief left them open)
 import { existsSync } from "node:fs";
+import { vis5eFrozen as v5eFrozen } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · A · mop-up round 21 Nov) ▸ shared helper for "unchanged / marked since base" checks ◂
 import { vis5eOk } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov: VIS5E_ALLOW (brief §7.8) ◂
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
@@ -265,6 +266,7 @@ export function runStatic(chk: Chk, ck: Ck, BASE: string, IN_BASE: boolean): voi
         // ORACLE-EDIT (HR-PRIV-2 · controller) S1.7: in base only — labor.ts hunks carrying "HR PRIV-2" (pay-scope helper) are accepted; no other file, unmarked still fails ◂
         if (IN_BASE && f === F.labor && h.added.some((l) => /HR PRIV-2/.test(l))) return; // ORACLE-EDIT (HR-PRIV-2 · controller) ◂
         if (IN_BASE && f === F.laborUi && h.added.some((l) => l.includes("HR VIS-5d") && l.includes("◂"))) return; // ORACLE-EDIT (HR VIS-5d · controller) S1.7: labor-ui.tsx LaborSettingsCard hunks of VIS-5d (in base only · no other file) ◂
+        if (IN_BASE && v5eFrozen("h4.3 S1.7", f, BASE)) return; // ORACLE-EDIT (HR VIS-5e · A · mop-up round 21 Nov) S1.7 ▸ controller ruling: labor-ui.tsx (NAMED for this check in VIS5E_FROZEN_SRC — no other file) may carry lane-A hunks for Y10 / VIS-5d r1 N5 when EVERY hunk of the file adds a line "HR VIS-5e · A … ◂" (vis5eOk) — an unmarked hunk or another lane's marker still falls through to the old rule and fails ◂
         if (l3InDecide(f, h)) return; // ORACLE-EDIT (HR LEAVE-3 · controller) S1.7 (r3 W9): in base only — tools.ts / proposals.ts hunks carrying "HR LEAVE-3" accepted only inside the approval_decide tool / payload type / dispatch; no other file ◂
         if (!h.added.some((l) => (IN_BASE ? anyMark : re).test(l) || (IN_BASE && f === F.labor && /HR HF-SSO/.test(l)))) bad.push(`${f.split("/").pop()}#${i}:unmarked`); // ORACLE-EDIT (HR HF-SSO · controller fix2) S1.7: "HR HF-SSO" counts only in labor.ts (was: any judged file via anyMark) ◂
       });

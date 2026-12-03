@@ -4,8 +4,8 @@
 //   ไม่อนุมัติ = ต้องใส่เหตุผล · ผลต่อรายการ = ข้อความของชนิดนั้นทุกไบต์ · ไฟล์นี้ไม่ import อะไรที่ถึงฐานข้อมูล ◂
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
-import { formatThaiDate, formatThaiTime } from "@/lib/ui/date";
+import { useLocale, useTranslations } from "next-intl"; // HR VIS-5e · A ◂ + useLocale
+import { formatShortDate, formatThaiTime } from "@/lib/ui/date"; // HR VIS-5e · A ◂ L10 วันตามภาษาของจอ (th พ.ศ. · en ค.ศ.)
 import { decideInboxAction } from "./inbox-actions";
 import { INBOX_BATCH_MAX, type InboxDecision, type InboxItem, type InboxResult } from "./inbox-shared";
 import { INBOX_ADJ_KINDS, INBOX_ADJ_SOURCES, INBOX_CORR_ACTIONS, INBOX_CORR_KINDS, INBOX_LEAVE_CATEGORIES, INBOX_OT_DAYCLASS, INBOX_OT_TIMING, inboxCode, inboxInlineDecide, inboxSummary } from "./inbox-shared"; // HR H2.12 ▸ VIS-2 ป้ายแทนรหัสดิบ + สรุปร่วม ◂
@@ -19,7 +19,7 @@ const hm = (iso: string) => formatThaiTime(iso);
 const minHm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 const baht = (s: number) => `฿${(s / 100).toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 // HR H2.12 ▸ VIS-2 งวด "2026-11" → "พ.ย. 2569" (ค่าที่อ่านไม่ออก = ค่าเดิม) ◂
-const monthLabel = (p: string) => (/^\d{4}-\d{2}$/.test(p) ? new Date(`${p}-01T00:00:00Z`).toLocaleDateString("th-TH", { month: "short", year: "numeric", timeZone: "UTC" }) : p);
+const monthLabel = (p: string, lc: string) => (/^\d{4}-\d{2}$/.test(p) ? new Date(`${p}-01T00:00:00Z`).toLocaleDateString(lc === "en" ? "en-GB" : "th-TH", { month: "short", year: "numeric", timeZone: "UTC" }) : p); // HR VIS-5e · A ◂ en "Nov 2026"
 
 /** ค่าแบบมีป้ายกำกับ (VIS-1 A2) — ป้ายเสมอ ค่าว่าง = "—" */
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
@@ -33,6 +33,8 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 
 function Detail({ it }: { it: InboxItem }) {
   const t = useTranslations("hr.inbox");
+  const lc = useLocale(); // HR VIS-5e · A ◂
+  const day = (d: string) => formatShortDate(d, lc); // HR VIS-5e · A ◂
   const tc = useTranslations("hr.settings.categories"); // HR H2.12 ▸ VIS-2 ป้ายหมวดการลาของโมดูลตั้งค่า ◂
   const d = it.detail as Any;
   const none = t("f.none");
@@ -41,7 +43,7 @@ function Detail({ it }: { it: InboxItem }) {
     const to = String(d.toDate);
     return (
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Field label={t("f.dates")}>{from === to ? formatThaiDate(from) : `${formatThaiDate(from)} – ${formatThaiDate(to)}`}</Field>
+        <Field label={t("f.dates")}>{from === to ? day(from) : `${day(from)} – ${day(to)}` /* HR VIS-5e · A ◂ */}</Field>
         <Field label={t("f.days")}>{d.days ? t("f.daysN", { n: String(d.days) }) : none}{d.halfDay ? ` · ${t("f.halfDay")}` : ""}{d.hours ? ` · ${String(d.hours)} ${t("f.hours")}` : ""}</Field>
         <Field label={t("f.policy")}>{d.policyName ? String(d.policyName) : inboxCode(INBOX_LEAVE_CATEGORIES, d.category) ? tc(inboxCode(INBOX_LEAVE_CATEGORIES, d.category)!) : none /* HR H2.12 ▸ VIS-2 ◂ */}</Field>
         {"reason" in d && <Field label={t("f.reason")}>{String(d.reason ?? none)}</Field>}
@@ -53,7 +55,7 @@ function Detail({ it }: { it: InboxItem }) {
     const bp = typeof d.multiplierBp === "number" ? d.multiplierBp : null;
     return (
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Field label={t("f.otDate")}>{formatThaiDate(String(d.date))}</Field>
+        <Field label={t("f.otDate")}>{day(String(d.date)) /* HR VIS-5e · A ◂ */}</Field>
         <Field label={t("f.otTime")}>{`${hm(String(d.startAt))}–${hm(String(d.endAt))}`}</Field>
         <Field label={t("f.otMin")}>{t("f.otMinN", { n: String(d.requestedMin) })}</Field>
         <Field label={t("f.otRate")}>{bp ? t("f.otRateN", { n: String(bp / 10000) }) : t("f.otRateNone")}</Field>
@@ -66,7 +68,7 @@ function Detail({ it }: { it: InboxItem }) {
   if (it.type === "SWAP") {
     const side = (s: unknown) => {
       const x = s as Any | null;
-      return x ? `${formatThaiDate(String(x.date))} · ${String(x.shiftName ?? "")} ${minHm(Number(x.startMin))}–${minHm(Number(x.endMin))}` : t("f.swapHidden");
+      return x ? `${day(String(x.date))} · ${String(x.shiftName ?? "")} ${minHm(Number(x.startMin))}–${minHm(Number(x.endMin))}` : t("f.swapHidden"); // HR VIS-5e · A ◂
     };
     return (
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -84,7 +86,7 @@ function Detail({ it }: { it: InboxItem }) {
     return (
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Field label={t("f.corrAction")}>{`${inboxCode(INBOX_CORR_ACTIONS, action) ? t(`f.${inboxCode(INBOX_CORR_ACTIONS, action)!}`) : none} · ${inboxCode(INBOX_CORR_KINDS, kind) ? t(`f.${inboxCode(INBOX_CORR_KINDS, kind)!}`) : none}`}</Field>
-        <Field label={t("f.corrDay")}>{d.day ? formatThaiDate(String(d.day)) : none}</Field>
+        <Field label={t("f.corrDay")}>{d.day ? day(String(d.day)) : none /* HR VIS-5e · A ◂ */}</Field>
         <Field label={t("f.original")}>{d.originalAt ? hm(String(d.originalAt)) : none}</Field>
         <Field label={t("f.proposed")}>{d.proposedAt ? hm(String(d.proposedAt)) : none}</Field>
         <Field label={t("f.reason")}>{String(d.reason ?? none)}</Field>
@@ -100,7 +102,7 @@ function Detail({ it }: { it: InboxItem }) {
     return (
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Field label={t("f.certPurpose")}>{p ? t(`f.cert${p}` as "f.certGENERAL") : none}</Field>
-        <Field label={t("f.certRequestedAt")}>{d.requestedAt ? formatThaiDate(String(d.requestedAt)) : none}</Field>
+        <Field label={t("f.certRequestedAt")}>{d.requestedAt ? day(String(d.requestedAt)) : none /* HR VIS-5e · A ◂ */}</Field>
       </div>
     );
   }
@@ -110,9 +112,9 @@ function Detail({ it }: { it: InboxItem }) {
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
       <Field label={t("f.adjKind")}>{inboxCode(INBOX_ADJ_KINDS, d.kind) ? t(`adjKinds.${inboxCode(INBOX_ADJ_KINDS, d.kind)!}`) : none /* HR H2.12 ▸ VIS-2 ◂ */}</Field>
       <Field label={t("f.amount")}>{baht(Number(d.amountSatang))}</Field>
-      <Field label={t("f.period")}>{monthLabel(String(d.periodKey))}</Field>
+      <Field label={t("f.period")}>{monthLabel(String(d.periodKey), lc) /* HR VIS-5e · A ◂ */}</Field>
       <Field label={t("f.source")}>{inboxCode(INBOX_ADJ_SOURCES, src) ? t(`f.${inboxCode(INBOX_ADJ_SOURCES, src)!}`) : none}</Field>
-      {consent && <Field label={t("f.consent")}>{`${String(consent.ref)} · ${formatThaiDate(String(consent.at))}`}</Field>}
+      {consent && <Field label={t("f.consent")}>{`${String(consent.ref)} · ${day(String(consent.at))}` /* HR VIS-5e · A ◂ */}</Field>}
       {consent?.employeeEnded === true && (
         <p role="note" className="col-span-full text-sm text-[color:var(--color-danger)]">
           {t("f.employeeEnded")}
@@ -126,10 +128,12 @@ function Detail({ it }: { it: InboxItem }) {
 // HR H2.12 ▸ VIS-2 สรุป 1 บรรทัด (ตัวสรุปร่วม inboxSummary) — ใคร = ชื่อบนการ์ด · ชนิด · วัน/ช่วง · ชม./วัน · ฿ เฉพาะเมื่อ DTO มียอด (ผู้ดูเงินเดือน) ◂
 function Summary({ it }: { it: InboxItem }) {
   const t = useTranslations("hr.inbox");
+  const lc = useLocale(); // HR VIS-5e · A ◂
+  const day = (d: string) => formatShortDate(d, lc); // HR VIS-5e · A ◂
   const tc = useTranslations("hr.settings.categories");
   const sm = inboxSummary(it);
   if (!sm) return <p data-testid={`hr-inbox-summary-${it.id}`} className={`text-sm ${muted}`}>{t("sum.none")}</p>;
-  const range = (a: string, b: string) => (a === b ? formatThaiDate(a) : `${formatThaiDate(a)} – ${formatThaiDate(b)}`);
+  const range = (a: string, b: string) => (a === b ? day(a) : `${day(a)} – ${day(b)}`); // HR VIS-5e · A ◂
   const hrs = (m: number) => t("sum.hoursN", { n: String(Math.round((m / 60) * 100) / 100) });
   const parts: string[] = [];
   if (sm.type === "LEAVE") {
@@ -137,14 +141,14 @@ function Summary({ it }: { it: InboxItem }) {
     if (sm.hours) parts.push(`${sm.hours} ${t("f.hours")}`);
     else if (sm.days) parts.push(t("f.daysN", { n: sm.days }) + (sm.halfDay ? ` · ${t("f.halfDay")}` : ""));
   } else if (sm.type === "OT") {
-    parts.push(formatThaiDate(sm.date), `${hm(sm.startAt)}–${hm(sm.endAt)}`, hrs(sm.minutes));
+    parts.push(day(sm.date), `${hm(sm.startAt)}–${hm(sm.endAt)}`, hrs(sm.minutes)); // HR VIS-5e · A ◂
   } else if (sm.type === "SWAP") {
-    const side = (x: typeof sm.from) => (x ? `${formatThaiDate(x.date)} · ${x.shiftName} ${minHm(x.startMin)}–${minHm(x.endMin)}` : t("f.swapHidden"));
+    const side = (x: typeof sm.from) => (x ? `${day(x.date)} · ${x.shiftName} ${minHm(x.startMin)}–${minHm(x.endMin)}` : t("f.swapHidden")); // HR VIS-5e · A ◂
     parts.push(`${t("f.swapWith")} ${sm.withName}`, side(sm.from));
     if (sm.swap) parts.push(`⇄ ${side(sm.to)}`);
   } else if (sm.type === "CORRECTION") {
     parts.push(`${t(`f.${sm.action}`)} · ${t(`f.${sm.kind}`)}`);
-    if (sm.day) parts.push(formatThaiDate(sm.day));
+    if (sm.day) parts.push(day(sm.day)); // HR VIS-5e · A ◂
     if (sm.originalAt || sm.proposedAt) parts.push(`${sm.originalAt ? hm(sm.originalAt) : "—"} → ${sm.proposedAt ? hm(sm.proposedAt) : "—"}`);
   } else if (sm.type === "CERT") {
     // HR H3.8 ▸ merge round (ruling 5): หนังสือรับรอง · ชื่อ · วัตถุประสงค์ (ไม่มี ฿) ◂
@@ -152,7 +156,7 @@ function Summary({ it }: { it: InboxItem }) {
   } else {
     parts.push(sm.kind ? t(`adjKinds.${sm.kind}`) : t("type.ADJUSTMENT"));
     if (sm.amountSatang !== null) parts.push(baht(sm.amountSatang));
-    parts.push(`${t("f.period")} ${monthLabel(sm.periodKey)}`);
+    parts.push(`${t("f.period")} ${monthLabel(sm.periodKey, lc)}`); // HR VIS-5e · A ◂
   }
   return (
     <p data-testid={`hr-inbox-summary-${it.id}`} className="break-words text-sm font-medium">
@@ -163,6 +167,8 @@ function Summary({ it }: { it: InboxItem }) {
 
 function Impact({ it }: { it: InboxItem }) {
   const t = useTranslations("hr.inbox");
+  const lc = useLocale(); // HR VIS-5e · A ◂
+  const day = (d: string) => formatShortDate(d, lc); // HR VIS-5e · A ◂
   const im = it.impact as Any | null;
   if (!im) return null;
   const rows: [string, string][] = [];
@@ -172,7 +178,7 @@ function Impact({ it }: { it: InboxItem }) {
     const duty = im.duty as Any | null;
     rows.push([t("impact.duty"), duty && duty.ok === true ? ((duty.items as unknown[]).length ? t("impact.dutyN", { n: String((duty.items as unknown[]).length) }) : t("impact.dutyNone")) : t("impact.dutyHidden")]);
     const off = (im.othersOff as Any[]) ?? [];
-    rows.push([t("impact.othersOff"), off.length ? off.map((o) => `${String(o.name)} ${formatThaiDate(String(o.fromDate))}${o.toDate !== o.fromDate ? `–${formatThaiDate(String(o.toDate))}` : ""}`).join(" · ") : t("impact.othersNone")]);
+    rows.push([t("impact.othersOff"), off.length ? off.map((o) => `${String(o.name)} ${day(String(o.fromDate))}${o.toDate !== o.fromDate ? `–${day(String(o.toDate))}` : ""}`).join(" · ") : t("impact.othersNone")]); // HR VIS-5e · A ◂
   } else if (it.type === "OT") {
     rows.push([t("impact.measured"), typeof im.measuredMin === "number" ? t("impact.measuredN", { n: String(im.measuredMin) }) : t("impact.measuredNone")]);
     rows.push([t("impact.title"), im.weekWarn ? t("impact.weekWarn") : t("impact.weekOk")]);
@@ -180,7 +186,7 @@ function Impact({ it }: { it: InboxItem }) {
     if (typeof im.deltaMin === "number") rows.push([t("impact.delta"), t("impact.deltaN", { n: String(im.deltaMin) })]);
     if (typeof im.monthClosed === "boolean") rows.push([t("impact.title"), im.monthClosed ? t("impact.monthClosed") : t("impact.monthOpen")]); // ผู้ดูเงินเดือนเท่านั้น (r2)
   } else if (it.type === "ADJUSTMENT") {
-    rows.push([t("impact.targetPeriod"), im.targetPeriod ? monthLabel(String(im.targetPeriod)) : t("f.none")]); // HR H2.12 ▸ VIS-2 ◂
+    rows.push([t("impact.targetPeriod"), im.targetPeriod ? monthLabel(String(im.targetPeriod), lc) : t("f.none")]); // HR H2.12 ▸ VIS-2 ◂ // HR VIS-5e · A ◂
   }
   return (
     <div data-testid={`hr-inbox-impact-${it.id}`} className="flex flex-col gap-1 rounded-lg bg-[color:var(--color-surface-2)] px-3 py-2">
@@ -199,6 +205,7 @@ export default function InboxBatch({ systemId, items, compact = false, focus = n
   const brief = compact || selectable; // HR VIS-5b ▸ เนื้อการ์ดแบบย่อ ◂
   const picking = !compact || selectable; // HR VIS-5b ▸ มีช่องเลือก + แถบเลือก ◂
   const t = useTranslations("hr.inbox");
+  const lc = useLocale(); // HR VIS-5e · A ◂
   const router = useRouter();
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [pending, start] = useTransition();
@@ -208,11 +215,13 @@ export default function InboxBatch({ systemId, items, compact = false, focus = n
   const keyRef = useRef<{ sig: string; key: string } | null>(null);
   const byId = new Map(items.map((i) => [i.id, i] as const));
   const batchable = items.filter((i) => i.batchable);
-  const nameOf = (id: string) => byId.get(id)?.employeeName ?? id;
+  const names = useRef(new Map<string, string>()); // HR VIS-5e · A ◂ ชื่อของคำขอที่ส่งไปตัดสิน — การ์ดหายจากรายการหลัง refresh แล้วบรรทัดผลยังเป็นชื่อ (ชื่อมาจาก items ที่ผู้ดูเห็นอยู่แล้ว)
+  const nameOf = (id: string) => names.current.get(id) ?? byId.get(id)?.employeeName ?? "—"; // HR VIS-5e · A ◂ ไม่พิมพ์รหัสคำขอ
 
   const send = (ids: string[], decision: InboxDecision, why?: string) => {
     const list = ids.map((id) => byId.get(id)).filter((x): x is InboxItem => !!x).map((x) => ({ type: x.type, id: x.id }));
     if (!list.length) return;
+    for (const x of list) names.current.set(x.id, byId.get(x.id)!.employeeName); // HR VIS-5e · A ◂
     // รหัสชุดเดิมจนกว่าจะได้ผล — กดซ้ำ/ส่งซ้ำระหว่างรอ = ชุดเดียวกัน (R8)
     const sig = `${decision}|${list.map((x) => `${x.type}:${x.id}`).join(",")}`;
     if (!keyRef.current || keyRef.current.sig !== sig) keyRef.current = { sig, key: newKey() };
@@ -303,10 +312,11 @@ export default function InboxBatch({ systemId, items, compact = false, focus = n
             {selIds.length ? t("batch.selected", { n: String(selIds.length) }) : t("batch.selectAll")}
           </label>
           <div className="flex flex-wrap gap-2 sm:ml-auto">
-            <button type="button" data-testid="hr-inbox-batch-reject" disabled={!selIds.length || pending} onClick={() => setAsk({ ids: selIds })} className={ghost}>
+            {!selIds.length && <span id={`ib-why-top-${systemId}`} className={`self-center text-xs ${muted}`}>{t("batch.none")}</span> /* HR VIS-5e · A ◂ B1 เหตุผลของปุ่มที่ปิด */}
+            <button type="button" data-testid="hr-inbox-batch-reject" disabled={!selIds.length || pending} aria-describedby={selIds.length ? undefined : `ib-why-top-${systemId}`} /* HR VIS-5e · A ◂ */ onClick={() => setAsk({ ids: selIds })} className={ghost}>
               {t("batch.reject", { n: String(selIds.length) })}
             </button>
-            <button type="button" data-testid="hr-inbox-batch-approve" disabled={!selIds.length || pending} onClick={() => send(selIds, "APPROVED")} className={btn}>
+            <button type="button" data-testid="hr-inbox-batch-approve" disabled={!selIds.length || pending} aria-describedby={selIds.length ? undefined : `ib-why-top-${systemId}`} /* HR VIS-5e · A ◂ */ onClick={() => send(selIds, "APPROVED")} className={btn}>
               {pending ? t("batch.busy") : t("batch.approve", { n: String(selIds.length) })}
             </button>
           </div>
@@ -322,7 +332,7 @@ export default function InboxBatch({ systemId, items, compact = false, focus = n
             key={it.id}
             id={`req-${it.id}`}
             data-testid={`hr-inbox-item-${it.id}`}
-            className={`card flex flex-col ${selectable ? "gap-2 p-3" : "gap-3 p-4"} ${checked || focus === it.id ? "border-[color:var(--color-accent)]" : ""}` /* HR VIS-5b ▸ การ์ดเตี้ยลงบนหน้าภาพรวม ◂ */}
+            className={`card flex flex-col gap-2 p-3 ${checked || focus === it.id ? "border-[color:var(--color-accent)]" : ""}` /* HR VIS-5b ▸ การ์ดเตี้ยลงบนหน้าภาพรวม ◂ · HR VIS-5e · A ◂ O8 หน้าคำขอใช้การ์ดแน่นแบบเดียวกัน */}
           >
             <div className="flex items-start gap-3">
               {picking /* HR VIS-5b ◂ */ && (
@@ -332,6 +342,7 @@ export default function InboxBatch({ systemId, items, compact = false, focus = n
                     data-testid={`hr-inbox-check-${it.id}`}
                     aria-label={`${t(`type.${it.type}` as "type.LEAVE")} ${it.employeeName}`}
                     disabled={!it.batchable || pending}
+                    title={!it.batchable ? (it.blocker ? t(`blocker.${it.blocker}` as "blocker.CHAIN") : t("oneByOne")) : undefined} /* HR VIS-5e · A ◂ B1 เหตุผลของช่องที่เลือกเป็นชุดไม่ได้ */
                     checked={checked}
                     onChange={() => toggle(it.id)}
                     className="h-5 w-5"
@@ -344,7 +355,7 @@ export default function InboxBatch({ systemId, items, compact = false, focus = n
                   <span className="font-semibold">{it.employeeName}</span>
                 </div>
                 <div className={`flex flex-wrap gap-x-3 text-xs ${muted}`}>
-                  <span>{`${t("f.filed")} ${formatThaiDate(it.createdAt)}`}</span>
+                  <span>{`${t("f.filed")} ${formatShortDate(it.createdAt, lc)}` /* HR VIS-5e · A ◂ */}</span>
                   <span>{`${t("f.waited")} ${it.ageDays > 0 ? t("f.waitedDays", { n: String(it.ageDays) }) : t("f.waitedToday")}`}</span>
                 </div>
               </div>
@@ -399,14 +410,15 @@ export default function InboxBatch({ systemId, items, compact = false, focus = n
               onChange={(e) => setSel(e.target.checked ? new Set(batchable.slice(0, INBOX_BATCH_MAX).map((i) => i.id)) : new Set())}
             />
             <span id={`ib-sel-${systemId}`} className={selIds.length ? "font-medium" : muted}>
-              {selIds.length ? t("batch.selected", { n: String(selIds.length) }) : t("batch.none")}
+              {selIds.length ? t("batch.selected", { n: String(selIds.length) }) : t("batch.selectAll") /* HR VIS-5e · A ◂ Y6 ป้ายช่องเลือกทั้งหมด */}
             </span>
           </label>
-          <div className="ml-auto flex flex-wrap gap-2">
-            <button type="button" data-testid="hr-inbox-batch-reject" disabled={!selIds.length || pending} aria-describedby={`ib-sel-${systemId}`} title={selIds.length ? undefined : t("batch.none")} onClick={() => setAsk({ ids: selIds })} className={ghost}>
+          <div className="ml-auto flex flex-wrap justify-end gap-2">{/* HR VIS-5e · A ◂ merge: reason line on its own row so Reject + Approve stay on one row (hub 1440 en) */}
+            {!selIds.length && <span id={`ib-why-${systemId}`} className={`w-full text-right text-xs ${muted}`}>{t("batch.none")}</span> /* HR VIS-5e · A ◂ เหตุผลของปุ่มที่ปิด */}
+            <button type="button" data-testid="hr-inbox-batch-reject" disabled={!selIds.length || pending} aria-describedby={selIds.length ? undefined : `ib-why-${systemId}`} title={selIds.length ? undefined : t("batch.none")} /* HR VIS-5e · A ◂ */ onClick={() => setAsk({ ids: selIds })} className={ghost}>
               {t("batch.reject", { n: String(selIds.length) })}
             </button>
-            <button type="button" data-testid="hr-inbox-batch-approve" disabled={!selIds.length || pending} aria-describedby={`ib-sel-${systemId}`} title={selIds.length ? undefined : t("batch.none")} onClick={() => send(selIds, "APPROVED")} className={btn}>
+            <button type="button" data-testid="hr-inbox-batch-approve" disabled={!selIds.length || pending} aria-describedby={selIds.length ? undefined : `ib-why-${systemId}`} title={selIds.length ? undefined : t("batch.none")} /* HR VIS-5e · A ◂ */ onClick={() => send(selIds, "APPROVED")} className={btn}>
               {pending ? t("batch.busy") : t("batch.approve", { n: String(selIds.length) })}
             </button>
           </div>

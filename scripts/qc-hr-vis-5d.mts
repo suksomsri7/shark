@@ -8,8 +8,10 @@ import { execFileSync } from "node:child_process"; // ORACLE-EDIT (HR VIS-5d · 
 import { type Any, type Def, ROOT, rd, errText, makeRegistry, qc4Env, makeFixtures, cleanupFx, residueOf, tagOf, sha, stripComments, fileAt, srcFiles, jsonOf, flat, PAYROLL_RULES_FILE, PAYROLL_RULES_SHA, changedVsBase, loadOpt, modState } from "./qc-hr-lib.mjs";
 import { installNetGuard, NET, sweepTenants, sweepResidue } from "./qc-hr-h4.3-lib.mjs";
 import { BASE, hunksOf, changed, installIntl, loadClientSet, inScope, renderTree, CUR, idsWith, elOf, textOfHtml, attrOf, type Rendered } from "./qc-hr-vis-5-lib.mjs";
+import { aSysKeep } from "./qc-hr-vis-5e-a-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · A · takeover round 20 Nov) ▸ I4: the old Thai literal that rulings R4/R8 force to STAY on the two replaced sys-page lines is not a new literal ◂
 import { satArith, minus, idMatch } from "./qc-hr-vis-5a-lib.mjs";
-import { vis5eOk, vis5eKeyOk } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov: VIS5E_ALLOW (brief §7.8) — S1 outside · S2 marked/range · S3 untouched · S4 new client · I1 keys accept VIS-5e lane files per the shared predicate ◂
+import { C_DIALOG } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ◂
+import { vis5eOk, vis5eKeyOk, vis5eEnPluralOk /* ORACLE-EDIT (HR VIS-5e · controller) 26 Nov R2 ◂ */ } from "./qc-hr-vis-5e-lib.mjs"; import { vis5eCardHunkOk } from "./qc-hr-vis-5e-c-lib.mjs"; /* ORACLE-EDIT (HR VIS-5e · lane C oracle) 20 Nov: + vis5eCardHunkOk (S2 card guard) · merge 26 Nov: from the lane-C lib (split) ◂ */ // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov: VIS5E_ALLOW (brief §7.8) — S1 outside · S2 marked/range · S3 untouched · S4 new client · I1 keys accept VIS-5e lane files per the shared predicate ◂
 
 const SUITE = "qc-hr-vis-5d", ARGV = process.argv.slice(2), FORCE = process.env.QC_FORCE === "1" || ARGV.includes("--force-run"), RECORD = process.env.QC_VIS5D_RECORD === "1", PFX = "qc-hr-vis5d-";
 const H = "src/lib/modules/hr/", APP = "src/app/app/sys/[id]/hr/settings/";
@@ -159,8 +161,10 @@ const v5e = (f: string) => vis5eOk(BASE, f) === true; // ORACLE-EDIT (HR VIS-5e 
  chk("S1", !out.length, "none outside", `outside=${L(out)} base=${BASE.slice(0, 9)}`);
  const bad: string[] = [];
  for (const f of CH) {
+  if (isTre(f) && !isNew(f) && v5e(f)) continue; // ORACLE-EDIT (HR VIS-5e · A · mop-up round 21 Nov) S2 ▸ controller ruling: TemplateRowsEditor.tsx (VIS-5d r2 M1 / r3 V3 leftovers) belongs to VIS-5e lane A — once the file is in the base, an edit is judged by VIS5E_ALLOW (every hunk "HR VIS-5e · A … ◂"), not by the "new file with a VIS-5d header" rule; a NEW TemplateRowsEditor file and an unmarked / other-lane edit are still refused ◂
   const n = f.split("/").slice(-2).join("/");
-  if (!NEW_SRC.includes(f) && !isTre(f) && v5e(f)) continue; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov S2: a VIS-5e lane hunk set in a VIS-5d whole/card file (law-ui lane A · card files of lanes A/B/C) is judged by VIS5E_ALLOW, not by the VIS-5d marker/range ◂
+  if (!NEW_SRC.includes(f) && !isTre(f) && v5e(f)) { const cf5 = CARD_FNS.find(([x]) => x === f), used5 = new Map(); if (cf5) for (const h of hunksOf(f)) for (const nm of cf5[1]) { const r5 = fnLines(base(f), nm); if (r5 && (h.an === 0 ? h.a >= r5[0] && h.a < r5[1] : h.a <= r5[1] && h.a + h.an - 1 >= r5[0])) { const ok5 = vis5eCardHunkOk(f, nm, h, used5); if (ok5 !== true) bad.push(`${n}@${h.a}:VIS-5e inside ${nm}: ${ok5}`); } } continue; } // ORACLE-EDIT (HR VIS-5e · lane C oracle) 20 Nov S2 card guard (ruling R4): a VIS-5e hunk that overlaps a VIS-5d card function must be marked for the lane owning the file; one that touches a date/time input must be a swap listed in VIS5E_CARD_SWAPS (today only line-ui LineSettingsCard digestAt → HrTimeField, once) ◂
+  // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov S2 (kept for the record, superseded by the line above): a VIS-5e lane hunk set in a VIS-5d whole/card file (law-ui lane A · card files of lanes A/B/C) is judged by VIS5E_ALLOW, not by the VIS-5d marker/range ◂
   if (NEW_SRC.includes(f) || isTre(f)) { if (!isNew(f) || !rd(f).split("\n").slice(0, 3).join("\n").includes(MARK)) bad.push(`${n}:header`); continue; }
   if (WHOLE.includes(f)) { const k = hunksOf(f).filter((h) => !marked(h)).length; if (k) bad.push(`${n}:${k} unmarked`); continue; }
   const cf = CARD_FNS.find(([x]) => x === f);
@@ -186,7 +190,7 @@ const v5e = (f: string) => vis5eOk(BASE, f) === true; // ORACLE-EDIT (HR VIS-5e 
  }
  for (const f of [F.law, F.lawUi]) if (/min-w-\[/.test(stripComments(rd(f)))) s4.push(`${f.split("/").pop()}:min-w-[`);
  chk("S4", !s4.length, "none", L(s4));
- const pg = rd(F.page), lit = (s: string) => [...s.matchAll(/data-testid=(?:"([^"]+)"|\{`([^`]+)`\})/g)].map((m) => (m[1] ?? m[2]!).replace(/\$\{[^}]+\}/g, "${}"));
+ const pg = rd(F.page), lit = (s: string) => [...s.matchAll(/data-testid=(?:"([^"]+)"|\{`([^`]+)`\})/g), ...[...s.matchAll(/<Hr(?:Date|Time|Year)Field\b[^>]*?\btestId="([^"]+)"/g)].map((m) => [m[0], m[1]] as unknown as RegExpExecArray)].map((m) => (m[1] ?? m[2]!).replace(/\$\{[^}]+\}/g, "${}")); // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov S5 ▸ settings page D11 (lane A, aSettingsPageOk): a test id moved onto a C0 field as testId="…" still counts as kept ◂ · ORACLE-EDIT (HR VIS-5e · controller) 3 Dec F2-1 ▸ + HrYearField (holiday-year field, ruling F2-1) ◂
  const lostIds = lit(base(F.page)).filter((i) => i !== "hr-settings-stub-note" && !lit(pg).includes(i));
  const keep = ["attendance-pay-ui", "lifecycle-ui", "<LeavePresetSection", "<LeavePolicyWarningLines", "addLeavePresetAction(", "lp.${k}"].filter((s) => !pg.includes(s));
  const lawSrc = stripComments(rd(F.law) + "\n" + rd(F.lawUi)), lawBad = [/["']use server["']/, /<form\b/, /\baction=/, /formAction/, /onSubmit/, /@\/lib\/platform/].filter((re) => re.test(lawSrc)).map(String);
@@ -251,7 +255,7 @@ const SV = { th: flat(MSG.th.hr?.setview ?? {}), en: flat(MSG.en.hr?.setview ?? 
  const r: Record<string, unknown> = {};
  for (const lc of ["th", "en"] as const) {
   const p = lc === "th" ? F.th : F.en, b = flat(JSON.parse(base(p) || "{}")), n = flat(jsonOf(p) ?? {});
-  const moved = [...new Set([...Object.keys(b), ...Object.keys(n)])].filter((k) => JSON.stringify(b[k]) !== JSON.stringify(n[k]) && !k.startsWith("hr.setview.") && !vis5eKeyOk({ key: k, isNew: !(k in b) }) /* ORACLE-EDIT (HR VIS-5e · controller) 20 Nov I1: VIS5E_ALLOW keys (hr.datefield · new keys of a VIS-5e lane block) ◂ */);
+  const moved = [...new Set([...Object.keys(b), ...Object.keys(n)])].filter((k) => JSON.stringify(b[k]) !== JSON.stringify(n[k]) && !k.startsWith("hr.setview.") && !vis5eKeyOk({ key: k, isNew: !(k in b) }) /* ORACLE-EDIT (HR VIS-5e · controller) 20 Nov I1: VIS5E_ALLOW keys (hr.datefield · new keys of a VIS-5e lane block) ◂ */ && !vis5eEnPluralOk(lc, k, b[k], n[k]) /* ORACLE-EDIT (HR VIS-5e · controller) 26 Nov R2: + en-only ICU plural of `{n} people` on the 12 ruled keys (vis5eEnPluralOk) ◂ */);
   r[`${lc}Only`] = !moved.length || moved.slice(0, 3).join(",");
   const hk = Object.keys((jsonOf(p) ?? {}).hr ?? {});
   r[`${lc}After`] = hk.indexOf("setview") > 0 && hk.indexOf("setview") === hk.indexOf("settings") + 1;
@@ -563,8 +567,9 @@ try {
   const th = await page("O"), hd = textOfHtml(th.html.slice(0, th.html.indexOf('data-testid="hr-set-nav"') > 0 ? th.html.indexOf('data-testid="hr-set-nav"') : 4000));
   const thaiLines: string[] = [];
   for (const f of CH.filter((p) => /^src\/.*\.tsx?$/.test(p))) {
-   const lines = isNew(f) ? rd(f).split("\n") : hunksOf(f).flatMap((h) => h.added);
+   const lines = isNew(f) ? rd(f).split("\n") : hunksOf(f).flatMap((h) => h.added.map((l) => aSysKeep(f, h, l))); // ORACLE-EDIT (HR VIS-5e · A · takeover round 20 Nov) ▸ aSysKeep drops only the kept old literal inside a hunk that passes aSysLineOk (controls: vis-5e A-N1 sysKeep*) ◂
    const hit2 = lines.map((l) => (v5e(f) && /^\s*\*(\s|\/|$)/.test(l) ? "" : l)).map((l) => stripComments(l).replace(/\{\/\*.*?\*\/\}/g, "")).filter((l) => /[ก-ฺเ-๛]/.test(l)); // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov I4: in a VIS5E_ALLOW file a JSDoc continuation line (" * …", Thai comments = repo convention) is a comment, not a literal — stripComments sees one line at a time ◂
+   if (f === C_DIALOG && vis5eOk(BASE, f) === true) continue; // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ▸ row 5: the kept default «ยกเลิก» of the shared dialog (cDialogOk = nothing else changed) ◂
    if (hit2.length) thaiLines.push(`${f.split("/").pop()}:${hit2.length}`);
   }
   const i4 = { desc: ok(th) && !/ชั่วคราว|แบบย่อ/.test(hd) && !allIds(th.html).includes("hr-settings-stub-note"), noThaiLiteral: !thaiLines.length || L(thaiLines, 3) };

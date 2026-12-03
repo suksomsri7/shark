@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { type Any, ROOT, rd, stripComments, srcFiles, flat, jsonOf, fileAt, errText, importsOf } from "./qc-hr-lib.mjs";
 import { textOfAny, bodyOf } from "./qc-hr-priv-2-lib.mjs";
-import { vis5eOk, vis5eKeyOk, vis5eJudge, pinnedBase } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov: VIS5E_ALLOW (S1/S2/S5 of 5b/5c) + ticket-base pin ◂
+import { vis5eOk, vis5eKeyOk, vis5eJudge, pinnedBase, vis5eEnPluralOk /* ORACLE-EDIT (HR VIS-5e · controller) 26 Nov R2 ◂ */ } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov: VIS5E_ALLOW (S1/S2/S5 of 5b/5c) + ticket-base pin ◂
+import { aSysKeep } from "./qc-hr-vis-5e-a-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · A · takeover round 20 Nov) ▸ msgStatics noThaiLiteral: the old Thai literal that rulings R4/R8 force to STAY on the two replaced sys-page lines is not a new literal ◂
 
 export const H = "src/lib/modules/hr/";
 const git = (a: string[]) => { try { return execFileSync("git", a, { cwd: ROOT, encoding: "utf8", maxBuffer: 64 << 20, stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return ""; } };
@@ -97,7 +98,7 @@ export function msgStatics(tk: Tk): Record<string, boolean | string> {
  const r: Record<string, boolean | string> = {};
  for (const [lc, p] of [["th", TH], ["en", EN]] as const) {
   const b = flat(base(p) ?? {}), n = flat(jsonOf(p) ?? {});
-  const moved = [...new Set([...Object.keys(b), ...Object.keys(n)])].filter((k) => JSON.stringify(b[k]) !== JSON.stringify(n[k]) && !k.startsWith(`hr.${me.block}.`) && !k.startsWith(`hr.${oth}.`) && !/^hr\.(run2|payview|setview)\./.test(k) && !(lc === "th" && k in LIFE_MOCKUP && n[k] === LIFE_MOCKUP[k]) && !vis5eKeyOk({ key: k, isNew: !(k in b) }) /* ORACLE-EDIT (HR VIS-5e · controller) 20 Nov S5: VIS5E_ALLOW keys (hr.datefield · new keys of a VIS-5e lane block) ◂ */); /* ORACLE-EDIT (HR VIS-5c · controller r2) S5: + the listed hr.life keys re-worded to the mockup (th, exact value) ◂ */ // ORACLE-EDIT (HR VIS-5a · controller) S5 (re-merge 2): VIS-5a's message keys (hr.run2.* · hr.payview.*, the same key-path rule as leave-3 ST3) are not "other" keys ◂ // ORACLE-EDIT (HR VIS-5d · controller) S5: + hr.setview.* (VIS-5d message block · no other key) ◂ · ORACLE-EDIT (HR VIS-5d re-merge · controller) 20 Nov: VIS-5c LIFE_MOCKUP + VIS-5d setview both kept ◂ /* ORACLE-EDIT (HR VIS-5e · controller) 20 Nov re-merge: VIS-5d + VIS-5e both kept ◂ */
+  const moved = [...new Set([...Object.keys(b), ...Object.keys(n)])].filter((k) => JSON.stringify(b[k]) !== JSON.stringify(n[k]) && !k.startsWith(`hr.${me.block}.`) && !k.startsWith(`hr.${oth}.`) && !/^hr\.(run2|payview|setview)\./.test(k) && !(lc === "th" && k in LIFE_MOCKUP && n[k] === LIFE_MOCKUP[k]) && !vis5eKeyOk({ key: k, isNew: !(k in b) }) /* ORACLE-EDIT (HR VIS-5e · controller) 20 Nov S5: VIS5E_ALLOW keys (hr.datefield · new keys of a VIS-5e lane block) ◂ */ && !vis5eEnPluralOk(lc, k, b[k], n[k]) /* ORACLE-EDIT (HR VIS-5e · controller) 26 Nov R2: + en-only ICU plural of `{n} people` on the 12 ruled keys (vis5eEnPluralOk) ◂ */); /* ORACLE-EDIT (HR VIS-5c · controller r2) S5: + the listed hr.life keys re-worded to the mockup (th, exact value) ◂ */ // ORACLE-EDIT (HR VIS-5a · controller) S5 (re-merge 2): VIS-5a's message keys (hr.run2.* · hr.payview.*, the same key-path rule as leave-3 ST3) are not "other" keys ◂ // ORACLE-EDIT (HR VIS-5d · controller) S5: + hr.setview.* (VIS-5d message block · no other key) ◂ · ORACLE-EDIT (HR VIS-5d re-merge · controller) 20 Nov: VIS-5c LIFE_MOCKUP + VIS-5d setview both kept ◂ /* ORACLE-EDIT (HR VIS-5e · controller) 20 Nov re-merge: VIS-5d + VIS-5e both kept ◂ */
   r[`${lc}Only`] = !moved.length || moved.slice(0, 3).join(",");
   const hk = Object.keys((jsonOf(p) ?? {}).hr ?? {});
   r[`${lc}After`] = hk.indexOf(me.block) > 0 && hk.indexOf(me.block) === hk.indexOf(me.after) + 1;
@@ -108,7 +109,7 @@ export function msgStatics(tk: Tk): Record<string, boolean | string> {
  const thaiLines: string[] = [];
  for (const f of [...me.files, ...me.fresh, UI]) {
   if (!rd(f)) continue;
-  const lines = fileAt(BASE, f) === null ? rd(f).split("\n").map((l, i) => [i + 1, l] as const) : hunksOf(f).filter((h) => f !== UI || marked(h, MARK[tk])).flatMap((h) => h.added.map((l) => [h.a, l] as const));
+  const lines = fileAt(BASE, f) === null ? rd(f).split("\n").map((l, i) => [i + 1, l] as const) : hunksOf(f).filter((h) => f !== UI || marked(h, MARK[tk])).flatMap((h) => h.added.map((l) => [h.a, aSysKeep(f, h, l)] as const)); // ORACLE-EDIT (HR VIS-5e · A · takeover round 20 Nov) ▸ aSysKeep drops only the kept old literal inside a hunk that passes aSysLineOk (sys page · marked lane A · hr.nav th = old text) — any other Thai on the line is still reported ◂
   for (const [n, l] of lines) if (/[฀-๿]/.test(stripComments(l).replace(/\{\/\*.*?\*\/\}/g, ""))) thaiLines.push(`${f.split("/").pop()}:${n}`);
  }
  r.noThaiLiteral = !thaiLines.length || thaiLines.slice(0, 4).join(",");
@@ -171,6 +172,9 @@ export async function loadClientSet(): Promise<number> {
 const isNextCtl = (e: Any) => /^NEXT_(REDIRECT|HTTP_ERROR|NOT_FOUND)/.test(String(e?.digest ?? e?.message ?? ""));
 export type Rendered = { html: string; client: { name: string; props: Any }[]; clientText: string; err: string; actions?: string[] }; // HR VIS-5c oracle ▸ + actions = names of server-action functions bound in the output (host form action/formAction · function props named *Action of client components) ◂
 let ACTS: string[] = []; // HR VIS-5c oracle ◂
+let HOST_ACTS: { fn: Any; el: Any }[] = []; // ORACLE-EDIT (HR VIS-5e · controller) 3 Dec F2-3 ◂
+/** ORACLE-EDIT (HR VIS-5e · controller) 3 Dec F2-3 ▸ server functions bound to host <form action> / <button formAction> in the LAST renderTree/renderPage, with their element (unresolved children: props of nested fields are readable) ◂ */
+export const hostActions = (): { fn: Any; el: Any }[] => [...HOST_ACTS];
 async function resolveNode(n: Any, out: Rendered["client"], d = 0): Promise<Any> {
  if (d > 300 || n === null || n === undefined || typeof n !== "object") return n;
  if (typeof n.then === "function") return resolveNode(await n, out, d + 1);
@@ -194,6 +198,7 @@ async function resolveNode(n: Any, out: Rendered["client"], d = 0): Promise<Any>
  }
  if (type && typeof type === "object" && (type.$$typeof === Symbol.for("react.forward_ref") || type.$$typeof === Symbol.for("react.memo"))) return keepClient(CLIENT.get(type) ?? type.render?.name ?? type.type?.name ?? "wrapped");
  if (typeof type === "string" && props) for (const k of ["action", "formAction"]) if (typeof props[k] === "function") ACTS.push(props[k].name || "anon"); // HR VIS-5c oracle ◂
+ if (typeof type === "string" && props) for (const k of ["action", "formAction"]) if (typeof props[k] === "function") HOST_ACTS.push({ fn: props[k], el: n }); // ORACLE-EDIT (HR VIS-5e · controller) 3 Dec F2-3 ▸ additive: the bound functions themselves (a check presses the real form) ◂
  if (props && "children" in props) return React.cloneElement(n, undefined, ...[].concat(await resolveNode(props.children, out, d + 1) as never));
  return n;
 }
@@ -217,6 +222,7 @@ const ROUTER = { push() {}, replace() {}, refresh() {}, prefetch() {}, back() {}
 export async function renderTree(node: Any, locale: "th" | "en"): Promise<Rendered> {
  const client: Rendered["client"] = [];
  ACTS = []; // HR VIS-5c oracle ◂
+ HOST_ACTS = []; // ORACLE-EDIT (HR VIS-5e · controller) 3 Dec F2-3 ◂
  CUR.locale = locale; CUR.messages = msgsOf(locale);
  try {
   const tree = await resolveNode(node, client);

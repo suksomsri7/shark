@@ -10,11 +10,12 @@ import { cancelAdjustmentAction, decideAdjustmentAction } from "./payroll-action
 type Res = { ok: boolean; reason?: string } | null;
 
 // H0.2 ▸ CR-H0.2-3: canDelete = แถวไม่มี crmCommissionId — รายการจาก CRM ไม่มีปุ่มลบ (ถอนที่ CRM) · ปุ่มอนุมัติ/ไม่อนุมัติของ PENDING คงเดิม ◂
-export default function PayAdjustRowActions({ systemId, id, pending, canDelete = true }: { systemId: string; id: string; pending: boolean; canDelete?: boolean }) {
+export default function PayAdjustRowActions({ systemId, id, pending, canDelete = true, text }: { systemId: string; id: string; pending: boolean; canDelete?: boolean; text: Record<string, string> }) { // HR VIS-5e · B ◂ L7: texts (hr.payadj) as a prop
   const [state, run] = useActionState<Res, FormData>(
     (_prev, formData) => (formData.get("op") === "delete" ? cancelAdjustmentAction(formData) : decideAdjustmentAction(formData)),
     null,
   );
+  const t = (k: string) => text[k] ?? k; // HR VIS-5e · B ◂
   const hidden = (
     <>
       <input type="hidden" name="systemId" value={systemId} />
@@ -28,26 +29,26 @@ export default function PayAdjustRowActions({ systemId, id, pending, canDelete =
           <form action={run}>
             {hidden}
             <input type="hidden" name="status" value="APPROVED" />
-            <SubmitButton variant="primary">อนุมัติ</SubmitButton>
+            <SubmitButton variant="primary" className="min-h-[44px]">{t("approve")}</SubmitButton>{/* HR VIS-5e · B ◂ B7 */}
           </form>
           <form action={run}>
             {hidden}
             <input type="hidden" name="status" value="REJECTED" />
-            <SubmitButton variant="ghost">ไม่อนุมัติ</SubmitButton>
+            <SubmitButton variant="ghost" className="min-h-[44px]">{t("reject")}</SubmitButton>{/* HR VIS-5e · B ◂ */}
           </form>
         </>
       ) : canDelete ? (
         <form action={run}>
           {hidden}
           <input type="hidden" name="op" value="delete" />
-          <button className="text-xs text-[color:var(--color-danger)] underline">ลบ</button>
+          <button className="min-h-[44px] min-w-[44px] px-2 text-xs text-[color:var(--color-danger)] underline">{t("delete")}</button>{/* HR VIS-5e · B ◂ B7 */}
         </form>
       ) : (
-        <span className="text-xs text-[color:var(--color-muted)]">ถอนที่ CRM</span>
+        <span className="text-xs text-[color:var(--color-muted)]">{t("crmWithdraw")}{/* HR VIS-5e · B ◂ */}</span>
       )}
       {state && !state.ok && (
         <span role="alert" className="max-w-[14rem] text-xs text-[color:var(--color-danger)]">
-          ไม่สำเร็จ: {state.reason}
+          {(text.failed ?? "{reason}").replace("{reason}", state.reason ?? "")}{/* HR VIS-5e · B ◂ */}
         </span>
       )}
     </>

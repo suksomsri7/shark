@@ -8,6 +8,7 @@ import { getReportSettings, loadRegisterFields, type ReportDto, type ReportViewe
 import { canManageHrSettings } from "./settings";
 import { dayLabel, periodLabel } from "./period-label"; // HR VIS-5a ▸ F9 ◂
 import { saveRegisterFieldsAction, saveReportSettingsAction } from "./reports-actions";
+import { HrDateField, HrMonthField } from "./date-fields"; // HR VIS-5e · B ◂ D11 (the year field stays a number field — R-B5)
 
 const card = "flex flex-col gap-3 rounded-2xl border border-[color:var(--color-line)] bg-[color:var(--color-surface)] p-4";
 const muted = "text-sm text-[color:var(--color-muted)]";
@@ -58,7 +59,12 @@ export async function HrReportsSection(p: ReportPageProps) {
   // HR VIS-5a ▸ 13b (screen only — DTO/CSV unchanged, reports-rules frozen): run status in words (hr.run2.st_*) · engine column not shown · net column pinned right ◂
   const tRun = await getTranslations("hr.run2");
   const RUN_ST = ["DRAFT", "APPROVED", "PAID", "REVERSED"];
-  const shown = (key: string, v: string) => (cls.get(key) === "$" ? bahtShown(v) : p.report === "payroll-month" && key === "status" && RUN_ST.includes(v) ? tRun(`st_${v}`) : v); // HR VIS-5a ◂
+  // HR VIS-5e · B ◂ D9: ISO days/periods in cells as labels · D10: minute columns (key …Min) as «56 ชม. 14 นาที» — screen only, the DTO/CSV stay as they are
+  const asText = (key: string, v: string) => (/^\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(v) ? dayLabel(v, locale) : /^\d{4}-(0[1-9]|1[0-2])$/.test(v) ? periodLabel(v, locale) : /Min$/.test(key) && /^\d+$/.test(v) ? t("hm", { h: Math.floor(Number(v) / 60), m: Number(v) % 60 }) : v); // HR VIS-5e · B ◂
+  // HR VIS-5e · B ◂ O17 (owner + controller ruling 20 Nov): payroll-month / payroll-year print employee SSO · deductions · withholding tax negated at draw time, like the pay-run page (payroll-run-ui cellsOf) — zero and blank stay as they are · DTO/CSV untouched
+  const NEG_KEYS = p.report === "payroll-month" || p.report === "payroll-year" ? ["ssoEmployee", "deduct", "wht"] : []; // HR VIS-5e · B ◂ O17
+  const drawn = (key: string, v: string) => (NEG_KEYS.includes(key) && /^-?\d+\.\d{2}$/.test(v) && !/^-?0+\.00$/.test(v) ? (v.startsWith("-") ? v.slice(1) : `-${v}`) : v); // HR VIS-5e · B ◂ O17
+  const shown = (key: string, v: string) => (cls.get(key) === "$" ? bahtShown(drawn(key, v)).replace(/^-(?=฿)/, NEG_KEYS.includes(key) ? "−" : "-") : p.report === "payroll-month" && key === "status" && RUN_ST.includes(v) ? tRun(`st_${v}`) : asText(key, v)); // HR VIS-5a ◂ // HR VIS-5e · B ◂
   const cols = dto ? dto.columns.filter((c) => !(p.report === "payroll-month" && c.key === "engine")) : []; // HR VIS-5a ◂
   const pin = (key: string) => (key === "net" ? "sticky right-0 bg-[color:var(--color-surface)]" : ""); // HR VIS-5a ◂
   return (
@@ -68,7 +74,7 @@ export async function HrReportsSection(p: ReportPageProps) {
           {p.flash}
         </p>
       )}
-      <nav data-testid="hr-report-picker" aria-label={t("picker")} className="flex gap-2 overflow-x-auto pb-1">
+      <nav data-testid="hr-report-picker" aria-label={t("picker")} data-scroll="x" className="flex gap-2 overflow-x-auto pb-1 md:flex-wrap md:overflow-visible">{/* HR VIS-5e · B ◂ Y2: chips wrap ≥ md · scroll (declared) below */}
         {p.allowed.map((r) => (
           <a key={r} href={`${base}?${q({ report: r, unit: p.unitId })}`} data-testid={`hr-report-pick-${r}`} className={`${chip} ${r === p.report ? chipOn : ""}`} aria-current={r === p.report ? "page" : undefined}>
             {tx[`title.${r}` as keyof typeof tx]}
@@ -81,11 +87,11 @@ export async function HrReportsSection(p: ReportPageProps) {
         <label className={label}>
           <span className={muted}>{t("period")}</span>
           {def.period === "month" ? (
-            <input type="month" name="period" defaultValue={p.period} data-testid="hr-report-period" className={input} required />
+            <HrMonthField /* HR VIS-5e · B ◂ D11 */ name="period" defaultValue={p.period} testId="hr-report-period" label={t("period")} required />
           ) : def.period === "year" ? (
             <input type="number" name="period" min={2000} max={2600} defaultValue={p.period} data-testid="hr-report-period" className={input} required />
           ) : (
-            <input type="date" name="period" defaultValue={p.period} data-testid="hr-report-period" className={input} required />
+            <HrDateField /* HR VIS-5e · B ◂ D11 */ name="period" defaultValue={p.period} testId="hr-report-period" label={t("period")} required />
           )}
         </label>
         <label className={label}>
@@ -142,8 +148,8 @@ export async function HrReportsSection(p: ReportPageProps) {
               <thead>
                 <tr>
                   {cols.map((c, i) => ( // HR VIS-5a ▸ cols · pin ◂
-                    <th key={c.key} scope="col" className={`border-b border-[color:var(--color-line)] px-2 py-2 text-left font-medium ${i === 1 ? "sticky left-0 bg-[color:var(--color-surface)]" : ""} ${pin(c.key)}`}>
-                      {c.label}
+                    <th key={c.key} scope="col" className={`border-b border-[color:var(--color-line)] px-1.5 py-2 text-left font-medium ${i === 1 ? "sticky left-0 bg-[color:var(--color-surface)]" : ""} ${pin(c.key)}`}>{/* HR VIS-5e · B ◂ 6 px cells: the payroll table (11 columns, million-baht row) fits the card at 1440 — nothing slides under the pinned net column */}
+                      {/Min$/.test(c.key) ? c.label.replace(/\s*\([^()]*\)$/, "") : c.label /* HR VIS-5e · B ◂ D10: cells print hours + minutes, so the unit in brackets stays in the files only */}
                     </th>
                   ))}
                 </tr>
@@ -152,7 +158,7 @@ export async function HrReportsSection(p: ReportPageProps) {
                 {dto.rows.map((r, ri) => (
                   <tr key={`${r.employeeId}-${ri}`} data-testid={`hr-report-row-${r.employeeId}`} className="border-b border-[color:var(--color-line)]">
                     {cols.map((c, i) => ( // HR VIS-5a ▸ cols · pin ◂
-                      <td key={c.key} className={`px-2 py-2 ${i === 1 ? "sticky left-0 bg-[color:var(--color-surface)]" : ""} ${i > 2 ? "tabular-nums" : ""} ${pin(c.key)}`}>
+                      <td key={c.key} className={`px-1.5 py-2 ${i === 1 ? "sticky left-0 bg-[color:var(--color-surface)]" : ""} ${i > 2 ? "tabular-nums" : ""} ${pin(c.key)}`}>{/* HR VIS-5e · B ◂ 6 px cells: the payroll table (11 columns, million-baht row) fits the card at 1440 — nothing slides under the pinned net column */}
                         {shown(c.key, r.values[c.key] ?? "")}
                       </td>
                     ))}
@@ -163,7 +169,7 @@ export async function HrReportsSection(p: ReportPageProps) {
                 <tfoot>
                   <tr data-testid="hr-report-totals" className="font-semibold">
                     {cols.map((c, i) => ( // HR VIS-5a ▸ cols · pin ◂
-                      <td key={c.key} className={`px-2 py-2 tabular-nums ${i === 1 ? "sticky left-0 bg-[color:var(--color-surface)]" : ""} ${pin(c.key)}`}>
+                      <td key={c.key} className={`px-1.5 py-2 tabular-nums ${i === 1 ? "sticky left-0 bg-[color:var(--color-surface)]" : ""} ${pin(c.key)}`}>{/* HR VIS-5e · B ◂ 6 px cells: the payroll table (11 columns, million-baht row) fits the card at 1440 — nothing slides under the pinned net column */}
                         {i === 0 ? tx.total : shown(c.key, dto.totals?.[c.key] ?? "")}
                       </td>
                     ))}
@@ -238,6 +244,7 @@ export async function HrRegisterCard({ systemId, tenantId, employeeId, viewer, f
   const t = await getTranslations("hr.report");
   const canEdit = canManageHrSettings({ role: viewer.role as "OWNER", unitAccess: viewer.unitAccess, permissions: (viewer.permissions ?? {}) as Record<string, unknown> });
   const hasBenefits = "otherBenefits" in r;
+  const roId = canEdit ? undefined : `hr-register-ro-${employeeId}`, tRo = await getTranslations("hr.roster"); // HR VIS-5e · B ◂ merge: walker DISABLED-NO-REASON — the grey fields name their reason (existing key hr.roster.readOnly, "View only")
   return (
     <section data-testid="hr-register-card" id="hr-register" className={card}>
       <h2 className="text-base font-semibold">{t("registerCard")}</h2>
@@ -252,14 +259,15 @@ export async function HrRegisterCard({ systemId, tenantId, employeeId, viewer, f
         <input type="hidden" name="employeeId" value={employeeId} />
         <label className={label}>
           <span className={muted}>{t("nationality")}</span>
-          <input name="nationality" maxLength={60} defaultValue={r.nationality ?? ""} disabled={!canEdit} data-testid="hr-register-nationality" className={input} />
+          <input name="nationality" maxLength={60} defaultValue={r.nationality ?? ""} disabled={!canEdit} aria-describedby={roId} data-testid="hr-register-nationality" className={input} />{/* HR VIS-5e · B ◂ merge */}
         </label>
         {hasBenefits && (
           <label className={label}>
             <span className={muted}>{t("benefits")}</span>
-            <textarea name="otherBenefits" maxLength={500} rows={3} defaultValue={r.otherBenefits ?? ""} disabled={!canEdit} data-testid="hr-register-benefits" className={`${input} py-2`} />
+            <textarea name="otherBenefits" maxLength={500} rows={3} defaultValue={r.otherBenefits ?? ""} disabled={!canEdit} aria-describedby={roId} data-testid="hr-register-benefits" className={`${input} py-2`} />{/* HR VIS-5e · B ◂ merge */}
           </label>
         )}
+        {roId && <p id={roId} className={muted}>{tRo("readOnly")}</p> /* HR VIS-5e · B ◂ merge: reason of the grey fields */}
         {canEdit && (
           <div>
             <button type="submit" data-testid="hr-register-save" className={btn}>

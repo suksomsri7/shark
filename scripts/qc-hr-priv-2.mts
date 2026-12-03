@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { type Any, type Def, ROOT, rd, short, errText, canon, sha, commitInBase, changedVsBase, diffHunks, makeRegistry, qc4Env, makeFixtures, cleanupFx, residueOf, tagOf, addDay, dbDate, PAYROLL_RULES_FILE, PAYROLL_RULES_SHA, srcFiles } from "./qc-hr-lib.mjs";
 import { installNetGuard, NET, sweepTenants, sweepResidue } from "./qc-hr-h4.3-lib.mjs";
 import { vis5eOk } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov: VIS5E_ALLOW (brief §7.8) ◂
+import { v5eBNoteOk } from "./qc-hr-vis-5e-b-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · B oracle) 20 Nov C5 (controller ruling): the scope note may be a lane-B message key whose th value IS PAY_SCOPE_EXCLUDED_TEXT ◂
 import { v1Item } from "./qc-hr-h3.8-lib.mjs";
 import { unzipText, propsText, textOfAny as T, digest, BAD_SAMPLES, BAD_RE, GOOD_NAMES, formulaCell, changedFiles, unmarkedHunks, code, bodyOf, fileAt } from "./qc-hr-priv-2-lib.mjs";
 
@@ -95,7 +96,7 @@ if (!built && !FORCE) R.skipExit([`${F.scope} has no HR PRIV-2 marker`]);
  const pv = code(F.priv), lps = bodyOf(pv, "loadPayslipForViewer"), hm = bodyOf(code(F.slip), "homeInScope"), cv = bodyOf(code(F.ap), "covers"), pr = bodyOf(code(F.payroll), "previewPayrollRunV2"), ot = code(F.ot), st = code(F.stock);
  const r = {
   profile: u(bodyOf(pv, "loadEmployeeProfileForViewer")), slip: u(lps) && !/employeeInScope/.test(lps), home: !hm || u(hm), labor: u(code(F.labor).split("\n").find((l) => /\bsees\s*=/.test(l)) ?? ""),
-  preview: u(pr) && !/unitsOfViewer\(/.test(pr), covers: !cv || u(cv), reports: u(code(F.rep)), note: /PAY_SCOPE_EXCLUDED_TEXT/.test(code(F.payUi)) && /PAY_SCOPE_EXCLUDED_TEXT/.test(code(F.runUi)),
+  preview: u(pr) && !/unitsOfViewer\(/.test(pr), covers: !cv || u(cv), reports: u(code(F.rep)), note: v5eBNoteOk(rd(F.payUi)) && v5eBNoteOk(rd(F.runUi)), /* ORACLE-EDIT (HR VIS-5e · B oracle) 20 Nov C5: constant OR lane-B key with th = constant (was: constant in both files) ◂ */
   otMoney: u(bodyOf(ot, "otRequestList") + bodyOf(ot, "toItems")), stock: ["listStockCharges", "stockPeriodCapFlags", "openStockClaims", "stockAttention"].every((n) => u(bodyOf(st, n))),
   oneDef: !HR_ALL.some((f) => f !== F.scope && /(?:function|const)\s+(inPayScope|payScopeWhere)\b/.test(code(f))),
  };
@@ -204,7 +205,8 @@ async function inScope<T>(cookie: string, pathname: string, fn: () => Promise<T>
  const unit = { type: "request", phase: "action", implicitTags: [], cookies: jar, mutableCookies: jar, userspaceMutableCookies: jar, headers: req.headers, draftMode: undefined, rootParams: {}, url: { pathname, search: "" } };
  return nw.workAsyncStorage.run(ws, () => nu.workUnitAsyncStorage.run(unit, fn));
 }
-async function renderHtml(node: Any): Promise<string> {
+async function renderHtml(node0: Any): Promise<string> { // ORACLE-EDIT (HR VIS-5e · takeover round 20 Nov) ▸ node0 → node wrapped in the next-intl client provider (next line) ◂
+ const node = ((await import("./qc-hr-vis-5e-lib.mjs" as string)) as Any).vis5eIntlWrap(node0, "th"); // ORACLE-EDIT (HR VIS-5e · takeover round 20 Nov) ▸ the C0 date fields (client · useLocale/useTranslations) throw outside a provider — real provider + real messages of the locale this suite renders; the rendered part itself is untouched (control: vis-5e X-N10) ◂
  try { return String(((await import("react-dom/server" as string)) as Any).renderToStaticMarkup(node)); } catch {
   const { prelude } = await ((await import("react-dom/static" as string)) as Any).prerenderToNodeStream(node);
   let h = "";

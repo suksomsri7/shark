@@ -10,6 +10,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
+import { vis5eFrozen as v5eFrozen } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · takeover round 20 Nov) ▸ shared helper for "unchanged since base" checks ◂
 import {
   type Any, type Base, type Sev, ROOT, rd, short, errText, textOf, srt, failedKeys, stripComments, canon, sha, keysDeep, jsonOf, loadOpt, modState,
   PAYROLL_RULES_FILE, PAYROLL_RULES_SHA, baseRef, commitInBase, pathInBase, changedVsBase, diffHunks, fileAt, makeRegistry, qc4Env, makeFixtures, cleanupFx, residueOf,
@@ -352,7 +353,7 @@ function runStatic(): void {
     // ORACLE-EDIT (HR VIS-5a · controller) S1.5: explicit allowlist (as M2_ALLOW / P2_ALLOW) — VIS-5a product files in this FROZEN list; in base only; every hunk must add a line with "HR VIS-5a" ◂
     const VIS5A_ALLOW = new Set([`${H}payroll-ui.tsx`, `${H}payroll-run-ui.tsx`, `${H}reports-ui.tsx`]); // ORACLE-EDIT (HR VIS-5a · controller) ◂
     const vis5aOk = (f: string) => IN_BASE && VIS5A_ALLOW.has(f) && (diffHunks(BASE, f) ?? []).length > 0 && (diffHunks(BASE, f) ?? []).every((h) => h.added.some((l) => l.includes("HR VIS-5a"))); // ORACLE-EDIT (HR VIS-5a · controller) ◂
-    const left0 = diff0.startsWith("changed: ") ? diff0.slice(9).split(",").filter((f) => !laterOk(f) && !pp1Only(f) && !vis5aOk(f) && !(IN_BASE && f === `${H}bank-files/ui.tsx` && (diffHunks(BASE, f) ?? []).length > 0 && (diffHunks(BASE, f) ?? []).every((h) => h.added.some((l) => l.includes("HR VIS-5d") && l.includes("◂"))))) : []; // ORACLE-EDIT (HR VIS-5d · controller) S1.5: bank-files/ui.tsx BankSettingsCard hunks of VIS-5d (explicit file, every hunk marked) ◂ // ORACLE-EDIT (HR PREPROD-1 · controller): + pp1Only ◂ // ORACLE-EDIT (HR VIS-5a · controller): + vis5aOk (re-merge: both sides kept) ◂
+    const left0 = diff0.startsWith("changed: ") ? diff0.slice(9).split(",").filter((f) => !v5eFrozen("h3.9 S1.5", f, BASE) && !laterOk(f) && !pp1Only(f) && !vis5aOk(f) && !(IN_BASE && f === `${H}bank-files/ui.tsx` && (diffHunks(BASE, f) ?? []).length > 0 && (diffHunks(BASE, f) ?? []).every((h) => h.added.some((l) => l.includes("HR VIS-5d") && l.includes("◂"))))) : []; // ORACLE-EDIT (HR VIS-5d · controller) S1.5: bank-files/ui.tsx BankSettingsCard hunks of VIS-5d (explicit file, every hunk marked) ◂ // ORACLE-EDIT (HR PREPROD-1 · controller): + pp1Only ◂ // ORACLE-EDIT (HR VIS-5a · controller): + vis5aOk (re-merge: both sides kept) ◂ // ORACLE-EDIT (HR VIS-5e · takeover round 20 Nov) S1.5 ▸ + a VIS-5e lane-B file NAMED for this check (VIS5E_FROZEN_SRC: payroll-ui.tsx · bank-files/ui.tsx) with every hunk "HR VIS-5e · B … ◂", and the R-B2 oracle edit of qc-hf-hr-privacy.mts (every hunk "ORACLE-EDIT (HR VIS-5e … ◂") — judged by vis5eOk; anything else still fails ◂
     const diff = diff0.startsWith("changed: ") ? (left0.length ? `changed: ${left0.join(",")}` : "unchanged") : diff0;
     const h35Hunks = diffHunks(BASE, H35) ?? [];
     const dlrOk = (changedVsBase(BASE, [DLR]) === "unchanged" || markedOk(DLR)) && h35Hunks.every((h) => h.added.some((l) => /ORACLE-EDIT[^\n]*H3\.9/.test(l)));

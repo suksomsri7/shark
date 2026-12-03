@@ -3,11 +3,17 @@
 // HR VIS-5e oracle (lane C0 · 19 Nov) ▸ BASE = merge-base(HEAD, local session/hr) · C0 = D11 component (src/lib/modules/hr/date-fields.tsx + date-fields-rules.ts) · lanes A/B/C/D + controller append their sections below (one file — COMMON §G) ◂
 // Method: statics on files + diff vs BASE · pure vectors on the rules file · the client component rendered with renderToStaticMarkup inside NextIntlClientProvider (real message files) —
 //   no DB in C0 (lanes that add DB sections: qc4Env + cleanup in finally + extend C0-Z1). Tapping/picker behaviour = walker NATIVE-PICKER (controller).
+import { D_DEFS, dRun } from "./qc-hr-vis-5e-d-lib.mjs"; // HR VIS-5e · D ◂ FIRST import (sets AsyncLocalStorage before any next/* module loads)
+import { F_DEFS, fRun } from "./qc-hr-vis-5e-fix-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ◂
+import { A_SET_DEFS } from "./qc-hr-vis-5e-aset-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂ settings-page checks of lane A
 import { execFileSync } from "node:child_process";
 import { type Any, type Def, ROOT, rd, errText, makeRegistry, stripComments, importsOf, flat, jsonOf, fileAt, srcFiles } from "./qc-hr-lib.mjs";
 import { installNetGuard, NET } from "./qc-hr-h4.3-lib.mjs";
+import { v5eBRun } from "./qc-hr-vis-5e-b-lib.mjs"; // HR VIS-5e · B oracle 20 Nov ▸ lane-B helpers ◂
 import { H, BASE, TH, EN, INV, installIntl, renderTree, h, textOfHtml, unent, ticketBase } from "./qc-hr-vis-5-lib.mjs";
 import { vis5eOk, vis5eKeyOk, vis5eJudge, pinnedBase, VIS5E_TICKET_BASE, VIS5E_ORACLE_EDITS, laneOf, type Judge } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ▸ VIS5E_ALLOW + ticket-base pin (X-N* · X-B1 · C0-S1/S2/S5 post-merge) ◂
+import { laneCSection } from "./qc-hr-vis-5e-c-lib.mjs"; // HR VIS-5e · C ▸ lane-C section body ◂
+import { vis5eEnPluralOk, vis5eEnPluralControls } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 26 Nov R2 (C0-S5 · X-N11) ◂
 
 const SUITE = "qc-hr-vis-5e", ARGV = process.argv.slice(2), FORCE = process.env.QC_FORCE === "1" || ARGV.includes("--force-run");
 const MK = "HR VIS-5e";
@@ -43,20 +49,80 @@ const CHECKS: Def[] = [
  D("C0-R8", "§9 EN-THAI", "MR", "[render] every en render (5 fields × filled/empty) has no Thai character · [control-in-check] th renders do"),
  D("C0-Z1", "-", "CG", "residue: no new/changed file under src/ prisma/ scripts/ during the run · no outbound request · C0 opens no DB connection"),
  // ═════════════ lane A — TODO (append here) ═════════════
+ // HR VIS-5e · A ▸ lane A (page frame · language · hub) · oracle writer lane A 20 Nov · files = brief §8 row A minus hr/payroll/page.tsx (lane B) · notes hr-VIS-5e-A-oracle.md ◂
+ D("A-S1", "§7.2 · C3 · lane rules", "MG", "[static] [control] lane-A diff: every hunk of a lane-A file adds a line \"HR VIS-5e · A … ◂\" · sys/[id]/page.tsx hunks only in the HR branch · module-tabs hunks only in the wrap branch · no \"HR VIS-5e · A\" claim in any other file (hr/payroll/page.tsx = lane B · settings pages = VIS-5d)"),
+ D("A-S2", "L1 L2 L4 L5 L9 · §9", "MR", "[static] no Thai literal in code of lane-A files (ui.tsx · hr pages exc. payroll/settings · hub-ui · overview-ui · InboxBatch · BulkLeaveApprovals · PinField · lifecycle-ui · labor-ui · law-ui · module-tabs) · named exception: hrTabs body (frozen — C6) · \"฿\" is not language"),
+ D("A-S3", "§7.4 · F16.4 · L1", "MR", "[static] messages: hr.nav block exists (L1) · every NEW key under hr.nav/hub/inbox/legacy/life/labor has th + en · non-empty · en without Thai · th value = old literal (Thai segments found in the lane-A sources / th messages at BASE, or owner wording OQ7/Y6/Y8/Y9)"),
+ D("A-S4", "L10 · D12 · OQ3(1)", "MR", "[static] no Thai-only date output in lane-A files: formatThaiDate* / formatDateTh calls · toLocaleDateString(\"th-TH\" · toLocaleString(\"th-TH\", {day|month|year|weekday}) (incl. InboxBatch monthLabel · profile LINE chip · lifecycle · law-ui) · named exception: HrOtSection body (priv-3 S3 pin)"),
+ D("A-S5", "D11 (ui.tsx)", "MR", "[static] no native type=date|time|month|datetime-local in lane-A files · ui.tsx imports ./date-fields · leave form HrDateField name=fromDate / toDate · schedule HrTimeField name start-${wd} / end-${wd} with testId hr-sched-start-/end-${wd} (names + ids unchanged)"),
+ D("A-S6", "Y1", "MR", "[static] every <ModuleTabs …/> in lane-A HR pages and ui.tsx passes wrap"),
+ D("A-S7", "L1 · C6", "CR", "[pure] hrTabs body = BASE (7 suites compare its Thai labels) · hrTabsFor(owner) th labels = hrTabs labels (same hrefs · order) · en labels: no Thai · each = an hr.nav en value · distinct · [control] th ≠ en"),
+ D("A-S8", "L2 · L3 · R4 · R8", "MR", "[static] sys/[id]/page.tsx HR branch: desc + «จัดการการเชื่อมระบบ →» come from hr.nav (th values = the old literals «ระบบ<label of HR>» / «จัดการการเชื่อมระบบ →» · en added) · both old lines replaced only by the narrow aSysLineOk change (old literal kept for other modules) · kiosk/leave page desc covered by A-S2"),
+ D("A-Y10", "Y10 (ruling 21 Nov)", "MR", "[static proxy · walker LIMITED-NOTE decides] labour card: the scope note is printed once — LaborCardView no longer prints the month smallGroup line on month.partial alone · hr-labor-note kept · month lines not deleted (H4.2-FIX1 b)"), // HR VIS-5e · A ◂ mop-up 21 Nov (was info-only)
+ D("A-S13", "law «As of» (ruling 21 Nov)", "MR", "[static] hr/settings/law/page.tsx: the As-of date is locale-aware (no formatThaiDate / th-TH date) · the asOf line is still there · lane A changed ONLY that line (+ import) — aLawPageOk · hr.law.asOf th/en values unchanged"), // HR VIS-5e · A ◂ mop-up 21 Nov
+ D("A-S14", "VIS-5d r1 N5 (ruling 21 Nov)", "MR", "[static] LaborSettingsCard: the read-only branch (viewer cannot edit) shows a reason line — a translator key the BASE body did not use (wording: A-S3 old-text rule or an ORACLE-EDIT with the exact string)"), // HR VIS-5e · A ◂ mop-up 21 Nov
+ D("A-S15", "inbox result name (ruling 21 Nov)", "MR", "[static proxy · builder's press decides] InboxBatch result line shows the employee name, never the request id: no `?? id` fallback · send() keeps the names of the sent requests (the viewer's own items) · no raw r.id in the result block"), // HR VIS-5e · A ◂ mop-up 21 Nov
+ D("A-S9", "OQ6 (owner 20 Nov takeover) · O6", "MG", "[static+pure] [control] the leave page STAYS this round: hr/leave/page.tsx has no redirect to the request page and still renders HrLeaveSection + HrOtSection · the «ใบลา» tab of the frozen hrTabs → …/hr/leave and hrTabsFor(owner) th/en still lists it · HrHub leave card → …/hr/leave"), // HR VIS-5e · A ◂ ORACLE-EDIT round 20 Nov (takeover): replaces the redirect check (old OQ6)
+ D("A-S10", "OQ7 · Y11", "MR", "[static] HrHub has the no-permission card: a NEW lane-A key whose th value contains «ติดต่อเจ้าของร้าน» is used in HrHub · HrHub gains a data-testid with an inventory row wo VIS-5e"),
+ D("A-S11", "OQ10 · C3", "MR", "[static] /app/approvals: one marked lane-A code hunk (additions only · + at most one import-only hunk) · links to …/hr/requests · shows a count · no Thai literal"),
+ D("A-S12", "§9 testid ↔ inventory", "MG", "[static] [control] test ids on added lines of lane-A files have inventory rows wo VIS-5e · every BASE inventory test id found in BASE lane-A sources is still in the sources"),
+ D("A-R1", "L10 · Y6 · B1 (inbox)", "MR", "[render] InboxBatch (requests mode + hub selectable mode) with synthetic LEAVE ×2 + ADJUSTMENT: en html no Thai · [control] th shows «14 พ.ย.» · hub bar label = hr.inbox.batch.selectAll when nothing selected (Y6) · the non-batchable check box is absent or disabled WITH a reason (aria-describedby → text · or title) · disabled bar buttons have a reason"),
+ D("A-R2", "L9 · 5c-N1", "MR", "[render] PinField (hasPin false · true): en no Thai · th = old literals «PIN ลงเวลาเอง (4-6 หลัก)» «เช่น 1234» «ตั้งไว้แล้ว — พิมพ์ใหม่เพื่อเปลี่ยน» «บันทึก PIN» · no ‹MISSING›"),
+ D("A-R3", "L9 · B10 · B1", "MR", "[render] BulkLeaveApprovals: en no Thai · th = old literals «เลือกทั้งหมด (0/1)» «อนุมัติที่เลือก (0)» «ไม่อนุมัติที่เลือก (0)» · disabled buttons carry a reason (aria-describedby → text · or title)"),
+ D("A-N1", "§7.8 · neg controls", "CG", "[pure] [control] synthetic inputs every lane-A rule must REFUSE (Thai literal · comment/฿/hrTabs not flagged · formatThaiDate / th-TH date · th-TH number allowed · native date · ModuleTabs without wrap · unmarked / lane-B hunk · sys hunk outside HR · approvals 0/2-code/removing/no-link · leave page WITH a redirect / without a section · leave tab moved or hidden · reworded th value · kept-literal + new-id rules of the takeover round) + accept cases"), // HR VIS-5e · A ◂ takeover 20 Nov
  // ═════════════ lane B — TODO (append here) ═════════════
+ // HR VIS-5e · B oracle 20 Nov ▸ payroll · documents · reports (brief §8 lane B + owner answers 20 Nov + VIS-5d hand-overs) · helpers v5eB* in qc-hr-vis-5e-lib · notes hr-VIS-5e-B-oracle.md ◂
+ D("B-S1", "§8 B · rulings", "MG", "[static] [control] lane-B files (+ hr/payroll/page.tsx, moved to B): every hunk adds \"HR VIS-5e · B … ◂\" · a hunk inside a VIS-5d settings card names its VIS-5d item · companion files unchanged (V5EB_FROZEN)"),
+ D("B-L1", "L7 L11 · §9", "MR", "[static] no Thai literal (string/template/regex/JSX text · ฿ not Thai) in lane-B files except V5EB_TH_KEEP (deptName default value only — R-B2)"),
+ D("B-L2", "L10 · OQ3(1)", "MR", "[static] lane-B files: no \"th-TH\" · formatThaiDate* · beDate( · account-v2 DateInput"),
+ D("B-L3", "§7.4 · F16.4", "MR", "[static] every Thai literal removed vs BASE = a th value under hr.* char for char ({x}↔${x}) · lane-B blocks th = en keys · non-empty · en no Thai"),
+ D("B-L4", "§7.7", "mG", "[static] every literal translator key used in lane-B files exists in th and en"),
+ D("B-L5", "L11 · C5", "CR", "[static] PAY_SCOPE_EXCLUDED_TEXT on screen via a lane-B key whose th IS the constant (en no Thai, keeps {n}) in payroll-run-ui + payroll-ui · constant only in the reports.ts CSV note"),
+ D("B-D1", "D1–D9 · L10", "MR", "[static] no raw periodKey/day/payDay/asOfDay/consentAt/runStatus as ICU value or JSX child · no bkkTime file times · no \"งวด ${periodKey}\" titles in lane-B files"),
+ D("B-D3", "D11", "MR", "[static] no native date/time/month/datetime-local input or DateInput in lane-B files · each base field = Hr*Field, same name (+ test id; consentAt keeps required + max)"),
+ D("B-D4", "OQ2 · D5", "CR", "[static] filings: ty = HrYearField hr-taxcert-year · fp = HrMonthField / HrYearField hr-filing-period · no visible ty/fp text input · hidden C.E. ty kept · no ค.ศ./ปปปป label key used · bulk year by locale"),
+ D("B-V1", "Y14 · OQ5", "MR", "[pure] run2WorkedDays(days, id) → null (\"—\") with no rows / no day with workMin > 0 · used by table + drawer · no `days.get(…) ?? 0`"),
+ D("B-V2", "B3", "MR", "[static] page pay → paid · reverse → reversed · r2Ok ⊇ both · hr.run2.paid «บันทึกว่าจ่ายแล้ว» · reversed «กลับรายการแล้ว» · RUN2_MSG/run2MsgCode never paid/reversed"),
+ D("B-V3", "B4 · B5 · OQ9", "MR", "[pure] run2ReviewSplit {fix, warn} (V5EB_WARN = warn) + run2DraftTexts(t, split) {banner, step}: «ต้องแก้ N · เตือน M» · no zero part · none → «พร้อมอนุมัติ» · en no Thai · used by banner + stepper"),
+ D("B-V4", "B6", "mR", "[static] hr-run2-flash = bordered box (border + rounded) · #hr-run2 section has scroll-mt-*"),
+ D("B-W1", "Y1", "MR", "[static] payroll page passes `wrap` to ModuleTabs"),
+ D("B-T44", "B7", "MR", "[static] lane-B buttons/SubmitButton/ConfirmDialog triggers/summary/button-like links have a 44 px class (VIS-5d cards + unresolvable classes skipped)"),
+ D("B-M1", "OQ1", "MG", "[static] [control] money stays «฿x.00»: no compact/0-decimal format added · 2-decimal helper kept"),
+ D("B-I1", "§7.7 · O18", "MG", "[static] new lane-B test ids have inventory rows wo VIS-5e · no inventoried BASE id gone"),
+ D("B-O17", "O17 (owner 20 Nov · controller scope ruling)", "MR", "[render] payroll report (payroll-month · payroll-year) shows ALL THREE deduction-type cells — SSO (employee) · deductions · withholding tax — as NEGATIVE amounts like the pay-run page (payroll-run-ui.tsx:135-138 · :142): row + totals «-฿750.00» «-฿500.00» «-฿100.00» · «0.00» stays «฿0.00» · a hidden (blank) money cell stays blank · gross / net / SSO (employer) unchanged · [control] tax-month keeps «฿750.00» / «฿100.00» · [control] CSV of the same DTO still carries 750.00 · 500.00 · 100.00 unsigned (reports.ts / reports-rules.ts frozen — B-S1)"), // HR VIS-5e · B ◂ takeover 20 Nov (scope ruling 2)
+ D("B-N1", "§9 controls", "CG", "[pure] [control] synthetic: scanners flag bad / pass good · normaliser · marker · reference-good helpers pass the judges, reference-bad fail"),
  // ═════════════ lane C — TODO (append here) ═════════════
- // ═════════════ lane D — TODO (append here, only if C2 opens lane D) ═════════════
+ // HR VIS-5e · C ▸ lane C oracle (20 Nov) — attendance · correction · roster · ot · self/"me" · kiosk · employee form/profile (VIS5E_ALLOW.C files) · base = lane-C ticket pin e2831c861 (LCB) · helpers lane-C-prefixed in qc-hr-vis-5e-lib ◂
+ D("C-S1", "§1 L8 L10 · §9", "MG", "[static] [control] no Thai in any string / template part / JSX text (TS AST — comments never count) of lane-C files · named exception: the baht sign ฿ (OQ1) · in-check control: synthetic source with a Thai literal + a Thai comment"), // HR VIS-5e · C ◂
+ D("C-S2", "§7.4 (LANES)", "MG", "[static] every NEW key (vs LCB) under hr.{attendance,correction,roster,ot,self,kiosk,people,line} (R3): th value = a literal of a lane-C file at LCB (`${x}`/`{x}` ↔ `{x}`) or = an existing th value at LCB or verbatim in a mockup ledger/design-hr/*.body.html or ruled in VIS5E_C_NEW_TH («แผนก» R7) · existing keys of these blocks unchanged · controls: synthetic + mockup found/not found"), // HR VIS-5e · C ◂
+ D("C-S3", "F16.4 · §9 EN-THAI", "MG", "[static] [control] blocks attendance correction roster ot self kiosk people line: th keys = en keys · non-empty strings · en values without Thai"), // HR VIS-5e · C ◂
+ D("C-S4", "L10 · OQ3(1)", "MR", "[static] lane-C files: no \"th-TH\" locale literal (toLocale*/Intl) · every formatThaiDate* call sits on a line gated by locale (en → other formatter) — base: line-ui bkkTime/bkkDate · self-ui beDate"), // HR VIS-5e · C ◂
+ D("C-S5", "D11", "MR", "[static] no native <input type=date|time|month|datetime-local> left in lane-C files (incl. correction-ui datetime-local · line-ui digestAt · self-ui DateField)"), // HR VIS-5e · C ◂
+ D("C-S6", "D11 · §7.2", "CR", "[static] every native date/time input of a lane-C file at LCB ↔ one Hr<Kind>Field in the same file: same name / value / defaultValue / min / max / step / required / disabled / form / id · data-testid → testId · aria-label → label · onChange kept · component imported from ./date-fields"), // HR VIS-5e · C ◂
+ D("C-S7", "LANES line-ui:186 · R4", "MR", "[static] line-ui inside LineSettingsCard (VIS-5d card, range at LCB): every hunk accepted by vis5eCardHunkOk (same guard as qc-hr-vis-5d S2: marked, own lane; date/time changes only as the listed swap) · the digestAt swap present exactly once"), // HR VIS-5e · C ◂
+ D("C-N1", "LANES card guard", "CG", "[pure] [control] vis5eCardHunkOk (R4): ACCEPTED marked N4-style class change (· C / untagged) · lane-A marked change in lifecycle-ui card · the exact digestAt swap (1 line / split) — REFUSED: unmarked swap / class change · claims another lane (A in line-ui · C in lifecycle-ui) · extra element · extra prop · renamed · second swap · other removed line · date field in lifecycle-ui card · native digestAt restyle"), // HR VIS-5e · C ◂
+ D("C-S8", "B7 · 5c-r2 §8.12", "MR", "[static] lane-C files: every <input> (not hidden/checkbox/radio) · <select> · <button> · .btn element whose className is a literal/const carries a ≥44 px height class — base: EmployeeProfileForm inputs/selects (41 px)"), // HR VIS-5e · C ◂
+ D("C-S9", "B1 · B12", "MR", "[static] lane-C test ids hr-roster-rule-* · hr-self-clock-btn · hr-self-break-btn · hr-self-submit · hr-kiosk-submit · hr-kiosk-break: a disabled expression beyond the pending flag needs title / aria-describedby / data-reason / data-disabled-until on the element (or the control is not shown)"), // HR VIS-5e · C ◂
+ D("C-S10", "O18 · §9 testid↔inventory", "MG", "[static] [control] test ids of lane-C files: every id new vs LCB has an inventory row wo VIS-5e · every LCB id (literal or template prefix) is still in lane-C source"), // HR VIS-5e · C ◂
+ D("C-R1", "L10 · OQ3(1)", "MR", "[render] LineSelfCard ACTIVE linkedAt 2026-11-14: th «14 พ.ย. 2569» · en «14 Nov 2026» · en html without Thai (base: th-TH date on en)"), // HR VIS-5e · C ◂
+ D("C-R2", "L10 · r1:113", "MR", "[render] SelfWeek week 2026-11-16: range + 7 day lines = dayLabel th/en · en html without Thai"), // HR VIS-5e · C ◂
+ D("C-R3", "B12 · B1(1) · §7.3", "MR", "[render] SelfToday: clock refused (ok:false) → no hr-self-clock-btn · canWrite=false → no clock/break button · ok:true but site:null (branch without a usable mobile clock site — the action always refuses) → no clock button, no break button, the hint hr.self.gpsOff still shown · [control] clock ok + usable site + canWrite → button shown and enabled; open state → clock + break buttons, no off-hint · en html without Thai"), // HR VIS-5e · C ◂ mop-up 21 Nov (ruling B12: control fixture has a site · + site:null case)
+ D("C-R4", "D11 · OQ2", "MR", "[render] OtRequestForm (date/start/end) · LineSettingsCard (digestAt 17:30) · EmployeeProfileForm (5 dates): each named field = ONE native input inside [data-hr-datefield=<kind>] with the same name + value + test id · en visible text «14 Nov 2026» / «17:30» · en html without Thai"), // HR VIS-5e · C ◂
+ ...A_SET_DEFS, ...D_DEFS, ...F_DEFS, // HR VIS-5e · D ◂ lane D (qc-hr-vis-5e-d-lib) + lane-A settings-page addendum (qc-hr-vis-5e-aset-lib)
  // ═════════════ controller — VIS5E_ALLOW negative control (append when the allowlists land · design in hr-VIS-5e-oracle.md §4) ═════════════
  // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ▸ X-N1…X-N8 synthetic inputs that vis5eJudge must REFUSE · X-N9 the accept case (control: not vacuous) · X-B1 ticket-base pin ◂
  D("X-N1", "§7.8", "CG", "[pure] [control] refused: a lane file with one marked + one unmarked hunk · a hunk with no added line (bare removal)"), // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
  D("X-N2", "§7.8", "CG", "[pure] [control] refused: \"HR VIS-5e … ◂\" only on a REMOVED line"), // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
  D("X-N3", "§7.8", "CG", "[pure] [control] refused: \"HR VIS-5e\" on the added line without \"◂\""), // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
- D("X-N4", "§7.8", "CG", "[pure] [control] refused: fully marked hunks in files of no lane (hr/payroll-rules.ts · prisma/schema.prisma · hr/settings/page.tsx = VIS-5d)"), // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
+ D("X-N4", "§7.8", "CG", "[pure] [control] refused: fully marked hunks in files of no lane (hr/payroll-rules.ts · prisma/schema.prisma · settings/ApiKeysCard.tsx = VIS-5d)"), // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov · 27 Nov ◂
  D("X-N5", "§7.8", "CG", "[pure] [control] refused: fresh file with the marker on line 4 · new file with the marker that is not in a fresh list"), // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
  D("X-N6", "§7.8", "CG", "[pure] [control] refused: messages — existing key outside hr.datefield changed (hr.run2.done th value) · new key outside every lane block · an existing lane-block key re-valued · inventory row without wo VIS-5e / base row gone"), // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
  D("X-N7", "§7.8", "CG", "[pure] [control] refused: cross-lane — lane-B file (payroll-ui.tsx) whose marked hunk claims lane A"), // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
  D("X-N8", "§7.8", "CG", "[pure] [control] refused: older oracle edited with \"HR VIS-5e … ◂\" but no \"ORACLE-EDIT (HR VIS-5e\" · an oracle not in VIS5E_ORACLE_EDITS"), // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
  D("X-N9", "§7.8", "CG", "[pure] [control] ACCEPTED: lane-B file all hunks marked (one claims B) · ui.tsx lane A · C0 fresh file marker line 1 · new hr.nav key + hr.datefield key · VIS-5e inventory row · controller oracle edit"), // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
+ D("X-N10", "takeover 20 Nov", "CG", "[pure] [control] shared helpers of the takeover round: vis5eFrozenOk refuses an unlisted file / a file its lane judge refuses / an unknown check · every listed file belongs to a lane or is a listed oracle edit · a next-intl client probe THROWS without a provider and renders inside vis5eIntlWrap (th · en · missing key visible)"), // HR VIS-5e ◂ shared (takeover)
+ D("X-N11", "merge 26 Nov", "CG", "[pure] [control] R2: vis5eEnPluralOk (en-only ICU plurals, lane A/B/C blocks · hr.people.search) — cases in qc-hr-vis-5e-lib vis5eEnPluralControls"), // ORACLE-EDIT (HR VIS-5e · controller) 26 Nov R2 ◂
+ D("A-N2", "merge 26 Nov", "CG", "[pure] [control] priv-3 S3 HrOtSection date-locale rule aOtDateOnly — cases in qc-hr-vis-5e-a-lib aOtControls"), // ORACLE-EDIT (HR VIS-5e · controller) 26 Nov ◂
  D("X-B1", "post-merge", "CG", "[git] [control] ticket bases: pinnedBase(VIS-5e 747095210) = pin (ancestor of HEAD) · non-ancestor pin → falls back to merge-base · vis-5c ticketBase = 7d532038e"), // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
 ];
 const R = makeRegistry(SUITE, "", CHECKS);
@@ -118,7 +184,7 @@ try {
  s5.enNoThai = s5.exists && Object.values(blk.en).every((v) => !THAI.test(String(v)));
  s5.required = (s5.exists && DF_KEYS.every((k) => k in blk.th)) || DF_KEYS.filter((k) => !(k in blk.th)).join("/");
  for (const [lc, p] of [["th", TH], ["en", EN]] as const) {
-  const b = base(p), n = flat(jsonOf(p) ?? {}), moved = [...new Set([...Object.keys(b), ...Object.keys(n)])].filter((k) => JSON.stringify(b[k]) !== JSON.stringify(n[k]) && !k.startsWith("hr.datefield.") && !(C0_IN_BASE && vis5eKeyOk({ key: k, isNew: !(k in b) }))); // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov C0-S5: later lanes' new keys under their blocks once C0 is in base ◂
+  const b = base(p), n = flat(jsonOf(p) ?? {}), moved = [...new Set([...Object.keys(b), ...Object.keys(n)])].filter((k) => JSON.stringify(b[k]) !== JSON.stringify(n[k]) && !k.startsWith("hr.datefield.") && !(C0_IN_BASE && vis5eKeyOk({ key: k, isNew: !(k in b) })) && !vis5eEnPluralOk(lc, k, b[k], n[k]) /* ORACLE-EDIT (HR VIS-5e · controller) 26 Nov R2: + en-only ICU plural of `{n} people` on the 12 ruled keys (vis5eEnPluralOk) ◂ */); // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov C0-S5: later lanes' new keys under their blocks once C0 is in base ◂
   s5[`${lc}Only`] = !moved.length || moved.slice(0, 3).join(",");
  }
  chk("C0-S5", all(s5), "all", fails(s5));
@@ -244,27 +310,21 @@ const ruErr = RU.__err ? `rules ${RU.__err}` : "";
 }
 
 // ═════════════ lane A — layout · language · hub (TODO · not implemented in C0) ═════════════
-// §9 items this lane's section must cover (ids A-*):
-//  - no Thai in string/JSX of lane-A files (ui.tsx · hr/**/page.tsx exc. settings · hub-ui · overview-ui · InboxBatch · BulkLeaveApprovals · PinField · lifecycle-ui/labor-ui outside settings cards) except named lists
-//  - th value of every moved key = BASE text byte-for-byte (merge-base) · new blocks hr.nav / hr.legacy th = en keys (F16.4)
-//  - no toLocale*String("th-TH" in lane-A tsx · formatThaiDate* callers → formatShortDate / dayLabel / periodLabel (L10)
-//  - no type="date|time|month" left in ui.tsx (D11 swap → HrDateField/HrTimeField · name + value unchanged)
-//  - every HR page passes `wrap` to the module tabs (Y1) · hrTabs hrefs unchanged (L1 · C6)
-//  - /app/approvals: one marked hunk = HR pending count + link to the HR inbox (OQ10 · ruling C3) · nothing else in that file
-//  - OQ7 member card · Y11 · vis-5a A1/A2 still green (no inline "use server" capturing)
+// HR VIS-5e · A ▸ lane-A section (static + pure + client renders · no DB · helpers A_* / a* in qc-hr-vis-5e-lib.mts) · vis-5a A1/A2 (inline "use server") stay with vis-5a · walker/visual items: hr-VIS-5e-A-oracle.md §3 ◂
+{ // HR VIS-5e · A ◂
+ const AL = (await import("./qc-hr-vis-5e-a-lib.mjs")) as Any; // HR VIS-5e · A ◂ dynamic (shared import lines stay untouched for lanes B/C) · the section itself = aRun in the lib (file-size cap COMMON §G)
+ await AL.aRun({ BASE, chk, imp, SUITE }); // HR VIS-5e · A ◂
+}
 // ═════════════ lane B — payroll · documents · reports (TODO) ═════════════
-//  - same language / th-value / th-TH rules on lane-B files · L11 PAY_SCOPE_EXCLUDED_TEXT via hr.run2.excluded (C5 ORACLE-EDIT of priv-2 S2)
-//  - D1–D9 no ISO period/day on screen (periodLabel/dayLabel) · CSV bytes unchanged (h3.9)
-//  - D11 swap in lane-B files · filings tax-year field = HrYearField name "ty" (B.E. on th · C.E. submitted · label + bulk button B.E.)
-//  - Y14 workedDays vectors (no rows → —, rows all workMin 0 → —, worked days → n) · OQ5
-//  - B3 result codes paid / reversed (allowlist) · B4 banner_DRAFT when 0 · B5/OQ9 split "ต้องแก้ N · เตือน M"
+// (TODO list of the lane-B writer: see hr-VIS-5e-B-oracle.md) HR VIS-5e · D ◂ trimmed for the 60 KB cap
+// HR VIS-5e · B oracle 20 Nov ▸ lane B section — statics + pure vectors, logic in qc-hr-vis-5e-lib v5eBRun (no DB query; qc4Env only loads the QC env so payroll-run-ui can be imported) · contract + walker list in hr-VIS-5e-B-oracle.md ◂
+for (const [id, ok, want, got] of await v5eBRun(BASE, imp)) chk(id, ok, want, got); // HR VIS-5e · B ◂
 // ═════════════ lane C — attendance · roster · kiosk · self · employee form (TODO) ═════════════
-//  - same language / th-value / th-TH rules on lane-C files · D11 swap in lane-C files (self-ui DateField → HrDateField controlled mode)
-//  - B7 44 px on lane-C primary buttons and inputs · B12 clock button only when allowed
-// ═════════════ lane D — action results (TODO · only if C2 opens it) ═════════════
-//  - B2/B11: refusals return allowlisted codes instead of throwing · non-viewer refusal bytes identical (PRIV-3 R7) · pressed through the page on every refusal path
-// ═════════════ controller (TODO) ═════════════
-//  - after all lanes: census above = 0 outside date-fields.tsx · testid ↔ inventory for every lane · VIS5E_ALLOW negative control (notes §4)
+// HR VIS-5e · C ▸ lane C section (ids C-*) — body in qc-hr-vis-5e-lib laneCSection (60 KB cap · COMMON §G): statics vs the lane-C pin · pure card-guard control · client renders · walker/visual items in hr-VIS-5e-C-oracle.md ◂
+await laneCSection({ chk, BASE, renderTree, h, textOfHtml, imp }); // HR VIS-5e · C ◂
+// ═════════════ lane D — action results (B2 · B11 · opening per-person buttons) ═════════════
+await dRun({ BASE, chk, SUITE }); // HR VIS-5e · D ◂ statics + pure + real actions on the lane DB (qc-hr-vis-5e-d-lib · cleanup inside)
+await fRun({ BASE, chk, imp, SUITE }); // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ◂ fix round F-* (qc-hr-vis-5e-fix-lib)
 // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ▸ VIS5E_ALLOW negative control (pure · synthetic) ◂
 {
  const hk = (added: string[], removed: string[] = []) => ({ added, removed }), OK = "// HR VIS-5e ◂", PU = `${H}payroll-ui.tsx`; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
@@ -274,18 +334,21 @@ const ruErr = RU.__err ? `rules ${RU.__err}` : "";
   "X-N1": [["mixed", { file: PU, isNew: false, hunks: [hk([`x ${OK}`]), hk(["y"])] }], ["bare", { file: PU, isNew: false, hunks: [hk([`x ${OK}`]), hk([], ["z"])] }], ["none", { file: PU, isNew: false, hunks: [] }]], // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
   "X-N2": [["removedOnly", { file: PU, isNew: false, hunks: [hk(["x"], [`old ${OK}`])] }]], // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
   "X-N3": [["noTri", { file: PU, isNew: false, hunks: [hk(["x // HR VIS-5e"])] }]], // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
-  "X-N4": [["rules", { file: `${H}payroll-rules.ts`, isNew: false, hunks: [hk([`x ${OK}`])] }], ["prisma", { file: "prisma/schema.prisma", isNew: false, hunks: [hk([`x ${OK}`])] }], ["settings", { file: "src/app/app/sys/[id]/hr/settings/page.tsx", isNew: false, hunks: [hk([`x ${OK}`])] }], ["str", { file: `${H}payroll.ts`, isNew: false, hunks: [hk([`const s = "HR VIS-5e ◂";`])] }]], // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
+  "X-N4": [["rules", { file: `${H}payroll-rules.ts`, isNew: false, hunks: [hk([`x ${OK}`])] }], ["prisma", { file: "prisma/schema.prisma", isNew: false, hunks: [hk([`x ${OK}`])] }], ["settings", { file: "src/app/app/sys/[id]/hr/settings/ApiKeysCard.tsx" /* ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂ settings/page.tsx is lane A now (narrow) — another VIS-5d file of no lane */, isNew: false, hunks: [hk([`x ${OK}`])] }], ["str", { file: `${H}payroll.ts`, isNew: false, hunks: [hk([`const s = "HR VIS-5e ◂";`])] }]], // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
   "X-N5": [["line4", { file: `${H}date-fields.tsx`, isNew: true, head3: "\"use client\";\n// date fields\n" }], ["notFresh", { file: `${H}hub-ui2.tsx`, isNew: true, head3: "// HR VIS-5e ◂" }], ["newInEdited", { file: PU, isNew: true, head3: "// HR VIS-5e ◂" }]], // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
   "X-N6": [["run2", { file: TH, isNew: false, keys: [{ key: "hr.run2.done", isNew: false }] }], ["foreignNew", { file: EN, isNew: false, keys: [{ key: "hr.datefield.empty", isNew: true }, { key: "hr.foo.bar", isNew: true }] }], ["reValued", { file: TH, isNew: false, keys: [{ key: "hr.hub.title", isNew: false }] }], ["noKeys", { file: TH, isNew: false, keys: [] }],
    ["invWo", { file: INV, isNew: false, rows: { added: [{ wo: "VIS-5d" }], gone: 0 } }], ["invGone", { file: INV, isNew: false, rows: { added: [{ wo: "VIS-5e" }], gone: 1 } }]], // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
   "X-N7": [["crossAB", { file: PU, isNew: false, hunks: [hk(["x // HR VIS-5e · A ◂"])] }], ["crossC0", { file: `${H}ui.tsx`, isNew: false, hunks: [hk(["x // HR VIS-5e C ◂"])] }]], // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
-  "X-N8": [["oracleNoOE", { file: "scripts/qc-hr-priv-2.mts", isNew: false, hunks: [hk([`x ${OK}`])] }], ["oracleNotListed", { file: "scripts/qc-hr-h3.6.mts", isNew: false, hunks: [hk(["x // ORACLE-EDIT (HR VIS-5e · controller) ◂"])] }]], // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
+  "X-N8": [["oracleNoOE", { file: "scripts/qc-hr-priv-2.mts", isNew: false, hunks: [hk([`x ${OK}`])] }], ["oracleNotListed", { file: "scripts/qc-hr-h1.2.mts" /* HR VIS-5e ◂ shared (takeover): was h3.6 — h3.6 is a listed oracle edit of the takeover round now */, isNew: false, hunks: [hk(["x // ORACLE-EDIT (HR VIS-5e · controller) ◂"])] }]], // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
  }; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
  for (const [id, cases] of Object.entries(N)) { const acc = refused(cases); chk(id, !acc.length, "all refused", acc.length ? `ACCEPTED ${acc.join(",")}` : say(cases)); } // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
  const P: [string, Judge][] = [["laneB", { file: PU, isNew: false, hunks: [hk([`x ${OK}`]), hk(["y // HR VIS-5e · B ◂"], ["old"])] }], ["uiA", { file: `${H}ui.tsx`, isNew: false, hunks: [hk([`x ${OK}`])] }], ["c0", { file: `${H}date-fields-rules.ts`, isNew: true, head3: "// HR VIS-5e ◂ rules" }], // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
   ["msg", { file: TH, isNew: false, keys: [{ key: "hr.nav.home", isNew: true }, { key: "hr.datefield.empty", isNew: false }] }], ["inv", { file: INV, isNew: false, rows: { added: [{ wo: "VIS-5e" }], gone: 0 } }], ["oe", { file: "scripts/qc-hr-vis-5a.mts", isNew: false, hunks: [hk(["x // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂"])] }], ["mePage", { file: "src/app/app/me/hr/pay/page.tsx", isNew: false, hunks: [hk([`x ${OK}`])] }]]; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
  const rej = P.filter(([, j]) => vis5eJudge(j) !== true); // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
  chk("X-N9", !rej.length && vis5eKeyOk({ key: "hr.legacy.x", isNew: true }) && !vis5eKeyOk({ key: "hr.legacy.x", isNew: false }), "all accepted", rej.map(([n, j]) => `${n}:${vis5eJudge(j)}`).join(" | ") || `ok ${P.length}`); // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
+ { const sc = ((await import("./qc-hr-vis-5e-lib.mjs" as string)) as Any).vis5eSharedControls(); chk("X-N10", !sc.length, "all controls", sc.join(" | ") || "ok"); } // HR VIS-5e ◂ shared (takeover)
+ { const pc = vis5eEnPluralControls(); chk("X-N11", !pc.length, "all controls", pc.join(" | ") || "ok"); } // ORACLE-EDIT (HR VIS-5e · controller) R2 ◂
+ { const oc = ((await import("./qc-hr-vis-5e-a-lib.mjs" as string)) as Any).aOtControls() as string[]; chk("A-N2", !oc.length, "all controls", oc.join(" | ") || "ok"); } // ORACLE-EDIT (HR VIS-5e · controller) ◂
  const tb = pinnedBase(VIS5E_TICKET_BASE, BASE), fb = pinnedBase("0123456789abcdef0123456789abcdef01234567", BASE), t5c = ticketBase("5c"); // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
  chk("X-B1", tb === VIS5E_TICKET_BASE && fb === BASE && t5c.startsWith("7d532038e"), "pin · fallback · 5c pin", `vis5e=${tb.slice(0, 9)} bogus→${fb.slice(0, 9)} 5c=${t5c.slice(0, 9)} base=${BASE.slice(0, 9)}`); // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ◂
 }

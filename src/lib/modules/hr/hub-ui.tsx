@@ -127,6 +127,11 @@ function slotState(t: T, ta: T, s: AttendanceSlotDto): { text: string; tone: Ton
   if (s.status === "PENDING") return { text: s.phase === "UPCOMING" ? ta("status.UPCOMING") : ta("status.PENDING"), tone: TONE.wait };
   return { text: ta(`status.${s.status}`), tone: TONE.ink };
 }
+// HR VIS-5e · A ▸ Y4: ข้อความบนแถบกะ (สั้น) — ชื่อกะ + เวลาเท่านั้น ◂
+function barSpan(s: AttendanceSlotDto): string {
+  const sh = s.shift!;
+  return `${sh.name} ${hhmm(sh.startMin)}–${hhmm(sh.endMin)}`; // HR VIS-5e · A ◂ ประเภทการลาอยู่ในคอลัมน์สถานะแล้ว (เดิมถูกตัดกลางคำ)
+} // HR VIS-5e · A ◂
 function barText(t: T, s: AttendanceSlotDto, inLabel: string): string {
   const sh = s.shift!;
   const span = `${sh.name} ${hhmm(sh.startMin)}–${hhmm(sh.endMin)}`;
@@ -201,7 +206,7 @@ export async function HrTodayBoard({ board }: { board: AttendanceBoardDto }) {
                       const tone = slotState(t, ta, s).tone;
                       return (
                         <span key={s.slotKey} title={barText(t, s, inLabel)} className={`absolute top-1/2 flex h-8 -translate-y-1/2 items-center overflow-hidden whitespace-nowrap rounded-lg border-[1.5px] px-2 text-xs ${tone.bar}`} style={{ left: `${b.left}%`, width: `${b.width}%` }}>
-                          {barText(t, s, inLabel)}
+                          {barSpan(s) /* HR VIS-5e · A ◂ Y4 แถบ = ชื่อกะ + เวลา (เวลาเข้าอยู่คอลัมน์สถานะ · ข้อความเต็มใน title) */}
                         </span>
                       );
                     })}
@@ -210,6 +215,7 @@ export async function HrTodayBoard({ board }: { board: AttendanceBoardDto }) {
                 <span className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-sm ${st.tone.text}`}>
                   <span aria-hidden="true" className={`h-2 w-2 rounded-full ${st.tone.dot}`} />
                   {st.text}
+                  {main.inAt && <small className={`hidden text-xs ${muted} md:inline`}>{`${inLabel} ${formatThaiTime(main.inAt)}`}</small> /* HR VIS-5e · A ◂ Y4 */}
                 </span>
               </div>
             );
@@ -223,7 +229,7 @@ export async function HrTodayBoard({ board }: { board: AttendanceBoardDto }) {
         </span>
         <span className="inline-flex items-center gap-1.5">
           <span aria-hidden="true" className="h-3 w-5 rounded border-[1.5px] border-[color:var(--color-danger)]" />
-          {ta("count.PENDING")}
+          {t("board.legendLate") /* HR VIS-5e · A ◂ Y8 กรอบแดง = สาย หรือ ยังไม่มา */}
         </span>
         <span className="inline-flex items-center gap-1.5">
           <span aria-hidden="true" className="h-3 w-5 rounded border-[1.5px] border-dashed border-[color:var(--color-muted)]" />
@@ -242,7 +248,7 @@ export async function HrTodayBoard({ board }: { board: AttendanceBoardDto }) {
           <Fact label={t("board.planned")} value={hoursText(t, facts.plannedMin)} sub={t("board.plannedSub", { n: facts.plannedPeople })} />
           <Fact label={isToday ? t("board.workedNow", { time: formatThaiTime(now) }) : t("board.worked")} value={hoursText(t, facts.workedMin)} sub={t("board.workedSub", { n: k.arrived })} />
           <Fact label={t("board.thin")} value={facts.thinnest ? `${hhmm(facts.thinnest.from)}–${hhmm(facts.thinnest.to)}` : "—"} sub={facts.thinnest ? t("board.thinSub", { n: facts.thinnest.n }) : ""} danger={!!facts.thinnest && facts.thinnest.n <= 1} />
-          <Fact label={t("board.methods")} value={facts.methods.length ? facts.methods.map((m) => `${METHODS.has(m.method) ? ta(`method.${m.method}`) : m.method} ${m.n}`).join(" · ") : "—"} />
+          {facts.methods.length > 0 && <Fact label={t("board.methods")} value={facts.methods.map((m) => `${METHODS.has(m.method) ? ta(`method.${m.method}`) : m.method} ${m.n}`).join(" · ")} /> /* HR VIS-5e · A ◂ Y7 ไม่วาด "ลงเวลาจาก —" */}
         </dl>
       )}
     </div>
@@ -373,7 +379,7 @@ export async function HrDueStrip({ ctx, viewer, systemId }: { ctx: Ctx; viewer: 
               <small className={`text-xs ${muted}`}>{i.date ? ta(`months.m${Number(i.date.slice(5, 7))}`) : ""}</small>
             </span>
             <span className="min-w-0">
-              <b className="block truncate text-sm font-semibold">{`${i.name} · ${tl(KIND_KEY[i.kind] ?? "due.title")}`}</b>
+              <b className="line-clamp-2 block text-sm font-semibold">{`${i.name} · ${tl(KIND_KEY[i.kind] ?? "due.title")}` /* HR VIS-5e · A ◂ Y5 */}</b>
               <small className={`block truncate text-xs ${muted}`}>{left(i.date, i.kind, i.open)}</small>
             </span>
           </Link>

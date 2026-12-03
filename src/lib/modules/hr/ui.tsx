@@ -30,6 +30,7 @@ import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import BulkLeaveApprovals from "./BulkLeaveApprovals";
 import { hrViewerOf, leaveItemsForViewer } from "./privacy"; // HF-HR-0 (D9) ▸ เหตุผลการลาเฉพาะ hr.leave.read ◂
 import { hrPageAccessOf } from "./privacy"; // HR PRIV-3 ▸ ตัวเลือกยื่นแทน (leaveOnBehalf) + การ์ด hub = ด่านเดียวกับหน้า ◂
+import { leaveBranchRefusal } from "./service"; // HR VIS-5e · A ◂ G7 3b ตัวตัดสินสาขาเดียวกับ action ตัดสินใบลา
 import PinField from "./PinField";
 import KioskClock from "./KioskClock";
 import { getTranslations } from "next-intl/server"; // HR H2.4 ▸ ข้อความจอ kiosk ◂
@@ -67,6 +68,8 @@ import { getLocale } from "next-intl/server"; // HR VIS-5c ◂
 import { formatShortDate } from "@/lib/ui/date"; // HR VIS-5c ◂
 import { PEOPLE_TABS, departmentsOf, filterPeople, initialOf, pageOf, rowsOfTab, tabCounts, tabOf } from "./people-rules"; // HR VIS-5c ◂
 import { EmployeeReadView, ProfileChecklist, ProfileConnections, ProfileHeader, ProfileProbation, ProfileTabs, canEditPeople, dayMonth, profileHref } from "./people-ui"; // HR VIS-5c ◂ · r2: + ProfileProbation · dayMonth ◂
+import { HrDateField, HrTimeField } from "./date-fields"; // HR VIS-5e · A ◂ D11 ช่องวัน/เวลากลาง (ชื่อฟิลด์ + ค่า ISO เดิม)
+import { listInbox } from "./inbox"; // HR VIS-5e · A ◂ OQ10 จำนวนคำขอ HR บนหน้าอนุมัติ (ตัวอ่านเดิมของกล่องคำขอ)
 
 // HR H0.3 ▸ clockAction คืน { ok, reason } (ข้อความปฏิเสธคงที่ สำหรับผู้เรียกที่อ่านผล) — ฟอร์มธรรมดาไม่อ่านค่าที่คืน
 //   (ปุ่มถูกซ่อนจากคนที่จะถูกปฏิเสธอยู่แล้ว) ⇒ แคบชนิดให้เข้ากับ <form action> · ตัวฟังก์ชันคือ server action ตัวเดิม ◂
@@ -74,31 +77,21 @@ const clockAction = clockActionWithResult as unknown as (formData: FormData) => 
 
 const muted = "text-[color:var(--color-muted)]";
 
-// สถานะการลา (ไทย) — รออนุมัติ(เทา) · อนุมัติแล้ว(ดำ) · ไม่อนุมัติ/ยกเลิก(แดง)
-const LEAVE_STATUS_LABEL: Record<string, string> = {
-  PENDING: "รออนุมัติ",
-  APPROVED: "อนุมัติแล้ว",
-  REJECTED: "ไม่อนุมัติ",
-  CANCELLED: "ยกเลิกแล้ว",
-};
+// สถานะการลา — รออนุมัติ(เทา) · อนุมัติแล้ว(ดำ) · ไม่อนุมัติ/ยกเลิก(แดง) · ป้ายสองภาษาจาก hr.legacy.leaveStatus // HR VIS-5e · A ◂
+const LEAVE_STATUSES = ["PENDING", "APPROVED", "REJECTED", "CANCELLED"] as const; // HR VIS-5e · A ◂
 const leaveTone = (v: string): "muted" | "strong" | "danger" =>
   v === "APPROVED" ? "strong" : v === "REJECTED" || v === "CANCELLED" ? "danger" : "muted";
 
-// HR H1.1 ▸ R8 ป้ายสถานะการจ้าง (null = ข้อมูลก่อน backfill ⇒ ไม่แสดงป้าย) ◂
-const EMPLOYMENT_STATUS_LABEL: Record<string, string> = { PROBATION: "ทดลองงาน", ACTIVE: "ประจำ", ENDED: "สิ้นสุด" };
-const employmentTone = (v: string): "muted" | "strong" | "danger" => (v === "ACTIVE" ? "strong" : v === "ENDED" ? "danger" : "muted");
+// HR VIS-5e · A ▸ ป้ายสถานะการจ้างเดิม (ไม่มีผู้ใช้แล้ว — ทะเบียน VIS-5c ใช้ hr.people) ลบออก · ชนิดการลาเดิม = hr.legacy.leaveType (สองภาษา) ◂
+const LEAVE_TYPES = ["SICK", "PERSONAL", "VACATION", "OTHER"] as const; // HR VIS-5e · A ◂
+type Tg = Awaited<ReturnType<typeof getTranslations>>; // HR VIS-5e · A ◂
+const leaveTypeOf = (tg: Tg, v: string) => ((LEAVE_TYPES as readonly string[]).includes(v) ? tg(`leaveType.${v}`) : v); // HR VIS-5e · A ◂
 
-const LEAVE_TYPE_LABEL: Record<string, string> = {
-  SICK: "ลาป่วย",
-  PERSONAL: "ลากิจ",
-  VACATION: "ลาพักร้อน",
-  OTHER: "อื่นๆ",
-};
-
-const dateRange = (from: Date, to: Date) =>
+// HR VIS-5e · A ▸ L10: วันตามภาษาของจอ (th "5 ก.พ. 69" · en "5 Feb 2026") ◂
+const dateRange = (from: Date, to: Date, lc: string) =>
   from.getTime() === to.getTime()
-    ? formatThaiDate(from)
-    : `${formatThaiDate(from)} – ${formatThaiDate(to)}`;
+    ? formatShortDate(from, lc)
+    : `${formatShortDate(from, lc)} – ${formatShortDate(to, lc)}`; // HR VIS-5e · A ◂
 
 // แท็บฟังก์ชันย่อยของระบบ HR (ใช้ทั้งหน้า hub + ทุกหน้าย่อย ให้ตรงกันเสมอ)
 // ⚠️ ต้องตรงกับ childrenFor("HR") ใน src/app/app/layout.tsx (ตรวจโดย qc-nav-functions.mts)
@@ -135,8 +128,15 @@ export async function hrTabsFor(systemId: string, viewer?: HrNavViewer, linked?:
     v ??= { role: auth.active.role, unitAccess: auth.active.unitAccess, permissions: auth.active.permissions, userId: auth.user.id };
     l ??= (await employeeOfUser(auth.active.tenantId, auth.user.id))?.systemId === systemId; // ผูกกับระบบ HR นี้เท่านั้น
   }
-  return hrKioskOnly(v, l) ? [] : hrNavFilter(hrTabs(systemId), v, { linked: l }); // HR VIS-5b ▸ บัญชีจอลงเวลาอย่างเดียว = [] ◂
+  const tabs = hrKioskOnly(v, l) ? [] : hrNavFilter(hrTabs(systemId), v, { linked: l }); // HR VIS-5b ▸ บัญชีจอลงเวลาอย่างเดียว = [] ◂ · HR VIS-5e · A ◂
+  // HR VIS-5e · A ▸ L1: ป้ายแท็บตามภาษาของจอ (hr.nav · th = ป้ายเดิมของ hrTabs ทุกตัวอักษร) — hrTabs/ลำดับ/href คงเดิม (ทะเบียนเดียวกับ layout.tsx) ◂
+  const tn = await getTranslations("hr.nav"); // HR VIS-5e · A ◂
+  const s = `/app/sys/${systemId}`; // HR VIS-5e · A ◂
+  const keyOf = (href: string) => (href === s ? "overview" : href === "/app/me/hr" ? "me" : href.startsWith(`${s}/hr/`) ? (NAV_KEYS[href.slice(s.length + 4)] ?? "") : ""); // HR VIS-5e · A ◂
+  return tabs.map((x) => (keyOf(x.href) ? { href: x.href, label: tn(keyOf(x.href)) } : x)); // HR VIS-5e · A ◂
 }
+// HR VIS-5e · A ▸ ส่วนท้าย href ของแท็บ → คีย์ hr.nav ◂
+const NAV_KEYS: Record<string, string> = { attendance: "attendance", roster: "roster", kiosk: "kiosk", leave: "leave", requests: "requests", employees: "employees", payroll: "payroll", settings: "settings", "settings/law": "law" }; // HR VIS-5e · A ◂
 
 // ───────────── ลงเวลา (attendance) ─────────────
 // HR H2.5 ▸ หน้าลงเวลาเป็นทีมรายวัน/ปฏิทินรายคนแล้ว (attendance-ui.tsx · ตัดสินผลจาก judge.ts) — ส่วนนี้เหลือแค่รายการ "ลงเวลาแทน"
@@ -155,10 +155,11 @@ export async function HrAttendanceSection({ systemId }: { systemId: string }) {
   );
   const scope = hrScopeOf(hrViewerOf(auth)); // HR H1.1 ▸ เฉพาะสาขาของผู้ดู (ทุกสาขา = เหมือนเดิม) ◂
   const employees = canClockForOthers ? await listEmployees(ctx, 200, scope) : [];
+  const tg = await getTranslations("hr.legacy"); // HR VIS-5e · A ◂
   return canClockForOthers ? (
     <div className="flex max-h-[60vh] flex-col gap-2 overflow-y-auto">
       {employees.length === 0 ? (
-        <p className={`text-xs ${muted}`}>เพิ่มพนักงานก่อน แล้วจึงลงเวลาเข้า/ออกได้</p>
+        <p className={`text-xs ${muted}`}>{tg("clock.addFirst") /* HR VIS-5e · A ◂ */}</p>
       ) : (
         employees.map((e) => (
           <div key={e.id} className="flex items-center justify-between gap-2 rounded-lg border px-3 py-2">
@@ -171,13 +172,13 @@ export async function HrAttendanceSection({ systemId }: { systemId: string }) {
                 <input type="hidden" name="systemId" value={systemId} />
                 <input type="hidden" name="employeeId" value={e.id} />
                 <input type="hidden" name="kind" value="IN" />
-                <SubmitButton variant="primary">เข้างาน</SubmitButton>
+                <SubmitButton variant="primary" className="min-h-[44px]">{tg("clock.in") /* HR VIS-5e · A ◂ B7 */}</SubmitButton>
               </form>
               <form action={clockAction}>
                 <input type="hidden" name="systemId" value={systemId} />
                 <input type="hidden" name="employeeId" value={e.id} />
                 <input type="hidden" name="kind" value="OUT" />
-                <SubmitButton variant="ghost">ออกงาน</SubmitButton>
+                <SubmitButton variant="ghost" className="min-h-[44px]">{tg("clock.out") /* HR VIS-5e · A ◂ B7 */}</SubmitButton>
               </form>
             </div>
           </div>
@@ -185,7 +186,7 @@ export async function HrAttendanceSection({ systemId }: { systemId: string }) {
       )}
     </div>
   ) : (
-    <p className={`text-xs ${muted}`}>ลงเวลาด้วย PIN ที่จอ kiosk</p>
+    <p className={`text-xs ${muted}`}>{tg("clock.kioskOnly") /* HR VIS-5e · A ◂ */}</p>
   );
 }
 
@@ -196,8 +197,10 @@ function LeaveImpact({
   ti,
   shiftNameOf,
   withTitle,
+  lc, // HR VIS-5e · A ◂
 }: {
   card: { id: string; title: string; items: DutyHintItem[]; incomplete: boolean };
+  lc: string; // HR VIS-5e · A ◂ ภาษาของจอ (วันที่ th พ.ศ. / en ค.ศ.)
   ti: Awaited<ReturnType<typeof getTranslations>>;
   shiftNameOf: Map<string, string>;
   withTitle: boolean;
@@ -208,7 +211,7 @@ function LeaveImpact({
       {c.incomplete && <p className={`text-xs ${muted}`}>{ti("incomplete")}</p>}
       <ul className="mt-1 flex flex-col gap-1">
         {c.items.map((it) => {
-          const when = { shift: shiftNameOf.get(it.entryId) ?? ti("shiftFallback"), date: formatThaiDate(new Date(`${it.date}T00:00:00Z`)), time: `${hhmm(it.startMin)}–${hhmm(it.endMin)}` };
+          const when = { shift: shiftNameOf.get(it.entryId) ?? ti("shiftFallback"), date: formatShortDate(`${it.date}T00:00:00+07:00`, lc) /* HR VIS-5e · A ◂ */, time: `${hhmm(it.startMin)}–${hhmm(it.endMin)}` };
           const first = it.candidates[0];
           return (
             <li key={it.entryId} className={`whitespace-normal break-words text-sm ${it.others > 0 ? muted : "text-[color:var(--color-accent)]"}`}>
@@ -235,7 +238,7 @@ function LeaveImpact({
 }
 
 // ───────────── ใบลา (leave) ─────────────
-export async function HrLeaveSection({ systemId }: { systemId: string }) {
+export async function HrLeaveSection({ systemId, flash, onRequest }: { systemId: string; flash?: string; onRequest?: (fd: FormData) => Promise<void> }) { // HR VIS-5e · A ◂ F2-3: flash = รหัสผลจากรายการที่อนุญาต (หน้าเป็นผู้คัด) · onRequest = action ของหน้า (พากลับพร้อมรหัส)
   const auth = await requireTenant();
   const ctx: Ctx = { tenantId: auth.active.tenantId, systemId };
 
@@ -247,11 +250,14 @@ export async function HrLeaveSection({ systemId }: { systemId: string }) {
     leaveOnBehalf ? listEmployees(ctx, 200, hrScopeOf(hrViewerOf(auth))) : [], // HR H1.1 ▸ ตัวเลือก "ยื่นแทน" = เฉพาะสาขาของผู้ดู ◂ · HR PRIV-3 ◂
     leaveItemsForViewer(ctx, hrViewerOf(auth)),
   ]);
-  const showLeaveForm = leaveOnBehalf ? employees.length > 0 : (await employeeOfUser(auth.active.tenantId, auth.user.id))?.systemId === systemId; // HR PRIV-3 ◂
+  const hadLeaveForm = leaveOnBehalf ? employees.length > 0 : (await employeeOfUser(auth.active.tenantId, auth.user.id))?.systemId === systemId; // HR PRIV-3 ◂ · HR VIS-5e · A ◂ F2-3
+  const showLeaveForm = hadLeaveForm && evaluate(hrViewerOf(auth), { module: "hr", action: "hr.leave.request" }); // HR VIS-5e · A ◂ F2-3: action จะปฏิเสธผู้ดู = ไม่แสดงฟอร์ม (คีย์เดียวกับด่านแรกของ requestLeaveAction)
   // HR H2.7 ▸ Q16: ประเภทการลาที่เปิดอยู่ (ชื่อ/หมวด) · ยอดของตัวเอง (employeeOfUser) · ใบรอ: จำนวนวัน + คงเหลือ (ผ่านด่านผู้อ่านของ leave.ts — ไม่มีเหตุผลการลา)
   const viewer = hrViewerOf(auth);
   const today = thaiDateKey(new Date());
   const tl = await getTranslations("hr.leave");
+  const tg = await getTranslations("hr.legacy"); // HR VIS-5e · A ◂
+  const lc = await getLocale(); // HR VIS-5e · A ◂
   const [policies, mine] = await Promise.all([activeLeavePolicies(ctx), myLeaveBalances(ctx, viewer, { at: today })]);
   const myItems: LeaveBalanceItem[] = mine.ok ? mine.items : [];
   const pendingMeta = new Map<string, string>();
@@ -267,6 +273,17 @@ export async function HrLeaveSection({ systemId }: { systemId: string }) {
     if (d.item.needsAttachment && !d.item.hasAttachment) parts.push(tl("needsAttachment"));
     pendingMeta.set(it.id, parts.filter(Boolean).join(" · "));
   }
+  // HR VIS-5e · A ▸ G7 (3b): ช่องเลือก + ปุ่มอนุมัติ/ไม่อนุมัติ แสดงเมื่อผู้ดูตัดสินใบที่แสดงได้อย่างน้อย 1 ใบ = สามเงื่อนไขของ action ตัดสินใบลา:
+  //   ถือคีย์ hr.leave.decide · ไม่ใช่ใบลาของตัวเอง (เทียบในโค้ด — พนักงานที่ยังไม่ผูกบัญชี linkedUserId = null ไม่ใช่ "ของตัวเอง") ·
+  //   สาขาของพนักงาน ณ วันเริ่มลาอยู่ในขอบเขตของผู้ดู (leaveBranchRefusal = ตัวตัดสินเดียวกับ action) · หยุดที่ใบแรกที่ผ่าน · ไม่ดูสายอนุมัติ ◂
+  const holdsDecideKey = pending.length > 0 && evaluate(viewer, { module: "hr", action: "hr.leave.decide" }); // HR VIS-5e · A ◂ G7 3b
+  const pendingOwners = holdsDecideKey ? await tenantDb(ctx).hrLeave.findMany({ where: { id: { in: pending.map((p) => p.id) } }, select: { id: true, employee: { select: { linkedUserId: true } } }, take: 100 }) : []; // HR VIS-5e · A ◂ G7 3b
+  const ownLeaveIds = new Set(pendingOwners.filter((l) => !!l.employee.linkedUserId && l.employee.linkedUserId === auth.active.userId).map((l) => l.id)); // HR VIS-5e · A ◂ G7 3b
+  let canDecideAny = false; // HR VIS-5e · A ◂ G7 3b
+  for (const p of holdsDecideKey ? pending : []) { // HR VIS-5e · A ◂ G7 3b (ลำดับเดียวกับรายการที่แสดง)
+    if (ownLeaveIds.has(p.id)) continue; // HR VIS-5e · A ◂ G7 3b
+    if ((await leaveBranchRefusal(ctx, viewer, p.id)) === null) { canDecideAny = true; break; } // HR VIS-5e · A ◂ G7 3b
+  } // HR VIS-5e · A ◂ G7 3b
   const anyHours = policies.some((p) => p.allowHours);
   const attachNote = policies.some((p) => p.attachmentAfterDays !== null);
   // ◂ HR H2.7
@@ -278,7 +295,7 @@ export async function HrLeaveSection({ systemId }: { systemId: string }) {
   const hints = await leaveDutyHintsMany(ctx, viewer, { leaveIds: impactLeaves.map((l) => l.id) });
   for (const l of impactLeaves) {
     const h = hints.get(l.id);
-    if (h?.ok && h.items.length) impactCards.push({ id: l.id, title: `${l.employeeName} · ${dateRange(l.fromDate, l.toDate)}`, items: h.items, incomplete: h.incomplete === true });
+    if (h?.ok && h.items.length) impactCards.push({ id: l.id, title: `${l.employeeName} · ${dateRange(l.fromDate, l.toDate, lc)}` /* HR VIS-5e · A ◂ */, items: h.items, incomplete: h.incomplete === true });
   }
   // VIS-1 E ▸ ชื่อกะของแต่ละบรรทัด — อ่านเฉพาะกะที่คำใบ้ส่งมาแล้ว (ผ่านด่านผู้ดูคำใบ้ของ availability.ts) · ชื่อกะอย่างเดียว ◂
   const impactEntryIds = [...new Set(impactCards.flatMap((c) => c.items.map((it) => it.entryId)))];
@@ -287,24 +304,35 @@ export async function HrLeaveSection({ systemId }: { systemId: string }) {
       ? (await tenantDb(ctx).hrRosterEntry.findMany({ where: { id: { in: impactEntryIds } }, select: { id: true, shift: { select: { name: true } } }, take: 500 })).map((r) => [r.id, r.shift.name])
       : [],
   );
-  const impactOf = (c: (typeof impactCards)[number]) => <LeaveImpact key={c.id} card={c} ti={ti} shiftNameOf={shiftNameOf} withTitle={false} />;
+  const impactOf = (c: (typeof impactCards)[number]) => <LeaveImpact key={c.id} card={c} ti={ti} shiftNameOf={shiftNameOf} withTitle={false} lc={lc} />; // HR VIS-5e · A ◂
   const pendingImpact = new Map(impactCards.filter((c) => pending.some((p) => p.id === c.id)).map((c) => [c.id, c]));
   const otherImpact = impactCards.filter((c) => !pendingImpact.has(c.id));
   // ◂ HR H4.1
 
   return (
     <div className="flex flex-col gap-6">
+      {flash && <p role="alert" data-testid="hr-leave-request-flash" className="rounded-xl border border-[color:var(--color-danger)] p-3 text-sm font-medium text-[color:var(--color-danger)]">{tl(`requestMsg.${flash}`)}</p>}{/* HR VIS-5e · A ◂ G5: ผลการยื่นใบลาที่ไม่ผ่าน = สิ่งแรกของเนื้อหาหน้า กรอบแดงแบบเดียวกับผลยกเลิกใบลา */}
       {/* ใบลารออนุมัติ — เลือกหลายใบอนุมัติ/ปฏิเสธพร้อมกันได้ */}
-      <Section title={`ใบลารออนุมัติ (${pending.length})`}>
+      <Section title={tg("leave.pendingTitle", { n: pending.length }) /* HR VIS-5e · A ◂ */}>
         {pending.length === 0 ? (
-          <p className={`text-sm ${muted}`}>ไม่มีใบลารออนุมัติ — คำขอลาของพนักงานจะมาแสดงที่นี่</p>
+          <p className={`text-sm ${muted}`}>{tg("leave.pendingEmpty") /* HR VIS-5e · A ◂ */}</p>
+        ) : !canDecideAny ? ( // HR VIS-5e · A ◂ G7: ผู้ดูตัดสินใบที่แสดงไม่ได้เลย = รายการอย่างเดียว ไม่มีช่องเลือก/ปุ่ม
+          <ul className="flex flex-col gap-2" data-testid="hr-leave-pending-readonly">
+            {pending.map((it) => (
+              <li key={it.id} className="flex min-h-[44px] flex-col justify-center rounded-lg border px-3 py-2 text-sm">
+                <span className="block truncate font-medium">{`${it.employeeName} · ${leaveTypeOf(tg, it.type)}`}</span>
+                <span className={`block whitespace-normal break-words text-xs ${muted}`}>{[dateRange(it.fromDate, it.toDate, lc), pendingMeta.get(it.id), it.reason].filter(Boolean).join(" · ")}</span>{/* HR VIS-5e · A ◂ G7 3b: ตัดบรรทัดแบบเดียวกับแถวปกติ */}
+                {pendingImpact.has(it.id) && impactOf(pendingImpact.get(it.id)!)}{/* HR VIS-5e · A ◂ G7 3b: บรรทัดผลกระทบต่อกะ เหมือนแถวปกติ */}
+              </li>
+            ))}
+          </ul>
         ) : (
           <BulkLeaveApprovals
             systemId={systemId}
             items={pending.map((it) => ({
               id: it.id,
-              label: `${it.employeeName} · ${LEAVE_TYPE_LABEL[it.type] ?? it.type}`,
-              meta: [dateRange(it.fromDate, it.toDate), pendingMeta.get(it.id) /* HR H2.7 ◂ */, it.reason].filter(Boolean).join(" · "),
+              label: `${it.employeeName} · ${leaveTypeOf(tg, it.type)}`, // HR VIS-5e · A ◂
+              meta: [dateRange(it.fromDate, it.toDate, lc) /* HR VIS-5e · A ◂ */, pendingMeta.get(it.id) /* HR H2.7 ◂ */, it.reason].filter(Boolean).join(" · "),
               // VIS-1 E ▸ บรรทัดผลกระทบอยู่บนการ์ดใบลาของตัวเอง ◂
               ...(pendingImpact.has(it.id) ? { extra: impactOf(pendingImpact.get(it.id)!) } : {}),
             }))}
@@ -312,14 +340,14 @@ export async function HrLeaveSection({ systemId }: { systemId: string }) {
         )}
         {/* ยื่นใบลา */}
         {showLeaveForm && ( // HR PRIV-3 ◂
-          <form action={requestLeaveAction} className="mt-1 flex flex-wrap items-end gap-2">
+          <form action={onRequest ?? (requestLeaveAction as unknown as (fd: FormData) => Promise<void>)} className="mt-1 flex flex-wrap items-end gap-2">{/* HR VIS-5e · A ◂ F2-3: หน้าใบลาส่ง onRequest เสมอ (พากลับพร้อมรหัสผล) */}
             <input type="hidden" name="systemId" value={systemId} />
             {leaveOnBehalf && ( // HR PRIV-3 ▸ ช่องเลือกพนักงานเฉพาะผู้ยื่นแทนได้ ◂
             <label className={`flex flex-col gap-1 text-xs ${muted}`}>
-              พนักงาน
+              {tg("leave.employee") /* HR VIS-5e · A ◂ */}
               <select name="employeeId" required className="input" defaultValue="">
                 <option value="" disabled>
-                  เลือกพนักงาน
+                  {tg("leave.employeeChoose") /* HR VIS-5e · A ◂ */}
                 </option>
                 {employees.map((e) => (
                   <option key={e.id} value={e.id}>
@@ -349,9 +377,9 @@ export async function HrLeaveSection({ systemId }: { systemId: string }) {
               <label className={`flex flex-col gap-1 text-xs ${muted}`}>
                 {tl("policy")}
                 <select name="type" className="input min-h-[44px]" defaultValue="PERSONAL">
-                  {Object.entries(LEAVE_TYPE_LABEL).map(([k, v]) => (
+                  {LEAVE_TYPES.map((k) => ( // HR VIS-5e · A ◂
                     <option key={k} value={k}>
-                      {v}
+                      {tg(`leaveType.${k}`) /* HR VIS-5e · A ◂ */}
                     </option>
                   ))}
                 </select>
@@ -373,18 +401,18 @@ export async function HrLeaveSection({ systemId }: { systemId: string }) {
             )}
             {/* ◂ HR H2.7 */}
             <label className={`flex flex-col gap-1 text-xs ${muted}`}>
-              ตั้งแต่วันที่
-              <input name="fromDate" type="date" required className="input" />
+              {tg("leave.from") /* HR VIS-5e · A ◂ */}
+              <HrDateField name="fromDate" required label={tg("leave.from")} className="w-40" /* HR VIS-5e · A ◂ D11 */ />
             </label>
             <label className={`flex flex-col gap-1 text-xs ${muted}`}>
-              ถึงวันที่
-              <input name="toDate" type="date" required className="input" />
+              {tg("leave.to") /* HR VIS-5e · A ◂ */}
+              <HrDateField name="toDate" required label={tg("leave.to")} className="w-40" /* HR VIS-5e · A ◂ D11 */ />
             </label>
-            <label className={`flex flex-1 flex-col gap-1 text-xs ${muted}`}>
-              เหตุผล
-              <input name="reason" placeholder="เช่น พาลูกไปหาหมอ" className="input min-w-0" />
+            <label className={`flex w-full basis-full flex-col gap-1 text-xs ${muted}`}>{/* HR VIS-5e · A ◂ เหตุผลเต็มแถว (เดิมเหลือ ~70 px) */}
+              {tg("leave.reasonLabel") /* HR VIS-5e · A ◂ */}
+              <input name="reason" placeholder={tg("leave.reasonPh") /* HR VIS-5e · A ◂ */} className="input min-w-0" />
             </label>
-            <SubmitButton variant="ghost">+ ยื่นใบลา</SubmitButton>
+            <SubmitButton variant="ghost" className="min-h-[44px]" /* HR VIS-5e · A ◂ B7 */>{tg("leave.submit") /* HR VIS-5e · A ◂ */}</SubmitButton>
           </form>
         )}
         {/* HR H2.7 ▸ Q10: ธงเอกสารประกอบ (ยังไม่มีช่องอัปโหลด — D-H27-attach) ◂ */}
@@ -395,12 +423,17 @@ export async function HrLeaveSection({ systemId }: { systemId: string }) {
         )}
       </Section>
 
+      {hadLeaveForm && !showLeaveForm && flash !== "noPermission" && ( // HR VIS-5e · A ◂ G6: ไม่มีสิทธิ์ยื่นใบลา = บล็อกของตัวเองหัวข้อ "ยื่นใบลา" · ประโยคเดียวบนหน้า (มีผลด้านบนแล้ว = ไม่ซ้ำ)
+        <Section title={tg("leave.fileTitle")}>
+          <p className={`text-sm ${muted}`} data-testid="hr-leave-request-none">{tl("requestMsg.noPermission")}</p>
+        </Section>
+      )}
       {/* HR H4.1 ▸ R12 (ภาพ 05): "กระทบ: กะ … — ยังมี n คน · ไม่ต้องหาคนแทน" หรือ "— ขาด 1 คน → ระบบเสนอ <คนแรก>" */}
       {otherImpact.length > 0 && (
         <Section title={ti("title")}>
           <div className="flex flex-col gap-3">
             {otherImpact.map((c) => (
-              <LeaveImpact key={c.id} card={c} ti={ti} shiftNameOf={shiftNameOf} withTitle />
+              <LeaveImpact key={c.id} card={c} ti={ti} shiftNameOf={shiftNameOf} withTitle lc={lc} /* HR VIS-5e · A ◂ */ />
             ))}
           </div>
         </Section>
@@ -440,17 +473,17 @@ export async function HrLeaveSection({ systemId }: { systemId: string }) {
       {/* ◂ HR H2.7 */}
 
       {/* ประวัติการลา */}
-      <Section title="ประวัติการลา">
+      <Section title={tg("leave.history") /* HR VIS-5e · A ◂ */}>
         <DataList
           items={leaves.map((l) => ({
             key: l.id,
-            primary: `${l.employeeName} · ${LEAVE_TYPE_LABEL[l.type] ?? l.type}`,
-            secondary: [dateRange(l.fromDate, l.toDate), l.unpaidDays ? `ได้ค่าจ้าง ${l.paidDays ?? 0} วัน · ไม่ได้ค่าจ้าง ${l.unpaidDays} วัน` : null, l.filedBy].filter(Boolean).join(" · "), // HR H0.7 ▸ "ยื่นโดย" เฉพาะผู้จัดการ/HR (privacy.ts) ◂ // HR PREPROD-1 ▸ R3: ลาป่วยเกินวันที่เหลือ — ส่วนได้/ไม่ได้ค่าจ้าง ◂
+            primary: `${l.employeeName} · ${leaveTypeOf(tg, l.type)}`, // HR VIS-5e · A ◂
+            secondary: [dateRange(l.fromDate, l.toDate, lc), l.unpaidDays ? tg("leave.paidSplit", { paid: l.paidDays ?? 0, unpaid: l.unpaidDays }) : null, l.filedBy] /* HR VIS-5e · A ◂ */.filter(Boolean).join(" · "), // HR H0.7 ▸ "ยื่นโดย" เฉพาะผู้จัดการ/HR (privacy.ts) ◂ // HR PREPROD-1 ▸ R3: ลาป่วยเกินวันที่เหลือ — ส่วนได้/ไม่ได้ค่าจ้าง ◂
             trailing: (
-              <StatusChip value={l.status} map={LEAVE_STATUS_LABEL} tone={leaveTone(l.status)} />
+              <StatusChip value={l.status} map={Object.fromEntries(LEAVE_STATUSES.map((k) => [k, tg(`leaveStatus.${k}`)]))} tone={leaveTone(l.status)} /> // HR VIS-5e · A ◂
             ),
           }))}
-          empty="ยังไม่มีประวัติการลา"
+          empty={tg("leave.historyEmpty") /* HR VIS-5e · A ◂ */}
         />
       </Section>
     </div>
@@ -548,8 +581,8 @@ export async function HrEmployeesSection({ systemId, unit, query = {} }: { syste
     <div /* HR VIS-5c */ className={pv ? "xl:-mb-10 xl:-mr-6 xl:grid xl:grid-cols-[minmax(0,1fr)_400px] xl:max-[1359px]:grid-cols-[minmax(0,1fr)_380px] 2xl:grid-cols-[minmax(0,1fr)_440px]" : ""}>
       <div className={`flex min-w-0 flex-col gap-3 ${pv ? "xl:pb-10 xl:pr-6" : ""}`}>
         {/* หัว: ชื่อหน้า · จำนวนต่อสาขา — ทะเบียนลูกจ้างตามกฎหมาย · + พนักงาน (ไม่มีนำเข้า CSV — owner list) */}
-        <div className="flex items-start gap-3">
-          <div className="min-w-0 flex-1">
+        <div className="relative">{/* HR VIS-5e · A ◂ ปุ่ม + พนักงาน ตรึงมุมขวาบน · การ์ดเพิ่มอยู่ในลำดับหน้า (ดันรายการลง ไม่ทับช่องค้น/ตัวกรอง/แถว) */}
+          <div className={canEdit ? "min-w-0 pr-[7.25rem]" : "min-w-0"}>{/* HR VIS-5e · A ◂ เว้นที่ให้ปุ่ม */}
             <h2 className="text-2xl font-bold">{t("title")}</h2>
             <p className={`mt-1 text-[13px] ${muted}`}>
               {summary}
@@ -558,11 +591,11 @@ export async function HrEmployeesSection({ systemId, unit, query = {} }: { syste
             </p>
           </div>
           {canEdit && ( // HR VIS-5c ◂
-            <details open={query.add === "1"} className="relative shrink-0">
-              <summary data-testid="hr-people-add" className="btn btn-primary min-h-[44px] cursor-pointer list-none whitespace-nowrap text-sm [&::-webkit-details-marker]:hidden">
+            <details open={query.add === "1"} >{/* HR VIS-5e · A ◂ */}
+              <summary data-testid="hr-people-add" className="absolute right-0 top-0 btn btn-primary min-h-[44px] cursor-pointer list-none whitespace-nowrap text-sm [&::-webkit-details-marker]:hidden">
                 {t("add")}
               </summary>
-              <div className="absolute right-0 top-full z-30 mt-2 w-[min(calc(100vw-2rem),560px)] rounded-2xl border border-[color:var(--color-line)] bg-[color:var(--color-surface)] p-4 shadow-lg">
+              <div className="ml-auto mt-3 max-w-[560px] rounded-2xl border border-[color:var(--color-line)] bg-[color:var(--color-surface)] p-4">{/* HR VIS-5e · A ◂ */}
                 <h3 className="mb-3 text-base font-bold">{t("addPanel.title")}</h3>
                 <form action={createEmployeeAction} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <input type="hidden" name="systemId" value={systemId} />
@@ -619,7 +652,7 @@ export async function HrEmployeesSection({ systemId, unit, query = {} }: { syste
         </nav>
 
         {/* ตัวกรองตามภาพ: ค้น · สาขา · แผนก · แสดงที่สิ้นสุด — ค้นด้วย Enter (ปุ่มส่งเป็น sr-only) */}
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">{/* HR VIS-5c */}
+        <div className="relative flex flex-wrap items-center gap-x-3 gap-y-2">{/* HR VIS-5c */}{/* HR VIS-5e · A ◂ merge: positioning box of the filter menus below sm (menus stay inside the page at 390) */}
           <form method="get" action={base} role="search" className="flex min-w-[10rem] flex-[1_1_12rem]">
             {chip && <input type="hidden" name="unit" value={chip} />}
             {tab !== "all" && <input type="hidden" name="tab" value={tab} />}
@@ -638,7 +671,7 @@ export async function HrEmployeesSection({ systemId, unit, query = {} }: { syste
           </form>
           {/* HR H1.1 ▸ R8 ตัวกรองสาขา (ผู้ดูทุกสาขา · ร้าน ≥ 2 สาขา) — ผู้ดูที่จำกัดสาขาเห็นเฉพาะสาขาตัวเอง (+ คนที่ยืมตัวเข้ามา) ◂ */}
           {showBranches && (
-            <details data-testid="hr-register-branch-filter" className="relative min-w-0">
+            <details data-testid="hr-register-branch-filter" className="min-w-0 sm:relative">{/* HR VIS-5e · A ◂ merge: walker HSCROLL-PAGE 02-employees-branch-open 390 */}
               <summary data-testid="hr-people-branch" className={pill}>
                 <span className={muted}>{t("branch")}:</span> <b className="inline-block max-w-[10rem] truncate align-bottom">{unitLabel}</b> <span aria-hidden="true">▾</span>
               </summary>
@@ -652,7 +685,7 @@ export async function HrEmployeesSection({ systemId, unit, query = {} }: { syste
             </details>
           )}
           {depts.length > 0 && (
-            <details className="relative min-w-0">{/* HR VIS-5c */}
+            <details className="min-w-0">{/* HR VIS-5c */}{/* HR VIS-5e · A ◂ merge: walker HSCROLL-PAGE 02-employees-dept-open — the menu is placed in the filter row box */}
               <summary data-testid="hr-people-dept" className={pill}>
                 {t("dept")}
                 {dept ? (
@@ -662,7 +695,7 @@ export async function HrEmployeesSection({ systemId, unit, query = {} }: { syste
                 ) : null}{" "}
                 <span aria-hidden="true">▾</span>
               </summary>
-              <div className={dd}>
+              <div className={`${dd.replace("left-0 ", "")} right-0`}>{/* HR VIS-5e · A ◂ merge: the department menu ends at the right edge of the filter row (1440/1024 th: was 10 px past the page · 390: 83–156 px) */}
                 {[{ key: "", label: t("allDepts") }, ...depts.map((d) => ({ key: d, label: d }))].map((c, i) => (
                   <Link key={c.key || "all"} href={href({ dept: c.key, page: "" })} data-testid={`hr-people-dept-opt-${c.key ? i : "all"}`} aria-current={dept === c.key ? "page" : undefined} className={ddItem(dept === c.key)}>
                     {c.label}
@@ -730,7 +763,7 @@ export async function HrEmployeesSection({ systemId, unit, query = {} }: { syste
                         key={e.id}
                         data-testid={`hr-people-row-${e.id}`}
                         aria-selected={sel || undefined}
-                        className={`flex items-center gap-2 border-b border-[color:var(--color-line)] py-2 pl-3 pr-1 last:border-b-0 md:table-row md:p-0 ${sel ? "bg-[color:var(--color-accent-soft)] md:shadow-[inset_3px_0_0_var(--color-accent)]" : ""} ${isEnded ? muted : ""}`}
+                        className={`flex flex-wrap items-center gap-2 border-b border-[color:var(--color-line)] py-2 pl-3 pr-1 last:border-b-0 md:table-row md:p-0 ${sel ? "bg-[color:var(--color-accent-soft)] md:shadow-[inset_3px_0_0_var(--color-accent)]" : ""} ${isEnded ? muted : ""}`} // HR VIS-5e · A ◂ 390: แถวตัดบรรทัดได้
                       >
                         <td className={`block min-w-0 flex-1 ${td} md:pl-4`}>
                           <div className="flex min-w-0 items-center gap-2.5">
@@ -741,10 +774,10 @@ export async function HrEmployeesSection({ systemId, unit, query = {} }: { syste
                               <Link href={href({ emp: e.id })} scroll={false} title={e.name} data-testid={`hr-people-name-${e.id}`} className={`hidden font-semibold hover:underline xl:block ${one}`}>
                                 {e.name}
                               </Link>
-                              <Link href={profileHref(systemId, e.id)} title={e.name} data-testid={`hr-people-name-${e.id}`} className={`font-semibold hover:underline xl:hidden ${one}`}>
+                              <Link href={profileHref(systemId, e.id)} title={e.name} data-testid={`hr-people-name-${e.id}`} className={`font-semibold max-md:py-3 hover:underline xl:hidden ${one}`}>{/* HR VIS-5e · A ◂ 5c-N3: ชื่อกดได้ ≥ 44 px บนจอแคบ */}
                                 {e.name}
                               </Link>
-                              <small className={`text-xs ${muted} ${one}`} title={[e.code, e.position, unitTxt].filter(Boolean).join(" · ")}>
+                              <small className={`text-xs ${muted} ${one} max-md:whitespace-normal`} title={[e.code, e.position, unitTxt].filter(Boolean).join(" · ")}>{/* HR VIS-5e · A ◂ 390: สาขาไม่หายหลัง "…" */}
                                 {e.code || "—"}
                                 <span className={`hidden md:inline ${col.typeFold}`}>{` · ${typeTxt}`}</span>
                                 <span className="md:hidden">{[e.position, unitTxt].filter((x) => x && x !== "—").map((x) => ` · ${x}`).join("")}</span>
@@ -766,7 +799,7 @@ export async function HrEmployeesSection({ systemId, unit, query = {} }: { syste
                           {pay && <small className={`block text-xs ${muted}`}>{pay}</small>}
                         </td>
                         <td className={`${col.start} md:whitespace-nowrap md:px-2 md:py-2 md:align-middle`}>{e.startDate ? formatShortDate(e.startDate, locale) : "—"}</td>
-                        <td className={`block shrink-0 ${td}`}>
+                        <td className={`block shrink-0 ${td} ${canEdit && isEnded ? "max-md:pr-2" : ""}`}>{/* HR VIS-5e · A ◂ 390: ไม่มีปุ่ม ⋯ ต่อท้าย — ป้ายไม่ชิดขอบการ์ด */}
                           <span data-testid={`hr-register-status-${e.id}`} className={status.cls}>
                             {status.text}
                           </span>
@@ -778,7 +811,7 @@ export async function HrEmployeesSection({ systemId, unit, query = {} }: { syste
                         <td className={`${col.acct} md:whitespace-nowrap md:px-2 md:py-2 md:align-middle`}>
                           <span className={e.linkedUserId && !isEnded ? "font-semibold" : muted}>{isEnded ? t("closed") : e.linkedUserId ? `✓ ${t("accountYes")}` : "—"}</span>
                         </td>
-                        <td className="block shrink-0 text-right md:table-cell md:py-0.5 md:pr-3 md:align-middle">
+                        <td className={`block shrink-0 text-right md:table-cell md:py-0.5 md:pr-3 md:align-middle ${canEdit && isEnded ? "max-md:basis-full max-md:pl-11 max-md:text-left" : ""}`}>{/* HR VIS-5e · A ◂ 390: "เปิดโปรไฟล์เต็ม"/กู้คืน อยู่บรรทัดของตัวเอง */}
                           {canEdit && isEnded ? (
                             // HR H1.1 R12 ▸ R12.4: สถานะ "สิ้นสุด" กู้คืนตรง ๆ ไม่ได้ — เปลี่ยนสถานะที่โปรไฟล์ก่อน (action ปฏิเสธซ้ำ) ◂
                             e.employmentStatus === "ENDED" ? (
@@ -943,9 +976,9 @@ export async function HrScheduleEditor({ systemId, employeeId, schedule }: { sys
               <input type="checkbox" name={`on-${wd}`} data-testid={`hr-sched-on-${wd}`} defaultChecked={r != null} className="h-5 w-5" />
               {t(`sched.d${wd}` as "sched.d0")}
             </label>
-            <input type="time" name={`start-${wd}`} data-testid={`hr-sched-start-${wd}`} aria-label={`${t(`sched.d${wd}` as "sched.d0")} ${t("sched.start")}`} defaultValue={hhmm(r?.startMin ?? 540)} className="input min-h-11 w-[7.5rem]" />
+            <HrTimeField name={`start-${wd}`} testId={`hr-sched-start-${wd}`} label={`${t(`sched.d${wd}` as "sched.d0")} ${t("sched.start")}`} defaultValue={hhmm(r?.startMin ?? 540)} className="w-[7.5rem]" /* HR VIS-5e · A ◂ D11 */ />
             <span className={`text-xs ${muted}`}>{t("sched.to")}</span>
-            <input type="time" name={`end-${wd}`} data-testid={`hr-sched-end-${wd}`} aria-label={`${t(`sched.d${wd}` as "sched.d0")} ${t("sched.end")}`} defaultValue={hhmm(r?.endMin ?? 1080)} className="input min-h-11 w-[7.5rem]" />
+            <HrTimeField name={`end-${wd}`} testId={`hr-sched-end-${wd}`} label={`${t(`sched.d${wd}` as "sched.d0")} ${t("sched.end")}`} defaultValue={hhmm(r?.endMin ?? 1080)} className="w-[7.5rem]" /* HR VIS-5e · A ◂ D11 */ />
             <label className="flex min-h-[44px] items-center gap-2 text-xs">
               <input type="checkbox" name={`off-${wd}`} data-testid={`hr-sched-off-${wd}`} defaultChecked={r?.dayOff ?? false} className="h-5 w-5" />
               {t("sched.dayOff")}
@@ -1008,15 +1041,16 @@ export async function HrKioskSection({ systemId }: { systemId: string }) {
     pick: tk("pick"), change: tk("change"), noPin: tk("noPin"), tap: tk("tap"), empty: tk("empty"),
   };
 
+  const tg = await getTranslations("hr.legacy"); // HR VIS-5e · A ◂
   return (
     <div className="flex flex-col gap-6">
-      <Section title="ลงเวลาเอง">
+      <Section title={tg("kiosk.title") /* HR VIS-5e · A ◂ */}>
         <KioskClock systemId={systemId} people={people} labels={kioskLabels} />
       </Section>
       {noPin.length > 0 && (
-        <Section title="ยังไม่มี PIN">
+        <Section title={tg("kiosk.noPinTitle") /* HR VIS-5e · A ◂ */}>
           <p className={`text-xs ${muted}`}>
-            {noPin.map((p) => p.name).join(" · ")} — ตั้ง PIN ให้ที่แท็บ “พนักงาน” ก่อน จึงจะกดลงเวลาเองได้
+            {tg("kiosk.noPinHint", { names: noPin.map((p) => p.name).join(" · ") }) /* HR VIS-5e · A ◂ */}
           </p>
         </Section>
       )}
@@ -1056,11 +1090,12 @@ export async function HrHub({ systemId, day, unit }: { systemId: string; day?: s
   // HR VIS-5b ▸ F5: pageOk ย้ายขึ้นก่อนการอ่าน · การ์ดลงเวลาเฉพาะผู้ที่แท็บของตนมี /hr/attendance (ด่านเดียวกับแถบเมนู · ไม่มีลิงก์ไป 404) ◂
   const attHref = `/app/sys/${systemId}/hr/attendance`; // HR VIS-5b ◂
   const attOk = tabs.some((t) => t.href === attHref); // HR VIS-5b ◂
+  const tl = await getTranslations("hr.hub.links"); // HR VIS-5e · A ◂ L4 การ์ดลิงก์สองภาษา
   const cards = [
-    { href: `/app/sys/${systemId}/hr/attendance`, label: "ลงเวลา", desc: "เข้า/ออกงาน + ประวัติ" },
-    { href: `/app/sys/${systemId}/hr/leave`, label: "ใบลา", value: `${pending.length} รออนุมัติ`, desc: "อนุมัติ/ยื่นใบลา", ok: pageOk.leave },
-    { href: `/app/sys/${systemId}/hr/employees`, label: "พนักงาน", value: `${employees.length} คน`, desc: "รายชื่อ + เพิ่มพนักงาน", ok: pageOk.register },
-    { href: `/app/sys/${systemId}/hr/payroll`, label: "เงินเดือน", desc: "โปรไฟล์ + รอบจ่าย + สลิป", ok: pageOk.payroll },
+    { href: `/app/sys/${systemId}/hr/attendance`, label: tl("att"), desc: tl("attDesc") }, // HR VIS-5e · A ◂
+    { href: `/app/sys/${systemId}/hr/leave`, label: tl("leave"), value: tl("leaveValue", { n: pending.length }), desc: tl("leaveDesc"), ok: pageOk.leave }, // HR VIS-5e · A ◂
+    { href: `/app/sys/${systemId}/hr/employees`, label: tl("emp"), value: tl("empValue", { n: employees.length }), desc: tl("empDesc"), ok: pageOk.register }, // HR VIS-5e · A ◂
+    { href: `/app/sys/${systemId}/hr/payroll`, label: tl("pay"), desc: tl("payDesc"), ok: pageOk.payroll }, // HR VIS-5e · A ◂
   ].filter((c) => c.ok !== false && (c.href !== attHref || attOk)); // HR PRIV-3 ◂ · HR VIS-5b ▸ การ์ดลงเวลา iff แท็บ ◂
   // HR H1.2 ▸ R9 หน้าตั้งค่า (กะ · ประเภทการลา · วันหยุด) — OWNER หรือ hr.employee.create ◂
   const canSettings = canManageHrSettings(hv);
@@ -1074,11 +1109,14 @@ export async function HrHub({ systemId, day, unit }: { systemId: string; day?: s
   const board = overview?.board ?? null;
   const access = reportAccessOf(hv);
   const labor = overview ? await HrLaborCard({ systemId }) : null;
+  // HR VIS-5e · A ▸ OQ7/Y11: ผู้ที่หน้านี้ไม่มีอะไรให้ดู (แท็บเดียว = ภาพรวม · ไม่มีภาพรวมทีม · ไม่มีการ์ดลิงก์) = การ์ดข้อความ 1 ใบ — ไม่มีลิงก์ ไม่มีชื่อ/จำนวนคน ◂
+  const empty = !overview && tabs.length <= 1 && !cards.length && !canSettings && !reportsLink && !canManageSalesTeams; // HR VIS-5e · A ◂
 
   return (
     <div className="flex flex-col gap-5">
       {/* HR H2.10 ▸ แท็บตามผู้ดู ◂ · HR VIS-5b ▸ ขึ้นบรรทัดใหม่ที่จอ ≥ md แทนการตัดแท็บท้าย ◂ */}
       <ModuleTabs items={tabs} wrap />
+      {empty && <p data-testid="hr-hub-noaccess" role="note" className={`card p-4 text-sm ${muted}`}>{(await getTranslations("hr.hub"))("noAccess")}</p> /* HR VIS-5e · A ◂ */}
       {overview && (
         <HrTeamOverviewSection
           systemId={systemId}
@@ -1114,8 +1152,8 @@ export async function HrHub({ systemId, day, unit }: { systemId: string; day?: s
             data-testid="hr-link-settings"
             className="card flex min-h-[76px] flex-col gap-1 p-4 transition-colors hover:bg-[color:var(--color-surface-2)]"
           >
-            <span className="text-sm font-medium">ตั้งค่า</span>
-            <span className={`text-xs ${muted}`}>กะ · ประเภทการลา · วันหยุด</span>
+            <span className="text-sm font-medium">{tl("settings") /* HR VIS-5e · A ◂ */}</span>
+            <span className={`text-xs ${muted}`}>{tl("settingsDesc") /* HR VIS-5e · A ◂ */}</span>
           </Link>
         )}
         {reportsLink && ( // HR H3.9 ▸ การ์ดลิงก์รายงาน ◂
@@ -1131,14 +1169,29 @@ export async function HrHub({ systemId, day, unit }: { systemId: string; day?: s
             data-testid="hr-link-sales-teams"
             className="card flex min-h-[76px] flex-col gap-1 p-4 transition-colors hover:bg-[color:var(--color-surface-2)]"
           >
-            <span className="text-sm font-medium">ทีมขาย</span>
-            <span className={`text-xs ${muted}`}>จัดทีม หัวหน้าทีม และคนรับ lead (ใช้ร่วมกับ CRM)</span>
+            <span className="text-sm font-medium">{tl("sales") /* HR VIS-5e · A ◂ */}</span>
+            <span className={`text-xs ${muted}`}>{tl("salesDesc") /* HR VIS-5e · A ◂ */}</span>
           </Link>
         )}
       </div>
     </div>
   );
 }
+
+// HR VIS-5e · A ▸ OQ10 (เจ้าของ 20 พ.ย.): หน้า "อนุมัติ" ของร้านแสดงจำนวนคำขอ HR ที่รอตัดสิน + ลิงก์ไปกล่องคำขอของแต่ละระบบ HR ·
+//   จำนวน = ตัวอ่านเดิมของกล่องคำขอ (listInbox · ด่านผู้ดูเดิม) — ผู้ที่เปิดกล่องคำขอไม่ได้ (null) ไม่ได้ตัวเลขใด ๆ · ระบบที่ไม่มีคำขอ = ไม่แสดง ◂
+export async function hrPendingRequestCounts(): Promise<{ systemId: string; count: number }[]> {
+  const auth = await requireTenant();
+  const hv = hrViewerOf(auth);
+  if (!canOpenInbox(hv)) return [];
+  const systems = await tenantDb({ tenantId: auth.active.tenantId }).appSystem.findMany({ where: { tenantId: auth.active.tenantId, type: "HR", active: true }, select: { id: true }, orderBy: { createdAt: "asc" }, take: 20 });
+  const out: { systemId: string; count: number }[] = [];
+  for (const sys of systems) {
+    const list = await listInbox({ tenantId: auth.active.tenantId, systemId: sys.id }, hv);
+    if (list && list.counts.total > 0) out.push({ systemId: sys.id, count: list.counts.total });
+  }
+  return out;
+} // HR VIS-5e · A ◂
 
 // ───────────── HR H2.9 ▸ คำขอ OT (ภาพ 05 การ์ด OT · ภาพ 07a "ขอ OT") ─────────────
 //   ผู้ตัดสิน/ผู้ดูเงินเดือน = รายการของสาขาในขอบเขต (otRequestList) · พนักงานที่ผูกบัญชี = รายการของตัวเอง + ยอดเงินของตัวเอง (myOtRequests) ·
@@ -1150,6 +1203,7 @@ export async function HrOtSection({ systemId }: { systemId: string }) {
   const ctx: Ctx = { tenantId: auth.active.tenantId, systemId };
   const viewer = hrViewerOf(auth) as OtViewer;
   const t = await getTranslations("hr.ot");
+  const locale = await getLocale(); // HR VIS-5e · A ◂ merge: OT list dates follow the page locale
   const perms = (viewer.permissions ?? {}) as Record<string, unknown>;
   const isDecider = viewer.role === "OWNER" || viewer.role === "MANAGER" || perms["hr.payadjust.approve"] === true || perms["hr.*"] === true;
   const canOnBehalf = viewer.role === "OWNER" || viewer.role === "MANAGER" || perms["hr.payadjust.request"] === true || perms["hr.*"] === true;
@@ -1171,7 +1225,7 @@ export async function HrOtSection({ systemId }: { systemId: string }) {
         </div>
         <div className="text-sm">
           <b>
-            {formatThaiDate(new Date(`${x.date}T00:00:00Z`))} {OT_HHMM(x.startAt)}–{OT_HHMM(x.endAt)}
+            {formatShortDate(new Date(`${x.date}T00:00:00Z`), locale /* HR VIS-5e · A ◂ merge: date follows the page locale */)} {OT_HHMM(x.startAt)}–{OT_HHMM(x.endAt)}
           </b>
           <span className={`text-xs ${muted}`}>
             {" · "}

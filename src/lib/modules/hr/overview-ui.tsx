@@ -113,8 +113,9 @@ export async function HrTeamOverviewSection({ systemId, overview, preview, repor
     </section>
   );
   const pick = (xs: [ReactNode, number][]) => xs.filter(([n]) => !!n);
-  const left = pick([[boardCard, 0], [labor, 2], [dueCard, 4]]);
-  const right = pick([[inboxCard, 1], [monthCard, 3]]);
+  // HR VIS-5e · A ▸ Y3: ไม่มีกระดานกะ (ผู้ดูเงินเดือน) ⇒ สรุปเดือนย้ายมาใต้การ์ดค่าแรงในคอลัมน์ซ้าย (ไม่มีช่องว่างใต้การ์ดค่าแรง) ◂
+  const left = pick([[boardCard, 0], [labor, 2], [dueCard, 4], ...(boardCard ? [] : ([[monthCard, 3]] as [ReactNode, number][]))]); // HR VIS-5e · A ◂
+  const right = pick([[inboxCard, 1], ...(boardCard ? ([[monthCard, 3]] as [ReactNode, number][]) : [])]); // HR VIS-5e · A ◂
   const two = left.length > 0 && right.length > 0;
   const col = (xs: [ReactNode, number][]) => xs.map(([n, o]) => (
     <div key={o} className={`flex min-w-0 flex-col ${ORDER[o]}`}>
@@ -179,9 +180,9 @@ export async function HrRequestsView({
   const n = (k: InboxType) => (truncated.has(k) ? t("capPlus", { n: String(INBOX_CAP) }) : String(list.counts[k]));
   const filtered = !!(filter.type || filter.unitId || filter.minAgeDays);
   return (
-    <div data-testid="hr-inbox" className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
+    <div data-testid="hr-inbox" className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_460px]" /* HR VIS-5e · A ◂ O7 ตารางโควตากว้างขึ้น · คอลัมน์ซ้ายยังพอให้แถบเลือก/ตัวกรองอยู่แถวเดียวที่ 1440 */>
       <div className="flex min-w-0 flex-col gap-4">
-        <nav data-testid="hr-inbox-filter-type" aria-label={t("filter.type")} className="flex gap-2 overflow-x-auto pb-1">
+        <nav data-testid="hr-inbox-filter-type" aria-label={t("filter.type")} data-scroll="x" className="flex gap-2 overflow-x-auto pb-1 md:flex-wrap md:overflow-visible" /* HR VIS-5e · A ◂ Y2 ≥ md ขึ้นบรรทัดใหม่ · < md เลื่อนแนวนอน (ประกาศ) */>
           <Link href={href({ type: null })} data-testid="hr-inbox-count-all" className={`${chip} ${filter.type ? "" : chipOn}`}>
             {t("type.all")} <span className="tabular-nums">{truncated.size ? t("capPlus", { n: String(list.counts.total) }) : list.counts.total}</span>
           </Link>
@@ -243,7 +244,7 @@ export async function HrRequestsView({
       </div>
       {quota && (
         <aside data-testid="hr-inbox-quota" className="card flex min-w-0 flex-col gap-3 self-start p-4">
-          <h2 className="text-sm font-medium">{t("quota.title", { year: String(quota.year + 543) })}</h2>
+          <h2 className="text-sm font-medium">{t("quota.title", { year: String(quota.year + ((await getLocale()) === "en" ? 0 : 543)) }) /* HR VIS-5e · A ◂ L10 ปี ค.ศ. บนจออังกฤษ (OQ3) */}</h2>
           {quota.policies.length === 0 || quota.rows.length === 0 ? (
             <p className={`text-sm ${muted}`}>{t("quota.empty")}</p>
           ) : (
@@ -256,7 +257,7 @@ export async function HrRequestsView({
                         {t("quota.name")}
                       </th>
                       {quota.policies.map((p) => (
-                        <th key={p.id} scope="col" className="whitespace-nowrap px-2 py-2 text-right font-medium">
+                        <th key={p.id} scope="col" className="whitespace-nowrap px-1.5 py-2 text-right font-medium">{/* HR VIS-5e · A ◂ O7 ช่องในแคบลง — ตาราง en 4 ชนิดพอดีการ์ด 460 px */}
                           {p.name}
                         </th>
                       ))}
@@ -271,7 +272,7 @@ export async function HrRequestsView({
                         {quota.policies.map((p) => {
                           const c = r.cells.find((x) => x.policyId === p.id);
                           return (
-                            <td key={p.id} className="whitespace-nowrap px-2 py-2 text-right tabular-nums">
+                            <td key={p.id} className="whitespace-nowrap px-1.5 py-2 text-right tabular-nums">{/* HR VIS-5e · A ◂ O7 */}
                               {c ? (
                                 <span className="flex flex-col items-end">
                                   <span>{t("quota.usedOf", { used: c.used })}</span>

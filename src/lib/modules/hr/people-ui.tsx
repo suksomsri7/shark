@@ -59,7 +59,7 @@ function Kv({ k, children, testId }: { k: string; children: ReactNode; testId?: 
 export async function ProfileHeader({ emp, close }: { systemId?: string; emp: EmployeeProfileDto; canEdit?: boolean; onEdit?: boolean; close?: string }) {
   const t = await getTranslations("hr.people");
   const parts = [emp.nickname || emp.name, emp.code, emp.position].filter((x): x is string => !!x); // HR VIS-5c ◂
-  const sub = [emp.nickname && emp.nickname !== emp.name ? emp.name : null, emp.unitName, emp.department].filter(Boolean).join(" · ");
+  const sub = [emp.nickname && emp.nickname !== emp.name ? emp.name : null, emp.unitName, emp.department ? t("deptOf", { dept: emp.department }) : null].filter(Boolean).join(" · "); // HR VIS-5e · C ▸ 5c-r2 D2: «แผนก…» นำหน้าแผนก (ภาพ 02 · R7) ◂
   return (
     <div className="flex items-center gap-3.5">
       <span aria-hidden="true" className="grid h-[52px] w-[52px] shrink-0 place-items-center rounded-[14px] border border-[color:var(--color-line)] bg-[color:var(--color-surface-2)] text-xl font-bold text-[color:var(--color-ink-soft)]">
@@ -94,7 +94,7 @@ export const profileTabOf = (v: unknown): ProfileTab => (PROFILE_TABS.includes(v
 export async function ProfileTabs({ href, tab, tabs, compact }: { href: (tab: ProfileTab) => string; tab: ProfileTab | null; tabs: readonly ProfileTab[]; compact?: boolean /* HR VIS-5c ▸ r2: แผงข้างทะเบียน — ระยะแท็บแคบลง (6 แท็บพอดีแผง) ◂ */ }) {
   const t = await getTranslations("hr.people");
   return (
-    <nav aria-label={t("prof.tab.label")} data-scroll="x" className="-mx-1 flex gap-1 overflow-x-auto border-b border-[color:var(--color-line)]">
+    <nav aria-label={t("prof.tab.label")} data-scroll="x" className="-mx-1 flex gap-1 overflow-x-auto border-b border-[color:var(--color-line)] md:flex-wrap md:overflow-visible">{/* HR VIS-5e · C ▸ Y2 · 5c-r2: ≥ md แท็บขึ้นบรรทัดใหม่ (en «History» ไม่หลุดแถบที่ 1280–1440) · < md เลื่อน (data-scroll) ◂ */}
       {tabs.map((k) => (
         <Link
           key={k}
@@ -137,8 +137,7 @@ export async function ProbationStats({ systemId, tenantId, viewer, emp }: { syst
   const head = days !== null && days > 0 ? t("prob.stats", { date, days }) : t("prob.stats", { date, days: "—" });
   return (
     <small data-testid="hr-people-prob-stats" className="mt-1 block text-[13px] text-[color:var(--color-ink-soft)]">
-      {head}
-      {ok ? ` · ${t("prob.counts", { late, absent, ot: String(+(otMin / 60).toFixed(2)) })}` : ""}
+      {[head, ...(ok ? [t("prob.counts", { late, absent, ot: String(+(otMin / 60).toFixed(2)) })] : [])].join(" · ").split(" · ").map((x, i) => <span key={i}>{i ? " · " : ""}<span className="whitespace-nowrap">{x}</span></span>) /* HR VIS-5e · C ▸ 5c-r2 D1: ตัดบรรทัดได้ที่ " · " เท่านั้น («ขาด 3» ไม่แยก) ◂ */}
     </small>
   );
 }

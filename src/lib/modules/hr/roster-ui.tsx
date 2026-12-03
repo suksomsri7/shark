@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import { HrTimeField } from "./date-fields"; // HR VIS-5e · C ▸ D11 ◂
 import {
   addRosterEntryAction,
   copyRosterWeekAction,
@@ -412,6 +413,7 @@ export function RosterBoard({ board, systemId, basePath, labor }: Props) { // HR
             >
               +
             </span>
+            <span aria-hidden="true" className="block h-3 flex-none" />{/* HR VIS-5e · C ▸ O2: เว้นที่ใต้ชิปให้ "+" มุมล่างขวาไม่ทับชิป (1024) ◂ */}
           </>
         )}
         {!canAdd && cell.state === "off" && !cell.leave && <span className="text-[13.5px] text-[color:var(--color-muted)]">{t("off")}</span>}
@@ -447,8 +449,8 @@ export function RosterBoard({ board, systemId, basePath, labor }: Props) { // HR
         {row.initial}
       </span>
       <div className="min-w-0">
-        <b className="block truncate text-[14.5px] font-semibold leading-tight">{row.name}</b>
-        <small className="block truncate text-xs text-[color:var(--color-muted)]">{rowSub(row)}</small>
+        <b className="line-clamp-2 break-words text-[14.5px] font-semibold leading-tight">{row.name}</b>{/* HR VIS-5e · C ▸ O2 ◂ */}
+        <small className="line-clamp-2 break-words text-xs leading-tight text-[color:var(--color-muted)]">{rowSub(row)}</small>{/* HR VIS-5e · C ▸ O2 ◂ */}
       </div>
     </div>
   );
@@ -496,6 +498,7 @@ export function RosterBoard({ board, systemId, basePath, labor }: Props) { // HR
               title={t("generateTitle")}
               detail={t("generateDetail", { range })}
               confirmLabel={t("generateConfirm")}
+              cancelLabel={t("cancel")} // HR VIS-5e · C ◂
               action={() => run(() => generateRosterAction({ systemId, from: b.monday, to: sunday, unitId: unitArg }), skipText)}
             />
           )}
@@ -509,6 +512,7 @@ export function RosterBoard({ board, systemId, basePath, labor }: Props) { // HR
                 title={t("publishTitle", { range, n: b.unpublishedCount })}
                 detail={b.warnings.filter((w) => w.rule !== "HOLIDAY_WORK" && w.rule !== "ON_LEAVE").length ? t("publishWarn", { w: b.warnings.filter((w) => w.rule !== "HOLIDAY_WORK" && w.rule !== "ON_LEAVE").length }) : undefined}
                 confirmLabel={t("publishConfirm")}
+                cancelLabel={t("cancel")} // HR VIS-5e · C ◂
                 action={() => run(() => publishRosterAction({ systemId, from: b.monday, to: sunday, unitId: unitArg }), (r) => t("result.published", { n: r.published ?? 0 }))}
               />
             ) : (
@@ -583,6 +587,7 @@ export function RosterBoard({ board, systemId, basePath, labor }: Props) { // HR
 
   // HR H4.2 ▸ ค่าแรง/ความต้องการคน (ภาพ 03): หัวคอลัมน์ จัด/ต้องการ ณ ชั่วโมงพีค (ขาด = สีอำพัน) · แถบท้าย ชม./ค่าแรง/labor % คาด · แผงรายชั่วโมง ◂
   const demandOf = new Map((labor?.week.days ?? []).map((d) => [d.day, d])); // HR H4.2 ◂
+  const hasChip = (day: string) => { const x = demandOf.get(day); return !!x && x.scheduledAtPeak !== null && x.neededAtPeak !== null; }; // HR VIS-5e · C ▸ O2 ◂
   const demandChip = (day: string) => { // HR H4.2 ◂
     const d = demandOf.get(day);
     if (!d || d.scheduledAtPeak === null || d.neededAtPeak === null) return null;
@@ -598,13 +603,14 @@ export function RosterBoard({ board, systemId, basePath, labor }: Props) { // HR
     );
   }; // HR H4.2 ◂
   const lf = labor?.week.footer; // HR H4.2 ◂
+  const sameHours = !!lf && hrs(lf.paidMinutes) === hrs(b.totalMin); // HR VIS-5e · C ▸ O1: ชั่วโมงรวมเท่ากับบรรทัด "รวม … ชม." ของตาราง → ไม่พิมพ์ซ้ำ ◂
   const laborFoot = lf ? ( // HR H4.2 ◂
     <span data-testid="hr-roster-labor-foot" className="flex flex-wrap items-center gap-x-5 gap-y-1">
       <span>
-        {tl("footHours", { h: hrs(lf.paidMinutes) })}
+        {!sameHours && tl("footHours", { h: hrs(lf.paidMinutes) }) /* HR VIS-5e · C ▸ O1 ◂ */}
         {lf.costSatang !== undefined && (
           <>
-            {" · "}
+            {!sameHours && " · " /* HR VIS-5e · C ▸ O1 ◂ */}
             {tl("footCost", { cost: lf.costSatang === null ? "—" : lBaht(lf.costSatang) })}
           </>
         )}
@@ -620,7 +626,7 @@ export function RosterBoard({ board, systemId, basePath, labor }: Props) { // HR
   const demandPanel = labor ? ( // HR H4.2 ◂
     <section data-testid="hr-roster-demand-panel" className="card flex flex-col !p-5">
       <h2 className="text-[15px] font-bold">{tl("panelTitle")}</h2>
-      <p className="mt-1 text-[12.5px] text-[color:var(--color-muted)]">{tl("panelSub", { day: labor.dayLabel })}</p>
+      <p className="mt-1 text-[12.5px] text-[color:var(--color-muted)]">{tl("panelSub", { day: /^\d{4}-\d{2}-\d{2}$/.test(labor.dayLabel) ? dayLabel(labor.dayLabel, names) : labor.dayLabel })}</p>{/* HR VIS-5e · C ▸ L10: หน้าอังกฤษได้วันแบบ ISO มา → แปลงเป็นป้ายวันตามภาษา (ไม่มี ISO บนจอ) ◂ */}
       {!ld?.demand ? (
         <p className="mt-3 text-sm text-[color:var(--color-muted)]">{tl("setSplh")}</p>
       ) : (
@@ -677,10 +683,10 @@ export function RosterBoard({ board, systemId, basePath, labor }: Props) { // HR
 
   // ── ตารางสัปดาห์ (≥ 768px) ──
   // r3 V1: ชื่อ + ชม./สัปดาห์ กว้างคงที่ · 7 วันยืดตามกล่อง (≥64px) ⇒ 1440 พอดีกล่อง · แคบกว่า 668px เลื่อนแนวนอนในการ์ด (คอลัมน์ชื่อตรึง)
-  const gridCols = { gridTemplateColumns: "136px repeat(7, minmax(64px, 1fr)) 76px" };
+  const gridCols = { gridTemplateColumns: "148px repeat(7, minmax(64px, 1fr)) 76px" }; // HR VIS-5e · C ▸ O2: ชื่อ/ตำแหน่งกว้างขึ้น + ตัดได้ 2 บรรทัด ◂
   const grid = (
     <div className="overflow-x-auto rounded-[18px] border border-[color:var(--color-line)] bg-[color:var(--color-surface)]">
-      <div data-testid="hr-roster-grid" role="grid" aria-label={t("gridLabel")} aria-rowcount={b.rows.length + 1} aria-colcount={9} className="min-w-[668px]">
+      <div data-testid="hr-roster-grid" role="grid" aria-label={t("gridLabel")} aria-rowcount={b.rows.length + 1} aria-colcount={9} className="min-w-[680px]">{/* HR VIS-5e · C ▸ O2: 1024 ยังพอดีกล่อง (686) ◂ */}
         <div role="row" className="grid border-b border-[color:var(--color-line)] bg-[color:var(--color-surface-2)] text-[13px] font-bold text-[color:var(--color-muted)]" style={gridCols}>
           <div role="columnheader" className="sticky left-0 z-30 bg-[color:var(--color-surface-2)] px-3 py-3">
             {t("colEmployee")}
@@ -689,8 +695,7 @@ export function RosterBoard({ board, systemId, basePath, labor }: Props) { // HR
             <div key={d.key} role="columnheader" data-testid={`hr-roster-day-${d.key}`} className={`border-l border-[color:var(--color-line)] px-1 py-3 text-center ${d.weekend ? "bg-[color:var(--color-stage)]" : ""}`}>
               <b className="block text-[14.5px] text-[color:var(--color-ink)]">{dayLabel(d.key, names)}</b>
               <span className="text-xs font-normal">
-                {t("headcount", { n: d.headcount })}
-                {d.holiday ? ` · ${d.holiday.name}` : ""}
+                {[hasChip(d.key) ? null : t("headcount", { n: d.headcount }), d.holiday?.name].filter(Boolean).join(" · ") /* HR VIS-5e · C ▸ O2: มีชิป จัด/ต้องการ แล้ว ไม่พิมพ์ "N คน" ซ้ำ (ภาพ 03) ◂ */}
               </span>
               {demandChip(d.key) /* HR H4.2 ◂ */}
             </div>
@@ -796,12 +801,13 @@ export function RosterBoard({ board, systemId, basePath, labor }: Props) { // HR
               data-highlight={ruleOn === r.rule ? "1" : undefined}
               aria-pressed={ruleOn === r.rule}
               disabled={r.ok}
+              aria-describedby={r.ok ? `roster-rule-why-${r.rule}` : undefined} /* HR VIS-5e · C ▸ B1: ปิดเพราะผ่านกฎ — เหตุผล = ค่า "✓ ผ่าน" ที่เห็นในแถว ◂ */
               onClick={() => setRuleOn((x) => (x === r.rule ? null : r.rule))}
               className={`flex min-h-[44px] items-center gap-2.5 border-t border-[color:var(--color-line)] py-2.5 text-left text-sm first:border-t-0 ${r.ok ? "" : "text-[color:var(--color-danger)]"} ${ruleOn === r.rule ? "bg-[color:var(--color-surface-2)]" : ""}`}
             >
               <span>{r.rule === "OVERLAP" ? t("rule.OVERLAP") : t(`rule.${r.rule}`, { n: r.limit ?? 0 })}</span>
               <span className="flex-1" />
-              <span className="font-bold">{value}</span>
+              <span id={`roster-rule-why-${r.rule}`} className="font-bold">{value}</span>{/* HR VIS-5e · C ◂ */}
             </button>
           );
         })}
@@ -954,11 +960,11 @@ function PickerBody({ t, names, row, cell, list, busy, onAdd }: { t: T; names: D
             <div className="grid grid-cols-2 gap-2">
               <label className="flex flex-col gap-1 text-xs text-[color:var(--color-muted)]">
                 {t("picker.start")}
-                <input type="time" value={st} onChange={(e) => setSt(e.target.value)} className="input min-h-[44px]" />
+                <HrTimeField value={st} onChange={setSt} className="text-[color:var(--color-ink)]" />{/* HR VIS-5e · C ▸ D11 ◂ */}
               </label>
               <label className="flex flex-col gap-1 text-xs text-[color:var(--color-muted)]">
                 {t("picker.end")}
-                <input type="time" value={en} onChange={(e) => setEn(e.target.value)} className="input min-h-[44px]" />
+                <HrTimeField value={en} onChange={setEn} className="text-[color:var(--color-ink)]" />{/* HR VIS-5e · C ▸ D11 ◂ */}
               </label>
             </div>
             <button
