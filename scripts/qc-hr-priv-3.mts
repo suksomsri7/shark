@@ -53,7 +53,8 @@ const R = makeRegistry(SUITE, "", CHECKS);
 if (ARGV.includes("--list")) { R.printList(); process.exit(0); }
 const { chk } = R;
 /** ORACLE-EDIT (HR VIS-5e · controller) 3 Dec F2-3 ▸ the one tolerated inline test: marked lane A · exactly one evaluate( call · on { module: "hr", action: "hr.leave.request" } and nothing else ◂ */
-const v5eLeaveKeyLine = (l: string) => /HR VIS-5e\s*·\s*A\b[^\n]*◂/.test(l) && (stripComments(l).match(/\bevaluate\s*\(/g) ?? []).length === 1 && /\bevaluate\(\s*[\w.]+(?:\([\w.]*\))?\s*,\s*\{\s*module:\s*"hr",\s*action:\s*"hr\.leave\.request"\s*\}\s*\)/.test(stripComments(l));
+const v5eLeaveKeyLine = (l: string) => /HR VIS-5e\s*·\s*A\b[^\n]*◂/.test(l) && (stripComments(l).match(/\bevaluate\s*\(/g) ?? []).length === 1 && /\bevaluate\(\s*[\w.]+(?:\([\w.]*\))?\s*,\s*\{\s*module:\s*"hr",\s*action:\s*"hr\.leave\.(?:request|decide)"\s*\}\s*\)/.test(stripComments(l)); // ORACLE-EDIT (HR VIS-5e · controller) 4 Dec 3b ▸ + hr.leave.decide (ruled G7 predicate: the viewer holds the decide key) ◂
+const v5eKeyOf = (l: string) => /"hr\.leave\.(request|decide)"/.exec(stripComments(l))?.[1] ?? ""; // ORACLE-EDIT (HR VIS-5e · controller) 4 Dec 3b ◂
 const all = (r: Record<string, unknown>) => Object.values(r).every(Boolean);
 const fails = (r: Record<string, unknown>) => Object.entries(r).filter(([, v]) => !v).map(([k]) => k).join(",") || "all";
 const L = (xs: string[], n = 8) => xs.slice(0, n).join(" | ") || "ok";
@@ -65,7 +66,7 @@ if (!built && !FORCE) R.skipExit([`${F.priv} has no ${MK} marker`]);
 {
  const pv = code(F.priv), b = bodyOf(pv, "hrPageAccessOf");
  const defs = srcFiles("src").filter((f) => /\.(ts|tsx)$/.test(f) && f !== F.priv && /(?:function|const)\s+(hrPageAccessOf|requireHrPage)\b/.test(code(f)));
- const inl = [F.emp, F.leave, F.pay, F.nav, F.ui].flatMap((f) => hunksOf(f).flatMap((x) => x.added).filter((l) => /\bevaluate\s*\(/.test(stripComments(l))).filter((l, i, xs) => !(f === F.ui && v5eLeaveKeyLine(l) && xs.filter(v5eLeaveKeyLine).length === 1)).map(() => f.split("/").slice(-2).join("/"))); // ORACLE-EDIT (HR VIS-5e · controller) 3 Dec F2-3 ▸ ui.tsx may carry ONE lane-A line that asks the request-leave action's own first key (the form is not shown when the action would refuse) — every other inline evaluate is still refused ◂
+ const inl = [F.emp, F.leave, F.pay, F.nav, F.ui].flatMap((f) => hunksOf(f).flatMap((x) => x.added).filter((l) => /\bevaluate\s*\(/.test(stripComments(l))).filter((l, i, xs) => !(f === F.ui && v5eLeaveKeyLine(l) && xs.filter((q) => v5eLeaveKeyLine(q) && v5eKeyOf(q) === v5eKeyOf(l)).length === 1 /* ORACLE-EDIT (HR VIS-5e · controller) 4 Dec 3b ▸ one line per key (request · decide) ◂ */)).map(() => f.split("/").slice(-2).join("/"))); // ORACLE-EDIT (HR VIS-5e · controller) 3 Dec F2-3 ▸ ui.tsx may carry ONE lane-A line that asks the request-leave action's own first key (the form is not shown when the action would refuse) — every other inline evaluate is still refused ◂
  const r = { access: /export\s+function\s+hrPageAccessOf\b/.test(pv), require: /export\s+function\s+requireHrPage\b/.test(pv), openProfile: /hrAccessOf\(/.test(b), pay: ["canViewPayroll", "canReadWorkEntries", "canRequestStockCharge", "canSeeStockCharges"].every((n) => pv.includes(`${n}(`)) && /from\s+["']\.\/work-entries["']/.test(pv) && /from\s+["']\.\/stock-charge["']/.test(pv),
   leaveKeys: ["request", "read", "decide"].map((k) => `hr.leave.${k}`).concat("hr.employee.create", "hr.payadjust.request", "hr.payadjust.approve", "hr.payroll.read").every((k) => pv.includes(`"${k}"`)), noCopy: !defs.length, noInline: !inl.length };
  chk("S1", all(r), "all", `${fails(r)} copies=${defs.join(",") || "-"} inline=${inl.join(",") || "-"}`);

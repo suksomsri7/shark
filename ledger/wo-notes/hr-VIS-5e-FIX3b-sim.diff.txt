@@ -1,0 +1,54 @@
+diff --git a/src/lib/modules/hr/actions.ts b/src/lib/modules/hr/actions.ts
+index 725eab182..fb51e07e4 100644
+--- a/src/lib/modules/hr/actions.ts
++++ b/src/lib/modules/hr/actions.ts
+@@ -433,9 +433,9 @@ export async function requestLeaveAction(formData: FormData): Promise<{ ok: true
+     try { // HR VIS-5e · D ◂ G1
+       t = await hrTarget(auth, { tenantId: auth.active.tenantId, systemId }, employeeId, /^\d{4}-\d{2}-\d{2}$/.test(fromDate) ? new Date(`${fromDate}T00:00:00Z`) : new Date()); // HR VIS-5e · D ◂ G1
+     } catch (e) { // HR VIS-5e · D ◂ G1
+-      if (branchText(e)) return leaveRefusal("noPermission");
+-      throw e;
+-    }
++      if (branchText(e)) return leaveRefusal("noPermission"); // HR VIS-5e · D ◂ G1
++      throw e; // HR VIS-5e · D ◂ G1
++    } // HR VIS-5e · D ◂ G1
+     if (!evaluate(memberOf(auth), { module: "hr", action: "hr.leave.request", ...(t.unitId ? { unitId: t.unitId } : {}) })) return leaveRefusal("noPermission"); // HR VIS-5e · D ◂ F2-3: ด่านเดิม (คีย์ ณ สาขาของเป้าหมาย) — ผลเดียวกับด่านแรก ไม่มีรหัสสาขา
+   }
+   if (!employeeId) {
+diff --git a/src/lib/modules/hr/ui.tsx b/src/lib/modules/hr/ui.tsx
+index 6049b32c9..87eebf5f4 100644
+--- a/src/lib/modules/hr/ui.tsx
++++ b/src/lib/modules/hr/ui.tsx
+@@ -29,6 +29,7 @@ import { hasPin } from "./pin"; // HR H0.5 ▸ ไม่อ่านคอลั
+ import ConfirmDialog from "@/components/ui/ConfirmDialog";
+ import BulkLeaveApprovals from "./BulkLeaveApprovals";
+ import { hrViewerOf, leaveItemsForViewer } from "./privacy"; // HF-HR-0 (D9) ▸ เหตุผลการลาเฉพาะ hr.leave.read ◂
++import { leaveBranchRefusal } from "./service"; // HR VIS-5e · A ◂ G7 3b
+ import { hrPageAccessOf } from "./privacy"; // HR PRIV-3 ▸ ตัวเลือกยื่นแทน (leaveOnBehalf) + การ์ด hub = ด่านเดียวกับหน้า ◂
+ import PinField from "./PinField";
+ import KioskClock from "./KioskClock";
+@@ -274,8 +275,12 @@ export async function HrLeaveSection({ systemId, flash, onRequest }: { systemId:
+   }
+   // HR VIS-5e · A ▸ G7: ช่องเลือก + ปุ่มอนุมัติ/ไม่อนุมัติ แสดงเมื่อผู้ดูตัดสินใบที่แสดงได้อย่างน้อย 1 ใบ — ตัวอ่านเดิมของกล่องคำขอ (ไม่มีใบของตัวเอง · คีย์ hr.leave.decide ณ สาขาของพนักงาน) ·
+   //   ใบที่อยู่ในสายอนุมัติ (CHAIN) ไม่นับเป็นเหตุซ่อนในรอบนี้ (คงเดิม) ◂
+-  const decidable = pending.length ? await listInbox(ctx, viewer, { type: "LEAVE" }) : null; // HR VIS-5e · A ◂ G7
+-  const canDecideAny = !!decidable && decidable.items.some((i) => (i.canDecide || i.blocker === "CHAIN") && pending.some((p) => p.id === i.id)); // HR VIS-5e · A ◂ G7
++  const canDecideKey = pending.length > 0 && evaluate(viewer, { module: "hr", action: "hr.leave.decide" }); // HR VIS-5e · A ◂ G7 3b
++  const notMine = canDecideKey ? (await tenantDb(ctx).hrLeave.findMany({ where: { id: { in: pending.map((p) => p.id) } }, select: { id: true, employee: { select: { linkedUserId: true } } }, take: 100 })).filter((l) => l.employee.linkedUserId !== auth.active.userId) : []; // HR VIS-5e · A ◂
++  let canDecideAny = false; // HR VIS-5e · A ◂
++  for (const l of notMine) { // HR VIS-5e · A ◂
++    if ((await leaveBranchRefusal(ctx, viewer, l.id)) === null) { canDecideAny = true; break; }
++  }
+   const anyHours = policies.some((p) => p.allowHours);
+   const attachNote = policies.some((p) => p.attachmentAfterDays !== null);
+   // ◂ HR H2.7
+@@ -313,7 +318,8 @@ export async function HrLeaveSection({ systemId, flash, onRequest }: { systemId:
+             {pending.map((it) => (
+               <li key={it.id} className="flex min-h-[44px] flex-col justify-center rounded-lg border px-3 py-2 text-sm">
+                 <span className="block truncate font-medium">{`${it.employeeName} · ${leaveTypeOf(tg, it.type)}`}</span>
+-                <span className={`block text-xs ${muted}`}>{[dateRange(it.fromDate, it.toDate, lc), pendingMeta.get(it.id), it.reason].filter(Boolean).join(" · ")}</span>
++                <span className={`block whitespace-normal break-words text-xs ${muted}`}>{[dateRange(it.fromDate, it.toDate, lc), pendingMeta.get(it.id), it.reason].filter(Boolean).join(" · ")}</span>{/* HR VIS-5e · A ◂ 3b */}
++                {pendingImpact.has(it.id) && impactOf(pendingImpact.get(it.id)!)}{/* HR VIS-5e · A ◂ 3b */}
+               </li>
+             ))}
+           </ul>
