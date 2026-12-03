@@ -46,7 +46,7 @@ import { fromT18Lane, t18ControlOk } from "./trips-lane-t18.mjs"; // ORACLE-EDIT
 import { fromT16a2Lane, t16a2ControlOk, t16a2ScopeProblems, t16a2ScopeControlOk, t16a2RangeOf } from "./trips-lane-t16a2.mjs"; // ORACLE-EDIT T1.6a2 (ผู้เขียนข้อสอบ · มติ a2-1 A5 A10): ตัวช่วยเลนของ a2 — ไฟล์ในงบ [a2] ไม่นับในขอบเขต a1 (S-3) · ขอบเขต a2 ตรวจที่ MV-1
 import { fromW14b2Lane } from "./trips-lane-w14b2.mjs"; // ORACLE-EDIT W1.4b2 รอบ 6 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ W1.4b2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ W1.4b2 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromT19Lane } from "./trips-lane-t19.mjs"; // ORACLE-EDIT T1.9a รอบ 1 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.9a บนเลน l3 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ T1.9 เท่านั้น (ตัวควบคุมในตัวช่วย)
-import { fromT16bLane, t16bControlOk } from "./trips-lane-t16b.mjs"; // ORACLE-EDIT T1.6b1 รอบ 1 (ผู้เขียนข้อสอบ · มติรอบ 2 ข.2): ไฟล์ของใบ T1.6b1 บนเลน (ในงบ §8.1 + มติรอบ 3–4) ไม่ใช่ของ a1 — ตัวควบคุมในตัวช่วย
+import { fromT16bLane, t16bControlOk, t16bBaseOf } from "./trips-lane-t16b.mjs"; // ORACLE-EDIT T1.6b1 รอบ 1 (ผู้เขียนข้อสอบ · มติรอบ 2 ข.2): ไฟล์ของใบ T1.6b1 บนเลน (ในงบ §8.1 + มติรอบ 3–4) ไม่ใช่ของ a1 — ตัวควบคุมในตัวช่วย
 import { fromA14Lane } from "./trips-lane-a14.mjs"; // ORACLE-EDIT A1.4a1 รอบ 1 (ผู้เขียนข้อสอบ · มติ §11): ไฟล์ของใบ A1.4a1 บนเลน l4 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในตาราง/งบ §5.2 ของ A1.4 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import * as FX from "./trips-fixture.mjs";
 import { fromMainMerge, TRIPS_MAIN_MERGE_SHA } from "./trips-main-merge.mjs";
@@ -722,7 +722,11 @@ try {
     const all = s; const ia = all.search(/pg_advisory_xact_lock|advisoryLock|advisory/), idp = all.search(/lockDeparture\(|"TripDeparture"[^`]*FOR UPDATE/), ih = all.search(/"TripHold"/), ib = all.search(/"TripBooking"[^`]*ORDER BY\s+"?id"?[^`]*FOR UPDATE|ORDER BY\s+"id"\s+FOR UPDATE/);
     ok(ia >= 0 && idp > ia, `advisory (${ia}) ต้องมาก่อนล็อกรอบ (${idp})`); ok(ih < 0 || ih > idp, "แตะ TripHold ก่อนล็อกรอบ"); ok(ib > idp, "ไม่มีการล็อกการจองเรียง id หลังล็อกรอบ");
   });
-  await st("S-8", "[โค้ด] ข้อความ th/en ที่เพิ่มเทียบ BASE: มีอย่างน้อย 1 คีย์ · คีย์สองภาษาเท่ากัน · ไม่มี \"อัตโนมัติ\"/\"automatic\" · ไม่สัญญาระยะเวลาคืนเงิน · ไม่มีรหัสดิบ · อังกฤษไม่มีอักษรไทย", () => {
+  const S8_EXEMPT = new Set(["depCancel.withdrawEffect"]); // มติ T1.6b รอบ 6
+  const s8fill = (x: string) => x.replace(/\{\s*(\w+)\s*\}/g, "24"); // {ตัวแปร} ⇒ ตัวเลข (ตัวแปรพหูพจน์ ICU คงเดิม)
+  const S8_PROMISE_TH = /(คืน|โอน)[^{}]*?\d+\s*(วัน|ชั่วโมง|ชม\.)|\d+\s*(วัน|ชั่วโมง|ชม\.)[^{}]*?(คืน|โอน)/;
+  const S8_PROMISE_EN = /\b(refund|transfer)[^{}]*?\b\d+\s*(business\s+)?(days?|hours?|hrs?)\b|\b\d+\s*(business\s+)?(days?|hours?|hrs?)\b[^{}]*?\b(refund|transfer)/i;
+  await st("S-8", "[โค้ด] ข้อความ th/en ที่เพิ่มเทียบ BASE (+ ORACLE-EDIT T1.6b1 รอบ 3: ตรวจซ้ำหลังแทนค่า {ตัวแปร} · ยกเว้น depCancel.withdrawEffect เท่านั้น · ตัวควบคุม): มีอย่างน้อย 1 คีย์ · คีย์สองภาษาเท่ากัน · ไม่มี \"อัตโนมัติ\"/\"automatic\" · ไม่สัญญาระยะเวลาคืนเงิน · ไม่มีรหัสดิบ · อังกฤษไม่มีอักษรไทย", () => {
     const bth = baseJson("src/messages/th/trips.json"), ben = baseJson("src/messages/en/trips.json");
     const nth = Object.keys(fth).filter((k) => !(k in bth)), nen = Object.keys(fen).filter((k) => !(k in ben)); ok(nth.length > 0, "ยังไม่มีข้อความใหม่ของใบ");
     eq([...nth].sort(), [...nen].sort(), "คีย์ใหม่ th/en"); const bad: string[] = [];
@@ -732,7 +736,19 @@ try {
       if (/คืน[^{]*\d+\s*(วัน|ชั่วโมง)|\d+\s*(วัน|ชั่วโมง)[^{]*คืน/.test(a) || /refund[^{]*\d+\s*(day|hour)|\d+\s*(day|hour)s?[^{]*refund/i.test(b)) bad.push(`${k}: ระยะเวลาคืนเงิน`);
       for (const c of RAW_CODES) if (a.includes(c) || b.includes(c)) bad.push(`${k}: รหัสดิบ ${c}`);
       if (THAI.test(b)) bad.push(`${k}: อังกฤษมีอักษรไทย`);
+      // ORACLE-EDIT T1.6b1 ผู้เขียนข้อสอบรอบ 3 (มติ T1.6b รอบ 6): ตัวเลขใน {ตัวแปร} ต้องไม่หลบข้อนี้ ⇒ ตรวจซ้ำบนข้อความที่แทนค่าแล้ว · ยกเว้นเฉพาะ depCancel.withdrawEffect (บอกว่าระบบ "จะไม่ยื่น" {h} ชม. ไม่ใช่สัญญาเวลาโอน)
+      //   ข้อความที่เรนเดอร์จากแถวจริงของการ์ด/ลิ้นชักตรวจใน qc-trips-t1.6b S8R-1
     }
+    //   ขอบเขต = คีย์ที่ T1.6b1 เพิ่ม/แก้ (เทียบฐานของ b1 · คีย์ของ a1/a2 คงกติกาเดิม เช่น transferDue "เกิน {days} วัน" = คำเตือนภายในร้าน ไม่ใช่คำสัญญา)
+    const b1b = t16bBaseOf(ROOT); const b1j = (f: string): Record<string, string> => { try { return flat(asRec(JSON.parse(git(["show", `${b1b?.sha}:${f}`]))) ?? {}); } catch { return {}; } };
+    const b1th = b1j("src/messages/th/trips.json"), b1en = b1j("src/messages/en/trips.json"); if (!b1b || !Object.keys(b1th).length) bad.push("หาฐานของ T1.6b1 ไม่ได้");
+    const b1Keys = Object.keys(fth).filter((k) => fth[k] !== b1th[k] || fen[k] !== b1en[k]);
+    for (const k of b1Keys) if (!S8_EXEMPT.has(k) && (S8_PROMISE_TH.test(s8fill(String(fth[k] ?? ""))) || S8_PROMISE_EN.test(s8fill(String(fen[k] ?? ""))))) bad.push(`${k}: ระยะเวลาคืน/โอนหลังแทนค่า`);
+    // ตัวควบคุม: คีย์สมมติที่สัญญาเวลาผ่านตัวแปร ⇒ จับได้ · withdrawEffect เมื่อไม่ยกเว้น ⇒ จับได้ (ข้อยกเว้นจำเป็นและแคบ) · ข้อยกเว้นมีคีย์เดียว
+    if (!S8_PROMISE_TH.test(s8fill("ระบบจะโอนคืนให้ลูกค้าภายใน {d} วัน")) || !S8_PROMISE_EN.test(s8fill("The refund will be transferred within {d} days"))) bad.push("ตัวควบคุม: คำสัญญาผ่านตัวแปรไม่ถูกจับ");
+    const wEff = [fth["depCancel.withdrawEffect"], fen["depCancel.withdrawEffect"]];
+    if (wEff.every((x) => typeof x === "string") && !(S8_PROMISE_TH.test(s8fill(String(wEff[0]))) && S8_PROMISE_EN.test(s8fill(String(wEff[1]))))) bad.push("ตัวควบคุม: withdrawEffect เมื่อไม่ยกเว้นไม่ถูกจับ");
+    if (S8_EXEMPT.size !== 1) bad.push("ข้อยกเว้นเกิน 1 คีย์");
     ok(bad.length === 0, bad.slice(0, 6).join(" · "));
   });
   await st("S-9", "[โค้ด] F3: ผู้กระทำของการอนุมัติให้เองชื่อ trips.departureCancel.autoApprove อยู่ในโค้ดของใบ (refund.ts หรือ cancel-departure.ts) · ไม่ใช้ trips.refund.autoApprove กับคำขอติดป้าย", () => { // ORACLE-EDIT T1.6 รอบ 4
@@ -2009,12 +2025,19 @@ try {
       if (has(await pageAt("departures", { dep: D("V2") }), "trips-dep-cancel-bookings")) bad.push("รอบว่าง/ยกเลิกแล้วมีปุ่ม");
       ok(bad.length === 0, bad.join(" · "));
     });
-    await st("PG-2", "[หน้า] รอบที่ร้านยกเลิก (dAC: กำลังคืน 1 · ไม่มีเงิน 1) ?dep=dAC: trips-depcancel-status มีจำนวนและ \"฿4,100.00\" (ต้องโอน) · ลิงก์ trips-depcancel-list ไปหน้ารายการการจอง · ไม่มีปุ่ม trips-dep-cancel-bookings · th/en ไม่มีรหัสดิบ/อัตโนมัติ", async () => {
+    // ORACLE-EDIT T1.6b1 ผู้เขียนข้อสอบรอบ 3 (มติ T1.6b รอบ 6 · Q2): ลิงก์ trips-depcancel-list ต้องมีเมื่อมีรายรอทางเลือก (แถวผล PENDING) ≥ 1 และต้องไม่มีเมื่อรอ 0
+    //   dAC (หลัง AC-2/AC-3: กำลังคืน 1 · ไม่มีเงิน 1 ⇒ PENDING 0) ⇒ ไม่มีลิงก์ · dPG2 (ยกเลิกใหม่ 2 ราย PENDING) ⇒ มีลิงก์ไปหน้ารายการการจอง · จำนวน PENDING อ่านจากแถวผลจริง
+    await st("PG-2", "[หน้า] รอบที่ร้านยกเลิก (dAC: กำลังคืน 1 · ไม่มีเงิน 1 · รอ 0) ?dep=dAC: trips-depcancel-status มีจำนวนและ \"฿4,100.00\" (ต้องโอน) · ไม่มีลิงก์ trips-depcancel-list (รอ 0) · รอบ dPG2 (รอ 2) มีลิงก์ไปหน้ารายการการจอง · ไม่มีปุ่ม trips-dep-cancel-bookings · th/en ไม่มีรหัสดิบ/อัตโนมัติ", async () => {
       needFix(); ok(AC?.dep, "AC-1 ไม่ผ่าน"); const bad: string[] = [];
+      const pend = async (d: string) => (await outRows(d)).filter((o) => o.choice === "PENDING").length;
+      const m2 = await mkMini("PG2"); V(await cancelSvc("oa", m2.dep, { confirm: 2 }), "ยกเลิก dPG2");
+      const pAC = await pend(String(AC?.dep)), pPG2 = await pend(m2.dep); if (pAC !== 0 || pPG2 !== 2) bad.push(`ฟิกซ์เจอร์ PENDING dAC ${pAC} (คาด 0) · dPG2 ${pPG2} (คาด 2)`);
       for (const L of ["th", "en"] as const) {
         const h = await pageAt("departures", { dep: String(AC?.dep) }, "oa", L); const card = unent(byTestid(h, "trips-depcancel-status"));
         if (!card) { bad.push(`${L} ไม่มีการ์ด`); continue; } if (!card.includes("4,100.00")) bad.push(`${L} การ์ดไม่มียอดต้องโอน: "${card.slice(0, 80)}"`);
-        const href = hrefOf(h, "trips-depcancel-list"); if (!href || !new URL(href, "http://qc.local").pathname.endsWith("/trips/bookings")) bad.push(`${L} ลิงก์ ${href}`);
+        if (has(h, "trips-depcancel-list")) bad.push(`${L} dAC รอ 0 แต่มีลิงก์ trips-depcancel-list`);
+        const h2 = await pageAt("departures", { dep: m2.dep }, "oa", L); if (!has(h2, "trips-depcancel-status")) bad.push(`${L} dPG2 ไม่มีการ์ด`);
+        const href = hrefOf(h2, "trips-depcancel-list"); if (!href || !new URL(href, "http://qc.local").pathname.endsWith("/trips/bookings")) bad.push(`${L} dPG2 รอ 2 ลิงก์ ${href}`);
         if (has(h, "trips-dep-cancel-bookings")) bad.push(`${L} ยังมีปุ่มยกเลิก`);
         for (const c of RAW_CODES) if (card.includes(c)) bad.push(`${L} รหัสดิบ ${c}`); if (/อัตโนมัติ|automatic/i.test(card)) bad.push(`${L} อัตโนมัติ`); if (L === "en" && THAI.test(card)) bad.push("en มีอักษรไทย");
       }

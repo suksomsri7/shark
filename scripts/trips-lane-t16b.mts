@@ -20,17 +20,18 @@ export const T16B_A2_TIP = "4352d6c14a182782e664e497206a1ab2d8cf5a5b";
 const M = "src/lib/modules/trips/";
 /** [ไฟล์, ลบได้สูงสุด, เพิ่มได้สูงสุด] — ใบ T1.6b §8.1 ตาราง T1.6b1 (ข้อความ th/en แยกไฟล์) + งบเพิ่มของมติผู้คุมรอบ 3–4
  *  ORACLE-EDIT ผู้เขียนข้อสอบรอบ 1 (3 ธ.ค. 2569 · มติรอบ 3 "งบเพิ่ม r2" + รอบ 4 M6 "งบลบ −16"): cancel-departure.ts +190→+225 / −6→−16 · jobs.ts +150→+175 ·
- *  DepartureCancel.tsx +80→+90 (ลบ −2 คงเดิม) · ข้อความ th/en +20→+24 ต่อไฟล์ · ไฟล์อื่นตาม §8.1 (core +45 · minute-jobs +8 · index +6 · booking-screens +4) */
+ *  DepartureCancel.tsx +80→+90 (ลบ −2 คงเดิม) · ข้อความ th/en +20→+24 ต่อไฟล์ · ไฟล์อื่นตาม §8.1 (core +45 · minute-jobs +8 · index +6 · booking-screens +4)
+ *  ORACLE-EDIT ผู้เขียนข้อสอบรอบ 3 (มติรอบ 5 "งบเพิ่ม" Q1–Q4): cancel-departure.ts +225→+255 · core +45→+60 · DepartureCancel.tsx +90→+130 · ข้อความ th/en +24→+34 ต่อไฟล์ */
 export const T16B_FILES: readonly (readonly [string, number, number])[] = [
-  [M + "cancel-departure.ts", 16, 225],
-  [M + "cancel-departure-core.ts", 0, 45],
+  [M + "cancel-departure.ts", 16, 255],
+  [M + "cancel-departure-core.ts", 0, 60],
   [M + "jobs.ts", 0, 175],
   ["src/lib/platform/minute-jobs.ts", 0, 8],
   [M + "index.ts", 0, 6],
   [M + "booking-screens.ts", 0, 4],
-  ["src/components/trips/DepartureCancel.tsx", 2, 90],
-  ["src/messages/th/trips.json", 0, 24],
-  ["src/messages/en/trips.json", 0, 24],
+  ["src/components/trips/DepartureCancel.tsx", 2, 130],
+  ["src/messages/th/trips.json", 0, 34],
+  ["src/messages/en/trips.json", 0, 34],
 ];
 /** ไฟล์ข้อสอบ/ตัวช่วยของผู้เขียนข้อสอบ/ผู้คุมในใบนี้ (+ ORACLE-EDIT ที่ผู้คุมสั่งภายหลังให้เติมที่นี่) */
 export const T16B_ORACLE: readonly string[] = ["scripts/qc-trips-t1.6b.mts", "scripts/trips-lane-t16b.mts",
@@ -125,11 +126,11 @@ export function t16bControlOk(root: string): boolean {
   return !rawLane(root, M + "refund.ts") && !rawLane(root, M + "money.ts") && !rawLane(root, M + "snapshot.ts") && !rawLane(root, "prisma/schema/trips.prisma")
     && !rawLane(root, "src/lib/core/rbac.ts") && !rawLane(root, "src/lib/platform/trips-book.ts") && !rawLane(root, M + "public-booking.ts")
     && t16bBudgetOk(M + "jobs.ts", 175, 0) && !t16bBudgetOk(M + "jobs.ts", 176, 0) && !t16bBudgetOk(M + "jobs.ts", 0, 1)
-    && t16bBudgetOk(M + "cancel-departure.ts", 225, 16) && !t16bBudgetOk(M + "cancel-departure.ts", 226, 0) && !t16bBudgetOk(M + "cancel-departure.ts", 0, 17)
-    && t16bBudgetOk(M + "cancel-departure-core.ts", 45, 0) && !t16bBudgetOk(M + "cancel-departure-core.ts", 46, 0) && !t16bBudgetOk(M + "cancel-departure-core.ts", 0, 1)
+    && t16bBudgetOk(M + "cancel-departure.ts", 255, 16) && !t16bBudgetOk(M + "cancel-departure.ts", 256, 0) && !t16bBudgetOk(M + "cancel-departure.ts", 0, 17)
+    && t16bBudgetOk(M + "cancel-departure-core.ts", 60, 0) && !t16bBudgetOk(M + "cancel-departure-core.ts", 61, 0) && !t16bBudgetOk(M + "cancel-departure-core.ts", 0, 1)
     && t16bBudgetOk("src/lib/platform/minute-jobs.ts", 8, 0) && !t16bBudgetOk("src/lib/platform/minute-jobs.ts", 9, 0) && !t16bBudgetOk(M + "index.ts", 7, 0) && t16bBudgetOk(M + "index.ts", 6, 0)
-    && !t16bBudgetOk(M + "booking-screens.ts", 5, 0) && t16bBudgetOk("src/components/trips/DepartureCancel.tsx", 90, 2) && !t16bBudgetOk("src/components/trips/DepartureCancel.tsx", 91, 0) && !t16bBudgetOk("src/components/trips/DepartureCancel.tsx", 0, 3)
-    && t16bBudgetOk("src/messages/th/trips.json", 24, 0) && !t16bBudgetOk("src/messages/th/trips.json", 25, 0) && !t16bBudgetOk("src/messages/en/trips.json", 25, 0) && !t16bBudgetOk("src/messages/en/trips.json", 0, 1)
+    && !t16bBudgetOk(M + "booking-screens.ts", 5, 0) && t16bBudgetOk("src/components/trips/DepartureCancel.tsx", 130, 2) && !t16bBudgetOk("src/components/trips/DepartureCancel.tsx", 131, 0) && !t16bBudgetOk("src/components/trips/DepartureCancel.tsx", 0, 3)
+    && t16bBudgetOk("src/messages/th/trips.json", 34, 0) && !t16bBudgetOk("src/messages/th/trips.json", 35, 0) && t16bBudgetOk("src/messages/en/trips.json", 34, 0) && !t16bBudgetOk("src/messages/en/trips.json", 35, 0) && !t16bBudgetOk("src/messages/en/trips.json", 0, 1)
     && !t16bBudgetOk(M + "refund.ts", 0, 0) && !t16bBudgetOk(M + "money.ts", 0, 0) && !t16bBudgetOk("src/components/trips/DepartureCancelMove.tsx", 1, 0);
 }
 

@@ -387,7 +387,7 @@ try {
   // ═══════════════ ฟิกซ์เจอร์ ═══════════════
   try {
     for (const t of ["TripDepartureCancelOutcome", "TripRefundRequest", "TripMoneyEvent", "TripBooking", "OutboxEvent", "AuditLog", "OpsEvent"]) await needTable(t);
-    for (const tag of ["A", "W", "K", "J", "E", "C5", "C6", "C7", "C8", "C9", "D2", "X", "G", "H", "CT", "F", "M", /* ORACLE-EDIT รอบ 1: */ "N", "R2", "R3", "R4", "R6", "R7", "R13", "TZ", "CO", "O"]) await mkShop(tag, tag === "J" ? "Asia/Tokyo" : "Asia/Bangkok");
+    for (const tag of ["A", "W", "K", "J", "E", "C5", "C6", "C7", "C8", "C9", "D2", "X", "G", "H", "CT", "F", "M", /* ORACLE-EDIT รอบ 1: */ "N", "R2", "R3", "R4", "R6", "R7", "R13", "TZ", "CO", "O", /* ORACLE-EDIT รอบ 3: */ "QA"]) await mkShop(tag, tag === "J" ? "Asia/Tokyo" : "Asia/Bangkok");
     const w = shop("W"); const DV = "trips.departure.view", BV = "trips.booking.view";
     await mkUser("wd", w.t, "STAFF", [w.u], [DV, BV, "trips.refund.request", "trips.refund.approve", "trips.booking.edit"]); // ORACLE-EDIT รอบ 1 (มติรอบ 4 M5): ผู้ถอนเพื่อย้ายต้องย้ายได้จริง (booking.edit)
     await mkUser("wdne", w.t, "STAFF", [w.u], [DV, BV, "trips.refund.request", "trips.refund.approve"]); // WM-5: ถอน+อนุมัติได้แต่ไม่มี booking.edit ⇒ ไม่มีปุ่ม
@@ -546,6 +546,37 @@ try {
     await insReq(s, b.id, `${pre.slice(0, -1)}gz:g0`, "WITHDRAWN", addMs(NOW_C, -10 * DAY)); await insReq(s, b.id, `${pre}G0`, "WITHDRAWN", addMs(NOW_C, -10 * DAY));
   });
   await fx("O", async () => { const s = shop("O"); await mkDep("O.D", s, "2027-04-20"); await payOk(await mkBk("o1", s, "O.D"), ONE); await mkBk("o2", s, "O.D"); await cancelDep(s, "O.D", 2); });
+  // ── ORACLE-EDIT ผู้เขียนข้อสอบรอบ 3 (มติรอบ 5–6 Q1): ร้าน QA = §2.1 ซ้ำทุกขั้น (qe1–qe12 บนรอบ QA.B · ขั้นของงาน/สลิป/ถอนทำในข้อ Q1-2) + การจอง ANOMALY 3 ราย (แถวตรง หลังยกเลิก ก่อนงาน) ──
+  //   qan: จ่าย 410,000 แล้วมีใบคืน REFUNDED 411,000 (แถวตรง · ใบเงินกับคอลัมน์ตรงกัน ⇒ paid − refunded = −1,000) · qas: ไม่มีเงิน ที่นั่งใน snapshot 99 > sold ของรอบ · qac: จ่าย 410,000 แต่สถานะการจอง CANCELLED (ไม่ขายแล้ว)
+  await fx("QA", async () => {
+    const a = shop("QA");
+    await mkDep("QA.B", a, "2027-04-20"); await mkDep("QA.T", a, "2027-04-21");
+    await payOk(await mkBk("qe1", a, "QA.B"), ONE);
+    const e2 = await mkBk("qe2", a, "QA.B", { a: 2 }); await payDeposit(e2);
+    await pool.query(`UPDATE "TripPaymentDue" SET status = 'OVERDUE' WHERE "bookingId" = $1 AND seq = (SELECT max(seq) FROM "TripPaymentDue" WHERE "bookingId" = $1)`, [e2.id]);
+    await mkBk("qe3", a, "QA.B");
+    await payOk(await mkBk("qe5", a, "QA.B"), ONE); await payOk(await mkBk("qe6", a, "QA.B"), ONE);
+    await setAgent(await mkBk("qe7", a, "QA.B", { a: 2 }));
+    const e8 = await mkBk("qe8", a, "QA.B"); await payOk(e8, AGENCY_E8); await setAgent(e8);
+    await payOk(await mkBk("qe9", a, "QA.B"), ONE);
+    await setV(a.t, a.owner, [unitSet(a.u, "trips.pay.depositBase", "ALL_LINES")]);
+    const e4 = await mkBk("qe4", a, "QA.B"); const e12 = await mkBk("qe12", a, "QA.B");
+    await setV(a.t, a.owner, [unitSet(a.u, "trips.pay.depositBase", "TRIP_ONLY")]);
+    await payDeposit(e4); await payDeposit(e12);
+    const qan = await mkBk("qan", a, "QA.B"); await payOk(qan, ONE); const qas = await mkBk("qas", a, "QA.B"); const qac = await mkBk("qac", a, "QA.B"); await payOk(qac, ONE);
+    await cancelDep(a, "QA.B", 13, NOW_C);
+    V(await pay(e4, SLIP, addMs(NOW_C, HOUR)), "สลิป qe4 หลังยกเลิก");
+    V(await move(B("qe5"), D("QA.T"), addMs(NOW_C, 30 * MIN)), "ร้านย้าย qe5 → QA.T");
+    const r6 = V(await resolve(B("qe6"), "REFUND", addMs(NOW_C, HOUR)), "ร้านคืน qe6"); REQ.qe6 = String(r6.refundRequestId);
+    V(await execute(B("qe6"), REQ.qe6, addMs(NOW_C, 2 * HOUR)), "บันทึกโอนคืน qe6");
+    const src = String((await evs(qan.id, "RECEIVED"))[0]?.id ?? ""); // แถวตรง: ใบคืน 411,000 (ก่อนแถวผล · ไม่มีคำขอ) ⇒ ΣREFUNDED = refundedSatang
+    await cloneInsert("TripMoneyEvent", "id", src, 1, { id: `s."id" || '_qn'`, kind: `'REFUNDED'`, idempotencyKey: `s."idempotencyKey" || ':qcneg'`, amountSatang: String(ONE + 1_000), vatSatang: "0", passThroughSatang: "0", dueId: "NULL", slipId: "NULL", reference: "NULL", accountDocId: "NULL", accountEntryId: "NULL", refEventId: "NULL", createdAt: `s."createdAt" + interval '1 second'`, updatedAt: `s."updatedAt" + interval '1 second'` });
+    await pool.query(`UPDATE "TripBooking" SET "refundedSatang" = $2 WHERE id = $1`, [qan.id, ONE + 1_000]);
+    const snap = asRec((await bk(qas.id)).policySnapshot) ?? {}; const lines = asArr(snap.lines).map((l) => (l.kind === "SEAT" ? { ...l, qty: 99 } : l));
+    ok(lines.some((l) => l.qty === 99), "qas: snapshot ไม่มีบรรทัด SEAT");
+    await pool.query(`UPDATE "TripBooking" SET "policySnapshot" = $2::jsonb WHERE id = $1`, [qas.id, JSON.stringify({ ...snap, lines })]); // แถวตรง: ที่นั่งของ snapshot 99 > sold ของรอบ
+    await pool.query(`UPDATE "TripBooking" SET status = 'CANCELLED' WHERE id = $1`, [qac.id]); // แถวตรง: การจองไม่ขายแล้ว
+  });
 
   // ── ตัวเรนเดอร์ / action (แบบ qc-trips-t1.6) ──
   const req = createRequire(import.meta.url);
@@ -642,12 +673,12 @@ try {
     const b = await measure(() => resolve(B("ct2"), "NO_MONEY", addMs(NOW_C, 3 * HOUR))); ok(asRec(b.r)?.ok === true, `NO_MONEY: ${fmt(b.r)}`);
     BASE_REFUND_SQL = a.n; BASE_NOMONEY_SQL = b.n; ok(a.n > 0 && b.n > 0, `ตัวนับ ${a.n}/${b.n}`); console.log(`    ℹ️ เส้นฐาน: REFUND ${a.n} คำสั่ง · NO_MONEY ${b.n} คำสั่ง`);
   });
-  await st("PC-5", "[โค้ด] ตัวช่วยเลน: t16bControlOk (ไฟล์นอกตาราง/เกินงบถูกจับ) · t16a2ControlOk · ฐานของ b1 หาได้ (โหมด a2-tip ก่อนรวม a2 · merge-base หลังรวม) · ไฟล์ของ a2 ล้วน (snapshot.ts) ไม่ใช่การแตะของ b1 · ตาราง T16B_FILES ตรงใบ §8.1 + งบมติรอบ 3–4 (ORACLE-EDIT รอบ 1)", () => {
+  await st("PC-5", "[โค้ด] ตัวช่วยเลน: t16bControlOk (ไฟล์นอกตาราง/เกินงบถูกจับ) · t16a2ControlOk · ฐานของ b1 หาได้ (โหมด a2-tip ก่อนรวม a2 · merge-base หลังรวม) · ไฟล์ของ a2 ล้วน (snapshot.ts) ไม่ใช่การแตะของ b1 · ตาราง T16B_FILES ตรงใบ §8.1 + งบมติรอบ 3–5 (ORACLE-EDIT รอบ 1 + รอบ 3)", () => {
     ok(t16bControlOk(ROOT), "ตัวควบคุม t16b ไม่ผ่าน"); ok(t16a2ControlOk(ROOT), "ตัวควบคุม t16a2 ไม่ผ่าน");
     const base = t16bBaseOf(ROOT); ok(base && base.mode !== "fallback", `ฐาน: ${fmt(base)}`);
     ok(git(["diff", "--numstat", String(base?.sha), "HEAD", "--", `${MOD}snapshot.ts`]).trim() === "", "snapshot.ts (ไฟล์ a2) ต่างจากฐานของ b1");
     ok(!fromT16bLane(ROOT, `${MOD}refund.ts`) && !fromT16bLane(ROOT, `${MOD}snapshot.ts`), "fromT16bLane รับไฟล์นอกตาราง");
-    eq(T16B_FILES.map(([f, d, a]) => `${f.split("/").pop()}:${d}/${a}`), ["cancel-departure.ts:16/225", "cancel-departure-core.ts:0/45", "jobs.ts:0/175", "minute-jobs.ts:0/8", "index.ts:0/6", "booking-screens.ts:0/4", "DepartureCancel.tsx:2/90", "trips.json:0/24", "trips.json:0/24"], "ตาราง (ORACLE-EDIT รอบ 1: §8.1 + มติรอบ 3–4)");
+    eq(T16B_FILES.map(([f, d, a]) => `${f.split("/").pop()}:${d}/${a}`), ["cancel-departure.ts:16/255", "cancel-departure-core.ts:0/60", "jobs.ts:0/175", "minute-jobs.ts:0/8", "index.ts:0/6", "booking-screens.ts:0/4", "DepartureCancel.tsx:2/130", "trips.json:0/34", "trips.json:0/34"], "ตาราง (ORACLE-EDIT รอบ 1 + รอบ 3: §8.1 + มติรอบ 3–5)");
     console.log(`    ℹ️ ฐานของ b1: ${base?.mode} ${String(base?.sha).slice(0, 9)} · fromT16a2Lane(cancel-departure.ts) = ${fromT16a2Lane(ROOT, SVC)}`);
   });
   await st("PC-6", "[ฐาน] ฟิกซ์เจอร์ข้ออื่นครบ (W K J E C5–C9 D2 X GH CT F M) · สำเนา E/G: แถวผล PENDING 121/250 แถว · ค่าคงที่ที่นั่ง G · แถวข้ามของ E: USD 40 · คำขอเปิด 40 · 3 รุ่นของงาน 40 · การจองไม่ขายแล้ว 1 · c9c รับเกินยอดขาย 420,000 > 410,000 · c6 ย้ายไป C6.2 แล้ว C6.2 ถูกยกเลิก (แถวผล MOVED + PENDING) · x5p คำขอ APPROVED", async () => {
@@ -1353,6 +1384,253 @@ try {
     ok(bad.length === 0, bad.join(" · "));
   });
   groupLine("WM"); groupLine("RV");
+
+  // ═══════════════ ORACLE-EDIT ผู้เขียนข้อสอบรอบ 3 (มติรอบ 5–6 Q1–Q4 · S-8 บนข้อความที่เรนเดอร์) — ทุกข้อเรนเดอร์จากแถวจริง (loadDeparturePanelVM / loadBookingDetailVM → คอมโพเนนต์จริง) ═══════════════
+  console.log("\n── Q1–Q4 · S8R: ถังต้องตรวจ · ถ้อยคำเงิน · เหตุ QUOTED · ขั้นยืนยันถอน · S-8 บนข้อความที่เรนเดอร์ ──");
+  const txtOf = (frag: string) => decode(frag.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+  const nodesOf = (frag: string): string[] => frag.split(/<!--[\s\S]*?-->|<[^>]+>/).map((x) => decode(x).replace(/\s+/g, " ").trim()).filter(Boolean);
+  /** ข้อความของคีย์ผ่าน ICU จริง (NextIntlClientProvider + useTranslations · ข้อความ th/en ของไฟล์จริง) */
+  const icu = (locale: "th" | "en", key: string, v: Rec = {}): string => { const C = () => (RX?.intl.useTranslations as AnyFn)("trips")(key, v); return txtOf(wrap((RX?.react.createElement as AnyFn)(C, {}), locale)); };
+  const B1_CARD_IDS = ["trips-depcancel-system", "trips-depcancel-notfiled", "trips-depcancel-cooling", "trips-depcancel-recon"];
+  const B1_DRAWER_IDS = ["trips-bk-depcancel-by", "trips-bk-depcancel-cooling", "trips-bk-depcancel-quoted-why", "trips-bk-depcancel-anomaly", "trips-bk-depcancel-withdraw-step"];
+  const fragsOf = (html: string, ids: string[]): string[] => { const out: string[] = []; for (const id of ids) { let i = html.indexOf(`data-testid="${id}"`); while (i >= 0) { const f = byTestid(html.slice(html.lastIndexOf("<", i)), id); if (f) out.push(f); i = html.indexOf(`data-testid="${id}"`, i + 1); } } return out; };
+  const moneyOf = (s: string): number[] => [...s.matchAll(/(?:฿|THB )(-?[\d,]+\.\d{2})/g)].map((m) => Math.round(Number((m[1] ?? "").replace(/,/g, "")) * 100));
+  const COOL_H = () => num(needTrips().DEFAULT_COOLDOWN_MS) / 3_600_000;
+  /** ข้อความที่เรนเดอร์ (เก็บไว้ให้ S8R + รายงาน) */
+  const RENDERED: { what: string; locale: "th" | "en"; html: string; bk?: Bk }[] = [];
+  /** bk = ลิ้นชักของการจองนี้ ⇒ S8R ยกเว้น withdrawEffect ด้วยยอดของคำขอจริงที่แถวผลชี้ (ไม่ใช่ตัวเลขบนจอ) */
+  const keep = (what: string, locale: "th" | "en", html: string, bk0?: Bk) => { RENDERED.push({ what, locale, html, ...(bk0 ? { bk: bk0 } : {}) }); return html; };
+  const indepHeld = async (dep: string) => (await q<{ n: number }>(`SELECT COALESCE(sum(x),0)::int AS n FROM (
+      SELECT (SELECT COALESCE(sum(CASE WHEN e.kind = 'RECEIVED' THEN e."amountSatang" ELSE -e."amountSatang" END),0) FROM "TripMoneyEvent" e WHERE e."bookingId" = o."bookingId" AND e.kind IN ('RECEIVED','REFUNDED') AND e."createdAt" <= o."createdAt")
+           + (SELECT COALESCE(sum(e."amountSatang"),0) FROM "TripMoneyEvent" e WHERE e."bookingId" = o."bookingId" AND e.kind = 'RECEIVED' AND e."createdAt" > o."createdAt" AND (o.choice <> 'MOVED' OR e."createdAt" < o."at")) AS x
+      FROM "TripDepartureCancelOutcome" o WHERE o."departureId" = $1) t`, [dep]))[0]?.n ?? NaN;
+  const netOfEvents = async (bid: string) => (await evs(bid)).reduce((s0, e) => s0 + (e.kind === "RECEIVED" ? num(e.amountSatang) : e.kind === "REFUNDED" ? -num(e.amountSatang) : 0), 0);
+  /** สมการบนจอ: ยอดแรก = ผลรวมของ คืนแล้ว + กำลังคืน + ย้าย + ยังรอ (+ ต้องตรวจ) — ตัวเลขอ่านจากข้อความที่เรนเดอร์ (ไม่ใช่ VM) */
+  const screenIdentity = (recon: string): { held: number; parts: number; ok: boolean; n: number[] } => {
+    const n = moneyOf(recon); // held refunded refunding x y moved waiting [p q] [review]
+    const review = /ต้องตรวจ|needs review/.test(recon) ? (n[n.length - 1] ?? NaN) : 0;
+    const parts = (n[1] ?? NaN) + (n[2] ?? NaN) + (n[5] ?? NaN) + (n[6] ?? NaN) + review;
+    return { held: n[0] ?? NaN, parts, ok: n[0] === parts && n[2] === (n[3] ?? NaN) + (n[4] ?? NaN), n };
+  };
+  const BRIEF_TH = `เงินที่รับไว้ ฿${baht(HELD_ALL)} = คืนแล้ว ฿${baht(RECON.refundedSatang)} + กำลังคืน ฿${baht(RECON.refundingSatang)} (รออนุมัติ ฿${baht(RECON.awaitingApprovalSatang)} · ต้องโอน ฿${baht(RECON.toTransferSatang)}) + ย้ายไปรอบอื่น ฿${baht(RECON.movedSatang)} + ยังรอ ฿${baht(RECON.waitingSatang)}`;
+  const BRIEF_EN = `Money received THB ${baht(HELD_ALL)} = refunded THB ${baht(RECON.refundedSatang)} + being refunded THB ${baht(RECON.refundingSatang)} (awaiting approval THB ${baht(RECON.awaitingApprovalSatang)} · to transfer THB ${baht(RECON.toTransferSatang)}) + moved to another departure THB ${baht(RECON.movedSatang)} + still waiting THB ${baht(RECON.waitingSatang)}`;
+  let qaReady = false;
+
+  await st("Q1-1", "[หน้า] §2.1 dB (ไม่มี ANOMALY · T_CARD): ข้อความกระทบยอดที่เรนเดอร์ th = สมการของใบ §2.1 ทุกตัวอักษร + วงเล็บแยก \"ยังรอ\" (รอทางเลือก 0 ราย ฿0.00 · เอเจนซี่ถือเงิน 1 ราย ฿1,000.00) · en ตามถ้อยคำที่ผู้คุมรับ (รอบ 6) · ไม่มีบรรทัด \"ต้องตรวจ\"/needs review · recon.reviewCount 0 · ตัวควบคุม: ตัวตรวจสมการบนจอแดงเมื่อยอดคลาด 1 สตางค์", async () => {
+    needJob(); ok(jb14Done, "JB-14 ไม่ผ่าน"); const bad: string[] = [];
+    const s = await statusOf(shop("A"), "A.B", T_CARD); const rc = asRec(s.recon) ?? {}; need("reviewCount" in rc, "recon ยังไม่มี reviewCount (Q1)");
+    if (num(rc.reviewCount) !== 0 || num(rc.reviewSatang) !== 0) bad.push(`review ${fmt([rc.reviewCount, rc.reviewSatang])}`);
+    const exp = { th: `${BRIEF_TH} (รอทางเลือก 0 ราย ฿0.00 · เอเจนซี่ถือเงิน 1 ราย ฿${baht(AGENCY_E8)})`, en: `${BRIEF_EN} (awaiting a choice: 0 bookings THB 0.00 · agency holds the money: 1 booking THB ${baht(AGENCY_E8)})` };
+    for (const L of ["th", "en"] as const) {
+      const h = keep("card dB", L, await cardAt(shop("A"), "A.B", T_CARD, L)); const re = txtOf(byTestid(h, "trips-depcancel-recon"));
+      if (re !== exp[L]) bad.push(`${L} กระทบยอด "${re}" ≠ "${exp[L]}"`);
+      if (/ต้องตรวจ|needs review/i.test(re)) bad.push(`${L} มีบรรทัดต้องตรวจ`);
+      const si = screenIdentity(re); if (!si.ok || si.held !== HELD_ALL) bad.push(`${L} สมการบนจอ ${fmt(si)}`);
+      console.log(`    ℹ️ การ์ด dB ${L} (แถวจริง · T_CARD): "${txtOf(byTestid(h, "trips-depcancel-status"))}"`);
+    }
+    const ctl = screenIdentity(exp.th.replace(`฿${baht(HELD_ALL)}`, `฿${baht(HELD_ALL + 1)}`)); if (ctl.ok) bad.push("ตัวควบคุม: ตัวตรวจสมการไม่จับยอดคลาด 1 สตางค์");
+    ok(bad.length === 0, bad.join(" · "));
+  });
+
+  await st("Q1-2", "[งาน+ฐาน+หน้า] ร้าน QA = §2.1 ซ้ำทุกขั้น + ANOMALY 3 ราย (qan paid − refunded = −1,000 จากใบเงินจริง · qas ไม่มีเงิน ที่นั่ง 99 > sold · qac จ่าย 410,000 แต่ไม่ขายแล้ว): งาน NOW_J1 [4,1,2,0] held {AGENCY_HELD 1 · ANOMALY 3} → สลิป qe12 → ถอน qe9 → งาน +24 ชม. 1 ms [1,0,0,0] · การ์ด QA.B (T_CARD): ส่วนของ §2.1 ทุกถังเท่า dB · reviewCount 3 · สมการ received = คืนแล้ว + กำลังคืน + ย้าย + ยังรอ + ต้องตรวจ ลงตัวถึงสตางค์กับยอดอิสระจากใบเงิน (TripMoneyEvent ต่อแถวผล · แบบ RC2-3) ทั้งใน VM และข้อความที่เรนเดอร์ th/en · ต้องตรวจ = Σ ใบเงินสุทธิของ 3 ราย", async () => {
+    needFx("QA"); needJob(); const qa = shop("QA"); const bad: string[] = [];
+    const r1 = await runJob(NOW_J1, [qa.t]); if (!isDeepStrictEqual(counts(r1), [4, 1, 2, 0]) || !isDeepStrictEqual(heldOf(r1), heldExp({ AGENCY_HELD: 1, ANOMALY: 3 })) || failedOf(r1).length) bad.push(`งาน NOW_J1 ${fmt([counts(r1), r1.held, r1.failed])}`);
+    V(await pay(B("qe12"), SLIP, T_E12), "สลิป qe12");
+    const g0 = String((await jobReqs(B("qe9").id, B("qe9").dep))[0]?.id ?? ""); V(await withdrawSvc(B("qe9"), g0, NOW_W, true), "ถอน qe9 g0"); await setUpdated(g0, NOW_W);
+    for (const L of ["th", "en"] as const) { keep("card QA (ช่วงพัก)", L, await cardAt(qa, "QA.B", addMs(NOW_W, HOUR), L)); keep("drawer qe9 (ช่วงพัก)", L, await drawerAt(qa.owner, B("qe9"), addMs(NOW_W, HOUR), L), B("qe9")); }
+    const r2 = await runJob(addMs(NOW_W, DAY + 1), [qa.t]); if (!isDeepStrictEqual(counts(r2), [1, 0, 0, 0]) || !isDeepStrictEqual(heldOf(r2), heldExp({ AGENCY_HELD: 1, ANOMALY: 3 }))) bad.push(`งาน +24 ชม. ${fmt([counts(r2), r2.held])}`);
+    qaReady = bad.length === 0;
+    const qan = await bk(B("qan").id); if (num(qan.paidSatang) - num(qan.refundedSatang) !== -1_000) bad.push(`qan paid − refunded ${num(qan.paidSatang) - num(qan.refundedSatang)}`); eq(await moneyInv(B("qan").id), [], "qan ใบเงิน = คอลัมน์");
+    const s = await statusOf(qa, "QA.B", T_CARD); const rc = asRec(s.recon) ?? {}; need("reviewCount" in rc, "recon ยังไม่มี reviewCount (Q1)");
+    const base = Object.fromEntries(Object.keys(RECON).filter((k) => k !== "heldSatang").map((k) => [k, rc[k]]));
+    if (!isDeepStrictEqual(base, Object.fromEntries(Object.keys(RECON).filter((k) => k !== "heldSatang").map((k) => [k, (RECON as Record<string, number>)[k]])))) bad.push(`ถังของ §2.1 ${fmt(base)}`);
+    if (num(rc.reviewCount) !== 3 || num(asRec(s.notFiled)?.ANOMALY) !== 3) bad.push(`ต้องตรวจ ${fmt([rc.reviewCount, s.notFiled])}`);
+    const indep = await indepHeld(D("QA.B")); const rawReview = (await netOfEvents(B("qan").id)) + (await netOfEvents(B("qas").id)) + (await netOfEvents(B("qac").id));
+    console.log(`    ℹ️ QA.B: ยอดอิสระจากใบเงิน ${indep} (= §2.1 ${HELD_ALL} + ANOMALY สุทธิ ${rawReview}: qan ${await netOfEvents(B("qan").id)} · qas ${await netOfEvents(B("qas").id)} · qac ${await netOfEvents(B("qac").id)}) · VM held ${rc.heldSatang} · reviewSatang ${rc.reviewSatang}`);
+    if (indep !== HELD_ALL + rawReview) bad.push(`ฟิกซ์เจอร์: ยอดอิสระ ${indep} ≠ ${HELD_ALL} + ${rawReview}`);
+    if (num(rc.reviewSatang) !== rawReview) bad.push(`ข้อบกพร่อง: ต้องตรวจ ${rc.reviewSatang} สตางค์ ≠ ใบเงินสุทธิของ 3 ราย ${rawReview} สตางค์ (Δ ${num(rc.reviewSatang) - rawReview})`);
+    if (num(rc.heldSatang) !== indep) bad.push(`ข้อบกพร่อง: เงินที่รับไว้ ${rc.heldSatang} สตางค์ ≠ ยอดอิสระ ${indep} สตางค์ (Δ ${num(rc.heldSatang) - indep})`);
+    const sumParts = num(rc.refundedSatang) + num(rc.refundingSatang) + num(rc.movedSatang) + num(rc.waitingSatang) + num(rc.reviewSatang); if (sumParts !== num(rc.heldSatang)) bad.push(`VM สมการ ${sumParts} ≠ ${rc.heldSatang}`);
+    for (const L of ["th", "en"] as const) {
+      const h = keep("card QA", L, await cardAt(qa, "QA.B", T_CARD, L)); const re = txtOf(byTestid(h, "trips-depcancel-recon")); const si = screenIdentity(re);
+      console.log(`    ℹ️ การ์ด QA.B ${L} (แถวจริง · T_CARD): "${txtOf(byTestid(h, "trips-depcancel-status"))}"`);
+      if (!si.ok) bad.push(`${L} สมการบนจอไม่ลงตัว ${fmt(si.n)}`);
+      if (si.held !== indep) bad.push(`ข้อบกพร่อง ${L}: บนจอ ฿${baht(si.held)} ≠ ยอดอิสระ ฿${baht(indep)}`);
+    }
+    ok(bad.length === 0, bad.join(" · "));
+  });
+
+  await st("Q1-3", "[หน้า] บรรทัด \"ต้องตรวจ\" ขึ้นเมื่อมีราย ANOMALY ≥ 1 เท่านั้น (ตัดสินจากจำนวนราย · มติรอบ 6): QA.B (3 ราย) th/en มี \" + ต้องตรวจ (ข้อมูลเงินหรือที่นั่งผิดปกติ) 3 ราย ฿x\" / \"needs review … 3 bookings THB x\" (x = recon.reviewSatang) · R4.1 (1 ราย · ยอดติดลบ) มีบรรทัด 1 ราย · dB (0) ไม่มี · notFiled ANOMALY ใช้ถ้อยคำมติรอบ 5", async () => {
+    needJob(); ok(qaReady, "Q1-2 ฟิกซ์เจอร์ไม่พร้อม"); const bad: string[] = [];
+    const cases: [Shop, string, Date, number][] = [[shop("QA"), "QA.B", T_CARD, 3], [shop("R4"), "R4.1", NOW_J1, 1], [shop("A"), "A.B", T_CARD, 0]];
+    for (const [s0, dk, at, n] of cases) {
+      const rc = asRec((await statusOf(s0, dk, at)).recon) ?? {}; if (num(rc.reviewCount) !== n) bad.push(`${dk} reviewCount ${rc.reviewCount} (คาด ${n})`);
+      for (const L of ["th", "en"] as const) {
+        const h = await cardAt(s0, dk, at, L); const re = txtOf(byTestid(h, "trips-depcancel-recon")); const nf = txtOf(byTestid(h, "trips-depcancel-notfiled"));
+        const line = L === "th" ? `+ ต้องตรวจ (ข้อมูลเงินหรือที่นั่งผิดปกติ) ${n} ราย ฿${baht(num(rc.reviewSatang))}` : `+ needs review (money or seat data inconsistent): ${n} ${n === 1 ? "booking" : "bookings"} THB ${baht(num(rc.reviewSatang))}`;
+        if (n > 0 && !re.endsWith(line)) bad.push(`${dk} ${L} ไม่มีบรรทัด "${line}" ใน "${re}"`);
+        if (n === 0 && /ต้องตรวจ|needs review/i.test(re)) bad.push(`${dk} ${L} มีบรรทัดต้องตรวจทั้งที่ 0 ราย`);
+        const why = L === "th" ? `ข้อมูลเงินหรือที่นั่งของการจองผิดปกติ — ต้องตรวจ ${n} ราย` : `Booking money or seat data is inconsistent — needs review: ${n} ${n === 1 ? "booking" : "bookings"}`;
+        if (n > 0 && !nf.includes(why)) bad.push(`${dk} ${L} เหตุ ANOMALY "${nf}"`);
+      }
+    }
+    ok(bad.length === 0, bad.join(" · "));
+  });
+
+  await st("Q1-4", "[ลิ้นชัก] การจอง ANOMALY qan qas qac (OWNER · T_CARD · th/en): cancelChoice.anomaly true · ส่วน trips-bk-depcancel มีคำเตือน trips-bk-depcancel-anomaly = ถ้อยคำมติรอบ 5 · ไม่มีฟอร์มย้าย (trips-bk-resolve-move) · ไม่มี \"ยังคืนเงินเต็มได้\"/\"full refund is still available\" · ไม่มี <form>/<button>/<input> ในส่วนนี้ · ไม่มี trips-bk-resolve-* / trips-bk-depcancel-withdraw|transfer|approve ทั้งลิ้นชัก · ตัวควบคุม: qe1 (ไม่ ANOMALY) ไม่มีคำเตือน", async () => {
+    needJob(); ok(qaReady, "Q1-2 ฟิกซ์เจอร์ไม่พร้อม"); const qa = shop("QA"); const bad: string[] = [];
+    for (const k of ["qan", "qas", "qac"]) {
+      const cc = asRec((await drawerVM(qa.owner, B(k), T_CARD)).cancelChoice) ?? {}; if (cc.anomaly !== true) bad.push(`${k} anomaly ${fmt(cc.anomaly)}`);
+      for (const L of ["th", "en"] as const) {
+        const h = keep(`drawer ${k}`, L, await drawerAt(qa.owner, B(k), T_CARD, L), B(k)); const sec = byTestid(h, "trips-bk-depcancel"); const w = txtOf(byTestid(h, "trips-bk-depcancel-anomaly"));
+        if (w !== icu(L, "depCancel.anomaly") || w !== (L === "th" ? "ข้อมูลเงินหรือที่นั่งของการจองผิดปกติ — ต้องตรวจ" : "Booking money or seat data is inconsistent — needs review")) bad.push(`${k} ${L} คำเตือน "${w}"`);
+        if (has(h, "trips-bk-resolve-move")) bad.push(`${k} ${L} มีฟอร์มย้าย`);
+        if (/ยังคืนเงินเต็มได้|full refund is still available/i.test(txtOf(h))) bad.push(`${k} ${L} มีข้อความยังคืนเงินเต็มได้`);
+        if (/<(form|button|input|select|textarea)\b/.test(sec)) bad.push(`${k} ${L} ส่วนทางออกมีปุ่ม/ฟอร์ม`);
+        const acts = [...h.matchAll(/data-testid="(trips-bk-resolve-[\w-]+|trips-bk-depcancel-(?:withdraw|transfer|approve)[\w-]*)"/g)].map((m) => m[1]); if (acts.length) bad.push(`${k} ${L} มีทางออก ${acts.join(",")}`);
+        if (L === "th" && k === "qan") console.log(`    ℹ️ ลิ้นชัก qan th: ส่วนทางออก "${txtOf(sec)}" · ปุ่มทั้งลิ้นชัก (นอกส่วนนี้ · ข้อเท็จจริง): ${fmt([...h.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].map((m) => txtOf(m[1] ?? "")))}`);
+      }
+    }
+    if (has(await drawerAt(qa.owner, B("qe1"), T_CARD), "trips-bk-depcancel-anomaly")) bad.push("ตัวควบคุม: qe1 มีคำเตือน ANOMALY");
+    ok(bad.length === 0, bad.join(" · "));
+  });
+  groupLine("Q1");
+
+  await st("Q2-1", "[หน้า] Q2 ถ้อยคำเงิน (แถวจริง): en ป้าย e1 = \"…filed a full refund request…\" · การ์ด dB en มี \"filed refund requests for 5 bookings and closed 2 bookings\" · O.D (1/1) \"for 1 booking and closed 1 booking\" · th \"5 ราย\"/\"2 ราย\" · ไม่มี \"filed a full refund\" ที่ไม่ตามด้วย request · notFiledWhy ทุกเหตุมีหน่วย (การ์ดจริง: dB AGENCY_HELD 1 · E.1 CURRENCY/OPEN_REFUND/CAP 40 · ANOMALY 1 · QA ANOMALY 3) + ICU ของไฟล์ข้อความ n = 1/2 ทุกเหตุ th \"{n} ราย\" · en \"1 booking\"/\"2 bookings\"", async () => {
+    needJob(); ok(qaReady, "Q1-2 ฟิกซ์เจอร์ไม่พร้อม"); needFx("E", "O", "R4"); const bad: string[] = [];
+    const en1 = txtOf(byTestid(await drawerAt(shop("A").owner, B("e1"), T_CARD, "en"), "trips-bk-depcancel-by")); if (en1 !== "The system filed a full refund request after the deadline — tell the customer yourself") bad.push(`e1 en "${en1}"`);
+    const sysOf = async (s0: Shop, dk: string, at: Date, L: "th" | "en") => txtOf(byTestid(await cardAt(s0, dk, at, L), "trips-depcancel-system"));
+    const dBen = await sysOf(shop("A"), "A.B", T_CARD, "en"), dBth = await sysOf(shop("A"), "A.B", T_CARD, "th");
+    if (!dBen.includes("filed refund requests for 5 bookings and closed 2 bookings")) bad.push(`dB en "${dBen}"`); if (!dBth.includes("ระบบยื่นคืนให้ 5 ราย · ปิดให้ 2 ราย")) bad.push(`dB th "${dBth}"`);
+    const oen = await sysOf(shop("O"), "O.D", addMs(NOW_J1, MIN), "en"); if (!oen.includes("filed refund requests for 1 booking and closed 1 booking")) bad.push(`O.D en "${oen}"`);
+    const allEn = [en1, dBen, oen, ...Object.entries(fen).filter(([k]) => k.startsWith("depCancel.")).map(([, v]) => String(v))]; for (const x of allEn) if (/filed a full refund(?! request)/i.test(x)) bad.push(`"filed a full refund" ไม่มี request: "${x.slice(0, 80)}"`);
+    const cards: [Shop, string, Date, Record<string, number>][] = [[shop("A"), "A.B", T_CARD, { AGENCY_HELD: 1 }], [shop("E"), "E.1", addMs(NOW_J1, MIN), { CURRENCY: 40, OPEN_REFUND: 40, CAP: 40, ANOMALY: 1 }], [shop("QA"), "QA.B", T_CARD, { AGENCY_HELD: 1, ANOMALY: 3 }]];
+    for (const [s0, dk, at, want] of cards) for (const L of ["th", "en"] as const) {
+      const nf = txtOf(byTestid(await cardAt(s0, dk, at, L), "trips-depcancel-notfiled"));
+      for (const [k, n] of Object.entries(want)) { const w = icu(L, `depCancel.notFiledWhy.${k}`, { n }); const unit = L === "th" ? `${n} ราย` : `${n} ${n === 1 ? "booking" : "bookings"}`; if (!w.endsWith(unit) || !nf.includes(w)) bad.push(`${dk} ${L} ${k} "${nf.slice(0, 160)}"`); }
+    }
+    for (const k of NOTFILED_KEYS) for (const n of [1, 2]) { const th1 = icu("th", `depCancel.notFiledWhy.${k}`, { n }), en1b = icu("en", `depCancel.notFiledWhy.${k}`, { n }); if (!th1.endsWith(`${n} ราย`)) bad.push(`ICU th ${k} n=${n} "${th1}"`); if (!en1b.endsWith(n === 1 ? "1 booking" : "2 bookings")) bad.push(`ICU en ${k} n=${n} "${en1b}"`); }
+    for (const [a0, b0] of [[1, 1], [1, 3], [4, 1]] as const) { const x = icu("en", "depCancel.system", { a: a0, b: b0 }); if (!x.includes(`for ${a0} ${a0 === 1 ? "booking" : "bookings"} and closed ${b0} ${b0 === 1 ? "booking" : "bookings"}`)) bad.push(`ICU system ${a0}/${b0} "${x}"`); }
+    ok(bad.length === 0, bad.join(" · "));
+  });
+
+  await st("Q2-2", "[หน้า+ฐาน] Q2 \"ยังรอ\" แยกกลุ่ม + ลิงก์: dB / QA.B (th/en) วงเล็บ (รอทางเลือก a ราย ฿p · เอเจนซี่ถือเงิน m ราย ฿q): p + q = ยอด \"ยังรอ\" บนจอ = Σ (paid − refunded) จากแถวดิบของแถวผล PENDING (ไม่ ANOMALY) + AGENCY_MONEY_HELD · a/m = จำนวนแถวผลดิบ · ลิงก์ trips-depcancel-list มี ⇔ แถวผล PENDING ≥ 1 (dB 0 ไม่มี · QA.B 3 (ANOMALY ยังเป็น PENDING · หนี้มติรอบ 6) มี · E.1 มี)", async () => {
+    needJob(); ok(qaReady, "Q1-2 ฟิกซ์เจอร์ไม่พร้อม"); needFx("E"); const bad: string[] = [];
+    for (const [s0, dk, at] of [[shop("A"), "A.B", T_CARD], [shop("QA"), "QA.B", T_CARD]] as const) {
+      const anom = ["qan", "qas", "qac"].map((k) => BK[k]?.id).filter((x): x is string => !!x);
+      const raw = await q<{ choice: string; n: number; m: number }>(`SELECT o.choice, count(*)::int AS n, COALESCE(sum(b."paidSatang" - b."refundedSatang"),0)::int AS m FROM "TripDepartureCancelOutcome" o JOIN "TripBooking" b ON b.id = o."bookingId" WHERE o."departureId" = $1 AND o.choice IN ('PENDING','AGENCY_MONEY_HELD') AND NOT (o."bookingId" = ANY($2::text[])) GROUP BY o.choice`, [D(dk), anom]);
+      const g = (c: string) => raw.find((x) => x.choice === c) ?? { n: 0, m: 0 };
+      for (const L of ["th", "en"] as const) {
+        const h = await cardAt(s0, dk, at, L); const re = txtOf(byTestid(h, "trips-depcancel-recon"));
+        const sp = L === "th" ? /\(รอทางเลือก (\d+) ราย ฿([\d,.]+) · เอเจนซี่ถือเงิน (\d+) ราย ฿([\d,.]+)\)/.exec(re) : /\(awaiting a choice: (\d+) bookings? THB ([\d,.]+) · agency holds the money: (\d+) bookings? THB ([\d,.]+)\)/.exec(re);
+        if (!sp) { bad.push(`${dk} ${L} ไม่มีวงเล็บแยก "${re}"`); continue; }
+        const cents = (x: string | undefined) => Math.round(Number((x ?? "").replace(/,/g, "")) * 100); const p = cents(sp[2]), qq = cents(sp[4]); const waiting = moneyOf(re)[6];
+        if (p + qq !== waiting) bad.push(`${dk} ${L} ${p} + ${qq} ≠ ยังรอ ${waiting}`);
+        if (Number(sp[1]) !== g("PENDING").n || p !== g("PENDING").m || Number(sp[3]) !== g("AGENCY_MONEY_HELD").n || qq !== g("AGENCY_MONEY_HELD").m) bad.push(`${dk} ${L} วงเล็บ ${fmt(sp.slice(1))} ≠ แถวดิบ ${fmt(raw)}`);
+      }
+    }
+    const pend = async (dk: string) => (await q<{ n: number }>(`SELECT count(*)::int AS n FROM "TripDepartureCancelOutcome" WHERE "departureId" = $1 AND choice = 'PENDING'`, [D(dk)]))[0]?.n ?? -1;
+    for (const [s0, dk, at] of [[shop("A"), "A.B", T_CARD], [shop("QA"), "QA.B", T_CARD], [shop("E"), "E.1", addMs(NOW_J1, MIN)]] as const) {
+      const n = await pend(dk); const h = await cardAt(s0, dk, at); if (has(h, "trips-depcancel-list") !== n > 0) bad.push(`${dk} PENDING ${n} ลิงก์ ${has(h, "trips-depcancel-list")}`);
+      if (dk === "QA.B") console.log(`    ℹ️ QA.B: แถวผล PENDING ${n} (ANOMALY ทั้งหมด) · บรรทัดสถานะ "${txtOf(byTestid(h, "trips-depcancel-status")).split(" เลยกำหนด")[0]}" · ลิงก์ ${has(h, "trips-depcancel-list")} (หนี้มติรอบ 6)`);
+    }
+    ok(bad.length === 0, bad.join(" · "));
+  });
+  groupLine("Q2");
+
+  await st("Q3-1", "[ลิ้นชัก] Q3 quotedWhy (แถวจริง · th/en): e4 (ระบบยื่น QUOTED · สลิปหลังยกเลิก) ⇒ [LATE_MONEY] · e12 (ยื่นใหม่ใน payTx · SYSTEM_DEFAULT) ⇒ [LATE_MONEY] · c9c (420,000 > ยอดขาย 410,000 · เงินก่อนยกเลิก) ⇒ [OVER_SALE] · บรรทัด trips-bk-depcancel-quoted-why = ถ้อยคำของเหตุ · ไม่มีเลยเมื่อร้านยื่น (c7b QUOTED · w8 QUOTED) หรือ APPROVED (e1 ระบบ · w5 ร้าน) · c9a (ใบรับ rcv:late: อย่างเดียว) = บันทึกข้อเท็จจริง", async () => {
+    needJob(); needFx("C9", "C7", "W"); const bad: string[] = [];
+    const at = T_CARD; const L2 = ["th", "en"] as const;
+    const caseOf = async (who: string, k: string, wantStatus: string, wantBy: string, want: string[] | null) => {
+      const o = await outOf(B(k)); const r = await reqRow(String(o.refundRequestId ?? "")); if (r.status !== wantStatus || o.by !== wantBy) bad.push(`ฟิกซ์เจอร์ ${k} ${fmt([r.status, o.by])} (คาด ${wantStatus} ${wantBy})`);
+      const cc = asRec((await drawerVM(who, B(k), at)).cancelChoice) ?? {}; need("quotedWhy" in cc, "BookingCancelChoiceVM ยังไม่มี quotedWhy");
+      for (const L of L2) {
+        const h = keep(`drawer ${k}`, L, await drawerAt(who, B(k), at, L), B(k)); const lines = fragsOf(h, ["trips-bk-depcancel-quoted-why"]).map(txtOf);
+        if (want === null) { console.log(`    ℹ️ ${k} (${r.status} · ${o.by} · ${r.amountSatang}) ${L}: quotedWhy ${fmt(cc.quotedWhy)} · บรรทัด ${fmt(lines)}`); continue; }
+        if (!isDeepStrictEqual(lines, want.map((w) => icu(L, `depCancel.quotedWhy.${w}`)))) bad.push(`${k} ${L} บรรทัด ${fmt(lines)} (คาด ${fmt(want)})`);
+      }
+      if (want !== null && !isDeepStrictEqual(cc.quotedWhy, want)) bad.push(`${k} VM quotedWhy ${fmt(cc.quotedWhy)} (คาด ${fmt(want)})`);
+    };
+    await caseOf(shop("A").owner, "e4", "QUOTED", "SYSTEM_DEFAULT", ["LATE_MONEY"]);
+    await caseOf(shop("A").owner, "e12", "QUOTED", "SYSTEM_DEFAULT", ["LATE_MONEY"]);
+    await caseOf(shop("C9").owner, "c9c", "QUOTED", "SYSTEM_DEFAULT", ["OVER_SALE"]);
+    await caseOf(shop("C7").owner, "c7b", "QUOTED", "STAFF", []);
+    await caseOf(shop("W").owner, "w8", "QUOTED", "STAFF", []);
+    await caseOf(shop("A").owner, "e1", "APPROVED", "SYSTEM_DEFAULT", []);
+    await caseOf(shop("W").owner, "w5", "APPROVED", "STAFF", []);
+    await caseOf(shop("C9").owner, "c9a", "QUOTED", "SYSTEM_DEFAULT", null);
+    if (icu("th", "depCancel.quotedWhy.LATE_MONEY") !== "รอผู้มีสิทธิ์อนุมัติคืนเงิน เพราะมีเงินเข้าหลังร้านยกเลิกรอบ" || icu("th", "depCancel.quotedWhy.OVER_SALE") !== "รอผู้มีสิทธิ์อนุมัติคืนเงิน เพราะยอดคืนเกินยอดขาย") bad.push("ถ้อยคำ th ของเหตุ");
+    ok(bad.length === 0, bad.join(" · "));
+  });
+  groupLine("Q3");
+
+  /** ตัวตรวจขั้นยืนยันการถอน (บริสุทธิ์ · ใช้กับ HTML จริงและตัวควบคุม) */
+  const withdrawStepProblems = (h: string, L: "th" | "en", amount: number, requestId: string): string[] => {
+    const bad: string[] = []; const step = byTestid(h, "trips-bk-depcancel-withdraw-step");
+    if (!step.startsWith("<details")) return [`ไม่มี <details data-testid=trips-bk-depcancel-withdraw-step> ("${step.slice(0, 40)}")`];
+    if (/^<details\b[^>]*\sopen\b/.test(step)) bad.push("ขั้นยืนยันเปิดอยู่ตั้งแต่แรก");
+    const sum = /<summary\b[^>]*>([\s\S]*?)<\/summary>/.exec(step); if (!sum || txtOf(sum[1] ?? "") !== icu(L, "depCancel.withdraw", { x: baht(amount) })) bad.push(`summary "${txtOf(sum?.[1] ?? "")}"`);
+    const form = byTestid(step, "trips-bk-depcancel-withdraw"); if (!form.startsWith("<form")) { bad.push("ฟอร์มถอนไม่อยู่ในขั้นยืนยัน"); return bad; }
+    if (byTestid(h.replace(step, ""), "trips-bk-depcancel-withdraw")) bad.push("มีฟอร์มถอนนอกขั้นยืนยัน");
+    const eff = icu(L, "depCancel.withdrawEffect", { x: baht(amount), h: COOL_H() }); const ie = nodesOf(step).indexOf(eff), iform = step.indexOf("<form");
+    if (ie < 0 || step.indexOf(eff.slice(0, 12)) > iform || step.indexOf(eff.slice(0, 12)) < 0) bad.push(`ไม่มีข้อความผลก่อนฟอร์ม (คาด "${eff}")`);
+    const inp = inputsOf(form); if (inp.requestId !== requestId || inp.reason !== WITHDRAW_REASON || !inp.idempotencyKey) bad.push(`ช่องซ่อน ${fmt(inp)}`);
+    const btn = /<button\b([^>]*)>([\s\S]*?)<\/button>/.exec(form); if (!btn || !/type="submit"/.test(btn[1] ?? "") || txtOf(btn[2] ?? "") !== icu(L, "depCancel.withdrawConfirm", { x: baht(amount) })) bad.push(`ปุ่มยืนยัน ${fmt(btn?.[0]?.slice(0, 120))}`);
+    const tr = byTestid(h, "trips-bk-depcancel-transfer"); if (!tr) bad.push("ตัวควบคุม: ไม่มีปุ่มบันทึกโอน (OWNER ควรเห็น)");
+    else { if (step.includes('data-testid="trips-bk-depcancel-transfer"')) bad.push("ปุ่มบันทึกโอนอยู่ในขั้นยืนยัน"); const tcls = /<button\b[^>]*class="([^"]*)"/.exec(tr)?.[1] ?? ""; const scls = /<summary\b[^>]*class="([^"]*)"/.exec(step)?.[1] ?? "";
+      if (!tcls || tcls === scls || /<button\b/.test(step.slice(0, step.indexOf("<form")))) bad.push(`หน้าตาขั้นยืนยันไม่ต่างจากปุ่มบันทึกโอน (summary "${scls}" · ปุ่มโอน "${tcls}")`); }
+    return bad;
+  };
+  await st("Q4-1", "[ลิ้นชัก] Q4 ขั้นยืนยันการถอน (w5 · OWNER ที่เห็นทั้งปุ่มถอนและปุ่มบันทึกโอน · T_WM · th/en): <details data-testid=trips-bk-depcancel-withdraw-step> ปิดอยู่ · summary = ถ้อยคำ withdraw ฿4,100.00 (ไม่ใช่ <button>) · ข้อความผล withdrawEffect (x ฿4,100.00 · h = DEFAULT_COOLDOWN_MS ÷ 1 ชม.) มาก่อนฟอร์ม · ฟอร์ม trips-bk-depcancel-withdraw อยู่ใน <details> เท่านั้นและอยู่ใน HTML ของเซิร์ฟเวอร์ (ช่องซ่อน requestId = w5 · reason · idempotencyKey · ปุ่ม submit = withdrawConfirm) · ปุ่ม trips-bk-depcancel-transfer อยู่นอก details และ class ต่างจาก summary · ตัวควบคุม: ย้ายฟอร์มออกนอก details / เปิด details / ปุ่มโอนเข้าไปใน details ⇒ ตัวตรวจแดง", async () => {
+    needFx("W"); const w = shop("W"); const bad: string[] = []; const rid0 = String(REQ.w5 ?? ""); if ((await reqRow(rid0)).status !== "APPROVED") bad.push("ฟิกซ์เจอร์ w5 ไม่ APPROVED");
+    let th0 = "";
+    for (const L of ["th", "en"] as const) {
+      const h = keep("drawer w5 (OWNER)", L, await drawerAt(w.owner, B("w5"), T_WM, L), B("w5")); if (L === "th") th0 = h;
+      for (const p of withdrawStepProblems(h, L, ONE, rid0)) bad.push(`${L}: ${p}`);
+      const form = byTestid(byTestid(h, "trips-bk-depcancel-withdraw-step"), "trips-bk-depcancel-withdraw"); const open = /^<form\b[^>]*>/.exec(form)?.[0] ?? "";
+      if (L === "th") console.log(`    ℹ️ ข้อเท็จจริง (ไม่ใช่ข้อตัดสิน): แท็กฟอร์มถอน = ${open} — ${/\saction=/.test(open) ? "มี action" : "ไม่มี action (ส่งผ่าน onSubmit ของ React ⇒ ปิด JS แล้วกดยืนยันเป็น GET กลับหน้าเดิม ไม่ถอน · การเปิดขั้นยืนยัน <details> ไม่ต้องใช้ JS · แบบเดียวกับปุ่มบันทึกโอน/อนุมัติเดิม)"}`);
+    }
+    if (th0) {
+      const step = byTestid(th0, "trips-bk-depcancel-withdraw-step"); const form = byTestid(step, "trips-bk-depcancel-withdraw"); const tr = byTestid(th0, "trips-bk-depcancel-transfer");
+      const moved = th0.replace(step, step.replace(form, "")) + form;
+      if (withdrawStepProblems(moved, "th", ONE, rid0).length === 0) bad.push("ตัวควบคุม: ฟอร์มนอก details ไม่แดง");
+      if (withdrawStepProblems(th0.replace("<details ", "<details open=\"\" "), "th", ONE, rid0).length === 0) bad.push("ตัวควบคุม: details เปิดอยู่ไม่แดง");
+      if (tr && withdrawStepProblems(th0.replace(tr, "").replace(form, `${form}${tr}`), "th", ONE, rid0).length === 0) bad.push("ตัวควบคุม: ปุ่มโอนใน details ไม่แดง");
+    }
+    ok(bad.length === 0, bad.join(" · "));
+  });
+  groupLine("Q4");
+
+  /** S-8 บนข้อความที่เรนเดอร์ (มติรอบ 6): ทุกโหนดข้อความในส่วนของ b1 ห้ามสัญญาระยะเวลาคืน/โอน · ยกเว้นเฉพาะโหนดที่เท่ากับ withdrawEffect ที่เรนเดอร์ด้วยยอดและ h จริงทุกตัวอักษร */
+  const PROMISE_TH = /(คืน|โอน)[\s\S]*?\d+\s*(วัน|ชั่วโมง|ชม\.)|\d+\s*(วัน|ชั่วโมง|ชม\.)[\s\S]*?(คืน|โอน)/;
+  const PROMISE_EN = /\b(refund|transfer)[\s\S]*?\b\d+\s*(business\s+)?(days?|hours?|hrs?)\b|\b\d+\s*(business\s+)?(days?|hours?|hrs?)\b[\s\S]*?\b(refund|transfer)/i;
+  const promiseProblems = (frags: string[], L: "th" | "en", exempt: Set<string>): { bad: string[]; exempted: number } => {
+    const bad: string[] = []; let exempted = 0;
+    for (const f of frags) for (const n of nodesOf(f)) { if (!(L === "th" ? PROMISE_TH : PROMISE_EN).test(n)) continue; if (exempt.has(n)) { exempted++; continue; } bad.push(`"${n.slice(0, 120)}"`); }
+    return { bad, exempted };
+  };
+  await st("S8R-1", "[หน้า] S-8 บนข้อความที่เรนเดอร์จากแถวจริง (มติรอบ 6): ส่วนของ b1 บนการ์ด (system notfiled cooling recon) + ลิ้นชัก (by cooling quoted-why anomaly withdraw-step) ของ dB QA.B (รวมช่วงพัก) E.1 O.D R4.1 · e1 e3 e4 e9 e12 c9a c9c w5 qe9 (ช่วงพัก) qan qas qac · th/en: ไม่มีโหนดที่สัญญาระยะเวลาคืน/โอน ยกเว้นเฉพาะโหนดที่เท่ากับ withdrawEffect (ยอดจริง · h จริง) ทุกตัวอักษร (≥ 1 โหนดต่อภาษา) · h ที่เรนเดอร์ = DEFAULT_COOLDOWN_MS ÷ 3,600,000 = 24 = ช่วงพักจริงของงาน (JB-14: +23 ชม. ไม่ยื่น · +24 ชม. 1 ms ยื่น) · ตัวควบคุม: โหนด \"ระบบจะโอนคืนภายใน 3 วัน\"/\"The refund will be transferred within 3 days\" ในกระทบยอด ⇒ แดง · withdrawEffect ไม่ยกเว้น ⇒ แดง · withdrawEffect ที่ h = 48 ⇒ แดง", async () => {
+    needJob(); ok(jb14Done && qaReady, "JB-14/Q1-2 ไม่ผ่าน"); const bad: string[] = [];
+    for (const L of ["th", "en"] as const) {
+      for (const [s0, dk, at] of [[shop("E"), "E.1", addMs(NOW_J1, MIN)], [shop("O"), "O.D", addMs(NOW_J1, MIN)], [shop("R4"), "R4.1", NOW_J1]] as const) keep(`card ${dk}`, L, await cardAt(s0, dk, at, L));
+      for (const k of ["e1", "e3", "e9"]) keep(`drawer ${k}`, L, await drawerAt(shop("A").owner, B(k), T_CARD, L), B(k));
+    }
+    const h0 = COOL_H(); if (h0 !== 24 || num(needTrips().DEFAULT_COOLDOWN_MS) !== DAY) bad.push(`DEFAULT_COOLDOWN_MS ${needTrips().DEFAULT_COOLDOWN_MS} (ช่วงพักที่ JB-14 วัด = ${DAY} ms)`);
+    for (const L of ["th", "en"] as const) {
+      const rs = RENDERED.filter((r) => r.locale === L); const frags = rs.flatMap((r) => fragsOf(r.html, [...B1_CARD_IDS, ...B1_DRAWER_IDS]));
+      const amts = new Set<number>(); for (const r of rs) if (r.bk && has(r.html, "trips-bk-depcancel-withdraw-step")) { const o = await outOf(r.bk); amts.add(num((await reqRow(String(o.refundRequestId ?? ""))).amountSatang)); }
+      const exempt = new Set([...amts].map((a0) => icu(L, "depCancel.withdrawEffect", { x: baht(a0), h: h0 })));
+      const res = promiseProblems(frags, L, exempt); if (res.bad.length) bad.push(`${L} สัญญาระยะเวลา: ${res.bad.slice(0, 4).join(" · ")}`); if (res.exempted < 1) bad.push(`${L} ไม่พบโหนด withdrawEffect ที่ยกเว้น`);
+      const effNodes = frags.flatMap(nodesOf).filter((n) => exempt.has(n)); for (const n of effNodes) { const m = (L === "th" ? /(\d+)\s*ชั่วโมง/ : /(\d+)\s*hours/).exec(n); if (Number(m?.[1]) !== 24 || Number(m?.[1]) !== h0) bad.push(`${L} h บนจอ ${m?.[1]} (งานพัก ${h0} ชม.)`); }
+      console.log(`    ℹ️ S8R ${L}: ${rs.length} หน้า · ${frags.length} ส่วนของ b1 · ${frags.flatMap(nodesOf).length} โหนด · ยกเว้น withdrawEffect ${res.exempted} · ตัวอย่าง "${effNodes[0] ?? "-"}"`);
+      const dB = rs.find((r) => r.what === "card dB")?.html ?? ""; const rec = byTestid(dB, "trips-depcancel-recon"); const inj = L === "th" ? "<p>ระบบจะโอนคืนให้ลูกค้าภายใน 3 วัน</p>" : "<p>The refund will be transferred within 3 days</p>";
+      if (!rec || promiseProblems([rec.replace("</p>", `${inj}</p>`)], L, exempt).bad.length === 0) bad.push(`${L} ตัวควบคุม: คำสัญญาในกระทบยอดไม่แดง`);
+      if (effNodes.length && promiseProblems([`<p>${effNodes[0]}</p>`], L, new Set()).bad.length === 0) bad.push(`${L} ตัวควบคุม: withdrawEffect ไม่ยกเว้นแล้วไม่แดง (ตัวตรวจไม่จับ 24 ชั่วโมง)`);
+      const e48 = icu(L, "depCancel.withdrawEffect", { x: baht(ONE), h: 48 }); if (promiseProblems([`<p>${e48}</p>`], L, exempt).bad.length === 0) bad.push(`${L} ตัวควบคุม: withdrawEffect h = 48 ถูกยกเว้น`);
+    }
+    ok(bad.length === 0, bad.join(" · "));
+  });
+  groupLine("S8R");
 
   exitCode = cks.some((c) => c.res !== "PASS") ? 1 : 0;
 } catch (e) {
