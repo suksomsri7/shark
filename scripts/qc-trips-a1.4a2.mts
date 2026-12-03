@@ -18,7 +18,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
 import pg from "pg";
@@ -251,7 +251,11 @@ try {
   };
   const V = (r: Rec, what: string): Rec => { ok(r.ok === true, `${what}: ${fmt(r)}`); return R(r.value ?? r); };
   /** ผลของ decideAgentRequestInTx (§5.3 "ไม่ throw · commit แล้วคืน fail"): ห่อ {ok:true, value} หรือคืนตรง {settled, fail?, replayed} — ยอมทั้งสอง (รอรูปจริง r1) */
-  const DV = (r: Rec, what: string): Rec => { if (r.ok === true) return R(r.value ?? r); ok(r.ok === undefined && "settled" in r, `${what}: ต้องคืน {settled, fail?, replayed} ไม่ throw ได้ ${fmt(r)}`); return r; };
+  // ORACLE-EDIT A1.4a2 รอบ 1 (มติ §15 "คืนค่าตรง ไม่ห่อ ok"): รัดเป็นรูปเดียว {settled, fail?, replayed} · ห่อ {ok, value} ⇒ แดง
+  const DV = (r: Rec, what: string): Rec => {
+    ok(r.ok === undefined && "settled" in r && typeof r.replayed === "boolean", `${what}: ต้องคืนตรง {settled, fail?, replayed} (ไม่ห่อ ok · ไม่ throw) ได้ ${fmt(r)}`);
+    const extra = Object.keys(r).filter((x) => !["settled", "fail", "replayed"].includes(x)); eq(extra, [], `${what}: คีย์นอกรูป`); return r;
+  };
   const reasonOf = (r: Rec) => R(r.details).reason ?? r.reason;
   const codeR = (r: Rec, code: string | string[], what: string, reason?: string | string[]) => {
     const cs = Array.isArray(code) ? code : [code];
@@ -364,10 +368,13 @@ try {
     ok(bad.length === 0, `แตะไฟล์นอกขอบเขต a2: ${bad.slice(0, 6).join(", ")}`);
     for (const [fs, maxDel, maxAdd] of A14A2_FILES) { let a = 0, d = 0; for (const f of fs) { if (same(f)) continue; const [x, y] = numstat(f); a += x; d += y; } ok(a <= maxAdd && d <= maxDel, `${fs.join("+")}: +${a} −${d} (จำกัด a2 +${maxAdd} −${maxDel})`); }
   });
-  await st("S-2", "[code] ตัวช่วยเลน: A14A2_FILES มีไฟล์ใหม่ของ a2 (requests · agent-sell · capacity-service · agent-hold) · ไม่มีไฟล์ของ a1 อย่างเดียว (departures · desk · allotment* · entry · rates · migration) · รายชื่อ ORACLE มีข้อสอบนี้", () => {
+  await st("S-2", "[code] ตัวช่วยเลน: A14A2_FILES มีไฟล์ใหม่ของ a2 (requests · agent-sell · capacity-service · agent-hold) · งบ §15 (jobs +80 · allotment +30 · allotment-core +15) · ไม่มีไฟล์ของ a1 อย่างเดียว (departures · desk · entry · rates · migration) · รายชื่อ ORACLE มีข้อสอบนี้", () => {
     const a2 = A14A2_FILES.flatMap(([fs]) => [...fs]);
     for (const f of [REQS, ASELL, TM + "capacity-service.ts", AHOLD, QUOTA, CAP]) ok(a2.includes(f), `ตาราง a2 ขาด ${f}`);
-    for (const f of [TM + "departures.ts", TM + "departure-desk.ts", AM + "allotment.ts", AM + "allotment-core.ts", AM + "entry.ts", AM + "rates.ts"]) ok(!a2.includes(f), `ตาราง a2 มีไฟล์ a1 ${f}`);
+    // ORACLE-EDIT A1.4a2 รอบ 1 (มติ §15): allotment.ts/allotment-core.ts ได้งบ a2 แล้ว ⇒ ย้ายจาก "ห้ามอยู่" เป็น "ต้องอยู่ด้วยงบ §15"
+    const addOf = (f: string) => A14A2_FILES.find(([fs]) => fs.includes(f))?.[2];
+    eq([addOf(JOBS), addOf(AM + "allotment.ts"), addOf(AM + "allotment-core.ts")], [80, 30, 15], "งบ a2 ตามมติ §15");
+    for (const f of [TM + "departures.ts", TM + "departure-desk.ts", AM + "entry.ts", AM + "rates.ts", "prisma/migrations/20270202000000_agency_a14/migration.sql"]) ok(!a2.includes(f), `ตาราง a2 มีไฟล์ a1 ${f}`);
     ok(A14_FILES.length > 0 && A14_ORACLE.includes("scripts/qc-trips-a1.4a2.mts"), "ORACLE ไม่มีข้อสอบนี้");
   });
   await st("S-3", "[code] ไฟล์ห้ามแตะรอบ a2 ไม่เปลี่ยน: §5.2 ห้ามแตะ (เงิน/การจอง/ยกเลิกรอบ/ราคา/agent-auth/sellables/basket/core/settings) + ไฟล์ของ a1 อย่างเดียว + prisma + จอ/ข้อความ (b)", () => {
@@ -538,10 +545,12 @@ try {
   const AL_COLS = `id, "agentAccountId", "slotId", qty, used, held, "returnedToPublic", "releaseAt", "releasedAt", "releasedQty"`;
   const allot = async (id: string) => (await q<AlRow>(`SELECT ${AL_COLS} FROM "AgentAllotment" WHERE id = $1`, [id]))[0];
   const qurt = (a: AlRow | undefined) => (a ? [a.qty, a.used, a.held, a.returnedToPublic, a.releasedQty] : null);
-  const fxAllot = async (depId: string, acc: string, qty: number, releaseAt: Date | string): Promise<string> => {
+  /** โควตาฟิกซ์เจอร์ · used > 0 = ที่นั่งที่ขายจากโควตาแล้ว (อยู่ใน sold ของรอบที่ตั้งไว้ก่อน) ⇒ reserved + (qty − used) เท่านั้น
+   *  ORACLE-EDIT A1.4a2 รอบ 1: เดิม stateC/EX-4 เพิ่ม reserved + qty ก่อนตั้ง used ⇒ sold 15 + 10 = 25 > 24 ชน CHECK TripDeparture_counters_capacity_check ในฟิกซ์เจอร์ — ตอนนี้ไม่มีจังหวะไหนเกินความจุ */
+  const fxAllot = async (depId: string, acc: string, qty: number, releaseAt: Date | string, used = 0): Promise<string> => {
     const d = await dep(depId); const id = rid("al");
-    await insertRow("AgentAllotment", { id, tenantId: d.tenantId, agentAccountId: acc, productKind: "TRIP", slotId: depId, unitId: d.unitId, productId: d.productId, slotDate: d.localDate, qty, releaseAt: new Date(releaseAt), updatedAt: new Date() });
-    await q(`UPDATE "TripDeparture" SET reserved = reserved + $2 WHERE id = $1`, [depId, qty]);
+    await insertRow("AgentAllotment", { id, tenantId: d.tenantId, agentAccountId: acc, productKind: "TRIP", slotId: depId, unitId: d.unitId, productId: d.productId, slotDate: d.localDate, qty, used, releaseAt: new Date(releaseAt), updatedAt: new Date() });
+    await q(`UPDATE "TripDeparture" SET reserved = reserved + $2 WHERE id = $1`, [depId, qty - used]);
     return id;
   };
   /** hold ฟิกซ์เจอร์ (ใช้เฉพาะตั้งสภาพก่อนข้อ เช่น เพดาน 18 ที่นั่ง · capKeyHash สุ่ม = พิสูจน์ว่านับด้วย agentAccountId ไม่ใช่ capKey) */
@@ -687,6 +696,8 @@ try {
     await st("A-6", "[service] policy ของเอเจนซี่อื่น (policy.agentAccountId ≠ ผู้กระทำ) ⇒ ปฏิเสธ (VALIDATION|FORBIDDEN) · ไม่มีอะไรเปลี่ยน · qty 0 / 51 / ไม่ใช่จำนวนเต็ม ⇒ VALIDATION", async () => {
       const d = await mkDep(); codeR(await aHold(d, "K3", 1, NOW, { pol: { agentAccountId: ACC.BP } }), ["VALIDATION", "FORBIDDEN"], "policy ผิดคน");
       for (const qv of [0, 1.5, -1]) codeR(await aHold(d, "K3", 1, NOW, { qtyRaw: qv }), "VALIDATION", `qty ${qv}`);
+      // ORACLE-EDIT A1.4a2 รอบ 1 (มติ §15): policy อยู่ใน input — ไม่ส่ง policy ใน input (แม้ส่งค่าตั้งของรอบเป็นอาร์กิวเมนต์ที่ 4) ⇒ VALIDATION
+      { const f = T("agentHoldInTx"); const pl = await pols([d], uA, NOW); codeR(await inTx(tA, uA, (tx) => f(tx, AGX("K3", { now: NOW }), { departureId: d, qty: 1, idempotencyKey: key() }, pl) as Promise<unknown>), "VALIDATION", "ไม่มี policy ใน input"); }
       eq(await csh(d), [24, 0, 0, 0], "ไม่เปลี่ยน");
     });
   });
@@ -696,7 +707,8 @@ try {
     needFx();
     await st("H-1", "[service] โควตาก่อน: โควตา 10 · ถือ 4 ⇒ AGENT_HOLD qtyAllot 4 qtyPublic 0 · หมด now + holdMinutes · agentLeft 6+14 = 20 · ตัวนับ 24/0/4/6 · โควตา 10/0/4/0 · แถว hold: agentAccountId · allotmentId · ช่องทาง · capKeyHash = holdCapKeyHash('agent:<id>') · คีย์ ag:<id>:<key>", async () => {
       const k = await freshAcc(); const d = await mkDep(); const a = await fxAllot(d, ACC[k], 10, REL20); const ky = key();
-      const v = V(await aHold(d, k, 4, NOW, { key: ky }), "ถือ"); keysHave(v, HOLD_KEYS, "agentHoldInTx");
+      const r0 = await aHold(d, k, 4, NOW, { key: ky }); const v = V(r0, "ถือ"); keysHave(v, HOLD_KEYS, "agentHoldInTx");
+      eq([Object.keys(r0).sort(), Object.keys(v).sort(), typeof v.expiresAt], [["ok", "value"], [...HOLD_KEYS].sort(), "string"], "รูปผล {ok, value:{…9 คีย์}} · expiresAt ISO (ORACLE-EDIT A1.4a2 รอบ 1)");
       eq([v.purpose, v.qtyAllot, v.qtyPublic, v.allotmentId, v.requestId ?? null, iso(v.expiresAt), v.agentLeft, v.duplicated], ["AGENT_HOLD", 4, 0, a, null, addMin(NOW, 1440).toISOString(), 20, false], "ผล");
       eq([await csh(d), qurt(await allot(a))], [[24, 0, 4, 6], [10, 0, 4, 0, null]], "ตัวนับ");
       const h = await holdRow(String(v.holdId));
@@ -704,7 +716,7 @@ try {
       ok(String(h.idempotencyKey).startsWith(`ag:${ACC[k]}:${ky}`), `คีย์กันซ้ำ ${h.idempotencyKey}`); await invOk("H-1");
     });
     /** สภาพ §4.4 ค: ส. 14 หลังข้อ 4 = 24/15/0/4 · PTD q10 u6 (ฟิกซ์เจอร์ · I5 ไม่ตรวจ) · allotLeft 4 · public 5 */
-    const stateC = async (k: string) => { const d = await mkDep({ sold: 15 }); const a = await fxAllot(d, ACC[k], 10, REL20); await q(`UPDATE "AgentAllotment" SET used = 6 WHERE id = $1`, [a]); await q(`UPDATE "TripDeparture" SET reserved = reserved - 6 WHERE id = $1`, [d]); return { d, a }; };
+    const stateC = async (k: string) => { const d = await mkDep({ sold: 15 }); const a = await fxAllot(d, ACC[k], 10, REL20, 6); eq([await csh(d), qurt(await allot(a)), await pubLeft(d)], [[24, 15, 0, 4], [10, 6, 0, 0, null], 5], "ฟิกซ์เจอร์ stateC (§4.4 ค)"); return { d, a }; }; // ORACLE-EDIT A1.4a2 รอบ 1: ตั้ง used ในแถวเดียว (ไม่ผ่าน 25 > 24)
     await st("H-2", "[service] §4.4 ค ขอเกินโควตา · ขายอิสระ: allotLeft 4 public 5 · ขอ 6 ⇒ qtyAllot 4 + qtyPublic 2 (hold เดียว) ⇒ 24/15/6/0 · โควตา 10/6/4/0 · public 3 · agentLeft 3", async () => {
       const k = await freshAcc(); const { d, a } = await stateC(k); eq([await csh(d), await pubLeft(d)], [[24, 15, 0, 4], 5], "สภาพเริ่ม");
       const v = V(await aHold(d, k, 6, NOW), "ขอ 6"); eq([v.qtyAllot, v.qtyPublic, v.allotmentId, v.agentLeft], [4, 2, a, 3], "แยกที่มา");
@@ -803,6 +815,17 @@ try {
       const k = await freshAcc(); const d = await mkDep(); const ky = key(); const v = V(await aHold(d, k, 1, NOW, { key: ky }), "ครั้งแรก");
       const r = V(await aHold(d, k, 1, NOW, { key: ky, pol: { requestFirst: true } }), "ซ้ำ"); eq([r.duplicated, r.purpose, (await reqsOfHold(String(v.holdId))).length], [true, "AGENT_HOLD", 0], "ซ้ำ");
     });
+    await st("I-6", "[service] มติ §15 คีย์ซ้ำ: hold เดิมยัง ACTIVE ⇒ ผลเดิม duplicated true แม้บัญชีถูกระงับ และมีหยุดขายภายหลัง (ไม่สร้างอะไรใหม่) · hold เดิมไม่ ACTIVE แล้ว (ร้านปล่อย) + บัญชีระงับ ⇒ AGENT_SUSPENDED (ผ่านด่านปกติ)", async () => {
+      const k = await freshAcc(); const d = await mkDep(); const ky = key(); const v = V(await aHold(d, k, 2, NOW, { key: ky }), "ครั้งแรก");
+      await q(`UPDATE "AgentAccount" SET status = 'SUSPENDED', "suspendedAt" = now() WHERE id = $1`, [ACC[k]]);
+      const s1 = V(await aHold(d, k, 2, NOW, { key: ky }), "ซ้ำหลังระงับ"); eq([s1.duplicated, s1.holdId], [true, v.holdId], "ซ้ำหลังระงับ");
+      const ss = await call(AG("createAgentStopSell"), SC(), { agentAccountId: ACC[k], slotId: d, reason: "ทดสอบคีย์ซ้ำ" }, { now: NOW }); ok(ss.ok === true, `หยุดขาย: ${fmt(ss)}`);
+      const s2 = V(await aHold(d, k, 2, addMin(NOW, 1), { key: ky }), "ซ้ำหลังระงับ+หยุดขาย"); eq([s2.duplicated, s2.holdId], [true, v.holdId], "ซ้ำหลังหยุดขาย");
+      eq([await csh(d), (await q(`SELECT 1 FROM "TripHold" WHERE "departureId" = $1`, [d])).length], [[24, 0, 2, 0], 1], "ไม่สร้างอะไรใหม่");
+      V(await call(T("releaseHold"), C({ now: addMin(NOW, 2) }), { holdId: String(v.holdId), reason: "ร้านปล่อย" }), "ร้านปล่อย");
+      codeR(await aHold(d, k, 2, addMin(NOW, 3), { key: ky }), "AGENT_SUSPENDED", "hold เดิมไม่ ACTIVE + ระงับ"); eq(await csh(d), [24, 0, 0, 0], "ไม่เปลี่ยน");
+      await call(AG("liftAgentStopSell"), SC(), { id: String(ss.id) }, { now: addMin(NOW, 4) }); await invOk("I-6");
+    });
   });
 
   // ═══════════════ Q ต้องขอก่อน ═══════════════
@@ -845,7 +868,10 @@ try {
       const k = await freshAcc();
       const x = await mkReq(k); await fxBreakHold(x.h, "EXPIRED"); const v = DV(await decide(x.r, "APPROVE", addMin(NOW, 10)), "EXPIRED"); eq([v.settled, v.fail, (await reqRow(x.r)).status], ["EXPIRED", "HOLD_GONE", "EXPIRED"], "EXPIRED");
       const y = await mkReq(k); await fxBreakHold(y.h, "RELEASED"); const w = DV(await decide(y.r, "APPROVE", addMin(NOW, 10)), "RELEASED"); eq([w.settled, w.fail, (await reqRow(y.r)).status], ["CANCELLED", "HOLD_GONE", "CANCELLED"], "RELEASED");
-      const z = await mkReq(k); const u = DV(await decide(z.r, "APPROVE", addMin(NOW, 125)), "เลยเวลา"); ok(typeof u.fail === "string" && u.settled !== "APPROVED", `อนุมัติ hold ที่เลยเวลา: ${fmt(u)}`); eq((await holdRow(z.h)).purpose, "AGENT_REQUEST", "ไม่เปลี่ยน purpose");
+      // ORACLE-EDIT A1.4a2 รอบ 1 (มติ §15 · ข้อเบี่ยง 2 §16): hold ACTIVE ที่เลยเวลา (ยังไม่กวาด) ⇒ fail HOLD_GONE · คำขอ EXPIRED · hold ถูกกวาดใน tx เดียวกัน (EXPIRED · ตัวนับคืน) · I9b ถูกทันที (ไม่ต้องรอตัวกวาด)
+      const z = await mkReq(k); const u = DV(await decide(z.r, "APPROVE", addMin(NOW, 125)), "เลยเวลา");
+      eq([u.settled, u.fail, u.replayed, (await reqRow(z.r)).status, (await holdRow(z.h)).status, (await holdRow(z.h)).purpose, await csh(z.d)], ["EXPIRED", "HOLD_GONE", false, "EXPIRED", "EXPIRED", "AGENT_REQUEST", [12, 2, 0, 0]], "อนุมัติ hold ที่เลยเวลา");
+      eq((await outbox(EV_EXPIRED, "requestId", z.r)).length, 1, "event expired ของคำขอ"); await invOk("Q-6 (ก่อนกวาด · I9b)");
       JV(await sweep(addMin(NOW, 130)), "กวาดท้าย"); await invOk("Q-6");
     });
     await st("Q-7", "[service] บัญชีถูกระงับหลังขอ ⇒ อนุมัติ fail AGENT_SUSPENDED · คำขอคง PENDING · hold คง ACTIVE AGENT_REQUEST (OQ103) · ปฏิเสธยังทำได้ ⇒ REJECTED", async () => {
@@ -1023,7 +1049,8 @@ try {
       await q(`UPDATE "AgentAccount" SET status = 'SUSPENDED' WHERE id = $1`, [ACC[s]]); failIs(await place(s, d, 1, NOW), "AGENT_SUSPENDED", "ระงับ");
       failIs(await place(k, d, 4, NOW), "SOLD_OUT", "เกินที่ว่าง");
       const ky = key(); const r1 = await place(k, d, 1, NOW, ky); ok(r1.ok === true, fmt(r1)); eq((await place(k, d, 1, NOW, ky)).holdId, r1.holdId, "ซ้ำ"); failIs(await place(k, d, 2, NOW, ky), "IDEMPOTENCY_CONFLICT", "คำขอต่าง");
-      await call(AG("createAgentStopSell"), SC(), { agentAccountId: ACC[k], slotId: d, reason: "ทดสอบ" }, { now: NOW }); failIs(await place(k, d, 1, NOW), ["AGENT_STOP_SELL", "SLOT_CLOSED"], "หยุดขาย"); await invOk("G-5");
+      // ORACLE-EDIT A1.4a2 รอบ 1 (มติ §15): ชั้น agency ต้องคง reason AGENT_STOP_SELL (ไม่ยอม SLOT_CLOSED เปล่า)
+      await call(AG("createAgentStopSell"), SC(), { agentAccountId: ACC[k], slotId: d, reason: "ทดสอบ" }, { now: NOW }); const rs = await place(k, d, 1, NOW); failIs(rs, "AGENT_STOP_SELL", "หยุดขาย"); eq([rs.code, rs.reason], ["BAD_STATE", "AGENT_STOP_SELL"], "หยุดขาย (รูปของผู้สร้าง)"); await invOk("G-5");
     });
     await st("G-6", "[service] ค่าตั้ง → AgentSellPolicy: X24 (AGENT) เปิด ⇒ status REQUESTED + requestId หมด +2 ชม. (A19) · A16 (AGENT) tourHours 48 ⇒ หมด +48 ชม. · แม่แบบ holdHours 6 ชนะค่าตั้ง (Q-11) · A20 (AGENT) ปิด + ไม่มีโควตา ⇒ BAD_STATE INSUFFICIENT_ALLOTMENT · A17 (AGENT) 2 ⇒ ขอ 3 ⇒ BAD_STATE HOLD_LIMIT|AGENT_SEATS_CAP", async () => {
       const kr = await freshAcc(), kh = await freshAcc(), kb = await freshAcc(), kf = await freshAcc(), kc = await freshAcc(); const d = await mkDep({ k: "ST" });
@@ -1032,7 +1059,7 @@ try {
       await insertRow("AgentAllotmentBlock", { id: rid("bl"), tenantId: tA, agentAccountId: ACC[kb], productKind: "TRIP", productId: PRD.ST.id, optionId: null, qtyPerSlot: 0, releaseDaysBefore: 2, requestFirst: null, freeSale: null, holdHours: 6, validFrom: null, validTo: null, active: true, updatedAt: new Date() });
       const rr = await place(kr, d, 1, NOW); ok(rr.ok === true, fmt(rr)); eq([rr.status, typeof rr.requestId, iso(rr.expiresAt)], ["REQUESTED", "string", addMin(NOW, 120).toISOString()], "X24");
       eq(iso((await place(kh, d, 1, NOW)).expiresAt), addMin(NOW, 48 * 60).toISOString(), "A16 48 ชม."); eq(iso((await place(kb, d, 1, NOW)).expiresAt), addMin(NOW, 360).toISOString(), "แม่แบบ 6 ชม.");
-      failIs(await place(kf, d, 1, NOW), "INSUFFICIENT_ALLOTMENT", "A20 ปิด"); failIs(await place(kc, d, 3, NOW), ["HOLD_LIMIT", "AGENT_SEATS_CAP"], "A17 2"); await invOk("G-6");
+      failIs(await place(kf, d, 1, NOW), "INSUFFICIENT_ALLOTMENT", "A20 ปิด"); failIs(await place(kc, d, 3, NOW), "AGENT_SEATS_CAP", "A17 2"); await invOk("G-6"); // ORACLE-EDIT A1.4a2 รอบ 1: รูปของผู้สร้าง reason = details.reason (AGENT_SEATS_CAP)
     });
     await st("G-7", "[service] releaseAgentHold / cancelAgentRequest: ของตัวเอง ⇒ ได้ (คำขอ CANCELLED) · ของเอเจนซี่อื่น ⇒ NOT_FOUND · ยกเลิกคำขอที่อนุมัติแล้ว ⇒ BAD_STATE REQUEST_NOT_PENDING", async () => {
       const k = await freshAcc(), o = await freshAcc(); const d = await mkDep({ k: "ST" });
@@ -1041,6 +1068,7 @@ try {
       const r1 = await place(k, d, 1, NOW), r2 = await place(k, d, 1, NOW);
       failIs(await scall("cancelAgentRequest", actor(o), { requestId: r1.requestId }, { now: NOW }), "NOT_FOUND", "ยกเลิกของคนอื่น");
       ok((await scall("cancelAgentRequest", actor(k), { requestId: r1.requestId }, { now: NOW })).ok === true, "ยกเลิกของตัวเอง"); eq((await reqRow(String(r1.requestId))).status, "CANCELLED", "CANCELLED");
+      eq((await outbox(EV_DECIDED, "requestId", String(r1.requestId))).map((e) => e.payload.status), ["CANCELLED"], "ถอนผ่านทางเข้าเอเจนซี่ ⇒ decided CANCELLED หนึ่งครั้ง (มติ §15 · ORACLE-EDIT A1.4a2 รอบ 1)");
       DV(await decide(String(r2.requestId), "APPROVE", addMin(NOW, 1)), "อนุมัติ"); failIs(await scall("cancelAgentRequest", actor(k), { requestId: r2.requestId }, { now: addMin(NOW, 2) }), "REQUEST_NOT_PENDING", "ยกเลิกหลังอนุมัติ"); await invOk("G-7");
     });
     await st("G-8", "[service] listMyHolds: เฉพาะ hold ของบัญชีตัวเอง (ไม่มีของเอเจนซี่อื่น/ลูกค้า) · ไม่มีข้อมูลบุคคล", async () => {
@@ -1075,7 +1103,7 @@ try {
     await st("G-12", "[service] OQ103: ระงับบัญชี (suspendAgentAccount) ⇒ งานคืนไม่คืนโควตา (ก่อนวันคืน) · hold คง ACTIVE · ถือใหม่ไม่ได้ · ปิดบัญชี (closeAgentAccount) ⇒ งานคืนคืนทันที (releasedQty = qty − held) · hold อยู่จนหมด แล้วตัวกวาดคืนสาธารณะ", async () => {
       const k = await freshAcc(); const d = await mkDep(); const a = await fxAllot(d, ACC[k], 6, REL20); const h = await place(k, d, 2, NOW);
       ok((await acall("suspendAgentAccount", SC(), { agentAccountId: ACC[k] }, { now: NOW })).ok === true, "ระงับ"); JV(await runRelease(addMin(NOW, 5)), "งานคืน");
-      eq([(await allot(a)).releasedAt, (await holdRow(String(h.holdId))).status], [null, "ACTIVE"], "ระงับคงโควตา"); failIs(await place(k, d, 1, addMin(NOW, 6)), ["AGENT_SUSPENDED", "FORBIDDEN", "NOT_FOUND"], "ถือหลังระงับ");
+      eq([(await allot(a)).releasedAt, (await holdRow(String(h.holdId))).status], [null, "ACTIVE"], "ระงับคงโควตา"); failIs(await place(k, d, 1, addMin(NOW, 6)), "AGENT_SUSPENDED", "ถือหลังระงับ"); /* ORACLE-EDIT A1.4a2 รอบ 1: รูปของผู้สร้าง (ระงับ ⇒ BAD_STATE AGENT_SUSPENDED) */
       ok((await acall("closeAgentAccount", SC(), { agentAccountId: ACC[k] }, { now: addMin(NOW, 10) })).ok === true, "ปิด"); JV(await runRelease(addMin(NOW, 15)), "งานคืนหลังปิด");
       eq([qurt(await allot(a)), await csh(d)], [[6, 0, 2, 0, 4], [24, 0, 2, 0]], "ปิดคืนทันที"); JV(await sweep(addMin(NOW, 1441)), "กวาด"); eq([qurt(await allot(a)), await csh(d)], [[6, 0, 0, 2, 4], [24, 0, 0, 0]], "หมดแล้วกลับสาธารณะ"); await invOk("G-12");
     });
@@ -1094,6 +1122,43 @@ try {
       await q(`UPDATE "AgentAccount" SET status = 'SUSPENDED' WHERE id = $1`, [ACC[s]]); const rs = await scall("agentAvailability", actor(s), { productId: PRD.VIS.id, from: "2027-03-24", to: "2027-03-24" }, { now: NOW });
       ok(rs.ok === true ? asArr(rs.items ?? rs.value).every((x) => x.agentLeft === 0) : AG_CODES().includes(String(rs.code)), `ระงับ: ${fmt(rs)}`);
     });
+    // ── ORACLE-EDIT A1.4a2 รอบ 1 (ผู้เขียนข้อสอบ · มติ §16 ข้อเบี่ยง 1) ──
+    await st("G-15", "[service] ชั้น agency (requests.ts) ไม่ throw ถึงผู้เรียก: ไม่พบคำขอ/hold ⇒ NOT_FOUND · input ผิด (null · ตัวเลข · decision แปลก · requestId ว่าง · คีย์เกิน · status แปลก) ⇒ VALIDATION · ctx ผิด ⇒ AgencyFail · ค่าตั้งของเอเจนซี่เสีย (ไม่มี AgentSellPolicy) ตอนอนุมัติ ⇒ AgencyFail คำขอคง PENDING · trips decideAgentRequestInTx โยน VALIDATION POLICIES_REQUIRED เมื่อไม่มีค่าตั้งของรอบ (ข้อเบี่ยงที่รับ)", async () => {
+      const bad: string[] = []; const isFail = (r: Rec, what: string, code?: string) => { if (!(r.ok === false && AG_CODES().includes(String(r.code)) && (!code || r.code === code))) bad.push(`${what}: ${fmt(r)}`); };
+      isFail(await acall("decideAgentRequest", SC("rd"), { requestId: rid("noreq"), decision: "APPROVE" }, { now: NOW }), "decide ไม่พบ", "NOT_FOUND");
+      isFail(await acall("extendAgentHold", SC("rd"), { holdId: rid("nohold") }, { now: NOW }), "extend ไม่พบ", "NOT_FOUND");
+      for (const [i, inp] of ([null, 42, "x", { requestId: "x", decision: "MAYBE" }, { requestId: "", decision: "APPROVE" }, { requestId: "x", decision: "APPROVE", extra: 1 }] as unknown[]).entries()) isFail(await acall("decideAgentRequest", SC("rd"), inp, { now: NOW }), `decide input ${i}`, "VALIDATION");
+      for (const [i, inp] of ([null, { holdId: "" }, { holdId: "x", extra: 1 }] as unknown[]).entries()) isFail(await acall("extendAgentHold", SC("rd"), inp, { now: NOW }), `extend input ${i}`, "VALIDATION");
+      isFail(await acall("listAgentRequests", SC("rd"), { status: "WHATEVER" }, { now: NOW }), "list status แปลก", "VALIDATION");
+      for (const c of [null, {}, { tenantId: tA }]) for (const n of ["decideAgentRequest", "extendAgentHold", "listAgentRequests"]) isFail(await acall(n, c, { requestId: "x", decision: "APPROVE", holdId: "x" }, { now: NOW }), `${n} ctx ${fmt(c)}`);
+      // ค่าตั้งของเอเจนซี่เสีย: คำขอฟิกซ์เจอร์ของบัญชีใหม่ (ไม่เคยโหลดนโยบาย) + แถว SettingValue รูปผิด ⇒ ตัวโหลด AgentSellPolicy ล้ม
+      const k = await freshAcc(); const d = await mkDep({ k: "DEEP" }); const h = await fxHold(d, ACC[k], { qp: 1, purpose: "AGENT_REQUEST", expiresAt: addMin(NOW, 120) }); const r = await fxRequest(h);
+      await insertRow("SettingValue", { id: rid("sv"), tenantId: tA, key: "agency.hold.duration", scope: "AGENT", scopeId: ACC[k], value: JSON.stringify("broken"), updatedAt: new Date() });
+      const pr = await acall("decideAgentRequest", SC("rd"), { requestId: r, decision: "APPROVE" }, { now: addMin(NOW, 5) }); isFail(pr, "ค่าตั้งเอเจนซี่เสีย");
+      INFO.push(`G-15: อนุมัติเมื่อค่าตั้งเอเจนซี่เสีย ⇒ ${fmt({ code: pr.code, reason: pr.reason })}`);
+      eq([(await reqRow(r)).status, (await holdRow(h)).status, (await holdRow(h)).purpose], ["PENDING", "ACTIVE", "AGENT_REQUEST"], "ไม่เปลี่ยน");
+      // trips: ไม่มีค่าตั้งของรอบ (ไม่ส่ง policies · รอบใหม่ไม่เคยโหลด ⇒ ไม่มีแคช) ⇒ โยน CapacityAbort VALIDATION POLICIES_REQUIRED (ข้อเบี่ยงที่รับ §16 ข้อ 1) · คำขอไม่เปลี่ยน
+      const d2 = await mkDep({ k: "DEEP", date: "2027-04-02" }); const h2 = await fxHold(d2, ACC[k], { qp: 1, purpose: "AGENT_REQUEST", expiresAt: addMin(NOW, 120) }); const r2 = await fxRequest(h2);
+      const tr = await decide(r2, "APPROVE", addMin(NOW, 5)); codeR(tr, "VALIDATION", "trips ไม่มีค่าตั้งของรอบ", "POLICIES_REQUIRED"); ok(tr.thrown === true, `ต้องโยน (ข้อเบี่ยง) ได้ ${fmt(tr)}`); eq((await reqRow(r2)).status, "PENDING", "คำขอคง PENDING");
+      eq(bad, [], "ผลที่ไม่ใช่ AgencyFail (หลุด throw/ok)");
+      await q(`UPDATE "TripHold" SET status = 'RELEASED' WHERE id = ANY($1::text[])`, [[h, h2]]); await q(`UPDATE "AgentRequest" SET status = 'CANCELLED' WHERE id = ANY($1::text[])`, [[r, r2]]); await q(`UPDATE "TripDeparture" SET held = held - 1 WHERE id = ANY($1::text[])`, [[d, d2]]); await invOk("G-15");
+    });
+    await st("G-16", "[db] audit ของทางเอเจนซี่/การตัดสินอ้าง hold และคำขอได้ (มติ §16 · audit ต้องอ้าง hold/คำขอ): agency.hold.place ของคำขอ ⇒ อ้าง requestId · agency.request.approve/reject ⇒ อ้าง holdId · agency.request.cancel ⇒ อ้าง holdId · agency.hold.release ของคำขอ ⇒ อ้าง requestId (อ้าง = targetId หรือค่าใน after)", async () => {
+      const k = await freshAcc(); await setV(tA, USR.oa, [{ key: "agency.quota.requestFirst", scope: "AGENT", scopeId: ACC[k], value: true }]); const d = await mkDep({ k: "DEEP", date: "2027-04-03" });
+      const xs: Rec[] = []; for (let i = 0; i < 4; i++) { const r = await place(k, d, 1, NOW); ok(r.ok === true && r.status === "REQUESTED", fmt(r)); xs.push(r); }
+      ok((await acall("decideAgentRequest", SC("rd"), { requestId: xs[0].requestId, decision: "APPROVE" }, { now: addMin(NOW, 5) })).ok === true, "อนุมัติ");
+      ok((await acall("decideAgentRequest", SC("rd"), { requestId: xs[1].requestId, decision: "REJECT" }, { now: addMin(NOW, 5) })).ok === true, "ปฏิเสธ");
+      ok((await scall("cancelAgentRequest", actor(k), { requestId: xs[2].requestId }, { now: addMin(NOW, 5) })).ok === true, "ถอน");
+      ok((await scall("releaseAgentHold", actor(k), { holdId: xs[3].holdId }, { now: addMin(NOW, 5) })).ok === true, "ปล่อย hold ของคำขอ");
+      const rowsOf = async (action: string, targetId: string) => q<Rec>(`SELECT action, "targetType", "targetId", after FROM "AuditLog" WHERE "tenantId" = $1 AND action = $2 AND "targetId" = $3`, [tA, action, targetId]);
+      const refs = (row: Rec | undefined, id: string) => !!row && (row.targetId === id || Object.values(R(row.after)).includes(id));
+      const miss: string[] = [];
+      const need = async (action: string, targetId: unknown, mustRef: unknown, what: string) => { const rs = await rowsOf(action, String(targetId)); if (!rs.length) miss.push(`${action}: ไม่มีแถว (target ${String(targetId).slice(0, 10)})`); else if (!refs(rs[0], String(mustRef))) miss.push(`${action}: ไม่อ้าง ${what} · after=${fmt(rs[0].after)}`); };
+      for (const x of xs) await need("agency.hold.place", x.holdId, x.requestId, "requestId");
+      await need("agency.request.approve", xs[0].requestId, xs[0].holdId, "holdId"); await need("agency.request.reject", xs[1].requestId, xs[1].holdId, "holdId");
+      await need("agency.request.cancel", xs[2].requestId, xs[2].holdId, "holdId"); await need("agency.hold.release", xs[3].holdId, xs[3].requestId, "requestId");
+      eq(miss, [], "audit ที่อ้าง hold/คำขอไม่ได้ (ช่องว่างผลิตภัณฑ์ · ผู้สร้าง r2 คืน id)"); await invOk("G-16");
+    });
   });
 
   // ═══════════════ EV event ═══════════════
@@ -1105,13 +1170,17 @@ try {
       eq(Object.keys(ev[0].payload).sort(), ["agentAccountId", "holdId", "qty", "requestId", "slotId"], "ชุดคีย์"); eq([ev[0].payload.holdId, ev[0].payload.slotId, ev[0].payload.qty, ev[0].payload.agentAccountId], [x.h, x.d, 2, ACC[x.k]], "ค่า");
     });
     await st("EV-2", "[service] agency.request.decided {requestId, status} = 1 ต่อการตัดสิน (APPROVED · REJECTED · ซ้ำไม่เกิด) · agency.request.expired {requestId} จากตัวกวาด และจาก reconcile · ถอน (CANCELLED) ⇒ ไม่มี expired (decided CANCELLED ยอม — ใบไม่ระบุ · wo-notes)", async () => {
-      const a = await mk(), b = await mk(), c = await mk(), e = await mk(), w = await mk();
+      // ORACLE-EDIT A1.4a2 รอบ 1: เดิมกวาด ณ NOW+120 ก่อนทำ e/w ⇒ hold ทั้ง 5 ใบ (หมดพร้อมกัน) ถูกกวาดด้วย ⇒ fxBreakHold(e) โยนในฟิกซ์เจอร์ · ตอนนี้ทำ e (reconcile) w (ถอน) s (พนักงานปล่อย) ก่อนกวาด c
+      //   + มติ §15/§16: ถอน และพนักงานปล่อย hold ของคำขอ ⇒ decided {CANCELLED} หนึ่งครั้ง (ไม่ใช่ "ยอมไม่มี" แล้ว)
+      const a = await mk(), b = await mk(), c = await mk(), e = await mk(), w = await mk(), sr = await mk();
       DV(await decide(a.r, "APPROVE", addMin(NOW, 5)), "อนุมัติ"); DV(await decide(a.r, "APPROVE", addMin(NOW, 6)), "ซ้ำ"); DV(await decide(b.r, "REJECT", addMin(NOW, 5)), "ปฏิเสธ");
-      for (const [x, s] of [[a, "APPROVED"], [b, "REJECTED"]] as const) { const ev = await outbox(EV_DECIDED, "requestId", x.r); eq([ev.length, Object.keys(ev[0]?.payload ?? {}).sort(), ev[0]?.payload.status], [1, ["requestId", "status"], s], `decided ${s}`); }
-      JV(await sweep(addMin(NOW, 120)), "กวาด"); await fxBreakHold(e.h, "EXPIRED"); JV(await reconcile(addMin(NOW, 1)), "reconcile");
-      for (const x of [c, e]) { const ev = await outbox(EV_EXPIRED, "requestId", x.r); eq([ev.length, Object.keys(ev[0]?.payload ?? {})], [1, ["requestId"]], `expired ${x.r.slice(-5)}`); }
-      V(await aRel(w.h, w.k, addMin(NOW, 1)), "ถอน"); eq((await outbox(EV_EXPIRED, "requestId", w.r)).length, 0, "ถอนไม่มี expired");
-      const dc = await outbox(EV_DECIDED, "requestId", w.r); ok(dc.length === 0 || (dc.length === 1 && dc[0].payload.status === "CANCELLED"), `ถอน decided: ${fmt(dc)}`); INFO.push(`EV-2: ถอน ⇒ decided ${dc.length ? "CANCELLED" : "ไม่มี"}`);
+      V(await aRel(w.h, w.k, addMin(NOW, 1)), "ถอน"); V(await call(T("releaseHold"), C({ now: addMin(NOW, 1) }), { holdId: sr.h, reason: "ร้านปล่อย" }), "พนักงานปล่อย");
+      for (const [x, s] of [[a, "APPROVED"], [b, "REJECTED"], [w, "CANCELLED"], [sr, "CANCELLED"]] as const) { const ev = await outbox(EV_DECIDED, "requestId", x.r); eq([ev.length, Object.keys(ev[0]?.payload ?? {}).sort(), ev[0]?.payload.status], [1, ["requestId", "status"], s], `decided ${s} ${x === sr ? "(พนักงานปล่อย)" : x === w ? "(ถอน)" : ""}`); }
+      await fxBreakHold(e.h, "EXPIRED"); JV(await reconcile(addMin(NOW, 2)), "reconcile"); eq((await reqRow(e.r)).status, "EXPIRED", "reconcile ปิดคำขอ e");
+      eq((await holdRow(c.h)).status, "ACTIVE", "c ยัง ACTIVE ก่อนกวาด"); JV(await sweep(addMin(NOW, 120)), "กวาด"); eq((await reqRow(c.r)).status, "EXPIRED", "ตัวกวาดปิดคำขอ c");
+      for (const x of [c, e]) { const ev = await outbox(EV_EXPIRED, "requestId", x.r); eq([ev.length, Object.keys(ev[0]?.payload ?? {})], [1, ["requestId"]], `expired ${x === c ? "c (ตัวกวาด)" : "e (reconcile)"}`); }
+      for (const x of [w, sr]) eq((await outbox(EV_EXPIRED, "requestId", x.r)).length, 0, "ถอน/พนักงานปล่อย ไม่มี expired");
+      await invOk("EV-2");
     });
     await st("EV-3", "[service] trips.hold.created / trips.hold.expired ของ hold เอเจนซี่มี agentAccountId (§5.8) · ของลูกค้าเว็บไม่มี · payload ไม่มีข้อมูลบุคคล", async () => {
       const k = await freshAcc(); const d = await mkDep(); const v = V(await aHold(d, k, 1, NOW, { pol: { holdMinutes: 10 } }), "ถือ"); const p = V(await call(T("placeHold"), PUB(NOW), { departureId: d, qty: 1, idempotencyKey: key(), capKey: `basket:${hex(16)}` }), "เว็บ");
@@ -1159,7 +1228,7 @@ try {
     });
     await st("EX-4", "[service] ค (ส. 14 หลังข้อ 4 · 24/15/0/4 · allotLeft 4 · pub 5): PTD ขอ 6 ขายอิสระ ⇒ 24/15/6/0 · PTD 10/6/4/0 · pub 3 · งานคืนหลังจากนั้น ⇒ releasedQty 0 (ยังตั้ง releasedAt) · ขายอิสระปิด ⇒ INSUFFICIENT_ALLOTMENT {allotLeft 4} · BP ขอ 6 ⇒ SOLD_OUT {publicLeft 5}", async () => {
       const P = await freshAcc(), B = await freshAcc();
-      const mk = async () => { const d = await mkDep({ date: "2026-11-14", sold: 15 }); const a = await fxAllot(d, ACC[P], 10, REL14); await q(`UPDATE "AgentAllotment" SET used = 6 WHERE id = $1`, [a]); await q(`UPDATE "TripDeparture" SET reserved = reserved - 6 WHERE id = $1`, [d]); return { d, a }; };
+      const mk = async () => { const d = await mkDep({ date: "2026-11-14", sold: 15 }); const a = await fxAllot(d, ACC[P], 10, REL14, 6); eq([await csh(d), qurt(await allot(a)), await pubLeft(d)], [[24, 15, 0, 4], [10, 6, 0, 0, null], 5], "ฟิกซ์เจอร์ ค"); return { d, a }; }; // ORACLE-EDIT A1.4a2 รอบ 1: ไม่ผ่าน 25 > 24
       const x = await mk(); const v = V(await aHold(x.d, P, 6, N10), "PTD 6"); eq([v.qtyAllot, v.qtyPublic, await csh(x.d), qurt(await allot(x.a)), await pubLeft(x.d)], [4, 2, [24, 15, 6, 0], [10, 6, 4, 0, null], 3], "ค");
       JV(await runRelease(REL14), "คืน"); eq([(await allot(x.a)).releasedQty, (await allot(x.a)).releasedAt !== null], [0, true], "คืน 0");
       const y = await mk(); const r = await aHold(y.d, P, 6, N10, { pol: { freeSale: false } }); codeR(r, "INSUFFICIENT_ALLOTMENT", "ปิดขายอิสระ"); eq(R(r.details).allotLeft, 4, "allotLeft");
@@ -1339,7 +1408,34 @@ try {
     eq((await q(`SELECT id FROM "AgentRequest" WHERE "tenantId" = ANY($1::text[]) AND payload::text <> '{}'`, [tenantIds])).length, 0, "payload ไม่ว่าง");
     const ev = await q<{ payload: Rec }>(`SELECT payload FROM "OutboxEvent" WHERE "tenantId" = ANY($1::text[]) AND type LIKE 'agency.request.%'`, [tenantIds]);
     eq([...new Set(ev.flatMap((e) => Object.keys(e.payload)))].filter((x) => !["requestId", "holdId", "slotId", "qty", "agentAccountId", "status"].includes(x)), [], "คีย์ payload");
-    eq((await q(`SELECT 1 FROM "AuditLog" WHERE "tenantId" = ANY($1::text[]) AND (COALESCE(after::text,'') ~ '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[a-z]{2,}' OR COALESCE(after::text,'') ~ '0[689][0-9]{8}')`, [tenantIds])).length, 0, "audit มีอีเมล/เบอร์");
+    // ORACLE-EDIT A1.4a2 รอบ 1 (มติ §16): ตัวจับเดิม '0[689][0-9]{8}' จับเลข 10 หลักกลาง id (th_/ar_ + uuid hex) ⇒ ผลบวกเท็จ · รัดด้วยขอบคำ (ก่อน/หลังต้องไม่ใช่ตัวอักษร/ตัวเลข/_)
+    //   + รูปเบอร์ไทยที่มีขีด/เว้นวรรค/+66 · ตัวควบคุมทั้งสองทาง (เบอร์/อีเมลจริงต้องจับได้ · id ต้องไม่ถูกจับ) ทั้งแบบบริสุทธิ์และบนแถวจริงในฐาน
+    const OLD_PHONE = /0[689][0-9]{8}/;
+    const PHONE = /(?<![A-Za-z0-9_])(?:\+?66[- ]?|0)[689][0-9][- ]?[0-9]{3}[- ]?[0-9]{4}(?![A-Za-z0-9_])/;
+    const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
+    const pii = (t: string) => PHONE.test(t) || EMAIL.test(t);
+    const idOf = (p: string) => `${p}${randomUUID().replace(/-/g, "")}`; // ตัวสร้าง id เดียวกับ capacity.ts newId / quota.ts (th_ · ar_ + uuid hex)
+    const posCtl = ["0812345678", "โทร 081-234-5678", JSON.stringify({ phone: "+66812345678" }), JSON.stringify({ note: "ติดต่อ 0912345678 ครับ" }), JSON.stringify({ x: "06 1234 5678".replace(/ /, "") }), "a.b+c@example.co.th", JSON.stringify({ email: "x@qc.invalid" })];
+    const negCtl = ["th_0812345678abcdef0123456789abcd", "ar_ab0912345678ffee00112233445566", JSON.stringify({ holdId: "th_ffee0612345678aa0011223344556677", requestId: "ar_0812345678901234567890abcdefab" }), "a14bqcd0812345678x", JSON.stringify({ qty: 2, expiresAt: "2027-03-01T03:00:00.000Z" })];
+    eq([posCtl.filter((t) => !pii(t)), negCtl.filter(pii)], [[], []], "ตัวควบคุมตัวจับ (เบอร์/อีเมลจริงต้องจับ · id ต้องไม่จับ)");
+    ok(negCtl.slice(0, 3).every((t) => OLD_PHONE.test(t)), "ตัวควบคุม: ตัวจับเดิมจับ id พวกนี้ (ยืนยันว่าเป็นผลบวกเท็จจริง)");
+    let oldHit = 0, newHit = 0; for (let i = 0; i < 20_000; i++) { const t = JSON.stringify({ holdId: idOf("th_"), requestId: idOf("ar_") }); if (OLD_PHONE.test(t)) oldHit++; if (pii(t)) newHit++; }
+    INFO.push(`Z-3: id สุ่ม 20,000 คู่ (th_/ar_ + uuid hex) — ตัวจับเดิมจับ ${oldHit} (${(oldHit / 200).toFixed(2)}%) · ตัวจับใหม่ ${newHit}`); eq(newHit, 0, "ตัวจับใหม่จับ id สุ่ม");
+    // ตัวควบคุมบนฐาน: แถว audit ควบคุม (เบอร์ · อีเมล · id) ⇒ ตัวจับเห็นเฉพาะแถวเบอร์/อีเมล
+    const auditText = async () => (await q<{ id: string; t: string }>(`SELECT id, COALESCE(after::text, '') AS t FROM "AuditLog" WHERE "tenantId" = ANY($1::text[])`, [tenantIds]));
+    const ctlIds = [rid("zp"), rid("ze"), rid("zi")];
+    const ctlAfter = [{ note: "โทร 081-234-5678" }, { contact: "someone@example.com" }, { holdId: "th_0812345678abcdef0123456789abcd" }];
+    for (const [i, id] of ctlIds.entries()) await insertRow("AuditLog", { id, tenantId: tA, actorType: "SYSTEM", action: "qc.z3.control", after: JSON.stringify(ctlAfter[i]) });
+    try { eq((await auditText()).filter((r) => ctlIds.includes(r.id) && pii(r.t)).map((r) => r.id), ctlIds.slice(0, 2), "ตัวควบคุมบนฐาน"); }
+    finally { await q(`DELETE FROM "AuditLog" WHERE id = ANY($1::text[])`, [ctlIds]); }
+    // ทำซ้ำรูปก่อนตัด (after + holdId + requestId ของแถวจริงในรอบนี้) ⇒ ดูว่าตัวจับเดิมชนอะไร
+    const ag = await q<Rec>(`SELECT a.action, a."targetId", COALESCE(a.after::text, '{}') AS t, r.id AS rid, r."holdId" AS hid FROM "AuditLog" a LEFT JOIN "AgentRequest" r ON (a."targetType" = 'TripHold' AND r."holdId" = a."targetId") OR (a."targetType" = 'AgentRequest' AND r.id = a."targetId")
+      WHERE a."tenantId" = ANY($1::text[]) AND a.action IN ('agency.hold.place', 'agency.hold.release', 'agency.request.cancel')`, [tenantIds]);
+    const pre = ag.map((r) => { const after = { ...R(JSON.parse(String(r.t))), holdId: r.action === "agency.request.cancel" ? r.hid : r.targetId, requestId: r.action === "agency.request.cancel" ? r.targetId : r.rid ?? null }; return JSON.stringify(after); });
+    const preHits = pre.map((t) => t.match(OLD_PHONE)?.[0]).filter(Boolean);
+    INFO.push(`Z-3: ทำซ้ำรูปก่อนตัด id บน ${pre.length} แถว audit ทางเอเจนซี่ของรอบนี้ — ตัวจับเดิมชน ${preHits.length} แถว (ค่าที่ชน: ${preHits.slice(0, 4).join(", ") || "-"} · อยู่ใน holdId/requestId ทั้งหมด: ${pre.filter((t) => OLD_PHONE.test(t)).every((t) => { const o = JSON.parse(t) as Rec; const strip = JSON.stringify({ ...o, holdId: null, requestId: null }); return !OLD_PHONE.test(strip); })}) · ตัวจับใหม่ชน ${pre.filter(pii).length}`);
+    const real = (await auditText()).filter((r) => pii(r.t));
+    eq(real.map((r) => r.t.slice(0, 120)), [], "audit มีอีเมล/เบอร์");
   });
   exitCode = cks.some((c) => c.res !== "PASS") ? 1 : 0;
 } catch (e) {

@@ -15,6 +15,7 @@
 //      migration/prisma) ต้องไม่เปลี่ยน (ความต่าง 0) · นอกทั้งสองตาราง ⇒ นับเสมอ (ข้อของใบอื่นยังแดง)
 //   งบแถว "a1/a2" = งบแถว − ที่ a1 ใช้จริง (numstat 6d515c241..2178d3e1c) · งบลบ = ค่าชั่วคราวของผู้เขียนข้อสอบ (รอผู้คุม · wo-notes/trips-A1.4a2.md)
 //   ตัวควบคุม a2 ในตัว (a14a2ControlOk) — ไม่ผ่าน ⇒ fromA14Lane คืน false ทุกไฟล์
+//   ORACLE-EDIT A1.4a2 รอบ 1 (มติ §15): jobs.ts a2 +80 · agency/allotment.ts +30 · allotment-core.ts +15 ย้ายเข้าตาราง a2 (ไม่เป็น "ไฟล์ a1 อย่างเดียว" แล้ว)
 // 🔴 ไม่ import อะไรนอก node: (ใช้ได้จากทุกข้อสอบ)
 import { execFileSync } from "node:child_process";
 
@@ -48,7 +49,7 @@ export const A14A2_FILES: readonly (readonly [readonly string[], number, number]
   [[T + "quota.ts"], 20, 260], // §5.2 a2 +260
   [[T + "capacity.ts", T + "agent-hold.ts"], 30, 180], // §5.2 a2 +180 (แยก «trips/agent-hold.ts» ได้ · กลุ่มงบเดียว) · ลบ = 40 − 10 ที่ a1 ใช้
   [[T + "capacity-core.ts"], 4, 32], // a1/a2 +50 − a1 18
-  [[T + "jobs.ts"], 6, 24], // a1/a2 +130 (+10 มติ §12) − a1 116 · ⚠ แคบสำหรับ runRequestsReconcile (wo-notes ข้อกำกวม)
+  [[T + "jobs.ts"], 6, 80], // ORACLE-EDIT A1.4a2 รอบ 1 (มติ §15): งบ a2 +80 (runRequestsReconcile) · ลบ 6 (ค่าชั่วคราวเดิม)
   [[T + "capacity-service.ts"], 6, 70], // §5.2 a2 +70
   [[T + "index.ts"], 4, 16], // ±35 − a1 (+19 −4)
   [[A + "requests.ts"], 0, 260], // ใหม่ §5.6
@@ -60,6 +61,8 @@ export const A14A2_FILES: readonly (readonly [readonly string[], number, number]
   [["src/lib/outbox-consumers.ts"], 1, 4], // +5 − a1 1
   [["src/lib/automation/labels.ts"], 1, 4], // +5 − a1 1
   [["src/lib/webhooks/labels.ts"], 1, 5], // +5 − a1 0
+  [[A + "allotment.ts"], 2, 30], // ORACLE-EDIT A1.4a2 รอบ 1 (มติ §15): งบ a2 +30 (ต่อสายบริการร้าน: ต่ออายุ hold เอเจนซี่ · หยุดขายมีผล) · ลบ 2 = ค่าชั่วคราวของผู้เขียนข้อสอบ
+  [[A + "allotment-core.ts"], 1, 15], // ORACLE-EDIT A1.4a2 รอบ 1 (มติ §15): งบ a2 +15 · ลบ 1 = ค่าชั่วคราว
 ];
 /** ไฟล์ข้อสอบ/ตัวช่วยข้อสอบที่แก้ด้วย ORACLE-EDIT ระหว่างใบ A1.4 (ไม่ใช่โค้ดของผู้สร้าง · §2.3 + §5.1 ด่าน fitness) */
 export const A14_ORACLE: readonly string[] = [
@@ -130,9 +133,14 @@ export function a14ControlOk(root: string): boolean {
 export function a14a2ControlOk(root: string): boolean {
   return a14a2FileOk(T + "quota.ts", 260, 20) && !a14a2FileOk(T + "quota.ts", 261, 0) && !a14a2FileOk(T + "quota.ts", 0, 21)
     && a14a2FileOk(T + "agent-hold.ts", 180, 0) && !a14a2FileOk(T + "capacity.ts", 181, 0)
-    && a14a2FileOk(A + "agent-sell.ts", 320, 0) && !a14a2FileOk(A + "agent-sell.ts", 321, 0) && !a14a2FileOk(A + "requests.ts", 261, 0) && !a14a2FileOk(T + "jobs.ts", 25, 0)
+    && a14a2FileOk(A + "agent-sell.ts", 320, 0) && !a14a2FileOk(A + "agent-sell.ts", 321, 0) && !a14a2FileOk(A + "requests.ts", 261, 0)
+    // ORACLE-EDIT A1.4a2 รอบ 1 (มติ §15): ขอบงบใหม่ jobs +80 · allotment +30 · allotment-core +15 — พอดี ⇒ true · เกิน 1 ⇒ false · ไฟล์ a1 อย่างเดียว (entry · rates) ยังต้องไม่เปลี่ยน
+    && a14a2FileOk(T + "jobs.ts", 80, 6) && !a14a2FileOk(T + "jobs.ts", 81, 0) && !a14a2FileOk(T + "jobs.ts", 0, 7)
+    && a14a2FileOk(A + "allotment.ts", 30, 2) && !a14a2FileOk(A + "allotment.ts", 31, 0) && !a14a2FileOk(A + "allotment.ts", 0, 3)
+    && a14a2FileOk(A + "allotment-core.ts", 15, 1) && !a14a2FileOk(A + "allotment-core.ts", 16, 0)
+    && !a14a2FileOk(A + "entry.ts", 1, 0) && !a14a2FileOk(A + "rates.ts", 1, 0) && a14a2FileOk(A + "entry.ts", 0, 0)
     && !a14a2FileOk(T + "capacity-service.ts", 71, 0) && !a14a2FileOk(A + "agent-side.ts", 9, 0) && !a14a2FileOk("src/lib/core/permissions.ts", 3, 0)
-    && a14a2FileOk(T + "departures.ts", 0, 0) && !a14a2FileOk(T + "departures.ts", 1, 0) && !a14a2FileOk(A + "allotment.ts", 1, 0) && !a14a2FileOk(A14_MIGRATION, 1, 0)
+    && a14a2FileOk(T + "departures.ts", 0, 0) && !a14a2FileOk(T + "departures.ts", 1, 0) && !a14a2FileOk(A14_MIGRATION, 1, 0)
     && !a14a2FileOk(T + "booking.ts", 0, 0) && !a14a2FileOk("src/lib/platform/agent-auth.ts", 0, 0) && !a14a2FileOk("src/components/trips/DeparturePanel.tsx", 0, 0)
     && !rawLane(root, T + "cancel-departure-core.ts") && !rawLane(root, "src/lib/platform/sellables.ts");
 }
