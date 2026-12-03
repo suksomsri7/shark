@@ -288,7 +288,7 @@ async function createSetupProductRun(ctx: Ctx, input: unknown, opts?: Opts): Pro
   // มติรอบ 8 V5: ทำต่อทริปที่มีตัวเลือก + กฎรอบแล้ว ⇒ จอไม่ส่งช่องรอบ — เติมค่าเพื่อตรวจรูปเท่านั้น · ทางที่จะใช้ค่าเหล่านี้ (สร้างตัวเลือก/กฎรอบ) ปฏิเสธ ไม่เขียนค่าแทน
   const noSched = isRec(input) && input.resumeProductId !== undefined && input.capacity === undefined && input.startHhmm === undefined && input.endHhmm === undefined && input.rule === undefined;
   const p = createSetupProductInput.safeParse(noSched ? { ...(input as Record<string, unknown>), ...SCHED_FILL } : input);
-  if (!p.success) return fail("INVALID_INPUT");
+  if (!p.success) return fail("INVALID_INPUT", { field: String(p.error.issues[0]?.path[0] ?? "") }); // X4: ช่องที่ผิด (กฎที่ไม่ผูกช่อง ⇒ "")
   const v = p.data;
   const now = nowOf(opts);
   const [tz, s] = await Promise.all([
@@ -320,6 +320,11 @@ async function createSetupProductRun(ctx: Ctx, input: unknown, opts?: Opts): Pro
     const mine = rows.find((r) => r.slug === setupSlugOf(i18nTh(r.title), token));
     return mine ? { id: mine.id, slug: mine.slug } : null;
   };
+  // X1 (มติรอบ 12): ทาง token ห้ามใช้ซ้ำกับสินค้าที่ไม่ขาดอะไรแล้ว (E3) ⇒ NOT_RESUMABLE — ไม่ตอบสำเร็จ "สร้าง 0 รอบ" ให้ทริปอื่นที่กรอกมา
+  const tokenDone = async (id: string): Promise<boolean> => {
+    const f = (await readProductFacts(g, now, id)).facts[0];
+    return f !== undefined && productMissingOf(f).length === 0;
+  };
   let product: { id: string; slug: string } | null;
   let resumed = true;
   if (v.resumeProductId !== undefined) {
@@ -338,6 +343,7 @@ async function createSetupProductRun(ctx: Ctx, input: unknown, opts?: Opts): Pro
     product = { id: row.id, slug: row.slug };
   } else {
     product = await byToken();
+    if (product && (await tokenDone(product.id))) return fail("NOT_RESUMABLE");
     if (!product) {
       resumed = false;
       const slug = setupSlugOf(v.titleTh, token);
@@ -351,6 +357,7 @@ async function createSetupProductRun(ctx: Ctx, input: unknown, opts?: Opts): Pro
       else if (r.code === "SLUG_TAKEN") {
         product = await byToken(); // อีกคำขอของ token เดียวกันสร้างไปก่อน ⇒ ทำต่อตัวนั้น
         if (!product) return fail("SLUG_CONFLICT");
+        if (await tokenDone(product.id)) return fail("NOT_RESUMABLE"); // X1: อีกคำขอของ token นี้ทำครบไปแล้ว
         resumed = true;
       } else return partFailed("PRODUCT", null, r.code);
     }
