@@ -1453,8 +1453,8 @@ try {
 
     await st("MV-1", "[โค้ด] ขอบเขต a2 (§1 [a2] · A5): ทุกไฟล์ที่ต่างจาก merge-base(HEAD, session/trips) อยู่ในตาราง a2 + งบ (cancel-departure.ts +240 · core +50 · actions +10 · DepartureCancel*.tsx +120 · booking.ts +35/−0 · snapshot.ts +25/−0 · ข้อความ th/en +30) · ไม่มี migration ใหม่ · trips.prisma ไม่เปลี่ยน · ตัวควบคุมของตัวช่วยเลนผ่าน", () => {
       ok(t16a2ControlOk(ROOT), "ตัวควบคุมของตัวช่วยเลน T1.6a2 ไม่ผ่าน"); const mb = git(["merge-base", "HEAD", "session/trips"]).trim(); ok(mb, "ไม่มี merge-base");
-      const p = t16a2ScopeProblems(ROOT); ok(p.length === 0, p.slice(0, 6).join(" · "));
-      eq(git(["diff", "--name-only", mb, "--", "prisma"]).trim() + git(["ls-files", "--others", "--exclude-standard", "--", "prisma"]).trim(), "", "prisma/ เปลี่ยน (a2 ไม่มี migration)");
+      const p = t16a2ScopeProblems(ROOT).filter((x) => { const m = /^(?:นอกตาราง a2: |เกินงบ )(\S+)/.exec(x); return !(m && fromA14Lane(ROOT, m[1])); }); ok(p.length === 0, p.slice(0, 6).join(" · ")); // ORACLE-EDIT A1.4a1 รอบ 3 (มติ §13 · รวม session/trips): ไฟล์ของ A1.4a1 บนเลน l4 ในงบ §5.2 (fromA14Lane · เกินงบ/นอกตาราง ⇒ ยังนับ) ไม่ใช่ของ a2 — a2 อยู่ใน session/trips แล้ว
+      eq([...git(["diff", "--name-only", mb, "--", "prisma"]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", "prisma"]).split("\n")].filter((f) => f && !fromA14Lane(ROOT, f)).join(""), "", "prisma/ เปลี่ยน (a2 ไม่มี migration)"); // ORACLE-EDIT A1.4a1 รอบ 3 (มติ §13): migration/schema ของ A1.4a1 (fromA14Lane) ไม่นับ
     });
     await st("MV-2", "[โค้ด] สัญญาโค้ด (§1 · §5.4 · A1): snapshot.ts ส่งออก rebaseSnapshotTravel และไม่ import pricing-core/pricing · booking.ts มี moveCancelledBookingInTx ที่เรียก moveCoreTx + retimeTripDuesInTx + rebaseSnapshotTravel · cancel-departure-core ส่งออก moveTargetProblemOf", async () => {
       const sn = stripComments(read(MOD + "snapshot.ts")); ok(!/from\s+["']\.\/pricing(-core)?["']/.test(sn), "snapshot.ts import pricing-core/pricing (A1 ห้าม)");
