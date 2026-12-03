@@ -455,7 +455,7 @@ try {
     eq([c.out, c.over.length, c.over[0]?.startsWith(BK + "BookSelect.tsx")], [["src/lib/platform/trips-public.ts", BK + "BookLive.tsx"], 1, true], "ตัวควบคุมของตัวตัดสินขอบเขต");
     // ORACLE-EDIT W1.5b รอบ 1 — ตัวควบคุมตาราง a + b: ไฟล์นอกทั้งสองตาราง (trips-book.ts · BookReservation) ⇒ นอก · ไฟล์ b เกินงบ b หนึ่งบรรทัด (BookLive +151 · th/book.json +14 · trips-public −9) ⇒ เกิน · BookSelect เกินงบรวม a+b (+20/−5) ⇒ เกิน · ในงบ ⇒ ไม่ติด
     const cb = verdict(["src/lib/platform/trips-book.ts", BK + "BookReservation.tsx", BK + "BookLive.tsx", "src/messages/th/book.json", "src/lib/platform/trips-public.ts", BK + "BookSelect.tsx", "src/messages/en/book.json", BK + "BookIndex.tsx"],
-      (f) => (f.endsWith("BookLive.tsx") ? { a: 151, d: 0 } : f === "src/messages/th/book.json" ? { a: 14, d: 2 } : f.endsWith("trips-public.ts") ? { a: 80, d: 9 } : f.endsWith("BookSelect.tsx") ? { a: 20, d: 5 } : { a: 1, d: 1 }));
+      (f) => (f.endsWith("BookLive.tsx") ? { a: 171, d: 0 } /* W1.5b รอบ 2: งบ ≤ 170 (มติรอบ 10) */ : f === "src/messages/th/book.json" ? { a: 14, d: 2 } : f.endsWith("trips-public.ts") ? { a: 80, d: 9 } : f.endsWith("BookSelect.tsx") ? { a: 20, d: 5 } : { a: 1, d: 1 }));
     eq([cb.out, cb.over.map((x) => x.split(" ")[0]).sort()], [["src/lib/platform/trips-book.ts", BK + "BookReservation.tsx"], [BK + "BookLive.tsx", BK + "BookSelect.tsx", "src/lib/platform/trips-public.ts", "src/messages/th/book.json"].sort()], "ตัวควบคุมตาราง a + b (W1.5b)");
     const v = verdict(changedVsBase(), numstat);
     ok(v.out.length === 0, `แตะนอกขอบเขต: ${v.out.slice(0, 8).join(", ")}`);

@@ -719,7 +719,11 @@ try {
   const needOwn = () => { const miss = OWN.filter((f) => !existsSync(join(ROOT, f))); ok(miss.length === 0, `ไฟล์ของใบยังไม่ครบ: ${miss.join(", ")}`); };
   await st("S-1", "ไฟล์เจ้าของครบ: trips-book-core · trips-book · modules/trips/public-booking · app/book/[shop]/actions.ts · c/[basket]/page.tsx · my/[token]/page.tsx · ไม่มี loading/route/error ใต้ app/book", () => {
     needOwn();
-    const extra = (existsSync(join(ROOT, APP)) ? readdirSync(join(ROOT, APP), { recursive: true }).map(String) : []).filter((f) => /(^|\/)(loading|route|error)\.(tsx|ts)$/.test(f));
+    // ORACLE-EDIT W1.5b (มติรอบ 11 · แบบ OE-5/OE-6): ยกเว้น endpoint ที่ว่างสด path ตรงตัวเท่านั้น · route อื่น/loading/error ใต้ app/book ยังแดง
+    const W15B_ROUTE_REL = "[shop]/t/[productSlug]/live/route.ts";
+    const special = (fs: string[]) => fs.filter((f) => /(^|\/)(loading|route|error)\.(tsx|ts)$/.test(f) && f !== W15B_ROUTE_REL);
+    eq(special([W15B_ROUTE_REL, "[shop]/t/[productSlug]/live/loading.tsx", "[shop]/t/[productSlug]/live/error.tsx", "[shop]/x/route.ts", "[shop]/t/[productSlug]/live/route.tsx"]).length, 4, "ตัวควบคุม ORACLE-EDIT W1.5b (route อื่นยังแดง)");
+    const extra = special(existsSync(join(ROOT, APP)) ? readdirSync(join(ROOT, APP), { recursive: true }).map(String) : []);
     ok(extra.length === 0, `ห้ามมี loading/route/error ใต้ app/book: ${extra.join(", ")}`);
   });
   await st("S-2", `ชื่อที่ส่งออกครบ: core ${BCORE_NAMES.length} ชื่อ · platform ${BSVC_FNS.length} ฟังก์ชัน · facade บล็อก "// TRIPS W1.2 ▸" ไม่มี export * · BOOK_ERROR_CODES / BOOK_RES_STATES ตรงใบสั่ง`, () => {

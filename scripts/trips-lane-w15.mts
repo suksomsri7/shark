@@ -8,6 +8,7 @@
 //     ตัวตัดสินเลนรับไฟล์ของ a หรือ b · ไฟล์ที่อยู่ทั้งสองตาราง (BookProduct · BookSelect) งบ = a + b (a ยังไม่รวมเข้า session/trips ⇒ เทียบ merge-base ยังเห็นงานของ a ด้วย)
 //     w15BudgetOk = งบของ a เท่านั้น (ความหมายเดิม · w1.3 L10-1 ใช้) · w15bBudgetOk = งบของ b · w15LaneBudgetOk = งบรวมที่ตัวตัดสินเลนใช้
 //     ตัวควบคุมย้ายไปใช้ไฟล์นอกทั้งสองตาราง (trips-book.ts · BookReservation · globals.css · next.config · i18n) + เกินงบ a/b/รวม
+//   W1.5b รอบ 2 (ผู้เขียนข้อสอบ · มติรอบ 10): งบ r3 — BookLive ≤ 170 · trips-public +90/−8 · page +20/−2 · visual +36/−0 (ไฟล์อื่นเท่าเดิม)
 //   หลังรวมเข้า session/trips ทุกไฟล์ตรง session/trips ⇒ ตัวช่วยนี้ไม่มีผล
 // 🔴 ไม่ import อะไรนอก node: (ใช้ได้จากทุกข้อสอบ)
 import { execFileSync } from "node:child_process";
@@ -27,10 +28,10 @@ export const W15A_FILES: readonly (readonly [string, number, number])[] = [
 const BK_T = "src/app/book/[shop]/t/[productSlug]/";
 /** [ไฟล์, ลบได้สูงสุด, เพิ่มได้สูงสุด] — ใบ W1.5 §2.3 (W1.5b) + หนี้มติรอบ 7 (ชั่วคราว · ★) — ต้องเท่ากับ SCOPE_B ของ scripts/qc-trips-w1.5b.mts (ข้อ PC-1 ตรวจ) */
 export const W15B_FILES: readonly (readonly [string, number, number])[] = [
-  ["src/lib/platform/trips-public-core.ts", 0, 45], ["src/lib/platform/trips-public.ts", 8, 80] /* มติรอบ 9: −8 (prices=false แบบตรง) */, [BK_T + "live/route.ts", 0, 45], [BK_T + "page.tsx", 1, 14],
-  [B + "BookProduct.tsx", 3, 9] /* ใบ −0/+6 + ★หนี้ 3 (ผังที่ 1440 ปิด JS) −3/+3 */, [B + "BookLive.tsx", 0, 150],
+  ["src/lib/platform/trips-public-core.ts", 0, 45], ["src/lib/platform/trips-public.ts", 8, 90] /* มติรอบ 9: −8 · มติรอบ 10: +90 */, [BK_T + "live/route.ts", 0, 45], [BK_T + "page.tsx", 2, 20] /* มติรอบ 10: +20/−2 */,
+  [B + "BookProduct.tsx", 3, 9] /* ใบ −0/+6 + ★หนี้ 3 (ผังที่ 1440 ปิด JS) −3/+3 */, [B + "BookLive.tsx", 0, 170] /* มติรอบ 10: ≤ 170 */,
   ["src/messages/th/book.json", 2, 13] /* ใบ +9 + ★หนี้ 2 (ข้อความเตือน) +1 + ★หนี้ 1 เผื่อ 2 · มติรอบ 9: +13 */, ["src/messages/en/book.json", 10, 22] /* ใบ +9 + ★หนี้ 1 (พหูพจน์ ICU ≤ 10 ข้อความ −10/+10) + ★หนี้ 2 +1 + เผื่อ 2 */,
-  ["scripts/visual-trips.mts", 0, 30], ["scripts/probe-trips-book.mts", 0, 80],
+  ["scripts/visual-trips.mts", 0, 36] /* มติรอบ 10: +36 */, ["scripts/probe-trips-book.mts", 0, 80],
   [B + "book-i18n.ts", 3, 25] /* ★หนี้ 1: ตัวจัดรูปพหูพจน์ ICU ใน bookT */, [B + "BookSelect.tsx", 2, 10] /* ★หนี้ 2: เตือนจำนวนคนเกินที่ว่าง */,
 ];
 /** งบรวมที่ตัวตัดสินเลนใช้ (a ยังไม่รวม ⇒ ไฟล์ที่อยู่ทั้งสองตารางเห็นงานของ a + b) */
@@ -93,12 +94,15 @@ export function w15ControlOk(root: string): boolean {
   return !rawLane(root, "src/lib/platform/trips-book.ts") && !rawLane(root, B + "BookReservation.tsx") && !rawLane(root, B + "BookPrices.tsx") && !rawLane(root, "src/app/globals.css")
     && !rawLane(root, "next.config.ts") && !rawLane(root, "src/i18n/request.ts") && !rawLane(root, "src/app/book/[shop]/actions.ts") && !rawLane(root, BK_T + "live/loading.tsx")
     && !w15BudgetOk("src/proxy.ts", 23, 0) && !w15BudgetOk(B + "BookSelect.tsx", 10, 3) && !w15BudgetOk(B + "BookSelect.tsx", 9, 4) && !w15BudgetOk(B + "BookProduct.tsx", 12, 9) && w15BudgetOk(B + "BookSelect.tsx", 9, 3) && w15BudgetOk("src/proxy.ts", 22, 3) && !w15BudgetOk("src/i18n/request.ts", 0, 0)
-    && !w15BudgetOk("src/lib/platform/trips-public.ts", 1, 0) && w15bBudgetOk("src/lib/platform/trips-public.ts", 80, 3) && !w15bBudgetOk("src/lib/platform/trips-public.ts", 81, 0) && !w15bBudgetOk(B + "BookLive.tsx", 151, 0) && !w15bBudgetOk(BK_T + "live/route.ts", 46, 0)
+    && !w15BudgetOk("src/lib/platform/trips-public.ts", 1, 0) && w15bBudgetOk("src/lib/platform/trips-public.ts", 80, 3) && !w15bBudgetOk("src/lib/platform/trips-public.ts", 91, 0) && !w15bBudgetOk(B + "BookLive.tsx", 171, 0) && !w15bBudgetOk(BK_T + "live/route.ts", 46, 0)
     && !w15bBudgetOk("src/proxy.ts", 1, 0)
     // มติรอบ 9 (ผู้เขียนข้อสอบ W1.5b รอบ 1): งบใหม่ผ่านพอดี · เกินหนึ่งบรรทัดแดง
     && w15bBudgetOk("src/messages/th/book.json", 13, 2) && !w15bBudgetOk("src/messages/th/book.json", 14, 2) && !w15bBudgetOk("src/messages/th/book.json", 13, 3)
     && w15bBudgetOk("src/lib/platform/trips-public.ts", 80, 8) && !w15bBudgetOk("src/lib/platform/trips-public.ts", 80, 9)
-    && w15bBudgetOk("scripts/visual-trips.mts", 30, 0) && !w15bBudgetOk("scripts/visual-trips.mts", 31, 0) && !w15bBudgetOk("scripts/visual-trips.mts", 30, 1) && w15LaneBudgetOk(B + "BookProduct.tsx", 20, 12) && !w15LaneBudgetOk(B + "BookProduct.tsx", 21, 12) && !w15LaneBudgetOk(B + "BookProduct.tsx", 20, 13) && w15LaneBudgetOk("src/proxy.ts", 22, 3) && !w15LaneBudgetOk("src/proxy.ts", 23, 3);
+    && w15bBudgetOk("scripts/visual-trips.mts", 36, 0) && !w15bBudgetOk("scripts/visual-trips.mts", 37, 0) && !w15bBudgetOk("scripts/visual-trips.mts", 36, 1)
+    // มติรอบ 10 (ผู้เขียนข้อสอบ W1.5b รอบ 2): BookLive ≤ 170 · trips-public +90/−8 · page +20/−2 · visual +36/−0 — พอดีผ่าน · เกินหนึ่งบรรทัดแดง
+    && w15bBudgetOk(B + "BookLive.tsx", 170, 0) && w15bBudgetOk("src/lib/platform/trips-public.ts", 90, 8) && !w15bBudgetOk("src/lib/platform/trips-public.ts", 90, 9)
+    && w15bBudgetOk(BK_T + "page.tsx", 20, 2) && !w15bBudgetOk(BK_T + "page.tsx", 21, 2) && !w15bBudgetOk(BK_T + "page.tsx", 20, 3) && w15LaneBudgetOk(B + "BookProduct.tsx", 20, 12) && !w15LaneBudgetOk(B + "BookProduct.tsx", 21, 12) && !w15LaneBudgetOk(B + "BookProduct.tsx", 20, 13) && w15LaneBudgetOk("src/proxy.ts", 22, 3) && !w15LaneBudgetOk("src/proxy.ts", 23, 3);
 }
 
 let ctl: boolean | null = null;

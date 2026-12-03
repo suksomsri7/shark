@@ -443,7 +443,11 @@ try {
       ok(!/\bvm\b|\bbrand\b|\bshop\b|publicThemeStyle|logoUrl/.test(c), `${name} อ้างข้อมูลร้าน/ตราสินค้า`);
     }
     ok(/<BookNotFound\s*\/>/.test(stripComments(read(PAGE_NF))), "not-found.tsx ต้องเป็น <BookNotFound /> ไม่มี prop");
-    const extra = [...appFiles, ...(existsSync(join(ROOT, APP)) ? readdirSync(join(ROOT, APP), { recursive: true }).map(String) : [])].filter((f) => /(^|\/)(loading|route)\.(tsx|ts)$/.test(f));
+    // ORACLE-EDIT W1.5b (มติรอบ 11 · แบบ OE-5/OE-6): ยกเว้น endpoint ที่ว่างสด path ตรงตัวเท่านั้น (ทั้งรูป src/app/book/… และรูปสัมพัทธ์ของ readdir) · route/loading อื่นใต้ app/book ยังแดง
+    const W15B_ROUTE_REL = "[shop]/t/[productSlug]/live/route.ts";
+    const special = (fs: string[]) => fs.filter((f) => /(^|\/)(loading|route)\.(tsx|ts)$/.test(f) && f !== W15B_ROUTE_REL && f !== `${APP}/${W15B_ROUTE_REL}`);
+    eq(special([W15B_ROUTE_REL, `${APP}/${W15B_ROUTE_REL}`, "[shop]/t/[productSlug]/live/loading.tsx", "[shop]/x/route.ts", `${APP}/[shop]/t/[productSlug]/live/route.tsx`, "[shop]/t/[productSlug]/route.ts"]).length, 4, "ตัวควบคุม ORACLE-EDIT W1.5b (route อื่นยังแดง)");
+    const extra = special([...appFiles, ...(existsSync(join(ROOT, APP)) ? readdirSync(join(ROOT, APP), { recursive: true }).map(String) : [])]);
     ok(extra.length === 0, `ห้ามมี loading/route ใต้ app/book: ${extra.join(", ")}`);
   });
   await st("S-6", "ไฟล์ฐานของใบ: ไม่มี $transaction · ไม่มี checkRateLimitDb( / checkRateLimitDbMany( · ไม่มี console.* · ไม่มีคำว่า \"unknown\" เป็นค่าถัง · public-catalog ไม่ import prisma ตรงและไม่มีคำสั่งเขียน", () => {
