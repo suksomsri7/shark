@@ -18,14 +18,29 @@ function lookup(table: Node, key: string): string | null {
   return typeof cur === "string" ? cur : null;
 }
 
-/** ตัวแปลของภาษานั้น — ภาษาที่ไม่รู้จัก ⇒ ไทย · แทน `{ชื่อ}` · ไม่มีคีย์ ⇒ คืนคีย์ */
+// TRIPS W1.5b ▸ หนี้มติรอบ 7 ข้อ 1: พหูพจน์แบบ ICU `{n, plural, =1 {1 seat} other {{n} seats}}` — เลือกแขนง `=ค่า` ก่อน แล้วหมวดของ Intl.PluralRules แล้ว other · `#` = ตัวเลข ◂
+const PLURAL_RE = /\{(\w+),\s*plural,((?:\s*(?:=\d+|zero|one|two|few|many|other)\s*\{(?:[^{}]|\{\w+\})*\})+)\s*\}/g;
+const ARM_RE = /(=\d+|zero|one|two|few|many|other)\s*\{((?:[^{}]|\{\w+\})*)\}/g;
+const RULES: Record<"th" | "en", Intl.PluralRules> = { th: new Intl.PluralRules("th"), en: new Intl.PluralRules("en") };
+/** แทนพหูพจน์ด้วยค่าตัวแปร (ไม่มีตัวแปร/ไม่ใช่ตัวเลข ⇒ คงข้อความเดิม) */
+function pluralOf(raw: string, vars: Record<string, string | number>, rules: Intl.PluralRules): string {
+  return raw.replace(PLURAL_RE, (m, name: string, body: string) => {
+    const n = Number(vars[name]);
+    if (!Object.prototype.hasOwnProperty.call(vars, name) || !Number.isFinite(n)) return m;
+    const arms = new Map([...body.matchAll(ARM_RE)].map((x) => [x[1] ?? "", x[2] ?? ""] as const));
+    return (arms.get(`=${n}`) ?? arms.get(rules.select(n)) ?? arms.get("other") ?? m).replace(/#/g, String(n));
+  });
+}
+
+/** ตัวแปลของภาษานั้น — ภาษาที่ไม่รู้จัก ⇒ ไทย · แทน `{ชื่อ}` (+ พหูพจน์ ICU) · ไม่มีคีย์ ⇒ คืนคีย์ */
 export function bookT(locale: unknown): BookT {
   const table = locale === "en" ? TABLES.en : TABLES.th;
+  const rules = locale === "en" ? RULES.en : RULES.th;
   return (key, vars) => {
     const raw = lookup(table, String(key));
     if (raw === null) return String(key);
     if (!vars) return raw;
-    return raw.replace(/\{(\w+)\}/g, (m, name: string) => (Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : m));
+    return pluralOf(raw, vars, rules).replace(/\{(\w+)\}/g, (m, name: string) => (Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : m));
   };
 }
 
@@ -53,4 +68,10 @@ export function bookGmtOffset(offsetMin: number): string {
   const h = Math.floor(abs / 60);
   const mm = abs % 60;
   return `${total < 0 ? "-" : "+"}${h}${mm ? `:${String(mm).padStart(2, "0")}` : ""}`;
+}
+
+/** TRIPS W1.5b ▸ ข้อความของตัวเกาะที่ว่างสด (ส่งเป็น prop — BookLive.tsx ไม่ import ไฟล์นี้ เพื่อไม่ให้ book.json ทั้งสองภาษาไปอยู่ใน JS ของลูกค้า) ◂ */
+export function bookLiveText(locale: unknown): { updated: string; changed: string; refresh: string; alternatives: string; gone: Record<"FULL" | "CLOSED" | "NOT_RUNNING" | "PAST", string> } {
+  const t = bookT(locale);
+  return { updated: t("live.updated"), changed: t("live.changed"), refresh: t("live.refresh"), alternatives: t("live.alternatives"), gone: { FULL: t("live.gone.FULL"), CLOSED: t("live.gone.CLOSED"), NOT_RUNNING: t("live.gone.NOT_RUNNING"), PAST: t("live.gone.PAST") } };
 }

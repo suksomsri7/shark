@@ -27,6 +27,67 @@ const PROFILES = (argOf("--profiles") ?? "slow,fast,none").split(",");
 const LANGS = (argOf("--langs") ?? "th,en").split(",") as ("th" | "en")[];
 const ONLY = argOf("--only")?.split(",") ?? null;
 const BOOK_DATE = argOf("--book-date") ?? RACHA_DEPARTURE_PRICE_1231.date;
+// ═══════════════ W1.5b ▸ --live (ผู้สร้าง W1.5b · ใบ §2.3 §4.2 ข้อ 3) — แท็บเดียวเปิด JS บนหน้าสินค้า P3 ของร้าน seed: คำขอ /live ต่อนาที (แท็บมองเห็น) ◂
+//   · สถานะตัวเกาะ/ข้อความสดหลังโหลด (ต้องว่าง) · CLS รวมช่วงที่ตัวเกาะทำงาน (V2) · ไบต์ JS ที่โอน (V5) · endpoint ตรง 20 ครั้ง: สถานะ/คีย์/หัว + เวลาตอบ p50
+//   ไม่ถือที่ · ไม่เขียนฐานนอกจากถังอ่านของ IP ทดสอบ · ใช้: … --base http://127.0.0.1:<port> --live --out <ไฟล์.json> [--live-sec 130] [--langs th,en]
+if (argv.includes("--live")) {
+  if (!BASE || !OUT || !/^\d{4}-\d{2}-\d{2}$/.test(BOOK_DATE) || new URL(BASE).port === "3215") {
+    console.error("❌ ใช้: --base http://127.0.0.1:<port> --live --out <ไฟล์.json> [--live-sec 130] [--langs th,en] (ห้าม :3215)");
+    process.exit(2);
+  }
+  const liveSec = Math.max(10, Number(argOf("--live-sec") ?? 130));
+  const page0 = `/book/${SHOP_DIVE.tenant.slug}/t/racha-yai-day-trip`;
+  const profile = `/tmp/chr-probe-live-${process.pid}`;
+  let ipN = 0;
+  const ipOf = () => `198.51.100.${(++ipN % 200) + 30}`; // ตัวช่วยของไฟล์ (nextIp · stat) ประกาศถัดลงไป ⇒ ใช้ตัวในบล็อกนี้
+  const pct = (xs: number[], p: number) => [...xs].sort((x, y) => x - y)[Math.min(xs.length - 1, Math.floor((xs.length - 1) * p))] ?? NaN;
+  const pptr = (await import("/root/dive3d/node_modules/puppeteer-core/lib/esm/puppeteer/puppeteer-core.js" as string)) as { default: { launch(o: object): Promise<any> } };
+  const browser = await pptr.default.launch({ executablePath: "/usr/bin/chromium-browser", args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", `--user-data-dir=${profile}`] });
+  const out: Record<string, unknown> = { probe: "probe-trips-book --live", base: BASE, at: new Date().toISOString(), liveSec, pages: [] as unknown[], endpoint: null };
+  try {
+    for (const lang of LANGS) {
+      const page = await browser.newPage();
+      const cdp = await page.createCDPSession();
+      const type = new Map<string, string>();
+      const live: { status: number; ms: number }[] = [];
+      let jsBytes = 0;
+      const t0 = Date.now();
+      await cdp.send("Network.enable");
+      cdp.on("Network.responseReceived", (e: any) => { type.set(e.requestId, String(e.type).toLowerCase()); if (/\/live(\?|$)/.test(new URL(e.response.url).pathname + "?")) live.push({ status: e.response.status, ms: Date.now() - t0 }); });
+      cdp.on("Network.loadingFinished", (e: any) => { if (type.get(e.requestId) === "script") jsBytes += Number(e.encodedDataLength || 0); });
+      await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true });
+      await page.setExtraHTTPHeaders({ "x-forwarded-for": ipOf() });
+      await page.evaluateOnNewDocument(`(() => { window.__cls = 0; try { new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__cls += e.value; }).observe({ type: "layout-shift", buffered: true }); } catch {} })()`);
+      const res = await page.goto(`${BASE}${page0}?lang=${lang}&m=${BOOK_DATE.slice(0, 7)}&d=${BOOK_DATE}`, { waitUntil: "networkidle0", timeout: 90_000 });
+      const read = () => page.evaluate(`(() => { const l = document.querySelector('[data-testid="book-live"]'), n = document.querySelector('[data-testid="book-live-note"]');
+        return { state: l ? l.getAttribute("data-state") : null, note: n ? n.textContent.trim() : null, cls: +Number(window.__cls || 0).toFixed(4), anim: document.getAnimations().length }; })()`);
+      const first = await read();
+      await new Promise((r) => setTimeout(r, liveSec * 1000));
+      const last = await read();
+      (out.pages as unknown[]).push({ lang, status: res ? res.status() : 0, first, last, jsBytes, liveRequests: live, perMinute: +((live.length * 60) / liveSec).toFixed(2) });
+      console.log(`  ${lang}: HTTP ${res ? res.status() : 0} · ตัวเกาะ ${first.state}→${last.state} · ข้อความแรก "${first.note}" · คำขอ live ${live.length} ใน ${liveSec} วิ · CLS ${last.cls} · JS ${jsBytes} B`);
+      await page.close();
+    }
+    const times: number[] = [];
+    let shape = "";
+    for (let k = 0; k < 20; k++) {
+      const a = Date.now();
+      const r = await fetch(`${BASE}${page0}/live?m=${BOOK_DATE.slice(0, 7)}&d=${BOOK_DATE}`, { headers: { "x-forwarded-for": ipOf() }, signal: AbortSignal.timeout(30_000) });
+      const body = await r.text();
+      times.push(Date.now() - a);
+      shape = `${r.status} ${Object.keys(JSON.parse(body) as object).sort().join(",")} · ${r.headers.get("cache-control")} · ${r.headers.get("content-type")}`;
+    }
+    out.endpoint = { shape, p50: pct(times, 0.5), p90: pct(times, 0.9) };
+    console.log(`  endpoint: ${shape} · p50 ${pct(times, 0.5)} ms · p90 ${pct(times, 0.9)} ms`);
+  } finally {
+    await browser.close().catch(() => undefined);
+    for (const d of [profile, `/tmp/snap-private-tmp/snap.chromium${profile}`]) rmSync(d, { recursive: true, force: true });
+  }
+  mkdirSync(dirname(OUT), { recursive: true });
+  writeFileSync(OUT, JSON.stringify(out, null, 2));
+  console.log(`JSON_SUMMARY ${JSON.stringify({ probe: "probe-trips-book --live", out: OUT, pages: (out.pages as unknown[]).length })}`);
+  process.exit(0);
+}
 if (!BASE || !OUT || (!MODES.perf && !MODES.a11y) || !/^\d{4}-\d{2}-\d{2}$/.test(BOOK_DATE) || !(RUNS >= 1)) {
   console.error("❌ ใช้: --base http://127.0.0.1:<port> --out <ไฟล์.json> (--perf | --a11y) [--runs 7] [--profiles slow,fast,none] [--only P1,…] [--langs th,en]");
   process.exit(2);

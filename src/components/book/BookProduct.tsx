@@ -11,7 +11,8 @@ import { BookSection, BookUntranslated, shopLang } from "./BookContent";
 import { BookCancel, BookPrices, bookMoney } from "./BookPrices";
 import { BookSelectAnchor, BookSelectBottom, BookSelectPanel, BookSummaryPanel, type BookSelectData } from "./BookSelect";
 import { BookShell } from "./BookShell";
-import { bookDateNames, bookGmtOffset, bookT } from "./book-i18n";
+import { bookDateNames, bookGmtOffset, bookLiveText, bookT } from "./book-i18n";
+import { BookLive, BookTzDevice, type BookLiveProps as LiveProps } from "./BookLive"; // TRIPS W1.5b ▸ ◂
 
 const CTA = "inline-flex min-h-12 items-center justify-center rounded-xl bg-[color:var(--color-accent)] px-5 text-base font-semibold text-[color:var(--color-accent-fg)] disabled:cursor-not-allowed disabled:opacity-50";
 const BADGE = "inline-flex w-fit items-center rounded-lg border px-2.5 py-1 text-sm font-medium group-data-[state=LOW]:border-dashed group-data-[state=LOW]:border-[color:var(--color-danger)] group-data-[state=LOW]:text-[color:var(--color-danger)]";
@@ -23,7 +24,7 @@ const PICK = "inline-flex min-h-11 w-fit max-w-full items-center rounded-lg bord
  * select = แผงเลือกคน/รับส่ง/เสริม + สรุป + ถือที่ (W1.2 · มีเมื่อปุ่มจองเปิด) · ไม่มี ⇒ หน้าอ่านอย่างเดียวแบบ W1.1
  * closed = platform ปิดการถือของร้านนี้ (เวลาถือสั้นเกิน · มติ Y1) ⇒ แสดงแบบปิดจอง "ติดต่อร้าน"
  */
-export function BookProduct({ vm, carry, select, closed: closedByHold }: { vm: BookProductVM; carry: BookCarry; select?: BookSelectData | null; closed?: boolean }) {
+export function BookProduct({ vm, carry, select, closed: closedByHold, live }: { vm: BookProductVM; carry: BookCarry; select?: BookSelectData | null; closed?: boolean; live?: Omit<LiveProps, "text"> | null }) {
   const t = bookT(vm.locale);
   const names = bookDateNames(vm.locale);
   const shop = vm.shop.slug;
@@ -85,8 +86,10 @@ export function BookProduct({ vm, carry, select, closed: closedByHold }: { vm: B
           {/* TRIPS W1.4a ▸ ก้อนรอบเต็มของวันที่ขอ (ทางเลือกเป็นลิงก์ · ไม่ต้องมี JS) ◂ · W1.5a G1: มีก้อน + แผงเลือก ⇒ #book-select ครอบตั้งแต่ก้อน */}
           <BookSelectAnchor on={!!(vm.full && select)}>
             {vm.full ? <BookFull full={vm.full} locale={vm.locale} /> : null}
+            {select && vm.full ? <BookSelectPanel data={select} locale={vm.locale} anchor={false} /> : null}
             <BookCalendar vm={vm} carry={carry} />
-            {select ? <BookSelectPanel data={select} locale={vm.locale} anchor={!vm.full} /> : null}
+            {live ? <BookLive {...live} text={bookLiveText(vm.locale)} /> : null}
+            {select && !vm.full ? <BookSelectPanel data={select} locale={vm.locale} /> : null}
           </BookSelectAnchor>
           {sel ? <BookPrices price={price} locale={vm.locale} /> : null}
           <BookSection testId="book-itinerary" title={t("product.itinerary")} value={vm.product.itinerary} locale={vm.locale} />
@@ -170,6 +173,7 @@ export function BookProduct({ vm, carry, select, closed: closedByHold }: { vm: B
             ) : null}
             <p data-testid="book-tz-note" className="break-words border-t pt-4 text-sm text-[color:var(--color-muted)]">
               {t("tz.note", { zone: vm.tz.name, offset: bookGmtOffset(vm.tz.offsetMin) })}
+              {live ? <BookTzDevice departAtMs={live.departAtMs} offsetMin={vm.tz.offsetMin} text={t("tz.device")} /> : null}
             </p>
           </div>
         </aside>

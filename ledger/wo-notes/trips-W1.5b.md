@@ -58,3 +58,37 @@ ORACLE-EDIT เพิ่มที่คาดว่าต้องมี (นอ
 - ข้อ H ทั้งหมด (ต้องมี build + เซิร์ฟเวอร์ :3242) โดยเฉพาะ H-4 (รอการถามสดจริง ≤ 80 วิ) H-5 (emulateTimezone + DST) H-8 (ผัง 1440) — ตัวแยก RSC payload ผ่านตัวควบคุมสังเคราะห์ (PC-0) เท่านั้น ยังไม่เคยเห็น payload ของ client component จริงของ Next 16.2
 - ข้อ R (route ตรง) ยังไม่เคยเรียก NextRequest จริงกับ route ของโปรเจกต์
 - `qc-trips-w1.5a` หลังแก้ตัวตัด: รันเฉพาะ `--rehash-v8` (ไม่ใช้ฐาน/เซิร์ฟเวอร์) · PC-6 ของ w1.5a ใช้ `v8TodayControls` ตัวเดียวกับ PC-3 ของ w1.5b ที่ผ่าน แต่ตัวชุด w1.5a ไม่ได้รันในรอบนี้ (ตามคำสั่ง)
+
+## ผู้สร้าง b รอบ 1 (3 ธ.ค. 2569 · กิ่ง wip/trips-w1.5b)
+
+### endpoint `GET /book/{shop}/t/{slug}/live` (route.ts → loadBookLive)
+- ลำดับ: clientKey ผิดรูป ⇒ NO_CLIENT (0 คำสั่ง) → resolveBookShop (Tenant + BusinessUnit) → visibleProduct (findPublicProduct · ตัวเดียวกับหน้า) → bookPageGate unit=null (คำสั่งเดียว: CTE ถังอ่าน `trips:book:<ร้าน>:<เครื่อง>` · ไม่นับเปิดดู) → productVM(prices=false: ไม่เรียก brandOf/priceOf/fromOf) = loadPublicProduct (สินค้า + listAvailability ของเดือน + รอบ + ตัวเลือก) + slotTokensOfDay (loadBookDay ของวันที่เลือก) → bookLiveSig · ไม่มีกุญแจ ⇒ LIMITER_DOWN
+- **วัดจริง (qc-trips-w1.5b F-10): 23 คำสั่ง/ครั้ง · เขียน 1 (ChatRateBucket)** · ไม่แตะ TripLinkStat · ไม่เรียก bookSaleState/listAvailability 15 วัน (ก้อนรอบเต็มอยู่ที่หน้าเท่านั้น) · ข้อสอบไม่ได้พิมพ์รายการคำสั่งทีละตัว — รายการข้างบนมาจากซอร์ส
+- route อ่านหัวจาก `request.headers` (มติรอบ 8) · query จาก `request.nextUrl.searchParams` (พารามิเตอร์ซ้ำ ⇒ null) · หัวตามใบ §3.2 · ไม่มี Set-Cookie/ETag/log
+
+### จังหวะของตัวเกาะ (แท็บเดียวที่มองเห็น)
+- ตัวนับวินาทีของตัวเกาะ (setInterval 1 วิ · ไม่อ่านนาฬิกา) ⇒ ถามทุก 60 วิ = **1 คำขอ/นาที** · + 1 เมื่อกลับมามองเห็นหลัง ≥ 15 วิ (ตัวนับวิ่งตอนซ่อนด้วย แต่ไม่ถาม — Chromium หน่วงตัวจับเวลาของแท็บซ่อน ⇒ ตัวนับอาจช้ากว่าจริง ⇒ อาจไม่ถามตอนกลับมาถ้าซ่อนไม่นาน แล้วไปถามรอบ 60 วิตามปกติ) · + 1 เมื่อ pageshow persisted
+- หยุดถามหลัง 30 รอบติดที่ไม่มี pointerdown/keydown/scroll/input (≈ 30 นาที) · กลับมาเมื่อมีการโต้ตอบ · 429 ⇒ รอ retryAfterSec · ผิด 3 ครั้งติด ⇒ หยุดเงียบ (data-state คงเดิม)
+- รีเฟรชเต็มหน้า (router.refresh · ≥ 161 คำสั่ง) เฉพาะ sig ต่าง + pick OPEN/LOW + ฟอร์ม #book-select ไม่ถูกแก้ + ห่างรีเฟรชก่อน ≥ 120 วิ (ครั้งแรกหลังโหลดทำได้เลย) ⇒ สูงสุด 1 ครั้ง/120 วิ · ไม่เข้าเงื่อนไข ⇒ data-state=changed + ปุ่ม book-live-refresh
+- หลังรีเฟรช: คำตอบถัดไป sig ยัง ≠ prop ⇒ นับไม่ตรง · 3 ครั้งติด ⇒ data-state=paused หยุดถาม
+- pick ∉ {OPEN, LOW} ⇒ data-state=gone + book-live-note (data-pick · NONE ใช้ PAST) + ลิงก์ goneHrefs · **หยุดถามหลัง gone** (ทางเลือกของผู้สร้าง — ใบไม่ระบุ)
+
+### รูปที่เลือก (มติรอบ 8 เปิดให้)
+- props ของตัวเกาะ = `{ href, sig, departAtMs, goneHrefs: {FULL, CLOSED, NOT_RUNNING, PAST}, text }` ตามรูปชั่วคราว · page.tsx สร้าง href/sig/departAtMs/goneHrefs · **text สร้างใน BookProduct (bookLiveText ใน book-i18n.ts)** ไม่ใช่ใน page (ประหยัดงบ page · ต่างจากใบ §2.3 เล็กน้อย)
+- **หน้าได้ ref ของลายเซ็นทาง `bookLiveRefOf(vm)`** (WeakMap ใน trips-public.ts ที่ openBookProduct ใส่ไว้) — ไม่เพิ่มคีย์ในผลของ openBookProduct/ไม่ใส่ id ใน VM · bookLiveSig(vm, ref) ตามใบ
+- `departAtMs` = `bookLiveDepartMs(vm)` (core · ใหม่ นอกรายการใบ) = วันที่ + HH:MM ของรอบ selected − vm.tz.offsetMin (offset ณ เวลาออก ⇒ DST ถูก)
+- prices=false ทำโดย `Object.assign(data, { priceOf, fromOf })` หลัง loadPublicProduct (แทนการแก้ 2 บรรทัดที่เรียก — งบลบ −3)
+- goneHrefs.FULL เมื่อ URL มี n.* = bookSelectHref(…, "SOLD_OUT") ด้วย selectionQuery(parseBookSelection(...)) (ค่าที่ตรวจรูปแล้ว · bookSelectHref ไม่พา `a`)
+
+### หนี้มติรอบ 7
+1. พหูพจน์: bookT รับ ICU `{n, plural, =1 {1 seat} other {{n} seats}}` (Intl.PluralRules) · en 8 ข้อความ (day.OPEN slotState.OPEN/LOW select.left summary.seats full.short full.left res.expiredNowOpen) · แขนง other ใช้ `{n}` (ไม่ใช่ `#`) เพื่อให้ w1.1 (`/\{n\}/` ของ day.OPEN) และ w1.4 S-? (ชุดตัวแปร th = en) ยังผ่าน · ข้อความก่อน `{` แรกเท่าเดิม (w1.4 head())
+2. `book-pax-over` ใน BookSelectPanel (เซิร์ฟเวอร์) เมื่อที่นั่งของประเภทที่ใช้ที่นั่ง > options.left · ใช้ข้อความเดิม `full.short` (ไม่เพิ่มคีย์)
+3. ผังที่ 1440 ปิด JS: เมื่อมีก้อนรอบเต็ม + แผงเลือก ⇒ แผงเลือกย้ายมาอยู่ต่อจากก้อน (ก่อนปฏิทิน) ใน BookProduct — ไม่แตะ BookFull.tsx · **ยังไม่ได้วัดบนเบราว์เซอร์** (H-8 ต้องมี --base)
+
+### เบี่ยง/ข้อสงสัย
+- 🔴 **`src/messages/th/book.json` +13 เกินงบ ★ +12 อยู่ 1 บรรทัด** (S-1 แดง): live 9 คีย์ในรูป JSON ปกติ = 12 บรรทัด (`live{` 4 คีย์ `gone{` 4 คีย์ `}` `}`) + tz.device 1 · ไม่ได้บีบ `gone` ไว้บรรทัดเดียวตามกติกาเจ้าของ · หนี้ 2 ไม่เพิ่มคีย์แล้ว · ขอผู้คุมปรับงบ th เป็น +13
+- **w1.1 คีย์ VM** (`qc-trips-w1.1.mts:775` eq Object.keys(vm) 13 คีย์) จะแดงเพราะใบสั่งให้เพิ่ม `requested` — ต้อง ORACLE-EDIT (ไม่อยู่ใน OE-1..6) · ไม่ได้รัน w1.1
+- ลำดับแผงเลือกกับปฏิทินเปลี่ยนเมื่อมีก้อนรอบเต็ม (หนี้ 3) — ข้อสอบเก่าที่ตรวจลำดับ DOM อาจแดง (ไม่ได้รันข้อ HTML)
+- `probe-trips-book.mts --live` แทรกเป็นบล็อกก่อนตัวตรวจอาร์กิวเมนต์เดิม (งบ −0 ⇒ แก้บรรทัดเดิมไม่ได้) · ไม่ได้รัน (ไม่มีเซิร์ฟเวอร์)
+- `scripts/visual-trips.mts` ใบ w1.5 **ไม่ได้ทำ** (ต้องมีเซิร์ฟเวอร์ตรวจ · ผู้คุม/รอบถัดไป)
+- ไม่ได้ build/เปิดเซิร์ฟเวอร์/เบราว์เซอร์ ⇒ H-1..H-9 ไม่ได้รัน · R3 (refresh คงค่าที่ติ๊ก/เลื่อน) ยังไม่ยืนยัน

@@ -39,6 +39,7 @@ import {
   fullStateOf,
   nearbyDatesOf,
   type BookFullVM,
+  type BookLivePick,
   type BookLocale,
   BOOK_PUBLIC_CHANNELS,
   BOOK_READ_LIMIT,
@@ -47,6 +48,8 @@ import {
   BOOK_UNIT_CAP,
   BOOK_VIEW_PER_CLIENT_DAY,
   BOOK_VIEW_WINDOW_MS,
+  bookLiveFactsOf,
+  bookLivePickOf,
   bookLocaleOf,
   bookViewCountable,
   canonicalClientIp,
@@ -410,7 +413,7 @@ async function slotTokensOfDay(shop: BookShop, ask: ProductAsk, date: string, sl
   }
 }
 type ProductAsk = { productSlug: string; productId: string; unit: { id: string; tz: string }; locale: "th" | "en"; month: unknown; date: unknown; slot: unknown };
-async function productVM(shop: BookShop, ask: ProductAsk, now: Date): Promise<BookProductVM | null> {
+async function productVM(shop: BookShop, ask: ProductAsk, now: Date, prices = true): Promise<BookProductVM | null> {
   const tz = ask.unit.tz;
   const today = utcToLocal(tz, now).ymd;
   const date = isBookYmd(ask.date) ? ask.date : null;
@@ -419,11 +422,13 @@ async function productVM(shop: BookShop, ask: ProductAsk, now: Date): Promise<Bo
   const grid = monthGrid(month);
   if (!range || !grid) return null;
   const [brand, data] = await Promise.all([
-    brandOf(shop),
+    prices ? brandOf(shop) : { slug: shop.slug, name: shop.name, logoUrl: null, brandColor: null, brandFg: null },
     // สินค้า + หน่วย + เขตเวลา มาจากตัวแก้ของคำขอนี้แล้ว — ส่งต่อ ไม่ค้นซ้ำ (มติ X9)
     loadPublicProduct(refOf(shop), { productSlug: ask.productSlug, locale: ask.locale, from: range.from, to: range.to, found: { productId: ask.productId, unitId: ask.unit.id, tz } }, { now }),
   ]);
   if (!data) return null;
+  // TRIPS W1.5b ▸ ตัวอ่านที่ว่างสด (prices=false · loadBookLive) ไม่คิดราคา/ตราสินค้า — ภาระฐานของ endpoint (ใบ §1.3) ◂
+  if (!prices) Object.assign(data, { priceOf: async () => ({ ok: false as const, code: "NOT_FOUND" }), fromOf: async () => null });
 
   const byDate = new Map<string, number[]>();
   data.slots.forEach((s, idx) => {
@@ -447,6 +452,9 @@ async function productVM(shop: BookShop, ask: ProductAsk, now: Date): Promise<Bo
   const firstSelectable = [...cells.entries()].find(([, c]) => c.selectable)?.[0] ?? null;
   const selectedDate = requested !== null && cells.get(requested)?.selectable ? requested : firstSelectable;
   const requestedUnavailable = requested !== null && cells.get(requested)?.selectable !== true;
+  // TRIPS W1.5b ▸ สภาพของวัน/รอบที่ขอ — คิดก่อนเลือกแทน (ใบ §3.1 · ไม่เพิ่มคำสั่ง: ใช้ตัวอ้างรอบที่คิดอยู่แล้ว) ◂
+  const askedCell = requested !== null ? cells.get(requested) : undefined;
+  let asked: BookProductVM["requested"] = requested !== null && askedCell ? { date: requested, dayState: askedCell.state, slotState: null } : null;
 
   let selected: BookProductVM["selected"] = null;
   let offsetAt = now;
@@ -460,6 +468,8 @@ async function productVM(shop: BookShop, ask: ProductAsk, now: Date): Promise<Bo
       return [{ idx, s, state, left: c.left, sellable: state === "OPEN" || state === "LOW" }];
     });
     const tokens = await slotTokensOfDay(shop, ask, selectedDate, day.map((d) => d.s), now);
+    const askedK = asked !== null && requested === selectedDate && typeof ask.slot === "string" ? tokens.findIndex((x) => x !== null && x === ask.slot) : -1;
+    if (asked !== null && askedK >= 0) asked = { ...asked, slotState: day[askedK]?.state ?? null };
     // เกินเพดาน ⇒ รอบที่ขายได้มาก่อน แล้วเติมรอบอื่นจนเต็ม (ลำดับที่แสดงยังเป็นเวลาออก)
     const keep = new Set<number>();
     day.forEach((d, k) => {
@@ -514,6 +524,7 @@ async function productVM(shop: BookShop, ask: ProductAsk, now: Date): Promise<Bo
     selected,
     cta: { enabled: false, reason: null },
     full: null,
+    requested: asked,
   };
 }
 
@@ -625,8 +636,46 @@ export async function openBookProduct(
     }
   }
   const link = await bindLink(r.shop.tenantId, p.productId, q.a);
+  liveRefs.set(vm, { tenantId: r.shop.tenantId, productId: p.productId }); // TRIPS W1.5b ▸ ลายเซ็นของหน้า (bookLiveRefOf) — id ไม่ออกนอกฝั่งเซิร์ฟเวอร์ ◂
   if (i.countView !== false) await countBookView({ tenantId: r.shop.tenantId, unit: p.unit, channel: "WEB", clientKey, link, now }, opts);
   return { ok: true, vm, carry: { lang: q.lang, a: link !== null ? q.a : null } };
+}
+
+// ═══════════════ TRIPS W1.5b ▸ ที่ว่างสด (ใบ W1.5 §1.3 §3.1 §3.2) ◂ ═══════════════
+const liveRefs = new WeakMap<BookProductVM, { tenantId: string; productId: string }>();
+/** ร้าน/สินค้าของ VM ที่ openBookProduct คืน (หน้าใช้ทำลายเซ็น · ไม่มี id ใน VM) — VM อื่น ⇒ null */
+export function bookLiveRefOf(vm: BookProductVM): { tenantId: string; productId: string } | null {
+  return liveRefs.get(vm) ?? null;
+}
+/** ลายเซ็นที่ว่าง 22 ตัว = HMAC-SHA256(SESSION_SECRET, "trips.book.live.v1:"+ร้าน+":"+สินค้า+":"+ข้อเท็จจริงที่ว่าง) · ไม่มีกุญแจ/สั้นเกิน/ไม่มี ref ⇒ null */
+export function bookLiveSig(vm: BookProductVM, ref: { tenantId: string; productId: string } | null): string | null {
+  const secret = process.env.SESSION_SECRET;
+  if (typeof secret !== "string" || secret.length < SECRET_MIN || !ref) return null;
+  return createHmac("sha256", secret).update(`trips.book.live.v1:${ref.tenantId}:${ref.productId}:${bookLiveFactsOf(vm)}`).digest("base64url").slice(0, 22);
+}
+/**
+ * endpoint สดของหน้าสินค้า: ไม่รู้ว่าใคร ⇒ ปิด → ร้าน → สินค้าที่มองเห็น (ตัวเดียวกับหน้า) → ด่านอ่าน (เขียนถังเดียว · ไม่นับเปิดดู)
+ * → ที่ว่างของเดือน + วันที่ขอ (ไม่คิดราคา/ตราสินค้า) → ลายเซ็น + สภาพของวัน/รอบที่ขอ · ไม่มีกุญแจเซิร์ฟเวอร์ ⇒ ถูกจำกัด (LIMITER_DOWN)
+ * คุณสมบัติ: (m,d,t) เดียวกัน + ฐานเดียวกัน ⇒ sig = bookLiveSig(vm ของหน้า) และ pick = bookLivePickOf(vm ของหน้า)
+ */
+export async function loadBookLive(
+  input: { shop: unknown; productSlug: unknown; query?: unknown; clientKey: string | null },
+  opts?: BookOpts,
+): Promise<{ ok: true; sig: string; pick: BookLivePick | null } | OpenFail> {
+  const i: Record<string, unknown> = isRec(input) ? input : {};
+  const clientKey = typeof i.clientKey === "string" && CLIENT_KEY_RE.test(i.clientKey) ? i.clientKey : null;
+  if (clientKey === null) return noClient();
+  const q = parseBookQuery(i.query);
+  const r = await resolveBookShop(i.shop);
+  if (!r.ok) return miss(clientKey, opts);
+  const p = await visibleProduct(r.shop, i.productSlug);
+  if (!p) return miss(clientKey, opts);
+  const g = await bookPageGate({ tenantId: r.shop.tenantId, unit: null, productId: null, clientKey, channel: "WEB", linkCode: null }, opts);
+  if (!g.ok) return g;
+  const vm = await productVM(r.shop, { productSlug: p.productSlug, productId: p.productId, unit: p.unit, locale: "th", month: q.m, date: q.d, slot: parseBookSlot(i.query) }, nowOf(opts), false);
+  if (!vm) return notFound();
+  const sig = bookLiveSig(vm, { tenantId: r.shop.tenantId, productId: p.productId });
+  return sig === null ? limiterDown() : { ok: true, sig, pick: bookLivePickOf(vm) };
 }
 
 // ═══════════════ TRIPS W1.2 ▸ ตัวช่วยที่เส้นจอง (platform/trips-book) ใช้ร่วม ◂ ═══════════════
