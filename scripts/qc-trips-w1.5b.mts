@@ -196,15 +196,17 @@ async function newPage(): Promise<Pg> {
 }
 async function dom(): Promise<Pg> { if (!domPage) domPage = await newPage(); return domPage; }
 /** เปิดหน้าบนเบราว์เซอร์จริง · js = เปิด JS ของหน้า · tz = เขตเวลาเครื่อง · คืนหน้า + บันทึก console error/pageerror */
-async function openPage(path: string, o: { w: number; h?: number; js: boolean; tz?: string }): Promise<{ p: Pg; errs: string[] }> {
-  const p = await newPage(); const errs: string[] = [];
+async function openPage(path: string, o: { w: number; h?: number; js: boolean; tz?: string }): Promise<{ p: Pg; errs: string[]; lives: string[] }> {
+  const p = await newPage(); const errs: string[] = []; const lives: string[] = []; const t0 = Date.now();
+  // รอบ 1: บันทึกคำขอ /live ที่หน้าทำจริง (วินาทีหลังเปิด · สถานะ · body) — ใช้ในข้อความเมื่อไม่ผ่าน
+  p.on("response", (r) => { const x = r as { url(): string; status(): number; text(): Promise<string> }; if (/\/live(\?|$)/.test(new URL(x.url()).pathname + "?")) void x.text().then((b) => lives.push(`${Math.round((Date.now() - t0) / 1000)}s ${x.status()} ${b.slice(0, 90)}`), () => lives.push(`${Math.round((Date.now() - t0) / 1000)}s ${x.status()} ?`)); });
   p.on("console", (m) => { const x = m as { type(): string; text(): string }; if (x.type() === "error") errs.push(x.text().slice(0, 200)); });
   p.on("pageerror", (e) => errs.push(`pageerror ${errMsg(e)}`));
   await p.setJavaScriptEnabled(o.js); await p.setViewport({ width: o.w, height: o.h ?? 844, deviceScaleFactor: 1 }); await p.setExtraHTTPHeaders({ "x-forwarded-for": nextIp() });
   await p.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
   if (o.tz) await p.emulateTimezone(o.tz);
   await p.goto(`${BASE_URL}${path}`, { waitUntil: "networkidle0", timeout: 90_000 });
-  return { p, errs };
+  return { p, errs, lives };
 }
 const HYDRATION_RE = /hydrat|did not match|Minified React error #(418|423|425)|server rendered/i;
 /** ข้อเท็จจริงของ HTML (DOMParser · ไม่รันสคริปต์ของหน้า) */
@@ -289,6 +291,8 @@ try {
   const todayShop = ymdBkk(Date.now());
   const M = ymdBkk(Date.now() + 45 * DAY).slice(0, 7);
   const DL = (n: number) => `${M}-${String(n).padStart(2, "0")}`;
+  /** รอบ 1: วันของรอบในเดือนปัจจุบัน (P2 ไม่มีพารามิเตอร์แสดงเดือนนี้ — ไม่มีรอบในเดือนนี้ ⇒ ไม่มี vm.selected ⇒ ไม่มีตัวเกาะ ตามใบ) · ข้ามเดือน ⇒ null (P2 ตรวจแบบไม่มีตัวเกาะ) */
+  const DNOW = ((d) => (d.slice(0, 7) === todayShop.slice(0, 7) ? d : null))(ymdBkk(Date.now() + 2 * DAY));
   const DST_DATE = (() => { for (let k = 30; k < 400; k++) { const d = ymdBkk(Date.now() + k * DAY); if (d.slice(5, 7) === "07") return d; } return ymdBkk(Date.now() + 200 * DAY); })();
   let setupErr = "";
   const mkProd = async (key: string, tenantId = tA, unitId = uA, status = "ACTIVE") => {
@@ -313,7 +317,7 @@ try {
     await insertRow("PaymentProfile", { id: rid("pp"), tenantId: tA, promptpayId: "0812345678", displayName: `ร้าน W15b ${STAMP}`, updatedAt: new Date() });
     await mkProd("V"); await mkDep("V", V6_DATE); await mkDep("V", V6_DATE, "13:00"); await mkDep("V", "2027-03-21");
     await mkProd("L");
-    DEP.L10a = await mkDep("L", DL(10), "08:00", { capacity: 8 }); DEP.L10b = await mkDep("L", DL(10), "13:00", { capacity: 8 }); DEP.L11 = await mkDep("L", DL(11), "08:00", { capacity: 8 });
+    DEP.L10a = await mkDep("L", DL(10), "08:00", { capacity: 8 }); DEP.L10b = await mkDep("L", DL(10), "13:00", { capacity: 8 }); DEP.L11 = await mkDep("L", DL(11), "08:00", { capacity: 8 }); if (DNOW) DEP.Lnow = await mkDep("L", DNOW, "08:00", { capacity: 8 });
     DEP.L12 = await mkDep("L", DL(12), "08:00", { capacity: 8, status: "CANCELLED" }); DEP.L13 = await mkDep("L", DL(13), "08:00", { capacity: 8, status: "CLOSED" }); DEP.L15 = await mkDep("L", DL(15), "08:00", { capacity: 8, sold: 7 });
     await mkProd("X", tA, uA, "DRAFT"); await mkDep("X", DL(10));
     await mkProd("T"); DEP.T = await mkDep("T", DST_DATE, "08:00", { capacity: 8 });
@@ -731,23 +735,24 @@ try {
   };
   await st("H-2", "[http] props ของตัวเกาะ (HTML เซิร์ฟเวอร์ · ไม่รันสคริปต์): book-live ตัวเดียว data-state=off ว่าง min-h-6 ต่อจาก book-cal ไม่อยู่ในแถบล่าง · book-tz-device ไม่มีใน HTML เซิร์ฟเวอร์ · RSC payload: href = bookLiveHref(วัน/รอบที่แสดง) · sig = loadBookLive · departAtMs = เวลาออกของรอบที่แสดง · goneHrefs ตาราง §1.3 ข้อ 6 — P2 (ไม่มีพารามิเตอร์ ⇒ ตรึงวันที่แสดง) · P3 th/en · P4 มี n.* + t · สินค้าไม่มีรอบ ⇒ ไม่มีตัวเกาะ", async () => {
     needBase(); needFx(); const bad: string[] = []; const t = tok(DEP.L10a!), t2 = tok(DEP.L10b!);
-    const cases: { name: string; path: string; q: { lang?: string; n?: Record<string, string> }; want: { d: string; t: string | null; dep: string } }[] = [
-      { name: "P2", path: L(), q: {}, want: { d: DL(10), t: null, dep: DEP.L10a! } },
+    const cases: { name: string; path: string; q: { lang?: string; n?: Record<string, string> }; want: { d: string; t: string | null; dep: string } | null }[] = [
+      { name: "P2", path: L(), q: {}, want: DNOW ? { d: DNOW, t: null, dep: DEP.Lnow! } : null }, // รอบ 1: P2 แสดงเดือนนี้ (ไม่ใช่เดือน M) ⇒ ตรึงวัน/รอบที่แสดงของเดือนนี้
       { name: "P3.th", path: `${L()}?lang=th&m=${M}&d=${DL(10)}`, q: { lang: "th" }, want: { d: DL(10), t: null, dep: DEP.L10a! } },
       { name: "P3.en.t", path: `${L()}?lang=en&m=${M}&d=${DL(10)}&t=${t2}`, q: { lang: "en" }, want: { d: DL(10), t: t2, dep: DEP.L10b! } },
       { name: "P4", path: `${L()}?lang=th&m=${M}&d=${DL(10)}&t=${t}&n.ADULT=2`, q: { lang: "th", n: { "n.ADULT": "2" } }, want: { d: DL(10), t, dep: DEP.L10a! } }];
     for (const c of cases) {
       const g = await get(c.path); const f = await liveDom(g.html); const lp = liveProps(g.html);
       if (f.lives === 0 && !bStarted) throw new NotBuilt(`${c.name}: ยังไม่มี book-live`);
+      if (c.want === null) { if (g.status !== 200 || f.lives !== 0 || lp.hrefs.length) bad.push(`${c.name} (เดือนนี้ไม่มีรอบ): HTTP ${g.status} book-live ×${f.lives}`); continue; }
       if (g.status !== 200 || f.lives !== 1 || f.state !== "off" || f.text !== "" || !/\bmin-h-6\b/.test(f.cls) || !f.afterCal || f.inBar || f.tzDevice !== 0) bad.push(`${c.name}: HTTP ${g.status} ×${f.lives} state ${f.state} text "${f.text.slice(0, 30)}" cls ${f.cls.slice(0, 40)} หลังปฏิทิน ${f.afterCal} ในแถบล่าง ${f.inBar} tz-device ${f.tzDevice}`);
       // หน้าแสดงรอบไหนจริง (รอบ selected ของ VM เดียวกับที่หน้าใช้)
       const qy: Rec = Object.fromEntries(new URL(c.path, "http://x").searchParams); const vm = asRec((await openProduct(PRD.L!.slug, qy)).vm)!; const shown = slotsOf(vm).find((s) => s.selected === true);
-      const wantT = (shown?.token as string | null | undefined) ?? null; if (c.want.t && wantT !== c.want.t) bad.push(`${c.name}: VM เลือกรอบ ${String(wantT)} ≠ ${c.want.t} (ฟิกซ์เจอร์)`);
+      const want = c.want; const wantT = (shown?.token as string | null | undefined) ?? null; if (want.t && wantT !== want.t) bad.push(`${c.name}: VM เลือกรอบ ${String(wantT)} ≠ ${want.t} (ฟิกซ์เจอร์)`);
       const wantHref = pfn(PCI, "bookLiveHref")(SA, PRD.L!.slug, { m: vm.month, d: asRec(vm.selected)?.date, t: wantT }); const lv = await live({ m: vm.month, d: asRec(vm.selected)?.date, t: wantT });
       const gw = goneWant(c.q, vm, wantT);
       if (!isDeepStrictEqual(lp.hrefs, [wantHref])) bad.push(`${c.name}: href ${fmt(lp.hrefs)} ≠ ${wantHref}`);
       if (!lp.sigs.includes(String(lv.sig))) bad.push(`${c.name}: sig ${fmt(lp.sigs)} ไม่มี ${String(lv.sig)}`);
-      if (!lp.departs.length || !lp.departs.every((x) => x === BKK(c.want.d, c.want.dep === DEP.L10b ? "13:00" : "08:00").getTime())) bad.push(`${c.name}: departAtMs ${fmt(lp.departs)}`);
+      if (!lp.departs.length || !lp.departs.every((x) => x === BKK(want.d, want.dep === DEP.L10b ? "13:00" : "08:00").getTime())) bad.push(`${c.name}: departAtMs ${fmt(lp.departs)}`);
       if (!lp.gone || lp.goneN !== 1 || !(["FULL", "CLOSED", "NOT_RUNNING", "PAST"] as const).every((k) => lp.gone![k] === gw[k])) bad.push(`${c.name}: goneHrefs ${fmt(lp.gone)} ≠ ${fmt(gw)}`);
       // รอบ 1 (รัดรูปตาม wo-notes ผู้สร้าง r1 · มติรอบ 9 รับ text ใน BookProduct): props ทั้งก้อนของตัวเกาะ = {href, sig, departAtMs, goneHrefs{4}, text} ตัวเดียว · text ตรงข้อความ live.* ของภาษาหน้า
       const isl = islandProps(g.html); const lang = (c.q.lang ?? "th") as "th" | "en"; const mm = msgOf(lang);
@@ -797,8 +802,8 @@ try {
       for (let i = 0; i < 40 && !((a1.slot0 === "LOW" && a1.note) && b1.st === "gone"); i++) { await sleep(2_000); a1 = await snap(A.p); b1 = await snap(B.p); }
       const gw = goneWant({ lang: "th", n: { "n.ADULT": "2" } }, asRec((await openProduct(PRD.L!.slug, { lang: "th", m: M, d: DL(10), t })).vm)!, t);
       const bad: string[] = [];
-      if (!(a1.slot0 === "LOW" && a1.note && a1.mark && Math.abs(a1.sy - syA) <= 2 && a1.anim === 0)) bad.push(`A (รีเฟรชเอง): ${fmt(a1)} (เลื่อนเดิม ${syA})`);
-      if (!(b1.st === "gone" && b1.pick === "FULL" && b1.alt === gw.FULL && b1.mark && b1.slot0 === "OPEN" && b1.note)) bad.push(`B (รอบเต็ม): ${fmt(b1)} · ลิงก์ที่คาด ${gw.FULL}`);
+      if (!(a1.slot0 === "LOW" && a1.note && a1.mark && Math.abs(a1.sy - syA) <= 2 && a1.anim === 0)) bad.push(`A (รีเฟรชเอง): ${fmt(a1)} (เลื่อนเดิม ${syA}) · คำขอ live ${fmt(A.lives)}`);
+      if (!(b1.st === "gone" && b1.pick === "FULL" && b1.alt === gw.FULL && b1.mark && b1.slot0 === "OPEN" && b1.note)) bad.push(`B (รอบเต็ม): ${fmt(b1)} · ลิงก์ที่คาด ${gw.FULL} · คำขอ live ${fmt(B.lives)}`);
       const errs = [...A.errs, ...B.errs].filter((e) => HYDRATION_RE.test(e)); if (errs.length) bad.push(`ไฮเดรต ${fmt(errs)}`);
       ok(bad.length === 0, bad.join(" · "));
     } finally { await releaseAll(ids).catch((e) => console.log(`  ⚠️ ปล่อยที่ H-4: ${errMsg(e)}`)); await A.p.close(); await B.p.close(); }
