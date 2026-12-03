@@ -52,7 +52,7 @@ function useValueText(): ValueText {
         return n ? t("setup.v.msgOn", { n }) : t("setup.defaults.msgOff");
       }
       case "trips.general.customerLocales":
-        return Array.isArray(v) ? v.map((l) => t(`setup.v.locale.${String(l)}`)).join(" · ") : "—";
+        return Array.isArray(v) ? v.map((l) => (t.has(`setup.v.locale.${String(l)}`) ? t(`setup.v.locale.${String(l)}`) : (getDef(key)?.tableTh?.item?.options?.[String(l)] ?? String(l)))).join(" · ") : "—";
       default: {
         if (v === null || v === undefined) return "—";
         if (typeof v === "boolean") return v ? "✓" : t("setup.v.off");
