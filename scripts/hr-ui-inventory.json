@@ -3684,6 +3684,29 @@
   },
   {
    "page": "/app/sys/[id]/hr/leave",
+   "testid": "hr-leave-pending-readonly",
+   "kind": "display",
+   "interactive": false,
+   "file": "src/lib/modules/hr/ui.tsx",
+   "conditional": "มีใบลารออนุมัติ แต่ผู้ดูตัดสินใบที่แสดงไม่ได้เลย (เช่น พนักงานดูใบลาของตัวเอง)",
+   "roles": [
+    "staff"
+   ],
+   "hiddenFor": [
+    "owner",
+    "manager",
+    "kiosk",
+    "member"
+   ],
+   "expect": {
+    "type": "display"
+   },
+   "wo": "VIS-5e",
+   "oracle": "qc-hr-vis-5e",
+   "note": "G7 รายการใบลารออนุมัติแบบอ่านอย่างเดียว (ไม่มีช่องเลือก/ปุ่มอนุมัติ)"
+  },
+  {
+   "page": "/app/sys/[id]/hr/leave",
    "testid": "hr-leave-request-flash",
    "kind": "display",
    "interactive": false,

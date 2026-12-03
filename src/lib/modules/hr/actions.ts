@@ -429,7 +429,13 @@ export async function requestLeaveAction(formData: FormData): Promise<{ ok: true
   let employeeId = posted;
   if (employeeId) {
     // HR H1.1 ▸ R5: ยื่นแทน = แถวที่มีวันที่ ⇒ สาขาประจำ หรือยืมตัวที่ครอบวันเริ่มลา ◂
-    const t = await hrTarget(auth, { tenantId: auth.active.tenantId, systemId }, employeeId, /^\d{4}-\d{2}-\d{2}$/.test(fromDate) ? new Date(`${fromDate}T00:00:00Z`) : new Date());
+    let t: { unitId?: string }; // HR VIS-5e · D ◂ G1: เป้าหมายนอกสาขา ณ วันเริ่มลา (HrBranchError) = ผลไม่มีสิทธิ์ ไบต์เดียวกับด่านคีย์ ไม่มีรหัสสาขา
+    try { // HR VIS-5e · D ◂ G1
+      t = await hrTarget(auth, { tenantId: auth.active.tenantId, systemId }, employeeId, /^\d{4}-\d{2}-\d{2}$/.test(fromDate) ? new Date(`${fromDate}T00:00:00Z`) : new Date()); // HR VIS-5e · D ◂ G1
+    } catch (e) { // HR VIS-5e · D ◂ G1
+      if (branchText(e)) return leaveRefusal("noPermission");
+      throw e;
+    }
     if (!evaluate(memberOf(auth), { module: "hr", action: "hr.leave.request", ...(t.unitId ? { unitId: t.unitId } : {}) })) return leaveRefusal("noPermission"); // HR VIS-5e · D ◂ F2-3: ด่านเดิม (คีย์ ณ สาขาของเป้าหมาย) — ผลเดียวกับด่านแรก ไม่มีรหัสสาขา
   }
   if (!employeeId) {

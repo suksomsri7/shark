@@ -272,6 +272,10 @@ export async function HrLeaveSection({ systemId, flash, onRequest }: { systemId:
     if (d.item.needsAttachment && !d.item.hasAttachment) parts.push(tl("needsAttachment"));
     pendingMeta.set(it.id, parts.filter(Boolean).join(" · "));
   }
+  // HR VIS-5e · A ▸ G7: ช่องเลือก + ปุ่มอนุมัติ/ไม่อนุมัติ แสดงเมื่อผู้ดูตัดสินใบที่แสดงได้อย่างน้อย 1 ใบ — ตัวอ่านเดิมของกล่องคำขอ (ไม่มีใบของตัวเอง · คีย์ hr.leave.decide ณ สาขาของพนักงาน) ·
+  //   ใบที่อยู่ในสายอนุมัติ (CHAIN) ไม่นับเป็นเหตุซ่อนในรอบนี้ (คงเดิม) ◂
+  const decidable = pending.length ? await listInbox(ctx, viewer, { type: "LEAVE" }) : null; // HR VIS-5e · A ◂ G7
+  const canDecideAny = !!decidable && decidable.items.some((i) => (i.canDecide || i.blocker === "CHAIN") && pending.some((p) => p.id === i.id)); // HR VIS-5e · A ◂ G7
   const anyHours = policies.some((p) => p.allowHours);
   const attachNote = policies.some((p) => p.attachmentAfterDays !== null);
   // ◂ HR H2.7
@@ -299,10 +303,20 @@ export async function HrLeaveSection({ systemId, flash, onRequest }: { systemId:
 
   return (
     <div className="flex flex-col gap-6">
+      {flash && <p role="alert" data-testid="hr-leave-request-flash" className="rounded-xl border border-[color:var(--color-danger)] p-3 text-sm font-medium text-[color:var(--color-danger)]">{tl(`requestMsg.${flash}`)}</p>}{/* HR VIS-5e · A ◂ G5: ผลการยื่นใบลาที่ไม่ผ่าน = สิ่งแรกของเนื้อหาหน้า กรอบแดงแบบเดียวกับผลยกเลิกใบลา */}
       {/* ใบลารออนุมัติ — เลือกหลายใบอนุมัติ/ปฏิเสธพร้อมกันได้ */}
       <Section title={tg("leave.pendingTitle", { n: pending.length }) /* HR VIS-5e · A ◂ */}>
         {pending.length === 0 ? (
           <p className={`text-sm ${muted}`}>{tg("leave.pendingEmpty") /* HR VIS-5e · A ◂ */}</p>
+        ) : !canDecideAny ? ( // HR VIS-5e · A ◂ G7: ผู้ดูตัดสินใบที่แสดงไม่ได้เลย = รายการอย่างเดียว ไม่มีช่องเลือก/ปุ่ม
+          <ul className="flex flex-col gap-2" data-testid="hr-leave-pending-readonly">
+            {pending.map((it) => (
+              <li key={it.id} className="flex min-h-[44px] flex-col justify-center rounded-lg border px-3 py-2 text-sm">
+                <span className="block truncate font-medium">{`${it.employeeName} · ${leaveTypeOf(tg, it.type)}`}</span>
+                <span className={`block text-xs ${muted}`}>{[dateRange(it.fromDate, it.toDate, lc), pendingMeta.get(it.id), it.reason].filter(Boolean).join(" · ")}</span>
+              </li>
+            ))}
+          </ul>
         ) : (
           <BulkLeaveApprovals
             systemId={systemId}
@@ -315,8 +329,6 @@ export async function HrLeaveSection({ systemId, flash, onRequest }: { systemId:
             }))}
           />
         )}
-        {flash && <p role="alert" className="mt-1 rounded-lg border border-[color:var(--color-line)] px-3 py-2 text-sm text-[color:var(--color-danger)]" data-testid="hr-leave-request-flash">{tl(`requestMsg.${flash}`)}</p>}{/* HR VIS-5e · A ◂ F2-3: ผลการยื่นใบลาที่ไม่ผ่าน */}
-        {hadLeaveForm && !showLeaveForm && <p className={`mt-1 text-sm ${muted}`} data-testid="hr-leave-request-none">{tl("requestMsg.noPermission")}</p>}{/* HR VIS-5e · A ◂ F2-3: ไม่มีสิทธิ์ยื่นใบลา = บรรทัดแทนฟอร์ม */}
         {/* ยื่นใบลา */}
         {showLeaveForm && ( // HR PRIV-3 ◂
           <form action={onRequest ?? (requestLeaveAction as unknown as (fd: FormData) => Promise<void>)} className="mt-1 flex flex-wrap items-end gap-2">{/* HR VIS-5e · A ◂ F2-3: หน้าใบลาส่ง onRequest เสมอ (พากลับพร้อมรหัสผล) */}
@@ -402,6 +414,11 @@ export async function HrLeaveSection({ systemId, flash, onRequest }: { systemId:
         )}
       </Section>
 
+      {hadLeaveForm && !showLeaveForm && flash !== "noPermission" && ( // HR VIS-5e · A ◂ G6: ไม่มีสิทธิ์ยื่นใบลา = บล็อกของตัวเองหัวข้อ "ยื่นใบลา" · ประโยคเดียวบนหน้า (มีผลด้านบนแล้ว = ไม่ซ้ำ)
+        <Section title={tg("leave.fileTitle")}>
+          <p className={`text-sm ${muted}`} data-testid="hr-leave-request-none">{tl("requestMsg.noPermission")}</p>
+        </Section>
+      )}
       {/* HR H4.1 ▸ R12 (ภาพ 05): "กระทบ: กะ … — ยังมี n คน · ไม่ต้องหาคนแทน" หรือ "— ขาด 1 คน → ระบบเสนอ <คนแรก>" */}
       {otherImpact.length > 0 && (
         <Section title={ti("title")}>

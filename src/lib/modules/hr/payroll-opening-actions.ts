@@ -79,11 +79,11 @@ export async function zeroOpeningYtdAction(fd: FormData): Promise<void> {
 // HR VIS-5e · D ▸ D2: ปุ่มรายคน — ผูกรหัสพนักงานกับ action (React เขียนทับ name/value ของปุ่มที่มี formAction เป็นฟังก์ชัน ค่าจึงไม่เคยถึงเซิร์ฟเวอร์)
 //   รหัสที่ผูกมาจากเบราว์เซอร์ได้ ⇒ ตรวจรูปแบบก่อนทุกอย่าง แล้วผ่านด่านเดิมครบใน one() + service ◂
 export async function saveOpeningYtdOneAction(employeeId: string, fd: FormData): Promise<void> { // HR VIS-5e · D ◂
-  if (typeof employeeId !== "string" || !ID_RE.test(employeeId)) redirect(back(s(fd, "systemId"), yearOf(fd), "ymsg=NO")); // HR VIS-5e · D ◂
+  if (typeof employeeId !== "string" || !ID_RE.test(employeeId)) { await requireTenant(); redirect("/app"); } // HR VIS-5e · D ◂ G3: รหัสที่ผูกมาผิดรูป = ตรวจ session ก่อน แล้วจบที่ /app — ไม่ประกอบ URL จาก systemId ที่ยังไม่ตรวจ
   await one(fd, false, employeeId);
 }
 export async function zeroOpeningYtdOneAction(employeeId: string, fd: FormData): Promise<void> { // HR VIS-5e · D ◂
-  if (typeof employeeId !== "string" || !ID_RE.test(employeeId)) redirect(back(s(fd, "systemId"), yearOf(fd), "ymsg=NO")); // HR VIS-5e · D ◂
+  if (typeof employeeId !== "string" || !ID_RE.test(employeeId)) { await requireTenant(); redirect("/app"); } // HR VIS-5e · D ◂ G3: รหัสที่ผูกมาผิดรูป = ตรวจ session ก่อน แล้วจบที่ /app — ไม่ประกอบ URL จาก systemId ที่ยังไม่ตรวจ
   await one(fd, true, employeeId);
 }
 /** บันทึกทั้งหมด — แถวที่กรอก (ไม่ว่างทั้งแถว · ไม่ล็อก) ทั้งตาราง ทั้งหมดหรือไม่มีเลย */

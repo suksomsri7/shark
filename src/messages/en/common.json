@@ -470,6 +470,7 @@
       "colLeft": "Left",
       "policyChoose": "Choose a leave type",
       "requestMsg": {
+        "paid": "Payroll for this month is already approved, so past times cannot be changed",
         "noPermission": "No access yet — contact the shop owner",
         "failed": "That didn't work. Please try again",
         "policyNf": "This leave type was not found or is turned off. Please choose again",
@@ -2180,6 +2181,7 @@
         "reasonLabel": "Reason",
         "reasonPh": "e.g. taking my child to the doctor",
         "submit": "+ File leave",
+        "fileTitle": "File leave",
         "history": "Leave history",
         "paidSplit": "Paid {paid, plural, one {# day} other {# days}} · unpaid {unpaid, plural, one {# day} other {# days}}",
         "historyEmpty": "No leave history yet"

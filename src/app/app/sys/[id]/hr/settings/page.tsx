@@ -121,7 +121,8 @@ export default async function HrSettingsPage({ params, searchParams }: { params:
   const def = systemDef(sys.type);
   const ctx = { tenantId: auth.active.tenantId, systemId: id };
   const thisYear = Number(thaiDateKey(new Date()).slice(0, 4));
-  const year = /^\d{4}$/.test(sp.year ?? "") ? Number(sp.year) : thisYear;
+  const yr = /^\d{4}$/.test(sp.year ?? "") ? Number(sp.year) : thisYear; // HR VIS-5e · A ◂ G4: ปีนอกช่วง 2000–2999 (เช่นพิมพ์ ค.ศ. ในช่อง พ.ศ. ⇒ 1483) = ปีปัจจุบัน
+  const year = yr >= 2000 && yr <= 2999 ? yr : thisYear; // HR VIS-5e · A ◂ G4
   const locale = await getLocale(); // HR VIS-5e · A ◂
   const [shifts, policies, holidays, units] = await Promise.all([listShifts(ctx, { scope }), listLeavePolicies(ctx, { scope }), listHolidays(ctx, { year, scope }), unitsForScope(ctx.tenantId, scope)]);
   const unitName = new Map(units.map((u) => [u.id, u.name]));
