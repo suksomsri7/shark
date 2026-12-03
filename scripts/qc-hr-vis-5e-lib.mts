@@ -236,6 +236,7 @@ export const A_SET_SWAPS: { comp: string; removed: RegExp; props: Record<string,
  { comp: "HrDateField", removed: /^\s*<input name="date" type="date" required className="input min-h-\[44px\]" data-testid="hr-settings-holiday-date" \/>\s*$/, props: { name: '"date"', required: "", testId: '"hr-settings-holiday-date"' } },
  { comp: "HrYearField", removed: /^\s*<input name="year" type="number" min=\{2000\} max=\{2999\} defaultValue=\{year\} className="input min-h-\[44px\] w-28" data-testid="hr-settings-holiday-year" \/>\s*$/, props: { name: '"year"', testId: '"hr-settings-holiday-year"', defaultValue: ["{String(year)}", "{`${year}`}", "{year.toString()}"] }, opt: ["className", "label"] }, // ORACLE-EDIT (HR VIS-5e · controller) 3 Dec F2-1 ▸ ruling: the holiday-year field (GET form of the holidays card) → HrYearField · same name + test id · the page's C.E. year as its default · nothing else (no required / min / max / other prop) ◂
 ];
+export const A_SET_YEAR_LINE = 'const year = /^\\d{4}$/.test(sp.year ?? "") ? Number(sp.year) : thisYear;', A_SET_YEAR_IDS = ["const", "year", "y", "yr", "n", "d", "sp", "Number", "test", "thisYear", "parseInt", "isInteger"]; // ORACLE-EDIT (HR VIS-5e · controller) 3 Dec G4 ◂
 const A_SET_OPT = ["className", "label", "id"], A_SET_IMP = /from\s+["'](@\/lib\/ui\/date|@\/lib\/modules\/hr\/date-fields|@\/lib\/modules\/hr\/period-label|next-intl\/server)["']/;
 const aSetN = (l: string) => aCode(l).replace(/\{\s*\}/g, "").replace(/\s+/g, " ").trim();
 const aEsc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -258,7 +259,7 @@ export function aSettingsPageOk(hs: Hk[]): true | string { // ORACLE-EDIT (HR VI
  const imp = (l: string) => /^\s*import\b/.test(l), locRe = /^const (\w+) = await getLocale\(\);?$/;
  const locs = hs.flatMap((h) => h.added.map(aSetN)).map((l) => locRe.exec(l)?.[1]).filter(Boolean) as string[];
  if (locs.length > 1) return "two locale lines";
- const loc = locs[0] ? aEsc(locs[0]) : "\u0000", used = new Set<number>();
+ const loc = locs[0] ? aEsc(locs[0]) : "\u0000", used = new Set<number>(); let yearSeen = false; // ORACLE-EDIT (HR VIS-5e · controller) 3 Dec G4 ◂
  for (const [i, h] of hs.entries()) {
   if (!h.added.some((l) => A_MARK.test(l))) return `hunk ${i + 1} unmarked`;
   const other = h.added.flatMap(tagsOf).find((c) => c !== "A");
@@ -275,6 +276,13 @@ export function aSettingsPageOk(hs: Hk[]): true | string { // ORACLE-EDIT (HR VI
    if (!el || el.tag !== sw.comp) return `hunk ${i + 1}: added ≠ exactly one <${sw.comp} …/>`;
    const bad = [...Object.entries(sw.props).filter(([p, v]) => !(p in el.attrs) || ![v].flat().includes(el.attrs[p]!.replace(/\s+/g, ""))).map(([p]) => `prop ${p}`), ...Object.keys(el.attrs).filter((p) => !(p in sw.props) && !(sw.opt ?? A_SET_OPT).includes(p)).map((p) => `extra ${p}`)]; // ORACLE-EDIT (HR VIS-5e · controller) 3 Dec F2-1 ▸ a prop may list its accepted spellings · a swap may narrow the optional props ◂
    if (bad.length) return `hunk ${i + 1}: ${bad.join(",")}`;
+   continue;
+  }
+  if (r2.length === 1 && A_SET_YEAR_LINE === r2[0]) { // ORACLE-EDIT (HR VIS-5e · controller) 3 Dec G4 ▸ ruling: the page's own reading of ?year= may get a 2000–2999 bound that falls back to the current year — this one statement, in at most two lines, nothing else ◂
+   if (yearSeen) return `hunk ${i + 1}: the year line changed twice`;
+   yearSeen = true;
+   const c = a2.join(" "), ids = c.match(/[A-Za-z_]\w*/g) ?? [], odd = ids.filter((x) => !A_SET_YEAR_IDS.includes(x));
+   if (a2.length > 2 || !/(^|; ?)const year = [^;]+;?$/.test(c) || !/\b2000\b/.test(c) || !/\b2999\b/.test(c) || !/\bthisYear\b/.test(c) || odd.length || /[`{}\[\]]|=>|await/.test(c.replace(/\\d\{4\}/g, ""))) return `hunk ${i + 1}: year line is not «const year = <2000–2999 bound, else thisYear>»${odd.length ? ` (${odd[0]})` : ""}`;
    continue;
   }
   if (r2.some((l) => /type="(date|time|month|datetime-local)"/.test(l))) return `hunk ${i + 1}: native input changed but not a listed swap`;
@@ -304,7 +312,7 @@ VIS5E_ALLOW.C.files.push(C_DIALOG); VIS5E_NARROW_SRC[C_DIALOG] = cDialogOk; // O
 /** ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ▸ the ticket an inventory row belonged to before a VIS-5e `hiddenFor` correction (its note records «(was wo X)») — older suites that read `wo` see the row as theirs; every other row = its own wo ◂ */
 export const vis5eWasWo = (r: { wo?: string; note?: string }): string => (r.wo === "VIS-5e" ? /ORACLE-EDIT \(HR VIS-5e[^()]*\)[^()]*\(was wo ([\w.-]+)\)/.exec(r.note ?? "")?.[1] : undefined) ?? r.wo ?? ""; // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ◂
 VIS5E_ORACLE_EDITS.push("scripts/qc-hr-h3.1.mts", "scripts/qc-hr-h3.4-lib.mts"); // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ▸ S1.7 / S1.9 read vis5eWasWo (rows corrected 27 Nov + 2 Dec) ◂
-VIS5E_ALLOW.C0.fresh.push("scripts/qc-hr-vis-5e-fix-lib.mts", "scripts/qc-hr-vis-5e-fix2-lib.mts" /* ORACLE-EDIT (HR VIS-5e · controller) 3 Dec ▸ fix round 2 (F2-*) ◂ */); VIS5E_OWN_ORACLES.push("scripts/qc-hr-vis-5e-fix-lib.mts", "scripts/qc-hr-vis-5e-fix2-lib.mts"); // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ▸ fix-round checks (F-*) ◂
+VIS5E_ALLOW.C0.fresh.push("scripts/qc-hr-vis-5e-fix-lib.mts", "scripts/qc-hr-vis-5e-fix2-lib.mts" /* ORACLE-EDIT (HR VIS-5e · controller) 3 Dec ▸ fix round 2 (F2-*) ◂ */, "scripts/qc-hr-vis-5e-fix3-lib.mts" /* ORACLE-EDIT (HR VIS-5e · controller) 3 Dec ▸ fix round 3 (F3-*) ◂ */); VIS5E_OWN_ORACLES.push("scripts/qc-hr-vis-5e-fix-lib.mts", "scripts/qc-hr-vis-5e-fix2-lib.mts", "scripts/qc-hr-vis-5e-fix3-lib.mts"); // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ▸ fix-round checks (F-*) ◂
 
 const hunksAt = (base: string, f: string): Hk[] => {
  const out: Hk[] = [];

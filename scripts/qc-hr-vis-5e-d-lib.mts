@@ -23,7 +23,7 @@ export const D_DEFS: Def[] = [
  dDef("D-F3", "B2 success result", "M", "RED", "[db] the same success call returns exactly { ok: true }"),
  dDef("D-F5", "B11 · PRIV-3 R6", "M", "RED", "[db] reverseRunAction (owner): no such run in our system and a v1 DRAFT run → { ok: false, code, reason } = what reverseRun itself answers · unknown system id → { ok: false, code: NOT_FOUND, reason: the same «not found» note } · another tenant's owner on our run = byte-identical to the unknown system · those two write no reverse audit in either tenant (priv-3b X2) · no run row changed"),
  dDef("D-F6", "B11 · nothing loosened", "C", "GREEN", "[db] [control] reverseRunAction by a plain member / a manager without payroll keys still throws ForbiddenError (no result object) · run row unchanged"),
- dDef("D-F7", "D2 · HF-TENANT R2-1", "C", "RED", "[db] save/zeroOpeningYtdOneAction with a bound id that is not a string (123 · null · undefined · object · array) or malformed (\"\" · \"a b\" · \"../x\" · 65 chars · \"e;x\"), called OUTSIDE any request scope (⇒ no session/DB read possible): redirect to the same «ymsg=NO» URL as today's refusal · no row"),
+ dDef("D-F7", "D2 · HF-TENANT R2-1 · G3", "C", "RED", "[db] save/zeroOpeningYtdOneAction with a bound id that is not a string (123 · null · undefined · object · array) or malformed (\"\" · \"a b\" · \"../x\" · 65 chars · \"e;x\"): owner on the real system → /app or today's «ymsg=NO» URL of that system (after the guards) · with a posted system id that is a path / host / query / CR-LF / 300 characters → exactly /app, the posted text in no URL · without a session → the same answer a well-formed bound id gets (the session check comes first) · outside any request scope → no redirect to a /sys/ URL · no row"), // ORACLE-EDIT (HR VIS-5e · controller) 3 Dec G3 ◂
  dDef("D-F8", "D2 · scope", "C", "RED", "[db] bound id of another system · of another tenant · an employee the caller may not pay (branch-limited payroll key): byte-identical redirect to today's path (old action with name=one/zero) · no row"),
  dDef("D-F9", "D2 · viewer matrix", "C", "RED", "[db] COMMON §C.2 viewers through the NEW bound actions = today's path byte for byte: owner + payroll-key user (save and zero) → saved and EXACTLY one opening row for that employee with the same values as today's path · manager without payroll · staff with an HR key · plain member · the employee themself → refused, no row · payroll-key employee on own row → OWN, no row · owner of another tenant → today's redirect, no row"),
  dDef("D-F10", "D2 · read-only", "M", "RED", "[db] employee with an issued (not voided) 50 ทวิ for the tax year: bound save + zero refused exactly like today's path (CERT_ISSUED) · no row"),
@@ -131,8 +131,8 @@ export async function dRun(x: { BASE: string; chk: Chk; SUITE: string }): Promis
  // D-S4 (D2)
  const oneFn = code(fnOf(nowOpen, "one")), sv = code(fnOf(nowOpen, "saveOpeningYtdOneAction")), zv = code(fnOf(nowOpen, "zeroOpeningYtdOneAction")), ui = code(rd(D_OPEN_UI)), uiPin = at(D_OPEN_UI);
  const bulkLine = uiPin.split("\n").find((l) => l.includes('data-testid="hr-ytd-bulk-save"')) ?? "∅";
- const s4 = { saveExport: /^export async function saveOpeningYtdOneAction\(\s*employeeId:\s*\w+,\s*fd:\s*FormData\s*\)/.test(sv) && /\bone\(fd,\s*false,\s*employeeId\)/.test(sv) || "saveOpeningYtdOneAction(employeeId, fd) → one(fd, false, employeeId) missing",
-  zeroExport: /^export async function zeroOpeningYtdOneAction\(\s*employeeId:\s*\w+,\s*fd:\s*FormData\s*\)/.test(zv) && /\bone\(fd,\s*true,\s*employeeId\)/.test(zv) || "zeroOpeningYtdOneAction(employeeId, fd) → one(fd, true, employeeId) missing",
+ const s4 = { saveExport: /^export async function saveOpeningYtdOneAction\(\s*employeeId:\s*\w+,\s*fd:\s*FormData\s*\)/.test(sv) && /\bone\(fd,\s*false,\s*(?:employeeId|typeof employeeId === "string" \? employeeId : (?:""|undefined|null))\)/ /* ORACLE-EDIT (HR VIS-5e · controller) 3 Dec G3 ▸ the bound id may be passed on type-narrowed (the format test lives in one(), after the guards) ◂ */.test(sv) || "saveOpeningYtdOneAction(employeeId, fd) → one(fd, false, employeeId) missing",
+  zeroExport: /^export async function zeroOpeningYtdOneAction\(\s*employeeId:\s*\w+,\s*fd:\s*FormData\s*\)/.test(zv) && /\bone\(fd,\s*true,\s*(?:employeeId|typeof employeeId === "string" \? employeeId : (?:""|undefined|null))\)/ /* ORACLE-EDIT (HR VIS-5e · controller) 3 Dec G3 ▸ the bound id may be passed on type-narrowed (the format test lives in one(), after the guards) ◂ */.test(zv) || "zeroOpeningYtdOneAction(employeeId, fd) → one(fd, true, employeeId) missing",
   oneBound: /^async function one\(fd: FormData, zero: boolean, \w+\?: \w+/.test(oneFn) || "one() has no bound-id parameter",
   uiSave: /formAction=\{saveOpeningYtdOneAction\.bind\(null, r\.employeeId\)\}/.test(ui) || "save button not bound", uiZero: /formAction=\{zeroOpeningYtdOneAction\.bind\(null, r\.employeeId\)\}/.test(ui) || "zero button not bound",
   noName: !/<button\b[^>]*\bname="(one|zero)"/.test(ui) || "button still has name=one/zero", ids: (/hr-ytd-save-\$\{r\.employeeId\}/.test(ui) && /hr-ytd-zero-\$\{r\.employeeId\}/.test(ui)) || "test id gone", bulk: rd(D_OPEN_UI).includes(bulkLine) || "bulk button line changed" };
@@ -233,11 +233,23 @@ async function dDb(chk: Chk, SUITE: string, TX: Record<string, string>): Promise
   const val = (r: Any) => JSON.stringify({ ...r, employeeId: undefined, asOfDay: String(r?.asOfDay?.toISOString?.() ?? r?.asOfDay) });
   const oldCall = (w: Any, zero: boolean, id: string) => call(zero ? OPA.zeroOpeningYtdAction : OPA.saveOpeningYtdAction, [fdOf({ ...base, ...(zero ? {} : fields(id)), [zero ? "zero" : "one"]: id })], w.cookie, `/app/sys/${S}/hr/payroll`);
   const newCall = (w: Any | null, zero: boolean, id: unknown, fdId = typeof id === "string" ? id : "x") => call(zero ? OPA.zeroOpeningYtdOneAction : OPA.saveOpeningYtdOneAction, [id, fdOf({ ...base, ...(zero ? {} : fields(fdId)) })], w === null ? null : w.cookie, `/app/sys/${S}/hr/payroll`);
-  // D-F7 — bound id not a string / malformed, outside any request scope
-  const noUrl = await oldCall(W.owner, true, "a b"), n0 = (await rows()).length, f7: string[] = [];
-  for (const bad of [123, null, undefined, { id: E.e3 }, [E.e3], "", "a b", "../x", "x".repeat(65), "e;x"]) for (const z of [false, true]) { const r = await newCall(null, z, bad); if (!(r.kind === "REDIRECT" && same(r, noUrl))) f7.push(`${z ? "zero" : "save"}(${JSON.stringify(bad)?.slice(0, 12)}) ${show(r)}`); }
+  // D-F7 — bound id not a string / malformed · // ORACLE-EDIT (HR VIS-5e · controller) 3 Dec G3 ▸ ruling G3 (review S3 · hunt N2): no redirect built from an unvalidated system id, none before the session check — a bad bound id ends at /app or is refused by one() after the guards ◂
+  const noUrl = await oldCall(W.owner, true, "a b"), n0 = (await rows()).length, f7: string[] = [], EVIL = ["x/../../../../evil", "//evil.example", "x?y=1#z", "qc\r\nevil", "e".repeat(300) + "vil"], BADS = [123, null, undefined, { id: E.e3 }, [E.e3], "", "a b", "../x", "x".repeat(65), "e;x"];
+  const raw = (fn: Any, id: unknown, systemId: string, cookie: string | null) => call(fn, [id, fdOf({ systemId, taxYear: Y })], cookie, `/app/sys/${S}/hr/payroll`), leak = (r: Res) => /evil|\/sys\/x|[\r\n]/.test(String(r.url ?? ""));
+  for (const z of [false, true]) {
+   const fn = z ? OPA.zeroOpeningYtdOneAction : OPA.saveOpeningYtdOneAction, anon = await raw(fn, E.e3, S, ""); // a well-formed bound id without a session = the session check's own answer
+   for (const bad of BADS) {
+    const tag = `${z ? "zero" : "save"}(${JSON.stringify(bad)?.slice(0, 12)})`;
+    const a = await newCall(null, z, bad); if (a.kind === "REDIRECT" && !["/app", "/login"].includes(String(a.url).split("?")[0]!)) f7.push(`${tag} no request scope: ${show(a)} — redirect before the session check`);
+    const b = await newCall(W.owner, z, bad); if (!(b.kind === "REDIRECT" && (b.url === "/app" || same(b, noUrl)))) f7.push(`${tag} owner: ${show(b)}`);
+    for (const ev of EVIL.slice(0, typeof bad === "number" || bad === "a b" ? EVIL.length : 1)) {
+     const c = await raw(fn, bad, ev, W.owner.cookie); if (!(c.kind === "REDIRECT" && c.url === "/app") || leak(c)) f7.push(`${tag} owner + system «${ev.slice(0, 14)}»: ${show(c)}`);
+     const d0 = await raw(fn, bad, ev, ""); if (!same(d0, anon) || leak(d0)) f7.push(`${tag} no session + system «${ev.slice(0, 14)}»: ${show(d0)} ≠ ${show(anon)}`);
+    }
+   }
+  }
   if ((await rows()).length !== n0) f7.push("row written");
-  chk("D-F7", !f7.length && noUrl.kind === "REDIRECT", `20 × ${show(noUrl)} without a request scope · no row`, L(f7, 3));
+  chk("D-F7", !f7.length && noUrl.kind === "REDIRECT", `bad bound id: /app or ${show(noUrl)} after the guards · never a URL from the posted system id · no session = the session check's answer · no row`, `${f7.length}: ${L(f7, 4)}`);
   // D-F8 — other system · other tenant · outside the caller's pay scope
   const f8: string[] = [];
   for (const [n, w, id] of [["otherSystem", W.owner, E.eS2!], ["otherTenant", W.owner, E.eT2!], ["branchLimitedPayroll", W.payU1, E.e13!]] as [string, Any, string][]) for (const z of [false, true]) {

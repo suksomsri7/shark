@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { rd, fileAt as aFileAt } from "./qc-hr-lib.mjs";
-import { A_SET, aSettingsPageOk, aCode, aHunks, type Hk } from "./qc-hr-vis-5e-lib.mjs";
+import { A_SET, A_SET_YEAR_LINE, aSettingsPageOk, aCode, aHunks, type Hk } from "./qc-hr-vis-5e-lib.mjs";
 // ═════════════ ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ▸ lane A — settings/page.tsx (VIS-5d page) D11 swaps + holiday dates / B.E. year follow the page locale ◂ ═════════════
 const aDef = (id: string, g: string, sev: "CRITICAL" | "MAJOR", base: "RED" | "GREEN", t: string) => [id, g, sev, base, t] as const;
 export const A_SET_DEFS = [ // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂
@@ -72,6 +72,16 @@ export async function aSetRun(chk: (id: string, ok: boolean, want: string, got: 
    ["yearTwoEls", aSettingsPageOk([ys(`${Y}<button type="submit">x</button>`)])], ["yearTwice", aSettingsPageOk([ys(Y), ys(Y)])], ["yearUnmarked", aSettingsPageOk([hk([`              ${Y}`], [yr])])], ["yearLaneD", aSettingsPageOk([hk([`              ${Y} {/* HR VIS-5e · D ◂ */}`], [yr])])],
    ["yearOtherNumber", aSettingsPageOk([ys('<HrYearField name="yearStartMonth" defaultValue={String(1)} testId="hr-settings-policy-year-start" />', '            <input name="yearStartMonth" type="number" min={1} max={12} defaultValue={1} className="input min-h-[44px]" data-testid="hr-settings-policy-year-start" />{/* HR VIS-5d ◂ */}')])],
    ["yearHidden", aSettingsPageOk([ys(Y, '            <input type="hidden" name="year" value={year} />')])], ["yearGoButton", aSettingsPageOk([hk([`              ${Y}${M}`, `            <button type="submit" className={ghost}>${M}`], [yr, '            <button type="submit" className={`${ghost} min-w-11`} data-testid="hr-settings-holiday-year-go">{/* HR VIS-5d ▸ กว้าง ≥ 44 px ◂ */}'])])]);
+ }
+ { // ORACLE-EDIT (HR VIS-5e · controller) 3 Dec G4 ▸ the ?year= line: a 2000–2999 bound that falls back to thisYear, nothing wider ◂
+  const yl = `  ${A_SET_YEAR_LINE}`, yh = (...added: string[]) => hk(added.map((l, i) => `  ${l}${i === added.length - 1 ? " // HR VIS-5e · A ◂" : ""}`), [yl]);
+  acc.push(["yearBoundReal", was.includes(yl) ? aSettingsPageOk(aTextHunks(was, was.replace(yl, `  const y = Number(sp.year); // HR VIS-5e · A ◂\n  const year = y >= 2000 && y <= 2999 ? y : thisYear; // HR VIS-5e · A ◂`)).filter((h) => h.removed.some((l) => l.includes("const year")))) : "the base page has no year line"],
+   ["yearBound1", aSettingsPageOk([yh('const year = /^\\d{4}$/.test(sp.year ?? "") && Number(sp.year) >= 2000 && Number(sp.year) <= 2999 ? Number(sp.year) : thisYear;')])], ["yearBound2", aSettingsPageOk([yh("const yr = Number(sp.year);", "const year = yr >= 2000 && yr <= 2999 ? yr : thisYear;")])]);
+  ref.push(["yearBoundUnmarked", aSettingsPageOk([hk(["  const year = Number(sp.year) >= 2000 && Number(sp.year) <= 2999 ? Number(sp.year) : thisYear;"], [yl])])], ["yearBoundOtherRange", aSettingsPageOk([yh("const year = Number(sp.year) >= 1900 && Number(sp.year) <= 2999 ? Number(sp.year) : thisYear;")])],
+   ["yearBoundNoFallback", aSettingsPageOk([yh("const year = Number(sp.year) >= 2000 && Number(sp.year) <= 2999 ? Number(sp.year) : 2026;")])], ["yearBoundCall", aSettingsPageOk([yh("const year = Number(sp.year) >= 2000 && Number(sp.year) <= 2999 ? Number(sp.year) : thisYear; await listHolidays(ctx, {});")])],
+   ["yearBoundOtherVar", aSettingsPageOk([yh("const year = Number(sp.year) >= 2000 && Number(sp.year) <= 2999 ? Number(sp.year) : thisYear; const tab2 = sp.tab;")])], ["yearBoundThree", aSettingsPageOk([yh("const y = Number(sp.year);", "const n = y;", "const year = n >= 2000 && n <= 2999 ? n : thisYear;")])],
+   ["yearBoundTwice", aSettingsPageOk([yh("const year = Number(sp.year) >= 2000 && Number(sp.year) <= 2999 ? Number(sp.year) : thisYear;"), yh("const year = Number(sp.year) >= 2000 && Number(sp.year) <= 2999 ? Number(sp.year) : thisYear;")])],
+   ["thisYearLine", aSettingsPageOk([hk(["  const thisYear = 2026; // HR VIS-5e · A ◂"], ["  const thisYear = Number(thaiDateKey(new Date()).slice(0, 4));"])])]);
  }
  const bad = [...acc.filter(([, v]) => v !== true).map(([n, v]) => `refused:${n}:${String(v).slice(0, 50)}`), ...ref.filter(([, v]) => v === true).map(([n]) => `accepted:${n}`)];
  chk("A-N3", !bad.length, `${acc.length} accepted · ${ref.length} refused`, L(bad));
