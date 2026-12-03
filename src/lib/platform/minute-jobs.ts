@@ -837,6 +837,13 @@ registerMinuteJob({
     return { release, materialize: await (await import("@/lib/modules/agency")).runMaterializeAllotments(now, { signal: ctrl.signal, deadline: ctrl.deadline }) };
   },
 });
+// TRIPS A1.4a2 ▸ ตัวสำรองปิดคำขอ "ต้องขอก่อน" ที่ hold ไม่ ACTIVE แล้ว (ใบ A1.4 §1.4 · ทีละแถว · ปกติพบ 0) — ตัวกวาด/ปล่อยปิดคำขอในธุรกรรมเดียวอยู่แล้ว (Q-3) ◂
+registerMinuteJob({
+  name: "agency.requestsExpire",
+  everyMinutes: 5,
+  cadence: "minute",
+  run: async (now, _budgetMs, ctrl) => (await import("@/lib/modules/trips")).runRequestsReconcile(now, { signal: ctrl.signal, deadline: ctrl.deadline }),
+});
 
 function errorText(e: unknown): string {
   let s: string;

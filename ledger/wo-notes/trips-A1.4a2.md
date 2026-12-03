@@ -77,3 +77,57 @@
 - กลุ่มที่ของยังไม่มีแดงข้อเดียว `<กลุ่ม>-0` (A H L I Q X V E R G EV EX ST) · S-5 S-6 S-8 S-9 S-10 Z-1 Z-2 Z-3 = notBuilt · ข้อจริงในไฟล์ (เมื่อมีของ): PC 8 · S 11 · M 1 · K 4 · A 6 · H 8 · L 4 · I 5 · Q 13 · X 6 · V 3 · E 3 · R 3 · G 14 · EV 3 · EX 7 · ST 13 · Z 3 = 119
 - เขียว 19: PC-1…PC-8 · S-1 S-2 S-3 S-4 S-7 S-11 · M-1 · K-1…K-4 (เหตุผลตามหัวข้อ "เขียวก่อนมีงาน")
 - `pnpm fitness` 54/54 (FINDINGS 0)
+
+---
+
+# ผู้สร้าง รอบ 1 (builder r1 · 3 ธ.ค. 2569 · เลน l4 · `wip/trips-a1.4`)
+
+## รูปที่ผู้สร้างเลือก (ใบ/มติไม่ระบุ — ให้ผู้เขียนข้อสอบรัดตามนี้)
+**trips (facade §5.3 · ในธุรกรรมของผู้เรียก)**
+- `agentHoldInTx(tx, ctx AGENT, {departureId, qty, idempotencyKey, policy}, policies?)` → `{ok:true, value:{holdId, purpose, qtyAllot, qtyPublic, allotmentId, requestId, expiresAt(ISO), agentLeft, duplicated}}` · อาร์กิวเมนต์ที่ 4 = ผล `loadCapacityPolicies` (ไม่มี ⇒ แคช ⇒ ไม่มี ⇒ VALIDATION POLICIES_REQUIRED) · policy ของเอเจนซี่อื่น ⇒ FORBIDDEN
+  - ลำดับ: ctx (`parseAgentCtx`) → input → 0 advisory `trips-agentcap:<agent>` → คีย์ซ้ำ (แฮชต่าง ⇒ IDEMPOTENCY_CONFLICT · hold เดิม ACTIVE ⇒ ผลเดิม duplicated) → 0′ `AgentAccount FOR SHARE` (`agentGateTx`: ร้านอื่น/ไม่มี ⇒ NOT_FOUND · สถานะ ⇒ AGENT_SUSPENDED · หน่วย ⇒ SLOT_CLOSED AGENT_NOT_IN_UNIT) → (hold เดิมไม่ ACTIVE ⇒ ผลเดิม duplicated หลังผ่านประตูบัญชี) → เพดาน A17 → สินค้า FOR SHARE → หยุดขายทั้งสินค้า → 1a → blockOf(ช่องทาง, agentAccountId) → หยุดขายระบุรอบ → 1b → (2) `holdFromReservedSql` → (1) `holdSeatsSql` → (2b) `holdFromAllotTx` → 2a INSERT hold → event created (+agentAccountId) → 2a′ INSERT AgentRequest + event
+  - เพดาน A17 นับ **หลัง** 0′ (ใบวางการนับไว้ "ชั้น 0" — ยังอยู่ใต้ advisory เดียวกัน ⇒ I8 ไม่เปลี่ยน · เหตุ: บัญชีถูกระงับได้ AGENT_SUSPENDED ก่อน HOLD_LIMIT) · `details {reason AGENT_SEATS_CAP, count, limit}`
+  - ชนิดผลพลาด: INSUFFICIENT_ALLOTMENT `{allotLeft}` · SOLD_OUT `{publicLeft}` · หยุดขาย SLOT_CLOSED `{reason AGENT_STOP_SELL}` · JSON stopSell ของรอบ ⇒ SLOT_CLOSED (ไม่มี reason · blockAbort เดิม)
+- `agentReleaseInTx(tx, ctx AGENT, {holdId}, policies?)` → `{ok, value:{holdId, status RELEASED, duplicated, requestId?}}` · releasedReason `AGENT_RELEASED`
+- `decideAgentRequestInTx(tx, ctx STAFF/SYSTEM, {requestId, decision, note?, holdMinutes}, policies?)` → คืนตรง `{settled, fail?, replayed}` · decidedById = ctx.actor.userId (SYSTEM ⇒ null) · audit `agency.request.approve|reject` (USER)
+  - **ข้อเบี่ยง (never throws)**: คืนค่าทุกผลทางธุรกิจ แต่ยังโยน CapacityAbort เมื่อ ctx ผิด (AGENT ⇒ FORBIDDEN) · input ผิด (VALIDATION) · คำขอ/hold ไม่พบหรือหน่วยอื่น (NOT_FOUND — ชนิดผลไม่มีช่องให้) · อนุมัติแต่ไม่มีค่าตั้งของรอบทั้งอาร์กิวเมนต์และแคช (VALIDATION POLICIES_REQUIRED — ต้องใช้ T6 ตัดสิน "เลยปิดรับของช่องทางของ hold") · 40P01 ฯลฯ ตามปกติ
+  - คำขอจบแล้ว: ผลเดียวกัน ⇒ `{settled, replayed:true}` · ผลต่าง ⇒ `{settled: สถานะปัจจุบัน, fail REQUEST_NOT_PENDING}` · AGENT_SUSPENDED / DEPARTURE_CLOSED ⇒ `settled "PENDING"`
+  - HOLD_GONE: hold EXPIRED ⇒ คำขอ EXPIRED · RELEASED/อื่น ⇒ CANCELLED · **ACTIVE แต่เลยเวลา (มติ §15)** ⇒ กวาด hold นั้นใน tx เดียวกัน (`sweepDeparturesTx` ของ hold เดียว · hold EXPIRED + คำขอ EXPIRED + event) — ไม่ปล่อย I9b ค้าง · ปฏิเสธบน hold ที่เลยเวลาแต่ยัง ACTIVE ⇒ ปล่อยได้ (REJECTED)
+  - ตรวจรอบตอนอนุมัติ = `blockOf(d, pol, tz, hold.channel, now, fullIsOpen=true, agentAccountId)` (สถานะ/เริ่มแล้ว/ปิดรับช่องทาง/JSON stopSell) · ไม่ตรวจ `AgentStopSell` ตอนอนุมัติ (ใบไม่ระบุ)
+- `extendAgentHoldInTx(tx, ctx, {holdId, holdMinutes})` → `{ok, value:{holdId, expiresAt}}` · ctx AGENT ⇒ FORBIDDEN EXTEND_STAFF_ONLY · ต่อได้เฉพาะ purpose AGENT_HOLD (อื่น ⇒ STATE_CONFLICT PURPOSE_NOT_EXTENDABLE) · ใช้ `extendCoreTx` เดิม + พารามิเตอร์ `agentMinutes` (ทางพนักงาน `extendHold` เดิมบน hold เอเจนซี่ยังได้ PURPOSE_NOT_EXTENDABLE)
+- `agentSlotsOf(ctx STAFF/SYSTEM, {productId, from, to, agentAccountId, channel})` → array ตรง `{slotId, localDate, startsAt, publicLeft, allotLeft, releaseAt, saleBlock}` · ช่วง ≤ 62 วัน · รอบ CANCELLED อยู่ในผล saleBlock "STATUS" · publicLeft = 0 เมื่อ saleBlock ไม่ว่าง · allotLeft ตามสูตร §1.1 เสมอ · saleBlock = STATUS|STARTED|CUTOFF|STOP_SELL → AGENT_SUSPENDED|AGENT_NOT_IN_UNIT → AGENT_STOP_SELL · บัญชีร้านอื่น ⇒ Failure NOT_FOUND
+- `runRequestsReconcile(now, {tenantIds?, signal?, deadline?})` → `{checked, reconciled, more, failed}` · พบ > 0 ⇒ ops WARN (`trips.jobs`)
+- event: `settleRequestsTx` ยิงเองทุกครั้งที่ปิดคำขอ — EXPIRED ⇒ `agency.request.expired {requestId}` · CANCELLED/REJECTED ⇒ `agency.request.decided {requestId, status}` (รวมพนักงานปล่อย hold ของคำขอ = decided CANCELLED) · อนุมัติ ⇒ decided APPROVED · `trips.hold.created/expired` มี agentAccountId เมื่อเป็น hold เอเจนซี่
+- ไม่แก้ webhooks/labels.ts (ได้ event จาก spread ของ automation/labels)
+**agency**
+- `requests.ts` (facade agency): `listAgentRequests(ctx, input?, opts?)` → `{ok, items:[{id, agent{code, displayName}, product{id, title}, localDate, qty, status, holdExpiresAt, createdAt}]}` · `decideAgentRequest` → `{ok, requestId, status, replayed}` · fail ⇒ `BAD_STATE reason <fail>` · `extendAgentHold` → `{ok, holdId, expiresAt}` · ไฟล์นี้ถือตัวช่วยร่วม (ตัวโหลด AgentSellPolicy = ค่าตั้ง ณ {หน่วย สินค้า ระดับ เอเจนซี่} + แม่แบบเปิดที่ครอบวัน · ตัวแปลงผลพลาด trips · ตัวห่อ tx)
+- `agent-sell.ts` (ส่งออกทาง agent-side.ts เท่านั้น): actor `{agentUserId}` → `entry.listAgentAccountsOfUser` → ร้านที่พบเป้าหมาย · บทบาท OWNER/ADMIN/SALES · input มี `channel?` (ไม่ส่ง = AGENT_PORTAL) · rate limit ใช้นาฬิกา opts.now · `placeAgentHold` → `{ok, holdId, status HELD|REQUESTED, requestId?, expiresAt, qtyAllot, qtyPublic}` · `releaseAgentHold` → `{ok, holdId, requestId?, replayed}` · `cancelAgentRequest` → `{ok, requestId, replayed}` (อนุมัติแทรก ⇒ rollback + REQUEST_NOT_PENDING) · `listMyHolds(actor, opts?)` (ไม่มี input) → `{ok, items}` · `agentAvailability` → `{ok, items:[{slotId, localDate, agentLeft, allotLeft, releaseAt, requestFirst, saleBlock}]}` (ไม่ส่ง publicLeft เลย) · บัญชีระงับ ⇒ ok ทุกแถว agentLeft 0
+- ตัวแปลงผลพลาด (H5 · มติ §15): NOT_FOUND/HOLD_NOT_FOUND ⇒ NOT_FOUND · รหัสที่อยู่ใน AGENCY_ERROR_CODES (IDEMPOTENCY_CONFLICT RATE_LIMITED BUSY FORBIDDEN VALIDATION) ⇒ code ตรง · อื่น ⇒ BAD_STATE reason = details.reason ?? รหัส (หยุดขาย ⇒ AGENT_STOP_SELL · เพดาน ⇒ AGENT_SEATS_CAP · ระงับ ⇒ AGENT_SUSPENDED)
+- audit ฝั่งเอเจนซี่: `agency.hold.place|agency.hold.release|agency.request.cancel` actorType SYSTEM actorId = AgentAccountMember.id · after ไม่มี id แบบ uuid (Z-3 regex เบอร์โทร `0[689][0-9]{8}` จับ uuid hex ที่มีเลขติดกัน — รันแรกแดง 4 แถวจาก `holdId/requestId` ใน after ⇒ ตัดออก)
+- **ไม่แตะ `agency/allotment.ts` / `allotment-core.ts`** (งบ §15 +30/+15 ไม่ได้ใช้ · ตัวช่วยร่วมอยู่ requests.ts) — ตาราง A14A2_FILES ไม่ต้องเพิ่มแถวสองไฟล์นี้
+
+## ข้อเบี่ยง/ข้อสงสัยอื่น
+1. คีย์ซ้ำที่ hold เดิมไม่ ACTIVE: ผ่านประตูบัญชี (0′) แล้วคืนผลเดิม duplicated (ไม่ประเมินเพดาน/ที่นั่ง — INSERT ซ้ำคีย์เดิมทำไม่ได้อยู่แล้ว)
+2. หยุดขายอ่านด้วยฟังก์ชันเดียว `agentStopSellsTx` สองครั้ง (ทั้งสินค้าหลังสินค้า FOR SHARE · ระบุรอบหลัง 1a) ตาม §4.1
+3. งานสำรอง `runRequestsReconcile` อยู่ jobs.ts +44 (มติ §15 ให้ +80 · ตารางเลน A14A2_FILES ยัง +24 ⇒ S-1 แดงจนผู้เขียนข้อสอบปรับ)
+4. ปฏิเสธ/ถอนไม่ส่ง policies ⇒ เสนอรายการรอจากแคชเท่านั้น (ไม่มี = ไม่เสนอ · งาน 5 นาทีเป็นตัวสำรอง)
+
+## §4.4 ตัวเลขจากโค้ด (ข้อสอบ EX ที่เขียว · ฐานเลน)
+- ก (EX-1): 24/0/0/10 pub 14 → 24/6/0/10 pub 8 → PTD ถือ 6 = qtyAllot 6 ⇒ 24/6/6/4 · 10/0/6/0 pub 8 → แปลง 24/12/0/4 · 10/6/0/0 → BP 3 สาธารณะ+แปลง 24/15/0/4 pub 5 → งานคืน 24/15/0/0 · 10/6/0/0 rel 4 pub 9 · agentLeft PTD·BP = 24·14 18·8 12·8 12·8 9·5 9·9 ✓
+- ข (EX-2/EX-3): 24/4/0/10 → ถือ 3 (หมด 14 พ.ย. 09:00) 24/4/3/7 → คืน 7 ⇒ 24/4/3/0 pub 17 → หมดเวลา 24/4/0/0 · 10/0/0/3 rel 7 pub 20 · 3ค 24/4/0/10 pub 10 · 3ง กวาดก่อน 24/4/0/10 แล้วคืน 10 pub 20 ✓
+- จ (EX-5) · ฉ (EX-6) · ซ (EX-7) ตรงตาราง ✓
+- ค (EX-4/H-2/H-3/H-4): **ยังไม่ได้ยืนยัน** — ฟิกซ์เจอร์ของข้อสอบพังก่อนถึงโค้ด (ดูข้างล่าง) · ทางผสมโควตา+สาธารณะยืนยันผ่าน Q-13 (5+1) และ ST-2
+
+## ข้อสอบที่ผู้สร้างเห็นว่าผิด (ไม่ได้แก้)
+- **H-2 H-3 H-4 EX-4 (stateC / mk ของ EX-4)**: `mkDep({sold: 15})` แล้ว `fxAllot(d, …, 10)` ทำ `reserved + 10` ก่อนปรับ `used = 6` ⇒ 15 + 10 = 25 > 24 ⇒ CHECK `TripDeparture_counters_capacity_check` โยนใน**ฟิกซ์เจอร์** (แถว AgentAllotment ถูกสร้างแล้วแต่ reserved ไม่ขยับ ⇒ INFO "I2 … r0 Σ10" ค้างทุกข้อหลังจากนั้น) · แก้: ตั้ง used ก่อน หรือ fxAllot 4 แล้วตั้ง qty 10/used 6
+- **EV-2**: hold ทั้ง 5 ใบของ `mk()` หมดเวลาพร้อมกันที่ NOW+120 ⇒ `sweep(NOW+120)` ทำ hold ของ e และ w เป็น EXPIRED ด้วย ⇒ `fxBreakHold(e.h)` โยน "ไม่มี hold ACTIVE" (และ `aRel(w)` จะได้ HOLD_EXPIRED) · แก้: ให้ c หมดก่อน (requestHours ต่าง) หรือทำ e/w ก่อนกวาด
+- S-1: jobs.ts +44 เกินตารางเลน +24 (มติ §15 ให้ +80)
+- ชนิดผล `DecideValue` ส่งออกทาง facade trips ชื่อ `AgentRequestDecideValue` (ชื่อ `DecideValue` ชนกับชนิดเดิมใน index.ts)
+
+## ผลรันของผู้สร้าง (ฐานเลน l4 · ก่อน commit · log ใน `scratchpad/a14a2/`)
+- `qc-trips-a1.4a2`: รันแรก 107/114 (แดง S-1 H-2 H-3 H-4 EV-2 EX-4 Z-3) → ตัด uuid ออกจาก audit after (Z-3) → รันสอง **108/114** · notBuilt 0 · broken 0 · แดง S-1 H-2 H-3 H-4 EV-2 EX-4 (ทั้งหมดอยู่ในหัวข้อ "ข้อสอบที่ผู้สร้างเห็นว่าผิด" + S-1 ตารางงบ jobs) · ST 12/12 · ไม่มี 40P01
+- `qc-trips-a1.4a1`: 119/120 · แดง S-1 (capacity-service/requests/agent-sell นอกตาราง a1 = ORACLE-EDIT แผนข้อ 1 ที่อนุมัติ §15)
+- `qc-trips-t0.4`: 107/107
+- `qc-trips-a1.3`: 120/121 · แดง S-6 (ไฟล์ใหม่ requests.ts/agent-sell.ts ยังไม่ commit ตอนรัน ⇒ `fromA14Lane` นับ "ยังไม่ commit" · คาดว่าเขียวหลัง commit — ไม่ได้รันซ้ำ)
+- typecheck: ครั้งแรก 2 error (ชื่อ `DecideValue` ซ้ำใน trips/index.ts · exit 2) → แก้ → ครั้งที่สอง **0 error · exit 0**
+- `pnpm fitness` 54/54 · F5 คง 54 · F17.1 ✅ · FINDINGS 0

@@ -13,7 +13,7 @@ import { logOps } from "@/lib/core/ops";
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
 import { SELL_CHANNELS, type AvailabilityRow, type CapacityRowRef, type LineRequest, type SellResult } from "@/lib/core/sellable";
 import { resolveSettings, resolveSettingsMany } from "@/lib/core/settings";
-import { LIST_SPAN_MAX_DAYS, LOCK_RETRIES, QTY_MAX, RATE_WINDOW_MS, inclusiveDaysBetween, publicLeftOf, type HoldDurations } from "./capacity-core";
+import { AGENT_SELL_CHANNELS, LIST_SPAN_MAX_DAYS, LOCK_RETRIES, QTY_MAX, RATE_WINDOW_MS, agentAccountAdmits, inclusiveDaysBetween, publicLeftOf, type HoldDurations } from "./capacity-core";
 import {
   CapacityAbort,
   DEP_COLS,
@@ -61,6 +61,7 @@ import {
 import { cutoffFor, type SaleBlockReason, type T6Value } from "./departures-core";
 import { isYmd } from "./json-schemas";
 import { systemGate } from "./resources";
+import { agentSlotFactsOf } from "./quota"; // TRIPS A1.4a2 ▸ ข้อเท็จจริงของเอเจนซี่ (บัญชี · โควตา · หยุดขาย) ◂
 
 // ── T0.4 capacity ──
 // ═══════════════════════ หน่วย · client ═══════════════════════
@@ -363,6 +364,48 @@ export async function listAvailability(ctx: unknown, input: unknown): Promise<Se
   try {
     const pols = await policiesFor(g, rows, pc.c.clock.now);
     return { ok: true, value: rows.map((d) => availabilityOf(d, pols.departures[d.id], g.tz, pc.c.channel, pc.c.clock.now)) };
+  } catch (e) {
+    if (e instanceof CapacitySettingsInvalid) return settingsInvalid(e);
+    throw e;
+  }
+}
+
+// ═══════════════════════ ที่ว่างของเอเจนซี่ (TRIPS A1.4a2 · ใบ A1.4 §1.8 §5.3) ═══════════════════════
+export type AgentSlotRow = { slotId: string; localDate: string; startsAt: string; publicLeft: number; allotLeft: number; releaseAt: string | null; saleBlock: string | null };
+const agentSlotsInput = z.strictObject({ productId: ID, from: z.string().refine(isYmd), to: z.string().refine(isYmd), agentAccountId: ID, channel: z.enum(SELL_CHANNELS) });
+/**
+ * ตัวอ่าน (ctx STAFF/SYSTEM ของหน่วย · คืน array ตรง แบบ H3): ต่อรอบของสินค้าในช่วง ≤ 62 วัน — publicLeft (0 เมื่อขายไม่ได้) · allotLeft ของเอเจนซี่นี้
+ * (0 เมื่อคืนแล้ว/เลย releaseAt · MINOR-5) · saleBlock = เหตุขายไม่ได้ของช่องทาง (STATUS STARTED CUTOFF STOP_SELL) → บัญชี (AGENT_SUSPENDED · AGENT_NOT_IN_UNIT) →
+ * AGENT_STOP_SELL · ไม่มีตัวเลขของเอเจนซี่อื่น · agency คิด agentLeft = saleBlock ? 0 : allotLeft + (freeSale ? publicLeft : 0)
+ */
+export async function agentSlotsOf(ctx: unknown, input: unknown): Promise<AgentSlotRow[] | Failure> {
+  const pc = parseCtx(ctx);
+  if (!pc.ok) return pc;
+  const so = staffOnly(pc.c);
+  if (so) return so;
+  const p = agentSlotsInput.safeParse(input);
+  if (!p.success) return invalidInput(p.error);
+  const v = p.data;
+  if (!AGENT_SELL_CHANNELS.includes(v.channel)) return sellFail("VALIDATION", { field: "channel" });
+  const span = inclusiveDaysBetween(v.from, v.to);
+  if (span < 1 || span > LIST_SPAN_MAX_DAYS) return sellFail("VALIDATION", { fields: ["to"], maxDays: LIST_SPAN_MAX_DAYS });
+  const g = await gateOf(pc.c);
+  if (!g) return sellFail("NOT_FOUND");
+  const now = pc.c.clock.now;
+  const rows = await unitClient(g).$queryRaw<AvRow[]>`
+    SELECT ${DEP_COLS}, p."status" AS "productStatus", o."active" AS "optionActive" ${AV_FROM}
+    WHERE d."tenantId" = ${g.tenantId} AND d."unitId" = ${g.unitId} AND d."productId" = ${v.productId} AND d."localDate" >= ${v.from}::date AND d."localDate" <= ${v.to}::date
+    ORDER BY d."startsAt", d."id"`;
+  const f = await agentSlotFactsOf(unitClient(g), g, { agentAccountId: v.agentAccountId, productId: v.productId, channel: v.channel, now, slotIds: rows.map((d) => d.id) });
+  if (!f.account) return sellFail("NOT_FOUND");
+  const accBlock = agentAccountAdmits(f.account, g.unitId) ? null : f.account.status !== "ACTIVE" ? "AGENT_SUSPENDED" : "AGENT_NOT_IN_UNIT";
+  try {
+    const pols = await policiesFor(g, rows, now);
+    return rows.map((d) => {
+      const saleBlock = (staffSellable(d) ? blockOf(d, pols.departures[d.id], g.tz, v.channel, now, true, v.agentAccountId) : "STATUS") ?? accBlock ?? (f.stopped(d.id) ? "AGENT_STOP_SELL" : null);
+      const a = f.allots.get(d.id);
+      return { slotId: d.id, localDate: d.localDate, startsAt: d.startsAt.toISOString(), publicLeft: saleBlock === null ? publicLeftOf(d) : 0, allotLeft: a?.allotLeft ?? 0, releaseAt: a?.releaseAt ?? null, saleBlock };
+    });
   } catch (e) {
     if (e instanceof CapacitySettingsInvalid) return settingsInvalid(e);
     throw e;

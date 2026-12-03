@@ -22,22 +22,30 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { emitOutboxMany } from "@/lib/core/outbox";
 import type { SellResult } from "@/lib/core/sellable";
-import { publicLeftOf } from "./capacity-core";
+import { agentAccountAdmits, publicLeftOf } from "./capacity-core";
 import {
   CapacityAbort,
   REASON_TH,
   asTx,
+  audit,
+  blockOf,
+  departurePolicyOf,
   expectRows,
+  extendCoreTx,
   gateOfTx,
   invalidInput,
   lockDeparture,
+  offerNextInTx,
   parseCtx,
+  readHold,
+  releaseLockedHold,
   releaseSeatsSql,
   reserveSeatsSql,
   returnSoldSql,
   returnSoldToReservedSql,
   sellFail,
   staffOnly,
+  sweepDeparturesTx,
   unholdToReservedSql,
   unreserveSeatsSql,
   type Clock,
@@ -45,6 +53,7 @@ import {
   type Ctx,
   type DepRow,
   type Failure,
+  type CapacityPolicies,
   type Gate,
   type Tx,
 } from "./capacity";
@@ -114,10 +123,10 @@ async function lock1a(t: Tx, g: Gate, departureId: string): Promise<DepRow> {
   return d;
 }
 const ALLOT_COLS = Prisma.raw(`"id", "agentAccountId", "qty", "used", "held", "returnedToPublic", "releaseAt", "releasedAt"`);
-/** 1b: แถวโควตาของเอเจนซี่บนรอบนี้ (FOR UPDATE · หลัง 1a) */
-async function lockAllotOfAgent(t: Tx, g: Gate, departureId: string, agentAccountId: string): Promise<AllotRow | null> {
+/** 1b: แถวโควตาของเอเจนซี่บนรอบนี้ (FOR UPDATE · หลัง 1a) · lock = false ⇒ อ่านไม่ล็อก (ผลของคีย์ซ้ำ · A1.4a2) */
+export async function lockAllotOfAgent(t: Tx, g: Gate, departureId: string, agentAccountId: string, lock = true): Promise<AllotRow | null> {
   const rows = await t.$queryRaw<AllotRow[]>`
-    SELECT ${ALLOT_COLS} FROM "AgentAllotment" WHERE "tenantId" = ${g.tenantId} AND "agentAccountId" = ${agentAccountId} AND "productKind" = 'TRIP' AND "slotId" = ${departureId} FOR UPDATE`;
+    SELECT ${ALLOT_COLS} FROM "AgentAllotment" WHERE "tenantId" = ${g.tenantId} AND "agentAccountId" = ${agentAccountId} AND "productKind" = 'TRIP' AND "slotId" = ${departureId} ${lock ? Prisma.sql`FOR UPDATE` : Prisma.empty}`;
   return rows[0] ?? null;
 }
 /** 1b: แถวโควตาตาม id บนรอบนี้ (FOR UPDATE · หลัง 1a) */
@@ -128,7 +137,7 @@ async function lockAllotById(t: Tx, g: Gate, departureId: string, allotmentId: s
   if (!a) throw new CapacityAbort("NOT_FOUND");
   return a;
 }
-const allotLeftOf = (a: { qty: number; used: number; held: number; returnedToPublic: number; releaseAt: Date | null; releasedAt: Date | null }, now: Date): number =>
+export const allotLeftOf = (a: { qty: number; used: number; held: number; returnedToPublic: number; releaseAt: Date | null; releasedAt: Date | null }, now: Date): number =>
   a.releasedAt === null && a.releaseAt !== null && a.releaseAt.getTime() > now.getTime() ? a.qty - a.used - a.held - a.returnedToPublic : 0;
 
 /** D.1(7) ขาเพิ่ม (ฝั่งรอบ): รอบต้อง OPEN/GUARANTEED (FULL/ไม่พอ ⇒ SOLD_OUT · อื่น ⇒ SLOT_CLOSED) แล้ว reserved + n ใต้ความจุ */
@@ -344,14 +353,27 @@ export async function convertAllotTx(t: Tx, g: Gate, departureId: string, allotm
     RETURNING "id"`;
   expectRows(rows, "STATE_CONFLICT", { reason: "INTEGRITY" }, "ALLOT_HELD_BELOW_HOLDS");
 }
-/** 2a′ ปิดคำขอของ hold (CAS PENDING → to) ในธุรกรรมเดียวกับการปล่อย/กวาด (Q-3 · I9) · คืนจำนวนที่ปิด */
+/**
+ * 2a′ ปิดคำขอของ hold (CAS PENDING → to) ในธุรกรรมเดียวกับการปล่อย/กวาด/ปฏิเสธ (Q-3 · I9) · คืนจำนวนที่ปิด ·
+ * A1.4a2 §5.8: EXPIRED ⇒ agency.request.expired {requestId} · CANCELLED/REJECTED ⇒ agency.request.decided {requestId, status} (ถอน = CANCELLED · มติ §15)
+ */
 export async function settleRequestsTx(t: Tx, g: Gate, holdIds: readonly string[], to: "CANCELLED" | "EXPIRED" | "REJECTED"): Promise<number> {
   if (!holdIds.length) return 0;
   const rows = await t.$queryRaw<{ id: string }[]>`
     UPDATE "AgentRequest" SET "status" = ${to}, "updatedAt" = now()
     WHERE "tenantId" = ${g.tenantId} AND "holdId" = ANY(${[...holdIds]}::text[]) AND "status" = 'PENDING'
     RETURNING "id"`;
+  await requestEvents(t, g, rows.map((r) => r.id), to);
   return rows.length;
+}
+const REQ_CREATED = "agency.request.created";
+const REQ_DECIDED = "agency.request.decided";
+const REQ_EXPIRED = "agency.request.expired";
+async function requestEvents(t: Tx, g: Gate, ids: readonly string[], status: string): Promise<void> {
+  if (!ids.length) return;
+  const type = status === "EXPIRED" ? REQ_EXPIRED : REQ_DECIDED;
+  const payload = (id: string) => (status === "EXPIRED" ? { requestId: id } : { requestId: id, status });
+  await emitOutboxMany(t, [...ids].sort().map((id) => ({ tenantId: g.tenantId, unitId: g.unitId, type, idempotencyKey: `${type}:${id}`, payload: payload(id) })));
 }
 
 const returnAllotInput = z.strictObject({ departureId: ID, allotmentId: ID, qty: QTY1, returnToQuota: z.boolean() });
@@ -446,4 +468,153 @@ export async function departuresForBlock(ctx: unknown, input: unknown): Promise<
       AND (${v.optionId ?? null}::text IS NULL OR d."optionId" = ${v.optionId ?? null}) AND d."localDate" BETWEEN ${v.from}::date AND ${v.to}::date
     GROUP BY d."id" ORDER BY d."localDate", d."startsAt", d."id"`;
   return rows.map((x) => ({ departureId: x.departureId, localDate: x.localDate, startsAt: new Date(x.startsAt).toISOString(), status: x.status, hasAllotmentFor: x.hasAllotmentFor }));
+}
+
+// ═══════════════════════ ผู้กระทำ AGENT · คิวคำขอ (TRIPS A1.4a2 · ใบ A1.4 §1.4–§1.6 §4.1 §5.3) ═══════════════════════
+type AccountGate = { status: string; unitIds: string[] };
+async function agentAccountTx(db: Tx, g: Gate, agentAccountId: string, lock: boolean): Promise<AccountGate | null> {
+  const rows = await db.$queryRaw<AccountGate[]>`
+    SELECT "status", "unitIds" FROM "AgentAccount" WHERE "id" = ${agentAccountId} AND "tenantId" = ${g.tenantId} ${lock ? Prisma.sql`FOR SHARE` : Prisma.empty}`;
+  return rows[0] ?? null;
+}
+/** 0′ ประตูบัญชี (ก่อนล็อกรอบใด · §4.1): ร้านอื่น/ไม่มี ⇒ NOT_FOUND · ไม่ผ่าน agentAccountAdmits ⇒ AGENT_SUSPENDED (สถานะ) | SLOT_CLOSED AGENT_NOT_IN_UNIT (หน่วย) */
+export async function agentGateTx(t: Tx, g: Gate, agentAccountId: string): Promise<void> {
+  const a = await agentAccountTx(t, g, agentAccountId, true);
+  if (!a) throw new CapacityAbort("NOT_FOUND");
+  if (agentAccountAdmits(a, g.unitId)) return;
+  throw a.status !== "ACTIVE" ? new CapacityAbort("AGENT_SUSPENDED") : new CapacityAbort("SLOT_CLOSED", { reason: "AGENT_NOT_IN_UNIT" });
+}
+/**
+ * หยุดขายที่มีผล (§1.6): liftedAt IS NULL · from ≤ now < to · เอเจนซี่นี้หรือทุกเอเจนซี่ · ช่องทางนี้หรือทุกช่องทาง · ทั้งสินค้า (slotId NULL) หรือรอบใน slotIds ·
+ * คืน slotId ของแถวที่ตรง (null = ทั้งสินค้า) — ทางถือเรียกหลัง สินค้า FOR SHARE (ทั้งสินค้า) และหลัง 1a (ระบุรอบ · MINOR-11)
+ */
+export async function agentStopSellsTx(db: Tx, g: Gate, s: { agentAccountId: string; productId: string; channel: string; now: Date; slotIds: readonly string[] }): Promise<(string | null)[]> {
+  const iso = s.now.toISOString();
+  const rows = await db.$queryRaw<{ slotId: string | null }[]>`
+    SELECT "slotId" FROM "AgentStopSell"
+    WHERE "tenantId" = ${g.tenantId} AND "productKind" = 'TRIP' AND "liftedAt" IS NULL AND "from" <= ${iso}::timestamp AND ("to" IS NULL OR "to" > ${iso}::timestamp)
+      AND ("agentAccountId" IS NULL OR "agentAccountId" = ${s.agentAccountId}) AND ("channel" IS NULL OR "channel" = ${s.channel})
+      AND (("slotId" IS NULL AND "productId" = ${s.productId}) OR ("slotId" = ANY(${[...s.slotIds]}::text[]) AND ("productId" IS NULL OR "productId" = ${s.productId})))`;
+  return rows.map((r) => r.slotId);
+}
+/** (2b) ถือจากโควตา — 0 แถว ⇒ INSUFFICIENT_ALLOTMENT · คืน allotLeft หลังถือ */
+export async function holdFromAllotTx(t: Tx, g: Gate, departureId: string, agentAccountId: string, allotmentId: string, n: number, clock: Clock): Promise<number> {
+  const rows = await t.$queryRaw<{ allotLeft: number }[]>`
+    UPDATE "AgentAllotment" SET "held" = "held" + ${n}, "updatedAt" = now()
+    WHERE "id" = ${allotmentId} AND "tenantId" = ${g.tenantId} AND "agentAccountId" = ${agentAccountId} AND "productKind" = 'TRIP' AND "slotId" = ${departureId}
+      AND "releasedAt" IS NULL AND "releaseAt" > ${clock.iso}::timestamp AND "used" + "held" + "returnedToPublic" + ${n} <= "qty"
+    RETURNING ("qty" - "used" - "held" - "returnedToPublic")::int AS "allotLeft"`;
+  return expectRows(rows, "INSUFFICIENT_ALLOTMENT").allotLeft;
+}
+/** 2a′ INSERT คำขอ "ต้องขอก่อน" ของ hold (ธุรกรรมเดียวกับ hold · คีย์ = คีย์ของ hold · payload {}) + event created */
+export async function insertAgentRequestTx(
+  t: Tx,
+  g: Gate,
+  r: { holdId: string; agentAccountId: string; agentUserId: string; productId: string; slotId: string; qty: number; idempotencyKey: string },
+): Promise<string> {
+  const id = `ar_${randomUUID().replace(/-/g, "")}`;
+  const rows = await t.$queryRaw<{ id: string }[]>`
+    INSERT INTO "AgentRequest" ("id", "tenantId", "agentAccountId", "requestedByAgentUserId", "kind", "payload", "holdId", "productKind", "productId", "slotId", "qty", "status",
+      "expiresAt", "idempotencyKey", "createdAt", "updatedAt")
+    VALUES (${id}, ${g.tenantId}, ${r.agentAccountId}, ${r.agentUserId}, 'BOOKING', '{}'::jsonb, ${r.holdId}, 'TRIP', ${r.productId}, ${r.slotId}, ${r.qty}, 'PENDING',
+      NULL, ${r.idempotencyKey}, now(), now())
+    ON CONFLICT DO NOTHING RETURNING "id"`;
+  expectRows(rows, "IDEMPOTENCY_CONFLICT", { sameRequest: false });
+  const payload = { requestId: id, holdId: r.holdId, slotId: r.slotId, qty: r.qty, agentAccountId: r.agentAccountId };
+  await emitOutboxMany(t, [{ tenantId: g.tenantId, unitId: g.unitId, type: REQ_CREATED, idempotencyKey: `${REQ_CREATED}:${id}`, payload }]);
+  return id;
+}
+export async function requestIdOfHoldTx(t: Tx, g: Gate, holdId: string): Promise<string | null> {
+  const rows = await t.$queryRaw<{ id: string }[]>`SELECT "id" FROM "AgentRequest" WHERE "tenantId" = ${g.tenantId} AND "holdId" = ${holdId}`;
+  return rows[0]?.id ?? null;
+}
+
+type ReqRow = { id: string; status: string; holdId: string | null; agentAccountId: string };
+const readRequestTx = async (t: Tx, g: Gate, id: string): Promise<ReqRow | null> =>
+  (await t.$queryRaw<ReqRow[]>`SELECT "id", "status", "holdId", "agentAccountId" FROM "AgentRequest" WHERE "id" = ${id} AND "tenantId" = ${g.tenantId} AND "kind" = 'BOOKING'`)[0] ?? null;
+export type DecideValue = { settled: string; fail?: "AGENT_SUSPENDED" | "DEPARTURE_CLOSED" | "HOLD_GONE" | "REQUEST_NOT_PENDING"; replayed: boolean };
+/** คำขอที่จบแล้ว: ผลเดียวกันซ้ำ ⇒ replayed · ผลต่าง ⇒ REQUEST_NOT_PENDING (§4.3) */
+const notPending = (status: string, decision: "APPROVE" | "REJECT"): DecideValue =>
+  status === (decision === "APPROVE" ? "APPROVED" : "REJECTED") ? { settled: status, replayed: true } : { settled: status, fail: "REQUEST_NOT_PENDING", replayed: false };
+/** hold ของคำขอไม่ ACTIVE/เลยเวลา (ใต้ 1a): เลยเวลาแต่ยังไม่กวาด ⇒ กวาด hold นี้ (EXPIRED · มติ §15) · EXPIRED ⇒ EXPIRED · อื่น ⇒ CANCELLED — commit แล้วคืน HOLD_GONE */
+async function holdGoneTx(t: Tx, g: Gate, c: Ctx, departureId: string, holdId: string, policies: CapacityPolicies | undefined): Promise<DecideValue> {
+  const h = await readHold(t, g, holdId);
+  if (h?.status === "ACTIVE" && h.expiresAt.getTime() <= c.clock.now.getTime()) await sweepDeparturesTx(t, g, [{ departureId, holdIds: [holdId] }], policies, c.clock);
+  else if (h?.status !== "ACTIVE") await settleRequestsTx(t, g, [holdId], h?.status === "EXPIRED" ? "EXPIRED" : "CANCELLED");
+  const r = await t.$queryRaw<{ status: string }[]>`SELECT "status" FROM "AgentRequest" WHERE "tenantId" = ${g.tenantId} AND "holdId" = ${holdId}`;
+  return { settled: r[0]?.status ?? "PENDING", fail: "HOLD_GONE", replayed: false };
+}
+const decideInput = z.strictObject({ requestId: ID, decision: z.enum(["APPROVE", "REJECT"]), note: z.string().trim().max(200).optional(), holdMinutes: z.number().int().min(1).max(525_600) });
+/**
+ * ร้านตัดสินคำขอ (§1.4 · ctx STAFF/SYSTEM) — คืนค่าตรง ไม่โยนผลทางธุรกิจ (มติ §15: commit แล้วคืน fail) · คำขอ/hold ไม่พบ/หน่วยอื่น ⇒ โยน NOT_FOUND
+ * อนุมัติ: อ่านไม่ล็อก → 0′ บัญชี FOR SHARE (ไม่ผ่าน ⇒ AGENT_SUSPENDED คง PENDING) → 1a → อ่านคำขอซ้ำใต้ 1a → ปิดรับของช่องทางของ hold ⇒ DEPARTURE_CLOSED →
+ * 2a CAS hold AGENT_REQUEST → AGENT_HOLD (expiresAt = now + holdMinutes) (0 แถว ⇒ HOLD_GONE) → 2a′ CAS คำขอ APPROVED → 2h · ปฏิเสธ: 1a → ปล่อย hold (REJECTED)
+ */
+export async function decideAgentRequestInTx(tx: unknown, ctx: unknown, input: unknown, policies?: CapacityPolicies): Promise<DecideValue> {
+  const { t, c, g } = await open(tx, ctx);
+  const v = parseIn(decideInput, input);
+  const r0 = await readRequestTx(t, g, v.requestId);
+  const h0 = r0?.holdId ? await readHold(t, g, r0.holdId) : null;
+  if (!r0 || !h0) throw new CapacityAbort("NOT_FOUND");
+  if (r0.status !== "PENDING") return notPending(r0.status, v.decision);
+  if (v.decision === "APPROVE") {
+    const acc = await agentAccountTx(t, g, r0.agentAccountId, true); // 0′
+    if (!acc || !agentAccountAdmits(acc, g.unitId)) return { settled: "PENDING", fail: "AGENT_SUSPENDED", replayed: false };
+  }
+  const d = await lock1a(t, g, h0.departureId);
+  const r = await readRequestTx(t, g, v.requestId); // ผู้เขียนคำขอทุกทางถือ 1a ของรอบ (§4.1) ⇒ ค่าคงที่ใต้ล็อก
+  if (!r || r.status !== "PENDING") return notPending(r?.status ?? r0.status, v.decision);
+  if (v.decision === "REJECT") {
+    const rel = await releaseLockedHold(t, g, c, d, h0.id, "AGENT_REQUEST_REJECTED", "CANCELLED", "REJECTED");
+    if (!rel.released) return holdGoneTx(t, g, c, d.id, h0.id, policies);
+    await offerNextInTx(t, g, rel.dep, departurePolicyOf(policies, g, d.id), c.clock, c.offerFailures);
+    await audit(t, g, c, "agency.request.reject", "AgentRequest", r.id, { decision: "REJECT" });
+    return { settled: "REJECTED", replayed: false };
+  }
+  const pol = departurePolicyOf(policies, g, d.id);
+  if (!pol) throw new CapacityAbort("VALIDATION", { reason: "POLICIES_REQUIRED", retryable: true, departureId: d.id });
+  if (blockOf(d, pol, g.tz, h0.channel, c.clock.now, true, r.agentAccountId)) return { settled: "PENDING", fail: "DEPARTURE_CLOSED", replayed: false };
+  const exp = new Date(c.clock.now.getTime() + v.holdMinutes * 60_000).toISOString();
+  const cas = await t.$queryRaw<{ id: string }[]>`
+    UPDATE "TripHold" SET "purpose" = 'AGENT_HOLD', "expiresAt" = ${exp}::timestamp, "updatedAt" = now()
+    WHERE "id" = ${h0.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "departureId" = ${d.id} AND "status" = 'ACTIVE'
+      AND "expiresAt" > ${c.clock.iso}::timestamp AND "purpose" = 'AGENT_REQUEST'
+    RETURNING "id"`;
+  if (!cas.length) return holdGoneTx(t, g, c, d.id, h0.id, policies);
+  const decidedBy = c.actor.kind === "STAFF" ? c.actor.userId : null;
+  const up = await t.$queryRaw<{ id: string }[]>`
+    UPDATE "AgentRequest" SET "status" = 'APPROVED', "decidedById" = ${decidedBy}, "decidedAt" = ${c.clock.iso}::timestamp, "decisionNote" = ${v.note ?? null}, "updatedAt" = now()
+    WHERE "id" = ${r.id} AND "tenantId" = ${g.tenantId} AND "status" = 'PENDING'
+    RETURNING "id"`;
+  expectRows(up, "STATE_CONFLICT", { reason: "INTEGRITY" }, "REQUEST_NOT_PENDING_UNDER_1A");
+  await requestEvents(t, g, [r.id], "APPROVED");
+  await audit(t, g, c, "agency.request.approve", "AgentRequest", r.id, { decision: "APPROVE", expiresAt: exp });
+  return { settled: "APPROVED", replayed: false };
+}
+/** ร้านต่ออายุ hold ของเอเจนซี่ (OQ104 · MINOR-12): holdMinutes ของ AgentSellPolicy · ผู้กระทำ AGENT ⇒ FORBIDDEN EXTEND_STAFF_ONLY */
+export async function extendAgentHoldInTx(tx: unknown, ctx: unknown, input: unknown): Promise<SellResult<{ holdId: string; expiresAt: string }>> {
+  const actor = ctx !== null && typeof ctx === "object" ? (ctx as { actor?: { kind?: unknown } }).actor : undefined;
+  if (actor?.kind === "AGENT") throw new CapacityAbort("FORBIDDEN", { reason: "EXTEND_STAFF_ONLY" });
+  const { t, c, g } = await open(tx, ctx);
+  const v = parseIn(z.strictObject({ holdId: ID, holdMinutes: z.number().int().min(1).max(525_600) }), input);
+  return ok(await extendCoreTx(t, g, c, v.holdId, undefined, undefined, v.holdMinutes));
+}
+/** ตัวสำรอง agency.requestsExpire ทีละแถว (§1.4 · MINOR-6): 1a รอบของ hold → คำขอ PENDING FOR UPDATE SKIP LOCKED → CAS ตามสถานะ hold (ACTIVE ⇒ ไม่แตะ) */
+export async function reconcileRequestTx(t: Tx, g: Gate, requestId: string, departureId: string): Promise<number> {
+  await lock1a(t, g, departureId);
+  const r = (await t.$queryRaw<{ holdId: string }[]>`
+    SELECT "holdId" FROM "AgentRequest" WHERE "id" = ${requestId} AND "tenantId" = ${g.tenantId} AND "status" = 'PENDING' AND "holdId" IS NOT NULL FOR UPDATE SKIP LOCKED`)[0];
+  if (!r) return 0;
+  const h = await readHold(t, g, r.holdId);
+  if (h?.status === "ACTIVE") return 0;
+  return settleRequestsTx(t, g, [r.holdId], h?.status === "EXPIRED" ? "EXPIRED" : "CANCELLED");
+}
+/** ข้อเท็จจริงของเอเจนซี่ต่อชุดรอบ (agentSlotsOf · อ่านไม่ล็อก): บัญชี · โควตา (allotLeft · releaseAt) · หยุดขาย */
+export async function agentSlotFactsOf(db: Tx, g: Gate, s: { agentAccountId: string; productId: string; channel: string; now: Date; slotIds: readonly string[] }) {
+  const account = await agentAccountTx(db, g, s.agentAccountId, false);
+  const rows = await db.$queryRaw<(AllotRow & { slotId: string })[]>`
+    SELECT ${ALLOT_COLS}, "slotId" FROM "AgentAllotment" WHERE "tenantId" = ${g.tenantId} AND "agentAccountId" = ${s.agentAccountId} AND "productKind" = 'TRIP' AND "slotId" = ANY(${[...s.slotIds]}::text[])`;
+  const stops = await agentStopSellsTx(db, g, s);
+  const allots = new Map(rows.map((a) => [a.slotId, { allotLeft: allotLeftOf(a, s.now), releaseAt: a.releaseAt ? a.releaseAt.toISOString() : null }]));
+  return { account, allots, stopped: (slotId: string) => stops.some((x) => x === null || x === slotId) };
 }
