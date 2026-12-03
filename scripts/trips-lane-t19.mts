@@ -4,7 +4,8 @@
 //          และความต่างเทียบ merge-base(HEAD, session/trips) อยู่ในงบ ⇒ ไม่นับเป็นของใบอื่น · เกินงบ/นอกตาราง/ยังไม่ commit ⇒ ยังนับ (ข้อของใบอื่นยังแดงตามเจตนาเดิม)
 //   ฟิกซ์เจอร์ (trips-fixture.mts · seed-trips-qc.mts): ใบให้ "บล็อก // ── T1.9 setup ──" ไม่ให้ตัวเลข ⇒ งบชั่วคราวของผู้เขียนข้อสอบ (ลบ ≤ 2 · เพิ่ม ≤ 160/200)
 //          + บรรทัดที่เพิ่มต้องมีป้ายบล็อก — รอผู้คุมยืนยันตัวเลข
-//   ไฟล์รอบ b (จอ · ข้อความ · หน้า) ไม่อยู่ในตัวช่วยนี้ — เพิ่มเมื่อใบ T1.9b เริ่ม
+//   ORACLE-EDIT T1.9b รอบ 0 (ผู้เขียนข้อสอบ · 3 ธ.ค. 2569): ไฟล์รอบ b (จอ · ข้อความ · หน้า · ทะเบียนปุ่ม · ฉากภาพ) = T19B_FILES (ตาราง §2 รอบ b · ตรงกับ B_FILES ของ scripts/qc-trips-t1.9b.mts — S-3 ของใบตรวจว่าเท่ากัน)
+//          งบที่ใบไม่ให้ตัวเลข (ลบของ visual-trips · ทะเบียนปุ่ม) = งบชั่วคราวของผู้เขียนข้อสอบ — รอผู้คุมยืนยัน (ledger/wo-notes/trips-T1.9b.md)
 //   ไฟล์ข้อสอบ/ตัวช่วยที่แก้ด้วย ORACLE-EDIT ในใบ T1.9 (T19_ORACLE) ไม่ใช่โค้ดของผู้สร้าง ⇒ ไม่นับ
 //   ตัวควบคุม (positive control) ในตัว: ครั้งแรกที่เรียก ตรวจว่าตัวช่วยปฏิเสธไฟล์นอกตาราง/เกินงบ — ตัวควบคุมไม่ผ่าน ⇒ คืน false ทุกไฟล์ (ข้อขอบเขตของใบอื่นแดง ไม่เงียบ)
 //   หลังรวม T1.9a เข้า session/trips ทุกไฟล์ตรงกับ session/trips ⇒ ตัวช่วยนี้ไม่มีผล (ข้อเดิมตัดด้วย same()/sameAsSession ของตัวเอง)
@@ -23,12 +24,37 @@ export const T19_FILES: readonly (readonly [string, number, number])[] = [
   ["scripts/trips-fixture.mts", 2, 160],
   ["scripts/seed-trips-qc.mts", 2, 200],
 ];
+const C = "src/components/trips/";
+const A = "src/app/app/u/[unitSlug]/";
+/** ORACLE-EDIT T1.9b รอบ 0: [ไฟล์, ลบได้สูงสุด, เพิ่มได้สูงสุด] — ใบ T1.9 §2 รอบ b (ไฟล์ใหม่ = [ไฟล์, 0, จำนวนบรรทัดสูงสุด]) · visual-trips −2 และทะเบียนปุ่ม 0/600 = งบชั่วคราว (ใบไม่ให้ตัวเลข) */
+export const T19B_FILES: readonly (readonly [string, number, number])[] = [
+  [A + "trips/setup/page.tsx", 0, 70],
+  [A + "trips/page.tsx", 2, 10],
+  [A + "page.tsx", 0, 1],
+  [A + "trips/products/page.tsx", 0, 6],
+  [C + "ProductsScreen.tsx", 0, 6],
+  [C + "SetupWizard.tsx", 0, 220],
+  [C + "SetupStepType.tsx", 0, 220],
+  [C + "SetupStepProduct.tsx", 0, 220],
+  [C + "SetupStepPay.tsx", 0, 220],
+  [C + "SetupStepLink.tsx", 0, 220],
+  [C + "SetupParts.tsx", 0, 200],
+  ["src/messages/th/trips.json", 0, 170],
+  ["src/messages/en/trips.json", 0, 170],
+  ["scripts/trips-ui-inventory.json", 0, 600],
+  ["scripts/visual-trips.mts", 2, 50],
+];
+/** งบของไฟล์ T1.9b (บริสุทธิ์ · ใช้เป็นตัวควบคุมได้) — ไม่อยู่ในตาราง ⇒ false */
+export function t19bBudgetOk(path: string, add: number, del: number): boolean {
+  const row = T19B_FILES.find(([f]) => f === path);
+  return !!row && Number.isFinite(add) && Number.isFinite(del) && add <= row[2] && del <= row[1];
+}
 /** ไฟล์ฟิกซ์เจอร์ที่ต้องมีป้ายบล็อก T1.9 ในบรรทัดที่เพิ่ม */
 export const T19_FIXTURE_FILES: readonly string[] = ["scripts/trips-fixture.mts", "scripts/seed-trips-qc.mts"];
 
 /** ไฟล์ข้อสอบ/ตัวช่วยข้อสอบที่แก้ด้วย ORACLE-EDIT ระหว่างใบ T1.9 (ไม่ใช่โค้ดของผู้สร้าง) */
 export const T19_ORACLE: readonly string[] = [
-  "scripts/qc-trips-t1.9.mts", "scripts/trips-lane-t19.mts",
+  "scripts/qc-trips-t1.9.mts", "scripts/qc-trips-t1.9b.mts", "scripts/trips-lane-t19.mts", // ORACLE-EDIT T1.9b รอบ 0: + ข้อสอบรอบ b
   "scripts/qc-trips-a1.1.mts", "scripts/qc-trips-a1.2.mts", "scripts/qc-trips-a1.3.mts",
   "scripts/qc-trips-t0.2.mts", "scripts/qc-trips-t0.3.mts", "scripts/qc-trips-t0.4.mts", "scripts/qc-trips-t0.4c.mts", "scripts/qc-trips-t0.4d.mts",
   "scripts/qc-trips-t0.6.mts", "scripts/qc-trips-t0.7.mts", "scripts/qc-trips-t0.8.mts",
@@ -53,13 +79,14 @@ export function t19FixtureMarked(addedLines: readonly string[]): boolean {
 
 function rawLane(root: string, path: string): boolean {
   if (T19_ORACLE.includes(path)) return true;
-  if (!T19_FILES.some(([f]) => f === path)) return false;
+  const isB = T19B_FILES.some(([f]) => f === path); // ORACLE-EDIT T1.9b รอบ 0
+  if (!T19_FILES.some(([f]) => f === path) && !isB) return false;
   try {
     const mb = git(root, ["merge-base", "HEAD", "session/trips"]).trim();
     if (!mb) return false;
     if (git(root, ["ls-files", "--others", "--exclude-standard", "--", `:(literal)${path}`]).trim()) return false; // ต้อง commit แล้ว
     const ns = git(root, ["diff", "--numstat", mb, "--", `:(literal)${path}`]).trim().split(/\s+/);
-    if (!t19BudgetOk(path, Number(ns[0] || 0), Number(ns[1] || 0))) return false;
+    if (!(isB ? t19bBudgetOk : t19BudgetOk)(path, Number(ns[0] || 0), Number(ns[1] || 0))) return false;
     if (T19_FIXTURE_FILES.includes(path)) {
       const added = git(root, ["diff", "-U0", mb, "--", `:(literal)${path}`]).split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++")).map((l) => l.slice(1));
       if (!t19FixtureMarked(added)) return false;
@@ -72,7 +99,9 @@ function rawLane(root: string, path: string): boolean {
 
 /** ตัวควบคุม: ไฟล์นอกตาราง (บริการเดิม · จอรอบ b · core) ⇒ false · เกินงบ ⇒ false · ในงบ ⇒ true · ฟิกซ์เจอร์ไม่มีป้าย ⇒ false */
 export function t19ControlOk(root: string): boolean {
-  return !rawLane(root, M + "products.ts") && !rawLane(root, M + "prices.ts") && !rawLane(root, "src/components/trips/SetupWizard.tsx") && !rawLane(root, "src/lib/core/rbac.ts")
+  // ORACLE-EDIT T1.9b รอบ 0: SetupWizard.tsx เป็นไฟล์ของรอบ b แล้ว ⇒ ตัวควบคุม "นอกตาราง" ใช้ BookingsScreen.tsx / trips/layout.tsx แทน + งบรอบ b (เกิน ⇒ false · ในงบ ⇒ true)
+  return !rawLane(root, M + "products.ts") && !rawLane(root, M + "prices.ts") && !rawLane(root, "src/components/trips/BookingsScreen.tsx") && !rawLane(root, "src/app/app/u/[unitSlug]/trips/layout.tsx") && !rawLane(root, "src/lib/core/rbac.ts")
+    && !t19bBudgetOk(C + "ProductsScreen.tsx", 7, 0) && !t19bBudgetOk(C + "ProductsScreen.tsx", 1, 1) && t19bBudgetOk(C + "ProductsScreen.tsx", 6, 0) && !t19bBudgetOk(C + "SetupParts.tsx", 201, 0) && !t19bBudgetOk("src/messages/th/trips.json", 10, 1) && !t19bBudgetOk(C + "BookingsScreen.tsx", 0, 0)
     && !rawLane(root, "src/lib/payment/service.ts")
     && !t19BudgetOk(M + "onboarding.ts", 601, 0) && !t19BudgetOk(M + "onboarding-core.ts", 291, 0) && !t19BudgetOk(M + "index.ts", 1, 1) && t19BudgetOk(M + "onboarding.ts", 600, 0) && t19BudgetOk(M + "onboarding-core.ts", 290, 0) && !t19BudgetOk(M + "screens.ts", 0, 0)
     && t19FixtureMarked([`  ${T19_FIXTURE_MARK}`, "x"]) && !t19FixtureMarked(["const x = 1;"]);
