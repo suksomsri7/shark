@@ -1390,7 +1390,7 @@ try {
   const txtOf = (frag: string) => decode(frag.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
   const nodesOf = (frag: string): string[] => frag.split(/<!--[\s\S]*?-->|<[^>]+>/).map((x) => decode(x).replace(/\s+/g, " ").trim()).filter(Boolean);
   /** ข้อความของคีย์ผ่าน ICU จริง (NextIntlClientProvider + useTranslations · ข้อความ th/en ของไฟล์จริง) */
-  const icu = (locale: "th" | "en", key: string, v: Rec = {}): string => { const C = () => (RX?.intl.useTranslations as AnyFn)("trips")(key, v); return txtOf(wrap((RX?.react.createElement as AnyFn)(C, {}), locale)); };
+  const icu = (locale: "th" | "en", key: string, v: Rec = {}): string => { const C = () => ((RX?.intl.useTranslations as AnyFn)("trips") as AnyFn)(key, v); return txtOf(wrap((RX?.react.createElement as AnyFn)(C, {}), locale)); };
   const B1_CARD_IDS = ["trips-depcancel-system", "trips-depcancel-notfiled", "trips-depcancel-cooling", "trips-depcancel-recon"];
   const B1_DRAWER_IDS = ["trips-bk-depcancel-by", "trips-bk-depcancel-cooling", "trips-bk-depcancel-quoted-why", "trips-bk-depcancel-anomaly", "trips-bk-depcancel-withdraw-step"];
   const fragsOf = (html: string, ids: string[]): string[] => { const out: string[] = []; for (const id of ids) { let i = html.indexOf(`data-testid="${id}"`); while (i >= 0) { const f = byTestid(html.slice(html.lastIndexOf("<", i)), id); if (f) out.push(f); i = html.indexOf(`data-testid="${id}"`, i + 1); } } return out; };
