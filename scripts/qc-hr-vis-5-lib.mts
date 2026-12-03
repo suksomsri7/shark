@@ -172,6 +172,9 @@ export async function loadClientSet(): Promise<number> {
 const isNextCtl = (e: Any) => /^NEXT_(REDIRECT|HTTP_ERROR|NOT_FOUND)/.test(String(e?.digest ?? e?.message ?? ""));
 export type Rendered = { html: string; client: { name: string; props: Any }[]; clientText: string; err: string; actions?: string[] }; // HR VIS-5c oracle ▸ + actions = names of server-action functions bound in the output (host form action/formAction · function props named *Action of client components) ◂
 let ACTS: string[] = []; // HR VIS-5c oracle ◂
+let HOST_ACTS: { fn: Any; el: Any }[] = []; // ORACLE-EDIT (HR VIS-5e · controller) 3 Dec F2-3 ◂
+/** ORACLE-EDIT (HR VIS-5e · controller) 3 Dec F2-3 ▸ server functions bound to host <form action> / <button formAction> in the LAST renderTree/renderPage, with their element (unresolved children: props of nested fields are readable) ◂ */
+export const hostActions = (): { fn: Any; el: Any }[] => [...HOST_ACTS];
 async function resolveNode(n: Any, out: Rendered["client"], d = 0): Promise<Any> {
  if (d > 300 || n === null || n === undefined || typeof n !== "object") return n;
  if (typeof n.then === "function") return resolveNode(await n, out, d + 1);
@@ -195,6 +198,7 @@ async function resolveNode(n: Any, out: Rendered["client"], d = 0): Promise<Any>
  }
  if (type && typeof type === "object" && (type.$$typeof === Symbol.for("react.forward_ref") || type.$$typeof === Symbol.for("react.memo"))) return keepClient(CLIENT.get(type) ?? type.render?.name ?? type.type?.name ?? "wrapped");
  if (typeof type === "string" && props) for (const k of ["action", "formAction"]) if (typeof props[k] === "function") ACTS.push(props[k].name || "anon"); // HR VIS-5c oracle ◂
+ if (typeof type === "string" && props) for (const k of ["action", "formAction"]) if (typeof props[k] === "function") HOST_ACTS.push({ fn: props[k], el: n }); // ORACLE-EDIT (HR VIS-5e · controller) 3 Dec F2-3 ▸ additive: the bound functions themselves (a check presses the real form) ◂
  if (props && "children" in props) return React.cloneElement(n, undefined, ...[].concat(await resolveNode(props.children, out, d + 1) as never));
  return n;
 }
@@ -218,6 +222,7 @@ const ROUTER = { push() {}, replace() {}, refresh() {}, prefetch() {}, back() {}
 export async function renderTree(node: Any, locale: "th" | "en"): Promise<Rendered> {
  const client: Rendered["client"] = [];
  ACTS = []; // HR VIS-5c oracle ◂
+ HOST_ACTS = []; // ORACLE-EDIT (HR VIS-5e · controller) 3 Dec F2-3 ◂
  CUR.locale = locale; CUR.messages = msgsOf(locale);
  try {
   const tree = await resolveNode(node, client);

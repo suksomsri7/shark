@@ -99,7 +99,7 @@ export function vis5eSharedControls(): string[] {
 // ═════════════ ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ▸ lane D (B2/B11 action results · opening-balance per-person buttons) — file table read by vis5eJudge/vis5eOk (judges registered after the lane-A hooks) ◂ ═════════════
 export const D_ACT = `${H}actions.ts`, D_PAY = `${H}payroll-actions.ts`, D_OPEN = `${H}payroll-opening-actions.ts`, D_OPEN_UI = `${H}payroll-opening-ui.tsx`, D_APPR = "src/app/app/approvals/page.tsx"; // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂
 /** lane D may change ONLY these top-level functions of its action files (+ add these NEW exports · new non-exported helpers / types · import lines) — every other top-level statement byte-identical to the base ◂ */
-export const D_NAMED: Record<string, { fns: string[]; add: string[] }> = { [D_ACT]: { fns: ["cancelLeaveAction"], add: [] }, [D_PAY]: { fns: ["reverseRunAction"], add: [] }, [D_OPEN]: { fns: ["one"], add: ["saveOpeningYtdOneAction", "zeroOpeningYtdOneAction"] } }; // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂
+export const D_NAMED: Record<string, { fns: string[]; add: string[] }> = { [D_ACT]: { fns: ["cancelLeaveAction", "requestLeaveAction" /* ORACLE-EDIT (HR VIS-5e · controller) 3 Dec F2-3 ▸ the byte freeze of actions.ts opens for this one more function (refusal = result) ◂ */], add: [] }, [D_PAY]: { fns: ["reverseRunAction"], add: [] }, [D_OPEN]: { fns: ["one"], add: ["saveOpeningYtdOneAction", "zeroOpeningYtdOneAction"] } }; // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂
 /** files two lanes share: approvals page (A = OQ10 link · D = the cancel-leave binding + its flash) · opening card (B = O16 fold · D = the two per-person button lines) ◂ */
 export const VIS5E_SHARED: Record<string, Lane[]> = { [D_APPR]: ["A", "D"], [D_OPEN_UI]: ["B", "D"] }; // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂
 export const D_MARK = /HR VIS-5e\s*·\s*D\b[^\n]*◂/; // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂
@@ -230,10 +230,11 @@ export function dSharedOk(file: string, hs: Hk[]): true | string { // ORACLE-EDI
 }
 /** settings/page.tsx (VIS-5d page, no VIS-5e lane until 27 Nov) → lane A for EXACTLY: (1) the three native date/time inputs → C0 fields (same name · required · test id) · (2) holiday dates + the B.E. year follow the page locale ◂ */
 export const A_SET = "src/app/app/sys/[id]/hr/settings/page.tsx"; // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂
-export const A_SET_SWAPS: { comp: string; removed: RegExp; props: Record<string, string> }[] = [ // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂
+export const A_SET_SWAPS: { comp: string; removed: RegExp; props: Record<string, string | string[]>; opt?: string[] }[] = [ // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂
  { comp: "HrTimeField", removed: /^\s*<input name="start" type="time" required className="input min-h-\[44px\]" data-testid="hr-settings-shift-start" \/>\s*$/, props: { name: '"start"', required: "", testId: '"hr-settings-shift-start"' } },
  { comp: "HrTimeField", removed: /^\s*<input name="end" type="time" required className="input min-h-\[44px\]" data-testid="hr-settings-shift-end" \/>\s*$/, props: { name: '"end"', required: "", testId: '"hr-settings-shift-end"' } },
  { comp: "HrDateField", removed: /^\s*<input name="date" type="date" required className="input min-h-\[44px\]" data-testid="hr-settings-holiday-date" \/>\s*$/, props: { name: '"date"', required: "", testId: '"hr-settings-holiday-date"' } },
+ { comp: "HrYearField", removed: /^\s*<input name="year" type="number" min=\{2000\} max=\{2999\} defaultValue=\{year\} className="input min-h-\[44px\] w-28" data-testid="hr-settings-holiday-year" \/>\s*$/, props: { name: '"year"', testId: '"hr-settings-holiday-year"', defaultValue: ["{String(year)}", "{`${year}`}", "{year.toString()}"] }, opt: ["className", "label"] }, // ORACLE-EDIT (HR VIS-5e · controller) 3 Dec F2-1 ▸ ruling: the holiday-year field (GET form of the holidays card) → HrYearField · same name + test id · the page's C.E. year as its default · nothing else (no required / min / max / other prop) ◂
 ];
 const A_SET_OPT = ["className", "label", "id"], A_SET_IMP = /from\s+["'](@\/lib\/ui\/date|@\/lib\/modules\/hr\/date-fields|@\/lib\/modules\/hr\/period-label|next-intl\/server)["']/;
 const aSetN = (l: string) => aCode(l).replace(/\{\s*\}/g, "").replace(/\s+/g, " ").trim();
@@ -272,7 +273,7 @@ export function aSettingsPageOk(hs: Hk[]): true | string { // ORACLE-EDIT (HR VI
    used.add(k);
    const el = aJsxOne(a2.join(" ")), sw = A_SET_SWAPS[k]!;
    if (!el || el.tag !== sw.comp) return `hunk ${i + 1}: added ≠ exactly one <${sw.comp} …/>`;
-   const bad = [...Object.entries(sw.props).filter(([p, v]) => !(p in el.attrs) || el.attrs[p]!.replace(/\s+/g, "") !== v).map(([p]) => `prop ${p}`), ...Object.keys(el.attrs).filter((p) => !(p in sw.props) && !A_SET_OPT.includes(p)).map((p) => `extra ${p}`)];
+   const bad = [...Object.entries(sw.props).filter(([p, v]) => !(p in el.attrs) || ![v].flat().includes(el.attrs[p]!.replace(/\s+/g, ""))).map(([p]) => `prop ${p}`), ...Object.keys(el.attrs).filter((p) => !(p in sw.props) && !(sw.opt ?? A_SET_OPT).includes(p)).map((p) => `extra ${p}`)]; // ORACLE-EDIT (HR VIS-5e · controller) 3 Dec F2-1 ▸ a prop may list its accepted spellings · a swap may narrow the optional props ◂
    if (bad.length) return `hunk ${i + 1}: ${bad.join(",")}`;
    continue;
   }
@@ -303,7 +304,7 @@ VIS5E_ALLOW.C.files.push(C_DIALOG); VIS5E_NARROW_SRC[C_DIALOG] = cDialogOk; // O
 /** ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ▸ the ticket an inventory row belonged to before a VIS-5e `hiddenFor` correction (its note records «(was wo X)») — older suites that read `wo` see the row as theirs; every other row = its own wo ◂ */
 export const vis5eWasWo = (r: { wo?: string; note?: string }): string => (r.wo === "VIS-5e" ? /ORACLE-EDIT \(HR VIS-5e[^()]*\)[^()]*\(was wo ([\w.-]+)\)/.exec(r.note ?? "")?.[1] : undefined) ?? r.wo ?? ""; // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ◂
 VIS5E_ORACLE_EDITS.push("scripts/qc-hr-h3.1.mts", "scripts/qc-hr-h3.4-lib.mts"); // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ▸ S1.7 / S1.9 read vis5eWasWo (rows corrected 27 Nov + 2 Dec) ◂
-VIS5E_ALLOW.C0.fresh.push("scripts/qc-hr-vis-5e-fix-lib.mts"); VIS5E_OWN_ORACLES.push("scripts/qc-hr-vis-5e-fix-lib.mts"); // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ▸ fix-round checks (F-*) ◂
+VIS5E_ALLOW.C0.fresh.push("scripts/qc-hr-vis-5e-fix-lib.mts", "scripts/qc-hr-vis-5e-fix2-lib.mts" /* ORACLE-EDIT (HR VIS-5e · controller) 3 Dec ▸ fix round 2 (F2-*) ◂ */); VIS5E_OWN_ORACLES.push("scripts/qc-hr-vis-5e-fix-lib.mts", "scripts/qc-hr-vis-5e-fix2-lib.mts"); // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ▸ fix-round checks (F-*) ◂
 
 const hunksAt = (base: string, f: string): Hk[] => {
  const out: Hk[] = [];

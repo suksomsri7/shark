@@ -190,7 +190,7 @@ const v5e = (f: string) => vis5eOk(BASE, f) === true; // ORACLE-EDIT (HR VIS-5e 
  }
  for (const f of [F.law, F.lawUi]) if (/min-w-\[/.test(stripComments(rd(f)))) s4.push(`${f.split("/").pop()}:min-w-[`);
  chk("S4", !s4.length, "none", L(s4));
- const pg = rd(F.page), lit = (s: string) => [...s.matchAll(/data-testid=(?:"([^"]+)"|\{`([^`]+)`\})/g), ...[...s.matchAll(/<Hr(?:Date|Time)Field\b[^>]*?\btestId="([^"]+)"/g)].map((m) => [m[0], m[1]] as unknown as RegExpExecArray)].map((m) => (m[1] ?? m[2]!).replace(/\$\{[^}]+\}/g, "${}")); // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov S5 ▸ settings page D11 (lane A, aSettingsPageOk): a test id moved onto a C0 field as testId="…" still counts as kept ◂
+ const pg = rd(F.page), lit = (s: string) => [...s.matchAll(/data-testid=(?:"([^"]+)"|\{`([^`]+)`\})/g), ...[...s.matchAll(/<Hr(?:Date|Time|Year)Field\b[^>]*?\btestId="([^"]+)"/g)].map((m) => [m[0], m[1]] as unknown as RegExpExecArray)].map((m) => (m[1] ?? m[2]!).replace(/\$\{[^}]+\}/g, "${}")); // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov S5 ▸ settings page D11 (lane A, aSettingsPageOk): a test id moved onto a C0 field as testId="…" still counts as kept ◂ · ORACLE-EDIT (HR VIS-5e · controller) 3 Dec F2-1 ▸ + HrYearField (holiday-year field, ruling F2-1) ◂
  const lostIds = lit(base(F.page)).filter((i) => i !== "hr-settings-stub-note" && !lit(pg).includes(i));
  const keep = ["attendance-pay-ui", "lifecycle-ui", "<LeavePresetSection", "<LeavePolicyWarningLines", "addLeavePresetAction(", "lp.${k}"].filter((s) => !pg.includes(s));
  const lawSrc = stripComments(rd(F.law) + "\n" + rd(F.lawUi)), lawBad = [/["']use server["']/, /<form\b/, /\baction=/, /formAction/, /onSubmit/, /@\/lib\/platform/].filter((re) => re.test(lawSrc)).map(String);

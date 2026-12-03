@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { type Any, type Def, ROOT, rd, errText, fileAt, srcFiles, qc4Env, makeFixtures, cleanupFx, residueOf, dbDate, tagOf } from "./qc-hr-lib.mjs";
 import { C_DIALOG, cDialogOk, VIS5E_PLURAL_BLOCKS, pinnedBase, vis5eOk, hunksAt, flatJ, TH, EN, type Hk } from "./qc-hr-vis-5e-lib.mjs";
 import { renderPage, renderTree, inScope, loadClientSet, h, textOfHtml, elOf, idsWith, type Rendered } from "./qc-hr-vis-5-lib.mjs";
+import { F2_DEFS, f2Run } from "./qc-hr-vis-5e-fix2-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 3 Dec ▸ fix round 2 (F2-*) rides on the F section: registered below, run at the end of fRun ◂
 
 /** head the fix round starts from (merge branch after the lane-D oracle) — env QC_VIS5E_FIX_BASE */
 export const VIS5E_FIX_BASE = "e6e03919b0cad4254b40ab17018727da0a075b7e";
@@ -26,6 +27,7 @@ export const F_DEFS: Def[] = [
  d("F-R4", "B11 display (R4)", "C", "RED", "[db] v1 «กลับรายการ» dialog of the real payroll page (engine-1 shop run view · engine-2 shop ?view=history): its action redirects back to the payroll page with a code (?r2=, no reason text in the URL) and the page that opens shows ONE line — refusal = today's RUN2_MSG text in role=alert · success = hr.run2.reversed in role=status (th · en) · stored row as before"),
  d("F-Z1", "residue", "M", "GREEN", "[db] fix-round fixtures removed"),
 ];
+F_DEFS.push(...F2_DEFS); // ORACLE-EDIT (HR VIS-5e · controller) 3 Dec ◂
 type Chk = (id: string, ok: boolean, want: string, got: string) => void;
 const L = (xs: string[], n = 6) => xs.slice(0, n).join(" | ") || "ok";
 const j = (p: string | null): Any => { try { return JSON.parse(p ?? "{}"); } catch { return {}; } };
@@ -137,6 +139,7 @@ export async function fRun(x: { BASE: string; chk: Chk; imp: (s: string) => Prom
   chk("F-C12", !c12.length, "raw minutes in the files", L(c12));
  }
  try { await fDb(chk, imp, SUITE, thN, enN); } catch (e) { console.log(`🔴 fix-round DB part: ${errText(e)} ${(e as Error)?.stack?.split("\n").slice(1, 3).join(" | ")}`); }
+ await f2Run(x); // ORACLE-EDIT (HR VIS-5e · controller) 3 Dec ◂ fix round 2
 }
 
 /** sub-nav of the payroll page per viewer, today (fix base) — engine 2 shop / engine 1 shop */
