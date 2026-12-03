@@ -92,3 +92,5 @@ ORACLE-EDIT เพิ่มที่คาดว่าต้องมี (นอ
 - `probe-trips-book.mts --live` แทรกเป็นบล็อกก่อนตัวตรวจอาร์กิวเมนต์เดิม (งบ −0 ⇒ แก้บรรทัดเดิมไม่ได้) · ไม่ได้รัน (ไม่มีเซิร์ฟเวอร์)
 - `scripts/visual-trips.mts` ใบ w1.5 **ไม่ได้ทำ** (ต้องมีเซิร์ฟเวอร์ตรวจ · ผู้คุม/รอบถัดไป)
 - ไม่ได้ build/เปิดเซิร์ฟเวอร์/เบราว์เซอร์ ⇒ H-1..H-9 ไม่ได้รัน · R3 (refresh คงค่าที่ติ๊ก/เลื่อน) ยังไม่ยืนยัน
+- (r1 ต่อ · 9f127d194) w1.4 หน้า [page] render หน้าตรงด้วย react-dom/server (ไม่มี app router) ⇒ useRouter() โยน "invariant expected app router to be mounted" 15 ข้อ ⇒ BookLive เรียก useRouter ใน try (ไม่มี router ⇒ ตัวเกาะไม่ทำงาน คงกล่อง off) — หลังแก้ w1.4 87/89
+- ผลรัน (ไม่มี --base): w1.5b 34/45 แดง S-1 (th +13 ข้างบน) · w1.5a 22/40 แดง S-1 S-2 (ไฟล์ของ b — ORACLE-EDIT ที่มติรอบ 8 อนุมัติแล้ว) · w1.4 87/89 แดง S-6 (OE-6) S-7 (`createHmac(...).update(` ของ bookLiveSig ถูกจับเป็น ".update(" = เขียนฐาน — ผลบวกเท็จ ต้อง ORACLE-EDIT นอก OE-1..6) · typecheck exit 2 = 2 error นอกงาน b (scratchpad/hunter-w1.5a-r2/db.mts TS5097 · scripts/qc-trips-w1.5b.mts:846 TS2339 ไฟล์ข้อสอบ) · fitness 54/54
