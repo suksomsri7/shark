@@ -20,6 +20,10 @@
 //   (ห้าม timeout ครอบ · ห้าม kill กลางคัน · ห้ามรันพร้อมข้อสอบ TRIPS อื่น) · --record-v8 = เขียนค่าตั้งต้น V8 (ผู้เขียนข้อสอบ/ผู้คุมเท่านั้น · ก่อนมีงาน)
 // ผลรอบ 0 (ก่อนมีงาน · build ba79a0e4d · 2 ธ.ค.): --base ⇒ ผ่าน 17/33 (PC 5/5 · S-1 S-2 S-3 S-6 · V6 ×4 · H-3 H-6 H-8 H-9) · NOTBUILT 16 (S-4 S-5 S-7 S-8 P-1..3 PX-1..3 H-1 H-2 H-4 H-5 H-7 H-10) · FAIL 0
 //   ไม่มี --base ⇒ ผ่าน 12 · NOTBUILT 10 · SKIP 11 · FAIL 0 · ตัวควบคุมบวกของ S P PX: ทำให้เขียวครบด้วยงานอ้างอิงของผู้เขียนข้อสอบในทรีชั่วคราว (ไม่ commit) — ข้อ H ใช้ตัวควบคุมในตัวข้อ
+// ORACLE W1.5a รอบ 2 (3 ธ.ค. 2569 · หลังผู้สร้าง r2 659ce14bc · มติผู้คุมรอบ 3 G1–G4 + รอบ 4):
+//   + H-12 (G1 ก้อนรอบเต็มอยู่ใน/หลังเป้า #book-select · DOM + เบราว์เซอร์ 390 ปิด JS) · H-13 (G3 ป้ายขั้นปัจจุบันไม่ถูกตัดที่ 320 th/en) · H-14 (G4 หัวบน path ที่ matcher ข้าม = หนี้ W15-PX-MATCHER)
+//   + H-15 (G2 = หนี้ W15-G2-FRAGMENT · KNOWNRED) · PC-5 (ตัวควบคุมตัวตัด V8 รุ่น 2: แถว provider ลบ/แก้ ⇒ จับได้) · H-10 รัดหนี้ W15-NF-SHELL (เฉพาะอาการโครง 404 ล้วน) · S-1 ตัวควบคุมของตัวตัดสินขอบเขต
+//   หนี้ที่ระบุชื่อ (KNOWNRED · ไม่นับไม่ผ่าน): W15-NF-SHELL (H-10) · W15-PX-MATCHER (H-14) · W15-G2-FRAGMENT (H-15)
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -109,8 +113,8 @@ const ymdBkk = (ms: number) => new Date(ms + 7 * 3_600_000).toISOString().slice(
 const BK = "src/components/book/";
 /** [ไฟล์, ลบได้สูงสุด, เพิ่มได้สูงสุด] — ใบ §2.1 (ต้องเท่ากับ W15A_FILES ของ scripts/trips-lane-w15.mts) */
 const SCOPE: [string, number, number][] = [
-  ["src/proxy.ts", 3, 22], ["src/app/layout.tsx", 3, 12], [BK + "BookShell.tsx", 2, 32], [BK + "BookIndex.tsx", 1, 1], [BK + "BookProduct.tsx", 4, 4], [BK + "BookFull.tsx", 1, 1],
-  [BK + "BookCheckout.tsx", 7, 8] /* ใบ :40 −1/+1 + :44,49,53,57,63,68 "−5/+6" — 6 บรรทัดที่ระบุ + ค่าคงที่ id 1 บรรทัด ⇒ −6/+7 · ผู้เขียนข้อสอบใช้ −7/+8 (รวม :40) — แจ้งผู้คุม */, [BK + "BookCalendar.tsx", 6, 6] /* ORACLE-EDIT W1.5a รอบ 1 · มติ R2: +4/−4 เพิ่ม (:131,138) */, [BK + "BookFlowParts.tsx", 4, 4] /* ใบ −3/+4 แต่ต้องแก้ 4 บรรทัด (text-xs ×2 · ลายเซ็น BookError · กล่องรับ id) — แจ้งผู้คุม */, [BK + "BookSelect.tsx", 1, 1],
+  ["src/proxy.ts", 3, 22], ["src/app/layout.tsx", 3, 12], [BK + "BookShell.tsx", 2, 32], [BK + "BookIndex.tsx", 1, 1], [BK + "BookProduct.tsx", 9, 11] /* ORACLE-EDIT W1.5a รอบ 2 · มติรอบ 4 งบ G1 (ผู้สร้าง r2 ตามที่ใช้จริง) */, [BK + "BookFull.tsx", 1, 1],
+  [BK + "BookCheckout.tsx", 7, 8] /* ใบ :40 −1/+1 + :44,49,53,57,63,68 "−5/+6" — 6 บรรทัดที่ระบุ + ค่าคงที่ id 1 บรรทัด ⇒ −6/+7 · ผู้เขียนข้อสอบใช้ −7/+8 (รวม :40) — แจ้งผู้คุม */, [BK + "BookCalendar.tsx", 6, 6] /* ORACLE-EDIT W1.5a รอบ 1 · มติ R2: +4/−4 เพิ่ม (:131,138) */, [BK + "BookFlowParts.tsx", 4, 4] /* ใบ −3/+4 แต่ต้องแก้ 4 บรรทัด (text-xs ×2 · ลายเซ็น BookError · กล่องรับ id) — แจ้งผู้คุม */, [BK + "BookSelect.tsx", 3, 9] /* ORACLE-EDIT W1.5a รอบ 2 · มติรอบ 4 งบ G1 */,
 ];
 const ORACLE_FILES = [...W15_ORACLE];
 const FORBIDDEN: RegExp[] = [/^prisma\//, /^src\/lib\/core\//, /^src\/lib\/branding\//, /^src\/lib\/modules\/trips\//, /^src\/lib\/platform\/trips-(book|self)[\w-]*\.ts$/, /^src\/app\/book\/.*actions\.ts$/,
@@ -247,16 +251,27 @@ const rawGet = async (path: string, h: Record<string, string>): Promise<Got> => 
   });
 };
 type Dom = { evaluate<R>(f: string, ...a: unknown[]): Promise<R> };
+/** หน้าเบราว์เซอร์จริงสำหรับวัดผัง (ORACLE W1.5a รอบ 2 · G1 G3) — ปิด JS ของหน้า (evaluate ของ CDP ยังใช้ได้) */
+type LayPage = Dom & { setJavaScriptEnabled(v: boolean): Promise<void>; setViewport(v: object): Promise<void>; setExtraHTTPHeaders(h: Record<string, string>): Promise<void>; goto(u: string, o?: object): Promise<unknown>; close(): Promise<void> };
 let domPage: Dom | null = null;
 let browserClose: (() => Promise<void>) | null = null;
+let browserNewPage: (() => Promise<LayPage>) | null = null;
 const profile = `/tmp/chr-qc-w15a-${process.pid}`;
 async function dom(): Promise<Dom> {
   if (domPage) return domPage;
-  const pptr = (await import("/root/dive3d/node_modules/puppeteer-core/lib/esm/puppeteer/puppeteer-core.js" as string)) as { default: { launch(o: object): Promise<{ newPage(): Promise<Dom>; close(): Promise<void> }> } };
+  const pptr = (await import("/root/dive3d/node_modules/puppeteer-core/lib/esm/puppeteer/puppeteer-core.js" as string)) as { default: { launch(o: object): Promise<{ newPage(): Promise<LayPage>; close(): Promise<void> }> } };
   const b = await pptr.default.launch({ executablePath: "/usr/bin/chromium-browser", args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", `--user-data-dir=${profile}`] });
   browserClose = () => b.close();
+  browserNewPage = () => b.newPage();
   domPage = await b.newPage();
   return domPage;
+}
+/** เปิด path บนเบราว์เซอร์จริง (ปิด JS · ความกว้าง w · IP ของเครื่องทดสอบ) ⇒ คืนหน้า (ผู้เรียกปิด) */
+async function layoutPage(path: string, w: number, h = 844): Promise<LayPage> {
+  await dom(); const p = await browserNewPage!();
+  await p.setJavaScriptEnabled(false); await p.setViewport({ width: w, height: h, deviceScaleFactor: 1 }); await p.setExtraHTTPHeaders({ "x-forwarded-for": nextIp() });
+  await p.goto(`${BASE_URL}${path}`, { waitUntil: "load", timeout: 90_000 });
+  return p;
 }
 /** แยก HTML ใน DOMParser แล้วคืนข้อเท็จจริงด้าน A2–A5 A7 A10 (ไม่รันสคริปต์ของหน้า) */
 type Facts = { lang: string | null; title: string; h1: number; skips: string[]; mains: number; navNoLabel: number; imgNoAlt: number; unlabeled: string[]; dupIds: string[]; tabPos: number;
@@ -323,10 +338,12 @@ try {
     for (const [code, amount] of [["ADULT", AD], ["CHILD", CH], ["INFANT", 0]] as const) await insertRow("TripPrice", { id: rid("pr"), tenantId: tA, unitId: uA, productId: id, optionId: null, paxTypeId: pt[code], cabinTypeId: null, seasonId: null, departureId: null, currency: "THB", amountMinor: amount, weekdayMask: null, priority: 0, updatedAt: new Date() });
     PRD[key] = { id, slug, opt, pt };
   };
-  const mkDep = async (key: string, date: string, hm = "08:00") => {
+  const mkDep = async (key: string, date: string, hm = "08:00", sold = 0) => {
     const p = PRD[key]!; const startsAt = BKK(date, hm);
-    await insertRow("TripDeparture", { id: rid("d"), tenantId: tA, unitId: uA, productId: p.id, optionId: p.opt, scheduleId: null, localDate: date, startsAt, endsAt: new Date(startsAt.getTime() + 8.5 * 3_600_000), status: "OPEN", capacity: 30, sold: 0, held: 0, reserved: 0, minPax: null, cutoffAt: startsAt, version: 0, updatedAt: new Date() });
+    return insertRow("TripDeparture", { id: rid("d"), tenantId: tA, unitId: uA, productId: p.id, optionId: p.opt, scheduleId: null, localDate: date, startsAt, endsAt: new Date(startsAt.getTime() + 8.5 * 3_600_000), status: "OPEN", capacity: 30, sold, held: 0, reserved: 0, minPax: null, cutoffAt: startsAt, version: 0, updatedAt: new Date() });
   };
+  /** ORACLE W1.5a รอบ 2 (H-12 · G1): รอบของ H อีกเดือน (วันนี้+75 · ต่างเดือนจาก D_H1 เสมอ) เหลือ 5 ที่ ⇒ ขอ 8 ที่ + e=SOLD_OUT = ก้อนรอบเต็ม + แผงเลือกบนหน้าเดียวกัน */
+  const D_G = ymdBkk(Date.now() + 75 * DAY);
   try {
     await insertRow("Tenant", { id: tA, name: "ทดสอบ W1.5a", slug: SA, status: "ACTIVE", updatedAt: new Date() }); tenantIds.push(tA);
     await insertRow("BusinessUnit", { id: uA, tenantId: tA, type: "TRIPS", status: "ACTIVE", name: "หน่วยทดสอบ", slug: `${SLUG}u-${STAMP}`, settings: JSON.stringify({}), updatedAt: new Date() });
@@ -334,7 +351,7 @@ try {
     await insertRow("Membership", { id: rid("mb"), userId: owner, tenantId: tA, role: "OWNER", unitAccess: JSON.stringify(["*"]), permissions: "{}", acceptedAt: new Date(), updatedAt: new Date() });
     await insertRow("PaymentProfile", { id: rid("pp"), tenantId: tA, promptpayId: "0812345678", displayName: `ร้าน W15a ${STAMP}`, updatedAt: new Date() });
     await mkProd("V"); await mkDep("V", V6_DATE); await mkDep("V", V6_DATE, "13:00"); await mkDep("V", "2027-03-21");
-    await mkProd("H"); await mkDep("H", D_H1); await mkDep("H", D_H2);
+    await mkProd("H"); await mkDep("H", D_H1); await mkDep("H", D_H2); await mkDep("H", D_G, "08:00", 25);
     const r = asRec(await pfn(SETI, "setSettings")({ role: "OWNER", unitAccess: ["*"], permissions: {}, userId: owner }, { tenantId: tA }, [
       { key: "trips.public.bookingEnabled", scope: "UNIT", scopeId: uA, value: true },
       { key: "trips.public.shopContact", scope: "UNIT", scopeId: uA, value: { phone: "076-000-515", line: "@w15aqc", address: "15 ถนนทดสอบ ภูเก็ต" } }], { ackLegalWarn: true })) ?? {};
@@ -384,6 +401,35 @@ try {
     eq([h.status, appMsgIn(h.html), htmlLang(h.html), htmlLang(he.html)], [200, ["pos.register", "trips.bk"], "th", "en"], "หน้า /");
     eq((await get(`/book/${SA}`)).status, 200, "หน้าร้านชั่วคราว");
   });
+  // ORACLE W1.5a รอบ 2 · มติรอบ 3 G4 (ผู้ตรวจ minor 3): ตัวควบคุมของตัวตัด V8 รุ่น 2 บน HTML ดิบรอบ 0 จริง (ไม่ต้องมีเซิร์ฟเวอร์)
+  await st("PC-5", "[code] ตัวควบคุม V8 ตัวตัดรุ่น 2 (HTML ดิบรอบ 0 ของหน้านอก /book ที่มีแถว provider ข้อความแอป ≥ 3 หน้า): ดิบเดิม ⇒ sha เท่าค่าตั้งต้น · ตัดก้อน RSC ใหม่กลางแถว + สลับลำดับแถว ⇒ sha เท่าเดิม (ต้องไม่แดงเพราะจังหวะสตรีม) · ลบแถว provider ⇒ ต่าง · แก้ค่าในแถว provider (locale th→en) ⇒ ต่าง · ลบตัวอักษรแรกของแถว provider ⇒ ต่าง", () => {
+    const base = asRec(JSON.parse(read(V8_FILE) || "null")); ok(base && Array.isArray(base.pages) && base.norm === V8_NORM, `ค่าตั้งต้น ${V8_FILE} ไม่ใช่รุ่น ${V8_NORM}`);
+    const RSC = /<script[^>]*>self\.__next_f\.push\(\[1,"((?:[^"\\]|\\.)*)"\]\)<\/script>/g;
+    const payloadOf = (html: string) => [...html.matchAll(RSC)].map((m) => m[1]!).join("");
+    /** ใส่ payload กลับเป็น n ก้อน ณ ตำแหน่งก้อนแรก (ตัดเฉพาะจุดที่ไม่ผ่ากลาง escape) */
+    const rebuild = (html: string, payload: string, n: number) => {
+      const cuts: number[] = []; for (let k = 1; k < n; k++) { let i = Math.floor((payload.length * k) / n); for (;;) { let b = 0; while (i - 1 - b >= 0 && payload[i - 1 - b] === "\\") b++; if (b % 2 === 0) break; i++; } cuts.push(i); }
+      const pieces = [0, ...cuts, payload.length].slice(1).map((e, j, a) => payload.slice(j === 0 ? 0 : a[j - 1], e));
+      let first = true; return html.replace(RSC, () => { if (!first) return ""; first = false; return pieces.map((x) => `<script>self.__next_f.push([1,"${x}"])</script>`).join(""); });
+    };
+    const PROV = '\\"messages\\":{';
+    const bad: string[] = []; let tested = 0;
+    for (const p of base!.pages as Rec[]) {
+      const raw = read(join(V8_RAW_DIR, `${String(p.name)}.html`)); if (!raw) { bad.push(`${String(p.name)} ไม่มี HTML ดิบ ${V8_RAW_DIR}`); continue; }
+      const bid = (p.buildId as string | null) ?? null; const n0 = sha(normV8(raw, bid));
+      if (n0 !== p.sha256) { bad.push(`${String(p.name)} ดิบเดิม sha ≠ ค่าตั้งต้น`); continue; }
+      const rows = payloadOf(raw).split("\\n"); const pi = rows.findIndex((r) => r.includes(PROV)); if (pi < 0 || pi === rows.length - 1) continue; tested++;
+      const shuffled = [...rows.slice(0, -1).reverse(), rows[rows.length - 1]!].join("\\n"); // แถวสุดท้ายคงท้าย (ทุกแถวอื่นมี \\n ตามหลัง ⇒ escape ไม่ขาด)
+      if (sha(normV8(rebuild(raw, shuffled, 7), bid)) !== n0) bad.push(`${String(p.name)} ตัดก้อนใหม่/สลับแถว ⇒ sha เปลี่ยน (ตัวตัดหลวมไม่พอ)`);
+      const without = rows.filter((_, i) => i !== pi).join("\\n");
+      const changed = rows.map((r, i) => (i === pi ? (r.includes('\\"locale\\":\\"th\\"') ? r.replace('\\"locale\\":\\"th\\"', '\\"locale\\":\\"en\\"') : r.replace('\\"locale\\":\\"en\\"', '\\"locale\\":\\"th\\"')) : r)).join("\\n");
+      const shaved = rows.map((r, i) => (i === pi ? r.slice(1) : r)).join("\\n");
+      if (changed === rows.join("\\n")) bad.push(`${String(p.name)} แถว provider ไม่มี locale (ตัวควบคุมสร้างไม่ได้)`);
+      for (const [what, pl] of [["ลบแถว provider", without], ["แก้ locale ในแถว provider", changed], ["ลบ 1 ตัวอักษรแรกของแถว provider", shaved]] as const) if (sha(normV8(rebuild(raw, pl, 3), bid)) === n0) bad.push(`${String(p.name)} ${what} ⇒ sha เท่าเดิม (ตัวตัดจับไม่ได้)`);
+    }
+    ok(tested >= 3, `หน้าที่มีแถว provider ใน HTML ดิบ ${tested} (ต้อง ≥ 3)`);
+    ok(bad.length === 0, bad.slice(0, 4).join(" · "));
+  });
   groupLine("PC");
 
   // ═══════════════ S ขอบเขต · ซอร์ส ═══════════════
@@ -398,10 +444,15 @@ try {
   const src = (f: string) => stripComments(read(f));
   const bookFiles = () => [...walk("src/components/book"), ...walk("src/app/book")];
   await st("S-1", "[code] ขอบเขต §2.1 เทียบ BASE (ไม่นับ scratchpad/ ledger/ ไฟล์ผู้เขียนข้อสอบ · ไฟล์ที่ตรง session/trips · ที่มาจาก main): แตะเฉพาะ 10 ไฟล์ของตาราง (proxy.ts layout.tsx Book*.tsx) ตามงบ −/+ · ไม่มีไฟล์ใหม่ใน src/", () => {
-    ok(BASE, "ไม่มี BASE"); const allowed = new Set(SCOPE.map(([f]) => f)); const ch = changedVsBase();
-    const out = ch.filter((f) => !allowed.has(f)); ok(out.length === 0, `แตะนอกขอบเขต: ${out.slice(0, 8).join(", ")}`);
-    const over = SCOPE.filter(([f]) => ch.includes(f)).map(([f, md, ma]) => ({ f, ...numstat(f), md, ma })).filter((x) => x.d > x.md || x.a > x.ma).map((x) => `${x.f} +${x.a}/−${x.d} (ได้ +${x.ma}/−${x.md})`);
-    ok(over.length === 0, `เกินงบ: ${over.join(" · ")}`);
+    ok(BASE, "ไม่มี BASE"); const allowed = new Set(SCOPE.map(([f]) => f));
+    const verdict = (ch: string[], ns: (f: string) => { a: number; d: number }) => ({ out: ch.filter((f) => !allowed.has(f)),
+      over: SCOPE.filter(([f]) => ch.includes(f)).map(([f, md, ma]) => ({ f, ...ns(f), md, ma })).filter((x) => x.d > x.md || x.a > x.ma).map((x) => `${x.f} +${x.a}/−${x.d} (ได้ +${x.ma}/−${x.md})`) });
+    // ORACLE W1.5a รอบ 2 — ตัวควบคุม: ไฟล์นอกตาราง (บริการหน้าจอง · ไฟล์ของ b) ⇒ นอกขอบเขต · BookSelect +10/−3 (เกินงบใหม่ +9/−3 ของมติรอบ 4 หนึ่งบรรทัด) ⇒ เกินงบ · ในงบ ⇒ ไม่ติด
+    const c = verdict(["src/lib/platform/trips-public.ts", BK + "BookLive.tsx", BK + "BookSelect.tsx", BK + "BookIndex.tsx"], (f) => (f.endsWith("BookSelect.tsx") ? { a: 10, d: 3 } : { a: 1, d: 1 }));
+    eq([c.out, c.over.length, c.over[0]?.startsWith(BK + "BookSelect.tsx")], [["src/lib/platform/trips-public.ts", BK + "BookLive.tsx"], 1, true], "ตัวควบคุมของตัวตัดสินขอบเขต");
+    const v = verdict(changedVsBase(), numstat);
+    ok(v.out.length === 0, `แตะนอกขอบเขต: ${v.out.slice(0, 8).join(", ")}`);
+    ok(v.over.length === 0, `เกินงบ: ${v.over.join(" · ")}`);
   });
   await st("S-2", "[code] §2.5 ห้ามแตะ: prisma core branding modules/trips trips-book*/self* actions.ts next.config globals.css i18n package/lockfile messages BookReservation/Self/Prices ข้อสอบ/seed/fixture เดิม · layout.tsx: ฟอนต์/metadata/viewport (บรรทัด 1–30) เท่า BASE ทุกตัวอักษร · ตัวควบคุม: ตัวจับรู้จักไฟล์ต้องห้าม", () => {
     const hit = (f: string) => FORBIDDEN.some((r) => r.test(f));
@@ -431,7 +482,11 @@ try {
     const s = src(BK + "BookSelect.tsx"); ok(/id="book-select"/.test(s) && /action=\{data\.holdAction\}/.test(s), "id/ฟอร์มถือที่เดิมหาย");
     const m = /const path = ([^\n;]+)/.exec(s); ok(m, "หา const path ไม่เจอ");
     built(/#book-select/.test(m![1]!), `path = ${m![1]!.slice(0, 80)} (ยังไม่มี #book-select)`);
-    const removed = git(["diff", "-U0", BASE, "--", lit(BK + "BookSelect.tsx")]).split("\n").filter((l) => /^-[^-]/.test(l)); ok(removed.every((l) => /const path =/.test(l)), `ลบบรรทัดอื่น: ${removed.slice(0, 2).join(" | ")}`);
+    // ORACLE-EDIT W1.5a รอบ 2 · มติรอบ 4 งบ G1: ยอมบรรทัดที่ลบ/แก้ได้ 3 แบบ (const path · ลายเซ็น BookSelectPanel · <section data-testid="book-select" id=…>) — บรรทัดอื่นยังแดง (ตัวควบคุม)
+    const S5_OK = [/^-\s*const path =/, /^-\s*export function BookSelectPanel\(/, /^-\s*<section data-testid="book-select" id=/];
+    const s5Bad = (ls: string[]) => ls.filter((l) => !S5_OK.some((r) => r.test(l)));
+    eq(s5Bad([`-  const path = bookHref(x);`, `-export function BookSelectPanel({ data }) {`, `-    <section data-testid="book-select" id="book-select" className="x">`, `-    <form action={data.holdAction}>`, `-  const t = bookT(locale);`]).length, 2, "ตัวควบคุม S-5 (บรรทัดฟอร์มถือที่/บรรทัดอื่นที่ถูกลบต้องติด)");
+    const removed = git(["diff", "-U0", BASE, "--", lit(BK + "BookSelect.tsx")]).split("\n").filter((l) => /^-[^-]/.test(l)); ok(s5Bad(removed).length === 0, `ลบบรรทัดอื่น: ${s5Bad(removed).slice(0, 2).join(" | ")}`);
   });
   await st("S-6", "[code] A8: ไม่มีหน้าใต้ src/app/book ตั้ง referrer no-referrer (ตัวควบคุม: ตัวจับจับตัวอย่าง)", () => {
     const re = /referrer\s*:\s*["'`]no-referrer["'`]/; ok(re.test(`export const metadata = { referrer: "no-referrer" }`), "ตัวควบคุม");
@@ -574,12 +629,14 @@ try {
     return { P1: `/book/${SA}${l ? `?${l}` : ""}${extra}`, P2: `${t}${l ? `?${l}` : ""}${extra}`, P3: `${t}?${[l, m].filter(Boolean).join("&")}${extra}`, P4: `${t}?${[l, m, "n.ADULT=2&n.CHILD=1"].filter(Boolean).join("&")}${extra}`, P6: `/book/${SA}/t/nope-${STAMP}${l ? `?${l}` : ""}${extra}` }; };
   // ถือที่แบบปิด JS (V7) ⇒ หน้ายืนยัน c/ · ยืนยันแบบปิด JS ⇒ หน้าการจอง my/ (ใช้ใน A1 A4 A10 V4)
   const flow: { checkout: string | null; my: string | null; err: string } = { checkout: null, my: null, err: "" };
+  const holdSeen: { status: number; location: string; action: string }[] = [];
   /** ถือที่แบบปิด JS จากฟอร์มบน P4 (เครื่องละ IP) ⇒ path ของหน้ายืนยัน */
   const holdNoJs = async (ip: string): Promise<string> => {
     const p4 = await fetch(`${BASE_URL}${P("th").P4}`, { headers: { "x-forwarded-for": ip } }); const f = await facts(await p4.text());
     if (!f.hold) throw new Error("ไม่มีฟอร์มถือที่บน P4");
     await new Promise((r) => setTimeout(r, 2_500)); // ORACLE-EDIT W1.5a รอบ 1: nonce ของฟอร์มต้องอายุ ≥ BOOK_FORM_MIN_SEC (ไม่งั้น e=TOO_FAST) — แบบ visual-trips w1.2-flow
     const h = await postForm(P("th").P4, f.hold.fields, ip); if (!h.location || !/\/c\//.test(h.location)) throw new Error(`ถือที่: HTTP ${h.status} → ${h.location}`);
+    holdSeen.push({ status: h.status, location: h.location, action: f.hold.action }); // ORACLE W1.5a รอบ 2 (H-15 · หนี้ G2)
     const u = new URL(h.location, BASE_URL); return u.pathname + u.search;
   };
   if (BASE_URL && !setupErr) {
@@ -709,25 +766,116 @@ try {
       ok(bad.length === 0, bad.slice(0, 4).join(" · "));
     });
   }
-  await st("H-10", "[http] P6 หน้าไม่พบ (สินค้าไม่มี · ร้านไม่มี) th/en: 404 · <html lang> ตาม A1 (?lang=en ⇒ en · ไม่มี ⇒ th) · เนื้อหาเรนเดอร์ฝั่งเซิร์ฟเวอร์ (book-not-found · <h1> 1 · <main> 1 · ใช้ได้เมื่อปิด JS) · ไม่มีข้อความแอป (V4)", async () => {
-    needBase(); needFx(); const bad: string[] = []; let shell = 0;
+  // ORACLE W1.5a รอบ 2 · มติรอบ 3 G4 (ผู้ตรวจ minor 2): รัดเงื่อนไขหนี้ W15-NF-SHELL — รับเฉพาะ "อาการของโครง 404" ครบทุกหน้า (404 · โครง __next_error__ · ไม่มี lang · body ว่าง: ไม่มี book-not-found · h1 0 · main 0 · ไม่มีข้อความแอป)
+  //   ข้อความแอปรั่ว · สถานะไม่ใช่ 404 · lang ผิดค่า (ไม่ใช่ว่าง) · มีเนื้อหาบางส่วน · บางหน้าเป็นโครงบางหน้าไม่ใช่ ⇒ FAIL
+  type NfRow = { path: string; status: number; shell: boolean; lang: string | null; want: string; nf: boolean; h1: number; mains: number; app: string[] };
+  const nfVerdict = (rows: NfRow[]): { res: "PASS" | "KNOWNRED" | "FAIL"; why: string } => {
+    const clean = (r: NfRow) => r.status === 404 && !r.shell && r.lang === r.want && r.nf && r.h1 === 1 && r.mains === 1 && r.app.length === 0;
+    const shellOnly = (r: NfRow) => r.status === 404 && r.shell && r.lang === null && !r.nf && r.h1 === 0 && r.mains === 0 && r.app.length === 0;
+    const desc = (r: NfRow) => `${r.path.replace(/^\/book\//, "")} HTTP ${r.status}${r.shell ? " โครง" : ""} lang=${r.lang} nf=${r.nf} h1×${r.h1} main×${r.mains}${r.app.length ? ` ข้อความแอป ${r.app.join("+")}` : ""}`;
+    if (rows.length && rows.every(clean)) return { res: "PASS", why: "" };
+    if (rows.length && rows.every(shellOnly)) return { res: "KNOWNRED", why: `หนี้ W15-NF-SHELL (มติ R1 · รัดตามมติรอบ 3 G4): โครง __next_error__ ${rows.length}/${rows.length} หน้า อาการโครงอย่างเดียว · ${desc(rows[0]!)}` };
+    return { res: "FAIL", why: rows.filter((r) => !clean(r)).map(desc).slice(0, 4).join(" · ") };
+  };
+  await st("H-10", "[http] P6 หน้าไม่พบ (สินค้าไม่มี · ร้านไม่มี) th/en: 404 · <html lang> ตาม A1 (?lang=en ⇒ en · ไม่มี ⇒ th) · เนื้อหาเรนเดอร์ฝั่งเซิร์ฟเวอร์ (book-not-found · <h1> 1 · <main> 1 · ใช้ได้เมื่อปิด JS) · ไม่มีข้อความแอป (V4) — หนี้ W15-NF-SHELL รับเฉพาะอาการโครง 404 ล้วน (ตัวควบคุม: ข้อความแอปรั่ว/สถานะ 200/lang ผิด/โครงไม่ครบ ⇒ FAIL)", async () => {
+    // ตัวควบคุมของตัวตัดสิน (บริสุทธิ์)
+    const S0: NfRow = { path: "/book/x", status: 404, shell: true, lang: null, want: "th", nf: false, h1: 0, mains: 0, app: [] }, OK0: NfRow = { ...S0, shell: false, lang: "th", nf: true, h1: 1, mains: 1 };
+    eq([nfVerdict([S0, S0, S0, S0]).res, nfVerdict([OK0, OK0]).res, nfVerdict([S0, S0, { ...S0, app: ["pos.register"] }, S0]).res, nfVerdict([S0, { ...S0, status: 200 }]).res, nfVerdict([S0, { ...S0, lang: "th" }]).res,
+      nfVerdict([S0, OK0]).res, nfVerdict([S0, { ...S0, h1: 1 }]).res, nfVerdict([{ ...OK0, app: ["trips.bk"] }]).res, nfVerdict([]).res], ["KNOWNRED", "PASS", "FAIL", "FAIL", "FAIL", "FAIL", "FAIL", "FAIL", "FAIL"], "ตัวควบคุมของตัวตัดสินหนี้ W15-NF-SHELL");
+    needBase(); needFx(); const rows: NfRow[] = [];
     for (const lang of ["th", "en"]) for (const path of [P(lang).P6, `/book/${SLUG}nope-${STAMP}?lang=${lang}`]) {
       const g = await get(path); const f = await facts(g.html);
-      if (g.status !== 404) bad.push(`${path} HTTP ${g.status}`);
-      if (/<html[^>]*id="__next_error__"/.test(g.html)) shell++;
-      if (f.lang !== lang) bad.push(`${lang} lang=${f.lang}`); if (!/data-testid="book-not-found"/.test(g.html.replace(/<script[\s\S]*?<\/script>/g, ""))) bad.push(`${lang} ไม่มี book-not-found ใน HTML`);
-      if (f.h1 !== 1 || f.mains !== 1) bad.push(`${lang} h1×${f.h1} main×${f.mains}`); if (appMsgIn(g.html).length) bad.push(`${lang} ข้อความแอป`);
+      rows.push({ path, status: g.status, shell: /<html[^>]*id="__next_error__"/.test(g.html), lang: f.lang, want: lang, nf: /data-testid="book-not-found"/.test(g.html.replace(/<script[\s\S]*?<\/script>/g, "")), h1: f.h1, mains: f.mains, app: appMsgIn(g.html) });
     }
-    // รอบ 0 (ก่อนงาน): ทุกหน้า 404 ใต้ /book ได้โครง <html id="__next_error__"> (ไม่มี lang · body ว่าง · เนื้อหามาจาก RSC ฝั่งลูกค้า) — หน้า 404 นอก /book เรนเดอร์ปกติ
-    // ORACLE-EDIT W1.5a รอบ 1 (มติ R1 · ยืนยันแล้วว่าเป็นพฤติกรรมของ Next 16.2.11: notFound() ในหน้า dynamic นอก /book ก็ได้โครงเดียวกัน — ดู H-11):
-    //   ถ้าแดงเพราะโครง __next_error__ ทั้ง 4 หน้า และสถานะยังเป็น 404 ⇒ KNOWNRED หนี้ "W15-NF-SHELL" · ถ้าไม่มีโครงแต่ยังผิด ⇒ FAIL (งานผิด) · เขียวเมื่อแก้ได้
-    if (bad.length && shell === 4 && !bad.some((x) => /HTTP/.test(x))) throw new KnownRed(`หนี้ W15-NF-SHELL (มติ R1): โครง __next_error__ 4/4 หน้า · ${bad.slice(0, 3).join(" · ")}`);
-    ok(bad.length === 0, `${shell ? `โครง __next_error__ ${shell}/4 หน้า · ` : ""}${bad.slice(0, 4).join(" · ")}`);
+    // รอบ 0 (ก่อนงาน): ทุกหน้า 404 ใต้ /book ได้โครง <html id="__next_error__"> (ไม่มี lang · body ว่าง · เนื้อหามาจาก RSC ฝั่งลูกค้า) — หน้า 404 นอก /book เรนเดอร์ปกติ · มติ R1: พฤติกรรมของ Next 16.2.11 (H-11)
+    const v = nfVerdict(rows); if (v.res === "KNOWNRED") throw new KnownRed(v.why); ok(v.res === "PASS", v.why);
   });
   await st("H-11", "[http] หลักฐานของหนี้ W15-NF-SHELL (มติ R1): หน้า dynamic นอก /book ที่เรียก notFound() (/b/<slug> ของร้านที่ไม่มีพอร์ทัล) ก็ได้โครง __next_error__ 404 เหมือนกัน · ตัวควบคุม: URL ที่ไม่มี route (/zz-nope-…) ได้หน้า 404 ปกติที่มี <html lang>", async () => {
     needBase();
     const dyn = await get(`/b/${FX.SHOP_DIVE.tenant.slug}`), none = await get(`/zz-nope-${STAMP}`);
     eq([dyn.status, /<html[^>]*id="__next_error__"/.test(dyn.html), none.status, /<html[^>]*id="__next_error__"/.test(none.html), htmlLang(none.html) !== null], [404, true, 404, false, true], "404 dynamic vs ไม่มี route");
+  });
+  // ═══════════════ ORACLE W1.5a รอบ 2 (มติผู้คุมรอบ 3 G1 G3 G4 · รอบ 4 G2) ═══════════════
+  /** G1: ลำดับเอกสารของก้อนรอบเต็มเทียบเป้า #book-select (mut = ย้าย id กลับไปที่แผงเลือก = โครงก่อนแก้ 659ce14bc^) */
+  const g1Of = async (html: string, mut: boolean) => (await dom()).evaluate<{ targets: number; full: boolean; panel: boolean; where: string; t: string | null }>(String.raw`((html, mut) => {
+    const d = new DOMParser().parseFromString(html, "text/html");
+    if (mut) { const t0 = d.getElementById("book-select"), p0 = d.querySelector('[data-testid="book-select"]'); if (t0 && p0 && t0 !== p0) { t0.removeAttribute("id"); p0.id = "book-select"; } }
+    const ts = d.querySelectorAll('[id="book-select"]'), full = d.querySelector('[data-testid="book-full"]'), panel = d.querySelector('[data-testid="book-select"]'), t = ts[0];
+    const where = !t || !full ? "none" : t === full || t.contains(full) ? "inside" : (t.compareDocumentPosition(full) & Node.DOCUMENT_POSITION_FOLLOWING) ? "after" : "before";
+    const tok = d.querySelector('[data-testid="book-select"] input[name="t"]') || d.querySelector('input[name="t"]');
+    return { targets: ts.length, full: !!full, panel: !!panel, where, t: tok ? tok.getAttribute("value") : null };
+  })(${JSON.stringify(html)}, ${mut ? "true" : "false"})`);
+  await st("H-12", "[http] G1 (มติรอบ 3): หน้าสินค้าสภาพ SOLD_OUT (ขอ 8 ที่ · รอบเหลือ 5 · e=SOLD_OUT · t ของรอบ) th/en ที่มาด้วย #book-select: มีก้อน book-full + แผงเลือก · เป้า #book-select มีตัวเดียว · ก้อน book-full อยู่ใน/หลังเป้าตามลำดับเอกสาร · เบราว์เซอร์จริง 390 ปิด JS โหลด …#book-select ⇒ ก้อนไม่ถูกเลื่อนผ่าน (ตัวควบคุม: โครงก่อนแก้ — สังเคราะห์ + ย้าย id ของหน้าจริงกลับไปที่แผงเลือก + เลื่อนไปแผงเลือกในเบราว์เซอร์ ⇒ ต้องแดง)", async () => {
+    const pre = `<main><section data-testid="book-full" role="status"></section><div>cal</div><section data-testid="book-select" id="book-select"></section></main>`;
+    const post = `<main><div id="book-select"><section data-testid="book-full"></section><div>cal</div><section data-testid="book-select"></section></div></main>`;
+    eq([(await g1Of(pre, false)).where, (await g1Of(post, false)).where, (await g1Of(post, true)).where], ["before", "inside", "before"], "ตัวควบคุมสังเคราะห์ (ก่อนแก้ ⇒ before)");
+    needBase(); needFx(); const bad: string[] = [];
+    for (const lang of ["th", "en"]) {
+      const q0 = `/book/${SA}/t/${PRD.H!.slug}?lang=${lang}&m=${D_G.slice(0, 7)}&d=${D_G}`;
+      const t = (await g1Of((await get(q0)).html, false)).t; if (!t) { bad.push(`${lang}: ไม่มี token รอบ ${D_G} (fixture)`); continue; }
+      const path = `${q0}&t=${encodeURIComponent(t)}&n.ADULT=8&e=SOLD_OUT`; // รูปเดียวกับ bookSelectHref(…, "SOLD_OUT") ที่ถือที่ไม่สำเร็จส่งกลับ
+      const g = await get(path); const r = await g1Of(g.html, false), m = await g1Of(g.html, true);
+      if (g.status !== 200 || !r.full || !r.panel) { bad.push(`${lang}: สภาพไม่ถึง (HTTP ${g.status} · book-full ${r.full} · แผงเลือก ${r.panel}) — fixture`); continue; }
+      if (r.targets !== 1) bad.push(`${lang}: เป้า #book-select ×${r.targets}`);
+      if (r.where !== "inside" && r.where !== "after") bad.push(`${lang}: book-full อยู่ ${r.where} เป้า #book-select`);
+      if (m.where !== "before") bad.push(`${lang}: ตัวควบคุมโครงก่อนแก้ (id กลับไปที่แผงเลือก) ได้ ${m.where} ต้อง before`);
+      const pg = await layoutPage(`${path}#book-select`, 390);
+      try {
+        const y = await pg.evaluate<{ full: number | null; tgt: number | null; sy: number; max: number; ctl: number | null }>(String.raw`(() => { const f = document.querySelector('[data-testid="book-full"]'), t = document.getElementById("book-select"), top = (e) => e ? Math.round(e.getBoundingClientRect().top) : null;
+          const out = { full: top(f), tgt: top(t), sy: Math.round(scrollY), max: Math.round(document.documentElement.scrollHeight - innerHeight) };
+          const p = document.querySelector('[data-testid="book-select"]'); if (p) p.scrollIntoView(); out.ctl = top(f); return out; })()`);
+        if (y.tgt === null || (Math.abs(y.tgt) > 2 && y.sy < y.max - 2)) bad.push(`${lang} 390: fragment ไม่ทำงาน (เป้า top ${y.tgt} · scrollY ${y.sy}/${y.max}) — ตัวควบคุม`);
+        if (y.full === null || y.full < -1) bad.push(`${lang} 390 ปิด JS …#book-select: book-full top ${y.full} (ถูกเลื่อนผ่าน · ลูกค้าไม่เห็นเหตุ)`);
+        if (y.ctl === null || y.ctl >= -1) bad.push(`${lang} 390 ตัวควบคุม: เลื่อนไปแผงเลือก (เป้าก่อนแก้) ⇒ book-full top ${y.ctl} ต้อง < 0`);
+      } finally { await pg.close(); }
+    }
+    ok(bad.length === 0, bad.slice(0, 4).join(" · "));
+  });
+  /** G3: ป้ายขั้นตอนบนเบราว์เซอร์จริง (force = บังคับตัดขั้นปัจจุบันด้วย CSS — ตัวควบคุม) */
+  const STEP_CUT_CLS = /(^|\s)(truncate|text-ellipsis|text-clip|line-clamp-\d+|overflow-hidden|whitespace-nowrap)(\s|$)/;
+  type StepRow = { cur: boolean; text: string; cls: string; sw: number; cw: number; to: string; ox: string };
+  const stepsAt = (pg: LayPage, force: boolean) => pg.evaluate<StepRow[]>(String.raw`((force) => {
+    if (force) { const st = document.createElement("style"); st.textContent = '[data-testid="book-steps"] li[aria-current="step"] > span:last-child{overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important;overflow-wrap:normal!important}'; document.head.appendChild(st); }
+    return [...document.querySelectorAll('[data-testid="book-steps"] li')].map((li) => { const s = li.querySelector(":scope > span:last-child"), cs = getComputedStyle(s);
+      return { cur: li.getAttribute("aria-current") === "step", text: s.textContent, cls: s.className, sw: s.scrollWidth, cw: s.clientWidth, to: cs.textOverflow, ox: cs.overflowX }; });
+  })(${force ? "true" : "false"})`);
+  const stepCut = (r: StepRow): string | null => STEP_CUT_CLS.test(r.cls) ? `คลาสตัด "${r.cls}"` : r.to === "ellipsis" ? "text-overflow:ellipsis" : r.sw > r.cw + 1 ? `${r.ox === "visible" ? "ล้นกล่อง" : "ถูกตัด"} ${r.sw}>${r.cw}` : null;
+  await st("H-13", "[http] G3 (มติรอบ 3): ป้ายขั้นตอนขั้นปัจจุบัน (li[aria-current=step]) ไม่ถูกตัด/ไม่ล้น ที่จอ 320 บนเบราว์เซอร์จริง (ปิด JS) — หน้า c/ และ my/ th/en · ไม่มีคลาส truncate/ellipsis/line-clamp/overflow-hidden/nowrap · ขั้นอื่นตัดได้ (ตัวควบคุม: คลาสก่อนแก้ \"truncate …\" ⇒ จับได้ · บังคับตัดด้วย CSS ⇒ ป้ายอังกฤษของ c/ ยาวเกินคอลัมน์จริงที่ 320)", async () => {
+    eq([stepCut({ cur: true, text: "Your details", cls: "truncate text-sm font-semibold", sw: 60, cw: 60, to: "clip", ox: "hidden" }) !== null, stepCut({ cur: true, text: "x", cls: "text-sm break-words font-semibold", sw: 60, cw: 60, to: "clip", ox: "visible" })], [true, null], "ตัวควบคุมตัวจับ (คลาสก่อนแก้ 659ce14bc^)");
+    needBase(); needFx(); const bad: string[] = []; let ctlLong = 0; const seen: string[] = [];
+    for (const lang of ["th", "en"]) for (const [name, path] of [["c", coPath(lang)], ["my", myPath(lang)]] as [string, string][]) {
+      const pg = await layoutPage(path, 320);
+      try {
+        const rows = await stepsAt(pg, false); const cur = rows.filter((r) => r.cur);
+        if (rows.length !== 4 || cur.length !== 1) { bad.push(`${name}.${lang}: ขั้น ${rows.length} · ปัจจุบัน ${cur.length} (ตัวควบคุมหน้า)`); continue; }
+        const why = stepCut(cur[0]!); seen.push(`${name}.${lang} "${cur[0]!.text}" ${cur[0]!.sw}/${cur[0]!.cw}`); if (why) bad.push(`${name}.${lang} ขั้นปัจจุบัน "${cur[0]!.text}" ${why}`);
+        const forced = (await stepsAt(pg, true)).find((r) => r.cur)!; if (lang === "en" && name === "c" && forced.sw > forced.cw + 1) ctlLong++;
+      } finally { await pg.close(); }
+    }
+    console.log(`  ℹ️ G3 ขั้นปัจจุบันที่ 320 (scrollWidth/clientWidth): ${seen.join(" · ")}`);
+    if (!bad.some((x) => /ตัวควบคุมหน้า/.test(x))) ok(ctlLong === 1, `ตัวควบคุม: บังคับตัดแล้วป้าย en ของ c/ ไม่ยาวเกินคอลัมน์ที่ 320 (ข้อนี้พิสูจน์อะไรไม่ได้)`);
+    ok(bad.length === 0, bad.slice(0, 4).join(" · "));
+  });
+  await st("H-14", "[http] G4 (มติรอบ 3 · ใบ §3.3 ข้อ 3): path ที่ matcher ของ proxy ข้าม (ลงท้าย .png) + หัว x-shark-book-locale ที่ลูกค้าส่งเอง ⇒ ถึง layout ได้ (หนี้ที่รับ W15-PX-MATCHER · KNOWNRED) แต่กระทบเฉพาะคำขอนั้น: คำขอถัดไปไม่มีหัว ⇒ th · path ที่ proxy ผ่าน (/zz-nope ไม่มี .png · /) + หัวเดียวกัน ⇒ th (ถูกลบ) · ตัวควบคุม: matcher ข้าม .png จริง และไม่ข้าม /book · /zz-nope", async () => {
+    const pm = (await import(join(ROOT, "src/proxy.ts"))) as { config?: { matcher?: string[] } }; const mt = pm.config?.matcher ?? [];
+    const hit = (u: string) => mt.some((m) => new RegExp(`^${m}$`).test(u));
+    eq([mt.length > 0, hit(`/zz-nope-${STAMP}.png`), hit(`/zz-nope-${STAMP}`), hit("/book/s/t/x"), hit("/")], [true, false, true, true, true], "ตัวควบคุม matcher ของ proxy");
+    needBase();
+    const png = `/zz-nope-${STAMP}.png`, plain = `/zz-nope-${STAMP}`;
+    const before = await rawGet(png, {}), forged = await rawGet(png, { [HDR]: "en" }), after = await rawGet(png, {}), plainF = await rawGet(plain, { [HDR]: "en" }), homeF = await rawGet("/", { [HDR]: "en" }), home = await rawGet("/", {});
+    const L = (g: Got) => `${g.status}/${htmlLang(g.html)}`;
+    const seen = `png ไม่มีหัว ${L(before)} · png+หัว en ${L(forged)} · png ถัดไป ${L(after)} · /zz-nope+หัว ${L(plainF)} · /+หัว ${L(homeF)} · / ${L(home)}`;
+    eq([before.status, htmlLang(before.html)], [404, "th"], `ตัวควบคุม: png ไม่มีหัว (${seen})`);
+    eq([htmlLang(after.html), htmlLang(plainF.html), htmlLang(homeF.html), htmlLang(home.html)], ["th", "th", "th", "th"], `ต้องกระทบเฉพาะคำขอของผู้ส่ง และ path ที่ proxy ผ่านต้องถูกลบหัว (${seen})`);
+    if (htmlLang(forged.html) === "en") throw new KnownRed(`หนี้ W15-PX-MATCHER (มติรอบ 3 G4 · ใบ §3.3 ข้อ 3): หัวที่ลูกค้าส่งถึง layout บน path ที่ matcher ข้าม · กระทบเฉพาะคำขอนั้น — ${seen}`);
+    ok(htmlLang(forged.html) === "th", `png+หัว en ⇒ ${L(forged)} (ไม่ใช่ th/en — ผิดคาด) · ${seen}`);
+  });
+  await st("H-15", "[http] G2 (มติรอบ 4 · หนี้ที่รับ W15-G2-FRAGMENT): ปิด JS — ฟอร์ม GET ของแผงเลือกพาเอกสารไป …#book-select · ฟอร์มถือที่ไม่มี fragment ของตัวเอง · 303 ไปหน้ายืนยันไม่มี fragment ⇒ เบราว์เซอร์ติด #book-select ไปกับ URL ของหน้ายืนยัน (KNOWNRED ตราบที่ยังเป็นแบบนี้ · Location/action มี fragment ของตัวเอง ⇒ ผ่าน)", async () => {
+    needBase(); needFx(); ok(holdSeen.length > 0, `ไม่มีการถือที่แบบปิด JS (${flow.err || "ไม่ได้รัน"})`);
+    const f4 = await facts((await get(P("th").P4)).html); const inSel = f4.getForms.filter((x) => x.inSelect); ok(inSel.length >= 2 && f4.hold, `แผงเลือก/ฟอร์มถือที่ไม่ครบ (ตัวควบคุม · GET ${inSel.length})`);
+    const h = holdSeen[0]!; ok(h.status === 303 && /\/c\//.test(h.location), `ถือที่: HTTP ${h.status} → ${h.location}`);
+    const docFrag = inSel.every((x) => x.action.endsWith("#book-select")), locFrag = h.location.includes("#"), actFrag = (f4.hold?.action ?? "").includes("#");
+    if (docFrag && !locFrag && !actFrag) throw new KnownRed(`หนี้ W15-G2-FRAGMENT (มติรอบ 4): GET ⇒ …#book-select · action ถือที่ "${(f4.hold?.action ?? "").slice(0, 40)}" · 303 Location ${h.location.replace(/\?.*/, "?…")} ไม่มี fragment ⇒ หน้ายืนยันได้ #book-select ติดไป`);
   });
   groupLine("H");
   exitCode = cks.some((c) => c.res !== "PASS" && c.res !== "SKIP" && c.res !== "KNOWNRED") ? 1 : 0;

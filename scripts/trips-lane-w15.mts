@@ -13,11 +13,11 @@ const B = "src/components/book/";
 export const W15A_FILES: readonly (readonly [string, number, number])[] = [
   ["src/proxy.ts", 3, 22], ["src/app/layout.tsx", 3, 12], [B + "BookShell.tsx", 2, 32],
   [B + "BookIndex.tsx", 1, 1], // :42
-  [B + "BookProduct.tsx", 4, 4], // :19 :20 :120 :177
+  [B + "BookProduct.tsx", 9, 11], // :19 :20 :120 :177 + มติรอบ 4 งบ G1 (ผู้สร้าง r2 · ORACLE-EDIT W1.5a รอบ 2)
   [B + "BookFull.tsx", 1, 1], // :12
   [B + "BookCheckout.tsx", 7, 8], // :40 (−1/+1) + :44,49,53,57,63,68 (ใบเขียน −5/+6 แต่ระบุ 6 บรรทัด + ค่าคงที่ id ⇒ −6/+7) — รวม −7/+8
   [B + "BookCalendar.tsx", 6, 6], // :15 :150 + มติ R2 (:131,138 · +4/−4 เพิ่ม · ORACLE-EDIT W1.5a รอบ 1)
-  [B + "BookFlowParts.tsx", 4, 4] /* ใบ −3/+4 · ต้องแก้ 4 บรรทัด */, [B + "BookSelect.tsx", 1, 1],
+  [B + "BookFlowParts.tsx", 4, 4] /* ใบ −3/+4 · ต้องแก้ 4 บรรทัด */, [B + "BookSelect.tsx", 3, 9] /* มติรอบ 4 งบ G1 (ORACLE-EDIT W1.5a รอบ 2) */,
 ];
 
 /** ไฟล์ของผู้เขียนข้อสอบ W1.5 (โพรบ · ข้อสอบ · ตัวช่วยนี้) + ข้อสอบใบอื่นที่ต่อตัวช่วยนี้เข้าข้อขอบเขต (ORACLE-EDIT W1.5a รอบ 0) */
@@ -56,7 +56,7 @@ function rawLane(root: string, path: string): boolean {
 /** ตัวควบคุม: ไฟล์นอกตาราง (ข้อมูล/บริการหน้าจอง · ไฟล์ของ b · core) ⇒ false · เกินงบ ⇒ false · ในงบ ⇒ true */
 export function w15ControlOk(root: string): boolean {
   return !rawLane(root, "src/lib/platform/trips-public.ts") && !rawLane(root, B + "BookLive.tsx") && !rawLane(root, B + "BookReservation.tsx") && !rawLane(root, "src/app/globals.css")
-    && !rawLane(root, "next.config.ts") && !w15BudgetOk("src/proxy.ts", 23, 0) && !w15BudgetOk(B + "BookSelect.tsx", 1, 2) && w15BudgetOk("src/proxy.ts", 22, 3) && !w15BudgetOk("src/i18n/request.ts", 0, 0);
+    && !rawLane(root, "next.config.ts") && !w15BudgetOk("src/proxy.ts", 23, 0) && !w15BudgetOk(B + "BookSelect.tsx", 10, 3) && !w15BudgetOk(B + "BookSelect.tsx", 9, 4) && !w15BudgetOk(B + "BookProduct.tsx", 12, 9) && w15BudgetOk(B + "BookSelect.tsx", 9, 3) && w15BudgetOk("src/proxy.ts", 22, 3) && !w15BudgetOk("src/i18n/request.ts", 0, 0);
 }
 
 let ctl: boolean | null = null;
