@@ -7,6 +7,7 @@ import { revalidatePath } from "next/cache";
 import { requireTenant } from "@/lib/core/context";
 import { assertCan } from "@/lib/core/rbac";
 import { hrViewerOf } from "./privacy";
+import { hrTargetOwned } from "./hr-target"; // HR TENANT-V2 ◂
 import { cancelSwap, decideSwap, requestSwap, respondSwap, SWAP_REFUSAL, type SwapActor, type SwapStatus } from "./swap";
 import type { RosterWarning } from "./roster-rules";
 
@@ -36,6 +37,7 @@ export async function requestSwapAction(fd: FormData): Promise<{ ok: true; id: s
   const auth = await requireTenant();
   const ctx = ctxOf(auth, fd);
   if (!ctx) return { ok: false, reason: SWAP_REFUSAL.shiftNotFound };
+  if (!(await hrTargetOwned(ctx))) return { ok: false, reason: SWAP_REFUSAL.shiftNotFound }; // HR TENANT-V2 ▸ ระบบ HR ต้องเป็นของร้านผู้กด (ร้านอื่น/ไม่มีอยู่/ไม่ใช่ HR = คำตอบเดิม · ไม่เขียนอะไร · ก่อนล็อกใด ๆ) ◂
   const r = await requestSwap(ctx, actorOf(auth), {
     fromEntryId: field(fd, "fromEntryId"),
     targetEmployeeId: field(fd, "targetEmployeeId") || null,
@@ -51,6 +53,7 @@ export async function respondSwapAction(fd: FormData): Promise<void> {
   const auth = await requireTenant();
   const ctx = ctxOf(auth, fd);
   if (!ctx) throw new HrSwapActionError(SWAP_REFUSAL.stale);
+  if (!(await hrTargetOwned(ctx))) throw new HrSwapActionError(SWAP_REFUSAL.stale); // HR TENANT-V2 ▸ ระบบ HR ต้องเป็นของร้านผู้กด (ร้านอื่น/ไม่มีอยู่/ไม่ใช่ HR = คำตอบเดิม · ไม่เขียนอะไร · ก่อนล็อกใด ๆ) ◂
   const r = await respondSwap(ctx, actorOf(auth), field(fd, "swapId"), { accept: field(fd, "accept") === "1", hideForeign: true }); // HR PRIV-3 ▸ R7 ◂
   if (!r.ok) throw new HrSwapActionError(r.reason);
   done();
@@ -60,6 +63,7 @@ export async function cancelSwapAction(fd: FormData): Promise<void> {
   const auth = await requireTenant();
   const ctx = ctxOf(auth, fd);
   if (!ctx) throw new HrSwapActionError(SWAP_REFUSAL.stale);
+  if (!(await hrTargetOwned(ctx))) throw new HrSwapActionError(SWAP_REFUSAL.stale); // HR TENANT-V2 ▸ ระบบ HR ต้องเป็นของร้านผู้กด (ร้านอื่น/ไม่มีอยู่/ไม่ใช่ HR = คำตอบเดิม · ไม่เขียนอะไร · ก่อนล็อกใด ๆ) ◂
   const r = await cancelSwap(ctx, actorOf(auth), field(fd, "swapId"), { hideForeign: true }); // HR PRIV-3 ▸ R7 ◂
   if (!r.ok) throw new HrSwapActionError(r.reason);
   done();
@@ -76,6 +80,7 @@ export async function decideSwapAction(fd: FormData): Promise<{ ok: true; status
   } catch {
     return { ok: false, reason: SWAP_REFUSAL.noPermission };
   }
+  if (!(await hrTargetOwned(ctx))) return { ok: false, reason: SWAP_REFUSAL.stale }; // HR TENANT-V2 ▸ ระบบ HR ต้องเป็นของร้านผู้กด (ร้านอื่น/ไม่มีอยู่/ไม่ใช่ HR = คำตอบเดิม · ไม่เขียนอะไร · ก่อนล็อกใด ๆ) ◂
   const d = field(fd, "decision");
   const r = await decideSwap(ctx, actorOf(auth), field(fd, "swapId"), { decision: d === "APPROVED" ? "APPROVED" : d === "REJECTED" ? "REJECTED" : ("" as "APPROVED") });
   if (!r.ok) return { ok: false, reason: r.reason };

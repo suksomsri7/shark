@@ -7,6 +7,7 @@ import { revalidatePath } from "next/cache";
 import { requireTenant } from "@/lib/core/context";
 import { assertCan } from "@/lib/core/rbac";
 import { hrViewerOf } from "./privacy";
+import { hrTargetOwned } from "./hr-target"; // HR TENANT-V2 ◂
 import { SETTINGS_TEXT } from "./settings";
 import { cancelOtRequest, decideOtRequest, OT_TEXT, requestOt, revokeOtRequest, saveOtPolicy } from "./ot";
 
@@ -36,6 +37,7 @@ export async function requestOtAction(_prev: unknown, fd: FormData): Promise<{ o
   const ctx = ctxOf(auth, fd);
   if (!ctx) return { ok: false, reason: OT_TEXT.notFound };
   const employeeId = field(fd, "employeeId");
+  if (!(await hrTargetOwned(ctx, employeeId ? { employeeId } : {}))) return { ok: false, reason: employeeId ? OT_TEXT.noPermRequest : OT_TEXT.noEmp }; // HR TENANT-V2 ▸ ระบบ HR + พนักงานต้องอยู่ในร้านผู้กด (ร้านอื่น/ไม่มีอยู่/ไม่ใช่ HR = คำตอบเดิม · ไม่เขียนอะไร · ก่อนล็อกใด ๆ) ◂
   const r = await requestOt(ctx, hrViewerOf(auth), { ...(employeeId ? { employeeId } : {}), date: field(fd, "date"), start: field(fd, "start"), end: field(fd, "end"), reason: field(fd, "reason") });
   if (!r.ok) return { ok: false, reason: r.reason };
   done(ctx.systemId);
@@ -47,6 +49,7 @@ export async function decideOtAction(_prev: unknown, fd: FormData): Promise<{ ok
   const ctx = ctxOf(auth, fd);
   if (!ctx) return { ok: false, reason: OT_TEXT.notFound };
   if (!can(auth, "hr.payadjust.approve")) return { ok: false, reason: OT_TEXT.notFound };
+  if (!(await hrTargetOwned(ctx))) return { ok: false, reason: OT_TEXT.notFound }; // HR TENANT-V2 ▸ ระบบ HR ต้องเป็นของร้านผู้กด (ร้านอื่น/ไม่มีอยู่/ไม่ใช่ HR = คำตอบเดิม · ไม่เขียนอะไร · ก่อนล็อกใด ๆ) ◂
   const d = field(fd, "decision");
   const r = await decideOtRequest(ctx, hrViewerOf(auth), field(fd, "id"), d === "APPROVED" ? "APPROVED" : d === "REJECTED" ? "REJECTED" : ("" as "APPROVED"));
   if (!r.ok) return { ok: false, reason: r.reason };
@@ -59,6 +62,7 @@ export async function revokeOtAction(_prev: unknown, fd: FormData): Promise<{ ok
   const ctx = ctxOf(auth, fd);
   if (!ctx) return { ok: false, reason: OT_TEXT.notFound };
   if (!can(auth, "hr.payadjust.approve")) return { ok: false, reason: OT_TEXT.notFound };
+  if (!(await hrTargetOwned(ctx))) return { ok: false, reason: OT_TEXT.notFound }; // HR TENANT-V2 ▸ ระบบ HR ต้องเป็นของร้านผู้กด (ร้านอื่น/ไม่มีอยู่/ไม่ใช่ HR = คำตอบเดิม · ไม่เขียนอะไร · ก่อนล็อกใด ๆ) ◂
   const r = await revokeOtRequest(ctx, hrViewerOf(auth), field(fd, "id"), { reason: field(fd, "reason") });
   if (!r.ok) return { ok: false, reason: r.reason };
   done(ctx.systemId);
@@ -69,6 +73,7 @@ export async function cancelOtAction(_prev: unknown, fd: FormData): Promise<{ ok
   const auth = await requireTenant();
   const ctx = ctxOf(auth, fd);
   if (!ctx) return { ok: false, reason: OT_TEXT.notFound };
+  if (!(await hrTargetOwned(ctx))) return { ok: false, reason: OT_TEXT.notFound }; // HR TENANT-V2 ▸ ระบบ HR ต้องเป็นของร้านผู้กด (ร้านอื่น/ไม่มีอยู่/ไม่ใช่ HR = คำตอบเดิม · ไม่เขียนอะไร · ก่อนล็อกใด ๆ) ◂
   const r = await cancelOtRequest(ctx, hrViewerOf(auth), field(fd, "id"), { hideForeign: true }); // HR PRIV-3 ▸ R7 ◂
   if (!r.ok) return { ok: false, reason: r.reason };
   done(ctx.systemId);

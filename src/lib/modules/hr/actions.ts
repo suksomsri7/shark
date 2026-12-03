@@ -26,6 +26,7 @@ import {
   setSchedule,
   updateEmployee,
   type Ctx,
+  CANCEL_NOT_FOUND, // HR TENANT-V2 ◂
 } from "./service";
 import { kioskClock } from "./clock"; // HR H2.4 ▸ R9 kiosk · r2 ▸ R1 ชื่อ + PIN ◂
 import { canRunKiosk, KIOSK_REFUSED_TEXT } from "./clock-settings"; // VIS-1 C ▸ ด่านจอลงเวลา ◂
@@ -34,7 +35,7 @@ import { thaiDateKey } from "@/lib/ui/date"; // HR H4.4 ◂
 import thMessages from "@/messages/th/common.json"; // HR VIS-5e · D ◂
 import { employeeProfileInputFromForm, hrPageAccessOf, hrViewerOf } from "./privacy"; // HR PRIV-3 ▸ + hrPageAccessOf (ยื่นใบลาแทน) ◂
 import { hrTargetOwned } from "./hr-target"; // HR PRIV-3 ▸ R12 ◂
-import { activeLeavePolicies, attachLeaveFile, leaveAttachmentLink } from "./leave"; // HR H2.7 ▸ R10 ไฟล์แนบใบลา ◂
+import { activeLeavePolicies, attachLeaveFile, leaveAttachmentLink, LEAVE_TEXT } from "./leave"; // HR TENANT-V2 ▸ + LEAVE_TEXT ◂ // HR H2.7 ▸ R10 ไฟล์แนบใบลา ◂
 // HR H1.1 ▸ R5 ขอบเขตสาขาของผู้กด — สาขาของเป้าหมายอ่านจากแถวใน DB เสมอ (ไม่เชื่อฟอร์ม) ◂
 import {
   employeeIdOfDoc,
@@ -465,6 +466,8 @@ export async function attachLeaveFileAction(formData: FormData): Promise<LeaveFi
   const auth = await requireTenant();
   const systemId = String(formData.get("systemId") ?? "").trim();
   const leaveId = String(formData.get("leaveId") ?? "").trim();
+  if (!systemId || !leaveId) return { ok: false, reason: LEAVE_TEXT.attachOff }; // HR TENANT-V2 ▸ รหัสว่าง = คำตอบเดิมของทางนี้ ◂
+  if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }))) return { ok: false, reason: LEAVE_TEXT.attachOff }; // HR TENANT-V2 ▸ ระบบ HR ต้องเป็นของร้านผู้กด (ร้านอื่น/ไม่มีอยู่/ไม่ใช่ HR = คำตอบเดิม · ไม่เขียนอะไร · ก่อนล็อกใด ๆ) ◂
   return attachLeaveFile({ tenantId: auth.active.tenantId, systemId }, hrViewerOf(auth), leaveId, { fileId: "" });
 }
 export type LeaveLinkResult = { ok: true; url: string } | { ok: false; reason: string };
@@ -473,6 +476,7 @@ export async function leaveAttachmentLinkAction(formData: FormData): Promise<Lea
   const systemId = String(formData.get("systemId") ?? "").trim();
   const leaveId = String(formData.get("leaveId") ?? "").trim();
   if (!systemId || !leaveId) return { ok: false, reason: CANCEL_FORM_INVALID };
+  if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }))) return { ok: false, reason: LEAVE_TEXT.linkNo }; // HR TENANT-V2 ▸ ระบบ HR ต้องเป็นของร้านผู้กด (ร้านอื่น/ไม่มีอยู่/ไม่ใช่ HR = คำตอบเดิม · ไม่เขียนอะไร · ก่อนล็อกใด ๆ) ◂
   return leaveAttachmentLink({ tenantId: auth.active.tenantId, systemId }, hrViewerOf(auth), leaveId);
 }
 // ◂ HR H2.7
@@ -485,6 +489,7 @@ export async function cancelLeaveAction(formData: FormData): Promise<{ ok: true 
   const systemId = String(formData.get("systemId") ?? "");
   const leaveId = String(formData.get("leaveId") ?? "");
   if (!systemId || !leaveId) return { ok: false, code: cancelCodeOf(CANCEL_FORM_INVALID), reason: CANCEL_FORM_INVALID }; // HR VIS-5e · D ◂
+  if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }))) return { ok: false, code: cancelCodeOf(CANCEL_NOT_FOUND), reason: CANCEL_NOT_FOUND }; // HR TENANT-V2 ▸ ระบบ HR ต้องเป็นของร้านผู้กด (ร้านอื่น/ไม่มีอยู่/ไม่ใช่ HR = คำตอบเดิม · ไม่เขียนอะไร · ก่อนล็อกใด ๆ) ◂
   const res = await cancelLeave({ tenantId: auth.active.tenantId, systemId }, leaveId, { actorUserId: auth.active.userId, hideForeign: true }); // HR PRIV-3 ▸ R7 ◂
   if (!res.ok) return { ok: false, code: cancelCodeOf(res.reason), reason: res.reason }; // HR VIS-5e · D ◂
   revalidate(systemId);
