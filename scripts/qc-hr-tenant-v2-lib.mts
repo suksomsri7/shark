@@ -41,7 +41,8 @@ const OTNF = lit("return { ok: false, reason: OT_TEXT.notFound };");
 const LIFE = (emp: string) => `(?:return )?${lit(`back(profilePath(systemId, ${emp}), { ok: false, reason: LIFE_TEXT.noAccess });`)}`;
 export const SPECS: readonly Spec[] = [
   [1, F.act, "cancelLeaveAction", OBJ, "", "return \\{ ok: false, code: cancelCodeOf\\((\\w+)\\), reason: \\1 \\};", ["if (!systemId || !leaveId) return"]],
-  [2, F.ot, "requestOtAction", "ctx", ", employeeId ? { employeeId } : {}", OTNF, ['const employeeId = field(fd, "employeeId");']],
+  // ORACLE-EDIT (controller ruling R1 · 3 Dec 2026): request keeps TODAY's answers — on behalf = noPermRequest · self = noEmp (notFound only for an empty system id)
+  [2, F.ot, "requestOtAction", "ctx", ", employeeId ? { employeeId } : {}", lit("return { ok: false, reason: employeeId ? OT_TEXT.noPermRequest : OT_TEXT.noEmp };"), ['const employeeId = field(fd, "employeeId");']],
   [2, F.ot, "decideOtAction", "ctx", "", OTNF, ['if (!can(auth, "hr.payadjust.approve")) return { ok: false, reason: OT_TEXT.notFound };']],
   [2, F.ot, "revokeOtAction", "ctx", "", OTNF, ['if (!can(auth, "hr.payadjust.approve")) return { ok: false, reason: OT_TEXT.notFound };']],
   [2, F.ot, "cancelOtAction", "ctx", "", OTNF, ["if (!ctx) return { ok: false, reason: OT_TEXT.notFound };"]],

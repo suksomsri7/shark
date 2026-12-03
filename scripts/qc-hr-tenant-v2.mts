@@ -60,6 +60,7 @@ const J = (reason: string, extra = "") => `{${extra}"ok":false,"reason":"${reaso
 const REF = {
   cancel: J("ไม่พบใบลา หรืออยู่นอกร้านนี้", '"code":"notFound",'),
   ot: J("ไม่พบคำขอ OT นี้ หรือคุณไม่มีสิทธิ์ดำเนินการ"),
+  otBehalf: J("คุณไม่มีสิทธิ์ยื่นคำขอ OT แทนพนักงานคนนี้"), otSelf: J("บัญชีของคุณยังไม่ได้ผูกกับพนักงาน — ติดต่อผู้จัดการ"), // ORACLE-EDIT (controller ruling R1): requestOtAction keeps today's answers
   life: "REDIRECT /app/sys/<ID>/hr/employees/<ID>?life=l.noAccess#hr-life",
   line: J("ไม่พบพนักงานนี้ หรือคุณไม่มีสิทธิ์จัดการการผูก LINE ของพนักงานคนนี้"),
   swapNf: J("ไม่พบกะนี้ — กรุณารีเฟรช"),
@@ -79,8 +80,8 @@ const ot = (s: string, W: World, x: Record<string, string>) => fd({ systemId: s,
 const lf = (s: string, employeeId: string, x: Record<string, string> = {}) => fd({ systemId: s, employeeId, ...x });
 const CASES: Case[] = [
   { row: 1, k: "cancelLeave", who: "S1", fn: (s, W) => M.act.cancelLeaveAction(fd({ systemId: s, leaveId: W.lvCancel! })), refuse: REF.cancel, ok: OK, okD: "AuditLog,HrLeave", probe: (W) => st("hrLeave", W.lvCancel!, (r) => r.status), state: "CANCELLED" },
-  { row: 2, k: "requestOt·behalf", who: "O", fn: (s, W) => M.ot.requestOtAction(null, ot(s, W, { employeeId: W.e3! })), refuse: REF.ot, ok: '{"ok":true,"warnWeek":false}', okD: "AuditLog,HrOtRequest", probe: (W) => cnt("hrOtRequest", { employeeId: W.e3, reason: "QCTV2 ปิดร้าน" }), state: "1:PENDING" },
-  { row: 2, k: "requestOt·self", who: "S1", fn: (s, W) => M.ot.requestOtAction(null, ot(s, W, {})), refuse: REF.ot, ok: '{"ok":true,"warnWeek":false}', okD: "AuditLog,HrOtRequest", probe: (W) => cnt("hrOtRequest", { employeeId: W.e1, reason: "QCTV2 ปิดร้าน" }), state: "1:PENDING" },
+  { row: 2, k: "requestOt·behalf", who: "O", fn: (s, W) => M.ot.requestOtAction(null, ot(s, W, { employeeId: W.e3! })), refuse: REF.otBehalf, ok: '{"ok":true,"warnWeek":false}', okD: "AuditLog,HrOtRequest", probe: (W) => cnt("hrOtRequest", { employeeId: W.e3, reason: "QCTV2 ปิดร้าน" }), state: "1:PENDING" },
+  { row: 2, k: "requestOt·self", who: "S1", fn: (s, W) => M.ot.requestOtAction(null, ot(s, W, {})), refuse: REF.otSelf, ok: '{"ok":true,"warnWeek":false}', okD: "AuditLog,HrOtRequest", probe: (W) => cnt("hrOtRequest", { employeeId: W.e1, reason: "QCTV2 ปิดร้าน" }), state: "1:PENDING" },
   { row: 2, k: "decideOt", who: "O", fn: (s, W) => M.ot.decideOtAction(null, fd({ systemId: s, id: W.otDecide!, decision: "REJECTED" })), refuse: REF.ot, ok: OK, okD: "AuditLog,HrOtRequest,OutboxEvent", probe: (W) => st("hrOtRequest", W.otDecide!, (r) => r.status), state: "REJECTED" },
   { row: 2, k: "revokeOt", who: "O", fn: (s, W) => M.ot.revokeOtAction(null, fd({ systemId: s, id: W.otRevoke!, reason: "QCTV2 ยกเลิกเพราะปิดร้านเร็ว" })), refuse: REF.ot, ok: OK, okD: "AuditLog,HrOtRequest,OutboxEvent", probe: (W) => st("hrOtRequest", W.otRevoke!, (r) => r.status), state: "CANCELLED" },
   { row: 2, k: "cancelOt", who: "O", fn: (s, W) => M.ot.cancelOtAction(null, fd({ systemId: s, id: W.otCancel! })), refuse: REF.ot, ok: OK, okD: "AuditLog,HrOtRequest", probe: (W) => st("hrOtRequest", W.otCancel!, (r) => r.status), state: "CANCELLED" },
