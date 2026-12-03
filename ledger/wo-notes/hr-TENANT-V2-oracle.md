@@ -27,7 +27,7 @@ Every drive is fingerprinted: md5 of all rows of 430 tenant tables for both shop
 | S1–S6 | T1–T6 | **RED** | static: guard absent in all 17 actions; no `hr-target` import in ot/lifecycle/line/swap action files |
 | S7 | T2 ruling | GREEN | `saveOtPolicyAction` body sha (comment-stripped) = base `bea22d825fc07087…` |
 | L1 | T1 | **RED** | B's staff cancels B's residue leave on SA → `{"ok":true}`, `HrLeave:B` + `AuditLog:B` written |
-| L2 | T2 | **RED** | residue on SA: on-behalf request creates `HrOtRequest:B`; decide / revoke / cancel change the residue request (+ audit, + outbox for decide/revoke). Also answer ≠ `OT_TEXT.notFound` for request on U / SN / SA (see ruling R1) |
+| L2 | T2 | **RED** | residue on SA: on-behalf request creates `HrOtRequest:B`; decide / revoke / cancel change the residue request (+ audit, + outbox for decide/revoke). After ruling R1 the request answers on U / SN / SA-with-A-ids already match (4 failing drives, all residue) |
 | L3 | T3 | **RED** | residue on SA: note, checklist (7 tasks + outbox), task tick, probation pass, offboard all write in tenant B and redirect `?life=ok` |
 | L4 | T4 | **RED** | residue LINE link ended (`HrLineLink:B`, `AuditLog:B`, `AppNotification:B`) |
 | L5 | T5 | **RED** | residue on SA: request creates a swap (+ outbox), respond / cancel / decide change the residue swaps |
@@ -53,7 +53,8 @@ How it was run: the worktree has no env file, so the live run was started from t
 | action | answer the oracle pins | source |
 |---|---|---|
 | `cancelLeaveAction` | `{ ok: false, code: "notFound", reason: "ไม่พบใบลา หรืออยู่นอกร้านนี้" }` | `service.ts:450` `CANCEL_NOT_FOUND` (**not exported**) · code = key of `hr.leave.cancelMsg` in `messages/th/common.json` via `cancelCodeOf` |
-| `requestOtAction` `decideOtAction` `revokeOtAction` `cancelOtAction` | `{ ok: false, reason: "ไม่พบคำขอ OT นี้ หรือคุณไม่มีสิทธิ์ดำเนินการ" }` | `ot-rules.ts:49` `OT_TEXT.notFound` — true today for decide/revoke/cancel; **not** for request (R1) |
+| `decideOtAction` `revokeOtAction` `cancelOtAction` | `{ ok: false, reason: "ไม่พบคำขอ OT นี้ หรือคุณไม่มีสิทธิ์ดำเนินการ" }` | `ot-rules.ts:49` `OT_TEXT.notFound` |
+| `requestOtAction` (ruling R1) | on behalf: `{ ok: false, reason: "คุณไม่มีสิทธิ์ยื่นคำขอ OT แทนพนักงานคนนี้" }` · self: `{ ok: false, reason: "บัญชีของคุณยังไม่ได้ผูกกับพนักงาน — ติดต่อผู้จัดการ" }` | `ot-rules.ts:39` `OT_TEXT.noPermRequest` · `:38` `OT_TEXT.noEmp` |
 | `offboardEmployeeAction` `addReviewNoteAction` `startChecklistAction` `confirmProbationAction` | redirect `/app/sys/<systemId>/hr/employees/<employeeId>?life=l.noAccess#hr-life` | `lifecycle.ts:35` `LIFE_TEXT.noAccess` = "คุณไม่มีสิทธิ์ดูหรือจัดการข้อมูลส่วนนี้ของพนักงานคนนี้" · code `l.noAccess` (`LIFE_MSG`) |
 | `setTaskDoneAction` | same redirect, `<employeeId>` = the form's `employeeId` | same |
 | `adminUnlinkLineAction` | `{ ok: false, reason: "ไม่พบพนักงานนี้ หรือคุณไม่มีสิทธิ์จัดการการผูก LINE ของพนักงานคนนี้" }` | `line-link.ts:33` `LINE_LINK_TEXT.notFound` |
@@ -75,8 +76,8 @@ Where the brief's wording does not match the code:
 | file | action | `<first><ids>` | refusal | must stand after |
 |---|---|---|---|---|
 | actions.ts | cancelLeaveAction | `{ tenantId: auth.active.tenantId, systemId }` | `return { ok: false, code: cancelCodeOf(X), reason: X };` (X = one identifier) | `if (!systemId \|\| !leaveId) return` |
-| ot-actions.ts | requestOtAction | `ctx, employeeId ? { employeeId } : {}` | `return { ok: false, reason: OT_TEXT.notFound };` | `const employeeId = field(fd, "employeeId");` |
-| | decideOtAction · revokeOtAction | `ctx` | same | the `can(auth, "hr.payadjust.approve")` line |
+| ot-actions.ts | requestOtAction | `ctx, employeeId ? { employeeId } : {}` | `return { ok: false, reason: employeeId ? OT_TEXT.noPermRequest : OT_TEXT.noEmp };` (R1) | `const employeeId = field(fd, "employeeId");` |
+| | decideOtAction · revokeOtAction | `ctx` | `return { ok: false, reason: OT_TEXT.notFound };` | the `can(auth, "hr.payadjust.approve")` line |
 | | cancelOtAction | `ctx` | same | `if (!ctx) return …` |
 | lifecycle-actions.ts | offboard · addReviewNote · startChecklist · confirmProbation | `{ tenantId: auth.active.tenantId, systemId }, { employeeId }` | `[return ]back(profilePath(systemId, employeeId), { ok: false, reason: LIFE_TEXT.noAccess });` | – |
 | | setTaskDoneAction | `{ tenantId: auth.active.tenantId, systemId }` | `[return ]back(profilePath(systemId, field(formData, "employeeId")), { ok: false, reason: LIFE_TEXT.noAccess });` | – |
@@ -106,3 +107,11 @@ Each of the four files ot/lifecycle/line/swap needs `import { hrTargetOwned } fr
 
 ## Gates on this commit
 fitness.mts 54/54 and fitness-hr.mts 9/9 (through iso.sh, with and without the lane env) · typecheck (iso.sh, ISO_MEM=14000M, heap 12288, behind the gate lock) exit 0 · committed with `--no-verify`.
+
+## Controller rulings (brief, "Rulings after the oracle") — applied 3 Dec 2026
+- **R1 — ORACLE-EDIT done** (two pinned lines, marked `ORACLE-EDIT (controller ruling R1)`): `SPECS` requestOtAction refusal in the lib = `return { ok: false, reason: employeeId ? OT_TEXT.noPermRequest : OT_TEXT.noEmp };` · `CASES` `refuse` of `requestOt·behalf` / `requestOt·self` = those two texts. Sections above that describe R1 as open are superseded by this block; the "own system + on-behalf employee not in the system" answer therefore stays `noPermRequest`.
+- R2 stays an INFO line · R3 as written · R5, R6 accepted (builder target 22/23, M1 the only red).
+- **R4**: builder exports `CANCEL_NOT_FOUND` from `service.ts` and imports it in `actions.ts`. S1 accepts it unchanged (the refusal regex takes any single identifier: `cancelCodeOf(CANCEL_NOT_FOUND), reason: CANCEL_NOT_FOUND`). This oracle has no changed-files judge, so nothing in it refuses the `service.ts` hunk; judges of other suites were not checked.
+- Re-run after the edit — base 360810153, forced, twice: **10/23**, as registered 23/23, same 13 intended reds, `RESIDUE none` (`hr-TENANT-V2-red.txt` replaced). L2 on the base now fails on 4 drives, all residue writes.
+- Simulation re-run (worktree `/tmp/tv2-sim`, removed): guards with R1's answers + `export const CANCEL_NOT_FOUND` in `service.ts` imported by `actions.ts` (6 files, +27 −2) → `--static` only M1 red · live **22/23, only M1 red**, RESIDUE none. Not re-run: the variant with the main-merge patch on top (23/23 was shown before the edit).
+- Typecheck not repeated (the edit changes one regex source string and adds two string constants; no type touched). Fitness not repeated.
