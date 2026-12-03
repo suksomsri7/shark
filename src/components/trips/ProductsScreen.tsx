@@ -29,6 +29,7 @@ export default function ProductsScreen({ unitSlug, list, editor, filters }: { un
   const [creating, setCreating] = useState(false);
   const statusTh = (s: string) => (s === "ACTIVE" ? t("products.statusActive") : s === "DRAFT" ? t("products.statusDraft") : t("products.statusArchived"));
   const filterCls = (on: boolean) => `inline-flex min-h-11 items-center rounded-lg px-3 text-sm ${on ? "border-2 border-[color:var(--color-ink)] font-bold" : "border border-[color:var(--color-line)] text-[color:var(--color-ink-soft)]"}`;
+  const canSetup = "canSetup" in list && list.canSetup === true && list.counts.all + list.counts.archived === 0 && !filters.q && !filters.type && !filters.archived; // TRIPS T1.9b M-1 ◂
 
   return (
     <div data-trips-products="" className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-[220px_minmax(0,1fr)] xl:grid-cols-[220px_minmax(0,1fr)_280px]">
@@ -66,6 +67,10 @@ export default function ProductsScreen({ unitSlug, list, editor, filters }: { un
         {list.items.length === 0 ? (
           <p data-testid="trips-product-empty" className="p-4 text-sm text-[color:var(--color-muted)]">
             {filters.q || filters.type ? t("products.emptyFiltered") : t("products.empty")}
+            {canSetup ? (
+              <a data-testid="trips-product-setup" href={`/app/u/${unitSlug}/trips/setup`} className={`${BTN_PRIMARY} mt-3 flex w-full`}>{t("products.setupCta.label")}</a>
+            ) : null}
+            {canSetup ? <span className="mt-2 block">{t("products.setupCta.hint")}</span> : null}
           </p>
         ) : (
           <ul className="flex flex-col">

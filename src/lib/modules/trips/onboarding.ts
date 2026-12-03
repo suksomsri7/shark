@@ -21,6 +21,7 @@ import { SETUP_DEFAULT_ROWS, SETUP_MSG, cutoffTextOf, differsOf, hhmmToMin, minT
 import { setupCurrentOf, setupFirstProductOf, setupSlugOf, setupStepsOf, setupTodoOf } from "./onboarding-core";
 import { applySetupTypeInput, createSetupProductInput, openSetupBookingInput, previewSetupBookingInput, saveSetupPromptpayInput, setupVMInput } from "./onboarding-core";
 import type { SetupErrorCode, SetupFacts, SetupLineVM, SetupProductFacts, SetupVM } from "./onboarding-core";
+import { cutoffRawOf } from "./onboarding-core"; // มติรอบ 5 R1 (T1.9b)
 import { TRIPS_MSG_KINDS_A } from "./notify-core";
 import { tripsUnitGate, type TripsUnitGate } from "./pickup";
 import { setPrice } from "./prices";
@@ -508,6 +509,8 @@ export type SetupPreviewVM = {
   passThroughSatang: number;
   holdMinutes: number | null;
   cutoffText: string;
+  /** มติรอบ 5 R1: ค่าดิบของปิดรับ — จอ T1.9b ประกอบข้อความตามภาษา (cutoffText ไทยคงเดิม) */
+  cutoff: { daysBefore: number; atMin: number } | null;
   ladder: unknown;
   confirmMode: string;
 };
@@ -548,6 +551,7 @@ async function previewSetupBookingRun(ctx: Ctx, input: unknown, opts?: Opts): Pr
     passThroughSatang: q.value.totals.passThroughSatang,
     holdMinutes: typeof hold === "number" ? hold : null,
     cutoffText: cutoffTextOf(valueOf(s, "trips.sell.cutoff")),
+    cutoff: cutoffRawOf(valueOf(s, "trips.sell.cutoff")),
     ladder: q.value.cancelLadder,
     confirmMode: String(valueOf(s, "trips.sell.confirmMode") ?? "AUTO"),
   };

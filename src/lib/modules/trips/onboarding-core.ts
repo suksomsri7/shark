@@ -137,6 +137,15 @@ export function cutoffTextOf(cutoff: unknown): string {
   if (typeof days !== "number" || typeof at !== "number") return "";
   return `${minToHhmm(at)} · ${days === 0 ? "วันเดินทาง" : `${days} วันก่อนเดินทาง`}`;
 }
+/** มติรอบ 5 R1 (T1.9b): ค่าดิบของปิดรับ (ช่อง WEB ก่อน · แบบ cutoffTextOf) ให้จอประกอบข้อความตามภาษา · รูปผิด ⇒ null */
+export function cutoffRawOf(cutoff: unknown): { daysBefore: number; atMin: number } | null {
+  if (typeof cutoff !== "object" || cutoff === null) return null;
+  const c = cutoff as { daysBefore?: unknown; atMin?: unknown; perChannel?: { WEB?: { daysBefore?: unknown; atMin?: unknown } } };
+  const web = c.perChannel?.WEB;
+  const days = typeof web?.daysBefore === "number" ? web.daysBefore : c.daysBefore;
+  const at = typeof web?.atMin === "number" ? web.atMin : c.atMin;
+  return typeof days === "number" && typeof at === "number" ? { daysBefore: days, atMin: at } : null;
+}
 
 // ═══════════════ สถานะขั้น (D-2: คำนวณสดทุกครั้ง · ไม่มีตาราง) ═══════════════
 export type SetupMissing = "OPTION" | "PRICE" | "SCHEDULE" | "DEPARTURES";

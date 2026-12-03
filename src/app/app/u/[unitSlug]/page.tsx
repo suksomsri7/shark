@@ -58,6 +58,7 @@ const UNIT_NAV: Record<string, { href: string; label: string }[]> = {
   TRIPS: [
     { href: "/trips/products", label: "เปิดระบบทัวร์ →" },
     { href: "/trips/settings", label: "ตั้งค่าทัวร์" },
+    { href: "/trips/setup", label: "ตัวช่วยเปิดร้าน" }, // TRIPS T1.9b ▸ ทางเข้ารอง (ร้านเดิมใช้เป็นรายการตรวจ) ◂
   ],
   // ── /T1.1 screens ──
 };
