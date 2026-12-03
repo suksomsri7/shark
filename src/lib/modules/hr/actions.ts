@@ -35,7 +35,8 @@ import { thaiDateKey } from "@/lib/ui/date"; // HR H4.4 ◂
 import thMessages from "@/messages/th/common.json"; // HR VIS-5e · D ◂
 import { employeeProfileInputFromForm, hrPageAccessOf, hrViewerOf } from "./privacy"; // HR PRIV-3 ▸ + hrPageAccessOf (ยื่นใบลาแทน) ◂
 import { hrTargetOwned } from "./hr-target"; // HR PRIV-3 ▸ R12 ◂
-import { activeLeavePolicies, attachLeaveFile, leaveAttachmentLink, LEAVE_TEXT } from "./leave"; // HR TENANT-V2 ▸ + LEAVE_TEXT ◂ // HR H2.7 ▸ R10 ไฟล์แนบใบลา ◂
+import { activeLeavePolicies, attachLeaveFile, leaveAttachmentLink } from "./leave"; // HR H2.7 ▸ R10 ไฟล์แนบใบลา ◂
+import { LEAVE_TEXT } from "./leave"; // HR TENANT-V2 ◂
 // HR H1.1 ▸ R5 ขอบเขตสาขาของผู้กด — สาขาของเป้าหมายอ่านจากแถวใน DB เสมอ (ไม่เชื่อฟอร์ม) ◂
 import {
   employeeIdOfDoc,

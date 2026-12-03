@@ -1,0 +1,42 @@
+[env] qc-hr-tenant-v2 · ไฟล์ .env.qc-hr · DB ep-orange-dust-aotwbyc7-pooler.c-2.ap-southeast-1.aws.neon.tech
+[qc-hr-tenant-v2] DB host = ep-orange-dust-aotwbyc7-pooler.c-2.ap-southeast-1.aws.neon.tech (QC4 ✓)
+(node:978456) Warning: SECURITY WARNING: The SSL modes 'prefer', 'require', and 'verify-ca' are treated as aliases for 'verify-full'.
+In the next major version (pg-connection-string v3.0.0 and pg v9.0.0), these modes will adopt standard libpq semantics, which have weaker security guarantees.
+
+To prepare for this change:
+- If you want the current behavior, explicitly use 'sslmode=verify-full'
+- If you want libpq compatibility now, use 'uselibpqcompat=true&sslmode=require'
+
+See https://www.postgresql.org/docs/current/libpq-ssl.html for libpq SSL mode definitions.
+(Use `node --trace-warnings ...` to show where the warning was created)
+fixture qc-hr-tv2-1796316778677aftmggusdqqq · A=cmx7smpcq0000zckzxmajhb0w B=cmx7smpgo0001zckzh6suz3vy SA=cmx7smph70002zckzz8qmx41l SB=cmx7smphp0003zckzh135kxv9 SN=cmx7smpi10004zckzogsre0t2 U=c1cdb77e228f4ea513a5ccb44 · D0=2026-12-03 · residue on SA: 5 employees, 3 OT requests of B
+fingerprint: 430 tenant tables × 2 shops per drive
+  ✅ [L1] [live] T1 cancelLeave as shop B on A's HR system (residue rows · A's own ids), on an unknown id and on B's non-HR system: the kept refusal bytes every time · zero rows written or changed in either shop
+  ✅ [L2] [live] T2 OT request/decide/revoke/cancel as shop B on A's HR system (residue rows · A's own ids), on an unknown id and on B's non-HR system: the kept refusal bytes every time · zero rows written or changed in either shop
+  ✅ [L3] [live] T3 lifecycle offboard/note/checklist/task/probation as shop B on A's HR system (residue rows · A's own ids), on an unknown id and on B's non-HR system: the kept refusal bytes every time · zero rows written or changed in either shop
+  ✅ [L4] [live] T4 adminUnlinkLine as shop B on A's HR system (residue rows · A's own ids), on an unknown id and on B's non-HR system: the kept refusal bytes every time · zero rows written or changed in either shop
+  ✅ [L5] [live] T5 swap request/respond/cancel/decide as shop B on A's HR system (residue rows · A's own ids), on an unknown id and on B's non-HR system: the kept refusal bytes every time · zero rows written or changed in either shop
+  ✅ [L6] [live · control] T6 stubs: same answer bytes for own / other shop's / unknown / non-HR system and for empty ids · nothing written (they refuse everyone today — the guard changes no byte)
+INFO revalidatePath of the driven system's own path on a refused call (not a check — notes §Rulings R2): addReviewNote@U, addReviewNote@SN, addReviewNote@SA·A-ids, addReviewNote@SA·residue, startChecklist@U, startChecklist@SN, startChecklist@SA·A-ids, startChecklist@SA·residue, setTaskDone@U, setTaskDone@SN, setTaskDone@SA·A-ids, setTaskDone@SA·residue, confirmProbation@U, confirmProbation@SN, confirmProbation@SA·A-ids, confirmProbation@SA·residue, offboardEmployee@U, offboardEmployee@SN, offboardEmployee@SA·A-ids, offboardEmployee@SA·residue
+  ✅ [K1] [live] no advisory lock before the guard: with the key of one of A's rows held elsewhere, B's call on A's system (cancel leave · offboard · start checklist · swap respond/cancel/decide) answers without waiting
+  ✅ [C1] [live · control] T1 cancelLeave: the rightful caller of shop A on its own system — same answer, same tables written, same stored state as on the ticket base (after B's attempts)
+  ✅ [C2] [live · control] T2 OT request/decide/revoke/cancel: the rightful caller of shop A on its own system — same answer, same tables written, same stored state as on the ticket base (after B's attempts)
+  ✅ [C3] [live · control] T3 lifecycle offboard/note/checklist/task/probation: the rightful caller of shop A on its own system — same answer, same tables written, same stored state as on the ticket base (after B's attempts)
+  ✅ [C4] [live · control] T4 adminUnlinkLine: the rightful caller of shop A on its own system — same answer, same tables written, same stored state as on the ticket base (after B's attempts)
+  ✅ [C5] [live · control] T5 swap request/respond/cancel/decide: the rightful caller of shop A on its own system — same answer, same tables written, same stored state as on the ticket base (after B's attempts)
+  ✅ [C6] [live · control] T6 leave attachment stubs: the rightful caller of shop A on its own system — same answer, same tables written, same stored state as on the ticket base (after B's attempts)
+  ✅ [S0] [static · control] hr-target.ts is main's blob byte for byte (d033fd77…) and has no "use server"
+  ✅ [S1] [static] T1 cancelLeave: guard "if (!(await hrTargetOwned(<session tenant + form system><ids>))) <kept refusal>" · first await after the session · after the action's own validation / permission line · import from ./hr-target, no re-export
+  ✅ [S2] [static] T2 OT request/decide/revoke/cancel: guard "if (!(await hrTargetOwned(<session tenant + form system><ids>))) <kept refusal>" · first await after the session · after the action's own validation / permission line · import from ./hr-target, no re-export
+  ✅ [S3] [static] T3 lifecycle offboard/note/checklist/task/probation: guard "if (!(await hrTargetOwned(<session tenant + form system><ids>))) <kept refusal>" · first await after the session · after the action's own validation / permission line · import from ./hr-target, no re-export
+  ✅ [S4] [static] T4 adminUnlinkLine: guard "if (!(await hrTargetOwned(<session tenant + form system><ids>))) <kept refusal>" · first await after the session · after the action's own validation / permission line · import from ./hr-target, no re-export
+  ✅ [S5] [static] T5 swap request/respond/cancel/decide: guard "if (!(await hrTargetOwned(<session tenant + form system><ids>))) <kept refusal>" · first await after the session · after the action's own validation / permission line · import from ./hr-target, no re-export
+  ✅ [S6] [static] T6 leave attachment stubs: guard "if (!(await hrTargetOwned(<session tenant + form system><ids>))) <kept refusal>" · first await after the session · after the action's own validation / permission line · import from ./hr-target, no re-export
+  ✅ [S7] [static · control] saveOtPolicyAction keeps its path and bytes (body sha = ticket base · ruling)
+  ❌ [M1] [static · reminder — RED UNTIL THE MAIN MERGE] the five direct-argument actions (saveEmployeeProfile · setPin · kioskClock · bulkDecideLeave · requestAdjustment) start with their typeof line (hr-MAIN-MERGE-hf-resolution.patch) — expected 5 typeof lines (arrive with the main merge — expected RED before it) | actual missing in: requestAdjustmentAction, saveEmployeeProfileAction, setPinAction, kioskClockAction, bulkDecideLeaveAction
+RESIDUE none (tenants=2 users=6)
+  ✅ [Z1] residue none in both shops
+BASE-EXPECTATION 11/23 as registered (RED-by-design 13 · GREEN controls 10) · off: L1(RED→pass) L2(RED→pass) L3(RED→pass) L4(RED→pass) L5(RED→pass) K1(RED→pass) S1(RED→pass) S2(RED→pass) S3(RED→pass) S4(RED→pass) S5(RED→pass) S6(RED→pass)
+
+===== qc-hr-tenant-v2 ===== passed 22/23 (QC_FORCE)
+JSON_SUMMARY {"suite":"qc-hr-tenant-v2","total":23,"passed":22,"failed":["M1"],"findings":[{"id":"M1","sev":"CRITICAL"}],"skipped":false,"forced":true,"crashed":false,"missing":[],"baseRed":13,"baseGreen":10,"offBase":["L1(RED→pass)","L2(RED→pass)","L3(RED→pass)","L4(RED→pass)","L5(RED→pass)","K1(RED→pass)","S1(RED→pass)","S2(RED→pass)","S3(RED→pass)","S4(RED→pass)","S5(RED→pass)","S6(RED→pass)"]}
