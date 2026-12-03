@@ -607,6 +607,11 @@ export { cancelDepartureWithBookings, resolveCancelledBooking } from "./cancel-d
 export type { CancelDepartureValue, CancelFail, ResolveValue } from "./cancel-departure";
 export { fullRefundQuoteFromReceipts } from "./money-core";
 export type { FullRefundQuote } from "./money-core";
+// ── T1.6b1 ▸ งานเลยเส้นตาย + กระทบยอดของการ์ดรอบ (ใบ T1.6b §8.2) ◂
+export { runDepartureCancelDefault } from "./jobs";
+export type { DepartureCancelDefaultOpts, DepartureCancelDefaultResult, DepartureCancelHeldReason } from "./jobs";
+export { DEFAULT_GEN_CAP, DEFAULT_COOLDOWN_MS, defaultRefundKeyOf, depCancelReconOf } from "./cancel-departure-core";
+export type { DepCancelRecon, DepCancelReconRow } from "./cancel-departure-core";
 // ── /T1.6a1 cancel-departure ──
 
 // TRIPS W1.4b ▸ ร้านรับเงินที่ลูกค้าโอนหลังถือที่หมดเวลา (ใบสั่ง ledger/trips-briefs/W1.4b.md · b1 บริการ — จอ = b2) ◂

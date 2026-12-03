@@ -7,7 +7,7 @@ import { useLocale, useTranslations } from "next-intl";
 import type { DeparturePanelVM } from "@/lib/modules/trips";
 import type { BookingCancelChoiceVM } from "@/lib/modules/trips/cancel-departure";
 import { cancelDepartureWithBookingsAction, resolveCancelledBookingAction } from "@/lib/modules/trips/cancel-departure-actions";
-import { decideTripRefundAction, executeTripRefundAction } from "@/lib/modules/trips/money-actions";
+import { decideTripRefundAction, executeTripRefundAction, withdrawTripRefundAction } from "@/lib/modules/trips/money-actions";
 import { BTN, Dialog, ErrorLine, INPUT, useRunner } from "./ProductsScreenParts";
 import { BTN_DANGER, useDepDates, useTitle } from "./DepartureParts";
 import { formatBaht } from "./trips-shared";
@@ -18,6 +18,9 @@ const TRANSFER_DUE_DAYS = 3;
 const BOX = "rounded-lg border border-[color:var(--color-line)] bg-[color:var(--color-surface-2)] px-3 py-2 text-sm text-[color:var(--color-ink)]";
 const newKey = (p: string) => `${p}${globalThis.crypto.randomUUID().replace(/-/g, "")}`;
 /** ลิงก์รายการการจองที่กรอง "รอทางเลือก" (ช่อง dep ของ URL เดิม · ตัวโหลดแปลงค่า cancel:*) */
+/** T1.6b1 §4 ▸ เหตุของการถอนเพื่อย้าย (ค่าคงที่ของฟอร์ม · ไม่ใช่ข้อความที่ผู้ใช้พิมพ์) ◂ */
+const WITHDRAW_FOR_MOVE_REASON = "ถอนเพื่อย้ายรอบตามที่ลูกค้าแจ้ง";
+const NOT_FILED = ["AGENCY_HELD", "CURRENCY", "OPEN_REFUND", "CAP", "ANOMALY"] as const;
 export const cancelListHref = (unitSlug: string, mode: "pending" | "overdue") => `/app/u/${unitSlug}/trips/bookings?when=all&dep=${encodeURIComponent(`cancel:${mode}`)}`;
 
 /** กล่องยืนยันยกเลิกรอบที่มีคน (trips-depcancel-dialog) */
@@ -96,6 +99,7 @@ export function DepartureCancelStatus({ unitSlug, vm }: { unitSlug: string; vm: 
   const t = useTranslations("trips");
   const s = vm.cancel?.status;
   if (!s) return null;
+  const notFiled = NOT_FILED.reduce((n, k) => n + s.notFiled[k], 0);
   return (
     <section data-testid="trips-depcancel-status" className={`${BOX} flex min-w-0 flex-col gap-1`}>
       <p className="font-bold">{t("depCancel.statusTitle")}</p>
@@ -103,6 +107,26 @@ export function DepartureCancelStatus({ unitSlug, vm }: { unitSlug: string; vm: 
         {t("depCancel.status", { a: s.pending, o: s.overdue, qa: s.awaitingApproval, q: formatBaht(s.awaitingApprovalSatang), c: s.approved, y: formatBaht(s.toTransferSatang), d: s.refunded, e: s.noMoney })}
       </p>
       {s.moved > 0 ? <p>{t("depCancel.statusMoved", { b: s.moved })}</p> : null}
+      {/* T1.6b1 §6.2 ▸ งานเลยเส้นตาย: ยื่น/ปิดให้ · เลยกำหนดแต่ไม่ยื่น (ต่อเหตุ) · พักหลังถอน · กระทบยอด ◂ */}
+      {s.systemRefund + s.systemClosed > 0 ? <p data-testid="trips-depcancel-system">{t("depCancel.system", { a: s.systemRefund, b: s.systemClosed })}</p> : null}
+      {notFiled > 0 ? (
+        <p data-testid="trips-depcancel-notfiled" className="break-words">
+          {t("depCancel.notFiled", { n: notFiled })}
+          {NOT_FILED.filter((k) => s.notFiled[k] > 0).map((k) => ` · ${t(`depCancel.notFiledWhy.${k}`, { n: s.notFiled[k] })}`).join("")}
+        </p>
+      ) : null}
+      {s.cooling > 0 ? <p data-testid="trips-depcancel-cooling">{t("depCancel.cooling", { n: s.cooling })}</p> : null}
+      <p data-testid="trips-depcancel-recon" className="break-words">
+        {t("depCancel.recon", {
+          held: formatBaht(s.recon.heldSatang),
+          refunded: formatBaht(s.recon.refundedSatang),
+          refunding: formatBaht(s.recon.refundingSatang),
+          x: formatBaht(s.recon.awaitingApprovalSatang),
+          y: formatBaht(s.recon.toTransferSatang),
+          moved: formatBaht(s.recon.movedSatang),
+          waiting: formatBaht(s.recon.waitingSatang),
+        })}
+      </p>
       <Link data-testid="trips-depcancel-list" href={cancelListHref(unitSlug, "pending")} className="inline-flex min-h-11 items-center font-medium underline underline-offset-2">
         {t("depCancel.list")}
       </Link>
@@ -198,6 +222,7 @@ export function BookingCancelChoice({ unitSlug, bookingId, tz, cc }: { unitSlug:
     return r;
   };
   const reasonOk = !cc.reasonRequired || reason.trim().length >= 3;
+  const coolingWhen = cc.coolingUntil ? new Intl.DateTimeFormat(locale === "en" ? "en-GB" : "th-TH", { dateStyle: "medium", timeStyle: "short", timeZone: tz }).format(new Date(cc.coolingUntil)) : null;
   const statusText = rq ? (rq.status === "QUOTED" ? "depCancel.reqQuoted" : rq.status === "APPROVED" ? "depCancel.reqApproved" : rq.status === "DONE" ? "depCancel.reqDone" : "depCancel.choiceRefund") : null;
   return (
     <section data-testid="trips-bk-depcancel" className={`${BOX} flex min-w-0 flex-col gap-2`}>
@@ -205,6 +230,12 @@ export function BookingCancelChoice({ unitSlug, bookingId, tz, cc }: { unitSlug:
       {pending ? <p>{cc.overdue ? t("depCancel.drawerOverdue") : t("depCancel.drawerPending", { date: when })}</p> : null}
       {cc.choice === "REFUND" && rq && statusText ? <p data-testid="trips-bk-depcancel-state">{t(statusText, { x: formatBaht(rq.amountSatang) })}</p> : null}
       {cc.choice === "NO_MONEY" ? <p>{t("depCancel.choiceNoMoney")}</p> : null}
+      {cc.by === "SYSTEM_DEFAULT" && (cc.choice === "REFUND" || cc.choice === "NO_MONEY") ? (
+        <p data-testid="trips-bk-depcancel-by" className="font-medium">
+          {t(cc.choice === "REFUND" ? "depCancel.bySystemRefund" : "depCancel.bySystemClosed")}
+        </p>
+      ) : null}
+      {coolingWhen ? <p data-testid="trips-bk-depcancel-cooling">{t("depCancel.coolingUntil", { date: coolingWhen })}</p> : null}
       {cc.choice === "MOVED" ? <p>{t("depCancel.choiceMoved")}</p> : null}
       {cc.choice === "AGENCY_MONEY_HELD" ? <p>{t("depCancel.choiceAgency")}</p> : null}
       {rq?.transferDue ? (
@@ -226,6 +257,12 @@ export function BookingCancelChoice({ unitSlug, bookingId, tz, cc }: { unitSlug:
           <input type="hidden" name="requestId" value={rq.requestId} />
           <input type="hidden" name="decision" value="APPROVE" />
           <input type="hidden" name="expectedAmountSatang" value={rq.amountSatang} />
+        </RefundForm>
+      ) : null}
+      {cc.canWithdrawForMove && rq ? (
+        <RefundForm testid="trips-bk-depcancel-withdraw" prefix="wd" label={t("depCancel.withdraw", { x: formatBaht(rq.amountSatang) })} act={(input) => withdrawTripRefundAction(unitSlug, input)}>
+          <input type="hidden" name="requestId" value={rq.requestId} />
+          <input type="hidden" name="reason" value={WITHDRAW_FOR_MOVE_REASON} />
         </RefundForm>
       ) : null}
       {cc.canExecute && rq ? (

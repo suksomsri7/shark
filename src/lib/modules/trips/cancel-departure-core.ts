@@ -88,6 +88,39 @@ export function instantOf(s: string, tz: string): Date | null {
   return Number.isFinite(t) ? new Date(t) : null;
 }
 // ── /T1.6a2 ──
+// ── T1.6b1 ▸ งานเลยเส้นตาย + กระทบยอดของการ์ดรอบ (ใบ T1.6b §1.5 §6.2 §8.2 · มติผู้คุมรอบ 1–2) ──
+/** เพดานรุ่นของคำขอที่งานยื่นต่อ (การจอง, รอบ) (M4) · ช่วงพักหลังคนถอน/ปฏิเสธคำขอติดป้าย (M3 · Q-C: ค่าคงที่ในโค้ด ไม่ใช่ค่าตั้ง) */
+export const DEFAULT_GEN_CAP = 3;
+export const DEFAULT_COOLDOWN_MS = 24 * 3_600_000;
+/** ชื่องาน (ผู้กระทำ SYSTEM ของงาน · ส่วนหนึ่งของกุญแจคำขอ) */
+export const DEFAULT_JOB = "trips.departureCancelDefault";
+/** กุญแจคำขอรุ่น n ของงาน — prefix `refund:<b>:sys:<งาน>:<d>:` เป็นช่วงของดัชนี unique (tenantId, idempotencyKey) ('g' … 'h') */
+export function defaultRefundKeyOf(bookingId: string, departureId: string, n: number): string {
+  return `refund:${bookingId}:sys:${DEFAULT_JOB}:${departureId}:g${n}`;
+}
+/** แถวของกระทบยอด: heldSatang = paid − refunded ตอนนี้ · request = คำขอที่แถวผลชี้ · movedSatang = เงินที่ย้ายไป ณ ตอนย้าย (MOVED · อื่น 0) */
+export type DepCancelReconRow = { choice: string; heldSatang: number; request: { status: string; amountSatang: number } | null; movedSatang: number };
+export type DepCancelRecon = { heldSatang: number; refundedSatang: number; refundingSatang: number; awaitingApprovalSatang: number; toTransferSatang: number; movedSatang: number; waitingSatang: number };
+const RECON_AWAITING = ["REQUESTED", "QUOTED"];
+const RECON_TRANSFER = ["APPROVED", "EXECUTING", "FAILED"];
+/** held = คืนแล้ว + กำลังคืน (รออนุมัติ + ต้องโอน) + ย้าย + ยังรอ (PENDING + AGENCY_MONEY_HELD) · ค่าที่ไม่ใช่จำนวนเต็มบวก ⇒ 0 */
+export function depCancelReconOf(rows: readonly DepCancelReconRow[]): DepCancelRecon {
+  const r: DepCancelRecon = { heldSatang: 0, refundedSatang: 0, refundingSatang: 0, awaitingApprovalSatang: 0, toTransferSatang: 0, movedSatang: 0, waitingSatang: 0 };
+  const pos = (n: number) => (Number.isSafeInteger(n) && n > 0 ? n : 0);
+  for (const x of rows) {
+    const st = x.choice === "REFUND" ? x.request?.status : undefined;
+    const amount = pos(x.request?.amountSatang ?? 0);
+    if (st === "DONE") r.refundedSatang += amount;
+    if (st && RECON_AWAITING.includes(st)) r.awaitingApprovalSatang += amount;
+    if (st && RECON_TRANSFER.includes(st)) r.toTransferSatang += amount;
+    if (x.choice === "MOVED") r.movedSatang += pos(x.movedSatang);
+    if (x.choice === "PENDING" || x.choice === "AGENCY_MONEY_HELD") r.waitingSatang += pos(x.heldSatang);
+  }
+  r.refundingSatang = r.awaitingApprovalSatang + r.toTransferSatang;
+  r.heldSatang = r.refundedSatang + r.refundingSatang + r.movedSatang + r.waitingSatang;
+  return r;
+}
+// ── /T1.6b1 ──
 /** คืนเต็มจากใบรับจริง — ตัวคิดอยู่ใน money-core (ไฟล์บริสุทธิ์ของเงิน · import ได้แค่ money-math/snapshot/booking-core) ส่งออกต่อที่นี่ตามสัญญา §5.4 */
 export { fullRefundSplitOf, type CancelReceipt, type FullRefundSplit } from "./money-core";
 // ── /T1.6a1 cancel-departure-core ──

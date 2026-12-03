@@ -1816,6 +1816,21 @@
     "useNewButton": "This departure has bookings — use \"Cancel departure (has bookings)\" in the departure panel",
     "payReferenceRequired": "Transfer reference (required — the shop cancelled this departure)",
     "statusMoved": "Moved {b}",
+    "bySystemRefund": "The system filed a full refund after the deadline — tell the customer yourself",
+    "bySystemClosed": "The system closed the booking after the deadline — tell the customer yourself",
+    "withdraw": "Withdraw the THB {x} refund request to move the booking",
+    "coolingUntil": "The system will not file a new refund until {date} — record the move before then",
+    "system": "The system filed refunds for {a} and closed {b} — tell these customers yourself",
+    "notFiled": "Past the deadline but not filed by the system: {n} — the shop must decide",
+    "notFiledWhy": {
+      "AGENCY_HELD": "Agency holds the money {n}",
+      "CURRENCY": "Other currency {n}",
+      "OPEN_REFUND": "Open refund request {n}",
+      "CAP": "Withdrawn or rejected too many times {n}",
+      "ANOMALY": "Booking does not match this departure {n}"
+    },
+    "cooling": "Waiting for a move after a withdrawn request: {n}",
+    "recon": "Money received THB {held} = refunded THB {refunded} + being refunded THB {refunding} (awaiting approval THB {x} · to transfer THB {y}) + moved to another departure THB {moved} + still waiting THB {waiting}",
     "move": {
       "title": "Move to another departure (only with the customer's consent)",
       "target": "New departure",

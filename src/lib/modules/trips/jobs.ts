@@ -617,3 +617,114 @@ export async function runCustomerMessages(now: Date, opts?: CapacityJobOpts): Pr
   return { ...out, failed, more };
 }
 // ── /T1.8a customer messages ──
+// ── T1.6b1 departure cancel default ──
+// TRIPS T1.6b1 ▸ งาน trips.departureCancelDefault (ใบ T1.6b §1 · ทุก 15 นาที): แถวผล PENDING ของรอบที่ร้านยกเลิกที่เลยเส้นตาย ⇒ มีเงิน = ยื่นคืนเต็ม (SYSTEM) · ไม่มีเงิน = ปิด
+//   prisma ดิบอ่านข้ามร้านอย่างเดียว (ร้านที่มีแถวเลยเส้นตาย · ชุดที่เลือก · นับแถวที่ไม่ยื่น) · เขียนต่อการจองผ่าน cancel-departure.ts (tenantDb · ธุรกรรมของตัวเองต่อการจอง)
+//   เงื่อนไขข้ามอยู่ใน SQL (defaultEligibleSql · M1) ⇒ แถวข้ามไม่อยู่ในชุด ไม่ใช่ failed ไม่ถูกรายงานซ้ำ · นับแยกใน held (ภาพ ณ เวลานั้น · A15)
+//   หมุนลำดับร้านตามรอบงาน 15 นาที (V2) · เพดานการจองที่ลงมือต่อร้านต่อรอบ (perTenant · ค่าเริ่ม 100) · keyset (เส้นตาย, การจอง) หน้าละ 200 · เคารพ signal/deadline (more) · ไม่ throw ◂
+import { defaultEligibleSql, defaultResolveOne } from "./cancel-departure";
+export type DepartureCancelHeldReason = "AGENCY_HELD" | "CURRENCY" | "OPEN_REFUND" | "COOLING" | "CAP" | "ANOMALY";
+export type DepartureCancelDefaultOpts = CapacityJobOpts & { perTenant?: number };
+export type DepartureCancelDefaultResult = {
+  refunds: number;
+  refundsAwaitingApproval: number;
+  noMoney: number;
+  raced: number;
+  held: Record<DepartureCancelHeldReason, number>;
+  failed: CapacityJobFailure[];
+  more: boolean;
+};
+const DEPARTURE_CANCEL_DEFAULT_JOB = "trips.departureCancelDefault";
+/** รอบงาน (minute-jobs ลงทะเบียนทุก 15 นาที) — ตัวนับรอบ = floor(now / 15 นาที) ใช้หมุนลำดับร้าน */
+const DEPARTURE_CANCEL_DEFAULT_EVERY_MIN = 15;
+/** เพดานการจองที่งานลงมือต่อร้านต่อรอบ (B10 · ค่าทางเทคนิค ไม่ใช่ตัวเลขธุรกิจ) */
+const DEPARTURE_CANCEL_DEFAULT_PER_TENANT = 100;
+type DefaultRow = { outcomeId: string; unitId: string; bookingId: string; departureId: string; decideBy: Date };
+export async function runDepartureCancelDefault(now: Date, opts?: DepartureCancelDefaultOpts): Promise<DepartureCancelDefaultResult> {
+  const out = { refunds: 0, refundsAwaitingApproval: 0, noMoney: 0, raced: 0 };
+  const held: Record<DepartureCancelHeldReason, number> = { AGENCY_HELD: 0, CURRENCY: 0, OPEN_REFUND: 0, COOLING: 0, CAP: 0, ANOMALY: 0 };
+  const tally = new FailureTally();
+  let more = false;
+  try {
+    const iso = now.toISOString();
+    const perTenant = Number.isSafeInteger(opts?.perTenant) && (opts?.perTenant ?? 0) >= 1 ? (opts?.perTenant as number) : DEPARTURE_CANCEL_DEFAULT_PER_TENANT;
+    const ids = opts?.tenantIds;
+    const tenantFilter = Array.isArray(ids) ? Prisma.sql`AND o."tenantId" = ANY(${ids}::text[])` : Prisma.empty;
+    // แถวผลที่เลยเส้นตายแล้วยังไม่มีทางออก (ชุดที่ลงมือ + แถวที่ไม่ยื่น) — ดัชนีบางส่วน TripDeparture_cancelDecideBy_idx
+    const overdue = Prisma.sql`o."choice" IN ('PENDING', 'AGENCY_MONEY_HELD') AND d."cancelKind" IS NOT NULL AND d."cancelDecideBy" < ${iso}::timestamp`;
+    const tenants = stopped(opts)
+      ? []
+      : (await prisma.$queryRaw<{ tenantId: string }[]>`
+          SELECT DISTINCT o."tenantId" FROM "TripDepartureCancelOutcome" o JOIN "TripDeparture" d ON d."id" = o."departureId" AND d."tenantId" = o."tenantId"
+          WHERE ${overdue} ${tenantFilter} ORDER BY o."tenantId"`).map((r) => r.tenantId);
+    const round = Math.floor(now.getTime() / (DEPARTURE_CANCEL_DEFAULT_EVERY_MIN * 60_000));
+    const shift = tenants.length ? round % tenants.length : 0;
+    const gates = new Map<string, Awaited<ReturnType<typeof systemGate>>>();
+    if (stopped(opts)) more = true;
+    for (const tenantId of [...tenants.slice(shift), ...tenants.slice(0, shift)]) {
+      if (stopped(opts)) {
+        more = true;
+        break;
+      }
+      let cursor: { at: string; id: string } | null = null;
+      let acted = 0;
+      let walking = true;
+      while (walking) {
+        const after: Prisma.Sql = cursor ? Prisma.sql`AND (d."cancelDecideBy", o."bookingId") > (${cursor.at}::timestamp, ${cursor.id})` : Prisma.empty;
+        const rows: DefaultRow[] = await prisma.$queryRaw<DefaultRow[]>`
+          SELECT o."id" AS "outcomeId", o."unitId", o."bookingId", o."departureId", d."cancelDecideBy" AS "decideBy"
+          FROM "TripDepartureCancelOutcome" o JOIN "TripDeparture" d ON d."id" = o."departureId" AND d."tenantId" = o."tenantId"
+            JOIN "TripBooking" b ON b."id" = o."bookingId" AND b."tenantId" = o."tenantId"
+          WHERE o."tenantId" = ${tenantId} AND ${defaultEligibleSql(now)} ${after}
+          ORDER BY d."cancelDecideBy", o."bookingId" LIMIT ${SWEEP_PAGE_SIZE}`;
+        walking = rows.length === SWEEP_PAGE_SIZE;
+        for (const r of rows) {
+          if (stopped(opts) || acted >= perTenant) {
+            more = true;
+            walking = false;
+            break;
+          }
+          acted++;
+          cursor = { at: new Date(r.decideBy).toISOString(), id: r.bookingId };
+          try {
+            if (!gates.has(r.unitId)) gates.set(r.unitId, await systemGate(tenantId, r.unitId));
+            const g = gates.get(r.unitId);
+            if (!g) {
+              tally.add(tenantId, r.unitId, "UNIT_NOT_TRIPS");
+              continue;
+            }
+            const x = await defaultResolveOne(g, r, now);
+            if (x === "REFUND") out.refunds++;
+            else if (x === "QUOTED") out.refundsAwaitingApproval++;
+            else if (x === "NO_MONEY") out.noMoney++;
+            else if (x === "RACED") out.raced++;
+            else tally.add(tenantId, r.unitId, x.failed);
+          } catch (e) {
+            tally.add(tenantId, r.unitId, capCodeOf(e));
+          }
+        }
+        if (walking && acted >= perTenant) {
+          more = true;
+          walking = false;
+        }
+      }
+      if (stopped(opts)) {
+        more = true;
+        break;
+      }
+      // §1.4 แถวที่เลยเส้นตายแต่ไม่ยื่น (นิพจน์เดียวกับชุด · กลับเงื่อนไข) — ต่อร้าน 1 คำสั่ง · ไม่ใช่ failed · ไม่ logOps
+      const hs = await prisma.$queryRaw<{ k: string | null; n: number }[]>`
+        SELECT ${defaultEligibleSql(now, "held")} AS "k", count(*)::int AS "n"
+        FROM "TripDepartureCancelOutcome" o JOIN "TripDeparture" d ON d."id" = o."departureId" AND d."tenantId" = o."tenantId"
+          JOIN "TripBooking" b ON b."id" = o."bookingId" AND b."tenantId" = o."tenantId"
+        WHERE o."tenantId" = ${tenantId} AND ${overdue} GROUP BY 1`;
+      for (const h of hs) if (h.k !== null && h.k in held) held[h.k as DepartureCancelHeldReason] += Number(h.n);
+    }
+  } catch (e) {
+    tally.add("", "", capCodeOf(e));
+  }
+  const failed = tally.list();
+  await reportFailures(DEPARTURE_CANCEL_DEFAULT_JOB, failed).catch(() => undefined);
+  return { ...out, held, failed, more };
+}
+// ── /T1.6b1 departure cancel default ──
