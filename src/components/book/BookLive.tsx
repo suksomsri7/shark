@@ -16,17 +16,22 @@ const SEC = 1000;
 const BTN = "inline-flex min-h-11 items-center rounded-lg border px-3 text-sm font-semibold";
 
 export function BookLive({ href, sig, goneHrefs, text }: BookLiveProps) {
-  const router = useRouter();
+  let router: ReturnType<typeof useRouter> | null = null;
+  try {
+    router = useRouter();
+  } catch {
+    // ไม่มี app router (หน้าถูก render ตรงด้วย react-dom/server นอก Next) ⇒ ตัวเกาะไม่ทำงาน (คงกล่องว่าง off)
+  }
   const [view, setView] = useState<View>({ state: "off", note: "", pick: null });
   /** ตัวนับ (วินาทีของตัวเกาะ · รอบที่ถาม) — ไม่ใช่นาฬิกา */
   const c = useRef({ base: sig, sinceAsk: 0, sinceRefresh: BOOK_LIVE_REFRESH_GAP_SEC, idle: 0, errors: 0, mismatch: 0, afterRefresh: false, wait: 0, dirty: false, busy: false, done: false });
 
-  useEffect(() => {
-    c.current.base = sig;
-  }, [sig]);
+  useEffect(() => void (c.current.base = sig), [sig]);
 
   useEffect(() => {
     const k = c.current;
+    const nav = router;
+    if (!nav) return;
     setView((v) => (v.state === "off" ? { ...v, state: "idle" } : v));
     const show = (next: View) => setView(next);
     const ask = async () => {
@@ -63,7 +68,7 @@ export function BookLive({ href, sig, goneHrefs, text }: BookLiveProps) {
         if (k.dirty || k.sinceRefresh < BOOK_LIVE_REFRESH_GAP_SEC) return show({ state: "changed", note: text.changed, pick: null });
         k.sinceRefresh = 0;
         k.afterRefresh = true;
-        router.refresh();
+        nav.refresh();
         show({ state: "idle", note: text.updated, pick: null });
       } catch {
         k.errors += 1;
@@ -78,22 +83,12 @@ export function BookLive({ href, sig, goneHrefs, text }: BookLiveProps) {
       if (k.wait > 0) k.wait -= 1;
       if (!document.hidden && k.sinceAsk >= BOOK_LIVE_POLL_SEC && k.idle < BOOK_LIVE_IDLE_POLLS) void ask();
     };
-    const onVisible = () => {
-      if (!document.hidden && k.sinceAsk >= BOOK_LIVE_REVISIT_SEC) void ask();
-    };
-    const onShow = (e: PageTransitionEvent) => {
-      if (e.persisted) void ask();
-    };
-    const onActive = () => {
-      k.idle = 0;
-    };
+    const onVisible = () => void (!document.hidden && k.sinceAsk >= BOOK_LIVE_REVISIT_SEC && ask());
+    const onShow = (e: PageTransitionEvent) => void (e.persisted && ask());
+    const onActive = () => void (k.idle = 0);
     const inSelect = (e: Event) => e.target instanceof Element && e.target.closest("#book-select") !== null;
-    const onEdit = (e: Event) => {
-      if (inSelect(e)) k.dirty = true;
-    };
-    const onSubmit = (e: Event) => {
-      if (inSelect(e)) k.dirty = false;
-    };
+    const onEdit = (e: Event) => void (inSelect(e) && (k.dirty = true));
+    const onSubmit = (e: Event) => void (inSelect(e) && (k.dirty = false));
     const timer = window.setInterval(tick, SEC);
     const subs: [EventTarget, string, EventListener][] = [[document, "visibilitychange", onVisible], [window, "pageshow", onShow as EventListener], [document, "input", onEdit], [document, "change", onEdit], [document, "submit", onSubmit]];
     for (const a of ["pointerdown", "keydown", "scroll", "input"]) subs.push([window, a, onActive]);
@@ -107,7 +102,7 @@ export function BookLive({ href, sig, goneHrefs, text }: BookLiveProps) {
   const update = () => {
     c.current.sinceRefresh = 0;
     c.current.afterRefresh = true;
-    router.refresh();
+    router?.refresh();
     setView({ state: "idle", note: text.updated, pick: null });
   };
   return (
