@@ -37,7 +37,7 @@ Read from the pages: staff = 1 read-only row, 0 checkboxes, form shown · payrol
 Walker on `09-leave,14v-settings-holidays` (selftest rc 0): 60 cells, 0 failed cells, in `/root/qc/hr-vis5e-fix3/09-leave/`, `14v-settings-holidays/`, `sheets/` (machine-checked; its cells were not opened by me).
 
 ## Presses on the build — `/root/qc/hr-vis5e-fix3/press/` · script `scratchpad/v5e-f3/press/f3.mts`
-Valid results: `f3` (parts 3–7), `f3b` (part 2), `f3d` (part 1): **37 steps, 0 failed**. Server log: 0 error lines; no 5xx, page error or error page in any step.
+Valid results: `f3` (parts 3–7), `f3b` (part 2), `f3d` (part 1): **32 steps, 0 failed** (24 + 4 + 4). Server log: 0 error lines; no 5xx, page error or error page in any step.
 | press | who · lang · width | result | pictures |
 |---|---|---|---|
 | G5 refusal with 11 pending rows listed | manager th 1440 · manager en 390 · owner en 1440 · owner th 390 | `?lmsg=overlap`, one alert, first in the content; **y = 208–254 px at 1440×900, 208–274 px at 390×844, scrollY 0** (fully inside the first screen); border and text `rgb(185, 28, 28)`; nothing written | `f3d/1-g5-refusal-<who>-<lang>-<w>.png` + `…--viewport.png` |
