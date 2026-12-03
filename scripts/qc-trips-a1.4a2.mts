@@ -1157,6 +1157,7 @@ try {
       for (const x of xs) await need("agency.hold.place", x.holdId, x.requestId, "requestId");
       await need("agency.request.approve", xs[0].requestId, xs[0].holdId, "holdId"); await need("agency.request.reject", xs[1].requestId, xs[1].holdId, "holdId");
       await need("agency.request.cancel", xs[2].requestId, xs[2].holdId, "holdId"); await need("agency.hold.release", xs[3].holdId, xs[3].requestId, "requestId");
+      INFO.push(`G-16: audit ที่อ้างไม่ได้ ${miss.length} แถว — ${miss.map((m) => m.split(" · after=")[0]).join(" | ")}`);
       eq(miss, [], "audit ที่อ้าง hold/คำขอไม่ได้ (ช่องว่างผลิตภัณฑ์ · ผู้สร้าง r2 คืน id)"); await invOk("G-16");
     });
   });

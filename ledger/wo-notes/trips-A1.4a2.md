@@ -131,3 +131,45 @@
 - `qc-trips-a1.3`: 120/121 · แดง S-6 (ไฟล์ใหม่ requests.ts/agent-sell.ts ยังไม่ commit ตอนรัน ⇒ `fromA14Lane` นับ "ยังไม่ commit" · คาดว่าเขียวหลัง commit — ไม่ได้รันซ้ำ)
 - typecheck: ครั้งแรก 2 error (ชื่อ `DecideValue` ซ้ำใน trips/index.ts · exit 2) → แก้ → ครั้งที่สอง **0 error · exit 0**
 - `pnpm fitness` 54/54 · F5 คง 54 · F17.1 ✅ · FINDINGS 0
+
+---
+
+# ผู้เขียนข้อสอบ รอบ 1 (oracle r1 · 3–4 ธ.ค. 2569 · เลน l4 · `wip/trips-a1.4` · มติ §15 §16)
+
+## ตารางเลน (`trips-lane-a14.mts`)
+- `A14A2_FILES`: jobs.ts a2 +80 (−6) · agency/allotment.ts +30 (−2 ชั่วคราว) · allotment-core.ts +15 (−1 ชั่วคราว) — สองไฟล์หลังย้ายจาก "ไฟล์ a1 อย่างเดียว" เข้าตาราง a2 (มติ §15)
+- `a14a2ControlOk`: ขอบใหม่ พอดี ⇒ true · เกิน 1 (jobs 81 · allotment 31 · core 16 · ลบ jobs 7 · allotment 3) ⇒ false · entry/rates (a1 อย่างเดียว) เปลี่ยน 1 บรรทัด ⇒ false
+- S-2 ของ a2: allotment* ต้องอยู่ในตาราง a2 ด้วยงบ §15 (เดิม "ห้ามอยู่")
+
+## ฟิกซ์เจอร์ที่พังเอง (พิสูจน์ก่อนแก้)
+- stateC (H-2 H-3 H-4) + mk ของ EX-4: log ผู้สร้าง `scratchpad/a14a2/run1.log:54–56,138` = CHECK `TripDeparture_counters_capacity_check` โยนจาก `fxAllot` (UPDATE reserved + 10 บนรอบ sold 15 ⇒ 25 > 24) ก่อนถึงโค้ดผลิตภัณฑ์ · INFO I2 ค้าง r0 Σ10 = แถวโควตาเกิดแต่ reserved ไม่ขยับ ⇒ ความผิดของฟิกซ์เจอร์
+  - แก้: `fxAllot(…, used)` ใส่ used 6 ในแถวเดียว + reserved + (qty − used) = 4 ⇒ ไม่มีจังหวะเกินความจุ · ตรวจสภาพเริ่มด้วยตัวเลข §4.4 ค ตรงตัว (24/15/0/4 · 10/6/0/0 · pub 5) ก่อนทุกข้อ
+- EV-2: hold ทั้ง 5 ใบหมด NOW+120 พร้อมกัน · เดิมกวาดก่อน fxBreakHold(e) ⇒ โยน "ไม่มี hold ACTIVE" ในฟิกซ์เจอร์ (run1.log:131) · แก้ลำดับ: ถอน w + พนักงานปล่อย s → fxBreakHold e → reconcile → ตรวจ c ยัง ACTIVE → กวาด
+- ผล: H-2 (ผสม 4+2 · 24/15/6/0 · 10/6/4/0 · pub 3 · agentLeft 3) · H-3 (INSUFFICIENT_ALLOTMENT {allotLeft 4} ไม่บอก publicLeft) · H-4 (SOLD_OUT {publicLeft 5}) · EX-4 · EV-2 เขียวด้วยโค้ดจริง
+
+## Z-3 (PDPA · มติ §16)
+- id ของผลิตภัณฑ์ = `th_`/`ar_` + uuid hex 32 ตัว (`capacity.ts newId` · `quota.ts`) · regex เดิม `0[689][0-9]{8}` ไม่มีขอบคำ ⇒ จับเลข 10 หลักกลาง hex ได้: สุ่ม 20,000 คู่ {holdId, requestId} ⇒ ตัวจับเดิมชน 277 (1.39%) · ตัวจับใหม่ 0
+- after ของ audit ทางเอเจนซี่ (ทั้งก่อน/หลังตัด) มีแต่ id/จำนวน/enum (departureId · qty · purpose · actorKind · status · withRequest [+ holdId requestId ก่อนตัด]) — ไม่มีช่องข้อมูลบุคคล ⇒ ผลบวกเท็จบน id · แถวจริง 4 แถวของ run1 ไม่ถูกเก็บ (log ไม่พิมพ์ค่า · ร้านถูกลบ) ⇒ ยืนยันด้วยกลไก + การทำซ้ำรูปก่อนตัดบนแถวของรอบนี้ (28 แถว · ชน 0 — ตามความน่าจะเป็น)
+- ตัวจับใหม่: `(?<![A-Za-z0-9_])(?:\+?66[- ]?|0)[689][0-9][- ]?[0-9]{3}[- ]?[0-9]{4}(?![A-Za-z0-9_])` + อีเมลเดิม · ตัวควบคุมบริสุทธิ์ (เบอร์ 0812345678 · 081-234-5678 · +66812345678 · อีเมล ⇒ จับ · id th_/ar_ ⇒ ไม่จับ) + ตัวควบคุมบนฐาน (แถว audit ควบคุม 3 แถว: เบอร์/อีเมลจับ · id ไม่จับ)
+- **G-16 ใหม่ (แดงตามคาด · ช่องว่างผลิตภัณฑ์ให้ผู้สร้าง r2):** audit ต้องอ้าง hold/คำขอ (targetId หรือ after): agency.hold.place ของคำขอ ⇒ requestId · approve/reject ⇒ holdId · cancel ⇒ holdId · release ของคำขอ ⇒ requestId
+
+## รัดรูป (ตามรูปของผู้สร้าง · มติ §15 §16)
+- DV: `decideAgentRequestInTx` คืนตรง `{settled, fail?, replayed}` เท่านั้น (ห่อ ok ⇒ แดง · คีย์เกิน ⇒ แดง)
+- H-1: `{ok, value}` + 9 คีย์ตรงชุด · expiresAt สตริง ISO · A-6: ไม่มี `policy` ใน input ⇒ VALIDATION
+- I-6 (ใหม่): คีย์ซ้ำ hold ACTIVE ⇒ duplicated แม้ระงับ + หยุดขาย · hold ไม่ ACTIVE + ระงับ ⇒ AGENT_SUSPENDED
+- Q-6: อนุมัติ hold ที่เลยเวลา (ยังไม่กวาด) ⇒ {EXPIRED, HOLD_GONE, replayed false} · คำขอ EXPIRED · hold EXPIRED ใน tx เดียว (ตัวนับคืน · event expired 1) · I9b ถูกก่อนตัวกวาด
+- EV-2 / G-7: ถอน (trips + ทางเข้าเอเจนซี่) และพนักงานปล่อย ⇒ decided {CANCELLED} หนึ่งครั้ง
+- G-5: หยุดขาย ⇒ BAD_STATE reason AGENT_STOP_SELL ตรงตัว · G-6 เพดาน ⇒ AGENT_SEATS_CAP · G-12 ระงับ ⇒ AGENT_SUSPENDED
+- G-15 (ใหม่): requests.ts ไม่ throw — ไม่พบ ⇒ NOT_FOUND · input ผิด ⇒ VALIDATION · ctx ผิด ⇒ AgencyFail · ค่าตั้งเอเจนซี่เสีย ⇒ VALIDATION SETTINGS_INVALID (คำขอคง PENDING) · trips ไม่มีค่าตั้งรอบ ⇒ โยน VALIDATION POLICIES_REQUIRED (ข้อเบี่ยงที่รับ)
+
+## ORACLE-EDIT ที่อนุมัติ (§15)
+1. a1.4a1 S-1: allowed = ตาราง a1 ∪ a2 · ไฟล์ในตาราง a2 วัดด้วยงบ a2 · ไฟล์ a1 อย่างเดียววัดงบ a1 · + ตัวควบคุม a2 — ยังแดงเมื่อแตะไฟล์นอกทั้งสองตาราง/เกินงบ (ตัวกรองเดิม)
+2. w1.2b S-5: ตัดบรรทัด log/audit/outbox ของไฟล์ในตาราง a1 ∪ a2 เฉพาะที่ผ่าน `fromA14Lane` (ในงบ + ตัวควบคุม) — ไฟล์นอกตาราง/เกินงบ ⇒ ไม่ตัด ⇒ ยังแดง
+
+## ผลรันรอบ 1 (หลังรวม session/trips c6ff93661 · ledger เท่านั้น · `/root/trips-runs/l4-a14a2-r1/summary.txt`)
+- `qc-trips-a1.4a2` 116/117 (สองครั้ง: 02:20 และ 03:56 ไทย) · แดง G-16 อย่างเดียว (ช่องว่างผลิตภัณฑ์ · 8 แถว audit อ้างไม่ได้: place×4 ไม่มี requestId · approve/reject/cancel ไม่มี holdId · release ไม่มี requestId) · ST 12/12 · notBuilt 0 · broken 0
+- ถดถอย: เขียว 25 ชุด · แดง: t1.9 R-7 (ที่รู้ · 02:24–02:28 ไทย) · w1.4b2 VM-13 UI-12 (ที่รู้ · 02:28–02:32 ไทย ในหน้าต่าง 00–03) · **t1.8 S-3** · **w1.4b S-7** · **t0.7 S-11** (ไม่มีมติครอบ — ไม่แก้ · ดูข้างล่าง) · a1.4a1 120/120 · fitness 54/54
+- แดงไม่มีมติครอบ (ข้อสอบชนงานของ A1.4 · ไม่ใช่ข้อบกพร่องผลิตภัณฑ์ — เสนอ ORACLE-EDIT ให้ผู้คุมตัดสิน):
+  1. t1.8 S-3 (`qc-trips-t1.8.mts:415–418`): ตัดเฉพาะบรรทัด `"agency.allotment.released":` ของ a1 · a2 เพิ่ม consumer `agency.request.created|decided|expired` (outbox-consumers +3 ในงบ a2) ⇒ "บรรทัดที่เพิ่มนอก 2 consumer" · เสนอ: เติม 3 event ใน regex ยกเว้น (เมื่อ fromA14Lane)
+  2. w1.4b S-7 (`qc-trips-w1.4b.mts:622–632`): กฎ P6 ของคำขอคืนเงินสแกนทุก `SET "status" = 'APPROVED'`/`? "APPROVED" :` ใน modules/trips ⇒ จับ `UPDATE "AgentRequest" SET "status" = 'APPROVED'` (quota.ts:586) และ ternary quota.ts:538 ซึ่งเป็นคำขอของเอเจนซี่ ไม่ใช่ TripRefundRequest · เสนอ: จำกัดตัวสแกนที่ตาราง/ฟังก์ชันคำขอคืน หรือข้าม quota.ts ที่อยู่ในงบ A1.4
+  3. t0.7 S-11 (`qc-trips-t0.7.mts:438–440`): ORACLE-EDIT §13 นับ capacity.ts ช่วง BASE→session/trips เมื่อไฟล์อยู่ในงบ A1.4 — หลัง a1 รวมเข้า session/trips ช่วงนั้นมีส่วนของ a1 (+26/−9) ⇒ 77+/17− = 94 > 59 · ไม่เกี่ยวกับ a2 (a2 ไม่อยู่ใน session/trips) · คาดว่าแดงบน session/trips เองด้วย (ไม่ได้รันยืนยัน) · เสนอ: หักส่วน A1.4 (numstat 6d515c241..2178d3e1c) หรือเพิ่มเพดาน +35
