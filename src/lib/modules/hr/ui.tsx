@@ -237,7 +237,7 @@ function LeaveImpact({
 }
 
 // ───────────── ใบลา (leave) ─────────────
-export async function HrLeaveSection({ systemId }: { systemId: string }) {
+export async function HrLeaveSection({ systemId, flash, onRequest }: { systemId: string; flash?: string; onRequest?: (fd: FormData) => Promise<void> }) { // HR VIS-5e · A ◂ F2-3: flash = รหัสผลจากรายการที่อนุญาต (หน้าเป็นผู้คัด) · onRequest = action ของหน้า (พากลับพร้อมรหัส)
   const auth = await requireTenant();
   const ctx: Ctx = { tenantId: auth.active.tenantId, systemId };
 
@@ -249,7 +249,8 @@ export async function HrLeaveSection({ systemId }: { systemId: string }) {
     leaveOnBehalf ? listEmployees(ctx, 200, hrScopeOf(hrViewerOf(auth))) : [], // HR H1.1 ▸ ตัวเลือก "ยื่นแทน" = เฉพาะสาขาของผู้ดู ◂ · HR PRIV-3 ◂
     leaveItemsForViewer(ctx, hrViewerOf(auth)),
   ]);
-  const showLeaveForm = leaveOnBehalf ? employees.length > 0 : (await employeeOfUser(auth.active.tenantId, auth.user.id))?.systemId === systemId; // HR PRIV-3 ◂
+  const hadLeaveForm = leaveOnBehalf ? employees.length > 0 : (await employeeOfUser(auth.active.tenantId, auth.user.id))?.systemId === systemId; // HR PRIV-3 ◂ · HR VIS-5e · A ◂ F2-3
+  const showLeaveForm = hadLeaveForm && evaluate(hrViewerOf(auth), { module: "hr", action: "hr.leave.request" }); // HR VIS-5e · A ◂ F2-3: action จะปฏิเสธผู้ดู = ไม่แสดงฟอร์ม (คีย์เดียวกับด่านแรกของ requestLeaveAction)
   // HR H2.7 ▸ Q16: ประเภทการลาที่เปิดอยู่ (ชื่อ/หมวด) · ยอดของตัวเอง (employeeOfUser) · ใบรอ: จำนวนวัน + คงเหลือ (ผ่านด่านผู้อ่านของ leave.ts — ไม่มีเหตุผลการลา)
   const viewer = hrViewerOf(auth);
   const today = thaiDateKey(new Date());
@@ -314,9 +315,11 @@ export async function HrLeaveSection({ systemId }: { systemId: string }) {
             }))}
           />
         )}
+        {flash && <p role="alert" className="mt-1 rounded-lg border border-[color:var(--color-line)] px-3 py-2 text-sm text-[color:var(--color-danger)]" data-testid="hr-leave-request-flash">{tl(`requestMsg.${flash}`)}</p>}{/* HR VIS-5e · A ◂ F2-3: ผลการยื่นใบลาที่ไม่ผ่าน */}
+        {hadLeaveForm && !showLeaveForm && <p className={`mt-1 text-sm ${muted}`} data-testid="hr-leave-request-none">{tl("requestMsg.noPermission")}</p>}{/* HR VIS-5e · A ◂ F2-3: ไม่มีสิทธิ์ยื่นใบลา = บรรทัดแทนฟอร์ม */}
         {/* ยื่นใบลา */}
         {showLeaveForm && ( // HR PRIV-3 ◂
-          <form action={requestLeaveAction} className="mt-1 flex flex-wrap items-end gap-2">
+          <form action={onRequest ?? requestLeaveAction} className="mt-1 flex flex-wrap items-end gap-2">{/* HR VIS-5e · A ◂ F2-3 */}
             <input type="hidden" name="systemId" value={systemId} />
             {leaveOnBehalf && ( // HR PRIV-3 ▸ ช่องเลือกพนักงานเฉพาะผู้ยื่นแทนได้ ◂
             <label className={`flex flex-col gap-1 text-xs ${muted}`}>

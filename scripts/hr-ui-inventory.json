@@ -3684,6 +3684,56 @@
   },
   {
    "page": "/app/sys/[id]/hr/leave",
+   "testid": "hr-leave-request-flash",
+   "kind": "display",
+   "interactive": false,
+   "file": "src/lib/modules/hr/ui.tsx",
+   "conditional": "หลังยื่นใบลาไม่ผ่าน (?lmsg= รหัสจากรายการที่อนุญาต)",
+   "roles": [
+    "owner",
+    "manager",
+    "manager-branch",
+    "staff",
+    "payrollSelf"
+   ],
+   "hiddenFor": [
+    "kiosk",
+    "member"
+   ],
+   "expect": {
+    "type": "display"
+   },
+   "wo": "VIS-5e",
+   "oracle": "qc-hr-vis-5e",
+   "note": "F2-3 ผลการยื่นใบลาที่ไม่ผ่าน (role=alert) — ข้อความ hr.leave.requestMsg"
+  },
+  {
+   "page": "/app/sys/[id]/hr/leave",
+   "testid": "hr-leave-request-none",
+   "kind": "display",
+   "interactive": false,
+   "file": "src/lib/modules/hr/ui.tsx",
+   "conditional": "ผู้ดูที่เคยเห็นฟอร์มยื่นใบลาแต่ไม่มีสิทธิ์ hr.leave.request",
+   "roles": [
+    "payrollSelf"
+   ],
+   "hiddenFor": [
+    "owner",
+    "manager",
+    "manager-branch",
+    "staff",
+    "kiosk",
+    "member"
+   ],
+   "expect": {
+    "type": "display"
+   },
+   "wo": "VIS-5e",
+   "oracle": "qc-hr-vis-5e",
+   "note": "F2-3 บรรทัดแทนฟอร์มยื่นใบลา (action จะปฏิเสธผู้ดู)"
+  },
+  {
+   "page": "/app/sys/[id]/hr/leave",
    "testid": "hr-leave-balance",
    "kind": "display",
    "interactive": false,

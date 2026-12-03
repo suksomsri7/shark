@@ -5,7 +5,7 @@ import { requireTenant } from "@/lib/core/context";
 import { prisma } from "@/lib/core/db";
 import { systemDef } from "@/lib/systems";
 import { formatShortDate, thaiDateKey } from "@/lib/ui/date"; // HR VIS-5e · A ◂
-import { HrDateField, HrTimeField } from "@/lib/modules/hr/date-fields"; // HR VIS-5e · A ◂
+import { HrDateField, HrTimeField, HrYearField } from "@/lib/modules/hr/date-fields"; // HR VIS-5e · A ◂
 import { hrTabsFor } from "@/lib/modules/hr/ui"; // HR H2.10 ▸ hrTabsFor ◂
 import { hrViewerOf } from "@/lib/modules/hr/privacy";
 // HR H1.2 ▸ ตัวกันของหน้า (F16.3) = ขอบเขตสาขาจาก hr/scope — รายการ/ตัวเลือกสาขาตามขอบเขตของผู้ดู ◂
@@ -477,7 +477,7 @@ export default async function HrSettingsPage({ params, searchParams }: { params:
             <input type="hidden" name="tab" value="holidays" />{/* HR VIS-5d ◂ */}
             <label className={fld}>
               <span className="sr-only">{t("holidays.year")}</span>{/* HR VIS-5d ◂ */}
-              <input name="year" type="number" min={2000} max={2999} defaultValue={year} className="input min-h-[44px] w-28" data-testid="hr-settings-holiday-year" />
+              <HrYearField name="year" defaultValue={String(year)} testId="hr-settings-holiday-year" label={t("holidays.year")} /> {/* HR VIS-5e · A ◂ F2-1: ปีตามภาษา (ไทย พ.ศ. · อังกฤษ ค.ศ.) ค่าที่ส่งยังเป็น ค.ศ. */}
             </label>
             <button type="submit" className={`${ghost} min-w-11`} data-testid="hr-settings-holiday-year-go">{/* HR VIS-5d ▸ กว้าง ≥ 44 px ◂ */}
               {t("holidays.year")}
