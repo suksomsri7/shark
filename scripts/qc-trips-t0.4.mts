@@ -23,7 +23,9 @@ import pg from "pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import { fromT18Lane, t18ControlOk } from "./trips-lane-t18.mjs"; // ORACLE-EDIT (T1.8a รอบ 3 · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.8 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §3 ของ T1.8 เท่านั้น
 import { fromW14b2Lane } from "./trips-lane-w14b2.mjs"; import { fromW15Lane } from "./trips-lane-w15.mjs"; /* ORACLE-EDIT W1.5a รอบ 0 (ผู้เขียนข้อสอบ · คู่ fromW14b2Lane): ไฟล์ของใบ W1.5a บนเลน l2 ในงบ §2.1 */ // ORACLE-EDIT W1.4b2 รอบ 6 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ W1.4b2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ W1.4b2 เท่านั้น (ตัวควบคุมในตัวช่วย)
+import { fromT16a2Lane } from "./trips-lane-t16a2.mjs"; // ORACLE-EDIT T1.6a2 (ผู้เขียนข้อสอบ · มติ a2-1 A5): ไฟล์ของใบ T1.6a2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ [a2] ของ T1.6 §1 + A5 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromT19Lane } from "./trips-lane-t19.mjs"; // ORACLE-EDIT T1.9a รอบ 1 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.9a บนเลน l3 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ T1.9 เท่านั้น (ตัวควบคุมในตัวช่วย)
+import { fromA14Lane } from "./trips-lane-a14.mjs"; // ORACLE-EDIT A1.4a1 รอบ 1 (ผู้เขียนข้อสอบ · มติ §11): ไฟล์ของใบ A1.4a1 บนเลน l4 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในตาราง/งบ §5.2 ของ A1.4 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import * as FX from "./trips-fixture.mjs";
 
 const LABEL = "qc-trips-t0.4";
@@ -83,9 +85,10 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // ═══════════════ สเปก (ใบสั่ง T0.4 §3) ═══════════════
 const SVC_FNS = ["getAvailability", "listAvailability", "placeHold", "extendHold", "releaseHold", "releaseHoldInTx", "convertHold", "convertHoldInTx",
-  "returnSold", "returnSoldInTx", "moveSold", "moveSoldInTx", "reserveSeatsInTx", "unreserveSeatsInTx", "holdFromReservedInTx", "unholdToReservedInTx",
+  "returnSold", "returnSoldInTx", "moveSold", "moveSoldInTx", // ORACLE-EDIT A1.4a1 รอบ 1 (มติ §9 MAJOR-5 · §11): สี่ตัวห่อครึ่งฝั่งรอบ (reserve/unreserve/holdFromReserved/unholdToReserved) เลิกส่งออก ⇒ ย้ายไป WITHDRAWN_FNS (S-2 ตรวจว่า "ต้องไม่ส่งออก")
   "capacityRowsOf", "reserveInTx", "acquireHoldCapInTx", "rekeyHoldsToContactInTx", "holdCapKeyHash", "holdRequestHash",
   "joinWaitlist", "leaveWaitlist", "declineWaitlistOffer", "offerWaitlist", "listWaitlist", "onWaitlistTrigger", "runExpireHolds", "runWaitlistOffers"];
+const WITHDRAWN_FNS = ["reserveSeatsInTx", "unreserveSeatsInTx", "holdFromReservedInTx", "unholdToReservedInTx"]; // ORACLE-EDIT A1.4a1 รอบ 1
 const PURE_FNS = ["canTransitionHold", "canTransitionWaitlist", "publicLeftOf", "holdExpiresAt", "sortCapacityRows", "idemKeyFor"];
 const FACADE_CONSTS = ["HOLD_STATUSES", "HOLD_PURPOSES", "WAITLIST_STATUSES", "CapacityAbort", "tripSellable"];
 const HOLD_STATUSES = ["ACTIVE", "CONVERTED", "EXPIRED", "RELEASED"];
@@ -344,6 +347,7 @@ try {
     ok(/\/\/\s*TRIPS T0\.4 ▸/.test(idx), "ไม่มีบล็อก // TRIPS T0.4 ▸ … ◂");
     ok(!/export\s*\*\s*from/.test(stripComments(idx)), "มี export * ใน facade");
     eq([t.HOLD_STATUSES, t.HOLD_PURPOSES, t.WAITLIST_STATUSES], [HOLD_STATUSES, HOLD_PURPOSES, WAITLIST_STATUSES], "ค่าสถานะ");
+    for (const n of WITHDRAWN_FNS) ok(typeof t[n] !== "function" && !new RegExp(`\\b${n}\\b`).test(stripComments(idx)), `ยังส่งออก ${n} (ต้องไม่ส่งออก · ใบ A1.4 §1.9)`); // ORACLE-EDIT A1.4a1 รอบ 1
   });
   await st("S-3", "capacity-actions.ts: \"use server\" · ส่งออกเฉพาะ async function · requireUnit + assertCan · ไม่รับ now", () => {
     const raw = read("src/lib/modules/trips/capacity-actions.ts");
@@ -471,7 +475,7 @@ try {
     const changed = [...new Set([...git(["diff", "--name-only", base, "--", ...paths]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", ...paths]).split("\n")].filter(Boolean))];
     if (git(["ls-tree", "--name-only", "session/trips", "scripts/qc-trips-t0.4.mts"]).trim() && git(["show", "session/trips:scripts/qc-trips-t0.4.mts"]) !== read("scripts/qc-trips-t0.4.mts")) changed.push("scripts/qc-trips-t0.4.mts");
     ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3): ไฟล์ของใบ T1.8 บนเลน (ในงบ §3) ไม่ใช่ของใบนี้
-    const changedOurs = changed.filter((f) => !t16Allowed(f) && !fromT18Lane(ROOT, f) && !(fromW14b2Lane(ROOT, f) || fromW15Lane(ROOT, f)) && !fromT19Lane(ROOT, f)); // ORACLE-EDIT T1.6 (C9) + T1.8 รอบ 4: คงตัวอนุญาตทั้งสองใบ
+    const changedOurs = changed.filter((f) => !t16Allowed(f) && !fromT18Lane(ROOT, f) && !(fromW14b2Lane(ROOT, f) || fromW15Lane(ROOT, f)) && !fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f) && !fromA14Lane(ROOT, f)); // ORACLE-EDIT T1.6 (C9) + T1.8 รอบ 4: คงตัวอนุญาตทั้งสองใบ
     ok(changedOurs.length === 0, `แตะ: ${changedOurs.slice(0, 6).join(", ")}`);
   });
   groupLine("S");
@@ -1062,24 +1066,7 @@ try {
     const n = rs.filter((r) => r.ok === true).length;
     eq([(await dep(d1)).held, (await dep(d2)).held], [n, n], "held");
   });
-  await st("DL-3", "ยกเลิก (คืน) ∥ ตัวกวาด ∥ คืนโควตา (unreserve) ∥ ยืนยัน (แปลง) บนรอบเดียว 50 รอบ ⇒ ไม่มี 40P01 · ค่าคงที่ D.3 ถูก", async () => {
-    await needDb();
-    const id = await mkDep({ capacity: 300, sold: 60, reserved: 60 });
-    const hs: string[] = []; for (let i = 0; i < 50; i++) { const r = await staffHold(id, 1); V(r, "ถือ"); hs.push(hid(r)); }
-    for (let i = 0; i < 25; i++) await rawHold(id, { expiresAt: addMin(NOW0, -1) });
-    const stop = sampler("TripDeparture", [id]);
-    const ops: (() => Promise<Rec>)[] = [];
-    for (let i = 0; i < 50; i++) {
-      ops.push(() => call("convertHold", C(), { holdId: hs[i] }));
-      ops.push(() => call("returnSold", C(), { departureId: id, qty: 1 }));
-      ops.push(() => inTx(tA, uA, (tx) => fnTx("unreserveSeatsInTx")(tx, C(), { departureId: id, qty: 1 }) as Promise<unknown>));
-      if (i % 5 === 0) ops.push(() => sweep(NOW0).then(() => ({ ok: true }) as Rec));
-    }
-    const rs = await withTimer(Promise.all(ops.map((o) => o().catch((e) => ({ ok: "THROW", e: errMsg(e) }) as Rec))), 150_000, "DL-3");
-    const s = await stop(); noThrow(rs, "DL-3", ["BUSY"]);
-    const d = await raceCheck(id, s, "DL-3");
-    eq([d.reserved, d.held, d.sold], [10, 0, 60], "ตัวนับ (reserved 60−50 · held 0 · sold 60+50−50)");
-  });
+  // DL-3 — ORACLE-EDIT A1.4a1 รอบ 1 (มติ §11 ทาง (ข)): ย้ายไป scripts/qc-trips-a1.4a1.mts RS-DL3 (op คืนโควตาแทน unreserveSeatsInTx ด้วย releaseAllotmentsInTx ต่อแถว · ค่าคาด [10, 0, 60] เดิม) — ตารางจับคู่ใน wo-notes
   await st("DL-4", "ปล่อย (เสนอรายการรอ) ∥ ออกจากรายการรอ ∥ ตัวกวาด บนรอบเดียว ⇒ ไม่มี 40P01 · คนละ ≤ 1 ข้อเสนอ · ค่าคงที่ถูก", async () => {
     await needDb();
     const id = await mkDep({ capacity: 20, sold: 10 });
@@ -1126,25 +1113,7 @@ try {
     codeR(await call("moveSold", C(), { fromDepartureId: a, toDepartureId: b, qty: 9 }), "STATE_CONFLICT", "ต้นทางไม่พอ");
     eq([(await dep(a)).sold, (await dep(b)).sold, (await dep(full)).sold], [2, 5, 3], "ไม่เปลี่ยน");
   });
-  await st("RS-4", "reserveSeatsInTx (D.1 7) กันเกินความจุ ⇒ SOLD_OUT · unreserveSeatsInTx เกิน reserved ⇒ STATE_CONFLICT ไม่ปล่อยผ่าน (M-1) · ไม่เปลี่ยน", async () => {
-    await needDb();
-    const id = await mkDep({ capacity: 10, sold: 3 });
-    V(await txOn("reserveSeatsInTx", { departureId: id, qty: 6 }), "จอง 6");
-    codeR(await txOn("reserveSeatsInTx", { departureId: id, qty: 2 }), "SOLD_OUT", "เกินความจุ");
-    V(await txOn("unreserveSeatsInTx", { departureId: id, qty: 4 }), "คืน 4");
-    codeR(await txOn("unreserveSeatsInTx", { departureId: id, qty: 3 }), "STATE_CONFLICT", "คืนเกิน");
-    eq((await inv(id)).reserved, 2, "reserved");
-  });
-  await st("RS-5", "holdFromReservedInTx (D.1 2 ครึ่งรอบ): held +n reserved −n · เกิน reserved / หลังปิดรับ ⇒ INSUFFICIENT_ALLOTMENT · unholdToReservedInTx กลับด้าน", async () => {
-    await needDb();
-    const id = await mkDep({ capacity: 10, reserved: 4 });
-    V(await txOn("holdFromReservedInTx", { departureId: id, qty: 3 }), "ถือจากโควตา");
-    let d = await dep(id); eq([d.held, d.reserved], [3, 1], "ตัวนับ");
-    codeR(await txOn("holdFromReservedInTx", { departureId: id, qty: 2 }), "INSUFFICIENT_ALLOTMENT", "เกิน");
-    codeR(await txOn("holdFromReservedInTx", { departureId: id, qty: 1 }, C({ now: "2027-03-10T00:30:00Z" })), ["INSUFFICIENT_ALLOTMENT", "CUTOFF_PASSED"], "หลังปิดรับ");
-    V(await txOn("unholdToReservedInTx", { departureId: id, qty: 3 }), "คืนเข้าโควตา");
-    d = await dep(id); eq([d.held, d.reserved], [0, 4], "กลับ");
-  });
+  // RS-4 · RS-5 — ORACLE-EDIT A1.4a1 รอบ 1 (มติ §11 ทาง (ข)): ย้ายไป scripts/qc-trips-a1.4a1.mts กลุ่ม RS (RS-4m · RS-5m) + F-3 F-4 F-8 R-1 R-3 — ตารางจับคู่ใน ledger/wo-notes/trips-A1.4a1.md
   await st("RS-6", "capacityRowsOf: บรรทัด ⇒ [{layer 1a · TripDeparture · id}] · {holdId} ⇒ แถวรอบของ hold · reserveInTx HOLD ⇒ held +2 · คืน Reservation {kind TRIP · slotId · qtyPublic 2}", async () => {
     await needDb();
     const id = await mkDep(); const ctx = C();
@@ -1234,7 +1203,7 @@ try {
     const rs = await withTimer(par(10, () => inTx(tA, uA, async (tx) => {
       const r = asRec(await fnTx("acquireHoldCapInTx")(tx, ctx, { capKey, mode: "SEATS", add: 3, limit: 20 })) ?? {};
       if (r.ok === false) return r;
-      const ins = await insertSql("TripHold", { id: rid("h"), tenantId: tA, unitId: uA, departureId: id, channel: "AGENT_PORTAL", qtyPublic: 3, qtyAllot: 0, unitIds: [], purpose: "AGENT_HOLD", capKeyHash: h, requestHash: hex(32), idempotencyKey: `qc:${hex(8)}`, status: "ACTIVE", expiresAt: addMin(NOW0, 60), updatedAt: new Date() });
+      const ins = await insertSql("TripHold", { id: rid("h"), tenantId: tA, unitId: uA, departureId: id, channel: "AGENT_PORTAL", qtyPublic: 3, qtyAllot: 0, unitIds: [], purpose: "AGENT_HOLD", agentAccountId: `qc-${hex(4)}` /* ORACLE-EDIT A1.4a1 รอบ 1 (ใบ §2.3): TripHold_agent_check */, capKeyHash: h, requestHash: hex(32), idempotencyKey: `qc:${hex(8)}`, status: "ACTIVE", expiresAt: addMin(NOW0, 60), updatedAt: new Date() });
       const keep: unknown[] = [];
       const sql = ins.sql.replace(/\$(\d+)/g, (_, d: string) => { const v = ins.params[Number(d) - 1]; if (Array.isArray(v)) return "'{}'::text[]"; keep.push(v); return `$${keep.length}`; });
       await (asRec(tx)?.$executeRawUnsafe as AnyFn).call(tx, sql, ...keep);

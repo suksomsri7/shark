@@ -37,7 +37,9 @@ import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import * as FX from "./trips-fixture.mjs";
 import { fromMainMerge } from "./trips-main-merge.mjs";
 import { W14B2_FILES, W14B2_ORACLE, w14b2ControlOk } from "./trips-lane-w14b2.mjs"; import { fromW15Lane } from "./trips-lane-w15.mjs"; /* ORACLE-EDIT W1.5a รอบ 0 (ผู้เขียนข้อสอบ): ไฟล์ของใบ W1.5a บนเลน l2 ในงบ §2.1 — ไม่นับใน changedVsBase (W1.4b2 S-1 S-2 S-3) */ // ORACLE รอบ 6: ตัวช่วยเลนของใบนี้ (ใช้ในข้อขอบเขตของใบอื่น) — S-1 ตรวจว่าตารางเท่ากับของข้อสอบนี้
+import { fromT16a2Lane } from "./trips-lane-t16a2.mjs"; // ORACLE-EDIT T1.6a2 (ผู้เขียนข้อสอบ · มติ a2-1 A5): ตัวช่วยเลนของ a2 (ตัวควบคุมในตัวช่วย)
 import { fromT19Lane } from "./trips-lane-t19.mjs"; // ORACLE-EDIT T1.9a รอบ 1 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.9a บนเลน l3 ไม่ใช่ของใบนี้
+import { fromA14Lane } from "./trips-lane-a14.mjs"; // ORACLE-EDIT A1.4a1 รอบ 1 (ผู้เขียนข้อสอบ · มติ §11): ไฟล์ของใบ A1.4a1 บนเลน l4 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในตาราง/งบ §5.2 ของ A1.4 เท่านั้น (ตัวควบคุมในตัวช่วย)
 
 const LABEL = "qc-trips-w1.4b2";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -767,7 +769,7 @@ try {
     return add.length > 0 && add.every((l) => /W1\.?4b2|w14b2/i.test(l)) && del.length <= add.length;
   };
   const changedVsBase = (): string[] => [...new Set([...git(["diff", "--name-only", BASE]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard"]).split("\n")].filter(Boolean))]
-    .filter((f) => !f.startsWith("scratchpad/") && !f.startsWith("ledger/") && !ORACLE_FILES.includes(f) && !oracleEditOnly(f) && !sameAsSession(f) && !fromMainMerge(ROOT, f) && !fromW15Lane(ROOT, f) && !fromT19Lane(ROOT, f)); // ORACLE-EDIT W1.5a รอบ 0 (คู่ W14B2_ORACLE): ไฟล์ของใบ W1.5a บนเลนในงบ + ไฟล์ของผู้เขียนข้อสอบ W1.5 // ORACLE-EDIT T1.9a รอบ 1 (ถดถอยเลน): ไฟล์ของใบ T1.9a บนเลน l3 ในงบ §2 ของ T1.9
+    .filter((f) => !f.startsWith("scratchpad/") && !f.startsWith("ledger/") && !ORACLE_FILES.includes(f) && !oracleEditOnly(f) && !sameAsSession(f) && !fromMainMerge(ROOT, f) && !fromW15Lane(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f) && !fromA14Lane(ROOT, f)); // ORACLE-EDIT T1.6a2 (A5): ไฟล์ของ T1.6a2 บนเลนในงบ [a2] ไม่ใช่ของใบนี้ · ORACLE-EDIT T1.9a รอบ 1 (ถดถอยเลน): ไฟล์ของใบ T1.9a บนเลน l3 ในงบ §2 ของ T1.9
   const addedLines = (f: string): string[] => git(["diff", "-U0", BASE, "--", lit(f)]).split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++")).map((l) => l.slice(1));
   const removedLines = (f: string): string[] => git(["diff", "-U0", BASE, "--", lit(f)]).split("\n").filter((l) => l.startsWith("-") && !l.startsWith("---")).map((l) => l.slice(1));
   await st("S-1", "[code] ขอบเขต §2 เทียบ BASE (ไม่นับไฟล์ที่ตรงกับ session/trips · ที่มาจาก main · scratchpad/ ledger/ · ไฟล์ข้อสอบ/ORACLE-EDIT): แตะเฉพาะ LatePaymentDialog.tsx (≤ 235 · ORACLE รอบ 5) · LateMoneyBox.tsx (≤ 95) + ไฟล์เดิม 15 ไฟล์ตามงบ −/+ ของตาราง §2", () => {
@@ -794,7 +796,7 @@ try {
     const isB1 = (f: string) => re.some((x) => x.test(f));
     eq([isB1(MOD + "late-payment.ts"), isB1(MOD + "late-payment-actions.ts"), isB1(MOD + "booking-screens.ts"), isB1(MOD + "refund.ts")], [true, true, false, false], "ตัวควบคุมตัวจับ");
     const hit = changedVsBase().filter(isB1); ok(hit.length === 0, `แตะไฟล์ต้องห้าม: ${hit.slice(0, 6).join(", ")}`);
-    const b1 = ["late-payment.ts", "late-payment-core.ts", "late-payment-actions.ts", "money.ts", "money-core.ts"].filter((f) => git(["diff", "--name-only", BASE, "--", lit(MOD + f)]).trim() !== ""); ok(b1.length === 0, `b1 ต่างจาก BASE: ${b1.join(", ")}`);
+    const b1 = ["late-payment.ts", "late-payment-core.ts", "late-payment-actions.ts", "money.ts", "money-core.ts"].filter((f) => git(["diff", "--name-only", BASE, "--", lit(MOD + f)]).trim() !== "" && !fromT16a2Lane(ROOT, MOD + f)); ok(b1.length === 0, `b1 ต่างจาก BASE: ${b1.join(", ")}`); // ORACLE-EDIT T1.6a2 รอบ 3 (มติ a2-3 · C1): money.ts ของ a2 ในงบ C1 (ตัวช่วยเลน · มีตัวควบคุม) ไม่ใช่การแก้ b1
     // ORACLE รอบ 3 · มติ L1: refund.ts แก้ได้เฉพาะในรั้ว TRIPS W1.4b2 — ทุกก้อนที่เพิ่ม (hunk) ต้องมีบรรทัดติดป้าย W1.4b2 หรืออยู่ในช่วงรั้ว ▸ … ◂ (กติกาเดียวกับ qc-trips-w1.4b S-4)
     const rf = MOD + "refund.ts"; const src = read(rf); const lines = src.split("\n"); const fenced = new Array(lines.length).fill(false) as boolean[]; let open = -1;
     lines.forEach((l, i) => { if (/W1\.4b2/.test(l)) fenced[i] = true; if (/TRIPS W1\.4b2\b[^\n]*▸/.test(l) && !/◂/.test(l)) open = i; if (open >= 0 && i > open && /◂/.test(l) && !/▸/.test(l)) { for (let j = open; j <= i; j++) fenced[j] = true; open = -1; } });
@@ -1277,7 +1279,8 @@ try {
     const bad: string[] = []; const EXEMPT_DUR = [P_ + "dueNow"];
     for (const [rel, a, b] of [["trips", fth, fen], ["book", bth, ben]] as const) {
       const base0 = Object.keys(flat(baseJson(`src/messages/th/${rel}.json`)));
-      for (const k of Object.keys(a).filter((x) => !base0.includes(x))) for (const s of [a[k] ?? "", b[k] ?? ""]) {
+      const a2Keys = (k: string) => rel === "trips" && k.startsWith("depCancel.") && fromT16a2Lane(ROOT, "src/messages/th/trips.json"); // ORACLE-EDIT T1.6a2 รอบ 3: คีย์ depCancel.* ใหม่ของ a2 (จอร้าน · ชื่อช่องทางยินยอม LINE ตามมติ A6 · ตรวจที่ t1.6 S-8) ไม่ใช่ข้อความของ W1.4b2
+      for (const k of Object.keys(a).filter((x) => !base0.includes(x) && !a2Keys(x))) for (const s of [a[k] ?? "", b[k] ?? ""]) {
         const plain = s.replace(/\{[^{}]*\{[^{}]*\}[^{}]*\}/g, "").replace(/\{[^}]*\}/g, "");
         if (/อัตโนมัติ|automatic/i.test(s)) bad.push(`${k}: อัตโนมัติ`); if (/ทันที|immediately/i.test(s)) bad.push(`${k}: ทันที`); if (/ระบบคืนเงิน/.test(s)) bad.push(`${k}: ระบบคืนเงิน`);
         if (/\bLINE\b/.test(s)) bad.push(`${k}: LINE`); if (/เหตุภายนอก/.test(s)) bad.push(`${k}: เหตุภายนอก`);

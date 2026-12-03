@@ -118,3 +118,22 @@ export {
 } from "./rates";
 export type { RatesCtx, RatesOpts, AgentTierDTO, ShopRateDTO, ShopRateCardDTO, ShopRateCardListItem, TryAgentPriceResult } from "./rates";
 // ◂ TRIPS A1.3a
+// TRIPS A1.4 ▸ โควตาเอเจนซี่ รอบ a1 (ใบสั่ง ledger/trips-briefs/A1.4.md §5.4 · ผู้กระทำ STAFF/SYSTEM): แม่แบบ · โควตารายรอบ · คืน · หยุดขาย · สรุป · งานสร้างจากแม่แบบ
+//   ตัวนับโควตาเป็นของ trips/quota.ts (Q-9) — บริการร้านเรียก *InTx ของ facade trips ในธุรกรรมของตัวเอง
+export { AGENT_SELL_LIMITS, AGENT_CHANNELS, QUOTA_LIMITS, QUOTA_REASONS, sellPolicyOf, overlappingBlock, stopSellError, agencyFailOfTrips } from "./allotment-core";
+export type { AgentSellPolicy, SourcedPolicy, PolicySource, QuotaReason, AgentChannel } from "./allotment-core";
+export {
+  listAllotmentBlocks,
+  saveAllotmentBlock,
+  setDepartureAllotment,
+  releaseAllotmentNow,
+  listDepartureAllotments,
+  agentQuotaSummary,
+  listAgentStopSells,
+  createAgentStopSell,
+  liftAgentStopSell,
+} from "./allotment";
+export type { QuotaCtx, QuotaOpts, QuotaApplied, ShopAllotmentBlockDTO, ShopStopSellDTO } from "./allotment";
+export { runMaterializeAllotments } from "./entry";
+export type { MaterializeAllotmentsResult } from "./entry";
+// ◂ TRIPS A1.4

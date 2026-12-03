@@ -30,7 +30,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import { fromT18Lane, t18ControlOk } from "./trips-lane-t18.mjs"; // ORACLE-EDIT (T1.8a รอบ 3 · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.8 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §3 ของ T1.8 เท่านั้น
 import { fromW14b2Lane } from "./trips-lane-w14b2.mjs"; import { fromW15Lane, w15BudgetOk } from "./trips-lane-w15.mjs"; /* ORACLE-EDIT W1.5a รอบ 3: + w15BudgetOk (ตัวควบคุม L10-1) */ /* ORACLE-EDIT W1.5a รอบ 0 (ผู้เขียนข้อสอบ · คู่ fromW14b2Lane): ไฟล์ของใบ W1.5a บนเลน l2 ในงบ §2.1 */ // ORACLE-EDIT W1.4b2 รอบ 6 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ W1.4b2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ W1.4b2 เท่านั้น (ตัวควบคุมในตัวช่วย)
+import { fromT16a2Lane } from "./trips-lane-t16a2.mjs"; // ORACLE-EDIT T1.6a2 (ผู้เขียนข้อสอบ · มติ a2-1 A5): ไฟล์ของใบ T1.6a2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ [a2] ของ T1.6 §1 + A5 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromT19Lane } from "./trips-lane-t19.mjs"; // ORACLE-EDIT T1.9a รอบ 1 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.9a บนเลน l3 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ T1.9 เท่านั้น (ตัวควบคุมในตัวช่วย)
+import { fromA14Lane } from "./trips-lane-a14.mjs"; // ORACLE-EDIT A1.4a1 รอบ 1 (ผู้เขียนข้อสอบ · มติ §11): ไฟล์ของใบ A1.4a1 บนเลน l4 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในตาราง/งบ §5.2 ของ A1.4 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { changedOnlyByMainMerge, fromMainMerge } from "./trips-main-merge.mjs"; // ORACLE-EDIT (ผู้คุม 19 พ.ย.: รวม main) — commit ฝั่ง main ที่รวมเข้ามา อยู่ที่เดียว
 import * as FX from "./trips-fixture.mjs";
 
@@ -634,7 +636,7 @@ try {
     ok(/selfReplayOf/.test(b + r), "ไม่มีตัวช่วย selfReplayOf (K5)");
     ok(!/rotateBookingPublicToken/.test(b), "K1: ห้ามมี rotateBookingPublicToken");
     // ORACLE-EDIT S-5 (ผู้คุม 26 พ.ย. · W1.2b-1 มติ C-2): บรรทัดในรั้ว // TRIPS W1.2b ▸ … ◂ (พกผู้จองที่พิมพ์ต่อ · ใบสั่ง W1.2b §3.3) ไม่นับ — เจตนา K1 (ห้ามเลื่อน/ขอลิงก์ใหม่) คงเดิม
-    const body = (src: string) => { const i = src.indexOf("async function changeImpl"); if (i < 0) return ""; const j = src.indexOf("\n// ═══", i); // ORACLE-EDIT S-5 (ผู้คุม 26 พ.ย. · W1.2b มติ G3): บรรทัด `const oldSha = …` ย้ายเข้ารั้ว W1.2b ได้ (คิดแฮชจากสำเนาที่ตัด booker) ⇒ ไม่นับทั้งสองฝั่ง · รั้วหลายบรรทัด (// TRIPS W1.2b ▸ … ◂) ไม่นับทั้งก้อน
+    const body = (src: string) => { const i = src.indexOf("async function changeImpl"); if (i < 0) return ""; const j0 = src.indexOf("\n// ═══", i), j1 = src.indexOf("\n// TRIPS T1.6a2 ▸", i); const j = j1 >= 0 && (j0 < 0 || j1 < j0) ? j1 : j0; // ORACLE-EDIT T1.6a2 รอบ 3: ฟังก์ชันใหม่ของ a2 (moveCancelledBookingInTx) ต่อท้าย changeImpl ไม่ใช่เนื้อ changeImpl // ORACLE-EDIT S-5 (ผู้คุม 26 พ.ย. · W1.2b มติ G3): บรรทัด `const oldSha = …` ย้ายเข้ารั้ว W1.2b ได้ (คิดแฮชจากสำเนาที่ตัด booker) ⇒ ไม่นับทั้งสองฝั่ง · รั้วหลายบรรทัด (// TRIPS W1.2b ▸ … ◂) ไม่นับทั้งก้อน
       const lines = src.slice(i, j < 0 ? undefined : j).split("\n"); const out: string[] = []; let inFence = false; let t16Skip = false; // ORACLE-EDIT T1.6
       for (const l of lines) { if (inFence) { if (l.includes("◂")) inFence = false; continue; } if (/\/\/ TRIPS W1\.2b ▸/.test(l)) { if (!l.includes("◂")) inFence = true; continue; } if (/^\s*const oldSha\s*=/.test(l)) continue; if (t16Skip) { t16Skip = false; if (/departureCancelKindOf\(/.test(l) && /DEPARTURE_CANCELLED_USE_RESOLVE/.test(l)) continue; } if (/\/\/ TRIPS T1\.6a1 §6 ▸.*◂/.test(l)) { t16Skip = true; continue; } out.push(l); } // ORACLE-EDIT T1.6 (C9): รั้ว §6 ของ T1.6a1 (หมายเหตุ 1 บรรทัด + บรรทัดรั้ว departureCancelKindOf → DEPARTURE_CANCELLED_USE_RESOLVE) ไม่นับ
       return out.join("\n"); };
@@ -685,12 +687,12 @@ try {
     const same = (f: string) => !!tip && git(["ls-files", "--", f]).trim() !== "" && git(["diff", "--name-only", tip, "--", f]).trim() === "";
     const changed = [...new Set([...git(["diff", "--name-only", BASE_SHA, "--", ...FORBIDDEN_PATHS]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", ...FORBIDDEN_PATHS]).split("\n")].filter(Boolean))]
       .filter((f) => !f.startsWith("scratchpad/"));
-    const bad = changed.filter((f) => !same(f) && !t16Allowed(f) && !fromT18Lane(ROOT, f) && !(fromW14b2Lane(ROOT, f) || fromW15Lane(ROOT, f)) && !fromT19Lane(ROOT, f)); ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3) · ORACLE-EDIT T1.6 (C9): คง t16Allowed คู่กัน (รวมเลน รอบ 4)
+    const bad = changed.filter((f) => !same(f) && !t16Allowed(f) && !fromT18Lane(ROOT, f) && !(fromW14b2Lane(ROOT, f) || fromW15Lane(ROOT, f)) && !fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f) && !fromA14Lane(ROOT, f)); ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3) · ORACLE-EDIT T1.6 (C9): คง t16Allowed คู่กัน (รวมเลน รอบ 4)
     ok(bad.length === 0, `แตะไฟล์นอกขอบเขต: ${bad.slice(0, 6).join(", ")}`);
     // ฉากภาพ w1.3 ผู้ร่างเพิ่มพร้อมข้อสอบ ⇒ งบของ visual-trips นับจาก commit ล่าสุดที่ลงข้อสอบนี้ (ยังไม่ commit = BASE)
     const oracleBase = git(["log", "-1", "--format=%H", "--", "scripts/qc-trips-w1.3.mts"]).trim() || BASE_SHA;
     for (const [f, maxDel, maxAdd] of LIMITED) {
-      if (same(f) || t16Allowed(f) || (fromW14b2Lane(ROOT, f) || fromW15Lane(ROOT, f)) || fromT19Lane(ROOT, f)) continue; // ORACLE-EDIT T1.6 (C9): ส่วนที่ต่างจาก merge-base เป็นของ T1.6a1 และอยู่ในงบ §1 ของ T1.6
+      if (same(f) || t16Allowed(f) || (fromW14b2Lane(ROOT, f) || fromW15Lane(ROOT, f)) || fromT16a2Lane(ROOT, f) || fromT19Lane(ROOT, f) || fromA14Lane(ROOT, f)) continue; // ORACLE-EDIT T1.6 (C9): ส่วนที่ต่างจาก merge-base เป็นของ T1.6a1 และอยู่ในงบ §1 ของ T1.6
       // ORACLE-EDIT S-10 (ผู้คุม 19 พ.ย. รอบ 2): งบนับจาก merge-base กับ session/trips (เลนรวม T0.4c/T0.4d/main เข้ามาแล้ว ⇒ นับเฉพาะการแก้ของใบนี้) · ไม่มี session/trips ⇒ BASE
       const limBase = git(["merge-base", "HEAD", "session/trips"]).trim() || BASE_SHA;
       const ns = git(["diff", "--numstat", f === "scripts/visual-trips.mts" ? oracleBase : limBase, "--", f]).trim().split(/\s+/);
@@ -698,7 +700,7 @@ try {
       ok(del <= maxDel && (maxAdd === null || add <= maxAdd), `${f}: +${add} −${del} (จำกัด −${maxDel}${maxAdd === null ? "" : ` +${maxAdd}`})`);
     }
     // ORACLE-EDIT S-10 (ผู้คุม 19 พ.ย.: รวม main — migration ของ main ไม่ใช่ของใบ): ไฟล์ใต้ prisma ที่ตรงกับ commit ฝั่ง main ที่รวมเข้ามา (fromMainMerge · scripts/trips-main-merge.mts) ไม่นับ · ฝั่ง TRIPS เพิ่ม/แก้ หรือ untracked ใต้ prisma ยังแดง
-    const prismaNew = [...new Set([...git(["diff", "--name-only", BASE_SHA, "--", "prisma"]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", "prisma"]).split("\n")].filter(Boolean))].filter((f) => !fromMainMerge(ROOT, f) && !changedOnlyByMainMerge(ROOT, BASE_SHA, f) && !t16Allowed(f) /* ORACLE-EDIT T1.6 (C9): migration + trips.prisma ของ T1.6a1 */); // ORACLE-EDIT S-10 (ผู้คุม 26 พ.ย.): ไฟล์ prisma ที่ต่างจาก BASE เพราะการรวม main อย่างเดียว (เช่น core.prisma ที่ TRIPS แก้ก่อน BASE แล้ว main แก้ต่อ) ไม่ใช่ของใบ — แบบเดียวกับ a1.1 M-6
+    const prismaNew = [...new Set([...git(["diff", "--name-only", BASE_SHA, "--", "prisma"]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", "prisma"]).split("\n")].filter(Boolean))].filter((f) => !fromMainMerge(ROOT, f) && !changedOnlyByMainMerge(ROOT, BASE_SHA, f) && !fromA14Lane(ROOT, f) /* ORACLE-EDIT A1.4a1 รอบ 2 (มติ §13): ไฟล์ของ A1.4a1 ในงบ §5.2 (fromA14Lane · เกินงบ/นอกตาราง ⇒ ยังนับ) */ && !t16Allowed(f) /* ORACLE-EDIT T1.6 (C9): migration + trips.prisma ของ T1.6a1 */); // ORACLE-EDIT S-10 (ผู้คุม 26 พ.ย.): ไฟล์ prisma ที่ต่างจาก BASE เพราะการรวม main อย่างเดียว (เช่น core.prisma ที่ TRIPS แก้ก่อน BASE แล้ว main แก้ต่อ) ไม่ใช่ของใบ — แบบเดียวกับ a1.1 M-6
     ok(prismaNew.length === 0, `ใบนี้ไม่มี migration: ${prismaNew.slice(0, 4).join(", ")}`);
   });
   groupLine("S");

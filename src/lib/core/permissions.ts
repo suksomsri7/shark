@@ -919,6 +919,8 @@ const MODULE_DEFS: readonly ModuleDef[] = [
       // TRIPS A1.3a ▸ ระดับ · ตารางราคา · ช่วงพิเศษ (ใบสั่ง §10) ◂
       "agency.rate.view": "ดูระดับและราคาของเอเจนซี่",
       "agency.rate.edit": "แก้ระดับ ตารางราคา และช่วงพิเศษของเอเจนซี่",
+      "agency.quota.view": "ดูโควตาเอเจนซี่", // TRIPS A1.4a1 ▸ (ใบสั่ง §5.7) ◂
+      "agency.quota.edit": "ตั้ง/คืนโควตาและหยุดขายของเอเจนซี่",
     },
   },
 ] as const;

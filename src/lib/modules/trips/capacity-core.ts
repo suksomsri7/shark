@@ -6,6 +6,7 @@
 // 🔴 ไม่มีตัวเลขธุรกิจ — ระยะถือ/เพดานมาจากค่าตั้ง T5 T9 X2 X10 ที่ผู้เรียกส่งเข้า · ค่าคงที่ที่นี่ = ค่าในสัญญาเท่านั้น
 // ─────────────────────────────────────────────────────────────
 import type { CapacityRowRef, SellActor, SellChannel } from "@/lib/core/sellable";
+import { addDaysYmd, localToUtc } from "./departures-core"; // TRIPS A1.4a1 ▸ releaseAtOf (เที่ยงคืนเวลาร้าน · DST จัดการแล้ว) ◂
 
 // ── T0.4 capacity ──
 // ───────────────────────── สถานะ ─────────────────────────
@@ -155,3 +156,20 @@ export function inclusiveDaysBetween(from: string, to: string): number {
   return Math.round((Date.parse(`${to}T00:00:00.000Z`) - Date.parse(`${from}T00:00:00.000Z`)) / (24 * MS_PER_HOUR)) + 1;
 }
 // ── /T0.4 capacity ──
+// ── A1.4 quota ── TRIPS A1.4a1 ▸ โควตาเอเจนซี่: กฎรับบัญชีแหล่งเดียว · วันคืน · แหล่งที่นั่ง (ใบ A1.4 §1.3 §1.5 · Q-9 · H7) ◂
+/** กฎรับบัญชีเอเจนซี่แหล่งเดียว (Q-9): ACTIVE ∧ (ไม่จำกัดหน่วย ∨ มีหน่วยนี้) — agency/rates.ts (port ราคา) เรียกตัวนี้ */
+export function agentAccountAdmits(a: { status: string; unitIds: readonly string[] }, unitId: string): boolean {
+  return a.status === "ACTIVE" && (a.unitIds.length === 0 || a.unitIds.includes(unitId));
+}
+/** วันคืนโควตา = เที่ยงคืนเวลาร้าน N วันก่อนวันเดินทาง (localDate) · ไม่เกิน startsAt (I11) · tz ที่ไม่รู้จัก ⇒ Asia/Bangkok (normalizeTimezone) */
+export function releaseAtOf(tz: unknown, localDate: string, daysBefore: number, startsAt: Date): Date {
+  const at = localToUtc(tz, addDaysYmd(localDate, -daysBefore), 0);
+  return at.getTime() < startsAt.getTime() ? at : new Date(startsAt.getTime());
+}
+/** แหล่งที่นั่งของการถือของเอเจนซี่ (§1.5): โควตาก่อน nAllot = min(n, allotLeft) · ส่วนที่เหลือจากที่ว่างสาธารณะเฉพาะเมื่อ freeSale — ไม่พอ ⇒ null (INSUFFICIENT_ALLOTMENT) */
+export function splitAgentQty(n: number, allotLeft: number, freeSale: boolean): { nAllot: number; nPublic: number } | null {
+  const nAllot = Math.max(0, Math.min(n, allotLeft));
+  const nPublic = n - nAllot;
+  return nPublic > 0 && !freeSale ? null : { nAllot, nPublic };
+}
+// ── /A1.4 quota ──
