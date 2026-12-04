@@ -25,6 +25,7 @@
 // ORACLE-EDIT รอบ 4 (ผู้เขียนข้อสอบ · 4 ธ.ค. 2569 · มติรอบ 12–13): งบใหม่ (B_FILES · S-1 S-4) · กลุ่ม X1a–X1f (กุญแจกันซ้ำเทียบเนื้อหา · ลำดับนักล่า · พร้อมกัน · 0 รอบ) · X4 (ชี้ช่อง) · XV (X3 X5 X6 X7) · ร้านชั่วคราว tX · เครื่องเรนเดอร์สด (กดปุ่มจริง)
 // ORACLE-EDIT รอบ 5 (ผู้เขียนข้อสอบ · 4 ธ.ค. 2569 · มติรอบ 14): งบ core ≤ +40/−4 · onboarding.ts ≤ +115/−10 (B_FILES · S-1 S-4) · X1f ใหม่ตาม Y1 (ปฏิเสธก่อนเขียน · ตัวตรวจ ⇔ ตัวสร้างรอบ 28 ชุด · จอชี้ช่องวันเริ่ม) · หน่วยทิ้ง x1g · XV-5 แถบพับสองสถานะต่างกันจากข้อความต้นทาง (Y3)
 // ORACLE-EDIT รอบ 6 (ผู้เขียนข้อสอบ · 4 ธ.ค. 2569 · มติรอบ 15): รวมฐาน e81a24918 (T1.6b1) · งบ onboarding.ts +135/−12 · core +50/−4 · จอ +45 (ต่อไฟล์ + ผลรวมส่วนเพิ่ม r9 ≤ 45) · ข้อความ +8 · X1f-3 ผู้ใหญ่ "1,234" นอกช่อง · X1f reason Z4 · X1g จอ fromWeekday · กลุ่ม Z (Z-0 Z1-1 Z1-2 Z2-1 Z2-2th/en Z2-3 Z3-1 Z4-1 Z5-th/en) · หน่วย x1h x2s x2h x2r x3 · ร้าน Z5 สองร้าน
+// ORACLE-EDIT รอบ 7 (ผู้เขียนข้อสอบ · 4 ธ.ค. 2569 · มติรอบ 16): รวมฐาน 38e5ef681 (A1.4a2) · งบจอ +6 · ข้อความ +2 · Z1-1 ป้ายใต้ช่องทุก breakpoint · Z3b tokenDoneNotSaved (Z3-1 · Z-0 · ตัวควบคุม Z2-2 X1f-3)
 // ผลที่ถูกต้องก่อนมีจอ: PC เขียว · S-1 S-3 S-4 เขียว (ขอบเขต: ยังไม่มีการแตะ + ตัวควบคุมพิสูจน์ว่าแดงได้) · AC PV-1 เขียว (ชั้น action ของ T1.9a ที่จอเรียก — ข้อถดถอย) · ที่เหลือ notBuilt
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -141,9 +142,10 @@ const B_FILES: [string, number, number][] = [
   // ORACLE-EDIT รอบ 2 (มติรอบ 8 งบใหม่): หน้า ≤ +80 · จอ ≤ +260 ต่อไฟล์ · Parts ≤ +230 · ข้อความ ≤ +275
   // ORACLE-EDIT รอบ 4 (มติรอบ 12): จอ Setup*.tsx ≤ +300 ต่อไฟล์ · SetupParts ≤ +270 · ข้อความ ≤ +290 ต่อไฟล์
   // ORACLE-EDIT รอบ 6 (มติรอบ 15): จอตัวช่วย +45 บนเพดานเดิม (ต่อไฟล์ 345 · Parts 315 · หน้า 125) + ผลรวมส่วนเพิ่มของ r9 (เทียบ commit มติรอบ 15) ≤ 45 (S-1) · ข้อความ +8 ต่อไฟล์ (≤ +298)
-  [PAGE, 0, 125], [TRIPS_INDEX, 2, 10], [UNIT_PAGE, 0, 1], [PROD_PAGE, 0, 6], [PS, 0, 6], [WIZ, 0, 345],
-  [STEP_FILES[0], 0, 345], [STEP_FILES[1], 0, 345], [STEP_FILES[2], 0, 345], [STEP_FILES[3], 0, 345], [PARTS, 0, 315],
-  [MSG_TH, 0, 298], [MSG_EN, 0, 298], [INV, 0, 600], [VIS, 2, 50], // ORACLE-EDIT รอบ 1: ข้อความ ≤ +260/−0 (มติรอบ 6 T1) · รอบ 2: ≤ +275 (มติรอบ 8) · รอบ 4: ≤ +290 (มติรอบ 12)
+  // ORACLE-EDIT รอบ 7 (มติรอบ 16): จอ +6 (ต่อไฟล์ 351 · Parts 321 · หน้า 131 · ผลรวมส่วนเพิ่มตั้งแต่มติรอบ 15 ≤ 51) · ข้อความ +2 (≤ +300)
+  [PAGE, 0, 131], [TRIPS_INDEX, 2, 10], [UNIT_PAGE, 0, 1], [PROD_PAGE, 0, 6], [PS, 0, 6], [WIZ, 0, 351],
+  [STEP_FILES[0], 0, 351], [STEP_FILES[1], 0, 351], [STEP_FILES[2], 0, 351], [STEP_FILES[3], 0, 351], [PARTS, 0, 321],
+  [MSG_TH, 0, 300], [MSG_EN, 0, 300], [INV, 0, 600], [VIS, 2, 50], // ORACLE-EDIT รอบ 1: ข้อความ ≤ +260/−0 (มติรอบ 6 T1) · รอบ 2: ≤ +275 (มติรอบ 8) · รอบ 4: ≤ +290 (มติรอบ 12)
   // ORACLE-EDIT รอบ 1: ข้อยกเว้นบริการรอบ b (มติรอบ 5 R1 + รอบ 6 T3 · รวมทั้งรอบ) · รอบ 2: core ≤ +30/−4 (มติรอบ 8) · onboarding.ts ≤ +62/−6 (มติรอบ 9 W2) · onboarding-labels.ts ใหม่ ≤ +40 (V11)
   [SVC_CORE, 4, 50], [SVC_MAIN, 12, 135], [SVC_LABELS, 0, 40], // ORACLE-EDIT รอบ 6: มติรอบ 15 (core ≤ +50/−4 · onboarding.ts ≤ +135/−12) · ORACLE-EDIT รอบ 5: มติรอบ 14 (core ≤ +40/−4 · onboarding.ts ≤ +115/−10) · ORACLE-EDIT รอบ 3: onboarding.ts รวม ≤ +75/−8 (มติรอบ 10/11) · รอบ 4: ≤ +100/−10 (มติรอบ 13)
 ];
@@ -546,13 +548,13 @@ try {
     ok(BASE, "ไม่มี session/trips");
     // ตัวควบคุม (1) ตัวจัดกลุ่ม: นอกตาราง/เกินงบ ⇒ แดง · ในงบ ⇒ เขียว
     eq(scopeBad([PS, "src/lib/modules/trips/products.ts", "src/app/app/u/[unitSlug]/trips/layout.tsx"]), ["src/lib/modules/trips/products.ts", "src/app/app/u/[unitSlug]/trips/layout.tsx"], "ตัวควบคุม scopeBad");
-    eq([budgetBad(PS, 7, 0), budgetBad(PS, 6, 1), budgetBad(PS, 6, 0), budgetBad(PARTS, 316, 0), budgetBad(PARTS, 315, 0), budgetBad(TRIPS_INDEX, 10, 2)], [true, true, false, true, false, false], "ตัวควบคุม budgetBad"); // ORACLE-EDIT รอบ 4: Parts +270
+    eq([budgetBad(PS, 7, 0), budgetBad(PS, 6, 1), budgetBad(PS, 6, 0), budgetBad(PARTS, 322, 0), budgetBad(PARTS, 321, 0), budgetBad(TRIPS_INDEX, 10, 2)], [true, true, false, true, false, false], "ตัวควบคุม budgetBad"); // ORACLE-EDIT รอบ 4: Parts +270
     // ORACLE-EDIT รอบ 2 (มติรอบ 8 + 9): ขอบงบใหม่ — เกินหนึ่งบรรทัด ⇒ แดง · พอดี ⇒ เขียว · บริการ trips อื่นยังนอกตาราง
     // ORACLE-EDIT รอบ 4 (มติรอบ 12–13): ขอบ onboarding.ts +100/−10 · ข้อความ +290 · จอ +300
     // ORACLE-EDIT รอบ 5 (มติรอบ 14): ขอบ core +40/−4 · onboarding.ts +115/−10
     // ORACLE-EDIT รอบ 6 (มติรอบ 15): core +50/−4 · onboarding.ts +135/−12 · ข้อความ +298 · จอ +345 · หน้า +125
-    eq([budgetBad(SVC_CORE, 51, 0), budgetBad(SVC_CORE, 50, 5), budgetBad(SVC_CORE, 50, 4), budgetBad(SVC_MAIN, 136, 0), budgetBad(SVC_MAIN, 135, 13), budgetBad(SVC_MAIN, 135, 12), budgetBad(MSG_TH, 299, 0), budgetBad(MSG_EN, 298, 0), budgetBad(MSG_EN, 298, 1),
-      budgetBad(SVC_LABELS, 41, 0), budgetBad(SVC_LABELS, 40, 1), budgetBad(SVC_LABELS, 40, 0), budgetBad(PAGE, 126, 0), budgetBad(PAGE, 125, 0), ...[WIZ, ...STEP_FILES].flatMap((f) => [budgetBad(f, 346, 0), budgetBad(f, 345, 0)])],
+    eq([budgetBad(SVC_CORE, 51, 0), budgetBad(SVC_CORE, 50, 5), budgetBad(SVC_CORE, 50, 4), budgetBad(SVC_MAIN, 136, 0), budgetBad(SVC_MAIN, 135, 13), budgetBad(SVC_MAIN, 135, 12), budgetBad(MSG_TH, 301, 0), budgetBad(MSG_EN, 300, 0), budgetBad(MSG_EN, 300, 1),
+      budgetBad(SVC_LABELS, 41, 0), budgetBad(SVC_LABELS, 40, 1), budgetBad(SVC_LABELS, 40, 0), budgetBad(PAGE, 132, 0), budgetBad(PAGE, 131, 0), ...[WIZ, ...STEP_FILES].flatMap((f) => [budgetBad(f, 352, 0), budgetBad(f, 351, 0)])],
       [true, true, false, true, true, false, true, false, true, true, true, false, true, false, ...[WIZ, ...STEP_FILES].flatMap(() => [true, false])], "ตัวควบคุมงบรอบ 8 + 9");
     eq(scopeBad(["src/lib/modules/trips/onboarding-actions.ts", "src/lib/modules/trips/prices.ts", SVC_MAIN, SVC_LABELS, "src/lib/modules/trips/onboarding-labels2.ts", "src/components/trips/setup-labels.ts"]), ["src/lib/modules/trips/onboarding-actions.ts", "src/lib/modules/trips/prices.ts", "src/lib/modules/trips/onboarding-labels2.ts", "src/components/trips/setup-labels.ts"], "ตัวควบคุม scopeBad บริการ (รอบ 2: ไฟล์ใหม่ที่อนุญาตมีไฟล์เดียว)");
     // ตัวควบคุม (2) เส้น git จริง: จากก่อน T1.9a (พ่อของ commit แรกที่มี onboarding.ts) ⇒ เห็น onboarding.ts ⇒ scopeBad แดง
@@ -574,10 +576,10 @@ try {
     const over = ch.map((f) => { const [a, d] = numstat(f); return budgetBad(f, a, d) ? `${f} +${a}/−${d}` : ""; }).filter(Boolean); ok(over.length === 0, `เกินงบ: ${over.join(" · ")}`);
     INFO.push(`S-1 ไฟล์รอบ b ที่แตะ: ${ch.join(", ") || "ยังไม่มี"}`);
     // ORACLE-EDIT รอบ 6 (มติรอบ 15): ผลรวมบรรทัดที่เพิ่มในไฟล์จอตัวช่วย (หน้า · Wizard · Step* · Parts) ตั้งแต่ commit มติรอบ 15 (ad4464abd) ≤ 45 · ตัวควบคุม: 46 ⇒ แดง · 45 ⇒ เขียว
-    const R15 = "ad4464abd"; const r9CapOk = (n: number) => Number.isFinite(n) && n <= 45; eq([r9CapOk(46), r9CapOk(45)], [false, true], "ตัวควบคุมเพดานรวม r9");
+    const R15 = "ad4464abd"; const r9CapOk = (n: number) => Number.isFinite(n) && n <= 51; eq([r9CapOk(52), r9CapOk(51)], [false, true], "ตัวควบคุมเพดานรวม r9+r10 (รอบ 7: 45 + 6)");
     const r15Full = git(["rev-parse", "--verify", `${R15}^{commit}`]).trim(); ok(r15Full && git(["merge-base", r15Full, "HEAD"]).trim() === r15Full, `ไม่มี commit มติรอบ 15 ${R15} ในประวัติ HEAD`);
     const r9Add = NEW_UI.map((f) => Number(git(["diff", "--numstat", R15, "HEAD", "--", lit(f)]).trim().split(/\s+/)[0] || 0)).reduce((a, b) => a + b, 0);
-    INFO.push(`S-1 ส่วนเพิ่มจอตัวช่วยตั้งแต่มติรอบ 15: +${r9Add} (≤ 45)`); ok(r9CapOk(r9Add), `จอตัวช่วยเพิ่ม +${r9Add} ตั้งแต่ ${R15} (เพดานรวม 45)`);
+    INFO.push(`S-1 ส่วนเพิ่มจอตัวช่วยตั้งแต่มติรอบ 15: +${r9Add} (≤ 51)`); ok(r9CapOk(r9Add), `จอตัวช่วยเพิ่ม +${r9Add} ตั้งแต่ ${R15} (เพดานรวม 45 + 6)`);
   });
   /** ProductsScreen: เพิ่มอย่างเดียว · ทุกบรรทัดที่เพิ่มอยู่ในกล่องว่าง (ตั้งแต่ list.items.length === 0 ถึง ") : (") หรือเป็นการประกาศ/รับ prop canSetup · ปุ่มอยู่ในกล่อง */
   const psSpotIssues = (lines: string[], added: Set<number>, deleted: number): string[] => {
@@ -1530,6 +1532,7 @@ try {
       const n0 = (await prodsIn("x1f")).length; const f0 = await fingerprint([tX]);
       liveFill(s, F); const { after } = await liveSubmit(s); const form = byTestid(after, "trips-setup-form");
       eq((await prodsIn("x1f")).length, n0, "สินค้าใหม่"); eq(fpDiff(f0, await fingerprint([tX])), [], "แถวเปลี่ยน");
+      ok(!unent(after).includes(TR("th")("setup.err.tokenDoneNotSaved")), "ข้อผิด INVALID_INPUT แสดง tokenDoneNotSaved (มติรอบ 16 Z3b · ตัวควบคุม)"); // ORACLE-EDIT รอบ 7
       ok(form, "หลังกดไม่มีฟอร์ม"); ok(okBar(after) === "" && okBar(s.pre) === "", `มีแถบ ✓: "${okBar(s.pre)}" / "${okBar(after)}"`);
       ok(/aria-invalid="true"/.test(byTestid(form, "trips-setup-f-from")), "trips-setup-f-from ไม่มี aria-invalid=\"true\"");
       eq((form.match(/aria-invalid="true"/g) ?? []).length, 1, "จำนวนช่องที่ aria-invalid");
@@ -1667,6 +1670,7 @@ try {
     fromWeekday: { th: "วันที่เลือกออกไม่มีในช่วงเปิดขาย — เลื่อนวันเริ่มให้เร็วขึ้น หรือเลือกวันเพิ่ม", en: "None of the selected days falls within the sales window — start earlier or pick more days" },
     lostNotSaved: { th: "เลขที่คุณกรอกไม่ได้ถูกบันทึก", en: "The number you entered was not saved" },
   } as const;
+  const RULING16 = { tokenDoneNotSaved: { th: "ค่าที่แก้ครั้งนี้ไม่ได้ถูกบันทึก — แก้ได้ที่หน้าสินค้า", en: "The values you just changed were not saved — edit them on the product page" } } as const; // ORACLE-EDIT รอบ 7
   const hzSet = async (unitKey: string, value: unknown) => {
     const u = U[unitKey]!; await pool.query(`DELETE FROM "SettingValue" WHERE "tenantId" = $1 AND key = 'trips.sell.departureHorizonDays' AND scope = 'UNIT' AND "scopeId" = $2`, [u.tenant, u.id]);
     if (value !== undefined) await insertRow("SettingValue", { id: rid("sv"), tenantId: u.tenant, key: "trips.sell.departureHorizonDays", scope: "UNIT", scopeId: u.id, value: JSON.stringify(value), effectiveFrom: new Date("1970-01-01T00:00:00Z"), updatedAt: new Date() });
@@ -1680,19 +1684,24 @@ try {
         if (l === "en") for (const k of ["setup.err.horizonOff", "setup.fe.fromWeekday", "setup.pay.lostNotSaved", "setup.err.STATE_CONFLICT"]) ok(!THAI.test(TR("en")(k)), `en ${k} มีอักษรไทย`);
       }
       ok(SETUP_CODES.includes("STATE_CONFLICT"), "SETUP_ERROR_CODES ไม่มี STATE_CONFLICT");
+      for (const l of ["th", "en"] as const) eq(TR(l)("setup.err.tokenDoneNotSaved"), RULING16.tokenDoneNotSaved[l], `${l} setup.err.tokenDoneNotSaved (มติรอบ 16 Z3b)`); ok(!THAI.test(TR("en")("setup.err.tokenDoneNotSaved")), "en tokenDoneNotSaved มีอักษรไทย"); // ORACLE-EDIT รอบ 7
     });
-    await st("Z1-1", "[page] Z1(ก) ป้าย \"70% ของผู้ใหญ่\" ที่ < sm อยู่ใต้ช่องราคาเด็ก (ลำดับ DOM: ช่องก่อนป้าย · กล่องเป็น flex-col · ป้ายไม่มีคลาสลอย absolute/fixed/inset/right/top ที่ไม่มี sm:) · ≥ sm คงลอยในช่องตามภาพ 14b-2 (sm:absolute sm:right-2 · กล่อง sm:flex-row sm:items-center) · th/en", async () => {
+    // ORACLE-EDIT รอบ 7 (มติรอบ 16 Z1b): ป้ายราคาเด็กเป็นบรรทัดช่วยใต้ช่องทุกความกว้าง — ไม่มีคลาสลอยที่ breakpoint ใดเลย
+    const POS = /^(absolute|fixed|sticky|inset-|-?top-|-?right-|-?bottom-|-?left-|-m[tblrxy]?-)/;
+    const floatsAt = (cls: string[]) => cls.filter((c) => POS.test(c.split(":").pop() ?? ""));
+    const rowAt = (cls: string[]) => cls.filter((c) => /^(flex-row|grid-cols-)/.test(c.split(":").pop() ?? ""));
+    await st("Z1-1", "[page] Z1b ป้าย \"70% ของผู้ใหญ่\" ทุกความกว้าง: ลำดับ DOM ช่องก่อนป้าย · กล่องเป็น flex-col ไม่มี flex-row/grid-cols ที่ breakpoint ใด · ป้ายไม่มีคลาสลอย (absolute/fixed/sticky/inset/top/right/bottom/left/margin ลบ) ทั้งแบบไม่มีและมี prefix (sm: md: lg: xl: …) · th/en · ตัวควบคุม: ป้ายสมมุติ sm:absolute · lg:absolute lg:right-2 · กล่อง lg:flex-row ⇒ ถูกจับ", async () => {
+      eq([floatsAt(["text-sm", "sm:absolute"]), floatsAt(["lg:absolute", "lg:right-2", "text-sm"]), floatsAt(["text-sm", "sm:px-1.5"]), rowAt(["flex", "flex-col", "lg:flex-row"])], [["sm:absolute"], ["lg:absolute", "lg:right-2"], [], ["lg:flex-row"]], "ตัวควบคุมตัวจับ");
       needX();
       for (const l of ["th", "en"] as const) {
         const h = await setupPageX(l); const blk = byTestid(byTestid(h, "trips-setup-form"), "trips-setup-f-child"); ok(blk, `${l}: ไม่มี trips-setup-f-child`);
         const pct = (await vmOf("xowner", "x4")).childPct; ok(typeof pct === "number", "หน่วย x4 ไม่มี childPct (ตัวควบคุม)");
         const hint = TR(l)("setup.f.childPct", { pct }).replace(/&/g, "&amp;"); const hi = blk.indexOf(hint); ok(hi > 0, `${l}: ไม่มีป้าย "${hint}"`);
         const ii = blk.indexOf("<input"); ok(ii > 0 && ii < hi, `${l}: ป้ายอยู่ก่อนช่อง (input ${ii} · ป้าย ${hi})`);
-        const hs = blk.lastIndexOf("<span", hi); const hcls = classOf(blk.slice(hs));
-        const box = blk.indexOf("<span"); const bcls = classOf(blk.slice(box)); // กล่องแรกในป้ายช่องเด็ก (ห่อ BahtInput + ป้าย)
-        const floatNarrow = hcls.filter((c) => /^(absolute|fixed|inset-|right-|left-|top-|bottom-|-m[tblr]?-)/.test(c));
-        eq(floatNarrow, [], `${l}: คลาสลอยของป้ายที่ < sm`); ok(bcls.includes("flex-col") && !bcls.includes("flex-row"), `${l}: กล่องช่องเด็ก < sm ไม่ซ้อนลง: ${bcls.join(" ")}`);
-        ok(hcls.includes("sm:absolute") && hcls.includes("sm:right-2") && bcls.includes("sm:flex-row") && bcls.includes("sm:items-center"), `${l}: จอกว้างไม่ตรงภาพเดิม — ป้าย ${hcls.join(" ")} · กล่อง ${bcls.join(" ")}`);
+        const hcls = classOf(blk.slice(blk.lastIndexOf("<span", hi))); const bcls = classOf(blk.slice(blk.indexOf("<span"))); // กล่องแรกในป้ายช่องเด็ก (ห่อ BahtInput + ป้าย)
+        eq(floatsAt(hcls), [], `${l}: คลาสลอยของป้าย (ทุก breakpoint)`);
+        ok(bcls.includes("flex-col") && rowAt(bcls).length === 0, `${l}: กล่องช่องเด็กไม่ซ้อนลงทุกความกว้าง: ${bcls.join(" ")}`);
+        eq(floatsAt(bcls).filter((c) => c !== "relative"), [], `${l}: คลาสลอยของกล่อง`);
       }
     });
     await st("Z1-2", "[page] Z1(ข) ช่องเวลา: input ของ trips-setup-f-start/f-end มี w-full min-w-0 · padding แนวนอน ≤ px-1.5 · ไม่มีความกว้างตายตัว (w-[…]/min-w-[…]/w-<n>) · ป้ายห่อ min-w-0 flex-1 (การตัดตัวอักษรจริงเป็นพิกเซลวัดไม่ได้โดยไม่มีเบราว์เซอร์ — ตรวจที่นักล่า/ผู้คุม)", async () => {
@@ -1727,6 +1736,7 @@ try {
       eq((await prodsIn("x2h")).length, 0, "สินค้าในหน่วย"); eq(fpDiff(f0, await fingerprint([tX])), [], "แถวเปลี่ยน");
       ok(!has(after, "trips-setup-resume") && !has(after, "trips-setup-pending-product") && !has(s.pre, "trips-setup-resume"), "มีปุ่ม/การ์ดทำต่อ");
       ok(okBar(after) === "" && okBar(s.pre) === "", `มีแถบ ✓: "${okBar(after)}"`);
+      ok(!unent(after).includes(RULING16.tokenDoneNotSaved[l]), "ข้อผิดอื่น (HORIZON_OFF) แสดง tokenDoneNotSaved (มติรอบ 16 Z3b · ตัวควบคุม)"); // ORACLE-EDIT รอบ 7
       eq(["trips-setup-f-title", "trips-setup-f-adult", "trips-setup-f-capacity", "trips-setup-f-start", "trips-setup-f-end", "trips-setup-f-from"].map(valIn), [F.title, "2,500", F.capacity, F.start, F.end, TOMORROW], "ค่าที่กรอกหลังถูกปฏิเสธ");
       await liveLoad(s); const h2 = liveWrap(s); ok(attrOf(byTestid(h2, "trips-setup-step-2"), "data-state") !== "DONE", `หลังโหลดใหม่ขั้น 2 = ${attrOf(byTestid(h2, "trips-setup-step-2"), "data-state")}`);
       ok(has(h2, "trips-setup-form") && !has(h2, "trips-setup-pending-product"), "หลังโหลดใหม่ไม่มีฟอร์ม/มีการ์ดทริปค้าง");
@@ -1747,6 +1757,8 @@ try {
       const count = async () => (await prodsIn("x3")).filter((p) => asRec(p.title)?.th === T).length;
       liveFill(s, UIF({ title: T, adult: "1300" })); const a1 = await liveSubmit(s);
       ok(unent(a1.after).includes(head(TR("th")("setup.err.TOKEN_DONE"))), `ไม่มี TOKEN_DONE: ${unent(a1.after).slice(-300)}`); eq(await count(), 1, "หลังกดครั้งแรก");
+      // ORACLE-EDIT รอบ 7 (มติรอบ 16 Z3b): ข้อความเดิม + " · " + setup.err.tokenDoneNotSaved (ตรงตัวตามมติ)
+      const tdWant = `${TR("th")("setup.err.TOKEN_DONE")} · ${RULING16.tokenDoneNotSaved.th}`; ok(unent(a1.after).includes(tdWant), `ไม่มี "${tdWant}": ${unent(a1.after).slice(-400)}`);
       let h = liveWrap(s); const nx = propsByTid("trips-setup-next"); const nh = byTestid(h, "trips-setup-next");
       ok(nh.startsWith("<a") && (attrOf(nh, "href") ?? "").endsWith("/trips/setup?step=3"), `ปุ่มหลักหลัง TOKEN_DONE: ${nh.slice(0, 160)}`);
       if (typeof nx?.onClick === "function") { await liveClickAct(s, nx, "ปุ่มหลัก"); await settle(s, idle("th")); }

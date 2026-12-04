@@ -12,6 +12,7 @@
 //   ORACLE-EDIT T1.9b รอบ 4 (ผู้เขียนข้อสอบ · มติรอบ 12–13): จอ Setup*.tsx ≤ +300 ต่อไฟล์ · SetupParts ≤ +270 · ข้อความ ≤ +290 ต่อไฟล์ · onboarding.ts รวม ≤ +100/−10 (core +30/−4 · labels +40 · ProductsScreen +6/−0 คงเดิม)
 //   ORACLE-EDIT T1.9b รอบ 5 (ผู้เขียนข้อสอบ · มติรอบ 14): onboarding.ts รวม ≤ +115/−10 · onboarding-core.ts รวม ≤ +40/−4 (อื่นคงเดิม)
 //   ORACLE-EDIT T1.9b รอบ 6 (ผู้เขียนข้อสอบ · มติรอบ 15): onboarding.ts รวม ≤ +135/−12 · core ≤ +50/−4 · จอตัวช่วย +45 ต่อไฟล์บนเพดานเดิม (ผลรวมส่วนเพิ่ม r9 ≤ 45 ตรวจที่ t1.9b S-1) · trips.json +8 ต่อไฟล์ (≤ +298)
+//   ORACLE-EDIT T1.9b รอบ 7 (ผู้เขียนข้อสอบ · มติรอบ 16): จอตัวช่วย +6 (ต่อไฟล์ 351 · Parts 321 · หน้า 131 · ผลรวมส่วนเพิ่มตั้งแต่มติรอบ 15 ≤ 51) · trips.json +2 (≤ +300)
 //   ไฟล์ข้อสอบ/ตัวช่วยที่แก้ด้วย ORACLE-EDIT ในใบ T1.9 (T19_ORACLE) ไม่ใช่โค้ดของผู้สร้าง ⇒ ไม่นับ
 //   ตัวควบคุม (positive control) ในตัว: ครั้งแรกที่เรียก ตรวจว่าตัวช่วยปฏิเสธไฟล์นอกตาราง/เกินงบ — ตัวควบคุมไม่ผ่าน ⇒ คืน false ทุกไฟล์ (ข้อขอบเขตของใบอื่นแดง ไม่เงียบ)
 //   หลังรวม T1.9a เข้า session/trips ทุกไฟล์ตรงกับ session/trips ⇒ ตัวช่วยนี้ไม่มีผล (ข้อเดิมตัดด้วย same()/sameAsSession ของตัวเอง)
@@ -34,21 +35,21 @@ const C = "src/components/trips/";
 const A = "src/app/app/u/[unitSlug]/";
 /** ORACLE-EDIT T1.9b รอบ 0: [ไฟล์, ลบได้สูงสุด, เพิ่มได้สูงสุด] — ใบ T1.9 §2 รอบ b (ไฟล์ใหม่ = [ไฟล์, 0, จำนวนบรรทัดสูงสุด]) · visual-trips −2 และทะเบียนปุ่ม 0/600 = งบชั่วคราว (ใบไม่ให้ตัวเลข) */
 export const T19B_FILES: readonly (readonly [string, number, number])[] = [
-  [A + "trips/setup/page.tsx", 0, 125], // ORACLE-EDIT T1.9b รอบ 6: มติรอบ 15 (+45)
+  [A + "trips/setup/page.tsx", 0, 131], // ORACLE-EDIT T1.9b รอบ 6: มติรอบ 15 (+45)
   // ORACLE-EDIT T1.9b รอบ 2: มติรอบ 8 (งบใหม่ · จอ ≤ +260 · Parts ≤ +230 · หน้า ≤ +80 · ข้อความ ≤ +275)
   [A + "trips/page.tsx", 2, 10],
   [A + "page.tsx", 0, 1],
   [A + "trips/products/page.tsx", 0, 6],
   [C + "ProductsScreen.tsx", 0, 6],
-  [C + "SetupWizard.tsx", 0, 345], // ORACLE-EDIT T1.9b รอบ 6: มติรอบ 15 จอ +45 (ผลรวมส่วนเพิ่ม r9 ≤ 45 ที่ t1.9b S-1) · // ORACLE-EDIT T1.9b รอบ 4: มติรอบ 12 (จอ ≤ +300 · Parts ≤ +270 · ข้อความ ≤ +290)
-  [C + "SetupStepType.tsx", 0, 345],
-  [C + "SetupStepProduct.tsx", 0, 345],
-  [C + "SetupStepPay.tsx", 0, 345],
-  [C + "SetupStepLink.tsx", 0, 345],
-  [C + "SetupParts.tsx", 0, 315],
-  ["src/messages/th/trips.json", 0, 298], // ORACLE-EDIT T1.9b รอบ 6: มติรอบ 15 (+8)
+  [C + "SetupWizard.tsx", 0, 351], // ORACLE-EDIT T1.9b รอบ 6: มติรอบ 15 จอ +45 (ผลรวมส่วนเพิ่ม r9 ≤ 45 ที่ t1.9b S-1) · // ORACLE-EDIT T1.9b รอบ 4: มติรอบ 12 (จอ ≤ +300 · Parts ≤ +270 · ข้อความ ≤ +290)
+  [C + "SetupStepType.tsx", 0, 351],
+  [C + "SetupStepProduct.tsx", 0, 351],
+  [C + "SetupStepPay.tsx", 0, 351],
+  [C + "SetupStepLink.tsx", 0, 351],
+  [C + "SetupParts.tsx", 0, 321],
+  ["src/messages/th/trips.json", 0, 300], // ORACLE-EDIT T1.9b รอบ 6: มติรอบ 15 (+8)
   // ORACLE-EDIT T1.9b รอบ 1: มติรอบ 6 T1 · รอบ 2: มติรอบ 8 (≤ +275/−0 ต่อไฟล์) · รอบ 4: มติรอบ 12 (≤ +290)
-  ["src/messages/en/trips.json", 0, 298],
+  ["src/messages/en/trips.json", 0, 300],
   ["scripts/trips-ui-inventory.json", 0, 600],
   ["scripts/visual-trips.mts", 2, 50],
   // ORACLE-EDIT T1.9b รอบ 1: ข้อยกเว้นรอบ b ของบริการ (มติรอบ 5 R1 + รอบ 6 T3 · รวมทั้งรอบ เทียบ merge-base หลังรวม T1.9a)
@@ -126,10 +127,10 @@ export function t19ControlOk(root: string): boolean {
     && !t19bBudgetOk(M + "onboarding.ts", 136, 0) && !t19bBudgetOk(M + "onboarding.ts", 135, 13) && t19bBudgetOk(M + "onboarding.ts", 135, 12) /* รอบ 6 */
     && !t19bBudgetOk(M + "onboarding-labels.ts", 41, 0) && !t19bBudgetOk(M + "onboarding-labels.ts", 40, 1) && t19bBudgetOk(M + "onboarding-labels.ts", 40, 0) && !t19bBudgetOk(M + "onboarding-label.ts", 1, 0)
     // ORACLE-EDIT T1.9b รอบ 4 (มติรอบ 12): จอ +300 · Parts +270 · ข้อความ +290 — เกินหนึ่งบรรทัด ⇒ false · พอดี ⇒ true
-    && !t19bBudgetOk(C + "SetupWizard.tsx", 346, 0) && t19bBudgetOk(C + "SetupWizard.tsx", 345, 0) && !t19bBudgetOk(C + "SetupStepLink.tsx", 346, 0) && t19bBudgetOk(C + "SetupStepProduct.tsx", 345, 0) && !t19bBudgetOk(C + "SetupStepProduct.tsx", 345, 1)
-    && !t19bBudgetOk(C + "SetupStepType.tsx", 346, 0) && !t19bBudgetOk(C + "SetupStepPay.tsx", 346, 0) && !t19bBudgetOk(C + "SetupStepProduct.tsx", 346, 0)
-    && !t19bBudgetOk(C + "SetupParts.tsx", 316, 0) && t19bBudgetOk(C + "SetupParts.tsx", 315, 0) && !t19bBudgetOk(A + "trips/setup/page.tsx", 126, 0) && t19bBudgetOk(A + "trips/setup/page.tsx", 125, 0)
-    && !t19bBudgetOk("src/messages/th/trips.json", 299, 0) && t19bBudgetOk("src/messages/th/trips.json", 298, 0) && !t19bBudgetOk("src/messages/en/trips.json", 299, 0) && t19bBudgetOk("src/messages/en/trips.json", 298, 0) && !t19bBudgetOk("src/messages/en/trips.json", 1, 1)
+    && !t19bBudgetOk(C + "SetupWizard.tsx", 352, 0) && t19bBudgetOk(C + "SetupWizard.tsx", 351, 0) && !t19bBudgetOk(C + "SetupStepLink.tsx", 352, 0) && t19bBudgetOk(C + "SetupStepProduct.tsx", 351, 0) && !t19bBudgetOk(C + "SetupStepProduct.tsx", 351, 1)
+    && !t19bBudgetOk(C + "SetupStepType.tsx", 352, 0) && !t19bBudgetOk(C + "SetupStepPay.tsx", 352, 0) && !t19bBudgetOk(C + "SetupStepProduct.tsx", 352, 0)
+    && !t19bBudgetOk(C + "SetupParts.tsx", 322, 0) && t19bBudgetOk(C + "SetupParts.tsx", 321, 0) && !t19bBudgetOk(A + "trips/setup/page.tsx", 132, 0) && t19bBudgetOk(A + "trips/setup/page.tsx", 131, 0)
+    && !t19bBudgetOk("src/messages/th/trips.json", 301, 0) && t19bBudgetOk("src/messages/th/trips.json", 300, 0) && !t19bBudgetOk("src/messages/en/trips.json", 301, 0) && t19bBudgetOk("src/messages/en/trips.json", 300, 0) && !t19bBudgetOk("src/messages/en/trips.json", 1, 1)
     && !t19BudgetOk(M + "onboarding.ts", 601, 0) && !t19BudgetOk(M + "onboarding-core.ts", 291, 0) && !t19BudgetOk(M + "index.ts", 1, 1) && t19BudgetOk(M + "onboarding.ts", 600, 0) && t19BudgetOk(M + "onboarding-core.ts", 290, 0) && !t19BudgetOk(M + "screens.ts", 0, 0)
     && t19FixtureMarked([`  ${T19_FIXTURE_MARK}`, "x"]) && !t19FixtureMarked(["const x = 1;"]);
 }
