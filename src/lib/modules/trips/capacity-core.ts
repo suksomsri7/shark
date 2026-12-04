@@ -172,4 +172,6 @@ export function splitAgentQty(n: number, allotLeft: number, freeSale: boolean): 
   const nPublic = n - nAllot;
   return nPublic > 0 && !freeSale ? null : { nAllot, nPublic };
 }
+/** TRIPS A1.4a2 ▸ ช่องทางของผู้กระทำ AGENT (parseAgentCtx · §5.3) — อื่น ⇒ VALIDATION field channel ◂ */
+export const AGENT_SELL_CHANNELS: readonly SellChannel[] = ["AGENT_PORTAL", "AGENT_LINK", "AGENT_API"];
 // ── /A1.4 quota ──

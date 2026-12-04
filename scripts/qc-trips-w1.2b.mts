@@ -38,7 +38,7 @@ import { fromW14b2Lane } from "./trips-lane-w14b2.mjs"; import { fromW15Lane } f
 import { fromT16a2Lane } from "./trips-lane-t16a2.mjs"; // ORACLE-EDIT T1.6a2 (ผู้เขียนข้อสอบ · มติ a2-1 A5): ไฟล์ของใบ T1.6a2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ [a2] ของ T1.6 §1 + A5 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromT16bLane } from "./trips-lane-t16b.mjs"; // ORACLE-EDIT T1.6b1 รอบ 1 (ผู้เขียนข้อสอบ · มติรอบ 2 ข.4): ไฟล์ของใบ T1.6b1 บนเลน (ในงบ §8.1 + มติรอบ 3–4 · ไฟล์ข้อสอบของใบ) ไม่ใช่ของใบนี้ — ตัวควบคุมในตัวช่วย
 import { fromT19Lane } from "./trips-lane-t19.mjs"; // ORACLE-EDIT T1.9a รอบ 1 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.9a บนเลน l3 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ T1.9 เท่านั้น (ตัวควบคุมในตัวช่วย)
-import { A14_FILES, fromA14Lane } from "./trips-lane-a14.mjs"; // ORACLE-EDIT A1.4a1 รอบ 1 (ผู้เขียนข้อสอบ · มติ §11): ไฟล์ของใบ A1.4a1 บนเลน l4 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในตาราง/งบ §5.2 ของ A1.4 เท่านั้น (ตัวควบคุมในตัวช่วย)
+import { A14A2_FILES, A14_FILES, fromA14Lane } from "./trips-lane-a14.mjs"; // ORACLE-EDIT A1.4a1 รอบ 1 (ผู้เขียนข้อสอบ · มติ §11): ไฟล์ของใบ A1.4a1 บนเลน l4 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในตาราง/งบ §5.2 ของ A1.4 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { changedOnlyByMainMerge, fromMainMerge } from "./trips-main-merge.mjs";
 import * as FX from "./trips-fixture.mjs";
 
@@ -1274,7 +1274,7 @@ try {
   await st("S-5", "บรรทัดที่เพิ่มใน src/ ไม่มี console.* / logOps / ข้อความ audit-outbox ใหม่", () => {
     ok(t18ControlOk(ROOT), "ตัวควบคุม T1.8"); // ORACLE-EDIT (T1.8a รอบ 3): บรรทัด log ของไฟล์ T1.8 (notify.ts ฯลฯ · ในงบ §3 ของ T1.8) ไม่ใช่ของใบนี้ ⇒ ตัดด้วย :(exclude) เฉพาะไฟล์ที่ผ่าน fromT18Lane
     const t16Only = git(["diff", "--name-only", limBase, "--", "src"]).split("\n").filter((f) => f && t16Allowed(f) && !LIMITED.some(([x]) => x === f)); // ORACLE-EDIT T1.6 (C9 · ถดถอยเลน 30 พ.ย.): ไฟล์ที่ T1.6a1 แก้ตามงบ (audit/อีเวนต์ของใบนั้นเอง §8) ไม่นับ · ไฟล์ที่ W1.2b แก้ด้วย (LIMITED) ยังตรวจทั้งไฟล์
-    const a14Excl = A14_FILES.flatMap(([fs]) => [...fs]).filter((f) => f.startsWith("src/") && fromA14Lane(ROOT, f)).map((f) => `:(exclude)${f}`); // ORACLE-EDIT A1.4a1 รอบ 2 (มติ §13): บรรทัด log/audit/outbox ของไฟล์ A1.4a1 ในงบ §5.2 ไม่ใช่ของใบนี้ · เกินงบ ⇒ ไม่ตัด (ยังแดง)
+    const a14Excl = [...new Set([...A14_FILES, ...A14A2_FILES].flatMap(([fs]) => [...fs]))].filter((f) => f.startsWith("src/") && fromA14Lane(ROOT, f)).map((f) => `:(exclude)${f}`); // ORACLE-EDIT A1.4a1 รอบ 2 (มติ §13): บรรทัด log/audit/outbox ของไฟล์ A1.4a1 ในงบ §5.2 ไม่ใช่ของใบนี้ · เกินงบ ⇒ ไม่ตัด (ยังแดง) · ORACLE-EDIT A1.4a2 รอบ 1 (แผนข้อ 2 · มติ §15): วนทั้งตาราง a1 และ a2
     const d = git(["diff", "-U0", limBase, "--", "src", ...T18_SRC_EXCL(), ...t16Only.map((f) => `:(exclude)${f}`), ...a14Excl]).split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++"));
     const bad = d.filter((l) => /console\.|logOps\(|auditBooking\(|auditTx\(|emitOutbox|emitTx\(|emitBooking\(/.test(l));
     ok(bad.length === 0, `มีบรรทัดเพิ่มที่ log/audit/outbox: ${bad.slice(0, 2).join(" | ").slice(0, 200)}`);

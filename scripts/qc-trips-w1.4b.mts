@@ -623,14 +623,26 @@ try {
   await st("S-7", "[code] กฎกลาง P6 (Q-R1-1): ทุกการเขียน status APPROVED ของคำขอคืนใน src/lib/modules/trips (SET \"status\" = 'APPROVED' · ? \"APPROVED\" :) นอก decideTripRefund อยู่หลังการเรียก autoApproveAllowedInTx ในฟังก์ชันเดียวกัน · autoApproveAllowedInTx อ่าน lateReceiptOf และป้าย LATE_PAYMENT · refund.ts ไม่มีสำเนาเงื่อนไข \"rcv:late:\"", () => {
     const bad: string[] = [];
     const files = git(["ls-files", MOD]).split("\n").concat(git(["ls-files", "--others", "--exclude-standard", MOD]).split("\n")).filter((f) => f.endsWith(".ts"));
-    for (const f of files) {
-      const s = stripComments(read(f)); const re = /SET\s+"status"\s*=\s*'APPROVED'|\?\s*["']APPROVED["']\s*:/g;
+    // ORACLE-EDIT A1.4a2 รอบ 2 (มติ §18): กฎ P6 ใช้กับคำขอคืนเงิน (TripRefundRequest) เท่านั้น — SET ⇒ UPDATE ที่ใกล้สุดก่อนหน้าต้องเป็น "TripRefundRequest" ·
+    //   ternary ⇒ ฟังก์ชันที่ครอบต้องอ้าง "TripRefundRequest"/tripRefundRequest · คำสั่งของ "AgentRequest" (โควตาเอเจนซี่ A1.4a2) ไม่ถูกจับ · ตัวควบคุมข้างล่าง
+    const p6Hits = (s: string): string[] => {
+      const out: string[] = []; const re = /SET\s+"status"\s*=\s*'APPROVED'|\?\s*["']APPROVED["']\s*:/g;
       for (let m = re.exec(s); m; m = re.exec(s)) {
         const pre = s.slice(0, m.index); const fns = [...pre.matchAll(/function\s+(\w+)/g)]; const last = fns[fns.length - 1]; const name = last?.[1] ?? "?";
-        if (name === "decideTripRefund") continue;
-        const body = s.slice(last?.index ?? 0, m.index); if (!/autoApproveAllowedInTx\(/.test(body)) bad.push(`${f.replace(MOD, "")}:${name}`);
+        const body = s.slice(last?.index ?? 0, m.index);
+        const nextFn = s.indexOf("function ", m.index); const fnText = s.slice(last?.index ?? 0, nextFn > 0 ? nextFn : s.length);
+        const isRefund = m[0].startsWith("SET") ? [...pre.matchAll(/UPDATE\s+"(\w+)"/g)].pop()?.[1] === "TripRefundRequest" : /"TripRefundRequest"|\btripRefundRequest\b/.test(fnText);
+        if (!isRefund || name === "decideTripRefund") continue;
+        if (!/autoApproveAllowedInTx\(/.test(body)) out.push(name);
       }
-    }
+      return out;
+    };
+    const ctlAgent = 'async function decideAgentX(tx) { const s = ok ? "APPROVED" : "REJECTED"; await tx.$queryRaw`UPDATE "AgentRequest" SET "status" = \'APPROVED\' WHERE id = 1`; }';
+    const ctlRefundSet = 'async function approveRefundX(tx) { await tx.$queryRaw`UPDATE "TripRefundRequest" SET "status" = \'APPROVED\' WHERE id = 1`; }';
+    const ctlRefundTern = 'async function approveRefundY(tx) { const st = auto ? "APPROVED" : "PENDING"; await tx.$queryRaw`UPDATE "TripRefundRequest" SET "status" = ${st}`; }';
+    const ctlRefundOk = 'async function approveRefundZ(tx) { if (!(await autoApproveAllowedInTx(tx))) return; await tx.$queryRaw`UPDATE "TripRefundRequest" SET "status" = \'APPROVED\'`; }';
+    ok(isDeepStrictEqual([p6Hits(ctlAgent), p6Hits(ctlRefundSet), p6Hits(ctlRefundTern), p6Hits(ctlRefundOk)], [[], ["approveRefundX"], ["approveRefundY"], []]), `ตัวควบคุมกฎ P6 (AgentRequest ไม่จับ · คำขอคืนเงินรูปเดียวกันจับ): ${JSON.stringify([p6Hits(ctlAgent), p6Hits(ctlRefundSet), p6Hits(ctlRefundTern), p6Hits(ctlRefundOk)])}`);
+    for (const f of files) for (const name of p6Hits(stripComments(read(f)))) bad.push(`${f.replace(MOD, "")}:${name}`);
     const r = stripComments(read(MOD + "refund.ts")); const aa = fnBody(r, "autoApproveAllowedInTx");
     if (!aa) bad.push("ยังไม่มี autoApproveAllowedInTx ใน refund.ts"); else if (!/lateReceiptOf/.test(aa) || !/LATE_PAYMENT|LATE_PAYMENT_PATH|latePathOf/.test(aa)) bad.push("autoApproveAllowedInTx ไม่อ่าน lateReceiptOf/ป้าย");
     if (/rcv:late:/.test(r)) bad.push("refund.ts มีสำเนา rcv:late:");
