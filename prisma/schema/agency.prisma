@@ -453,6 +453,9 @@ model AgentMediaAsset {
 //   ฟังก์ชันเทียบทั้งแถว ⇒ 🔴 ห้ามเพิ่มคอลัมน์ Json ในตารางนี้ (json ไม่มีตัวเทียบเท่า) · ไม่มี updatedAt
 //   CHECK: AgentLedgerEntry_kind_check · _bookingKind_check · _seq_check (>= 1) · AgentLedgerEntry_currency_check · AgentLedgerEntry_sign_check
 //   AgentLedgerEntry_booking_check · AgentLedgerEntry_unit_check · AgentLedgerEntry_refs_check · AgentLedgerEntry_settles_check
+// TRIPS A1.5a1 ▸ SQL มือ (migration 20270203000000_agency_a15): CHECK AgentLedgerEntry_tender_check · _reference_check (PDPA: เลขอ้างอิงเท่านั้น ไม่ใช่ชื่อ/เบอร์) ·
+//   _reasonCode_check · _reason_len_check (≤ 120) · _money_in_check · _manual_check · _cancel_check · _bookingref_check ·
+//   ดัชนี partial AgentLedgerEntry_docs_pending_idx ("tenantId","unitId","createdAt") WHERE "accountDocId" IS NULL AND kind รับ/คืนเงิน (Prisma ประกาศ WHERE ไม่ได้) ◂
 model AgentLedgerEntry {
   id                 String    @id @default(cuid())
   tenantId           String
@@ -481,6 +484,10 @@ model AgentLedgerEntry {
   idempotencyKey     String
   actorId            String
   createdAt          DateTime  @default(now())
+  tender             String? // A1.5 CASH TRANSFER PROMPTPAY CHEQUE
+  reference          String? // A1.5 เลขอ้างอิงการโอน (ไม่ใช่ชื่อคน)
+  receivedAt         DateTime?
+  reasonCode         String? // A1.5 เหตุของรายการมือ (รายการคงที่)
 
   @@unique([agentAccountId, seq])
   @@unique([tenantId, idempotencyKey])

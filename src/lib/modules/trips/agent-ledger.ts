@@ -1,0 +1,289 @@
+// ─────────────────────────────────────────────────────────────
+// trips/agent-ledger.ts — ตัวเขียนสมุดบัญชีเอเจนซี่แหล่งเดียว + คำอนุมัติคืน/ปรับยอด + ตัวอ่าน · RUN TRIPS A1.5a1
+// ใบสั่ง ledger/trips-briefs/A1.5.md §1.1 §1.4 §1.10 §4.2 §5.1 §5.3 (มติ §9 §10 ชนะ)
+//
+// 🔴 เจ้าของคำสั่ง (§5.1 · มติ Q-1) — ห้ามเขียนตารางเหล่านี้จากไฟล์อื่น:
+//    AgentLedgerEntry  INSERT — ไฟล์นี้เท่านั้น (ต่อท้ายอย่างเดียว · ไม่มี UPDATE/DELETE ในโค้ด · ตัวกัน agent_ledger_entry_guard ในฐาน)
+//    AgentBalance      INSERT (หัวสมุดแบบ lazy ON CONFLICT DO NOTHING) / UPDATE คำสั่งเดียวใต้ FOR UPDATE — ไฟล์นี้เท่านั้น (+ agency/accounts.ts createMany เดิม)
+//    AgentCommission   ไม่แตะในรอบ a1 — INSERT/UPDATE = trips/agency-booking.ts · trips/agency-cancel.ts (a3/a4)
+//    SellBasket        ไม่แตะในรอบ a1 — ตะกร้ายืนยันของเอเจนซี่ = trips/agency-booking.ts (a3)
+//    AuditLog          แถว `agency.approval.consumed` (การใช้คำอนุมัติครั้งเดียว) — ไฟล์นี้ · audit USER ของบริการร้าน = agency/agent-money.ts (a2)
+// 🔴 ลำดับล็อก (§4.1): L0 AgentAccount อ่านไม่ล็อก → หัวสมุด INSERT ON CONFLICT → 2f หัวสมุด FOR UPDATE (หลังชั้นอื่นทั้งหมดของผู้เรียก) → กันซ้ำ →
+//    guard → advisory คำอนุมัติ approval:<id> (หลัง 2f เสมอ) → UPDATE หัวสมุด → INSERT รายการ · ไม่มีทางใดถือ 2f แล้วขอชั้นต่ำกว่า
+// 🔴 ตัวเขียนไม่ตรวจสถานะบัญชี (มติ §10 ข้อ 10) — ตรวจแค่บัญชีอยู่ร้านเดียวกัน · ประตูสถานะ = บริการ a2 / ทางยืนยัน a3
+// 🔴 คีย์กันซ้ำเก็บตามที่ได้รับทุกตัวอักษร (มติ §10 ข้อ 3) — ผู้เรียกเติม prefix (st: charge: pay:rem: cxl:) · ค่าผิดรูป ⇒ VALIDATION + field ก่อนแตะฐาน
+// 🔴 ไม่ใช้ prisma ดิบ (F5) · ไม่ import agency · ไม่ลงบัญชี V2 (§3) · ไม่มี any
+// ─────────────────────────────────────────────────────────────
+import { randomUUID } from "node:crypto";
+import { Prisma } from "@prisma/client";
+import { z } from "zod";
+import { tenantDb } from "@/lib/core/db";
+import { logOps } from "@/lib/core/ops";
+import { lastDecisionOf, requestBindings, submitForApproval } from "@/lib/modules/approval";
+import type { SellResult } from "@/lib/core/sellable";
+import { CapacityAbort, asTx, parseCtx, sellFail, type Ctx, type Failure, type Tx } from "./capacity";
+import { FACADE_KINDS, INT4_MAX, KIND_SIGN, LEDGER_REASON_TH, MONEY_IN_KINDS, REASON_CODES, REASON_MAX, TENDERS, agentLedgerEntityId, referenceOk, type LedgerKind } from "./agent-ledger-core";
+
+type Rec = Record<string, unknown>;
+type Code = Failure["code"];
+const fail = (code: Code, reason?: string, extra: Rec = {}): Failure => sellFail(code, reason ? { reason, ...extra } : Object.keys(extra).length ? extra : undefined, reason ? LEDGER_REASON_TH[reason] : undefined);
+function abort(code: Code, reason?: string, extra: Rec = {}): never {
+  throw new CapacityAbort(code, reason ? { reason, ...extra } : Object.keys(extra).length ? extra : undefined);
+}
+const APPROVAL_CONSUMED = "agency.approval.consumed";
+const ENTITY_TYPE: Readonly<Record<string, string>> = { REFUND_TO_AGENT: "agency.ledger.refund", ADJUSTMENT: "agency.ledger.adjust" };
+/** ชนิดของการจอง (§1.1 · เขียนได้จากใน modules/trips เท่านั้น — a3/a4) · ช่องอ้างอิงบังคับต่อชนิด = เงาของ refs/cancel/bookingref/unit CHECK */
+const BOOKING_REFS: Readonly<Partial<Record<LedgerKind, readonly string[]>>> = {
+  CHARGE: ["bookingId", "unitId"], CHARGE_PASS_THROUGH: ["bookingId", "unitId"], CANCELLATION: ["bookingId", "unitId", "refEntryId"],
+  COMMISSION_NETTED: ["bookingId", "unitId", "commissionId"], COMMISSION_VAT: ["bookingId", "unitId", "commissionId"], WHT_GROSSUP: ["bookingId", "unitId", "commissionId"],
+};
+const FIELDS = ["kind", "amountSatang", "unitId", "tender", "reference", "receivedAt", "approvalId", "reasonCode", "reason", "idempotencyKey", "bookingKind", "bookingId", "commissionId", "refEntryId"] as const;
+/** ช่องที่ชนิดนั้นใช้ได้ (นอกเหนือ kind/amountSatang/idempotencyKey/unitId) — ช่องอื่นที่มีค่า ⇒ VALIDATION REFS */
+const ALLOWED: Readonly<Record<string, readonly string[]>> = {
+  PAYMENT: ["tender", "reference", "receivedAt"], WALLET_TOPUP: ["tender", "reference", "receivedAt"], REFUND_TO_AGENT: ["tender", "reference", "receivedAt", "approvalId", "reasonCode", "reason"],
+  ADJUSTMENT: ["approvalId", "reasonCode", "reason"],
+};
+
+export type LedgerEntryIn = {
+  kind: string; amountSatang: number; idempotencyKey: string; unitId?: string | null; tender?: string | null; reference?: string | null; receivedAt?: Date | string | null;
+  approvalId?: string | null; reasonCode?: string | null; reason?: string | null; bookingKind?: string | null; bookingId?: string | null; commissionId?: string | null; refEntryId?: string | null;
+};
+type Entry = { kind: LedgerKind; amountSatang: number; idempotencyKey: string; unitId: string | null; tender: string | null; reference: string | null; receivedAt: Date | null;
+  approvalId: string | null; reasonCode: string | null; reason: string | null; bookingKind: string | null; bookingId: string | null; commissionId: string | null; refEntryId: string | null };
+export type LedgerGuard = (before: { balanceSatang: bigint }) => string | null;
+export type PostLedgerValue = { entries: { id: string; seq: number; kind: string; amountSatang: number; replayed: boolean }[]; balanceSatang: number; lastSeq: number };
+
+/** ตรวจรูปทั้งชุดก่อนแตะฐาน (§4.2) — ลำดับ: จำนวน → ชนิด → ยอด → ศูนย์ → เครื่องหมาย → ช่องอ้างอิง → รูปค่า · คืนรายการที่ทำให้เป็นรูปเดียว */
+function shapeOf(raw: unknown, bookingKinds: boolean): Entry[] {
+  const list = (raw as Rec | null)?.entries;
+  if (!Array.isArray(list) || list.length < 1 || list.length > 4) return abort("VALIDATION", undefined, { field: "entries" });
+  const out: Entry[] = [];
+  for (const it of list as unknown[]) {
+    const e = (it !== null && typeof it === "object" ? it : {}) as Rec;
+    const has = (k: string) => e[k] !== undefined && e[k] !== null;
+    const kind = String(e.kind ?? "") as LedgerKind;
+    const facade = (FACADE_KINDS as readonly string[]).includes(kind);
+    if (!facade && !(bookingKinds && BOOKING_REFS[kind])) abort("VALIDATION", "KIND_NOT_ALLOWED", { field: "kind" });
+    const extra = Object.keys(e).find((k) => !(FIELDS as readonly string[]).includes(k) && e[k] !== undefined);
+    if (extra) abort("VALIDATION", undefined, { field: extra });
+    const amt = e.amountSatang;
+    if (typeof amt !== "number" || !Number.isInteger(amt) || Math.abs(amt) > INT4_MAX) abort("VALIDATION", undefined, { field: "amountSatang" });
+    const amount = amt as number;
+    if (amount === 0) abort("VALIDATION", "ZERO", { field: "amountSatang" });
+    const sign = KIND_SIGN[kind];
+    if ((sign === 1 && amount < 0) || (sign === -1 && amount > 0)) abort("VALIDATION", "SIGN", { field: "amountSatang" });
+    const need = facade ? [...(MONEY_IN_KINDS.includes(kind) ? ["tender", "receivedAt", "unitId"] : []), ...(ENTITY_TYPE[kind] ? ["approvalId", "reasonCode"] : []), ...(kind === "ADJUSTMENT" ? ["reason"] : [])] : (BOOKING_REFS[kind] ?? []);
+    const miss = need.find((k) => !has(k));
+    if (miss) abort("VALIDATION", "REFS", { field: miss });
+    const okExtra = facade ? ALLOWED[kind] : ["bookingKind", "bookingId", "commissionId", "refEntryId"];
+    const stray = ["tender", "reference", "receivedAt", "approvalId", "reasonCode", "reason", "bookingKind", "bookingId", "commissionId", "refEntryId"].find((k) => has(k) && !okExtra.includes(k));
+    if (stray) abort("VALIDATION", "REFS", { field: stray });
+    const str = (k: string, max: number) => {
+      if (!has(k)) return null;
+      if (typeof e[k] !== "string" || !(e[k] as string).trim() || (e[k] as string).length > max) abort("VALIDATION", undefined, { field: k });
+      return e[k] as string;
+    };
+    const tender = str("tender", 20), reference = str("reference", 40), reasonCode = str("reasonCode", 40), reason = str("reason", REASON_MAX);
+    if (tender !== null && !(TENDERS as readonly string[]).includes(tender)) abort("VALIDATION", undefined, { field: "tender" });
+    if (reference !== null && !referenceOk(reference)) abort("VALIDATION", "REFERENCE_FORMAT", { field: "reference" });
+    if (reasonCode !== null && !(REASON_CODES as readonly string[]).includes(reasonCode)) abort("VALIDATION", undefined, { field: "reasonCode" });
+    const at = has("receivedAt") ? new Date(e.receivedAt as string | Date) : null;
+    if (at && !Number.isFinite(at.getTime())) abort("VALIDATION", undefined, { field: "receivedAt" });
+    const key = e.idempotencyKey;
+    if (typeof key !== "string" || !/^[\x21-\x7e]{1,200}$/.test(key)) abort("VALIDATION", undefined, { field: "idempotencyKey" });
+    if (has("bookingKind") && e.bookingKind !== "TRIP") abort("VALIDATION", undefined, { field: "bookingKind" });
+    out.push({ kind, amountSatang: amount, idempotencyKey: key as string, unitId: str("unitId", 128), tender, reference, receivedAt: at, approvalId: str("approvalId", 128), reasonCode, reason,
+      bookingKind: has("bookingId") ? "TRIP" : null, bookingId: str("bookingId", 128), commissionId: str("commissionId", 128), refEntryId: str("refEntryId", 128) });
+  }
+  if (new Set(out.map((x) => x.idempotencyKey)).size !== out.length) abort("VALIDATION", undefined, { field: "idempotencyKey" });
+  return out;
+}
+const same = (a: Entry, r: Rec, agentAccountId: string) =>
+  r.agentAccountId === agentAccountId && r.kind === a.kind && Number(r.amountSatang) === a.amountSatang && (r.unitId ?? null) === a.unitId && (r.tender ?? null) === a.tender &&
+  (r.reference ?? null) === a.reference && (r.receivedAt instanceof Date ? r.receivedAt.getTime() : null) === (a.receivedAt?.getTime() ?? null) && (r.approvalId ?? null) === a.approvalId &&
+  (r.reasonCode ?? null) === a.reasonCode && (r.reason ?? null) === a.reason && (r.bookingId ?? null) === a.bookingId && (r.commissionId ?? null) === a.commissionId && (r.refEntryId ?? null) === a.refEntryId;
+
+/** หัวสมุดเพี้ยน (M-3) ⇒ OpsEvent ERROR (การเชื่อมต่อแยก — อยู่รอดหลัง rollback) แล้ว STATE_CONFLICT INTEGRITY */
+async function integrity(tenantId: string, agentAccountId: string, what: string, extra: Rec = {}): Promise<never> {
+  await logOps("ERROR", "trips.agent-ledger", `agent ledger INTEGRITY ${what} ${agentAccountId}`, { tenantId, detail: JSON.stringify({ rule: what, agentAccountId, ...extra }) });
+  return abort("STATE_CONFLICT", "INTEGRITY");
+}
+/** ชนิดของ unique ที่ชน (23505) ในสาย error ของ Prisma/adapter/pg (เดินทุกข้อความ) · ไม่ใช่ unique ⇒ null */
+function uniqueHit(e: unknown): "SEQ" | "IDEM" | "OTHER" | null {
+  const seen = new Set<unknown>(), parts: string[] = [], stack: unknown[] = [e];
+  while (stack.length && seen.size < 64) {
+    const x = stack.pop();
+    if (!x || typeof x !== "object" || seen.has(x)) continue;
+    seen.add(x);
+    for (const k of Object.getOwnPropertyNames(x)) { const v = (x as Rec)[k]; if (typeof v === "string") parts.push(v); else if (v && typeof v === "object") stack.push(v); }
+  }
+  const s = parts.join(" ");
+  if (!/23505|P2002|duplicate key value|Unique constraint/i.test(s)) return null;
+  return /AgentLedgerEntry_agentAccountId_seq_key|agentAccountId,seq/.test(s) ? "SEQ" : /AgentLedgerEntry_tenantId_idempotencyKey_key|tenantId,idempotencyKey/.test(s) ? "IDEM" : "OTHER";
+}
+
+/** แกนตัวเขียน (§4.2) — รายการผ่าน shapeOf แล้วเท่านั้น · ทางเข้า = postAgentLedgerInTx (facade) / postBookingLedgerInTx (ภายใน trips · a3/a4) */
+async function writeLedgerInTx(t: Tx, c: Ctx, agentAccountId: string, entries: Entry[], guard?: LedgerGuard): Promise<PostLedgerValue> {
+  const tenantId = c.tenantId;
+  const actorId = c.actor.kind === "STAFF" ? c.actor.userId : c.actor.kind === "SYSTEM" ? `system:${c.actor.job}` : c.actor.kind === "AGENT" ? c.actor.agentUserId : "public";
+  // L0: บัญชีของร้านนี้ (ไม่ล็อก · ไม่พบ ⇒ NOT_FOUND และไม่สร้างหัวสมุดให้ id ร้านอื่น)
+  const acc = await t.$queryRaw<{ id: string }[]>`SELECT "id" FROM "AgentAccount" WHERE "id" = ${agentAccountId} AND "tenantId" = ${tenantId}`;
+  if (!acc.length) abort("NOT_FOUND");
+  const units = [...new Set(entries.map((e) => e.unitId).filter((u): u is string => u !== null))];
+  if (units.length) {
+    const n = await t.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS "n" FROM "BusinessUnit" WHERE "tenantId" = ${tenantId} AND "id" = ANY(${units}::text[])`;
+    if ((n[0]?.n ?? 0) !== units.length) abort("VALIDATION", undefined, { field: "unitId" });
+  }
+  await t.$executeRaw`INSERT INTO "AgentBalance" ("agentAccountId", "tenantId", "updatedAt") VALUES (${agentAccountId}, ${tenantId}, ${c.clock.iso}::timestamp) ON CONFLICT ("agentAccountId") DO NOTHING`;
+  // L1 = ชั้น 2f
+  const head = (await t.$queryRaw<{ b: string; lastSeq: number; version: number }[]>`
+    SELECT "balanceSatang"::text AS "b", "lastSeq", "version" FROM "AgentBalance" WHERE "agentAccountId" = ${agentAccountId} AND "tenantId" = ${tenantId} FOR UPDATE`)[0];
+  if (!head) return integrity(tenantId, agentAccountId, "HEAD_TENANT");
+  // L2 กันซ้ำทุกคีย์ของชุด (ทั้งร้าน)
+  const keys = entries.map((e) => e.idempotencyKey);
+  const found = await t.$queryRaw<Rec[]>`SELECT * FROM "AgentLedgerEntry" WHERE "tenantId" = ${tenantId} AND "idempotencyKey" = ANY(${keys}::text[])`;
+  if (found.length) {
+    const byKey = new Map(found.map((r) => [String(r.idempotencyKey), r]));
+    if (found.length !== entries.length || !entries.every((e) => { const r = byKey.get(e.idempotencyKey); return r !== undefined && same(e, r, agentAccountId); })) abort("IDEMPOTENCY_CONFLICT");
+    return { entries: entries.map((e) => { const r = byKey.get(e.idempotencyKey) as Rec; return { id: String(r.id), seq: Number(r.seq), kind: e.kind, amountSatang: e.amountSatang, replayed: true }; }), balanceSatang: Number(head.b), lastSeq: head.lastSeq };
+  }
+  const ahead = await t.$queryRaw<{ seq: number }[]>`SELECT "seq" FROM "AgentLedgerEntry" WHERE "agentAccountId" = ${agentAccountId} AND "seq" > ${head.lastSeq} LIMIT 1`;
+  if (ahead.length) return integrity(tenantId, agentAccountId, "SEQ", { lastSeq: head.lastSeq });
+  // guard ใต้ 2f (มติ §10 ข้อ 12) — บริสุทธิ์ · เหตุ ⇒ STATE_CONFLICT ไม่มีแถว
+  const why = guard ? guard({ balanceSatang: BigInt(head.b) }) : null;
+  if (why) abort("STATE_CONFLICT", why);
+  for (const e of [...entries].filter((x) => x.approvalId !== null).sort((a, b) => String(a.approvalId).localeCompare(String(b.approvalId)))) await consumeApprovalTx(t, c, agentAccountId, e);
+  // L4 หัวสมุด (รุ่นซ้ำซ้อนใต้ FOR UPDATE = เข็มขัด)
+  const sum = entries.reduce((s, e) => s + BigInt(e.amountSatang), BigInt(0));
+  const upd = await t.$queryRaw<{ b: string; lastSeq: number }[]>`
+    UPDATE "AgentBalance" SET "balanceSatang" = "balanceSatang" + ${sum.toString()}::bigint, "lastSeq" = "lastSeq" + ${entries.length}, "version" = "version" + 1, "updatedAt" = ${c.clock.iso}::timestamp
+    WHERE "agentAccountId" = ${agentAccountId} AND "tenantId" = ${tenantId} AND "version" = ${head.version} RETURNING "balanceSatang"::text AS "b", "lastSeq"`;
+  if (!upd[0]) return integrity(tenantId, agentAccountId, "VERSION");
+  // L5 รายการ seq = lastSeq−n+1 … lastSeq · คีย์ที่ผู้อื่นเพิ่งได้ (คนละเอเจนซี่ · คนละล็อก) ⇒ ON CONFLICT ⇒ IDEMPOTENCY_CONFLICT
+  const ids = entries.map(() => `ale_${randomUUID().replace(/-/g, "")}`);
+  const first = upd[0].lastSeq - entries.length + 1;
+  const rows = entries.map((e, i) => Prisma.sql`(${ids[i]}, ${tenantId}, ${agentAccountId}, ${e.unitId}, ${first + i}, ${e.kind}, ${e.amountSatang}, ${e.bookingKind}, ${e.bookingId}, ${e.commissionId},
+    ${e.refEntryId}, ${e.approvalId}, ${e.reason}, ${e.idempotencyKey}, ${actorId}, ${c.clock.iso}::timestamp, ${e.tender}, ${e.reference}, ${e.receivedAt?.toISOString() ?? null}::timestamp, ${e.reasonCode})`);
+  let inserted: { id: string }[];
+  try {
+    inserted = await t.$queryRaw<{ id: string }[]>`INSERT INTO "AgentLedgerEntry" ("id", "tenantId", "agentAccountId", "unitId", "seq", "kind", "amountSatang", "bookingKind", "bookingId", "commissionId",
+      "refEntryId", "approvalId", "reason", "idempotencyKey", "actorId", "createdAt", "tender", "reference", "receivedAt", "reasonCode")
+      VALUES ${Prisma.join(rows)} ON CONFLICT ("tenantId", "idempotencyKey") DO NOTHING RETURNING "id"`;
+  } catch (e) {
+    const hit = uniqueHit(e);
+    if (hit === "SEQ") return integrity(tenantId, agentAccountId, "SEQ_23505", { lastSeq: head.lastSeq });
+    if (hit === "IDEM") abort("IDEMPOTENCY_CONFLICT");
+    throw e;
+  }
+  if (inserted.length !== entries.length) abort("IDEMPOTENCY_CONFLICT");
+  return { entries: entries.map((e, i) => ({ id: ids[i], seq: first + i, kind: e.kind, amountSatang: e.amountSatang, replayed: false })), balanceSatang: Number(upd[0].b), lastSeq: upd[0].lastSeq };
+}
+
+/** §1.10 ใช้คำอนุมัติครั้งเดียว (หลัง 2f): ผูกตรงทุกช่อง (entityId) → ผู้อนุมัติ ≠ ผู้บันทึก → advisory approval:<id> → แถว audit agency.approval.consumed */
+async function consumeApprovalTx(t: Tx, c: Ctx, agentAccountId: string, e: Entry): Promise<void> {
+  const id = e.approvalId as string;
+  const bind = (await requestBindings({ tenantId: c.tenantId }, [id]))[id];
+  if (!bind) abort("NOT_FOUND");
+  if (bind.status !== "APPROVED") abort("FORBIDDEN", "APPROVAL_NOT_APPROVED");
+  const entityId = agentLedgerEntityId({ kind: e.kind, tenantId: c.tenantId, agentAccountId, unitId: e.unitId, amountSatang: e.amountSatang, reasonCode: String(e.reasonCode) });
+  if (bind.entityType !== ENTITY_TYPE[e.kind] || bind.entityId !== entityId || (bind.unitId ?? null) !== e.unitId || bind.amountSatang !== Math.abs(e.amountSatang)) abort("FORBIDDEN", "APPROVAL_MISMATCH");
+  const userId = c.actor.kind === "STAFF" ? c.actor.userId : null;
+  const last = await lastDecisionOf({ tenantId: c.tenantId }, id);
+  if (!last || (userId !== null && last.decidedById === userId)) abort("FORBIDDEN", last ? "APPROVAL_SELF" : "APPROVAL_NOT_APPROVED");
+  await t.$queryRaw`SELECT 1 AS "locked" FROM pg_advisory_xact_lock(hashtext('trips.booking.v1'), hashtext(${`approval:${id}`}))`;
+  const used = await t.$queryRaw<{ id: string }[]>`SELECT "id" FROM "AuditLog" WHERE "action" = ${APPROVAL_CONSUMED} AND "tenantId" = ${c.tenantId} AND "targetId" = ${id} LIMIT 1`;
+  if (used.length) abort("FORBIDDEN", "APPROVAL_USED");
+  await t.auditLog.create({
+    data: { tenantId: c.tenantId, unitId: e.unitId ?? c.unitId, actorType: userId ? "USER" : "SYSTEM", actorId: userId, action: APPROVAL_CONSUMED, targetType: "ApprovalRequest", targetId: id,
+      after: { agentAccountId, kind: e.kind, amountSatang: e.amountSatang } },
+  });
+}
+
+/**
+ * facade (§5.3): บันทึกรายการของร้าน 1–4 รายการ (WALLET_TOPUP PAYMENT REFUND_TO_AGENT ADJUSTMENT) ใน tx ของผู้เรียก — ผู้เรียกถือชั้นอื่นทั้งหมดก่อนเรียก (นี่คือ 2f)
+ * ผลพลาด ⇒ โยน CapacityAbort (rollback ทั้ง tx ของผู้เรียก) · guard (มติ §10 ข้อ 12) ส่งได้ทาง opts หรือช่อง input.guard
+ */
+export async function postAgentLedgerInTx(tx: unknown, ctx: unknown, input: unknown, opts?: { guard?: LedgerGuard }): Promise<PostLedgerValue> {
+  const t = asTx(tx);
+  const p = parseCtx(ctx);
+  if (!p.ok) return abort(p.code, typeof p.details?.reason === "string" ? p.details.reason : undefined);
+  const raw = (input !== null && typeof input === "object" ? input : {}) as Rec;
+  const extra = Object.keys(raw).find((k) => !["agentAccountId", "entries", "guard"].includes(k));
+  if (extra || typeof raw.agentAccountId !== "string" || !raw.agentAccountId.trim() || raw.agentAccountId.length > 128) abort("VALIDATION", undefined, { field: extra ?? "agentAccountId" });
+  const entries = shapeOf(raw, false);
+  const guard = opts?.guard ?? (typeof raw.guard === "function" ? (raw.guard as LedgerGuard) : undefined);
+  return writeLedgerInTx(t, p.c, raw.agentAccountId as string, entries, guard);
+}
+/** ชนิดของการจอง (ชุด CHARGE · PAYMENT ของรับยอดส่ง · CANCELLATION) — ผู้เรียกใน modules/trips เท่านั้น (a3/a4) · ไม่ส่งออกจาก index */
+export async function postBookingLedgerInTx(t: Tx, c: Ctx, agentAccountId: string, entries: LedgerEntryIn[], guard?: LedgerGuard): Promise<PostLedgerValue> {
+  return writeLedgerInTx(t, c, agentAccountId, shapeOf({ entries }, true), guard);
+}
+
+// ═══════════════ §1.10 ขอคำอนุมัติ ═══════════════
+const REQ = z.strictObject({ agentAccountId: z.string().trim().min(1).max(128), kind: z.enum(["REFUND_TO_AGENT", "ADJUSTMENT"]), unitId: z.string().trim().min(1).max(128).nullable().optional(),
+  amountSatang: z.number().int().min(-INT4_MAX).max(INT4_MAX), reasonCode: z.enum(REASON_CODES) });
+/** ขอคำอนุมัติคืนยอด/ปรับยอด (STAFF) — ร้านไม่มีนโยบาย (autoApproved) ⇒ FORBIDDEN APPROVAL_POLICY_REQUIRED (ค่าปลอดภัย OQ120 OQ122) */
+export async function requestAgentLedgerApproval(ctx: unknown, input: unknown): Promise<SellResult<{ requestId: string; entityId: string }>> {
+  const p = parseCtx(ctx);
+  if (!p.ok) return p;
+  const c = p.c;
+  if (c.actor.kind !== "STAFF") return fail("FORBIDDEN");
+  const v = REQ.safeParse(input);
+  if (!v.success) return fail("VALIDATION", undefined, { field: String(v.error.issues[0]?.path[0] ?? "(root)") });
+  const i = v.data;
+  if (i.amountSatang === 0 || (i.kind === "REFUND_TO_AGENT" && i.amountSatang < 0)) return fail("VALIDATION", i.amountSatang === 0 ? "ZERO" : "SIGN", { field: "amountSatang" });
+  if (i.kind === "REFUND_TO_AGENT" && !i.unitId) return fail("VALIDATION", "REFS", { field: "unitId" });
+  const db = tenantDb({ tenantId: c.tenantId, unitId: c.unitId }) as unknown as Tx;
+  const acc = await db.$queryRaw<{ id: string }[]>`SELECT "id" FROM "AgentAccount" WHERE "id" = ${i.agentAccountId} AND "tenantId" = ${c.tenantId}`;
+  const unit = i.unitId ? await db.$queryRaw<{ id: string }[]>`SELECT "id" FROM "BusinessUnit" WHERE "id" = ${i.unitId} AND "tenantId" = ${c.tenantId}` : [{ id: "" }];
+  if (!acc.length || !unit.length) return fail("NOT_FOUND");
+  const entityId = agentLedgerEntityId({ kind: i.kind, tenantId: c.tenantId, agentAccountId: i.agentAccountId, unitId: i.unitId ?? null, amountSatang: i.amountSatang, reasonCode: i.reasonCode });
+  const r = await submitForApproval({ tenantId: c.tenantId }, { entityType: ENTITY_TYPE[i.kind], entityId, unitId: i.unitId ?? null, amountSatang: Math.abs(i.amountSatang), requestedById: c.actor.userId });
+  if (!("requestId" in r)) return fail("FORBIDDEN", "APPROVAL_POLICY_REQUIRED");
+  return { ok: true, value: { requestId: r.requestId, entityId } };
+}
+
+// ═══════════════ ตัวอ่าน (§5.3 · STAFF/SYSTEM · บัญชีร้านอื่น = NOT_FOUND ข้อความเดียวกับไม่มี) ═══════════════
+async function readerOf(ctx: unknown, agentAccountId: unknown): Promise<{ db: Tx; c: Ctx; acc: string } | Failure> {
+  const p = parseCtx(ctx);
+  if (!p.ok) return p;
+  if (p.c.actor.kind !== "STAFF" && p.c.actor.kind !== "SYSTEM") return fail("FORBIDDEN");
+  if (typeof agentAccountId !== "string" || !agentAccountId.trim() || agentAccountId.length > 128) return fail("VALIDATION", undefined, { field: "agentAccountId" });
+  const db = tenantDb({ tenantId: p.c.tenantId, unitId: p.c.unitId }) as unknown as Tx;
+  const acc = await db.$queryRaw<{ id: string }[]>`SELECT "id" FROM "AgentAccount" WHERE "id" = ${agentAccountId} AND "tenantId" = ${p.c.tenantId}`;
+  return acc.length ? { db, c: p.c, acc: agentAccountId } : fail("NOT_FOUND");
+}
+/** ค้างเกินกำหนด (§1.2 · มติ §10 ข้อ 14) = ใบแจ้งยอด ISSUED/PARTIAL ที่ dueAt < now (A1.6 สร้างใบ — ก่อนนั้นเท็จเสมอ) */
+export async function agentOverdueOfTx(t: Tx, tenantId: string, agentAccountId: string, now: Date): Promise<boolean> {
+  const r = await t.$queryRaw<{ x: number }[]>`SELECT 1 AS "x" FROM "AgentStatement" WHERE "tenantId" = ${tenantId} AND "agentAccountId" = ${agentAccountId}
+    AND "status" IN ('ISSUED', 'PARTIAL') AND "dueAt" < ${now.toISOString()}::timestamp LIMIT 1`;
+  return r.length > 0;
+}
+export type AgentLedgerFacts = { balanceSatang: number; lastSeq: number; lastEntryAt: Date | null; overdue: boolean; pendingDocs: number };
+export async function agentLedgerFactsOf(ctx: unknown, input: unknown): Promise<SellResult<AgentLedgerFacts>> {
+  const r = await readerOf(ctx, (input as Rec | null)?.agentAccountId);
+  if ("ok" in r) return r;
+  const head = (await r.db.$queryRaw<{ b: string; lastSeq: number }[]>`SELECT "balanceSatang"::text AS "b", "lastSeq" FROM "AgentBalance" WHERE "agentAccountId" = ${r.acc} AND "tenantId" = ${r.c.tenantId}`)[0];
+  const agg = (await r.db.$queryRaw<{ at: Date | null; docs: number }[]>`SELECT max("createdAt") AS "at", count(*) FILTER (WHERE "accountDocId" IS NULL AND "kind" IN ('PAYMENT', 'WALLET_TOPUP', 'REFUND_TO_AGENT'))::int AS "docs"
+    FROM "AgentLedgerEntry" WHERE "agentAccountId" = ${r.acc} AND "tenantId" = ${r.c.tenantId}`)[0];
+  return { ok: true, value: { balanceSatang: Number(head?.b ?? 0), lastSeq: head?.lastSeq ?? 0, lastEntryAt: agg?.at ?? null, overdue: await agentOverdueOfTx(r.db, r.c.tenantId, r.acc, r.c.clock.now), pendingDocs: agg?.docs ?? 0 } };
+}
+const PAGE = z.object({ agentAccountId: z.string(), beforeSeq: z.number().int().min(1).optional(), limit: z.number().int().min(1).max(100).default(50), unitIds: z.array(z.string().min(1).max(128)).max(200).optional() });
+export type AgentLedgerRow = { id: string; seq: number; kind: string; amountSatang: number; unitId: string | null; bookingId: string | null; bookingCode: string | null; commissionId: string | null;
+  tender: string | null; reference: string | null; receivedAt: Date | null; reasonCode: string | null; createdAt: Date; statementId: string | null };
+export async function agentLedgerPageOf(ctx: unknown, input: unknown): Promise<SellResult<{ rows: AgentLedgerRow[]; nextBeforeSeq: number | null }>> {
+  const v = PAGE.safeParse(input);
+  if (!v.success) return fail("VALIDATION", undefined, { field: String(v.error.issues[0]?.path[0] ?? "(root)") });
+  const r = await readerOf(ctx, v.data.agentAccountId);
+  if ("ok" in r) return r;
+  const { beforeSeq, limit, unitIds } = v.data;
+  const rows = await r.db.$queryRaw<AgentLedgerRow[]>`
+    SELECT e."id", e."seq", e."kind", e."amountSatang", e."unitId", e."bookingId", b."code" AS "bookingCode", e."commissionId", e."tender", e."reference", e."receivedAt", e."reasonCode", e."createdAt", e."statementId"
+    FROM "AgentLedgerEntry" e LEFT JOIN "TripBooking" b ON b."id" = e."bookingId" AND b."tenantId" = e."tenantId"
+    WHERE e."agentAccountId" = ${r.acc} AND e."tenantId" = ${r.c.tenantId} ${beforeSeq ? Prisma.sql`AND e."seq" < ${beforeSeq}` : Prisma.empty}
+      ${unitIds ? Prisma.sql`AND e."unitId" = ANY(${unitIds}::text[])` : Prisma.empty}
+    ORDER BY e."seq" DESC LIMIT ${limit + 1}`;
+  const more = rows.length > limit;
+  const page = rows.slice(0, limit);
+  return { ok: true, value: { rows: page, nextBeforeSeq: more ? (page.at(-1)?.seq ?? null) : null } };
+}

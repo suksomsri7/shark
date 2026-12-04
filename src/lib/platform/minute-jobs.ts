@@ -851,6 +851,14 @@ registerMinuteJob({
   cadence: "minute",
   run: async (now, _budgetMs, ctrl) => (await import("@/lib/modules/trips")).runRequestsReconcile(now, { signal: ctrl.signal, deadline: ctrl.deadline }),
 });
+// TRIPS A1.5a1 ▸ กระทบยอดสมุดเอเจนซี่ (ใบ A1.5 §5.2): อ่านอย่างเดียว ไม่ซ่อม · OpsEvent ERROR ครั้งเดียวต่อกฎ×บัญชี×วัน · วันละครั้งจากตัวรันบน VPS ◂
+registerMinuteJob({
+  name: "agency.ledgerReconcile",
+  everyMinutes: 1440,
+  cadence: "daily",
+  vpsOnly: true,
+  run: async (now, _budgetMs, ctrl) => (await import("@/lib/modules/trips")).runAgentLedgerReconcile(now, { signal: ctrl.signal, deadline: ctrl.deadline }),
+});
 
 function errorText(e: unknown): string {
   let s: string;
