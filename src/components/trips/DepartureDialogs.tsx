@@ -167,7 +167,7 @@ export function DecideDialog({ unitSlug, vm, onClose }: { unitSlug: string; vm: 
       </p>
       {vm.cancelBlocked ? (
         <p role="note" className="rounded-lg border border-dashed border-[color:var(--color-danger)] px-3 py-2 text-sm text-[color:var(--color-danger)]">
-          {t("depCancel.useNewButton")}
+          {t(blockedKey(vm))}
         </p>
       ) : null}
       <div role="radiogroup" aria-label={t("departures.decide.title", { date: D.short(d.localDate), title: T(d.productTitle, d.productTitleEn) })} className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-3">
@@ -181,7 +181,7 @@ export function DecideDialog({ unitSlug, vm, onClose }: { unitSlug: string; vm: 
         </button>
         <button type="button" role="radio" aria-checked={choice === "CANCEL"} data-testid="trips-decide-cancel" className={opt(choice === "CANCEL", cancelOff)} disabled={cancelOff} onClick={() => setChoice("CANCEL")}>
           <span className={cancelOff ? "" : "text-[color:var(--color-danger)]"}>{t("departures.decide.cancel")}</span>
-          <span className="font-normal text-[color:var(--color-muted)]">{vm.cancelBlocked ? t("depCancel.useNewButton") : t("departures.decide.cancelHint")}</span>
+          <span className="font-normal text-[color:var(--color-muted)]">{vm.cancelBlocked ? t(blockedKey(vm)) : t("departures.decide.cancelHint")}</span>
         </button>
       </div>
       {choice === "MERGE" ? (
@@ -209,6 +209,9 @@ export function DecideDialog({ unitSlug, vm, onClose }: { unitSlug: string; vm: 
     </DepDialog>
   );
 }
+
+/** TRIPS T1.6b2 J2 ▸ รอบที่มีคนจอง: ผู้ไม่มีสิทธิ์ยกเลิกรอบที่มีคน (departure.status ∧ refund.approve · actions.cancelWithBookings) เห็นว่าต้องให้ผู้มีสิทธิ์อนุมัติคืนเงินเป็นผู้ยกเลิก ◂ */
+const blockedKey = (vm: DeparturePanelVM) => (vm.actions.cancelWithBookings ? "depCancel.useNewButton" : "depCancel.needApprover");
 
 // ═══════════════ ยกเลิกรอบ ═══════════════
 export function CancelDialog({ unitSlug, vm, onClose }: { unitSlug: string; vm: DeparturePanelVM; onClose: () => void }) {
@@ -240,7 +243,7 @@ export function CancelDialog({ unitSlug, vm, onClose }: { unitSlug: string; vm: 
     >
       {vm.cancelBlocked ? (
         <p role="alert" className="rounded-lg border border-dashed border-[color:var(--color-danger)] px-3 py-2 text-sm text-[color:var(--color-danger)]">
-          {t("depCancel.useNewButton")}
+          {t(blockedKey(vm))}
         </p>
       ) : null}
       <div data-testid="trips-cancel-reason">{R.ui()}</div>

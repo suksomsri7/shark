@@ -3,7 +3,7 @@
 // ไม่สัญญาสิ่งที่ระบบทำไม่ได้: ไม่มี "ยืนยันอัตโนมัติ" · ไม่อ้างว่าส่งใบเสร็จแล้ว (OQ21)
 import type { ReactNode } from "react";
 import { formatYmd } from "@/components/trips/trips-shared";
-import type { BookReservationVM } from "@/lib/platform/trips-book-core";
+import type { BookDepCancelVM, BookReservationVM } from "@/lib/platform/trips-book-core";
 import type { BookLocale } from "@/lib/platform/trips-public-core";
 import { BookCancelRows } from "./BookCheckout";
 import { BookUntranslated } from "./BookContent";
@@ -25,7 +25,7 @@ export function BookReservation({ vm, frame, selfTop, selfManage }: { vm: BookRe
   const ex = vm.expired ?? null;
   return (
     <BookShell brand={vm.brand} locale={vm.locale} homeHref={frame.homeHref} langHrefs={frame.langHrefs}>
-      <div data-testid="book-res" data-state={vm.state} className="mx-auto flex w-full max-w-[640px] flex-col gap-5">
+      <div data-testid="book-res" data-state={vm.state} data-depcancel={vm.depCancel?.state} className="mx-auto flex w-full max-w-[640px] flex-col gap-5">
         <BookSteps current={vm.state === "PAY" ? "pay" : "done"} locale={vm.locale} />
         <header className={BOX}>
           <p data-testid="book-res-code" className="text-xl font-semibold">
@@ -41,6 +41,7 @@ export function BookReservation({ vm, frame, selfTop, selfManage }: { vm: BookRe
         </header>
 
         {selfTop ?? null}
+        {vm.depCancel ? <BookDepCancel dc={vm.depCancel} vm={vm} /> : null}
 
         {vm.state === "PAY" ? (
           <section data-testid="book-pay" className={BOX}>
@@ -155,7 +156,7 @@ export function BookReservation({ vm, frame, selfTop, selfManage }: { vm: BookRe
           </section>
         ) : null}
         {vm.state === "EXPIRED" && vm.expired?.full ? <BookFull full={vm.expired.full} locale={vm.locale} /> : null}
-        {vm.state === "CANCELLED" ? (
+        {vm.state === "CANCELLED" && !vm.depCancel ? (
           <section data-testid="book-res-cancelled" role="status" className={BOX}>
             <h1 className="text-lg font-semibold">{t("res.cancelled")}</h1>
           </section>
@@ -166,7 +167,7 @@ export function BookReservation({ vm, frame, selfTop, selfManage }: { vm: BookRe
           </section>
         ) : null}
 
-        {vm.state === "PAY" || vm.state === "VOUCHER" ? (
+        {(vm.state === "PAY" || vm.state === "VOUCHER") && !vm.depCancel ? (
           <section data-testid="book-todo" className={BOX}>
             <h2 className="text-base font-semibold">{t("todo.title")}</h2>
             <ul className="flex flex-col divide-y">
@@ -196,7 +197,7 @@ export function BookReservation({ vm, frame, selfTop, selfManage }: { vm: BookRe
         </section>
 
         {/* TRIPS W1.4b2 Q-B4 ▸ มีเงินหลังหมดเวลา ⇒ ไม่แสดงตาราง % คืน (ไม่ใช่กติกาของเงินนี้) ◂ */}
-        {vm.expired?.late ? null : (
+        {vm.expired?.late || vm.depCancel ? null : (
         <section className={BOX}>
           <BookCancelRows rows={vm.cancelRows} locale={vm.locale} />
           {vm.cancelUntil.length ? (
@@ -212,5 +213,36 @@ export function BookReservation({ vm, frame, selfTop, selfManage }: { vm: BookRe
         <BookShopBox shop={vm.shop} locale={vm.locale} />
       </div>
     </BookShell>
+  );
+}
+
+// TRIPS T1.6b ▸ ร้านยกเลิกรอบ (ใบสั่ง T1.6b §5.4 · J6 · ภาพ 07ง จอ 4): สถานะ + เส้นตายเท่านั้น — ลูกค้าเลือกเองไม่ได้ (OQ80) ⇒ ไม่มีฟอร์ม/ปุ่ม · SSR ใช้ได้เมื่อปิด JS
+//   เหตุ = ข้อความมาตรฐานตามประเภท (OQ100 · ไม่ใช่ข้อความที่ร้านพิมพ์) · ไม่มีเลขคำขอ/ชื่อพนักงาน · ไม่สัญญาระยะเวลา (N14) ◂
+function BookDepCancel({ dc, vm }: { dc: BookDepCancelVM; vm: BookReservationVM }) {
+  const t = bookT(vm.locale);
+  const names = bookDateNames(vm.locale);
+  const reach = bookReachText(vm.shop);
+  const money = dc.heldSatang > 0;
+  const k = (key: string, vars?: Record<string, string | number>) => t(`res.depCancel.${key}`, vars);
+  const contact = { contact: bookContactText(vm.shop), code: vm.code };
+  const status = dc.state === "OVERDUE" ? (money ? "overdue" : "overdueNoMoney") : ({ REFUND_REVIEW: "review", REFUND_APPROVED: "approved", REFUND_DONE: "done", CLOSED: "closed", AGENT: "agent" } as Record<string, string>)[dc.state];
+  const next = dc.state !== "PENDING" ? null : dc.canMove ? (money ? "nextMove" : "nextMoveNoMoney") : money ? "nextRefund" : null; // มติรอบ 10 L8: ไม่มีเงิน + ไม่มี MOVE_DATE ⇒ ไม่มี -next
+  return (
+    <section data-testid="book-res-depcancel" data-state={dc.state} data-kind={dc.kind} role="status" className={`${BOX} border-[color:var(--color-danger)]`}>
+      <h1 data-testid="book-res-depcancel-title" className="flex items-start gap-2 text-lg font-semibold">
+        <span aria-hidden="true" className="text-[color:var(--color-danger)]">⚠</span>
+        <span className="min-w-0 break-words">{k("title", { date: formatYmd(vm.date, names) })}</span>
+      </h1>
+      <p data-testid="book-res-depcancel-reason" data-kind={dc.kind} className="text-base">{k(`kind.${dc.kind}`)}</p>
+      {dc.state === "PENDING" || dc.state === "OVERDUE" ? <p data-testid="book-res-depcancel-money" className="text-base font-semibold">{money ? k("money", { amount: bookMoney(t, dc.heldSatang) }) : k("noMoney")}</p> : null}
+      {next ? <p data-testid="book-res-depcancel-next" className="text-base">{k(next, contact)}</p> : null}
+      {dc.state === "PENDING" ? <p data-testid="book-res-depcancel-deadline" className={`${NOTE} border-[color:var(--color-danger)]`}>{k(money ? "deadline" : "deadlineNoMoney", { date: dc.decideByDate ? formatYmd(dc.decideByDate, names) : "" })}</p> : null}
+      {status ? (
+        <p data-testid="book-res-depcancel-status" data-state={status} className="text-base font-semibold">
+          {k(status, { amount: bookMoney(t, dc.refundSatang ?? 0) })}
+        </p>
+      ) : null}
+      {dc.state !== "AGENT" ? <p data-testid="book-res-depcancel-ask" className="text-sm text-[color:var(--color-ink-soft)]">{reach ? k("ask", { contact: reach, code: vm.code }) : k("askNoContact", { code: vm.code })}</p> : null}
+    </section>
   );
 }

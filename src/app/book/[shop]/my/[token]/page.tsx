@@ -74,7 +74,7 @@ export default async function BookReservationPage(props: Props) {
   }
   const slug = r.vm.brand.slug;
   const vm = r.vm;
-  const top = self.act === "cancel" && vm.manage.cancel !== null ? await selfPanel(shop, token, self, vm) : null;
+  const top = !vm.depCancel && self.act === "cancel" && vm.manage.cancel !== null ? await selfPanel(shop, token, self, vm) : null; // TRIPS T1.6b ▸ ร้านยกเลิกรอบ ⇒ ไม่มีทางยกเลิก/ยืนยันเบอร์ (§5.3) ◂
   return (
     <BookReservation
       vm={vm}
@@ -82,7 +82,7 @@ export default async function BookReservationPage(props: Props) {
       selfTop={top}
       selfManage={
         // TRIPS W1.4b2 K4 ▸ หมดเวลาแต่มีเงินหลังหมดเวลา/เคยมีคำขอ LATE ⇒ ไม่มีก้อนจัดการ (เหลือก้อน book-res-late + ช่องทางติดต่อ) ◂
-        top || vm.expired?.late ? null : (
+        top || vm.expired?.late || vm.depCancel ? null : (
           <BookSelfManage manage={vm.manage} shop={vm.shop} code={vm.code} locale={vm.locale} cancelHref={selfReservationHref(slug, token, lang, { act: "cancel" })} done={self.done} state={vm.state} cancelledBySelf={vm.selfCancelled} />
         )
       }

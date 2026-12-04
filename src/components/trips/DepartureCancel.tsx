@@ -8,7 +8,7 @@ import type { DeparturePanelVM } from "@/lib/modules/trips";
 import type { BookingCancelChoiceVM } from "@/lib/modules/trips/cancel-departure";
 import { cancelDepartureWithBookingsAction, resolveCancelledBookingAction } from "@/lib/modules/trips/cancel-departure-actions";
 import { decideTripRefundAction, executeTripRefundAction, withdrawTripRefundAction } from "@/lib/modules/trips/money-actions";
-import { BTN, Dialog, ErrorLine, INPUT, useRunner } from "./ProductsScreenParts";
+import { BTN, Dialog, ErrorLine, INPUT, useRunner as useBaseRunner } from "./ProductsScreenParts";
 import { BTN_DANGER, useDepDates, useTitle } from "./DepartureParts";
 import { formatBaht } from "./trips-shared";
 import { DEFAULT_COOLDOWN_MS } from "@/lib/modules/trips/cancel-departure-core"; // r4 Q4 ▸ ช่วงพักจากค่าคงที่เดียวกับงาน ◂
@@ -23,6 +23,23 @@ const newKey = (p: string) => `${p}${globalThis.crypto.randomUUID().replace(/-/g
 const WITHDRAW_FOR_MOVE_REASON = "ถอนเพื่อย้ายรอบตามที่ลูกค้าแจ้ง";
 const NOT_FILED = ["AGENCY_HELD", "CURRENCY", "OPEN_REFUND", "CAP", "ANOMALY"] as const;
 export const cancelListHref = (unitSlug: string, mode: "pending" | "overdue") => `/app/u/${unitSlug}/trips/bookings?when=all&dep=${encodeURIComponent(`cancel:${mode}`)}`;
+
+/** TRIPS T1.6b2 J3 K2 ▸ ผู้แพ้การแข่ง (อีกแท็บ/อีกคนบันทึกไปก่อน): ข้อความเหตุเฉพาะ depCancel.lost.<เหตุ> (เหตุใน details ก่อนรหัส) + router.refresh() ให้ปุ่มหาย/การ์ดขึ้นสถานะจริง (L7) ◂ */
+const LOST = ["CHOICE_ALREADY_MADE", "NOT_CANCELLED_BY_SHOP", "FORBIDDEN_TRANSITION", "STATE_CONFLICT"] as const;
+const lostOf = (r: { ok: boolean; code?: string; details?: unknown }) => (r.ok ? null : (LOST.find((k) => k === (r.details as { reason?: unknown } | null | undefined)?.reason) ?? LOST.find((k) => k === r.code) ?? null));
+function useRunner(failText: string) {
+  const t = useTranslations("trips");
+  const R = useBaseRunner(failText);
+  const [lost, setLost] = useState<(typeof LOST)[number] | null>(null);
+  const run: typeof R.run = async (steps, onOk) => {
+    const seen: { why: (typeof LOST)[number] | null } = { why: null };
+    const ok = await R.run(async () => { const out = await steps(); seen.why = (Array.isArray(out) ? out : [out]).map(lostOf).find((x) => x !== null) ?? null; return out; }, onOk);
+    setLost(ok ? null : seen.why);
+    if (!ok && seen.why) R.router.refresh();
+    return ok;
+  };
+  return { ...R, run, error: lost ? t(`depCancel.lost.${lost}`) : R.error };
+}
 
 /** กล่องยืนยันยกเลิกรอบที่มีคน (trips-depcancel-dialog) */
 export function DepartureCancelDialog({ unitSlug, vm, onClose }: { unitSlug: string; vm: DeparturePanelVM; onClose: () => void }) {
@@ -294,6 +311,8 @@ export function BookingCancelChoice({ unitSlug, bookingId, tz, cc }: { unitSlug:
           </div>
         </details>
       ) : null}
+      {/* TRIPS T1.6b2 J5 ▸ ใบรับเงินสด ⇒ บริการคืนเป็นเงินสดตามใบรับเดิม (ช่องธนาคารใช้กับใบรับโอนเท่านั้น) ◂ */}
+      {rq && "cashReceipts" in cc && cc.cashReceipts === true ? <p data-testid="trips-bk-depcancel-cash" className="font-medium">{t("depCancel.cashRefund")}</p> : null}
       {cc.canExecute && rq ? (
         <RefundForm testid="trips-bk-depcancel-transfer" prefix="ex" label={t("depCancel.execute", { x: formatBaht(rq.amountSatang) })} act={(input) => executeTripRefundAction(unitSlug, input)}>
           <input type="hidden" name="requestId" value={rq.requestId} />

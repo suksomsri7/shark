@@ -692,6 +692,16 @@ export async function loadBookingDetailVM(ctx: TripsScreenCtx, input: unknown, o
           request: lr ? { requestId: lr.id, status: lr.status, amountSatang: lr.amountSatang, reason: lateReasonOf(lr.computed), createdLocal: localYmd(unit.tz, lr.createdAt), ageDays: lateAgeDaysOf(unit.today, localYmd(unit.tz, lr.createdAt)) ?? 0 } : null,
           replacedApproved: rep ? { amountSatang: rep.amountSatang, approvedLocal: localStamp(unit.tz, approvedAtOf(rep.computed) ?? "") } : null }
       : null;
+  // TRIPS T1.6b2 K1 ▸ รอบที่ร้านยกเลิก: recordTripPayment ถอนคำขอเปิด QUOTED/APPROVED แล้วยื่นใหม่ (withdrawForPaymentInTx · ทุกใบไม่ใช่แค่ใบติดป้าย · L1)
+  //   ⇒ ปุ่มรับเงินขึ้นเมื่อคำขอเปิดมีใบเดียวในสองสถานะนี้ (REQUESTED/EXECUTING/FAILED ⇒ REFUND_IN_PROGRESS) · ด่านอื่นเหมือน pay ทุกตัว · รอบปกติ ⇒ pay เดิมทุกไบต์ ◂
+  const openReqs = items.filter((r) => OPEN_REFUND.includes(r.status));
+  const payRefile = !pay && cancelChoice !== null && openReqs.length === 1 && (openReqs[0]?.status === "QUOTED" || openReqs[0]?.status === "APPROVED")
+    && g.can(PAY) && PAYABLE_STATUSES.includes(b.status) && s.outstandingSatang > 0 && !purged && b.currency === "THB" && b.collectMode === "SHOP" && b.agentAccountId === null && holdOk;
+  // TRIPS T1.6b2 J5 ▸ ใบรับเป็นเงินสด ⇒ ส่วนรอบยกเลิกในลิ้นชักบอก "คืนเป็นเงินสด" (บริการคืนตามช่องทางของใบรับเดิม · ช่องธนาคารเลือกได้แค่ใบรับกลุ่มธนาคาร) ◂
+  // TRIPS T1.6b2 L6 ▸ คำขอที่ส่วนรอบยกเลิก (trips-bk-depcancel) แสดงอยู่แล้วไม่ซ้อนในรายการคำขอคืน (items = สำเนาของตัวโหลดนี้ · ใช้ครบแล้วข้างบน) ◂
+  const shownAt = items.findIndex((r) => r.id === cancelChoice?.refund?.requestId);
+  if (shownAt >= 0) items.splice(shownAt, 1);
+  if (cancelChoice) Object.assign(cancelChoice, { cashReceipts: events.some((e) => e.kind === "RECEIVED" && e.tender === "CASH") });
   return {
     ok: true,
     vm: {
@@ -710,7 +720,7 @@ export async function loadBookingDetailVM(ctx: TripsScreenCtx, input: unknown, o
       docs: { issued: false, waiting, vatDiffSatang: s.vat.receiptRoundingDiffSatang },
       travellers: { seats, names: passengers.map((x) => x.fullName).filter((n) => n.trim() !== ""), formsAvailable: false },
       refunds: items.map((r) => ({ requestId: r.id, status: r.status, amountSatang: r.amountSatang, createdLocal: localYmd(unit.tz, r.createdAt), path: pathOf(r.computed) === LATE_PAYMENT_PATH ? LATE_PAYMENT_PATH : pathOf(r.computed) === "DEPARTURE_CANCEL" ? "DEPARTURE_CANCEL" : null })), // TRIPS W1.4b2 ◂
-      actions: { pay, qr: pay, approve, reject: approve, cancel: g.can(CANCEL) && UNPAID_CANCEL_STATUSES.includes(b.status), change: false, refund: false, late: late !== null },
+      actions: { pay: pay || payRefile, qr: pay, approve, reject: approve, cancel: g.can(CANCEL) && UNPAID_CANCEL_STATUSES.includes(b.status), change: false, refund: false, late: late !== null },
       late,
       lateBlocked: lqReason === "BOOKER_PURGED" ? "BOOKER_PURGED" : null,
       lateMoney,

@@ -22,6 +22,7 @@ import {
   bookingPublicToken,
   confirmTrips,
   findBookBasket,
+  findBookDepCancel, // TRIPS T1.6b ◂
   findBookReservation,
   findBookSelfFacts,
   getAvailability,
@@ -86,6 +87,7 @@ import {
   type BookShopInfo,
   type BookSummaryVM,
   bookLateOf, // TRIPS W1.4b2 ◂
+  bookDepCancelOf, // TRIPS T1.6b ◂
 } from "./trips-book-core";
 import { selfManageVMOf } from "./trips-self-core"; // TRIPS W1.3 ▸ ก้อน "จัดการการจอง" ◂
 import { issueSelfFormNonce } from "./trips-self"; // TRIPS W1.3 ▸ nonce ฟอร์มยืนยันเบอร์ออกจากตัวเปิดหน้า (มติ L6) ◂
@@ -1082,6 +1084,10 @@ export async function openBookReservation(input: { shop: unknown; token: unknown
     for (const it of items) if (it.kind === "SEAT") people += it.qty;
     const waiverRequired = await waiverRequiredOf(o.shop.tenantId, unit.id, dep, o.now);
     const ctx = ctxOf(o, unit.id, locale);
+    // TRIPS T1.6b ▸ รอบปัจจุบันถูกร้านยกเลิก (ใบสั่ง T1.6b §5.3): อ่านก่อนก้อนจ่าย/วอเชอร์ · ได้ค่า ⇒ ไม่สร้าง QR/ไม่มีจัดการ · อ่านไม่ได้/ผิดรูป ⇒ BUSY (ไม่ใช่วอเชอร์) ◂
+    const dcRow = state === "VOUCHER" || state === "CANCELLED" ? await findBookDepCancel({ tenantId: o.shop.tenantId, unitId: unit.id }, row.bookingId, row.departureId) : null;
+    const depCancel = dcRow ? bookDepCancelOf(dcRow, { paidSatang: dcRow.paidSatang, refundedSatang: dcRow.refundedSatang, now: o.now, tz: unit.tz }) : null;
+    if (dcRow && !depCancel) return fail("BUSY");
 
     let finalState = state;
     let pay: BookPayVM = null;
@@ -1101,7 +1107,7 @@ export async function openBookReservation(input: { shop: unknown; token: unknown
         else if (pi.code === "HOLD_EXPIRED") finalState = "EXPIRED";
         else return fail("BUSY");
       }
-    } else if (state === "VOUCHER") {
+    } else if (state === "VOUCHER" && !depCancel) {
       const payload = bookVoucherQrPayload(o.shop.tenantId, row.code);
       if (!payload) return fail("UNAVAILABLE");
       const svg = await QRCode.toString(payload, { type: "svg", margin: 1, errorCorrectionLevel: "M" });
@@ -1110,7 +1116,7 @@ export async function openBookReservation(input: { shop: unknown; token: unknown
     const live = finalState === "PAY" && holdUntil !== null;
     const [{ info }, brand] = await Promise.all([shopInfoOf(o.shop, unit.id, o.now), bookBrandOf(o.shop)]);
     // TRIPS W1.3 ▸ ก้อน "จัดการการจอง" (ใบสั่ง W1.3 §3.2 · K8 K10) — ข้อเท็จจริงอ่านไม่ได้ ⇒ ไม่มีปุ่ม (ENDED) · ไม่มี id/ข้อมูลบุคคล ◂
-    const facts = await findBookSelfFacts({ tenantId: o.shop.tenantId, unitId: unit.id }, row.bookingId).catch(() => null);
+    const facts = depCancel ? null : await findBookSelfFacts({ tenantId: o.shop.tenantId, unitId: unit.id }, row.bookingId).catch(() => null);
     const manage = selfManageVMOf({ status: row.status, startsAt: dep.startsAt, now: o.now.toISOString(), holdExpiresAt: row.holdExpiresAt, paidSatang: row.paidSatang, facts });
     // TRIPS W1.4a ▸ ก้อนหมดเวลา (ใบสั่ง W1.4 §4.2) — สถานะอื่น ⇒ null ◂
     const expired = finalState === "EXPIRED" ? await expiredVMOf(o, unit, dep, row, items, cat, facts, lang === "th" || lang === "en" ? lang : null, locale) : null;
@@ -1142,6 +1148,8 @@ export async function openBookReservation(input: { shop: unknown; token: unknown
         selfCancelled: facts?.cancelledBySelf === true,
         selfVerifyNonce: manage.cancel !== null ? issueSelfFormNonce({ now: o.now, scope: { tenantId: o.shop.tenantId, purpose: "verify", token } }) : null,
         expired,
+        ...(depCancel && { outstandingSatang: 0, todo: [], cancelRows: [], cancelUntil: [] }), // TRIPS T1.6b ▸ §5.3 ◂
+        depCancel,
       },
     };
   } catch {

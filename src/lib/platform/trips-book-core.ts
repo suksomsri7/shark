@@ -466,6 +466,8 @@ export type BookReservationVM = {
   selfCancelled: boolean;
   /** TRIPS W1.4a ▸ ก้อนหมดเวลา (มีเฉพาะ state EXPIRED · ใบสั่ง W1.4 §4.2) ◂ */
   expired: BookExpiredVM | null;
+  /** TRIPS T1.6b ▸ ร้านยกเลิกรอบของการจองนี้ (ใบสั่ง T1.6b §5.2) — มีค่า ⇒ ไม่มีจ่าย/วอเชอร์/จัดการ/ตารางคืน · null = หน้าปกติ ◂ */
+  depCancel: BookDepCancelVM | null;
 };
 
 // ═══════════════ TRIPS W1.4a ▸ หน้าการจองที่หมดเวลา (ใบสั่ง W1.4 §4.2 · ภาพ 07ข) ◂ ═══════════════
@@ -496,6 +498,46 @@ export function bookLateOf(s: { paidSatang: number; refundedSatang: number; hadL
   const st = isRec(s.refund) ? s.refund.status : null;
   const status = st === "QUOTED" ? "QUOTED" : st === "APPROVED" || st === "EXECUTING" || st === "FAILED" ? "APPROVED" : st === "DONE" ? "DONE" : null;
   return { receivedSatang: s.paidSatang, refundedSatang: s.refundedSatang, heldSatang: Math.max(0, s.paidSatang - s.refundedSatang), status };
+}
+
+// ═══════════════ TRIPS T1.6b ▸ หน้าลูกค้าหลังร้านยกเลิกรอบ (ใบสั่ง T1.6b §5.2 · J6 · มติรอบ 10 L8) ◂ ═══════════════
+export type BookDepCancelState = "PENDING" | "OVERDUE" | "REFUND_REVIEW" | "REFUND_APPROVED" | "REFUND_DONE" | "CLOSED" | "AGENT";
+export type BookDepCancelVM = {
+  kind: "EXTERNAL" | "MIN_NOT_MET" | "SHOP_FAULT";
+  state: BookDepCancelState;
+  /** paid − refunded ตอนนี้ (ติดลบ ⇒ 0 · แสดงแบบไม่มีเงิน · L8) */
+  heldSatang: number;
+  /** "MOVE_DATE" ∈ ทางเลือกของรอบ */
+  canMove: boolean;
+  /** วันเส้นตาย (เวลาร้าน) · มีเฉพาะ PENDING */
+  decideByDate: string | null;
+  /** ยอดคำขอคืน · มีเฉพาะ REFUND_* */
+  refundSatang: number | null;
+};
+const DC_KINDS: readonly string[] = ["EXTERNAL", "MIN_NOT_MET", "SHOP_FAULT"];
+const DC_REFUND: Readonly<Record<string, BookDepCancelState>> = { QUOTED: "REFUND_REVIEW", APPROVED: "REFUND_APPROVED", EXECUTING: "REFUND_APPROVED", FAILED: "REFUND_APPROVED", DONE: "REFUND_DONE" };
+/**
+ * แถวผล + คำขอของรอบที่ร้านยกเลิก → สถานะที่ลูกค้าเห็น (บริสุทธิ์ · ไม่อ่านนาฬิกา) — เลยเส้นตาย = now > decideBy (N1)
+ * REFUND ⇒ ตามสถานะคำขอ (APPROVED/EXECUTING/FAILED ⇒ REFUND_APPROVED ไม่เผยขั้นภายใน) · NO_MONEY ⇒ CLOSED · เอเจนซี่/AGENCY_MONEY_HELD ⇒ AGENT · ค่าผิดรูป ⇒ null (ผู้เรียกตอบ BUSY)
+ */
+export function bookDepCancelOf(row: { kind: unknown; decideBy: unknown; options: unknown; choice: unknown; request: unknown; agent: unknown }, m: { paidSatang: unknown; refundedSatang: unknown; now: unknown; tz: unknown }): BookDepCancelVM | null {
+  const int = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+  const at = (v: unknown): number => (v instanceof Date ? v.getTime() : Number.NaN);
+  if (!isRec(row) || !isRec(m) || !DC_KINDS.includes(String(row.kind)) || !Number.isFinite(at(row.decideBy)) || !Number.isFinite(at(m.now))) return null;
+  if (!int(m.paidSatang) || !int(m.refundedSatang) || typeof row.agent !== "boolean" || typeof m.tz !== "string") return null;
+  const rq = isRec(row.request) && typeof row.request.status === "string" && int(row.request.amountSatang) ? row.request : null;
+  const state: BookDepCancelState | null =
+    row.choice === "REFUND" ? (rq ? (DC_REFUND[String(rq.status)] ?? null) : null)
+    : row.choice === "NO_MONEY" ? "CLOSED"
+    : row.choice === "AGENCY_MONEY_HELD" || (row.choice === "PENDING" && row.agent) ? "AGENT"
+    : row.choice === "PENDING" ? (at(m.now) > at(row.decideBy) ? "OVERDUE" : "PENDING")
+    : null;
+  if (!state) return null;
+  let decideByDate: string | null = null;
+  if (state === "PENDING") {
+    try { decideByDate = new Intl.DateTimeFormat("en-CA", { timeZone: m.tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(row.decideBy as Date); } catch { return null; }
+  }
+  return { kind: row.kind as BookDepCancelVM["kind"], state, heldSatang: Math.max(0, m.paidSatang - m.refundedSatang), canMove: Array.isArray(row.options) && row.options.includes("MOVE_DATE"), decideByDate, refundSatang: state.startsWith("REFUND_") && rq ? Number(rq.amountSatang) : null };
 }
 const lineIdOf = (l: Record<string, unknown>, field: string, prefix: string): string | null =>
   typeof l[field] === "string" && l[field] !== "" ? String(l[field]) : typeof l.itemRef === "string" && l.itemRef.startsWith(prefix) ? (l.itemRef.slice(prefix.length).split(":")[0] ?? null) || null : null;
