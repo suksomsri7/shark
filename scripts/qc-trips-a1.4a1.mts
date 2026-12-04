@@ -27,6 +27,7 @@ import pg from "pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import { changedOnlyByMainMerge, fromMainMerge } from "./trips-main-merge.mjs";
 import { A14A2_FILES, A14_FILES, A14_MIGRATION, A14_ORACLE, a14ControlOk, a14a2ControlOk } from "./trips-lane-a14.mjs";
+import { fromT16bLane, t16bControlOk } from "./trips-lane-t16b.mjs"; // ORACLE-EDIT T1.6b1 รอบ 2 (ผู้คุม): ไฟล์ของใบ T1.6b1 บนเลน l1 ไม่ใช่ของใบนี้
 
 const LABEL = "qc-trips-a1.4a1";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -335,7 +336,7 @@ try {
   const BASE = git(["merge-base", "HEAD", "session/trips"]).trim() || tip;
   const same = (f: string) => !!tip && git(["diff", "--name-only", tip, "--", f]).trim() === "" && git(["ls-files", "--others", "--exclude-standard", "--", f]).trim() === "" && git(["ls-files", "--", f]).trim() !== "";
   const changedFiles = (paths: string[]) => [...new Set([...git(["diff", "--name-only", BASE, "--", ...paths]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", ...paths]).split("\n")].filter(Boolean))]
-    .filter((f) => !same(f) && !fromMainMerge(ROOT, f) && !changedOnlyByMainMerge(ROOT, BASE, f));
+    .filter((f) => !same(f) && !fromMainMerge(ROOT, f) && !changedOnlyByMainMerge(ROOT, BASE, f) && !fromT16bLane(ROOT, f)); /* ORACLE-EDIT T1.6b1 รอบ 2 (ผู้คุม · แบบเดียวกับชุดอื่น): ไฟล์ของ b1 ในงบ §8.1 (fromT16bLane · เกินงบ/นอกตาราง ⇒ ยังนับ · ตัวควบคุม t16bControlOk) */
   const numstat = (f: string): [number, number] => {
     const ns = git(["diff", "--numstat", BASE, "--", f]).trim().split(/\s+/);
     if (ns[0]) return [Number(ns[0]), Number(ns[1] || 0)];
@@ -344,7 +345,7 @@ try {
   const src = (f: string) => stripComments(read(f));
   const srcFiles = (dir: string): string[] => { const d = join(ROOT, dir); return existsSync(d) ? readdirSync(d, { recursive: true }).map(String).filter((f) => /\.(ts|tsx)$/.test(f)).map((f) => `${dir}/${f}`) : []; };
   await st("S-1", `[code] ไฟล์ที่แตะ (prisma/ src/ scripts/) ⊆ ตาราง §5.2 รอบ a1 + ข้อยกเว้น §10 + ข้อสอบ ORACLE-EDIT · งบต่อกลุ่ม (เทียบ merge-base ${BASE.slice(0, 9)})`, () => {
-    ok(BASE, "ไม่มี session/trips"); ok(a14ControlOk(ROOT), "ตัวควบคุมตัวช่วยเลน");
+    ok(BASE, "ไม่มี session/trips"); ok(a14ControlOk(ROOT), "ตัวควบคุมตัวช่วยเลน"); ok(t16bControlOk(ROOT), "ตัวควบคุมตัวช่วยเลน t16b (ORACLE-EDIT T1.6b1 รอบ 2)");
     // ORACLE-EDIT A1.4a2 รอบ 1 (แผนข้อ 1 · มติ §15): หลังรวม a1 ฐาน merge-base = หลัง a1 ⇒ ไฟล์ในตาราง a2 วัดด้วยงบ a2 (A14A2_FILES) · ไฟล์ a1 อย่างเดียววัดด้วยงบ a1 เดิม · นอกทั้งสองตาราง ⇒ แดงเหมือนเดิม
     ok(a14a2ControlOk(ROOT), "ตัวควบคุมตัวช่วยเลน a2");
     const a2Files = new Set(A14A2_FILES.flatMap(([fs]) => [...fs]));
@@ -352,7 +353,7 @@ try {
     const bad = changedFiles(["prisma", "src", "scripts", "next.config.ts"]).filter((f) => !allowed.has(f) && !A14_ORACLE.includes(f));
     ok(bad.length === 0, `แตะไฟล์นอกขอบเขต: ${bad.slice(0, 6).join(", ")}`);
     const rows = [...A14A2_FILES.map((r) => [...r, "a2"] as const), ...A14_FILES.map((r) => [r[0].filter((f) => !a2Files.has(f)), r[1], r[2], "a1"] as const).filter(([fs]) => fs.length)];
-    for (const [fs, maxDel, maxAdd, tb] of rows) { let a = 0, d = 0; for (const f of fs) { if (same(f)) continue; const [x, y] = numstat(f); a += x; d += y; } ok(a <= maxAdd && d <= maxDel, `${fs.join("+")}: +${a} −${d} (จำกัด ${tb} +${maxAdd} −${maxDel})`); }
+    for (const [fs, maxDel, maxAdd, tb] of rows) { let a = 0, d = 0; for (const f of fs) { if (same(f) || fromT16bLane(ROOT, f) /* ORACLE-EDIT T1.6b1 รอบ 2 (ผู้คุม) · รวมฐานโดยผู้เขียนข้อสอบ A1.4a2: ไฟล์ของ b1 ในงบ §8.1 (fromT16bLane · เกินงบ/นอกตาราง ⇒ ยังนับ) */) continue; const [x, y] = numstat(f); a += x; d += y; } ok(a <= maxAdd && d <= maxDel, `${fs.join("+")}: +${a} −${d} (จำกัด ${tb} +${maxAdd} −${maxDel})`); }
   });
   await st("S-2", "[code] ตัวช่วยเลน trips-lane-a14 ส่งออกตาราง A14_FILES (ใช้ตารางเดียวกับข้อสอบนี้) · รายชื่อ ORACLE มีข้อสอบนี้ + ทุกชุดใน §2.3", () => {
     ok(A14_ORACLE.includes("scripts/qc-trips-a1.4a1.mts"), "ไม่มีข้อสอบนี้");
@@ -360,6 +361,7 @@ try {
     ok(A14_FILES.some(([fs]) => fs.includes(A14_MIGRATION)), "ไม่มี migration ในตาราง");
   });
   await st("S-3", "[code] ไฟล์ห้ามแตะ §5.2 (cancel-departure · booking · state · money · refund · late-payment · pricing* · snapshot · departures-core · products · agency accounts/rates-core/identity/tokens · platform agent-auth/sellables/basket · core db/scope/outbox · core/settings/** · ฟิกซ์เจอร์) ไม่เปลี่ยน", () => {
+    ok(t16bControlOk(ROOT), "ตัวควบคุมตัวช่วยเลน t16b (ORACLE-EDIT T1.6b1 รอบ 2)");
     const bad = changedFiles([...FORBIDDEN, "src/lib/core/settings", "src/app", "src/components", "src/messages"]); ok(bad.length === 0, `แตะ: ${bad.slice(0, 6).join(", ")}`);
   });
   await st("S-4", `[code] migration ${A14_MIGRATION}: มี 6 คำสั่งของ §2.1 ครบ · ไม่มี ADD COLUMN/DROP/NOT VALID/CONCURRENTLY · ไม่มี migration อื่นใหม่`, () => {

@@ -97,23 +97,58 @@ export function fromT16a2Lane(root: string, path: string): boolean {
   return ctl && rawLane(root, path);
 }
 
-/** รายงานขอบเขตของ a2 เอง (ใช้ใน qc-trips-t1.6 MV-1): ทุกไฟล์ที่ต่างจาก merge-base (รวมยังไม่ commit/ไม่ track) ต้องอยู่ในตาราง/ORACLE/ledger/scratchpad และทุกกลุ่มอยู่ในงบ */
-export function t16a2ScopeProblems(root: string): string[] {
-  const mb = git(root, ["merge-base", "HEAD", "session/trips"]).trim();
-  if (!mb) return ["หา merge-base กับ session/trips ไม่ได้"];
-  const rows = git(root, ["diff", "--numstat", mb]).split("\n").filter(Boolean).map((l) => l.split("\t"));
-  const untracked = git(root, ["ls-files", "--others", "--exclude-standard"]).split("\n").filter(Boolean);
+/** ปลายของ T1.6a2 ที่ผู้คุมรับ (มติ a2-7) — รวมเข้า session/trips แล้วที่ 8aa92df29 (3 ธ.ค. 2569) */
+export const T16A2_TIP = "4352d6c14a182782e664e497206a1ab2d8cf5a5b";
+const gitOk = (root: string, args: string[]): boolean => { try { execFileSync("git", ["-C", root, ...args], { stdio: "ignore" }); return true; } catch { return false; } };
+/**
+ * ORACLE-EDIT ผู้เขียนข้อสอบ T1.6b1 รอบ 1 (มติรอบ 2 ข.3 · 3 ธ.ค. 2569): หลัง a2 รวมเข้า session/trips แล้ว merge-base(HEAD, session/trips) ของเลนอื่น (เช่น b1) ไม่ใช่ฐานของ a2 —
+ *   ความต่างเป็นงานของใบอื่น (b1 แตะ cancel-departure.ts jobs.ts minute-jobs.ts …) ⇒ MV-1 จะตัดสินงานของ b1 ด้วยงบของ a2 (แดงผิดเจตนา)
+ *   ⇒ เมื่อ T16A2_TIP เป็นบรรพบุรุษของ session/trips: ขอบเขตของ a2 = ช่วงคงที่ merge-base(T16A2_TIP, พ่อแรกของ commit ที่รวม a2) … T16A2_TIP (ไม่นับ working tree)
+ *   ก่อนรวม (เลน a2 เอง): ตามเดิม (merge-base(HEAD, session/trips) + working tree + untracked) · งบ/ตารางตัวเดิม · ตัวควบคุม t16a2ScopeControlOk (แถวสังเคราะห์) ⇒ ตัวตัดสินยังจับไฟล์นอกตาราง/เกินงบ
+ */
+export function t16a2RangeOf(root: string): { base: string; tip: string; mode: "merged" | "lane" } | null {
+  try {
+    if (gitOk(root, ["cat-file", "-e", `${T16A2_TIP}^{commit}`]) && gitOk(root, ["merge-base", "--is-ancestor", T16A2_TIP, "session/trips"])) {
+      const m = git(root, ["rev-list", "--first-parent", "--ancestry-path", "--reverse", `${T16A2_TIP}..session/trips`]).split("\n").filter(Boolean)[0];
+      if (!m) return null;
+      const base = git(root, ["merge-base", T16A2_TIP, `${m}^1`]).trim();
+      return base ? { base, tip: T16A2_TIP, mode: "merged" } : null;
+    }
+    const mb = git(root, ["merge-base", "HEAD", "session/trips"]).trim();
+    return mb ? { base: mb, tip: "", mode: "lane" } : null;
+  } catch {
+    return null;
+  }
+}
+/** ตัวตัดสินขอบเขตของ a2 (บริสุทธิ์): แถว [ไฟล์, +, −] ⇒ รายการปัญหา (นอกตาราง · กลุ่มเกินงบ) */
+export function t16a2ProblemsOfRows(rows: readonly (readonly [string, number, number])[]): string[] {
   const bad: string[] = [];
   const sums = new Map<string, { add: number; del: number }>();
-  const visit = (f: string, add: number, del: number) => {
-    if (f.startsWith("ledger/") || f.startsWith("scratchpad/") || T16A2_ORACLE.includes(f)) return;
+  for (const [f, add, del] of rows) {
+    if (f.startsWith("ledger/") || f.startsWith("scratchpad/") || T16A2_ORACLE.includes(f)) continue;
     const row = groupOf(f);
-    if (!row) { bad.push(`นอกตาราง a2: ${f}`); return; }
+    if (!row) { bad.push(`นอกตาราง a2: ${f}`); continue; }
     const s = sums.get(row[0]) ?? { add: 0, del: 0 };
     sums.set(row[0], { add: s.add + add, del: s.del + del });
-  };
-  for (const [a, d, f] of rows) if (f) visit(f, Number(a) || 0, Number(d) || 0);
-  for (const f of untracked) { let n = 0; try { n = readFileSync(`${root}/${f}`, "utf8").split("\n").length; } catch { n = 0; } visit(f, n, 0); }
+  }
   for (const [g, s] of sums) { const row = T16A2_FILES.find(([n]) => n === g); if (row && (s.add > row[3] || s.del > row[2])) bad.push(`เกินงบ ${g} +${s.add}/−${s.del} (ได้ +${row[3]}/−${row[2]})`); }
   return bad;
+}
+/** ตัวควบคุมของตัวตัดสิน (แถวสังเคราะห์): ไฟล์นอกตาราง/เกินงบ ⇒ มีปัญหา · ในงบพอดี ⇒ ว่าง */
+export function t16a2ScopeControlOk(): boolean {
+  return t16a2ProblemsOfRows([["src/lib/platform/minute-jobs.ts", 7, 0]]).length === 1 && t16a2ProblemsOfRows([[M + "jobs.ts", 26, 0]]).length === 1
+    && t16a2ProblemsOfRows([[M + "cancel-departure.ts", 179, 13]]).length === 1 && t16a2ProblemsOfRows([[M + "cancel-departure.ts", 275, 12], [M + "jobs.ts", 25, 0], ["ledger/x.md", 999, 0]]).length === 0;
+}
+
+/** รายงานขอบเขตของ a2 เอง (ใช้ใน qc-trips-t1.6 MV-1): ทุกไฟล์ที่ต่างจากฐานของ a2 (ดู t16a2RangeOf) ต้องอยู่ในตาราง/ORACLE/ledger/scratchpad และทุกกลุ่มอยู่ในงบ */
+export function t16a2ScopeProblems(root: string): string[] {
+  const rg = t16a2RangeOf(root);
+  if (!rg) return ["หาฐานของ a2 ไม่ได้ (merge-base กับ session/trips)"];
+  if (rg.mode === "merged") {
+    const rows = git(root, ["diff", "--numstat", rg.base, rg.tip]).split("\n").filter(Boolean).map((l) => l.split("\t")).map(([a, d, f]) => [f ?? "", Number(a) || 0, Number(d) || 0] as const);
+    return t16a2ProblemsOfRows(rows);
+  }
+  const rows: (readonly [string, number, number])[] = git(root, ["diff", "--numstat", rg.base]).split("\n").filter(Boolean).map((l) => l.split("\t")).map(([a, d, f]) => [f ?? "", Number(a) || 0, Number(d) || 0] as const);
+  for (const f of git(root, ["ls-files", "--others", "--exclude-standard"]).split("\n").filter(Boolean)) { let n = 0; try { n = readFileSync(`${root}/${f}`, "utf8").split("\n").length; } catch { n = 0; } rows.push([f, n, 0]); }
+  return t16a2ProblemsOfRows(rows);
 }
