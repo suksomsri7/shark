@@ -17,6 +17,7 @@ import { TRIPS_PRICE_EXAMPLE_DEFAULT, bookProductUrl, bookShopUrl, sectionOfGrou
 import { vatRegisteredOf } from "./costs";
 import { MATERIALIZE_ACTION_MAX_CHUNKS, createSchedule, materializeSchedule, pauseSchedule } from "./departures";
 import { addDaysYmd, normalizeTimezone, stopSellBlocks, utcToLocal } from "./departures-core";
+import { expandSchedule } from "./departures-core"; // มติรอบ 14 Y1
 import { SETUP_DEFAULT_ROWS, SETUP_MSG, cutoffTextOf, differsOf, hhmmToMin, minToHhmm, productMissingOf, tokenSuffixOf, templateChangesOf } from "./onboarding-core";
 import { setupCurrentOf, setupFirstProductOf, setupSlugOf, setupStepsOf, setupTodoOf } from "./onboarding-core";
 import { applySetupTypeInput, createSetupProductInput, openSetupBookingInput, previewSetupBookingInput, saveSetupPromptpayInput, setupVMInput } from "./onboarding-core";
@@ -359,6 +360,12 @@ async function createSetupProductRun(ctx: Ctx, input: unknown, opts?: Opts): Pro
     product = await byToken();
     if (product && (await tokenDiffers(product.id))) return fail("NOT_RESUMABLE");
     if (!product) {
+      // มติรอบ 14 Y1: ตรวจก่อนเขียน — กฎวัน + วันเริ่มต้องให้รอบ ≥ 1 ในหน้าต่างที่ตัวสร้างรอบใช้ (materializeCore ใน departures.ts:
+      //   [วันเริ่ม, วันนี้ + departureHorizonDays) ขยายด้วย expandSchedule ตัวเดียวกัน · วันเริ่ม ≥ พรุ่งนี้ จึงไม่มีรอบที่ผ่านไปแล้ว)
+      //   ได้ 0 รอบ ⇒ ไม่สร้างอะไร · ชี้ช่องวันเริ่ม (0 รอบเกิดได้เมื่อช่วงจากวันเริ่มถึงขอบสั้นกว่า 7 วันเท่านั้น — วันเริ่มที่เร็วขึ้นแก้ได้ทุกกฎ)
+      const shape = { rule: v.rule, exceptions: [], dateFrom: v.dateFrom, dateTo: null, departTimeMin: hhmmToMin(v.startHhmm), capacity: v.capacity, minPax: null };
+      const win = { fromYmd: v.dateFrom, toYmdExclusive: addDaysYmd(today, typeof horizon === "number" ? horizon : 0) };
+      if (typeof horizon === "number" && expandSchedule(shape, win).length === 0) return fail("INVALID_INPUT", { field: "dateFrom" });
       resumed = false;
       const slug = setupSlugOf(v.titleTh, token);
       let r: Awaited<ReturnType<typeof createProduct>> | null = null;

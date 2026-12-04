@@ -102,7 +102,7 @@
     "defaults": {
       "title": "Set up for you from the \"{name}\" template",
       "willSet": "Will be set up from the \"{name}\" template",
-      "fold": "{n, plural, one {# setting} other {# settings}} set up for you",
+      "fold": "{n, plural, one {# setting} other {# settings}} will be set up for you",
       "foldDone": "{n, plural, one {# setting} other {# settings}} set up for you",
       "editable": "Everything can be changed",
       "default": "Default",

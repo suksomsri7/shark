@@ -72,7 +72,9 @@ export const createSetupProductInput = z
   .refine((v) => (v.clientToken === undefined) !== (v.resumeProductId === undefined), { message: "ต้องมี clientToken หรือ resumeProductId อย่างใดอย่างหนึ่ง" })
   .refine((v) => v.adultPriceSatang !== undefined || v.resumeProductId !== undefined, { message: "สร้างใหม่ต้องมีราคาผู้ใหญ่" })
   .refine((v) => v.rule.kind !== "WEEKLY" || new Set(v.rule.weekdays).size === v.rule.weekdays.length, { message: "วันซ้ำ" })
-  .refine((v) => hhmmToMin(v.startHhmm) % 15 === 0 && hhmmToMin(v.endHhmm) % 15 === 0, { message: "เวลาต้องลงช่วง 15 นาที" })
+  // มติรอบ 14 Y2: ข้อผิดชี้ช่องเวลาที่ผิด (details.field ของบริการ = path[0])
+  .refine((v) => hhmmToMin(v.startHhmm) % 15 === 0, { message: "เวลาต้องลงช่วง 15 นาที", path: ["startHhmm"] })
+  .refine((v) => hhmmToMin(v.endHhmm) % 15 === 0, { message: "เวลาต้องลงช่วง 15 นาที", path: ["endHhmm"] })
   .refine((v) => hhmmToMin(v.startHhmm) < hhmmToMin(v.endHhmm), { message: "เวลาเริ่มต้องก่อนเวลาจบ" });
 export const saveSetupPromptpayInput = z.strictObject({ unitId: ID, promptpayId: z.string().trim().min(1).max(32), displayName: z.string().trim().min(1).max(120).optional() });
 export const openSetupBookingInput = z.strictObject({
