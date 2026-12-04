@@ -26,6 +26,7 @@ import pg from "pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import { changedOnlyByMainMerge, fromMainMerge } from "./trips-main-merge.mjs";
 import { A14A2_FILES, A14_FILES, A14_ORACLE, a14ControlOk, a14a2ControlOk, a14a2FileOk } from "./trips-lane-a14.mjs";
+import { fromT16bLane } from "./trips-lane-t16b.mjs"; // ORACLE-EDIT T1.6b2 รอบ 1 (ยูเนียนตัวช่วยเลนหลังรวมฐาน)
 
 const LABEL = "qc-trips-a1.4a2";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -354,7 +355,7 @@ try {
   const BASE = git(["merge-base", "HEAD", "session/trips"]).trim() || tip;
   const same = (f: string) => !!tip && git(["diff", "--name-only", tip, "--", f]).trim() === "" && git(["ls-files", "--others", "--exclude-standard", "--", f]).trim() === "" && git(["ls-files", "--", f]).trim() !== "";
   const changedFiles = (paths: string[]) => [...new Set([...git(["diff", "--name-only", BASE, "--", ...paths]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", ...paths]).split("\n")].filter(Boolean))]
-    .filter((f) => !same(f) && !fromMainMerge(ROOT, f) && !changedOnlyByMainMerge(ROOT, BASE, f));
+    .filter((f) => !same(f) && !fromMainMerge(ROOT, f) && !changedOnlyByMainMerge(ROOT, BASE, f) && !fromT16bLane(ROOT, f) /* ORACLE-EDIT T1.6b2 รอบ 1 (รวม session/trips 502bf4cf5 เข้าเลน l1 · ยูเนียนตัวช่วยเลน): ไฟล์ของ T1.6b2 ในงบ b2 (ตัวควบคุมในตัวช่วย · เกินงบยังนับ) ไม่ใช่การแตะของ A1.4a2 */);
   const numstat = (f: string): [number, number] => {
     const ns = git(["diff", "--numstat", BASE, "--", f]).trim().split(/\s+/);
     if (ns[0]) return [Number(ns[0]), Number(ns[1] || 0)];
