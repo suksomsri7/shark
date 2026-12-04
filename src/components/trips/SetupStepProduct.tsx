@@ -97,7 +97,7 @@ export default function SetupStepProduct({ vm, base, unitSlug, defaults, token }
       } else if (r.ok || (r.code === "NOT_RESUMABLE" && !resume)) {
         // X1: 0 รอบ = ไม่สำเร็จ + บอกเหตุ · ทาง token ชนทริปที่ครบแล้ว ⇒ บอกเหตุ + token ใหม่ + โหลดสถานะใหม่ (ค่าที่กรอกยังอยู่ ไม่ทิ้งเงียบ)
         setPart(null);
-        setErr(r.ok ? t(r.complete ? "setup.zeroHas" : "setup.zeroNone") : t("setup.err.TOKEN_DONE"));
+        setErr(r.ok ? t(r.complete ? "setup.zeroHas" : "setup.zeroNone") : `${t("setup.err.TOKEN_DONE")} · ${t("setup.err.tokenDoneNotSaved")}`); // Z3b
         if (!r.ok) setTokenDone(true); // Z3: token คงไว้ — ทริปอื่นต้องมาจาก "เพิ่มทริปใหม่ด้วยตัวช่วย" (openNew ออก token ใหม่)
         router.refresh();
       } else if (r.code === "PART_FAILED") setPart({ out: r, resume });
@@ -195,9 +195,9 @@ export default function SetupStepProduct({ vm, base, unitSlug, defaults, token }
       {kept ? null : (
         <label data-testid="trips-setup-f-child" data-derived={String(!childEdited && vm.childPct !== null)} className={LBL}>
           {t("setup.f.child")}
-          <span className="relative flex min-w-0 flex-col gap-1 sm:flex-row sm:items-center">
+          <span className="flex min-w-0 flex-col gap-1">
             <BahtInput className={INPUT} inputMode="decimal" aria-invalid={!!fe.child} aria-describedby={fe.child ? "trips-setup-fe-child" : undefined} value={childEdited ? f.child : derived} onChange={(e) => editChild(e.target.value)} />
-            {!childEdited && vm.childPct !== null ? <span className="text-sm text-[color:var(--color-muted)] sm:pointer-events-none sm:absolute sm:right-2 sm:rounded-md sm:border sm:border-[color:var(--color-line)] sm:px-1.5">{t("setup.f.childPct", { pct: vm.childPct })}</span> : null}
+            {!childEdited && vm.childPct !== null ? <span className="text-sm text-[color:var(--color-muted)]">{t("setup.f.childPct", { pct: vm.childPct })}</span> : null}
           </span>
           <FieldErr id="trips-setup-fe-child" text={fe.child} />
         </label>

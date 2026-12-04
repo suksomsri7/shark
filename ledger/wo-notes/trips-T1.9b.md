@@ -145,3 +145,9 @@
 - ภาพ Z1: ไม่ได้รัน build/เซิร์ฟเวอร์ (สคริปต์ build-l3 source `.env.qc-trips` = ห้ามสำหรับผู้สร้าง) · ตรวจแทนด้วยหน้า static ที่ใช้ CSS ที่คอมไพล์แล้วของ build เดิม + โครง DOM เดียวกันที่ 390 (`/root/trips-runs/l3-t19b-b9/vis/{before,after}-{th,en}.png`): ก่อน = ช่องเวลา scrollWidth 41 > clientWidth 39 + ป้ายทับช่องเด็ก · หลัง = 51/51 · ป้ายไม่ทับ · เอกสารไม่ล้น (390/390) — ต้องให้นักล่า/ผู้คุมดูบน build จริง
 - งบเทียบ merge-base 2001d4d08: `onboarding.ts` +107/−9 (≤ +135/−12) · `onboarding-core.ts` +23/−4 (≤ +50/−4 · ลบชนเพดานพอดี) · ไฟล์จอ +18/−11 รวมเทียบ ad4464abd (≤ +45) · `SetupStepProduct.tsx` 299 (เพดานต่อไฟล์ 300) · `trips.json` +7/−3 ต่อไฟล์ (≤ +8)
 - ผลรัน (`/root/trips-runs/l3-t19b-b9/`): t1.9b 123/124 — แดง **X1f-3 = ตรึงพฤติกรรมเดิม**: ตรวจค่าช่องผู้ใหญ่หลังถูกปฏิเสธ = "1234" แต่ Z1(ค) ให้แสดง "1,234" เมื่อไม่อยู่ในช่อง (ค่าที่ส่งไม่เปลี่ยน) ⇒ ข้อสอบรอบ 6 ปรับ · t1.9 139/139 · typecheck 0 exit 0 · fitness 54/54
+
+## K. ผู้สร้าง r10 (มติรอบ 16 · Z1b Z3b)
+- **Z1b** `SetupStepProduct.tsx:198-200` ป้ายราคาเด็กเป็นบรรทัดช่วยใต้ช่องทุกความกว้าง (กล่อง `flex min-w-0 flex-col gap-1` · ป้าย `text-sm` สีจาง · ไม่มี absolute/sm: บนป้ายหรือกล่อง)
+- **Z3b** `SetupStepProduct.tsx:100` TOKEN_DONE ⇒ ข้อความเดิม + " · " + `setup.err.tokenDoneNotSaved` (th/en ตามมติ · `trips.json:270`)
+- ผลรัน (`/root/trips-runs/l3-t19b-b10/`): t1.9b 135/136 — แดง **Z1-1 = ตรึงแบบจอกว้างเดิม** (`sm:absolute …`) ตามที่ผู้คุมคาด · ไม่แก้ข้อสอบ
+- typecheck 0 exit 0 · fitness 54/54

@@ -267,6 +267,7 @@
       "NO_PRICE": "This trip has no adult price yet — set one before opening bookings",
       "NET": "The connection dropped or took too long — check your internet and press again (nothing is created twice)",
       "TOKEN_DONE": "The trip from your earlier request is already complete — see the products page. To add a new trip, press \"Add another trip with the helper\"",
+      "tokenDoneNotSaved": "The values you just changed were not saved — edit them on the product page",
       "BUSY": "That didn't go through — please try again in a moment",
       "STATE_CONFLICT": "The shop's current settings do not allow this step — change them in Settings, then come back",
       "horizonOff": "This shop has turned off creating departures in advance, so the helper cannot create departures — turn it on in Settings › Selling, then come back"
