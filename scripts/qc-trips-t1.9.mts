@@ -452,7 +452,8 @@ try {
     // ORACLE-EDIT T1.9b รอบ 3 (มติรอบ 10/11): onboarding.ts รวม ≤ +75/−8 — +76/−0 · +75/−9 ⇒ ไม่ยกเว้น · +75/−8 ⇒ ยกเว้น
     // ORACLE-EDIT T1.9b รอบ 4 (มติรอบ 13): onboarding.ts รวม ≤ +100/−10 — +101/−0 · +100/−11 ⇒ ไม่ยกเว้น · +100/−10 ⇒ ยกเว้น
     // ORACLE-EDIT T1.9b รอบ 5 (มติรอบ 14): onboarding.ts รวม ≤ +115/−10 · core ≤ +40/−4 — +116/−0 · +115/−11 · +41/−0 · +40/−5 ⇒ ไม่ยกเว้น · พอดี ⇒ ยกเว้น
-    eq([t19bBudgetOk(SVC, 116, 0), t19bBudgetOk(SVC, 115, 11), t19bBudgetOk(SVC, 115, 10), t19bBudgetOk(CORE, 41, 0), t19bBudgetOk(CORE, 40, 5), t19bBudgetOk(CORE, 40, 4), t19bBudgetOk(M + "onboarding-labels.ts", 41, 0), t19bBudgetOk(M + "onboarding-labels.ts", 40, 0),
+    // ORACLE-EDIT T1.9b รอบ 6 (มติรอบ 15): onboarding.ts ≤ +135/−12 · core ≤ +50/−4
+    eq([t19bBudgetOk(SVC, 136, 0), t19bBudgetOk(SVC, 135, 13), t19bBudgetOk(SVC, 135, 12), t19bBudgetOk(CORE, 51, 0), t19bBudgetOk(CORE, 50, 5), t19bBudgetOk(CORE, 50, 4), t19bBudgetOk(M + "onboarding-labels.ts", 41, 0), t19bBudgetOk(M + "onboarding-labels.ts", 40, 0),
       t19bBudgetOk(M + "products.ts", 1, 0), t19bBudgetOk("src/components/trips/ProductsScreen.tsx", 7, 0), t19bBudgetOk(ACT, 1, 0)],
       [false, false, true, false, false, true, false, true, false, false, false], "ตัวควบคุม t19bBudgetOk");
     const allowed = new Set(A_FILES.map(([f]) => f));

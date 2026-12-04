@@ -24,6 +24,7 @@
 // ORACLE-EDIT รอบ 2 (ผู้เขียนข้อสอบ · 3 ธ.ค. 2569 · มติรอบ 7–9): งบรอบ 8+9 (B_FILES · S-1 S-4 · onboarding-labels.ts) · UI-12 ตาม V9 · testid trips-setup-open-product (V2) · ส่วน R2: U2-1 W1-1 V6-1 W2-1 W3-1 V1-1…V1-4 V2-1 V3-1 V4-1 V5-1 V7-1 V8-1 V10-1 V11-1 V12-1…V12-3 · ฟิกซ์เจอร์ + 13 หน่วย
 // ORACLE-EDIT รอบ 4 (ผู้เขียนข้อสอบ · 4 ธ.ค. 2569 · มติรอบ 12–13): งบใหม่ (B_FILES · S-1 S-4) · กลุ่ม X1a–X1f (กุญแจกันซ้ำเทียบเนื้อหา · ลำดับนักล่า · พร้อมกัน · 0 รอบ) · X4 (ชี้ช่อง) · XV (X3 X5 X6 X7) · ร้านชั่วคราว tX · เครื่องเรนเดอร์สด (กดปุ่มจริง)
 // ORACLE-EDIT รอบ 5 (ผู้เขียนข้อสอบ · 4 ธ.ค. 2569 · มติรอบ 14): งบ core ≤ +40/−4 · onboarding.ts ≤ +115/−10 (B_FILES · S-1 S-4) · X1f ใหม่ตาม Y1 (ปฏิเสธก่อนเขียน · ตัวตรวจ ⇔ ตัวสร้างรอบ 28 ชุด · จอชี้ช่องวันเริ่ม) · หน่วยทิ้ง x1g · XV-5 แถบพับสองสถานะต่างกันจากข้อความต้นทาง (Y3)
+// ORACLE-EDIT รอบ 6 (ผู้เขียนข้อสอบ · 4 ธ.ค. 2569 · มติรอบ 15): รวมฐาน e81a24918 (T1.6b1) · งบ onboarding.ts +135/−12 · core +50/−4 · จอ +45 (ต่อไฟล์ + ผลรวมส่วนเพิ่ม r9 ≤ 45) · ข้อความ +8 · X1f-3 ผู้ใหญ่ "1,234" นอกช่อง · X1f reason Z4 · X1g จอ fromWeekday · กลุ่ม Z (Z-0 Z1-1 Z1-2 Z2-1 Z2-2th/en Z2-3 Z3-1 Z4-1 Z5-th/en) · หน่วย x1h x2s x2h x2r x3 · ร้าน Z5 สองร้าน
 // ผลที่ถูกต้องก่อนมีจอ: PC เขียว · S-1 S-3 S-4 เขียว (ขอบเขต: ยังไม่มีการแตะ + ตัวควบคุมพิสูจน์ว่าแดงได้) · AC PV-1 เขียว (ชั้น action ของ T1.9a ที่จอเรียก — ข้อถดถอย) · ที่เหลือ notBuilt
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -139,11 +140,12 @@ const SVC_LABELS = "src/lib/modules/trips/onboarding-labels.ts"; // ORACLE-EDIT 
 const B_FILES: [string, number, number][] = [
   // ORACLE-EDIT รอบ 2 (มติรอบ 8 งบใหม่): หน้า ≤ +80 · จอ ≤ +260 ต่อไฟล์ · Parts ≤ +230 · ข้อความ ≤ +275
   // ORACLE-EDIT รอบ 4 (มติรอบ 12): จอ Setup*.tsx ≤ +300 ต่อไฟล์ · SetupParts ≤ +270 · ข้อความ ≤ +290 ต่อไฟล์
-  [PAGE, 0, 80], [TRIPS_INDEX, 2, 10], [UNIT_PAGE, 0, 1], [PROD_PAGE, 0, 6], [PS, 0, 6], [WIZ, 0, 300],
-  [STEP_FILES[0], 0, 300], [STEP_FILES[1], 0, 300], [STEP_FILES[2], 0, 300], [STEP_FILES[3], 0, 300], [PARTS, 0, 270],
-  [MSG_TH, 0, 290], [MSG_EN, 0, 290], [INV, 0, 600], [VIS, 2, 50], // ORACLE-EDIT รอบ 1: ข้อความ ≤ +260/−0 (มติรอบ 6 T1) · รอบ 2: ≤ +275 (มติรอบ 8) · รอบ 4: ≤ +290 (มติรอบ 12)
+  // ORACLE-EDIT รอบ 6 (มติรอบ 15): จอตัวช่วย +45 บนเพดานเดิม (ต่อไฟล์ 345 · Parts 315 · หน้า 125) + ผลรวมส่วนเพิ่มของ r9 (เทียบ commit มติรอบ 15) ≤ 45 (S-1) · ข้อความ +8 ต่อไฟล์ (≤ +298)
+  [PAGE, 0, 125], [TRIPS_INDEX, 2, 10], [UNIT_PAGE, 0, 1], [PROD_PAGE, 0, 6], [PS, 0, 6], [WIZ, 0, 345],
+  [STEP_FILES[0], 0, 345], [STEP_FILES[1], 0, 345], [STEP_FILES[2], 0, 345], [STEP_FILES[3], 0, 345], [PARTS, 0, 315],
+  [MSG_TH, 0, 298], [MSG_EN, 0, 298], [INV, 0, 600], [VIS, 2, 50], // ORACLE-EDIT รอบ 1: ข้อความ ≤ +260/−0 (มติรอบ 6 T1) · รอบ 2: ≤ +275 (มติรอบ 8) · รอบ 4: ≤ +290 (มติรอบ 12)
   // ORACLE-EDIT รอบ 1: ข้อยกเว้นบริการรอบ b (มติรอบ 5 R1 + รอบ 6 T3 · รวมทั้งรอบ) · รอบ 2: core ≤ +30/−4 (มติรอบ 8) · onboarding.ts ≤ +62/−6 (มติรอบ 9 W2) · onboarding-labels.ts ใหม่ ≤ +40 (V11)
-  [SVC_CORE, 4, 40], [SVC_MAIN, 10, 115], [SVC_LABELS, 0, 40], // ORACLE-EDIT รอบ 5: มติรอบ 14 (core ≤ +40/−4 · onboarding.ts ≤ +115/−10) · ORACLE-EDIT รอบ 3: onboarding.ts รวม ≤ +75/−8 (มติรอบ 10/11) · รอบ 4: ≤ +100/−10 (มติรอบ 13)
+  [SVC_CORE, 4, 50], [SVC_MAIN, 12, 135], [SVC_LABELS, 0, 40], // ORACLE-EDIT รอบ 6: มติรอบ 15 (core ≤ +50/−4 · onboarding.ts ≤ +135/−12) · ORACLE-EDIT รอบ 5: มติรอบ 14 (core ≤ +40/−4 · onboarding.ts ≤ +115/−10) · ORACLE-EDIT รอบ 3: onboarding.ts รวม ≤ +75/−8 (มติรอบ 10/11) · รอบ 4: ≤ +100/−10 (มติรอบ 13)
 ];
 /** ไฟล์ของผู้เขียนข้อสอบ/ผู้คุม (ไม่นับเป็นการแตะของ builder) */
 const ORACLE_FILES = new Set<string>([...T19_ORACLE, "scripts/qc-trips-t1.9b.mts", "scripts/trips-lane-t19.mts"]);
@@ -544,12 +546,13 @@ try {
     ok(BASE, "ไม่มี session/trips");
     // ตัวควบคุม (1) ตัวจัดกลุ่ม: นอกตาราง/เกินงบ ⇒ แดง · ในงบ ⇒ เขียว
     eq(scopeBad([PS, "src/lib/modules/trips/products.ts", "src/app/app/u/[unitSlug]/trips/layout.tsx"]), ["src/lib/modules/trips/products.ts", "src/app/app/u/[unitSlug]/trips/layout.tsx"], "ตัวควบคุม scopeBad");
-    eq([budgetBad(PS, 7, 0), budgetBad(PS, 6, 1), budgetBad(PS, 6, 0), budgetBad(PARTS, 271, 0), budgetBad(PARTS, 270, 0), budgetBad(TRIPS_INDEX, 10, 2)], [true, true, false, true, false, false], "ตัวควบคุม budgetBad"); // ORACLE-EDIT รอบ 4: Parts +270
+    eq([budgetBad(PS, 7, 0), budgetBad(PS, 6, 1), budgetBad(PS, 6, 0), budgetBad(PARTS, 316, 0), budgetBad(PARTS, 315, 0), budgetBad(TRIPS_INDEX, 10, 2)], [true, true, false, true, false, false], "ตัวควบคุม budgetBad"); // ORACLE-EDIT รอบ 4: Parts +270
     // ORACLE-EDIT รอบ 2 (มติรอบ 8 + 9): ขอบงบใหม่ — เกินหนึ่งบรรทัด ⇒ แดง · พอดี ⇒ เขียว · บริการ trips อื่นยังนอกตาราง
     // ORACLE-EDIT รอบ 4 (มติรอบ 12–13): ขอบ onboarding.ts +100/−10 · ข้อความ +290 · จอ +300
     // ORACLE-EDIT รอบ 5 (มติรอบ 14): ขอบ core +40/−4 · onboarding.ts +115/−10
-    eq([budgetBad(SVC_CORE, 41, 0), budgetBad(SVC_CORE, 40, 5), budgetBad(SVC_CORE, 40, 4), budgetBad(SVC_MAIN, 116, 0), budgetBad(SVC_MAIN, 115, 11), budgetBad(SVC_MAIN, 115, 10), budgetBad(MSG_TH, 291, 0), budgetBad(MSG_EN, 290, 0), budgetBad(MSG_EN, 290, 1),
-      budgetBad(SVC_LABELS, 41, 0), budgetBad(SVC_LABELS, 40, 1), budgetBad(SVC_LABELS, 40, 0), budgetBad(PAGE, 81, 0), budgetBad(PAGE, 80, 0), ...[WIZ, ...STEP_FILES].flatMap((f) => [budgetBad(f, 301, 0), budgetBad(f, 300, 0)])],
+    // ORACLE-EDIT รอบ 6 (มติรอบ 15): core +50/−4 · onboarding.ts +135/−12 · ข้อความ +298 · จอ +345 · หน้า +125
+    eq([budgetBad(SVC_CORE, 51, 0), budgetBad(SVC_CORE, 50, 5), budgetBad(SVC_CORE, 50, 4), budgetBad(SVC_MAIN, 136, 0), budgetBad(SVC_MAIN, 135, 13), budgetBad(SVC_MAIN, 135, 12), budgetBad(MSG_TH, 299, 0), budgetBad(MSG_EN, 298, 0), budgetBad(MSG_EN, 298, 1),
+      budgetBad(SVC_LABELS, 41, 0), budgetBad(SVC_LABELS, 40, 1), budgetBad(SVC_LABELS, 40, 0), budgetBad(PAGE, 126, 0), budgetBad(PAGE, 125, 0), ...[WIZ, ...STEP_FILES].flatMap((f) => [budgetBad(f, 346, 0), budgetBad(f, 345, 0)])],
       [true, true, false, true, true, false, true, false, true, true, true, false, true, false, ...[WIZ, ...STEP_FILES].flatMap(() => [true, false])], "ตัวควบคุมงบรอบ 8 + 9");
     eq(scopeBad(["src/lib/modules/trips/onboarding-actions.ts", "src/lib/modules/trips/prices.ts", SVC_MAIN, SVC_LABELS, "src/lib/modules/trips/onboarding-labels2.ts", "src/components/trips/setup-labels.ts"]), ["src/lib/modules/trips/onboarding-actions.ts", "src/lib/modules/trips/prices.ts", "src/lib/modules/trips/onboarding-labels2.ts", "src/components/trips/setup-labels.ts"], "ตัวควบคุม scopeBad บริการ (รอบ 2: ไฟล์ใหม่ที่อนุญาตมีไฟล์เดียว)");
     // ตัวควบคุม (2) เส้น git จริง: จากก่อน T1.9a (พ่อของ commit แรกที่มี onboarding.ts) ⇒ เห็น onboarding.ts ⇒ scopeBad แดง
@@ -570,6 +573,11 @@ try {
     const ch = changedFiles(); const out = scopeBad(ch); ok(out.length === 0, `แตะไฟล์นอกขอบเขต: ${out.slice(0, 8).join(", ")}`);
     const over = ch.map((f) => { const [a, d] = numstat(f); return budgetBad(f, a, d) ? `${f} +${a}/−${d}` : ""; }).filter(Boolean); ok(over.length === 0, `เกินงบ: ${over.join(" · ")}`);
     INFO.push(`S-1 ไฟล์รอบ b ที่แตะ: ${ch.join(", ") || "ยังไม่มี"}`);
+    // ORACLE-EDIT รอบ 6 (มติรอบ 15): ผลรวมบรรทัดที่เพิ่มในไฟล์จอตัวช่วย (หน้า · Wizard · Step* · Parts) ตั้งแต่ commit มติรอบ 15 (ad4464abd) ≤ 45 · ตัวควบคุม: 46 ⇒ แดง · 45 ⇒ เขียว
+    const R15 = "ad4464abd"; const r9CapOk = (n: number) => Number.isFinite(n) && n <= 45; eq([r9CapOk(46), r9CapOk(45)], [false, true], "ตัวควบคุมเพดานรวม r9");
+    const r15Full = git(["rev-parse", "--verify", `${R15}^{commit}`]).trim(); ok(r15Full && git(["merge-base", r15Full, "HEAD"]).trim() === r15Full, `ไม่มี commit มติรอบ 15 ${R15} ในประวัติ HEAD`);
+    const r9Add = NEW_UI.map((f) => Number(git(["diff", "--numstat", R15, "HEAD", "--", lit(f)]).trim().split(/\s+/)[0] || 0)).reduce((a, b) => a + b, 0);
+    INFO.push(`S-1 ส่วนเพิ่มจอตัวช่วยตั้งแต่มติรอบ 15: +${r9Add} (≤ 45)`); ok(r9CapOk(r9Add), `จอตัวช่วยเพิ่ม +${r9Add} ตั้งแต่ ${R15} (เพดานรวม 45)`);
   });
   /** ProductsScreen: เพิ่มอย่างเดียว · ทุกบรรทัดที่เพิ่มอยู่ในกล่องว่าง (ตั้งแต่ list.items.length === 0 ถึง ") : (") หรือเป็นการประกาศ/รับ prop canSetup · ปุ่มอยู่ในกล่อง */
   const psSpotIssues = (lines: string[], added: Set<number>, deleted: number): string[] => {
@@ -604,7 +612,8 @@ try {
     const svcExempt = (f: string, a: number, d: number) => (f === SVC_CORE || f === SVC_MAIN || f === SVC_LABELS) && !budgetBad(f, a, d);
     // ORACLE-EDIT รอบ 3 (มติรอบ 10/11): onboarding.ts ≤ +75/−8 · รอบ 4 (มติรอบ 13): ≤ +100/−10 — +101/−0 · +100/−11 ⇒ ไม่ยกเว้น
     // ORACLE-EDIT รอบ 5 (มติรอบ 14): onboarding.ts ≤ +115/−10 · core ≤ +40/−4 — +116/−0 · +115/−11 · +40/−5 ⇒ ไม่ยกเว้น
-    eq([svcExempt(SVC_MAIN, 115, 10), svcExempt(SVC_MAIN, 116, 0), svcExempt(SVC_MAIN, 115, 11), svcExempt(SVC_CORE, 40, 5), svcExempt(SVC_LABELS, 40, 0), svcExempt(SVC_LABELS, 41, 0), svcExempt("src/lib/modules/trips/onboarding-actions.ts", 1, 0), svcExempt("src/lib/modules/trips/prices.ts", 0, 0), svcExempt(SVC_CORE, 41, 0), svcExempt(SVC_CORE, 40, 4)],
+    // ORACLE-EDIT รอบ 6 (มติรอบ 15): onboarding.ts ≤ +135/−12 · core ≤ +50/−4
+    eq([svcExempt(SVC_MAIN, 135, 12), svcExempt(SVC_MAIN, 136, 0), svcExempt(SVC_MAIN, 135, 13), svcExempt(SVC_CORE, 50, 5), svcExempt(SVC_LABELS, 40, 0), svcExempt(SVC_LABELS, 41, 0), svcExempt("src/lib/modules/trips/onboarding-actions.ts", 1, 0), svcExempt("src/lib/modules/trips/prices.ts", 0, 0), svcExempt(SVC_CORE, 51, 0), svcExempt(SVC_CORE, 50, 4)],
       [true, false, false, false, true, false, false, false, false, true], "ตัวควบคุมข้อยกเว้น R1+T3 · รอบ 8 + 9 + 10");
     const hit = changedFiles().filter((f) => re.some((x) => x.test(f)) && !svcExempt(f, ...numstat(f))); ok(hit.length === 0, `แตะ: ${hit.slice(0, 6).map((f) => `${f} +${numstat(f).join("/−")}`).join(", ")}`);
   });
@@ -1214,7 +1223,8 @@ try {
     const prev = LIVE.inside; LIVE.inside = { store, i: 0 };
     try { return C(props); } finally { LIVE.inside = prev; }
   });
-  for (const C of [SSP, SST, SSL]) if (C) wrapLive(C);
+  const SSPAY = compOf(await tryImport("@/components/trips/SetupStepPay")); // ORACLE-EDIT รอบ 6 (Z5): สถานะของขั้น 3 (เลขพร้อมเพย์ · ข้อความผิด) ต้องค้างข้ามการเรนเดอร์ซ้ำ
+  for (const C of [SSP, SST, SSL, SSPAY]) if (C) wrapLive(C);
   /** คอมโพเนนต์ภายใน (ไม่ส่งออก) ที่ถือสถานะของปุ่ม — จับจากชื่อฟังก์ชันตอนสร้าง element (LinkCard ของ SetupStepLink: สถานะ copied) */
   const LIVE_INNER = new Set(["LinkCard"]);
   const ORIG: { useState?: AnyFn; jsx: [Rec, string, AnyFn][] } = { jsx: [] };
@@ -1333,8 +1343,10 @@ try {
   try {
     await insertRow("Tenant", { id: tX, name: "ร้านคิวซี X1 ทดสอบ", slug: `${SLUG}${STAMP}-x`, status: "ACTIVE", updatedAt: new Date() }); tenantIds.push(tX); USER_DATA.push("ร้านคิวซี X1 ทดสอบ");
     await mkUser(tX, "xowner", "OWNER");
-    for (const k of ["x1a", "x1b", "x1c", "x1d", "x1e", "x1f", "x1g", "x4", "x5"]) /* ORACLE-EDIT รอบ 5: + x1g (หน่วยทิ้งของ X1f-1/2) */ { await mkUnit(tX, k, `หน่วยคิวซี ${k}`); await applyCore(tX, U[k]!.id, USR.xowner!.id, "DIVE_SHOP"); }
+    for (const k of ["x1a", "x1b", "x1c", "x1d", "x1e", "x1f", "x1g", "x1h", "x2s", "x2h", "x2r", "x3", "x4", "x5"]) /* ORACLE-EDIT รอบ 5: + x1g (หน่วยทิ้งของ X1f-1/2) · รอบ 6: + x1h (Z4 จอ) x2s x2h x2r (Z2) x3 (Z3) */ { await mkUnit(tX, k, `หน่วยคิวซี ${k}`); await applyCore(tX, U[k]!.id, USR.xowner!.id, "DIVE_SHOP"); }
     await mkUnit(tX, "xnew", "หน่วยคิวซี ยังไม่เลือกประเภท");
+    // ORACLE-EDIT รอบ 6 (Z5): ร้านใหม่ 2 ร้าน (ไม่มี PaymentProfile) สำหรับผู้แพ้พร้อมเพย์ th/en
+    for (const [i, uk, ok2] of [[1, "zp1", "zq1"], [2, "zp2", "zq2"]] as const) { const t = rid(`tz${i}`); await insertRow("Tenant", { id: t, name: `ร้านคิวซี Z5 ${i}`, slug: `${SLUG}${STAMP}-z${i}`, status: "ACTIVE", updatedAt: new Date() }); tenantIds.push(t); USER_DATA.push(`ร้านคิวซี Z5 ${i}`); await mkUser(t, ok2, "OWNER"); await mkUnit(t, uk, `หน่วยคิวซี ${uk}`); await applyCore(t, U[uk]!.id, USR[ok2]!.id, "DIVE_SHOP"); }
   } catch (e) { XFX = errMsg(e); console.log(`  ⚠️ ตั้งร้าน tX ไม่สำเร็จ: ${XFX}`); }
 
   await group("X1a", "X1 เล่นซ้ำ: token เดิม + ข้อมูลเดิม ⇒ สำเร็จแบบเล่นซ้ำ (มติรอบ 13)", pageBuilt, async () => {
@@ -1478,6 +1490,8 @@ try {
         const n0 = (await prodsIn("x1g")).length; const f0 = await fingerprint([tX]);
         const r = await svc("createSetupProduct", XCTX(), { unitId: U.x1g!.id, clientToken: tokX(), ...SVCF({ titleTh: `X1F ${what}`, ...o }) });
         ok(r.ok === false && r.code === "INVALID_INPUT" && asRec(r.details)?.field === "dateFrom", `${what}: ได้ ${fmt(r)}`);
+        // ORACLE-EDIT รอบ 6 (มติรอบ 15 Z4): รายสัปดาห์ 0 รอบ ⇒ reason NO_WEEKDAY_IN_WINDOW · รายวัน ⇒ ไม่มี reason (ข้อความเดิม)
+        eq(asRec(r.details)?.reason, asRec(o.rule)?.kind === "WEEKLY" ? "NO_WEEKDAY_IN_WINDOW" : undefined, `${what}: details.reason`);
         eq(fpDiff(f0, await fingerprint([tX])), [], `${what}: แถวเปลี่ยน`); eq((await prodsIn("x1g")).length, n0, `${what}: สินค้าใหม่`);
         const c = await svc("createSetupProduct", XCTX(), { unitId: U.x1g!.id, clientToken: tokX(), ...SVCF({ titleTh: `X1F ${what} ตัวควบคุม`, ...o, dateFrom: ymdAdd(String(o.dateFrom), -7) }) });
         ok(c.ok === true && Number(c.departuresCreated) > 0, `${what} ตัวควบคุม (เร็วขึ้น 7 วัน): ${fmt(c)}`); ok((await futureDeps(String(c.productId))) > 0, `${what} ตัวควบคุม: ไม่มีรอบในฐาน`);
@@ -1499,6 +1513,7 @@ try {
           } else {
             rej++; if (wds && k > 0) rejWeeklyInside++;
             if (!(r.code === "INVALID_INPUT" && asRec(r.details)?.field === "dateFrom")) bad.push(`${tag}: ปฏิเสธด้วย ${fmt(r)}`);
+            if (asRec(r.details)?.reason !== (wds ? "NO_WEEKDAY_IN_WINDOW" : undefined)) bad.push(`${tag}: reason ${fmt(asRec(r.details)?.reason)} (มติรอบ 15 Z4)`); // ORACLE-EDIT รอบ 6
             if (want > 0) bad.push(`${tag}: ตัวตรวจปฏิเสธ แต่คาดหมาย ${want} รอบ`);
             if ((await prodsIn("x1g")).length !== n0) bad.push(`${tag}: ปฏิเสธแต่มีสินค้าใหม่`);
           }
@@ -1521,14 +1536,36 @@ try {
       const ids = [...form.matchAll(/id="(trips-setup-fe-[a-z]+)"/g)].map((m) => m[1]); eq(ids, ["trips-setup-fe-from"], "ข้อความรายช่องที่แสดง");
       eq(decode(/id="trips-setup-fe-from"[^>]*>([^<]*)</.exec(form)?.[1] ?? ""), TR("th")("setup.fe.from"), "ข้อความใต้ช่องวันเริ่ม");
       ok(byTestid(form, "trips-setup-f-from").includes('id="trips-setup-fe-from"'), "ข้อความวันเริ่มไม่อยู่ใต้ช่องวันเริ่ม");
-      eq(["trips-setup-f-title", "trips-setup-f-adult", "trips-setup-f-capacity", "trips-setup-f-start", "trips-setup-f-end", "trips-setup-f-from"].map(valIn), [F.title, F.adult, F.capacity, F.start, F.end, edge], "ค่าที่กรอกหลังถูกปฏิเสธ");
+      // ORACLE-EDIT รอบ 6 (มติรอบ 15 Z1ค): ราคาผู้ใหญ่นอกช่อง (ไม่ได้โฟกัส) แสดงมีจุลภาค "1,234" · ระหว่างโฟกัสแสดงค่าที่พิมพ์ "1234" · ค่าที่ส่งไม่เปลี่ยน (ตรวจราคาในฐานหลังสร้าง)
+      eq(["trips-setup-f-title", "trips-setup-f-adult", "trips-setup-f-capacity", "trips-setup-f-start", "trips-setup-f-end", "trips-setup-f-from"].map(valIn), [F.title, "1,234", F.capacity, F.start, F.end, edge], "ค่าที่กรอกหลังถูกปฏิเสธ (ผู้ใหญ่นอกช่อง = มีจุลภาค)");
+      const adultInp = () => [propsByTid("trips-setup-f-adult"), ...kids(propsByTid("trips-setup-f-adult"))].find((x) => typeof x?.onChange === "function");
+      ok(typeof adultInp()?.onFocus === "function" && typeof adultInp()?.onBlur === "function", "ช่องผู้ใหญ่ไม่มี onFocus/onBlur");
+      (adultInp()!.onFocus as AnyFn)({ target: {}, currentTarget: {} }); liveWrap(s); eq(valIn("trips-setup-f-adult"), F.adult, "ผู้ใหญ่ระหว่างโฟกัส (ค่าที่พิมพ์)");
+      (adultInp()!.onBlur as AnyFn)({ target: {}, currentTarget: {} }); liveWrap(s); eq(valIn("trips-setup-f-adult"), "1,234", "ผู้ใหญ่หลังออกจากช่อง");
       liveType("trips-setup-f-from", TOMORROW); liveWrap(s); eq(valIn("trips-setup-f-from"), TOMORROW, "แก้วันเริ่ม");
       const r2 = await liveSubmit(s); const ps = await prodsIn("x1f"); const nd = ps.length === n0 + 1 ? await futureDeps(ps[ps.length - 1]!.id) : 0;
       ok(ps.length === n0 + 1 && nd > 0 && okBar(r2.after) !== "", `หลังแก้วัน: สินค้า ${ps.length - n0} · รอบ ${nd} · แถบ="${okBar(r2.after)}" · ข้อความ="${unent(byTestid(r2.after, "trips-setup-form")).slice(-200)}"`);
+      eq((await q<{ a: string }>(`SELECT p."amountMinor"::text AS a FROM "TripPrice" p JOIN "TripPaxType" x ON x.id = p."paxTypeId" WHERE p."productId" = $1 AND x.code = 'ADULT' AND p."optionId" IS NULL AND p."seasonId" IS NULL AND p."departureId" IS NULL`, [ps[ps.length - 1]!.id])).map((r) => r.a), ["123400"], "ราคาผู้ใหญ่ที่ส่ง (Z1ค: ค่าที่ส่งไม่เปลี่ยน)"); // ORACLE-EDIT รอบ 6
     });
   });
 
   // ═══════════════ X4 ข้อผิดรายช่อง ═══════════════
+  // ORACLE-EDIT รอบ 6 (มติรอบ 15 Z4): จอ รายสัปดาห์ 0 รอบ ⇒ ข้อความ setup.fe.fromWeekday ใต้ช่องวันเริ่ม (รายวันคง setup.fe.from — X1f-3)
+  await group("X1g", "Z4 จอ: รายสัปดาห์ที่วันไม่ตกในช่วง ⇒ ข้อความ fromWeekday (มติรอบ 15)", pageBuilt, async () => {
+    await st("X1g-1", "[render+action] หน่วย x1h · วันเริ่ม = ขอบ − 3 · รายสัปดาห์วันที่ไม่ตกใน 3 วันนั้น ⇒ ไม่มีสินค้าใหม่ · ลายนิ้วมือไม่เปลี่ยน · trips-setup-f-from aria-invalid · ข้อความใต้ช่อง = setup.fe.fromWeekday (ไม่ใช่ setup.fe.from) · ตัวควบคุม: เลือกเพิ่มวันของวันเริ่ม ⇒ สร้างได้ > 0 รอบ", async () => {
+      needX(); const s = await liveOpen("xowner", "x1h", { step: "2" }, "th"); ok(has(s.html, "trips-setup-form"), "ไม่มีฟอร์ม");
+      const fromInp = [propsByTid("trips-setup-f-from"), ...kids(propsByTid("trips-setup-f-from"))].find((x) => typeof x?.max === "string"); const edge = String(fromInp?.max ?? ""); ok(/^\d{4}-\d{2}-\d{2}$/.test(edge), "ช่องวันไม่มี max");
+      const from = ymdAdd(edge, -3); const d3 = [0, 1, 2].map((i) => wdOf(ymdAdd(from, i))); const miss = [0, 1, 2, 3, 4, 5, 6].find((w) => !d3.includes(w))!;
+      const n0 = (await prodsIn("x1h")).length; const f0 = await fingerprint([tX]);
+      liveFill(s, UIF({ title: "ทริปรายสัปดาห์ X1G", from, weekly: [miss] })); const { after } = await liveSubmit(s); const form = byTestid(after, "trips-setup-form");
+      eq((await prodsIn("x1h")).length, n0, "สินค้าใหม่"); eq(fpDiff(f0, await fingerprint([tX])), [], "แถวเปลี่ยน");
+      ok(/aria-invalid="true"/.test(byTestid(form, "trips-setup-f-from")), "trips-setup-f-from ไม่มี aria-invalid");
+      const msg = decode(/id="trips-setup-fe-from"[^>]*>([^<]*)</.exec(form)?.[1] ?? ""); eq(msg, TR("th")("setup.fe.fromWeekday"), "ข้อความใต้ช่องวันเริ่ม"); ok(msg !== TR("th")("setup.fe.from"), "ใช้ข้อความรายวัน");
+      livePress(propsByTid(`trips-setup-f-weekday-${wdOf(from)}`), "วันของวันเริ่ม"); liveWrap(s);
+      const r2 = await liveSubmit(s); const ps = await prodsIn("x1h"); ok(ps.length === n0 + 1 && (await futureDeps(ps[ps.length - 1]!.id)) > 0 && okBar(r2.after) !== "", `ตัวควบคุม: สินค้า ${ps.length - n0} · แถบ "${okBar(r2.after)}"`);
+    });
+  });
+
   const X4: [string, string, Rec, Partial<UiForm>, string[], string][] = [
     ["title", "ชื่อ 161 ตัว", { titleTh: "ก".repeat(161) }, { title: "ก".repeat(161) }, ["titleTh"], "server"],
     ["adult", "ราคาผู้ใหญ่ ฿1,000,000", { adultPriceSatang: 100_000_000 }, { adult: "1000000" }, ["adultPriceSatang"], "server"],
@@ -1621,6 +1658,133 @@ try {
       const cp = propsByTid("trips-setup-copy"); const btn = typeof cp?.onClick === "function" ? cp : kids(cp).find((x) => typeof x.onClick === "function");
       withBrowser(s, () => livePress(btn, "คัดลอก")); const h = liveWrap(s);
       ok(unent(h).includes(TR("th")("setup.link.manual")), `ไม่มีข้อความทางสำรอง: ${unent(byTestid(h, "trips-setup-link")).slice(0, 200)}`);
+    });
+  });
+
+  // ═══════════════ ORACLE-EDIT รอบ 6 (ผู้เขียนข้อสอบ · มติรอบ 15 Z1–Z5) ═══════════════
+  const RULING15 = {
+    horizonOff: { th: "ร้านนี้ปิดการสร้างรอบล่วงหน้าไว้ ตัวช่วยจึงสร้างรอบให้ไม่ได้ — เปิดที่ ตั้งค่า › การขาย แล้วกลับมาทำต่อ", en: "This shop has turned off creating departures in advance, so the helper cannot create departures — turn it on in Settings › Selling, then come back" },
+    fromWeekday: { th: "วันที่เลือกออกไม่มีในช่วงเปิดขาย — เลื่อนวันเริ่มให้เร็วขึ้น หรือเลือกวันเพิ่ม", en: "None of the selected days falls within the sales window — start earlier or pick more days" },
+    lostNotSaved: { th: "เลขที่คุณกรอกไม่ได้ถูกบันทึก", en: "The number you entered was not saved" },
+  } as const;
+  const hzSet = async (unitKey: string, value: unknown) => {
+    const u = U[unitKey]!; await pool.query(`DELETE FROM "SettingValue" WHERE "tenantId" = $1 AND key = 'trips.sell.departureHorizonDays' AND scope = 'UNIT' AND "scopeId" = $2`, [u.tenant, u.id]);
+    if (value !== undefined) await insertRow("SettingValue", { id: rid("sv"), tenantId: u.tenant, key: "trips.sell.departureHorizonDays", scope: "UNIT", scopeId: u.id, value: JSON.stringify(value), effectiveFrom: new Date("1970-01-01T00:00:00Z"), updatedAt: new Date() });
+  };
+  const classOf = (frag: string) => (/^<\w+\b[^>]*\sclass="([^"]*)"/.exec(frag)?.[1] ?? "").split(/\s+/).filter(Boolean);
+  await group("Z", "มติรอบ 15 Z1–Z5 (จอ 390 · ร้านปิดการสร้างรอบล่วงหน้า · ไม่มีทริปซ้ำหลัง TOKEN_DONE · ข้อความ/ช่อง · ผู้แพ้พร้อมเพย์)", pageBuilt, async () => {
+    await st("Z-0", "[code] คีย์ใหม่ setup.err.horizonOff · setup.fe.fromWeekday · setup.pay.lostNotSaved · setup.err.STATE_CONFLICT มีทั้ง th/en · ข้อความ horizonOff/fromWeekday/lostNotSaved ตรงตัวตามมติ · en ไม่มีอักษรไทย · STATE_CONFLICT อยู่ใน SETUP_ERROR_CODES (คำต้องห้าม = TX-5)", () => {
+      for (const l of ["th", "en"] as const) {
+        for (const k of ["horizonOff", "fromWeekday", "lostNotSaved"] as const) { const key = k === "fromWeekday" ? "setup.fe.fromWeekday" : k === "lostNotSaved" ? "setup.pay.lostNotSaved" : "setup.err.horizonOff"; eq(TR(l)(key), RULING15[k][l], `${l} ${key}`); }
+        const sc = TR(l)("setup.err.STATE_CONFLICT"); ok(sc && !sc.startsWith("setup."), `${l}: ไม่มี setup.err.STATE_CONFLICT`);
+        if (l === "en") for (const k of ["setup.err.horizonOff", "setup.fe.fromWeekday", "setup.pay.lostNotSaved", "setup.err.STATE_CONFLICT"]) ok(!THAI.test(TR("en")(k)), `en ${k} มีอักษรไทย`);
+      }
+      ok(SETUP_CODES.includes("STATE_CONFLICT"), "SETUP_ERROR_CODES ไม่มี STATE_CONFLICT");
+    });
+    await st("Z1-1", "[page] Z1(ก) ป้าย \"70% ของผู้ใหญ่\" ที่ < sm อยู่ใต้ช่องราคาเด็ก (ลำดับ DOM: ช่องก่อนป้าย · กล่องเป็น flex-col · ป้ายไม่มีคลาสลอย absolute/fixed/inset/right/top ที่ไม่มี sm:) · ≥ sm คงลอยในช่องตามภาพ 14b-2 (sm:absolute sm:right-2 · กล่อง sm:flex-row sm:items-center) · th/en", async () => {
+      needX();
+      for (const l of ["th", "en"] as const) {
+        const h = await setupPageX(l); const blk = byTestid(byTestid(h, "trips-setup-form"), "trips-setup-f-child"); ok(blk, `${l}: ไม่มี trips-setup-f-child`);
+        const pct = (await vmOf("xowner", "x4")).childPct; ok(typeof pct === "number", "หน่วย x4 ไม่มี childPct (ตัวควบคุม)");
+        const hint = TR(l)("setup.f.childPct", { pct }).replace(/&/g, "&amp;"); const hi = blk.indexOf(hint); ok(hi > 0, `${l}: ไม่มีป้าย "${hint}"`);
+        const ii = blk.indexOf("<input"); ok(ii > 0 && ii < hi, `${l}: ป้ายอยู่ก่อนช่อง (input ${ii} · ป้าย ${hi})`);
+        const hs = blk.lastIndexOf("<span", hi); const hcls = classOf(blk.slice(hs));
+        const box = blk.indexOf("<span"); const bcls = classOf(blk.slice(box)); // กล่องแรกในป้ายช่องเด็ก (ห่อ BahtInput + ป้าย)
+        const floatNarrow = hcls.filter((c) => /^(absolute|fixed|inset-|right-|left-|top-|bottom-|-m[tblr]?-)/.test(c));
+        eq(floatNarrow, [], `${l}: คลาสลอยของป้ายที่ < sm`); ok(bcls.includes("flex-col") && !bcls.includes("flex-row"), `${l}: กล่องช่องเด็ก < sm ไม่ซ้อนลง: ${bcls.join(" ")}`);
+        ok(hcls.includes("sm:absolute") && hcls.includes("sm:right-2") && bcls.includes("sm:flex-row") && bcls.includes("sm:items-center"), `${l}: จอกว้างไม่ตรงภาพเดิม — ป้าย ${hcls.join(" ")} · กล่อง ${bcls.join(" ")}`);
+      }
+    });
+    await st("Z1-2", "[page] Z1(ข) ช่องเวลา: input ของ trips-setup-f-start/f-end มี w-full min-w-0 · padding แนวนอน ≤ px-1.5 · ไม่มีความกว้างตายตัว (w-[…]/min-w-[…]/w-<n>) · ป้ายห่อ min-w-0 flex-1 (การตัดตัวอักษรจริงเป็นพิกเซลวัดไม่ได้โดยไม่มีเบราว์เซอร์ — ตรวจที่นักล่า/ผู้คุม)", async () => {
+      needX(); const form = byTestid(await setupPageX("th"), "trips-setup-form");
+      for (const id of ["trips-setup-f-start", "trips-setup-f-end"]) {
+        const lab = byTestid(form, id); const lc = classOf(lab); ok(lc.includes("min-w-0") && lc.includes("flex-1"), `${id}: ป้ายห่อ ${lc.join(" ")}`);
+        const ic = classOf(lab.slice(lab.indexOf("<input"))); ok(ic.includes("w-full") && ic.includes("min-w-0"), `${id}: input ${ic.join(" ")}`);
+        const px = ic.filter((c) => /^px-/.test(c)); ok(px.length > 0 && px.every((c) => ["px-0", "px-0.5", "px-1", "px-1.5"].includes(c)), `${id}: padding แนวนอน ${px.join(" ") || "(ค่าเดิมของ .input)"}`);
+        eq(ic.filter((c) => /^(min-w-\[|w-\[|w-\d|min-w-[1-9])/.test(c)), [], `${id}: ความกว้างตายตัว`);
+      }
+    });
+    // ── Z2 ──
+    let z2Html = ""; void z2Html;
+    await st("Z2-1", "[service] ร้านปิดการสร้างรอบล่วงหน้า (หน่วย x2s · departureHorizonDays = null) · สร้างใหม่ (token ใหม่ · รายวันและรายสัปดาห์) ⇒ STATE_CONFLICT · details.reason = HORIZON_OFF · ลายนิ้วมือทั้งร้านไม่เปลี่ยน · ไม่มีสินค้าใหม่ · ตัวควบคุม: คืนค่า horizon (ลบค่าของหน่วย ⇒ ค่าแม่แบบ) ข้อมูลเดียวกัน ⇒ ok · รอบ > 0 · หน้า setup ขั้น 2 data-state = DONE", async () => {
+      needX(); await hzSet("x2s", null); ok((await vmOf("xowner", "x2s")).horizonDays === null, "ตัวควบคุม: vm.horizonDays ไม่เป็น null หลังตั้ง");
+      const INP: Rec[] = [SVCF({ titleTh: "ทริป Z2 รายวัน" }), SVCF({ titleTh: "ทริป Z2 รายสัปดาห์", rule: { kind: "WEEKLY", weekdays: [0, 1, 2, 3, 4, 5, 6] } })];
+      for (const o of INP) {
+        const f0 = await fingerprint([tX]); const r = await svc("createSetupProduct", XCTX(), { unitId: U.x2s!.id, clientToken: tokX(), ...o });
+        ok(r.ok === false && r.code === "STATE_CONFLICT" && asRec(r.details)?.reason === "HORIZON_OFF", `${o.titleTh}: ${fmt(r)}`);
+        eq(fpDiff(f0, await fingerprint([tX])), [], `${o.titleTh}: แถวเปลี่ยน`);
+      }
+      eq((await prodsIn("x2s")).length, 0, "สินค้าในหน่วย");
+      await hzSet("x2s", undefined); const c = await svc("createSetupProduct", XCTX(), { unitId: U.x2s!.id, clientToken: tokX(), ...INP[0]! });
+      ok(c.ok === true && (await futureDeps(String(c.productId))) > 0, `ตัวควบคุม (คืน horizon): ${fmt(c)}`);
+      const h = (await renderPage(PAGE, "/trips/setup", "xowner", "x2s", { step: "2" }, "th")).html; eq(attrOf(byTestid(h, "trips-setup-step-2"), "data-state"), "DONE", "ตัวควบคุม: ขั้น 2 เสร็จเมื่อมีทริปที่มีรอบ");
+    });
+    for (const l of ["th", "en"] as const) await st(`Z2-2${l}`, `[render+action] ${l}: หน่วย x2h (horizon null) กรอกฟอร์มแล้วกด "ต่อไป" ⇒ ข้อความ setup.err.horizonOff ตรงตัวตามมติ · ไม่มีสินค้า · ลายนิ้วมือไม่เปลี่ยน · ค่าที่กรอกคงอยู่ · ไม่มีปุ่ม/การ์ด "ทำต่อ" (trips-setup-resume · trips-setup-pending-product) · ไม่มีแถบ ✓ · หลังโหลดหน้าใหม่ ขั้น 2 data-state ≠ DONE และยังมีฟอร์ม`, async () => {
+      needX(); await hzSet("x2h", null); const s = await liveOpen("xowner", "x2h", { step: "2" }, l); ok(has(s.html, "trips-setup-form"), "ไม่มีฟอร์ม");
+      const F = UIF({ title: `ทริป Z2 จอ ${l}`, adult: "2500", capacity: "8", start: "07:45", end: "12:15", from: TOMORROW });
+      const f0 = await fingerprint([tX]); liveFill(s, F); const { after } = await liveSubmit(s);
+      ok(unent(after).includes(RULING15.horizonOff[l]), `ไม่มีข้อความ horizonOff: ${unent(byTestid(after, "trips-setup-form")).slice(-300)}`);
+      eq((await prodsIn("x2h")).length, 0, "สินค้าในหน่วย"); eq(fpDiff(f0, await fingerprint([tX])), [], "แถวเปลี่ยน");
+      ok(!has(after, "trips-setup-resume") && !has(after, "trips-setup-pending-product") && !has(s.pre, "trips-setup-resume"), "มีปุ่ม/การ์ดทำต่อ");
+      ok(okBar(after) === "" && okBar(s.pre) === "", `มีแถบ ✓: "${okBar(after)}"`);
+      eq(["trips-setup-f-title", "trips-setup-f-adult", "trips-setup-f-capacity", "trips-setup-f-start", "trips-setup-f-end", "trips-setup-f-from"].map(valIn), [F.title, "2,500", F.capacity, F.start, F.end, TOMORROW], "ค่าที่กรอกหลังถูกปฏิเสธ");
+      await liveLoad(s); const h2 = liveWrap(s); ok(attrOf(byTestid(h2, "trips-setup-step-2"), "data-state") !== "DONE", `หลังโหลดใหม่ขั้น 2 = ${attrOf(byTestid(h2, "trips-setup-step-2"), "data-state")}`);
+      ok(has(h2, "trips-setup-form") && !has(h2, "trips-setup-pending-product"), "หลังโหลดใหม่ไม่มีฟอร์ม/มีการ์ดทริปค้าง");
+    });
+    await st("Z2-3", "[service · สังเกต] ทำต่อทริปครึ่งทาง (หน่วย x2r · DRAFT มีตัวเลือก+ราคา ไม่มีกฎรอบ) ภายใต้ horizon null ⇒ ไม่ผ่านจุดตรวจใหม่ (ผลไม่ใช่ STATE_CONFLICT/HORIZON_OFF) · ไม่ throw · ผลเป็นรหัสในชุด SETUP_ERROR_CODES หรือ ok · ไม่มีสินค้าใหม่ · บันทึกผลที่เห็นใน INFO", async () => {
+      needX(); await hzSet("x2r", null); const p = await mkProd("Z2R", "x2r", { status: "DRAFT" });
+      const r = await svc("createSetupProduct", XCTX(), { unitId: U.x2r!.id, resumeProductId: p.id, ...SVCF({ titleTh: p.title }) });
+      const sh = await shapeOf(p.id); const n = await futureDeps(p.id);
+      INFO.push(`Z2-3 ทำต่อภายใต้ horizon null: ${fmt(r.ok === true ? { ok: true, resumed: r.resumed, departuresCreated: r.departuresCreated, departuresTotal: r.departuresTotal } : { ok: false, code: r.code, details: r.details })} · กฎรอบ ${sh?.s} · รอบ ${n}`);
+      ok(r.ok !== "THROW" && r.ok !== "NONE", `throw: ${fmt(r)}`); ok(!(r.code === "STATE_CONFLICT" && asRec(r.details)?.reason === "HORIZON_OFF"), "ทางทำต่อถูกจุดตรวจใหม่ปฏิเสธ (มติ: ทำต่อเหมือนเดิม)");
+      ok(r.ok === true || SETUP_CODES.includes(String(r.code)), `รหัสนอกชุด: ${fmt(r)}`); eq((await prodsIn("x2r")).length, 1, "สินค้าในหน่วย");
+    });
+    // ── Z3 ──
+    await st("Z3-1", "[render+action] ลำดับ: เปิดขั้น 2 (ว่าง) · สร้างด้วย token tA (คำตอบหาย) · แก้ราคาผู้ใหญ่ · กด \"ต่อไป\" ⇒ TOKEN_DONE · ปุ่มหลัก trips-setup-next = ลิงก์ ?step=3 (ไม่มี onClick) · กดปุ่มหลักอีกครั้ง (ถ้ากดได้) ⇒ ทริปชื่อนั้นยัง 1 แถว · ตัวควบคุม: กด \"เพิ่มทริปใหม่ด้วยตัวช่วย\" ⇒ token ใหม่ ≠ tA · กรอก/กด ⇒ ทริปที่สองถูกสร้าง (รอบ > 0 · แถบ ✓)", async () => {
+      needX(); const s = await liveOpen("xowner", "x3", { step: "2" }, "th"); ok(has(s.html, "trips-setup-form"), "ไม่มีฟอร์ม");
+      const T = "ทริป Z3 คำตอบหาย"; const tA = tokX(); s.storage.set(tokKey("x3"), tA);
+      const r1 = await svc("createSetupProduct", XCTX(), { unitId: U.x3!.id, clientToken: tA, ...SVCF({ titleTh: T }) }); ok(r1.ok === true, `สร้าง: ${fmt(r1)}`);
+      const count = async () => (await prodsIn("x3")).filter((p) => asRec(p.title)?.th === T).length;
+      liveFill(s, UIF({ title: T, adult: "1300" })); const a1 = await liveSubmit(s);
+      ok(unent(a1.after).includes(head(TR("th")("setup.err.TOKEN_DONE"))), `ไม่มี TOKEN_DONE: ${unent(a1.after).slice(-300)}`); eq(await count(), 1, "หลังกดครั้งแรก");
+      let h = liveWrap(s); const nx = propsByTid("trips-setup-next"); const nh = byTestid(h, "trips-setup-next");
+      ok(nh.startsWith("<a") && (attrOf(nh, "href") ?? "").endsWith("/trips/setup?step=3"), `ปุ่มหลักหลัง TOKEN_DONE: ${nh.slice(0, 160)}`);
+      if (typeof nx?.onClick === "function") { await liveClickAct(s, nx, "ปุ่มหลัก"); await settle(s, idle("th")); }
+      ok(typeof nx?.onClick !== "function", "ปุ่มหลักยังเป็นปุ่มสั่งสร้าง (onClick)"); eq(await count(), 1, "หลังกดปุ่มหลักอีกครั้ง");
+      eq((await prodsIn("x3")).length, 1, "สินค้าทั้งหน่วย");
+      const addNew = TR("th")("setup.addNew"); const btn = LIVE.props.find((p) => typeof p.onClick === "function" && textOfKids(p.children).includes(addNew)); ok(btn, "ไม่มีปุ่มเพิ่มทริปใหม่ด้วยตัวช่วย");
+      withBrowser(s, () => livePress(btn, "เพิ่มทริปใหม่ด้วยตัวช่วย")); h = liveWrap(s); ok(has(h, "trips-setup-form") && typeof propsByTid("trips-setup-next")?.onClick === "function", "กดเพิ่มทริปใหม่แล้วไม่มีฟอร์ม/ปุ่มสร้าง");
+      ok(s.storage.get(tokKey("x3")) !== tA, "token เดิมยังอยู่หลังกดเพิ่มทริปใหม่");
+      liveFill(s, UIF({ title: "ทริป Z3 ทริปที่สอง", adult: "900" })); const a2 = await liveSubmit(s);
+      const ps = await prodsIn("x3"); const p2 = ps.find((p) => asRec(p.title)?.th === "ทริป Z3 ทริปที่สอง");
+      ok(ps.length === 2 && p2 && (await futureDeps(p2.id)) > 0 && okBar(a2.after) !== "", `ตัวควบคุม: สินค้า ${ps.length} · แถบ "${okBar(a2.after)}"`); eq(await count(), 1, "ทริปชื่อแรกยัง 1");
+    });
+    // ── Z4 ──
+    await st("Z4-1", "[service] เวลาจบก่อนเวลาเริ่ม (11:00 → 09:00) ⇒ INVALID_INPUT · details.field = endHhmm · ไม่เขียนอะไร · ตัวควบคุม: เวลาจบเท่าเวลาเริ่ม ⇒ endHhmm เช่นกัน · เวลาถูก ⇒ ok", async () => {
+      needX();
+      for (const [st0, en0] of [["11:00", "09:00"], ["10:00", "10:00"]] as const) {
+        const f0 = await fingerprint([tX]); const r = await svc("createSetupProduct", XCTX(), { unitId: U.x4!.id, clientToken: tokX(), ...SVCF({ titleTh: `Z4 ${st0}-${en0}`, startHhmm: st0, endHhmm: en0 }) });
+        ok(r.ok === false && r.code === "INVALID_INPUT" && asRec(r.details)?.field === "endHhmm", `${st0}→${en0}: ${fmt(r)}`); eq(fpDiff(f0, await fingerprint([tX])), [], "แถวเปลี่ยน");
+      }
+    });
+    // ── Z5 ──
+    for (const [l, uk, ok2] of [["th", "zp1", "zq1"], ["en", "zp2", "zq2"]] as const) await st(`Z5-${l}`, `[render+action] ${l}: ร้านใหม่ไม่มีบัญชีรับเงิน · เปิดขั้น 3 แท็บหนึ่ง · อีกแท็บตั้งพร้อมเพย์ก่อน (บริการ) · แท็บแรกกรอกเลขอื่นกดบันทึก ⇒ ข้อความ setup.err.RECEIVER_EXISTS + " · " + setup.pay.lostNotSaved (ตรงตัวตามมติ) ทั้งก่อนและหลังโหลดสถานะใหม่ · เลขในฐาน = เลขของผู้ชนะ`, async () => {
+      needX(); ok(U[uk] && USR[ok2], `ไม่มีฟิกซ์เจอร์ร้าน ${uk}`); ok(SSPAY, "โหลด SetupStepPay ไม่ได้ (เครื่องเรนเดอร์สด)"); const tid = U[uk]!.tenant;
+      const s = await liveOpen(ok2, uk, { step: "3" }, l); const pp = byTestid(s.html, "trips-setup-promptpay"); ok(pp && inputsIn(pp).length >= 1, `ขั้น 3 ไม่มีช่องพร้อมเพย์: ${unent(pp).slice(0, 200)}`);
+      const w = await svc("saveSetupPromptpay", CTX(ok2), { unitId: U[uk]!.id, promptpayId: "0811111111" }); ok(w.ok === true, `ผู้ชนะ: ${fmt(w)}`);
+      const inp = kids(propsByTid("trips-setup-promptpay")).find((x) => x.inputMode === "numeric" && typeof x.onChange === "function"); ok(inp, "ไม่มีช่องเลข");
+      (inp!.onChange as AnyFn)({ target: { value: "0822222222" }, currentTarget: { value: "0822222222" } }); liveWrap(s);
+      const save = TR(l)("setup.pay.save"); const sb = kids(propsByTid("trips-setup-promptpay")).find((x) => typeof x.onClick === "function" && textOfKids(x.children).includes(save));
+      const lost = RULING15.lostNotSaved[l]; const ex = head(TR(l)("setup.err.RECEIVER_EXISTS"));
+      const direct = await runAction("saveSetupPromptpayAction", ok2, uk, { promptpayId: "0833333333" }); // ตัวควบคุม: action เดียวกันจากคำขอตรง ⇒ RECEIVER_EXISTS
+      await liveClickAct(s, sb, "บันทึก"); const h0 = liveWrap(s); const busy0 = /disabled/.test(/<button\b[^>]*>[^<]*<\/button>\s*<\/section>/.exec(byTestid(h0, "trips-setup-promptpay"))?.[0] ?? "");
+      let after = ""; try { after = await settle(s, (x) => unent(x).includes(lost) || unent(x).includes(ex) || has(x, "trips-setup-receiver"), 60_000); } catch (e) {
+        throw new AssertFail(`${errMsg(e)} · action ตรง: ${fmt(direct)} · ปุ่มหลังกด disabled=${busy0} · จอ: "${unent(byTestid(liveWrap(s), "trips-setup-promptpay")).slice(0, 300)}" · ฐาน: ${fmt(await q(`SELECT "promptpayId" FROM "PaymentProfile" WHERE "tenantId" = $1`, [tid]))}`);
+      }
+      const want = `${TR(l)("setup.err.RECEIVER_EXISTS", { min: "", stage: "" })} · ${lost}`;
+      ok(unent(s.pre).includes(want), `ก่อนโหลดใหม่ไม่มี "${want}": ${unent(byTestid(s.pre, "trips-setup-promptpay")).slice(0, 300)}`);
+      ok(unent(after).includes(want), `หลังโหลดสถานะใหม่ไม่มี "${want}": ${unent(byTestid(after, "trips-setup-promptpay")).slice(0, 300)}`);
+      eq((await q<{ p: string }>(`SELECT "promptpayId" AS p FROM "PaymentProfile" WHERE "tenantId" = $1`, [tid])).map((r) => r.p), ["0811111111"], "เลขในฐาน");
     });
   });
 
