@@ -20,3 +20,11 @@ priv-3 S6 pin + `newMigs()` exclusion (rehearsal §5); the file/hunk judges acce
 
 ## Step C — DB rehearsals and regression
 R2 `hf_tenant`, R3 empty branch, R4 one lane DB (rehearsal §6.9–10) → full regression on the lane → reviewer + hunter on the guard port → merge into session/hr → gate pm-full on QC4.
+
+## Rulings after Step A (controller, 4 Dec 2026 · builder head 136c3fd98 · merge e0de81e77 · typecheck 0 · parity 22/22 guards + 5/5 typeof, 0 mismatch · nothing run against a DB yet)
+- **R1** `requestLeaveAction` on a foreign form system (both paths): the `employeeNotFound` result stays.
+- **R2** `clockAction`: the ported guard answers what V2 answered before the merge for an unknown system / employee («ไม่พบพนักงาน» in V2's shape), not the patch's «ข้อมูลไม่ครบ». Principle for every ported guard: V2's own pre-merge answer for an unknown system, in V2's shape.
+- **R3** `kioskClockAction`: the guard checks the SYSTEM only (no `employeeId`), so an unknown or forged employee id still reaches the PIN verifier, answers like a wrong PIN and counts on the limiter (H2.4 r2 R2 stays). Refusal for a foreign / unknown / non-HR system = V2's pre-merge answer for an unknown system at the kiosk. This is a ruled deviation from main's id list; the parity script records it.
+- **R4** `decideLeaveAction` (silent return) and `bulkDecideLeaveAction` (error «ไม่พบระบบ») keep the hotfix shapes: reachable only with a forged form.
+- **R5** the set predicate keys on `HR HF-TENANT ▸ merge port` + `◂`.
+- **DB order:** R4 (migrate deploy on the l4 lane DB, after the `_prisma_migrations` pre-check of rehearsal §3 risk 1–2) comes BEFORE Step B, because the suites need the merged schema. R2 (`hf_tenant`) and R3 (empty Neon branch) are moved to the pre-production step: `hf_tenant` is still needed in main's schema for the home-page hotfix, and a new Neon branch needs the owner's permission.
