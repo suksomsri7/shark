@@ -642,4 +642,13 @@ export type { SetAllotmentValue, GrantValue, ReleasedAllotment, ReleaseAllotment
 export { agentAccountAdmits, releaseAtOf } from "./capacity-core";
 export { runReleaseAllotments } from "./jobs";
 export type { ReleaseAllotmentsJobResult } from "./jobs";
+// TRIPS A1.4a2 ▸ ผู้กระทำ AGENT (§5.3 รอบ a2): ถือ/ขอ/ปล่อย (ctx AGENT ผ่าน parseAgentCtx) · ร้านตัดสินคำขอ/ต่ออายุ · ที่ว่างของเอเจนซี่ · ตัวสำรองคำขอ ◂
+export { agentHoldInTx, agentReleaseInTx } from "./capacity";
+export type { AgentHoldValue } from "./capacity";
+export { decideAgentRequestInTx, extendAgentHoldInTx } from "./quota";
+export type { DecideValue as AgentRequestDecideValue } from "./quota";
+export { agentSlotsOf } from "./capacity-service";
+export type { AgentSlotRow } from "./capacity-service";
+export { runRequestsReconcile } from "./jobs";
+export type { RequestsReconcileResult } from "./jobs";
 // ◂ TRIPS A1.4
