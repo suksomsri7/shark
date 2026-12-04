@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { type Any, type Def, rd, errText, fileAt, stripComments, qc4Env, makeFixtures, cleanupFx, residueOf, tagOf } from "./qc-hr-lib.mjs";
 import { A_SET, A_SET_YEAR_LINE, D_ACT, aSettingsPageOk, dFnsOk, dTops, hunksAt, hunksTextPos, pinnedBase, vis5eOk, flatJ, TH, EN, type HkP } from "./qc-hr-vis-5e-lib.mjs";
+import { tv2Only, tv2View, tv2Lost, tv2LostAt } from "./qc-hr-tenant-v2-set.mjs"; // ORACLE-EDIT (HR TENANT-V2 · controller) 4 Dec ▸ shared predicate "TENANT-V2 change set" ◂
 import { renderPage, inScope, hostActions, textOfHtml, unent, type Rendered } from "./qc-hr-vis-5-lib.mjs";
 import { F3_DEFS, f3Run } from "./qc-hr-vis-5e-fix3-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 3 Dec ▸ fix round 3 (F3-*) rides on this section ◂
 
@@ -83,12 +84,18 @@ export async function f2Run(x: { BASE: string; chk: Chk; imp: (s: string) => Pro
   for (const [n, v] of ref) if (v === true) bad.push(`accepted:${n}`);
   if (inFn === acts0 || !acts0.includes("// ── อนุมัติ/ปฏิเสธการลา")) bad.push("control patch did not apply");
   if (f2ActsDiff(acts0, inFn).length || !f2ActsDiff(acts0, inFn.replace('const CANCEL_FORM_INVALID = "', 'const CANCEL_FORM_INVALID = "x')).length || !f2ActsDiff(acts0, acts0.replace("  return { ok: true }; // HR VIS-5e · D ◂", "  return { ok: true };")).length) bad.push("f2ActsDiff control");
-  const live = [D_ACT, A_SET].map((f) => (rd(f) === (fileAt(BASE, f) ?? "") ? true : vis5eOk(BASE, f))).filter((v) => v !== true);
+  { const SV = "src/lib/modules/hr/service.ts", sv0 = at(SV), svN = rd(SV), v = (t: string) => tv2View(D_ACT, t), into = (n: string) => actsN.replace(new RegExp(`(export async function ${n}\\([^\\n]*\\n)`), "$1  void 0;\n"); // ORACLE-EDIT (HR TENANT-V2 · controller) 4 Dec ▸ controls of the F2-S1 view: the set alone passes · a non-set change in the three functions the set touches / in service.ts is still refused ◂
+   for (const n of ["attachLeaveFileAction", "leaveAttachmentLinkAction", "cancelLeaveAction"]) { const t = into(n); if (t === actsN) bad.push(`tv2 control patch ${n} did not apply`); else if (!f2ActsDiff(v(acts0), v(t)).some((m) => m.includes(n))) bad.push(`accepted: unmarked line in ${n}`); } // ORACLE-EDIT (HR TENANT-V2 · controller) 4 Dec ◂
+   const markedSwap = actsN.replace("  const res = await cancelLeave(", "  const res = await cancelLeave( /* HR TENANT-V2 ▸ control ◂ */ "); if (markedSwap === actsN || !f2ActsDiff(v(acts0), v(markedSwap)).length) bad.push("accepted: marked line replacing a line of cancelLeaveAction"); // ORACLE-EDIT (HR TENANT-V2 · controller) 4 Dec ◂
+   const svBad: [string, string][] = [["changed CANCEL_NOT_FOUND string", svN.replace("ไม่พบใบลา หรืออยู่นอกร้านนี้", "ไม่พบใบลา")], ["unmarked line", `${svN}\nconst tv2Control = 1;\n`], ["marked line", `${svN}\nconst tv2Control = 1; // HR TENANT-V2 ▸ control ◂\n`], ["deleted line", svN.split("\n").slice(1).join("\n")]]; // ORACLE-EDIT (HR TENANT-V2 · controller) 4 Dec ◂
+   for (const [n, t] of svBad) if (t === svN || tv2View(SV, t) === tv2View(SV, sv0)) bad.push(`accepted: service.ts ${n}`); // ORACLE-EDIT (HR TENANT-V2 · controller) 4 Dec ◂
+   if (tv2Lost(D_ACT, actsN, v(actsN)).length === 0 && v(actsN) !== actsN) bad.push("accepted: set lines of the pin removed"); } // ORACLE-EDIT (HR TENANT-V2 · controller) 4 Dec ▸ (only meaningful once the pin holds the set — tv2LostAt in F2-S1) ◂
+  const live = [D_ACT, A_SET].map((f) => (rd(f) === (fileAt(BASE, f) ?? "") || tv2Only(BASE, f) ? true : vis5eOk(BASE, f))).filter((v) => v !== true); /* ORACLE-EDIT (HR TENANT-V2 · controller) 4 Dec ▸ TENANT-V2 change set (qc-hr-tenant-v2-set): F2-N1 live — a file whose whole difference from BASE is the set has no VIS-5e hunk to judge (as d-lib D-S1) ◂ */
   chk("F2-N1", !bad.length && !live.length, "all controls", `${L(bad)} live=${live.join(" · ") || "ok"}`);
  }
  // F2-S1
  {
-  const bad = f2ActsDiff(acts0, actsN), fn = code(fnOf(actsN, "requestLeaveAction")), fn0 = code(fnOf(acts0, "requestLeaveAction")), norm = (s: string) => s.replace(/\s+/g, " "), callOf = (s: string) => norm(/requestLeave\(ctx, \{[\s\S]*?\n\s*\}\)/.exec(s)?.[0] ?? "∅call");
+  const bad = [...f2ActsDiff(tv2View(D_ACT, acts0), tv2View(D_ACT, actsN)), ...[D_ACT, "src/lib/modules/hr/service.ts"].filter((f) => tv2LostAt(PIN, f).length).map((f) => `${f.split("/").pop()}: a TENANT-V2 line of the pin was removed`)], fn = code(fnOf(actsN, "requestLeaveAction")), fn0 = code(fnOf(acts0, "requestLeaveAction")), norm = (s: string) => s.replace(/\s+/g, " "), callOf = (s: string) => norm(/requestLeave\(ctx, \{[\s\S]*?\n\s*\}\)/.exec(s)?.[0] ?? "∅call"); /* ORACLE-EDIT (HR TENANT-V2 · controller) 4 Dec ▸ TENANT-V2 change set (qc-hr-tenant-v2-set): F2-S1 — both texts judged with the set taken out · a set line of the pin may not disappear ◂ */
   const iKey = fn.indexOf('"hr.leave.request"'), iRead = fn.indexOf("formData.get("), iTen = fn.indexOf("requireTenant()");
   if (!fn) bad.push("requestLeaveAction gone");
   if (!(iTen >= 0 && iTen < iKey && iKey < iRead)) bad.push("order: requireTenant → hr.leave.request → form reads");
@@ -96,7 +103,7 @@ export async function f2Run(x: { BASE: string; chk: Chk; imp: (s: string) => Pro
   for (const [n, re] of [["leaveOnBehalf", /hrPageAccessOf\(hrViewerOf\(auth\)\)\.leaveOnBehalf/], ["hrTarget", /await hrTarget\(auth, \{ tenantId: auth\.active\.tenantId, systemId \}, employeeId,/], ["employeeOfUser", /employeeOfUser\(auth\.active\.tenantId, auth\.active\.userId\)/], ["own system", /systemId = own\.systemId/], ["revalidate", /revalidate\(systemId\)/]] as const) if (!re.test(fn)) bad.push(`lost ${n}`);
   if (callOf(fn) !== callOf(fn0) || callOf(fn0) === "∅call") bad.push("requestLeave(ctx, {…}) call text changed");
   if (/\$transaction|tenantDb\(|\bprisma\./.test(fn)) bad.push("db client / transaction inside the action");
-  for (const f of ["service.ts", "leave.ts", "leave-rules.ts", "privacy.ts"].map((n) => `src/lib/modules/hr/${n}`).concat("src/lib/core/rbac.ts")) if (rd(f) !== at(f)) bad.push(`${f.split("/").pop()} changed`);
+  for (const f of ["service.ts", "leave.ts", "leave-rules.ts", "privacy.ts"].map((n) => `src/lib/modules/hr/${n}`).concat("src/lib/core/rbac.ts")) if (tv2View(f, rd(f)) !== tv2View(f, at(f))) bad.push(`${f.split("/").pop()} changed`); /* ORACLE-EDIT (HR TENANT-V2 · controller) 4 Dec ▸ TENANT-V2 change set (qc-hr-tenant-v2-set): F2-S1 byte identity on the view (service.ts: the one ruled export word) ◂ */
   chk("F2-S1", !bad.length, "only requestLeaveAction · guards and call kept", L(bad));
  }
  // F2-S2

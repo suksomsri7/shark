@@ -9,6 +9,7 @@
 // Base for statics = baseRef("QC_H36_BASE") (merge-base HEAD origin/session/hr) · no "newest migration" assertion
 // Run: bash scripts/iso.sh bash scripts/qc-hr.sh bash scripts/with-gate-lock.sh env QC_H06_BASE=d350c26cb95cec22c9b0bcb6e897f79a18a7b0f7 QC_FORCE=1 pnpm exec tsx scripts/qc-hr-h3.6.mts
 import { existsSync, readdirSync } from "node:fs";
+import { tv2Only } from "./qc-hr-tenant-v2-set.mjs"; // ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ shared predicate "TENANT-V2 change set" ◂
 import { execFileSync } from "node:child_process"; // ORACLE-EDIT (builder H3.9 merge round) ◂
 import { createHash } from "node:crypto";
 import { join } from "node:path";
@@ -252,7 +253,7 @@ function runStatic(): void {
     //   carries "HR LEAVE-3", or (files changed by both tickets) "HR LEAVE-3"/"HR PREPROD-1" each in that ticket's own files · unmarked still fails ◂
     const L3_S16 = new Set([`${H}service.ts`, `${H}self.ts`, "src/lib/modules/approval/service.ts", "src/lib/modules/approval/actions.ts"]); // ORACLE-EDIT (HR LEAVE-3 · controller merge) ◂
     const l3Mixed = (f: string) => IN_BASE && L3_S16.has(f) && (diffHunks(BASE, f) ?? []).length > 0 && (diffHunks(BASE, f) ?? []).every((h) => h.added.some((l) => /HR LEAVE-3/.test(l) || (PP1_S16.has(f) && /HR PREPROD-1/.test(l)))); // ORACLE-EDIT (HR LEAVE-3 · controller merge) ◂
-    const left = d0.startsWith("changed: ") ? d0.slice(9).split(",").filter((f) => !v5eFrozen("h3.6 S1.6", f, BASE) && !oracleEdited(f) && !pp1Only(f) && !l3Mixed(f) && !vis5aOk(f)) : []; // ORACLE-EDIT (HR PREPROD-1 · controller): + pp1Only ◂ // ORACLE-EDIT (HR LEAVE-3 · controller merge): + l3Mixed ◂ // ORACLE-EDIT (HR VIS-5a · controller): + vis5aOk (re-merge: both sides kept) ◂ // ORACLE-EDIT (HR VIS-5e · takeover round 20 Nov) S1.6 ▸ + a VIS-5e lane-B file NAMED for this check (VIS5E_FROZEN_SRC: payroll-ui.tsx · bank-files/ui.tsx) with every hunk "HR VIS-5e · B … ◂", and the R-B2 oracle edit of qc-hf-hr-privacy.mts (every hunk "ORACLE-EDIT (HR VIS-5e … ◂") — judged by vis5eOk; anything else still fails ◂
+    const left = d0.startsWith("changed: ") ? d0.slice(9).split(",").filter((f) => !tv2Only(BASE, f) && !v5eFrozen("h3.6 S1.6", f, BASE) && !oracleEdited(f) && !pp1Only(f) && !l3Mixed(f) && !vis5aOk(f)) : []; // ORACLE-EDIT (HR PREPROD-1 · controller): + pp1Only ◂ // ORACLE-EDIT (HR LEAVE-3 · controller merge): + l3Mixed ◂ // ORACLE-EDIT (HR VIS-5a · controller): + vis5aOk (re-merge: both sides kept) ◂ // ORACLE-EDIT (HR VIS-5e · takeover round 20 Nov) S1.6 ▸ + a VIS-5e lane-B file NAMED for this check (VIS5E_FROZEN_SRC: payroll-ui.tsx · bank-files/ui.tsx) with every hunk "HR VIS-5e · B … ◂", and the R-B2 oracle edit of qc-hf-hr-privacy.mts (every hunk "ORACLE-EDIT (HR VIS-5e … ◂") — judged by vis5eOk; anything else still fails ◂ /* ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ TENANT-V2 change set (qc-hr-tenant-v2-set) ◂ */
     const d = d0.startsWith("changed: ") ? (left.length ? `changed: ${left.join(",")}` : "unchanged") : d0;
     const bankChanged = changedVsBase(BASE, [bankDir]);
     const bankFiles = bankChanged.startsWith("changed: ") ? bankChanged.slice(9).split(",") : [];

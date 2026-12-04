@@ -5,10 +5,12 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireMembership, requireTenant } from "@/lib/core/context";
 import { hrViewerOf } from "./privacy";
+import { hrTargetOwned } from "./hr-target"; // HR TENANT-V2 ◂
 import {
   acknowledgeReviewNote,
   addReviewNote,
   confirmProbation,
+  LIFE_TEXT, // HR TENANT-V2 ◂
   lifeMsgCode,
   offboardEmployee,
   saveLifecyclePolicy,
@@ -44,6 +46,7 @@ export async function offboardEmployeeAction(formData: FormData): Promise<void> 
   await requireMembership(auth.active.tenantId);
   const systemId = field(formData, "systemId");
   const employeeId = field(formData, "employeeId");
+  if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }, { employeeId }))) back(profilePath(systemId, employeeId), { ok: false, reason: LIFE_TEXT.noAccess }); // HR TENANT-V2 ▸ ระบบ HR + พนักงานต้องอยู่ในร้านผู้กด (ร้านอื่น/ไม่มีอยู่/ไม่ใช่ HR = คำตอบเดิม · ไม่เขียนอะไร · ก่อนล็อกใด ๆ) ◂
   const r = await offboardEmployee({ tenantId: auth.active.tenantId, systemId }, hrViewerOf(auth), employeeId, {
     endDate: field(formData, "endDate") || null,
     reason: field(formData, "reason"),
@@ -60,6 +63,7 @@ export async function addReviewNoteAction(formData: FormData): Promise<void> {
   await requireMembership(auth.active.tenantId);
   const systemId = field(formData, "systemId");
   const employeeId = field(formData, "employeeId");
+  if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }, { employeeId }))) back(profilePath(systemId, employeeId), { ok: false, reason: LIFE_TEXT.noAccess }); // HR TENANT-V2 ▸ ระบบ HR + พนักงานต้องอยู่ในร้านผู้กด (ร้านอื่น/ไม่มีอยู่/ไม่ใช่ HR = คำตอบเดิม · ไม่เขียนอะไร · ก่อนล็อกใด ๆ) ◂
   const vis = field(formData, "visibleToEmployee");
   const r = await addReviewNote({ tenantId: auth.active.tenantId, systemId }, hrViewerOf(auth), {
     employeeId,
@@ -88,6 +92,7 @@ export async function startChecklistAction(formData: FormData): Promise<void> {
   await requireMembership(auth.active.tenantId);
   const systemId = field(formData, "systemId");
   const employeeId = field(formData, "employeeId");
+  if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }, { employeeId }))) back(profilePath(systemId, employeeId), { ok: false, reason: LIFE_TEXT.noAccess }); // HR TENANT-V2 ▸ ระบบ HR + พนักงานต้องอยู่ในร้านผู้กด (ร้านอื่น/ไม่มีอยู่/ไม่ใช่ HR = คำตอบเดิม · ไม่เขียนอะไร · ก่อนล็อกใด ๆ) ◂
   const r = await startChecklist({ tenantId: auth.active.tenantId, systemId }, hrViewerOf(auth), employeeId, field(formData, "kind"));
   back(profilePath(systemId, employeeId), r);
 }
@@ -97,6 +102,7 @@ export async function setTaskDoneAction(formData: FormData): Promise<void> {
   const auth = await requireTenant();
   await requireMembership(auth.active.tenantId);
   const systemId = field(formData, "systemId");
+  if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }))) back(profilePath(systemId, field(formData, "employeeId")), { ok: false, reason: LIFE_TEXT.noAccess }); // HR TENANT-V2 ▸ ระบบ HR ต้องเป็นของร้านผู้กด (ร้านอื่น/ไม่มีอยู่/ไม่ใช่ HR = คำตอบเดิม · ไม่เขียนอะไร · ก่อนล็อกใด ๆ) ◂
   const r = await setTaskDone({ tenantId: auth.active.tenantId, systemId }, hrViewerOf(auth), field(formData, "taskId"), field(formData, "done") === "1");
   back(profilePath(systemId, r.ok ? r.employeeId : field(formData, "employeeId")), r);
 }
@@ -107,6 +113,7 @@ export async function confirmProbationAction(formData: FormData): Promise<void> 
   await requireMembership(auth.active.tenantId);
   const systemId = field(formData, "systemId");
   const employeeId = field(formData, "employeeId");
+  if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }, { employeeId }))) back(profilePath(systemId, employeeId), { ok: false, reason: LIFE_TEXT.noAccess }); // HR TENANT-V2 ▸ ระบบ HR + พนักงานต้องอยู่ในร้านผู้กด (ร้านอื่น/ไม่มีอยู่/ไม่ใช่ HR = คำตอบเดิม · ไม่เขียนอะไร · ก่อนล็อกใด ๆ) ◂
   const r = await confirmProbation({ tenantId: auth.active.tenantId, systemId }, hrViewerOf(auth), employeeId);
   back(profilePath(systemId, employeeId), r);
 }
