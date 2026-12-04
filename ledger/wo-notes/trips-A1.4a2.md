@@ -196,3 +196,11 @@
 - `qc-trips-a1.4a1` 120/120 · `qc-trips-t0.4` 107/107
 - typecheck ครั้งเดียว: **0 error · exit 0** · `pnpm fitness` 54/54 · FINDINGS 0
 - ผลรัน (บนโค้ดที่ commit d3c2b80a5)
+
+# ผู้เขียนข้อสอบ รอบ 2 (4 ธ.ค. 2569 · เลน l4 · d424765d9 · มติ §17 §18)
+- รวม session/trips (bdd65168d · t0.7 S-11 + ledger · ไม่มีชน)
+- งบ §17 ในตาราง a2: capacity(+agent-hold) 200 · capacity-service 85 · quota 270 · requests ≤ 275 · agent-sell 345 · jobs 80 (คงเดิม) · ตัวควบคุมขอบพอดี/เกิน 1 ใน `a14a2ControlOk` · S-2 ตรวจค่า · PC-5 ขอบ quota 270/271
+- ORACLE-EDIT §18: t1.8 S-3 ข้าม consumer `agency.request.created|decided|expired` เฉพาะเมื่อไฟล์ในงบ A1.4 (ตัวควบคุม: `agency.request.approved` / `trips.waitlist.offered` ยังแดง · นอกงบไม่ข้าม) · w1.4b S-7 กฎ P6 เฉพาะ `TripRefundRequest` (SET ⇒ UPDATE ใกล้สุดก่อนหน้า · ternary ⇒ ฟังก์ชันที่ครอบอ้าง TripRefundRequest · ตัวควบคุม 4 แบบ: AgentRequest ไม่จับ · คำขอคืนเงิน SET/ternary ไม่มีด่านจับ · มีด่านไม่จับ) · hit จริงใน refund.ts คงชุดเดิม
+- กลุ่ม P (12 ข้อ) ใน `qc-trips-a1.4a2`: P-1 ทุกทางแปลง (convertHold · ctx แบบ convertHoldAction + ตรวจโค้ดว่า action ส่งต่อตรง · convertHoldInTx STAFF/SYSTEM · convertHoldForBookingInTx) บน AGENT_HOLD/AGENT_REQUEST qtyAllot 0 · P-2 PUBLIC + capKey agent:<acc> · P-3 คีย์ซ้ำสถานะจริง · P-4 คีย์ทั้งร้าน · P-5 DRAFT · P-6 หน่วยนอก unitIds · P-7 reconcile รายงานวันละครั้ง · P-8 กรองก่อน LIMIT · P-9 advisory ใน tx เดียว (pg_locks) · P-10 เพดานข้ามรอบ/หน่วยแบบกำหนดจังหวะ · P-11 กวาดใน tx อนุมัติ + ข้อเสนอรายการรอ · P-12 hold เกินเวลาเริ่ม (ข้อเท็จจริง)
+- ข้อเท็จจริง: agentAvailability ของสินค้า DRAFT ⇒ `{ok:true, items:[]}` ขณะสินค้าไม่มีจริง ⇒ NOT_FOUND (ต่างกัน · ถือ = เท่ากันทุกไบต์) · หน่วยนอก unitIds ⇒ เท่ากันทุกไบต์ · คีย์วันของ P6 = วันที่ UTC ของ now · hold เอเจนซี่/อนุมัติ/ต่ออายุ ใกล้ปิดรับ ⇒ expiresAt หลังเวลาเริ่ม 326/336/346 นาที · ตัวกวาดหลังเริ่มไม่ปล่อย · แปลงหลังเริ่ม = AGENCY_NOT_ENABLED
+- ผลรัน (`/root/trips-runs/l4-a14a2-r2/`): a1.4a2 129/129 · ถดถอยเลน 30 ชุดเขียวทั้งหมด · fitness 54/54
