@@ -2093,6 +2093,30 @@
     "useNewButton": "This departure has bookings — use \"Cancel departure (has bookings)\" in the departure panel",
     "payReferenceRequired": "Transfer reference (required — the shop cancelled this departure)",
     "statusMoved": "Moved {b}",
+    "bySystemRefund": "The system filed a full refund request after the deadline — tell the customer yourself",
+    "bySystemClosed": "The system closed the booking after the deadline — tell the customer yourself",
+    "withdraw": "Withdraw the THB {x} refund request to move the booking",
+    "withdrawEffect": "Before you withdraw: the THB {x} refund request will be withdrawn and the system will not file a new refund for {h} hours — record the move within that time",
+    "withdrawConfirm": "Confirm: withdraw the THB {x} refund request",
+    "anomaly": "Booking money or seat data is inconsistent — needs review",
+    "quotedWhy": {
+      "LATE_MONEY": "A person with refund approval rights must approve: money arrived after the shop cancelled the departure",
+      "OVER_SALE": "A person with refund approval rights must approve: the refund exceeds the sale amount"
+    },
+    "coolingUntil": "The system will not file a new refund until {date} — record the move before then",
+    "system": "The system filed refund requests for {a, plural, one {# booking} other {# bookings}} and closed {b, plural, one {# booking} other {# bookings}} — tell these customers yourself",
+    "notFiled": "Past the deadline but not filed by the system: {n} — the shop must decide",
+    "notFiledWhy": {
+      "AGENCY_HELD": "Agency holds the money: {n, plural, one {# booking} other {# bookings}}",
+      "CURRENCY": "Other currency: {n, plural, one {# booking} other {# bookings}}",
+      "OPEN_REFUND": "Open refund request: {n, plural, one {# booking} other {# bookings}}",
+      "CAP": "Withdrawn or rejected too many times: {n, plural, one {# booking} other {# bookings}}",
+      "ANOMALY": "Booking money or seat data is inconsistent — needs review: {n, plural, one {# booking} other {# bookings}}"
+    },
+    "cooling": "Waiting for a move after a withdrawn request: {n}",
+    "recon": "Money received THB {held} = refunded THB {refunded} + being refunded THB {refunding} (awaiting approval THB {x} · to transfer THB {y}) + moved to another departure THB {moved} + still waiting THB {waiting}",
+    "reconWaitingSplit": " (awaiting a choice: {a, plural, one {# booking} other {# bookings}} THB {p} · agency holds the money: {m, plural, one {# booking} other {# bookings}} THB {q})",
+    "reconReview": " + needs review (money or seat data inconsistent): {n, plural, one {# booking} other {# bookings}} THB {x}",
     "move": {
       "title": "Move to another departure (only with the customer's consent)",
       "target": "New departure",

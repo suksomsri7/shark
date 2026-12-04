@@ -27,6 +27,7 @@ import { changedOnlyByMainMerge, fromMainMerge } from "./trips-main-merge.mjs";
 import { fromT18Lane } from "./trips-lane-t18.mjs";
 import { fromA14Lane } from "./trips-lane-a14.mjs"; // ORACLE-EDIT A1.4a1 รอบ 2 (ผู้เขียนข้อสอบ · มติ §13): ไฟล์ของใบ A1.4a1 บนเลน l4 ไม่ใช่ของใบนี้ — อยู่ในตาราง/งบ §5.2 ของ A1.4 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromW14b2Lane } from "./trips-lane-w14b2.mjs";
+import { fromT16bLane, t16bControlOk } from "./trips-lane-t16b.mjs"; // ORACLE-EDIT T1.6b1 รอบ 2 (ผู้คุม): ไฟล์ของใบ T1.6b1 บนเลน l1 ไม่ใช่ของใบนี้
 import { T19_FILES, T19_FIXTURE_FILES, T19_ORACLE, t19ControlOk, t19FixtureMarked, t19bBudgetOk } from "./trips-lane-t19.mjs"; // ORACLE-EDIT T1.9b รอบ 1: + t19bBudgetOk (S-1 · R10)
 
 const LABEL = "qc-trips-t1.9";
@@ -435,7 +436,7 @@ try {
   const same = (f: string) => !!tip && git(["diff", "--name-only", tip, "--", f]).trim() === "" && git(["ls-files", "--others", "--exclude-standard", "--", f]).trim() === "" && git(["ls-files", "--", f]).trim() !== "";
   const changedFiles = () => [...new Set([...git(["diff", "--name-only", BASE, "--", "prisma", "src", "next.config.ts", "scripts/fitness.mts", "scripts/trips-fixture.mts", "scripts/seed-trips-qc.mts"]).split("\n"),
     ...git(["ls-files", "--others", "--exclude-standard", "--", "prisma", "src", "scripts/trips-fixture.mts", "scripts/seed-trips-qc.mts"]).split("\n")].filter(Boolean))]
-    .filter((f) => !same(f) && !fromMainMerge(ROOT, f) && !changedOnlyByMainMerge(ROOT, BASE, f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f) && !fromA14Lane(ROOT, f)); // ORACLE-EDIT A1.4a1 รอบ 2 (มติ §13): ไฟล์ของ A1.4a1 ในงบ §5.2 (fromA14Lane · เกินงบ/นอกตาราง ⇒ ยังนับ)
+    .filter((f) => !same(f) && !fromMainMerge(ROOT, f) && !changedOnlyByMainMerge(ROOT, BASE, f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f) && !fromA14Lane(ROOT, f) && !fromT16bLane(ROOT, f) /* ORACLE-EDIT T1.6b1 รอบ 2 (ผู้คุม · แบบเดียวกับชุดอื่น): ไฟล์ของ b1 ในงบ §8.1 (fromT16bLane · เกินงบ/นอกตาราง ⇒ ยังนับ · ตัวควบคุม t16bControlOk) */); // ORACLE-EDIT A1.4a1 รอบ 2 (มติ §13): ไฟล์ของ A1.4a1 ในงบ §5.2 (fromA14Lane · เกินงบ/นอกตาราง ⇒ ยังนับ)
   const numstat = (f: string): [number, number] => {
     const ns = git(["diff", "--numstat", BASE, "--", f]).trim().split(/\s+/);
     if (ns[0]) return [Number(ns[0]), Number(ns[1] || 0)];
@@ -445,7 +446,7 @@ try {
   //   (ขอบเขต/งบรอบ b ตรวจที่ qc-trips-t1.9b S-1) · ไฟล์รอบ b เกินงบ ⇒ ยังนับ (นอกขอบเขต/เกินงบรอบ a ⇒ แดง)
   const inBBudget = (f: string) => { const [a, d] = numstat(f); return t19bBudgetOk(f, a, d); };
   await st("S-1", `[code] ไฟล์ที่แตะ ⊆ ตาราง §2 รอบ a + งบต่อไฟล์ (เทียบ merge-base ${BASE.slice(0, 9)} · ไฟล์รอบ b ในงบรอบ b ตรวจที่ t1.9b) · ฟิกซ์เจอร์มีป้ายบล็อก "// ── T1.9 setup ──"`, () => {
-    ok(BASE, "ไม่มี session/trips"); ok(t19ControlOk(ROOT), "ตัวควบคุม: ตัวช่วยเลน T1.9 ต้องปฏิเสธไฟล์นอกตาราง/เกินงบ");
+    ok(BASE, "ไม่มี session/trips"); ok(t19ControlOk(ROOT), "ตัวควบคุม: ตัวช่วยเลน T1.9 ต้องปฏิเสธไฟล์นอกตาราง/เกินงบ"); ok(t16bControlOk(ROOT), "ตัวควบคุมตัวช่วยเลน t16b (ORACLE-EDIT T1.6b1 รอบ 2)");
     // ตัวควบคุมข้อยกเว้นรอบ b: นอกตาราง b / เกินงบ b ⇒ ไม่ยกเว้น · พอดีงบ ⇒ ยกเว้น
     // ORACLE-EDIT T1.9b รอบ 2 (มติรอบ 8 + 9): ขอบใหม่ onboarding.ts +62/−6 · core +30/−4 · onboarding-labels.ts ใหม่ ≤ +40
     // ORACLE-EDIT T1.9b รอบ 3 (มติรอบ 10/11): onboarding.ts รวม ≤ +75/−8 — +76/−0 · +75/−9 ⇒ ไม่ยกเว้น · +75/−8 ⇒ ยกเว้น
@@ -456,7 +457,7 @@ try {
       [false, false, true, false, false, true, false, true, false, false, false], "ตัวควบคุม t19bBudgetOk");
     const allowed = new Set(A_FILES.map(([f]) => f));
     const bad = changedFiles().filter((f) => !allowed.has(f) && !inBBudget(f)); /* union: ORACLE-EDIT T1.9b รอบ 1 (inBBudget) + A1.4a1 */ ok(bad.length === 0, `แตะไฟล์นอกขอบเขต: ${bad.slice(0, 6).join(", ")}`);
-    for (const [f, maxDel, maxAdd] of A_FILES) { if (same(f) || inBBudget(f) || fromA14Lane(ROOT, f) /* ORACLE-EDIT A1.4a1 รอบ 2 (มติ §13): ส่วนที่ต่างจาก merge-base เป็นของ A1.4a1 ในงบ §5.2 (เกินงบ ⇒ ยังนับ) */) continue; const [add, del] = numstat(f); ok(add <= maxAdd && del <= maxDel, `${f}: +${add} −${del} (จำกัด +${maxAdd} −${maxDel})`); }
+    for (const [f, maxDel, maxAdd] of A_FILES) { if (same(f) || inBBudget(f) || fromA14Lane(ROOT, f) || fromT16bLane(ROOT, f) /* union ORACLE-EDIT T1.9b รอบ 6: + fromT16bLane (T1.6b1 รอบ 2) */ /* ORACLE-EDIT A1.4a1 รอบ 2 (มติ §13): ส่วนที่ต่างจาก merge-base เป็นของ A1.4a1 ในงบ §5.2 (เกินงบ ⇒ ยังนับ) */) continue; const [add, del] = numstat(f); ok(add <= maxAdd && del <= maxDel, `${f}: +${add} −${del} (จำกัด +${maxAdd} −${maxDel})`); }
     for (const f of T19_FIXTURE_FILES) {
       if (same(f)) continue;
       const added = git(["diff", "-U0", BASE, "--", f]).split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++")).map((l) => l.slice(1));
@@ -473,6 +474,7 @@ try {
   });
   // ORACLE-EDIT T1.9b รอบ 1 (มติ R10 · แผน §B): ตัด ProductsScreen.tsx ออก (จุดแก้ของรอบ b คุมที่ t1.9b S-2) · คง trips/layout.tsx
   await st("S-4", "[code] ไฟล์บริการ trips เดิม/TRIPS_NAV/layout ไม่ถูกแตะ (ทุกการเขียนผ่าน facade · ProductsScreen คุมที่ t1.9b S-2)", () => {
+    ok(t16bControlOk(ROOT), "ตัวควบคุมตัวช่วยเลน t16b (ORACLE-EDIT T1.6b1 รอบ 2)");
     // ORACLE-EDIT T1.9b รอบ 2 (มติรอบ 8 V11): ไฟล์ใหม่บริสุทธิ์ onboarding-labels.ts ยกเว้นเฉพาะเมื่ออยู่ในงบรอบ b (≤ +40) · ไฟล์อื่นใต้ trips/ ยังแดง
     const labelsOk = (f: string) => f === M + "onboarding-labels.ts" && inBBudget(f);
     eq([t19bBudgetOk(M + "onboarding-labels.ts", 41, 0), [M + "prices.ts", M + "onboarding-label.ts"].some(labelsOk)], [false, false], "ตัวควบคุมข้อยกเว้น onboarding-labels.ts");
