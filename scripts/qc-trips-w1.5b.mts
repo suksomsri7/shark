@@ -16,6 +16,8 @@
 //   · หนี้ 3: 1440×900 ปิด JS ลง …e=SOLD_OUT#book-select ⇒ หัวก้อน book-full มองเห็น และแถวจำนวนคน book-pax-ADULT อยู่ในจอทั้งแถว
 //   · V6 = ฟิกซ์เจอร์ V ชุดเดียวกับ qc-trips-w1.5a (ค่าตรึงรอบ 0 ของ a: P1 4 · P2 161 · P3 161 · P4 177) · endpoint ≤ 30 เขียน 1 (ChatRateBucket)
 // 🔴 ร้านชั่วคราว slug `trips-w15b-*` (+ ร้าน B ของ "ร้านอื่น") · ผู้ใช้ `trips-w15b-*@shark.local` · ลบใน finally + กวาดค้างตอนเริ่ม · การถือที่ทั้งหมดอยู่ในร้านชั่วคราว (ร้าน seed ไม่ถูกถือ — ตรวจ ACTIVE ก่อน/หลัง)
+// 🔁 ผู้เขียนข้อสอบรอบ 3 (4 ธ.ค. 2569 · มติรอบ 12/13 หลังผู้สร้าง r4 แยก BookLiveRefresh.tsx): S-1/ตารางเลน + BookLiveRefresh.tsx ≤ 40 · visual +40 · S-4 "use client" สองไฟล์ · C-2 next/navigation อยู่ใน BookLiveRefresh เท่านั้น (import() ไม่คงที่)
+//   C-8 ตัวจำลองรู้จักโมดูลรีเฟรช (นับคำขอรีเฟรช + setState/โหลดโมดูลหลังถอด) · C-11 สัญญาของ BookLiveRefresh จริง · H-15 = หนี้ W15-V5-CHAIN (KNOWNRED · เกณฑ์เดิม · หนี้ห้ามโต) · H-16 chunk รีเฟรชไม่อยู่ในหน้าแรก + โหลดเมื่อจำเป็น + โฟกัส O3
 // รัน: bash scripts/iso.sh bash scripts/qc-trips.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-trips-w1.5b.mts [--base http://127.0.0.1:3242]
 //   (ห้าม timeout ครอบ · ห้าม kill กลางคัน · ห้ามรันพร้อมข้อสอบ TRIPS อื่น) · ข้อ H-4 รอการถามสดจริง ≤ 80 วิ
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
@@ -58,13 +60,14 @@ const measure = async <T,>(f: () => Promise<T>, warm = true): Promise<{ n: numbe
 const isWriteSql = (x: string) => /^\s*(INSERT|UPDATE|DELETE|MERGE)\b/i.test(x) || (/^\s*WITH\b/i.test(x) && /\b(INSERT\s+INTO|UPDATE\s+"|DELETE\s+FROM)\b/i.test(x));
 
 // ═══════════════ harness (แบบ qc-trips-w1.5a) ═══════════════
-type Res = "PASS" | "FAIL" | "SKIP" | "NOTBUILT";
+type Res = "PASS" | "FAIL" | "SKIP" | "NOTBUILT" | "KNOWNRED"; // KNOWNRED = หนี้ที่ผู้คุมตั้งชื่อ (แบบ qc-trips-w1.5a) · ไม่นับไม่ผ่าน · ยังวัดและรายงาน
 type Rec = Record<string, unknown>;
 type AnyFn = (...a: unknown[]) => unknown;
 const cks: { id: string; res: Res; why: string }[] = [];
 class AssertFail extends Error {}
 class NotBuilt extends Error {}
 class Skip extends Error {}
+class KnownRed extends Error {}
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").slice(0, 300);
 const fmt = (v: unknown): string => { try { return (JSON.stringify(v) ?? String(v)).slice(0, 300); } catch { return String(v); } };
 const ok = (cond: unknown, why: string): void => { if (!cond) throw new AssertFail(why); };
@@ -73,12 +76,12 @@ const built = (cond: unknown, why: string): void => { if (!cond) throw new NotBu
 const needBase = () => { if (!BASE_URL) throw new Skip("ต้องมี --base (เซิร์ฟเวอร์ QC)"); };
 const record = (id: string, name: string, res: Res, why: string) => {
   cks.push({ id, res, why });
-  const icon = res === "PASS" ? "✅" : res === "FAIL" ? "❌" : res === "NOTBUILT" ? "🚧" : "⏭️ ";
+  const icon = res === "PASS" ? "✅" : res === "FAIL" ? "❌" : res === "NOTBUILT" ? "🚧" : res === "KNOWNRED" ? "🟥" : "⏭️ ";
   console.log(`  ${icon} [${id}] ${name}${res !== "PASS" && why ? ` — ${res === "NOTBUILT" ? "ยังไม่สร้าง: " : res === "SKIP" ? "SKIP: " : ""}${why}` : ""}`);
 };
 const st = async (id: string, name: string, fn: () => unknown | Promise<unknown>) => {
   try { await fn(); record(id, name, "PASS", ""); } catch (e) {
-    record(id, name, e instanceof NotBuilt ? "NOTBUILT" : e instanceof Skip ? "SKIP" : "FAIL", e instanceof AssertFail || e instanceof NotBuilt || e instanceof Skip ? e.message : `throw: ${errMsg(e)}`);
+    record(id, name, e instanceof NotBuilt ? "NOTBUILT" : e instanceof Skip ? "SKIP" : e instanceof KnownRed ? "KNOWNRED" : "FAIL", e instanceof AssertFail || e instanceof NotBuilt || e instanceof Skip || e instanceof KnownRed ? e.message : `throw: ${errMsg(e)}`);
   }
 };
 const groupLine = (g: string) => { const m = cks.filter((c) => c.id.replace(/-\d+$/, "") === g); console.log(`  ── สรุป ${g}: ผ่าน ${m.filter((c) => c.res === "PASS").length}/${m.length}`); };
@@ -107,13 +110,16 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const BK = "src/components/book/";
 const BK_T = "src/app/book/[shop]/t/[productSlug]/";
 const LIVE_FILE = BK + "BookLive.tsx";
+/** มติรอบ 12/13 (ผู้เขียนข้อสอบรอบ 3): ส่วนรีเฟรชของตัวเกาะ — useRouter().refresh() อยู่ที่นี่ · โหลดด้วย import() เมื่อต้องรีเฟรชเท่านั้น */
+const REFRESH_FILE = BK + "BookLiveRefresh.tsx";
 const ROUTE_FILE = BK_T + "live/route.ts";
 const PAGE_FILE = BK_T + "page.tsx";
 /** [ไฟล์, ลบได้สูงสุด, เพิ่มได้สูงสุด] — ใบ §2.3 + หนี้มติรอบ 7 (★ ชั่วคราว · ต้องเท่ากับ W15B_FILES ของ scripts/trips-lane-w15.mts — PC-1) */
 const SCOPE_B: [string, number, number][] = [
   ["src/lib/platform/trips-public-core.ts", 0, 45], ["src/lib/platform/trips-public.ts", 8, 90] /* มติรอบ 9 · 10 */, [ROUTE_FILE, 0, 45], [PAGE_FILE, 2, 20] /* มติรอบ 10 */,
   [BK + "BookProduct.tsx", 3, 9], [LIVE_FILE, 0, 170] /* มติรอบ 10 */, ["src/messages/th/book.json", 2, 13] /* มติรอบ 9 */, ["src/messages/en/book.json", 10, 22],
-  ["scripts/visual-trips.mts", 0, 36] /* มติรอบ 10 */, ["scripts/probe-trips-book.mts", 0, 80], [BK + "book-i18n.ts", 3, 25], [BK + "BookSelect.tsx", 2, 10],
+  ["scripts/visual-trips.mts", 0, 40] /* มติรอบ 10 · 12 */, ["scripts/probe-trips-book.mts", 0, 80], [BK + "book-i18n.ts", 3, 25], [BK + "BookSelect.tsx", 2, 10],
+  [BK + "BookLiveRefresh.tsx", 0, 40] /* มติรอบ 12 O1 (ผู้เขียนข้อสอบรอบ 3) */,
 ];
 /** commit ที่รับ W1.5a (มติรอบ 7 · e80acc5d0) — ฐานของ b จนกว่า a จะรวมเข้า session/trips */
 const A_ACCEPTED = "e80acc5d0";
@@ -269,9 +275,13 @@ const islandShapeBad = (o: Rec): string[] => {
 // ═══════════════ ผู้เขียนข้อสอบ W1.5b รอบ 2: ตัวจำลองตัวเกาะ (N4 N5 N6) ═══════════════
 // แปลง BookLive.tsx (ซอร์สจริง หรือซอร์สกลายพันธุ์ของตัวควบคุม) ด้วย typescript.transpileModule แล้วรันกับ React/เราเตอร์/fetch/window/document จำลอง
 //   นาฬิกาปลอม = เรียก callback ของ setInterval ทีละวินาที (ไม่รอจริง) · fetch ตอบตามตาราง หรือค้างไว้ให้ข้อสอบปล่อยเอง · นับ router.refresh()
+//   ผู้เขียนข้อสอบรอบ 3 (มติรอบ 13 · ผู้สร้าง r4 แยก BookLiveRefresh.tsx): require("./BookLiveRefresh") คืนคอมโพเนนต์ปลอม (นับการโหลด) · หลังทุก commit ตัวจำลองทำ effect ของมันตามสัญญาของไฟล์จริง
+//     (mount ด้วย n ≥ 1 หรือ n เปลี่ยน ⇒ refresh() 1 ครั้ง · ถอดลูก ⇒ เริ่มใหม่) — ตัวสัญญานี้ตรวจกับซอร์สจริงของ BookLiveRefresh.tsx ใน C-11
+//     + "คำขอรีเฟรชหลังถอด" = setState หรือโหลดโมดูลรีเฟรชหลัง unmount (React ทิ้ง setState หลังถอดเงียบ ๆ ⇒ นับที่ต้นทางแทน)
 type SimRes = { status: number; body: Rec };
 type SimView = { state: string; note: string; btn: boolean; alt: string | null };
-type Sim = { tick(n: number): Promise<void>; asks: () => number[]; refreshes: () => number; view: () => SimView; rerender(p: Rec): Promise<void>; unmount(): void; edit(): Promise<void>; activity(): void; resolveNext(r: SimRes): Promise<void>; pending: () => number };
+type Sim = { tick(n: number): Promise<void>; asks: () => number[]; refreshes: () => number; view: () => SimView; rerender(p: Rec): Promise<void>; unmount(): void; edit(): Promise<void>; activity(): void; resolveNext(r: SimRes): Promise<void>; pending: () => number;
+  click(): Promise<void>; loads: () => number; postUnmount: () => { sets: number; loads: number } };
 const simJs = (code: string): string => {
   const ts = createRequire(import.meta.url)("typescript") as { transpileModule(s: string, o: object): { outputText: string } };
   return ts.transpileModule(code, { compilerOptions: { module: 1 /* CommonJS */, target: 9 /* ES2022 */, jsx: 4 /* react-jsx */, esModuleInterop: true } }).outputText;
@@ -279,13 +289,19 @@ const simJs = (code: string): string => {
 async function liveSim(js: string, core: Rec, props0: Rec, o: { respond?: (i: number) => SimRes; abortRejects?: boolean } = {}): Promise<Sim> {
   const hooks: unknown[] = []; const effs: ({ deps?: unknown[]; cleanup?: () => void } | undefined)[] = []; let pend: (() => void)[] = []; let dirty = false; let hi = 0, ei = 0;
   const React = {
-    useState(init: unknown) { const i = hi++; if (!(i in hooks)) hooks[i] = typeof init === "function" ? (init as () => unknown)() : init; const set = (v: unknown) => { const nv = typeof v === "function" ? (v as (x: unknown) => unknown)(hooks[i]) : v; if (!Object.is(nv, hooks[i])) { hooks[i] = nv; dirty = true; } }; return [hooks[i], set]; },
+    useState(init: unknown) { const i = hi++; if (!(i in hooks)) hooks[i] = typeof init === "function" ? (init as () => unknown)() : init; const set = (v: unknown) => { if (!mounted) post.sets++; const nv = typeof v === "function" ? (v as (x: unknown) => unknown)(hooks[i]) : v; if (!Object.is(nv, hooks[i])) { hooks[i] = nv; dirty = true; } }; return [hooks[i], set]; },
     useRef(init: unknown) { const i = hi++; if (!(i in hooks)) hooks[i] = { current: init }; return hooks[i]; },
     useEffect(fn: () => unknown, deps?: unknown[]) { const i = ei++; const prev = effs[i]; const changed = !prev || !deps || !prev.deps || deps.length !== prev.deps.length || deps.some((d, k) => !Object.is(d, prev.deps![k]));
       if (changed) pend.push(() => { prev?.cleanup?.(); const c = fn(); effs[i] = { deps, cleanup: typeof c === "function" ? (c as () => void) : undefined }; }); else effs[i] = prev; },
   };
   const jsx = (type: unknown, props: Rec) => ({ type, props });
-  let refreshes = 0; const router = { refresh: () => { refreshes++; }, push: () => { throw new Error("sim: push"); }, replace: () => { throw new Error("sim: replace"); } };
+  let refreshes = 0, loads = 0, refN: number | null = null; const post = { sets: 0, loads: 0 }; let mounted = true;
+  const FakeRefresh = function BookLiveRefresh() { return null; };
+  /** effect ของ BookLiveRefresh.tsx (สัญญา: mount ด้วย n > 0 หรือ n เปลี่ยน ⇒ refresh() 1 ครั้ง) — เรียกหลังทุก commit */
+  const refreshEffect = (o0: Rec) => { const pr = asRec(o0.props) ?? {}; const ch = (Array.isArray(pr.children) ? pr.children : [pr.children]) as unknown[];
+    const el = ch.map(asRec).find((x) => x?.type === FakeRefresh); if (!el) { refN = null; return; } const n = Number(asRec(el.props)?.n);
+    if (refN === null || n !== refN) { if (n > 0) refreshes++; refN = n; } };
+  const router = { refresh: () => { refreshes++; }, push: () => { throw new Error("sim: push"); }, replace: () => { throw new Error("sim: replace"); } };
   let now = 0; const timers = new Map<number, () => void>(); let tid = 0;
   const lis = () => { const m = new Map<string, Set<(e: unknown) => void>>(); return { m, add: (n: string, f: (e: unknown) => void) => { if (!m.has(n)) m.set(n, new Set()); m.get(n)!.add(f); }, del: (n: string, f: (e: unknown) => void) => { m.get(n)?.delete(f); }, fire: (n: string, e: unknown) => { for (const f of [...(m.get(n) ?? [])]) f(e); } }; };
   const wl = lis(), dl = lis();
@@ -298,11 +314,12 @@ async function liveSim(js: string, core: Rec, props0: Rec, o: { respond?: (i: nu
     if (o.respond) return Promise.resolve(mk(o.respond(i)));
     return new Promise((res, rej) => { deferred.push((r) => res(mk(r))); if (o.abortRejects) init?.signal?.addEventListener("abort", () => rej(Object.assign(new Error("aborted"), { name: "AbortError" }))); }); };
   const mod: { exports: Rec } = { exports: {} };
-  const req = (id: string): unknown => { if (id === "react") return React; if (id === "react/jsx-runtime") return { jsx, jsxs: jsx, Fragment: "frag" }; if (id === "next/navigation") return { useRouter: () => router }; if (id === "@/lib/platform/trips-public-core") return core; throw new Error(`sim: require ${id}`); };
+  const req = (id: string): unknown => { if (id === "react") return React; if (id === "react/jsx-runtime") return { jsx, jsxs: jsx, Fragment: "frag" }; if (id === "next/navigation") return { useRouter: () => router }; if (id === "@/lib/platform/trips-public-core") return core;
+    if (id === "./BookLiveRefresh") { loads++; if (!mounted) post.loads++; return { BookLiveRefresh: FakeRefresh }; } throw new Error(`sim: require ${id}`); };
   new Function("require", "module", "exports", "window", "document", "fetch", "Element", js)(req, mod, mod.exports, win, doc, fetchF, FakeEl);
   const Comp = mod.exports.BookLive; if (typeof Comp !== "function") throw new AssertFail("sim: ไม่มี BookLive");
-  let props = props0; let out: Rec = {}; let mounted = true;
-  const render = () => { for (let g = 0; g < 20; g++) { hi = 0; ei = 0; dirty = false; out = asRec((Comp as AnyFn)(props)) ?? {}; const run = pend; pend = []; for (const f of run) f(); if (!dirty) return; } throw new Error("sim: render วน"); };
+  let props = props0; let out: Rec = {};
+  const render = () => { for (let g = 0; g < 20; g++) { hi = 0; ei = 0; dirty = false; out = asRec((Comp as AnyFn)(props)) ?? {}; refreshEffect(out); const run = pend; pend = []; for (const f of run) f(); if (!dirty) return; } throw new Error("sim: render วน"); };
   const flush = async () => { for (let k = 0; k < 4; k++) await new Promise((r) => setImmediate(r)); if (mounted && dirty) render(); };
   render(); await flush();
   return {
@@ -316,6 +333,8 @@ async function liveSim(js: string, core: Rec, props0: Rec, o: { respond?: (i: nu
     activity: () => wl.fire("pointerdown", {}),
     resolveNext: async (r) => { const f = deferred.shift(); if (!f) throw new AssertFail("sim: ไม่มีคำขอค้าง"); f(r); await flush(); },
     pending: () => deferred.length,
+    click: async () => { const pr = asRec(out.props) ?? {}; const ch = (Array.isArray(pr.children) ? pr.children : [pr.children]) as unknown[]; const f = asRec(asRec(ch[1])?.props)?.onClick; if (typeof f !== "function") throw new AssertFail("sim: ไม่มีปุ่ม"); (f as AnyFn)(); render(); await flush(); },
+    loads: () => loads, postUnmount: () => ({ ...post }),
   };
 }
 const SIM_TEXT = { updated: "U", changed: "C", refresh: "R", alternatives: "A", gone: { FULL: "gF", CLOSED: "gC", NOT_RUNNING: "gN", PAST: "gP" } };
@@ -323,6 +342,18 @@ const SIM_PROPS = { href: "/book/s/t/p/live?m=2027-01&d=2027-01-10", sig: "BASEB
 const R429 = (after = 1): SimRes => ({ status: 429, body: { v: 1, code: "RATE_LIMITED", retryAfterSec: after } });
 const R200 = (sig: string, pick = "OPEN"): SimRes => ({ status: 200, body: { v: 1, sig, pick, next: 60 } });
 const gapsOf = (xs: number[]) => xs.slice(1).map((x, i) => x - xs[i]!);
+/** H-15 (มติรอบ 13): ตัวตัดสิน V5 — เกณฑ์ ≤ ค่าหลังรับ a + 6,144 B (ไม่เปลี่ยน) · หนี้ W15-V5-CHAIN รับเฉพาะ P1 ตัวควบคุมผ่าน + P3 ≤ เพดานหนี้ (ค่าที่วัดตอนตั้งหนี้ + 1,024 B) */
+const V5_DEBT_MEASURED = 149_948; const V5_DEBT_CAP = V5_DEBT_MEASURED + 1_024;
+const V5_CTL: Record<string, number> = { "P1.th": 128_304, "P3.th": 128_284, "P3.en": 128_284 }; // ค่าหลังรับ a ของตัวควบคุมตัวตัดสิน (ไฟล์จริงอ่านตอนรัน)
+const v5Verdict = (got: Record<string, number>, base: Record<string, number>): { res: "PASS" | "KNOWNRED" | "FAIL"; why: string } => {
+  const p1 = got["P1.th"] ?? NaN; if (!(p1 > 0 && Math.abs(p1 - (base["P1.th"] ?? NaN)) <= 6144)) return { res: "FAIL", why: `ตัวควบคุม P1.th ${p1} (ค่าตั้งต้น ${base["P1.th"]})` };
+  const rows = ["P3.th", "P3.en"].map((k) => ({ k, js: got[k] ?? NaN, lim: (base[k] ?? NaN) + 6144 }));
+  const zero = rows.filter((r) => !(r.js > 0)); if (zero.length) return { res: "FAIL", why: `วัดไม่ได้ ${fmt(zero)}` };
+  const over = rows.filter((r) => r.js > r.lim); if (!over.length) return { res: "PASS", why: "" };
+  const desc = over.map((r) => `${r.k}: JS ${r.js} B > ${r.lim - 6144} + 6144 = ${r.lim} (เพิ่ม ${r.js - r.lim + 6144} B · เกิน ${r.js - r.lim} B)`).join(" · ");
+  if (over.every((r) => r.js <= V5_DEBT_CAP)) return { res: "KNOWNRED", why: `หนี้ W15-V5-CHAIN (มติรอบ 13 · ต้นเหตุสาย import ฝั่งเซิร์ฟเวอร์ · ปิดใน W1.5c): ${desc} · เพดานหนี้ ${V5_DEBT_CAP}` };
+  return { res: "FAIL", why: `${desc} — เกินเพดานหนี้ W15-V5-CHAIN ${V5_DEBT_CAP} (หนี้โต)` };
+};
 
 let exitCode = 1;
 const holdIdsAll: string[] = [];
@@ -523,11 +554,16 @@ try {
     const clock = files.filter((f) => f !== LIVE_FILE && /\bfetch\(|new Date\(|Date\.now\(/.test(src(f)) && !/new Date\(|Date\.now\(|fetch\(/.test(stripComments(git(["show", `${BBASE || A_ACCEPTED}:${f}`]))));
     ok(!bad.length && !special.length && !routes.length && !clock.length, `next/link/router.push|replace ${fmt(bad)} · loading/error ${fmt(special)} · route อื่น ${fmt(routes)} · นาฬิกา/fetch ใหม่ ${fmt(clock)}`);
   });
-  await st("S-4", "[code] ไฟล์ book ทุกไฟล์ (รวม BookLive.tsx · route.ts): ไม่มี dangerouslySetInnerHTML · BookLive/route ไม่มี Satang · ไม่มี \"use client\" ในไฟล์ book อื่นนอก BookLive.tsx (หน้าอื่นยังเป็นเซิร์ฟเวอร์ล้วน)", () => {
+  // ผู้เขียนข้อสอบรอบ 3 (มติรอบ 13): "use client" ได้เฉพาะ 2 ไฟล์ของตัวเกาะ (BookLive.tsx + BookLiveRefresh.tsx) — ไฟล์ book อื่นยังเป็นเซิร์ฟเวอร์ล้วน
+  const CLIENT_OK = new Set([LIVE_FILE, REFRESH_FILE]);
+  const ucBad = (files: string[], text: (f: string) => string) => files.filter((f) => !CLIENT_OK.has(f) && /^\s*["']use client["']/m.test(text(f)));
+  await st("S-4", "[code] ไฟล์ book ทุกไฟล์ (รวม BookLive.tsx · BookLiveRefresh.tsx · route.ts): ไม่มี dangerouslySetInnerHTML · BookLive/BookLiveRefresh/route ไม่มี Satang · \"use client\" ได้เฉพาะ BookLive.tsx และ BookLiveRefresh.tsx (มติรอบ 13 · หน้าอื่นยังเป็นเซิร์ฟเวอร์ล้วน) (ตัวควบคุม: ไฟล์ book อื่นที่มี \"use client\" ⇒ จับได้ · สองไฟล์นี้ไม่จับ)", () => {
+    const fake: Record<string, string> = { [LIVE_FILE]: '"use client";\n', [REFRESH_FILE]: '"use client";\n', [BK + "BookSelect.tsx"]: '"use client";\nexport const x = 1;', [BK + "BookLiveRefresh2.tsx"]: "  'use client'\n", [BK + "BookFull.tsx"]: "// use client\nexport const y = 1;" };
+    eq(ucBad(Object.keys(fake), (f) => fake[f]!), [BK + "BookSelect.tsx", BK + "BookLiveRefresh2.tsx"], "ตัวควบคุม use client");
     const files = [...walk("src/components/book"), ...walk("src/app/book")];
     const dsi = files.filter((f) => /dangerouslySetInnerHTML/.test(src(f)));
-    const sat = [LIVE_FILE, ROUTE_FILE].filter((f) => /Satang/.test(src(f)));
-    const uc = files.filter((f) => f !== LIVE_FILE && /^\s*["']use client["']/m.test(read(f)));
+    const sat = [LIVE_FILE, REFRESH_FILE, ROUTE_FILE].filter((f) => /Satang/.test(src(f)));
+    const uc = ucBad(files, read);
     ok(!dsi.length && !sat.length && !uc.length, `dangerouslySetInnerHTML ${fmt(dsi)} · Satang ${fmt(sat)} · use client ${fmt(uc)}`);
   });
   await st("S-5", "[code] หนี้ 3 ถอนแล้ว (มติรอบ 9): BookFull.tsx ไม่ถูกแตะเทียบฐานของ b (และ A_ACCEPTED) · BookProduct คืนลำดับเดิมในซอร์ส: {vm.full ? <BookFull} → <BookCalendar → <BookLive → <BookSelectPanel … anchor={!vm.full} ภายใน BookSelectAnchor (แบบ W1.4a)", () => {
@@ -738,13 +774,28 @@ try {
     eq([/^\s*["']use client["']/.test(stripComments(raw).trimStart()), lines <= LIVE_MAX_LINES, /export\s+function\s+BookLive\b|export\s+const\s+BookLive\b/.test(s), /export\s+function\s+BookTzDevice\b|export\s+const\s+BookTzDevice\b/.test(s), badImp, usedConsts.length >= 4, /\b(60_?000|120_?000|15_?000)\b|\b(60|120|15)\s*\*\s*1_?000\b/.test(s)],
       [true, true, true, true, [], true, false], `บรรทัด ${lines} · import ${fmt(imports)} · ค่าคงที่ที่ใช้ ${fmt(usedConsts)}`);
   });
-  await st("C-2", "[code] กฎแทน §4.3: fetch( จุดเดียว อาร์กิวเมนต์แรกเป็นตัวแปร (href จาก prop · ไม่ประกอบ /book/ เอง) + credentials \"omit\" + cache \"no-store\" · new Date( รับ departAtMs เท่านั้น · ไม่มี Date.now( / performance.now( / toLocale* / Intl.DateTimeFormat / Satang / dangerouslySetInnerHTML / router.push|replace · มี useRouter + .refresh()", () => {
+  // ผู้เขียนข้อสอบรอบ 3 (มติรอบ 12 O1 · รอบ 13): useRouter + .refresh() ย้ายไป BookLiveRefresh.tsx (โหลดด้วย import() เมื่อจำเป็น) — BookLive.tsx ห้ามแตะ next/navigation ทุกรูป · ห้าม useRouter ใน try (ทั้งสองไฟล์ · ปิดหนี้ m4)
+  //   ส่วนรีเฟรชต้องไม่ถูก import แบบคงที่จากไฟล์ใด (import คงที่ ⇒ chunk + next/navigation กลับเข้าหน้าแรก)
+  const NAV_RE = /from\s+["']next\/navigation["']|(?:import|require)\s*\(\s*["']next\/navigation["']\s*\)/;
+  const TRY_ROUTER_RE = /\btry\s*\{(?:(?!\}\s*catch)[\s\S])*?useRouter\s*\(/;
+  const STATIC_REFRESH_RE = /(?:^|[\n;])\s*import\b[^;(]*?from\s+["']\.\/BookLiveRefresh(?:\.tsx)?["']|export\s[^;]*from\s+["']\.\/BookLiveRefresh/;
+  const DYN_REFRESH_RE = /\bimport\s*\(\s*["']\.\/BookLiveRefresh["']\s*\)/;
+  await st("C-2", "[code] กฎแทน §4.3 (มติรอบ 13): BookLive.tsx — fetch( จุดเดียว อาร์กิวเมนต์แรกเป็นตัวแปร (href จาก prop · ไม่ประกอบ /book/ เอง) + credentials \"omit\" + cache \"no-store\" · new Date( รับ departAtMs เท่านั้น · ไม่มี Date.now( / performance.now( / toLocale* / Intl.DateTimeFormat / Satang / dangerouslySetInnerHTML / router.push|replace · **ไม่ import next/navigation (ทุกรูป) · ไม่มี useRouter** · โหลดส่วนรีเฟรชด้วย import(\"./BookLiveRefresh\") เท่านั้น (ไม่มีไฟล์ใด import คงที่) — BookLiveRefresh.tsx: useRouter( จาก next/navigation + .refresh() · ไม่มี router.push|replace / fetch / นาฬิกา · ไม่มี useRouter ใน try ทั้งสองไฟล์ (ตัวควบคุม: ตัวจับแต่ละตัวจับตัวอย่างได้ · ไม่จับรูปที่ถูก)", () => {
+    eq([NAV_RE.test(`import { useRouter } from "next/navigation";`), NAV_RE.test(`const m = await import("next/navigation")`), NAV_RE.test(`require('next/navigation')`), NAV_RE.test(`import("./BookLiveRefresh")`),
+      TRY_ROUTER_RE.test("let r = null; try { r = useRouter(); } catch { r = null; }"), TRY_ROUTER_RE.test("try { x(); } catch {}\nconst router = useRouter();"),
+      STATIC_REFRESH_RE.test(`import { BookLiveRefresh } from "./BookLiveRefresh";`), STATIC_REFRESH_RE.test(`lazy ??= import("./BookLiveRefresh").then((m) => m.BookLiveRefresh);`), DYN_REFRESH_RE.test(`lazy ??= import("./BookLiveRefresh").then(f)`)],
+      [true, true, true, false, true, false, true, false, true], "ตัวควบคุมตัวจับ");
     const s = liveSrc();
     const fetches = [...s.matchAll(/\bfetch\(\s*([^,)]+)\s*(?:,([\s\S]{0,200}?))?\)/g)];
     const dates = [...s.matchAll(/new Date\(([^)]*)\)/g)].map((m) => m[1]!.trim());
     eq([fetches.length, fetches.every((m) => /^[\w.]+$/.test(m[1]!.trim()) && /href/i.test(m[1]!)), /credentials\s*:\s*["']omit["']/.test(s), /cache\s*:\s*["']no-store["']/.test(s), /["'`]\/book\//.test(s), dates.every((d) => /^([\w.]+\.)?departAtMs$/.test(d)),
-      /Date\.now\(|performance\.now\(|toLocale\w*\(|Intl\.DateTimeFormat|Satang|dangerouslySetInnerHTML|router\.(push|replace)\s*\(|\.push\(\s*["'`]\//.test(s), /useRouter\s*\(/.test(s), /\.refresh\(\s*\)/.test(s)],
-      [1, true, true, true, false, true, false, true, true], `fetch ${fmt(fetches.map((m) => m[0].slice(0, 60)))} · new Date ${fmt(dates)}`);
+      /Date\.now\(|performance\.now\(|toLocale\w*\(|Intl\.DateTimeFormat|Satang|dangerouslySetInnerHTML|router\.(push|replace)\s*\(|\.push\(\s*["'`]\//.test(s), NAV_RE.test(s), /\buseRouter\b/.test(s), DYN_REFRESH_RE.test(s), STATIC_REFRESH_RE.test(s)],
+      [1, true, true, true, false, true, false, false, false, true, false], `BookLive.tsx: fetch ${fmt(fetches.map((m) => m[0].slice(0, 60)))} · new Date ${fmt(dates)}`);
+    ok(existsSync(join(ROOT, REFRESH_FILE)), `ไม่มี ${REFRESH_FILE}`); const r = src(REFRESH_FILE);
+    eq([/from\s+["']next\/navigation["']/.test(r), /useRouter\s*\(/.test(r), /\.refresh\(\s*\)/.test(r), /router\.(push|replace)\s*\(|\bfetch\(|new Date\(|Date\.now\(|performance\.now\(/.test(r), TRY_ROUTER_RE.test(r) || TRY_ROUTER_RE.test(s)],
+      [true, true, true, false, false], "BookLiveRefresh.tsx");
+    const statics = [...walk("src/components/book"), ...walk("src/app/book")].filter((f) => STATIC_REFRESH_RE.test(src(f)) || /from\s+["'][^"']*\/BookLiveRefresh["']/.test(src(f)));
+    eq(statics, [], "ไฟล์ที่ import ส่วนรีเฟรชแบบคงที่");
   });
   await st("C-3", "[code] §1.3 ข้อ 4–7 จากซอร์ส: ฟัง visibilitychange + pageshow (persisted) · ฟัง input/change ใน #book-select และ submit · จัดการ 429 ด้วย retryAfterSec · สภาพ off/idle/changed/gone/paused · testid book-live / book-live-note (role=\"status\" ตัวเดียว · ไม่มี role=\"alert\"/aria-live อื่น) / book-live-refresh (button type=\"button\") / book-live-alternatives (<a href>) / book-tz-device · data-pick · min-h-6 · ไม่มีนาฬิกานับถอยหลัง (expires/countdown/holdMin/นาที/minute)", () => {
     const s = liveSrc();
@@ -790,19 +841,27 @@ try {
     const d = await liveSim(js, core(), SIM_PROPS, { respond: () => R200(SIM_PROPS.sig) }); await d.tick(2_000); const n30 = d.asks().length; d.activity(); await d.tick(1); const n31 = d.asks().length; await d.tick(59); const n31b = d.asks().length; await d.tick(1);
     eq([n30, n31, n31b, d.asks().length, d.view().state, d.view().note, d.refreshes()], [30, 31, 31, 32, "idle", "", 0], "200 ล้วน: หยุดที่ 30 · โต้ตอบแล้วถามต่อทันที แล้วทุก 60 วิ");
   });
-  await st("C-8", "[sim] N5 (รอบ 2): คำขอค้างตอนถอด (unmount) หรือตอน effect รันใหม่ (text ตัวใหม่หลังรีเฟรช) แล้วคำตอบ \"เปลี่ยน · OPEN\" มาถึงทีหลัง ⇒ ไม่เรียก refresh() และไม่แสดง \"อัปเดตแล้ว\" — ทั้ง fetch ที่ไม่สนใจ signal และ fetch ที่ reject เมื่อ abort (ตัวควบคุม: ไม่ถอด ⇒ refresh() 1 ครั้ง · ซอร์สกลายพันธุ์ที่ตัดการเช็ก aborted ⇒ refresh() หลังถอด)", async () => {
-    const code = simCode(); const js = simJs(code); const X = "XXXXXXXXXXXXXXXXXXXXXX";
-    const ctl = await liveSim(js, core(), SIM_PROPS); await ctl.tick(60); ok(ctl.pending() === 1, `ตัวควบคุม: คำขอค้าง ${ctl.pending()}`); await ctl.resolveNext(R200(X)); eq([ctl.refreshes(), ctl.view().note], [1, "U"], "ตัวควบคุม (ไม่ถอด)");
+  await st("C-8", "[sim] N5 (รอบ 2 · ปรับรอบ 3 ตามมติรอบ 13: นับการขอรีเฟรชผ่านโมดูล ./BookLiveRefresh): คำขอค้างตอนถอด (unmount) หรือตอน effect รันใหม่ (text ตัวใหม่หลังรีเฟรช) แล้วคำตอบ \"เปลี่ยน · OPEN\" มาถึงทีหลัง ⇒ ไม่มี refresh() · ไม่แสดง \"อัปเดตแล้ว\" · หลังถอดไม่มี setState/ไม่โหลดโมดูลรีเฟรช — ทั้ง fetch ที่ไม่สนใจ signal และ fetch ที่ reject เมื่อ abort (ตัวควบคุมบวก: ไม่ถอด ⇒ โหลดโมดูล 1 ครั้ง refresh() 1 ครั้งพอดี · แล้ว changed + กดปุ่ม ⇒ refresh() ครั้งที่ 2 · ตัวควบคุมกลายพันธุ์: ซอร์สที่ตัดการเช็ก aborted ⇒ จับได้ทั้งกรณีถอด (ขอรีเฟรชหลังถอด) และ effect รันใหม่ (refresh 1))", async () => {
+    const code = simCode(); const js = simJs(code); const X = "XXXXXXXXXXXXXXXXXXXXXX", Y = "YYYYYYYYYYYYYYYYYYYYYY";
+    const ctl = await liveSim(js, core(), SIM_PROPS); eq([ctl.loads(), ctl.refreshes()], [0, 0], "ตัวควบคุม: หลังโหลดยังไม่โหลดโมดูลรีเฟรช");
+    await ctl.tick(60); ok(ctl.pending() === 1, `ตัวควบคุม: คำขอค้าง ${ctl.pending()}`); await ctl.resolveNext(R200(X)); eq([ctl.loads(), ctl.refreshes(), ctl.view().note], [1, 1, "U"], "ตัวควบคุม (ไม่ถอด)");
+    await ctl.tick(60); await ctl.resolveNext(R200(Y)); const v1 = ctl.view(); await ctl.click(); eq([v1.state, v1.btn, ctl.refreshes(), ctl.view().state, ctl.view().note, ctl.loads()], ["changed", true, 2, "idle", "U", 1], "ตัวควบคุม: changed (ภายใน 120 วิ) + กดปุ่ม ⇒ refresh ครั้งที่ 2");
+    const scen = async (src0: string, abortRejects: boolean) => {
+      const u = await liveSim(src0, core(), SIM_PROPS, { abortRejects }); await u.tick(60); u.unmount(); if (abortRejects) await u.tick(0); if (u.pending()) await u.resolveNext(R200(X)); await u.tick(200);
+      const r = await liveSim(src0, core(), SIM_PROPS, { abortRejects }); await r.tick(60); await r.rerender({ ...SIM_PROPS, text: { ...SIM_TEXT } }); if (r.pending()) await r.resolveNext(R200(X)); await r.tick(1);
+      return { u: { refresh: u.refreshes(), post: u.postUnmount() }, r: { refresh: r.refreshes(), note: r.view().note } };
+    };
     const bad: string[] = [];
     for (const abortRejects of [false, true]) {
-      const u = await liveSim(js, core(), SIM_PROPS, { abortRejects }); await u.tick(60); u.unmount(); if (abortRejects) await u.tick(0); if (u.pending()) await u.resolveNext(R200(X)); await u.tick(200);
-      if (u.refreshes() !== 0) bad.push(`ถอด (abortRejects ${abortRejects}): refresh ${u.refreshes()}`);
-      const r = await liveSim(js, core(), SIM_PROPS, { abortRejects }); await r.tick(60); await r.rerender({ ...SIM_PROPS, text: { ...SIM_TEXT } }); if (r.pending()) await r.resolveNext(R200(X)); await r.tick(1);
-      if (r.refreshes() !== 0 || r.view().note === "U") bad.push(`effect รันใหม่ (abortRejects ${abortRejects}): refresh ${r.refreshes()} ข้อความ "${r.view().note}"`);
+      const x = await scen(js, abortRejects);
+      if (x.u.refresh !== 0 || x.u.post.sets !== 0 || x.u.post.loads !== 0) bad.push(`ถอด (abortRejects ${abortRejects}): refresh ${x.u.refresh} · หลังถอด setState ${x.u.post.sets} โหลดโมดูลรีเฟรช ${x.u.post.loads}`);
+      if (x.r.refresh !== 0 || x.r.note === "U") bad.push(`effect รันใหม่ (abortRejects ${abortRejects}): refresh ${x.r.refresh} ข้อความ "${x.r.note}"`);
     }
     const mut = code.replace(/if \(ac\.signal\.aborted\) return;?/g, "");
-    if (mut !== code) { const m = await liveSim(simJs(mut), core(), SIM_PROPS); await m.tick(60); m.unmount(); await m.resolveNext(R200(X)); if (m.refreshes() !== 1) bad.push(`ตัวควบคุมกลายพันธุ์: ตัดเช็ก aborted แล้ว refresh ${m.refreshes()} (ตัวจำลองจับไม่ได้)`); }
-    else console.log("  ℹ️ C-8: ซอร์สไม่มีรูป `if (ac.signal.aborted) return` — ข้ามตัวควบคุมกลายพันธุ์ (ข้อหลักยังวัดพฤติกรรม)");
+    ok(mut !== code, "ตัวควบคุมกลายพันธุ์: ซอร์สไม่มีรูป `if (ac.signal.aborted) return` (ตัวเกาะต้องเช็ก aborted หลัง await — N5)");
+    const m = await scen(simJs(mut), false);
+    if (!(m.u.post.sets > 0 && m.u.post.loads > 0)) bad.push(`ตัวควบคุมกลายพันธุ์ (ถอด): ตัดเช็ก aborted แล้วตัวจำลองไม่เห็นการขอรีเฟรชหลังถอด ${fmt(m.u.post)}`);
+    if (m.r.refresh !== 1) bad.push(`ตัวควบคุมกลายพันธุ์ (effect รันใหม่): ตัดเช็ก aborted แล้ว refresh ${m.r.refresh} (ต้อง 1)`);
     ok(bad.length === 0, bad.join(" · "));
   });
   await st("C-9", "[sim] N6 (รอบ 2): ฟอร์มใน #book-select ถูกแก้ → คำตอบ sig ต่าง OPEN ⇒ changed + ข้อความ changed + ปุ่ม → คำตอบ sig กลับเท่าที่หน้าแสดง ⇒ idle ข้อความว่าง ไม่มีปุ่ม ไม่ refresh() (ตัวควบคุม: sig ยังต่าง ⇒ คง changed · ซอร์สกลายพันธุ์แบบ r2 `if (!fresh) return;` ⇒ ค้าง changed)", async () => {
@@ -818,6 +877,29 @@ try {
     const RE = /\.reduce\s*\(/; eq([RE.test("xs.reduce((a, b) => a + b, 0)"), RE.test(stripComments("// xs.reduce(")), RE.test("reducer(x)")], [true, false, false], "ตัวควบคุม");
     const bs = src(BK + "BookSelect.tsx"), pg0 = src(PAGE_FILE);
     eq([RE.test(bs), /data\.requested\s*>\s*o\.left/.test(bs), /requested:\s*bookSeatsRequested\(\s*state\.pax\s*,\s*q\.options\.pax\s*\)/.test(pg0)], [false, true, true], "BookSelect/page");
+  });
+  // ผู้เขียนข้อสอบรอบ 3: สัญญาที่ตัวจำลอง C-7..C-9 ใช้แทน BookLiveRefresh.tsx ต้องตรงกับซอร์สจริง (ไม่งั้น C-8 นับผิดเงียบ)
+  await st("C-11", "[sim] มติรอบ 13: BookLiveRefresh.tsx จริง (transpile + React/เราเตอร์จำลอง) — mount n=0 ⇒ ไม่ refresh · mount n=1 ⇒ 1 · render ซ้ำ n เดิม ⇒ ไม่เพิ่ม · n=2 ⇒ 2 · ถอดแล้ว mount ใหม่ n=2 ⇒ 3 (= สัญญาของคอมโพเนนต์ปลอมในตัวจำลอง) · ไม่มี DOM (คืน null) · ≤ 40 บรรทัด (ตัวควบคุมกลายพันธุ์: ตัดเงื่อนไข n > 0 ⇒ mount n=0 refresh · deps [] ⇒ n=2 ไม่ refresh — จับได้ทั้งคู่)", () => {
+    built(existsSync(join(ROOT, REFRESH_FILE)), `ยังไม่มี ${REFRESH_FILE}`); const code = read(REFRESH_FILE); const lines = code.split("\n").length - (code.endsWith("\n") ? 1 : 0);
+    const run = (src0: string): { seq: number[]; out: unknown[] } => {
+      let refreshes = 0; const router = { refresh: () => { refreshes++; }, push: () => { throw new Error("push"); }, replace: () => { throw new Error("replace"); } };
+      let effs: ({ deps?: unknown[]; cleanup?: () => void } | undefined)[] = []; let ei = 0;
+      const React = { useEffect(fn: () => unknown, deps?: unknown[]) { const i = ei++; const prev = effs[i]; const ch = !prev || !deps || !prev.deps || deps.length !== prev.deps.length || deps.some((d, k) => !Object.is(d, prev.deps![k]));
+        if (ch) { prev?.cleanup?.(); const c = fn(); effs[i] = { deps, cleanup: typeof c === "function" ? (c as () => void) : undefined }; } } };
+      const mod: { exports: Rec } = { exports: {} };
+      const req = (id: string): unknown => { if (id === "react") return React; if (id === "react/jsx-runtime") return { jsx: (t: unknown, p: Rec) => ({ type: t, props: p }), jsxs: (t: unknown, p: Rec) => ({ type: t, props: p }), Fragment: "frag" }; if (id === "next/navigation") return { useRouter: () => router }; throw new Error(`sim: require ${id}`); };
+      new Function("require", "module", "exports", simJs(src0))(req, mod, mod.exports); const C = mod.exports.BookLiveRefresh; if (typeof C !== "function") throw new AssertFail("ไม่มี export BookLiveRefresh");
+      const r = (n: number) => { ei = 0; return (C as AnyFn)({ n }); }; const seq: number[] = []; const out: unknown[] = [];
+      out.push(r(0)); seq.push(refreshes); for (const e of effs) e?.cleanup?.(); effs = [];
+      out.push(r(1)); seq.push(refreshes); out.push(r(1)); seq.push(refreshes); out.push(r(2)); seq.push(refreshes);
+      for (const e of effs) e?.cleanup?.(); effs = []; out.push(r(2)); seq.push(refreshes);
+      return { seq, out };
+    };
+    const real = run(code);
+    eq([real.seq, real.out.every((x) => x === null), lines <= 40], [[0, 1, 1, 2, 3], true, true], `BookLiveRefresh.tsx (${lines} บรรทัด)`);
+    const m1 = code.replace(/if\s*\(\s*n\s*>\s*0\s*\)\s*/, ""), m2 = code.replace(/\[\s*n\s*,\s*router\s*\]/, "[]");
+    ok(m1 !== code && m2 !== code, "ตัวควบคุมกลายพันธุ์: ซอร์สไม่มีรูป `if (n > 0)` / deps `[n, router]`");
+    eq([run(m1).seq[0]! > 0, run(m2).seq[3] === run(m2).seq[2]], [true, true], "ตัวควบคุมกลายพันธุ์จับได้");
   });
   groupLine("C");
 
@@ -1142,7 +1224,9 @@ try {
     }
     ok(bad.length === 0, bad.slice(0, 4).join(" · "));
   });
-  await st("H-15", "[http] V5 (รอบ 2 · ใบ §4.2 ข้อ 3 · มติรอบ 10): JS ที่โอน (บีบอัด · encodedDataLength · แคชเย็น บริบทเบราว์เซอร์ใหม่ต่อภาษา) ของหน้าสินค้า P3 ร้าน seed ≤ ค่าหลังรับ a (ledger/trips-probes/w1.5/after-a-r1.json · none) + 6 KB — th และ en (ตัวควบคุม: วัดได้ > 0 และหน้าร้าน P1 วัดด้วยตัวเดียวกันได้ค่าใกล้ค่าตั้งต้นของ P1 ±6 KB)", async () => {
+  // ผู้เขียนข้อสอบรอบ 3 (มติรอบ 13): ต้นเหตุ V5 = สาย import ฝั่งเซิร์ฟเวอร์ของหน้า (barrel modules/trips → … → account-v2/Dash*) ⇒ ปิดใน W1.5c · ข้อนี้เป็นหนี้ W15-V5-CHAIN (KNOWNRED) — เกณฑ์ไม่เปลี่ยน (+6,144 B)
+  //   รัดหนี้: KNOWNRED เฉพาะเมื่อ ตัวควบคุม P1 ผ่าน และ JS ของ P3 ไม่เกินค่าที่ผู้คุมวัดตอนตั้งหนี้ (ผู้สร้าง r4: 149,948 B ทั้ง th/en) + 1,024 B — โตกว่านั้น ⇒ FAIL (หนี้ห้ามโต) · อยู่ในเกณฑ์ ⇒ PASS จริง
+  await st("H-15", "[http] V5 (รอบ 2 · ใบ §4.2 ข้อ 3 · มติรอบ 10 · หนี้ W15-V5-CHAIN มติรอบ 13): JS ที่โอน (บีบอัด · encodedDataLength · แคชเย็น บริบทเบราว์เซอร์ใหม่ต่อภาษา) ของหน้าสินค้า P3 ร้าน seed ≤ ค่าหลังรับ a (ledger/trips-probes/w1.5/after-a-r1.json · none) + 6 KB — th และ en (ตัวควบคุม: วัดได้ > 0 และหน้าร้าน P1 วัดด้วยตัวเดียวกันได้ค่าใกล้ค่าตั้งต้นของ P1 ±6 KB)", async () => {
     needBase(); const base = asRec(asRec(JSON.parse(read("ledger/trips-probes/w1.5/after-a-r1.json") || "null"))?.pages); ok(base, "ไม่มีค่าหลังรับ a");
     type Cdp = { send(m: string, p?: object): Promise<unknown>; on(e: string, cb: (x: Rec) => void): void };
     const jsOf = async (path: string): Promise<number> => {
@@ -1151,12 +1235,82 @@ try {
         cdp.on("Network.responseReceived", (e) => { ty.set(String(e.requestId), String(e.type)); }); cdp.on("Network.loadingFinished", (e) => { if (ty.get(String(e.requestId)) === "Script") js += Number(e.encodedDataLength ?? 0); });
         await p.setExtraHTTPHeaders({ "x-forwarded-for": nextIp() }); await p.goto(`${BASE_URL}${path}`, { waitUntil: "networkidle0", timeout: 90_000 }); await sleep(500); return js; } finally { await p.close(); }
     };
-    const bad: string[] = []; const got: Rec = {};
+    eq([v5Verdict({ "P1.th": 128_304, "P3.th": 149_948, "P3.en": 149_948 }, V5_CTL).res, v5Verdict({ "P1.th": 128_304, "P3.th": 134_428, "P3.en": 134_000 }, V5_CTL).res, v5Verdict({ "P1.th": 128_304, "P3.th": 150_973, "P3.en": 149_948 }, V5_CTL).res,
+      v5Verdict({ "P1.th": 128_304, "P3.th": 150_972, "P3.en": 150_972 }, V5_CTL).res, v5Verdict({ "P1.th": 140_000, "P3.th": 149_948, "P3.en": 149_948 }, V5_CTL).res, v5Verdict({ "P1.th": 128_304, "P3.th": 0, "P3.en": 130_000 }, V5_CTL).res],
+      ["KNOWNRED", "PASS", "FAIL", "KNOWNRED", "FAIL", "FAIL"], "ตัวควบคุมตัวตัดสินหนี้ W15-V5-CHAIN");
+    const bad: string[] = []; const got: Record<string, number> = {};
     const bytesOf = (k: string) => Number(asRec(asRec(asRec(base![k])?.none)?.bytes)?.script ?? NaN);
     const p1 = await jsOf(String(asRec(base!["P1.th"])?.path)); got["P1.th"] = p1; if (!(p1 > 0 && Math.abs(p1 - bytesOf("P1.th")) <= 6144)) bad.push(`ตัวควบคุม P1.th ${p1} (ค่าตั้งต้น ${bytesOf("P1.th")})`);
     for (const lang of ["th", "en"]) { const k = `P3.${lang}`; const js = await jsOf(String(asRec(base![k])?.path)); got[k] = js; const lim = bytesOf(k) + 6144; if (!(js > 0 && js <= lim)) bad.push(`${k}: JS ${js} B > ${bytesOf(k)} + 6144 = ${lim} (เพิ่ม ${js - bytesOf(k)} B)`); }
     console.log(`  ℹ️ H-15 JS ที่โอน (แคชเย็น): ${fmt(got)} · ค่าหลังรับ a: P1.th ${bytesOf("P1.th")} P3.th ${bytesOf("P3.th")} P3.en ${bytesOf("P3.en")}`);
-    ok(bad.length === 0, bad.join(" · "));
+    const v = v5Verdict(got, { "P1.th": bytesOf("P1.th"), "P3.th": bytesOf("P3.th"), "P3.en": bytesOf("P3.en") });
+    if (v.res === "KNOWNRED") throw new KnownRed(v.why); ok(v.res === "PASS", v.why);
+  });
+  // ผู้เขียนข้อสอบรอบ 3 (มติรอบ 12 O1/O3 · รอบ 13): chunk ส่วนรีเฟรชไม่อยู่ในหน้าแรก · โหลดเมื่อจำเป็นเท่านั้น · กดปุ่มอัปเดตแล้วโฟกัสไปกล่องสถานะ
+  await st("H-16", "[http] มติรอบ 12 O1/O3 (เบราว์เซอร์จริง 390 · บริบทแยกต่อหน้า): สคริปต์ของการโหลดแรกไม่มี chunk ส่วนรีเฟรช — (A) หน้า d=11 ไม่แก้ฟอร์ม · ถือ 4 ที่จริง ⇒ chunk ใหม่ (นอกชุดโหลดแรก · มี .refresh()) ถูกขอหลังคำตอบ live ที่ทำให้รีเฟรชเท่านั้น แล้วตามด้วยคำขอ RSC refresh · ตัวเลขใหม่ LOW ไม่โหลดหน้าใหม่ (C) ติ๊กตัวเลือก ⇒ changed: ยังไม่โหลด chunk · กด Enter ที่ปุ่มอัปเดต ⇒ chunk เดียวกันโหลดหลังกด → RSC refresh → LOW · ค่าที่ติ๊กอยู่ · โฟกัส = book-live-note (O3 · ไม่ตกไป body) (F) หน้า en ที่ไม่มีอะไรเปลี่ยน: ถามแล้ว 200 แต่ไม่โหลด chunk ใหม่/ไม่ RSC (ตัวควบคุม: ชุดโหลดแรกมีสคริปต์ /_next/static/chunks/ จริง · chunk ใหม่ไม่อยู่ในชุดโหลดแรกของทั้ง 3 หน้า (th/en))", async () => {
+    needBase(); needFx();
+    type Rq = { url(): string; resourceType(): string; headers(): Record<string, string> };
+    type Rs = { url(): string; status(): number; request(): Rq; buffer(): Promise<Uint8Array>; headers(): Record<string, string> };
+    type Ev = { t: number; url: string };
+    type Pp = { p: Pg & { keyboard: { press(k: string): Promise<void> } }; t0: number; scripts: Ev[]; rsc: Ev[]; lives: (Ev & { status: number })[]; body: Map<string, { dec: number; enc: number; text: string }>; errs: string[] };
+    const open = async (path: string): Promise<Pp> => {
+      const p = (await newVisiblePage()) as Pp["p"]; const x: Pp = { p, t0: Date.now(), scripts: [], rsc: [], lives: [], body: new Map(), errs: [] }; const now = () => Date.now() - x.t0;
+      p.on("request", (r) => { const q0 = r as Rq; const u = q0.url(); if (q0.resourceType() === "script") x.scripts.push({ t: now(), url: u.replace(/\?.*$/, "") }); if (q0.headers()["rsc"] === "1" || /[?&]_rsc=/.test(u)) x.rsc.push({ t: now(), url: u }); });
+      p.on("response", (r) => { const y = r as Rs; const u = y.url(); const path0 = new URL(u).pathname; if (/\/live$/.test(path0)) x.lives.push({ t: now(), url: u, status: y.status() });
+        if (y.request().resourceType() === "script") void y.buffer().then((b) => x.body.set(u.replace(/\?.*$/, ""), { dec: b.byteLength, enc: Number(y.headers()["content-length"] ?? NaN), text: Buffer.from(b).toString("utf8") }), () => undefined); });
+      p.on("console", (m) => { const c = m as { type(): string; text(): string }; if (c.type() === "error") x.errs.push(c.text().slice(0, 200)); }); p.on("pageerror", (e) => x.errs.push(`pageerror ${errMsg(e)}`));
+      await p.setJavaScriptEnabled(true); await p.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 }); await p.setExtraHTTPHeaders({ "x-forwarded-for": nextIp() }); await p.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
+      await p.goto(`${BASE_URL}${path}`, { waitUntil: "networkidle0", timeout: 90_000 }); return x;
+    };
+    const st0 = (p: Pg) => p.evaluate<{ st: string | null; slot0: string | null; note: string; on: number; btn: boolean; mark: boolean; sy: number; act: string; actConn: boolean }>(`(() => { const l = document.querySelector('[data-testid="book-live"]'); const a = document.activeElement;
+      return { st: l ? l.getAttribute("data-state") : null, slot0: (document.querySelector('[data-testid="book-slot-0"]') || { getAttribute: () => null }).getAttribute("data-state"), note: (document.querySelector('[data-testid="book-live-note"]') || { textContent: "" }).textContent.trim(),
+        on: [...document.querySelectorAll('#book-select input[type="checkbox"]')].filter((x) => x.checked).length, btn: !!document.querySelector('[data-testid="book-live-refresh"]'), mark: window.__w15b16 === 1, sy: Math.round(scrollY),
+        act: a ? a.tagName + (a.getAttribute("data-testid") ? "[" + a.getAttribute("data-testid") + "]" : "") : "null", actConn: !!(a && a.isConnected) }; })()`);
+    const pA = `${L()}?lang=th&m=${M}&d=${DL(11)}`, pC = `${L()}?lang=th&m=${M}&d=${DL(11)}&t=${tok(DEP.L11!)}&n.ADULT=1`, pF = `/book/${SA}/t/${PRD.N!.slug}?lang=en&m=${M}&d=${DL(10)}`;
+    const A = await open(pA), C = await open(pC), F = await open(pF); const ids: string[] = []; const bad: string[] = [];
+    try {
+      await sleep(2_500);
+      const first = (x: Pp) => new Set(x.scripts.map((e) => e.url)); const S0 = { A: first(A), C: first(C), F: first(F) }; const tLoad = { A: Date.now() - A.t0, C: Date.now() - C.t0, F: Date.now() - F.t0 };
+      ok([S0.A, S0.C, S0.F].every((x) => [...x].filter((u) => /\/_next\/static\/chunks\//.test(u)).length >= 3), `ตัวควบคุม: ชุดโหลดแรกต้องมีสคริปต์ chunks ≥ 3 ${fmt([S0.A.size, S0.C.size, S0.F.size])}`);
+      for (const x of [A.p, C.p, F.p]) await x.evaluate(`(() => { window.__w15b16 = 1; window.scrollTo(0, 300); })()`);
+      await C.p.evaluate(`(() => { const x = document.querySelector('#book-select input[type="checkbox"]'); if (x) x.click(); window.scrollTo(0, 300); })()`); ok((await st0(C.p)).on === 1, "ตัวควบคุม C: ติ๊กไม่ได้");
+      const syA = (await st0(A.p)).sy;
+      ids.push(...(await holdSeats("L11", 4)));
+      const newOf = (x: Pp, s0: Set<string>) => x.scripts.filter((e) => !s0.has(e.url));
+      // A: รีเฟรชเอง
+      let a1 = await st0(A.p); for (let i = 0; i < 45 && !(a1.slot0 === "LOW" && a1.note); i++) { await sleep(2_000); a1 = await st0(A.p); }
+      const nA = newOf(A, S0.A), live200A = A.lives.filter((e) => e.status === 200), rA = A.rsc;
+      const trig = live200A[0]?.t ?? Infinity;
+      if (!(a1.slot0 === "LOW" && a1.note && a1.mark && Math.abs(a1.sy - syA) <= 2)) bad.push(`A ไม่รีเฟรชเอง: ${fmt(a1)} · live ${fmt(A.lives.map((e) => `${Math.round(e.t / 1000)}s ${e.status}`))}`);
+      if (!nA.length) bad.push("A: ไม่มี chunk ใหม่ตอนรีเฟรช");
+      if (nA.some((e) => e.t < trig)) bad.push(`A: chunk ใหม่ถูกขอก่อนคำตอบ live ที่ทำให้รีเฟรช (${fmt(nA.map((e) => Math.round(e.t)))} < ${Math.round(trig)} ms)`);
+      if (!rA.length || !nA.length || rA[0]!.t < nA[0]!.t) bad.push(`A: ลำดับ chunk → RSC refresh ไม่ใช่ (chunk ${fmt(nA.map((e) => Math.round(e.t)))} · RSC ${fmt(rA.map((e) => Math.round(e.t)))})`);
+      const refreshChunks = [...new Set(nA.map((e) => e.url))]; await sleep(500);
+      const withRefresh = refreshChunks.filter((u) => /\.refresh\(\)/.test(A.body.get(u)?.text ?? ""));
+      if (!withRefresh.length) bad.push(`A: chunk ใหม่ไม่มี .refresh() ${fmt(refreshChunks.map((u) => u.replace(/^.*\//, "")))}`);
+      // C: changed ⇒ ยังไม่โหลด · กด Enter ⇒ โหลด → RSC → LOW · โฟกัสกล่องสถานะ
+      let c1 = await st0(C.p); for (let i = 0; i < 20 && c1.st !== "changed"; i++) { await sleep(2_000); c1 = await st0(C.p); }
+      const nC0 = newOf(C, S0.C);
+      if (!(c1.st === "changed" && c1.btn && c1.on === 1 && c1.slot0 === "OPEN")) bad.push(`C ก่อนกด: ${fmt(c1)}`);
+      if (nC0.length || C.rsc.length) bad.push(`C: changed แล้วโหลด chunk/RSC ก่อนกด ${fmt(nC0.map((e) => e.url.replace(/^.*\//, "")))} RSC ${C.rsc.length}`);
+      const tPress = Date.now() - C.t0; await C.p.evaluate(`document.querySelector('[data-testid="book-live-refresh"]').focus()`); await C.p.keyboard.press("Enter");
+      let c2 = await st0(C.p); for (let i = 0; i < 15 && c2.slot0 !== "LOW"; i++) { await sleep(1_000); c2 = await st0(C.p); }
+      const nC = newOf(C, S0.C);
+      if (!(c2.slot0 === "LOW" && c2.on === 1 && c2.note && !c2.btn && c2.mark && Math.abs(c2.sy - c1.sy) <= 2)) bad.push(`C หลังกด: ${fmt(c2)} (เลื่อนก่อนกด ${c1.sy})`);
+      if (!(c2.act === "P[book-live-note]" && c2.actConn)) bad.push(`C โฟกัสหลังกด (O3): ${c2.act} (ต้อง P[book-live-note])`);
+      if (!nC.length || nC.some((e) => e.t < tPress) || !isDeepStrictEqual([...new Set(nC.map((e) => e.url))].sort(), [...refreshChunks].sort())) bad.push(`C: chunk หลังกด ${fmt(nC.map((e) => `${e.url.replace(/^.*\//, "")}@${Math.round(e.t)}`))} (กดที่ ${tPress}) ≠ chunk ของ A ${fmt(refreshChunks.map((u) => u.replace(/^.*\//, "")))}`);
+      if (!C.rsc.length || !nC.length || C.rsc[0]!.t < nC[0]!.t) bad.push(`C: ลำดับ chunk → RSC ไม่ใช่ ${fmt(C.rsc.map((e) => Math.round(e.t)))}`);
+      // F: ไม่มีอะไรเปลี่ยน ⇒ ไม่โหลด
+      for (let i = 0; i < 20 && !F.lives.some((e) => e.status === 200); i++) await sleep(2_000); await sleep(2_000);
+      const f1 = await st0(F.p); const nF = newOf(F, S0.F);
+      if (!(F.lives.some((e) => e.status === 200) && f1.st === "idle" && !f1.note && f1.mark && !nF.length && !F.rsc.length)) bad.push(`F (ไม่ต้องรีเฟรช): ${fmt(f1)} · chunk ใหม่ ${fmt(nF.map((e) => e.url.replace(/^.*\//, "")))} RSC ${F.rsc.length} · live ${fmt(F.lives.map((e) => e.status))}`);
+      const inFirst = refreshChunks.filter((u) => S0.A.has(u) || S0.C.has(u) || S0.F.has(u)); if (inFirst.length) bad.push(`chunk ส่วนรีเฟรชอยู่ในชุดโหลดแรก ${fmt(inFirst)}`);
+      const errs = [...A.errs, ...C.errs, ...F.errs]; if (errs.length) bad.push(`console error ${fmt(errs.slice(0, 3))}`);
+      const jsFirst = (x: Pp, s0: Set<string>) => [...s0].reduce((n, u) => n + (x.body.get(u)?.dec ?? 0), 0);
+      console.log(`  ℹ️ H-16 chunk ส่วนรีเฟรช: ${fmt(refreshChunks.map((u) => ({ f: u.replace(/^.*\//, ""), dec: A.body.get(u)?.dec, enc: A.body.get(u)?.enc })))} · A: live 200 แรก ${Math.round(trig)} ms → chunk ${fmt(nA.map((e) => Math.round(e.t)))} → RSC ${fmt(rA.map((e) => Math.round(e.t)))} · C: กด ${tPress} ms → chunk ${fmt(nC.map((e) => Math.round(e.t)))} → RSC ${fmt(C.rsc.map((e) => Math.round(e.t)))} · โฟกัส ${c2.act}`);
+      console.log(`  ℹ️ H-16 ชุดโหลดแรก (สคริปต์ · ไบต์ถอดบีบอัด): A th ${S0.A.size} ไฟล์ ${jsFirst(A, S0.A)} B · C th ${S0.C.size} · F en ${S0.F.size} ไฟล์ ${jsFirst(F, S0.F)} B · โหลดเสร็จที่ ${fmt(tLoad)} ms`);
+      ok(bad.length === 0, bad.join(" · "));
+    } finally { await releaseAll(ids).catch((e) => console.log(`  ⚠️ ปล่อยที่ H-16: ${errMsg(e)}`)); for (const x of [A, C, F]) await x.p.close().catch(() => undefined); }
   });
   // ── V8 หน้านอก /book (ค่าตั้งต้น + ตัวตัดรุ่น 4 ของ trips-w15-v8 · แบบ qc-trips-w1.5a H-9) ──
   await st("H-9", "[http] V8: HTML ของหน้านอก /book 7 หน้า (/ th/en · /login · /app + /app/settings/branding ล็อกอินเจ้าของร้าน seed th/en · /b/<slug>) เท่าค่าตั้งต้น W1.5a ทุกไบต์หลัง normV8 รุ่น 4 + หัวตอบเท่าเดิม + สถานะเดิม · ไม่มี x-middleware-*", async () => {
@@ -1182,7 +1336,7 @@ try {
     ok(bad.length === 0, bad.slice(0, 4).join(" · "));
   });
   groupLine("H");
-  exitCode = cks.some((c) => c.res !== "PASS" && c.res !== "SKIP") ? 1 : 0;
+  exitCode = cks.some((c) => c.res !== "PASS" && c.res !== "SKIP" && c.res !== "KNOWNRED") ? 1 : 0;
 } catch (e) {
   record("FATAL", "ข้อสอบล้มกลางทาง (ไม่ควรเกิด)", "FAIL", errMsg(e));
   exitCode = 1;
@@ -1211,7 +1365,7 @@ function listAll(rel: string): string[] { const abs = join(ROOT, rel); if (!exis
 const by = (r: Res) => cks.filter((c) => c.res === r).map((c) => c.id);
 const groupsOut: Record<string, string> = {};
 for (const c of cks) { const g = c.id.replace(/-\d+$/, ""); const [p0, t0] = (groupsOut[g] ?? "0/0").split("/").map(Number); groupsOut[g] = `${(p0 ?? 0) + (c.res === "PASS" ? 1 : 0)}/${(t0 ?? 0) + 1}`; }
-console.log(`\n===== QC TRIPS W1.5b · หน้าจอง: ที่ว่างสด + เขตเวลาเครื่อง + หนี้มติรอบ 7 =====\nผ่าน ${by("PASS").length}/${cks.length} · ยังไม่สร้าง ${by("NOTBUILT").length} · ไม่ผ่าน ${by("FAIL").length} · ข้าม ${by("SKIP").length}${BASE_URL ? "" : " (ไม่มี --base)"}`);
+console.log(`\n===== QC TRIPS W1.5b · หน้าจอง: ที่ว่างสด + เขตเวลาเครื่อง + หนี้มติรอบ 7 =====\nผ่าน ${by("PASS").length}/${cks.length} · ยังไม่สร้าง ${by("NOTBUILT").length} · ไม่ผ่าน ${by("FAIL").length} · ข้าม ${by("SKIP").length} · หนี้ (KNOWNRED) ${by("KNOWNRED").join(" ") || "ไม่มี"}${BASE_URL ? "" : " (ไม่มี --base)"}`);
 console.log(`ต่อกลุ่ม: ${Object.entries(groupsOut).map(([g, v]) => `${g} ${v}`).join(" · ")}`);
-console.log(`JSON_SUMMARY ${JSON.stringify({ suite: LABEL, base: BASE_URL || null, total: cks.length, passed: by("PASS").length, notBuilt: by("NOTBUILT"), failed: by("FAIL"), skipped: by("SKIP"), groups: groupsOut })}`);
+console.log(`JSON_SUMMARY ${JSON.stringify({ suite: LABEL, base: BASE_URL || null, total: cks.length, passed: by("PASS").length, notBuilt: by("NOTBUILT"), failed: by("FAIL"), skipped: by("SKIP"), knownRed: by("KNOWNRED"), groups: groupsOut })}`);
 process.exit(exitCode);
