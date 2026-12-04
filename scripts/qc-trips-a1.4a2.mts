@@ -26,6 +26,7 @@ import pg from "pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import { changedOnlyByMainMerge, fromMainMerge } from "./trips-main-merge.mjs";
 import { A14A2_FILES, A14_FILES, A14_ORACLE, a14ControlOk, a14a2ControlOk, a14a2FileOk } from "./trips-lane-a14.mjs";
+import { fromA15Lane } from "./trips-lane-a15.mjs"; // ORACLE-EDIT A1.5a1 รอบ 0 (ผู้เขียนข้อสอบ · ใบ A1.5 §2.4): ไฟล์ของใบ A1.5a1 บนเลน l4 (ตาราง/งบ §2.6 · ตัวควบคุมในตัวช่วย) ไม่ใช่ของใบนี้
 
 const LABEL = "qc-trips-a1.4a2";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -354,7 +355,7 @@ try {
   const BASE = git(["merge-base", "HEAD", "session/trips"]).trim() || tip;
   const same = (f: string) => !!tip && git(["diff", "--name-only", tip, "--", f]).trim() === "" && git(["ls-files", "--others", "--exclude-standard", "--", f]).trim() === "" && git(["ls-files", "--", f]).trim() !== "";
   const changedFiles = (paths: string[]) => [...new Set([...git(["diff", "--name-only", BASE, "--", ...paths]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", ...paths]).split("\n")].filter(Boolean))]
-    .filter((f) => !same(f) && !fromMainMerge(ROOT, f) && !changedOnlyByMainMerge(ROOT, BASE, f));
+    .filter((f) => !same(f) && !fromMainMerge(ROOT, f) && !changedOnlyByMainMerge(ROOT, BASE, f) && !fromA15Lane(ROOT, f) /* ORACLE-EDIT A1.5a1 รอบ 0 (ใบ A1.5 §2.4) */);
   const numstat = (f: string): [number, number] => {
     const ns = git(["diff", "--numstat", BASE, "--", f]).trim().split(/\s+/);
     if (ns[0]) return [Number(ns[0]), Number(ns[1] || 0)];
@@ -368,7 +369,7 @@ try {
     const allowed = new Set(A14A2_FILES.flatMap(([fs]) => [...fs]));
     const bad = changedFiles(["prisma", "src", "scripts", "next.config.ts"]).filter((f) => !allowed.has(f) && !A14_ORACLE.includes(f));
     ok(bad.length === 0, `แตะไฟล์นอกขอบเขต a2: ${bad.slice(0, 6).join(", ")}`);
-    for (const [fs, maxDel, maxAdd] of A14A2_FILES) { let a = 0, d = 0; for (const f of fs) { if (same(f)) continue; const [x, y] = numstat(f); a += x; d += y; } ok(a <= maxAdd && d <= maxDel, `${fs.join("+")}: +${a} −${d} (จำกัด a2 +${maxAdd} −${maxDel})`); }
+    for (const [fs, maxDel, maxAdd] of A14A2_FILES) { let a = 0, d = 0; for (const f of fs) { if (same(f) || fromA15Lane(ROOT, f) /* ORACLE-EDIT A1.5a1 รอบ 0: ส่วนต่างของ A1.5a1 ในงบ §2.6 */) continue; const [x, y] = numstat(f); a += x; d += y; } ok(a <= maxAdd && d <= maxDel, `${fs.join("+")}: +${a} −${d} (จำกัด a2 +${maxAdd} −${maxDel})`); }
   });
   await st("S-2", "[code] ตัวช่วยเลน: A14A2_FILES มีไฟล์ใหม่ของ a2 (requests · agent-sell · capacity-service · agent-hold) · งบ §15 (jobs +80 · allotment +30 · allotment-core +15) · ไม่มีไฟล์ของ a1 อย่างเดียว (departures · desk · entry · rates · migration) · รายชื่อ ORACLE มีข้อสอบนี้", () => {
     const a2 = A14A2_FILES.flatMap(([fs]) => [...fs]);

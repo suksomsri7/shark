@@ -30,6 +30,7 @@ import { fromW14b2Lane } from "./trips-lane-w14b2.mjs"; // ORACLE-EDIT W1.4b2 �
 import { fromT16a2Lane } from "./trips-lane-t16a2.mjs"; // ORACLE-EDIT T1.6a2 (ผู้เขียนข้อสอบ · มติ a2-1 A5): ไฟล์ของใบ T1.6a2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ [a2] ของ T1.6 §1 + A5 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromT16bLane } from "./trips-lane-t16b.mjs"; // ORACLE-EDIT T1.6b1 รอบ 1 (ผู้เขียนข้อสอบ · มติรอบ 2 ข.4): ไฟล์ของใบ T1.6b1 บนเลน (ในงบ §8.1 + มติรอบ 3–4 · ไฟล์ข้อสอบของใบ) ไม่ใช่ของใบนี้ — ตัวควบคุมในตัวช่วย
 import { fromT19Lane } from "./trips-lane-t19.mjs"; // ORACLE-EDIT T1.9a รอบ 1 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.9a บนเลน l3 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ T1.9 เท่านั้น (ตัวควบคุมในตัวช่วย)
+import { fromA15Lane } from "./trips-lane-a15.mjs"; // ORACLE-EDIT A1.5a1 รอบ 0 (ผู้เขียนข้อสอบ · ใบ A1.5 §2.4): โฟลเดอร์ migration agency_a15 + 4 คอลัมน์/CHECK ใหม่ของสมุด ไม่ใช่ของใบนี้
 import { fromA14Lane } from "./trips-lane-a14.mjs"; // ORACLE-EDIT A1.4a1 รอบ 1 (ผู้เขียนข้อสอบ · มติ §11): ไฟล์ของใบ A1.4a1 บนเลน l4 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในตาราง/งบ §5.2 ของ A1.4 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { changedOnlyByMainMerge, fromMainMerge } from "./trips-main-merge.mjs"; // ORACLE-EDIT (ผู้คุม 19 พ.ย.: รวม main) — commit ฝั่ง main ที่รวมเข้ามา อยู่ที่เดียว
 
@@ -254,9 +255,9 @@ const CROSS_CASES: [string, string, Rec][] = [
   ["AgentStopSell_window_check", "AgentStopSell", { from: new Date("2027-01-02"), to: new Date("2027-01-01") }],
   ["AgentAllotment_counters_check", "AgentAllotment", { used: 6, held: 3, returnedToPublic: 2 }], ["AgentAllotment_released_check", "AgentAllotment", { releasedAt: new Date() }],
   ["AgentLedgerEntry_currency_check", "AgentLedgerEntry", { currency: "USD" }], ["AgentLedgerEntry_sign_check", "AgentLedgerEntry", { amountSatang: -100 }],
-  ["AgentLedgerEntry_sign_check", "AgentLedgerEntry", { kind: "CANCELLATION", amountSatang: 0 }],
+  ["AgentLedgerEntry_sign_check", "AgentLedgerEntry", { kind: "CANCELLATION", amountSatang: 0, refEntryId: "re-x" }], // ORACLE-EDIT A1.5a1 รอบ 0: CANCELLATION ต้องมี refEntryId (cancel_check · A1.5 §2.1) — ให้ sign_check เป็นตัวเดียวที่ตก
   ["AgentLedgerEntry_booking_check", "AgentLedgerEntry", { kind: "CANCELLATION", amountSatang: -100, bookingId: null }], ["AgentLedgerEntry_unit_check", "AgentLedgerEntry", { unitId: null }],
-  ["AgentLedgerEntry_refs_check", "AgentLedgerEntry", { bookingKind: null, bookingId: null }], ["AgentLedgerEntry_refs_check", "AgentLedgerEntry", { kind: "ADJUSTMENT", amountSatang: -5, reason: "x" }],
+  ["AgentLedgerEntry_refs_check", "AgentLedgerEntry", { bookingKind: null, bookingId: null }], ["AgentLedgerEntry_refs_check", "AgentLedgerEntry", { kind: "ADJUSTMENT", amountSatang: -5, approvalId: "ap-x", reason: null }], // ORACLE-EDIT A1.5a1 รอบ 0: เดิม "ไม่มี approvalId" ตกทั้ง refs_check และ manual_check (A1.5 §2.1 · เรียงชื่อ manual ก่อน) ⇒ ทดสอบ refs ด้วย "ไม่มี reason" (C-10 เติม reasonCode เมื่อมีคอลัมน์)
   ["AgentLedgerEntry_settles_check", "AgentLedgerEntry", { settlesStatementId: "st-x" }],
   ["AgentStatement_total_check", "AgentStatement", { totalSatang: 8_612_116 }], ["AgentStatement_period_check", "AgentStatement", { periodTo: "2026-10-31" }],
   ["AgentCommission_wht_check", "AgentCommission", { whtSatang: null }], ["AgentCommission_currency_check", "AgentCommission", { currency: "USD" }],
@@ -594,7 +595,7 @@ try {
   const baseMigs = new Set(git(["ls-tree", "--name-only", `${BASE_SHA}:prisma/migrations`]).split("\n").filter(Boolean));
   const nowMigs = readdirSync(join(ROOT, "prisma/migrations")).filter((d) => !d.endsWith(".toml")).sort();
   // ORACLE-EDIT M-1 (ผู้คุม 19 พ.ย.: รวม main — migration ของ main ไม่ใช่ของใบ): โฟลเดอร์ที่มีตรงกันบน commit ฝั่ง main ที่รวมเข้ามา (fromMainMerge) ไม่นับเป็น "ใหม่" · โฟลเดอร์ที่ฝั่ง TRIPS เพิ่ม/untracked ยังนับ
-  const newMigs = nowMigs.filter((d) => !baseMigs.has(d) && !fromMainMerge(ROOT, `prisma/migrations/${d}`) && !t16Allowed(`prisma/migrations/${d}/migration.sql`) && !fromA14Lane(ROOT, `prisma/migrations/${d}/migration.sql`) /* ORACLE-EDIT A1.4a1 รอบ 1 (มติ §11): โฟลเดอร์ agency_a14 ของใบ A1.4 (ในงบ §5.2 · ตัวช่วยเลน) ไม่ใช่ของใบนี้ */); // ORACLE-EDIT T1.6 (C9 · ถดถอยเลน 30 พ.ย.): โฟลเดอร์ 20270201000300_trips_t16a_departure_cancel ของ T1.6a1 (§3 · N2) ไม่ใช่ migration ของใบนี้
+  const newMigs = nowMigs.filter((d) => !baseMigs.has(d) && !fromMainMerge(ROOT, `prisma/migrations/${d}`) && !t16Allowed(`prisma/migrations/${d}/migration.sql`) && !fromA14Lane(ROOT, `prisma/migrations/${d}/migration.sql`) && !fromA15Lane(ROOT, `prisma/migrations/${d}/migration.sql`) /* ORACLE-EDIT A1.5a1 รอบ 0 (ใบ A1.5 §2.4): โฟลเดอร์ agency_a15 ในงบ §2.6 · */ /* ORACLE-EDIT A1.4a1 รอบ 1 (มติ §11): โฟลเดอร์ agency_a14 ของใบ A1.4 (ในงบ §5.2 · ตัวช่วยเลน) ไม่ใช่ของใบนี้ */); // ORACLE-EDIT T1.6 (C9 · ถดถอยเลน 30 พ.ย.): โฟลเดอร์ 20270201000300_trips_t16a_departure_cancel ของ T1.6a1 (§3 · N2) ไม่ใช่ migration ของใบนี้
   const migDir = newMigs.find((d) => /^\d{14}_agency$/.test(d));
   const migSql = migDir ? read(`prisma/migrations/${migDir}/migration.sql`) : "";
   const migCode = stripSqlComments(migSql);
@@ -721,7 +722,7 @@ try {
   for (const [id, name, tables] of T_GROUPS) {
     await st(id, `ชุดคอลัมน์/ชนิด/null ตรงใบสั่ง §2 — ${name}`, async () => {
       const bad: string[] = [];
-      for (const t of tables) bad.push(...(await colDiff(t, parseCols(TABLES[t].cols), true)));
+      for (const t of tables) bad.push(...(await colDiff(t, parseCols(TABLES[t].cols + (t === "AgentLedgerEntry" && (await cols(t)).some((c) => c.column_name === "tender") ? " tender:t? reference:t? receivedAt:ts? reasonCode:t?" : "")), true))); // ORACLE-EDIT A1.5a1 รอบ 0 (ใบ A1.5 §2.1): 4 ช่อง nullable ของ A1.5 (มีครบทั้งสี่หรือไม่มีเลย)
       ok(bad.length === 0, `${bad.length}: ${bad.slice(0, 6).join(", ")}`);
     });
   }
@@ -834,7 +835,8 @@ try {
   });
   await st("C-10", `CHECK ข้ามคอลัมน์ ${CROSS_CASES.length} กรณี (ช่วงวัน · เจ้าของ · ค่า · สกุล · hold · สมุด · ใบแจ้งยอด · คอมฯ · ผู้ให้บริการ · ตะกร้าคู่): แถวผิดข้อเดียว ⇒ 23514 ชื่อตรง`, async () => {
     await needTable("AgentIdentity");
-    const r = await codesC(CROSS_CASES.map(([, t, o]) => [t, { ...valid(t, tA, uA), ...o }] as [string, Rec]));
+    const a15 = (await cols("AgentLedgerEntry")).some((c) => c.column_name === "reasonCode"); // ORACLE-EDIT A1.5a1 รอบ 0: หลัง migration A1.5 ADJUSTMENT ต้องมี reasonCode (manual_check)
+    const r = await codesC(CROSS_CASES.map(([, t, o]) => [t, { ...valid(t, tA, uA), ...o, ...(a15 && t === "AgentLedgerEntry" && o.kind === "ADJUSTMENT" ? { reasonCode: "OTHER" } : {}) }] as [string, Rec]));
     const bad = CROSS_CASES.map(([n, t, o], i) => ({ n: `${n} ${fmt(o).slice(0, 50)}`, got: r[i], ok: r[i] === `23514:${n}` })).filter((x) => !x.ok).map((x) => `${x.n}→${x.got || "ผ่าน"}`);
     ok(bad.length === 0, `${bad.length}: ${bad.slice(0, 4).join(" · ")}`);
   });
@@ -850,8 +852,11 @@ try {
   });
   await st("C-12", "สมุด: เมทริกซ์เครื่องหมาย 14 ชนิด (บวก/ลบ/ไม่บังคับ) · ยอด 0 ทุกชนิดตก · อ้างอิงบังคับครบตามชนิด", async () => {
     await needTable("AgentLedgerEntry");
+    const a15 = (await cols("AgentLedgerEntry")).some((c) => c.column_name === "tender"); // ORACLE-EDIT A1.5a1 รอบ 0
     const refsOf = (k: string): Rec => ({
-      ...(["CHARGE", "CHARGE_PASS_THROUGH"].includes(k) ? {} : { bookingKind: null, bookingId: null, unitId: null }),
+      // ORACLE-EDIT A1.5a1 รอบ 0 (ใบ A1.5 §2.4): CHECK ใหม่ของ A1.5 — คอมฯ/VAT/WHT_GROSSUP/CANCELLATION คงช่องการจอง (bookingref_check · cancel_check + refEntryId) · รับ/คืน/ปรับ มี tender receivedAt unitId / approvalId reasonCode (money_in · manual) เมื่อมีคอลัมน์
+      ...(["CHARGE", "CHARGE_PASS_THROUGH", "COMMISSION_NETTED", "COMMISSION_VAT", "WHT_GROSSUP", "CANCELLATION"].includes(k) ? {} : { bookingKind: null, bookingId: null, unitId: null }), ...(k === "CANCELLATION" ? { refEntryId: rid("re") } : {}),
+      ...(a15 && ["PAYMENT", "WALLET_TOPUP", "REFUND_TO_AGENT"].includes(k) ? { unitId: uA, tender: "TRANSFER", receivedAt: new Date() } : {}), ...(a15 && ["REFUND_TO_AGENT", "ADJUSTMENT"].includes(k) ? { approvalId: rid("ap"), reasonCode: "OTHER" } : {}),
       ...(["COMMISSION_NETTED", "COMMISSION_VAT", "WHT_GROSSUP", "COMMISSION_EARNED", "COMMISSION_CLAWBACK"].includes(k) ? { commissionId: rid("c") } : {}),
       ...(["COMMISSION_PAID", "WHT_WITHHELD"].includes(k) ? { runId: rid("r") } : {}), ...(k === "ADJUSTMENT" ? { approvalId: rid("ap"), reason: "ปรับ" } : {}) });
     const steps: [string, Rec][] = [], want: string[] = [];
