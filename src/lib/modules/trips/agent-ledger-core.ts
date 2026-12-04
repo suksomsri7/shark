@@ -1,8 +1,9 @@
 // ─────────────────────────────────────────────────────────────
 // trips/agent-ledger-core.ts — แกนบริสุทธิ์ของสมุดบัญชีเอเจนซี่ · RUN TRIPS A1.5a1 (ใบสั่ง ledger/trips-briefs/A1.5.md §1.1 §1.5 §1.6.1 §1.7 §1.10 · มติ §10)
-// 🔴 บริสุทธิ์ล้วน: ไม่มี db/settings/approval/ops/node:* · import ได้เฉพาะ ./money-math (ไฟล์บริสุทธิ์) · เงินเป็นจำนวนเต็มสตางค์ · ยอดสะสม = bigint
+// 🔴 บริสุทธิ์ล้วน: ไม่มี db/settings/approval/ops/I/O · import ได้เฉพาะ ./money-math (ไฟล์บริสุทธิ์) + node:crypto (แฮช · แบบ passengers-core.ts:8) · ห้าม import จากโค้ดฝั่ง client · เงินเป็นจำนวนเต็มสตางค์ · ยอดสะสม = bigint
 // 🔴 ตารางชนิด/เครื่องหมาย/ช่องอ้างอิงในไฟล์นี้ = เงาของ CHECK ในฐาน (agency.sql:1036–1039 + migration a15) — ตัวเขียน (agent-ledger.ts) ตรวจก่อนแตะฐาน
 // ─────────────────────────────────────────────────────────────
+import { createHash } from "node:crypto";
 import { mulDivHalfUp } from "./money-math";
 
 /** ค่าคงที่ปิดทางยืนยันของเอเจนซี่ (§1.6 · MINOR 13) — false ⇒ prepareAgencyConfirm คืน FORBIDDEN AGENCY_NOT_ENABLED (ถอยบนฐานโดยไม่ถอยโค้ด) */
@@ -142,36 +143,5 @@ export function splitSeatItems<T extends SeatItem>(items: readonly T[], qtyAllot
 // ═══════════════ §1.10 entityId ของคำอนุมัติ ═══════════════
 /** "agl1_" + sha256(JSON(["agency.ledger.v1", kind, tenantId, agentAccountId, unitId ?? "", amountSatang, reasonCode])) · ADJUSTMENT ใช้ยอดมีเครื่องหมาย (มติ §10 ข้อ 13) */
 export function agentLedgerEntityId(i: { kind: string; tenantId: string; agentAccountId: string; unitId: string | null | undefined; amountSatang: number; reasonCode: string }): string {
-  return `agl1_${sha256Hex(JSON.stringify(["agency.ledger.v1", i.kind, i.tenantId, i.agentAccountId, i.unitId ?? "", i.amountSatang, i.reasonCode]))}`;
-}
-/** sha256 hex ของข้อความ UTF-8 (FIPS 180-4 · บริสุทธิ์ — ไฟล์นี้ import node:crypto ไม่ได้ · แบบ money-core sha256hexPure) */
-const K = Array.from({ length: 64 }, (_, i) => {
-  let n = 2, c = 0;
-  for (;;) { let p = true; for (let d = 2; d * d <= n; d++) if (n % d === 0) { p = false; break; } if (p && c++ === i) break; n++; }
-  const f = Math.cbrt(n);
-  return Math.floor((f - Math.floor(f)) * 0x100000000) >>> 0;
-});
-function sha256Hex(text: string): string {
-  const msg = new TextEncoder().encode(text);
-  const buf = new Uint8Array(((msg.length + 9 + 63) >> 6) << 6);
-  buf.set(msg);
-  buf[msg.length] = 0x80;
-  const dv = new DataView(buf.buffer);
-  dv.setUint32(buf.length - 8, Math.floor((msg.length * 8) / 0x100000000));
-  dv.setUint32(buf.length - 4, (msg.length * 8) >>> 0);
-  const H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
-  const W = new Uint32Array(64);
-  const r = (x: number, n: number) => (x >>> n) | (x << (32 - n));
-  for (let o = 0; o < buf.length; o += 64) {
-    for (let i = 0; i < 16; i++) W[i] = dv.getUint32(o + i * 4);
-    for (let i = 16; i < 64; i++) W[i] = (W[i - 16] + (r(W[i - 15], 7) ^ r(W[i - 15], 18) ^ (W[i - 15] >>> 3)) + W[i - 7] + (r(W[i - 2], 17) ^ r(W[i - 2], 19) ^ (W[i - 2] >>> 10))) >>> 0;
-    let [a, b, c, d, e, f, g, h] = H;
-    for (let i = 0; i < 64; i++) {
-      const t1 = (h + (r(e, 6) ^ r(e, 11) ^ r(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + W[i]) >>> 0;
-      const t2 = ((r(a, 2) ^ r(a, 13) ^ r(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) >>> 0;
-      [h, g, f, e, d, c, b, a] = [g, f, e, (d + t1) >>> 0, c, b, a, (t1 + t2) >>> 0];
-    }
-    H.forEach((x, i) => (H[i] = (x + [a, b, c, d, e, f, g, h][i]) >>> 0));
-  }
-  return H.map((x) => x.toString(16).padStart(8, "0")).join("");
+  return `agl1_${createHash("sha256").update(JSON.stringify(["agency.ledger.v1", i.kind, i.tenantId, i.agentAccountId, i.unitId ?? "", i.amountSatang, i.reasonCode]), "utf8").digest("hex")}`;
 }

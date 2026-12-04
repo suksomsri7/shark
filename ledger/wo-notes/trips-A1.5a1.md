@@ -59,3 +59,9 @@ J-5 ตั้ง `t2 = Date.now() − 500` แล้วนับรายงา�
 - fitness "2 โหมด" (§7.4) — รันแค่ `pnpm fitness` (54/54) · ด่านเจ้าของคำสั่งสมุด §5.1 ยังไม่มีใน fitness (ผู้คุมเพิ่ม) — ข้อสอบ S-3 ตรวจแทนแล้ว เขียว
 - ชุดถดถอยอื่นของ §7.1 R (a1.2 a1.3 t0.1 p0.1 + 27 ชุด fromA14Lane) ไม่ได้รัน (ผู้เขียนข้อสอบรอบ 1)
 - คิวรี §2.2 บนฐานหลัก/prod = ผู้คุม
+
+## รอบ 2 (ผู้สร้าง · มติผู้คุมรอบ 1 รับทุกข้อเบี่ยง · J-5 = ข้อสอบ · a1.1 S-9/10/11 = ORACLE-EDIT · pendingLedgerDocsOf → a2)
+- **ลบ SHA-256 เขียนมือ** ใน `agent-ledger-core.ts` · `agentLedgerEntityId` ใช้ `createHash("sha256")` ของ `node:crypto` ในไฟล์ core (ทางเลือก b) — แบบอย่างเดิม: `src/lib/modules/trips/passengers-core.ts:8` (core บริสุทธิ์ import node:crypto · หัวไฟล์ `:5` ระบุ "import ได้แค่ zod · node:crypto (แฮช)") · ไม่มีโค้ด client ใดใน `src/components`/`src/app` import `agent-ledger-core` (grep) · fitness ไม่มีกฎห้าม node:crypto ใน core · ข้อสอบ S-5 อนุญาต node:crypto · ค่าที่ได้ = สูตรใบทุกไบต์ (C-12 เทียบกับ node:crypto ของข้อสอบ — เขียว)
+- core 177 → 147 บรรทัด (+147 จากฐาน · งบ 220)
+- M-1 ของ a1.1: ข้อนี้สร้าง `newMigs` = โฟลเดอร์ที่ไม่อยู่ใน BASE_SHA ของ A1.1 แล้วตัดด้วย `fromA15Lane` (ทั้งโฟลเดอร์ agency_a15 คืน true) ⇒ โฟลเดอร์ของใบนี้ไม่อยู่ในรายการ (ข้อความแดงแสดงเฉพาะ `20270201000200_agency` + `20270202000000_agency_a14`) · สาเหตุคือ `fromA14Lane` คืน false ให้โฟลเดอร์ agency_a14 (A1.4 อยู่ใน session/trips แล้ว) — ไม่ใช่โฟลเดอร์/ลำดับของ A1.5
+- ผลรอบ 2: `/root/trips-runs/l4-a15a1-b2/summary.txt`
