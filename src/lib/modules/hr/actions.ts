@@ -30,6 +30,7 @@ import {
   LEAVE_EMPLOYEE_NOT_FOUND, // HR HF-TENANT ▸ merge port — ผลปฏิเสธของด่านระบบใน requestLeaveAction ◂
 } from "./service";
 import { kioskClock } from "./clock"; // HR H2.4 ▸ R9 kiosk · r2 ▸ R1 ชื่อ + PIN ◂
+import { PIN_TEXT } from "./pin"; // HR HF-TENANT ▸ merge port — คำตอบของด่านระบบที่จอลงเวลา (มติ R3) ◂
 import { canRunKiosk, KIOSK_REFUSED_TEXT } from "./clock-settings"; // VIS-1 C ▸ ด่านจอลงเวลา ◂
 import { LIFE_TEXT, offboardEmployee } from "./lifecycle"; // HR PRIV-3 ▸ + LIFE_TEXT (R12) ◂ // HR H4.4 ▸ R9 ลบ/สถานะสิ้นสุด = สิ้นสุดการจ้างทางเดียว (PIN · สิทธิ์แอป · คำขอค้าง ในธุรกรรมเดียว) ◂
 import { thaiDateKey } from "@/lib/ui/date"; // HR H4.4 ◂
@@ -145,7 +146,7 @@ export async function clockAction(formData: FormData): Promise<ClockActionResult
   const employeeId = String(formData.get("employeeId") ?? "");
   const rawKind = String(formData.get("kind") ?? "");
   if (!systemId || !employeeId || !KINDS.has(rawKind as HrAttendanceKind)) return { ok: false, reason: "ข้อมูลไม่ครบ" };
-  if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }, { employeeId }))) return { ok: false, reason: "ข้อมูลไม่ครบ" }; // HR HF-TENANT ▸ merge port — r2 ระบบ HR ของร้านอื่น/ไม่มีอยู่/พนักงานไม่ใช่ของร้านนี้ = ไม่เขียนอะไร ◂
+  if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }, { employeeId }))) return { ok: false, reason: "ไม่พบพนักงาน" }; // HR HF-TENANT ▸ merge port — r2 ระบบ HR ของร้านอื่น/ไม่มีอยู่/พนักงานไม่อยู่ในระบบนี้ = คำตอบเดิมของ V2 สำหรับรหัสที่ไม่มี (clock() ปฏิเสธ → "ไม่พบพนักงาน") · ไม่เขียนอะไร (มติ R2) ◂
   const ctx: Ctx = { tenantId: auth.active.tenantId, systemId };
   // HR H1.1 ▸ R5: แถวลงเวลามีวันที่ = วันนี้ ⇒ สาขาประจำ หรือยืมตัวที่เปิดวันนี้ (มติ 4) · นอกสาขา = ข้อความคงที่ ไม่มีแถว ◂
   try {
@@ -387,7 +388,7 @@ export async function kioskClockAction(systemId: string, _prev: KioskState, form
   const pin = String(formData.get("pin") ?? "");
   if (!employeeId) return { status: "error", message: "เลือกชื่อของคุณก่อน" };
   if (!/^\d{4,6}$/.test(pin.trim())) return { status: "error", message: "ใส่ PIN 4-6 หลัก" };
-  if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }, { employeeId }))) return { status: "error", message: "ไม่พบพนักงาน" }; // HR HF-TENANT ▸ merge port — r2 ก่อนแตะ PIN/ตัวจำกัด ◂
+  if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }))) return { status: "error", message: PIN_TEXT.wrong }; // HR HF-TENANT ▸ merge port — r2 ตรวจเฉพาะระบบ (มติ R3): ระบบ HR ของร้านอื่น/ไม่มีอยู่/ไม่ใช่ HR = คำตอบเดิมของ V2 ที่จอ ("PIN ไม่ถูกต้อง") ไม่แตะ PIN/ตัวจำกัด · รหัสพนักงานปลอม/ไม่มี ยังไปถึงตัวตรวจ PIN (นับเหมือน PIN ผิด — H2.4 r2 R2) ◂
   const kind = String(formData.get("kind") ?? "") === "BREAK_START" ? "BREAK_START" : "NEXT";
   const res = await kioskClock(
     { tenantId: auth.active.tenantId, systemId },
