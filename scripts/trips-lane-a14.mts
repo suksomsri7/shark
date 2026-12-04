@@ -17,6 +17,7 @@
 //   ตัวควบคุม a2 ในตัว (a14a2ControlOk) — ไม่ผ่าน ⇒ fromA14Lane คืน false ทุกไฟล์
 //   ORACLE-EDIT A1.4a2 รอบ 1 (มติ §15): jobs.ts a2 +80 · agency/allotment.ts +30 · allotment-core.ts +15 ย้ายเข้าตาราง a2 (ไม่เป็น "ไฟล์ a1 อย่างเดียว" แล้ว)
 //   ORACLE-EDIT A1.4a2 รอบ 2 (มติ §17 งบ r2): capacity +20 · capacity-service +15 · quota +10 · requests ≤ 275 · agent-sell +25 · jobs รวม +80 คงเดิม
+//   ORACLE-EDIT A1.4a2 รอบ 3 (มติ §19 งบ r3): agent-sell +15 (360) · quota +12 (282) · requests +5 (280)
 // 🔴 ไม่ import อะไรนอก node: (ใช้ได้จากทุกข้อสอบ)
 import { execFileSync } from "node:child_process";
 
@@ -47,14 +48,14 @@ export const A14_FILES: readonly (readonly [readonly string[], number, number])[
 ];
 /** [ไฟล์ในกลุ่มงบ, ลบได้สูงสุด, เพิ่มได้สูงสุด] — ใบ A1.4 §5.2 รอบ a2 (เทียบ merge-base หลังรวม a1) · ไฟล์ใหม่ลบ 0 */
 export const A14A2_FILES: readonly (readonly [readonly string[], number, number])[] = [
-  [[T + "quota.ts"], 20, 270], // §5.2 a2 +260 · ORACLE-EDIT A1.4a2 รอบ 2 (มติ §17 งบ r2): +10 ⇒ 270
+  [[T + "quota.ts"], 20, 282], // มติ §19 r3 +12 ⇒ 282 · §5.2 a2 +260 · ORACLE-EDIT A1.4a2 รอบ 2 (มติ §17 งบ r2): +10 ⇒ 270
   [[T + "capacity.ts", T + "agent-hold.ts"], 30, 200], // มติ §17 r2 +20 ⇒ 200 · §5.2 a2 +180 (แยก «trips/agent-hold.ts» ได้ · กลุ่มงบเดียว) · ลบ = 40 − 10 ที่ a1 ใช้
   [[T + "capacity-core.ts"], 4, 32], // a1/a2 +50 − a1 18
   [[T + "jobs.ts"], 6, 80], // ORACLE-EDIT A1.4a2 รอบ 1 (มติ §15): งบ a2 +80 (runRequestsReconcile) · ลบ 6 (ค่าชั่วคราวเดิม) · มติ §17: รวม +80 คงเดิม (r2 ไม่ได้งบเพิ่ม)
   [[T + "capacity-service.ts"], 6, 85], // §5.2 a2 +70 · มติ §17 r2 +15 ⇒ 85
   [[T + "index.ts"], 4, 16], // ±35 − a1 (+19 −4)
-  [[A + "requests.ts"], 0, 275], // ใหม่ §5.6 · มติ §17 r2: ≤ 275 บรรทัด (ไฟล์ใหม่ ⇒ +บรรทัด = ความยาวไฟล์)
-  [[A + "agent-sell.ts"], 0, 345], // ใหม่ §5.5 · มติ §17 r2 +25 ⇒ 345
+  [[A + "requests.ts"], 0, 280], // มติ §19 r3 +5 ⇒ 280 · ใหม่ §5.6 · มติ §17 r2: ≤ 275 บรรทัด (ไฟล์ใหม่ ⇒ +บรรทัด = ความยาวไฟล์)
+  [[A + "agent-sell.ts"], 0, 360], // มติ §19 r3 +15 ⇒ 360 · ใหม่ §5.5 · มติ §17 r2 +25 ⇒ 345
   [[A + "index.ts"], 2, 21], // +40 − a1 19
   [[A + "agent-side.ts"], 0, 8], // +8 (a1 = 0 · มติ H13)
   [["src/lib/platform/minute-jobs.ts"], 2, 10], // +22 − a1 12
@@ -133,11 +134,12 @@ export function a14ControlOk(root: string): boolean {
 /** ตัวควบคุมรอบ a2: ขอบงบ a2 พอดี ⇒ true · เกิน 1 ⇒ false · ไฟล์ a1 อย่างเดียวที่เปลี่ยน ⇒ false · ไฟล์ห้ามแตะ/จอ ⇒ false */
 export function a14a2ControlOk(root: string): boolean {
   // ORACLE-EDIT A1.4a2 รอบ 2 (มติ §17 งบ r2): quota 270 · capacity(+agent-hold) 200 · capacity-service 85 · requests ≤ 275 · agent-sell 345 · jobs คง 80 — พอดี ⇒ true · เกิน 1 ⇒ false
-  return a14a2FileOk(T + "quota.ts", 270, 20) && !a14a2FileOk(T + "quota.ts", 271, 0) && !a14a2FileOk(T + "quota.ts", 0, 21)
+  // ORACLE-EDIT A1.4a2 รอบ 3 (มติ §19 งบ r3): quota 282 · requests 280 · agent-sell 360 — พอดี ⇒ true · เกิน 1 ⇒ false
+  return a14a2FileOk(T + "quota.ts", 282, 20) && !a14a2FileOk(T + "quota.ts", 283, 0) && !a14a2FileOk(T + "quota.ts", 0, 21)
     && a14a2FileOk(T + "agent-hold.ts", 200, 0) && a14a2FileOk(T + "capacity.ts", 200, 30) && !a14a2FileOk(T + "capacity.ts", 201, 0)
     && a14a2FileOk(T + "capacity-service.ts", 85, 6) && !a14a2FileOk(T + "capacity-service.ts", 86, 0)
-    && a14a2FileOk(A + "requests.ts", 275, 0) && !a14a2FileOk(A + "requests.ts", 276, 0)
-    && a14a2FileOk(A + "agent-sell.ts", 345, 0) && !a14a2FileOk(A + "agent-sell.ts", 346, 0)
+    && a14a2FileOk(A + "requests.ts", 280, 0) && !a14a2FileOk(A + "requests.ts", 281, 0)
+    && a14a2FileOk(A + "agent-sell.ts", 360, 0) && !a14a2FileOk(A + "agent-sell.ts", 361, 0)
     // ORACLE-EDIT A1.4a2 รอบ 1 (มติ §15): ขอบงบใหม่ jobs +80 · allotment +30 · allotment-core +15 — พอดี ⇒ true · เกิน 1 ⇒ false · ไฟล์ a1 อย่างเดียว (entry · rates) ยังต้องไม่เปลี่ยน
     && a14a2FileOk(T + "jobs.ts", 80, 6) && !a14a2FileOk(T + "jobs.ts", 81, 0) && !a14a2FileOk(T + "jobs.ts", 0, 7)
     && a14a2FileOk(A + "allotment.ts", 30, 2) && !a14a2FileOk(A + "allotment.ts", 31, 0) && !a14a2FileOk(A + "allotment.ts", 0, 3)

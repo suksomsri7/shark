@@ -339,7 +339,7 @@ try {
   await st("PC-5", "[code] ตัวช่วยเลน trips-lane-a14: ตัวควบคุม a1 + a2 ผ่าน (ขอบงบ a2 พอดี ⇒ ผ่าน · เกิน 1 ⇒ ไม่ผ่าน · ไฟล์ a1 อย่างเดียวที่เปลี่ยน/ไฟล์ห้ามแตะ ⇒ ไม่ผ่าน)", () => {
     ok(a14ControlOk(ROOT), "a14ControlOk = false"); ok(a14a2ControlOk(ROOT), "a14a2ControlOk = false");
     // ORACLE-EDIT A1.4a2 รอบ 2 (มติ §17 งบ r2): quota +10 ⇒ ขอบ 270
-    ok(!a14a2FileOk(TM + "booking.ts", 0, 0) && a14a2FileOk(QUOTA, 270, 20) && !a14a2FileOk(QUOTA, 271, 20), "a14a2FileOk ไม่ตรงตาราง");
+    ok(!a14a2FileOk(TM + "booking.ts", 0, 0) && a14a2FileOk(QUOTA, 282, 20) && !a14a2FileOk(QUOTA, 283, 20), "a14a2FileOk ไม่ตรงตาราง"); // ORACLE-EDIT A1.4a2 รอบ 3 (มติ §19): quota 282
   });
   await st("PC-6", "[service] ของเดิมที่ a2 พึ่งมีครบ: trips a1 (setAllotmentInTx releaseAllotmentsInTx pullAllotmentForCounterInTx departureAllotmentsOf runReleaseAllotments agentAccountAdmits loadCapacityPolicies holdCapKeyHash placeHold releaseHold extendHold convertHold runExpireHolds cancelDeparture decideBelowMin cancelDepartureWithBookings getAvailability) · agency a1 (createAgentStopSell liftAgentStopSell suspendAgentAccount closeAgentAccount AGENCY_ERROR_CODES) · AGENT_SELL_LIMITS.holdsPerHour = 120 · settings · tenantDb", () => {
     for (const n of ["setAllotmentInTx", "releaseAllotmentsInTx", "pullAllotmentForCounterInTx", "departureAllotmentsOf", "runReleaseAllotments", "agentAccountAdmits", "loadCapacityPolicies", "holdCapKeyHash", "placeHold", "releaseHold", "extendHold", "convertHold", "runExpireHolds", "cancelDeparture", "decideBelowMin", "cancelDepartureWithBookings", "getAvailability"]) ok(tf(n), `trips ไม่มี ${n} (${TRI.err.slice(0, 80)})`);
@@ -377,7 +377,7 @@ try {
     const addOf = (f: string) => A14A2_FILES.find(([fs]) => fs.includes(f))?.[2];
     eq([addOf(JOBS), addOf(AM + "allotment.ts"), addOf(AM + "allotment-core.ts")], [80, 30, 15], "งบ a2 ตามมติ §15");
     // ORACLE-EDIT A1.4a2 รอบ 2 (มติ §17 งบ r2): capacity +20 · capacity-service +15 · quota +10 · requests ≤ 275 · agent-sell +25 · jobs รวม +80 คงเดิม
-    eq([addOf(CAP), addOf(AHOLD), addOf(TM + "capacity-service.ts"), addOf(QUOTA), addOf(REQS), addOf(ASELL), addOf(JOBS)], [200, 200, 85, 270, 275, 345, 80], "งบ a2 ตามมติ §17");
+    eq([addOf(CAP), addOf(AHOLD), addOf(TM + "capacity-service.ts"), addOf(QUOTA), addOf(REQS), addOf(ASELL), addOf(JOBS)], [200, 200, 85, 282, 280, 360, 80], "งบ a2 ตามมติ §17 + §19 (ORACLE-EDIT A1.4a2 รอบ 3: quota +12 · requests +5 · agent-sell +15)");
     for (const f of [TM + "departures.ts", TM + "departure-desk.ts", AM + "entry.ts", AM + "rates.ts", "prisma/migrations/20270202000000_agency_a14/migration.sql"]) ok(!a2.includes(f), `ตาราง a2 มีไฟล์ a1 ${f}`);
     ok(A14_FILES.length > 0 && A14_ORACLE.includes("scripts/qc-trips-a1.4a2.mts"), "ORACLE ไม่มีข้อสอบนี้");
   });
@@ -1509,14 +1509,16 @@ try {
       const s2 = V(await call(T("placeHold"), C({ now: NOW, unit: uA2 }), { departureId: dOther, qty: 1, idempotencyKey: sk }), "STAFF หน่วยอื่น คีย์เดิม (เดิม: hold ใหม่)"); ok(s2.holdId !== s1.holdId, "STAFF หน่วยอื่นต้องได้ hold ใหม่");
       await invOk("P-4");
     });
-    await st("P-5", "[service] P4: สินค้า DRAFT — ไม่อยู่ใน agentSlotsOf / agentAvailability · ถือไม่ได้: trips NOT_FOUND รหัส+ข้อความเท่ารอบไม่มีจริง · ชั้น agency ผลเท่ารอบไม่มีจริงทุกไบต์ · ไม่เปลี่ยน · เผยแพร่แล้ว ⇒ เห็นและถือได้", async () => {
+    await st("P-5", "[service] P4 + §19 Q1: สินค้า DRAFT — ไม่อยู่ใน agentSlotsOf · agentAvailability ของ DRAFT และ ARCHIVED = สินค้าไม่มีจริงทุกไบต์ · ถือไม่ได้: trips NOT_FOUND รหัส+ข้อความเท่ารอบไม่มีจริง · ชั้น agency ผลเท่ารอบไม่มีจริงทุกไบต์ · ไม่เปลี่ยน · เผยแพร่แล้ว ⇒ เห็นและถือได้", async () => {
       const pk = `DR${hex(2)}`.toUpperCase(); await mkProd(pk, uA, 20); await q(`UPDATE "TripProduct" SET status = 'DRAFT', "publishedAt" = NULL WHERE id = $1`, [PRD[pk].id]);
       const d = await mkDep({ k: pk }); const k = await freshAcc();
       eq((await slots(k, pk, NOW)).map((x) => x.slotId), [], "agentSlotsOf DRAFT");
       const avIn = { from: "2027-03-01", to: "2027-04-30" };
-      const av = await scall("agentAvailability", actor(k), { productId: PRD[pk].id, ...avIn }, { now: NOW }); ok(av.ok === true ? !asArr(av.items).some((x) => x.slotId === d) : av.code === "NOT_FOUND", `agentAvailability DRAFT: ${fmt(av)}`);
-      const avNo = await scall("agentAvailability", actor(k), { productId: rid("noprod"), ...avIn }, { now: NOW });
-      INFO.push(`P-5 (ข้อเท็จจริง): agentAvailability สินค้า DRAFT ⇒ ${fmt(av)} · สินค้าไม่มีจริง ⇒ ${fmt(avNo)} · เท่ากันทุกไบต์: ${JSON.stringify(av) === JSON.stringify(avNo)}`);
+      // ORACLE-EDIT A1.4a2 รอบ 3 (มติ §19 Q1): agentAvailability ของสินค้าที่ไม่เปิดขาย (DRAFT · ARCHIVED) = สินค้าที่ไม่มีจริงทุกไบต์ (เดิมบันทึกเป็นข้อเท็จจริง {ok:true, items:[]})
+      const avNo = await scall("agentAvailability", actor(k), { productId: rid("noprod"), ...avIn }, { now: NOW }); failIs(avNo, "NOT_FOUND", "ตัวควบคุม: สินค้าไม่มีจริง");
+      const av = await scall("agentAvailability", actor(k), { productId: PRD[pk].id, ...avIn }, { now: NOW }); eq(JSON.stringify(av), JSON.stringify(avNo), "agentAvailability DRAFT = ไม่มีจริงทุกไบต์");
+      await q(`UPDATE "TripProduct" SET status = 'ARCHIVED' WHERE id = $1`, [PRD[pk].id]); eq(JSON.stringify(await scall("agentAvailability", actor(k), { productId: PRD[pk].id, ...avIn }, { now: NOW })), JSON.stringify(avNo), "agentAvailability ARCHIVED = ไม่มีจริงทุกไบต์");
+      failIs(await place(k, d, 1, NOW), "NOT_FOUND", "agency ถือ ARCHIVED"); await q(`UPDATE "TripProduct" SET status = 'DRAFT' WHERE id = $1`, [PRD[pk].id]);
       const tr = await aHold(d, k, 1, NOW), trNo = await aHold(rid("nodep"), k, 1, NOW, { unit: uA }); codeR(tr, "NOT_FOUND", "trips ถือ DRAFT"); eq([tr.code, tr.messageTh], [trNo.code, trNo.messageTh], "trips: เท่ารอบไม่มีจริง");
       const ar = await place(k, d, 1, NOW), arNo = await place(k, rid("nodep"), 1, NOW); failIs(ar, "NOT_FOUND", "agency ถือ DRAFT"); eq(JSON.stringify(ar), JSON.stringify(arNo), "agency: เท่ารอบไม่มีจริงทุกไบต์");
       eq(await csh(d), [20, 0, 0, 0], "ไม่เปลี่ยน");
@@ -1632,6 +1634,99 @@ try {
       const mins = (x: unknown) => Math.round((new Date(x as string).getTime() - new Date(s0).getTime()) / MIN);
       INFO.push(`P-12 (ข้อเท็จจริง): รอบเริ่ม ${iso(s0)} · ถือ ณ ${iso(N1)} ⇒ expiresAt ${iso(exp)} (หลังเริ่ม ${mins(exp)} นาที) · อนุมัติ ณ +10 นาที ⇒ ${fmt(dec.ok === true ? "ok" : dec)} expiresAt ${iso(expR)} (หลังเริ่ม ${mins(expR)} นาที) · ร้านต่ออายุ ณ +20 นาที ⇒ ${fmt(ex.ok === true ? "ok" : ex)} expiresAt ${iso(expE)} (หลังเริ่ม ${mins(expE)} นาที) · ตัวกวาด ณ เริ่ม+1 นาที ⇒ hold ${hs.join("/")} · ตัวนับ ${fmt(c1)} · พนักงานแปลงหลังเริ่ม ⇒ ${fmt({ code: conv.code, reason: reasonOf(conv) })}`);
       JV(await sweep(addMin(s0, 3000)), "กวาดท้าย"); eq((await csh(d))[2], 0, "กวาดท้ายคืนที่"); await invOk("P-12");
+    });
+    // ── ผู้เขียนข้อสอบ A1.4a2 รอบ 3 (มติ §19 Q1–Q3) ──
+    await st("P-13", "[service] Q1: บัญชีจำกัดหน่วย [uA2] · ทุกบทบาท (OWNER ADMIN SALES ACCOUNTING + สมาชิกไม่ active) — agentAvailability ของสินค้า uA และ placeAgentHold รอบ uA = id ที่ไม่มีจริงทุกไบต์ · trips agentSlotsOf สินค้า uA = สินค้าไม่มีจริง ([]) · ไม่มี hold · ตัวควบคุม: หน่วยของตัวเอง ACCOUNTING ⇒ FORBIDDEN (ด่านบทบาทยังทำงาน) · OWNER/ADMIN/SALES ⇒ ได้", async () => {
+      const k = await freshAcc({ unitIds: [uA2] }); const d = await mkDep(), d2 = await mkDep({ k: "U2" }); const avIn = { from: "2027-03-01", to: "2027-04-30" };
+      const users: [string, string, boolean][] = [["SALES", AGU[k].userId, true]];
+      for (const role of ["OWNER", "ADMIN", "ACCOUNTING"]) users.push([role, (await mkAgentUser(k, role, { tag: role })).userId, role !== "ACCOUNTING"]);
+      users.push(["SALES(ไม่ active)", (await mkAgentUser(k, "SALES", { tag: "off", active: false })).userId, false]);
+      const bad: string[] = [];
+      for (const [role, uid] of users) {
+        const a = { agentUserId: uid };
+        const av = await scall("agentAvailability", a, { productId: PRD.RACHA.id, ...avIn }, { now: NOW }), avNo = await scall("agentAvailability", a, { productId: rid("noprod"), ...avIn }, { now: NOW });
+        if (JSON.stringify(av) !== JSON.stringify(avNo) || av.ok !== false) bad.push(`${role} availability: ${fmt(av)} ≠ ${fmt(avNo)}`);
+        const ph = await scall("placeAgentHold", a, { departureId: d, qty: 1, idempotencyKey: key() }, { now: NOW }), phNo = await scall("placeAgentHold", a, { departureId: rid("nodep"), qty: 1, idempotencyKey: key() }, { now: NOW });
+        if (JSON.stringify(ph) !== JSON.stringify(phNo) || ph.ok !== false) bad.push(`${role} placeAgentHold: ${fmt(ph)} ≠ ${fmt(phNo)}`);
+      }
+      eq(bad, [], "หน่วยนอก unitIds ต้องเท่ากับไม่มีจริงทุกไบต์ทุกบทบาท");
+      const sl = await call(T("agentSlotsOf"), C({ unit: uA, now: NOW, actor: { kind: "SYSTEM", job: "agency.availability" } }), { productId: PRD.RACHA.id, ...avIn, agentAccountId: ACC[k], channel: "AGENT_PORTAL" });
+      const slNo = await call(T("agentSlotsOf"), C({ unit: uA, now: NOW, actor: { kind: "SYSTEM", job: "agency.availability" } }), { productId: rid("noprod"), ...avIn, agentAccountId: ACC[k], channel: "AGENT_PORTAL" });
+      eq([JSON.stringify(sl), JSON.stringify(sl) === JSON.stringify(slNo)], [JSON.stringify({ ok: true, value: [] }), true], "trips agentSlotsOf หน่วยนอก = สินค้าไม่มีจริง");
+      eq((await csh(d))[2], 0, "ไม่มี hold บนรอบ uA");
+      const ctl: string[] = [];
+      for (const [role, uid, allowed] of users) {
+        if (role.includes("ไม่ active")) continue;
+        const a = { agentUserId: uid }; const av = await scall("agentAvailability", a, { productId: PRD.U2.id, ...avIn }, { now: NOW }); const ph = await scall("placeAgentHold", a, { departureId: d2, qty: 1, idempotencyKey: key() }, { now: NOW });
+        const got = [av.ok === true ? "ok" : String(av.code), ph.ok === true ? "ok" : String(ph.code)], exp = allowed ? ["ok", "ok"] : ["FORBIDDEN", "FORBIDDEN"];
+        if (!isDeepStrictEqual(got, exp)) ctl.push(`${role}: ${fmt(got)} ต้อง ${fmt(exp)}`);
+      }
+      eq(ctl, [], "ตัวควบคุมหน่วยของตัวเอง (ด่านบทบาท)"); await invOk("P-13");
+    });
+    const PDPA_PHONE = /(?<![A-Za-z0-9_])(?:\+?66[- ]?|0)[689][0-9][- ]?[0-9]{3}[- ]?[0-9]{4}(?![A-Za-z0-9_])/, PDPA_EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
+    const goneRows = async (r: string) => q<Rec>(`SELECT "tenantId", "unitId", "actorType", "actorId", "targetType", "targetId", after FROM "AuditLog" WHERE action = 'agency.request.gone' AND "targetId" = $1`, [r]);
+    await st("P-14", "[service] Q2: ร้านอนุมัติคำขอที่ hold เลยเวลา (ยังไม่กวาด) และร้านปฏิเสธคำขอที่ hold EXPIRED ใต้คำขอ PENDING (ฟิกซ์เจอร์) ⇒ HOLD_GONE ⇒ AuditLog agency.request.gone หนึ่งแถว: เป้า AgentRequest · ผู้กระทำ USER = พนักงาน · tenant/unit ตั้ง · after = {holdId, status} เท่านั้น (status EXPIRED) · ตัวจับ PDPA สะอาด · ตัดสินซ้ำไม่เพิ่มแถว · ตัวควบคุม: อนุมัติ/ปฏิเสธปกติไม่มีแถว gone · ข้อเท็จจริง: hold หาย (RELEASED ฟิกซ์เจอร์) และทางชั้น trips", async () => {
+      const k = await freshAcc(); await setV(tA, USR.oa, [{ key: "agency.quota.requestFirst", scope: "AGENT", scopeId: ACC[k], value: true }]); const d = await mkDep({ k: "ST" });
+      const xs: Rec[] = []; for (let i = 0; i < 5; i++) { const r = await scall("placeAgentHold", actor(k), { departureId: d, qty: 1, idempotencyKey: key() }, { now: NOW }); ok(r.ok === true && r.status === "REQUESTED", fmt(r)); xs.push(r); }
+      const G = addMin(NOW, 125); const bad: string[] = [];
+      // อนุมัติ: hold ACTIVE เลยเวลา (ยังไม่กวาด) ⇒ กวาดใน tx ⇒ HOLD_GONE · ปฏิเสธ: ทางที่จบด้วย HOLD_GONE คือ hold ไม่ ACTIVE ใต้คำขอ PENDING (ฟิกซ์เจอร์ I9 พัง · hold EXPIRED)
+      //   (ปฏิเสธ hold ACTIVE ที่เลยเวลา ⇒ REJECTED ไม่ใช่ HOLD_GONE — บันทึกเป็นข้อเท็จจริงท้ายข้อ)
+      await fxBreakHold(String(xs[1].holdId), "EXPIRED");
+      for (const [i, decision] of [[0, "APPROVE"], [1, "REJECT"]] as const) {
+        const x = xs[i]; const res = await acall("decideAgentRequest", SC("rd"), { requestId: x.requestId, decision }, { now: G }); failIs(res, "HOLD_GONE", `${decision} hold เลยเวลา`);
+        const rows = await goneRows(String(x.requestId));
+        const want = [{ tenantId: tA, unitId: uA, actorType: "USER", actorId: USR.rd, targetType: "AgentRequest", targetId: x.requestId, after: { holdId: x.holdId, status: "EXPIRED" } }];
+        if (!isDeepStrictEqual(rows, want)) bad.push(`${decision}: ${fmt(rows)}`);
+        if (rows.some((r) => PDPA_PHONE.test(JSON.stringify(r.after)) || PDPA_EMAIL.test(JSON.stringify(r.after)))) bad.push(`${decision}: PDPA`);
+        const again = await acall("decideAgentRequest", SC("rd"), { requestId: x.requestId, decision }, { now: addMin(G, 1) }); const again2 = await acall("decideAgentRequest", SC("rd"), { requestId: x.requestId, decision: decision === "APPROVE" ? "REJECT" : "APPROVE" }, { now: addMin(G, 2) });
+        if ((await goneRows(String(x.requestId))).length !== 1) bad.push(`${decision}: ตัดสินซ้ำเพิ่มแถว gone (${fmt(again)} · ${fmt(again2)})`);
+        eq([(await reqRow(String(x.requestId))).status, (await holdRow(String(x.holdId))).status], ["EXPIRED", "EXPIRED"], `${decision}: ปิดแล้ว`);
+      }
+      eq(bad, [], "audit agency.request.gone");
+      const k2 = await freshAcc(); await setV(tA, USR.oa, [{ key: "agency.quota.requestFirst", scope: "AGENT", scopeId: ACC[k2], value: true }]); const d2 = await mkDep({ k: "ST" });
+      const a = await scall("placeAgentHold", actor(k2), { departureId: d2, qty: 1, idempotencyKey: key() }, { now: NOW }), b = await scall("placeAgentHold", actor(k2), { departureId: d2, qty: 1, idempotencyKey: key() }, { now: NOW });
+      ok((await acall("decideAgentRequest", SC("rd"), { requestId: a.requestId, decision: "APPROVE" }, { now: addMin(NOW, 5) })).ok === true, "ตัวควบคุม อนุมัติปกติ"); ok((await acall("decideAgentRequest", SC("rd"), { requestId: b.requestId, decision: "REJECT" }, { now: addMin(NOW, 5) })).ok === true, "ตัวควบคุม ปฏิเสธปกติ");
+      eq([(await goneRows(String(a.requestId))).length, (await goneRows(String(b.requestId))).length], [0, 0], "ตัวควบคุม: ตัดสินปกติไม่มีแถว gone");
+      // ข้อเท็จจริง: hold RELEASED ใต้คำขอ PENDING (ฟิกซ์เจอร์ I9 พัง) · ทางชั้น trips ctx SYSTEM
+      await fxBreakHold(String(xs[2].holdId), "RELEASED"); const rr = await acall("decideAgentRequest", SC("rd"), { requestId: xs[2].requestId, decision: "APPROVE" }, { now: addMin(NOW, 10) });
+      const ts = DV(await decide(String(xs[3].requestId), "APPROVE", G, { ctx: SYS(G) }), "trips SYSTEM");
+      const rj = await acall("decideAgentRequest", SC("rd"), { requestId: xs[4].requestId, decision: "REJECT" }, { now: G });
+      const rjAud = await q<Rec>(`SELECT action, "actorType", "actorId" FROM "AuditLog" WHERE "targetId" = $1 AND action LIKE 'agency.request.%'`, [xs[4].requestId]);
+      INFO.push(`P-14 (ข้อเท็จจริง · ให้ผู้คุมตัดสิน): ร้านปฏิเสธคำขอที่ hold ACTIVE เลยเวลา (ยังไม่กวาด) ⇒ ${fmt(rj)} · คำขอ ${(await reqRow(String(xs[4].requestId))).status} · hold ${(await holdRow(String(xs[4].holdId))).status}/${(await holdRow(String(xs[4].holdId))).releasedReason} · audit ${fmt(rjAud.map((r) => [r.action, r.actorType, r.actorId === USR.rd ? "พนักงาน" : r.actorId]))} (ไม่ใช่ HOLD_GONE · ผู้กระทำถูกบันทึกในแถว reject)`);
+      INFO.push(`P-14 (ข้อเท็จจริง): hold RELEASED ใต้คำขอ PENDING ⇒ ${fmt(rr)} · แถว gone ${fmt((await goneRows(String(xs[2].requestId))).map((r) => [r.actorType, r.after]))} · ชั้น trips ctx SYSTEM hold เลยเวลา ⇒ ${fmt(ts)} · แถว gone ${fmt((await goneRows(String(xs[3].requestId))).map((r) => [r.actorType, r.actorId, r.after]))} · ทาง PENDING ใน holdGoneTx: ไม่พบทางเข้าถึงจากบริการ (กวาด/settle ปิดคำขอเสมอก่อนอ่าน)`);
+      await invOk("P-14");
+    });
+    await st("P-15", "[service] Q3: ร้านต่ออายุ hold ของบัญชี SUSPENDED / CLOSED / ถูกตัดหน่วย ⇒ ผลเท่ากับทางอนุมัติของบัญชีเดียวกันทุกไบต์ (ชั้น agency BAD_STATE AGENT_SUSPENDED) · ชั้น trips extendAgentHoldInTx = AGENT_SUSPENDED (อนุมัติ = fail AGENT_SUSPENDED) · expiresAt ไม่เปลี่ยน · ไม่มี audit trips.hold.extend · ตัวควบคุม: บัญชีปกติต่อได้ (expiresAt ขยับ + audit 1)", async () => {
+      const extAudits = async (h: string) => (await q(`SELECT 1 FROM "AuditLog" WHERE action = 'trips.hold.extend' AND "targetId" = $1`, [h])).length;
+      const mk = async () => {
+        const k = await freshAcc(); const d = await mkDep({ k: "ST" }); const h = await scall("placeAgentHold", actor(k), { departureId: d, qty: 1, idempotencyKey: key() }, { now: NOW }); ok(h.ok === true && h.status === "HELD", fmt(h));
+        await setV(tA, USR.oa, [{ key: "agency.quota.requestFirst", scope: "AGENT", scopeId: ACC[k], value: true }]); const r = await scall("placeAgentHold", actor(k), { departureId: d, qty: 1, idempotencyKey: key() }, { now: NOW }); ok(r.ok === true && r.status === "REQUESTED", fmt(r));
+        return { k, d, h: String(h.holdId), r: String(r.requestId) };
+      };
+      const E = addMin(NOW, 30); const bad: string[] = [];
+      for (const [what, sql] of [["SUSPENDED", `UPDATE "AgentAccount" SET status = 'SUSPENDED', "suspendedAt" = now() WHERE id = $1`], ["CLOSED", `UPDATE "AgentAccount" SET status = 'CLOSED', "statusReason" = 'CLOSED_BY_SHOP' WHERE id = $1`], ["ตัดหน่วย", `UPDATE "AgentAccount" SET "unitIds" = ARRAY['${uA2}']::text[] WHERE id = $1`]] as const) {
+        const x = await mk(); await q(sql, [ACC[x.k]]); const exp0 = (await holdRow(x.h)).expiresAt;
+        const ex = await acall("extendAgentHold", SC("rd"), { holdId: x.h }, { now: E }), ap = await acall("decideAgentRequest", SC("rd"), { requestId: x.r, decision: "APPROVE" }, { now: E });
+        if (JSON.stringify(ex) !== JSON.stringify(ap)) bad.push(`${what}: ต่อ ${fmt(ex)} ≠ อนุมัติ ${fmt(ap)}`);
+        if (!(ex.ok === false && ex.reason === "AGENT_SUSPENDED")) bad.push(`${what}: ต่อ ${fmt(ex)}`);
+        const tx = await extA(x.h, 1440, E); if (!(tx.ok === false && tx.code === "AGENT_SUSPENDED")) bad.push(`${what}: trips ต่อ ${fmt(tx)}`);
+        const td = DV(await decide(x.r, "APPROVE", E), "trips อนุมัติ"); if (td.fail !== "AGENT_SUSPENDED") bad.push(`${what}: trips อนุมัติ ${fmt(td)}`);
+        if (!isDeepStrictEqual((await holdRow(x.h)).expiresAt, exp0) || (await extAudits(x.h)) !== 0) bad.push(`${what}: hold เปลี่ยน/มี audit ต่ออายุ`);
+      }
+      eq(bad, [], "ต่ออายุบัญชีไม่ผ่าน");
+      const y = await mk(); const ok1 = await acall("extendAgentHold", SC("rd"), { holdId: y.h }, { now: E }); ok(ok1.ok === true, `ตัวควบคุม: ${fmt(ok1)}`);
+      eq([iso((await holdRow(y.h)).expiresAt), await extAudits(y.h)], [addMin(E, 1440).toISOString(), 1], "ตัวควบคุม: ต่อได้ + audit 1"); await invOk("P-15");
+    });
+    await st("P-16", "[service] Q3 ลำดับล็อก: ต่ออายุ (trips extendAgentHoldInTx · ไม่มีลองซ้ำ) ∥ อนุมัติคำขอ ∥ ตัวกวาด ∥ ระงับบัญชี × 6 รอบ (บัญชี/รอบละชุด · hold ใกล้หมดเวลา) ⇒ ไม่มี 40P01 · ผลอยู่ในชุดที่ยอม · ค่าคงที่ระหว่างยิง", async () => {
+      const xs: { k: string; h: string; r: string }[] = [];
+      for (let i = 0; i < 6; i++) { const k = await freshAcc(); const d = await mkDep({ k: "ST" }); const h = V(await aHold(d, k, 1, NOW, { pol: { holdMinutes: 61 } }), "ถือ"); const r = V(await aHold(d, k, 1, NOW, { pol: { requestFirst: true } }), "ขอ"); xs.push({ k, h: String(h.holdId), r: String(r.requestId) }); }
+      const T1 = addMin(NOW, 60); const stop = sampler([tA, tB]); const fs: (() => Promise<Rec>)[] = [];
+      for (const x of xs) fs.push(() => extA(x.h, 1440, T1), async () => { const r = await decide(x.r, "APPROVE", T1); return r.ok === undefined && "settled" in r ? { ok: true } : r; }, () => sweep(addMin(T1, 1)),
+        () => acall("suspendAgentAccount", SC(), { agentAccountId: ACC[x.k] }, { now: T1 }));
+      const rs = await withTimer(par(fs), 240_000, "P-16"); const s = await stop();
+      noThrow(rs, "P-16", ["AGENT_SUSPENDED", "HOLD_EXPIRED", "HOLD_NOT_FOUND", "STATE_CONFLICT"]); eq(s.viol.filter((v) => !invBase.has(v)), [], "ค่าคงที่ระหว่างยิง");
+      INFO.push(`P-16: ${fs.length} งาน · สุ่มอ่าน ${s.n} · ${fmt(rs.map((r) => (r.ok === true ? "ok" : r.ok === undefined ? "job" : String(r.code ?? r.ok))))}`);
+      JV(await sweep(addMin(NOW, 3000)), "กวาดท้าย"); await invOk("P-16");
     });
   });
 
