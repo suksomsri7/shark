@@ -593,7 +593,7 @@ try {
     const base = baseOf();
     let add = 0, del = 0; const per: string[] = [];
     ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); 
-    for (const f of changedOf(base, ["src"]).filter((x) => !fromT18Lane(ROOT, x) && !(fromW14b2Lane(ROOT, x) || fromW15Lane(ROOT, x)) && !fromT16a2Lane(ROOT, x) && !fromT19Lane(ROOT, x) && !fromA14Lane(ROOT, x))) { // ORACLE-EDIT W1.4b2 รอบ 6: ไม่นับไฟล์ของ W1.4b2 (งบ §2 ของตัวเอง) · ORACLE-EDIT (T1.8a รอบ 3): งบรวมของใบนี้ไม่นับไฟล์ T1.8 (มีงบ §3 ของตัวเอง)
+    for (const f of changedOf(base, ["src"]).filter((x) => !fromT18Lane(ROOT, x) && !fromW14b2Lane(ROOT, x) && !fromW15Lane(ROOT, x) && !fromT16a2Lane(ROOT, x) && !fromT19Lane(ROOT, x) && !fromA14Lane(ROOT, x))) { // ORACLE-EDIT W1.4b2 รอบ 6: ไม่นับไฟล์ของ W1.4b2 (งบ §2 ของตัวเอง) · ORACLE-EDIT (T1.8a รอบ 3): งบรวมของใบนี้ไม่นับไฟล์ T1.8 (มีงบ §3 ของตัวเอง)
       const ln = git(["diff", "--numstat", base, "--", f]).trim();
       let a = 0, d = 0;
       if (ln) { const [x, y] = ln.split("\t"); a = Number(x) || 0; d = Number(y) || 0; } else a = read(f).split("\n").length; // ไฟล์ใหม่ยังไม่ track

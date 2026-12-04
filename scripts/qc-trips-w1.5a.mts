@@ -455,7 +455,7 @@ try {
     eq([c.out, c.over.length, c.over[0]?.startsWith(BK + "BookSelect.tsx")], [["src/lib/platform/trips-public.ts", BK + "BookLive.tsx"], 1, true], "ตัวควบคุมของตัวตัดสินขอบเขต");
     // ORACLE-EDIT W1.5b รอบ 1 — ตัวควบคุมตาราง a + b: ไฟล์นอกทั้งสองตาราง (trips-book.ts · BookReservation) ⇒ นอก · ไฟล์ b เกินงบ b หนึ่งบรรทัด (BookLive +151 · th/book.json +14 · trips-public −9) ⇒ เกิน · BookSelect เกินงบรวม a+b (+20/−5) ⇒ เกิน · ในงบ ⇒ ไม่ติด
     const cb = verdict(["src/lib/platform/trips-book.ts", BK + "BookReservation.tsx", BK + "BookLive.tsx", "src/messages/th/book.json", "src/lib/platform/trips-public.ts", BK + "BookSelect.tsx", "src/messages/en/book.json", BK + "BookIndex.tsx"],
-      (f) => (f.endsWith("BookLive.tsx") ? { a: 171, d: 0 } /* W1.5b รอบ 2: งบ ≤ 170 (มติรอบ 10) */ : f === "src/messages/th/book.json" ? { a: 14, d: 2 } : f.endsWith("trips-public.ts") ? { a: 80, d: 9 } : f.endsWith("BookSelect.tsx") ? { a: 20, d: 5 } : { a: 1, d: 1 }));
+      (f) => (f.endsWith("BookLive.tsx") ? { a: 201, d: 0 } /* W1.5b รอบ 2: งบ ≤ 170 (มติรอบ 10) · รอบ 4: ≤ 200 (มติรอบ 14) */ : f === "src/messages/th/book.json" ? { a: 14, d: 2 } : f.endsWith("trips-public.ts") ? { a: 80, d: 9 } : f.endsWith("BookSelect.tsx") ? { a: 26, d: 5 } /* รอบ 4: งบรวม a+b +25/−11 (มติรอบ 14) */ : { a: 1, d: 1 }));
     eq([cb.out, cb.over.map((x) => x.split(" ")[0]).sort()], [["src/lib/platform/trips-book.ts", BK + "BookReservation.tsx"], [BK + "BookLive.tsx", BK + "BookSelect.tsx", "src/lib/platform/trips-public.ts", "src/messages/th/book.json"].sort()], "ตัวควบคุมตาราง a + b (W1.5b)");
     const v = verdict(changedVsBase(), numstat);
     ok(v.out.length === 0, `แตะนอกขอบเขต: ${v.out.slice(0, 8).join(", ")}`);
@@ -493,10 +493,16 @@ try {
     const m = /const path = ([^\n;]+)/.exec(s); ok(m, "หา const path ไม่เจอ");
     built(/#book-select/.test(m![1]!), `path = ${m![1]!.slice(0, 80)} (ยังไม่มี #book-select)`);
     // ORACLE-EDIT W1.5a รอบ 2 · มติรอบ 4 งบ G1: ยอมบรรทัดที่ลบ/แก้ได้ 3 แบบ (const path · ลายเซ็น BookSelectPanel · <section data-testid="book-select" id=…>) — บรรทัดอื่นยังแดง (ตัวควบคุม)
-    const S5_OK = [/^-\s*const path =/, /^-\s*export function BookSelectPanel\(/, /^-\s*<section data-testid="book-select" id=/];
+    // ORACLE-EDIT W1.5b รอบ 4 (มติรอบ 14 R3): + 2 บรรทัดปุ่มถือที่ (แผงหลัก book-continue · แถบล่าง form={BOOK_HOLD_FORM_ID}) — ตรงตัวทั้งบรรทัดเดิม · บรรทัดที่มาแทนต้องเหมือนเดิมทุกตัวอักษรยกเว้นเพิ่ม data-book-hold + คลาส aria-disabled: (S5_R3)
+    const S5_OK = [/^-\s*const path =/, /^-\s*export function BookSelectPanel\(/, /^-\s*<section data-testid="book-select" id=/, /^-\s*<button data-testid="book-continue" type="submit" className=\{`\$\{CTA\} w-full`\}>$/, /^-\s*<button type="submit" form=\{BOOK_HOLD_FORM_ID\} className=\{`\$\{CTA\} shrink-0`\}>$/];
+    /** R3: บรรทัดที่เพิ่มที่มี data-book-hold ต้อง = บรรทัดปุ่มเดิม + data-book-hold + " aria-disabled:cursor-not-allowed aria-disabled:opacity-50" ในคลาส (ไม่แตะ type/form/testid) */
+    const S5_R3 = (add: string): boolean => [[/^\+(\s*)<button data-testid="book-continue" data-book-hold type="submit" className=\{`\$\{CTA\} w-full( aria-disabled:[\w-]+)+`\}>$/], [/^\+(\s*)<button type="submit" form=\{BOOK_HOLD_FORM_ID\} data-book-hold className=\{`\$\{CTA\} shrink-0( aria-disabled:[\w-]+)+`\}>$/]].some(([r]) => r!.test(add));
     const s5Bad = (ls: string[]) => ls.filter((l) => !S5_OK.some((r) => r.test(l)));
     eq(s5Bad([`-  const path = bookHref(x);`, `-export function BookSelectPanel({ data }) {`, `-    <section data-testid="book-select" id="book-select" className="x">`, `-    <form action={data.holdAction}>`, `-  const t = bookT(locale);`]).length, 2, "ตัวควบคุม S-5 (บรรทัดฟอร์มถือที่/บรรทัดอื่นที่ถูกลบต้องติด)");
     const removed = git(["diff", "-U0", BASE, "--", lit(BK + "BookSelect.tsx")]).split("\n").filter((l) => /^-[^-]/.test(l)); ok(s5Bad(removed).length === 0, `ลบบรรทัดอื่น: ${s5Bad(removed).slice(0, 2).join(" | ")}`);
+    eq([S5_R3('+          <button data-testid="book-continue" data-book-hold type="submit" className={`${CTA} w-full aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}>'), S5_R3('+          <button data-testid="book-continue" data-book-hold type="button" className={`${CTA} w-full aria-disabled:opacity-50`}>'), S5_R3('+        <button type="submit" form={BOOK_HOLD_FORM_ID} data-book-hold className={`${CTA} shrink-0 aria-disabled:opacity-50`}>'), S5_R3('+        <button type="submit" data-book-hold className={`${CTA} shrink-0 aria-disabled:opacity-50`}>')], [true, false, true, false], "ตัวควบคุม S5_R3 (type/form เปลี่ยน ⇒ ไม่รับ)");
+    const holdAdds = git(["diff", "-U0", BASE, "--", lit(BK + "BookSelect.tsx")]).split("\n").filter((l) => /^\+[^+]/.test(l) && /data-book-hold/.test(l)); const r3Rm = removed.filter((l) => /<button/.test(l));
+    ok(holdAdds.every(S5_R3) && holdAdds.length === r3Rm.length && r3Rm.length <= 2, `ปุ่ม R3: เพิ่ม ${holdAdds.length} (${holdAdds.filter((l) => !S5_R3(l)).slice(0, 1).join("")}) · ลบ ${r3Rm.length}`);
   });
   await st("S-6", "[code] A8: ไม่มีหน้าใต้ src/app/book ตั้ง referrer no-referrer (ตัวควบคุม: ตัวจับจับตัวอย่าง)", () => {
     const re = /referrer\s*:\s*["'`]no-referrer["'`]/; ok(re.test(`export const metadata = { referrer: "no-referrer" }`), "ตัวควบคุม");
