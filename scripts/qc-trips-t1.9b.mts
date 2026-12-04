@@ -23,6 +23,7 @@
 // รัน: bash scripts/iso.sh bash scripts/qc-trips.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-trips-t1.9b.mts   (ห้าม timeout ครอบ · ห้าม kill กลางคัน)
 // ORACLE-EDIT รอบ 2 (ผู้เขียนข้อสอบ · 3 ธ.ค. 2569 · มติรอบ 7–9): งบรอบ 8+9 (B_FILES · S-1 S-4 · onboarding-labels.ts) · UI-12 ตาม V9 · testid trips-setup-open-product (V2) · ส่วน R2: U2-1 W1-1 V6-1 W2-1 W3-1 V1-1…V1-4 V2-1 V3-1 V4-1 V5-1 V7-1 V8-1 V10-1 V11-1 V12-1…V12-3 · ฟิกซ์เจอร์ + 13 หน่วย
 // ORACLE-EDIT รอบ 4 (ผู้เขียนข้อสอบ · 4 ธ.ค. 2569 · มติรอบ 12–13): งบใหม่ (B_FILES · S-1 S-4) · กลุ่ม X1a–X1f (กุญแจกันซ้ำเทียบเนื้อหา · ลำดับนักล่า · พร้อมกัน · 0 รอบ) · X4 (ชี้ช่อง) · XV (X3 X5 X6 X7) · ร้านชั่วคราว tX · เครื่องเรนเดอร์สด (กดปุ่มจริง)
+// ORACLE-EDIT รอบ 5 (ผู้เขียนข้อสอบ · 4 ธ.ค. 2569 · มติรอบ 14): งบ core ≤ +40/−4 · onboarding.ts ≤ +115/−10 (B_FILES · S-1 S-4) · X1f ใหม่ตาม Y1 (ปฏิเสธก่อนเขียน · ตัวตรวจ ⇔ ตัวสร้างรอบ 28 ชุด · จอชี้ช่องวันเริ่ม) · หน่วยทิ้ง x1g · XV-5 แถบพับสองสถานะต่างกันจากข้อความต้นทาง (Y3)
 // ผลที่ถูกต้องก่อนมีจอ: PC เขียว · S-1 S-3 S-4 เขียว (ขอบเขต: ยังไม่มีการแตะ + ตัวควบคุมพิสูจน์ว่าแดงได้) · AC PV-1 เขียว (ชั้น action ของ T1.9a ที่จอเรียก — ข้อถดถอย) · ที่เหลือ notBuilt
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -142,7 +143,7 @@ const B_FILES: [string, number, number][] = [
   [STEP_FILES[0], 0, 300], [STEP_FILES[1], 0, 300], [STEP_FILES[2], 0, 300], [STEP_FILES[3], 0, 300], [PARTS, 0, 270],
   [MSG_TH, 0, 290], [MSG_EN, 0, 290], [INV, 0, 600], [VIS, 2, 50], // ORACLE-EDIT รอบ 1: ข้อความ ≤ +260/−0 (มติรอบ 6 T1) · รอบ 2: ≤ +275 (มติรอบ 8) · รอบ 4: ≤ +290 (มติรอบ 12)
   // ORACLE-EDIT รอบ 1: ข้อยกเว้นบริการรอบ b (มติรอบ 5 R1 + รอบ 6 T3 · รวมทั้งรอบ) · รอบ 2: core ≤ +30/−4 (มติรอบ 8) · onboarding.ts ≤ +62/−6 (มติรอบ 9 W2) · onboarding-labels.ts ใหม่ ≤ +40 (V11)
-  [SVC_CORE, 4, 30], [SVC_MAIN, 10, 100], [SVC_LABELS, 0, 40], // ORACLE-EDIT รอบ 3: onboarding.ts รวม ≤ +75/−8 (มติรอบ 10/11) · รอบ 4: ≤ +100/−10 (มติรอบ 13)
+  [SVC_CORE, 4, 40], [SVC_MAIN, 10, 115], [SVC_LABELS, 0, 40], // ORACLE-EDIT รอบ 5: มติรอบ 14 (core ≤ +40/−4 · onboarding.ts ≤ +115/−10) · ORACLE-EDIT รอบ 3: onboarding.ts รวม ≤ +75/−8 (มติรอบ 10/11) · รอบ 4: ≤ +100/−10 (มติรอบ 13)
 ];
 /** ไฟล์ของผู้เขียนข้อสอบ/ผู้คุม (ไม่นับเป็นการแตะของ builder) */
 const ORACLE_FILES = new Set<string>([...T19_ORACLE, "scripts/qc-trips-t1.9b.mts", "scripts/trips-lane-t19.mts"]);
@@ -546,7 +547,8 @@ try {
     eq([budgetBad(PS, 7, 0), budgetBad(PS, 6, 1), budgetBad(PS, 6, 0), budgetBad(PARTS, 271, 0), budgetBad(PARTS, 270, 0), budgetBad(TRIPS_INDEX, 10, 2)], [true, true, false, true, false, false], "ตัวควบคุม budgetBad"); // ORACLE-EDIT รอบ 4: Parts +270
     // ORACLE-EDIT รอบ 2 (มติรอบ 8 + 9): ขอบงบใหม่ — เกินหนึ่งบรรทัด ⇒ แดง · พอดี ⇒ เขียว · บริการ trips อื่นยังนอกตาราง
     // ORACLE-EDIT รอบ 4 (มติรอบ 12–13): ขอบ onboarding.ts +100/−10 · ข้อความ +290 · จอ +300
-    eq([budgetBad(SVC_CORE, 31, 0), budgetBad(SVC_CORE, 30, 5), budgetBad(SVC_CORE, 30, 4), budgetBad(SVC_MAIN, 101, 0), budgetBad(SVC_MAIN, 100, 11), budgetBad(SVC_MAIN, 100, 10), budgetBad(MSG_TH, 291, 0), budgetBad(MSG_EN, 290, 0), budgetBad(MSG_EN, 290, 1),
+    // ORACLE-EDIT รอบ 5 (มติรอบ 14): ขอบ core +40/−4 · onboarding.ts +115/−10
+    eq([budgetBad(SVC_CORE, 41, 0), budgetBad(SVC_CORE, 40, 5), budgetBad(SVC_CORE, 40, 4), budgetBad(SVC_MAIN, 116, 0), budgetBad(SVC_MAIN, 115, 11), budgetBad(SVC_MAIN, 115, 10), budgetBad(MSG_TH, 291, 0), budgetBad(MSG_EN, 290, 0), budgetBad(MSG_EN, 290, 1),
       budgetBad(SVC_LABELS, 41, 0), budgetBad(SVC_LABELS, 40, 1), budgetBad(SVC_LABELS, 40, 0), budgetBad(PAGE, 81, 0), budgetBad(PAGE, 80, 0), ...[WIZ, ...STEP_FILES].flatMap((f) => [budgetBad(f, 301, 0), budgetBad(f, 300, 0)])],
       [true, true, false, true, true, false, true, false, true, true, true, false, true, false, ...[WIZ, ...STEP_FILES].flatMap(() => [true, false])], "ตัวควบคุมงบรอบ 8 + 9");
     eq(scopeBad(["src/lib/modules/trips/onboarding-actions.ts", "src/lib/modules/trips/prices.ts", SVC_MAIN, SVC_LABELS, "src/lib/modules/trips/onboarding-labels2.ts", "src/components/trips/setup-labels.ts"]), ["src/lib/modules/trips/onboarding-actions.ts", "src/lib/modules/trips/prices.ts", "src/lib/modules/trips/onboarding-labels2.ts", "src/components/trips/setup-labels.ts"], "ตัวควบคุม scopeBad บริการ (รอบ 2: ไฟล์ใหม่ที่อนุญาตมีไฟล์เดียว)");
@@ -601,8 +603,9 @@ try {
     // ORACLE-EDIT รอบ 2 (มติรอบ 8 + 9): งบ +30/−4 · +62/−6 · + ไฟล์ใหม่ onboarding-labels.ts ≤ +40 (V11 · บริสุทธิ์ — ตรวจที่ V11)
     const svcExempt = (f: string, a: number, d: number) => (f === SVC_CORE || f === SVC_MAIN || f === SVC_LABELS) && !budgetBad(f, a, d);
     // ORACLE-EDIT รอบ 3 (มติรอบ 10/11): onboarding.ts ≤ +75/−8 · รอบ 4 (มติรอบ 13): ≤ +100/−10 — +101/−0 · +100/−11 ⇒ ไม่ยกเว้น
-    eq([svcExempt(SVC_MAIN, 100, 10), svcExempt(SVC_MAIN, 101, 0), svcExempt(SVC_MAIN, 100, 11), svcExempt(SVC_CORE, 30, 5), svcExempt(SVC_LABELS, 40, 0), svcExempt(SVC_LABELS, 41, 0), svcExempt("src/lib/modules/trips/onboarding-actions.ts", 1, 0), svcExempt("src/lib/modules/trips/prices.ts", 0, 0)],
-      [true, false, false, false, true, false, false, false], "ตัวควบคุมข้อยกเว้น R1+T3 · รอบ 8 + 9 + 10");
+    // ORACLE-EDIT รอบ 5 (มติรอบ 14): onboarding.ts ≤ +115/−10 · core ≤ +40/−4 — +116/−0 · +115/−11 · +40/−5 ⇒ ไม่ยกเว้น
+    eq([svcExempt(SVC_MAIN, 115, 10), svcExempt(SVC_MAIN, 116, 0), svcExempt(SVC_MAIN, 115, 11), svcExempt(SVC_CORE, 40, 5), svcExempt(SVC_LABELS, 40, 0), svcExempt(SVC_LABELS, 41, 0), svcExempt("src/lib/modules/trips/onboarding-actions.ts", 1, 0), svcExempt("src/lib/modules/trips/prices.ts", 0, 0), svcExempt(SVC_CORE, 41, 0), svcExempt(SVC_CORE, 40, 4)],
+      [true, false, false, false, true, false, false, false, false, true], "ตัวควบคุมข้อยกเว้น R1+T3 · รอบ 8 + 9 + 10");
     const hit = changedFiles().filter((f) => re.some((x) => x.test(f)) && !svcExempt(f, ...numstat(f))); ok(hit.length === 0, `แตะ: ${hit.slice(0, 6).map((f) => `${f} +${numstat(f).join("/−")}`).join(", ")}`);
   });
 
@@ -1330,7 +1333,7 @@ try {
   try {
     await insertRow("Tenant", { id: tX, name: "ร้านคิวซี X1 ทดสอบ", slug: `${SLUG}${STAMP}-x`, status: "ACTIVE", updatedAt: new Date() }); tenantIds.push(tX); USER_DATA.push("ร้านคิวซี X1 ทดสอบ");
     await mkUser(tX, "xowner", "OWNER");
-    for (const k of ["x1a", "x1b", "x1c", "x1d", "x1e", "x1f", "x4", "x5"]) { await mkUnit(tX, k, `หน่วยคิวซี ${k}`); await applyCore(tX, U[k]!.id, USR.xowner!.id, "DIVE_SHOP"); }
+    for (const k of ["x1a", "x1b", "x1c", "x1d", "x1e", "x1f", "x1g", "x4", "x5"]) /* ORACLE-EDIT รอบ 5: + x1g (หน่วยทิ้งของ X1f-1/2) */ { await mkUnit(tX, k, `หน่วยคิวซี ${k}`); await applyCore(tX, U[k]!.id, USR.xowner!.id, "DIVE_SHOP"); }
     await mkUnit(tX, "xnew", "หน่วยคิวซี ยังไม่เลือกประเภท");
   } catch (e) { XFX = errMsg(e); console.log(`  ⚠️ ตั้งร้าน tX ไม่สำเร็จ: ${XFX}`); }
 
@@ -1455,24 +1458,73 @@ try {
     });
   });
 
-  await group("X1f", "X1 สร้างแล้วได้ 0 รอบ ⇒ ไม่ใช่สำเร็จ + บอกเหตุ (มติรอบ 12)", pageBuilt, async () => {
-    let s: Live | null = null; let edge = ""; const S0 = () => s as unknown as Live;
-    await st("X1f-1", "[render+action] วันเริ่ม = วันสุดท้ายที่ช่องวันอนุญาต (วันนี้ + horizonDays = max ของช่อง) ⇒ บริการสร้าง 0 รอบ · จอไม่มีแถบ ✓/ข้อความสร้างแล้ว · แสดงเหตุ setup.zeroNone · ตัวควบคุม: ฐานมีสินค้า 1 ตัว 0 รอบ", async () => {
-      needX(); s = await liveOpen("xowner", "x1f", { step: "2" }, "th"); ok(has(s.html, "trips-setup-form"), "ไม่มีฟอร์ม");
-      const fromInp = [propsByTid("trips-setup-f-from"), ...kids(propsByTid("trips-setup-f-from"))].find((x) => x?.type === "date" || typeof x?.max === "string"); edge = String(fromInp?.max ?? ""); ok(/^\d{4}-\d{2}-\d{2}$/.test(edge), `ช่องวันไม่มี max: ${fmt(fromInp)}`);
-      liveFill(s, UIF({ title: "ทริปศูนย์รอบ", from: edge })); const { after } = await liveSubmit(s);
-      const ps = await prodsIn("x1f"); ok(ps.length === 1 && (await futureDeps(ps[0]!.id)) === 0, `ตัวควบคุม: ${fmt(ps.map((p) => p.status))}`);
-      ok(okBar(after) === "" && okBar(S0().pre) === "", `มีแถบ ✓: "${okBar(S0().pre)}"`); ok(!unent(S0().pre).includes(head(TR("th")("setup.created", { n: 0 }))), "มีข้อความสร้างรอบแล้ว");
-      ok(unent(after).includes(TR("th")("setup.zeroNone")), `ไม่มีเหตุ zeroNone: ${unent(after).slice(-300)}`);
+  // ORACLE-EDIT รอบ 5 (ผู้เขียนข้อสอบ · มติรอบ 14 Y1): 0 รอบต้องถูกปฏิเสธก่อนเขียน — INVALID_INPUT details.field = "dateFrom" · ลายนิ้วมือทั้งร้านไม่เปลี่ยน
+  //   X1f-1 บริการที่ขอบหน้าต่าง (รายวัน + รายสัปดาห์ที่วันไม่ตก) + ตัวควบคุมเลื่อนวันเริ่มเร็วขึ้น 1 สัปดาห์ ⇒ สร้างได้ > 0 รอบ
+  //   X1f-2 ตัวตรวจก่อนเขียน ⇔ ตัวสร้างรอบ: 28 ชุด (กฎ × วันเริ่มใกล้ขอบ) สร้างจริงในหน่วยทิ้ง (x1g) · ค่าคาดหมาย = นับวันเองแบบอิสระ (ไม่ import ตัวสร้าง)
+  //          รับ ⇒ จำนวนรอบจริงในฐาน = ค่าคาดหมาย ≥ 1 (ยืนยันตัวนับอิสระกับตัวสร้างจริง) · ปฏิเสธ ⇒ ค่าคาดหมาย = 0 + ไม่มีสินค้าใหม่
+  //   X1f-3 จอ: ช่องวันเริ่ม aria-invalid + ข้อความใต้ช่อง · ค่าที่กรอกคงอยู่ · ไม่มีแถบ ✓ · แก้วันแล้วกดอีกครั้ง ⇒ สร้างได้
+  const wdOf = (ymd: string) => new Date(Date.parse(`${ymd}T00:00:00Z`)).getUTCDay(); // 0 = อาทิตย์ (ตรงกับปุ่ม trips-setup-f-weekday-*)
+  /** ตัวนับอิสระ: วันใน [from, toEx) ที่ตรงกฎ (ไม่มีข้อยกเว้น · ไม่มี dateTo) */
+  const expectDays = (from: string, toEx: string, weekdays: number[] | null) => { let n = 0; for (let d = from; d < toEx; d = ymdAdd(d, 1)) if (!weekdays || weekdays.includes(wdOf(d))) n++; return n; };
+  const horizonOf = async (unitKey: string) => { const h = (await vmOf("xowner", unitKey)).horizonDays; ok(typeof h === "number" && h >= 10, `horizonDays ต้องเป็นตัวเลข ≥ 10 (ได้ ${fmt(h)})`); return h as number; };
+  const valIn = (id: string) => { const p = propsByTid(id); const inp = [p, ...kids(p)].find((x) => typeof x?.onChange === "function"); return inp ? String(inp.value ?? "") : `<ไม่มีช่อง ${id}>`; };
+  await group("X1f", "X1 กฎวัน + วันเริ่มที่ให้ 0 รอบ ⇒ ปฏิเสธก่อนเขียน ชี้ช่องวันเริ่ม (มติรอบ 14 Y1)", pageBuilt, async () => {
+    await st("X1f-1", "[service] ขอบหน้าต่าง (วันนี้ + horizonDays): (ก) รายวัน วันเริ่ม = ขอบ (ข) รายสัปดาห์ วันเริ่ม = ขอบ − 3 วันที่เลือกไม่ตกใน 3 วันนั้น ⇒ INVALID_INPUT · details.field = dateFrom · ลายนิ้วมือทั้งร้าน (ทุกตารางที่มี tenantId รวม AuditLog OutboxEvent) ไม่เปลี่ยน · ไม่มีสินค้าใหม่ · ตัวควบคุม: ข้อมูลเดียวกันวันเริ่มเร็วขึ้น 1 สัปดาห์ ⇒ ok · รอบในฐาน > 0", async () => {
+      needX(); const H = await horizonOf("x1g"); const today = ymdBkk(new Date()); const E = ymdAdd(today, H);
+      const fp0 = await fingerprint([tX]); for (const t of ["TripProduct", "TripOption", "TripPrice", "TripSchedule", "TripDeparture", "AuditLog", "OutboxEvent"]) ok(t in fp0, `ลายนิ้วมือไม่ครอบตาราง ${t} (ตัวควบคุม)`);
+      const d3 = [ymdAdd(E, -3), ymdAdd(E, -2), ymdAdd(E, -1)].map(wdOf); const miss = [0, 1, 2, 3, 4, 5, 6].find((w) => !d3.includes(w))!;
+      const CASES: [string, Rec][] = [["รายวัน ขอบ", { dateFrom: E }], [`รายสัปดาห์ [${miss}] ขอบ−3`, { dateFrom: ymdAdd(E, -3), rule: { kind: "WEEKLY", weekdays: [miss] } }]];
+      for (const [what, o] of CASES) {
+        const n0 = (await prodsIn("x1g")).length; const f0 = await fingerprint([tX]);
+        const r = await svc("createSetupProduct", XCTX(), { unitId: U.x1g!.id, clientToken: tokX(), ...SVCF({ titleTh: `X1F ${what}`, ...o }) });
+        ok(r.ok === false && r.code === "INVALID_INPUT" && asRec(r.details)?.field === "dateFrom", `${what}: ได้ ${fmt(r)}`);
+        eq(fpDiff(f0, await fingerprint([tX])), [], `${what}: แถวเปลี่ยน`); eq((await prodsIn("x1g")).length, n0, `${what}: สินค้าใหม่`);
+        const c = await svc("createSetupProduct", XCTX(), { unitId: U.x1g!.id, clientToken: tokX(), ...SVCF({ titleTh: `X1F ${what} ตัวควบคุม`, ...o, dateFrom: ymdAdd(String(o.dateFrom), -7) }) });
+        ok(c.ok === true && Number(c.departuresCreated) > 0, `${what} ตัวควบคุม (เร็วขึ้น 7 วัน): ${fmt(c)}`); ok((await futureDeps(String(c.productId))) > 0, `${what} ตัวควบคุม: ไม่มีรอบในฐาน`);
+      }
     });
-    await st("X1f-2", "[render+action] ทำตามเหตุที่จอบอก (\"ตรวจวันแล้วลองอีกครั้ง\"): แก้วันเริ่มเป็นพรุ่งนี้ (ช่องที่จอมีให้ — ฟอร์มหรือการ์ดทำต่อ) แล้วกดปุ่มที่จอมี ⇒ ทริปนั้นมีรอบ > 0 และจอแสดงแถบ ✓ (ค่าที่แก้ไม่ถูกทิ้ง)", async () => {
-      ok(s, "X1f-1 ไม่ได้รัน"); const S = s as Live; let h = liveWrap(S);
-      const canDate = has(h, "trips-setup-f-from"); if (canDate) { liveType("trips-setup-f-from", TOMORROW); h = liveWrap(S); }
-      const btn = propsByTid("trips-setup-next") && typeof propsByTid("trips-setup-next")?.onClick === "function" ? propsByTid("trips-setup-next") : propsByTid("trips-setup-resume");
-      ok(typeof btn?.onClick === "function", `จอหลังได้ 0 รอบไม่มีช่องแก้วัน/ปุ่มสร้าง/ปุ่มทำต่อ — ที่มีบนจอ: ${testidsWithPrefix(h, "trips-setup-").filter((x) => !/^trips-setup-(default|step|type)-/.test(x)).join(", ")} · ข้อความ: "${unent(h).match(/(ยังไม่มีรอบ|ยังขาด)[^·]{0,80}/)?.[0] ?? ""}"`);
-      await liveClickAct(S, btn, "ต่อไป/ทำต่อ"); const after = await settle(S, idle("th"));
-      const ps = await prodsIn("x1f"); const n = ps.length ? await futureDeps(ps[0]!.id) : 0;
-      ok(n > 0 && okBar(after) !== "", `ช่องวันบนจอ=${canDate} · สินค้า ${ps.length} · รอบ ${n} · แถบ="${okBar(after)}" · ข้อความ="${unent(after).match(/(ยังไม่มีรอบ|ไม่ได้สร้างรอบ|ทำต่อด้วยตัวช่วยไม่ได้)[^·]{0,60}/)?.[0] ?? ""}"`);
+    await st("X1f-2", "[service] ตัวตรวจก่อนเขียน ⇔ ตัวสร้างรอบ: 28 ชุด = วันเริ่ม ขอบ−k (k ∈ 0,1,2,3,5,6,7) × กฎ {รายวัน · รายสัปดาห์ [วันของวันเริ่ม] · รายสัปดาห์ [วันของขอบ] · รายสัปดาห์ [วันของขอบ, วันถัดขอบ]} สร้างจริงในหน่วยทิ้ง · ค่าคาดหมายนับเองแบบอิสระ ⇒ รับ ⇔ คาดหมาย ≥ 1 · รับ ⇒ รอบจริงในฐาน = คาดหมาย · ปฏิเสธ ⇒ INVALID_INPUT dateFrom + ไม่มีสินค้าใหม่ · ตัวควบคุม: มีทั้งชุดที่รับและที่ปฏิเสธ (รวมรายสัปดาห์ที่วันเริ่มไม่ใช่ขอบ)", async () => {
+      needX(); const H = await horizonOf("x1g"); const today = ymdBkk(new Date()); const E = ymdAdd(today, H);
+      const bad: string[] = []; let acc = 0, rej = 0, rejWeeklyInside = 0, n = 0;
+      for (const k of [0, 1, 2, 3, 5, 6, 7]) {
+        const from = ymdAdd(E, -k);
+        const RULES: [string, number[] | null][] = [["รายวัน", null], ["สัปดาห์[วันเริ่ม]", [wdOf(from)]], ["สัปดาห์[ขอบ]", [wdOf(E)]], ["สัปดาห์[ขอบ,ขอบ+1]", [wdOf(E), wdOf(ymdAdd(E, 1))]]];
+        for (const [rn, wds] of RULES) {
+          n++; const want = expectDays(from, E, wds); const tag = `k=${k} ${rn}`;
+          const n0 = (await prodsIn("x1g")).length;
+          const r = await svc("createSetupProduct", XCTX(), { unitId: U.x1g!.id, clientToken: tokX(), ...SVCF({ titleTh: `X1F2 ${tag}`, dateFrom: from, rule: wds ? { kind: "WEEKLY", weekdays: wds } : { kind: "DAILY" } }) });
+          if (r.ok === true) {
+            acc++; const got = await futureDeps(String(r.productId));
+            if (want < 1) bad.push(`${tag}: ตัวตรวจรับ แต่คาดหมาย 0 (รอบจริง ${got})`); else if (got !== want) bad.push(`${tag}: รอบจริง ${got} ≠ คาดหมาย ${want}`);
+          } else {
+            rej++; if (wds && k > 0) rejWeeklyInside++;
+            if (!(r.code === "INVALID_INPUT" && asRec(r.details)?.field === "dateFrom")) bad.push(`${tag}: ปฏิเสธด้วย ${fmt(r)}`);
+            if (want > 0) bad.push(`${tag}: ตัวตรวจปฏิเสธ แต่คาดหมาย ${want} รอบ`);
+            if ((await prodsIn("x1g")).length !== n0) bad.push(`${tag}: ปฏิเสธแต่มีสินค้าใหม่`);
+          }
+        }
+      }
+      INFO.push(`X1f-2 ตัวตรวจก่อนเขียน ⇔ ตัวสร้างรอบ: ${n} ชุด · รับ ${acc} · ปฏิเสธ ${rej} (รายสัปดาห์ที่วันเริ่มไม่ใช่ขอบ ${rejWeeklyInside}) · ไม่ตรง ${bad.length}`);
+      ok(n >= 20 && acc > 0 && rej > 0 && rejWeeklyInside > 0, `ตัวควบคุม: ${n} ชุด · รับ ${acc} · ปฏิเสธ ${rej} · รายสัปดาห์ในหน้าต่าง ${rejWeeklyInside}`);
+      ok(bad.length === 0, bad.slice(0, 6).join(" · "));
+    });
+    await st("X1f-3", "[render+action] จอ: วันเริ่ม = max ของช่องวัน (ขอบ) กด \"ต่อไป\" ⇒ ไม่มีสินค้าใหม่ · ไม่มีแถบ ✓ · ช่อง trips-setup-f-from aria-invalid=\"true\" (ช่องเดียว) + ข้อความ setup.fe.from ใต้ช่อง (trips-setup-fe-from) · ค่าที่กรอก (ชื่อ ราคา ความจุ เวลา วันเริ่ม) คงอยู่ · แก้วันเริ่มเป็นพรุ่งนี้แล้วกดอีกครั้ง ⇒ สร้างทริปที่มีรอบ > 0 + แถบ ✓", async () => {
+      needX(); const s = await liveOpen("xowner", "x1f", { step: "2" }, "th"); ok(has(s.html, "trips-setup-form"), "ไม่มีฟอร์ม");
+      const fromInp = [propsByTid("trips-setup-f-from"), ...kids(propsByTid("trips-setup-f-from"))].find((x) => x?.type === "date" || typeof x?.max === "string"); const edge = String(fromInp?.max ?? ""); ok(/^\d{4}-\d{2}-\d{2}$/.test(edge), `ช่องวันไม่มี max: ${fmt(fromInp)}`);
+      const F = UIF({ title: "ทริปศูนย์รอบ X1F", adult: "1234", capacity: "9", start: "08:30", end: "10:45", from: edge });
+      const n0 = (await prodsIn("x1f")).length; const f0 = await fingerprint([tX]);
+      liveFill(s, F); const { after } = await liveSubmit(s); const form = byTestid(after, "trips-setup-form");
+      eq((await prodsIn("x1f")).length, n0, "สินค้าใหม่"); eq(fpDiff(f0, await fingerprint([tX])), [], "แถวเปลี่ยน");
+      ok(form, "หลังกดไม่มีฟอร์ม"); ok(okBar(after) === "" && okBar(s.pre) === "", `มีแถบ ✓: "${okBar(s.pre)}" / "${okBar(after)}"`);
+      ok(/aria-invalid="true"/.test(byTestid(form, "trips-setup-f-from")), "trips-setup-f-from ไม่มี aria-invalid=\"true\"");
+      eq((form.match(/aria-invalid="true"/g) ?? []).length, 1, "จำนวนช่องที่ aria-invalid");
+      const ids = [...form.matchAll(/id="(trips-setup-fe-[a-z]+)"/g)].map((m) => m[1]); eq(ids, ["trips-setup-fe-from"], "ข้อความรายช่องที่แสดง");
+      eq(decode(/id="trips-setup-fe-from"[^>]*>([^<]*)</.exec(form)?.[1] ?? ""), TR("th")("setup.fe.from"), "ข้อความใต้ช่องวันเริ่ม");
+      ok(byTestid(form, "trips-setup-f-from").includes('id="trips-setup-fe-from"'), "ข้อความวันเริ่มไม่อยู่ใต้ช่องวันเริ่ม");
+      eq(["trips-setup-f-title", "trips-setup-f-adult", "trips-setup-f-capacity", "trips-setup-f-start", "trips-setup-f-end", "trips-setup-f-from"].map(valIn), [F.title, F.adult, F.capacity, F.start, F.end, edge], "ค่าที่กรอกหลังถูกปฏิเสธ");
+      liveType("trips-setup-f-from", TOMORROW); liveWrap(s); eq(valIn("trips-setup-f-from"), TOMORROW, "แก้วันเริ่ม");
+      const r2 = await liveSubmit(s); const ps = await prodsIn("x1f"); const nd = ps.length === n0 + 1 ? await futureDeps(ps[ps.length - 1]!.id) : 0;
+      ok(ps.length === n0 + 1 && nd > 0 && okBar(r2.after) !== "", `หลังแก้วัน: สินค้า ${ps.length - n0} · รอบ ${nd} · แถบ="${okBar(r2.after)}" · ข้อความ="${unent(byTestid(r2.after, "trips-setup-form")).slice(-200)}"`);
     });
   });
 
@@ -1550,6 +1602,8 @@ try {
       if (l === "th") ok(/จะ/.test(will.title) && /จะ/.test(will.fold) && /แล้ว/.test(done.title) && /แล้ว/.test(done.fold) && !/จะ/.test(done.fold), all);
       else ok(/\bwill\b/i.test(will.title) && /\bwill\b/i.test(will.fold) && !/\bwill\b/i.test(done.title) && !/\bwill\b/i.test(done.fold), all);
       ok(will.fold !== done.fold, `แถบพับสองสถานะเหมือนกัน: ${all}`);
+      // ORACLE-EDIT รอบ 5 (มติรอบ 14 Y3): ข้อความต้นทางของแถบพับสองสถานะต่างกันในภาษานี้ (n เดียวกัน) — ไทยต่างอยู่แล้ว · อังกฤษต้องต่างด้วย
+      for (const n of [1, 12]) { const a = TR(l)("setup.defaults.fold", { n }), d = TR(l)("setup.defaults.foldDone", { n }); ok(a && d && !a.startsWith("setup.") && !d.startsWith("setup.") && a !== d, `${l} n=${n}: fold="${a}" foldDone="${d}"`); }
     });
     await st("XV-6", "[pure] X7 setup.v.cutoff: en 1 ⇒ \"1 day\" (ไม่ใช่ \"1 days\") · 2 ⇒ \"2 days\" · th มีตัวคั่น \"18:00 · 1 วันก่อน\" · ตัวควบคุม: แถวปิดรับของการ์ดค่าเริ่มต้น (หน่วย x4 en) = ข้อความจากค่าจริง", async () => {
       const en1 = TR("en")("setup.v.cutoff", { hm: "18:00", days: 1 }), en2 = TR("en")("setup.v.cutoff", { hm: "18:00", days: 2 }), th1 = TR("th")("setup.v.cutoff", { hm: "18:00", days: 1 });
