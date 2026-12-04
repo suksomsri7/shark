@@ -541,7 +541,9 @@ async function holdGoneTx(t: Tx, g: Gate, c: Ctx, departureId: string, holdId: s
   const h = await readHold(t, g, holdId);
   if (h?.status === "ACTIVE" && h.expiresAt.getTime() <= c.clock.now.getTime()) await sweepDeparturesTx(t, g, [{ departureId, holdIds: [holdId] }], policies, c.clock);
   else if (h?.status !== "ACTIVE") await settleRequestsTx(t, g, [holdId], h?.status === "EXPIRED" ? "EXPIRED" : "CANCELLED");
-  const r = await t.$queryRaw<{ status: string }[]>`SELECT "status" FROM "AgentRequest" WHERE "tenantId" = ${g.tenantId} AND "holdId" = ${holdId}`;
+  const r = await t.$queryRaw<{ id: string; status: string }[]>`SELECT "id", "status" FROM "AgentRequest" WHERE "tenantId" = ${g.tenantId} AND "holdId" = ${holdId}`;
+  // Q2 (มติ §19): ร้านปิดคำขอด้วย HOLD_GONE ⇒ audit ผู้กระทำ (id + สถานะเท่านั้น) · ซ้ำ ⇒ notPending ก่อนถึงที่นี่ ไม่ลงซ้ำ
+  if (r[0] && r[0].status !== "PENDING") await audit(t, g, c, "agency.request.gone", "AgentRequest", r[0].id, { holdId, status: r[0].status });
   return { settled: r[0]?.status ?? "PENDING", fail: "HOLD_GONE", replayed: false };
 }
 const decideInput = z.strictObject({ requestId: ID, decision: z.enum(["APPROVE", "REJECT"]), note: z.string().trim().max(200).optional(), holdMinutes: z.number().int().min(1).max(525_600) });
@@ -591,12 +593,16 @@ export async function decideAgentRequestInTx(tx: unknown, ctx: unknown, input: u
   await audit(t, g, c, "agency.request.approve", "AgentRequest", r.id, { decision: "APPROVE", holdId: h0.id, expiresAt: exp });
   return { settled: "APPROVED", replayed: false };
 }
-/** ร้านต่ออายุ hold ของเอเจนซี่ (OQ104 · MINOR-12): holdMinutes ของ AgentSellPolicy · ผู้กระทำ AGENT ⇒ FORBIDDEN EXTEND_STAFF_ONLY */
+/** ร้านต่ออายุ hold ของเอเจนซี่ (OQ104 · MINOR-12): holdMinutes ของ AgentSellPolicy · ผู้กระทำ AGENT ⇒ FORBIDDEN EXTEND_STAFF_ONLY · บัญชีไม่ผ่าน ⇒ AGENT_SUSPENDED */
 export async function extendAgentHoldInTx(tx: unknown, ctx: unknown, input: unknown): Promise<SellResult<{ holdId: string; expiresAt: string }>> {
   const actor = ctx !== null && typeof ctx === "object" ? (ctx as { actor?: { kind?: unknown } }).actor : undefined;
   if (actor?.kind === "AGENT") throw new CapacityAbort("FORBIDDEN", { reason: "EXTEND_STAFF_ONLY" });
   const { t, c, g } = await open(tx, ctx);
   const v = parseIn(z.strictObject({ holdId: ID, holdMinutes: z.number().int().min(1).max(525_600) }), input);
+  // Q3 (มติ §19): บัญชีไม่ผ่าน agentAccountAdmits ⇒ ไม่ต่อ · AGENT_SUSPENDED เหมือนทางอนุมัติ (0′ FOR SHARE ก่อน 1a · hold ไม่เปลี่ยน)
+  const h = await readHold(t, g, v.holdId);
+  const acc = h?.agentAccountId ? await agentAccountTx(t, g, h.agentAccountId, true) : null;
+  if (h?.agentAccountId && !(acc && agentAccountAdmits(acc, g.unitId))) throw new CapacityAbort("AGENT_SUSPENDED");
   return ok(await extendCoreTx(t, g, c, v.holdId, undefined, undefined, v.holdMinutes));
 }
 /** ตัวสำรอง agency.requestsExpire ทีละแถว (§1.4 · MINOR-6): 1a รอบของ hold → คำขอ PENDING FOR UPDATE SKIP LOCKED → CAS ตามสถานะ hold (ACTIVE ⇒ ไม่แตะ) */
