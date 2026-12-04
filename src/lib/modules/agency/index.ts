@@ -136,4 +136,7 @@ export {
 export type { QuotaCtx, QuotaOpts, QuotaApplied, ShopAllotmentBlockDTO, ShopStopSellDTO } from "./allotment";
 export { runMaterializeAllotments } from "./entry";
 export type { MaterializeAllotmentsResult } from "./entry";
+// TRIPS A1.4a2 ▸ คิวคำขอ "ต้องขอก่อน" ของร้าน (§5.6 · agency.request.decide) — ทางเข้าของเอเจนซี่อยู่ agent-side.ts เท่านั้น ◂
+export { listAgentRequests, decideAgentRequest, extendAgentHold } from "./requests";
+export type { RequestsCtx, RequestsOpts, ShopAgentRequestDTO } from "./requests";
 // ◂ TRIPS A1.4

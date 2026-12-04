@@ -50,3 +50,6 @@ export {
 export type { AgentIdentityPublic } from "./entry";
 export { AGENT_ROLES, normalizeAgentLogin } from "./identity-core";
 export type { AgentRole } from "./identity-core";
+// TRIPS A1.4a2 ▸ ทางเข้าขายของเอเจนซี่ (ใบสั่ง A1.4 §5.5 · ส่งออกที่นี่ที่เดียว · ไม่มีต่ออายุฝั่งเอเจนซี่ OQ104) ◂
+export { agentAvailability, placeAgentHold, releaseAgentHold, cancelAgentRequest, listMyHolds } from "./agent-sell";
+export type { AgentSellOpts, AgentSlotDTO, PlaceAgentHoldResult, AgentHoldDTO } from "./agent-sell";

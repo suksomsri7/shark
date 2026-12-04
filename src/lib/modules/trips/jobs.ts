@@ -369,6 +369,65 @@ export async function runReleaseAllotments(now: Date, opts?: CapacityJobOpts): P
   }
   return { ...out, failed: tally.list() };
 }
+// TRIPS A1.4a2 ▸ ตัวสำรอง agency.requestsExpire (ใบ A1.4 §1.4 · MINOR-6): คำขอ PENDING ที่ hold ไม่ ACTIVE แล้ว (ปกติ 0 · พบ > 0 = I9 หลุด) ⇒ ทีละแถว tx ละแถว ◂
+import { reconcileRequestTx } from "./quota";
+type StuckRequest = { id: string; tenantId: string; unitId: string; departureId: string };
+export type RequestsReconcileResult = { checked: number; reconciled: number; more: boolean; failed: CapacityJobFailure[] };
+/** ค้นข้ามร้าน (prisma ดิบ · อ่านอย่างเดียว · หน้าละ 200 · ชุดข้าม skip ⇒ จบเสมอ) → runTx ต่อแถว: 1a → FOR UPDATE SKIP LOCKED → CAS ตามสถานะ hold */
+export async function runRequestsReconcile(now: Date, opts?: CapacityJobOpts): Promise<RequestsReconcileResult> {
+  const out = { checked: 0, reconciled: 0, more: false };
+  const tally = new FailureTally();
+  const skip = new Set<string>();
+  const gates = new Map<string, Gate | null>();
+  const day = now.toISOString().slice(0, 10);
+  const rowFails: AllotJobFailure[] = [];
+  const fail = (r: StuckRequest, code: string) => {
+    tally.add(r.tenantId, r.unitId, code);
+    rowFails.push({ key: `${r.id}@${day}`, tenantId: r.tenantId, unitId: r.unitId, departureId: r.departureId, code }); // คีย์หน้าแถว
+  };
+  for (;;) {
+    if (stopped(opts)) {
+      out.more = true;
+      break;
+    }
+    const tenantFilter = opts?.tenantIds ? Prisma.sql`AND r."tenantId" = ANY(${opts.tenantIds}::text[])` : Prisma.empty;
+    const skipFilter = skip.size ? Prisma.sql`AND NOT (r."id" = ANY(${[...skip]}::text[]))` : Prisma.empty;
+    const rows = await prisma.$queryRaw<StuckRequest[]>`
+      SELECT r."id", h."tenantId", h."unitId", h."departureId" FROM "AgentRequest" r JOIN "TripHold" h ON h."id" = r."holdId" AND h."tenantId" = r."tenantId"
+      WHERE r."status" = 'PENDING' AND r."kind" = 'BOOKING' AND h."status" <> 'ACTIVE' ${tenantFilter} ${skipFilter}
+      ORDER BY r."id" LIMIT ${SWEEP_PAGE_SIZE}`;
+    if (!rows.length) break;
+    for (const r of rows) {
+      if (stopped(opts)) break;
+      skip.add(r.id);
+      out.checked++;
+      try {
+        const uk = `${r.tenantId}|${r.unitId}`;
+        if (!gates.has(uk)) gates.set(uk, await jobGate(r.tenantId, r.unitId));
+        const g = gates.get(uk);
+        const res = g ? await runTx(g, (tx) => reconcileRequestTx(tx, g, r.id, r.departureId)) : null;
+        if (!res) fail(r, "UNIT_NOT_TRIPS");
+        else if (res.ok) out.reconciled += res.value;
+        else fail(r, res.code);
+      } catch (e) {
+        fail(r, capCodeOf(e));
+      }
+    }
+  }
+  if (rowFails.length) {
+    // A1.4a2 P6: ครั้งเดียวต่อ (คำขอ, วันของ now) แบบงานคืน (H9 · J3) — ตัดแถวที่รายงานแล้ววันนี้
+    const seen = await prisma.opsEvent.findMany({
+      where: { source: "trips.jobs", message: { startsWith: "agency.requestsExpire" }, detail: { contains: `@${day}` } },
+      select: { detail: true },
+    });
+    const known = seen.map((x) => x.detail ?? "").join("\n");
+    const fresh = rowFails.filter((f) => !known.includes(`"${f.key}"`));
+    for (const chunk of reportChunks(fresh)) await reportFailures("agency.requestsExpire", chunk);
+  }
+  const failed = tally.list();
+  if (out.reconciled > 0) await logOps("WARN", "trips.jobs", `agency.requestsExpire: ปิดคำขอค้าง ${out.reconciled} ใบ (hold ไม่ ACTIVE แต่คำขอยัง PENDING · I9)`, { detail: JSON.stringify({ reconciled: out.reconciled }) });
+  return { ...out, failed };
+}
 // ── /A1.4 quota ──
 
 // ── T0.7 money ──
