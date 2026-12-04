@@ -331,6 +331,8 @@ export type BookingDetailVM = {
   cancelChoice: BookingCancelChoiceVM | null;
   /** TRIPS T1.6a2 F5 ▸ ร้านย้ายรอบให้ (มีแถวผล MOVED) ⇒ งานงวดไม่ปล่อยที่อัตโนมัติ ◂ */
   movedByShop: boolean;
+  /** TRIPS T1.6b2 J5 ▸ มีใบรับเงินสด ⇒ ส่วนรอบยกเลิกบอก "คืนเป็นเงินสด" (บริการคืนตามช่องทางของใบรับเดิม · ช่องธนาคารใช้กับใบรับกลุ่มธนาคารเท่านั้น) ◂ */
+  cashReceipts: boolean;
 };
 export type BookingDocsVM = {
   unit: BookingUnitVM;
@@ -697,11 +699,9 @@ export async function loadBookingDetailVM(ctx: TripsScreenCtx, input: unknown, o
   const openReqs = items.filter((r) => OPEN_REFUND.includes(r.status));
   const payRefile = !pay && cancelChoice !== null && openReqs.length === 1 && (openReqs[0]?.status === "QUOTED" || openReqs[0]?.status === "APPROVED")
     && g.can(PAY) && PAYABLE_STATUSES.includes(b.status) && s.outstandingSatang > 0 && !purged && b.currency === "THB" && b.collectMode === "SHOP" && b.agentAccountId === null && holdOk;
-  // TRIPS T1.6b2 J5 ▸ ใบรับเป็นเงินสด ⇒ ส่วนรอบยกเลิกในลิ้นชักบอก "คืนเป็นเงินสด" (บริการคืนตามช่องทางของใบรับเดิม · ช่องธนาคารเลือกได้แค่ใบรับกลุ่มธนาคาร) ◂
   // TRIPS T1.6b2 L6 ▸ คำขอที่ส่วนรอบยกเลิก (trips-bk-depcancel) แสดงอยู่แล้วไม่ซ้อนในรายการคำขอคืน (items = สำเนาของตัวโหลดนี้ · ใช้ครบแล้วข้างบน) ◂
   const shownAt = items.findIndex((r) => r.id === cancelChoice?.refund?.requestId);
   if (shownAt >= 0) items.splice(shownAt, 1);
-  if (cancelChoice) Object.assign(cancelChoice, { cashReceipts: events.some((e) => e.kind === "RECEIVED" && e.tender === "CASH") });
   return {
     ok: true,
     vm: {
@@ -729,6 +729,7 @@ export async function loadBookingDetailVM(ctx: TripsScreenCtx, input: unknown, o
       erased: purged || b.bookerPartyId === null || (isRec(b.typedBooker) && b.typedBooker.erased === true), // T1.8a ▸ V8 ◂
       cancelChoice,
       movedByShop: await movedByShopOf(g.db as unknown as Parameters<typeof movedByShopOf>[0], g, b.id), // TRIPS T1.6a2 F5 ◂
+      cashReceipts: events.some((e) => e.kind === "RECEIVED" && e.tender === "CASH"), // TRIPS T1.6b2 J5 ◂
     },
   };
 }

@@ -26,14 +26,15 @@ export const cancelListHref = (unitSlug: string, mode: "pending" | "overdue") =>
 
 /** TRIPS T1.6b2 J3 K2 ▸ ผู้แพ้การแข่ง (อีกแท็บ/อีกคนบันทึกไปก่อน): ข้อความเหตุเฉพาะ depCancel.lost.<เหตุ> (เหตุใน details ก่อนรหัส) + router.refresh() ให้ปุ่มหาย/การ์ดขึ้นสถานะจริง (L7) ◂ */
 const LOST = ["CHOICE_ALREADY_MADE", "NOT_CANCELLED_BY_SHOP", "FORBIDDEN_TRANSITION", "STATE_CONFLICT"] as const;
-const lostOf = (r: { ok: boolean; code?: string; details?: unknown }) => (r.ok ? null : (LOST.find((k) => k === (r.details as { reason?: unknown } | null | undefined)?.reason) ?? LOST.find((k) => k === r.code) ?? null));
+const lostOf = (r: { ok: boolean; code?: string; details?: { reason?: unknown } | null }, why = r.details?.reason) => // r2 N1 ▸ เหตุจากบริการก่อน · รหัสใช้เฉพาะเมื่อไม่มีเหตุ (เหตุอื่น ⇒ ข้อความเดิมของบริการ) ◂
+  r.ok ? null : (LOST.find((k) => k === why) ?? (why === undefined ? LOST.find((k) => k === r.code) : undefined) ?? null);
 function useRunner(failText: string) {
   const t = useTranslations("trips");
   const R = useBaseRunner(failText);
   const [lost, setLost] = useState<(typeof LOST)[number] | null>(null);
   const run: typeof R.run = async (steps, onOk) => {
     const seen: { why: (typeof LOST)[number] | null } = { why: null };
-    const ok = await R.run(async () => { const out = await steps(); seen.why = (Array.isArray(out) ? out : [out]).map(lostOf).find((x) => x !== null) ?? null; return out; }, onOk);
+    const ok = await R.run(async () => { const out = await steps(); seen.why = (Array.isArray(out) ? out : [out]).map((x) => lostOf(x)).find((x) => x !== null) ?? null; return out; }, onOk);
     setLost(ok ? null : seen.why);
     if (!ok && seen.why) R.router.refresh();
     return ok;
@@ -226,7 +227,7 @@ export function RefundForm({ testid, prefix, label, act, children }: { testid: s
 }
 
 /** ส่วนทางออกในลิ้นชักการจอง: คืนเงินเต็ม (มีเงิน) · ปิดการจอง (ไม่มีเงิน) · อนุมัติ/บันทึกโอนคืนของคำขอติดป้าย (H1 · action เดิม) · คำเตือนโอนค้าง (ภายในร้าน · N5) */
-export function BookingCancelChoice({ unitSlug, bookingId, tz, cc }: { unitSlug: string; bookingId: string; tz: string; cc: BookingCancelChoiceVM }) {
+export function BookingCancelChoice({ unitSlug, bookingId, tz, cc, cashReceipts = false }: { unitSlug: string; bookingId: string; tz: string; cc: BookingCancelChoiceVM; cashReceipts?: boolean }) {
   const t = useTranslations("trips");
   const locale = useLocale();
   const [reason, setReason] = useState("");
@@ -312,7 +313,7 @@ export function BookingCancelChoice({ unitSlug, bookingId, tz, cc }: { unitSlug:
         </details>
       ) : null}
       {/* TRIPS T1.6b2 J5 ▸ ใบรับเงินสด ⇒ บริการคืนเป็นเงินสดตามใบรับเดิม (ช่องธนาคารใช้กับใบรับโอนเท่านั้น) ◂ */}
-      {rq && "cashReceipts" in cc && cc.cashReceipts === true ? <p data-testid="trips-bk-depcancel-cash" className="font-medium">{t("depCancel.cashRefund")}</p> : null}
+      {rq && cashReceipts ? <p data-testid="trips-bk-depcancel-cash" className="font-medium">{t("depCancel.cashRefund")}</p> : null}
       {cc.canExecute && rq ? (
         <RefundForm testid="trips-bk-depcancel-transfer" prefix="ex" label={t("depCancel.execute", { x: formatBaht(rq.amountSatang) })} act={(input) => executeTripRefundAction(unitSlug, input)}>
           <input type="hidden" name="requestId" value={rq.requestId} />

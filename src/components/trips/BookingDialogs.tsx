@@ -47,7 +47,7 @@ export function PayDialog({ unitSlug, vm, initialTender, onClose }: { unitSlug: 
   // พร้อมเพย์: บริการออก QR ยอดล็อกเท่านั้น (ไม่รับยอดที่พิมพ์) ⇒ ช่องยอดอ่านอย่างเดียว · ยอดที่บันทึก = ยอดล็อกของ QR (จากบริการ)
   const amount = promptpay ? (qr ? qr.amountSatang : null) : parseAmountSatang(amountText);
   const problem = promptpay ? null : amountProblemOf(amountText);
-  const amountError = promptpay
+  const amountError = promptpay || (shopCancelled && amountText.trim() === "") // TRIPS T1.6b2 M2 ▸ รอบที่ร้านยกเลิก: ช่องว่าง (ค่าเริ่ม) ไม่ขึ้น "ยอดไม่ถูกต้อง" · ยืนยันยังปิด (amount null) ◂
     ? null
     : problem === "tooHigh"
       ? t("bookings.pay.amountTooHigh", { due: formatBaht(due) })

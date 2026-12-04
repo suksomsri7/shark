@@ -7,6 +7,7 @@
 // 🔴 ตัวตรวจทุกตัวไม่ throw (อินพุตจากผู้ใช้ทุกรูป ⇒ null/false)
 // ─────────────────────────────────────────────────────────────
 import type { SelfManageVM } from "./trips-self-core"; // TRIPS W1.3 ▸ ◂
+import { utcToLocal } from "@/lib/modules/trips/departures-core"; // TRIPS T1.6b2 r2 N2 ▸ วันเส้นตายตามเวลาร้าน (บริสุทธิ์ · ไม่มี I/O) ◂
 import type { BookBrandVM, BookCancelRow, BookFullVM, BookLocale, BookText } from "./trips-public-core";
 
 // ═══════════════ ค่าคงที่ (ที่เดียว) ═══════════════
@@ -533,10 +534,7 @@ export function bookDepCancelOf(row: { kind: unknown; decideBy: unknown; options
     : row.choice === "PENDING" ? (at(m.now) > at(row.decideBy) ? "OVERDUE" : "PENDING")
     : null;
   if (!state) return null;
-  let decideByDate: string | null = null;
-  if (state === "PENDING") {
-    try { decideByDate = new Intl.DateTimeFormat("en-CA", { timeZone: m.tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(row.decideBy as Date); } catch { return null; }
-  }
+  const decideByDate = state === "PENDING" ? utcToLocal(m.tz, row.decideBy as Date).ymd : null; // r2 N2 ▸ ตัวแปลงเวลาร้านเดียวกับ trips-book.ts ◂
   return { kind: row.kind as BookDepCancelVM["kind"], state, heldSatang: Math.max(0, m.paidSatang - m.refundedSatang), canMove: Array.isArray(row.options) && row.options.includes("MOVE_DATE"), decideByDate, refundSatang: state.startsWith("REFUND_") && rq ? Number(rq.amountSatang) : null };
 }
 const lineIdOf = (l: Record<string, unknown>, field: string, prefix: string): string | null =>

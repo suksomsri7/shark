@@ -66,3 +66,12 @@
 - qc-trips-t1.6b: 79/82 · แดง PG2-1 PG2-3 (ข้อ จ.1 จ.2 · ข้อสอบ) · S2-1 (งบลบเกิน ข้อ ง) · J 4/4 · K 6/6 · PG2 4/6 · cleanup ok
 - qc-trips-t1.6: 125/125 · qc-trips-w1.2: 98/99 (S-10 ข้อ ค.4) · qc-trips-w1.4b2: 89/90 (TX-3 ข้อ ค.3)
 - typecheck exit 0 · fitness 54/54
+
+## ซ. ผู้สร้าง รอบ 2 (มติรอบ 11)
+- **M1** `cashReceipts: boolean` เป็นช่องของ `BookingDetailVM` (booking-screens.ts ชนิด + ค่า `events.some(RECEIVED ∧ CASH)`) · `BookingDrawer.tsx` ส่ง `cashReceipts={vm.cashReceipts}` · `BookingCancelChoice` รับ prop `cashReceipts?: boolean` (เปลี่ยนบรรทัดลายเซ็น 1 บรรทัด — จำเป็น เพราะคอมโพเนนต์ต้องรับ prop) · ลบ `Object.assign` และการอ่าน `"in"` แล้ว
+- **M2** `BookingDialogs.tsx`: รอบที่ร้านยกเลิก + ช่องยอดว่าง ⇒ `amountError = null` (ไม่ขึ้น "ยอดไม่ถูกต้อง") · `amount` ยัง null ⇒ ยืนยันปิด · รอบปกติพฤติกรรมเดิม
+- **M3** `items` = `refundList.value.items` ซึ่ง `listTripRefunds` สร้างใหม่ทุกครั้ง (`rows.map(dtoOf)` · ไม่มีแคช) และมีผู้ใช้คือตัวโหลดนี้เท่านั้น · ทุกตัวที่อ่าน `items` (`late.openRequest.late` = `items.some` · `lateReqs`/`lr`/`rep`/`lateMoney` = `items.filter` อาร์เรย์ใหม่ · `openReqs`) คำนวณเสร็จก่อน splice · หลัง splice มีแค่ `refunds: items.map(...)` ⇒ ไม่กระทบส่วนอื่นของ VM · คง splice
+- **N1 (ผู้ตรวจโค้ด)** `lostOf` ใน DepartureCancel.tsx: ใช้เหตุจาก `details.reason` ก่อน · ใช้รหัส (FORBIDDEN_TRANSITION/STATE_CONFLICT) เฉพาะเมื่อไม่มีเหตุ · มีเหตุอื่น ⇒ ข้อความเดิมของบริการ (msgOf) ไม่รีเฟรชเพิ่ม · แก้ `.map(lostOf)` เป็น `.map((x) => lostOf(x))` (พารามิเตอร์ที่สองเป็นค่าเริ่ม)
+- **N2 (ผู้ตรวจโค้ด)** `bookDepCancelOf`: วันเส้นตาย = `utcToLocal(tz, decideBy).ymd` จาก `@/lib/modules/trips/departures-core` (บริสุทธิ์ · ไม่มี I/O · import แค่ zod + sellable) แทน `Intl.DateTimeFormat` · tz ผิดรูป ⇒ ใช้เขตเริ่มต้นแบบ trips-book.ts (เดิมได้ null) · ค่าอื่นผิดรูป ⇒ null เหมือนเดิม
+- งบ r2 (เทียบ merge-base): DepartureCancel + DeparturePanel **+22/−2** (มติรับ +20/−1 + N1 +3 = +23/−1 · ลบเกิน 1 จากลายเซ็น prop ของ M1) · trips-book-core +40/−0 · BookingDialogs +11/−2 (≤ +16/−2) · BookingDrawer +1/−1 (≤ +4/−1) · BookingsTable + booking-screens +21/−2 (≤ +25/−2)
+- ผล r2 (`/root/trips-runs/l1-t16b2-b2/`): t1.6b 79/82 (PG2-1 PG2-3 = ข้อสอบรอ ORACLE-EDIT · S2-1 = ตารางงบในตัวช่วยเลนยังไม่ปรับตามมติรอบ 11 + BookingDrawer ยังไม่อยู่ในตาราง) · t1.6 125/125 · typecheck 0 · fitness 54/54
