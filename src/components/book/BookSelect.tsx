@@ -231,7 +231,7 @@ export function BookSummaryPanel({ data, locale }: { data: BookSelectData; local
       {data.nonce ? (
         <form id={BOOK_HOLD_FORM_ID} action={data.holdAction} className="flex flex-col gap-2">
           <BookHidden q={{ ...data.base, ...selectionQuery(data.state), nonce: data.nonce, seen: String(s.totalSatang) }} />
-          <button data-testid="book-continue" type="submit" className={`${CTA} w-full`}>
+          <button data-testid="book-continue" data-book-hold type="submit" className={`${CTA} w-full aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}>
             {t("select.continue")}
           </button>
         </form>
@@ -262,7 +262,7 @@ export function BookSelectBottom({ data, locale }: { data: BookSelectData; local
         )}
       </div>
       {s && data.nonce ? (
-        <button type="submit" form={BOOK_HOLD_FORM_ID} className={`${CTA} shrink-0`}>
+        <button type="submit" form={BOOK_HOLD_FORM_ID} data-book-hold className={`${CTA} shrink-0 aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}>
           {t("select.continue")}
         </button>
       ) : (

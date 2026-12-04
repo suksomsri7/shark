@@ -25,6 +25,13 @@ function want(setN: (f: (x: number) => number) => void, setR: (f: () => Refreshe
     () => void (lazy = null),
   );
 }
+/** R1 (r5): การรีเฟรชพก `t` ของรอบที่ลูกค้าเห็นอยู่ (จากลิงก์สด) ⇒ เซิร์ฟเวอร์ไม่เลือกรอบอื่นของวันแทน · Next ซิงก์ replaceState เข้า router ก่อน refresh() */
+function pin(href: string): void {
+  const t = new URL(href, location.href).searchParams.get("t"), u = new URL(location.href);
+  if (t === null || u.searchParams.get("t") === t) return;
+  u.searchParams.set("t", t);
+  history.replaceState(null, "", u);
+}
 
 export function BookLive({ href, sig, goneHrefs, text }: BookLiveProps) {
   const [view, setView] = useState<View>({ state: "off", note: "", pick: null });
@@ -32,7 +39,7 @@ export function BookLive({ href, sig, goneHrefs, text }: BookLiveProps) {
   const [Refresh, setRefresh] = useState<Refresher | null>(null);
   const note = useRef<HTMLParagraphElement>(null);
   /** ตัวนับ (วินาทีของตัวเกาะ · รอบที่ถาม) — ไม่ใช่นาฬิกา */
-  const c = useRef({ base: sig, sinceAsk: 0, sinceRefresh: BOOK_LIVE_REFRESH_GAP_SEC, idle: 0, errors: 0, limited: 0, mismatch: 0, afterRefresh: false, wait: 0, dirty: false, busy: false, done: false });
+  const c = useRef({ base: sig, sinceAsk: 0, sinceRefresh: BOOK_LIVE_REFRESH_GAP_SEC, idle: 0, errors: 0, limited: 0, mismatch: 0, afterRefresh: false, wait: 0, dirty: false, busy: false, done: false, gone: false, run: (manual: boolean) => void manual });
 
   useEffect(() => void (c.current.base = sig), [sig]);
 
@@ -42,7 +49,8 @@ export function BookLive({ href, sig, goneHrefs, text }: BookLiveProps) {
     const show = (next: View) => setView(next);
     // N5: คำขอที่ค้างตอนถอด/effect รันใหม่ ⇒ ยกเลิก และไม่แตะสถานะ/ไม่ refresh() (เช็ก aborted หลังทุก await)
     const ac = new AbortController();
-    const ask = async () => {
+    // manual = ปุ่ม "อัปเดตตัวเลข": ถามรอบที่ดูอยู่ก่อนเสมอ (R1) · ข้ามเงื่อนไขฟอร์มถูกแก้/ช่วงห่างรีเฟรช
+    const ask = async (manual = false) => {
       if (k.busy || k.done || k.wait > 0) return;
       k.busy = true;
       k.sinceAsk = 0;
@@ -77,12 +85,15 @@ export function BookLive({ href, sig, goneHrefs, text }: BookLiveProps) {
         const pick = (typeof b.pick === "string" ? b.pick : null) as BookLivePick | null;
         if (pick !== "OPEN" && pick !== "LOW") {
           const gone: Gone = pick === "FULL" || pick === "CLOSED" || pick === "NOT_RUNNING" ? pick : "PAST";
-          k.done = true;
+          k.done = k.gone = true;
+          // R3 (r5): ปุ่มจองหลักของรอบที่ใช้ไม่ได้แล้ว ⇒ aria-disabled (การส่งถูกกันที่ block) · ตัวเลขเดิมคงไว้
+          for (const b of document.querySelectorAll("[data-book-hold]")) b.setAttribute("aria-disabled", "true");
           return show({ state: "gone", note: text.gone[gone], pick: gone });
         }
-        if (k.dirty || k.sinceRefresh < BOOK_LIVE_REFRESH_GAP_SEC) return show({ state: "changed", note: text.changed, pick: null });
+        if (!manual && (k.dirty || k.sinceRefresh < BOOK_LIVE_REFRESH_GAP_SEC)) return show({ state: "changed", note: text.changed, pick: null });
         k.sinceRefresh = 0;
         k.afterRefresh = true;
+        pin(href);
         want(setN, setRefresh);
         show({ state: "idle", note: text.updated, pick: null });
       } catch {
@@ -99,28 +110,36 @@ export function BookLive({ href, sig, goneHrefs, text }: BookLiveProps) {
       if (k.wait > 0) k.wait -= 1;
       if (!document.hidden && k.sinceAsk >= BOOK_LIVE_POLL_SEC && k.idle < BOOK_LIVE_IDLE_POLLS) void ask();
     };
-    const onVisible = () => void (!document.hidden && k.sinceAsk >= BOOK_LIVE_REVISIT_SEC && ask());
+    k.run = (manual) => void ask(manual);
+    // R2 (r5): หยุดเพราะผิดพลาดติดกัน ⇒ online/แท็บกลับมามองเห็น ล้างตัวนับแล้วถามใหม่ (ห่างครั้งก่อน ≥ รอบถาม · ซ่อนอยู่ ⇒ ไม่ถาม)
+    const wake = (gap: number) => {
+      if (document.hidden) return;
+      if (k.errors >= BOOK_LIVE_ERROR_STOP) [k.errors, k.done, gap] = [0, false, BOOK_LIVE_POLL_SEC];
+      if (k.sinceAsk >= gap) void ask();
+    };
+    const onVisible = () => wake(BOOK_LIVE_REVISIT_SEC);
+    const onOnline = () => wake(Number.POSITIVE_INFINITY);
+    const block = (e: Event) => void (k.gone && e.target instanceof Element && e.target.querySelector("[data-book-hold]") && (e.preventDefault(), e.stopPropagation()));
     const onShow = (e: PageTransitionEvent) => void (e.persisted && ask());
     const onActive = () => void (k.idle = 0);
     const inSelect = (e: Event) => e.target instanceof Element && e.target.closest("#book-select") !== null;
     const onEdit = (e: Event) => void (inSelect(e) && (k.dirty = true));
     const onSubmit = (e: Event) => void (inSelect(e) && (k.dirty = false));
     const timer = window.setInterval(tick, SEC);
-    const subs: [EventTarget, string, EventListener][] = [[document, "visibilitychange", onVisible], [window, "pageshow", onShow as EventListener], [document, "input", onEdit], [document, "change", onEdit], [document, "submit", onSubmit]];
+    const subs: [EventTarget, string, EventListener][] = [[document, "visibilitychange", onVisible], [window, "pageshow", onShow as EventListener], [document, "input", onEdit], [document, "change", onEdit], [document, "submit", onSubmit], [window, "online", onOnline]];
     for (const a of ["pointerdown", "keydown", "scroll", "input"]) subs.push([window, a, onActive]);
     for (const [target, name, fn] of subs) target.addEventListener(name, fn, { passive: true });
+    window.addEventListener("submit", block, true);
     return () => {
       ac.abort();
+      window.removeEventListener("submit", block, true);
       window.clearInterval(timer);
       for (const [target, name, fn] of subs) target.removeEventListener(name, fn);
     };
   }, [href, text]);
 
   const update = () => {
-    c.current.sinceRefresh = 0;
-    c.current.afterRefresh = true;
-    want(setN, setRefresh);
-    setView({ state: "idle", note: text.updated, pick: null });
+    c.current.run(true);
     note.current?.focus(); // O3: ปุ่มจะหาย ⇒ โฟกัสไปกล่องสถานะ (ไม่ตกไป body)
   };
   return (

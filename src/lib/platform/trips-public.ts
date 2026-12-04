@@ -479,7 +479,9 @@ async function productVM(shop: BookShop, ask: ProductAsk, now: Date, prices = tr
     const shown = day.map((d, k) => ({ ...d, token: d.sellable ? (tokens[k] ?? null) : null })).filter((_, k) => keep.has(k));
     // รอบที่หน้าอ้างถึง: รอบที่ขอ (ตัวอ้างตรงรูปและเป็นรอบที่ขายได้ของวันนี้) ไม่งั้นรอบแรกที่ขายได้ — หัวหน้า/ตารางราคา/ที่ว่างมาจากรอบนี้รอบเดียว (มติ X4)
     const want = typeof ask.slot === "string" ? ask.slot : null;
-    const chosen = (want === null ? undefined : shown.find((d) => d.sellable && d.token !== null && d.token === want)) ?? shown.find((d) => d.sellable) ?? null;
+    // TRIPS W1.5b r5 R1 ▸ `t` ชี้รอบของวันนี้ที่ขายไม่ได้แล้ว (เต็ม/ปิด/ยกเลิก) ⇒ แสดงรอบนั้นตามสภาพจริง ไม่เลือกรอบอื่นของวันแทน (ไม่ระบุ `t` ⇒ รอบแรกที่ขายได้ตามเดิม) ◂
+    const pinned = askedK >= 0 && day[askedK]?.sellable === false ? day[askedK] : undefined;
+    const chosen = pinned ? (shown.find((d) => d.idx === pinned.idx) ?? null) : ((want === null ? undefined : shown.find((d) => d.sellable && d.token !== null && d.token === want)) ?? shown.find((d) => d.sellable) ?? null);
     // TRIPS W1.5b ▸ ตัวอ่านที่ว่างสด (prices=false · loadBookLive) ไม่คิดราคา/ตราสินค้า — ภาระฐานของ endpoint (ใบ §1.3) ◂
     const pr = chosen === null || !prices ? null : await data.priceOf(chosen.idx);
     const price = pr && pr.ok ? pr.price : null;
