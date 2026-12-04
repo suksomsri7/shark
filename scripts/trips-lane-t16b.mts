@@ -43,15 +43,16 @@ export const T16B_FILES: readonly (readonly [string, number, number])[] = [
 export const T16B2_GROUPS: readonly (readonly [readonly string[], number, number])[] = [
   [[M + "public-booking.ts"], 0, 40],
   [[M + "index.ts"], 0, 2],
-  [["src/lib/platform/trips-book-core.ts"], 0, 60],
+  [["src/lib/platform/trips-book-core.ts"], 0, 63], // มติรอบ 11 (ข้อสอบรอบ 1): +63
   [["src/lib/platform/trips-book.ts"], 4, 30],
   [["src/app/book/[shop]/my/[token]/page.tsx"], 2, 4],
   [["src/components/book/BookReservation.tsx"], 6, 75],
   [["src/messages/th/book.json"], 0, 24],
   [["src/messages/en/book.json"], 0, 24],
-  [["src/components/trips/DepartureDialogs.tsx", M + "departure-screens.ts"], 2, 10],
-  [["src/components/trips/DepartureCancel.tsx", "src/components/trips/DeparturePanel.tsx"], 0, 20],
-  [["src/components/trips/BookingDialogs.tsx"], 1, 14],
+  [["src/components/trips/DepartureDialogs.tsx", M + "departure-screens.ts"], 3, 10], // มติรอบ 11: ลบ −3
+  [["src/components/trips/DepartureCancel.tsx", "src/components/trips/DeparturePanel.tsx"], 2, 23], // มติรอบ 11 + ผู้คุม (ข้อสอบรอบ 1): +23/−2
+  [["src/components/trips/BookingDialogs.tsx"], 2, 16], // มติรอบ 11 M2: +16/−2
+  [["src/components/trips/BookingDrawer.tsx"], 1, 4], // มติรอบ 11 M1: ส่งต่อ prop cashReceipts เท่านั้น
   [["src/components/trips/BookingsTable.tsx", M + "booking-screens.ts"], 2, 25],
   [["src/messages/th/trips.json"], 0, 14],
   [["src/messages/en/trips.json"], 0, 14],
@@ -68,6 +69,8 @@ export const T16B_ORACLE: readonly string[] = ["scripts/qc-trips-t1.6b.mts", "sc
   "scripts/qc-trips-w1.4b.mts", "scripts/qc-trips-w1.4b2.mts", "scripts/qc-trips-t1.8.mts",
   // ORACLE-EDIT ผู้เขียนข้อสอบรอบ 2 (ผู้คุม 3 ธ.ค.): ข้อขอบเขตของ a1.4a1 S-1/S-3 · t1.9 S-1/S-4 เติม fromT16bLane
   "scripts/qc-trips-a1.4a1.mts", "scripts/qc-trips-t1.9.mts",
+  // ORACLE-EDIT ผู้เขียนข้อสอบ T1.6b2 รอบ 1 (มติรอบ 11): w1.2 S-10 เติม fromT16bLane
+  "scripts/qc-trips-w1.2.mts",
 ];
 
 const git = (root: string, args: string[]): string => execFileSync("git", ["-C", root, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
@@ -216,7 +219,11 @@ export function t16b2ControlOk(): boolean {
     && t16b2BudgetOk("src/lib/platform/trips-book.ts", 30, 4) && !t16b2BudgetOk("src/lib/platform/trips-book.ts", 31, 0) && !t16b2BudgetOk("src/lib/platform/trips-book.ts", 0, 5)
     && t16b2BudgetOk("src/components/book/BookReservation.tsx", 75, 6) && !t16b2BudgetOk("src/components/book/BookReservation.tsx", 76, 0)
     && t16b2BudgetOk(M + "booking-screens.ts", 25, 2) && !t16b2BudgetOk(M + "booking-screens.ts", 26, 0) && !t16b2BudgetOk("src/components/trips/BookingsTable.tsx", 0, 3)
-    && t16b2BudgetOk("src/components/trips/BookingDialogs.tsx", 14, 1) && !t16b2BudgetOk("src/components/trips/BookingDialogs.tsx", 15, 0)
+    && t16b2BudgetOk("src/components/trips/BookingDialogs.tsx", 16, 2) && !t16b2BudgetOk("src/components/trips/BookingDialogs.tsx", 17, 0) && !t16b2BudgetOk("src/components/trips/BookingDialogs.tsx", 0, 3)
+    && t16b2BudgetOk("src/components/trips/BookingDrawer.tsx", 4, 1) && !t16b2BudgetOk("src/components/trips/BookingDrawer.tsx", 5, 0) && !t16b2BudgetOk("src/components/trips/BookingDrawer.tsx", 0, 2)
+    && t16b2BudgetOk("src/components/trips/DepartureDialogs.tsx", 10, 3) && !t16b2BudgetOk(M + "departure-screens.ts", 0, 4) && !t16b2BudgetOk("src/components/trips/DepartureDialogs.tsx", 11, 0)
+    && t16b2BudgetOk("src/components/trips/DeparturePanel.tsx", 23, 2) && !t16b2BudgetOk("src/components/trips/DepartureCancel.tsx", 24, 0) && !t16b2BudgetOk("src/components/trips/DepartureCancel.tsx", 0, 3)
+    && t16b2BudgetOk("src/lib/platform/trips-book-core.ts", 63, 0) && !t16b2BudgetOk("src/lib/platform/trips-book-core.ts", 64, 0) && !t16b2BudgetOk("src/lib/platform/trips-book-core.ts", 0, 1)
     && t16b2BudgetOk("src/messages/th/trips.json", 14, 0) && !t16b2BudgetOk("src/messages/en/trips.json", 15, 0) && !t16b2BudgetOk("src/messages/th/book.json", 25, 0)
     && t16b2BudgetOk("scripts/trips-ui-inventory.json", 10_000, 10_000) && !t16b2BudgetOk("scripts/visual-trips.mts", 1, 0)
     && T16B2_FORBIDDEN.some((re) => re.test(M + "cancel-departure.ts")) && T16B2_FORBIDDEN.some((re) => re.test("prisma/schema/trips.prisma")) && !T16B2_FORBIDDEN.some((re) => re.test(M + "public-booking.ts"));
