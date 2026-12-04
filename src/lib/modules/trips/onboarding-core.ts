@@ -15,7 +15,7 @@ export type SetupBusinessType = (typeof SETUP_BUSINESS_TYPES)[number];
 export const SETUP_ERROR_CODES = [
   "INVALID_INPUT", "NOT_FOUND", "UNIT_NOT_TRIPS", "FORBIDDEN", "OWNER_ONLY", "TYPE_NOT_AVAILABLE", "TYPE_CONFLICT", "CONFIRM_REQUIRED",
   "PRODUCT_TYPE_NOT_AVAILABLE", "CAPACITY_BELOW_MIN", "SLUG_CONFLICT", "NOT_RESUMABLE", "PART_FAILED", "RECEIVER_EXISTS", "PROMPTPAY_INVALID",
-  "NO_RECEIVER", "NO_FUTURE_DEPARTURE", "NO_SELLABLE_DEPARTURE", "NO_PRICE", "BUSY",
+  "NO_RECEIVER", "NO_FUTURE_DEPARTURE", "NO_SELLABLE_DEPARTURE", "NO_PRICE", "BUSY", "STATE_CONFLICT",
 ] as const;
 export type SetupErrorCode = (typeof SETUP_ERROR_CODES)[number];
 export const SETUP_MSG: Record<SetupErrorCode, string> = {
@@ -39,6 +39,7 @@ export const SETUP_MSG: Record<SetupErrorCode, string> = {
   NO_SELLABLE_DEPARTURE: "ยังไม่มีรอบที่ลูกค้าจองได้",
   NO_PRICE: "ทริปนี้ยังไม่มีราคาผู้ใหญ่ — ตั้งราคาก่อนเปิดรับจอง",
   BUSY: "มีคนทำรายการนี้อยู่พร้อมกัน — ลองอีกครั้ง",
+  STATE_CONFLICT: "ค่าตั้งของร้านตอนนี้ไม่ให้ทำขั้นนี้ — แก้ที่หน้าตั้งค่าแล้วกลับมาทำต่อ", // Z2: details.reason HORIZON_OFF = ร้านปิดการสร้างรอบล่วงหน้า
 };
 
 // ═══════════════ zod ของบริการ (strict · ข้อสอบ/บริการใช้ตัวเดียวกัน) ═══════════════
@@ -75,7 +76,7 @@ export const createSetupProductInput = z
   // มติรอบ 14 Y2: ข้อผิดชี้ช่องเวลาที่ผิด (details.field ของบริการ = path[0])
   .refine((v) => hhmmToMin(v.startHhmm) % 15 === 0, { message: "เวลาต้องลงช่วง 15 นาที", path: ["startHhmm"] })
   .refine((v) => hhmmToMin(v.endHhmm) % 15 === 0, { message: "เวลาต้องลงช่วง 15 นาที", path: ["endHhmm"] })
-  .refine((v) => hhmmToMin(v.startHhmm) < hhmmToMin(v.endHhmm), { message: "เวลาเริ่มต้องก่อนเวลาจบ" });
+  .refine((v) => hhmmToMin(v.startHhmm) < hhmmToMin(v.endHhmm), { message: "เวลาเริ่มต้องก่อนเวลาจบ", path: ["endHhmm"] }); // Z4
 export const saveSetupPromptpayInput = z.strictObject({ unitId: ID, promptpayId: z.string().trim().min(1).max(32), displayName: z.string().trim().min(1).max(120).optional() });
 export const openSetupBookingInput = z.strictObject({
   unitId: ID,

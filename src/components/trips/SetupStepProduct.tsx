@@ -16,6 +16,7 @@ import { NextStepCards, PhotoImportRows } from "./SetupStepPay";
 import type { SetupToken } from "./SetupWizard";
 
 const LBL = "flex min-w-0 flex-col gap-1 text-sm";
+const TIME = `${INPUT} px-1.5 text-center tabular-nums`; // Z1: "16:30" แสดงครบที่ 390 (ไม่ล้นแนวนอน)
 /** X4: details.field ของบริการ ⇒ ช่องบนจอ */
 const FIELD_OF: Record<string, string> = { titleTh: "title", adultPriceSatang: "adult", childPriceSatang: "child", capacity: "capacity", startHhmm: "time", endHhmm: "time", rule: "days", dateFrom: "from" };
 const SEG = (on: boolean) => `inline-flex min-h-11 items-center rounded-lg px-3 text-sm ${on ? "border-2 border-[color:var(--color-ink)] font-bold" : "border border-[color:var(--color-line)]"}`;
@@ -34,6 +35,8 @@ export default function SetupStepProduct({ vm, base, unitSlug, defaults, token }
   const [created, setCreated] = useState<{ n: number; id: string; replay?: boolean; title?: string; titleDiffers?: boolean } | null>(null);
   const locale = useLocale();
   const [formOpen, setFormOpen] = useState(false);
+  const [tokenDone, setTokenDone] = useState(false); // Z3: TOKEN_DONE ⇒ ทริปของ token มีแล้ว — ปุ่มหลักพาไปขั้น 3 ไม่สร้างทริปใหม่
+  const [adultFocus, setAdultFocus] = useState(false);
   const set = (k: keyof typeof f, v: string | number[]) => setF((x) => ({ ...x, [k]: v }));
   const editChild = (v: string) => {
     setChildEdited(true);
@@ -95,11 +98,12 @@ export default function SetupStepProduct({ vm, base, unitSlug, defaults, token }
         // X1: 0 รอบ = ไม่สำเร็จ + บอกเหตุ · ทาง token ชนทริปที่ครบแล้ว ⇒ บอกเหตุ + token ใหม่ + โหลดสถานะใหม่ (ค่าที่กรอกยังอยู่ ไม่ทิ้งเงียบ)
         setPart(null);
         setErr(r.ok ? t(r.complete ? "setup.zeroHas" : "setup.zeroNone") : t("setup.err.TOKEN_DONE"));
-        if (!r.ok) token.clear();
+        if (!r.ok) setTokenDone(true); // Z3: token คงไว้ — ทริปอื่นต้องมาจาก "เพิ่มทริปใหม่ด้วยตัวช่วย" (openNew ออก token ใหม่)
         router.refresh();
       } else if (r.code === "PART_FAILED") setPart({ out: r, resume });
       else {
-        if (r.code === "INVALID_INPUT" && typeof field === "string" && FIELD_OF[field]) setFe({ [FIELD_OF[field]]: t(`setup.fe.${FIELD_OF[field]}`) });
+        const why = (r.details as { reason?: unknown } | undefined)?.reason === "NO_WEEKDAY_IN_WINDOW" ? "fromWeekday" : null; // Z4
+        if (r.code === "INVALID_INPUT" && typeof field === "string" && FIELD_OF[field]) setFe({ [FIELD_OF[field]]: t(`setup.fe.${why ?? FIELD_OF[field]}`) });
         setErr(errText(r));
       }
     } catch {
@@ -112,6 +116,7 @@ export default function SetupStepProduct({ vm, base, unitSlug, defaults, token }
   // X1: ฟอร์ม "เพิ่มทริปใหม่ด้วยตัวช่วย" ออก token ใหม่ทุกครั้งที่เปิด (ไม่หยิบทริปของคำขอก่อนหน้า)
   const openNew = () => {
     token.clear();
+    setTokenDone(false);
     setFormOpen(true);
   };
   const schedFields = (
@@ -126,11 +131,11 @@ export default function SetupStepProduct({ vm, base, unitSlug, defaults, token }
           <legend className="pb-1">{t("setup.f.time")}</legend>
           <div className="flex min-w-0 items-center gap-2">
             <label data-testid="trips-setup-f-start" className="min-w-0 flex-1">
-              <input className={INPUT} aria-label={t("setup.f.start")} aria-invalid={!!fe.time} aria-describedby={fe.time ? "trips-setup-fe-time" : undefined} placeholder="08:00" value={f.start} onChange={(e) => set("start", e.target.value)} />
+              <input className={TIME} aria-label={t("setup.f.start")} aria-invalid={!!fe.time} aria-describedby={fe.time ? "trips-setup-fe-time" : undefined} placeholder="08:00" value={f.start} onChange={(e) => set("start", e.target.value)} />
             </label>
             –
             <label data-testid="trips-setup-f-end" className="min-w-0 flex-1">
-              <input className={INPUT} aria-label={t("setup.f.end")} aria-invalid={!!fe.time} aria-describedby={fe.time ? "trips-setup-fe-time" : undefined} placeholder="16:30" value={f.end} onChange={(e) => set("end", e.target.value)} />
+              <input className={TIME} aria-label={t("setup.f.end")} aria-invalid={!!fe.time} aria-describedby={fe.time ? "trips-setup-fe-time" : undefined} placeholder="16:30" value={f.end} onChange={(e) => set("end", e.target.value)} />
             </label>
           </div>
           <FieldErr id="trips-setup-fe-time" text={fe.time} />
@@ -184,15 +189,15 @@ export default function SetupStepProduct({ vm, base, unitSlug, defaults, token }
       <label data-testid="trips-setup-f-adult" data-vat={vm.vatLabel} data-readonly={String(kept)} className={LBL}>
         {t(vm.vatLabel === "INC" ? "setup.f.adultInc" : vm.vatLabel === "EXC" ? "setup.f.adultEx" : "setup.f.adult")}
         {kept ? <a href={`${base}/products?p=${encodeURIComponent(fp?.id ?? "")}`} className="w-fit underline">{`✓ ${t("setup.partial.fix")}`}</a> : null}
-        {kept ? null : <BahtInput className={INPUT} inputMode="decimal" aria-invalid={!!fe.adult} aria-describedby={fe.adult ? "trips-setup-fe-adult" : undefined} value={f.adult} onChange={(e) => set("adult", e.target.value)} />}
+        {kept ? null : <BahtInput className={INPUT} inputMode="decimal" aria-invalid={!!fe.adult} aria-describedby={fe.adult ? "trips-setup-fe-adult" : undefined} value={!adultFocus && adultS !== null ? formatBahtShort(adultS) : f.adult} onFocus={() => setAdultFocus(true)} onBlur={() => setAdultFocus(false)} onChange={(e) => set("adult", e.target.value)} />}
         <FieldErr id="trips-setup-fe-adult" text={fe.adult} />
       </label>
       {kept ? null : (
         <label data-testid="trips-setup-f-child" data-derived={String(!childEdited && vm.childPct !== null)} className={LBL}>
           {t("setup.f.child")}
-          <span className="relative flex min-w-0 items-center">
+          <span className="relative flex min-w-0 flex-col gap-1 sm:flex-row sm:items-center">
             <BahtInput className={INPUT} inputMode="decimal" aria-invalid={!!fe.child} aria-describedby={fe.child ? "trips-setup-fe-child" : undefined} value={childEdited ? f.child : derived} onChange={(e) => editChild(e.target.value)} />
-            {!childEdited && vm.childPct !== null ? <span className="pointer-events-none absolute right-2 rounded-md border border-[color:var(--color-line)] px-1.5 text-sm text-[color:var(--color-muted)]">{t("setup.f.childPct", { pct: vm.childPct })}</span> : null}
+            {!childEdited && vm.childPct !== null ? <span className="text-sm text-[color:var(--color-muted)] sm:pointer-events-none sm:absolute sm:right-2 sm:rounded-md sm:border sm:border-[color:var(--color-line)] sm:px-1.5">{t("setup.f.childPct", { pct: vm.childPct })}</span> : null}
           </span>
           <FieldErr id="trips-setup-fe-child" text={fe.child} />
         </label>
@@ -205,11 +210,11 @@ export default function SetupStepProduct({ vm, base, unitSlug, defaults, token }
       <a data-testid="trips-setup-back" href={`${base}/setup?step=1`} className={NAV_BTN}>
         {t("setup.back")}
       </a>
-      {(showForm || (pending && blocked)) && !created ? (
+      {(showForm || (pending && blocked)) && !created && !tokenDone ? (
         <button type="button" data-testid="trips-setup-next" className={NAV_PRIMARY} disabled={busy || blocked} onClick={() => void submit(false)}>
           {busy ? t("setup.creating") : t("setup.next.3")}
         </button>
-      ) : created ? (
+      ) : created || tokenDone ? (
         <a data-testid="trips-setup-next" href={`${base}/setup?step=3`} className={NAV_PRIMARY}>
           {t("setup.next.3")}
         </a>
@@ -246,7 +251,7 @@ export default function SetupStepProduct({ vm, base, unitSlug, defaults, token }
             <a href={`${base}/products`} className="text-sm underline">{`${t("nav.products")} ›`}</a>
           </section>
         ) : null}
-        {!showForm && !liveaboard ? (
+        {(!showForm || tokenDone) && !liveaboard ? (
           <button type="button" aria-expanded={false} onClick={openNew} className={`${CARD} flex-row items-center justify-between font-bold`}>
             {t("setup.addNew")} <span aria-hidden>▾</span>
           </button>

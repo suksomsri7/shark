@@ -69,6 +69,7 @@ export function useSetupErrText(): (out: SetupOut) => string {
   return (out) => {
     const code = /^[A-Z_]+$/.test(String(out.code)) && t.has(`setup.err.${String(out.code)}`) ? String(out.code) : "BUSY";
     const d = rec(out.details);
+    if (code === "STATE_CONFLICT" && d.reason === "HORIZON_OFF") return t("setup.err.horizonOff"); // Z2: เหตุถาวร ไม่มีปุ่มทำต่อ
     const stage = typeof d.stage === "string" && (PART_ORDER as readonly string[]).concat(["CONTACT", "PUBLISH", "BOOKING_SWITCH"]).includes(d.stage) ? t(`setup.part.${d.stage}`) : "";
     return t(`setup.err.${code}`, { min: typeof d.minPax === "number" ? d.minPax : "", stage });
   };

@@ -364,8 +364,11 @@ async function createSetupProductRun(ctx: Ctx, input: unknown, opts?: Opts): Pro
       //   [วันเริ่ม, วันนี้ + departureHorizonDays) ขยายด้วย expandSchedule ตัวเดียวกัน · วันเริ่ม ≥ พรุ่งนี้ จึงไม่มีรอบที่ผ่านไปแล้ว)
       //   ได้ 0 รอบ ⇒ ไม่สร้างอะไร · ชี้ช่องวันเริ่ม (0 รอบเกิดได้เมื่อช่วงจากวันเริ่มถึงขอบสั้นกว่า 7 วันเท่านั้น — วันเริ่มที่เร็วขึ้นแก้ได้ทุกกฎ)
       const shape = { rule: v.rule, exceptions: [], dateFrom: v.dateFrom, dateTo: null, departTimeMin: hhmmToMin(v.startHhmm), capacity: v.capacity, minPax: null };
-      const win = { fromYmd: v.dateFrom, toYmdExclusive: addDaysYmd(today, typeof horizon === "number" ? horizon : 0) };
-      if (typeof horizon === "number" && expandSchedule(shape, win).length === 0) return fail("INVALID_INPUT", { field: "dateFrom" });
+      // มติรอบ 15 Z2: ร้านปิดการสร้างรอบล่วงหน้า (horizon = null) ⇒ ตัวช่วยสร้างรอบไม่ได้ — ปฏิเสธก่อนเขียน (ทำต่อทริปที่มีอยู่ไม่ผ่านทางนี้)
+      if (typeof horizon !== "number") return fail("STATE_CONFLICT", { reason: "HORIZON_OFF" });
+      const win = { fromYmd: v.dateFrom, toYmdExclusive: addDaysYmd(today, horizon) };
+      const why = v.rule.kind === "WEEKLY" ? { reason: "NO_WEEKDAY_IN_WINDOW" } : {}; // Z4: รายสัปดาห์ 0 รอบ = วันที่เลือกไม่ตกในช่วง
+      if (expandSchedule(shape, win).length === 0) return fail("INVALID_INPUT", { field: "dateFrom", ...why });
       resumed = false;
       const slug = setupSlugOf(v.titleTh, token);
       let r: Awaited<ReturnType<typeof createProduct>> | null = null;

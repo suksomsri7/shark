@@ -86,7 +86,7 @@ export default function SetupStepPay({ vm, base, unitSlug }: { vm: SetupVM; base
     try {
       const r = await withTimeout(saveSetupPromptpayAction(unitSlug, { promptpayId: num.replace(/[\s-]/g, ""), ...(name.trim() ? { displayName: name.trim() } : {}) }));
       if (r.ok) router.refresh();
-      else setErr(errText(r));
+      else setErr(r.code === "RECEIVER_EXISTS" ? `${errText(r)} · ${t("setup.pay.lostNotSaved")}` : errText(r)); // Z5: ผู้แพ้รู้ว่าเลขของตนไม่ถูกบันทึก
       if (!r.ok && r.code === "RECEIVER_EXISTS") router.refresh(); // X3: แท็บที่แพ้ตอนตั้งพร้อมกัน ⇒ โหลดสถานะ "มีบัญชีแล้ว"
     } catch {
       setErr(errText({ ok: false, code: "NET" }));
@@ -111,6 +111,7 @@ export default function SetupStepPay({ vm, base, unitSlug }: { vm: SetupVM; base
           </p>
         ) : null}
         <Notice>{t("setup.pay.allSystems")}</Notice>
+        {rc ? <ErrorLine text={err} /> : null}
         {rc ? (
           <a href="/app/settings/payment" className="w-fit text-sm underline">{`${t("setup.pay.manage")} ›`}</a>
         ) : vm.actor.can.payment ? (

@@ -88,7 +88,8 @@
       "capacity": "Enter 1–999 seats",
       "time": "Times must be in 15-minute steps and the end must be after the start",
       "days": "Pick at least one day",
-      "from": "Pick a start date in the booking window (from tomorrow)"
+      "from": "Pick a start date in the booking window (from tomorrow)",
+      "fromWeekday": "None of the selected days falls within the sales window — start earlier or pick more days"
     },
     "photos": {
       "label": "Add photos and description",
@@ -175,7 +176,8 @@
       "name": "Name shown under the QR",
       "save": "Save",
       "manage": "Manage payment account",
-      "staff": "Ask the owner or a manager to set this up"
+      "staff": "Ask the owner or a manager to set this up",
+      "lostNotSaved": "The number you entered was not saved"
     },
     "line": {
       "unit": "Messages go out via LINE OA: {name}",
@@ -265,7 +267,9 @@
       "NO_PRICE": "This trip has no adult price yet — set one before opening bookings",
       "NET": "The connection dropped or took too long — check your internet and press again (nothing is created twice)",
       "TOKEN_DONE": "The trip from your earlier request is already complete — see the products page. To add a new trip, press \"Add another trip with the helper\"",
-      "BUSY": "That didn't go through — please try again in a moment"
+      "BUSY": "That didn't go through — please try again in a moment",
+      "STATE_CONFLICT": "The shop's current settings do not allow this step — change them in Settings, then come back",
+      "horizonOff": "This shop has turned off creating departures in advance, so the helper cannot create departures — turn it on in Settings › Selling, then come back"
     }
   },
   "bk": {
