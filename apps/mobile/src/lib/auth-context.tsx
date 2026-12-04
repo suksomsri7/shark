@@ -1,7 +1,7 @@
 // สถานะ auth กลางของแอป — token/กิจการ active/รายชื่อกิจการ + bootstrap จาก SecureStore ตอนเปิดแอป
 // กติกา flow (คำสั่งเจ้าของ): เปิดแอปบังคับ login → มี token แต่ไม่มีกิจการ → DNA Wizard สร้างกิจการแรก
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { api } from "@/src/api/client";
+import { api, ApiError } from "@/src/api/client";
 import {
   clearSession,
   getCachedBrand,
@@ -27,6 +27,10 @@ export type TenantRow = {
   tenantId: string;
   name: string;
   role: string;
+  /** โลโก้ร้าน (ตั้งค่ากิจการ 14 พ.ย.) — มีเสมอแม้ร้านปิดธีมมือถือ · เซิร์ฟเวอร์รุ่นเก่าไม่ส่ง = undefined (ใช้ branding.logoUrl) */
+  logoUrl?: string | null;
+  /** ประเภทธุรกิจ (TENANT_TYPES) · null = ยังไม่เลือก */
+  businessType?: string | null;
   branding?: {
     displayName: string;
     logoUrl: string | null;
@@ -70,8 +74,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(me.user);
       setTenants(me.memberships);
       return me;
-    } catch {
-      return null; // token ตาย/ออฟไลน์ — ฝั่งจอจัดการ redirect เอง
+    } catch (e) {
+      // 28 พ.ย. (เจ้าของเจอ): token หมดอายุ (ครบ 90 วัน/ไม่ใช้ 30 วัน) → /me 401 → tenants ว่าง → Gate เคยพาเข้า /dna
+      // "ตั้งค่ากิจการใหม่" ทั้งที่มีร้าน · 401 = ล้าง token ในเครื่อง ⇒ Gate พาไป /login
+      if (e instanceof ApiError && e.status === 401) {
+        resetPushRegistration();
+        await clearSession();
+        setTok(null); setUser(null); setTenants([]); setActive(null);
+      }
+      return null; // ออฟไลน์ — user ยัง null ⇒ Gate ไม่พาเข้า /dna (ดู app/_layout.tsx)
     }
   }, []);
 
