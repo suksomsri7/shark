@@ -17,11 +17,13 @@ Since the rehearsal (73eb1f0cc): main gained 8 commits = the HF-TENANT hotfix (r
 
 Files whose merged text is not simply one side: the six above (crm-cron, tools, layout = both sides; actions, payroll-actions = V2 + marked ports; payroll.prisma = exactly ours) + the two migration files of §3 + every auto-merged file of §5.
 
+(Line numbers in §2/§4 below are +1 from :33 on after the R3 import line; the texts are final as of §12.)
+
 ## 2. Patch-hunk table — `hr-MAIN-MERGE-hf-resolution.patch`
 Base for the patch = V2 files (`git checkout HEAD -- actions.ts payroll-actions.ts payroll.prisma`), then `git apply --reject`. Marker on every ported line: `// HR HF-TENANT ▸ merge port — … ◂` — the patch's "(NEEDS-CONTROLLER)" was removed (ruled), and the two lines the patch carried with the hotfix's own marker (`decideLeaveAction` guard, `requestAdjustmentAction` typeof — git had auto-merged them in the rehearsal) now carry the merge-port marker too, so that all 16 added lines are add-only and marked.
 | # | action | status | final line (actions.ts unless noted) |
 |---|---|---|---|
-| A1 | `clockAction` guard | applied | :148 `if (!(await hrTargetOwned({…systemId }, { employeeId }))) return { ok: false, reason: "ข้อมูลไม่ครบ" };` |
+| A1 | `clockAction` guard | applied, refusal changed by ruling R2 (§12) | :149 `if (!(await hrTargetOwned({…systemId }, { employeeId }))) return { ok: false, reason: "ไม่พบพนักงาน" };` |
 | A2a | `saveEmployeeProfileAction` typeof | applied | :256 `if (typeof systemId !== "string" \|\| typeof employeeId !== "string") return { status: "error", message: "ไม่พบพนักงาน" };` |
 | A2b | `saveEmployeeProfileAction` guard | applied | :259 `… { employeeId }))) return { status: "error", message: "ไม่พบพนักงาน" };` |
 | A3 | `addEmployeeDocAction` guard | applied | :309 `… { employeeId }))) return;` |
@@ -29,7 +31,7 @@ Base for the patch = V2 files (`git checkout HEAD -- actions.ts payroll-actions.
 | A5a | `setPinAction` typeof | applied | :344 (same text as A2a) |
 | A5b | `setPinAction` guard | applied | :347 `… { employeeId }))) return { status: "error", message: "ไม่พบพนักงาน" };` (before the set-PIN bucket) |
 | A6a | `kioskClockAction` typeof | applied | :381 `if (typeof systemId !== "string") return { status: "error", message: "ไม่พบพนักงาน" };` |
-| A6b | `kioskClockAction` guard | applied | :390 `… { employeeId }))) return { status: "error", message: "ไม่พบพนักงาน" };` (after canRunKiosk + key + form checks, before PIN/limiter) |
+| A6b | `kioskClockAction` guard | applied, then changed by ruling R3 (§12): system only | :391 `if (!(await hrTargetOwned({…systemId }))) return { status: "error", message: PIN_TEXT.wrong };` (after canRunKiosk + key + form checks, before PIN/limiter) + marked import :33 `import { PIN_TEXT } from "./pin";` |
 | A7 | `requestLeaveAction` guard | **hand-ported** (context changed by VIS-5e; refusal shape per ruling) | :441 `if (!(await hrTargetOwned({…systemId }, posted ? { employeeId: posted } : {}))) return leaveRefusalOf(LEAVE_EMPLOYEE_NOT_FOUND);` + import member :30 `LEAVE_EMPLOYEE_NOT_FOUND,` (marked) |
 | A8 | `decideLeaveAction` guard | applied, marker changed to merge port | :545 `…systemId }))) return;` |
 | A9a | `bulkDecideLeaveAction` typeof | applied | :572 `if (typeof systemId !== "string") return { status: "error", message: "ไม่พบระบบ" };` |
@@ -56,7 +58,7 @@ Rule checked per exported action: exactly one `hrTargetOwned` call, it is the fi
 | file | action | main ids | main typeof | mine guards | first await | mine ids | mine typeof | mine refusal | marker |
 |---|---|---|---|---|---|---|---|---|---|
 | actions | createEmployeeAction | system | – | 1 | guard | system | – | `return;` | PRIV-3 |
-| actions | clockAction | system+employeeId | – | 1 | guard | system+employeeId | – | `{ ok:false, reason:"ข้อมูลไม่ครบ" }` | merge port |
+| actions | clockAction | system+employeeId | – | 1 | guard | system+employeeId | – | `{ ok:false, reason:"ไม่พบพนักงาน" }` (R2) | merge port |
 | actions | updateEmployeeAction | system | – | 1 | guard | system | – | `return;` | PRIV-3 |
 | actions | removeEmployeeAction | system | – | 1 | guard | system | – | `throw new HrBranchError(LIFE_TEXT.noAccess)` | PRIV-3 |
 | actions | restoreEmployeeAction | system | – | 1 | guard | system | – | `return;` | PRIV-3 |
@@ -64,7 +66,7 @@ Rule checked per exported action: exactly one `hrTargetOwned` call, it is the fi
 | actions | addEmployeeDocAction | system+employeeId | – | 1 | guard | same | – | `return;` | merge port |
 | actions | removeEmployeeDocAction | system | – | 1 | guard | system | – | `return;` | merge port |
 | actions | setPinAction | system+employeeId | systemId+employeeId | 1 | guard | same | same | `{ status:"error", message:"ไม่พบพนักงาน" }` | merge port |
-| actions | kioskClockAction | system+employeeId | systemId | 1 | guard | same | same | `{ status:"error", message:"ไม่พบพนักงาน" }` | merge port |
+| actions | kioskClockAction | system+employeeId | systemId | 1 | guard | **system only** — ruled R3 | same | `{ status:"error", message: PIN_TEXT.wrong }` | merge port |
 | actions | requestLeaveAction | system+employeeId | – | 1 | guard | system + (`posted ? { employeeId: posted } : {}`) — ruled Q2 | – | `leaveRefusalOf(LEAVE_EMPLOYEE_NOT_FOUND)` | merge port |
 | actions | decideLeaveAction | system | – | 1 | guard | system | – | `return;` | merge port |
 | actions | bulkDecideLeaveAction | system | systemId | 1 | guard | system | systemId | `{ status:"error", message:"ไม่พบระบบ" }` | merge port |
@@ -138,7 +140,7 @@ Not a judge of session/hr: `qc-hr-hf-tenant` (main-base only).
 - typecheck — see the last section.
 - Parity script rc 0.
 
-## 9. Rulings needed
+## 9. Rulings needed (as reported after Step A — all five answered, see §12)
 - **R1** `requestLeaveAction` self path: the guard now refuses a foreign/unknown form system with the `employeeNotFound` result (text speaks of "this employee"). Before the merge that request succeeded in the caller's own system. Keep this text, or use `noPermission`?
 - **R2** `clockAction`: the patch's refusal `"ข้อมูลไม่ครบ"` differs from V2's answer for an unknown system/employee (`"ไม่พบพนักงาน"`). Applied as the accepted patch has it. It also changes the visible answer for a stale employee id inside the caller's own system. Change to `"ไม่พบพนักงาน"`?
 - **R3** `kioskClockAction`: the guard checks the posted `employeeId` before the PIN verifier, so a forged / other-system employee id now answers `"ไม่พบพนักงาน"` without counting on the limiter, while the service still answers wrong-PIN (counted) as H2.4 r2 R2 ruled. Tells "id exists in this system" from "does not" at the action. Keep the hotfix's employee-scoped guard (parity with main), or guard the system only and let the verifier answer?
@@ -159,3 +161,51 @@ Command: `env NODE_OPTIONS=--max-old-space-size=12288 ISO_MEM=14000M bash script
 - Run 1 (waited ~33 min for a slot): exit 2, 94 errors — **all** in ten untracked scratch files left in this tree by the 19 Nov rehearsal (`scratchpad/{a-base,a-final,a-prop,a2,a3,oursmerged,p-base,p-prop,s2,s3}.ts`, copies of action files without `// @ts-nocheck`); 0 errors outside `scratchpad/` (output kept: `scratchpad/mm-tc-run1.out`).
 - Fix: `// @ts-nocheck` prepended to those ten untracked files (nothing tracked changed).
 - Run 2: **exit 0**, 0 errors — covers the merged tree at 402af4a79 (the notes commit adds only this file), incl. main's calendar code against V2's `employeeOfUser` / schema and the `satisfies Prisma.Hr…UncheckedCreateInput` rows of `scripts/seed-calendar-qc.mts`.
+
+## 12. After the controller's rulings (4 Dec, "Rulings after Step A") — commit 5670d30d7 + this notes commit
+### Code
+- **R2 `clockAction`** — actions.ts:149 `if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }, { employeeId }))) return { ok: false, reason: "ไม่พบพนักงาน" }; // HR HF-TENANT ▸ merge port — …(มติ R2) ◂`. V2's pre-merge answer for an unknown system / employee, confirmed by reading: `hrTarget` finds no row → `{}` → `clock(..., requireActive)` throws `ClockRefusedError(CLOCK_TEXT.noEmployee)` (clock.ts:190) → the action's catch returns the literal `{ ok: false, reason: "ไม่พบพนักงาน" }`. Same value, same shape.
+- **R3 `kioskClockAction`** — actions.ts:391 `if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }))) return { status: "error", message: PIN_TEXT.wrong }; // HR HF-TENANT ▸ merge port — …(มติ R3) ◂` + actions.ts:33 `import { PIN_TEXT } from "./pin"; // HR HF-TENANT ▸ merge port — … ◂`. V2's pre-merge answer for an unknown system at the kiosk, by reading: `kioskClock` → `verifyPinOfEmployee` (pin.ts:428) counts on the per-name bucket and the shop bucket `hr-kiosk-shop:<tenant>:<posted system>`, `verifyPinForEmployee` finds no row (`PIN_TEXT.notFound`) → `gate.failed(PIN_TEXT.wrong)` → the action returns `{ status: "error", message: "PIN ไม่ถูกต้อง" }` (after 10 tries for one name / 60 in the shop bucket: the "ลองใหม่ในอีก N วินาที" text). The guard returns the same "PIN ไม่ถูกต้อง" text and shape, and does not count (a foreign system no longer gets limiter buckets created under its id). A forged / unknown employee id inside the caller's own HR system passes the guard and reaches the verifier unchanged (wrong PIN, counted).
+- No type changed (one more imported const, one string expression) → typecheck not re-run. fitness 54/54 and fitness-hr 9/9, rc 0, both modes, on 5670d30d7.
+- Parity script (records the R3 deviation next to Q2): `guarded on origin/main: 22 · guarded in tree: 40 · typeof 5/5 · mismatches: 0`, rc 0. kiosk row: main ids `system+{ employeeId }` → mine `system` = "ok (ruled R3: system only — employee id goes to the PIN verifier)".
+
+### Principle check — every ported guard vs V2's pre-merge answer for an unknown system (by reading)
+| guard | V2 pre-merge | now | differs? |
+|---|---|---|---|
+| clockAction | `{ ok:false, reason:"ไม่พบพนักงาน" }` | same | no |
+| kioskClockAction | `{ status:"error", message:"PIN ไม่ถูกต้อง" }`, counted | same text, not counted | text no · limiter side effect yes (intended) |
+| saveEmployeeProfileAction | `{ status:"error", message:"ไม่พบพนักงาน" }` (service) | same | no — one edge: a branch-limited caller who also posts a unit move got the branch refusal of `hrHomeTarget` first; now "ไม่พบพนักงาน" |
+| setPinAction | one `hr-setpin` token consumed, then `PIN_TEXT.notFound` = "ไม่พบพนักงาน" (pin.ts:138) | "ไม่พบพนักงาน", bucket untouched | text no — edge: a badly formatted PIN got `PIN_TEXT.format` first, a locked bucket got the "ตั้ง PIN บ่อยเกินไป" text first; now "ไม่พบพนักงาน" |
+| addEmployeeDocAction · setWorkScheduleAction | service `{ ok:false }` dropped → void | `return;` | no |
+| removeEmployeeDocAction | `employeeIdOfDoc` null → `return;` | `return;` | no |
+| requestLeaveAction | on-behalf: `employeeNotFound` result · self: form system ignored (leave written in the own system) | `employeeNotFound` result on both | self path yes — ruled R1 |
+| decideLeaveAction | throws `HrLeaveDecisionError("ไม่พบใบลา หรืออยู่นอกร้านนี้")` | `return;` | yes — ruled R4 |
+| bulkDecideLeaveAction | `{ status:"done", done:0, failed:[…] }` | `{ status:"error", message:"ไม่พบระบบ" }` | yes — ruled R4 |
+| five typeof lines (non-string direct argument) | not derived by reading (a non-string id goes into `String()`/Prisma — likely a thrown validation error) | hotfix texts ("ไม่พบพนักงาน" ×4, "ไม่พบระบบ"), pinned by `qc-hr-tenant-v2` M1 | not determined |
+So: besides the ruled ones (R1, R4) no ported guard answers an unknown system with a different text than V2 did; the differences left are ordering edges (setPin, saveEmployeeProfile) and limiter side effects (setPin, kiosk).
+
+### Lane database of this tree — host mark reported by `scripts/qc-hr.sh`: **ep-ancient-truth-ao56olit** (HR lane QC branch; not QC4, not production). Everything below ran as `bash scripts/iso.sh bash scripts/qc-hr.sh …`. Prisma CLI ran from `scratchpad/mm-prisma/` (no env file there) with the wrapper's URLs; `run-db.sh` refuses any host that is not the mark.
+**(a) Pre-check (read-only: SELECTs inside `BEGIN READ ONLY` … `ROLLBACK`; output `scratchpad/mm-precheck.txt`)**
+- `_prisma_migrations`: 229 rows · 227 names · 238 local folders. No DB name without a local folder. Latest applied `20270112000000_hr_tenant_scoped_unique_keys`.
+- Names `LIKE '20261228%'`: `hr_clock_v2`, `hr_clock_break_kinds`, `hr_clock_purge_idx` (applied 12 Nov). `LIKE '20261229%'`: none.
+- Main's 11 folders: all 11 pending, none applied. OLD secretary names (`20261228000000_secretary_bizprofile` / `_secretary_attachments`): **absent**.
+- Rows with `finished_at` null: 2 (`20260906000000_account_v2_wht_cheque`, `20260909000000_account_v2_journal_period_asset`), both marked rolled back on 4 Sep and followed by a successful row of the same name → not blocking.
+- Checksums of the two item-4 files: `20261202…` DB 0bdd71bc3b05ac1f — neither the file before the edit (b93df1f99b39d1d8) nor the file now (afa054a84bc60e17), i.e. this file had already been edited after this DB applied it; `20270112…` DB 95fb5ad171abc2e3 = the file before the edit (now d93dd4f6a52e73d9). In total 7 applied folders have a stored checksum that differs from the local file (also `20260904230000_account_v2_finance_overview`, `20260906000000_account_v2_wht_cheque`, `20260909000000_account_v2_journal_period_asset`, `20260913000000_account_v2_policy`, `20261203100000_pos_p21_sales_channel`) — five of them before this merge.
+- Objects created by main's 10 non-HR folders (tables / added columns / indexes / types): none existed. Unique keys on the two HR tables before: `HrPayrollRun_tenantId_systemId_periodKey_live_key`, `HrSalaryProfile_tenantId_systemId_employeeId_key` → the hotfix folder is a no-op here.
+**(b)** nothing found that would make `migrate deploy` fail or re-run SQL → continued.
+**(c) Record** (`scratchpad/mm-migrate-status-before.txt`, `mm-migrate-deploy.txt`, `mm-migrate-status-after.txt`)
+- `migrate status` before: "238 migrations found … Following migrations have not yet been applied:" the 11 folders; exit 1 (pending). No word about checksums, drift or order.
+- `migrate deploy`: exit 0, applied 11, in this order: `20261228000000_chat_conversation_hide` → `…000100_secretary_attachments` → `…000200_secretary_bizprofile` → `…000300_calendar_a` → `…000400_calendar_b` → `…000500_calendar_q8` → `…000600_support_case_stage` → `…000700_calendar_c` → `…000800_lekaa_fab` → `…001000_team_chat` → `20261229000000_hr_hf_tenant_unique_keys`. "All migrations have been successfully applied." No warning and no error about the edited applied files (Q7: `deploy` and `status` do not compare checksums of applied folders) and none about folders older than the latest applied one (Q6/Q7: applied as ordinary pending folders, in name order).
+- `migrate status` after: "Database schema is up to date!", exit 0.
+- The edited SQL of `20261202` / `20270112` did NOT run on this DB (both already applied) — the item-4 statements themselves are still unexecuted anywhere.
+**(d) Suites on the merged code (lane DB)**
+- `seed-hr-qc`: 34/34, rc 0 (other tenants unchanged, check O1).
+- `qc-hr-tenant-v2` with `QC_FORCE=1`: **24/24**, rc 0 — M1 passes (base expectation line: 13 red-by-design checks all pass, incl. M1).
+- `qc-hr`: 9/9, rc 0. `qc-hr-leave-booking`: 14/14, rc 0.
+- No other suite run. No tracked file changed by these runs.
+
+### Not verified (additions)
+- Typecheck not repeated on 5670d30d7 (no type changed; last full run = exit 0 on 402af4a79).
+- The ruled guards were not exercised live by a dedicated check (tenant-v2 24/24 covers the V2-only guards and M1; the two-shop check of the ten ported guards is Step B).
+- Item-4 SQL not executed on any DB; fresh-chain and prod-shaped (`hf_tenant`) rehearsals moved to pre-production by the ruling.
+- The lane DB now carries main's 11 folders: another branch using this lane DB without the merge will see them as "applied but missing locally" in `migrate status`.
