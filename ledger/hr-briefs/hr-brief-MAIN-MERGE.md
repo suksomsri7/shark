@@ -28,3 +28,8 @@ R2 `hf_tenant`, R3 empty branch, R4 one lane DB (rehearsal §6.9–10) → full 
 - **R4** `decideLeaveAction` (silent return) and `bulkDecideLeaveAction` (error «ไม่พบระบบ») keep the hotfix shapes: reachable only with a forged form.
 - **R5** the set predicate keys on `HR HF-TENANT ▸ merge port` + `◂`.
 - **DB order:** R4 (migrate deploy on the l4 lane DB, after the `_prisma_migrations` pre-check of rehearsal §3 risk 1–2) comes BEFORE Step B, because the suites need the merged schema. R2 (`hf_tenant`) and R3 (empty Neon branch) are moved to the pre-production step: `hf_tenant` is still needed in main's schema for the home-page hotfix, and a new Neon branch needs the owner's permission.
+
+## Rulings after the follow-up (controller, 4 Dec 2026 · builder head e78c795e8 · lane DB ep-ancient-truth migrated: main's 11 folders applied in name order, no checksum/order complaint · tenant-v2 24/24 · seed 34/34)
+- `setPinAction` / `saveEmployeeProfileAction` ordering edges (guard answers before the PIN-format / bucket check, and before the branch refusal): accepted — same as main.
+- Lane checksum of `20261202…` matching neither known file version: noted for the pre-production rehearsal (R2/R3 must show the item-4 SQL running for real); not a blocker here.
+- Step B starts on e78c795e8, tree shark-hr-l4.
