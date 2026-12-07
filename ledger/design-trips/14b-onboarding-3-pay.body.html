@@ -1,0 +1,138 @@
+<style>
+/* 14ข · ตัวช่วยเปิดร้าน (T1.9b) — เลียนแบบจอจริงใต้ trips/layout.tsx · โทเคนสีเดิม ไม่เพิ่มสี · คลาส z- ทั้งหมด */
+.z-wrap{padding:32px;display:flex;flex-direction:column;gap:44px;font-size:14px;line-height:1.5;color:var(--ink)}
+.z-cap{font-size:13px;font-weight:700;color:var(--ink2);max-width:1440px;line-height:1.6}.z-cap span{font-weight:400;color:var(--mut)}
+.z-lbl{font-size:12.5px;font-weight:700;color:var(--ink2);margin:0 0 6px 2px;max-width:1440px}
+.z-lbl span{font-weight:400;color:var(--mut)}
+.z-row{display:flex;gap:28px;align-items:flex-start;flex-wrap:wrap}
+.z-tid{font:500 11px/1.3 ui-monospace,Menlo,monospace;color:var(--acc);background:var(--acc-bg);border-radius:4px;padding:1px 5px;white-space:nowrap;font-weight:500}
+.z-mut{color:var(--mut)}.z-soft{color:var(--ink2)}.z-dg{color:var(--dg)}
+.z-sp{flex:1}
+/* กรอบแอป 1440 */
+.z-d{width:1440px;display:flex;background:var(--stage);border:1px solid var(--line2);border-radius:8px;overflow:hidden;position:relative}
+.z-side{width:288px;flex:none;background:var(--sf);border-right:1px solid var(--line);padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.z-side .z-sh{display:flex;gap:10px;align-items:center;font-weight:700}.z-side .z-sh i{width:34px;height:34px;border-radius:8px;background:var(--acc);color:#fff;display:grid;place-items:center;font-style:normal;font-size:12px}
+.z-side .z-it{padding:9px 10px;border-radius:8px;color:var(--ink2)}.z-side .z-it.on{border:1px solid var(--line);color:var(--acc);font-weight:700}
+.z-main{flex:1;min-width:0;padding:0 24px 28px}
+.z-nav{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-height:60px;border-bottom:1px solid var(--line);padding:8px 0}
+.z-nav .z-u{display:flex;align-items:center;gap:8px;font-weight:700;margin-right:10px}.z-nav .z-u i{width:32px;height:32px;border-radius:8px;background:var(--ink);color:#fff;display:grid;place-items:center;font-style:normal;font-size:13px}
+.z-nav a{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border-radius:8px;color:var(--ink2);white-space:nowrap}
+.z-nav a.on{background:var(--sf2);font-weight:700;color:var(--ink)}
+.z-soon{border:1px dashed var(--line2);border-radius:6px;padding:0 6px;color:var(--mut);font-size:13px;font-weight:400;white-space:nowrap}
+/* หัวตัวช่วย */
+.z-wh{display:flex;align-items:center;gap:12px;margin:20px 0 14px;flex-wrap:wrap}
+.z-chip{display:inline-flex;align-items:center;border:1px solid var(--line2);border-radius:8px;padding:3px 10px;color:var(--ink2);font-size:13.5px;white-space:nowrap}
+.z-chip.ink{border-color:var(--ink);color:var(--ink);font-weight:700}
+.z-lnk{color:var(--ink2);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line2)}
+.z-steps{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--line);border-radius:12px;background:var(--sf);overflow:hidden;margin-bottom:20px}
+.z-steps>div{display:flex;align-items:center;gap:10px;padding:12px 18px;border-right:1px solid var(--line);color:var(--ink2);min-height:58px}
+.z-steps>div:last-child{border-right:0}
+.z-c{width:28px;height:28px;border-radius:50%;border:1.5px solid var(--line2);display:grid;place-items:center;font-style:normal;font-weight:700;font-size:13px;color:var(--mut);flex:none;background:var(--sf)}
+.z-steps .dn .z-c,.z-ms .dn{background:var(--ink);border-color:var(--ink);color:#fff}
+.z-steps .on{background:var(--sf2);font-weight:700;color:var(--ink)}.z-steps .on .z-c,.z-ms .on{border-color:var(--ink);color:var(--ink);border-width:2px}
+.z-steps .df .z-c,.z-ms .df{background:var(--line2);border-color:var(--line2);color:#fff}
+.z-steps .bl .z-c,.z-ms .bl{border-style:dashed}
+.z-steps .dn .z-c,.z-steps .df .z-c,.z-ms .dn,.z-ms .df{color:#fff!important}
+.z-steps small{display:block;font-weight:400;color:var(--mut);font-size:12.5px;line-height:1.35}
+/* การ์ดประเภท */
+.z-types{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:20px}
+.z-tp{border:1px solid var(--line);border-radius:14px;background:var(--sf);padding:14px 16px;display:flex;flex-direction:column;gap:4px;color:var(--mut);font-size:13.5px;box-shadow:0 1px 3px rgba(0,0,0,.08);min-height:44px}
+.z-tp b{color:var(--ink);font-size:15px}
+.z-tp.on{border:2px solid var(--ink)}
+.z-tp.off{opacity:.5;box-shadow:none;border-style:dashed}
+.z-tp.ro{box-shadow:none}
+.z-tp .z-chip{align-self:flex-start;margin-top:6px}
+.z-tp .z-wn{color:var(--dg);font-size:13px;margin-top:4px}
+/* การ์ด · ฟอร์ม */
+.z-card{background:var(--sf);border:1px solid var(--line);border-radius:16px;padding:22px;display:flex;flex-direction:column;gap:14px;min-width:0}
+.z-ch{display:flex;align-items:center;gap:10px;font-weight:700;font-size:15.5px;flex-wrap:wrap;word-break:keep-all;overflow-wrap:anywhere}
+.z-ch .z-mut{font-weight:400;font-size:13.5px}
+.z-g2{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:end}
+.z-gcol{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start}
+.z-f{display:flex;flex-direction:column;gap:5px;min-width:0}
+.z-f>label{font-size:13.5px;color:var(--ink2);font-weight:500;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.z-f .z-hint{font-size:13px;color:var(--mut)}
+.z-in{min-height:44px;border:1px solid var(--line2);border-radius:8px;padding:9px 12px;background:#fff;display:flex;align-items:center;gap:8px;min-width:0}
+.z-in.z-hh{flex:1}
+.z-in.z-ph{color:var(--mut2)}.z-in.dis{background:var(--sf2);color:var(--mut2);border-color:var(--line)}
+.z-in .z-sfx{margin-left:auto;font-size:12.5px;color:var(--ink2);border:1px dashed var(--line2);border-radius:6px;padding:0 6px;white-space:nowrap}
+.z-seg{display:flex;gap:8px;flex-wrap:wrap}
+.z-seg span{min-height:44px;min-width:44px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:8px;padding:0 14px;color:var(--ink2)}
+.z-seg span.on{border:2px solid var(--ink);color:var(--ink);font-weight:700}
+.z-opt{display:flex;align-items:center;gap:12px;border:1px solid var(--line);border-radius:10px;padding:10px 14px;min-height:56px}
+.z-opt>i{font-style:normal;width:28px;text-align:center;color:var(--ink2)}
+.z-opt span small{display:block;color:var(--mut);font-size:13px}
+.z-opt.dis{color:var(--mut);background:var(--sf2)}
+.z-b{display:inline-flex;min-height:44px;align-items:center;justify-content:center;gap:6px;border-radius:8px;border:1px solid var(--line2);background:var(--sf);padding:8px 16px;font-size:14px;color:var(--ink);text-align:center;line-height:1.3;white-space:nowrap}
+.z-b.p{background:var(--ink);color:#fff;font-weight:700;border-color:transparent}
+.z-b.off{opacity:.4}
+.z-b.w{width:100%}
+.z-b.gh{border-color:transparent;color:var(--ink2);text-decoration:underline;text-underline-offset:3px;padding:8px 6px}
+.z-acts{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+/* แถวค่าเริ่มต้น */
+.z-dr{display:flex;align-items:flex-start;gap:12px;padding:9px 0;border-top:1px solid var(--line)}
+.z-dr .k{width:140px;flex:none;color:var(--ink2);padding-top:1px}
+.z-dr .v{flex:1;min-width:0;font-weight:600;word-break:keep-all;overflow-wrap:anywhere}
+.z-dr .v small{display:block;font-weight:400;color:var(--mut);font-size:12.5px;margin-top:4px}
+.z-dr .a{color:var(--mut2);flex:none;padding-top:1px}
+.z-pl{display:inline-flex;align-items:center;border-radius:6px;padding:0 7px;font-size:12.5px;white-space:nowrap;border:1px solid var(--line2);color:var(--mut);flex:none;font-weight:400}
+.z-pl.ink{border-color:var(--ink);color:var(--ink)}
+.z-pl.da{border-style:dashed}
+.z-tier{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.z-tier div{border:1px solid var(--line);border-radius:8px;padding:5px 8px;font-weight:400;font-size:12.5px;color:var(--mut)}.z-tier b{display:block;color:var(--ink);font-size:14px}
+/* กล่องข้อความ */
+.z-nt{border:1px dashed var(--ink2);border-radius:10px;padding:10px 14px;display:flex;gap:10px;align-items:flex-start;background:var(--sf)}
+.z-nt.gr{border:0;background:var(--sf2)}
+.z-nt b{display:block}
+.z-nt small{display:block;color:var(--ink2);font-size:13px}
+.z-ok{border:2px solid var(--ink);border-radius:10px;padding:10px 14px;display:flex;gap:10px;align-items:flex-start;background:var(--sf);font-weight:600}
+.z-wa{border:2px solid var(--dg);border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:8px;background:var(--sf)}
+.z-wa h4{color:var(--dg);font-size:15px}
+.z-ico{font-style:normal;flex:none;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;margin-top:1px}
+.z-ico.ok{background:var(--ink);color:#fff}.z-ico.no{border:1.5px solid var(--ink2)}.z-ico.dg{background:var(--dg);color:#fff}.z-ico.i{border:1.5px solid var(--ink2);color:var(--ink2)}
+.z-li{display:flex;gap:8px;align-items:flex-start}
+/* ลิงก์ + QR */
+.z-url{display:flex;align-items:center;gap:8px;border:1px solid var(--line2);border-radius:8px;padding:6px 6px 6px 12px;min-height:44px;background:var(--sf2);font-weight:600;min-width:0}
+.z-url>span:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
+.z-nt b,.z-ok span{word-break:keep-all;overflow-wrap:anywhere}
+.z-qr{display:inline-block;flex:none;border:1px solid var(--line);border-radius:10px;padding:8px;background:#fff;line-height:0}
+/* รายการทำต่อ */
+.z-todo{display:flex;flex-direction:column}
+.z-td{display:flex;align-items:center;gap:12px;min-height:48px;padding:8px 4px;border-top:1px solid var(--line)}
+.z-td:first-child{border-top:0}
+.z-td.dn span.t{color:var(--mut)}
+.z-td .a{color:var(--ink2);font-size:16px}
+/* ตาราง (กล่องยืนยัน) */
+.z-tb{width:100%;border-collapse:collapse}
+.z-tb th{font-size:13px;text-align:left;color:var(--ink2);font-weight:700;padding:8px 10px;border-bottom:1px solid var(--line);background:var(--sf2)}
+.z-tb td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top}
+/* ทับซ้อน */
+.z-scrim{position:absolute;inset:0;background:rgba(0,0,0,.4)}
+.z-dlg{position:absolute;left:50%;transform:translateX(-50%);width:620px;background:var(--sf);border-radius:16px;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,.3);display:flex;flex-direction:column}
+.z-dlg.sh{left:0;right:0;bottom:0;transform:none;width:auto;border-radius:16px 16px 0 0}
+.z-dlh{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 20px;border-bottom:1px solid var(--line)}.z-dlh h2{font-size:16px;font-weight:700}
+.z-dlb{padding:16px 20px;display:flex;flex-direction:column;gap:12px}
+.z-dlf{display:flex;gap:8px;justify-content:flex-end;padding:12px 20px;border-top:1px solid var(--line)}
+/* มือถือ 390 */
+.z-m{width:390px;background:var(--stage);border:1px solid var(--line2);border-radius:22px;overflow:hidden;position:relative;display:flex;flex-direction:column;font-size:14px}
+.z-mtop{height:52px;flex:none;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--line);font-weight:700;background:var(--sf)}
+.z-mb{padding:0 16px 20px;display:flex;flex-direction:column;gap:14px;flex:1}
+.z-m .z-nav{min-height:0;gap:2px;padding:8px 0}
+.z-m .z-nav a{padding:0 10px}
+.z-m .z-wh{margin:6px 0 0}
+.z-m .z-types{grid-template-columns:1fr 1fr;gap:10px;margin:0}
+.z-m .z-tp{padding:12px}
+.z-m .z-card{padding:16px;gap:12px}
+.z-m .z-dr .k{width:112px}
+.z-ms{display:flex;align-items:center;gap:0}
+.z-ms i{width:26px;height:26px;border-radius:50%;border:1.5px solid var(--line2);display:grid;place-items:center;font-style:normal;font-weight:700;font-size:12px;color:var(--mut);flex:none;background:var(--sf)}
+.z-ms u{flex:1;height:1.5px;background:var(--line2);text-decoration:none}
+.z-mst{font-weight:700;margin-top:6px}.z-mst small{font-weight:400;color:var(--mut);display:block;font-size:12.5px}
+.z-fold{display:flex;align-items:center;gap:8px;min-height:48px;padding:0 16px;border:1px solid var(--line);border-radius:12px;background:var(--sf);font-weight:700}
+.z-mbar{position:sticky;bottom:0;flex:none;border-top:1px solid var(--line);padding:12px 16px;background:var(--sf);display:flex;gap:8px;box-shadow:0 -4px 12px rgba(0,0,0,.06)}
+.z-mbar .z-b{flex:1;padding:8px 10px}
+.z-mbar .z-b.p{flex:2}
+.z-crop{width:1440px;background:var(--stage);border:1px solid var(--line2);border-radius:8px;padding:20px 24px;position:relative;overflow:hidden}
+.z-side-note{border-left:3px solid var(--line2);padding:6px 12px;color:var(--ink2);font-size:13px;background:var(--sf)}
+</style>
+<div class="z-wrap"><p class="z-cap">14ข-3 · ตัวช่วยเปิดร้าน ขั้น 3 รับเงิน + LINE (T1.9 §1.3 · §13 ง) <span>— พร้อมเพย์ = PaymentProfile ระดับร้าน (ทุกระบบ) ตั้งได้เฉพาะเมื่อยังไม่มีผู้รับ (receiverFor = null) · ด่าน = role OWNER/MANAGER สด · ข้อความ "ใช้กับทุกระบบของร้าน" อยู่ก่อนช่อง/ปุ่มเสมอ · เลขแสดงแบบปิดบัง 4 ตัวท้ายเท่านั้น · LINE = สถานะ + ลิงก์ (ไม่มีการเชื่อมในตัวช่วย · X-11) "ไปตั้งค่า LINE" ไป /app/sys/&lt;ระบบแชท&gt; หรือ /app/settings/systems · ไม่บังคับพร้อมเพย์เพื่อไปขั้น 4</span></p><div><p class="z-lbl">ง1 · 1440 · ยังไม่มีผู้รับ · ไม่มี LINE (ร้านดำน้ำกะตะ ฟิกซ์เจอร์ · setup-step3-empty)</p><div class="z-d"><div class="z-side"><div class="z-sh"><i>KD</i>ร้านดำน้ำกะตะ</div><div class="z-it">หน้าหลัก</div><div class="z-it on">หน่วย ร้านดำน้ำกะตะ</div></div><div class="z-main"><nav class="z-nav"><span class="z-u"><i>ร้</i>ร้านดำน้ำกะตะ</span><a>สินค้า</a><a>รอบและที่ว่าง</a><a>การจอง</a><a>เอเจนซี่<span class="z-soon">เร็ว ๆ นี้</span></a><a>หน้าจองและช่องทาง<span class="z-soon">เร็ว ๆ นี้</span></a><a>ตั้งค่า</a></nav><div class="z-wh"><span class="z-chip">ตั้งค่าร้านใหม่ · ร้านดำน้ำกะตะ</span><span class="z-sp"></span><a class="z-lnk">ข้ามไปก่อน ตั้งทีหลังได้</a></div><div class="z-steps"><div class="dn"><i class="z-c">✓</i><span>ประเภทกิจการ</span></div><div class="dn"><i class="z-c">✓</i><span>สินค้าแรก</span></div><div class="on"><i class="z-c">3</i><span>รับเงิน + LINE</span></div><div class="bl"><i class="z-c">4</i><span>ได้ลิงก์จอง</span></div></div><div class="z-gcol"><div class="z-card"><div class="z-ch"><span>รับเงินผ่านพร้อมเพย์</span><span class="z-tid">trips-setup-promptpay</span></div><p class="z-soft">เงินเข้าบัญชีร้านโดยตรง SHARK ไม่ถือเงิน</p><div class="z-nt"><i class="z-ico i">i</i><span>บัญชีนี้ใช้กับทุกระบบของร้าน (หน้าร้าน POS ร้านออนไลน์ ตั๋ว โรงแรม และอื่น ๆ)</span></div><div class="z-f"><label>เลขพร้อมเพย์ (มือถือ 10 หลัก หรือเลข 13 หลัก)</label><div class="z-in"></div></div><div class="z-f"><label>ชื่อที่แสดงใต้ QR</label><div class="z-in">ร้านดำน้ำกะตะ</div></div><div class="z-acts"><span class="z-b p">บันทึก</span></div></div><div class="z-card"><div style="display:flex;gap:8px;flex-wrap:wrap"><span class="z-tid">trips-setup-line</span> <span class="z-tid">data-state=NONE</span></div><div class="z-li" style="font-weight:700"><i class="z-ico no"></i><span>ยังไม่ได้เชื่อม LINE OA</span></div><div class="z-acts"><span class="z-b">ไปตั้งค่า LINE</span></div><p class="z-mut" style="font-size:13px">ตอนนี้ LINE ใช้ส่งข้อความแจ้งเตือนการจอง (ร้านต้องเปิดเอง) หน้าจองใน LINE จะเปิดในรุ่นถัดไป</p></div></div><div class="z-acts" style="margin-top:20px"><span class="z-b">ย้อนกลับ</span><span class="z-sp"></span><span class="z-b">ข้ามขั้นนี้</span><span class="z-b p">ต่อไป: ได้ลิงก์จอง</span><span class="z-tid">trips-setup-next</span></div></div></div></div><div class="z-row"><div><p class="z-lbl">ง1 · 390 · ไทย (สองส่วนซ้อน · ปุ่มติดล่าง)</p><div class="z-m"><div class="z-mtop">☰ ร้านดำน้ำกะตะ</div><div class="z-mb"><nav class="z-nav"><span class="z-u"><i>ร้</i>ร้านดำน้ำกะตะ</span><a>สินค้า</a><a>รอบและที่ว่าง</a><a>การจอง</a><a>เอเจนซี่<span class="z-soon">เร็ว ๆ นี้</span></a><a>หน้าจองและช่องทาง<span class="z-soon">เร็ว ๆ นี้</span></a><a>ตั้งค่า</a></nav><div class="z-wh"><span class="z-chip">ตั้งค่าร้านใหม่ · ร้านดำน้ำกะตะ</span><span class="z-sp"></span><a class="z-lnk">ข้ามไปก่อน ตั้งทีหลังได้</a></div><div><div class="z-ms"><i class="dn">✓</i><u></u><i class="dn">✓</i><u></u><i class="on">3</i><u></u><i class="bl">4</i></div><div class="z-mst">ขั้น 3/4 · รับเงิน + LINE</div></div><div class="z-card"><div class="z-ch"><span>รับเงินผ่านพร้อมเพย์</span></div><p class="z-soft">เงินเข้าบัญชีร้านโดยตรง SHARK ไม่ถือเงิน</p><div class="z-nt"><i class="z-ico i">i</i><span>บัญชีนี้ใช้กับทุกระบบของร้าน (หน้าร้าน POS ร้านออนไลน์ ตั๋ว โรงแรม และอื่น ๆ)</span></div><div class="z-f"><label>เลขพร้อมเพย์ (มือถือ 10 หลัก หรือเลข 13 หลัก)</label><div class="z-in"></div></div><div class="z-f"><label>ชื่อที่แสดงใต้ QR</label><div class="z-in">ร้านดำน้ำกะตะ</div></div><div class="z-acts"><span class="z-b p">บันทึก</span></div></div><div class="z-card"><div style="display:flex;gap:8px;flex-wrap:wrap"></div><div class="z-li" style="font-weight:700"><i class="z-ico no"></i><span>ยังไม่ได้เชื่อม LINE OA</span></div><div class="z-acts"><span class="z-b">ไปตั้งค่า LINE</span></div><p class="z-mut" style="font-size:13px">ตอนนี้ LINE ใช้ส่งข้อความแจ้งเตือนการจอง (ร้านต้องเปิดเอง) หน้าจองใน LINE จะเปิดในรุ่นถัดไป</p></div></div><div class="z-mbar"><span class="z-b">ย้อนกลับ</span><span class="z-b">ข้ามขั้นนี้</span><span class="z-b p">ต่อไป: ได้ลิงก์จอง</span></div></div></div><div><p class="z-lbl">ง1 · 390 · English</p><div class="z-m"><div class="z-mtop">☰ ร้านดำน้ำกะตะ</div><div class="z-mb"><nav class="z-nav"><span class="z-u"><i>ร้</i>ร้านดำน้ำกะตะ</span><a>Products</a><a>Departures</a><a>Bookings</a><a>Agents<span class="z-soon">Soon</span></a><a>Booking page & channels<span class="z-soon">Soon</span></a><a>Settings</a></nav><div class="z-wh"><span class="z-chip">New shop setup · ร้านดำน้ำกะตะ</span><span class="z-sp"></span><a class="z-lnk">Skip for now — set up later</a></div><div><div class="z-ms"><i class="dn">✓</i><u></u><i class="dn">✓</i><u></u><i class="on">3</i><u></u><i class="bl">4</i></div><div class="z-mst">Step 3 of 4 · Payments + LINE</div></div><div class="z-card"><div class="z-ch"><span>PromptPay payments</span></div><p class="z-soft">Money goes straight to your account — SHARK never holds it</p><div class="z-nt"><i class="z-ico i">i</i><span>This account is used by every system in your shop (POS, online store, tickets, hotel and more)</span></div><div class="z-f"><label>PromptPay number (10-digit mobile or 13-digit ID)</label><div class="z-in"></div></div><div class="z-f"><label>Name shown under the QR</label><div class="z-in">ร้านดำน้ำกะตะ</div></div><div class="z-acts"><span class="z-b p">Save</span></div></div><div class="z-card"><div style="display:flex;gap:8px;flex-wrap:wrap"></div><div class="z-li" style="font-weight:700"><i class="z-ico no"></i><span>No LINE OA connected</span></div><div class="z-acts"><span class="z-b">Set up LINE</span></div><p class="z-mut" style="font-size:13px">For now LINE is used for booking notifications (you turn them on). Booking inside LINE comes in a later release</p></div></div><div class="z-mbar"><span class="z-b">Back</span><span class="z-b">Skip this step</span><span class="z-b p">Next: booking link</span></div></div></div><div><p class="z-lbl">ง2 + UNIT_OA · 390 · ไทย</p><div class="z-m"><div class="z-mtop">☰ ร้านดำน้ำกะตะ</div><div class="z-mb"><nav class="z-nav"><span class="z-u"><i>ร้</i>ร้านดำน้ำกะตะ</span><a>สินค้า</a><a>รอบและที่ว่าง</a><a>การจอง</a><a>เอเจนซี่<span class="z-soon">เร็ว ๆ นี้</span></a><a>หน้าจองและช่องทาง<span class="z-soon">เร็ว ๆ นี้</span></a><a>ตั้งค่า</a></nav><div class="z-wh"><span class="z-chip">ตั้งค่าร้านใหม่ · ร้านดำน้ำกะตะ</span><span class="z-sp"></span><a class="z-lnk">ข้ามไปก่อน ตั้งทีหลังได้</a></div><div><div class="z-ms"><i class="dn">✓</i><u></u><i class="dn">✓</i><u></u><i class="dn on">✓</i><u></u><i class="">4</i></div><div class="z-mst">ขั้น 3/4 · รับเงิน + LINE</div></div><div class="z-card"><div class="z-ch"><span>รับเงินผ่านพร้อมเพย์</span></div><p class="z-soft">เงินเข้าบัญชีร้านโดยตรง SHARK ไม่ถือเงิน</p><div class="z-ok"><i class="z-ico ok">✓</i><span>ใช้บัญชี ร้านดำน้ำกะตะ ลงท้าย 5678</span></div><div class="z-nt"><i class="z-ico i">i</i><span>บัญชีนี้ใช้กับทุกระบบของร้าน (หน้าร้าน POS ร้านออนไลน์ ตั๋ว โรงแรม และอื่น ๆ)</span></div><a class="z-lnk">จัดการบัญชีรับเงิน ›</a></div><div class="z-card"><div style="display:flex;gap:8px;flex-wrap:wrap"></div><div class="z-li" style="font-weight:700"><i class="z-ico ok">✓</i><span>ส่งข้อความผ่าน LINE OA: ร้านดำน้ำกะตะ</span></div><p class="z-mut" style="font-size:13px">ตอนนี้ LINE ใช้ส่งข้อความแจ้งเตือนการจอง (ร้านต้องเปิดเอง) หน้าจองใน LINE จะเปิดในรุ่นถัดไป</p></div></div><div class="z-mbar"><span class="z-b">ย้อนกลับ</span><span class="z-b">ข้ามขั้นนี้</span><span class="z-b p">ต่อไป: ได้ลิงก์จอง</span></div></div></div></div><div><p class="z-lbl">ง2 · ง3 · LINE 3 สถานะ · 1440 ส่วนที่ต่าง (วาดซ้อนเป็นตัวอย่าง — จอจริงแสดงทีละสถานะ)</p><div class="z-crop"><div class="z-wh"><span class="z-chip">ตั้งค่าร้านใหม่ · ร้านดำน้ำกะตะ</span><span class="z-sp"></span><a class="z-lnk">ข้ามไปก่อน ตั้งทีหลังได้</a></div><div class="z-steps"><div class="dn"><i class="z-c">✓</i><span>ประเภทกิจการ</span></div><div class="dn"><i class="z-c">✓</i><span>สินค้าแรก</span></div><div class="dn on"><i class="z-c">✓</i><span>รับเงิน + LINE</span></div><div class=""><i class="z-c">4</i><span>ได้ลิงก์จอง</span></div></div><div class="z-gcol"><div style="display:flex;flex-direction:column;gap:16px"><p class="z-lbl">ง2 · มีผู้รับแล้ว (อ่านอย่างเดียว)</p><div class="z-card"><div class="z-ch"><span>รับเงินผ่านพร้อมเพย์</span><span class="z-tid">trips-setup-promptpay</span></div><p class="z-soft">เงินเข้าบัญชีร้านโดยตรง SHARK ไม่ถือเงิน</p><div class="z-ok"><i class="z-ico ok">✓</i><span>ใช้บัญชี ร้านดำน้ำกะตะ ลงท้าย 5678</span></div><div style="display:flex;gap:8px"><span class="z-tid">trips-setup-receiver</span><span class="z-tid">data-source=PROFILE</span></div><div class="z-nt"><i class="z-ico i">i</i><span>บัญชีนี้ใช้กับทุกระบบของร้าน (หน้าร้าน POS ร้านออนไลน์ ตั๋ว โรงแรม และอื่น ๆ)</span></div><a class="z-lnk">จัดการบัญชีรับเงิน ›</a></div><p class="z-lbl">ง3 · ไม่มีสิทธิ์ (STAFF)</p><div class="z-card"><div class="z-ch"><span>รับเงินผ่านพร้อมเพย์</span><span class="z-tid">trips-setup-promptpay</span></div><p class="z-soft">เงินเข้าบัญชีร้านโดยตรง SHARK ไม่ถือเงิน</p><div class="z-nt"><i class="z-ico i">i</i><span>บัญชีนี้ใช้กับทุกระบบของร้าน (หน้าร้าน POS ร้านออนไลน์ ตั๋ว โรงแรม และอื่น ๆ)</span></div><div class="z-nt"><i class="z-ico i">!</i><span><b>ให้เจ้าของร้านหรือผู้จัดการทำขั้นนี้</b></span><span class="z-tid">trips-setup-missing-perm</span></div></div></div><div style="display:flex;flex-direction:column;gap:16px"><p class="z-lbl">LINE · UNIT_OA</p><div class="z-card"><div style="display:flex;gap:8px;flex-wrap:wrap"><span class="z-tid">trips-setup-line</span> <span class="z-tid">data-state=UNIT_OA</span></div><div class="z-li" style="font-weight:700"><i class="z-ico ok">✓</i><span>ส่งข้อความผ่าน LINE OA: ร้านดำน้ำกะตะ</span></div><p class="z-mut" style="font-size:13px">ตอนนี้ LINE ใช้ส่งข้อความแจ้งเตือนการจอง (ร้านต้องเปิดเอง) หน้าจองใน LINE จะเปิดในรุ่นถัดไป</p></div><p class="z-lbl">LINE · TENANT_HAS_OA</p><div class="z-card"><div style="display:flex;gap:8px;flex-wrap:wrap"><span class="z-tid">trips-setup-line</span> <span class="z-tid">data-state=TENANT_HAS_OA</span></div><div class="z-li" style="font-weight:700"><i class="z-ico no"></i><span>ร้านมี LINE OA แล้ว แต่ยังไม่ได้เลือกให้หน่วยนี้</span></div><div class="z-acts"><span class="z-b">ไปตั้งค่า LINE</span></div><p class="z-mut" style="font-size:13px">ตอนนี้ LINE ใช้ส่งข้อความแจ้งเตือนการจอง (ร้านต้องเปิดเอง) หน้าจองใน LINE จะเปิดในรุ่นถัดไป</p></div><p class="z-lbl">LINE · NONE</p><div class="z-card"><div style="display:flex;gap:8px;flex-wrap:wrap"><span class="z-tid">trips-setup-line</span> <span class="z-tid">data-state=NONE</span></div><div class="z-li" style="font-weight:700"><i class="z-ico no"></i><span>ยังไม่ได้เชื่อม LINE OA</span></div><div class="z-acts"><span class="z-b">ไปตั้งค่า LINE</span></div><p class="z-mut" style="font-size:13px">ตอนนี้ LINE ใช้ส่งข้อความแจ้งเตือนการจอง (ร้านต้องเปิดเอง) หน้าจองใน LINE จะเปิดในรุ่นถัดไป</p></div></div></div></div></div><div class="z-row"><div><p class="z-lbl">ง3 · 390 · STAFF</p><div class="z-m"><div class="z-mtop">☰ ร้านดำน้ำกะตะ</div><div class="z-mb"><nav class="z-nav"><span class="z-u"><i>ร้</i>ร้านดำน้ำกะตะ</span><a>สินค้า</a><a>รอบและที่ว่าง</a><a>การจอง</a><a>เอเจนซี่<span class="z-soon">เร็ว ๆ นี้</span></a><a>หน้าจองและช่องทาง<span class="z-soon">เร็ว ๆ นี้</span></a><a>ตั้งค่า</a></nav><div class="z-wh"><span class="z-chip">ตั้งค่าร้านใหม่ · ร้านดำน้ำกะตะ</span><span class="z-sp"></span><a class="z-lnk">ข้ามไปก่อน ตั้งทีหลังได้</a></div><div><div class="z-ms"><i class="dn">✓</i><u></u><i class="dn">✓</i><u></u><i class="on">3</i><u></u><i class="bl">4</i></div><div class="z-mst">ขั้น 3/4 · รับเงิน + LINE</div></div><div class="z-card"><div class="z-ch"><span>รับเงินผ่านพร้อมเพย์</span></div><p class="z-soft">เงินเข้าบัญชีร้านโดยตรง SHARK ไม่ถือเงิน</p><div class="z-nt"><i class="z-ico i">i</i><span>บัญชีนี้ใช้กับทุกระบบของร้าน (หน้าร้าน POS ร้านออนไลน์ ตั๋ว โรงแรม และอื่น ๆ)</span></div><div class="z-nt"><i class="z-ico i">!</i><span><b>ให้เจ้าของร้านหรือผู้จัดการทำขั้นนี้</b></span></div></div><div class="z-card"><div style="display:flex;gap:8px;flex-wrap:wrap"></div><div class="z-li" style="font-weight:700"><i class="z-ico no"></i><span>ยังไม่ได้เชื่อม LINE OA</span></div><div class="z-acts"><span class="z-b">ไปตั้งค่า LINE</span></div><p class="z-mut" style="font-size:13px">ตอนนี้ LINE ใช้ส่งข้อความแจ้งเตือนการจอง (ร้านต้องเปิดเอง) หน้าจองใน LINE จะเปิดในรุ่นถัดไป</p></div></div><div class="z-mbar"><span class="z-b">ย้อนกลับ</span><span class="z-b">ข้ามขั้นนี้</span><span class="z-b p">ต่อไป: ได้ลิงก์จอง</span></div></div></div></div></div>

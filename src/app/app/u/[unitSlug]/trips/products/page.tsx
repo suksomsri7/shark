@@ -3,6 +3,7 @@ import { requireUnit } from "@/lib/core/context";
 import { loadProductEditorVM, loadProductListVM, tripsPageGate } from "@/lib/modules/trips";
 import TripsForbidden from "@/components/trips/TripsForbidden";
 import ProductsScreen from "@/components/trips/ProductsScreen";
+import { loadSetupGate } from "@/lib/modules/trips";
 
 type SearchP = Promise<{ [k: string]: string | string[] | undefined }>;
 const one = (v: string | string[] | undefined): string | undefined => (typeof v === "string" && v.length > 0 ? v : undefined);
@@ -39,5 +40,8 @@ export default async function TripsProductsPage({ params, searchParams }: { para
     }
     editor = r.vm;
   }
+  // TRIPS T1.9b ▸ ปุ่ม "เริ่มด้วยตัวช่วยเปิดร้าน" ในกล่องว่าง (M-1): canSetup จากด่านของตัวช่วย (ไม่คิดสิทธิ์เอง · ไม่แตะตัวโหลด T1.1) ◂
+  const setup = await loadSetupGate(ctx, { unitId: unit.id });
+  Object.assign(list.vm, { canSetup: setup.ok && setup.canSetup });
   return <ProductsScreen unitSlug={unitSlug} list={list.vm} editor={editor} filters={{ type, q, archived, productId }} />;
 }
