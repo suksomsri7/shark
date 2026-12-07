@@ -59,3 +59,16 @@ Report format: crm-brief-COMMON "Reports" — per acceptance item → files:line
 ## G. Size limits (token economy)
 - New oracles ≤ 60 KB: put fixture/seed/digest/tx/git-base helpers in `scripts/qc-hr-lib.mts` (create it in the first oracle after 6 Nov 2026 by lifting the shared helpers out of `qc-hr-h2.1.mts`; later oracles import it; `pnpm typecheck` covers it). Addendum checks go into the same oracle file, not a new one.
 - Reports and notes: facts, ids, numbers; no restating the brief. Reviewer reports: findings + verdict only.
+
+## H. Lean process (owner-approved 7 Dec 2026 — wins over §B and §E where they differ)
+Reason: the 3–4 Dec round used about 5 M subagent tokens for a few hundred changed lines; most went to process, not product.
+1. **Scope judges retire at merge.** A file/hunk freeze check ("only these files / every hunk marked for ticket X") is valid while ticket X is open. Once X is merged into `session/hr`, the controller disables that check (registered as retired, with the merge sha) instead of opening an ORACLE-EDIT round for every later ticket. Scope of a later ticket is judged by the code reviewer on the diff. Behaviour, money, privacy and permission checks never retire.
+2. **Oracle-first only where it pays:** money, permissions, privacy, tenant isolation, state transitions. Layout, wording, placement and "hide a control the action already refuses" go builder → pictures → reviewer, no red-first oracle and no simulation worktree.
+3. **Review before build.** The code reviewer reads the diff as soon as the builder's suites and typecheck are green; build, walk and presses happen once, after the reviewer's findings are in.
+4. **One fix round.** Collect every finding (code review, visual, hunt) first, then one builder round and one build. A finding that is not a wrong result, a leak, a lost guard or a 500 for an ordinary user goes to the follow-up list, not into the round.
+5. **Suites:** between rounds only the suites of the touched files (picker LEAN) by the builder; the full list runs once, at the gate.
+6. **Hunter** only for money, privacy/tenant and race tickets, and not when a live two-party oracle already drives the same matrix.
+7. **One lane at a time** while the machine is shared; no parallel agents "to save time".
+8. **Agents:** a new agent with a short written brief instead of resuming one whose context is above ~300k tokens.
+9. **Scope changes go to the owner first.** The controller does not widen an approved item (more refusal cases, extra rows) without asking; it lists them as follow-ups.
+10. **Never cut:** independent code review of anything that changes an action's result or a guard · visual review of changed screens at 1440 and 390 · running two separately verified branches together before merging · guard-parity table when merging main · one fresh-database migration rehearsal before production.
