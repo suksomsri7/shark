@@ -931,8 +931,9 @@ export async function runDepartureCancelDefault(now: Date, opts?: DepartureCance
 
 // TRIPS A1.5a1 ▸ งาน agency.ledgerReconcile (ใบ A1.5 §5.2 §4.1 §4.4 ฉ · มติ §10 ข้อ 4): ตรวจสมุดเอเจนซี่ อ่านอย่างเดียว ไม่ซ่อม —
 //   B1 B2 B3 (นิยามเดียวกับ scripts/trips-agency-invariants.mts) · L1 หัวสมุดร้านอื่น · L11 (ก) แถวร้านอื่น (ข) การจองไม่ใช่ TRIP/ร้าน/เอเจนซี่ไม่ตรง ·
-//   L4_BOOKING_SUM ชุด CHARGE ≠ netToShopSatang หรือชนิดซ้ำ (เฉพาะการจองที่มีรายการใน 2 วันล่าสุด) · หน้าละ 200 บัญชี ลำดับหมุน md5(id ‖ วัน) วนจนหมด ·
-//   แถวที่ผิดตรวจซ้ำใต้ FOR SHARE หัวสมุดก่อนรายงาน · OpsEvent ERROR ครั้งเดียวต่อ (กฎ, บัญชี[, การจอง], วัน UTC ของ now) ◂
+//   L4_BOOKING_SUM ชุด CHARGE ≠ netToShopSatang หรือชนิดซ้ำ (เฉพาะการจองที่มีรายการใน 2 วันล่าสุด) · หน้าละ 200 บัญชี เรียงตาม id จุดเริ่มเลื่อน 200 ต่อวัน
+//   (วนรอบถึงจุดเริ่ม · หยุดเพราะ deadline ⇒ ทุกบัญชีถูกตรวจภายใน ⌈N ÷ 200⌉ วัน · มติ §11 R-6) · แถวที่ผิดตรวจซ้ำใต้ FOR SHARE หัวสมุดก่อนรายงาน (ล้ม ⇒ WARN ชื่อบัญชี) ·
+//   OpsEvent ERROR ครั้งเดียวต่อ (กฎ, บัญชี[, การจอง], วัน UTC ของ now) ◂
 export type AgentLedgerReconcileResult = { ok: true; checked: number; drift: number; failed: number; more: boolean };
 type LedgerDrift = { rule: string; tenantId: string; agentAccountId: string; bookingId: string | null };
 const CHARGE_SET = ["CHARGE", "CHARGE_PASS_THROUGH", "COMMISSION_NETTED", "COMMISSION_VAT", "WHT_GROSSUP"];
@@ -957,14 +958,23 @@ export async function runAgentLedgerReconcile(now: Date, opts?: CapacityJobOpts)
   const day = now.toISOString().slice(0, 10);
   const since = new Date(now.getTime() - 2 * 86_400_000).toISOString();
   const drifts: LedgerDrift[] = [];
-  let cur = { k: "", id: "" };
+  const tf = opts?.tenantIds ? Prisma.sql`AND a."tenantId" = ANY(${opts.tenantIds}::text[])` : Prisma.empty;
+  const total = (await prisma.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS "n" FROM "AgentAccount" a WHERE true ${tf}`)[0]?.n ?? 0;
+  const offset = total ? (Math.floor(now.getTime() / 86_400_000) * SWEEP_PAGE_SIZE) % total : 0;
+  const startId = (await prisma.$queryRaw<{ id: string }[]>`SELECT a."id" FROM "AgentAccount" a WHERE true ${tf} ORDER BY a."id" OFFSET ${offset} LIMIT 1`)[0]?.id ?? "";
+  let cur = "", wrapped = false; // ช่วงแรก id ≥ startId · ช่วงหลัง (วนรอบ) id < startId
   for (;;) {
     if (stopped(opts)) { out.more = true; break; }
-    const tf = opts?.tenantIds ? Prisma.sql`AND a."tenantId" = ANY(${opts.tenantIds}::text[])` : Prisma.empty;
-    const page = await prisma.$queryRaw<{ id: string; k: string }[]>`
-      SELECT a."id", md5(a."id" || ${day}) AS "k" FROM "AgentAccount" a WHERE (md5(a."id" || ${day}), a."id") > (${cur.k}, ${cur.id}) ${tf} ORDER BY 2, 1 LIMIT ${SWEEP_PAGE_SIZE}`;
-    if (!page.length) break;
-    cur = page[page.length - 1];
+    const seg = wrapped ? Prisma.sql`AND a."id" < ${startId}` : Prisma.sql`AND a."id" >= ${startId}`;
+    const page = await prisma.$queryRaw<{ id: string }[]>`
+      SELECT a."id" FROM "AgentAccount" a WHERE a."id" > ${cur} ${seg} ${tf} ORDER BY a."id" LIMIT ${SWEEP_PAGE_SIZE}`;
+    if (!page.length) {
+      if (wrapped || !startId) break;
+      wrapped = true;
+      cur = "";
+      continue;
+    }
+    cur = page[page.length - 1].id;
     out.checked += page.length;
     const suspects = await prisma.$queryRaw<LedgerDrift[]>(ledgerDriftSql(page.map((p) => p.id), since));
     for (const acc of [...new Set(suspects.map((s) => s.agentAccountId))]) {
@@ -973,7 +983,10 @@ export async function runAgentLedgerReconcile(now: Date, opts?: CapacityJobOpts)
           await tx.$queryRaw`SELECT 1 AS "x" FROM "AgentBalance" WHERE "agentAccountId" = ${acc} FOR SHARE`;
           return tx.$queryRaw<LedgerDrift[]>(ledgerDriftSql([acc], since));
         })));
-      } catch { out.failed++; }
+      } catch (e) {
+        out.failed++;
+        await logOps("WARN", "trips.jobs", `agency.ledgerReconcile: ตรวจซ้ำล้ม ${acc}`, { detail: JSON.stringify({ agentAccountId: acc, day, error: e instanceof Error ? e.name : "unknown" }) });
+      }
     }
   }
   out.drift = drifts.length;

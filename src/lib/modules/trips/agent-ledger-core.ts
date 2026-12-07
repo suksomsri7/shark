@@ -28,9 +28,10 @@ export const REASON_CODES = ["RECEIPT_ERROR", "AMOUNT_ERROR", "GOODWILL", "BANK_
 export const REASON_MAX = 120;
 export const INT4_MAX = 2_147_483_647;
 
-/** เลขอ้างอิงการโอน (PDPA · MINOR 10 · มติ §10 ข้อ 8) = เงาของ AgentLedgerEntry_reference_check: ตัวอักษร/ตัวเลข/._/- 4–40 ตัว · ตัวเลข ≥ 4 · ไม่ใช่รูปเบอร์มือถือไทย */
+/** เลขอ้างอิงการโอน (PDPA · MINOR 10 · มติ §10 ข้อ 8 · §11 R-5) = เงาของ AgentLedgerEntry_reference_check: ตัวอักษร/ตัวเลข/._/- 4–40 ตัว · ตัวเลข ≥ 4 ·
+ *  ตัด [-._/ ] แล้วไม่ใช่รูปเบอร์มือถือไทย */
 export function referenceOk(s: string): boolean {
-  return /^[A-Za-z0-9._/-]{4,40}$/.test(s) && /([0-9].*){4}/.test(s) && !/^0[689][0-9]{8}$/.test(s.replace(/[-.]/g, ""));
+  return /^[A-Za-z0-9._/-]{4,40}$/.test(s) && /([0-9].*){4}/.test(s) && !/^0[689][0-9]{8}$/.test(s.replace(/[-._/ ]/g, ""));
 }
 
 /** ข้อความของเหตุ (details.reason · §5.8) — ไม่มีค่าของผู้เรียก */
@@ -45,6 +46,7 @@ export const LEDGER_REASON_TH: Record<string, string> = {
   APPROVAL_USED: "คำอนุมัตินี้ถูกใช้แล้ว",
   APPROVAL_NOT_APPROVED: "คำขอนี้ยังไม่ได้รับอนุมัติ",
   APPROVAL_MISMATCH: "คำอนุมัตินี้ไม่ตรงกับรายการที่บันทึก",
+  APPROVAL_STAFF_ONLY: "รายการที่ใช้คำอนุมัติต้องบันทึกโดยพนักงาน",
   REFERENCE_FORMAT: "ใส่เฉพาะเลขอ้างอิงการโอน (ห้ามใส่ชื่อคน)",
   KIND_NOT_ALLOWED: "บันทึกรายการชนิดนี้ผ่านทางนี้ไม่ได้",
   SIGN: "เครื่องหมายของยอดไม่ตรงกับชนิดรายการ",
@@ -141,7 +143,10 @@ export function splitSeatItems<T extends SeatItem>(items: readonly T[], qtyAllot
 }
 
 // ═══════════════ §1.10 entityId ของคำอนุมัติ ═══════════════
-/** "agl1_" + sha256(JSON(["agency.ledger.v1", kind, tenantId, agentAccountId, unitId ?? "", amountSatang, reasonCode])) · ADJUSTMENT ใช้ยอดมีเครื่องหมาย (มติ §10 ข้อ 13) */
-export function agentLedgerEntityId(i: { kind: string; tenantId: string; agentAccountId: string; unitId: string | null | undefined; amountSatang: number; reasonCode: string }): string {
-  return `agl1_${createHash("sha256").update(JSON.stringify(["agency.ledger.v1", i.kind, i.tenantId, i.agentAccountId, i.unitId ?? "", i.amountSatang, i.reasonCode]), "utf8").digest("hex")}`;
+/**
+ * "agl1_" + sha256(JSON(["agency.ledger.v1", kind, tenantId, agentAccountId, unitId ?? "", amountSatang, reasonCode, idempotencyKey])) ·
+ * ADJUSTMENT ใช้ยอดมีเครื่องหมาย (มติ §10 ข้อ 13) · idempotencyKey = คีย์ของรายการสมุดที่จะบันทึก ⇒ คำขอหนึ่งใบต่อหนึ่งรายการ (มติ §11 R-1 · คีย์ต่อท้ายอาร์เรย์)
+ */
+export function agentLedgerEntityId(i: { kind: string; tenantId: string; agentAccountId: string; unitId: string | null | undefined; amountSatang: number; reasonCode: string; idempotencyKey: string }): string {
+  return `agl1_${createHash("sha256").update(JSON.stringify(["agency.ledger.v1", i.kind, i.tenantId, i.agentAccountId, i.unitId ?? "", i.amountSatang, i.reasonCode, i.idempotencyKey]), "utf8").digest("hex")}`;
 }

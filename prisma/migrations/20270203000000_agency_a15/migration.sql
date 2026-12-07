@@ -3,10 +3,10 @@
 ALTER TABLE "AgentLedgerEntry" ADD COLUMN "tender" TEXT, ADD COLUMN "reference" TEXT, ADD COLUMN "receivedAt" TIMESTAMP(3), ADD COLUMN "reasonCode" TEXT;
 ALTER TABLE "AgentLedgerEntry" ADD CONSTRAINT "AgentLedgerEntry_tender_check"
   CHECK ("tender" IS NULL OR "tender" IN ('CASH', 'TRANSFER', 'PROMPTPAY', 'CHEQUE'));
--- PDPA (MINOR 10 · มติ §10 ข้อ 8): เลขอ้างอิงธนาคารเท่านั้น — ตัวอักษร/ตัวเลข/ขีด ไม่มีช่องว่าง มีตัวเลข ≥ 4 ตัว · ไม่ใช่รูปเบอร์มือถือไทย (รวมรูปมีขีด/จุด)
+-- PDPA (MINOR 10 · มติ §10 ข้อ 8 · §11 R-5): เลขอ้างอิงธนาคารเท่านั้น — ตัวอักษร/ตัวเลข/ขีด ไม่มีช่องว่าง มีตัวเลข ≥ 4 ตัว · ตัด [-._/ ] แล้วไม่ใช่รูปเบอร์มือถือไทย
 ALTER TABLE "AgentLedgerEntry" ADD CONSTRAINT "AgentLedgerEntry_reference_check"
   CHECK ("reference" IS NULL OR ("reference" ~ '^[A-Za-z0-9._/-]{4,40}$' AND "reference" ~ '([0-9].*){4}'
-    AND regexp_replace("reference", '[-.]', '', 'g') !~ '^0[689][0-9]{8}$'));
+    AND regexp_replace("reference", '[-._/ ]', '', 'g') !~ '^0[689][0-9]{8}$'));
 -- เหตุของรายการมือ = รหัสจากรายการ (ไม่ใช่ข้อความอิสระ) · reason (ข้อความ · CHECK เดิมบังคับกับ ADJUSTMENT) จำกัดยาว
 ALTER TABLE "AgentLedgerEntry" ADD CONSTRAINT "AgentLedgerEntry_reasonCode_check"
   CHECK ("reasonCode" IS NULL OR "reasonCode" IN ('RECEIPT_ERROR', 'AMOUNT_ERROR', 'GOODWILL', 'BANK_FEE', 'WHT_MANUAL', 'OTHER'));
