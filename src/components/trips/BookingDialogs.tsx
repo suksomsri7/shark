@@ -89,7 +89,8 @@ export function PayDialog({ unitSlug, vm, initialTender, onClose }: { unitSlug: 
     if (amount === null || !canSubmit) return;
     if (shopCancelled && ref === "") return setError(t("bookings.reason.DEPARTURE_CANCELLED_SLIP_ONLY"));
     const idempotencyKey = intentKey("pay", seed, [bookingId, amount, tender, ref === "" ? null : ref]);
-    void run(() => recordTripPaymentAction(unitSlug, { bookingId, amountSatang: amount, tender, idempotencyKey, ...(ref === "" ? {} : { reference: ref }) }), onClose);
+    void run(() => recordTripPaymentAction(unitSlug, { bookingId, amountSatang: amount, tender, idempotencyKey, ...(ref === "" ? {} : { reference: ref }) }), onClose,
+      (out) => (shopCancelled && out.details?.reason === "REFERENCE_ALREADY_USED" ? t("depCancel.payRefUsed") : null)); // TRIPS T1.6b2 V1 ▸ เลขอ้างอิงซ้ำบนรอบที่ร้านยกเลิก ◂
   };
 
   return (

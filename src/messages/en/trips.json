@@ -1775,6 +1775,8 @@
     }
   },
   "depCancel": {
+    "payRefUsed": "This transfer reference has already been recorded",
+    "reason": { "DEPARTURE_STARTED": "This departure has already started and cannot be cancelled here", "REFUND_IN_PROGRESS": "A refund request is in progress — withdraw it before moving" },
     "needApprover": "Only someone who can approve refunds can cancel this departure",
     "lost": { "FORBIDDEN_TRANSITION": "This departure has already been cancelled or changed", "STATE_CONFLICT": "This has changed. Loading the latest", "CHOICE_ALREADY_MADE": "Someone has already recorded a choice for this booking", "NOT_CANCELLED_BY_SHOP": "This departure is no longer cancelled by the shop" },
     "payOnlyReceived": "Record only money the customer has already transferred",

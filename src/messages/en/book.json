@@ -240,6 +240,8 @@
       "noMoney": "No payment has been made for this booking",
       "nextMove": "Tell the shop ({contact}) with booking code {code} whether you would like to move to another date (if the shop has a departure it can move you to) or receive a full refund",
       "nextMoveNoMoney": "Tell the shop ({contact}) with booking code {code} if you would like to move to another date (if the shop has a departure it can move you to)",
+      "nextMoveNoContact": "Tell the shop, with booking code {code}, whether you would like to move to another date (if the shop has a departure it can move you to) or receive a full refund",
+      "nextMoveNoMoneyNoContact": "Tell the shop, with booking code {code}, if you would like to move to another date (if the shop has a departure it can move you to)",
       "nextRefund": "The shop will refund you in full",
       "deadline": "If the shop has not recorded your choice by {date}, the shop will refund you in full — tell the shop before then",
       "deadlineNoMoney": "If the shop has not recorded your choice by {date}, the shop will close this booking — tell the shop before then",

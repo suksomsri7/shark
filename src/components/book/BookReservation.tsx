@@ -228,7 +228,8 @@ function BookDepCancel({ dc, vm }: { dc: BookDepCancelVM; vm: BookReservationVM 
   const k = (key: string, vars?: Record<string, string | number>) => t(`res.depCancel.${key}`, vars);
   const contact = { contact: bookContactText(vm.shop), code: vm.code };
   const status = dc.state === "OVERDUE" ? (money ? "overdue" : "overdueNoMoney") : ({ REFUND_REVIEW: "review", REFUND_APPROVED: "approved", REFUND_DONE: "done", CLOSED: "closed", AGENT: "agent" } as Record<string, string>)[dc.state];
-  const next = dc.state !== "PENDING" ? null : dc.canMove ? (money ? "nextMove" : "nextMoveNoMoney") : money ? "nextRefund" : null; // มติรอบ 10 L8: ไม่มีเงิน + ไม่มี MOVE_DATE ⇒ ไม่มี -next
+  const move = money ? "nextMove" : "nextMoveNoMoney";
+  const next = dc.state !== "PENDING" ? null : dc.canMove ? (reach ? move : `${move}NoContact`) : money ? "nextRefund" : null; // มติรอบ 10 L8: ไม่มีเงิน + ไม่มี MOVE_DATE ⇒ ไม่มี -next · r4 V4: ไม่มีช่องทางติดต่อ (เงื่อนไขเดียวกับ ask) ⇒ คีย์ NoContact
   return (
     <section data-testid="book-res-depcancel" data-state={dc.state} data-kind={dc.kind} role="status" className={`${BOX} border-[color:var(--color-danger)]`}>
       <h1 data-testid="book-res-depcancel-title" className="flex items-start gap-2 text-lg font-semibold">
