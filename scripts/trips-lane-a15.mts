@@ -4,6 +4,7 @@
 //          ⇒ ไม่นับเป็นของใบอื่น · เกินงบ/นอกตาราง/ยังไม่ commit ⇒ ยังนับ (ข้อของใบอื่นยังแดงตามเจตนาเดิม)
 //   กลุ่มงบร่วม: migration a1 + agency.prisma ใช้งบเดียว (+40 · ลบ 0 ตามใบ — ถ้าต้องแก้บรรทัดคอมเมนต์เดิมใน agency.prisma = ลบ 1 ⇒ เกินงบ · ข้อถามผู้คุมใน wo-notes)
 //   รอบ a2 (A15A2_FILES) = ข้อมูลอย่างเดียวในรอบนี้ — fromA15Lane วัดด้วยตาราง a1 เท่านั้น · ผู้เขียนข้อสอบ a2 รอบ 0 เปลี่ยนกติกาเมื่อ a1 รวมฐานแล้ว (แบบ a14a2FileOk)
+//   ผู้เขียนข้อสอบรอบ 1 (7 ธ.ค.): งบตามมติ §10 ข้อ 9 + §11 (r2) · ตามกติกา TRIPS-PROCESS-LEAN §2 งบเป็นข้อมูล — ตารางนี้ยังใช้กรองโฟลเดอร์ migration ของ a1.1 M-1 เท่านั้น
 //   ไฟล์ข้อสอบ/ตัวช่วยที่แก้ด้วย ORACLE-EDIT ของใบ A1.5 (A15_ORACLE) ไม่ใช่โค้ดของผู้สร้าง ⇒ ไม่นับ
 //   ตัวควบคุม (positive control) ในตัว: ครั้งแรกที่เรียก ตรวจว่าตัวช่วยปฏิเสธไฟล์นอกตาราง/เกินงบ และยอมขอบงบพอดี — ไม่ผ่าน ⇒ คืน false ทุกไฟล์
 //   หลังรวม A1.5a1 เข้า session/trips ความต่างของไฟล์ a1 = 0 (อยู่ในงบ) ⇒ ตัวช่วยยังคืน true ให้ไฟล์ของ a1 (โฟลเดอร์ migration ของ a1.1 M-1 ต้องการแบบนี้)
@@ -17,10 +18,10 @@ export const A15_CORE = T + "agent-ledger-core.ts";
 export const A15_WRITER = T + "agent-ledger.ts";
 /** [ไฟล์ทั้งหมดในกลุ่มงบ, ลบได้สูงสุด, เพิ่มได้สูงสุด] — ใบ A1.5 §2.6 / §5.2 รอบ a1 · ไฟล์ใหม่ลบ 0 */
 export const A15_FILES: readonly (readonly [readonly string[], number, number])[] = [
-  [[A15_MIGRATION, "prisma/schema/agency.prisma"], 0, 40],
-  [[A15_CORE], 0, 220],
-  [[A15_WRITER], 0, 300],
-  [[T + "jobs.ts"], 4, 70],
+  [[A15_MIGRATION, "prisma/schema/agency.prisma"], 2, 44], // มติ §10 ข้อ 9 (ลบ 2 · คอมเมนต์ไล่ชื่อ CHECK) · §11 (migration +4)
+  [[A15_CORE], 0, 225], // มติ §11 งบ r2
+  [[A15_WRITER], 0, 330], // มติ §11 งบ r2
+  [[T + "jobs.ts"], 4, 80], // มติ §11 งบ r2
   [[T + "index.ts"], 2, 20],
   [["src/lib/platform/minute-jobs.ts"], 1, 10],
 ];
@@ -80,10 +81,10 @@ export function a15ControlOk(root: string): boolean {
   return !rawLane(root, T + "booking.ts") && !rawLane(root, T + "state.ts") && !rawLane(root, T + "money.ts") && !rawLane(root, T + "cancel-departure.ts")
     && !rawLane(root, A + "agent-money.ts") && !rawLane(root, A + "agent-money-core.ts") && !rawLane(root, "src/lib/core/permissions.ts") && !rawLane(root, T + "agency-booking.ts")
     && !rawLane(root, A + "accounts.ts") && !rawLane(root, "prisma/schema/trips.prisma")
-    && a15BudgetOk(A15_MIGRATION, 40, 0) && !a15BudgetOk(A15_MIGRATION, 41, 0) && !a15BudgetOk("prisma/schema/agency.prisma", 0, 1)
-    && a15BudgetOk(A15_CORE, 220, 0) && !a15BudgetOk(A15_CORE, 221, 0)
-    && a15BudgetOk(A15_WRITER, 300, 0) && !a15BudgetOk(A15_WRITER, 301, 0) && !a15BudgetOk(A15_WRITER, 0, 1)
-    && a15BudgetOk(T + "jobs.ts", 70, 4) && !a15BudgetOk(T + "jobs.ts", 71, 0) && !a15BudgetOk(T + "jobs.ts", 0, 5)
+    && a15BudgetOk(A15_MIGRATION, 44, 2) && !a15BudgetOk(A15_MIGRATION, 45, 0) && !a15BudgetOk("prisma/schema/agency.prisma", 0, 3)
+    && a15BudgetOk(A15_CORE, 225, 0) && !a15BudgetOk(A15_CORE, 226, 0)
+    && a15BudgetOk(A15_WRITER, 330, 0) && !a15BudgetOk(A15_WRITER, 331, 0) && !a15BudgetOk(A15_WRITER, 0, 1)
+    && a15BudgetOk(T + "jobs.ts", 80, 4) && !a15BudgetOk(T + "jobs.ts", 81, 0) && !a15BudgetOk(T + "jobs.ts", 0, 5)
     && a15BudgetOk(T + "index.ts", 20, 2) && !a15BudgetOk(T + "index.ts", 21, 0) && !a15BudgetOk(T + "index.ts", 0, 3)
     && a15BudgetOk("src/lib/platform/minute-jobs.ts", 10, 1) && !a15BudgetOk("src/lib/platform/minute-jobs.ts", 11, 0) && !a15BudgetOk("src/lib/platform/minute-jobs.ts", 0, 2)
     && !a15BudgetOk(T + "booking.ts", 0, 0) && !a15BudgetOk(T + "agent-ledger-core.ts", -1, 0);
