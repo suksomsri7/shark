@@ -3,6 +3,7 @@
 // Method: statics on the diff vs merge-base(HEAD, session/hr) · pure vectors · server pages rendered with renderToStaticMarkup inside a Next request scope (priv-2 C1) ·
 //   next-intl/server served by a CJS shim with the real message files (lib installIntlShim) — pictures stay with the controller's walk.
 import { execFileSync } from "node:child_process";
+import { mmFileAccepts } from "./qc-hr-main-merge-set.mjs"; // ORACLE-EDIT (HR MAIN-MERGE · controller R5) 4 Dec ▸ "main-merge port set" ◂
 import { tv2LostAt, tv2Only, tv2Accepts, tv2View, tv2NowView } from "./qc-hr-tenant-v2-set.mjs"; // ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ shared predicate "TENANT-V2 change set" ◂
 import { type Any, type Def, ROOT, rd, errText, sha, stripComments, diffHunks, changedVsBase, makeRegistry, qc4Env, makeFixtures, cleanupFx, residueOf, tagOf, testidsOf, jsonOf, msgParity, srcFiles, spawnTsx, PAYROLL_RULES_FILE, PAYROLL_RULES_SHA, loadOpt, modState } from "./qc-hr-lib.mjs";
 import { installNetGuard, NET, sweepTenants, sweepResidue } from "./qc-hr-h4.3-lib.mjs";
@@ -123,7 +124,7 @@ const norm = (s: string) => stripComments(s).replace(/\s+/g, " ");
 const isNew = (f: string) => fileAt(BASE, f) === null;
 
 // ═════════════ statics ═════════════
-const CH = changedFiles(BASE).filter((f) => !/^(ledger|scratchpad)\//.test(f));
+const CH = changedFiles(BASE).filter((f) => !/^(ledger|scratchpad)\//.test(f) && !mmFileAccepts(f)); /* ORACLE-EDIT (HR MAIN-MERGE · controller R5) 4 Dec ▸ main's own files / files resolved at the merge / item-4 migrations are not changes of this lane (S2 · S3 · S5 read CH) ◂ */
 {
  const r = { sha: sha(rd(PAYROLL_RULES_FILE)) === PAYROLL_RULES_SHA, runRules: !!rd(F.rr) && rd(F.rr) === fileAt(BASE, F.rr), untouched: ((u: string) => u === "unchanged" || (u.startsWith("changed: ") && u.slice(9).split(",").every((f) => v5dOk(f) || v5eFrozen("vis-5a S1", f, BASE) || tv2Only(BASE, f))))(changedVsBase(BASE, UNTOUCHED)) }; // ORACLE-EDIT (HR VIS-5e · takeover round 20 Nov) S1 ▸ + a VIS-5e lane file NAMED for this check (VIS5E_FROZEN_SRC: bank-files/ui.tsx · filings/ui.tsx) whose every hunk carries its lane's "HR VIS-5e … ◂" (vis5eOk) — unmarked / other files still fail ◂ // ORACLE-EDIT (HR VIS-5d · controller) S1: bank-files/ui.tsx · filings/ui.tsx (VIS-5d card files) ◂ /* ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ TENANT-V2 change set (qc-hr-tenant-v2-set) ◂ */
  chk("S1", all(r), "", `${fails(r)} ${changedVsBase(BASE, UNTOUCHED).slice(0, 120)}`);

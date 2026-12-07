@@ -8,6 +8,7 @@
 //   (hr/payroll-run-rules.ts) — on a base without H3.4 they print "n/a — H3.4 absent" and FAIL by design (presence guard, no crash).
 // Run: bash scripts/iso.sh bash scripts/qc-hr.sh bash scripts/with-gate-lock.sh env QC_H06_BASE=d350c26cb95cec22c9b0bcb6e897f79a18a7b0f7 QC_FORCE=1 pnpm exec tsx scripts/qc-hr-h3.9.mts
 import { existsSync, readdirSync } from "node:fs";
+import { mmFileAccepts } from "./qc-hr-main-merge-set.mjs"; // ORACLE-EDIT (HR MAIN-MERGE · controller R5) 4 Dec ▸ "main-merge port set" ◂
 import { tv2Only } from "./qc-hr-tenant-v2-set.mjs"; // ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ shared predicate "TENANT-V2 change set" ◂
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
@@ -457,7 +458,7 @@ function runStatic(): void {
     //   marked with some ticket ("HR H<n>.<n>" · "HR-SET-<n>") on an ADDED line (deleting a marked line is not a mark); hub/json presence is n/a · before that
     //   the original rule applies unchanged · controller ruling 13 Nov: this stricter version replaces the b357957e7 "n/a once in base" edit ◂
     const anyMarked = (f: string) => (diffHunks(BASE, f) ?? [{ added: [], removed: [] }]).every((h) => h.added.some((l) => /HR H\d+\.\d+|HR-SET-\d+/.test(l)));
-    const bad = IN_BASE ? files.filter((f) => !/\.json$/.test(f) && !anyMarked(f) && !PRIV3_OK(f)) : all.filter((f) => !markedOk(f) && !/\.json$/.test(f)); // ORACLE-EDIT (HR PRIV-3 · controller) S1.10: + PRIV3_OK (visual-hr.mts :60 staff expectation) ◂
+    const bad = IN_BASE ? files.filter((f) => !/\.json$/.test(f) && !anyMarked(f) && !PRIV3_OK(f) && !mmFileAccepts(f)) : all.filter((f) => !markedOk(f) && !/\.json$/.test(f) && !mmFileAccepts(f)); // ORACLE-EDIT (HR PRIV-3 · controller) S1.10: + PRIV3_OK (visual-hr.mts :60 staff expectation) ◂ /* ORACLE-EDIT (HR MAIN-MERGE · controller R5) 4 Dec ▸ S1.10: a shared file left by the merge exactly as resolved (scope.ts: main's Cal*/Team* keys) is not an unmarked H3.9 hunk ◂ */
     const jsonTouched = IN_BASE || [F.th, F.en, F.inv].every((f) => (diffHunks(BASE, f) ?? []).length > 0);
     ck("S1.10", { marked: bad.length === 0, hub: IN_BASE || hub.length > 0, json: jsonTouched }, "every hunk marked", `unmarked=${bad.join(",") || "0"}${IN_BASE ? " · H3.9 in base" : ""}`);
   }

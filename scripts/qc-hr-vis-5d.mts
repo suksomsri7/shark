@@ -3,6 +3,7 @@
 // Method: statics vs merge-base(HEAD, session/hr) (QC_VIS5_BASE overrides) · TS AST of the inline actions · settingsTabOf vectors · pages rendered in-process as 8 viewers on a fixture shop ·
 //   the 22 wrappers invoked (minimal form) to read their redirect. Fold / height / tab strip / disabled reasons in a browser = walk-hr.mts states 14* 15*.
 import { createRequire } from "node:module";
+import { mmFileAccepts } from "./qc-hr-main-merge-set.mjs"; // ORACLE-EDIT (HR MAIN-MERGE · controller R5) 4 Dec ▸ "main-merge port set" ◂
 import { tv2Only, tv2Accepts, tv2RestHunks } from "./qc-hr-tenant-v2-set.mjs"; // ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ shared predicate "TENANT-V2 change set" ◂
 import { join } from "node:path";
 import { execFileSync } from "node:child_process"; // ORACLE-EDIT (HR VIS-5d · controller) re-merge 20 Nov ◂
@@ -153,7 +154,7 @@ const fnLines = (src: string, name: string): [number, number] | null => {
  return out;
 };
 const importEnd = (src: string) => { let n = 0; src.split("\n").forEach((l, i) => { if (/^import\b|^\s*\}?\s*from\s+["']/.test(l)) n = i + 1; }); return n; };
-const CH = changed().filter((f) => !/^(ledger|scratchpad)\//.test(f));
+const CH = changed().filter((f) => !/^(ledger|scratchpad)\//.test(f) && !mmFileAccepts(f)); /* ORACLE-EDIT (HR MAIN-MERGE · controller R5) 4 Dec ▸ main's own files / files resolved at the merge / item-4 migrations are not changes of this lane (S1 · S2 · S4 · I4 read CH) ◂ */
 const oeOk = (f: string) => !isNew(f) && hunksOf(f).length > 0 && hunksOf(f).every((h) => h.added.some((l) => l.includes(OE)));
 const v5e = (f: string) => vis5eOk(BASE, f) === true; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov: a VIS-5e lane file (fresh: marker in lines 1–3 · edited: every hunk "HR VIS-5e … ◂", own lane) · a VIS-5e oracle edit ("ORACLE-EDIT (HR VIS-5e … ◂") ◂
 {

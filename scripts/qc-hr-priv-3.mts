@@ -2,6 +2,7 @@
 // Run: bash scripts/iso.sh bash scripts/qc-hr.sh bash scripts/with-gate-lock.sh env QC_FORCE=1 QC_H06_BASE=d350c26cb95cec22c9b0bcb6e897f79a18a7b0f7 pnpm exec tsx scripts/qc-hr-priv-3.mts
 //   QC_PRIV3_MEASURE=1 prints the measured goldens (GOLD) — taken on base ea2b41ea1 (r2 cells on 44a75f37a) · registry base column re-based to b1374b242: all GREEN
 import { readdirSync } from "node:fs";
+import { mmIsMainFile } from "./qc-hr-main-merge-set.mjs"; import { retiredAt, retiredLine } from "./qc-hr-retired.mjs"; // ORACLE-EDIT (HR MAIN-MERGE · controller R5 · COMMON §H.1) 7 Dec ▸ newMigs(): main's folders · S4: register of retired scope judges ◂
 import { join } from "node:path";
 import { type Any, type Def, ROOT, rd, errText, canon, makeRegistry, qc4Env, makeFixtures, cleanupFx, residueOf, tagOf, addDay, dbDate, PAYROLL_RULES_FILE, PAYROLL_RULES_SHA, sha, srcFiles, stripComments, QUERY_COUNTER } from "./qc-hr-lib.mjs";
 import { installNetGuard } from "./qc-hr-h4.3-lib.mjs";
@@ -16,7 +17,7 @@ const PAGES = { register: F.emp, leave: F.leave, payroll: F.pay } as const;
 const MK = "HR PRIV-3", OE = "ORACLE-EDIT (HR PRIV-3";
 const SCHEMA = "prisma/schema/payroll.prisma", LAST_HR_MIG = "20270111000000_hr_line_link"; // r2 R10: latest HR migration at 44a75f37a
 /** migration folders that exist now but not at BASE */
-const newMigs = () => readdirSync(join(ROOT, "prisma/migrations")).filter((d) => /^\d{14}_/.test(d) && fileAtBase(`prisma/migrations/${d}/migration.sql`) === null);
+const newMigs = () => readdirSync(join(ROOT, "prisma/migrations")).filter((d) => /^\d{14}_/.test(d) && fileAtBase(`prisma/migrations/${d}/migration.sql`) === null && !mmIsMainFile(`prisma/migrations/${d}/migration.sql`)); /* ORACLE-EDIT (HR MAIN-MERGE · controller R5) 4 Dec ▸ (b) newMigs(): a folder whose migration.sql is byte-equal to origin/main 58c828d82's is main's, not a new HR migration (rehearsal §5.2) ◂ */
 
 const D = (id: string, g: string, sb: string, t: string): Def => [id, g, ({ C: "CRITICAL", M: "MAJOR", m: "MINOR" } as const)[sb[0] as "C"], sb[1] === "R" ? "RED" : "GREEN", t];
 const CHECKS: Def[] = [
@@ -128,6 +129,7 @@ try { fit = await import("./fitness-hr.mjs" as string); } catch (e) { fit = { __
   outside.push(f);
  }
  const r = { files: !outside.length, hunks: !bad.length, rules: sha(rd(PAYROLL_RULES_FILE)) === PAYROLL_RULES_SHA, prisma: ch.filter((f) => f.startsWith("prisma/")).every((f) => f === SCHEMA || newMigs().some((m) => f === `prisma/migrations/${m}/migration.sql`)), base: !!BASE }; // r2 R10: "no migration" → only the R10 schema + migration (S6)
+ { const ret = retiredAt("qc-hr-priv-3", "S4"); if (ret) { r.files = r.hunks = r.prisma = true; console.log(retiredLine(ret)); } } /* ORACLE-EDIT (HR MAIN-MERGE · COMMON §H.1) 7 Dec ▸ S4 narrowed: the PRIV-3 file / hunk / prisma scope freeze is RETIRED once PRIV-3's merge b6dca1899 is an ancestor of HEAD (register: qc-hr-retired) · payroll-rules sha and the base stay judged ◂ */
  chk("S4", all(r), "all", `${fails(r)} outside=${L(outside, 6)} bad=${L(bad, 6)} base=${BASE.slice(0, 9)}`);
 }
 {
@@ -143,7 +145,7 @@ try { fit = await import("./fitness-hr.mjs" as string); } catch (e) { fit = { __
  const sqlOf = (m: string) => rd(`prisma/migrations/${m}/migration.sql`);
  // ORACLE-EDIT (HR VIS-5b F5 · controller) ▸ HR PRIV-3 S6 R-S6: either exactly ONE new migration vs base (as before) or none new and the PRIV-3 migration already in base with pinned, unchanged content ◂
  const P3_MIG = "20270112000000_hr_tenant_scoped_unique_keys", P3_MIG_SHA = "95fb5ad171abc2e3", p3f = `prisma/migrations/${P3_MIG}/migration.sql`; // ORACLE-EDIT (HR VIS-5b F5 · controller) · HR PRIV-3 ◂
- const inBase = migs.length === 0 && fileAtBase(p3f) !== null && sha16(fileAtBase(p3f) ?? "") === P3_MIG_SHA && sha16(rd(p3f)) === P3_MIG_SHA; // ORACLE-EDIT (HR VIS-5b F5 · controller) · HR PRIV-3 ◂
+ const P3_MIG_SHA4 = "d93dd4f6a52e73d9", inBase = migs.length === 0 && fileAtBase(p3f) !== null && [P3_MIG_SHA, P3_MIG_SHA4].includes(sha16(fileAtBase(p3f) ?? "")) && (sha16(rd(p3f)) === P3_MIG_SHA4 || (sha16(rd(p3f)) === P3_MIG_SHA && sha16(fileAtBase(p3f) ?? "") === P3_MIG_SHA)); // ORACLE-EDIT (HR VIS-5b F5 · controller) · HR PRIV-3 ◂ /* ORACLE-EDIT (HR MAIN-MERGE · controller R5) 4 Dec ▸ (b) S6 pin moves by ruling (item 4: IF NOT EXISTS + one more DROP): tree d93dd4f6… with base 95fb5ad1… (this merge) or d93dd4f6… (after it) · tree 95fb5ad1… only while the base is 95fb5ad1… too (a lane cut before the merge) · never back from d93d… to 95fb… ◂ */
  if (migs.length !== 1 && !inBase) bad.push(`folders=${migs.length}${migs.length ? "" : ` · in-base ${P3_MIG}: base ${fileAtBase(p3f) === null ? "absent" : sha16(fileAtBase(p3f) ?? "")} tree ${rd(p3f) ? sha16(rd(p3f)) : "absent"} ≠ ${P3_MIG_SHA}`}`); // ORACLE-EDIT (HR VIS-5b F5 · controller) · HR PRIV-3 ◂
  const m = inBase ? P3_MIG : (migs[0] ?? ""); // ORACLE-EDIT (HR VIS-5b F5 · controller) · HR PRIV-3 ◂
  if (m && m <= LAST_HR_MIG) bad.push(`name ${m} ≤ ${LAST_HR_MIG}`);

@@ -9,8 +9,9 @@
 ALTER TABLE "HrPayrollRun" ADD COLUMN "reversedAt" TIMESTAMP(3);
 ALTER TABLE "HrPayrollRun" ADD COLUMN "reversedById" TEXT;
 
--- DropIndex
-DROP INDEX "HrPayrollRun_systemId_periodKey_key";
+-- DropIndex (HF-TENANT: prod has the hotfix index instead of the original one)
+DROP INDEX IF EXISTS "HrPayrollRun_systemId_periodKey_key";
+DROP INDEX IF EXISTS "HrPayrollRun_tenantId_systemId_periodKey_key";
 
 -- CreateIndex (partial unique — ไม่อยู่ใน schema.prisma เพราะ Prisma ไม่รองรับ WHERE)
 CREATE UNIQUE INDEX "HrPayrollRun_systemId_periodKey_live_key" ON "HrPayrollRun"("systemId", "periodKey") WHERE "status" <> 'REVERSED';

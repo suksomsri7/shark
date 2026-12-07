@@ -9,6 +9,7 @@
 // Statics compare with baseRef("QC_SET1_BASE") (merge-base HEAD origin/session/hr), or merge-base(HEAD, session/hr) when that is newer (local integration branch)
 // Run: bash scripts/iso.sh bash scripts/qc-hr.sh bash scripts/with-gate-lock.sh env QC_H06_BASE=d350c26cb95cec22c9b0bcb6e897f79a18a7b0f7 QC_FORCE=1 pnpm exec tsx scripts/qc-hr-set-1.mts
 import { existsSync } from "node:fs";
+import { mmRest } from "./qc-hr-main-merge-set.mjs"; // ORACLE-EDIT (HR MAIN-MERGE · controller R5) 4 Dec ▸ "main-merge port set" ◂
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import {
@@ -240,7 +241,7 @@ function runStatic(): void {
     const helper = code(HELPER);
     const r = {
       rulesSha: sha(rd(PAYROLL_RULES_FILE)) === PAYROLL_RULES_SHA,
-      prisma: changedVsBase(BASE, ["prisma"]) === "unchanged" || prismaLaterOk(),
+      prisma: mmRest(changedVsBase(BASE, ["prisma"])) === "unchanged" || prismaLaterOk(), /* ORACLE-EDIT (HR MAIN-MERGE · controller R5) 4 Dec ▸ S1.6 prisma: main's schema files + 11 folders and the two item-4 migration files are taken out of the list ◂ */
       // ORACLE-EDIT (HF-SSO-2569 · later-ticket static, pre-authorised) S1.6: law.ts may differ only by hunks marked "HR HF-SSO" on an ADDED line (ruling Q2 ssoDay) ◂
       law: changedVsBase(BASE, [`${H}law.ts`]) === "unchanged" || ((diffHunks(BASE, `${H}law.ts`) ?? []).length > 0 && (diffHunks(BASE, `${H}law.ts`) ?? []).every((h) => h.added.some((l) => /HR HF-SSO/.test(l)))),
       helperNoLaw: !/HrLawTable|hrLawTable|payroll-rules|loadLawSet/.test(helper),

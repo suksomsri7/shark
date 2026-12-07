@@ -1,0 +1,112 @@
+// qc-hr-main-merge-set.mts — the "main-merge port set" predicate (ticket MAIN-MERGE Step B · controller ruling R5, 4 Dec 2026) · ⚠️ ORACLE-EDIT only
+//   No DB, no suite import — node built-ins + git only. Composed into the seam the older file/hunk judges already call (qc-hr-tenant-v2-set: tv2View / tv2Only / tv2Accepts …).
+//   The set, all of it independent of a moving merge-base:
+//   (a) PORT lines — in hr/actions.ts and hr/payroll-actions.ts: ADD-ONLY lines that each carry "HR HF-TENANT ▸ merge port" and "◂" (taken out of both texts = "view");
+//   (b) MAIN'S FILES — a file whose working text is byte-equal to its blob at the pinned merge parent origin/main 58c828d82 (or absent on both = main's deletion);
+//   (c) RESOLVED files — the 16 files the merge commit e0de81e77 left different from BOTH parents (3 conflict files resolved as both sides + 13 auto-merges),
+//       accepted only byte-equal to their blob at that pinned merge commit;
+//   (d) the two already-applied migration files edited by item 4, by sha256[:16] of the working text;
+//   (e) this ticket's oracle files by name · older oracle files edited for it when every added line of every hunk carries "ORACLE-EDIT (HR MAIN-MERGE".
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const ROOT = process.cwd();
+const H = "src/lib/modules/hr/";
+export const MM_MARK = "HR HF-TENANT ▸ merge port", MM_END = "◂", MM_OE = "ORACLE-EDIT (HR MAIN-MERGE";
+/** pinned commits: origin/main as merged · the merge commit · its first parent (session/hr before the merge) · the builder's head */
+export const MM_MAIN = "58c828d82aee6c342827bc3d2abc3c602c1a1981", MM_MERGE = "e0de81e7715c", MM_OURS = "222b68013793", MM_BUILD_HEAD = "e78c795e8";
+export const MM_PORT: readonly string[] = [`${H}actions.ts`, `${H}payroll-actions.ts`];
+/** differs from both parents at the merge commit (git: diff ^1 ∩ diff ^2), minus the two port files */
+export const MM_RESOLVED: readonly string[] = [
+  "docs/api/ACCOUNT-API.md", "scripts/crm-cron.mts", "scripts/fitness.mts", "scripts/gen-account-api-docs.mts", "src/app/app/layout.tsx", "src/app/developers/page.tsx",
+  "src/components/account-v2/ConnectionsPanel.tsx", "src/lib/ai/plans.ts", "src/lib/ai/proposals.ts", "src/lib/ai/skills.ts", "src/lib/ai/tool-access.ts", "src/lib/ai/tools.ts",
+  "src/lib/core/scope.ts", "src/lib/env.ts", "src/lib/modules/account/connections.ts", "src/lib/staff/service.ts",
+];
+/** item 4: the two edited applied migration files → sha256[:16] after the edit (before: b93df1f99b39d1d8 · 95fb5ad171abc2e3) */
+export const MM_MIG: Readonly<Record<string, string>> = {
+  "prisma/migrations/20261202000000_hr_payroll_run_live_unique/migration.sql": "afa054a84bc60e17",
+  "prisma/migrations/20270112000000_hr_tenant_scoped_unique_keys/migration.sql": "d93dd4f6a52e73d9",
+};
+export const MM_ORACLES: readonly string[] = ["scripts/qc-hr-main-merge.mts", "scripts/qc-hr-main-merge-lib.mts", "scripts/qc-hr-main-merge-set.mts", "scripts/qc-hr-retired.mts"];
+/** older oracle files that carry an ORACLE-EDIT of this ticket (every added line marked) — filled as they are edited */
+export const MM_EDITED: readonly string[] = ["tenant-v2-set", "priv-3", "h3.9", "h4.2-lib", "h4.3-lib", "set-1", "vis-5a", "vis-5d", "vis-5-lib", "vis-5e-b-lib"].map((x) => `scripts/qc-hr-${x}.mts`);
+
+export const mmMarked = (line: string) => line.includes(MM_MARK) && line.includes(MM_END);
+export const mmIsPort = (f: string) => MM_PORT.includes(f);
+/** text with the port lines taken out (other files: unchanged) */
+export const mmView = (f: string, text: string | null | undefined): string => (mmIsPort(f) ? (text ?? "").split("\n").filter((l) => !mmMarked(l)).join("\n") : text ?? "");
+/** port lines of the base text that the new text no longer has (add-only: a port line may not disappear unseen) */
+export function mmLost(f: string, baseText: string | null | undefined, nowText: string): string[] {
+  if (!mmIsPort(f)) return [];
+  const left = nowText.split("\n").filter(mmMarked), out: string[] = [];
+  let i = 0;
+  for (const l of (baseText ?? "").split("\n").filter(mmMarked)) { const j = left.indexOf(l, i); if (j < 0) out.push(l.trim().slice(0, 80)); else i = j + 1; }
+  return out;
+}
+export const mmOracleEditHunkOk = (h: { added: string[]; removed: string[] }) => h.added.length > 0 && h.added.every((l) => l.includes(MM_OE));
+
+// ── git-backed ──
+const git = (a: string[]): string | null => { try { return execFileSync("git", a, { cwd: ROOT, encoding: "utf8", maxBuffer: 64 << 20, stdio: ["ignore", "pipe", "ignore"] }); } catch { return null; } };
+const nowText = (f: string): string | null => (existsSync(join(ROOT, f)) ? readFileSync(join(ROOT, f), "utf8") : null);
+const at = (rev: string, f: string) => git(["show", `${rev}:${f}`]);
+export const mmSha16 = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 16);
+/** the one path origin/main deleted since the merge-base 4d6ef6ee7 (git diff --diff-filter=D) — a path absent on both sides is main's deletion only when it is listed here */
+export const MM_MAIN_DELETED: readonly string[] = ["apps/mobile/app/(app)/secretary/staff/invite.tsx"];
+/** (b) text-level: main's file = byte-equal to main's blob · both absent = main's deletion, only for a listed path (a V2 file deleted later is NOT main's) */
+export const mmMainTexts = (mainText: string | null, now: string | null, f = "") => (mainText === null ? now === null && MM_MAIN_DELETED.includes(f) : mainText === now);
+export const mmIsMainFile = (f: string) => !mmIsPort(f) && !(f in MM_MIG) && mmMainTexts(at(MM_MAIN, f), nowText(f), f);
+/** (c) */
+export const mmIsResolved = (f: string) => MM_RESOLVED.includes(f) && nowText(f) !== null && nowText(f) === at(MM_MERGE, f);
+/** (d) */
+export const mmIsMigration = (f: string) => f in MM_MIG && nowText(f) !== null && mmSha16(nowText(f)!) === MM_MIG[f];
+/** (e) */
+export const mmIsOracle = (f: string) => MM_ORACLES.includes(f);
+/** file-level acceptance for "changed files" judges — (b) ∨ (c) ∨ (d) ∨ (e by name); port files and edited oracles are judged on views / hunks by the caller */
+export const mmFileAccepts = (f: string) => mmIsOracle(f) || mmIsMigration(f) || mmIsResolved(f) || mmIsMainFile(f);
+/** a `changedVsBase` answer ("unchanged" | "changed: a,b" | other) with the accepted files taken out */
+export const mmRest = (list: string): string => { if (!list.startsWith("changed: ")) return list; const left = list.slice(9).split(",").filter((f) => !mmFileAccepts(f)); return left.length ? `changed: ${left.join(",")}` : "unchanged"; };
+/** why a file is accepted (for notes / detail strings) */
+export const mmWhy = (f: string) => (mmIsOracle(f) ? "oracle" : mmIsMigration(f) ? "item-4 migration" : mmIsResolved(f) ? "resolved at the merge" : mmIsMainFile(f) ? "main's file" : "");
+
+// ── negative controls (pure / on pinned git objects — run by qc-hr-main-merge check P1) ──
+export function mmControls(): { accepted: string[]; refused: string[]; problems: string[] } {
+  const accepted: string[] = [], refused: string[] = [], problems: string[] = [];
+  const say = (ok: boolean, good: boolean, what: string) => (ok === good ? (good ? accepted : refused) : problems).push(`${what}${ok === good ? "" : good ? " REFUSED" : " ACCEPTED"}`);
+  const M = ` // ${MM_MARK} — control ${MM_END}`;
+  for (const f of MM_PORT) {
+    const b = at(MM_OURS, f), n = at(MM_BUILD_HEAD, f), nm = f.split("/").pop()!;
+    if (b === null || n === null) { problems.push(`${nm}: missing at a pin`); continue; }
+    const only = (x: string) => mmView(f, x) === mmView(f, b) && mmLost(f, b, x).length === 0 && x !== b;
+    say(only(n), true, `${nm}: builder's text = first parent + ${n.split("\n").filter(mmMarked).length} port line(s)`);
+    const ls = n.split("\n"), mid = Math.floor(ls.length / 2), k = ls.findIndex(mmMarked);
+    say(only([...ls.slice(0, mid), "const mmControl = 1;", ...ls.slice(mid)].join("\n")), false, `${nm}: unmarked added line`);
+    say(only([...ls.slice(0, mid), `${ls[mid]}${M}`, ...ls.slice(mid + 1)].join("\n")), false, `${nm}: marked line replacing a line (changed line)`);
+    say(only([...ls.slice(0, mid), ...ls.slice(mid + 1)].join("\n")), false, `${nm}: deleted line`);
+    const gone = [...ls.slice(0, k), ...ls.slice(k + 1)].join("\n");
+    say(mmLost(f, n, gone).length === 0, false, `${nm}: port line of the base removed again`);
+  }
+  // (b) main's files — on texts
+  const sample = "src/lib/modules/calendar/agenda.ts", mainT = at(MM_MAIN, sample);
+  say(mainT !== null && mmMainTexts(mainT, mainT), true, "main file: byte-equal to origin/main");
+  say(mmMainTexts(mainT, `${mainT ?? ""}\n// touched after the merge\n`), false, "main file altered after the merge");
+  say(mmMainTexts(at(MM_MAIN, "src/lib/modules/hr/zz-sneak.ts"), "export const x = 1;\n"), false, "non-main new file sneaking in");
+  say(mmMainTexts(at(MM_MAIN, `${H}lifecycle.ts`), `${at(MM_BUILD_HEAD, `${H}lifecycle.ts`) ?? ""}`), false, "V2-only file passed off as main's");
+  say(mmMainTexts(null, null, MM_MAIN_DELETED[0]), true, "main's deletion: the listed path, absent on both sides");
+  say(mmMainTexts(at(MM_MAIN, `${H}lifecycle.ts`), null, `${H}lifecycle.ts`), false, "V2-only file deleted later passed off as main's deletion");
+  say(at(MM_MAIN, MM_MAIN_DELETED[0]!) === null && at(MM_OURS, MM_MAIN_DELETED[0]!) !== null, true, "the listed deletion: on the first parent, not on origin/main");
+  // (c) resolved
+  for (const f of MM_RESOLVED) { const m = at(MM_MERGE, f), a = at(MM_OURS, f), b = at(MM_MAIN, f); if (m === null || m === a || m === b) problems.push(`${f}: not a both-sided file at the merge commit`); }
+  say(MM_RESOLVED.length === 16, true, "resolved list = the 16 files differing from both parents");
+  say(MM_RESOLVED.includes("src/lib/modules/hr/service.ts"), false, "a file outside the resolved list");
+  { const f = "src/app/app/layout.tsx", m = at(MM_MERGE, f) ?? ""; say(`${m}\n// later edit\n` === m, false, "resolved file altered after the merge"); }
+  // (d) migrations
+  for (const [f, want] of Object.entries(MM_MIG)) { const n = at(MM_BUILD_HEAD, f) ?? ""; say(mmSha16(n) === want, true, `${f.split("/")[2]!.slice(0, 14)}: item-4 text`); say(mmSha16(`${n}\n-- x\n`) === want, false, `${f.split("/")[2]!.slice(0, 14)}: edited again`); say(mmSha16(at(MM_OURS, f) ?? "") === want, false, `${f.split("/")[2]!.slice(0, 14)}: text before item 4`); }
+  // (e) oracles
+  say(MM_ORACLES.includes("scripts/qc-hr-main-merge-x.mts"), false, "unlisted oracle file");
+  say(mmOracleEditHunkOk({ added: ["const x = 1;"], removed: [] }), false, "older oracle: unmarked hunk");
+  say(mmOracleEditHunkOk({ added: [`a // ${MM_OE} · controller) ◂`, "b"], removed: [] }), false, "older oracle: hunk with one unmarked added line");
+  say(mmOracleEditHunkOk({ added: [], removed: ["x"] }), false, "older oracle: pure deletion");
+  return { accepted, refused, problems };
+}

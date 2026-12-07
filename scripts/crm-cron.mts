@@ -84,6 +84,8 @@ await import("@/lib/modules/crm/emails-job");
 await import("@/lib/modules/crm/scoring-job");
 // HR H2.5 ▸ งานรายนาที "hr.attendance" (เตือนยังไม่เข้างาน/ไม่มา + ปิดผลการลงเวลารายวัน ทุก 5 นาที · Q2) — ลงทะเบียนตอน import ◂
 await import("@/lib/modules/hr/attendance-job");
+// CAL1.4 ▸ งานรายนาที "calendar.fire" (เตือนส่วนตัวของเลขา) + CAL1.5 "calendar.brief" — ลงทะเบียนตอน import ◂
+await import("@/lib/modules/calendar/jobs");
 
 let code = 0;
 try {
