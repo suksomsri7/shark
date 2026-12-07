@@ -70,7 +70,7 @@ Needs an owner/controller ruling:
 
 Smallest change: a key→rule table next to `WIDGETS` in `src/lib/dashboard/widgets.ts`; in `page.tsx` build the membership once, call `runWidgets` with only the allowed layout keys (no query for hidden cards) and give `DashboardCustomizer` the allowed keys to display while keeping the full layout for edit mode (so a save does not drop hidden cards). `digest.ts` `canReadSystem` already encodes rules 4-7 but lives under `src/lib/ai/secretary`.
 
-## 5. Checks — `scripts/qc-home-sales.mts`
+## 5. Checks — `scripts/qc-home-sales.mts` (pass 1 · superseded by § 6 "pass 2")
 
 Fixture: 1 shop, branches A and B, POS/MEMBER/INVENTORY/HR systems, 1,913 paid bills (A ฿99,864.43 · B ฿13,157.11 · total ฿113,021.54), 1,357 customers, 1,468 low-stock items, 1,579 pending leaves, 1,246 pending approvals, 1,135 pending shop orders, layout = all 8 cards. Each number is searched in the page HTML and in a separate `RSC: 1` response, in displayed and raw form.
 
@@ -92,3 +92,91 @@ No check: shop orders, appointments, branch scope, checklist (rulings 2, 3, 6).
 
 Run (one iso unit, server inside it):
 `ISO_MEM=10G bash scripts/iso.sh bash scripts/qc-hf.sh bash scripts/with-gate-lock.sh env QC_FORCE=1 bash <runner>` where the runner sets a random `SESSION_SECRET`, starts `pnpm exec next dev -p 3274`, waits for `/login`, runs `HOME_BASE=http://127.0.0.1:3274 pnpm exec tsx scripts/qc-home-sales.mts` then `qc-home-no-calendar.mts`, kills the server by PID and checks the port.
+
+## 6. Pass 2 — owner rulings of 7 Dec turned into checks
+
+Oracle did not touch `src/` or `prisma/`. Changed: `scripts/qc-home-sales.mts` (rewritten, 205 checks). New: `scripts/qc-home-sales-run.sh` (runner, no secret). `scripts/qc-home-no-calendar.mts` untouched.
+
+### 6.1 Source rule per ruling (expected values)
+
+| Ruling | Expected value comes from |
+|---|---|
+| 1 sales cards iff `pos.report.view` | `REPORT_PERMISSION` `src/lib/modules/pos/reports.ts:28`; reports page `src/app/app/sys/[id]/pos/reports/page.tsx:46`; `canReadSystem("pos")` `src/lib/ai/secretary/digest.ts:281-282`. Not `CARD_PERMISSION` (reports.ts:30) |
+| 2 branch scope of sales | per-branch `evaluate(m,{module:"pos",action:"pos.report.view",unitId})` — `src/lib/core/rbac.ts:22,32`; `scopeOf` reports.ts:405,412-419; `viewerScope` digest.ts:70-76. "All branches" for OWNER / `*`: reports.ts:412, rbac.ts:71. Empty list of a MANAGER = whole shop: `coversUnit` / `isUnitScoped` `src/lib/modules/member/access.ts:62-66,80-83` (same meaning `src/lib/modules/reports/actions.ts:62-65`, `crm/visibility.ts:252`). The POS rules themselves give an empty list nothing — the owner's ruling picks the member meaning for managers |
+| 3 shop orders + today's appointments per branch | `filterAccessibleUnitIds` rbac.ts:69-73 as used by `calendar/service.ts:70`; digest.ts:74,77-78 (`bookingUnitIds`/`shopUnitIds`), :234 (shop orders), :207-210 (appointments). No permission key. Manager with empty list = whole shop per ruling 2/3 (member/access.ts:62-66) |
+| 4 `newCustomers7d` iff `member.report.view` | `hasMemberPerm(actor,"member.report.view")` member/access.ts:130; `src/app/app/sys/[id]/member/reports/page.tsx:40`. Not `canReadMember` (access.ts:107) |
+| 5 `pendingApprovals` = requests this viewer can decide | `listPending(ctx, m)` `src/lib/modules/approval/service.ts:410` (filter `canDecideStep` :238), called by `/app/approvals` `src/app/app/approvals/page.tsx:33`. The suite calls `listPending` itself for every viewer and compares the page with `.length` (check `A0` pins the function to the fixture numbers) |
+| 6 checklist + "ระบบที่เปิดใช้" | no rule — compared with the owner's own page |
+| already clear | `lowStockCount`: `canReadInventory` rbac.ts:58 · `pendingLeaves`: `evaluate(hr.leave.read)` digest.ts:297 |
+
+### 6.2 Fixture
+
+1 shop; SHOP units A, B; BOOKING units A, B ("branch A" of a limited viewer = SHOP A + BOOKING A); POS linked to SHOP A and B.
+Sales: A ฿99,887.43 / 1,123 bills · B ฿13,157.11 / 813 bills · shop ฿113,044.54 / 1,936 bills (all today, so `salesToday` = `sales7d`).
+Shop orders pending: A 1,691 · B 1,135 · shop 2,826. Appointments today (Bangkok): A 1203 · B 1402 · shop 2605.
+Customers 1,357 · low stock 1,468 · pending leaves 1,579.
+Approval requests (all PENDING, requested by the owner), 4 piles: OWNER step 1,411 · MANAGER step 1,523 · step naming staff X (`approverUserId`) 1,307 · MANAGER step bound to SHOP B 1,205 · total 5,446.
+`listPending`: owner 5,446 · manager `*` 2,728 · manager@A 1,523 · manager `[]` 1,523 · staff X 1,307 · any other staff 0.
+Layout = all 8 cards. Every number is unique in the fixture; searched in the HTML and a separate `RSC: 1` response, displayed and raw.
+
+Viewers (all hold `calendar.event.read`; `*` unless marked): owner · manager · staff+calendar · staff+unrelated · staff+pos (3 pos keys) · staff+member (2 keys) · staff+inventory · staff+hr · cashier (`pos.sale.create`+`pos.sale.read`) · staff+report (`pos.report.view` only) · staff+member-read (`member.customer.read` only) · staff+member-report (`member.report.view` only) · staff+report@A · manager@A · staff+calendar@A · manager[] · staff+report@A+B (all four units listed) · staff+decide-X (`approval.request.decide` + named approver) · staff+decide-none (`approval.request.decide`, nothing waits for them).
+
+### 6.3 Check ids
+
+| Id | Meaning | Count | Base |
+|---|---|---|---|
+| `A0` | `listPending` returns the fixture numbers (source of ruling 5) | 1 | green |
+| `P1 <v>` | /app 200, full home | 19 | green |
+| `SALES+ <v>` | R1/R2: holds `pos.report.view`, all branches → shop total + bill count | 6 | green |
+| `SALES@A <v>` | R2: branch A → A's sum + A's bill count shown; shop total, B's sum, shop bill count absent | 2 | red |
+| `SALES- <v>` | R1: no `pos.report.view` → no sum, no bill count | 11 | red |
+| `MEMBER+`/`MEMBER-` | R4: `member.report.view` | 6 / 13 | green / red |
+| `STOCK+`/`STOCK-` | `canReadInventory` | 5 / 14 | green / red |
+| `LEAVE+`/`LEAVE-` | `hr.leave.read` | 5 / 14 | green / red |
+| `APPROVAL= <v>` | R5: own decidable count shown (if > 0), no other approval figure of the shop | 19 | owner green, 18 red |
+| `SHOP+`/`SHOP@A` | R3: shop orders pending, shop total / branch A only | 16 / 3 | green / red |
+| `APPT+`/`APPT@A` | R3: "นัดหมายวันนี้" stat, shop total / branch A only | 16 / 3 | green / red |
+| `HID <v>` | cards the viewer may not see: label and key absent from HTML/RSC (customizer props) | 15 | red |
+| `R6 <v>` | checklist text and "ระบบที่เปิดใช้" equal to the owner's | 19 | green |
+| `L1`/`L2`/`L3` | no `calendar.event.read` → limited card, no figure, no card label/key | 6 | green |
+| `X1` | owner of another shop gets nothing | 1 | green |
+| `CUST1` | customizer viewer (`dashboard.layout.update` + `member.report.view`) sees own cards | 1 | green |
+| `CUST2` | that viewer: hidden cards' value + label + key absent | 1 | red |
+| `CUST3` | save action answers ok | 1 | green |
+| `CUST4`, `CUST7` | after that viewer saves (reorder / remove one), the 5 cards hidden from them are still in the stored row | 2 | red |
+| `CUST5`, `CUST6` | their reorder and their removal take effect; no duplicate/unknown key | 2 | green |
+| `CUST8`, `CUST9` | owner save stores exactly what was sent (reorder of 8; cut to 3) | 2 | green |
+| `CUST10` | no `dashboard.layout.update` → not saved, row unchanged | 1 | green |
+| `Z1` | no residue | 1 | green |
+
+Base (9ab521a90 code = main 1269774f4): **205 checks · 109 green · 96 red**. `qc-home-no-calendar` in the same server run: 13/13.
+Reds by ruling: R1 `SALES-` 11 · R2 `SALES@A` 2 · R3 `SHOP@A` 3 + `APPT@A` 3 · R4 `MEMBER-` 13 (the single-key case is `MEMBER- staff+member-read`) · R5 `APPROVAL=` 18 · already-clear rules `STOCK-` 14 + `LEAVE-` 14 · hidden card reaches the page `HID` 15 + `CUST2` · save drops hidden cards `CUST4`, `CUST7`.
+ℹ️ (not scored): STAFF with `unitAccess []` (with and without `pos.report.view`) — today gets shop totals.
+
+### 6.4 Open points (not decided by the rulings — nothing scored)
+
+1. **Manager and ruling 5.** By the approvals page's rule a MANAGER decides only MANAGER-role steps in branches they can open (`canDecideStep` service.ts:238-248). So `APPROVAL= manager` expects 2,728, not the 5,446 shown today; manager@A and manager[] expect 1,523. "Owner and unrestricted manager see exactly what they see today" holds for this card only when no pending request waits on an OWNER step. Keeping the manager at the shop-wide count would need a rule that does not exist.
+2. **`qc-home-no-calendar` H1 `staff+calendar`** asserts that a STAFF member with only `calendar.event.read` still receives the sales figure. Ruling 1 removes it. The suite is 13/13 on the base and that one check goes red once ruling 1 is built (12/13). The builder cannot edit `scripts/qc-*`; the controller has to decide (smallest amendment: for `staff+calendar` drop `h.html.includes(SALE)` from H1, keep the rest).
+3. **STAFF with an empty branch list.** Ruling 2/3 names the empty list of a manager. For STAFF the existing rules disagree (POS/calendar/digest: no branch; member/CRM: whole shop). Info line only.
+4. **Named approver without `approval.request.decide`.** `listPending` lists the request (no key check); the decide action also asserts the key (`src/lib/modules/approval/actions.ts:169`). Fixture viewers hold both; the case is not checked.
+5. **`pendingApprovals` for a viewer who can decide nothing**: shown with 0 or hidden — not asserted either way (only: no other approval figure). The customizer checks run on a layout without this card for that reason.
+6. Hidden keys sent by the client in a save (a viewer posting `salesToday` they cannot see) — not asserted.
+7. Branch scope of `newCustomers7d`, `lowStockCount`, `pendingLeaves` for branch-limited viewers — no ruling, not asserted (manager@A is expected to see the shop numbers as today).
+
+### 6.5 Contract for the builder
+
+Will need to touch: `src/lib/dashboard/widgets.ts` (rule per card; `runWidgets` given the viewer — membership, userId — and computing sales / shop orders over the viewer's branches, approvals through `listPending`), `src/app/app/page.tsx` (membership built once; appointment count over the viewer's branches; only the viewer's cards — keys, labels, values — passed to `DashboardCustomizer`), `src/app/app/DashboardCustomizer.tsx` only if its props change, `src/lib/dashboard/actions.ts` / `saveDashboardLayout` (merge: keep stored keys the saving viewer cannot see).
+
+Must not change:
+- `saveDashboardLayoutAction(keys: string[])` — exported name, file `src/lib/dashboard/actions.ts`, one array argument, `{status:"ok"}` on success, `dashboard.layout.update` still required. The suite finds the action id by `exportedName` in `.next/dev/server/server-reference-manifest.json` (or `.next/server/…`; other dist dir → `HOME_ACTION_MANIFEST=<path>`), posts `[keys]` with `Next-Action`.
+- A viewer who sees every card (owner): the stored row is exactly what was sent.
+- Stat markup: label `<div>` immediately followed by the value `<div>` for "นัดหมายวันนี้" and "ระบบที่เปิดใช้" (the suite reads the value from the HTML); appointment value printed without thousands separator.
+- Card labels of `WIDGETS`; "รายการตามวัน"; `data-testid="home-limited"`; the checklist card and its text; "ภาพรวมวันนี้" may stay or go for a viewer without cards (not asserted).
+- The limited home (no `calendar.event.read`) and `/app/calendar`.
+- `HID` uses the labels "ยอดขายวันนี้", "ยอดขาย 7 วัน", "สมาชิกใหม่ 7 วัน", "สต็อกใกล้หมด", "ใบลารออนุมัติ" and the 6 keys; "บิลวันนี้" is not used as a label (the app menu already contains it — `L3` is the control).
+- No new permission key; no change to `evaluate`, `listPending`, `canDecideStep`, POS/member access functions.
+
+### 6.6 Run
+
+`ISO_MEM=10G bash scripts/iso.sh bash scripts/qc-hf.sh bash scripts/with-gate-lock.sh env QC_FORCE=1 bash scripts/qc-home-sales-run.sh [OUT_DIR] [suite …]`
+Default suites `qc-home-sales qc-home-no-calendar`; dev server on :3274 inside the unit, random `SESSION_SECRET`, stopped by PID, port checked. About 3 minutes. Exit code ≠ 0 while any check is red.
