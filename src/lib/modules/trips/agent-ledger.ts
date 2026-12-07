@@ -8,7 +8,9 @@
 //    AgentCommission   ไม่แตะในรอบ a1 — INSERT/UPDATE = trips/agency-booking.ts · trips/agency-cancel.ts (a3/a4)
 //    SellBasket        ไม่แตะในรอบ a1 — ตะกร้ายืนยันของเอเจนซี่ = trips/agency-booking.ts (a3)
 //    AuditLog          แถว `agency.approval.consumed` (การใช้คำอนุมัติครั้งเดียว) — ไฟล์นี้ · audit USER ของบริการร้าน = agency/agent-money.ts (a2)
-// 🔴 ลำดับล็อก (§4.1 · มติ §11 R-2 R-4): ผู้กระทำ STAFF/SYSTEM → L0 AgentAccount อ่านไม่ล็อก → ตรวจคำอนุมัติผ่าน facade approval (การเชื่อมต่อที่สอง · ก่อนแตะหัวสมุด) →
+// 🔴 คำอนุมัติสองขั้น (มติ §12 U-1): ผู้เรียกเรียก verifyAgentLedgerApproval (นอก tx · facade approval) แล้วส่งใบพิสูจน์ในรายการ (`approval`) —
+//    ตัวเขียนไม่เรียก facade และไม่ขอการเชื่อมต่ออื่นเลย (ยกเว้น logOps ของทาง INTEGRITY)
+// 🔴 ลำดับล็อก (§4.1 · มติ §11 R-4 · §12 U-1): ผู้กระทำ STAFF/SYSTEM → L0 AgentAccount อ่านไม่ล็อก → ใบพิสูจน์ (บริสุทธิ์ + อ่าน ApprovalRequest บน tx) →
 //    หัวสมุด INSERT ON CONFLICT → 2f หัวสมุด FOR UPDATE (หลังชั้นอื่นทั้งหมดของผู้เรียก) → กันซ้ำ → guard → SAVEPOINT → advisory approval:<id> + แถว consumed (tx เดียวกัน) →
 //    UPDATE หัวสมุด → INSERT รายการ (คืนไม่ครบ ⇒ ROLLBACK TO SAVEPOINT แล้วโยน) · ขณะถือ 2f ไม่ขอการเชื่อมต่อที่สอง (ยกเว้น logOps ของทาง INTEGRITY) · ไม่มีทางใดถือ 2f แล้วขอชั้นต่ำกว่า
 // 🔴 replay (มติ §11 R-7): คีย์เดิม + ทุกช่องเดิม ⇒ entries[].replayed = true + id/seq ของแถวเดิม · balanceSatang/lastSeq = ค่าปัจจุบันของหัวสมุด (ไม่ใช่ค่าหลังรายการเดิม)
@@ -39,19 +41,21 @@ const BOOKING_REFS: Readonly<Partial<Record<LedgerKind, readonly string[]>>> = {
   CHARGE: ["bookingId", "unitId"], CHARGE_PASS_THROUGH: ["bookingId", "unitId"], CANCELLATION: ["bookingId", "unitId", "refEntryId"],
   COMMISSION_NETTED: ["bookingId", "unitId", "commissionId"], COMMISSION_VAT: ["bookingId", "unitId", "commissionId"], WHT_GROSSUP: ["bookingId", "unitId", "commissionId"],
 };
-const FIELDS = ["kind", "amountSatang", "unitId", "tender", "reference", "receivedAt", "approvalId", "reasonCode", "reason", "idempotencyKey", "bookingKind", "bookingId", "commissionId", "refEntryId"] as const;
+const FIELDS = ["kind", "amountSatang", "unitId", "tender", "reference", "receivedAt", "approvalId", "reasonCode", "reason", "idempotencyKey", "bookingKind", "bookingId", "commissionId", "refEntryId", "approval"] as const;
 /** ช่องที่ชนิดนั้นใช้ได้ (นอกเหนือ kind/amountSatang/idempotencyKey/unitId) — ช่องอื่นที่มีค่า ⇒ VALIDATION REFS */
 const ALLOWED: Readonly<Record<string, readonly string[]>> = {
-  PAYMENT: ["tender", "reference", "receivedAt"], WALLET_TOPUP: ["tender", "reference", "receivedAt"], REFUND_TO_AGENT: ["tender", "reference", "receivedAt", "approvalId", "reasonCode", "reason"],
-  ADJUSTMENT: ["approvalId", "reasonCode", "reason"],
+  PAYMENT: ["tender", "reference", "receivedAt"], WALLET_TOPUP: ["tender", "reference", "receivedAt"], REFUND_TO_AGENT: ["tender", "reference", "receivedAt", "approvalId", "reasonCode", "reason", "approval"],
+  ADJUSTMENT: ["approvalId", "reasonCode", "reason", "approval"],
 };
 
 export type LedgerEntryIn = {
   kind: string; amountSatang: number; idempotencyKey: string; unitId?: string | null; tender?: string | null; reference?: string | null; receivedAt?: Date | string | null;
-  approvalId?: string | null; reasonCode?: string | null; reason?: string | null; bookingKind?: string | null; bookingId?: string | null; commissionId?: string | null; refEntryId?: string | null;
+  approvalId?: string | null; reasonCode?: string | null; reason?: string | null; bookingKind?: string | null; bookingId?: string | null; commissionId?: string | null; refEntryId?: string | null; approval?: ApprovalProof | null;
 };
+/** ใบพิสูจน์คำอนุมัติ (มติ §12 U-1) — ได้จาก verifyAgentLedgerApproval ที่ผู้เรียกเรียก "ก่อนเปิด tx" · ข้อมูลล้วน */
+export type ApprovalProof = { approvalId: string; entityId: string; decidedById: string };
 type Entry = { kind: LedgerKind; amountSatang: number; idempotencyKey: string; unitId: string | null; tender: string | null; reference: string | null; receivedAt: Date | null;
-  approvalId: string | null; reasonCode: string | null; reason: string | null; bookingKind: string | null; bookingId: string | null; commissionId: string | null; refEntryId: string | null };
+  approvalId: string | null; reasonCode: string | null; reason: string | null; bookingKind: string | null; bookingId: string | null; commissionId: string | null; refEntryId: string | null; proof: ApprovalProof | null };
 export type LedgerGuard = (before: { balanceSatang: bigint }) => string | null;
 /** replayed: true ⇒ id/seq = แถวเดิม · balanceSatang/lastSeq = หัวสมุดปัจจุบันเสมอ (ทั้งครั้งแรกและ replay · R-7) */
 export type PostLedgerValue = { entries: { id: string; seq: number; kind: string; amountSatang: number; replayed: boolean }[]; balanceSatang: number; lastSeq: number };
@@ -79,7 +83,7 @@ function shapeOf(raw: unknown, bookingKinds: boolean): Entry[] {
     const miss = need.find((k) => !has(k));
     if (miss) abort("VALIDATION", "REFS", { field: miss });
     const okExtra = facade ? ALLOWED[kind] : ["bookingKind", "bookingId", "commissionId", "refEntryId"];
-    const stray = ["tender", "reference", "receivedAt", "approvalId", "reasonCode", "reason", "bookingKind", "bookingId", "commissionId", "refEntryId"].find((k) => has(k) && !okExtra.includes(k));
+    const stray = ["tender", "reference", "receivedAt", "approvalId", "reasonCode", "reason", "bookingKind", "bookingId", "commissionId", "refEntryId", "approval"].find((k) => has(k) && !okExtra.includes(k));
     if (stray) abort("VALIDATION", "REFS", { field: stray });
     const str = (k: string, max: number) => {
       if (!has(k)) return null;
@@ -95,8 +99,12 @@ function shapeOf(raw: unknown, bookingKinds: boolean): Entry[] {
     const key = e.idempotencyKey;
     if (typeof key !== "string" || !/^[\x21-\x7e]{1,200}$/.test(key)) abort("VALIDATION", undefined, { field: "idempotencyKey" });
     if (has("bookingKind") && e.bookingKind !== "TRIP") abort("VALIDATION", undefined, { field: "bookingKind" });
+    if (facade && ENTITY_TYPE[kind] && !has("approval")) abort("VALIDATION", "REFS", { field: "approval" }); // U-1: ใบพิสูจน์จาก verifyAgentLedgerApproval (ตรวจหลังรูปค่าอื่น)
+    const pr = (has("approval") ? e.approval : null) as Rec | null;
+    if (pr !== null && (typeof pr !== "object" || !["approvalId", "entityId", "decidedById"].every((k) => typeof pr[k] === "string" && (pr[k] as string).length > 0 && (pr[k] as string).length <= 200) || pr.approvalId !== e.approvalId)) abort("VALIDATION", undefined, { field: "approval" });
+    const proof = pr ? { approvalId: String(pr.approvalId), entityId: String(pr.entityId), decidedById: String(pr.decidedById) } : null;
     out.push({ kind, amountSatang: amount, idempotencyKey: key as string, unitId: str("unitId", 128), tender, reference, receivedAt: at, approvalId: str("approvalId", 128), reasonCode, reason,
-      bookingKind: has("bookingId") ? "TRIP" : null, bookingId: str("bookingId", 128), commissionId: str("commissionId", 128), refEntryId: str("refEntryId", 128) });
+      bookingKind: has("bookingId") ? "TRIP" : null, bookingId: str("bookingId", 128), commissionId: str("commissionId", 128), refEntryId: str("refEntryId", 128), proof });
   }
   if (new Set(out.map((x) => x.idempotencyKey)).size !== out.length) abort("VALIDATION", undefined, { field: "idempotencyKey" });
   return out;
@@ -139,9 +147,9 @@ async function writeLedgerInTx(t: Tx, c: Ctx, agentAccountId: string, entries: E
     const n = await t.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS "n" FROM "BusinessUnit" WHERE "tenantId" = ${tenantId} AND "id" = ANY(${units}::text[])`;
     if ((n[0]?.n ?? 0) !== units.length) abort("VALIDATION", undefined, { field: "unitId" });
   }
-  // R-2: คำอนุมัติอ่าน/ตรวจก่อนแตะหัวสมุด (APPROVED เป็นสถานะปลายทาง ⇒ อ่านก่อนล็อกปลอดภัย) — ใต้ 2f เหลือ advisory + แถว consumed
+  // U-1: ใบพิสูจน์ตรวจบน tx นี้เท่านั้น (ไม่เรียก facade/ไม่ขอการเชื่อมต่อที่สอง) ก่อนแตะหัวสมุด — ใต้ 2f เหลือ advisory + แถว consumed
   const approvals = [...entries].filter((x) => x.approvalId !== null).sort((a, b) => String(a.approvalId).localeCompare(String(b.approvalId)));
-  for (const e of approvals) await checkApproval(c, agentAccountId, e);
+  for (const e of approvals) await proofCheckTx(t, c, agentAccountId, e);
   await t.$executeRaw`INSERT INTO "AgentBalance" ("agentAccountId", "tenantId", "updatedAt") VALUES (${agentAccountId}, ${tenantId}, ${c.clock.iso}::timestamp) ON CONFLICT ("agentAccountId") DO NOTHING`;
   // L1 = ชั้น 2f
   const head = (await t.$queryRaw<{ b: string; lastSeq: number; version: number }[]>`
@@ -198,16 +206,17 @@ async function writeLedgerInTx(t: Tx, c: Ctx, agentAccountId: string, entries: E
   return { entries: entries.map((e, i) => ({ id: ids[i], seq: first + i, kind: e.kind, amountSatang: e.amountSatang, replayed: false })), balanceSatang: Number(upd[0].b), lastSeq: upd[0].lastSeq };
 }
 
-/** §1.10 ตรวจคำอนุมัติ (ก่อนแตะหัวสมุด · facade approval = การเชื่อมต่อที่สอง): ผูกตรงทุกช่อง (entityId รวมคีย์ของรายการ · R-1) → ผู้อนุมัติ ≠ ผู้บันทึก (STAFF เท่านั้น · R-3) */
-async function checkApproval(c: Ctx, agentAccountId: string, e: Entry): Promise<void> {
-  const id = e.approvalId as string;
-  const bind = (await requestBindings({ tenantId: c.tenantId }, [id]))[id];
-  if (!bind) abort("NOT_FOUND");
-  if (bind.status !== "APPROVED") abort("FORBIDDEN", "APPROVAL_NOT_APPROVED");
+/** U-1 ใน tx: entityId คิดซ้ำจากรายการ = ใบพิสูจน์ (บริสุทธิ์) · ผู้อนุมัติ ≠ ผู้บันทึก · แถว ApprovalRequest ของร้านนี้มีจริง + APPROVED + ผูกตรง (คิวรีอ่านเดียวบน tx) */
+async function proofCheckTx(t: Tx, c: Ctx, agentAccountId: string, e: Entry): Promise<void> {
+  const p = e.proof as ApprovalProof;
   const entityId = agentLedgerEntityId({ kind: e.kind, tenantId: c.tenantId, agentAccountId, unitId: e.unitId, amountSatang: e.amountSatang, reasonCode: String(e.reasonCode), idempotencyKey: e.idempotencyKey });
-  if (bind.entityType !== ENTITY_TYPE[e.kind] || bind.entityId !== entityId || (bind.unitId ?? null) !== e.unitId || bind.amountSatang !== Math.abs(e.amountSatang)) abort("FORBIDDEN", "APPROVAL_MISMATCH");
-  const last = await lastDecisionOf({ tenantId: c.tenantId }, id);
-  if (!last || c.actor.kind !== "STAFF" || last.decidedById === c.actor.userId) abort("FORBIDDEN", last ? "APPROVAL_SELF" : "APPROVAL_NOT_APPROVED");
+  if (p.entityId !== entityId) abort("FORBIDDEN", "APPROVAL_MISMATCH");
+  if (c.actor.kind !== "STAFF" || p.decidedById === c.actor.userId) abort("FORBIDDEN", "APPROVAL_SELF");
+  const row = (await t.$queryRaw<{ status: string; entityType: string; entityId: string; unitId: string | null; amountSatang: number | null }[]>`
+    SELECT "status"::text AS "status", "entityType", "entityId", "unitId", "amountSatang" FROM "ApprovalRequest" WHERE "id" = ${p.approvalId} AND "tenantId" = ${c.tenantId}`)[0];
+  if (!row) abort("NOT_FOUND");
+  if (row.status !== "APPROVED") abort("FORBIDDEN", "APPROVAL_NOT_APPROVED");
+  if (row.entityType !== ENTITY_TYPE[e.kind] || row.entityId !== entityId || (row.unitId ?? null) !== e.unitId || row.amountSatang !== Math.abs(e.amountSatang)) abort("FORBIDDEN", "APPROVAL_MISMATCH");
 }
 /** §1.10 ใช้ครั้งเดียว (ใต้ 2f · tx เดียวกัน): advisory approval:<id> → ไม่มีแถว agency.approval.consumed ⇒ เขียนแถวนั้น · มี ⇒ APPROVAL_USED */
 async function consumeApprovalTx(t: Tx, c: Ctx, agentAccountId: string, e: Entry): Promise<void> {
@@ -240,6 +249,33 @@ export async function postAgentLedgerInTx(tx: unknown, ctx: unknown, input: unkn
 /** ชนิดของการจอง (ชุด CHARGE · PAYMENT ของรับยอดส่ง · CANCELLATION) — ผู้เรียกใน modules/trips เท่านั้น (a3/a4) · ไม่ส่งออกจาก index */
 export async function postBookingLedgerInTx(t: Tx, c: Ctx, agentAccountId: string, entries: LedgerEntryIn[], guard?: LedgerGuard): Promise<PostLedgerValue> {
   return writeLedgerInTx(t, c, agentAccountId, shapeOf({ entries }, true), guard);
+}
+
+// ═══════════════ §1.10 ตรวจคำอนุมัติก่อนเปิด tx (มติ §12 U-1) ═══════════════
+const VERIFY = z.object({ agentAccountId: z.string().trim().min(1).max(128), entry: z.object({ kind: z.enum(["REFUND_TO_AGENT", "ADJUSTMENT"]), amountSatang: z.number().int().min(-INT4_MAX).max(INT4_MAX),
+  unitId: z.string().trim().min(1).max(128).nullable().optional(), approvalId: z.string().trim().min(1).max(128), reasonCode: z.enum(REASON_CODES), idempotencyKey: z.string().regex(/^[\x21-\x7e]{1,200}$/) }) });
+/**
+ * ผู้เรียก (บริการ a2) เรียก "ก่อนเปิด tx" ที่จะเรียก postAgentLedgerInTx — อ่านผ่าน facade approval (นอก tx): ผูกคำขอ · APPROVED · ตรงรายการ (entityId R-1) · ผู้อนุมัติ ≠ ผู้บันทึก (STAFF)
+ * ผล = ใบพิสูจน์ { approvalId, entityId, decidedById } ⇒ ใส่ในรายการเป็น `approval` · คำอนุมัติร้านอื่น/ไม่มี ⇒ NOT_FOUND
+ */
+export async function verifyAgentLedgerApproval(ctx: unknown, input: unknown): Promise<SellResult<ApprovalProof>> {
+  const p = parseCtx(ctx);
+  if (!p.ok) return p;
+  const c = p.c;
+  if (c.actor.kind !== "STAFF") return fail("FORBIDDEN", "APPROVAL_STAFF_ONLY");
+  const v = VERIFY.safeParse(input);
+  if (!v.success) return fail("VALIDATION", undefined, { field: v.error.issues[0]?.path.join(".") || "(root)" });
+  const { agentAccountId, entry: e } = v.data;
+  const id = e.approvalId;
+  const bind = (await requestBindings({ tenantId: c.tenantId }, [id]))[id];
+  if (!bind) return fail("NOT_FOUND");
+  if (bind.status !== "APPROVED") return fail("FORBIDDEN", "APPROVAL_NOT_APPROVED");
+  const entityId = agentLedgerEntityId({ kind: e.kind, tenantId: c.tenantId, agentAccountId, unitId: e.unitId ?? null, amountSatang: e.amountSatang, reasonCode: e.reasonCode, idempotencyKey: e.idempotencyKey });
+  if (bind.entityType !== ENTITY_TYPE[e.kind] || bind.entityId !== entityId || (bind.unitId ?? null) !== (e.unitId ?? null) || bind.amountSatang !== Math.abs(e.amountSatang)) return fail("FORBIDDEN", "APPROVAL_MISMATCH");
+  const last = await lastDecisionOf({ tenantId: c.tenantId }, id);
+  if (!last) return fail("FORBIDDEN", "APPROVAL_NOT_APPROVED");
+  if (last.decidedById === c.actor.userId) return fail("FORBIDDEN", "APPROVAL_SELF");
+  return { ok: true, value: { approvalId: id, entityId, decidedById: last.decidedById } };
 }
 
 // ═══════════════ §1.10 ขอคำอนุมัติ ═══════════════

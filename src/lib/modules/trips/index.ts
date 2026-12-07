@@ -656,8 +656,8 @@ export type { RequestsReconcileResult } from "./jobs";
 
 // TRIPS A1.5 ▸ สมุดบัญชีเอเจนซี่ รอบ a1 (ใบสั่ง ledger/trips-briefs/A1.5.md §5.3 · มติ §10): ตัวเขียนเดียว (ชนิดที่ร้านบันทึก 4 ชนิด) · คำอนุมัติคืน/ปรับยอด ·
 //   ตัวอ่าน · งานกระทบยอด — ตัวเขียนชนิดของการจอง (postBookingLedgerInTx) และตัวคิดบริสุทธิ์ไม่ส่งออกจากที่นี่ (ใช้ภายใน trips · ข้อสอบ import ระดับไฟล์) ◂
-export { postAgentLedgerInTx, requestAgentLedgerApproval, agentLedgerFactsOf, agentLedgerPageOf } from "./agent-ledger";
-export type { PostLedgerValue, LedgerGuard, AgentLedgerFacts, AgentLedgerRow } from "./agent-ledger";
+export { postAgentLedgerInTx, requestAgentLedgerApproval, verifyAgentLedgerApproval, agentLedgerFactsOf, agentLedgerPageOf } from "./agent-ledger";
+export type { PostLedgerValue, LedgerGuard, ApprovalProof, AgentLedgerFacts, AgentLedgerRow } from "./agent-ledger";
 export { runAgentLedgerReconcile } from "./jobs";
 export type { AgentLedgerReconcileResult } from "./jobs";
 // ◂ TRIPS A1.5

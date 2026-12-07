@@ -963,23 +963,26 @@ export async function runAgentLedgerReconcile(now: Date, opts?: CapacityJobOpts)
   const offset = total ? (Math.floor(now.getTime() / 86_400_000) * SWEEP_PAGE_SIZE) % total : 0;
   const startId = (await prisma.$queryRaw<{ id: string }[]>`SELECT a."id" FROM "AgentAccount" a WHERE true ${tf} ORDER BY a."id" OFFSET ${offset} LIMIT 1`)[0]?.id ?? "";
   let cur = "", wrapped = false; // ช่วงแรก id ≥ startId · ช่วงหลัง (วนรอบ) id < startId
+  const seg = (w: boolean) => (w ? Prisma.sql`AND a."id" < ${startId}` : Prisma.sql`AND a."id" >= ${startId}`);
+  const take = (w: boolean, after: string, n: number) => prisma.$queryRaw<{ id: string }[]>`
+    SELECT a."id" FROM "AgentAccount" a WHERE a."id" > ${after} ${seg(w)} ${tf} ORDER BY a."id" LIMIT ${n}`;
   for (;;) {
     if (stopped(opts)) { out.more = true; break; }
-    const seg = wrapped ? Prisma.sql`AND a."id" < ${startId}` : Prisma.sql`AND a."id" >= ${startId}`;
-    const page = await prisma.$queryRaw<{ id: string }[]>`
-      SELECT a."id" FROM "AgentAccount" a WHERE a."id" > ${cur} ${seg} ${tf} ORDER BY a."id" LIMIT ${SWEEP_PAGE_SIZE}`;
-    if (!page.length) {
-      if (wrapped || !startId) break;
+    const page = await take(wrapped, cur, SWEEP_PAGE_SIZE);
+    if (page.length) cur = page[page.length - 1].id;
+    if (page.length < SWEEP_PAGE_SIZE && !wrapped && startId) { // U-2: ชนท้ายช่วง ⇒ วนต่อจากต้นช่วงจนเต็มหน้า
       wrapped = true;
-      cur = "";
-      continue;
+      const more = await take(true, "", SWEEP_PAGE_SIZE - page.length);
+      page.push(...more);
+      cur = more.length ? more[more.length - 1].id : "";
     }
-    cur = page[page.length - 1].id;
+    if (!page.length) break;
     out.checked += page.length;
     const suspects = await prisma.$queryRaw<LedgerDrift[]>(ledgerDriftSql(page.map((p) => p.id), since));
     for (const acc of [...new Set(suspects.map((s) => s.agentAccountId))]) {
       try { // ตรวจซ้ำใต้ FOR SHARE หัวสมุด (§4.1) — ผู้เขียนที่ค้างอยู่ commit แล้วจึงตัดสิน
         drifts.push(...(await prisma.$transaction(async (tx) => {
+          await tx.$executeRaw`SET LOCAL lock_timeout = '2s'`; // U-3: รอล็อกเกิน 2 วิ ⇒ ล้ม ⇒ WARN + ไปบัญชีถัดไป
           await tx.$queryRaw`SELECT 1 AS "x" FROM "AgentBalance" WHERE "agentAccountId" = ${acc} FOR SHARE`;
           return tx.$queryRaw<LedgerDrift[]>(ledgerDriftSql([acc], since));
         })));

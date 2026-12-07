@@ -80,3 +80,15 @@ J-5 ตั้ง `t2 = Date.now() − 500` แล้วนับรายงา�
 - typecheck 0 · fitness 54/54
 - M-1 a1.1: ยืนยันซ้ำ — `fromA15Lane(agency_a15)` = true, `fromA14Lane(agency_a14)` = false ⇒ แดงจากโฟลเดอร์ a14 ไม่ใช่ของใบนี้
 - ไม่ได้ยืนยัน: ข้อสอบยังไม่มีข้อตรึง R-2…R-6 (savepoint · รายการหมุนรายวัน · WARN · SYSTEM+approvalId) — ตรวจด้วยการอ่านโค้ด/typecheck เท่านั้น · หนี้ a3/a4 m-3 m-7 ตามมติ §11
+
+## รอบ 3 (8 ธ.ค. · มติ §12 U-1 U-2 U-3 · ไม่มีการเปลี่ยนสคีมา)
+- **U-1 คำอนุมัติสองขั้น**
+  - (1) `verifyAgentLedgerApproval(ctx, { agentAccountId, entry: { kind: "REFUND_TO_AGENT"|"ADJUSTMENT", amountSatang, unitId?, approvalId, reasonCode, idempotencyKey } })` → `SellResult<{ approvalId, entityId, decidedById }>` — `agent-ledger.ts:260` · ส่งออกจาก `trips/index.ts:659` · นอก tx (facade approval): ผูกคำขอ → APPROVED → entityId (R-1) + ชนิด/หน่วย/|ยอด| ตรง → ผู้อนุมัติ ≠ ผู้บันทึก (STAFF) · รหัส: NOT_FOUND · FORBIDDEN APPROVAL_NOT_APPROVED / APPROVAL_MISMATCH / APPROVAL_SELF / APPROVAL_STAFF_ONLY · VALIDATION field
+  - (2) รายการที่มี `approvalId` ต้องมี `approval: <ใบพิสูจน์>` (`approval.approvalId` = `approvalId`) — ไม่มี ⇒ `VALIDATION REFS field approval` (ตรวจหลังรูปค่าอื่น) · ชนิด `ApprovalProof` `:56`
+  - ใน tx (`proofCheckTx` `:209` เรียกที่ `:151` ก่อนแตะหัวสมุด): entityId คิดซ้ำ = ใบพิสูจน์ (บริสุทธิ์ `:212`) · `decidedById ≠ ผู้บันทึก` STAFF (`:213`) · อ่าน `ApprovalRequest` ร้านนี้หนึ่งคำสั่งบน tx (`:215` · ไม่มี ⇒ NOT_FOUND · ไม่ APPROVED ⇒ APPROVAL_NOT_APPROVED · ชนิด/entityId/หน่วย/ยอดไม่ตรง ⇒ APPROVAL_MISMATCH) · ใต้ 2f: advisory `approval:<id>` + consumed ครั้งเดียว (เดิม) · ตัวเขียนไม่เรียก facade/tenantDb/prisma อีกเลย (เหลือ logOps ของทาง INTEGRITY) · fitness ไม่มีกฎห้าม SQL ตาราง approval จาก trips (ตรวจ `scripts/fitness.mts`)
+  - R-3/R-4 คงเดิม (STAFF เท่านั้นเมื่อมีคำอนุมัติ · SAVEPOINT ครอบ consumed + หัวสมุด + INSERT)
+- **U-2** หน้าที่ชนท้ายช่วง id วนต่อจากต้นช่วงจนเต็ม 200 — `jobs.ts:973` (R6-1 เขียว: 200/วัน · หน้าต่าง 3 วันครอบ 450)
+- **U-3** tx ตรวจซ้ำ `SET LOCAL lock_timeout = '2s'` — `jobs.ts:985` · ล้ม ⇒ WARN ชื่อบัญชี + failed++ + ทำต่อ (R6-2 เขียว 2.2 วิ)
+- ข้อสอบที่ยังเรียกรูปเดิม (ส่ง approvalId อย่างเดียว · ไม่มีใบพิสูจน์) — แดงตามสัญญาใหม่ รอผู้เขียนข้อสอบ: A-3 A-4 A-5 A-6 A-7 A-8 A-9 R2-2 R2-3 R2-4 R3-1 R4-1 (ได้ `VALIDATION REFS field approval`) · R2-1 (ตรึงชื่อ `checkApproval` ในตัวเขียน — ตัวเขียนไม่มีขั้นอ่าน facade แล้ว) · รูปเรียกใหม่: `const pr = await verifyAgentLedgerApproval(ctx, { agentAccountId, entry })` ก่อนเปิด tx แล้ว `postAgentLedgerInTx(tx, ctx, { agentAccountId, entries: [{ ...entry, approval: pr.value }] })` · กรณีถอน/ไม่มี/ร้านอื่น/ผู้อนุมัติเอง: ตรวจได้ทั้งที่ verify (SellResult) และที่ตัวเขียน (ใบพิสูจน์ที่ verify แล้วแต่คำขอถูกถอนหลังจากนั้น ⇒ APPROVAL_NOT_APPROVED จากคิวรีบน tx)
+- ผล: a1.5a1 **84/97** (แดง 13 = รูปเรียกเดิมทั้งหมด ข้างบน · R6-1 R6-2 เขียว · J-5 เขียว) · typecheck 0 · fitness 54/54 · `/root/trips-runs/l4-a15a1-b3/summary.txt`
+- ไม่ได้ยืนยัน: R2-3 (พูล 1 การเชื่อมต่อ) ด้วยรูปเรียกใหม่ — ข้อสอบยังส่งรูปเดิม จึงยังไม่มีการวัดว่าตัวเขียนเสร็จได้ด้วยใบพิสูจน์เมื่อพูลเหลือ 1 (อ่านโค้ดแล้วไม่มีการเชื่อมต่อที่สอง) · ไม่ได้รันชุดอื่นรอบนี้
