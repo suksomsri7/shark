@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { requireTenant } from "@/lib/core/context";
 import { prisma } from "@/lib/core/db";
-import { evaluate } from "@/lib/core/rbac";
+import { evaluate, type MembershipCtx } from "@/lib/core/rbac";
 import { systemDef } from "@/lib/systems";
 import { activeAnnouncements } from "@/lib/announce/service";
 import { dismissAnnouncementAction } from "@/lib/announce/actions";
 import { onboardingChecklist } from "@/lib/platform/onboarding-drip";
-import { WIDGETS, getDashboardLayout, runWidgets } from "@/lib/dashboard/widgets";
+import { WIDGETS, getDashboardLayout, runWidgets, viewerBranchIds, visibleWidgetKeys } from "@/lib/dashboard/widgets";
 import { DashboardCustomizer } from "./DashboardCustomizer";
 import { getCalendarEventsAction } from "@/lib/modules/calendar/actions";
 import { CalendarDayNav } from "@/components/calendar/CalendarDayNav";
@@ -24,15 +24,13 @@ export default async function DashboardPage({
   const tenantId = auth.active.tenantId;
 
   // ไม่มีสิทธิ์ดูปฏิทินรวม (พนักงานที่ได้คีย์เฉพาะระบบ) — เดิม getCalendarEventsAction โยน ForbiddenError ทำหน้าแรกเป็น 500
-  // 🔴 การ์ดตัวเลขของร้าน (ยอดขาย/บิล/ใบลา) ยังไม่กรองตามสิทธิ์ ⇒ ผู้ใช้กลุ่มนี้ได้หน้าแรกที่ไม่มีตัวเลข และไม่ยิงคิวรีของร้าน
-  const canReadCalendar = evaluate(
-    {
-      role: auth.active.role,
-      unitAccess: auth.active.unitAccess as string[],
-      permissions: auth.active.permissions as Record<string, unknown>,
-    },
-    { module: "calendar", action: "calendar.event.read" },
-  );
+  // ผู้ใช้กลุ่มนี้ได้หน้าแรกที่ไม่มีตัวเลข และไม่ยิงคิวรีของร้าน (การ์ดตัวเลขของผู้ที่ผ่านด่านนี้กรองตามสิทธิ์ต่อการ์ด — HOME-SALES ด้านล่าง)
+  const membership: MembershipCtx = {
+    role: auth.active.role,
+    unitAccess: auth.active.unitAccess as string[],
+    permissions: auth.active.permissions as Record<string, unknown>,
+  };
+  const canReadCalendar = evaluate(membership, { module: "calendar", action: "calendar.event.read" });
   if (!canReadCalendar) {
     return (
       <div className="card py-8 text-center text-sm text-[color:var(--color-muted)]" data-testid="home-limited">
@@ -61,20 +59,38 @@ export default async function DashboardPage({
   const calPrev = calMonth === 1 ? `${calYear - 1}-12` : `${calYear}-${pad2(calMonth - 1)}`;
   const calTo = new Date(`${calNext}-01T00:00:00+07:00`);
 
+  // HOME-SALES ▸ การ์ดตัวเลขตามสิทธิ์ของผู้ดู: คำนวณ + ส่งให้ client เฉพาะการ์ดที่เห็นได้ (กฎต่อการ์ด = WIDGET_RULES)
+  const viewer = { userId: auth.active.userId, membership };
+  const visibleKeys = new Set(visibleWidgetKeys(viewer));
+  const unitsQuery = prisma.businessUnit.findMany({
+    where: { tenantId, status: { not: "ARCHIVED" } },
+    orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+  });
+
   // ยิงทุกอย่างพร้อมกันรอบเดียว — เดิม layout กับปฏิทินเป็น 2 รอบแยก (รวม 3 รอบเรียงกัน)
   // widgets ต้องรู้ layout ก่อน จึงต่อท้ายอยู่ใน promise เดียวกัน ไม่บล็อกคิวรีอื่น
   const [units, appSystems, links, appointmentsToday, widgetPair, announcements, checklist, calRaw] =
     await Promise.all([
-      prisma.businessUnit.findMany({
-        where: { tenantId, status: { not: "ARCHIVED" } },
-        orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
-      }),
+      unitsQuery,
       prisma.appSystem.findMany({ where: { tenantId, active: true }, orderBy: { createdAt: "asc" } }),
       prisma.appSystemUnit.findMany({ where: { tenantId } }),
-      prisma.appointment.count({
-        where: { tenantId, startAt: { gte: todayStart, lt: todayEnd }, status: { not: "CANCELLED" } },
+      // นัดหมายวันนี้ — เฉพาะสาขาของผู้ดู (มติ 3 · null = ทั้งร้าน คิวรีเดิม)
+      unitsQuery.then((us) => {
+        const branchIds = viewerBranchIds(viewer, us.map((u) => u.id));
+        if (branchIds && branchIds.length === 0) return 0;
+        return prisma.appointment.count({
+          where: {
+            tenantId,
+            ...(branchIds ? { unitId: { in: branchIds } } : {}),
+            startAt: { gte: todayStart, lt: todayEnd },
+            status: { not: "CANCELLED" },
+          },
+        });
       }),
-      getDashboardLayout({ tenantId }).then(async (l) => ({ layout: l, results: await runWidgets({ tenantId }, l) })),
+      getDashboardLayout({ tenantId }).then(async (stored) => {
+        const l = stored.filter((k) => visibleKeys.has(k));
+        return { layout: l, results: await runWidgets({ tenantId }, l, viewer) };
+      }),
       activeAnnouncements({ tenantId }),
       onboardingChecklist({ tenantId }),
       getCalendarEventsAction({ from: calFrom.toISOString(), to: calTo.toISOString() }),
@@ -85,7 +101,10 @@ export default async function DashboardPage({
   // ค่า widget สำหรับการ์ด layout ปัจจุบัน (เงินยังเป็นสตางค์ — client ค่อยแปลงบาท)
   const widgetValues: Record<string, number> = {};
   for (const r of widgetResults) widgetValues[r.key] = r.value;
-  const widgetMetas = Object.entries(WIDGETS).map(([key, def]) => ({ key, ...def }));
+  // เฉพาะการ์ดที่ผู้ดูเห็นได้ — ชื่อ/คีย์ของการ์ดที่ซ่อนไม่ไปถึง client (layout ที่เก็บครบอยู่ฝั่งเซิร์ฟเวอร์ · บันทึก = รวมกลับใน saveDashboardLayout)
+  const widgetMetas = Object.entries(WIDGETS)
+    .filter(([key]) => visibleKeys.has(key))
+    .map(([key, def]) => ({ key, ...def }));
 
   // เช็กลิสต์เริ่มต้นร้าน — ซ่อนการ์ดทั้งใบเมื่อทำครบทุกข้อ
   const calEvents: CalEventDTO[] = calRaw.map((e) => ({
