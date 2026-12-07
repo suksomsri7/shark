@@ -159,7 +159,7 @@ function expectAccent(hex: string | null): { ink: Set<string | null>; line: Set<
   return { ink, line };
 }
 /** V4: ข้อความแอปใน HTML (ดิบหรือหนีอักขระใน RSC payload) */
-const APP_MSG = [{ name: "pos.register", re: /\\*"pos\\*":\s*\{\s*\\*"register\\*":/ }, { name: "trips.bk", re: /\\*"trips\\*":\s*\{\s*\\*"bk\\*":/ }];
+const APP_MSG = [{ name: "pos.register", re: /\\*"pos\\*":\s*\{\s*\\*"register\\*":/ }, { name: "trips.bk", re: /\\*"trips\\*":\s*\{\s*\\*"(?:setup|bk)\\*":/ } /* ORACLE-EDIT W1.5b รอบ 5: T1.9b เพิ่มคีย์ setup ก่อน bk ใน trips.json ⇒ ตัวจับ V4 รับทั้งสองรูป */];
 const appMsgIn = (html: string) => APP_MSG.filter((m) => m.re.test(html)).map((m) => m.name);
 const htmlLang = (html: string): string | null => /<html\b[^>]*\slang="([^"]*)"/i.exec(html)?.[1] ?? null;
 /** V8: ตัดค่าที่เปลี่ยนต่อ build/ต่อคำขอ — ORACLE W1.5b รอบ 0 (มติผู้คุมรอบ 6 หนี้ตัวตัดรุ่น 3 ไม่ตัดค่าเดือน): ย้ายตัวตัดไป scripts/trips-w15-v8.mts (ใช้ร่วมกับ qc-trips-w1.5b)

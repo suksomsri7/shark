@@ -265,10 +265,11 @@ const GONE_KEYS = ["CLOSED", "FULL", "NOT_RUNNING", "PAST"];
 /** รูป props ของตัวเกาะ: {href, sig, departAtMs, goneHrefs{FULL,CLOSED,NOT_RUNNING,PAST}, text{updated,changed,refresh,alternatives,gone{…4}}} — ค่าเป็นสตริง/ตัวเลขตามชนิด · ไม่มีคีย์อื่น ⇒ [] (ไม่ตรง ⇒ รายการที่ผิด) */
 const islandShapeBad = (o: Rec): string[] => {
   const bad: string[] = []; const keys = (x: unknown) => Object.keys(asRec(x) ?? {}).sort();
-  if (!isDeepStrictEqual(keys(o), ["departAtMs", "goneHrefs", "href", "sig", "text"])) bad.push(`คีย์ ${fmt(keys(o))}`);
+  if (!isDeepStrictEqual(keys(o), ["departAtMs", "goneHrefs", "href", "sig", "text", "time"])) bad.push(`คีย์ ${fmt(keys(o))}`); // รอบ 5 (มติรอบ 15 T1 ทาง ข): + time (เวลาของรอบที่หน้าแสดง · ข้อความ live.switched)
+  if (typeof o.time !== "string" || !/^\d{2}:\d{2}/.test(o.time)) bad.push(`time ${fmt(o.time)}`);
   if (typeof o.href !== "string" || typeof o.sig !== "string" || !(typeof o.departAtMs === "number" || o.departAtMs === null)) bad.push(`ชนิด href/sig/departAtMs ${fmt([typeof o.href, typeof o.sig, typeof o.departAtMs])}`);
   const g = asRec(o.goneHrefs); if (!isDeepStrictEqual(keys(g), GONE_KEYS) || !Object.values(g ?? {}).every((v) => typeof v === "string" && v.startsWith("/book/"))) bad.push(`goneHrefs ${fmt(g)}`);
-  const tx = asRec(o.text); if (!isDeepStrictEqual(keys(tx), ["alternatives", "changed", "gone", "refresh", "updated"]) || !isDeepStrictEqual(keys(tx?.gone), GONE_KEYS) || ![tx?.alternatives, tx?.changed, tx?.refresh, tx?.updated, ...Object.values(asRec(tx?.gone) ?? {})].every((v) => typeof v === "string" && v.length > 0)) bad.push(`text ${fmt(tx).slice(0, 120)}`);
+  const tx = asRec(o.text); if (!isDeepStrictEqual(keys(tx), ["alternatives", "changed", "gone", "refresh", "switched", "updated", "was"]) || !isDeepStrictEqual(keys(tx?.gone), GONE_KEYS) || !isDeepStrictEqual(keys(tx?.was), GONE_KEYS) || ![tx?.alternatives, tx?.changed, tx?.refresh, tx?.updated, tx?.switched, ...Object.values(asRec(tx?.gone) ?? {}), ...Object.values(asRec(tx?.was) ?? {})].every((v) => typeof v === "string" && v.length > 0)) bad.push(`text ${fmt(tx).slice(0, 120)}`);
   return bad;
 };
 
@@ -283,7 +284,7 @@ type SimView = { state: string; note: string; btn: boolean; alt: string | null }
 type Sim = { tick(n: number): Promise<void>; asks: () => number[]; refreshes: () => number; view: () => SimView; rerender(p: Rec): Promise<void>; unmount(): void; edit(): Promise<void>; activity(): void; resolveNext(r: SimRes): Promise<void>; pending: () => number;
   click(): Promise<void>; loads: () => number; postUnmount: () => { sets: number; loads: number };
   // ผู้เขียนข้อสอบรอบ 4 (มติรอบ 14 R1–R3): location/history จำลอง · ปุ่มถือที่ data-book-hold · เหตุการณ์ online/visibilitychange · submit
-  replaces: () => { url: string; refreshesBefore: number }[]; url: () => string; holds: () => (string | null)[]; online(): Promise<void>; setHidden(h: boolean): Promise<void>; submit(hasHold: boolean): { prevented: boolean; stopped: boolean } };
+  hrefs: () => string[]; replaces: () => { url: string; refreshesBefore: number }[]; url: () => string; holds: () => (string | null)[]; online(): Promise<void>; setHidden(h: boolean): Promise<void>; submit(hasHold: boolean): { prevented: boolean; stopped: boolean } };
 const simJs = (code: string): string => {
   const ts = createRequire(import.meta.url)("typescript") as { transpileModule(s: string, o: object): { outputText: string } };
   return ts.transpileModule(code, { compilerOptions: { module: 1 /* CommonJS */, target: 9 /* ES2022 */, jsx: 4 /* react-jsx */, esModuleInterop: true } }).outputText;
@@ -315,7 +316,8 @@ async function liveSim(js: string, core: Rec, props0: Rec, o: { respond?: (i: nu
   class FakeEl { constructor(readonly inSel: boolean, readonly hasHold = false) {} closest(sel: string) { return sel === "#book-select" && this.inSel ? this : null; } querySelector(sel: string) { return sel === "[data-book-hold]" && this.hasHold ? holdEls[0] : null; } }
   const calls: number[] = []; const deferred: ((r: SimRes) => void)[] = [];
   const mk = (r: SimRes) => ({ status: r.status, ok: r.status >= 200 && r.status < 300, json: async () => r.body });
-  const fetchF = (_href: string, init?: { signal?: AbortSignal }) => { calls.push(now); const i = calls.length - 1;
+  const hrefs: string[] = [];
+  const fetchF = (_href: string, init?: { signal?: AbortSignal }) => { calls.push(now); hrefs.push(String(_href)); const i = calls.length - 1;
     if (o.respond) return Promise.resolve(mk(o.respond(i)));
     return new Promise((res, rej) => { deferred.push((r) => res(mk(r))); if (o.abortRejects) init?.signal?.addEventListener("abort", () => rej(Object.assign(new Error("aborted"), { name: "AbortError" }))); }); };
   const mod: { exports: Rec } = { exports: {} };
@@ -340,14 +342,14 @@ async function liveSim(js: string, core: Rec, props0: Rec, o: { respond?: (i: nu
     pending: () => deferred.length,
     click: async () => { const pr = asRec(out.props) ?? {}; const ch = (Array.isArray(pr.children) ? pr.children : [pr.children]) as unknown[]; const f = asRec(asRec(ch[1])?.props)?.onClick; if (typeof f !== "function") throw new AssertFail("sim: ไม่มีปุ่ม"); (f as AnyFn)(); render(); await flush(); },
     loads: () => loads, postUnmount: () => ({ ...post }),
-    replaces: () => replaced.map((x) => ({ ...x })), url: () => loc.href, holds: () => [...holdAttrs],
+    hrefs: () => [...hrefs], replaces: () => replaced.map((x) => ({ ...x })), url: () => loc.href, holds: () => [...holdAttrs],
     online: async () => { wl.fire("online", {}); await flush(); },
     setHidden: async (h) => { doc.hidden = h; dl.fire("visibilitychange", {}); await flush(); },
     submit: (hasHold) => { const r = { prevented: false, stopped: false }; wl.fire("submit", { target: new FakeEl(false, hasHold), preventDefault: () => { r.prevented = true; }, stopPropagation: () => { r.stopped = true; } }); return r; },
   };
 }
-const SIM_TEXT = { updated: "U", changed: "C", refresh: "R", alternatives: "A", gone: { FULL: "gF", CLOSED: "gC", NOT_RUNNING: "gN", PAST: "gP" } };
-const SIM_PROPS = { href: "/book/s/t/p/live?m=2027-01&d=2027-01-10", sig: "BASEBASEBASEBASEBASE00", departAtMs: null, goneHrefs: { FULL: "/f", CLOSED: "/c", NOT_RUNNING: "/n", PAST: "/p" }, text: SIM_TEXT };
+const SIM_TEXT = { updated: "U", changed: "C", refresh: "R", alternatives: "A", gone: { FULL: "gF", CLOSED: "gC", NOT_RUNNING: "gN", PAST: "gP" }, switched: "S{from}|{state}|{to}", was: { FULL: "wF", CLOSED: "wC", NOT_RUNNING: "wN", PAST: "wP" } };
+const SIM_PROPS = { href: "/book/s/t/p/live?m=2027-01&d=2027-01-10", sig: "BASEBASEBASEBASEBASE00", time: "08:00", departAtMs: null, goneHrefs: { FULL: "/f", CLOSED: "/c", NOT_RUNNING: "/n", PAST: "/p" }, text: SIM_TEXT };
 const R429 = (after = 1): SimRes => ({ status: 429, body: { v: 1, code: "RATE_LIMITED", retryAfterSec: after } });
 const R200 = (sig: string, pick = "OPEN"): SimRes => ({ status: 200, body: { v: 1, sig, pick, next: 60 } });
 const gapsOf = (xs: number[]) => xs.slice(1).map((x, i) => x - xs[i]!);
@@ -460,6 +462,8 @@ try {
     ok(h.ok === true, `holdTrips ${depKey}×${qty}: ${fmt(h)}`);
     const ids = ((asRec(h.value)?.holdIds as unknown[]) ?? []).map(String); holdIdsAll.push(...ids); return ids;
   };
+  /** รอบ 5: ถือที่ของรอบ L ใดก็ได้ (id) — แบบ holdSeats */
+  const holdSeatsOn = async (depId: string, qty: number): Promise<string[]> => { const key = `x${depId}`; DEP[key] = depId; try { return await holdSeats(key, qty); } finally { delete DEP[key]; } };
   const releaseAll = async (ids: string[]) => {
     for (const holdId of ids) {
       const r = await tcall("releaseHold", { tenantId: tA, unitId: uA, channel: "COUNTER", actor: { kind: "STAFF", userId: owner }, now: new Date() }, { holdId, reason: "qc w1.5b" });
@@ -480,12 +484,12 @@ try {
     const want = createHmac("sha256", "k".repeat(32)).update("trips.book.live.v1:t:p:F").digest("base64url").slice(0, 22); ok(SIG_RE.test(want), `HMAC ตัวอย่างไม่ตรงรูป ${want}`);
     // รอบ 1: ตัวแยก props ทั้งก้อน + ตัวตรวจรูป (ตัวควบคุม: รูปถูก ⇒ [] · ขาด/เกินคีย์ · gone ขาด PAST · text ไม่มี gone ⇒ จับได้)
     const gh = { FULL: "/book/s/t/p?e=SOLD_OUT", CLOSED: "/book/s/t/p?d=1", NOT_RUNNING: "/book/s/t/p?d=1", PAST: "/book/s/t/p?m=1" };
-    const tx = { updated: "u", changed: "c", refresh: "r", alternatives: "a", gone: { FULL: "f", CLOSED: "c", NOT_RUNNING: "n", PAST: "p" } };
-    const good = { href: "/book/s/t/p/live?m=2027-01", sig: "abcdefghijABCDEFGHIJ_-", departAtMs: 1798000000000, goneHrefs: gh, text: tx };
+    const tx = { updated: "u", changed: "c", refresh: "r", alternatives: "a", gone: { FULL: "f", CLOSED: "c", NOT_RUNNING: "n", PAST: "p" }, switched: "s", was: { FULL: "wf", CLOSED: "wc", NOT_RUNNING: "wn", PAST: "wp" } }; // รอบ 5: + switched/was (มติรอบ 15)
+    const good = { href: "/book/s/t/p/live?m=2027-01", sig: "abcdefghijABCDEFGHIJ_-", time: "08:00–16:30", departAtMs: 1798000000000, goneHrefs: gh, text: tx };
     const wrap = (o: object) => `<script>self.__next_f.push([1,"${JSON.stringify(`1a:["$","$L2",null,${JSON.stringify(o)}]`).slice(1, -1)}"])</script>`;
     const ip = islandProps(wrap(good)); eq([ip.length, ip[0] && islandShapeBad(ip[0])], [1, []], "islandProps รูปถูก");
-    const badOnes = [{ ...good, extra: 1 }, { ...good, goneHrefs: { ...gh, PAST: undefined } }, { ...good, text: { ...tx, gone: undefined } }, (({ sig: _s, ...r }) => r)(good)].map((o) => islandShapeBad(islandProps(wrap(o))[0] ?? {}).length > 0);
-    eq(badOnes, [true, true, true, true], "ตัวตรวจรูป props จับรูปผิด");
+    const badOnes = [{ ...good, extra: 1 }, { ...good, goneHrefs: { ...gh, PAST: undefined } }, { ...good, text: { ...tx, gone: undefined } }, (({ sig: _s, ...r }) => r)(good), (({ time: _t, ...r }) => r)(good), { ...good, text: { ...tx, was: { ...tx.was, FULL: undefined } } }].map((o) => islandShapeBad(islandProps(wrap(o))[0] ?? {}).length > 0);
+    eq(badOnes, [true, true, true, true, true, true], "ตัวตรวจรูป props จับรูปผิด");
   });
   await st("PC-1", "[code] ขอบเขต: ฐานของ b = A_ACCEPTED (บรรพบุรุษของ HEAD) หรือ merge-base(HEAD, session/trips) เมื่อ a รวมแล้ว · ตาราง W15B_FILES ของตัวช่วยเลน = SCOPE_B · ตัวควบคุมของตัวช่วยเลนผ่าน · ตัวช่วยเลนไม่รับไฟล์นอกตาราง/ไฟล์ §2.5", () => {
     ok(git(["rev-parse", "--verify", `${A_ACCEPTED}^{commit}`]).trim(), `ไม่มี ${A_ACCEPTED}`);
@@ -913,27 +917,48 @@ try {
   });
   // ═══ ผู้เขียนข้อสอบรอบ 4 (มติรอบ 14 R1–R3): ตัวจำลองมี location/history — ตรวจลำดับ "ถามก่อนรีเฟรช" + พก t + R2 + R3 ═══
   const TOK = "abcdefghijk2"; const SIM_T = { ...SIM_PROPS, href: `/book/s/t/p/live?m=2027-01&d=2027-01-10&t=${TOK}&lang=th` };
-  await st("C-12", "[sim] R1 (มติรอบ 14): (a) ฟอร์มถูกแก้ → changed → กดปุ่ม ⇒ ถาม /live ของรอบเดิมก่อน (ยังไม่รีเฟรช/ไม่แตะ URL) → คำตอบ FULL ⇒ gone FULL + ลิงก์ทางเลือก · ไม่รีเฟรช · URL ไม่เปลี่ยน (b) คำตอบ OPEN ⇒ replaceState ใส่ t ของรอบที่ดู **ก่อน** refresh() แล้ว refresh 1 (c) ทางอัตโนมัติ OPEN ⇒ พก t ก่อนรีเฟรช (d) ทางอัตโนมัติรอบเต็มระหว่างรอบถาม ⇒ gone ไม่รีเฟรช (e) URL มี t อยู่แล้ว ⇒ ไม่ replaceState ซ้ำ แต่รีเฟรช 1 (ตัวควบคุมกลายพันธุ์: ตัด pin(href) ⇒ (b) ไม่มี t · ปุ่มรีเฟรชตรงแบบ r4 ⇒ รีเฟรชก่อนถาม — จับได้ทั้งคู่)", async () => {
-    const code = simCode(); const X = "XXXXXXXXXXXXXXXXXXXXXX", Y = "YYYYYYYYYYYYYYYYYYYYYY";
+  // รอบ 5 (มติรอบ 15 T1 ทาง ข): ตัวเกาะไม่แตะ URL/ประวัติ · ถามก่อนรีเฟรช · หลังรีเฟรชหน้าแสดงรอบอื่น (token ของลิงก์สดเปลี่ยน) ⇒ ถาม /live ของลิงก์เดิมครั้งเดียว แล้วขึ้น live.switched ตามสภาพจริงของรอบเดิม
+  const SIM_13 = { ...SIM_T, href: `/book/s/t/p/live?m=2027-01&d=2027-01-10&t=zzzzzzzzzzz9&lang=th`, time: "13:00", text: { ...SIM_TEXT } };
+  await st("C-12", "[sim] R1 + T1 ทาง (ข) (มติรอบ 14 · 15): ซอร์ส BookLive/BookLiveRefresh ไม่มี history.replaceState/pushState/location.assign|replace|href= · (a) ฟอร์มถูกแก้ → changed → กดปุ่ม ⇒ ถาม /live ของรอบเดิมก่อน → FULL ⇒ gone FULL + ลิงก์ทางเลือก ไม่รีเฟรช (b) ปุ่ม → OPEN ⇒ refresh 1 · ไม่แตะ URL (c) อัตโนมัติ OPEN ⇒ refresh 1 ไม่แตะ URL (d) อัตโนมัติ FULL ⇒ gone ไม่รีเฟรช (e) หลังรีเฟรช props ใหม่ token อื่น (13:00) ⇒ คำขอเพิ่ม 1 ครั้งไปที่ลิงก์เดิม (t ของ 08:00) → FULL ⇒ ข้อความ live.switched {from 08:00 · state was.FULL · to 13:00} (f) props ใหม่ token เดิม ⇒ ไม่มีคำขอเพิ่ม · ข้อความ \"อัปเดตแล้ว\" ไม่ใช่ switched (ตัวควบคุมกลายพันธุ์: ตัดการถามรอบเดิมหลังรีเฟรช ⇒ (e) เงียบ · ปุ่มรีเฟรชตรงแบบ r4 ⇒ รีเฟรชก่อนถาม — จับได้ทั้งคู่)", async () => {
+    const code = simCode(); const X = "XXXXXXXXXXXXXXXXXXXXXX", Y = "YYYYYYYYYYYYYYYYYYYYYY"; const bad: string[] = [];
+    const NAV = /history\s*\.\s*(replaceState|pushState)|location\s*\.\s*(assign|replace)\s*\(|location\.href\s*=[^=]/;
+    eq([NAV.test("history.replaceState(null, '', u)"), NAV.test("location.href = x"), NAV.test("new URL(href, location.href)"), NAV.test("location.href === y")], [true, true, false, false], "ตัวควบคุมตัวจับ NAV");
+    const navHits = [LIVE_FILE, REFRESH_FILE].filter((f) => NAV.test(src(f))); if (navHits.length) bad.push(`แตะ URL/ประวัติ: ${fmt(navHits)}`);
     const manual = async (src0: string, pick: string) => { const v = await liveSim(src0, core(), SIM_T); await v.edit(); await v.tick(60); await v.resolveNext(R200(X)); const v1 = v.view(); await v.click();
       const mid = { pending: v.pending(), refresh: v.refreshes(), replaces: v.replaces().length }; if (v.pending()) await v.resolveNext(R200(Y, pick)); await v.tick(1);
-      return { v1, mid, v2: v.view(), refresh: v.refreshes(), replaces: v.replaces(), url: v.url(), holds: v.holds() }; };
-    const bad: string[] = [];
+      return { v1, mid, v2: v.view(), refresh: v.refreshes(), replaces: v.replaces(), url: v.url() }; };
     const a = await manual(simJs(code), "FULL");
-    if (!(a.v1.state === "changed" && a.v1.btn && a.mid.pending === 1 && a.mid.refresh === 0 && a.mid.replaces === 0)) bad.push(`(a) กดแล้วต้องถามก่อน: ${fmt([a.v1, a.mid])}`);
-    if (!(a.v2.state === "gone" && a.v2.alt === "/f" && a.v2.note === "gF" && a.refresh === 0 && a.replaces.length === 0 && !/[?&]t=/.test(a.url))) bad.push(`(a) FULL: ${fmt([a.v2, a.refresh, a.replaces, a.url])}`);
+    if (!(a.v1.state === "changed" && a.v1.btn && a.mid.pending === 1 && a.mid.refresh === 0)) bad.push(`(a) กดแล้วต้องถามก่อน: ${fmt([a.v1, a.mid])}`);
+    if (!(a.v2.state === "gone" && a.v2.alt === "/f" && a.v2.note === "gF" && a.refresh === 0 && a.replaces.length === 0)) bad.push(`(a) FULL: ${fmt([a.v2, a.refresh])}`);
     const b = await manual(simJs(code), "OPEN");
-    if (!(b.refresh === 1 && b.replaces.length === 1 && b.replaces[0]!.refreshesBefore === 0 && new URL(b.replaces[0]!.url).searchParams.get("t") === TOK && new URL(b.url).searchParams.get("d") === "2027-01-10" && b.v2.state === "idle" && b.v2.note === "U")) bad.push(`(b) OPEN: ${fmt([b.v2, b.refresh, b.replaces])}`);
-    const c = await liveSim(simJs(code), core(), SIM_T); await c.tick(60); await c.resolveNext(R200(X)); const cr = c.replaces();
-    if (!(c.refreshes() === 1 && cr.length === 1 && cr[0]!.refreshesBefore === 0 && new URL(cr[0]!.url).searchParams.get("t") === TOK)) bad.push(`(c) อัตโนมัติ: refresh ${c.refreshes()} ${fmt(cr)}`);
+    if (!(b.refresh === 1 && b.replaces.length === 0 && !/[?&]t=/.test(b.url) && b.v2.state === "idle" && b.v2.note === "U")) bad.push(`(b) OPEN: ${fmt([b.v2, b.refresh, b.replaces, b.url])}`);
+    const c = await liveSim(simJs(code), core(), SIM_T); await c.tick(60); await c.resolveNext(R200(X));
+    if (!(c.refreshes() === 1 && c.replaces().length === 0)) bad.push(`(c) อัตโนมัติ: refresh ${c.refreshes()} replace ${c.replaces().length}`);
     const d = await liveSim(simJs(code), core(), SIM_T); await d.tick(60); await d.resolveNext(R200(X, "FULL"));
-    if (!(d.refreshes() === 0 && d.replaces().length === 0 && d.view().state === "gone" && d.view().alt === "/f")) bad.push(`(d) รอบเต็มระหว่างรอบถาม: ${fmt([d.view(), d.refreshes()])}`);
-    const e = await liveSim(simJs(code), core(), SIM_T, { url: `http://qc.local/book/s/t/p?m=2027-01&d=2027-01-10&t=${TOK}` }); await e.tick(60); await e.resolveNext(R200(X));
-    if (!(e.refreshes() === 1 && e.replaces().length === 0)) bad.push(`(e) URL มี t แล้ว: refresh ${e.refreshes()} replace ${e.replaces().length}`);
-    const m1 = code.replace(/\n\s*pin\(href\);/, "\n"); ok(m1 !== code, "ตัวควบคุมกลายพันธุ์: ไม่พบบรรทัด pin(href);");
-    const mb = await manual(simJs(m1), "OPEN"); if (mb.replaces.length !== 0 || mb.refresh !== 1) bad.push(`ตัวควบคุมกลายพันธุ์ (ตัด pin): ${fmt([mb.replaces, mb.refresh])}`);
+    if (!(d.refreshes() === 0 && d.view().state === "gone" && d.view().alt === "/f")) bad.push(`(d) รอบเต็มระหว่างรอบถาม: ${fmt([d.view(), d.refreshes()])}`);
+    const sw = async (src0: string, next: Rec, ans: SimRes | null) => { const e = await liveSim(src0, core(), SIM_T); await e.tick(60); await e.resolveNext(R200(X)); const n0 = e.asks().length; await e.rerender(next);
+      const r = { asks: e.asks().length - n0, pending: e.pending() }; if (ans && e.pending()) await e.resolveNext(ans); await e.tick(1); return { ...r, view: e.view(), refresh: e.refreshes() }; };
+    const e = await sw(simJs(code), SIM_13, R200(Y, "FULL"));
+    if (!(e.asks === 1 && e.view.note === "S08:00|wF|13:00" && e.view.state === "idle" && e.refresh === 1)) bad.push(`(e) สลับรอบ: ${fmt(e)}`);
+    const f = await sw(simJs(code), { ...SIM_T, text: { ...SIM_TEXT } }, null);
+    if (!(f.asks === 0 && f.view.note === "U")) bad.push(`(f) token เดิม: ${fmt(f)}`);
+    // ลิงก์ที่ถามรอบเดิมต้องเป็นลิงก์เดิม (t ของ 08:00) — ตรวจจาก fetch ที่ตัวจำลองบันทึก
+    const g = await liveSim(simJs(code), core(), SIM_T); const urls: string[] = []; await g.tick(60); await g.resolveNext(R200(X)); await g.rerender(SIM_13); urls.push(...g.hrefs()); if (g.pending()) await g.resolveNext(R200(Y, "FULL"));
+    if (!(urls.length === 2 && /t=abcdefghijk2/.test(urls[1]!))) bad.push(`(e) คำขอเพิ่มต้องไปที่ลิงก์เดิม: ${fmt(urls)}`);
+    const m3 = code.replace(/if \(from && tokenOf\(from\.href\) !== tokenOf\(href\)\) void ask\(false, from\);/, ""); ok(m3 !== code, "ตัวควบคุมกลายพันธุ์: ไม่พบบรรทัดถามรอบเดิมหลังรีเฟรช");
+    const me = await sw(simJs(m3), SIM_13, R200(Y, "FULL")); if (!(me.asks === 0 && me.view.note === "U")) bad.push(`ตัวควบคุมกลายพันธุ์ (ไม่ถามรอบเดิม): ตัวจำลองไม่เห็นการสลับเงียบ ${fmt(me)}`);
     const m2 = code.replace(/c\.current\.run\(true\);/, "c.current.sinceRefresh = 0; c.current.afterRefresh = true; want(setN, setRefresh); setView({ state: \"idle\", note: text.updated, pick: null });"); ok(m2 !== code, "ตัวควบคุมกลายพันธุ์: ไม่พบ c.current.run(true)");
-    const ma = await manual(simJs(m2), "FULL"); if (!(ma.mid.refresh === 1 && ma.mid.pending === 0)) bad.push(`ตัวควบคุมกลายพันธุ์ (ปุ่มรีเฟรชตรง): ตัวจำลองไม่เห็นการรีเฟรชก่อนถาม ${fmt(ma.mid)}`);
+    const ma = await manual(simJs(m2), "FULL"); if (!(ma.mid.refresh === 1 && ma.mid.pending === 0)) bad.push(`ตัวควบคุมกลายพันธุ์ (ปุ่มรีเฟรชตรง): ${fmt(ma.mid)}`);
+    ok(bad.length === 0, bad.join(" · "));
+  });
+  await st("C-15", "[sim] T1 ห้ามสลับเงียบ (มติรอบ 15 · ขอบ): หลังรีเฟรชที่หน้าแสดงรอบอื่น — คำถามรอบเดิมได้ CLOSED/NOT_RUNNING ⇒ ข้อความ switched ตาม was.* ของสภาพนั้น · ได้ 429 หรือผิดพลาด ⇒ ยังต้องมีข้อความบอกการสลับ (ไม่เงียบ) · ได้ OPEN/LOW (รอบเดิมกลับมาว่าง) ⇒ ข้อความต้องไม่บอกว่ารอบเดิม \"ใช้ไม่ได้แล้ว\" (was.PAST)", async () => {
+    const code = simCode(); const X = "XXXXXXXXXXXXXXXXXXXXXX", Y = "YYYYYYYYYYYYYYYYYYYYYY"; const bad: string[] = [];
+    const run = async (ans: SimRes) => { const e = await liveSim(simJs(code), core(), SIM_T); await e.tick(60); await e.resolveNext(R200(X)); await e.rerender(SIM_13); if (e.pending()) await e.resolveNext(ans); await e.tick(1); return e.view(); };
+    const vc = await run(R200(Y, "CLOSED")), vn = await run(R200(Y, "NOT_RUNNING")), v429 = await run(R429(30)), v500 = await run({ status: 500, body: {} }), vo = await run(R200(Y, "OPEN"));
+    if (vc.note !== "S08:00|wC|13:00" || vn.note !== "S08:00|wN|13:00") bad.push(`CLOSED/NOT_RUNNING: ${fmt([vc.note, vn.note])}`);
+    if (!/^S08:00\|/.test(v429.note)) bad.push(`429 ตอนถามรอบเดิม ⇒ สลับเงียบ (ข้อความ "${v429.note}")`);
+    if (!/^S08:00\|/.test(v500.note)) bad.push(`ผิดพลาดตอนถามรอบเดิม ⇒ สลับเงียบ (ข้อความ "${v500.note}")`);
+    if (/\|wP\|/.test(vo.note)) bad.push(`รอบเดิมกลับมาว่าง (OPEN) แต่ข้อความบอกว่า "ใช้ไม่ได้แล้ว" (${vo.note})`);
     ok(bad.length === 0, bad.join(" · "));
   });
   await st("C-13", "[sim] R2 (มติรอบ 14): ผิดพลาด 3 ครั้ง (60·120·180) ⇒ หยุด (ไม่ถามอีกถึง 480) · online ⇒ ถาม 1 ครั้งทันที (ห่างครั้งก่อน ≥ 60) แล้วตัวนับเริ่มใหม่ (ผิดอีก 3 ครั้งจึงหยุด: รวม 6) · online 20 วิหลังหยุด ⇒ ไม่ถามทันที ถามที่ครบ 60 วิ · แท็บซ่อน + online ⇒ ไม่ถาม · กลับมามองเห็น ⇒ ถาม 1 · online ตอนปกติ ⇒ ไม่ถามเพิ่ม (ตัวควบคุมกลายพันธุ์: ตัดการล้างตัวนับใน wake ⇒ online หลังหยุดไม่ถาม — จับได้)", async () => {
@@ -1044,7 +1069,7 @@ try {
       const isl = islandProps(g.html); const lang = (c.q.lang ?? (/<html[^>]*\blang="en"/.test(g.html) ? "en" : "th")) as "th" | "en"; const mm = msgOf(lang); // P2 ไม่มี lang/Accept-Language ⇒ ภาษาของหน้าจริง (<html lang>)
       if (isl.length !== 1) bad.push(`${c.name}: props ตัวเกาะ ×${isl.length}`);
       else { const sb = islandShapeBad(isl[0]!); if (sb.length) bad.push(`${c.name}: รูป props ${sb.join(" · ")}`);
-        const tx = asRec(isl[0]!.text); const wantTx = { updated: keyAt(mm, "live.updated"), changed: keyAt(mm, "live.changed"), refresh: keyAt(mm, "live.refresh"), alternatives: keyAt(mm, "live.alternatives"), gone: { FULL: keyAt(mm, "live.gone.FULL"), CLOSED: keyAt(mm, "live.gone.CLOSED"), NOT_RUNNING: keyAt(mm, "live.gone.NOT_RUNNING"), PAST: keyAt(mm, "live.gone.PAST") } };
+        const tx = asRec(isl[0]!.text); const wantTx = { updated: keyAt(mm, "live.updated"), changed: keyAt(mm, "live.changed"), refresh: keyAt(mm, "live.refresh"), alternatives: keyAt(mm, "live.alternatives"), gone: { FULL: keyAt(mm, "live.gone.FULL"), CLOSED: keyAt(mm, "live.gone.CLOSED"), NOT_RUNNING: keyAt(mm, "live.gone.NOT_RUNNING"), PAST: keyAt(mm, "live.gone.PAST") }, switched: keyAt(mm, "live.switched"), was: { FULL: keyAt(mm, "live.was.FULL"), CLOSED: keyAt(mm, "live.was.CLOSED"), NOT_RUNNING: keyAt(mm, "live.was.NOT_RUNNING"), PAST: keyAt(mm, "live.was.PAST") } };
         if (!isDeepStrictEqual(tx, wantTx)) bad.push(`${c.name}: text ${fmt(tx).slice(0, 100)} ≠ live.* ของ ${lang}`); }
     }
     const gz = await get(`/book/${SA}/t/${PRD.Z!.slug}?m=${M}`); const fz = await liveDom(gz.html); if (gz.status !== 200 || fz.lives !== 0 || liveProps(gz.html).hrefs.length) bad.push(`สินค้าไม่มีรอบ: HTTP ${gz.status} book-live ×${fz.lives}`);
@@ -1391,7 +1416,7 @@ try {
       holdAria: [...document.querySelectorAll("[data-book-hold]")].map((b) => b.getAttribute("aria-disabled")), ticked: [...document.querySelectorAll('#book-select input[type="checkbox"]')].filter((x) => x.checked).length,
       pax: pax ? (pax.textContent || "").replace(/\\s+/g, " ").slice(0, 60) : "", sy: Math.round(scrollY), act: act ? act.tagName + (act.getAttribute("data-testid") ? "[" + act.getAttribute("data-testid") + "]" : act.getAttribute("name") ? "(" + act.getAttribute("name") + ")" : "") : "null",
       url: location.search, mark: window.__w15r4 === 1, hist: history.length }; })()`);
-  const SHOTS4 = "/root/trips-runs/l2-w15b-r4/shots";
+  const SHOTS4 = "/root/trips-runs/l2-w15b-r5/shots"; // รอบ 5: ภาพของรอบนี้
   const holdsOn = async (dep: string) => (await q<{ n: number }>(`SELECT count(*)::int AS n FROM "TripHold" WHERE "departureId" = $1 AND status = 'ACTIVE'`, [dep]))[0]?.n ?? -1;
   await st("H-17", "[http] R1 + R3 (มติรอบ 14 · ลำดับ t9 ของนักล่าบนเบราว์เซอร์จริง 390): วัน 10 สองรอบ (08:00 · 13:00) — (M) เปิดไม่มี t + n.ADULT=2 · ติ๊กของ → ร้านอื่นถือ 2 ⇒ changed + ปุ่ม → รอบ 08:00 เต็มก่อนกด → กดปุ่ม ⇒ gone FULL + ลิงก์ทางเลือก (= bookSelectHref SOLD_OUT ของรอบ 08:00) · หัว/แผง/ช่องรอบยังเป็น 08:00 (ไม่เป็น 13:00) · ไม่มี RSC refresh · ลิงก์สดทุกคำขอมี t ของ 08:00 · URL ไม่มี t ของ 13:00 · R3: ปุ่มถือที่ทุกปุ่ม aria-disabled=true · คลิก/Enter/แถบล่าง ⇒ ไม่มี POST · hold ของรอบไม่เพิ่ม (A) อัตโนมัติ ไม่แก้ฟอร์ม: ถือ 2 ⇒ รีเฟรชเองโดย URL ได้ t ของ 08:00 (replaceState) · โฟกัส/เลื่อนคง · แล้วรอบเต็มระหว่างรอบถาม ⇒ gone FULL ไม่รีเฟรช · ยัง 08:00 (K) ปุ่มตอนรอบยังว่าง ⇒ ถามแล้วรีเฟรช · URL ได้ t ของ 08:00 · ค่าที่ติ๊ก/จำนวนคน/ตำแหน่งเลื่อนคง · โฟกัสกล่องสถานะ · history.length เท่าเดิม · Back ครั้งเดียวกลับหน้าก่อน (Z ตัวควบคุม R3) หน้าไม่มี gone: คลิกปุ่มถือที่ ⇒ POST + hold 1 แถว · console error 0", async () => {
     needBase(); needFx(); const t08 = tok(DEP.L10a!), t13 = tok(DEP.L10b!); const { mkdirSync } = await import("node:fs"); mkdirSync(SHOTS4, { recursive: true });
@@ -1410,17 +1435,17 @@ try {
       if (!(k1.st === "changed" && k1.btn)) bad.push(`K ไม่ขึ้น changed: ${fmt(k1)}`);
       else {
         const rscK = K.rsc.length; await K.p.evaluate(`document.querySelector('[data-testid="book-live-refresh"]').focus()`); await K.p.keyboard.press("Enter");
-        let k2 = await st4(K.p); for (let i = 0; i < 15 && !(K.rsc.length > rscK && new URLSearchParams(k2.url).get("t") === t08); i++) { await sleep(1_000); k2 = await st4(K.p); } await sleep(1_500); k2 = await st4(K.p);
+        let k2 = await st4(K.p); for (let i = 0; i < 15 && !(K.rsc.length > rscK); i++) { await sleep(1_000); k2 = await st4(K.p); } await sleep(3_000); k2 = await st4(K.p); // รอบ 5: ไม่มี replaceState ⇒ รอคำขอ RSC แล้วให้ผลลงก่อนวัด
         log.push(`K: ${fmt({ url: k2.url, ticked: k2.ticked, pax: k2.pax, sy: [k1.sy, k2.sy], act: k2.act, hist: [k0.hist, k2.hist], slots: k2.slots })}`);
-        if (!(K.rsc.length > rscK && new URLSearchParams(k2.url).get("t") === t08 && new URLSearchParams(k2.url).get("n.ADULT") === "2" && k2.ticked === 1 && k2.pax === k1.pax && Math.abs(k2.sy - k1.sy) <= 2 && k2.act === "P[book-live-note]" && k2.hist === k0.hist && k2.mark && k2.meta.startsWith("08:00") && k2.st === "idle" && k2.note))
+        if (!(K.rsc.length > rscK && k2.url === k1.url && new URLSearchParams(k2.url).get("n.ADULT") === "2" && k2.ticked === 1 && k2.pax === k1.pax && Math.abs(k2.sy - k1.sy) <= 2 && k2.act === "P[book-live-note]" && k2.hist === k0.hist && k2.mark && k2.meta.startsWith("08:00") && k2.st === "idle" && k2.note === String(keyAt(msgOf("th"), "live.updated"))))
           bad.push(`K หลังกด (รอบยังว่าง): ${fmt({ k1, k2, rsc: K.rsc })}`);
         await K.p.screenshot({ path: `${SHOTS4}/r1-K-after-update-open-th-390.png`, fullPage: true });
       }
       // A: รีเฟรชเองแล้ว URL มี t ของ 08:00
-      let a1 = await st4(A.p); for (let i = 0; i < 15 && new URLSearchParams(a1.url).get("t") !== t08; i++) { await sleep(2_000); a1 = await st4(A.p); } await sleep(3_000); a1 = await st4(A.p); // ให้คำตอบ RSC ของการรีเฟรชลงก่อนวัดเลื่อน/โฟกัส
+      let a1 = await st4(A.p); for (let i = 0; i < 15 && A.rsc.length < 1; i++) { await sleep(2_000); a1 = await st4(A.p); } await sleep(3_000); a1 = await st4(A.p); // รอบ 5: ไม่มี replaceState ⇒ รอคำขอ RSC แล้วให้ผลลงก่อนวัดเลื่อน/โฟกัส
       const focA = await A.p.evaluate<boolean>(`document.activeElement === window.__fx && !!(window.__fx && window.__fx.isConnected)`);
-      log.push(`A หลังรีเฟรชเอง: ${fmt({ url: a1.url, meta: a1.meta, sy: [a0.sy, a1.sy], focA, rsc: A.rsc.length, hist: [a0.hist, a1.hist] })}`);
-      if (!(new URLSearchParams(a1.url).get("t") === t08 && A.rsc.length >= 1 && a1.meta.startsWith("08:00") && Math.abs(a1.sy - a0.sy) <= 2 && focA && a1.mark && a1.hist === a0.hist)) bad.push(`A รีเฟรชเอง: ${fmt({ a0, a1, focA })}`);
+      log.push(`A หลังรีเฟรชเอง: ${fmt({ url: a1.url, meta: a1.meta, note: a1.note, sy: [a0.sy, a1.sy], focA, rsc: A.rsc.length, hist: [a0.hist, a1.hist] })}`);
+      if (!(a1.url === a0.url && A.rsc.length >= 1 && a1.meta.startsWith("08:00") && Math.abs(a1.sy - a0.sy) <= 2 && focA && a1.mark && a1.hist === a0.hist && a1.note === String(keyAt(msgOf("th"), "live.updated")))) bad.push(`A รีเฟรชเอง: ${fmt({ a0, a1, focA })}`);
       // รอบ 08:00 เต็มก่อนกดของ M
       const m1 = await st4(M0.p); if (!(m1.st === "changed" && m1.btn && m1.ticked === 1)) bad.push(`M ก่อนเต็ม: ${fmt(m1)}`);
       const left = 8 - 2; ids.push(...(await holdSeats("L10a", left))); log.push(`hold ${left} (เต็ม) @ ${Math.round((Date.now() - M0.t0) / 1000)}s`);
@@ -1448,11 +1473,12 @@ try {
       await A.p.screenshot({ path: `${SHOTS4}/r1-A-auto-gone-full-th-390.png`, fullPage: true });
       // ลิงก์ตรงของรอบที่เต็ม (มี t) บนเบราว์เซอร์ — ภาพให้ผู้คุม
       const D = await open4(`${base}&t=${t08}&n.ADULT=2`); try { await sleep(1_500); const d1 = await st4(D.p); log.push(`ลิงก์ตรง t=08:00 (เต็ม): ${fmt({ meta: d1.meta, slots: d1.slots, cont: d1.cont, live: d1.st })}`); await D.p.screenshot({ path: `${SHOTS4}/r1-direct-t-full-th-390.png`, fullPage: true });
-        if (!(d1.meta.startsWith("08:00") && d1.slots[0]?.startsWith("book-slot-0:FULL:") && !d1.slots.some((x) => x.endsWith(":true")) && d1.cont === 0 && d1.st === null)) bad.push(`ลิงก์ตรง t ของรอบเต็ม: ${fmt(d1)}`); } finally { await D.p.close(); }
+        if (!(d1.meta.startsWith("08:00") && d1.slots[0] === "book-slot-0:FULL:true" && d1.slots[1] === "book-slot-1:OPEN:false" && d1.cont === 0 && d1.st === null)) bad.push(`ลิงก์ตรง t ของรอบเต็ม: ${fmt(d1)}`); } finally { await D.p.close(); }
       // ลิงก์ "ดูรอบและวันอื่น" ของ M (gone FULL) — หน้าปลายทางจริง (ภาพให้ผู้คุม) · ต้องมีก้อน W1.4 book-full (บันทึกสิ่งที่ลูกค้าเห็น)
       if (m2.alt) { const G = await open4(m2.alt); try { await sleep(1_500); const g1 = await st4(G.p); const gl = await G.p.evaluate<{ full: number; links: string[]; note: string }>(`(() => ({ full: document.querySelectorAll('[data-testid="book-full"]').length, links: [...document.querySelectorAll('[data-testid="book-full"] a')].map((a) => (a.textContent || "").trim().slice(0, 30) + " → " + (new URL(a.href).searchParams.get("t") || new URL(a.href).searchParams.get("d") || "")), note: ((document.querySelector('[data-testid="book-cta-note"]') || { textContent: "" }).textContent || "").trim() }))()`);
         log.push(`ปลายทางลิงก์ทางเลือก: ${fmt({ meta: g1.meta, slots: g1.slots, cont: g1.cont, ...gl })}`); await G.p.screenshot({ path: `${SHOTS4}/r1-M-gone-link-destination-th-390.png`, fullPage: true });
-        if (gl.full !== 1) bad.push(`ปลายทางลิงก์ทางเลือกไม่มีก้อน book-full: ${fmt({ g1, gl })}`); } finally { await G.p.close(); } }
+        const pick13 = await G.p.evaluate<boolean>(`[...document.querySelectorAll('[data-testid="book-slot-1"] a[href]')].some((a) => new URL(a.href).searchParams.get("t") === ${JSON.stringify(t13)})`); log.push(`ปลายทางมีลิงก์เลือกรอบ 13:00: ${pick13}`);
+        if (gl.full !== 1 || !pick13) bad.push(`ปลายทางลิงก์ทางเลือก (T2: ต้องเลือกรอบ 13:00 ของวันเดียวกันได้): ${fmt({ g1, gl, pick13 })}`); } finally { await G.p.close(); } }
       // K: Back ครั้งเดียว ⇒ หน้าก่อนหน้า (ร้าน)
       await K.p.goBack({ waitUntil: "networkidle0", timeout: 60_000 }); const backUrl = K.p.url(); log.push(`K Back ⇒ ${backUrl.replace(BASE_URL, "")}`);
       if (!new URL(backUrl).pathname.endsWith(`/book/${SA}`)) bad.push(`Back ครั้งเดียวไม่กลับหน้าร้าน: ${backUrl}`);
@@ -1486,7 +1512,7 @@ try {
           await set(sql);
           try { const w = await sv(`${b}&t=${t08}&n.ADULT=2`), n0 = await sv(`${b}&n.ADULT=2`); info.push(`${lang} ${nm}: t ⇒ ${fmt(w)} · ไม่มี t ⇒ ${fmt({ meta: n0.meta, slots: n0.slots, cont: n0.cont })}`);
             // ช่องรอบมีป้าย "รอบที่เลือก" เฉพาะเมื่อมีรอบที่เลือกได้ > 1 (multi ของ BookProduct) ⇒ ตรวจที่หัว book-meta + สภาพของช่อง 0 + ไม่มีช่องอื่นถูกเลือก
-            if (!(w.meta.startsWith("08:00") && w.slots[0]?.startsWith(`${want}:`) && !w.slots.some((x) => x.endsWith(":true")) && w.cont === 0 && w.cta === "disabled" && w.live === 0)) bad.push(`${lang} ${nm} มี t: ${fmt(w)}`);
+            if (!(w.meta.startsWith("08:00") && w.slots[0] === `${want}:true` && w.slots[1] === "OPEN:false" && w.cont === 0 && w.cta === "disabled" && w.live === 0)) bad.push(`${lang} ${nm} มี t: ${fmt(w)}`);
             if (!(n0.meta.startsWith("13:00") && n0.slots[1]?.startsWith("OPEN:") && n0.cont === 1)) bad.push(`${lang} ${nm} ไม่มี t (ตัวควบคุม: รอบแรกที่ขายได้ = 13:00): ${fmt(n0)}`);
           } finally { await set(undo); }
         }
@@ -1500,19 +1526,85 @@ try {
     ok(bad.length === 0, bad.join(" · "));
   });
   // ผู้เขียนข้อสอบรอบ 4: ผลข้างเคียงของ R1 ชั้นเซิร์ฟเวอร์ที่ลูกค้าเห็น (ไม่อยู่ในข้อความมติ · ตรึงเป็นข้อบกพร่องให้ผู้คุมตัดสิน)
-  await st("H-20", "[http] หน้าที่ปักรอบที่ขายไม่ได้ (t ของรอบ 08:00 ที่เต็ม · วันเดียวกันรอบ 13:00 ยังว่าง · ร้านเปิดจองออนไลน์) ต้องไม่บอกลูกค้าว่า \"ยังไม่เปิดจองออนไลน์ — ติดต่อร้าน\" (cta.notYet) และต้องมีทางไปรอบ 13:00 ที่ยังว่างจากหน้า (ลิงก์ที่มี t ของ 13:00) — th/en (ตัวควบคุม: วันเดียวกันสองรอบว่าง + t ของ 13:00 ⇒ มีลิงก์ \"เลือกรอบ 08:00\" (t ของ 08:00) · ข้อความ cta.notYet ตรวจจับได้)", async () => {
-    needBase(); needFx(); const t08 = tok(DEP.L10a!), t13 = tok(DEP.L10b!); const bad: string[] = [];
-    const facts = async (path: string, tWant: string) => (await dom()).evaluate<{ link: boolean; notYet: string }>(String.raw`((html, tw) => { const d = new DOMParser().parseFromString(html, "text/html");
-      return { link: [...d.querySelectorAll("a[href]")].some((a) => new URL(a.getAttribute("href"), "http://x").searchParams.get("t") === tw), notYet: ((d.querySelector('[data-testid="book-cta-note"]') || { textContent: "" }).textContent || "").trim() }; })(${JSON.stringify((await get(path)).html)}, ${JSON.stringify(tWant)})`);
+  // รอบ 5 (มติรอบ 15 T2): หน้าที่ปักรอบที่ขายไม่ได้ต้องพาไปรอบอื่นของวันเดียวกันได้ (ลิงก์ธรรมดา · ปิด JS ใช้ได้) + ข้อความใต้ปุ่มตามสภาพจริง (cta.pinned.*)
+  await st("H-20", "[http] T2 (มติรอบ 15 · HTML ไม่รันสคริปต์ = ปิด JS): t ของรอบ 08:00 ที่ FULL / CLOSED / NOT_RUNNING ขณะรอบ 13:00 วันเดียวกันขายได้ — th/en: การ์ด 13:00 มีลิงก์ \"เลือกรอบนี้\" (slot.pick · aria-label = slot.choose มีเวลา) ไปที่ t ของ 13:00 · ข้อความใต้ปุ่มที่ปิด = cta.pinned.<สภาพ> {time 08:00 · next = cta.pinned.other} ไม่ใช่ cta.notYet · ตามลิงก์ ⇒ หัว 13:00 · การ์ด 13:00 เลือกอยู่ · มีแผงเลือก (+ n.ADULT=2 ⇒ มีปุ่มถือที่) (ตัวควบคุม: สินค้าไม่มีรอบ ⇒ ยังเป็น cta.notYet · ตัวจับลิงก์จับลิงก์ 08:00 ของหน้าที่เลือก 13:00 ได้)", async () => {
+    needBase(); needFx(); const t08 = tok(DEP.L10a!), t13 = tok(DEP.L10b!); const bad: string[] = []; const info: string[] = [];
+    type F20 = { meta: string; slots: string[]; links: { slot: string; t: string | null; text: string; label: string | null; href: string }[]; note: string; closed: string; select: number; cont: number };
+    const facts = async (path: string) => (await dom()).evaluate<F20>(String.raw`((html) => { const d = new DOMParser().parseFromString(html, "text/html"); const q = (x) => d.querySelector(x);
+      return { meta: (q('[data-testid="book-meta"] span') || { textContent: "" }).textContent.trim(), slots: [...d.querySelectorAll('[data-testid^="book-slot-"]')].map((e) => e.getAttribute("data-state") + ":" + e.getAttribute("data-selected")),
+        links: [...d.querySelectorAll('[data-testid^="book-slot-"] a[href]')].map((a) => ({ slot: a.closest('[data-testid^="book-slot-"]').getAttribute("data-testid"), t: new URL(a.getAttribute("href"), "http://x").searchParams.get("t"), text: a.textContent.trim(), label: a.getAttribute("aria-label"), href: a.getAttribute("href") })),
+        note: ((q('[data-testid="book-cta-note"]') || { textContent: "" }).textContent || "").trim(), closed: ((q('[data-testid="book-closed"]') || { textContent: "" }).textContent || "").trim(), select: d.querySelectorAll('[data-testid="book-select"]').length, cont: d.querySelectorAll('[data-testid="book-continue"]').length }; })(${JSON.stringify((await get(path)).html)})`);
     for (const lang of ["th", "en"] as const) {
-      const b = `${L()}?lang=${lang}&m=${M}&d=${DL(10)}&n.ADULT=2`; const notYet = String(keyAt(msgOf(lang), "cta.notYet"));
-      const c = await facts(`${b}&t=${t13}`, t08); if (!c.link) bad.push(`${lang} ตัวควบคุม: หน้าสองรอบว่างไม่มีลิงก์เลือกรอบ 08:00`);
-      await pool.query(`UPDATE "TripDeparture" SET sold = capacity WHERE id = $1`, [DEP.L10a]);
-      try { const f = await facts(`${b}&t=${t08}`, t13);
-        if (f.notYet === notYet) bad.push(`${lang}: รอบ 08:00 เต็ม (ร้านเปิดจองออนไลน์) แต่หน้าบอก "${notYet}"`);
-        if (!f.link) bad.push(`${lang}: ไม่มีลิงก์ไปรอบ 13:00 ที่ยังว่าง (ป้าย "เลือกรอบ" แสดงเฉพาะเมื่อรอบที่เลือกได้ > 1 · ทางเดียวคือกดวันที่ในปฏิทิน)`);
-      } finally { await pool.query(`UPDATE "TripDeparture" SET sold = 0 WHERE id = $1`, [DEP.L10a]); }
+      const mm = msgOf(lang); const b = `${L()}?lang=${lang}&m=${M}&d=${DL(10)}`;
+      const c = await facts(`${b}&t=${t13}`); if (!c.links.some((x) => x.t === t08)) bad.push(`${lang} ตัวควบคุม: หน้าเลือก 13:00 ไม่มีลิงก์ไป 08:00 ${fmt(c.links)}`);
+      const z = await facts(`/book/${SA}/t/${PRD.Z!.slug}?lang=${lang}&m=${M}`); if (z.note !== String(keyAt(mm, "cta.notYet"))) bad.push(`${lang} ตัวควบคุม: สินค้าไม่มีรอบไม่ใช่ cta.notYet "${z.note}"`);
+      for (const [nm, sql, undo] of [["FULL", `UPDATE "TripDeparture" SET sold = capacity WHERE id = $1`, `UPDATE "TripDeparture" SET sold = 0 WHERE id = $1`], ["CLOSED", `UPDATE "TripDeparture" SET status = 'CLOSED' WHERE id = $1`, `UPDATE "TripDeparture" SET status = 'OPEN' WHERE id = $1`],
+        ["NOT_RUNNING", `UPDATE "TripDeparture" SET status = 'CANCELLED', "cancelledAt" = now(), "cancelReason" = 'qc w1.5b H-20' WHERE id = $1`, `UPDATE "TripDeparture" SET status = 'OPEN', "cancelledAt" = NULL, "cancelReason" = NULL WHERE id = $1`]] as const) {
+        await pool.query(sql, [DEP.L10a]);
+        try {
+          const f = await facts(`${b}&t=${t08}&n.ADULT=2`); const time = f.meta; const wantNote = String(keyAt(mm, `cta.pinned.${nm}`)).replace("{time}", time).replace("{next}", String(keyAt(mm, "cta.pinned.other")));
+          const l13 = f.links.find((x) => x.slot === "book-slot-1" && x.t === t13);
+          info.push(`${lang} ${nm}: ${fmt({ meta: f.meta, slots: f.slots, note: f.note, link: l13 ? { text: l13.text, label: l13.label } : null })}`);
+          if (!(time.startsWith("08:00") && f.slots[0] === `${nm}:true` && l13 && l13.text === String(keyAt(mm, "slot.pick")) && l13.label === String(keyAt(mm, "slot.choose")).replace("{time}", f.slots.length ? (l13.label?.match(/\d{2}:\d{2}[–-]\d{2}:\d{2}/)?.[0] ?? "") : "") && /13:00/.test(l13.label ?? "") && f.note === wantNote && f.note !== String(keyAt(mm, "cta.notYet")) && f.cont === 0))
+            bad.push(`${lang} ${nm}: ${fmt({ f, wantNote })}`);
+          if (l13 && nm === "FULL" && lang === "th") { // ภาพให้ผู้คุม: เบราว์เซอร์จริง ปิด JS — หน้าที่ปักรอบเต็ม → กด "เลือกรอบนี้" → รอบ 13:00
+            const { p } = await openPage(`${b}&t=${t08}&n.ADULT=2`, { w: 390, js: false }); try { const scr = p as unknown as { screenshot(o: object): Promise<unknown>; click(sel: string): Promise<void>; waitForNavigation(o: object): Promise<unknown> };
+              await scr.screenshot({ path: `${SHOTS4}/t2-pinned-full-nojs-th-390.png`, fullPage: true });
+              await Promise.all([scr.waitForNavigation({ waitUntil: "networkidle0", timeout: 60_000 }), scr.click('[data-testid="book-slot-1"] a[href]')]);
+              const after = await p.evaluate<{ meta: string; sel: string | null; cont: number; url: string }>(`(() => ({ meta: (document.querySelector('[data-testid="book-meta"] span') || { textContent: "" }).textContent.trim(), sel: (document.querySelector('[data-testid="book-slot-1"]') || { getAttribute: () => null }).getAttribute("data-selected"), cont: document.querySelectorAll('[data-testid="book-select"]').length, url: location.search }))()`);
+              info.push(`th FULL กดลิงก์ในเบราว์เซอร์ปิด JS: ${fmt(after)}`); await scr.screenshot({ path: `${SHOTS4}/t2-after-choose-1300-nojs-th-390.png`, fullPage: true });
+              if (!(after.meta.startsWith("13:00") && after.sel === "true" && after.cont === 1)) bad.push(`th FULL กดลิงก์ (ปิด JS) ไม่ได้รอบ 13:00: ${fmt(after)}`); } finally { await p.close(); } }
+          if (l13) { const g = await facts(l13.href), g2 = await facts(`${l13.href}&n.ADULT=2`);
+            info.push(`${lang} ${nm} ตามลิงก์: ${fmt({ meta: g.meta, slots: g.slots, select: g.select, cont2: g2.cont })}`);
+            if (!(g.meta.startsWith("13:00") && g.slots[1] === "OPEN:true" && g.select === 1 && g2.cont === 1)) bad.push(`${lang} ${nm} ตามลิงก์ 13:00 จองไม่ได้: ${fmt({ g, cont2: g2.cont })}`); }
+        } finally { await pool.query(undo, [DEP.L10a]); }
+      }
     }
+    for (const l of info) console.log(`  ℹ️ H-20 ${l}`);
+    ok(bad.length === 0, bad.join(" · "));
+  });
+  // รอบ 5 (มติรอบ 15 T1 ทาง ข): กรณีสลับรอบจากการแข่งจริง — คำตอบ /live (จริง) บอก OPEN แล้วรอบ 08:00 เปลี่ยนสภาพก่อนคำขอ RSC refresh ถึงเซิร์ฟเวอร์ (ดักคำขอ RSC ไว้ · เปลี่ยนสภาพในฐาน · แล้วปล่อย)
+  await st("H-21", "[http] T1 สลับรอบต้องบอกชัด (มติรอบ 15 · เบราว์เซอร์จริง 390 · การแข่งจริง: คำตอบ /live จริง OPEN → ระหว่างคำขอ RSC refresh ที่ถูกหน่วงไว้ รอบ 08:00 กลายเป็น FULL / CLOSED / NOT_RUNNING → ปล่อยคำขอ) th/en ⇒ หน้าแสดง 13:00 (หัว · แผง) + book-live-note (role=status) = live.switched {from 08:00 · state = live.was.<สภาพ> · to 13:00} · คำขอ /live เพิ่ม 1 ครั้งไปที่ลิงก์ของ 08:00 · ปุ่มถือที่ใช้ได้กับ 13:00 (ไม่มี aria-disabled) · ตำแหน่งเลื่อนคง (ตัวควบคุม: รอบไม่เปลี่ยนสภาพ ⇒ หน้ายัง 08:00 · ข้อความ live.updated · ไม่มีคำขอ /live เพิ่ม)", async () => {
+    needBase(); needFx(); const bad: string[] = []; const info: string[] = []; const { mkdirSync } = await import("node:fs"); mkdirSync(SHOTS4, { recursive: true });
+    const cases = [["FULL", "th", 20], ["CLOSED", "th", 21], ["NOT_RUNNING", "th", 22], ["FULL", "en", 23], ["CLOSED", "en", 24], ["NOT_RUNNING", "en", 25], ["NONE", "th", 26]] as const;
+    const deps: { a: string; b: string }[] = [];
+    for (const [, , dd] of cases) deps.push({ a: await mkDep("L", DL(dd), "08:00", { capacity: 8 }), b: await mkDep("L", DL(dd), "13:00", { capacity: 8 }) });
+    const gates = cases.map(() => { let open: () => void = () => undefined; const p = new Promise<void>((r) => { open = r; }); return { p, open, held: false }; });
+    const pages: Pp4[] = []; const ids: string[] = [];
+    try {
+      for (const [k, [, lang, dd]] of cases.entries()) {
+        const g = gates[k]!;
+        pages.push(await open4(`${L()}?lang=${lang}&m=${M}&d=${DL(dd)}&n.ADULT=1`, { intercept: (r) => { const rq = r as unknown as Rq4; if (rq.headers()["rsc"] === "1" && rq.method() === "GET" && !g.held && /[?&]_rsc=/.test(rq.url())) { g.held = true; void g.p.then(() => r.continue().catch(() => undefined)); return true; } return false; } }));
+      }
+      await sleep(2_500); for (const x of pages) await x.p.evaluate(`(() => { window.__w15r4 = 1; window.scrollTo(0, 300); })()`);
+      const s0 = await Promise.all(pages.map((x) => st4(x.p)));
+      for (const d of deps) ids.push(...(await holdSeatsOn(d.a, 2)));
+      // รอคำตอบ /live แรก (OPEN) แล้วคำขอ RSC ที่ถูกหน่วง
+      for (let i = 0; i < 60 && !gates.every((g) => g.held); i++) await sleep(2_000);
+      if (!gates.every((g) => g.held)) bad.push(`คำขอ RSC refresh ไม่มาครบ: ${fmt(gates.map((g) => g.held))}`);
+      const liveBefore = pages.map((x) => x.lives.length);
+      for (const [k, [st0x]] of cases.entries()) {
+        const a = deps[k]!.a;
+        if (st0x === "FULL") ids.push(...(await holdSeatsOn(a, 6)));
+        else if (st0x === "CLOSED") await pool.query(`UPDATE "TripDeparture" SET status = 'CLOSED' WHERE id = $1`, [a]);
+        else if (st0x === "NOT_RUNNING") await pool.query(`UPDATE "TripDeparture" SET status = 'CANCELLED', "cancelledAt" = now(), "cancelReason" = 'qc w1.5b H-21' WHERE id = $1`, [a]);
+        gates[k]!.open();
+      }
+      await sleep(8_000);
+      for (const [k, [stx, lang]] of cases.entries()) {
+        const x = pages[k]!; const v = await st4(x.p); const mm = msgOf(lang); const extra = x.lives.slice(liveBefore[k]!);
+        const role = await x.p.evaluate<string | null>(`(document.querySelector('[data-testid="book-live-note"]') || { getAttribute: () => null }).getAttribute("role")`);
+        const t08 = tok(deps[k]!.a);
+        info.push(`${stx} ${lang}: ${fmt({ meta: v.meta, note: v.note, slots: v.slots, aria: v.holdAria, cont: v.cont, sy: [s0[k]!.sy, v.sy], extra: extra.map((e) => `${new URL(e.url).searchParams.get("t") === t08 ? "t08" : "other"} ${e.status} ${e.body.slice(0, 40)}`) })}`);
+        if (stx === "NONE") { if (!(v.meta.startsWith("08:00") && v.note === String(keyAt(mm, "live.updated")) && extra.length === 0 && Math.abs(v.sy - s0[k]!.sy) <= 2)) bad.push(`ตัวควบคุม (ไม่เปลี่ยนสภาพ): ${fmt({ v, extra: extra.length })}`); continue; }
+        const from = s0[k]!.meta; const want = String(keyAt(mm, "live.switched")).replace("{from}", from).replace("{state}", String(keyAt(mm, `live.was.${stx}`))).replace("{to}", v.meta);
+        if (!(v.meta.startsWith("13:00") && /13:00/.test(v.panel) && v.note === want && role === "status" && extra.length === 1 && new URL(extra[0]!.url).searchParams.get("t") === t08 && v.cont >= 1 && v.holdAria.every((a) => a === null) && Math.abs(v.sy - s0[k]!.sy) <= 2 && v.mark))
+          bad.push(`${stx} ${lang}: ${fmt({ meta: v.meta, panel: v.panel.slice(0, 40), note: v.note, want, role, extra: extra.length, aria: v.holdAria, cont: v.cont, sy: v.sy })}`);
+        if (k === 0) await x.p.screenshot({ path: `${SHOTS4}/t1-switched-full-th-390.png`, fullPage: true });
+        if (k === 3) await x.p.screenshot({ path: `${SHOTS4}/t1-switched-full-en-390.png`, fullPage: true });
+      }
+      const errs = pages.flatMap((x) => x.errs); if (errs.length) bad.push(`console error ${fmt(errs.slice(0, 3))}`);
+    } finally { for (const g of gates) g.open(); await releaseAll(ids).catch((e) => console.log(`  ⚠️ ปล่อยที่ H-21: ${errMsg(e)}`)); for (const x of pages) await x.p.close().catch(() => undefined); for (const l of info) console.log(`  ℹ️ H-21 ${l}`); }
     ok(bad.length === 0, bad.join(" · "));
   });
   await st("H-19", "[http] R2 (มติรอบ 14 · เบราว์เซอร์จริง · /live ถูกดักให้ตอบ 503): ผิดพลาด 3 ครั้ง (≈60·120·180 วิ) ⇒ หยุด (ไม่ถามต่อ 30 วิ) · แท็บซ่อน (visibility hidden) + online ⇒ ไม่ถาม · แท็บกลับมามองเห็น ⇒ ถาม 1 ครั้งทันที · ผิดอีก (ตัวนับเริ่มใหม่) · หยุดอีกครั้ง แล้ว online ⇒ ถาม 1 ครั้ง (ห่างครั้งก่อน ≥ 60 วิ) · console ไม่มี error ของหน้า (นอกจากคำขอ 503)", async () => {

@@ -1,16 +1,16 @@
 {
  "norm": 4,
  "note": "W1.5a V8 baseline — normV8 ของ scripts/qc-trips-w1.5a.mts (ตัด buildId · ชื่อไฟล์ static/(chunks|css|media) · nonce) · หัวตัด date/etag/set-cookie/content-length/x-nextjs-*",
- "git": "2dd39d26d",
- "at": "2026-12-03T23:58:10.281Z",
+ "git": "365e6be90",
+ "at": "2026-12-07T22:53:01.045Z",
  "pages": [
   {
    "name": "home",
    "path": "/",
    "status": 200,
    "location": null,
-   "bytes": 567403,
-   "sha256": "9bd2cde4c05db3233a597d9d440132b22c71eadae188dfc4949749cd90140051",
+   "bytes": 593467,
+   "sha256": "c2431b0eb8d0eb0a06405cb889b3735508b411a0b195e2fd199063c61309ed6d",
    "headers": [
     "cache-control: private, no-cache, no-store, max-age=0, must-revalidate",
     "content-encoding: gzip",
@@ -30,15 +30,15 @@
     "trips.bk"
    ],
    "lang": "th",
-   "buildId": "9sJdMmQ4REgvupaWTlcTb"
+   "buildId": "YAQ4LSIxOjOsi1p5a22rT"
   },
   {
    "name": "home-en",
    "path": "/",
    "status": 200,
    "location": null,
-   "bytes": 346099,
-   "sha256": "df9eac536c0f3fe9636009e290bc48b99b2f99c45b52a8571286b9ec4f2a8714",
+   "bytes": 361396,
+   "sha256": "ede51885d9aeaa661735136fec348ca3286d76ce4d83ada1233d922df105978a",
    "headers": [
     "cache-control: private, no-cache, no-store, max-age=0, must-revalidate",
     "content-encoding: gzip",
@@ -58,15 +58,15 @@
     "trips.bk"
    ],
    "lang": "en",
-   "buildId": "9sJdMmQ4REgvupaWTlcTb"
+   "buildId": "YAQ4LSIxOjOsi1p5a22rT"
   },
   {
    "name": "login",
    "path": "/login",
    "status": 200,
    "location": null,
-   "bytes": 543302,
-   "sha256": "623514af06660776e1161dbb7b8aafc43e131daea16eaa7fd58de7751b00edf5",
+   "bytes": 569366,
+   "sha256": "44e6edf33977b7496068af4873a3d0dbbc15a45c2c0ccc6c5dae24f5a0e8c2fe",
    "headers": [
     "cache-control: private, no-cache, no-store, max-age=0, must-revalidate",
     "content-encoding: gzip",
@@ -86,15 +86,15 @@
     "trips.bk"
    ],
    "lang": "th",
-   "buildId": "9sJdMmQ4REgvupaWTlcTb"
+   "buildId": "YAQ4LSIxOjOsi1p5a22rT"
   },
   {
    "name": "app",
    "path": "/app",
    "status": 200,
    "location": null,
-   "bytes": 554764,
-   "sha256": "d4a871ccec0ffc9e6e437d09749f96e893238ff1366d122516cee6b265e60bb5",
+   "bytes": 580831,
+   "sha256": "9eda00d7b55cf6379381290212ddc67b4df739523d9e1f49f818a4c662d5704b",
    "headers": [
     "cache-control: private, no-cache, no-store, max-age=0, must-revalidate",
     "content-encoding: gzip",
@@ -114,8 +114,8 @@
     "trips.bk"
    ],
    "lang": "th",
-   "buildId": "9sJdMmQ4REgvupaWTlcTb",
-   "today": "2026-12-04",
+   "buildId": "YAQ4LSIxOjOsi1p5a22rT",
+   "today": "2026-12-08",
    "todayHits": {
     "label": 1,
     "key": 1,
@@ -127,8 +127,8 @@
    "path": "/app/settings/branding",
    "status": 200,
    "location": null,
-   "bytes": 560114,
-   "sha256": "487a023f179ab17249dba5f8b2f35fec288d420d964bbb537872bf0f1e36eef6",
+   "bytes": 586178,
+   "sha256": "a4a25001ce256c8bcc07078def5a1ca8bdf08943f3651eff31d24b5e1163f506",
    "headers": [
     "cache-control: private, no-cache, no-store, max-age=0, must-revalidate",
     "content-encoding: gzip",
@@ -148,15 +148,15 @@
     "trips.bk"
    ],
    "lang": "th",
-   "buildId": "9sJdMmQ4REgvupaWTlcTb"
+   "buildId": "YAQ4LSIxOjOsi1p5a22rT"
   },
   {
    "name": "app-branding-en",
    "path": "/app/settings/branding",
    "status": 200,
    "location": null,
-   "bytes": 339129,
-   "sha256": "7c0bc4d258fa8cee39df53d6ee9735f46ad522a0f594141403a9064fbf5f050f",
+   "bytes": 354426,
+   "sha256": "7bd439541fc2e73f001d9036b1a3ea197db3a920dd15a0e159b84b0d8f3acd93",
    "headers": [
     "cache-control: private, no-cache, no-store, max-age=0, must-revalidate",
     "content-encoding: gzip",
@@ -176,15 +176,15 @@
     "trips.bk"
    ],
    "lang": "en",
-   "buildId": "9sJdMmQ4REgvupaWTlcTb"
+   "buildId": "YAQ4LSIxOjOsi1p5a22rT"
   },
   {
    "name": "portal",
    "path": "/b/andaman-dive",
    "status": 404,
    "location": null,
-   "bytes": 533675,
-   "sha256": "601af7be199e33fe0aafeaf80afc2000df927f062e0aa42835658212f2b624b1",
+   "bytes": 559739,
+   "sha256": "b78738a18675dcc3575617163519e6f234ef4348494e8b92f36d3bdff8b8c803",
    "headers": [
     "cache-control: private, no-cache, no-store, max-age=0, must-revalidate",
     "content-encoding: gzip",
@@ -204,8 +204,7 @@
     "trips.bk"
    ],
    "lang": null,
-   "buildId": "9sJdMmQ4REgvupaWTlcTb"
+   "buildId": "YAQ4LSIxOjOsi1p5a22rT"
   }
- ],
- "rebaseline": "ผู้เขียนข้อสอบ W1.5b รอบ 3 (มติรอบ 12) · บันทึกใหม่จาก build ของเลน l2 (หลังรวมฐานถึง A1.4a1) ด้วย --record-v8 หลังแสดง diff กับค่าตั้งต้นรอบ 0: ส่วนที่ต่างมีเฉพาะข้อความ trips.json (move/statusMoved ของ T1.6a2) · ชื่อ chunk/รหัสโมดูล client/รหัส server action (ของ build) — ไม่มีอะไรจาก src/components/book หรือ src/app/book (หลักฐาน ledger/wo-notes/trips-W1.5b.md · HTML ดิบเดิม scratchpad/w1.5/baseline/v8-r0-before-w15b-r3/)"
+ ]
 }
