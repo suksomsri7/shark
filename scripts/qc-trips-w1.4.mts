@@ -498,7 +498,7 @@ try {
     ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ");
     ok(bad.length === 0, `แตะไฟล์นอกขอบเขต: ${bad.slice(0, 6).join(", ")}`);
     for (const [f, maxDel, maxAdd] of LIMITED) {
-      if (same(f) || fromW14b2Lane(ROOT, f) || fromT16a2Lane(ROOT, f) || fromT19Lane(ROOT, f) || fromA14Lane(ROOT, f)) continue; // ORACLE-EDIT W1.4b2 รอบ 6: ส่วนที่ต่างจาก session/trips (limBase) เป็นของ W1.4b2 ในงบ §2 ของมัน
+      if (same(f) || fromW14b2Lane(ROOT, f) || fromT16a2Lane(ROOT, f) || fromT19Lane(ROOT, f) || fromA14Lane(ROOT, f) || fromT16bLane(ROOT, f) /* ORACLE-EDIT T1.6b2 รอบ 1 (ถดถอยเลน · §9 ORACLE-EDIT ที่คาด): ไฟล์ของ T1.6b2 ในงบ b2 */) continue; // ORACLE-EDIT W1.4b2 รอบ 6: ส่วนที่ต่างจาก session/trips (limBase) เป็นของ W1.4b2 ในงบ §2 ของมัน
       const ns = git(["diff", "--numstat", limBase, "--", f]).trim().split(/\s+/);
       const add = ns[0] ? Number(ns[0]) : existsSync(join(ROOT, f)) ? read(f).split("\n").length : 0, del = Number(ns[1] || 0);
       ok(del <= maxDel && add <= maxAdd, `${f}: +${add} −${del} (จำกัด −${maxDel} +${maxAdd})`);
@@ -536,7 +536,7 @@ try {
   });
   await st("S-7", "[code] W1.4a อ่านอย่างเดียว: บรรทัดที่เพิ่มใน src/ ไม่มีคำสั่งเขียน (INSERT/UPDATE/DELETE · .create/.update/.upsert/.delete · emitOutbox · audit) และไม่เรียกบริการเขียนของ trips", () => {
     const t16Only = git(["diff", "--name-only", limBase, "--", "src"]).split("\n").filter((f) => f && ((t16Allowed(f) && !LIMITED.some(([x]) => x === f)) || fromT16a2Lane(ROOT, f))); // ORACLE-EDIT T1.6a2 รอบ 3: ไฟล์ของ a2 บนเลนในงบ [a2] (ทางเขียนของใบนั้นเอง · ตัวช่วยมีตัวควบคุม) ไม่นับ // ORACLE-EDIT T1.6 (C9 · ถดถอยเลน 30 พ.ย.): ไฟล์ที่ T1.6a1 แก้ตามงบ (ทางเขียนของใบนั้นเอง) ไม่นับ · ไฟล์ที่ W1.4a แก้ด้วย (LIMITED) ยังตรวจทั้งไฟล์
-    const t19Only = git(["diff", "--name-only", limBase, "--", "src"]).split("\n").filter((f) => f && (fromT19Lane(ROOT, f) || fromA14Lane(ROOT, f)) && !LIMITED.some(([x]) => x === f)); // ORACLE-EDIT T1.9a รอบ 2 (ถดถอยเลน): ไฟล์ของใบ T1.9a บนเลน l3 (ทางเขียนของตัวช่วยเอง · ในงบ §2 ของ T1.9) ไม่นับ
+    const t19Only = git(["diff", "--name-only", limBase, "--", "src"]).split("\n").filter((f) => f && (fromT19Lane(ROOT, f) || fromA14Lane(ROOT, f) || fromT16bLane(ROOT, f) /* ORACLE-EDIT T1.6b2 รอบ 1 (ถดถอยเลน · §9 ORACLE-EDIT ที่คาด): ไฟล์ของ T1.6b2 ในงบ b2 */) && !LIMITED.some(([x]) => x === f)); // ORACLE-EDIT T1.9a รอบ 2 (ถดถอยเลน): ไฟล์ของใบ T1.9a บนเลน l3 (ทางเขียนของตัวช่วยเอง · ในงบ §2 ของ T1.9) ไม่นับ
     const d = git(["diff", "-U0", limBase, "--", "src", ...t16Only.map((f) => `:(exclude)${f}`), ...t19Only.map((f) => `:(exclude)${f}`)]).split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++"));
     const bad = d.filter((l) => /\b(INSERT|UPDATE|DELETE)\b|\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|emitOutbox|audit[A-Z]\w*\(|holdTrips|confirmTrips|bookTripsNow|recordTripPayment|cancelTripBooking|joinWaitlist/.test(l));
     ok(bad.length === 0, `มีบรรทัดเขียน: ${bad.slice(0, 2).join(" | ").slice(0, 200)}`);

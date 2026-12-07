@@ -7801,6 +7801,807 @@
       "oracle": "qc-trips-t1.7#PN-8",
       "system": "TRIPS",
       "needs": "trips.departure.view+trips.cost.view"
+    },
+    {
+      "page": "/app/u/[unitSlug]/trips/departures",
+      "testid": "trips-dep-cancel-bookings",
+      "kind": "button",
+      "roles": [
+        "owner"
+      ],
+      "hiddenFor": [
+        "editor",
+        "viewer"
+      ],
+      "expect": {
+        "type": "modal",
+        "target": "trips-dep-cancel-bookings",
+        "note": "ยกเลิกรอบที่มีคนจอง (departure.status ∧ refund.approve)"
+      },
+      "wo": "T1.6a1",
+      "oracle": "qc-trips-t1.6#PG-1",
+      "system": "TRIPS",
+      "needs": "trips.departure.status|trips.refund.approve"
+    },
+    {
+      "page": "/app/u/[unitSlug]/trips/departures",
+      "testid": "trips-depcancel-dialog",
+      "kind": "form",
+      "roles": [
+        "owner"
+      ],
+      "hiddenFor": [
+        "editor",
+        "viewer"
+      ],
+      "expect": {
+        "type": "modal",
+        "target": "trips-depcancel-dialog",
+        "state": "opens",
+        "note": "กล่องยืนยันยกเลิกรอบที่มีคน (ประเภท · เหตุ · พิมพ์จำนวนการจอง)"
+      },
+      "wo": "T1.6a1",
+      "oracle": "qc-trips-t1.6#AC-1",
+      "system": "TRIPS",
+      "needs": "trips.departure.status|trips.refund.approve"
+    },
+    {
+      "page": "/app/u/[unitSlug]/trips/departures",
+      "testid": "trips-depcancel-kind-*",
+      "kind": "toggle",
+      "roles": [
+        "owner"
+      ],
+      "hiddenFor": [
+        "editor",
+        "viewer"
+      ],
+      "expect": {
+        "type": "ui",
+        "target": "trips-depcancel-kind-*",
+        "state": "changes",
+        "note": "ประเภทเหตุยกเลิก (EXTERNAL · MIN_NOT_MET · SHOP_FAULT)"
+      },
+      "wo": "T1.6a1",
+      "oracle": "qc-trips-t1.6#AC-1",
+      "system": "TRIPS",
+      "needs": "trips.departure.status|trips.refund.approve"
+    },
+    {
+      "page": "/app/u/[unitSlug]/trips/departures",
+      "testid": "trips-depcancel-mismatch",
+      "kind": "notice",
+      "roles": [
+        "owner"
+      ],
+      "hiddenFor": [
+        "editor",
+        "viewer"
+      ],
+      "expect": {
+        "type": "inline-error",
+        "target": "trips-depcancel-mismatch",
+        "note": "จำนวนที่พิมพ์ไม่ตรงจำนวนการจอง"
+      },
+      "wo": "T1.6a1",
+      "oracle": "qc-trips-t1.6#S-10",
+      "system": "TRIPS",
+      "needs": "trips.departure.status|trips.refund.approve"
+    },
+    {
+      "page": "/app/u/[unitSlug]/trips/departures",
+      "testid": "trips-depcancel-error",
+      "kind": "notice",
+      "roles": [
+        "owner"
+      ],
+      "hiddenFor": [
+        "editor",
+        "viewer"
+      ],
+      "expect": {
+        "type": "inline-error",
+        "target": "trips-depcancel-error",
+        "note": "ข้อความผิดพลาด/ผู้แพ้ (depCancel.lost.* + รีเฟรช · T1.6b2 J3)"
+      },
+      "wo": "T1.6a1",
+      "oracle": "qc-trips-t1.6b#J-2",
+      "system": "TRIPS",
+      "needs": "trips.departure.status|trips.refund.approve"
+    },
+    {
+      "page": "/app/u/[unitSlug]/trips/departures",
+      "testid": "trips-depcancel-submit",
+      "kind": "button",
+      "roles": [
+        "owner"
+      ],
+      "hiddenFor": [
+        "editor",
+        "viewer"
+      ],
+      "expect": {
+        "type": "mutation",
+        "target": "trips-depcancel-submit",
+        "state": "submits",
+        "note": "ยืนยันยกเลิกรอบ ⇒ TripDeparture cancelKind + TripDepartureCancelOutcome"
+      },
+      "wo": "T1.6a1",
+      "oracle": "qc-trips-t1.6#AC-1",
+      "system": "TRIPS",
+      "needs": "trips.departure.status|trips.refund.approve"
+    },
+    {
+      "page": "/app/u/[unitSlug]/trips/departures",
+      "testid": "trips-depcancel-status",
+      "kind": "notice",
+      "roles": [
+        "owner"
+      ],
+      "hiddenFor": [
+        "editor",
+        "viewer"
+      ],
+      "expect": {
+        "type": "ui",
+        "target": "trips-depcancel-status",
+        "state": "appears",
+        "note": "การ์ดสถานะรอบที่ร้านยกเลิก"
+      },
+      "wo": "T1.6a1",
+      "oracle": "qc-trips-t1.6#MV-24",
+      "system": "TRIPS",
+      "needs": "trips.departure.view"
+    },
+    {
+      "page": "/app/u/[unitSlug]/trips/departures",
+      "testid": "trips-depcancel-list",
+      "kind": "link",
+      "roles": [
+        "owner"
+      ],
+      "hiddenFor": [
+        "editor",
+        "viewer"
+      ],
+      "expect": {
+        "type": "navigate",
+        "target": "trips-depcancel-list",
+        "note": "ไปรายการการจองที่ยังรอทางเลือก (มีเมื่อรอ ≥ 1)"
+      },
+      "wo": "T1.6a1",
+      "oracle": "qc-trips-t1.6b#Q2-2",
+      "system": "TRIPS",
+      "needs": "trips.departure.view"
+    },
+    {
+      "page": "/app/u/[unitSlug]/trips/departures",
+      "testid": "trips-depcancel-system",
+      "kind": "notice",
+      "roles": [
+        "owner"
+      ],
+      "hiddenFor": [
+        "editor",
+        "viewer"
+      ],
+      "expect": {
+        "type": "ui",
+        "target": "trips-depcancel-system",
+        "state": "appears",
+        "note": "ระบบยื่นคืน/ปิดให้เมื่อเลยกำหนด — แจ้งลูกค้าเอง"
+      },
+      "wo": "T1.6b1",
+      "oracle": "qc-trips-t1.6b#RC2-1",
+      "system": "TRIPS",
+      "needs": "trips.departure.view"
+    },
+    {
+      "page": "/app/u/[unitSlug]/trips/departures",
+      "testid": "trips-depcancel-notfiled",
+      "kind": "notice",
+      "roles": [
+        "owner"
+      ],
+      "hiddenFor": [
+        "editor",
+        "viewer"
+      ],
+      "expect": {
+        "type": "ui",
+        "target": "trips-depcancel-notfiled",
+        "state": "appears",
+        "note": "เลยกำหนดแต่ระบบไม่ยื่นให้ (ต่อเหตุ) — ร้านต้องตัดสิน"
+      },
+      "wo": "T1.6b1",
+      "oracle": "qc-trips-t1.6b#RC2-1",
+      "system": "TRIPS",
+      "needs": "trips.departure.view"
+    },
+    {
+      "page": "/app/u/[unitSlug]/trips/departures",
+      "testid": "trips-depcancel-cooling",
+      "kind": "notice",
+      "roles": [
+        "owner"
+      ],
+      "hiddenFor": [
+        "editor",
+        "viewer"
+      ],
+      "expect": {
+        "type": "ui",
+        "target": "trips-depcancel-cooling",
+        "state": "appears",
+        "note": "รอการย้ายหลังถอนคำขอ (ช่วงพัก)"
+      },
+      "wo": "T1.6b1",
+      "oracle": "qc-trips-t1.6b#RC2-1",
+      "system": "TRIPS",
+      "needs": "trips.departure.view"
+    },
+    {
+      "page": "/app/u/[unitSlug]/trips/departures",
+      "testid": "trips-depcancel-recon",
+      "kind": "notice",
+      "roles": [
+        "owner"
+      ],
+      "hiddenFor": [
+        "editor",
+        "viewer"
+      ],
+      "expect": {
+        "type": "ui",
+        "target": "trips-depcancel-recon",
+        "state": "appears",
+        "note": "กระทบยอดเงินของรอบที่ร้านยกเลิก"
+      },
+      "wo": "T1.6b1",
+      "oracle": "qc-trips-t1.6b#RC2-1",
+      "system": "TRIPS",
+      "needs": "trips.departure.view"
+    },
+    {
+      "page": "/app/u/[unitSlug]/trips/bookings",
+      "testid": "trips-bk-filter-cancel-pending",
+      "kind": "filter",
+      "roles": [
+        "owner"
+      ],
+      "hiddenFor": [
+        "editor",
+        "viewer"
+      ],
+      "expect": {
+        "type": "navigate",
+        "target": "trips-bk-filter-cancel-pending",
+        "note": "ตัวกรอง รอทางเลือก (รอบที่ร้านยกเลิก)"
+      },
+      "wo": "T1.6a1",
+      "oracle": "qc-trips-t1.6#PG-3",
+      "system": "TRIPS",
+      "needs": "trips.booking.view"
+    },
+    {
+      "page": "/app/u/[unitSlug]/trips/bookings",
+      "testid": "trips-bk-filter-cancel-overdue",
+      "kind": "filter",
+      "roles": [
+        "owner"
+      ],
+      "hiddenFor": [
+        "editor",
+        "viewer"
+      ],
+      "expect": {
+        "type": "navigate",
+        "target": "trips-bk-filter-cancel-overdue",
+        "note": "ตัวกรอง เลยกำหนดเลือก"
+      },
+      "wo": "T1.6a1",
+      "oracle": "qc-trips-t1.6#PG-3",
+      "system": "TRIPS",
+      "needs": "trips.booking.view"
+    },
+    {
+      "page": "/app/u/[unitSlug]/trips/bookings",
+      "testid": "trips-bk-depcancel",
+      "kind": "notice",
+      "roles": [
+        "owner"
+      ],
+      "hiddenFor": [
+        "editor",
+        "viewer"
+      ],
+      "expect": {
+        "type": "ui",
+        "target": "trips-bk-depcancel",
+        "state": "appears",
+        "note": "ส่วนรอบที่ร้านยกเลิกในลิ้นชักการจอง"
+      },
+      "wo": "T1.6a1",
+      "oracle": "qc-trips-t1.6#PG-4",
+      "system": "TRIPS",
+      "needs": "trips.booking.view"
+    },
+    {
+      "page": "/app/u/[unitSlug]/trips/bookings",
+      "testid": "trips-bk-depcancel-state",
+      "kind": "notice",
+      "roles": [
+        "owner"
+      ],
+      "hiddenFor": [
+        "editor",
+        "viewer"
+      ],
+      "expect": {
+        "type": "ui",
+        "target": "trips-bk-depcancel-state",
+        "state": "appears",
+        "note": "สถานะคำขอคืนเต็มของการยกเลิกรอบ"
+      },
+      "wo": "T1.6a1",
+      "oracle": "qc-trips-t1.6#PG-6",
+      "system": "TRIPS",
+      "needs": "trips.booking.view"
+    },
+    {
+      "page": "/app/u/[unitSlug]/trips/bookings",
+      "testid": "trips-bk-resolve-refund",
+      "kind": "button",
+      "roles": [
+        "owner"
+      ],
+      "hiddenFor": [
+        "editor",
+        "viewer"
+      ],
+      "expect": {
+        "type": "mutation",
+        "target": "trips-bk-resolve-refund",
+        "note": "คืนเงินเต็ม ⇒ TripRefundRequest (ป้าย DEPARTURE_CANCEL) + แถวผล REFUND"
+      },
+      "wo": "T1.6a1",
+      "oracle": "qc-trips-t1.6#PG-4",
+      "system": "TRIPS",
+      "needs": "trips.booking.view|trips.refund.request"
+    },
+    {
+      "page": "/app/u/[unitSlug]/trips/bookings",
+      "testid": "trips-bk-resolve-close",
+      "kind": "button",
+      "roles": [
+        "owner"
+      ],
+      "hiddenFor": [
+        "editor",
+        "viewer"
+      ],
+      "expect": {
+        "type": "mutation",
+        "target": "trips-bk-resolve-close",
+        "note": "ปิดการจอง (ไม่มีเงิน) ⇒ TripBooking CANCELLED + แถวผล NO_MONEY"
+      },
+      "wo": "T1.6a1",
+      "oracle": "qc-trips-t1.6#PG-4",
+      "system": "TRIPS",
+      "needs": "trips.booking.view|trips.booking.cancel"
+    },
+    {
+      "page": "/app/u/[unitSlug]/trips/bookings",
+      "testid": "trips-bk-depcancel-approve",
+      "kind": "form",
+      "roles": [
+        "owner"
+      ],
+      "hiddenFor": [
+        "editor",
+        "viewer"
+      ],
+      "expect": {
+        "type": "mutation",
+        "target": "trips-bk-depcancel-approve",
+        "note": "อนุมัติคำขอคืนเต็ม (QUOTED ⇒ APPROVED)"
+      },
+      "wo": "T1.6a1",
+      "oracle": "qc-trips-t1.6#PG-6",
+      "system": "TRIPS",
+      "needs": "trips.booking.view|trips.refund.approve"
+    },
+    {
+      "page": "/app/u/[unitSlug]/trips/bookings",
+      "testid": "trips-bk-depcancel-transfer",
+      "kind": "form",
+      "roles": [
+        "owner"
+      ],
+      "hiddenFor": [
+        "editor",
+        "viewer"
+      ],
+      "expect": {
+        "type": "mutation",
+        "target": "trips-bk-depcancel-transfer",
+        "note": "บันทึกโอนคืน (APPROVED ⇒ DONE)"
+      },
+      "wo": "T1.6a1",
+      "oracle": "qc-trips-t1.6#PG-7",
+      "system": "TRIPS",
+      "needs": "trips.booking.view|trips.refund.execute"
+    },
+    {
+      "page": "/app/u/[unitSlug]/trips/bookings",
+      "testid": "trips-bk-refund-transfer-due",
+      "kind": "notice",
+      "roles": [
+        "owner"
+      ],
+      "hiddenFor": [
+        "editor",
+        "viewer"
+      ],
+      "expect": {
+        "type": "ui",
+        "target": "trips-bk-refund-transfer-due",
+        "state": "appears",
+        "note": "คำเตือนโอนคืนค้าง (ภายในร้าน)"
+      },
+      "wo": "T1.6a1",
+      "oracle": "qc-trips-t1.6#RF-9",
+      "system": "TRIPS",
+      "needs": "trips.booking.view|trips.refund.execute"
+    },
+    {
+      "page": "/app/u/[unitSlug]/trips/bookings",
+      "testid": "trips-bk-resolve-move",
+      "kind": "form",
+      "roles": [
+        "owner"
+      ],
+      "hiddenFor": [
+        "editor",
+        "viewer"
+      ],
+      "expect": {
+        "type": "mutation",
+        "target": "trips-bk-resolve-move",
+        "note": "ย้ายไปรอบอื่นเมื่อลูกค้ายินยอม ⇒ แถวผล MOVED"
+      },
+      "wo": "T1.6a2",
+      "oracle": "qc-trips-t1.6#MV-12",
+      "system": "TRIPS",
+      "needs": "trips.booking.view|trips.booking.edit"
+    },
+    {
+      "page": "/app/u/[unitSlug]/trips/bookings",
+      "testid": "trips-bk-resolve-move-error",
+      "kind": "notice",
+      "roles": [
+        "owner"
+      ],
+      "hiddenFor": [
+        "editor",
+        "viewer"
+      ],
+      "expect": {
+        "type": "inline-error",
+        "target": "trips-bk-resolve-move-error",
+        "note": "ข้อผิดพลาดของฟอร์มย้าย"
+      },
+      "wo": "T1.6a2",
+      "oracle": "qc-trips-t1.6#MV-12",
+      "system": "TRIPS",
+      "needs": "trips.booking.view|trips.booking.edit"
+    },
+    {
+      "page": "/app/u/[unitSlug]/trips/bookings",
+      "testid": "trips-bk-resolve-move-none",
+      "kind": "notice",
+      "roles": [
+        "owner"
+      ],
+      "hiddenFor": [
+        "editor",
+        "viewer"
+      ],
+      "expect": {
+        "type": "ui",
+        "target": "trips-bk-resolve-move-none",
+        "state": "appears",
+        "note": "ไม่มีรอบปลายทางที่ย้ายได้"
+      },
+      "wo": "T1.6a2",
+      "oracle": "qc-trips-t1.6#MV-12",
+      "system": "TRIPS",
+      "needs": "trips.booking.view|trips.booking.edit"
+    },
+    {
+      "page": "/app/u/[unitSlug]/trips/bookings",
+      "testid": "trips-bk-resolve-move-unavailable",
+      "kind": "notice",
+      "roles": [
+        "owner"
+      ],
+      "hiddenFor": [
+        "editor",
+        "viewer"
+      ],
+      "expect": {
+        "type": "ui",
+        "target": "trips-bk-resolve-move-unavailable",
+        "state": "appears",
+        "note": "ย้ายในระบบไม่ได้ (snapshot ไม่มีหน้าต่างย้าย)"
+      },
+      "wo": "T1.6a2",
+      "oracle": "qc-trips-t1.6#MV-12",
+      "system": "TRIPS",
+      "needs": "trips.booking.view|trips.booking.edit"
+    },
+    {
+      "page": "/app/u/[unitSlug]/trips/bookings",
+      "testid": "trips-bk-depcancel-lost",
+      "kind": "notice",
+      "roles": [
+        "owner"
+      ],
+      "hiddenFor": [
+        "editor",
+        "viewer"
+      ],
+      "expect": {
+        "type": "ui",
+        "target": "trips-bk-depcancel-lost",
+        "state": "appears",
+        "note": "ฝั่งที่แพ้ (อีกหน้าจอบันทึกไปก่อน) — ป้ายค้างหลังรีเฟรช"
+      },
+      "wo": "T1.6a2",
+      "oracle": "qc-trips-t1.6#MV-32",
+      "system": "TRIPS",
+      "needs": "trips.booking.view"
+    },
+    {
+      "page": "/app/u/[unitSlug]/trips/bookings",
+      "testid": "trips-bk-moved-overdue",
+      "kind": "notice",
+      "roles": [
+        "owner"
+      ],
+      "hiddenFor": [
+        "editor",
+        "viewer"
+      ],
+      "expect": {
+        "type": "ui",
+        "target": "trips-bk-moved-overdue",
+        "state": "appears",
+        "note": "การจองที่ร้านย้ายรอบให้และมีงวดเลยกำหนด"
+      },
+      "wo": "T1.6a2",
+      "oracle": "qc-trips-t1.6#MV-32",
+      "system": "TRIPS",
+      "needs": "trips.booking.view"
+    },
+    {
+      "page": "/app/u/[unitSlug]/trips/bookings",
+      "testid": "trips-bk-depcancel-by",
+      "kind": "notice",
+      "roles": [
+        "owner"
+      ],
+      "hiddenFor": [
+        "editor",
+        "viewer"
+      ],
+      "expect": {
+        "type": "ui",
+        "target": "trips-bk-depcancel-by",
+        "state": "appears",
+        "note": "ระบบยื่นคืน/ปิดเมื่อเลยกำหนด — แจ้งลูกค้าเอง"
+      },
+      "wo": "T1.6b1",
+      "oracle": "qc-trips-t1.6b#RC2-4",
+      "system": "TRIPS",
+      "needs": "trips.booking.view"
+    },
+    {
+      "page": "/app/u/[unitSlug]/trips/bookings",
+      "testid": "trips-bk-depcancel-quoted-why",
+      "kind": "notice",
+      "roles": [
+        "owner"
+      ],
+      "hiddenFor": [
+        "editor",
+        "viewer"
+      ],
+      "expect": {
+        "type": "ui",
+        "target": "trips-bk-depcancel-quoted-why",
+        "state": "appears",
+        "note": "เหตุที่คำขอซึ่งระบบยื่นต้องให้คนอนุมัติ"
+      },
+      "wo": "T1.6b1",
+      "oracle": "qc-trips-t1.6b#Q3-1",
+      "system": "TRIPS",
+      "needs": "trips.booking.view"
+    },
+    {
+      "page": "/app/u/[unitSlug]/trips/bookings",
+      "testid": "trips-bk-depcancel-cooling",
+      "kind": "notice",
+      "roles": [
+        "owner"
+      ],
+      "hiddenFor": [
+        "editor",
+        "viewer"
+      ],
+      "expect": {
+        "type": "ui",
+        "target": "trips-bk-depcancel-cooling",
+        "state": "appears",
+        "note": "ระบบจะไม่ยื่นใหม่จนถึง … (ช่วงพักหลังถอน)"
+      },
+      "wo": "T1.6b1",
+      "oracle": "qc-trips-t1.6b#WM-1",
+      "system": "TRIPS",
+      "needs": "trips.booking.view"
+    },
+    {
+      "page": "/app/u/[unitSlug]/trips/bookings",
+      "testid": "trips-bk-depcancel-anomaly",
+      "kind": "notice",
+      "roles": [
+        "owner"
+      ],
+      "hiddenFor": [
+        "editor",
+        "viewer"
+      ],
+      "expect": {
+        "type": "ui",
+        "target": "trips-bk-depcancel-anomaly",
+        "state": "appears",
+        "note": "ข้อมูลเงินหรือที่นั่งของการจองผิดปกติ — ต้องตรวจ"
+      },
+      "wo": "T1.6b1",
+      "oracle": "qc-trips-t1.6b#Q1-4",
+      "system": "TRIPS",
+      "needs": "trips.booking.view"
+    },
+    {
+      "page": "/app/u/[unitSlug]/trips/bookings",
+      "testid": "trips-bk-depcancel-withdraw-step",
+      "kind": "toggle",
+      "roles": [
+        "owner"
+      ],
+      "hiddenFor": [
+        "editor",
+        "viewer"
+      ],
+      "expect": {
+        "type": "ui",
+        "target": "trips-bk-depcancel-withdraw-step",
+        "state": "appears",
+        "note": "ขั้นยืนยันถอนคำขอเพื่อย้ายรอบ (บอกผลช่วงพัก)"
+      },
+      "wo": "T1.6b1",
+      "oracle": "qc-trips-t1.6b#Q4-1",
+      "system": "TRIPS",
+      "needs": "trips.booking.view|trips.refund.request|trips.refund.approve|trips.booking.edit"
+    },
+    {
+      "page": "/app/u/[unitSlug]/trips/bookings",
+      "testid": "trips-bk-depcancel-withdraw",
+      "kind": "form",
+      "roles": [
+        "owner"
+      ],
+      "hiddenFor": [
+        "editor",
+        "viewer"
+      ],
+      "expect": {
+        "type": "mutation",
+        "target": "trips-bk-depcancel-withdraw",
+        "note": "ถอนคำขอคืนเพื่อย้ายรอบ ⇒ TripRefundRequest WITHDRAWN + แถวผล PENDING"
+      },
+      "wo": "T1.6b1",
+      "oracle": "qc-trips-t1.6b#WM-1",
+      "system": "TRIPS",
+      "needs": "trips.booking.view|trips.refund.request|trips.refund.approve|trips.booking.edit"
+    },
+    {
+      "page": "/app/u/[unitSlug]/trips/bookings",
+      "testid": "trips-bk-depcancel-cash",
+      "kind": "notice",
+      "roles": [
+        "owner"
+      ],
+      "hiddenFor": [
+        "editor",
+        "viewer"
+      ],
+      "expect": {
+        "type": "ui",
+        "target": "trips-bk-depcancel-cash",
+        "state": "appears",
+        "note": "ใบรับเป็นเงินสด — คืนเป็นเงินสด"
+      },
+      "wo": "T1.6b2",
+      "oracle": "qc-trips-t1.6b#J-4",
+      "system": "TRIPS",
+      "needs": "trips.booking.view"
+    },
+    {
+      "page": "/app/u/[unitSlug]/trips/bookings",
+      "testid": "trips-pay-depcancel",
+      "kind": "notice",
+      "roles": [
+        "owner"
+      ],
+      "hiddenFor": [
+        "editor",
+        "viewer"
+      ],
+      "expect": {
+        "type": "ui",
+        "target": "trips-pay-depcancel",
+        "state": "appears",
+        "note": "กล่องรับเงินบนรอบที่ร้านยกเลิก: บันทึกเฉพาะเงินที่โอนมาแล้ว (ยอดเริ่มว่าง)"
+      },
+      "wo": "T1.6b2",
+      "oracle": "qc-trips-t1.6b#J-3",
+      "system": "TRIPS",
+      "needs": "trips.booking.view|trips.payment.record"
+    },
+    {
+      "page": "/app/u/[unitSlug]/trips/bookings",
+      "testid": "trips-pay-refile",
+      "kind": "notice",
+      "roles": [
+        "owner"
+      ],
+      "hiddenFor": [
+        "editor",
+        "viewer"
+      ],
+      "expect": {
+        "type": "ui",
+        "target": "trips-pay-refile",
+        "state": "appears",
+        "note": "มีคำขอคืน QUOTED/APPROVED: บันทึกแล้วระบบถอนคำขอเดิมและยื่นใหม่ด้วยยอดรวม"
+      },
+      "wo": "T1.6b2",
+      "oracle": "qc-trips-t1.6b#K-5",
+      "system": "TRIPS",
+      "needs": "trips.booking.view|trips.payment.record"
+    },
+    {
+      "page": "/app/u/[unitSlug]/trips/bookings",
+      "testid": "trips-pay-refile-approved",
+      "kind": "notice",
+      "roles": [
+        "owner"
+      ],
+      "hiddenFor": [
+        "editor",
+        "viewer"
+      ],
+      "expect": {
+        "type": "ui",
+        "target": "trips-pay-refile-approved",
+        "state": "appears",
+        "note": "คำขอเดิม APPROVED: คำขอใหม่ต้องอนุมัติอีกครั้ง"
+      },
+      "wo": "T1.6b2",
+      "oracle": "qc-trips-t1.6b#K-5",
+      "system": "TRIPS",
+      "needs": "trips.booking.view|trips.payment.record"
     }
   ]
 }

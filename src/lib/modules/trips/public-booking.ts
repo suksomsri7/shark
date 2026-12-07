@@ -292,3 +292,30 @@ export async function loadSameDayProducts(ref: { tenantId: string; unitId: strin
     ORDER BY x."firstAt" ASC, x."slug" ASC`;
   return rows.map((r) => ({ productId: r.id, slug: r.slug, title: textOf(r.title, q.locale) }));
 }
+
+// TRIPS T1.6b ▸ หน้าลูกค้าของการจองบนรอบที่ร้านยกเลิก (ใบสั่ง T1.6b §5.2 · J6 · อ่านอย่างเดียว · คิวรีเดียว)
+//   ตัดสินจากรอบปัจจุบันของการจองเท่านั้น (ผู้เรียกส่ง departureId ของการจอง) ⇒ การจองที่ย้ายแล้วไม่มีแถวผลบนรอบปลายทาง ⇒ null (A7)
+//   ไม่ออก id คำขอ · เหตุที่ร้านพิมพ์ · ชื่อพนักงาน · ข้อมูลบุคคล — ตัวคิดสถานะคือ bookDepCancelOf (platform/trips-book-core) ◂
+export type BookDepCancelRow = {
+  kind: string; decideBy: Date | null; options: unknown; choice: string; request: { status: string; amountSatang: number } | null; agent: boolean;
+  paidSatang: number; refundedSatang: number;
+};
+export async function findBookDepCancel(ref: { tenantId: string; unitId: string }, bookingId: string, departureId: string): Promise<BookDepCancelRow | null> {
+  if (!isId(bookingId) || !isId(departureId) || !isId(ref.unitId)) return null;
+  const { tenantId, unitId } = ref;
+  const rows = await dbOf(tenantId, unitId).$queryRaw<{ kind: string; decideBy: Date | null; options: unknown; choice: string; rs: string | null; ra: number | null; agent: boolean; paid: number; refunded: number }[]>`
+    SELECT d."cancelKind" AS "kind", d."cancelDecideBy" AS "decideBy", d."cancelOptions" AS "options", o."choice", r."status" AS "rs", r."amountSatang" AS "ra",
+      (starts_with(b."channel", 'AGENT_') OR b."collectMode" = 'AGENT' OR b."agentAccountId" IS NOT NULL) AS "agent", b."paidSatang" AS "paid", b."refundedSatang" AS "refunded"
+    FROM "TripDeparture" d
+      JOIN "TripDepartureCancelOutcome" o ON o."departureId" = d."id" AND o."tenantId" = d."tenantId" AND o."bookingId" = ${bookingId}
+      JOIN "TripBooking" b ON b."id" = o."bookingId" AND b."tenantId" = o."tenantId" AND b."departureId" = d."id"
+      LEFT JOIN "TripRefundRequest" r ON r."id" = o."refundRequestId" AND r."tenantId" = o."tenantId" AND r."bookingId" = o."bookingId"
+    WHERE d."id" = ${departureId} AND d."tenantId" = ${tenantId} AND d."unitId" = ${unitId} AND d."cancelKind" IS NOT NULL LIMIT 1`;
+  const x = rows[0];
+  if (!x) return null;
+  return {
+    kind: String(x.kind), decideBy: x.decideBy ? new Date(x.decideBy) : null, options: x.options, choice: String(x.choice), agent: x.agent === true,
+    request: x.rs === null ? null : { status: String(x.rs), amountSatang: Number(x.ra) },
+    paidSatang: Number(x.paid), refundedSatang: Number(x.refunded),
+  };
+}

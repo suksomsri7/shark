@@ -1319,13 +1319,17 @@ try {
   };
   await st("TX-3", "[code] คำต้องห้าม (§9) ในทุกคีย์ใหม่ th/en ของ trips.json + book.json: อัตโนมัติ/automatic · ทันที/immediately · ระบบคืนเงิน · LINE · เหตุภายนอก · ระยะเวลา (ภายใน/within/ตัวเลข+วัน|ชั่วโมง|นาที|day|hour|minute) — ยกเว้นตัวแปร {hours}/{days} และคีย์ dueNow ที่ใบเขียนเอง (\"ภายใน {hours} ชั่วโมง\" — ดู Q-O6)", () => {
     const bad: string[] = []; const EXEMPT_DUR = [P_ + "dueNow"];
+    // ORACLE-EDIT T1.6b2 รอบ 1 (มติรอบ 11): "ภายในวันที่ {date}" ของ res.depCancel.deadline* (T1.6b2 §5.5 · เส้นตายเป็นวันที่ ไม่ใช่ระยะเวลา) ไม่นับ — เฉพาะวลีนี้ในคีย์นี้ · ตัวจับยังแดงกับ "ภายใน 3 วัน"/"within 3 days" (ตัวควบคุมด้านล่าง)
+    const dateDeadline = (rel0: string, k: string, s0: string) => (rel0 === "book" && /^res\.depCancel\.deadline/.test(k) ? s0.replace(/ภายในวันที่\s*\{date\}/g, "") : s0);
+    const durHit = (rel0: string, k: string, s0: string) => { const p0 = dateDeadline(rel0, k, s0).replace(/\{[^{}]*\{[^{}]*\}[^{}]*\}/g, "").replace(/\{[^}]*\}/g, ""); return /ภายใน|\bwithin\b/i.test(p0) || /\d+\s*(วัน|ชั่วโมง|นาที|days?|hours?|minutes?)\b/i.test(p0); };
+    ok(durHit("book", "res.depCancel.deadline", "ร้านจะคืนเงินภายใน 3 วัน") && durHit("book", "res.depCancel.deadline", "refund within 3 days") && !durHit("book", "res.depCancel.deadline", "ภายในวันที่ {date} ร้านจะคืน") && durHit("book", "res.other", "ภายในวันที่ {date}"), "ตัวควบคุม TX-3: ข้อยกเว้นวันที่ต้องแคบ และ \"ภายใน 3 วัน\" ยังแดง");
     for (const [rel, a, b] of [["trips", fth, fen], ["book", bth, ben]] as const) {
       const base0 = Object.keys(flat(baseJson(`src/messages/th/${rel}.json`)));
       const a2Keys = (k: string) => rel === "trips" && k.startsWith("depCancel.") && fromT16a2Lane(ROOT, "src/messages/th/trips.json"); // ORACLE-EDIT T1.6a2 รอบ 3: คีย์ depCancel.* ใหม่ของ a2 (จอร้าน · ชื่อช่องทางยินยอม LINE ตามมติ A6 · ตรวจที่ t1.6 S-8) ไม่ใช่ข้อความของ W1.4b2
       // ORACLE-EDIT T1.9b รอบ 2 (ผู้เขียนข้อสอบ · มติ T1.9 รอบ 7 U3): ข้อห้ามคำ "LINE" ไม่ครอบคีย์ใต้ setup.* ของ T1.9 (§5 ให้พูดถึง LINE) — เฉพาะเมื่อข้อความเป็นของเลน T1.9 ในงบ (fromT19Lane)
       //   ยกเว้นเฉพาะคำ LINE · คำต้องห้ามอื่นยังตรวจคีย์ setup.* ตามเดิม · คีย์ใหม่นอก setup.* ที่มี LINE ยังแดง (ตัวควบคุมข้างล่าง)
       const t19Line = (k: string) => rel === "trips" && k.startsWith("setup.") && fromT19Lane(ROOT, "src/messages/th/trips.json");
-      for (const k of Object.keys(a).filter((x) => !base0.includes(x) && !a2Keys(x))) for (const s of [a[k] ?? "", b[k] ?? ""]) bad.push(...tx3Issues(k, s, EXEMPT_DUR, t19Line(k)));
+      for (const k of Object.keys(a).filter((x) => !base0.includes(x) && !a2Keys(x))) for (const s of [a[k] ?? "", b[k] ?? ""]) bad.push(...tx3Issues(k, dateDeadline(rel, k, s), EXEMPT_DUR, t19Line(k))) /* รวม T1.9b + T1.6b2 (ผู้คุม 7 ธ.ค.): ข้อยกเว้น "ภายในวันที่ {date}" ของ res.depCancel.deadline* ผ่าน dateDeadline */;
     }
     // ตัวควบคุม U3: คีย์ใหม่นอก setup.* ที่มี LINE ⇒ แดง · คีย์ setup.* ที่มี LINE (ยกเว้น) ⇒ ไม่แดงเฉพาะ LINE แต่คำต้องห้ามอื่นยังแดง
     eq([tx3Issues("bk.newKey", "ส่งทาง LINE", [], false).length, tx3Issues("setup.line.none", "ยังไม่ได้ต่อ LINE", [], true).length, tx3Issues("setup.x", "LINE อัตโนมัติ", [], true).length, tx3Issues("bk.x", "ไม่มีคำห้าม", [], false).length], [1, 0, 1, 0], "ตัวควบคุม TX-3 (U3)");
