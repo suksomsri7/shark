@@ -8,7 +8,7 @@ import { useEffect, useRef, useState, type ComponentType } from "react";
 import { BOOK_LIVE_ERROR_STOP, BOOK_LIVE_IDLE_POLLS, BOOK_LIVE_MISMATCH_STOP, BOOK_LIVE_POLL_SEC, BOOK_LIVE_REFRESH_GAP_SEC, BOOK_LIVE_REVISIT_SEC, type BookLivePick } from "@/lib/platform/trips-public-core";
 
 type Gone = "FULL" | "CLOSED" | "NOT_RUNNING" | "PAST";
-export type BookLiveText = { updated: string; changed: string; refresh: string; alternatives: string; gone: Record<Gone, string>; switched: string; was: Record<Gone, string> };
+export type BookLiveText = { updated: string; changed: string; refresh: string; alternatives: string; gone: Record<Gone, string>; switched: string; was: Record<Gone | "CHANGED", string> };
 /** time = เวลาของรอบที่หน้าแสดง (ข้อความ live.switched) */
 export type BookLiveProps = { href: string; sig: string; time: string; departAtMs: number | null; goneHrefs: Record<Gone, string>; text: BookLiveText };
 type View = { state: "off" | "idle" | "changed" | "gone" | "paused"; note: string; pick: Gone | null };
@@ -43,11 +43,14 @@ export function BookLive({ href, sig, time, goneHrefs, text }: BookLiveProps) {
     const k = c.current;
     setView((v) => (v.state === "off" ? { ...v, state: "idle" } : v));
     const show = (next: View) => setView(next);
+    const switched = (f: { time: string }, s: keyof BookLiveText["was"]) => text.switched.replace("{from}", f.time).replace("{state}", text.was[s]).replace("{to}", time);
     // N5: คำขอที่ค้างตอนถอด/effect รันใหม่ ⇒ ยกเลิก และไม่แตะสถานะ/ไม่ refresh() (เช็ก aborted หลังทุก await)
     const ac = new AbortController();
     // manual = ปุ่ม "อัปเดตตัวเลข": ถามรอบที่ดูอยู่ก่อนเสมอ (R1) · ข้ามเงื่อนไขฟอร์มถูกแก้/ช่วงห่างรีเฟรช
     // T1 (r6): from = รอบที่ลูกค้าดูก่อนรีเฟรช — หลังรีเฟรชหน้าแสดงรอบอื่น ⇒ ถามสภาพรอบเดิมครั้งเดียวแล้วบอกชัด (live.switched · ไม่ย้ายเงียบ)
     const ask = async (manual = false, from: { href: string; time: string } | null = null) => {
+      // r7 (C-15): บอกการสลับทันทีด้วยสภาพกลาง (was.CHANGED) ก่อนถาม · รอบเดิม FULL/CLOSED/NOT_RUNNING ⇒ ระบุสภาพ · 429/ผิดพลาด/ไม่ได้ถาม ⇒ ข้อความกลางคงอยู่ (ถามครั้งเดียว ไม่วน)
+      if (from) show({ state: "idle", note: switched(from, "CHANGED"), pick: null });
       if (k.busy || k.done || k.wait > 0) return;
       k.busy = true;
       k.sinceAsk = 0;
@@ -66,7 +69,7 @@ export function BookLive({ href, sig, time, goneHrefs, text }: BookLiveProps) {
           return;
         }
         if (!res.ok || b.v !== 1 || typeof b.sig !== "string") throw new Error("live");
-        if (from) return show({ state: "idle", note: text.switched.replace("{from}", from.time).replace("{state}", text.was[goneOf(b.pick)]).replace("{to}", time), pick: null });
+        if (from) return show({ state: "idle", note: switched(from, b.pick === "FULL" || b.pick === "CLOSED" || b.pick === "NOT_RUNNING" ? b.pick : "CHANGED"), pick: null });
         k.errors = 0;
         k.limited = 0;
         k.idle += 1;

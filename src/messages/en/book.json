@@ -103,7 +103,8 @@
       "FULL": "is now full",
       "CLOSED": "is closed for booking",
       "NOT_RUNNING": "will not run",
-      "PAST": "is no longer available"
+      "PAST": "is no longer available",
+      "CHANGED": "has changed"
     }
   },
   "tz": {
