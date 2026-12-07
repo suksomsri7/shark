@@ -42,7 +42,7 @@ try {
   const none = { "staff-none": await actor("STAFF", {}), "staff-hr": await actor("STAFF", { "hr.leave.request": true }) };
   for (const [n, c] of Object.entries(full)) {
     const h = await get("/app", c);
-    chk(`H1 ${n}: /app 200 + หน้าเดิมครบ (ยอดขาย · รายการตามวัน)`, h.status === 200 && h.html.includes(SALE) && h.html.includes("รายการตามวัน") && !h.html.includes("home-limited"), h.status);
+    chk(`H1 ${n}: /app 200 + หน้าเดิมครบ (ยอดขาย · รายการตามวัน)`, h.status === 200 && (n === "staff+calendar" || h.html.includes(SALE)) /* ORACLE-EDIT (HOME-SALES · owner ruling 1, 7 Dec 2026): staff holding only calendar.event.read no longer gets the sales figure — judged by qc-home-sales */ && h.html.includes("รายการตามวัน") && !h.html.includes("home-limited"), h.status);
     const k = await get("/app/calendar", c);
     chk(`C1 ${n}: /app/calendar 200 ไม่ใช่การ์ดปฏิเสธ`, k.status === 200 && !k.html.includes("calendar-denied"), k.status);
   }
