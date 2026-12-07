@@ -35,7 +35,7 @@ export const A15A2_FILES: readonly (readonly [readonly string[], number, number]
 ];
 /** ไฟล์ข้อสอบ/ตัวช่วยข้อสอบที่แก้ด้วย ORACLE-EDIT ระหว่างใบ A1.5 (ไม่ใช่โค้ดของผู้สร้าง · ใบ §2.4) */
 export const A15_ORACLE: readonly string[] = [
-  "scripts/qc-trips-a1.5a1.mts", "scripts/trips-lane-a15.mts",
+  "scripts/qc-trips-a1.5a1.mts", "scripts/trips-lane-a15.mts", "scripts/qc-trips-a1.5a2.mts", // ผู้เขียนข้อสอบ A1.5a2 รอบ 0
   // ORACLE-EDIT A1.5a1 รอบ 0 (ใบ §2.4 แถว a1.1 · a1.4a1 · a1.4a2)
   "scripts/qc-trips-a1.1.mts", "scripts/qc-trips-a1.4a1.mts", "scripts/qc-trips-a1.4a2.mts",
   // ผู้คุม (ใบ §2.4 แถว fitness · ด่านเจ้าของคำสั่งสมุด §5.1)

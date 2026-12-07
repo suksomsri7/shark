@@ -1103,11 +1103,12 @@ try {
     await q(`UPDATE "ApprovalRequest" SET status = 'APPROVED' WHERE id = $1`, [p.id]);
     outOf(await post(acc, [pe]), "ตัวควบคุม"); eq([(await headOf(acc))?.lastSeq, await consumedN(p.id)], [1, 1], "หัวสมุด/consumed");
   });
-  await st("A-12", "[db] ข้อเท็จจริงที่จด (มติ §12: ผู้เรียกตัวเขียนมีแค่บริการภายใน · ไม่ใช่ข้อบกพร่อง): คำขอที่ผู้บันทึกอนุมัติเอง (decision โดย s1) + ใบพิสูจน์ปลอม decidedById = s2 ⇒ ตัวเขียนบันทึกได้ (ตัวเขียนไม่อ่านผู้ตัดสินจริงบน tx) — ข้อนี้ตรึงพฤติกรรมไว้ ถ้าเปลี่ยนเป็นปฏิเสธ ⇒ แดงให้ผู้คุมรู้", async () => {
+  await st("A-12", "[db] มติ §13 (ข้อแรกของ a2): ตัวเขียนอ่านผู้ตัดสินจริง (ApprovalDecision ล่าสุด) บน tx — คำขอที่ผู้บันทึก (s1) อนุมัติเอง + ใบพิสูจน์ปลอม decidedById = s2 ⇒ FORBIDDEN APPROVAL_SELF ไม่มีแถว ไม่ใช้คำอนุมัติ · ตัวควบคุม: s2 บันทึกด้วยใบพิสูจน์เดียวกัน ⇒ ผ่าน", async () => {
     const p = await apOk(ACC.RF2, "REFUND_TO_AGENT", 3_333); await decideAp(p.id, USR.s1, "APPROVED"); const E = refundEntry(3_333, p);
-    const r = await post(ACC.RF2, [{ ...E, approval: { approvalId: p.id, entityId: oEntityId("REFUND_TO_AGENT", tA, ACC.RF2, uA, 3_333, "OTHER", p.k), decidedById: USR.s2 } }], { user: "s1" });
-    INFO.push(`A-12: ใบพิสูจน์ปลอม decidedById ⇒ ${posted(r) ? "บันทึกได้ (ตัวเขียนเชื่อ decidedById ในใบพิสูจน์)" : fmt(r)}`);
-    ok(posted(r), `พฤติกรรมเปลี่ยน: ${fmt(r)}`);
+    const forged = { approvalId: p.id, entityId: oEntityId("REFUND_TO_AGENT", tA, ACC.RF2, uA, 3_333, "OTHER", p.k), decidedById: USR.s2 };
+    await noTouch(ACC.RF2, () => post(ACC.RF2, [{ ...E, approval: forged }], { user: "s1" }), "FORBIDDEN", "APPROVAL_SELF", "ใบพิสูจน์ปลอม decidedById");
+    eq(await consumedN(p.id), 0, "ไม่ใช้คำอนุมัติ");
+    outOf(await post(ACC.RF2, [{ ...E, approval: forged }], { user: "s2" }), "ตัวควบคุม s2");
   });
 
   // ═══════════════ T ตัวอ่าน ═══════════════
