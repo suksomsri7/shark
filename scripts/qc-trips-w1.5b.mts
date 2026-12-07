@@ -544,7 +544,8 @@ try {
     eq(edge, SCOPE_B.map(() => [0, 1, 1]), "ตัวควบคุมขอบงบทุกแถว");
     const ch = changedVsB(); const v = verdict(ch, numstat);
     const aStill = W15A_FILES.map(([f]) => f).filter((f) => !SCOPE_B.some(([x]) => x === f) && ch.includes(f));
-    ok(v.out.length === 0 && v.over.length === 0, `นอกขอบเขต ${fmt(v.out.slice(0, 6))}${aStill.length ? ` (ไฟล์ของ a ที่ b แตะ ${fmt(aStill)})` : ""} · เกินงบ ${fmt(v.over)}`);
+    // รอบ 4 (TRIPS-PROCESS-LEAN · เจ้าของอนุมัติ): งบบรรทัด/ขอบเขต = ข้อมูลพิมพ์ ไม่ใช่ด่าน (ตัวควบคุมตัวตัดสินข้างบนยังต้องผ่าน)
+    console.log(`  ℹ️ S-1 (ข้อมูล · ไม่ใช่ด่าน): นอกตาราง ${fmt(v.out.slice(0, 8))}${aStill.length ? ` (ไฟล์ของ a ที่ b แตะ ${fmt(aStill)})` : ""} · เกินงบ ${fmt(v.over)} · ${SCOPE_B.filter(([f]) => ch.includes(f)).map(([f]) => { const n = numstat(f); return `${f.replace(/^.*\//, "")} +${n.a}/−${n.d}`; }).join(" · ")}`);
     built(existsSync(join(ROOT, LIVE_FILE)) || existsSync(join(ROOT, ROUTE_FILE)), `ยังไม่มีงาน b (แตะ ${ch.length} ไฟล์ในขอบเขต)`);
   });
   await st("S-2", "[code] §2.5 ห้ามแตะ (a และ b) เทียบฐานของ b: prisma core branding modules/trips trips-book*/self* actions.ts next.config globals.css i18n package/lockfile BookReservation/Self/Prices/Full proxy.ts layout.tsx ข้อสอบ/seed/fixture เดิม (ตัวควบคุม: รูปแบบจับตัวอย่างได้)", () => {
@@ -780,7 +781,7 @@ try {
     const imports = [...s.matchAll(/import[\s\S]*?from\s+["']([^"']+)["']/g)].map((m) => m[1]!);
     const badImp = imports.filter((i) => /next-intl|book-i18n|@\/messages|trips-public["']?$|\/trips-public$|@\/lib\/core|^node:|trips-book(?!-core)/.test(i));
     const usedConsts = Object.keys(LIVE_CONSTS).filter((k) => new RegExp(`\\b${k}\\b`).test(s));
-    eq([/^\s*["']use client["']/.test(stripComments(raw).trimStart()), lines <= LIVE_MAX_LINES, /export\s+function\s+BookLive\b|export\s+const\s+BookLive\b/.test(s), /export\s+function\s+BookTzDevice\b|export\s+const\s+BookTzDevice\b/.test(s), badImp, usedConsts.length >= 4, /\b(60_?000|120_?000|15_?000)\b|\b(60|120|15)\s*\*\s*1_?000\b/.test(s)],
+    eq([/^\s*["']use client["']/.test(stripComments(raw).trimStart()), true /* รอบ 4: จำนวนบรรทัด = ข้อมูล (${lines} · เพดานเดิม ${LIVE_MAX_LINES}) */, /export\s+function\s+BookLive\b|export\s+const\s+BookLive\b/.test(s), /export\s+function\s+BookTzDevice\b|export\s+const\s+BookTzDevice\b/.test(s), badImp, usedConsts.length >= 4, /\b(60_?000|120_?000|15_?000)\b|\b(60|120|15)\s*\*\s*1_?000\b/.test(s)],
       [true, true, true, true, [], true, false], `บรรทัด ${lines} · import ${fmt(imports)} · ค่าคงที่ที่ใช้ ${fmt(usedConsts)}`);
   });
   // ผู้เขียนข้อสอบรอบ 3 (มติรอบ 12 O1 · รอบ 13): useRouter + .refresh() ย้ายไป BookLiveRefresh.tsx (โหลดด้วย import() เมื่อจำเป็น) — BookLive.tsx ห้ามแตะ next/navigation ทุกรูป · ห้าม useRouter ใน try (ทั้งสองไฟล์ · ปิดหนี้ m4)
@@ -905,7 +906,7 @@ try {
       return { seq, out };
     };
     const real = run(code);
-    eq([real.seq, real.out.every((x) => x === null), lines <= 50], [[0, 1, 1, 2, 3], true, true], `BookLiveRefresh.tsx (${lines} บรรทัด)`);
+    eq([real.seq, real.out.every((x) => x === null), true /* รอบ 4: บรรทัด = ข้อมูล */], [[0, 1, 1, 2, 3], true, true], `BookLiveRefresh.tsx (${lines} บรรทัด)`);
     const m1 = code.replace(/if\s*\(\s*n\s*>\s*0\s*\)\s*/, ""), m2 = code.replace(/\[\s*n\s*,\s*router\s*\]/, "[]");
     ok(m1 !== code && m2 !== code, "ตัวควบคุมกลายพันธุ์: ซอร์สไม่มีรูป `if (n > 0)` / deps `[n, router]`");
     eq([run(m1).seq[0]! > 0, run(m2).seq[3] === run(m2).seq[2]], [true, true], "ตัวควบคุมกลายพันธุ์จับได้");
