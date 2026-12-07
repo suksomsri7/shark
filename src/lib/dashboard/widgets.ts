@@ -5,14 +5,16 @@
 // - layout เก็บใน TenantDashboard (tenant-scoped, 1 แถว/ร้าน) — widgetsJson = ["salesToday", ...]
 // - runWidgets คืน "สตางค์" สำหรับ widget เงิน (UI ค่อย format เป็นบาท)
 // - ระบบไหนยังไม่ได้เปิด (ไม่มี AppSystem/หน่วยประเภทนั้น) → ค่า 0 (ไม่ query, ไม่ throw)
-// - ทุก query ผ่าน tenantDb → inject tenantId/systemId/unitId อัตโนมัติ (defense-in-depth)
+// - query ผ่าน tenantDb → inject tenantId/systemId/unitId อัตโนมัติ (defense-in-depth)
+//   ยกเว้นจุดเดียว: นับ ShopOrder หลายสาขาในคิวรีเดียว (model unit-scoped — tenantDb รับได้ทีละ unit) ใช้ prisma ตรง
+//   โดยใส่ tenantId เอง + unitId IN (id ที่ได้จากคิวรี tenantDb ของร้านนี้) — ดู shopOrdersPending
 
 import { prisma, tenantDb } from "@/lib/core/db";
 import type { SystemType } from "@prisma/client";
 import { canReadInventory, evaluate, filterAccessibleUnitIds, type MembershipCtx } from "@/lib/core/rbac";
 import { dayKeyBangkok } from "@/lib/ai/rules";
 import { needsReorder } from "@/lib/modules/inventory/rules";
-import { listPending } from "@/lib/modules/approval/service";
+import { countPending } from "@/lib/modules/approval/service";
 import { hasMemberPerm, isUnitScoped, toMemberActor } from "@/lib/modules/member/access";
 import { posScopeUnitIds, type PosUnitScope } from "@/lib/modules/pos/access";
 import { REPORT_PERMISSION } from "@/lib/modules/pos/reports";
@@ -247,10 +249,10 @@ export async function runWidgets(ctx: DashboardCtx, keysIn: string[], viewer?: D
       return tenantDb({ tenantId, systemId: hr.id }).hrLeave.count({ where: { status: "PENDING" } });
     },
     // คำขอรออนุมัติ (ApprovalRequest PENDING) — tenant-scoped ไม่ผูก system
-    // มติ 5: ผู้ดู = จำนวนที่คนนี้ตัดสินได้ ตามกฎของหน้า /app/approvals (listPending → canDecideStep)
+    // มติ 5: ผู้ดู = จำนวนที่คนนี้ตัดสินได้ ตามกฎของหน้า /app/approvals — countPending = listPending(...).length (canDecideStep ตัวเดียวกัน · ไม่โหลดแถวคำขอ)
     pendingApprovals: async () =>
       viewer
-        ? (await listPending({ tenantId }, { ...viewer.membership, userId: viewer.userId })).length
+        ? countPending({ tenantId }, { ...viewer.membership, userId: viewer.userId })
         : tenantDb({ tenantId }).approvalRequest.count({ where: { status: "PENDING" } }),
     // ออเดอร์ร้านค้ารอชำระ (ShopOrder PENDING_PAYMENT) — unit-scoped → รวมหน่วย SHOP ของผู้ดู (มติ 3) ในคิวรีเดียว
     shopOrdersPending: async () => {

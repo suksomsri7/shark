@@ -422,6 +422,31 @@ export async function listPending(ctx: Ctx, m: MembershipCtx & { userId: string 
   });
 }
 
+// HOME-SALES ▸ จำนวนคำขอที่ผู้ใช้ m ตัดสินได้ = `listPending(ctx, m).length` เสมอ — สำหรับการ์ดหน้าแรก (เรนเดอร์ทุกครั้งที่เปิด /app)
+//   ไม่โหลดแถวคำขอ: จับกลุ่มตาม 3 คอลัมน์ที่การตัดสินใช้ (policyId · currentStepOrder · unitId) แล้วนับ · ไม่เรียงลำดับ
+//   เท่ากับ listPending เพราะ: where เดียวกัน (PENDING ของร้าน) · step ของคำขอ = (policyId, order) ซึ่ง unique ในฐานข้อมูล
+//   (ApprovalStep @@unique([policyId, order])) · ตัวตัดสินคือ canDecideStep ตัวเดียวกัน ซึ่งอ่านจากคำขอแค่ unitId
+//   ⇒ คำขอในกลุ่มเดียวกันได้คำตอบเดียวกันทุกใบ · ถ้า canDecideStep อ่านคอลัมน์อื่นของคำขอเพิ่ม ต้องเพิ่มใน `by` ด้วย (type บังคับ)
+export async function countPending(ctx: Ctx, m: MembershipCtx & { userId: string }): Promise<number> {
+  const groups = await tenantDb(ctx).approvalRequest.groupBy({
+    by: ["policyId", "currentStepOrder", "unitId"],
+    where: { status: "PENDING" },
+    _count: { _all: true },
+  });
+  if (groups.length === 0) return 0;
+  const policyIds = [...new Set(groups.map((g) => g.policyId))];
+  const steps = await tenantDb(ctx).approvalStep.findMany({
+    where: { policyId: { in: policyIds } },
+    select: { policyId: true, order: true, approverRole: true, approverUserId: true },
+  });
+  let n = 0;
+  for (const g of groups) {
+    const step = steps.find((s) => s.policyId === g.policyId && s.order === g.currentStepOrder);
+    if (step && canDecideStep(m, step, { unitId: g.unitId })) n += g._count._all;
+  }
+  return n;
+}
+
 // คำขอที่ "ฉันเป็นผู้ยื่น" (requestedById=userId) — ใหม่สุดก่อน + ชื่อสาย + จำนวนขั้นรวม
 // (ผู้ยื่นดูสถานะคำขอตัวเองได้ · totalSteps ไว้แสดง "ขั้น x/y")
 export type MyRequest = ApprovalRequest & { policyName: string; totalSteps: number };
