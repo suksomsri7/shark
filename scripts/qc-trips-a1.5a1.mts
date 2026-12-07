@@ -454,7 +454,7 @@ try {
       ok(r.ok === true, `applyTemplate ${dom}: ${fmt(r)}`);
     }
     for (const k of ["PTD", "WAL", "PN", "K2", "RND", "CONC", "IDEM", "IDEM2", "BIG", "INT", "TMM", "RF", "RF2", "RF3", "ADJ", "RD", "MON", "R2", "R3", "R4A", "R4B", "R5"]) await mkAcc(k, tA, { unitIds: [uA, uA2] });
-    await mkAcc("NOHEAD", tA, { head: false }); await mkAcc("NH2", tA, { head: false, unitIds: [uA] }); await mkAcc("BB", tB); await mkAcc("BRF", tB);
+    await mkAcc("NOHEAD", tA, { head: false }); await mkAcc("NH2", tA, { head: false, unitIds: [uA] }); await mkAcc("NH3", tA, { head: false, unitIds: [uA] }); await mkAcc("BB", tB); await mkAcc("BRF", tB);
     // นโยบายอนุมัติของร้าน A (ร้าน B ไม่มี ⇒ autoApproved ⇒ ต้องปฏิเสธ §1.10)
     for (const et of ["agency.ledger.refund", "agency.ledger.adjust"]) await insertRow("ApprovalPolicy", { id: rid("pol"), tenantId: tA, name: `qc ${et}`, entityType: et, active: true, conditionJson: "{}", updatedAt: new Date() });
   } catch (e) { setupErr = errMsg(e); console.log(`  ⚠️ ตั้งร้านชั่วคราวไม่สำเร็จ: ${setupErr}`); }
@@ -479,7 +479,7 @@ try {
     const f = T("postAgentLedgerInTx"); const ctx = C(o);
     return inTx(String(ctx.tenantId), String(ctx.unitId), async (tx) => {
       let caught: Rec | null = null, value: unknown = null;
-      try { value = await f(tx, ctx, { agentAccountId: acc, entries }); } catch (e) { const x = R(e); caught = { code: x.code, reason: R(x.details).reason, msg: errMsg(e) }; }
+      try { value = await f(tx, ctx, { agentAccountId: acc, entries }); } catch (e) { const x = R(e); caught = { code: x.code, reason: R(x.details).reason, field: R(x.details).field, msg: errMsg(e) }; }
       await (tx as { $executeRawUnsafe: (q0: string, ...a: unknown[]) => Promise<unknown> }).$executeRawUnsafe(`INSERT INTO "${CTL}" (id) VALUES ($1)`, marker);
       return { ok: true, caught, value };
     });
@@ -951,7 +951,7 @@ try {
   });
 
   // ═══════════════ A คำอนุมัติ ═══════════════
-  section("A", "คำอนุมัติคืนยอด/ปรับยอด (§1.10 · มติ §11 R-1: คำขอหนึ่งใบต่อหนึ่งรายการสมุด · ค่าปลอดภัย OQ120 OQ122)");
+  section("A", "คำอนุมัติคืนยอด/ปรับยอด (§1.10 · §11 R-1 · §12 U-1 สองขั้น: verifyAgentLedgerApproval ก่อน tx → ใบพิสูจน์ในรายการ)");
   type Ap = { id: string; k: string; r: Rec };
   const reqAp = async (acc: string, kind: string, amount: number, o: { unit?: string | null; rc?: string; user?: string; key?: string } = {}): Promise<Ap> => {
     const k = o.key ?? key("ap");
@@ -966,12 +966,25 @@ try {
   };
   const refundEntry = (amount: number, ap: { id: string; k: string }, o: Rec = {}): Rec => ({ ...moneyIn("PAYMENT", 0, ap.k), kind: "REFUND_TO_AGENT", amountSatang: amount, approvalId: ap.id, reasonCode: "OTHER", ...o });
   const adjEntry = (amount: number, ap: { id: string; k: string }, rc: string, unitId: string | null, o: Rec = {}): Rec => ({ kind: "ADJUSTMENT", amountSatang: amount, unitId, approvalId: ap.id, reasonCode: rc, reason: "ปรับยอดตามใบแจ้ง", idempotencyKey: ap.k, ...o });
+  /** ขั้น 1 (นอก tx): verifyAgentLedgerApproval(ctx, { agentAccountId, entry }) */
+  const verify = async (acc: string, e: Rec, ctx: Rec = C()) => call(T("verifyAgentLedgerApproval"), ctx, { agentAccountId: acc, entry: { kind: e.kind, amountSatang: e.amountSatang, unitId: e.unitId ?? null, approvalId: e.approvalId, reasonCode: e.reasonCode, idempotencyKey: e.idempotencyKey } });
+  /** รายการ + ใบพิสูจน์ (verify สำเร็จเท่านั้น) */
+  const proofed = async (acc: string, e: Rec, user = "s1"): Promise<Rec> => { const v = await verify(acc, e, C({ user })); ok(v.ok === true, `verify: ${fmt(v)}`); return { ...e, approval: v.value }; };
+  /** สองขั้น: verify (ล้ม ⇒ คืนผลของ verify) → post */
+  const postAp = async (acc: string, e: Rec, o: { user?: string } = {}): Promise<Rec> => { const v = await verify(acc, e, C({ user: o.user ?? "s1" })); if (v.ok !== true) return v; return post(acc, [{ ...e, approval: v.value }], o); };
   const consumedN = async (id: string) => (await q<{ n: number }>(`SELECT count(*)::int AS n FROM "AuditLog" WHERE action = 'agency.approval.consumed' AND "targetId" = $1`, [id]))[0]?.n ?? -1;
   const posted = (r: Rec) => r.ok === true || "entries" in r;
   const ent0 = (r: Rec) => asArr(R(r.value ?? r).entries)[0] ?? {};
   const FX_AUDIT: string[] = [];
   const MM = "APPROVAL_MISMATCH";
-  await st("A-1", "[service] ร้านไม่มีนโยบายอนุมัติ (ร้าน B) ⇒ FORBIDDEN APPROVAL_POLICY_REQUIRED · ไม่มี ApprovalRequest ค้าง (autoApproved ห้ามนับเป็นอนุมัติ) · R-1: ไม่ส่ง idempotencyKey ⇒ VALIDATION field idempotencyKey", async () => {
+  /** ตัวเขียนปฏิเสธบนบัญชีที่ยังไม่มีหัวสมุด: ผู้เรียกจับ error แล้ว commit (marker) ⇒ ไม่มีแถว · ไม่มีหัวสมุด */
+  const refusedNoHead = async (acc: string, entries: Rec[], code: string, reason: string | undefined, what: string, field?: string) => {
+    const m = `m${hex()}`; const x = await postCatch(acc, entries, m); const cg = R(x.caught);
+    ok(x.ok === true && cg.code === code && (reason === undefined || cg.reason === reason), `${what}: ต้อง ${code} ${reason ?? ""} ได้ ${fmt(x)}`);
+    if (field) eq(R(cg.details).field ?? cg.field, field, `${what}: field`);
+    eq([await markerN(m), await countRows(acc), await headOf(acc)], [1, 0, null], `${what}: commit จริง · ไม่มีแถว · ไม่มีหัวสมุด`);
+  };
+  await st("A-1", "[service] ร้านไม่มีนโยบายอนุมัติ (ร้าน B) ⇒ FORBIDDEN APPROVAL_POLICY_REQUIRED · ไม่มี ApprovalRequest ค้าง · R-1: ไม่ส่ง idempotencyKey ⇒ VALIDATION field idempotencyKey", async () => {
     const n0 = (await q<{ n: number }>(`SELECT count(*)::int AS n FROM "ApprovalRequest" WHERE "tenantId" = $1`, [tB]))[0]?.n;
     const r = await call(T("requestAgentLedgerApproval"), { ...C({ unit: uB }), actor: { kind: "STAFF", userId: USR.ob } }, { agentAccountId: ACC.BRF, kind: "REFUND_TO_AGENT", unitId: uB, amountSatang: 1_000, reasonCode: "OTHER", idempotencyKey: key() });
     codeR(r, "FORBIDDEN", "ไม่มีนโยบาย", "APPROVAL_POLICY_REQUIRED");
@@ -979,79 +992,122 @@ try {
     const nk = await call(T("requestAgentLedgerApproval"), C(), { agentAccountId: ACC.RF, kind: "REFUND_TO_AGENT", unitId: uA, amountSatang: 1_000, reasonCode: "OTHER" });
     codeR(nk, "VALIDATION", "ไม่มีคีย์"); eq(R(nk.details).field, "idempotencyKey", "field");
   });
-  await st("A-2", "[service] มีนโยบาย ⇒ {requestId, entityId} · entityId = สูตร agl1_ ของข้อสอบ (รวมคีย์ของรายการ · R-1) · ApprovalRequest: entityType agency.ledger.refund/adjust · amountSatang |ยอด| · unitId · ผู้ขอ = ผู้ใช้ · ADJUSTMENT ยอดมีเครื่องหมายใน entityId", async () => {
+  await st("A-2", "[service] มีนโยบาย ⇒ {requestId, entityId} · entityId = สูตร agl1_ ของข้อสอบ (รวมคีย์ · R-1) · ApprovalRequest: entityType · |ยอด| · unitId · ผู้ขอ · ADJUSTMENT ยอดมีเครื่องหมาย · verify สำเร็จ ⇒ ใบพิสูจน์ {approvalId, entityId (= สูตร), decidedById (= ผู้อนุมัติ)}", async () => {
     const ap = await apOk(ACC.RF, "REFUND_TO_AGENT", 281_850); const v = R(ap.r.value);
     eq(v.entityId, oEntityId("REFUND_TO_AGENT", tA, ACC.RF, uA, 281_850, "OTHER", ap.k), "entityId");
-    const row = (await q<Rec>(`SELECT "entityType", "entityId", "unitId", "amountSatang", status::text AS status, "requestedById" FROM "ApprovalRequest" WHERE id = $1`, [ap.id]))[0];
-    eq(row, { entityType: "agency.ledger.refund", entityId: v.entityId, unitId: uA, amountSatang: 281_850, status: "PENDING", requestedById: USR.s1 }, "แถวคำขอ");
+    eq((await q<Rec>(`SELECT "entityType", "entityId", "unitId", "amountSatang", status::text AS status, "requestedById" FROM "ApprovalRequest" WHERE id = $1`, [ap.id]))[0],
+      { entityType: "agency.ledger.refund", entityId: v.entityId, unitId: uA, amountSatang: 281_850, status: "PENDING", requestedById: USR.s1 }, "แถวคำขอ");
     const ad = await apOk(ACC.ADJ, "ADJUSTMENT", -5_000, { unit: null, rc: "GOODWILL" });
-    eq(R(ad.r.value).entityId, oEntityId("ADJUSTMENT", tA, ACC.ADJ, null, -5_000, "GOODWILL", ad.k), "entityId ปรับ (มติ §10 ข้อ 13)");
+    eq(R(ad.r.value).entityId, oEntityId("ADJUSTMENT", tA, ACC.ADJ, null, -5_000, "GOODWILL", ad.k), "entityId ปรับ");
     eq((await q<Rec>(`SELECT "entityType", "amountSatang", "unitId" FROM "ApprovalRequest" WHERE id = $1`, [ad.id]))[0], { entityType: "agency.ledger.adjust", amountSatang: 5_000, unitId: null }, "แถวปรับ");
+    await decideAp(ap.id, USR.s2, "APPROVED"); const pv = V(await verify(ACC.RF, refundEntry(281_850, ap)), "verify");
+    eq(pv, { approvalId: ap.id, entityId: oEntityId("REFUND_TO_AGENT", tA, ACC.RF, uA, 281_850, "OTHER", ap.k), decidedById: USR.s2 }, "ใบพิสูจน์");
   });
-  await st("A-3", "[db] ใช้คำอนุมัติ: PENDING / REJECTED ⇒ FORBIDDEN APPROVAL_NOT_APPROVED · APPROVED (ผู้อนุมัติ s2 · ผู้บันทึก s1) ⇒ REFUND_TO_AGENT +281,850 พร้อม approvalId/reasonCode · audit consumed 1 · ส่งซ้ำคีย์เดิม ⇒ replayed (ไม่มีแถว/consumed เพิ่ม) · คีย์ใหม่กับคำอนุมัติเดิม ⇒ APPROVAL_MISMATCH · เข็มขัด: มีแถว consumed อยู่ก่อน (ฟิกซ์เจอร์) ⇒ APPROVAL_USED", async () => {
+  await st("A-3", "[db] verify: PENDING / REJECTED ⇒ FORBIDDEN APPROVAL_NOT_APPROVED · APPROVED ⇒ ใบพิสูจน์ → post ⇒ REFUND +281,850 พร้อม approvalId/reasonCode · consumed 1 · ใบพิสูจน์เดิมกับรายการเดิมซ้ำ ⇒ replayed (แถวเดียว · consumed 1) · ใบพิสูจน์เดิมกับคีย์ใหม่ ⇒ ตัวเขียน APPROVAL_MISMATCH · เข็มขัด: แถว consumed ฝังก่อน ⇒ APPROVAL_USED", async () => {
     outOf(await post(ACC.RF, [moneyIn("WALLET_TOPUP", -1_000_000, key())]), "เติม");
-    const p = await apOk(ACC.RF, "REFUND_TO_AGENT", 281_850);
-    await noTouch(ACC.RF, () => post(ACC.RF, [refundEntry(281_850, p)]), "FORBIDDEN", "APPROVAL_NOT_APPROVED", "PENDING");
+    const p = await apOk(ACC.RF, "REFUND_TO_AGENT", 9_850);
+    codeR(await verify(ACC.RF, refundEntry(9_850, p)), "FORBIDDEN", "PENDING", "APPROVAL_NOT_APPROVED");
     const rj = await apOk(ACC.RF, "REFUND_TO_AGENT", 1_000); await decideAp(rj.id, USR.s2, "REJECTED");
-    await noTouch(ACC.RF, () => post(ACC.RF, [refundEntry(1_000, rj)]), "FORBIDDEN", "APPROVAL_NOT_APPROVED", "REJECTED");
-    await decideAp(p.id, USR.s2, "APPROVED");
-    const v = outOf(await post(ACC.RF, [refundEntry(281_850, p)]), "ใช้"); eq(asArr(v.entries)[0].amountSatang, 281_850, "ยอด");
+    codeR(await verify(ACC.RF, refundEntry(1_000, rj)), "FORBIDDEN", "REJECTED", "APPROVAL_NOT_APPROVED");
+    await decideAp(p.id, USR.s2, "APPROVED"); const pe = await proofed(ACC.RF, refundEntry(9_850, p));
+    const v = outOf(await post(ACC.RF, [pe]), "ใช้"); eq(asArr(v.entries)[0].amountSatang, 9_850, "ยอด");
     const last = (await rowsOf(ACC.RF)).at(-1) ?? {}; eq([last.kind, last.approvalId, last.reasonCode, last.unitId, last.idempotencyKey], ["REFUND_TO_AGENT", p.id, "OTHER", uA, p.k], "แถว");
-    eq(await consumedN(p.id), 1, "audit consumed");
-    const again = outOf(await post(ACC.RF, [refundEntry(281_850, p)]), "ซ้ำคีย์เดิม"); eq([ent0(again).replayed, ent0(again).id], [true, asArr(v.entries)[0].id], "replay"); eq(await consumedN(p.id), 1, "audit ไม่เพิ่ม");
-    await noTouch(ACC.RF, () => post(ACC.RF, [refundEntry(281_850, p, { idempotencyKey: key() })]), "FORBIDDEN", MM, "คีย์ใหม่");
-    const b = await apOk(ACC.RF, "REFUND_TO_AGENT", 2_000); await decideAp(b.id, USR.s2, "APPROVED");
+    eq(await consumedN(p.id), 1, "consumed");
+    const again = outOf(await post(ACC.RF, [pe]), "ใบพิสูจน์เดิมซ้ำ"); eq([ent0(again).replayed, ent0(again).id], [true, asArr(v.entries)[0].id], "replay"); eq([await consumedN(p.id), (await rowsOf(ACC.RF)).filter((r) => r.approvalId === p.id).length], [1, 1], "แถวเดียว");
+    await noTouch(ACC.RF, () => post(ACC.RF, [{ ...pe, idempotencyKey: key() }]), "FORBIDDEN", MM, "ใบพิสูจน์เดิมกับคีย์ใหม่");
+    const b = await apOk(ACC.RF, "REFUND_TO_AGENT", 2_000); await decideAp(b.id, USR.s2, "APPROVED"); const be = await proofed(ACC.RF, refundEntry(2_000, b));
     FX_AUDIT.push(await insertRow("AuditLog", { id: rid("al"), tenantId: tA, actorType: "SYSTEM", action: "agency.approval.consumed", targetType: "ApprovalRequest", targetId: b.id }));
-    await noTouch(ACC.RF, () => post(ACC.RF, [refundEntry(2_000, b)]), "FORBIDDEN", "APPROVAL_USED", "มีแถว consumed อยู่ก่อน");
+    await noTouch(ACC.RF, () => post(ACC.RF, [be]), "FORBIDDEN", "APPROVAL_USED", "มีแถว consumed อยู่ก่อน");
   });
-  await st("A-4", "[db] คำอนุมัติไม่ตรงรายการ (ยอด +1 · หน่วยอื่น · reasonCode อื่น · เอเจนซี่อื่น · ชนิดอื่น · คีย์อื่น) ⇒ FORBIDDEN APPROVAL_MISMATCH ไม่เขียน · ตัวควบคุม: ตรงทุกช่อง ⇒ ผ่าน", async () => {
+  await st("A-4", "[db] รายการไม่ตรงคำอนุมัติ — (ก) verify: ยอด +1 · หน่วย · reasonCode · เอเจนซี่ · ชนิด · คีย์ ⇒ APPROVAL_MISMATCH (ข) ใบพิสูจน์ที่ถูกต้องของรายการ E ใช้กับ E′ (ยอด · คีย์ · บัญชี · หน่วย) ⇒ ตัวเขียน APPROVAL_MISMATCH (ค) ใบพิสูจน์ปลอมที่คิด entityId ใหม่ให้ E′ ⇒ APPROVAL_MISMATCH (แถวคำขอไม่ตรง) · ไม่เขียน · ตัวควบคุม E ⇒ ผ่าน", async () => {
     const p = await apOk(ACC.RF2, "REFUND_TO_AGENT", 50_000); await decideAp(p.id, USR.s2, "APPROVED");
-    await noTouch(ACC.RF2, () => post(ACC.RF2, [refundEntry(50_001, p)]), "FORBIDDEN", MM, "ยอด");
-    await noTouch(ACC.RF2, () => post(ACC.RF2, [refundEntry(50_000, p, { unitId: uA2 })]), "FORBIDDEN", MM, "หน่วย");
-    await noTouch(ACC.RF2, () => post(ACC.RF2, [refundEntry(50_000, p, { reasonCode: "GOODWILL" })]), "FORBIDDEN", MM, "reasonCode");
-    await noTouch(ACC.RF3, () => post(ACC.RF3, [refundEntry(50_000, p)]), "FORBIDDEN", MM, "เอเจนซี่");
-    await noTouch(ACC.RF2, () => post(ACC.RF2, [adjEntry(50_000, p, "OTHER", uA)]), "FORBIDDEN", MM, "ชนิด");
-    await noTouch(ACC.RF2, () => post(ACC.RF2, [refundEntry(50_000, p, { idempotencyKey: key() })]), "FORBIDDEN", MM, "คีย์");
-    outOf(await post(ACC.RF2, [refundEntry(50_000, p)]), "ตรงทุกช่อง");
+    const E = refundEntry(50_000, p);
+    const vars: [string, string, Rec][] = [["ยอด", ACC.RF2, { amountSatang: 50_001 }], ["หน่วย", ACC.RF2, { unitId: uA2 }], ["reasonCode", ACC.RF2, { reasonCode: "GOODWILL" }], ["เอเจนซี่", ACC.RF3, {}], ["คีย์", ACC.RF2, { idempotencyKey: key() }]];
+    for (const [w, acc, o] of vars) codeR(await verify(acc, { ...E, ...o }), "FORBIDDEN", `verify ${w}`, MM);
+    codeR(await verify(ACC.RF2, adjEntry(50_000, p, "OTHER", uA)), "FORBIDDEN", "verify ชนิด", MM);
+    const proof = R((await proofed(ACC.RF2, E)).approval);
+    for (const [w, acc, o] of vars) {
+      await noTouch(acc, () => post(acc, [{ ...E, ...o, approval: proof }]), "FORBIDDEN", MM, `ใบพิสูจน์ของ E กับ E′ (${w})`);
+      const e2 = { ...E, ...o }; const forged = { ...proof, entityId: oEntityId("REFUND_TO_AGENT", tA, acc, (e2.unitId as string) ?? null, Number(e2.amountSatang), String(e2.reasonCode), String(e2.idempotencyKey)) };
+      await noTouch(acc, () => post(acc, [{ ...e2, approval: forged }]), "FORBIDDEN", MM, `ใบพิสูจน์ปลอม entityId ใหม่ (${w})`);
+    }
+    outOf(await post(ACC.RF2, [{ ...E, approval: proof }]), "ตัวควบคุม E");
   });
-  await st("A-5", "[db] ผู้อนุมัติ = ผู้บันทึก ⇒ FORBIDDEN APPROVAL_SELF (ไม่เขียน · คำอนุมัติยังไม่ถูกใช้ ⇒ คนอื่นบันทึกได้)", async () => {
-    const p = await apOk(ACC.RF2, "REFUND_TO_AGENT", 7_000); await decideAp(p.id, USR.s1, "APPROVED");
-    await noTouch(ACC.RF2, () => post(ACC.RF2, [refundEntry(7_000, p)], { user: "s1" }), "FORBIDDEN", "APPROVAL_SELF", "ตัวเอง");
-    outOf(await post(ACC.RF2, [refundEntry(7_000, p)], { user: "s2" }), "คนอื่นบันทึก");
+  await st("A-5", "[db] ผู้อนุมัติ = ผู้บันทึก: verify โดย s1 ⇒ APPROVAL_SELF · ใบพิสูจน์ที่ verify โดย s2 (decidedById s1) แต่บันทึกโดย s1 ⇒ ตัวเขียน APPROVAL_SELF ไม่เขียน · s2 บันทึก ⇒ ผ่าน", async () => {
+    const p = await apOk(ACC.RF2, "REFUND_TO_AGENT", 7_000); await decideAp(p.id, USR.s1, "APPROVED"); const E = refundEntry(7_000, p);
+    codeR(await verify(ACC.RF2, E, C({ user: "s1" })), "FORBIDDEN", "verify ตัวเอง", "APPROVAL_SELF");
+    const pe = await proofed(ACC.RF2, E, "s2"); eq(R(pe.approval).decidedById, USR.s1, "decidedById");
+    await noTouch(ACC.RF2, () => post(ACC.RF2, [pe], { user: "s1" }), "FORBIDDEN", "APPROVAL_SELF", "ตัวเขียน ผู้บันทึก = ผู้อนุมัติ");
+    outOf(await post(ACC.RF2, [pe], { user: "s2" }), "s2 บันทึก");
   });
-  await st("A-6", "[db] คำอนุมัติของร้าน B (APPROVED · entityId ตรงสูตรของรายการ) ใช้ในร้าน A ⇒ NOT_FOUND · ผลเท่ากับ approvalId ที่ไม่มีทุกไบต์", async () => {
+  await st("A-6", "[db] คำอนุมัติของร้าน B (APPROVED · entityId ตรงสูตรของรายการ) — verify ในร้าน A ⇒ NOT_FOUND เท่ากับ id ที่ไม่มีทุกไบต์ · ใบพิสูจน์ปลอม (id ร้าน B / id ประดิษฐ์ · entityId ถูก) ให้ตัวเขียน ⇒ NOT_FOUND ทั้งคู่ ผลเท่ากันทุกไบต์ ไม่เขียน", async () => {
     const k = key("A6"); const ent = oEntityId("REFUND_TO_AGENT", tA, ACC.RF3, uA, 3_000, "OTHER", k);
     const foreign = await insertRow("ApprovalRequest", { id: rid("ap"), tenantId: tB, policyId: rid("pol"), entityType: "agency.ledger.refund", entityId: ent, unitId: uA, amountSatang: 3_000, status: "APPROVED", requestedById: USR.ob, decidedAt: new Date(), idempotencyKey: `qc-${hex(6)}` });
     await insertRow("ApprovalDecision", { id: rid("ad"), tenantId: tB, requestId: foreign, stepOrder: 1, decidedById: USR.ob, decision: "APPROVED" });
-    const x = await post(ACC.RF3, [refundEntry(3_000, { id: foreign, k })]); const y = await post(ACC.RF3, [refundEntry(3_000, { id: rid("apghost"), k })]);
-    codeR(x, "NOT_FOUND", "คำอนุมัติร้านอื่น"); eq(JSON.stringify(x), JSON.stringify(y), "เท่ากับไม่มี");
+    const ghost = rid("apghost");
+    const vx = await verify(ACC.RF3, refundEntry(3_000, { id: foreign, k })), vy = await verify(ACC.RF3, refundEntry(3_000, { id: ghost, k }));
+    codeR(vx, "NOT_FOUND", "verify ร้านอื่น"); eq(JSON.stringify(vx), JSON.stringify(vy), "verify เท่ากับไม่มี");
+    const fp = (id: string) => ({ ...refundEntry(3_000, { id, k }), approval: { approvalId: id, entityId: ent, decidedById: USR.s2 } });
+    const n0 = await countRows(ACC.RF3); const x = await post(ACC.RF3, [fp(foreign)]), y = await post(ACC.RF3, [fp(ghost)]);
+    codeR(x, "NOT_FOUND", "ตัวเขียน ร้านอื่น"); eq(JSON.stringify(x), JSON.stringify(y), "ตัวเขียน เท่ากับไม่มี"); eq(await countRows(ACC.RF3), n0, "ไม่เขียน");
   });
-  await st("A-7", "[db] ADJUSTMENT ด้วยคำอนุมัติ (ตัวควบคุมบวก): −5,000 GOODWILL ไม่มีหน่วย + reason ⇒ แถว unitId null · +2,000 คำอนุมัติใหม่ ⇒ บวกได้ · ขาด reason ⇒ VALIDATION REFS field reason", async () => {
+  await st("A-7", "[db] ADJUSTMENT สองขั้น (ตัวควบคุมบวก): −5,000 GOODWILL ไม่มีหน่วย ⇒ แถว unitId null · +2,000 คำอนุมัติใหม่ ⇒ บวกได้ · ขาด reason ⇒ VALIDATION REFS field reason", async () => {
     const p = await apOk(ACC.ADJ, "ADJUSTMENT", -5_000, { unit: null, rc: "GOODWILL" }); await decideAp(p.id, USR.s2, "APPROVED");
-    await noTouch(ACC.ADJ, () => post(ACC.ADJ, [adjEntry(-5_000, p, "GOODWILL", null, { reason: undefined })]), "VALIDATION", "REFS", "ขาด reason", "reason");
-    eq(outOf(await post(ACC.ADJ, [adjEntry(-5_000, p, "GOODWILL", null, { reason: "ส่วนลดน้ำใจ" })]), "ปรับลบ").balanceSatang, -5_000, "ยอด");
+    const pe = await proofed(ACC.ADJ, adjEntry(-5_000, p, "GOODWILL", null, { reason: "ส่วนลดน้ำใจ" }));
+    await noTouch(ACC.ADJ, () => post(ACC.ADJ, [{ ...pe, reason: undefined }]), "VALIDATION", "REFS", "ขาด reason", "reason");
+    eq(outOf(await post(ACC.ADJ, [pe]), "ปรับลบ").balanceSatang, -5_000, "ยอด");
     const p2 = await apOk(ACC.ADJ, "ADJUSTMENT", 2_000, { rc: "AMOUNT_ERROR" }); await decideAp(p2.id, USR.s2, "APPROVED");
-    eq(outOf(await post(ACC.ADJ, [adjEntry(2_000, p2, "AMOUNT_ERROR", uA)]), "ปรับบวก").balanceSatang, -3_000, "ยอด");
+    eq(outOf(await postAp(ACC.ADJ, adjEntry(2_000, p2, "AMOUNT_ERROR", uA)), "ปรับบวก").balanceSatang, -3_000, "ยอด");
     eq((await rowsOf(ACC.ADJ)).map((r) => [r.kind, r.unitId, r.reasonCode]), [["ADJUSTMENT", null, "GOODWILL"], ["ADJUSTMENT", uA, "AMOUNT_ERROR"]], "แถว");
   });
-  await st("A-8", "[db] รายการเดียวกัน (คีย์+คำอนุมัติเดียว) ส่งพร้อมกัน ×6 ⇒ สำเร็จใหม่ 1 · replayed 5 (id เดียว) · audit consumed 1 แถว · ไม่มี 40P01/ผลล้ม", async () => {
+  await st("A-8", "[db] ใบพิสูจน์เดียว + รายการเดียว ส่งพร้อมกัน ×6 ⇒ ใหม่ 1 · replayed 5 (id เดียว) · แถวของคำอนุมัตินี้ 1 · consumed 1 · ไม่มี 40P01/ผลล้ม", async () => {
     T("postAgentLedgerInTx");
-    const p = await apOk(ACC.RF3, "REFUND_TO_AGENT", 1_111); await decideAp(p.id, USR.s2, "APPROVED");
-    const rs = await withTimer(Promise.all(Array.from({ length: 6 }, () => post(ACC.RF3, [refundEntry(1_111, p)]))), 120_000, "A-8");
+    const p = await apOk(ACC.RF3, "REFUND_TO_AGENT", 1_111); await decideAp(p.id, USR.s2, "APPROVED"); const pe = await proofed(ACC.RF3, refundEntry(1_111, p));
+    const rs = await withTimer(Promise.all(Array.from({ length: 6 }, () => post(ACC.RF3, [pe]))), 120_000, "A-8");
     ok(!rs.some(isDeadlock), "40P01"); ok(rs.every(posted), `ผลล้ม: ${fmt(rs.filter((r) => !posted(r)).slice(0, 2))}`);
     eq([rs.filter((r) => ent0(r).replayed === false).length, rs.filter((r) => ent0(r).replayed === true).length, new Set(rs.map((r) => String(ent0(r).id))).size], [1, 5, 1], "ใหม่/replay/id");
-    eq(await consumedN(p.id), 1, "audit");
+    eq([await consumedN(p.id), (await rowsOf(ACC.RF3)).filter((r) => r.approvalId === p.id).length], [1, 1], "consumed/แถว");
   });
-  await st("A-9", "[db] R-1 เรื่องเดิมยอดเดิม (ค่าธรรมเนียมรายเดือน): บัญชีเดียว ยอดเดียว เหตุเดียว คีย์ต่างกันสองตัว ⇒ คำขอสองใบ (requestId/entityId ต่างกัน) ใช้ได้ใบละครั้ง · ขอซ้ำด้วยคีย์เดิม ⇒ ใบเดิม · ใบที่ถูกปฏิเสธ ⇒ ขอใหม่ด้วยคีย์ใหม่ได้ใบใหม่และใช้ได้", async () => {
+  await st("A-9", "[db] R-1 ค่าธรรมเนียมรายเดือน: บัญชี/ยอด/เหตุเดียว คีย์ต่างกัน 2 ⇒ คำขอ 2 ใบ ใช้ได้ใบละครั้ง · คีย์เดิม ⇒ ใบเดิม · ใบที่ถูกปฏิเสธ ⇒ ขอใหม่ด้วยคีย์ใหม่ได้ใบใหม่ใช้ได้ (สองขั้นทุกครั้ง)", async () => {
     const m1 = await apOk(ACC.MON, "ADJUSTMENT", 15_000, { rc: "BANK_FEE" }), m2 = await apOk(ACC.MON, "ADJUSTMENT", 15_000, { rc: "BANK_FEE" });
     ok(m1.id !== m2.id && R(m1.r.value).entityId !== R(m2.r.value).entityId, `สองเดือนได้คำขอใบเดียวกัน: ${m1.id} ${m2.id}`);
     eq((await apOk(ACC.MON, "ADJUSTMENT", 15_000, { rc: "BANK_FEE", key: m1.k })).id, m1.id, "คีย์เดิม ⇒ ใบเดิม");
-    for (const m of [m1, m2]) { await decideAp(m.id, USR.s2, "APPROVED"); outOf(await post(ACC.MON, [adjEntry(15_000, m, "BANK_FEE", uA)]), `ใช้ ${m.k}`); eq(await consumedN(m.id), 1, `consumed ${m.k}`); }
+    for (const m of [m1, m2]) { await decideAp(m.id, USR.s2, "APPROVED"); outOf(await postAp(ACC.MON, adjEntry(15_000, m, "BANK_FEE", uA)), `ใช้ ${m.k}`); eq(await consumedN(m.id), 1, `consumed ${m.k}`); }
     const r1 = await apOk(ACC.MON, "ADJUSTMENT", 15_000, { rc: "BANK_FEE" }); await decideAp(r1.id, USR.s2, "REJECTED");
-    await noTouch(ACC.MON, () => post(ACC.MON, [adjEntry(15_000, r1, "BANK_FEE", uA)]), "FORBIDDEN", "APPROVAL_NOT_APPROVED", "ถูกปฏิเสธ");
+    codeR(await postAp(ACC.MON, adjEntry(15_000, r1, "BANK_FEE", uA)), "FORBIDDEN", "ถูกปฏิเสธ", "APPROVAL_NOT_APPROVED");
     const r2 = await apOk(ACC.MON, "ADJUSTMENT", 15_000, { rc: "BANK_FEE" }); ok(r2.id !== r1.id, "ขอใหม่ได้ใบเดิมที่ถูกปฏิเสธ");
-    await decideAp(r2.id, USR.s2, "APPROVED"); outOf(await post(ACC.MON, [adjEntry(15_000, r2, "BANK_FEE", uA)]), "ใบใหม่");
+    await decideAp(r2.id, USR.s2, "APPROVED"); outOf(await postAp(ACC.MON, adjEntry(15_000, r2, "BANK_FEE", uA)), "ใบใหม่");
     eq([(await headOf(ACC.MON))?.b, (await headOf(ACC.MON))?.lastSeq], ["45000", 3], "หัวสมุด");
+  });
+  await st("A-10", "[service] verifyAgentLedgerApproval เอง: ไม่มี ⇒ NOT_FOUND · PENDING ⇒ APPROVAL_NOT_APPROVED · ไม่ตรง ⇒ APPROVAL_MISMATCH · ผู้อนุมัติเอง ⇒ APPROVAL_SELF · SYSTEM ⇒ FORBIDDEN APPROVAL_STAFF_ONLY · PUBLIC/AGENT ⇒ FORBIDDEN · ตัวควบคุม: กรณีถูก ⇒ ok", async () => {
+    const p = await apOk(ACC.RF2, "REFUND_TO_AGENT", 4_444); const E = refundEntry(4_444, p);
+    codeR(await verify(ACC.RF2, refundEntry(4_444, { id: rid("apghost"), k: p.k })), "NOT_FOUND", "ไม่มี");
+    codeR(await verify(ACC.RF2, E), "FORBIDDEN", "PENDING", "APPROVAL_NOT_APPROVED");
+    await decideAp(p.id, USR.s2, "APPROVED");
+    codeR(await verify(ACC.RF2, { ...E, amountSatang: 4_445 }), "FORBIDDEN", "ไม่ตรง", MM);
+    codeR(await verify(ACC.RF2, E, C({ user: "s2" })), "FORBIDDEN", "ผู้อนุมัติเอง", "APPROVAL_SELF");
+    codeR(await verify(ACC.RF2, E, C({ system: true })), "FORBIDDEN", "SYSTEM", "APPROVAL_STAFF_ONLY");
+    codeR(await verify(ACC.RF2, E, { ...C(), channel: "WEB", actor: { kind: "PUBLIC", clientKey: `ck${hex()}` } }), "FORBIDDEN", "PUBLIC");
+    codeR(await verify(ACC.RF2, E, { ...C(), channel: "AGENT_PORTAL", actor: { kind: "AGENT", agentAccountId: ACC.RF2, agentUserId: rid("au") } }), "FORBIDDEN", "AGENT");
+    V(await verify(ACC.RF2, E), "ตัวควบคุม");
+  });
+  await st("A-11", "[db] ใบพิสูจน์ปลอม/หมดอายุส่งตรงให้ตัวเขียน บนบัญชีที่ยังไม่มีหัวสมุด (ผู้เรียกจับ error แล้ว commit ⇒ ไม่มีแถว ไม่มีหัวสมุด): มี approvalId ไม่มีใบพิสูจน์ ⇒ VALIDATION REFS field approval · entityId ถูกแก้ ⇒ ปฏิเสธ (MISMATCH) · คำขอถูกถอนหลัง verify ⇒ APPROVAL_NOT_APPROVED · decidedById = ผู้บันทึก ⇒ APPROVAL_SELF · approvalId ประดิษฐ์ ⇒ NOT_FOUND · ตัวควบคุม: ใบพิสูจน์ถูกต้อง ⇒ สร้างหัวสมุดและเขียน", async () => {
+    T("postAgentLedgerInTx"); const acc = ACC.NH3;
+    const p = await apOk(acc, "REFUND_TO_AGENT", 8_000); await decideAp(p.id, USR.s2, "APPROVED"); const pe = await proofed(acc, refundEntry(8_000, p)); const pf = R(pe.approval);
+    await refusedNoHead(acc, [{ ...pe, approval: undefined }], "VALIDATION", "REFS", "ไม่มีใบพิสูจน์", "approval");
+    await refusedNoHead(acc, [{ ...pe, approval: { ...pf, entityId: `agl1_${"0".repeat(64)}` } }], "FORBIDDEN", MM, "entityId ถูกแก้");
+    await refusedNoHead(acc, [{ ...pe, approval: { ...pf, decidedById: USR.s1 } }], "FORBIDDEN", "APPROVAL_SELF", "decidedById = ผู้บันทึก");
+    const ghost = rid("apghost"); await refusedNoHead(acc, [{ ...pe, approvalId: ghost, approval: { ...pf, approvalId: ghost } }], "NOT_FOUND", undefined, "id ประดิษฐ์");
+    await q(`UPDATE "ApprovalRequest" SET status = 'REJECTED' WHERE id = $1`, [p.id]);
+    await refusedNoHead(acc, [pe], "FORBIDDEN", "APPROVAL_NOT_APPROVED", "ถอนหลัง verify");
+    await q(`UPDATE "ApprovalRequest" SET status = 'APPROVED' WHERE id = $1`, [p.id]);
+    outOf(await post(acc, [pe]), "ตัวควบคุม"); eq([(await headOf(acc))?.lastSeq, await consumedN(p.id)], [1, 1], "หัวสมุด/consumed");
+  });
+  await st("A-12", "[db] ข้อเท็จจริงที่จด (มติ §12: ผู้เรียกตัวเขียนมีแค่บริการภายใน · ไม่ใช่ข้อบกพร่อง): คำขอที่ผู้บันทึกอนุมัติเอง (decision โดย s1) + ใบพิสูจน์ปลอม decidedById = s2 ⇒ ตัวเขียนบันทึกได้ (ตัวเขียนไม่อ่านผู้ตัดสินจริงบน tx) — ข้อนี้ตรึงพฤติกรรมไว้ ถ้าเปลี่ยนเป็นปฏิเสธ ⇒ แดงให้ผู้คุมรู้", async () => {
+    const p = await apOk(ACC.RF2, "REFUND_TO_AGENT", 3_333); await decideAp(p.id, USR.s1, "APPROVED"); const E = refundEntry(3_333, p);
+    const r = await post(ACC.RF2, [{ ...E, approval: { approvalId: p.id, entityId: oEntityId("REFUND_TO_AGENT", tA, ACC.RF2, uA, 3_333, "OTHER", p.k), decidedById: USR.s2 } }], { user: "s1" });
+    INFO.push(`A-12: ใบพิสูจน์ปลอม decidedById ⇒ ${posted(r) ? "บันทึกได้ (ตัวเขียนเชื่อ decidedById ในใบพิสูจน์)" : fmt(r)}`);
+    ok(posted(r), `พฤติกรรมเปลี่ยน: ${fmt(r)}`);
   });
 
   // ═══════════════ T ตัวอ่าน ═══════════════
@@ -1177,67 +1233,67 @@ try {
   });
 
   // ═══════════════ R มติผู้คุมรอบ 3 (§11 R-2 … R-7) ═══════════════
-  section("R2", "§11 R-2: ตรวจคำอนุมัติก่อนแตะหัวสมุด · ใต้ 2f ไม่ขอการเชื่อมต่อที่สอง");
-  const FACADE_RE = /\b(requestBindings|lastDecisionOf|submitForApproval|resolvePolicy|checkApproval|requestStatuses)\s*\(|\btenantDb\s*\(|\bprisma\s*\.\s*\$?\w/;
-  const fnBody = (src0: string, name: string) => { const i = src0.search(new RegExp(`(async\\s+)?function\\s+${name}\\s*\\(`)); if (i < 0) return ""; const j = src0.indexOf("\n}\n", i); return src0.slice(i, j < 0 ? undefined : j); };
-  await st("R2-1", "[code] writeLedgerInTx: checkApproval (requestBindings/lastDecisionOf) อยู่ก่อน INSERT หัวสมุดและก่อน FOR UPDATE · ช่วง FOR UPDATE → RELEASE SAVEPOINT และทุกฟังก์ชันในไฟล์ที่ช่วงนั้นเรียก (consumeApprovalTx ฯลฯ) ไม่เรียก facade approval / tenantDb / prisma ดิบ · ตัวควบคุม: regex จับตัวอย่าง", () => {
+  section("R2", "§12 U-1: ตัวเขียนไม่เรียก facade และไม่ใช้การเชื่อมต่ออื่นใน tx · verify ก่อนเปิด tx");
+  const FACADE_RE = /\b(requestBindings|lastDecisionOf|submitForApproval|resolvePolicy|checkApproval|requestStatuses|verifyAgentLedgerApproval)\s*\(|\btenantDb\s*\(|\bprisma\s*\.\s*\$?\w/;
+  const fnBody = (src0: string, name: string) => { const i = src0.search(new RegExp(`(async\\s+)?function\\s+${name}\\s*[<(]`)); if (i < 0) return ""; const j = src0.indexOf("\n}\n", i); return src0.slice(i, j < 0 ? undefined : j); };
+  await st("R2-1", "[code] ทั้งตัว writeLedgerInTx + postAgentLedgerInTx + shapeOf + ทุกฟังก์ชันในไฟล์ที่เรียกจากนั้น (proofCheckTx consumeApprovalTx ฯลฯ · ยกเว้น integrity = logOps ทาง INTEGRITY) ไม่เรียก facade approval / verify / tenantDb / prisma ดิบ · proofCheckTx อยู่ก่อน INSERT หัวสมุด · verifyAgentLedgerApproval ใช้ facade (อยู่นอก tx) · ตัวควบคุม regex", () => {
     eq([FACADE_RE.test("await requestBindings({ tenantId }"), FACADE_RE.test("lastDecisionOf (c, id)"), FACADE_RE.test("prisma.$queryRaw`x`"), FACADE_RE.test("t.$queryRaw`SELECT`"), FACADE_RE.test("t.auditLog.create({")], [true, true, true, false, false], "ตัวควบคุม regex");
-    const sw = writerSrc(); const body = fnBody(sw, "writeLedgerInTx"); ok(body, `${NB}: ไม่มี writeLedgerInTx`);
-    const iChk = body.search(/checkApproval\s*\(/), iHead = body.indexOf('INSERT INTO "AgentBalance"'), iLock = body.search(/FOR UPDATE/), iRel = body.indexOf("RELEASE SAVEPOINT");
-    ok(iChk >= 0 && iHead > iChk && iLock > iHead && iRel > iLock, `ลำดับ: checkApproval ${iChk} · INSERT หัวสมุด ${iHead} · FOR UPDATE ${iLock} · RELEASE ${iRel}`);
-    const region = body.slice(iLock, iRel); ok(!FACADE_RE.test(region), `ช่วงถือ 2f เรียก facade: ${(FACADE_RE.exec(region) ?? [""])[0]}`);
-    const called = [...new Set([...region.matchAll(/\b([A-Za-z_]\w*)\s*\(/g)].map((m) => m[1]))].filter((n) => fnBody(sw, n) || new RegExp(`const\\s+${n}\\s*=\\s*async`).test(sw));
-    const bad = called.filter((n) => FACADE_RE.test(fnBody(sw, n)) && n !== "integrity"); eq(bad, [], "ฟังก์ชันที่เรียกจากช่วงถือ 2f ใช้การเชื่อมต่อที่สอง (integrity = logOps ทางผิดปกติ ยกเว้นตามบันทึกผู้สร้าง)");
-    ok(called.includes("consumeApprovalTx"), `ไม่เห็น consumeApprovalTx ในช่วงถือ 2f: ${called.join(",")}`);
+    const sw = writerSrc(); const roots = ["writeLedgerInTx", "postAgentLedgerInTx", "shapeOf"]; const seen = new Set<string>(); const stack = [...roots]; const bad: string[] = [];
+    while (stack.length) { const n = stack.pop() as string; if (seen.has(n)) continue; seen.add(n); const b = fnBody(sw, n); ok(b || !roots.includes(n), `${NB}: ไม่มี ${n}`); if (!b || n === "integrity") continue;
+      const own = b.replace(/^[^{]*\{/, ""); if (FACADE_RE.test(own)) bad.push(`${n}: ${(FACADE_RE.exec(own) ?? [""])[0]}`);
+      for (const m of own.matchAll(/\b([A-Za-z_]\w*)\s*\(/g)) if (!seen.has(m[1]) && fnBody(sw, m[1])) stack.push(m[1]); }
+    eq(bad, [], "ตัวเขียนใช้การเชื่อมต่อที่สอง"); ok(seen.has("proofCheckTx") && seen.has("consumeApprovalTx"), `ไม่เห็น proofCheckTx/consumeApprovalTx: ${[...seen].join(",")}`);
+    const w = fnBody(sw, "writeLedgerInTx"); ok(w.search(/proofCheckTx\s*\(/) >= 0 && w.search(/proofCheckTx\s*\(/) < w.indexOf('INSERT INTO "AgentBalance"'), "proofCheckTx ต้องอยู่ก่อน INSERT หัวสมุด");
+    ok(/requestBindings\s*\(/.test(fnBody(sw, "verifyAgentLedgerApproval")) && tf("verifyAgentLedgerApproval"), "verifyAgentLedgerApproval ไม่ได้ส่งออก/ไม่อ่าน facade");
   });
   const needApp = () => ok(!APP_POOL_ERR && DBI.mod?.prisma === (globalThis as unknown as { prisma?: unknown }).prisma, `พูลแอปของข้อสอบใช้ไม่ได้: ${APP_POOL_ERR}`);
-  await st("R2-2", "[db] บันทึกคำสั่งต่อการเชื่อมต่อของพูลแอป ระหว่างโพสต์คืนยอดด้วยคำอนุมัติหนึ่งครั้ง (ไม่มีงานอื่นบนพูลแอป): คิวรี ApprovalRequest/ApprovalDecision ทุกตัวอยู่ก่อน FOR UPDATE หัวสมุด · ตั้งแต่ FOR UPDATE ถึงคำสั่งสุดท้ายของการเชื่อมต่อนั้น (COMMIT) ไม่มีคำสั่งบนการเชื่อมต่ออื่น · ตัวควบคุม: บันทึกเห็น BEGIN/FOR UPDATE/INSERT ของ tx", async () => {
+  await st("R2-2", "[db] บันทึกคำสั่งต่อการเชื่อมต่อของพูลแอป: verify แล้ว post คืนยอดหนึ่งครั้ง (ไม่มีงานอื่นบนพูลแอป) ⇒ ตั้งแต่คำสั่งแรกของ tx (BEGIN) ถึงคำสั่งสุดท้าย (COMMIT) ไม่มีคำสั่งบนการเชื่อมต่ออื่น · คิวรี facade ของ verify อยู่ก่อน BEGIN · ตัวควบคุม: บันทึกเห็น BEGIN / FOR UPDATE / INSERT / COMMIT ของ tx", async () => {
     needApp(); T("postAgentLedgerInTx");
     const ap = await apOk(ACC.R2, "REFUND_TO_AGENT", 4_000); await decideAp(ap.id, USR.s2, "APPROVED");
     QLOG.length = 0; QLOGGING = true; let r: Rec = {};
-    try { r = await post(ACC.R2, [refundEntry(4_000, ap)]); } finally { QLOGGING = false; }
+    try { r = await postAp(ACC.R2, refundEntry(4_000, ap)); } finally { QLOGGING = false; }
     outOf(r, "โพสต์"); const L = [...QLOG];
-    const lockI = L.findIndex((x) => /"AgentBalance"/.test(x.sql) && /FOR UPDATE/.test(x.sql)); ok(lockI >= 0, `ไม่เห็น FOR UPDATE ในบันทึก (${L.length} คำสั่ง)`);
-    const C0 = L[lockI].c; const lastI = L.map((x) => x.c).lastIndexOf(C0);
-    ok(L.some((x) => x.c === C0 && /^\s*BEGIN/i.test(x.sql)) && L.some((x, i) => i > lockI && x.c === C0 && /INSERT INTO "AgentLedgerEntry"/.test(x.sql)), "ตัวควบคุม: บันทึกไม่เห็น BEGIN/INSERT ของ tx");
-    const others = L.slice(lockI, lastI + 1).filter((x) => x.c !== C0); eq(others.map((x) => x.sql.replace(/\s+/g, " ").slice(0, 90)), [], "คำสั่งบนการเชื่อมต่ออื่นขณะถือ 2f");
-    const apIdx = L.map((x, i) => (/"Approval(Request|Decision)"/.test(x.sql) ? i : -1)).filter((i) => i >= 0);
-    ok(apIdx.length >= 2, `ไม่เห็นคิวรีคำอนุมัติ (${apIdx.length})`); ok(apIdx.every((i) => i < lockI), `คิวรีคำอนุมัติหลัง FOR UPDATE: [${apIdx.join(",")}] > ${lockI}`);
-    INFO.push(`R2-2: ${L.length} คำสั่ง · การเชื่อมต่อ ${new Set(L.map((x) => x.c)).size} · คำอนุมัติอ่านบนการเชื่อมต่อ ${[...new Set(apIdx.map((i) => (L[i].c === C0 ? "tx" : "อื่น")))].join("/")}`);
+    const lockI = L.findIndex((x) => /"AgentBalance"/.test(x.sql) && /FOR UPDATE/.test(x.sql)); ok(lockI >= 0, `ไม่เห็น FOR UPDATE (${L.length} คำสั่ง)`);
+    const C0 = L[lockI].c; const beginI = L.findIndex((x) => x.c === C0 && /^\s*BEGIN/i.test(x.sql)); const lastI = L.map((x) => x.c).lastIndexOf(C0);
+    ok(beginI >= 0 && beginI < lockI && /^\s*COMMIT/i.test(L[lastI].sql) && L.some((x, i) => i > lockI && x.c === C0 && /INSERT INTO "AgentLedgerEntry"/.test(x.sql)), `ตัวควบคุม: BEGIN ${beginI} · ท้าย "${L[lastI]?.sql.slice(0, 20)}"`);
+    const others = L.slice(beginI, lastI + 1).filter((x) => x.c !== C0); eq(others.map((x) => x.sql.replace(/\s+/g, " ").slice(0, 90)), [], "คำสั่งบนการเชื่อมต่ออื่นระหว่าง tx");
+    // คิวรี facade ของ verify (ApprovalRequest/ApprovalDecision ผ่าน prisma นอก tx) — พูลอาจคืนการเชื่อมต่อเดิมให้ tx ⇒ ไม่กรองด้วยหมายเลขการเชื่อมต่อ · ต้องอยู่ก่อน BEGIN ทั้งหมด
+    const ver = L.map((x, i) => (i < beginI && /"Approval(Request|Decision)"/.test(x.sql) ? i : -1)).filter((i) => i >= 0); ok(ver.length >= 2, `ไม่เห็นคิวรี verify ก่อน BEGIN: [${ver.join(",")}] · BEGIN ${beginI}`);
+    const inTxAp = L.slice(beginI, lastI + 1).filter((x) => /"ApprovalDecision"/.test(x.sql)); eq(inTxAp.length, 0, "ตัวเขียนอ่าน ApprovalDecision ใน tx (ควรอยู่ใน verify)");
+    INFO.push(`R2-2: ${L.length} คำสั่ง · การเชื่อมต่อ ${new Set(L.map((x) => x.c)).size} · tx = คำสั่ง ${beginI}–${lastI} (${lastI - beginI + 1} คำสั่ง บนการเชื่อมต่อเดียว) · คิวรี verify ${ver.length} ตัวก่อน BEGIN`);
   });
-  await st("R2-3", "[db] พูลแอปเหลือการเชื่อมต่อว่างได้ 1 เดียว (ผู้เขียนถือ tx ⇒ ไม่มีการเชื่อมต่อที่สอง) · ตัวควบคุม: โพสต์ไม่มีคำอนุมัติเสร็จ · โพสต์คืนยอดด้วยคำอนุมัติต้องเสร็จ (tx 15 วิ · จับเวลา 45 วิ) — แดง = ตัวเขียนต้องการการเชื่อมต่อที่สองภายใน tx ของผู้เรียก", async () => {
+  await st("R2-3", "[db] พูลแอปเหลือการเชื่อมต่อว่างได้ 1 เดียว · ตัวควบคุม: โพสต์ไม่มีคำอนุมัติเสร็จ · verify (ก่อน tx) + โพสต์คืนยอดด้วยใบพิสูจน์ต้องเสร็จ (tx 15 วิ · จับเวลา 45 วิ) — หลักฐานว่า U-1 ปิดพูลค้างแล้ว", async () => {
     needApp(); T("postAgentLedgerInTx");
     const ap = await apOk(ACC.R2, "REFUND_TO_AGENT", 5_000); await decideAp(ap.id, USR.s2, "APPROVED");
     const txo = { timeout: 15_000, maxWait: 10_000 };
     const ctl = await withAppPoolFree(1, () => withTimer(postCtx(ACC.R2, C(), [moneyIn("PAYMENT", -1, key())], txo), 45_000, "ตัวควบคุม"));
     ok(posted(ctl), `ตัวควบคุม (ไม่มีคำอนุมัติ) ไม่เสร็จ — วิธีวัดใช้ไม่ได้: ${fmt(ctl)}`);
     const t0 = Date.now(); let r: Rec = {};
-    try { r = await withAppPoolFree(1, () => withTimer(postCtx(ACC.R2, C(), [refundEntry(5_000, ap)], txo), 45_000, "โพสต์ด้วยคำอนุมัติ")); }
+    try { r = await withAppPoolFree(1, () => withTimer((async () => { const e = await proofed(ACC.R2, refundEntry(5_000, ap)); return postCtx(ACC.R2, C(), [e], txo); })(), 45_000, "verify + โพสต์")); }
     catch (e) { r = { ok: "THROW", e: errMsg(e) }; }
-    const ms = Date.now() - t0; await sleep(500);
-    ok(posted(r), `โพสต์ด้วยคำอนุมัติไม่เสร็จเมื่อพูลไม่มีการเชื่อมต่อที่สอง (${ms} ms): ${fmt(r).slice(0, 200)}`);
+    const ms = Date.now() - t0;
+    ok(posted(r), `โพสต์ด้วยใบพิสูจน์ไม่เสร็จเมื่อพูลว่าง 1 (${ms} ms): ${fmt(r).slice(0, 200)}`); eq(await consumedN(ap.id), 1, "consumed");
+    INFO.push(`R2-3: พูลว่าง 1 · verify + โพสต์ด้วยใบพิสูจน์เสร็จใน ${ms} ms`);
   });
-  await st("R2-4", "[db] บัญชีที่ยังไม่มีหัวสมุด: คำอนุมัติถูกถอน (APPROVED → REJECTED) ⇒ FORBIDDEN APPROVAL_NOT_APPROVED · approvalId ไม่มี ⇒ NOT_FOUND — ผู้เรียกจับ error แล้ว commit (marker) และยังไม่มีแถว AgentBalance ⇒ ปฏิเสธก่อนสร้างหัวสมุด · ตัวควบคุม: คำอนุมัติถูกต้อง ⇒ สร้างหัวสมุดและเขียน seq 1", async () => {
-    const ap = await apOk(ACC.NH2, "REFUND_TO_AGENT", 6_000); await decideAp(ap.id, USR.s2, "APPROVED");
+  await st("R2-4", "[db] บัญชีที่ยังไม่มีหัวสมุด: verify สำเร็จแล้วคำขอถูกถอน (APPROVED → REJECTED) ⇒ ตัวเขียน FORBIDDEN APPROVAL_NOT_APPROVED · verify ของ id ที่ไม่มี ⇒ NOT_FOUND — ผู้เรียกจับ error แล้ว commit และยังไม่มีแถว AgentBalance · ตัวควบคุม: ใบพิสูจน์ถูกต้อง ⇒ สร้างหัวสมุดและเขียน seq 1", async () => {
+    const ap = await apOk(ACC.NH2, "REFUND_TO_AGENT", 6_000); await decideAp(ap.id, USR.s2, "APPROVED"); const pe = await proofed(ACC.NH2, refundEntry(6_000, ap));
     await q(`UPDATE "ApprovalRequest" SET status = 'REJECTED' WHERE id = $1`, [ap.id]);
-    const m1 = `m${hex()}`, x = await postCatch(ACC.NH2, [refundEntry(6_000, ap)], m1);
-    eq([x.ok, R(x.caught).code, R(x.caught).reason, await markerN(m1), await headOf(ACC.NH2)], [true, "FORBIDDEN", "APPROVAL_NOT_APPROVED", 1, null], "ถอนแล้ว");
-    const m2 = `m${hex()}`, y = await postCatch(ACC.NH2, [refundEntry(6_000, { id: rid("apghost"), k: key() })], m2);
-    eq([y.ok, R(y.caught).code, await markerN(m2), await headOf(ACC.NH2)], [true, "NOT_FOUND", 1, null], "ไม่มี");
+    await refusedNoHead(ACC.NH2, [pe], "FORBIDDEN", "APPROVAL_NOT_APPROVED", "ถอนหลัง verify");
+    codeR(await verify(ACC.NH2, refundEntry(6_000, { id: rid("apghost"), k: key() })), "NOT_FOUND", "verify id ไม่มี"); eq(await headOf(ACC.NH2), null, "หัวสมุด");
     const ok2 = await apOk(ACC.NH2, "REFUND_TO_AGENT", 6_000); await decideAp(ok2.id, USR.s2, "APPROVED");
-    outOf(await post(ACC.NH2, [refundEntry(6_000, ok2)]), "ตัวควบคุม"); eq([(await headOf(ACC.NH2))?.lastSeq, (await headOf(ACC.NH2))?.b], [1, "6000"], "หัวสมุด");
+    outOf(await postAp(ACC.NH2, refundEntry(6_000, ok2)), "ตัวควบคุม"); eq([(await headOf(ACC.NH2))?.lastSeq, (await headOf(ACC.NH2))?.b], [1, "6000"], "หัวสมุด");
   });
 
   section("R3", "§11 R-3: ผู้กระทำ STAFF/SYSTEM เท่านั้น · รายการที่มีคำอนุมัติต้อง STAFF");
-  await st("R3-1", "[db] PUBLIC / AGENT ⇒ FORBIDDEN ไม่มีแถว หัวสมุดไม่เปลี่ยน · SYSTEM ไม่มีคำอนุมัติ (WALLET_TOPUP) ⇒ ผ่าน actorId system:qc (ตัวควบคุม) · SYSTEM + approvalId ⇒ FORBIDDEN APPROVAL_STAFF_ONLY ไม่ใช้คำอนุมัติ", async () => {
+  await st("R3-1", "[db] PUBLIC / AGENT ⇒ FORBIDDEN ไม่มีแถว หัวสมุดไม่เปลี่ยน · SYSTEM ไม่มีคำอนุมัติ ⇒ ผ่าน actorId system:qc (ตัวควบคุม) · SYSTEM + รายการที่มีใบพิสูจน์ ⇒ FORBIDDEN APPROVAL_STAFF_ONLY ไม่ใช้คำอนุมัติ · STAFF ใช้ใบพิสูจน์เดิมต่อได้", async () => {
     const pub = { ...C(), channel: "WEB", actor: { kind: "PUBLIC", clientKey: `ck${hex()}` } };
     const ag = { ...C(), channel: "AGENT_PORTAL", actor: { kind: "AGENT", agentAccountId: ACC.R3, agentUserId: rid("au") } };
     await noTouch(ACC.R3, () => postCtx(ACC.R3, pub, [moneyIn("PAYMENT", -100, key())]), "FORBIDDEN", undefined, "PUBLIC");
     await noTouch(ACC.R3, () => postCtx(ACC.R3, ag, [moneyIn("PAYMENT", -100, key())]), "FORBIDDEN", undefined, "AGENT");
     outOf(await post(ACC.R3, [moneyIn("WALLET_TOPUP", -100, key())], { system: true }), "SYSTEM"); eq((await rowsOf(ACC.R3)).at(-1)?.actorId, "system:qc", "actorId");
-    const ap = await apOk(ACC.R3, "REFUND_TO_AGENT", 50); await decideAp(ap.id, USR.s2, "APPROVED");
-    await noTouch(ACC.R3, () => post(ACC.R3, [refundEntry(50, ap)], { system: true }), "FORBIDDEN", "APPROVAL_STAFF_ONLY", "SYSTEM + คำอนุมัติ");
-    eq(await consumedN(ap.id), 0, "คำอนุมัติไม่ถูกใช้"); outOf(await post(ACC.R3, [refundEntry(50, ap)]), "STAFF ใช้ได้ต่อ");
+    const ap = await apOk(ACC.R3, "REFUND_TO_AGENT", 50); await decideAp(ap.id, USR.s2, "APPROVED"); const pe = await proofed(ACC.R3, refundEntry(50, ap));
+    await noTouch(ACC.R3, () => post(ACC.R3, [pe], { system: true }), "FORBIDDEN", "APPROVAL_STAFF_ONLY", "SYSTEM + ใบพิสูจน์");
+    eq(await consumedN(ap.id), 0, "คำอนุมัติไม่ถูกใช้"); outOf(await post(ACC.R3, [pe]), "STAFF ใช้ได้ต่อ");
   });
 
   section("R4", "§11 R-4: SAVEPOINT — ตัวเขียนล้มกลางทางแล้วผู้เรียกจับ error และ commit ⇒ หัวสมุด/คำอนุมัติไม่เพี้ยน");
@@ -1258,14 +1314,14 @@ try {
   await st("R4-1", "[db] คีย์ชนแทรกกลาง (แถวคีย์เดียวกันของ tx อื่นที่ยังไม่ commit ⇒ INSERT ของตัวเขียนรอแล้ว DO NOTHING) ในคืนยอดด้วยคำอนุมัติ · ผู้เรียกจับ error แล้ว commit (marker) ⇒ IDEMPOTENCY_CONFLICT · หัวสมุด (ยอด/lastSeq/version) ไม่เปลี่ยน · ไม่มีแถว consumed · คำอนุมัติยังใช้ได้ (หลังเอาแถวชนออก ⇒ สำเร็จ consumed 1)", async () => {
     T("postAgentLedgerInTx");
     outOf(await post(ACC.R4A, [moneyIn("WALLET_TOPUP", -100_000, key())]), "ตั้งต้น"); const h0 = await headOf(ACC.R4A);
-    const ap = await apOk(ACC.R4A, "REFUND_TO_AGENT", 7_000); await decideAp(ap.id, USR.s2, "APPROVED");
+    const ap = await apOk(ACC.R4A, "REFUND_TO_AGENT", 7_000); await decideAp(ap.id, USR.s2, "APPROVED"); const pe = await proofed(ACC.R4A, refundEntry(7_000, ap)); // §12 U-1: verify ก่อน tx
     const raw = rid("e");
     try {
-      const { res, marker } = await interleave({ id: raw, tenantId: tA, agentAccountId: rid("fake"), unitId: null, seq: 1, kind: "ADJUSTMENT", amountSatang: 1, approvalId: "apfx", reasonCode: "OTHER", reason: "ฟิกซ์เจอร์ชนคีย์", idempotencyKey: ap.k, actorId: "qc" }, ACC.R4A, [refundEntry(7_000, ap)]);
+      const { res, marker } = await interleave({ id: raw, tenantId: tA, agentAccountId: rid("fake"), unitId: null, seq: 1, kind: "ADJUSTMENT", amountSatang: 1, approvalId: "apfx", reasonCode: "OTHER", reason: "ฟิกซ์เจอร์ชนคีย์", idempotencyKey: ap.k, actorId: "qc" }, ACC.R4A, [pe]);
       eq([res.ok, R(res.caught).code, await markerN(marker)], [true, "IDEMPOTENCY_CONFLICT", 1], `ผล ${fmt(res.caught)}`);
       eq(await headOf(ACC.R4A), h0, "หัวสมุด"); eq(await consumedN(ap.id), 0, "แถว consumed");
     } finally { await purgeIds([raw]); }
-    outOf(await post(ACC.R4A, [refundEntry(7_000, ap)]), "คำอนุมัติยังใช้ได้"); eq(await consumedN(ap.id), 1, "consumed 1");
+    outOf(await post(ACC.R4A, [pe]), "ใบพิสูจน์/คำอนุมัติยังใช้ได้"); eq(await consumedN(ap.id), 1, "consumed 1");
   });
   await st("R4-2", "[db] seq ชนแทรกกลาง (แถว seq = lastSeq+1 ของ tx อื่นที่ยังไม่ commit ⇒ 23505 _agentAccountId_seq_key) · ผู้เรียกจับ error แล้ว commit (marker) ⇒ STATE_CONFLICT INTEGRITY (ไม่ใช่ IDEMPOTENCY_CONFLICT) · หัวสมุดไม่เปลี่ยน · หลังเอาแถวชนออกเขียนต่อได้ seq ถัดไป", async () => {
     T("postAgentLedgerInTx");
