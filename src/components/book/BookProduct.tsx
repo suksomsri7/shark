@@ -32,8 +32,11 @@ export function BookProduct({ vm, carry, select, closed: closedByHold, live }: {
   const sel = vm.selected;
   const chosen = sel?.slots.find((s) => s.selected) ?? null;
   const price = sel?.price ?? null;
-  /** มีรอบให้เลือกมากกว่า 1 ⇒ แสดงตัวเลือกรอบ และพาตัวอ้างรอบไปกับลิงก์สลับภาษา */
-  const multi = (sel?.slots.filter((s) => s.selectable).length ?? 0) > 1;
+  /** วันนั้นมีมากกว่า 1 รอบ ⇒ แสดงตัวเลือกรอบ (รอบที่ขายได้ทุกรอบกดเลือกได้ · W1.5b r6 T2) และพาตัวอ้างรอบไปกับลิงก์สลับภาษา */
+  const multi = (sel?.slots.length ?? 0) > 1;
+  // TRIPS W1.5b r6 T2 ▸ ลิงก์ปัก `t` ของรอบที่ขายไม่ได้ ⇒ ข้อความใต้ปุ่มตามสภาพจริงของรอบนั้น (ไม่ใช่ "ยังไม่เปิดจองออนไลน์") ◂
+  const pinned = chosen && !chosen.selectable && (chosen.state === "FULL" || chosen.state === "CLOSED" || chosen.state === "NOT_RUNNING") ? chosen : null;
+  const pinnedNote = pinned ? t(`cta.pinned.${pinned.state}`, { time: pinned.timeText, next: t(sel?.slots.some((s) => s.selectable) ? "cta.pinned.other" : "cta.pinned.date") }) : null;
   /** ร้านปิดปุ่มจองออนไลน์ / สินค้าที่ร้านต้องยืนยันก่อน (มติ R7 R8) ⇒ บอกให้ติดต่อร้าน */
   const closed = closedByHold === true || vm.cta.reason === "BOOKING_OFF" || vm.cta.reason === "SHOP_CONFIRMS";
   const view = { a: carry.a, m: vm.month, d: sel?.date ?? null, t: multi ? (chosen?.token ?? null) : null };
@@ -126,8 +129,8 @@ export function BookProduct({ vm, carry, select, closed: closedByHold, live }: {
                         </div>
                       ) : null}
                       {multi && !s.selected && s.selectable && s.token ? (
-                        <a href={bookHref(shop, slug, { lang: carry.lang, a: carry.a, m: vm.month, d: sel.date, t: s.token })} className={PICK}>
-                          {t("slot.choose", { time: s.timeText })}
+                        <a href={bookHref(shop, slug, { lang: carry.lang, a: carry.a, m: vm.month, d: sel.date, t: s.token })} aria-label={t("slot.choose", { time: s.timeText })} className={PICK}>
+                          {t("slot.pick")}
                         </a>
                       ) : null}
                     </li>
@@ -160,7 +163,7 @@ export function BookProduct({ vm, carry, select, closed: closedByHold, live }: {
                   </p>
                 ) : (
                   <p data-testid="book-cta-note" className="text-sm text-[color:var(--color-ink-soft)]">
-                    {t("cta.notYet")}
+                    {pinnedNote ?? t("cta.notYet")}
                   </p>
                 )}
               </>

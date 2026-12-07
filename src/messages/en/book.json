@@ -56,6 +56,7 @@
     "title": "Departures on this date",
     "from": "From {amount} per person",
     "choose": "Choose the {time} departure",
+    "pick": "Choose this departure",
     "chosen": "Selected departure",
     "more": "{n} more departures not shown",
     "count": "{n} trips"
@@ -96,6 +97,13 @@
       "CLOSED": "This departure is no longer taking bookings",
       "NOT_RUNNING": "This departure has been cancelled and will not run",
       "PAST": "This date has passed, or this departure no longer exists"
+    },
+    "switched": "The {from} departure you were viewing {state} — this page now shows the {to} departure",
+    "was": {
+      "FULL": "is now full",
+      "CLOSED": "is closed for booking",
+      "NOT_RUNNING": "will not run",
+      "PAST": "is no longer available"
     }
   },
   "tz": {
@@ -104,7 +112,14 @@
   },
   "cta": {
     "continue": "Continue to payment",
-    "notYet": "Online booking is not open yet — contact the shop to book"
+    "notYet": "Online booking is not open yet — contact the shop to book",
+    "pinned": {
+      "FULL": "The {time} departure is full — {next}",
+      "CLOSED": "The {time} departure is closed for booking — {next}",
+      "NOT_RUNNING": "The {time} departure will not run — {next}",
+      "other": "choose another departure above, or another date",
+      "date": "choose another date"
+    }
   },
   "unavailable": {
     "requested": "The date you picked is not open for booking. Showing the next available date."

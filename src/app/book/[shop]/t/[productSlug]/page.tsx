@@ -90,7 +90,7 @@ export default async function BookProductPage(props: Props) {
   const fullHref = people?.pax.length ? `${bookSelectHref(vm.shop.slug, { productSlug: vm.product.slug, query: { ...(r.carry.lang ? { lang: r.carry.lang } : {}), m: vm.month, d: day.d ?? "", ...(shown?.token ? { t: shown.token } : {}), ...selectionQuery(people) } }, "SOLD_OUT")}${referrer}` : dayHref;
   // N3: รอบที่ดูไม่มี token (รอบซ้ำกันในวัน) ⇒ ไม่วางตัวเกาะ — endpoint จะตัดสินด้วยสภาพวันแล้วรีเฟรชย้ายรอบเงียบ ๆ · N2: ลิงก์สดพาภาษาของหน้า
   const live = vm.selected && sig && shown?.token !== null
-    ? { href: bookLiveHref(vm.shop.slug, vm.product.slug, { m: vm.month, d: vm.selected.date, t: shown?.token ?? null, lang: vm.locale }), sig, departAtMs: bookLiveDepartMs(vm), goneHrefs: { FULL: fullHref, CLOSED: dayHref, NOT_RUNNING: dayHref, PAST: bookHref(vm.shop.slug, vm.product.slug, { ...day, d: null }) } }
+    ? { href: bookLiveHref(vm.shop.slug, vm.product.slug, { m: vm.month, d: vm.selected.date, t: shown?.token ?? null, lang: vm.locale }), sig, time: shown?.timeText ?? "", departAtMs: bookLiveDepartMs(vm), goneHrefs: { FULL: fullHref, CLOSED: dayHref, NOT_RUNNING: dayHref, PAST: bookHref(vm.shop.slug, vm.product.slug, { ...day, d: null }) } }
     : null;
   return <BookProduct vm={vm} carry={r.carry} select={select} closed={closed} live={live} />;
 }

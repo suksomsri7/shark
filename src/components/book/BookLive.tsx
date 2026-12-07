@@ -8,8 +8,9 @@ import { useEffect, useRef, useState, type ComponentType } from "react";
 import { BOOK_LIVE_ERROR_STOP, BOOK_LIVE_IDLE_POLLS, BOOK_LIVE_MISMATCH_STOP, BOOK_LIVE_POLL_SEC, BOOK_LIVE_REFRESH_GAP_SEC, BOOK_LIVE_REVISIT_SEC, type BookLivePick } from "@/lib/platform/trips-public-core";
 
 type Gone = "FULL" | "CLOSED" | "NOT_RUNNING" | "PAST";
-export type BookLiveText = { updated: string; changed: string; refresh: string; alternatives: string; gone: Record<Gone, string> };
-export type BookLiveProps = { href: string; sig: string; departAtMs: number | null; goneHrefs: Record<Gone, string>; text: BookLiveText };
+export type BookLiveText = { updated: string; changed: string; refresh: string; alternatives: string; gone: Record<Gone, string>; switched: string; was: Record<Gone, string> };
+/** time = เวลาของรอบที่หน้าแสดง (ข้อความ live.switched) */
+export type BookLiveProps = { href: string; sig: string; time: string; departAtMs: number | null; goneHrefs: Record<Gone, string>; text: BookLiveText };
 type View = { state: "off" | "idle" | "changed" | "gone" | "paused"; note: string; pick: Gone | null };
 
 const SEC = 1000;
@@ -25,21 +26,16 @@ function want(setN: (f: (x: number) => number) => void, setR: (f: () => Refreshe
     () => void (lazy = null),
   );
 }
-/** R1 (r5): การรีเฟรชพก `t` ของรอบที่ลูกค้าเห็นอยู่ (จากลิงก์สด) ⇒ เซิร์ฟเวอร์ไม่เลือกรอบอื่นของวันแทน · Next ซิงก์ replaceState เข้า router ก่อน refresh() */
-function pin(href: string): void {
-  const t = new URL(href, location.href).searchParams.get("t"), u = new URL(location.href);
-  if (t === null || u.searchParams.get("t") === t) return;
-  u.searchParams.set("t", t);
-  history.replaceState(null, "", u);
-}
+const tokenOf = (href: string): string | null => new URL(href, "http://x").searchParams.get("t");
+const goneOf = (pick: unknown): Gone => (pick === "FULL" || pick === "CLOSED" || pick === "NOT_RUNNING" ? pick : "PAST");
 
-export function BookLive({ href, sig, goneHrefs, text }: BookLiveProps) {
+export function BookLive({ href, sig, time, goneHrefs, text }: BookLiveProps) {
   const [view, setView] = useState<View>({ state: "off", note: "", pick: null });
   const [n, setN] = useState(0);
   const [Refresh, setRefresh] = useState<Refresher | null>(null);
   const note = useRef<HTMLParagraphElement>(null);
   /** ตัวนับ (วินาทีของตัวเกาะ · รอบที่ถาม) — ไม่ใช่นาฬิกา */
-  const c = useRef({ base: sig, sinceAsk: 0, sinceRefresh: BOOK_LIVE_REFRESH_GAP_SEC, idle: 0, errors: 0, limited: 0, mismatch: 0, afterRefresh: false, wait: 0, dirty: false, busy: false, done: false, gone: false, run: (manual: boolean) => void manual });
+  const c = useRef({ base: sig, sinceAsk: 0, sinceRefresh: BOOK_LIVE_REFRESH_GAP_SEC, idle: 0, errors: 0, limited: 0, mismatch: 0, afterRefresh: false, wait: 0, dirty: false, busy: false, done: false, gone: false, run: (manual: boolean) => void manual, from: null as { href: string; time: string } | null });
 
   useEffect(() => void (c.current.base = sig), [sig]);
 
@@ -50,12 +46,14 @@ export function BookLive({ href, sig, goneHrefs, text }: BookLiveProps) {
     // N5: คำขอที่ค้างตอนถอด/effect รันใหม่ ⇒ ยกเลิก และไม่แตะสถานะ/ไม่ refresh() (เช็ก aborted หลังทุก await)
     const ac = new AbortController();
     // manual = ปุ่ม "อัปเดตตัวเลข": ถามรอบที่ดูอยู่ก่อนเสมอ (R1) · ข้ามเงื่อนไขฟอร์มถูกแก้/ช่วงห่างรีเฟรช
-    const ask = async (manual = false) => {
+    // T1 (r6): from = รอบที่ลูกค้าดูก่อนรีเฟรช — หลังรีเฟรชหน้าแสดงรอบอื่น ⇒ ถามสภาพรอบเดิมครั้งเดียวแล้วบอกชัด (live.switched · ไม่ย้ายเงียบ)
+    const ask = async (manual = false, from: { href: string; time: string } | null = null) => {
       if (k.busy || k.done || k.wait > 0) return;
       k.busy = true;
       k.sinceAsk = 0;
       try {
-        const res = await fetch(href, { credentials: "omit", cache: "no-store", signal: ac.signal });
+        const askHref = from?.href ?? href; // ลิงก์สดจาก prop เท่านั้น (ของตอนนี้ หรือของรอบที่ดูก่อนรีเฟรช)
+        const res = await fetch(askHref, { credentials: "omit", cache: "no-store", signal: ac.signal });
         const body: unknown = await res.json().catch(() => null);
         if (ac.signal.aborted) return;
         const b = body !== null && typeof body === "object" ? (body as Record<string, unknown>) : {};
@@ -68,6 +66,7 @@ export function BookLive({ href, sig, goneHrefs, text }: BookLiveProps) {
           return;
         }
         if (!res.ok || b.v !== 1 || typeof b.sig !== "string") throw new Error("live");
+        if (from) return show({ state: "idle", note: text.switched.replace("{from}", from.time).replace("{state}", text.was[goneOf(b.pick)]).replace("{to}", time), pick: null });
         k.errors = 0;
         k.limited = 0;
         k.idle += 1;
@@ -84,7 +83,7 @@ export function BookLive({ href, sig, goneHrefs, text }: BookLiveProps) {
         if (!fresh) return setView((v) => (v.state === "changed" ? { state: "idle", note: "", pick: null } : v));
         const pick = (typeof b.pick === "string" ? b.pick : null) as BookLivePick | null;
         if (pick !== "OPEN" && pick !== "LOW") {
-          const gone: Gone = pick === "FULL" || pick === "CLOSED" || pick === "NOT_RUNNING" ? pick : "PAST";
+          const gone = goneOf(pick);
           k.done = k.gone = true;
           // R3 (r5): ปุ่มจองหลักของรอบที่ใช้ไม่ได้แล้ว ⇒ aria-disabled (การส่งถูกกันที่ block) · ตัวเลขเดิมคงไว้
           for (const b of document.querySelectorAll("[data-book-hold]")) b.setAttribute("aria-disabled", "true");
@@ -93,7 +92,7 @@ export function BookLive({ href, sig, goneHrefs, text }: BookLiveProps) {
         if (!manual && (k.dirty || k.sinceRefresh < BOOK_LIVE_REFRESH_GAP_SEC)) return show({ state: "changed", note: text.changed, pick: null });
         k.sinceRefresh = 0;
         k.afterRefresh = true;
-        pin(href);
+        k.from = { href, time };
         want(setN, setRefresh);
         show({ state: "idle", note: text.updated, pick: null });
       } catch {
@@ -111,6 +110,9 @@ export function BookLive({ href, sig, goneHrefs, text }: BookLiveProps) {
       if (!document.hidden && k.sinceAsk >= BOOK_LIVE_POLL_SEC && k.idle < BOOK_LIVE_IDLE_POLLS) void ask();
     };
     k.run = (manual) => void ask(manual);
+    const from = k.from;
+    k.from = null;
+    if (from && tokenOf(from.href) !== tokenOf(href)) void ask(false, from);
     // R2 (r5): หยุดเพราะผิดพลาดติดกัน ⇒ online/แท็บกลับมามองเห็น ล้างตัวนับแล้วถามใหม่ (ห่างครั้งก่อน ≥ รอบถาม · ซ่อนอยู่ ⇒ ไม่ถาม)
     const wake = (gap: number) => {
       if (document.hidden) return;
@@ -136,7 +138,7 @@ export function BookLive({ href, sig, goneHrefs, text }: BookLiveProps) {
       window.clearInterval(timer);
       for (const [target, name, fn] of subs) target.removeEventListener(name, fn);
     };
-  }, [href, text]);
+  }, [href, text, time]);
 
   const update = () => {
     c.current.run(true);
