@@ -218,6 +218,8 @@ export function BookReservation({ vm, frame, selfTop, selfManage }: { vm: BookRe
 
 // TRIPS T1.6b ▸ ร้านยกเลิกรอบ (ใบสั่ง T1.6b §5.4 · J6 · ภาพ 07ง จอ 4): สถานะ + เส้นตายเท่านั้น — ลูกค้าเลือกเองไม่ได้ (OQ80) ⇒ ไม่มีฟอร์ม/ปุ่ม · SSR ใช้ได้เมื่อปิด JS
 //   เหตุ = ข้อความมาตรฐานตามประเภท (OQ100 · ไม่ใช่ข้อความที่ร้านพิมพ์) · ไม่มีเลขคำขอ/ชื่อพนักงาน · ไม่สัญญาระยะเวลา (N14) ◂
+/** ข้อความเหตุตามประเภท (คีย์ตายตัว · OQ100) ◂ */
+const DC_KIND_KEY: Record<BookDepCancelVM["kind"], string> = { EXTERNAL: "res.depCancel.kind.EXTERNAL", MIN_NOT_MET: "res.depCancel.kind.MIN_NOT_MET", SHOP_FAULT: "res.depCancel.kind.SHOP_FAULT" };
 function BookDepCancel({ dc, vm }: { dc: BookDepCancelVM; vm: BookReservationVM }) {
   const t = bookT(vm.locale);
   const names = bookDateNames(vm.locale);
@@ -233,7 +235,7 @@ function BookDepCancel({ dc, vm }: { dc: BookDepCancelVM; vm: BookReservationVM 
         <span aria-hidden="true" className="text-[color:var(--color-danger)]">⚠</span>
         <span className="min-w-0 break-words">{k("title", { date: formatYmd(vm.date, names) })}</span>
       </h1>
-      <p data-testid="book-res-depcancel-reason" data-kind={dc.kind} className="text-base">{k(`kind.${dc.kind}`)}</p>
+      <p data-testid="book-res-depcancel-reason" data-kind={dc.kind} className="text-base">{t(DC_KIND_KEY[dc.kind])}</p>
       {dc.state === "PENDING" || dc.state === "OVERDUE" ? <p data-testid="book-res-depcancel-money" className="text-base font-semibold">{money ? k("money", { amount: bookMoney(t, dc.heldSatang) }) : k("noMoney")}</p> : null}
       {next ? <p data-testid="book-res-depcancel-next" className="text-base">{k(next, contact)}</p> : null}
       {dc.state === "PENDING" ? <p data-testid="book-res-depcancel-deadline" className={`${NOTE} border-[color:var(--color-danger)]`}>{k(money ? "deadline" : "deadlineNoMoney", { date: dc.decideByDate ? formatYmd(dc.decideByDate, names) : "" })}</p> : null}

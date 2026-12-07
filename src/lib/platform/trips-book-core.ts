@@ -7,7 +7,6 @@
 // 🔴 ตัวตรวจทุกตัวไม่ throw (อินพุตจากผู้ใช้ทุกรูป ⇒ null/false)
 // ─────────────────────────────────────────────────────────────
 import type { SelfManageVM } from "./trips-self-core"; // TRIPS W1.3 ▸ ◂
-import { utcToLocal } from "@/lib/modules/trips/departures-core"; // TRIPS T1.6b2 r2 N2 ▸ วันเส้นตายตามเวลาร้าน (บริสุทธิ์ · ไม่มี I/O) ◂
 import type { BookBrandVM, BookCancelRow, BookFullVM, BookLocale, BookText } from "./trips-public-core";
 
 // ═══════════════ ค่าคงที่ (ที่เดียว) ═══════════════
@@ -515,6 +514,14 @@ export type BookDepCancelVM = {
   /** ยอดคำขอคืน · มีเฉพาะ REFUND_* */
   refundSatang: number | null;
 };
+/** TRIPS T1.6b2 r3 ▸ วันตามเวลาร้าน "YYYY-MM-DD" จาก formatToParts (ไม่พึ่งรูปแบบของ locale) · เขตผิดรูป ⇒ Asia/Bangkok (ค่าเริ่มเดียวกับ normalizeTimezone) ◂ */
+function shopYmdOf(d: Date, tz: string): string {
+  const fmt = (zone: string) => new Intl.DateTimeFormat("en-US", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(d);
+  let parts: Intl.DateTimeFormatPart[];
+  try { parts = fmt(tz); } catch { parts = fmt("Asia/Bangkok"); }
+  const part = (t: "year" | "month" | "day") => parts.find((p) => p.type === t)?.value ?? "";
+  return `${part("year").padStart(4, "0")}-${part("month")}-${part("day")}`;
+}
 const DC_KINDS: readonly string[] = ["EXTERNAL", "MIN_NOT_MET", "SHOP_FAULT"];
 const DC_REFUND: Readonly<Record<string, BookDepCancelState>> = { QUOTED: "REFUND_REVIEW", APPROVED: "REFUND_APPROVED", EXECUTING: "REFUND_APPROVED", FAILED: "REFUND_APPROVED", DONE: "REFUND_DONE" };
 /**
@@ -534,7 +541,7 @@ export function bookDepCancelOf(row: { kind: unknown; decideBy: unknown; options
     : row.choice === "PENDING" ? (at(m.now) > at(row.decideBy) ? "OVERDUE" : "PENDING")
     : null;
   if (!state) return null;
-  const decideByDate = state === "PENDING" ? utcToLocal(m.tz, row.decideBy as Date).ymd : null; // r2 N2 ▸ ตัวแปลงเวลาร้านเดียวกับ trips-book.ts ◂
+  const decideByDate = state === "PENDING" ? shopYmdOf(row.decideBy as Date, m.tz) : null; // r3 ▸ ไฟล์บริสุทธิ์ (import type เท่านั้น) ◂
   return { kind: row.kind as BookDepCancelVM["kind"], state, heldSatang: Math.max(0, m.paidSatang - m.refundedSatang), canMove: Array.isArray(row.options) && row.options.includes("MOVE_DATE"), decideByDate, refundSatang: state.startsWith("REFUND_") && rq ? Number(rq.amountSatang) : null };
 }
 const lineIdOf = (l: Record<string, unknown>, field: string, prefix: string): string | null =>
