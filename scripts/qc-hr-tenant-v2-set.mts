@@ -9,6 +9,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { MM_EDITED, mmIsPort, mmMarked, mmView, mmLost, mmOracleEditHunkOk, mmFileAccepts } from "./qc-hr-main-merge-set.mjs"; // ORACLE-EDIT (HR MAIN-MERGE · controller R5) 4 Dec ▸ the main-merge port set is composed into this seam (qc-hr-main-merge-set) ◂
 
 const ROOT = process.cwd();
 const H = "src/lib/modules/hr/";
@@ -24,11 +25,11 @@ export const TV2_CANCEL_NEW = `export ${TV2_CANCEL_OLD}`;
 
 export type TvHunk = { a: number; an: number; b: number; bn: number; added: string[]; removed: string[] };
 export const tv2Marked = (line: string) => line.includes(TV2_MARK) && line.includes(TV2_END);
-export const tv2IsSrc = (f: string) => TV2_SRC.includes(f);
+export const tv2IsSrc = (f: string) => TV2_SRC.includes(f) || mmIsPort(f); // ORACLE-EDIT (HR MAIN-MERGE · controller R5) 4 Dec ▸ the main-merge port set is composed into this seam (qc-hr-main-merge-set) ◂
 
 /** the text with the TENANT-V2 change set taken out (files outside the set: unchanged text) */
 export function tv2View(f: string, text: string | null | undefined): string {
-  const t = text ?? "";
+  const t = mmView(f, text); // ORACLE-EDIT (HR MAIN-MERGE · controller R5) 4 Dec ▸ the main-merge port set is composed into this seam (qc-hr-main-merge-set) ◂
   if (TV2_ACTIONS.includes(f)) return t.split("\n").filter((l) => !tv2Marked(l)).join("\n");
   if (f === TV2_SERVICE) {
     const ls = t.split("\n");
@@ -40,20 +41,20 @@ export function tv2View(f: string, text: string | null | undefined): string {
 /** set lines of the base text that the new text no longer has (the set is add-only: once in the base, a marked line / the export may not go away unseen) */
 export function tv2Lost(f: string, baseText: string | null | undefined, nowText: string): string[] {
   const b = (baseText ?? "").split("\n"), n = nowText.split("\n");
-  if (TV2_ACTIONS.includes(f)) { const left = n.filter(tv2Marked), out: string[] = []; let i = 0; for (const l of b.filter(tv2Marked)) { const j = left.indexOf(l, i); if (j < 0) out.push(l.trim().slice(0, 80)); else i = j + 1; } return out; }
+  if (TV2_ACTIONS.includes(f)) { const left = n.filter(tv2Marked), out: string[] = mmLost(f, baseText, nowText); /* ORACLE-EDIT (HR MAIN-MERGE · controller R5) ◂ */ let i = 0; for (const l of b.filter(tv2Marked)) { const j = left.indexOf(l, i); if (j < 0) out.push(l.trim().slice(0, 80)); else i = j + 1; } return out; }
   if (f === TV2_SERVICE) return b.includes(TV2_CANCEL_NEW) && !n.includes(TV2_CANCEL_NEW) ? [TV2_CANCEL_NEW] : [];
-  return [];
+  return mmLost(f, baseText, nowText); // ORACLE-EDIT (HR MAIN-MERGE · controller R5) 4 Dec ▸ the main-merge port set is composed into this seam (qc-hr-main-merge-set) ◂
 }
 /** true = the two texts of a set file are equal once the set is taken out of both, they do differ, and no set line of the base is gone */
 export const tv2OnlyTexts = (f: string, baseText: string | null, nowText: string) => tv2IsSrc(f) && baseText !== null && baseText !== nowText && tv2View(f, baseText) === tv2View(f, nowText) && tv2Lost(f, baseText, nowText).length === 0;
 /** one -U0 hunk of a set file is part of the set: action files add-only + every added line marked · service.ts the one ruled line */
 export function tv2HunkOk(f: string, h: { added: string[]; removed: string[] }): boolean {
-  if (TV2_ACTIONS.includes(f)) return h.removed.length === 0 && h.added.length > 0 && h.added.every(tv2Marked);
+  if (TV2_ACTIONS.includes(f) || mmIsPort(f)) return h.removed.length === 0 && h.added.length > 0 && h.added.every((l) => (TV2_ACTIONS.includes(f) && tv2Marked(l)) || (mmIsPort(f) && mmMarked(l))); // ORACLE-EDIT (HR MAIN-MERGE · controller R5) 4 Dec ▸ the main-merge port set is composed into this seam (qc-hr-main-merge-set) ◂
   if (f === TV2_SERVICE) return h.removed.length === 1 && h.added.length === 1 && h.removed[0] === TV2_CANCEL_OLD && h.added[0] === TV2_CANCEL_NEW;
   return false;
 }
 /** a hunk of an older oracle file is an ORACLE-EDIT of this ruling: it adds lines and every added line carries the mark */
-export const tv2OracleEditHunkOk = (h: { added: string[]; removed: string[] }) => h.added.length > 0 && h.added.every((l) => l.includes(TV2_OE));
+export const tv2OracleEditHunkOk = (h: { added: string[]; removed: string[] }) => h.added.length > 0 && (h.added.every((l) => l.includes(TV2_OE)) || mmOracleEditHunkOk(h)); // ORACLE-EDIT (HR MAIN-MERGE · controller R5) 4 Dec ▸ the main-merge port set is composed into this seam (qc-hr-main-merge-set) ◂
 
 // ── git-backed ──
 const git = (a: string[]): string | null => { try { return execFileSync("git", a, { cwd: ROOT, encoding: "utf8", maxBuffer: 64 << 20, stdio: ["ignore", "pipe", "ignore"] }); } catch { return null; } };
@@ -89,19 +90,19 @@ export const tv2BaseView = (base: string, f: string) => { const b = at(base, f);
 /** set lines of `base` missing in the working tree (must be empty wherever a judge looks at the VIEW of a set file) */
 export const tv2LostAt = (base: string, f: string) => (tv2IsSrc(f) ? tv2Lost(f, at(base, f), now(f)) : []);
 /** a set src file whose whole difference from `base` is the set */
-export const tv2Only = (base: string, f: string) => tv2OnlyTexts(f, at(base, f), now(f));
+export const tv2Only = (base: string, f: string) => tv2OnlyTexts(f, at(base, f), now(f)) || mmFileAccepts(f); /* ORACLE-EDIT (HR MAIN-MERGE · controller R5) 4 Dec ▸ a file that is main's own / resolved at the merge / item-4 migration counts as accepted wherever a set file does ◂ */
 /** an older oracle file whose whole difference from `base` is marked ORACLE-EDITs of this ruling */
 export function tv2OracleEdited(base: string, f: string): boolean {
-  if (!TV2_EDITED.includes(f) || at(base, f) === null) return false;
+  if (!(TV2_EDITED.includes(f) || MM_EDITED.includes(f)) || at(base, f) === null) return false; // ORACLE-EDIT (HR MAIN-MERGE · controller R5) 4 Dec ▸ the main-merge port set is composed into this seam (qc-hr-main-merge-set) ◂
   const hs = tv2ParseU0(git(["diff", "-U0", base, "--", f]) ?? "");
   return hs.length > 0 && hs.every(tv2OracleEditHunkOk);
 }
 /** THE predicate for "changed files" judges: own oracle file by name · set src file changed by the set alone · older oracle edited by marked hunks alone */
-export const tv2Accepts = (base: string, f: string) => TV2_ORACLES.includes(f) || tv2Only(base, f) || tv2OracleEdited(base, f);
+export const tv2Accepts = (base: string, f: string) => TV2_ORACLES.includes(f) || tv2Only(base, f) || tv2OracleEdited(base, f) || mmFileAccepts(f); // ORACLE-EDIT (HR MAIN-MERGE · controller R5) 4 Dec ▸ the main-merge port set is composed into this seam (qc-hr-main-merge-set) ◂
 /** hunks of a file vs base that are NOT part of the set (set src files: judged on the view · older oracles: marked ORACLE-EDIT hunks dropped) */
 export function tv2RestHunks<T extends { added: string[]; removed: string[] }>(f: string, hunks: T[]): T[] {
   if (tv2IsSrc(f)) return hunks.filter((h) => !tv2HunkOk(f, h));
-  return TV2_EDITED.includes(f) ? hunks.filter((h) => !tv2OracleEditHunkOk(h)) : hunks;
+  return TV2_EDITED.includes(f) || MM_EDITED.includes(f) ? hunks.filter((h) => !tv2OracleEditHunkOk(h)) : hunks; // ORACLE-EDIT (HR MAIN-MERGE · controller R5) 4 Dec ▸ the main-merge port set is composed into this seam (qc-hr-main-merge-set) ◂
 }
 
 // ── negative controls (pure — run by qc-hr-tenant-v2 check P1 on the real texts of the tree) ──

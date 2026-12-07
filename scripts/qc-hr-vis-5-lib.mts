@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { type Any, ROOT, rd, stripComments, srcFiles, flat, jsonOf, fileAt, errText, importsOf } from "./qc-hr-lib.mjs";
 import { textOfAny, bodyOf } from "./qc-hr-priv-2-lib.mjs";
-import { tv2Accepts } from "./qc-hr-tenant-v2-set.mjs"; // ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ shared predicate "TENANT-V2 change set" ◂
+import { tv2Accepts, tv2View /* ORACLE-EDIT (HR MAIN-MERGE · controller R5) 4 Dec ◂ */ } from "./qc-hr-tenant-v2-set.mjs"; // ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ shared predicate "TENANT-V2 change set" ◂
 import { vis5eOk, vis5eKeyOk, vis5eJudge, pinnedBase, vis5eEnPluralOk /* ORACLE-EDIT (HR VIS-5e · controller) 26 Nov R2 ◂ */ } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov: VIS5E_ALLOW (S1/S2/S5 of 5b/5c) + ticket-base pin ◂
 import { aSysKeep } from "./qc-hr-vis-5e-a-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · A · takeover round 20 Nov) ▸ msgStatics noThaiLiteral: the old Thai literal that rulings R4/R8 force to STAY on the two replaced sys-page lines is not a new literal ◂
 
@@ -137,7 +137,7 @@ export function baseIdsGone(page: string, base = BASE): string[] { // ORACLE-EDI
 
 // ═════════════ pinned bodies (golden = base 09713f430) ═════════════
 export function pinned(spec: Record<string, [string, string, string]>): string[] {
- return Object.entries(spec).filter(([n, [f, want]]) => sha16(bodyOf(stripComments(rd(f)), n.replace(/#.*$/, ""))) !== want).map(([n, [, , w]]) => `${n}${w ? `(${w})` : ""}`);
+ return Object.entries(spec).filter(([n, [f, want]]) => sha16(bodyOf(stripComments(tv2View(f, rd(f))), n.replace(/#.*$/, ""))) !== want).map(([n, [, , w]]) => `${n}${w ? `(${w})` : ""}`); /* ORACLE-EDIT (HR MAIN-MERGE · controller R5) 4 Dec ▸ body pins are NOT re-pinned: the hash is taken with the marked port / TENANT-V2 lines out, so equal hash = old body + marked lines only ◂ */
 }
 
 // ═════════════ render without a browser ═════════════
