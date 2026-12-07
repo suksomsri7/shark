@@ -24,6 +24,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import { CALENDAR_WEEK_1111, DEPARTURE_RACHA_1114, RACHA_DEPARTURE_PRICE_1231, SHOP_DIVE, TRIPS_VISUAL_SIMILAN_LADDER } from "./trips-fixture.mjs";
+import { SHOP_KATA } from "./trips-fixture.mjs"; // TRIPS T1.9b ▸ ร้านดำน้ำกะตะ (ฉากตัวช่วยเปิดร้าน) ◂
 
 loadTripsQcEnv("visual-trips");
 
@@ -48,7 +49,7 @@ type Action =
   | { reveal: string }
   | { pause: number };
 // TRIPS W1.1 ▸ public = หน้าสาธารณะ: ไม่ใส่คุกกี้ session (บริบทเบราว์เซอร์ใหม่) + ตั้งหัว x-forwarded-for (หน้าต้องรู้ IP) · expectStatus = รหัสสถานะที่ต้องได้ (ปริยาย: ต่ำกว่า 400) ◂
-type Spec = { name: string; mockup: "11" | "15" | "16" | "17" | "12" | "18" | "19" | "01" | "07" | "21" | "22" | "23" | "24" | "25"; path: (ids: Ids) => string; actions?: Action[]; fullPage?: boolean; public?: true; expectStatus?: number; media?: "print"; as?: string; locale?: "en" }; // TRIPS T1.7a1 ▸ as = key ของผู้ใช้ seed (SHOP_DIVE.users[].key · ปริยายเจ้าของร้าน) — บริบทเบราว์เซอร์แยก ◂ TRIPS T1.7a2 ▸ locale = คุกกี้ LOCALE (บริบทแยก) ◂ TRIPS W1.4b2 ▸ ภาพ 21–25 ◂
+type Spec = { name: string; mockup: "11" | "15" | "16" | "17" | "12" | "18" | "19" | "01" | "07" | "21" | "22" | "23" | "24" | "25" | "14" | "14b"; path: (ids: Ids) => string; actions?: Action[]; fullPage?: boolean; public?: true; expectStatus?: number; media?: "print"; as?: string; locale?: "en" }; // TRIPS T1.7a1 ▸ as = key ของผู้ใช้ seed (SHOP_DIVE.users[].key · ปริยายเจ้าของร้าน) — บริบทเบราว์เซอร์แยก ◂ TRIPS T1.7a2 ▸ locale = คุกกี้ LOCALE (บริบทแยก) ◂ TRIPS W1.4b2 ▸ ภาพ 21–25 ◂
 const PUBLIC_CLIENT_IP = "198.51.100.77";
 const BOOK_RACHA = "racha-yai-day-trip";
 // ตัวแก้ตารางของฟอร์มกลาง (ทะเบียนมี tableTh ของขั้นบันได) — ช่องย่อยมีป้ายไทยต่อช่อง [data-table-cell=<ช่อง>]
@@ -72,6 +73,14 @@ const W13_VERIFY: Action[] = [
   { pause: 1_500 }, // nonce ของฟอร์มต้องอายุ ≥ 1 วิ (TOO_FAST)
   { fill: { selector: '[data-testid="book-verify-phone"]', value: W13_PHONE } },
   { click: { selector: '[data-testid="book-verify-submit"]' } },
+];
+// TRIPS T1.9b ▸ หน่วยว่างของร้านดำน้ำกะตะ + ฟอร์มขั้น 2 ตามใบ §8.3 (เกาะราชาใหญ่ เดย์ทริป ดำน้ำตื้น · 3,500 · 24 · 08:00–16:30 · ทุกวัน · วันเริ่ม = ค่าเริ่มของฟอร์ม) ◂
+const KATA = SHOP_KATA.units.setup.slug;
+const kataSetup = (step: string) => `/app/u/${KATA}/trips/setup?step=${step}`;
+const KATA_FORM: Action[] = [
+  { waitFor: '[data-testid="trips-setup-form"]' },
+  ...(["title", "adult", "capacity", "start", "end"] as const).map((k): Action => ({ fill: { selector: `[data-testid="trips-setup-f-${k}"] input`, value: { title: SHOP_KATA.step2Form.titleTh, adult: "3,500", capacity: String(SHOP_KATA.step2Form.capacity), start: SHOP_KATA.step2Form.start, end: SHOP_KATA.step2Form.end }[k] } })),
+  { pause: 300 },
 ];
 export const TRIPS_VISUAL_SPECS: Record<string, Spec[]> = {
   "t1.1": [
@@ -280,6 +289,26 @@ export const TRIPS_VISUAL_SPECS: Record<string, Spec[]> = {
     { name: "res-late-approved", mockup: "25", public: true, path: () => w14bRes("ap", "th"), actions: [{ waitFor: '[data-testid="book-res-late"]' }] },
     { name: "res-late-done", mockup: "25", public: true, path: () => w14bRes("dn", "th"), actions: [{ waitFor: '[data-testid="book-res-late"]' }] },
     { name: "res-late-quoted-en", mockup: "25", public: true, path: () => w14bRes("q", "en"), actions: [{ waitFor: '[data-testid="book-res-late"]' }] },
+  ],
+  // TRIPS T1.9b ▸ ตัวช่วยเปิดร้าน (ภาพ 14ข · ใบ §8.3 · P10: setup-step2 ↔ ข0 ของ 14ข) — ร้านดำน้ำกะตะ (SHOP_KATA ของ seed) · 1440 + 390
+  //   🔴 ฉากเรียงตามลำดับและเขียนฐานเลนจริง (เลือก ร้านดำน้ำ · สร้างทริป · ตั้งพร้อมเพย์ · เปิดรับจอง) ⇒ รันครั้งเดียวบน seed ใหม่ · setup-step2-partial ต้องฉีดล้ม (นักล่า) — ไม่มีฉากอัตโนมัติ
+  "t1.9b": [
+    { name: "products-empty-setup", mockup: "14b", as: "kata-owner", path: () => `/app/u/${KATA}/trips/products`, actions: [{ waitFor: '[data-testid="trips-product-setup"]' }] },
+    { name: "setup-step1", mockup: "14b", as: "kata-owner", path: () => kataSetup("1"), actions: [{ click: { selector: '[data-testid="trips-setup-type-DIVE_SHOP"]' } }, { waitFor: '[data-testid="trips-setup-type-DIVE_SHOP"][data-selected="true"]' }] },
+    { name: "setup-step1-manager", mockup: "14b", as: "kata-manager", path: () => kataSetup("1"), actions: [{ waitFor: '[data-testid="trips-setup-owner-only"]' }] },
+    { name: "setup-step1-confirm", mockup: "14b", as: "kata-owner", fullPage: false, path: () => `/app/u/${SHOP_KATA.units.legacy.slug}/trips/setup?step=1`, actions: [{ click: { selector: '[data-testid="trips-setup-type-DAY_TOUR"]' } }, { waitFor: '[data-testid="trips-setup-type-confirm"]' }] },
+    { name: "setup-step2", mockup: "14b", as: "kata-owner", path: () => kataSetup("2"), actions: KATA_FORM },
+    { name: "setup-step2-en", mockup: "14b", as: "kata-owner", locale: "en", path: () => kataSetup("2"), actions: [{ waitFor: '[data-testid="trips-setup-form"]' }] },
+    { name: "setup-step2-pending", mockup: "14b", as: "kata-owner", path: () => `/app/u/${SHOP_KATA.units.legacy.slug}/trips/setup?step=2`, actions: [{ waitFor: '[data-testid="trips-setup-pending-product"]' }] },
+    { name: "setup-step2-created", mockup: "14b", as: "kata-owner", path: () => kataSetup("2"), actions: [...KATA_FORM, { click: { selector: 'button[data-testid="trips-setup-next"]' } }, { waitFor: 'a[data-testid="trips-setup-photos"]' }] },
+    { name: "setup-step3-empty", mockup: "14b", as: "kata-owner", path: () => kataSetup("3"), actions: [{ waitFor: '[data-testid="trips-setup-promptpay"]' }] },
+    { name: "setup-step3-staff", mockup: "14b", as: "kata-staff-noprice", path: () => kataSetup("3"), actions: [{ waitFor: '[data-testid="trips-setup-missing-perm"]' }] },
+    { name: "setup-step4", mockup: "14b", as: "kata-owner", path: () => kataSetup("4"), actions: [{ waitFor: '[data-testid="trips-setup-open"][data-blocked="NO_RECEIVER"]' }] },
+    { name: "setup-step3-exists", mockup: "14b", as: "kata-owner", path: () => kataSetup("3"), actions: [{ fill: { selector: '[data-testid="trips-setup-promptpay"] input', value: "0812345678" } }, { click: { selector: '[data-testid="trips-setup-promptpay"] button' } }, { waitFor: '[data-testid="trips-setup-receiver"]' }] },
+    { name: "setup-step4-contact", mockup: "14b", as: "kata-owner", path: () => kataSetup("4"), actions: [{ waitFor: '[data-testid="trips-setup-contact"]' }] },
+    { name: "setup-preview", mockup: "14b", as: "kata-owner", path: () => kataSetup("4"), actions: [{ click: { selector: '[data-testid="trips-setup-preview-btn"]' } }, { waitFor: '[data-testid="trips-setup-preview"]' }] },
+    { name: "setup-step4-open", mockup: "14b", as: "kata-owner", path: () => kataSetup("4"), actions: [{ fill: { selector: '[data-testid="trips-setup-contact"] input', value: "081-234-5678" } }, { fill: { selector: '[data-testid="trips-setup-contact"] input', nth: 1, value: "@katadive" } }, { click: { selector: '[data-testid="trips-setup-open"]' } }, { waitFor: '[role="status"]' }] },
+    { name: "setup-done", mockup: "14b", as: "kata-owner", path: () => kataSetup("done"), actions: [{ waitFor: '[data-testid="trips-setup-done-title"]' }] },
   ],
 };
 const W14_DAY = (n: number) => new Date(Date.parse(`${W13_DATES.d1}T00:00:00.000Z`) + (5 + n) * 86_400_000).toISOString().slice(0, 10);
@@ -583,7 +612,7 @@ type Cookie = { name: string; value: string; url?: string; domain?: string; path
 
 const owner = SHOP_DIVE.users[0];
 async function mintSession(asKey?: string): Promise<Cookie[]> {
-  const who = asKey ? SHOP_DIVE.users.find((u) => u.key === asKey) : owner;
+  const who = asKey ? [...SHOP_DIVE.users, ...SHOP_KATA.users].find((u) => u.key === asKey) : owner;
   if (!who) throw new Fatal(`ไม่มีผู้ใช้ seed key ${asKey}`);
   const row = await prisma.user.findUnique({ where: { email: who.email }, select: { id: true } });
   if (!row) throw new Fatal(`ไม่พบผู้ใช้ (${who.email}) — รัน scripts/seed-trips-qc.mts ก่อน`);

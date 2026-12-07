@@ -9,8 +9,16 @@ import { TD, TH } from "./ProductsScreenParts";
 import { BookingBadge, bkHref, useBkText, type BkQuery } from "./BookingParts";
 import { formatBaht } from "./trips-shared";
 
-export default function BookingsTable({ vm, base, q, channels }: { vm: BookingListVM; base: string; q: BkQuery; channels: readonly string[] }) {
+/** TRIPS T1.6b2 J5 ▸ แถวบนรอบที่ร้านยกเลิก: ไม่มี "ค้าง · ครบกำหนด" (ร้านไม่เก็บส่วนที่เหลือของรอบที่ไม่ออก) · จ่ายบางส่วน ⇒ "จ่ายแล้ว ฿x" ◂ */
+function useRowText() {
   const X = useBkText();
+  const moneyLines = (row: BookingRowVM): string[] =>
+    row.departureStatus !== "CANCELLED" ? X.moneyLines(row) : X.moneyLines({ ...row, nextDue: null }).map((line, i) => (i === 0 && row.money === "PART_PAID" && !row.late ? X.t("depCancel.rowPaid", { paid: formatBaht(row.paidSatang) }) : line));
+  return { ...X, moneyLines };
+}
+
+export default function BookingsTable({ vm, base, q, channels }: { vm: BookingListVM; base: string; q: BkQuery; channels: readonly string[] }) {
+  const X = useRowText();
   const { t, D, T } = X;
   const router = useRouter();
   const today = vm.unit.today;

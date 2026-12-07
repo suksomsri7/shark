@@ -131,7 +131,7 @@ export default function BookingDrawer({ unitSlug, vm, base, q, channels }: { uni
               {row.timeText ? ` · ${row.timeText}` : ""} · {X.channel(row, channels)}
             </p>
             {cancelled ? <p className="text-sm font-medium text-[color:var(--color-danger)] [overflow-wrap:anywhere]">{cancelled}</p> : null}
-            {vm.cancelChoice ? <BookingCancelChoice unitSlug={unitSlug} bookingId={row.bookingId} tz={vm.unit.tz} cc={vm.cancelChoice} /> : null}
+            {vm.cancelChoice ? <BookingCancelChoice unitSlug={unitSlug} bookingId={row.bookingId} tz={vm.unit.tz} cc={vm.cancelChoice} cashReceipts={vm.cashReceipts} /> : null}
             <CancelSideNotices bookingId={row.bookingId} movedOverdue={vm.movedByShop && vm.dues.some((d) => d.status === "OVERDUE")} />
           </Section>
 

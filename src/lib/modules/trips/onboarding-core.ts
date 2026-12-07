@@ -8,13 +8,14 @@ import "@/lib/core/settings/defs/trips"; // ลงทะเบียน defs tri
 import "@/lib/core/settings/defs/agency";
 import { listDefs } from "@/lib/core/settings/registry";
 import { slugify } from "@/lib/slug";
+import type { SetupLabels } from "./onboarding-labels"; // มติรอบ 8 V11
 
 export const SETUP_BUSINESS_TYPES = ["DIVE_SHOP", "DAY_TOUR", "LIVEABOARD", "ATTRACTION"] as const;
 export type SetupBusinessType = (typeof SETUP_BUSINESS_TYPES)[number];
 export const SETUP_ERROR_CODES = [
   "INVALID_INPUT", "NOT_FOUND", "UNIT_NOT_TRIPS", "FORBIDDEN", "OWNER_ONLY", "TYPE_NOT_AVAILABLE", "TYPE_CONFLICT", "CONFIRM_REQUIRED",
   "PRODUCT_TYPE_NOT_AVAILABLE", "CAPACITY_BELOW_MIN", "SLUG_CONFLICT", "NOT_RESUMABLE", "PART_FAILED", "RECEIVER_EXISTS", "PROMPTPAY_INVALID",
-  "NO_RECEIVER", "NO_FUTURE_DEPARTURE", "NO_SELLABLE_DEPARTURE", "NO_PRICE", "BUSY",
+  "NO_RECEIVER", "NO_FUTURE_DEPARTURE", "NO_SELLABLE_DEPARTURE", "NO_PRICE", "BUSY", "STATE_CONFLICT",
 ] as const;
 export type SetupErrorCode = (typeof SETUP_ERROR_CODES)[number];
 export const SETUP_MSG: Record<SetupErrorCode, string> = {
@@ -38,6 +39,7 @@ export const SETUP_MSG: Record<SetupErrorCode, string> = {
   NO_SELLABLE_DEPARTURE: "ยังไม่มีรอบที่ลูกค้าจองได้",
   NO_PRICE: "ทริปนี้ยังไม่มีราคาผู้ใหญ่ — ตั้งราคาก่อนเปิดรับจอง",
   BUSY: "มีคนทำรายการนี้อยู่พร้อมกัน — ลองอีกครั้ง",
+  STATE_CONFLICT: "ค่าตั้งของร้านตอนนี้ไม่ให้ทำขั้นนี้ — แก้ที่หน้าตั้งค่าแล้วกลับมาทำต่อ", // Z2: details.reason HORIZON_OFF = ร้านปิดการสร้างรอบล่วงหน้า
 };
 
 // ═══════════════ zod ของบริการ (strict · ข้อสอบ/บริการใช้ตัวเดียวกัน) ═══════════════
@@ -57,7 +59,7 @@ export const createSetupProductInput = z
     clientToken: z.string().regex(/^[a-z0-9]{16,40}$/).optional(),
     resumeProductId: ID.optional(),
     titleTh: z.string().trim().min(1).max(160),
-    adultPriceSatang: SATANG.min(1),
+    adultPriceSatang: SATANG.min(1).optional(), // มติรอบ 6 T3: ไม่ส่งได้เฉพาะทำต่อ (บริการตัดสินกับราคาที่มีจริง)
     childPriceSatang: SATANG.nullable(),
     capacity: z.number().int().min(1).max(999),
     startHhmm: HHMM,
@@ -69,9 +71,12 @@ export const createSetupProductInput = z
     dateFrom: YMD,
   })
   .refine((v) => (v.clientToken === undefined) !== (v.resumeProductId === undefined), { message: "ต้องมี clientToken หรือ resumeProductId อย่างใดอย่างหนึ่ง" })
+  .refine((v) => v.adultPriceSatang !== undefined || v.resumeProductId !== undefined, { message: "สร้างใหม่ต้องมีราคาผู้ใหญ่" })
   .refine((v) => v.rule.kind !== "WEEKLY" || new Set(v.rule.weekdays).size === v.rule.weekdays.length, { message: "วันซ้ำ" })
-  .refine((v) => hhmmToMin(v.startHhmm) % 15 === 0 && hhmmToMin(v.endHhmm) % 15 === 0, { message: "เวลาต้องลงช่วง 15 นาที" })
-  .refine((v) => hhmmToMin(v.startHhmm) < hhmmToMin(v.endHhmm), { message: "เวลาเริ่มต้องก่อนเวลาจบ" });
+  // มติรอบ 14 Y2: ข้อผิดชี้ช่องเวลาที่ผิด (details.field ของบริการ = path[0])
+  .refine((v) => hhmmToMin(v.startHhmm) % 15 === 0, { message: "เวลาต้องลงช่วง 15 นาที", path: ["startHhmm"] })
+  .refine((v) => hhmmToMin(v.endHhmm) % 15 === 0, { message: "เวลาต้องลงช่วง 15 นาที", path: ["endHhmm"] })
+  .refine((v) => hhmmToMin(v.startHhmm) < hhmmToMin(v.endHhmm), { message: "เวลาเริ่มต้องก่อนเวลาจบ", path: ["endHhmm"] }); // Z4
 export const saveSetupPromptpayInput = z.strictObject({ unitId: ID, promptpayId: z.string().trim().min(1).max(32), displayName: z.string().trim().min(1).max(120).optional() });
 export const openSetupBookingInput = z.strictObject({
   unitId: ID,
@@ -136,6 +141,15 @@ export function cutoffTextOf(cutoff: unknown): string {
   const at = typeof web?.atMin === "number" ? web.atMin : c.atMin;
   if (typeof days !== "number" || typeof at !== "number") return "";
   return `${minToHhmm(at)} · ${days === 0 ? "วันเดินทาง" : `${days} วันก่อนเดินทาง`}`;
+}
+/** มติรอบ 5 R1 (T1.9b): ค่าดิบของปิดรับ (ช่อง WEB ก่อน · แบบ cutoffTextOf) ให้จอประกอบข้อความตามภาษา · รูปผิด ⇒ null */
+export function cutoffRawOf(cutoff: unknown): { daysBefore: number; atMin: number } | null {
+  if (typeof cutoff !== "object" || cutoff === null) return null;
+  const c = cutoff as { daysBefore?: unknown; atMin?: unknown; perChannel?: { WEB?: { daysBefore?: unknown; atMin?: unknown } } };
+  const web = c.perChannel?.WEB;
+  const days = typeof web?.daysBefore === "number" ? web.daysBefore : c.daysBefore;
+  const at = typeof web?.atMin === "number" ? web.atMin : c.atMin;
+  return typeof days === "number" && typeof at === "number" ? { daysBefore: days, atMin: at } : null;
 }
 
 // ═══════════════ สถานะขั้น (D-2: คำนวณสดทุกครั้ง · ไม่มีตาราง) ═══════════════
@@ -228,6 +242,11 @@ export type SetupVM = {
   booking: { enabled: boolean; confirmMode: string; contactEmpty: boolean; bookUrl: string; productUrl: string | null };
   licenseNotice: boolean;
   todo: SetupTodoItem[];
+  /** มติรอบ 8 V10: วันนี้ตามเขตเวลาหน่วย (YYYY-MM-DD · เซิร์ฟเวอร์คิดครั้งเดียว) · V11: ป้ายไทยของแถวค่าเริ่มต้น (จอไม่ import ทะเบียน) */
+  today: string;
+  labels: Record<string, SetupLabels>;
+  /** มติรอบ 9 W3: ชนิดข้อความที่นับบนการ์ดค่าเริ่มต้น = ชุดเดียวกับรายการทำต่อ (TRIPS_MSG_KINDS_A) */
+  msgKinds: readonly string[];
 };
 
 // ═══════════════ รายการ "ทำต่อเมื่อพร้อม" (§1.5 · ไม่มีตาราง ไม่มีติ๊ก) ═══════════════

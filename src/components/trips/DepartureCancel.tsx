@@ -1,14 +1,14 @@
 "use client";
 // TRIPS T1.6a1 ▸ ร้านยกเลิกรอบที่มีคนจอง (ใบสั่ง T1.6 §9): กล่องยืนยัน (พิมพ์จำนวนการจอง) · การ์ดสถานะของรอบที่ร้านยกเลิก · ส่วนทางออกในลิ้นชักการจอง
 //   🔴 เขียนผ่าน cancel-departure-actions เท่านั้น · ชื่อช่องฟอร์มตาม §9 · ข้อความไม่มีรหัสดิบ · ไม่สัญญา "คืนอัตโนมัติ"/ระยะเวลา · a1 ไม่มีปุ่มย้าย
-import { useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import type { DeparturePanelVM } from "@/lib/modules/trips";
 import type { BookingCancelChoiceVM } from "@/lib/modules/trips/cancel-departure";
 import { cancelDepartureWithBookingsAction, resolveCancelledBookingAction } from "@/lib/modules/trips/cancel-departure-actions";
 import { decideTripRefundAction, executeTripRefundAction, withdrawTripRefundAction } from "@/lib/modules/trips/money-actions";
-import { BTN, Dialog, ErrorLine, INPUT, useRunner } from "./ProductsScreenParts";
+import { BTN, Dialog, ErrorLine, INPUT, useRunner as useBaseRunner } from "./ProductsScreenParts";
 import { BTN_DANGER, useDepDates, useTitle } from "./DepartureParts";
 import { formatBaht } from "./trips-shared";
 import { DEFAULT_COOLDOWN_MS } from "@/lib/modules/trips/cancel-departure-core"; // r4 Q4 ▸ ช่วงพักจากค่าคงที่เดียวกับงาน ◂
@@ -23,6 +23,36 @@ const newKey = (p: string) => `${p}${globalThis.crypto.randomUUID().replace(/-/g
 const WITHDRAW_FOR_MOVE_REASON = "ถอนเพื่อย้ายรอบตามที่ลูกค้าแจ้ง";
 const NOT_FILED = ["AGENCY_HELD", "CURRENCY", "OPEN_REFUND", "CAP", "ANOMALY"] as const;
 export const cancelListHref = (unitSlug: string, mode: "pending" | "overdue") => `/app/u/${unitSlug}/trips/bookings?when=all&dep=${encodeURIComponent(`cancel:${mode}`)}`;
+
+/** TRIPS T1.6b2 J3 K2 ▸ ผู้แพ้การแข่ง (อีกแท็บ/อีกคนบันทึกไปก่อน): ข้อความเหตุเฉพาะ depCancel.lost.<เหตุ> (เหตุใน details ก่อนรหัส) + router.refresh() ให้ปุ่มหาย/การ์ดขึ้นสถานะจริง (L7)
+ *  r4 V3 ▸ เหตุที่ผู้ใช้เจอได้จริง (DEPARTURE_STARTED ⇒ รีเฟรชด้วย · REFUND_IN_PROGRESS) มีข้อความสองภาษาของตัวเอง · V2 ▸ ในลิ้นชัก ข้อความอยู่ที่ส่วนรอบยกเลิก (ปุ่มที่แพ้หายหลังรีเฟรช) ◂ */
+const LOST = ["CHOICE_ALREADY_MADE", "NOT_CANCELLED_BY_SHOP", "FORBIDDEN_TRANSITION", "STATE_CONFLICT"] as const;
+const REASON_KEY: Record<string, string> = { DEPARTURE_STARTED: "depCancel.reason.DEPARTURE_STARTED", REFUND_IN_PROGRESS: "depCancel.reason.REFUND_IN_PROGRESS" };
+type Res = { ok: boolean; code?: string; details?: { reason?: unknown } | null };
+const lostOf = (r: Res, why = r.details?.reason) => // r2 N1 ▸ เหตุจากบริการก่อน · รหัสใช้เฉพาะเมื่อไม่มีเหตุ (เหตุอื่น ⇒ ข้อความเดิมของบริการ) ◂
+  r.ok ? null : (LOST.find((k) => k === why) ?? (why === undefined ? LOST.find((k) => k === r.code) : undefined) ?? null);
+const noteOf = (r: Res, why = r.details?.reason): string | null => {
+  const lost = lostOf(r);
+  return lost ? `depCancel.lost.${lost}` : !r.ok && typeof why === "string" ? (REASON_KEY[why] ?? null) : null;
+};
+/** V2 ▸ ส่วนรอบยกเลิกของลิ้นชักถือข้อความไว้ (อยู่รอดการรีเฟรชที่ทำให้ปุ่มหาย) · นอกลิ้นชัก (กล่องยกเลิกรอบ) ⇒ ข้อความในตัวปุ่ม/กล่องเอง */
+const NoteSink = createContext<((key: string | null) => void) | null>(null);
+function useRunner(failText: string) {
+  const t = useTranslations("trips");
+  const R = useBaseRunner(failText);
+  const sink = useContext(NoteSink);
+  const [note, setNote] = useState<string | null>(null);
+  const run: typeof R.run = async (steps, onOk) => {
+    const seen: { key: string | null } = { key: null };
+    const ok = await R.run(async () => { const out = await steps(); seen.key = (Array.isArray(out) ? out : [out]).map((x) => noteOf(x)).find((x) => x !== null) ?? null; return out; }, onOk);
+    const key = ok ? null : seen.key;
+    setNote(key);
+    sink?.(key);
+    if (key && key !== REASON_KEY.REFUND_IN_PROGRESS) R.router.refresh();
+    return ok;
+  };
+  return { ...R, run, error: note ? (sink ? null : t(note)) : R.error };
+}
 
 /** กล่องยืนยันยกเลิกรอบที่มีคน (trips-depcancel-dialog) */
 export function DepartureCancelDialog({ unitSlug, vm, onClose }: { unitSlug: string; vm: DeparturePanelVM; onClose: () => void }) {
@@ -209,10 +239,11 @@ export function RefundForm({ testid, prefix, label, act, children }: { testid: s
 }
 
 /** ส่วนทางออกในลิ้นชักการจอง: คืนเงินเต็ม (มีเงิน) · ปิดการจอง (ไม่มีเงิน) · อนุมัติ/บันทึกโอนคืนของคำขอติดป้าย (H1 · action เดิม) · คำเตือนโอนค้าง (ภายในร้าน · N5) */
-export function BookingCancelChoice({ unitSlug, bookingId, tz, cc }: { unitSlug: string; bookingId: string; tz: string; cc: BookingCancelChoiceVM }) {
+export function BookingCancelChoice({ unitSlug, bookingId, tz, cc, cashReceipts = false }: { unitSlug: string; bookingId: string; tz: string; cc: BookingCancelChoiceVM; cashReceipts?: boolean }) {
   const t = useTranslations("trips");
   const locale = useLocale();
   const [reason, setReason] = useState("");
+  const [note, setNote] = useState<string | null>(null); // r4 V2 ▸ ข้อความของปุ่มที่แพ้/ถูกปฏิเสธ (อยู่รอดการรีเฟรช) ◂
   const when = new Intl.DateTimeFormat(locale === "en" ? "en-GB" : "th-TH", { dateStyle: "medium", timeStyle: "short", timeZone: tz }).format(new Date(cc.decideBy));
   const pending = cc.choice === "PENDING";
   const rq = cc.refund;
@@ -242,8 +273,10 @@ export function BookingCancelChoice({ unitSlug, bookingId, tz, cc }: { unitSlug:
     );
   }
   return (
+    <NoteSink.Provider value={setNote}>
     <section data-testid="trips-bk-depcancel" className={`${BOX} flex min-w-0 flex-col gap-2`}>
       <p className="font-bold">{t("depCancel.drawerTitle")}</p>
+      {note ? <p data-testid="trips-bk-depcancel-note" role="alert" className="font-medium text-[color:var(--color-danger)]">{t(note)}</p> : null}
       {pending ? <p>{cc.overdue ? t("depCancel.drawerOverdue") : t("depCancel.drawerPending", { date: when })}</p> : null}
       {cc.choice === "REFUND" && rq && statusText ? <p data-testid="trips-bk-depcancel-state">{t(statusText, { x: formatBaht(rq.amountSatang) })}</p> : null}
       {cc.choice === "NO_MONEY" ? <p>{t("depCancel.choiceNoMoney")}</p> : null}
@@ -294,6 +327,8 @@ export function BookingCancelChoice({ unitSlug, bookingId, tz, cc }: { unitSlug:
           </div>
         </details>
       ) : null}
+      {/* TRIPS T1.6b2 J5 ▸ ใบรับเงินสด ⇒ บริการคืนเป็นเงินสดตามใบรับเดิม (ช่องธนาคารใช้กับใบรับโอนเท่านั้น) ◂ */}
+      {rq && cashReceipts ? <p data-testid="trips-bk-depcancel-cash" className="font-medium">{t("depCancel.cashRefund")}</p> : null}
       {cc.canExecute && rq ? (
         <RefundForm testid="trips-bk-depcancel-transfer" prefix="ex" label={t("depCancel.execute", { x: formatBaht(rq.amountSatang) })} act={(input) => executeTripRefundAction(unitSlug, input)}>
           <input type="hidden" name="requestId" value={rq.requestId} />
@@ -307,5 +342,6 @@ export function BookingCancelChoice({ unitSlug, bookingId, tz, cc }: { unitSlug:
         </RefundForm>
       ) : null}
     </section>
+    </NoteSink.Provider>
   );
 }
