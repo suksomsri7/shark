@@ -519,6 +519,7 @@ export { loadSameDayProducts } from "./public-booking"; // TRIPS W1.4a ▸ ท�
 // TRIPS W1.3 ▸ การจองของฉัน: ข้อเท็จจริงของก้อนจัดการ (อ่านอย่างเดียว) · เหตุผลคงที่ของลูกค้า (K16) · หาผลเดิมของฟอร์มเดิม (K5) · ผู้เรียก = platform/trips-self · ใบสั่ง ledger/trips-briefs/W1.3.md ◂
 export { findBookSelfFacts } from "./public-booking";
 export type { BookSelfFacts } from "./public-booking";
+export { findBookDepCancel, type BookDepCancelRow } from "./public-booking"; // TRIPS T1.6b ▸ หน้าลูกค้าหลังร้านยกเลิกรอบ (§5.2) ◂
 export { TRIPS_PUBLIC_SELF_REASON, selfReplayOf } from "./booking";
 export type { PublicSelf } from "./booking";
 export { normalizePartyPhone } from "@/lib/modules/party"; // L4: เทียบเบอร์ด้วยตัว normalise เดียวกับ Party

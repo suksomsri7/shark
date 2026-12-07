@@ -493,6 +493,8 @@ async function payTx(tx: Tx, c: Ctx, g: Gate, v: PayInput, base: string, keyHash
   // T1.6a1 N13 ▸ รอบที่ร้านยกเลิก: รับเงินได้ · คำขอคืนเต็มที่เปิดอยู่ถูกถอนก่อน แล้วยื่นใหม่ (ยอดใหม่) หลังบันทึกเงินในธุรกรรมเดียวกัน ◂
   const shopCancelled = (await departureCancelKindOf(tx, g, b.departureId)) !== null;
   if (shopCancelled && !v.slipId && !(tenderGroupOf(v.tender) === "BANK" && v.reference?.trim())) throw new BookingAbort("STATE_CONFLICT", { reason: "DEPARTURE_CANCELLED_SLIP_ONLY" }); // F1 (ก) สลิป/หลักฐานโอนเท่านั้น
+  // TRIPS T1.6b2 V1 ▸ รอบที่ร้านยกเลิก: เลขอ้างอิงโอนที่ใบรับใดของร้านใช้แล้ว ⇒ ปฏิเสธ (ใต้ล็อกเลขอ้างอิงชั้นก่อน 0 · หลังตรวจ prior ⇒ คีย์เดิมยัง replay) · รอบปกติไม่เปลี่ยน (OQ126) ◂
+  if (shopCancelled && v.reference?.trim() && (await referenceUsedOf(tx, g.tenantId, v.reference, false))) throw new BookingAbort("IDEMPOTENCY_CONFLICT", { reason: "REFERENCE_ALREADY_USED" });
   const refile = shopCancelled ? await (await import("./cancel-departure")).withdrawForPaymentInTx(tx, c, g, b) : null;
   if (await openRefundOf(tx, g, b.id)) throw new BookingAbort("STATE_CONFLICT", { reason: "REFUND_IN_PROGRESS" });
   // TRIPS W1.4b ▸ เนื้อรับเงินแยกเป็น receiveInTx (ทางฟื้นของ late-payment.ts ใช้ร่วม) · hook รอบที่ร้านยกเลิกอยู่ที่นี่เท่านั้น ◂

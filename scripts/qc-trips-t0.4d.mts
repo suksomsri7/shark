@@ -584,7 +584,7 @@ try {
   });
   await st("S-3", `ไฟล์ src/ ที่แตะ ⊆ ขอบเขตของใบ (${OWN_FILES.map((f) => f.split("/").pop()).join(" · ")} · ${OWN_DIRS.join(" ")}) · ไม่แตะ modules/party · ไม่แก้ข้อสอบ scripts/qc-* (ยกเว้นไฟล์ของผู้เขียนข้อสอบ)`, () => {
     const base = baseOf();
-    const out = changedOf(base, ["src"]).filter((f) => !OWN_FILES.includes(f) && !OWN_DIRS.some((d) => f.startsWith(d)) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f) && !fromW15Lane(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f) && !fromA14Lane(ROOT, f)); ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3)
+    const out = changedOf(base, ["src"]).filter((f) => !OWN_FILES.includes(f) && !OWN_DIRS.some((d) => f.startsWith(d)) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f) && !fromA14Lane(ROOT, f) && !fromT16bLane(ROOT, f) /* ORACLE-EDIT T1.6b2 รอบ 1 (ถดถอยเลน · §9 ORACLE-EDIT ที่คาด): ไฟล์ของ T1.6b2 ในงบ b2 */); ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3)
     ok(out.length === 0, `แตะนอกขอบเขต: ${out.slice(0, 8).join(", ")}`);
     const qc = changedOf(base, ["scripts"]).filter((f) => /^scripts\/qc-/.test(f) && !ORACLE_FILES.includes(f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f) && !fromW15Lane(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT16bLane(ROOT, f) /* ORACLE-EDIT T1.6b1 รอบ 1 (ข.4) */ && !fromT19Lane(ROOT, f) && !fromA14Lane(ROOT, f)); // ORACLE-EDIT (T1.8a รอบ 3): ไฟล์ข้อสอบที่ผู้เขียนข้อสอบแก้ด้วย ORACLE-EDIT ในใบ T1.8 (T18_ORACLE)
     ok(qc.length === 0, `แก้ข้อสอบ: ${qc.slice(0, 6).join(", ")}`);
@@ -601,7 +601,7 @@ try {
     }
     ok(add <= BUDGET.add && del <= BUDGET.del, `รวม +${add}/−${del}: ${per.join(" · ")}`);
     const over = Object.entries(LIMITED_FILES).filter(([f, lim]) => {
-      if (sameAsSession(f) || fromA14Lane(ROOT, f) /* ORACLE-EDIT A1.4a1 รอบ 2 (มติ §13): ไฟล์ของ A1.4a1 ในงบ §5.2 (fromA14Lane · เกินงบ/นอกตาราง ⇒ ยังนับ) */) return false;
+      if (sameAsSession(f) || fromA14Lane(ROOT, f) || fromT16bLane(ROOT, f) /* ORACLE-EDIT T1.6b2 รอบ 1 (ถดถอยเลน · §9 ORACLE-EDIT ที่คาด): ไฟล์ของ T1.6b2 ในงบ b2 */ /* ORACLE-EDIT A1.4a1 รอบ 2 (มติ §13): ไฟล์ของ A1.4a1 ในงบ §5.2 (fromA14Lane · เกินงบ/นอกตาราง ⇒ ยังนับ) */) return false;
       const [x, y] = (git(["diff", "--numstat", base, "--", f]).trim() || "0\t0").split("\t").map(Number);
       return (x || 0) > lim.add || (y || 0) > lim.del;
     });

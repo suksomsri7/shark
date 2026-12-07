@@ -246,6 +246,28 @@
     "noneNoContact": "No nearby dates have enough seats. Check the calendar or contact the shop."
   },
   "res": {
+    "depCancel": {
+      "title": "Your trip on {date} will not go ahead",
+      "kind": { "EXTERNAL": "The shop cancelled this departure due to circumstances beyond its control, such as weather", "MIN_NOT_MET": "The shop cancelled this departure because the minimum number of travellers was not reached", "SHOP_FAULT": "The shop cancelled this departure for reasons on its side" },
+      "money": "The {amount} you paid is held in full",
+      "noMoney": "No payment has been made for this booking",
+      "nextMove": "Tell the shop ({contact}) with booking code {code} whether you would like to move to another date (if the shop has a departure it can move you to) or receive a full refund",
+      "nextMoveNoMoney": "Tell the shop ({contact}) with booking code {code} if you would like to move to another date (if the shop has a departure it can move you to)",
+      "nextMoveNoContact": "Tell the shop, with booking code {code}, whether you would like to move to another date (if the shop has a departure it can move you to) or receive a full refund",
+      "nextMoveNoMoneyNoContact": "Tell the shop, with booking code {code}, if you would like to move to another date (if the shop has a departure it can move you to)",
+      "nextRefund": "The shop will refund you in full",
+      "deadline": "If the shop has not recorded your choice by {date}, the shop will refund you in full — tell the shop before then",
+      "deadlineNoMoney": "If the shop has not recorded your choice by {date}, the shop will close this booking — tell the shop before then",
+      "overdue": "The date has passed. If the shop has not recorded your choice, the shop will refund you in full",
+      "overdueNoMoney": "The date has passed. If the shop has not recorded your choice, the shop will close this booking",
+      "review": "The shop is reviewing your full refund of {amount}",
+      "approved": "The shop has approved a full refund of {amount} and will transfer it to you",
+      "done": "The shop has recorded the refund of {amount} as transferred",
+      "closed": "This booking is closed. There is no money to refund",
+      "agent": "This booking was made through an agent. Contact your agent about a new date or a refund",
+      "ask": "Questions: contact the shop ({contact}) with booking code {code}",
+      "askNoContact": "Questions: contact the shop with booking code {code}"
+    },
     "expiredTitle": "Your hold has expired",
     "expiredWhen": "Seats were held until {time} on {date}",
     "expiredMoney": "No payment has been recorded for this booking, and the seats have been released.",

@@ -1169,7 +1169,7 @@ try {
     ok(/kind === "AGENT"\) return sellFail\("FORBIDDEN", \{ reason: "AGENCY_NOT_ENABLED" \}\)/.test(read("src/lib/modules/trips/capacity.ts")), "capacity.ts ไม่ปิด AGENT");
     ok(/actorKind === "AGENT"/.test(read("src/lib/modules/trips/state.ts")), "state.ts ไม่ปิด AGENT");
     ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3): ไฟล์ T1.8 (ข้อความถึงลูกค้า) ไม่เปิด AGENT — ด่าน capacity.ts/state.ts ยังตรวจข้างบน
-    eq(changedSinceBase(["src/lib/modules/trips"]).filter((f) => !sameAsSession(f) && !t16Allowed(f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f) && !fromW15Lane(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f) && !fromA14Lane(ROOT, f)), [], "ไฟล์ trips ที่เปลี่ยน"); // ORACLE-EDIT T1.6 (C9) + T1.8 รอบ 4: คงตัวอนุญาตทั้งสองใบ
+    eq(changedSinceBase(["src/lib/modules/trips"]).filter((f) => !sameAsSession(f) && !t16Allowed(f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f) && !fromA14Lane(ROOT, f) && !fromT16bLane(ROOT, f) /* ORACLE-EDIT T1.6b2 รอบ 1 (ถดถอยเลน · §9 ORACLE-EDIT ที่คาด): ไฟล์ของ T1.6b2 ในงบ b2 */), [], "ไฟล์ trips ที่เปลี่ยน"); // ORACLE-EDIT T1.6 (C9) + T1.8 รอบ 4: คงตัวอนุญาตทั้งสองใบ
   });
   await st("S-12", "defs/agency.ts บริสุทธิ์: import ได้แค่ zod · ../registry · import type", () => {
     const s = stripComments(read("src/lib/core/settings/defs/agency.ts"));

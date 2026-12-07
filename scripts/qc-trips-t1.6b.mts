@@ -16,6 +16,10 @@
 // 🔴 แถวทดสอบอยู่ใต้ร้านชั่วคราว slug `trips-t16b-*` (ผู้ใช้ `trips-t16b-*@shark.local`) — ลบใน finally + กวาดค้างตอนเริ่ม + ตรวจหลังลบ · ร้าน seed ไม่แตะ · งานรันด้วย tenantIds ของร้านชั่วคราวเสมอ
 // 🔴 "แถวตรง" (ระบบวันนี้สร้างไม่ได้/ช้าเกิน): การจองเอเจนซี่ (A1.4) · งวด OVERDUE ของ e2 · สำเนาการจอง (JB-4 121 แถว · JB-11 250 แถว) · สกุลเงิน/คำขอ/รุ่นของแถวข้าม · ใบรับ rcv:late: · ใบรับเกินยอดขาย · ผู้จองถูกลบ · trigger ฉีดความล้ม (JB-13)
 // JSON_SUMMARY.notBuilt = ข้อที่แดงเพราะ b1 ยังไม่สร้าง (ไม่มี runDepartureCancelDefault / ช่อง VM / testid / ข้อความ) · broken = แดงด้วยเหตุอื่น (ฟิกซ์เจอร์/ข้อสอบ/โค้ดผิดจริง)
+// ═══ ORACLE T1.6b2 รอบ 0 (ผู้เขียนข้อสอบ · 4 ธ.ค. 2569 · มติผู้คุมรอบ 9 · A0 ไฟล์เดียวกัน) ═══ กลุ่มใหม่ท้ายไฟล์ (ก่อนสรุป):
+//   S2 ขอบเขต/โค้ดของ b2 (§8.1 T1.6b2 + งบรอบ 9) · PG2 หน้าลูกค้า my/[token] (§5 · PG2-1..6) · J (J2–J5 §6.3 + K2) · K (K1 รับเงินจากจอเมื่อมีคำขอคืนของการยกเลิกรอบเปิดอยู่ · K4)
+//   b2 ยังไม่สร้าง (ไม่มี bookDepCancelOf ใน trips-book-core) ⇒ ข้อที่ต้องใช้ของ b2 แดงแบบ notBuilt · ข้อด่านกันถอย/ตัวควบคุมเขียวได้ก่อนสร้าง
+//   ระยะ b2 (b1 รวมแล้ว 23f8a61b7): ข้อของ b1 (S-1 S-2 S-3 S-7) ใช้ช่วงงาน b1 ที่ตรึง 2001d4d08..23f8a61b7 (trips-lane-t16b t16bBaseOf mode "b1-merged") · งบ b2 = T16B2_GROUPS
 // รัน: bash scripts/iso.sh bash scripts/qc-trips.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-trips-t1.6b.mts   (ห้าม timeout ครอบ · ห้าม kill กลางคัน)
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -28,8 +32,10 @@ import pg from "pg";
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
-import { t16bBaseOf, t16bControlOk, t16bScopeProblems, fromT16bLane, T16B_FILES } from "./trips-lane-t16b.mjs";
+import { t16bBaseOf, t16bControlOk, t16bScopeProblems, fromT16bLane, T16B_FILES, t16bPhase, t16b2ScopeProblems, t16b2ControlOk, t16b2BudgetOk, t16b2BaseOf, T16B2_GROUPS } from "./trips-lane-t16b.mjs";
 import { t16a2ControlOk, fromT16a2Lane } from "./trips-lane-t16a2.mjs";
+import { fromA14Lane } from "./trips-lane-a14.mjs"; // ORACLE-EDIT T1.6b2 รอบ 1 (มติรอบ 11): S-3 บนเลนอื่น — ไฟล์ของเลนอื่นรับเฉพาะผ่านตัวช่วยของเลนนั้น (เกินงบยังนับ)
+import { fromT19Lane } from "./trips-lane-t19.mjs";
 import * as FX from "./trips-fixture.mjs";
 
 const LABEL = "qc-trips-t1.6b";
@@ -65,7 +71,7 @@ const record = (id: string, name: string, res: Res, why: string) => {
   console.log(`  ${res === "PASS" ? "✅" : res === "FAIL" ? "❌" : "⏭️ "} [${id}] ${name}${res !== "PASS" && why ? ` — ${why}` : ""}`);
 };
 const st = async (id: string, name: string, fn: () => unknown | Promise<unknown>) => {
-  try { await fn(); record(id, name, "PASS", ""); } catch (e) { if (e instanceof NotBuilt) notBuiltIds.push(id); record(id, name, "FAIL", e instanceof NotBuilt ? `ยังไม่สร้าง (b1) — ${e.message}` : e instanceof AssertFail ? e.message : `throw: ${errMsg(e)}`); }
+  try { await fn(); record(id, name, "PASS", ""); } catch (e) { if (e instanceof NotBuilt) notBuiltIds.push(id); record(id, name, "FAIL", e instanceof NotBuilt ? `ยังไม่สร้าง — ${e.message}` : e instanceof AssertFail ? e.message : `throw: ${errMsg(e)}`); }
 };
 const groupLine = (g: string) => { const m = cks.filter((c) => c.id.replace(/-\d+$/, "") === g); console.log(`  ── สรุป ${g}: ผ่าน ${m.filter((c) => c.res === "PASS").length}/${m.length}`); };
 const read = (rel: string) => (existsSync(join(ROOT, rel)) ? readFileSync(join(ROOT, rel), "utf8") : "");
@@ -202,6 +208,7 @@ async function dropTrigger() {
   }
 }
 const tenantIds: string[] = [];
+const usedClientKeys: string[] = []; // ORACLE T1.6b2: กุญแจเครื่องของหน้าลูกค้า (ลบถังอัตราใน finally)
 const RUN_START = new Date();
 let cleanupReport = "ยังไม่ตรวจ";
 
@@ -220,11 +227,22 @@ try {
   //   ต้องติดตั้งก่อน import โมดูล trips ครั้งแรก · หาไม่เจอ ⇒ MR-1 แดง (ไม่เงียบ)
   const QC_SVC_FILE = join(ROOT, SVC);
   let qcExposed = false;
+  const QC_PB_FILE = join(ROOT, MOD + "public-booking.ts");
+  let qcPbInjected = ""; // ORACLE T1.6b2 PG2-4
+  const QC_DC_FILE0 = join(ROOT, "src/components/trips/DepartureCancel.tsx"); let qcDcExposed = false; // ORACLE T1.6b2 รอบ 1 N1: ดึง lostOf/useRunner (ไม่แก้ไฟล์)
   { const Mod = (await import("node:module")).default as unknown as { prototype: { _compile: (c: string, f: string) => unknown } }; const orig = Mod.prototype._compile;
     Mod.prototype._compile = function (code: string, filename: string) {
       if (filename === QC_SVC_FILE) { const sm = code.lastIndexOf("//# sourceMappingURL"); const end = code.lastIndexOf("})()", sm < 0 ? code.length : sm); if (end > 0) { code = `${code.slice(0, end)};module.exports.__qcT16b = { fileFullRefundInTx, txOf, lockOutcomeTx };\n${code.slice(end)}`; qcExposed = true; } }
+      // ORACLE T1.6b2 (PG2-4 · ฉีดข้อผิดพลาดตัวอ่านแถวผล): ห่อ findBookDepCancel ของ public-booking.ts ด้วยสวิตช์ globalThis.__qcT16bDcThrow (ปิด = พฤติกรรมเดิมทุกบิต · นับจำนวนครั้งที่ถูกเรียก) — หาไม่เจอ ⇒ PG2-4 รายงาน (ไม่เงียบ)
+      if (filename === QC_DC_FILE0 && /\blostOf\b/.test(code) && /function\s+useRunner\b/.test(code)) { const sm = code.lastIndexOf("//# sourceMappingURL"); const end = code.lastIndexOf("})()", sm < 0 ? code.length : sm); const at = end > 0 ? end : sm > 0 ? sm : code.length; const names = ["lostOf", "noteOf", "useRunner", "NoteSink"].filter((n) => new RegExp(`(const|let|function)\\s+${n}\\b`).test(code)); code = `${code.slice(0, at)};module.exports.__qcT16bLost = { ${names.join(", ")} };\n${code.slice(at)}`; qcDcExposed = true; }
+      if (filename === QC_PB_FILE) {
+        const W = (orig: string) => `{ const __g = globalThis; __g.__qcT16bDcCalls = (__g.__qcT16bDcCalls || 0) + 1; if (__g.__qcT16bDcThrow) return Promise.reject(new Error("qc-t16b2-inject")); return ${orig}(...__qa); }`;
+        if (/async\s+function\s+findBookDepCancel\s*\(/.test(code)) { code = code.replace(/async\s+function\s+findBookDepCancel\s*\(/, `function findBookDepCancel(...__qa) ${W("__qcT16bOrigDc")}\nasync function __qcT16bOrigDc(`); qcPbInjected = "function"; }
+        else if (/(const|let|var)\s+findBookDepCancel\s*=\s*/.test(code)) { code = code.replace(/(const|let|var)\s+findBookDepCancel\s*=\s*/, `const findBookDepCancel = (...__qa) => ${W("__qcT16bOrigDc")};\nconst __qcT16bOrigDc = `); qcPbInjected = "const"; }
+      }
       return orig.call(this, code, filename);
     }; }
+  const W15I = await tryImport("./trips-lane-w15.mjs"); // ORACLE-EDIT T1.6b2 รอบ 1: มีเฉพาะบนเลน W1.5 (ไม่มี = ไม่ใช้)
   const TRI = await tryImport("@/lib/modules/trips");
   const TR = TRI.mod;
   const CDI = await tryImport("@/lib/modules/trips/cancel-departure");
@@ -247,6 +265,7 @@ try {
   const parseJson = (s: string): Rec => { try { return asRec(JSON.parse(s)) ?? {}; } catch { return {}; } };
   const th = parseJson(read("src/messages/th/trips.json")), en = parseJson(read("src/messages/en/trips.json"));
   const fth = flat(th), fen = flat(en);
+  const fthCur = fth, fenCur = fen;
 
   // ═══════════════ PC-1 คิดมือ (ก่อนตั้งร้าน) ═══════════════
   console.log("\n── PC: ตัวควบคุม ──");
@@ -263,7 +282,7 @@ try {
 
   // ═══════════════ ตั้งร้าน ═══════════════
   type Shop = { tag: string; t: string; u: string; slug: string; shopSlug: string; owner: string; prod: string; tz: string };
-  type Bk = { key: string; id: string; code: string; dep: string; shop: Shop; phone: string; payable: number };
+  type Bk = { key: string; id: string; code: string; dep: string; shop: Shop; phone: string; payable: number; token: string; name: string };
   const U: Record<string, { userId: string; tenantId: string; membershipId: string }> = {};
   const PRD: Record<string, { id: string; opt: string; unit: string; tenant: string; pt: Record<string, string> }> = {};
   const SH: Record<string, Shop> = {};
@@ -320,10 +339,11 @@ try {
     const ctx = staff(s, o.now ?? NOW0); const lines = [{ productKind: "TRIP", unitId: s.u, productId: p.id, slotId: dep, optionId: p.opt, pax: [{ paxTypeId: p.pt.ADULT, qty: o.a ?? 1 }], extras: [] }];
     const quote = V(await call("quoteTrips", ctx, { lines }, {}), `quoteTrips ${key}`);
     bkN++; const phone = `08${String(10_000_000 + bkN * 7_919 + Number.parseInt(hex(2), 16)).slice(-8)}`;
-    const r = await call("bookTripsNow", ctx, { quote: { lines }, quoteId: quote.quoteId, quoteExpiresAt: quote.expiresAt, idempotencyKey: `n${hex(6)}`, booker: { name: `ลูกค้าทดสอบ ${bkN}`, phone }, pay: { method: "PAY_LATER" } }, {});
+    const name = `ลูกค้าทดสอบ ${bkN}`; // ORACLE T1.6b2: เก็บชื่อ/token ไว้ตรวจหน้าลูกค้า (PG2 · PDPA)
+    const r = await call("bookTripsNow", ctx, { quote: { lines }, quoteId: quote.quoteId, quoteExpiresAt: quote.expiresAt, idempotencyKey: `n${hex(6)}`, booker: { name, phone }, pay: { method: "PAY_LATER" } }, {});
     ok(r.ok === true, `bookTripsNow ${key}: ${fmt(r)}`); const ref = asArr(r.value)[0] ?? {};
     const row = (await q<Rec>(`SELECT * FROM "TripBooking" WHERE id = $1`, [String(ref.bookingId)]))[0] ?? {};
-    const b: Bk = { key, id: String(ref.bookingId), code: String(row.code ?? ""), dep, shop: s, phone, payable: num(asRec(asRec(row.policySnapshot)?.totals)?.payableSatang) };
+    const b: Bk = { key, id: String(ref.bookingId), code: String(row.code ?? ""), dep, shop: s, phone, payable: num(asRec(asRec(row.policySnapshot)?.totals)?.payableSatang), token: String(ref.publicToken ?? ""), name };
     BK[key] = b; return b;
   };
   const bk = async (id: string): Promise<Rec> => (await q<Rec>(`SELECT * FROM "TripBooking" WHERE id = $1`, [id]))[0] ?? {};
@@ -578,6 +598,83 @@ try {
     await pool.query(`UPDATE "TripBooking" SET status = 'CANCELLED' WHERE id = $1`, [qac.id]); // แถวตรง: การจองไม่ขายแล้ว
   });
 
+  // ═══════════════ ORACLE T1.6b2 รอบ 0 — ฟิกซ์เจอร์ b2 ═══════════════
+  //   PG = หน้าลูกค้าผ่าน page.tsx จริง (นาฬิกาจริง: หน้าไม่รับ now) — รอบรอทางเลือก PG.P (ยกเลิก REAL − 2 ชม.) · เลยกำหนด PG.O (SHOP_FAULT · ยกเลิก REAL − 4 วัน) · ย้ายแล้ว PG.T · ย้ายแล้วปลายทางถูกยกเลิก PG.T2 · สินค้าไม่มี MOVE_DATE PG.NP · รอบปกติ PG.Q
+  //   KP = K1 (รับเงินจากจอเมื่อมีคำขอคืนเปิด) + J5 · JD = J2 (กล่องตัดสินต่ำกว่าขั้นต่ำ) · ร้าน PG/KP/JD สร้างที่นี่ (ไม่แตะร้านของ b1)
+  const PG_CONTACT = { phone: "0812345678", line: "qct16b2", address: null };
+  const nOn = (depKey: string) => Object.values(BK).filter((b) => b.dep === D(depKey)).length;
+  const cancelDepK = async (s: Shop, depKey: string, kind: string, now: Date) => V(await call("cancelDepartureWithBookings", tc(s.owner), { unitId: s.u, departureId: D(depKey), expectedVersion: num((await depRow(D(depKey))).version), kind, reason: "ร้านแจ้งเหตุภายในทดสอบ b2", confirmBookings: nOn(depKey), idempotencyKey: `cd${hex(6)}` }, { now }), `ยกเลิก ${depKey}`);
+  const insCustReq = async (b: Bk, status: string, amount: number) => pool.query(`INSERT INTO "TripRefundRequest" (id, "tenantId", "unitId", "bookingId", "by", "reasonKind", deductions, status, computed, choice, "amountSatang", "manualDeltaSatang", "idempotencyKey", "requestHash", "createdAt", "updatedAt")
+      VALUES ($1, $2, $3, $4, 'STAFF', 'CUSTOMER', '[]'::jsonb, $5, '{}'::jsonb, 'MONEY', $6, 0, $7, 'qc', $8::timestamp, $8::timestamp)`, [rid("rqc"), b.shop.t, b.shop.u, b.id, status, amount, `qc:cust:${b.id}`, addMs(NOW_C, 2 * HOUR)]);
+  const T_K = addMs(NOW_C, 3 * HOUR);
+  const B2_FX = ["PG", "KP", "JD", "VR", "VS"]; // ฟิกซ์เจอร์ของ b2 — ล้มแล้วไม่ทำให้ข้อของ b1 (PC-6 · needFx) แดง
+  if (!setupErr) { try { for (const tag of B2_FX) await mkShop(tag); } catch (e) { for (const t of B2_FX) fxErr[t] = `ตั้งร้าน b2: ${errMsg(e)}`; console.log(`  ⚠️ ตั้งร้าน b2 ไม่สำเร็จ: ${errMsg(e)}`); } }
+  await fx("PG", async () => {
+    const s = shop("PG"); await pool.query(`UPDATE "Tenant" SET name = $2 WHERE id = $1`, [s.t, `QC T16b2 PG ${STAMP}`]); // แถวตรง: ชื่อร้านอังกฤษ (?lang=en ตรวจอักษรไทยทั้งหน้า)
+    await setV(s.t, s.owner, [unitSet(s.u, "trips.public.shopContact", PG_CONTACT)]);
+    await mkProd("PGN", s.t, s.u); await setV(s.t, s.owner, [{ key: "trips.cancel.shopCancelOptions", scope: "PRODUCT", scopeId: PRD.PGN?.id, value: { options: ["REFUND_100"], autoRefundAfterDays: 2 } }]);
+    const t0 = addMs(REAL, -6 * DAY), tp = addMs(t0, MIN);
+    await mkDep("PG.P", s, ymdBkk(addMs(REAL, 20 * DAY))); await mkDep("PG.T", s, ymdBkk(addMs(REAL, 21 * DAY))); await mkDep("PG.T2", s, ymdBkk(addMs(REAL, 22 * DAY)));
+    await mkDep("PG.O", s, ymdBkk(addMs(REAL, 12 * DAY))); await mkDep("PG.Q", s, ymdBkk(addMs(REAL, 25 * DAY))); await mkDep("PG.NP", s, ymdBkk(addMs(REAL, 20 * DAY)), { prod: "PGN" });
+    const paid = async (k: string, d: string, prod?: string) => { const b = await mkBk(k, s, d, { now: t0, ...(prod ? { prod } : {}) }); await payOk(b, ONE, tp); return b; };
+    for (const k of ["pP1", "pPR", "pPD", "pPM", "pPX"]) await paid(k, "PG.P");
+    await mkBk("pP0", s, "PG.P", { now: t0 }); await mkBk("pPC", s, "PG.P", { now: t0 });
+    const pq = await mkBk("pPQ", s, "PG.P", { now: t0 }); await payOk(pq, num((await dues(pq.id))[0]?.amountSatang), tp);
+    await setAgent(await paid("pPA", "PG.P"));
+    await paid("pPN", "PG.NP", "PGN"); await mkBk("pPN0", s, "PG.NP", { now: t0, prod: "PGN" }); /* ORACLE-EDIT รอบ 1 L8 */ await paid("pO1", "PG.O"); await mkBk("pO0", s, "PG.O", { now: t0 }); await paid("pN1", "PG.Q");
+    await cancelDepK(s, "PG.O", "SHOP_FAULT", addMs(REAL, -4 * DAY)); // เส้นตาย = สิ้นวัน (REAL − 4 วัน + 2) เวลาไทย < REAL ⇒ เลยกำหนดตามนาฬิกาจริง
+    const tc0 = addMs(REAL, -2 * HOUR); await cancelDepK(s, "PG.P", "EXTERNAL", tc0); await cancelDepK(s, "PG.NP", "EXTERNAL", tc0);
+    const t1 = addMs(REAL, -90 * MIN);
+    V(await pay(pq, SLIP, t1), "สลิป pPQ หลังยกเลิก");
+    for (const k of ["pPR", "pPD", "pPQ"]) REQ[k] = String(V(await resolve(B(k), "REFUND", t1), `ร้านคืน ${k}`).refundRequestId);
+    V(await execute(B("pPD"), REQ.pPD, addMs(t1, MIN)), "บันทึกโอนคืน pPD");
+    V(await resolve(B("pPC"), "NO_MONEY", t1), "ร้านปิด pPC");
+    V(await move(B("pPM"), D("PG.T"), t1), "ย้าย pPM → PG.T"); V(await move(B("pPX"), D("PG.T2"), t1), "ย้าย pPX → PG.T2");
+    BK.pPM = { ...B("pPM"), dep: D("PG.T") }; BK.pPX = { ...B("pPX"), dep: D("PG.T2") };
+    await cancelDepK(s, "PG.T2", "MIN_NOT_MET", addMs(REAL, -HOUR));
+  });
+  // K1: การจอง PART_PAID (มัดจำ) บน KP.D (ยกเลิก NOW_C) ในทุกสถานะคำขอที่ร้านเจอได้ + แถวตรงที่ระบุ · KP.N รอบปกติ (ตัวควบคุม) · ผู้ใช้ kv (ไม่มี payment.record) · kp (payment.record อย่างเดียว)
+  const K_ON_D = ["kNone", "kQ", "kA", "kAkp", "kR", "kX", "kF", "kW", "kRj", "kCQ", "kCA", "kD", "kP1", "kP2", "kP3", /* ORACLE-EDIT รอบ 1 L4: */ "kL"];
+  await fx("KP", async () => {
+    const s = shop("KP"); const DVK = "trips.departure.view", BVK = "trips.booking.view";
+    await mkUser("kv", s.t, "STAFF", [s.u], [DVK, BVK]); await mkUser("kp", s.t, "STAFF", [s.u], [DVK, BVK, "trips.payment.record"]);
+    await mkDep("KP.D", s, "2027-04-20"); await mkDep("KP.T", s, "2027-04-21"); await mkDep("KP.N", s, "2027-04-22");
+    const dep = async (k: string, d: string) => { const b = await mkBk(k, s, d); await payDeposit(b); return b; };
+    for (const k of K_ON_D) await dep(k, "KP.D");
+    await payOk(await mkBk("kPd", s, "KP.D"), ONE); await setAgent(await dep("kAg", "KP.D"));
+    const kc = await mkBk("kCash", s, "KP.D"); V(await call("recordTripPayment", staff(s, addMs(NOW0, MIN)), { bookingId: kc.id, amountSatang: ONE, tender: "CASH", idempotencyKey: `p${hex(6)}` }), "จ่ายเงินสด kCash");
+    for (const k of ["nNone", "nCQ", /* ORACLE-EDIT รอบ 1 L4: */ "nL"]) await dep(k, "KP.N"); await setAgent(await dep("nAg", "KP.N")); await payOk(await mkBk("nPd", s, "KP.N"), ONE);
+    await cancelDepK(s, "KP.D", "EXTERNAL", NOW_C);
+    const t1 = addMs(NOW_C, HOUR);
+    for (const k of ["kQ", "kRj", "kP2"]) V(await pay(B(k), SLIP, t1), `สลิป ${k} (⇒ ร้านคืน = QUOTED)`);
+    for (const k of ["kQ", "kA", "kAkp", "kR", "kX", "kF", "kW", "kRj", "kD", "kPd", "kP1", "kP2", "kP3", "kCash"]) REQ[k] = String(V(await resolve(B(k), "REFUND", addMs(t1, MIN)), `ร้านคืน ${k}`).refundRequestId);
+    for (const [k, st0] of [["kR", "REQUESTED"], ["kX", "EXECUTING"], ["kF", "FAILED"]] as const) await pool.query(`UPDATE "TripRefundRequest" SET status = $2 WHERE id = $1`, [REQ[k], st0]); // แถวตรง (แบบ R6)
+    V(await withdrawSvc(B("kW"), REQ.kW, addMs(t1, 2 * MIN), true), "ถอน kW"); V(await reject(B("kRj"), REQ.kRj, addMs(t1, 2 * MIN)), "ปฏิเสธ kRj");
+    V(await execute(B("kD"), REQ.kD, addMs(t1, 3 * MIN)), "บันทึกโอนคืน kD");
+    await insCustReq(B("kCQ"), "QUOTED", num((await bk(B("kCQ").id)).paidSatang)); await insCustReq(B("kCA"), "APPROVED", num((await bk(B("kCA").id)).paidSatang)); // แถวตรง: คำขอไม่มีป้ายบนรอบที่ร้านยกเลิก (ระบบวันนี้สร้างไม่ได้ — ยกเลิกรอบถอนคำขอเปิดทุกใบ)
+    await insCustReq(B("nCQ"), "QUOTED", num((await bk(B("nCQ").id)).paidSatang)); // แถวตรง: คำขอลูกค้าเปิดบนรอบปกติ
+  });
+  // ORACLE-EDIT รอบ 2 (มติรอบ 12 V1): ร้าน VR (หน่วยที่ 2 VR2 ในร้านเดียวกัน) · ร้าน VS (ร้านอื่น) — การจองมัดจำ + คำขอคืนเต็ม APPROVED บนรอบที่ร้านยกเลิก · รอบปกติ VR.N
+  const V_C = ["vc0", "vc1", "vc2", "vc3", "vc4"], V_D = ["vd0", "vd1", "vd2", "vd3", "vd4", "vd5"];
+  await fx("VR", async () => {
+    const s = shop("VR"); const u2 = rid("uvr2"); const slug2 = `${SLUG}vr2-${STAMP}`;
+    await insertRow("BusinessUnit", { id: u2, tenantId: s.t, type: "TRIPS", name: "หน่วย VR2", slug: slug2, settings: JSON.stringify({ timezone: "Asia/Bangkok" }), updatedAt: new Date() });
+    await mkProd("PVR2", s.t, u2); await setV(s.t, s.owner, [unitSet(u2, "trips.tax.vatRegistered", VATREG), unitSet(u2, "trips.pay.depositPct", 30), unitSet(u2, "trips.pay.balanceDueDaysBefore", 20)]);
+    const s2: Shop = { ...s, tag: "VR2", u: u2, slug: slug2, prod: "PVR2" }; SH.VR2 = s2;
+    await mkDep("VR.D", s, "2027-04-20", { cap: 60 }); await mkDep("VR.N", s, "2027-04-22"); await mkDep("VR2.D", s2, "2027-04-20");
+    const dep = async (k: string, sh: Shop, d: string) => { const b = await mkBk(k, sh, d); await payDeposit(b); return b; };
+    for (const k of ["v1", "v2", ...V_C, ...V_D]) await dep(k, s, "VR.D"); for (const k of ["vn1", "vn2"]) await dep(k, s, "VR.N"); await dep("vw1", s2, "VR2.D");
+    await cancelDepK(s, "VR.D", "EXTERNAL", NOW_C); await cancelDepK(s2, "VR2.D", "EXTERNAL", NOW_C);
+    for (const k of ["v1", "v2", ...V_C, ...V_D, "vw1"]) REQ[k] = String(V(await resolve(B(k), "REFUND", addMs(NOW_C, HOUR)), `ร้านคืน ${k}`).refundRequestId);
+    const x = shop("VS"); await mkDep("VS.D", x, "2027-04-20"); await dep("vx1", x, "VS.D"); await cancelDepK(x, "VS.D", "EXTERNAL", NOW_C);
+    REQ.vx1 = String(V(await resolve(B("vx1"), "REFUND", addMs(NOW_C, HOUR)), "ร้านคืน vx1").refundRequestId);
+  });
+  await fx("JD", async () => {
+    const s = shop("JD"); await mkUser("js", s.t, "STAFF", [s.u], ["trips.departure.view", "trips.departure.status", "trips.booking.view"]);
+    await mkDep("JD.D", s, "2027-04-20"); await payOk(await mkBk("jd1", s, "JD.D"), ONE);
+    await pool.query(`UPDATE "TripDeparture" SET "minPax" = 4 WHERE id = $1`, [D("JD.D")]); // แถวตรง: ต่ำกว่าขั้นต่ำ (กล่องตัดสิน J2)
+  });
+
   // ── ตัวเรนเดอร์ / action (แบบ qc-trips-t1.6) ──
   const req = createRequire(import.meta.url);
   let renderErr = "";
@@ -682,7 +779,7 @@ try {
     console.log(`    ℹ️ ฐานของ b1: ${base?.mode} ${String(base?.sha).slice(0, 9)} · fromT16a2Lane(cancel-departure.ts) = ${fromT16a2Lane(ROOT, SVC)}`);
   });
   await st("PC-6", "[ฐาน] ฟิกซ์เจอร์ข้ออื่นครบ (W K J E C5–C9 D2 X GH CT F M) · สำเนา E/G: แถวผล PENDING 121/250 แถว · ค่าคงที่ที่นั่ง G · แถวข้ามของ E: USD 40 · คำขอเปิด 40 · 3 รุ่นของงาน 40 · การจองไม่ขายแล้ว 1 · c9c รับเกินยอดขาย 420,000 > 410,000 · c6 ย้ายไป C6.2 แล้ว C6.2 ถูกยกเลิก (แถวผล MOVED + PENDING) · x5p คำขอ APPROVED", async () => {
-    const miss = Object.entries(fxErr); ok(miss.length === 0 && !setupErr, `ฟิกซ์เจอร์ล้ม: ${setupErr || miss.map(([k, v]) => `${k}: ${v.slice(0, 120)}`).join(" · ")}`);
+    const miss = Object.entries(fxErr).filter(([k]) => !["PG", "KP", "JD", "VR", "VS"].includes(k)); ok(miss.length === 0 && !setupErr, `ฟิกซ์เจอร์ล้ม: ${setupErr || miss.map(([k, v]) => `${k}: ${v.slice(0, 120)}`).join(" · ")}`);
     const bad: string[] = []; const cnt = async (d: string) => (await q<{ n: number }>(`SELECT count(*)::int AS n FROM "TripDepartureCancelOutcome" WHERE "departureId" = $1 AND choice = 'PENDING'`, [d]))[0]?.n;
     if ((await cnt(D("E.1"))) !== 121 || (await cnt(D("G.D"))) !== 250) bad.push(`แถวผล E ${await cnt(D("E.1"))} G ${await cnt(D("G.D"))}`);
     await seatInv(D("G.D"), "G");
@@ -714,11 +811,12 @@ try {
   // ═══════════════ S. ไฟล์ · ขอบเขต · โค้ด ═══════════════
   console.log("\n── S: ไฟล์ · ขอบเขต · โค้ด ──");
   const base = t16bBaseOf(ROOT);
-  const addedLines = (f: string): string[] => base ? git(["diff", "-U0", base.sha, "--", f]).split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++")).map((l) => l.slice(1)) : [];
+  const b1Range = (): string[] => (base ? [base.sha, ...(base.head ? [base.head] : [])] : []); // ORACLE T1.6b2: ระยะ b2 ⇒ ช่วงงาน b1 ที่ตรึง
+  const addedLines = (f: string): string[] => base ? git(["diff", "-U0", ...b1Range(), "--", f]).split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++")).map((l) => l.slice(1)) : [];
   const B1_SRC = [SVC, CORE, JOBS, MINUTE, MOD + "index.ts", MOD + "booking-screens.ts", COMP];
   await st("S-1", "[โค้ด] ขอบเขต §8.1 [b1] (ฐาน = ปลาย a2 ที่รับ ก่อน a2 รวม · merge-base หลังรวม): ทุกไฟล์ที่ต่างอยู่ในตาราง b1 และในงบ · ห้ามแตะ prisma/core/refund.ts/money.ts/booking.ts/capacity*/pdpa/notify*/outbox-consumers/money-actions/trips-self*/api/โมดูลอื่น · ไม่มีไฟล์ใหม่ใน src (ด่านกันถอย — เขียวได้ก่อนสร้าง)", () => {
     const p = t16bScopeProblems(ROOT); ok(p.length === 0, p.slice(0, 8).join(" · "));
-    const nw = base ? git(["diff", "--name-only", "--diff-filter=A", base.sha, "--", "src"]).split("\n").filter(Boolean) : ["?"]; const ut = git(["ls-files", "--others", "--exclude-standard", "--", "src"]).split("\n").filter(Boolean);
+    const nw = base ? git(["diff", "--name-only", "--diff-filter=A", ...b1Range(), "--", "src"]).split("\n").filter(Boolean) : ["?"]; const ut = base?.head ? [] : git(["ls-files", "--others", "--exclude-standard", "--", "src"]).split("\n").filter(Boolean); // ORACLE T1.6b2: ไฟล์ใหม่ของ b2 ตรวจที่ S2-1
     ok(nw.length === 0 && ut.length === 0, `ไฟล์ใหม่ใน src: ${[...nw, ...ut].join(", ")}`);
   });
   await st("S-2", "[โค้ด] ของที่ต้องมี: facade ส่งออก runDepartureCancelDefault defaultRefundKeyOf depCancelReconOf DEFAULT_GEN_CAP DEFAULT_COOLDOWN_MS · cancel-departure.ts ส่งออก defaultEligibleSql defaultResolveOne · ไฟล์ b1 ทุกตัวที่ต้องแตะมีบรรทัดเพิ่ม (cancel-departure*.ts jobs.ts minute-jobs.ts index.ts DepartureCancel.tsx trips.json)", () => {
@@ -727,6 +825,18 @@ try {
     for (const f of [SVC, CORE, JOBS, MINUTE, MOD + "index.ts", COMP, "src/messages/th/trips.json", "src/messages/en/trips.json"]) if (!addedLines(f).some((l) => l.trim())) miss.push(`ไม่แตะ ${f.split("/").pop()}`);
     need(miss.length === 0, `ยังไม่มี ${miss.join(" ")}`);
   });
+  /** ORACLE-EDIT T1.6b2 รอบ 2 (มติรอบ 12 V1): money.ts ได้ข้อยกเว้นเฉพาะบรรทัด V1 — เทียบ merge-base(HEAD, session/trips): เพิ่ม ≤ 4 · ลบ 0 · ทุกบรรทัดอยู่ใน payTx · มี referenceUsedOf + REFERENCE_ALREADY_USED · ไม่มี INSERT/SET เงิน */
+  const v1MoneyCheck = (): { ok: boolean; changed: boolean; why: string } => {
+    const f = MOD + "money.ts"; const mb0 = git(["merge-base", "HEAD", "session/trips"]).trim(); const d = mb0 ? git(["diff", "-U0", mb0, "--", f]) : "";
+    if (!d.trim()) return { ok: true, changed: false, why: "money.ts ไม่ต่างจากฐาน" };
+    const ls = d.split("\n"); const add = ls.filter((l) => l.startsWith("+") && !l.startsWith("+++")).map((l) => l.slice(1)); const del = ls.filter((l) => l.startsWith("-") && !l.startsWith("---"));
+    const nums: number[] = []; for (const m of d.matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm)) { const st0 = Number(m[1]), n = m[2] === undefined ? 1 : Number(m[2]); for (let i = 0; i < n; i++) nums.push(st0 + i); }
+    const cur = read(f).split("\n"); const a = cur.findIndex((l) => /^async function payTx\(/.test(l)) + 1; const e = cur.findIndex((l, i) => i >= a && /^(export\s+)?(async\s+)?function\s/.test(l)) + 1;
+    const code = stripComments(add.join("\n"));
+    const bad = [del.length ? `ลบ ${del.length}` : "", add.length > 4 ? `เพิ่ม ${add.length} > 4` : "", a > 0 && e > a && nums.every((n) => n > a && n < e) ? "" : `บรรทัด ${fmt(nums)} ไม่อยู่ใน payTx (${a}–${e})`,
+      /referenceUsedOf\(/.test(code) && /REFERENCE_ALREADY_USED/.test(code) ? "" : "ไม่มี referenceUsedOf/REFERENCE_ALREADY_USED", /INSERT\s+INTO|\bSET\b/i.test(code) ? "มี INSERT/SET" : ""].filter(Boolean);
+    return { ok: bad.length === 0, changed: true, why: bad.join(" · ") || `V1 ${add.length} บรรทัดใน payTx` };
+  };
   await st("S-3", "[โค้ด] ทางเงินที่เดียว (§2 · ข้อสอบ S ของใบ): บรรทัดที่ b1 เพิ่มไม่มี INSERT TripMoneyEvent / เขียน refundedSatang manualDeltaSatang deductions(ไม่ว่าง) / INSERT TripRefundRequest ตรง / import account pos notify / AT TIME ZONE / now() CURRENT_TIMESTAMP · refund.ts money.ts ไม่ต่างจากฐาน (ด่านกันถอย — เขียวได้ก่อนสร้าง)", () => {
     const bad: string[] = [];
     for (const f of [SVC, CORE, JOBS, MINUTE]) {
@@ -739,7 +849,15 @@ try {
       if (/AT\s+TIME\s+ZONE/i.test(add)) bad.push(`${f}: AT TIME ZONE`);
       if (/\bnow\(\)|CURRENT_TIMESTAMP|clock_timestamp|statement_timestamp/i.test(add)) bad.push(`${f}: นาฬิกาฐาน`);
     }
-    for (const f of [MOD + "refund.ts", MOD + "money.ts", MOD + "money-core.ts", MOD + "booking.ts", "src/lib/outbox-consumers.ts", MOD + "money-actions.ts"]) if (base && git(["diff", "--name-only", base.sha, "--", f]).trim()) bad.push(`แตะ ${f}`);
+    // ORACLE-EDIT T1.6b2 รอบ 1 (มติรอบ 11): (ก) งานของ b1 = ช่วงตรึง (b1Range) · (ข) ต้นไม้ปัจจุบันเทียบ merge-base(HEAD, session/trips): ไฟล์ที่ตรงกับ session/trips ไม่นับ · ไฟล์ของเลนอื่นรับเฉพาะผ่าน fromA14Lane/fromT19Lane/fromW15Lane (เกินงบยังนับ) · ไม่มีเลนใดรับ refund.ts ⇒ ยังแดง
+    const fromW15 = asRec(W15I.mod)?.fromW15Lane as AnyFn | undefined;
+    const otherLane = (f: string) => fromA14Lane(ROOT, f) || fromT19Lane(ROOT, f) || (typeof fromW15 === "function" && fromW15(ROOT, f) === true);
+    const mb = git(["merge-base", "HEAD", "session/trips"]).trim(); const sess = (f: string) => git(["diff", "--name-only", "session/trips", "--", f]).trim() === "";
+    for (const f of [MOD + "refund.ts", MOD + "money.ts", MOD + "money-core.ts", MOD + "booking.ts", "src/lib/outbox-consumers.ts", MOD + "money-actions.ts"]) {
+      if (base && git(["diff", "--name-only", ...b1Range(), "--", f]).trim()) bad.push(`b1 แตะ ${f}`);
+      if (mb && git(["diff", "--name-only", mb, "--", f]).trim() && !sess(f) && !otherLane(f) && !(f === MOD + "money.ts" && v1MoneyCheck().ok)) bad.push(`แตะ ${f} (ไม่ใช่ของเลนอื่นในงบ${f === MOD + "money.ts" ? ` · V1: ${v1MoneyCheck().why}` : ""})`); // มติรอบ 12: money.ts เฉพาะบรรทัด V1
+    }
+    if (otherLane(MOD + "refund.ts") && !git(["diff", "--name-only", mb, "--", MOD + "refund.ts"]).trim()) console.log("    ℹ️ ตัวช่วยเลนอื่นรับ refund.ts ที่ไม่ต่าง (ไม่มีผล)");
     ok(bad.length === 0, bad.join(" · "));
   });
   await st("S-4", "[โค้ด] minute-jobs ลงทะเบียน trips.departureCancelDefault: everyMinutes 15 · cadence \"minute\" · โหลด facade trips ตอนรัน · ส่ง signal + deadline (§1.7)", () => {
@@ -768,6 +886,8 @@ try {
   await st("S-7", "[โค้ด] ข้อความ b1 ใหม่ (th/en เทียบฐานของ b1): มีคีย์ใหม่ · คีย์สองภาษาเท่ากัน · ไม่มี อัตโนมัติ/automatic · ไม่มีรหัสดิบ · อังกฤษไม่มีอักษรไทย · มีถ้อยคำตามใบ: \"แจ้งลูกค้าเอง\" (§6.1/§6.2) · \"ร้านต้องตัดสิน\" (§6.2) · \"ระบบจะไม่ยื่นคืนเงินใหม่จนถึง\" (§4)", () => {
     const bj = (f: string) => { try { return flat(parseJson(git(["show", `${base?.sha}:${f}`]))); } catch { return {}; } };
     const bth = bj("src/messages/th/trips.json"), ben = bj("src/messages/en/trips.json");
+    const hj = (f: string, cur: Record<string, string>) => (base?.head ? (() => { try { return flat(parseJson(git(["show", `${base.head}:${f}`]))); } catch { return {}; } })() : cur); // ORACLE T1.6b2: ข้อความของ b1 ที่ตรึง
+    const fth = hj("src/messages/th/trips.json", fthCur), fen = hj("src/messages/en/trips.json", fenCur);
     const nth = Object.keys(fth).filter((k) => !(k in bth)), nen = Object.keys(fen).filter((k) => !(k in ben)); need(nth.length > 0, "ยังไม่มีข้อความใหม่ของ b1");
     eq([...nth].sort(), [...nen].sort(), "คีย์ใหม่ th/en"); const bad: string[] = [];
     for (const k of nth) { const a = fth[k] ?? "", b = fen[k] ?? ""; if (/อัตโนมัติ/.test(a) || /automatic/i.test(b)) bad.push(`${k}: อัตโนมัติ`); for (const c of RAW_CODES) if (a.includes(c) || b.includes(c)) bad.push(`${k}: รหัสดิบ ${c}`); if (THAI.test(b)) bad.push(`${k}: อังกฤษมีอักษรไทย`); }
@@ -808,6 +928,70 @@ try {
     ok(bad.length === 0, bad.join(" · "));
   });
   groupLine("P");
+
+  // ═══════════════ ORACLE T1.6b2 รอบ 0 — ตัวช่วยหน้าลูกค้า + ภาพก่อนงาน (ต้องอยู่ก่อน JB-1: §2.1 ก่อน/หลังเส้นตาย ก่อนงานรัน) ═══════════════
+  const BKC = await tryImport("@/lib/platform/trips-book-core");
+  const BKS = await tryImport("@/lib/platform/trips-book");
+  const PUBI = await tryImport("@/lib/platform/trips-public");
+  const BRC = await tryImport("@/components/book/BookReservation");
+  const BPR = await tryImport("@/components/book/BookPrices");
+  const BI18 = await tryImport("@/components/book/book-i18n");
+  const TSH = await tryImport("@/components/trips/trips-shared");
+  const B2 = typeof BKC.mod?.bookDepCancelOf === "function";
+  console.log(`  ℹ️ b2 ${B2 ? "สร้างแล้ว (trips-book-core มี bookDepCancelOf)" : "ยังไม่สร้าง — ข้อของ b2 จะแดงแบบ notBuilt"} · ระยะเลน ${t16bPhase(ROOT)}`);
+  /** เงื่อนไขของสิ่งที่ b2 ต้องสร้าง: b2 ยังไม่สร้าง ⇒ notBuilt · สร้างแล้ว ⇒ แดงจริง */
+  const need2 = (cond: unknown, why: string) => { if (!cond) { if (!B2) nb(why); throw new AssertFail(why); } };
+  let ipN = 0;
+  const nextIp = () => { ipN++; const ip = `100.73.${(ipN >> 8) & 255}.${ipN & 255}`; const f = PUBI.mod?.bookClientKey; if (typeof f === "function") usedClientKeys.push(String((f as AnyFn)(ip))); return ip; };
+  /** openBookReservation จริง (นาฬิกาฉีด) ⇒ { ok, vm } | ผิด */
+  const openRes = async (b: Bk, now: Date, lang: "th" | "en" = "th"): Promise<Rec> => {
+    const f = BKS.mod?.openBookReservation; if (typeof f !== "function") return { ok: "NONE", e: `ไม่มี openBookReservation (${BKS.err.slice(0, 80)})` };
+    const ck = typeof PUBI.mod?.bookClientKey === "function" ? String((PUBI.mod.bookClientKey as AnyFn)(nextIp())) : null;
+    try { return asRec(await (f as AnyFn)({ shop: b.shop.shopSlug, token: b.token, lang, acceptLanguage: lang, clientKey: ck }, { now })) ?? { ok: "NONE" }; } catch (e) { return { ok: "THROW", e: errMsg(e) }; }
+  };
+  /** BookReservation จริงกับ vm ของบริการ (ไม่ผ่าน page.tsx · หน้าจริงตรวจที่ pageHtml) */
+  const resComp = (vm: Rec, b: Bk): string => {
+    ok(RX, `เรนเดอร์ไม่ได้ (${renderErr})`); const C = BRC.mod?.BookReservation; ok(typeof C === "function", `ไม่มี BookReservation (${BRC.err.slice(0, 80)})`);
+    const home = `/book/${b.shop.shopSlug}`; const frame = { locale: vm.locale, homeHref: home, langHrefs: { th: `${home}/my/${b.token}?lang=th`, en: `${home}/my/${b.token}?lang=en` } };
+    return String((RX?.rds.renderToStaticMarkup as AnyFn)((RX?.react.createElement as AnyFn)(C, { vm, frame })));
+  };
+  const inPublic = async (path: string, search: string, hdrs: Record<string, string>, g: () => unknown): Promise<unknown> => {
+    ok(asRec(nextWork?.workAsyncStorage) && asRec(nextWorkUnit?.workUnitAsyncStorage) && typeof nextCookies?.RequestCookies === "function", "ตั้งขอบเขตคำขอของ Next ไม่ได้");
+    const reqq = new Request(`http://qc.local${path}${search}`, { headers: { "user-agent": "qc-t16b2", ...hdrs } });
+    const jar = new (nextCookies?.RequestCookies as new (h: Headers) => unknown)(reqq.headers);
+    const workStore = { route: path, page: `${path}/page`, forceStatic: false, dynamicShouldError: false, isStaticGeneration: false, fallbackRouteParams: null, incrementalCache: {}, pendingRevalidatedTags: [] };
+    const unitStore = { type: "request", phase: "render", implicitTags: [], cookies: jar, mutableCookies: jar, userspaceMutableCookies: jar, headers: reqq.headers, draftMode: undefined, rootParams: {}, url: { pathname: path, search } };
+    const run = (s0: Rec | null, store: unknown, h: () => unknown) => (s0?.run as (st1: unknown, h1: () => unknown) => unknown).call(s0, store, h);
+    return run(asRec(nextWork?.workAsyncStorage), workStore, () => run(asRec(nextWorkUnit?.workUnitAsyncStorage), unitStore, g));
+  };
+  /** หน้า /book/[shop]/my/[token] จริง (page.tsx · นาฬิกาจริง · ไม่มี JS) */
+  const pageHtml = async (b: Bk, sp: Record<string, string> = {}): Promise<string> => {
+    const PRES = await tryImport("@/app/book/[shop]/my/[token]/page"); const Page = PRES.mod?.default; ok(typeof Page === "function", `โหลดหน้า my/[token] ไม่ได้ (${PRES.err.slice(0, 100)})`); ok(RX, `เรนเดอร์ไม่ได้ (${renderErr})`);
+    const search = Object.keys(sp).length ? `?${new URLSearchParams(sp)}` : ""; let el: unknown;
+    try { el = await inPublic(`/book/${b.shop.shopSlug}/my/${b.token}`, search, { "x-real-ip": nextIp(), "accept-language": sp.lang ?? "th" }, () => (Page as AnyFn)({ params: Promise.resolve({ shop: b.shop.shopSlug, token: b.token }), searchParams: Promise.resolve(sp) })); }
+    catch (e) { throw new AssertFail(`หน้าลูกค้า ${b.key} throw: ${errMsg(e).slice(0, 100)} ${String(asRec(e)?.digest ?? "")}`); }
+    return String((RX?.rds.renderToStaticMarkup as AnyFn)(el));
+  };
+  type Cap = { at: string; key: string; lang: "th" | "en"; r: Rec; html: string };
+  const CAPS: Cap[] = [];
+  const capture = async (at: string, now: Date, keys: string[], langs: ("th" | "en")[] = ["th", "en"]) => {
+    for (const k of keys) for (const L of langs) {
+      const b = BK[k]; if (!b) { CAPS.push({ at, key: k, lang: L, r: { ok: "NOFX" }, html: "" }); continue; }
+      const r = await openRes(b, now, L); let html = "";
+      if (r.ok === true) { try { html = resComp(asRec(r.vm) ?? {}, b); } catch (e) { html = `RENDER_ERR ${errMsg(e)}`; } }
+      CAPS.push({ at, key: k, lang: L, r, html });
+    }
+  };
+  const E_KEYS = ["e1", "e2", "e3", "e4", "e5", "e6", "e7", "e8", "e9", "e10", "e11", "e12"];
+  const T_PRE = addMs(NOW_C, 3 * HOUR);
+  if (!fxErr.A && !setupErr) {
+    try {
+      await capture("pre", T_PRE, E_KEYS); // ก่อนเส้นตาย (e5 ย้ายแล้ว · e6 โอนคืนแล้ว)
+      await capture("edge0", new Date(DECIDE_BY), ["e1", "e3"], ["th"]); await capture("edge1", addMs(DECIDE_BY, 1), ["e1", "e3"], ["th"]); // ขอบเส้นตาย
+      await capture("overdue", NOW_J1, E_KEYS); // เลยเส้นตาย ก่อนงานรัน
+      if (!fxErr.J) { await capture("tzedge0", new Date(DECIDE_BY_TOKYO), ["j1"], ["th"]); await capture("tzedge1", addMs(DECIDE_BY_TOKYO, 1), ["j1"], ["th"]); } // ORACLE-EDIT รอบ 1 N2: หน่วยโตเกียวที่ขอบเส้นตาย (ก่อน JB-3 ปิด j1)
+    } catch (e) { console.log(`  ⚠️ ภาพก่อนงาน (b2): ${errMsg(e)}`); }
+  }
 
   // ═══════════════ JB. งานเลยเส้นตาย ═══════════════
   console.log("\n── JB: งานเลยเส้นตาย (§1 · §2) ──");
@@ -1632,6 +1816,703 @@ try {
   });
   groupLine("S8R");
 
+  // ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════
+  // ═══ ORACLE T1.6b2 รอบ 0 (ผู้เขียนข้อสอบ · 4 ธ.ค. 2569 · ใบ T1.6b §5 §6.3 §8.1 T1.6b2 §9 PG2/J + มติผู้คุมรอบ 9 K1–K4) ═══
+  // ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════
+  const tx2 = (frag: string) => decode(frag.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+  const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const BOOK: Record<"th" | "en", Record<string, string>> = { th: flat(parseJson(read("src/messages/th/book.json"))), en: flat(parseJson(read("src/messages/en/book.json"))) };
+  const DCK = (k: string) => `res.depCancel.${k}`;
+  /** ข้อความของคีย์ §5.5 เป็น regex (ตัวแปร {x} = อะไรก็ได้) · ไม่มีคีย์ ⇒ null */
+  const tplRe = (L: "th" | "en", key: string): RegExp | null => { const v = BOOK[L][DCK(key)]; return typeof v === "string" && v.trim() ? new RegExp(v.split(/\{[^}]+\}/).map((p) => esc(p.replace(/\s+/g, " ").trim())).join("[\\s\\S]*?")) : null; };
+  const bt = (L: "th" | "en"): AnyFn => { const f = BI18.mod?.bookT; ok(typeof f === "function", "ไม่มี bookT"); return (f as AnyFn)(L) as AnyFn; };
+  const bMoney = (L: "th" | "en", satang: number): string => { const f = BPR.mod?.bookMoney; ok(typeof f === "function", "ไม่มี bookMoney"); return decode(String((f as AnyFn)(bt(L), satang))); };
+  const fYmd = (L: "th" | "en", ymd: string, wd = true): string => { const f = TSH.mod?.formatYmd, n = BI18.mod?.bookDateNames; ok(typeof f === "function" && typeof n === "function", "ไม่มี formatYmd/bookDateNames"); return String((f as AnyFn)(ymd, (n as AnyFn)(L), wd)); };
+  const ymdTz = (d: unknown, tz: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(isoOf(d)));
+  type DcExp = { state: string; heldSatang: number; canMove: boolean; decideByDate: string | null; refundSatang: number | null; kind: string } | null;
+  const X = (state: string, heldSatang: number, o: { refund?: number; decide?: string; canMove?: boolean; kind?: string } = {}): DcExp => ({ state, heldSatang, canMove: o.canMove ?? true, decideByDate: o.decide ?? null, refundSatang: o.refund ?? null, kind: o.kind ?? "EXTERNAL" });
+  const DC_FIELDS = ["state", "heldSatang", "canMove", "decideByDate", "refundSatang", "kind"] as const;
+  const pickDc = (v: unknown): Rec | null => { const r = asRec(v); return r ? Object.fromEntries(DC_FIELDS.map((k) => [k, r[k] ?? null])) : null; };
+  const PARTS: Record<string, string[]> = { PENDING: ["title", "reason", "money", "next", "deadline", "ask"], OVERDUE: ["title", "reason", "money", "status", "ask"], REFUND_REVIEW: ["title", "reason", "status", "ask"], REFUND_APPROVED: ["title", "reason", "status", "ask"], REFUND_DONE: ["title", "reason", "status", "ask"], CLOSED: ["title", "reason", "status", "ask"], AGENT: ["title", "reason", "status"] };
+  const ALL_PARTS = ["title", "reason", "money", "next", "deadline", "status", "ask"];
+  const statusKeyOf = (e: NonNullable<DcExp>): string => ({ OVERDUE: e.heldSatang > 0 ? "overdue" : "overdueNoMoney", REFUND_REVIEW: "review", REFUND_APPROVED: "approved", REFUND_DONE: "done", CLOSED: "closed", AGENT: "agent" } as Record<string, string>)[e.state] ?? "";
+  /** §5.4 "ไม่มีใน HTML เลย" — testid ต้องห้าม (prefix) */
+  const FORBID_IDS = ["book-voucher", "book-pay", "book-todo", "book-cancel", "book-manage", "book-res-cancelled", "book-res-ended", "book-res-expired", "book-res-late", "book-verify", "book-self", "book-refund-status", "book-full", "book-res-rehold"];
+  const forbidRe = new RegExp(`data-testid="(${FORBID_IDS.map(esc).join("|")})[^"]*"`, "g");
+  /** รายการต้องห้าม §5.4 + PDPA §8.4 ของหน้าหนึ่งหน้า (ตัวตรวจเดียวกันใช้กับตัวควบคุม) */
+  const forbiddenIn = (html: string, ctx: { b: Bk; reqIds: string[]; reasons: string[]; otherDates: string[] }): string[] => {
+    const bad: string[] = []; const text = tx2(html);
+    for (const m of html.matchAll(forbidRe)) bad.push(`testid ${m[1]}…`);
+    if (html.includes("data:image/")) bad.push("data:image/");
+    for (const id of ctx.reqIds) if (id && html.includes(id)) bad.push(`เลขคำขอ ${id.slice(0, 12)}`);
+    for (const r of ctx.reasons) if (r && text.includes(r)) bad.push(`เหตุที่ร้านพิมพ์ "${r.slice(0, 20)}"`);
+    if (text.includes("ผู้ทดสอบ")) bad.push("ชื่อพนักงาน");
+    if (ctx.b.name && text.includes(ctx.b.name)) bad.push("ชื่อผู้จอง"); if (ctx.b.phone && html.includes(ctx.b.phone)) bad.push("เบอร์ผู้จอง");
+    for (const d of ctx.otherDates) if (d && text.includes(d)) bad.push(`วันของรอบอื่น "${d}"`);
+    return [...new Set(bad)];
+  };
+  const ctxOfBk = async (b: Bk, L: "th" | "en") => {
+    const cur = String((await bk(b.id)).departureId ?? b.dep); const prod = String((await depRow(cur)).productId ?? "");
+    const others = await q<{ localDate: unknown }>(`SELECT "localDate" FROM "TripDeparture" WHERE "productId" = $1 AND id <> $2`, [prod, cur]);
+    const otherDates = others.flatMap((o) => { const y = isoOf(o.localDate).slice(0, 10); return [y, fYmd(L, y, false)]; });
+    const reqIds = (await reqs(b.id)).map((r) => String(r.id));
+    const reasons = (await q<{ r: string | null }>(`SELECT "cancelReason" AS r FROM "TripDeparture" WHERE id IN (SELECT "departureId" FROM "TripDepartureCancelOutcome" WHERE "bookingId" = $1)`, [b.id])).map((x) => String(x.r ?? "")).concat([WITHDRAW_REASON]);
+    return { b, reqIds, reasons, otherDates };
+  };
+  /** ส่วนตามตาราง §5.4 ของ state ที่คาด + ข้อความตามคีย์ §5.5 + ไม่มีองค์ประกอบโต้ตอบ */
+  /** ORACLE-EDIT T1.6b2 รอบ 1 (มติรอบ 11 PG2-1): อักษรไทยในถ้อยคำเท่านั้น — ข้อมูลร้าน (ชื่อร้าน/ช่องทางติดต่อที่แทนใน {contact}) ถูกตัดออกก่อนตรวจ */
+  const thaiWording = (text: string, data: string[]): boolean => { let t0 = text; for (const d of data.filter(Boolean).sort((a, b) => b.length - a.length)) t0 = t0.split(d).join(" "); return THAI.test(t0); };
+  const shopData = async (b: Bk): Promise<string[]> => [String((await q<{ name: string }>(`SELECT name FROM "Tenant" WHERE id = $1`, [b.shop.t]))[0]?.name ?? "")];
+  const blockProblems = (html: string, e: NonNullable<DcExp>, L: "th" | "en", b: Bk, contact: boolean, data: string[] = []): string[] => {
+    const bad: string[] = []; const blk = byTestid(html, "book-res-depcancel");
+    if (!blk) return ["ไม่มี book-res-depcancel"];
+    const open = blk.slice(0, blk.indexOf(">") + 1);
+    if (!/role="status"/.test(open)) bad.push("ไม่มี role=status");
+    if (!open.includes(`data-state="${e.state}"`)) bad.push(`data-state ${/data-state="([^"]*)"/.exec(open)?.[1]} ≠ ${e.state}`);
+    if (!open.includes(`data-kind="${e.kind}"`)) bad.push(`data-kind ${/data-kind="([^"]*)"/.exec(open)?.[1]} ≠ ${e.kind}`);
+    const root = byTestid(html, "book-res"); if (!root.slice(0, root.indexOf(">") + 1).includes(`data-depcancel="${e.state}"`)) bad.push("book-res ไม่มี data-depcancel");
+    if (/<(form|button|input|select|textarea|script)\b/i.test(blk)) bad.push("มีองค์ประกอบโต้ตอบ/สคริปต์ในก้อน");
+    const want = (PARTS[e.state] ?? []).filter((p) => !(p === "next" && e.state === "PENDING" && e.heldSatang === 0 && !e.canMove)); // มติรอบ 10 L8(ก): ไม่มีเงิน + ไม่มี MOVE_DATE ⇒ ไม่มี -next
+    for (const p of ALL_PARTS) { const present = has(blk, `book-res-depcancel-${p}`); if (want.includes(p) && !present) bad.push(`ขาด -${p}`); if (!want.includes(p) && present) bad.push(`เกิน -${p}`); }
+    const sec = (p: string) => tx2(byTestid(blk, `book-res-depcancel-${p}`));
+    const must = (p: string, key: string, extra: string[] = []) => { if (!want.includes(p)) return; const re = tplRe(L, key); const t0 = sec(p); if (!re) bad.push(`ไม่มีคีย์ ${DCK(key)} (${L})`); else if (!re.test(t0)) bad.push(`-${p} ≠ ${key}: "${t0.slice(0, 90)}"`); for (const x of extra) if (!t0.includes(x)) bad.push(`-${p} ไม่มี "${x}"`); };
+    must("title", "title"); must("reason", `kind.${e.kind}`);
+    const rs = byTestid(blk, "book-res-depcancel-reason"); if (rs && !rs.slice(0, rs.indexOf(">") + 1).includes(`data-kind="${e.kind}"`)) bad.push("-reason ไม่มี data-kind");
+    must("money", e.heldSatang > 0 ? "money" : "noMoney", e.heldSatang > 0 ? [bMoney(L, e.heldSatang)] : []);
+    must("next", e.canMove ? `${e.heldSatang > 0 ? "nextMove" : "nextMoveNoMoney"}${contact ? "" : "NoContact"}` : "nextRefund", e.canMove ? [b.code] : []); // มติรอบ 12 V4: ไม่มีช่องทางติดต่อ ⇒ คีย์ NoContact (เงื่อนไขเดียวกับ ask)
+    must("deadline", e.heldSatang > 0 ? "deadline" : "deadlineNoMoney");
+    if (want.includes("status")) { const sk = statusKeyOf(e); const st0 = byTestid(blk, "book-res-depcancel-status"); if (!st0.slice(0, st0.indexOf(">") + 1).includes(`data-state="${sk}"`)) bad.push(`-status data-state ≠ ${sk}`); must("status", sk, e.refundSatang !== null ? [bMoney(L, e.refundSatang)] : []); }
+    must("ask", contact ? "ask" : "askNoContact", [b.code]);
+    if (L === "en" && thaiWording(tx2(blk), data)) bad.push("ถ้อยคำอังกฤษมีอักษรไทย (หลังตัดข้อมูลร้าน)");
+    if (!has(html, "book-res-code")) bad.push("หัวไม่มีรหัสการจอง");
+    return bad;
+  };
+  const dcOf = (r: Rec): { has: boolean; dc: Rec | null } => { const vm = asRec(r.vm) ?? {}; return { has: "depCancel" in vm, dc: asRec(vm.depCancel) }; };
+
+  // ═══════════════ PG2 — หน้าลูกค้า my/[token] (§5 · J6) ═══════════════
+  console.log("\n── PG2: หน้าลูกค้าหลังร้านยกเลิกรอบ (§5 · b2) ──");
+  if (!fxErr.A && !setupErr && jb14Done) { try { await capture("end", T_CARD, E_KEYS); if (BK.c6) await capture("end", T_CARD, ["c6"]); } catch (e) { console.log(`  ⚠️ ภาพหลังงาน (b2): ${errMsg(e)}`); } }
+  const dBy = "2027-04-17";
+  const dEy = BK.e10 ? ymdTz((await depRow(D("A.E")).catch(() => ({} as Rec))).cancelDecideBy, "Asia/Bangkok") : "";
+  const EXP: Record<string, Record<string, DcExp>> = {
+    pre: { e1: X("PENDING", ONE, { decide: dBy }), e2: X("PENDING", DEP_TRIP2, { decide: dBy }), e3: X("PENDING", 0, { decide: dBy }), e4: X("PENDING", E4_TOTAL, { decide: dBy }), e5: null, e6: X("REFUND_DONE", 0, { refund: ONE }),
+      e7: X("AGENT", 0), e8: X("AGENT", AGENCY_E8), e9: X("PENDING", ONE, { decide: dBy }), e10: X("PENDING", ONE, { decide: dEy }), e11: null, e12: X("PENDING", DEP_ALL1, { decide: dBy }) },
+    edge0: { e1: X("PENDING", ONE, { decide: dBy }), e3: X("PENDING", 0, { decide: dBy }) },
+    edge1: { e1: X("OVERDUE", ONE), e3: X("OVERDUE", 0) },
+    overdue: { e1: X("OVERDUE", ONE), e2: X("OVERDUE", DEP_TRIP2), e3: X("OVERDUE", 0), e4: X("OVERDUE", E4_TOTAL), e5: null, e6: X("REFUND_DONE", 0, { refund: ONE }), e7: X("AGENT", 0), e8: X("AGENT", AGENCY_E8),
+      e9: X("OVERDUE", ONE), e10: X("PENDING", ONE, { decide: dEy }), e11: null, e12: X("OVERDUE", DEP_ALL1) },
+    end: { e1: X("REFUND_APPROVED", ONE, { refund: ONE }), e2: X("REFUND_APPROVED", DEP_TRIP2, { refund: DEP_TRIP2 }), e3: X("CLOSED", 0), e4: X("REFUND_REVIEW", E4_TOTAL, { refund: E4_TOTAL }), e5: null, e6: X("REFUND_DONE", 0, { refund: ONE }),
+      e7: X("CLOSED", 0), e8: X("AGENT", AGENCY_E8), e9: X("REFUND_APPROVED", ONE, { refund: ONE }), e10: X("PENDING", ONE, { decide: dEy }), e11: null, e12: X("REFUND_REVIEW", E4_TOTAL, { refund: E4_TOTAL }) },
+  };
+  /** ตัวตรวจหนึ่งภาพ (VM + HTML ของ BookReservation จริง) */
+  const capProblems = async (c: Cap, e: DcExp): Promise<string[]> => {
+    if (c.r.ok !== true) return [`${c.at}/${c.key}/${c.lang}: บริการ ${fmt(c.r).slice(0, 120)}`];
+    const { has: hasField, dc } = dcOf(c.r); const b = B(c.key); const vm = asRec(c.r.vm) ?? {}; const tag = `${c.at}/${c.key}/${c.lang}`;
+    if (!hasField) need2(false, `BookReservationVM ยังไม่มีช่อง depCancel (${tag})`);
+    if (e === null) {
+      const bad: string[] = []; if (dc !== null) bad.push(`${tag}: depCancel ต้อง null ได้ ${fmt(pickDc(dc))}`);
+      if (has(c.html, "book-res-depcancel")) bad.push(`${tag}: มีก้อน depcancel`);
+      if (vm.state !== "VOUCHER" || !has(c.html, "book-voucher-qr")) bad.push(`${tag}: ไม่มีวอเชอร์ (state ${vm.state})`);
+      return bad;
+    }
+    const bad: string[] = [];
+    if (!isDeepStrictEqual(pickDc(dc), pickDc(e))) bad.push(`${tag}: depCancel ${fmt(pickDc(dc))} ≠ ${fmt(pickDc(e))}`);
+    if (vm.voucher !== null || vm.pay !== null || asArr(vm.todo).length || asArr(vm.cancelRows).length || asArr(vm.cancelUntil).length || num(vm.outstandingSatang) !== 0 || vm.selfVerifyNonce !== null || vm.expired !== null) bad.push(`${tag}: vm ยังมีวอเชอร์/จ่าย/สิ่งที่ต้องทำ/ตารางคืน/ยอดค้าง/nonce (${fmt([!!vm.voucher, !!vm.pay, asArr(vm.todo).length, asArr(vm.cancelRows).length, vm.outstandingSatang])})`);
+    const mg = asRec(vm.manage); if (!mg || mg.cancel !== null || mg.block !== "ENDED" || mg.refund !== null) bad.push(`${tag}: manage ${fmt(mg)} ≠ { cancel null · ENDED · refund null }`);
+    for (const x of forbiddenIn(c.html, await ctxOfBk(b, c.lang))) bad.push(`${tag}: ต้องห้าม ${x}`);
+    for (const x of blockProblems(c.html, e, c.lang, b, false, await shopData(b))) bad.push(`${tag}: ${x}`);
+    return bad;
+  };
+  const runCaps = async (ats: string[], keys?: string[]) => {
+    const bad: string[] = []; let n = 0;
+    for (const c of CAPS) { if (!ats.includes(c.at) || (keys && !keys.includes(c.key))) continue; const e = EXP[c.at]?.[c.key]; if (e === undefined) continue; n++; bad.push(...(await capProblems(c, e))); }
+    return { bad, n };
+  };
+  await st("PG2-1", "[บริการ+หน้า] §2.1 e1–e12 ทุกช่วง (ก่อนเส้นตาย NOW_C+3 ชม. · ขอบเส้นตาย = decideBy / +1 ms · เลยเส้นตายก่อนงาน NOW_J1 · หลังงาน+สลิป+ถอน/ยื่น g1 T_CARD) × th/en: openBookReservation จริง ⇒ vm.depCancel ตามตาราง §5.2 (state · heldSatang · canMove · decideByDate · refundSatang · kind) · การจองที่ย้ายแล้ว/รอบปกติ (e5 e11) ⇒ null + วอเชอร์ · ก้อน book-res-depcancel ตามตาราง §5.4 (ส่วนที่ต้องมี/ห้ามมี · ข้อความตามคีย์ §5.5 · data-state/data-kind · role=status · ไม่มี form/button/input/script) · ไม่มีรายการต้องห้าม §5.4 (book-voucher* book-pay* book-todo* book-cancel* book-manage* book-res-cancelled/ended/expired · data:image/ · เลขคำขอ · เหตุที่ร้านพิมพ์ · ชื่อพนักงาน · ชื่อ/เบอร์ผู้จอง · วันของรอบอื่น) · vm ไม่มีวอเชอร์/จ่าย/สิ่งที่ต้องทำ/ตารางคืน/ยอดค้าง · manage ENDED · ตัวควบคุม: ตัวตรวจต้องห้ามจับวอเชอร์ของ e11 และ HTML สังเคราะห์", async () => {
+    needFx("A"); ok(CAPS.some((c) => c.at === "pre"), "ไม่มีภาพก่อนงาน (ฟิกซ์เจอร์ A/ตัวเปิดหน้า)");
+    const ctl = CAPS.find((c) => c.at === "pre" && c.key === "e11" && c.lang === "th"); ok(ctl && ctl.r.ok === true, `ตัวควบคุม e11: ${fmt(ctl?.r).slice(0, 160)}`);
+    const cx = await ctxOfBk(B("e11"), "th"); const fz = forbiddenIn(ctl?.html ?? "", cx);
+    ok(fz.some((x) => x.includes("book-voucher")) && fz.includes("data:image/"), `ตัวควบคุม: ตัวตรวจไม่จับวอเชอร์ของ e11 (${fmt(fz)})`);
+    const syn = `<div data-testid="book-res"><p data-testid="book-cancel-until">x</p><p>คลื่นลมแรง ประกาศเตือนภัย</p><p>${B("e11").phone}</p></div>`; const fs = forbiddenIn(syn, { ...cx, reasons: ["คลื่นลมแรง ประกาศเตือนภัย"] });
+    ok(fs.length >= 3, `ตัวควบคุม: HTML สังเคราะห์ ${fmt(fs)}`);
+    ok(!thaiWording("Tell the shop (ทดสอบ T1.6b A) with booking code X", ["ทดสอบ T1.6b A"]) && thaiWording("Tell the ร้าน (ทดสอบ T1.6b A) code", ["ทดสอบ T1.6b A"]), "ตัวควบคุม: ตัดข้อมูลร้านแล้วถ้อยคำไทยต้องยังถูกจับ");
+    const ats = ["pre", "edge0", "edge1", "overdue", ...(jb14Done ? ["end"] : [])]; const { bad, n } = await runCaps(ats);
+    console.log(`    ℹ️ PG2-1 ตรวจ ${n} ภาพ (${ats.join("/")}) · ปัญหา ${bad.length}`);
+    ok(jb14Done, "JB-14 ไม่ผ่าน ⇒ ไม่มีภาพหลังงาน"); need2(bad.length === 0, bad.slice(0, 6).join(" · "));
+  });
+  const PG_EXP = async (): Promise<Record<string, DcExp>> => {
+    const by = async (k: string) => ymdTz((await depRow(D(k))).cancelDecideBy, "Asia/Bangkok"); const pP = await by("PG.P"), pNP = await by("PG.NP"), pT2 = await by("PG.T2");
+    const pq = num((await bk(B("pPQ").id)).paidSatang);
+    return { pP1: X("PENDING", ONE, { decide: pP }), pP0: X("PENDING", 0, { decide: pP }), pPR: X("REFUND_APPROVED", ONE, { refund: ONE }), pPD: X("REFUND_DONE", 0, { refund: ONE }), pPQ: X("REFUND_REVIEW", pq, { refund: pq }),
+      pPC: X("CLOSED", 0), pPA: X("AGENT", ONE), pPN: X("PENDING", ONE, { decide: pNP, canMove: false }), pPN0: X("PENDING", 0, { decide: pNP, canMove: false }), pO1: X("OVERDUE", ONE, { kind: "SHOP_FAULT" }), pO0: X("OVERDUE", 0, { kind: "SHOP_FAULT" }),
+      pPM: null, pPX: X("PENDING", ONE, { decide: pT2, kind: "MIN_NOT_MET" }), pN1: null };
+  };
+  const PAGES: { key: string; sp: Record<string, string>; html: string; err: string }[] = [];
+  const pageOf = async (k: string, sp: Record<string, string> = {}): Promise<string> => {
+    const hit = PAGES.find((p) => p.key === k && isDeepStrictEqual(p.sp, sp)); if (hit) { if (hit.err) throw new AssertFail(hit.err); return hit.html; }
+    try { const html = await pageHtml(B(k), sp); PAGES.push({ key: k, sp, html, err: "" }); return html; } catch (e) { PAGES.push({ key: k, sp, html: "", err: errMsg(e) }); throw e; }
+  };
+  /** หน้าจริงหนึ่งหน้า: ค่าคาด null ⇒ วอเชอร์ ไม่มีก้อน · ไม่ null ⇒ ก้อนตาม §5.4 + ต้องห้าม + ไม่มี book-manage (page.tsx selfManage null) */
+  const pageProblems = async (k: string, e: DcExp, sp: Record<string, string> = {}): Promise<string[]> => {
+    const L = sp.lang === "en" ? "en" : "th"; const html = await pageOf(k, sp); const tag = `หน้า ${k}${Object.keys(sp).length ? `?${new URLSearchParams(sp)}` : ""}`;
+    if (e === null) return has(html, "book-res-depcancel") || !has(html, "book-voucher-qr") ? [`${tag}: ต้องเป็นวอเชอร์ไม่มีก้อน`] : [];
+    if (!has(html, "book-res-depcancel")) need2(false, `${tag}: ยังไม่มีก้อน book-res-depcancel`);
+    return [...forbiddenIn(html, await ctxOfBk(B(k), L)).map((x) => `${tag}: ต้องห้าม ${x}`), ...blockProblems(html, e, L, B(k), true, await shopData(B(k))).map((x) => `${tag}: ${x}`)];
+  };
+  await st("PG2-2", "[บริการ+หน้า] ย้ายแล้ว (A7): e5 (ย้ายไป dT · ทุกช่วง) และ pPM (หน้าจริง) ⇒ ไม่มี book-res-depcancel · มีวอเชอร์ (book-voucher-qr) · วันที่บนหัว = วันของรอบใหม่ · c6 (ย้าย C6.1 → C6.2 แล้ว C6.2 ถูกยกเลิก · งานยื่น g0) ⇒ ก้อนขึ้นตามรอบใหม่ (REFUND_APPROVED · วันที่ = C6.2) · pPX (หน้าจริง · ปลายทาง PG.T2 ถูกยกเลิก MIN_NOT_MET) ⇒ ก้อน PENDING ของ PG.T2 · ตัวควบคุม: pN1 รอบปกติ = วอเชอร์", async () => {
+    needFx("A", "PG"); const bad: string[] = [];
+    for (const c of CAPS.filter((x) => x.key === "e5")) { if (c.r.ok !== true) { bad.push(`e5 ${c.at} ${fmt(c.r).slice(0, 80)}`); continue; } const vm = asRec(c.r.vm) ?? {}; if (vm.date !== isoOf((await depRow(D("A.T"))).localDate).slice(0, 10)) bad.push(`e5 ${c.at} วันที่ ${vm.date}`); }
+    const r5 = await runCaps(["pre", "overdue", "end"], ["e5"]); bad.push(...r5.bad);
+    const ex = await PG_EXP();
+    for (const k of ["pPM", "pN1"]) bad.push(...(await pageProblems(k, null)));
+    const hm = await pageOf("pPM"); if (!tx2(byTestid(hm, "book-res")).includes(fYmd("th", isoOf((await depRow(D("PG.T"))).localDate).slice(0, 10)))) bad.push("pPM หัวไม่ใช่วันของ PG.T");
+    const c6 = CAPS.filter((x) => x.key === "c6" && x.at === "end"); if (!c6.length) bad.push("ไม่มีภาพ c6");
+    for (const c of c6) { const { has: hf, dc } = dcOf(c.r); if (!hf) need2(false, "BookReservationVM ยังไม่มี depCancel"); const vm = asRec(c.r.vm) ?? {}; if (asRec(dc)?.state !== "REFUND_APPROVED" || vm.date !== isoOf((await depRow(D("C6.2"))).localDate).slice(0, 10) || has(c.html, "book-voucher-qr")) bad.push(`c6 ${c.lang} ${fmt([pickDc(dc), vm.date])}`); }
+    bad.push(...(await pageProblems("pPX", ex.pPX ?? null)));
+    need2(bad.length === 0, bad.slice(0, 6).join(" · "));
+  });
+  await st("PG2-3", "[หน้า] page.tsx จริง (นาฬิกาจริง · ไม่มี JS): ทุกการจองของร้าน PG ตามตาราง §5.2/§5.4 (PENDING มี/ไม่มีเงิน · ไม่มี MOVE_DATE ⇒ nextRefund · OVERDUE มี/ไม่มีเงิน SHOP_FAULT · REVIEW · APPROVED · DONE · CLOSED · AGENT · ask มีช่องทางติดต่อ) · CLOSED/REFUND_DONE ไม่มี book-res-cancelled ซ้อน · ไม่มี book-manage (selfManage null) · ?do=cancel (pP1 pO1 pPR) ⇒ ไม่มี book-verify / <form · ?lang=en ⇒ ไม่มีอักษรไทยทั้งหน้า (ยกเว้นชื่อตัวเลือก \"ร่วมกลุ่ม\" = หนี้ J7 เดิม · รายงาน) · ตัวควบคุม: pN1 ?do=cancel ยังมีทางยืนยันเบอร์ (book-verify) และ ?lang=en ของ pN1 ผ่านตัวตรวจเดียวกัน", async () => {
+    needFx("PG"); const ex = await PG_EXP(); const bad: string[] = [];
+    for (const [k, e] of Object.entries(ex)) if (e) for (const L of ["th", "en"] as const) bad.push(...(await pageProblems(k, e, L === "en" ? { lang: "en" } : {})));
+    for (const k of ["pPC", "pPD"]) if (has(await pageOf(k), "book-res-cancelled")) bad.push(`${k}: book-res-cancelled ซ้อน`);
+    for (const k of ["pP1", "pO1", "pPR"]) { const h = await pageOf(k, { do: "cancel" }); if (has(h, "book-verify") || /<form\b/i.test(h)) bad.push(`${k}?do=cancel: มีฟอร์มยืนยันเบอร์`); if (ex[k]) bad.push(...blockProblems(h, ex[k] as NonNullable<DcExp>, "th", B(k), true).map((x) => `${k}?do=cancel: ${x}`)); }
+    const ctl = await pageOf("pN1", { do: "cancel" }); ok(has(ctl, "book-verify") && /<form\b/i.test(ctl), "ตัวควบคุม: pN1 ?do=cancel ไม่มีฟอร์มยืนยันเบอร์ (ตัวตรวจ ?do=cancel ใช้ไม่ได้)");
+    // ORACLE-EDIT T1.6b2 รอบ 1 (มติรอบ 11 PG2-3): ยกเว้นป้ายสลับภาษา shell.langTh ของ BookShell (ของเดิม · ทั้งโหนดเท่ากับป้ายเท่านั้น) + หนี้ J7 "ร่วมกลุ่ม" · ตัวควบคุม pN1: ไม่ยกเว้น ⇒ เจอป้าย · ยกเว้น ⇒ ไม่เหลือ
+    const LANG_TH = BOOK.en["shell.langTh"] ?? ""; ok(THAI.test(LANG_TH), `ไม่มีป้าย shell.langTh (${LANG_TH})`);
+    const debt = ["ร่วมกลุ่ม"]; const thaiLeft = (h: string, exemptLabel = true) => nodesOf(h).filter((n) => !(exemptLabel && n === LANG_TH)).map((n) => { let t0 = n; for (const d of debt) t0 = t0.split(d).join(""); return t0; }).join(" ").match(/[฀-๿]+/g) ?? ([] as string[]);
+    { const h0 = await pageOf("pN1", { lang: "en" }); ok(thaiLeft(h0, false).includes(LANG_TH) && thaiLeft(h0).length === 0, `ตัวควบคุม pN1: ไม่ยกเว้น ${fmt(thaiLeft(h0, false))} · ยกเว้น ${fmt(thaiLeft(h0))}`); }
+    for (const k of [...Object.keys(ex), "pN1"]) { const h = await pageOf(k, { lang: "en" }); const left = thaiLeft(h); if (left.length) bad.push(`${k}?lang=en: อักษรไทย ${fmt(left.slice(0, 3))}`); }
+    const j7 = tx2(await pageOf("pN1", { lang: "en" })).includes("ร่วมกลุ่ม"); console.log(`    ℹ️ หนี้ J7 (ชื่อตัวเลือกไทยบนหน้าอังกฤษ): ${j7 ? "ยังเห็น" : "ไม่เห็นแล้ว"}`);
+    need2(bad.length === 0, bad.slice(0, 6).join(" · "));
+  });
+  await st("PG2-4", "[บริการ+หน้า] ฉีดข้อผิดพลาดตัวอ่านแถวผล (findBookDepCancel โยน · ห่อที่ตัวคอมไพล์ของ public-booking.ts): openBookReservation ของ e1 (T_CARD) ⇒ ok:false BUSY (ไม่ใช่วอเชอร์) · หน้า pP1 / pO1 ⇒ book-res-unavailable ไม่มี book-voucher* / data:image/ · ตัวควบคุม: ปิดสวิตช์ ⇒ ok + depCancel ไม่ null · ตัวห่อถูกเรียกจริง (ตัวนับ > 0) · ค่าผิดรูปจากฐาน: cancelKind ของ PG.O = 'XYZ' (แถวตรง · คืนค่าใน finally) ⇒ BUSY", async () => {
+    needFx("A", "PG"); const G = globalThis as unknown as Record<string, unknown>;
+    need2(qcPbInjected !== "", "public-booking.ts ไม่มี findBookDepCancel (ห่อไม่ได้)"); const bad: string[] = [];
+    const c0 = num(G.__qcT16bDcCalls ?? 0); const off = await openRes(B("e1"), T_CARD); if (off.ok !== true || !dcOf(off).dc) bad.push(`ตัวควบคุม (ปิดสวิตช์) ${fmt(off).slice(0, 100)}`);
+    G.__qcT16bDcThrow = true;
+    try {
+      const on = await openRes(B("e1"), T_CARD); if (on.ok !== false || on.code !== "BUSY") bad.push(`e1 ฉีดแล้ว ${fmt(on).slice(0, 120)}`);
+      for (const k of ["pP1", "pO1"]) { PAGES.splice(0, PAGES.length, ...PAGES.filter((p) => p.key !== k)); const h = await pageHtml(B(k)); if (!has(h, "book-res-unavailable") || /data-testid="book-voucher/.test(h) || h.includes("data:image/")) bad.push(`หน้า ${k} ฉีดแล้ว: ${has(h, "book-res-unavailable") ? "" : "ไม่ใช่ book-res-unavailable · "}${h.includes("data:image/") ? "มี data:image/" : ""}`); }
+    } finally { G.__qcT16bDcThrow = false; }
+    if (num(G.__qcT16bDcCalls ?? 0) <= c0) bad.push("ตัวห่อไม่ถูกเรียก (ตัวอ่านไม่ได้ผ่าน findBookDepCancel ของ public-booking.ts)");
+    const ok1 = await openRes(B("e1"), T_CARD); if (ok1.ok !== true) bad.push(`หลังปิดสวิตช์ ${fmt(ok1).slice(0, 100)}`);
+    const dO = D("PG.O"); const kind0 = String((await depRow(dO)).cancelKind ?? "");
+    try {
+      let planted = true; try { await pool.query(`UPDATE "TripDeparture" SET "cancelKind" = 'XYZ' WHERE id = $1`, [dO]); } catch (e) { planted = false; console.log(`    ℹ️ ปลูก cancelKind ผิดรูปไม่ได้ (constraint): ${errMsg(e).slice(0, 80)}`); }
+      if (planted) { const r = await openRes(B("pO1"), new Date()); if (r.ok !== false || r.code !== "BUSY") bad.push(`cancelKind ผิดรูป ⇒ ${fmt(r).slice(0, 120)} (ต้อง BUSY)`); }
+    } finally { await pool.query(`UPDATE "TripDeparture" SET "cancelKind" = $2 WHERE id = $1`, [dO, kind0]); }
+    need2(bad.length === 0, bad.join(" · "));
+  });
+  const DC_KEYS = ["title", "kind.EXTERNAL", "kind.MIN_NOT_MET", "kind.SHOP_FAULT", "money", "noMoney", "nextMove", "nextMoveNoMoney", "nextRefund", "deadline", "deadlineNoMoney", "overdue", "overdueNoMoney", "review", "approved", "done", "closed", "agent", "ask", "askNoContact", /* มติรอบ 12 V4 */ "nextMoveNoContact", "nextMoveNoMoneyNoContact"];
+  /** ถ้อยคำ §5.5 (มติ B7 · ผู้คุมรับ) — ตรึงทุกตัวอักษรหลังยุบช่องว่าง */
+  const DC_TEXT: Record<string, [string, string]> = {
+    title: ["ทริปวันที่ {date} ไม่ออกเดินทาง", "Your trip on {date} will not go ahead"],
+    "kind.EXTERNAL": ["ร้านยกเลิกรอบนี้เพราะเหตุนอกเหนือการควบคุม เช่น สภาพอากาศ", "The shop cancelled this departure due to circumstances beyond its control, such as weather"],
+    "kind.MIN_NOT_MET": ["ร้านยกเลิกรอบนี้เพราะผู้เดินทางไม่ครบจำนวนขั้นต่ำ", "The shop cancelled this departure because the minimum number of travellers was not reached"],
+    "kind.SHOP_FAULT": ["ร้านยกเลิกรอบนี้ด้วยเหตุจากทางร้าน", "The shop cancelled this departure for reasons on its side"],
+    money: ["เงิน {amount} ที่คุณจ่ายไว้ยังอยู่ครบ", "The {amount} you paid is held in full"],
+    noMoney: ["การจองนี้ยังไม่มีการชำระเงิน", "No payment has been made for this booking"],
+    nextMove: ["แจ้งร้าน {contact} พร้อมรหัสการจอง {code} ว่าขอย้ายไปวันอื่น (ถ้ามีรอบที่ร้านย้ายให้ได้) หรือขอรับเงินคืนเต็มจำนวน", "Tell the shop ({contact}) with booking code {code} whether you would like to move to another date (if the shop has a departure it can move you to) or receive a full refund"],
+    nextMoveNoMoney: ["แจ้งร้าน {contact} พร้อมรหัสการจอง {code} ถ้าต้องการย้ายไปวันอื่น (ถ้ามีรอบที่ร้านย้ายให้ได้)", "Tell the shop ({contact}) with booking code {code} if you would like to move to another date (if the shop has a departure it can move you to)"],
+    nextRefund: ["ร้านจะคืนเงินเต็มจำนวน", "The shop will refund you in full"],
+    deadline: ["ถ้าร้านยังไม่ได้บันทึกทางเลือกของคุณภายในวันที่ {date} ร้านจะคืนเงินเต็มจำนวน — แจ้งร้านก่อนวันนั้น", "If the shop has not recorded your choice by {date}, the shop will refund you in full — tell the shop before then"],
+    deadlineNoMoney: ["ถ้าร้านยังไม่ได้บันทึกทางเลือกของคุณภายในวันที่ {date} ร้านจะปิดการจองนี้ — แจ้งร้านก่อนวันนั้น", "If the shop has not recorded your choice by {date}, the shop will close this booking — tell the shop before then"],
+    overdue: ["เลยวันที่กำหนดแล้ว ถ้าร้านยังไม่ได้บันทึกทางเลือกของคุณ ร้านจะคืนเงินเต็มจำนวน", "The date has passed. If the shop has not recorded your choice, the shop will refund you in full"],
+    overdueNoMoney: ["เลยวันที่กำหนดแล้ว ถ้าร้านยังไม่ได้บันทึกทางเลือกของคุณ ร้านจะปิดการจองนี้", "The date has passed. If the shop has not recorded your choice, the shop will close this booking"],
+    review: ["ร้านกำลังตรวจรายการคืนเงินเต็มจำนวน {amount}", "The shop is reviewing your full refund of {amount}"],
+    approved: ["ร้านอนุมัติคืนเงินเต็มจำนวน {amount} แล้ว ร้านเป็นผู้โอนคืน", "The shop has approved a full refund of {amount} and will transfer it to you"],
+    done: ["ร้านบันทึกว่าโอนคืนแล้ว {amount}", "The shop has recorded the refund of {amount} as transferred"],
+    closed: ["การจองนี้ปิดแล้ว ไม่มีเงินที่ต้องคืน", "This booking is closed. There is no money to refund"],
+    agent: ["การจองนี้ทำผ่านตัวแทน ติดต่อตัวแทนที่คุณจองผ่านเรื่องการย้ายวันหรือเงินคืน", "This booking was made through an agent. Contact your agent about a new date or a refund"],
+    ask: ["มีคำถาม ติดต่อร้าน {contact} พร้อมรหัสการจอง {code}", "Questions: contact the shop ({contact}) with booking code {code}"],
+    askNoContact: ["มีคำถาม ติดต่อร้านพร้อมรหัสการจอง {code}", "Questions: contact the shop with booking code {code}"],
+    // มติรอบ 12 V4 (nextMoveNoMoneyNoContact = "ทำนองเดียวกัน" ⇒ ตรึงตามรูปของคีย์คู่)
+    nextMoveNoContact: ["แจ้งร้านพร้อมรหัสการจอง {code} ว่าขอย้ายไปวันอื่น (ถ้ามีรอบที่ร้านย้ายให้ได้) หรือขอรับเงินคืนเต็มจำนวน", "Tell the shop, with booking code {code}, whether you would like to move to another date (if the shop has a departure it can move you to) or receive a full refund"],
+    nextMoveNoMoneyNoContact: ["แจ้งร้านพร้อมรหัสการจอง {code} ถ้าต้องการย้ายไปวันอื่น (ถ้ามีรอบที่ร้านย้ายให้ได้)", "Tell the shop, with booking code {code}, if you would like to move to another date (if the shop has a departure it can move you to)"],
+  };
+  const FORBID_WORDS: [RegExp, string][] = [[/อัตโนมัติ/, "อัตโนมัติ"], [/automatic/i, "automatic"], [/ทันที/, "ทันที"], [/immediately/i, "immediately"], [/วันทำการ/, "วันทำการ"], [/business\s+days?/i, "business day"],
+    [/ภายใน\s*(\{[^}]+\}|\d+)\s*(วัน|ชั่วโมง|ชม)/, "ภายใน N วัน"], [/within\s*(\{[^}]+\}|\d+)\s*(days?|hours?)/i, "within N days"], [/รับประกัน/, "รับประกัน"], [/guarantee/i, "guarantee"], [/เครดิต/, "เครดิต"], [/\bcredit/i, "credit"],
+    [/ร้านจะติดต่อ/, "ร้านจะติดต่อ"], [/will contact/i, "will contact"], [/ได้รับแจ้งแล้ว/, "ได้รับแจ้งแล้ว"], [/has been notified/i, "has been notified"]];
+  const forbidWordsIn = (s0: string): string[] => FORBID_WORDS.filter(([re]) => re.test(s0)).map(([, w]) => w);
+  await st("PG2-5", "[ข้อความ+บริสุทธิ์] §5.5: book.json th/en มีครบ 22 คีย์ (มติรอบ 12 V4 +2) res.depCancel.* (คีย์สองภาษาเท่ากัน · ตัวแปรตรงกัน) · ถ้อยคำตรงตารางใบทุกตัวอักษร · ทุกคีย์ใหม่ของ res.depCancel ไม่มีคำต้องห้าม (อัตโนมัติ · ทันที · วันทำการ · ภายใน N วัน · รับประกัน · เครดิต · ร้านจะติดต่อ · ได้รับแจ้งแล้ว + อังกฤษ) · อังกฤษไม่มีอักษรไทย · bookDepCancelOf บริสุทธิ์: ตารางสถานะ §5.2 ครบทุกแถว · ขอบเส้นตาย (now = decideBy ⇒ PENDING · +1 ms ⇒ OVERDUE) · เขตเวลาโตเกียว decideByDate ตามเวลาร้าน · canMove ⇔ MOVE_DATE · ค่าผิดรูป (kind/choice/สถานะคำขอ/ยอด/decideBy/REFUND ไม่มีคำขอ) ⇒ null · เรียกซ้ำได้ผลเดิม · ตัวควบคุม: ตัวจับคำต้องห้ามจับ \"ระบบจะคืนเงินให้อัตโนมัติภายใน 3 วันทำการ\"", async () => {
+    const bad: string[] = [];
+    if (forbidWordsIn("ระบบจะคืนเงินให้อัตโนมัติภายใน 3 วันทำการ").length < 3 || forbidWordsIn("We will contact you and refund within {n} days").length < 2) bad.push("ตัวควบคุม: ตัวจับคำต้องห้ามไม่ทำงาน");
+    const thK = Object.keys(BOOK.th).filter((k) => k.startsWith("res.depCancel.")), enK = Object.keys(BOOK.en).filter((k) => k.startsWith("res.depCancel."));
+    need2(thK.length > 0, "book.json ยังไม่มีคีย์ res.depCancel.*");
+    const miss = DC_KEYS.filter((k) => !(DCK(k) in BOOK.th) || !(DCK(k) in BOOK.en)); if (miss.length) bad.push(`ขาดคีย์ ${miss.join(" ")}`);
+    if (!isDeepStrictEqual([...thK].sort(), [...enK].sort())) bad.push(`คีย์ th/en ไม่เท่ากัน ${fmt(thK.filter((k) => !enK.includes(k)).concat(enK.filter((k) => !thK.includes(k))))}`);
+    const vars = (s0: string) => [...s0.matchAll(/\{(\w+)/g)].map((m) => m[1]).sort();
+    for (const k of thK) { const a = BOOK.th[k] ?? "", b = BOOK.en[k] ?? ""; for (const w of forbidWordsIn(a).concat(forbidWordsIn(b))) bad.push(`${k}: คำต้องห้าม ${w}`); if (THAI.test(b)) bad.push(`${k}: อังกฤษมีอักษรไทย`); if (!isDeepStrictEqual(vars(a), vars(b))) bad.push(`${k}: ตัวแปร th ${fmt(vars(a))} ≠ en ${fmt(vars(b))}`); }
+    const norm = (s0: string) => s0.replace(/\s+/g, " ").trim();
+    for (const [k, [a, b]] of Object.entries(DC_TEXT)) { if (DCK(k) in BOOK.th && norm(BOOK.th[DCK(k)] ?? "") !== norm(a)) bad.push(`ถ้อยคำ th ${k}: "${BOOK.th[DCK(k)]}"`); if (DCK(k) in BOOK.en && norm(BOOK.en[DCK(k)] ?? "") !== norm(b)) bad.push(`ถ้อยคำ en ${k}: "${BOOK.en[DCK(k)]}"`); }
+    for (const [, [a, b]] of Object.entries(DC_TEXT)) if (forbidWordsIn(a).length || forbidWordsIn(b).length || THAI.test(b)) bad.push(`ตัวควบคุม: ถ้อยคำของใบเองติดตัวจับ "${a.slice(0, 30)}"`);
+    // ── bookDepCancelOf (บริสุทธิ์) ──
+    const f = BKC.mod?.bookDepCancelOf as AnyFn | undefined; need2(typeof f === "function", "trips-book-core ยังไม่มี bookDepCancelOf");
+    const base0: Rec = { kind: "EXTERNAL", decideBy: new Date(DECIDE_BY), options: ["MOVE_DATE", "REFUND_100"], choice: "PENDING", request: null, agent: false };
+    const m0 = { paidSatang: ONE, refundedSatang: 0, now: new Date(DECIDE_BY), tz: "Asia/Bangkok" };
+    // ชนิดของ decideBy/now (Date หรือ ISO) — ใบไม่ระบุ ⇒ ลองทั้งสองแบบ ใช้แบบที่แถวปกติได้ค่า (รายงาน)
+    // ORACLE-EDIT รอบ 1 (มติรอบ 10 L8ค): decideBy/now เป็น Date (ไม่ลองแบบ ISO แล้ว) · ISO string = ค่าผิดรูป ⇒ null
+    const call0 = (row: Rec, m: Rec): Rec | null => { try { return asRec((f as AnyFn)(row, m)); } catch (e) { return { THROW: errMsg(e) }; } };
+    const T = (row: Partial<Rec>, m: Partial<typeof m0>, exp: DcExp, what: string) => { const r = call0({ ...base0, ...row }, { ...m0, ...m }); const got = r === null ? null : pickDc(r); const want = exp === null ? null : pickDc(exp); if (!isDeepStrictEqual(got, want)) bad.push(`${what}: ${fmt(got)} ≠ ${fmt(want)}`); };
+    const RQ = (status: string, amountSatang = ONE) => ({ status, amountSatang });
+    T({}, {}, X("PENDING", ONE, { decide: "2027-04-17" }), "PENDING ที่ now = decideBy");
+    T({}, { now: addMs(DECIDE_BY, 1) }, X("OVERDUE", ONE), "OVERDUE ที่ +1 ms");
+    T({}, { now: addMs(DECIDE_BY, -DAY), paidSatang: 0 }, X("PENDING", 0, { decide: "2027-04-17" }), "PENDING ไม่มีเงิน");
+    T({ decideBy: new Date(DECIDE_BY_TOKYO) }, { now: new Date(DECIDE_BY_TOKYO), tz: "Asia/Tokyo" }, X("PENDING", ONE, { decide: "2027-04-17" }), "โตเกียว");
+    T({ options: ["REFUND_100"] }, {}, X("PENDING", ONE, { decide: "2027-04-17", canMove: false }), "ไม่มี MOVE_DATE");
+    T({ choice: "REFUND", request: RQ("QUOTED", 173_000) }, { paidSatang: 173_000 }, X("REFUND_REVIEW", 173_000, { refund: 173_000 }), "QUOTED");
+    for (const s0 of ["APPROVED", "EXECUTING", "FAILED"]) T({ choice: "REFUND", request: RQ(s0) }, {}, X("REFUND_APPROVED", ONE, { refund: ONE }), s0);
+    T({ choice: "REFUND", request: RQ("DONE") }, { refundedSatang: ONE }, X("REFUND_DONE", 0, { refund: ONE }), "DONE");
+    T({ choice: "NO_MONEY" }, { paidSatang: 0 }, X("CLOSED", 0), "NO_MONEY");
+    T({ choice: "AGENCY_MONEY_HELD" }, {}, X("AGENT", ONE), "AGENCY_MONEY_HELD");
+    T({ agent: true }, {}, X("AGENT", ONE), "เอเจนซี่ PENDING");
+    T({ agent: true }, { now: addMs(DECIDE_BY, DAY) }, X("AGENT", ONE), "เอเจนซี่ เลยกำหนด");
+    T({ agent: true, choice: "REFUND", request: RQ("APPROVED") }, {}, X("REFUND_APPROVED", ONE, { refund: ONE }), "เอเจนซี่ REFUND");
+    T({ agent: true, choice: "NO_MONEY" }, { paidSatang: 0 }, X("CLOSED", 0), "เอเจนซี่ NO_MONEY");
+    for (const k of ["MIN_NOT_MET", "SHOP_FAULT"]) T({ kind: k }, {}, X("PENDING", ONE, { decide: "2027-04-17", kind: k }), k);
+    for (const [row, what] of [[{ kind: "XYZ" }, "kind ผิด"], [{ choice: "XYZ" }, "choice ผิด"], [{ choice: "REFUND", request: null }, "REFUND ไม่มีคำขอ"], [{ choice: "REFUND", request: RQ("XYZ") }, "สถานะคำขอผิด"],
+      [{ choice: "REFUND", request: { status: "APPROVED", amountSatang: "abc" } }, "ยอดคำขอไม่ใช่ตัวเลข"], [{ choice: "REFUND", request: { status: "APPROVED", amountSatang: 1.5 } }, "ยอดคำขอไม่เต็มสตางค์"], [{ decideBy: "garbage" }, "decideBy ผิดรูป"], [{ decideBy: null }, "decideBy null"]] as [Rec, string][])
+      T(row, {}, null, `ผิดรูป ${what}`);
+    T({}, { paidSatang: Number.NaN }, null, "ผิดรูป paid NaN");
+    // ORACLE-EDIT รอบ 1 (มติรอบ 10 L8): (ข) paid − refunded < 0 ⇒ heldSatang 0 · (ค) เวลาเป็น Date — ISO string ⇒ null
+    T({}, { paidSatang: 1_000, refundedSatang: 2_000 }, X("PENDING", 0, { decide: "2027-04-17" }), "L8ข เงินติดลบ ⇒ 0");
+    T({ choice: "REFUND", request: RQ("APPROVED", ONE) }, { paidSatang: 0, refundedSatang: 5 }, X("REFUND_APPROVED", 0, { refund: ONE }), "L8ข เงินติดลบ REFUND ⇒ 0");
+    T({ decideBy: DECIDE_BY }, {}, null, "L8ค decideBy ISO string"); T({}, { now: DECIDE_BY as unknown as Date }, null, "L8ค now ISO string");
+    const a1 = call0(base0, m0), a2 = call0(base0, m0); if (!isDeepStrictEqual(a1, a2)) bad.push("เรียกซ้ำได้ผลต่าง");
+    need2(bad.length === 0, bad.slice(0, 8).join(" · "));
+  });
+  const B2_BASE = t16b2BaseOf(ROOT);
+  const added2 = (f: string): string[] => (B2_BASE ? git(["diff", "-U0", B2_BASE, "--", f]).split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++")).map((l) => l.slice(1)) : []);
+  await st("PG2-6", "[หน้า+โค้ด] ใช้ได้เมื่อปิด JS + 390: ก้อน book-res-depcancel ของหน้าจริงทุก state (PG2-3) อยู่ใน HTML ของเซิร์ฟเวอร์ครบทุกส่วน (ไม่มี <script>/form/button/input ในก้อน) · บรรทัดที่ b2 เพิ่มใน BookReservation.tsx ไม่มี \"use client\"/onClick/useState/useEffect/<form/<button · trips-book-core.ts ที่เพิ่มไม่มี I/O (prisma/db/fetch/new Date() ไร้อาร์กิวเมนต์/Date.now) · 390 (ตรวจแบบคงที่ · ไม่มีเบราว์เซอร์): ก้อนไม่มีความกว้างตายตัว > 358px (w-/min-w-[Npx] · width:) · ไม่มี whitespace-nowrap/truncate บนข้อความยาว · ไม่มี <table> · ตัวควบคุม: ตัวตรวจ 390 จับ class min-w-[420px] และ whitespace-nowrap", async () => {
+    needFx("PG"); const bad: string[] = []; const ex = await PG_EXP();
+    const css390 = (blk: string): string[] => { const o: string[] = []; for (const m of blk.matchAll(/(?:\bw|min-w)-\[(\d+)px\]|width:\s*(\d+)px/g)) if (Number(m[1] ?? m[2]) > 358) o.push(m[0]); if (/whitespace-nowrap|\btruncate\b/.test(blk)) o.push("nowrap/truncate"); if (/<table\b/i.test(blk)) o.push("<table>"); return o; };
+    if (css390(`<div class="min-w-[420px] whitespace-nowrap">x</div>`).length < 2) bad.push("ตัวควบคุม 390 ไม่จับ");
+    let n = 0;
+    for (const [k, e] of Object.entries(ex)) { if (!e) continue; const h = await pageOf(k); const blk = byTestid(h, "book-res-depcancel"); if (!blk) { need2(false, `หน้า ${k}: ยังไม่มีก้อน`); continue; } n++;
+      if (/<script\b/i.test(blk)) bad.push(`${k}: มี script`); for (const x of css390(blk)) bad.push(`${k}: 390 ${x}`); }
+    const br = stripComments(added2("src/components/book/BookReservation.tsx").join("\n")); if (/["']use client["']|onClick|useState|useEffect|<form\b|<button\b/.test(br)) bad.push("BookReservation.tsx เพิ่มองค์ประกอบโต้ตอบ");
+    const core = stripComments(added2("src/lib/platform/trips-book-core.ts").join("\n")); if (/\bprisma\b|tenantDb|@\/lib\/core\/db|\bfetch\(|new Date\(\s*\)|Date\.now\(/.test(core)) bad.push("trips-book-core.ts เพิ่ม I/O/นาฬิกา");
+    console.log(`    ℹ️ PG2-6 ตรวจก้อนของหน้าจริง ${n} หน้า · 390 ตรวจแบบคงที่เท่านั้น (ภาพจริง 390 = นักล่า/ภาพผู้คุม)`);
+    need2(bad.length === 0 && n > 0, bad.slice(0, 6).join(" · ") || "ไม่มีหน้าที่มีก้อน");
+  });
+  groupLine("PG2");
+
+  // ═══════════════ S2 — ขอบเขต/โค้ดของ b2 (§8.1 T1.6b2 + มติรอบ 9) ═══════════════
+  console.log("\n── S2: ขอบเขต · งบ · โค้ดของ b2 ──");
+  const PB = MOD + "public-booking.ts", TBK = "src/lib/platform/trips-book.ts", TBC = "src/lib/platform/trips-book-core.ts", BRES = "src/components/book/BookReservation.tsx", PAGE = "src/app/book/[shop]/my/[token]/page.tsx";
+  await st("S2-1", "[โค้ด] ขอบเขต b2 (ด่านกันถอย — เขียวได้ก่อนสร้าง): ระยะเลน = b2 (merge ของ b1 อยู่ใน session/trips + HEAD) · ทุกไฟล์ที่ต่างจาก merge-base(HEAD, session/trips) (commit + working tree + untracked) อยู่ในตาราง §8.1 T1.6b2 และทุกกลุ่มอยู่ในงบ (มติรอบ 9) · ห้ามแตะ prisma/core/refund.ts/money.ts/cancel-departure.ts/booking.ts/capacity*/pdpa/notify*/outbox-consumers/money-actions/trips-self*/api · ข้อสอบ/ledger/scratchpad ไม่นับ", () => {
+    // ORACLE-EDIT T1.6b2 รอบ 2 (มติรอบ 12 · TRIPS-PROCESS-LEAN): งบบรรทัด = ข้อมูลเท่านั้น (พิมพ์ ไม่แดง) · ไฟล์ห้ามแตะ/นอกตารางยังแดง · money.ts รับเฉพาะบรรทัด V1 (v1MoneyCheck)
+    eq(t16bPhase(ROOT), "b2", "ระยะเลน"); const p = t16b2ScopeProblems(ROOT); const v1 = v1MoneyCheck();
+    const info = p.filter((x) => x.startsWith("เกินงบ")); const hard = p.filter((x) => !x.startsWith("เกินงบ") && !(v1.ok && x.startsWith(`ห้ามแตะ (b2): ${MOD}money.ts `)));
+    console.log(`    ℹ️ งบบรรทัด (ข้อมูล): ${info.length ? info.join(" · ") : "ทุกกลุ่มอยู่ในงบเดิม"} · money.ts: ${v1.why}`);
+    ok(v1.ok, `money.ts: ${v1.why}`); ok(hard.length === 0, hard.slice(0, 8).join(" · "));
+  });
+  await st("S2-2", "[โค้ด] ตัวช่วยเลน (ตัวควบคุม): T16B2_GROUPS ตรงใบ §8.1 T1.6b2 + มติรอบ 9 · t16b2ControlOk (ห้ามแตะ/นอกตาราง/เกินงบ 1 บรรทัดถูกจับ · กลุ่มคู่ใช้งบรวม) · t16bControlOk ผ่านในระยะ b2 · fromT16bLane: public-booking.ts (ในงบ) รับ · cancel-departure.ts / money.ts / jobs.ts ไม่รับ · ข้อสอบชุดเก่ารับไฟล์ b2 เฉพาะในงบ (ผ่าน fromT16bLane เดียวกัน)", () => {
+    eq(T16B2_GROUPS.map(([fs, d, a]) => `${fs.map((f) => f.split("/").pop()).join("+")}:${d}/${a}`), ["public-booking.ts:0/40", "index.ts:0/2", "trips-book-core.ts:0/63", "trips-book.ts:4/30", "page.tsx:2/4", "BookReservation.tsx:6/75", "book.json:0/24", "book.json:0/24",
+      "DepartureDialogs.tsx+departure-screens.ts:3/10", "DepartureCancel.tsx+DeparturePanel.tsx:2/23", "BookingDialogs.tsx:2/16", "BookingDrawer.tsx:1/4", "BookingsTable.tsx+booking-screens.ts:2/25", "trips.json:0/14", "trips.json:0/14", "trips-ui-inventory.json:Infinity/Infinity"], "ตาราง b2");
+    ok(t16b2ControlOk(), "t16b2ControlOk ไม่ผ่าน"); ok(t16bControlOk(ROOT), "t16bControlOk ไม่ผ่าน (ระยะ b2)");
+    ok(t16b2BudgetOk("src/components/trips/BookingsTable.tsx", 20, 0) && !t16b2BudgetOk("src/components/trips/BookingsTable.tsx", 26, 0), "กลุ่ม BookingsTable+booking-screens");
+    ok(fromT16bLane(ROOT, PB) && !fromT16bLane(ROOT, SVC) && !fromT16bLane(ROOT, MOD + "money.ts") && !fromT16bLane(ROOT, JOBS), `fromT16bLane: ${fmt([fromT16bLane(ROOT, PB), fromT16bLane(ROOT, SVC), fromT16bLane(ROOT, JOBS)])}`);
+  });
+  await st("S2-3", "[โค้ด] ของที่ b2 ต้องมี (§5.2 §5.3 §8.2): trips-book-core ส่งออก bookDepCancelOf (+ ชนิด BookDepCancelVM/BookDepCancelState) · public-booking.ts มี findBookDepCancel ในรั้ว // TRIPS T1.6b ▸ … ◂ เรียกฐานครั้งเดียว · openBookReservation อ่าน findBookDepCancel ก่อน tripPaymentIntent( และ QRCode.toString( · BookResState/reservationStateOf ไม่ต่างจากฐาน b2 (P-5 ของ w1.2) · page.tsx อ้าง depCancel · BookReservation มี book-res-depcancel ทุกส่วน · ไฟล์ที่ต้องแตะมีบรรทัดเพิ่ม (public-booking trips-book-core trips-book page BookReservation book.json th/en DepartureDialogs BookingDialogs)", () => {
+    const miss: string[] = [];
+    const core = stripComments(read(TBC)); if (!/export\s+(function|const)\s+bookDepCancelOf\b/.test(core)) miss.push("bookDepCancelOf"); if (!/BookDepCancelVM/.test(core) || !/BookDepCancelState/.test(core)) miss.push("ชนิด BookDepCancelVM/State");
+    const pbRaw = read(PB); const fi = pbRaw.indexOf("TRIPS T1.6b ▸"); const fe = fi < 0 ? -1 : pbRaw.indexOf("◂", fi); const fd = pbRaw.search(/function\s+findBookDepCancel\b|findBookDepCancel\s*=/);
+    if (fd < 0) miss.push("findBookDepCancel"); else if (!(fi >= 0 && fi < fd)) miss.push("findBookDepCancel ไม่อยู่ในรั้ว TRIPS T1.6b ▸");
+    if (fd >= 0) { const body = fnBody(stripComments(pbRaw), "findBookDepCancel"); const nq = (body.match(/\$queryRaw|\.findFirst\(|\.findMany\(|\.findUnique\(/g) ?? []).length; if (nq !== 1) miss.push(`findBookDepCancel เรียกฐาน ${nq} ครั้ง (ต้อง 1)`); }
+    const tb = stripComments(read(TBK)); const ob = tb.slice(tb.indexOf("export async function openBookReservation")); const iF = ob.indexOf("findBookDepCancel("), iP = ob.indexOf("tripPaymentIntent("), iQ = ob.indexOf("QRCode.toString(");
+    if (iF < 0) miss.push("openBookReservation ไม่เรียก findBookDepCancel"); else if (!(iF < iP && iF < iQ)) miss.push(`ลำดับ §5.3 (อ่าน ${iF} · จ่าย ${iP} · QR ${iQ})`);
+    if (B2_BASE) { for (const n of ["reservationStateOf", "BookResState"]) { const a = fnBody(stripComments(git(["show", `${B2_BASE}:${TBC}`])), n) || (stripComments(git(["show", `${B2_BASE}:${TBC}`])).match(new RegExp(`export type ${n}[^;]*;`))?.[0] ?? ""); const b0 = fnBody(core, n) || (core.match(new RegExp(`export type ${n}[^;]*;`))?.[0] ?? ""); if (a !== b0) miss.push(`${n} ถูกแก้ (ห้าม · MINOR 11)`); } }
+    if (!/depCancel/.test(stripComments(read(PAGE)))) miss.push("page.tsx ไม่อ้าง depCancel");
+    const br = read(BRES); for (const p of ["", ...ALL_PARTS.map((x) => `-${x}`)]) if (!br.includes(`book-res-depcancel${p}`)) miss.push(`BookReservation ไม่มี book-res-depcancel${p}`);
+    for (const f of [PB, TBC, TBK, PAGE, BRES, "src/messages/th/book.json", "src/messages/en/book.json", "src/components/trips/DepartureDialogs.tsx", "src/components/trips/BookingDialogs.tsx"]) if (!added2(f).some((l) => l.trim())) miss.push(`ไม่แตะ ${f.split("/").pop()}`);
+    need2(miss.length === 0, miss.slice(0, 10).join(" · "));
+  });
+  await st("S2-4", "[โค้ด] ทางเงิน/นาฬิกา/ข้อความของ b2 (ด่านกันถอย): บรรทัดที่ b2 เพิ่มในทุกไฟล์ของตาราง b2 ไม่มี INSERT TripMoneyEvent/TripRefundRequest · ไม่เขียนคอลัมน์เงิน (UPDATE … SET paid/refunded/manualDelta/deductions) · ไม่ import account/pos/notify · ไม่มี AT TIME ZONE · ไม่มี อัตโนมัติ/automatic ในข้อความที่เพิ่ม · ตัวควบคุม: ตัวจับเจอ INSERT/SET ในข้อความสังเคราะห์", () => {
+    const bad: string[] = []; const probe = (add: string, f: string) => { const o: string[] = [];
+      if (/INSERT\s+INTO\s+"(TripMoneyEvent|TripRefundRequest)"/i.test(add)) o.push(`${f}: INSERT เงิน`);
+      if (add.split("\n").some((l) => /\bSET\b/i.test(l) && /"(refundedSatang|paidSatang|manualDeltaSatang|deductions)"\s*=(?!=)/.test(l))) o.push(`${f}: เขียนคอลัมน์เงิน`);
+      if (/from\s+["'](@\/lib\/modules\/(account|pos)|\.\/notify|@\/lib\/platform\/notify)/.test(add)) o.push(`${f}: import ต้องห้าม`); if (/AT\s+TIME\s+ZONE/i.test(add)) o.push(`${f}: AT TIME ZONE`); return o; };
+    ok(probe(`INSERT INTO "TripMoneyEvent" x\nUPDATE "TripBooking" SET "paidSatang" = 1`, "สังเคราะห์").length === 2, "ตัวควบคุม: ตัวจับไม่ทำงาน");
+    for (const [fs] of T16B2_GROUPS) for (const f of fs) { if (f.endsWith(".json")) { const add = added2(f).join("\n"); if (/อัตโนมัติ|automatic/i.test(add)) bad.push(`${f}: อัตโนมัติ`); continue; } bad.push(...probe(stripComments(added2(f).join("\n")), f)); }
+    ok(bad.length === 0, bad.join(" · "));
+  });
+  groupLine("S2");
+
+  // ═══════════════ J — จอร้าน J2–J5 (§6.3) + K2 ข้อความผู้แพ้ ═══════════════
+  console.log("\n── J: จอร้าน J2–J5 · ข้อความผู้แพ้ (§6.3 · มติรอบ 9 K2) ──");
+  const DDI = await tryImport("@/components/trips/DepartureDialogs");
+  const PDI = await tryImport("@/components/trips/BookingDialogs");
+  const BTI = await tryImport("@/components/trips/BookingsTable");
+  const fBaht = (s0: number): string => { const f = TSH.mod?.formatBaht; ok(typeof f === "function", "ไม่มี formatBaht"); return String((f as AnyFn)(s0)); };
+  const keyByTh = (txt: string): string | null => Object.keys(fth).find((k) => (fth[k] ?? "").replace(/\s+/g, " ").trim() === txt) ?? null;
+  const attrOf = (tag: string, name: string): string | null => { const m = new RegExp(`\\s${name}="([^"]*)"`).exec(tag); return m ? decode(m[1] ?? "") : null; };
+  const J2_TH = "ต้องให้ผู้มีสิทธิ์อนุมัติคืนเงินเป็นผู้ยกเลิก";
+  await st("J-1", "[จอ] J2 กล่องตัดสินต่ำกว่าขั้นต่ำ + กล่องยกเลิกรอบเดิม (DecideDialog · CancelDialog · VM จริงของรอบ JD.D ที่มีคนจองและต่ำกว่าขั้นต่ำ): ผู้ใช้ js (departure.status ไม่มี refund.approve ⇒ actions.cancelWithBookings ไม่จริง) ไม่เห็น \"ใช้ปุ่มยกเลิกรอบ (มีคนจอง)\" (depCancel.useNewButton) เห็น \"ต้องให้ผู้มีสิทธิ์อนุมัติคืนเงินเป็นผู้ยกเลิก\" (th) / ข้อความอังกฤษของคีย์เดียวกัน (ไม่มีอักษรไทย) · ตัวควบคุม: เจ้าของ (มีสิทธิ์) ยังเห็น useNewButton และไม่เห็นข้อความ J2", async () => {
+    needFx("JD"); const s = shop("JD"); const bad: string[] = [];
+    const vmO = await panelVM(s, "JD.D", NOW_C); const rj = await call("loadDeparturePanelVM", tc("js"), { unitId: s.u, departureId: D("JD.D") }, { now: NOW_C }); ok(rj.ok === true, `VM ของ js: ${fmt(rj)}`); const vmJ = asRec(rj.vm) ?? {};
+    ok(vmO.cancelBlocked === true && asRec(vmO.actions)?.cancelWithBookings === true && vmJ.cancelBlocked === true && asRec(vmJ.actions)?.cancelWithBookings !== true, `ฟิกซ์เจอร์ ${fmt([vmO.cancelBlocked, asRec(vmO.actions)?.cancelWithBookings, vmJ.cancelBlocked, asRec(vmJ.actions)?.cancelWithBookings])}`);
+    const k2 = keyByTh(J2_TH);
+    for (const L of ["th", "en"] as const) {
+      const useNew = icu(L, "depCancel.useNewButton"); const j2 = k2 ? (L === "th" ? J2_TH : fen[k2] ?? "") : "";
+      for (const [nm, comp] of [["DecideDialog", DDI.mod?.DecideDialog], ["CancelDialog", DDI.mod?.CancelDialog]] as const) {
+        const hO = tx2(render(comp, { unitSlug: s.slug, vm: vmO, onClose() {} }, L)), hJ = tx2(render(comp, { unitSlug: s.slug, vm: vmJ, onClose() {} }, L));
+        ok(hO.includes(useNew), `ตัวควบคุม ${nm} ${L}: เจ้าของไม่เห็น useNewButton`); if (j2 && hO.includes(j2)) bad.push(`${nm} ${L}: เจ้าของเห็นข้อความ J2`);
+        if (hJ.includes(useNew)) bad.push(`${nm} ${L}: js เห็น useNewButton`); if (!j2 || !hJ.includes(j2)) bad.push(`${nm} ${L}: js ไม่เห็นข้อความ J2${k2 ? "" : " (ไม่มีคีย์)"}`);
+        if (L === "en" && j2 && THAI.test(j2)) bad.push("ข้อความ J2 อังกฤษมีอักษรไทย");
+      }
+    }
+    need2(bad.length === 0, bad.slice(0, 6).join(" · "));
+  });
+  await st("J-2", "[บริการ+action+โค้ด] J3 + K2 ผู้แพ้ (ผลจริง): ยกเลิก KP.D ซ้ำด้วยรุ่นเก่า (แท็บที่แพ้) ⇒ ok:false FORBIDDEN_TRANSITION/STATE_CONFLICT · ลิ้นชักที่แพ้: resolve kA (คืนไปแล้ว) ⇒ STATE_CONFLICT CHOICE_ALREADY_MADE · resolve nNone (รอบปกติ) ⇒ NOT_CANCELLED_BY_SHOP · ปุ่มถอนเพื่อย้ายที่แพ้ (withdrawTripRefundAction ของคำขอที่ถอนไปแล้ว kW) ⇒ ok:false STATE_CONFLICT · ไม่มีอะไรเขียน · ข้อความเฉพาะ: trips.json มีคีย์ของเหตุ CHOICE_ALREADY_MADE และ NOT_CANCELLED_BY_SHOP ทั้ง th/en (อังกฤษไม่มีอักษรไทย · ไม่ใช่ common.failed) · บรรทัดที่ b2 เพิ่มใน DepartureCancel.tsx/DeparturePanel.tsx อ้างรหัสผู้แพ้ของแผงรอบ + เรียก refresh() (ตรวจแบบคงที่ · พฤติกรรมบนเบราว์เซอร์ = นักล่า)", async () => {
+    needFx("KP"); const s = shop("KP"); const bad: string[] = []; const obs: string[] = []; const snap0 = JSON.stringify(await q(`SELECT id, status, version FROM "TripBooking" WHERE "tenantId" = $1 ORDER BY id`, [s.t]));
+    const r1 = await call("cancelDepartureWithBookings", tc(s.owner), { unitId: s.u, departureId: D("KP.D"), expectedVersion: 0, kind: "EXTERNAL", reason: "แท็บค้าง ทดสอบผู้แพ้", confirmBookings: nOn("KP.D"), idempotencyKey: `cd${hex(6)}` }, { now: T_K });
+    obs.push(`ยกเลิกซ้ำ ${fmt([r1.code, asRec(r1.details)?.reason])}`); if (r1.ok !== false || !["FORBIDDEN_TRANSITION", "STATE_CONFLICT"].includes(String(r1.code))) bad.push(`ยกเลิกซ้ำ ${fmt(r1).slice(0, 120)}`);
+    const r2 = await resolve(B("kA"), "REFUND", T_K); obs.push(`resolve kA ${fmt(tags(r2))}`); if (r2.ok !== false || !tags(r2).includes("STATE_CONFLICT") || !tags(r2).includes("CHOICE_ALREADY_MADE")) bad.push(`resolve kA ${fmt(r2).slice(0, 120)}`);
+    const r3 = await resolve(B("nNone"), "REFUND", T_K); obs.push(`resolve nNone ${fmt(tags(r3))}`); if (r3.ok !== false || !tags(r3).includes("NOT_CANCELLED_BY_SHOP")) bad.push(`resolve nNone ${fmt(r3).slice(0, 120)}`);
+    const r4 = await actWithdraw(s.owner, s, { requestId: REQ.kW, reason: WITHDRAW_REASON, idempotencyKey: `wd${hex(6)}` }); obs.push(`ถอนซ้ำ ${fmt(tags(r4))}`); if (r4.ok !== false || !tags(r4).includes("STATE_CONFLICT")) bad.push(`ถอนซ้ำ ${fmt(r4).slice(0, 120)}`);
+    if (JSON.stringify(await q(`SELECT id, status, version FROM "TripBooking" WHERE "tenantId" = $1 ORDER BY id`, [s.t])) !== snap0) bad.push("ผู้แพ้เขียนการจอง");
+    console.log(`    ℹ️ ผู้แพ้ที่สังเกตได้: ${obs.join(" · ")}`);
+    ok(bad.length === 0, bad.join(" · "));
+    const miss: string[] = [];
+    for (const R0 of ["CHOICE_ALREADY_MADE", "NOT_CANCELLED_BY_SHOP"]) { const k = Object.keys(fth).find((x) => x.split(".").includes(R0)); if (!k || !fen[k] || THAI.test(fen[k] ?? "") || fth[k] === fth["common.failed"]) miss.push(`ข้อความเฉพาะ ${R0}`); }
+    const comp = stripComments(["src/components/trips/DepartureCancel.tsx", "src/components/trips/DeparturePanel.tsx"].flatMap(added2).join("\n"));
+    if (!/refresh\(/.test(comp)) miss.push("แผงรอบไม่ refresh() เมื่อแพ้ (บรรทัดที่ b2 เพิ่ม)"); if (!/FORBIDDEN_TRANSITION|STATE_CONFLICT/.test(comp)) miss.push("แผงรอบไม่อ้างรหัสผู้แพ้");
+    need2(miss.length === 0, miss.join(" · "));
+  });
+  const payDialogHtml = async (k: string, L: "th" | "en"): Promise<string> => render(PDI.mod?.PayDialog, { unitSlug: shop("KP").slug, vm: await drawerVM(shop("KP").owner, B(k), T_K), initialTender: "CASH", onClose() {} }, L);
+  const amountOf = (html: string): string | null => { const tag = byTestid(html, "trips-pay-amount"); return tag ? attrOf(tag, "value") : null; };
+  const J4_TH = "บันทึกเฉพาะเงินที่ลูกค้าโอนมาแล้ว";
+  await st("J-3", "[จอ] J4 กล่องรับเงิน (PayDialog จริง · VM ลิ้นชักจริง · ก่อน K รับเงิน): kNone บนรอบที่ร้านยกเลิก ⇒ ช่องยอด trips-pay-amount ว่าง (ไม่เติมยอดค้าง) + บรรทัด depCancel.payOnlyReceived \"บันทึกเฉพาะเงินที่ลูกค้าโอนมาแล้ว\" (th) / อังกฤษของคีย์เดียวกัน (ไม่มีอักษรไทย) · ตัวควบคุม: nNone รอบปกติ ⇒ ยอดเริ่ม = ยอดค้าง (formatBaht) และไม่มีบรรทัดนี้", async () => {
+    needFx("KP"); const bad: string[] = []; const outN = num((await drawerVM(shop("KP").owner, B("nNone"), T_K)).outstandingSatang);
+    for (const L of ["th", "en"] as const) {
+      const hN = await payDialogHtml("nNone", L); ok(amountOf(hN) === fBaht(outN), `ตัวควบคุม ${L}: ยอดเริ่มรอบปกติ ${amountOf(hN)} ≠ ${fBaht(outN)}`);
+      const hC = await payDialogHtml("kNone", L); const line = L === "th" ? J4_TH : fen["depCancel.payOnlyReceived"] ?? "";
+      if (amountOf(hC) !== "") bad.push(`${L}: ยอดเริ่ม "${amountOf(hC)}" (ต้องว่าง)`);
+      if (!line || !tx2(hC).includes(line)) bad.push(`${L}: ไม่มีบรรทัด payOnlyReceived`); if (line && tx2(hN).includes(line)) bad.push(`${L}: รอบปกติมีบรรทัด payOnlyReceived`);
+      if (L === "en" && THAI.test(line)) bad.push("payOnlyReceived อังกฤษมีอักษรไทย");
+    }
+    if ((fth["depCancel.payOnlyReceived"] ?? "") !== J4_TH) bad.push(`depCancel.payOnlyReceived th = "${fth["depCancel.payOnlyReceived"] ?? ""}"`);
+    need2(bad.length === 0, bad.join(" · "));
+  });
+  const J5_CASH = "ใบรับเป็นเงินสด — คืนเป็นเงินสด";
+  await st("J-4", "[จอ] J5 (VM + คอมโพเนนต์จริง): (ก) แถวรายการการจอง (BookingsTable · ตาราง + การ์ดมือถือ) ของ kNone บนรอบที่ร้านยกเลิก ไม่มี \"ค้าง\"/\"ครบกำหนด\" (en \"· due\"/\"Due\") · ตัวควบคุม: nNone รอบปกติยังมี \"ครบกำหนด\" · (ข) ลิ้นชัก kCash (ใบรับเงินสด · ร้านคืน APPROVED) ส่วน trips-bk-depcancel บอก \"ใบรับเป็นเงินสด — คืนเป็นเงินสด\" (th) / อังกฤษของคีย์เดียวกัน · kA (ใบรับโอน) ไม่มี · (ค) การ์ดไม่ซ้อน (ค่าชั่วคราว · ถามผู้คุม): ลิ้นชัก kA คำขอคืนเปิดของการยกเลิกรอบแสดงใน trips-bk-depcancel ที่เดียว — trips-bk-refund-open ไม่แสดงยอดคำขอเดียวกันซ้ำ", async () => {
+    needFx("KP"); const s = shop("KP"); const bad: string[] = [];
+    const listHtml = async (dk: string, L: "th" | "en") => { const r = await call("loadBookingListVM", tc(s.owner), { unitId: s.u, dep: D(dk) }, { now: T_K }); ok(r.ok === true, `loadBookingListVM ${dk}: ${fmt(r)}`); const qy = { q: null, product: null, when: (needTrips().BOOKING_LIST_WHENS as string[] | undefined)?.[0] ?? "upcoming", date: null, channel: "", chip: "all", dep: D(dk), b: null, view: "list", day: null }; return render(BTI.mod?.default, { vm: r.vm, base: `/app/u/${s.slug}/trips/bookings`, q: qy, channels: needTrips().DEPARTURE_SELL_CHANNELS ?? [] }, L); };
+    for (const L of ["th", "en"] as const) {
+      const due = L === "th" ? /ครบกำหนด/ : /\bDue\b/; const owe = L === "th" ? /ค้าง/ : /· due\b/;
+      const hn = await listHtml("KP.N", L); const nrow = tx2(byTestid(hn, `trips-bk-row-${B("nNone").id}`)); ok(due.test(nrow), `ตัวควบคุม ${L}: แถวรอบปกติไม่มีครบกำหนด "${nrow.slice(0, 120)}"`);
+      const hc = await listHtml("KP.D", L);
+      for (const id of [`trips-bk-row-${B("kNone").id}`, `trips-bk-card-${B("kNone").id}`]) { const t0 = tx2(byTestid(hc, id)); if (!t0) bad.push(`${L} ไม่มี ${id}`); else if (due.test(t0) || owe.test(t0)) bad.push(`${L} ${id.split("-").slice(0, 3).join("-")}: "${t0.slice(0, 140)}"`); }
+    }
+    const kc = keyByTh(J5_CASH);
+    for (const L of ["th", "en"] as const) {
+      const line = kc ? (L === "th" ? J5_CASH : fen[kc] ?? "") : "";
+      const hc = tx2(byTestid(await drawerAt(s.owner, B("kCash"), T_K, L), "trips-bk-depcancel")); const ha = tx2(byTestid(await drawerAt(s.owner, B("kA"), T_K, L), "trips-bk-depcancel"));
+      if (!line || !hc.includes(line)) bad.push(`${L}: kCash ไม่บอกคืนเป็นเงินสด${kc ? "" : " (ไม่มีคีย์)"}`); if (line && ha.includes(line)) bad.push(`${L}: kA (โอน) บอกเงินสด`); if (L === "en" && THAI.test(line)) bad.push("ข้อความเงินสดอังกฤษมีอักษรไทย");
+    }
+    const ra = await reqRow(REQ.kA ?? ""); const hA = await drawerAt(s.owner, B("kA"), T_K); const amt = fBaht(num(ra.amountSatang));
+    ok(tx2(byTestid(hA, "trips-bk-depcancel")).includes(amt), `ตัวควบคุม: trips-bk-depcancel ของ kA ไม่มียอด ${amt}`);
+    if (tx2(byTestid(hA, "trips-bk-refund-open")).includes(amt)) bad.push(`kA: คำขอ ${amt} ซ้อนใน trips-bk-refund-open`);
+    need2(bad.length === 0, bad.slice(0, 6).join(" · "));
+  });
+  groupLine("J");
+
+  // ═══════════════ K — K1 รับเงินจากจอเมื่อมีคำขอคืนของการยกเลิกรอบเปิดอยู่ (มติรอบ 9 · K4) ═══════════════
+  console.log("\n── K: ปุ่มรับเงิน ⇔ บริการรับ (มติรอบ 9 K1 · K4) ──");
+  const AMT_K = 10_000;
+  type KCell = { key: string; user: string; desc: string; reach: "real" | "row" | "nonflag"; dep: "D" | "N"; button: boolean | null; res: Rec; cash: Rec | null; noRef: Rec | null; before: Rec; after: Rec };
+  const KC: KCell[] = []; const KDLG: Record<string, Record<string, string>> = {}; let kReady = false;
+  const KOBS: Record<string, { oldStatus: string; newStatus: string }> = {};
+  /** [การจอง, ผู้ใช้, คำอธิบาย, ที่มา (real = เส้นจริง · row = แถวตรงสถานะคำขอ · nonflag = คำขอไม่มีป้ายบนรอบที่ร้านยกเลิก = ระบบวันนี้สร้างไม่ได้), รอบ] */
+  const KDEF: [string, string, string, KCell["reach"], KCell["dep"]][] = [
+    ["kNone", "oKP", "ยกเลิก · ไม่มีคำขอ (รอทางเลือก)", "real", "D"], ["kQ", "oKP", "ยกเลิก · คำขอป้าย QUOTED", "real", "D"], ["kA", "kv", "ยกเลิก · ป้าย APPROVED · ผู้ใช้ไม่มี payment.record", "real", "D"],
+    ["kA", "oKP", "ยกเลิก · ป้าย APPROVED", "real", "D"], ["kAkp", "kp", "ยกเลิก · ป้าย APPROVED · ผู้ใช้มีแค่ payment.record", "real", "D"], ["kR", "oKP", "ยกเลิก · ป้าย REQUESTED", "row", "D"], ["kX", "oKP", "ยกเลิก · ป้าย EXECUTING", "row", "D"],
+    ["kF", "oKP", "ยกเลิก · ป้าย FAILED", "row", "D"], ["kW", "oKP", "ยกเลิก · ป้าย WITHDRAWN (ถอนแล้ว)", "real", "D"], ["kRj", "oKP", "ยกเลิก · ป้าย REJECTED", "real", "D"], ["kD", "oKP", "ยกเลิก · ป้าย DONE (การจองปิด)", "real", "D"],
+    ["kPd", "oKP", "ยกเลิก · PAID ครบ + ป้าย APPROVED", "real", "D"], ["kAg", "oKP", "ยกเลิก · เอเจนซี่เก็บเงิน", "real", "D"], ["kCQ", "oKP", "ยกเลิก · คำขอลูกค้า QUOTED (ไม่มีป้าย)", "nonflag", "D"], ["kCA", "oKP", "ยกเลิก · คำขอลูกค้า APPROVED (ไม่มีป้าย)", "nonflag", "D"],
+    ["nNone", "oKP", "รอบปกติ · ไม่มีคำขอ", "real", "N"], ["nCQ", "oKP", "รอบปกติ · คำขอลูกค้า QUOTED", "row", "N"], ["nAg", "oKP", "รอบปกติ · เอเจนซี่", "real", "N"], ["nPd", "oKP", "รอบปกติ · PAID ครบ", "real", "N"],
+  ];
+  const kState = async (bid: string): Promise<Rec> => { const b0 = await bk(bid); const rq = await reqs(bid); const ev = await evs(bid, "RECEIVED"); const o = (await q<Rec>(`SELECT choice, "by", "refundRequestId" FROM "TripDepartureCancelOutcome" WHERE "bookingId" = $1 AND "departureId" = $2`, [bid, String(b0.departureId)]))[0] ?? null;
+    return { status: b0.status, agent: b0.collectMode !== "SHOP" || b0.agentAccountId !== null, thb: b0.currency === "THB", purged: b0.piiPurgedAt !== null, paid: num(b0.paidSatang), refunded: num(b0.refundedSatang), received: ev.reduce((s0, e) => s0 + num(e.amountSatang), 0), nReceived: ev.length, reqs: rq.map((r) => ({ id: r.id, status: r.status, amount: num(r.amountSatang), path: asRec(r.computed)?.path ?? null, key: r.idempotencyKey })), open: rq.filter((r) => OPEN_REQ.includes(String(r.status))).length, outcome: o }; };
+  const kPayAct = (tag: string, b: Bk, input: Rec) => runAction(MACT.mod?.recordTripPaymentAction, tag, `/app/u/${b.shop.slug}/trips/bookings`, [b.shop.slug, input]);
+  const kInput = (b: Bk, tender: string, ref: boolean, key = `kp${hex(6)}`, amount = AMT_K): Rec => ({ bookingId: b.id, amountSatang: amount, tender, idempotencyKey: key, ...(ref ? { reference: `QCK${hex(4)}` } : {}) });
+  const svcOk = (r: Rec) => r.ok === true;
+  await st("K-1", "[บริการ+action+ลิ้นชัก] ตารางจริง (ไม่คัดจากถ้อยคำใบ): การจองแต่ละสถานะคำขอ × ผู้ใช้ (เจ้าของ · kp payment.record อย่างเดียว · kv ไม่มี payment.record) × ช่องทาง (เงินสด · พร้อมเพย์ไม่มีเลขอ้างอิง · โอน + เลขอ้างอิง) บนรอบที่ร้านยกเลิก KP.D และรอบปกติ KP.N: อ่าน actions.pay ของลิ้นชัก (ผู้ใช้นั้น · ก่อนเรียก) แล้วเรียก recordTripPayment จริง (เจ้าของ) / recordTripPaymentAction (kp kv) ยอด 10,000 ⇒ บันทึกผลรับ/ปฏิเสธ + รหัส · ค่าคงที่ทุกช่อง: ไม่ throw · ไม่มีคำขอเปิดสองใบ · ใบเงิน = คอลัมน์ · รับแล้วเงินเพิ่มเท่ายอดพอดี · ปฏิเสธแล้วไม่มีอะไรเปลี่ยน · บนรอบที่ร้านยกเลิก เงินสด/ไม่มีเลขอ้างอิงถูกปฏิเสธ (DEPARTURE_CANCELLED_SLIP_ONLY)", async () => {
+    needFx("KP"); const s = shop("KP"); const bad: string[] = [];
+    for (const k of ["kNone", "kQ", "kA"]) { KDLG[k] = {}; for (const L of ["th", "en"] as const) KDLG[k][L] = await payDialogHtml(k, L); } // ภาพกล่องก่อนรับเงิน (K-5)
+    for (const [key, user, desc, reach, dep] of KDEF) {
+      const b = B(key); const before = await kState(b.id);
+      const vm = await drawerVM(user, b, T_K); const button = asRec(vm.actions)?.pay === true;
+      let res: Rec, cash: Rec | null = null, noRef: Rec | null = null;
+      if (user === "oKP") {
+        if (dep === "D") { cash = await call("recordTripPayment", staff(s, addMs(T_K, MIN)), kInput(b, "CASH", false)); noRef = await call("recordTripPayment", staff(s, addMs(T_K, MIN)), kInput(b, "PROMPTPAY", false)); }
+        res = await call("recordTripPayment", staff(s, addMs(T_K, MIN)), kInput(b, "TRANSFER", true));
+      } else res = await kPayAct(user, b, kInput(b, "TRANSFER", true));
+      const after = await kState(b.id);
+      KC.push({ key, user, desc, reach, dep, button, res, cash, noRef, before, after });
+      for (const [what, r] of [["โอน", res], ["เงินสด", cash], ["ไม่มีเลขอ้างอิง", noRef]] as const) if (r && (r.ok === "THROW" || r.ok === "NONE")) bad.push(`${key}/${user} ${what} throw ${fmt(r).slice(0, 100)}`);
+      if (num(after.open) > 1) bad.push(`${key}: คำขอเปิด ${after.open} ใบ`);
+      const mi = await moneyInv(b.id); if (mi.length) bad.push(`${key}: ${mi.join(",")}`);
+      const accepted = svcOk(res) || svcOk(cash ?? {}) || svcOk(noRef ?? {});
+      if (accepted && num(after.paid) - num(before.paid) !== AMT_K * [res, cash, noRef].filter((x) => x && svcOk(x)).length) bad.push(`${key}: เงินเพิ่ม ${num(after.paid) - num(before.paid)}`);
+      if (!accepted && JSON.stringify(after) !== JSON.stringify(before)) bad.push(`${key}/${user}: ปฏิเสธแต่มีการเปลี่ยน`);
+      if (dep === "D" && cash && (svcOk(cash) || !tags(cash).includes("DEPARTURE_CANCELLED_SLIP_ONLY")) && !["kPd", "kD", "kAg", "kR", "kX", "kF"].includes(key)) bad.push(`${key}: เงินสด ${fmt(tags(cash))}`);
+      if (dep === "D" && noRef && svcOk(noRef)) bad.push(`${key}: พร้อมเพย์ไม่มีเลขอ้างอิงถูกรับ`);
+    }
+    console.log("    ℹ️ ตาราง K1 (ปุ่ม = actions.pay ก่อนเรียก · บริการ = โอน + เลขอ้างอิง · เงินสด/ไม่มีเลขอ้างอิง):");
+    for (const c of KC) console.log(`      ${c.key.padEnd(6)} ${c.user.padEnd(4)} ${c.reach.padEnd(7)} ปุ่ม ${c.button ? "มี " : "ไม่มี"} · บริการ ${svcOk(c.res) ? "รับ" : `ปฏิเสธ ${fmt(tags(c.res).filter(Boolean))}`}${c.cash ? ` · เงินสด ${svcOk(c.cash) ? "รับ" : tags(c.cash).filter(Boolean).join("/")}` : ""}${svcOk(c.res) ? ` · หลัง: คำขอ ${fmt((c.after.reqs as Rec[]).map((r) => `${r.status}${r.path === "DEPARTURE_CANCEL" ? "*" : ""}:${r.amount}`))} · แถวผล ${fmt(c.after.outcome)}` : ""} — ${c.desc}`);
+    ok(bad.length === 0, bad.slice(0, 6).join(" · ")); kReady = true;
+  });
+  const kMismatch = (cells: KCell[]) => cells.filter((c) => c.button !== svcOk(c.res)).map((c) => `${c.key}/${c.user}: ปุ่ม ${c.button ? "มี" : "ไม่มี"} · บริการ ${svcOk(c.res) ? "รับ" : `ปฏิเสธ ${tags(c.res).filter(Boolean).join("/")}`}`);
+  await st("K-2", "[ลิ้นชัก ⇔ บริการ] ทั้งสองทิศบนรอบที่ร้านยกเลิก (ช่องที่ร้านเจอได้จริง + แถวตรงสถานะคำขอ REQUESTED/EXECUTING/FAILED): ปุ่มรับเงินขึ้น ⇔ recordTripPayment (โอน + เลขอ้างอิง) รับ · รวมผู้ใช้ kv (ไม่มีสิทธิ์ ⇒ ไม่มีปุ่ม · action FORBIDDEN) และ kp (payment.record อย่างเดียว) · ตัวควบคุม: ตารางมีทั้งช่องที่บริการรับและปฏิเสธ (ไม่ใช่ทุกช่องเหมือนกัน)", () => {
+    ok(kReady, "K-1 ไม่ผ่าน"); const cells = KC.filter((c) => c.dep === "D" && c.reach !== "nonflag");
+    ok(cells.some((c) => svcOk(c.res)) && cells.some((c) => !svcOk(c.res)), "ตัวควบคุม: ตารางไม่มีทั้งรับและปฏิเสธ");
+    const kv = KC.find((c) => c.user === "kv"); ok(kv && !svcOk(kv.res) && tags(kv.res).includes("FORBIDDEN"), `kv ต้อง FORBIDDEN: ${fmt(kv?.res)}`);
+    const mm = kMismatch(cells); need2(mm.length === 0, mm.join(" · "));
+  });
+  await st("K-3", "[action จริง] กดรับเงินจากจอ (recordTripPaymentAction · เจ้าของ · โอน + เลขอ้างอิง 50,000) บน kP1 (คำขอป้าย APPROVED) และ kP2 (QUOTED): คำขอเดิม WITHDRAWN · คำขอเปิด 1 ใบ = ใบใหม่ ป้ายคืนเต็ม ยอด = เงินที่รับไว้ทั้งหมด (paid − refunded หลังรับ) · แถวผล REFUND ชี้ใบใหม่ · เงินลงครั้งเดียว: กดซ้ำกุญแจเดิม ⇒ replay ไม่มีใบรับ/ยอดเพิ่ม · kP3 กดพร้อมกันสองกุญแจ ⇒ ไม่มีคำขอเปิดสองใบ และยอดใบเปิด = เงินที่รับไว้ · สังเกตสถานะใบใหม่ (ใช้ตัดสินบรรทัด payRefileApproved ใน K-5)", async () => {
+    needFx("KP"); const s = shop("KP"); const bad: string[] = []; const AMT = 50_000;
+    for (const k of ["kP1", "kP2"]) {
+      const b = B(k); const old = String(REQ[k]); const before = await kState(b.id); const key = `kpress${hex(6)}`; const input = kInput(b, "TRANSFER", true, key, AMT);
+      const r1 = await kPayAct(s.owner, b, input); const r2 = await kPayAct(s.owner, b, input); const after = await kState(b.id);
+      if (r1.ok !== true) { bad.push(`${k} กดครั้งแรก ${fmt(tags(r1))}`); continue; }
+      if (r2.ok !== true || asRec(r2.value)?.replayed !== true) bad.push(`${k} กดซ้ำ ${fmt(r2).slice(0, 100)}`);
+      if (num(after.paid) - num(before.paid) !== AMT || num(after.received) - num(before.received) !== AMT) bad.push(`${k} เงินลง ${num(after.paid) - num(before.paid)} / ใบรับ ${num(after.received) - num(before.received)}`);
+      const rq = after.reqs as Rec[]; const op = rq.filter((r) => OPEN_REQ.includes(String(r.status))); const o = asRec(after.outcome) ?? {};
+      if ((rq.find((r) => r.id === old) ?? {}).status !== "WITHDRAWN") bad.push(`${k} คำขอเดิม ${fmt((rq.find((r) => r.id === old) ?? {}).status)}`);
+      if (op.length !== 1 || op[0]?.id === old || op[0]?.path !== "DEPARTURE_CANCEL" || num(op[0]?.amount) !== num(after.paid) - num(after.refunded)) bad.push(`${k} ใบเปิด ${fmt(op)}`);
+      if (o.choice !== "REFUND" || o.refundRequestId !== op[0]?.id) bad.push(`${k} แถวผล ${fmt(o)}`);
+      eq(await moneyInv(b.id), [], `${k} ค่าคงที่เงิน`);
+      KOBS[k] = { oldStatus: String((before.reqs as Rec[]).find((r) => r.id === old)?.status ?? ""), newStatus: String(op[0]?.status ?? "") };
+    }
+    const b3 = B("kP3"); const [x, y] = await withTimeout(Promise.all([kPayAct(s.owner, b3, kInput(b3, "TRANSFER", true, `kc1${hex(5)}`)), kPayAct(s.owner, b3, kInput(b3, "TRANSFER", true, `kc2${hex(5)}`))]), 60_000, "กดพร้อมกัน");
+    const a3 = await kState(b3.id); const op3 = (a3.reqs as Rec[]).filter((r) => OPEN_REQ.includes(String(r.status)));
+    if (op3.length !== 1 || num(op3[0]?.amount) !== num(a3.paid) - num(a3.refunded)) bad.push(`kP3 พร้อมกัน ${fmt([tags(x), tags(y), op3])}`);
+    eq(await moneyInv(b3.id), [], "kP3 ค่าคงที่เงิน");
+    console.log(`    ℹ️ สถานะคำขอใหม่หลังรับเงิน: ${fmt(KOBS)} · กดพร้อมกัน: ${fmt([x.ok, y.ok])}`);
+    ok(bad.length === 0, bad.join(" · "));
+  });
+  await st("K-4", "[ลิ้นชัก+บริการ · ตัวควบคุม] การจองนอกรอบที่ร้านยกเลิก (KP.N) พฤติกรรมเดิม: actions.pay = สูตรเดิมจากแถวดิบ (payment.record ∧ สถานะ HOLD/CONFIRMED/PART_PAID ∧ ยอดค้าง > 0 ∧ ไม่มีคำขอเปิด ∧ ไม่ถูกลบข้อมูล ∧ THB ∧ ร้านเก็บ ∧ ไม่ใช่เอเจนซี่) และ = ผลของบริการ ทุกช่อง (nNone รับ · nCQ ปฏิเสธ REFUND_IN_PROGRESS · nAg · nPd ปฏิเสธ) · ข้อความกล่องเดิม (K-5)", () => {
+    ok(kReady, "K-1 ไม่ผ่าน"); const bad: string[] = [];
+    for (const c of KC.filter((x) => x.dep === "N")) {
+      const bf = c.before; const payable = B(c.key).payable;
+      const formula = ["HOLD", "CONFIRMED", "PART_PAID"].includes(String(bf.status)) && payable - num(bf.paid) > 0 && num(bf.open) === 0 && bf.purged === false && bf.thb === true && bf.agent === false;
+      if (c.button !== formula || c.button !== svcOk(c.res)) bad.push(`${c.key}: ปุ่ม ${c.button} · สูตรเดิม ${formula} · บริการ ${svcOk(c.res) ? "รับ" : tags(c.res).filter(Boolean).join("/")}`);
+    }
+    const nq = KC.find((c) => c.key === "nCQ"); if (!nq || !tags(nq.res).includes("REFUND_IN_PROGRESS")) bad.push(`nCQ ${fmt(nq?.res)}`);
+    ok(bad.length === 0, bad.join(" · "));
+  });
+  await st("K-5", "[จอ] กล่องรับเงิน (PayDialog จริง · ภาพก่อนรับเงินใน K-1): kQ (ป้าย QUOTED) และ kA (ป้าย APPROVED) มีบรรทัด depCancel.payRefile \"เมื่อบันทึก ระบบจะถอนคำขอคืนเงินเดิมแล้วยื่นใหม่ด้วยยอดรวมเงินที่รับไว้\" / \"Saving withdraws the current refund request and files a new one for the total received\" · kA มี depCancel.payRefileApproved \"คำขอใหม่ต้องอนุมัติอีกครั้ง\" / \"The new request needs approval again\" ก็ต่อเมื่อบริการทำเช่นนั้นจริง (K-3: คำขอเดิม APPROVED ⇒ ใบใหม่ QUOTED) · kQ ไม่มี payRefileApproved · kNone (ไม่มีคำขอ) และ nNone (รอบปกติ) ไม่มีทั้งสองบรรทัด", async () => {
+    ok(kReady, "K-1 ไม่ผ่าน"); const bad: string[] = [];
+    const TXT: Record<string, [string, string]> = { payRefile: ["เมื่อบันทึก ระบบจะถอนคำขอคืนเงินเดิมแล้วยื่นใหม่ด้วยยอดรวมเงินที่รับไว้", "Saving withdraws the current refund request and files a new one for the total received"], payRefileApproved: ["คำขอใหม่ต้องอนุมัติอีกครั้ง", "The new request needs approval again"] };
+    for (const [k, [a, b0]] of Object.entries(TXT)) { if ((fth[`depCancel.${k}`] ?? "") !== a) bad.push(`depCancel.${k} th = "${fth[`depCancel.${k}`] ?? ""}"`); if ((fen[`depCancel.${k}`] ?? "") !== b0) bad.push(`depCancel.${k} en = "${fen[`depCancel.${k}`] ?? ""}"`); }
+    const approvedAgain = KOBS.kP1 ? KOBS.kP1.oldStatus === "APPROVED" && KOBS.kP1.newStatus === "QUOTED" : null; ok(approvedAgain !== null, "K-3 ไม่มีผลสังเกต kP1");
+    const nN = { th: await payDialogHtml("nNone", "th"), en: await payDialogHtml("nNone", "en") };
+    for (const L of ["th", "en"] as const) {
+      const [re, ra] = [TXT.payRefile?.[L === "th" ? 0 : 1] ?? "", TXT.payRefileApproved?.[L === "th" ? 0 : 1] ?? ""];
+      const t = (k: string) => tx2(k === "nNone" ? nN[L] : KDLG[k]?.[L] ?? "");
+      for (const k of ["kQ", "kA"]) if (!t(k).includes(re)) bad.push(`${k} ${L}: ไม่มี payRefile`);
+      if (t("kA").includes(ra) !== approvedAgain) bad.push(`kA ${L}: payRefileApproved ${t("kA").includes(ra) ? "มี" : "ไม่มี"} (บริการ: ใบใหม่ ${KOBS.kP1?.newStatus})`);
+      if (t("kQ").includes(ra)) bad.push(`kQ ${L}: มี payRefileApproved`);
+      for (const k of ["kNone", "nNone"]) if (t(k).includes(re) || t(k).includes(ra)) bad.push(`${k} ${L}: มีบรรทัดยื่นใหม่`);
+    }
+    need2(bad.length === 0, bad.slice(0, 6).join(" · "));
+  });
+  await st("K-6", "[ลิ้นชัก ⇔ บริการ · ถามผู้คุม] คำขอเปิดที่ไม่มีป้าย (คำขอลูกค้า QUOTED/APPROVED · แถวตรง: ระบบวันนี้สร้างไม่ได้เพราะการยกเลิกรอบถอนคำขอเปิดทุกใบ) บนรอบที่ร้านยกเลิก: ปุ่มรับเงิน ⇔ บริการรับ (มติรอบ 9 \"ไม่กว้างกว่า ไม่แคบกว่า\") — ข้อความใบ \"คำขอของการยกเลิกรอบ\" ขัดกับพฤติกรรมจริงของ withdrawForPaymentInTx (ถอนทุกใบ QUOTED/APPROVED) ⇒ รายงานผู้คุม", () => {
+    ok(kReady, "K-1 ไม่ผ่าน"); const cells = KC.filter((c) => c.reach === "nonflag"); ok(cells.length === 2, "ไม่มีช่องไม่มีป้าย");
+    const mm = kMismatch(cells); need2(mm.length === 0, mm.join(" · "));
+  });
+  groupLine("K");
+  // ═══════════════ ORACLE T1.6b2 รอบ 1 — ข้อใหม่ตามมติรอบ 10–11 (L4 L8 M1 M2 N1 N2) ═══════════════
+  console.log("\n── R1: L4 L8 M1 M2 N1 N2 (มติรอบ 10–11) ──");
+  await st("L4-1", "[จอ ⊆ บริการ] L4 บนรอบที่ร้านยกเลิก: ช่องทางที่กล่องรับเงิน (PayDialog จริง · kNone) เสนอ (trips-pay-tender-*) ⊆ ช่องทางที่ recordTripPayment จริงรับเมื่อมีเลขอ้างอิง (ไล่ทุกช่องทาง CASH PROMPTPAY TRANSFER CARD × มี/ไม่มีเลขอ้างอิง บน kL ยอด 1,000) · ทุกช่องทางที่เสนอ: ไม่มีเลขอ้างอิง ⇒ บริการปฏิเสธ ⇒ ช่อง trips-pay-reference ต้อง required · ไม่เสนอเงินสด · ตัวควบคุม: รอบปกติ (nL) กล่องเสนอเงินสดและบริการรับเงินสด (ตัวตรวจแยกได้)", async () => {
+    needFx("KP"); const s = shop("KP"); const bad: string[] = []; const TENDERS = ["CASH", "PROMPTPAY", "TRANSFER", "CARD"];
+    const offered = (h: string) => TENDERS.filter((t0) => has(h, `trips-pay-tender-${t0}`));
+    const acc: Record<string, { ref: boolean; noRef: boolean; why: string }> = {};
+    for (const t0 of TENDERS) { const r1 = await call("recordTripPayment", staff(s, addMs(T_K, MIN)), kInput(B("kL"), t0, true, `l4${hex(6)}`, 1_000)); const r0 = await call("recordTripPayment", staff(s, addMs(T_K, MIN)), kInput(B("kL"), t0, false, `l4${hex(6)}`, 1_000));
+      acc[t0] = { ref: r1.ok === true, noRef: r0.ok === true, why: `${tags(r1).filter(Boolean).join("/")}|${tags(r0).filter(Boolean).join("/")}` }; }
+    const cn = await call("recordTripPayment", staff(s, addMs(T_K, MIN)), kInput(B("nL"), "CASH", false, `l4${hex(6)}`, 1_000));
+    console.log(`    ℹ️ บริการรับ (รอบที่ร้านยกเลิก · เลขอ้างอิง มี|ไม่มี): ${TENDERS.map((t0) => `${t0} ${acc[t0]?.ref ? "รับ" : "ไม่"}|${acc[t0]?.noRef ? "รับ" : "ไม่"}`).join(" · ")} · รอบปกติเงินสด ${cn.ok === true ? "รับ" : fmt(tags(cn))}`);
+    const hN = await payDialogHtml("nL", "th"); ok(offered(hN).includes("CASH") && cn.ok === true, `ตัวควบคุม: รอบปกติ ${fmt(offered(hN))} / ${fmt(tags(cn))}`);
+    for (const L of ["th", "en"] as const) {
+      const h = await payDialogHtml("kNone", L); const off = offered(h); if (!off.length) bad.push(`${L}: ไม่พบตัวเลือกช่องทาง`);
+      for (const t0 of off) { if (!acc[t0]?.ref) bad.push(`${L}: เสนอ ${t0} แต่บริการไม่รับ (${acc[t0]?.why})`); if (acc[t0]?.noRef) bad.push(`${t0}: บริการรับโดยไม่มีเลขอ้างอิง`); }
+      const refTag = byTestid(h, "trips-pay-reference"); if (!refTag || !/\srequired(=|\s|>|\/)/.test(refTag)) bad.push(`${L}: ช่องเลขอ้างอิงไม่ required`);
+      if (off.includes("CASH")) bad.push(`${L}: เสนอเงินสด`);
+    }
+    ok(bad.length === 0, bad.join(" · "));
+  });
+  await st("M2-1", "[จอ] M2 (มติรอบ 11): เปิดกล่องรับเงินบนรอบที่ร้านยกเลิก (kNone · ยอดเริ่มว่าง) ⇒ ไม่มีข้อความ \"ยอดไม่ถูกต้อง\" (bookings.pay.invalidAmount · trips-pay-amount-error) จนกว่าจะพิมพ์ · ปุ่ม trips-pay-confirm ปิด (disabled) · ตัวควบคุม/รอบปกติไม่เปลี่ยน: nNone ยอดเริ่ม = ยอดค้าง · ไม่มีข้อความผิด · ปุ่มยืนยันเปิด · (ข้อจำกัด: พฤติกรรมหลังพิมพ์ตรวจไม่ได้โดยไม่มีเบราว์เซอร์)", async () => {
+    needFx("KP"); const bad: string[] = [];
+    for (const L of ["th", "en"] as const) {
+      const inv = icu(L, "bookings.pay.invalidAmount"); ok(inv.length > 3, "ไม่มีข้อความ invalidAmount");
+      const hC = await payDialogHtml("kNone", L), hN = await payDialogHtml("nNone", L);
+      const dis = (h: string) => /\sdisabled(=|\s|>|\/)/.test(byTestid(h, "trips-pay-confirm").slice(0, byTestid(h, "trips-pay-confirm").indexOf(">") + 1));
+      if (amountOf(hC) !== "") bad.push(`${L}: ยอดเริ่มไม่ว่าง`); if (tx2(hC).includes(inv) || has(hC, "trips-pay-amount-error") || hC.includes('id="trips-pay-amount-error"')) bad.push(`${L}: ขึ้นยอดไม่ถูกต้องตั้งแต่เปิด`); if (!dis(hC)) bad.push(`${L}: ปุ่มยืนยันไม่ปิดเมื่อว่าง`);
+      ok(amountOf(hN) !== "" && !tx2(hN).includes(inv) && !dis(hN), `ตัวควบคุม ${L} รอบปกติ: ${fmt([amountOf(hN), tx2(hN).includes(inv), dis(hN)])}`);
+    }
+    ok(bad.length === 0, bad.join(" · "));
+  });
+  await st("M1-1", "[โค้ด+VM+ลิ้นชัก] M1 (มติรอบ 11): cashReceipts เป็นช่องที่ประกาศของ BookingDetailVM (cashReceipts: boolean ใน booking-screens.ts) · BookingDrawer ส่ง cashReceipts={vm.cashReceipts} · ไม่มี \"cashReceipts\" in / Object.assign ลง cancelChoice · VM จริง: kCash (ใบรับเงินสด) true · kA (ใบรับโอน) false · ลิ้นชัก: kCash มี trips-bk-depcancel-cash (ข้อความ depCancel.cashRefund) · kA ไม่มี · ตัวควบคุม: ตัวจับ \"in\" จับข้อความสังเคราะห์", async () => {
+    needFx("KP"); const s = shop("KP"); const bad: string[] = [];
+    const bs = stripComments(read(MOD + "booking-screens.ts")); const typ = bs.slice(bs.indexOf("export type BookingDetailVM"), bs.indexOf("\n};", bs.indexOf("export type BookingDetailVM")));
+    if (!/\bcashReceipts:\s*boolean\b/.test(typ)) bad.push("BookingDetailVM ไม่ประกาศ cashReceipts: boolean");
+    const inRe = /["']cashReceipts["']\s+in\b|Object\.assign\([^)]*cashReceipts/; ok(inRe.test(`if ("cashReceipts" in cc) x`), "ตัวควบคุมตัวจับ in");
+    for (const f of ["src/components/trips/DepartureCancel.tsx", "src/components/trips/BookingDrawer.tsx", MOD + "booking-screens.ts"]) if (inRe.test(stripComments(read(f)))) bad.push(`${f.split("/").pop()}: ใช้ "in"/Object.assign`);
+    if (!/cashReceipts=\{vm\.cashReceipts\}/.test(stripComments(read("src/components/trips/BookingDrawer.tsx")))) bad.push("BookingDrawer ไม่ส่ง cashReceipts");
+    const vc = await drawerVM(s.owner, B("kCash"), T_K), va = await drawerVM(s.owner, B("kA"), T_K);
+    if (vc.cashReceipts !== true || va.cashReceipts !== false) bad.push(`VM ${fmt([vc.cashReceipts, va.cashReceipts])}`);
+    for (const L of ["th", "en"] as const) { const t0 = icu(L, "depCancel.cashRefund"); const hc = byTestid(await drawerAt(s.owner, B("kCash"), T_K, L), "trips-bk-depcancel-cash"), ha = await drawerAt(s.owner, B("kA"), T_K, L);
+      if (!hc || !tx2(hc).includes(t0)) bad.push(`${L}: kCash ไม่มี trips-bk-depcancel-cash`); if (has(ha, "trips-bk-depcancel-cash")) bad.push(`${L}: kA มีข้อความเงินสด`); }
+    need2(bad.length === 0, bad.join(" · "));
+  });
+  const QC_DC_FILE = join(ROOT, "src/components/trips/DepartureCancel.tsx");
+  await st("N1-1", "[บริการ+hook จริง] N1 (ผู้ตรวจโค้ด · มติรอบ 11): ผลผิดพลาดจริงของบริการ → lostOf/useRunner ของ DepartureCancel.tsx (ดึงจากตัวคอมไพล์ · router จำลองนับ refresh): ผู้แพ้จริง — ยกเลิกรอบซ้ำ (FORBIDDEN_TRANSITION ไม่มีเหตุ) · resolve ซ้ำ (STATE_CONFLICT + CHOICE_ALREADY_MADE) · resolve บนรอบปกติ (NOT_CANCELLED_BY_SHOP) ⇒ depCancel.lost.<เหตุ> + refresh ≥ 1 · เหตุอื่นจริง — ยกเลิกรอบที่เริ่มแล้ว (STATE_CONFLICT + DEPARTURE_STARTED) · รับเงินขณะคำขอ REQUESTED (STATE_CONFLICT + REFUND_IN_PROGRESS) ⇒ ไม่ใช่ lost (ข้อความเดิมของบริการ) · ไม่ refresh · มี messageTh ของบริการ · ข้อความ depCancel.lost.* ตรงมติ L7 th/en · ตัวควบคุม: ok:true ⇒ null · {STATE_CONFLICT ไม่มีเหตุ} ⇒ STATE_CONFLICT", async () => {
+    needFx("KP", "JD"); const bad: string[] = []; const s = shop("KP"), j = shop("JD");
+    const LX = (() => { try { return asRec(asRec(realReq(QC_DC_FILE))?.__qcT16bLost); } catch { return null; } })();
+    need2(qcDcExposed && LX && typeof LX.lostOf === "function" && typeof LX.useRunner === "function", "DepartureCancel.tsx ไม่มี lostOf/useRunner (ดึงไม่ได้)");
+    const lostOf = LX?.lostOf as AnyFn, useR = LX?.useRunner as AnyFn;
+    const real: [string, Rec, string | null][] = [
+      ["ยกเลิกซ้ำ", await call("cancelDepartureWithBookings", tc(s.owner), { unitId: s.u, departureId: D("KP.D"), expectedVersion: 0, kind: "EXTERNAL", reason: "แท็บค้าง ทดสอบผู้แพ้", confirmBookings: nOn("KP.D"), idempotencyKey: `cd${hex(6)}` }, { now: T_K }), "FORBIDDEN_TRANSITION"],
+      ["resolve ซ้ำ", await resolve(B("kA"), "REFUND", T_K), "CHOICE_ALREADY_MADE"],
+      ["รอบปกติ", await resolve(B("nNone"), "REFUND", T_K), "NOT_CANCELLED_BY_SHOP"],
+      ["รอบเริ่มแล้ว", await call("cancelDepartureWithBookings", tc(j.owner), { unitId: j.u, departureId: D("JD.D"), expectedVersion: num((await depRow(D("JD.D"))).version), kind: "EXTERNAL", reason: "ทดสอบรอบเริ่มแล้ว", confirmBookings: 1, idempotencyKey: `cd${hex(6)}` }, { now: new Date("2027-04-21T00:00:00Z") }), null],
+      ["คำขอกำลังดำเนินการ", await call("recordTripPayment", staff(s, addMs(T_K, MIN)), kInput(B("kR"), "TRANSFER", true)), null],
+    ];
+    console.log(`    ℹ️ ผลจริง: ${real.map(([n, r]) => `${n} ${fmt([r.ok, r.code, asRec(r.details)?.reason ?? null])}`).join(" · ")}`);
+    if (!tags(real[3]?.[1] ?? {}).includes("DEPARTURE_STARTED") || !tags(real[4]?.[1] ?? {}).includes("REFUND_IN_PROGRESS")) bad.push("ฟิกซ์เจอร์: เหตุอื่นไม่ได้ DEPARTURE_STARTED/REFUND_IN_PROGRESS");
+    ok(lostOf({ ok: true }) === null && lostOf({ ok: false, code: "STATE_CONFLICT" }) === "STATE_CONFLICT" && lostOf({ ok: false, code: "STATE_CONFLICT", details: { reason: "X_OTHER" } }) === null, "ตัวควบคุม lostOf");
+    let refresh = 0; let R = null as Rec | null; const router = { push() {}, replace() {}, refresh() { refresh++; }, back() {}, forward() {}, prefetch() {} };
+    const Probe = () => { R = asRec(useR("FAILED")); return null; };
+    (RX?.rds.renderToStaticMarkup as AnyFn)((RX?.react.createElement as AnyFn)(asRec(RX?.arc.AppRouterContext)?.Provider, { value: router }, (RX?.react.createElement as AnyFn)(RX?.intl.NextIntlClientProvider, { locale: "th", messages: { trips: th }, timeZone: "Asia/Bangkok" }, (RX?.react.createElement as AnyFn)(Probe, {}))));
+    const RR = R as Rec | null; ok(RR && typeof RR.run === "function", "useRunner ไม่มี run");
+    for (const [n, r, want] of real) {
+      if (r.ok !== false) { bad.push(`${n}: ไม่ใช่ความล้ม ${fmt(r).slice(0, 80)}`); continue; }
+      const got = lostOf(r); refresh = 0; const okr = await ((RR as Rec).run as AnyFn)(async () => r);
+      if (got !== want) bad.push(`${n}: lostOf ${fmt(got)} ≠ ${fmt(want)}`);
+      if (okr !== false) bad.push(`${n}: run คืน ${fmt(okr)}`);
+      // ORACLE-EDIT รอบ 2 (มติรอบ 12 V3): DEPARTURE_STARTED ⇒ depCancel.reason.* + รีเฟรช · REFUND_IN_PROGRESS ⇒ depCancel.reason.* ไม่รีเฟรช · ผู้แพ้ ⇒ lost + รีเฟรช
+      const why = String(asRec(r.details)?.reason ?? ""); const wantNote = want ? `depCancel.lost.${want}` : why ? `depCancel.reason.${why}` : null;
+      const noteOf0 = LX?.noteOf as AnyFn | undefined; const gotNote = typeof noteOf0 === "function" ? noteOf0(r) : "(ไม่มี noteOf)";
+      if (gotNote !== wantNote) bad.push(`${n}: noteOf ${fmt(gotNote)} ≠ ${fmt(wantNote)}`);
+      const wantRefresh = !!want || why === "DEPARTURE_STARTED";
+      if (wantRefresh && refresh < 1) bad.push(`${n}: ไม่ refresh`); if (!wantRefresh && refresh !== 0) bad.push(`${n}: refresh ${refresh} (REFUND_IN_PROGRESS ต้องไม่รีเฟรช)`);
+    }
+    const V3: Record<string, [string, string]> = { DEPARTURE_STARTED: ["รอบนี้ออกเดินทางแล้ว ยกเลิกทางนี้ไม่ได้", "This departure has already started and cannot be cancelled here"], REFUND_IN_PROGRESS: ["มีคำขอคืนเงินกำลังดำเนินการ — ถอนคำขอก่อนจึงย้ายได้", "A refund request is in progress — withdraw it before moving"] };
+    const generic = [fth["errors.STATE_CONFLICT"], fen["errors.STATE_CONFLICT"], fth["depCancel.lost.STATE_CONFLICT"], fen["depCancel.lost.STATE_CONFLICT"]];
+    for (const [k, [a, b0]] of Object.entries(V3)) { if (fth[`depCancel.reason.${k}`] !== a) bad.push(`reason.${k} th "${fth[`depCancel.reason.${k}`] ?? ""}"`); if (fen[`depCancel.reason.${k}`] !== b0 || THAI.test(b0)) bad.push(`reason.${k} en "${fen[`depCancel.reason.${k}`] ?? ""}"`);
+      for (const L of ["th", "en"] as const) { const shown = icu(L, `depCancel.reason.${k}`); if (!shown || generic.includes(shown) || /changed at the same time/i.test(shown)) bad.push(`reason.${k} ${L} = ข้อความทั่วไป "${shown}"`); } }
+    const L7: Record<string, [string, string]> = { FORBIDDEN_TRANSITION: ["รอบนี้ถูกยกเลิกหรือเปลี่ยนสถานะไปแล้ว", "This departure has already been cancelled or changed"], STATE_CONFLICT: ["รายการนี้เปลี่ยนไปแล้ว กำลังโหลดข้อมูลล่าสุด", "This has changed. Loading the latest"], CHOICE_ALREADY_MADE: ["มีคนบันทึกทางเลือกของการจองนี้ไปแล้ว", "Someone has already recorded a choice for this booking"], NOT_CANCELLED_BY_SHOP: ["รอบนี้ไม่ได้อยู่ในสถานะร้านยกเลิกแล้ว", "This departure is no longer cancelled by the shop"] };
+    for (const [k, [a, b0]] of Object.entries(L7)) { if (fth[`depCancel.lost.${k}`] !== a) bad.push(`lost.${k} th "${fth[`depCancel.lost.${k}`] ?? ""}"`); if (fen[`depCancel.lost.${k}`] !== b0) bad.push(`lost.${k} en "${fen[`depCancel.lost.${k}`] ?? ""}"`); }
+    need2(bad.length === 0, bad.join(" · "));
+  });
+  await st("N2-1", "[บริสุทธิ์+บริการ] N2: วันเส้นตายตามเขตเวลาร้านที่ขอบวัน (bookDepCancelOf · now ก่อนเส้นตาย): กรุงเทพ 16:59:59.999Z ⇒ 17 · 17:00:00.000Z ⇒ 18 · โตเกียว 14:59:59.999Z ⇒ 17 · 15:00Z ⇒ 18 · ลอสแอนเจลิส 2027-04-18T06:59:59.999Z ⇒ 17 · 07:00Z ⇒ 18 · UTC 23:59:59.999Z ⇒ 17 · decideBy ผิดรูป (Invalid Date / null / ตัวเลข) ⇒ null · บริการจริง: j1 (หน่วยโตเกียว) ที่ decideBy พอดี ⇒ PENDING decideByDate 2027-04-17 · +1 ms ⇒ OVERDUE · ปลูก cancelDecideBy NULL บนรอบที่ร้านยกเลิก (แถวตรง · คืนค่าใน finally) ⇒ BUSY หรือ constraint กันไว้ (รายงาน)", async () => {
+    const f0 = BKC.mod?.bookDepCancelOf as AnyFn | undefined; need2(typeof f0 === "function", "ไม่มี bookDepCancelOf"); const f = f0 as AnyFn; const bad: string[] = [];
+    const row = (d: unknown): Rec => ({ kind: "EXTERNAL", decideBy: d, options: ["MOVE_DATE"], choice: "PENDING", request: null, agent: false });
+    const m = (tz: string) => ({ paidSatang: ONE, refundedSatang: 0, now: new Date("2027-04-10T00:00:00Z"), tz });
+    const cases: [string, string, string][] = [["2027-04-17T16:59:59.999Z", "Asia/Bangkok", "2027-04-17"], ["2027-04-17T17:00:00.000Z", "Asia/Bangkok", "2027-04-18"], ["2027-04-17T14:59:59.999Z", "Asia/Tokyo", "2027-04-17"], ["2027-04-17T15:00:00.000Z", "Asia/Tokyo", "2027-04-18"],
+      ["2027-04-18T06:59:59.999Z", "America/Los_Angeles", "2027-04-17"], ["2027-04-18T07:00:00.000Z", "America/Los_Angeles", "2027-04-18"], ["2027-04-17T23:59:59.999Z", "UTC", "2027-04-17"]];
+    for (const [d, tz, y] of cases) { const r = asRec(f(row(new Date(d)), m(tz))); if (r?.decideByDate !== y) bad.push(`${tz} ${d}: ${fmt(r?.decideByDate)} ≠ ${y}`); }
+    for (const [d, n] of [[new Date("garbage"), "Invalid Date"], [null, "null"], [Date.parse(DECIDE_BY), "ตัวเลข"]] as [unknown, string][]) if (f(row(d), m("Asia/Bangkok")) !== null) bad.push(`ผิดรูป ${n} ไม่ใช่ null`);
+    const tzc = (at: string) => CAPS.find((c) => c.at === at && c.key === "j1"); const e0 = tzc("tzedge0"), e1 = tzc("tzedge1");
+    if (!e0 || !e1) bad.push("ไม่มีภาพ j1 (ฟิกซ์เจอร์ J)"); else { const a = pickDc(dcOf(e0.r).dc), b0 = pickDc(dcOf(e1.r).dc);
+      if (!isDeepStrictEqual(a, pickDc(X("PENDING", 0, { decide: "2027-04-17" }))) || !isDeepStrictEqual(b0, pickDc(X("OVERDUE", 0)))) bad.push(`j1 โตเกียว ${fmt([a, b0])}`); }
+    needFx("PG"); const dP = D("PG.P"); const old = (await depRow(dP)).cancelDecideBy; let planted = true;
+    try { try { await pool.query(`UPDATE "TripDeparture" SET "cancelDecideBy" = NULL WHERE id = $1`, [dP]); } catch (e) { planted = false; console.log(`    ℹ️ ปลูก cancelDecideBy NULL ไม่ได้ (constraint): ${errMsg(e).slice(0, 90)}`); }
+      if (planted) { const r = await openRes(B("pP1"), new Date()); if (r.ok !== false || r.code !== "BUSY") bad.push(`decideBy NULL ⇒ ${fmt(r).slice(0, 100)} (ต้อง BUSY)`); }
+    } finally { if (planted) await pool.query(`UPDATE "TripDeparture" SET "cancelDecideBy" = $2 WHERE id = $1`, [dP, old]); }
+    need2(bad.length === 0, bad.join(" · "));
+  });
+  await st("L8-1", "[หน้า] L8(ก) หน้าจริง pPN0 (PENDING · ไม่มีเงิน · สินค้าไม่มี MOVE_DATE) th/en: ก้อนมี title/reason/money(noMoney)/deadline(deadlineNoMoney)/ask และไม่มี -next (ห้าม nextRefund เมื่อไม่มีเงิน) · ตัวควบคุม: pPN (มีเงิน · ไม่มี MOVE_DATE) มี -next = nextRefund", async () => {
+    needFx("PG"); const bad: string[] = [];
+    for (const L of ["th", "en"] as const) { const sp: Record<string, string> = L === "en" ? { lang: "en" } : {};
+      const h0 = await pageOf("pPN0", sp), h1 = await pageOf("pPN", sp); const b0 = byTestid(h0, "book-res-depcancel"), b1 = byTestid(h1, "book-res-depcancel");
+      if (!b0) need2(false, `pPN0 ${L}: ยังไม่มีก้อน`);
+      ok(has(b1, "book-res-depcancel-next") && (tplRe(L, "nextRefund")?.test(tx2(byTestid(b1, "book-res-depcancel-next"))) ?? false), `ตัวควบคุม pPN ${L}: ไม่มี -next = nextRefund`);
+      if (has(b0, "book-res-depcancel-next")) bad.push(`pPN0 ${L}: มี -next "${tx2(byTestid(b0, "book-res-depcancel-next")).slice(0, 60)}"`);
+      for (const p of ["title", "reason", "money", "deadline", "ask"]) if (!has(b0, `book-res-depcancel-${p}`)) bad.push(`pPN0 ${L}: ขาด -${p}`);
+      if (!(tplRe(L, "noMoney")?.test(tx2(byTestid(b0, "book-res-depcancel-money"))) ?? false)) bad.push(`pPN0 ${L}: -money ไม่ใช่ noMoney`); }
+    need2(bad.length === 0, bad.join(" · "));
+  });
+  groupLine("L4"); groupLine("M2"); groupLine("M1"); groupLine("N1"); groupLine("N2"); groupLine("L8");
+  // ═══════════════ ORACLE T1.6b2 รอบ 2 — มติรอบ 12 V1 V2 ═══════════════
+  console.log("\n── V: เลขอ้างอิงซ้ำบนรอบที่ร้านยกเลิก (V1) · ข้อความผู้แพ้หลังรีเฟรช (V2) ──");
+  const T_V = addMs(NOW_C, 2 * HOUR);
+  const vPay = (b: Bk, ref: string, key = `vp${hex(6)}`, amount = 10_000) => call("recordTripPayment", staff(b.shop, T_V), { bookingId: b.id, amountSatang: amount, tender: "TRANSFER", idempotencyKey: key, reference: ref });
+  const vSnap = async (bid: string) => JSON.stringify([await q(`SELECT id, status, "amountSatang", "updatedAt" FROM "TripRefundRequest" WHERE "bookingId" = $1 ORDER BY id`, [bid]), await q(`SELECT id FROM "TripMoneyEvent" WHERE "bookingId" = $1 ORDER BY id`, [bid]), (await bk(bid)).paidSatang, (await bk(bid)).version]);
+  const refUsed = (r: Rec) => r.ok === false && r.code === "IDEMPOTENCY_CONFLICT" && asRec(r.details)?.reason === "REFERENCE_ALREADY_USED";
+  const REF_A = `VREF-A-${STAMP}`.toUpperCase();
+  await st("V1-1", "[บริการจริง] V1 บนรอบที่ร้านยกเลิก: v1 รับโอนเลขอ้างอิง A (ถอน + ยื่นใหม่) · ส่งซ้ำคีย์เดิม ⇒ replay · เลข A คีย์ใหม่บนการจองเดิม / v2 (การจองอื่น · ตัวพิมพ์เล็ก + ช่องว่างหน้าหลัง) / vw1 (หน่วยที่ 2 ของร้านเดียวกัน) ⇒ IDEMPOTENCY_CONFLICT REFERENCE_ALREADY_USED · ไม่มีแถวเงินใหม่ · คำขอคืนเปิดเดิมไม่ถูกถอน (แถวคำขอ/เงิน/รุ่นการจองไม่เปลี่ยนทุกไบต์) · ร้านอื่น (vx1) ใช้เลข A ได้ · ตัวควบคุมรอบปกติ (สังเกตแล้วตรึง): vn1 vn2 เลขเดียวกันรับทั้งสอง และเลข A บนรอบปกติรับ (พฤติกรรมเดิม · เงื่อนไข V1 ผูก shopCancelled) · ข้อความกล่อง depCancel.payRefUsed th/en", async () => {
+    needFx("VR"); const bad: string[] = []; const obs: string[] = [];
+    const k1 = `vpA${hex(6)}`; const a1 = await vPay(B("v1"), REF_A, k1); if (a1.ok !== true) bad.push(`v1 ครั้งแรก ${fmt(a1).slice(0, 100)}`);
+    const op = (await reqs(B("v1").id)).filter((r) => OPEN_REQ.includes(String(r.status))); if (op.length !== 1 || (await reqRow(REQ.v1 ?? "")).status !== "WITHDRAWN") bad.push(`v1 ยื่นใหม่ ${fmt(op.map((r) => r.status))}`);
+    const a2 = await vPay(B("v1"), REF_A, k1); if (a2.ok !== true || asRec(a2.value)?.replayed !== true) bad.push(`replay ${fmt(a2).slice(0, 100)}`);
+    for (const [k, ref, what] of [["v1", REF_A, "การจองเดิม คีย์ใหม่"], ["v2", `  ${REF_A.toLowerCase()} `, "การจองอื่น (ตัวพิมพ์/ช่องว่าง)"], ["vw1", REF_A, "หน่วยที่ 2 ร้านเดียวกัน"]] as const) {
+      const s0 = await vSnap(B(k).id); const r = await vPay(B(k), ref); obs.push(`${what} ${fmt(tags(r).filter(Boolean))}`);
+      if (!refUsed(r)) bad.push(`${what}: ${fmt(r).slice(0, 100)}`); if ((await vSnap(B(k).id)) !== s0) bad.push(`${what}: มีการเปลี่ยน (คำขอ/เงิน)`);
+      if (k !== "v1" && (await reqRow(REQ[k] ?? "")).status !== "APPROVED") bad.push(`${what}: คำขอเดิมไม่ใช่ APPROVED`);
+    }
+    const x = await vPay(B("vx1"), REF_A); obs.push(`ร้านอื่น ${x.ok === true ? "รับ" : fmt(tags(x))}`); if (x.ok !== true) bad.push(`ร้านอื่น ${fmt(x).slice(0, 100)}`);
+    const REF_N = `VREF-N-${STAMP}`.toUpperCase(); const n1 = await vPay(B("vn1"), REF_N), n2 = await vPay(B("vn2"), REF_N), n3 = await vPay(B("vn2"), REF_A);
+    obs.push(`รอบปกติ เลขซ้ำ ${fmt([n1.ok, n2.ok === true ? "รับ" : tags(n2), n3.ok === true ? "รับ" : tags(n3)])}`);
+    if (n1.ok !== true || n2.ok !== true || n3.ok !== true) bad.push(`รอบปกติเปลี่ยนพฤติกรรม ${fmt([tags(n1), tags(n2), tags(n3)])}`);
+    const pd = stripComments(read(MOD + "money.ts")); if (!/if\s*\(\s*shopCancelled\s*&&[^\n]*referenceUsedOf\([^\n]*REFERENCE_ALREADY_USED/.test(pd)) bad.push("money.ts: เงื่อนไข V1 ไม่ผูก shopCancelled");
+    for (const [L, want] of [["th", "เลขอ้างอิงนี้ถูกบันทึกแล้ว"], ["en", "This transfer reference has already been recorded"]] as const) if ((L === "th" ? fth : fen)["depCancel.payRefUsed"] !== want) bad.push(`payRefUsed ${L}`);
+    if (!/REFERENCE_ALREADY_USED["'][^\n]*depCancel\.payRefUsed/.test(stripComments(read("src/components/trips/BookingDialogs.tsx")))) bad.push("กล่องรับเงินไม่แสดง payRefUsed เมื่อ REFERENCE_ALREADY_USED");
+    console.log(`    ℹ️ V1: ${obs.join(" · ")}`);
+    ok(bad.length === 0, bad.join(" · "));
+  });
+  await st("V1-2", "[บริการจริง · ยิงพร้อมกัน] V1: สองการบันทึกพร้อมกัน (คนละคีย์ · เลขอ้างอิงเดียวกัน · คนละธุรกรรม/การเชื่อมต่อ) — 5 รอบบนการจองเดียวกัน (vc0–vc4) + 3 รอบข้ามการจอง (vd0/vd1 · vd2/vd3 · vd4/vd5) ⇒ ทุกรอบรับ 1 ปฏิเสธ 1 (REFERENCE_ALREADY_USED) · เงินเข้าเท่าหนึ่งรายการ · ใบรับใหม่ 1 ใบ · คำขอเปิด 1 ใบต่อการจอง ยอด = paid − refunded (สะท้อนการรับครั้งเดียว) · ฝั่งที่ถูกปฏิเสธ (ข้ามการจอง) คำขอเดิมยัง APPROVED · ค่าคงที่เงิน", async () => {
+    needFx("VR"); const bad: string[] = []; const tally: string[] = [];
+    for (let i = 0; i < V_C.length; i++) {
+      const b = B(V_C[i] ?? ""); const ref = `VREF-C${i}-${STAMP}`.toUpperCase(); const p0 = num((await bk(b.id)).paidSatang), e0 = (await evs(b.id, "RECEIVED")).length;
+      const rs = await withTimeout(Promise.all([vPay(b, ref), vPay(b, ref)]), 60_000, "พร้อมกัน"); const okN = rs.filter((r) => r.ok === true).length, refN = rs.filter(refUsed).length;
+      const after = await bk(b.id); const op = (await reqs(b.id)).filter((r) => OPEN_REQ.includes(String(r.status)));
+      tally.push(`${b.key} ${okN}/${refN}`);
+      if (okN !== 1 || refN !== 1) bad.push(`${b.key}: รับ ${okN} ปฏิเสธ ${refN} ${fmt(rs.map((r) => tags(r)))}`);
+      if (num(after.paidSatang) - p0 !== 10_000 || (await evs(b.id, "RECEIVED")).length - e0 !== 1) bad.push(`${b.key}: เงิน +${num(after.paidSatang) - p0} ใบรับ +${(await evs(b.id, "RECEIVED")).length - e0}`);
+      if (op.length !== 1 || num(op[0]?.amountSatang) !== num(after.paidSatang) - num(after.refundedSatang)) bad.push(`${b.key}: คำขอเปิด ${fmt(op.map((r) => [r.status, r.amountSatang]))}`);
+      const mi = await moneyInv(b.id); if (mi.length) bad.push(`${b.key}: ${mi.join(",")}`);
+    }
+    for (let i = 0; i < V_D.length; i += 2) {
+      const bA = B(V_D[i] ?? ""), bB = B(V_D[i + 1] ?? ""); const ref = `VREF-D${i}-${STAMP}`.toUpperCase(); const pA = num((await bk(bA.id)).paidSatang), pB = num((await bk(bB.id)).paidSatang);
+      const [ra, rb] = await withTimeout(Promise.all([vPay(bA, ref), vPay(bB, ref)]), 60_000, "พร้อมกันข้ามการจอง"); const okN = [ra, rb].filter((r) => r.ok === true).length, refN = [ra, rb].filter(refUsed).length;
+      tally.push(`${bA.key}+${bB.key} ${okN}/${refN}`); if (okN !== 1 || refN !== 1) bad.push(`${bA.key}/${bB.key}: รับ ${okN} ปฏิเสธ ${refN}`);
+      const win = ra.ok === true ? bA : bB, lose = ra.ok === true ? bB : bA; const dW = num((await bk(win.id)).paidSatang) - (win === bA ? pA : pB), dL = num((await bk(lose.id)).paidSatang) - (lose === bA ? pA : pB);
+      if (dW !== 10_000 || dL !== 0) bad.push(`${bA.key}/${bB.key}: เงิน ${dW}/${dL}`); if ((await reqRow(REQ[lose.key] ?? "")).status !== "APPROVED") bad.push(`${lose.key}: คำขอเดิมถูกแตะ`);
+    }
+    console.log(`    ℹ️ V1 พร้อมกัน (รับ/ปฏิเสธ): ${tally.join(" · ")}`);
+    ok(bad.length === 0, bad.join(" · "));
+  });
+  await st("V2-1", "[บริการจริง + hook จริง] V2: ผู้แพ้ของปุ่มถอนเพื่อย้าย (withdrawTripRefundAction ของคำขอที่ถอนแล้ว kW) และปุ่มบันทึกโอนคืน (executeTripRefund ของคำขอที่ DONE แล้ว kD) — ผลจริงเข้า noteOf/useRunner ของ DepartureCancel.tsx ภายใต้ NoteSink (ตัวรับจำลองแทน BookingCancelChoice) ⇒ ตัวรับได้ depCancel.lost.STATE_CONFLICT + refresh ≥ 1 + error ของปุ่มเป็น null (ข้อความอยู่ที่ส่วนรอบยกเลิก) · BookingCancelChoice ถือข้อความใน state ของตัวเองและเรนเดอร์ trips-bk-depcancel-note (อยู่รอด router.refresh) · ข้อความ th/en ของ lost.STATE_CONFLICT · ตัวควบคุม: ไม่มี NoteSink ⇒ ข้อความอยู่ที่ปุ่ม (error ไม่ null หลัง run ไม่ตรวจได้ · ตรวจว่า sink ถูกเรียกเฉพาะใน Provider)", async () => {
+    needFx("KP"); const s = shop("KP"); const bad: string[] = [];
+    const LX = (() => { try { return asRec(asRec(realReq(QC_DC_FILE))?.__qcT16bLost); } catch { return null; } })();
+    need2(LX && typeof LX.noteOf === "function" && LX.NoteSink && typeof LX.useRunner === "function", "DepartureCancel.tsx ไม่มี noteOf/NoteSink (ดึงไม่ได้)");
+    const w = await actWithdraw(s.owner, s, { requestId: REQ.kW, reason: WITHDRAW_REASON, idempotencyKey: `wd${hex(6)}` });
+    const x = await execute(B("kD"), REQ.kD, T_K);
+    console.log(`    ℹ️ ผู้แพ้จริง: ถอนซ้ำ ${fmt([w.ok, w.code, asRec(w.details)?.reason ?? null])} · บันทึกโอนซ้ำ ${fmt([x.ok, x.code, asRec(x.details)?.reason ?? null])}`);
+    let refresh = 0; const got: (string | null)[] = []; const router = { push() {}, replace() {}, refresh() { refresh++; }, back() {}, forward() {}, prefetch() {} };
+    let R = null as Rec | null; const Probe = () => { R = asRec((LX?.useRunner as AnyFn)("FAILED")); return null; };
+    const ce = RX?.react.createElement as AnyFn;
+    (RX?.rds.renderToStaticMarkup as AnyFn)(ce(asRec(RX?.arc.AppRouterContext)?.Provider, { value: router }, ce(RX?.intl.NextIntlClientProvider, { locale: "th", messages: { trips: th }, timeZone: "Asia/Bangkok" }, ce(asRec(LX?.NoteSink)?.Provider, { value: (k: string | null) => { got.push(k); } }, ce(Probe, {})))));
+    const RR = R as Rec | null; ok(RR && typeof RR.run === "function", "useRunner ไม่มี run");
+    for (const [n, r] of [["ถอนเพื่อย้ายที่แพ้", w], ["บันทึกโอนคืนที่แพ้", x]] as const) {
+      if (r.ok !== false) { bad.push(`${n}: ไม่ใช่ความล้ม`); continue; }
+      const nk = (LX?.noteOf as AnyFn)(r); if (nk !== "depCancel.lost.STATE_CONFLICT") bad.push(`${n}: noteOf ${fmt(nk)} (ผล ${fmt([r.code, asRec(r.details)?.reason ?? null])})`);
+      got.length = 0; refresh = 0; await ((RR as Rec).run as AnyFn)(async () => r);
+      if (got[got.length - 1] !== "depCancel.lost.STATE_CONFLICT") bad.push(`${n}: ส่วนรอบยกเลิกได้ ${fmt(got)}`); if (refresh < 1) bad.push(`${n}: ไม่ refresh`);
+    }
+    const dc = stripComments(read("src/components/trips/DepartureCancel.tsx")); const bc = fnBody(dc, "BookingCancelChoice");
+    if (!/useState<[^>]*>\(null\)/.test(bc) || !/NoteSink\.Provider\s+value=\{setNote\}/.test(bc) || !/data-testid="trips-bk-depcancel-note"/.test(bc)) bad.push("BookingCancelChoice ไม่ถือข้อความใน state / ไม่เรนเดอร์ trips-bk-depcancel-note");
+    if (!/error:\s*note\s*\?\s*\(sink\s*\?\s*null/.test(dc)) bad.push("ปุ่มใน Provider ยังแสดงข้อความซ้ำ");
+    for (const [L, want] of [["th", "รายการนี้เปลี่ยนไปแล้ว กำลังโหลดข้อมูลล่าสุด"], ["en", "This has changed. Loading the latest"]] as const) if (icu(L, "depCancel.lost.STATE_CONFLICT") !== want) bad.push(`lost.STATE_CONFLICT ${L}`);
+    need2(bad.length === 0, bad.join(" · "));
+  });
+  groupLine("V1"); groupLine("V2");
+
+
+
+
   exitCode = cks.some((c) => c.res !== "PASS") ? 1 : 0;
 } catch (e) {
   console.error(`🔴 ${LABEL}: ${errMsg(e)}`);
@@ -1642,6 +2523,7 @@ try {
   try {
     await cleanupTenants(tenantIds); await cleanupUsers();
     await pool.query(`DELETE FROM "OpsEvent" WHERE message LIKE $1 AND "createdAt" >= $2`, [`trips.departureCancelDefault%`, RUN_START]).catch(() => undefined);
+    await pool.query(`DELETE FROM "ChatRateBucket" WHERE key LIKE ANY($1::text[])`, [[...tenantIds.map((t) => `trips:%:${t}:%`), ...[...new Set(usedClientKeys)].map((k) => `trips:%:none:${k}`)]]).catch(() => undefined); // ORACLE T1.6b2
     const left: string[] = [];
     if (tenantIds.length) for (const t of await tablesWithTenant()) { const n = (await q<{ n: number }>(`SELECT count(*)::int AS n FROM "${t}" WHERE "tenantId" = ANY($1::text[])`, [tenantIds]))[0]?.n ?? 0; if (n) left.push(`${t}:${n}`); }
     const tn = (await q<{ n: number }>(`SELECT count(*)::int AS n FROM "Tenant" WHERE slug LIKE $1`, [`${SLUG}%`]))[0]?.n ?? 0, us = (await q<{ n: number }>(`SELECT count(*)::int AS n FROM "User" WHERE email LIKE $1`, [`${EMAIL_PREFIX}%`]))[0]?.n ?? 0;
@@ -1658,6 +2540,6 @@ const failed = cks.filter((c) => c.res === "FAIL");
 const broken = failed.filter((c) => !notBuiltIds.includes(c.id)).map((c) => c.id);
 const groups: Record<string, string> = {};
 for (const g of [...new Set(cks.map((c) => c.id.replace(/-\d+$/, "")))]) { const m = cks.filter((c) => c.id.replace(/-\d+$/, "") === g); groups[g] = `${m.filter((c) => c.res === "PASS").length}/${m.length}`; }
-console.log(`\n===== QC TRIPS T1.6b1 · งานเลยเส้นตาย · ถอนเพื่อย้าย · การ์ด/ลิ้นชัก =====\nผ่าน ${passed}/${cks.length} · ไม่ผ่าน ${failed.length} (ยังไม่สร้าง b1 ${notBuiltIds.length} · อื่น ${broken.length}) · หลังลบ: ${cleanupReport}`);
+console.log(`\n===== QC TRIPS T1.6b (b1 งาน · ถอนเพื่อย้าย · การ์ด/ลิ้นชัก + b2 หน้าลูกค้า · J · K) =====\nผ่าน ${passed}/${cks.length} · ไม่ผ่าน ${failed.length} (ยังไม่สร้าง ${notBuiltIds.length} · อื่น ${broken.length}) · หลังลบ: ${cleanupReport}`);
 console.log(`JSON_SUMMARY ${JSON.stringify({ suite: LABEL, total: cks.length, passed, failed: failed.map((c) => c.id), notBuilt: notBuiltIds, broken, groups, cleanup: cleanupReport })}`);
 process.exit(exitCode);

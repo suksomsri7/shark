@@ -32,11 +32,12 @@ export function PayDialog({ unitSlug, vm, initialTender, onClose }: { unitSlug: 
   const [seed] = useState(() => newSeed());
   const bookingId = vm.row.bookingId;
   const due = vm.outstandingSatang;
-  const initialAmount = formatBaht(due);
+  const initialAmount = vm.cancelChoice !== null ? "" : formatBaht(due); // TRIPS T1.6b2 J4 ▸ รอบที่ร้านยกเลิก: ยอดเริ่มว่าง (บันทึกเฉพาะเงินที่โอนมาแล้ว) ◂
   const [amountText, setAmountText] = useState(initialAmount);
   const shopCancelled = vm.cancelChoice !== null; // TRIPS T1.6a1 H8 ▸ รอบที่ร้านยกเลิก: โอน/พร้อมเพย์ + เลขอ้างอิงบังคับ (ไม่มี QR) ◂
   const [tender, setTender] = useState<PayTender>(shopCancelled && initialTender !== "PROMPTPAY" ? "TRANSFER" : initialTender);
   const [reference, setReference] = useState("");
+  const refile = shopCancelled && (vm.row.refund?.status === "QUOTED" || vm.row.refund?.status === "APPROVED") ? vm.row.refund.status : null;
   const [qr, setQr] = useState<PaymentIntentValue | null>(null);
   const [qrBusy, setQrBusy] = useState(false);
   const dirty = amountText !== initialAmount || reference !== "" || tender !== initialTender;
@@ -46,7 +47,7 @@ export function PayDialog({ unitSlug, vm, initialTender, onClose }: { unitSlug: 
   // พร้อมเพย์: บริการออก QR ยอดล็อกเท่านั้น (ไม่รับยอดที่พิมพ์) ⇒ ช่องยอดอ่านอย่างเดียว · ยอดที่บันทึก = ยอดล็อกของ QR (จากบริการ)
   const amount = promptpay ? (qr ? qr.amountSatang : null) : parseAmountSatang(amountText);
   const problem = promptpay ? null : amountProblemOf(amountText);
-  const amountError = promptpay
+  const amountError = promptpay || (shopCancelled && amountText.trim() === "") // TRIPS T1.6b2 M2 ▸ รอบที่ร้านยกเลิก: ช่องว่าง (ค่าเริ่ม) ไม่ขึ้น "ยอดไม่ถูกต้อง" · ยืนยันยังปิด (amount null) ◂
     ? null
     : problem === "tooHigh"
       ? t("bookings.pay.amountTooHigh", { due: formatBaht(due) })
@@ -88,7 +89,8 @@ export function PayDialog({ unitSlug, vm, initialTender, onClose }: { unitSlug: 
     if (amount === null || !canSubmit) return;
     if (shopCancelled && ref === "") return setError(t("bookings.reason.DEPARTURE_CANCELLED_SLIP_ONLY"));
     const idempotencyKey = intentKey("pay", seed, [bookingId, amount, tender, ref === "" ? null : ref]);
-    void run(() => recordTripPaymentAction(unitSlug, { bookingId, amountSatang: amount, tender, idempotencyKey, ...(ref === "" ? {} : { reference: ref }) }), onClose);
+    void run(() => recordTripPaymentAction(unitSlug, { bookingId, amountSatang: amount, tender, idempotencyKey, ...(ref === "" ? {} : { reference: ref }) }), onClose,
+      (out) => (shopCancelled && out.details?.reason === "REFERENCE_ALREADY_USED" ? t("depCancel.payRefUsed") : null)); // TRIPS T1.6b2 V1 ▸ เลขอ้างอิงซ้ำบนรอบที่ร้านยกเลิก ◂
   };
 
   return (
@@ -110,6 +112,14 @@ export function PayDialog({ unitSlug, vm, initialTender, onClose }: { unitSlug: 
       }
     >
       <KV label={t("bookings.detail.outstanding")} value={X.money(due)} strong />
+      {/* TRIPS T1.6b2 J4 K1 ▸ รอบที่ร้านยกเลิก: รับเฉพาะเงินที่โอนมาแล้ว · มีคำขอคืน QUOTED/APPROVED ⇒ บริการถอนแล้วยื่นใหม่ด้วยยอดรวม (APPROVED ⇒ ใบใหม่ต้องอนุมัติอีกครั้ง · L3) ◂ */}
+      {shopCancelled ? (
+        <div data-testid="trips-pay-depcancel" className="flex min-w-0 flex-col gap-1 rounded-lg border border-dashed border-[color:var(--color-danger)] px-3 py-2 text-sm text-[color:var(--color-ink)]">
+          <p>{t("depCancel.payOnlyReceived")}</p>
+          {refile ? <p data-testid="trips-pay-refile">{t("depCancel.payRefile")}</p> : null}
+          {refile === "APPROVED" ? <p data-testid="trips-pay-refile-approved" className="font-medium">{t("depCancel.payRefileApproved")}</p> : null}
+        </div>
+      ) : null}
       <div className="flex min-w-0 flex-col gap-1">
         <span className="text-sm font-medium text-[color:var(--color-ink)]">{t("bookings.pay.tender")}</span>
         <div role="group" aria-label={t("bookings.pay.tender")} className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-4">

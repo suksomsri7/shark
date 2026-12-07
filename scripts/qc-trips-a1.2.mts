@@ -517,7 +517,7 @@ try {
     needBuilt();
     ok(/actorKind === "AGENT"[^\n]*AGENCY_NOT_ENABLED/.test(read("src/lib/modules/trips/state.ts")), "state.ts ไม่มีด่าน AGENT");
     ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3): ไฟล์ T1.8 (ข้อความถึงลูกค้า) ไม่เปิด AGENT — ด่าน state.ts ยังตรวจข้างบน
-    eq(changedSinceBase(["src/lib/modules/trips"]).filter((f) => !sameAsSession(f) && !t16Allowed(f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f) && !fromW15Lane(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f) && !fromA14Lane(ROOT, f)), [], "ไฟล์ trips"); // ORACLE-EDIT T1.6 (C9) + T1.8 รอบ 4: คงตัวอนุญาตทั้งสองใบ
+    eq(changedSinceBase(["src/lib/modules/trips"]).filter((f) => !sameAsSession(f) && !t16Allowed(f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f) && !fromA14Lane(ROOT, f) && !fromT16bLane(ROOT, f) /* ORACLE-EDIT T1.6b2 รอบ 1 (ถดถอยเลน · §9 ORACLE-EDIT ที่คาด): ไฟล์ของ T1.6b2 ในงบ b2 */), [], "ไฟล์ trips"); // ORACLE-EDIT T1.6 (C9) + T1.8 รอบ 4: คงตัวอนุญาตทั้งสองใบ
   });
   await st("S-9", "party/crm เรียกผ่าน facade แบบ lazy (`await import(\"@/lib/modules/party\"|crm)`) · ไม่มี import ค่าแบบบนสุด · ไม่มี path ลึก", () => {
     needBuilt();

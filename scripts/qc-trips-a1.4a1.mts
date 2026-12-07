@@ -27,7 +27,7 @@ import pg from "pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import { changedOnlyByMainMerge, fromMainMerge } from "./trips-main-merge.mjs";
 import { A14A2_FILES, A14_FILES, A14_MIGRATION, A14_ORACLE, a14ControlOk, a14a2ControlOk } from "./trips-lane-a14.mjs";
-import { fromW15Lane } from "./trips-lane-w15.mjs"; // ORACLE-EDIT W1.5b รอบ 1 (ถดถอยเลน l2 · ข้อขอบเขตของชุดที่เข้ามาไม่รู้จักไฟล์เลนนี้): ไฟล์ของ W1.5a/b บนเลน l2 ในงบ + ไฟล์ผู้เขียนข้อสอบ W1.5 ไม่ใช่ของ A1.4a1
+import { fromT19Lane } from "./trips-lane-t19.mjs"; // ORACLE-EDIT T1.9b รอบ 2 (ถดถอยเลน l3 · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.9 บนเลน l3 ในงบ §2 ของ T1.9 ไม่ใช่ของใบนี้ (ตัวควบคุมในตัวช่วย)
 import { fromT16bLane, t16bControlOk } from "./trips-lane-t16b.mjs"; // ORACLE-EDIT T1.6b1 รอบ 2 (ผู้คุม): ไฟล์ของใบ T1.6b1 บนเลน l1 ไม่ใช่ของใบนี้
 
 const LABEL = "qc-trips-a1.4a1";
@@ -337,7 +337,7 @@ try {
   const BASE = git(["merge-base", "HEAD", "session/trips"]).trim() || tip;
   const same = (f: string) => !!tip && git(["diff", "--name-only", tip, "--", f]).trim() === "" && git(["ls-files", "--others", "--exclude-standard", "--", f]).trim() === "" && git(["ls-files", "--", f]).trim() !== "";
   const changedFiles = (paths: string[]) => [...new Set([...git(["diff", "--name-only", BASE, "--", ...paths]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", ...paths]).split("\n")].filter(Boolean))]
-    .filter((f) => !same(f) && !fromMainMerge(ROOT, f) && !changedOnlyByMainMerge(ROOT, BASE, f) && !fromT16bLane(ROOT, f) && !fromW15Lane(ROOT, f)); /* ORACLE-EDIT T1.6b1 รอบ 2 (ผู้คุม · แบบเดียวกับชุดอื่น): ไฟล์ของ b1 ในงบ §8.1 (fromT16bLane · เกินงบ/นอกตาราง ⇒ ยังนับ · ตัวควบคุม t16bControlOk) */
+    .filter((f) => !same(f) && !fromMainMerge(ROOT, f) && !changedOnlyByMainMerge(ROOT, BASE, f) && !fromT19Lane(ROOT, f) && !fromT16bLane(ROOT, f)); /* union (ORACLE-EDIT T1.9b รอบ 6 · รวมฐาน e81a24918): + fromT16bLane ของ T1.6b1 */ // ORACLE-EDIT T1.9b รอบ 2: + fromT19Lane (แบบเดียวกับชุดอื่น)
   const numstat = (f: string): [number, number] => {
     const ns = git(["diff", "--numstat", BASE, "--", f]).trim().split(/\s+/);
     if (ns[0]) return [Number(ns[0]), Number(ns[1] || 0)];
