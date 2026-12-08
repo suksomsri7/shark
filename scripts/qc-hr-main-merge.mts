@@ -9,7 +9,7 @@ import { type Any, type Def, type Who, errText, makeRegistry, qc4Env, makeFixtur
 import { installNetGuard, sweepTenants, sweepResidue } from "./qc-hr-h4.3-lib.mjs";
 import { rd, F, targetFileProblems, inScopeTags, answerOf } from "./qc-hr-tenant-v2-lib.mjs";
 import { mmControls } from "./qc-hr-main-merge-set.mjs";
-import { retiredControls } from "./qc-hr-retired.mjs";
+import { retiredControls, retiredAt, retiredLine } from "./qc-hr-retired.mjs"; // ORACLE-EDIT (HR WALK-FIX · COMMON §H.1) + retiredAt · retiredLine ◂
 import { GUARDS, PORTED, guardProblems, typeofProblems, portProblems, makeDigestB, buildWorldMM, type World } from "./qc-hr-main-merge-lib.mjs";
 
 const SUITE = "qc-hr-main-merge", ARGV = process.argv.slice(2), FORCE = process.env.QC_FORCE === "1", DUMP = process.env.QC_MM_DUMP === "1", PFX = "qc-hr-mm-";
@@ -43,6 +43,7 @@ function runStatic(): void {
   const t = typeofProblems();
   chk("S2", !t.length, "5 typeof lines", t.length ? `missing in: ${t.join(", ")}` : "present");
   const p = portProblems(17);
+  const retS3 = retiredAt("qc-hr-main-merge", "S3"); if (retS3) { console.log(retiredLine(retS3)); p.bad = p.bad.filter((b) => !b.endsWith("differs from the first parent by more than marked port lines")); } /* ORACLE-EDIT (HR WALK-FIX · COMMON §H.1) 8 Dec ▸ S3: only the line budget retires once MAIN-MERGE's merge 6d9c23612 is an ancestor · port line gone / first parent / 17 port lines keep judging ◂ */
   chk("S3", !p.bad.length, "17 marked add-only lines", `${p.count} line(s) · ${L(p.bad)}`);
   const s4 = [...targetFileProblems(), ...["cancelLeaveAction", "attachLeaveFileAction", "leaveAttachmentLinkAction"].filter((n) => bodyNorm(F.act, n).split("hrTargetOwned(").length !== 2).map((n) => `${n}: not exactly one guard`)];
   chk("S4", !s4.length, "main blob · one guard each", L(s4));

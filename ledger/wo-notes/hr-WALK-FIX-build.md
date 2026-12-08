@@ -33,3 +33,22 @@ Lane DB ep-ancient-truth: `migrate status` = up to date (238 folders) — nothin
 - not runnable here: qc-hr-hf-tenant exit 4 (refuses: needs qc-hf.sh hf_tenant DB, not this lane) — nothing written.
 - picker: `# LEAN · changed: src/lib/modules/hr/actions.ts src/lib/modules/hr/judge.ts` → 31 HR oracles + 22 cross suites; not all run (controller asked for grep-pinned suites; machine load ~29).
 - typecheck: exit 0 · 0 error TS (NODE_OPTIONS=--max-old-space-size=12288 ISO_MEM=14000M, iso + gate lock)
+
+## Fix round (review = ACCEPT WITH FOLLOW-UPS) · 8 Dec
+1. `actions.ts` clockAction: hunk now add-only — one line `if (!evaluate(memberOf(auth), { module: "hr", action: "hr.attendance.clock" })) return { ok:false, <existing refusal> }` marked `HR WALK-FIX`, immediately before the original `assertHrCan(auth, "hr.attendance.clock")`, which is back at its original position untouched (commit 3d6ba7598).
+2. Merged origin/session/hr 1791c3e79 (HOME-V2) — no conflict (af0f306c7).
+3. Scope judges seen red after step 1 (/tmp/qc-hr-walk-fix-r2): priv-2 S5 `outside=judge.ts hunks=hr/actions.ts:unmarked` (outside already retired; hunks part red) · main-merge S3 `actions.ts: differs from the first parent by more than marked port lines` · vis-5b S3 `changed=loadAttendanceBoard` (payroll-rules=true). Registered in `scripts/qc-hr-retired.mts` + one marked ORACLE-EDIT line per suite:
+   - qc-hr-priv-2 `S5.hunks` (HR-PRIV-2, cb0fd6e58) — only the "every hunk marked HR PRIV-2" part.
+   - qc-hr-main-merge `S3` (HR-MAIN-MERGE, 6d9c23612) — only the line-budget message is dropped; "port line gone", "first parent not reachable" and "17 port lines" keep judging (S1 guards, S2, S4 untouched).
+   - qc-hr-vis-5b `S3` (HR-VIS-5b, 8df167086) — only the pinned bodies; payroll-rules sha keeps judging.
+
+## Follow-ups (from the code review — not in this ticket)
+- Silent refusal: `clockAction` is wired as a bare `<form action>` (`hr/ui.tsx` HrAttendanceSection), so its `{ok:false, reason}` is never shown — out-of-branch / ended-employee refusals show nothing. Wrap like the correction handlers of the attendance page (closure + redirect with an allowlisted `?msg=` code).
+- `src/app/app/sys/[id]/hr/attendance/page.tsx:196` canDecide omits MANAGER on the corrections view — needs a ruling.
+- Employee create / update / remove / restore actions start with a throwing `assertHrCan` — check whether any control reaching them is shown to a viewer without the key (same class as defect 2).
+- Suite gaps in qc-hr-walk-fix: no MANAGER, no branch-limited STAFF, no `hr.*` wildcard fixtures.
+- H8 "no error digest" has no positive control (old walk build not re-run).
+
+## Fix-round results (head before this notes commit: af0f306c7 + retirement edits)
+- qc-hr-walk-fix (server :3275) 24/24, RESIDUE none, port 3275 closed · qc-hr-priv-2 47/47 · qc-hr-main-merge 11/11 · qc-hr-vis-5b 34/34 · qc-hr-home-v2 (QC_FORCE=1) 23/23 · qc-hr-h2.5 79/79 · qc-hr-h4.3 45/45 — RESIDUE none in every suite; RETIRED lines printed for priv-2 S5.hunks, main-merge S3, vis-5b S3.
+- typecheck exit 0 · 0 error TS (torn gitignored .next/dev/types/{validator.ts,routes.d.ts,cache-life.d.ts} removed first).
