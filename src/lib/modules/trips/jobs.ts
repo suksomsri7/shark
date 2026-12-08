@@ -1056,6 +1056,7 @@ async function leaseEmbedRow(now: Date): Promise<LeasedEmbedRow | null> {
 export async function runEmbedDomainChecks(now: Date, opts?: EmbedDomainJobOpts): Promise<EmbedDomainJobResult> {
   const out: EmbedDomainJobResult = { checked: 0, verified: 0, failed: 0, deferred: 0, errors: 0 };
   const deadline = typeof opts?.deadline === "number" && Number.isFinite(opts.deadline) ? opts.deadline : Date.now() + 12_000;
+  await warnEmbedQueueLag(now).catch(() => undefined); // K1(4): วัดคิวก่อนหยิบ (หลังหยิบแถวค้างหายไปแล้ว)
   for (let n = 0; n < EMBED_JOB_ROWS_PER_RUN; n++) {
     if (opts?.signal?.aborted || deadline - Date.now() < EMBED_JOB_MIN_LEFT_MS) break;
     const row = await leaseEmbedRow(now);
@@ -1090,7 +1091,6 @@ export async function runEmbedDomainChecks(now: Date, opts?: EmbedDomainJobOpts)
       await logOps("WARN", "trips.jobs", "trips.embedDomainVerify: ตรวจแถวล้ม", { tenantId: row.tenantId, detail: JSON.stringify({ id: row.id, error: e instanceof Error ? e.name : "unknown" }) }).catch(() => undefined);
     }
   }
-  await warnEmbedQueueLag(now).catch(() => undefined);
   return out;
 }
 const EMBED_LAG_MSG = "trips.embedDomainVerify: คิวตรวจโดเมนค้าง";
