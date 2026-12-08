@@ -3,6 +3,7 @@
 // Run: bash scripts/iso.sh bash scripts/qc-hr.sh bash scripts/with-gate-lock.sh env QC_FORCE=1 QC_H06_BASE=d350c26cb95cec22c9b0bcb6e897f79a18a7b0f7 pnpm exec tsx scripts/qc-hr-leave-3.mts
 // Statics base = QC_LEAVE3_BASE || merge-base(HEAD, session/hr) · registry re-based to ed06b0514 (fix round 1: all GREEN; was 28 RED on 0af86c805) · part b = qc-hr-leave-3b.mts
 import { execFileSync } from "node:child_process";
+import { retiredAt, retiredLine } from "./qc-hr-retired.mjs"; // ORACLE-EDIT (HR LEAVE-CAP · oracle pass 2 · COMMON §H.1) 8 Dec ▸ register of retired scope judges ◂
 import { tv2Only, tv2Accepts } from "./qc-hr-tenant-v2-set.mjs"; // ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ shared predicate "TENANT-V2 change set" ◂
 import { type Any, type Base, ROOT, rd, errText, canon, sha, stripComments, PAYROLL_RULES_FILE, PAYROLL_RULES_SHA, diffHunks, makeRegistry, failedKeys, srcFiles } from "./qc-hr-lib.mjs";
 import { setupLeave3, underLock, callAct, shiftOf, entryOf, bk, dist } from "./qc-hr-leave-3-lib.mjs";
@@ -143,7 +144,8 @@ function runStatic(): void {
   const bad = changed.filter((f) => !(ALLOWED.includes(f) || OWN.includes(f) || (/^scripts\/qc-[^/]+\.mts$/.test(f) && inBase(f) && markedOracle(f)) || p3Ok(f) || v5Ok(f) || v5cOk(f) || v5dOk(f) || vis5eOk(BASE, f) === true /* ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ST2: + VIS5E_ALLOW ◂ */ || tv2Accepts(BASE, f))); /* ORACLE-EDIT (HR VIS-5e · controller) 20 Nov re-merge: VIS-5d + VIS-5e both kept ◂ */ // ORACLE-EDIT (HR VIS-5d · controller) ST2: + v5dOk ◂ // ORACLE-EDIT (HR PRIV-3 · controller merge): + p3Ok ◂ · ORACLE-EDIT (HR VIS-5a · controller): + v5Ok ◂ // ORACLE-EDIT (HR PRIV-3 · controller merge): + p3Ok ◂ · ORACLE-EDIT (HR VIS-5a · controller): + v5Ok ◂ · ORACLE-EDIT (HR VIS-5c · controller): + v5cOk (merge of VIS-5a: union) ◂ · ORACLE-EDIT (HR VIS-5d re-merge · controller) 20 Nov: both sides kept ◂ /* ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ TENANT-V2 change set (qc-hr-tenant-v2-set) ◂ */
   const frozen = [...srcFiles("src/lib/modules/hr").filter((f) => /\/(judge-rules|work-entries|leave|leave-rules|rules|lifecycle|attendance-pay[^/]*|payroll[^/]*|correction[^/]*|swap[^/]*)\.tsx?$/.test(f)), "prisma", "src/lib/core"];
   const fz = git(["diff", "--name-only", BASE, "--", ...frozen]).split("\n").filter((f) => f && !p3Ok(f) && !v5Ok(f) && !v5cOk(f) && !v5dOk(f) && vis5eOk(BASE, f) !== true /* ORACLE-EDIT (HR VIS-5e · controller) 20 Nov ST2 frozen: + VIS5E_ALLOW ◂ */ && !tv2Only(BASE, f)).join("\n"); // ORACLE-EDIT (HR VIS-5d · controller) ST2 frozen: attendance-pay-ui · payroll-run-ui · payroll-accounting-ui ◂ // ORACLE-EDIT (HR PRIV-3 · controller merge): + p3Ok ◂ · ORACLE-EDIT (HR VIS-5a · controller): + v5Ok ◂ // ORACLE-EDIT (HR PRIV-3 · controller merge): + p3Ok ◂ · ORACLE-EDIT (HR VIS-5a · controller): + v5Ok ◂ · ORACLE-EDIT (HR VIS-5c · controller): + v5cOk (merge of VIS-5a: union) ◂ · ORACLE-EDIT (HR VIS-5d re-merge · controller) 20 Nov: both sides kept ◂ /* ORACLE-EDIT (HR VIS-5e · controller) 20 Nov re-merge: VIS-5d + VIS-5e both kept ◂ */ /* ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ TENANT-V2 change set (qc-hr-tenant-v2-set) ◂ */
-  ck("ST2", { allowed: !!BASE && !bad.length, frozen: fz === "" }, "only allowed files", `base=${BASE.slice(0, 9)} outside=${bad.slice(0, 6).join(",") || "none"} frozen=${fz.replace(/\n/g, ",").slice(0, 120) || "none"}`);
+  const ret = retiredAt("qc-hr-leave-3", "ST2"); if (ret) console.log(retiredLine(ret)); /* ORACLE-EDIT (HR LEAVE-CAP · oracle pass 2 · COMMON §H.1) 8 Dec ▸ ST2: the LEAVE-3 file scope (allowed files · frozen files) is RETIRED once LEAVE-3's merge 8e36991a6 is an ancestor of HEAD (register: qc-hr-retired) ◂ */
+  ck("ST2", { allowed: !!ret || (!!BASE && !bad.length), frozen: !!ret || fz === "" }, "only allowed files", `base=${BASE.slice(0, 9)} outside=${bad.slice(0, 6).join(",") || "none"} frozen=${fz.replace(/\n/g, ",").slice(0, 120) || "none"}`);
  }
  {
   const bad: string[] = [];
@@ -155,7 +157,8 @@ function runStatic(): void {
     else if (!h.added.some((l) => l.includes("HR LEAVE-3"))) bad.push(`${f.split("/").pop()}#${i + 1}`);
    });
   }
-  ck("ST3", { marked: !bad.length }, "every hunk marked", bad.slice(0, 8).join(" ") || "ok");
+  const ret3 = retiredAt("qc-hr-leave-3", "ST3"); if (ret3) console.log(retiredLine(ret3)); /* ORACLE-EDIT (HR LEAVE-CAP · oracle pass 2 · COMMON §H.1) 8 Dec ▸ ST3: the "every src hunk marked HR LEAVE-3" scope is RETIRED the same way · ST4 (no settings writes) keeps judging ◂ */
+  ck("ST3", { marked: !!ret3 || !bad.length }, "every hunk marked", bad.slice(0, 8).join(" ") || "ok");
   const sw: string[] = [];
   for (const f of changed.filter((x) => x.startsWith("src/"))) for (const h of diffHunks(BASE, f) ?? []) for (const l of h.added) if (/appSystem\s*\.\s*(update|updateMany|upsert)\b|UPDATE\s+"AppSystem"|jsonb_set\s*\(\s*(COALESCE\s*\()?\s*"?settings/.test(l)) sw.push(`${f.split("/").pop()}: ${l.trim().slice(0, 60)}`);
   ck("ST4", { none: !sw.length }, "no settings writes", sw.slice(0, 3).join(" | ") || "none");

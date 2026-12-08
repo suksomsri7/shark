@@ -1,6 +1,7 @@
 // QC HR PRIV-2 one pay scope · brief hr-brief-PRIV-2.md · notes hr-PRIV-2-oracle.md · ⚠️ ORACLE-EDIT only · QC_FORCE=1 · --list
 // Run: bash scripts/iso.sh bash scripts/qc-hr.sh bash scripts/with-gate-lock.sh env QC_FORCE=1 QC_H06_BASE=d350c26cb95cec22c9b0bcb6e897f79a18a7b0f7 pnpm exec tsx scripts/qc-hr-priv-2.mts
 import { existsSync, readdirSync } from "node:fs";
+import { retiredAt, retiredLine } from "./qc-hr-retired.mjs"; // ORACLE-EDIT (HR LEAVE-CAP · oracle pass 2 · COMMON §H.1) 8 Dec ▸ register of retired scope judges ◂
 import { tv2Only, tv2Accepts } from "./qc-hr-tenant-v2-set.mjs"; // ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ shared predicate "TENANT-V2 change set" ◂
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
@@ -151,6 +152,7 @@ const vis5dOk = (f: string): boolean => { const hs = diffHunks(BASE, f) ?? []; i
   return f === F.h43 ? hs.some((h) => !h.added.some((l) => l.includes("ORACLE-EDIT (HR-PRIV-2"))) : !hs.some((h) => h.added.some((l) => /ORACLE-EDIT[^\n]*PRIV-2/.test(l)));
  });
  const r = { frozen: ch === "unchanged", oracles: !bad.length, sha: sha(rd(PAYROLL_RULES_FILE)) === PAYROLL_RULES_SHA };
+ { const ret = retiredAt("qc-hr-priv-2", "S4"); if (ret) { r.frozen = r.oracles = true; console.log(retiredLine(ret)); } } /* ORACLE-EDIT (HR LEAVE-CAP · oracle pass 2 · COMMON §H.1) 8 Dec ▸ S4: the PRIV-2 frozen-file list and the "older oracle edits marked PRIV-2" rule are RETIRED once PRIV-2's merge cb0fd6e58 is an ancestor of HEAD · the payroll-rules sha keeps judging ◂ */
  chk("S4", all(r), "", `${fails(r)} ${ch.slice(0, 100)} ${bad.join(",")} base=${BASE.slice(0, 9)}`);
 }
 {
@@ -169,7 +171,8 @@ const vis5dOk = (f: string): boolean => { const hs = diffHunks(BASE, f) ?? []; i
  const vis5cSrc = (f: string) => VIS5C_SRC.includes(f) && (diffHunks(BASE, f) ?? []).length > 0 && (diffHunks(BASE, f) ?? []).every((h) => h.added.some((l) => l.includes("HR VIS-5c"))); // ORACLE-EDIT (HR VIS-5c · oracle) ◂
  const v5e = (f: string) => vis5eOk(BASE, f) === true; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov S5: VIS5E_ALLOW — a VIS-5e lane src file (new: marker in lines 1–3 · edited: every hunk "HR VIS-5e … ◂", own lane) is neither outside nor an unmarked PRIV-2 hunk ◂
  const out = ch.filter((f) => !vis5dOk(f) /* ORACLE-EDIT (HR VIS-5d · controller) S5 ◂ */ && !ok(f) && !h49Src(f) && !pp1Ok(f) && !mixOk(f) && !p3Ok(f) && !vis5aSrc(f) && !vis5Src(f) && !vis5cSrc(f) && !v5e(f) && !tv2Only(BASE, f)), bad = unmarkedHunks(BASE, ch.filter((f) => !tv2Only(BASE, f) && !vis5dOk(f) /* ORACLE-EDIT (HR VIS-5d · controller) S5 ◂ */ && MARKED.includes(f) && !pp1Ok(f) && !mixOk(f) && !p3Ok(f) && !vis5aSrc(f) && !v5e(f))); /* ORACLE-EDIT (HR VIS-5e · controller) 20 Nov S5: + v5e ◂ */ /* ORACLE-EDIT (HR VIS-5e · controller) 20 Nov re-merge: VIS-5d + VIS-5e both kept ◂ */ // ORACLE-EDIT (HR PREPROD-1 · controller): + pp1Ok ◂ // ORACLE-EDIT (HR LEAVE-3 · controller merge) S5: + mixOk (e.g. service.ts with LEAVE-3 and PREPROD-1 hunks) ◂ · ORACLE-EDIT (HR PRIV-3 · controller merge): + p3Ok ◂ // ORACLE-EDIT (HR VIS-5a · controller): + vis5aSrc (re-merge: both sides kept) ◂ · ORACLE-EDIT (HR VIS-5b · controller re-merge): + vis5Src ◂ · ORACLE-EDIT (HR VIS-5a · controller): + vis5aSrc (re-merge 2: both sides kept) ◂ · ORACLE-EDIT (HR VIS-5c · oracle): + vis5cSrc (merge of VIS-5a: union) ◂ · ORACLE-EDIT (HR VIS-5d re-merge · controller) 20 Nov: VIS-5c vis5cSrc + VIS-5d vis5dOk both kept ◂ /* ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ TENANT-V2 change set (qc-hr-tenant-v2-set) ◂ */
- chk("S5", !out.length && !bad.length, "", `outside=${out.join(",") || "none"} hunks=${bad.join(",") || "ok"}`);
+ const ret5 = retiredAt("qc-hr-priv-2", "S5"); if (ret5) console.log(retiredLine(ret5)); /* ORACLE-EDIT (HR LEAVE-CAP · oracle pass 2 · COMMON §H.1) 8 Dec ▸ S5: the PRIV-2 "allowed src files" scope (outside) is RETIRED the same way · unmarked hunks inside the PRIV-2 files (hunks) keep judging ◂ */
+ chk("S5", (!!ret5 || !out.length) && !bad.length, "", `outside=${out.join(",") || "none"} hunks=${bad.join(",") || "ok"}`);
 }
 {
  const r = { inBase: commitInBase(TICKET_BASE, "HEAD"), files: ["scripts/qc-hr-priv-2.mts", "scripts/qc-hr-priv-2-lib.mts", "ledger/hr-briefs/hr-brief-PRIV-2.md"].every((p) => existsSync(join(ROOT, p))) };

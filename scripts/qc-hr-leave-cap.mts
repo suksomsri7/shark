@@ -1,10 +1,12 @@
-// QC — HR V2 · ticket LEAVE-CAP (VIS-5e-FIX hunt F2 · owner ruling 7 Dec 2026) · notes ledger/wo-notes/hr-LEAVE-CAP-oracle.md
+// QC — HR V2 · ticket LEAVE-CAP (VIS-5e-FIX hunt F2 · owner ruling 8 Dec 2026, replaces the 7 Dec "end of the next leave year" cap) · notes ledger/wo-notes/hr-LEAVE-CAP-oracle.md (pass 2)
 // ⚠️ Oracle under change control — builder: ask for an ORACLE-EDIT (check id · exact hunk · reason), never edit. Tenant qc-hr-leavecap-* · --list
 // Run: bash scripts/iso.sh bash scripts/qc-hr.sh bash scripts/with-gate-lock.sh env QC_FORCE=1 pnpm exec tsx scripts/qc-hr-leave-cap.mts
-// Rule: a leave's START day may not be later than the last day of the leave year AFTER the one that contains today (Asia/Bangkok) ⇒ refusal TIME_RULE_TEXT.badDay.
-//   Contract judged here (leave-rules.ts, pure, clock injected): leaveStartAllowed(now: Date, ysm: number, from: string | Date): boolean
-// Dates: pure vectors inject `now` · live vectors are fixed days whose result is the same on any real day from 2026-01-01 to 2097 (accepted = 2027-01 · refused = 2099 / 2569 / 2574) ·
-//   group W moves the clock of THIS process (Date only — mechanism of qc-hr-vis-5b.mts:17) around the calls, to judge the wiring of "today" (Bangkok, not UTC).
+// Rule: a leave's START day may not be later than the same calendar day TEN YEARS after today (Asia/Bangkok); that day itself is allowed (29 Feb + 10 y ⇒ 28 Feb) ⇒ refusal TIME_RULE_TEXT.badDay.
+//   No lower bound. The leave-year month (yearStartMonth) plays no part.
+//   Contract judged here (leave-rules.ts, pure, clock injected): leaveStartAllowed(now: Date, from: string | Date): boolean
+// Dates: pure vectors inject `now` · live vectors are fixed days whose result is the same on any real day from 2026-01-01 to 2088 (accepted = 2027-01 / 2031-03 — inside today+10y now, past days later,
+//   and past days stay allowed · refused = 2099 / 2569 / 2574 — later than today+10y until 2089) ·
+//   group W moves the clock of THIS process (Date only — mechanism of qc-hr-vis-5b.mts:17) around the calls, to judge the wiring of "today" (Bangkok, not UTC) at the ten-year boundary.
 import { sweepTenants, sweepResidue } from "./qc-hr-h4.3-lib.mjs";
 import { type Any, type Base, rd, errText, canon, stripComments, makeRegistry, failedKeys, srcFiles, fileAt, qc4Env, makeFixtures, tagOf, loadOpt, dk } from "./qc-hr-lib.mjs";
 import { inScope, callAct } from "./qc-hr-leave-3-lib.mjs";
@@ -20,18 +22,18 @@ const CHECKS = `
 S1|static|C|G|[control] the refusal sentence exists today: TIME_RULE_TEXT.badDay = requestMsg.badDay (th) = «วันที่ไม่ถูกต้อง» · en present
 S2|static|M|G|[scope] no new wording: LEAVE_TEXT · TIME_RULE_TEXT · hr.leave.requestMsg (th + en) identical to the base
 S3|static|C|G|[control] entry-point inventory: 1 HrLeave writer (service.ts requestLeave) · callers = actions.ts · self.ts · api/ops/leave.ts · planLeaveRequest called by service.ts only · no raw INSERT
-V1|pure|C|R|ysm 1 · today 7 Dec 2026: 2027-12-31 allowed · 2028-01-01 refused
-V2|pure|C|R|refused: 2569-03-03 · 2574-03-03 · 2099-01-05 · 9999-12-31
-V3|pure|C|R|allowed: today · rest of this leave year · next leave year · any past day (no new lower bound)
-V4|pure|C|R|Bangkok year turn: 31 Dec 23:59:59.999 +07 ⇒ cap 2027-12-31 · 1 Jan 00:00 +07 (still 31 Dec UTC) ⇒ cap 2028-12-31
-V5|pure|C|R|policy leave year: ysm 4 ⇒ cap 31 Mar (turn at 1 Apr 00:00 +07) · ysm 3 ⇒ cap 29 Feb 2028 · ysm 0 / 13 / 1.5 = ysm 1
+V1|pure|C|R|today 8 Dec 2026: 2036-12-08 allowed (today + 10 years, the day itself) · 2036-12-09 refused · the leave-year turn is no boundary (2028-01-01 · 2028-04-01 allowed)
+V2|pure|C|R|refused: 2569-03-03 · 2574-03-03 · 2099-01-05 · 9999-12-31 · 2037-01-01
+V3|pure|C|R|allowed: today · a day next month · a 2031 day · any past day (no lower bound)
+V4|pure|C|R|Bangkok day turn: 8 Dec 23:59:59.999 +07 ⇒ last day 2036-12-08 · 9 Dec 00:00 +07 (still 8 Dec UTC) ⇒ last day 2036-12-09 · year turn 1 Jan 00:00 +07 ⇒ 2037-01-01
+V5|pure|C|R|calendar: today 29 Feb 2028 ⇒ last allowed 2038-02-28 (2038-03-01 refused) · 28 Feb / 1 Mar 2028 · today 28 Feb 2026 ⇒ 2036-02-28 allowed, 2036-02-29 refused · 31 Dec
 V6|pure|M|R|inputs: from as a @db.Date value = same answer · not a real day ⇒ throws «วันที่ไม่ถูกต้อง» · invalid now ⇒ never allowed
 V7|pure|M|G|[control] leave-rules.ts reads no clock (no argument-less Date · Date.now) · imports only ./time-rules (or the date helper @/lib/ui/date)
 C1|control|C|G|requestLeaveAction · staff own 2027-01-11 ⇒ { ok: true } · PENDING + request + submitted (rows as before)
 C2|control|C|G|requestLeaveAction · manager on behalf 2027-01-12 ⇒ PENDING · filedById manager
 C3|control|C|G|requestLeaveAction · OWNER own 2027-01-13 ⇒ APPROVED · USE in the ledger · hr.leave.decided · audit owner_auto
 C4|control|M|G|selfRequestLeaveAction · staff 2027-01-14 PENDING · OWNER 2027-01-15 APPROVED
-C5|control|M|G|requestLeave direct 2027-01-18 · system without a leave type 2027-01-19 · past day 2021-03-01 ⇒ accepted
+C5|control|M|G|requestLeave direct 2027-01-18 · system without a leave type 2027-01-19 · past day 2021-03-01 · 2031-03-03 · ysm-4 type 2031-04-01 ⇒ accepted
 C6|control|M|G|REST POST /leaves 2027-01-20 ⇒ 2xx { id, status PENDING }
 L1|live|C|R|requestLeaveAction · staff own · 2569 / 2574 / 2099 ⇒ { ok:false, code:"badDay", reason } · nothing written
 L2|live|C|R|requestLeaveAction · manager on behalf · same ⇒ badDay · nothing written
@@ -40,12 +42,12 @@ L4|live|C|R|selfRequestLeaveAction · staff + OWNER ⇒ { ok:false, reason } · 
 L5|live|C|R|requestLeave direct (staff · OWNER · legacy caller · ysm-4 type · system without a leave type) ⇒ HrLeaveRequestError «วันที่ไม่ถูกต้อง» · nothing written
 L6|live|C|R|REST POST /leaves 2099 ⇒ the envelope of an existing requestLeave refusal (422) with this sentence · nothing written
 O1|order|M|G|[control] earlier refusals still win on a far day: leaveRange · leaveTooLong · policyNf · employeeEnded · noPermission
-O2|order|M|R|far start that also crosses a leave year (2099-12-31..2100-01-01) ⇒ badDay, not crossYear
-O3|order|M|R|far start of an employee with an end date ⇒ badDay, not outOfEmployment
-O4|order|M|G|[control] inside the window nothing moves: crossYear 2026-12-31..2027-01-01 · outOfEmployment (after end · before start 1999) · 2027-02-30 / 0099 ⇒ badDay
+O2|order|M|R|far start that also crosses a leave year (2099-12-31..2100-01-01) ⇒ badDay, not crossYear (the cap sits ahead of crossYear)
+O3|order|M|R|far start of an employee with an end date ⇒ badDay, not outOfEmployment (the cap sits ahead of outOfEmployment)
+O4|order|M|G|[control] inside the window nothing moves: crossYear 2026-12-31..2027-01-01 and 2031-12-31..2032-01-01 · outOfEmployment (after end 2027 / 2031 · before start 1999) · 2027-02-30 / 0099 ⇒ badDay
 W0|clock|M|G|[control] the moved clock is read by this process and restored
-W1|clock|C|R|today read in Bangkok: clock 1 Jan 2031 00:30 +07 (31 Dec 2030 UTC) ⇒ 2032-12-31 filed · 2033-01-03 refused
-W2|clock|C|R|ysm-4 type: same clock ⇒ 2032-03-31 filed · 2032-04-01 refused · clock 1 Apr 2031 00:30 +07 ⇒ 2033-03-31 filed · 2033-04-01 refused
+W1|clock|C|R|today read in Bangkok: clock 1 Jan 2031 00:30 +07 (31 Dec 2030 UTC) ⇒ 2041-01-01 filed (today + 10 years) · 2041-01-02 refused
+W2|clock|C|R|both sides of a Bangkok midnight: clock 14 Jun 2031 23:59 +07 ⇒ 2041-06-14 filed · 2041-06-15 refused · clock 15 Jun 2031 00:30 +07 (14 Jun UTC) ⇒ 2041-06-15 filed · 2041-06-16 refused · ysm-4 type: same days
 Z1|house|C|G|no residue
 `.trim().split("\n").map((l) => {
  const [id, g, sv, b, t] = l.split("|");
@@ -76,32 +78,33 @@ const msgOf = (src: string | null) => { try { return canon(JSON.parse(src ?? "{}
 
 // ═════════════════════════ pure vectors (clock injected) ═════════════════════════
 const RULES = await loadOpt(`${H}leave-rules.ts`, "@/lib/modules/hr/leave-rules");
-const fn = RULES && !RULES.__err && typeof RULES.leaveStartAllowed === "function" ? (RULES.leaveStartAllowed as (now: Date, ysm: number, from: string | Date) => boolean) : null;
+const fn = RULES && !RULES.__err && typeof RULES.leaveStartAllowed === "function" ? (RULES.leaveStartAllowed as (now: Date, from: string | Date) => boolean) : null;
 const bkk = (s: string) => new Date(`${s}+07:00`);
-type Vec = [string, number, string | Date, boolean];
+type Vec = [string, string | Date, boolean];
 function vectors(id: string, vs: Vec[], extra: () => string[] = () => []) {
- if (!fn) return chk(id, false, "leaveStartAllowed(now, ysm, from) exported by leave-rules.ts", `function absent (${RULES?.__err ?? "no export leaveStartAllowed"})`);
+ if (!fn) return chk(id, false, "leaveStartAllowed(now, from) exported by leave-rules.ts", `function absent (${RULES?.__err ?? "no export leaveStartAllowed"})`);
  const bad: string[] = [];
- for (const [now, ysm, from, want] of vs) {
+ for (const [now, from, want] of vs) {
   let got: unknown;
-  try { got = fn(bkk(now), ysm, from); } catch (e) { got = `throw ${errText(e).slice(0, 40)}`; }
-  if (got !== want) bad.push(`now ${now} ysm ${ysm} from ${from instanceof Date ? `Date(${dk(from)})` : from}: ${String(got)}, want ${want}`);
+  try { got = fn(bkk(now), from); } catch (e) { got = `throw ${errText(e).slice(0, 40)}`; }
+  if (got !== want) bad.push(`now ${now} from ${from instanceof Date ? `Date(${dk(from)})` : from}: ${String(got)}, want ${want}`);
  }
  try { bad.push(...extra()); } catch (e) { bad.push(`extra ${errText(e)}`); }
  return chk(id, !bad.length, `${vs.length} vectors`, L(bad));
 }
-const N0 = "2026-12-07T12:00:00";
-vectors("V1", [[N0, 1, "2027-12-31", true], [N0, 1, "2028-01-01", false], [N0, 1, "2028-01-02", false]]);
-vectors("V2", [[N0, 1, "2569-03-03", false], [N0, 1, "2574-03-03", false], [N0, 1, "2099-01-05", false], [N0, 1, "9999-12-31", false], [N0, 4, "2569-03-03", false], [N0, 4, "2099-01-05", false]]);
-vectors("V3", [[N0, 1, "2026-12-07", true], [N0, 1, "2026-12-31", true], [N0, 1, "2027-01-01", true], [N0, 1, "2027-06-15", true], [N0, 1, "2026-12-06", true], [N0, 1, "2026-01-01", true], [N0, 1, "2020-02-29", true], [N0, 1, "1999-12-31", true], [N0, 4, "2026-03-31", true], [N0, 4, "2027-04-01", true]]);
-vectors("V4", [["2026-12-31T23:59:59.999", 1, "2027-12-31", true], ["2026-12-31T23:59:59.999", 1, "2028-01-01", false], ["2027-01-01T00:00:00", 1, "2028-01-01", true], ["2027-01-01T00:00:00", 1, "2028-12-31", true], ["2027-01-01T00:00:00", 1, "2029-01-01", false], ["2027-01-01T06:59:59", 1, "2028-12-31", true], ["2027-12-31T12:00:00", 1, "2028-12-31", true], ["2027-12-31T12:00:00", 1, "2029-01-01", false]]);
-vectors("V5", [[N0, 4, "2028-03-31", true], [N0, 4, "2028-04-01", false], ["2027-03-31T23:59:59.999", 4, "2028-03-31", true], ["2027-03-31T23:59:59.999", 4, "2028-04-01", false], ["2027-04-01T00:00:00", 4, "2029-03-31", true], ["2027-04-01T00:00:00", 4, "2029-04-01", false],
- [N0, 3, "2028-02-29", true], [N0, 3, "2028-03-01", false], [N0, 12, "2027-11-30", true], [N0, 12, "2027-12-01", true], [N0, 12, "2028-11-30", true], [N0, 12, "2028-12-01", false],
- [N0, 0, "2027-12-31", true], [N0, 0, "2028-01-01", false], [N0, 13, "2028-01-01", false], [N0, 1.5, "2027-12-31", true], [N0, 1.5, "2028-01-01", false]]);
-vectors("V6", [[N0, 1, new Date("2027-12-31T00:00:00Z"), true], [N0, 1, new Date("2028-01-01T00:00:00Z"), false]], () => {
+const N0 = "2026-12-08T12:00:00";
+vectors("V1", [[N0, "2036-12-08", true], [N0, "2036-12-09", false], [N0, "2036-12-10", false], [N0, "2036-12-07", true], [N0, "2027-12-31", true], [N0, "2028-01-01", true], [N0, "2028-04-01", true], [N0, "2029-01-01", true]]);
+vectors("V2", [[N0, "2569-03-03", false], [N0, "2574-03-03", false], [N0, "2099-01-05", false], [N0, "9999-12-31", false], [N0, "2037-01-01", false], [N0, "2046-12-08", false]]);
+vectors("V3", [[N0, "2026-12-08", true], [N0, "2027-01-15", true], [N0, "2031-03-03", true], [N0, "2031-12-31", true], [N0, "2032-02-29", true], [N0, "2026-12-07", true], [N0, "2026-01-01", true], [N0, "2020-02-29", true], [N0, "1999-12-31", true], [N0, "0100-01-01", true]]);
+vectors("V4", [["2026-12-08T23:59:59.999", "2036-12-08", true], ["2026-12-08T23:59:59.999", "2036-12-09", false], ["2026-12-09T00:00:00", "2036-12-09", true], ["2026-12-09T00:00:00", "2036-12-10", false], ["2026-12-09T06:59:59", "2036-12-09", true], ["2026-12-09T06:59:59", "2036-12-10", false],
+ ["2026-12-31T23:59:59.999", "2036-12-31", true], ["2026-12-31T23:59:59.999", "2037-01-01", false], ["2027-01-01T00:00:00", "2037-01-01", true], ["2027-01-01T00:00:00", "2037-01-02", false]]);
+vectors("V5", [["2028-02-29T12:00:00", "2038-02-28", true], ["2028-02-29T12:00:00", "2038-03-01", false], ["2028-02-28T12:00:00", "2038-02-28", true], ["2028-02-28T12:00:00", "2038-03-01", false], ["2028-03-01T12:00:00", "2038-03-01", true], ["2028-03-01T12:00:00", "2038-03-02", false],
+ ["2026-02-28T12:00:00", "2036-02-28", true], ["2026-02-28T12:00:00", "2036-02-29", false], ["2026-03-01T12:00:00", "2036-02-29", true], ["2026-03-01T12:00:00", "2036-03-01", true], ["2026-03-01T12:00:00", "2036-03-02", false],
+ ["2026-12-31T12:00:00", "2036-12-31", true], ["2026-12-31T12:00:00", "2037-01-01", false], ["2030-06-15T12:00:00", "2040-06-15", true], ["2030-06-15T12:00:00", "2040-06-16", false]]);
+vectors("V6", [[N0, new Date("2036-12-08T00:00:00Z"), true], [N0, new Date("2036-12-09T00:00:00Z"), false], [N0, new Date("2031-03-03T00:00:00Z"), true]], () => {
  const bad: string[] = [];
- for (const from of ["2027-02-30", "", "2569-13-01", "31/12/2027"]) { let r = ""; try { r = `returned ${String(fn!(bkk(N0), 1, from))}`; } catch (e) { r = e instanceof Error ? e.message : String(e); } if (r !== BAD) bad.push(`from «${from}»: ${r.slice(0, 50)}, want throw «${BAD}»`); }
- for (const from of ["2027-01-11", "2099-01-05"]) { let r: unknown; try { r = fn!(new Date(NaN), 1, from); } catch { r = "throw"; } if (r === true) bad.push(`invalid now allowed ${from}`); }
+ for (const from of ["2027-02-30", "", "2569-13-01", "31/12/2027"]) { let r = ""; try { r = `returned ${String(fn!(bkk(N0), from))}`; } catch (e) { r = e instanceof Error ? e.message : String(e); } if (r !== BAD) bad.push(`from «${from}»: ${r.slice(0, 50)}, want throw «${BAD}»`); }
+ for (const from of ["2027-01-11", "2031-03-03", "2099-01-05"]) { let r: unknown; try { r = fn!(new Date(NaN), from); } catch { r = "throw"; } if (r === true) bad.push(`invalid now allowed ${from}`); }
  return bad;
 });
 {
@@ -131,7 +134,7 @@ try {
  const mk = (k: string, r: "OWNER" | "MANAGER" | "STAFF", p: Record<string, boolean>) => fx.mkUser(T, k, `QCLC ${k} ${tag}`, r, [], p);
  const W = { owner: await mk("owner", "OWNER", {}), mgr: await mk("mgr", "MANAGER", {}), staff: await mk("staff", "STAFF", { "hr.leave.request": true }), nokey: await mk("nokey", "STAFF", {}) };
  const emp = (n: string, o: Any = {}, s = S) => fx.mkEmp(T, s, `QCLC ${n} ${tag}`, { unitId: U1, startDate: "2020-01-01", ...o });
- const E = { s: await emp("eS", { linkedUserId: W.staff.id }), x: await emp("eX"), o: await emp("eO", { linkedUserId: W.owner.id }), end: await emp("eEnd", { endDate: "2027-06-30" }), gone: await emp("eGone", { active: false }), w: await emp("eW"), r: await emp("eR"), d: await emp("eD"), nk: await emp("eNk", { linkedUserId: W.nokey.id }), z: await emp("e0", {}, S0) };
+ const E = { s: await emp("eS", { linkedUserId: W.staff.id }), x: await emp("eX"), o: await emp("eO", { linkedUserId: W.owner.id }), end: await emp("eEnd", { endDate: "2027-06-30" }), gone: await emp("eGone", { active: false }), w: await emp("eW"), w2: await emp("eW2"), w3: await emp("eW3"), end31: await emp("eEnd31", { endDate: "2031-06-30" }), r: await emp("eR"), d: await emp("eD"), nk: await emp("eNk", { linkedUserId: W.nokey.id }), z: await emp("e0", {}, S0) };
  const pol = async (category: string, name: string, o: Any = {}) => (await P.hrLeavePolicy.create({ data: { tenantId: T, systemId: S, category, name: `${name} ${tag}`, quotaDays: 30, paid: true, ...o } })).id as string;
  const polP = await pol("PERSONAL", "กิจ"), polV = await pol("VACATION", "พักร้อน", { yearStartMonth: 4 });
  await APPR.createPolicy({ tenantId: T }, { name: `QCLC ลา ${tag}`, entityType: "HrLeave", systemId: S, steps: [{ order: 1, approverRole: "OWNER" }] });
@@ -177,8 +180,8 @@ try {
   ck("C3", { ok: o.kind === "RET" && o.v?.ok === true, rows: rowsAre(o, ["audit:hr.leave.owner_auto", "leave:APPROVED:2027-01-13:1:self", "outbox:hr.leave.decided", "txn:USE:-1:2027"]) }, show(o));
   const s1 = await viaSelf(W.staff, "2027-01-14"), s2 = await viaSelf(W.owner, "2027-01-15");
   ck("C4", { staff: s1.kind === "RET" && s1.v?.ok === true && rowsAre(s1, ["appr:PENDING:staff", "leave:PENDING:2027-01-14:1:self", "outbox:approval.request.submitted", "outbox:hr.leave.submitted"]), owner: s2.kind === "RET" && s2.v?.ok === true && rowsAre(s2, ["audit:hr.leave.owner_auto", "leave:APPROVED:2027-01-15:1:self", "outbox:hr.leave.decided", "txn:USE:-1:2027"]) }, `${show(s1)} | ${show(s2)}`);
-  const d1 = await viaSvc(E.d, "2027-01-18"), d2 = await viaSvc(E.z, "2027-01-19", { policyId: null }, "2027-01-19", S0), d3 = await viaSvc(E.d, "2021-03-01");
-  ck("C5", { direct: d1.kind === "RET" && rowsAre(d1, ["appr:PENDING:mgr", "leave:PENDING:2027-01-18:1:mgr", "outbox:approval.request.submitted", "outbox:hr.leave.submitted"]), noType: d2.kind === "RET" && d2.rows.some((r) => r.startsWith("leave:PENDING:2027-01-19:")), past: d3.kind === "RET" && d3.rows.some((r) => r.startsWith("leave:PENDING:2021-03-01:")) }, `${show(d1)} | ${show(d2)} | ${show(d3)}`);
+  const d1 = await viaSvc(E.d, "2027-01-18"), d2 = await viaSvc(E.z, "2027-01-19", { policyId: null }, "2027-01-19", S0), d3 = await viaSvc(E.d, "2021-03-01"), d4 = await viaSvc(E.d, "2031-03-03"), d5 = await viaSvc(E.d, "2031-04-01", { policyId: polV, type: "VACATION" });
+  ck("C5", { direct: d1.kind === "RET" && rowsAre(d1, ["appr:PENDING:mgr", "leave:PENDING:2027-01-18:1:mgr", "outbox:approval.request.submitted", "outbox:hr.leave.submitted"]), noType: d2.kind === "RET" && d2.rows.some((r) => r.startsWith("leave:PENDING:2027-01-19:")), past: d3.kind === "RET" && d3.rows.some((r) => r.startsWith("leave:PENDING:2021-03-01:")), y2031: d4.kind === "RET" && d4.rows.some((r) => r.startsWith("leave:PENDING:2031-03-03:")), ysm4: d5.kind === "RET" && d5.rows.some((r) => r.startsWith("leave:PENDING:2031-04-01:")) }, [d1, d2, d3, d4, d5].map(show).join(" | ").slice(0, 700));
   const r = await viaRest(E.r, "2027-01-20");
   ck("C6", { ok: r.kind === "RET" && r.v?.status >= 200 && r.v?.status < 300 && canon(r.v?.body).includes('"status":"PENDING"'), row: r.rows.some((x) => x.startsWith("leave:PENDING:2027-01-20:")) }, show(r));
  }
@@ -197,8 +200,8 @@ try {
  {
   const bad: string[] = [];
   for (const [f, t] of FAR) { const o = await viaAct(W.owner, f, {}, t); if (!actRefused(o)) bad.push(`${f}: ${show(o)}`); }
-  const far = ((await P.hrLeave.findMany({ where: { tenantId: T, employeeId: E.o, fromDate: { gte: new Date("2028-01-01T00:00:00Z") } }, select: { status: true } })) as Any[]).length;
-  ck("L3", { refused: !bad.length, noLeave: far === 0 }, `${L(bad, 3)} ownerLeavesAfter2027=${far}`);
+  const far = ((await P.hrLeave.findMany({ where: { tenantId: T, employeeId: E.o, fromDate: { gte: new Date("2037-01-01T00:00:00Z") } }, select: { status: true } })) as Any[]).length;
+  ck("L3", { refused: !bad.length, noLeave: far === 0 }, `${L(bad, 3)} ownerLeavesAfter2036=${far}`);
  }
  {
   const bad: string[] = [];
@@ -231,22 +234,24 @@ try {
   ck("O2", { service: svcRefused(cross), action: actRefused(crossA) }, `${show(cross)} | ${show(crossA)}`);
   const ended = await viaSvc(E.end, "2099-01-05");
   ck("O3", { service: svcRefused(ended) }, show(ended));
-  const cy = await viaSvc(E.x, "2026-12-31", {}, "2027-01-01"), after = await viaSvc(E.end, "2027-07-01"), before = await viaSvc(E.x, "1999-12-30"), feb = await viaSvc(E.x, "2027-02-30"), y99 = await viaSvc(E.x, "0099-01-05");
-  ck("O4", { crossYear: svcRefused(cy, T_("crossYear")), afterEnd: svcRefused(after, T_("outOfEmployment")), beforeStart: svcRefused(before, T_("outOfEmployment")), feb30: svcRefused(feb), year99: svcRefused(y99) }, [cy, after, before, feb, y99].map(show).join(" | ").slice(0, 600));
+  const cy = await viaSvc(E.x, "2026-12-31", {}, "2027-01-01"), cy31 = await viaSvc(E.x, "2031-12-31", {}, "2032-01-01"), after = await viaSvc(E.end, "2027-07-01"), after31 = await viaSvc(E.end31, "2031-07-01"), before = await viaSvc(E.x, "1999-12-30"), feb = await viaSvc(E.x, "2027-02-30"), y99 = await viaSvc(E.x, "0099-01-05");
+  ck("O4", { crossYear: svcRefused(cy, T_("crossYear")), crossYear2031: svcRefused(cy31, T_("crossYear")), afterEnd: svcRefused(after, T_("outOfEmployment")), afterEnd2031: svcRefused(after31, T_("outOfEmployment")), beforeStart: svcRefused(before, T_("outOfEmployment")), feb30: svcRefused(feb), year99: svcRefused(y99) }, [cy, cy31, after, after31, before, feb, y99].map(show).join(" | ").slice(0, 600));
  }
 
  // ── today = Bangkok day of the server clock (clock of this process moved around the calls) ──
  {
-  const B = "2030-12-31T17:30:00.000Z", C = "2031-03-31T17:30:00.000Z"; // 1 Jan 2031 00:30 +07 · 1 Apr 2031 00:30 +07
+  const B = "2030-12-31T17:30:00.000Z", M0 = "2031-06-14T16:59:00.000Z", M1 = "2031-06-14T17:30:00.000Z"; // 1 Jan 2031 00:30 +07 · 14 Jun 2031 23:59 +07 · 15 Jun 2031 00:30 +07 (all three: the UTC day is the day before / the same 14 Jun)
   const seen = await atClock(B, async () => [new Date().toISOString().slice(0, 13), new Date(Date.now()).toISOString().slice(0, 13), String(new Date("2027-01-11T00:00:00Z") instanceof Date)].join());
   const back = Math.abs(Date.now() - RealDate.now()) < 5 && globalThis.Date === RealDate;
   ck("W0", { moved: seen === "2030-12-31T17,2030-12-31T17,true", restored: back }, `seen=${seen} restored=${back}`);
   const filed = (o: Out, day: string) => o.kind === "RET" && o.rows.some((r) => r.startsWith(`leave:PENDING:${day}:`));
-  const a1 = await atClock(B, () => viaSvc(E.w, "2032-12-31")), a2 = await atClock(B, () => viaSvc(E.w, "2033-01-03"));
-  ck("W1", { lastDayFiled: filed(a1, "2032-12-31"), nextRefused: svcRefused(a2) }, `${show(a1)} | ${show(a2)}`);
-  const v = { policyId: polV, type: "VACATION" };
-  const b1 = await atClock(B, () => viaSvc(E.w, "2032-03-31", v)), b2 = await atClock(B, () => viaSvc(E.w, "2032-04-01", v)), c1 = await atClock(C, () => viaSvc(E.w, "2033-03-31", v)), c2 = await atClock(C, () => viaSvc(E.w, "2033-04-01", v));
-  ck("W2", { marFiled: filed(b1, "2032-03-31"), aprRefused: svcRefused(b2), afterTurnFiled: filed(c1, "2033-03-31"), afterTurnRefused: svcRefused(c2) }, [b1, b2, c1, c2].map(show).join(" | ").slice(0, 600));
+  const a1 = await atClock(B, () => viaSvc(E.w, "2041-01-01")), a2 = await atClock(B, () => viaSvc(E.w, "2041-01-02"));
+  ck("W1", { lastDayFiled: filed(a1, "2041-01-01"), nextRefused: svcRefused(a2) }, `${show(a1)} | ${show(a2)}`);
+  // one employee per clock: on the base every day is filed, a repeated day would answer "overlap"
+  const b1 = await atClock(M0, () => viaSvc(E.w2, "2041-06-14")), b2 = await atClock(M0, () => viaSvc(E.w2, "2041-06-15")), c1 = await atClock(M1, () => viaSvc(E.w3, "2041-06-15")), c2 = await atClock(M1, () => viaSvc(E.w3, "2041-06-16"));
+  const v = { policyId: polV, type: "VACATION" }; // leave year from April: the same ten-year days (2041-06-17 / -18 keep clear of the days above)
+  const d1 = await atClock(M0, () => viaSvc(E.w2, "2041-06-15", v)), d2 = await atClock(M1, () => viaSvc(E.w, "2041-06-15", v)), d3 = await atClock(M1, () => viaSvc(E.w, "2041-06-16", v));
+  ck("W2", { beforeFiled: filed(b1, "2041-06-14"), beforeNextRefused: svcRefused(b2), afterFiled: filed(c1, "2041-06-15"), afterNextRefused: svcRefused(c2), ysm4BeforeRefused: svcRefused(d1), ysm4AfterFiled: filed(d2, "2041-06-15"), ysm4AfterNextRefused: svcRefused(d3) }, [b1, b2, c1, c2, d1, d2, d3].map(show).join(" | ").slice(0, 800));
  }
 } catch (x) {
  globalThis.Date = RealDate;

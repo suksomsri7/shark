@@ -3,6 +3,7 @@
 // No browser: pages are rendered in-process (server components awaited, "use client" components kept with their props) inside a Next request
 //   scope — pictures (hour axis, now-line, fold, clipping, 390/1024/1440) are the controller's walk, not this suite.
 import { type Any, type Def, ROOT, rd, errText, makeRegistry, qc4Env, makeFixtures, cleanupFx, residueOf, tagOf, addDay, dbDate, PAYROLL_RULES_FILE, PAYROLL_RULES_SHA, sha, stripComments, importsOf, fileAt } from "./qc-hr-lib.mjs";
+import { retiredAt, retiredLine } from "./qc-hr-retired.mjs"; // ORACLE-EDIT (HR LEAVE-CAP · oracle pass 2 · COMMON §H.1) 8 Dec ▸ register of retired scope judges ◂
 import { installNetGuard, NET, sweepTenants, sweepResidue } from "./qc-hr-h4.3-lib.mjs";
 import { bodyOf } from "./qc-hr-priv-2-lib.mjs";
 import { aSysLineOk } from "./qc-hr-vis-5e-a-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller ruling R4/R8 · 20 Nov) ▸ lane A may replace exactly the HR description line + the connections-link text on the sys page (hr.nav key whose th = the old literal) ◂
@@ -79,7 +80,8 @@ if (!built && !FORCE) R.skipExit(["no HR VIS-5b marker in hub-rules.ts / ui.tsx"
 // ═════════════ statics ═════════════
 {
  const d = diffStatics("5b");
- chk("S1", !d.outside.length, "none outside", `outside=${L(d.outside)} base=${BASE.slice(0, 9)}`);
+ const retS1 = retiredAt("qc-hr-vis-5b", "S1"); if (retS1) console.log(retiredLine(retS1)); /* ORACLE-EDIT (HR LEAVE-CAP · oracle pass 2 · COMMON §H.1) 8 Dec ▸ S1: the VIS-5B "changed files ⊆ the ticket's list" scope is RETIRED once its merge 8df167086 is an ancestor of HEAD (register: qc-hr-retired) ◂ */
+ chk("S1", !!retS1 || !d.outside.length, "none outside", `outside=${L(d.outside)} base=${BASE.slice(0, 9)}`);
  chk("S2", !d.bad.length, "all marked", L(d.bad));
  const pins = pinned(PIN), ps = sha(rd(PAYROLL_RULES_FILE)) === PAYROLL_RULES_SHA;
  chk("S3", ps && !pins.length, "identical", `payroll-rules=${ps} changed=${L(pins)}`);

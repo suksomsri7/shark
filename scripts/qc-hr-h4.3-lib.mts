@@ -2,6 +2,7 @@
 // ⚠️ Oracle under change control — builder: ask for an ORACLE-EDIT (check id · exact hunk · reason), never edit.
 // Notes: ledger/wo-notes/hr-H4.3-oracle.md (names/shapes pinned where the brief left them open)
 import { existsSync } from "node:fs";
+import { retiredAt, retiredLine } from "./qc-hr-retired.mjs"; // ORACLE-EDIT (HR LEAVE-CAP · oracle pass 2 · COMMON §H.1) 8 Dec ▸ register of retired scope judges ◂
 import { mmFileAccepts } from "./qc-hr-main-merge-set.mjs"; // ORACLE-EDIT (HR MAIN-MERGE · controller R5) 4 Dec ▸ "main-merge port set" ◂
 import { tv2Accepts } from "./qc-hr-tenant-v2-set.mjs"; // ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ shared predicate "TENANT-V2 change set" ◂
 import { vis5eFrozen as v5eFrozen } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · A · mop-up round 21 Nov) ▸ shared helper for "unchanged / marked since base" checks ◂
@@ -240,6 +241,7 @@ export function runStatic(chk: Chk, ck: Ck, BASE: string, IN_BASE: boolean): voi
       labor: changedVsBase(BASE, laborOther) === "unchanged",
       oracles: oraclesLeft.length === 0, // HF-SSO ORACLE-EDIT
     };
+    { const ret = retiredAt("qc-hr-h4.3", "S1.6"); if (ret) { r.hr = r.oracles = true; console.log(retiredLine(ret)); } } /* ORACLE-EDIT (HR LEAVE-CAP · oracle pass 2 · COMMON §H.1) 8 Dec ▸ S1.6: the H4.3 freeze of the hr files and of the other oracles is RETIRED once H4.3's merge dace682c8 is an ancestor of HEAD · ai (actor · service · persona · pos/account/crm · prisma · permissions) and labor keep judging ◂ */
     ck("S1.6", r, "frozen files unchanged", `ai=${aiCh} hr=${hrLeft.length ? changedVsBase(BASE, hrLeft) : "unchanged"} labor=${changedVsBase(BASE, laborOther)} oracles=${oraclesLeft.join(",") || "0"}`); // HF-SSO ORACLE-EDIT · ORACLE-EDIT (HR PRIV-3 · controller r2): ai=${aiCh} ◂
   }
   // S1.7 marked hunks

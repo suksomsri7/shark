@@ -7,6 +7,7 @@
 // Base for statics = baseRef("QC_H32_BASE") (merge-base HEAD origin/session/hr) · base-diff parts n/a once attendance-pay.ts is in the base
 // Run: bash scripts/iso.sh bash scripts/qc-hr.sh bash scripts/with-gate-lock.sh env QC_FORCE=1 pnpm exec tsx scripts/qc-hr-h3.2.mts
 import { existsSync } from "node:fs";
+import { retiredAt, retiredLine } from "./qc-hr-retired.mjs"; // ORACLE-EDIT (HR LEAVE-CAP · oracle pass 2 · COMMON §H.1) 8 Dec ▸ register of retired scope judges ◂
 import { tv2Only, tv2RestHunks } from "./qc-hr-tenant-v2-set.mjs"; // ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ shared predicate "TENANT-V2 change set" ◂
 import { join } from "node:path";
 import {
@@ -239,7 +240,8 @@ function runStatic(): void {
       const l3 = [`${H}judge.ts`, `${H}service.ts`, `${H}work-entries-rules.ts`, `${H}ot.ts`].includes(f); // ORACLE-EDIT (HR LEAVE-3 · controller) ◂ // ORACLE-EDIT (HR LEAVE-3 · controller r3b): + ot.ts (W3) ◂
       return !hs || tv2RestHunks(f, hs).some((h) => h.added.concat(h.removed).some((l) => /HR H3\.2/.test(l)) || !h.added.concat(h.removed).some((l) => /HR H\d|HR-SET-\d|HR MONEY-2|HR PRIV-\d/.test(l) || (hfSso && /HR HF-SSO/.test(l)) || (l3 && /HR LEAVE-3/.test(l)) || (PP1_S18.has(f) && /HR PREPROD-1/.test(l)))); // ORACLE-EDIT (HR LEAVE-3 · controller): + l3 ◂ // ORACLE-EDIT (HR LEAVE-3 · controller merge): per hunk, a PREPROD-1 mark in its own files too (files changed by both tickets) ◂ /* ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ hunk level: the set's hunks are taken out before the later-ticket marker rule (base older than the last merge ⇒ service.ts carries other tickets' hunks too) ◂ */
     }) : [ch];
-    ck("S1.8", { sha: shaOk, frozen: bad.length === 0 }, "unchanged", bad.join(","));
+    const ret = retiredAt("qc-hr-h3.2", "S1.8"); if (ret) console.log(retiredLine(ret)); /* ORACLE-EDIT (HR LEAVE-CAP · oracle pass 2 · COMMON §H.1) 8 Dec ▸ S1.8: the H3.2 frozen-file list is RETIRED once H3.2's merge a8ee8c1ad is an ancestor of HEAD · the payroll-rules sha keeps judging ◂ */
+    ck("S1.8", { sha: shaOk, frozen: !!ret || bad.length === 0 }, "unchanged", bad.join(","));
   }
 }
 

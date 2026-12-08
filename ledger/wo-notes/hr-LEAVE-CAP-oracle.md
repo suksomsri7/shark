@@ -142,3 +142,97 @@ Not verified:
 - REST for the owner's own leave: refused 403 before the service today (`api/ops/leave.ts:134`), so the cap is not reachable there; not vectored.
 - Half-day / hours refusals vs the cap: before the leave-year step in the code; not vectored.
 - QC4 (ep-frosty-lab): the oracle ran on the lane branch only.
+
+---
+
+# Pass 2 (8 Dec 2026) — the ten-year cap · retire entries
+
+Brief `/root/projects/shark-hr-merge/ledger/hr-briefs/hr-brief-LEAVE-CAP.md` (owner ruling 8 Dec, replaces the 7 Dec cap). §2, §3 (the ysm sentence), §4 (the "2027 / 2097" days), §5, §6 (figures), R1–R6 above are superseded by this part; §1, §7.3 (now moot: 2030–2032 stay inside the window), §9 stay.
+No `src/` or `prisma/` file of this tree touched. All runs: `bash scripts/iso.sh bash scripts/qc-hr.sh bash scripts/with-gate-lock.sh env QC_FORCE=1 [QC_H06_BASE=d350c26cb95cec22c9b0bcb6e897f79a18a7b0f7] pnpm exec tsx scripts/<suite>.mts`, lane DB ep-ancient-truth, base `bbf9becd1`.
+
+## P2.1 Rule and builder contract
+1. `src/lib/modules/hr/leave-rules.ts`: `export function leaveStartAllowed(now: Date, from: string | Date): boolean` — pure, reads no clock, imports `./time-rules` only (V7); no leave-year month.
+2. Allowed ⇔ `dayKey(from) <=` (Bangkok day of `now`, `bkkDayKey`) + 10 calendar years; that day itself is allowed; today 29 Feb ⇒ last allowed day 28 Feb (V5). No lower bound (V3).
+3. `from` not a real day ⇒ throws `TimeRuleError(badDay)`; invalid `now` ⇒ never `true` (throw or `false`) (V6).
+4. One call site, `planLeaveRequest` in `leave.ts`, with the server clock, placed after the half-day / hours tests and BEFORE the leave-year step (`crossYear`, O2) and the employment test (`outOfEmployment`, O3); refusal `throw new TimeRuleError(TIME_RULE_TEXT.badDay)`; applies with or without a leave type (L5).
+5. Nothing else changes: no new wording (S2), `actions.ts` / `service.ts` / `self.ts` / the REST op / the message files untouched; earlier refusals keep winning (O1); a normal request keeps its rows (C1–C6).
+
+## P2.2 Checks — `scripts/qc-hr-leave-cap.mts`, 30 checks (ids unchanged)
+| id | base | what |
+|---|---|---|
+| S1 | GREEN | the sentence exists (unchanged) |
+| S2 | GREEN | [scope judge — retire at merge] no new wording vs `bbf9becd1` (unchanged) |
+| S3 | GREEN | entry-point inventory (unchanged) |
+| V1 | RED | today 8 Dec 2026 12:00 +07: 2036-12-08 allowed, 2036-12-09 / -10 refused; 2027-12-31, 2028-01-01, 2028-04-01, 2029-01-01 allowed (the leave-year turn is no boundary) |
+| V2 | RED | refused: 2569-03-03, 2574-03-03, 2099-01-05, 9999-12-31, 2037-01-01, 2046-12-08 |
+| V3 | RED | allowed: today, 2027-01-15 (next month), 2031-03-03, 2031-12-31, 2032-02-29, past days down to 0100-01-01 |
+| V4 | RED | Bangkok day turn: 8 Dec 23:59:59.999 +07 ⇒ 2036-12-08 / not -09 · 9 Dec 00:00 +07 and 06:59:59 +07 (8 Dec UTC) ⇒ 2036-12-09 / not -10 · 31 Dec 23:59:59.999 +07 ⇒ 2036-12-31 / not 2037-01-01 · 1 Jan 2027 00:00 +07 ⇒ 2037-01-01 / not -02 |
+| V5 | RED | today 29 Feb 2028 ⇒ 2038-02-28 allowed, 2038-03-01 refused · 28 Feb 2028 ⇒ same · 1 Mar 2028 ⇒ 2038-03-01 / not -02 · today 28 Feb 2026 ⇒ 2036-02-28 allowed, 2036-02-29 refused · 1 Mar 2026 ⇒ 2036-02-29 + 03-01 allowed · 31 Dec · 15 Jun 2030 |
+| V6 | RED | `from` as a `@db.Date` value · four malformed days throw the sentence · invalid `now` never true |
+| V7 | GREEN | `leave-rules.ts` reads no clock (unchanged) |
+| C1–C4, C6 | GREEN | normal request Jan 2027, rows as before (unchanged) |
+| C5 | GREEN | + 2031-03-03 filed · + 2031-04-01 filed on the leave type whose year starts in April |
+| L1–L6 | RED | 2569 / 2574 / 2099 through `requestLeaveAction` (staff · manager on behalf · OWNER), `selfRequestLeaveAction`, `requestLeave` direct (6 callers), REST ⇒ `badDay` shape of each entry, 0 rows (unchanged; L3 counts owner leaves from 2037) |
+| O1 | GREEN | earlier refusals win on a far day (unchanged) |
+| O2 | RED | 2099-12-31..2100-01-01 ⇒ badDay, not crossYear (service + action) |
+| O3 | RED | far start, employee with an end date ⇒ badDay, not outOfEmployment |
+| O4 | GREEN | inside the window nothing moves: + crossYear 2031-12-31..2032-01-01 · + outOfEmployment 2031-07-01 (end 2031-06-30) |
+| W0 | GREEN | moved clock read and restored (unchanged) |
+| W1 | RED | clock 1 Jan 2031 00:30 +07 (31 Dec 2030 UTC): 2041-01-01 filed, 2041-01-02 refused |
+| W2 | RED | clock 14 Jun 2031 23:59 +07: 2041-06-14 filed, 2041-06-15 refused · clock 15 Jun 2031 00:30 +07 (14 Jun UTC): 2041-06-15 filed, 2041-06-16 refused · April-year type: 2041-06-15 refused before / filed after midnight, 2041-06-16 refused |
+| Z1 | GREEN | no residue |
+Live days and the calendar: accepted days are 2021 / Jan 2027 / 2031 (inside today+10y now; past days later, and past days stay allowed); refused days are 2099 / 2569 / 2574 (later than today+10y until 2089). Group W days (2041) are judged under the moved clock only.
+
+Runs of the final oracle file:
+| where | result |
+|---|---|
+| tree, base (no rule) ×2 | passed 14/30 · BASE-EXPECTATION 30/30 as registered (RED 16 · GREEN 14) · RESIDUE none · exit 1 · same failed list both runs: V1–V6, L1–L6, O2, O3, W1, W2 (W1 / W2 red on the "refused" keys only — the "filed" keys pass on the base) |
+| tree, base, after all retire edits ×1 | passed 14/30 · as registered · RESIDUE none · exit 1 · same failed list |
+| throwaway worktree with a reference rule (P2.3) ×2 | passed 30/30 · RESIDUE none · exit 0 |
+| same worktree, call site wired to the UTC day instead of the Bangkok day ×1 | passed 28/30 — only W1 (lastDayFiled) and W2 (afterFiled, ysm4AfterFiled) red: group W is the only check that sees it |
+
+## P2.3 Retire entries (COMMON §H.1) — `scripts/qc-hr-retired.mts`
+Throwaway worktree `/tmp/hr-leavecap-sim` (detached at `dd91b92b4`, removed with `git worktree remove` at the end; `node_modules` and the lane env file by symlink, `scripts/hr-expected.json` copied): this pass's `scripts/` files + a two-file change of the builder's kind — `leave-rules.ts` (`leaveStartAllowed`, marked `HR LEAVE-CAP`) and `leave.ts` (import + the test in `planLeaveRequest`). It is a reference only; the builder writes the product code.
+Each suite reads `retiredAt(suite, check)` at the check (as `qc-hr-priv-3` S4), marker `ORACLE-EDIT (HR LEAVE-CAP · oracle pass 2 · COMMON §H.1) 8 Dec ▸ … ◂`, and prints one `⚪ [check] RETIRED parts …` line. An entry acts only where the ticket's merge sha is an ancestor of HEAD.
+| suite · check | seen red on | retired part (entry) · ticket · merge sha | still judged in the same check | green after (worktree · tree) |
+|---|---|---|---|---|
+| `qc-hr-leave-3` ST2 | tree pass 1 52/53 `outside=scripts/qc-hr-leave-cap.mts` · worktree 51/53 `outside=` + `leave-rules.ts`, `leave.ts` · `frozen=` both | allowed · frozen · HR-LEAVE-3 · `8e36991a6f63…` | — (ST4 no settings writes, ST5 texts: own checks) | 53/53 · 53/53 |
+| `qc-hr-leave-3` ST3 | worktree `leave-rules.ts#1 #2 leave.ts#1 #2 #3` unmarked | marked · HR-LEAVE-3 · same | — | same runs |
+| `qc-hr-vis-5e` C0-S1 | tree pass 1 142/143 `outside=scripts/qc-hr-leave-cap.mts` · worktree 141/143 + the two files | outside · HR-VIS-5e · `ab48e25f327a…` | `src/lib/ui/date.ts` + `period-label.ts` unchanged | 143/143 · 143/143 |
+| `qc-hr-vis-5e` F2-S1 | worktree `leave.ts changed \| leave-rules.ts changed` | byte freeze of `leave.ts` · `leave-rules.ts` only · HR-VIS-5e · same | `actions.ts`: only `requestLeaveAction` differs, permission before form reads, both `hr.leave.request` tests, `leaveOnBehalf` / `hrTarget` / `employeeOfUser`, call text identical, no db client · byte identity of `service.ts`, `privacy.ts`, `core/rbac.ts` · TENANT-V2 pin lines | same runs |
+| `qc-hr-h3.2` S1.8 | worktree 63/64 `frozen leave-rules.ts,leave.ts` | frozen · HR-H3.2 · `a8ee8c1ad731…` | payroll-rules sha | 64/64 · 64/64 |
+| `qc-hr-h3.4` S1.6 | worktree 84/85 `changed: leave-rules.ts,leave.ts` | frozen files unchanged · HR-H3.4 · `3ed365be29d4…` | payroll-rules sha | 85/85 · 85/85 |
+| `qc-hr-h3.9` S1.5 | worktree 59/60 `frozen changed: leave-rules.ts,leave.ts` | frozen files/dirs unchanged · HR-H3.9 · `13c9eae5719c…` | payroll-rules sha · download-route / h3.5 marks · tab labels | 60/60 · 60/60 |
+| `qc-hr-h4.3` S1.6 | worktree 44/45 `hr=changed: leave-rules.ts,leave.ts oracles=scripts/qc-hr-leave-cap.mts` | hr · oracles · HR-H4.3 · `dace682c8bcb…` | ai (actor · service · persona · pos/account/crm · prisma · permissions) · labor | 45/45 · 45/45 |
+| `qc-hr-priv-2` S4 | worktree 45/47 `frozen,oracles changed: leave-rules.ts,leave.ts scripts/qc-hr-leave-cap.mts` | frozen · oracles · HR-PRIV-2 · `cb0fd6e5823a…` | payroll-rules sha | 47/47 · 47/47 |
+| `qc-hr-priv-2` S5 | worktree `outside=leave-rules.ts,leave.ts` | outside · HR-PRIV-2 · same | unmarked hunks inside the PRIV-2 files | same runs |
+| `qc-hr-vis-5a` S2 | tree 41/42 `outside=scripts/qc-hr-leave-cap.mts` + the older oracles edited in this pass | outside · HR-VIS-5a · `08f495db0e24…` | — (S1 untouched files, S4 privacy lines: own checks) | 42/42 · 42/42 |
+| `qc-hr-vis-5b` S1 | tree 33/34, same `outside=` list | outside · HR-VIS-5b · `8df16708634a…` | — | 34/34 · 34/34 |
+| `qc-hr-vis-5c` S1 | tree 42/43, same | outside · HR-VIS-5c · `471f6fc69271…` | — | 43/43 · 43/43 |
+| `qc-hr-vis-5d` S1 | tree 27/28, same | outside · HR-VIS-5d · `64c277f1aa1d…` | — | 28/28 · 28/28 |
+The last four were not on the pass-1 list: they refuse the new oracle file itself (and every older oracle file edited to read the register). Found by running, after the first nine edits.
+No entry (run, not red):
+- `qc-hr-h4.5` — worktree 90/90: S1.4 answers "n/a · H4.5 in base".
+- `qc-hr-preprod-1` — worktree 57/57 before and after the retire edits, tree 57/57: PP1-ST2's FROZEN list has neither leave file.
+- Tree with the first nine edits (scripts only): `qc-hr-tenant-v2` 24/24 · `qc-hr-set-1` 25/25 · `qc-hr-main-merge` 11/11 (P1 runs the register's own controls) · `qc-hr-h3.6` 62/62 · `qc-hr-h3.8` 78/78 · `qc-hr-h1.3` 63/63 · `qc-hr-h4.4` 86/86 · `qc-hr-h4.2` 57/57.
+- `qc-hr-hf-tenant` cannot run on this lane (exit 4: it writes only on ep-orange-dust / hf_tenant).
+Refused to retire: nothing. No check met in these runs pins the BEHAVIOUR of the leave rules; every red was a file / hunk scope part.
+
+## P2.4 The four behaviour suites that file 2030–2032 leaves (tree, no rule, after the retire edits to their own files)
+| suite | result |
+|---|---|
+| `qc-hr-leave-3` | passed 53/53 · RESIDUE none · exit 0 (pass 1: 52/53, ST2 — now retired; the other 52 unchanged) |
+| `qc-hr-leave-3b` | passed 11/11 · RESIDUE none · exit 0 |
+| `qc-hr-h2.7` | passed 94/94 · RESIDUE none · exit 0 |
+| `qc-hr-vis-5e` | passed 143/143 · RESIDUE none ×4 · exit 0 (pass 1: 142/143, C0-S1 — now retired) |
+With the reference rule in the worktree: `qc-hr-leave-3` 53/53 and `qc-hr-vis-5e` 143/143 (their 2030–2032 days are inside today + 10 years); `qc-hr-leave-3b` and `qc-hr-h2.7` were not run there. All four run again after the builder.
+These four ran before the last four register entries (vis-5a / 5b / 5c / 5d) were appended to `qc-hr-retired.mts`; the final register file was loaded by the later runs of `qc-hr-vis-5a/5b/5c/5d` and by the typecheck.
+Typecheck (`pnpm typecheck`, 12288 / ISO_MEM 14000M, behind the lock) on the final files: exit 0.
+
+## P2.5 Not verified
+- Scope judges of suites not run in this pass (`qc-hr-h0.*`, `h1.1`, `h1.2`, `h2.1`–`h2.6`, `h2.8`–`h2.11`, `h3.1`, `h3.3`, `h3.5`, `h3.7`, `h4.1`, `h4.6`, `h4.8`, `money-2`, `priv-3`, `priv-3b`, `preprod-1b/1c`, `hf-tenant`, fitness): whether any refuses the two product files, the new oracle file or the thirteen older oracle files edited here. The gate run will name any that are left.
+- The suites of P2.3 "no entry" other than `h4.5` / `preprod-1` ran in the tree only (script changes), not with the two product files.
+- `qc-hr-h3.2`, `h3.4`, `h3.9`, `h4.3`, `priv-2`, `preprod-1` were not re-run after the vis-5a/5b/5c/5d edits (their own files did not change again; only the register grew).
+- The reference rule of the worktree is not the builder's code; nothing here judges the builder's diff.
+- QC4 (ep-frosty-lab): everything ran on the lane branch only. The oracle unforced: not run.
+- Follow-ups of §9 (preview past the cap, approval of stored far rows): unchanged, not built, not checked.
