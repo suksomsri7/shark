@@ -928,3 +928,79 @@ export async function runDepartureCancelDefault(now: Date, opts?: DepartureCance
   return { ...out, held, failed, more };
 }
 // ── /T1.6b1 departure cancel default ──
+
+// TRIPS A1.5a1 ▸ งาน agency.ledgerReconcile (ใบ A1.5 §5.2 §4.1 §4.4 ฉ · มติ §10 ข้อ 4): ตรวจสมุดเอเจนซี่ อ่านอย่างเดียว ไม่ซ่อม —
+//   B1 B2 B3 (นิยามเดียวกับ scripts/trips-agency-invariants.mts) · L1 หัวสมุดร้านอื่น · L11 (ก) แถวร้านอื่น (ข) การจองไม่ใช่ TRIP/ร้าน/เอเจนซี่ไม่ตรง ·
+//   L4_BOOKING_SUM ชุด CHARGE ≠ netToShopSatang หรือชนิดซ้ำ (เฉพาะการจองที่มีรายการใน 2 วันล่าสุด) · หน้าละ 200 บัญชี เรียงตาม id จุดเริ่มเลื่อน 200 ต่อวัน
+//   (วนรอบถึงจุดเริ่ม · หยุดเพราะ deadline ⇒ ทุกบัญชีถูกตรวจภายใน ⌈N ÷ 200⌉ วัน · มติ §11 R-6) · แถวที่ผิดตรวจซ้ำใต้ FOR SHARE หัวสมุดก่อนรายงาน (ล้ม ⇒ WARN ชื่อบัญชี) ·
+//   OpsEvent ERROR ครั้งเดียวต่อ (กฎ, บัญชี[, การจอง], วัน UTC ของ now) ◂
+export type AgentLedgerReconcileResult = { ok: true; checked: number; drift: number; failed: number; more: boolean };
+type LedgerDrift = { rule: string; tenantId: string; agentAccountId: string; bookingId: string | null };
+const CHARGE_SET = ["CHARGE", "CHARGE_PASS_THROUGH", "COMMISSION_NETTED", "COMMISSION_VAT", "WHT_GROSSUP"];
+const ledgerDriftSql = (ids: string[], since: string) => Prisma.sql`
+  SELECT CASE WHEN b."agentAccountId" IS NULL THEN 'B1' WHEN b."balanceSatang" <> COALESCE(e.s, 0) THEN 'B2' ELSE 'B3' END AS "rule", a."tenantId", a."id" AS "agentAccountId", NULL::text AS "bookingId"
+    FROM "AgentAccount" a LEFT JOIN "AgentBalance" b ON b."agentAccountId" = a."id"
+    LEFT JOIN (SELECT "agentAccountId", sum("amountSatang")::bigint AS s, max("seq") AS mx, count(*)::int AS n FROM "AgentLedgerEntry" WHERE "agentAccountId" = ANY(${ids}::text[]) GROUP BY 1) e ON e."agentAccountId" = a."id"
+   WHERE a."id" = ANY(${ids}::text[]) AND ((b."agentAccountId" IS NULL AND e.n IS NOT NULL) OR b."balanceSatang" <> COALESCE(e.s, 0) OR b."lastSeq" <> COALESCE(e.mx, 0) OR COALESCE(e.n, 0) <> COALESCE(e.mx, 0))
+  UNION ALL SELECT 'L1', a."tenantId", a."id", NULL FROM "AgentAccount" a JOIN "AgentBalance" b ON b."agentAccountId" = a."id" WHERE a."id" = ANY(${ids}::text[]) AND b."tenantId" <> a."tenantId"
+  UNION ALL SELECT DISTINCT 'L11', a."tenantId", a."id", NULL FROM "AgentAccount" a JOIN "AgentLedgerEntry" e ON e."agentAccountId" = a."id" LEFT JOIN "TripBooking" t ON t."id" = e."bookingId"
+   WHERE a."id" = ANY(${ids}::text[]) AND (e."tenantId" <> a."tenantId" OR (e."bookingId" IS NOT NULL
+     AND (e."bookingKind" IS DISTINCT FROM 'TRIP' OR t."id" IS NULL OR t."tenantId" <> a."tenantId" OR t."agentAccountId" IS DISTINCT FROM a."id")))
+  UNION ALL SELECT 'L4_BOOKING_SUM', a."tenantId", a."id", s."bookingId" FROM "AgentAccount" a
+    JOIN (SELECT "agentAccountId", "bookingId", sum("amountSatang")::bigint AS cs, count(*) <> count(DISTINCT "kind") AS dup FROM "AgentLedgerEntry"
+           WHERE "agentAccountId" = ANY(${ids}::text[]) AND "kind" = ANY(${CHARGE_SET}::text[]) AND "bookingId" IN
+             (SELECT "bookingId" FROM "AgentLedgerEntry" WHERE "agentAccountId" = ANY(${ids}::text[]) AND "bookingId" IS NOT NULL AND "createdAt" >= ${since}::timestamp)
+           GROUP BY 1, 2) s ON s."agentAccountId" = a."id"
+    JOIN "TripBooking" t ON t."id" = s."bookingId" AND t."tenantId" = a."tenantId"
+   WHERE a."id" = ANY(${ids}::text[]) AND (s.cs <> t."netToShopSatang" OR s.dup)`;
+export async function runAgentLedgerReconcile(now: Date, opts?: CapacityJobOpts): Promise<AgentLedgerReconcileResult> {
+  const out: AgentLedgerReconcileResult = { ok: true, checked: 0, drift: 0, failed: 0, more: false };
+  const day = now.toISOString().slice(0, 10);
+  const since = new Date(now.getTime() - 2 * 86_400_000).toISOString();
+  const drifts: LedgerDrift[] = [];
+  const tf = opts?.tenantIds ? Prisma.sql`AND a."tenantId" = ANY(${opts.tenantIds}::text[])` : Prisma.empty;
+  const total = (await prisma.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS "n" FROM "AgentAccount" a WHERE true ${tf}`)[0]?.n ?? 0;
+  const offset = total ? (Math.floor(now.getTime() / 86_400_000) * SWEEP_PAGE_SIZE) % total : 0;
+  const startId = (await prisma.$queryRaw<{ id: string }[]>`SELECT a."id" FROM "AgentAccount" a WHERE true ${tf} ORDER BY a."id" OFFSET ${offset} LIMIT 1`)[0]?.id ?? "";
+  let cur = "", wrapped = false; // ช่วงแรก id ≥ startId · ช่วงหลัง (วนรอบ) id < startId
+  const seg = (w: boolean) => (w ? Prisma.sql`AND a."id" < ${startId}` : Prisma.sql`AND a."id" >= ${startId}`);
+  const take = (w: boolean, after: string, n: number) => prisma.$queryRaw<{ id: string }[]>`
+    SELECT a."id" FROM "AgentAccount" a WHERE a."id" > ${after} ${seg(w)} ${tf} ORDER BY a."id" LIMIT ${n}`;
+  for (;;) {
+    if (stopped(opts)) { out.more = true; break; }
+    const page = await take(wrapped, cur, SWEEP_PAGE_SIZE);
+    if (page.length) cur = page[page.length - 1].id;
+    if (page.length < SWEEP_PAGE_SIZE && !wrapped && startId) { // U-2: ชนท้ายช่วง ⇒ วนต่อจากต้นช่วงจนเต็มหน้า
+      wrapped = true;
+      const more = await take(true, "", SWEEP_PAGE_SIZE - page.length);
+      page.push(...more);
+      cur = more.length ? more[more.length - 1].id : "";
+    }
+    if (!page.length) break;
+    out.checked += page.length;
+    const suspects = await prisma.$queryRaw<LedgerDrift[]>(ledgerDriftSql(page.map((p) => p.id), since));
+    for (const acc of [...new Set(suspects.map((s) => s.agentAccountId))]) {
+      try { // ตรวจซ้ำใต้ FOR SHARE หัวสมุด (§4.1) — ผู้เขียนที่ค้างอยู่ commit แล้วจึงตัดสิน
+        drifts.push(...(await prisma.$transaction(async (tx) => {
+          await tx.$executeRaw`SET LOCAL lock_timeout = '2s'`; // U-3: รอล็อกเกิน 2 วิ ⇒ ล้ม ⇒ WARN + ไปบัญชีถัดไป
+          await tx.$queryRaw`SELECT 1 AS "x" FROM "AgentBalance" WHERE "agentAccountId" = ${acc} FOR SHARE`;
+          return tx.$queryRaw<LedgerDrift[]>(ledgerDriftSql([acc], since));
+        })));
+      } catch (e) {
+        out.failed++;
+        await logOps("WARN", "trips.jobs", `agency.ledgerReconcile: ตรวจซ้ำล้ม ${acc}`, { detail: JSON.stringify({ agentAccountId: acc, day, error: e instanceof Error ? e.name : "unknown" }) });
+      }
+    }
+  }
+  out.drift = drifts.length;
+  if (drifts.length) {
+    const seen = await prisma.opsEvent.findMany({ where: { source: "trips.jobs", message: { startsWith: "agency.ledgerReconcile" }, detail: { contains: `@${day}` } }, select: { detail: true } });
+    const known = seen.map((x) => x.detail ?? "").join("\n");
+    for (const d of drifts) {
+      const key = `${d.rule}:${d.agentAccountId}${d.bookingId ? `:${d.bookingId}` : ""}@${day}`;
+      if (known.includes(`"${key}"`)) continue;
+      await logOps("ERROR", "trips.jobs", `agency.ledgerReconcile: ${d.rule} ${d.agentAccountId}`, { tenantId: d.tenantId, detail: JSON.stringify({ key, ...d }) });
+    }
+  }
+  return out;
+}

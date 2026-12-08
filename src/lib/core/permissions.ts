@@ -922,6 +922,11 @@ const MODULE_DEFS: readonly ModuleDef[] = [
       "agency.quota.view": "ดูโควตาเอเจนซี่", // TRIPS A1.4a1 ▸ (ใบสั่ง §5.7) ◂
       "agency.quota.edit": "ตั้ง/คืนโควตาและหยุดขายของเอเจนซี่",
       "agency.request.decide": "อนุมัติหรือปฏิเสธคำขอจองของเอเจนซี่", // TRIPS A1.4a2 ▸ (§5.7 · Q-10) ◂
+      // TRIPS A1.5a2 ▸ สมุดเงินเอเจนซี่ (ใบสั่ง §5.6 · ส่วน money = อ่อนไหวอัตโนมัติ staff/levels.ts) ◂
+      "agency.ledger.view": "ดูสมุดบัญชีและยอดค้างของเอเจนซี่",
+      "agency.money.receive": "บันทึกเงินรับจากเอเจนซี่และเติมกระเป๋า",
+      "agency.money.refund": "คืนเงินคงเหลือให้เอเจนซี่ (ต้องมีคำอนุมัติ)",
+      "agency.money.adjust": "ปรับยอดสมุดเอเจนซี่ (ต้องมีคำอนุมัติ)",
     },
   },
 ] as const;

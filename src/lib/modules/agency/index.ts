@@ -35,7 +35,6 @@ export {
   AGENT_CLOSE_REASONS,
   STICKY_CLOSE_REASONS,
   AGENCY_ERROR_CODES,
-  AGENCY_FAIL_MESSAGES,
   AGENCY_APPLY_PRIVACY_NOTICE_VERSION,
   AGENT_CLIENT_KEY_RE,
   AGENT_SESSION_TOKEN_RE,
@@ -140,3 +139,21 @@ export type { MaterializeAllotmentsResult } from "./entry";
 export { listAgentRequests, decideAgentRequest, extendAgentHold } from "./requests";
 export type { RequestsCtx, RequestsOpts, ShopAgentRequestDTO } from "./requests";
 // ◂ TRIPS A1.4
+// TRIPS A1.5a2 ▸ บริการเงินเอเจนซี่ฝั่งร้าน (ใบสั่ง A1.5 §5.4 · มติ §14) — สมุดเขียนผ่าน facade trips · คำอนุมัติผ่าน trips (ไม่มีเส้น agency→approval)
+//   AGENCY_FAIL_MESSAGES ของ facade = ข้อความต่อรหัสเดิม (accounts-core) + ข้อความของเหตุ §5.8 (มติ §14 ข้อ 8 · accounts-core เป็นไฟล์ต้องห้ามของ a2 ⇒ รวมที่นี่) ◂
+import { AGENCY_FAIL_MESSAGES as AGENCY_CODE_MESSAGES } from "./accounts-core";
+import { AGENT_MONEY_REASON_MESSAGES } from "./agent-money-core";
+export const AGENCY_FAIL_MESSAGES = { ...AGENCY_CODE_MESSAGES, ...AGENT_MONEY_REASON_MESSAGES } as const;
+export {
+  AGENT_MONEY_PERMS,
+  AGENT_MONEY_REASON_CODES,
+  AGENT_MONEY_REASON_LABELS,
+  AGENT_MONEY_REASON_MESSAGES,
+  AGENT_MONEY_WARNINGS,
+  AGENT_MONEY_WARNING_TH,
+  moneyPolicyOf,
+} from "./agent-money-core";
+export type { AgentMoneyWarning, MoneyPolicy } from "./agent-money-core";
+export { agentMoneySummary, listAgentLedger, recordAgentReceipt, requestAgentRefundApproval, requestAgentAdjustApproval, refundToAgent, adjustAgentLedger, pendingAgencyMoneyDocs } from "./agent-money";
+export type { MoneyCtx, MoneyOpts, MoneyWriteResult, AgentMoneySummaryDTO } from "./agent-money";
+// ◂ TRIPS A1.5a2

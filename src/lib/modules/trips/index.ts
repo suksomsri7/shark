@@ -653,3 +653,12 @@ export type { AgentSlotRow } from "./capacity-service";
 export { runRequestsReconcile } from "./jobs";
 export type { RequestsReconcileResult } from "./jobs";
 // ◂ TRIPS A1.4
+
+// TRIPS A1.5 ▸ สมุดบัญชีเอเจนซี่ รอบ a1 (ใบสั่ง ledger/trips-briefs/A1.5.md §5.3 · มติ §10): ตัวเขียนเดียว (ชนิดที่ร้านบันทึก 4 ชนิด) · คำอนุมัติคืน/ปรับยอด ·
+//   ตัวอ่าน · งานกระทบยอด — ตัวเขียนชนิดของการจอง (postBookingLedgerInTx) และตัวคิดบริสุทธิ์ไม่ส่งออกจากที่นี่ (ใช้ภายใน trips · ข้อสอบ import ระดับไฟล์) ◂
+export { postAgentLedgerInTx, requestAgentLedgerApproval, verifyAgentLedgerApproval, agentLedgerFactsOf, agentLedgerPageOf, pendingLedgerDocsOf } from "./agent-ledger";
+export type { PostLedgerValue, LedgerGuard, ApprovalProof, AgentLedgerFacts, AgentLedgerRow, PendingLedgerDoc } from "./agent-ledger";
+export { referenceOk as agentLedgerReferenceOk, REASON_CODES as AGENT_LEDGER_REASON_CODES } from "./agent-ledger-core"; // TRIPS A1.5a2 ▸ ตัวจับ PDPA ตัวเดียว (§14 ข้อ 5) + รายการเหตุ ◂
+export { runAgentLedgerReconcile } from "./jobs";
+export type { AgentLedgerReconcileResult } from "./jobs";
+// ◂ TRIPS A1.5
