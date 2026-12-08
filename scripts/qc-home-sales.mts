@@ -188,7 +188,7 @@ try {
   await many(B_SMALL, (i) => sale(unitB.id, `b${i}`, 100), (data) => prisma.posSale.createMany({ data }));
   await many(N.member, (i) => ({ tenantId: tid, memberSystemId: member.id, name: `QC ${i}` }), (data) => prisma.customer.createMany({ data }));
   await many(N.stock, (i) => ({ tenantId: tid, systemId: inv.id, sku: `${tag}-${i}`, name: `QC ${i}`, onHand: 1, reorderPoint: 5 }), (data) => prisma.invItem.createMany({ data }));
-  const emp = await prisma.hrEmployee.create({ data: { tenantId: tid, systemId: hr.id, name: "QC พนักงาน" } });
+  const emp = await prisma.hrEmployee.create({ data: { tenantId: tid, systemId: hr.id, name: "QC พนักงาน", unitId: unitA.id } }); // ORACLE-EDIT (HR HOME-V2 item 4, controller ruling 8 Dec)
   const day = new Date("2026-01-05T00:00:00Z");
   await many(N.leave, () => ({ tenantId: tid, systemId: hr.id, employeeId: emp.id, fromDate: day, toDate: day }), (data) => prisma.hrLeave.createMany({ data }));
   // ออเดอร์ร้านค้ารอชำระ: สาขา A 1,691 · สาขา B 1,135

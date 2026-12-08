@@ -495,6 +495,22 @@ export async function countPending(ctx: Ctx, m: MembershipCtx & { userId: string
     const step = steps.find((s) => s.policyId === g.policyId && s.order === g.currentStepOrder);
     if (step && canDecideStep(m, step, { unitId: g.unitId })) n += g._count._all;
   }
+  // HR HOME-V2 ▸ ข้อ 1 (F1): หักคำขอที่ listPending ซ่อนตามกติกา W6 — ผู้ที่ไม่ใช่ OWNER ซึ่งตัดสินขั้นก่อนหน้าแล้ว
+  //   คิวรีเบาหนึ่งครั้ง (การตัดสินของผู้ดูบนคำขอ PENDING · เลือกเฉพาะคอลัมน์) · นับคำขอละครั้ง · หักเฉพาะใบที่อยู่ในยอด n (canDecideStep ผ่าน) ◂
+  if (m.role !== "OWNER" && n > 0) {
+    const mine = await tenantDb(ctx).approvalDecision.findMany({
+      where: { decidedById: m.userId, request: { status: "PENDING" } },
+      select: { requestId: true, stepOrder: true, request: { select: { policyId: true, currentStepOrder: true, unitId: true } } },
+    });
+    const hidden = new Set<string>();
+    for (const d of mine) {
+      const r = d.request;
+      if (d.stepOrder >= r.currentStepOrder || hidden.has(d.requestId)) continue;
+      const step = steps.find((s) => s.policyId === r.policyId && s.order === r.currentStepOrder);
+      if (step && canDecideStep(m, step, { unitId: r.unitId })) hidden.add(d.requestId);
+    }
+    n -= hidden.size;
+  }
   return n;
 }
 

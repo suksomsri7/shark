@@ -15,6 +15,7 @@ import { canReadInventory, evaluate, filterAccessibleUnitIds, type MembershipCtx
 import { dayKeyBangkok } from "@/lib/ai/rules";
 import { needsReorder } from "@/lib/modules/inventory/rules";
 import { countPending } from "@/lib/modules/approval/service";
+import { hrScopeOf, scopedLeaveWhere } from "@/lib/modules/hr/scope"; // HR HOME-V2 ▸ ข้อ 4 ◂
 import { hasMemberPerm, isUnitScoped, toMemberActor } from "@/lib/modules/member/access";
 import { posScopeUnitIds, type PosUnitScope } from "@/lib/modules/pos/access";
 import { REPORT_PERMISSION } from "@/lib/modules/pos/reports";
@@ -246,7 +247,12 @@ export async function runWidgets(ctx: DashboardCtx, keysIn: string[], viewer?: D
     // ใบลารออนุมัติ
     pendingLeaves: async () => {
       if (!hr) return 0;
-      return tenantDb({ tenantId, systemId: hr.id }).hrLeave.count({ where: { status: "PENDING" } });
+      // HR HOME-V2 ▸ ข้อ 4 (F2): ผู้ดูที่จำกัดสาขา เห็นเฉพาะใบลาของพนักงานในสาขาที่ตนเข้าได้ — ตัวกรองเดียวกับรายการใบลารออนุมัติ
+      //   (scopedLeaveWhere + hrScopeOf: OWNER / "*" / [] = ทุกสาขา) · null = ไม่มีสาขา ⇒ 0 · ไม่มีผู้ดู (เรียกภายใน) = ทั้งร้านเหมือนเดิม ◂
+      const hrCtx = { tenantId, systemId: hr.id };
+      const w = viewer ? await scopedLeaveWhere(hrCtx, hrScopeOf(viewer.membership)) : {};
+      if (!w) return 0;
+      return tenantDb(hrCtx).hrLeave.count({ where: { status: "PENDING", ...w } });
     },
     // คำขอรออนุมัติ (ApprovalRequest PENDING) — tenant-scoped ไม่ผูก system
     // มติ 5: ผู้ดู = จำนวนที่คนนี้ตัดสินได้ ตามกฎของหน้า /app/approvals — countPending = listPending(...).length (canDecideStep ตัวเดียวกัน · ไม่โหลดแถวคำขอ)
