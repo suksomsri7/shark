@@ -315,9 +315,11 @@ try {
   const SVC = await tryImport("@/lib/modules/trips/embed-domains");
   const CORE = await tryImport("@/lib/modules/trips/embed-domains-core");
   const VMM = await tryImport("@/lib/modules/trips/channels");
+  // ORACLE-EDIT W3.2a รอบตรวจซ้ำ (มติรอบ 3 K7): verifyEmbedHost ไม่ออกทาง facade แล้ว ⇒ import ตรงจาก embed-domains · runEmbedDomainChecks ที่รับ deps จาก trips/jobs
+  const JOBS = await tryImport("@/lib/modules/trips/jobs");
   const PUB = await tryImport("@/lib/platform/trips-public");
   const PCORE = await tryImport("@/lib/platform/trips-public-core");
-  const fnOf = (n: string): AnyFn | null => { for (const m of [TRI.mod, SVC.mod, CORE.mod, VMM.mod]) { const f = m?.[n]; if (typeof f === "function") return f as AnyFn; } return null; };
+  const fnOf = (n: string): AnyFn | null => { for (const m of n === "runEmbedDomainChecks" ? [JOBS.mod, TRI.mod] : n === "verifyEmbedHost" ? [SVC.mod, TRI.mod] : [TRI.mod, SVC.mod, CORE.mod, VMM.mod]) { const f = m?.[n]; if (typeof f === "function") return f as AnyFn; } return null; };
   const need = (n: string): AnyFn => fnOf(n) ?? nb(`ฟังก์ชัน ${n} (facade trips / embed-domains / channels)`);
   const pubFn = (n: string): AnyFn => { const f = PUB.mod?.[n]; if (typeof f !== "function") throw new AssertFail(`trips-public ไม่มี ${n} (${PUB.err.slice(0, 120)})`); return f as AnyFn; };
   const embedOriginAllowed = PCORE.mod?.embedOriginAllowed as ((o: unknown, d: unknown) => boolean) | undefined;
@@ -327,15 +329,17 @@ try {
   const policy = async (tenantId: string, unitId: string) => R(await pubFn("bookFramePolicy")({ tenantId, unitId }));
 
   // ── ฟิกซ์เจอร์ร้านชั่วคราว ──
-  const tA = rid("ta"), tB = rid("tb"), tS = rid("ts"), tP = rid("tp");
+  const tA = rid("ta"), tB = rid("tb"), tS = rid("ts"), tP = rid("tp"), tC = rid("tc"), tR = rid("tr");
   const U: Record<string, { id: string; tenant: string; status: string }> = {};
-  for (const [k, tenant, status] of [["A", tA, "ACTIVE"], ["A2", tA, "ACTIVE"], ["AP", tA, "PAUSED"], ["CAP", tA, "ACTIVE"], ["RATE", tA, "ACTIVE"], ["REQ", tA, "ACTIVE"], ["J", tA, "ACTIVE"], ["J2", tA, "ACTIVE"], ["J3", tA, "ACTIVE"], ["V", tA, "ACTIVE"], ["F", tA, "ACTIVE"], ["F2", tA, "ACTIVE"], ["B", tB, "ACTIVE"], ["S", tS, "ACTIVE"], ["Q1", tA, "ACTIVE"], ["P1", tP, "ACTIVE"], ["P2", tP, "ACTIVE"]] as const) U[k] = { id: rid(`u${k.toLowerCase()}`), tenant, status };
+  for (const [k, tenant, status] of [["A", tA, "ACTIVE"], ["A2", tA, "ACTIVE"], ["AP", tA, "PAUSED"], ["CAP", tC, "ACTIVE"], ["RATE", tA, "ACTIVE"], ["REQ", tR, "ACTIVE"], ["J", tA, "ACTIVE"], ["J2", tA, "ACTIVE"], ["J3", tA, "ACTIVE"], ["V", tA, "ACTIVE"], ["F", tA, "ACTIVE"], ["F2", tA, "ACTIVE"], ["B", tB, "ACTIVE"], ["S", tS, "ACTIVE"], ["Q1", tA, "ACTIVE"], ["P1", tP, "ACTIVE"], ["P2", tP, "ACTIVE"]] as const) U[k] = { id: rid(`u${k.toLowerCase()}`), tenant, status };
   const uid = (k: string) => U[k]!.id;
   const USR: Record<string, string> = {};
   const ctxOf = (k: string, tenant?: string) => ({ tenantId: tenant ?? (k === "ob" ? tB : k === "op" ? tP : tA), actorUserId: USR[k]! });
+  /** ร้านของหน่วยในฟิกซ์เจอร์ (บริการเรียกด้วยร้านของหน่วยเสมอ เว้นข้อแยกร้านที่ส่ง tenant เอง) */
+  const tenantOfUnit = (unitKey: string) => U[unitKey]?.tenant;
   let setupErr = "";
   try {
-    for (const [t, k, status] of [[tA, "a", "ACTIVE"], [tB, "b", "ACTIVE"], [tS, "s", "SUSPENDED"], [tP, "p", "ACTIVE"]] as const) { await insertRow("Tenant", { id: t, name: `ทดสอบ W3.2a ${k}`, slug: `${SLUG}${STAMP}-${k}`, status, updatedAt: new Date() }); tenantIds.push(t); }
+    for (const [t, k, status] of [[tA, "a", "ACTIVE"], [tB, "b", "ACTIVE"], [tS, "s", "SUSPENDED"], [tP, "p", "ACTIVE"], [tC, "c", "ACTIVE"], [tR, "r", "ACTIVE"]] as const) { await insertRow("Tenant", { id: t, name: `ทดสอบ W3.2a ${k}`, slug: `${SLUG}${STAMP}-${k}`, status, updatedAt: new Date() }); tenantIds.push(t); }
     for (const [k, u] of Object.entries(U)) await insertRow("BusinessUnit", { id: u.id, tenantId: u.tenant, type: "TRIPS", status: u.status, name: `หน่วย ${k}`, slug: `${SLUG}${k.toLowerCase()}-${STAMP}`, settings: JSON.stringify({ timezone: "Asia/Bangkok" }), updatedAt: new Date() });
     const mkUser = async (k: string, tenant: string, role: string, perms: Rec, access: string[] = ["*"]) => {
       const u = rid(`us${k}`);
@@ -344,6 +348,8 @@ try {
       USR[k] = u;
     };
     await mkUser("oa", tA, "OWNER", {}); await mkUser("ob", tB, "OWNER", {}); await mkUser("os", tS, "OWNER", {}); await mkUser("op", tP, "OWNER", {});
+    // ORACLE-EDIT W3.2a รอบตรวจซ้ำ (มติรอบ 3 K1-3 เพดาน PENDING ทั้งร้าน 20): หน่วยที่สร้าง PENDING มาก (CAP · REQ) อยู่ร้านของตัวเอง · เจ้าของร้าน A เป็นเจ้าของร้านเหล่านั้นด้วย
+    for (const t of [tC, tR]) await insertRow("Membership", { id: rid("mb"), userId: USR.oa, tenantId: t, role: "OWNER", unitAccess: JSON.stringify(["*"]), permissions: "{}", acceptedAt: new Date(), updatedAt: new Date() });
     await mkUser("ed", tA, "STAFF", { "trips.settings.edit": true });
     await mkUser("vw", tA, "STAFF", { "trips.booking.view": true });
     await mkUser("ed1", tA, "STAFF", { "trips.settings.edit": true }, [uid("A")]);
@@ -527,7 +533,7 @@ try {
 
   // ═══════════════ H รูปโดเมน (S5) ═══════════════
   section("H", "รูปโดเมน S5 (ผ่าน addEmbedDomain)");
-  const add = async (who: string, unitKey: string, host: string, tenant?: string) => call(need("addEmbedDomain"), ctxOf(who, tenant), { unitId: uid(unitKey), host }, { now: new Date() });
+  const add = async (who: string, unitKey: string, host: string, tenant?: string) => call(need("addEmbedDomain"), ctxOf(who, tenant ?? (who === "oa" ? tenantOfUnit(unitKey) : undefined)), { unitId: uid(unitKey), host }, { now: new Date() });
   await st("H-1", "[svc] ทำให้เป็นรูปมาตรฐาน: ตัดช่องว่าง+ตัวเล็ก · ตัด https:// · IDN ⇒ punycode (ตรงกับ new URL) · แถวเก็บ ASCII", async () => {
     needSetup(); need("addEmbedDomain"); needTable();
     const h1 = dom("case"), h2 = dom("scheme"), idnIn = `ร้าน${MARK}${STAMP}.com`, idnExp = new URL(`https://${idnIn}`).hostname;
@@ -578,7 +584,7 @@ try {
   // ═══════════════ S บริการ ═══════════════
   section("S", "บริการ เพิ่ม/ลบ/ขอตรวจ (สิทธิ์ · แยกร้าน · S8 · audit S10)");
   const remove = async (who: string, unitKey: string, host: string, tenant?: string) => call(need("removeEmbedDomain"), ctxOf(who, tenant), { unitId: uid(unitKey), host }, { now: new Date() });
-  const request = async (who: string, unitKey: string, host: string, now = new Date(), tenant?: string) => call(need("requestEmbedDomainCheck"), ctxOf(who, tenant), { unitId: uid(unitKey), host }, { now });
+  const request = async (who: string, unitKey: string, host: string, now = new Date(), tenant?: string) => call(need("requestEmbedDomainCheck"), ctxOf(who, tenant ?? (who === "oa" ? tenantOfUnit(unitKey) : undefined)), { unitId: uid(unitKey), host }, { now });
   await st("S-1", "[svc] เพิ่มสำเร็จ ⇒ {ok, existed:false, row} · แถว PENDING · token รูป OC-1 · method null · failStreak 0 · lastError null · nextCheckAt = now+1 นาที · createdById = ผู้เพิ่ม · audit trips.embed_domain.add (USER · targetId = แถว)", async () => {
     needSetup(); need("addEmbedDomain"); needTable();
     const h = dom("s1"); const t0 = Date.now();

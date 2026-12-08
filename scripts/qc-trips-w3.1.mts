@@ -7,7 +7,7 @@
 // ผล: PASS · FAIL · SKIP (ต้องมี --base) — FAIL ⇒ exit 1 · ไม่มีข้องบบรรทัด (TRIPS-PROCESS-LEAN)
 // ภาพหัวตอบ "ก่อน" (build ก่อนใบ · ledger/trips-probes/w3.1/before.json + before-inproc.json) เก็บด้วย scripts/probe-trips-w3.1-snap.mts — ชุดนี้เก็บ "หลัง" ด้วยตัวเดียวกันแล้วเทียบทุกตัวอักษร
 //   กฎตัด (ที่เดียว · trips-w15-v8 V8_DROP_HDR + normV8): หัว date/etag/set-cookie/content-length/x-nextjs-*/keep-alive/connection/transfer-encoding · HTML: buildId · ชื่อไฟล์ static · nonce · ก้อน RSC เรียงแถว
-// 🔴 ฐาน QC เท่านั้น (loadTripsQcEnv) · ร้าน seed andaman-dive: โดเมนฝังของหน่วยทัวร์ = shop.example ชั่วคราว (ORACLE-EDIT W3.2: แถว TripEmbedDomain VERIFIED ของชุดนี้เอง · ลบใน finally · มีแถวเดิม ⇒ หยุด ไม่ทับ)
+// 🔴 ฐาน QC เท่านั้น (loadTripsQcEnv) · ร้าน seed andaman-dive: โดเมนฝังของหน่วยทัวร์ = shop-w31qc.com ชั่วคราว (ORACLE-EDIT W3.2: แถว TripEmbedDomain VERIFIED ของชุดนี้เอง · ลบใน finally · มีแถวเดิม ⇒ หยุด ไม่ทับ)
 //    ตัวนับเปิดดูตรวจด้วยตัวดัก SQL (ไม่เขียน TripLinkStat ของร้าน seed) · เบราว์เซอร์ไม่ถือที่ (ไม่กดถือที่ในร้าน seed)
 // รัน: bash scripts/iso.sh bash scripts/qc-trips.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-trips-w3.1.mts [--base http://127.0.0.1:3243] [--shots scratchpad/w3.1/shots]
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -68,7 +68,9 @@ const SHOP = SNAP_SHOP; // andaman-dive
 const PRODUCT = SNAP_PRODUCT; // racha-yai-day-trip
 const DIVE_TENANT = FX.SHOP_DIVE.tenant.id;
 const UNIT = FX.SHOP_DIVE.units.trips.id;
-const ALLOWED = "https://shop.example";
+// ORACLE-EDIT W3.2 (รอบตรวจซ้ำ W3.2a · มติรอบ 3 K6): bookFramePolicy กรองรูปโดเมน S5 ตอนอ่าน (TLD ภายในเช่น .example ไม่เข้า frame-ancestors) ⇒ โดเมนร้านของฟิกซ์เจอร์ = shop-w31qc.com
+//   (ทุกจุดที่เคยเป็น shop.example · ไม่มีการยิงจริง: เบราว์เซอร์ใช้ host-resolver-rules · ตัวอื่นเป็น proxy/route ในโพรเซส)
+const ALLOWED = "https://shop-w31qc.com";
 const EMBED_KEY = "trips.public.embedDomains";
 const SECRET = process.env.SESSION_SECRET ?? "";
 const nowSec = () => Math.floor(Date.now() / 1000);
@@ -106,16 +108,16 @@ const isEmbed = (x: { hdr: Record<string, string> }, origin: string) => !("x-fra
 // ═══════════════ fixture: โดเมนฝังของร้าน seed (แถวของชุดนี้เอง) ═══════════════
 let fxRowId: string | null = null;
 let fxErr = "";
-// ORACLE-EDIT W3.2 (รอบตรวจซ้ำ W3.2a · มติ S9): แหล่งนโยบายฝังย้ายจากค่าตั้งไปตาราง TripEmbedDomain (เฉพาะ VERIFIED) ⇒ ฟิกซ์เจอร์ = แถว VERIFIED ของ shop.example
-//   (แถวของชุดนี้เอง id ขึ้นต้น w31qc_ · nextCheckAt ไกล ⇒ งานตรวจไม่หยิบ · ลบใน finally · มีแถว shop.example ของหน่วย seed อยู่ก่อน ⇒ หยุด ไม่ทับ) — ข้อยืนยันของข้ออื่นคงเดิม
+// ORACLE-EDIT W3.2 (รอบตรวจซ้ำ W3.2a · มติ S9): แหล่งนโยบายฝังย้ายจากค่าตั้งไปตาราง TripEmbedDomain (เฉพาะ VERIFIED) ⇒ ฟิกซ์เจอร์ = แถว VERIFIED ของ shop-w31qc.com
+//   (แถวของชุดนี้เอง id ขึ้นต้น w31qc_ · nextCheckAt ไกล ⇒ งานตรวจไม่หยิบ · ลบใน finally · มีแถว shop-w31qc.com ของหน่วย seed อยู่ก่อน ⇒ หยุด ไม่ทับ) — ข้อยืนยันของข้ออื่นคงเดิม
 const EMBED_TABLE = "TripEmbedDomain";
 async function fixtureOn(): Promise<void> {
   await q(`DELETE FROM "${EMBED_TABLE}" WHERE "unitId" = $1 AND id LIKE 'w31qc_%'`, [UNIT]); // ของชุดนี้ที่ค้างจากรอบที่ตาย
-  const prev = await q<{ id: string }>(`SELECT id FROM "${EMBED_TABLE}" WHERE "unitId" = $1 AND host = 'shop.example'`, [UNIT]);
-  if (prev.length) { fxErr = `มีแถว ${EMBED_TABLE} shop.example ของหน่วย seed อยู่แล้ว (${prev.map((x) => x.id).join(",")}) — ไม่ทับ`; return; }
+  const prev = await q<{ id: string }>(`SELECT id FROM "${EMBED_TABLE}" WHERE "unitId" = $1 AND host = 'shop-w31qc.com'`, [UNIT]);
+  if (prev.length) { fxErr = `มีแถว ${EMBED_TABLE} shop-w31qc.com ของหน่วย seed อยู่แล้ว (${prev.map((x) => x.id).join(",")}) — ไม่ทับ`; return; }
   const id = `w31qc_${Date.now().toString(36)}${randomBytes(3).toString("hex")}`;
   await q(`INSERT INTO "${EMBED_TABLE}" (id, "tenantId", "unitId", host, token, status, method, "verifiedAt", "nextCheckAt", "failStreak", "createdById", "createdAt", "updatedAt")
-    VALUES ($1, $2, $3, 'shop.example', $4, 'VERIFIED', 'TXT', NOW(), '2099-01-01', 0, 'qc', NOW(), NOW())`, [id, DIVE_TENANT, UNIT, randomBytes(16).toString("base64url")]);
+    VALUES ($1, $2, $3, 'shop-w31qc.com', $4, 'VERIFIED', 'TXT', NOW(), '2099-01-01', 0, 'qc', NOW(), NOW())`, [id, DIVE_TENANT, UNIT, randomBytes(16).toString("base64url")]);
   fxRowId = id;
 }
 async function fixtureOff(): Promise<void> {
@@ -144,7 +146,7 @@ async function hget(path: string, h: Record<string, string> = {}): Promise<HGot>
   return { status: r.status, body: await r.text(), headers: r.headers };
 }
 
-// ═══════════════ เบราว์เซอร์: HTTPS ของตัวเอง (หน้าแม่ shop.example / evil.example + app.test → เซิร์ฟเวอร์ QC) ═══════════════
+// ═══════════════ เบราว์เซอร์: HTTPS ของตัวเอง (หน้าแม่ shop-w31qc.com / evil.example + app.test → เซิร์ฟเวอร์ QC) ═══════════════
 type Frame = { url(): string; evaluate<T>(f: string): Promise<T>; name(): string };
 type Pg = {
   goto(u: string, o?: object): Promise<unknown>; evaluate<T>(f: string): Promise<T>; setViewport(v: object): Promise<void>; close(): Promise<void>; frames(): Frame[];
@@ -164,7 +166,7 @@ async function startTls(): Promise<void> {
   if (tls) return;
   tlsDir = mkdtempSync(join(tmpdir(), "w31-tls-"));
   execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", join(tlsDir, "k.pem"), "-out", join(tlsDir, "c.pem"), "-days", "2", "-subj", "/CN=qc-w31",
-    "-addext", "subjectAltName=DNS:app.test,DNS:shop.example,DNS:evil.example"], { stdio: "ignore" });
+    "-addext", "subjectAltName=DNS:app.test,DNS:shop-w31qc.com,DNS:evil.example"], { stdio: "ignore" });
   const base = new URL(BASE_URL);
   tls = createHttpsServer({ key: readFileSync(join(tlsDir, "k.pem")), cert: readFileSync(join(tlsDir, "c.pem")) }, (req, res) => {
     const host = String(req.headers.host ?? "").split(":")[0];
@@ -191,7 +193,7 @@ async function br(): Promise<Br> {
   browser = await pptr.default.launch({
     executablePath: "/usr/bin/chromium-browser",
     args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", `--user-data-dir=${profile}`, "--ignore-certificate-errors",
-      `--host-resolver-rules=MAP app.test 127.0.0.1:${tlsPort},MAP shop.example 127.0.0.1:${tlsPort},MAP evil.example 127.0.0.1:${tlsPort}`],
+      `--host-resolver-rules=MAP app.test 127.0.0.1:${tlsPort},MAP shop-w31qc.com 127.0.0.1:${tlsPort},MAP evil.example 127.0.0.1:${tlsPort}`],
   });
   return browser;
 }
@@ -301,10 +303,10 @@ try {
       ["exp-far", SHOP, mintPass(SHOP, ALLOWED, SECRET, T0, T0 + 7200 + 61), SECRET, T0],
       ["over-12h", SHOP, mintPass(SHOP, ALLOWED, SECRET, T0 - 43_200 + 100, T0 + 200), SECRET, T0],
       ["iat-future", SHOP, mintPass(SHOP, ALLOWED, SECRET, T0 + 120, T0 + 3000), SECRET, T0],
-      ["origin-http", SHOP, mintPass(SHOP, "http://shop.example", SECRET, T0, T0 + 7200), SECRET, T0],
-      ["origin-port", SHOP, mintPass(SHOP, "https://shop.example:8443", SECRET, T0, T0 + 7200), SECRET, T0],
-      ["origin-upper", SHOP, mintPass(SHOP, "https://Shop.example", SECRET, T0, T0 + 7200), SECRET, T0],
-      ["origin-inject", SHOP, mintPass(SHOP, "https://shop.example; script-src *", SECRET, T0, T0 + 7200), SECRET, T0],
+      ["origin-http", SHOP, mintPass(SHOP, "http://shop-w31qc.com", SECRET, T0, T0 + 7200), SECRET, T0],
+      ["origin-port", SHOP, mintPass(SHOP, "https://shop-w31qc.com:8443", SECRET, T0, T0 + 7200), SECRET, T0],
+      ["origin-upper", SHOP, mintPass(SHOP, "https://Shop-w31qc.com", SECRET, T0, T0 + 7200), SECRET, T0],
+      ["origin-inject", SHOP, mintPass(SHOP, "https://shop-w31qc.com; script-src *", SECRET, T0, T0 + 7200), SECRET, T0],
       ["v2", SHOP, good.replace(/^v1/, "v2"), SECRET, T0],
       ["parts", SHOP, `${good}.x`, SECRET, T0],
       ["empty", SHOP, "", SECRET, T0],
@@ -322,9 +324,9 @@ try {
   });
   await st("K-3", "[pure] รูป origin (N7): https host ตัวเล็กเท่านั้น — http/พอร์ต/ตัวใหญ่/path/'/' ท้าย/null/userinfo/จุดซ้ำ/อักขระควบคุม ⇒ ไม่ผ่าน", () => {
     const f = pf("embedOriginShape");
-    const no = ["http://shop.example", "https://shop.example:443", "https://shop.example:8443", "https://Shop.example", "https://shop.example/", "https://shop.example/x", "null", "", "https://u@shop.example", "https://a..b", "https://.shop.example", "https://shop.example\r\nX: y", "https://localhost", "javascript:alert(1)"];
+    const no = ["http://shop-w31qc.com", "https://shop-w31qc.com:443", "https://shop-w31qc.com:8443", "https://Shop-w31qc.com", "https://shop-w31qc.com/", "https://shop-w31qc.com/x", "null", "", "https://u@shop-w31qc.com", "https://a..b", "https://.shop-w31qc.com", "https://shop-w31qc.com\r\nX: y", "https://localhost", "javascript:alert(1)"];
     eq(no.filter((o) => f(o)), [], "ผ่านทั้งที่ต้องไม่ผ่าน");
-    eq(["https://shop.example", "https://www.shop-a.example.co.th"].map((o) => f(o)), [true, true], "ตัวควบคุม");
+    eq(["https://shop-w31qc.com", "https://www.shop-a.example.co.th"].map((o) => f(o)), [true, true], "ตัวควบคุม");
   });
   await st("K-4", "[pure] หัว Set-Cookie: __Host-tep-<slug> · Path=/ · Secure · HttpOnly · SameSite=None · Partitioned · ไม่มี Domain · Max-Age", () => {
     const c = String(pf("embedPassSetCookie")(SHOP, "v1.x.1.2.y", 7200));
@@ -362,7 +364,7 @@ try {
   });
   await st("P-3", "[proxy] ★3 ลายเซ็นผิด/หมดอายุ/exp ไกลเกิน/เกิน 12 ชม./origin ผิดรูปในบัตร/ไม่มี SESSION_SECRET ⇒ DENY", async () => {
     const t = nowSec();
-    const vals = [good().slice(0, -3) + "AAA", mintPass(SHOP, ALLOWED, SECRET, t - 9000, t - 5), mintPass(SHOP, ALLOWED, SECRET, t, t + 9000), mintPass(SHOP, ALLOWED, SECRET, t - 43_000, t + 1000), mintPass(SHOP, "http://shop.example", SECRET, t, t + 7000), mintPass(SHOP, ALLOWED, "x".repeat(40), t, t + 7000)];
+    const vals = [good().slice(0, -3) + "AAA", mintPass(SHOP, ALLOWED, SECRET, t - 9000, t - 5), mintPass(SHOP, ALLOWED, SECRET, t, t + 9000), mintPass(SHOP, ALLOWED, SECRET, t - 43_000, t + 1000), mintPass(SHOP, "http://shop-w31qc.com", SECRET, t, t + 7000), mintPass(SHOP, ALLOWED, "x".repeat(40), t, t + 7000)];
     const bad: number[] = [];
     for (const [i, v] of vals.entries()) if (!isDeny(await px(`/book/${SHOP}`, { ...IFR, cookie: passCookie(SHOP, v) }))) bad.push(i);
     eq(bad, [], "กรณีที่ไม่ DENY");
@@ -528,7 +530,7 @@ try {
   await st("M-3", "[route] ★7 o ไม่ใช่ origin ตรงตัว: http · พอร์ต · ตัวใหญ่ · มี path · / ท้าย · null · ซ้ำ 2 ค่า · โดเมนย่อย ⇒ หน้าแจ้ง ไม่ตั้งคุกกี้", async () => {
     needFx();
     const bad: string[] = [];
-    for (const o of ["http://shop.example", "https://shop.example:443", "https://SHOP.example", "https://shop.example/x", "https://shop.example/", "null", "https://www.shop.example", "https://shop.example.evil.io"]) {
+    for (const o of ["http://shop-w31qc.com", "https://shop-w31qc.com:443", "https://SHOP-w31qc.com", "https://shop-w31qc.com/x", "https://shop-w31qc.com/", "null", "https://www.shop-w31qc.com", "https://shop-w31qc.com.evil.io"]) {
       const r = await embedGet(SHOP, qsOf({ o }));
       if (r.status !== 403 || r.cookies.length || r.body !== blockedBody) bad.push(o);
     }
@@ -588,11 +590,11 @@ try {
     const pub = (await import("@/lib/platform/trips-public")) as unknown as Record<string, AnyFn>;
     // ORACLE-EDIT W3.2 (S9): แถว VERIFIED ⇒ อ่านได้ · แถวค่าตั้งเดิม (evil) ไม่มีผล · แถวไม่ VERIFIED ⇒ ไม่อยู่
     const pol = async () => ((await pub.bookFramePolicy!({ tenantId: DIVE_TENANT, unitId: UNIT })) as Rec).domains;
-    eq(await pol(), ["shop.example"], "แถว VERIFIED อ่านได้");
+    eq(await pol(), ["shop-w31qc.com"], "แถว VERIFIED อ่านได้");
     const svId = `w31qc_sv_${Date.now().toString(36)}`;
     try {
       await q(`INSERT INTO "SettingValue" (id, "tenantId", key, scope, "scopeId", value, "updatedAt") VALUES ($1, $2, $3, 'UNIT', $4, $5::jsonb, NOW())`, [svId, DIVE_TENANT, EMBED_KEY, UNIT, JSON.stringify(["evil.example"])]);
-      eq(await pol(), ["shop.example"], "แถวค่าตั้งเดิมไม่มีผล");
+      eq(await pol(), ["shop-w31qc.com"], "แถวค่าตั้งเดิมไม่มีผล");
       await q(`UPDATE "TripEmbedDomain" SET status = 'PENDING' WHERE id = $1`, [fxRowId]);
       eq(await pol(), [], "ไม่ VERIFIED ⇒ ไม่อยู่");
     } finally {
@@ -731,7 +733,7 @@ try {
   groupLine("G");
 
   // ═══════════════ B. เบราว์เซอร์ (หน้าแม่ต่างต้นทางจริง) ═══════════════
-  console.log("\n── B: เบราว์เซอร์ (https://shop.example ฝัง https://app.test → เซิร์ฟเวอร์ QC) ──");
+  console.log("\n── B: เบราว์เซอร์ (https://shop-w31qc.com ฝัง https://app.test → เซิร์ฟเวอร์ QC) ──");
   const P1 = `?lang=th`;
   void P1;
   await st("B-1", "[browser] ปุ่ม (button): กด ⇒ โมดัลเต็มจอ + เฟรมโหลดหน้าร้าน (frame-ancestors ผ่าน · ได้ ready ไม่ขึ้นลิงก์ fallback) · Esc ปิด + คืนโฟกัสปุ่ม · th/en · 390/1024/1440", async () => {
@@ -740,7 +742,7 @@ try {
       browserIp = nextIp();
       const ctx = await (await br()).createBrowserContext();
       try {
-        const { p, errs } = await openParent("shop.example", `/btn-${lang}-${w}.html`, parentHtml("ปุ่ม", `<p>ปุ่มจองของร้าน:</p>${tag({ shop: SHOP, product: PRODUCT, lang })}`), w, ctx);
+        const { p, errs } = await openParent("shop-w31qc.com", `/btn-${lang}-${w}.html`, parentHtml("ปุ่ม", `<p>ปุ่มจองของร้าน:</p>${tag({ shop: SHOP, product: PRODUCT, lang })}`), w, ctx);
         await p.click("main button");
         const f = await waitFor(async () => { const fr = appFrame(p); return fr && fr.url().includes(`/book/${SHOP}/t/${PRODUCT}`) ? fr : null; }, 30_000, "เฟรมหน้าสินค้า");
         await waitFor(() => f.evaluate<boolean>(`!!document.querySelector("[data-book-embed-bar]") && document.readyState === "complete"`), 30_000, "หน้าในเฟรมโหลดเสร็จ");
@@ -760,7 +762,7 @@ try {
       browserIp = nextIp();
       const ctx = await (await br()).createBrowserContext();
       try {
-        const { p } = await openParent("shop.example", `/page-${lang}-${w}.html`, parentHtml("ฝังทั้งหน้า", `<h2>จองทัวร์</h2>${tag({ shop: SHOP, product: PRODUCT, mode: "page", lang })}<p>ท้ายหน้าเว็บร้าน</p>`), w, ctx);
+        const { p } = await openParent("shop-w31qc.com", `/page-${lang}-${w}.html`, parentHtml("ฝังทั้งหน้า", `<h2>จองทัวร์</h2>${tag({ shop: SHOP, product: PRODUCT, mode: "page", lang })}<p>ท้ายหน้าเว็บร้าน</p>`), w, ctx);
         const f = await waitFor(async () => appFrame(p) ?? null, 30_000, "เฟรม");
         await waitFor(() => f.evaluate<boolean>(`document.readyState === "complete"`), 30_000, "โหลดเฟรม");
         // เสถียร = ผ่านสองครั้งติดห่าง 1 วิ (ระหว่างโหลด CSS/ฟอนต์ความสูงเปลี่ยนได้) · ไม่มีแถบเลื่อนซ้อน = scrollHeight ≤ innerHeight + 2
@@ -782,7 +784,7 @@ try {
       browserIp = nextIp();
       const ctx = await (await br()).createBrowserContext();
       try {
-        const { p } = await openParent("shop.example", `/cal-${lang}-${w}.html`, parentHtml("ปฏิทิน", `<h2>วันว่าง</h2>${tag({ shop: SHOP, product: PRODUCT, mode: "calendar", lang })}`), w, ctx);
+        const { p } = await openParent("shop-w31qc.com", `/cal-${lang}-${w}.html`, parentHtml("ปฏิทิน", `<h2>วันว่าง</h2>${tag({ shop: SHOP, product: PRODUCT, mode: "calendar", lang })}`), w, ctx);
         const f = await waitFor(async () => { const fr = appFrame(p); return fr && fr.url().includes("/cal") ? fr : null; }, 30_000, "เฟรม /cal");
         await waitFor(() => f.evaluate<boolean>(`document.readyState === "complete" && !!document.querySelector('[data-testid="book-cal-embed"]')`), 30_000, "ปฏิทิน");
         const links = await f.evaluate<string[]>(`[...document.querySelectorAll('a[data-testid^="book-day-"],a[data-testid^="book-chip-"]')].map(a => a.target + "|" + a.rel)`);
@@ -818,7 +820,7 @@ try {
     browserIp = nextIp();
     const ctx = await (await br()).createBrowserContext();
     try {
-      const { p } = await openParent("shop.example", "/msg.html", parentHtml("msg", `${tag({ shop: SHOP, product: PRODUCT, mode: "page", lang: "th" })}<iframe id="other" src="${APP}/f/qc-w31-x" style="width:10px;height:10px"></iframe>`), 1024, ctx);
+      const { p } = await openParent("shop-w31qc.com", "/msg.html", parentHtml("msg", `${tag({ shop: SHOP, product: PRODUCT, mode: "page", lang: "th" })}<iframe id="other" src="${APP}/f/qc-w31-x" style="width:10px;height:10px"></iframe>`), 1024, ctx);
       const f = await waitFor(async () => { const fr = appFrame(p); return fr && fr.url().includes("/book/") ? fr : null; }, 30_000, "เฟรม");
       await waitFor(() => f.evaluate<boolean>(`document.readyState === "complete"`), 30_000, "โหลด");
       await sleep(1000);
@@ -849,7 +851,7 @@ try {
     const ctx = await (await br()).createBrowserContext();
     try {
       const label = `<img src=x onerror="window.__pwn=1">${"x".repeat(30)}`;
-      const { p } = await openParent("shop.example", "/xss.html", parentHtml("xss", `<div id="a">${tag({ shop: SHOP, label })}</div><div id="b">${tag({ shop: "Andaman-Dive" })}</div><div id="c">${tag({ shop: SHOP, mode: "page" })}${tag({ shop: SHOP })}</div>`), 1024, ctx);
+      const { p } = await openParent("shop-w31qc.com", "/xss.html", parentHtml("xss", `<div id="a">${tag({ shop: SHOP, label })}</div><div id="b">${tag({ shop: "Andaman-Dive" })}</div><div id="c">${tag({ shop: SHOP, mode: "page" })}${tag({ shop: SHOP })}</div>`), 1024, ctx);
       const r = await p.evaluate<{ text: string; imgs: number; pwn: boolean; b: number; c: number }>(`({ text: document.querySelector("#a button").textContent, imgs: document.querySelectorAll("main img").length, pwn: !!window.__pwn, b: document.querySelectorAll("#b button,#b iframe").length, c: document.querySelectorAll("#c button,#c iframe").length })`);
       eq(r, { text: label.slice(0, 40), imgs: 0, pwn: false, b: 0, c: 2 }, "ผล");
     } finally { await ctx.close(); }
@@ -859,7 +861,7 @@ try {
     browserIp = nextIp();
     const ctx = await (await br()).createBrowserContext();
     try {
-      const { p } = await openParent("shop.example", "/bar.html", parentHtml("bar", tag({ shop: SHOP, product: PRODUCT, mode: "page", lang: "th" })), 1024, ctx);
+      const { p } = await openParent("shop-w31qc.com", "/bar.html", parentHtml("bar", tag({ shop: SHOP, product: PRODUCT, mode: "page", lang: "th" })), 1024, ctx);
       const f = await waitFor(async () => { const fr = appFrame(p); return fr && fr.url().includes("/book/") ? fr : null; }, 30_000, "เฟรม");
       await waitFor(() => f.evaluate<boolean>(`document.readyState === "complete"`), 30_000, "โหลด");
       const r = await f.evaluate<{ before: string; after: string; target: string; doTarget: string; plain: string }>(`(() => {
@@ -885,7 +887,7 @@ try {
     browserIp = nextIp();
     const ctx = await (await br()).createBrowserContext();
     try {
-      const { p } = await openParent("shop.example", "/esc.html", parentHtml("esc", `${tag({ shop: SHOP, product: PRODUCT, lang: "th" })}<iframe id="other" src="${APP}/f/qc-w31-x" style="width:10px;height:10px"></iframe>`), 1024, ctx);
+      const { p } = await openParent("shop-w31qc.com", "/esc.html", parentHtml("esc", `${tag({ shop: SHOP, product: PRODUCT, lang: "th" })}<iframe id="other" src="${APP}/f/qc-w31-x" style="width:10px;height:10px"></iframe>`), 1024, ctx);
       await p.click("main button");
       const f = await waitFor(async () => p.frames().find((fr) => fr.url().startsWith(`${APP}/book/`)) ?? null, 30_000, "เฟรมโมดัล");
       await waitFor(() => f.evaluate<boolean>(`document.readyState === "complete"`), 30_000, "โหลด");
@@ -907,7 +909,7 @@ try {
     browserIp = nextIp();
     const ctx = await (await br()).createBrowserContext();
     try {
-      const { p } = await openParent("shop.example", "/h3.html", parentHtml("h3", tag({ shop: SHOP, product: PRODUCT, mode: "page", lang: "th" })), 1024, ctx);
+      const { p } = await openParent("shop-w31qc.com", "/h3.html", parentHtml("h3", tag({ shop: SHOP, product: PRODUCT, mode: "page", lang: "th" })), 1024, ctx);
       const f = await waitFor(async () => { const fr = appFrame(p); return fr && fr.url().includes("/book/") ? fr : null; }, 30_000, "เฟรม");
       await waitFor(() => f.evaluate<boolean>(`document.readyState === "complete"`), 30_000, "โหลด");
       await sleep(1500); // ให้ Next hydrate ก่อน (เส้นจริงคือ redirect ฝั่งไคลเอนต์หลัง hydrate)
@@ -928,7 +930,7 @@ try {
       browserIp = nextIp();
       const ctx = await (await br()).createBrowserContext();
       try {
-        const { p } = await openParent("shop.example", `/h1-${lang}.html`, parentHtml("h1", tag({ shop: SHOP, product: PRODUCT, mode: "page", lang })), 390, ctx);
+        const { p } = await openParent("shop-w31qc.com", `/h1-${lang}.html`, parentHtml("h1", tag({ shop: SHOP, product: PRODUCT, mode: "page", lang })), 390, ctx);
         let f = await waitFor(async () => { const fr = appFrame(p); return fr && fr.url().includes("/book/") ? fr : null; }, 30_000, "เฟรม");
         await waitFor(() => f.evaluate<boolean>(`document.readyState === "complete" && document.documentElement.hasAttribute("data-book-embed-fit")`), 30_000, "เฟรมโหมดสูงตามเนื้อหา");
         // เลือกผู้ใหญ่ 1 คน ด้วยฟอร์มจริงในเฟรม (ปุ่ม + ของแถวผู้ใหญ่ · GET ไม่ต้องมี JS)
@@ -953,7 +955,7 @@ try {
     browserIp = nextIp();
     const ctx = await (await br()).createBrowserContext();
     try {
-      const { p } = await openParent("shop.example", "/h1-modal.html", parentHtml("h1m", tag({ shop: SHOP, product: PRODUCT, lang: "th" })), 390, ctx);
+      const { p } = await openParent("shop-w31qc.com", "/h1-modal.html", parentHtml("h1m", tag({ shop: SHOP, product: PRODUCT, lang: "th" })), 390, ctx);
       await p.click("main button");
       const f = await waitFor(async () => { const fr = appFrame(p); return fr && fr.url().includes("/book/") ? fr : null; }, 30_000, "เฟรมโมดัล");
       await waitFor(() => f.evaluate<boolean>(`document.readyState === "complete"`), 30_000, "โหลด");
