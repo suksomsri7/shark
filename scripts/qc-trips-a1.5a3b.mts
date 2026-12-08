@@ -15,6 +15,7 @@ import { isDeepStrictEqual } from "node:util";
 import pg from "pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import { changedOnlyByMainMerge, fromMainMerge } from "./trips-main-merge.mjs";
+import { scopeInfo } from "./trips-scope-info.mjs"; // ORACLE-EDIT A1.6: ข้อขอบเขตเป็นข้อมูล (TRIPS-PROCESS-LEAN §2)
 import { AGENCY_BALANCE_DRIFT_SQL } from "./trips-agency-invariants.mjs";
 import { PRODUCT_RACHA, TRIPS_AS_OF } from "./trips-fixture.mjs";
 import { A15A4_FILES } from "./trips-lane-a15.mjs"; // ORACLE-EDIT A1.5a4 รอบ 1
@@ -540,10 +541,10 @@ try {
   const src = (f: string) => stripComments(read(f));
   const srcFiles = (dir: string): string[] => { const d = join(ROOT, dir); return existsSync(d) ? readdirSync(d, { recursive: true }).map(String).filter((f) => /\.(ts|tsx)$/.test(f)).map((f) => `${dir}/${f}`) : []; };
   const BOOK = AM + "agent-book.ts", SIDE = AM + "agent-side.ts";
-  await st("S-1", `[code] ไฟล์ต้องห้ามของ a3b (ใบสรุป "ห้ามแตะ") ไม่เปลี่ยน เทียบ merge-base ${BASE.slice(0, 9)}: trips/{state capacity* quota pricing* snapshot booking-core booking-view-core refund late-payment} · platform/** · agency/ (ยกเว้น agent-book.ts agent-side.ts · agent-money.ts ของ a2/a3) · prisma/** · src/app src/components src/messages — ไฟล์ของ a3 ที่ผู้สร้าง r2 แก้บนเลนเดียวกันแยกไม่ได้ (ไม่นับ)`, () => {
+  await st("S-1", `ℹ️ scope: [code] ไฟล์ต้องห้ามของ a3b (ใบสรุป "ห้ามแตะ") ไม่เปลี่ยน เทียบ merge-base ${BASE.slice(0, 9)}: trips/{state capacity* quota pricing* snapshot booking-core booking-view-core refund late-payment} · platform/** · agency/ (ยกเว้น agent-book.ts agent-side.ts · agent-money.ts ของ a2/a3) · prisma/** · src/app src/components src/messages — ไฟล์ของ a3 ที่ผู้สร้าง r2 แก้บนเลนเดียวกันแยกไม่ได้ (ไม่นับ)`, () => scopeInfo("S-1", () => { // ORACLE-EDIT A1.6 (มติผู้คุม A1.6 รอบ o1 · TRIPS-PROCESS-LEAN §2): ข้อขอบเขต diff = ข้อมูล ไม่ใช่ด่าน
     ok(BASE, "ไม่มี session/trips"); const bad = changedFiles(FORBIDDEN_A3B).filter((f) => !ALLOWED_A3B.includes(f) && !A15A4_FILES.includes(f)); /* ORACLE-EDIT A1.5a4 รอบ 1 */
     ok(bad.length === 0, `แตะ: ${bad.slice(0, 6).join(", ")}`);
-  });
+  }));
   await st("S-2", "[code] agency/agent-book.ts มี · ส่งออก confirmAgentBooking myMoney ทาง agent-side.ts เท่านั้น (ไม่อยู่บน agency/index.ts · ไม่อยู่บน facade trips) · agent-book ไม่ import agent-side · ไม่ใช้ prisma ดิบ", async () => {
     const b = src(BOOK); ok(b, `${NB}: ไม่มี ${BOOK}`);
     ok(/\bconfirmAgentBooking\b/.test(src(SIDE)) && /\bmyMoney\b/.test(src(SIDE)), `${NB}: agent-side.ts ไม่ส่งออก confirmAgentBooking/myMoney`);
@@ -575,7 +576,7 @@ try {
       put("src/app/qc-a15d-probe.ts", `import { recordAgencyRemittance } from "@/lib/modules/trips";\nexport const qcA15dBad = recordAgencyRemittance;`);
       const bad = sh("node_modules/.bin/tsx scripts/fitness.mts"); const hit = bad.out.split("\n").filter((l) => /❌/.test(l));
       INFO.push(`S-5: สำเนา ⇒ exit ${ctl.code} · ไฟล์ทดลองที่อนุญาต ⇒ exit ${okp.code} · ไฟล์ทดลองใน src/app ⇒ exit ${bad.code} · ${hit.map((l) => l.trim().slice(0, 80)).join(" | ").slice(0, 300)}`);
-      ok(/57\/57/.test(ctl.out) && /✅ \[F18\.3\]/.test(ctl.out), `ตัวควบคุม: fitness ต้อง 57/57 และมี F18.3 (${ctl.out.split("\n").filter((l) => /ผ่าน|F18/.test(l)).join(" | ").slice(0, 200)})`); ok(/❌ \[F18\.3\]/.test(bad.out), "F18.3 ไม่กัด");
+      /* ORACLE-EDIT A1.6 (F18.4 เพิ่มข้อ fitness 57 → 58): ไม่ตรึงจำนวน — ผ่านครบทุกข้อ (n/n) */ ok(/\b(\d+)\/\1\b/.test(ctl.out) && !/❌/.test(ctl.out) && /✅ \[F18\.3\]/.test(ctl.out), `ตัวควบคุม: fitness ต้องผ่านครบ (n/n) และมี F18.3 (${ctl.out.split("\n").filter((l) => /ผ่าน|F18/.test(l)).join(" | ").slice(0, 200)})`); ok(/❌ \[F18\.3\]/.test(bad.out), "F18.3 ไม่กัด");
       ok(okp.code === 0, `ไฟล์ทดลองในที่อนุญาตถูกจับ: ${okp.out.split("\n").filter((l) => /❌/.test(l)).join(" | ").slice(0, 200)}`);
       ok(bad.code !== 0 && bad.out.includes("qc-a15d-probe"), `${NB}: fitness ไม่กัดการอ้าง recordAgencyRemittance จาก src/app (exit ${bad.code})`);
     } finally { execFileSync("bash", ["-c", `rm -rf -- ${dir}`], { stdio: "ignore" }); }
