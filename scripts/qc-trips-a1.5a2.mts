@@ -308,9 +308,9 @@ try {
   });
 
   // ── ฟิกซ์เจอร์ ──
-  const tA = rid("ta"), tB = rid("tb");
-  const uA = rid("ua"), uA2 = rid("ua2"), uA3 = rid("ua3"), uB = rid("ub");
-  const UNIT_TENANT: Record<string, string> = { [uA]: tA, [uA2]: tA, [uA3]: tA, [uB]: tB };
+  const tA = rid("ta"), tB = rid("tb"), tC = rid("tc");
+  const uA = rid("ua"), uA2 = rid("ua2"), uA3 = rid("ua3"), uB = rid("ub"), uC1 = rid("uc1"), uC2 = rid("uc2"), uC3 = rid("uc3");
+  const UNIT_TENANT: Record<string, string> = { [uA]: tA, [uA2]: tA, [uA3]: tA, [uB]: tB, [uC1]: tC, [uC2]: tC, [uC3]: tC };
   const USR: Record<string, string> = {}; const ACC: Record<string, string> = {};
   let setupErr = "";
   const actorOf = (role: string, userId: string) => ({ role, unitAccess: ["*"], permissions: {}, userId });
@@ -339,17 +339,18 @@ try {
   const agentSet = (acc: string, k: string, value: unknown): Rec => ({ key: k, scope: "AGENT", scopeId: acc, value });
   try {
     await loadTenantTables();
-    for (const [t, k] of [[tA, "a"], [tB, "b"]] as const) { await insertRow("Tenant", { id: t, name: `ทดสอบ A1.5a2 ${k}`, slug: `${SLUG}${STAMP}-${k}`, updatedAt: new Date() }); tenantIds.push(t); }
-    for (const u of [uA, uA2, uA3, uB]) await insertRow("BusinessUnit", { id: u, tenantId: UNIT_TENANT[u], type: "TRIPS", status: "ACTIVE", name: `หน่วย ${u.slice(-5)}`, slug: `${SLUG}${u.slice(-8)}-${STAMP}`, settings: JSON.stringify({ timezone: "Asia/Bangkok" }), updatedAt: new Date() });
+    for (const [t, k] of [[tA, "a"], [tB, "b"], [tC, "c"]] as const) { await insertRow("Tenant", { id: t, name: `ทดสอบ A1.5a2 ${k}`, slug: `${SLUG}${STAMP}-${k}`, updatedAt: new Date() }); tenantIds.push(t); }
+    for (const u of [uA, uA2, uA3, uB, uC1, uC2, uC3]) await insertRow("BusinessUnit", { id: u, tenantId: UNIT_TENANT[u], type: "TRIPS", status: "ACTIVE", name: `หน่วย ${u.slice(-5)}`, slug: `${SLUG}${u.slice(-8)}-${STAMP}`, settings: JSON.stringify({ timezone: "Asia/Bangkok" }), updatedAt: new Date() });
     await mkUser(tA, "oa", "OWNER"); await mkUser(tB, "ob", "OWNER");
     await mkUser(tA, "vw", "STAFF", { "agency.ledger.view": true }); await mkUser(tA, "rc", "STAFF", { "agency.money.receive": true }); await mkUser(tA, "rf", "STAFF", { "agency.money.refund": true });
     await mkUser(tA, "ad", "STAFF", { "agency.money.adjust": true }); await mkUser(tA, "none", "STAFF", {}); await mkUser(tA, "s1", "STAFF", ALL4); await mkUser(tA, "s2", "STAFF", ALL4);
-    await mkUser(tA, "ru", "STAFF", ALL4, [uA]); await mkUser(tA, "set", "STAFF", { "agency.settings.money": true });
-    for (const u of [uA, uA2, uA3, uB]) for (const dom of ["trips", "agency"]) {
-      const r = R(await S("applyTemplate")(actorOf("OWNER", UNIT_TENANT[u] === tA ? USR.oa : USR.ob), { tenantId: UNIT_TENANT[u] }, { unitId: u, domain: dom, templateKey: "DIVE_SHOP", overwrite: "KEEP_CUSTOM" }));
+    await mkUser(tA, "ru", "STAFF", ALL4, [uA]); await mkUser(tA, "set", "STAFF", { "agency.settings.money": true }); await mkUser(tA, "s3", "STAFF", ALL4); await mkUser(tC, "oc", "OWNER");
+    for (const u of [uA, uA2, uA3, uB, uC1, uC2, uC3]) for (const dom of ["trips", "agency"]) {
+      const r = R(await S("applyTemplate")(actorOf("OWNER", UNIT_TENANT[u] === tA ? USR.oa : UNIT_TENANT[u] === tB ? USR.ob : USR.oc), { tenantId: UNIT_TENANT[u] }, { unitId: u, domain: dom, templateKey: "DIVE_SHOP", overwrite: "KEEP_CUSTOM" }));
       ok(r.ok === true, `applyTemplate ${dom}: ${fmt(r)}`);
     }
-    for (const k of ["PTD", "WAL", "PN", "TRAP", "RCV", "IDM", "IDM2", "RF", "RACE", "LAST", "ADJ", "STORM", "AUD", "DOCS", "PERM", "U3", "NONE1", ...Array.from({ length: 10 }, (_, i) => `NT${i}`)]) await mkAcc(k, tA);
+    for (const k of ["PTD", "WAL", "PN", "TRAP", "RCV", "IDM", "IDM2", "RF", "RACE", "LAST", "ADJ", "STORM", "AUD", "DOCS", "PERM", "U3", "NONE1", "W1", "W4", ...Array.from({ length: 10 }, (_, i) => `NT${i}`)]) await mkAcc(k, tA);
+    await mkAcc("ONLYA", tA, { unitIds: [uA] });
     await mkAcc("ONLY3", tA, { unitIds: [uA3] }); await mkAcc("PERSON", tA, { payeeType: "TH_PERSON" });
     for (const [k, s0] of [["INV", "INVITED"], ["PEN", "PENDING"], ["SUS", "SUSPENDED"], ["CLO", "CLOSED"]] as const) await mkAcc(k, tA, { status: s0 });
     await mkAcc("BB", tB, { unitIds: [uB] });
@@ -535,10 +536,15 @@ try {
     for (const k of ["SUS", "CLO"]) { const v = V(await svc("recordAgentReceipt", receipt(ACC[k], 1_000, key())), `${k} รับเงิน`); eq(v.balanceSatang, -1_000, `${k} ยอด`); }
   });
 
-  await st("G-7", "[service] ผู้จำกัดหน่วย (ru) กับคืน/ปรับ: ขอคืนเข้าหน่วย A2 (มองไม่เห็น) ⇒ NOT_FOUND · ขอปรับแบบไม่มีหน่วย (unitId null = ทั้งบัญชี) ⇒ NOT_FOUND/FORBIDDEN · ขอคืนเข้าหน่วย A ⇒ ได้ requestId", async () => {
-    codeR(await svc("requestAgentRefundApproval", { agentAccountId: ACC.U3, unitId: uA2, amountSatang: 100, reasonCode: "OTHER", idempotencyKey: key() }, "ru"), "NOT_FOUND", "คืนหน่วย A2");
+  await st("G-7", "[service] §15 W-2: ผู้จำกัดหน่วย (ru · บัญชีขายหน่วย A+A2 · ru เห็น A) ⇒ requestAgentRefundApproval และ refundToAgent FORBIDDEN ทุกหน่วย (รวมหน่วย A ของตัวเอง) ก่อนตรวจยอด — ยอดต่ำกว่าและสูงกว่ายอดคงเหลือได้ผลเหมือนกันทุกไบต์ · ขอปรับไม่มีหน่วย ⇒ FORBIDDEN · ตัวควบคุม: ru บนบัญชีที่ขายเฉพาะหน่วย A (เห็นทุกหน่วย) ⇒ ขอคืนได้ · s1 (เห็นทุกหน่วย) บนบัญชี A+A2 ⇒ ขอคืนได้", async () => {
+    const reqR = (acc: string, unit: string, amt: number, k: string, u = "ru") => svc("requestAgentRefundApproval", { agentAccountId: acc, unitId: unit, amountSatang: amt, reasonCode: "OTHER", idempotencyKey: k }, u);
+    const k = key("g7");
+    for (const unit of [uA, uA2]) { const lo = await reqR(ACC.U3, unit, 1, k), hi = await reqR(ACC.U3, unit, 999_999_999, k); codeR(lo, "FORBIDDEN", `ขอคืนหน่วย ${unit === uA ? "A" : "A2"}`); eq(JSON.stringify(lo), JSON.stringify(hi), "ยอดต่ำ/สูงเหมือนกันทุกไบต์"); }
+    const fake = rid("ap"); const rf = (amt: number) => svc("refundToAgent", { agentAccountId: ACC.U3, unitId: uA, amountSatang: amt, tender: "TRANSFER", paidAt: recv, reasonCode: "OTHER", approvalId: fake, idempotencyKey: k }, "ru");
+    const lo = await rf(1), hi = await rf(999_999_999); codeR(lo, "FORBIDDEN", "บันทึกคืน"); eq(JSON.stringify(lo), JSON.stringify(hi), "บันทึกคืน ยอดต่ำ/สูงเหมือนกันทุกไบต์");
     codeR(await svc("requestAgentAdjustApproval", { agentAccountId: ACC.U3, unitId: null, amountSatang: 100, reasonCode: "GOODWILL", idempotencyKey: key() }, "ru"), "FORBIDDEN", "ปรับไม่มีหน่วย (§14 ข้อ 7)");
-    ok(V(await svc("requestAgentRefundApproval", { agentAccountId: ACC.U3, unitId: uA, amountSatang: 100, reasonCode: "OTHER", idempotencyKey: key() }, "ru"), "คืนหน่วย A").requestId, "ไม่มี requestId");
+    ok(V(await reqR(ACC.ONLYA, uA, 100, key()), "ru บนบัญชีหน่วย A อย่างเดียว").requestId, "ไม่มี requestId");
+    ok(V(await reqR(ACC.U3, uA, 100, key(), "s1"), "s1").requestId, "ไม่มี requestId");
   });
 
   // ═══════════════ M รับเงิน/เติมกระเป๋า ═══════════════
@@ -788,18 +794,26 @@ try {
     ok(!rs.some(isDeadlock), "40P01"); eq(rs.filter((r) => r.ok !== true).map((r) => fmt(r).slice(0, 120)), [], "ผลล้ม");
     for (const a of accs) eq([(await headOf(a))?.b, (await rowsOf(a)).map((r) => r.seq)], ["-90000", [1, 2]], "ยอด/seq"); INFO.push(`N-2: 10 คืนพร้อมกัน 10 บัญชี ${ms} ms บนพูล ${poolMax()}`);
   });
-  await st("N-3", "[service] ข้อเท็จจริง (จด · ไม่ตัดสิน): AgencyFail จริงของเหตุใหม่ a2 (OVER_BALANCE · APPROVAL_SELF · APPROVAL_POLICY_REQUIRED · REFERENCE_FORMAT · UNIT_NOT_IN_ACCOUNT · BAD_STATE ACCOUNT_NOT_ACTIVE) — message ของวัตถุ = ข้อความ §5.8 หรือข้อความต่อรหัส · ตาราง AGENCY_FAIL_MESSAGES ภายใน (accounts-core) มีเหตุใหม่ไหม — แดงเฉพาะเมื่อเก็บผลล้มครบไม่ได้", async () => {
+  await st("N-3", "[service] §15 W-5: AgencyFail จริงของทุกเหตุ a2 — เหตุที่มีข้อความในตาราง AGENCY_FAIL_MESSAGES ของ facade (§5.8: OVER_BALANCE · APPROVAL_SELF · APPROVAL_POLICY_REQUIRED · REFERENCE_FORMAT · UNIT_NOT_IN_ACCOUNT …) ⇒ message = ข้อความของเหตุ · เหตุที่ไม่มีข้อความ (ACCOUNT_NOT_ACTIVE ถ้าไม่มี · BAD_INPUT · NOT_FOUND ไม่มี reason) ⇒ ข้อความต่อรหัส", async () => {
     AG("refundToAgent"); const got: Record<string, Rec> = {};
     const ov = await refundAp(ACC.RACE, 9_999_999); got.OVER_BALANCE = await refund(ACC.RACE, 9_999_999, ov);
     const se = await refundAp(ACC.RACE, 100, { by: "s1" }); got.APPROVAL_SELF = await refund(ACC.RACE, 100, se, "s1");
+    const mm = await refundAp(ACC.RACE, 100); got.APPROVAL_MISMATCH = await refund(ACC.RACE, 101, mm);
     got.APPROVAL_POLICY_REQUIRED = await svc("requestAgentRefundApproval", { agentAccountId: ACC.BB, unitId: uB, amountSatang: 100, reasonCode: "OTHER", idempotencyKey: key() }, "ob", tB);
     got.REFERENCE_FORMAT = await svc("recordAgentReceipt", receipt(ACC.RCV, 100, key(), { reference: "0812345678" }));
     got.UNIT_NOT_IN_ACCOUNT = await svc("recordAgentReceipt", receipt(ACC.RCV, 100, key(), { unitId: uA3 }));
     got.ACCOUNT_NOT_ACTIVE = await svc("recordAgentReceipt", receipt(ACC.INV, 100, key()));
-    const bad = Object.entries(got).filter(([k, r]) => !(isAgencyFail(r) && reasonOf(r) === k)); eq(bad.map(([k, r]) => `${k}: ${fmt(r).slice(0, 100)}`), [], "เก็บผลล้มครบ");
-    const inner = R((await tryImport("@/lib/modules/agency/accounts-core")).mod?.AGENCY_FAIL_MESSAGES);
-    const facts = Object.entries(got).map(([k, r]) => `${k}: code ${String(r.code)} · message ${r.message === MSG58[k] ? "= §5.8" : `"${String(r.message)}"`} · ตารางภายในมีเหตุนี้ ${k in inner ? "ใช่" : "ไม่"}`);
-    INFO.push(`N-3 ข้อความ: ${facts.join(" | ")}`); console.log(`  N-3 ${facts.join("\n  N-3 ")}`);
+    got.BAD_INPUT = await svc("recordAgentReceipt", receipt(ACC.RCV, 0, key()));
+    const nf = await svc("agentMoneySummary", { agentAccountId: rid("ghost") });
+    const tbl = R(AGI.mod?.AGENCY_FAIL_MESSAGES); const bad: string[] = [];
+    for (const [k, r] of Object.entries(got)) {
+      if (!isAgencyFail(r) || reasonOf(r) !== k) { bad.push(`${k}: ไม่ได้ผลล้มที่คาด ${fmt(r).slice(0, 100)}`); continue; }
+      const want = typeof tbl[k] === "string" ? tbl[k] : tbl[String(r.code)]; if (r.message !== want) bad.push(`${k}: message "${String(r.message)}" ≠ "${String(want)}"`);
+      if (MSG58[k] !== undefined && r.message !== MSG58[k]) bad.push(`${k}: ไม่ใช่ข้อความ §5.8`);
+    }
+    if (nf.message !== tbl.NOT_FOUND) bad.push(`NOT_FOUND: ${String(nf.message)}`);
+    INFO.push(`N-3 (W-5): ${Object.entries(got).map(([k, r]) => `${k}→"${String(r.message).slice(0, 30)}"`).join(" · ")}`);
+    eq(bad, [], "ข้อความ");
   });
   await st("N-4", "[service] ข้อเท็จจริง (จด · ไม่ตัดสิน): เขียนวงเงิน/วิธีจ่ายของบัญชี (ค่าตั้งชั้น AGENT) ผ่านทะเบียนค่าตั้ง setSettings ด้วย actor ที่สร้างจาก Membership จริงของผู้ใช้: เจ้าของ · พนักงานมี agency.settings.money · พนักงานจำกัดหน่วย (ทุก agency.money.* ไม่มี settings) · พนักงานไม่มีคีย์ใด · เจ้าของร้าน B (ctx ร้าน A) — แดงเฉพาะเมื่อวิธีวัดใช้ไม่ได้ (เจ้าของเขียนไม่ได้)", async () => {
     const actorOfUser = async (u: string, tenant: string) => { const m = (await q<Rec>(`SELECT role::text AS role, "unitAccess", permissions FROM "Membership" WHERE "userId" = $1 AND "tenantId" = $2`, [USR[u], tenant]))[0] ?? {}; return { role: m.role, unitAccess: m.unitAccess, permissions: m.permissions, userId: USR[u] }; };
@@ -814,6 +828,99 @@ try {
       await q(`DELETE FROM "SettingValue" WHERE "tenantId" = $1 AND key = $2 AND "scopeId" = $3`, [tA, k0, ACC.PERM]);
     }
     INFO.push(`N-4 ค่าตั้งเงิน: ${facts.join(" | ")}`); console.log(`  N-4 ${facts.join("\n  N-4 ")}`); ok(ownerOk, "ตัวควบคุม: เจ้าของร้านเขียนไม่ได้ — วิธีวัดใช้ไม่ได้");
+  });
+
+  // ═══════════════ V มติ §15 (W-1 W-3 W-4 W-6) ═══════════════
+  section("V", "มติ §15: อนุมัติหลายขั้น · นโยบายตามหน่วย (+ เทียบทะเบียนค่าตั้ง) · ผู้จำกัดหน่วย · fitness F18");
+  const tctxOf = (u: string, tenant = tA, unit = uA) => ({ tenantId: tenant, unitId: unit, channel: "COUNTER", actor: { kind: "STAFF", userId: USR[u] }, now: NOW, locale: "th" });
+  await st("V-1", "[service] §15 W-1 อนุมัติสองขั้น (ขั้น 1 = s1 · ขั้นสุดท้าย = s2): s1 บันทึก ⇒ APPROVAL_SELF ทั้งที่ verify และที่ตัวเขียน (ใบพิสูจน์ปลอม decidedById = s2) · s2 บันทึก ⇒ APPROVAL_SELF · s3 (ไม่ได้ตัดสิน) ⇒ บันทึกได้ · ไม่มีแถว/consumed จากกรณีที่ถูกปฏิเสธ", async () => {
+    AG("refundToAgent"); const acc = ACC.W1; V(await svc("recordAgentReceipt", receipt(acc, 100_000, key())), "ตั้งยอด");
+    const ap = await refundAp(acc, 5_000, { by: "", user: "s3" });
+    await q(`UPDATE "ApprovalRequest" SET status = 'APPROVED'::"ApprovalStatus", "decidedAt" = now(), "currentStepOrder" = 2 WHERE id = $1`, [ap.id]);
+    await insertRow("ApprovalDecision", { id: rid("ad"), tenantId: tA, requestId: ap.id, stepOrder: 1, decidedById: USR.s1, decision: "APPROVED", createdAt: new Date(Date.now() - 60_000) });
+    await insertRow("ApprovalDecision", { id: rid("ad"), tenantId: tA, requestId: ap.id, stepOrder: 2, decidedById: USR.s2, decision: "APPROVED" });
+    const sk = `st:${ap.k}`; const entry = { kind: "REFUND_TO_AGENT", amountSatang: 5_000, unitId: uA, approvalId: ap.id, reasonCode: "OTHER", idempotencyKey: sk };
+    codeR(await call(T("verifyAgentLedgerApproval"), tctxOf("s1"), { agentAccountId: acc, entry }), "FORBIDDEN", "verify โดยผู้ตัดสินขั้น 1", "APPROVAL_SELF");
+    const forged = { ...entry, tender: "TRANSFER", receivedAt: recv, approval: { approvalId: ap.id, entityId: oEntityId("REFUND_TO_AGENT", tA, acc, uA, 5_000, "OTHER", sk), decidedById: USR.s2 } };
+    const f = T("postAgentLedgerInTx"); const n0 = await countRows(acc);
+    const w = await inTx(tA, uA, (tx) => f(tx, tctxOf("s1"), { agentAccountId: acc, entries: [forged] }) as Promise<unknown>);
+    ok(w.ok === false && w.code === "FORBIDDEN" && R(w.details).reason === "APPROVAL_SELF", `ตัวเขียน (ผู้ตัดสินขั้น 1 + ใบปลอม): ${fmt(w)}`);
+    await noTouch(acc, () => refund(acc, 5_000, ap, "s1"), "FORBIDDEN", "APPROVAL_SELF", "บริการ s1 (ขั้น 1)");
+    await noTouch(acc, () => refund(acc, 5_000, ap, "s2"), "FORBIDDEN", "APPROVAL_SELF", "บริการ s2 (ขั้นสุดท้าย)");
+    eq([await countRows(acc), await consumedN(ap.id)], [n0, 0], "ไม่มีแถว/consumed");
+    eq(V(await refund(acc, 5_000, ap, "s3"), "s3").balanceSatang, -95_000, "s3 บันทึกได้"); eq(await consumedN(ap.id), 1, "consumed");
+  });
+  const methodKey = "agency.money.paymentMethod";
+  const svRow = (scope: string, scopeId: string, value: unknown, eff: Date) => insertRow("SettingValue", { id: rid("sv"), tenantId: tC, key: methodKey, scope, scopeId, value: JSON.stringify(value), effectiveFrom: eff, updatedAt: new Date() });
+  let cReady = "";
+  const cSetup = async () => {
+    if (cReady) return; ok(USR.oc, "ไม่มีฟิกซ์เจอร์ร้าน C");
+    const r = R(await S("setSettings")(actorOf("OWNER", USR.oc), { tenantId: tC }, [{ key: methodKey, scope: "UNIT", scopeId: uC1, value: "CREDIT" }, { key: methodKey, scope: "UNIT", scopeId: uC2, value: "PAY_NOW" }, { key: methodKey, scope: "UNIT", scopeId: uC3, value: "WALLET" }], { ackLegalWarn: true }));
+    ok(r.ok === true, `ตั้งวิธีจ่ายรายหน่วย: ${fmt(r)}`); cReady = "y";
+  };
+  await st("V-2", "[service] §15 W-3 นโยบายตามหน่วย (ร้าน C · หน่วย C1 = CREDIT · C2 = PAY_NOW · C3 = WALLET ตั้งชั้น UNIT ผ่านทะเบียน): เติมกระเป๋าเข้า C3 ⇒ ไม่มีคำเตือน · เข้า C1 ⇒ WALLET_TOPUP_NOT_WALLET · summary {unitId: C1} ⇒ CREDIT + CREDIT_LIMIT_ZERO · {unitId: C2} ⇒ PAY_NOW + PAY_NOW_CREDIT_BALANCE (ยอดติดลบ) · ไม่ระบุหน่วย ⇒ POLICY_VARIES_BY_UNIT · บัญชีร้าน A (หน่วยเดียวกันหมด) ⇒ ไม่มีคำเตือนนี้ · วงเงินรายหน่วยตั้งได้ไหม (จด)", async () => {
+    AG("agentMoneySummary"); await cSetup(); const acc = await mkAcc("C3U", tC, { unitIds: [uC1, uC2, uC3] });
+    const w3 = V(await svc("recordAgentReceipt", { ...receipt(acc, 1_000, key()), unitId: uC3 }, "oc", tC), "เติม C3"), w1 = V(await svc("recordAgentReceipt", { ...receipt(acc, 1_000, key()), unitId: uC1 }, "oc", tC), "เติม C1");
+    eq([w3.warnings, w1.warnings], [[], ["WALLET_TOPUP_NOT_WALLET"]], "คำเตือนตามหน่วยของรายการ");
+    const s1 = V(await svc("agentMoneySummary", { agentAccountId: acc, unitId: uC1 }, "oc", tC), "C1"), s2 = V(await svc("agentMoneySummary", { agentAccountId: acc, unitId: uC2 }, "oc", tC), "C2"), s0 = V(await svc("agentMoneySummary", { agentAccountId: acc }, "oc", tC), "ไม่ระบุ");
+    eq([s1.method, (s1.warnings as unknown[]).includes("CREDIT_LIMIT_ZERO"), s2.method, (s2.warnings as unknown[]).includes("PAY_NOW_CREDIT_BALANCE"), (s0.warnings as unknown[]).includes("POLICY_VARIES_BY_UNIT"), (s1.warnings as unknown[]).includes("POLICY_VARIES_BY_UNIT")],
+      ["CREDIT", true, "PAY_NOW", true, true, false], "summary ตามหน่วย");
+    ok(!(V(await svc("agentMoneySummary", { agentAccountId: ACC.PTD }), "PTD").warnings as unknown[]).includes("POLICY_VARIES_BY_UNIT"), "หน่วยเหมือนกันต้องไม่มี POLICY_VARIES_BY_UNIT");
+    const lim = await call(S("setSettings"), actorOf("OWNER", USR.oc), { tenantId: tC }, [{ key: "agency.money.creditLimit", scope: "UNIT", scopeId: uC1, value: 1_000_000 }], { ackLegalWarn: true });
+    INFO.push(`V-2: วงเงินรายหน่วย (agency.money.creditLimit ชั้น UNIT) ⇒ ${lim.ok === true ? "ทะเบียนรับ" : `ทะเบียนปฏิเสธ ${String(lim.code ?? "")} ${String(lim.reason ?? "")}`}`);
+  });
+  await st("V-3", "[service] §15 W-3 เทียบคำตอบของ agentMoneySummary (ไม่ระบุหน่วย · หน่วยของบัญชีมีวิธีจ่ายต่างกัน C1 CREDIT / C2 PAY_NOW) กับการตัดสินของทะเบียนค่าตั้งเอง (resolveSettings ที่ {หน่วย, เอเจนซี่} · resolveSettingsAtTenant) ใน 6 กรณีแถวค่าตั้ง: TENANT อย่างเดียว · AGENT อย่างเดียว · ทั้งสอง · AGENT อนาคต · TENANT เก่าถูกแทน · TENANT อนาคต — ความจริง = แถว AGENT ที่มีผล ⇒ ค่าของทะเบียนที่ {C1, เอเจนซี่} · ไม่มี ⇒ ทะเบียนชั้น TENANT ถ้าทะเบียนนับแถวนั้น · ไม่งั้น ⇒ ทะเบียนที่หน่วยแรก · ไม่ตรง = ข้อบกพร่อง", async () => {
+    AG("agentMoneySummary"); await cSetup(); const rs = S("resolveSettings"); const SVC = await tryImport("@/lib/core/settings/service"); const rt = SVC.mod?.resolveSettingsAtTenant as AnyFn; ok(typeof rt === "function", `ทะเบียนไม่มี resolveSettingsAtTenant: ${SVC.err}`);
+    const past = new Date("2020-01-01T00:00:00Z"), newer = new Date(NOW.getTime() - 10 * DAY), future = new Date(NOW.getTime() + 30 * DAY);
+    const cases: [string, (acc: string) => Promise<void>][] = [
+      ["TENANT อย่างเดียว (WALLET)", async () => { await svRow("TENANT", tC, "WALLET", past); }],
+      ["AGENT อย่างเดียว (WALLET)", async (a) => { await svRow("AGENT", a, "WALLET", past); }],
+      ["TENANT WALLET + AGENT CREDIT", async (a) => { await svRow("TENANT", tC, "WALLET", past); await svRow("AGENT", a, "CREDIT", past); }],
+      ["AGENT อนาคต (WALLET +30 วัน)", async (a) => { await svRow("AGENT", a, "WALLET", future); }],
+      ["TENANT เก่า WALLET ถูกแทนด้วย TENANT ใหม่ CREDIT", async () => { await svRow("TENANT", tC, "WALLET", past); await svRow("TENANT", tC, "CREDIT", newer); }],
+      ["TENANT เก่า WALLET + TENANT อนาคต CREDIT", async () => { await svRow("TENANT", tC, "WALLET", past); await svRow("TENANT", tC, "CREDIT", future); }],
+    ];
+    const table: string[] = [], bad: string[] = [];
+    for (const [name, setup] of cases) {
+      const acc = await mkAcc(`CMP${table.length}`, tC, { unitIds: [uC1, uC2] });
+      try {
+        await setup(acc);
+        const b = V(await svc("agentMoneySummary", { agentAccountId: acc }, "oc", tC), name);
+        const r1 = R(R(await rs({ tenantId: tC }, [methodKey], { unitId: uC1, agentId: acc }, NOW))[methodKey]), r2 = R(R(await rs({ tenantId: tC }, [methodKey], { unitId: uC2, agentId: acc }, NOW))[methodKey]);
+        const rT = R(R(await rt({ tenantId: tC }, [methodKey], uC1, NOW))[methodKey]);
+        const truth = r1.source === "AGENT" ? r1.value : rT.source === "TENANT" ? rT.value : r1.value;
+        const line = `${name}: บริการ ${String(b.method)} (varies ${(b.warnings as unknown[]).includes("POLICY_VARIES_BY_UNIT")}) · ทะเบียน{C1,A} ${String(r1.value)}/${String(r1.source)} · {C2,A} ${String(r2.value)}/${String(r2.source)} · ชั้นร้าน ${String(rT.value)}/${String(rT.source)} ⇒ ความจริง ${String(truth)}`;
+        table.push(line); if (b.method !== truth) bad.push(line);
+        if ((r1.value !== r2.value) !== (b.warnings as unknown[]).includes("POLICY_VARIES_BY_UNIT")) bad.push(`${name}: คำเตือน POLICY_VARIES_BY_UNIT ไม่ตรงกับทะเบียนรายหน่วย`);
+      } finally { await q(`DELETE FROM "SettingValue" WHERE "tenantId" = $1 AND key = $2 AND scope IN ('TENANT','AGENT')`, [tC, methodKey]); }
+    }
+    const tw = await call(S("setSettings"), actorOf("OWNER", USR.oc), { tenantId: tC }, [{ key: methodKey, scope: "TENANT", scopeId: tC, value: "WALLET" }], { ackLegalWarn: true });
+    await q(`DELETE FROM "SettingValue" WHERE "tenantId" = $1 AND key = $2 AND scope = 'TENANT'`, [tC, methodKey]);
+    table.push(`ทะเบียนรับการเขียนชั้น TENANT ของ ${methodKey}: ${tw.ok === true ? "รับ" : `ไม่รับ (${String(tw.code ?? tw.ok)} ${String(tw.reason ?? "")})`}`);
+    for (const l of table) { INFO.push(`V-3 ${l}`); console.log(`  V-3 ${l}`); }
+    eq(bad, [], "คำตอบของบริการไม่ตรงทะเบียน");
+  });
+  await st("V-4", "[service] §15 W-4 ผู้จำกัดหน่วย (ru เห็น A · บัญชี A+A2 มีเอกสารรอออกทั้งสองหน่วย): overdue null · pendingDocs = จำนวนแถวรับ/คืนที่รอออกเฉพาะหน่วย A · s1 (เห็นทุกหน่วย) ⇒ overdue boolean · pendingDocs = ทั้งบัญชี", async () => {
+    AG("agentMoneySummary"); const acc = ACC.W4;
+    for (const [u, n] of [[uA, 2], [uA2, 3]] as const) for (let i = 0; i < n; i++) V(await svc("recordAgentReceipt", { ...receipt(acc, 100, key()), unitId: u }), "รับ");
+    const cnt = async (units: string[]) => (await q<{ n: number }>(`SELECT count(*)::int AS n FROM "AgentLedgerEntry" WHERE "agentAccountId" = $1 AND "accountDocId" IS NULL AND kind IN ('PAYMENT','WALLET_TOPUP','REFUND_TO_AGENT') AND "unitId" = ANY($2::text[])`, [acc, units]))[0]?.n;
+    const r = V(await svc("agentMoneySummary", { agentAccountId: acc }, "ru"), "ru"), a = V(await svc("agentMoneySummary", { agentAccountId: acc }, "s1"), "s1");
+    eq([r.overdue, r.pendingDocs, r.balanceSatang, r.creditLeftSatang], [null, await cnt([uA]), null, null], "ru"); eq([typeof a.overdue, a.pendingDocs], ["boolean", await cnt([uA, uA2])], "s1");
+    eq([await cnt([uA]), await cnt([uA, uA2])], [2, 5], "ฟิกซ์เจอร์");
+  });
+  await st("V-5", "[code] §15 W-6 fitness F18 กัดจริง: สำเนาไฟล์ที่ commit (git archive · นอก repo · node_modules ลิงก์) + ไฟล์ทดลองนอกทางเข้าที่ import postAgentLedgerInTx และมีสตริง UPDATE \"AgentBalance\" ⇒ fitness exit ≠ 0 · ❌ [F18.1] และ ❌ [F18.2] ชี้ไฟล์ทดลอง · ตัวควบคุม: สำเนาเดียวกันไม่มีไฟล์ทดลอง ⇒ F18.1/F18.2 ✅ · ลบสำเนาทิ้ง", async () => {
+    ok(/F18\.1/.test(read("scripts/fitness.mts")) && /F18\.2/.test(read("scripts/fitness.mts")), `${NB}: fitness ไม่มี F18`);
+    const dir = `/tmp/a15b-f18-${STAMP}`; const probe = "src/lib/qc-a15b-f18-probe.ts";
+    const sh = (cmd: string) => { try { return { code: 0, out: execFileSync("bash", ["-c", cmd], { cwd: dir, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: 900_000, stdio: ["ignore", "pipe", "pipe"] }) }; } catch (e) { const x = e as { status?: number; stdout?: string }; return { code: x.status ?? 1, out: String(x.stdout ?? "") }; } };
+    try {
+      execFileSync("bash", ["-c", `mkdir -p ${dir} && git -C ${ROOT} archive HEAD | tar -x -C ${dir} && ln -s ${ROOT}/node_modules ${dir}/node_modules`], { stdio: "ignore" });
+      const ctl = sh("node_modules/.bin/tsx scripts/fitness.mts");
+      ok(/✅ \[F18\.1\]/.test(ctl.out) && /✅ \[F18\.2\]/.test(ctl.out), `ตัวควบคุม (สำเนาไม่มีไฟล์ทดลอง) F18 ไม่เขียว: exit ${ctl.code} ${ctl.out.split("\n").filter((l) => /F18/.test(l)).join(" | ").slice(0, 200)}`);
+      execFileSync("bash", ["-c", `cat > ${dir}/${probe} <<'X'\nimport { postAgentLedgerInTx } from "@/lib/modules/trips";\nexport const qcA15bProbe = [postAgentLedgerInTx, 'UPDATE "AgentBalance" SET x = 1'];\nX`], { stdio: "ignore" });
+      const bad = sh("node_modules/.bin/tsx scripts/fitness.mts"); const f18 = bad.out.split("\n").filter((l) => /F18/.test(l));
+      INFO.push(`V-5: ไม่มีไฟล์ทดลอง ⇒ exit ${ctl.code} · มีไฟล์ทดลอง ⇒ exit ${bad.code} · ${f18.map((l) => l.trim().slice(0, 70)).join(" | ")}`);
+      ok(bad.code !== 0 && /❌ \[F18\.1\]/.test(bad.out) && /❌ \[F18\.2\]/.test(bad.out) && bad.out.includes("qc-a15b-f18-probe") && !/❌ \[(?!F18)/.test(bad.out), `F18 ไม่กัด: exit ${bad.code} ${f18.join(" | ").slice(0, 300)}`);
+    } finally { execFileSync("bash", ["-c", `rm -rf -- ${dir}`], { stdio: "ignore" }); }
   });
 
   // ═══════════════ Z ปิดท้าย ═══════════════
