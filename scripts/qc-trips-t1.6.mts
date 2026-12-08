@@ -875,10 +875,10 @@ try {
       const d = await depRow(D("C"));
       eq([d.status, d.cancelKind, isoOf(d.cancelDecideBy), d.cancelOptions, num(d.version), d.cancelReason, isoOf(d.cancelledAt)], ["CANCELLED", "EXTERNAL", DECIDE_BY, ["MOVE_DATE", "REFUND_100"], v + 1, "คลื่นลมแรง ประกาศเตือนภัย", NOW.toISOString()], "รอบ");
     });
-    await st("CD-3", "[ฐาน] แถวผล 9 แถว (C11 — มีเงินหรือไม่ก็ตาม): b1 b2 b3 b4 b6 b7 b8 b9 b11 ทั้งหมด PENDING · tenant/unit ถูก · at = NOW · consent null · refundRequestId null · ไม่มีแถวของ b10 h1 p1", async () => {
+    await st("CD-3", "[ฐาน] แถวผล 9 แถว (C11 — มีเงินหรือไม่ก็ตาม): b1 b2 b3 b6 b7 b8 b9 b11 PENDING · b4 (เอเจนซี่ ยอด 0) AGENCY_MONEY_HELD [ORACLE-EDIT A1.5a3 รอบ 1 (มติ B-1: การจองเอเจนซี่ที่ขายแล้ว ⇒ AGENCY_MONEY_HELD เสมอ · NO_MONEY/settleNoMoneyInTx/ย้าย ปฏิเสธ · งานเลยเส้นตายข้าม) — เดิม b4 PENDING] · tenant/unit ถูก · at = NOW · consent null · refundRequestId null · ไม่มีแถวของ b10 h1 p1", async () => {
       needC(); const rows = await outRows(D("C"));
       eq(rows.map((r) => r.bookingId).sort(), PENDING_KEYS.map((k) => B(k).id).sort(), "การจองในตาราง");
-      const bad = rows.filter((r) => r.choice !== "PENDING" || r.tenantId !== tA || r.unitId !== uA || isoOf(r.at) !== NOW.toISOString() || r.consent !== null || r.refundRequestId !== null);
+      const bad = rows.filter((r) => r.choice !== (r.bookingId === B("b4").id ? "AGENCY_MONEY_HELD" : "PENDING") /* ORACLE-EDIT A1.5a3 รอบ 1 (มติ B-1: การจองเอเจนซี่ที่ขายแล้ว ⇒ AGENCY_MONEY_HELD เสมอ · NO_MONEY/settleNoMoneyInTx/ย้าย ปฏิเสธ · งานเลยเส้นตายข้าม) */ || r.tenantId !== tA || r.unitId !== uA || isoOf(r.at) !== NOW.toISOString() || r.consent !== null || r.refundRequestId !== null);
       ok(bad.length === 0, `แถวผิด: ${fmt(bad.map((r) => [r.choice, isoOf(r.at), r.consent, r.refundRequestId]))}`);
     });
     await st("CD-4", "[บริการ] N10: คำขอเปิดของ b7 (CUSTOMER QUOTED) และ b8 (EXTERNAL APPROVED) ⇒ WITHDRAWN · audit trips.refund.withdraw ผู้กระทำ SYSTEM 2 แถว · ไม่มีคำขอเปิดของการจองใน dC เหลือ · แถวผลของ b7 b8 PENDING", async () => {
@@ -903,10 +903,10 @@ try {
       eq((await outbox("trips.booking.cancelled")).filter((e) => [B("b3").id, B("b4").id].includes(String(asRec(e.payload)?.bookingId))).length, 0, "อีเวนต์ยกเลิก");
       eq(await Promise.all(["b1", "b2", "b6", "b9", "b11"].map(async (k) => (await bk(B(k).id)).status)), ["PAID", "PART_PAID", "PAID", "PAID", "PART_PAID"], "การจองที่มีเงิน");
     });
-    await st("CD-7", "[บริการ] อีเวนต์: trips.departure.cancelled ของ dC 1 แถว (kind EXTERNAL · decideBy · affected 9 · noMoney 2 · agencyHeld 0) · trips.booking.cancel_choice_offered 9 แถว คีย์ไม่ซ้ำ · decideBy = cancelDecideBy ของรอบ (ORACLE-EDIT T1.6b1 ข.1 · ใบ b §7 [b1] แทน N1 เดิม «ไม่มี decideBy») · recipient CUSTOMER ทุกใบยกเว้น b4 = AGENT + agentAccountId · options [MOVE_DATE, REFUND_100] · ไม่มีชื่อ/เบอร์ใน payload", async () => {
+    await st("CD-7", "[บริการ] อีเวนต์: trips.departure.cancelled ของ dC 1 แถว (kind EXTERNAL · decideBy · affected 9 · noMoney 2 · agencyHeld 1 [ORACLE-EDIT A1.5a3 รอบ 1 (มติ B-1: การจองเอเจนซี่ที่ขายแล้ว ⇒ AGENCY_MONEY_HELD เสมอ · NO_MONEY/settleNoMoneyInTx/ย้าย ปฏิเสธ · งานเลยเส้นตายข้าม) — เดิม 0]) · trips.booking.cancel_choice_offered 9 แถว คีย์ไม่ซ้ำ · decideBy = cancelDecideBy ของรอบ (ORACLE-EDIT T1.6b1 ข.1 · ใบ b §7 [b1] แทน N1 เดิม «ไม่มี decideBy») · recipient CUSTOMER ทุกใบยกเว้น b4 = AGENT + agentAccountId · options [MOVE_DATE, REFUND_100] · ไม่มีชื่อ/เบอร์ใน payload", async () => {
       needC(); const dc = (await outbox("trips.departure.cancelled")).filter((e) => asRec(e.payload)?.id === D("C") || asRec(e.payload)?.departureId === D("C"));
       ok(dc.length === 1, `departure.cancelled ${dc.length}`); const p = asRec(dc[0]?.payload) ?? {};
-      eq([p.kind, isoOf(p.decideBy), p.affected, p.noMoney, p.agencyHeld], ["EXTERNAL", DECIDE_BY, 9, 2, 0], "payload รอบ");
+      eq([p.kind, isoOf(p.decideBy), p.affected, p.noMoney, p.agencyHeld], ["EXTERNAL", DECIDE_BY, 9, 2, 1] /* ORACLE-EDIT A1.5a3 รอบ 1 (มติ B-1: การจองเอเจนซี่ที่ขายแล้ว ⇒ AGENCY_MONEY_HELD เสมอ · NO_MONEY/settleNoMoneyInTx/ย้าย ปฏิเสธ · งานเลยเส้นตายข้าม): agencyHeld 0 → 1 (b4) */, "payload รอบ");
       const of = (await outbox("trips.booking.cancel_choice_offered")).filter((e) => asRec(e.payload)?.departureId === D("C"));
       eq([of.length, new Set(of.map((e) => e.idempotencyKey)).size], [9, 9], "offered");
       const bad: string[] = [];
@@ -1181,24 +1181,27 @@ try {
 
   // ═══════════════ NM. ทางไม่มีเงิน / เงินเข้าหลังยกเลิก ═══════════════
   await gated("NM", "ทางไม่มีเงิน · เงินเข้าหลังยกเลิก (ใบ §4.3–§4.5)", async () => {
-    await st("NM-1", "[บริการ] ทางเลือกผิดทาง ⇒ ไม่เขียน: REFUND บน b3 (ไม่มีเงิน) ⇒ VALIDATION NO_MONEY_USE_CLOSE · NO_MONEY บน b1 (มีเงิน) ⇒ VALIDATION HAS_MONEY_USE_REFUND · MOVE บน b1 ไม่มีปลายทาง/consent ⇒ VALIDATION (ORACLE-EDIT a2) · NO_MONEY b4 (เอเจนซี่) ไม่มีเหตุผล ⇒ VALIDATION · expectedVersion เก่า ⇒ STATE_CONFLICT · การจองหน่วยอื่น ⇒ NOT_FOUND", async () => {
+    await st("NM-1", "[บริการ] ทางเลือกผิดทาง ⇒ ไม่เขียน: REFUND บน b3 (ไม่มีเงิน) ⇒ VALIDATION NO_MONEY_USE_CLOSE · NO_MONEY บน b1 (มีเงิน) ⇒ VALIDATION HAS_MONEY_USE_REFUND · MOVE บน b1 ไม่มีปลายทาง/consent ⇒ VALIDATION (ORACLE-EDIT a2) · NO_MONEY b4 (เอเจนซี่ · แถวผล AGENCY_MONEY_HELD) ⇒ FORBIDDEN AGENCY_NOT_ENABLED [ORACLE-EDIT A1.5a3 รอบ 1 (มติ B-1: การจองเอเจนซี่ที่ขายแล้ว ⇒ AGENCY_MONEY_HELD เสมอ · NO_MONEY/settleNoMoneyInTx/ย้าย ปฏิเสธ · งานเลยเส้นตายข้าม) — เดิม VALIDATION ไม่มีเหตุผล] · expectedVersion เก่า ⇒ STATE_CONFLICT · การจองหน่วยอื่น ⇒ NOT_FOUND", async () => {
       needC(); codeR(await resolveSvc("oa", B("b3"), "REFUND"), "VALIDATION", "REFUND ไม่มีเงิน", "NO_MONEY_USE_CLOSE"); codeR(await resolveSvc("oa", B("b1"), "NO_MONEY"), "VALIDATION", "NO_MONEY มีเงิน", "HAS_MONEY_USE_REFUND");
-      codeR(await resolveSvc("oa", B("b1"), "MOVE"), "VALIDATION", "MOVE ไม่มีปลายทาง/consent"); /* ORACLE-EDIT T1.6a2: เดิมตรึง MOVE_NOT_AVAILABLE_YET (a1) — ตอนนี้ตรึงเฉพาะ VALIDATION ไม่เขียน (จริงทั้งก่อน/หลัง a2) · ทาง MOVE ทั้งหมดอยู่ที่กลุ่ม MV */ codeR(await resolveSvc("oa", B("b4"), "NO_MONEY"), "VALIDATION", "เอเจนซี่ไม่มีเหตุผล");
+      codeR(await resolveSvc("oa", B("b1"), "MOVE"), "VALIDATION", "MOVE ไม่มีปลายทาง/consent"); /* ORACLE-EDIT T1.6a2: เดิมตรึง MOVE_NOT_AVAILABLE_YET (a1) — ตอนนี้ตรึงเฉพาะ VALIDATION ไม่เขียน (จริงทั้งก่อน/หลัง a2) · ทาง MOVE ทั้งหมดอยู่ที่กลุ่ม MV */ codeR(await resolveSvc("oa", B("b4"), "NO_MONEY"), "FORBIDDEN", "เอเจนซี่ NO_MONEY", "AGENCY_NOT_ENABLED"); /* ORACLE-EDIT A1.5a3 รอบ 1 (มติ B-1: การจองเอเจนซี่ที่ขายแล้ว ⇒ AGENCY_MONEY_HELD เสมอ · NO_MONEY/settleNoMoneyInTx/ย้าย ปฏิเสธ · งานเลยเส้นตายข้าม): เดิม VALIDATION (ไม่มีเหตุผล) */
       codeR(await resolveSvc("oa", B("b3"), "NO_MONEY", { version: num((await bk(B("b3").id)).version) - 1 }), "STATE_CONFLICT", "version เก่า");
       codeR(await resolveSvc("oa", B("x1"), "REFUND", { unit: uA }), "NOT_FOUND", "หน่วยอื่น");
-      eq([(await outOf(B("b1"))).choice, (await outOf(B("b3"))).choice, (await outOf(B("b4"))).choice, (await bk(B("b3").id)).status, (await reqs(B("b1").id)).length], ["PENDING", "PENDING", "PENDING", "CONFIRMED", 0], "ไม่เขียน");
+      eq([(await outOf(B("b1"))).choice, (await outOf(B("b3"))).choice, (await outOf(B("b4"))).choice, (await bk(B("b3").id)).status, (await reqs(B("b1").id)).length], ["PENDING", "PENDING", "AGENCY_MONEY_HELD", "CONFIRMED", 0] /* ORACLE-EDIT A1.5a3 รอบ 1 (มติ B-1: การจองเอเจนซี่ที่ขายแล้ว ⇒ AGENCY_MONEY_HELD เสมอ · NO_MONEY/settleNoMoneyInTx/ย้าย ปฏิเสธ · งานเลยเส้นตายข้าม): b4 PENDING → AGENCY_MONEY_HELD */, "ไม่เขียน");
     });
-    await st("NM-2", "[บริการ] settleNoMoneyInTx ผ่าน resolve NO_MONEY: b3 ⇒ CANCELLED · ที่นั่ง −1 · งวดเปิด ⇒ CANCELLED · แถวผล NO_MONEY by STAFF · trips.booking.cancelled + cancel_choice_made NO_MONEY · audit trips.booking.cancel_choice · b4 (มีเหตุผล) ⇒ เช่นเดียวกัน · c2 (dC2 มีโค้ด) ⇒ โปรโมชัน RELEASED · ยื่นซ้ำ ⇒ STATE_CONFLICT CHOICE_ALREADY_MADE", async () => {
+    await st("NM-2", "[บริการ] settleNoMoneyInTx ผ่าน resolve NO_MONEY: b3 ⇒ CANCELLED · ที่นั่ง −1 · งวดเปิด ⇒ CANCELLED · แถวผล NO_MONEY by STAFF · trips.booking.cancelled + cancel_choice_made NO_MONEY · audit trips.booking.cancel_choice · b4 (เอเจนซี่ มีเหตุผล) ⇒ FORBIDDEN AGENCY_NOT_ENABLED ไม่เขียน (ยัง CONFIRMED · แถวผล AGENCY_MONEY_HELD · ไม่มี booking.cancelled/choice_made) [ORACLE-EDIT A1.5a3 รอบ 1 (มติ B-1: การจองเอเจนซี่ที่ขายแล้ว ⇒ AGENCY_MONEY_HELD เสมอ · NO_MONEY/settleNoMoneyInTx/ย้าย ปฏิเสธ · งานเลยเส้นตายข้าม) — เดิม b4 ปิดแบบ NO_MONEY ได้] · c2 (dC2 มีโค้ด) ⇒ โปรโมชัน RELEASED · ยื่นซ้ำ ⇒ STATE_CONFLICT CHOICE_ALREADY_MADE", async () => {
       needC(); const s0 = num((await depRow(D("C"))).sold); const bad: string[] = [];
-      V(await resolveSvc("oa", B("b3"), "NO_MONEY"), "b3"); V(await resolveSvc("oa", B("b4"), "NO_MONEY", { reason: "เอเจนซี่แจ้งลูกค้าไม่ไปแล้ว" }), "b4");
-      for (const k of ["b3", "b4"]) {
+      V(await resolveSvc("oa", B("b3"), "NO_MONEY"), "b3");
+      /* ORACLE-EDIT A1.5a3 รอบ 1 (มติ B-1: การจองเอเจนซี่ที่ขายแล้ว ⇒ AGENCY_MONEY_HELD เสมอ · NO_MONEY/settleNoMoneyInTx/ย้าย ปฏิเสธ · งานเลยเส้นตายข้าม): b4 ⇒ ปฏิเสธ ไม่เขียน (เดิม V ok) */ { const b4 = B("b4"); const v0 = num((await bk(b4.id)).version); const r4 = await resolveSvc("oa", b4, "NO_MONEY", { reason: "เอเจนซี่แจ้งลูกค้าไม่ไปแล้ว" }); if (!(r4.ok === false && tags(r4).includes("FORBIDDEN") && tags(r4).includes("AGENCY_NOT_ENABLED"))) bad.push(`b4 ต้อง FORBIDDEN AGENCY_NOT_ENABLED ได้ ${fmt(r4)}`);
+        const x4 = await bk(b4.id); if (x4.status !== "CONFIRMED" || num(x4.version) !== v0 || (await outOf(b4)).choice !== "AGENCY_MONEY_HELD") bad.push(`b4 ถูกเขียน ${x4.status} v${x4.version} ${(await outOf(b4)).choice}`);
+        if ((await outbox("trips.booking.cancelled")).some((e) => asRec(e.payload)?.bookingId === b4.id) || (await outbox("trips.booking.cancel_choice_made")).some((e) => asRec(e.payload)?.bookingId === b4.id)) bad.push("b4 มีอีเวนต์ปิด"); }
+      for (const k of ["b3"]) { /* ORACLE-EDIT A1.5a3 รอบ 1 (มติ B-1: การจองเอเจนซี่ที่ขายแล้ว ⇒ AGENCY_MONEY_HELD เสมอ · NO_MONEY/settleNoMoneyInTx/ย้าย ปฏิเสธ · งานเลยเส้นตายข้าม): เดิม ["b3", "b4"] */
         const b = B(k); const o = await outOf(b); if (o.choice !== "NO_MONEY" || o.by !== "STAFF") bad.push(`${k} แถวผล ${o.choice}/${o.by}`);
         if ((await bk(b.id)).status !== "CANCELLED") bad.push(`${k} สถานะ`); if ((await dues(b.id)).some((d) => d.status === "OPEN" || d.status === "OVERDUE")) bad.push(`${k} งวดเปิด`);
         if (!(await outbox("trips.booking.cancelled")).some((e) => asRec(e.payload)?.bookingId === b.id)) bad.push(`${k} ไม่มี booking.cancelled`);
         if (!(await outbox("trips.booking.cancel_choice_made")).some((e) => asRec(e.payload)?.bookingId === b.id && asRec(e.payload)?.choice === "NO_MONEY")) bad.push(`${k} ไม่มี choice_made`);
         if (!(await audits("trips.booking.cancel_choice")).some((a) => a.targetId === b.id || JSON.stringify(a.after ?? {}).includes(b.id))) bad.push(`${k} ไม่มี audit`);
       }
-      if (s0 - num((await depRow(D("C"))).sold) !== 3) bad.push(`ที่นั่งคืน ${s0 - num((await depRow(D("C"))).sold)} (ต้อง 3)`);
+      if (s0 - num((await depRow(D("C"))).sold) !== 1) bad.push(`ที่นั่งคืน ${s0 - num((await depRow(D("C"))).sold)} (ต้อง 1 — b3 · ORACLE-EDIT A1.5a3 รอบ 1 (มติ B-1: การจองเอเจนซี่ที่ขายแล้ว ⇒ AGENCY_MONEY_HELD เสมอ · NO_MONEY/settleNoMoneyInTx/ย้าย ปฏิเสธ · งานเลยเส้นตายข้าม): เดิม 3 รวม b4)`);
       codeR(await resolveSvc("oa", B("b3"), "NO_MONEY"), "STATE_CONFLICT", "ซ้ำ", "CHOICE_ALREADY_MADE");
       if (BK.c2) { V(await resolveSvc("oa", B("c2"), "NO_MONEY"), "c2"); const pr = await q<Rec>(`SELECT status FROM "TripPromoRedemption" WHERE "bookingId" = $1`, [B("c2").id]); if (pr.map((x) => x.status).join() !== "RELEASED") bad.push(`c2 โปรโมชัน ${fmt(pr)}`); } else bad.push("ไม่มี c2 (RF-7 ไม่ผ่าน)");
       ok(bad.length === 0, bad.join(" · ")); await seatInv(D("C"), "dC");
@@ -1637,13 +1640,13 @@ try {
       ok(bad.length === 0, bad.join(" · ")); const pre = await preOf(b, D("K"), D("KT")); mvOk(await moveSvc("oa", b, D("KT"), { consent: consentOf(MVNOW, { channel: "LINE", at: NOW.toISOString(), evidenceRef: "LINE-CHAT/2027.04_ok 15" }) }), "ตัวควบคุม consent ถูกต้อง (at = เวลาร้านยกเลิกพอดี · evidenceRef ถูกรูป)");
       const x = await movedProblems(b, D("K"), D("KT"), pre); ok(x.length === 0, x.join(" · "));
     });
-    await st("MV-15", "[บริการ] เอเจนซี่ (A6 · §5.2 · N11): Kag (เอเจนซี่ไม่มีเงิน · แถวตรง) ไม่มีเหตุผล ⇒ VALIDATION ไม่เขียน · มีเหตุผล + ช่องทาง AGENT ⇒ ok (แถวผล consent.channel AGENT) · b12 (เอเจนซี่มีเงิน · AGENCY_MONEY_HELD บน dA) → dT ⇒ FORBIDDEN AGENCY_NOT_ENABLED ไม่เขียน", async () => {
+    await st("MV-15", "[บริการ] เอเจนซี่ (A6 · §5.2 · N11): Kag (เอเจนซี่ไม่มีเงิน · แถวตรง ⇒ แถวผล AGENCY_MONEY_HELD) ไม่มีเหตุผล ⇒ ปฏิเสธ ไม่เขียน · มีเหตุผล + ช่องทาง AGENT ⇒ FORBIDDEN AGENCY_NOT_ENABLED ไม่เขียน [ORACLE-EDIT A1.5a3 รอบ 1 (มติ B-1: การจองเอเจนซี่ที่ขายแล้ว ⇒ AGENCY_MONEY_HELD เสมอ · NO_MONEY/settleNoMoneyInTx/ย้าย ปฏิเสธ · งานเลยเส้นตายข้าม) — เดิม VALIDATION / ย้ายได้] · b12 (เอเจนซี่มีเงิน · AGENCY_MONEY_HELD บน dA) → dT ⇒ FORBIDDEN AGENCY_NOT_ENABLED ไม่เขียน", async () => {
       needMV(); const b = MB("Kag"); const all = [D("K"), D("KT")]; const st0 = await stateOf(b, all);
-      mvNo(await moveSvc("oa", b, D("KT"), { consent: consentOf(MVNOW, { channel: "AGENT" }) }), "เอเจนซี่ไม่มีเหตุผล", ["VALIDATION"]); eq(await stateOf(b, all), st0, "ไม่เขียน");
+      eq((await outOf(b)).choice, "AGENCY_MONEY_HELD", "แถวผล Kag"); mvNo(await moveSvc("oa", b, D("KT"), { consent: consentOf(MVNOW, { channel: "AGENT" }) }), "เอเจนซี่ไม่มีเหตุผล", ["FORBIDDEN", "VALIDATION"]); eq(await stateOf(b, all), st0, "ไม่เขียน"); /* ORACLE-EDIT A1.5a3 รอบ 1 (มติ B-1: การจองเอเจนซี่ที่ขายแล้ว ⇒ AGENCY_MONEY_HELD เสมอ · NO_MONEY/settleNoMoneyInTx/ย้าย ปฏิเสธ · งานเลยเส้นตายข้าม): เดิม ["VALIDATION"] */
       const b12 = B("b12"); const s12 = await stateOf(b12, [D("A"), D("T")]); mvNo(await moveSvc("oa", b12, D("T"), { reason: "เอเจนซี่ขอย้าย" }), "เอเจนซี่มีเงิน", ["AGENCY_NOT_ENABLED"]);
       ok(tags(await moveSvc("oa", b12, D("T"), { reason: "เอเจนซี่ขอย้าย" })).includes("FORBIDDEN"), "ต้อง code FORBIDDEN"); eq(await stateOf(b12, [D("A"), D("T")]), s12, "b12 ไม่เขียน");
-      const pre = await preOf(b, D("K"), D("KT")); mvOk(await moveSvc("oa", b, D("KT"), { consent: consentOf(MVNOW, { channel: "AGENT" }), reason: "เอเจนซี่แจ้งลูกค้ายินยอม" }), "เอเจนซี่มีเหตุผล");
-      const x = await movedProblems(b, D("K"), D("KT"), pre); if (asRec((await outOf(b)).consent)?.channel !== "AGENT") x.push("consent.channel ไม่ใช่ AGENT"); ok(x.length === 0, x.join(" · "));
+      /* ORACLE-EDIT A1.5a3 รอบ 1 (มติ B-1: การจองเอเจนซี่ที่ขายแล้ว ⇒ AGENCY_MONEY_HELD เสมอ · NO_MONEY/settleNoMoneyInTx/ย้าย ปฏิเสธ · งานเลยเส้นตายข้าม): เดิม mvOk + movedProblems + consent.channel AGENT */ mvNo(await moveSvc("oa", b, D("KT"), { consent: consentOf(MVNOW, { channel: "AGENT" }), reason: "เอเจนซี่แจ้งลูกค้ายินยอม" }), "เอเจนซี่มีเหตุผล", ["AGENCY_NOT_ENABLED"]);
+      eq([await stateOf(b, all), (await outOf(b)).choice], [st0, "AGENCY_MONEY_HELD"], "Kag ไม่เขียน");
     });
     await st("MV-16", "[บริการ] PDPA (A6): Kpd ย้ายพร้อม evidenceRef ⇒ แถวผลมี note + evidenceRef · ลบผู้จอง (onBookerPartyErased · partyId ของผู้จอง) ⇒ แถวผลไม่มี note/evidenceRef (คง channel · at) · ตัวควบคุม: Kp (ไม่ถูกลบ) ยังมี note · D4: Kerase ลบผู้จองก่อนแล้วย้าย ⇒ ok แถวผลไม่มี note/evidenceRef มี channel + at", async () => {
       needMV(); const b = MB("Kpd"); mvOk(await moveSvc("oa", b, D("KT"), { consent: consentOf(MVNOW, { evidenceRef: "QC-EVID-Kpd", at: MVNOW.toISOString() }) }), "ย้าย Kpd (D3 ขอบ at = now)");
@@ -1929,21 +1932,21 @@ try {
   // ═══════════════ RC. กระทบยอด ═══════════════
   await gated("RC", "กระทบยอด dC (ใบ §4.6)", async () => {
     // ORACLE-EDIT T1.6a2 (มติ A10 · §4.6 [a2]): RC ปรับตามสภาพจริงของ b1/b9 — ย้ายแล้ว (MV-3/MV-5 · แถวผล MOVED) ⇒ ไม่คืน · ยังไม่ย้าย (a1 · a2 ยังไม่สร้าง) ⇒ คืนตามเดิม · การยืนยันว่า a2 ย้ายจริง = MV-25
-    await st("RC-1", "[บริการ+ฐาน] ปิดที่เหลือ: resolve REFUND b1 b9 (เฉพาะที่ยังไม่ถูกย้าย) · execute ทุกคำขอ APPROVED ของ dC ⇒ ทุกแถวผล ≠ PENDING (REFUND 7 − ย้าย · MOVED ย้าย · NO_MONEY 2) · ทุกการจองที่ไม่ย้าย CANCELLED · refunded = paid (REFUND) · paid 0 (NO_MONEY) · ไม่มี RETAINED · b9 โปรโมชัน RELEASED (ย้ายแล้ว ⇒ ACTIVE)", async () => {
+    await st("RC-1", "[บริการ+ฐาน] ปิดที่เหลือ: resolve REFUND b1 b9 (เฉพาะที่ยังไม่ถูกย้าย) · execute ทุกคำขอ APPROVED ของ dC ⇒ ทุกแถวผล ≠ PENDING (REFUND 7 − ย้าย · MOVED ย้าย · NO_MONEY 1 · AGENCY_MONEY_HELD 1 = b4 [ORACLE-EDIT A1.5a3 รอบ 1 (มติ B-1: การจองเอเจนซี่ที่ขายแล้ว ⇒ AGENCY_MONEY_HELD เสมอ · NO_MONEY/settleNoMoneyInTx/ย้าย ปฏิเสธ · งานเลยเส้นตายข้าม) — เดิม NO_MONEY 2]) · ทุกการจองที่ไม่ย้าย CANCELLED ยกเว้น b4 (CONFIRMED paid 0) · refunded = paid (REFUND) · paid 0 (NO_MONEY) · ไม่มี RETAINED · b9 โปรโมชัน RELEASED (ย้ายแล้ว ⇒ ACTIVE)", async () => {
       needC(); const mvd = await movedOfC(); for (const k of ["b1", "b9"]) if (!mvd.has(B(k).id)) V(await resolveSvc("oa", B(k), "REFUND"), `REFUND ${k}`);
       for (const k of PENDING_KEYS) { const r = await flaggedOf(B(k)); if (r.status === "APPROVED") ok((await execute(B(k), r.id, { now: addMs(NOW, 4 * HOUR) })).ok === true, `execute ${k}`); }
       const rows = await outRows(D("C")); const cnt = (c: string) => rows.filter((r) => r.choice === c).length; const bad: string[] = [];
-      if (cnt("REFUND") !== 7 - mvd.size || cnt("MOVED") !== mvd.size || cnt("NO_MONEY") !== 2) bad.push(`ผล ${fmt(rows.map((r) => r.choice))}`);
-      for (const k of PENDING_KEYS) { const b = await bk(B(k).id); const nm = k === "b3" || k === "b4"; if (mvd.has(B(k).id)) { if (b.status !== "PAID" || num(b.refundedSatang) !== 0 || b.departureId === D("C")) bad.push(`${k} ย้ายแล้วแต่ ${b.status} ${b.refundedSatang} ${b.departureId === D("C") ? "ยังอยู่ dC" : ""}`); continue; }
+      if (cnt("REFUND") !== 7 - mvd.size || cnt("MOVED") !== mvd.size || cnt("NO_MONEY") !== 1 || cnt("AGENCY_MONEY_HELD") !== 1) /* ORACLE-EDIT A1.5a3 รอบ 1 (มติ B-1: การจองเอเจนซี่ที่ขายแล้ว ⇒ AGENCY_MONEY_HELD เสมอ · NO_MONEY/settleNoMoneyInTx/ย้าย ปฏิเสธ · งานเลยเส้นตายข้าม): เดิม NO_MONEY 2 */ bad.push(`ผล ${fmt(rows.map((r) => r.choice))}`);
+      for (const k of PENDING_KEYS) { const b = await bk(B(k).id); const nm = k === "b3"; if (k === "b4") { if (b.status !== "CONFIRMED" || num(b.paidSatang) !== 0 || (await outOf(B(k))).choice !== "AGENCY_MONEY_HELD") bad.push(`b4 ${b.status} ${b.paidSatang}`); continue; } /* ORACLE-EDIT A1.5a3 รอบ 1 (มติ B-1: การจองเอเจนซี่ที่ขายแล้ว ⇒ AGENCY_MONEY_HELD เสมอ · NO_MONEY/settleNoMoneyInTx/ย้าย ปฏิเสธ · งานเลยเส้นตายข้าม): เดิม b4 = NO_MONEY CANCELLED */ if (mvd.has(B(k).id)) { if (b.status !== "PAID" || num(b.refundedSatang) !== 0 || b.departureId === D("C")) bad.push(`${k} ย้ายแล้วแต่ ${b.status} ${b.refundedSatang} ${b.departureId === D("C") ? "ยังอยู่ dC" : ""}`); continue; }
         if (b.status !== "CANCELLED" || (nm ? num(b.paidSatang) !== 0 : num(b.refundedSatang) !== num(b.paidSatang)) || (await evs(B(k).id, "RETAINED")).length) bad.push(`${k} ${b.status} ${b.paidSatang}/${b.refundedSatang}`); }
       if ((await q<Rec>(`SELECT status FROM "TripPromoRedemption" WHERE "bookingId" = $1`, [B("b9").id])).map((x) => x.status).join() !== (mvd.has(B("b9").id) ? "ACTIVE" : "RELEASED")) bad.push("b9 โปรโมชัน");
       ok(bad.length === 0, bad.join(" · "));
     });
-    await st("RC-2", "[ฐาน] ต่อรอบ dC: Σ เงินที่รับ = 2,808,000 = Σ REFUNDED + Σ เงินของการจองที่ย้าย (a1: คืนทั้งหมด · a2: ดู MV-25) · sold/held/reserved = 0 · ค่าคงที่ที่นั่ง · ทุกการจองค่าคงที่เงิน", async () => {
+    await st("RC-2", "[ฐาน] ต่อรอบ dC: Σ เงินที่รับ = 2,808,000 = Σ REFUNDED + Σ เงินของการจองที่ย้าย (a1: คืนทั้งหมด · a2: ดู MV-25) · sold = 2 (b4 เอเจนซี่ยังถือที่ · ORACLE-EDIT A1.5a3 รอบ 1 (มติ B-1: การจองเอเจนซี่ที่ขายแล้ว ⇒ AGENCY_MONEY_HELD เสมอ · NO_MONEY/settleNoMoneyInTx/ย้าย ปฏิเสธ · งานเลยเส้นตายข้าม) — เดิม 0) · held/reserved = 0 · ค่าคงที่ที่นั่ง · ทุกการจองค่าคงที่เงิน", async () => {
       needC(); const ids = PENDING_KEYS.map((k) => B(k).id); const mvd = await movedOfC(); const mvPaid = (await q<{ p: number }>(`SELECT COALESCE(sum("paidSatang"),0)::int AS p FROM "TripBooking" WHERE id = ANY($1::text[])`, [[...mvd]]))[0]?.p ?? 0;
       const s = (await q<{ p: number; r: number }>(`SELECT sum("paidSatang")::int AS p, sum("refundedSatang")::int AS r FROM "TripBooking" WHERE id = ANY($1::text[])`, [ids]))[0];
       const rf = (await q<{ n: number }>(`SELECT COALESCE(sum("amountSatang"),0)::int AS n FROM "TripMoneyEvent" WHERE "bookingId" = ANY($1::text[]) AND kind = 'REFUNDED'`, [ids]))[0]?.n;
-      const d = await depRow(D("C")); eq([s?.p, s?.r, rf, num(d.sold), num(d.held), num(d.reserved)], [HELD_AFTER_SLIP, HELD_AFTER_SLIP - mvPaid, HELD_AFTER_SLIP - mvPaid, 0, 0, 0], "กระทบยอด");
+      const d = await depRow(D("C")); eq([s?.p, s?.r, rf, num(d.sold), num(d.held), num(d.reserved)], [HELD_AFTER_SLIP, HELD_AFTER_SLIP - mvPaid, HELD_AFTER_SLIP - mvPaid, 2, 0, 0], "กระทบยอด"); /* ORACLE-EDIT A1.5a3 รอบ 1 (มติ B-1: การจองเอเจนซี่ที่ขายแล้ว ⇒ AGENCY_MONEY_HELD เสมอ · NO_MONEY/settleNoMoneyInTx/ย้าย ปฏิเสธ · งานเลยเส้นตายข้าม): sold 0 → 2 (b4) */
       await seatInv(D("C"), "dC"); for (const id of ids) eq(await moneyInv(id), [], `ค่าคงที่ ${id}`);
     });
     await st("RC-3", "[ฐาน] ทุกคำขอที่มีป้ายของ dC ที่ DONE: refundBp 10000 · fullRefund · ยอด = paid − refunded ณ ยื่น (= paid) · pt ของคำขอ = Σ pt ของใบรับ · ไม่มีคำเตือน OVER_REFUND", async () => {
@@ -1958,12 +1961,12 @@ try {
 
 
   // ORACLE-EDIT T1.6a2 (มติ A10): กระทบยอดต่อรอบของ a2 หลัง RC ปิดที่เหลือ (§4.6 [a2])
-  await st("MV-25", "[ฐาน] กระทบยอด a2 (§4.6 [a2] · A10): b1 b9 แถวผล MOVED · ต่อการจอง paid = คืน + ค่าที่ย้าย (ย้าย ⇒ refunded 0) · ต่อรอบ dC: Σ เงินที่รับ 2,808,000 = คืน 1,613,000 + ย้าย 1,195,000 · sold dC 0 · dT +3 จากก่อนกลุ่ม MV · ค่าคงที่ที่นั่ง/เงิน", async () => {
+  await st("MV-25", "[ฐาน] กระทบยอด a2 (§4.6 [a2] · A10): b1 b9 แถวผล MOVED · ต่อการจอง paid = คืน + ค่าที่ย้าย (ย้าย ⇒ refunded 0) · ต่อรอบ dC: Σ เงินที่รับ 2,808,000 = คืน 1,613,000 + ย้าย 1,195,000 · sold dC 2 (b4 · ORACLE-EDIT A1.5a3 รอบ 1 (มติ B-1: การจองเอเจนซี่ที่ขายแล้ว ⇒ AGENCY_MONEY_HELD เสมอ · NO_MONEY/settleNoMoneyInTx/ย้าย ปฏิเสธ · งานเลยเส้นตายข้าม) — เดิม 0) · dT +3 จากก่อนกลุ่ม MV · ค่าคงที่ที่นั่ง/เงิน", async () => {
     needMV(); eq([2 * ONE + PROMO_B9, HELD_AFTER_SLIP - (2 * ONE + PROMO_B9)], [1_195_000, 1_613_000], "คิดมือ");
     const mvd = await movedOfC(); needMoved(mvd.has(B("b1").id) && mvd.has(B("b9").id) && mvd.size === 2, `แถวผล MOVED ของ dC ${mvd.size} (ต้อง b1 b9)`);
     const ids = PENDING_KEYS.map((k) => B(k).id); const s = (await q<{ p: number; r: number }>(`SELECT sum("paidSatang")::int AS p, sum("refundedSatang")::int AS r FROM "TripBooking" WHERE id = ANY($1::text[])`, [ids]))[0];
     const mvPaid = (await q<{ p: number; r: number }>(`SELECT sum("paidSatang")::int AS p, sum("refundedSatang")::int AS r FROM "TripBooking" WHERE id = ANY($1::text[])`, [[...mvd]]))[0];
-    eq([s?.p, s?.r, mvPaid?.p, mvPaid?.r, num((await depRow(D("C"))).sold), num((await depRow(D("T"))).sold) - dTsold0], [2_808_000, 1_613_000, 1_195_000, 0, 0, 3], "กระทบยอด");
+    eq([s?.p, s?.r, mvPaid?.p, mvPaid?.r, num((await depRow(D("C"))).sold), num((await depRow(D("T"))).sold) - dTsold0], [2_808_000, 1_613_000, 1_195_000, 0, 2, 3], "กระทบยอด"); /* ORACLE-EDIT A1.5a3 รอบ 1 (มติ B-1: การจองเอเจนซี่ที่ขายแล้ว ⇒ AGENCY_MONEY_HELD เสมอ · NO_MONEY/settleNoMoneyInTx/ย้าย ปฏิเสธ · งานเลยเส้นตายข้าม): sold dC 0 → 2 (b4) */
     await seatInv(D("C"), "dC"); await seatInv(D("T"), "dT"); for (const id of ids) eq(await moneyInv(id), [], `ค่าคงที่ ${id}`);
   });
   groupLine("MV");

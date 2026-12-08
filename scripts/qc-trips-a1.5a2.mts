@@ -20,6 +20,7 @@ import pg from "pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import { changedOnlyByMainMerge, fromMainMerge } from "./trips-main-merge.mjs";
 import { AGENCY_BALANCE_DRIFT_SQL } from "./trips-agency-invariants.mjs";
+import { A15A3_FILES } from "./trips-lane-a15.mjs"; // ORACLE-EDIT A1.5a3 รอบ 1
 
 const LABEL = "qc-trips-a1.5a2";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -441,7 +442,7 @@ try {
   const src = (f: string) => stripComments(read(f));
   const srcFiles = (dir: string): string[] => { const d = join(ROOT, dir); return existsSync(d) ? readdirSync(d, { recursive: true }).map(String).filter((f) => /\.(ts|tsx)$/.test(f)).map((f) => `${dir}/${f}`) : []; };
   await st("S-1", `[code] ไฟล์ต้องห้ามของ a2 ไม่เปลี่ยน (เทียบ merge-base ${BASE.slice(0, 9)}): ไฟล์ a3/a4 (booking · cancel-departure · money · agency-booking …) · agency อื่น (accounts · allotment · requests · agent-side …) · core/settings · approval · prisma (ไม่มี migration ใน a2) · จอ/ข้อความ · ฟิกซ์เจอร์`, () => {
-    ok(BASE, "ไม่มี session/trips"); const bad = changedFiles(FORBIDDEN_A2); ok(bad.length === 0, `แตะ: ${bad.slice(0, 6).join(", ")}`);
+    ok(BASE, "ไม่มี session/trips"); const bad = changedFiles(FORBIDDEN_A2).filter((f) => !A15A3_FILES.includes(f)); /* ORACLE-EDIT A1.5a3 รอบ 1: ไฟล์ของรอบ a3 ไม่นับ */ ok(bad.length === 0, `แตะ: ${bad.slice(0, 6).join(", ")}`);
   });
   const WRITE_SQL = /(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+"(AgentLedgerEntry|AgentBalance)"/;
   const ORM_LEDGER = /\bagentLedgerEntry\s*\.\s*(create|createMany|createManyAndReturn|update|updateMany|upsert|delete|deleteMany)\s*\(/;
@@ -860,7 +861,7 @@ try {
   };
   await st("V-2", "[service] §15 W-3 นโยบายตามหน่วย (ร้าน C · หน่วย C1 = CREDIT · C2 = PAY_NOW · C3 = WALLET ตั้งชั้น UNIT ผ่านทะเบียน): เติมกระเป๋าเข้า C3 ⇒ ไม่มีคำเตือน · เข้า C1 ⇒ WALLET_TOPUP_NOT_WALLET · summary {unitId: C1} ⇒ CREDIT + CREDIT_LIMIT_ZERO · {unitId: C2} ⇒ PAY_NOW + PAY_NOW_CREDIT_BALANCE (ยอดติดลบ) · ไม่ระบุหน่วย ⇒ POLICY_VARIES_BY_UNIT · บัญชีร้าน A (หน่วยเดียวกันหมด) ⇒ ไม่มีคำเตือนนี้ · วงเงินรายหน่วยตั้งได้ไหม (จด)", async () => {
     AG("agentMoneySummary"); await cSetup(); const acc = await mkAcc("C3U", tC, { unitIds: [uC1, uC2, uC3] });
-    const w3 = V(await svc("recordAgentReceipt", { ...receipt(acc, 1_000, key()), unitId: uC3 }, "oc", tC), "เติม C3"), w1 = V(await svc("recordAgentReceipt", { ...receipt(acc, 1_000, key()), unitId: uC1 }, "oc", tC), "เติม C1");
+    /* ORACLE-EDIT A1.5a3 รอบ 1: เลขอ้างอิงไม่ซ้ำต่อรายการ (a3 เตือน REFERENCE_SEEN เมื่อซ้ำ · ข้อเฉพาะอยู่ที่ a3 P-6) */ const w3 = V(await svc("recordAgentReceipt", { ...receipt(acc, 1_000, key()), unitId: uC3, reference: `TRX-V2-C3-${hex(4)}` }, "oc", tC), "เติม C3"), w1 = V(await svc("recordAgentReceipt", { ...receipt(acc, 1_000, key()), unitId: uC1, reference: `TRX-V2-C1-${hex(4)}` }, "oc", tC), "เติม C1");
     eq([w3.warnings, w1.warnings], [[], ["WALLET_TOPUP_NOT_WALLET"]], "คำเตือนตามหน่วยของรายการ");
     const s1 = V(await svc("agentMoneySummary", { agentAccountId: acc, unitId: uC1 }, "oc", tC), "C1"), s2 = V(await svc("agentMoneySummary", { agentAccountId: acc, unitId: uC2 }, "oc", tC), "C2"), s0 = V(await svc("agentMoneySummary", { agentAccountId: acc }, "oc", tC), "ไม่ระบุ");
     eq([s1.method, (s1.warnings as unknown[]).includes("CREDIT_LIMIT_ZERO"), s2.method, (s2.warnings as unknown[]).includes("PAY_NOW_CREDIT_BALANCE"), (s0.warnings as unknown[]).includes("POLICY_VARIES_BY_UNIT"), (s1.warnings as unknown[]).includes("POLICY_VARIES_BY_UNIT")],

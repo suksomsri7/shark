@@ -33,10 +33,17 @@ export const A15A2_FILES: readonly (readonly [readonly string[], number, number]
   [["src/lib/core/permissions.ts"], 1, 6],
   [[T + "index.ts", A15_WRITER, A15_CORE], 2, 70], // มติ §14 ข้อ 10: agent-ledger-core.ts (ตัวจับข้อ 5) อนุญาตใน a2
 ];
+/** ไฟล์ของรอบ a3 (ผู้สร้าง a3 รอบ 1 · 8b881612e) — ผู้เขียนข้อสอบ A1.5a3 รอบ 1: ข้อขอบเขตของ a1/a2 รู้จักไฟล์เหล่านี้ (TRIPS-PROCESS-LEAN: ไม่มีงบ · ใช้กรองเท่านั้น)
+ *  fromA15Lane / a15ControlOk ไม่ใช้ตารางนี้ (ตัวช่วยเลนของข้อสอบใบอื่นยังวัดเฉพาะ a1) */
+export const A15A3_FILES: readonly string[] = [
+  T + "agency-booking.ts", T + "booking.ts", T + "cancel-departure.ts", T + "agent-ledger.ts", T + "agent-ledger-core.ts", T + "index.ts",
+  A + "agent-money.ts", "src/lib/outbox-consumers.ts", "src/lib/automation/labels.ts",
+];
 /** ไฟล์ข้อสอบ/ตัวช่วยข้อสอบที่แก้ด้วย ORACLE-EDIT ระหว่างใบ A1.5 (ไม่ใช่โค้ดของผู้สร้าง · ใบ §2.4) */
 export const A15_ORACLE: readonly string[] = [
   "scripts/qc-trips-a1.5a1.mts", "scripts/trips-lane-a15.mts", "scripts/qc-trips-a1.5a2.mts", // ผู้เขียนข้อสอบ A1.5a2 รอบ 0
   "scripts/qc-trips-a1.5a3.mts", // ผู้เขียนข้อสอบ A1.5a3 รอบ 0
+  "scripts/qc-trips-t1.6.mts", // ORACLE-EDIT A1.5a3 รอบ 1 (มติ B-1: 8 ข้อของการจองเอเจนซี่บนรอบที่ร้านยกเลิก)
   // ORACLE-EDIT A1.5a1 รอบ 0 (ใบ §2.4 แถว a1.1 · a1.4a1 · a1.4a2)
   "scripts/qc-trips-a1.1.mts", "scripts/qc-trips-a1.4a1.mts", "scripts/qc-trips-a1.4a2.mts", "scripts/qc-trips-a1.2.mts", // ORACLE-EDIT A1.5 (§2.4): ฟิกซ์เจอร์ M-11 ตาม CHECK manual_check
   // ผู้คุม (ใบ §2.4 แถว fitness · ด่านเจ้าของคำสั่งสมุด §5.1)
