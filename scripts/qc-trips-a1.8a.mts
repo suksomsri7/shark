@@ -105,7 +105,7 @@ const HAND = {
   L6: { payable: 785_000, C: 70_000, wht: 2_100, remit: 717_100 }, // พอร์ทัล ส่วนลด 35,000 = 5% ของ base
   Dpp: 52_500, NS30: 31_500, // ง′ · NO_SHOW รับ 210,000
 };
-const STALE_CODES = ["STALE", "STATE_CONFLICT", "PRICE_CHANGED"]; // OE-9: SELL_ERROR_CODES ไม่มี "STALE" — รับรหัสใดก็ได้ในชุดนี้ แต่ reason ต้อง LINK_INVALID
+const STALE_CODES = ["STATE_CONFLICT"]; // OE-9 + มติผู้คุมรอบ 2: STATE_CONFLICT + details.reason LINK_INVALID (ORACLE-EDIT รอบ 2 · เดิมรับ STALE|STATE_CONFLICT|PRICE_CHANGED)
 const BKK = (ymd: string, hm: string) => new Date(`${ymd}T${hm}:00+07:00`);
 const NOW = new Date(TRIPS_AS_OF);
 const at = (ms: number) => ({ now: new Date(NOW.getTime() + ms) });
@@ -684,7 +684,7 @@ try {
     eq(bad, [], "ทุกกรณี");
     const lc = await mkLink("RSC_CTL", "RSC4", { discountBp: 1_000 }); const fc = await pubBook({ a: lc.code }); eq([num((await bk(fc.bookingId)).agentDiscountSatang), (await bk(fc.bookingId)).linkId], [HAND.RS.agentDisc, lc.id], "ตัวควบคุม");
   });
-  await st("RS-4", "[service] [OE-9] จุดที่ 3 ทางบริการ: ถือด้วยลิงก์ → เพิกถอน → confirmTrips ⇒ ok:false รหัส STALE|STATE_CONFLICT|PRICE_CHANGED reason LINK_INVALID · ไม่มีการจอง · ที่ถือ ACTIVE", async () => {
+  await st("RS-4", "[service] [OE-9] จุดที่ 3 ทางบริการ: ถือด้วยลิงก์ → เพิกถอน → confirmTrips ⇒ ok:false STATE_CONFLICT reason LINK_INVALID (มติรอบ 2) · ไม่มีการจอง · ที่ถือ ACTIVE", async () => {
     await needA18(); const l = await mkLink("RSV", "RSC4", { discountBp: 1_000 }); const d = await mkDep(); const h = await svcHold(d, l.id); eq(h.payable, HAND.RS.payable, "ราคาตอนถือ");
     V(await revoke("RSV"), "เพิกถอน"); const r = await svcConfirm(h); codeR(r, STALE_CODES, "หลังเพิกถอน", "LINK_INVALID");
     eq([await countOf(`SELECT count(*)::int AS n FROM "TripBooking" WHERE "departureId" = $1`, [d]), await holdStatus(h.holdIds[0] ?? "")], [0, "ACTIVE"], "ไม่เขียน");
@@ -898,6 +898,15 @@ try {
     eq([perLink(a, "R1")[1], perLink(a, "R1")[3], perLink(a, "R2")[3]], [1, HAND.K.C, 0], "เม.ย.");
     const w = await linkResults({ agentAccountId: ACC.RA, from: "2026-11-01", to: "2027-04-30" }); eq([perLink(w, "R1").slice(0, 4), perLink(w, "R2")[0]], [[2, 2, 4, 2 * HAND.K.C], 1], "ทั้งช่วง");
   });
+  await st("R2-2", `[service] มติผู้คุมรอบ 2 (ORACLE-EDIT): การจองที่ยกเลิกแล้วแต่คอมฯ ที่มีผล > 0 (ง′ ${HAND.Dpp}) นับเป็น "ถึงกำหนด" ตาม travelDate เดิม: บัญชี ANC มี.ค. ⇒ ลิงก์ NCL dueSatang ${HAND.Dpp} · awaitingSatang 0 · แถว CSV ของการจองนั้นมีคอมฯ ที่มีผล ${HAND.Dpp} · ง (A23 เปิด · มีผล 0) ไม่เพิ่ม dueSatang ของ M9L`, async () => {
+    await needA18(); await efSetup(); const v = await linkResults({ agentAccountId: ACC.ANC, from: "2027-03-01", to: "2027-03-31" }); const x = linksOfResult(v).find((r) => r.linkId === LINK.NCL?.id || r.id === LINK.NCL?.id) ?? {};
+    eq([num(x.dueSatang), num(x.awaitingSatang ?? 0)], [HAND.Dpp, 0], "ง′ ถึงกำหนด");
+    const r = await call(al("exportLinkResultsCsv"), shopCtx(), { agentAccountId: ACC.ANC, from: "2027-03-01", to: "2027-03-31" }, N0); const cv = V(r, "CSV"); const csv = String(cv.csv ?? cv.body ?? (typeof r.value === "string" ? r.value : ""));
+    const code = String((await bk(EFB.n1 ?? "")).code); const line = csv.split(/\r?\n/).find((l) => l.replace(/"/g, "").startsWith(`${code},`)) ?? ""; const cells = line.replace(/"/g, "").split(",");
+    ok(line && [String(HAND.Dpp), (HAND.Dpp / 100).toFixed(2)].includes(String(cells[4] ?? "").replace(/[\s฿]/g, "")), `แถว CSV ง′: ${line}`);
+    const m9 = await linkResults({ agentAccountId: ACC.AM9, from: "2027-03-01", to: "2027-03-31" }); const y = linksOfResult(m9).find((r) => r.linkId === LINK.M9L?.id || r.id === LINK.M9L?.id) ?? {};
+    eq(num(y.dueSatang), HAND.NS30 + HAND.K.C, "M9L ถึงกำหนด = NO_SHOW 31,500 + 105,000 (ง = 0 ไม่เพิ่ม)");
+  });
   await st("RR-2", "[service] [OE-8] CSV ต่อการจอง (exportLinkResultsCsv · มี.ค.): แถวของ b1/b2 = [เลขการจอง · วันเดินทาง · ยอดขาย · ส่วนลด · คอมฯ ที่มีผล · สถานะ] ตามลำดับ (สตางค์หรือบาท 2 ตำแหน่ง) · ไม่มีชื่อ/เบอร์ผู้จอง · ไม่มีช่องขึ้นต้น = + @ (กัน CSV injection) · '-' เฉพาะตัวเลข", async () => {
     await needA18(); await rrSetup(); const r = await call(al("exportLinkResultsCsv"), shopCtx(), { agentAccountId: ACC.RA, from: "2027-03-01", to: "2027-03-31" }, N0); const v = V(r, "CSV");
     const csv = String(v.csv ?? v.body ?? (typeof r.value === "string" ? r.value : "")); ok(csv.length > 0, `ไม่มี csv: ${fmt(r)}`);
@@ -1011,16 +1020,16 @@ OE-6  ตัวอ่านผลของลิงก์ (trips/agency-link.ts 
         ⇒ { ok: true, links: [{ linkId, views, bookings, pax, dueSatang, awaitingSatang, discountGivenSatang }], rows: [{ code, travelDate, status, saleSatang, discountSatang, effectiveCommissionSatang }] }
       · rows = ทุกการจองของลิงก์ที่เลือกซึ่ง travelDate อยู่ใน [from, to] (ทุกสถานะ · ค่า effectiveCommissionSatang ตามตัวอ่าน "คอมฯ ที่มีผล")
       · bookings/pax/discountGiven = เฉพาะสถานะมีผล (CONFIRMED PART_PAID PAID TRAVELLED NO_SHOW) ใน rows · views = Σ TripLinkStat.views ที่ day อยู่ใน [from, to]
-      · dueSatang = Σ effective ของ TRAVELLED/NO_SHOW ใน rows · awaitingSatang = Σ effective ของ CONFIRMED/PART_PAID/PAID ใน rows (ข้อสอบไม่ตรึงว่า "รอเดินทาง" ใช้ช่วงหรือไม่ — ฟิกซ์เจอร์ให้ผลเท่ากันทั้งสองแบบ)
+      · dueSatang = Σ effective ของ TRAVELLED/NO_SHOW ใน rows + การจอง CANCELLED ที่ effective > 0 (มติผู้คุมรอบ 2 · ข้อ R2-2) · awaitingSatang = Σ effective ของ CONFIRMED/PART_PAID/PAID ใน rows (ข้อสอบไม่ตรึงว่า "รอเดินทาง" ใช้ช่วงหรือไม่ — ฟิกซ์เจอร์ให้ผลเท่ากันทั้งสองแบบ)
       · คอมฯ ที่มีผล (ตัวเดียว · A1.7 ใช้): HOLD/PENDING/EXPIRED = 0 · CONFIRMED/PART_PAID/PAID/TRAVELLED = C ของแถว · CANCELLED = cancellationOf เดิม (A23 จาก snapshot.commission.clawbackRule:
         CLAWBACK_PRO_RATA ⇒ 0 · NO_CLAWBACK ⇒ C − Cr · refundNonPt = Σ REFUNDED − Σ REFUNDED.passThrough) · NO_SHOW = mulDivHalfUp(C, min(Σ RECEIVED − Σ RECEIVED.passThrough − refundNonPt, payable − P), payable − P)
-      · ช่องว่างในมติ (ถึงผู้คุม): ง′ ที่คอมฯ คงอยู่ 52,500 ไม่อยู่ทั้ง "ถึงกำหนด" และ "รอเดินทาง" ตามนิยามนี้ — ต้องมีมติว่าจ่ายเมื่อไร
+      · มติผู้คุมรอบ 2: ง′ (CANCELLED · คอมฯ คงอยู่ 52,500) นับ "ถึงกำหนด" ทันทีที่ยกเลิกเสร็จ · จัดช่วงตาม travelDate เดิม · แถว CSV แสดงคอมฯ ที่มีผลนั้น
 OE-7  prepareTripConfirm ของ PUBLIC: req.quote.attribution ไม่ส่ง ⇒ แทนด้วยค่าของตะกร้า (ไม่ใช่ error) · ส่ง linkId ไม่ตรงตะกร้า (รวมตะกร้าไม่มีลิงก์) ⇒ VALIDATION reason ATTRIBUTION_MISMATCH
       PUBLIC ส่ง agentDiscountSatang (quoteTrips/holdTrips/confirmTrips) ⇒ VALIDATION reason AGENT_DISCOUNT_NOT_ALLOWED · STAFF ส่ง attribution (holdTrips/bookTripsNow) ⇒ VALIDATION reason ATTRIBUTION_PUBLIC_ONLY
       · quoteTripLine(ctx, line, { linkId }) ของ PUBLIC = ราคาทางลิงก์ (ทางเดียวกับที่ quoteTrips/summaryOf ใช้) · STAFF/AGENT ⇒ ไม่อ่าน linkId
 OE-8  exportLinkResultsCsv(ctx, q เดียวกับ linkResults, opts?) ⇒ { ok: true, csv: string, filename? } · คอลัมน์ 6 ตัวแรกตามลำดับ: เลขการจอง · วันเดินทาง (YYYY-MM-DD) · ยอดขาย (payable) · ส่วนลดจากคอมฯ · คอมฯ ที่มีผล · สถานะ
       · ยอดเป็นสตางค์จำนวนเต็มหรือบาท 2 ตำแหน่ง (ไม่มีสัญลักษณ์อื่น) · ทุกช่องข้อความกัน = + - @ นำหน้า · ไม่มีชื่อ/เบอร์/อีเมลผู้จอง
-OE-9  "STALE เหตุ LINK_INVALID" (§3.3): SELL_ERROR_CODES ไม่มี STALE ⇒ ข้อสอบรับ STATE_CONFLICT (แนะนำ) | PRICE_CHANGED | STALE แต่ reason (details.reason) ต้อง LINK_INVALID
+OE-9  "STALE เหตุ LINK_INVALID" (§3.3): SELL_ERROR_CODES ไม่มี STALE ⇒ มติผู้คุมรอบ 2: STATE_CONFLICT + details.reason LINK_INVALID (ข้อสอบรับรหัสนี้เท่านั้น)
       · ผลทาง trips-book: confirmBookHold ไม่สำเร็จ (ไม่ใช่ DONE) · หน้ายืนยัน (loadBookCheckout) หลังจากนั้น = PRICE_CHANGED { totalSatang: ราคาตรง, heldTotalSatang: ราคาตอนถือ } ด้วยจอเดิม
 OE-10 attributedAgentOf(booking: แถว TripBooking ที่มี tenantId/agentAccountId/linkId) ⇒ string | null (sync หรือ async) — agentAccountId ?? AgentLink(linkId).agentAccountId ของร้านเดียวกัน
 OE-11 ?s: ตะกร้า attribution = { v: 1, linkId?, agentAccountId?, staffUserId?, boundAt (ISO string) } · มีแค่ ?s ก็เขียน attribution (linkId ไม่มี) · ?s ไม่มีผลกับราคา/แถวคอมฯ
