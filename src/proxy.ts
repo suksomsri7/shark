@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { bookLocaleOf } from "@/lib/platform/trips-public-core";
+import { EMBED_HEADER, bookEmbedOf } from "@/lib/platform/trips-embed-pass";
 
 // Next 16: `proxy` แทน `middleware` (ดู AGENTS.md)
 // หน้าที่ Stage A: resolve tenant จาก custom domain / subdomain → header ให้ app อ่าน
@@ -37,22 +38,30 @@ function browserBlockedFromApp(request: NextRequest): boolean {
 // TRIPS W1.5a ▸ หน้าจองสาธารณะ `/book/*`: ส่งภาษาของหน้าให้ root layout ทางหัวคำขอภายใน `x-shark-book-locale` (<html lang> + ไม่ห่อข้อความแอป)
 //   ค่าคิดแบบเดียวกับหน้า (bookLocaleOf · `lang` ซ้ำ ⇒ null เหมือน parseBookQuery) · หัวที่ลูกค้าส่งมาเองถูกลบทุกทางออก (ต่างจาก x-shark-host)
 //   ไม่ใช่ /book และไม่มีหัวขาเข้า ⇒ null ⇒ ทางเดิมทุกบรรทัด (NextResponse.next() / rewrite เดิม · ไม่มีหัว x-middleware-* เพิ่ม) ◂
-function bookRequestHeaders(request: NextRequest): Headers | null {
+//   TRIPS W3.1 ▸ หัว `x-shark-book-embed` (origin ของผู้ฝังที่บัตรผ่าน) ใช้กติกาเดียวกัน: หัวขาเข้าถูกลบทุกทาง (รวมกิ่ง rewrite/เส้นไม่ใช่ /book · N7) · ใส่เฉพาะเมื่อ embed ผ่าน ◂
+function bookRequestHeaders(request: NextRequest, embedOrigin: string | null = null): Headers | null {
   const book = /^\/book(\/|$)/.test(request.nextUrl.pathname);
-  if (!book && !request.headers.has("x-shark-book-locale")) return null;
+  if (!book && !request.headers.has("x-shark-book-locale") && !request.headers.has(EMBED_HEADER)) return null;
   const headers = new Headers(request.headers);
   headers.delete("x-shark-book-locale");
+  headers.delete(EMBED_HEADER);
   if (book) {
     const all = request.nextUrl.searchParams.getAll("lang");
     headers.set("x-shark-book-locale", bookLocaleOf(all.length === 1 ? all[0] : null, request.headers.get("accept-language")));
+    if (embedOrigin) headers.set(EMBED_HEADER, embedOrigin);
   }
   return headers;
 }
 
-export function proxy(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const host = (request.headers.get("host") ?? "").split(":")[0].toLowerCase();
-  const bookHeaders = bookRequestHeaders(request);
+  // TRIPS W3.1 ▸ สาขาเดียว: หน้าจอง `/book/<slug>(/|$)` ที่โหลดใน iframe + บัตรฝังของ slug นั้นตรวจผ่าน (HMAC · Web Crypto · ไม่แตะฐาน — คง WO-0025)
+  //   ⇒ ไม่ส่ง X-Frame-Options + `Content-Security-Policy: frame-ancestors <origin>` + หัวภายในให้ layout (+ เซ็นบัตรใหม่แบบเลื่อน J4)
+  //   อย่างอื่นทุกกรณี (ไม่ใช่ iframe · ไม่มี/บัตรผิด · ร้านอื่น · backoffice · my?do=) ⇒ embed = null ⇒ ทางเดิมทุกตัวอักษร ◂
+  const embed = host === "backoffice.shark.in.th" ? null : await bookEmbedOf({ pathname: request.nextUrl.pathname, hasDo: request.nextUrl.searchParams.has("do"), dest: request.headers.get("sec-fetch-dest"), cookie: (name) => request.cookies.get(name)?.value }, process.env.SESSION_SECRET, Math.floor(Date.now() / 1000));
+  const bookHeaders = bookRequestHeaders(request, embed ? embed.origin : null);
   const res = bookHeaders ? NextResponse.next({ request: { headers: bookHeaders } }) : NextResponse.next();
+  if (embed?.setCookie) res.headers.append("Set-Cookie", embed.setCookie);
   // CRM C2.6 ▸ ฟอร์มสาธารณะ `/f/<token>` ต้องฝังใน iframe บนเว็บของร้านได้ (โค้ดฝังของหน้า `/crm/settings/forms`)
   //   ⇒ เส้นทางนี้ **เท่านั้น** ที่ไม่ส่ง `X-Frame-Options: DENY` · เส้นอื่นทั้งระบบ (รวม `/app/*`) ยัง DENY เหมือนเดิม
   //   (มติผู้คุมงาน 24 ก.ย. ข้อ 10 · ข้อสอบ C2.6-S6.8 + C2.6W-S6.5 ให้เบราว์เซอร์จริงเป็นผู้ตัดสิน) ◂
@@ -78,11 +87,12 @@ export function proxy(request: NextRequest) {
     url.search = "";
     return applySecurity(bookHeaders ? NextResponse.rewrite(url, { request: { headers: bookHeaders } }) : NextResponse.rewrite(url), framable, publicDoc);
   }
-  return applySecurity(res, framable, publicDoc);
+  return applySecurity(res, framable, publicDoc, embed ? embed.origin : null);
 }
 
-function applySecurity(res: NextResponse, framable = false, publicDoc = false) {
-  if (!framable) res.headers.set("X-Frame-Options", "DENY");
+function applySecurity(res: NextResponse, framable = false, publicDoc = false, embedOrigin: string | null = null) {
+  if (embedOrigin) res.headers.set("Content-Security-Policy", `frame-ancestors ${embedOrigin}`);
+  else if (!framable) res.headers.set("X-Frame-Options", "DENY");
   res.headers.set("X-Content-Type-Options", "nosniff");
   res.headers.set("Referrer-Policy", publicDoc ? "no-referrer" : "strict-origin-when-cross-origin");
   if (publicDoc) res.headers.set("X-Robots-Tag", "noindex, nofollow");

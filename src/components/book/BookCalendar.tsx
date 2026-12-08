@@ -33,15 +33,17 @@ function dayLabel(t: BookT, d: BookDayVM, fullDate: string): string {
 }
 const DAY_COUNT = "break-words text-sm leading-tight text-[color:var(--color-ink-soft)]";
 
-type Props = { vm: BookProductVM; carry: BookCarry };
+/** TRIPS W3.1 ▸ ปฏิทินฝัง (`/cal`): dayTarget = เปิดวันในแท็บใหม่ · monthHrefOf = ลิงก์เดือนอยู่ในเฟรม — ไม่ส่ง ⇒ HTML เดิมทุกตัวอักษร ◂ */
+type Props = { vm: BookProductVM; carry: BookCarry; dayTarget?: "_blank"; monthHrefOf?: (month: string) => string };
 
-export function BookCalendar({ vm, carry }: Props) {
+export function BookCalendar({ vm, carry, dayTarget, monthHrefOf }: Props) {
   const t = bookT(vm.locale);
   const names = bookDateNames(vm.locale);
   const shop = vm.shop.slug;
   const slug = vm.product.slug;
   const dayHref = (date: string) => bookHref(shop, slug, { lang: carry.lang, a: carry.a, m: vm.month, d: date });
-  const monthHref = (month: string) => bookHref(shop, slug, { lang: carry.lang, a: carry.a, m: month });
+  const monthHref = monthHrefOf ?? ((month: string) => bookHref(shop, slug, { lang: carry.lang, a: carry.a, m: month }));
+  const newTab = dayTarget ? { target: dayTarget, rel: "noopener" } : {}; // ไม่ส่ง ⇒ ไม่มีคีย์ใน props (RSC ไม่มี "$undefined" · HTML เดิมทุกไบต์)
   const listed = vm.weeks.flatMap((w) => w.flatMap((d) => (d !== null && dayHasDeparture(d.state) ? [d] : [])));
 
   return (
@@ -91,6 +93,7 @@ export function BookCalendar({ vm, carry }: Props) {
                         data-state={d.state}
                         data-selected={d.selected ? "true" : "false"}
                         href={dayHref(d.date)}
+                        {...newTab}
                         aria-current={d.selected ? "date" : undefined}
                         aria-label={dayLabel(t, d, formatYmd(d.date, names))}
                         title={formatYmd(d.date, names)}
@@ -124,6 +127,7 @@ export function BookCalendar({ vm, carry }: Props) {
                 data-state={d.state}
                 data-selected={d.selected ? "true" : "false"}
                 href={dayHref(d.date)}
+                {...newTab}
                 aria-current={d.selected ? "date" : undefined}
                 aria-label={dayLabel(t, d, formatYmd(d.date, names))}
                 className={`group ${CELL} ${AS_CHIP}`}

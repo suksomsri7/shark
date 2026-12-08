@@ -1,0 +1,81 @@
+// ─────────────────────────────────────────────────────────────
+// platform/trips-embed-script.ts — เนื้อ `/embed.js` (ร้านวางบนเว็บตัวเอง) + สคริปต์อินไลน์ในเฟรม · RUN TRIPS W3.1 (ใบ M1 M2 M5 M6 M7 + มติผู้คุมรอบ 1 J2 J3 N3 N8)
+//
+// 🔴 `/embed.js` = สตริงคงที่ไฟล์เดียว: ไม่อ่านฐาน ไม่รับพารามิเตอร์ ⇒ ไบต์เดียวกันทุกคำขอ (เดาร้านไม่ได้) · URL คงที่ตลอด · โปรโตคอล v:1 (แตกหัก ⇒ /embed.v2.js)
+// 🔴 ES2017 วานิลลา · ไม่มี innerHTML/eval/Function(/document.write · ข้อความทุกตัวผ่าน textContent · data-* ไม่ผ่านรูป ⇒ ทิ้งเงียบ
+// 🔴 URL ทุกตัวสร้างด้วย URL/URLSearchParams บน origin ของ script.src เท่านั้น (ชี้โดเมนอื่นไม่ได้)
+// 🔴 postMessage (M6 · J2): {ns:"shark-trips", v:1, type:"ready"|"resize", h?} เท่านั้น — ไม่มี URL/token/ชื่อ/เบอร์/ยอด · ไม่มีชนิด blocked
+//    ฝั่ง embed.js รับเมื่อ e.origin === origin ของ script.src และ e.source === contentWindow ของเฟรมของตัวเอง และคีย์/ค่าตรงรูปทุกช่อง (อ่านทีละช่อง ไม่ spread)
+//    สัญญาณเดียวของ "ฝังไม่ได้" = ไม่ได้ ready ใน 6 วิ ⇒ ลิงก์เปิดหน้าจองในแท็บใหม่ (ลิงก์สาธารณะ เปิดได้เสมอ)
+// ─────────────────────────────────────────────────────────────
+
+/** ชื่อโปรโตคอลของข้อความ */
+export const EMBED_NS = "shark-trips";
+export const EMBED_PROTOCOL_V = 1;
+/** ไม่ได้ ready ภายในเท่านี้ ⇒ ลิงก์แท็บใหม่ (J2) */
+export const EMBED_READY_TIMEOUT_MS = 6000;
+export const EMBED_H_MIN = 120;
+export const EMBED_H_MAX = 20000;
+
+/** เนื้อ `/embed.js` (ส่งตรงตามนี้ทุกไบต์) */
+export const EMBED_SCRIPT = `/*! SHARK booking embed v1 */
+(function(){"use strict";
+var s=document.currentScript;if(!s||!s.src)return;
+var O;try{O=new URL(s.src).origin}catch(x){return}
+var D=document,W=window,ds=s.dataset||{},SL=/^[a-z0-9][a-z0-9-]{0,62}$/,CD=/^[A-Za-z0-9_-]{1,32}$/,YM=/^\\d{4}-\\d{2}-\\d{2}$/;
+function ok(re,v){return typeof v==="string"&&re.test(v)?v:""}
+var shop=ok(SL,ds.shop);if(!shop)return;
+var prod=ok(SL,ds.product),mode=ds.mode==="page"||ds.mode==="calendar"?ds.mode:"button",lang=ds.lang==="th"||ds.lang==="en"?ds.lang:"";
+var q={lang:lang,a:ok(CD,ds.agent),s:ok(CD,ds.staff),d:ok(YM,ds.date)};
+var ui=lang||(/^th/i.test(D.documentElement.lang||navigator.language||"")?"th":"en");
+var T=ui==="th"?{b:"จองเลย",o:"เปิดหน้าจองในแท็บใหม่",c:"ปิด",t:"หน้าจอง"}:{b:"Book now",o:"Open the booking page in a new tab",c:"Close",t:"Booking"};
+var lb=typeof ds.label==="string"?ds.label.trim().slice(0,40):"";
+function url(p,x){var u=new URL(p,O),k;for(k in x)if(x[k])u.searchParams.set(k,x[k]);return u.href}
+var direct=url("/book/"+shop+(prod?"/t/"+prod:""),q);
+var src=url("/book/"+shop+"/embed",{o:W.location.origin,p:prod,mode:mode,lang:q.lang,a:q.a,s:q.s,d:q.d});
+var F=[];
+function el(n,css){var e=D.createElement(n);if(css)e.style.cssText=css;return e}
+function link(){var a=el("a","display:inline-block;padding:12px 0;font:inherit;color:inherit;text-decoration:underline");a.href=direct;a.target="_blank";a.rel="noopener";a.textContent=T.o;return a}
+function frame(fit,css,onfail){var f=el("iframe",css);f.src=src;f.title=T.t;f.referrerPolicy="strict-origin";f.setAttribute("referrerpolicy","strict-origin");
+var r={f:f,fit:fit,ok:0};F.push(r);setTimeout(function(){if(!r.ok)onfail()},${EMBED_READY_TIMEOUT_MS});return r}
+function drop(r){var i=F.indexOf(r);if(i>=0)F.splice(i,1)}
+W.addEventListener("message",function(e){if(e.origin!==O)return;var d=e.data,i,r=null,k;
+if(!d||typeof d!=="object"||Array.isArray(d))return;k=Object.keys(d);
+for(i=0;i<k.length;i++)if(k[i]!=="ns"&&k[i]!=="v"&&k[i]!=="type"&&k[i]!=="h")return;
+if(d.ns!=="${EMBED_NS}"||d.v!==${EMBED_PROTOCOL_V})return;
+for(i=0;i<F.length;i++)if(F[i].f.contentWindow===e.source)r=F[i];if(!r)return;
+if(d.type==="ready"&&k.length===3){r.ok=1}
+else if(d.type==="resize"&&k.length===4){var h=d.h;if(typeof h!=="number"||h!==Math.floor(h)||h<${EMBED_H_MIN}||h>${EMBED_H_MAX})return;if(r.fit)r.f.style.height=h+"px"}});
+var at=s.parentNode;if(!at)return;
+function put(n){at.insertBefore(n,s.nextSibling)}
+if(mode!=="button"){var box=el("div","width:100%;min-width:320px"),r=frame(1,"display:block;width:100%;min-width:320px;height:600px;border:0",function(){drop(r);box.textContent="";box.appendChild(link())});box.appendChild(r.f);put(box);return}
+var b=el("button","display:inline-block;padding:12px 20px;border:0;border-radius:10px;background:#0b132b;color:#fff;font:inherit;font-weight:600;cursor:pointer");
+b.type="button";b.textContent=lb||T.b;put(b);
+b.addEventListener("click",function(){
+var ov=el("div","position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:12px;box-sizing:border-box");
+ov.setAttribute("role","dialog");ov.setAttribute("aria-modal","true");ov.setAttribute("aria-label",T.t);
+var pane=el("div","position:relative;width:100%;max-width:960px;height:100%;background:#fff;border-radius:12px;overflow:hidden;display:flex;flex-direction:column");
+var x=el("button","align-self:flex-end;min-width:44px;min-height:44px;border:0;background:transparent;font-size:24px;line-height:1;cursor:pointer;color:#111");
+x.type="button";x.textContent="\\u00d7";x.setAttribute("aria-label",T.c);
+var body=el("div","flex:1;min-height:0;padding:0 16px 16px;box-sizing:border-box");
+var r=frame(0,"display:block;width:100%;height:100%;border:0",function(){drop(r);body.textContent="";body.appendChild(link())});
+var ov0=D.body.style.overflow;
+function close(){drop(r);D.removeEventListener("keydown",esc,true);if(ov.parentNode)ov.parentNode.removeChild(ov);D.body.style.overflow=ov0;b.focus()}
+function esc(e){if(e.key==="Escape"){e.preventDefault();close()}}
+x.addEventListener("click",close);ov.addEventListener("click",function(e){if(e.target===ov)close()});D.addEventListener("keydown",esc,true);
+body.appendChild(r.f);pane.appendChild(x);pane.appendChild(body);ov.appendChild(pane);D.body.appendChild(ov);D.body.style.overflow="hidden";x.focus()})
+})();
+`;
+
+/**
+ * สคริปต์อินไลน์ในเฟรม (M5 · J3 · N3) — `origin` ต้องผ่านรูปแล้ว (ผู้เรียกตรวจซ้ำ) · ใส่ด้วย JSON.stringify + escape `<`
+ * ResizeObserver → parent.postMessage(…, origin ตรงตัว · ห้าม "*") เมื่อสูงเปลี่ยน ≥ 2 px · ≤ 8 ครั้ง/วิ · ส่ง ready ตอนโหลด · ไม่มี message listener
+ * แถบ "เปิดในแท็บใหม่" อ่าน location.href ตอนกด (J3) · ลิงก์ที่มี `do=` (ยกเลิกเอง/ยืนยันเบอร์) เปิดแท็บใหม่ (N3)
+ */
+export function embedFrameScript(origin: string): string {
+  const o = JSON.stringify(origin).replace(/</g, "\\u003c");
+  return `(function(o){var P=parent;if(P===window)return;var d=document,e=d.documentElement,h=0,L=0,q=0,b=d.querySelector("[data-book-embed-bar]");function S(m){P.postMessage(m,o)}function M(){q=0;var n=Math.ceil(e.getBoundingClientRect().height),w=Date.now();if(Math.abs(n-h)<2)return;if(w-L<125){q=1;setTimeout(M,125-w+L);return}h=n;L=w;S({ns:"${EMBED_NS}",v:${EMBED_PROTOCOL_V},type:"resize",h:n})}function R(){if(!q){q=1;requestAnimationFrame(M)}}function U(){if(b)b.href=location.href}U();d.addEventListener("click",function(v){var a=v.target&&v.target.closest?v.target.closest("a[href]"):null;if(!a)return;if(a===b){U();return}try{if(new URL(a.href).searchParams.has("do")){a.target="_blank";a.rel="noopener"}}catch(x){}},true);if(b)b.addEventListener("auxclick",U);if(typeof ResizeObserver==="function")new ResizeObserver(R).observe(e);addEventListener("load",R);S({ns:"${EMBED_NS}",v:${EMBED_PROTOCOL_V},type:"ready"});R()})(${o})`;
+}
+
+/** CSS ของกิ่งฝัง: ให้ความสูงตามเนื้อหา (ไม่ยึดความสูงเฟรม) ⇒ วัดแล้วย่อ/ขยายได้ */
+export const EMBED_FRAME_CSS = "html,body{height:auto!important;min-height:0!important}[data-book-shell]{min-height:0!important}";

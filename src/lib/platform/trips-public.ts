@@ -57,6 +57,7 @@ import {
   clientIpFromHeaders,
   dayCellOf,
   embedDomainsOf,
+  embedOriginAllowed,
   frameAncestorsOf,
   isBookMonth,
   isBookYmd,
@@ -342,7 +343,7 @@ export async function bookPageGate(input: BookGateInput, opts?: BookOpts): Promi
 const FRAME_NONE = (): { frameAncestors: string; domains: string[] } => ({ frameAncestors: frameAncestorsOf(null), domains: [] });
 /**
  * นโยบายฝังของหน่วย (ค่าตั้ง trips.public.embedDomains) — หน่วยไม่ใช่หน่วยทัวร์ ACTIVE ของร้าน ACTIVE นั้น / อ่านค่าตั้งไม่ได้ ⇒ 'none'
- * 🔴 ยังไม่ต่อเข้าหัว HTTP ในใบนี้ (หน้า /book ยังฝังไม่ได้ — proxy ส่ง X-Frame-Options DENY)
+ * TRIPS W3.1 ▸ ใช้ตอนออกบัตรฝัง (openBookEmbed) — หัว HTTP ตั้งที่ proxy จากบัตร (proxy ไม่แตะฐาน) ◂
  */
 export async function bookFramePolicy(ref: { tenantId: string; unitId: string }): Promise<{ frameAncestors: string; domains: string[] }> {
   try {
@@ -591,7 +592,7 @@ export async function openBookShop(
  * 🔴 ไม่พบ / ถูกจำกัด / โหลดหน้าไม่ได้ ⇒ ไม่มีการนับ (คำสั่งนับรันหลัง VM พร้อมเท่านั้น)
  */
 export async function openBookProduct(
-  input: { shop: unknown; productSlug: unknown; query?: unknown; acceptLanguage?: unknown; clientKey: string | null; countView?: boolean },
+  input: { shop: unknown; productSlug: unknown; query?: unknown; acceptLanguage?: unknown; clientKey: string | null; countView?: boolean; channel?: BookPublicChannel },
   opts?: BookOpts,
 ): Promise<{ ok: true; vm: BookProductVM; carry: BookCarry } | OpenFail> {
   const i: Record<string, unknown> = isRec(input) ? input : {};
@@ -638,8 +639,43 @@ export async function openBookProduct(
   }
   const link = await bindLink(r.shop.tenantId, p.productId, q.a);
   liveRefs.set(vm, { tenantId: r.shop.tenantId, productId: p.productId }); // TRIPS W1.5b ▸ ลายเซ็นของหน้า (bookLiveRefOf) — id ไม่ออกนอกฝั่งเซิร์ฟเวอร์ ◂
-  if (i.countView !== false) await countBookView({ tenantId: r.shop.tenantId, unit: p.unit, channel: "WEB", clientKey, link, now }, opts);
+  // TRIPS W3.1 ▸ M9: หน้าที่โหลดในเฟรมฝัง (หัวภายในจาก proxy) นับช่อง EMBED — นับเฉพาะการโหลดเอกสาร (J3) ◂
+  const channel: BookPublicChannel = i.channel === "EMBED" ? "EMBED" : "WEB";
+  if (i.countView !== false) await countBookView({ tenantId: r.shop.tenantId, unit: p.unit, channel, clientKey, link, now }, opts);
   return { ok: true, vm, carry: { lang: q.lang, a: link !== null ? q.a : null } };
+}
+
+// ═══════════════ TRIPS W3.1 ▸ ทางเข้าเฟรมฝัง (ใบ W3.1 M3 · มติผู้คุมรอบ 1 N8) ◂ ═══════════════
+/**
+ * ฝังได้ไหม: ไม่รู้ว่าใคร ⇒ ไม่ · ร้าน/สินค้าไม่พบ ⇒ ถังเดา (miss) แล้วไม่ · ด่านอ่านของร้านไม่ผ่าน ⇒ ไม่ · แล้วจึงอ่านนโยบาย
+ * มีสินค้า ⇒ นโยบายของหน่วยของสินค้านั้น · ไม่มี (หน้าร้าน) ⇒ หน่วยทัวร์ใดของร้านที่อนุญาต origin นี้ · ผลไม่ผ่านไม่บอกเหตุ (รูปเดียว)
+ */
+export async function openBookEmbed(
+  input: { shop: unknown; product: unknown; origin: unknown; clientKey: string | null },
+  opts?: BookOpts,
+): Promise<{ ok: true; slug: string; productSlug: string | null } | { ok: false }> {
+  const no = { ok: false as const };
+  const i: Record<string, unknown> = isRec(input) ? input : {};
+  const clientKey = typeof i.clientKey === "string" && CLIENT_KEY_RE.test(i.clientKey) ? i.clientKey : null;
+  if (clientKey === null) return no;
+  const r = await resolveBookShop(i.shop);
+  if (!r.ok) {
+    await miss(clientKey, opts);
+    return no;
+  }
+  const want = typeof i.product === "string" && i.product !== "" ? i.product : null;
+  const p = want === null ? null : await visibleProduct(r.shop, want);
+  if (want !== null && !p) {
+    await miss(clientKey, opts);
+    return no;
+  }
+  const g = await bookPageGate({ tenantId: r.shop.tenantId, unit: null, productId: null, clientKey, channel: "EMBED", linkCode: null }, opts);
+  if (!g.ok) return no;
+  for (const u of p ? [p.unit] : r.shop.units) {
+    const pol = await bookFramePolicy({ tenantId: r.shop.tenantId, unitId: u.id });
+    if (embedOriginAllowed(i.origin, pol.domains)) return { ok: true, slug: r.shop.slug, productSlug: p ? p.productSlug : null };
+  }
+  return no;
 }
 
 // ═══════════════ TRIPS W1.5b ▸ ที่ว่างสด (ใบ W1.5 §1.3 §3.1 §3.2) ◂ ═══════════════
