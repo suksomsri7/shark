@@ -509,7 +509,7 @@ export async function countPending(ctx: Ctx, m: MembershipCtx & { userId: string
       const step = steps.find((s) => s.policyId === r.policyId && s.order === r.currentStepOrder);
       if (step && canDecideStep(m, step, { unitId: r.unitId })) hidden.add(d.requestId);
     }
-    n -= hidden.size;
+    n = Math.max(0, n - hidden.size); // สองคิวรีอ่านคนละจังหวะ — คำขอเลื่อนขั้นระหว่างนั้นต้องไม่ทำให้ติดลบ
   }
   return n;
 }

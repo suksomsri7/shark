@@ -16,3 +16,17 @@ Tree `/root/projects/shark-hr` · branch `wip/hr-home-v2` = ff to oracle e5132dd
 
 ## Follow-ups
 - countPending's extra query reads every decision of the viewer on PENDING requests (no take); size = viewer's own decisions on open requests — small in practice, not measured.
+
+## Fix round (controller ruling after code review · ACCEPT WITH FOLLOW-UPS · 8 Dec)
+- `approval/service.ts` countPending: `n = Math.max(0, n - hidden.size)` inside the HOME-V2 ข้อ 1 hunk (a step advance between the two queries cannot make it negative).
+- `qc-home-sales.mts` (ORACLE-EDIT review F2): owner's `cardWord` positive control is now scored check **CW0** (was an info line) ⇒ suite total 206.
+- `qc-hr-home-v2.mts` (ORACLE-EDIT review F1): A10–A12, fixture created after the A0–A8 snapshot (those numbers unchanged):
+  - A10 named STAFF Y decided step 1 of 3 requests whose step 2 is a MANAGER rule ⇒ not subtracted · Y = 2
+  - A11 MANAGER [A] decided step 1 of 4 branch-B requests ⇒ not subtracted · 26
+  - A12 one request at step 3 with Z's decisions at steps 1 and 2 ⇒ subtracted once · Z = 2
+- **Teeth proof** (uncommitted mutations, file restored from a byte copy, `cmp` clean):
+  - drop the `canDecideStep` test ⇒ A10 ❌ (countPending 0 vs 2) · A11 ❌ (22 vs 26) · 21/23
+  - Set → array (no de-duplication) ⇒ A12 ❌ (countPending 1 vs 2) · 22/23
+- Results: qc-hr-home-v2 23/23 forced + 23/23 unforced (residue none) · qc-home-sales 206/206 (CW0 ✅) · qc-home-no-calendar 13/13 · server PID gone, 3271 closed · qc-approval 16/16 · qc-approval-wiring 7/7 · qc-approval-edit 12/12.
+- Typecheck: exit 2 — all 270 errors in the gitignored generated `.next/dev/types/routes.d.ts`, torn by the :3271 dev run (validator.ts removed before the run per brief); routes.d.ts NOT removed (not authorized) — awaiting controller.
+- Follow-ups (not in this round): index on ApprovalDecision(tenantId, decidedById) · HR hub list cap 100 vs uncapped card · unused `dashboardSummary`.

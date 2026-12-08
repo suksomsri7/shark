@@ -265,7 +265,7 @@ try {
     const h = await get("/app", v.a.cookie);
     const s = v.sees;
     const st = `status ${h.status}`;
-    if (v.name === "owner") info(`owner: the LEAVE card detector (cardWord) sees the real card — ${cardWord(h.text, "ใบลารออนุมัติ") ? "yes" : "NO"} (positive control of the HOME-V2 edit · not scored)`); // ORACLE-EDIT (HR HOME-V2 item 2) ◂
+    if (v.name === "owner") chk("CW0 owner: the LEAVE card detector (cardWord) sees the real card (positive control of the label-absent checks)", cardWord(h.text, "ใบลารออนุมัติ"), "cardWord ไม่พบการ์ดใบลาในหน้าเจ้าของ"); // ORACLE-EDIT (HR HOME-V2 item 2) ◂ // ORACLE-EDIT (HR HOME-V2 review F2, controller 8 Dec): scored, was info ◂
     chk(`P1 ${v.name}: /app 200 + หน้าแรกเต็ม (รายการตามวัน · ไม่ใช่แบบจำกัด)`, h.status === 200 && h.html.includes("รายการตามวัน") && !h.html.includes("home-limited"), st);
 
     // มติ 1 + 2 — ยอดขาย

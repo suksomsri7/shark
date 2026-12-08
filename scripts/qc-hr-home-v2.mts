@@ -24,6 +24,9 @@ const CHECKS: Def[] = [
   D("A6", "F1", "CG", "[control] manager with unitAccess [] (decided nothing): card = countPending = listPending.length = 17"),
   D("A7", "F1", "CG", "[control] staff with HR keys (hr.leave.read+decide) · payroll viewer (hr.payroll.read) · plain member · the employee themself: card = countPending = listPending.length = 0"),
   D("A8", "F1", "CG", "[control] other tenant: its owner's card on its own shop = countPending = listPending.length = 8"),
+  D("A10", "F1", "CG", "[review F1] named STAFF approver Y decided step 1 of 3 requests whose current step 2 is a MANAGER rule Y cannot decide: not subtracted — card = countPending = listPending.length = 2 (the 2 waiting for Y at step 1)"), // ORACLE-EDIT (HR HOME-V2 review F1, controller 8 Dec) ◂
+  D("A11", "F1", "CG", "[review F1] MANAGER limited to [A] who decided step 1 of 4 branch-B requests he cannot decide at step 2: not subtracted — card = countPending = listPending.length = 26"), // ORACLE-EDIT (HR HOME-V2 review F1, controller 8 Dec) ◂
+  D("A12", "F1", "CR", "[review F1] one request at step 3 carrying two earlier decisions (steps 1 and 2) by named STAFF Z, who is eligible at step 3: subtracted once — card = countPending = listPending.length = 2"), // ORACLE-EDIT (HR HOME-V2 review F1, controller 8 Dec) ◂
   D("A9", "F1", "CG", "[static · control] countPending stays light: no listPending call and no approvalRequest.findMany / findFirst without a select (no full request rows)"),
   D("L0", "F2", "CG", "[control] the leave approvals list (pendingLeaves + leaveListScopeOf) gives the fixture numbers: owner 16 · \"*\" 16 · [] 16 · manager \"*\" 16 · [A] 7 · [B] 10 · manager [A] 7 · [A,B] 14 · other shop's owner 20"),
   D("L1", "F2", "CR", "STAFF hr.leave.read limited to branch A: card \"ใบลารออนุมัติ\" = list = 7 (home A 4 + borrowed into A over the leave's fromDate 3; not branch B, not unassigned, not the other shop's employee tagged with A's unit id)"),
@@ -181,6 +184,28 @@ try {
     chk("A7", !off.length, "0 · 0 · 0 for each", off.join(" | ") || "ok");
   }
   chk("A8", same("O2", 8), "card = countPending = listPending = 8", fmt("O2"));
+
+  // ── review F1: cases a naive "subtract every earlier decision" gets wrong (created after S, so A0–A8 numbers are unchanged) ── // ORACLE-EDIT (HR HOME-V2 review F1, controller 8 Dec) ◂
+  {
+    const MA2 = await fx.mkUser(T, "ma2", "QC ผจก A2", "MANAGER", [uA], {}); // ORACLE-EDIT (HR HOME-V2 review F1, controller 8 Dec) ◂
+    const SY = await fx.mkUser(T, "sy", "QC พนักงาน Y", "STAFF", ["*"], { "approval.request.decide": true }); // ORACLE-EDIT (HR HOME-V2 review F1, controller 8 Dec) ◂
+    const SZ = await fx.mkUser(T, "sz", "QC พนักงาน Z", "STAFF", ["*"], { "approval.request.decide": true }); // ORACLE-EDIT (HR HOME-V2 review F1, controller 8 Dec) ◂
+    const pYM = await policy(T, "ym", [{ role: "OWNER", user: SY.id }, { role: "MANAGER" }]); // ORACLE-EDIT (HR HOME-V2 review F1, controller 8 Dec) ◂
+    await group(T, pYM, 3, 2, null, SY.id); // (a) Y decided step 1 · step 2 = MANAGER rule Y cannot decide // ORACLE-EDIT (HR HOME-V2 review F1, controller 8 Dec) ◂
+    await group(T, pYM, 2, 1, null, null); //  (a) waiting for Y at step 1 // ORACLE-EDIT (HR HOME-V2 review F1, controller 8 Dec) ◂
+    const pBB = await policy(T, "bb", [{ role: "MANAGER" }, { role: "MANAGER" }]); // ORACLE-EDIT (HR HOME-V2 review F1, controller 8 Dec) ◂
+    await group(T, pBB, 4, 2, uB, MA2.id); // (b) branch B · MA2 [A] decided step 1 · cannot decide step 2 // ORACLE-EDIT (HR HOME-V2 review F1, controller 8 Dec) ◂
+    await group(T, pBB, 2, 1, uA, null); //  (b) branch A at step 1 · MA2 can decide // ORACLE-EDIT (HR HOME-V2 review F1, controller 8 Dec) ◂
+    const pZZ = await policy(T, "zz", [{ role: "OWNER", user: SZ.id }, { role: "OWNER", user: SZ.id }, { role: "OWNER", user: SZ.id }]); // ORACLE-EDIT (HR HOME-V2 review F1, controller 8 Dec) ◂
+    await group(T, pZZ, 1, 3, null, SZ.id); // (c) Z decided step 1 … // ORACLE-EDIT (HR HOME-V2 review F1, controller 8 Dec) ◂
+    const zr = (await P.approvalRequest.findFirst({ where: { tenantId: T, policyId: pZZ, currentStepOrder: 3 }, select: { id: true } })) as { id: string }; // ORACLE-EDIT (HR HOME-V2 review F1, controller 8 Dec) ◂
+    await P.approvalDecision.create({ data: { tenantId: T, requestId: zr.id, stepOrder: 2, decidedById: SZ.id, decision: "APPROVED" } }); // (c) … and step 2 // ORACLE-EDIT (HR HOME-V2 review F1, controller 8 Dec) ◂
+    await group(T, pZZ, 2, 1, null, null); //  (c) waiting for Z at step 1 // ORACLE-EDIT (HR HOME-V2 review F1, controller 8 Dec) ◂
+    for (const [n, w] of Object.entries({ SY, MA2, SZ })) S[n] = await tri(w); // ORACLE-EDIT (HR HOME-V2 review F1, controller 8 Dec) ◂
+    chk("A10", same("SY", 2), "card = countPending = listPending = 2", fmt("SY")); // ORACLE-EDIT (HR HOME-V2 review F1, controller 8 Dec) ◂
+    chk("A11", same("MA2", 26), "card = countPending = listPending = 26", fmt("MA2")); // ORACLE-EDIT (HR HOME-V2 review F1, controller 8 Dec) ◂
+    chk("A12", same("SZ", 2), "card = countPending = listPending = 2", fmt("SZ")); // ORACLE-EDIT (HR HOME-V2 review F1, controller 8 Dec) ◂
+  } // ORACLE-EDIT (HR HOME-V2 review F1, controller 8 Dec) ◂
 
   // ═══ item 4 ═══
   const ctxOf = (w: Who) => ({ tenantId: w.tenantId, systemId: w.tenantId === T ? hr : hr2 });
