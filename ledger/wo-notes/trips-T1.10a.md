@@ -21,3 +21,12 @@
 - CSV windows-874: ตามตัวอ่านหอ ⇒ รอบ d จอบอก "บันทึกเป็น CSV UTF-8 หรือ .xlsx"
 - migration ใช้เลขเวลาเดียวกับเลน 4 (`20270205000000_agency_a16`) — ชื่อไม่ชน · ลำดับตามตัวอักษร agency → trips · คนละตาราง · คอลัมน์ NOT NULL ใหม่ไม่มีค่าเริ่ม ⇒ ทุกฐานต้อง `count(*) "TripImportBatch" = 0` ก่อนลง (ฐานเลน 1 = 0 ✓)
 - ไม่ได้ทดสอบไฟล์จาก Excel/Google Sheets จริง · 500 แถวต่อชุด ≈ 5 คำขอ (≤ 100 แถว/≤ 20 วิ ต่อคำขอ)
+
+## รอบแก้ (มติผู้คุม รอบ 3 · N1–N6 + MINOR) · ผลรัน `/root/trips-runs/l1-t110a-b2/`
+- **N1** ลายนิ้วมือสินค้าจดใน `meta.print` ของแถวตอน DONE/FAILED · ตัวกั้นอ่านค่าล่าสุดจากแถว (ไม่อ่าน `createdRefs`) ⇒ ย้อนชุด PRODUCTS ที่ค้าง APPLYING ได้
+- **N2** หยุดย้อน (`haltUndo`): CAS UNDOING → APPLIED · `lastError {haltedAt, undone, remaining, blockers}` · audit `trips.import.undo_halted` · ข้อความบอกว่าย้อนไปแล้วกี่รายการ เหลือกี่รายการ · ใช้ทั้งตอนบริการปฏิเสธกลางทาง ตอนเจอตัวกั้นหลังกู้แถวค้าง และตอนเรียกซ้ำบนชุด UNDOING ที่ claim หมดอายุ · ชุดค้าง APPLYING ที่ถูกหยุด ⇒ committedAt = ตอนหยุด
+- **N3** slug สินค้าใหม่ = `imp-<TripImportRow.id>` · ตัวค้นไม่รับ ARCHIVED · เปิดชุดกลับย้ายแถวรอบก่อนไป batchId ประวัติ `<batchId>~<version>` (ไม่ลบ · ไม่ต้องมีคอลัมน์ใหม่ ⇒ **ไม่มี migration เพิ่ม**) · ลบตามกำหนดล้างแถวประวัติด้วย
+- **N4** `meta.attemptAt` (ค่าต่ำสุดของนาฬิกาฐานกับนาฬิกาเครื่อง) เขียนใน tx เดียวกับ holdClaim ก่อนเรียก createProduct/createDeparture · รับรอบที่มีอยู่เฉพาะ audit สร้างของผู้เริ่มชุดใน [attemptAt, +75 วิ] (เพดาน tx ของบริการรอบ 10+60 วิ + 5) · ไม่มี attemptAt ⇒ FAILED EXISTS_NOT_OURS
+- **N5** แถวที่สร้างสินค้าแล้วล้ม ⇒ FAILED + refType/refId สินค้า (ย้อนเก็บได้) · ย้อนชุด APPLYING กู้แถว PLANNED ที่มี attemptAt ก่อน (รอบ: กติกา N4 · สินค้า: slug ของแถว) แล้วจึง SKIPPED
+- **N6** claim "กำลังรัน" (token สุ่ม) / "ว่าง" (token `idle-…` ตอนจบคำขอแบบ APPLYING หรือ throw) · คีย์เดิมรับช่วงได้เฉพาะตอนว่าง · กำลังรัน ⇒ BUSY ทุกคีย์
+- MINOR: m-1 holdClaim เพิ่ม version + ตรวจ claim ซ้ำในธุรกรรมรับช่วง/เริ่มย้อน · m-2 ตัวกั้นรายสินค้าตรวจซ้ำทันทีก่อน archive (เจอ ⇒ หยุดย้อน) · m-3 คอลัมน์อ่อนไหวล้างตอนอัปโหลด และคอลัมน์ที่ไม่ได้จับคู่ล้าง**ตอนตรวจแห้ง** (TX-7 ตรึงไว้ · ใบระบุไม่ชัด) · จะจับคู่คอลัมน์ที่ล้างแล้วต้องอัปไฟล์เดิมอีกครั้ง (ร่างถูกอ่านใหม่) · m-4 เปิดกลับตั้ง createdAt ใหม่ · `purgeTripImports` ไม่ใช่ server action · m-5 ลบไฟล์ต้นฉบับเมื่อสร้างชุดล้ม · m-7 กำหนดย้อนตามเขตเวลาของหน่วย · m-9 F2.5 จับ path สัมพัทธ์/require + ตรึงว่า dorm/import-parse ไม่ import `@/` หรือ `./` · m-11 ไม่เก็บข้อความ exception ดิบ · audit `trips.import.resumed` เมื่อคนอื่นรับช่วงหรือ claim หมดอายุ

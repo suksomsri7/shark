@@ -556,9 +556,15 @@ const tripsDormBad: string[] = [];
 for (const f of moduleFiles) {
   const r = relative(moduleDir, f);
   if (r.split("/")[0] !== "trips") continue;
-  for (const m of readFileSync(f, "utf8").matchAll(/(?:from\s+|import\(\s*|import\s+)["'](@\/lib\/modules\/dorm(?:\/[^"']*)?)["']/g)) {
+  // m-9 ▸ จับทั้ง alias และ path สัมพัทธ์ (../dorm) · from / import( / import "…" / require(
+  for (const m of readFileSync(f, "utf8").matchAll(/(?:from\s+|import\(\s*|import\s+|require\(\s*)["']((?:@\/lib\/modules\/|(?:\.\.\/)+)dorm(?:\/[^"']*)?)["']/g)) {
     if (r !== TRIPS_DORM_ADAPTER || m[1] !== TRIPS_DORM_TARGET) tripsDormBad.push(`${r}→${m[1]}`);
   }
+}
+// ตัวอ่านของหอที่ทัวร์ใช้ต้องบริสุทธิ์ (ไม่ import โค้ดของระบบ — ไม่งั้นทัวร์ลากกราฟหอผ่านอะแดปเตอร์)
+const dormParseFile = join(moduleDir, "dorm", "import-parse.ts");
+if (existsSync(dormParseFile)) {
+  for (const m of readFileSync(dormParseFile, "utf8").matchAll(/(?:from\s+|import\(\s*|import\s+|require\(\s*)["']((?:@\/|\.\.?\/)[^"']*)["']/g)) tripsDormBad.push(`dorm/import-parse.ts→${m[1]} (ต้องบริสุทธิ์)`);
 }
 chk(
   "F2.5",

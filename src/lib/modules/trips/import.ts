@@ -283,7 +283,8 @@ const horizon = () => (HORIZON ??= horizonDays());
 
 // ═══════════════ ชุด ═══════════════
 type Batch = TripImportBatch;
-type Parsed = { encoding: string; sheets: { name: string; rowCount: number }[]; headers: string[]; rows: string[][] };
+/** dropped = ดัชนีคอลัมน์ที่ล้างค่าดิบแล้ว (m-3: ไม่ได้จับคู่ตอนตรวจแห้ง/คอลัมน์อ่อนไหว) — จับคู่ใหม่ต้องอัปไฟล์อีกครั้ง */
+type Parsed = { encoding: string; sheets: { name: string; rowCount: number }[]; headers: string[]; rows: string[][]; dropped?: number[] };
 async function readBatch(g: { tenantId: string; unitId: string }, batchId: unknown, db: Tx = dbOf(g) as unknown as Tx): Promise<Batch | null> {
   if (!isStr(batchId) || batchId.length > 64) return null;
   return (await db.tripImportBatch.findFirst({ where: { id: batchId, tenantId: g.tenantId, unitId: g.unitId } })) as Batch | null;
@@ -296,7 +297,13 @@ function parsedOf(b: Batch): Parsed {
     sheets: Array.isArray(p.sheets) ? (p.sheets as unknown[]).filter(isRec).map((s) => ({ name: str(s.name), rowCount: typeof s.rowCount === "number" ? s.rowCount : 0 })) : [],
     headers: Array.isArray(p.headers) ? p.headers.map(str) : [],
     rows: Array.isArray(p.rows) ? p.rows.map((r) => (Array.isArray(r) ? r.map(str) : [])) : [],
+    dropped: Array.isArray(p.dropped) ? p.dropped.filter((x): x is number => typeof x === "number") : [],
   };
+}
+/** m-3 ▸ ล้างค่าดิบของคอลัมน์ที่ไม่ได้ใช้ (คงหัวคอลัมน์) */
+function slimParsed(p: Parsed, keep: Set<number>): Parsed {
+  const dropped = p.headers.map((_, i) => i).filter((i) => !keep.has(i));
+  return { ...p, rows: p.rows.map((r) => r.map((c, i) => (keep.has(i) ? c : ""))), dropped };
 }
 const statusOf = (s: string): TripImportStatus => (["DRAFT", "APPLYING", "APPLIED", "UNDOING", "UNDONE"].includes(s) ? (s as TripImportStatus) : "DRAFT");
 const kindOf = (b: Batch): TripImportKind | null => (isTripImportKind(b.kind) ? b.kind : null);
@@ -708,7 +715,9 @@ export async function uploadTripImport(ctx: TripImportCtx, input: { unitId: stri
       ]);
     if (p.headers.length > TRIP_IMPORT_MAX_COLUMNS) return failOf("TOO_MANY_COLUMNS", undefined, [`ไฟล์มีเกิน ${TRIP_IMPORT_MAX_COLUMNS} คอลัมน์ — ลบคอลัมน์ที่ไม่ใช้ออกก่อน`, `The file has more than ${TRIP_IMPORT_MAX_COLUMNS} columns.`]);
     const fileHash = sha256(input.data);
-    const parsed: Parsed = { encoding: p.encoding, sheets: p.sheets, headers: p.headers, rows: p.rows };
+    // m-3 ▸ คอลัมน์ข้อมูลอ่อนไหว (พาสปอร์ต/บัตร/แพ้/โรค) ไม่เก็บค่าดิบ — ระบบไม่นำเข้าอยู่แล้ว
+    const sensitive = new Set(p.headers.map((h, i) => (isSensitiveHeader(h) ? i : -1)).filter((i) => i >= 0));
+    const parsed: Parsed = { encoding: p.encoding, sheets: p.sheets, headers: p.headers, rows: sensitive.size ? p.rows.map((r) => r.map((c, i) => (sensitive.has(i) ? "" : c))) : p.rows, dropped: [...sensitive] };
     const proposal = guessTripColumns(kind, p.headers);
     const db = dbOf(g);
     const resultOf = (b: Batch, duplicate: boolean): TripImportUploadResult => {
@@ -747,7 +756,9 @@ export async function uploadTripImport(ctx: TripImportCtx, input: { unitId: stri
     if (already) {
       // M5 ▸ ไฟล์เดิมหลังชุดเดิมย้อนแล้ว ⇒ เปิดชุดเดิมกลับเป็นร่าง · ร่างที่เลือกชีตอื่น ⇒ เปลี่ยนชีต (ล้างผลตรวจเดิม)
       const reopen = already.status === "UNDONE";
-      const resheet = already.status === "DRAFT" && sheetIn !== null && sheetIn !== already.sheet;
+      // ร่างที่ล้างคอลัมน์ไปแล้ว (m-3) + อัปไฟล์เดิมอีกครั้ง ⇒ อ่านค่าจากไฟล์ใหม่ (ให้จับคู่คอลัมน์ที่เคยล้างได้)
+      const slimmed = parsedOf(already as Batch).dropped?.some((i) => !sensitive.has(i)) ?? false;
+      const resheet = already.status === "DRAFT" && ((sheetIn !== null && sheetIn !== already.sheet) || slimmed);
       if (reopen || resheet) {
         const r = await importTx(g, async (tx) => {
           const upd = await tx.tripImportBatch.updateMany({
@@ -755,13 +766,16 @@ export async function uploadTripImport(ctx: TripImportCtx, input: { unitId: stri
             data: {
               ...reset,
               ...(reopen
-                ? { status: "DRAFT", createdRefs: json([]), committedAt: null, undoneAt: null, undoneById: null, undoReason: null, claimToken: null, claimUntil: null, applyActorId: null, applyKey: null }
+                ? { status: "DRAFT", createdRefs: json([]), committedAt: null, undoneAt: null, undoneById: null, undoReason: null, claimToken: null, claimUntil: null, applyActorId: null, applyKey: null, createdAt: now }
                 : {}),
             },
           });
           if (upd.count !== 1) throw new Abort(busy());
-          await tx.tripImportRow.deleteMany({ where: { tenantId: g.tenantId, unitId: g.unitId, batchId: already.id } });
-          if (reopen) await audit(tx, g, g.actorUserId, "trips.import.reopened", already.id, { batchId: already.id, fileHash, previousUndoneAt: iso(already.undoneAt) });
+          // N3 ▸ เปิดกลับไม่ลบประวัติ: แถวของรอบก่อนย้ายไปที่ batchId ประวัติ `<id>~<version>` (ไม่มี FK · refType/refId ยังค้นได้) · ร่างที่เปลี่ยนชีต = ผลตรวจแห้งเท่านั้น ⇒ ลบ
+          const histId = `${already.id}~${already.version}`;
+          if (reopen) await tx.tripImportRow.updateMany({ where: { tenantId: g.tenantId, unitId: g.unitId, batchId: already.id }, data: { batchId: histId, externalRef: null } });
+          else await tx.tripImportRow.deleteMany({ where: { tenantId: g.tenantId, unitId: g.unitId, batchId: already.id } });
+          if (reopen) await audit(tx, g, g.actorUserId, "trips.import.reopened", already.id, { batchId: already.id, fileHash, previousUndoneAt: iso(already.undoneAt), historyBatchId: histId });
           return true;
         });
         if (isFailR(r)) return r;
@@ -819,7 +833,11 @@ export async function uploadTripImport(ctx: TripImportCtx, input: { unitId: stri
       }, TX_OPTS);
     } catch (e) {
       const c = errCode(e);
-      if (c !== "P2002" && c !== "23505") throw e;
+      if (c !== "P2002" && c !== "23505") {
+        // m-5 ▸ ไม่ทิ้งไฟล์ต้นฉบับกำพร้า
+        if (fileId) await deleteFileAsset({ tenantId: g.tenantId }, fileId, opts?.del ? { del: opts.del } : undefined).catch(() => undefined);
+        throw e;
+      }
     }
     if (!created) {
       if (fileId) await deleteFileAsset({ tenantId: g.tenantId }, fileId, opts?.del ? { del: opts.del } : undefined).catch(() => undefined);
@@ -880,6 +898,9 @@ export async function previewTripImport(
     if (!mapping || !options) return failOf("INVALID_INPUT", undefined, ["การจับคู่คอลัมน์หรือตัวเลือกไม่ถูกต้อง (คอลัมน์ต้องมีอยู่จริง · ช่องละ 1 คอลัมน์ · คอลัมน์ข้อมูลอ่อนไหวไม่นำเข้า)", "Invalid column mapping or options (columns must exist, one column per field, sensitive columns are not imported)."]);
     const missing = missingRequired(kind, mapping);
     if (missing.length) return failOf("MAPPING_INCOMPLETE", { missing });
+    const used = new Set(Object.entries(mapping).filter(([, f]) => f !== "IGNORE").map(([k]) => Number(k)));
+    if ([...used].some((i) => parsedOf(b0).dropped?.includes(i)))
+      return failOf("INVALID_INPUT", undefined, ["คอลัมน์นี้ไม่ได้จับคู่ตอนตรวจครั้งก่อน ระบบจึงไม่เก็บค่าไว้ — อัปโหลดไฟล์เดิมอีกครั้งแล้วจับคู่ใหม่", "This column was not mapped at the last check so its values were not kept. Upload the file again and map it."]);
     const now = nowOf(opts);
     const r = await importTx(g, async (tx) => {
       if (!(await lockTry(tx, lockKey(g.unitId)))) throw new Abort(busy());
@@ -888,7 +909,7 @@ export async function previewTripImport(
       const plan = await planOf(tx, g, b, kind, mapping, options, now);
       const upd = await tx.tripImportBatch.updateMany({
         where: { id: b.id, tenantId: g.tenantId, unitId: g.unitId, status: "DRAFT", version: b.version },
-        data: { mapping: json(mapping), options: json(options), previewHash: plan.hash, summary: json(plan.summary), version: { increment: 1 } },
+        data: { mapping: json(mapping), options: json(options), previewHash: plan.hash, summary: json(plan.summary), parsed: json(slimParsed(parsedOf(b), used)), version: { increment: 1 } },
       });
       if (upd.count !== 1) throw new Abort(busy());
       await writeRows(tx, g, b, kind, plan, false);
@@ -912,11 +933,21 @@ const applyResult = async (g: { tenantId: string; unitId: string }, batchId: str
   const c = await countsOf(g, batchId);
   return { ok: true, status, done: c.done, failed: c.failed, kept: c.kept, skipped: c.skipped };
 };
+/**
+ * N6 ▸ claim มีสองสภาพ: "กำลังรัน" (claimToken สุ่ม) กับ "ว่าง" (claimToken ขึ้นต้น idle- · จบคำขอแบบ APPLYING แล้ว)
+ * คีย์เดิมรับช่วงได้เฉพาะเมื่อว่าง · ระหว่างกำลังรันและ claim มีชีวิต ⇒ BUSY ทุกคีย์ · claim หมดอายุ ⇒ ผู้มีสิทธิ์ครบรับช่วงได้
+ */
+const IDLE = "idle-";
+const runningClaim = (b: { claimToken: string | null; claimUntil: Date | null }, now: Date) => !!b.claimToken && !b.claimToken.startsWith(IDLE) && claimAlive(b, now);
+const mayResume = (b: { claimToken: string | null; claimUntil: Date | null; applyKey: string | null }, key: string, now: Date) =>
+  !claimAlive(b, now) || (b.applyKey === key && !runningClaim(b, now));
+
 export async function applyTripImport(
   ctx: TripImportCtx,
   input: { unitId: string; batchId: string; previewHash: string; idempotencyKey: string },
   opts?: TripImportOpts,
 ): Promise<TripImportApplyResult | TripImportFail> {
+  let held: { g: G; batchId: string; token: string } | null = null;
   try {
     if (!isRec(input)) return notFound();
     const g = await gate(ctx, input.unitId);
@@ -948,37 +979,55 @@ export async function applyTripImport(
         if (plan.summary.mustFix > 0) throw new Abort(failOf("HAS_MUST_FIX", { mustFix: plan.summary.mustFix }));
         const upd = await tx.tripImportBatch.updateMany({
           where: { id: b.id, tenantId: g.tenantId, unitId: g.unitId, status: "DRAFT", version: b.version },
-          data: { status: "APPLYING", claimToken: token, claimUntil: new Date(now.getTime() + CLAIM_MS), applyActorId: g.actorUserId, applyKey: key, summary: json(plan.summary), lastError: Prisma.DbNull, version: { increment: 1 } },
+          data: {
+            status: "APPLYING",
+            claimToken: token,
+            claimUntil: new Date(now.getTime() + CLAIM_MS),
+            applyActorId: g.actorUserId,
+            applyKey: key,
+            summary: json(plan.summary),
+            lastError: Prisma.DbNull,
+            version: { increment: 1 },
+          },
         });
         if (upd.count !== 1) throw new Abort(busy());
         await writeRows(tx, g, b, kind, plan, true);
         return (await readBatch(g, b.id, tx)) as Batch;
       });
     } else {
-      // ทำต่อ (OD-5): คีย์เดิม = ผู้ถือ claim · คีย์อื่นระหว่าง claim มีชีวิต ⇒ BUSY · claim หมดอายุ ⇒ ใครที่มีสิทธิ์ครบทำต่อได้
-      if (claimAlive(b0, now) && b0.applyKey !== key) return busy();
+      // ทำต่อ (OD-5 + N6): คีย์อื่นระหว่าง claim มีชีวิต ⇒ BUSY · คีย์เดิมขณะกำลังรัน ⇒ BUSY (ไม่ยึด) · claim หมดอายุ ⇒ ผู้มีสิทธิ์ครบรับช่วง
+      if (!mayResume(b0, key, now)) return busy();
       if (!(await initiatorOk(g, b0.applyActorId ?? "", kind))) return failOf("FORBIDDEN", { initiatorGone: true }, T.INITIATOR_GONE);
       started = await importTx(g, async (tx) => {
         if (!(await lockTry(tx, lockKey(g.unitId)))) throw new Abort(busy());
         const b = await readBatch(g, b0.id, tx);
-        if (!b || b.status !== "APPLYING" || b.version !== b0.version) throw new Abort(busy());
+        // m-1 ▸ ตรวจ claim ซ้ำในธุรกรรม (ไม่ใช่แค่ version)
+        if (!b || b.status !== "APPLYING" || b.version !== b0.version || !mayResume(b, key, now)) throw new Abort(busy());
         const upd = await tx.tripImportBatch.updateMany({
           where: { id: b.id, tenantId: g.tenantId, unitId: g.unitId, status: "APPLYING", version: b.version },
           data: { claimToken: token, claimUntil: new Date(now.getTime() + CLAIM_MS), applyKey: key, version: { increment: 1 } },
         });
         if (upd.count !== 1) throw new Abort(busy());
+        if (g.actorUserId !== b.applyActorId || !claimAlive(b, now))
+          await audit(tx, g, g.actorUserId, "trips.import.resumed", b.id, { batchId: b.id, initiator: b.applyActorId, by: g.actorUserId, claimExpired: !claimAlive(b, now) });
         return (await readBatch(g, b.id, tx)) as Batch;
       });
     }
     if (isFailR(started)) return started;
+    held = { g, batchId: started.id, token };
     // B4 ▸ บริการปลายทางเรียกในนามผู้เริ่มชุดเสมอ — ผู้เริ่มต้องยังเป็นสมาชิกที่มีสิทธิ์ครบ (ตรวจสด)
     const initiator = started.applyActorId ?? g.actorUserId;
     if (!(await initiatorOk(g, initiator, kind))) {
       await releaseClaim(g, started.id, token, "APPLYING");
+      held = null;
       return failOf("FORBIDDEN", { initiatorGone: true }, T.INITIATOR_GONE);
     }
-    return await runRows(g, started, kind, token, initiator, now);
+    const r = await runRows(g, started, kind, token, initiator, now);
+    if (!(r.ok === true && r.status === "APPLIED")) await idleClaim(g, started.id, token);
+    held = null;
+    return r;
   } catch {
+    if (held) await idleClaim(held.g, held.batchId, held.token);
     return failOf("UNAVAILABLE");
   }
 }
@@ -997,18 +1046,51 @@ async function releaseClaim(g: { tenantId: string; unitId: string }, batchId: st
     })
     .catch(() => undefined);
 }
-/** ต่ออายุ claim (CAS ด้วย token) ในธุรกรรมของแถว — เสีย claim ⇒ BUSY */
+/** จบคำขอแบบ APPLYING: claim "ว่าง" (คง applyKey + claimUntil · คีย์เดิมรับช่วงต่อได้ทันที) */
+async function idleClaim(g: { tenantId: string; unitId: string }, batchId: string, token: string) {
+  await dbOf(g)
+    .tripImportBatch.updateMany({
+      where: { id: batchId, tenantId: g.tenantId, unitId: g.unitId, status: "APPLYING", claimToken: token },
+      data: { claimToken: `${IDLE}${newToken()}`, version: { increment: 1 } },
+    })
+    .catch(() => undefined);
+}
+/** ต่ออายุ claim (CAS ด้วย token + version เพิ่ม · m-1) ในธุรกรรมของแถว — เสีย claim ⇒ BUSY */
 async function holdClaim(tx: Tx, g: { tenantId: string; unitId: string }, batchId: string, token: string, status: "APPLYING" | "UNDOING", now: Date) {
   const u = await tx.tripImportBatch.updateMany({
     where: { id: batchId, tenantId: g.tenantId, unitId: g.unitId, status, claimToken: token },
-    data: { claimUntil: new Date(now.getTime() + CLAIM_MS) },
+    data: { claimUntil: new Date(now.getTime() + CLAIM_MS), version: { increment: 1 } },
   });
   if (u.count !== 1) throw new Abort(busy());
 }
 
 type RowRes = { status: "DONE" | "FAILED"; refType: string | null; refId: string | null; meta: Rec; issues: TripImportIssue[] };
 type ImportRowRec = { id: string; rowNo: number; meta: Prisma.JsonValue; issues: Prisma.JsonValue };
-const planPayload = (r: ImportRowRec): Rec => (isRec(r.meta) && isRec(r.meta.plan) ? r.meta.plan : {});
+const planPayload = (r: { meta: Prisma.JsonValue }): Rec => (isRec(r.meta) && isRec(r.meta.plan) ? r.meta.plan : {});
+const metaOf = (r: { meta: Prisma.JsonValue }): Rec => (isRec(r.meta) ? r.meta : {});
+/** ป้ายเวลาความพยายามของแถว (N4) — ค่าต่ำสุดของนาฬิกาฐานกับนาฬิกาเครื่อง (กันเหลื่อม) */
+const attemptOf = (r: { meta: Prisma.JsonValue }): Date | null => {
+  const v = metaOf(r).attemptAt;
+  const d = typeof v === "string" ? new Date(v) : null;
+  return d && !Number.isNaN(d.getTime()) ? d : null;
+};
+/** ช่วงเวลาที่บริการปลายทางอาจ commit หลังเริ่มความพยายาม = เพดาน tx ของบริการ (รอ 10 วิ + 60 วิ) + 5 วิ */
+const ATTEMPT_WINDOW_MS = 75_000;
+
+/** N4 ▸ จดความพยายามก่อนเรียกบริการสร้าง (tx เดียวกับการถือ claim) */
+async function markAttempt(g: { tenantId: string; unitId: string }, batchId: string, row: ImportRowRec, token: string, now: Date): Promise<Date | TripImportFail> {
+  return importTx(g, async (tx) => {
+    await holdClaim(tx, g, batchId, token, "APPLYING", now);
+    const t = await tx.$queryRaw<{ t: Date }[]>`SELECT clock_timestamp() AS t`;
+    const dbNow = t[0]?.t instanceof Date ? t[0].t.getTime() : Date.now();
+    const at = new Date(Math.min(dbNow, Date.now()));
+    const meta = { ...metaOf(row), attemptAt: at.toISOString() };
+    const u = await tx.tripImportRow.updateMany({ where: { id: row.id, tenantId: g.tenantId, unitId: g.unitId, batchId, status: "PLANNED" }, data: { meta: json(meta) } });
+    if (u.count !== 1) throw new Abort(busy());
+    row.meta = meta as Prisma.JsonValue;
+    return at;
+  });
+}
 
 async function runRows(g: G, b: Batch, kind: TripImportKind, token: string, initiator: string, now: Date): Promise<TripImportApplyResult | TripImportFail> {
   const t0 = Date.now();
@@ -1021,16 +1103,20 @@ async function runRows(g: G, b: Batch, kind: TripImportKind, token: string, init
     select: { id: true, rowNo: true, meta: true, issues: true },
   })) as ImportRowRec[];
   for (const row of rows) {
-    const res = kind === "PRODUCTS" ? await productRow(g, b, row, actorCtx, initiator, now) : await departureRow(g, b, row, actorCtx, initiator, now);
+    const res = kind === "PRODUCTS" ? await productRow(g, b, row, actorCtx, initiator, token, now) : await departureRow(g, b, row, actorCtx, initiator, token, now);
+    if (isFailR(res)) return res;
     const w = await importTx(g, async (tx) => {
       await holdClaim(tx, g, b.id, token, "APPLYING", now);
+      // N1 ▸ ลายนิ้วมือสินค้าต่อแถว ณ แถวนี้ DONE (ตัวกั้น "ถูกแก้หลังนำเข้า" อ่านจากแถว — ย้อนชุดค้าง APPLYING ได้)
+      const pid = kind === "PRODUCTS" && typeof res.meta.productId === "string" ? res.meta.productId : null;
+      const print = pid ? (await productPrints(tx, g, [pid])).get(pid) : undefined;
       const u = await tx.tripImportRow.updateMany({
         where: { id: row.id, tenantId: g.tenantId, unitId: g.unitId, batchId: b.id, status: "PLANNED" },
         data: {
           status: res.status,
           refType: res.refType,
           refId: res.refId,
-          meta: json({ plan: planPayload(row), ...res.meta }),
+          meta: json({ ...metaOf(row), ...res.meta, ...(print ? { print } : {}) }),
           ...(res.issues.length ? { issues: json([...(Array.isArray(row.issues) ? (row.issues as unknown[]) : []), ...res.issues]) } : {}),
           ...(res.status === "FAILED" ? { externalRef: null } : {}),
         },
@@ -1067,46 +1153,65 @@ async function runRows(g: G, b: Batch, kind: TripImportKind, token: string, init
   return applyResult(g, b.id, "APPLIED");
 }
 
-/** ลายนิ้วมือสินค้าที่จดตอนนำเข้าเสร็จ (OD-7: ตัวกั้น "ถูกแก้หลังนำเข้า" เทียบค่านี้ ไม่เทียบนาฬิกา) */
-async function productPrints(g: { tenantId: string; unitId: string }, ids: string[]): Promise<Map<string, string>> {
+/** ลายนิ้วมือสินค้า (OD-7: ตัวกั้น "ถูกแก้หลังนำเข้า" เทียบค่าที่จดไว้ ไม่เทียบนาฬิกา) */
+async function productPrints(db: Tx | ReturnType<typeof dbOf>, g: { tenantId: string; unitId: string }, ids: string[]): Promise<Map<string, string>> {
   const rows = ids.length
-    ? await dbOf(g).tripProduct.findMany({
+    ? await (db as Tx).tripProduct.findMany({
         where: { tenantId: g.tenantId, unitId: g.unitId, id: { in: ids } },
         select: { id: true, slug: true, title: true, body: true, status: true, productType: true, currency: true, meetingPoint: true, disclosure: true, deepDive: true, crossBorder: true, publishedAt: true, updatedAt: true },
       })
     : [];
   return new Map(rows.map((r) => [r.id, sha256(stable({ ...r, publishedAt: iso(r.publishedAt), updatedAt: iso(r.updatedAt) }))]));
 }
-type Manifest = { type: "TripProduct" | "TripDeparture"; id: string; rowNo: number; print?: string }[];
+type Manifest = { type: "TripProduct" | "TripDeparture"; id: string; rowNo: number }[];
 async function manifestOf(g: { tenantId: string; unitId: string }, b: Batch, kind: TripImportKind): Promise<Manifest> {
   const rows = await dbOf(g).tripImportRow.findMany({
-    where: { tenantId: g.tenantId, unitId: g.unitId, batchId: b.id, status: "DONE", refType: kind === "PRODUCTS" ? "TripProduct" : "TripDeparture" },
+    where: { tenantId: g.tenantId, unitId: g.unitId, batchId: b.id, status: { in: ["DONE", "FAILED"] }, refType: kind === "PRODUCTS" ? "TripProduct" : "TripDeparture", refId: { not: null } },
     select: { rowNo: true, refId: true },
     orderBy: { rowNo: "asc" },
   });
-  if (kind === "DEPARTURES") return rows.filter((r) => r.refId).map((r) => ({ type: "TripDeparture" as const, id: r.refId!, rowNo: r.rowNo }));
-  const prints = await productPrints(g, rows.map((r) => r.refId!).filter(Boolean));
-  return rows.filter((r) => r.refId).map((r) => ({ type: "TripProduct" as const, id: r.refId!, rowNo: r.rowNo, print: prints.get(r.refId!) }));
+  return rows.map((r) => ({ type: kind === "PRODUCTS" ? ("TripProduct" as const) : ("TripDeparture" as const), id: r.refId!, rowNo: r.rowNo }));
 }
 
 const svcCall = async <R>(f: () => Promise<R>): Promise<R | { ok: false; code: string; message: string }> => {
   try {
     return await f();
-  } catch (e) {
-    return { ok: false, code: "SERVICE_ERROR", message: `${I.SERVICE_ERROR[0]} (${(e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").slice(0, 80)})` };
+  } catch {
+    // m-11 ▸ ไม่เก็บข้อความ exception ดิบ (อาจมีค่าจากฐาน/ไฟล์) — รหัสอย่างเดียว
+    return { ok: false, code: "SERVICE_ERROR", message: I.SERVICE_ERROR[0] };
   }
 };
-const failedRow = (iss: TripImportIssue, meta: Rec = {}): RowRes => ({ status: "FAILED", refType: null, refId: null, meta, issues: [iss] });
+const failedRow = (iss: TripImportIssue, meta: Rec = {}, ref?: { refType: string; refId: string }): RowRes => ({ status: "FAILED", refType: ref?.refType ?? null, refId: ref?.refId ?? null, meta, issues: [iss] });
 /** มีรายการที่ชี้โดยแถวนำเข้าอื่น (ของชุดใดก็ได้) อยู่แล้วหรือไม่ */
 async function refTaken(g: { tenantId: string; unitId: string }, refType: string, refId: string, selfRowId: string) {
-  return (await dbOf(g).tripImportRow.count({ where: { tenantId: g.tenantId, unitId: g.unitId, refType, refId, id: { not: selfRowId }, status: { in: ["DONE", "PLANNED", "UNDONE", "KEPT"] } } })) > 0;
+  return (await dbOf(g).tripImportRow.count({ where: { tenantId: g.tenantId, unitId: g.unitId, refType, refId, id: { not: selfRowId }, status: { in: ["DONE", "PLANNED", "UNDONE", "KEPT", "FAILED"] } } })) > 0;
 }
-/** รายการที่มีอยู่แล้วเป็นของผู้เริ่มชุดที่สร้างในงานนี้หรือไม่ (ล้มหลังบริการ commit ก่อนจดผล ⇒ รับเป็นของแถว) */
-async function createdByInitiator(g: { tenantId: string; unitId: string }, action: string, targetId: string, initiator: string) {
-  return (await dbOf(g).auditLog.count({ where: { tenantId: g.tenantId, action, targetId, actorId: initiator } })) > 0;
+/** N4 ▸ รายการที่มีอยู่เป็นผลความพยายามของแถวนี้: audit สร้างของผู้เริ่มชุด ∈ [attemptAt, attemptAt + หน้าต่าง] */
+async function createdInAttempt(g: { tenantId: string; unitId: string }, action: string, targetId: string, initiator: string, attemptAt: Date) {
+  const n = await dbOf(g).auditLog.count({
+    where: { tenantId: g.tenantId, action, targetId, actorId: initiator, createdAt: { gte: attemptAt, lte: new Date(attemptAt.getTime() + ATTEMPT_WINDOW_MS) } },
+  });
+  return n > 0;
+}
+/** รอบในช่องเวลาของแถวที่เป็นผลความพยายามของแถวนี้ (ไม่มี attemptAt ⇒ ไม่ใช่) */
+async function departureOfAttempt(g: { tenantId: string; unitId: string }, row: ImportRowRec, initiator: string): Promise<{ id: string } | null> {
+  const p = planPayload(row);
+  const at = attemptOf(row);
+  const startsAt = typeof p.startsAt === "string" ? new Date(p.startsAt) : null;
+  if (!at || !startsAt || typeof p.productId !== "string" || typeof p.optionId !== "string") return null;
+  const d = await dbOf(g).tripDeparture.findFirst({ where: { tenantId: g.tenantId, unitId: g.unitId, productId: p.productId, optionId: p.optionId, startsAt }, select: { id: true, status: true } });
+  if (!d || d.status === "CANCELLED") return null;
+  if (await refTaken(g, "TripDeparture", d.id, row.id)) return null;
+  return (await createdInAttempt(g, "trips.departure.create", d.id, initiator, at)) ? { id: d.id } : null;
+}
+/** N3 ▸ slug ของสินค้าใหม่ผูกกับแถว (TripImportRow.id — ใหม่ทุกครั้งที่เริ่มยืนยัน) */
+const slugOfRow = (rowId: string) => `imp-${rowId.toLowerCase().replace(/[^a-z0-9]/g, "")}`.slice(0, 60);
+/** สินค้าของแถว (slug ของแถว · ไม่รับสินค้าที่เก็บแล้ว) */
+async function productOfRow(g: { tenantId: string; unitId: string }, rowId: string): Promise<{ id: string } | null> {
+  return dbOf(g).tripProduct.findFirst({ where: { tenantId: g.tenantId, unitId: g.unitId, slug: slugOfRow(rowId), status: { not: "ARCHIVED" } }, select: { id: true } });
 }
 
-async function productRow(g: G, b: Batch, row: ImportRowRec, actorCtx: TripImportCtx, initiator: string, now: Date): Promise<RowRes> {
+async function productRow(g: G, b: Batch, row: ImportRowRec, actorCtx: TripImportCtx, initiator: string, token: string, now: Date): Promise<RowRes | TripImportFail> {
   const db = dbOf(g);
   const p = planPayload(row);
   const name = String(p.name ?? "");
@@ -1120,26 +1225,29 @@ async function productRow(g: G, b: Batch, row: ImportRowRec, actorCtx: TripImpor
     if (!pid) return failedRow(issue("CREATOR_FAILED", "MUST_FIX", [`${I.CREATOR_FAILED[0]} (แถว ${p.creatorRowNo})`, `${I.CREATOR_FAILED[1]} (row ${p.creatorRowNo})`]));
     productId = pid;
   } else {
-    const slug = `imp-${b.id.toLowerCase().replace(/[^a-z0-9]/g, "")}-${row.rowNo}`.slice(0, 60);
-    const find = () => db.tripProduct.findFirst({ where: { tenantId: g.tenantId, slug }, select: { id: true } });
-    let hit = await find();
+    const slug = slugOfRow(row.id);
+    let hit = await productOfRow(g, row.id);
     if (!hit) {
+      const at = await markAttempt(g, b.id, row, token, now);
+      if (isFailR(at)) return at;
       const r = await svcCall(() => createProduct(actorCtx, { unitId: g.unitId, productType, slug, title: { th: name } }));
       if (r.ok) hit = { id: r.id };
-      else if (r.code === "SLUG_TAKEN") hit = await find();
+      else if (r.code === "SLUG_TAKEN") hit = await productOfRow(g, row.id);
       if (!hit) return failedRow(serviceIssue(r));
-      productCreated = true;
-    } else productCreated = true; // slug กำหนดได้ของแถวนี้ = สินค้าของแถวนี้ (ล้มหลัง commit ครั้งก่อน)
+    }
+    productCreated = true; // slug ของแถวนี้ = สินค้าของแถวนี้ (รวมกรณีล้มหลัง commit ครั้งก่อน)
     productId = hit.id;
   }
-  // ตัวเลือก (ตามชื่อ ⇒ ทำซ้ำได้)
+  // N5(ก) ▸ ล้มหลังสร้างสินค้าแล้ว ⇒ แถว FAILED ที่ผูกสินค้าไว้ (ย้อนเก็บได้)
+  const own = productCreated ? { refType: "TripProduct", refId: productId } : undefined;
+  // ตัวเลือก (ตามชื่อ ⇒ ทำซ้ำได้ · ไม่มีสองตัวรันแถวเดียวกัน ตาม N6)
   const opts = await db.tripOption.findMany({ where: { tenantId: g.tenantId, unitId: g.unitId, productId }, select: { id: true, name: true, active: true } });
   let optionId = opts.find((o) => o.active && nameKey(i18nTh(o.name)) === nameKey(optionName))?.id ?? null;
   let optionCreated = false;
   if (!optionId) {
-    const name18n = optionName === DEFAULT_OPTION.th ? { th: DEFAULT_OPTION.th } : { th: optionName };
+    const name18n = { th: optionName };
     const r = await svcCall(() => createOption(actorCtx, { unitId: g.unitId, productId, name: name18n, ...(typeof p.durationMin === "number" ? { durationMin: p.durationMin } : {}) }));
-    if (!r.ok) return failedRow(serviceIssue(r), { productId, productCreated });
+    if (!r.ok) return failedRow(serviceIssue(r), { productId, productCreated }, own);
     optionId = r.id;
     optionCreated = true;
   }
@@ -1153,43 +1261,47 @@ async function productRow(g: G, b: Batch, row: ImportRowRec, actorCtx: TripImpor
     ["ADULT", p.adultSatang],
     ["CHILD", p.childSatang],
   ];
+  const partial = { productId, optionId, productCreated, optionCreated };
   for (const [code, amount] of prices) {
     if (typeof amount !== "number") continue;
     const pt = pax.find((x) => x.code === code);
     if (!pt) {
-      issues.push(code === "CHILD" ? issue("CHILD_TYPE_MISSING", "WARN") : issue("SERVICE_ERROR", "MUST_FIX"));
-      if (code === "ADULT") return { ...failedRow(issues[0], { productId, optionId, productCreated, optionCreated }) };
+      if (code === "ADULT") return failedRow(issue("SERVICE_ERROR", "MUST_FIX"), partial, own);
+      issues.push(issue("CHILD_TYPE_MISSING", "WARN"));
       continue;
     }
     const r = await svcCall(() => setPrice(sellCtx, { productId, optionId, paxTypeId: pt.id, currency: prod?.currency ?? "THB", amountMinor: amount }));
-    if (!r.ok) return failedRow(serviceIssue(r), { productId, optionId, productCreated, optionCreated });
+    if (!r.ok) return failedRow(serviceIssue(r), partial, own);
     priceIds.push((r as { value: { id: string } }).value.id);
   }
   return {
     status: "DONE",
     refType: productCreated ? "TripProduct" : "TripOption",
     refId: productCreated ? productId : optionId,
-    meta: { productId, optionId, productCreated, optionCreated, priceIds },
+    meta: { ...partial, priceIds },
     issues,
   };
 }
 
-async function departureRow(g: G, b: Batch, row: ImportRowRec, actorCtx: TripImportCtx, initiator: string, now: Date): Promise<RowRes> {
+async function departureRow(g: G, b: Batch, row: ImportRowRec, actorCtx: TripImportCtx, initiator: string, token: string, now: Date): Promise<RowRes | TripImportFail> {
   const db = dbOf(g);
   const p = planPayload(row);
   const productId = String(p.productId ?? "");
   const optionId = String(p.optionId ?? "");
   const startsAt = typeof p.startsAt === "string" ? new Date(p.startsAt) : null;
   if (!productId || !optionId || !startsAt || typeof p.localDate !== "string" || typeof p.departTimeMin !== "number" || typeof p.capacity !== "number") return failedRow(issue("SERVICE_ERROR", "MUST_FIX"));
-  const adopt = async (): Promise<RowRes | null> => {
+  const adoptOrFail = async (): Promise<RowRes | null> => {
     const d = await db.tripDeparture.findFirst({ where: { tenantId: g.tenantId, unitId: g.unitId, productId, optionId, startsAt }, select: { id: true, status: true } });
     if (!d) return null;
-    if (d.status !== "CANCELLED" && !(await refTaken(g, "TripDeparture", d.id, row.id)) && (await createdByInitiator(g, "trips.departure.create", d.id, initiator)))
-      return { status: "DONE", refType: "TripDeparture", refId: d.id, meta: { departureId: d.id, adopted: true }, issues: [] };
+    // N4 ▸ รับเป็นของแถวเฉพาะเมื่อเป็นผลความพยายามของแถวนี้ (มี attemptAt + audit สร้างของผู้เริ่มชุดอยู่ในหน้าต่างเวลา)
+    const mine = await departureOfAttempt(g, row, initiator);
+    if (mine && mine.id === d.id) return { status: "DONE", refType: "TripDeparture", refId: d.id, meta: { departureId: d.id, adopted: true }, issues: [] };
     return failedRow(issue(d.status === "CANCELLED" ? "SLOT_CANCELLED_BEFORE" : "EXISTS_NOT_OURS", "MUST_FIX"));
   };
-  const before = await adopt();
+  const before = await adoptOrFail();
   if (before) return before;
+  const at = await markAttempt(g, b.id, row, token, now);
+  if (isFailR(at)) return at;
   const r = await svcCall(() =>
     createDeparture(
       actorCtx,
@@ -1198,43 +1310,51 @@ async function departureRow(g: G, b: Batch, row: ImportRowRec, actorCtx: TripImp
     ),
   );
   if (r.ok) return { status: "DONE", refType: "TripDeparture", refId: r.id, meta: { departureId: r.id }, issues: [] };
-  if (r.code === "DUPLICATE_DEPARTURE") return (await adopt()) ?? failedRow(serviceIssue(r));
+  if (r.code === "DUPLICATE_DEPARTURE") return (await adoptOrFail()) ?? failedRow(serviceIssue(r));
+  // บริการล้มแบบ throw อาจ commit แล้ว ⇒ ตรวจผลความพยายามอีกครั้ง
+  const late = await departureOfAttempt(g, row, initiator);
+  if (late) return { status: "DONE", refType: "TripDeparture", refId: late.id, meta: { departureId: late.id, adopted: true }, issues: [] };
   return failedRow(serviceIssue(r));
 }
 
 // ═══════════════ 5. ย้อนกลับทั้งชุด ═══════════════
 export type TripImportUndoResult = { ok: true; status: "UNDONE"; undone: number; kept: TripImportBlocker[] };
-/** สิ้นวันไทยของวัน committedAt + undoDays */
-function undoDeadline(committedAt: Date, undoDays: number): Date {
-  const ymd = new Date(committedAt.getTime() + 7 * 3_600_000).toISOString().slice(0, 10);
-  return new Date(Date.parse(`${addDaysYmd(ymd, undoDays)}T23:59:59.999+07:00`));
+/** สิ้นวันของวัน committedAt + undoDays ตามเขตเวลาของหน่วย (m-7) */
+function undoDeadline(committedAt: Date, undoDays: number, tz: string): Date {
+  const ymd = utcToLocal(tz, committedAt).ymd;
+  return new Date(localToUtc(tz, addDaysYmd(ymd, undoDays + 1), 0).getTime() - 1);
 }
 const blocker = (code: string, rowNo: number | null, refId: string | null, msg: [string, string]): TripImportBlocker => ({ code, rowNo, refId, reason: msg[0], reasonEn: msg[1] });
+type UndoRow = { id: string; rowNo: number; status: string; refType: string | null; refId: string | null; meta: Prisma.JsonValue };
+/** แถวที่มีของให้ย้อน: DONE ทุกแถว + FAILED ที่ผูกสินค้าที่สร้างแล้ว (N5 ก) */
+async function undoRowsOf(g: { tenantId: string; unitId: string }, batchId: string): Promise<UndoRow[]> {
+  return dbOf(g).tripImportRow.findMany({
+    where: { tenantId: g.tenantId, unitId: g.unitId, batchId, OR: [{ status: "DONE" }, { status: "FAILED", refId: { not: null } }] },
+    orderBy: { rowNo: "desc" },
+    select: { id: true, rowNo: true, status: true, refType: true, refId: true, meta: true },
+  });
+}
+/** ลายนิ้วมือที่จดของสินค้า = ค่าในแถวล่าสุด (เลขแถวมากสุด) ที่แตะสินค้านั้น */
+function expectedPrints(rows: UndoRow[]): Map<string, string> {
+  const out = new Map<string, { rowNo: number; print: string }>();
+  for (const r of rows) {
+    const m = metaOf(r);
+    if (typeof m.productId !== "string" || typeof m.print !== "string") continue;
+    const cur = out.get(m.productId);
+    if (!cur || r.rowNo > cur.rowNo) out.set(m.productId, { rowNo: r.rowNo, print: m.print });
+  }
+  return new Map([...out].map(([k, v]) => [k, v.print]));
+}
 
-async function undoBlockers(g: { tenantId: string; unitId: string }, b: Batch, kind: TripImportKind): Promise<TripImportBlocker[]> {
+/** ตัวกั้นของสินค้าชุดหนึ่ง (เรียกซ้ำรายสินค้าก่อนเก็บ · m-2) */
+async function productBlockers(g: { tenantId: string; unitId: string }, rows: UndoRow[], pids: string[]): Promise<TripImportBlocker[]> {
   const db = dbOf(g);
   const out: TripImportBlocker[] = [];
-  const done = await db.tripImportRow.findMany({ where: { tenantId: g.tenantId, unitId: g.unitId, batchId: b.id, status: "DONE" }, select: { rowNo: true, refType: true, refId: true } });
-  if (kind === "DEPARTURES") {
-    const ids = done.filter((r) => r.refType === "TripDeparture" && r.refId).map((r) => r.refId!);
-    const deps = ids.length ? await db.tripDeparture.findMany({ where: { tenantId: g.tenantId, unitId: g.unitId, id: { in: ids } }, select: { id: true, sold: true, held: true, reserved: true, status: true } }) : [];
-    for (const d of deps) {
-      if (d.status === "CANCELLED") continue;
-      if (d.sold + d.held + d.reserved > 0) {
-        const rowNo = done.find((r) => r.refId === d.id)?.rowNo ?? null;
-        out.push(blocker("DEPARTURE_SOLD", rowNo, d.id, [`รอบของแถว ${rowNo} มีที่นั่งถูกถือ/ขาย/กันโควตาแล้ว ${d.sold + d.held + d.reserved} ที่ — ย้อนทั้งชุดไม่ได้`, `The departure of row ${rowNo} already has ${d.sold + d.held + d.reserved} seats held, sold or reserved.`]));
-      }
-    }
-    return out;
-  }
-  const manifest = (Array.isArray(b.createdRefs) ? (b.createdRefs as unknown[]) : []).filter(isRec);
-  const prodRows = done.filter((r) => r.refType === "TripProduct" && r.refId);
-  const ids = prodRows.map((r) => r.refId!);
-  if (!ids.length) return out;
-  const live = await db.tripProduct.findMany({ where: { tenantId: g.tenantId, unitId: g.unitId, id: { in: ids }, status: { not: "ARCHIVED" } }, select: { id: true } });
+  if (!pids.length) return out;
+  const live = await db.tripProduct.findMany({ where: { tenantId: g.tenantId, unitId: g.unitId, id: { in: pids }, status: { not: "ARCHIVED" } }, select: { id: true } });
   const liveIds = live.map((x) => x.id);
   if (!liveIds.length) return out;
-  const rowOf = (pid: string) => prodRows.find((r) => r.refId === pid)?.rowNo ?? null;
+  const rowOf = (pid: string) => rows.find((r) => r.refType === "TripProduct" && r.refId === pid)?.rowNo ?? null;
   // รอบบนสินค้าที่นำเข้า (ไม่นับที่ยกเลิกแล้ว): มาจากชุดนำเข้าอื่น ⇒ DEPENDENT_BATCH · สร้างเอง ⇒ PRODUCT_IN_USE
   const deps = await db.tripDeparture.findMany({ where: { tenantId: g.tenantId, unitId: g.unitId, productId: { in: liveIds }, status: { not: "CANCELLED" } }, select: { id: true, productId: true } });
   const depRefs = deps.length
@@ -1251,13 +1371,99 @@ async function undoBlockers(g: { tenantId: string; unitId: string }, b: Batch, k
   }
   const booked = await db.tripBooking.findMany({ where: { tenantId: g.tenantId, unitId: g.unitId, productId: { in: liveIds } }, select: { productId: true }, distinct: ["productId"] });
   for (const x of booked) out.push(blocker("PRODUCT_IN_USE", rowOf(x.productId), x.productId, [`สินค้าของแถว ${rowOf(x.productId)} มีการจองแล้ว`, `The product of row ${rowOf(x.productId)} already has bookings.`]));
-  const prints = await productPrints(g, liveIds);
+  // N1 ▸ ลายนิ้วมือจดต่อแถวตอน DONE/FAILED (ไม่อ่าน createdRefs ที่เขียนตอนจบชุด)
+  const expected = expectedPrints(rows);
+  const prints = await productPrints(db, g, liveIds);
   for (const pid of liveIds) {
-    const m = manifest.find((x) => x.id === pid);
-    if (typeof m?.print !== "string" || m.print !== prints.get(pid))
+    const want = expected.get(pid);
+    if (!want || want !== prints.get(pid))
       out.push(blocker("PRODUCT_IN_USE", rowOf(pid), pid, [`สินค้าของแถว ${rowOf(pid)} ถูกแก้หลังนำเข้า`, `The product of row ${rowOf(pid)} was edited after the import.`]));
   }
   return out;
+}
+async function undoBlockers(g: { tenantId: string; unitId: string }, batchId: string, kind: TripImportKind): Promise<TripImportBlocker[]> {
+  const rows = await undoRowsOf(g, batchId);
+  if (kind === "PRODUCTS")
+    return productBlockers(
+      g,
+      rows,
+      rows.filter((r) => r.refType === "TripProduct" && r.refId).map((r) => r.refId!),
+    );
+  const out: TripImportBlocker[] = [];
+  const ids = rows.filter((r) => r.refType === "TripDeparture" && r.refId).map((r) => r.refId!);
+  const deps = ids.length ? await dbOf(g).tripDeparture.findMany({ where: { tenantId: g.tenantId, unitId: g.unitId, id: { in: ids } }, select: { id: true, sold: true, held: true, reserved: true, status: true } }) : [];
+  for (const d of deps) {
+    if (d.status === "CANCELLED") continue;
+    const used = d.sold + d.held + d.reserved;
+    if (used > 0) {
+      const rowNo = rows.find((r) => r.refId === d.id)?.rowNo ?? null;
+      out.push(blocker("DEPARTURE_SOLD", rowNo, d.id, [`รอบของแถว ${rowNo} มีที่นั่งถูกถือ/ขาย/กันโควตาแล้ว ${used} ที่ — ย้อนทั้งชุดไม่ได้`, `The departure of row ${rowNo} already has ${used} seats held, sold or reserved.`]));
+    }
+  }
+  return out;
+}
+
+/** N5(ข) ▸ ย้อนชุดค้าง APPLYING: แถว PLANNED ที่เคยเรียกบริการ (มี attemptAt) — ถ้าบริการ commit แล้ว ⇒ DONE (ถูกย้อนต่อ) · ที่เหลือ ⇒ SKIPPED (OD-6) */
+async function recoverPlanned(g: { tenantId: string; unitId: string }, b: Batch, kind: TripImportKind, token: string, now: Date) {
+  const db = dbOf(g);
+  const rows = (await db.tripImportRow.findMany({ where: { tenantId: g.tenantId, unitId: g.unitId, batchId: b.id, status: "PLANNED" }, select: { id: true, rowNo: true, meta: true, issues: true } })) as ImportRowRec[];
+  const initiator = b.applyActorId ?? "";
+  for (const row of rows) {
+    if (!attemptOf(row) || !initiator) continue;
+    let ref: { refType: string; refId: string; meta: Rec } | null = null;
+    if (kind === "DEPARTURES") {
+      const d = await departureOfAttempt(g, row, initiator);
+      if (d) ref = { refType: "TripDeparture", refId: d.id, meta: { departureId: d.id, adopted: true } };
+    } else if (typeof planPayload(row).creatorRowNo !== "number") {
+      const pr = await productOfRow(g, row.id);
+      if (pr) ref = { refType: "TripProduct", refId: pr.id, meta: { productId: pr.id, productCreated: true, recovered: true } };
+    }
+    if (!ref) continue;
+    const r = ref;
+    const w = await importTx(g, async (tx) => {
+      await holdClaim(tx, g, b.id, token, "UNDOING", now);
+      const print = r.refType === "TripProduct" ? (await productPrints(tx, g, [r.refId])).get(r.refId) : undefined;
+      await tx.tripImportRow.updateMany({
+        where: { id: row.id, tenantId: g.tenantId, unitId: g.unitId, status: "PLANNED" },
+        data: { status: "DONE", refType: r.refType, refId: r.refId, meta: json({ ...metaOf(row), ...r.meta, ...(print ? { print } : {}) }) },
+      });
+      return true;
+    });
+    if (isFailR(w)) return w;
+  }
+  await db.tripImportRow.updateMany({ where: { tenantId: g.tenantId, unitId: g.unitId, batchId: b.id, status: "PLANNED" }, data: { status: "SKIPPED", externalRef: null } });
+  return true;
+}
+
+/**
+ * N2 ▸ "หยุดย้อน": UNDOING → APPLIED (CAS) · แถวที่ย้อนแล้วคง UNDONE · ที่เหลือคง DONE · lastError + audit undo_halted
+ * ปล่อยดัชนีทำงานของหน่วย · ย้อนต่อได้ภายในกำหนดเดิม (committedAt ไม่เปลี่ยน · ชุดค้าง APPLYING ไม่มี ⇒ ตั้งเป็นตอนนี้)
+ */
+async function haltUndo(g: G, b: Batch, cas: { token: string } | { version: number }, blockers: TripImportBlocker[], now: Date): Promise<TripImportFail> {
+  const c = await countsOf(g, b.id);
+  const remaining = (await undoRowsOf(g, b.id)).length;
+  const lastError = { haltedAt: now.toISOString(), undone: c.undone, remaining, blockers };
+  const r = await importTx(g, async (tx) => {
+    const u = await tx.tripImportBatch.updateMany({
+      where: { id: b.id, tenantId: g.tenantId, unitId: g.unitId, status: "UNDOING", ...("token" in cas ? { claimToken: cas.token } : { version: cas.version }) },
+      data: { status: "APPLIED", committedAt: b.committedAt ?? now, claimToken: null, claimUntil: null, lastError: json(lastError), version: { increment: 1 } },
+    });
+    if (u.count !== 1) throw new Abort(busy());
+    await audit(tx, g, g.actorUserId, "trips.import.undo_halted", b.id, { batchId: b.id, undone: c.undone, remaining, codes: blockers.map((x) => x.code) });
+    return true;
+  });
+  if (isFailR(r)) return r;
+  const msg: [string, string] =
+    c.undone > 0
+      ? [
+          `ย้อนไปแล้ว ${c.undone} รายการ ยังเหลือ ${remaining} รายการที่ย้อนไม่ได้ — ชุดกลับเป็น "นำเข้าแล้ว" ดูเหตุด้านล่าง แก้แล้วกดย้อนอีกครั้งได้ภายในกำหนดเดิม`,
+          `${c.undone} items were undone and ${remaining} could not be. The batch is back to "imported". See the reasons below; fix them and undo again within the original window.`,
+        ]
+      : [
+          `ย้อนชุดนี้ไม่ได้ ยังเหลือ ${remaining} รายการ — ชุดกลับเป็น "นำเข้าแล้ว" ดูเหตุด้านล่าง`,
+          `This batch could not be undone; ${remaining} items remain. The batch is back to "imported". See the reasons below.`,
+        ];
+  return failOf("UNDO_BLOCKED", { blockers, partial: c.undone > 0, halted: true, undone: c.undone, remaining }, msg);
 }
 
 export async function undoTripImport(ctx: TripImportCtx, input: { unitId: string; batchId: string; reason: string }, opts?: TripImportOpts): Promise<TripImportUndoResult | TripImportFail> {
@@ -1280,64 +1486,98 @@ export async function undoTripImport(ctx: TripImportCtx, input: { unitId: string
     if ((b0.status === "APPLYING" || b0.status === "UNDOING") && claimAlive(b0, now)) return busy();
     if (b0.status === "APPLIED" && b0.committedAt) {
       const st = await settingsOf(g.tenantId, g.unitId);
-      if (now.getTime() > undoDeadline(b0.committedAt, st.undoDays).getTime()) return failOf("UNDO_EXPIRED", { deadline: iso(undoDeadline(b0.committedAt, st.undoDays)) });
+      const dl = undoDeadline(b0.committedAt, st.undoDays, g.tz);
+      if (now.getTime() > dl.getTime()) return failOf("UNDO_EXPIRED", { deadline: iso(dl) });
     }
-    const blockers = await undoBlockers(g, b0, kind);
-    if (blockers.length) return failOf("UNDO_BLOCKED", { blockers });
+    const pre = await undoBlockers(g, b0.id, kind);
+    if (pre.length) {
+      // ชุดค้าง UNDOING (ทำต่อ) เจอตัวกั้น ⇒ หยุดย้อน (ไม่เป็นทางตัน) · ชุดอื่น ⇒ ปฏิเสธโดยไม่เปลี่ยนอะไร
+      if (b0.status === "UNDOING") return await haltUndo(g, b0, { version: b0.version }, pre, now);
+      const c0 = await countsOf(g, b0.id);
+      if (c0.undone > 0)
+        return failOf("UNDO_BLOCKED", { blockers: pre, partial: true, undone: c0.undone }, [
+          `ย้อนต่อไม่ได้ — ก่อนหน้านี้ย้อนไปแล้ว ${c0.undone} รายการ ครั้งนี้ไม่มีรายการถูกย้อนเพิ่ม ชุดยังเป็น "นำเข้าแล้ว" ดูเหตุด้านล่าง`,
+          `Cannot continue the undo. ${c0.undone} items were undone earlier; nothing more changed this time. See the reasons below.`,
+        ]);
+      return failOf("UNDO_BLOCKED", { blockers: pre, partial: false });
+    }
     const token = newToken();
     const started = await importTx(g, async (tx) => {
       if (!(await lockTry(tx, lockKey(g.unitId)))) throw new Abort(busy());
       const b = await readBatch(g, b0.id, tx);
-      if (!b || b.status !== b0.status || b.version !== b0.version) throw new Abort(busy());
+      if (!b || b.status !== b0.status || b.version !== b0.version || (b.status !== "APPLIED" && claimAlive(b, now))) throw new Abort(busy());
       const u = await tx.tripImportBatch.updateMany({
         where: { id: b.id, tenantId: g.tenantId, unitId: g.unitId, status: b.status, version: b.version },
         data: { status: "UNDOING", claimToken: token, claimUntil: new Date(now.getTime() + CLAIM_MS), lastError: Prisma.DbNull, version: { increment: 1 } },
       });
       if (u.count !== 1) throw new Abort(busy());
-      // M6 / OD-6 ▸ ชุดค้าง APPLYING: แถวที่ยังไม่ทำ ⇒ SKIPPED
-      await tx.tripImportRow.updateMany({ where: { tenantId: g.tenantId, unitId: g.unitId, batchId: b.id, status: "PLANNED" }, data: { status: "SKIPPED", externalRef: null } });
-      return true;
+      return (await readBatch(g, b.id, tx)) as Batch;
     });
     if (isFailR(started)) return started;
+    // N5(ข) + OD-6 ▸ แถวค้าง PLANNED: ของที่บริการ commit แล้ว ⇒ DONE (ย้อนต่อ) · ที่เหลือ SKIPPED
+    const rec = await recoverPlanned(g, started, kind, token, now);
+    if (isFailR(rec)) return rec;
+    const post = await undoBlockers(g, started.id, kind);
+    if (post.length) return await haltUndo(g, started, { token }, post, now);
     const actorCtx = { tenantId: g.tenantId, actorUserId: g.actorUserId };
     const db = dbOf(g);
-    const rows = await db.tripImportRow.findMany({ where: { tenantId: g.tenantId, unitId: g.unitId, batchId: b0.id, status: "DONE" }, orderBy: { rowNo: "desc" }, select: { id: true, rowNo: true, refType: true, refId: true } });
     const why = `ย้อนชุดนำเข้า ${b0.id}`;
-    for (const r of rows) {
-      let bad: unknown = null;
-      if (r.refType === "TripDeparture" && r.refId) {
-        const d = await db.tripDeparture.findFirst({ where: { tenantId: g.tenantId, unitId: g.unitId, id: r.refId }, select: { status: true } });
-        if (d && d.status !== "CANCELLED") {
-          const x = await svcCall(() => cancelDeparture(actorCtx, { unitId: g.unitId, departureId: r.refId!, reason: why }, { now }));
-          if (!x.ok) bad = x;
-        }
-      } else if (r.refType === "TripProduct" && r.refId) {
-        const pr = await db.tripProduct.findFirst({ where: { tenantId: g.tenantId, unitId: g.unitId, id: r.refId }, select: { status: true } });
-        if (pr && pr.status !== "ARCHIVED") {
-          const x = await svcCall(() => archiveProduct(actorCtx, { unitId: g.unitId, productId: r.refId!, confirm: true, reason: why }));
-          if (!x.ok) bad = x;
-        }
-      }
-      if (bad) {
-        const iss = serviceIssue(bad);
-        await releaseClaim(g, b0.id, token, "UNDOING", { rowNo: r.rowNo, code: iss.code });
-        return failOf("UNDO_BLOCKED", { blockers: [blocker(iss.code, r.rowNo, r.refId, [iss.reason, iss.reasonEn])], partial: true });
-      }
-      const w = await importTx(g, async (tx) => {
-        await holdClaim(tx, g, b0.id, token, "UNDOING", now);
-        await tx.tripImportRow.updateMany({ where: { id: r.id, tenantId: g.tenantId, unitId: g.unitId, status: "DONE" }, data: { status: "UNDONE", externalRef: null } });
+    const rows = await undoRowsOf(g, started.id);
+    const markUndone = async (ids: string[]) =>
+      importTx(g, async (tx) => {
+        await holdClaim(tx, g, started.id, token, "UNDOING", now);
+        await tx.tripImportRow.updateMany({ where: { id: { in: ids }, tenantId: g.tenantId, unitId: g.unitId, status: { in: ["DONE", "FAILED"] } }, data: { status: "UNDONE", externalRef: null } });
         return true;
       });
-      if (isFailR(w)) return w;
+    if (kind === "DEPARTURES") {
+      for (const r of rows) {
+        if (r.refType === "TripDeparture" && r.refId) {
+          const d = await db.tripDeparture.findFirst({ where: { tenantId: g.tenantId, unitId: g.unitId, id: r.refId }, select: { status: true } });
+          if (d && d.status !== "CANCELLED") {
+            const x = await svcCall(() => cancelDeparture(actorCtx, { unitId: g.unitId, departureId: r.refId!, reason: why }, { now }));
+            if (!x.ok) {
+              const iss = serviceIssue(x);
+              return await haltUndo(g, started, { token }, [blocker(iss.code, r.rowNo, r.refId, [iss.reason, iss.reasonEn])], now);
+            }
+          }
+        }
+        const w = await markUndone([r.id]);
+        if (isFailR(w)) return w;
+      }
+    } else {
+      // สินค้า: เก็บทีละชิ้น (ตัวกั้นรายชิ้นตรวจซ้ำทันทีก่อนเก็บ · m-2) แล้วแถวทุกแถวที่แตะสินค้านั้นเป็น UNDONE พร้อมกัน
+      const creators = rows.filter((r) => r.refType === "TripProduct" && r.refId);
+      for (const r of creators) {
+        const pid = r.refId!;
+        const pr = await db.tripProduct.findFirst({ where: { tenantId: g.tenantId, unitId: g.unitId, id: pid }, select: { status: true } });
+        if (pr && pr.status !== "ARCHIVED") {
+          const now2 = await undoRowsOf(g, started.id);
+          const bl = await productBlockers(g, now2, [pid]);
+          if (bl.length) return await haltUndo(g, started, { token }, bl, now);
+          const x = await svcCall(() => archiveProduct(actorCtx, { unitId: g.unitId, productId: pid, confirm: true, reason: why }));
+          if (!x.ok) {
+            const iss = serviceIssue(x);
+            return await haltUndo(g, started, { token }, [blocker(iss.code, r.rowNo, pid, [iss.reason, iss.reasonEn])], now);
+          }
+        }
+        const touching = rows.filter((x) => x.id === r.id || metaOf(x).productId === pid).map((x) => x.id);
+        const w = await markUndone(touching);
+        if (isFailR(w)) return w;
+      }
+      const rest = rows.filter((x) => !creators.some((c) => c.id === x.id) && !creators.some((c) => metaOf(x).productId === c.refId)).map((x) => x.id);
+      if (rest.length) {
+        const w = await markUndone(rest);
+        if (isFailR(w)) return w;
+      }
     }
-    const c = await countsOf(g, b0.id);
+    const c = await countsOf(g, started.id);
     const fin = await importTx(g, async (tx) => {
       const u = await tx.tripImportBatch.updateMany({
-        where: { id: b0.id, tenantId: g.tenantId, unitId: g.unitId, status: "UNDOING", claimToken: token },
-        data: { status: "UNDONE", undoneAt: now, undoneById: g.actorUserId, undoReason: reason, claimToken: null, claimUntil: null, version: { increment: 1 } },
+        where: { id: started.id, tenantId: g.tenantId, unitId: g.unitId, status: "UNDOING", claimToken: token },
+        data: { status: "UNDONE", undoneAt: now, undoneById: g.actorUserId, undoReason: reason, claimToken: null, claimUntil: null, lastError: Prisma.DbNull, version: { increment: 1 } },
       });
       if (u.count !== 1) throw new Abort(busy());
-      await audit(tx, g, g.actorUserId, "trips.import.undone", b0.id, { batchId: b0.id, kind, undone: c.undone, skipped: c.skipped, reason });
+      await audit(tx, g, g.actorUserId, "trips.import.undone", started.id, { batchId: started.id, kind, undone: c.undone, skipped: c.skipped, reason });
       return true;
     });
     if (isFailR(fin)) return fin;
@@ -1348,7 +1588,7 @@ export async function undoTripImport(ctx: TripImportCtx, input: { unitId: string
 }
 
 // ═══════════════ 6. อ่าน ═══════════════
-async function viewOf(g: { tenantId: string; unitId: string }, b: Batch, undoDays: number, withRows: boolean): Promise<TripImportView> {
+async function viewOf(g: { tenantId: string; unitId: string; tz: string }, b: Batch, undoDays: number, withRows: boolean): Promise<TripImportView> {
   const kind = kindOf(b);
   const p = parsedOf(b);
   const c = await countsOf(g, b.id);
@@ -1381,7 +1621,7 @@ async function viewOf(g: { tenantId: string; unitId: string }, b: Batch, undoDay
     committedAt: iso(b.committedAt),
     undoneAt: iso(b.undoneAt),
     undoReason: b.undoReason,
-    undoDeadline: b.status === "APPLIED" && b.committedAt ? iso(undoDeadline(b.committedAt, undoDays)) : null,
+    undoDeadline: b.status === "APPLIED" && b.committedAt ? iso(undoDeadline(b.committedAt, undoDays, g.tz)) : null,
     purged: !!b.parsedPurgedAt,
     rows: rows.map((r) => ({
       rowNo: r.rowNo,
@@ -1481,7 +1721,7 @@ async function purgeUnit(g: { tenantId: string; unitId: string }, now: Date, opt
     if (!(await dropFile(d.fileId))) continue;
     const r = await importTx(g, async (tx) => {
       const n = await tx.tripImportBatch.deleteMany({ where: { id: d.id, tenantId: g.tenantId, unitId: g.unitId, status: "DRAFT", version: d.version } });
-      if (n.count === 1) await tx.tripImportRow.deleteMany({ where: { tenantId: g.tenantId, unitId: g.unitId, batchId: d.id } });
+      if (n.count === 1) await tx.tripImportRow.deleteMany({ where: { tenantId: g.tenantId, unitId: g.unitId, OR: [{ batchId: d.id }, { batchId: { startsWith: `${d.id}~` } }] } });
       return n.count;
     });
     if (!isFailR(r)) draftsDeleted += r;
@@ -1503,7 +1743,8 @@ async function purgeUnit(g: { tenantId: string; unitId: string }, now: Date, opt
         where: { id: b.id, tenantId: g.tenantId, unitId: g.unitId, parsedPurgedAt: null },
         data: { parsed: Prisma.DbNull, proposal: Prisma.DbNull, lastError: Prisma.DbNull, fileId: null, parsedPurgedAt: now },
       });
-      await tx.tripImportRow.updateMany({ where: { tenantId: g.tenantId, unitId: g.unitId, batchId: b.id }, data: { issues: Prisma.DbNull, label: null } });
+      // แถวของชุด + แถวประวัติของรอบก่อน (`<id>~<version>` · N3)
+      await tx.tripImportRow.updateMany({ where: { tenantId: g.tenantId, unitId: g.unitId, OR: [{ batchId: b.id }, { batchId: { startsWith: `${b.id}~` } }] }, data: { issues: Prisma.DbNull, label: null } });
       return n.count;
     });
     if (!isFailR(r)) purged += r;
