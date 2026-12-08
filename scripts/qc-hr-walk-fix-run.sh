@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# qc-hr-walk-fix-run.sh — WALK-FIX (HR lane): dev server on :3275 -> suites -> stop the server by PID (8 Dec 2026 · copy of qc-home-sales-run.sh)
+# Must run INSIDE one iso unit, through qc-hr.sh (the server dies with the unit):
+#   ISO_MEM=10G bash scripts/iso.sh bash scripts/qc-hr.sh bash scripts/with-gate-lock.sh bash scripts/qc-hr-walk-fix-run.sh [OUT_DIR] [suite ...]
+# OUT_DIR   = where the logs go (default: a new mktemp -d directory; printed on the first line)
+# suite ... = script names without .mts (default: qc-hr-walk-fix)
+# No secret in this file: SESSION_SECRET is random per run. Exit code = last failing suite's (0 = all green).
+set -uo pipefail
+cd "$(dirname "$0")/.."
+[ -n "${HR_QC_HOST_MARK:-}" ] || { echo "🔴 run through scripts/qc-hr.sh" >&2; exit 2; }
+PORT=3275
+if ss -ltn | grep -qE ":${PORT}\b"; then echo "🔴 port ${PORT} already open — stop" >&2; exit 3; fi
+OUT="${1:-}"; [ $# -gt 0 ] && shift
+[ -n "$OUT" ] || OUT="$(mktemp -d /tmp/qc-hr-walk-fix.XXXXXX)"
+mkdir -p "$OUT"
+echo "logs: $OUT"
+[ $# -gt 0 ] || set -- qc-hr-walk-fix
+export SESSION_SECRET="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+pnpm exec next dev -p "$PORT" >"$OUT/server.log" 2>&1 &
+SP=$!
+echo "server pid $SP"
+UP=0
+for _ in $(seq 1 150); do
+  curl -s -o /dev/null --max-time 5 "http://127.0.0.1:${PORT}/login" && { UP=1; break; }
+  kill -0 "$SP" 2>/dev/null || break
+  sleep 2
+done
+RC=0
+: >"$OUT/exit.txt"
+if [ "$UP" = 1 ]; then
+  for s in "$@"; do
+    echo "===== $s"
+    HOME_BASE="http://127.0.0.1:${PORT}" pnpm exec tsx "scripts/$s.mts" >"$OUT/$s.log" 2>&1; r=$?
+    echo "exit $r"; echo "$s $r" >>"$OUT/exit.txt"
+    grep -E "^(✅|❌|ℹ️|JSON_SUMMARY)" "$OUT/$s.log"
+    [ $r -ne 0 ] && RC=$r
+  done
+else
+  echo "server did not come up"; tail -30 "$OUT/server.log"; RC=90
+fi
+# stop: the server process and its own children only (by PID)
+KIDS="$(pgrep -P "$SP" | tr '\n' ' ')"
+for k in $KIDS; do GK="$(pgrep -P "$k" | tr '\n' ' ')"; [ -n "$GK" ] && kill $GK 2>/dev/null; done
+[ -n "$KIDS" ] && kill $KIDS 2>/dev/null
+kill "$SP" 2>/dev/null; wait "$SP" 2>/dev/null
+sleep 2
+if ss -ltn | grep -qE ":${PORT}\b"; then echo "PORT ${PORT} STILL OPEN"; RC=91; else echo "port ${PORT} closed"; fi
+exit $RC

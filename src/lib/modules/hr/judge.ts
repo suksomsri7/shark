@@ -27,7 +27,7 @@ import { unitOfDay } from "./roster";
 import { addDays, bkkDayKey, shiftWindow } from "./time-rules";
 import { holidayOfDay } from "./holidays"; // HR H2.8 ◂
 import { hourlyLeaveDays } from "./leave-rules"; // HR H2.7 ◂
-import type { MembershipCtx } from "@/lib/core/rbac";
+import { evaluate, type MembershipCtx } from "@/lib/core/rbac"; // HR WALK-FIX ▸ evaluate ◂
 import {
   OPEN_SESSION_CAP_MIN,
   attendancePolicyOf,
@@ -504,7 +504,7 @@ export async function loadAttendanceBoard(ctx: Ctx, viewer: JudgeViewer, input: 
     todayKey,
     unitSel,
     units,
-    canClockFor: canManageHrSettings(viewer),
+    canClockFor: canManageHrSettings(viewer) && evaluate(viewerMembership(viewer), { module: "hr", action: "hr.attendance.clock" }), // HR WALK-FIX ▸ ปุ่มลงเวลาแทนตามด่านเดียวกับ clockAction (hr.attendance.clock + hr.employee.create) ◂
     alerts,
     totals: { workedMin, counts },
     rows,
