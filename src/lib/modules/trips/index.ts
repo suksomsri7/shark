@@ -668,3 +668,14 @@ export { cancelAgencyBooking, AGENCY_CANCEL_TEXT } from "./agency-cancel"; // TR
 export type { AgencyCancelQuote, AgencyCancelValue } from "./agency-cancel";
 export { referenceSeenTx as agentLedgerReferenceSeenTx } from "./agent-ledger";
 // ◂ TRIPS A1.5
+
+// TRIPS W3.2a ▸ โดเมนฝังที่ยืนยันเจ้าของ (ใบ W3.2 §3 · มติ S1–S11 · OC-1…OC-12): บริการเพิ่ม/ลบ/ขอตรวจ · ตัวหาหลักฐาน · งาน trips.embedDomainVerify · VM จอช่องทาง ◂
+export { addEmbedDomain, removeEmbedDomain, requestEmbedDomainCheck, verifyEmbedHost } from "./embed-domains";
+export type { AddEmbedDomainValue, RemoveEmbedDomainValue, RequestEmbedCheckValue, EmbedDomainFail, EmbedDomainFailCode, EmbedDomainRowView, EmbedVerifyDeps } from "./embed-domains";
+export { normalizeEmbedHost, embedProofOf, EMBED_DOMAIN_CAP } from "./embed-domains-core";
+export type { EmbedVerifyResult, EmbedDomainStatus, EmbedProof } from "./embed-domains-core";
+export { runEmbedDomainChecks } from "./jobs";
+export type { EmbedDomainJobOpts, EmbedDomainJobResult } from "./jobs";
+export { loadTripsChannelsVM } from "./channels";
+export type { TripsChannelsVM, TripsChannelsDomainVM, TripsChannelsFail } from "./channels";
+// ◂ TRIPS W3.2a

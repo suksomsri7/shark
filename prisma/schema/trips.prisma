@@ -805,3 +805,33 @@ model TripPassengerLink {
   @@index([expiresAt]) // ตัวล้างลิงก์หมดอายุ (มติ R9 · O4)
 }
 // ◂ TRIPS A1.1
+
+// TRIPS W3.2a ▸ โดเมนฝังที่ยืนยันเจ้าของแล้ว (ใบ W3.2 §3 · มติ S1–S11 · OC-1…OC-12) — แหล่งเดียวของ bookFramePolicy (อ่านเฉพาะ VERIFIED)
+//   🔴 ตารางเดียวของ trips ที่มี FK (unitId → BusinessUnit ON DELETE CASCADE · ข้อสอบ MG-4) — relation ประกาศสองฝั่ง (core.prisma BusinessUnit.tripEmbedDomains) เพื่อไม่ให้ migrate diff เสนอ DROP FK
+//   SQL มือ: TripEmbedDomain_status_check · _host_check · _token_check · _method_check · _verifiedAt_check · _verified_method_check · _failStreak_check · _softFails_check · _lastError_check
+//   pendingSince = เริ่มนับ 48 ชม. ของ PENDING (null ⇒ createdAt) · softFails = ผลชั่วคราวติดกันบน VERIFIED (OC-5)
+model TripEmbedDomain {
+  id            String       @id @default(cuid())
+  tenantId      String
+  unitId        String
+  unit          BusinessUnit @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  host          String
+  token         String
+  status        String       @default("PENDING") // PENDING | VERIFIED | FAILED | EXPIRED
+  method        String? // META | TXT
+  verifiedAt    DateTime?
+  lastCheckedAt DateTime?
+  nextCheckAt   DateTime?
+  failStreak    Int          @default(0)
+  softFails     Int          @default(0)
+  pendingSince  DateTime?
+  lastError     String? // รหัสเท่านั้น (S7)
+  createdById   String
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  @@unique([unitId, host])
+  @@index([status, nextCheckAt])
+  @@index([tenantId, unitId])
+}
+// ◂ TRIPS W3.2a

@@ -1004,3 +1004,77 @@ export async function runAgentLedgerReconcile(now: Date, opts?: CapacityJobOpts)
   }
   return out;
 }
+
+// ── W3.2a embed domains ── TRIPS W3.2a ▸ งาน trips.embedDomainVerify (ใบ W3.2 §4 · มติ S2 S3 S4 S7 · OC-4 OC-5 OC-12)
+//   หยิบ "ทีละแถว" ≤ 3 แถว/รอบ ด้วย lease (UPDATE เลื่อน nextCheckAt +10 นาที · ORDER BY nextCheckAt ASC · JOIN ร้าน/หน่วยทัวร์ ACTIVE · SKIP LOCKED)
+//   → ยิงนอกธุรกรรม (verifyEmbedHost · ไม่ถือล็อก/connection ข้าม I/O) → เขียนผลแบบ CAS บน (id, token, status) ด้วย tenantDb ของร้านนั้น
+//   ต้องเหลืองบ ≥ 10 วิก่อนเริ่มแถว · signal/deadline ของงานตัด ⇒ ABORTED (ไม่นับพลาด · เลื่อน +5 นาที) · ความล้มต่อแถว = นับ failed ไม่ throw
+//   lease เป็นคำสั่งเขียนข้ามร้านคำสั่งเดียวของไฟล์นี้ (เขียนแค่ nextCheckAt ของแถวที่ถึงกำหนด) — ผลตรวจเขียนผ่าน tenantDb เสมอ ◂
+import { verifyEmbedHost, type EmbedVerifyDeps } from "./embed-domains";
+import { EMBED_JOB_MIN_LEFT_MS, EMBED_JOB_ROWS_PER_RUN, EMBED_LEASE_MS, embedNextStateOf, type EmbedCheckRow } from "./embed-domains-core";
+import { tenantDb } from "@/lib/core/db";
+
+export type EmbedDomainJobOpts = { signal?: AbortSignal; deadline?: number; deps?: EmbedVerifyDeps };
+export type EmbedDomainJobResult = { checked: number; verified: number; failed: number; deferred: number; errors: number };
+type LeasedEmbedRow = EmbedCheckRow & { id: string; tenantId: string; unitId: string; host: string; token: string };
+
+const pgTs = (d: Date) => d.toISOString();
+async function leaseEmbedRow(now: Date): Promise<LeasedEmbedRow | null> {
+  const until = new Date(now.getTime() + EMBED_LEASE_MS);
+  const rows = await prisma.$queryRaw<LeasedEmbedRow[]>`
+    UPDATE "TripEmbedDomain" d SET "nextCheckAt" = (${pgTs(until)}::timestamptz AT TIME ZONE 'UTC'), "updatedAt" = (${pgTs(new Date())}::timestamptz AT TIME ZONE 'UTC')
+    WHERE d."id" = (
+      SELECT e."id" FROM "TripEmbedDomain" e
+      JOIN "BusinessUnit" u ON u."id" = e."unitId" AND u."tenantId" = e."tenantId" AND u."status" = 'ACTIVE' AND u."type" = 'TRIPS'
+      JOIN "Tenant" t ON t."id" = e."tenantId" AND t."status" = 'ACTIVE'
+      WHERE e."status" IN ('PENDING', 'VERIFIED') AND e."nextCheckAt" <= (${pgTs(now)}::timestamptz AT TIME ZONE 'UTC')
+      ORDER BY e."nextCheckAt" ASC, e."id" ASC
+      LIMIT 1
+      FOR UPDATE OF e SKIP LOCKED
+    )
+    AND d."status" IN ('PENDING', 'VERIFIED') AND d."nextCheckAt" <= (${pgTs(now)}::timestamptz AT TIME ZONE 'UTC')
+    RETURNING d."id", d."tenantId", d."unitId", d."host", d."token", d."status", d."method", d."failStreak", d."softFails", d."pendingSince", d."verifiedAt", d."createdAt"`;
+  return rows[0] ?? null;
+}
+
+/** ตรวจโดเมนฝังที่ถึงกำหนด (ข้ามร้าน) — คืน {checked, verified, failed, deferred, errors} · ไม่ throw ต่อแถว */
+export async function runEmbedDomainChecks(now: Date, opts?: EmbedDomainJobOpts): Promise<EmbedDomainJobResult> {
+  const out: EmbedDomainJobResult = { checked: 0, verified: 0, failed: 0, deferred: 0, errors: 0 };
+  const deadline = typeof opts?.deadline === "number" && Number.isFinite(opts.deadline) ? opts.deadline : Date.now() + 12_000;
+  for (let n = 0; n < EMBED_JOB_ROWS_PER_RUN; n++) {
+    if (opts?.signal?.aborted || deadline - Date.now() < EMBED_JOB_MIN_LEFT_MS) break;
+    const row = await leaseEmbedRow(now);
+    if (!row) break;
+    try {
+      const cut = [AbortSignal.timeout(Math.max(1, deadline - Date.now())), ...(opts?.signal ? [opts.signal] : [])];
+      const result = await verifyEmbedHost(row.host, row.token, { ...(opts?.deps ?? {}), signal: AbortSignal.any(cut) });
+      const next = embedNextStateOf(row, result, now);
+      const db = tenantDb({ tenantId: row.tenantId, unitId: row.unitId });
+      const cas = { id: row.id, tenantId: row.tenantId, unitId: row.unitId, token: row.token, status: row.status };
+      if (next.kind === "defer") {
+        await db.tripEmbedDomain.updateMany({ where: cas, data: { nextCheckAt: next.nextCheckAt } });
+        out.deferred++;
+        continue;
+      }
+      out.checked++;
+      const p = next.patch;
+      await db.$transaction(async (tx) => {
+        const u = await tx.tripEmbedDomain.updateMany({ where: cas, data: p });
+        if (u.count !== 1 || (next.event !== "verified" && next.event !== "expired")) return;
+        await tx.auditLog.create({
+          data: {
+            tenantId: row.tenantId, unitId: row.unitId, actorType: "SYSTEM", actorId: null, action: `trips.embed_domain.${next.event}`, targetType: "TripEmbedDomain", targetId: row.id,
+            after: { host: row.host, method: p.method, code: p.lastError, failStreak: p.failStreak },
+          },
+        });
+      });
+      if (p.status === "VERIFIED" && result.ok) out.verified++;
+      else out.failed++;
+    } catch (e) {
+      out.errors++;
+      await logOps("WARN", "trips.jobs", "trips.embedDomainVerify: ตรวจแถวล้ม", { tenantId: row.tenantId, detail: JSON.stringify({ id: row.id, error: e instanceof Error ? e.name : "unknown" }) }).catch(() => undefined);
+    }
+  }
+  return out;
+}
+// ── /W3.2a embed domains ──

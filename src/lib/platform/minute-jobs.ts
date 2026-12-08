@@ -859,6 +859,16 @@ registerMinuteJob({
   vpsOnly: true,
   run: async (now, _budgetMs, ctrl) => (await import("@/lib/modules/trips")).runAgentLedgerReconcile(now, { signal: ctrl.signal, deadline: ctrl.deadline }),
 });
+// TRIPS W3.2a ▸ ตรวจโดเมนฝัง (ใบ W3.2 §4 · มติ S2 · OC-4): งานตัวสุดท้ายของราง minute · งบของตัวเอง 12 วิ (ไม่กินงบรวม 20 วิ ของงานอื่น) ·
+//   ทีละแถว ≤ 3 แถว/รอบ · vpsOnly (เรื่องปฏิบัติการ — ตัวกัน SSRF คือ transport "pinned" ใน trips/embed-domains.ts) · ข้ามร้าน (ทางเข้า `trips/jobs.ts`) ◂
+registerMinuteJob({
+  name: "trips.embedDomainVerify",
+  everyMinutes: 1,
+  cadence: "minute",
+  vpsOnly: true,
+  ownBudgetMs: 12_000,
+  run: async (now, _budgetMs, ctrl) => (await import("@/lib/modules/trips")).runEmbedDomainChecks(now, { signal: ctrl.signal, deadline: ctrl.deadline }),
+});
 
 function errorText(e: unknown): string {
   let s: string;
