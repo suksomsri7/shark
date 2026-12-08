@@ -31,6 +31,8 @@
 //   OD-9 issue ในแถว = { code, reason (ไทย), reasonEn } · รหัสที่ตรึง: CELL_TOO_LONG (หอ) · PAST_DEPARTURE (บริการรอบ) · SLOT_CANCELLED_BEFORE (M4)
 //   OD-10 ตัวแปลง pure ใน import-core.ts: toArabicDigits parseTimeMin parsePaxCount parsePercentBp guessTripColumns(kind, headers)
 //         อะแดปเตอร์ import-file.ts: parseTripImportFile(data, opts) (รูปผลเดียวกับ parseImportFile ของหอ · ค่าในเซลล์ล้างแล้ว) + cleanImportCell
+//   OD-12 (มติผู้คุมรอบ 2) วันที่ชื่อเดือนไทย: import-core.ts `parseThaiMonthDate(s) → "YYYY-MM-DD" | null` · วัน + ชื่อเดือนย่อ/เต็ม + ปี 4 หลัก (≥ 2400 = พ.ศ.)
+//         · เลขไทยได้ · ปี 2 หลัก/ไม่มีปี ⇒ null ⇒ ตรวจแห้งเป็นแถว MUST_FIX อ่านเข้าใจ · ช่องวันที่ของ DEPARTURES ลองรูปนี้ก่อน/หลัง parseThaiDate ของหอ
 //   OD-11 เวลาออกในไฟล์ PRODUCTS ไม่มีที่เก็บในโมเดล (TripOption ไม่มี departTimeMin) ⇒ ข้อสอบตรวจแค่ตัวแปลง ไม่ตรวจที่เก็บ
 //
 // 🔴 นาฬิกา: บริการรับ opts.now = NOW0 (2026-12-08 10:00 เวลาไทย = "วันนี้" ของ §7) · เวลาหมดอายุ/ลบตามกำหนดคิดจากค่าที่อ่านจากฐาน
@@ -772,6 +774,13 @@ try {
       const req = (k: string) => asArr(reg![k]).filter((x) => x.required === true).map((x) => String(x.key)).sort();
       eq([req("PRODUCTS"), req("DEPARTURES")], [PROD_REQ, DEP_REQ], "ช่องบังคับ");
     });
+    // ORACLE-EDIT T1.10a รอบ 0b (มติผู้คุมรอบ 2): วันที่ชื่อเดือนไทย — อะแดปเตอร์ทัวร์แปลงเอง (ตัวอ่านหอไม่รองรับ)
+    await st("U-7", "[pure] parseThaiMonthDate (OD-12): '15 ม.ค. 2570' '15 มกราคม 2570' '15 ม.ค. 2027' '๑๕ ม.ค. ๒๕๗๐' '15 ม.ค.2570' ⇒ 2027-01-15 · '1 ก.พ. 2570' ⇒ 2027-02-01 · '31 ธันวาคม 2569' ⇒ 2026-12-31 · '29 ก.พ. 2571' (2028 อธิกสุรทิน) ⇒ 2028-02-29 · ปี 2 หลัก '15 ม.ค. 70' · '31 ก.พ. 2570' · ไม่มีปี · เดือนไม่รู้จัก · '' ⇒ null", () => {
+      const f = fnOf(ICORE, "parseThaiMonthDate"); nb(f, "ไม่มี parseThaiMonthDate ใน import-core.ts");
+      eq(["15 ม.ค. 2570", "15 มกราคม 2570", "15 ม.ค. 2027", "๑๕ ม.ค. ๒๕๗๐", "15 ม.ค.2570", "1 ก.พ. 2570", "31 ธันวาคม 2569", "29 ก.พ. 2571", "1 พ.ย. 2570", "2 มิถุนายน 2570"].map((x) => f!(x)),
+        ["2027-01-15", "2027-01-15", "2027-01-15", "2027-01-15", "2027-01-15", "2027-02-01", "2026-12-31", "2028-02-29", "2027-11-01", "2027-06-02"], "รูปที่ไม่กำกวม");
+      eq(["15 ม.ค. 70", "31 ก.พ. 2570", "15 ม.ค.", "15 มค 2570x", "15 xyz 2570", "", "=15 ม.ค. 2570"].map((x) => f!(x)), [null, null, null, null, null, null, null], "ผิดรูป/กำกวม");
+    });
   });
 
   // ═══════════════ FU ไฟล์ขาเข้าผ่านบริการ ═══════════════
@@ -929,6 +938,13 @@ try {
       ok(issueCodes(rowOf(p, 1)).includes("CELL_TOO_LONG") && rowOf(p, 1)?.severity === "MUST_FIX", `แถว: ${fmt(rowOf(p, 1))}`);
       const c = await flowPv("imp", "pctl", "PRODUCTS", csvBytes(P7_H, [[`เกาะ\u0000ราชา\u202E`, `เช้า\u200B`, "08:00", "3:00", "900", ""]]), "ควบคุม.csv");
       ok(rowOf(c.p, 1)?.severity !== "MUST_FIX", `แถว: ${fmt(rowOf(c.p, 1))}`); ok(!CTRL_RE.test(JSON.stringify(c.p).replace(/\\u[0-9a-f]{4}/gi, (m) => String.fromCharCode(parseInt(m.slice(2), 16)))), "พรีวิวยังมีอักขระควบคุม");
+    });
+    // ORACLE-EDIT T1.10a รอบ 0b (มติผู้คุมรอบ 2): วันที่ชื่อเดือนไทยผ่านตรวจแห้ง
+    await st("PV-10", "[service] วันที่ชื่อเดือนไทย: '15 ม.ค. 2570' · '16 มกราคม 2570' · '17 ม.ค. 2027' ⇒ CREATE ไม่ติด MUST_FIX · ปี 2 หลัก '18 ม.ค. 70' ⇒ MUST_FIX เหตุไทย + reasonEn (อ่านเข้าใจ ไม่ใช่ 500)", async () => {
+      const rows = [["เกาะพีพี", "เต็มวัน", "15 ม.ค. 2570", "06:00", "30", ""], ["เกาะพีพี", "เต็มวัน", "16 มกราคม 2570", "06:00", "30", ""], ["เกาะพีพี", "เต็มวัน", "17 ม.ค. 2027", "06:00", "30", ""], ["เกาะพีพี", "เต็มวัน", "18 ม.ค. 70", "06:00", "30", ""]];
+      const { p } = await flowPv("imp", "dfmt", "DEPARTURES", csvBytes(D7_H, rows), "เดือนไทย.csv");
+      eq([1, 2, 3].map((n) => rowOf(p, n)?.action), ["CREATE", "CREATE", "CREATE"], `แถว 1–3: ${fmt(pvRows(p).map((r) => [r.rowNo, r.action, r.severity, issueCodes(r)]))}`);
+      eq(rowOf(p, 4)?.severity, "MUST_FIX", "ปี 2 หลัก"); ok(issuesOf(rowOf(p, 4)).length > 0, "แถว 4 ไม่มีเหตุ"); for (const i of issuesOf(rowOf(p, 4))) reasonsOk(i, `แถว 4 ${i.code}`);
     });
   });
 
