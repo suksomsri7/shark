@@ -1291,6 +1291,21 @@ try {
     const one = await rowOf(uid("P1"), dom("q9a0")); await setRow(one!.id, { status: "VERIFIED", method: "TXT", verifiedAt: new Date() });
     ok((await add("op", "P2", h21, tP)).ok === true, "ตัวควบคุม: เหลือ PENDING 19 ⇒ เพิ่มได้");
   });
+  await st("Q-10", "[job] K1-4: แถวถึงกำหนดค้างเลย 30 นาที ⇒ OpsEvent WARN (ข้อความมี embedDomainVerify + ค้าง) · dedupe ≤ 1 ครั้ง/ชม. (มีอยู่แล้วในชั่วโมงนี้ ⇒ ไม่เพิ่ม · ไม่มี ⇒ เพิ่ม 1 · รันซ้ำ ⇒ ไม่เพิ่ม)", async () => {
+    needSetup(); needTable(); need("runEmbedDomainChecks");
+    const N = new Date(Date.now() + 18 * HOUR); const h = dom("q10");
+    const id = await insertDomain("Q1", h, { status: "VERIFIED", nextCheckAt: new Date(N.getTime() - 40 * MIN) });
+    const tok10 = (await rowById(id))!.token;
+    await parkAll(N, [id]);
+    const lagQ = `SELECT count(*)::int AS n FROM "OpsEvent" WHERE level::text = 'WARN' AND message ILIKE '%embedDomainVerify%' AND message LIKE '%ค้าง%' AND "createdAt" > $1`;
+    const hourAgo = new Date(Date.now() - HOUR); const before = (await q<{ n: number }>(lagQ, [hourAgo]))[0]!.n; const t0 = new Date(Date.now() - 1000);
+    await runJob(N, { txt: { [txtNameOf(h)]: [[txtValueOf(tok10)]] } });
+    await parkAll(N, [id]); await setRow(id, { nextCheckAt: new Date(N.getTime() - 40 * MIN) });
+    await runJob(N, { txt: { [txtNameOf(h)]: [[txtValueOf(tok10)]] } });
+    const added = (await q<{ n: number }>(lagQ, [t0]))[0]!.n;
+    eq(added, before > 0 ? 0 : 1, `WARN ใหม่ (มีอยู่ในชั่วโมงก่อนรัน ${before})`);
+    ok((await q<{ n: number }>(lagQ, [hourAgo]))[0]!.n >= 1, "ไม่มี WARN คิวค้างในชั่วโมงนี้เลย");
+  });
   groupLine("Q");
 
   // ═══════════════ F bookFramePolicy (S9) ═══════════════
@@ -1492,3 +1507,8 @@ process.exit(exitCode);
 // OC-12 งาน: trips.embedDomainVerify ทุก 1 นาที · ราง minute · ownBudgetMs 12000 · vpsOnly true · ตัวสุดท้ายของราง minute (ตอนรันจริงตามตัวรัน — J-17)
 //       lease ทีละแถว ≤ 3 แถว/รอบ เรียง nextCheckAt น้อยก่อน · เหลือ < 10 วิ ⇒ ไม่เริ่มแถว (แถวที่ไม่ได้เริ่มยังถึงกำหนดรอบหน้า) · ยิงนอกธุรกรรม
 //       เขียนผลแบบ CAS (id, token, status) · ร้าน/หน่วยไม่ ACTIVE ไม่ถูกหยิบ · FAILED/EXPIRED ไม่ถูกหยิบ
+// ── มติรอบ 3 (K1–K7) ที่ข้อสอบตรึงเพิ่ม (กลุ่ม Q): ตัวจับเวลาของเราเอง TXT 3 วิ · A/AAAA 2 วิ ⇒ DNS_FAIL · EMBED_JOB_MIN_LEFT_MS 11,000 · defer เขียน lastError ABORTED
+//       ABORTED ติด 2 ครั้ง ⇒ TIMEOUT (ผลชั่วคราว) · lease ร้านที่ไม่มีแถวถูกตรวจใน 5 นาทีก่อน · PENDING ทั้งร้าน ≤ 20 ⇒ CAP_REACHED · WARN คิวค้าง > 30 นาที
+//       (OpsEvent level WARN · ข้อความมี "embedDomainVerify" และ "ค้าง" · ≤ 1/ชม.) · K2 ผลถึงผู้ใช้ผ่าน embedErrorForScreen · K3 TXT ล้มชั่วคราว + meta ไม่ผ่าน ⇒ DNS_FAIL
+//       K4 หยุดที่แท็กนอก head · <!…> <?…> ข้ามถึง > · K5 privateTargetsAllowed ⇒ BLOCKED_ADDRESS ไม่ยิง · K6 bookFramePolicy กรอง embedHostProblem ตอนอ่าน
+//       K7 verifyEmbedHost/fetchFn: ข้อสอบหาได้จาก facade หรือ import ตรงจาก trips/embed-domains
