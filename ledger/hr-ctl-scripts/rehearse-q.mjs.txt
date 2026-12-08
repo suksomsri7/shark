@@ -1,0 +1,18 @@
+// ซ้อม migration บนสำเนา prod — คำถามอ่านอย่างเดียว พิมพ์เฉพาะจำนวน/ชื่อ index/ชื่อ migration (ไม่มีข้อมูลบุคคล)
+import pg from "pg";
+const c = new pg.Client({ connectionString: process.env.DIRECT_URL });
+await c.connect();
+const q = async (label, sql) => { try { const r = await c.query(sql); console.log(`## ${label}`); for (const row of r.rows) console.log("  " + JSON.stringify(row)); if (!r.rows.length) console.log("  (0 rows)"); } catch (e) { console.log(`## ${label}\n  ERROR ${String(e.message).slice(0, 200)}`); } };
+await c.query("BEGIN READ ONLY");
+await q("host", "select current_database() db, inet_server_addr() is not null as connected");
+await q("migrations: count + latest", `select count(*)::int n, max(migration_name) latest from _prisma_migrations where finished_at is not null`);
+await q("migrations: unfinished", `select migration_name from _prisma_migrations where finished_at is null and rolled_back_at is null`);
+await q("migrations 20261228/29", `select migration_name from _prisma_migrations where migration_name like '20261228%' or migration_name like '20261229%' order by 1`);
+await q("HR table row counts", `select (select count(*) from "HrEmployee")::int employees, (select count(*) from "HrLeave")::int leaves, (select count(*) from "HrPayrollRun")::int runs, (select count(*) from "HrSalaryProfile")::int profiles`);
+await q("S1: live runs duplicated on (systemId, periodKey) — must be 0 rows", `select count(*)::int groups from (select 1 from "HrPayrollRun" where status::text <> 'REVERSED' group by "systemId","periodKey" having count(*) > 1) t`);
+await q("salary profiles duplicated on (tenantId, systemId, employeeId) — must be 0", `select count(*)::int groups from (select 1 from "HrSalaryProfile" group by "tenantId","systemId","employeeId" having count(*) > 1) t`);
+await q("leaves starting more than 10 years ahead (count by status)", `select status::text, count(*)::int n from "HrLeave" where "fromDate" > now() + interval '10 years' group by 1`);
+await q("residue: HR rows whose system belongs to another tenant (counts)", `select (select count(*) from "HrEmployee" e join "AppSystem" s on s.id = e."systemId" where s."tenantId" <> e."tenantId")::int employees, (select count(*) from "HrPayrollRun" r join "AppSystem" s on s.id = r."systemId" where s."tenantId" <> r."tenantId")::int runs`);
+await q("indexes on HrPayrollRun / HrSalaryProfile", `select indexname, indexdef from pg_indexes where tablename in ('HrPayrollRun','HrSalaryProfile') order by 1`);
+await c.query("ROLLBACK");
+await c.end();
