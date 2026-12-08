@@ -702,9 +702,12 @@ try {
     const b = await agingA({ agentAccountIds: [ACC.BB] }); ok(b.ok === true, fmt(b)); eq(rowsOfAging(b).length, 0, "ร้าน B");
     const all: Rec[] = []; let cur: unknown = null; for (let i = 0; i < 20; i++) { const v = await agingA({ limit: 200, ...(cur ? { cursor: cur } : {}) }); ok(v.ok === true, fmt(v)); all.push(...rowsOfAging(v)); cur = v.nextCursor ?? null; if (!cur) break; } ok(!all.some((x) => x.agentAccountId === ACC.BB), "หลุดร้าน B");
   });
-  await st("G-6", "[service] แบ่งหน้า: [PTD · PTC] limit 1 ⇒ 2 หน้า · ครบสองบัญชีไม่ซ้ำ · totals ของหน้า = Σ แถวในหน้า (OB-9) · limit 0 / 201 ⇒ VALIDATION", async () => {
+  await st("G-6", "[service] แบ่งหน้า: [PTD · PTC] limit 1 ⇒ 2 หน้า · ครบสองบัญชีไม่ซ้ำ · totals = ยอดรวมทั้งชุดตามตัวกรอง (มติรอบ 6): totals หน้า 1 = totals หน้า 2 = Σ ทุกแถวของทั้งสองหน้า · limit 0 / 201 ⇒ VALIDATION", async () => {
     const p1 = await agingA({ agentAccountIds: [ACC.PTD, ACC.PTC], limit: 1 }); ok(p1.ok === true && p1.nextCursor, fmt(p1)); const p2 = await agingA({ agentAccountIds: [ACC.PTD, ACC.PTC], limit: 1, cursor: p1.nextCursor }); ok(p2.ok === true, fmt(p2));
-    eq([[...rowsOfAging(p1), ...rowsOfAging(p2)].map((r) => r.agentAccountId).sort(), p2.nextCursor ?? null, N(R(p1.totals).billedSatang)], [[ACC.PTD, ACC.PTC].sort(), null, N(rowsOfAging(p1)[0]?.billedSatang)], "หน้า");
+    // ORACLE-EDIT A1.6a2 มติรอบ 6: totals = ทั้งชุดตามตัวกรอง (ไม่ใช่เฉพาะหน้า)
+    const all = [...rowsOfAging(p1), ...rowsOfAging(p2)]; const tot = (v: Rec) => { const t = R(v.totals); return [N(t.billedSatang), N(t.overdueSatang), N(t.unbilledSatang), N(t.creditSatang), BK.map((k0) => N(R(t.buckets)[k0]))]; };
+    const sum = [all.reduce((a, r) => a + N(r.billedSatang), 0), all.reduce((a, r) => a + N(r.overdueSatang), 0), all.reduce((a, r) => a + N(r.unbilledSatang), 0), all.reduce((a, r) => a + N(r.creditSatang), 0), BK.map((k0) => all.reduce((a, r) => a + N(R(r.buckets)[k0]), 0))];
+    eq([all.map((r) => r.agentAccountId).sort(), p2.nextCursor ?? null, tot(p1), tot(p2)], [[ACC.PTD, ACC.PTC].sort(), null, sum, sum], "หน้า/totals ทั้งชุด");
     for (const lim of [0, 201]) codeA(await agingA({ limit: lim }), "VALIDATION", `limit ${lim}`);
   });
 
@@ -718,7 +721,7 @@ try {
   });
   // ═══════════════ J งานรายวัน agency.statements ═══════════════
   section("J", "runAgentStatements (trips/jobs.ts · งาน agency.statements) — ร่างใบงวดที่ปิด · ไม่ออกเอง · ข้าม PREV_DRAFT/ไม่ใช่เครดิต/ว่าง · refresh · ต่อเอเจนซี่หนึ่ง tx · ล้มหนึ่งรายไม่ล้มทั้งงาน · แยกร้าน");
-  const job = (tids: string[], now = NOWD) => withTimer(call(T("runAgentStatements"), now, { tenantIds: tids }), 180_000, "งานรายวัน");
+  const job = (tids: string[], now = NOWD) => withTimer(call(T("runAgentStatements"), now, { tenantIds: tids }), 60_000, "งานรายวัน (มติรอบ 6: เพดานรอล็อก ≈ 5 วิ/เอเจนซี่)");
   const nonVoid = async (k: string) => (await stsOf(k)).filter((s) => s.status !== "VOID").map((s) => [s.periodKey, s.status, s.issuedAt === null]);
   const opsN = async (t: string) => N((await q<Rec>(`SELECT count(*)::int AS n FROM "OpsEvent" WHERE "tenantId" = $1`, [t]))[0]?.n ?? 0);
   await st("J-1", "[code] trips/jobs.ts ส่งออก runAgentStatements · facade trips ส่งออก · platform/minute-jobs.ts ลงทะเบียน 'agency.statements' (vpsOnly แบบ agency.ledgerReconcile) เรียก runAgentStatements", () => {
@@ -746,7 +749,7 @@ try {
   });
   await st("J-5", "[service] งาน ∥ ออกใบมือ (JC · ร่าง :1 ค้าง): พร้อมกัน ⇒ ไม่มี 40P01/throw · :1 ISSUED · ถ้ามี :2 ต้องเป็น DRAFT และ :1 ออกแล้ว · ใบไม่ VOID ต่องวด ≤ 1 · ค่าคงที่ · งานรอบถัดไป ⇒ มี :2 แน่นอน", async () => {
     T("runAgentStatements"); const d = (await stsOf("JC")).find((x) => x.periodKey === "S:2026-11:1" && x.status === "DRAFT"); ok(d, "ไม่มีร่าง JC");
-    const rs = await withTimer(Promise.all([job([tJ]), issue(d!.id)]), 180_000, "J-5"); ok(!rs.some((r) => isDeadlock(r) || r.ok === "THROW"), `40P01/throw ${fmt(rs)}`); ok(rs[1]!.ok === true, `ออกใบ ${fmt(rs[1])}`);
+    const rs = await withTimer(Promise.all([job([tJ]), issue(d!.id)]), 90_000, "J-5"); ok(!rs.some((r) => isDeadlock(r) || r.ok === "THROW"), `40P01/throw ${fmt(rs)}`); ok(rs[1]!.ok === true, `ออกใบ ${fmt(rs[1])}`);
     const s = await nonVoid("JC"); INFO.push(`J-5: หลังพร้อมกัน ${fmt(s)}`); eq(new Set(s.map((x) => x[0])).size, s.length, "ต่องวด ≤ 1"); eq(s.find((x) => x[0] === "S:2026-11:1")?.[1], "ISSUED", ":1");
     eq(await invViol([tJ]), [], "ค่าคงที่"); await job([tJ]); eq((await nonVoid("JC")).map((x) => x[0]).sort(), ["S:2026-11:1", "S:2026-11:2"], "รอบถัดไป");
   });
@@ -848,6 +851,6 @@ process.exit(exitCode);
 //       status/outstanding/paid = คิดตอนอ่าน (R1‴ · ไม่อ่านแคช) · ร่าง/VOID: outstanding 0 · กรอง status ใช้ค่าที่คิดตอนอ่าน
 // OB-8  รายละเอียด {statementId} → {statement: {...แถวรายการ, lines: {opening…total}, overdue, receivedSatang}, entries: แถวที่ผูก (หน้าแรก ≤ 100 · seq น้อย→มาก), receipts: แถว PAYMENT/WALLET_TOPUP ที่ผูกใบนี้ [{entryId, kind, amountSatang (บวก = รับ), receivedAt}]}
 // OB-9  อายุ {asOf?, agentAccountIds?, cursor?, limit 1–200} → {rows, totals, nextCursor} · แถว {agentAccountId, billedSatang (= B), buckets {notDue d1_30 d31_60 d61_90 d90p}, overdueSatang, unbilledSatang (= เดบิตเปิดสุทธิ), creditSatang (= max(0, −(Σcharge + เครดิต))),
-//       balanceSatang, oldestDueDate (วันครบเก่าสุดที่ alloc > 0), openStatements (ใบที่ alloc > 0)} · billed − credit + unbilled = balance · totals = Σ แถวในหน้านี้ · เฉพาะ CREDIT (A11 ที่หน่วยอ้างอิง) · วัน = วันไทยของ asOf − dueDate · อ่าน snapshot เดียว
+//       balanceSatang, oldestDueDate (วันครบเก่าสุดที่ alloc > 0), openStatements (ใบที่ alloc > 0)} · billed − credit + unbilled = balance · totals = ยอดรวมทั้งชุดตามตัวกรองที่ผู้ใช้มองเห็น (มติรอบ 6 · ไม่ใช่เฉพาะหน้า) · เฉพาะ CREDIT (A11 ที่หน่วยอ้างอิง) · วัน = วันไทยของ asOf − dueDate · อ่าน snapshot เดียว
 // OB-10 งานรายวัน trips/jobs.ts runAgentStatements(now, {tenantIds?}) → {generated, refreshed, failed, skipped: {notCredit, empty, prevDraft, ...}} · ต่อเอเจนซี่ tx ละราย · ไม่ออกใบ · ล้มหนึ่งราย ⇒ นับ failed + OpsEvent · ลงทะเบียน 'agency.statements' vpsOnly ใน platform/minute-jobs.ts
 // OB-11 POLICY_VARIES_BY_UNIT = คำเตือนในผลของ generateAgentStatement เมื่อ A11/A12/A15 ต่างกันระหว่างหน่วยที่เอเจนซี่ขาย (ใช้หน่วยอ้างอิง = unitIds เรียงแล้วตัวแรก)
