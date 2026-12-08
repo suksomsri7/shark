@@ -173,7 +173,7 @@ export async function notifyTripBooking(ctx: Ctx, i: TripsNotifyInput, opts?: { 
     const needPickup = !standard && (templateUses(tpl, "เวลารับ") || templateUses(tpl, "จุดนัด"));
     const usePickup = kind === "reminder1Day" || needPickup;
     const pickup = usePickup ? (await pickupFactsOf({ db: tenantDb({ tenantId: ctx.tenantId, unitId: ctx.unitId }), tenantId: ctx.tenantId, unitId: ctx.unitId }, f.departureId)).get(f.id) : null;
-    const token = bookingPublicToken(f.id);
+    const token = isAgencyBooking(f) ? null : bookingPublicToken(f.id); // TRIPS A1.5a3b ▸ การจองเอเจนซี่ไม่มีหน้าลูกค้า ⇒ ไม่มีลิงก์ ◂
     const link = token ? `${appOrigin()}/book/${f.shopSlug}/my/${token}` : "";
     const base = { shopName: f.shopName, code: f.code, productTitle: f.title, meetingPoint: f.meetingPoint, travelDate, tz, link, pickup, outstandingSatang: due?.outstandingSatang ?? null, dueAt: due?.dueAt ?? null };
     // V9: โหลดประตูตอนเรียก — ตัด chat / next/server ออกจากกราฟโหลดของ facade trips (หน้าสาธารณะ)

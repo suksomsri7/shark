@@ -336,6 +336,7 @@ const OPEN_DUE_SET: ReadonlySet<string> = new Set(TRIP_DUE_OPEN_STATUSES);
  * การจองที่ไม่ค้างจ่ายแล้ว (CANCELLED/EXPIRED/PAID/…) หรืองวดที่ CANCELLED ⇒ ยอดค้าง 0 เสมอ
  */
 async function duesView(db: Tx, g: Gate, b: MoneyBooking): Promise<TripDueDTO[] | null> {
+  if (b.collectMode === "AGENT" || b.agentAccountId !== null) return []; // TRIPS A1.5a3b ▸ การจองที่เอเจนซี่เก็บ: ลูกค้าไม่มีงวดกับร้าน ◂
   const owes = OWES.has(b.status);
   const all = await db.$queryRaw<DueRow[]>`
     SELECT ${DUE_COLS} FROM "TripPaymentDue" WHERE "bookingId" = ${b.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} ORDER BY "seq"`;
@@ -792,7 +793,7 @@ export async function tripMoneySummary(ctx: unknown, input: unknown): Promise<Se
         payableSatang: payable,
         paidSatang: b.paidSatang,
         refundedSatang: b.refundedSatang,
-        outstandingSatang: SOLD.has(b.status) || b.status === "HOLD" ? Math.max(0, payable - b.paidSatang) : 0,
+        outstandingSatang: b.collectMode === "AGENT" || b.agentAccountId !== null ? 0 : SOLD.has(b.status) || b.status === "HOLD" ? Math.max(0, payable - b.paidSatang) : 0, // TRIPS A1.5a3b ▸ เอเจนซี่เก็บ ⇒ ลูกค้าค้าง 0 ◂
         document: doc,
         dues,
         events: evs.map((e) => ({ id: e.id, kind: e.kind, dueId: e.dueId, tender: e.tender, amountSatang: Number(e.amountSatang), vatSatang: Number(e.vatSatang), passThroughSatang: Number(e.passThroughSatang), postingStatus: e.postingStatus, at: new Date(e.createdAt).toISOString() })),

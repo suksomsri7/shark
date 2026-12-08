@@ -5,7 +5,7 @@
 // 🔴 เจ้าของคำสั่ง (§5.1): INSERT "AgentCommission" (ไฟล์นี้ + agency-cancel.ts ของ a4) · SellBasket ของเอเจนซี่ (ผ่าน insertBasket ของ booking.ts) ·
 //    สมุดเขียนผ่าน postBookingLedgerInTx (trips/agent-ledger.ts ตัวเขียนเดียว · ctx SYSTEM job agency.confirm) · ไม่ใช้ prisma ดิบ (tenantDb เท่านั้น)
 // 🔴 ลำดับล็อกยืนยัน (§4.1): 0 ตะกร้า INSERT ON CONFLICT → 0′ agentGateTx → สินค้า FOR SHARE → 1a รอบ → หยุดขายรายเอเจนซี่ → 1b โควตาของ hold →
-//    2a ผูก basket → finalizeCoreInTx (ผู้จอง · เลขจอง · การจอง/บรรทัด · event · ตะกร้า) → แปลงที่นั่ง (1a/1b ถืออยู่แล้ว) → 2e คอมฯ → 2f สมุด → 2h event/audit
+//    2a ผูก basket → finalizeCoreInTx (ผู้จอง · เลขจอง · การจอง/บรรทัด · event · ตะกร้า) → แปลงที่นั่ง (1a/1b ถืออยู่แล้ว) → 2e คอมฯ → 2f สมุด → 2h event (audit ของการยืนยัน = ทางเข้าเอเจนซี่ · R-b)
 // 🔴 ลำดับล็อกรับยอดส่ง: 0 advisory pay:<bookingId> → อ่านการจอง → convertCoreTx (1a → 1b ภายใน) → 2b CAS HOLD→CONFIRMED → 2e คอมฯ → 2f สมุด → 2h
 // 🔴 A13/A14 + ค้างเกินกำหนด + ราคา/ยอด อ่าน ณ prepare (นอก tx) — ค่า ณ prepare คือค่าที่ใช้ (ใบสรุป) · ไม่ลงบัญชี V2 (§3) · ไม่มี any
 // 🔴 นาฬิกาในธุรกรรมยืนยัน (r2 m-1): ทุกเงื่อนไขเวลา (hold หมด/ผูก · cutoffAt · หยุดขาย · finalize/แปลง) ใช้นาฬิกาสด = now ของ prepare + เวลาจริงที่ผ่านไป
@@ -189,6 +189,32 @@ function chargeSet(bookingId: string, unitId: string, commissionId: string, m: M
 }
 const DECISION_REASONS = new Set(["CREDIT_LIMIT", "WALLET_INSUFFICIENT", "OVERDUE"]);
 
+/** ผลเดิมของตะกร้าที่มีการจองแล้ว (duplicated) · null = ตะกร้ายังไม่มีการจอง */
+async function replayOfBasketTx(t: Tx, tenantId: string, basketId: string): Promise<AgencyConfirmValue | null> {
+  const bk = (await t.$queryRaw<{ id: string; code: string; status: string; payMethod: string; netToShopSatang: number }[]>`
+    SELECT "id", "code", "status", "payMethod", "netToShopSatang" FROM "TripBooking" WHERE "basketId" = ${basketId} AND "tenantId" = ${tenantId} ORDER BY "id" LIMIT 1`)[0];
+  if (!bk) return null;
+  const hx = bk.status === "HOLD" ? (await t.$queryRaw<{ expiresAt: Date }[]>`SELECT "expiresAt" FROM "TripHold" WHERE "bookingId" = ${bk.id} AND "tenantId" = ${tenantId} LIMIT 1`)[0] : undefined;
+  return { bookingId: bk.id, code: bk.code, status: bk.status as "CONFIRMED" | "HOLD", payMethod: bk.payMethod as PayMethod, remitSatang: bk.netToShopSatang, creditLeftSatang: null, warning: null, holdExpiresAt: hx ? hx.expiresAt.toISOString() : null, duplicated: true };
+}
+/**
+ * TRIPS A1.5a3b ▸ กันซ้ำก่อนเตรียม (R-c: คีย์เดิมเนื้อเดิม "เตรียมใหม่ทุกครั้ง" — hold ถูกแปลงแล้ว prepare จะไม่พบ):
+ * ตะกร้าคีย์ ag:<agent>:<key> มีการจองแล้ว + แฮชเดิม ⇒ ผลเดิม duplicated · แฮชต่าง ⇒ IDEMPOTENCY_CONFLICT · ไม่มี/ยังไม่มีการจอง ⇒ null (ไปทางเตรียมตามปกติ) · อ่านอย่างเดียว
+ */
+export async function agencyConfirmReplayOf(ctx: unknown, input: unknown): Promise<SellResult<AgencyConfirmValue | null>> {
+  const pa = parseAgentCtx(ctx);
+  if (!pa.ok) return pa;
+  const p = CONFIRM_IN.safeParse(input);
+  if (!p.success) return sellFail("VALIDATION", { fields: [...new Set(p.error.issues.map((i) => i.path.join(".")))].slice(0, 5) });
+  const v = p.data;
+  const db = tenantDb({ tenantId: pa.c.tenantId, unitId: pa.c.unitId }) as unknown as Tx;
+  const b = await basketByKey(db, pa.c.tenantId, `ag:${pa.agentAccountId}:${v.idempotencyKey}`);
+  if (!b) return { ok: true, value: null };
+  const requestHash = holdRequestHash({ op: "trips.agency.confirm.v1", holdId: v.holdId, pax: v.pax, booker: v.booker, agentRef: v.agentRef ?? null, actualSaleSatang: v.actualSaleSatang ?? null, expectedRemitSatang: v.expectedRemitSatang });
+  if (b.requestHash !== requestHash) return sellFail("IDEMPOTENCY_CONFLICT");
+  return { ok: true, value: await replayOfBasketTx(db, pa.c.tenantId, b.id) };
+}
+
 // ═══════════════ ยืนยันในธุรกรรมของผู้เรียก ═══════════════
 /** confirmAgencyHoldInTx — ลำดับล็อกตามหัวไฟล์ · ปฏิเสธ ⇒ throw (rollback ทั้งก้อน) · ตะกร้าคีย์เดิม + แฮชเดิม ⇒ ผลเดิม duplicated (ก่อนประเมินนโยบาย) */
 export async function confirmAgencyHoldInTx(tx: unknown, prepared: unknown): Promise<AgencyConfirmValue> {
@@ -206,11 +232,7 @@ export async function confirmAgencyHoldInTx(tx: unknown, prepared: unknown): Pro
   if (!fresh) {
     const b = await basketByKey(t, c.tenantId, P.basketKey);
     if (!b || b.requestHash !== P.requestHash) abort("IDEMPOTENCY_CONFLICT");
-    const bk = (await t.$queryRaw<{ id: string; code: string; status: string; payMethod: string; netToShopSatang: number }[]>`
-      SELECT "id", "code", "status", "payMethod", "netToShopSatang" FROM "TripBooking" WHERE "basketId" = ${b.id} AND "tenantId" = ${c.tenantId} ORDER BY "id" LIMIT 1`)[0];
-    if (!bk) abort("BUSY", "BASKET_PENDING");
-    const hx = bk.status === "HOLD" ? (await t.$queryRaw<{ expiresAt: Date }[]>`SELECT "expiresAt" FROM "TripHold" WHERE "bookingId" = ${bk.id} AND "tenantId" = ${c.tenantId} LIMIT 1`)[0] : undefined;
-    return { bookingId: bk.id, code: bk.code, status: bk.status as "CONFIRMED" | "HOLD", payMethod: bk.payMethod as PayMethod, remitSatang: bk.netToShopSatang, creditLeftSatang: null, warning: null, holdExpiresAt: hx ? hx.expiresAt.toISOString() : null, duplicated: true };
+    return (await replayOfBasketTx(t, c.tenantId, b.id)) ?? abort("BUSY", "BASKET_PENDING");
   }
   const g: Gate = (await gateOfTx(t, c)) ?? abort("HOLD_NOT_FOUND");
   await agentGateTx(t, g, agent); // 0′
@@ -236,7 +258,6 @@ export async function confirmAgencyHoldInTx(tx: unknown, prepared: unknown): Pro
     const cas = await t.$queryRaw<{ expiresAt: Date }[]>`
       UPDATE "TripHold" SET "purpose" = 'PAYMENT', "updatedAt" = now() WHERE "id" = ${A.holdId} AND "tenantId" = ${c.tenantId} AND "purpose" = 'AGENT_HOLD' AND "status" = 'ACTIVE' RETURNING "expiresAt"`;
     if (cas.length !== 1) abort("HOLD_EXPIRED");
-    await auditAgency(t, c, bookingId, { status: "HOLD", payMethod: "PAY_NOW", remitSatang: A.remitSatang });
     return { bookingId, code: ref.code, status: "HOLD", payMethod: "PAY_NOW", remitSatang: A.remitSatang, creditLeftSatang: null, warning: null, holdExpiresAt: cas[0].expiresAt.toISOString(), duplicated: false };
   }
   await convertCoreTx(t, g, c, A.holdId, undefined, bookingId, true);
@@ -262,14 +283,9 @@ export async function confirmAgencyHoldInTx(tx: unknown, prepared: unknown): Pro
     await emitOutboxMany(t, [{ tenantId: c.tenantId, unitId: c.unitId, type: "agency.credit.exceeded", idempotencyKey: `agency.credit.exceeded:${bookingId}`,
       payload: { agentAccountId: agent, bookingId, exposureSatang: Number(ok.afterSatang), limitSatang: A.limitSatang } }]); // 2h
   }
-  await auditAgency(t, c, bookingId, { status: "CONFIRMED", payMethod: A.method, remitSatang: A.remitSatang });
   return { bookingId, code: ref.code, status: "CONFIRMED", payMethod: A.method, remitSatang: A.remitSatang, creditLeftSatang: ok && ok.creditLeftSatang !== null ? Number(ok.creditLeftSatang) : null, warning: ok?.warning ?? null, holdExpiresAt: null, duplicated: false };
 }
-/** audit ของการยืนยันเอเจนซี่ (SYSTEM · actorId = ผู้ใช้เอเจนซี่ · ไม่มีข้อมูลบุคคล) */
-async function auditAgency(t: Tx, c: Ctx, bookingId: string, after: Record<string, string | number>) {
-  const who = c.actor.kind === "AGENT" ? c.actor.agentUserId : null;
-  await t.auditLog.create({ data: { tenantId: c.tenantId, unitId: c.unitId, actorType: "SYSTEM", actorId: who, action: "agency.booking.confirm", targetType: "TripBooking", targetId: bookingId, after: { ...after } } });
-}
+/* TRIPS A1.5a3b ▸ R-b: แถว audit ของการยืนยัน = ทางเข้าเอเจนซี่ (agency/agent-book.ts · actorId = AgentAccountMember.id) — แกนไม่เขียนเอง ◂ */
 
 // ═══════════════ รับยอดส่ง PAY_NOW (ร้าน · tx ของตัวเอง) ═══════════════
 const REMIT_IN = z.strictObject({

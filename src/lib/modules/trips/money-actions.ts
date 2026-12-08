@@ -9,6 +9,7 @@ import { ForbiddenError, assertCan, type MembershipCtx } from "@/lib/core/rbac";
 import type { SellCtx } from "@/lib/core/sellable";
 import * as money from "./money";
 import * as refund from "./refund";
+import { recordAgencyRemittance } from "./agency-booking"; // TRIPS A1.5a3b ▸ R-a ◂
 
 // ── T0.7 money ──
 type Auth = Awaited<ReturnType<typeof requireUnit>>["auth"];
@@ -158,3 +159,16 @@ export async function executeTripRefundAction(unitSlug: string, input: unknown) 
   return refund.executeTripRefund(ctxOf(auth, unit.id), input);
 }
 // ── /T0.7 money ──
+
+// TRIPS A1.5a3b ▸ R-a: ร้านรับยอดส่งของเอเจนซี่ (PAY_NOW) — ต้องมีทั้ง trips.payment.record ของหน่วย และ agency.money.receive ◂
+export async function recordAgencyRemittanceAction(unitSlug: string, input: unknown) {
+  const { auth, unit } = await requireUnit(unitSlug);
+  const m = memberOf(auth);
+  try {
+    assertCan(m, { module: "trips", action: "trips.payment.record", unitId: unit.id });
+    assertCan(m, { module: "agency", action: "agency.money.receive", unitId: unit.id });
+  } catch (e) {
+    return denied(e);
+  }
+  return recordAgencyRemittance(ctxOf(auth, unit.id), input);
+}

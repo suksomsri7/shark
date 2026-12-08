@@ -425,7 +425,7 @@ async function buildRows(g: TripsUnitGate, unit: BookingUnitVM, now: Date, base:
     const extrasVm = [...extraQty.entries()].map(([extraId, qty]) => ({ extraId, nameTh: i18nTh(extraOf.get(extraId)?.name), nameEn: i18nEn(extraOf.get(extraId)?.name), qty }));
 
     const payable = b.grossSatang - b.discountSatang - b.agentDiscountSatang;
-    const outstanding = outstandingOf({ status: b.status, payableSatang: payable, paidSatang: b.paidSatang });
+    const outstanding = b.collectMode === "AGENT" || b.agentAccountId !== null ? 0 : outstandingOf({ status: b.status, payableSatang: payable, paidSatang: b.paidSatang }); // TRIPS A1.5a3b ▸ เอเจนซี่เก็บ ⇒ 0 ◂
     const purged = b.piiPurgedAt !== null;
     const h = (holdsOf.get(b.id) ?? [])[0];
     const rf = (refundsOf.get(b.id) ?? [])[0];

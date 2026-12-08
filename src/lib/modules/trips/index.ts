@@ -662,7 +662,7 @@ export { referenceOk as agentLedgerReferenceOk, REASON_CODES as AGENT_LEDGER_REA
 export { runAgentLedgerReconcile } from "./jobs";
 export type { AgentLedgerReconcileResult } from "./jobs";
 // TRIPS A1.5a3 ▸ เอเจนซี่ยืนยันการจอง (CREDIT · WALLET · PAY_NOW) · ร้านรับยอดส่ง PAY_NOW · ตัวอ่านเงินของเอเจนซี่ · คำเตือนเลขอ้างอิงซ้ำ (agent-money) ◂
-export { prepareAgencyConfirm, confirmAgencyHoldInTx, recordAgencyRemittance, agentMoneyFactsOf } from "./agency-booking";
+export { prepareAgencyConfirm, confirmAgencyHoldInTx, recordAgencyRemittance, agentMoneyFactsOf, agencyConfirmReplayOf } from "./agency-booking";
 export type { PreparedAgency, AgencyConfirmValue, AgencyRemittanceValue, AgentMoneyFacts } from "./agency-booking";
 export { referenceSeenTx as agentLedgerReferenceSeenTx } from "./agent-ledger";
 // ◂ TRIPS A1.5

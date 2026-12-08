@@ -705,6 +705,21 @@ chk(
   chk("F18.2", "เขียนสมุด/หัวสมุดเอเจนซี่ได้เฉพาะ trips/agent-ledger.ts", f18Ctl && writeBad.length === 0, !f18Ctl ? "ตัวควบคุม regex ไม่ผ่าน" : writeBad.length ? `เขียนนอกตัวเขียน: ${writeBad.join(", ")}` : "ครบ", "CRITICAL");
 }
 // ◂ TRIPS A1.5a2 F18
+// TRIPS A1.5a3b ▸ F18.3 (R-a) — ทางยืนยัน/รับยอดส่งของเอเจนซี่ในแกน trips (ไม่มีด่านสิทธิ์ของร้าน/เอเจนซี่ในตัว) อ้างได้เฉพาะ
+//   src/lib/modules/trips/** (รวม money-actions.ts ที่ตรวจสิทธิ์ trips.payment.record + agency.money.receive) · agency/agent-book*.ts · agency/agent-money*.ts — src/app/** และโมดูลอื่นห้าม
+{
+  const F183_NAMES = /\b(recordAgencyRemittance|prepareAgencyConfirm|confirmAgencyHoldInTx|agentMoneyFactsOf|agencyConfirmReplayOf)\b/;
+  const F183_OK = (r: string) => r.startsWith("src/lib/modules/trips/") || /^src\/lib\/modules\/agency\/agent-(book|money)[\w-]*\.ts$/.test(r);
+  const strip = (s0: string) => s0.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/[^\n]*/g, "$1");
+  const ctl = F183_NAMES.test("await recordAgencyRemittance(ctx)") && !F183_NAMES.test("recordAgencyRemittanceAction") && !F183_OK("src/app/x.ts") && F183_OK("src/lib/modules/agency/agent-book.ts") && F183_OK("src/lib/modules/trips/money-actions.ts");
+  const bad: string[] = [];
+  for (const f of walk(join(ROOT, "src"), (p) => p.endsWith(".ts") || p.endsWith(".tsx"))) {
+    const r = rel(f).replace(/\\/g, "/");
+    if (!F183_OK(r) && F183_NAMES.test(strip(readFileSync(f, "utf8")))) bad.push(r);
+  }
+  chk("F18.3", "ทางยืนยัน/รับยอดส่ง/วงเงินของเอเจนซี่ (แกน trips) เรียกได้เฉพาะ modules/trips และ agency/agent-book* agent-money*", ctl && bad.length === 0, !ctl ? "ตัวควบคุม regex ไม่ผ่าน" : bad.length ? `อ้างนอกที่อนุญาต: ${bad.join(", ")}` : "ครบ", "CRITICAL");
+}
+// ◂ TRIPS A1.5a3b F18.3
 
 // ═══════════════════════════════════════════════════════════════
 // F6 — authz coverage: ทุกไฟล์ server actions ต้องมีการตรวจสิทธิ์
