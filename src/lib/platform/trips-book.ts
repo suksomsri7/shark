@@ -32,8 +32,10 @@ import {
   loadBookDay,
   loadBookDeparture,
   outstandingOf,
+  loadPricingInput, // TRIPS W1.5c ◂
   quoteTripLine,
   quoteTrips,
+  resolveTripPrice, // TRIPS W1.5c ◂
   releaseHold,
   tripPaymentIntent,
   tripsHhmm,
@@ -42,7 +44,7 @@ import {
   type BookDaySlot,
   type BookDepartureRow,
   type BookReservationRow,
-} from "@/lib/modules/trips";
+} from "@/lib/modules/trips/public";
 import { bookBrandOf, bookFullOf, bookMiss, bookPublicRef, bookSaleState, bookSlotToken, bookVisibleProduct, resolveBookShop, type BookShop } from "./trips-public";
 import { BOOK_LIMITER_DOWN_RETRY_SEC, BOOK_READ_LIMIT, BOOK_SLOT_TOKEN_RE, bookLocaleOf, cancelRowsOf, isBookYmd, type BookLocale, type BookText } from "./trips-public-core";
 import {
@@ -567,8 +569,11 @@ const addedOf = (v: Priced): boolean => v.totals.vatSatang > 0 && v.totals.payab
 /** ราคาต่อหน่วยที่แสดง: ร้านคิดภาษีเพิ่ม ⇒ ยอดจ่ายจริงของบรรทัดจำนวน 1 (สุทธิ + ภาษีของบรรทัด · ทั้งคู่จากบริการ · มติ X12) */
 const unitShown = (it: Priced["items"][number], added: boolean): number => (added && it.qty === 1 ? it.amountSatang + it.vatSatang : it.unitMinor);
 async function optionsOf(o: Opened, ctx: QuoteCtx, base: { unitId: string; productId: string; slot: BookDaySlot; token: string | null }, cat: BookCatalog): Promise<BookOptionsVM | null> {
+  // TRIPS W1.5c ▸ ข้อมูลราคาของรอบอ่านครั้งเดียวในคำขอนี้ แล้วคิดทุกใบเสนอด้วย resolveTripPrice (สองขั้นเดียวกับ quoteTripLine · ไม่มีโซน/โค้ด/เอเจนซี่) ◂
+  let input: ReturnType<typeof loadPricingInput> | null = null;
   const q = async (pax: { paxTypeId: string; qty: number }[], extras: { extraId: string; qty: number }[]): Promise<Priced | null> => {
-    const r = await quoteTripLine(ctx, lineOf(base.unitId, base.productId, base.slot.departureId, base.slot.optionId, { pax, extras, zoneId: null }));
+    const b = await (input ??= loadPricingInput(ctx, lineOf(base.unitId, base.productId, base.slot.departureId, base.slot.optionId, { pax, extras, zoneId: null })));
+    const r = b.ok ? resolveTripPrice({ ...b.value, pax, requestedExtras: extras }) : b;
     return r.ok && r.value.currency === "THB" ? r.value : null;
   };
   const active = cat.paxTypes.filter((p) => p.active);

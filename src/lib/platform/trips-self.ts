@@ -24,7 +24,7 @@ import {
   utcToLocal,
   type BookReservationRow,
   type BookSelfFacts,
-} from "@/lib/modules/trips";
+} from "@/lib/modules/trips/public";
 import { bookMiss, resolveBookShop, type BookShop } from "./trips-public";
 import { BOOK_LIMITER_DOWN_RETRY_SEC, BOOK_READ_LIMIT } from "./trips-public-core";
 import { BOOK_FORM_MAX_SEC, BOOK_FORM_MIN_SEC, BOOK_RES_TOKEN_RE, bookerPhoneOf } from "./trips-book-core";
