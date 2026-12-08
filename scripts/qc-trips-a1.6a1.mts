@@ -1,7 +1,7 @@
 // QC — TRIPS A1.6a1 · ใบแจ้งยอดรายงวดเอเจนซี่ (ระดับบัญชี · ยอดสะสม) — migration a16 · แกนบริสุทธิ์ agent-statement-core · ผูก/ปลด statementId · สร้าง/ออก/VOID · clawbackWhtSatang · agentOverdueOfTx (คำนวณตอนอ่าน)
 // oracle ของผู้เขียนข้อสอบ (รอบ 0 · เขียนก่อนมีโค้ด) — builder ห้ามแก้ไฟล์นี้ (แย้ง = wo-notes · ORACLE-EDIT เฉพาะผู้คุม/ผู้เขียนข้อสอบตามมติ)
 // ใบสั่ง: ledger/trips-briefs/A1.6.md + "มติผู้คุม รอบ 1" R1–R11 (ชนะตัวใบ) · รายงานผู้ตรวจเงิน scratchpad/a1.6/review-brief-money.md · เลขคิดมือ §4 ก–จ (สตางค์)
-// สัญญาที่ใบไม่ระบุ = "คำแนะนำของผู้เขียนข้อสอบ" (OA-1…) — ดูหัวข้อ OA ท้ายไฟล์ · มติรอบ 2: รับ OA-1…14 · สูตร B = R1′ (ORACLE-EDIT A1.6a1 รอบ 0b) · ข้อที่ขึ้นต้นชื่อ "[ชั่วคราว" = รอผู้คุมลงมติ
+// สัญญาที่ใบไม่ระบุ = "คำแนะนำของผู้เขียนข้อสอบ" (OA-1…) — ดูหัวข้อ OA ท้ายไฟล์ · มติรอบ 2: รับ OA-1…14 · มติรอบ 3: สถานะใบ = แบบเดบิต/เครดิต R1″ · OA-16 รับ · OA-7 แก้ (ORACLE-EDIT A1.6a1 รอบ 0c) · ข้อที่ขึ้นต้นชื่อ "[ชั่วคราว" = รอผู้คุมลงมติ
 // กลุ่ม: PC ตัวควบคุม · M migration · P แกนบริสุทธิ์ · G สร้าง · I ออก · V VOID · OD ค้างเกินกำหนด/สถานะคำนวณตอนอ่าน (B-1) · K ยกเลิก clawbackWht · W ตัวเขียนเจ้าของเดียว · X แยกร้าน · C พร้อมกัน · Z ปิดท้าย
 //   ข้อที่ของยังไม่มี ⇒ "ยังไม่สร้าง (not built)" · กติกาประหยัด: ไม่มีข้องบบรรทัด/ขอบเขต diff · ไม่มีตัวช่วยเลน · ไม่แก้ฟิกซ์เจอร์กลาง (ยกเลิกเต็ม 1 ใบ)
 // 🔴 ร้านชั่วคราว slug `trips-a16a-*` ลบใน finally · สมุดของใบตามงวด พ.ย. 2569 = แถวฟิกซ์เจอร์ที่แทรกตรง (createdAt ควบคุมได้ · ไม่ผ่านตัวเขียน) · ทางจริงของ A1.5 (ยืนยัน/รับเงิน/ยกเลิก) ใช้นาฬิกาเครื่อง
@@ -97,8 +97,7 @@ const semiOf = (ymd: string) => { const [y, m, dd] = ymd.split("-").map(Number);
 /** แบบอ้างอิง: กระจายยกยอด (§2.4 · ไล่ใบใหม่สุด · เหลือ ⇒ ใบเก่าสุด) — statements เรียงเก่า→ใหม่ */
 function oAllocate(B: number, sts: { id: string; charge: number }[]): { id: string; alloc: number; paid: number; status: string }[] {
   let rem = Math.max(0, B); const alloc = new Map<string, number>();
-  for (let i = sts.length - 1; i >= 0; i--) { const s = sts[i]!; const a = Math.min(rem, Math.max(0, s.charge)); alloc.set(s.id, a); rem -= a; }
-  if (rem > 0 && sts.length) alloc.set(sts[0]!.id, (alloc.get(sts[0]!.id) ?? 0) + rem);
+  for (let i = sts.length - 1; i >= 0; i--) { const s = sts[i]!; const a = Math.min(rem, Math.max(0, s.charge)); alloc.set(s.id, a); rem -= a; } // R1″: B ≤ Σ charge เสมอ (ไม่มีส่วนเหลือ)
   return sts.map((s) => { const a = alloc.get(s.id) ?? 0; const c = Math.max(0, s.charge); return { id: s.id, alloc: a, paid: Math.max(0, c - a), status: a === 0 ? "PAID" : a < c ? "PARTIAL" : "ISSUED" }; });
 }
 /** แบบอ้างอิง: บรรทัดใบ (CC §I.3 :888 · ใบ §2.2) */
@@ -107,15 +106,23 @@ function oLines(rows: [string, number][], opening = 0) {
   const L = { openingSatang: opening, salesSatang: s(["CHARGE"]), passThroughSatang: s(["CHARGE_PASS_THROUGH"]), commissionSatang: -s(["COMMISSION_NETTED"]), commissionVatSatang: -s(["COMMISSION_VAT"]), whtSatang: s(["WHT_GROSSUP"]),
     cancelledSatang: s(["CANCELLATION", "COMMISSION_CLAWBACK"]), adjustmentSatang: s(["ADJUSTMENT"]), otherSatang: s(["REFUND_TO_AGENT", "COMMISSION_EARNED", "COMMISSION_PAID", "WHT_WITHHELD"]), paidDuringPeriodSatang: -s(["PAYMENT", "WALLET_TOPUP"]), totalSatang: 0, chargeSatang: 0 };
   L.totalSatang = L.openingSatang + L.salesSatang + L.passThroughSatang - L.commissionSatang - L.commissionVatSatang + L.whtSatang + L.cancelledSatang + L.adjustmentSatang + L.otherSatang - L.paidDuringPeriodSatang;
-  L.chargeSatang = L.totalSatang - L.openingSatang + L.paidDuringPeriodSatang; return L;
+  L.chargeSatang = L.totalSatang - L.openingSatang + L.paidDuringPeriodSatang; for (const k0 of Object.keys(L) as (keyof typeof L)[]) L[k0] = L[k0] + 0; return L; // ORACLE-EDIT รอบ 0c: −0 → 0
 }
 const LINE_KEYS = ["openingSatang", "salesSatang", "passThroughSatang", "commissionSatang", "commissionVatSatang", "whtSatang", "cancelledSatang", "adjustmentSatang", "otherSatang", "paidDuringPeriodSatang", "totalSatang"] as const;
 const CHARGE_KINDS = ["CHARGE", "CHARGE_PASS_THROUGH", "COMMISSION_NETTED", "COMMISSION_VAT", "WHT_GROSSUP"];
-/** แบบอ้างอิง R1′ (มติรอบ 2): U = Σ แถวเปิดของชุด CHARGE + CANCELLATION ของการจองที่ชุด CHARGE ยังเปิด + แถวบวกชนิดอื่น · B = max(0, bal − max(0, U)) — open = แถวที่ยังไม่ผูก/ผูก DRAFT */
-function oBilledRows(bal: number, open: { kind: string; amountSatang: number; bookingId: string | null }[]): number {
-  const openBk = new Set(open.filter((r) => CHARGE_KINDS.includes(r.kind) && r.bookingId).map((r) => r.bookingId));
-  const U = open.reduce((a, r) => a + (CHARGE_KINDS.includes(r.kind) || (r.kind === "CANCELLATION" && openBk.has(r.bookingId)) || (!["PAYMENT", "WALLET_TOPUP", "CANCELLATION"].includes(r.kind) && r.amountSatang > 0) ? r.amountSatang : 0), 0);
-  return Math.max(0, bal - Math.max(0, U));
+/** แบบอ้างอิง R1″ (มติรอบ 3 · เดบิต/เครดิต · คิดจากสภาพปัจจุบัน): เดบิต = ชุด CHARGE ทั้งชุด · CANCELLATION ≤ 0 ที่ชุด CHARGE ของการจองยังเปิดหรือผูกใบเดียวกัน · แถวยอดบวกทุกชนิด (ไม่ใช่ PAYMENT/WALLET_TOPUP)
+ *  เครดิต = ที่เหลือ (PAYMENT · WALLET_TOPUP · CANCELLATION ≤ 0 ของการจองที่ชุด CHARGE ผูกใบที่ออกแล้วคนละใบ · ยอดลบเดี่ยว) · เปิด = ไม่ผูก/ผูก DRAFT
+ *  charge_k = Σ เดบิตที่ผูกใบ k (ออกแล้ว) · B = max(0, Σ charge + Σ เครดิต) ≡ max(0, balance − Σ เดบิตเปิด) */
+type ORow = { kind: string; amountSatang: number; bookingId: string | null; statementId: string | null; statementStatus: string | null };
+function oR2(rows: ORow[]) {
+  const isOpen = (r: ORow) => r.statementId === null || r.statementStatus === "DRAFT" || r.statementStatus === "VOID";
+  const cs = new Map<string, ORow>(); for (const r of rows) if (r.kind === "CHARGE" && r.bookingId) cs.set(r.bookingId, r);
+  const debit = (r: ORow) => { if (CHARGE_KINDS.includes(r.kind)) return true; if (r.amountSatang > 0) return !["PAYMENT", "WALLET_TOPUP"].includes(r.kind);
+    if (r.kind !== "CANCELLATION") return false; const c = r.bookingId ? cs.get(r.bookingId) : undefined; return !!c && (isOpen(c) || (c.statementId !== null && c.statementId === r.statementId)); };
+  let bal = 0, openDebit = 0, credits = 0; const charge: Record<string, number> = {};
+  for (const r of rows) { bal += r.amountSatang; if (debit(r)) { if (isOpen(r)) openDebit += r.amountSatang; else charge[r.statementId!] = (charge[r.statementId!] ?? 0) + r.amountSatang; } else credits += r.amountSatang; }
+  const sumC = Object.values(charge).reduce((a, b) => a + b, 0);
+  return { billed: Math.max(0, sumC + credits), billed2: Math.max(0, bal - openDebit), charge, credits };
 }
 const halfUp = (x: number, n: number, d: number) => Math.floor((x * n * 2 + d) / (2 * d));
 
@@ -297,8 +304,9 @@ try {
     const F = STATEMENT_ST_PTD_1; eq([F.salesSatang, F.parkPassThroughSatang, F.commissionSatang, F.whtSatang, -F.cancelledSatang, F.paidDuringPeriodSatang, F.totalSatang], [k.salesSatang, k.passThroughSatang, k.commissionSatang, k.whtSatang, k.cancelledSatang, k.paidDuringPeriodSatang, k.totalSatang], "ฟิกซ์เจอร์กลาง");
     const kh = oLines(rowsKh(8_612_115).map(([a, b]) => [a, b]), 8_612_115), kc = oLines(rowsKh(5_000_000).map(([a, b]) => [a, b]), 8_612_115);
     eq([kh.totalSatang, kh.chargeSatang, kc.totalSatang, kc.chargeSatang], [299_075, 299_075, 3_911_190, 299_075], "ข/ค");
-    eq(oAllocate(299_075, [{ id: "1", charge: 9_112_115 }, { id: "2", charge: 299_075 }]).map((x) => [x.status, x.paid]), [["PAID", 9_112_115], ["ISSUED", 0]], "ข 5 ธ.ค.");
-    eq(oAllocate(3_911_190, [{ id: "1", charge: 9_112_115 }, { id: "2", charge: 299_075 }]).map((x) => [x.status, x.alloc, x.paid]), [["PARTIAL", 3_612_115, 5_500_000], ["ISSUED", 299_075, 0]], "ค 5 ธ.ค.");
+    // R1″: charge ใบ 2 = เดบิตที่ผูก = ชุดใหม่ 718,150 (ยกเลิก −419,075 ของการจองในใบ 1 = เครดิต) · B = Σcharge 9,830,265 + เครดิต (−500,000 −419,075 −8,612,115) = 299,075
+    eq(oAllocate(299_075, [{ id: "1", charge: 9_112_115 }, { id: "2", charge: 718_150 }]).map((x) => [x.status, x.paid]), [["PAID", 9_112_115], ["PARTIAL", 419_075]], "ข 5 ธ.ค.");
+    eq(oAllocate(3_911_190, [{ id: "1", charge: 9_112_115 }, { id: "2", charge: 718_150 }]).map((x) => [x.status, x.alloc, x.paid]), [["PARTIAL", 3_193_040, 5_919_075], ["ISSUED", 718_150, 0]], "ค 5 ธ.ค.");
     eq([-1_000_000 + R0, halfUp(3_150, 350_000, 700_000), halfUp(105_000, 350_000, 700_000)], [-281_850, 1_575, 52_500], "ง/ส่วน");
   });
   await st("PC-3", "[db] ล็อกสลับลำดับบนตารางควบคุม ⇒ 40P01 (ตัวตรวจ deadlock ของพายุ)", async () => {
@@ -354,7 +362,7 @@ try {
   };
   const credit = (a: string, o: { term?: string; cycle?: string; action?: string } = {}) => [agentSet(a, "agency.money.paymentMethod", "CREDIT"), agentSet(a, "agency.money.creditLimit", 2_000_000_000), agentSet(a, "agency.money.overLimitAction", o.action ?? "BLOCK_NEW"),
     agentSet(a, "agency.money.creditTermDays", o.term ?? "15"), agentSet(a, "agency.money.statementCycle", o.cycle ?? SEMI)];
-  const ACC_KEYS = ["PTD", "PTC", "B1A", "B1B", "TRM", "PDR", "VDT", "VHP", "VK", "NEG", "ADJ", "PN", "WL", "EMP", "PEN", "MIX", "DEF", "EDGE", "LATE", "CNT", "OD", "KCX", "VQ", "R2F", "R2P", "RV", "RW", "R1X", "RC", "ISS", "STM", "KT", "KF", "KGT", "KGF", "K100"];
+  const ACC_KEYS = ["PTD", "PTC", "B1A", "B1B", "TRM", "PDR", "VDT", "VHP", "VK", "NEG", "ADJ", "PN", "WL", "EMP", "PEN", "MIX", "DEF", "EDGE", "LATE", "CNT", "OD", "KCX", "VQ", "R2F", "R2P", "RV", "RW", "R1X", "RB", "VC", "RC", "ISS", "STM", "KT", "KF", "KGT", "KGF", "K100"];
   try {
     await loadTenantTables();
     for (const [t, k] of [[tA, "a"], [tB, "b"]] as const) { await insertRow("Tenant", { id: t, name: `ทดสอบ A1.6a1 ${k}`, slug: `${SLUG}${STAMP}-${k}`, updatedAt: new Date() }); tenantIds.push(t); }
@@ -416,19 +424,19 @@ try {
   const overdue = async (k: string, at: Date): Promise<boolean> => { const f = LEDF.mod?.agentOverdueOfTx; ok(typeof f === "function", "ไม่มี agentOverdueOfTx"); return (await (f as AnyFn)(td(tA, uA), tA, ACC[k], at)) === true; };
   const refresh = async (k: string) => { const f = S6("refreshStatementStatusesInTx"); const r = await inTx(tA, uA, (tx) => f(tx, sctx({ now: new Date() }), { agentAccountId: ACC[k] }) as Promise<unknown>); ok(r.ok !== "THROW" && r.ok !== false, `refresh: ${fmt(r)}`); };
   const cache = async (id: unknown) => { const s = await stRow(id); return [String(s.status), N(s.paidSatang)]; };
-  /** แบบอ้างอิง B ตาม R1′ (มติรอบ 2) จากฐาน */
-  const oBilled = async (k: string): Promise<number> => {
-    const bal = N((await headOf(k)).b ?? 0);
-    const open = await q<Rec>(`SELECT e.kind, e."amountSatang", e."bookingId" FROM "AgentLedgerEntry" e LEFT JOIN "AgentStatement" s ON s.id = e."statementId" WHERE e."agentAccountId" = $1 AND (e."statementId" IS NULL OR s.status = 'DRAFT')`, [ACC[k]]);
-    return oBilledRows(bal, open.map((r) => ({ kind: String(r.kind), amountSatang: N(r.amountSatang), bookingId: (r.bookingId as string | null) ?? null })));
+  /** แบบอ้างอิง R1″ จากฐาน (ทุกแถวของเอเจนซี่ + สถานะใบที่ผูก) */
+  const oState = async (k: string) => {
+    const rows = await q<Rec>(`SELECT e.kind, e."amountSatang", e."bookingId", e."statementId", s.status AS ss FROM "AgentLedgerEntry" e LEFT JOIN "AgentStatement" s ON s.id = e."statementId" WHERE e."agentAccountId" = $1`, [ACC[k]]);
+    return oR2(rows.map((r) => ({ kind: String(r.kind), amountSatang: N(r.amountSatang), bookingId: (r.bookingId as string | null) ?? null, statementId: (r.statementId as string | null) ?? null, statementStatus: (r.ss as string | null) ?? null })));
   };
-  /** S4: แคช status/paidSatang ของใบ ISSUED/PARTIAL/PAID = การกระจายแบบอ้างอิง (B ตาม R1′) · B ≤ Σ max(0, charge) */
+  const oBilled = async (k: string): Promise<number> => (await oState(k)).billed;
+  /** S4 (R1″): แคช status/paidSatang ของใบ ISSUED/PARTIAL/PAID = การกระจายแบบอ้างอิง (charge = Σ เดบิตที่ผูก) · B สองรูปเท่ากัน · B ≤ Σ charge */
   const s4 = async (k: string): Promise<string[]> => {
-    const B = await oBilled(k);
+    const o = await oState(k); const bad: string[] = []; if (o.billed !== o.billed2) bad.push(`B สองรูป ${o.billed} ≠ ${o.billed2}`);
     const sts = (await stsOf(k)).filter((s) => ["ISSUED", "PARTIAL", "PAID"].includes(String(s.status))).sort((a, b) => String(a.pt).localeCompare(String(b.pt)));
-    const exp = oAllocate(B, sts.map((s) => ({ id: String(s.id), charge: N(s.totalSatang) - N(s.openingSatang) + N(s.paidDuringPeriodSatang) })));
-    const bad: string[] = []; for (const [i, s] of sts.entries()) { const e = exp[i]!; if (String(s.status) !== e.status || N(s.paidSatang) !== e.paid) bad.push(`S4 ${k} ${String(s.code)} แคช ${String(s.status)}/${N(s.paidSatang)} คาด ${e.status}/${e.paid}`); }
-    const sumC = sts.reduce((a, s) => a + Math.max(0, N(s.totalSatang) - N(s.openingSatang) + N(s.paidDuringPeriodSatang)), 0); if (B > sumC) bad.push(`B ${B} > Σ max(0,charge) ${sumC}`);
+    const exp = oAllocate(o.billed, sts.map((s) => ({ id: String(s.id), charge: o.charge[String(s.id)] ?? 0 })));
+    for (const [i, s] of sts.entries()) { const e = exp[i]!; if (String(s.status) !== e.status || N(s.paidSatang) !== e.paid) bad.push(`S4 ${k} ${String(s.code)} แคช ${String(s.status)}/${N(s.paidSatang)} คาด ${e.status}/${e.paid}`); }
+    const sumC = sts.reduce((a, s) => a + Math.max(0, o.charge[String(s.id)] ?? 0), 0); if (o.billed > sumC) bad.push(`B ${o.billed} > Σ charge ${sumC}`);
     return bad;
   };
   const bkOf = async (entryId: string) => String((await q<Rec>(`SELECT "bookingId" FROM "AgentLedgerEntry" WHERE id = $1`, [entryId]))[0]?.bookingId ?? "");
@@ -582,7 +590,7 @@ try {
     eq([g("2026-11-15", 7), g("2026-11-15", 15), g("2026-11-15", 30), g("2028-02-15", 15), g("2027-02-15", 15)],
       [["2026-11-22", "2026-11-22T17:00:00.000Z"], ["2026-11-30", "2026-11-30T17:00:00.000Z"], ["2026-12-15", "2026-12-15T17:00:00.000Z"], ["2028-03-01", "2028-03-01T17:00:00.000Z"], ["2027-03-02", "2027-03-02T17:00:00.000Z"]], "วันครบ");
   });
-  const lines = (rows: [string, number][], opening = 0) => { const r = R(C6("statementLinesOf")(rows.map(([kind, amountSatang]) => ({ kind, amountSatang })), opening)); return Object.fromEntries([...LINE_KEYS, "chargeSatang"].map((k0) => [k0, N(r[k0])])); };
+  const lines = (rows: [string, number][], opening = 0) => { const r = R(C6("statementLinesOf")(rows.map(([kind, amountSatang]) => ({ kind, amountSatang })), opening)); return Object.fromEntries([...LINE_KEYS, "chargeSatang"].map((k0) => [k0, N(r[k0]) + 0])); };
   await st("P-7", "[pure] statementLinesOf ก (§4 ก · ภาพ 13ง): opening 0 · sales 10,170,000 · passThrough 1,140,000 · commission 1,525,500 · commissionVat 0 · wht 45,765 · cancelled −718,150 · adjustment 0 · other 0 · paidDuring 500,000 · total 8,612,115 · charge 9,112,115", () => {
     eq(lines(ROWS_K.map(([a, b]) => [a, b])), { openingSatang: 0, salesSatang: 10_170_000, passThroughSatang: 1_140_000, commissionSatang: 1_525_500, commissionVatSatang: 0, whtSatang: 45_765, cancelledSatang: -718_150, adjustmentSatang: 0, otherSatang: 0, paidDuringPeriodSatang: 500_000, totalSatang: 8_612_115, chargeSatang: 9_112_115 }, "ก");
   });
@@ -596,25 +604,27 @@ try {
       [8_612_115, 700_000, 120_000, 105_000, 3_150, -419_075, 8_612_115, 299_075, 299_075, 3_911_190, 299_075], "ข/ค");
   });
   const alloc = (B: number, sts: [string, number][]) => asArr(C6("allocateStatements")(B, sts.map(([id, chargeSatang]) => ({ id, chargeSatang })))).map((r) => [String(r.id), N(r.allocSatang), N(r.paidSatang), String(r.status)]);
-  await st("P-10", "[pure] allocateStatements ข ณ 5 ธ.ค. (B 299,075 · ใบเก่า→ใหม่ [9,112,115 · 299,075]) ⇒ ใบ 1 alloc 0 PAID paid 9,112,115 · ใบ 2 alloc 299,075 ISSUED paid 0 · ลำดับผลตามอินพุต", () => {
-    eq(alloc(299_075, [["s1", 9_112_115], ["s2", 299_075]]), [["s1", 0, 9_112_115, "PAID"], ["s2", 299_075, 0, "ISSUED"]], "ข");
+  // ORACLE-EDIT A1.6a1 รอบ 0c (มติรอบ 3 R1″): charge = Σ เดบิตที่ผูกใบ · ข/ค ใบ 2 charge 718,150 · ไล่จากใบล่าสุด alloc = min(charge, ที่เหลือ) · B ≤ Σ charge (ไม่มีส่วนเหลือ) · charge 0 ⇒ PAID
+  await st("P-10", "[pure] allocateStatements ข ณ 5 ธ.ค. (R1″: B 299,075 · charge [9,112,115 · 718,150]) ⇒ ใบ 1 alloc 0 PAID paid 9,112,115 · ใบ 2 alloc 299,075 PARTIAL paid 419,075 (เครดิตยกเลิก) · ลำดับผลตามอินพุต", () => {
+    eq(alloc(299_075, [["s1", 9_112_115], ["s2", 718_150]]), [["s1", 0, 9_112_115, "PAID"], ["s2", 299_075, 419_075, "PARTIAL"]], "ข");
   });
-  await st("P-11", "[pure] allocateStatements ค ทุกขั้น: B 3,911,190 ⇒ ใบ 1 PARTIAL alloc 3,612,115 paid 5,500,000 · ใบ 2 ISSUED · จ่าย 3,612,115 (B 299,075) ⇒ ใบ 1 PAID · จ่าย 3,700,000 (B 211,190) ⇒ ใบ 1 PAID · ใบ 2 PARTIAL alloc 211,190 paid 87,885 · จ่าย 4,000,000 (B 0) ⇒ ทั้งสอง PAID", () => {
-    const s: [string, number][] = [["s1", 9_112_115], ["s2", 299_075]];
-    eq([alloc(3_911_190, s), alloc(299_075, s), alloc(211_190, s), alloc(0, s)], [[["s1", 3_612_115, 5_500_000, "PARTIAL"], ["s2", 299_075, 0, "ISSUED"]], [["s1", 0, 9_112_115, "PAID"], ["s2", 299_075, 0, "ISSUED"]],
-      [["s1", 0, 9_112_115, "PAID"], ["s2", 211_190, 87_885, "PARTIAL"]], [["s1", 0, 9_112_115, "PAID"], ["s2", 0, 299_075, "PAID"]]], "ค");
+  await st("P-11", "[pure] allocateStatements ค ทุกขั้น (R1″ · charge [9,112,115 · 718,150]): B 3,911,190 ⇒ ใบ 1 PARTIAL alloc 3,193,040 paid 5,919,075 · ใบ 2 ISSUED · จ่าย 3,612,115 (B 299,075) ⇒ ใบ 1 PAID · ใบ 2 PARTIAL paid 419,075 · จ่าย 3,700,000 (B 211,190) ⇒ ใบ 2 PARTIAL paid 506,960 · จ่าย 4,000,000 (B 0) ⇒ ทั้งสอง PAID", () => {
+    // ค: เครดิต = −500,000 −419,075 −5,000,000 = −5,919,075 ⇒ B = 9,830,265 − 5,919,075 = 3,911,190 · ใบ 2 รับ 718,150 · ใบ 1 รับ 3,193,040
+    const s0: [string, number][] = [["s1", 9_112_115], ["s2", 718_150]];
+    eq([alloc(3_911_190, s0), alloc(299_075, s0), alloc(211_190, s0), alloc(0, s0)], [[["s1", 3_193_040, 5_919_075, "PARTIAL"], ["s2", 718_150, 0, "ISSUED"]], [["s1", 0, 9_112_115, "PAID"], ["s2", 299_075, 419_075, "PARTIAL"]],
+      [["s1", 0, 9_112_115, "PAID"], ["s2", 211_190, 506_960, "PARTIAL"]], [["s1", 0, 9_112_115, "PAID"], ["s2", 0, 718_150, "PAID"]]], "ค");
   });
-  await st("P-12", "[pure] allocateStatements ยอดใบ ≤ 0 (ง): [−50,000] B 0 ⇒ PAID paid 0 · [500 · −100] B 500 ⇒ ใบ 2 PAID paid 0 · ใบ 1 ISSUED · ก หลังออกใบ (B 8,612,115 · charge 9,112,115) ⇒ PARTIAL paid 500,000 (เงินรับในงวด — OA-6)", () => {
-    eq([alloc(0, [["a", -50_000]]), alloc(500, [["a", 500], ["b", -100]]), alloc(8_612_115, [["k", 9_112_115]])], [[["a", 0, 0, "PAID"]], [["a", 500, 0, "ISSUED"], ["b", 0, 0, "PAID"]], [["k", 8_612_115, 500_000, "PARTIAL"]]], "ง");
+  await st("P-12", "[pure] allocateStatements charge 0 (ง · R1″ เครดิตไม่อยู่ใน charge): [0] B 0 ⇒ PAID paid 0 · [500 · 0] B 500 ⇒ ใบ 2 PAID paid 0 · ใบ 1 ISSUED · ก หลังออกใบ (B 8,612,115 · charge 9,112,115) ⇒ PARTIAL paid 500,000 (เงินรับในงวด — OA-6)", () => {
+    eq([alloc(0, [["a", 0]]), alloc(500, [["a", 500], ["b", 0]]), alloc(8_612_115, [["k", 9_112_115]])], [[["a", 0, 0, "PAID"]], [["a", 500, 0, "ISSUED"], ["b", 0, 0, "PAID"]], [["k", 8_612_115, 500_000, "PARTIAL"]]], "ง");
   });
   await st("P-13", "[pure] agingOf ขอบวัน (dueDate 30 พ.ย. · ยอด 100): asOf 30 พ.ย. (0) ⇒ notDue · 1 ธ.ค. (1) ⇒ d1_30 · 30 ธ.ค. (30) ⇒ d1_30 · 31 ธ.ค. (31) ⇒ d31_60 · (60) ⇒ d31_60 · (61) ⇒ d61_90 · (90) ⇒ d61_90 · (91) ⇒ d90p", () => {
     const f = C6("agingOf"); const KS = ["notDue", "d1_30", "d31_60", "d61_90", "d90p"];
     const g = (days: number) => { const r = R(f([{ allocSatang: 100, dueDate: "2026-11-30" }], addDays("2026-11-30", days))); return KS.find((k0) => N(r[k0]) === 100) ?? `ไม่มีช่อง ${fmt(r)}`; };
     eq([0, 1, 30, 31, 60, 61, 90, 91].map(g), ["notDue", "d1_30", "d1_30", "d31_60", "d31_60", "d61_90", "d61_90", "d90p"], "ขอบ");
   });
-  await st("P-14", "[pure] agingOf ค ณ 5 ธ.ค.: [{3,612,115 · 30 พ.ย.} · {299,075 · 15 ธ.ค.}] ⇒ notDue 299,075 · d1_30 3,612,115 · ช่องอื่น 0 · alloc 0 ไม่นับ", () => {
-    const r = R(C6("agingOf")([{ allocSatang: 3_612_115, dueDate: "2026-11-30" }, { allocSatang: 299_075, dueDate: "2026-12-15" }, { allocSatang: 0, dueDate: "2026-10-01" }], "2026-12-05"));
-    eq(["notDue", "d1_30", "d31_60", "d61_90", "d90p"].map((k0) => N(r[k0])), [299_075, 3_612_115, 0, 0, 0], "ค");
+  await st("P-14", "[pure] agingOf ค ณ 5 ธ.ค. (R1″): [{3,193,040 · 30 พ.ย.} · {718,150 · 15 ธ.ค.}] ⇒ notDue 718,150 · d1_30 3,193,040 · ช่องอื่น 0 · alloc 0 ไม่นับ", () => {
+    const r = R(C6("agingOf")([{ allocSatang: 3_193_040, dueDate: "2026-11-30" }, { allocSatang: 718_150, dueDate: "2026-12-15" }, { allocSatang: 0, dueDate: "2026-10-01" }], "2026-12-05"));
+    eq(["notDue", "d1_30", "d31_60", "d61_90", "d90p"].map((k0) => N(r[k0])), [718_150, 3_193_040, 0, 0, 0], "ค");
   });
   await st("P-15", "[pure] statementCodeOf(periodTo, agentCode, n) = ST-<YY พ.ศ.><MM ของ periodTo>-<code>-<n>: (2026-11-15, PTD, 1) ⇒ ST-6911-PTD-1 · (2027-01-03, AB-1, 12) ⇒ ST-7001-AB-1-12", () => {
     const f = C6("statementCodeOf"); eq([f("2026-11-15", "PTD", 1), f("2027-01-03", "AB-1", 12)], ["ST-6911-PTD-1", "ST-7001-AB-1-12"], "เลข");
@@ -635,26 +645,37 @@ try {
     }
   });
 
-  // ORACLE-EDIT A1.6a1 รอบ 0b (มติรอบ 2): ข้อชั่วคราว — สัญญาบริสุทธิ์ของ U (OA-16)
-  await st("P-17", "[pure] [ชั่วคราว รอมติ OA-16] billedSatangOf(balanceSatang, openRows [{kind, amountSatang, bookingId}]) = R1′: ทิศ 1 (bal 718,150 · เปิด: ยกเลิก b1 −718,150 + ชุด b2) ⇒ 0 · ทิศ 2 คืนเต็ม ⇒ 718,150 · บางส่วน (bal 1,017,225) ⇒ 718,150 · B-1 (bal 9,330,265 · ชุด b2) ⇒ 8,612,115 · ADJ ลบเปิด ⇒ ไม่นับ · REFUND_TO_AGENT ⇒ นับ · สุ่ม 300 ลำดับ: ผล = แบบอ้างอิง · B ไม่เพิ่มยกเว้นตอนออกใบ (VOID/ยืนยัน/ยกเลิก/รับเงิน ไม่เพิ่ม)", () => {
-    const f = C6("billedSatangOf"); const cs = (b: string) => [["CHARGE", 700_000], ["CHARGE_PASS_THROUGH", 120_000], ["COMMISSION_NETTED", -105_000], ["WHT_GROSSUP", 3_150]].map(([kind, a]) => ({ kind: String(kind), amountSatang: Number(a), bookingId: b }));
-    const cx0 = (b: string, a: number) => ({ kind: "CANCELLATION", amountSatang: a, bookingId: b }); const g = (bal: number, rows: Rec[]) => N(f(bal, rows));
-    eq([g(R0, [cx0("b1", -R0), ...cs("b2")]), g(R0, [...cs("b2"), cx0("b2", -R0)]), g(1_017_225, [...cs("b2"), cx0("b2", -419_075)]), g(9_330_265, cs("b2")), g(100, [{ kind: "PAYMENT", amountSatang: -50, bookingId: null }]),
-      g(500, [{ kind: "ADJUSTMENT", amountSatang: -200, bookingId: null }]), g(30_000, [{ kind: "REFUND_TO_AGENT", amountSatang: 20_000, bookingId: null }])], [0, R0, R0, 8_612_115, 100, 500, 10_000], "เลขคิดมือ");
+  // ORACLE-EDIT A1.6a1 รอบ 0c (มติรอบ 3 · OA-16 รับ · R1″): billedSatangOf(balanceSatang, openRows [{kind, amountSatang, bookingId}]) → number = รูปที่ 2 ของ R1″ (balance − Σ เดบิตเปิด) · charge ต่อใบตรวจที่ S4
+  await st("P-17", "[pure] billedSatangOf R1″ (OA-16 · balance − Σ เดบิตเปิด): ทิศ 1 ⇒ 0 · ทิศ 2 ⇒ 718,150 · ลำดับ A (ผูกครบ) ⇒ 718,150 · ลำดับ B (+101,850 เปิด ⇒ 0 · ผูกแล้ว ⇒ 101,850) · ยกเลิกในใบเดียวกัน ⇒ 299,075 · ADJ ลบเปิด = เครดิต · สุ่ม 300 ลำดับ (ยืนยัน/ยกเลิก ±/รับเงิน/ออกใบถัดไป/VOID/ปรับ ±): ผล = แบบอ้างอิง · สองรูปของ B เท่ากัน · B เพิ่มเฉพาะตอนออกใบ · ใบ PAID ไม่กลับเป็นค้าง (ยกเว้นหลัง VOID)", () => {
+    const f = C6("billedSatangOf"); type Row = { kind: string; amountSatang: number; bookingId: string | null; statementId: string | null; statementStatus: string | null };
+    const cs = (b: string, st0: string | null = null, ss: string | null = null): Row[] => [["CHARGE", 700_000], ["CHARGE_PASS_THROUGH", 120_000], ["COMMISSION_NETTED", -105_000], ["WHT_GROSSUP", 3_150]].map(([kind, a0]) => ({ kind: String(kind), amountSatang: Number(a0), bookingId: b, statementId: st0, statementStatus: ss }));
+    const row = (kind: string, a0: number, b0: string | null, st0: string | null = null, ss: string | null = null): Row => ({ kind, amountSatang: a0, bookingId: b0, statementId: st0, statementStatus: ss });
+    const callF = (rows: Row[]) => { const bal = rows.reduce((x, r) => x + r.amountSatang, 0); return N(f(bal, rows.filter((r) => r.statementId === null || r.statementStatus === "DRAFT").map(({ kind, amountSatang, bookingId }) => ({ kind, amountSatang, bookingId })))); };
+    const cases = [[...cs("b1", "S1", "ISSUED"), row("CANCELLATION", -R0, "b1"), ...cs("b2")], [...cs("b1", "S1", "ISSUED"), ...cs("b2"), row("CANCELLATION", -R0, "b2")],
+      [...cs("b1", "S1", "PAID"), row("CANCELLATION", -R0, "b1", "S2", "ISSUED"), ...cs("b2", "S2", "ISSUED")],
+      [...cs("b1", "S1", "PAID"), row("PAYMENT", -R0, null), row("CANCELLATION", 101_850, "b1")], [...cs("b1", "S1", "PAID"), row("PAYMENT", -R0, null, "S2", "ISSUED"), row("CANCELLATION", 101_850, "b1", "S2", "ISSUED")],
+      [...cs("b1", "S1", "ISSUED"), row("CANCELLATION", -419_075, "b1", "S1", "ISSUED")], [...cs("b1", "S1", "ISSUED"), row("ADJUSTMENT", -200, null)]];
+    eq(cases.map(callF), [0, R0, R0, 0, 101_850, 299_075, R0 - 200], "เลขคิดมือ"); eq(cases.map((c) => oR2(c).billed), [0, R0, R0, 0, 101_850, 299_075, R0 - 200], "แบบอ้างอิง (ตัวควบคุมภายใน)");
+    eq([oR2(cases[2]!).charge, oR2(cases[4]!).charge], [{ S1: R0, S2: R0 }, { S1: R0, S2: 101_850 }], "charge ลำดับ A/B (แบบอ้างอิง)");
     let sd = 0x16a1; const rnd = (n: number) => { sd = (sd * 1103515245 + 12345) & 0x7fffffff; return sd % n; };
     for (let run = 0; run < 300; run++) {
-      type Row = { kind: string; amountSatang: number; bookingId: string | null; st: number | null }; const rows: Row[] = []; let nSt = 0; const live: string[] = []; let bal = 0;
-      const B = () => { const open = rows.filter((r) => r.st === null); const exp = oBilledRows(bal, open); const got = N(f(bal, open.map(({ kind, amountSatang, bookingId }) => ({ kind, amountSatang, bookingId })))); ok(got === exp, `run ${run}: billed ${got} คาด ${exp}`); return exp; };
-      let prev = B();
+      const rows: Row[] = []; const sts: string[] = []; const live: string[] = []; let bal = 0; let paidSet = new Set<string>();
+      const state = () => { const o = oR2(rows); ok(o.billed === o.billed2, `run ${run}: B สองรูปไม่เท่ากัน ${o.billed} ${o.billed2}`); const got = callF(rows);
+        ok(got === o.billed, `run ${run}: billed ${got} คาด ${o.billed}`);
+        const al = oAllocate(o.billed, sts.map((id) => ({ id, charge: o.charge[id] ?? 0 }))); return { B: o.billed, al }; };
+      let prev = state();
       for (let step = 0; step < 30; step++) {
-        const op = rnd(6); let isIssue = false;
-        if (op === 0) { const b = `r${run}b${step}`; for (const r of cs(b)) { rows.push({ ...r, st: null }); bal += r.amountSatang; } live.push(b); }
-        else if (op === 1 && live.length) { const b = live.splice(rnd(live.length), 1)[0]!; const a = rnd(2) ? -R0 : -419_075; rows.push({ kind: "CANCELLATION", amountSatang: a, bookingId: b, st: null }); bal += a; }
-        else if (op === 2 && bal > 0) { const a = -(1 + rnd(bal)); rows.push({ kind: "PAYMENT", amountSatang: a, bookingId: null, st: null }); bal += a; }
-        else if (op === 3) { const open = rows.filter((r) => r.st === null); if (open.length) { let k = 1 + rnd(open.length); while (k < open.length && CHARGE_KINDS.includes(open[k]!.kind) && open[k]!.kind !== "CHARGE") k++; nSt++; for (const r of open.slice(0, k)) r.st = nSt; isIssue = true; } }
-        else if (op === 4 && nSt > 0) { for (const r of rows) if (r.st === nSt) r.st = null; nSt--; }
-        else if (op === 5) { const a = rnd(2) ? 20_000 : -20_000; rows.push({ kind: "ADJUSTMENT", amountSatang: a, bookingId: null, st: null }); bal += a; }
-        const now = B(); if (!isIssue) ok(now <= prev, `run ${run} step ${step} op ${op}: B เพิ่ม ${prev} → ${now} โดยไม่ได้ออกใบ`); prev = now;
+        const op = rnd(7); let kind0 = "x";
+        if (op === 0) { const b = `r${run}b${step}`; for (const r of cs(b)) { rows.push(r); bal += r.amountSatang; } live.push(b); kind0 = "confirm"; }
+        else if (op === 1 && live.length) { const b = live.splice(rnd(live.length), 1)[0]!; const a = [-R0, -419_075, 101_850][rnd(3)]!; rows.push(row("CANCELLATION", a, b)); bal += a; kind0 = "cancel"; }
+        else if (op === 2 && bal > 0) { const a = -(1 + rnd(bal)); rows.push(row("PAYMENT", a, null)); bal += a; kind0 = "pay"; }
+        else if (op === 3 || op === 6) { const open = rows.filter((r) => r.statementId === null); if (open.length) { let k = 1 + rnd(open.length); while (k < open.length && CHARGE_KINDS.includes(open[k]!.kind) && open[k]!.kind !== "CHARGE") k++;
+          const id = `r${run}S${sts.length + 1}`; sts.push(id); for (const r of open.slice(0, k)) { r.statementId = id; r.statementStatus = "ISSUED"; } kind0 = "issue"; } }
+        else if (op === 4 && sts.length) { const id = sts.pop()!; for (const r of rows) if (r.statementId === id) { r.statementId = null; r.statementStatus = null; } kind0 = "void"; }
+        else if (op === 5) { const a = rnd(2) ? 20_000 : -20_000; rows.push(row("ADJUSTMENT", a, null)); bal += a; kind0 = "adj"; }
+        const now = state(); if (kind0 !== "issue") ok(now.B <= prev.B, `run ${run} step ${step} ${kind0}: B เพิ่ม ${prev.B} → ${now.B} โดยไม่ได้ออกใบ`);
+        if (kind0 === "void") paidSet = new Set(); for (const a of now.al) { if (paidSet.has(a.id)) ok(a.status === "PAID", `run ${run} step ${step} ${kind0}: ใบ ${a.id} PAID แล้วกลับเป็น ${a.status}`); if (a.status === "PAID") paidSet.add(a.id); }
+        prev = now;
       }
     }
   });
@@ -683,14 +704,14 @@ try {
     eq([v.created, s.code, s.prevStatementId, s.pf, s.pt, s.due, (await boundOf(v.statementId)).length], [true, "ST-6911-PTD-2", FX.k1, "2026-11-16", "2026-11-30", "2026-12-15T17:00:00.000Z", 6], "หัวใบ");
     eq(Object.fromEntries(LINE_KEYS.map((k0) => [k0, N(s[k0])])), Object.fromEntries(LINE_KEYS.map((k0) => [k0, oLines(rowsKh(8_612_115).map(([a, b]) => [a, b]), 8_612_115)[k0]])), "บรรทัด §4 ข"); eq(await invViol([tA]), [], "S1–S5");
   });
-  await st("G-6", "[service] ออกใบ ข ณ 5 ธ.ค. ⇒ แคช: ใบ 2 ISSUED paid 0 · ใบ 1 PAID paid 9,112,115 · ไม่มี DUE_PASSED · agentOverdueOfTx: 5 ธ.ค. false · ที่ dueAt พอดี (16 ธ.ค. 00:00 ไทย) false · +1 ms true (dueAt < now)", async () => {
+  await st("G-6", "[service] ออกใบ ข ณ 5 ธ.ค. ⇒ แคช (R1″): ใบ 2 PARTIAL paid 419,075 (charge 718,150 · B 299,075) · ใบ 1 PAID paid 9,112,115 · ไม่มี DUE_PASSED · agentOverdueOfTx: 5 ธ.ค. false · ที่ dueAt พอดี (16 ธ.ค. 00:00 ไทย) false · +1 ms true (dueAt < now)", async () => {
     needSvc(); ok(FX.k2, "G-5 ยังไม่ผ่าน"); const v = V(await issue(FX.k2), "ออก"); ok(!wcodes(v).includes("DUE_PASSED"), `คำเตือน ${fmt(v.warnings)}`);
-    eq([await cache(FX.k2), await cache(FX.k1)], [["ISSUED", 0], ["PAID", 9_112_115]], "แคช"); const due = new Date("2026-12-15T17:00:00.000Z");
+    eq([await cache(FX.k2), await cache(FX.k1)], [["PARTIAL", 419_075], ["PAID", 9_112_115]], "แคช (R1″: charge ใบ 2 = 718,150 · B 299,075)"); const due = new Date("2026-12-15T17:00:00.000Z");
     eq([await overdue("PTD", NOWD), await overdue("PTD", due), await overdue("PTD", new Date(due.getTime() + 1))], [false, false, true], "ค้างเกินกำหนด"); eq(await s4("PTD"), [], "S4");
   });
-  await st("G-7", "[service] ค (PTC · จ่าย 5,000,000 แทน) ⇒ ใบ 2 total 3,911,190 · หลังออก: ใบ 1 PARTIAL paid 5,500,000 · ใบ 2 ISSUED · ค้างเกินกำหนด 5 ธ.ค. true (ใบ 1 ครบ 30 พ.ย. ค้าง 3,612,115)", async () => {
+  await st("G-7", "[service] ค (PTC · จ่าย 5,000,000 แทน) ⇒ ใบ 2 total 3,911,190 · หลังออก (R1″): ใบ 1 PARTIAL paid 5,919,075 · ใบ 2 ISSUED · ค้างเกินกำหนด 5 ธ.ค. true (ใบ 1 ครบ 30 พ.ย. ค้าง 3,193,040)", async () => {
     needSvc(); await needMig(); await seedK("PTC"); const s1 = await genIssue("PTC", "S:2026-11:1"); await seed("PTC", rowsKh(5_000_000).map(([a, b, d]) => [a, b, d])); const s2 = await genIssue("PTC", "S:2026-11:2"); FX.c = { s1, s2 };
-    eq([N((await stRow(s2)).totalSatang), await cache(s1), await cache(s2), await overdue("PTC", NOWD)], [3_911_190, ["PARTIAL", 5_500_000], ["ISSUED", 0], true], "ค"); eq(await s4("PTC"), [], "S4");
+    eq([N((await stRow(s2)).totalSatang), await cache(s1), await cache(s2), await overdue("PTC", NOWD)], [3_911_190, ["PARTIAL", 5_919_075], ["ISSUED", 0], true], "ค (R1″)"); eq(await s4("PTC"), [], "S4");
   });
   await st("G-8", "[service] CREDIT ไม่มีแถวในงวด (EMP) ⇒ ok · empty true · created false · statementId null · ไม่มีใบ/ตัวนับเพิ่ม", async () => {
     needSvc(); const s0 = await snapW("EMP"); const v = V(await gen("EMP", "S:2026-11:1"), "ว่าง"); eq([v.empty, v.created, v.statementId ?? null], [true, false, null], "ผล"); eq(await snapW("EMP"), s0, "ไม่เขียน");
@@ -782,9 +803,15 @@ try {
     needSvc(); await seed("VK", [["CHARGE", 4_000, "2026-11-20"]]); const id = V(await gen("VK", "S:2026-11:2"), "สร้าง").statementId; const s0 = await snapW("VK");
     for (const r0 of ["", "ก".repeat(121)]) codeR(await voidSt(id, { reason: r0 }), "VALIDATION", `reason ${r0.length}`); codeR(await voidSt(id, { version: N((await stRow(id)).version) + 1 }), "STATE_CONFLICT", "รุ่น", "STALE"); eq(await snapW("VK"), s0, "ไม่เขียน");
   });
-  await st("V-6", "[service] [ชั่วคราว รอมติ OA-7] VOID ใบ ก (VQ · เงินรับในงวด 500,000 ⇒ แคช PARTIAL paid 500,000 แต่ไม่มีเงินรับหลังงวด) ⇒ ok VOID · ปลด 42 แถว (HAS_PAYMENTS ⇔ paid > paidDuringPeriod)", async () => {
+  // ORACLE-EDIT A1.6a1 รอบ 0c (มติรอบ 3 · OA-7 แก้): HAS_PAYMENTS = PAYMENT/WALLET_TOPUP ที่ seq > lastSeq ของใบเท่านั้น
+  await st("V-6", "[service] OA-7 ใหม่: VOID ใบ ก (VQ · เงินรับในงวด 500,000 ผูกใบ ⇒ แคช PARTIAL paid 500,000) ⇒ ok VOID · ปลด 42 แถว (เงินรับก่อนปิดยอดไม่บล็อก)", async () => {
     needSvc(); await needMig(); await seedK("VQ"); const id = await genIssue("VQ", "S:2026-11:1"); eq(await cache(id), ["PARTIAL", 500_000], "ก่อน");
     const v = V(await voidSt(id), "VOID ใบ ก"); eq([v.status, N(v.unbound), (await boundOf(id)).length], ["VOID", 42, 0], "VOID");
+  });
+  await st("V-8", "[service] OA-7 ใหม่: เครดิตจากการยกเลิกไม่บล็อก VOID (VC: ใบ 1 = b1 718,150 · ยกเลิก b1 50% −419,075 หลังออก ⇒ แคช PARTIAL paid 419,075) ⇒ VOID ok · แล้วรับเงินจริงหลังออกใบใหม่ ⇒ HAS_PAYMENTS", async () => {
+    needSvc(); await needMig(); const ids = await seed("VC", CHARGE_SET4("2026-11-05")); const id = await genIssue("VC", "S:2026-11:1"); await seed("VC", [["CANCELLATION", -419_075, "2026-11-20", { bookingId: await bkOf(ids[0]!), refEntryId: ids[0] }]]);
+    await refresh("VC"); eq(await cache(id), ["PARTIAL", 419_075], "เครดิตยกเลิก"); V(await voidSt(id), "VOID ใบที่มีเครดิตยกเลิก");
+    const id2 = await genIssue("VC", "S:2026-11:2"); ok((await receipt("VC", 1_000)).ok === true, "รับเงิน"); const s0 = await snapW("VC"); codeR(await voidSt(id2), "STATE_CONFLICT", "เงินจริงหลังปิดยอด", "HAS_PAYMENTS"); eq(await snapW("VC"), s0, "ไม่เขียน");
   });
   await st("V-7", "[service] VOID ร่าง (DRAFT ล่าสุด) ⇒ ok · แถวปลด", async () => {
     needSvc(); await seed("EMP", [["CHARGE", 2_000, "2026-11-05"]]); const id = V(await gen("EMP", "S:2026-11:1"), "สร้าง").statementId; const v = V(await voidSt(id), "VOID");
@@ -823,37 +850,44 @@ try {
     eq([await overdue("TRM", BKK("2026-12-06")), await overdue("TRM", BKK("2026-12-10"))], [false, true], "ก่อนจ่าย"); ok((await receipt("TRM", 100_000)).ok === true, "จ่าย 1");
     eq(await overdue("TRM", BKK("2026-12-10")), true, "FIFO ตัดใบ 1 ก่อน ⇒ ใบ 2 ยังค้าง"); ok((await receipt("TRM", 50_000)).ok === true, "จ่าย 2"); eq(await overdue("TRM", BKK("2026-12-10")), false, "จ่ายครบ");
   });
-  // ORACLE-EDIT A1.6a1 รอบ 0b (มติรอบ 2 · R1′ แทน OA-15): OD-7 ไม่ชั่วคราวแล้ว · เพิ่ม OD-8…OD-12 (สองทิศ · VOID · ทางจริง · ข้อชั่วคราวของลำดับที่ R1′ ยังให้ผลผิด)
+  // ORACLE-EDIT A1.6a1 รอบ 0b (มติรอบ 2 · R1″ แทน OA-15): OD-7 ไม่ชั่วคราวแล้ว · เพิ่ม OD-8…OD-12 (สองทิศ · VOID · ทางจริง · ข้อชั่วคราวของลำดับที่ R1″ ยังให้ผลผิด)
   /** การยกเลิกของการจองที่มีแถว CHARGE = chargeId (bookingId เดียวกัน) */
   const cxlOf = async (chargeId: string, amount: number, d: string): Promise<[string, number, string, Rec]> => ["CANCELLATION", amount, d, { bookingId: await bkOf(chargeId), refEntryId: chargeId }];
-  await st("OD-7", "[service] R1′ ทิศ 1 (KCX): ใบ 1 = การจอง 718,150 (ออก 5 ธ.ค. · ค้าง) · ยกเลิกการจองนั้นเต็ม −718,150 (ไม่ผูก) ⇒ B 0 · ค้างเกินกำหนด false · ยืนยันการจองใหม่ +718,150 ⇒ B ยัง 0 · ใบ 1 ยัง PAID paid 718,150 · ค้างเกินกำหนด false · S4", async () => {
+  await st("OD-7", "[service] R1″ ทิศ 1 (KCX): ใบ 1 = การจอง 718,150 (ออก 5 ธ.ค. · ค้าง) · ยกเลิกการจองนั้นเต็ม −718,150 (ไม่ผูก) ⇒ B 0 · ค้างเกินกำหนด false · ยืนยันการจองใหม่ +718,150 ⇒ B ยัง 0 · ใบ 1 ยัง PAID paid 718,150 · ค้างเกินกำหนด false · S4", async () => {
     needSvc(); await needMig(); const ids = await seed("KCX", CHARGE_SET4("2026-11-05")); const id = await genIssue("KCX", "S:2026-11:1"); eq([await cache(id), await overdue("KCX", NOWD)], [["ISSUED", 0], true], "หลังออก");
     await seed("KCX", [await cxlOf(ids[0]!, -R0, "2026-11-20")]); eq([await oBilled("KCX"), await overdue("KCX", NOWD)], [0, false], "หลังยกเลิก");
     await seed("KCX", CHARGE_SET4("2026-11-22")); eq([await oBilled("KCX"), await overdue("KCX", NOWD)], [0, false], "ยืนยันใหม่ไม่ทำใบเก่าค้าง"); await refresh("KCX"); eq(await cache(id), ["PAID", R0], "ใบ 1 ยัง PAID"); eq(await s4("KCX"), [], "S4");
   });
-  await st("OD-8", "[service] R1′ ทิศ 2 คืนเต็ม (R2F): ใบ 1 ค้าง X = 718,150 · ยืนยันใหม่ +718,150 · ยกเลิกการจองใหม่เต็ม −718,150 (ชุด CHARGE ของมันยังเปิด ⇒ อยู่ใน U) ⇒ B = 718,150 · ใบ 1 ยัง ISSUED paid 0 (ไม่เป็น PARTIAL) · ค้างเกินกำหนด true", async () => {
+  await st("OD-8", "[service] R1″ ทิศ 2 คืนเต็ม (R2F): ใบ 1 ค้าง X = 718,150 · ยืนยันใหม่ +718,150 · ยกเลิกการจองใหม่เต็ม −718,150 (ชุด CHARGE ของมันยังเปิด ⇒ อยู่ใน U) ⇒ B = 718,150 · ใบ 1 ยัง ISSUED paid 0 (ไม่เป็น PARTIAL) · ค้างเกินกำหนด true", async () => {
     needSvc(); await needMig(); await seed("R2F", CHARGE_SET4("2026-11-05")); const id = await genIssue("R2F", "S:2026-11:1"); const n = await seed("R2F", CHARGE_SET4("2026-11-20"));
     await seed("R2F", [await cxlOf(n[0]!, -R0, "2026-11-21")]); eq([await oBilled("R2F"), await overdue("R2F", NOWD)], [R0, true], "B/ค้าง"); await refresh("R2F"); eq(await cache(id), ["ISSUED", 0], "ใบ 1 ค้างเท่าเดิม"); eq(await s4("R2F"), [], "S4");
   });
-  await st("OD-9", "[service] R1′ ทิศ 2 ร้านเก็บบางส่วน (R2P): ใบ 1 ค้าง 718,150 · ยืนยันใหม่ +718,150 · ยกเลิก 50% A23 เท็จ −419,075 ⇒ หัวสมุด 1,017,225 · U 299,075 · B 718,150 · ใบ 1 ยัง ISSUED paid 0 · ค้าง true", async () => {
+  await st("OD-9", "[service] R1″ ทิศ 2 ร้านเก็บบางส่วน (R2P): ใบ 1 ค้าง 718,150 · ยืนยันใหม่ +718,150 · ยกเลิก 50% A23 เท็จ −419,075 ⇒ หัวสมุด 1,017,225 · U 299,075 · B 718,150 · ใบ 1 ยัง ISSUED paid 0 · ค้าง true", async () => {
     needSvc(); await needMig(); await seed("R2P", CHARGE_SET4("2026-11-05")); const id = await genIssue("R2P", "S:2026-11:1"); const n = await seed("R2P", CHARGE_SET4("2026-11-20"));
     await seed("R2P", [await cxlOf(n[0]!, -419_075, "2026-11-21")]); eq([(await headOf("R2P")).b, await oBilled("R2P"), await overdue("R2P", NOWD)], ["1017225", R0, true], "B/ค้าง"); await refresh("R2P"); eq(await cache(id), ["ISSUED", 0], "ใบ 1 ค้างเท่าเดิม"); eq(await s4("R2P"), [], "S4");
   });
-  await st("OD-10", "[service] R1′ + VOID (RV): ใบ 1 = การจอง b0 718,150 · ใบ 2 = การจอง b1 +718,150 และยกเลิก b1 50% −419,075 ในงวดเดียวกัน (total 1,017,225 · charge 299,075) · VOID ใบ 2 ⇒ แถว b1 ทั้งชุด + การยกเลิกกลับเข้า U (299,075) ⇒ B 718,150 · ใบ 1 ISSUED paid 0 (ไม่เป็น PARTIAL 419,075) · S1–S5 · S4", async () => {
+  await st("OD-10", "[service] R1″ + VOID (RV): ใบ 1 = การจอง b0 718,150 · ใบ 2 = การจอง b1 +718,150 และยกเลิก b1 50% −419,075 ในงวดเดียวกัน (total 1,017,225 · charge 299,075) · VOID ใบ 2 ⇒ แถว b1 ทั้งชุด + การยกเลิกกลับเข้า U (299,075) ⇒ B 718,150 · ใบ 1 ISSUED paid 0 (ไม่เป็น PARTIAL 419,075) · S1–S5 · S4", async () => {
     needSvc(); await needMig(); await seed("RV", CHARGE_SET4("2026-11-03")); const s1 = await genIssue("RV", "S:2026-11:1"); const n = await seed("RV", CHARGE_SET4("2026-11-18")); await seed("RV", [await cxlOf(n[0]!, -419_075, "2026-11-19")]);
     const s2 = await genIssue("RV", "S:2026-11:2"); eq([N((await stRow(s2)).totalSatang), await cache(s1), await cache(s2)], [1_017_225, ["ISSUED", 0], ["ISSUED", 0]], "ก่อน VOID");
     V(await voidSt(s2), "VOID ใบ 2"); eq(await oBilled("RV"), R0, "B หลัง VOID"); await refresh("RV"); eq(await cache(s1), ["ISSUED", 0], "ใบ 1"); eq(await invViol([tA]), [], "ค่าคงที่"); eq(await s4("RV"), [], "S4");
   });
-  await st("OD-11", "[service] R1′ ทางจริงทั้งสองทิศ (RW · ยืนยัน/ยกเลิกจริงของ A1.5 · ใบงวดปัจจุบัน ctx หลังปิดงวด): ใบ 1 = b1 718,150 · ยืนยัน b2 แล้วยกเลิก b2 50% (ชุด CHARGE เปิด) ⇒ ใบ 1 ISSUED paid 0 · ค้าง (หลังครบ) true · ยกเลิก b1 100% (ออกใบแล้ว) ⇒ B 0 · ใบ 1 PAID · ค้าง false", async () => {
+  await st("OD-11", "[service] R1″ ทางจริงทั้งสองทิศ (RW · ยืนยัน/ยกเลิกจริงของ A1.5 · ใบงวดปัจจุบัน ctx หลังปิดงวด): ใบ 1 = b1 718,150 · ยืนยัน b2 แล้วยกเลิก b2 50% (ชุด CHARGE เปิด) ⇒ ใบ 1 ISSUED paid 0 · ค้าง (หลังครบ) true · ยกเลิก b1 100% (ออกใบแล้ว) ⇒ B 0 · ใบ 1 PAID · ค้าง false", async () => {
     needSvc(); await needMig(); T("cancelAgencyBooking"); const P0 = semiOf(bkkToday(new Date())); const after = new Date(bkkMidnight(addDays(P0.periodTo, 1)).getTime() + HOUR); const late = new Date(bkkMidnight(addDays(P0.periodTo, 16)).getTime() + DAY);
     const b1 = await mkConf("RW"); const s1 = await genIssue("RW", P0.periodKey, after); const b2 = await mkConf("RW", { pct: 50 }); V(await cx(b2), "ยกเลิก b2");
     await refresh("RW"); eq([await cache(s1), await oBilled("RW"), await overdue("RW", late)], [["ISSUED", 0], R0, true], "ทิศ 2 (ทางจริง)");
     V(await cx(b1), "ยกเลิก b1"); await refresh("RW"); eq([await cache(s1), await oBilled("RW"), await overdue("RW", late)], [["PAID", R0], 0, false], "ทิศ 1 (ทางจริง)"); eq(await s4("RW"), [], "S4");
   });
-  await st("OD-12", "[service] [ชั่วคราว รอมติ — R1′ ยังผิด (รายงาน ข้อ 2)] ต่อจาก OD-7 แบบออกใบถัดไป (R1X): ใบ 1 = b1 718,150 · ยกเลิก b1 เต็ม · ยืนยัน b2 · ออกใบ 2 (ผูกการยกเลิก b1 + ชุด b2 ⇒ charge 0 · total 718,150) ⇒ ใบ 1 ต้องยัง PAID · ค้างเกินกำหนด ณ 5 ธ.ค. false (R1′ + charge ตามใบได้ใบ 1 ISSUED alloc 718,150 ค้าง)", async () => {
+  await st("OD-12", "[service] ลำดับ A (มติรอบ 3 · R1X): ใบ 1 = b1 718,150 · ยกเลิก b1 เต็ม (เครดิต) · ยืนยัน b2 · ออกใบ 2 (ผูกการยกเลิก b1 = เครดิต + ชุด b2 = เดบิต ⇒ charge 718,150 · total 718,150) ⇒ ใบ 2 ISSUED paid 0 · ใบ 1 ยัง PAID · ค้างเกินกำหนด ณ 5 ธ.ค. false · S4", async () => {
+    // B = Σcharge (718,150 + 718,150) + เครดิต (−718,150) = 718,150 ⇒ ใบ 2 รับ 718,150 · ใบ 1 รับ 0
     needSvc(); await needMig(); const ids = await seed("R1X", CHARGE_SET4("2026-11-05")); const id = await genIssue("R1X", "S:2026-11:1"); await seed("R1X", [await cxlOf(ids[0]!, -R0, "2026-11-20")]); await seed("R1X", CHARGE_SET4("2026-11-22"));
-    const s2 = await genIssue("R1X", "S:2026-11:2"); INFO.push(`OD-12: B R1′ หลังออกใบ 2 = ${await oBilled("R1X")} · charge ใบ 2 = ${N((await stRow(s2)).totalSatang) - N((await stRow(s2)).openingSatang) + N((await stRow(s2)).paidDuringPeriodSatang)}`);
-    eq(await overdue("R1X", NOWD), false, "ใบเก่าไม่กลับค้าง"); await refresh("R1X"); eq((await cache(id))[0], "PAID", "ใบ 1 PAID");
+    const s2 = await genIssue("R1X", "S:2026-11:2"); eq([N((await stRow(s2)).totalSatang), await oBilled("R1X"), await overdue("R1X", NOWD)], [R0, R0, false], "ใบ 2"); await refresh("R1X"); eq([await cache(id), await cache(s2)], [["PAID", R0], ["ISSUED", 0]], "แคช"); eq(await s4("R1X"), [], "S4");
+  });
+  await st("OD-13", "[service] ลำดับ B (มติรอบ 3 · RB): ใบ 1 = b1 718,150 · รับ −718,150 ⇒ PAID · ยกเลิกคืน 0% + A23 จริง ได้แถว +101,850 (แกน cancellationOf ยืนยันยอด) ⇒ เดบิตเปิด ⇒ B ยัง 0 · ใบ 1 ยัง PAID · ค้าง false · ออกใบ 2 (ผูกรับเงิน + แถว +101,850) ⇒ charge 101,850 · B 101,850 · ใบ 2 ISSUED · ใบ 1 PAID", async () => {
+    needSvc(); await needMig(); const f = LCORE.mod?.cancellationOf as AnyFn;
+    eq(N(R(f({ bookingId: "b", payableSatang: 820_000, passThroughSatang: 120_000, commissionSatang: 105_000, commissionVatSatang: 0, whtSatang: 3_150, whtGrossUp: true, refundNonPtSatang: 0, refundPassThroughSatang: 0, clawbackOnCancel: true })).amountSatang), 101_850, "แถวยกเลิกยอดบวก");
+    const ids = await seed("RB", CHARGE_SET4("2026-11-05")); const id = await genIssue("RB", "S:2026-11:1"); await seed("RB", [["PAYMENT", -R0, "2026-11-20"]]); eq(await oBilled("RB"), 0, "หลังรับเงิน");
+    await seed("RB", [await cxlOf(ids[0]!, 101_850, "2026-11-21")]); eq([await oBilled("RB"), await overdue("RB", NOWD)], [0, false], "แถว +101,850 ยังไม่ออกใบ"); await refresh("RB"); eq(await cache(id), ["PAID", R0], "ใบ 1 ยัง PAID");
+    const s2 = await genIssue("RB", "S:2026-11:2"); eq(await oBilled("RB"), 101_850, "B หลังออกใบ 2"); eq([await cache(id), await cache(s2)], [["PAID", R0], ["ISSUED", 0]], "แคช"); eq(await s4("RB"), [], "S4");
   });
 
   // ═══════════════ K ยกเลิก clawbackWhtSatang (R4) ═══════════════
@@ -984,7 +1018,7 @@ process.exit(exitCode);
 // OA-4  ลำดับตรวจของ generateStatement: NOT_FOUND → VALIDATION (PERIOD_KEY → PERIOD_OPEN) → ACCOUNT_NOT_ACTIVE → NOT_CREDIT_METHOD → (ใต้ 2f) ใบไม่ VOID งวดเดียวกัน ⇒ created:false → PREV_DRAFT → PERIOD_BEFORE_LAST → ไม่มีแถว ⇒ empty:true (statementId null · code null)
 // OA-5  issueStatement คืน status = แคชหลังกระจาย (ISSUED/PARTIAL/PAID) ไม่ใช่ "ISSUED" ตายตัว · dueAt = ค่าบนใบ · warnings = [{code,…}] หรือ string[] (ข้อสอบรับทั้งสอง) · DUE_PASSED เมื่อ ctx.now > dueAt · ออกซ้ำ (ISSUED+) ด้วยรุ่นใดก็ได้ ⇒ replayed true
 // OA-6  paidSatang ของใบนับเงินรับในงวดที่ผูกใบด้วย (ก หลังออก = PARTIAL 500,000) — ตาม §2.4 ตรงตัว
-// OA-7  HAS_PAYMENTS ⇔ paidSatang ที่คำนวณใต้ 2f > paidDuringPeriodSatang ของใบ (ไม่งั้นใบ ก VOID ไม่ได้ตลอดไป) — ข้อ V-6 [ชั่วคราว]
+// OA-7  (แก้ตามมติรอบ 3) HAS_PAYMENTS ⇔ มีแถว PAYMENT/WALLET_TOPUP ของเอเจนซี่ที่ seq > lastSeq ของใบ (มติไม่ระบุว่า lastSeq = seq สูงสุดที่ผูก หรือหัวสมุดตอนสร้าง — ข้อสอบไม่ตรึง: รับเงินทุกข้อเกิดหลังสร้างใบ) · เงินรับในงวด/เครดิตยกเลิกไม่บล็อก — V-4 V-6 V-8
 // OA-8  VOID คืน {status:"VOID", unbound, replayed} · VOID ร่างได้ · reason 1–120 ตัว · ไม่ปลด settledAt (R3 ไม่ตั้งอยู่แล้ว)
 // OA-9  ใบแรกหลัง VOID ได้เลขลำดับถัดไป (ตัวนับไม่ย้อน · ST-6911-<code>-2)
 // OA-10 periodFrom บนใบ = max(ต้นงวด, prev.periodTo + 1) · prev = ใบไม่ VOID ล่าสุด · ไม่มี prev ⇒ ต้นงวด (แม้ผูกแถวก่อนหน้า — m-7/m-8)
@@ -992,6 +1026,7 @@ process.exit(exitCode);
 // OA-12 agentOverdueOfTx(t, tenantId, agentAccountId, now) ลายเซ็นเดิม · true ⇔ มีใบ ISSUED+ ที่ alloc > 0 และ dueAt < now (คำนวณจาก B + allocate · ไม่อ่านแคช)
 // OA-13 cancellationOf คืนช่องใหม่ clawbackWhtSatang (R4) · agency-cancel.ts เขียนลง AgentCommission ใน UPDATE เดียวกับ clawbackSatang
 // OA-14 audit/event ของใบ: ข้อสอบไม่ตรึงชื่อ (R8 ตัด event) · การปฏิเสธต้องไม่เขียน audit/outbox
-// OA-15 (แทนด้วยมติรอบ 2 R1′) U = แถวเปิดของชุด CHARGE + CANCELLATION ของการจองที่ชุด CHARGE ยังเปิด + แถวบวกชนิดอื่น · ไม่นับ PAYMENT WALLET_TOPUP CANCELLATION ของการจองที่ออกใบแล้ว และยอดลบเดี่ยว · B = max(0, bal − max(0, U))
-// OA-16 (เสนอรอบ 0b · P-17 ชั่วคราว) แกนบริสุทธิ์ส่งออก billedSatangOf(balanceSatang, openRows [{kind, amountSatang, bookingId}]) — openRows = แถวที่ยังไม่ผูก/ผูก DRAFT · ตัวอ่าน (agentOverdueOfTx/refresh) ใช้ตัวนี้
+// OA-15 (แทนด้วยมติรอบ 3 R1″) แบบเดบิต/เครดิต — ดูหัว oR2 · charge_k = Σ เดบิตที่ผูกใบ k · B = max(0, Σ charge + Σ เครดิต) ≡ max(0, balance − Σ เดบิตเปิด)
+// OA-16 (รับรอบ 3) billedSatangOf(balanceSatang, openRows [{kind, amountSatang, bookingId}]) → number — openRows = แถวที่ยังไม่ผูก/ผูก DRAFT · = รูปที่ 2 ของ R1″ (balance − Σ เดบิตเปิด) · charge ต่อใบ = Σ เดบิตที่ผูก (ตรวจที่ S4 จากฐาน)
+
 
