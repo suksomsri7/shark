@@ -157,3 +157,6 @@ export type { AgentMoneyWarning, MoneyPolicy } from "./agent-money-core";
 export { agentMoneySummary, listAgentLedger, recordAgentReceipt, requestAgentRefundApproval, requestAgentAdjustApproval, refundToAgent, adjustAgentLedger, pendingAgencyMoneyDocs } from "./agent-money";
 export type { MoneyCtx, MoneyOpts, MoneyWriteResult, AgentMoneySummaryDTO } from "./agent-money";
 // ◂ TRIPS A1.5a2
+// TRIPS A1.6a2 ▸ ใบแจ้งยอดรายงวดเอเจนซี่ฝั่งร้าน (ใบสั่ง A1.6 §3.2 · มติรอบ 5–6 · OB-1…OB-11) ◂
+export { generateAgentStatement, issueAgentStatement, voidAgentStatement, listAgentStatements, agentStatementDetail, agencyAging, AGENT_STATEMENT_PERMS } from "./agent-money-statement";
+export type { StatementCtx, StatementOpts, GenerateAgentStatementDTO, IssueAgentStatementDTO, VoidAgentStatementDTO, AgencyAgingTotals } from "./agent-money-statement";

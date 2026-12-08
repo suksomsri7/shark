@@ -15,6 +15,7 @@ import { isDeepStrictEqual } from "node:util";
 import pg from "pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import { changedOnlyByMainMerge, fromMainMerge } from "./trips-main-merge.mjs";
+import { scopeInfo } from "./trips-scope-info.mjs"; // ORACLE-EDIT A1.6: ข้อขอบเขตเป็นข้อมูล (TRIPS-PROCESS-LEAN §2)
 import { AGENCY_BALANCE_DRIFT_SQL } from "./trips-agency-invariants.mjs";
 import { PRODUCT_RACHA, TRIPS_AS_OF } from "./trips-fixture.mjs";
 import { A15A3_FILES, A15A3B_FILES } from "./trips-lane-a15.mjs";
@@ -568,10 +569,10 @@ try {
   const src = (f: string) => stripComments(read(f));
   const srcFiles = (dir: string): string[] => { const d = join(ROOT, dir); return existsSync(d) ? readdirSync(d, { recursive: true }).map(String).filter((f) => /\.(ts|tsx)$/.test(f)).map((f) => `${dir}/${f}`) : []; };
   const CXF = TM + "agency-cancel.ts";
-  await st("S-1", `[code] ไฟล์ต้องห้ามของ a4 (ใบสรุป "ห้ามแตะ") ไม่เปลี่ยน เทียบ merge-base ${BASE.slice(0, 9)}: trips/{booking state capacity* refund late-payment money money-core pricing* snapshot}.ts · agency/** · platform/** · src/app src/components src/messages (quota.ts: เฉพาะตัวช่วย ≤ ~15 ⇒ ข้อมูล) — ไฟล์ของรอบ a3/a3b บนเลนเดียวกันไม่นับ (ตารางเลน)`, () => {
+  await st("S-1", `ℹ️ scope: [code] ไฟล์ต้องห้ามของ a4 (ใบสรุป "ห้ามแตะ") ไม่เปลี่ยน เทียบ merge-base ${BASE.slice(0, 9)}: trips/{booking state capacity* refund late-payment money money-core pricing* snapshot}.ts · agency/** · platform/** · src/app src/components src/messages (quota.ts: เฉพาะตัวช่วย ≤ ~15 ⇒ ข้อมูล) — ไฟล์ของรอบ a3/a3b บนเลนเดียวกันไม่นับ (ตารางเลน)`, () => scopeInfo("S-1", () => { // ORACLE-EDIT A1.6 (มติผู้คุม A1.6 รอบ o1 · TRIPS-PROCESS-LEAN §2): ข้อขอบเขต diff = ข้อมูล ไม่ใช่ด่าน
     ok(BASE, "ไม่มี session/trips"); const bad = changedFiles(FORBIDDEN_A4).filter((f) => !A15A3_FILES.includes(f) && !A15A3B_FILES.includes(f) && !ALLOWED_A4.includes(f)); ok(bad.length === 0, `แตะ: ${bad.slice(0, 6).join(", ")}`);
     const qd = git(["diff", "--numstat", BASE, "--", TM + "quota.ts"]).trim(); if (qd) INFO.push(`S-1: quota.ts ${qd.split(/\s+/).slice(0, 2).join("/")} (ข้อมูล · ใบ ~+15)`);
-  });
+  }));
   await st("S-2", "[code] trips/agency-cancel.ts มี · facade trips ส่งออก cancelAgencyBooking · ไม่ใช้ prisma ดิบ · เรียก lockMoneyKey(…\"refund\"…) · casStatus · postBookingLedgerInTx · releasePromoInTx · returnAllotSeatsInTx/returnSoldInTx", () => {
     const s0 = src(CXF); ok(s0, `${NB}: ไม่มี ${CXF}`); ok(tf("cancelAgencyBooking"), `${NB}: facade ไม่ส่งออก cancelAgencyBooking`); ok(!/\bprisma\s*\.\s*\$?\w/.test(s0), "prisma ดิบ");
     const miss = ["lockMoneyKey", "\"refund\"", "casStatus", "postBookingLedgerInTx", "releasePromoInTx", "returnSoldInTx"].filter((x) => !s0.includes(x)); eq(miss, [], "การเรียกที่ใบกำหนด");

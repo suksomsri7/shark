@@ -123,9 +123,10 @@ export function chargeEntriesOf(i: BookingMoney & { unitId: string; commissionId
 /**
  * CANCELLATION = −(Gr + Pr − Cr − Vcr + Wr) + (A23 ? Ck + Vck − Wk : 0) · Cr/Vcr/Wr = ส่วนตาม Gr / (payable − P) ปัดครึ่งขึ้นระดับการจอง ·
  * clawbackSatang (M-6) = A23 ? C + Vc : Cr + Vcr · commissionStatus = A23 ? VOID : PENDING · ยอด 0 ⇒ entry null (ไม่มีแถว)
+ * TRIPS A1.6a1 R4 ▸ clawbackWhtSatang = ภาษีหัก ณ ที่จ่ายตามภาษี (ไม่ขึ้นกับ gross-up · ไม่ใช่ Wr ของสมุด): A23 ? whtSatang : mulDivHalfUp(whtSatang, refundNonPt, payable − P) · ไม่มี WHT ⇒ 0 ◂
  */
 export function cancellationOf(i: BookingMoney & { refundNonPtSatang: number; refundPassThroughSatang: number; clawbackOnCancel: boolean; n?: number }): {
-  amountSatang: number; clawbackSatang: number; commissionStatus: "VOID" | "PENDING"; entry: { kind: "CANCELLATION"; amountSatang: number; idempotencyKey: string; bookingKind: "TRIP"; bookingId: string } | null;
+  amountSatang: number; clawbackSatang: number; clawbackWhtSatang: number; commissionStatus: "VOID" | "PENDING"; entry: { kind: "CANCELLATION"; amountSatang: number; idempotencyKey: string; bookingKind: "TRIP"; bookingId: string } | null;
 } {
   const base = i.payableSatang - i.passThroughSatang;
   const W = i.whtGrossUp ? i.whtSatang : 0;
@@ -134,7 +135,9 @@ export function cancellationOf(i: BookingMoney & { refundNonPtSatang: number; re
   const kept = i.commissionSatang - Cr + (i.commissionVatSatang - Vcr) - (W - Wr);
   const amount = -(i.refundNonPtSatang + i.refundPassThroughSatang - Cr - Vcr + Wr) + (i.clawbackOnCancel ? kept : 0);
   const entry = amount === 0 ? null : { kind: "CANCELLATION" as const, amountSatang: amount, idempotencyKey: `cxl:${i.bookingId}:${i.n ?? 1}`, bookingKind: "TRIP" as const, bookingId: i.bookingId };
-  return { amountSatang: amount, clawbackSatang: i.clawbackOnCancel ? i.commissionSatang + i.commissionVatSatang : Cr + Vcr, commissionStatus: i.clawbackOnCancel ? "VOID" : "PENDING", entry };
+  const wTax = Math.max(0, i.whtSatang || 0);
+  const clawbackWhtSatang = Math.min(wTax, Math.max(0, i.clawbackOnCancel ? wTax : part(wTax)));
+  return { amountSatang: amount, clawbackSatang: i.clawbackOnCancel ? i.commissionSatang + i.commissionVatSatang : Cr + Vcr, clawbackWhtSatang, commissionStatus: i.clawbackOnCancel ? "VOID" : "PENDING", entry };
 }
 
 // ═══════════════ §1.6.1 แยกบรรทัดตามแหล่งที่นั่ง ═══════════════

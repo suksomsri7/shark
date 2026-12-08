@@ -1005,6 +1005,86 @@ export async function runAgentLedgerReconcile(now: Date, opts?: CapacityJobOpts)
   return out;
 }
 
+// TRIPS A1.6a2 ▸ งาน agency.statements รายชั่วโมง (ใบสั่ง A1.6 §3.1 · มติรอบ 5–6 · OB-10): ร่างใบงวดล่าสุดที่ปิดของเอเจนซี่เครดิต (ไม่ออกเอง) + refresh แคชสถานะ
+//   ไล่ข้ามร้านก่อนรู้ร้าน (where ผูก tenantId) · ต่อเอเจนซี่หนึ่ง tx (runStatementJobForAgent · lock_timeout 5 วิ) · ล้มหนึ่งราย ⇒ failed + OpsEvent WARN ของร้านนั้น แล้วไปรายถัดไป ◂
+export type AgentStatementsJobResult = {
+  ok: true; checked: number; generated: number; refreshed: number; failed: number; more: boolean;
+  skipped: { notCredit: number; empty: number; prevDraft: number; beforeLast: number; exists: number; notActive: number; notFound: number };
+};
+export async function runAgentStatements(now: Date, opts?: CapacityJobOpts): Promise<AgentStatementsJobResult> {
+  const { runStatementJobForAgent } = await import("./agent-statement");
+  const out: AgentStatementsJobResult = { ok: true, checked: 0, generated: 0, refreshed: 0, failed: 0, more: false, skipped: { notCredit: 0, empty: 0, prevDraft: 0, beforeLast: 0, exists: 0, notActive: 0, notFound: 0 } };
+  const tf = opts?.tenantIds ? Prisma.sql`AND a."tenantId" = ANY(${opts.tenantIds}::text[])` : Prisma.empty;
+  // มติรอบ 7 H1 + ชี้ขาดหลังรอบ 7 (งานรายชั่วโมง): จุดเริ่มหมุนตามชั่วโมง (แบบ runAgentLedgerReconcile U-2) — งานที่ถูกตัดด้วยงบเวลาไม่ทำให้บัญชีท้ายแถวอดตายถาวร
+  //   (ไม่มีที่เก็บ cursor ของรอบก่อน ⇒ หมุนตามชั่วโมง · รันซ้ำปลอดภัย: ใบงวดเดิม = exists · refresh เขียนเฉพาะใบที่ค่าเปลี่ยน)
+  const total = (await prisma.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS "n" FROM "AgentAccount" a WHERE true ${tf}`)[0]?.n ?? 0;
+  const offset = total ? (Math.floor(now.getTime() / 3_600_000) * SWEEP_PAGE_SIZE) % total : 0;
+  const day = now.toISOString().slice(0, 10);
+  const startId = (await prisma.$queryRaw<{ id: string }[]>`SELECT a."id" FROM "AgentAccount" a WHERE true ${tf} ORDER BY a."id" OFFSET ${offset} LIMIT 1`)[0]?.id ?? "";
+  let cur = "", wrapped = false;
+  const seg = (w: boolean) => (w ? Prisma.sql`AND a."id" < ${startId}` : Prisma.sql`AND a."id" >= ${startId}`);
+  // H1: กรองล่วงหน้า "มีงาน" = มีแถวสมุดยังไม่ออกใบก่อนเวลางาน หรือมีใบร่าง/ใบที่แคชยังไม่ PAID (ISSUED/PARTIAL) · แล้วเฉพาะ A11 = CREDIT ที่หน่วยอ้างอิง
+  const take = (w: boolean, after: string, n: number) => prisma.$queryRaw<{ id: string; tenantId: string; unitIds: string[] | null; tierId: string | null; work: boolean }[]>`
+    SELECT a."id", a."tenantId", a."unitIds", a."tierId",
+      (EXISTS (SELECT 1 FROM "AgentLedgerEntry" e WHERE e."agentAccountId" = a."id" AND e."statementId" IS NULL AND e."createdAt" < ${now.toISOString()}::timestamp)
+        OR EXISTS (SELECT 1 FROM "AgentStatement" s WHERE s."agentAccountId" = a."id" AND s."tenantId" = a."tenantId" AND s."status" IN ('DRAFT', 'ISSUED', 'PARTIAL'))) AS "work"
+    FROM "AgentAccount" a WHERE a."id" > ${after} ${seg(w)} ${tf} ORDER BY a."id" LIMIT ${n}`;
+  for (;;) {
+    if (stopped(opts)) { out.more = true; break; }
+    const page = await take(wrapped, cur, SWEEP_PAGE_SIZE);
+    if (page.length) cur = page[page.length - 1].id;
+    if (page.length < SWEEP_PAGE_SIZE && !wrapped && startId) { // ชนท้ายช่วง ⇒ วนต่อจากต้นช่วงจนเต็มหน้า
+      wrapped = true;
+      const more = await take(true, "", SWEEP_PAGE_SIZE - page.length);
+      page.push(...more);
+      cur = more.length ? more[more.length - 1].id : "";
+    }
+    if (!page.length) break;
+    const work = page.filter((a) => a.work);
+    out.checked += page.length - work.length;
+    out.skipped.empty += page.length - work.length;
+    const unitOf = new Map(work.map((a) => [a.id, [...(a.unitIds ?? [])].sort()[0] ?? null]));
+    const withUnit = work.map((a) => ({ a, unit: unitOf.get(a.id) ?? null })).filter((x): x is { a: (typeof work)[number]; unit: string } => x.unit !== null);
+    const credit = new Set<string>();
+    for (const [tenantId, list] of groupBy(withUnit, (x) => x.a.tenantId)) {
+      const r = await resolveSettingsMany({ tenantId }, ["agency.money.paymentMethod"], list.map((x) => ({ unitId: x.unit, agentId: x.a.id, ...(x.a.tierId ? { agentTierId: x.a.tierId } : {}) })), now);
+      list.forEach((x, k) => { if (r[k]?.["agency.money.paymentMethod"]?.value === "CREDIT") credit.add(x.a.id); });
+    }
+    for (const acc of work) {
+      if (stopped(opts)) { out.more = true; break; }
+      out.checked++;
+      // ไม่มี unitIds ⇒ ให้ตัวงานต่อเอเจนซี่ตัดสินเอง (หน่วย TRIPS แรกของร้าน) · มี unitIds แต่ไม่ใช่ CREDIT ⇒ ข้าม
+      if ((unitOf.get(acc.id) ?? null) !== null && !credit.has(acc.id)) { out.skipped.notCredit++; continue; }
+      try {
+        const r = await runStatementJobForAgent(now, acc.tenantId, acc.id);
+        out.refreshed += r.refreshed;
+        if (r.outcome === "generated") out.generated++;
+        else out.skipped[r.outcome]++;
+      } catch (e) {
+        out.failed++;
+        await warnOncePerDay(`agency.statements:fail:${acc.id}@${day}`, `agency.statements: ล้ม ${acc.id}`, acc.tenantId, { agentAccountId: acc.id, day, error: e instanceof CapacityAbort ? `${e.code}:${String(e.details?.reason ?? "")}` : errorCodeOf(e) });
+      }
+    }
+    if (out.more || page.length < SWEEP_PAGE_SIZE) break;
+  }
+  // H1: ถูกตัดด้วยงบเวลา ⇒ OpsEvent WARN พร้อมจำนวนที่เหลือโดยประมาณ (รอบถัดไปเริ่มที่จุดหมุนใหม่)
+  if (out.more) await warnOncePerDay(`agency.statements:cut@${day}`, "agency.statements: ไม่ครบรอบ (งบเวลาหมด)", null, { day, checked: out.checked, total, remainingApprox: Math.max(0, total - out.checked) });
+  return out;
+}
+/** OpsEvent WARN ไม่เกิน 1 ครั้ง/วันต่อคีย์ (คีย์ผูกร้าน/บัญชีและวัน · งานรันทุกชั่วโมง) — แบบ runAgentLedgerReconcile (detail มีคีย์) */
+async function warnOncePerDay(key: string, message: string, tenantId: string | null, detail: Record<string, unknown>): Promise<void> {
+  try {
+    const seen = await prisma.opsEvent.findFirst({ where: { source: "trips.jobs", ...(tenantId ? { tenantId } : {}), message: { startsWith: "agency.statements" }, detail: { contains: `"${key}"` } }, select: { id: true } });
+    if (seen) return;
+    await logOps("WARN", "trips.jobs", message, { ...(tenantId ? { tenantId } : {}), detail: JSON.stringify({ key, ...detail }) });
+  } catch { /* การจดเตือนพลาดไม่ทำให้งานล้ม */ }
+}
+function groupBy<T>(xs: T[], key: (x: T) => string): Map<string, T[]> {
+  const m = new Map<string, T[]>();
+  for (const x of xs) { const k = key(x); const l = m.get(k); if (l) l.push(x); else m.set(k, [x]); }
+  return m;
+}
+// ◂ TRIPS A1.6a2
 // ── W3.2a embed domains ── TRIPS W3.2a ▸ งาน trips.embedDomainVerify (ใบ W3.2 §4 · มติ S2 S3 S4 S7 · OC-4 OC-5 OC-12)
 //   หยิบ "ทีละแถว" ≤ 3 แถว/รอบ ด้วย lease (UPDATE เลื่อน nextCheckAt +10 นาที · JOIN ร้าน/หน่วยทัวร์ ACTIVE · SKIP LOCKED)
 //   มติรอบ 3 K1: ลำดับ = ร้านที่ไม่มีแถวถูกตรวจใน 5 นาทีล่าสุดก่อน แล้วจึง nextCheckAt ASC (ร้านเดียวยึดหัวคิวไม่ได้) · WARN เมื่อคิวค้าง > 30 นาที (≤ 1/ชม.)

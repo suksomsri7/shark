@@ -668,6 +668,14 @@ export { cancelAgencyBooking, AGENCY_CANCEL_TEXT } from "./agency-cancel"; // TR
 export type { AgencyCancelQuote, AgencyCancelValue } from "./agency-cancel";
 export { referenceSeenTx as agentLedgerReferenceSeenTx } from "./agent-ledger";
 // ◂ TRIPS A1.5
+// TRIPS A1.6a1 ▸ ใบแจ้งยอดรายงวดเอเจนซี่ (ใบสั่ง ledger/trips-briefs/A1.6.md · มติรอบ 1–3): สร้าง/ออก/VOID + แคชสถานะ — ผูก/ปลดสมุดอยู่ใน agent-ledger.ts (ไม่ส่งออก) ◂
+export { generateStatement, issueStatement, voidStatement, refreshStatementStatusesInTx, STATEMENT_REASON_TH } from "./agent-statement";
+export type { GenerateStatementValue, IssueStatementValue, VoidStatementValue } from "./agent-statement";
+// TRIPS A1.6a2 ▸ ตัวอ่านใบแจ้งยอด + งานรายวัน — ผู้เรียกได้เฉพาะ agency/agent-money-statement.ts และ trips/jobs.ts (fitness F18.4) ◂
+export { statementsPageOf, statementDetailOf, agentAgingRowsOf } from "./agent-statement";
+export type { StatementListRow, StatementDetail, AgentAgingRow } from "./agent-statement";
+export { runAgentStatements } from "./jobs";
+export type { AgentStatementsJobResult } from "./jobs";
 
 // TRIPS W3.2a ▸ โดเมนฝังที่ยืนยันเจ้าของ (ใบ W3.2 §3 · มติ S1–S11 · OC-1…OC-12): บริการเพิ่ม/ลบ/ขอตรวจ · ตัวหาหลักฐาน · งาน trips.embedDomainVerify · VM จอช่องทาง ◂
 //   K7: ตัวหาหลักฐาน (verifyEmbedHost) และชนิดที่ฉีดตัวยิงได้ (EmbedVerifyDeps · EmbedDomainJobOpts.deps) ไม่ออกทาง facade —
