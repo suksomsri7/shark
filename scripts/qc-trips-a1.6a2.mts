@@ -334,11 +334,11 @@ try {
   });
 
   // ── ฟิกซ์เจอร์ (แบบ qc-trips-a1.5a4) ──
-  const tA = rid("ta"), tB = rid("tb"), tJ = rid("tj"), tK = rid("tk"), tH = rid("th");
-  const uA = rid("ua"), uA2 = rid("uc"), uB = rid("ub"), uJ = rid("uj"), uK = rid("uk"), uH = rid("uh");
-  const UNIT_TENANT: Record<string, string> = { [uA]: tA, [uA2]: tA, [uB]: tB, [uJ]: tJ, [uK]: tK, [uH]: tH };
-  const UNIT_OF: Record<string, string> = { [tA]: uA, [tB]: uB, [tJ]: uJ, [tK]: uK, [tH]: uH };
-  const OWNER_OF: Record<string, string> = { [tA]: "oa", [tB]: "ob", [tJ]: "oj", [tK]: "ok", [tH]: "oh" };
+  const tA = rid("ta"), tB = rid("tb"), tJ = rid("tj"), tK = rid("tk"), tH = rid("th"), tQ = rid("tq");
+  const uA = rid("ua"), uA2 = rid("uc"), uB = rid("ub"), uJ = rid("uj"), uK = rid("uk"), uH = rid("uh"), uQ = rid("uq");
+  const UNIT_TENANT: Record<string, string> = { [uA]: tA, [uA2]: tA, [uB]: tB, [uJ]: tJ, [uK]: tK, [uH]: tH, [uQ]: tQ };
+  const UNIT_OF: Record<string, string> = { [tA]: uA, [tB]: uB, [tJ]: uJ, [tK]: uK, [tH]: uH, [tQ]: uQ };
+  const OWNER_OF: Record<string, string> = { [tA]: "oa", [tB]: "ob", [tJ]: "oj", [tK]: "ok", [tH]: "oh", [tQ]: "oq" };
   const TEN: Record<string, string> = {};
   const USR: Record<string, string> = {}; const ACC: Record<string, string> = {}; const CODE: Record<string, string> = {}; const IDN: Record<string, string> = {};
   type Prod = { id: string; opt: string; unit: string; tenant: string; pt: Record<string, string> };
@@ -380,26 +380,28 @@ try {
   const J_KEYS = ["J1", "J2", "J3", "J4", "JF", "JR", "JC"];
   try {
     await loadTenantTables();
-    for (const [t, k] of [[tA, "a"], [tB, "b"], [tJ, "j"], [tK, "k"], [tH, "h"]] as const) { await insertRow("Tenant", { id: t, name: `ทดสอบ A1.6a2 ${k}`, slug: `${SLUG}${STAMP}-${k}`, updatedAt: new Date() }); tenantIds.push(t); }
-    for (const u of [uA, uA2, uB, uJ, uK, uH]) await insertRow("BusinessUnit", { id: u, tenantId: UNIT_TENANT[u], type: "TRIPS", status: "ACTIVE", name: `หน่วย ${u.slice(-5)}`, slug: `${SLUG}${u.slice(-8)}-${STAMP}`, settings: JSON.stringify({ timezone: "Asia/Bangkok" }), updatedAt: new Date() });
-    await mkUser(tA, "oa", "OWNER"); await mkUser(tB, "ob", "OWNER"); await mkUser(tJ, "oj", "OWNER"); await mkUser(tK, "ok", "OWNER"); await mkUser(tH, "oh", "OWNER");
+    for (const [t, k] of [[tA, "a"], [tB, "b"], [tJ, "j"], [tK, "k"], [tH, "h"], [tQ, "q"]] as const) { await insertRow("Tenant", { id: t, name: `ทดสอบ A1.6a2 ${k}`, slug: `${SLUG}${STAMP}-${k}`, updatedAt: new Date() }); tenantIds.push(t); }
+    for (const u of [uA, uA2, uB, uJ, uK, uH, uQ]) await insertRow("BusinessUnit", { id: u, tenantId: UNIT_TENANT[u], type: "TRIPS", status: "ACTIVE", name: `หน่วย ${u.slice(-5)}`, slug: `${SLUG}${u.slice(-8)}-${STAMP}`, settings: JSON.stringify({ timezone: "Asia/Bangkok" }), updatedAt: new Date() });
+    await mkUser(tA, "oa", "OWNER"); await mkUser(tB, "ob", "OWNER"); await mkUser(tJ, "oj", "OWNER"); await mkUser(tK, "ok", "OWNER"); await mkUser(tH, "oh", "OWNER"); await mkUser(tQ, "oq", "OWNER");
     const ALL5 = { "agency.ledger.view": true, "agency.money.receive": true, "agency.money.refund": true, "agency.money.adjust": true, "agency.money.statement": true };
     await mkUser(tA, "s1", "STAFF", ALL5); await mkUser(tA, "s0", "STAFF", { "agency.ledger.view": true, "agency.money.receive": true }); await mkUser(tA, "r1", "STAFF", ALL5, [uA]); await mkUser(tA, "v1", "STAFF", { "agency.money.statement": true });
     const park = R(R(await S("resolveSetting")({ tenantId: tA }, "trips.parkFee.table", { unitId: uA })).value);
     await setV(tA, [{ key: "trips.tax.vatRegistered", scope: "UNIT", scopeId: uA, value: { registered: true, thresholdSatang: 180_000_000, warnAtPct: 90 } }, { key: "trips.parkFee.table", scope: "UNIT", scopeId: uA, value: { ...park, shopRates: [{ label: "เกาะราชา", adultSatang: PARK_ADULT, childSatang: PARK_CHILD, diverSatang: null, effectiveFrom: "2026-11-01" }] } }]);
     await mkProd("A", tA, uA);
-    for (const [t, own] of [[tA, "oa"], [tB, "ob"], [tJ, "oj"], [tK, "ok"], [tH, "oh"]] as const) { const r = R(await AG("ensureAgentTiers")({ tenantId: t, actorUserId: USR[own] })); ok(r.ok === true, `ensureAgentTiers: ${fmt(r)}`); TIER[t] = String(asArr(r.tiers).find((x) => x.code === "B")?.id ?? ""); }
+    for (const [t, own] of [[tA, "oa"], [tB, "ob"], [tJ, "oj"], [tK, "ok"], [tH, "oh"], [tQ, "oq"]] as const) { const r = R(await AG("ensureAgentTiers")({ tenantId: t, actorUserId: USR[own] })); ok(r.ok === true, `ensureAgentTiers: ${fmt(r)}`); TIER[t] = String(asArr(r.tiers).find((x) => x.code === "B")?.id ?? ""); }
     for (const k of ACC_KEYS) await mkAcc(k, tA, k === "PTD" ? { code: "PTD" } : k === "PTC" ? { code: "PTC" } : ["MU", "VAR"].includes(k) ? { unitIds: [uA, uA2] } : k === "PEN" ? { status: "PENDING" } : {});
     await mkAcc("BB", tB); for (const k of J_KEYS) await mkAcc(k, tJ); await mkAcc("JK", tK); await mkAcc("JP", tK, { status: "PENDING" }); for (const k of ["JD1", "JD2", "JD3"]) await mkAcc(k, tK);
     for (let i = 0; i < 100; i++) await mkAcc(`H${i}`, tH);
+    for (let i = 0; i < 60; i++) await mkAcc(`Q${i}`, tQ); await mkAcc("QB", tQ); await mkUser(tQ, "sq", "STAFF", ALL5);
     const creditA = ACC_KEYS.filter((k) => !["PN", "WL", "PG", "VAR"].includes(k));
     await setV(tA, [...creditA.flatMap((k) => credit(ACC[k]!)), ...credit(ACC.PG!, { cycle: "WEEKLY" }), ...credit(ACC.VAR!, { cycle: null }), { key: "agency.money.statementCycle", scope: "UNIT", scopeId: uA2, value: "MONTHLY" },
       agentSet(ACC.PN!, "agency.money.paymentMethod", "PAY_NOW"), agentSet(ACC.WL!, "agency.money.paymentMethod", "WALLET")]);
     await setV(tB, credit(ACC.BB!)); await setV(tK, [...credit(ACC.JK!), ...credit(ACC.JP!), ...["JD1", "JD2", "JD3"].flatMap((k) => credit(ACC[k]!))]);
     await setV(tH, Array.from({ length: 100 }, (_, i) => agentSet(ACC[`H${i}`]!, "agency.money.paymentMethod", "CREDIT"))); // 100 เอเจนซี่: เครดิตชั้น AGENT (ชั้นระดับเอเจนซี่ชนะชั้นหน่วย · ค่าอื่นค่าเริ่ม)
+    await setV(tQ, [...Array.from({ length: 60 }, (_, i) => agentSet(ACC[`Q${i}`]!, "agency.money.paymentMethod", "CREDIT")), agentSet(ACC.QB!, "agency.money.paymentMethod", "CREDIT")]);
     await setV(tJ, [...J_KEYS.filter((k) => k !== "J3").flatMap((k) => credit(ACC[k]!)), agentSet(ACC.J3!, "agency.money.paymentMethod", "PAY_NOW")]);
   } catch (e) { setupErr = errMsg(e); console.log(`  ⚠️ ตั้งร้านชั่วคราวไม่สำเร็จ: ${setupErr}`); }
-  INV_TIDS = [tA, tB, tJ, tK, tH];
+  INV_TIDS = [tA, tB, tJ, tK, tH, tQ];
 
   // ── ตัวช่วยของข้อสอบ ──
   /** แทรกแถวสมุดตรง (ฟิกซ์เจอร์ · createdAt ควบคุม) + ปรับหัวสมุดใน tx เดียว (FOR UPDATE) — คืน id ตามลำดับ */
@@ -735,9 +737,9 @@ try {
   const job = (tids: string[], now = NOWD) => withTimer(call(T("runAgentStatements"), now, { tenantIds: tids }), 60_000, "งานรายวัน (มติรอบ 6: เพดานรอล็อก ≈ 5 วิ/เอเจนซี่)");
   const nonVoid = async (k: string) => (await stsOf(k)).filter((s) => s.status !== "VOID").map((s) => [s.periodKey, s.status, s.issuedAt === null]);
   const opsN = async (t: string) => N((await q<Rec>(`SELECT count(*)::int AS n FROM "OpsEvent" WHERE "tenantId" = $1`, [t]))[0]?.n ?? 0);
-  await st("J-1", "[code] trips/jobs.ts ส่งออก runAgentStatements · facade trips ส่งออก · platform/minute-jobs.ts ลงทะเบียน 'agency.statements' (vpsOnly แบบ agency.ledgerReconcile) เรียก runAgentStatements", () => {
+  await st("J-1", "[code] trips/jobs.ts ส่งออก runAgentStatements · facade trips ส่งออก · platform/minute-jobs.ts ลงทะเบียน 'agency.statements' (vpsOnly · everyMinutes 60 · รายชั่วโมง — มติหลังรอบ 7) เรียก runAgentStatements", () => {
     const j = stripComments(read(TM + "jobs.ts")), m = stripComments(read("src/lib/platform/minute-jobs.ts")); ok(/export\s+async\s+function\s+runAgentStatements/.test(j), `${NB}: jobs.ts ไม่มี runAgentStatements`); T("runAgentStatements");
-    ok(/["']agency\.statements["']/.test(m) && /runAgentStatements/.test(m), "minute-jobs ไม่ลงทะเบียน"); const blk = m.slice(m.indexOf("agency.statements"), m.indexOf("agency.statements") + 400); ok(/vpsOnly/.test(blk), `ไม่ vpsOnly: ${blk.slice(0, 120)}`);
+    ok(/["']agency\.statements["']/.test(m) && /runAgentStatements/.test(m), "minute-jobs ไม่ลงทะเบียน"); const blk = m.slice(m.indexOf("agency.statements"), m.indexOf("agency.statements") + 400); ok(/vpsOnly:\s*true/.test(blk) && /everyMinutes:\s*60\b/.test(blk), `ไม่ vpsOnly/รายชั่วโมง: ${blk.slice(0, 160)}`);
   });
   await st("J-2", "[service] งาน ณ 5 ธ.ค. (ร้าน J · JF ถูกล็อกหัวสมุดโดยข้อสอบ): J1 ⇒ ร่าง S:2026-11:2 (DRAFT ไม่ออกเอง) · J2 (ร่าง :1 ค้าง) ⇒ ข้าม PREV_DRAFT · J3 (PAY_NOW) / J4 (ไม่มีแถว) ⇒ ไม่มีใบ · JR ⇒ ร่าง :2 + refresh แคชใบ 1 เป็น PAID · JF ⇒ ล้ม (ไม่มีใบ) แต่งานจบ · ผลมีตัวนับ generated/skipped/failed · OpsEvent ของร้าน J เพิ่ม", async () => {
     T("runAgentStatements"); await seed("J1", CHARGE_SET4("2026-11-20")); await seed("J2", CHARGE_SET4("2026-11-05")); V(await gen("J2", "S:2026-11:1"), "ร่าง J2"); await seed("J2", CHARGE_SET4("2026-11-20")); await seed("J3", CHARGE_SET4("2026-11-20"));
@@ -801,6 +803,62 @@ try {
     } finally { execFileSync("bash", ["-c", `rm -rf -- ${dir}`], { stdio: "ignore" }); }
   });
 
+  // ═══════════════ Q ข้อตรวจเพิ่มตามมติรอบ 7 (Q-1…Q-8 ของผู้ตรวจโค้ด) + งานรายชั่วโมง (ORACLE-EDIT A1.6a2 o1) ═══════════════
+  section("Q", "มติรอบ 7: งบเวลาหลายรอบ · lock_timeout ไม่รั่ว · audit SYSTEM · cursor ที่มองไม่เห็น · PII เลี่ยง · F18.4 สองกรณี · กรองสถานะบนใบหลายพัน · ร่าง VOID แล้วสร้างใหม่ · รันซ้ำไม่เขียน");
+  await st("Q-1", "[service] งบเวลาสั้นหลายรอบ (ร้าน Q · 60 เอเจนซี่มีแถว 20 พ.ย.): รันรายชั่วโมงติดกันด้วย deadline ≈ 1.5 วิ (now +1 ชม. ทุกรอบ) ⇒ ภายใน 12 รอบทุกรายได้ร่าง S:2026-11:2 (บัญชี id ท้ายสุดไม่อดตาย) · รอบที่ถูกตัด (more) ⇒ OpsEvent WARN ไม่ครบรอบ ของวันนั้น = 1 แถว (dedupe รายวัน · ผู้สร้างผูกคีย์ทั้งงาน ไม่ผูกร้าน)", async () => {
+    T("runAgentStatements"); const ks = Array.from({ length: 60 }, (_, i) => `Q${i}`); for (const k of ks) await seed(k, CHARGE_SET4("2026-11-20"));
+    const runs: Rec[] = []; let done = 0; const cutKey = `%"agency.statements:cut@${NOWD.toISOString().slice(0, 10)}"%`;
+    for (let h = 0; h < 12; h++) { const r = await withTimer(call(T("runAgentStatements"), new Date(NOWD.getTime() + h * HOUR), { tenantIds: [tQ], deadline: Date.now() + 1_500 }), 60_000, `Q-1 รอบ ${h}`); runs.push(r);
+      done = N((await q<Rec>(`SELECT count(DISTINCT "agentAccountId")::int AS n FROM "AgentStatement" WHERE "tenantId" = $1 AND "periodKey" = 'S:2026-11:2' AND status <> 'VOID'`, [tQ]))[0]?.n); if (done >= 60) break; }
+    const lastId = ks.map((k) => ACC[k]!).sort().at(-1)!; const cut = runs.filter((r) => r.more === true).length; const w1 = N((await q<Rec>(`SELECT count(*)::int AS n FROM "OpsEvent" WHERE level = 'WARN' AND source = 'trips.jobs' AND detail LIKE $1`, [cutKey]))[0]?.n);
+    INFO.push(`Q-1: ${runs.length} รอบ · ถูกตัด ${cut} รอบ · ครอบ ${done}/60 · WARN "ไม่ครบรอบ" ของวัน ${w1} · ผล ${runs.map((r) => `${N(r.generated)}${r.more ? "+" : ""}`).join(" ")}`);
+    eq([done, (await nonVoid(Object.keys(ACC).find((k) => ACC[k] === lastId)!)).length], [60, 1], "ครอบทุกราย"); if (cut > 0) eq(w1, 1, "WARN ไม่ครบรอบ dedupe 1/วัน"); else INFO.push("Q-1: ไม่มีรอบถูกตัด — ข้อ WARN ไม่ได้ทดสอบ (เครื่องเร็วกว่างบ)");
+  });
+  await st("Q-2", "[service] lock_timeout ไม่รั่ว (SET LOCAL ในงาน): หลัง J-2 (JF ถูกล็อก ⇒ หมดเวลารอ) อ่าน SHOW lock_timeout ผ่านพูลของแอป 12 ครั้ง ⇒ ทุกครั้ง = ค่าเริ่มของฐาน (จากการเชื่อมต่อใหม่)", async () => {
+    T("runAgentStatements"); const def = String((await q<Rec>(`SHOW lock_timeout`))[0]?.lock_timeout); const db = R(DBI.mod?.prisma); const qr = db.$queryRawUnsafe as AnyFn; ok(typeof qr === "function", "ไม่มี prisma ของแอป");
+    const got = await Promise.all(Array.from({ length: 12 }, () => (qr.call(db, "SHOW lock_timeout") as Promise<Rec[]>).then((r) => String(r[0]?.lock_timeout)))); eq([...new Set(got)], [def], `ค่าเริ่ม ${def}`);
+  });
+  await st("Q-3", "[db] audit ของร่างที่งานสร้าง (J1 · ร้าน J): 1 แถวต่อร่าง · actorType SYSTEM · actorId null · tenantId = J · รันงานซ้ำไม่เพิ่ม", async () => {
+    T("runAgentStatements"); const d = (await stsOf("J1")).find((x) => x.periodKey === "S:2026-11:2"); ok(d, "ไม่มีร่างของงาน (J-2)");
+    const au = async () => (await q<Rec>(`SELECT "actorType", "actorId", "tenantId" FROM "AuditLog" WHERE "tenantId" = ANY($1::text[]) AND (("targetId" = $2) OR after::text LIKE $3)`, [[tA, tB, tJ, tK, tH, tQ], d!.id, `%${String(d!.id)}%`])).map((r) => [r.actorType, r.actorId ?? null, r.tenantId]);
+    const a0 = await au(); eq(a0, [["SYSTEM", null, tJ]], "audit ร่างของระบบ"); await job([tJ]); eq(await au(), a0, "รันซ้ำไม่เพิ่ม");
+  });
+  await st("Q-4", "[service] cursor ที่มองไม่เห็น (H3 · m-3): r1 ส่ง cursor = id ใบของ MU (มองไม่เห็น) / ใบร้าน B / id ไม่มีอยู่ ⇒ ผลเดียวกันทุกไบต์ (VALIDATION ตามผู้สร้าง — มติรับ)", async () => {
+    needA2(); ok(FX.mu && FX.bb, "A-5/A-6 ยังไม่ผ่าน"); const c = async (cur: unknown) => JSON.stringify(await listA({ cursor: cur, limit: 5 }, { user: "r1" }));
+    const g = await c(rid("ghost")); eq([await c(FX.mu), await c(FX.bb)], [g, g], "cursor ที่มองไม่เห็น = ไม่มีอยู่");
+  });
+  await st("Q-5", "[service] เหตุ VOID เลี่ยง PII (H4): 081_234_5678 · ๐๘๑๒๓๔๕๖๗๘ · ０８１２３４５６７８ · a＠b.com · 081.234.5678 ⇒ VALIDATION REASON_PII · ไม่เขียน", async () => {
+    needA2(); await seed("VR", CHARGE_SET4("2026-11-22")); const d = (await stsOf("VR")).find((x) => x.status === "DRAFT") ?? (await (async () => { const g = await genA("VR", "S:2026-11:2"); ok(g.ok === true, fmt(g)); return await stRow(g.statementId); })()); const s0 = await snapW("VR");
+    for (const r0 of ["โทร 081_234_5678", "โทร ๐๘๑๒๓๔๕๖๗๘", "โทร ０８１２３４５６７８", "ส่งให้ a＠b.com", "โทร 081.234.5678"]) codeA(await voidA(d.id, r0), "VALIDATION", r0, "REASON_PII");
+    eq(await snapW("VR"), s0, "ไม่เขียน");
+  });
+  await st("Q-6", "[code] F18.4 กัดจริงอีกสองกรณี (H5): สำเนาที่ commit + src/app/qcprobe.ts อ้าง runAgentStatements ⇒ exit ≠ 0 ชี้ไฟล์ · + trips/agent-statement-xyz.ts re-export `generateStatement as g` ⇒ exit ≠ 0 ชี้ไฟล์", () => {
+    const fit = read("scripts/fitness.mts"); ok(/F18\.4/.test(fit) && /runAgentStatements/.test(fit.slice(fit.indexOf("F184_NAMES"))), `${NB}: F18.4 ยังไม่มี runAgentStatements`);
+    const dir = `/tmp/a16b-fit2-${STAMP}`; const sh = (cmd: string) => { try { return { code: 0, out: execFileSync("bash", ["-c", cmd], { cwd: dir, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: 900_000, stdio: ["ignore", "pipe", "pipe"] }) }; } catch (e) { const x = e as { status?: number; stdout?: string }; return { code: x.status ?? 1, out: String(x.stdout ?? "") }; } };
+    try {
+      execFileSync("bash", ["-c", `mkdir -p ${dir} && git -C ${ROOT} archive HEAD | tar -x -C ${dir} && ln -s ${ROOT}/node_modules ${dir}/node_modules`], { stdio: "ignore" });
+      const probe = (rel: string, body: string) => { execFileSync("bash", ["-c", `rm -f ${dir}/src/app/qcprobe.ts ${dir}/src/lib/modules/trips/agent-statement-xyz.ts && mkdir -p $(dirname ${dir}/${rel}) && cat > ${dir}/${rel} <<'X'\n${body}\nX`], { stdio: "ignore" }); const r = sh("node_modules/.bin/tsx scripts/fitness.mts"); return { code: r.code, hit: r.out.split("\n").some((l) => /❌/.test(l) && l.includes(rel.split("/").at(-1)!.replace(".ts", ""))), red: r.out.split("\n").filter((l) => /❌/.test(l)).map((l) => l.trim().slice(0, 80)) }; };
+      const a = probe("src/app/qcprobe.ts", `import { runAgentStatements } from "@/lib/modules/trips";\nexport const qcA16bProbe2 = [runAgentStatements];`);
+      const b = probe("src/lib/modules/trips/agent-statement-xyz.ts", `export { generateStatement as g } from "./agent-statement";`);
+      INFO.push(`Q-6: src/app ⇒ exit ${a.code} ${a.red.join(" | ")} · re-export as ⇒ exit ${b.code} ${b.red.join(" | ")}`); ok(a.code !== 0 && a.hit, `ไม่กัด runAgentStatements นอก minute-jobs ${fmt(a)}`); ok(b.code !== 0 && b.hit, `ไม่กัด re-export as ${fmt(b)}`);
+    } finally { execFileSync("bash", ["-c", `rm -rf -- ${dir}`], { stdio: "ignore" }); }
+  });
+  await st("Q-7", "[service] กรอง status ที่ไม่มีแถวตรงบนร้านที่มีใบ 3,000 ใบ (QB · โซ่ใบ ISSUED ยอด 0 ⇒ PAID ทั้งหมด): listAgentStatements {status PARTIAL} ⇒ แต่ละคำขอจบ < 10 วิ · rows [] · ไล่ cursor จนจบ ≤ 60 หน้า · รวม < 60 วิ", async () => {
+    needA2(); await q(`INSERT INTO "AgentStatement" ("id", "tenantId", "agentAccountId", "code", "periodKey", "periodFrom", "periodTo", "status", "issuedAt", "salesSatang", "passThroughSatang", "commissionSatang", "commissionVatSatang", "whtSatang", "cancelledSatang", "paidDuringPeriodSatang", "totalSatang", "receiveUnitId", "dueAt", "updatedAt", "prevStatementId")
+      SELECT 'qcq7' || $3 || g, $1, $2, 'ST-QB-' || $3 || '-' || g, 'qcq7-' || g, DATE '2020-01-01' + g, DATE '2020-01-01' + g, 'ISSUED', now(), 0, 0, 0, 0, 0, 0, 0, 0, $4, now(), now(), CASE WHEN g = 1 THEN NULL ELSE 'qcq7' || $3 || (g - 1) END FROM generate_series(1, 3000) g`, [tQ, ACC.QB, STAMP, uQ]);
+    const t0 = performance.now(); let cur: unknown = null, pages = 0, worst = 0, rows = 0;
+    for (; pages < 60; pages++) { const a0 = performance.now(); const v = await withTimer(svc("listAgentStatements", { agentAccountId: ACC.QB, status: "PARTIAL", ...(cur ? { cursor: cur } : {}) }, { user: "sq", tenant: tQ }), 30_000, "Q-7 หน้า"); worst = Math.max(worst, performance.now() - a0); ok(v.ok === true, fmt(v)); rows += asArr(v.rows).length; cur = v.nextCursor ?? null; if (!cur) break; }
+    const all = performance.now() - t0; INFO.push(`Q-7: ${pages + 1} หน้า · ช้าสุด ${Math.round(worst)} ms · รวม ${Math.round(all)} ms`); eq([rows, cur === null, worst < 10_000, all < 60_000], [0, true, true, true], "เพดาน");
+  });
+  await st("Q-8", "[service] m-7 (ตั้งใจ): ร่างที่งานสร้าง (J1 :2) ถูก VOID ⇒ งานรอบถัดไปสร้างร่างใหม่ของงวดเดียวกัน · ใบไม่ VOID ของงวด = 1 · ใบ VOID ยังอยู่", async () => {
+    T("runAgentStatements"); const d = (await stsOf("J1")).find((x) => x.periodKey === "S:2026-11:2" && x.status === "DRAFT"); ok(d, "ไม่มีร่าง J1"); V(await voidSt(d!.id), "VOID ร่าง J1");
+    await job([tJ]); const s = (await stsOf("J1")).filter((x) => x.periodKey === "S:2026-11:2"); eq([s.filter((x) => x.status === "VOID").length, s.filter((x) => x.status === "DRAFT").length], [1, 1], "สร้างร่างใหม่");
+  });
+  await st("Q-9", "[service] งานรายชั่วโมงรันสองรอบติดกันโดยไม่มีอะไรเปลี่ยน (ร้าน J หลังรอบที่ตั้งตัว) ⇒ ไม่มีการเขียนแถวใบ (id/status/version/paidSatang/updatedAt เท่าเดิม) · audit ของร้าน J ไม่เพิ่ม", async () => {
+    T("runAgentStatements"); await job([tJ], new Date(NOWD.getTime() + 2 * HOUR)); const snap = async () => JSON.stringify([await q(`SELECT id, status, version, "paidSatang"::text, "updatedAt" FROM "AgentStatement" WHERE "tenantId" = $1 ORDER BY id`, [tJ]), (await q<Rec>(`SELECT count(*)::int AS n FROM "AuditLog" WHERE "tenantId" = $1`, [tJ]))[0]?.n]);
+    const s0 = await snap(); await job([tJ], new Date(NOWD.getTime() + 3 * HOUR)); eq(await snap(), s0, "รอบที่สองไม่เขียน");
+  });
+
   // ═══════════════ C พร้อมกัน ═══════════════
   section("C", "พร้อมกัน — สร้างผ่านบริการซ้ำ · อายุลูกหนี้ snapshot เดียวระหว่างพายุ");
   await st("C-1", "[service] generateAgentStatement ×5 พร้อมกัน (GC) ⇒ ok ทุกตัว · created true 1 · statementId เดียว · ใบไม่ VOID 1 · audit ของใบ 1 แถว · ไม่มี 40P01", async () => {
@@ -825,13 +883,13 @@ try {
   // ═══════════════ Z ปิดท้าย ═══════════════
   section("Z", "ปิดท้าย");
   const anyRan = () => cks.some((c) => c.res === "PASS" && /^(A|R|G|J|C)-\d+$/.test(c.id));
-  await st("Z-1", "[db] B1–B3 + S1 S2 S3 S5 + ผูกใบที่ถูก ร้าน A B J K H หลังทั้งชุด", async () => { ok(anyRan(), `${NB}: ยังไม่มีข้อ a2 ใดผ่าน`); eq(await invViol([tA, tB, tJ, tK, tH]), [], "ค่าคงที่"); });
+  await st("Z-1", "[db] B1–B3 + S1 S2 S3 S5 + ผูกใบที่ถูก ร้าน A B J K H หลังทั้งชุด", async () => { ok(anyRan(), `${NB}: ยังไม่มีข้อ a2 ใดผ่าน`); eq(await invViol([tA, tB, tJ, tK, tH, tQ]), [], "ค่าคงที่"); });
   await st("Z-2", "[db] S4 (R1‴) ทุกบัญชีที่มีใบออกแล้ว (หลัง refresh): แคช = การกระจายแบบอ้างอิง · B สองรูปเท่ากัน", async () => {
     ok(anyRan(), `${NB}: ยังไม่มีข้อ a2 ใดผ่าน`); const bad: string[] = [];
     for (const k of [...ACC_KEYS, ...J_KEYS, "JK", "BB"]) { if (!(await stsOf(k)).some((s) => ["ISSUED", "PARTIAL", "PAID"].includes(String(s.status)))) continue; await refresh(k); bad.push(...(await s4(k))); } eq(bad.slice(0, 6), [], "S4");
   });
   await st("Z-3", "[db] R3 R5 R8: ไม่มีแถวสมุดที่ settledAt/settlesStatementId ถูกตั้ง · ใบไม่มี whtCertSatang/billingNoteDocId · ไม่มี OutboxEvent ชนิด agency.statement.*", async () => {
-    ok(anyRan(), `${NB}: ยังไม่มีข้อ a2 ใดผ่าน`); const T4 = [tA, tB, tJ, tK, tH];
+    ok(anyRan(), `${NB}: ยังไม่มีข้อ a2 ใดผ่าน`); const T4 = [tA, tB, tJ, tK, tH, tQ];
     eq(N((await q<Rec>(`SELECT count(*)::int AS n FROM "AgentLedgerEntry" WHERE "tenantId" = ANY($1::text[]) AND ("settledAt" IS NOT NULL OR "settlesStatementId" IS NOT NULL)`, [T4]))[0]?.n), 0, "สมุด");
     eq(N((await q<Rec>(`SELECT count(*)::int AS n FROM "AgentStatement" WHERE "tenantId" = ANY($1::text[]) AND ("whtCertSatang" IS NOT NULL OR "billingNoteDocId" IS NOT NULL)`, [T4]))[0]?.n), 0, "ใบ");
     eq(N((await q<Rec>(`SELECT count(*)::int AS n FROM "OutboxEvent" WHERE "tenantId" = ANY($1::text[]) AND type LIKE 'agency.statement%'`, [T4]))[0]?.n), 0, "event");
@@ -876,5 +934,5 @@ process.exit(exitCode);
 // OB-8  รายละเอียด {statementId} → {statement: {...แถวรายการ, lines: {opening…total}, overdue, receivedSatang}, entries: แถวที่ผูก (หน้าแรก ≤ 100 · seq น้อย→มาก), receipts: แถว PAYMENT/WALLET_TOPUP ที่ผูกใบนี้ [{entryId, kind, amountSatang (บวก = รับ), receivedAt}]}
 // OB-9  อายุ {asOf?, agentAccountIds?, cursor?, limit 1–200} → {rows, totals, nextCursor} · แถว {agentAccountId, billedSatang (= B), buckets {notDue d1_30 d31_60 d61_90 d90p}, overdueSatang, unbilledSatang (= เดบิตเปิดสุทธิ), creditSatang (= max(0, −(Σcharge + เครดิต))),
 //       balanceSatang, oldestDueDate (วันครบเก่าสุดที่ alloc > 0), openStatements (ใบที่ alloc > 0)} · billed − credit + unbilled = balance · totals = ยอดรวมทั้งชุดตามตัวกรองที่ผู้ใช้มองเห็น (มติรอบ 6 · ไม่ใช่เฉพาะหน้า) · เฉพาะ CREDIT (A11 ที่หน่วยอ้างอิง) · วัน = วันไทยของ asOf − dueDate · อ่าน snapshot เดียว
-// OB-10 งานรายวัน trips/jobs.ts runAgentStatements(now, {tenantIds?}) → {generated, refreshed, failed, skipped: {notCredit, empty, prevDraft, ...}} · ต่อเอเจนซี่ tx ละราย · ไม่ออกใบ · ล้มหนึ่งราย ⇒ นับ failed + OpsEvent · ลงทะเบียน 'agency.statements' vpsOnly ใน platform/minute-jobs.ts
+// OB-10 งาน trips/jobs.ts runAgentStatements(now, {tenantIds?, deadline?, signal?}) → {generated, refreshed, failed, more, skipped: {notCredit, empty, prevDraft, ...}} · ต่อเอเจนซี่ tx ละราย · ไม่ออกใบ · ล้มหนึ่งราย ⇒ failed + OpsEvent · ลงทะเบียน 'agency.statements' vpsOnly รายชั่วโมง (everyMinutes 60 · มติหลังรอบ 7) · จุดเริ่มหมุนรายชั่วโมง · more ⇒ WARN ≤ 1/วัน/ร้าน · รันซ้ำไม่มีอะไรเปลี่ยน ⇒ ไม่เขียน · ร่างที่ VOID ⇒ รอบถัดไปสร้างร่างใหม่ (m-7)
 // OB-11 POLICY_VARIES_BY_UNIT = คำเตือนในผลของ generateAgentStatement เมื่อ A11/A12/A15 ต่างกันระหว่างหน่วยที่เอเจนซี่ขาย (ใช้หน่วยอ้างอิง = unitIds เรียงแล้วตัวแรก)
