@@ -1,0 +1,203 @@
+# rehearsal on a copy of production · chain = 770eb1a91 (gate/session-hr-1207) · 2026-12-08T12:11:44Z
+branch host: ep-rapid-poetry-ao6cwc9c
+===== BEFORE
+## host
+  {"db":"neondb","connected":true}
+## migrations: count + latest
+  {"n":209,"latest":"20261229000000_hr_hf_tenant_unique_keys"}
+## migrations: unfinished
+  (0 rows)
+## migrations 20261228/29
+  {"migration_name":"20261228000000_chat_conversation_hide"}
+  {"migration_name":"20261228000100_secretary_attachments"}
+  {"migration_name":"20261228000200_secretary_bizprofile"}
+  {"migration_name":"20261228000300_calendar_a"}
+  {"migration_name":"20261228000400_calendar_b"}
+  {"migration_name":"20261228000500_calendar_q8"}
+  {"migration_name":"20261228000600_support_case_stage"}
+  {"migration_name":"20261228000700_calendar_c"}
+  {"migration_name":"20261228000800_lekaa_fab"}
+  {"migration_name":"20261228001000_team_chat"}
+  {"migration_name":"20261229000000_hr_hf_tenant_unique_keys"}
+## HR table row counts
+  {"employees":8,"leaves":0,"runs":0,"profiles":0}
+## S1: live runs duplicated on (systemId, periodKey) — must be 0 rows
+  {"groups":0}
+## salary profiles duplicated on (tenantId, systemId, employeeId) — must be 0
+  {"groups":0}
+## leaves starting more than 10 years ahead (count by status)
+  (0 rows)
+## residue: HR rows whose system belongs to another tenant (counts)
+  {"employees":0,"runs":0}
+## indexes on HrPayrollRun / HrSalaryProfile
+  {"indexname":"HrPayrollRun_pkey","indexdef":"CREATE UNIQUE INDEX \"HrPayrollRun_pkey\" ON public.\"HrPayrollRun\" USING btree (id)"}
+  {"indexname":"HrPayrollRun_tenantId_status_idx","indexdef":"CREATE INDEX \"HrPayrollRun_tenantId_status_idx\" ON public.\"HrPayrollRun\" USING btree (\"tenantId\", status)"}
+  {"indexname":"HrPayrollRun_tenantId_systemId_periodKey_key","indexdef":"CREATE UNIQUE INDEX \"HrPayrollRun_tenantId_systemId_periodKey_key\" ON public.\"HrPayrollRun\" USING btree (\"tenantId\", \"systemId\", \"periodKey\")"}
+  {"indexname":"HrSalaryProfile_pkey","indexdef":"CREATE UNIQUE INDEX \"HrSalaryProfile_pkey\" ON public.\"HrSalaryProfile\" USING btree (id)"}
+  {"indexname":"HrSalaryProfile_tenantId_idx","indexdef":"CREATE INDEX \"HrSalaryProfile_tenantId_idx\" ON public.\"HrSalaryProfile\" USING btree (\"tenantId\")"}
+  {"indexname":"HrSalaryProfile_tenantId_systemId_employeeId_key","indexdef":"CREATE UNIQUE INDEX \"HrSalaryProfile_tenantId_systemId_employeeId_key\" ON public.\"HrSalaryProfile\" USING btree (\"tenantId\", \"systemId\", \"employeeId\")"}
+===== migrate status (before)
+Loaded Prisma config from prisma.config.ts.
+Prisma schema loaded from prisma/schema.
+Datasource "db": PostgreSQL database "neondb", schema "public" at "ep-rapid-poetry-ao6cwc9c.c-2.ap-southeast-1.aws.neon.tech"
+238 migrations found in prisma/migrations
+Following migrations have not yet been applied:
+20261201000000_hr_pin_hash
+20261202000000_hr_payroll_run_live_unique
+20261203000000_hr_link_unique_requester
+20261204000000_hr_org_axis
+20261205000000_hr_time_leave_model
+20261205000001_hr_judgement_enums
+20261206000000_hr_money_law_model
+20261228000000_hr_clock_v2
+20261228000001_hr_clock_break_kinds
+20261228000002_hr_clock_purge_idx
+20261230000000_hr_judgement
+20261230000001_hr_judgement_leave
+20261230000002_hr_judgement_alert_idx
+20261231000000_hr_lifecycle
+20270101000000_hr_time_correction
+20270101000001_hr_time_correction_idx
+20270102000000_hr_ot_settlement
+20270103000000_hr_work_days
+20270104000000_hr_stock_charge
+20270105000000_hr_attendance_pay
+20270106000000_hr_payroll_v2_kinds
+20270106000001_hr_payroll_v2
+20270107000000_hr_bank_files
+20270108000000_hr_filings
+20270109000000_hr_employee_register_fields
+20270110000000_hr_payslip_salary_cert
+20270110000001_hr_opening_ytd
+20270111000000_hr_line_link
+20270112000000_hr_tenant_scoped_unique_keys
+To apply migrations in development run prisma migrate dev.
+To apply migrations in production run prisma migrate deploy.
+===== migrate deploy
+Applying migration `20261231000000_hr_lifecycle`
+Applying migration `20270101000000_hr_time_correction`
+Applying migration `20270101000001_hr_time_correction_idx`
+Applying migration `20270102000000_hr_ot_settlement`
+Applying migration `20270103000000_hr_work_days`
+Applying migration `20270104000000_hr_stock_charge`
+Applying migration `20270105000000_hr_attendance_pay`
+Applying migration `20270106000000_hr_payroll_v2_kinds`
+Applying migration `20270106000001_hr_payroll_v2`
+Applying migration `20270107000000_hr_bank_files`
+Applying migration `20270108000000_hr_filings`
+Applying migration `20270109000000_hr_employee_register_fields`
+Applying migration `20270110000000_hr_payslip_salary_cert`
+Applying migration `20270110000001_hr_opening_ytd`
+Applying migration `20270111000000_hr_line_link`
+Applying migration `20270112000000_hr_tenant_scoped_unique_keys`
+The following migration(s) have been applied:
+migrations/
+  └─ 20261201000000_hr_pin_hash/
+    └─ migration.sql
+  └─ 20261202000000_hr_payroll_run_live_unique/
+    └─ migration.sql
+  └─ 20261203000000_hr_link_unique_requester/
+    └─ migration.sql
+  └─ 20261204000000_hr_org_axis/
+    └─ migration.sql
+  └─ 20261205000000_hr_time_leave_model/
+    └─ migration.sql
+  └─ 20261205000001_hr_judgement_enums/
+    └─ migration.sql
+  └─ 20261206000000_hr_money_law_model/
+    └─ migration.sql
+  └─ 20261228000000_hr_clock_v2/
+    └─ migration.sql
+  └─ 20261228000001_hr_clock_break_kinds/
+    └─ migration.sql
+  └─ 20261228000002_hr_clock_purge_idx/
+    └─ migration.sql
+  └─ 20261230000000_hr_judgement/
+    └─ migration.sql
+  └─ 20261230000001_hr_judgement_leave/
+    └─ migration.sql
+  └─ 20261230000002_hr_judgement_alert_idx/
+    └─ migration.sql
+  └─ 20261231000000_hr_lifecycle/
+    └─ migration.sql
+  └─ 20270101000000_hr_time_correction/
+    └─ migration.sql
+  └─ 20270101000001_hr_time_correction_idx/
+    └─ migration.sql
+  └─ 20270102000000_hr_ot_settlement/
+    └─ migration.sql
+  └─ 20270103000000_hr_work_days/
+    └─ migration.sql
+  └─ 20270104000000_hr_stock_charge/
+    └─ migration.sql
+  └─ 20270105000000_hr_attendance_pay/
+    └─ migration.sql
+  └─ 20270106000000_hr_payroll_v2_kinds/
+    └─ migration.sql
+  └─ 20270106000001_hr_payroll_v2/
+    └─ migration.sql
+  └─ 20270107000000_hr_bank_files/
+    └─ migration.sql
+  └─ 20270108000000_hr_filings/
+    └─ migration.sql
+  └─ 20270109000000_hr_employee_register_fields/
+    └─ migration.sql
+  └─ 20270110000000_hr_payslip_salary_cert/
+    └─ migration.sql
+  └─ 20270110000001_hr_opening_ytd/
+    └─ migration.sql
+  └─ 20270111000000_hr_line_link/
+    └─ migration.sql
+  └─ 20270112000000_hr_tenant_scoped_unique_keys/
+    └─ migration.sql
+All migrations have been successfully applied.
+deploy exit=0
+===== migrate status (after)
+Loaded Prisma config from prisma.config.ts.
+Prisma schema loaded from prisma/schema.
+Datasource "db": PostgreSQL database "neondb", schema "public" at "ep-rapid-poetry-ao6cwc9c.c-2.ap-southeast-1.aws.neon.tech"
+238 migrations found in prisma/migrations
+Database schema is up to date!
+===== AFTER
+## host
+  {"db":"neondb","connected":true}
+## migrations: count + latest
+  {"n":238,"latest":"20270112000000_hr_tenant_scoped_unique_keys"}
+## migrations: unfinished
+  (0 rows)
+## migrations 20261228/29
+  {"migration_name":"20261228000000_chat_conversation_hide"}
+  {"migration_name":"20261228000000_hr_clock_v2"}
+  {"migration_name":"20261228000001_hr_clock_break_kinds"}
+  {"migration_name":"20261228000002_hr_clock_purge_idx"}
+  {"migration_name":"20261228000100_secretary_attachments"}
+  {"migration_name":"20261228000200_secretary_bizprofile"}
+  {"migration_name":"20261228000300_calendar_a"}
+  {"migration_name":"20261228000400_calendar_b"}
+  {"migration_name":"20261228000500_calendar_q8"}
+  {"migration_name":"20261228000600_support_case_stage"}
+  {"migration_name":"20261228000700_calendar_c"}
+  {"migration_name":"20261228000800_lekaa_fab"}
+  {"migration_name":"20261228001000_team_chat"}
+  {"migration_name":"20261229000000_hr_hf_tenant_unique_keys"}
+## HR table row counts
+  {"employees":8,"leaves":0,"runs":0,"profiles":0}
+## S1: live runs duplicated on (systemId, periodKey) — must be 0 rows
+  {"groups":0}
+## salary profiles duplicated on (tenantId, systemId, employeeId) — must be 0
+  {"groups":0}
+## leaves starting more than 10 years ahead (count by status)
+  (0 rows)
+## residue: HR rows whose system belongs to another tenant (counts)
+  {"employees":0,"runs":0}
+## indexes on HrPayrollRun / HrSalaryProfile
+  {"indexname":"HrPayrollRun_pkey","indexdef":"CREATE UNIQUE INDEX \"HrPayrollRun_pkey\" ON public.\"HrPayrollRun\" USING btree (id)"}
+  {"indexname":"HrPayrollRun_systemId_periodKey_idx","indexdef":"CREATE INDEX \"HrPayrollRun_systemId_periodKey_idx\" ON public.\"HrPayrollRun\" USING btree (\"systemId\", \"periodKey\")"}
+  {"indexname":"HrPayrollRun_tenantId_status_idx","indexdef":"CREATE INDEX \"HrPayrollRun_tenantId_status_idx\" ON public.\"HrPayrollRun\" USING btree (\"tenantId\", status)"}
+  {"indexname":"HrPayrollRun_tenantId_systemId_periodKey_live_key","indexdef":"CREATE UNIQUE INDEX \"HrPayrollRun_tenantId_systemId_periodKey_live_key\" ON public.\"HrPayrollRun\" USING btree (\"tenantId\", \"systemId\", \"periodKey\") WHERE (status <> 'REVERSED'::\"PayrollRunStatus\")"}
+  {"indexname":"HrSalaryProfile_pkey","indexdef":"CREATE UNIQUE INDEX \"HrSalaryProfile_pkey\" ON public.\"HrSalaryProfile\" USING btree (id)"}
+  {"indexname":"HrSalaryProfile_tenantId_idx","indexdef":"CREATE INDEX \"HrSalaryProfile_tenantId_idx\" ON public.\"HrSalaryProfile\" USING btree (\"tenantId\")"}
+  {"indexname":"HrSalaryProfile_tenantId_systemId_employeeId_key","indexdef":"CREATE UNIQUE INDEX \"HrSalaryProfile_tenantId_systemId_employeeId_key\" ON public.\"HrSalaryProfile\" USING btree (\"tenantId\", \"systemId\", \"employeeId\")"}
+🗑️  ลบ branch "wo-hr-rehearse-1208" แล้ว
+branch deleted + env file removed: 12:12Z
+REHEARSEDONE
