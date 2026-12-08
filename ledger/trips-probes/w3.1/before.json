@@ -1,8 +1,8 @@
 {
- "note": "W3.1 header/HTML snapshot (probe-trips-w3.1-snap.mts)",
- "git": "9947c6bac",
- "buildId": "bGJl2FjabUwz0HOU04Z96",
- "at": "2026-12-08T13:24:21.800Z",
+ "note": "W3.1 header/HTML snapshot (probe-trips-w3.1-snap.mts) — รอบ 4: บันทึกใหม่จาก build ของ session/trips 0c9ae5f46 (ก่อนใบ) วันเดียวกับภาพหลัง (หน้าสินค้ามีวันนี้ในปฏิทิน · ภาพ 8 ธ.ค. ใช้ข้ามวันไม่ได้)",
+ "git": "0c9ae5f46",
+ "buildId": "S1vvfXEcAUU55LrceAj-H",
+ "at": "2026-12-08T19:27:26.149Z",
  "rows": [
   {
    "name": "root",
@@ -21,7 +21,8 @@
     "x-frame-options: DENY",
     "x-shark-host: 127.0.0.1",
     "x-shark-surface: app"
-   ]
+   ],
+   "setCookieNames": []
   },
   {
    "name": "app",
@@ -41,7 +42,8 @@
     "x-frame-options: DENY",
     "x-shark-host: 127.0.0.1",
     "x-shark-surface: app"
-   ]
+   ],
+   "setCookieNames": []
   },
   {
    "name": "f",
@@ -59,7 +61,8 @@
     "x-content-type-options: nosniff",
     "x-shark-host: 127.0.0.1",
     "x-shark-surface: app"
-   ]
+   ],
+   "setCookieNames": []
   },
   {
    "name": "doc",
@@ -78,7 +81,8 @@
     "x-robots-tag: noindex, nofollow",
     "x-shark-host: 127.0.0.1",
     "x-shark-surface: app"
-   ]
+   ],
+   "setCookieNames": []
   },
   {
    "name": "backoffice",
@@ -96,7 +100,8 @@
     "x-content-type-options: nosniff",
     "x-frame-options: DENY",
     "x-shark-surface: backoffice"
-   ]
+   ],
+   "setCookieNames": []
   },
   {
    "name": "custom-host",
@@ -115,7 +120,8 @@
     "x-frame-options: DENY",
     "x-shark-host: shop-w31.example.com",
     "x-shark-surface: app"
-   ]
+   ],
+   "setCookieNames": []
   },
   {
    "name": "custom-host-book",
@@ -134,7 +140,8 @@
     "x-frame-options: DENY",
     "x-shark-host: shop-w31.example.com",
     "x-shark-surface: app"
-   ]
+   ],
+   "setCookieNames": []
   },
   {
    "name": "book-shop",
@@ -154,6 +161,7 @@
     "x-shark-host: 127.0.0.1",
     "x-shark-surface: app"
    ],
+   "setCookieNames": [],
    "htmlSha": "b820e51274f536ce3595664f56a8b8e1724406c6e32ca41ce9be4df91bef21fa",
    "htmlBytes": 17902,
    "scripts": [
@@ -183,6 +191,7 @@
     "x-shark-host: 127.0.0.1",
     "x-shark-surface: app"
    ],
+   "setCookieNames": [],
    "htmlSha": "255a98c9e2b2ec69fe38d3ef3231de39482044a883eccd7188fbf1b1718e126d",
    "htmlBytes": 17980,
    "scripts": [
@@ -212,8 +221,9 @@
     "x-shark-host: 127.0.0.1",
     "x-shark-surface: app"
    ],
-   "htmlSha": "41ac1a92ddb0c5609bf43c8ab4185a41f4672a2c224f769cf2670c16547fa2b4",
-   "htmlBytes": 151495,
+   "setCookieNames": [],
+   "htmlSha": "8a83103540f59233e93660214bdf277c7ed61dbd4c65b39694a7f7d002fc0574",
+   "htmlBytes": 151499,
    "scripts": [
     "/_next/static/chunks/<F>",
     "/_next/static/chunks/<F>",
@@ -242,8 +252,9 @@
     "x-shark-host: 127.0.0.1",
     "x-shark-surface: app"
    ],
-   "htmlSha": "fb1804f73ef3cbba96bd424dc2d3ebf7120090c1de5523f85eae50773e271620",
-   "htmlBytes": 160044,
+   "setCookieNames": [],
+   "htmlSha": "a80d7ad8af6aa71e53dacfe19d7e0a1903f6dc08e8c88a0f95ba27a16afee558",
+   "htmlBytes": 160028,
    "scripts": [
     "/_next/static/chunks/<F>",
     "/_next/static/chunks/<F>",
@@ -272,6 +283,7 @@
     "x-shark-host: 127.0.0.1",
     "x-shark-surface: app"
    ],
+   "setCookieNames": [],
    "htmlSha": "b820e51274f536ce3595664f56a8b8e1724406c6e32ca41ce9be4df91bef21fa",
    "htmlBytes": 17902,
    "scripts": [
@@ -301,8 +313,9 @@
     "x-shark-host: 127.0.0.1",
     "x-shark-surface: app"
    ],
-   "htmlSha": "41ac1a92ddb0c5609bf43c8ab4185a41f4672a2c224f769cf2670c16547fa2b4",
-   "htmlBytes": 151495,
+   "setCookieNames": [],
+   "htmlSha": "8a83103540f59233e93660214bdf277c7ed61dbd4c65b39694a7f7d002fc0574",
+   "htmlBytes": 151499,
    "scripts": [
     "/_next/static/chunks/<F>",
     "/_next/static/chunks/<F>",
@@ -331,6 +344,7 @@
     "x-shark-host: 127.0.0.1",
     "x-shark-surface: app"
    ],
+   "setCookieNames": [],
    "htmlSha": "b820e51274f536ce3595664f56a8b8e1724406c6e32ca41ce9be4df91bef21fa",
    "htmlBytes": 17902,
    "scripts": [
@@ -360,7 +374,8 @@
     "x-frame-options: DENY",
     "x-shark-host: 127.0.0.1",
     "x-shark-surface: app"
-   ]
+   ],
+   "setCookieNames": []
   },
   {
    "name": "root-forged-cookie",
@@ -379,7 +394,8 @@
     "x-frame-options: DENY",
     "x-shark-host: 127.0.0.1",
     "x-shark-surface: app"
-   ]
+   ],
+   "setCookieNames": []
   },
   {
    "name": "book-valid-doc",
@@ -399,8 +415,9 @@
     "x-shark-host: 127.0.0.1",
     "x-shark-surface: app"
    ],
-   "htmlSha": "41ac1a92ddb0c5609bf43c8ab4185a41f4672a2c224f769cf2670c16547fa2b4",
-   "htmlBytes": 151495,
+   "setCookieNames": [],
+   "htmlSha": "8a83103540f59233e93660214bdf277c7ed61dbd4c65b39694a7f7d002fc0574",
+   "htmlBytes": 151499,
    "scripts": [
     "/_next/static/chunks/<F>",
     "/_next/static/chunks/<F>",
@@ -429,6 +446,7 @@
     "x-shark-host: 127.0.0.1",
     "x-shark-surface: app"
    ],
+   "setCookieNames": [],
    "htmlSha": "255a98c9e2b2ec69fe38d3ef3231de39482044a883eccd7188fbf1b1718e126d",
    "htmlBytes": 17980,
    "scripts": [
@@ -457,7 +475,8 @@
     "x-frame-options: DENY",
     "x-shark-host: 127.0.0.1",
     "x-shark-surface: app"
-   ]
+   ],
+   "setCookieNames": []
   },
   {
    "name": "book-valid-other-shop",
@@ -476,7 +495,8 @@
     "x-frame-options: DENY",
     "x-shark-host: 127.0.0.1",
     "x-shark-surface: app"
-   ]
+   ],
+   "setCookieNames": []
   },
   {
    "name": "book-valid-upper-slug",
@@ -495,7 +515,8 @@
     "x-frame-options: DENY",
     "x-shark-host: 127.0.0.1",
     "x-shark-surface: app"
-   ]
+   ],
+   "setCookieNames": []
   },
   {
    "name": "book-valid-my-do",
@@ -514,7 +535,8 @@
     "x-frame-options: DENY",
     "x-shark-host: 127.0.0.1",
     "x-shark-surface: app"
-   ]
+   ],
+   "setCookieNames": []
   },
   {
    "name": "book-valid-backoffice",
@@ -532,7 +554,8 @@
     "x-content-type-options: nosniff",
     "x-frame-options: DENY",
     "x-shark-surface: backoffice"
-   ]
+   ],
+   "setCookieNames": []
   },
   {
    "name": "app-valid-cookie",
@@ -552,7 +575,8 @@
     "x-frame-options: DENY",
     "x-shark-host: 127.0.0.1",
     "x-shark-surface: app"
-   ]
+   ],
+   "setCookieNames": []
   },
   {
    "name": "root-valid-cookie",
@@ -571,7 +595,8 @@
     "x-frame-options: DENY",
     "x-shark-host: 127.0.0.1",
     "x-shark-surface: app"
-   ]
+   ],
+   "setCookieNames": []
   },
   {
    "name": "f-valid-cookie",
@@ -589,7 +614,8 @@
     "x-content-type-options: nosniff",
     "x-shark-host: 127.0.0.1",
     "x-shark-surface: app"
-   ]
+   ],
+   "setCookieNames": []
   },
   {
    "name": "doc-valid-cookie",
@@ -608,7 +634,8 @@
     "x-robots-tag: noindex, nofollow",
     "x-shark-host: 127.0.0.1",
     "x-shark-surface: app"
-   ]
+   ],
+   "setCookieNames": []
   },
   {
    "name": "app-inbound-embed-hdr",
@@ -628,7 +655,8 @@
     "x-frame-options: DENY",
     "x-shark-host: 127.0.0.1",
     "x-shark-surface: app"
-   ]
+   ],
+   "setCookieNames": []
   },
   {
    "name": "root-inbound-embed-hdr",
@@ -647,7 +675,8 @@
     "x-frame-options: DENY",
     "x-shark-host: 127.0.0.1",
     "x-shark-surface: app"
-   ]
+   ],
+   "setCookieNames": []
   }
  ]
 }

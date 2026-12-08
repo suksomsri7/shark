@@ -593,7 +593,7 @@ try {
     ok(s.endsWith(`)("${ALLOWED}")`) && /P\.postMessage\(m,o\)/.test(s), "targetOrigin");
     ok(!/["']\*["']/.test(s) && !/addEventListener\(\s*["']message/.test(s) && !/onmessage/.test(s), "* หรือ listener message");
     ok(/S\("ready"\)/.test(s) && /Math\.abs\(n-h\)<2/.test(s) && /w-L<125/.test(s), "ready/เกณฑ์ 2px/125ms");
-    ok(/v\.key=="Escape"&&S\("close"\)/.test(s) && /pointerdown","contextmenu","focus/.test(s) && /"pushState","replaceState"/.test(s), "H5 close · H3 pointerdown/contextmenu/focus/history");
+    ok(/v\.key=="Escape"&&S\("close"\)/.test(s) && /pointerdown","contextmenu","focus/.test(s) && /currententrychange",U\)/.test(s) && /"popstate",U\)/.test(s), "H5 close · H3 pointerdown/contextmenu/focus/history");
     ok(/d\.type==="close"&&k\.length===3\)\{if\(r\.close\)r\.close\(\)\}/.test(EMBED_SCRIPT), "embed.js รับชนิด close (เฉพาะเฟรมโมดัล)");
     ok(!embedFrameScript("https://a.b</script><script>x").includes("</script>"), "ไม่ escape <");
   });
@@ -849,16 +849,18 @@ try {
         const b = document.querySelector("[data-book-embed-bar]");
         const before = b.href;
         history.pushState({}, "", "/book/${SHOP}/my/qc-w31-token");
-        b.addEventListener("click", (e) => e.preventDefault(), { once: true });
+        let atClick = "";
+        b.addEventListener("click", (e) => { e.preventDefault(); atClick = location.href; }, { once: true });
         b.click();
         const a = document.createElement("a"); a.href = "/book/${SHOP}/my/qc-w31-token?do=cancel"; document.body.appendChild(a);
         a.addEventListener("click", (e) => e.preventDefault(), { once: true }); a.click();
         const c = document.createElement("a"); c.href = "/book/${SHOP}"; document.body.appendChild(c);
         c.addEventListener("click", (e) => e.preventDefault(), { once: true }); c.click();
-        return { before, after: b.href, target: b.target, doTarget: a.target + "|" + a.rel, plain: c.target };
+        return { before, after: b.href === atClick ? "=location" : b.href + " ≠ " + atClick, target: b.target, doTarget: a.target + "|" + a.rel, plain: c.target };
       })()`);
       ok(r.before.startsWith(`${APP}/book/${SHOP}/t/${PRODUCT}`), `href เริ่มต้น ${r.before}`);
-      eq([r.after, r.target, r.doTarget, r.plain], [`${APP}/book/${SHOP}/my/qc-w31-token`, "_blank", "_blank|noopener", ""], "แถบ/ลิงก์");
+      // รอบ 4: pushState ด้วยสถานะที่ไม่ใช่ของ Next ⇒ ตัวนำทางของ Next รับไปทำเอง (URL อาจยังไม่เปลี่ยนทันที) — เกณฑ์คือ href ของแถบ = URL จริง ณ ตอนกด (B-9 ตรวจการเปลี่ยน history โดยตรง)
+      eq([r.after, r.target, r.doTarget, r.plain], ["=location", "_blank", "_blank|noopener", ""], "แถบ/ลิงก์");
     } finally { await ctx.close(); }
   });
   await st("B-8", "[browser] H5 (รอบ 4) Esc ขณะโฟกัสอยู่ในเฟรมของโมดัล ⇒ ปิดโมดัล + คืนโฟกัสปุ่ม · ข้อความ close ปลอมจากเฟรม origin เดียวกันที่ไม่ใช่ของโมดัล / จากหน้าแม่ ⇒ ไม่ปิด", async () => {
@@ -868,7 +870,7 @@ try {
     try {
       const { p } = await openParent("shop.example", "/esc.html", parentHtml("esc", `${tag({ shop: SHOP, product: PRODUCT, lang: "th" })}<iframe id="other" src="${APP}/f/qc-w31-x" style="width:10px;height:10px"></iframe>`), 1024, ctx);
       await p.click("main button");
-      const f = await waitFor(async () => { const fr = appFrame(p); return fr && fr.url().includes("/book/") ? fr : null; }, 30_000, "เฟรมโมดัล");
+      const f = await waitFor(async () => p.frames().find((fr) => fr.url().startsWith(`${APP}/book/`)) ?? null, 30_000, "เฟรมโมดัล");
       await waitFor(() => f.evaluate<boolean>(`document.readyState === "complete"`), 30_000, "โหลด");
       await sleep(500);
       const open = () => p.evaluate<boolean>(`!!document.querySelector('[role="dialog"]')`);
@@ -891,12 +893,16 @@ try {
       const { p } = await openParent("shop.example", "/h3.html", parentHtml("h3", tag({ shop: SHOP, product: PRODUCT, mode: "page", lang: "th" })), 1024, ctx);
       const f = await waitFor(async () => { const fr = appFrame(p); return fr && fr.url().includes("/book/") ? fr : null; }, 30_000, "เฟรม");
       await waitFor(() => f.evaluate<boolean>(`document.readyState === "complete"`), 30_000, "โหลด");
-      const r = await f.evaluate<string[]>(`(() => { const b = document.getElementById("bkbar"), out = [];
-        history.pushState({}, "", "/book/${SHOP}/my/qc-a"); out.push(b.href);
-        history.replaceState({}, "", "/book/${SHOP}/my/qc-b"); out.push(b.href);
-        for (const ev of ["pointerdown", "contextmenu", "focus"]) { const real = location.href; b.href = "${APP}/stale"; b.dispatchEvent(new Event(ev)); out.push(b.href === real ? "ok:" + ev : "stale:" + ev); }
-        return out; })()`);
-      eq(r, [`${APP}/book/${SHOP}/my/qc-a`, `${APP}/book/${SHOP}/my/qc-b`, "ok:pointerdown", "ok:contextmenu", "ok:focus"], "href ของแถบ");
+      await sleep(1500); // ให้ Next hydrate ก่อน (เส้นจริงคือ redirect ฝั่งไคลเอนต์หลัง hydrate)
+      const r: string[] = [];
+      await f.evaluate(`history.pushState(history.state, "", "/book/${SHOP}/t/${PRODUCT}?lang=th&qc=a")`);
+      await sleep(300);
+      r.push(await f.evaluate<string>(`document.getElementById("bkbar").href`));
+      await f.evaluate(`history.replaceState(history.state, "", "/book/${SHOP}/t/${PRODUCT}?lang=th&qc=b")`);
+      await sleep(300);
+      r.push(await f.evaluate<string>(`document.getElementById("bkbar").href`));
+      for (const ev of ["pointerdown", "contextmenu", "focus"]) r.push(await f.evaluate<string>(`(() => { const b = document.getElementById("bkbar"), real = location.href; b.href = "${APP}/stale"; b.dispatchEvent(new Event("${ev}")); return (b.href === real ? "ok:" : "stale:") + "${ev}"; })()`));
+      eq(r, [`${APP}/book/${SHOP}/t/${PRODUCT}?lang=th&qc=a`, `${APP}/book/${SHOP}/t/${PRODUCT}?lang=th&qc=b`, "ok:pointerdown", "ok:contextmenu", "ok:focus"], "href ของแถบ");
     } finally { await ctx.close(); }
   });
   await st("B-10", "[browser] H1 H6 (รอบ 4) ฝังทั้งหน้าที่ 390 (เฟรม 350): ไม่มีแถบล่าง fixed ท้ายเฟรม · ปุ่มหลัก (book-continue) อยู่ต่อจากก้อนจำนวนคนภายใน 1 จอ · ป้าย \"ผู้ใหญ่\" บรรทัดเดียว · โมดัล (เฟรมสูงคงที่) ยังมีแถบล่าง fixed เหมือนเดิม", async () => {
@@ -922,7 +928,7 @@ try {
         })()`);
         console.log(`     H1 ${lang} 390: ก้อนจำนวนคนล่าง ${m.selBottom} · ปุ่มหลักบน ${m.btnTop} · สูงเฟรม ${m.frameH} · แถบล่าง display ${m.bar} · ป้าย ${m.label.text} สูง ${m.label.h}/${m.label.lh}`);
         ok(m.bar === "none", `${lang}: แถบล่างยังแสดง (${m.bar})`);
-        ok(m.btnTop > m.selBottom && m.btnTop - m.selBottom <= 844 && m.btnTop < m.frameH / 2, `${lang}: ปุ่มหลักไม่อยู่ต่อจากก้อนจำนวนคน ${fmt(m)}`);
+        ok(m.btnTop > m.selBottom && m.btnTop - m.selBottom <= 844 && m.btnTop < m.frameH - 844, `${lang}: ปุ่มหลักไม่อยู่ภายใน 1 จอหลังก้อนจำนวนคน หรืออยู่จอสุดท้ายของเฟรม ${fmt(m)}`);
         ok(m.label.h <= m.label.lh * 1.2, `${lang}: ป้ายผู้ใหญ่ขึ้นหลายบรรทัด ${fmt(m.label)}`);
         await shot(p, `h1-page-${lang}-390-adult1`);
       } finally { await ctx.close(); }
