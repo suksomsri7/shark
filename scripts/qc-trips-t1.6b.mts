@@ -2474,7 +2474,8 @@ try {
     if (n1.ok !== true || !refUsed(n2) || !refUsed(n3)) bad.push(`รอบปกติ (OQ126 ต้องรับ/ปฏิเสธ/ปฏิเสธ) ${fmt([tags(n1), tags(n2), tags(n3)])}`);
     // ORACLE-EDIT OQ126 ▸ เงื่อนไขไม่ผูก shopCancelled อย่างเดียวแล้ว: ตรวจว่ายังมี shopCancelled เป็นกิ่งหนึ่งของกฎ + กิ่ง STAFF·BANK (เดิมตรึง `if (shopCancelled && … referenceUsedOf`) ◂
     const pd = stripComments(read(MOD + "money.ts")); if (!/const refRule = shopCancelled \|\| \(c\.actor\.kind === "STAFF" && tenderGroupOf\(v\.tender\) === "BANK"\);\s*if \(refRule && [^\n]*referenceUsedOf\([^\n]*REFERENCE_ALREADY_USED/.test(pd)) bad.push("money.ts: เงื่อนไข V1/OQ126 ไม่ตรง");
-    for (const [L, want] of [["th", "เลขอ้างอิงนี้ถูกบันทึกแล้ว"], ["en", "This transfer reference has already been recorded"]] as const) if ((L === "th" ? fth : fen)["depCancel.payRefUsed"] !== want) bad.push(`payRefUsed ${L}`);
+    // ORACLE-EDIT OQ126 ▸ มติผู้คุม m1: ข้อความ payRefUsed บอกว่านับทั้งร้าน (รวมเงินหลังหมดเวลา) + ทำอะไรต่อ (เดิม "เลขอ้างอิงนี้ถูกบันทึกแล้ว" / "This transfer reference has already been recorded") ◂
+    for (const [L, want] of [["th", "เลขอ้างอิงนี้ถูกบันทึกในร้านแล้ว (รวมเงินที่รับหลังหมดเวลา) — ตรวจว่าเป็นการโอนครั้งเดียวกันหรือไม่"], ["en", "This transfer reference is already recorded in this shop (including late payments) — check whether it is the same transfer"]] as const) if ((L === "th" ? fth : fen)["depCancel.payRefUsed"] !== want) bad.push(`payRefUsed ${L}`);
     if (!/REFERENCE_ALREADY_USED["'][^\n]*depCancel\.payRefUsed/.test(stripComments(read("src/components/trips/BookingDialogs.tsx")))) bad.push("กล่องรับเงินไม่แสดง payRefUsed เมื่อ REFERENCE_ALREADY_USED");
     console.log(`    ℹ️ V1: ${obs.join(" · ")}`);
     ok(bad.length === 0, bad.join(" · "));

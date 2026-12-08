@@ -318,13 +318,15 @@ try {
 
   // ═══════════════ UI / โค้ด ═══════════════
   console.log("\n── UI: ข้อความกล่องรับเงิน · กิ่งของกฎ ──");
-  await st("UI-1", "[โค้ด] กล่องรับเงิน (BookingDialogs) แสดง depCancel.payRefUsed เมื่อ REFERENCE_ALREADY_USED ทุกรอบ (ไม่ผูก shopCancelled) · ข้อความ th/en มีอยู่ (en ไม่มีอักษรไทย)", () => {
+  await st("UI-1", "[โค้ด] กล่องรับเงิน (BookingDialogs) แสดง depCancel.payRefUsed เมื่อ REFERENCE_ALREADY_USED ทุกรอบ (ไม่ผูก shopCancelled) · ข้อความ th/en ตรงมติ m1 (นับทั้งร้าน รวมเงินหลังหมดเวลา · ทำอะไรต่อ · en ไม่มีอักษรไทย)", () => {
     const d = stripComments(read("src/components/trips/BookingDialogs.tsx"));
     const line = d.split("\n").find((l) => l.includes("REFERENCE_ALREADY_USED")) ?? "";
     ok(/depCancel\.payRefUsed/.test(line) && !/shopCancelled/.test(line), `บรรทัด: ${line.trim().slice(0, 200)}`);
     const th = JSON.parse(read("src/messages/th/trips.json")) as Rec, en = JSON.parse(read("src/messages/en/trips.json")) as Rec;
     const tth = asRec(th.depCancel)?.payRefUsed, ten = asRec(en.depCancel)?.payRefUsed;
-    ok(typeof tth === "string" && tth.length > 0 && typeof ten === "string" && ten.length > 0 && !/[฀-๿]/.test(ten), `th ${fmt(tth)} en ${fmt(ten)}`);
+    // ORACLE-EDIT OQ126 ▸ มติผู้คุม m1: ตรึงข้อความตรงตัว (นับทั้งร้าน รวมเงินหลังหมดเวลา + ทำอะไรต่อ) ◂
+    eq([tth, ten], ["เลขอ้างอิงนี้ถูกบันทึกในร้านแล้ว (รวมเงินที่รับหลังหมดเวลา) — ตรวจว่าเป็นการโอนครั้งเดียวกันหรือไม่", "This transfer reference is already recorded in this shop (including late payments) — check whether it is the same transfer"], "ข้อความ th/en");
+    ok(!/[฀-๿]/.test(String(ten)), `en มีอักษรไทย ${fmt(ten)}`);
   });
   await st("UI-2", "[โค้ด] payTx: กฎอยู่หลังตรวจ prior และใต้ล็อกเลขอ้างอิงชั้นก่อน 0 (lockLateRefInTx ก่อน lockMoneyKey) · กิ่งรอบปกติผูก STAFF + กลุ่ม BANK (SYSTEM/เงินสด/บัตรไม่โดนในรอบปกติ) · late-payment.ts ไม่เรียก payTx", () => {
     const m = stripComments(read(MOD + "money.ts")); const a = m.indexOf("async function payTx("); const body = m.slice(a, m.indexOf("\nexport async function receiveInTx", a));
