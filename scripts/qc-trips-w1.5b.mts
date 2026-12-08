@@ -354,6 +354,7 @@ const R429 = (after = 1): SimRes => ({ status: 429, body: { v: 1, code: "RATE_LI
 const R200 = (sig: string, pick = "OPEN"): SimRes => ({ status: 200, body: { v: 1, sig, pick, next: 60 } });
 const gapsOf = (xs: number[]) => xs.slice(1).map((x, i) => x - xs[i]!);
 /** H-15 (มติรอบ 13): ตัวตัดสิน V5 — เกณฑ์ ≤ ค่าหลังรับ a + 6,144 B (ไม่เปลี่ยน) · หนี้ W15-V5-CHAIN รับเฉพาะ P1 ตัวควบคุมผ่าน + P3 ≤ เพดานหนี้ (ค่าที่วัดตอนตั้งหนี้ + 1,024 B) */
+const V5_DEBT_OPEN = false; // W1.5c: หนี้ปิด (ก่อนหน้า true)
 const V5_DEBT_MEASURED = 149_948; const V5_DEBT_CAP = V5_DEBT_MEASURED + 1_024;
 const V5_CTL: Record<string, number> = { "P1.th": 128_304, "P3.th": 128_284, "P3.en": 128_284 }; // ค่าหลังรับ a ของตัวควบคุมตัวตัดสิน (ไฟล์จริงอ่านตอนรัน)
 const v5Verdict = (got: Record<string, number>, base: Record<string, number>): { res: "PASS" | "KNOWNRED" | "FAIL"; why: string } => {
@@ -362,7 +363,8 @@ const v5Verdict = (got: Record<string, number>, base: Record<string, number>): {
   const zero = rows.filter((r) => !(r.js > 0)); if (zero.length) return { res: "FAIL", why: `วัดไม่ได้ ${fmt(zero)}` };
   const over = rows.filter((r) => r.js > r.lim); if (!over.length) return { res: "PASS", why: "" };
   const desc = over.map((r) => `${r.k}: JS ${r.js} B > ${r.lim - 6144} + 6144 = ${r.lim} (เพิ่ม ${r.js - r.lim + 6144} B · เกิน ${r.js - r.lim} B)`).join(" · ");
-  if (over.every((r) => r.js <= V5_DEBT_CAP)) return { res: "KNOWNRED", why: `หนี้ W15-V5-CHAIN (มติรอบ 13 · ต้นเหตุสาย import ฝั่งเซิร์ฟเวอร์ · ปิดใน W1.5c): ${desc} · เพดานหนี้ ${V5_DEBT_CAP}` };
+  // W1.5c รอบ 1 (ผู้เขียนข้อสอบ · คำสั่งผู้คุม): หนี้ W15-V5-CHAIN ปิดแล้ว ⇒ ไม่มีช่องผ่อน KNOWNRED อีก — เกินเพดานใดก็ FAIL
+  if (V5_DEBT_OPEN && over.every((r) => r.js <= V5_DEBT_CAP)) return { res: "KNOWNRED", why: `หนี้ W15-V5-CHAIN (มติรอบ 13 · ต้นเหตุสาย import ฝั่งเซิร์ฟเวอร์ · ปิดใน W1.5c): ${desc} · เพดานหนี้ ${V5_DEBT_CAP}` };
   return { res: "FAIL", why: `${desc} — เกินเพดานหนี้ W15-V5-CHAIN ${V5_DEBT_CAP} (หนี้โต)` };
 };
 
@@ -579,6 +581,15 @@ try {
     const sat = [LIVE_FILE, REFRESH_FILE, ROUTE_FILE].filter((f) => /Satang/.test(src(f)));
     const uc = ucBad(files, read);
     ok(!dsi.length && !sat.length && !uc.length, `dangerouslySetInnerHTML ${fmt(dsi)} · Satang ${fmt(sat)} · use client ${fmt(uc)}`);
+  });
+  // W1.5c รอบ 1 (ผู้เขียนข้อสอบ): ทางอ่านของหน้า /book ต้องไม่ลาก barrel ของ trips (สาย import ของหนี้ V5) — ใช้ได้เฉพาะ @/lib/modules/trips/public
+  const BARREL_RE = /(?:from\s+|import\s*\(\s*|require\s*\(\s*)["']@\/lib\/modules\/trips["']/;
+  await st("S-6", "[code] W1.5c: ไม่มีไฟล์ใต้ src/app/book/** · src/components/book/** · src/lib/platform/trips-{public,book,self}*.ts ที่ import barrel `@/lib/modules/trips` (แบบคงที่ · import() · require) — ใช้ได้เฉพาะ `@/lib/modules/trips/public` (ตัวควบคุม: ตัวจับจับทั้งสามรูป · ไม่จับ /public หรือ /public-catalog · ไม่จับคอมเมนต์)", () => {
+    eq([BARREL_RE.test(`import { a } from "@/lib/modules/trips";`), BARREL_RE.test(`const m = await import("@/lib/modules/trips")`), BARREL_RE.test(`require('@/lib/modules/trips')`), BARREL_RE.test(`import { a } from "@/lib/modules/trips/public";`), BARREL_RE.test(`import x from "@/lib/modules/trips/public-catalog"`), BARREL_RE.test(stripComments(`// import { a } from "@/lib/modules/trips";`))],
+      [true, true, true, false, false, false], "ตัวควบคุมตัวจับ barrel");
+    const files = [...walk("src/app/book"), ...walk("src/components/book"), ...readdirSync(join(ROOT, "src/lib/platform")).filter((n) => /^trips-(public|book|self)[\w.-]*\.ts$/.test(n)).map((n) => `src/lib/platform/${n}`)];
+    ok(files.length >= 10 && files.includes("src/lib/platform/trips-public.ts") && files.includes("src/lib/platform/trips-book.ts"), `ตัวควบคุม: รายการไฟล์ ${files.length}`);
+    const hits = files.filter((f) => BARREL_RE.test(src(f))); ok(hits.length === 0, `import barrel: ${fmt(hits)}`);
   });
   await st("S-5", "[code] หนี้ 3 ถอนแล้ว (มติรอบ 9): BookFull.tsx ไม่ถูกแตะเทียบฐานของ b (และ A_ACCEPTED) · BookProduct คืนลำดับเดิมในซอร์ส: {vm.full ? <BookFull} → <BookCalendar → <BookLive → <BookSelectPanel … anchor={!vm.full} ภายใน BookSelectAnchor (แบบ W1.4a)", () => {
     ok(BBASE, "ไม่มีฐานของ b"); const f = BK + "BookFull.tsx";
@@ -1320,7 +1331,7 @@ try {
     };
     eq([v5Verdict({ "P1.th": 128_304, "P3.th": 149_948, "P3.en": 149_948 }, V5_CTL).res, v5Verdict({ "P1.th": 128_304, "P3.th": 134_428, "P3.en": 134_000 }, V5_CTL).res, v5Verdict({ "P1.th": 128_304, "P3.th": 150_973, "P3.en": 149_948 }, V5_CTL).res,
       v5Verdict({ "P1.th": 128_304, "P3.th": 150_972, "P3.en": 150_972 }, V5_CTL).res, v5Verdict({ "P1.th": 140_000, "P3.th": 149_948, "P3.en": 149_948 }, V5_CTL).res, v5Verdict({ "P1.th": 128_304, "P3.th": 0, "P3.en": 130_000 }, V5_CTL).res],
-      ["KNOWNRED", "PASS", "FAIL", "KNOWNRED", "FAIL", "FAIL"], "ตัวควบคุมตัวตัดสินหนี้ W15-V5-CHAIN");
+      ["FAIL", "PASS", "FAIL", "FAIL", "FAIL", "FAIL"], "ตัวควบคุมตัวตัดสิน V5 (W1.5c: ไม่มีช่องผ่อนหนี้ — เกินเพดาน 134,428 ⇒ FAIL · พอดีเพดาน ⇒ PASS)");
     const bad: string[] = []; const got: Record<string, number> = {};
     const bytesOf = (k: string) => Number(asRec(asRec(asRec(base![k])?.none)?.bytes)?.script ?? NaN);
     const p1 = await jsOf(String(asRec(base!["P1.th"])?.path)); got["P1.th"] = p1; if (!(p1 > 0 && Math.abs(p1 - bytesOf("P1.th")) <= 6144)) bad.push(`ตัวควบคุม P1.th ${p1} (ค่าตั้งต้น ${bytesOf("P1.th")})`);

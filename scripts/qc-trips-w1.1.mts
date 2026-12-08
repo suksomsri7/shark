@@ -314,7 +314,12 @@ try {
     for (const n of ["listAvailability", "quoteTripLine", "localize", "utcToLocal", "normalizeTimezone"]) tfn(n);
     ok(/export function rateBucketCte\b/.test(read("src/lib/core/rate-limit-db.ts")), "ไม่มี rateBucketCte");
     ok(typeof SET?.resolveSettings === "function", `ไม่มี resolveSettings (${SETI.err.slice(0, 60)})`);
-    ok(/export async function getPublicBranding\b/.test(read("src/lib/branding/service.ts")), "ไม่มี getPublicBranding");
+    // ORACLE-EDIT W1.5c รอบ 1 (ผู้คุมอนุมัติย้ายทางอ่านตราสินค้า d8c54215d): getPublicBranding ประกาศที่เดียวใน branding/tokens.ts · service.ts ส่งต่อ (re-export) · ตัวเก็บ tokensCache มีที่เดียว
+    { const decl = (t: string) => (stripComments(t).match(/export\s+async\s+function\s+getPublicBranding\b/g) ?? []).length; const brandFiles = readdirSync(join(ROOT, "src/lib/branding")).filter((n) => /\.tsx?$/.test(n)).map((n) => `src/lib/branding/${n}`);
+      const where = brandFiles.filter((f) => decl(read(f)) > 0), cacheAt = brandFiles.filter((f) => /\b(const|let|var)\s+tokensCache\b/.test(stripComments(read(f))));
+      const reexp = /export\s*\{[^}]*\bgetPublicBranding\b[^}]*\}\s*from\s*["']\.\/tokens["']/.test(stripComments(read("src/lib/branding/service.ts")));
+      eq([decl("export async function getPublicBranding(x) {}"), decl("// export async function getPublicBranding(x) {}"), /export\s*\{[^}]*\bgetPublicBranding\b[^}]*\}\s*from\s*["']\.\/tokens["']/.test(`export { getBrandingTokens, getPublicBranding } from "./tokens";`)], [1, 0, true], "ตัวควบคุมตัวจับ");
+      eq([where, where.length === 1 ? decl(read(where[0]!)) : 0, reexp, cacheAt], [["src/lib/branding/tokens.ts"], 1, true, ["src/lib/branding/tokens.ts"]], "getPublicBranding ที่เดียวใน tokens.ts · service.ts ส่งต่อ · tokensCache ที่เดียว"); }
     const sh = read("src/components/trips/trips-shared.ts");
     ok(/export function formatBaht\b/.test(sh) && /export function formatYmd\b/.test(sh), "trips-shared ไม่มี formatBaht/formatYmd");
   });
