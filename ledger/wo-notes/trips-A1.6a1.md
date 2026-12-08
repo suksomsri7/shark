@@ -32,3 +32,12 @@
 ## ยังไม่ยืนยัน
 - ต้นทุนคิวรี statementBillingOfTx บนเส้นยืนยัน (อ่านแถวเปิดทั้งหมด + Σ เดบิตต่อใบทุกใบที่ออกแล้วของเอเจนซี่ — โตตามจำนวนใบ) · ถ้าช้า: กรองใบ PAID (เอกภาพของ B) หรือเก็บ charge ตอนออกใบ
 - คิวรีตรวจก่อนลงบนฐานหลัก/prod (ผู้คุมรัน) · ฐานเลน l4: ใบ 0 · ผูก/settles 0 · clawback>0 0 · code ผิดรูป 0
+
+## รอบแก้ (มติผู้คุมรอบ 4 · R1‴ · F1–F5) — ผู้สร้าง b2
+- **F1** ซับคิวรีสมุดทุกจุดกรอง `agentAccountId` (statementBillingOfTx · HAS_PAYMENTS · unbindVoidStatementInTx รับ agentAccountId เพิ่ม) · ลบช่อง lastSeq
+- **F2** `agentOverdueOfTx`: คิวรีแรกตรวจใบ ISSUED/PARTIAL/PAID ที่ dueAt < now ของเอเจนซี่ — ไม่มี ⇒ false ไม่อ่านสมุด · ยอดรวมคิดใน SQL (คืนเฉพาะ balance · เดบิตเปิดสุทธิ · charge ต่อใบ) · แถวเปิด = `statementId IS NULL` ∪ แถวของใบร่าง (JOIN ใบร่างใบเดียว)
+- **F3 R1‴** แถว CANCELLATION ≤ 0 ไปอยู่ที่เดียวกับชุด CHARGE ของการจองเดียวกัน: ชุดเปิด ⇒ เดบิตเปิด (รวมแถวยกเลิกที่ผูกใบออกแล้วก่อนชุดของมัน · m-2) · ชุดผูกใบออกแล้ว k ⇒ ลด charge_k · ไม่มีชุด CHARGE เลย ⇒ เครดิตทั่วไป
+  - แกนบริสุทธิ์ `billedSatangOf(balance, openRows, boundCancellations = [])` — อาร์กิวเมนต์ที่ 3 (ไม่บังคับ) = แถว CANCELLATION ≤ 0 ที่ผูกใบออกแล้ว `{amountSatang, bookingId}` (จำเป็นเฉพาะกรณี m-2) · สองอาร์กิวเมนต์ = รูปเดิมของ P-17
+- **F4** `agency-cancel.ts`: `clawbackWhtSatang` คิดใน UPDATE จากคอลัมน์ `"whtSatang"` ของแถวที่ถูกล็อก (A23 ⇒ whtSatang · ไม่งั้นปัดครึ่งขึ้น whtSatang × refundNonPt / (payable − P)) · Plan เพิ่ม `whtPart` · `cancellationOf().clawbackWhtSatang` (แกน) คงไว้เป็นสัญญาของ K-1
+- **F5** `allocateStatements` ไม่บวกยอดเหลือเข้าใบเก่าสุด · `allocationLeftoverOf` > 0 ⇒ ทางเขียน (refresh/ออก/VOID) INTEGRITY + OpsEvent · ทางอ่าน `agentOverdueOfTx` ⇒ OpsEvent ERROR และตอบ true (ไม่โยนกลางด่านยืนยัน)
+- EXPLAIN (ฐาน QC เลน · สมุด 0 แถว ⇒ ใช้ `SET LOCAL enable_seqscan = off`): ไม่มี Seq Scan บน AgentLedgerEntry · ทุกซับคิวรีผ่านดัชนีที่ขึ้นต้น agentAccountId · ไฟล์ `/root/trips-runs/l4-a16a1-b2/explain.txt` — แผนจริงบนข้อมูลจำนวนมากรอข้อตรวจของผู้เขียนข้อสอบ

@@ -115,7 +115,7 @@ function policyFail(b: BookingRow, d: DepRow, reasonKind: ReasonKind, now: Date)
   return null;
 }
 
-type Plan = { quote: AgencyCancelQuote; entry: ReturnType<typeof cancellationOf>; seats: number; allot: { allotmentId: string; qty: number }[]; toQuota: boolean };
+type Plan = { quote: AgencyCancelQuote; entry: ReturnType<typeof cancellationOf>; seats: number; allot: { allotmentId: string; qty: number }[]; toQuota: boolean; whtPart: { all: boolean; num: number; den: number } }; // A1.6 F4: ส่วนของ WHT คิดจากคอลัมน์ใต้ล็อก
 /** ยอด + ที่นั่ง (ไม่เขียน) · allots = แถวโควตาที่อ่าน (releasedAt) */
 async function planOf(db: Tx, g: Gate, c: Ctx, b: BookingRow, d: DepRow, reasonKind: ReasonKind): Promise<Plan | Failure> {
   const s = b.policySnapshot as TripsBookingSnapshot;
@@ -145,7 +145,7 @@ async function planOf(db: Tx, g: Gate, c: Ctx, b: BookingRow, d: DepRow, reasonK
   const back = toQuota ? allot.filter((a) => rel.find((r) => r.id === a.allotmentId)?.releasedAt === null).reduce((n, a) => n + a.qty, 0) : 0;
   return {
     quote: { refundBp: q.value.refundBp, cancellationSatang: x.amountSatang, keepSatang: b.netToShopSatang + x.amountSatang, commissionClawSatang: x.clawbackSatang, seatsBack: { allot: back, public: seats - back }, warnings: [...q.value.warnings] },
-    entry: x, seats, allot, toQuota,
+    entry: x, seats, allot, toQuota, whtPart: { all: snapOpt(s, "agency.comm.clawbackOnCancel") !== false, num: q.value.refundNonPtSatang, den: payable - cols.booking.passThroughSatang },
   };
 }
 
@@ -254,7 +254,8 @@ async function executeTx(t: Tx, g: Gate, c: Ctx, v: In, keyHash: string | null, 
   await releasePromoInTx(t, sc, { bookingId: b.id });
   // 2e คอมฯ (A23 จาก snapshot)
   const cm = await t.$queryRaw<{ id: string }[]>`
-    UPDATE "AgentCommission" SET "status" = ${plan.entry.commissionStatus}, "clawbackSatang" = ${plan.entry.clawbackSatang}, "clawbackWhtSatang" = ${plan.entry.clawbackWhtSatang}, "updatedAt" = now()
+    UPDATE "AgentCommission" SET "status" = ${plan.entry.commissionStatus}, "clawbackSatang" = ${plan.entry.clawbackSatang}, "clawbackWhtSatang" = CASE WHEN ${plan.whtPart.all} THEN GREATEST(COALESCE("whtSatang", 0), 0) WHEN ${plan.whtPart.den}::bigint > 0
+      THEN LEAST(GREATEST(COALESCE("whtSatang", 0), 0), (GREATEST(COALESCE("whtSatang", 0), 0)::bigint * GREATEST(${plan.whtPart.num}::bigint, 0) * 2 + ${plan.whtPart.den}::bigint) / (2 * ${plan.whtPart.den}::bigint))::int ELSE 0 END, "updatedAt" = now()
     WHERE "tenantId" = ${g.tenantId} AND "bookingKind" = 'TRIP' AND "bookingId" = ${b.id} AND "agentAccountId" = ${agent} AND "status" = 'PENDING' RETURNING "id"`;
   if (cm.length !== 1) abortText("STATE_CONFLICT", "COMMISSION_STATE");
   // 2f สมุด (แถว CANCELLATION เดียว · ยอด 0 ⇒ ไม่มีแถว)

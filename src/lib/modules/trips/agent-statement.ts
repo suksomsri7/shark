@@ -1,11 +1,11 @@
 // ─────────────────────────────────────────────────────────────
 // trips/agent-statement.ts — ใบแจ้งยอดรายงวดของเอเจนซี่ (ระดับบัญชี · ยอดสะสม) · สร้าง/ออก/VOID + แคชสถานะ · RUN TRIPS A1.6a1
-// ใบสั่ง ledger/trips-briefs/A1.6.md §2 §3.1 §3.4 + "มติผู้คุม รอบ 1" (R1–R11) + "รอบ 2" (OA-1…15) + "รอบ 3" (R1″ · OA-7 แก้ · OA-16) — มติชนะตัวใบ
+// ใบสั่ง ledger/trips-briefs/A1.6.md §2 §3.1 §3.4 + "มติผู้คุม รอบ 1" (R1–R11) + "รอบ 2" (OA-1…15) + "รอบ 3" (R1″ · OA-7 แก้ · OA-16) + "รอบ 4" (R1‴ · F1–F5) — มติชนะตัวใบ
 //
 // 🔴 เจ้าของคำสั่ง: INSERT/UPDATE "AgentStatement" — ไฟล์นี้เท่านั้น · ผูก/ปลด statementId ของสมุด = trips/agent-ledger.ts (bind/unbind) · ไม่เขียนสมุด/หัวสมุดเอง
 // 🔴 ลำดับล็อก (§3.4 · R10): AgentAccount อ่าน (ไม่ล็อก) · ค่าตั้งนอก tx → 2f หัวสมุด FOR UPDATE → แถว AgentStatement / ตัวนับ ST:<code> (ลูกของ 2f) → audit
 //    ไม่มีทางอื่นแตะแถวใบ/ตัวนับ ST ⇒ ไม่มีวง · ไม่ขอการเชื่อมต่อที่สองขณะถือ 2f
-// 🔴 สถานะใบคำนวณตอนอ่าน (R6 · R1″ เดบิต/เครดิต): status PARTIAL/PAID + paidSatang = แคช — เขียนตอนออก/VOID/refresh (ใต้ 2f) · ค้างเกินกำหนด = agentOverdueOfTx (ไม่อ่านแคช)
+// 🔴 สถานะใบคำนวณตอนอ่าน (R6 · R1‴ มติรอบ 4: แถวยกเลิกหักกับชุด CHARGE ของการจองเดียวกันเสมอ): status PARTIAL/PAID + paidSatang = แคช — เขียนตอนออก/VOID/refresh (ใต้ 2f) · ค้างเกินกำหนด = agentOverdueOfTx (ไม่อ่านแคช)
 // 🔴 ไม่ทำในรอบนี้: รับชำระตามใบ/settlesStatementId (R5) · settledAt/50 ทวิ (R3 · whtCertSatang = NULL) · event (R8) · aging/รายการใบ/งานรายวัน/บริการ agency (a2) · ไม่ลงบัญชี V2
 // 🔴 ชั้น trips ใช้ SellErrorCode (OA-1): BAD_STATE ⇒ STATE_CONFLICT + details.reason · STALE ⇒ STATE_CONFLICT reason STALE
 // 🔴 ไม่ใช้ prisma ดิบ (F5) · ไม่มี any
@@ -15,7 +15,7 @@ import { z } from "zod";
 import { tenantDb } from "@/lib/core/db";
 import { resolveSettings } from "@/lib/core/settings";
 import type { SellResult } from "@/lib/core/sellable";
-import { bindStatementEntriesInTx, lockLedgerHeadInTx, statementAllocationOfTx, unbindVoidStatementInTx } from "./agent-ledger";
+import { bindStatementEntriesInTx, lockLedgerHeadInTx, statementAllocationOfTx, statementIntegrityTx, unbindVoidStatementInTx } from "./agent-ledger";
 import {
   STATEMENT_CYCLES, addDaysYmd, dueOf, lastClosedPeriod, parsePeriodKey, periodEndOf, receiveUnitOf, statementCodeOf, statementLinesOf, statementPeriodOf, type StatementCycle,
 } from "./agent-statement-core";
@@ -81,6 +81,7 @@ async function policyOf(c: Ctx, a: AccRow, unitId: string): Promise<Policy> {
 /** เขียน status/paidSatang ของใบ ISSUED/PARTIAL/PAID ที่ค่าคำนวณต่างจากแคช · version + 1 (ยกเว้น noBump = ใบที่ผู้เรียกเพิ่ง CAS แล้ว) · คืนจำนวนใบที่เปลี่ยน */
 async function refreshCacheTx(t: Tx, c: Ctx, agentAccountId: string, noBump: string | null = null): Promise<{ changed: number; byId: Map<string, { status: string; paidSatang: number }> }> {
   const a = await statementAllocationOfTx(t, c.tenantId, agentAccountId);
+  await statementIntegrityTx(c.tenantId, agentAccountId, a.leftoverSatang); // F5: ยอดเหลือหลังกระจาย ⇒ INTEGRITY (ไม่บวกเข้าใบเก่าสุดเงียบ ๆ)
   const byId = new Map<string, { status: string; paidSatang: number }>();
   let changed = 0;
   for (const s of a.rows) {
@@ -252,14 +253,14 @@ export async function voidStatement(ctx: unknown, input: unknown): Promise<SellR
       const paid = await t.$queryRaw<{ x: number }[]>`
         SELECT 1 AS "x" FROM "AgentLedgerEntry" e WHERE e."tenantId" = ${c.tenantId} AND e."agentAccountId" = ${s.agentAccountId}
           AND (e."settlesStatementId" = ${s.id} OR (e."kind" IN ('PAYMENT', 'WALLET_TOPUP')
-            AND e."seq" > COALESCE((SELECT max(b."seq") FROM "AgentLedgerEntry" b WHERE b."statementId" = ${s.id} AND b."tenantId" = ${c.tenantId}), 0))) LIMIT 1`;
+            AND e."seq" > COALESCE((SELECT max(b."seq") FROM "AgentLedgerEntry" b WHERE b."agentAccountId" = ${s.agentAccountId} AND b."statementId" = ${s.id} AND b."tenantId" = ${c.tenantId}), 0))) LIMIT 1`;
       if (paid.length) abort("STATE_CONFLICT", "HAS_PAYMENTS");
     }
     const u = await t.$queryRaw<{ id: string }[]>`
       UPDATE "AgentStatement" SET "status" = 'VOID', "voidedAt" = ${c.clock.iso}::timestamp, "version" = "version" + 1, "updatedAt" = now()
       WHERE "id" = ${s.id} AND "tenantId" = ${c.tenantId} AND "version" = ${s.version} AND "status" <> 'VOID' RETURNING "id"`;
     if (!u.length) abort("STATE_CONFLICT", "STALE");
-    const unbound = await unbindVoidStatementInTx(t, c, { statementId: s.id });
+    const unbound = await unbindVoidStatementInTx(t, c, { agentAccountId: s.agentAccountId, statementId: s.id });
     await refreshCacheTx(t, c, s.agentAccountId);
     await auditTx(t, c, "agency.statement.voided", s.id, { code: s.code, fromStatus: s.status, unbound, reason: v.data.reason });
     return { status: "VOID", unbound, replayed: false };

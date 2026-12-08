@@ -1,6 +1,6 @@
 // ─────────────────────────────────────────────────────────────
 // trips/agent-statement-core.ts — แกนบริสุทธิ์ของใบแจ้งยอดรายงวดเอเจนซี่ · RUN TRIPS A1.6a1
-// ใบสั่ง ledger/trips-briefs/A1.6.md §2 + "มติผู้คุม รอบ 1" (R1–R11) + "รอบ 2" (OA-1…15) + "รอบ 3" (R1″ · OA-7 แก้ · OA-16) — มติชนะตัวใบ
+// ใบสั่ง ledger/trips-briefs/A1.6.md §2 + "มติผู้คุม รอบ 1" (R1–R11) + "รอบ 2" (OA-1…15) + "รอบ 3" (R1″ · OA-7 แก้ · OA-16) + "รอบ 4" (R1‴ · F1–F5) — มติชนะตัวใบ
 // 🔴 บริสุทธิ์ล้วน: ไม่มี import · ไม่มี db/ค่าตั้ง/นาฬิกาเครื่อง/I-O (Intl ใช้แปลงเขตเวลาเท่านั้น) · เงินเป็นจำนวนเต็มสตางค์ (number · ยอดรวมต่อใบไม่ถึง 2^53)
 // 🔴 วันที่ = สตริง 'YYYY-MM-DD' (วันท้องถิ่นของหน่วยอ้างอิง) · เวลา = Date (UTC) · periodEnd/dueAt = 00:00 ท้องถิ่นของวันถัดจาก periodTo/dueDate
 // ─────────────────────────────────────────────────────────────
@@ -147,29 +147,43 @@ export function statementLinesOf(rows: readonly { kind: string; amountSatang: nu
   return L;
 }
 
-// ═══════════════ ยอดเรียกเก็บ + การกระจาย (§2.4 · R1″ มติรอบ 3 · R6) ═══════════════
+// ═══════════════ ยอดเรียกเก็บ + การกระจาย (§2.4 · R1″ มติรอบ 3 + R1‴ มติรอบ 4 · R6) ═══════════════
 /** ชุด CHARGE ของการยืนยัน (เงาของ CHARGE_SET_KINDS ใน agent-ledger-core · ไฟล์นี้ไม่ import) */
 export const STATEMENT_CHARGE_SET_KINDS: readonly string[] = ["CHARGE", "CHARGE_PASS_THROUGH", "COMMISSION_NETTED", "COMMISSION_VAT", "WHT_GROSSUP"];
+/** แถวยกเลิกที่หักกับชุด CHARGE ของการจองเดียวกันเสมอ (R1‴): CANCELLATION ยอด ≤ 0 */
+export const isNettingCancel = (r: { kind: string; amountSatang: number | bigint }) => r.kind === "CANCELLATION" && Number(r.amountSatang) <= 0;
 /**
- * R1″ (มติรอบ 3) แถวเดบิต: (ก) ชุด CHARGE · (ข) CANCELLATION ยอด ≤ 0 ที่ชุด CHARGE ของการจองเดียวกัน "เปิด" หรือผูกใบเดียวกับแถวยกเลิก · (ค) แถวยอดบวกทุกชนิดนอกชุด CHARGE
- * นอกนั้น = เครดิต (PAYMENT · WALLET_TOPUP · ยกเลิกของการจองที่เรียกเก็บในใบอื่นแล้ว · ยอดลบเดี่ยว) · chargeSetLinked = เงื่อนไข (ข) ที่ผู้เรียกคิดให้
+ * ชนิดของแถว (R1‴ · คิดจากสภาพปัจจุบัน):
+ *  - เดบิตของที่ผูกตัวเอง = ชุด CHARGE · แถวยอดบวกทุกชนิดนอกชุด (รวม CANCELLATION ยอดบวก)
+ *  - CANCELLATION ≤ 0 = ไปอยู่ที่เดียวกับชุด CHARGE ของการจองเดียวกัน (ชุดเปิด ⇒ เดบิตเปิด · ชุดผูกใบที่ออกแล้ว k ⇒ ลด charge_k) ไม่ว่าแถวยกเลิกผูกที่ใด · ไม่มีชุด CHARGE ⇒ เครดิตทั่วไป
+ *  - เครดิตทั่วไป (ตัดใบเก่าก่อน) = PAYMENT · WALLET_TOPUP · ยอดลบเดี่ยวชนิดอื่น
  */
-export function isDebitRow(r: { kind: string; amountSatang: number | bigint }, chargeSetLinked: boolean): boolean {
+export function isDebitRow(r: { kind: string; amountSatang: number | bigint }, chargeSetOpen: boolean): boolean {
   if (STATEMENT_CHARGE_SET_KINDS.includes(r.kind)) return true;
   if (Number(r.amountSatang) > 0) return true;
-  return r.kind === "CANCELLATION" && chargeSetLinked;
+  return isNettingCancel(r) && chargeSetOpen;
 }
 /**
- * ยอดเรียกเก็บคงค้างรวม (R1″ · OA-16): B = max(0, balance − Σ เดบิตของแถวเปิด) ≡ max(0, Σ charge ของใบที่ออกแล้ว + Σ เครดิตทั้งหมด)
- * openRows = แถวที่ยังไม่ผูกใบหรือผูกใบ DRAFT · CANCELLATION ≤ 0 เป็นเดบิตเมื่อชุด CHARGE ของการจองเดียวกันอยู่ใน openRows
+ * ยอดเรียกเก็บคงค้างรวม (R1‴ · OA-16): B = max(0, balance − เดบิตเปิดสุทธิ) ≡ max(0, Σ charge ของใบที่ออกแล้ว + Σ เครดิตทั่วไป)
+ * openRows = แถวที่ยังไม่ผูกใบหรือผูกใบ DRAFT · boundCancellations (ไม่บังคับ) = แถว CANCELLATION ≤ 0 ที่ผูกใบที่ออกแล้ว — นับเมื่อชุด CHARGE ของการจองนั้นอยู่ใน openRows (m-2: แถวยกเลิกผูกก่อนชุดของมัน)
  */
-export function billedSatangOf(balanceSatang: number | bigint, openRows: readonly { kind: string; amountSatang: number | bigint; bookingId: string | null }[]): number {
+export function billedSatangOf(balanceSatang: number | bigint, openRows: readonly { kind: string; amountSatang: number | bigint; bookingId: string | null }[],
+  boundCancellations: readonly { kind?: string; amountSatang: number | bigint; bookingId: string | null }[] = []): number {
   const openBookings = new Set(openRows.filter((r) => r.bookingId && STATEMENT_CHARGE_SET_KINDS.includes(r.kind)).map((r) => r.bookingId as string));
-  const debit = openRows.reduce((a, r) => (isDebitRow(r, r.bookingId !== null && openBookings.has(r.bookingId)) ? a + Number(r.amountSatang) : a), 0);
+  const linked = (b: string | null) => b !== null && openBookings.has(b);
+  let debit = openRows.reduce((a, r) => (isDebitRow(r, linked(r.bookingId)) ? a + Number(r.amountSatang) : a), 0);
+  for (const c of boundCancellations) if (isNettingCancel({ kind: c.kind ?? "CANCELLATION", amountSatang: c.amountSatang }) && linked(c.bookingId)) debit += Number(c.amountSatang);
   return Math.max(0, Number(balanceSatang) - debit);
 }
 export type StatementStatusCalc = "ISSUED" | "PARTIAL" | "PAID";
-/** กระจาย (เครดิตตัดใบเก่าก่อน ⇒ B ตกที่ใบใหม่สุดย้อนไปเก่า): ใบเรียงเก่า→ใหม่ · charge = Σ เดบิตที่ผูกใบ (R1″) · alloc = min(คงเหลือ, max(0, charge)) · เหลือ (ไม่ควรเกิด) ⇒ บวกใบเก่าสุด · charge 0 ⇒ PAID · ผลลำดับเดิม */
+/** ยอดที่กระจายไม่ลง (B − Σ max(0, charge)) — R1‴ พิสูจน์ว่าเป็น 0 เสมอ · > 0 ⇒ ผู้เรียกถือเป็น INTEGRITY (F5 · m-6) */
+export function allocationLeftoverOf(billedSatang: number, statements: readonly { chargeSatang: number | bigint }[]): number {
+  return Math.max(0, Math.max(0, Number(billedSatang)) - statements.reduce((a, s) => a + Math.max(0, Number(s.chargeSatang)), 0));
+}
+/**
+ * กระจาย (เครดิตตัดใบเก่าก่อน ⇒ B ตกที่ใบใหม่สุดย้อนไปเก่า): ใบเรียงเก่า→ใหม่ · alloc = min(คงเหลือ, max(0, charge)) จากใบล่าสุดลงไป · charge 0 ⇒ PAID · ผลลำดับเดิม
+ * ยอดเหลือไม่ถูกบวกเข้าใบใด (F5) — ผู้เรียกตรวจ allocationLeftoverOf
+ */
 export function allocateStatements(billedSatang: number, statements: readonly { id: string; chargeSatang: number | bigint }[]): { id: string; allocSatang: number; paidSatang: number; status: StatementStatusCalc }[] {
   let rem = Math.max(0, Number(billedSatang));
   const alloc = statements.map(() => 0);
@@ -178,7 +192,6 @@ export function allocateStatements(billedSatang: number, statements: readonly { 
     alloc[i] = a;
     rem -= a;
   }
-  if (rem > 0 && statements.length) alloc[0] = alloc[0]! + rem;
   return statements.map((s, i) => {
     const a = alloc[i]!, c = Math.max(0, Number(s.chargeSatang));
     return { id: s.id, allocSatang: a, paidSatang: Math.max(0, c - a), status: a === 0 ? "PAID" : a < c ? "PARTIAL" : "ISSUED" };
