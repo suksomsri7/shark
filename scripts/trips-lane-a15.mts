@@ -43,6 +43,7 @@ export const A15A3_FILES: readonly string[] = [
 export const A15_ORACLE: readonly string[] = [
   "scripts/qc-trips-a1.5a1.mts", "scripts/trips-lane-a15.mts", "scripts/qc-trips-a1.5a2.mts", // ผู้เขียนข้อสอบ A1.5a2 รอบ 0
   "scripts/qc-trips-a1.5a3.mts", // ผู้เขียนข้อสอบ A1.5a3 รอบ 0
+  "scripts/qc-trips-a1.5a3b.mts", // ผู้เขียนข้อสอบ A1.5a3b รอบ 0
   "scripts/qc-trips-t1.6.mts", // ORACLE-EDIT A1.5a3 รอบ 1 (มติ B-1: 8 ข้อของการจองเอเจนซี่บนรอบที่ร้านยกเลิก)
   // ORACLE-EDIT A1.5a1 รอบ 0 (ใบ §2.4 แถว a1.1 · a1.4a1 · a1.4a2)
   "scripts/qc-trips-a1.1.mts", "scripts/qc-trips-a1.4a1.mts", "scripts/qc-trips-a1.4a2.mts", "scripts/qc-trips-a1.2.mts", // ORACLE-EDIT A1.5 (§2.4): ฟิกซ์เจอร์ M-11 ตาม CHECK manual_check

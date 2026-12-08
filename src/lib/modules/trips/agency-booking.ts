@@ -7,7 +7,12 @@
 // 🔴 ลำดับล็อกยืนยัน (§4.1): 0 ตะกร้า INSERT ON CONFLICT → 0′ agentGateTx → สินค้า FOR SHARE → 1a รอบ → หยุดขายรายเอเจนซี่ → 1b โควตาของ hold →
 //    2a ผูก basket → finalizeCoreInTx (ผู้จอง · เลขจอง · การจอง/บรรทัด · event · ตะกร้า) → แปลงที่นั่ง (1a/1b ถืออยู่แล้ว) → 2e คอมฯ → 2f สมุด → 2h event/audit
 // 🔴 ลำดับล็อกรับยอดส่ง: 0 advisory pay:<bookingId> → อ่านการจอง → convertCoreTx (1a → 1b ภายใน) → 2b CAS HOLD→CONFIRMED → 2e คอมฯ → 2f สมุด → 2h
-// 🔴 A13/A14 + ค้างเกินกำหนด อ่าน ณ prepare (นอก tx) — ค่า ณ prepare คือค่าที่ใช้ (ใบสรุป) · ไม่ลงบัญชี V2 (§3) · ไม่มี any
+// 🔴 A13/A14 + ค้างเกินกำหนด + ราคา/ยอด อ่าน ณ prepare (นอก tx) — ค่า ณ prepare คือค่าที่ใช้ (ใบสรุป) · ไม่ลงบัญชี V2 (§3) · ไม่มี any
+// 🔴 นาฬิกาในธุรกรรมยืนยัน (r2 m-1): ทุกเงื่อนไขเวลา (hold หมด/ผูก · cutoffAt · หยุดขาย · finalize/แปลง) ใช้นาฬิกาสด = now ของ prepare + เวลาจริงที่ผ่านไป
+//    (คิดหลังได้ล็อก 1a) — ไม่ใช้ ctx.now ที่จับไว้ตอน prepare
+// 🔴 สัญญาก้อนเตรียม: prepare กับ confirm ต้องอยู่ในคำขอ/โพรเซสเดียวกัน — ก้อนลงทะเบียนในหน่วยความจำ (WeakSet) · สำเนาที่ serialise/ข้ามโพรเซส ⇒
+//    VALIDATION PREPARED_REQUIRED · ผู้เรียกต้อง prepare ใหม่ ห้ามเก็บก้อนเตรียมไว้ใช้ภายหลัง
+// 🔴 ยืนยันซ้ำ (ตะกร้าคีย์เดิม · duplicated true) คืน creditLeftSatang null และ warning null (ไม่คำนวณซ้ำ) · ข้อความไทยของทุกเหตุมาจาก LEDGER_REASON_TH
 // ─────────────────────────────────────────────────────────────
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -29,8 +34,20 @@ import { snapshotValue, type TripsBookingSnapshot } from "./snapshot";
 type Rec = Record<string, unknown>;
 const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && !Array.isArray(v);
 const fail = (code: Failure["code"], reason?: string, extra: Rec = {}): Failure => sellFail(code, reason ? { reason, ...extra } : undefined, reason ? LEDGER_REASON_TH[reason] : undefined);
+/** โยนพร้อมข้อความไทยของเหตุ (r2 m-3) — ผู้เรียกที่จับเองเห็น message/messageTh · ตัวห่อ runTx ถูกเติมข้อความใน withText */
 function abort(code: Failure["code"], reason?: string, extra: Rec = {}): never {
-  throw new BookingAbort(code, reason ? { reason, ...extra } : undefined);
+  const e = new BookingAbort(code, reason ? { reason, ...extra } : undefined);
+  const text = reason ? LEDGER_REASON_TH[reason] : undefined;
+  if (text) Object.defineProperty(e, "message", { value: text });
+  Object.assign(e, { messageTh: text ?? e.message });
+  throw e;
+}
+/** ผลล้มที่มีเหตุใน LEDGER_REASON_TH ⇒ messageTh เป็นข้อความของเหตุ */
+function withText<T>(r: SellResult<T>): SellResult<T> {
+  if (r.ok) return r;
+  const reason = typeof r.details?.reason === "string" ? r.details.reason : undefined;
+  const text = reason ? LEDGER_REASON_TH[reason] : undefined;
+  return text ? { ...r, messageTh: text } : r;
 }
 const SYS_JOB = "agency.confirm";
 const sysCtx = (c: Ctx): Ctx => ({ tenantId: c.tenantId, unitId: c.unitId, channel: c.channel, actor: { kind: "SYSTEM", job: SYS_JOB }, clock: c.clock, offerFailures: [] });
@@ -53,6 +70,8 @@ type Money = { payable: number; P: number; C: number; Vc: number; W: number; gro
 export type PreparedAgency = {
   readonly kind: "trips.agency.confirm.v1";
   readonly ctx: { tenantId: string; unitId: string; channel: string; actor: { kind: "AGENT"; agentAccountId: string; agentUserId: string }; now: Date };
+  /** เวลาจริง (ms) ตอน prepare — นาฬิกาสดในธุรกรรม = ctx.now + (Date.now() − wallAt) */
+  readonly wallAt: number;
   readonly P: PreparedConfirm;
   readonly holdId: string;
   readonly departureId: string;
@@ -65,6 +84,7 @@ export type PreparedAgency = {
   readonly money: Money;
 };
 const ISSUED = new WeakSet<object>();
+/** duplicated true (ยืนยันซ้ำ) ⇒ creditLeftSatang null · warning null */
 export type AgencyConfirmValue = {
   bookingId: string; code: string; status: "CONFIRMED" | "HOLD"; payMethod: PayMethod; remitSatang: number; creditLeftSatang: number | null;
   warning: "CREDIT_LIMIT_EXCEEDED" | "OVERDUE" | null; holdExpiresAt: string | null; duplicated: boolean;
@@ -72,6 +92,9 @@ export type AgencyConfirmValue = {
 
 /** prepareAgencyConfirm (ctx AGENT · นอก tx): hold ของเอเจนซี่นี้ → ราคา (port เอเจนซี่) → prepareCore (ตัดสินผ่าน decide) → ยอดส่งร้านต้องตรง → แยกบรรทัด → ค่าวงเงิน ณ ตอนนี้ */
 export async function prepareAgencyConfirm(ctx: unknown, input: unknown): Promise<SellResult<PreparedAgency>> {
+  return withText(await prepareImpl(ctx, input));
+}
+async function prepareImpl(ctx: unknown, input: unknown): Promise<SellResult<PreparedAgency>> {
   if (!AGENCY_CONFIRM_ENABLED) return fail("FORBIDDEN", "AGENCY_NOT_ENABLED");
   const pa = parseAgentCtx(ctx);
   if (!pa.ok) return pa;
@@ -142,6 +165,7 @@ export async function prepareAgencyConfirm(ctx: unknown, input: unknown): Promis
   const out: PreparedAgency = Object.freeze({
     kind: "trips.agency.confirm.v1" as const,
     ctx: Object.freeze({ tenantId: c.tenantId, unitId: c.unitId, channel: c.channel, actor: Object.freeze({ kind: "AGENT" as const, agentAccountId, agentUserId }), now: c.clock.now }),
+    wallAt: Date.now(),
     P, holdId: h.id, departureId: h.departureId, productId: h.productId,
     method: core.payMethod as PayMethod,
     limitSatang: typeof lim === "number" && Number.isSafeInteger(lim) && lim >= 0 ? lim : 0,
@@ -173,7 +197,7 @@ export async function confirmAgencyHoldInTx(tx: unknown, prepared: unknown): Pro
   const A = prepared as unknown as PreparedAgency;
   const pa = parseAgentCtx(A.ctx);
   if (!pa.ok) abort(pa.code);
-  const c = pa.c;
+  let c = pa.c;
   const P = A.P;
   const agent = A.ctx.actor.agentAccountId;
   // 0 ตะกร้า (กันซ้ำทั้งร้านต่อเอเจนซี่)
@@ -193,6 +217,9 @@ export async function confirmAgencyHoldInTx(tx: unknown, prepared: unknown): Pro
   await lockProductsInTx(t, sysSell(c), [{ productId: A.productId, optionId: P.lines[0]?.optionId ?? null }]);
   const lk = await lockDeparturesInTx(t, sysSell(c), { departureIds: [A.departureId] }); // 1a
   if (!lk.ok) abort(lk.code, typeof lk.details?.reason === "string" ? lk.details.reason : undefined);
+  // r2 m-1: นาฬิกาสดหลังได้ล็อก 1a — ทุกเงื่อนไขเวลาที่ตามมาใช้ตัวนี้
+  const freshNow = new Date(A.ctx.now.getTime() + Math.max(0, Date.now() - A.wallAt));
+  c = { ...c, clock: { now: freshNow, iso: freshNow.toISOString() } };
   const dep = await readDepartureTx(t, g, A.departureId); // คอลัมน์ cutoffAt ของรอบ (แบบ holdFailure ของการถือ) — T6 ตรวจซ้ำใน finalize
   if (dep?.cutoffAt && dep.cutoffAt.getTime() <= c.clock.now.getTime()) abort("CUTOFF_PASSED");
   if ((await agentStopSellsTx(t, g, { agentAccountId: agent, productId: A.productId, channel: c.channel, now: c.clock.now, slotIds: [A.departureId] })).length) abort("SLOT_CLOSED", "AGENT_STOP_SELL");
@@ -225,7 +252,7 @@ export async function confirmAgencyHoldInTx(tx: unknown, prepared: unknown): Pro
     const x = e as { code?: unknown; details?: { reason?: unknown } };
     const d = last as CreditDecision | null;
     if (e instanceof CapacityAbort && x.code === "STATE_CONFLICT" && DECISION_REASONS.has(String(x.details?.reason)) && d && !d.ok) {
-      throw new BookingAbort("CREDIT_LIMIT", { reason: d.reason, afterSatang: Number(d.afterSatang), limitSatang: Number(d.limitSatang) });
+      abort("CREDIT_LIMIT", d.reason, { afterSatang: Number(d.afterSatang), limitSatang: Number(d.limitSatang) });
     }
     throw e;
   }
@@ -266,13 +293,14 @@ export async function recordAgencyRemittance(ctx: unknown, input: unknown): Prom
   if (!p.success) return sellFail("VALIDATION", { fields: [...new Set(p.error.issues.map((i) => i.path.join(".")))].slice(0, 5) });
   const v = p.data;
   const at = v.receivedAt instanceof Date ? v.receivedAt : new Date(v.receivedAt);
-  if (!Number.isFinite(at.getTime()) || at.getTime() > c.clock.now.getTime()) return sellFail("VALIDATION", { fields: ["receivedAt"] });
+  // r2 m-6: ขอบเดียวกับบริการ a2 (moneyInstantOf): ไม่อยู่ในอนาคต · ไม่เก่ากว่า 400 วัน
+  if (!Number.isFinite(at.getTime()) || at.getTime() > c.clock.now.getTime() || at.getTime() < c.clock.now.getTime() - 400 * 86_400_000) return sellFail("VALIDATION", { fields: ["receivedAt"] });
   if (v.reference !== undefined && !referenceOk(v.reference)) return fail("VALIDATION", "REFERENCE_FORMAT", { field: "reference" });
   const g = await gateOf(c);
   if (!g) return sellFail("NOT_FOUND");
   const keyHash = holdRequestHash({ op: "trips.agency.remit.v1", key: v.idempotencyKey });
   const userId = c.actor.userId;
-  return runTx(g, async (t) => {
+  return withText(await runTx(g, async (t) => {
     await lockMoneyKey(t, "pay", v.bookingId); // 0
     const b = (await t.$queryRaw<RemitBooking[]>`
       SELECT "id", "status", "version", "payMethod", "agentAccountId", "collectMode", "netToShopSatang", "policySnapshot", "departureId" FROM "TripBooking"
@@ -288,7 +316,7 @@ export async function recordAgencyRemittance(ctx: unknown, input: unknown): Prom
         const seqs = (await t.$queryRaw<{ seq: number }[]>`SELECT "seq" FROM "AgentLedgerEntry" WHERE "tenantId" = ${g.tenantId} AND "bookingId" = ${b.id} AND "agentAccountId" = ${agent} ORDER BY "seq"`).map((r) => r.seq);
         return { bookingId: b.id, status: "CONFIRMED" as const, version: b.version, ledgerSeqs: seqs, replayed: true, warnings: [] };
       }
-      if (b.status === "CONFIRMED") return abort("BAD_STATE" as Failure["code"], "ALREADY_CONFIRMED");
+      if (b.status === "CONFIRMED") return abort("STATE_CONFLICT", "ALREADY_CONFIRMED");
       return abort("HOLD_EXPIRED");
     }
     if (b.version !== v.expectedVersion) return abort("STATE_CONFLICT");
@@ -318,7 +346,7 @@ export async function recordAgencyRemittance(ctx: unknown, input: unknown): Prom
     await t.auditLog.create({ data: { tenantId: g.tenantId, unitId: g.unitId, actorType: "USER", actorId: userId, action: "trips.booking.agency_remittance", targetType: "TripBooking", targetId: b.id,
       after: { keyHash, amountSatang: v.amountSatang, tender: v.tender, version, agentAccountId: agent } } });
     return { bookingId: b.id, status: "CONFIRMED" as const, version, ledgerSeqs: w.entries.map((e) => e.seq), replayed: false, warnings };
-  });
+  }));
 }
 
 // ═══════════════ ตัวอ่านของเอเจนซี่ (ctx AGENT) ═══════════════

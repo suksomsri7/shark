@@ -44,3 +44,10 @@
 
 ## ไม่ได้ยืนยัน
 - `CURRENCY_NOT_ALLOWED` (ไม่มีทางสร้างสินค้าไม่ใช่ THB) · พายุ CS-1…CS-8 นอกจาก ST-1 · คอมฯ เกิน int4 · ชุดถดถอยอื่น (t1.6b w1.2 t0.7 ฯลฯ — มติข้อ 8 ผู้คุมรัน)
+
+## รอบ 2 (8 ธ.ค. · ผู้ตรวจ m-1 m-3 m-5 m-6)
+- m-1 นาฬิกาสดในธุรกรรมยืนยัน = now ของ prepare + เวลาจริงที่ผ่านไป (คิดหลังได้ล็อก 1a) ใช้กับ cutoffAt · หยุดขาย · ผูก hold · finalize/แปลง — `agency-booking.ts:220` (ก้อนเตรียมเก็บ `wallAt` `:168`) · ราคา/ยอด/วงเงินยังเป็นค่า ณ prepare
+- m-3 รับยอดส่งที่ยืนยันแล้ว ⇒ `STATE_CONFLICT ALREADY_CONFIRMED` `:319` · ข้อความไทยของเหตุ: `abort` ใส่ message/messageTh `:37` · `withText` ครอบผล prepare/รับยอดส่ง `:46` · เติม PREPARED_REQUIRED BASKET_PENDING AGENT_STOP_SELL ใน `LEDGER_REASON_TH`
+- m-5 หัวไฟล์ `:15` + ชนิดผล `:87`: ยืนยันซ้ำคืน creditLeftSatang null · warning null · สัญญาก้อนเตรียม (โพรเซสเดียว · ห้ามเก็บ) หัวไฟล์ `:13`
+- m-6 รับยอดส่ง receivedAt ขอบเดียวกับ a2 (ไม่อนาคต · ไม่เกิน 400 วัน) `:296`
+- ผล (`/root/trips-runs/l4-a15a3-b2/summary.txt`): a1.5a3 **63/63** · t0.6 126/126 · typecheck 0 · fitness 56/56 · ไม่มีข้อที่ตรึงนาฬิกา prepare แดง
