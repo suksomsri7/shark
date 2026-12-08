@@ -132,8 +132,8 @@ export async function createEmployeeAction(formData: FormData) {
 export type ClockActionResult = { ok: true; deduped: boolean } | { ok: false; reason: string };
 export async function clockAction(formData: FormData): Promise<ClockActionResult> {
   const auth = await requireTenant();
-  // ทุกสาขา: ด่านคีย์ระดับร้าน (ข้อความเดิม) — สาขาของพนักงาน ณ วันนี้ตรวจด้วย hrTarget ด้านล่าง
   if (!evaluate(memberOf(auth), { module: "hr", action: "hr.attendance.clock" })) return { ok: false, reason: "ไม่มีสิทธิ์ลงเวลาแทนผู้อื่น ให้พนักงานลงเวลาด้วย PIN ของตนเอง" }; // HR WALK-FIX ▸ ไม่มี hr.attendance.clock = ข้อความปฏิเสธเดิม (เดิม ForbiddenError → HTTP 500) · assertHrCan ด้านล่างคงเดิม ◂
+  // ทุกสาขา: ด่านคีย์ระดับร้าน (ข้อความเดิม) — สาขาของพนักงาน ณ วันนี้ตรวจด้วย hrTarget ด้านล่าง
   assertHrCan(auth, "hr.attendance.clock");
   const member = {
     role: auth.active.role,
