@@ -18,7 +18,10 @@ import { readFileSync } from "node:fs";
 import { PrismaClient } from "@prisma/client";
 const BASE = process.env.HOME_BASE ?? "http://127.0.0.1:3274";
 const url = process.env.DATABASE_URL ?? "";
-if (!process.env.HF_QC_HOST_MARK || !url.includes(process.env.HF_QC_HOST_MARK)) throw new Error("ต้องรันผ่าน scripts/qc-hf.sh เท่านั้น");
+// ORACLE-EDIT (HR HOME-V2 item 2 · controller) 8 Dec: also accept the HR lane wrapper scripts/qc-hr.sh (HR_QC_HOST_MARK = one of the HR lane QC branches, hr-qc-hosts.mjs) beside qc-hf.sh ◂
+const { HR_QC_LANES } = (await import("./hr-qc-hosts.mjs" as string)) as { HR_QC_LANES: Record<string, string> };
+const HOST_MARK = process.env.HF_QC_HOST_MARK || (Object.values(HR_QC_LANES).includes(process.env.HR_QC_HOST_MARK ?? "") ? process.env.HR_QC_HOST_MARK! : ""); // ORACLE-EDIT (HR HOME-V2 item 2) ◂
+if (!HOST_MARK || !url.includes(HOST_MARK)) throw new Error("ต้องรันผ่าน scripts/qc-hf.sh หรือ scripts/qc-hr.sh เท่านั้น"); // ORACLE-EDIT (HR HOME-V2 item 2) ◂
 const { prisma } = (await import("@/lib/core/db")) as unknown as { prisma: PrismaClient };
 const { randomToken, sha256 } = await import("@/lib/core/hash");
 const { listPending } = await import("@/lib/modules/approval/service"); // มติ 5 — ฟังก์ชันเดียวกับหน้า /app/approvals
@@ -61,6 +64,11 @@ const CARD: Record<Group, { keys: string[]; labels: string[] }> = {
   STOCK: { keys: ["lowStockCount"], labels: ["สต็อกใกล้หมด"] },
   LEAVE: { keys: ["pendingLeaves"], labels: ["ใบลารออนุมัติ"] },
 };
+// ORACLE-EDIT (HR HOME-V2 item 2 · controller) 8 Dec: V2 ships the whole message catalogue to the client and its th catalogue holds «ใบลารออนุมัติ» (HR texts,
+//   not the card) → for this one label judge the card itself: its text node in the HTML (>label<) or its {"label":…} prop in the RSC stream — not the bare word.
+//   Every other label and every card key/value check is unchanged ◂
+const CARD_ONLY_LABELS = new Set(["ใบลารออนุมัติ"]);
+const cardWord = (t: string, w: string) => (CARD_ONLY_LABELS.has(w) ? new RegExp(`>\\s*${w}\\s*<|label\\\\?"\\s*:\\s*\\\\?"${w}\\\\?"`).test(t) : t.includes(w)); // ORACLE-EDIT (HR HOME-V2 item 2) ◂
 const ALL_KEYS = ["salesToday", "sales7d", "billsToday", "newCustomers7d", "lowStockCount", "pendingLeaves", "pendingApprovals", "shopOrdersPending"];
 const salesLeaks = (t: string, allowed: Scope | null) => {
   const sums = allowed === "all" ? [] : allowed === "A" ? [ALL_SUM, B_SUM, B_BIG] : [ALL_SUM, A_SUM, B_SUM, A_BIG, B_BIG];
@@ -257,6 +265,7 @@ try {
     const h = await get("/app", v.a.cookie);
     const s = v.sees;
     const st = `status ${h.status}`;
+    if (v.name === "owner") info(`owner: the LEAVE card detector (cardWord) sees the real card — ${cardWord(h.text, "ใบลารออนุมัติ") ? "yes" : "NO"} (positive control of the HOME-V2 edit · not scored)`); // ORACLE-EDIT (HR HOME-V2 item 2) ◂
     chk(`P1 ${v.name}: /app 200 + หน้าแรกเต็ม (รายการตามวัน · ไม่ใช่แบบจำกัด)`, h.status === 200 && h.html.includes("รายการตามวัน") && !h.html.includes("home-limited"), st);
 
     // มติ 1 + 2 — ยอดขาย
@@ -293,7 +302,7 @@ try {
     {
       const hidden = ([["SALES", s.sales === null], ["MEMBER", !s.member], ["STOCK", !s.stock], ["LEAVE", !s.leave]] as const).filter(([, off]) => off).map(([g]) => g);
       if (hidden.length > 0) {
-        const found = hidden.flatMap((g) => [...CARD[g].labels, ...CARD[g].keys]).filter((w) => h.text.includes(w));
+        const found = hidden.flatMap((g) => [...CARD[g].labels, ...CARD[g].keys]).filter((w) => cardWord(h.text, w)); // ORACLE-EDIT (HR HOME-V2 item 2) ◂
         chk(`HID ${v.name}: การ์ดที่ไม่มีสิทธิ์ (${hidden.join(",")}) — ชื่อ/คีย์การ์ดไม่อยู่ใน HTML/RSC`, h.status === 200 && found.length === 0, `${st} · พบ: ${found.join(" · ")}`);
       }
     }
@@ -313,7 +322,7 @@ try {
   for (const [n, p] of Object.entries<Record<string, boolean>>({ "staff-none": {}, "staff-pos-no-calendar": { "pos.report.view": true, "pos.sale.create": true } })) {
     const h = await get("/app", (await actor(tid, "STAFF", p)).cookie);
     const found = anyLeak(h.text);
-    const words = (Object.keys(CARD) as Group[]).flatMap((g) => [...CARD[g].labels, ...CARD[g].keys]).filter((w) => h.text.includes(w));
+    const words = (Object.keys(CARD) as Group[]).flatMap((g) => [...CARD[g].labels, ...CARD[g].keys]).filter((w) => cardWord(h.text, w)); // ORACLE-EDIT (HR HOME-V2 item 2) ◂
     chk(`L1 ${n}: /app 200 + การ์ดหน้าแรกแบบจำกัด`, h.status === 200 && h.html.includes("home-limited"), `status ${h.status}`);
     chk(`L2 ${n}: หน้าแบบจำกัดไม่มีตัวเลขร้าน`, h.status === 200 && found.length === 0 && !h.text.includes("ภาพรวมวันนี้"), `status ${h.status} · หลุด: ${found.join(" · ")}`);
     chk(`L3 ${n}: หน้าแบบจำกัดไม่มีชื่อ/คีย์การ์ด (ตัวคุมของ HID — คำเหล่านี้ไม่ได้มาจากเมนู)`, h.status === 200 && words.length === 0, `status ${h.status} · พบ: ${words.join(" · ")}`);
@@ -341,7 +350,7 @@ try {
     await setLayout(L7);
     const k = await actor(tid, "STAFF", { ...CAL, "dashboard.layout.update": true, "member.report.view": true });
     const h = await get("/app", k.cookie);
-    const hiddenWords = (["SALES", "STOCK", "LEAVE"] as Group[]).flatMap((g) => [...CARD[g].labels, ...CARD[g].keys]).filter((w) => h.text.includes(w));
+    const hiddenWords = (["SALES", "STOCK", "LEAVE"] as Group[]).flatMap((g) => [...CARD[g].labels, ...CARD[g].keys]).filter((w) => cardWord(h.text, w)); // ORACLE-EDIT (HR HOME-V2 item 2) ◂
     const nums = [...salesLeaks(h.text, null), ...leakOf(h.text, "สต็อก", [N.stock]), ...leakOf(h.text, "ใบลา", [N.leave])];
     chk("CUST1: ผู้ปรับแต่ง (member.report.view): เห็นการ์ดของตัวเอง (สมาชิกใหม่ · ออเดอร์ร้านค้า) + ปุ่มปรับแต่ง", h.status === 200 && hasN(h.html, N.member) && hasN(h.html, SHOP_ALL) && h.html.includes("ปรับแต่ง"), `status ${h.status}`);
     chk("CUST2: ผู้ปรับแต่ง: การ์ดที่ไม่มีสิทธิ์ — ค่า + ชื่อ + คีย์ ไม่อยู่ใน HTML/RSC/props", h.status === 200 && hiddenWords.length === 0 && nums.length === 0, `status ${h.status} · พบ: ${[...hiddenWords, ...nums].join(" · ")}`);
