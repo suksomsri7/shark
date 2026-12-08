@@ -1,0 +1,446 @@
+{
+ "note": "W3.1 in-process proxy() header snapshot (probe-trips-w3.1-snap.mts --inproc)",
+ "git": "9947c6bac",
+ "at": "2026-12-08T13:24:22.047Z",
+ "rows": [
+  {
+   "name": "root",
+   "headers": [
+    "permissions-policy: camera=(self), microphone=(), geolocation=()",
+    "referrer-policy: strict-origin-when-cross-origin",
+    "strict-transport-security: max-age=63072000; includeSubDomains",
+    "x-content-type-options: nosniff",
+    "x-frame-options: DENY",
+    "x-middleware-next: 1",
+    "x-shark-surface: app"
+   ]
+  },
+  {
+   "name": "app",
+   "headers": [
+    "permissions-policy: camera=(self), microphone=(), geolocation=()",
+    "referrer-policy: strict-origin-when-cross-origin",
+    "strict-transport-security: max-age=63072000; includeSubDomains",
+    "x-content-type-options: nosniff",
+    "x-frame-options: DENY",
+    "x-middleware-next: 1",
+    "x-shark-surface: app"
+   ]
+  },
+  {
+   "name": "f",
+   "headers": [
+    "permissions-policy: camera=(self), microphone=(), geolocation=()",
+    "referrer-policy: strict-origin-when-cross-origin",
+    "strict-transport-security: max-age=63072000; includeSubDomains",
+    "x-content-type-options: nosniff",
+    "x-middleware-next: 1",
+    "x-shark-surface: app"
+   ]
+  },
+  {
+   "name": "doc",
+   "headers": [
+    "permissions-policy: camera=(self), microphone=(), geolocation=()",
+    "referrer-policy: no-referrer",
+    "strict-transport-security: max-age=63072000; includeSubDomains",
+    "x-content-type-options: nosniff",
+    "x-frame-options: DENY",
+    "x-middleware-next: 1",
+    "x-robots-tag: noindex, nofollow",
+    "x-shark-surface: app"
+   ]
+  },
+  {
+   "name": "backoffice",
+   "headers": [
+    "permissions-policy: camera=(self), microphone=(), geolocation=()",
+    "referrer-policy: strict-origin-when-cross-origin",
+    "strict-transport-security: max-age=63072000; includeSubDomains",
+    "x-content-type-options: nosniff",
+    "x-frame-options: DENY",
+    "x-middleware-next: 1",
+    "x-shark-surface: backoffice"
+   ]
+  },
+  {
+   "name": "custom-host",
+   "headers": [
+    "permissions-policy: camera=(self), microphone=(), geolocation=()",
+    "referrer-policy: strict-origin-when-cross-origin",
+    "strict-transport-security: max-age=63072000; includeSubDomains",
+    "x-content-type-options: nosniff",
+    "x-frame-options: DENY",
+    "x-middleware-next: 1",
+    "x-shark-host: shop-w31.example.com",
+    "x-shark-surface: app"
+   ]
+  },
+  {
+   "name": "custom-host-book",
+   "headers": [
+    "permissions-policy: camera=(self), microphone=(), geolocation=()",
+    "referrer-policy: strict-origin-when-cross-origin",
+    "strict-transport-security: max-age=63072000; includeSubDomains",
+    "x-content-type-options: nosniff",
+    "x-frame-options: DENY",
+    "x-middleware-next: 1",
+    "x-middleware-override-headers: accept-language,host,x-shark-book-locale",
+    "x-middleware-request-accept-language: th",
+    "x-middleware-request-host: shop-w31.example.com",
+    "x-middleware-request-x-shark-book-locale: th",
+    "x-shark-host: shop-w31.example.com",
+    "x-shark-surface: app"
+   ]
+  },
+  {
+   "name": "book-shop",
+   "headers": [
+    "permissions-policy: camera=(self), microphone=(), geolocation=()",
+    "referrer-policy: strict-origin-when-cross-origin",
+    "strict-transport-security: max-age=63072000; includeSubDomains",
+    "x-content-type-options: nosniff",
+    "x-frame-options: DENY",
+    "x-middleware-next: 1",
+    "x-middleware-override-headers: accept-language,host,x-shark-book-locale",
+    "x-middleware-request-accept-language: th",
+    "x-middleware-request-host: shark.in.th",
+    "x-middleware-request-x-shark-book-locale: th",
+    "x-shark-surface: app"
+   ]
+  },
+  {
+   "name": "book-shop-en",
+   "headers": [
+    "permissions-policy: camera=(self), microphone=(), geolocation=()",
+    "referrer-policy: strict-origin-when-cross-origin",
+    "strict-transport-security: max-age=63072000; includeSubDomains",
+    "x-content-type-options: nosniff",
+    "x-frame-options: DENY",
+    "x-middleware-next: 1",
+    "x-middleware-override-headers: accept-language,host,x-shark-book-locale",
+    "x-middleware-request-accept-language: th",
+    "x-middleware-request-host: shark.in.th",
+    "x-middleware-request-x-shark-book-locale: en",
+    "x-shark-surface: app"
+   ]
+  },
+  {
+   "name": "book-product",
+   "headers": [
+    "permissions-policy: camera=(self), microphone=(), geolocation=()",
+    "referrer-policy: strict-origin-when-cross-origin",
+    "strict-transport-security: max-age=63072000; includeSubDomains",
+    "x-content-type-options: nosniff",
+    "x-frame-options: DENY",
+    "x-middleware-next: 1",
+    "x-middleware-override-headers: accept-language,host,x-shark-book-locale",
+    "x-middleware-request-accept-language: th",
+    "x-middleware-request-host: shark.in.th",
+    "x-middleware-request-x-shark-book-locale: th",
+    "x-shark-surface: app"
+   ]
+  },
+  {
+   "name": "book-product-en",
+   "headers": [
+    "permissions-policy: camera=(self), microphone=(), geolocation=()",
+    "referrer-policy: strict-origin-when-cross-origin",
+    "strict-transport-security: max-age=63072000; includeSubDomains",
+    "x-content-type-options: nosniff",
+    "x-frame-options: DENY",
+    "x-middleware-next: 1",
+    "x-middleware-override-headers: accept-language,host,x-shark-book-locale",
+    "x-middleware-request-accept-language: th",
+    "x-middleware-request-host: shark.in.th",
+    "x-middleware-request-x-shark-book-locale: en",
+    "x-shark-surface: app"
+   ]
+  },
+  {
+   "name": "book-iframe-nocookie",
+   "headers": [
+    "permissions-policy: camera=(self), microphone=(), geolocation=()",
+    "referrer-policy: strict-origin-when-cross-origin",
+    "strict-transport-security: max-age=63072000; includeSubDomains",
+    "x-content-type-options: nosniff",
+    "x-frame-options: DENY",
+    "x-middleware-next: 1",
+    "x-middleware-override-headers: accept-language,host,sec-fetch-dest,x-shark-book-locale",
+    "x-middleware-request-accept-language: th",
+    "x-middleware-request-host: shark.in.th",
+    "x-middleware-request-sec-fetch-dest: iframe",
+    "x-middleware-request-x-shark-book-locale: th",
+    "x-shark-surface: app"
+   ]
+  },
+  {
+   "name": "book-iframe-forged",
+   "headers": [
+    "permissions-policy: camera=(self), microphone=(), geolocation=()",
+    "referrer-policy: strict-origin-when-cross-origin",
+    "strict-transport-security: max-age=63072000; includeSubDomains",
+    "x-content-type-options: nosniff",
+    "x-frame-options: DENY",
+    "x-middleware-next: 1",
+    "x-middleware-override-headers: accept-language,cookie,host,sec-fetch-dest,x-shark-book-locale",
+    "x-middleware-request-accept-language: th",
+    "x-middleware-request-cookie: __Host-tep-andaman-dive=<VALID>",
+    "x-middleware-request-host: shark.in.th",
+    "x-middleware-request-sec-fetch-dest: iframe",
+    "x-middleware-request-x-shark-book-locale: th",
+    "x-shark-surface: app"
+   ]
+  },
+  {
+   "name": "app-forged-cookie",
+   "headers": [
+    "permissions-policy: camera=(self), microphone=(), geolocation=()",
+    "referrer-policy: strict-origin-when-cross-origin",
+    "strict-transport-security: max-age=63072000; includeSubDomains",
+    "x-content-type-options: nosniff",
+    "x-frame-options: DENY",
+    "x-middleware-next: 1",
+    "x-shark-surface: app"
+   ]
+  },
+  {
+   "name": "root-forged-cookie",
+   "headers": [
+    "permissions-policy: camera=(self), microphone=(), geolocation=()",
+    "referrer-policy: strict-origin-when-cross-origin",
+    "strict-transport-security: max-age=63072000; includeSubDomains",
+    "x-content-type-options: nosniff",
+    "x-frame-options: DENY",
+    "x-middleware-next: 1",
+    "x-shark-surface: app"
+   ]
+  },
+  {
+   "name": "book-valid-doc",
+   "headers": [
+    "permissions-policy: camera=(self), microphone=(), geolocation=()",
+    "referrer-policy: strict-origin-when-cross-origin",
+    "strict-transport-security: max-age=63072000; includeSubDomains",
+    "x-content-type-options: nosniff",
+    "x-frame-options: DENY",
+    "x-middleware-next: 1",
+    "x-middleware-override-headers: accept-language,cookie,host,sec-fetch-dest,x-shark-book-locale",
+    "x-middleware-request-accept-language: th",
+    "x-middleware-request-cookie: __Host-tep-andaman-dive=<VALID>",
+    "x-middleware-request-host: shark.in.th",
+    "x-middleware-request-sec-fetch-dest: document",
+    "x-middleware-request-x-shark-book-locale: th",
+    "x-shark-surface: app"
+   ]
+  },
+  {
+   "name": "book-valid-nodest",
+   "headers": [
+    "permissions-policy: camera=(self), microphone=(), geolocation=()",
+    "referrer-policy: strict-origin-when-cross-origin",
+    "strict-transport-security: max-age=63072000; includeSubDomains",
+    "x-content-type-options: nosniff",
+    "x-frame-options: DENY",
+    "x-middleware-next: 1",
+    "x-middleware-override-headers: accept-language,cookie,host,x-shark-book-locale",
+    "x-middleware-request-accept-language: th",
+    "x-middleware-request-cookie: __Host-tep-andaman-dive=<VALID>",
+    "x-middleware-request-host: shark.in.th",
+    "x-middleware-request-x-shark-book-locale: en",
+    "x-shark-surface: app"
+   ]
+  },
+  {
+   "name": "book-valid-object",
+   "headers": [
+    "permissions-policy: camera=(self), microphone=(), geolocation=()",
+    "referrer-policy: strict-origin-when-cross-origin",
+    "strict-transport-security: max-age=63072000; includeSubDomains",
+    "x-content-type-options: nosniff",
+    "x-frame-options: DENY",
+    "x-middleware-next: 1",
+    "x-middleware-override-headers: accept-language,cookie,host,sec-fetch-dest,x-shark-book-locale",
+    "x-middleware-request-accept-language: th",
+    "x-middleware-request-cookie: __Host-tep-andaman-dive=<VALID>",
+    "x-middleware-request-host: shark.in.th",
+    "x-middleware-request-sec-fetch-dest: object",
+    "x-middleware-request-x-shark-book-locale: th",
+    "x-shark-surface: app"
+   ]
+  },
+  {
+   "name": "book-valid-other-shop",
+   "headers": [
+    "permissions-policy: camera=(self), microphone=(), geolocation=()",
+    "referrer-policy: strict-origin-when-cross-origin",
+    "strict-transport-security: max-age=63072000; includeSubDomains",
+    "x-content-type-options: nosniff",
+    "x-frame-options: DENY",
+    "x-middleware-next: 1",
+    "x-middleware-override-headers: accept-language,cookie,host,sec-fetch-dest,x-shark-book-locale",
+    "x-middleware-request-accept-language: th",
+    "x-middleware-request-cookie: __Host-tep-andaman-dive=<VALID>",
+    "x-middleware-request-host: shark.in.th",
+    "x-middleware-request-sec-fetch-dest: iframe",
+    "x-middleware-request-x-shark-book-locale: th",
+    "x-shark-surface: app"
+   ]
+  },
+  {
+   "name": "book-valid-upper-slug",
+   "headers": [
+    "permissions-policy: camera=(self), microphone=(), geolocation=()",
+    "referrer-policy: strict-origin-when-cross-origin",
+    "strict-transport-security: max-age=63072000; includeSubDomains",
+    "x-content-type-options: nosniff",
+    "x-frame-options: DENY",
+    "x-middleware-next: 1",
+    "x-middleware-override-headers: accept-language,cookie,host,sec-fetch-dest,x-shark-book-locale",
+    "x-middleware-request-accept-language: th",
+    "x-middleware-request-cookie: __Host-tep-andaman-dive=<VALID>",
+    "x-middleware-request-host: shark.in.th",
+    "x-middleware-request-sec-fetch-dest: iframe",
+    "x-middleware-request-x-shark-book-locale: th",
+    "x-shark-surface: app"
+   ]
+  },
+  {
+   "name": "book-valid-my-do",
+   "headers": [
+    "permissions-policy: camera=(self), microphone=(), geolocation=()",
+    "referrer-policy: strict-origin-when-cross-origin",
+    "strict-transport-security: max-age=63072000; includeSubDomains",
+    "x-content-type-options: nosniff",
+    "x-frame-options: DENY",
+    "x-middleware-next: 1",
+    "x-middleware-override-headers: accept-language,cookie,host,sec-fetch-dest,x-shark-book-locale",
+    "x-middleware-request-accept-language: th",
+    "x-middleware-request-cookie: __Host-tep-andaman-dive=<VALID>",
+    "x-middleware-request-host: shark.in.th",
+    "x-middleware-request-sec-fetch-dest: iframe",
+    "x-middleware-request-x-shark-book-locale: th",
+    "x-shark-surface: app"
+   ]
+  },
+  {
+   "name": "book-valid-backoffice",
+   "headers": [
+    "permissions-policy: camera=(self), microphone=(), geolocation=()",
+    "referrer-policy: strict-origin-when-cross-origin",
+    "strict-transport-security: max-age=63072000; includeSubDomains",
+    "x-content-type-options: nosniff",
+    "x-frame-options: DENY",
+    "x-middleware-next: 1",
+    "x-middleware-override-headers: accept-language,cookie,host,sec-fetch-dest,x-shark-book-locale",
+    "x-middleware-request-accept-language: th",
+    "x-middleware-request-cookie: __Host-tep-andaman-dive=<VALID>",
+    "x-middleware-request-host: backoffice.shark.in.th",
+    "x-middleware-request-sec-fetch-dest: iframe",
+    "x-middleware-request-x-shark-book-locale: th",
+    "x-shark-surface: backoffice"
+   ]
+  },
+  {
+   "name": "app-valid-cookie",
+   "headers": [
+    "permissions-policy: camera=(self), microphone=(), geolocation=()",
+    "referrer-policy: strict-origin-when-cross-origin",
+    "strict-transport-security: max-age=63072000; includeSubDomains",
+    "x-content-type-options: nosniff",
+    "x-frame-options: DENY",
+    "x-middleware-next: 1",
+    "x-shark-surface: app"
+   ]
+  },
+  {
+   "name": "root-valid-cookie",
+   "headers": [
+    "permissions-policy: camera=(self), microphone=(), geolocation=()",
+    "referrer-policy: strict-origin-when-cross-origin",
+    "strict-transport-security: max-age=63072000; includeSubDomains",
+    "x-content-type-options: nosniff",
+    "x-frame-options: DENY",
+    "x-middleware-next: 1",
+    "x-shark-surface: app"
+   ]
+  },
+  {
+   "name": "f-valid-cookie",
+   "headers": [
+    "permissions-policy: camera=(self), microphone=(), geolocation=()",
+    "referrer-policy: strict-origin-when-cross-origin",
+    "strict-transport-security: max-age=63072000; includeSubDomains",
+    "x-content-type-options: nosniff",
+    "x-middleware-next: 1",
+    "x-shark-surface: app"
+   ]
+  },
+  {
+   "name": "doc-valid-cookie",
+   "headers": [
+    "permissions-policy: camera=(self), microphone=(), geolocation=()",
+    "referrer-policy: no-referrer",
+    "strict-transport-security: max-age=63072000; includeSubDomains",
+    "x-content-type-options: nosniff",
+    "x-frame-options: DENY",
+    "x-middleware-next: 1",
+    "x-robots-tag: noindex, nofollow",
+    "x-shark-surface: app"
+   ]
+  },
+  {
+   "name": "embed-js",
+   "headers": [
+    "permissions-policy: camera=(self), microphone=(), geolocation=()",
+    "referrer-policy: strict-origin-when-cross-origin",
+    "strict-transport-security: max-age=63072000; includeSubDomains",
+    "x-content-type-options: nosniff",
+    "x-frame-options: DENY",
+    "x-middleware-next: 1",
+    "x-shark-surface: app"
+   ]
+  },
+  {
+   "name": "rewrite-app",
+   "headers": [
+    "permissions-policy: camera=(self), microphone=(), geolocation=()",
+    "referrer-policy: strict-origin-when-cross-origin",
+    "strict-transport-security: max-age=63072000; includeSubDomains",
+    "x-content-type-options: nosniff",
+    "x-frame-options: DENY",
+    "x-middleware-rewrite: https://shark.in.th/use-app"
+   ]
+  },
+  {
+   "name": "rewrite-app-valid-cookie",
+   "headers": [
+    "permissions-policy: camera=(self), microphone=(), geolocation=()",
+    "referrer-policy: strict-origin-when-cross-origin",
+    "strict-transport-security: max-age=63072000; includeSubDomains",
+    "x-content-type-options: nosniff",
+    "x-frame-options: DENY",
+    "x-middleware-rewrite: https://shark.in.th/use-app"
+   ]
+  },
+  {
+   "name": "rewrite-book-prod",
+   "headers": [
+    "permissions-policy: camera=(self), microphone=(), geolocation=()",
+    "referrer-policy: strict-origin-when-cross-origin",
+    "strict-transport-security: max-age=63072000; includeSubDomains",
+    "x-content-type-options: nosniff",
+    "x-frame-options: DENY",
+    "x-middleware-next: 1",
+    "x-middleware-override-headers: accept-language,cookie,host,sec-fetch-dest,user-agent,x-shark-book-locale",
+    "x-middleware-request-accept-language: th",
+    "x-middleware-request-cookie: __Host-tep-andaman-dive=<VALID>",
+    "x-middleware-request-host: shark.in.th",
+    "x-middleware-request-sec-fetch-dest: document",
+    "x-middleware-request-user-agent: Mozilla/5.0",
+    "x-middleware-request-x-shark-book-locale: th",
+    "x-shark-surface: app"
+   ]
+  }
+ ]
+}

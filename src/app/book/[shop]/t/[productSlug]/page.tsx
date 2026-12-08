@@ -18,6 +18,7 @@ import { bookSelectHref, selectionQuery } from "@/lib/platform/trips-book-core";
 import { bookLiveRefOf, bookLiveSig } from "@/lib/platform/trips-public";
 import { bookHref, bookLiveDepartMs, bookLiveHref, bookSeatsRequested } from "@/lib/platform/trips-public-core";
 import { startBookHoldAction } from "../../actions";
+import { EMBED_HEADER, embedOriginShape } from "@/lib/platform/trips-public"; // TRIPS W3.1 ▸ M9 ช่อง EMBED ◂
 
 export const dynamic = "force-dynamic";
 
@@ -30,7 +31,8 @@ const NO_INDEX: Metadata = { robots: { index: false, follow: false } };
 const openOnce = cache(async (shop: string, productSlug: string, lang: string | null, a: string | null, m: string | null, d: string | null, t: string | null, n: string, e: string | null) => {
   const h = await headers();
   const req = bookRequestFromHeaders((name) => h.get(name));
-  const r = await openBookProduct({ shop, productSlug, query: { lang, a, m, d, t, e, ...Object.fromEntries(new URLSearchParams(n)) }, acceptLanguage: req.acceptLanguage, clientKey: req.clientKey, countView: req.countView });
+  const channel = embedOriginShape(h.get(EMBED_HEADER)) ? "EMBED" : "WEB";
+  const r = await openBookProduct({ shop, productSlug, query: { lang, a, m, d, t, e, ...Object.fromEntries(new URLSearchParams(n)) }, acceptLanguage: req.acceptLanguage, clientKey: req.clientKey, countView: req.countView, channel });
   return { r, req };
 });
 async function opened(props: Props) {
