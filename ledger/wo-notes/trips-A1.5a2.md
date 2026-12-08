@@ -46,3 +46,13 @@
 - ยิงโพสต์ที่มีคำอนุมัติพร้อมกัน ≥ 10 บนพูลค่าเริ่ม (หนี้ §13) — X-1/X-3 ของ a2 (25 และ 10 พร้อมกันบนพูล 10 ของข้อสอบ) เขียว แต่ไม่ใช่การวัดพูลค่าเริ่มของแอป
 - ไม่ได้รันชุดถดถอยอื่น (a1.1 · a1.4 · ชุดสิทธิ์/ระดับของ staff ที่อาจนับคีย์ใหม่ในโมดูล agency)
 - จอ (b) ยังไม่มี · ไม่ได้ตรวจการแสดงข้อความ
+
+## รอบ 2 (8 ธ.ค. · มติ §15 W-1…W-6)
+- **W-1** ผู้บันทึกต้องไม่ใช่ผู้ตัดสินคนใดของคำขอ (หลายขั้น): ตัวเขียนบน tx `trips/agent-ledger.ts:216–226` (คิวรีเดียว: `EXISTS` คำตัดสินใด ๆ + `EXISTS` คำตัดสินของผู้บันทึก ⇒ `APPROVAL_SELF`) · `verifyAgentLedgerApproval` `:282` (อ่านนอก tx ผ่าน tenantDb — facade approval ไม่มีตัวอ่านทุกคำตัดสิน · เลิกใช้ `lastDecisionOf`)
+- **W-2** คืนเงิน: `requestAgentRefundApproval` (`agency/agent-money.ts:259`) และ `refundToAgent` (`:278`) เฉพาะผู้เห็นทุกหน่วยของบัญชี — ไม่ใช่ ⇒ `FORBIDDEN` ก่อนตรวจหน่วย/ยอด
+- **W-3** นโยบายตามหน่วย: `policyOf(..., unitId)` · รับเงินใช้หน่วยของรายการ · `agentMoneySummary` รับ `unitId?` (ต้องมองเห็น + บัญชีขาย) · ไม่ส่ง ⇒ `policyOfAccount` (`:193`): ค่าที่ทุกหน่วยตรงกัน ⇒ ค่านั้น · ค่าที่ต่าง ⇒ แถวค่าตั้งชั้น AGENT แล้ว TENANT ที่มีผล ณ now (ไม่มี ⇒ หน่วยแรก) · วิธีจ่ายต่างกัน ⇒ คำเตือน `POLICY_VARIES_BY_UNIT` (`agent-money-core.ts`)
+- **W-4** ผู้จำกัดหน่วย: `overdue` = null · `pendingDocs` นับเฉพาะหน่วยที่เห็น (`agentLedgerFactsOf` รับ `unitIds?` `trips/agent-ledger.ts:335`) — `agent-money.ts:224`
+- **W-5** `withText` (`agent-money.ts:79`): ผลล้มของทุกบริการ a2 ที่ `reason` มีข้อความ §5.8 ⇒ `message` = ข้อความของเหตุ (ไม่แตะ accounts-core)
+- **W-6** fitness F18.1 (ชื่อฟังก์ชันสมุด 7 ชื่ออ้างได้เฉพาะ `src/lib/modules/trips/**` + `src/lib/modules/agency/agent-money*.ts`) + F18.2 (SQL/ORM เขียน `AgentLedgerEntry`/`AgentBalance` เฉพาะ `trips/agent-ledger.ts`) — `scripts/fitness.mts:680` · มีตัวควบคุม regex ในตัว · **พิสูจน์ว่ากัดจริง**: สร้างไฟล์ชั่วคราว `src/lib/qc-a15-f18-probe.ts` (import `postAgentLedgerInTx` + สตริง `UPDATE "AgentBalance"`) ⇒ fitness exit 1 · ❌ F18.1 และ ❌ F18.2 ชี้ไฟล์นั้น (54/56) · ลบไฟล์ ⇒ 56/56 (`/root/trips-runs/l4-a15a2-b2/fitness-probe.log` · `fitness.log`) · ไม่มีไฟล์ค้าง
+- ผล (`/root/trips-runs/l4-a15a2-b2/summary.txt`): a1.5a2 **55/56** — แดง G-7 = ข้อสอบตรึงพฤติกรรมเดิม (ผู้จำกัดหน่วยขอคืนหน่วยที่มองไม่เห็น ⇒ NOT_FOUND · ขอคืนหน่วย A ⇒ requestId) · พฤติกรรมใหม่ตาม W-2: ผู้จำกัดหน่วยขอคืน/บันทึกคืน ⇒ `FORBIDDEN` (ทุกหน่วย) · ขอปรับไม่มีหน่วย ⇒ FORBIDDEN เหมือนเดิม · a1.5a1 **101/101** · typecheck 0 · fitness 56/56 (เพิ่ม F18.1 F18.2 — ชุดที่นับ 54 จะต้องปรับ)
+- ไม่ได้ยืนยัน: W-3 กรณีหน่วยตั้งวิธีจ่ายต่างกันจริง (ข้อสอบยังไม่มีฟิกซ์เจอร์) · W-4/W-5 ยังไม่มีข้อสอบตรึง · ชุดถดถอยอื่นที่นับจำนวนกฎ fitness (54) ไม่ได้รัน

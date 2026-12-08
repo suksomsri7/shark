@@ -18,6 +18,7 @@ import { resolveSettings } from "@/lib/core/settings";
 import { AGENCY_ID_RE, agencyFail, isPgRetryable, pgErrorCode, type AgencyErrorCode, type AgencyFail } from "./accounts-core";
 import {
   AGENT_MONEY_PERMS,
+  AGENT_MONEY_REASON_MESSAGES,
   AGENT_MONEY_SCHEMAS as SCH,
   MONEY_SETTING_KEYS,
   creditLeftOf,
@@ -38,7 +39,7 @@ export type MoneyCtx = { tenantId: string; actorUserId: string };
 export type MoneyOpts = { now?: Date };
 export type MoneyWriteResult = { entryId: string; seq: number; balanceSatang: number; replayed: boolean; warnings: string[] };
 export type AgentMoneySummaryDTO = MoneyPolicy & {
-  balanceSatang: number | null; creditLeftSatang: number | null; overdue: boolean; pendingDocs: number; warnings: AgentMoneyWarning[]; source: Record<string, string>;
+  balanceSatang: number | null; creditLeftSatang: number | null; overdue: boolean | null; pendingDocs: number; warnings: (AgentMoneyWarning | "POLICY_VARIES_BY_UNIT")[]; source: Record<string, string>;
 };
 
 const TX_OPTS = { maxWait: 10_000, timeout: 30_000 } as const;
@@ -74,8 +75,17 @@ function unwrap<T>(r: { ok: true; value: T } | { ok: false; code: string; detail
   return r.value;
 }
 const tenantOf = (ctx: unknown) => (isRec(ctx) && typeof ctx.tenantId === "string" && AGENCY_ID_RE.test(ctx.tenantId) ? ctx.tenantId : undefined);
-/** ห่อบริการ: ไม่ throw · CapacityAbort ของ trips ⇒ แปลงรหัส · lock/deadlock ⇒ BUSY · อื่น ⇒ ops ERROR + BUSY */
+/** มติ §15 W-5: เหตุที่มีข้อความ §5.8 ⇒ message = ข้อความของเหตุ (ไม่ใช่ข้อความต่อรหัส) */
+function withText(f: AgencyFail): AgencyFail {
+  const t = f.reason !== undefined ? (AGENT_MONEY_REASON_MESSAGES as Readonly<Record<string, string>>)[f.reason] : undefined;
+  return t ? { ...f, message: t } : f;
+}
 async function safely<T>(where: string, ctx: unknown, fn: () => Promise<T>): Promise<T | AgencyFail> {
+  const r = await safelyRaw(where, ctx, fn);
+  return isRec(r) && r.ok === false ? withText(r as AgencyFail) : r;
+}
+/** ห่อบริการ: ไม่ throw · CapacityAbort ของ trips ⇒ แปลงรหัส · lock/deadlock ⇒ BUSY · อื่น ⇒ ops ERROR + BUSY */
+async function safelyRaw<T>(where: string, ctx: unknown, fn: () => Promise<T>): Promise<T | AgencyFail> {
   try {
     return await fn();
   } catch (e) {
@@ -164,13 +174,35 @@ async function writeOne(g: Gate, a: Acc, ctxUnit: string, now: Date, action: str
 async function proofOf(g: Gate, a: Acc, ctxUnit: string, now: Date, entry: { kind: string; amountSatang: number; unitId: string | null; approvalId: string; reasonCode: string; idempotencyKey: string }): Promise<ApprovalProof> {
   return unwrap(await (await trips()).verifyAgentLedgerApproval(tctx(g, ctxUnit, now), { agentAccountId: a.id, entry }));
 }
-async function policyOf(g: Gate, a: Acc, now: Date): Promise<{ p: MoneyPolicy; source: Record<string, string> }> {
-  const unitId = await ctxUnitOf(g, a, null);
+/** นโยบายเงินตามหน่วย (มติ §15 W-3): ค่าที่มีผล ณ {หน่วย, ระดับ, เอเจนซี่} */
+async function policyAt(g: Gate, a: Acc, now: Date, unitId: string): Promise<{ vals: Record<string, unknown>; source: Record<string, string> }> {
   const keys = Object.values(MONEY_SETTING_KEYS);
   const r = await resolveSettings({ tenantId: g.tenantId }, keys, { unitId, agentId: a.id, ...(a.tierId ? { agentTierId: a.tierId } : {}) }, now);
   const vals: Record<string, unknown> = {}, source: Record<string, string> = {};
   for (const k of keys) { vals[k] = r[k]?.value; source[k] = String(r[k]?.source ?? "FALLBACK"); }
-  return { p: moneyPolicyOf(vals), source };
+  return { vals, source };
+}
+async function policyOf(g: Gate, a: Acc, now: Date, unitId: string): Promise<{ p: MoneyPolicy; source: Record<string, string> }> {
+  const x = await policyAt(g, a, now, unitId);
+  return { p: moneyPolicyOf(x.vals), source: x.source };
+}
+/**
+ * สรุปไม่ระบุหน่วย (มติ §15 W-3): ค่าที่ทุกหน่วยของบัญชีเห็นตรงกัน ⇒ ค่านั้น · ค่าที่ต่างกันต่อหน่วย ⇒ ค่าชั้น AGENT แล้วชั้นร้าน (แถวค่าตั้งที่มีผล ณ now ·
+ * ไม่มี ⇒ ค่าของหน่วยแรก) · วิธีจ่ายต่างกัน ⇒ varies (คำเตือน POLICY_VARIES_BY_UNIT)
+ */
+async function policyOfAccount(g: Gate, a: Acc, now: Date): Promise<{ p: MoneyPolicy; source: Record<string, string>; varies: boolean }> {
+  const units = a.unitIds.length ? a.unitIds.slice(0, 50) : [await ctxUnitOf(g, a, null)];
+  const per = await Promise.all(units.map((u) => policyAt(g, a, now, u)));
+  const vals = { ...per[0].vals }, source = { ...per[0].source };
+  const diff = Object.keys(vals).filter((k) => per.some((x) => JSON.stringify(x.vals[k]) !== JSON.stringify(vals[k])));
+  if (diff.length) {
+    const rows = await g.db.settingValue.findMany({ where: { tenantId: g.tenantId, key: { in: diff }, effectiveFrom: { lte: now }, OR: [{ scope: "AGENT", scopeId: a.id }, { scope: "TENANT", scopeId: g.tenantId }] }, orderBy: { effectiveFrom: "desc" }, select: { key: true, scope: true, value: true } });
+    for (const k of diff) {
+      const hit = rows.find((r) => r.key === k && r.scope === "AGENT") ?? rows.find((r) => r.key === k && r.scope === "TENANT");
+      if (hit) { vals[k] = hit.value; source[k] = hit.scope; }
+    }
+  }
+  return { p: moneyPolicyOf(vals), source, varies: diff.includes(MONEY_SETTING_KEYS.method) };
 }
 
 // ═══════════════ บริการ §5.4 ═══════════════
@@ -181,10 +213,15 @@ export async function agentMoneySummary(ctx: unknown, input: unknown, opts?: Mon
     const i = parseIn(SCH.summary, input);
     const a = await accountOf(g, i.agentAccountId);
     const now = nowOf(opts);
-    const { p, source } = await policyOf(g, a, now);
-    const f = unwrap(await (await trips()).agentLedgerFactsOf({ ...tctx(g, await ctxUnitOf(g, a, null), now) }, { agentAccountId: a.id }));
-    const balance = seesAll(g, a) ? f.balanceSatang : null;
-    return { ok: true as const, ...p, balanceSatang: balance, creditLeftSatang: creditLeftOf(p, balance), overdue: f.overdue, pendingDocs: f.pendingDocs, warnings: moneyWarningsOf(p, balance, a.payeeType), source };
+    const unit = i.unitId ? await unitOf(g, a, i.unitId) : null;
+    const { p, source, varies } = unit ? { ...(await policyOf(g, a, now, unit)), varies: false } : await policyOfAccount(g, a, now);
+    const all = seesAll(g, a);
+    const visibleUnits = all ? undefined : a.unitIds.filter((u) => unitVisible(g, u));
+    const f = unwrap(await (await trips()).agentLedgerFactsOf(tctx(g, await ctxUnitOf(g, a, unit), now), { agentAccountId: a.id, ...(visibleUnits ? { unitIds: visibleUnits } : {}) }));
+    const balance = all ? f.balanceSatang : null;
+    const warnings: AgentMoneySummaryDTO["warnings"] = [...moneyWarningsOf(p, balance, a.payeeType), ...(varies ? (["POLICY_VARIES_BY_UNIT"] as const) : [])];
+    // มติ §15 W-4: ผู้จำกัดหน่วย ⇒ overdue null · pendingDocs เฉพาะหน่วยที่เห็น
+    return { ok: true as const, ...p, balanceSatang: balance, creditLeftSatang: creditLeftOf(p, balance), overdue: all ? f.overdue : null, pendingDocs: f.pendingDocs, warnings, source };
   });
 }
 /** สมุดของเอเจนซี่ (agency.ledger.view) — ผู้จำกัดหน่วย ⇒ เฉพาะแถวหน่วยที่เห็น (แถวไม่มีหน่วย = เฉพาะผู้เห็นทุกหน่วย) · ไม่ส่ง reason (มติ §14 ข้อ 9) */
@@ -209,7 +246,7 @@ export async function recordAgentReceipt(ctx: unknown, input: unknown, opts?: Mo
     const a = activeGate(await accountOf(g, i.agentAccountId));
     const unitId = await unitOf(g, a, i.unitId);
     await refOk(i.reference);
-    const warnings = i.kind === "WALLET_TOPUP" && (await policyOf(g, a, now)).p.method !== "WALLET" ? ["WALLET_TOPUP_NOT_WALLET"] : [];
+    const warnings = i.kind === "WALLET_TOPUP" && (await policyOf(g, a, now, unitId)).p.method !== "WALLET" ? ["WALLET_TOPUP_NOT_WALLET"] : [];
     const entry: EntryIn = { kind: i.kind, amountSatang: -i.amountSatang, unitId, tender: i.tender, receivedAt: at, idempotencyKey: shopLedgerKey(i.idempotencyKey), ...(i.reference !== undefined ? { reference: i.reference } : {}) };
     return { ok: true as const, ...(await writeOne(g, a, unitId, now, "agency.money.receipt", entry, undefined, warnings)) };
   });
@@ -219,6 +256,7 @@ async function requestApproval(kind: "REFUND_TO_AGENT" | "ADJUSTMENT", ctx: unkn
     const g = await gateOf(ctx, kind === "ADJUSTMENT" ? AGENT_MONEY_PERMS.adjust : AGENT_MONEY_PERMS.refund);
     const i = kind === "ADJUSTMENT" ? parseIn(SCH.adjustRequest, input) : parseIn(SCH.refundRequest, input);
     const a = activeGate(await accountOf(g, i.agentAccountId));
+    if (kind === "REFUND_TO_AGENT" && !seesAll(g, a)) stop("FORBIDDEN"); // มติ §15 W-2: คืนเงินเฉพาะผู้เห็นทุกหน่วยของบัญชี (OQ127)
     const unitId = i.unitId ? await unitOf(g, a, i.unitId) : seesAll(g, a) ? null : stop("FORBIDDEN");
     const now = nowOf(opts);
     const v = unwrap(await (await trips()).requestAgentLedgerApproval(tctx(g, await ctxUnitOf(g, a, unitId), now), { agentAccountId: a.id, kind, unitId, amountSatang: i.amountSatang, reasonCode: i.reasonCode, idempotencyKey: shopLedgerKey(i.idempotencyKey) }));
@@ -237,6 +275,7 @@ export async function refundToAgent(ctx: unknown, input: unknown, opts?: MoneyOp
     const now = nowOf(opts);
     const at = moneyInstantOf(i.paidAt, now) ?? stop("VALIDATION", "BAD_INPUT");
     const a = activeGate(await accountOf(g, i.agentAccountId));
+    if (!seesAll(g, a)) stop("FORBIDDEN"); // มติ §15 W-2: ก่อนตรวจยอดใด ๆ (ไม่บอกใบ้ยอดรวมผ่าน OVER_BALANCE)
     const unitId = await unitOf(g, a, i.unitId);
     await refOk(i.reference);
     const key = shopLedgerKey(i.idempotencyKey);

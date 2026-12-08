@@ -677,6 +677,35 @@ chk(
 }
 // ◂ TRIPS A1.1 F17
 
+// TRIPS A1.5a2 ▸ F18 — ด่านเจ้าของคำสั่งสมุดเอเจนซี่ (ใบสั่ง A1.5 §5.1 · มติ §15 W-6)
+//   F18.1 ฟังก์ชันสมุดของ facade trips (ไม่มีด่านสิทธิ์/หน่วยของร้านในตัว) อ้างได้เฉพาะ src/lib/modules/trips/** และ src/lib/modules/agency/agent-money*.ts
+//         (บริการที่ตรวจสิทธิ์ agency.ledger.view/money.* + OQ113) — src/app/** และโมดูลอื่นห้าม
+//   F18.2 คำสั่งเขียนตาราง AgentLedgerEntry/AgentBalance (SQL INSERT/UPDATE/DELETE · Prisma delegate create/update/upsert/delete*) มีได้ที่ trips/agent-ledger.ts เท่านั้น
+//         (+ agency/accounts.ts agentBalance.createMany เดิม · หัวสมุดตอนอนุมัติบัญชี)
+//   ตัวควบคุมในตัว: regex ต้องจับตัวอย่างที่ผิด และไม่จับตัวอย่างที่ถูก — ไม่ผ่าน ⇒ ❌
+{
+  const F18_NAMES = /\b(postAgentLedgerInTx|requestAgentLedgerApproval|verifyAgentLedgerApproval|agentLedgerFactsOf|agentLedgerPageOf|pendingLedgerDocsOf|agentLedgerReferenceOk)\b/;
+  const F18_NAME_OK = (r: string) => r.startsWith("src/lib/modules/trips/") || /^src\/lib\/modules\/agency\/agent-money[\w-]*\.ts$/.test(r);
+  const F18_WRITE_SQL = /\b(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+["'`]?(AgentLedgerEntry|AgentBalance)\b/;
+  const F18_WRITE_ORM = /\b(agentLedgerEntry\s*\.\s*(create|createMany|createManyAndReturn|update|updateMany|upsert|delete|deleteMany)|agentBalance\s*\.\s*(update|updateMany|upsert|delete|deleteMany|create|createManyAndReturn))\s*\(/;
+  const F18_WRITE_OK = (r: string, code: string) => r === "src/lib/modules/trips/agent-ledger.ts" || (r === "src/lib/modules/agency/accounts.ts" && !F18_WRITE_SQL.test(code) && !F18_WRITE_ORM.test(code.replace(/agentBalance\s*\.\s*createMany\s*\(/g, "")));
+  const f18Strip = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/[^\n]*/g, "$1");
+  const f18Ctl =
+    F18_NAMES.test("await trips.postAgentLedgerInTx(tx, c, i)") && !F18_NAMES.test("postAgentLedgerInTxX") && !F18_NAME_OK("src/app/x/actions.ts") && F18_NAME_OK("src/lib/modules/agency/agent-money.ts") &&
+    F18_WRITE_SQL.test(`INSERT INTO "AgentLedgerEntry" (`) && F18_WRITE_SQL.test(`UPDATE "AgentBalance" SET`) && !F18_WRITE_SQL.test(`SELECT * FROM "AgentBalance"`) &&
+    F18_WRITE_ORM.test("tx.agentBalance.update({") && F18_WRITE_ORM.test("db.agentLedgerEntry.create({") && !F18_WRITE_ORM.test("db.agentLedgerEntry.findMany({");
+  const nameBad: string[] = [], writeBad: string[] = [];
+  for (const f of walk(join(ROOT, "src"), (p) => p.endsWith(".ts") || p.endsWith(".tsx"))) {
+    const r = rel(f).replace(/\\/g, "/");
+    const code = f18Strip(readFileSync(f, "utf8"));
+    if (!F18_NAME_OK(r) && F18_NAMES.test(code)) nameBad.push(r);
+    if ((F18_WRITE_SQL.test(code) || F18_WRITE_ORM.test(code)) && !F18_WRITE_OK(r, code)) writeBad.push(r);
+  }
+  chk("F18.1", "ฟังก์ชันสมุดเอเจนซี่ของ trips เรียกได้เฉพาะ modules/trips และ agency/agent-money*", f18Ctl && nameBad.length === 0, !f18Ctl ? "ตัวควบคุม regex ไม่ผ่าน" : nameBad.length ? `อ้างนอกที่อนุญาต: ${nameBad.join(", ")}` : "ครบ", "CRITICAL");
+  chk("F18.2", "เขียนสมุด/หัวสมุดเอเจนซี่ได้เฉพาะ trips/agent-ledger.ts", f18Ctl && writeBad.length === 0, !f18Ctl ? "ตัวควบคุม regex ไม่ผ่าน" : writeBad.length ? `เขียนนอกตัวเขียน: ${writeBad.join(", ")}` : "ครบ", "CRITICAL");
+}
+// ◂ TRIPS A1.5a2 F18
+
 // ═══════════════════════════════════════════════════════════════
 // F6 — authz coverage: ทุกไฟล์ server actions ต้องมีการตรวจสิทธิ์
 //   วันนี้: authz มีแค่ account (1/15) — พนักงาน STAFF ทำอะไรก็ได้ทุกโมดูล

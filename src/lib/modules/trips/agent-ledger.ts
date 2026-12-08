@@ -23,7 +23,7 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { tenantDb } from "@/lib/core/db";
 import { logOps } from "@/lib/core/ops";
-import { lastDecisionOf, requestBindings, submitForApproval } from "@/lib/modules/approval";
+import { requestBindings, submitForApproval } from "@/lib/modules/approval";
 import type { SellResult } from "@/lib/core/sellable";
 import { CapacityAbort, asTx, parseCtx, sellFail, type Ctx, type Failure, type Tx } from "./capacity";
 import { FACADE_KINDS, INT4_MAX, KIND_SIGN, LEDGER_REASON_TH, MONEY_IN_KINDS, REASON_CODES, REASON_MAX, TENDERS, agentLedgerEntityId, referenceOk, type LedgerKind } from "./agent-ledger-core";
@@ -215,15 +215,15 @@ async function proofCheckTx(t: Tx, c: Ctx, agentAccountId: string, e: Entry): Pr
   const entityId = agentLedgerEntityId({ kind: e.kind, tenantId: c.tenantId, agentAccountId, unitId: e.unitId, amountSatang: e.amountSatang, reasonCode: String(e.reasonCode), idempotencyKey: e.idempotencyKey });
   if (p.entityId !== entityId) abort("FORBIDDEN", "APPROVAL_MISMATCH");
   if (c.actor.kind !== "STAFF") abort("FORBIDDEN", "APPROVAL_STAFF_ONLY");
-  const row = (await t.$queryRaw<{ status: string; entityType: string; entityId: string; unitId: string | null; amountSatang: number | null; decidedById: string | null }[]>`
-    SELECT r."status"::text AS "status", r."entityType", r."entityId", r."unitId", r."amountSatang", d."decidedById"
-    FROM "ApprovalRequest" r LEFT JOIN LATERAL (SELECT x."decidedById" FROM "ApprovalDecision" x WHERE x."requestId" = r."id" AND x."tenantId" = r."tenantId"
-      ORDER BY x."createdAt" DESC, x."id" DESC LIMIT 1) d ON true
-    WHERE r."id" = ${p.approvalId} AND r."tenantId" = ${c.tenantId}`)[0];
+  const row = (await t.$queryRaw<{ status: string; entityType: string; entityId: string; unitId: string | null; amountSatang: number | null; decided: boolean; self: boolean }[]>`
+    SELECT r."status"::text AS "status", r."entityType", r."entityId", r."unitId", r."amountSatang",
+      EXISTS (SELECT 1 FROM "ApprovalDecision" x WHERE x."requestId" = r."id" AND x."tenantId" = r."tenantId") AS "decided",
+      EXISTS (SELECT 1 FROM "ApprovalDecision" x WHERE x."requestId" = r."id" AND x."tenantId" = r."tenantId" AND x."decidedById" = ${c.actor.userId}) AS "self"
+    FROM "ApprovalRequest" r WHERE r."id" = ${p.approvalId} AND r."tenantId" = ${c.tenantId}`)[0];
   if (!row) abort("NOT_FOUND");
-  if (row.status !== "APPROVED" || row.decidedById === null) abort("FORBIDDEN", "APPROVAL_NOT_APPROVED");
+  if (row.status !== "APPROVED" || !row.decided) abort("FORBIDDEN", "APPROVAL_NOT_APPROVED");
   if (row.entityType !== ENTITY_TYPE[e.kind] || row.entityId !== entityId || (row.unitId ?? null) !== e.unitId || row.amountSatang !== Math.abs(e.amountSatang)) abort("FORBIDDEN", "APPROVAL_MISMATCH");
-  if (row.decidedById === c.actor.userId) abort("FORBIDDEN", "APPROVAL_SELF");
+  if (row.self) abort("FORBIDDEN", "APPROVAL_SELF"); // มติ §15 W-1: ผู้บันทึกต้องไม่ใช่ผู้ตัดสินคนใดของคำขอ (หลายขั้น)
 }
 /** §1.10 ใช้ครั้งเดียว (ใต้ 2f · tx เดียวกัน): advisory approval:<id> → ไม่มีแถว agency.approval.consumed ⇒ เขียนแถวนั้น · มี ⇒ APPROVAL_USED */
 async function consumeApprovalTx(t: Tx, c: Ctx, agentAccountId: string, e: Entry): Promise<void> {
@@ -279,10 +279,13 @@ export async function verifyAgentLedgerApproval(ctx: unknown, input: unknown): P
   if (bind.status !== "APPROVED") return fail("FORBIDDEN", "APPROVAL_NOT_APPROVED");
   const entityId = agentLedgerEntityId({ kind: e.kind, tenantId: c.tenantId, agentAccountId, unitId: e.unitId ?? null, amountSatang: e.amountSatang, reasonCode: e.reasonCode, idempotencyKey: e.idempotencyKey });
   if (bind.entityType !== ENTITY_TYPE[e.kind] || bind.entityId !== entityId || (bind.unitId ?? null) !== (e.unitId ?? null) || bind.amountSatang !== Math.abs(e.amountSatang)) return fail("FORBIDDEN", "APPROVAL_MISMATCH");
-  const last = await lastDecisionOf({ tenantId: c.tenantId }, id);
-  if (!last) return fail("FORBIDDEN", "APPROVAL_NOT_APPROVED");
-  if (last.decidedById === c.actor.userId) return fail("FORBIDDEN", "APPROVAL_SELF");
-  return { ok: true, value: { approvalId: id, entityId, decidedById: last.decidedById } };
+  // มติ §15 W-1: ผู้ตัดสินคนใดของคำขอ (ทุกขั้น) = ผู้บันทึก ⇒ APPROVAL_SELF — อ่านนอก tx (tenantDb · facade approval ไม่มีตัวอ่านทุกคำตัดสิน)
+  const dec = (await (tenantDb({ tenantId: c.tenantId, unitId: c.unitId }) as unknown as Tx).$queryRaw<{ last: string | null; self: boolean }[]>`
+    SELECT (SELECT x."decidedById" FROM "ApprovalDecision" x WHERE x."requestId" = ${id} AND x."tenantId" = ${c.tenantId} ORDER BY x."createdAt" DESC, x."id" DESC LIMIT 1) AS "last",
+      EXISTS (SELECT 1 FROM "ApprovalDecision" x WHERE x."requestId" = ${id} AND x."tenantId" = ${c.tenantId} AND x."decidedById" = ${c.actor.userId}) AS "self"`)[0];
+  if (!dec?.last) return fail("FORBIDDEN", "APPROVAL_NOT_APPROVED");
+  if (dec.self) return fail("FORBIDDEN", "APPROVAL_SELF");
+  return { ok: true, value: { approvalId: id, entityId, decidedById: dec.last } };
 }
 
 // ═══════════════ §1.10 ขอคำอนุมัติ ═══════════════
@@ -329,8 +332,11 @@ export type AgentLedgerFacts = { balanceSatang: number; lastSeq: number; lastEnt
 export async function agentLedgerFactsOf(ctx: unknown, input: unknown): Promise<SellResult<AgentLedgerFacts>> {
   const r = await readerOf(ctx, (input as Rec | null)?.agentAccountId);
   if ("ok" in r) return r;
+  // มติ §15 W-4: unitIds (ผู้จำกัดหน่วย) ⇒ pendingDocs นับเฉพาะหน่วยเหล่านั้น
+  const uRaw = (input as Rec | null)?.unitIds;
+  const unitIds = Array.isArray(uRaw) && uRaw.every((u) => typeof u === "string") ? (uRaw as string[]) : null;
   const head = (await r.db.$queryRaw<{ b: string; lastSeq: number }[]>`SELECT "balanceSatang"::text AS "b", "lastSeq" FROM "AgentBalance" WHERE "agentAccountId" = ${r.acc} AND "tenantId" = ${r.c.tenantId}`)[0];
-  const agg = (await r.db.$queryRaw<{ at: Date | null; docs: number }[]>`SELECT max("createdAt") AS "at", count(*) FILTER (WHERE "accountDocId" IS NULL AND "kind" IN ('PAYMENT', 'WALLET_TOPUP', 'REFUND_TO_AGENT'))::int AS "docs"
+  const agg = (await r.db.$queryRaw<{ at: Date | null; docs: number }[]>`SELECT max("createdAt") AS "at", count(*) FILTER (WHERE "accountDocId" IS NULL AND "kind" IN ('PAYMENT', 'WALLET_TOPUP', 'REFUND_TO_AGENT') AND (${unitIds}::text[] IS NULL OR "unitId" = ANY(${unitIds}::text[])))::int AS "docs"
     FROM "AgentLedgerEntry" WHERE "agentAccountId" = ${r.acc} AND "tenantId" = ${r.c.tenantId}`)[0];
   return { ok: true, value: { balanceSatang: Number(head?.b ?? 0), lastSeq: head?.lastSeq ?? 0, lastEntryAt: agg?.at ?? null, overdue: await agentOverdueOfTx(r.db, r.c.tenantId, r.acc, r.c.clock.now), pendingDocs: agg?.docs ?? 0 } };
 }

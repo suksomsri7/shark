@@ -37,13 +37,14 @@ export const AGENT_MONEY_REASON_MESSAGES = {
   ACCOUNT_NOT_ACTIVE: "บัญชีเอเจนซี่ยังไม่เปิดใช้งาน",
 } as const;
 /** คำเตือนของสรุปเงิน/รับเงิน (§5.4 · จอแสดง) */
-export const AGENT_MONEY_WARNINGS = ["CREDIT_LIMIT_ZERO", "PAY_NOW_CREDIT_BALANCE", "WHT_NOT_COMPUTED", "WALLET_TOPUP_NOT_WALLET"] as const;
+export const AGENT_MONEY_WARNINGS = ["CREDIT_LIMIT_ZERO", "PAY_NOW_CREDIT_BALANCE", "WHT_NOT_COMPUTED", "WALLET_TOPUP_NOT_WALLET", "POLICY_VARIES_BY_UNIT"] as const;
 export type AgentMoneyWarning = (typeof AGENT_MONEY_WARNINGS)[number];
 export const AGENT_MONEY_WARNING_TH: Readonly<Record<AgentMoneyWarning, string>> = {
   CREDIT_LIMIT_ZERO: "เอเจนซี่แบบเครดิตยังไม่มีวงเงิน — ทุกการยืนยันจะถูกปฏิเสธจนตั้งวงเงิน",
   PAY_NOW_CREDIT_BALANCE: "เอเจนซี่มีเงินคงเหลือ — บัญชีจ่ายทันทีใช้ตัดการจองไม่ได้ ต้องคืน",
   WHT_NOT_COMPUTED: "ร้านยังมีหน้าที่หักภาษีค่านายหน้าตามกฎหมาย ระบบไม่ได้คำนวณให้ — ตรวจกับนักบัญชี",
   WALLET_TOPUP_NOT_WALLET: "บัญชีนี้ไม่ได้ใช้กระเป๋าเงิน — ยอดเติมจะเป็นเงินคงเหลือ",
+  POLICY_VARIES_BY_UNIT: "แต่ละสาขาตั้งวิธีจ่ายของเอเจนซี่นี้ต่างกัน — เลือกสาขาเพื่อดูค่าที่ใช้จริง",
 };
 
 // ═══════════════ zod (§5.4 · strict) ═══════════════
@@ -54,7 +55,7 @@ const INSTANT = z.union([z.date(), z.string().max(40)]);
 const REF = z.string().min(1).max(40);
 const RC = z.enum(AGENT_MONEY_REASON_CODES);
 export const AGENT_MONEY_SCHEMAS = {
-  summary: z.strictObject({ agentAccountId: ACC }),
+  summary: z.strictObject({ agentAccountId: ACC, unitId: UNIT.optional() }),
   list: z.strictObject({ agentAccountId: ACC, beforeSeq: z.number().int().min(1).optional(), limit: z.number().int().min(1).max(100).optional() }),
   receipt: z.strictObject({ agentAccountId: ACC, kind: z.enum(["WALLET_TOPUP", "PAYMENT"]), unitId: UNIT, amountSatang: z.number().int().min(1).max(MONEY_INT4_MAX), tender: z.enum(MONEY_TENDERS), receivedAt: INSTANT, reference: REF.optional(), idempotencyKey: KEY }),
   refundRequest: z.strictObject({ agentAccountId: ACC, unitId: UNIT, amountSatang: z.number().int().min(1).max(MONEY_INT4_MAX), reasonCode: RC, idempotencyKey: KEY }),
