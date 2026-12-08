@@ -187,22 +187,14 @@ async function policyOf(g: Gate, a: Acc, now: Date, unitId: string): Promise<{ p
   return { p: moneyPolicyOf(x.vals), source: x.source };
 }
 /**
- * สรุปไม่ระบุหน่วย (มติ §15 W-3): ค่าที่ทุกหน่วยของบัญชีเห็นตรงกัน ⇒ ค่านั้น · ค่าที่ต่างกันต่อหน่วย ⇒ ค่าชั้น AGENT แล้วชั้นร้าน (แถวค่าตั้งที่มีผล ณ now ·
- * ไม่มี ⇒ ค่าของหน่วยแรก) · วิธีจ่ายต่างกัน ⇒ varies (คำเตือน POLICY_VARIES_BY_UNIT)
+ * สรุปไม่ระบุหน่วย (มติ §15 W-3 · แก้ r3): ใช้เฉพาะผลของตัว resolve ของทะเบียนรายหน่วย (ไม่อ่านตาราง SettingValue ตรง — ห่วงโซ่ของคีย์เงินไม่มีชั้นร้าน) ·
+ * ทุกหน่วยตรงกัน (รวมค่าชั้น AGENT ที่ชนะทุกหน่วย) ⇒ ค่านั้น · ต่างกัน ⇒ ค่าของหน่วยแรก + varies (วิธีจ่ายต่าง ⇒ POLICY_VARIES_BY_UNIT)
  */
 async function policyOfAccount(g: Gate, a: Acc, now: Date): Promise<{ p: MoneyPolicy; source: Record<string, string>; varies: boolean }> {
   const units = a.unitIds.length ? a.unitIds.slice(0, 50) : [await ctxUnitOf(g, a, null)];
   const per = await Promise.all(units.map((u) => policyAt(g, a, now, u)));
-  const vals = { ...per[0].vals }, source = { ...per[0].source };
-  const diff = Object.keys(vals).filter((k) => per.some((x) => JSON.stringify(x.vals[k]) !== JSON.stringify(vals[k])));
-  if (diff.length) {
-    const rows = await g.db.settingValue.findMany({ where: { tenantId: g.tenantId, key: { in: diff }, effectiveFrom: { lte: now }, OR: [{ scope: "AGENT", scopeId: a.id }, { scope: "TENANT", scopeId: g.tenantId }] }, orderBy: { effectiveFrom: "desc" }, select: { key: true, scope: true, value: true } });
-    for (const k of diff) {
-      const hit = rows.find((r) => r.key === k && r.scope === "AGENT") ?? rows.find((r) => r.key === k && r.scope === "TENANT");
-      if (hit) { vals[k] = hit.value; source[k] = hit.scope; }
-    }
-  }
-  return { p: moneyPolicyOf(vals), source, varies: diff.includes(MONEY_SETTING_KEYS.method) };
+  const k = MONEY_SETTING_KEYS.method;
+  return { p: moneyPolicyOf(per[0].vals), source: per[0].source, varies: per.some((x) => JSON.stringify(x.vals[k]) !== JSON.stringify(per[0].vals[k])) };
 }
 
 // ═══════════════ บริการ §5.4 ═══════════════
