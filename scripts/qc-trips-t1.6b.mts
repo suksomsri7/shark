@@ -2457,7 +2457,7 @@ try {
   const vSnap = async (bid: string) => JSON.stringify([await q(`SELECT id, status, "amountSatang", "updatedAt" FROM "TripRefundRequest" WHERE "bookingId" = $1 ORDER BY id`, [bid]), await q(`SELECT id FROM "TripMoneyEvent" WHERE "bookingId" = $1 ORDER BY id`, [bid]), (await bk(bid)).paidSatang, (await bk(bid)).version]);
   const refUsed = (r: Rec) => r.ok === false && r.code === "IDEMPOTENCY_CONFLICT" && asRec(r.details)?.reason === "REFERENCE_ALREADY_USED";
   const REF_A = `VREF-A-${STAMP}`.toUpperCase();
-  await st("V1-1", "[บริการจริง] V1 บนรอบที่ร้านยกเลิก: v1 รับโอนเลขอ้างอิง A (ถอน + ยื่นใหม่) · ส่งซ้ำคีย์เดิม ⇒ replay · เลข A คีย์ใหม่บนการจองเดิม / v2 (การจองอื่น · ตัวพิมพ์เล็ก + ช่องว่างหน้าหลัง) / vw1 (หน่วยที่ 2 ของร้านเดียวกัน) ⇒ IDEMPOTENCY_CONFLICT REFERENCE_ALREADY_USED · ไม่มีแถวเงินใหม่ · คำขอคืนเปิดเดิมไม่ถูกถอน (แถวคำขอ/เงิน/รุ่นการจองไม่เปลี่ยนทุกไบต์) · ร้านอื่น (vx1) ใช้เลข A ได้ · ตัวควบคุมรอบปกติ (สังเกตแล้วตรึง): vn1 vn2 เลขเดียวกันรับทั้งสอง และเลข A บนรอบปกติรับ (พฤติกรรมเดิม · เงื่อนไข V1 ผูก shopCancelled) · ข้อความกล่อง depCancel.payRefUsed th/en", async () => {
+  await st("V1-1", "[บริการจริง] V1 บนรอบที่ร้านยกเลิก: v1 รับโอนเลขอ้างอิง A (ถอน + ยื่นใหม่) · ส่งซ้ำคีย์เดิม ⇒ replay · เลข A คีย์ใหม่บนการจองเดิม / v2 (การจองอื่น · ตัวพิมพ์เล็ก + ช่องว่างหน้าหลัง) / vw1 (หน่วยที่ 2 ของร้านเดียวกัน) ⇒ IDEMPOTENCY_CONFLICT REFERENCE_ALREADY_USED · ไม่มีแถวเงินใหม่ · คำขอคืนเปิดเดิมไม่ถูกถอน (แถวคำขอ/เงิน/รุ่นการจองไม่เปลี่ยนทุกไบต์) · ร้านอื่น (vx1) ใช้เลข A ได้ · รอบปกติ (ORACLE-EDIT OQ126): vn1 รับ · vn2 เลขเดียวกัน และเลข A บนรอบปกติ ⇒ REFERENCE_ALREADY_USED (กฎ V1 ขยายไปรอบปกติ) · ข้อความกล่อง depCancel.payRefUsed th/en", async () => {
     needFx("VR"); const bad: string[] = []; const obs: string[] = [];
     const k1 = `vpA${hex(6)}`; const a1 = await vPay(B("v1"), REF_A, k1); if (a1.ok !== true) bad.push(`v1 ครั้งแรก ${fmt(a1).slice(0, 100)}`);
     const op = (await reqs(B("v1").id)).filter((r) => OPEN_REQ.includes(String(r.status))); if (op.length !== 1 || (await reqRow(REQ.v1 ?? "")).status !== "WITHDRAWN") bad.push(`v1 ยื่นใหม่ ${fmt(op.map((r) => r.status))}`);
@@ -2470,9 +2470,12 @@ try {
     const x = await vPay(B("vx1"), REF_A); obs.push(`ร้านอื่น ${x.ok === true ? "รับ" : fmt(tags(x))}`); if (x.ok !== true) bad.push(`ร้านอื่น ${fmt(x).slice(0, 100)}`);
     const REF_N = `VREF-N-${STAMP}`.toUpperCase(); const n1 = await vPay(B("vn1"), REF_N), n2 = await vPay(B("vn2"), REF_N), n3 = await vPay(B("vn2"), REF_A);
     obs.push(`รอบปกติ เลขซ้ำ ${fmt([n1.ok, n2.ok === true ? "รับ" : tags(n2), n3.ok === true ? "รับ" : tags(n3)])}`);
-    if (n1.ok !== true || n2.ok !== true || n3.ok !== true) bad.push(`รอบปกติเปลี่ยนพฤติกรรม ${fmt([tags(n1), tags(n2), tags(n3)])}`);
-    const pd = stripComments(read(MOD + "money.ts")); if (!/if\s*\(\s*shopCancelled\s*&&[^\n]*referenceUsedOf\([^\n]*REFERENCE_ALREADY_USED/.test(pd)) bad.push("money.ts: เงื่อนไข V1 ไม่ผูก shopCancelled");
-    for (const [L, want] of [["th", "เลขอ้างอิงนี้ถูกบันทึกแล้ว"], ["en", "This transfer reference has already been recorded"]] as const) if ((L === "th" ? fth : fen)["depCancel.payRefUsed"] !== want) bad.push(`payRefUsed ${L}`);
+    // ORACLE-EDIT OQ126 ▸ มติเจ้าของ: กฎ V1 ขยายไปรอบปกติ (พนักงาน · กลุ่มโอน) ⇒ vn1 รับ · vn2 เลขซ้ำ / เลข A ⇒ REFERENCE_ALREADY_USED (เดิมตรึง "รับทั้งสาม") ◂
+    if (n1.ok !== true || !refUsed(n2) || !refUsed(n3)) bad.push(`รอบปกติ (OQ126 ต้องรับ/ปฏิเสธ/ปฏิเสธ) ${fmt([tags(n1), tags(n2), tags(n3)])}`);
+    // ORACLE-EDIT OQ126 ▸ เงื่อนไขไม่ผูก shopCancelled อย่างเดียวแล้ว: ตรวจว่ายังมี shopCancelled เป็นกิ่งหนึ่งของกฎ + กิ่ง STAFF·BANK (เดิมตรึง `if (shopCancelled && … referenceUsedOf`) ◂
+    const pd = stripComments(read(MOD + "money.ts")); if (!/const refRule = shopCancelled \|\| \(c\.actor\.kind === "STAFF" && tenderGroupOf\(v\.tender\) === "BANK"\);\s*if \(refRule && [^\n]*referenceUsedOf\([^\n]*REFERENCE_ALREADY_USED/.test(pd)) bad.push("money.ts: เงื่อนไข V1/OQ126 ไม่ตรง");
+    // ORACLE-EDIT OQ126 ▸ มติผู้คุม m1: ข้อความ payRefUsed บอกว่านับทั้งร้าน (รวมเงินหลังหมดเวลา) + ทำอะไรต่อ (เดิม "เลขอ้างอิงนี้ถูกบันทึกแล้ว" / "This transfer reference has already been recorded") ◂
+    for (const [L, want] of [["th", "เลขอ้างอิงนี้ถูกบันทึกในร้านแล้ว (รวมเงินที่รับหลังหมดเวลา) — ตรวจว่าเป็นการโอนครั้งเดียวกันหรือไม่"], ["en", "This transfer reference is already recorded in this shop (including late payments) — check whether it is the same transfer"]] as const) if ((L === "th" ? fth : fen)["depCancel.payRefUsed"] !== want) bad.push(`payRefUsed ${L}`);
     if (!/REFERENCE_ALREADY_USED["'][^\n]*depCancel\.payRefUsed/.test(stripComments(read("src/components/trips/BookingDialogs.tsx")))) bad.push("กล่องรับเงินไม่แสดง payRefUsed เมื่อ REFERENCE_ALREADY_USED");
     console.log(`    ℹ️ V1: ${obs.join(" · ")}`);
     ok(bad.length === 0, bad.join(" · "));
