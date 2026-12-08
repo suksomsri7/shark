@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Sans_Thai } from "next/font/google";
+import { headers } from "next/headers";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale } from "next-intl/server";
 import "./globals.css";
@@ -32,6 +33,16 @@ export const viewport: Viewport = {
 export default async function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
+  // TRIPS W1.5a ▸ หน้าจองสาธารณะ /book/*: proxy ตั้งหัวนี้ (และลบหัวที่ลูกค้าส่งมาเองทุกทาง) ⇒ <html lang> = ภาษาของหน้า · ไม่ห่อ NextIntlClientProvider
+  //   (หน้า /book ไม่มี client ที่ใช้ next-intl — ข้อความแอปไม่ต้องไปกับ HTML) · ไม่มีหัว ⇒ ทางเดิมด้านล่างทุกตัวอักษร ◂
+  const bookLocale = (await headers()).get("x-shark-book-locale");
+  if (bookLocale === "th" || bookLocale === "en") {
+    return (
+      <html lang={bookLocale} className={`${appSans.variable} h-full antialiased`}>
+        <body className="min-h-full flex flex-col">{children}</body>
+      </html>
+    );
+  }
   const locale = await getLocale();
   return (
     <html lang={locale} className={`${appSans.variable} h-full antialiased`}>

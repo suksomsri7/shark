@@ -9,21 +9,22 @@ import { BookCalendar } from "./BookCalendar";
 import { BookFull } from "./BookFull"; // TRIPS W1.4a ▸ ◂
 import { BookSection, BookUntranslated, shopLang } from "./BookContent";
 import { BookCancel, BookPrices, bookMoney } from "./BookPrices";
-import { BookSelectBottom, BookSelectPanel, BookSummaryPanel, type BookSelectData } from "./BookSelect";
+import { BookSelectAnchor, BookSelectBottom, BookSelectPanel, BookSummaryPanel, type BookSelectData } from "./BookSelect";
 import { BookShell } from "./BookShell";
-import { bookDateNames, bookGmtOffset, bookT } from "./book-i18n";
+import { bookDateNames, bookGmtOffset, bookLiveText, bookT } from "./book-i18n";
+import { BookLive, BookTzDevice, type BookLiveProps as LiveProps } from "./BookLive"; // TRIPS W1.5b ▸ ◂
 
 const CTA = "inline-flex min-h-12 items-center justify-center rounded-xl bg-[color:var(--color-accent)] px-5 text-base font-semibold text-[color:var(--color-accent-fg)] disabled:cursor-not-allowed disabled:opacity-50";
 const BADGE = "inline-flex w-fit items-center rounded-lg border px-2.5 py-1 text-sm font-medium group-data-[state=LOW]:border-dashed group-data-[state=LOW]:border-[color:var(--color-danger)] group-data-[state=LOW]:text-[color:var(--color-danger)]";
 
-const SLOT = "group flex flex-col gap-1.5 rounded-xl border p-3 data-[selected=true]:border-2 data-[selected=true]:border-[color:var(--color-accent)]";
-const PICK = "inline-flex min-h-11 w-fit max-w-full items-center rounded-lg border px-3 text-sm font-medium text-[color:var(--color-accent)] hover:border-[color:var(--color-accent)]";
+const SLOT = "group flex flex-col gap-1.5 rounded-xl border p-3 data-[selected=true]:border-2 data-[selected=true]:border-[color:var(--book-accent-line,var(--color-accent))]";
+const PICK = "inline-flex min-h-11 w-fit max-w-full items-center rounded-lg border px-3 text-sm font-medium text-[color:var(--book-accent-ink,var(--color-accent))] hover:border-[color:var(--color-accent)]";
 
 /**
  * select = แผงเลือกคน/รับส่ง/เสริม + สรุป + ถือที่ (W1.2 · มีเมื่อปุ่มจองเปิด) · ไม่มี ⇒ หน้าอ่านอย่างเดียวแบบ W1.1
  * closed = platform ปิดการถือของร้านนี้ (เวลาถือสั้นเกิน · มติ Y1) ⇒ แสดงแบบปิดจอง "ติดต่อร้าน"
  */
-export function BookProduct({ vm, carry, select, closed: closedByHold }: { vm: BookProductVM; carry: BookCarry; select?: BookSelectData | null; closed?: boolean }) {
+export function BookProduct({ vm, carry, select, closed: closedByHold, live }: { vm: BookProductVM; carry: BookCarry; select?: BookSelectData | null; closed?: boolean; live?: Omit<LiveProps, "text"> | null }) {
   const t = bookT(vm.locale);
   const names = bookDateNames(vm.locale);
   const shop = vm.shop.slug;
@@ -31,8 +32,11 @@ export function BookProduct({ vm, carry, select, closed: closedByHold }: { vm: B
   const sel = vm.selected;
   const chosen = sel?.slots.find((s) => s.selected) ?? null;
   const price = sel?.price ?? null;
-  /** มีรอบให้เลือกมากกว่า 1 ⇒ แสดงตัวเลือกรอบ และพาตัวอ้างรอบไปกับลิงก์สลับภาษา */
-  const multi = (sel?.slots.filter((s) => s.selectable).length ?? 0) > 1;
+  /** วันนั้นมีมากกว่า 1 รอบ ⇒ แสดงตัวเลือกรอบ (รอบที่ขายได้ทุกรอบกดเลือกได้ · W1.5b r6 T2) และพาตัวอ้างรอบไปกับลิงก์สลับภาษา */
+  const multi = (sel?.slots.length ?? 0) > 1;
+  // TRIPS W1.5b r6 T2 ▸ ลิงก์ปัก `t` ของรอบที่ขายไม่ได้ ⇒ ข้อความใต้ปุ่มตามสภาพจริงของรอบนั้น (ไม่ใช่ "ยังไม่เปิดจองออนไลน์") ◂
+  const pinned = chosen && !chosen.selectable && (chosen.state === "FULL" || chosen.state === "CLOSED" || chosen.state === "NOT_RUNNING") ? chosen : null;
+  const pinnedNote = pinned ? t(`cta.pinned.${pinned.state}`, { time: pinned.timeText, next: t(sel?.slots.some((s) => s.selectable) ? "cta.pinned.other" : "cta.pinned.date") }) : null;
   /** ร้านปิดปุ่มจองออนไลน์ / สินค้าที่ร้านต้องยืนยันก่อน (มติ R7 R8) ⇒ บอกให้ติดต่อร้าน */
   const closed = closedByHold === true || vm.cta.reason === "BOOKING_OFF" || vm.cta.reason === "SHOP_CONFIRMS";
   const view = { a: carry.a, m: vm.month, d: sel?.date ?? null, t: multi ? (chosen?.token ?? null) : null };
@@ -82,10 +86,13 @@ export function BookProduct({ vm, carry, select, closed: closedByHold }: { vm: B
             </p>
           ) : null}
 
-          {/* TRIPS W1.4a ▸ ก้อนรอบเต็มของวันที่ขอ (ทางเลือกเป็นลิงก์ · ไม่ต้องมี JS) ◂ */}
-          {vm.full ? <BookFull full={vm.full} locale={vm.locale} /> : null}
-          <BookCalendar vm={vm} carry={carry} />
-          {select ? <BookSelectPanel data={select} locale={vm.locale} /> : null}
+          {/* TRIPS W1.4a ▸ ก้อนรอบเต็มของวันที่ขอ (ทางเลือกเป็นลิงก์ · ไม่ต้องมี JS) ◂ · W1.5a G1: มีก้อน + แผงเลือก ⇒ #book-select ครอบตั้งแต่ก้อน */}
+          <BookSelectAnchor on={!!(vm.full && select)}>
+            {vm.full ? <BookFull full={vm.full} locale={vm.locale} /> : null}
+            <BookCalendar vm={vm} carry={carry} />
+            {live ? <BookLive {...live} text={bookLiveText(vm.locale)} /> : null}
+            {select ? <BookSelectPanel data={select} locale={vm.locale} anchor={!vm.full} /> : null}
+          </BookSelectAnchor>
           {sel ? <BookPrices price={price} locale={vm.locale} /> : null}
           <BookSection testId="book-itinerary" title={t("product.itinerary")} value={vm.product.itinerary} locale={vm.locale} />
           <BookSection testId="book-includes" title={t("product.includes")} value={vm.product.includes} locale={vm.locale} />
@@ -117,13 +124,13 @@ export function BookProduct({ vm, carry, select, closed: closedByHold }: { vm: B
                       <div className="text-sm text-[color:var(--color-ink-soft)]">{t("slot.closesAt", { at: closeText(s.cutoffLocal) })}</div>
                       {s.from ? <div className="text-sm font-medium tabular-nums">{s.from.unitSatang === 0 ? t("pax.free") : t("slot.from", { amount: bookMoney(t, s.from.unitSatang) })}</div> : null}
                       {multi && s.selected ? (
-                        <div aria-current="true" className="text-sm font-semibold text-[color:var(--color-accent)]">
+                        <div aria-current="true" className="text-sm font-semibold text-[color:var(--book-accent-ink,var(--color-accent))]">
                           {t("slot.chosen")}
                         </div>
                       ) : null}
                       {multi && !s.selected && s.selectable && s.token ? (
-                        <a href={bookHref(shop, slug, { lang: carry.lang, a: carry.a, m: vm.month, d: sel.date, t: s.token })} className={PICK}>
-                          {t("slot.choose", { time: s.timeText })}
+                        <a href={bookHref(shop, slug, { lang: carry.lang, a: carry.a, m: vm.month, d: sel.date, t: s.token })} aria-label={t("slot.choose", { time: s.timeText })} className={PICK}>
+                          {t("slot.pick")}
                         </a>
                       ) : null}
                     </li>
@@ -156,7 +163,7 @@ export function BookProduct({ vm, carry, select, closed: closedByHold }: { vm: B
                   </p>
                 ) : (
                   <p data-testid="book-cta-note" className="text-sm text-[color:var(--color-ink-soft)]">
-                    {t("cta.notYet")}
+                    {pinnedNote ?? t("cta.notYet")}
                   </p>
                 )}
               </>
@@ -168,13 +175,14 @@ export function BookProduct({ vm, carry, select, closed: closedByHold }: { vm: B
             ) : null}
             <p data-testid="book-tz-note" className="break-words border-t pt-4 text-sm text-[color:var(--color-muted)]">
               {t("tz.note", { zone: vm.tz.name, offset: bookGmtOffset(vm.tz.offsetMin) })}
+              {live ? <BookTzDevice departAtMs={live.departAtMs} offsetMin={vm.tz.offsetMin} text={t("tz.device")} /> : null}
             </p>
           </div>
         </aside>
       </article>
 
       {/* แถบล่างติดจอ (จอเล็กกว่า xl): ราคาเริ่มต้นต่อคน + ปุ่มหลัก (ยังปิด) — เปลือกเว้นท้ายหน้าไว้แล้ว ไม่บังเนื้อหา */}
-      <div data-testid="book-bottom-bar" className="fixed inset-x-0 bottom-0 z-10 border-t bg-[color:var(--color-surface)] px-4 py-3 xl:hidden">
+      <div data-testid="book-bottom-bar" data-book-bottombar className="fixed inset-x-0 bottom-0 z-10 border-t bg-[color:var(--color-surface)] px-4 py-3 xl:hidden">
         {select ? <>{holdDate}<BookSelectBottom data={select} locale={vm.locale} /></> : (
         <div className="mx-auto flex w-full max-w-[1360px] items-center justify-between gap-3">
           <div className="min-w-0">

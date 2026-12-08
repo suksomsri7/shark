@@ -1,6 +1,7 @@
 // components/book/BookSelect.tsx — เลือกคน · รับส่ง · รายการเสริม + สรุปราคา + ปุ่มถือที่ (ภาพ 01ข · 19) · RUN TRIPS W1.2a
 // ทั้งเส้นใช้ได้โดยไม่มี JS: ปุ่ม − + = ปุ่มส่งของฟอร์ม GET (ฟอร์มละปุ่ม พาการเลือกทั้งหมดไปกับลิงก์) · รับส่ง/รายการเสริม = ฟอร์ม GET + ปุ่ม "คำนวณราคาใหม่"
 // · ถือที่ = <form action={server action}> (nonce + ยอดที่เห็น) · ยอดทุกตัวจาก VM (บริการราคา) — ไฟล์นี้ไม่คิดเงิน
+import type { ReactNode } from "react";
 import { bookHref } from "@/lib/platform/trips-public-core";
 import {
   selectionPeople,
@@ -35,6 +36,8 @@ export type BookSelectData = {
   seller: BookShopInfo;
   productSlug: string;
   holdAction: (formData: FormData) => void | Promise<void>;
+  /** TRIPS W1.5b ▸ ที่นั่งที่ขอ (ประเภทที่ใช้ที่นั่ง · คิดที่ platform `bookSeatsRequested`) — คำเตือน book-pax-over (จอไม่คำนวณ) ◂ */
+  requested: number;
 };
 
 const STEP = "inline-flex h-11 w-11 items-center justify-center rounded-xl border text-lg font-semibold disabled:cursor-not-allowed disabled:opacity-40";
@@ -48,17 +51,22 @@ function ageText(t: ReturnType<typeof bookT>, min: number | null, max: number | 
   return "";
 }
 
+/** เป้า #book-select (ฟอร์ม GET · ปุ่มแถบล่าง · URL หลังถือที่ไม่สำเร็จตอนปิด JS) — on ⇒ ครอบก้อนรอบเต็มถึงแผงเลือก ให้ลูกค้าเห็นเหตุก่อน (W1.5a G1) */
+export function BookSelectAnchor({ on, children }: { on: boolean; children: ReactNode }) {
+  return on ? <div id="book-select" className="flex min-w-0 flex-col gap-5">{children}</div> : <>{children}</>;
+}
+
 /** แผงเลือก (คอลัมน์หลัก): จำนวนคน · รับส่ง · รายการเสริม */
-export function BookSelectPanel({ data, locale }: { data: BookSelectData; locale: BookLocale }) {
+export function BookSelectPanel({ data, locale, anchor = true }: { data: BookSelectData; locale: BookLocale; anchor?: boolean }) {
   const t = bookT(locale);
   const o = data.options;
-  const path = bookHref(data.shop, data.productSlug);
+  const path = `${bookHref(data.shop, data.productSlug)}#book-select`;
   const people = selectionPeople(data.state);
   const qtyOf = (code: string): number => data.state.pax.find((p) => p.code === code)?.qty ?? 0;
   const extraOn = (ref: string): boolean => data.state.extras.some((x) => x.ref === ref);
   const paxOnly: BookSelection = { pax: data.state.pax, extras: [], zone: null };
   return (
-    <section data-testid="book-select" id="book-select" className="flex flex-col gap-5 rounded-2xl border bg-[color:var(--color-surface)] p-5">
+    <section data-testid="book-select" id={anchor ? "book-select" : undefined} className="flex flex-col gap-5 rounded-2xl border bg-[color:var(--color-surface)] p-5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-lg font-semibold">{t("select.title")}</h2>
         <span className="text-sm text-[color:var(--color-ink-soft)]">
@@ -112,6 +120,12 @@ export function BookSelectPanel({ data, locale }: { data: BookSelectData; locale
           })}
         </ul>
         <p className="text-sm text-[color:var(--color-muted)]">{t("select.maxSeats", { n: o.maxSeats })}</p>
+        {/* TRIPS W1.5b ▸ หนี้มติรอบ 7 ข้อ 2: ที่นั่งที่เลือก (ประเภทที่ใช้ที่นั่ง) เกินที่ว่างของรอบ ⇒ บอกก่อนกดถือที่ (ฝั่งเซิร์ฟเวอร์ · ไม่ต้องมี JS) ◂ */}
+        {data.requested > o.left ? (
+          <p data-testid="book-pax-over" className="rounded-xl border border-[color:var(--color-danger)] px-3 py-2 text-sm font-medium text-[color:var(--color-danger)]">
+            {t("full.short", { left: o.left, want: data.requested })}
+          </p>
+        ) : null}
       </div>
 
       {o.zones.length || o.extras.length ? (
@@ -217,7 +231,7 @@ export function BookSummaryPanel({ data, locale }: { data: BookSelectData; local
       {data.nonce ? (
         <form id={BOOK_HOLD_FORM_ID} action={data.holdAction} className="flex flex-col gap-2">
           <BookHidden q={{ ...data.base, ...selectionQuery(data.state), nonce: data.nonce, seen: String(s.totalSatang) }} />
-          <button data-testid="book-continue" type="submit" className={`${CTA} w-full`}>
+          <button data-testid="book-continue" data-book-hold type="submit" className={`${CTA} w-full aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}>
             {t("select.continue")}
           </button>
         </form>
@@ -248,7 +262,7 @@ export function BookSelectBottom({ data, locale }: { data: BookSelectData; local
         )}
       </div>
       {s && data.nonce ? (
-        <button type="submit" form={BOOK_HOLD_FORM_ID} className={`${CTA} shrink-0`}>
+        <button type="submit" form={BOOK_HOLD_FORM_ID} data-book-hold className={`${CTA} shrink-0 aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}>
           {t("select.continue")}
         </button>
       ) : (

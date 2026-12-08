@@ -19,7 +19,7 @@ export function BookSteps({ current, locale }: { current: BookStepKey; locale: B
         {BOOK_STEP_KEYS.map((k, i) => (
           <li key={k} aria-current={i === at ? "step" : undefined} className="flex flex-col gap-1">
             <span className={`h-1 rounded-full ${i <= at ? "bg-[color:var(--color-ink)]" : "bg-[color:var(--color-surface-3,#e5e7eb)]"}`} />
-            <span className={`truncate text-xs ${i === at ? "font-semibold" : "text-[color:var(--color-muted)]"}`}>{t(`steps.${k}`)}</span>
+            <span className={`text-sm ${i === at ? "break-words font-semibold" : "truncate text-[color:var(--color-muted)]"}`}>{t(`steps.${k}`)}</span>
           </li>
         ))}
       </ol>
@@ -63,7 +63,7 @@ export function BookLines({ lines, locale }: { lines: BookLineVM[]; locale: Book
               {l.kind === "VAT" ? t("summary.vat") : (l.label.text ?? "")}
             </span>
             {l.kind !== "VAT" && l.qty > 1 ? <span className="ml-1 text-[color:var(--color-muted)] tabular-nums">{t("summary.lineQty", { qty: l.qty, unit: bookMoney(t, l.unitSatang) })}</span> : null}
-            {l.passThrough ? <div className="text-xs text-[color:var(--color-muted)]">{t("price.passThrough")}</div> : null}
+            {l.passThrough ? <div className="text-sm text-[color:var(--color-muted)]">{t("price.passThrough")}</div> : null}
           </div>
           <span className="shrink-0 font-medium tabular-nums">{l.amountSatang === 0 ? t("pax.free") : bookMoney(t, l.amountSatang)}</span>
         </li>
@@ -73,13 +73,13 @@ export function BookLines({ lines, locale }: { lines: BookLineVM[]; locale: Book
 }
 
 /** กล่องผิดพลาด (รหัสในรายการเท่านั้น · ข้อความจากไฟล์ภาษา · ไม่มีรหัสดิบบนจอ) */
-export function BookError({ code, fields, locale, wait, contact }: { code: BookErrorCode; fields?: readonly BookFormField[]; locale: BookLocale; wait?: number; contact?: string }) {
+export function BookError({ id, code, fields, locale, wait, contact }: { id?: string; code: BookErrorCode; fields?: readonly BookFormField[]; locale: BookLocale; wait?: number; contact?: string }) {
   const t = bookT(locale);
   // T0.4d D1/G4: SLOT_BUSY = นาทีที่รอ (พารามิเตอร์ r ที่ตรวจแล้ว · ไม่มี ⇒ ไม่มีนาที) + ทางติดต่อร้าน (ไม่มีเบอร์/LINE ⇒ ตัดวลีติดต่อทั้งวลี)
   const busyKey = contact ? (wait ? "err.SLOT_BUSY" : "err.slotBusyLater") : wait ? "err.slotBusyBare" : "err.slotBusyLaterBare";
   const msg = code === "DONE" ? t("err.BUSY") : code === "SLOT_BUSY" ? t(busyKey, { minutes: wait ?? "", contact: contact ?? "" }) : t(`err.${code}`);
   return (
-    <div data-testid="book-error" data-code={code} role="alert" className="rounded-xl border border-[color:var(--color-danger)] bg-[color:var(--color-surface)] px-4 py-3 text-sm text-[color:var(--color-danger)]">
+    <div id={id} data-testid="book-error" data-code={code} role="alert" className="rounded-xl border border-[color:var(--color-danger)] bg-[color:var(--color-surface)] px-4 py-3 text-sm text-[color:var(--color-danger)]">
       <p>{msg}</p>
       {fields && fields.length ? <p className="mt-1 font-medium">{fields.map((f) => t(`field.${f}`)).join(" · ")}</p> : null}
     </div>

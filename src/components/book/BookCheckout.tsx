@@ -13,6 +13,7 @@ import { bookDateNames, bookT } from "./book-i18n";
 const CTA = "inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-[color:var(--color-accent)] px-5 text-base font-semibold text-[color:var(--color-accent-fg)]";
 const INPUT = "min-h-11 w-full rounded-xl border bg-[color:var(--color-surface)] px-3 text-base aria-[invalid=true]:border-2 aria-[invalid=true]:border-[color:var(--color-danger)]";
 
+export const BOOK_CHECKOUT_ERR_ID = "book-checkout-error"; // W1.5a: ช่องที่ผิดชี้กล่องผิดพลาดด้วย aria-describedby (ไม่ต้อง JS)
 type Frame = { brand: BookBrandVM; locale: BookLocale; homeHref: string; langHrefs: { th: string; en: string } };
 
 export function BookCheckout({
@@ -37,35 +38,35 @@ export function BookCheckout({
           <header className="flex flex-wrap items-baseline justify-between gap-2">
             <h1 className="text-2xl font-semibold">{t("checkout.title")}</h1>
             {/* เวลาที่ยืนยันได้จริง (เวลาหมดถือ − ระยะที่ใช้ยืนยันไม่ได้) ตัดสินในตัวโหลด (มติ Y1) · คีย์เดิม checkout.holdUntil ข้อความใหม่ "กรอกและยืนยันภายใน" */}
-            <p data-testid="book-hold-until" className="text-sm font-semibold text-[color:var(--color-accent)]">
+            <p data-testid="book-hold-until" className="text-sm font-semibold text-[color:var(--book-accent-ink,var(--color-accent))]">
               {t("checkout.holdUntil", { time: vm.confirmByLocal })}
             </p>
           </header>
-          {error ? <BookError code={error.code} fields={error.fields} locale={vm.locale} wait={error.wait} contact={bookReachText(vm.shop)} /> : null}
+          {error ? <BookError id={BOOK_CHECKOUT_ERR_ID} code={error.code} fields={error.fields} locale={vm.locale} wait={error.wait} contact={bookReachText(vm.shop)} /> : null}
           <form action={action} className="flex flex-col gap-4 rounded-2xl border bg-[color:var(--color-surface)] p-5">
             <BookHidden q={{ nonce: vm.form.nonce, seen: String(vm.summary.totalSatang), lang: vm.locale }} />
             <label className="flex flex-col gap-1.5">
               <span className="text-sm font-medium">{t("checkout.name")}</span>
-              <input data-testid="book-booker-name" name="name" type="text" required maxLength={100} autoComplete="name" aria-invalid={bad("name") ? "true" : undefined} className={INPUT} />
+              <input data-testid="book-booker-name" name="name" type="text" required maxLength={100} autoComplete="name" aria-invalid={bad("name") ? "true" : undefined} aria-describedby={bad("name") ? BOOK_CHECKOUT_ERR_ID : undefined} className={INPUT} />
             </label>
             <label className="flex flex-col gap-1.5">
               <span className="text-sm font-medium">{t("checkout.phone")}</span>
-              <input data-testid="book-booker-phone" name="phone" type="tel" required maxLength={30} autoComplete="tel" inputMode="tel" aria-invalid={bad("phone") ? "true" : undefined} className={INPUT} />
+              <input data-testid="book-booker-phone" name="phone" type="tel" required maxLength={30} autoComplete="tel" inputMode="tel" aria-invalid={bad("phone") ? "true" : undefined} aria-describedby={bad("phone") ? BOOK_CHECKOUT_ERR_ID : undefined} className={INPUT} />
             </label>
             <label className="flex flex-col gap-1.5">
               <span className="text-sm font-medium">{t("checkout.email")}</span>
-              <input data-testid="book-booker-email" name="email" type="email" maxLength={200} autoComplete="email" aria-invalid={bad("email") ? "true" : undefined} className={INPUT} />
+              <input data-testid="book-booker-email" name="email" type="email" maxLength={200} autoComplete="email" aria-invalid={bad("email") ? "true" : undefined} aria-describedby={bad("email") ? BOOK_CHECKOUT_ERR_ID : undefined} className={INPUT} />
             </label>
             <p className="text-sm text-[color:var(--color-muted)]">{t("checkout.noAccount")}</p>
             <div data-testid="book-legal" className="flex flex-col gap-2 rounded-xl border p-3 text-sm text-[color:var(--color-ink-soft)]">
               <p>{t("checkout.legal")}</p>
               <p data-testid="book-privacy">{t("checkout.privacy")}</p>
-              <p data-testid="book-terms-version" className="text-xs text-[color:var(--color-muted)]">
+              <p data-testid="book-terms-version" className="text-sm text-[color:var(--color-muted)]">
                 {t("checkout.termsVersion", { v: vm.legal.termsVersion || BOOK_TERMS_VERSION })}
               </p>
             </div>
             <label className="flex min-h-11 cursor-pointer items-start gap-3">
-              <input data-testid="book-accept" name="accept" value="on" type="checkbox" required className="mt-1 h-5 w-5 shrink-0" aria-invalid={error?.code === "ACCEPT_REQUIRED" ? "true" : undefined} />
+              <input data-testid="book-accept" name="accept" value="on" type="checkbox" required className="mt-1 h-5 w-5 shrink-0" aria-invalid={error?.code === "ACCEPT_REQUIRED" ? "true" : undefined} aria-describedby={error?.code === "ACCEPT_REQUIRED" ? BOOK_CHECKOUT_ERR_ID : undefined} />
               <span className="text-sm">{t("checkout.accept")}</span>
             </label>
             <button data-testid="book-pay-submit" type="submit" className={CTA}>

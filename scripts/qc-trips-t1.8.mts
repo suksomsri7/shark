@@ -27,7 +27,7 @@ import { isDeepStrictEqual } from "node:util";
 import pg from "pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import { changedOnlyByMainMerge, fromMainMerge } from "./trips-main-merge.mjs";
-import { fromW14b2Lane, w14b2ControlOk } from "./trips-lane-w14b2.mjs"; // ORACLE-EDIT W1.4b2 รอบ 6 (ถดถอยเลน): ไฟล์ของใบ W1.4b2 บนเลน l2 ไม่ใช่ของใบนี้
+import { fromW14b2Lane, w14b2ControlOk } from "./trips-lane-w14b2.mjs"; import { fromW15Lane } from "./trips-lane-w15.mjs"; /* ORACLE-EDIT W1.5a รอบ 0 (ผู้เขียนข้อสอบ · คู่ fromW14b2Lane): ไฟล์ของใบ W1.5a บนเลน l2 ในงบ §2.1 */ // ORACLE-EDIT W1.4b2 รอบ 6 (ถดถอยเลน): ไฟล์ของใบ W1.4b2 บนเลน l2 ไม่ใช่ของใบนี้
 import { fromT16a2Lane } from "./trips-lane-t16a2.mjs"; // ORACLE-EDIT T1.6a2 (ผู้เขียนข้อสอบ · มติ a2-1 A5): ไฟล์ของใบ T1.6a2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ [a2] ของ T1.6 §1 + A5 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromT16bLane } from "./trips-lane-t16b.mjs"; // ORACLE-EDIT T1.6b1 รอบ 1 (ผู้เขียนข้อสอบ · มติรอบ 2 ข.4): ไฟล์ของใบ T1.6b1 บนเลน (ในงบ §8.1 + มติรอบ 3–4 · ไฟล์ข้อสอบของใบ) ไม่ใช่ของใบนี้ — ตัวควบคุมในตัวช่วย
 import { fromT19Lane } from "./trips-lane-t19.mjs"; // ORACLE-EDIT T1.9a รอบ 1 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.9a บนเลน l3 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ T1.9 เท่านั้น (ตัวควบคุมในตัวช่วย)
@@ -395,7 +395,7 @@ try {
   const BASE = git(["merge-base", "HEAD", "session/trips"]).trim() || tip;
   const same = (f: string) => !!tip && git(["diff", "--name-only", tip, "--", f]).trim() === "" && git(["ls-files", "--others", "--exclude-standard", "--", f]).trim() === "" && git(["ls-files", "--", f]).trim() !== "";
   const changedFiles = () => [...new Set([...git(["diff", "--name-only", BASE, "--", "prisma", "src", "next.config.ts", "scripts/fitness.mts", "scripts/trips-fixture.mts", "scripts/seed-trips-qc.mts"]).split("\n"),
-    ...git(["ls-files", "--others", "--exclude-standard", "--", "prisma", "src"]).split("\n")].filter(Boolean))].filter((f) => !same(f) && !fromMainMerge(ROOT, f) && !changedOnlyByMainMerge(ROOT, BASE, f) && !fromW14b2Lane(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT16bLane(ROOT, f) /* ORACLE-EDIT T1.6b1 รอบ 1 (ข.4) */ && !fromT19Lane(ROOT, f) && !fromA14Lane(ROOT, f)); // ORACLE-EDIT W1.4b2 รอบ 6: ไฟล์ของ W1.4b2 ในงบ (หลังรวม T1.8a เข้าเลน l2)
+    ...git(["ls-files", "--others", "--exclude-standard", "--", "prisma", "src"]).split("\n")].filter(Boolean))].filter((f) => !same(f) && !fromMainMerge(ROOT, f) && !changedOnlyByMainMerge(ROOT, BASE, f) && !fromW14b2Lane(ROOT, f) && !fromW15Lane(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT16bLane(ROOT, f) /* ORACLE-EDIT T1.6b1 รอบ 1 (ข.4) */ && !fromT19Lane(ROOT, f) && !fromA14Lane(ROOT, f)); // ORACLE-EDIT W1.4b2 รอบ 6: ไฟล์ของ W1.4b2 ในงบ (หลังรวม T1.8a เข้าเลน l2)
   const numstat = (f: string): [number, number] => {
     const ns = git(["diff", "--numstat", BASE, "--", f]).trim().split(/\s+/);
     if (ns[0]) return [Number(ns[0]), Number(ns[1] || 0)];
@@ -405,7 +405,7 @@ try {
     const allowed = new Set(LIMITED.map(([f]) => f)); ok(w14b2ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย W1.4b2 ต้องปฏิเสธไฟล์นอกตาราง/เกินงบ"); // ORACLE-EDIT W1.4b2 รอบ 6
     const bad = changedFiles().filter((f) => !allowed.has(f));
     ok(bad.length === 0, `แตะไฟล์นอกขอบเขต: ${bad.slice(0, 6).join(", ")}`);
-    for (const [f, maxDel, maxAdd] of LIMITED) { if (same(f) || fromW14b2Lane(ROOT, f) || fromT16a2Lane(ROOT, f) || fromT19Lane(ROOT, f) || fromA14Lane(ROOT, f)) continue; /* ORACLE-EDIT W1.4b2 รอบ 6: ส่วนที่ต่างจาก session/trips เป็นของ W1.4b2 และอยู่ในงบ §2 ของ W1.4b2 */ const [add, del] = numstat(f); ok(add <= maxAdd && del <= maxDel, `${f}: +${add} −${del} (จำกัด +${maxAdd} −${maxDel})`); }
+    for (const [f, maxDel, maxAdd] of LIMITED) { if (same(f) || fromW14b2Lane(ROOT, f) || fromW15Lane(ROOT, f) || fromT16a2Lane(ROOT, f) || fromT19Lane(ROOT, f) || fromA14Lane(ROOT, f)) continue; /* ORACLE-EDIT W1.4b2 รอบ 6: ส่วนที่ต่างจาก session/trips เป็นของ W1.4b2 และอยู่ในงบ §2 ของ W1.4b2 */ const [add, del] = numstat(f); ok(add <= maxAdd && del <= maxDel, `${f}: +${add} −${del} (จำกัด +${maxAdd} −${maxDel})`); }
   });
   await st("S-2", "[code] ไม่มี migration · ไม่แตะ prisma/ · src/lib/core/** แตะได้เฉพาะ defs/trips.ts · ไม่มีคีย์สิทธิ์ใหม่ (permissions.ts ตรงกับ session/trips)", () => {
     const bad = changedFiles().filter((f) => f.startsWith("prisma/") || (f.startsWith("src/lib/core/") && f !== DEFS));

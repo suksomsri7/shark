@@ -14,6 +14,9 @@ import { quoteBookSelection } from "@/lib/platform/trips-book";
 import { bookErrorParam, parseBookSelection, selectionParamsOf } from "@/lib/platform/trips-book-core";
 import { bookRequestFromHeaders, openBookProduct } from "@/lib/platform/trips-public";
 import { parseBookQuery, parseBookSlot } from "@/lib/platform/trips-public-core";
+import { bookSelectHref, selectionQuery } from "@/lib/platform/trips-book-core"; // TRIPS W1.5b ▸ ลิงก์ของตัวเกาะที่ว่างสด ◂
+import { bookLiveRefOf, bookLiveSig } from "@/lib/platform/trips-public";
+import { bookHref, bookLiveDepartMs, bookLiveHref, bookSeatsRequested } from "@/lib/platform/trips-public-core";
 import { startBookHoldAction } from "../../actions";
 
 export const dynamic = "force-dynamic";
@@ -73,9 +76,21 @@ export default async function BookProductPage(props: Props) {
     }
     if (q.ok) {
       const state = (!error || error.code !== "INVALID" ? parseBookSelection(params) : null) ?? { pax: [], extras: [], zone: null };
-      select = { options: q.options, summary: q.summary, state, nonce: q.summary ? q.nonce : null, error, base, shop: vm.shop.slug, seller: q.shop, productSlug: vm.product.slug, holdAction: startBookHoldAction.bind(null, shop, productSlug) };
+      select = { options: q.options, summary: q.summary, state, requested: bookSeatsRequested(state.pax, q.options.pax), nonce: q.summary ? q.nonce : null, error, base, shop: vm.shop.slug, seller: q.shop, productSlug: vm.product.slug, holdAction: startBookHoldAction.bind(null, shop, productSlug) };
     } else if (q.code === "RATE_LIMITED") return <BookRateLimited />;
     else if (q.code === "UNAVAILABLE" && q.reason === "HOLD_TOO_SHORT") closed = true;
   }
-  return <BookProduct vm={vm} carry={r.carry} select={select} closed={closed} />;
+  // TRIPS W1.5b ▸ ตัวเกาะที่ว่างสด: ลิงก์สด/ลายเซ็นจากวัน·รอบที่หน้าแสดงจริง (VM · ไม่ใช่ query ดิบ) + ลิงก์ทางเลือกเมื่อรอบที่ดูใช้ไม่ได้ (ใบ §1.3 ข้อ 1 · 6) ◂
+  const shown = vm.selected?.slots.find((s) => s.selected) ?? null;
+  const sig = vm.selected ? bookLiveSig(vm, bookLiveRefOf(vm)) : null;
+  const people = parseBookSelection(selectionParamsOf(sp));
+  const day = { lang: r.carry.lang, a: r.carry.a, m: vm.month, d: vm.selected?.date ?? null };
+  const dayHref = bookHref(vm.shop.slug, vm.product.slug, day);
+  const referrer = r.carry.a ? `&a=${encodeURIComponent(r.carry.a)}` : ""; // N7: bookSelectHref ไม่พา `a` ⇒ ต่อท้ายเอง (ตาราง §1.3 ข้อ 6 · ลิงก์อื่นพาผ่าน bookHref)
+  const fullHref = people?.pax.length ? `${bookSelectHref(vm.shop.slug, { productSlug: vm.product.slug, query: { ...(r.carry.lang ? { lang: r.carry.lang } : {}), m: vm.month, d: day.d ?? "", ...(shown?.token ? { t: shown.token } : {}), ...selectionQuery(people) } }, "SOLD_OUT")}${referrer}` : dayHref;
+  // N3: รอบที่ดูไม่มี token (รอบซ้ำกันในวัน) ⇒ ไม่วางตัวเกาะ — endpoint จะตัดสินด้วยสภาพวันแล้วรีเฟรชย้ายรอบเงียบ ๆ · N2: ลิงก์สดพาภาษาของหน้า
+  const live = vm.selected && sig && shown?.token !== null
+    ? { href: bookLiveHref(vm.shop.slug, vm.product.slug, { m: vm.month, d: vm.selected.date, t: shown?.token ?? null, lang: vm.locale }), sig, time: shown?.timeText ?? "", departAtMs: bookLiveDepartMs(vm), goneHrefs: { FULL: fullHref, CLOSED: dayHref, NOT_RUNNING: dayHref, PAST: bookHref(vm.shop.slug, vm.product.slug, { ...day, d: null }) } }
+    : null;
+  return <BookProduct vm={vm} carry={r.carry} select={select} closed={closed} live={live} />;
 }

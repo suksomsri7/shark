@@ -24,7 +24,7 @@ import { isDeepStrictEqual } from "node:util";
 import pg from "pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import { fromT18Lane, t18ControlOk } from "./trips-lane-t18.mjs"; // ORACLE-EDIT (T1.8a รอบ 3 · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.8 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §3 ของ T1.8 เท่านั้น
-import { fromW14b2Lane } from "./trips-lane-w14b2.mjs"; // ORACLE-EDIT W1.4b2 รอบ 6 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ W1.4b2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ W1.4b2 เท่านั้น (ตัวควบคุมในตัวช่วย)
+import { fromW14b2Lane } from "./trips-lane-w14b2.mjs"; import { fromW15Lane } from "./trips-lane-w15.mjs"; /* ORACLE-EDIT W1.5a รอบ 0 (ผู้เขียนข้อสอบ · คู่ fromW14b2Lane): ไฟล์ของใบ W1.5a บนเลน l2 ในงบ §2.1 */ // ORACLE-EDIT W1.4b2 รอบ 6 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ W1.4b2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ W1.4b2 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromT16a2Lane } from "./trips-lane-t16a2.mjs"; // ORACLE-EDIT T1.6a2 (ผู้เขียนข้อสอบ · มติ a2-1 A5): ไฟล์ของใบ T1.6a2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ [a2] ของ T1.6 §1 + A5 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromT19Lane } from "./trips-lane-t19.mjs"; // ORACLE-EDIT T1.9a รอบ 1 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.9a บนเลน l3 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ T1.9 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromA14Lane } from "./trips-lane-a14.mjs"; // ORACLE-EDIT A1.4a1 รอบ 1 (ผู้เขียนข้อสอบ · มติ §11): ไฟล์ของใบ A1.4a1 บนเลน l4 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในตาราง/งบ §5.2 ของ A1.4 เท่านั้น (ตัวควบคุมในตัวช่วย)
@@ -340,6 +340,8 @@ try {
   const compFiles = walk(COMP);
   const appFiles = walk(APP);
   const uiSrc = [...compFiles, ...appFiles].map((f) => stripComments(read(f))).join("\n");
+  const W15B_LIVE = "src/components/book/BookLive.tsx"; // ORACLE-EDIT W1.5b OE-1 (มติรอบ 8 · ใบ W1.5 §4.3): ตัวเกาะที่ว่างสดมีกฎแทนของตัวเอง (qc-trips-w1.5b C-2) — ชื่อไฟล์ตรงตัว · ยกเว้นเฉพาะ regex new Date( / Date.now(
+  const uiSrcNoLive = [...compFiles, ...appFiles].filter((f) => f !== W15B_LIVE).map((f) => stripComments(read(f))).join("\n");
   const needOwn = () => { const miss = OWN.filter((f) => !existsSync(join(ROOT, f))); ok(miss.length === 0, `ไฟล์ของใบยังไม่ครบ: ${miss.slice(0, 4).join(", ")}${miss.length > 4 ? ` (+${miss.length - 4})` : ""}`); };
   await st("S-1", "ไฟล์เจ้าของครบ: trips-public-core · trips-public · public-catalog · หน้า [shop] · [shop]/t/[productSlug] · not-found · book-i18n · book.json ×2 · คอมโพเนนต์ src/components/book/Book*.tsx", () => {
     needOwn();
@@ -442,7 +444,11 @@ try {
       ok(!/\bvm\b|\bbrand\b|\bshop\b|publicThemeStyle|logoUrl/.test(c), `${name} อ้างข้อมูลร้าน/ตราสินค้า`);
     }
     ok(/<BookNotFound\s*\/>/.test(stripComments(read(PAGE_NF))), "not-found.tsx ต้องเป็น <BookNotFound /> ไม่มี prop");
-    const extra = [...appFiles, ...(existsSync(join(ROOT, APP)) ? readdirSync(join(ROOT, APP), { recursive: true }).map(String) : [])].filter((f) => /(^|\/)(loading|route)\.(tsx|ts)$/.test(f));
+    // ORACLE-EDIT W1.5b (มติรอบ 11 · แบบ OE-5/OE-6): ยกเว้น endpoint ที่ว่างสด path ตรงตัวเท่านั้น (ทั้งรูป src/app/book/… และรูปสัมพัทธ์ของ readdir) · route/loading อื่นใต้ app/book ยังแดง
+    const W15B_ROUTE_REL = "[shop]/t/[productSlug]/live/route.ts";
+    const special = (fs: string[]) => fs.filter((f) => /(^|\/)(loading|route)\.(tsx|ts)$/.test(f) && f !== W15B_ROUTE_REL && f !== `${APP}/${W15B_ROUTE_REL}`);
+    eq(special([W15B_ROUTE_REL, `${APP}/${W15B_ROUTE_REL}`, "[shop]/t/[productSlug]/live/loading.tsx", "[shop]/x/route.ts", `${APP}/[shop]/t/[productSlug]/live/route.tsx`, "[shop]/t/[productSlug]/route.ts"]).length, 4, "ตัวควบคุม ORACLE-EDIT W1.5b (route อื่นยังแดง)");
+    const extra = special([...appFiles, ...(existsSync(join(ROOT, APP)) ? readdirSync(join(ROOT, APP), { recursive: true }).map(String) : [])]);
     ok(extra.length === 0, `ห้ามมี loading/route ใต้ app/book: ${extra.join(", ")}`);
   });
   await st("S-6", "ไฟล์ฐานของใบ: ไม่มี $transaction · ไม่มี checkRateLimitDb( / checkRateLimitDbMany( · ไม่มี console.* · ไม่มีคำว่า \"unknown\" เป็นค่าถัง · public-catalog ไม่ import prisma ตรงและไม่มีคำสั่งเขียน", () => {
@@ -461,7 +467,8 @@ try {
   await st("S-7", "จอ: ไม่คิดเงิน/ไม่จัดรูปเงินเอง (toFixed · toLocaleString · parseFloat · Intl.NumberFormat · Satang / 100) · ใช้ formatBaht · ไม่มี dangerouslySetInnerHTML · ไม่มี new Date( ในคอมโพเนนต์", () => {
     needOwn();
     for (const [re, what] of [[/\.toFixed\(/, "toFixed"], [/\.toLocaleString\(/, "toLocaleString"], [/parseFloat\(/, "parseFloat"], [/Intl\.NumberFormat/, "Intl.NumberFormat"], [/Satang\s*[/*+-]\s*\d|Satang\s*[*+]\s*\w/, "คิดเลขกับ Satang"],
-      [/dangerouslySetInnerHTML/, "dangerouslySetInnerHTML"], [/new Date\(/, "new Date("], [/Date\.now\(/, "Date.now"]] as const) ok(!re.test(uiSrc), `จอมี ${what}`);
+      [/dangerouslySetInnerHTML/, "dangerouslySetInnerHTML"], [/new Date\(/, "new Date("], [/Date\.now\(/, "Date.now"]] as const) ok(!re.test(what === "new Date(" || what === "Date.now" ? uiSrcNoLive : uiSrc), `จอมี ${what}`); // OE-1: 2 regex นี้ไม่ครอบ BookLive.tsx · regex อื่น (เงิน · dangerouslySetInnerHTML) ครอบทั้ง uiSrc
+    ok(uiSrcNoLive.split("\n").length === uiSrc.split("\n").length - (compFiles.includes(W15B_LIVE) ? stripComments(read(W15B_LIVE)).split("\n").length : 0), "ตัวควบคุม OE-1: ตัดได้เฉพาะ BookLive.tsx");
     ok(/formatBaht\(/.test(uiSrc), "จอไม่ใช้ formatBaht");
     ok(/publicThemeStyle\(/.test(uiSrc), "จอไม่ใช้ publicThemeStyle (ตราสินค้า)");
     ok(/\blang=\{/.test(uiSrc), "ไม่มี lang={locale} ที่กล่องหน้า");
@@ -775,7 +782,8 @@ try {
     const sub = (await q<{ id: string }>(`SELECT id FROM "TripPaxType" WHERE "productId" = $1 UNION SELECT id FROM "TripExtra" WHERE "productId" = $1 UNION SELECT id FROM "TripOption" WHERE "productId" = $1`, [seedRacha?.id])).map((r) => r.id);
     noInternal(vm, [...seedIds, ...deps, ...sub], "หน้าสินค้า");
     // ORACLE-EDIT (W1.4a มติ D10): VM หน้าสินค้ามีช่องบังคับ `full` (ก้อนรอบเต็ม | null) เพิ่มจากใบ W1.4
-    eq(Object.keys(vm).sort(), ["cta", "full", "locale", "month", "nextMonth", "prevMonth", "product", "requestedUnavailable", "selected", "shop", "today", "tz", "weeks"], "คีย์ VM");
+    // ORACLE-EDIT (W1.5b มติรอบ 9): VM หน้าสินค้ามีช่อง `requested` (ใบ W1.5 §3.1) — รับคีย์นี้ตัวเดียว · คีย์อื่นที่เพิ่ม/ขาดยังแดง
+    eq(Object.keys(vm).sort(), ["cta", "full", "locale", "month", "nextMonth", "prevMonth", "product", "requested", "requestedUnavailable", "selected", "shop", "today", "tz", "weeks"], "คีย์ VM");
     eq(Object.keys(asRec(vm.shop) ?? {}).sort(), ["brandColor", "brandFg", "logoUrl", "name", "slug"], "คีย์ shop");
   });
   await st("SD-10", "ตัวโหลดไม่เขียนฐาน: TripLinkStat / ถังอัตรา / AuditLog / OutboxEvent ของร้าน seed เท่าเดิมหลังทุกข้อ SD", async () => {

@@ -21,7 +21,7 @@ import { isDeepStrictEqual } from "node:util";
 import pg from "pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import { fromT18Lane, t18ControlOk } from "./trips-lane-t18.mjs"; // ORACLE-EDIT (T1.8a รอบ 3 · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.8 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §3 ของ T1.8 เท่านั้น
-import { fromW14b2Lane } from "./trips-lane-w14b2.mjs"; // ORACLE-EDIT W1.4b2 รอบ 6 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ W1.4b2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ W1.4b2 เท่านั้น (ตัวควบคุมในตัวช่วย)
+import { fromW14b2Lane } from "./trips-lane-w14b2.mjs"; import { fromW15Lane } from "./trips-lane-w15.mjs"; /* ORACLE-EDIT W1.5a รอบ 0 (ผู้เขียนข้อสอบ · คู่ fromW14b2Lane): ไฟล์ของใบ W1.5a บนเลน l2 ในงบ §2.1 */ // ORACLE-EDIT W1.4b2 รอบ 6 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ W1.4b2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ W1.4b2 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromT16a2Lane } from "./trips-lane-t16a2.mjs"; // ORACLE-EDIT T1.6a2 (ผู้เขียนข้อสอบ · มติ a2-1 A5): ไฟล์ของใบ T1.6a2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ [a2] ของ T1.6 §1 + A5 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromT16bLane } from "./trips-lane-t16b.mjs"; // ORACLE-EDIT T1.6b1 รอบ 1 (ผู้เขียนข้อสอบ · มติรอบ 2 ข.4): ไฟล์ของใบ T1.6b1 บนเลน (ในงบ §8.1 + มติรอบ 3–4 · ไฟล์ข้อสอบของใบ) ไม่ใช่ของใบนี้ — ตัวควบคุมในตัวช่วย
 import { fromT19Lane } from "./trips-lane-t19.mjs"; // ORACLE-EDIT T1.9a รอบ 1 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.9a บนเลน l3 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ T1.9 เท่านั้น (ตัวควบคุมในตัวช่วย)
@@ -980,20 +980,20 @@ try {
   });
   await st("S-6", `ขอบเขต (เทียบ ${BASE_SHA} · ไม่นับ ledger/ · ไฟล์ข้อสอบนี้ · probe ของนักล่า · ไฟล์ที่ตรง session/trips): แตะได้เฉพาะไฟล์ใบสั่ง §2`, () => {
     needBuilt();
-    const ch = changedSinceBase(["."]).filter((f) => !f.startsWith("ledger/") && !notOurs(f) && !withinRuling(f) && !sameAsSession(f) && !t16Allowed(f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT16bLane(ROOT, f) /* ORACLE-EDIT T1.6b1 รอบ 1 (ข.4) */ && !fromT19Lane(ROOT, f) && !fromA14Lane(ROOT, f)); // ORACLE-EDIT S-6 (มติ Z1 Z4) · ORACLE-EDIT (T1.8a รอบ 3) · ORACLE-EDIT T1.6 (C9): คง t16Allowed คู่กัน (รวมเลน รอบ 4)
+    const ch = changedSinceBase(["."]).filter((f) => !f.startsWith("ledger/") && !notOurs(f) && !withinRuling(f) && !sameAsSession(f) && !t16Allowed(f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f) && !fromW15Lane(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT16bLane(ROOT, f) /* ORACLE-EDIT T1.6b1 รอบ 1 (ข.4) */ && !fromT19Lane(ROOT, f) && !fromA14Lane(ROOT, f)); // ORACLE-EDIT S-6 (มติ Z1 Z4) · ORACLE-EDIT (T1.8a รอบ 3) · ORACLE-EDIT T1.6 (C9): คง t16Allowed คู่กัน (รวมเลน รอบ 4)
     ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); 
     eq(ch.filter((f) => !OWNED.has(f)), [], "ไฟล์นอกขอบเขต");
     // ORACLE-EDIT S-6 (ข้อสอบหลัง r2): positive control ของตัวตรึง — ไฟล์ที่เปลี่ยนหลัง c25f03185 (ไฟล์ข้อสอบนี้) ตัวตรวจ diff ต้องเห็น · ไฟล์ของผู้คุมทั้งสองยังตรง pin
     ok(hasRef(SUPERVISOR_PIN) && !gitOk(["diff", "--quiet", SUPERVISOR_PIN, "--", ORACLE_FILE]), "ตัวตรวจ diff เทียบ pin ไม่เห็นไฟล์ที่เปลี่ยน (positive control)");
     // ORACLE-EDIT S-6 (ผู้คุม 15 พ.ย.): หลังใบนี้รับแล้ว ใบถัดไปแก้ไฟล์ข้อสอบเหล่านี้ได้ (W1.2a มติ R15 แก้ qc-trips-t0.1.mts) — ไฟล์ที่ตรงกับ session/trips ถือว่ารับแล้ว · ในเลน ไฟล์ที่ต่างทั้งจาก pin และจาก session/trips ยังถูกจับ
-    eq([...SUPERVISOR_FILES].filter((f) => !supervisorPinned(f) && !sameAsSession(f) && !t16Allowed(f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f) && !fromA14Lane(ROOT, f)), [], "ไฟล์ของผู้คุมเปลี่ยนหลัง pin"); // ORACLE-EDIT (T1.8a รอบ 3): t0.1 (D-3) · a1.1 (ขอบเขตเห็นไฟล์ T1.8) แก้ด้วย ORACLE-EDIT ของใบ T1.8 (T18_ORACLE) · ORACLE-EDIT T1.6 (C9): คง t16Allowed คู่กัน (รวมเลน รอบ 4)
+    eq([...SUPERVISOR_FILES].filter((f) => !supervisorPinned(f) && !sameAsSession(f) && !t16Allowed(f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f) && !fromW15Lane(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f) && !fromA14Lane(ROOT, f)), [], "ไฟล์ของผู้คุมเปลี่ยนหลัง pin"); // ORACLE-EDIT (T1.8a รอบ 3): t0.1 (D-3) · a1.1 (ขอบเขตเห็นไฟล์ T1.8) แก้ด้วย ORACLE-EDIT ของใบ T1.8 (T18_ORACLE) · ORACLE-EDIT T1.6 (C9): คง t16Allowed คู่กัน (รวมเลน รอบ 4)
   });
   await st("S-7", "ไม่แตะไฟล์ต้องห้าม: modules/{trips,ticket,pos,hotel,rooms,dorm,booking,queue,account,party,crm,member} · agency/{entry,identity-core,accounts,accounts-core,tokens,agent-side} · platform/agent-auth · core/settings · core/{db,scope,audit,outbox,session,rbac} · prisma · app · components · messages · scripts", () => {
     needBuilt();
     const forb = ["trips", "ticket", "pos", "hotel", "rooms", "dorm", "booking", "queue", "account", "party", "crm", "member"].map((m) => `src/lib/modules/${m}`)
       .concat(["entry", "identity-core", "accounts", "accounts-core", "tokens", "agent-side"].map((f) => `${AG_DIR}/${f}.ts`))
       .concat(["src/lib/platform/agent-auth.ts", "src/lib/core/settings", "src/lib/core/db.ts", "src/lib/core/scope.ts", "src/lib/core/audit.ts", "src/lib/core/outbox.ts", "src/lib/core/session.ts", "src/lib/core/rbac.ts", "prisma", "src/app", "src/components", "src/messages", "scripts"]);
-    const t = changedSinceBase(forb).filter((f) => !notOurs(f) && !withinRuling(f) && !sameAsSession(f) && !t16Allowed(f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT16bLane(ROOT, f) /* ORACLE-EDIT T1.6b1 รอบ 1 (ข.4) */ && !fromT19Lane(ROOT, f) && !fromA14Lane(ROOT, f)); // ORACLE-EDIT S-7 (มติ Z1 Z4) · ORACLE-EDIT (T1.8a รอบ 3) · ORACLE-EDIT T1.6 (C9): คง t16Allowed คู่กัน (รวมเลน รอบ 4)
+    const t = changedSinceBase(forb).filter((f) => !notOurs(f) && !withinRuling(f) && !sameAsSession(f) && !t16Allowed(f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f) && !fromW15Lane(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT16bLane(ROOT, f) /* ORACLE-EDIT T1.6b1 รอบ 1 (ข.4) */ && !fromT19Lane(ROOT, f) && !fromA14Lane(ROOT, f)); // ORACLE-EDIT S-7 (มติ Z1 Z4) · ORACLE-EDIT (T1.8a รอบ 3) · ORACLE-EDIT T1.6 (C9): คง t16Allowed คู่กัน (รวมเลน รอบ 4)
     ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); 
     eq(t, [], "ไฟล์ต้องห้ามที่เปลี่ยน");
   });

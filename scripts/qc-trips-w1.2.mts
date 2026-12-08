@@ -29,7 +29,7 @@ import { isDeepStrictEqual } from "node:util";
 import pg from "pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import { fromT18Lane, t18ControlOk } from "./trips-lane-t18.mjs"; // ORACLE-EDIT (T1.8a รอบ 3 · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.8 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §3 ของ T1.8 เท่านั้น
-import { fromW14b2Lane } from "./trips-lane-w14b2.mjs"; // ORACLE-EDIT W1.4b2 รอบ 6 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ W1.4b2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ W1.4b2 เท่านั้น (ตัวควบคุมในตัวช่วย)
+import { fromW14b2Lane } from "./trips-lane-w14b2.mjs"; import { fromW15Lane } from "./trips-lane-w15.mjs"; /* ORACLE-EDIT W1.5a รอบ 0 (ผู้เขียนข้อสอบ · คู่ fromW14b2Lane): ไฟล์ของใบ W1.5a บนเลน l2 ในงบ §2.1 */ // ORACLE-EDIT W1.4b2 รอบ 6 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ W1.4b2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ W1.4b2 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromT16a2Lane } from "./trips-lane-t16a2.mjs"; // ORACLE-EDIT T1.6a2 (ผู้เขียนข้อสอบ · มติ a2-1 A5): ไฟล์ของใบ T1.6a2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ [a2] ของ T1.6 §1 + A5 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromT19Lane } from "./trips-lane-t19.mjs"; // ORACLE-EDIT T1.9a รอบ 1 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.9a บนเลน l3 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ T1.9 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromT16bLane } from "./trips-lane-t16b.mjs"; // ORACLE-EDIT T1.6b2 รอบ 1 (มติรอบ 11): ไฟล์ของ T1.6b2 บนเลน l1 (ในงบ b2 · ตัวควบคุมในตัวช่วย) ไม่ใช่การแตะของ W1.2
@@ -715,10 +715,16 @@ try {
   const compFiles = walk(COMP);
   const appFiles = walk(APP);
   const uiSrc = [...compFiles, ...appFiles].map((f) => stripComments(read(f))).join("\n");
+  const W15B_LIVE = "src/components/book/BookLive.tsx"; // ORACLE-EDIT W1.5b OE-2/OE-3 (มติรอบ 8 · ใบ W1.5 §4.3): ตัวเกาะที่ว่างสดมีกฎแทนของตัวเอง (qc-trips-w1.5b C-2) — ชื่อไฟล์ตรงตัว · ยกเว้นเฉพาะ new Date( / Date.now( (S-6) และ fetch( (S-7)
+  const uiSrcNoLive = [...compFiles, ...appFiles].filter((f) => f !== W15B_LIVE).map((f) => stripComments(read(f))).join("\n");
   const needOwn = () => { const miss = OWN.filter((f) => !existsSync(join(ROOT, f))); ok(miss.length === 0, `ไฟล์ของใบยังไม่ครบ: ${miss.join(", ")}`); };
   await st("S-1", "ไฟล์เจ้าของครบ: trips-book-core · trips-book · modules/trips/public-booking · app/book/[shop]/actions.ts · c/[basket]/page.tsx · my/[token]/page.tsx · ไม่มี loading/route/error ใต้ app/book", () => {
     needOwn();
-    const extra = (existsSync(join(ROOT, APP)) ? readdirSync(join(ROOT, APP), { recursive: true }).map(String) : []).filter((f) => /(^|\/)(loading|route|error)\.(tsx|ts)$/.test(f));
+    // ORACLE-EDIT W1.5b (มติรอบ 11 · แบบ OE-5/OE-6): ยกเว้น endpoint ที่ว่างสด path ตรงตัวเท่านั้น · route อื่น/loading/error ใต้ app/book ยังแดง
+    const W15B_ROUTE_REL = "[shop]/t/[productSlug]/live/route.ts";
+    const special = (fs: string[]) => fs.filter((f) => /(^|\/)(loading|route|error)\.(tsx|ts)$/.test(f) && f !== W15B_ROUTE_REL);
+    eq(special([W15B_ROUTE_REL, "[shop]/t/[productSlug]/live/loading.tsx", "[shop]/t/[productSlug]/live/error.tsx", "[shop]/x/route.ts", "[shop]/t/[productSlug]/live/route.tsx"]).length, 4, "ตัวควบคุม ORACLE-EDIT W1.5b (route อื่นยังแดง)");
+    const extra = special(existsSync(join(ROOT, APP)) ? readdirSync(join(ROOT, APP), { recursive: true }).map(String) : []);
     ok(extra.length === 0, `ห้ามมี loading/route/error ใต้ app/book: ${extra.join(", ")}`);
   });
   await st("S-2", `ชื่อที่ส่งออกครบ: core ${BCORE_NAMES.length} ชื่อ · platform ${BSVC_FNS.length} ฟังก์ชัน · facade บล็อก "// TRIPS W1.2 ▸" ไม่มี export * · BOOK_ERROR_CODES / BOOK_RES_STATES ตรงใบสั่ง`, () => {
@@ -743,10 +749,14 @@ try {
     // ORACLE-EDIT S-4 (ผู้คุม 19 พ.ย. · ใบสั่ง W1.3 §2 §3.2): หน้า/จอ/action ของ W1.3a import trips-self / trips-self-core ได้ (ยังห้าม prisma/modules/core)
     const PLAT = ["@/lib/platform/trips-public", "@/lib/platform/trips-public-core", "@/lib/platform/trips-book", "@/lib/platform/trips-book-core", "@/lib/platform/trips-self", "@/lib/platform/trips-self-core"];
     const UI_EXTRA = ["@/components/trips/trips-shared", "@/lib/branding/public", "@/messages/th/book.json", "@/messages/en/book.json"];
-    const allow = (s: string, ui: boolean) => s === "react" || s === "next" || s.startsWith("next/") || PLAT.includes(s) || (ui && UI_EXTRA.includes(s)) || s.startsWith("@/components/book/") || s.startsWith("./") || s.startsWith("../");
+    // ORACLE-EDIT W1.5a รอบ 1 (ผู้เขียนข้อสอบ · ใบ W1.5 §2.2 bookAccentOf ใช้ hexToRgb/contrastRatio ของ branding/color): จอ (components/book) import @/lib/branding/color ได้เฉพาะสัญลักษณ์บริสุทธิ์ W15_COLOR_OK · color.ts ต้องไม่มี import (ไม่ลากของฝั่งเซิร์ฟเวอร์/ข้อมูลร้าน)
+    const W15_COLOR = "@/lib/branding/color", W15_COLOR_OK = ["hexToRgb", "contrastRatio", "isHex", "relativeLuminance"]; // W1.5a
+    ok(!/^\s*import\b|\brequire\(|\bimport\(/m.test(stripComments(read("src/lib/branding/color.ts"))) && read("src/lib/branding/color.ts").length > 0, "src/lib/branding/color.ts มี import (ไม่บริสุทธิ์แล้ว) — W1.5a");
+    const allow = (s: string, ui: boolean) => s === "react" || s === "next" || s.startsWith("next/") || PLAT.includes(s) || (ui && UI_EXTRA.includes(s)) || (ui && s === W15_COLOR) || s.startsWith("@/components/book/") || s.startsWith("./") || s.startsWith("../"); // W1.5a: + branding/color (จอเท่านั้น)
     const bad: string[] = [];
-    for (const [files, ui] of [[appFiles, false], [compFiles, true]] as const)
-      for (const f of files) for (const m of stripComments(read(f)).matchAll(/from\s+["']([^"']+)["']/g)) if (!allow(m[1] ?? "", ui)) bad.push(`${basename(dirname(f))}/${basename(f)} ← ${m[1]}`);
+    const scanImports = (text: string, ui: boolean, label: string): string[] => { const out: string[] = []; for (const m of text.matchAll(/import\s+(?:type\s+)?(\{[^}]*\}|[\w*\s,]+?)\s+from\s+["']([^"']+)["']|from\s+["']([^"']+)["']/g)) { const spec = m[2] ?? m[3] ?? ""; if (!allow(spec, ui)) out.push(`${label} ← ${spec}`); else if (spec === W15_COLOR) { const names = (m[1] ?? "").replace(/[{}]/g, "").split(",").map((x) => x.trim().split(/\s+as\s+/)[0]!.replace(/^type\s+/, "")).filter(Boolean); const extra = names.filter((n) => !W15_COLOR_OK.includes(n)); if (!m[1]?.startsWith("{") || extra.length) out.push(`${label} ← ${spec} {${extra.join(",") || "ไม่ใช่ named import"}}`); } } return out; }; // W1.5a
+    eq([scanImports(`import { contrastRatio, hexToRgb } from "@/lib/branding/color";`, true, "c").length, scanImports(`import { getBrandingTokens } from "@/lib/branding/color";`, true, "c").length, scanImports(`import C from "@/lib/branding/color";`, true, "c").length, scanImports(`import { isHex } from "@/lib/branding/color";`, false, "a").length, scanImports(`import { prisma } from "@/lib/core/db";`, true, "c").length], [0, 1, 1, 1, 1], "ตัวควบคุมตัวจับ import (W1.5a)");
+    for (const [files, ui] of [[appFiles, false], [compFiles, true]] as const) for (const f of files) bad.push(...scanImports(stripComments(read(f)), ui, `${basename(dirname(f))}/${basename(f)}`)); // W1.5a
     ok(bad.length === 0, `import ต้องห้ามใน app/book · components/book: ${bad.slice(0, 5).join(" · ")}`);
     const us = [...appFiles, ...compFiles].filter((f) => /["']use server["']/.test(read(f)));
     // ORACLE-EDIT S-4 (ผู้คุม 19 พ.ย. · ใบสั่ง W1.3 §2): 'use server' ได้สองไฟล์พอดี — actions.ts ของเส้นจอง + my/actions.ts ของ W1.3a (ไฟล์หลังตรวจละเอียดใน qc-trips-w1.3 S-2) · ส่วนที่เหลือของข้อนี้ตรวจ actions.ts ของ W1.2 ตามเดิม
@@ -778,7 +788,8 @@ try {
   await st("S-6", "จอไม่คิดเงิน/ไม่จัดรูปเงินเอง (toFixed · toLocaleString · parseFloat · Intl.NumberFormat · Satang [*/+-] · reduce( กับเงิน) · ไม่มี dangerouslySetInnerHTML · ไม่มี new Date( / Date.now ในจอและหน้า", () => {
     needOwn();
     for (const [re, what] of [[/\.toFixed\(/, "toFixed"], [/\.toLocaleString\(/, "toLocaleString"], [/parseFloat\(/, "parseFloat"], [/Intl\.NumberFormat/, "Intl.NumberFormat"], [/Satang\s*[/*+-]\s*[\w(]|[\w)]\s*[*+-]\s*\w*Satang\b/, "คิดเลขกับ Satang"],
-      [/\.reduce\(/, "reduce("], [/dangerouslySetInnerHTML/, "dangerouslySetInnerHTML"], [/new Date\(/, "new Date("], [/Date\.now\(/, "Date.now"]] as const) ok(!re.test(uiSrc), `จอ/หน้า มี ${what}`);
+      [/\.reduce\(/, "reduce("], [/dangerouslySetInnerHTML/, "dangerouslySetInnerHTML"], [/new Date\(/, "new Date("], [/Date\.now\(/, "Date.now"]] as const) ok(!re.test(what === "new Date(" || what === "Date.now" ? uiSrcNoLive : uiSrc), `จอ/หน้า มี ${what}`); // OE-2: 2 regex นี้ไม่ครอบ BookLive.tsx
+    ok(uiSrcNoLive.split("\n").length === uiSrc.split("\n").length - (compFiles.includes(W15B_LIVE) ? stripComments(read(W15B_LIVE)).split("\n").length : 0), "ตัวควบคุม OE-2: ตัดได้เฉพาะ BookLive.tsx");
     ok(/formatBaht\(/.test(uiSrc), "จอไม่ใช้ formatBaht");
   });
   await st("S-7", `data-testid ของใบครบ ${TESTIDS_W12.length} ตัว + แพตเทิร์น ${TESTID_PATTERNS_W12.join(" ")} · ฟอร์มยืนยัน/ถือที่เป็น <form action={…}> (ไม่มี fetch/onClick ส่งเอง) · หน้า my/c ตั้ง referrer no-referrer + robots noindex`, () => {
@@ -788,7 +799,7 @@ try {
     const missP = TESTID_PATTERNS_W12.filter((t) => !uiSrc.includes(`\`${t}\${`));
     ok(missP.length === 0, `ไม่มีแพตเทิร์น testid: ${missP.join(", ")}`);
     ok(/<form[^>]*action=\{/.test(uiSrc), "ไม่มี <form action={serverAction}>");
-    ok(!/\bfetch\(/.test(uiSrc), "จอมี fetch(");
+    ok(!/\bfetch\(/.test(uiSrcNoLive), "จอมี fetch("); // OE-3: ไม่ครอบ BookLive.tsx (กฎแทน: fetch( จุดเดียวจาก href ของ prop — qc-trips-w1.5b C-2)
     for (const f of [PAGE_CHECKOUT, PAGE_RES]) {
       const s = stripComments(read(f));
       // ORACLE-EDIT S-7 (ผู้คุม 19 พ.ย. · W1.3a มติ V1/V4): metadata referrer no-referrer ทำให้ฟอร์ม POST ปิด JS ส่ง Origin: null ⇒ Next ตีกลับ server action (500)

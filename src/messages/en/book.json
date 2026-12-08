@@ -42,7 +42,7 @@
     "CLOSED": "Closed",
     "FULL": "Full",
     "LOW": "{n} left",
-    "OPEN": "{n} seats"
+    "OPEN": "{n, plural, =1 {1 seat} other {{n} seats}}"
   },
   "legend": {
     "selected": "Selected date",
@@ -56,6 +56,7 @@
     "title": "Departures on this date",
     "from": "From {amount} per person",
     "choose": "Choose the {time} departure",
+    "pick": "Choose this departure",
     "chosen": "Selected departure",
     "more": "{n} more departures not shown",
     "count": "{n} trips"
@@ -86,12 +87,40 @@
     "noRefund": "After that, no refund",
     "until": "Cancel by {date} for a {pct}% refund"
   },
+  "live": {
+    "updated": "Seat numbers have been updated",
+    "changed": "Seat availability has changed since this page was shown. Update to see the latest numbers.",
+    "refresh": "Update numbers",
+    "alternatives": "See other departures and dates",
+    "gone": {
+      "FULL": "The departure you are viewing is now full",
+      "CLOSED": "This departure is no longer taking bookings",
+      "NOT_RUNNING": "This departure has been cancelled and will not run",
+      "PAST": "This date has passed, or this departure no longer exists"
+    },
+    "switched": "The {from} departure you were viewing {state} — this page now shows the {to} departure",
+    "was": {
+      "FULL": "is now full",
+      "CLOSED": "is closed for booking",
+      "NOT_RUNNING": "will not run",
+      "PAST": "is no longer available",
+      "CHANGED": "has changed"
+    }
+  },
   "tz": {
+    "device": "Your device is set to GMT{offset}",
     "note": "All times are shop local time ({zone} · GMT{offset})"
   },
   "cta": {
     "continue": "Continue to payment",
-    "notYet": "Online booking is not open yet — contact the shop to book"
+    "notYet": "Online booking is not open yet — contact the shop to book",
+    "pinned": {
+      "FULL": "The {time} departure is full — {next}",
+      "CLOSED": "The {time} departure is closed for booking — {next}",
+      "NOT_RUNNING": "The {time} departure will not run — {next}",
+      "other": "choose another departure above, or another date",
+      "date": "choose another date"
+    }
   },
   "unavailable": {
     "requested": "The date you picked is not open for booking. Showing the next available date."
@@ -134,8 +163,8 @@
     "12": "December"
   },
   "slotState": {
-    "OPEN": "{n} seats available",
-    "LOW": "{n} seats left",
+    "OPEN": "{n, plural, =1 {1 seat} other {{n} seats}} available",
+    "LOW": "{n, plural, =1 {1 seat} other {{n} seats}} left",
     "FULL": "Fully booked",
     "CLOSED": "Booking closed",
     "NOT_RUNNING": "Not running"
@@ -169,7 +198,7 @@
     "free": "Free",
     "closed": "Online booking is not open yet — please contact the shop",
     "choosePax": "Choose the number of travellers to see the total",
-    "left": "{n} seats left",
+    "left": "{n, plural, =1 {1 seat} other {{n} seats}} left",
     "surcharge": "+{amount}",
     "holdLimited": "This device has already held seats on this trip several times. Try again later or contact the shop {contact}",
     "holdUnavailable": "Seats can't be held right now. Try again later or contact the shop {contact}"
@@ -180,7 +209,7 @@
     "passThrough": "Includes {amount} collected on behalf of others",
     "holdNote": "We hold your seats for {min} minutes for you to enter your details and confirm the booking",
     "vat": "VAT",
-    "seats": "{n} seats",
+    "seats": "{n, plural, =1 {1 seat} other {{n} seats}}",
     "lineQty": "{qty} × {unit}"
   },
   "checkout": {
@@ -223,10 +252,10 @@
     "leftOne": "1 seat left",
     "holdDate": "Holding seats for {date}",
     "title": "This departure is full",
-    "short": "Only {left} seats left — you need {want}",
+    "short": "Only {left, plural, =1 {1 seat} other {{left} seats}} left — you need {want}",
     "want": "You need {want} · {left} left",
     "nearby": "Nearby dates with seats",
-    "left": "{n} seats left",
+    "left": "{n, plural, =1 {1 seat} other {{n} seats}} left",
     "choose": "Choose",
     "sameDay": "Other trips on the same day",
     "none": "No nearby dates have enough seats. Check the calendar or contact the shop: {contact}.",
@@ -258,7 +287,7 @@
     "expiredTitle": "Your hold has expired",
     "expiredWhen": "Seats were held until {time} on {date}",
     "expiredMoney": "No payment has been recorded for this booking, and the seats have been released.",
-    "expiredNowOpen": "The same departure has {n} seats left now",
+    "expiredNowOpen": "The same departure has {n, plural, =1 {1 seat} other {{n} seats}} left now",
     "expiredNowFull": "The same departure is now full",
     "expiredNowClosed": "The same departure is no longer taking bookings",
     "reholdSubmit": "Hold seats again and pay",

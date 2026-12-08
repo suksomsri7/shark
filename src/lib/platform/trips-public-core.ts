@@ -471,6 +471,8 @@ export type BookProductVM = {
   cta: { enabled: boolean; reason: BookCtaReason };
   /** TRIPS W1.4a ▸ ก้อนรอบเต็มของวันที่ขอ (`d` · ไม่ใช่วันที่หน้าเลือกแทน) — ไม่เต็ม/ไม่มี `d` ⇒ null ◂ */
   full: BookFullVM | null;
+  /** TRIPS W1.5b ▸ สภาพของวัน/รอบที่ขอ (`d` ในเดือนที่แสดง · `t`) คิดก่อนตัวโหลดเลือกแทน — ตัวเกาะที่ว่างสดใช้ตัดสิน (ใบ W1.5 §3.1) ◂ */
+  requested: { date: string; dayState: BookDayState; slotState: BookSlotState | null } | null;
 };
 /** เหตุที่ปุ่มจองปิด (W1.2 มติ R7 · R8) */
 export type BookCtaReason = null | "BOOKING_OFF" | "SHOP_CONFIRMS" | "UNAVAILABLE";
@@ -561,4 +563,42 @@ export function fullStateOf(i: { slots: readonly { left: number; saleBlock: stri
   if (open.every((s) => !(s.left > 0))) return true;
   const left = i.left ?? Math.max(...open.map((s) => (s.left > 0 ? s.left : 0)));
   return i.error === "SOLD_OUT" && i.want !== null && i.want > left;
+}
+
+// ═══════════════ TRIPS W1.5b ▸ ที่ว่างสดของหน้าสินค้า (ใบ W1.5 §1.3 §3.1) — จังหวะของตัวเกาะ BookLive + ตัวช่วยบริสุทธิ์ของลายเซ็น/ลิงก์สด ◂ ═══════════════
+export const BOOK_LIVE_POLL_SEC = 60;
+export const BOOK_LIVE_IDLE_POLLS = 30;
+export const BOOK_LIVE_ERROR_STOP = 3;
+export const BOOK_LIVE_REFRESH_GAP_SEC = 120;
+export const BOOK_LIVE_MISMATCH_STOP = 3;
+export const BOOK_LIVE_REVISIT_SEC = 15;
+export type BookLivePick = "OPEN" | "LOW" | "FULL" | "CLOSED" | "NOT_RUNNING" | "PAST" | "NONE";
+/** ข้อเท็จจริงที่ว่างที่หน้าแสดง (ทุกช่องวันของเดือน + ทุกรอบของวันที่เลือก) — ไม่มีราคา/ข้อความ/ภาษา ⇒ หน้า th และ en ได้ค่าเดียวกัน */
+export function bookLiveFactsOf(vm: Pick<BookProductVM, "weeks" | "selected">): string {
+  const days = vm.weeks.flat().flatMap((c) => (c ? [[c.date, c.state, c.left, c.departures, c.selectable]] : []));
+  const slots = vm.selected ? vm.selected.slots.map((s) => [s.token, s.state, s.left, s.selectable]) : null;
+  return JSON.stringify([days, vm.selected ? vm.selected.date : null, slots]);
+}
+/** สภาพของวัน/รอบที่ขอ (ก่อนตัวโหลดเลือกแทน) — ไม่ได้ขอวันในเดือนที่แสดง ⇒ null */
+export function bookLivePickOf(vm: Pick<BookProductVM, "requested">): BookLivePick | null {
+  return vm.requested ? (vm.requested.slotState ?? vm.requested.dayState) : null;
+}
+/** ลิงก์ของ endpoint สด `/book/<shop>/t/<slug>/live?m=&d=[&t=][&lang=]` (lang = ภาษาของหน้า ⇒ endpoint คิดตัวอ้างรอบด้วยภาษาเดียวกัน · N2) — ค่าที่ผิดรูปถูกตัดทีละตัว (ไม่สะท้อนค่าที่ไม่ผ่านการตรวจ) */
+export function bookLiveHref(shop: string, productSlug: string, q: { m: string; d: string; t: string | null; lang?: BookLocale | null }): string {
+  const parts = [isBookMonth(q.m) ? `m=${q.m}` : "", isBookYmd(q.d) ? `d=${q.d}` : "", typeof q.t === "string" && BOOK_SLOT_TOKEN_RE.test(q.t) ? `t=${q.t}` : "", isBookLocale(q.lang) ? `lang=${q.lang}` : ""].filter(Boolean);
+  return `/book/${encodeURIComponent(String(shop))}/t/${encodeURIComponent(String(productSlug))}/live${parts.length ? `?${parts.join("&")}` : ""}`;
+}
+/** เวลาออก (ms) ของรอบที่หน้าเลือก = วันที่ + "HH:MM" ของรอบ (เวลาร้าน) − ส่วนต่างเวลาร้าน ณ เวลาออก (VM คิดแล้ว) · ไม่มีรอบ/ผิดรูป ⇒ null */
+export function bookLiveDepartMs(vm: Pick<BookProductVM, "selected" | "tz">): number | null {
+  const s = vm.selected ? vm.selected.slots.find((x) => x.selected) : undefined;
+  const hm = s ? /^([01]\d|2[0-3]):([0-5]\d)/.exec(s.timeText) : null;
+  if (!vm.selected || !hm || !isBookYmd(vm.selected.date) || !Number.isFinite(vm.tz.offsetMin)) return null;
+  const d = vm.selected.date;
+  return Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10))) + (Number(hm[1]) * 60 + Number(hm[2]) - vm.tz.offsetMin) * 60_000;
+}
+/** ที่นั่งที่ขอของการเลือก = ผลรวมจำนวนของประเภทคนที่ใช้ที่นั่ง (W1.5b N9 · คำเตือน book-pax-over · จอไม่คำนวณ) */
+export function bookSeatsRequested(pax: readonly { code: string; qty: number }[], types: readonly { code: string; seat: boolean }[]): number {
+  let n = 0;
+  for (const p of pax) if (types.some((x) => x.code === p.code && x.seat)) n += p.qty;
+  return n;
 }

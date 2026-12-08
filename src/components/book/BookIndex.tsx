@@ -39,7 +39,7 @@ export function BookIndex({ vm, carry }: { vm: BookShopVM; carry: BookCarry }) {
                       {p.summary.text}
                     </span>
                   ) : null}
-                  <span className="mt-auto pt-2 text-sm font-medium text-[color:var(--color-accent)]">{t("index.view")}</span>
+                  <span className="mt-auto pt-2 text-sm font-medium text-[color:var(--book-accent-ink,var(--color-accent))]">{t("index.view")}</span>
                 </a>
               </li>
             ))}

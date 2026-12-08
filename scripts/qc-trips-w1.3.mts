@@ -29,7 +29,7 @@ import { createElement } from "react"; // ORACLE-EDIT L7 (ผู้คุม 19 
 import { renderToStaticMarkup } from "react-dom/server";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import { fromT18Lane, t18ControlOk } from "./trips-lane-t18.mjs"; // ORACLE-EDIT (T1.8a รอบ 3 · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.8 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §3 ของ T1.8 เท่านั้น
-import { fromW14b2Lane } from "./trips-lane-w14b2.mjs"; // ORACLE-EDIT W1.4b2 รอบ 6 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ W1.4b2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ W1.4b2 เท่านั้น (ตัวควบคุมในตัวช่วย)
+import { fromW14b2Lane } from "./trips-lane-w14b2.mjs"; import { fromW15Lane, w15BudgetOk } from "./trips-lane-w15.mjs"; /* ORACLE-EDIT W1.5a รอบ 3: + w15BudgetOk (ตัวควบคุม L10-1) */ /* ORACLE-EDIT W1.5a รอบ 0 (ผู้เขียนข้อสอบ · คู่ fromW14b2Lane): ไฟล์ของใบ W1.5a บนเลน l2 ในงบ §2.1 */ // ORACLE-EDIT W1.4b2 รอบ 6 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ W1.4b2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ W1.4b2 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromT16a2Lane } from "./trips-lane-t16a2.mjs"; // ORACLE-EDIT T1.6a2 (ผู้เขียนข้อสอบ · มติ a2-1 A5): ไฟล์ของใบ T1.6a2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ [a2] ของ T1.6 §1 + A5 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromT19Lane } from "./trips-lane-t19.mjs"; // ORACLE-EDIT T1.9a รอบ 1 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.9a บนเลน l3 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ T1.9 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromA14Lane } from "./trips-lane-a14.mjs"; // ORACLE-EDIT A1.4a1 รอบ 1 (ผู้เขียนข้อสอบ · มติ §11): ไฟล์ของใบ A1.4a1 บนเลน l4 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในตาราง/งบ §5.2 ของ A1.4 เท่านั้น (ตัวควบคุมในตัวช่วย)
@@ -598,6 +598,10 @@ try {
   const compFiles = walk(COMP);
   const selfComp = compFiles.filter((f) => /BookSelf/.test(basename(f)));
   const uiSrc = [PAGE_RES, ACTIONS, ...compFiles].map((f) => stripComments(read(f))).join("\n");
+  const W15B_LIVE = "src/components/book/BookLive.tsx"; // ORACLE-EDIT W1.5b OE-4 (มติรอบ 8 · ใบ W1.5 §4.3): ตัวเกาะที่ว่างสด — ชื่อไฟล์ตรงตัว · ยกเว้นเฉพาะ fetch( (dangerouslySetInnerHTML ยังครอบทั้ง uiSrc)
+  const uiSrcNoLive = [PAGE_RES, ACTIONS, ...compFiles].filter((f) => f !== W15B_LIVE).map((f) => stripComments(read(f))).join("\n");
+  const W15B_ROUTE = "src/app/book/[shop]/t/[productSlug]/live/route.ts"; // ORACLE-EDIT W1.5b OE-5: endpoint ที่ว่างสด — path ตรงตัว · loading/error ยังห้ามทุกที่ · route อื่นยังห้าม
+  const bookSpecial = (fs: string[]) => fs.filter((f) => /\/(route|loading|error)\.tsx?$/.test(f) && f !== W15B_ROUTE);
   const needOwn = () => { const miss = OWN.filter((f) => !existsSync(join(ROOT, f))); ok(miss.length === 0, `ยังไม่มีไฟล์: ${miss.join(", ")}`); };
   await st("S-1", `ไฟล์ของใบมีครบ: ${OWN.map((f) => basename(f)).join(" · ")} + จอ BookSelf*.tsx ≥ 1`, () => { needOwn(); ok(selfComp.length >= 1, "ไม่มี src/components/book/BookSelf*.tsx"); });
   await st("S-2", `trips-self-core ส่งออก ${SCORE_NAMES.length} ชื่อ · trips-self ส่งออก ${SSVC_FNS.join(" · ")} · actions ส่งออก ${ACTION_NAMES.join(" · ")} เท่านั้น ('use server') · facade มี TRIPS_PUBLIC_SELF_REASON`, () => {
@@ -648,9 +652,11 @@ try {
     // ORACLE-EDIT S-6 (ผู้คุม 19 พ.ย. รอบ 4 · มติ V1): ห้าม metadata referrer no-referrer (ฟอร์มปิด JS ส่ง Origin: null ⇒ 500) — กันรั่วด้วยหัว Referrer-Policy ของ proxy (ตรวจใน V1-1 · L10-1)
     ok(/robots\s*:\s*\{\s*index\s*:\s*false\s*,\s*follow\s*:\s*false\s*\}/.test(s) && !/referrer\s*:\s*["']no-referrer["']/.test(s), "ต้อง noindex และห้าม metadata referrer: no-referrer");
     ok(!/cookies\(\)[\s\S]{0,40}\.set\(|Set-Cookie/.test(uiSrc), "ห้ามตั้งคุกกี้");
-    ok(!/dangerouslySetInnerHTML/.test(uiSrc) && !/\bfetch\(/.test(uiSrc), "ห้าม dangerouslySetInnerHTML/fetch");
+    ok(!/dangerouslySetInnerHTML/.test(uiSrc) && !/\bfetch\(/.test(uiSrcNoLive), "ห้าม dangerouslySetInnerHTML/fetch"); // OE-4
+    ok(uiSrcNoLive.split("\n").length === uiSrc.split("\n").length - (compFiles.includes(W15B_LIVE) ? stripComments(read(W15B_LIVE)).split("\n").length : 0), "ตัวควบคุม OE-4: ตัดได้เฉพาะ BookLive.tsx");
     ok(/<form[^>]*action=\{/.test(selfComp.map((f) => read(f)).join("\n") + read(PAGE_RES)), "ไม่มี <form action={serverAction}> ในจอของใบ");
-    ok(!walk("src/app/book").some((f) => /\/(route|loading|error)\.tsx?$/.test(f)), "ห้าม route/loading/error ใต้ /book");
+    eq(bookSpecial([W15B_ROUTE, "src/app/book/[shop]/t/[productSlug]/live/loading.tsx", "src/app/book/[shop]/t/[productSlug]/live/error.tsx", "src/app/book/[shop]/x/route.ts", "src/app/book/[shop]/t/[productSlug]/live/route.tsx"]).length, 4, "ตัวควบคุม OE-5");
+    ok(bookSpecial(walk("src/app/book")).length === 0, "ห้าม route/loading/error ใต้ /book"); // OE-5: ยกเว้น path ตรงตัว W15B_ROUTE
   });
   await st("S-7", `data-testid ของใบครบ ${TESTIDS.length} ตัว`, () => {
     needOwn();
@@ -1768,7 +1774,10 @@ try {
     ok(/headers\.set\(\s*["']Referrer-Policy["']\s*,[^)]*(no-referrer|strict-origin-when-cross-origin)/.test(px), "proxy ไม่ตั้ง Referrer-Policy");
     const pg = read("src/app/book/[shop]/my/[token]/page.tsx");
     ok(/export const dynamic\s*=\s*["']force-dynamic["']/.test(pg), "หน้าไม่ใช่ force-dynamic");
-    eq(git(["diff", "--name-only", "session/trips", "--", NEXT_CONFIG, "src/proxy.ts"]).trim(), "", "แตะ next.config/proxy");
+    // ORACLE-EDIT W1.5a รอบ 3 (มติผู้คุมรอบ 5): src/proxy.ts ของใบ W1.5a บนเลน l2 ในงบ §2.1 (fromW15Lane: commit แล้ว · ในตาราง · ในงบ −3/+22) ไม่นับ — next.config ไม่ยกเว้นเลย · proxy นอกงบ/ยังไม่ commit ⇒ ยังแดง
+    const w15Px = (f: string) => f === "src/proxy.ts" && fromW15Lane(ROOT, f);
+    ok(!w15Px(NEXT_CONFIG) && !w15Px("next.config.ts") && !w15Px("next.config.mjs") && !w15BudgetOk("src/proxy.ts", 23, 0) && !w15BudgetOk("src/proxy.ts", 0, 4) && w15BudgetOk("src/proxy.ts", 22, 3), "ตัวควบคุม: ยกเว้นเฉพาะ src/proxy.ts ในงบ W1.5a (next.config/เกินงบ ⇒ ต้องไม่ยกเว้น)");
+    eq(git(["diff", "--name-only", "session/trips", "--", NEXT_CONFIG, "src/proxy.ts"]).split("\n").filter((f) => f && !w15Px(f)).join(","), "", "แตะ next.config/proxy");
   });
   groupLine("L10");
 
