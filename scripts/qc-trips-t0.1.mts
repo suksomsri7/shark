@@ -258,7 +258,7 @@ const ALL_RULES = Array.from({ length: 46 }, (_, i) => `W${String(i + 1).padStar
 const RUNTIME_RULES = ALL_RULES.filter((r) => !SETTINGS_RULES.includes(r));
 const PERCENT100 = ["trips.price.manualOverrideApprovalPct", "trips.price.costWarnMarginPct", "trips.pay.depositPct", "trips.pax.childPricePct", "trips.cancel.creditBonusPct", "trips.public.unpaidHoldMaxPct"]; // ORACLE-EDIT R-10 (ผู้คุม · T0.4c): X31 เป็นร้อยละ 0–100 ตามสัญญา §3.2
 const EFFECTIVE_DATED = ["trips.tax.vatRate", "trips.parkFee.table", "trips.parkFee.ageBands", "trips.dive.ratio", "trips.insurance.minSum", "trips.fx.rates"];
-const HIDDEN = ["trips.giftcard.invoiceAt", "trips.cancel.creditBonusPct", "trips.cancel.creditValidityMonths"];
+const HIDDEN = ["trips.giftcard.invoiceAt", "trips.cancel.creditBonusPct", "trips.cancel.creditValidityMonths", "trips.public.embedDomains"]; // ORACLE-EDIT W3.1 (ผู้คุม · OQ138): embedDomains ซ่อน PHASE_2 จน W3.2
 const SENS: Record<string, string> = { tax: "LEGAL", giftcard: "LEGAL", consumer: "LEGAL", pay: "MONEY", price: "MONEY", cash: "MONEY", pdpa: "PRIVACY", waiver: "PRIVACY" };
 const NEW_SCOPES = ["VESSEL", "PRODUCT", "DEPARTURE", "AGENT_TIER", "AGENT"];
 

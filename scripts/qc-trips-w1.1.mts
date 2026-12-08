@@ -173,6 +173,7 @@ const IP_PREFIX = "100.64.";
 
 // ═══════════════ pg ═══════════════
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 20 });
+let embedRowId: string | null = null; // ORACLE-EDIT W3.1 (ผู้คุม · OQ138): แถวโดเมนฝังของร้านชั่วคราว (ลบใน finally)
 const q = async <T extends pg.QueryResultRow = Rec>(sql: string, params: unknown[] = []) => (await pool.query<T>(sql, params)).rows;
 type ColRow = { column_name: string; data_type: string; udt_name: string; is_nullable: string; column_default: string | null };
 const colCache = new Map<string, ColRow[]>();
@@ -1778,10 +1779,13 @@ try {
   // ═══════════════ EM. โดเมนฝัง ═══════════════
   console.log("\n── EM: โดเมนฝัง → frame-ancestors (ตัวอ่านค่าตั้ง · ยังไม่ต่อหัว HTTP) ──");
   let embedErr = "";
+  // ORACLE-EDIT W3.1 (ผู้คุม · OQ138): trips.public.embedDomains ซ่อน PHASE_2 จน W3.2 (setSettings ตอบ NOT_YET_AVAILABLE) ⇒ ตั้งค่าด้วยแถว SettingValue ตรงฐาน (ร้านชั่วคราว · ลบใน finally) — ข้อยืนยันของ EM-1/EM-2 คงเดิม
+  let embedNotYet: Rec = {};
   try {
     if (!setupErr) {
-      const r = asRec(await S("setSettings")(U.oa, { tenantId: tA }, [{ key: "trips.public.embedDomains", scope: "UNIT", scopeId: uA, value: ["shop-a.example.com", "www.shop-a.example.com"] }], { ackLegalWarn: true })) ?? {};
-      if (r.ok !== true) embedErr = fmt(r);
+      embedNotYet = asRec(await S("setSettings")(U.oa, { tenantId: tA }, [{ key: "trips.public.embedDomains", scope: "UNIT", scopeId: uA, value: ["shop-a.example.com", "www.shop-a.example.com"] }], { ackLegalWarn: true })) ?? {};
+      embedRowId = `w11em_${Date.now().toString(36)}${randomBytes(3).toString("hex")}`;
+      await pool.query(`INSERT INTO "SettingValue" (id, "tenantId", key, scope, "scopeId", value, "updatedAt") VALUES ($1, $2, 'trips.public.embedDomains', 'UNIT', $3, $4::jsonb, NOW())`, [embedRowId, tA, uA, JSON.stringify(["shop-a.example.com", "www.shop-a.example.com"])]);
     }
   } catch (e) { embedErr = errMsg(e); }
   await st("EM-1", "หน่วยที่ตั้งโดเมน ⇒ frame-ancestors https://… ตามค่าตั้ง · หน่วยอื่นของร้านเดียวกัน/ร้านอื่น (ไม่ได้ตั้ง) ⇒ 'none' (ค่าตั้งไม่รั่วข้ามหน่วย/ร้าน)", async () => {
@@ -1789,6 +1793,8 @@ try {
     const a = await call("bookFramePolicy", { tenantId: tA, unitId: uA }), a2 = await call("bookFramePolicy", { tenantId: tA, unitId: uA2 }), b = await call("bookFramePolicy", { tenantId: tB, unitId: uB });
     const NONE = { frameAncestors: "frame-ancestors 'none'", domains: [] };
     eq([a, a2, b], [{ frameAncestors: "frame-ancestors https://shop-a.example.com https://www.shop-a.example.com", domains: ["shop-a.example.com", "www.shop-a.example.com"] }, NONE, NONE], "นโยบาย");
+    // ORACLE-EDIT W3.1 (ผู้คุม · OQ138): setSettings ของคีย์นี้ต้องตอบ NOT_YET_AVAILABLE (ซ่อนจน W3.2)
+    ok(embedNotYet.ok === false && JSON.stringify(embedNotYet).includes("NOT_YET_AVAILABLE"), `setSettings embedDomains: ${fmt(embedNotYet)}`);
   });
   await st("EM-2", "ปิดเมื่อไม่แน่ใจ: (ร้าน B, หน่วยของ A) · หน่วยไม่มีจริง · หน่วย BOOKING · หน่วยพัก · ร้านระงับ · input ขยะ ⇒ 'none' ไม่ throw · embedOriginAllowed กับโดเมนของหน่วย: ตรงตัวเท่านั้น", async () => {
     needDb(); ok(!embedErr, `ตั้งค่าตั้งไม่ได้: ${embedErr}`);
@@ -1809,6 +1815,7 @@ try {
     const reg = (await tryImport("@/lib/platform/trips-public").catch(() => ({ mod: null }))).mod?.registerBookLinkResolver;
     if (typeof reg === "function") (reg as AnyFn)(null);
   } catch { /* ยังไม่มีไฟล์ */ }
+  try { if (embedRowId) await pool.query(`DELETE FROM "SettingValue" WHERE id = $1`, [embedRowId]); } catch (e) { console.log(`  ⚠️ cleanup embed row: ${errMsg(e)}`); } // ORACLE-EDIT W3.1 (ผู้คุม · OQ138)
   try {
     if (usedClientKeys.length) await pool.query(`DELETE FROM "ChatRateBucket" WHERE key = ANY($1::text[])`, [[...new Set(usedClientKeys)].map((k) => `trips:book:none:${k}`)]);
     await cleanupTenants(tenantIds); await cleanupUsers();
