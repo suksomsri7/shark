@@ -759,9 +759,13 @@ try {
     const f = P("cancellationOf");
     const exp = (x: Money, Gr: number, Pr: number, a23: boolean, n = 1) => { const e = oCancel(x, Gr, Pr, a23); return { amountSatang: e.amount, clawbackSatang: e.clawback, commissionStatus: e.status, entry: e.amount === 0 ? null : { kind: "CANCELLATION", amountSatang: e.amount, idempotencyKey: `cxl:bk1:${n}`, bookingKind: "TRIP", bookingId: "bk1" } }; };
     const got = (x: Money, Gr: number, Pr: number, a23: boolean, n?: number) => { const r = callP(f, { ...money(x, "bk1"), refundNonPtSatang: Gr, refundPassThroughSatang: Pr, clawbackOnCancel: a23, ...(n ? { n } : {}) }); ok(r.ok === "RET", `throw: ${fmt(r)}`); return r.value; };
-    for (const [Gr, Pr, a23] of [[350_000, 120_000, true], [350_000, 120_000, false], [700_000, 120_000, true], [700_000, 120_000, false], [0, 120_000, true], [0, 120_000, false]] as const) eq(got(CASE, Gr, Pr, a23), exp(CASE, Gr, Pr, a23), `Gr ${Gr} A23 ${a23}`);
-    const pp = { ...CASE, payable: 120_000, C: 0, W: 0 }; eq(got(pp, 0, 120_000, true), exp(pp, 0, 120_000, true), "payable = P");
-    eq(got(CASE, 0, 0, false), exp(CASE, 0, 0, false), "ยอด 0 ⇒ entry null"); eq(R(R(got(CASE, 350_000, 120_000, true, 2)).entry).idempotencyKey, "cxl:bk1:2", "n 2");
+    // ORACLE-EDIT A1.6 R4 (มติผู้คุม A1.6 รอบ 1–3): ผลมีช่องใหม่ clawbackWhtSatang = A23 ? whtSatang : mulDivHalfUp(whtSatang, Gr, payable − P) (ไม่ขึ้นกับ gross-up) — ตรวจช่องเดิมทุกค่าเท่าเดิมก่อน แล้วจึงตรวจช่องใหม่ (คิดมือ: 50% เท็จ 1,575 · 50%/100%/0% จริง 3,150 · 100% เท็จ 3,150 · 0% เท็จ 0)
+    const cw = (x: Money, Gr: number, a23: boolean) => (a23 ? x.W : x.payable - x.P === 0 ? 0 : hu(x.W, Gr, x.payable - x.P));
+    const chk = (x: Money, Gr: number, Pr: number, a23: boolean, what: string) => { const g = R(got(x, Gr, Pr, a23)); const { clawbackWhtSatang, ...rest } = g; eq(rest, exp(x, Gr, Pr, a23), `${what} (ช่องเดิม)`); eq(clawbackWhtSatang, cw(x, Gr, a23), `${what} clawbackWhtSatang`); };
+    for (const [Gr, Pr, a23] of [[350_000, 120_000, true], [350_000, 120_000, false], [700_000, 120_000, true], [700_000, 120_000, false], [0, 120_000, true], [0, 120_000, false]] as const) chk(CASE, Gr, Pr, a23, `Gr ${Gr} A23 ${a23}`);
+    eq([350_000, 700_000, 0].flatMap((Gr) => [true, false].map((a) => cw(CASE, Gr, a))), [3_150, 1_575, 3_150, 3_150, 3_150, 0], "clawbackWht คิดมือ");
+    const pp = { ...CASE, payable: 120_000, C: 0, W: 0 }; chk(pp, 0, 120_000, true, "payable = P");
+    chk(CASE, 0, 0, false, "ยอด 0 ⇒ entry null"); eq(R(R(got(CASE, 350_000, 120_000, true, 2)).entry).idempotencyKey, "cxl:bk1:2", "n 2");
   });
   const item = (paxTypeId: string, qty: number, amount: number, vat = 0): Item => ({ kind: "SEAT", paxTypeId, qty, unitPriceMinor: Math.round(amount / qty), amountMinor: amount, amountSatang: amount, vatSatang: vat });
   const split = (items: Item[], qa: number, allot: string): Rec[] => {
