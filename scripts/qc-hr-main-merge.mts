@@ -27,7 +27,7 @@ const CHECKS: Def[] = [
   D("C1", "ten guards", "CG", "[live · control] rightful callers of shop A on their own system, after B's attempts: same answer, same tables written, same stored state for all ten (+ leave on behalf and self)"),
   D("Z1", "-", "CG", "residue none in both shops · limiter buckets of the fixture removed"),
 ];
-const P1_WANT: readonly [number, number] = [8, 22]; // set controls: 8 accepted · 22 refused (counted on e78c795e8)
+const P1_WANT: readonly [number, number] = [12, 25]; // ORACLE-EDIT (HR MAIN-MERGE-2 · controller) 8 Dec ▸ set controls: was 8 accepted · 22 refused (counted on e78c795e8) · + 4 accepted · 3 refused for the second merged origin/main commit ◂
 const R = makeRegistry(SUITE, "", CHECKS);
 if (ARGV.includes("--list")) { R.printList(); process.exit(0); }
 const { chk } = R;

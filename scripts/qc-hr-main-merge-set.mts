@@ -17,6 +17,7 @@ const H = "src/lib/modules/hr/";
 export const MM_MARK = "HR HF-TENANT ▸ merge port", MM_END = "◂", MM_OE = "ORACLE-EDIT (HR MAIN-MERGE";
 /** pinned commits: origin/main as merged · the merge commit · its first parent (session/hr before the merge) · the builder's head */
 export const MM_MAIN = "58c828d82aee6c342827bc3d2abc3c602c1a1981", MM_MERGE = "e0de81e7715c", MM_OURS = "222b68013793", MM_BUILD_HEAD = "e78c795e8";
+export const MM_MAIN2 = "cdaa9b39f2a2dbafb029cd67cb14f4d6f2d34062", MM_MERGE2 = "9abc83a9768917f5d48c72a44c355c19a7d35192", MM_MAINS: readonly string[] = [MM_MAIN, MM_MAIN2]; // ORACLE-EDIT (HR MAIN-MERGE-2 · controller) 8 Dec ▸ second merge of origin/main (home-page hotfix + HOME-SALES): both merged origin/main commits are pinned by full sha — no merge-base is read ◂
 export const MM_PORT: readonly string[] = [`${H}actions.ts`, `${H}payroll-actions.ts`];
 /** differs from both parents at the merge commit (git: diff ^1 ∩ diff ^2), minus the two port files */
 export const MM_RESOLVED: readonly string[] = [
@@ -56,7 +57,8 @@ export const mmSha16 = (s: string) => createHash("sha256").update(s).digest("hex
 export const MM_MAIN_DELETED: readonly string[] = ["apps/mobile/app/(app)/secretary/staff/invite.tsx"];
 /** (b) text-level: main's file = byte-equal to main's blob · both absent = main's deletion, only for a listed path (a V2 file deleted later is NOT main's) */
 export const mmMainTexts = (mainText: string | null, now: string | null, f = "") => (mainText === null ? now === null && MM_MAIN_DELETED.includes(f) : mainText === now);
-export const mmIsMainFile = (f: string) => !mmIsPort(f) && !(f in MM_MIG) && mmMainTexts(at(MM_MAIN, f), nowText(f), f);
+export const mmMainEither = (f: string, now: string | null) => MM_MAINS.some((rev) => mmMainTexts(at(rev, f), now, f)); // ORACLE-EDIT (HR MAIN-MERGE-2 · controller) 8 Dec ▸ (b) main's file = byte-equal to its blob at EITHER merged origin/main commit (58c828d82 · cdaa9b39f) ◂
+export const mmIsMainFile = (f: string) => !mmIsPort(f) && !(f in MM_MIG) && mmMainEither(f, nowText(f)); // ORACLE-EDIT (HR MAIN-MERGE-2 · controller) 8 Dec ▸ was: MM_MAIN only ◂
 /** (c) */
 export const mmIsResolved = (f: string) => MM_RESOLVED.includes(f) && nowText(f) !== null && nowText(f) === at(MM_MERGE, f);
 /** (d) */
@@ -96,6 +98,14 @@ export function mmControls(): { accepted: string[]; refused: string[]; problems:
   say(mmMainTexts(null, null, MM_MAIN_DELETED[0]), true, "main's deletion: the listed path, absent on both sides");
   say(mmMainTexts(at(MM_MAIN, `${H}lifecycle.ts`), null, `${H}lifecycle.ts`), false, "V2-only file deleted later passed off as main's deletion");
   say(at(MM_MAIN, MM_MAIN_DELETED[0]!) === null && at(MM_OURS, MM_MAIN_DELETED[0]!) !== null, true, "the listed deletion: on the first parent, not on origin/main");
+  { const f2 = "src/app/app/page.tsx", g2 = "scripts/qc-home-sales.mts", b2 = "src/lib/modules/approval/service.ts", t1 = at(MM_MAIN, f2), t2 = at(MM_MAIN2, f2), n2 = at(MM_MAIN2, g2); // ORACLE-EDIT (HR MAIN-MERGE-2 · controller) 8 Dec ◂
+    say(MM_MAINS.length === 2 && MM_MAINS.every((r) => /^[0-9a-f]{40}$/.test(r)) && t1 !== null && t2 !== null && t1 !== t2, true, "main-2: two full-sha pins · the sample is a file origin/main changed between them"); // ORACLE-EDIT (HR MAIN-MERGE-2 · controller) 8 Dec ◂
+    say(t2 !== null && mmMainEither(f2, t2), true, "main-2 file: byte-equal to origin/main cdaa9b39f"); // ORACLE-EDIT (HR MAIN-MERGE-2 · controller) 8 Dec ◂
+    say(t1 !== null && mmMainEither(f2, t1), true, "main-2 file: byte-equal to origin/main 58c828d82 (either commit)"); // ORACLE-EDIT (HR MAIN-MERGE-2 · controller) 8 Dec ◂
+    say(mmMainEither(f2, `${t2 ?? ""}\n// touched after the merge\n`), false, "main-2 file altered after the second merge"); // ORACLE-EDIT (HR MAIN-MERGE-2 · controller) 8 Dec ◂
+    say(at(MM_MAIN, g2) === null && n2 !== null && mmMainEither(g2, n2), true, "main-2 new file: byte-equal to origin/main cdaa9b39f"); // ORACLE-EDIT (HR MAIN-MERGE-2 · controller) 8 Dec ◂
+    say(mmMainEither(g2, `${n2 ?? ""}\n// touched after the merge\n`), false, "main-2 new file altered after the second merge"); // ORACLE-EDIT (HR MAIN-MERGE-2 · controller) 8 Dec ◂
+    say(mmMainEither(b2, at(MM_MERGE2, b2)), false, "file with V2 hunks + main-2 hunks at the second merge commit passed off as main's"); } // ORACLE-EDIT (HR MAIN-MERGE-2 · controller) 8 Dec ◂
   // (c) resolved
   for (const f of MM_RESOLVED) { const m = at(MM_MERGE, f), a = at(MM_OURS, f), b = at(MM_MAIN, f); if (m === null || m === a || m === b) problems.push(`${f}: not a both-sided file at the merge commit`); }
   say(MM_RESOLVED.length === 16, true, "resolved list = the 16 files differing from both parents");
