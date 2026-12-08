@@ -3,6 +3,7 @@
 //       OWNER และ STAFF ที่มีทั้งสองคีย์ ⇒ ok +1 แถวเหมือนเดิม · ปุ่ม «+ ลงเวลาแทน» (board.canClockFor) ตรงกับด่านของ action · ร้านอื่นไม่ถูกแตะ
 //   [H] (เมื่อมี HOME_BASE = next dev จาก scripts/qc-hr-walk-fix-run.sh) /app/calendar 200 + การ์ดปฏิเสธ สำหรับผู้ไม่มี calendar.event.read ·
 //       หน้าลงเวลา: ปุ่มตามด่าน · POST server action จริงของ clockAction โดยผู้ไม่มีสิทธิ์ ⇒ ไม่ใช่ 500 ไม่มีแถว · ผู้มีสิทธิ์ ⇒ +1 แถว
+//       [D3] สมาชิกไม่ผูกพนักงาน /app/me/hr → «กลับหน้าแรก» → /app 200 (เอกสาร + RSC) · ไม่มีการแก้โค้ด (main 1269774f4 แก้แล้ว)
 // ใช้: bash scripts/iso.sh bash scripts/qc-hr.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-hr-walk-fix.mts   (ส่วน A อย่างเดียว)
 //      ISO_MEM=10G bash scripts/iso.sh bash scripts/qc-hr.sh bash scripts/with-gate-lock.sh bash scripts/qc-hr-walk-fix-run.sh   (A + H ผ่านเซิร์ฟเวอร์ :3275)
 import { type Any, errText, qc4Env, makeFixtures, cleanupFx, residueOf, tagOf, isThai } from "./qc-hr-lib.mjs";
@@ -132,6 +133,13 @@ try {
       const r = await post(W.both, E3);
       chk("H6 both: POST server action clockAction ⇒ ไม่ใช่ 500 · +1 แถว", r.status < 500 && r.d === 1, "<500 Δ1", `${r.status} Δ${r.d}`);
     }
+    // [D3] เดิน x5-me-unlinked: สมาชิกไม่ผูกพนักงาน (none = STAFF ไม่มีคีย์) /app/me/hr → «กลับหน้าแรก» → /app (เอกสารเต็ม + RSC ของการนำทางฝั่ง client)
+    const me = await get("/app/me/hr", W.none);
+    chk("H7 none (ไม่ผูกพนักงาน): /app/me/hr 200 + การ์ดว่าง + ปุ่มกลับหน้าแรก", me.status === 200 && me.html.includes("hr-me-empty-home"), "200 hr-me-empty-home", `${me.status} btn=${me.html.includes("hr-me-empty-home")}`);
+    const home = await get("/app", W.none);
+    const rsc = await fetch(BASE + "/app", { headers: { cookie: W.none.cookie, rsc: "1", "next-url": "/app/me/hr" }, redirect: "manual" });
+    const rscBody = await rsc.text();
+    chk("H8 none: /app 200 หน้าแรกแบบจำกัด · RSC ของการกดกลับหน้าแรก 200 ไม่มี error digest", home.status === 200 && home.html.includes("home-limited") && rsc.status === 200 && !/"digest"/.test(rscBody), "200 home-limited · rsc 200", `${home.status} limited=${home.html.includes("home-limited")} rsc=${rsc.status} digest=${/"digest"/.test(rscBody)}`);
   } else console.log("ℹ️ ไม่มี HOME_BASE — ข้ามส่วน H (รันผ่าน scripts/qc-hr-walk-fix-run.sh)");
   chk("A6 ร้าน B ไม่ถูกแตะ (แถวลงเวลาเหมือนเดิมทุกไบต์)", (await snapB()) === B0, "same", "changed");
 } catch (e) {
