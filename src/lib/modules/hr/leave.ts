@@ -27,6 +27,7 @@ import { hrScopeOf, unitTargetOf } from "./scope";
 import { employeeUnitsOf, leaveTargetOf } from "./scope"; // HR H2.11 ▸ ด่านสาขาของ decideLeaveAs (ตัวเดียวกับ decideLeaveAction) ◂
 import { INBOX_TEXT } from "./inbox-shared"; // HR H2.11 ▸ ข้อความ "ไม่มีสิทธิ์ตัดสิน" ของกล่องคำขอรวม ◂
 import { addDays, leaveDaysBetween, TIME_RULE_TEXT, TimeRuleError } from "./time-rules";
+import { leaveStartAllowed } from "./leave-rules"; // HR LEAVE-CAP ▸ เพดานวันเริ่มลา (วันนี้ + 10 ปี) ◂
 import { holidayOfDay, holidayRowsInRange } from "./holidays";
 import { thaiDateKey } from "@/lib/ui/date"; // r4: วันที่ยื่นใบลา (ตามปฏิทินไทย)
 import { CORRECTION_TEXT } from "./correction-rules"; // HR MONEY-2 ▸ R5: ข้อความ "เดือนนี้อนุมัติเงินเดือนแล้ว" ตัวเดียวกับคำขอแก้เวลา (ไม่คัดลอก) ◂
@@ -170,6 +171,9 @@ export async function planLeaveRequest(ctx: Ctx, input: LeaveRequestFields): Pro
     hourlyLeaveDays(rawHours);
     if (from !== to) throw new LeaveRuleError(LEAVE_TEXT.hoursBad);
   }
+  // HR LEAVE-CAP ▸ วันเริ่มลาเกินวันนี้ + 10 ปี (เวลาไทย) ⇒ «วันที่ไม่ถูกต้อง» — หลังด่านครึ่งวัน/ชั่วโมง ก่อนด่านปีการลา (crossYear) และช่วงการจ้าง (outOfEmployment) ·
+  //   ใช้ทั้งกรณีมีและไม่มีประเภทการลา · อ่านนาฬิกาเซิร์ฟเวอร์ที่นี่จุดเดียว (leave-rules.ts ไม่อ่านนาฬิกา · ลายเซ็น planLeaveRequest/requestLeave ไม่เปลี่ยน) ◂
+  if (!leaveStartAllowed(new Date(), from)) throw new TimeRuleError(TIME_RULE_TEXT.badDay);
   let leaveYear: number | null = null;
   if (policy) {
     leaveYear = leaveYearOf(from, ysmOf(policy));
