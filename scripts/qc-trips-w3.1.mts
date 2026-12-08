@@ -592,7 +592,9 @@ try {
     ok(Buffer.byteLength(s) <= 1024, `ขนาด ${Buffer.byteLength(s)}`);
     ok(s.endsWith(`)("${ALLOWED}")`) && /P\.postMessage\(m,o\)/.test(s), "targetOrigin");
     ok(!/["']\*["']/.test(s) && !/addEventListener\(\s*["']message/.test(s) && !/onmessage/.test(s), "* หรือ listener message");
-    ok(/type:"ready"/.test(s) && /Math\.abs\(n-h\)<2/.test(s) && /w-L<125/.test(s), "ready/เกณฑ์ 2px/125ms");
+    ok(/S\("ready"\)/.test(s) && /Math\.abs\(n-h\)<2/.test(s) && /w-L<125/.test(s), "ready/เกณฑ์ 2px/125ms");
+    ok(/v\.key=="Escape"&&S\("close"\)/.test(s) && /pointerdown","contextmenu","focus/.test(s) && /"pushState","replaceState"/.test(s), "H5 close · H3 pointerdown/contextmenu/focus/history");
+    ok(/d\.type==="close"&&k\.length===3\)\{if\(r\.close\)r\.close\(\)\}/.test(EMBED_SCRIPT), "embed.js รับชนิด close (เฉพาะเฟรมโมดัล)");
     ok(!embedFrameScript("https://a.b</script><script>x").includes("</script>"), "ไม่ escape <");
   });
   await st("L-2", "[http] ★8 หน้า /book ฝัง (iframe + บัตรถูก): มีแถบเปิดแท็บใหม่ (target=_blank rel=noopener) + สคริปต์ที่ origin ตรงตัว · ไม่มี script src เพิ่มจากหน้าไม่ฝัง", async () => {
@@ -600,7 +602,7 @@ try {
     const path = `/book/${SHOP}/t/${PRODUCT}?lang=th`;
     const e = await hget(path, { ...IFR, cookie: passCookie(SHOP, good()) }), n = await hget(path);
     eq([e.status, e.headers.get("x-frame-options"), e.headers.get("content-security-policy")], [200, null, `frame-ancestors ${ALLOWED}`], "หัว");
-    ok(/<a data-book-embed-bar="true" href="#" target="_blank" rel="noopener"/.test(e.body), "แถบ");
+    ok(/<a id="bkbar" data-book-embed-bar="true" href="#" target="_blank" rel="noopener"/.test(e.body), "แถบ");
     ok(e.body.includes(`P.postMessage(m,o)`) && e.body.includes(`)("${ALLOWED}")`), "สคริปต์");
     const srcs = (h: string) => [...h.matchAll(/<script[^>]*\ssrc="([^"]+)"/g)].map((m) => m[1]!.replace(/(static\/chunks\/)[^"]+/, "$1<F>")).sort();
     eq(srcs(e.body), srcs(n.body), "ชุด script src");
@@ -816,6 +818,7 @@ try {
         ["frame", `{ns:"shark-trips",v:2,type:"resize",h:336}`], ["frame", `{ns:"shark-trips",v:"1",type:"resize",h:337}`], ["frame", `{ns:"shark-trips",v:1,type:"resize",h:119}`],
         ["frame", `{ns:"shark-trips",v:1,type:"resize",h:20001}`], ["frame", `{ns:"shark-trips",v:1,type:"resize",h:338.5}`], ["frame", `{ns:"shark-trips",v:1,type:"resize",h:"339"}`],
         ["frame", `{ns:"shark-trips",v:1,type:"resize",h:340,url:"x"}`], ["frame", `{ns:"shark-trips",v:1,type:"blocked"}`], ["frame", `[1,2]`], ["frame", `"x"`], ["frame", `null`],
+        ["frame", `{ns:"shark-trips",v:1,type:"close"}`], ["frame", `{ns:"shark-trips",v:1,type:"close",h:400}`], ["other", `{ns:"shark-trips",v:1,type:"close"}`],
       ] as const;
       const moved: string[] = [];
       for (const [w2, m] of fake) if ((await send(w2, m)) !== h0) moved.push(`${w2} ${m}`);
@@ -856,6 +859,82 @@ try {
       })()`);
       ok(r.before.startsWith(`${APP}/book/${SHOP}/t/${PRODUCT}`), `href เริ่มต้น ${r.before}`);
       eq([r.after, r.target, r.doTarget, r.plain], [`${APP}/book/${SHOP}/my/qc-w31-token`, "_blank", "_blank|noopener", ""], "แถบ/ลิงก์");
+    } finally { await ctx.close(); }
+  });
+  await st("B-8", "[browser] H5 (รอบ 4) Esc ขณะโฟกัสอยู่ในเฟรมของโมดัล ⇒ ปิดโมดัล + คืนโฟกัสปุ่ม · ข้อความ close ปลอมจากเฟรม origin เดียวกันที่ไม่ใช่ของโมดัล / จากหน้าแม่ ⇒ ไม่ปิด", async () => {
+    needBase(); needFx();
+    browserIp = nextIp();
+    const ctx = await (await br()).createBrowserContext();
+    try {
+      const { p } = await openParent("shop.example", "/esc.html", parentHtml("esc", `${tag({ shop: SHOP, product: PRODUCT, lang: "th" })}<iframe id="other" src="${APP}/f/qc-w31-x" style="width:10px;height:10px"></iframe>`), 1024, ctx);
+      await p.click("main button");
+      const f = await waitFor(async () => { const fr = appFrame(p); return fr && fr.url().includes("/book/") ? fr : null; }, 30_000, "เฟรมโมดัล");
+      await waitFor(() => f.evaluate<boolean>(`document.readyState === "complete"`), 30_000, "โหลด");
+      await sleep(500);
+      const open = () => p.evaluate<boolean>(`!!document.querySelector('[role="dialog"]')`);
+      await p.evaluate(`window.postMessage({ns:"shark-trips",v:1,type:"close"}, "*")`);
+      await p.frames().find((x) => x.url() === `${APP}/f/qc-w31-x`)!.evaluate(`parent.postMessage({ns:"shark-trips",v:1,type:"close"}, "*")`);
+      await sleep(400);
+      eq(await open(), true, "ข้อความ close ปลอม (หน้าแม่ / เฟรมอื่น origin เดียวกัน) ต้องไม่ปิด");
+      await f.evaluate(`(document.querySelector("#bkbar") || document.body).focus()`);
+      eq(await f.evaluate<boolean>(`document.hasFocus()`), true, "ตัวควบคุม: โฟกัสอยู่ในเฟรม");
+      await p.keyboard.press("Escape");
+      await waitFor(async () => !(await open()), 5000, "โมดัลปิดด้วย Esc จากในเฟรม");
+      eq(await p.evaluate<boolean>(`document.activeElement === document.querySelector("main button")`), true, "คืนโฟกัสปุ่ม");
+    } finally { await ctx.close(); }
+  });
+  await st("B-9", "[browser] H3 (รอบ 4) href ของแถบ \"เปิดในแท็บใหม่\" ตาม URL ปัจจุบันเมื่อ history เปลี่ยน (pushState/replaceState/popstate) และตอน pointerdown / contextmenu / focus — ไม่ต้องรอ click", async () => {
+    needBase(); needFx();
+    browserIp = nextIp();
+    const ctx = await (await br()).createBrowserContext();
+    try {
+      const { p } = await openParent("shop.example", "/h3.html", parentHtml("h3", tag({ shop: SHOP, product: PRODUCT, mode: "page", lang: "th" })), 1024, ctx);
+      const f = await waitFor(async () => { const fr = appFrame(p); return fr && fr.url().includes("/book/") ? fr : null; }, 30_000, "เฟรม");
+      await waitFor(() => f.evaluate<boolean>(`document.readyState === "complete"`), 30_000, "โหลด");
+      const r = await f.evaluate<string[]>(`(() => { const b = document.getElementById("bkbar"), out = [];
+        history.pushState({}, "", "/book/${SHOP}/my/qc-a"); out.push(b.href);
+        history.replaceState({}, "", "/book/${SHOP}/my/qc-b"); out.push(b.href);
+        for (const ev of ["pointerdown", "contextmenu", "focus"]) { const real = location.href; b.href = "${APP}/stale"; b.dispatchEvent(new Event(ev)); out.push(b.href === real ? "ok:" + ev : "stale:" + ev); }
+        return out; })()`);
+      eq(r, [`${APP}/book/${SHOP}/my/qc-a`, `${APP}/book/${SHOP}/my/qc-b`, "ok:pointerdown", "ok:contextmenu", "ok:focus"], "href ของแถบ");
+    } finally { await ctx.close(); }
+  });
+  await st("B-10", "[browser] H1 H6 (รอบ 4) ฝังทั้งหน้าที่ 390 (เฟรม 350): ไม่มีแถบล่าง fixed ท้ายเฟรม · ปุ่มหลัก (book-continue) อยู่ต่อจากก้อนจำนวนคนภายใน 1 จอ · ป้าย \"ผู้ใหญ่\" บรรทัดเดียว · โมดัล (เฟรมสูงคงที่) ยังมีแถบล่าง fixed เหมือนเดิม", async () => {
+    needBase(); needFx();
+    for (const lang of ["th", "en"]) {
+      browserIp = nextIp();
+      const ctx = await (await br()).createBrowserContext();
+      try {
+        const { p } = await openParent("shop.example", `/h1-${lang}.html`, parentHtml("h1", tag({ shop: SHOP, product: PRODUCT, mode: "page", lang })), 390, ctx);
+        let f = await waitFor(async () => { const fr = appFrame(p); return fr && fr.url().includes("/book/") ? fr : null; }, 30_000, "เฟรม");
+        await waitFor(() => f.evaluate<boolean>(`document.readyState === "complete" && document.documentElement.hasAttribute("data-book-embed-fit")`), 30_000, "เฟรมโหมดสูงตามเนื้อหา");
+        // เลือกผู้ใหญ่ 1 คน ด้วยฟอร์มจริงในเฟรม (ปุ่ม + ของแถวผู้ใหญ่ · GET ไม่ต้องมี JS)
+        await f.evaluate(`document.querySelector('[data-testid="book-pax-ADULT"] form:last-of-type button').click()`);
+        f = await waitFor(async () => { const fr = appFrame(p); return fr && /n\.ADULT=1/.test(fr.url()) ? fr : null; }, 30_000, "เลือกผู้ใหญ่ 1");
+        await waitFor(() => f.evaluate<boolean>(`document.readyState === "complete" && !!document.querySelector('[data-testid="book-continue"]')`), 30_000, "ปุ่มหลัก");
+        await sleep(800);
+        const m = await f.evaluate<{ bar: string; selBottom: number; btnTop: number; frameH: number; label: { h: number; lh: number; text: string } }>(`(() => {
+          const r = (s) => document.querySelector(s).getBoundingClientRect();
+          const bar = getComputedStyle(document.querySelector("[data-book-bottombar]")).display;
+          const lab = document.querySelector('[data-testid="book-pax-ADULT"] > div:first-child > div:first-child'), cs = getComputedStyle(lab);
+          return { bar, selBottom: Math.round(r('[data-testid="book-select"]').bottom), btnTop: Math.round(r('[data-testid="book-continue"]').top), frameH: document.documentElement.offsetHeight,
+            label: { h: Math.round(lab.getBoundingClientRect().height), lh: parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.5, text: lab.textContent } };
+        })()`);
+        console.log(`     H1 ${lang} 390: ก้อนจำนวนคนล่าง ${m.selBottom} · ปุ่มหลักบน ${m.btnTop} · สูงเฟรม ${m.frameH} · แถบล่าง display ${m.bar} · ป้าย ${m.label.text} สูง ${m.label.h}/${m.label.lh}`);
+        ok(m.bar === "none", `${lang}: แถบล่างยังแสดง (${m.bar})`);
+        ok(m.btnTop > m.selBottom && m.btnTop - m.selBottom <= 844 && m.btnTop < m.frameH / 2, `${lang}: ปุ่มหลักไม่อยู่ต่อจากก้อนจำนวนคน ${fmt(m)}`);
+        ok(m.label.h <= m.label.lh * 1.2, `${lang}: ป้ายผู้ใหญ่ขึ้นหลายบรรทัด ${fmt(m.label)}`);
+        await shot(p, `h1-page-${lang}-390-adult1`);
+      } finally { await ctx.close(); }
+    }
+    browserIp = nextIp();
+    const ctx = await (await br()).createBrowserContext();
+    try {
+      const { p } = await openParent("shop.example", "/h1-modal.html", parentHtml("h1m", tag({ shop: SHOP, product: PRODUCT, lang: "th" })), 390, ctx);
+      await p.click("main button");
+      const f = await waitFor(async () => { const fr = appFrame(p); return fr && fr.url().includes("/book/") ? fr : null; }, 30_000, "เฟรมโมดัล");
+      await waitFor(() => f.evaluate<boolean>(`document.readyState === "complete"`), 30_000, "โหลด");
+      eq(await f.evaluate<[string, boolean]>(`[getComputedStyle(document.querySelector("[data-book-bottombar]")).position, document.documentElement.hasAttribute("data-book-embed-fit")]`), ["fixed", false], "โมดัลคงแถบล่าง fixed");
     } finally { await ctx.close(); }
   });
   groupLine("B");

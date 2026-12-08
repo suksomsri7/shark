@@ -47,8 +47,8 @@ export default async function RootLayout({
       return (
         <html lang={bookLocale} className={`${appSans.variable} h-full antialiased`}>
           <body className="min-h-full flex flex-col">
-            <style>{EMBED_FRAME_CSS}</style>
-            <a data-book-embed-bar href="#" target="_blank" rel="noopener" className="block border-b bg-white px-4 py-1.5 text-right text-sm text-[color:var(--color-ink-soft)] underline underline-offset-2">
+            <style dangerouslySetInnerHTML={{ __html: EMBED_FRAME_CSS }} />
+            <a id="bkbar" data-book-embed-bar href="#" target="_blank" rel="noopener" className="block border-b bg-white px-4 py-1.5 text-right text-sm text-[color:var(--color-ink-soft)] underline underline-offset-2">
               {bookLocale === "th" ? "เปิดในแท็บใหม่ ↗" : "Open in a new tab ↗"}
             </a>
             {children}
