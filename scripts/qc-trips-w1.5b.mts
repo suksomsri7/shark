@@ -269,7 +269,7 @@ const islandShapeBad = (o: Rec): string[] => {
   if (typeof o.time !== "string" || !/^\d{2}:\d{2}/.test(o.time)) bad.push(`time ${fmt(o.time)}`);
   if (typeof o.href !== "string" || typeof o.sig !== "string" || !(typeof o.departAtMs === "number" || o.departAtMs === null)) bad.push(`ชนิด href/sig/departAtMs ${fmt([typeof o.href, typeof o.sig, typeof o.departAtMs])}`);
   const g = asRec(o.goneHrefs); if (!isDeepStrictEqual(keys(g), GONE_KEYS) || !Object.values(g ?? {}).every((v) => typeof v === "string" && v.startsWith("/book/"))) bad.push(`goneHrefs ${fmt(g)}`);
-  const tx = asRec(o.text); if (!isDeepStrictEqual(keys(tx), ["alternatives", "changed", "gone", "refresh", "switched", "updated", "was"]) || !isDeepStrictEqual(keys(tx?.gone), GONE_KEYS) || !isDeepStrictEqual(keys(tx?.was), GONE_KEYS) || ![tx?.alternatives, tx?.changed, tx?.refresh, tx?.updated, tx?.switched, ...Object.values(asRec(tx?.gone) ?? {}), ...Object.values(asRec(tx?.was) ?? {})].every((v) => typeof v === "string" && v.length > 0)) bad.push(`text ${fmt(tx).slice(0, 120)}`);
+  const tx = asRec(o.text); if (!isDeepStrictEqual(keys(tx), ["alternatives", "changed", "gone", "refresh", "switched", "updated", "was"]) || !isDeepStrictEqual(keys(tx?.gone), GONE_KEYS) || !isDeepStrictEqual(keys(tx?.was), [...GONE_KEYS, "CHANGED"].sort()) /* ORACLE-EDIT (ผู้คุม 8 ธ.ค. · มติ C-15): was มีสภาพกลาง CHANGED */ || ![tx?.alternatives, tx?.changed, tx?.refresh, tx?.updated, tx?.switched, ...Object.values(asRec(tx?.gone) ?? {}), ...Object.values(asRec(tx?.was) ?? {})].every((v) => typeof v === "string" && v.length > 0)) bad.push(`text ${fmt(tx).slice(0, 120)}`);
   return bad;
 };
 
@@ -348,7 +348,7 @@ async function liveSim(js: string, core: Rec, props0: Rec, o: { respond?: (i: nu
     submit: (hasHold) => { const r = { prevented: false, stopped: false }; wl.fire("submit", { target: new FakeEl(false, hasHold), preventDefault: () => { r.prevented = true; }, stopPropagation: () => { r.stopped = true; } }); return r; },
   };
 }
-const SIM_TEXT = { updated: "U", changed: "C", refresh: "R", alternatives: "A", gone: { FULL: "gF", CLOSED: "gC", NOT_RUNNING: "gN", PAST: "gP" }, switched: "S{from}|{state}|{to}", was: { FULL: "wF", CLOSED: "wC", NOT_RUNNING: "wN", PAST: "wP" } };
+const SIM_TEXT = { updated: "U", changed: "C", refresh: "R", alternatives: "A", gone: { FULL: "gF", CLOSED: "gC", NOT_RUNNING: "gN", PAST: "gP" }, switched: "S{from}|{state}|{to}", was: { FULL: "wF", CLOSED: "wC", NOT_RUNNING: "wN", PAST: "wP", CHANGED: "wX" } };
 const SIM_PROPS = { href: "/book/s/t/p/live?m=2027-01&d=2027-01-10", sig: "BASEBASEBASEBASEBASE00", time: "08:00", departAtMs: null, goneHrefs: { FULL: "/f", CLOSED: "/c", NOT_RUNNING: "/n", PAST: "/p" }, text: SIM_TEXT };
 const R429 = (after = 1): SimRes => ({ status: 429, body: { v: 1, code: "RATE_LIMITED", retryAfterSec: after } });
 const R200 = (sig: string, pick = "OPEN"): SimRes => ({ status: 200, body: { v: 1, sig, pick, next: 60 } });
@@ -484,7 +484,7 @@ try {
     const want = createHmac("sha256", "k".repeat(32)).update("trips.book.live.v1:t:p:F").digest("base64url").slice(0, 22); ok(SIG_RE.test(want), `HMAC ตัวอย่างไม่ตรงรูป ${want}`);
     // รอบ 1: ตัวแยก props ทั้งก้อน + ตัวตรวจรูป (ตัวควบคุม: รูปถูก ⇒ [] · ขาด/เกินคีย์ · gone ขาด PAST · text ไม่มี gone ⇒ จับได้)
     const gh = { FULL: "/book/s/t/p?e=SOLD_OUT", CLOSED: "/book/s/t/p?d=1", NOT_RUNNING: "/book/s/t/p?d=1", PAST: "/book/s/t/p?m=1" };
-    const tx = { updated: "u", changed: "c", refresh: "r", alternatives: "a", gone: { FULL: "f", CLOSED: "c", NOT_RUNNING: "n", PAST: "p" }, switched: "s", was: { FULL: "wf", CLOSED: "wc", NOT_RUNNING: "wn", PAST: "wp" } }; // รอบ 5: + switched/was (มติรอบ 15)
+    const tx = { updated: "u", changed: "c", refresh: "r", alternatives: "a", gone: { FULL: "f", CLOSED: "c", NOT_RUNNING: "n", PAST: "p" }, switched: "s", was: { FULL: "wf", CLOSED: "wc", NOT_RUNNING: "wn", PAST: "wp", CHANGED: "wx" } }; // รอบ 5: + switched/was (มติรอบ 15)
     const good = { href: "/book/s/t/p/live?m=2027-01", sig: "abcdefghijABCDEFGHIJ_-", time: "08:00–16:30", departAtMs: 1798000000000, goneHrefs: gh, text: tx };
     const wrap = (o: object) => `<script>self.__next_f.push([1,"${JSON.stringify(`1a:["$","$L2",null,${JSON.stringify(o)}]`).slice(1, -1)}"])</script>`;
     const ip = islandProps(wrap(good)); eq([ip.length, ip[0] && islandShapeBad(ip[0])], [1, []], "islandProps รูปถูก");
@@ -1069,7 +1069,7 @@ try {
       const isl = islandProps(g.html); const lang = (c.q.lang ?? (/<html[^>]*\blang="en"/.test(g.html) ? "en" : "th")) as "th" | "en"; const mm = msgOf(lang); // P2 ไม่มี lang/Accept-Language ⇒ ภาษาของหน้าจริง (<html lang>)
       if (isl.length !== 1) bad.push(`${c.name}: props ตัวเกาะ ×${isl.length}`);
       else { const sb = islandShapeBad(isl[0]!); if (sb.length) bad.push(`${c.name}: รูป props ${sb.join(" · ")}`);
-        const tx = asRec(isl[0]!.text); const wantTx = { updated: keyAt(mm, "live.updated"), changed: keyAt(mm, "live.changed"), refresh: keyAt(mm, "live.refresh"), alternatives: keyAt(mm, "live.alternatives"), gone: { FULL: keyAt(mm, "live.gone.FULL"), CLOSED: keyAt(mm, "live.gone.CLOSED"), NOT_RUNNING: keyAt(mm, "live.gone.NOT_RUNNING"), PAST: keyAt(mm, "live.gone.PAST") }, switched: keyAt(mm, "live.switched"), was: { FULL: keyAt(mm, "live.was.FULL"), CLOSED: keyAt(mm, "live.was.CLOSED"), NOT_RUNNING: keyAt(mm, "live.was.NOT_RUNNING"), PAST: keyAt(mm, "live.was.PAST") } };
+        const tx = asRec(isl[0]!.text); const wantTx = { updated: keyAt(mm, "live.updated"), changed: keyAt(mm, "live.changed"), refresh: keyAt(mm, "live.refresh"), alternatives: keyAt(mm, "live.alternatives"), gone: { FULL: keyAt(mm, "live.gone.FULL"), CLOSED: keyAt(mm, "live.gone.CLOSED"), NOT_RUNNING: keyAt(mm, "live.gone.NOT_RUNNING"), PAST: keyAt(mm, "live.gone.PAST") }, switched: keyAt(mm, "live.switched"), was: { FULL: keyAt(mm, "live.was.FULL"), CLOSED: keyAt(mm, "live.was.CLOSED"), NOT_RUNNING: keyAt(mm, "live.was.NOT_RUNNING"), PAST: keyAt(mm, "live.was.PAST"), CHANGED: keyAt(mm, "live.was.CHANGED") } };
         if (!isDeepStrictEqual(tx, wantTx)) bad.push(`${c.name}: text ${fmt(tx).slice(0, 100)} ≠ live.* ของ ${lang}`); }
     }
     const gz = await get(`/book/${SA}/t/${PRD.Z!.slug}?m=${M}`); const fz = await liveDom(gz.html); if (gz.status !== 200 || fz.lives !== 0 || liveProps(gz.html).hrefs.length) bad.push(`สินค้าไม่มีรอบ: HTTP ${gz.status} book-live ×${fz.lives}`);
