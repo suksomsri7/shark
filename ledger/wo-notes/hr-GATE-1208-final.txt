@@ -1,0 +1,193 @@
+# HR GATE 1208 — FINAL pm-full gate on QC4 (ep-frosty-lab) · origin/session/hr @165237848 (1652378485057af630e78dea7cdd555a3fea3e78) · tree shark-hr-c branch gate/session-hr-1208b · run 16:12Z–18:00Z 2026-12-08 · typecheck after
+# runner /tmp/hr-ctl/pm-1208b/run.sh (= pre-gate /tmp/hr-ctl/pm-1208/run.sh + qc-hr-home-v2 + qc-hr-walk-fix · MIGRATE=0 · typecheck separate) · logs /tmp/hr-ctl/pm-1208b/
+# delta vs pre-gate head a108cef05: HOME-V2 (approval/service.ts countPending · dashboard/widgets.ts) · WALK-FIX (hr/actions.ts clockAction +1 line · hr/judge.ts canClockFor) · oracle edits · notes. No prisma/, package.json, lockfile change → no install.
+
+## Pre-checks (read-only, iso.sh + qc4.sh + with-gate-lock.sh)
+- prisma migrate status: 238 local folders, 'Database schema is up to date!' → migrate deploy SKIPPED (nothing pending, no new folder)
+- _prisma_migrations: 240 rows / 238 names, latest 20270112000000_hr_tenant_scoped_unique_keys · DB applied set == local chain exactly
+- unfinished rows: the same 2 old rolled-back attempts (20260906 / 20260909, 4 Sep) — unchanged
+- S1 stop query: 0 rows before · 0 rows after
+- QC4 tenants slug 'qc-%': 12 before / 12 after
+
+## Results (passed/total)
+seed-hr-qc               exit=0  34/34     GREEN
+qc-hr-main-merge         exit=0  11/11     GREEN
+qc-hr-leave-cap          exit=0  30/30     GREEN
+qc-hr-h0.1               exit=0  67/67     GREEN
+qc-hr-h0.2               exit=0  58/58     GREEN
+qc-hr-h0.3               exit=0  37/37     GREEN
+qc-hr-h0.5               exit=0  71/71     GREEN
+qc-hr-h0.6               exit=0  55/55     GREEN
+qc-hr-h0.7               exit=0  74/74     GREEN
+qc-hr-h1.1               exit=1  80/81     RED
+qc-hr-h1.2               exit=0  73/73     GREEN
+qc-hr-h1.3               exit=0  63/63     GREEN
+qc-hr-h2.1               exit=0  90/90     GREEN
+qc-hr-h2.2               exit=0  60/60     GREEN
+qc-hr-h2.3               exit=0  79/79     GREEN
+qc-hr-h2.4               exit=0  68/68     GREEN
+qc-hr-h2.5               exit=0  79/79     GREEN
+qc-hr-h2.6               exit=0  56/56     GREEN
+qc-hr-h2.7               exit=0  94/94     GREEN
+qc-hr-h2.9               exit=0  58/58     GREEN
+qc-hr-h2.10              exit=0  57/57     GREEN
+qc-hr-h2.11              exit=0  70/70     GREEN
+qc-hr-h3.1               exit=0  58/58     GREEN
+qc-hr-h3.2               exit=0  64/64     GREEN
+qc-hr-h3.3               exit=0  51/51     GREEN
+qc-hr-h3.4               exit=0  85/85     GREEN
+qc-hr-h3.4-ytd           exit=0  44/44     GREEN
+qc-hr-h3.5               exit=0  53/53     GREEN
+qc-hr-h3.6               exit=0  62/62     GREEN
+qc-hr-h3.7               exit=0  68/68     GREEN
+qc-hr-h3.8               exit=0  78/78     GREEN
+qc-hr-h3.9               exit=0  60/60     GREEN
+qc-hr-h4.1               exit=0  47/47     GREEN
+qc-hr-h4.2               exit=0  57/57     GREEN
+qc-hr-h4.3               exit=0  45/45     GREEN
+qc-hr-h4.4               exit=0  86/86     GREEN
+qc-hr-h4.5               exit=0  90/90     GREEN
+qc-hr-h4.6               exit=0  69/69     GREEN
+qc-hr-h4.8               exit=0  48/48     GREEN
+qc-hr-set-1              exit=0  25/25     GREEN
+qc-payroll               exit=0  19/19     GREEN
+qc-payroll-reverse       exit=0  -         GREEN
+qc-hr-payadjust          exit=0  27/27     GREEN
+qc-audit-trail           exit=0  -         GREEN
+qc-bulk-ops              exit=0  13/13     GREEN
+qc-hf-hr-privacy         exit=0  194/194   GREEN
+qc-hr                    exit=0  9/9       GREEN
+qc-hr-attendance         exit=0  31/31     GREEN
+qc-hr-roster             exit=0  24/24     GREEN
+qc-hr-preprod-1          exit=0  57/57     GREEN
+qc-hr-preprod-1b         exit=0  25/25     GREEN
+qc-hr-preprod-1c         exit=0  16/16     GREEN
+qc-hr-leave-3            exit=0  53/53     GREEN
+qc-hr-leave-3b           exit=0  11/11     GREEN
+qc-hr-priv-2             exit=0  47/47     GREEN
+qc-hr-priv-3             exit=0  28/28     GREEN
+qc-hr-priv-3b            exit=0  20/20     GREEN
+qc-hr-vis-5a             exit=0  42/42     GREEN
+qc-hr-vis-5b             exit=0  34/34     GREEN
+qc-hr-vis-5c             exit=0  43/43     GREEN
+qc-hr-vis-5d             exit=0  28/28     GREEN
+qc-hr-vis-5e             exit=1  141/143   RED
+qc-hr-tenant-v2          exit=0  24/24     GREEN
+qc-hr-hf-sso             exit=0  41/41     GREEN
+qc-hr-money-2            exit=0  57/57     GREEN
+qc-hr-leave-booking      exit=0  14/14     GREEN
+qc-booking-hours-hr      exit=0  13/13     GREEN
+qc-crm-c3.3              exit=0  90/90     GREEN
+qc-crm-c0.3              exit=0  88/88     GREEN
+qc-approval              exit=0  16/16     GREEN
+qc-approval-wiring       exit=0  7/7       GREEN
+qc-approval-edit         exit=0  12/12     GREEN
+qc-ai-tools              exit=0  18/18     GREEN
+qc-ai-proposals          exit=0  16/16     GREEN
+qc-chat-staff-perms      exit=0  49/49     GREEN
+qc-account-cpa           exit=0  107/107   GREEN
+qc-calendar              exit=0  9/9       GREEN
+qc-hr-home-v2            exit=0  23/23     GREEN
+qc-hr-walk-fix           exit=0  12/12     GREEN
+qc-nav-functions         exit=1  -         RED
+fitness noenv            exit=0  54/54     GREEN
+fitness env              exit=0  54/54     GREEN
+fitness-hr noenv         exit=0  9/9       GREEN
+fitness-hr env           exit=0  9/9       GREEN
+- qc-payroll-reverse 14/14 · qc-audit-trail 21/21 (no JSON_SUMMARY, from log footer) — same as pre-gate
+- typecheck (clean: tsconfig.tsbuildinfo removed; no .next/types present · NODE_OPTIONS 12288 · ISO_MEM=14000M · iso + gate lock) exit=0 · 0 error TS
+- drift rc=2: only [*] DormUtilityRate (SVC hand-written unique index) — byte-identical drift.log to the pre-gate · no HR table
+- residue: every suite's final RESIDUE line = none/zero; qc-hr-h4.5 mid-suite RESIDUE (qc-hr-h45-*) then 'RESIDUE none' — same pattern as pre-gate and 7 Dec
+
+## Totals: 80 suites (seed + 79 oracles/regressions) → 77 green / 3 red · fitness 54/54 + fitness-hr 9/9 both modes · typecheck 0
+
+## Diff vs pre-gate (a108cef05) — every changed count
+- qc-hr-h1.1     81/81 → 80/81 (RED · H1.1-S5.10) — WALK-FIX, see below
+- qc-hr-vis-5e  143/143 → 141/143 (RED · D-S2, F2-S1) — WALK-FIX, see below
+- qc-hr-home-v2   new · 23/23 GREEN (QC_FORCE=1)
+- qc-hr-walk-fix  new · 12/12 GREEN — no-server mode (part A only; 'ℹ️ ไม่มี HOME_BASE — ข้ามส่วน H'); RESIDUE none
+- every other suite: identical exit + count to the pre-gate (incl. qc-nav-functions 10/11 red, unchanged)
+
+## Reds
+1. qc-hr-h1.1 H1.1-S5.10 (MAJOR, static) → class (b) caused by WALK-FIX (commit 3d6ba7598, review round)
+   check: every assertHrCan(...) call in hr/actions.ts must pass a unitId OR carry the all-branch marker ("ทุกสาขา"/"all-branch") on the same or the PREVIOUS line.
+   actual bad=1/46: WALK-FIX inserted its one add-only line (src/lib/modules/hr/actions.ts:136, `if (!evaluate(... "hr.attendance.clock")) return {ok:false,...}`)
+   between the marker comment (:135 `// ทุกสาขา: ด่านคีย์ระดับร้าน ...`) and `assertHrCan(auth, "hr.attendance.clock")` (:137), so the marker is now two lines up.
+   Behaviour unchanged (the all-branch call is still there, commented); it is a placement-sensitive static marker check. WALK-FIX notes record h1.1 81/81 only on the
+   first version b75aae363 (where the marker was moved together with the call); h1.1 was not re-run after the review-round rewrite.
+   S5.10 is a permission-call-site check (not a pure file/hunk freeze) — not retirable under §H.1 as written; needs a controller ruling (move the marker / ORACLE-EDIT).
+2. qc-hr-vis-5e D-S2 (CRITICAL, static control) → class (b) WALK-FIX: "in the three action files ONLY the named functions differ" — actual "actions.ts: hunk @132 without 'HR VIS-5e · D … ◂'" (= the WALK-FIX clockAction line). Lane-D scope/byte pin of merged ticket HR-VIS-5e (ab48e25f3), not registered as retired by WALK-FIX.
+3. qc-hr-vis-5e F2-S1 (CRITICAL, static control) → class (b) WALK-FIX: "actions.ts vs the fix-2 base: ONLY requestLeaveAction differs" — actual "fn:clockAction changed". Its leave.ts/leave-rules.ts byte-freeze part prints RETIRED (LEAVE-CAP); the remaining actions.ts-function freeze part is what is red. Same ticket VIS-5e, not retired by WALK-FIX (WALK-FIX ran neither h1.1-after-rewrite nor vis-5e).
+   (2) and (3) are scope judges of a merged ticket → candidates for §H.1 retirement (controller decision; not edited here).
+4. qc-nav-functions exit=1 · 10/11 · S5 accordion completeness (HOTEL 14 sub-routes, BOOKING /booking/calendar, /booking/day) → class (a) known old red; S5 block byte-identical to the pre-gate log.
+- class (c) environment: none
+
+## RETIRED lines (COMMON §H.1) — printed, and remaining assertions ran green
+- qc-hr-priv-2 47/47: ⚪ [S4] (LEAVE-CAP) · ⚪ [S5] outside (LEAVE-CAP) · ⚪ [S5.hunks] (WALK-FIX, cb0fd6e58) — ✅ [S4] frozen · oracle edits marked (R9) · ✅ [S5] allowed files · marked hunks
+- qc-hr-main-merge 11/11: ⚪ [S3] line budget (WALK-FIX, 6d9c23612) — ✅ [S3] = first parent 222b68013 + exactly 17 marked port lines · P1 retired-register controls green
+- qc-hr-vis-5b 34/34: ⚪ [S1] outside (LEAVE-CAP) · ⚪ [S3] pinned bodies (WALK-FIX, 8df167086) — ✅ [S3] payroll-rules.ts byte-identical
+- the three WALK-FIX registrations all print; no other RETIRED line changed vs the pre-gate
+
+## Not run
+- qc-hr-walk-fix part H (HTTP, next dev :3275): its runner scripts/qc-hr-walk-fix-run.sh requires HR_QC_HOST_MARK (scripts/qc-hr.sh = HR lane DB, not QC4) and starts a server; not runnable on QC4 without edits → part A only (12/12). Builder reported 24/24 with server on lane DB ep-ancient-truth.
+- qc-home-sales, qc-home-no-calendar: HOME-V2 edit accepts HF_QC_HOST_MARK or HR_QC_HOST_MARK ∈ HR_QC_LANES (l1/l2/l3 lane branches only, hr-qc-hosts.mjs) — QC4 ep-frosty-lab is HR_QC_MAIN, not in HR_QC_LANES.
+  Probe via qc4.sh (HOME_BASE pointing at a closed port) → both exit=1 at the guard 'ต้องรันผ่าน scripts/qc-hf.sh หรือ scripts/qc-hr.sh เท่านั้น' before any DB/HTTP (logs *.guard.log). They also need a server. Not edited.
+- qc-cal-1.*, qc-dashboard*: not in the gate list (as pre-gate)
+- no build / server / screenshot walk (not part of pm-full)
+
+## delta gate ce4a2feaa
+# origin/session/hr @ce4a2feaa (ce4a2feaa9e45feaa649ec713c5d3fe45e59b25e) · tree shark-hr-c branch gate/session-hr-1208c · run 19:30Z–20:18Z 2026-12-08 + typecheck · runner /tmp/hr-ctl/pm-1208c/run.sh · logs /tmp/hr-ctl/pm-1208c/
+# commits since 165237848: f9846e61b notes · e615cf927 fix WALK-FIX 2 · ce4a2feaa notes
+- diff check `git diff --stat 165237848..origin/session/hr -- src scripts prisma`: src/lib/modules/hr/actions.ts 2 +- (clockAction: the WALK-FIX line and the `// ทุกสาขา` marker swapped — marker now directly above assertHrCan) · scripts/qc-hr-retired.mts +3 (comment + D-S2.acts + F2-S1.acts, HR-VIS-5e ab48e25f3) · scripts/qc-hr-vis-5e-d-lib.mts 3 +- · scripts/qc-hr-vis-5e-fix2-lib.mts 3 +- (marked ORACLE-EDIT lines) · nothing in prisma/ · nothing beyond the controller's list
+  note: D-S2.acts skips only the dFnsOk byte freeze of actions.ts; the D-S2 guard list (cancelLeaveAction requireTenant / cancelLeave hideForeign · reverseRunAction guards · one guards), tv2LostAt and dSharedOk still judge. F2-S1.acts drops only f2ActsDiff; tv2LostAt + the requestLeaveAction checks still judge.
+- pre-checks: _prisma_migrations 240 rows / 238 names unchanged, no migration in the delta → no deploy · S1 0 rows before / 0 rows after · QC4 'qc-%' tenants 12 / 12
+- suite set (34): every gate suite that reads hr/actions.ts or qc-hr-retired directly or through a lib (grep) ∪ the controller's list
+suite                  delta          | full gate 165237848
+fitness env            exit=0 54/54    | exit=0 54/54   
+fitness noenv          exit=0 54/54    | exit=0 54/54   
+fitness-hr env         exit=0 9/9      | exit=0 9/9     
+fitness-hr noenv       exit=0 9/9      | exit=0 9/9     
+qc-hf-hr-privacy       exit=0 194/194  | exit=0 194/194 
+qc-hr-attendance       exit=0 31/31    | exit=0 31/31   
+qc-hr-h0.3             exit=0 37/37    | exit=0 37/37   
+qc-hr-h0.5             exit=0 71/71    | exit=0 71/71   
+qc-hr-h0.7             exit=0 74/74    | exit=0 74/74   
+qc-hr-h1.1             exit=0 81/81    | exit=1 80/81     <-- changed
+qc-hr-h2.11            exit=0 70/70    | exit=0 70/70   
+qc-hr-h2.5             exit=0 79/79    | exit=0 79/79   
+qc-hr-h3.1             exit=0 58/58    | exit=0 58/58   
+qc-hr-h3.2             exit=0 64/64    | exit=0 64/64   
+qc-hr-h3.4             exit=0 85/85    | exit=0 85/85   
+qc-hr-h3.6             exit=0 62/62    | exit=0 62/62   
+qc-hr-h3.9             exit=0 60/60    | exit=0 60/60   
+qc-hr-h4.3             exit=0 45/45    | exit=0 45/45   
+qc-hr-h4.8             exit=0 48/48    | exit=0 48/48   
+qc-hr-home-v2          exit=0 23/23    | exit=0 23/23   
+qc-hr-leave-3          exit=0 53/53    | exit=0 53/53   
+qc-hr-leave-cap        exit=0 30/30    | exit=0 30/30   
+qc-hr-main-merge       exit=0 11/11    | exit=0 11/11   
+qc-hr-money-2          exit=0 57/57    | exit=0 57/57   
+qc-hr-preprod-1        exit=0 57/57    | exit=0 57/57   
+qc-hr-preprod-1b       exit=0 25/25    | exit=0 25/25   
+qc-hr-preprod-1c       exit=0 16/16    | exit=0 16/16   
+qc-hr-priv-2           exit=0 47/47    | exit=0 47/47   
+qc-hr-priv-3           exit=0 28/28    | exit=0 28/28   
+qc-hr-priv-3b          exit=0 20/20    | exit=0 20/20   
+qc-hr-set-1            exit=0 25/25    | exit=0 25/25   
+qc-hr-tenant-v2        exit=0 24/24    | exit=0 24/24   
+qc-hr-vis-5a           exit=0 42/42    | exit=0 42/42   
+qc-hr-vis-5b           exit=0 34/34    | exit=0 34/34   
+qc-hr-vis-5c           exit=0 43/43    | exit=0 43/43   
+qc-hr-vis-5d           exit=0 28/28    | exit=0 28/28   
+qc-hr-vis-5e           exit=0 143/143  | exit=1 141/143   <-- changed
+qc-hr-walk-fix         exit=0 12/12    | exit=0 12/12   
+- changed: qc-hr-h1.1 80/81 → 81/81 (S5.10 green: marker back above assertHrCan) · qc-hr-vis-5e 141/143 → 143/143 (D-S2, F2-S1 green with .acts parts retired) · every other count identical
+- RETIRED lines printed (5 WALK-FIX registrations) and their remaining assertions green:
+  qc-hr-vis-5e ⚪ [D-S2.acts] → ✅ [D-S2] (guards kept · named functions only in the other files) · ⚪ [F2-S1.acts] → ✅ [F2-S1] (plus ⚪ C0-S1, ⚪ F2-S1 from LEAVE-CAP, unchanged)
+  qc-hr-priv-2 ⚪ [S5.hunks] → ✅ [S5] · qc-hr-main-merge ⚪ [S3] line budget → ✅ [S3] 17 marked port lines · qc-hr-vis-5b ⚪ [S3] pinned bodies → ✅ [S3] payroll-rules byte-identical
+- qc-hr-walk-fix: no-server part only (12/12, 'ไม่มี HOME_BASE — ข้ามส่วน H') — same reason as the full gate
+- typecheck (clean: tsconfig.tsbuildinfo removed · ISO_MEM=14000M · iso + gate lock) exit 0 · 0 error TS
+- fitness 54/54 + fitness-hr 9/9, noenv and env
+- residue: every final RESIDUE line none/zero; h4.5 not in this set
+- reds: none in the delta set. Carry-over from the full gate (not re-run, file unchanged by the delta): qc-nav-functions 10/11 S5, class (a) known old red
+- not re-run (no input changed by the delta; full-gate result stands): the other 45 suites incl. seed, drift (prisma/ untouched)
