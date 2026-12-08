@@ -22,7 +22,7 @@ import { prisma } from "@/lib/core/db";
 import { logOps } from "@/lib/core/ops";
 import { rateBucketCte } from "@/lib/core/rate-limit-db";
 import { resolveSettings } from "@/lib/core/settings";
-import { getPublicBranding } from "@/lib/branding/service";
+import { getPublicBranding } from "@/lib/branding/tokens";
 import { storagePathFromCdnUrl } from "@/lib/storage/service";
 import { findPublicProduct, listAvailability, loadBookCatalog, loadBookDay, loadPublicCatalog, loadPublicProduct, loadSameDayProducts, normalizeTimezone, utcToLocal, type PublicRef, type PublicSlot } from "@/lib/modules/trips/public";
 import { bookErrorParam, bookSelectHref, parseBookSelection, selectionQuery } from "./trips-book-core"; // TRIPS W1.4a ▸ ◂
