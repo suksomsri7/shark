@@ -27,6 +27,7 @@ import { fromT16a2Lane } from "./trips-lane-t16a2.mjs"; // ORACLE-EDIT T1.6a2 (�
 import { fromT19Lane } from "./trips-lane-t19.mjs"; // ORACLE-EDIT T1.9a รอบ 1 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.9a บนเลน l3 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ T1.9 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromA14Lane } from "./trips-lane-a14.mjs"; // ORACLE-EDIT A1.4a1 รอบ 1 (ผู้เขียนข้อสอบ · มติ §11): ไฟล์ของใบ A1.4a1 บนเลน l4 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในตาราง/งบ §5.2 ของ A1.4 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromT16bLane } from "./trips-lane-t16b.mjs"; // ORACLE-EDIT T1.6b2 รอบ 1 (ถดถอยเลน): ไฟล์ของ T1.6b2 บนเลน l1 ในงบ b2
+import { scopeInfo } from "./trips-scope-info.mjs"; // ledger/TRIPS-PROCESS-LEAN.md §2: ข้อขอบเขตเป็นข้อมูล
 import * as FX from "./trips-fixture.mjs";
 
 const LABEL = "qc-trips-t0.4c";
@@ -430,18 +431,18 @@ try {
 
   // ═══════════════ S. ขอบเขต · สถาปัตย์ · ค่าตั้ง ═══════════════
   console.log("\n── S: ขอบเขต/สถาปัตย์/ค่าตั้ง ──");
-  await st("S-1", `ไฟล์ src/ ที่แตะ ⊆ ไฟล์เจ้าของ 4 ไฟล์ (${OWN_SRC.map((f) => f.split("/").pop()).join(" · ")}) — เทียบ merge-base กับ session/trips · ไม่นับ scratchpad/ ledger/ scripts/`, () => {
+  await st("S-1", `ℹ️ scope: ไฟล์ src/ ที่แตะ ⊆ ไฟล์เจ้าของ 4 ไฟล์ (${OWN_SRC.map((f) => f.split("/").pop()).join(" · ")}) — เทียบ merge-base กับ session/trips · ไม่นับ scratchpad/ ledger/ scripts/`, () => scopeInfo("S-1", () => {
     const base = git(["merge-base", "HEAD", "session/trips"]).trim() || BASE_SHA;
     ok(git(["cat-file", "-t", base]).trim() === "commit", `หาฐาน ${base} ไม่เจอ`);
     const changed = [...new Set([...git(["diff", "--name-only", base, "--", "src", "prisma"]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", "src", "prisma"]).split("\n")].filter(Boolean))];
     const out = changed.filter((f) => !OWN_SRC.includes(f) && !t16Allowed(f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f) && !fromA14Lane(ROOT, f) && !fromT16bLane(ROOT, f) /* ORACLE-EDIT T1.6b2 รอบ 1 (ถดถอยเลน · §9 ORACLE-EDIT ที่คาด): ไฟล์ของ T1.6b2 ในงบ b2 */); ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3) · ORACLE-EDIT T1.6 (C9): คง t16Allowed คู่กัน (รวมเลน รอบ 4)
     ok(out.length === 0, `แตะนอกไฟล์เจ้าของ: ${out.slice(0, 8).join(", ")}`);
-  });
-  await st("S-2", "ไม่มี migration/schema ใหม่ (prisma/ ไม่เปลี่ยนเทียบ merge-base) · core/sellable.ts ไม่เปลี่ยน (ไม่มีรหัสผลใหม่)", () => {
+  }));
+  await st("S-2", "ℹ️ scope: ไม่มี migration/schema ใหม่ (prisma/ ไม่เปลี่ยนเทียบ merge-base) · core/sellable.ts ไม่เปลี่ยน (ไม่มีรหัสผลใหม่)", () => scopeInfo("S-2", () => {
     const base = git(["merge-base", "HEAD", "session/trips"]).trim() || BASE_SHA;
     const ch = [...git(["diff", "--name-only", base, "--", "prisma", "src/lib/core/sellable.ts"]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", "prisma"]).split("\n")].filter(Boolean).filter((f) => !t16Allowed(f) && !fromA14Lane(ROOT, f) /* ORACLE-EDIT A1.4a1 รอบ 2 (มติ §13): ไฟล์ของ A1.4a1 ในงบ §5.2 (fromA14Lane · เกินงบ/นอกตาราง ⇒ ยังนับ) */); // ORACLE-EDIT T1.6 (C9 · ถดถอยเลน 30 พ.ย.): migration 20270201000300_trips_t16a_departure_cancel + trips.prisma (+26) ของ T1.6a1 ไม่นับ
     ok(ch.length === 0, `เปลี่ยน: ${ch.slice(0, 6).join(", ")}`);
-  });
+  }));
   await st("S-3", `คีย์ ${KEY}: domain trips · type percent · chain มี UNIT (⊆ UNIT/PRODUCT/DEPARTURE) · ค่าเริ่ม ${KEY_DEFAULT} ทุกแม่แบบ + _fallback · schema รับ 1/50/100 ปฏิเสธ 0/101/1.5/"50"`, () => {
     const d = asRec((S("getDef") as (k: string) => unknown)(KEY));
     ok(d, `ยังไม่ลงทะเบียน ${KEY}`);

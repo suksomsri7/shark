@@ -51,6 +51,7 @@ import { fromT16bLane, t16bControlOk, t16bBaseOf } from "./trips-lane-t16b.mjs";
 import { fromA14Lane } from "./trips-lane-a14.mjs"; // ORACLE-EDIT A1.4a1 รอบ 1 (ผู้เขียนข้อสอบ · มติ §11): ไฟล์ของใบ A1.4a1 บนเลน l4 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในตาราง/งบ §5.2 ของ A1.4 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import * as FX from "./trips-fixture.mjs";
 import { fromMainMerge, TRIPS_MAIN_MERGE_SHA } from "./trips-main-merge.mjs";
+import { scopeInfo } from "./trips-scope-info.mjs"; // ledger/TRIPS-PROCESS-LEAN.md §2: ข้อขอบเขต (diff/งบ/ตัวช่วยเลน) เป็นข้อมูล ไม่ใช่ด่าน
 
 const LABEL = "qc-trips-t1.6";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -612,13 +613,13 @@ try {
     if (ag.map((x) => `${x.collectMode}/${x.paidSatang}`).join() !== "AGENT/0,AGENT/100000") bad.push(`เอเจนซี่ ${fmt(ag)}`);
     ok(bad.length === 0, bad.join(" · "));
   });
-  await st("PC-8", `[โค้ด] ตัวช่วยขอบเขต: BASE ${BASE_SHA} มีจริง · trips-main-merge positive control (ไฟล์ main ที่ TRIPS ไม่แตะ ⇒ true) · negative control (ไฟล์ของใบนี้ ⇒ false)`, () => {
+  await st("PC-8", `ℹ️ scope: [โค้ด] ตัวช่วยขอบเขต: BASE ${BASE_SHA} มีจริง · trips-main-merge positive control (ไฟล์ main ที่ TRIPS ไม่แตะ ⇒ true) · negative control (ไฟล์ของใบนี้ ⇒ false)`, () => scopeInfo("PC-8", () => {
     ok(git(["cat-file", "-t", BASE_SHA]).trim() === "commit", `หา BASE ${BASE_SHA} ไม่เจอ`);
     const pos = ["src/lib/modules/kanban/", "src/lib/modules/crm/", "src/lib/modules/member/", "src/lib/"].flatMap((d) => git(["ls-tree", "-r", "--name-only", TRIPS_MAIN_MERGE_SHA, d]).split("\n").filter(Boolean).slice(0, 40))
       .find((f) => git(["diff", "--name-only", TRIPS_MAIN_MERGE_SHA, "--", f]).trim() === "" && git(["diff", "--name-only", BASE_SHA, "--", f]).trim() === "");
     ok(pos, "หาไฟล์ควบคุมบน main ไม่ได้"); eq(fromMainMerge(ROOT, String(pos)), true, `positive ${pos}`);
     eq([fromMainMerge(ROOT, "ledger/trips-briefs/T1.6.md"), fromMainMerge(ROOT, SVC), fromMainMerge(ROOT, MOD + "refund.ts")], [false, false, false], "negative");
-  });
+  }));
   await st("PC-9", "[action+หน้า+บริการ] ตัวช่วยของข้อสอบทำงานกับของเดิม: cancelDepartureScreenAction ใน dV2 (ว่าง) โดย OWNER ⇒ CANCELLED · โดย none ⇒ FORBIDDEN/ForbiddenError · หน้า /trips/departures?dep=dQ เรนเดอร์ trips-dep-panel · ลิ้นชัก q1 เรนเดอร์ trips-bk-detail · หน้า /trips/bookings เรนเดอร์ trips-bk · ตัวนับ SQL > 0 · ทางลูกค้า verify → quoteBookSelfCancel ของ q4 ok", async () => {
     needFix(); const ACT = await tryImport("@/lib/modules/trips/departure-screen-actions"); const f = ACT.mod?.cancelDepartureScreenAction;
     const path = `/app/u/${SLUG_A}/trips/departures`;
@@ -647,10 +648,12 @@ try {
     let depth = 0; for (let j = open; j < src.length; j++) { const ch = src[j]; if (ch === "{") depth++; else if (ch === "}") { depth--; if (depth === 0) return src.slice(i, j + 1); } }
     return src.slice(i);
   };
-  await st("S-1", "[โค้ด] ไฟล์ใหม่ครบ (cancel-departure-core.ts · cancel-departure.ts · cancel-departure-actions.ts · src/components/trips/DepartureCancel*.tsx) · migration ใหม่ 1 โฟลเดอร์ · facade ส่งออก " + [...FACADE_FNS, ...FACADE_CONSTS].join(" "), () => {
+  await st("S-1", "[โค้ด] ไฟล์ใหม่ครบ (cancel-departure-core.ts · cancel-departure.ts · cancel-departure-actions.ts · src/components/trips/DepartureCancel*.tsx) · migration *_trips_t16a_departure_cancel มีอยู่ (จำนวนใหม่เทียบ BASE = ℹ️ scope) · facade ส่งออก " + [...FACADE_FNS, ...FACADE_CONSTS].join(" "), async () => {
     const miss = [CORE, SVC, ACTS].filter((f) => !read(f)); ok(miss.length === 0, `ยังไม่มี ${miss.join(", ")}`);
     ok(existsSync(join(ROOT, COMP)) && readdirSync(join(ROOT, COMP)).some((n) => /^DepartureCancel\w*\.tsx$/.test(n)), "ยังไม่มี DepartureCancel*.tsx");
-    eq(newMigrations().length, 1, `migration ใหม่ (${newMigrations().join(", ")})`);
+    // ledger/TRIPS-PROCESS-LEAN.md §2 (แยกข้อ): ของจริงที่ใบนี้ต้องมี = โฟลเดอร์ migration ของ T1.6a อยู่ในต้นไม้ตอนนี้ · "ใหม่เทียบ BASE พอดี 1" เป็นข้อมูล
+    ok(existsSync(join(ROOT, "prisma/migrations")) && readdirSync(join(ROOT, "prisma/migrations")).some((n) => /_trips_t16a_departure_cancel$/.test(n) && existsSync(join(ROOT, "prisma/migrations", n, "migration.sql"))), "ยังไม่มี migration *_trips_t16a_departure_cancel");
+    await scopeInfo("S-1", () => eq(newMigrations().length, 1, `migration ใหม่ (${newMigrations().join(", ")})`));
     const t = needTrips(); const nf = [...FACADE_FNS.filter((n) => typeof t[n] !== "function"), ...FACADE_CONSTS.filter((n) => t[n] === undefined)]; ok(nf.length === 0, `facade ยังไม่มี ${nf.join(" ")}`);
   });
   await st("S-2", "[ฐาน] migration ตรง §3: 3 คอลัมน์ · CHECK cancelKind (3 ค่า) + CHECK รวม (jsonb_typeof array · status CANCELLED) · ดัชนีบางส่วน (tenantId, cancelDecideBy) WHERE cancelKind · ตาราง TripDepartureCancelOutcome: CHECK choice (5 ค่า รวม MOVED) · by (STAFF SYSTEM_DEFAULT) · consent ⇔ MOVED · REFUND ⇒ refundRequestId · UNIQUE (departureId, bookingId) · FK RESTRICT · ทะเบียน scope `TripDepartureCancelOutcome: unit` ใน scope.ts", async () => {
@@ -670,7 +673,7 @@ try {
     if (!/TripDepartureCancelOutcome:\s*unit/.test(read("src/lib/core/scope.ts"))) bad.push("ทะเบียน scope");
     ok(bad.length === 0, bad.join(" · "));
   });
-  await st("S-3", `[โค้ด] ขอบเขตเทียบ BASE ${BASE_SHA} (ไม่นับไฟล์ที่ตรงกับ session/trips หรือมาจาก main): ไม่แตะไฟล์ต้องห้าม (core นอก scope.ts · staff · payment · webhooks · api · โมดูลอื่น · pricing/costs/reports · ข้อสอบเดิมนอก ORACLE-EDIT ที่คาด) · ไฟล์จำกัดอยู่ในงบ §1 (a1)`, () => {
+  await st("S-3", `ℹ️ scope: [โค้ด] ขอบเขตเทียบ BASE ${BASE_SHA} (ไม่นับไฟล์ที่ตรงกับ session/trips หรือมาจาก main): ไม่แตะไฟล์ต้องห้าม (core นอก scope.ts · staff · payment · webhooks · api · โมดูลอื่น · pricing/costs/reports · ข้อสอบเดิมนอก ORACLE-EDIT ที่คาด) · ไฟล์จำกัดอยู่ในงบ §1 (a1)`, () => scopeInfo("S-3", () => {
     const atBase = (dir: string) => git(["ls-tree", "-r", "--name-only", BASE_SHA, `${dir}/`]).split("\n").filter(Boolean);
     const allowNewTrips = new Set([CORE, SVC, ACTS]);
     const forbidden = [...atBase("src/lib/core").filter((f) => f !== "src/lib/core/scope.ts"), "src/lib/staff", "src/lib/payment", "src/lib/webhooks", "src/app/api", "src/proxy.ts", "next.config.ts",
@@ -690,7 +693,7 @@ try {
     }
     ok(over.length === 0, `เกินงบ: ${over.join(" · ")}`);
     const nm = newMigrations(); ok(nm.length <= 1, `migration ใหม่เกิน 1 โฟลเดอร์: ${nm.join(", ")}`);
-  });
+  }));
   await st("S-4", "[โค้ด] cancel-departure-actions.ts: \"use server\" · ส่งออกเฉพาะ cancelDepartureWithBookingsAction + resolveCancelledBookingAction (async function) · requireUnit · assertCan + ForbiddenError · unitId จาก slug · ไม่รับ/ไม่สร้างเวลา · ไม่ส่ง opts สิทธิ์ให้บริการ (N3 — บริการอ่านสิทธิ์เอง)", () => {
     const raw = read(ACTS), s = stripComments(raw); ok(raw, `ยังไม่มี ${ACTS}`);
     ok(/^\s*["']use server["']/.test(raw), "ไม่มี \"use server\"");
@@ -1469,12 +1472,12 @@ try {
     } catch (e) { mvFixErr = errMsg(e); console.log(`  ⚠️ ฟิกซ์เจอร์ MV ไม่สำเร็จ: ${mvFixErr}`); }
     console.log(`  ℹ️ a2 ${A2_BUILT ? "สร้างแล้ว (MOVE ไม่ตอบ MOVE_NOT_AVAILABLE_YET)" : "ยังไม่สร้าง (MOVE ⇒ MOVE_NOT_AVAILABLE_YET) — ข้อที่ต้องใช้ทางย้ายจะแดงแบบ notBuilt"}`);
 
-    await st("MV-1", "[โค้ด] ขอบเขต a2 (§1 [a2] · A5): ทุกไฟล์ที่ต่างจากฐานของ a2 (ก่อนรวม = merge-base(HEAD, session/trips) · หลังรวม = ช่วงคงที่ของ a2 · ORACLE-EDIT T1.6b1 ข.3) อยู่ในตาราง a2 + งบ (cancel-departure.ts +240 · core +50 · actions +10 · DepartureCancel*.tsx +120 · booking.ts +35/−0 · snapshot.ts +25/−0 · ข้อความ th/en +30) · ไม่มี migration ใหม่ · trips.prisma ไม่เปลี่ยน · ตัวควบคุมของตัวช่วยเลนผ่าน", () => {
+    await st("MV-1", "ℹ️ scope: [โค้ด] ขอบเขต a2 (§1 [a2] · A5): ทุกไฟล์ที่ต่างจากฐานของ a2 (ก่อนรวม = merge-base(HEAD, session/trips) · หลังรวม = ช่วงคงที่ของ a2 · ORACLE-EDIT T1.6b1 ข.3) อยู่ในตาราง a2 + งบ (cancel-departure.ts +240 · core +50 · actions +10 · DepartureCancel*.tsx +120 · booking.ts +35/−0 · snapshot.ts +25/−0 · ข้อความ th/en +30) · ไม่มี migration ใหม่ · trips.prisma ไม่เปลี่ยน · ตัวควบคุมของตัวช่วยเลนผ่าน", () => scopeInfo("MV-1", () => {
       ok(t16a2ControlOk(ROOT), "ตัวควบคุมของตัวช่วยเลน T1.6a2 ไม่ผ่าน"); const mb = git(["merge-base", "HEAD", "session/trips"]).trim(); ok(mb, "ไม่มี merge-base");
       ok(t16a2ScopeControlOk(), "ตัวควบคุมของตัวตัดสินขอบเขต a2 ไม่ผ่าน (นอกตาราง/เกินงบต้องถูกจับ)"); console.log(`    ℹ️ ขอบเขต a2: ${JSON.stringify(t16a2RangeOf(ROOT))}`); // ORACLE-EDIT T1.6b1 รอบ 1 (ข.3): หลัง a2 รวม ⇒ ช่วงคงที่ของ a2 (ไม่ใช่งานของ b1)
       const p = t16a2ScopeProblems(ROOT).filter((x) => { const m = /^(?:นอกตาราง a2: |เกินงบ )(\S+)/.exec(x); return !(m && (fromA14Lane(ROOT, m[1] ?? "") || fromT19Lane(ROOT, m[1] ?? ""))); /* ORACLE-EDIT T1.9b รอบ 2 (รวมฐาน 073e74387 · union): + ไฟล์ของ T1.9 บนเลน l3 (fromT19Lane) */ }); ok(p.length === 0, p.slice(0, 6).join(" · ")); // ORACLE-EDIT A1.4a1 รอบ 3 (มติ §13 · รวม session/trips): ไฟล์ของ A1.4a1 บนเลน l4 ในงบ §5.2 (fromA14Lane · เกินงบ/นอกตาราง ⇒ ยังนับ) ไม่ใช่ของ a2 — a2 อยู่ใน session/trips แล้ว
       eq([...git(["diff", "--name-only", mb, "--", "prisma"]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", "prisma"]).split("\n")].filter((f) => f && !fromA14Lane(ROOT, f)).join(""), "", "prisma/ เปลี่ยน (a2 ไม่มี migration)"); // ORACLE-EDIT A1.4a1 รอบ 3 (มติ §13): migration/schema ของ A1.4a1 (fromA14Lane) ไม่นับ
-    });
+    }));
     await st("MV-2", "[โค้ด] สัญญาโค้ด (§1 · §5.4 · A1): snapshot.ts ส่งออก rebaseSnapshotTravel และไม่ import pricing-core/pricing · booking.ts มี moveCancelledBookingInTx ที่เรียก moveCoreTx + retimeTripDuesInTx + rebaseSnapshotTravel · cancel-departure-core ส่งออก moveTargetProblemOf", async () => {
       const sn = stripComments(read(MOD + "snapshot.ts")); ok(!/from\s+["']\.\/pricing(-core)?["']/.test(sn), "snapshot.ts import pricing-core/pricing (A1 ห้าม)");
       const miss: string[] = [];

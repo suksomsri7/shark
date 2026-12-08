@@ -36,6 +36,7 @@ import { fromT16bLane } from "./trips-lane-t16b.mjs"; // ORACLE-EDIT T1.6b2 ร�
 import { fromA14Lane } from "./trips-lane-a14.mjs"; // ORACLE-EDIT A1.4a1 รอบ 1 (ผู้เขียนข้อสอบ · มติ §11): ไฟล์ของใบ A1.4a1 บนเลน l4 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในตาราง/งบ §5.2 ของ A1.4 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { changedOnlyByMainMerge, fromMainMerge } from "./trips-main-merge.mjs"; // ORACLE-EDIT (ผู้คุม 19 พ.ย.: รวม main) — commit ฝั่ง main ที่รวมเข้ามา อยู่ที่เดียว
 import * as FX from "./trips-fixture.mjs";
+import { scopeInfo } from "./trips-scope-info.mjs"; // ทำความสะอาดขอบเขต 8 ธ.ค. (TRIPS-PROCESS-LEAN §2): ข้อขอบเขต/งบ ⇒ ข้อมูล ไม่ใช่ด่าน
 
 const LABEL = "qc-trips-w1.2";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -838,7 +839,7 @@ try {
       ok(!/@ts-ignore|@ts-expect-error|eslint-disable/.test(read(f)), `${basename(f)} มีธงปิดตัวตรวจ`);
     }
   });
-  await st("S-10", `ขอบเขต (เทียบ BASE ${BASE_SHA} · ไม่นับไฟล์ที่ตรงกับ session/trips): ไม่แตะ prisma/proxy/core/i18n/branding/payment/api/app/b/(store) · platform/modules นอกไฟล์ของใบ · ข้อสอบเดิม · seed · ไฟล์จำกัด: facade เพิ่ม ≤ 30 ไม่ลบ`, () => {
+  await st("S-10", `ℹ️ scope: ขอบเขต (เทียบ BASE ${BASE_SHA} · ไม่นับไฟล์ที่ตรงกับ session/trips): ไม่แตะ prisma/proxy/core/i18n/branding/payment/api/app/b/(store) · platform/modules นอกไฟล์ของใบ · ข้อสอบเดิม · seed · ไฟล์จำกัด: facade เพิ่ม ≤ 30 ไม่ลบ`, () => scopeInfo("S-10", () => {
     const tip = git(["rev-parse", "--verify", "-q", "session/trips"]).trim() || git(["rev-parse", "--verify", "-q", "origin/session/trips"]).trim();
     const same = (f: string) => !!tip && git(["ls-files", "--", f]).trim() !== "" && git(["diff", "--name-only", tip, "--", f]).trim() === "";
     const changed = [...new Set([...git(["diff", "--name-only", BASE_SHA, "--", ...FORBIDDEN_PATHS]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", ...FORBIDDEN_PATHS]).split("\n")].filter(Boolean))];
@@ -853,7 +854,7 @@ try {
     // ORACLE-EDIT S-10 (ผู้คุม 19 พ.ย.: รวม main — migration ของ main ไม่ใช่ของใบ): ไฟล์ใต้ prisma ที่ตรงกับ commit ฝั่ง main ที่รวมเข้ามา (fromMainMerge · scripts/trips-main-merge.mts) ไม่นับ · ฝั่ง TRIPS เพิ่ม/แก้ หรือ untracked ใต้ prisma ยังแดง
     const prismaNew = [...new Set([...git(["diff", "--name-only", BASE_SHA, "--", "prisma"]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", "prisma"]).split("\n")].filter(Boolean))].filter((f) => !fromMainMerge(ROOT, f) && !changedOnlyByMainMerge(ROOT, BASE_SHA, f) && !fromA14Lane(ROOT, f) /* ORACLE-EDIT A1.4a1 รอบ 2 (มติ §13): ไฟล์ของ A1.4a1 ในงบ §5.2 (fromA14Lane · เกินงบ/นอกตาราง ⇒ ยังนับ) */ && !t16Allowed(f) /* ORACLE-EDIT T1.6 (C9 · ถดถอยเลน): migration + trips.prisma ของ T1.6a1 */); // ORACLE-EDIT S-10 (ผู้คุม 26 พ.ย.): ไฟล์ prisma ที่ต่างจาก BASE เพราะการรวม main อย่างเดียว (เช่น core.prisma ที่ TRIPS แก้ก่อน BASE แล้ว main แก้ต่อ) ไม่ใช่ของใบ — แบบเดียวกับ a1.1 M-6
     ok(prismaNew.length === 0, `ใบนี้ไม่มี migration: ${prismaNew.slice(0, 4).join(", ")}`);
-  });
+  }));
   groupLine("S");
 
   // ═══════════════ LG. ภาษา ═══════════════
@@ -2197,7 +2198,7 @@ try {
     ok(tb[0] && tb[1] && !/ร้าน\s*(ได้)?\s*(ปรับ|เปลี่ยน|แก้)/.test(tb[0]) && !/\bshop\s*(has\s*)?(changed|updated|adjusted|modified|revised)/i.test(tb[1]), `priceChanged.termsBody ไม่ระบุว่าร้านเป็นผู้เปลี่ยน: ${fmt(tb)}`);
     const pr = stripComments(read(PAGE_RES));
     ok(/["']PENDING["'][\s\S]{0,700}book-res-code[\s\S]{0,500}["']res\.pending["']/.test(pr), "หน้า my/ ของการจอง PENDING ต้องแสดง book-res-code แล้วข้อความ res.pending");
-    const prev = /BOOK_TERMS_VERSION\s*=\s*["']([^"']+)["']/.exec(git(["show", "020fa639a:src/lib/platform/trips-book-core.ts"]))?.[1] ?? "";
+    const prev = "2026-11-14.2"; // ทำความสะอาดขอบเขต 8 ธ.ค.: ค่าของรอบก่อน (020fa639a:src/lib/platform/trips-book-core.ts) ตรึงเป็นค่าคงที่ — ไม่พึ่ง git show (ตรวจสภาพปัจจุบันเหมือนเดิม)
     ok(prev, "อ่าน BOOK_TERMS_VERSION ของรอบก่อน (020fa639a) ไม่ได้");
     ok(coreV("BOOK_TERMS_VERSION") !== prev, `ข้อความเงื่อนไขเปลี่ยน (Y6) ⇒ BOOK_TERMS_VERSION ต้องขยับ: ยังเป็น ${prev}`);
   });

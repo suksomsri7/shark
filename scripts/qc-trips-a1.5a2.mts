@@ -20,6 +20,7 @@ import pg from "pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import { changedOnlyByMainMerge, fromMainMerge } from "./trips-main-merge.mjs";
 import { AGENCY_BALANCE_DRIFT_SQL } from "./trips-agency-invariants.mjs";
+import { scopeInfo } from "./trips-scope-info.mjs"; // ledger/TRIPS-PROCESS-LEAN.md §2: ข้อขอบเขต (diff/งบ/ตัวช่วยเลน) เป็นข้อมูล ไม่ใช่ด่าน
 
 const LABEL = "qc-trips-a1.5a2";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -440,9 +441,9 @@ try {
     .filter((f) => !same(f) && !fromMainMerge(ROOT, f) && !changedOnlyByMainMerge(ROOT, BASE, f));
   const src = (f: string) => stripComments(read(f));
   const srcFiles = (dir: string): string[] => { const d = join(ROOT, dir); return existsSync(d) ? readdirSync(d, { recursive: true }).map(String).filter((f) => /\.(ts|tsx)$/.test(f)).map((f) => `${dir}/${f}`) : []; };
-  await st("S-1", `[code] ไฟล์ต้องห้ามของ a2 ไม่เปลี่ยน (เทียบ merge-base ${BASE.slice(0, 9)}): ไฟล์ a3/a4 (booking · cancel-departure · money · agency-booking …) · agency อื่น (accounts · allotment · requests · agent-side …) · core/settings · approval · prisma (ไม่มี migration ใน a2) · จอ/ข้อความ · ฟิกซ์เจอร์`, () => {
+  await st("S-1", `ℹ️ scope: [code] ไฟล์ต้องห้ามของ a2 ไม่เปลี่ยน (เทียบ merge-base ${BASE.slice(0, 9)}): ไฟล์ a3/a4 (booking · cancel-departure · money · agency-booking …) · agency อื่น (accounts · allotment · requests · agent-side …) · core/settings · approval · prisma (ไม่มี migration ใน a2) · จอ/ข้อความ · ฟิกซ์เจอร์`, () => scopeInfo("S-1", () => {
     ok(BASE, "ไม่มี session/trips"); const bad = changedFiles(FORBIDDEN_A2); ok(bad.length === 0, `แตะ: ${bad.slice(0, 6).join(", ")}`);
-  });
+  }));
   const WRITE_SQL = /(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+"(AgentLedgerEntry|AgentBalance)"/;
   const ORM_LEDGER = /\bagentLedgerEntry\s*\.\s*(create|createMany|createManyAndReturn|update|updateMany|upsert|delete|deleteMany)\s*\(/;
   const ORM_BAL = /\bagentBalance\s*\.\s*(update|updateMany|upsert|delete|deleteMany)\s*\(/;

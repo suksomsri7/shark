@@ -28,6 +28,7 @@
 //   rehash ค่าตั้งต้นจาก HTML ดิบรอบ 0 (วันนี้ = วันที่ไทยของ base.at) · PC-6 ตัวควบคุม: เลื่อนวันนี้ ⇒ เท่า · วันอื่นไม่ถูกตัด · แก้ตัวอักษรอื่น 1 ตัว ⇒ ต่าง
 // ORACLE W1.5b รอบ 0 (3 ธ.ค. 2569 · มติผู้คุมรอบ 6 หนี้): ตัวตัด V8 รุ่น 4 — ตัดปี/เดือนของ "วันนี้" ด้วย (prop {"year","month","events","todayStr"} ของปฏิทินเดือน /app · รุ่น 3 แดงเมื่อข้ามเดือน)
 //   ตัวตัดย้ายไป scripts/trips-w15-v8.mts (ใช้ร่วม qc-trips-w1.5b) · rehash ค่าตั้งต้นจาก HTML ดิบรอบ 0 ชุดเดิม (--rehash-v8) · PC-6 = v8TodayControls (+30/+60 ข้ามเดือน/ปี ⇒ เท่า · ปี/เดือนค้าง ⇒ ต่าง · ปี/เดือนอื่นไม่ตัด · 1 ตัวอักษร ⇒ ต่าง)
+// 🔁 ล้างข้อขอบเขต 8 ธ.ค. 2569: PC ตัวควบคุม V8 ไม่ต้องมีเซิร์ฟเวอร์ใช้ HTML สังเคราะห์ (ไม่ขึ้นกับอายุค่าตั้งต้น) · H-9 (--base) ยังเทียบค่าตั้งต้น — บันทึกใหม่เมื่อใบอื่นเพิ่มข้อความหน้านอก /book: bash scripts/iso.sh bash scripts/qc-trips.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-trips-w1.5a.mts --base http://127.0.0.1:<พอร์ตเซิร์ฟเวอร์ build ของฐาน> --record-v8
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -42,7 +43,8 @@ import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import * as FX from "./trips-fixture.mjs";
 import { fromMainMerge } from "./trips-main-merge.mjs";
 import { W15A_FILES, W15B_FILES, W15_ORACLE, w15ControlOk } from "./trips-lane-w15.mjs";
-import { V8_NORM, V8_TODAY_PAGES, bkkYmd, hdrList, normV8, normV8Legacy, thDayLabel, todayHits, v8TodayControls, v8TodayOf } from "./trips-w15-v8.mjs"; // ORACLE W1.5b รอบ 0: ตัวตัด V8 ใช้ร่วม (รุ่น 4)
+import { V8_NORM, V8_TODAY_PAGES, bkkYmd, hdrList, normV8, normV8Legacy, thDayLabel, todayHits, v8TodayControls, v8TodayOf, v8SyntheticPage } from "./trips-w15-v8.mjs";
+import { scopeInfo } from "./trips-scope-info.mjs"; // ล้างข้อขอบเขต 8 ธ.ค. 2569 (TRIPS-PROCESS-LEAN §2): ข้อขอบเขต = ข้อมูล ไม่ใช่ด่าน // ORACLE W1.5b รอบ 0: ตัวตัด V8 ใช้ร่วม (รุ่น 4)
 
 const LABEL = "qc-trips-w1.5a";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -368,12 +370,12 @@ try {
     ok(normV8(`<script>self.__next_f.push([1,"a:1\\n"])</script>`, null) !== normV8(`<script>self.__next_f.push([1,"a:2\\n"])</script>`, null), "normV8 รุ่น 2 ต้องจับเนื้อหาแถวที่ต่าง");
     eq(hdrList(["link: </_next/static/css/abc.css>; rel=preload, </_next/static/media/x-s.p.woff2>; rel=preload"]), hdrList(["link: </_next/static/css/zzz9.css>; rel=preload, </_next/static/media/y-s.p.woff2>; rel=preload"]), "normHdr ตัดชื่อไฟล์"); ok(!isDeepStrictEqual(hdrList(["link: </_next/static/css/a.css>; rel=preload"]), hdrList(["link: </_next/static/css/a.css>; rel=preload, </_next/static/css/b.css>; rel=preload"])), "normHdr ต้องจับ preload ที่เพิ่ม"); eq(hdrList(hdrList(["link: </_next/static/media/q.woff2>; rel=preload"])), hdrList(["link: </_next/static/media/q.woff2>; rel=preload"]), "normHdr ตัดซ้ำได้ผลเดิม");
   });
-  await st("PC-1", "[code] ขอบเขต: BASE = merge-base(HEAD, session/trips) มีจริง · ตารางตัวช่วยเลน = SCOPE ของข้อนี้ · ตัวควบคุมของตัวช่วยเลนผ่าน · fromMainMerge ไม่รับไฟล์ของใบ", () => {
+  await st("PC-1", "ℹ️ scope: [code] ขอบเขต: BASE = merge-base(HEAD, session/trips) มีจริง · ตารางตัวช่วยเลน = SCOPE ของข้อนี้ · ตัวควบคุมของตัวช่วยเลนผ่าน · fromMainMerge ไม่รับไฟล์ของใบ", () => scopeInfo("PC-1", () => {
     ok(git(["merge-base", "HEAD", "session/trips"]).trim(), "ไม่มี BASE");
     eq(W15A_FILES.map(([f, d, a]) => `${f}|${d}|${a}`).sort(), SCOPE.map(([f, d, a]) => `${f}|${d}|${a}`).sort(), "ตารางตัวช่วยเลน W1.5");
     ok(w15ControlOk(ROOT), "ตัวควบคุมของตัวช่วยเลน W1.5 ไม่ผ่าน");
     eq([fromMainMerge(ROOT, BK + "BookSelect.tsx"), fromMainMerge(ROOT, BK + "BookShell.tsx")], [false, false], "fromMainMerge"); // proxy.ts ตรงกับ main ตอนนี้ (true) — แก้ฝั่ง TRIPS แล้วต่างจาก main ⇒ นับ (trips-main-merge)
-  });
+  }));
   await st("PC-2", "[db] ร้านชั่วคราวเปิดได้: openBookShop ok (2 สินค้า) · openBookProduct V (นาฬิกาตรึง · d=2027-03-20) ok มีวันที่เลือก + ปุ่มจองเปิด · H (นาฬิกาจริง) ok — ตัวควบคุมของ V6/H", async () => {
     needFx();
     const s = await openShop({}, NOW_V6); ok(s.ok === true, `openBookShop: ${fmt(s)}`); eq((asRec(s.vm)?.products as unknown[] | undefined)?.length, 2, "จำนวนสินค้า");
@@ -393,8 +395,9 @@ try {
     eq((await get(`/book/${SA}`)).status, 200, "หน้าร้านชั่วคราว");
   });
   // ORACLE W1.5a รอบ 2 · มติรอบ 3 G4 (ผู้ตรวจ minor 3): ตัวควบคุมของตัวตัด V8 รุ่น 2 บน HTML ดิบรอบ 0 จริง (ไม่ต้องมีเซิร์ฟเวอร์)
-  await st("PC-5", "[code] ตัวควบคุม V8 ตัวตัดรุ่น 2 (HTML ดิบรอบ 0 ของหน้านอก /book ที่มีแถว provider ข้อความแอป ≥ 3 หน้า): ดิบเดิม ⇒ sha เท่าค่าตั้งต้น · ตัดก้อน RSC ใหม่กลางแถว + สลับลำดับแถว ⇒ sha เท่าเดิม (ต้องไม่แดงเพราะจังหวะสตรีม) · ลบแถว provider ⇒ ต่าง · แก้ค่าในแถว provider (locale th→en) ⇒ ต่าง · ลบตัวอักษรแรกของแถว provider ⇒ ต่าง", () => {
-    const base = asRec(JSON.parse(read(V8_FILE) || "null")); ok(base && Array.isArray(base.pages) && base.norm === V8_NORM, `ค่าตั้งต้น ${V8_FILE} ไม่ใช่รุ่น ${V8_NORM}`);
+  await st("PC-5", "[code] ตัวควบคุม V8 ตัวตัดรุ่น 2 (HTML ดิบสังเคราะห์ 3 หน้าที่มีแถว provider ข้อความแอป · ไม่ขึ้นกับอายุค่าตั้งต้น): ตัดก้อน RSC ใหม่กลางแถว + สลับลำดับแถว ⇒ sha เท่าเดิม (ต้องไม่แดงเพราะจังหวะสตรีม) · ลบแถว provider ⇒ ต่าง · แก้ค่าในแถว provider (locale th→en) ⇒ ต่าง · ลบตัวอักษรแรกของแถว provider ⇒ ต่าง", () => {
+    // ล้างข้อขอบเขต 8 ธ.ค. 2569: อินพุตสังเคราะห์ (trips-w15-v8 v8SyntheticPage) แทน HTML ดิบรอบ 0 + ค่าตั้งต้น — ค่าตั้งต้นที่เก่าลงไม่ทำให้ตัวควบคุมแดง
+    const synth: Rec[] = [{ name: "home", locale: "th", buildId: "qcSynthB1", providerAt: 3 }, { name: "home-en", locale: "en", buildId: "qcSynthB1", providerAt: 5 }, { name: "login", locale: "th", buildId: "qcSynthB2", providerAt: 1 }];
     const RSC = /<script[^>]*>self\.__next_f\.push\(\[1,"((?:[^"\\]|\\.)*)"\]\)<\/script>/g;
     const payloadOf = (html: string) => [...html.matchAll(RSC)].map((m) => m[1]!).join("");
     /** ใส่ payload กลับเป็น n ก้อน ณ ตำแหน่งก้อนแรก (ตัดเฉพาะจุดที่ไม่ผ่ากลาง escape) */
@@ -405,10 +408,10 @@ try {
     };
     const PROV = '\\"messages\\":{';
     const bad: string[] = []; let tested = 0;
-    for (const p of base!.pages as Rec[]) {
-      const raw = read(join(V8_RAW_DIR, `${String(p.name)}.html`)); if (!raw) { bad.push(`${String(p.name)} ไม่มี HTML ดิบ ${V8_RAW_DIR}`); continue; }
-      const bid = (p.buildId as string | null) ?? null; const td = v8TodayOf(p); const n0 = sha(normV8(raw, bid, td)); // รุ่น 3: วันนี้ของหน้า /app
-      if (n0 !== p.sha256) { bad.push(`${String(p.name)} ดิบเดิม sha ≠ ค่าตั้งต้น`); continue; }
+    for (const p of synth) {
+      const raw = v8SyntheticPage(p as { name: string; locale: "th" | "en"; buildId: string; providerAt: number });
+      const bid = String(p.buildId); const td = null; const n0 = sha(normV8(raw, bid, td));
+      if (n0 !== sha(normV8(raw, bid, td))) { bad.push(`${String(p.name)} normV8 ไม่คงที่`); continue; }
       const rows = payloadOf(raw).split("\\n"); const pi = rows.findIndex((r) => r.includes(PROV)); if (pi < 0 || pi === rows.length - 1) continue; tested++;
       const shuffled = [...rows.slice(0, -1).reverse(), rows[rows.length - 1]!].join("\\n"); // แถวสุดท้ายคงท้าย (ทุกแถวอื่นมี \\n ตามหลัง ⇒ escape ไม่ขาด)
       if (sha(normV8(rebuild(raw, shuffled, 7), bid, td)) !== n0) bad.push(`${String(p.name)} ตัดก้อนใหม่/สลับแถว ⇒ sha เปลี่ยน (ตัวตัดหลวมไม่พอ)`);
@@ -418,18 +421,16 @@ try {
       if (changed === rows.join("\\n")) bad.push(`${String(p.name)} แถว provider ไม่มี locale (ตัวควบคุมสร้างไม่ได้)`);
       for (const [what, pl] of [["ลบแถว provider", without], ["แก้ locale ในแถว provider", changed], ["ลบ 1 ตัวอักษรแรกของแถว provider", shaved]] as const) if (sha(normV8(rebuild(raw, pl, 3), bid, td)) === n0) bad.push(`${String(p.name)} ${what} ⇒ sha เท่าเดิม (ตัวตัดจับไม่ได้)`);
     }
-    ok(tested >= 3, `หน้าที่มีแถว provider ใน HTML ดิบ ${tested} (ต้อง ≥ 3)`);
+    ok(tested >= 3, `หน้าสังเคราะห์ที่มีแถว provider ${tested} (ต้อง ≥ 3)`);
     ok(bad.length === 0, bad.slice(0, 4).join(" · "));
   });
   // ORACLE W1.5a รอบ 3 · มติผู้คุมรอบ 5 (H-9 ผูกวันที่): ตัวควบคุมของตัวตัด V8 รุ่น 3 บน HTML ดิบรอบ 0 ของหน้า /app (ไม่ต้องมีเซิร์ฟเวอร์)
-  await st("PC-6", "[code] ตัวควบคุม V8 ตัวตัดรุ่น 3+4 (ตัด \"วันนี้\" ของ /app: ป้ายวัน · todayStr · ปี/เดือนในวัตถุเดียวกัน): ดิบรอบ 0 มีป้าย 1 + todayStr 1 + ปี/เดือน 1 ของวันบันทึก ⇒ sha เท่าค่าตั้งต้น · ย้ายวันนี้ไป +1/+30/+60 วัน (ข้ามเดือน/ข้ามปี · ทั้งป้าย todayStr ปี/เดือน) ⇒ sha เท่าเดิม · ปี/เดือนค้างของเดือนเก่า ⇒ ต่าง · วันที่/ปี-เดือนที่ไม่ใช่วันนี้ไม่ถูกตัด · แก้ตัวอักษรอื่น 1 ตัว (≥ 150 ตำแหน่ง + ขอบป้าย/คีย์/ค่า) ⇒ ต่างทุกตำแหน่ง (ORACLE W1.5b รอบ 0 · มติรอบ 6)", () => {
-    const base = asRec(JSON.parse(read(V8_FILE) || "null")); ok(base && Array.isArray(base.pages) && base.norm === V8_NORM, `ค่าตั้งต้น ${V8_FILE} ไม่ใช่รุ่น ${V8_NORM}`);
-    const p = (base!.pages as Rec[]).find((x) => x.name === "app"); ok(p, "ค่าตั้งต้นไม่มีหน้า app");
-    const t0 = v8TodayOf(p!); ok(typeof t0 === "string" && /^\d{4}-\d{2}-\d{2}$/.test(t0), `ค่าตั้งต้นหน้า app ไม่มี today (${String(t0)})`);
-    eq(t0, bkkYmd(Date.parse(String(base!.at))), "today ของค่าตั้งต้น = วันที่ไทยของเวลาบันทึก");
-    const raw = read(join(V8_RAW_DIR, "app.html")); ok(raw, `ไม่มี HTML ดิบ ${V8_RAW_DIR}/app.html`);
+  await st("PC-6", "[code] ตัวควบคุม V8 ตัวตัดรุ่น 3+4 (ตัด \"วันนี้\" ของ /app: ป้ายวัน · todayStr · ปี/เดือนในวัตถุเดียวกัน): HTML สังเคราะห์ของ /app มีป้าย 1 + todayStr 1 + ปี/เดือน 1 ของวันนี้ · ย้ายวันนี้ไป +1/+30/+60 วัน (ข้ามเดือน/ข้ามปี · ทั้งป้าย todayStr ปี/เดือน) ⇒ sha เท่าเดิม · ปี/เดือนค้างของเดือนเก่า ⇒ ต่าง · วันที่/ปี-เดือนที่ไม่ใช่วันนี้ไม่ถูกตัด · แก้ตัวอักษรอื่น 1 ตัว (≥ 150 ตำแหน่ง + ขอบป้าย/คีย์/ค่า) ⇒ ต่างทุกตำแหน่ง (ORACLE W1.5b รอบ 0 · มติรอบ 6)", () => {
+    // ล้างข้อขอบเขต 8 ธ.ค. 2569: หน้า /app สังเคราะห์ (ป้าย 1 · todayStr 1 · ปี/เดือน 1 ของ t0) แทน HTML ดิบรอบ 0 + ค่าตั้งต้น — t0 = 2026-12-02 (+30/+60 ข้ามเดือน/ปี)
+    const t0 = "2026-12-02"; const bid = "qcSynthBuildApp"; const raw = v8SyntheticPage({ name: "app", locale: "th", buildId: bid, today: t0 });
+    eq(todayHits(raw, t0), { label: 1, key: 1, ym: 1 }, "หน้าสังเคราะห์มีวันนี้ครบ 1/1/1");
     eq(thDayLabel("2026-12-02"), "วันพุธที่ 2 ธ.ค. 2569", "ป้ายวันแบบ CalendarDayNav (ตัวควบคุมรูปแบบ)");
-    const r = v8TodayControls(raw, (p!.buildId as string | null) ?? null, t0!, String(p!.sha256));
+    const r = v8TodayControls(raw, bid, t0, sha(normV8(raw, bid, t0)));
     ok(r.bad.length === 0, r.bad.slice(0, 4).join(" · "));
   });
   groupLine("PC");
@@ -445,7 +446,7 @@ try {
   const atBase = (f: string) => git(["show", `${BASE}:${f}`]);
   const src = (f: string) => stripComments(read(f));
   const bookFiles = () => [...walk("src/components/book"), ...walk("src/app/book")];
-  await st("S-1", "[code] ขอบเขต §2.1 เทียบ BASE (ไม่นับ scratchpad/ ledger/ ไฟล์ผู้เขียนข้อสอบ · ไฟล์ที่ตรง session/trips · ที่มาจาก main): แตะเฉพาะ 10 ไฟล์ของตาราง (proxy.ts layout.tsx Book*.tsx) ตามงบ −/+ · ไม่มีไฟล์ใหม่ใน src/", () => {
+  await st("S-1", "ℹ️ scope: [code] ขอบเขต §2.1 เทียบ BASE (ไม่นับ scratchpad/ ledger/ ไฟล์ผู้เขียนข้อสอบ · ไฟล์ที่ตรง session/trips · ที่มาจาก main): แตะเฉพาะ 10 ไฟล์ของตาราง (proxy.ts layout.tsx Book*.tsx) ตามงบ −/+ · ไม่มีไฟล์ใหม่ใน src/", () => scopeInfo("S-1", () => {
     ok(BASE, "ไม่มี BASE"); const allowed = new Set(SCOPE_AB.map(([f]) => f));
     const verdictOf = (rows: [string, number, number][], ok0: Set<string>) => (ch: string[], ns: (f: string) => { a: number; d: number }) => ({ out: ch.filter((f) => !ok0.has(f)),
       over: rows.filter(([f]) => ch.includes(f)).map(([f, md, ma]) => ({ f, ...ns(f), md, ma })).filter((x) => x.d > x.md || x.a > x.ma).map((x) => `${x.f} +${x.a}/−${x.d} (ได้ +${x.ma}/−${x.md})`) });
@@ -460,8 +461,8 @@ try {
     const v = verdict(changedVsBase(), numstat);
     // ORACLE-EDIT W1.5b รอบ 4 (TRIPS-PROCESS-LEAN): ขอบเขต/งบบรรทัด = ข้อมูลพิมพ์ ไม่ใช่ด่าน (ตัวควบคุมตัวตัดสินข้างบนยังต้องผ่าน)
     console.log(`  ℹ️ S-1 (ข้อมูล · ไม่ใช่ด่าน): นอกขอบเขต ${v.out.slice(0, 8).join(", ") || "-"} · เกินงบ ${v.over.join(" · ") || "-"}`);
-  });
-  await st("S-2", "[code] §2.5 ห้ามแตะ: prisma core branding modules/trips trips-book*/self* actions.ts next.config globals.css i18n package/lockfile messages BookReservation/Self/Prices ข้อสอบ/seed/fixture เดิม · layout.tsx: ฟอนต์/metadata/viewport (บรรทัด 1–30) เท่า BASE ทุกตัวอักษร · ตัวควบคุม: ตัวจับรู้จักไฟล์ต้องห้าม", () => {
+  }));
+  await st("S-2", "ℹ️ scope: [code] §2.5 ห้ามแตะ: prisma core branding modules/trips trips-book*/self* actions.ts next.config globals.css i18n package/lockfile messages BookReservation/Self/Prices ข้อสอบ/seed/fixture เดิม · layout.tsx: ฟอนต์/metadata/viewport (บรรทัด 1–30) เท่า BASE ทุกตัวอักษร · ตัวควบคุม: ตัวจับรู้จักไฟล์ต้องห้าม", () => scopeInfo("S-2", () => {
     const hit = (f: string) => FORBIDDEN.some((r) => r.test(f));
     eq([hit("src/lib/platform/trips-book-core.ts"), hit("src/i18n/request.ts"), hit("scripts/qc-trips-w1.4.mts"), hit("src/proxy.ts"), hit(BK + "BookShell.tsx")], [true, true, true, false, false], "ตัวควบคุมตัวจับ");
     // ORACLE-EDIT W1.5b รอบ 1 (มติรอบ 8): book.json สองไฟล์ของ b ไม่นับ (งบตรวจที่ S-1) · messages อื่นยังห้าม (ตัวควบคุม)
@@ -472,7 +473,7 @@ try {
     const now = read("src/app/layout.tsx"), was = atBase("src/app/layout.tsx"); ok(was, "อ่าน layout ที่ BASE ไม่ได้");
     const pick = (s: string) => [/const appSans[\s\S]*?\}\);/, /export const metadata[\s\S]*?\n\};/, /export const viewport[\s\S]*?\n\};/].map((r) => r.exec(head(s))?.[0] ?? "");
     eq(pick(now), pick(was), "ฟอนต์/metadata/viewport ของ root layout");
-  });
+  }));
   const NAV_RE = [/from\s+["']next\/link["']/, /\brouter\.push\(/, /\brouter\.replace\(/];
   await st("S-3", "[code] A9: src/components/book/** + src/app/book/** ไม่มี next/link · router.push( · router.replace( (ตัวควบคุม: ตัวจับจับตัวอย่างได้)", () => {
     eq(NAV_RE.map((r) => r.test(`import Link from "next/link"; router.push("/x"); router.replace("/y")`)), [true, true, true], "ตัวควบคุม");

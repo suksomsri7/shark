@@ -107,3 +107,30 @@ export function v8TodayControls(raw: string, bid: string | null, t0: string, bas
   if (tried < 150) bad.push(`ตำแหน่งที่ลอง ${tried} (ต้อง ≥ 150)`);
   return { bad, tried };
 }
+
+// ── ORACLE-EDIT ล้างข้อขอบเขต (8 ธ.ค. 2569 · TRIPS-PROCESS-LEAN §2): HTML ดิบสังเคราะห์สำหรับตัวควบคุมที่ไม่ต้องมีเซิร์ฟเวอร์ (qc-trips-w1.5a PC-5 PC-6 · qc-trips-w1.5b PC-3)
+//   ตัวควบคุมทดสอบ "ตัวตัด" บนอินพุตสังเคราะห์เท่านั้น ⇒ ไม่ขึ้นกับอายุของค่าตั้งต้น ledger/trips-probes/w1.5/v8-baseline.json (ค่าตั้งต้นใช้เฉพาะ H-9 ที่มี --base)
+/** หนีอักขระแบบใน RSC payload (สตริงใน self.__next_f.push([1,"…"])) */
+export const v8Esc = (o: unknown) => JSON.stringify(JSON.stringify(o)).slice(1, -1);
+/**
+ * หน้าสังเคราะห์: <head> มี css/chunk/nonce/buildId · เนื้อหา ~6KB · RSC หลายแถว (แถว provider `"messages":{` มี locale) ·
+ * today ≠ null ⇒ มีป้ายวัน (CalendarDayNav) 1 + วัตถุปฏิทิน {"year","month","events","todayStr"} ของวันนั้น 1 (แบบหน้า /app)
+ */
+export function v8SyntheticPage(o: { name: string; locale: "th" | "en"; buildId: string; today?: string | null; providerAt?: number }): string {
+  const rows: string[] = [`0:${v8Esc({ b: o.buildId, p: "", c: ["", o.name] })}`];
+  for (let i = 1; i <= 8; i++) rows.push(`${i.toString(16)}:${v8Esc(["$", "div", null, { className: `row-${o.name}-${i}`, children: `${o.name} ข้อความแถว ${i} · line ${i * 7}` }])}`);
+  const prov = `a:${v8Esc(["$", "$L9", null, { locale: o.locale, messages: { pos: { register: { title: o.locale === "th" ? "ขายหน้าร้าน" : "Register" } }, trips: { bk: { cta: o.locale === "th" ? "จอง" : "Book" } } }, children: "$Lb" }])}`;
+  rows.splice(Math.min(o.providerAt ?? 4, rows.length), 0, prov);
+  if (o.today) {
+    const y = Number(o.today.slice(0, 4)), m = Number(o.today.slice(5, 7));
+    rows.push(`c:${v8Esc(["$", "$Ld", null, { year: y, month: m, events: [{ id: "e1", title: "ทริปเช้า", date: o.today }], todayStr: o.today }])}`);
+  }
+  const payload = rows.map((r) => `${r}\\n`).join("");
+  const half = Math.floor(rows.length / 2); const p1 = rows.slice(0, half).map((r) => `${r}\\n`).join(""), p2 = payload.slice(p1.length);
+  const filler = Array.from({ length: 60 }, (_, i) => `<p class="f${i}">${o.name} ย่อหน้า ${i} — lorem ipsum dolor sit amet ${i * 13}</p>`).join("");
+  const label = o.today ? `<nav><button>‹</button><span>${thDayLabel(o.today)}</span><button>›</button></nav>` : "";
+  return `<!DOCTYPE html><html lang="${o.locale}"><head><meta charSet="utf-8"/><link rel="stylesheet" href="/_next/static/css/a1b2c3${o.name}.css" nonce="n0nce${o.name}"/>`
+    + `<script src="/_next/static/chunks/webpack-${o.buildId}.js" nonce="n0nce${o.name}" async=""></script><script src="/_next/static/chunks/main-app-9f8e7d.js" async=""></script></head>`
+    + `<body><main data-page="${o.name}"><h1>${o.name}</h1>${label}${filler}</main>`
+    + `<script>self.__next_f.push([1,"${p1}"])</script><script>self.__next_f.push([1,"${p2}"])</script></body></html>`; // ก้อน RSC ไม่มี nonce (แบบหน้าจริง · ตัวตัดรุ่น 2 จับเฉพาะ <script> ที่ไม่มี ">" ในแอตทริบิวต์)
+}

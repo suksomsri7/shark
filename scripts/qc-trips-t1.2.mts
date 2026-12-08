@@ -25,6 +25,7 @@ import { fromW14b2Lane } from "./trips-lane-w14b2.mjs"; import { fromW15Lane } f
 import { fromT16a2Lane } from "./trips-lane-t16a2.mjs"; // ORACLE-EDIT T1.6a2 (ผู้เขียนข้อสอบ · มติ a2-1 A5): ไฟล์ของใบ T1.6a2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ [a2] ของ T1.6 §1 + A5 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromT19Lane } from "./trips-lane-t19.mjs"; // ORACLE-EDIT T1.9a รอบ 1 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.9a บนเลน l3 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ T1.9 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromA14Lane } from "./trips-lane-a14.mjs"; // ORACLE-EDIT A1.4a1 รอบ 1 (ผู้เขียนข้อสอบ · มติ §11): ไฟล์ของใบ A1.4a1 บนเลน l4 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในตาราง/งบ §5.2 ของ A1.4 เท่านั้น (ตัวควบคุมในตัวช่วย)
+import { scopeInfo } from "./trips-scope-info.mjs"; // ledger/TRIPS-PROCESS-LEAN.md §2: ข้อขอบเขตเป็นข้อมูล
 import * as FX from "./trips-fixture.mjs";
 
 const LABEL = "qc-trips-t1.2";
@@ -375,7 +376,7 @@ try {
     const noGate = bodies.filter((b) => !/requireUnit\(|enter\(|guard\(|gate\(/.test(b.slice(0, 600))).map((b) => b.slice(0, 30));
     ok(noGate.length === 0, `action ไม่ผ่านด่าน: ${noGate.join(", ")}`);
   });
-  await st("S-13", `ขอบเขต (เทียบ ${BASE_COMMIT}): ไฟล์ T0.x ของโมดูลไม่เปลี่ยนเลย · index/permissions/seed/ฟิกซ์เจอร์ เพิ่มอย่างเดียว · settings กลาง/SettingsForm ไม่แตะ`, () => {
+  await st("S-13", `ℹ️ scope: ขอบเขต (เทียบ ${BASE_COMMIT}): ไฟล์ T0.x ของโมดูลไม่เปลี่ยนเลย · index/permissions/seed/ฟิกซ์เจอร์ เพิ่มอย่างเดียว · settings กลาง/SettingsForm ไม่แตะ`, () => scopeInfo("S-13", () => {
     let out = "";
     try { out = execFileSync("git", ["diff", "--numstat", BASE_COMMIT, "--", ...T0X_FILES, ...ADDITIVE_ONLY, ...FROZEN_DIRS], { cwd: ROOT, encoding: "utf8" }); } catch (e) { throw new AssertFail(`git diff ไม่ได้: ${errMsg(e)}`); }
     // ORACLE-EDIT S-13 (ผู้คุม 13 พ.ย.): ไฟล์ที่ตรงกับ session/trips ไม่นับ (ใบที่รับภายหลัง เช่น T0.6 แก้ capacity/pricing/sellable-impl/snapshot)
@@ -386,7 +387,7 @@ try {
     const del = rows.filter(([, d, f]) => ADDITIVE_ONLY.includes(f) && Number(d) > 0).map(([, d, f]) => `${f} −${d}`);
     const frozen = rows.filter(([, , f]) => FROZEN_DIRS.some((dir) => f.startsWith(dir))).map(([a, d, f]) => `${f} +${a}/−${d}`);
     ok(t0.length === 0 && del.length === 0 && frozen.length === 0, [...t0, ...del, ...frozen].join(" · "));
-  });
+  }));
   await st("S-14", "ไม่ลบ/ไม่เขียนตาราง Trip* ตรง ในไฟล์โมดูลของใบ (เขียนผ่านบริการ T0.3/T0.5 เท่านั้น)", () => {
     const files = OWN_MOD.filter((f) => existsSync(join(ROOT, f)));
     ok(files.length === OWN_MOD.length, "ไฟล์โมดูลยังไม่ครบ");

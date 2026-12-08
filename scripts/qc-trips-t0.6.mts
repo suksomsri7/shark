@@ -26,6 +26,7 @@ import { fromW14b2Lane } from "./trips-lane-w14b2.mjs"; import { fromW15Lane } f
 import { fromT16a2Lane } from "./trips-lane-t16a2.mjs"; // ORACLE-EDIT T1.6a2 (ผู้เขียนข้อสอบ · มติ a2-1 A5): ไฟล์ของใบ T1.6a2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ [a2] ของ T1.6 §1 + A5 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromT19Lane } from "./trips-lane-t19.mjs"; // ORACLE-EDIT T1.9a รอบ 1 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.9a บนเลน l3 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ T1.9 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromA14Lane } from "./trips-lane-a14.mjs"; // ORACLE-EDIT A1.4a1 รอบ 1 (ผู้เขียนข้อสอบ · มติ §11): ไฟล์ของใบ A1.4a1 บนเลน l4 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในตาราง/งบ §5.2 ของ A1.4 เท่านั้น (ตัวควบคุมในตัวช่วย)
+import { scopeInfo } from "./trips-scope-info.mjs"; // ledger/TRIPS-PROCESS-LEAN.md §2: ข้อขอบเขตเป็นข้อมูล
 import * as FX from "./trips-fixture.mjs";
 
 const LABEL = "qc-trips-t0.6";
@@ -497,7 +498,7 @@ try {
     const miss = PERM_KEYS.filter((k) => !isKey?.(k) || !THAI.test(String(label?.(k) ?? "")) || mod?.(k) !== "trips");
     ok(miss.length === 0, `ยังไม่ลงทะเบียน: ${miss.join(", ")}`);
   });
-  await st("S-14", `ไม่แตะไฟล์ต้องห้ามเทียบ BASE_SHA ${BASE_SHA.slice(0, 9)}: prisma/ · core/settings · core/sellable · ไฟล์ T0.1–T0.5 (ยกเว้น index/sellable-impl/snapshot/pricing) · pos/hotel/rooms/booking/dorm/queue/ticket · ข้อสอบเดิม`, () => {
+  await st("S-14", `ℹ️ scope: ไม่แตะไฟล์ต้องห้ามเทียบ BASE_SHA ${BASE_SHA.slice(0, 9)}: prisma/ · core/settings · core/sellable · ไฟล์ T0.1–T0.5 (ยกเว้น index/sellable-impl/snapshot/pricing) · pos/hotel/rooms/booking/dorm/queue/ticket · ข้อสอบเดิม`, () => scopeInfo("S-14", () => {
     ok(git(["cat-file", "-t", BASE_SHA]).trim() === "commit", `หา BASE_SHA ${BASE_SHA} ไม่เจอ`);
     const trips = ["capacity-core.ts", /* ORACLE-EDIT S-14 (ผู้คุม 13 พ.ย.): capacity.ts ออก — มติ R9 (ปล่อย hold ที่ผูกการจอง ⇒ HOLD_HAS_BOOKING) · ข้อสอบ t0.1/t0.3/t0.4 ออก — ผู้คุมแก้เอง */ "capacity-service.ts", "capacity-actions.ts", "pricing-core.ts", "promo.ts", "prices.ts", "pricing-actions.ts", "products.ts", "products-core.ts", "product-actions.ts",
       "departures.ts", "departures-core.ts", "departure-actions.ts", "resources.ts", "waitlist.ts", "jobs.ts", "money-math.ts", "json-schemas.ts"].map((f) => D + f);
@@ -510,13 +511,13 @@ try {
     const ours = changed.filter((f) => !t16Allowed(f) && !fromT18Lane(ROOT, f) && !(fromW14b2Lane(ROOT, f) || fromW15Lane(ROOT, f)) && !fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f) && !fromA14Lane(ROOT, f) && (git(["diff", "--name-only", "session/trips", "--", f]).trim() !== "" || git(["ls-files", "--others", "--exclude-standard", "--", f]).trim() !== "")); // ORACLE-EDIT (T1.8a รอบ 3): ไฟล์ของใบ T1.8 บนเลน (ในงบ §3) ไม่ใช่ของใบนี้ · ORACLE-EDIT T1.6 (C9): คง t16Allowed คู่กัน (รวมเลน รอบ 4)
     ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); 
     ok(ours.length === 0, `แตะ: ${ours.slice(0, 6).join(", ")}`);
-  });
-  await st("S-15", "snapshot.ts + pricing.ts แก้ได้แบบเพิ่มอย่างเดียว (git diff --numstat เทียบ BASE_SHA: ลบ 0 บรรทัด)", () => {
+  }));
+  await st("S-15", "ℹ️ scope: snapshot.ts + pricing.ts แก้ได้แบบเพิ่มอย่างเดียว (git diff --numstat เทียบ BASE_SHA: ลบ 0 บรรทัด)", () => scopeInfo("S-15", () => {
     ok(git(["cat-file", "-t", BASE_SHA]).trim() === "commit", "หา BASE_SHA ไม่เจอ");
     const rows = git(["diff", "--numstat", BASE_SHA, "--", D + "snapshot.ts", D + "pricing.ts"]).split("\n").filter(Boolean).map((l) => l.split("\t"));
     const del = rows.filter((r) => Number(r[1]) > (r[2].endsWith("pricing.ts") ? 3 : 0)).map( /* ORACLE-EDIT S-15 (ผู้คุม 13 พ.ย.): pricing.ts แก้ได้ 1 บรรทัด (OPTS.overrideApprovals รับ resolvedMinor · มติ R14) · รอบ 2 (ผู้คุม 14 พ.ย.): +2 บรรทัดของ A1.3a มติ Z1 (ชนิด AgencyPricingQuery.currency + จุดเรียก port) ⇒ รวม 3 */ (r) => `${r[2]} −${r[1]}`);
     ok(del.length === 0, `ลบ/แก้บรรทัดเดิม: ${del.join(", ")}`);
-  });
+  }));
   await st("S-16", "Sellable: sellableFor(\"TRIP\") hold/confirm/cancel/finalizeInTx ไม่ใช่ตัวปิด NOT_IMPLEMENTED_YET แล้ว · platform/basket.ts ส่งออก basketHold + basketConfirm", async () => {
     const m = await tryImport("@/lib/platform/sellables");
     const sf = m.mod?.sellableFor as ((k: string) => Promise<unknown>) | undefined;
