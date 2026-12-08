@@ -1,4 +1,6 @@
 import { PageHeader } from "@/components/ui/PageHeader";
+import { requireTenant } from "@/lib/core/context";
+import { evaluate } from "@/lib/core/rbac";
 import { getCalendarEventsAction } from "@/lib/modules/calendar/actions";
 import { CalendarMonth, type CalEventDTO } from "@/components/calendar/CalendarMonth";
 
@@ -35,6 +37,27 @@ export default async function CalendarPage({
 }) {
   const { ym } = await searchParams;
   const { year, month } = parseYm(ym);
+
+  // ไม่มีสิทธิ์ = การ์ดอธิบาย (เดิม ForbiddenError จาก action ทำหน้าเป็น 500)
+  const auth = await requireTenant();
+  const canReadCalendar = evaluate(
+    {
+      role: auth.active.role,
+      unitAccess: auth.active.unitAccess as string[],
+      permissions: auth.active.permissions as Record<string, unknown>,
+    },
+    { module: "calendar", action: "calendar.event.read" },
+  );
+  if (!canReadCalendar) {
+    return (
+      <div className="mx-auto flex max-w-3xl flex-col gap-6">
+        <PageHeader title="ปฏิทิน" desc="รวมนัดหมาย การเข้าพัก และวันลาของทั้งร้านในที่เดียว" />
+        <div className="card py-8 text-center text-sm text-[color:var(--color-muted)]" data-testid="calendar-denied">
+          บัญชีของคุณยังไม่มีสิทธิ์ดูปฏิทินรวมของร้าน — ขอสิทธิ์ได้จากเจ้าของร้าน
+        </div>
+      </div>
+    );
+  }
 
   // ช่วงเวลาของเดือน (BKK) แบบ half-open [from, to)
   const from = new Date(`${year}-${pad(month)}-01T00:00:00+07:00`);
