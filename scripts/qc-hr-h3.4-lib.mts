@@ -2,6 +2,7 @@
 // ⚠️ Oracle under change control — ORACLE-EDIT only. Every check builds its own HR system inside the suite's tenant (no shared literals with S4.5–S4.15)
 //   and is RED-able by breaking the code path it names. Money literals = hand arithmetic (wo-notes/hr-H3.4.md fix round 1).
 import { type Any, short, errText, dbDate, canon, modState, rd, stripComments, sha, PAYROLL_RULES_FILE, PAYROLL_RULES_SHA, pathInBase, changedVsBase, diffHunks, fileAt, srcFiles, importsOf, jsonOf, testidsOf, msgParity, tokensOnly } from "./qc-hr-lib.mjs";
+import { retiredAt, retiredLine } from "./qc-hr-retired.mjs"; // ORACLE-EDIT (HR LEAVE-CAP · oracle pass 2 · COMMON §H.1) 8 Dec ▸ register of retired scope judges ◂
 import { tv2Only, tv2RestHunks } from "./qc-hr-tenant-v2-set.mjs"; // ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ shared predicate "TENANT-V2 change set" ◂
 import { vis5eWasWo } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ◂
 
@@ -252,7 +253,8 @@ export function runStaticH34(E: { F: Record<string, string>; FROZEN: string[]; T
     const laterOnly = (p: string) => pathInBase(F.rules, BASE) && tv2RestHunks(p, diffHunks(BASE, p) ?? []).length > 0 && tv2RestHunks(p, diffHunks(BASE, p) ?? []).every((h) => h.added.some((l) => (/HR-SET-\d+|HR H\d+\.\d+|HR MONEY-2|HR PRIV-\d+/.test(l) || (p === `${H}law.ts` && /HR HF-SSO/.test(l)) || (L3_ALLOW.has(p) && /HR LEAVE-3/.test(l)) || (PP1_S16.has(p) && /HR PREPROD-1/.test(l))) && !/HR H3\.4/.test(l))); // ORACLE-EDIT (HR HF-SSO · controller fix2) ◂ // ORACLE-EDIT (HR LEAVE-3 · controller): + L3_ALLOW ◂ // ORACLE-EDIT (HR LEAVE-3 · controller merge): per hunk, a LEAVE-3 or PREPROD-1 mark in that ticket's own files (files changed by both) ◂ /* ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ hunk level: the set's hunks are taken out before the later-ticket marker rule (base older than the last merge ⇒ service.ts carries other tickets' hunks too) ◂ */
     const pp1Only = (p: string) => pathInBase(F.rules, BASE) && PP1_S16.has(p) && (diffHunks(BASE, p) ?? []).length > 0 && (diffHunks(BASE, p) ?? []).every((h) => h.added.some((l) => /HR PREPROD-1/.test(l))); // ORACLE-EDIT (HR PREPROD-1 · controller): explicit file list, every hunk marked ◂
     const ch = changedVsBase(BASE, FROZEN.filter((p) => pathInBase(p, BASE) && !tv2Only(BASE, p) && !laterOnly(p) && !pp1Only(p) && !((p === `${H}work-entries.ts` || p === `${H}judge.ts`) && onlyGateReaders(p)) && !(p === `${H}attendance-pay.ts` && apOnlyLeaver(p)))); /* ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ TENANT-V2 change set (qc-hr-tenant-v2-set) ◂ */
-    chk("S1.6", shaNow === PAYROLL_RULES_SHA && ch === "unchanged", "sha · unchanged", `sha=${shaNow.slice(0, 12)} ${ch}`);
+    const ret = retiredAt("qc-hr-h3.4", "S1.6"); if (ret) console.log(retiredLine(ret)); /* ORACLE-EDIT (HR LEAVE-CAP · oracle pass 2 · COMMON §H.1) 8 Dec ▸ S1.6: the H3.4 frozen-file list is RETIRED once H3.4's merge 3ed365be2 is an ancestor of HEAD · the payroll-rules sha keeps judging ◂ */
+    chk("S1.6", shaNow === PAYROLL_RULES_SHA && (!!ret || ch === "unchanged"), "sha · unchanged", `sha=${shaNow.slice(0, 12)} ${ch}`);
   }
   {
     const H34_IN_BASE = pathInBase(F.rules, BASE);

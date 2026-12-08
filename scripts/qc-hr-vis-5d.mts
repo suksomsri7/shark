@@ -3,6 +3,7 @@
 // Method: statics vs merge-base(HEAD, session/hr) (QC_VIS5_BASE overrides) · TS AST of the inline actions · settingsTabOf vectors · pages rendered in-process as 8 viewers on a fixture shop ·
 //   the 22 wrappers invoked (minimal form) to read their redirect. Fold / height / tab strip / disabled reasons in a browser = walk-hr.mts states 14* 15*.
 import { createRequire } from "node:module";
+import { retiredAt, retiredLine } from "./qc-hr-retired.mjs"; // ORACLE-EDIT (HR LEAVE-CAP · oracle pass 2 · COMMON §H.1) 8 Dec ▸ register of retired scope judges ◂
 import { mmFileAccepts } from "./qc-hr-main-merge-set.mjs"; // ORACLE-EDIT (HR MAIN-MERGE · controller R5) 4 Dec ▸ "main-merge port set" ◂
 import { tv2Only, tv2Accepts, tv2RestHunks } from "./qc-hr-tenant-v2-set.mjs"; // ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ shared predicate "TENANT-V2 change set" ◂
 import { join } from "node:path";
@@ -160,7 +161,8 @@ const v5e = (f: string) => vis5eOk(BASE, f) === true; // ORACLE-EDIT (HR VIS-5e 
 {
  const cardFiles = CARD_FNS.map(([f]) => f), allowed = (f: string) => WHOLE.includes(f) || cardFiles.includes(f) || NEW_SRC.includes(f) || (isTre(f) && isNew(f)) || DATA.includes(f) || OWN.includes(f);
  const out = CH.filter((f) => !allowed(f) && !((TOOLS.includes(f) || /^scripts\/qc-[^/]+\.mts$/.test(f)) && oeOk(f)) && !v5e(f) && !tv2Accepts(BASE, f)); /* ORACLE-EDIT (HR VIS-5e · controller) 20 Nov S1: + v5e ◂ */ /* ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ TENANT-V2 change set (qc-hr-tenant-v2-set) ◂ */
- chk("S1", !out.length, "none outside", `outside=${L(out)} base=${BASE.slice(0, 9)}`);
+ const retS1 = retiredAt("qc-hr-vis-5d", "S1"); if (retS1) console.log(retiredLine(retS1)); /* ORACLE-EDIT (HR LEAVE-CAP · oracle pass 2 · COMMON §H.1) 8 Dec ▸ S1: the VIS-5D "changed files ⊆ the ticket's list" scope is RETIRED once its merge 64c277f1a is an ancestor of HEAD (register: qc-hr-retired) ◂ */
+ chk("S1", !!retS1 || !out.length, "none outside", `outside=${L(out)} base=${BASE.slice(0, 9)}`);
  const bad: string[] = [];
  for (const f of CH) {
   if (isTre(f) && !isNew(f) && v5e(f)) continue; // ORACLE-EDIT (HR VIS-5e · A · mop-up round 21 Nov) S2 ▸ controller ruling: TemplateRowsEditor.tsx (VIS-5d r2 M1 / r3 V3 leftovers) belongs to VIS-5e lane A — once the file is in the base, an edit is judged by VIS5E_ALLOW (every hunk "HR VIS-5e · A … ◂"), not by the "new file with a VIS-5d header" rule; a NEW TemplateRowsEditor file and an unmarked / other-lane edit are still refused ◂

@@ -5,6 +5,7 @@
 // No browser: pages rendered in-process (server components awaited, "use client" components kept with their props = what the browser/RSC receives).
 //   Table/card layout per size, sticky footer, fold and clipping are the controller's walk.
 import { type Any, type Def, ROOT, rd, errText, makeRegistry, qc4Env, makeFixtures, cleanupFx, residueOf, tagOf, addDay, dbDate, PAYROLL_RULES_FILE, PAYROLL_RULES_SHA, sha, stripComments, importsOf, fileAt } from "./qc-hr-lib.mjs";
+import { retiredAt, retiredLine } from "./qc-hr-retired.mjs"; // ORACLE-EDIT (HR LEAVE-CAP · oracle pass 2 · COMMON §H.1) 8 Dec ▸ register of retired scope judges ◂
 import { installNetGuard, NET, sweepTenants, sweepResidue } from "./qc-hr-h4.3-lib.mjs";
 import { textOfAny } from "./qc-hr-priv-2-lib.mjs";
 import { H, BASE, UI, diffStatics, msgStatics, invHas, invRows, baseIdsGone, pinned, installIntl, loadClientSet, renderPage, inScope, overrideMessages, CUR, idsWith, elOf, showsNum, attrOf, hrefsIn, queryOf, textOfHtml, isClientFile, type Rendered, renderTree, h, headingWith, beforeTabs, dayMonRe, thaiTokens } from "./qc-hr-vis-5-lib.mjs"; // HR VIS-5c oracle ▸ + inScope (G1 outcomes) ◂
@@ -83,7 +84,8 @@ if (!built && !FORCE) R.skipExit(["no HR VIS-5c marker in people-rules.ts / peop
 // ═════════════ statics ═════════════
 {
  const d = diffStatics("5c");
- chk("S1", !d.outside.length, "none outside", `outside=${L(d.outside)} base=${BASE.slice(0, 9)}`);
+ const retS1 = retiredAt("qc-hr-vis-5c", "S1"); if (retS1) console.log(retiredLine(retS1)); /* ORACLE-EDIT (HR LEAVE-CAP · oracle pass 2 · COMMON §H.1) 8 Dec ▸ S1: the VIS-5C "changed files ⊆ the ticket's list" scope is RETIRED once its merge 471f6fc69 is an ancestor of HEAD (register: qc-hr-retired) ◂ */
+ chk("S1", !!retS1 || !d.outside.length, "none outside", `outside=${L(d.outside)} base=${BASE.slice(0, 9)}`);
  chk("S2", !d.bad.length, "all marked", L(d.bad));
  const pins = pinned(PIN), ps = sha(rd(PAYROLL_RULES_FILE)) === PAYROLL_RULES_SHA;
  chk("S3", ps && !pins.length, "identical", `payroll-rules=${ps} changed=${L(pins)}`);

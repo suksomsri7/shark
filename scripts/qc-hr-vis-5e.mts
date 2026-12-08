@@ -4,6 +4,7 @@
 // Method: statics on files + diff vs BASE · pure vectors on the rules file · the client component rendered with renderToStaticMarkup inside NextIntlClientProvider (real message files) —
 //   no DB in C0 (lanes that add DB sections: qc4Env + cleanup in finally + extend C0-Z1). Tapping/picker behaviour = walker NATIVE-PICKER (controller).
 import { D_DEFS, dRun } from "./qc-hr-vis-5e-d-lib.mjs"; // HR VIS-5e · D ◂ FIRST import (sets AsyncLocalStorage before any next/* module loads)
+import { retiredAt, retiredLine } from "./qc-hr-retired.mjs"; // ORACLE-EDIT (HR LEAVE-CAP · oracle pass 2 · COMMON §H.1) 8 Dec ▸ register of retired scope judges ◂
 import { tv2Accepts } from "./qc-hr-tenant-v2-set.mjs"; // ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ shared predicate "TENANT-V2 change set" ◂
 import { F_DEFS, fRun } from "./qc-hr-vis-5e-fix-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ◂
 import { A_SET_DEFS } from "./qc-hr-vis-5e-aset-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂ settings-page checks of lane A
@@ -161,7 +162,8 @@ try {
  const ch = [...new Set([...git(["diff", "--name-only", BASE, "--"]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", "src", "scripts", "prisma"]).split("\n")].filter(Boolean))];
  const outside = ch.filter((f) => !f.startsWith("ledger/") && !C0_FILES.includes(f) && !ORACLES.includes(f) && !((C0_IN_BASE || VIS5E_ORACLE_EDITS.includes(f) || laneOf(f) === "T") && vis5eOk(BASE, f) === true) && !tv2Accepts(BASE, f)); // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov C0-S1: the controller's marked oracle edits (VIS5E_ORACLE_EDITS) · once C0 is in base, a later lane's files under VIS5E_ALLOW (on the C0 lane itself: C0 files only) ◂ · ORACLE-EDIT (HR VIS-5e · controller) 20 Nov integration: + controller tools lane T (walk-hr · seed-hr-walk · walk-hr-lib · matrix — merged together with C0) under the same predicate ◂ /* ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ TENANT-V2 change set (qc-hr-tenant-v2-set) ◂ */
  const frozen = [F.uidate, F.plabel].filter((f) => (fileAt(BASE, f) ?? "∅") !== rd(f));
- chk("C0-S1", !outside.length && !frozen.length, "C0 files only", `outside=${L(outside)} frozen=${L(frozen)} base=${BASE.slice(0, 9)}`);
+ const retC0 = retiredAt("qc-hr-vis-5e", "C0-S1"); if (retC0) console.log(retiredLine(retC0)); /* ORACLE-EDIT (HR LEAVE-CAP · oracle pass 2 · COMMON §H.1) 8 Dec ▸ C0-S1: the "only C0 files" scope (outside) is RETIRED once VIS-5e's merge ab48e25f3 is an ancestor of HEAD · date.ts + period-label.ts unchanged (frozen) keeps judging ◂ */
+ chk("C0-S1", (!!retC0 || !outside.length) && !frozen.length, "C0 files only", `outside=${L(outside)} frozen=${L(frozen)} base=${BASE.slice(0, 9)}`);
  const head3 = (f: string) => rd(f).split("\n").slice(0, 3).join("\n");
  const s2 = { comp: (!!rd(F.comp) && fileAt(TB, F.comp) === null && head3(F.comp).includes(MK)) || (rd(F.comp) ? "marker/new" : "absent"), rules: (!!rd(F.rules) && fileAt(TB, F.rules) === null && head3(F.rules).includes(MK)) || (rd(F.rules) ? "marker/new" : "absent") }; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov C0-S2: new vs the ticket base TB (post-merge BASE = HEAD would have both files) ◂
  chk("C0-S2", all(s2), "both new + marked", fails(s2));

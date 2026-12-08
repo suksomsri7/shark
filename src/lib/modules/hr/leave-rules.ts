@@ -7,6 +7,7 @@
 //     ตามสัดส่วน (firstYearProrata) = floor(โควตา × วันที่เหลือ / วันในปี, 0.5) เฉพาะปีที่วันมีสิทธิ์ตกกลางปี
 //   • ปฏิเสธ = throw (ข้อความไทยคงที่ — LEAVE_TEXT / TIME_RULE_TEXT) ◂
 import { addDays, leaveDaysBetween, TIME_RULE_TEXT, TimeRuleError } from "./time-rules";
+import { bkkDayKey } from "./time-rules"; // HR LEAVE-CAP ▸ วันนี้ตามเวลาไทยของ leaveStartAllowed (ผู้เรียกส่งนาฬิกามาเอง) ◂
 
 /** ข้อความคงที่ของการลา (brief §3 — ห้ามต่อชื่อ/id) */
 export const LEAVE_TEXT = {
@@ -76,6 +77,27 @@ export const fmtTenths = (t: number): string => (t / 10).toFixed(1);
 const daysInRange = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS) + 1;
 const pad2 = (n: number) => String(n).padStart(2, "0");
 const validYsm = (ysm: number) => (Number.isInteger(ysm) && ysm >= 1 && ysm <= 12 ? ysm : 1);
+
+// HR LEAVE-CAP ▸ วันเริ่มลาต้องไม่เกิน "วันเดียวกันของอีก 10 ปีข้างหน้า" นับจากวันนี้ตามเวลาไทย (วันนั้นเองยังลาได้) —
+//   กันปี พ.ศ. ที่พิมพ์เป็น ค.ศ. (2569) และปีเกินจริง (2099) · ไม่มีขอบล่าง (วันย้อนหลังผ่าน) · ไม่เกี่ยวกับเดือนเริ่มปีการลา
+//   • ฟังก์ชันล้วน: ไม่อ่านนาฬิกาเอง — ผู้เรียกส่ง now มา · วันนี้ = bkkDayKey(now) (ไม่ใช้วันของ UTC/เครื่อง)
+//   • วันนี้ 29 ก.พ. ⇒ อีก 10 ปีไม่มี 29 ก.พ. ⇒ วันสุดท้ายที่ลาได้ = 28 ก.พ.
+//   • from ไม่ใช่วันจริง ⇒ throw TimeRuleError(badDay) (จาก dayKey) · now ใช้ไม่ได้ ⇒ false (ไม่มีทางได้ true)
+const LEAVE_START_MAX_YEARS = 10;
+export function leaveStartAllowed(now: Date, from: string | Date): boolean {
+  const start = dayKey(from); // ตรวจ from ก่อนเสมอ — วันผิดรูป = ข้อความเดิม
+  let today: string;
+  try {
+    today = bkkDayKey(now);
+  } catch {
+    return false;
+  }
+  const y = Number(today.slice(0, 4)) + LEAVE_START_MAX_YEARS;
+  const leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+  const md = today.slice(5) === "02-29" && !leap ? "02-28" : today.slice(5);
+  return start <= `${String(y).padStart(4, "0")}-${md}`;
+}
+// ◂ HR LEAVE-CAP
 
 /** ปีการลาของวันนั้น (ysm = เดือนเริ่มปี 1–12) */
 export function leaveYearOf(day: string | Date, ysm = 1): number {

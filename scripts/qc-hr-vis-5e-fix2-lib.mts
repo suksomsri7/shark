@@ -2,6 +2,7 @@
 //   rulings F2-1 (holiday-year field = HrYearField) and F2-3 (requestLeaveAction: refusal = result · leave form only for viewers the action serves) of ledger/hr-briefs/hr-brief-VIS-5e-FIX.md "Fix round 2" ·
 //   judged on what the real pages render and the real action answers (Next request scope + lane DB) · judges opened: A_SET_SWAPS (core lib) · D_NAMED (core lib) · contract + candidates: ledger/wo-notes/hr-VIS-5e-FIX2-oracle.md
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { retiredAt, retiredLine } from "./qc-hr-retired.mjs"; // ORACLE-EDIT (HR LEAVE-CAP · oracle pass 2 · COMMON §H.1) 8 Dec ▸ register of retired scope judges ◂
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -103,7 +104,8 @@ export async function f2Run(x: { BASE: string; chk: Chk; imp: (s: string) => Pro
   for (const [n, re] of [["leaveOnBehalf", /hrPageAccessOf\(hrViewerOf\(auth\)\)\.leaveOnBehalf/], ["hrTarget", /await hrTarget\(auth, \{ tenantId: auth\.active\.tenantId, systemId \}, employeeId,/], ["employeeOfUser", /employeeOfUser\(auth\.active\.tenantId, auth\.active\.userId\)/], ["own system", /systemId = own\.systemId/], ["revalidate", /revalidate\(systemId\)/]] as const) if (!re.test(fn)) bad.push(`lost ${n}`);
   if (callOf(fn) !== callOf(fn0) || callOf(fn0) === "∅call") bad.push("requestLeave(ctx, {…}) call text changed");
   if (/\$transaction|tenantDb\(|\bprisma\./.test(fn)) bad.push("db client / transaction inside the action");
-  for (const f of ["service.ts", "leave.ts", "leave-rules.ts", "privacy.ts"].map((n) => `src/lib/modules/hr/${n}`).concat("src/lib/core/rbac.ts")) if (tv2View(f, rd(f)) !== tv2View(f, at(f))) bad.push(`${f.split("/").pop()} changed`); /* ORACLE-EDIT (HR TENANT-V2 · controller) 4 Dec ▸ TENANT-V2 change set (qc-hr-tenant-v2-set): F2-S1 byte identity on the view (service.ts: the one ruled export word) ◂ */
+  const retF2 = retiredAt("qc-hr-vis-5e", "F2-S1"); if (retF2) console.log(retiredLine(retF2)); /* ORACLE-EDIT (HR LEAVE-CAP · oracle pass 2 · COMMON §H.1) 8 Dec ▸ F2-S1: the byte freeze of leave.ts · leave-rules.ts is RETIRED once VIS-5e's merge ab48e25f3 is an ancestor of HEAD · actions.ts (only requestLeaveAction · guards · call text) and service.ts · privacy.ts · core/rbac.ts keep judging ◂ */
+  for (const f of ["service.ts", "leave.ts", "leave-rules.ts", "privacy.ts"].filter((n) => !(retF2 && (n === "leave.ts" || n === "leave-rules.ts"))).map((n) => `src/lib/modules/hr/${n}`).concat("src/lib/core/rbac.ts")) if (tv2View(f, rd(f)) !== tv2View(f, at(f))) bad.push(`${f.split("/").pop()} changed`); /* ORACLE-EDIT (HR TENANT-V2 · controller) 4 Dec ▸ TENANT-V2 change set (qc-hr-tenant-v2-set): F2-S1 byte identity on the view (service.ts: the one ruled export word) ◂ */
   chk("F2-S1", !bad.length, "only requestLeaveAction · guards and call kept", L(bad));
  }
  // F2-S2

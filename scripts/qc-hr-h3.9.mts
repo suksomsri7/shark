@@ -8,6 +8,7 @@
 //   (hr/payroll-run-rules.ts) — on a base without H3.4 they print "n/a — H3.4 absent" and FAIL by design (presence guard, no crash).
 // Run: bash scripts/iso.sh bash scripts/qc-hr.sh bash scripts/with-gate-lock.sh env QC_H06_BASE=d350c26cb95cec22c9b0bcb6e897f79a18a7b0f7 QC_FORCE=1 pnpm exec tsx scripts/qc-hr-h3.9.mts
 import { existsSync, readdirSync } from "node:fs";
+import { retiredAt, retiredLine } from "./qc-hr-retired.mjs"; // ORACLE-EDIT (HR LEAVE-CAP · oracle pass 2 · COMMON §H.1) 8 Dec ▸ register of retired scope judges ◂
 import { mmFileAccepts } from "./qc-hr-main-merge-set.mjs"; // ORACLE-EDIT (HR MAIN-MERGE · controller R5) 4 Dec ▸ "main-merge port set" ◂
 import { tv2Only } from "./qc-hr-tenant-v2-set.mjs"; // ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ shared predicate "TENANT-V2 change set" ◂
 import { execFileSync } from "node:child_process";
@@ -366,9 +367,10 @@ function runStatic(): void {
     const baseL = labels(b(fileAt(BASE, F.layout), 'case "HR":'));
     const r = {
       sha: sha(rd(PAYROLL_RULES_FILE)) === PAYROLL_RULES_SHA,
-      frozen: diff === "unchanged" && dlrOk,
+      frozen: (!!retiredAt("qc-hr-h3.9", "S1.5") || diff === "unchanged") && dlrOk, /* ORACLE-EDIT (HR LEAVE-CAP · oracle pass 2 · COMMON §H.1) 8 Dec ▸ S1.5: the H3.9 frozen files/dirs list is RETIRED once H3.9's merge 13c9eae57 is an ancestor of HEAD · payroll-rules sha · download-route / h3.5 marks (dlrOk) · tabs keep judging ◂ */
       tabs: baseT.length > 0 && canon(n.T) === canon(baseT) && canon(n.L) === canon(baseL),
     };
+    { const ret = retiredAt("qc-hr-h3.9", "S1.5"); if (ret) console.log(retiredLine(ret)); } /* ORACLE-EDIT (HR LEAVE-CAP · oracle pass 2 · COMMON §H.1) 8 Dec ▸ ◂ */
     ck("S1.5", r, `sha · ${FROZEN.length} unchanged · tabs`, `${diff} T=${n.T.join("/")}`);
   }
   // S1.6
