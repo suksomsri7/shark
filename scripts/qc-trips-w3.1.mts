@@ -24,7 +24,7 @@ import { isDeepStrictEqual } from "node:util";
 import pg from "pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import * as FX from "./trips-fixture.mjs";
-import { SNAP_SHOP, SNAP_PRODUCT, buildIdOf, inprocSnap, mintPass, snap, type InprocRow, type SnapRow } from "./probe-trips-w3.1-snap.mjs";
+import { SNAP_EXTRA_INPROC, SNAP_NEW_HTTP, SNAP_SHOP, SNAP_PRODUCT, buildIdOf, inprocSnap, inprocWith, mintPass, oldProxy, snap, snapNew, type InprocRow, type SnapRow } from "./probe-trips-w3.1-snap.mjs";
 
 const LABEL = "qc-trips-w3.1";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -121,11 +121,11 @@ const needFx = () => ok(!fxErr && fxRowId, `fixture: ${fxErr || "ไม่ได
 
 // ═══════════════ route /embed ในโพรเซส ═══════════════
 type RouteGet = (req: unknown, ctx: { params: Promise<{ shop: string }> }) => Promise<Response>;
-const embedRoute = (await import("@/app/book/[shop]/embed/route")) as unknown as { GET: RouteGet };
+const embedRoute = (await import("@/app/embed/[shop]/route")) as unknown as { GET: RouteGet };
 const scriptRoute = (await import("@/app/embed.js/route")) as unknown as { GET: (...a: unknown[]) => Response | Promise<Response> };
 type Got = { status: number; body: string; hdr: Record<string, string>; cookies: string[] };
 async function embedGet(shop: string, qs: string, ip = nextIp()): Promise<Got> {
-  const r = await embedRoute.GET(new NextRequest(`https://shark.in.th/book/${shop}/embed${qs}`, { headers: { "x-forwarded-for": ip, "user-agent": "Mozilla/5.0 qc", "sec-fetch-dest": "iframe" } }), { params: Promise.resolve({ shop }) });
+  const r = await embedRoute.GET(new NextRequest(`https://shark.in.th/embed/${shop}${qs}`, { headers: { "x-forwarded-for": ip, "user-agent": "Mozilla/5.0 qc", "sec-fetch-dest": "iframe" } }), { params: Promise.resolve({ shop }) });
   const hdr: Record<string, string> = {};
   r.headers.forEach((v, k) => { if (k !== "set-cookie") hdr[k] = v; });
   return { status: r.status, body: await r.text(), hdr, cookies: (r.headers as Headers & { getSetCookie?: () => string[] }).getSetCookie?.() ?? [] };
@@ -304,6 +304,11 @@ try {
       ["parts", SHOP, `${good}.x`, SECRET, T0],
       ["empty", SHOP, "", SECRET, T0],
       ["long", SHOP, "v1." + "A".repeat(800), SECRET, T0],
+      // MINOR-5 (รอบ 2): ไม่ canonical แต่ลายเซ็นเดิม ⇒ ไม่ผ่าน
+      ["iat-leading-zero", SHOP, [v, ob, `0${iat}`, exp, sig].join("."), SECRET, T0],
+      ["exp-leading-zero", SHOP, [v, ob, iat, `0${exp}`, sig].join("."), SECRET, T0],
+      ["sig-tail-bits", SHOP, [v, ob, iat, exp, sig!.slice(0, -1) + String.fromCharCode(sig!.charCodeAt(sig!.length - 1) ^ 1)].join("."), SECRET, T0],
+      ["origin-padded", SHOP, [v, `${ob}=`, iat, exp, sig].join("."), SECRET, T0],
     ];
     const bad: string[] = [];
     for (const [n, slug, val, sec, now] of cases) { const r = await V(slug, val, sec, now); if (r !== null) bad.push(n); }
@@ -338,6 +343,12 @@ try {
       eq([r.hdr["x-content-type-options"], r.hdr["referrer-policy"], r.hdr["strict-transport-security"], r.hdr["permissions-policy"]], ["nosniff", "strict-origin-when-cross-origin", "max-age=63072000; includeSubDomains", "camera=(self), microphone=(), geolocation=()"], `${p} หัวอื่นคงเดิม`);
     }
     ok(isEmbed(await px(`/book/${SHOP}`, { ...IFR, cookie: passCookie(SHOP, good()) }, "shop-w31.example.com"), ALLOWED), "custom host (บัตรผูก host เอง)");
+    // มติรอบ 2: custom host ได้บัตรผ่าน route จริง (ไม่ mint เอง)
+    needFx();
+    const rr = await embedRoute.GET(new NextRequest(`https://shop-w31.example.com/embed/${SHOP}?o=${encodeURIComponent(ALLOWED)}`, { headers: { host: "shop-w31.example.com", "x-forwarded-for": nextIp(), "user-agent": "Mozilla/5.0 qc" } }), { params: Promise.resolve({ shop: SHOP }) });
+    const sc = ((rr.headers as Headers & { getSetCookie(): string[] }).getSetCookie()[0] ?? "").split(";")[0]!;
+    eq([rr.status, rr.headers.get("location")], [303, `/book/${SHOP}`], "route บน custom host");
+    ok(isEmbed(await px(rr.headers.get("location")!, { ...IFR, cookie: sc }, "shop-w31.example.com"), ALLOWED), `บัตรจาก route ใช้บน custom host ได้ (${sc.slice(0, 30)}…)`);
   });
   await st("P-2", "[proxy] ★2 บัตรร้าน A ใช้กับ /book/B ไม่ได้ · ชื่อคุกกี้ของ A แต่ค่าเป็นบัตรของ B ⇒ DENY", async () => {
     eq(isDeny(await px("/book/other-shop/t/x", { ...IFR, cookie: passCookie(SHOP, good()) })), true, "บัตร A บน B");
@@ -365,7 +376,10 @@ try {
   await st("P-5", "[proxy] N6 slug ตัวพิมพ์/เข้ารหัสไม่ตรง ⇒ DENY · N3 /book/x/my/<t>?do=… ⇒ DENY · backoffice host ⇒ DENY", async () => {
     const ck = { ...IFR, cookie: passCookie(SHOP, good()) };
     const bad: string[] = [];
-    for (const p of [`/book/Andaman-dive`, `/book/%61ndaman-dive/`, `/book/${SHOP}%2F`, `/book/${SHOP}/my/tok?do=cancel`, `/book/${SHOP}/my/tok?do=cancel&g=abc`, `/book/${SHOP}/my/tok?x=1&do=`, `/book//${SHOP}`, `/bookx/${SHOP}`]) if (!isDeny(await px(p, ck))) bad.push(p);
+    for (const p of [`/book/Andaman-dive`, `/book/%61ndaman-dive/`, `/book/${SHOP}%2F`, `/book/${SHOP}/my/tok?do=cancel`, `/book/${SHOP}/my/tok?do=cancel&g=abc`, `/book/${SHOP}/my/tok?x=1&do=`, `/book//${SHOP}`, `/bookx/${SHOP}`,
+      // มติรอบ 2 ข้อ 6: N3 กับ path/query เข้ารหัส + จุด/ทับกลับ
+      `/book/${SHOP}/%6dy/tok?do=cancel`, `/book/${SHOP}/%6Dy/tok?do=cancel`, `/book/${SHOP}/MY/tok?do=cancel`, `/book/${SHOP}/my/tok?d%6f=cancel`, `/book/${SHOP}/my/tok?%64%6f=cancel`,
+      `/book/${SHOP}/%2e%2e/%2e%2e/app`, `/book/${SHOP}/..%2f..%2fapp`, `/book/${SHOP}/..%5capp`, `/book/${SHOP}/t/x%2f..%2f..%2fapp`]) if (!isDeny(await px(p, ck))) bad.push(p);
     if (!isDeny(await px(`/book/${SHOP}`, ck, "backoffice.shark.in.th"))) bad.push("backoffice");
     eq(bad, [], "เส้นที่ไม่ DENY");
   });
@@ -417,10 +431,59 @@ try {
     ok(!/^\s*import\s/m.test(ps), "trips-embed-pass มี import");
     ok(/crypto\.subtle\.verify\(/.test(ps) && !/===\s*sig|sig\s*===/.test(ps), "ไม่ได้ตรวจด้วย subtle.verify");
   });
+  await st("P-9", "[proxy] MAJOR-1 (รอบ 2) เรียก proxy() แบบ sync ได้ NextResponse ทันที (ไม่ใช่ thenable) บนทุกทางเดิม: / · /app · /f/x · /doc/x · backoffice · custom host · กิ่ง rewrite · /book/<slug> ไม่มีคุกกี้ (รวม iframe) · บัตรบนเส้นอื่น · รูปเดียวกับ qc-crm-c2.6.mts:1259-1262", async () => {
+    const call = (path: string, h: Record<string, string> = {}, host = "shark.in.th") => proxyMod.proxy(new NextRequest(`https://${host}${path}`, { headers: { host, ...h } })) as unknown;
+    const thenable = (v: unknown) => !!v && typeof (v as { then?: unknown }).then === "function";
+    const bad: string[] = [];
+    const cases: [string, Record<string, string>, string][] = [["/", {}, "shark.in.th"], ["/app", {}, "shark.in.th"], ["/f/x", {}, "shark.in.th"], ["/doc/x", {}, "shark.in.th"], ["/", {}, "backoffice.shark.in.th"], ["/", {}, "shop-w31.example.com"],
+      [`/book/${SHOP}`, {}, "shark.in.th"], [`/book/${SHOP}`, IFR, "shark.in.th"], [`/book/${SHOP}/t/${PRODUCT}`, { cookie: passCookie(SHOP, good()) }, "shark.in.th"], ["/app", { ...IFR, cookie: passCookie(SHOP, good()) }, "shark.in.th"],
+      [`/book/${SHOP}`, { ...IFR, cookie: passCookie(SHOP, good()) }, "backoffice.shark.in.th"], [`/embed/${SHOP}?o=${encodeURIComponent(ALLOWED)}`, { ...IFR, cookie: passCookie(SHOP, good()) }, "shark.in.th"]];
+    for (const [p, h, host] of cases) { const r = call(p, h, host); if (thenable(r) || typeof (r as Response).headers?.get !== "function") bad.push(`${host}${p}`); }
+    const keep = { v: process.env.VERCEL_ENV, o: process.env.WEB_APP_BROWSER_OPEN };
+    try { process.env.VERCEL_ENV = "production"; delete process.env.WEB_APP_BROWSER_OPEN; const r = call("/app/x", { "user-agent": "Mozilla/5.0" }); if (thenable(r)) bad.push("rewrite"); }
+    finally { if (keep.v === undefined) delete process.env.VERCEL_ENV; else process.env.VERCEL_ENV = keep.v; if (keep.o !== undefined) process.env.WEB_APP_BROWSER_OPEN = keep.o; }
+    eq(bad, [], "ทางที่ไม่ sync");
+    // รูปเดียวกับชุด CRM C2.6 (ไม่รันชุด CRM): PROXY.proxy(new NR(`${BASE}/f/<token>`)) แล้ว .headers.get แบบ sync
+    const NR = NextRequest;
+    const BASE = "http://localhost:3000";
+    const pf = proxyMod.proxy(new NR(`${BASE}/f/qc-w31-token`)) as unknown as Response, pa = proxyMod.proxy(new NR(`${BASE}/app/x`)) as unknown as Response;
+    eq([(pf.headers.get("x-frame-options") ?? "").toUpperCase() !== "DENY", (pa.headers.get("x-frame-options") ?? "").toUpperCase() === "DENY"], [true, true], "frameOk แบบ C2.6-S6.8");
+    ok(thenable(call(`/book/${SHOP}`, { ...IFR, cookie: passCookie(SHOP, good()) })), "ตัวควบคุม: กิ่งฝัง (J1 + iframe + คุกกี้) คืน Promise");
+  });
+  await st("P-10", "[proxy] MINOR-1 (รอบ 2) /embed/<slug> ไม่อยู่ใต้ J1: บัตรใกล้หมด + iframe ⇒ ไม่มี Set-Cookie จาก proxy · XFO DENY · MINOR-7 เซ็นใหม่ล้ม ⇒ ใช้บัตรเดิม ไม่ throw", async () => {
+    const t = nowSec();
+    const near = mintPass(SHOP, ALLOWED, SECRET, t - 3600, t + 300);
+    const r = await px(`/embed/${SHOP}?o=${encodeURIComponent(ALLOWED)}`, { ...IFR, cookie: passCookie(SHOP, near) });
+    eq([r.cookies.length, r.hdr["x-frame-options"], "content-security-policy" in r.hdr], [0, "DENY", false], "/embed");
+    const subtle = crypto.subtle as unknown as { sign: (...a: unknown[]) => unknown };
+    const realSign = subtle.sign;
+    try {
+      subtle.sign = () => { throw new Error("qc: sign ล้ม"); };
+      const r2 = await px(`/book/${SHOP}`, { ...IFR, cookie: passCookie(SHOP, near) });
+      ok(isEmbed(r2, ALLOWED) && r2.cookies.length === 0, `เซ็นใหม่ล้ม: ${fmt(r2.hdr)} ${fmt(r2.cookies)}`);
+    } finally { subtle.sign = realSign; }
+    const subtleV = crypto.subtle as unknown as { verify: (...a: unknown[]) => unknown };
+    const realVerify = subtleV.verify;
+    try {
+      subtleV.verify = () => { throw new Error("qc: verify ล้ม"); };
+      ok(isDeny(await px(`/book/${SHOP}`, { ...IFR, cookie: passCookie(SHOP, good()) })), "ตรวจลายเซ็นล้ม ⇒ DENY (ไม่ใช่ 500)");
+    } finally { subtleV.verify = realVerify; }
+  });
+  await st("P-11", "[proxy] MINOR-4 ตรึงพฤติกรรมที่รับไว้ (v1): บัตรผูกร้าน ไม่ผูกหน่วย/สินค้า — บัตรที่ออกจากหน้าร้านผ่านทุก /book/<slug>/t/<สินค้าใดก็ได้> และ /c /my ของร้านนั้น", async () => {
+    const ck = { ...IFR, cookie: passCookie(SHOP, good()) };
+    const bad: string[] = [];
+    for (const p of [`/book/${SHOP}/t/other-unit-product`, `/book/${SHOP}/t/${PRODUCT}`, `/book/${SHOP}/c/x`, `/book/${SHOP}/my/x`]) if (!isEmbed(await px(p, ck), ALLOWED)) bad.push(p);
+    eq(bad, [], "เส้นของร้านที่บัตรไม่ผ่าน");
+  });
+  await st("P-12", "[code] proxy ไม่ใช่ async function · await อยู่เฉพาะกิ่งฝัง (then ของ bookEmbedOf หลัง bookEmbedCandidate)", () => {
+    const src = stripComments(read("src/proxy.ts"));
+    ok(!/async\s+function\s+proxy|export\s+const\s+proxy\s*=\s*async/.test(src) && !/\bawait\b/.test(src), "proxy เป็น async/มี await");
+    ok(/if \(cand\) return bookEmbedOf\(/.test(src), "กิ่งฝังไม่ได้ผูกกับ bookEmbedCandidate");
+  });
   groupLine("P");
 
-  // ═══════════════ M. ทางเข้า /book/[shop]/embed ═══════════════
-  console.log("\n── M: ทางเข้า /embed (route ตรง · ฐาน QC) ──");
+  // ═══════════════ M. ทางเข้า /embed/[shop] (มติรอบ 2 ย้ายออกจาก /book) ═══════════════
+  console.log("\n── M: ทางเข้า /embed/[shop] (route ตรง · ฐาน QC) ──");
   let blockedBody = "";
   await st("M-1", "[route] ★7 origin อนุญาต ⇒ 303 · Location ใต้ /book/<slug> (หน้าร้าน · สินค้า · ปฏิทิน) · คุกกี้ครบแอตทริบิวต์ (F12) · private, no-store", async () => {
     needFx();
@@ -448,7 +511,7 @@ try {
       await embedGet(SHOP, qsOf({ o: ALLOWED, p: "no-such-product" })),
       await embedGet(SHOP, qsOf({})),
     ];
-    const r0 = await embedRoute.GET(new NextRequest(`https://shark.in.th/book/${SHOP}/embed?o=${encodeURIComponent(ALLOWED)}`, { headers: {} }), { params: Promise.resolve({ shop: SHOP }) });
+    const r0 = await embedRoute.GET(new NextRequest(`https://shark.in.th/embed/${SHOP}?o=${encodeURIComponent(ALLOWED)}`, { headers: {} }), { params: Promise.resolve({ shop: SHOP }) });
     outs.push({ status: r0.status, body: await r0.text(), hdr: { "cache-control": r0.headers.get("cache-control") ?? "" }, cookies: (r0.headers as Headers & { getSetCookie(): string[] }).getSetCookie() });
     await fixtureOff();
     try { outs.push(await embedGet(SHOP, qsOf({ o: ALLOWED }))); } finally { await fixtureOn(); }
@@ -488,7 +551,37 @@ try {
     await q(`UPDATE "ChatRateBucket" SET count = 1000 WHERE key = $1`, [`trips:book:${DIVE_TENANT}:${ckOf(ip2)}`]);
     const lim = await embedGet(SHOP, qsOf({ o: ALLOWED }), ip2);
     eq([lim.status, lim.cookies.length], [403, 0], "ถังร้านเต็ม ⇒ ไม่ผ่าน");
-    await q(`DELETE FROM "ChatRateBucket" WHERE key = ANY($1::text[])`, [[`trips:book:none:${ckOf(ip1)}`, `trips:book:${DIVE_TENANT}:${ckOf(ip2)}`]]);
+    const missBefore = await cnt(`trips:book:none:${ckOf(ip2)}`);
+    await embedGet(SHOP, qsOf({ o: ALLOWED, p: "no-such-product-w31" }), ip2);
+    eq(await cnt(`trips:book:none:${ckOf(ip2)}`), missBefore, "MINOR-6: ถังร้านเต็ม ⇒ ไม่ไปอ่านสินค้า (ถังเดาไม่ขยับ)");
+    const ip3 = nextIp();
+    await embedGet(SHOP, qsOf({ o: ALLOWED, p: "no-such-product-w31" }), ip3);
+    eq([await cnt(`trips:book:${DIVE_TENANT}:${ckOf(ip3)}`), await cnt(`trips:book:none:${ckOf(ip3)}`)], [1, 1], "สินค้าไม่พบ ⇒ ถังร้าน (ด่านก่อน) + ถังเดา");
+    await q(`DELETE FROM "ChatRateBucket" WHERE key = ANY($1::text[])`, [[`trips:book:none:${ckOf(ip1)}`, `trips:book:${DIVE_TENANT}:${ckOf(ip2)}`, `trips:book:none:${ckOf(ip2)}`, `trips:book:${DIVE_TENANT}:${ckOf(ip3)}`, `trips:book:none:${ckOf(ip3)}`]]);
+  });
+  await st("M-6", "[code] MINOR-3 (รอบ 2) route /embed/[shop] บาง: เรียก issueBookEmbed ตัวเดียว · ไม่อ่าน process.env/นาฬิกา/ฐาน · trips-public ไม่ส่งต่อตัวออกบัตรเปล่า (issueEmbedPass · embedPassSetCookie · embedTargetOf) · ไม่มี route ใต้ src/app/book นอก live", () => {
+    const src = stripComments(read("src/app/embed/[shop]/route.ts"));
+    ok(/issueBookEmbed\(/.test(src) && !/process\.env|Date\.now|new Date|prisma|issueEmbedPass|embedPassSetCookie/.test(src), "route ไม่บาง");
+    ok(!existsSync(join(ROOT, "src/app/book/[shop]/embed")), "ยังมีโฟลเดอร์ /book/[shop]/embed");
+    const pub = stripComments(read("src/lib/platform/trips-public.ts"));
+    const exp = /export\s*\{([^}]*)\}\s*from\s*"\.\/trips-embed-pass"/.exec(pub)?.[1] ?? "";
+    ok(!/issueEmbedPass|embedPassSetCookie|embedTargetOf|embedNowSec/.test(exp), `trips-public ส่งต่อ: ${exp}`);
+  });
+  await st("M-7", "[route] DEBT-1 (รอบ 2) trips.public.embedDomains ซ่อนจากฟอร์มค่าตั้ง + เขียนผ่าน setSettings ไม่ได้ (NOT_YET_AVAILABLE · ไม่มีแถวใหม่) · ค่าที่อยู่ในฐานยังอ่านได้ (นโยบายฝังของร้าน seed ตามแถวฟิกซ์เจอร์)", async () => {
+    needFx();
+    const SET = (await import("@/lib/core/settings")) as unknown as Record<string, AnyFn>;
+    const actor = { role: "OWNER", unitAccess: ["*"], permissions: {}, userId: "tripsqc-user-dive-owner" };
+    const rows0 = await q<{ n: number }>(`SELECT count(*)::int AS n FROM "SettingValue" WHERE "tenantId" = $1 AND key = $2`, [DIVE_TENANT, EMBED_KEY]);
+    const r = (await SET.setSettings!(actor, { tenantId: DIVE_TENANT }, [{ key: EMBED_KEY, scope: "UNIT", scopeId: UNIT, value: ["evil.example"] }], { ackLegalWarn: true })) as Rec;
+    const issues = JSON.stringify(r);
+    ok(r.ok === false && issues.includes("NOT_YET_AVAILABLE"), `setSettings: ${fmt(r)}`);
+    const rows1 = await q<{ n: number }>(`SELECT count(*)::int AS n FROM "SettingValue" WHERE "tenantId" = $1 AND key = $2`, [DIVE_TENANT, EMBED_KEY]);
+    eq(rows1[0]!.n, rows0[0]!.n, "จำนวนแถว");
+    const form = JSON.stringify(await SET.loadSettingsForm!(actor, { tenantId: DIVE_TENANT }, { domains: ["trips"], unitId: UNIT, unitType: "TRIPS", scope: "UNIT" }));
+    ok(form.includes("trips.public.showLeftAtOrBelow"), "ตัวควบคุม: ฟอร์มมีค่าตั้งกลุ่ม public อื่น");
+    ok(!form.includes(EMBED_KEY), "ฟอร์มยังมีช่องโดเมนฝัง");
+    const pub = (await import("@/lib/platform/trips-public")) as unknown as Record<string, AnyFn>;
+    eq(((await pub.bookFramePolicy!({ tenantId: DIVE_TENANT, unitId: UNIT })) as Rec).domains, ["shop.example"], "ค่าที่อยู่ในฐานยังอ่านได้");
   });
   groupLine("M");
 
@@ -594,6 +687,27 @@ try {
     }
     if (diff.length) writeFileSync(join(ROOT, "scratchpad/w3.1/after.json"), JSON.stringify(after, null, 1));
     eq(diff, [], "ที่ต่าง");
+    // มติรอบ 2: ชื่อคุกกี้ใน Set-Cookie (ภาพ "ก่อน" ไม่ได้เก็บ) — ไม่มีคุกกี้บัตรหลุดในทุกกรณีของภาพ
+    const tep = after.filter((r) => (r.setCookieNames ?? []).some((n) => n.startsWith("__Host-tep-"))).map((r) => r.name);
+    eq(tep, [], "กรณีที่มี Set-Cookie บัตร");
+    console.log(`     Set-Cookie (ชื่อ) ที่พบ: ${fmt(after.filter((r) => r.setCookieNames?.length).map((r) => `${r.name}:${r.setCookieNames!.join("+")}`)) || "ไม่มี"}`);
+  });
+  await st("G-3", "[proxy] มติรอบ 2 กรณีเพิ่ม (ไม่มีภาพ HTTP ก่อนใบ): proxy() ก่อนใบ (git 6e6cc8871) เทียบปัจจุบันในโพรเซส ทุกหัวทุกตัวอักษร — /book · /book/ · /live (dest empty) · /b/<slug> · /api · /embed/<slug> · N3 เข้ารหัส · จุด/ทับกลับเข้ารหัส (ทุกกรณีมีบัตรจริง)", async () => {
+    const before = await inprocWith(await oldProxy("6e6cc8871"), SNAP_EXTRA_INPROC, SECRET);
+    const after = await inprocWith(proxyMod.proxy, SNAP_EXTRA_INPROC, SECRET);
+    const diff = after.filter((r, i) => !isDeepStrictEqual(r, before[i])).map((r) => r.name);
+    if (diff.length) writeFileSync(join(ROOT, "scratchpad/w3.1/g3-diff.json"), JSON.stringify({ before, after }, null, 1));
+    eq(diff, [], "กรณีที่ต่าง");
+    // ตัวควบคุม: proxy ก่อนใบจริง (ไม่ใช่ตัวปัจจุบัน) — กิ่งฝังของปัจจุบันต้องต่างจากก่อนใบ
+    const ctl = [{ name: "ctl-embed", path: `/book/${SHOP}`, headers: { "sec-fetch-dest": "iframe", cookie: "<VALID>" } }];
+    const b2 = await inprocWith(await oldProxy("6e6cc8871"), ctl, SECRET), a2 = await inprocWith(proxyMod.proxy, ctl, SECRET);
+    ok(!isDeepStrictEqual(b2, a2) && a2[0]!.headers.some((h) => h.startsWith("content-security-policy: frame-ancestors")), "ตัวควบคุม: กิ่งฝังต้องต่างจากก่อนใบ");
+  });
+  await st("G-4", "[http] มติรอบ 2 กรณีใหม่ฝั่ง \"หลัง\" พร้อมค่าคาด: /embed/<slug> ไม่มี o/o ไม่อนุญาต ⇒ 403 · /book · /live (dest empty) · /b/<slug> · N3 เข้ารหัส · ทับกลับเข้ารหัส ⇒ สถานะตามคาด · XFO DENY · ไม่มี CSP · ไม่มี Set-Cookie", async () => {
+    needBase();
+    const got = await snapNew(BASE_URL, SECRET);
+    const bad = got.filter((g, i) => { const e = SNAP_NEW_HTTP[i]!.expect; return g.status !== e.status || g.xfo !== e.xfo || g.csp !== null || !isDeepStrictEqual(g.setCookieNames, e.setCookieNames); });
+    eq(bad, [], "กรณีที่ไม่ตรงค่าคาด");
   });
   groupLine("G");
 

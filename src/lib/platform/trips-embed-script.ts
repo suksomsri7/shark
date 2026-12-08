@@ -32,7 +32,7 @@ var T=ui==="th"?{b:"จองเลย",o:"เปิดหน้าจองใ�
 var lb=typeof ds.label==="string"?ds.label.trim().slice(0,40):"";
 function url(p,x){var u=new URL(p,O),k;for(k in x)if(x[k])u.searchParams.set(k,x[k]);return u.href}
 var direct=url("/book/"+shop+(prod?"/t/"+prod:""),q);
-var src=url("/book/"+shop+"/embed",{o:W.location.origin,p:prod,mode:mode,lang:q.lang,a:q.a,s:q.s,d:q.d});
+var src=url("/embed/"+shop,{o:W.location.origin,p:prod,mode:mode,lang:q.lang,a:q.a,s:q.s,d:q.d});
 var F=[];
 function el(n,css){var e=D.createElement(n);if(css)e.style.cssText=css;return e}
 function link(){var a=el("a","display:inline-block;padding:12px 0;font:inherit;color:inherit;text-decoration:underline");a.href=direct;a.target="_blank";a.rel="noopener";a.textContent=T.o;return a}
@@ -77,7 +77,7 @@ export function embedFrameScript(origin: string): string {
   return `(function(o){var P=parent;if(P===window)return;var d=document,e=d.documentElement,h=0,L=0,q=0,b=d.querySelector("[data-book-embed-bar]");function S(m){P.postMessage(m,o)}function M(){q=0;var n=Math.ceil(e.getBoundingClientRect().height),w=Date.now();if(Math.abs(n-h)<2)return;if(w-L<125){q=1;setTimeout(M,125-w+L);return}h=n;L=w;S({ns:"${EMBED_NS}",v:${EMBED_PROTOCOL_V},type:"resize",h:n})}function R(){if(!q){q=1;requestAnimationFrame(M)}}function U(){if(b)b.href=location.href}U();d.addEventListener("click",function(v){var a=v.target&&v.target.closest?v.target.closest("a[href]"):null;if(!a)return;if(a===b){U();return}try{if(new URL(a.href).searchParams.has("do")){a.target="_blank";a.rel="noopener"}}catch(x){}},true);if(b)b.addEventListener("auxclick",U);if(typeof ResizeObserver==="function")new ResizeObserver(R).observe(e);addEventListener("load",R);S({ns:"${EMBED_NS}",v:${EMBED_PROTOCOL_V},type:"ready"});R()})(${o})`;
 }
 
-/** หน้าแจ้งเดียวของ `/book/[shop]/embed` เมื่อไม่ผ่านด้วยเหตุใดก็ตาม (ไบต์เดียวกันทุกกรณี · ไม่มีข้อมูลร้าน · สองภาษา) */
+/** หน้าแจ้งเดียวของ `/embed/[shop]` เมื่อไม่ผ่านด้วยเหตุใดก็ตาม (ไบต์เดียวกันทุกกรณี · ไม่มีข้อมูลร้าน · สองภาษา) */
 export const EMBED_BLOCKED_HTML =
   '<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="robots" content="noindex"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SHARK</title></head>' +
   '<body style="margin:0;padding:24px;font-family:system-ui,sans-serif;color:#111"><p>ร้านยังไม่เปิดให้ฝังหน้าจองบนเว็บนี้</p><p lang="en">This shop has not enabled its booking page on this website.</p></body></html>';

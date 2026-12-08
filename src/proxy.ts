@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { bookLocaleOf } from "@/lib/platform/trips-public-core";
-import { EMBED_HEADER, bookEmbedOf } from "@/lib/platform/trips-embed-pass";
+import { EMBED_HEADER, bookEmbedCandidate, bookEmbedOf } from "@/lib/platform/trips-embed-pass";
 
 // Next 16: `proxy` แทน `middleware` (ดู AGENTS.md)
 // หน้าที่ Stage A: resolve tenant จาก custom domain / subdomain → header ให้ app อ่าน
@@ -53,12 +53,17 @@ function bookRequestHeaders(request: NextRequest, embedOrigin: string | null = n
   return headers;
 }
 
-export async function proxy(request: NextRequest) {
+export function proxy(request: NextRequest): NextResponse | Promise<NextResponse> {
   const host = (request.headers.get("host") ?? "").split(":")[0].toLowerCase();
-  // TRIPS W3.1 ▸ สาขาเดียว: หน้าจอง `/book/<slug>(/|$)` ที่โหลดใน iframe + บัตรฝังของ slug นั้นตรวจผ่าน (HMAC · Web Crypto · ไม่แตะฐาน — คง WO-0025)
-  //   ⇒ ไม่ส่ง X-Frame-Options + `Content-Security-Policy: frame-ancestors <origin>` + หัวภายในให้ layout (+ เซ็นบัตรใหม่แบบเลื่อน J4)
-  //   อย่างอื่นทุกกรณี (ไม่ใช่ iframe · ไม่มี/บัตรผิด · ร้านอื่น · backoffice · my?do=) ⇒ embed = null ⇒ ทางเดิมทุกตัวอักษร ◂
-  const embed = host === "backoffice.shark.in.th" ? null : await bookEmbedOf({ pathname: request.nextUrl.pathname, hasDo: request.nextUrl.searchParams.has("do"), dest: request.headers.get("sec-fetch-dest"), cookie: (name) => request.cookies.get(name)?.value }, process.env.SESSION_SECRET, Math.floor(Date.now() / 1000));
+  // TRIPS W3.1 ▸ สาขาเดียว: หน้าจอง `/book/<slug>(/|$)` ที่โหลดใน iframe + มีคุกกี้บัตรฝังของ slug นั้น ⇒ ตรวจลายเซ็น (Web Crypto · async · ไม่แตะฐาน — คง WO-0025)
+  //   ผ่าน ⇒ ไม่ส่ง X-Frame-Options + `Content-Security-Policy: frame-ancestors <origin>` + หัวภายในให้ layout (+ เซ็นบัตรใหม่แบบเลื่อน J4) · ไม่ผ่าน/ล้ม ⇒ ทางเดิม (DENY)
+  //   อย่างอื่นทุกกรณี (ไม่ใช่ iframe · ไม่มีคุกกี้ · backoffice · my?do=) ⇒ คืน NextResponse แบบ sync ทางเดิมทุกตัวอักษร (ผู้เรียก sync ไม่พัง · มติรอบ 2 MAJOR-1) ◂
+  const cand = host === "backoffice.shark.in.th" ? null : bookEmbedCandidate({ pathname: request.nextUrl.pathname, hasDo: request.nextUrl.searchParams.has("do"), dest: request.headers.get("sec-fetch-dest"), cookie: (name) => request.cookies.get(name)?.value });
+  if (cand) return bookEmbedOf(cand, process.env.SESSION_SECRET, Math.floor(Date.now() / 1000)).then((embed) => respond(request, host, embed), () => respond(request, host, null));
+  return respond(request, host, null);
+}
+
+function respond(request: NextRequest, host: string, embed: { origin: string; setCookie: string | null } | null): NextResponse {
   const bookHeaders = bookRequestHeaders(request, embed ? embed.origin : null);
   const res = bookHeaders ? NextResponse.next({ request: { headers: bookHeaders } }) : NextResponse.next();
   if (embed?.setCookie) res.headers.append("Set-Cookie", embed.setCookie);

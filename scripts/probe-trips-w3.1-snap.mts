@@ -94,14 +94,16 @@ export function rawGet(base: string, c: { path: string; host?: string; headers?:
 }
 const scriptsOf = (html: string) => [...html.matchAll(/<script[^>]*\ssrc="([^"]+)"/g)].map((m) => m[1]!);
 
-export type SnapRow = { name: string; path: string; host: string | null; status: number; headers: string[]; htmlSha?: string; htmlBytes?: number; scripts?: string[]; scriptBytes?: number };
+export type SnapRow = { name: string; path: string; host: string | null; status: number; headers: string[]; setCookieNames?: string[]; htmlSha?: string; htmlBytes?: number; scripts?: string[]; scriptBytes?: number };
+/** มติรอบ 2: ชื่อคุกกี้ใน Set-Cookie (ตัดแค่ค่า) — หัวอื่นยังผ่านกฎตัดเดิม */
+const setCookieNamesOf = (raw: string[]) => raw.filter((h) => /^set-cookie:/i.test(h)).map((h) => h.slice(h.indexOf(":") + 1).trim().split("=")[0]!).sort();
 /** HTTP: กรณีที่ไม่ใช่ prodEnv และไม่ใช่ embed-js (เส้นใหม่ของใบ) */
 export async function snap(base: string, buildId: string | null, rawDir: string | undefined, secret: string): Promise<SnapRow[]> {
   const out: SnapRow[] = [];
   for (const c of SNAP_CASES) {
     if (c.prodEnv || c.name === "embed-js") continue;
     const r = await rawGet(base, { path: c.path, host: c.host, headers: withValid(c.headers, secret) });
-    const row: SnapRow = { name: c.name, path: c.path, host: c.host ?? null, status: r.status, headers: hdrList(r.headers) };
+    const row: SnapRow = { name: c.name, path: c.path, host: c.host ?? null, status: r.status, headers: hdrList(r.headers), setCookieNames: setCookieNamesOf(r.headers) };
     if (c.html) {
       const norm = normV8(r.body, buildId);
       row.htmlSha = sha(norm);
@@ -143,6 +145,69 @@ export async function inprocSnap(secret: string): Promise<InprocRow[]> {
     const h: string[] = [];
     res.headers.forEach((v, k) => { h.push(`${k}: ${k === "x-middleware-request-cookie" ? v.replace(/=v1\.[^;]+/g, "=<VALID>") : v}`); });
     out.push({ name: c.name, headers: h.sort() });
+  }
+  return out;
+}
+
+// ═══════════════ มติรอบ 2: กรณีเพิ่ม ═══════════════
+/** กรณีที่ไม่มีภาพ "ก่อน" ทาง HTTP — เทียบ proxy() ก่อนใบ (git 6e6cc8871) กับปัจจุบันในโพรเซส (G-3) */
+export const SNAP_EXTRA_INPROC: SnapCase[] = [
+  { name: "book-root", path: "/book", headers: { ...IF, cookie: VALID } },
+  { name: "book-root-slash", path: "/book/", headers: { ...IF, cookie: VALID } },
+  { name: "book-live-empty", path: `/book/${SNAP_SHOP}/t/${SNAP_PRODUCT}/live?m=2026-12`, headers: { "sec-fetch-dest": "empty", cookie: VALID } },
+  { name: "b-slug", path: `/b/${SNAP_SHOP}`, headers: { ...IF, cookie: VALID } },
+  { name: "api", path: "/api/health", headers: { ...IF, cookie: VALID } },
+  { name: "embed-route", path: `/embed/${SNAP_SHOP}?o=${encodeURIComponent(ORIGIN)}`, headers: { ...IF, cookie: VALID } },
+  { name: "n3-enc-my", path: `/book/${SNAP_SHOP}/%6dy/tok?do=cancel`, headers: { ...IF, cookie: VALID } },
+  { name: "n3-enc-do", path: `/book/${SNAP_SHOP}/my/tok?d%6f=cancel`, headers: { ...IF, cookie: VALID } },
+  { name: "dots-enc", path: `/book/${SNAP_SHOP}/%2e%2e/%2e%2e/app`, headers: { ...IF, cookie: VALID } },
+  { name: "dots-slash-enc", path: `/book/${SNAP_SHOP}/..%2f..%2fapp`, headers: { ...IF, cookie: VALID } },
+  { name: "dots-backslash-enc", path: `/book/${SNAP_SHOP}/..%5capp`, headers: { ...IF, cookie: VALID } },
+];
+/** proxy() ก่อนใบ: ซอร์สจาก git (import เปลี่ยนเป็น path เต็มของทรีนี้) วางในโฟลเดอร์ชั่วคราวนอกทรี */
+export async function oldProxy(rev = "6e6cc8871"): Promise<(r: unknown) => Response | Promise<Response>> {
+  const { execFileSync } = await import("node:child_process");
+  const { mkdtempSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  let src = execFileSync("git", ["-C", ROOT, "show", `${rev}:src/proxy.ts`], { encoding: "utf8" });
+  src = src.replace(/from "next\/server"/g, `from "${join(ROOT, "node_modules/next/server.js")}"`).replace(/from "@\/lib\/platform\/trips-public-core"/g, `from "${join(ROOT, "src/lib/platform/trips-public-core.ts")}"`);
+  if (/from "@\//.test(src)) throw new Error("proxy ก่อนใบ import @/ ที่ไม่ได้แปลง");
+  const dir = mkdtempSync(join(tmpdir(), "w31-oldproxy-"));
+  const f = join(dir, "proxy-before.ts");
+  writeFileSync(f, src);
+  return ((await import(f)) as { proxy: (r: unknown) => Response }).proxy;
+}
+/** หัวตอบของ proxy ตัวที่ให้ บนกรณีที่ให้ (ไม่ตัด · ค่าบัตรใน x-middleware-request-cookie → <VALID>) */
+export async function inprocWith(px: (r: unknown) => Response | Promise<Response>, cases: SnapCase[], secret: string): Promise<InprocRow[]> {
+  const { NextRequest } = (await import("next/server")) as unknown as { NextRequest: new (u: string, i?: RequestInit) => unknown };
+  const out: InprocRow[] = [];
+  for (const c of cases) {
+    const host = c.host ?? "shark.in.th";
+    const res = await px(new NextRequest(`https://${host}${c.path}`, { headers: { host, "accept-language": "th", ...withValid(c.headers, secret) } }));
+    const h: string[] = [];
+    res.headers.forEach((v, k) => { h.push(`${k}: ${k === "x-middleware-request-cookie" ? v.replace(/=v1\.[^;]+/g, "=<VALID>") : v}`); });
+    out.push({ name: c.name, headers: h.sort() });
+  }
+  return out;
+}
+/** กรณี HTTP ใหม่ฝั่ง "หลัง" พร้อมค่าคาด (ก่อนใบ /embed/<slug> = 404) — G-4 */
+export const SNAP_NEW_HTTP: (SnapCase & { expect: { status: number; xfo: "DENY"; setCookieNames: string[] } })[] = [
+  { name: "embed-route-noorigin", path: `/embed/${SNAP_SHOP}`, headers: IF, expect: { status: 403, xfo: "DENY", setCookieNames: [] } },
+  { name: "embed-route-evil", path: `/embed/${SNAP_SHOP}?o=${encodeURIComponent("https://evil.example")}`, headers: { ...IF, cookie: VALID }, expect: { status: 403, xfo: "DENY", setCookieNames: [] } },
+  { name: "book-root", path: "/book", headers: { ...IF, cookie: VALID }, expect: { status: 404, xfo: "DENY", setCookieNames: [] } },
+  { name: "book-live-empty", path: `/book/${SNAP_SHOP}/t/${SNAP_PRODUCT}/live?m=2026-12`, headers: { "sec-fetch-dest": "empty", cookie: VALID }, expect: { status: 200, xfo: "DENY", setCookieNames: [] } },
+  { name: "b-slug", path: `/b/${SNAP_SHOP}`, headers: { ...IF, cookie: VALID }, expect: { status: 404, xfo: "DENY", setCookieNames: [] } },
+  { name: "n3-enc-my", path: `/book/${SNAP_SHOP}/%6dy/tok?do=cancel`, headers: { ...IF, cookie: VALID }, expect: { status: 404, xfo: "DENY", setCookieNames: [] } },
+  { name: "n3-enc-do", path: `/book/${SNAP_SHOP}/my/tok?d%6f=cancel`, headers: { ...IF, cookie: VALID }, expect: { status: 404, xfo: "DENY", setCookieNames: [] } },
+  { name: "dots-slash-enc", path: `/book/${SNAP_SHOP}/..%2f..%2fapp`, headers: { ...IF, cookie: VALID }, expect: { status: 404, xfo: "DENY", setCookieNames: [] } },
+  { name: "dots-backslash-enc", path: `/book/${SNAP_SHOP}/..%5capp`, headers: { ...IF, cookie: VALID }, expect: { status: 404, xfo: "DENY", setCookieNames: [] } },
+];
+export async function snapNew(base: string, secret: string): Promise<{ name: string; status: number; xfo: string | null; csp: string | null; setCookieNames: string[] }[]> {
+  const out = [];
+  for (const c of SNAP_NEW_HTTP) {
+    const r = await rawGet(base, { path: c.path, host: c.host, headers: withValid(c.headers, secret) });
+    const get = (n: string) => r.headers.find((h) => h.toLowerCase().startsWith(`${n}:`))?.slice(n.length + 1).trim() ?? null;
+    out.push({ name: c.name, status: r.status, xfo: get("x-frame-options"), csp: get("content-security-policy"), setCookieNames: setCookieNamesOf(r.headers) });
   }
   return out;
 }

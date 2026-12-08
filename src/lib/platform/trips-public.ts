@@ -26,6 +26,7 @@ import { getPublicBranding } from "@/lib/branding/tokens";
 import { storagePathFromCdnUrl } from "@/lib/storage/service";
 import { findPublicProduct, listAvailability, loadBookCatalog, loadBookDay, loadPublicCatalog, loadPublicProduct, loadSameDayProducts, normalizeTimezone, utcToLocal, type PublicRef, type PublicSlot } from "@/lib/modules/trips/public";
 import { bookErrorParam, bookSelectHref, parseBookSelection, selectionQuery } from "./trips-book-core"; // TRIPS W1.4a ▸ ◂
+import { embedPassSetCookie, embedTargetOf, issueEmbedPass } from "./trips-embed-pass"; // TRIPS W3.1 ▸ ออกบัตรฝัง (ผ่าน issueBookEmbed เท่านั้น) ◂
 import {
   BOOK_CODE_RE,
   BOOK_LIMITER_DOWN_RETRY_SEC,
@@ -647,7 +648,7 @@ export async function openBookProduct(
 
 // ═══════════════ TRIPS W3.1 ▸ ทางเข้าเฟรมฝัง (ใบ W3.1 M3 · มติผู้คุมรอบ 1 N8) ◂ ═══════════════
 // หน้า/route ใต้ src/app/book import ได้เฉพาะ trips-public(-core) (กติกา W1.1 S-4) ⇒ ส่งต่อตัวช่วยบัตรฝัง/ข้อความหน้าแจ้งจากที่นี่
-export { EMBED_HEADER, embedNowSec, embedOriginShape, embedPassSetCookie, embedTargetOf, issueEmbedPass } from "./trips-embed-pass";
+export { EMBED_HEADER, embedOriginShape } from "./trips-embed-pass";
 export { EMBED_BLOCKED_HTML } from "./trips-embed-script";
 /**
  * ฝังได้ไหม: ไม่รู้ว่าใคร ⇒ ไม่ · ร้าน/สินค้าไม่พบ ⇒ ถังเดา (miss) แล้วไม่ · ด่านอ่านของร้านไม่ผ่าน ⇒ ไม่ · แล้วจึงอ่านนโยบาย
@@ -666,19 +667,38 @@ export async function openBookEmbed(
     await miss(clientKey, opts);
     return no;
   }
+  // MINOR-6 (รอบ 2): ด่านอ่านของร้านก่อนอ่านสินค้า · สินค้าไม่พบ ⇒ ถังเดาเหมือนเดิม
+  const g = await bookPageGate({ tenantId: r.shop.tenantId, unit: null, productId: null, clientKey, channel: "EMBED", linkCode: null }, opts);
+  if (!g.ok) return no;
   const want = typeof i.product === "string" && i.product !== "" ? i.product : null;
   const p = want === null ? null : await visibleProduct(r.shop, want);
   if (want !== null && !p) {
     await miss(clientKey, opts);
     return no;
   }
-  const g = await bookPageGate({ tenantId: r.shop.tenantId, unit: null, productId: null, clientKey, channel: "EMBED", linkCode: null }, opts);
-  if (!g.ok) return no;
   for (const u of p ? [p.unit] : r.shop.units) {
     const pol = await bookFramePolicy({ tenantId: r.shop.tenantId, unitId: u.id });
     if (embedOriginAllowed(i.origin, pol.domains)) return { ok: true, slug: r.shop.slug, productSlug: p ? p.productSlug : null };
   }
   return no;
+}
+
+/**
+ * ทางเข้าเดียวของ route `/embed/[shop]` (มติรอบ 2 MINOR-3): ตรวจสิทธิ์ (openBookEmbed) + ออกบัตร (กุญแจ SESSION_SECRET + นาฬิกา อ่านที่นี่) ในคำสั่งเดียว
+ * ผ่าน ⇒ { location: path สัมพัทธ์ใต้ /book/<slug ที่ resolve แล้ว> (พารามิเตอร์ผ่าน parseBookQuery), setCookie: หัวคุกกี้บัตร } · อย่างอื่นทั้งหมด ⇒ null (ไม่บอกเหตุ)
+ */
+export async function issueBookEmbed(
+  input: { shop: unknown; product: unknown; origin: unknown; clientKey: string | null; mode: unknown; query: { lang: unknown; a: unknown; s: unknown; d: unknown } },
+  opts?: BookOpts,
+): Promise<{ location: string; setCookie: string } | null> {
+  const i: Record<string, unknown> = isRec(input) ? input : {};
+  const r = await openBookEmbed({ shop: i.shop, product: i.product, origin: i.origin, clientKey: typeof i.clientKey === "string" ? i.clientKey : null }, opts);
+  if (!r.ok) return null;
+  const now = Math.floor(nowOf(opts).getTime() / 1000);
+  const pass = await issueEmbedPass(r.slug, i.origin, process.env.SESSION_SECRET, now);
+  if (!pass) return null;
+  const q = parseBookQuery(isRec(i.query) ? i.query : {});
+  return { location: embedTargetOf(r.slug, r.productSlug, typeof i.mode === "string" ? i.mode : null, q), setCookie: embedPassSetCookie(r.slug, pass.value, pass.exp - now) };
 }
 
 // ═══════════════ TRIPS W1.5b ▸ ที่ว่างสด (ใบ W1.5 §1.3 §3.1 §3.2) ◂ ═══════════════
