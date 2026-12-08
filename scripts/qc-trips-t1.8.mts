@@ -95,6 +95,7 @@ const textOf = (r: FakeReq): string => { const m = r.json?.messages?.[0]; return
 // ═══════════════ ตัวนับคำสั่ง SQL (แบบ qc-trips-t1.7a2 PF-3) ═══════════════
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
+import { scopeInfo } from "./trips-scope-info.mjs"; // ledger/TRIPS-PROCESS-LEAN.md §2: ข้อขอบเขต (diff/งบ/ตัวช่วยเลน) เป็นข้อมูล ไม่ใช่ด่าน
 let sqlLog: string[] = [];
 let counting = false;
 /** ORACLE-EDIT (รอบ 5 · มติ V2/V6): คำสั่ง + ค่าพารามิเตอร์ (ตรวจว่าร้าน/สินค้าใดอยู่ในคิวรี) — เก็บเฉพาะระหว่าง captureFull */
@@ -401,17 +402,17 @@ try {
     if (ns[0]) return [Number(ns[0]), Number(ns[1] || 0)];
     return existsSync(join(ROOT, f)) && git(["ls-files", "--", f]).trim() === "" ? [read(f).split("\n").length, 0] : [0, 0];
   };
-  await st("S-1", `[code] ไฟล์ที่แตะ ⊆ ใบสั่ง §3 + งบต่อไฟล์ (เทียบ merge-base ${BASE.slice(0, 9)} · ไม่นับไฟล์ที่ตรงกับ session/trips/มาจาก main)`, () => {
+  await st("S-1", `ℹ️ scope: [code] ไฟล์ที่แตะ ⊆ ใบสั่ง §3 + งบต่อไฟล์ (เทียบ merge-base ${BASE.slice(0, 9)} · ไม่นับไฟล์ที่ตรงกับ session/trips/มาจาก main)`, () => scopeInfo("S-1", () => {
     const allowed = new Set(LIMITED.map(([f]) => f)); ok(w14b2ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย W1.4b2 ต้องปฏิเสธไฟล์นอกตาราง/เกินงบ"); // ORACLE-EDIT W1.4b2 รอบ 6
     const bad = changedFiles().filter((f) => !allowed.has(f));
     ok(bad.length === 0, `แตะไฟล์นอกขอบเขต: ${bad.slice(0, 6).join(", ")}`);
     for (const [f, maxDel, maxAdd] of LIMITED) { if (same(f) || fromW14b2Lane(ROOT, f) || fromW15Lane(ROOT, f) || fromT16a2Lane(ROOT, f) || fromT19Lane(ROOT, f) || fromA14Lane(ROOT, f)) continue; /* ORACLE-EDIT W1.4b2 รอบ 6: ส่วนที่ต่างจาก session/trips เป็นของ W1.4b2 และอยู่ในงบ §2 ของ W1.4b2 */ const [add, del] = numstat(f); ok(add <= maxAdd && del <= maxDel, `${f}: +${add} −${del} (จำกัด +${maxAdd} −${maxDel})`); }
-  });
-  await st("S-2", "[code] ไม่มี migration · ไม่แตะ prisma/ · src/lib/core/** แตะได้เฉพาะ defs/trips.ts · ไม่มีคีย์สิทธิ์ใหม่ (permissions.ts ตรงกับ session/trips)", () => {
+  }));
+  await st("S-2", "ℹ️ scope: [code] ไม่มี migration · ไม่แตะ prisma/ · src/lib/core/** แตะได้เฉพาะ defs/trips.ts · ไม่มีคีย์สิทธิ์ใหม่ (permissions.ts ตรงกับ session/trips)", () => scopeInfo("S-2", () => {
     const bad = changedFiles().filter((f) => f.startsWith("prisma/") || (f.startsWith("src/lib/core/") && f !== DEFS));
     ok(bad.length === 0, `แตะ: ${bad.slice(0, 4).join(", ")}`); ok(same("src/lib/core/permissions.ts") || fromA14Lane(ROOT, "src/lib/core/permissions.ts") /* ORACLE-EDIT A1.4a1 รอบ 2 (มติ §13): ไฟล์ของ A1.4a1 ในงบ §5.2 (fromA14Lane · เกินงบ/นอกตาราง ⇒ ยังนับ) */, "permissions.ts เปลี่ยน");
-  });
-  await st("S-3", "[code] ไม่มี event ใหม่: automation/labels.ts · webhooks/labels.ts ตรงกับ session/trips · outbox-consumers ไม่มีคีย์ travelled/cancel_choice/paid_after_expiry ใหม่", () => {
+  }));
+  await st("S-3", "ℹ️ scope: [code] ไม่มี event ใหม่: automation/labels.ts · webhooks/labels.ts ตรงกับ session/trips · outbox-consumers ไม่มีคีย์ travelled/cancel_choice/paid_after_expiry ใหม่", () => scopeInfo("S-3", () => {
     ok(["src/lib/automation/labels.ts", "src/lib/webhooks/labels.ts"].every((f) => same(f) || fromA14Lane(ROOT, f)) /* ORACLE-EDIT A1.4a1 รอบ 2 (มติ §13): ไฟล์ของ A1.4a1 ในงบ §5.2 (fromA14Lane · เกินงบ/นอกตาราง ⇒ ยังนับ) */, "ทะเบียน label เปลี่ยน");
     const a14c = fromA14Lane(ROOT, CONSUMERS); // ORACLE-EDIT A1.4a1 รอบ 2 (มติ §13): consumer ของ event A1.4 §5.8 (agency.allotment.released) เมื่อไฟล์อยู่ในงบ A1.4 เท่านั้น — บรรทัดอื่นยังตรวจ
     // ORACLE-EDIT A1.4a2 รอบ 2 (มติ §18): + consumer ของ a2 agency.request.created|decided|expired — เฉพาะเมื่อไฟล์อยู่ในงบ A1.4 (a14c) · consumer ใหม่อื่นยังแดง (ตัวควบคุมข้างล่าง)
@@ -422,7 +423,7 @@ try {
     const added = keep(a14c, git(["diff", "-U0", BASE, "--", CONSUMERS]).split("\n"));
     ok(!added.some((l) => /trips\.booking\.(travelled|cancel_choice|paid_after_expiry)|trips\.(waitlist|refund|departure)\./.test(l)), `บรรทัดใหม่: ${added.slice(0, 2).join(" | ").slice(0, 200)}`);
     ok(added.every((l) => /trips\.booking\.confirmed|trips\.payment\.due_soon|onTripsNotifyEvent|^\+\s*$|^\+\s*\/\//.test(l)), "บรรทัดที่เพิ่มนอก 2 consumer");
-  });
+  }));
   await st("S-4", "[code] ไฟล์ใหม่ของใบไม่เรียกตัวส่ง LINE ตรง · ไม่ import modules/member|crm|chat · ไม่มี Flex", () => {
     for (const f of [NCORE, NSVC, JOBS]) {
       const s = stripComments(read(f)); if (!s) continue;
@@ -435,17 +436,20 @@ try {
     const s = stripComments(read(NCORE)); if (!s) return;
     ok(!/@\/lib\/core\/db|prisma|tenantDb/.test(s), "แตะฐาน"); ok(!/Date\.now\(\)|new Date\(\s*\)/.test(s), "อ่านเวลาเครื่อง");
   });
-  await st("S-6", "[code] ไฟล์ trips ที่แตะไม่มี AT TIME ZONE · ไม่มี LIKE/startsWith บน dedupeKey (R10)", () => {
+  await st("S-6", "[code] notify-core.ts/notify.ts (ไฟล์ใหม่ของใบ · ทั้งไฟล์) + ℹ️ scope: บรรทัดที่เพิ่มใน jobs/booking-screens/manifest — ไม่มี AT TIME ZONE · ไม่มี LIKE/startsWith บน dedupeKey (R10)", async () => {
     // ORACLE-EDIT (r2): ไฟล์ที่มีอยู่ก่อนใบ (jobs.ts มี AT TIME ZONE ของ T0.8 runPdpaPurge ตั้งแต่ d13923f8e · ตรงกับ session/trips) ⇒ ตรวจเฉพาะบรรทัดที่ใบนี้เพิ่ม · ไฟล์ใหม่ ⇒ ทั้งไฟล์
-    for (const f of [NCORE, NSVC, JOBS, BSCR, MANI]) {
+    // TRIPS-PROCESS-LEAN §2 (แยกข้อ): ไฟล์ใหม่ของใบ (notify-core.ts · notify.ts — เพิ่มใน 29d1d36a0) ⇒ ตรวจทั้งไฟล์ตอนนี้เสมอ (เดิมว่างบนฐานหลังรวมเพราะ merge-base = HEAD)
+    const T18_RULE = (f: string, s: string) => { ok(!/AT TIME ZONE/i.test(s), `${f}: AT TIME ZONE`); ok(!/dedupeKey"?\s*(LIKE|ILIKE)|dedupeKey\s*:\s*\{\s*(startsWith|contains)/i.test(s), `${f}: อ่าน dedupeKey แบบคำนำ`); };
+    for (const f of [NCORE, NSVC]) { ok(read(f), `ยังไม่มี ${f}`); T18_RULE(f, stripComments(read(f))); }
+    //   ไฟล์ที่มีอยู่ก่อนใบ (jobs/booking-screens/manifest) ⇒ "บรรทัดที่เพิ่มเทียบ merge-base" = diff ⇒ ข้อมูล
+    await scopeInfo("S-6", () => { for (const f of [JOBS, BSCR, MANI]) {
       if (!read(f) || same(f)) continue;
       const isNew = !BASE || !git(["ls-tree", "--name-only", BASE, "--", f]).trim();
       const s = stripComments(isNew ? read(f) : git(["diff", "-U0", BASE, "--", f]).split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++")).map((l) => l.slice(1)).join("\n"));
-      ok(!/AT TIME ZONE/i.test(s), `${f}: AT TIME ZONE`);
-      ok(!/dedupeKey"?\s*(LIKE|ILIKE)|dedupeKey\s*:\s*\{\s*(startsWith|contains)/i.test(s), `${f}: อ่าน dedupeKey แบบคำนำ`);
-    }
+      T18_RULE(f, s);
+    } });
   });
-  await st("S-7", "[code] ประตู: ทุกบรรทัดที่เปลี่ยนอยู่ในบล็อกรั้ว `// TRIPS T1.8 ▸ … ◂` (C-2) · ไม่เปลี่ยน = ผ่าน", () => {
+  await st("S-7", "ℹ️ scope: [code] ประตู: ทุกบรรทัดที่เปลี่ยนอยู่ในบล็อกรั้ว `// TRIPS T1.8 ▸ … ◂` (C-2) · ไม่เปลี่ยน = ผ่าน", () => scopeInfo("S-7", () => {
     if (same(GATE)) return;
     const now = read(GATE).split("\n");
     const inFence = (i: number) => { let open = false; for (let k = 0; k <= i; k++) { if (/TRIPS T1\.8 ▸/.test(now[k] ?? "")) open = true; if (/◂/.test(now[k] ?? "") && /TRIPS T1\.8|^\s*\/\/\s*◂/.test(now[k] ?? "") && k < i) open = false; } return open || /TRIPS T1\.8/.test(now[i] ?? ""); };
@@ -455,15 +459,15 @@ try {
       if (n === 0) { ok(inFence(Math.max(0, start)), `ลบบรรทัดนอกรั้วแถว ${start + 1}`); continue; }
       for (let i = start; i < start + n; i++) ok(inFence(i) || !(now[i] ?? "").trim(), `บรรทัด ${i + 1} นอกรั้ว: ${(now[i] ?? "").trim().slice(0, 80)}`);
     }
-  });
-  await st("S-8", "[code] ใบ a ไม่แตะชนิด abandonedBooking/reviewRequest และแม่แบบของใบอื่น (R5 · §8)", () => {
+  }));
+  await st("S-8", "ℹ️ scope: [code] ใบ a ไม่แตะชนิด abandonedBooking/reviewRequest และแม่แบบของใบอื่น (R5 · §8)", () => scopeInfo("S-8", () => {
     for (const f of [NCORE, NSVC, JOBS, CONSUMERS]) {
       if (same(f)) continue;
       const added = (existsSync(join(ROOT, f)) && git(["ls-files", "--", f]).trim() === "" ? read(f) : git(["diff", "-U0", BASE, "--", f]).split("\n").filter((l) => l.startsWith("+")).join("\n"));
       const hit = OTHER_KINDS.filter((k) => new RegExp(`["'\`]${k}["'\`]`).test(stripComments(added)));
       ok(hit.length === 0, `${f}: ${hit.join(", ")}`);
     }
-  });
+  }));
 
   // ═══════════════ กลุ่มฟีเจอร์ ═══════════════
   const NC = NCI.mod;

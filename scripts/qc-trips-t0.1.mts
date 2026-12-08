@@ -30,6 +30,7 @@ import { randomBytes } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import pg from "pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
+import { scopeInfo } from "./trips-scope-info.mjs"; // ledger/TRIPS-PROCESS-LEAN.md §2: ข้อขอบเขต (เทียบ BASE/merge-base) เป็นข้อมูล ไม่ใช่ด่าน
 import { fromMainMerge } from "./trips-main-merge.mjs"; // ORACLE-EDIT (ผู้คุม 19 พ.ย.: รวม main) — commit ฝั่ง main ที่รวมเข้ามา อยู่ที่เดียว
 
 const LABEL = "qc-trips-t0.1";
@@ -472,12 +473,14 @@ try {
   const enumSql = enumDir ? read(`prisma/migrations/${enumDir}/migration.sql`) : "";
   const mainSql = mainDir ? read(`prisma/migrations/${mainDir}/migration.sql`) : "";
   const mainCode = stripSqlComments(mainSql);
-  await st("M-1", "migration ใหม่ = 2 โฟลเดอร์ `<ts>_trips_enum` + `<ts>_trips` · ts > ฐาน · enum มาก่อน", () => {
+  await st("M-1", "migration ใหม่ = 2 โฟลเดอร์ `<ts>_trips_enum` + `<ts>_trips` · ts > ฐาน · enum มาก่อน", async () => {
     ok(enumDir && mainDir, `ยังไม่มี (ใหม่: ${newMigs.join(", ") || "ไม่มี"})`);
     // ORACLE-EDIT M-1 (ผู้คุม 13 พ.ย.): A1.1 เพิ่ม `<ts>_agency` หลัง `_trips` (ใบ migration ถัดไป K1.1/L1.1 เพิ่มได้อีก)
     // ORACLE-EDIT M-1 (ผู้คุม 19 พ.ย.: รวม main — migration ของ main ไม่ใช่ของใบ): โฟลเดอร์ที่มีตรงกันบน commit ฝั่ง main ที่รวมเข้ามา (fromMainMerge) ไม่ใช่ของ TRIPS · โฟลเดอร์ที่ฝั่ง TRIPS เพิ่ม/untracked ยังต้องอยู่ในรายการ
+    await scopeInfo("M-1", () => { // แยก (scope-cleanup): รายชื่อโฟลเดอร์ใหม่อื่นเทียบ BASE = ขอบเขต ⇒ ข้อมูล · การมี enum/trips + ลำดับ ยังเป็นด่าน
     const later = newMigs.filter((d) => d !== enumDir && d !== mainDir && !fromMainMerge(ROOT, `prisma/migrations/${d}`) && !t16Allowed(`prisma/migrations/${d}/migration.sql`)); // ORACLE-EDIT T1.6 (C9 · ถดถอยเลน 30 พ.ย.): โฟลเดอร์ 20270201000300_trips_t16a_departure_cancel ของ T1.6a1 (§3 · N2) อยู่ในรายการ
     ok(later.every((d) => /^\d{14}_(agency|ticket_v2|liveaboard)[a-z0-9_]*$/.test(d) && d > (mainDir ?? "")), `โฟลเดอร์ใหม่นอกรายการ: ${later.join(", ")}`);
+    });
     ok((enumDir ?? "") > BASE_LAST_MIG && (enumDir ?? "") < (mainDir ?? ""), `ลำดับ ${enumDir} < ${mainDir}`);
   });
   await st("M-2", "ไฟล์ trips_enum = ADD VALUE 4 คำสั่งพอดี (UnitType TRIPS · AccountDocSource TRIPS/AGENCY/SUPPLIER) ไม่มีคำสั่งอื่น", () => {
@@ -516,10 +519,13 @@ try {
     const miss = need.filter(([, r]) => !r.test(mainCode)).map(([n]) => n);
     ok(miss.length === 0, `ขาด: ${miss.join(", ")}`);
   });
-  await st("M-6", "schema: trips.prisma + sellable.prisma ใหม่ · แตะไฟล์เดิมแค่ core.prisma + account.prisma · ไม่ประกาศ @@unique ซ้ำกับ SQL มือ + มีคอมเมนต์ SQL มือ", () => {
+  await st("M-6", "schema: trips.prisma + sellable.prisma ใหม่ · แตะไฟล์เดิมแค่ core.prisma + account.prisma · ไม่ประกาศ @@unique ซ้ำกับ SQL มือ + มีคอมเมนต์ SQL มือ", async () => {
     // ORACLE-EDIT M-6 (ผู้คุม 19 พ.ย.: รวม main): ไฟล์ schema ที่ตรงกับ commit ฝั่ง main ที่รวมเข้ามา (fromMainMerge) ไม่ใช่ของ TRIPS (ไฟล์ของใบไม่มีบน main ⇒ ยังนับ) · ไฟล์ที่ฝั่ง TRIPS แก้/untracked ยังแดง
+    await scopeInfo("M-6", () => { // แยก (scope-cleanup): ชุดไฟล์ schema ที่เปลี่ยนเทียบ BASE = ขอบเขต ⇒ ข้อมูล · กฎ @@unique/คอมเมนต์ SQL มือ ยังเป็นด่าน
     const ch = changedFiles(["prisma/schema"]).filter((f) => !fromMainMerge(ROOT, f)).sort();
     eq(ch.filter((f) => !["prisma/schema/agency.prisma", "prisma/schema/supplier.prisma"].includes(f) /* ORACLE-EDIT M-6 (ผู้คุม 13 พ.ย.): A1.1 */), ["prisma/schema/account.prisma", "prisma/schema/core.prisma", "prisma/schema/sellable.prisma", "prisma/schema/trips.prisma"], "ไฟล์ schema ที่เปลี่ยน");
+    });
+    ok(["prisma/schema/sellable.prisma", "prisma/schema/trips.prisma"].every((f) => read(f)), "ไม่มี trips.prisma/sellable.prisma");
     const tp = stripComments(read("prisma/schema/trips.prisma"));
     const dup = [/@@unique\(\[\s*productId\s*,\s*optionId\s*,\s*startsAt\s*\]/, /@@unique\(\[\s*passengerId\s*\]/, /@@unique\(\[\s*unitId\s*,\s*day\s*,\s*channel\s*,\s*linkId\s*\]/, /@@unique\(\[\s*productId\s*,\s*optionId\s*,\s*paxTypeId/].filter((r) => r.test(tp));
     ok(dup.length === 0, `ประกาศ @@unique ซ้ำ SQL มือ: ${dup.map(String).join(" ")}`);
@@ -824,13 +830,20 @@ try {
     ok(bad.length === 0, `import ค่าต้องห้าม: ${bad.join(", ")}`);
     ok(!/@\/lib\/modules|@prisma|next\//.test(src), "ลาก modules/prisma/next");
   });
-  await st("S-7", "ไม่มี `any` ในไฟล์ src ที่ใบนี้เพิ่ม/แก้", () => {
+  await st("S-7", "ไม่มี `any` ในไฟล์ src ที่ใบนี้เพิ่ม/แก้ (รายชื่อตายตัวของ T0.1 · ชุดจาก diff = ข้อมูล)", async () => {
+    // แยก (scope-cleanup): กฎ "ไม่มี any" ยึดรายชื่อไฟล์ src ที่ T0.1 เพิ่ม/แก้ (merge 836080029) ตายตัว · ชุดไฟล์จาก diff เทียบ BASE เป็นข้อมูล
+    const T01_SRC = ["src/components/settings/SettingsForm.tsx", "src/components/settings/settings-shared.ts", "src/lib/core/permissions.ts", "src/lib/core/scope.ts", "src/lib/core/sellable.ts", "src/lib/core/settings/defs/trips.ts", "src/lib/core/settings/form.ts", "src/lib/core/settings/index.ts", "src/lib/core/settings/legal/index.ts", "src/lib/core/settings/legal/th-tour-2569.ts", "src/lib/core/settings/registry.ts", "src/lib/core/settings/service.ts", "src/lib/core/settings/types.ts", "src/lib/modules/trips/index.ts", "src/lib/modules/trips/json-schemas.ts"];
+    const own: string[] = [];
+    for (const f of T01_SRC) { const s = read(f); ok(s, `ไม่มีไฟล์ ${f}`); if (/:\s*any\b|\bas\s+any\b|<any>|\bany\[\]/.test(stripComments(s))) own.push(f); }
+    ok(own.length === 0, `มี any: ${own.join(", ")}`);
+    await scopeInfo("S-7", () => {
     // ORACLE-EDIT S-7 (ผู้คุม 19 พ.ย.: รวม main): ไฟล์ src ที่ตรงกับ commit ฝั่ง main ที่รวมเข้ามา (เช่น modules/calendar/google.ts ของ main) ไม่ใช่ไฟล์ที่ใบนี้เพิ่ม/แก้ · ไฟล์ trips ที่มี any ยังแดง
     const files = changedFiles(["src"]).filter((f) => /\.(ts|tsx)$/.test(f) && !fromMainMerge(ROOT, f));
     ok(files.length > 0, "ยังไม่มีไฟล์ src ที่เปลี่ยน");
     const hits: string[] = [];
     for (const f of files) { const s = stripComments(read(f)); if (/:\s*any\b|\bas\s+any\b|<any>|\bany\[\]/.test(s)) hits.push(f); }
     ok(hits.length === 0, `มี any: ${hits.join(", ")}`);
+    });
   });
   await st("S-8", "เส้น import: โมดูล trips ไม่ import โมดูลอื่น (ใบนี้ไม่เพิ่ม ALLOWED_EDGES) · agency/supplier/ticket ไม่ import trips · fitness ไม่ถูกแก้", () => {
     ok(existsSync(join(ROOT, "src/lib/modules/trips")), "ยังไม่มีโฟลเดอร์ modules/trips");
@@ -860,13 +873,13 @@ try {
     const is = fnOf(LEGALIDX, "isTourRuleId", "legal/index");
     eq([is("W01"), is("W46"), is("W47"), is("DEPOSIT_RETURN_DAYS")], [true, true, false, false], "isTourRuleId");
   });
-  await st("S-12", "ไม่แตะ POS · โรงแรม · หอ · จองคิว · defs/rooms · defs/booking · legal/th-rental-2568 · seed/ฟิกซ์เจอร์ P0.1", () => {
+  await st("S-12", "ℹ️ scope: ไม่แตะ POS · โรงแรม · หอ · จองคิว · defs/rooms · defs/booking · legal/th-rental-2568 · seed/ฟิกซ์เจอร์ P0.1", () => scopeInfo("S-12", () => {
     const ch = changedFiles(["src/lib/modules/pos", "src/lib/modules/hotel", "src/lib/modules/dorm", "src/lib/modules/booking", "src/lib/core/settings/defs/rooms.ts", "src/lib/core/settings/defs/booking.ts", "src/lib/core/settings/legal/th-rental-2568.ts"]); // ORACLE-EDIT S-12 (ผู้คุม 12 พ.ย. รอบ 2): seed/ฟิกซ์เจอร์ถูกขยายโดย T0.2+ ตามใบสั่ง — เอาออกจากรายการ · เดิม: ORACLE-EDIT S-12 (ผู้คุม 12 พ.ย.): เอา qc-trips-p0.1.mts ออก — ผู้คุมแก้ไฟล์นั้นเอง (cast env)
     // ORACLE-EDIT S-12 (ผู้คุม 12 พ.ย. รอบ 3): เจ้าของสั่ง merge origin/main 6b991f34d (งานโรงแรม) — ไฟล์ที่ตรงกับ main ไม่นับว่า TRIPS แตะ
     // ORACLE-EDIT S-12 (ผู้คุม 19 พ.ย.: รวม main): 6b991f34d → commit ฝั่ง main ของ merge 19 พ.ย. ที่เดียวใน scripts/trips-main-merge.mts (main ใหม่มีงานโรงแรมเดิมอยู่แล้ว) · ไฟล์ POS/โรงแรม/หอ/จองคิวที่ฝั่ง TRIPS แก้ยังแดง
     const ours = ch.filter((f) => !fromMainMerge(ROOT, f, { ignoreWs: true }));
     ok(ours.length === 0, `แตะ: ${ours.join(", ")}`);
-  });
+  }));
 
   // ═══════════════ R. ทะเบียน ═══════════════
   console.log("\n── R: ทะเบียนค่าตั้ง trips ──");

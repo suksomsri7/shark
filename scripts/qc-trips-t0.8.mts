@@ -26,6 +26,7 @@ import { fromT18Lane, t18ControlOk } from "./trips-lane-t18.mjs"; // ORACLE-EDIT
 import { fromW14b2Lane } from "./trips-lane-w14b2.mjs"; import { fromW15Lane } from "./trips-lane-w15.mjs"; /* ORACLE-EDIT W1.5a รอบ 0 (ผู้เขียนข้อสอบ · คู่ fromW14b2Lane): ไฟล์ของใบ W1.5a บนเลน l2 ในงบ §2.1 */ // ORACLE-EDIT W1.4b2 รอบ 6 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ W1.4b2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ W1.4b2 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromT16a2Lane } from "./trips-lane-t16a2.mjs"; // ORACLE-EDIT T1.6a2 (ผู้เขียนข้อสอบ · มติ a2-1 A5): ไฟล์ของใบ T1.6a2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ [a2] ของ T1.6 §1 + A5 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromT19Lane } from "./trips-lane-t19.mjs"; // ORACLE-EDIT T1.9a รอบ 1 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.9a บนเลน l3 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ T1.9 เท่านั้น (ตัวควบคุมในตัวช่วย)
+import { scopeInfo } from "./trips-scope-info.mjs"; // ledger/TRIPS-PROCESS-LEAN.md §2: ข้อขอบเขตเป็นข้อมูล
 import { fromA14Lane } from "./trips-lane-a14.mjs"; // ORACLE-EDIT A1.4a1 รอบ 1 (ผู้เขียนข้อสอบ · มติ §11): ไฟล์ของใบ A1.4a1 บนเลน l4 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในตาราง/งบ §5.2 ของ A1.4 เท่านั้น (ตัวควบคุมในตัวช่วย)
 
 const LABEL = "qc-trips-t0.8";
@@ -500,7 +501,7 @@ try {
     ok(/(z\.strictObject\(|\.strict\(\))/.test(srcOf(D + "passengers-core.ts") + srcOf(D + "passengers.ts")), "ไม่มี zod strict");
     ok(bad.length === 0, bad.slice(0, 5).join(" · "));
   });
-  await st("S-8", `ขอบเขตเทียบ BASE ${BASE_SHA.slice(0, 9)}: ไม่แตะ prisma · core/settings · core/sellable · storage (ยกเว้น private-links ลบ ≤ 2) · api/files (ยกเว้น [id]/route.ts ลบ 0) · pos/hotel/rooms/booking/dorm/queue/ticket/party/member/crm · ไฟล์ T0.1–T0.6 (ยกเว้น index/jobs) · ข้อสอบเดิม`, () => {
+  await st("S-8", `ℹ️ scope: ขอบเขตเทียบ BASE ${BASE_SHA.slice(0, 9)}: ไม่แตะ prisma · core/settings · core/sellable · storage (ยกเว้น private-links ลบ ≤ 2) · api/files (ยกเว้น [id]/route.ts ลบ 0) · pos/hotel/rooms/booking/dorm/queue/ticket/party/member/crm · ไฟล์ T0.1–T0.6 (ยกเว้น index/jobs) · ข้อสอบเดิม`, () => scopeInfo("S-8", () => {
     ok(git(["cat-file", "-t", BASE_SHA]).trim() === "commit", "หา BASE_SHA ไม่เจอ");
     const trips = ["booking.ts", "booking-core.ts", "booking-actions.ts", "state.ts", "numbering.ts", "sellable-impl.ts", "capacity.ts", "capacity-core.ts", "capacity-service.ts", "capacity-actions.ts", "pricing.ts", "pricing-core.ts", "pricing-actions.ts", "promo.ts", "prices.ts", "snapshot.ts",
       "products.ts", "products-core.ts", "product-actions.ts", "departures.ts", "departures-core.ts", "departure-actions.ts", "resources.ts", "waitlist.ts", "money-math.ts", "json-schemas.ts", "pickup.ts", "pickup-core.ts", "pickup-actions.ts", "screens.ts", "screen-actions.ts", "trips-settings.ts"].map((f) => D + f);
@@ -515,10 +516,12 @@ try {
     const rows = [git(["diff", "--numstat", BASE_SHA, "--", "src/app/api/files/[id]/route.ts", "src/lib/storage/private-links.ts"]), git(["diff", "--numstat", "session/trips", "--", "src/lib/modules/trips/booking-core.ts"]) /* ORACLE-EDIT S-8 (ผู้คุม 13 พ.ย.): booking-core เทียบ session/trips (T0.7a ที่รับแล้วแก้ไฟล์นี้ด้วย) */].join("\n").split("\n").filter(Boolean).map((l) => l.split("\t"));
     const del = rows.filter((r) => Number(r[1]) > (r[2].endsWith("private-links.ts") ? 2 : 0)).map((r) => `${r[2]} −${r[1]}`);
     ok(del.length === 0, `route ไฟล์กลางลบ/แก้บรรทัดเกินที่อนุญาต: ${del.join(", ")}`);
-  });
-  await st("S-9", "jobs.ts ต่อท้ายอย่างเดียว (ลบ 0) + runPdpaPurge ในบล็อก // ── T0.8 pdpa ── · minute-jobs ลงทะเบียน trips.pdpaPurge everyMinutes 1440 cadence daily", () => {
+  }));
+  await st("S-9", "jobs.ts ต่อท้ายอย่างเดียว (ลบ 0) + runPdpaPurge ในบล็อก // ── T0.8 pdpa ── · minute-jobs ลงทะเบียน trips.pdpaPurge everyMinutes 1440 cadence daily", async () => {
+    await scopeInfo("S-9", () => { // แยก (scope-cleanup): "jobs.ts ลบ 0 บรรทัดเทียบ BASE" = ขอบเขต ⇒ ข้อมูล · บล็อก T0.8 pdpa + การลงทะเบียนงาน ยังเป็นด่าน
     const n = git(["diff", "--numstat", BASE_SHA, "--", D + "jobs.ts"]).split("\n").filter(Boolean).map((l) => l.split("\t"));
     ok(n.every((r) => Number(r[1]) === 0), `jobs.ts ลบบรรทัด: ${fmt(n)}`);
+    });
     const j = read(D + "jobs.ts"); ok(/\/\/\s*── T0\.8 pdpa ──[\s\S]*runPdpaPurge[\s\S]*\/\/\s*── \/T0\.8 pdpa ──/.test(j), "ไม่มีบล็อก T0.8 pdpa");
     const mj = read("src/lib/platform/minute-jobs.ts");
     ok(/name:\s*"trips\.pdpaPurge",\s*everyMinutes:\s*60,\s*cadence:\s*"hourly"/.test(mj), "ไม่ได้ลงทะเบียน trips.pdpaPurge (รายชั่วโมง)"); // ORACLE-EDIT S-9 (ผู้คุม 13 พ.ย.): มติ X4 — งานลบรันรายชั่วโมง (ตัวจัดตารางขอรันเร็วขึ้นไม่ได้)

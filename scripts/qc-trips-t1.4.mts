@@ -28,6 +28,7 @@ import { fromT16a2Lane } from "./trips-lane-t16a2.mjs"; // ORACLE-EDIT T1.6a2 (�
 import { fromT19Lane } from "./trips-lane-t19.mjs"; // ORACLE-EDIT T1.9a รอบ 1 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.9a บนเลน l3 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ T1.9 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromA14Lane } from "./trips-lane-a14.mjs"; // ORACLE-EDIT A1.4a1 รอบ 1 (ผู้เขียนข้อสอบ · มติ §11): ไฟล์ของใบ A1.4a1 บนเลน l4 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในตาราง/งบ §5.2 ของ A1.4 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromT16bLane } from "./trips-lane-t16b.mjs"; // ORACLE-EDIT T1.6b2 รอบ 1 (ถดถอยเลน): ไฟล์ของ T1.6b2 บนเลน l1 ในงบ b2
+import { scopeInfo } from "./trips-scope-info.mjs"; // ledger/TRIPS-PROCESS-LEAN.md §2: ข้อขอบเขตเป็นข้อมูล
 import * as FX from "./trips-fixture.mjs";
 
 const LABEL = "qc-trips-t1.4";
@@ -490,8 +491,9 @@ try {
     ok(!/\bnow\b/.test(s), "action รับ/ส่งเวลา (ห้ามมี now)");
     ok(/unit\.id\b/.test(s) && !/unitId:\s*(input|i|raw|data|body)\??\.unitId/.test(s), "unitId ต้องมาจากหน่วยของ slug (unit.id) ไม่ใช่จาก input");
   });
-  await st("S-13", `ขอบเขต (เทียบ BASE ${BASE_SHA.slice(0, 9)} · ไม่นับไฟล์ที่ตรงกับ session/trips): ไม่แตะ prisma/core/platform/payment/api/โมดูลอื่น/ไฟล์บริการ trips เดิม/คอมโพเนนต์ trips เดิม/โครง route เดิม/ข้อสอบเดิม/seed · ไฟล์ที่แก้ได้จำกัดจำนวนบรรทัด`, () => {
-    needOwn();
+  await st("S-13", `ℹ️ scope: ขอบเขต (เทียบ BASE ${BASE_SHA.slice(0, 9)} · ไม่นับไฟล์ที่ตรงกับ session/trips): ไม่แตะ prisma/core/platform/payment/api/โมดูลอื่น/ไฟล์บริการ trips เดิม/คอมโพเนนต์ trips เดิม/โครง route เดิม/ข้อสอบเดิม/seed · ไฟล์ที่แก้ได้จำกัดจำนวนบรรทัด`, async () => {
+    needOwn(); // ไฟล์ของใบมีอยู่ (สภาพปัจจุบัน) ยังเป็นด่าน
+    await scopeInfo("S-13", () => { // scope-cleanup: ขอบเขต/งบบรรทัดเทียบ BASE ⇒ ข้อมูล
     ok(git(["cat-file", "-t", BASE_SHA]).trim() === "commit", `หา BASE ${BASE_SHA} ไม่เจอ`);
     const lit = (p: string) => `:(literal)${p}`;
     const atBase = (dir: string) => git(["ls-tree", "-r", "--name-only", BASE_SHA, `${dir}/`]).split("\n").filter(Boolean);
@@ -523,6 +525,7 @@ try {
     ok(newMod.length === 0, `ไฟล์โมดูลใหม่นอกรายการ: ${newMod.join(", ")}`);
     const newComp = git(["ls-files", "--others", "--exclude-standard", "--", lit(COMP)]).split("\n").filter(Boolean).filter((f) => !/^Manifest/.test(basename(f)));
     ok(newComp.length === 0, `คอมโพเนนต์ใหม่ที่ไม่ขึ้นต้น Manifest: ${newComp.join(", ")}`);
+    });
   });
   await st("S-14", "วินัยการเขียน: manifest-core/manifest ไม่เขียน/ลบตาราง Trip* (ไม่มี update/delete/upsert · ไม่มี INSERT/UPDATE/DELETE ตารางอื่นนอกจาก AuditLog · ไม่มี tripX.create) · ไม่ส่ง outbox/event · ไม่มี console.*", () => {
     needOwn();

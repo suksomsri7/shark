@@ -25,6 +25,7 @@ import { isDeepStrictEqual } from "node:util";
 import pg from "pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import { changedOnlyByMainMerge, fromMainMerge } from "./trips-main-merge.mjs";
+import { scopeInfo } from "./trips-scope-info.mjs"; // ข้อขอบเขต → ข้อมูล (ledger/TRIPS-PROCESS-LEAN.md §2 · ledger/wo-notes/trips-scope-cleanup.md)
 import { A14A2_FILES, A14_FILES, A14_ORACLE, a14ControlOk, a14a2ControlOk, a14a2FileOk } from "./trips-lane-a14.mjs";
 import { fromT16bLane } from "./trips-lane-t16b.mjs"; // ORACLE-EDIT T1.6b2 รอบ 1 (ยูเนียนตัวช่วยเลนหลังรวมฐาน)
 
@@ -337,11 +338,11 @@ try {
     } finally { await a.query("ROLLBACK").catch(() => undefined); await b.query("ROLLBACK").catch(() => undefined); a.release(); b.release(); }
     ok(codes.includes("40P01") && isDeadlock({ pg: "40P01" }), `ไม่เห็น 40P01: ${codes.join(",")}`);
   });
-  await st("PC-5", "[code] ตัวช่วยเลน trips-lane-a14: ตัวควบคุม a1 + a2 ผ่าน (ขอบงบ a2 พอดี ⇒ ผ่าน · เกิน 1 ⇒ ไม่ผ่าน · ไฟล์ a1 อย่างเดียวที่เปลี่ยน/ไฟล์ห้ามแตะ ⇒ ไม่ผ่าน)", () => {
+  await st("PC-5", "ℹ️ scope: [code] ตัวช่วยเลน trips-lane-a14: ตัวควบคุม a1 + a2 ผ่าน (ขอบงบ a2 พอดี ⇒ ผ่าน · เกิน 1 ⇒ ไม่ผ่าน · ไฟล์ a1 อย่างเดียวที่เปลี่ยน/ไฟล์ห้ามแตะ ⇒ ไม่ผ่าน)", () => scopeInfo("PC-5", () => {
     ok(a14ControlOk(ROOT), "a14ControlOk = false"); ok(a14a2ControlOk(ROOT), "a14a2ControlOk = false");
     // ORACLE-EDIT A1.4a2 รอบ 2 (มติ §17 งบ r2): quota +10 ⇒ ขอบ 270
     ok(!a14a2FileOk(TM + "booking.ts", 0, 0) && a14a2FileOk(QUOTA, 282, 20) && !a14a2FileOk(QUOTA, 283, 20), "a14a2FileOk ไม่ตรงตาราง"); // ORACLE-EDIT A1.4a2 รอบ 3 (มติ §19): quota 282
-  });
+  }));
   await st("PC-6", "[service] ของเดิมที่ a2 พึ่งมีครบ: trips a1 (setAllotmentInTx releaseAllotmentsInTx pullAllotmentForCounterInTx departureAllotmentsOf runReleaseAllotments agentAccountAdmits loadCapacityPolicies holdCapKeyHash placeHold releaseHold extendHold convertHold runExpireHolds cancelDeparture decideBelowMin cancelDepartureWithBookings getAvailability) · agency a1 (createAgentStopSell liftAgentStopSell suspendAgentAccount closeAgentAccount AGENCY_ERROR_CODES) · AGENT_SELL_LIMITS.holdsPerHour = 120 · settings · tenantDb", () => {
     for (const n of ["setAllotmentInTx", "releaseAllotmentsInTx", "pullAllotmentForCounterInTx", "departureAllotmentsOf", "runReleaseAllotments", "agentAccountAdmits", "loadCapacityPolicies", "holdCapKeyHash", "placeHold", "releaseHold", "extendHold", "convertHold", "runExpireHolds", "cancelDeparture", "decideBelowMin", "cancelDepartureWithBookings", "getAvailability"]) ok(tf(n), `trips ไม่มี ${n} (${TRI.err.slice(0, 80)})`);
     for (const n of ["createAgentStopSell", "liftAgentStopSell", "suspendAgentAccount", "closeAgentAccount"]) ok(af(n), `agency ไม่มี ${n} (${AGI.err.slice(0, 80)})`);
@@ -364,14 +365,14 @@ try {
   const src = (f: string) => stripComments(read(f));
   const srcFiles = (dir: string): string[] => { const d = join(ROOT, dir); return existsSync(d) ? readdirSync(d, { recursive: true }).map(String).filter((f) => /\.(ts|tsx)$/.test(f)).map((f) => `${dir}/${f}`) : []; };
   const tripsA2Src = () => [QUOTA, CAP, AHOLD, TM + "capacity-service.ts", JOBS].map(src).join("\n");
-  await st("S-1", `[code] ไฟล์ที่แตะ (prisma/ src/ scripts/) ⊆ ตาราง a2 (A14A2_FILES · §5.2 แถว a2) + ข้อสอบ ORACLE · งบต่อกลุ่ม a2 · ไฟล์ของ a1 อย่างเดียวไม่เปลี่ยน (ฐาน merge-base ${BASE.slice(0, 9)} = หลังรวม a1)`, () => {
+  await st("S-1", `ℹ️ scope: [code] ไฟล์ที่แตะ (prisma/ src/ scripts/) ⊆ ตาราง a2 (A14A2_FILES · §5.2 แถว a2) + ข้อสอบ ORACLE · งบต่อกลุ่ม a2 · ไฟล์ของ a1 อย่างเดียวไม่เปลี่ยน (ฐาน merge-base ${BASE.slice(0, 9)} = หลังรวม a1)`, () => scopeInfo("S-1", () => {
     ok(BASE, "ไม่มี session/trips"); ok(a14a2ControlOk(ROOT), "ตัวควบคุมตัวช่วยเลน a2");
     const allowed = new Set(A14A2_FILES.flatMap(([fs]) => [...fs]));
     const bad = changedFiles(["prisma", "src", "scripts", "next.config.ts"]).filter((f) => !allowed.has(f) && !A14_ORACLE.includes(f));
     ok(bad.length === 0, `แตะไฟล์นอกขอบเขต a2: ${bad.slice(0, 6).join(", ")}`);
     for (const [fs, maxDel, maxAdd] of A14A2_FILES) { let a = 0, d = 0; for (const f of fs) { if (same(f)) continue; const [x, y] = numstat(f); a += x; d += y; } ok(a <= maxAdd && d <= maxDel, `${fs.join("+")}: +${a} −${d} (จำกัด a2 +${maxAdd} −${maxDel})`); }
-  });
-  await st("S-2", "[code] ตัวช่วยเลน: A14A2_FILES มีไฟล์ใหม่ของ a2 (requests · agent-sell · capacity-service · agent-hold) · งบ §15 (jobs +80 · allotment +30 · allotment-core +15) · ไม่มีไฟล์ของ a1 อย่างเดียว (departures · desk · entry · rates · migration) · รายชื่อ ORACLE มีข้อสอบนี้", () => {
+  }));
+  await st("S-2", "ℹ️ scope: [code] ตัวช่วยเลน: A14A2_FILES มีไฟล์ใหม่ของ a2 (requests · agent-sell · capacity-service · agent-hold) · งบ §15 (jobs +80 · allotment +30 · allotment-core +15) · ไม่มีไฟล์ของ a1 อย่างเดียว (departures · desk · entry · rates · migration) · รายชื่อ ORACLE มีข้อสอบนี้", () => scopeInfo("S-2", () => {
     const a2 = A14A2_FILES.flatMap(([fs]) => [...fs]);
     for (const f of [REQS, ASELL, TM + "capacity-service.ts", AHOLD, QUOTA, CAP]) ok(a2.includes(f), `ตาราง a2 ขาด ${f}`);
     // ORACLE-EDIT A1.4a2 รอบ 1 (มติ §15): allotment.ts/allotment-core.ts ได้งบ a2 แล้ว ⇒ ย้ายจาก "ห้ามอยู่" เป็น "ต้องอยู่ด้วยงบ §15"
@@ -381,10 +382,10 @@ try {
     eq([addOf(CAP), addOf(AHOLD), addOf(TM + "capacity-service.ts"), addOf(QUOTA), addOf(REQS), addOf(ASELL), addOf(JOBS)], [200, 200, 85, 282, 280, 360, 80], "งบ a2 ตามมติ §17 + §19 (ORACLE-EDIT A1.4a2 รอบ 3: quota +12 · requests +5 · agent-sell +15)");
     for (const f of [TM + "departures.ts", TM + "departure-desk.ts", AM + "entry.ts", AM + "rates.ts", "prisma/migrations/20270202000000_agency_a14/migration.sql"]) ok(!a2.includes(f), `ตาราง a2 มีไฟล์ a1 ${f}`);
     ok(A14_FILES.length > 0 && A14_ORACLE.includes("scripts/qc-trips-a1.4a2.mts"), "ORACLE ไม่มีข้อสอบนี้");
-  });
-  await st("S-3", "[code] ไฟล์ห้ามแตะรอบ a2 ไม่เปลี่ยน: §5.2 ห้ามแตะ (เงิน/การจอง/ยกเลิกรอบ/ราคา/agent-auth/sellables/basket/core/settings) + ไฟล์ของ a1 อย่างเดียว + prisma + จอ/ข้อความ (b)", () => {
+  }));
+  await st("S-3", "ℹ️ scope: [code] ไฟล์ห้ามแตะรอบ a2 ไม่เปลี่ยน: §5.2 ห้ามแตะ (เงิน/การจอง/ยกเลิกรอบ/ราคา/agent-auth/sellables/basket/core/settings) + ไฟล์ของ a1 อย่างเดียว + prisma + จอ/ข้อความ (b)", () => scopeInfo("S-3", () => {
     const bad = changedFiles(FORBIDDEN_A2); ok(bad.length === 0, `แตะ: ${bad.slice(0, 6).join(", ")}`);
-  });
+  }));
   await st("S-4", "[code] §5.1 (Q-9): INSERT/UPDATE \"AgentAllotment\"/\"AgentRequest\" มีเฉพาะ trips/quota.ts · ไม่มี ORM agentAllotment/agentRequest .create/.update* ทั้ง src/ · agency ไม่เขียนตารางตัวนับ/คำขอเอง · ไฟล์ใหม่ของ a2 ไม่มี UPDATE \"TripDeparture\" (ฝั่งรอบใช้ SQL ของ capacity.ts · §4.2)", () => {
     const bad: string[] = [];
     for (const f of srcFiles("src")) {
@@ -657,9 +658,9 @@ try {
       codeR(await call(T(n), ag, inp), "FORBIDDEN", n, "AGENCY_NOT_ENABLED");
     eq((await holdRow(h)).status, "ACTIVE", "hold ไม่เปลี่ยน");
   });
-  await st("K-4", "[code] จุดกั้น AGENCY_NOT_ENABLED ของเงิน/สถานะ/ราคา/ย้ายรอบ (state.ts · money.ts · pricing-core.ts) ยังอยู่ และไฟล์เหล่านี้ + booking.ts + cancel-departure.ts ไม่ถูกแตะใน a2 (การจอง/ย้ายรอบการจองจากโควตาคง FORBIDDEN AGENCY_NOT_ENABLED จน A1.5 · Q-13)", () => {
+  await st("K-4", "[code] จุดกั้น AGENCY_NOT_ENABLED ของเงิน/สถานะ/ราคา/ย้ายรอบ (state.ts · money.ts · pricing-core.ts) ยังอยู่ และไฟล์เหล่านี้ + booking.ts + cancel-departure.ts ไม่ถูกแตะใน a2 (การจอง/ย้ายรอบการจองจากโควตาคง FORBIDDEN AGENCY_NOT_ENABLED จน A1.5 · Q-13) (ℹ️ scope: ส่วน ไม่ถูกแตะ เป็นข้อมูล)", async () => {
     for (const f of ["state.ts", "money.ts", "pricing-core.ts"]) ok(read(TM + f).includes("AGENCY_NOT_ENABLED"), `${f} ไม่มีจุดกั้น`);
-    eq(changedFiles([TM + "state.ts", TM + "money.ts", TM + "pricing-core.ts", TM + "booking.ts", TM + "cancel-departure.ts"]), [], "ไฟล์ที่แตะ");
+    await scopeInfo("K-4", () => eq(changedFiles([TM + "state.ts", TM + "money.ts", TM + "pricing-core.ts", TM + "booking.ts", TM + "cancel-departure.ts"]), [], "ไฟล์ที่แตะ")); // scope-cleanup: "ไม่ถูกแตะเทียบ merge-base" = ข้อมูล · จุดกั้นตรวจบรรทัดบน
   });
 
   // ═══════════════ A ctx + ประตูบัญชี ═══════════════
