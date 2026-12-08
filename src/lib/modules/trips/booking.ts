@@ -76,7 +76,7 @@ import { redeemPromosInTx, releasePromoInTx } from "./promo";
 import { findSelfReplay } from "./public-booking"; // TRIPS W1.3 ▸ ตัวอ่านผลเดิมของฟอร์มลูกค้า (K5) ◂
 import { recomputeFromSnapshot, type TripsBookingSnapshot } from "./snapshot";
 import { rebaseSnapshotTravel, type RebaseTarget } from "./snapshot"; // TRIPS T1.6a2 ◂
-import { canTransitionBooking, initialBookingStatus, isBookingStatus, type BookingStatus, type InitialHoldMode } from "./state";
+import { BOOKING_SOLD_STATUSES, canTransitionBooking, initialBookingStatus, isBookingStatus, type BookingStatus, type InitialHoldMode } from "./state";
 // TRIPS T0.7 ▸ เงินฝั่ง trips: งวดในธุรกรรมยืนยัน · ยกเลิก/แก้การจองที่ขายแล้ว (ใบสั่ง T0.7 §9) ◂
 import { currentDues, departureCancelKindOf, duesShapeUnchanged, ensureTripDuesInTx, openRefundOf, readMoneyBooking, replaceTripDuesInTx, retimeTripDuesInTx } from "./money";
 import { requestTripRefundForCancel, tripRefundQuote } from "./refund";
@@ -360,7 +360,7 @@ async function seatsOfLines(g: Gate, lines: readonly LineInput[]): Promise<numbe
   }
   return out;
 }
-type ProductRef = { productId: string; optionId: string | null };
+export type ProductRef = { productId: string; optionId: string | null }; // TRIPS A1.5a3 ▸ export ◂
 /** ตัวเลือกของแต่ละบรรทัด = ตัวเลือกของรอบ (หรือของบรรทัดเมื่อรอบไม่ระบุ) — ใช้ตรวจตัวเลือกเปิดในธุรกรรม (R8) */
 async function productRefsOf(g: Gate, lines: readonly { productId: string; slotId: string; optionId?: string }[]): Promise<ProductRef[] | Failure> {
   const ids = [...new Set(lines.map((l) => l.slotId))];
@@ -395,7 +395,7 @@ function holdExpiry(policies: CapacityPolicies, departureId: string, purpose: "P
 
 // ═══════════════════════ ตะกร้า (SellBasket) ═══════════════════════
 type BasketRow = { id: string; status: string; channel: string; publicTokenHash: string | null; idempotencyKey: string; requestHash: string | null; expiresAt: Date; unitIds: string[] };
-async function basketByKey(db: Tx, tenantId: string, key: string): Promise<BasketRow | null> {
+export async function basketByKey(db: Tx, tenantId: string, key: string): Promise<BasketRow | null> {
   const rows = await db.$queryRaw<BasketRow[]>`
     SELECT "id", "status", "channel", "publicTokenHash", "idempotencyKey", "requestHash", "expiresAt", "unitIds" FROM "SellBasket" WHERE "tenantId" = ${tenantId} AND "idempotencyKey" = ${key}`;
   return rows[0] ?? null;
@@ -413,7 +413,7 @@ async function basketTokenUsed(db: Tx, tokenHash: string): Promise<boolean> {
   return rows.length > 0;
 }
 /** ชั้น 0: INSERT ตะกร้า OPEN · ชนคีย์/ token ⇒ false (ผู้เรียกตัดสิน) */
-async function insertBasket(tx: Tx, b: { id: string; tenantId: string; channel: string; expiresAt: Date; tokenHash: string | null; key: string; requestHash: string; unitId: string }): Promise<boolean> {
+export async function insertBasket(tx: Tx, b: { id: string; tenantId: string; channel: string; expiresAt: Date; tokenHash: string | null; key: string; requestHash: string; unitId: string }): Promise<boolean> {
   const rows = await tx.$queryRaw<{ id: string }[]>`
     INSERT INTO "SellBasket" ("id", "tenantId", "channel", "status", "expiresAt", "publicTokenHash", "idempotencyKey", "requestHash", "unitIds", "createdAt", "updatedAt")
     VALUES (${b.id}, ${b.tenantId}, ${b.channel}, 'OPEN', ${b.expiresAt.toISOString()}::timestamp, ${b.tokenHash}::text, ${b.key}, ${b.requestHash}, ${[b.unitId]}::text[], now(), now())
@@ -434,7 +434,7 @@ async function holdValueOf(g: Gate, b: BasketRow): Promise<Hold> {
 
 // ═══════════════════════ ล็อกชั้นสินค้า/รอบ ═══════════════════════
 /** สินค้า (+ ตัวเลือกของบรรทัด · R8) FOR SHARE เรียง (สินค้า, ตัวเลือก) — หลังชั้น 0 ก่อนแตะรอบ (r2 §d ข้อ 2) */
-async function lockProductsInTx(tx: Tx, sc: SellCtx, refs: readonly ProductRef[]): Promise<void> {
+export async function lockProductsInTx(tx: Tx, sc: SellCtx, refs: readonly ProductRef[]): Promise<void> {
   const pub = isPublicActor(sc.actor);
   const uniq = new Map<string, ProductRef>();
   for (const r of refs) uniq.set(`${r.productId}\u0001${r.optionId ?? ""}`, r);
@@ -593,7 +593,7 @@ export type PreparedLine = {
   readonly seats: number;
   readonly snapshot: TripsBookingSnapshot;
   readonly status: BookingStatus;
-  readonly holdMode: InitialHoldMode;
+  readonly holdMode: InitialHoldMode | "AGENCY"; // TRIPS A1.5a3 ▸ AGENCY = ผูก hold อย่างเดียว (agency-booking แปลงเอง) ◂
   readonly prefix: string;
   readonly passengers: readonly { name: string; paxTypeId: string }[];
   readonly promo: { ruleId: string; discountSatang: number } | null;
@@ -614,12 +614,24 @@ export type PreparedConfirm = {
   readonly contactKey: string | null;
   /** ผู้จอง (T0.4c): Party ที่พนักงานเลือก (ตรวจนอก tx แล้ว) หรือข้อมูลให้หา/สร้าง Party ในธุรกรรมยืนยัน (rollback ⇒ ไม่มี Party ค้าง) */
   readonly booker: BookerRef;
-  readonly payMethod: "PAY_NOW" | "PAY_LATER";
+  readonly payMethod: "PAY_NOW" | "PAY_LATER" | "WALLET" | "CREDIT";
   readonly approvalIds: readonly string[];
   readonly onExpired: "FAIL" | "REHOLD";
   readonly lines: readonly PreparedLine[];
   readonly policies: CapacityPolicies;
+  /** TRIPS A1.5a3 ▸ การจองของเอเจนซี่ (agency-booking.ts) — บรรทัดแยกตามแหล่งที่นั่งแล้ว ต่อ index ◂ */
+  readonly agency?: AgencyPrepared;
 };
+export type AgencyPrepared = {
+  readonly agentAccountId: string;
+  readonly agentUserId: string;
+  readonly agentRef: string | null;
+  readonly contactRoute: "DIRECT" | "VIA_AGENT";
+  readonly marketingEligible: boolean;
+  readonly items: Readonly<Record<number, readonly (BookingItemColumns & { allotmentId: string | null })[]>>;
+};
+/** TRIPS A1.5a3 ▸ ตัวตัดสินสถานะ/วิธีจ่ายของการจองเอเจนซี่ (แทน initialBookingStatus · ไม่แตะ state.ts) ◂ */
+export type AgencyDecide = (s: TripsBookingSnapshot, o: { confirmMode: string }) => { ok: true; status: "CONFIRMED" | "HOLD"; payMethod: "CREDIT" | "WALLET" | "PAY_NOW" } | Failure;
 const SEALED = new WeakSet<object>();
 function deepFreeze<T>(v: T): T {
   if (v && typeof v === "object" && !Object.isFrozen(v)) {
@@ -628,7 +640,7 @@ function deepFreeze<T>(v: T): T {
   }
   return v;
 }
-function seal(P: PreparedConfirm): PreparedConfirm {
+export function seal(P: PreparedConfirm): PreparedConfirm {
   const frozen = deepFreeze(structuredClone(P));
   SEALED.add(frozen);
   return frozen;
@@ -642,16 +654,16 @@ type CoreReq = OverrideReq & {
   pay: { method: "PAY_NOW" | "PAY_LATER" | "WALLET" | "CREDIT" };
 };
 export type BookerRef = { readonly partyId: string } | { readonly name: string; readonly phone: string | null; readonly email: string | null };
-type CoreOut = { ok: true; lines: Omit<PreparedLine, "holdId">[]; contactKey: string | null; booker: BookerRef; payMethod: "PAY_NOW" | "PAY_LATER" };
+type CoreOut = { ok: true; lines: Omit<PreparedLine, "holdId">[]; contactKey: string | null; booker: BookerRef; payMethod: "PAY_NOW" | "PAY_LATER" | "WALLET" | "CREDIT" };
 
 /** ส่วนร่วมของ confirm/bookNow นอก tx: ราคา (quoteId) → คำอนุมัติ → snapshot ต่อบรรทัด → ค่าตั้ง X1/X3 → สถานะแรก → ผู้เดินทาง → ผู้จอง (Party) */
-async function prepareCore(
+export async function prepareCore(
   c: Ctx,
   sc: SellCtx,
   g: Gate,
   req: CoreReq,
   opts: BookingOpts | undefined,
-  extra: { quoteExpiresAt?: string; policies: CapacityPolicies; refs: readonly ProductRef[] },
+  extra: { quoteExpiresAt?: string; policies: CapacityPolicies; refs: readonly ProductRef[]; agency?: { decide: AgencyDecide } },
 ): Promise<CoreOut | Failure> {
   const lg = linesGate(c, req.quote.lines) ?? overrideGate(req, opts, c.actor.kind);
   if (lg) return lg;
@@ -697,12 +709,17 @@ async function prepareCore(
   }
   const bookingPrefix = `tb${randomBytes(10).toString("hex")}`;
   const lines: Omit<PreparedLine, "holdId">[] = [];
+  let agencyPay: "PAY_NOW" | "WALLET" | "CREDIT" | null = null; // TRIPS A1.5a3 ◂
   for (let i = 0; i < snaps.length; i++) {
     const s = snaps[i];
     if (!bookingColumnsFromSnapshot(s as unknown as SnapshotShape)) return sellFail("VALIDATION", { reason: "SNAPSHOT_INVALID" });
     const set = settingsOf.get(req.quote.lines[i].productId);
     if (!set) return sellFail("VALIDATION", { reason: "SETTINGS_INVALID" });
-    const st = initialBookingStatus({ actorKind: c.actor.kind, payMethod: req.pay.method, confirmMode: set.confirmMode, dueNowSatang: dueNowOfSnapshot(s as unknown as SnapshotShape) });
+    // TRIPS A1.5a3 ▸ การจองเอเจนซี่: ตัวตัดสินของ agency-booking แทน initialBookingStatus (ทางเดิมไม่เปลี่ยน) ◂
+    const ad = extra.agency ? extra.agency.decide(s, { confirmMode: set.confirmMode }) : null;
+    if (ad && !ad.ok) return ad;
+    if (ad) agencyPay = ad.payMethod;
+    const st = ad ? { ok: true as const, status: ad.status as BookingStatus, hold: "AGENCY" as const } : initialBookingStatus({ actorKind: c.actor.kind, payMethod: req.pay.method, confirmMode: set.confirmMode, dueNowSatang: dueNowOfSnapshot(s as unknown as SnapshotShape) });
     if (!st.ok) return sellFail(st.code, { reason: st.reason });
     lines.push({
       index: i,
@@ -729,7 +746,7 @@ async function prepareCore(
   } else {
     booker = { name: req.booker.name, phone: req.booker.phone ?? null, email: req.booker.email ?? null };
   }
-  return { ok: true, lines, contactKey, booker, payMethod: req.pay.method === "PAY_LATER" ? "PAY_LATER" : "PAY_NOW" };
+  return { ok: true, lines, contactKey, booker, payMethod: agencyPay ?? (req.pay.method === "PAY_LATER" ? "PAY_LATER" : "PAY_NOW") };
 }
 /** ที่นั่งต่อประเภทคนของ snapshot (SEAT ทุกประเภท — ผู้เดินทางทารกผูกที่นั่งทารกได้) */
 function seatsByPaxType(s: TripsBookingSnapshot): Record<string, number> {
@@ -971,7 +988,7 @@ export async function finalizeTripsInTx(tx: unknown, ctx: unknown, reservations:
 }
 
 /** แกนของ finalize (ภายในโมดูล) — holdIds ตามบรรทัด (REHOLD/จองหน้าร้านส่ง hold ที่เพิ่งสร้างใน tx นี้) · คอลัมน์เงินคำนวณใหม่จาก snapshot เสมอ */
-async function finalizeCoreInTx(t: Tx, c: Ctx, P: PreparedConfirm, holdIds: readonly string[]): Promise<BookingRef[]> {
+export async function finalizeCoreInTx(t: Tx, c: Ctx, P: PreparedConfirm, holdIds: readonly string[]): Promise<BookingRef[]> {
   const sc: SellCtx = { tenantId: c.tenantId, unitId: c.unitId, channel: c.channel, actor: c.actor, now: c.clock.now };
   const nowIso = c.clock.iso;
   const pub = c.actor.kind === "PUBLIC";
@@ -1038,7 +1055,7 @@ async function finalizeCoreInTx(t: Tx, c: Ctx, P: PreparedConfirm, holdIds: read
         tenantId: c.tenantId,
         unitId: c.unitId,
         code,
-        publicTokenHash: sha256hex(token),
+        publicTokenHash: P.agency ? sha256hex(randomBytes(32).toString("hex")) : sha256hex(token), // TRIPS A1.5a3 ▸ การจองเอเจนซี่ไม่มี token หน้าลูกค้า (L12) ◂
         status: l.status,
         productId: l.productId,
         departureId: l.departureId,
@@ -1068,9 +1085,11 @@ async function finalizeCoreInTx(t: Tx, c: Ctx, P: PreparedConfirm, holdIds: read
         policySnapshot: (typed ? { ...l.snapshot, booker: typed } : l.snapshot) as unknown as Prisma.InputJsonValue,
         version: 0,
         createdById: staffId,
+        // TRIPS A1.5a3 ▸ การจองเอเจนซี่ (ทับค่าตายตัวของ booking-core: SHOP · DIRECT · true) · ติดต่อ/การตลาดจาก snapshot A31/A30 ◂
+        ...(P.agency ? { collectMode: "AGENT", agentAccountId: P.agency.agentAccountId, agentUserId: P.agency.agentUserId, agentRef: P.agency.agentRef, contactRoute: P.agency.contactRoute, marketingEligible: P.agency.marketingEligible } : {}),
       },
     });
-    const itemIds = await insertItems(t, c.tenantId, c.unitId, l.bookingId, l.departureId, cols.items);
+    const itemIds = await insertItems(t, c.tenantId, c.unitId, l.bookingId, l.departureId, P.agency ? (P.agency.items[l.index] ?? cols.items) : cols.items);
     if (l.passengers.length) {
       await t.tripPassenger.createMany({
         data: l.passengers.map((p) => ({
@@ -1088,7 +1107,7 @@ async function finalizeCoreInTx(t: Tx, c: Ctx, P: PreparedConfirm, holdIds: read
     done.push({ line: l, code, token, items: cols.items });
   }
   // TRIPS T0.7 ▸ 2d งวดจ่ายของทุกการจองในธุรกรรมยืนยัน (ใบสั่ง T0.7 §5 · ทุกเส้นทาง confirm · bookNow · REHOLD) ◂
-  for (const d of done) await ensureTripDuesInTx(t, sc, { bookingId: d.line.bookingId });
+  if (!P.agency) for (const d of done) await ensureTripDuesInTx(t, sc, { bookingId: d.line.bookingId }); // TRIPS A1.5a3 ▸ การจองเอเจนซี่ไม่มีงวดของลูกค้า ◂
   // โค้ดส่วนลดทั้งตะกร้าเรียง ruleId (แล้ว id การจอง) — ยอดจาก snapshot (R13)
   const redeems = done.filter((d) => d.line.promo).map((d) => ({ ruleId: d.line.promo?.ruleId ?? "", bookingId: d.line.bookingId, discountSatang: d.line.promo?.discountSatang ?? 0 }));
   if (redeems.length && !P.contactKey) throw new BookingAbort("VALIDATION", { reason: "CONTACT_REQUIRED" });
@@ -1118,7 +1137,7 @@ async function finalizeCoreInTx(t: Tx, c: Ctx, P: PreparedConfirm, holdIds: read
 }
 
 /** INSERT รายการของการจอง (id ฝั่งแอป · คืน id ต่อรายการให้ผูกผู้เดินทาง) */
-async function insertItems(tx: Tx, tenantId: string, unitId: string, bookingId: string, departureId: string, items: readonly BookingItemColumns[]): Promise<{ id: string; kind: string; paxTypeId: string | null }[]> {
+async function insertItems(tx: Tx, tenantId: string, unitId: string, bookingId: string, departureId: string, items: readonly (BookingItemColumns & { allotmentId?: string | null })[]): Promise<{ id: string; kind: string; paxTypeId: string | null }[]> {
   const rows = items.map((it) => ({
     id: newId("ti_"),
     tenantId,
@@ -1139,6 +1158,7 @@ async function insertItems(tx: Tx, tenantId: string, unitId: string, bookingId: 
     taxKind: it.taxKind,
     priceSource: it.priceSource,
     active: true,
+    ...(it.allotmentId !== undefined ? { allotmentId: it.allotmentId } : {}), // TRIPS A1.5a3 ▸ แหล่งที่นั่งของการจองเอเจนซี่ (I5) ◂
   }));
   if (rows.length) await tx.tripBookingItem.createMany({ data: rows });
   return rows.map((r) => ({ id: r.id, kind: r.kind, paxTypeId: r.paxTypeId }));
@@ -1350,7 +1370,7 @@ export async function listTripBookings(ctx: unknown, input: unknown): Promise<Se
 
 // ═══════════════════════ CAS สถานะ (ตัวช่วยให้ใบถัดไป · ใบสั่ง §3) ═══════════════════════
 /** CAS เดียวของการเปลี่ยนสถานะ (status + version) — 0 แถว ⇒ STATE_CONFLICT · cancelReason/cancelledAt/travelledAt ตามปลายทาง */
-async function casStatus(tx: Tx, a: { tenantId: string; unitId: string }, id: string, from: string, to: string, version: number, nowIso: string, reason: string | null): Promise<number> {
+export async function casStatus(tx: Tx, a: { tenantId: string; unitId: string }, id: string, from: string, to: string, version: number, nowIso: string, reason: string | null): Promise<number> {
   const rows = await tx.$queryRaw<{ version: number }[]>`
     UPDATE "TripBooking" SET "status" = ${to}, "version" = "version" + 1, "updatedAt" = now(),
       "cancelReason" = CASE WHEN ${to} = 'CANCELLED' THEN COALESCE(${reason}::text, "cancelReason") ELSE "cancelReason" END,
@@ -1377,6 +1397,11 @@ export async function transitionBookingInTx(tx: unknown, ctx: unknown, input: un
   if (!canTransitionBooking(v.from, v.to, c.actor.kind)) {
     if (c.actor.kind === "PUBLIC" || c.actor.kind === "AGENT") throw new BookingAbort("FORBIDDEN");
     throw new BookingAbort("STATE_CONFLICT", { reason: "TRANSITION_NOT_ALLOWED" });
+  }
+  // TRIPS A1.5a3 ▸ ยกเลิกการจองเอเจนซี่ที่ขายแล้วต้องผ่าน agency-cancel (a4) — แถวที่ผู้เรียกล็อกแล้ว ◂
+  if (v.to === "CANCELLED" && (BOOKING_SOLD_STATUSES as readonly string[]).includes(v.from)) {
+    const ag = await t.$queryRaw<{ x: number }[]>`SELECT 1 AS "x" FROM "TripBooking" WHERE "id" = ${v.bookingId} AND "tenantId" = ${c.tenantId} AND ("agentAccountId" IS NOT NULL OR "collectMode" = 'AGENT')`;
+    if (ag.length) throw new BookingAbort("FORBIDDEN", { reason: "AGENCY_NOT_ENABLED" });
   }
   const version = await casStatus(t, c, v.bookingId, v.from, v.to, v.expectedVersion, c.clock.iso, v.reason ?? null);
   return { ok: true, value: { version } };
@@ -1665,6 +1690,8 @@ async function changeImpl(ctx: unknown, input: unknown, opts?: BookingOpts): Pro
   const db = unitDb(g);
   const b = await readBooking(db, g, v.bookingId);
   if (!b) return NF();
+  // TRIPS A1.5a3 ▸ การจองเอเจนซี่แก้/เลื่อนผ่านทางนี้ไม่ได้ (คิดราคาแบบการจองตรง) ◂
+  if ((await db.$queryRaw<{ x: number }[]>`SELECT 1 AS "x" FROM "TripBooking" WHERE "id" = ${b.id} AND "tenantId" = ${g.tenantId} AND ("agentAccountId" IS NOT NULL OR "collectMode" = 'AGENT')`).length) return sellFail("FORBIDDEN", { reason: "AGENCY_NOT_ENABLED" });
   // กันซ้ำ (R12): คีย์เดิม + คำขอเดิม = ผลเดิม · คำขอต่าง = IDEMPOTENCY_CONFLICT
   const keyHash = sha256hex(`change:${b.id}:${nsKey(c, v.idempotencyKey, null)}`);
   const { idempotencyKey: _k, ...body } = v;
@@ -1826,8 +1853,9 @@ export type MoveCancelledInput = { bookingId: string; expectedVersion: number; f
 export async function moveCancelledBookingInTx(tx: Tx, c: Ctx, g: Gate, policies: CapacityPolicies, v: MoveCancelledInput): Promise<MoveCancelledResult> {
   await lockTripsKey(tx, "change", v.bookingId);
   if (v.seats > 0) await moveCoreTx(tx, g, c, { fromDepartureId: v.fromDepartureId, toDepartureId: v.to.id, qty: v.seats }, policies);
-  const b = (await tx.$queryRaw<{ status: string; version: number; departureId: string; policySnapshot: unknown }[]>`
-    SELECT "status", "version", "departureId", "policySnapshot" FROM "TripBooking" WHERE "id" = ${v.bookingId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} FOR UPDATE`)[0];
+  const b = (await tx.$queryRaw<{ status: string; version: number; departureId: string; policySnapshot: unknown; agency: boolean }[]>`
+    SELECT "status", "version", "departureId", "policySnapshot", ("agentAccountId" IS NOT NULL OR "collectMode" = 'AGENT') AS "agency" FROM "TripBooking" WHERE "id" = ${v.bookingId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} FOR UPDATE`)[0];
+  if (b?.agency) throw new BookingAbort("FORBIDDEN", { reason: "AGENCY_NOT_ENABLED" }); // TRIPS A1.5a3 ▸ เข็มขัด (T1.6 กันที่แถวผลแล้ว) ◂
   if (!b || b.version !== v.expectedVersion || b.departureId !== v.fromDepartureId || !REFUNDABLE_SOLD.has(b.status)) throw new BookingAbort("STATE_CONFLICT");
   // D5 ▸ งวดในตาราง (เรียง seq) ↔ แถว paymentSchedule ของ snapshot (เรียง seq) — seq ของตารางต่อจากของเดิมได้หลังแก้การจอง (replaceTripDuesInTx) ◂
   const schSeqs = (isRec(b.policySnapshot) && Array.isArray(b.policySnapshot.paymentSchedule) ? b.policySnapshot.paymentSchedule : []).map((s) => Number(isRec(s) ? s.seq : NaN)).sort((x, y) => x - y);

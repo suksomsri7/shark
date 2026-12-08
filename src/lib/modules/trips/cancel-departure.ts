@@ -258,7 +258,7 @@ export async function cancelDepartureWithBookings(ctx: TripCtx, input: unknown, 
       const money = b.paidSatang - b.refundedSatang;
       heldSatang += money;
       if (money === 0) noMoney++;
-      const choice = isAgency(b) && money > 0 ? "AGENCY_MONEY_HELD" : "PENDING";
+      const choice = isAgency(b) ? "AGENCY_MONEY_HELD" : "PENDING"; // TRIPS A1.5a3 ▸ B-1: การจองเอเจนซี่ที่ขายแล้ว ⇒ AGENCY_MONEY_HELD เสมอ (เงินอยู่ที่สมุดเอเจนซี่) ◂
       if (choice === "AGENCY_MONEY_HELD") agencyHeld++;
       await tx.$queryRaw`
         INSERT INTO "TripDepartureCancelOutcome" ("id", "tenantId", "unitId", "departureId", "bookingId", "choice", "by", "refundRequestId", "consent", "at", "createdAt", "updatedAt")
@@ -363,6 +363,7 @@ async function settleNoMoneyInTx(
   }
   const b = await lockMoneyBookingInTx(tx, g, b0.id);
   if (!b) return abort("NOT_FOUND");
+  if (isAgency(b)) return abort("FORBIDDEN", "AGENCY_NOT_ENABLED"); // TRIPS A1.5a3 ▸ B-1 เข็มขัด: แถวผลเก่า PENDING ของการจองเอเจนซี่ ◂
   if (b.version !== o.expectedVersion || b.status !== b0.status || b.departureId !== b0.departureId || !SOLD.has(b.status)) return abort("STATE_CONFLICT");
   if (b.paidSatang - b.refundedSatang !== 0) return abort("VALIDATION", "HAS_MONEY_USE_REFUND");
   const out = await lockOutcomeTx(tx, g, b.departureId, b.id);
@@ -573,6 +574,7 @@ export async function resolveCancelledBooking(ctx: TripCtx, input: unknown, opts
   if (!out) return fail("STATE_CONFLICT", "NOT_CANCELLED_BY_SHOP");
   if (out.choice === "AGENCY_MONEY_HELD") return fail("FORBIDDEN", "AGENCY_NOT_ENABLED");
   if (out.choice !== "PENDING") return fail("STATE_CONFLICT", "CHOICE_ALREADY_MADE");
+  if (v.choice === "NO_MONEY" && isAgency(b)) return fail("FORBIDDEN", "AGENCY_NOT_ENABLED"); // TRIPS A1.5a3 ▸ B-1: ร้านปิดการจองเอเจนซี่เป็น "ไม่มีเงิน" ไม่ได้ (แถวผลเก่า PENDING) ◂
   if (isAgency(b) && !v.reason) return fail("VALIDATION", "REASON_REQUIRED", { fields: ["reason"] });
   const money = b.paidSatang - b.refundedSatang;
   if (v.choice === "REFUND" && money <= 0) return fail("VALIDATION", "NO_MONEY_USE_CLOSE");
@@ -653,7 +655,7 @@ export function defaultEligibleSql(now: Date, as: "where" | "held" = "where"): P
   const sane = Prisma.sql`(b."paidSatang" - b."refundedSatang" > 0 OR (b."paidSatang" - b."refundedSatang" = 0 AND d."sold" >= ${seats}))`;
   const sold = Prisma.sql`(b."departureId" = o."departureId" AND b."status" IN ('CONFIRMED', 'PART_PAID', 'PAID')
     AND EXISTS (SELECT 1 FROM "BusinessUnit" u WHERE u."id" = o."unitId" AND u."tenantId" = o."tenantId" AND u."type" = 'TRIPS' AND u."status" = 'ACTIVE') AND ${sane})`;
-  const agency = Prisma.sql`(o."choice" = 'AGENCY_MONEY_HELD' OR ((b."collectMode" = 'AGENT' OR b."agentAccountId" IS NOT NULL) AND b."paidSatang" - b."refundedSatang" > 0))`;
+  const agency = Prisma.sql`(o."choice" = 'AGENCY_MONEY_HELD' OR b."collectMode" = 'AGENT' OR b."agentAccountId" IS NOT NULL)`; // TRIPS A1.5a3 ▸ B-1 ◂
   const thb = Prisma.sql`(b."currency" = 'THB' OR b."paidSatang" - b."refundedSatang" = 0)`;
   const open = Prisma.sql`EXISTS (SELECT 1 FROM "TripRefundRequest" r WHERE r."tenantId" = b."tenantId" AND r."bookingId" = b."id"
     AND r."status" IN ('REQUESTED', 'QUOTED', 'APPROVED', 'EXECUTING', 'FAILED'))`;
