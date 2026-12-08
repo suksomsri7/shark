@@ -36,6 +36,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import * as FX from "./trips-fixture.mjs";
 import { fromMainMerge } from "./trips-main-merge.mjs";
+import { scopeInfo } from "./trips-scope-info.mjs"; // ข้อขอบเขต → ข้อมูล (ledger/TRIPS-PROCESS-LEAN.md §2 · ledger/wo-notes/trips-scope-cleanup.md)
 import { W14B2_FILES, W14B2_ORACLE, w14b2ControlOk } from "./trips-lane-w14b2.mjs"; import { fromW15Lane } from "./trips-lane-w15.mjs"; /* ORACLE-EDIT W1.5a รอบ 0 (ผู้เขียนข้อสอบ): ไฟล์ของใบ W1.5a บนเลน l2 ในงบ §2.1 — ไม่นับใน changedVsBase (W1.4b2 S-1 S-2 S-3) */ // ORACLE รอบ 6: ตัวช่วยเลนของใบนี้ (ใช้ในข้อขอบเขตของใบอื่น) — S-1 ตรวจว่าตารางเท่ากับของข้อสอบนี้
 import { fromT16a2Lane } from "./trips-lane-t16a2.mjs"; // ORACLE-EDIT T1.6a2 (ผู้เขียนข้อสอบ · มติ a2-1 A5): ตัวช่วยเลนของ a2 (ตัวควบคุมในตัวช่วย)
 import { fromT16bLane } from "./trips-lane-t16b.mjs"; // ORACLE-EDIT T1.6b1 รอบ 1 (ผู้เขียนข้อสอบ · มติรอบ 2 ข.4): ไฟล์ของใบ T1.6b1 บนเลน (ในงบ §8.1 + มติรอบ 3–4 · ไฟล์ข้อสอบของใบ) ไม่ใช่ของใบนี้ — ตัวควบคุมในตัวช่วย
@@ -735,11 +736,11 @@ try {
     eq([(await bk(B("LV").id)).status, (await lateRcv(B("LV").id)).length], ["PART_PAID", 2], "LV");
     eq((await reqs(B("cX").id)).map((r) => asRec(r.computed)?.path), ["DEPARTURE_CANCEL"], "cX");
   });
-  await st("PC-2", "[code] ตัวช่วยขอบเขต: BASE = merge-base(HEAD, session/trips) มีจริง · session/trips มี b1 (late-payment.ts · late-payment-actions.ts) · fromMainMerge negative (ไฟล์ของใบ ⇒ false)", () => {
+  await st("PC-2", "ℹ️ scope: [code] ตัวช่วยขอบเขต: BASE = merge-base(HEAD, session/trips) มีจริง · session/trips มี b1 (late-payment.ts · late-payment-actions.ts) · fromMainMerge negative (ไฟล์ของใบ ⇒ false)", () => scopeInfo("PC-2", () => {
     const base = git(["merge-base", "HEAD", "session/trips"]).trim(); ok(/^[0-9a-f]{40}$/.test(base), `ไม่มี merge-base (${base})`);
     for (const f of ["late-payment.ts", "late-payment-actions.ts", "late-payment-core.ts"]) ok(git(["cat-file", "-t", `session/trips:${MOD}${f}`]).trim() === "blob", `session/trips ไม่มี ${f}`);
     eq([fromMainMerge(ROOT, F_DIALOG), fromMainMerge(ROOT, MOD + "booking-screens.ts"), fromMainMerge(ROOT, "ledger/trips-briefs/W1.4b2.md")], [false, false, false], "negative");
-  });
+  }));
   await st("PC-3", "[render] เครื่องเรนเดอร์ (ตัวควบคุม): BookingBadge ของแถว EXPIRED ⇒ ป้าย \"หมดเวลา\" (th ของ bookings.status.EXPIRED) · ตัวแปลงเดิม useBkFailText(BOOKING_EXPIRED) ⇒ ข้อความ bookings.reason.BOOKING_EXPIRED ทั้ง th/en (en ไม่มีอักษรไทย)", () => {
     const Badge = PARTS.mod?.BookingBadge; const h = render(Badge, { row: { badge: { kind: "EXPIRED", shape: "muted" }, hold: null, status: "EXPIRED" }, today: ymdBkk(RNOW), "data-testid": "qc-badge" });
     ok(unent(h).includes(tpl("th", "bookings.status.EXPIRED")), `ป้าย "${unent(h)}"`);
@@ -773,7 +774,7 @@ try {
     .filter((f) => !f.startsWith("scratchpad/") && !f.startsWith("ledger/") && !ORACLE_FILES.includes(f) && !oracleEditOnly(f) && !sameAsSession(f) && !fromMainMerge(ROOT, f) && !fromW15Lane(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT16bLane(ROOT, f) /* ORACLE-EDIT T1.6b1 รอบ 1 (ข.4) */ && !fromT19Lane(ROOT, f) && !fromA14Lane(ROOT, f)); // ORACLE-EDIT T1.6a2 (A5): ไฟล์ของ T1.6a2 บนเลนในงบ [a2] ไม่ใช่ของใบนี้ · ORACLE-EDIT T1.9a รอบ 1 (ถดถอยเลน): ไฟล์ของใบ T1.9a บนเลน l3 ในงบ §2 ของ T1.9
   const addedLines = (f: string): string[] => git(["diff", "-U0", BASE, "--", lit(f)]).split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++")).map((l) => l.slice(1));
   const removedLines = (f: string): string[] => git(["diff", "-U0", BASE, "--", lit(f)]).split("\n").filter((l) => l.startsWith("-") && !l.startsWith("---")).map((l) => l.slice(1));
-  await st("S-1", "[code] ขอบเขต §2 เทียบ BASE (ไม่นับไฟล์ที่ตรงกับ session/trips · ที่มาจาก main · scratchpad/ ledger/ · ไฟล์ข้อสอบ/ORACLE-EDIT): แตะเฉพาะ LatePaymentDialog.tsx (≤ 235 · ORACLE รอบ 5) · LateMoneyBox.tsx (≤ 95) + ไฟล์เดิม 15 ไฟล์ตามงบ −/+ ของตาราง §2", () => {
+  await st("S-1", "ℹ️ scope: [code] ขอบเขต §2 เทียบ BASE (ไม่นับไฟล์ที่ตรงกับ session/trips · ที่มาจาก main · scratchpad/ ledger/ · ไฟล์ข้อสอบ/ORACLE-EDIT): แตะเฉพาะ LatePaymentDialog.tsx (≤ 235 · ORACLE รอบ 5) · LateMoneyBox.tsx (≤ 95) + ไฟล์เดิม 15 ไฟล์ตามงบ −/+ ของตาราง §2", () => scopeInfo("S-1", () => {
     ok(BASE, "ไม่มี BASE"); const allowed = new Set([...NEW_FILES.map(([f]) => f), ...LIMITED.map(([f]) => f)]);
     const ch = changedVsBase(); const out = ch.filter((f) => !allowed.has(f)); ok(out.length === 0, `แตะนอกขอบเขต: ${out.slice(0, 8).join(", ")}`);
     const bad: string[] = [];
@@ -786,12 +787,12 @@ try {
     // ORACLE รอบ 6: ตารางของตัวช่วยเลน (trips-lane-w14b2 · ใช้ในข้อขอบเขตของใบอื่น) = NEW_FILES + LIMITED ของข้อนี้ · ตัวควบคุมของตัวช่วยผ่าน (ปฏิเสธไฟล์นอกตาราง/เกินงบ)
     const mine = [...NEW_FILES.map(([f, n]) => `${f}|0|${n}`), ...LIMITED.map(([f, d, a]) => `${f}|${d}|${a}`)].sort(), lane = W14B2_FILES.map(([f, d, a]) => `${f}|${d}|${a}`).sort();
     eq(lane, mine, "ตารางตัวช่วยเลน W1.4b2"); ok(w14b2ControlOk(ROOT), "ตัวควบคุมของตัวช่วยเลน W1.4b2 ไม่ผ่าน");
-  });
-  await st("S-2", "[code] ไม่มี migration · ไม่มีคีย์ค่าตั้ง/คีย์สิทธิ์ใหม่: prisma/** src/lib/core/** src/lib/staff/** src/lib/payment/** src/app/api/** proxy.ts next.config.* ไม่ถูกแตะ", () => {
+  }));
+  await st("S-2", "ℹ️ scope: [code] ไม่มี migration · ไม่มีคีย์ค่าตั้ง/คีย์สิทธิ์ใหม่: prisma/** src/lib/core/** src/lib/staff/** src/lib/payment/** src/app/api/** proxy.ts next.config.* ไม่ถูกแตะ", () => scopeInfo("S-2", () => {
     const re = [/^prisma\//, /^src\/lib\/(core|staff|payment)\//, /^src\/app\/api\//, /^(src\/)?proxy\.ts$/, /^next\.config\./];
     const hit = changedVsBase().filter((f) => re.some((x) => x.test(f))); ok(hit.length === 0, `แตะ: ${hit.slice(0, 6).join(", ")}`);
-  });
-  await st("S-3", "[code] ไฟล์ b1/ตระกูลไม่ถูกแก้ (§2 ห้ามแตะ): late-payment*.ts money*.ts cancel-departure.ts capacity*.ts costs.ts report-core.ts state.ts promo.ts pricing*.ts · trips-self*.ts · src/app/book/**/actions.ts · public-booking.ts · BookingsTable.tsx · index.ts · ข้อสอบ/seed/fixture เดิม — ตรงกับ BASE ทุกไบต์ · ยกเว้น refund.ts (มติ L1) ที่ทุกก้อนเพิ่มต้องอยู่ในรั้ว TRIPS W1.4b2 · ตัวควบคุม: ตัวจับรู้จักไฟล์ b1", () => {
+  }));
+  await st("S-3", "ℹ️ scope: [code] ไฟล์ b1/ตระกูลไม่ถูกแก้ (§2 ห้ามแตะ): late-payment*.ts money*.ts cancel-departure.ts capacity*.ts costs.ts report-core.ts state.ts promo.ts pricing*.ts · trips-self*.ts · src/app/book/**/actions.ts · public-booking.ts · BookingsTable.tsx · index.ts · ข้อสอบ/seed/fixture เดิม — ตรงกับ BASE ทุกไบต์ · ยกเว้น refund.ts (มติ L1) ที่ทุกก้อนเพิ่มต้องอยู่ในรั้ว TRIPS W1.4b2 · ตัวควบคุม: ตัวจับรู้จักไฟล์ b1", () => scopeInfo("S-3", () => {
     const re = [/^src\/lib\/modules\/trips\/(late-payment[\w-]*|money[\w-]*|cancel-departure|capacity[\w-]*|costs|report-core|state|promo|pricing[\w-]*|index)\.ts$/, /^src\/lib\/platform\/(trips-self[\w-]*|public-booking)\.ts$/,
       /^src\/app\/book\/.*actions\.ts$/, /^src\/components\/trips\/BookingsTable\.tsx$/, /^scripts\/(qc-trips-[\w.]+\.mts|seed-trips[\w.-]*|trips-fixture\.mts|probe-trips[\w.-]*)$/];
     const isB1 = (f: string) => re.some((x) => x.test(f));
@@ -804,10 +805,11 @@ try {
     const hunks = [...git(["diff", "-U0", BASE, "--", lit(rf)]).matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm)].map((m) => [Number(m[1]), m[2] === undefined ? 1 : Number(m[2])] as const).filter(([, n]) => n > 0);
     const loose = hunks.filter(([st0, n]) => !Array.from({ length: n }, (_, k) => fenced[st0 - 1 + k]).some(Boolean) && Array.from({ length: n }, (_, k) => lines[st0 - 1 + k] ?? "").some((l) => l.trim()));
     ok(loose.length === 0, `refund.ts ก้อนนอกรั้ว TRIPS W1.4b2: บรรทัด ${loose.map(([x]) => x).join(",")}`);
-  });
-  await st("S-4", "[code] ไม่มี server action ใหม่: ไม่มีไฟล์ที่แตะมี \"use server\" · LatePaymentDialog.tsx เรียก acceptLatePaymentAction จาก late-payment-actions · DepartureCancel.tsx ส่งออก RefundForm + รับ QUOTE_CHANGED + ฟอร์มอนุมัติส่ง expectedAmountSatang (รอบ 3) · LateMoneyBox.tsx ใช้ RefundForm + decideTripRefundAction/executeTripRefundAction เดิม · ไม่มีปุ่มปฏิเสธ (decision REJECT)", () => {
+  }));
+  await st("S-4", "[code] ไม่มี server action ใหม่: ไม่มีไฟล์ที่แตะมี \"use server\" · LatePaymentDialog.tsx เรียก acceptLatePaymentAction จาก late-payment-actions · DepartureCancel.tsx ส่งออก RefundForm + รับ QUOTE_CHANGED + ฟอร์มอนุมัติส่ง expectedAmountSatang (รอบ 3) · LateMoneyBox.tsx ใช้ RefundForm + decideTripRefundAction/executeTripRefundAction เดิม · ไม่มีปุ่มปฏิเสธ (decision REJECT) (แยก scope-cleanup: 'use server' ตรวจไฟล์ใหม่ของใบตามรายการตายตัว · ไฟล์ที่ต่างจาก BASE = ℹ️ scope:)", async () => {
     const bad: string[] = [];
-    for (const f of changedVsBase()) if (/^\s*["']use server["']/m.test(read(f))) bad.push(`${f} มี "use server"`);
+    for (const [f] of NEW_FILES) if (/^\s*["']use server["']/m.test(read(f))) bad.push(`${f} มี "use server"`);
+    await scopeInfo("S-4", () => { const sb: string[] = []; for (const f of changedVsBase()) if (/^\s*["']use server["']/m.test(read(f))) sb.push(`${f} มี "use server"`); ok(sb.length === 0, sb.join(" · ")); });
     const dlg = stripComments(read(F_DIALOG)); if (!dlg) bad.push("ยังไม่มี LatePaymentDialog.tsx"); else if (!/acceptLatePaymentAction/.test(dlg) || !/late-payment-actions/.test(dlg)) bad.push("กล่องไม่เรียก acceptLatePaymentAction");
     // ORACLE รอบ 3 (มติหลัง r3 · DepartureCancel −2/+11 ผู้คุมรับ): RefundForm ส่งออก + รับ QUOTE_CHANGED ร่วมสองทาง · งบตรวจที่ S-1
     const dc = stripComments(read(CMP + "DepartureCancel.tsx")); if (!/^export function RefundForm\(/m.test(dc)) bad.push("DepartureCancel ไม่ส่งออก RefundForm"); if (!/QUOTE_CHANGED/.test(dc) || !/expectedAmountSatang/.test(dc)) bad.push("RefundForm/ฟอร์มอนุมัติทางร้านยกเลิกไม่รับ QUOTE_CHANGED/ไม่ส่ง expectedAmountSatang");
@@ -815,11 +817,11 @@ try {
     else { if (!/RefundForm/.test(box)) bad.push("กล่องลิ้นชักไม่ใช้ RefundForm"); if (!/decideTripRefundAction/.test(box) || !/executeTripRefundAction/.test(box)) bad.push("กล่องลิ้นชักไม่ใช้ decide/executeTripRefundAction"); if (/["']REJECT["']/.test(box)) bad.push("มีปุ่มปฏิเสธ"); }
     ok(bad.length === 0, bad.join(" · "));
   });
-  await st("S-5", "[code] ตัวช่วยบริสุทธิ์: บรรทัดที่เพิ่มใน booking-view-core.ts / trips-book-core.ts ไม่มี I/O (prisma · tenantDb · @/lib/core/db · fetch · new Date() ไร้อาร์กิวเมนต์) · trips-book.ts เรียก lateStateOf( ครั้งเดียวในไฟล์ (ใช้ผลเดิม · M15) · BookReservation.tsx ที่เพิ่มไม่มี <form/<button/onClick/useState/useEffect/\"use client\"", () => {
+  await st("S-5", "[code] ตัวช่วยบริสุทธิ์ (scope-cleanup: ตรวจสถานะปัจจุบันทั้งไฟล์หลังตัดคอมเมนต์ แทนบรรทัดที่เพิ่มเทียบ BASE): booking-view-core.ts / trips-book-core.ts ไม่มี I/O (prisma · tenantDb · @/lib/core/db · fetch · new Date() ไร้อาร์กิวเมนต์) · trips-book.ts เรียก lateStateOf( ครั้งเดียวในไฟล์ (ใช้ผลเดิม · M15) · BookReservation.tsx ที่เพิ่มไม่มี <form/<button/onClick/useState/useEffect/\"use client\"", () => {
     const bad: string[] = [];
-    for (const f of [MOD + "booking-view-core.ts", "src/lib/platform/trips-book-core.ts"]) { const a = addedLines(f).join("\n"); if (/prisma|tenantDb|@\/lib\/core\/db|\bfetch\(|new Date\(\)/.test(a)) bad.push(`${f} มี I/O/นาฬิกา`); }
+    for (const f of [MOD + "booking-view-core.ts", "src/lib/platform/trips-book-core.ts"]) { const a = stripComments(read(f)); if (!a) bad.push(`ไม่มี ${f}`); if (/prisma|tenantDb|@\/lib\/core\/db|\bfetch\(|new Date\(\)/.test(a)) bad.push(`${f} มี I/O/นาฬิกา`); }
     const tb = stripComments(read("src/lib/platform/trips-book.ts")); const n = (tb.match(/\blateStateOf\(/g) ?? []).length; if (n !== 1) bad.push(`trips-book.ts เรียก lateStateOf( ${n} ครั้ง`);
-    const br = addedLines("src/components/book/BookReservation.tsx").join("\n"); if (/<form\b|<button\b|onClick|useState|useEffect|["']use client["']/.test(br)) bad.push("BookReservation เพิ่มองค์ประกอบโต้ตอบ");
+    const br = stripComments(read("src/components/book/BookReservation.tsx")); if (!br) bad.push("ไม่มี BookReservation.tsx"); if (/<form\b|<button\b|onClick|useState|useEffect|["']use client["']/.test(br)) bad.push("BookReservation เพิ่มองค์ประกอบโต้ตอบ");
     ok(bad.length === 0, bad.join(" · "));
   });
   await st("S-6", "[code] BookingParts.tsx: REASON_CODES มี REFERENCE_ALREADY_USED และ SLIP_ALREADY_USED (R6) · ATTENTION_CODES มี LATE_REFUND · ตัวแปลงของกล่องไม่อ่านข้อความไทยของบริการ (ไม่มี .message / messageTh ใน LatePaymentDialog.tsx)", () => {
@@ -1550,12 +1552,12 @@ try {
 
   // ═══════════════ LR มติ L2–L9 (ORACLE รอบ 3) ═══════════════
   console.log("\n── LR: มติ L2–L9 ──");
-  await st("LR-1", "[pure+code] L2 lateAmountOf: 2,100 · 12,345.50 · 2100 · 2100.5 ⇒ สตางค์ถูก · 2100,00 · 1,2,3 · 21 00 · 2.100,00 · -5 · 0 · เลขไทย · ทศนิยม 3 ตำแหน่ง · ยอดเกิน INT4 ⇒ satang null · กล่องใช้ lateAmountOf · ตัวแปลงของกล่องรับเงินปกติ (parseAmountSatang) ตรง BASE ทุกไบต์ · trips-late-over role=alert คีย์ overTotal อยู่ในกล่อง (พฤติกรรมเมื่อพิมพ์ = นักล่า)", () => {
+  await st("LR-1", "[pure+code] L2 lateAmountOf: 2,100 · 12,345.50 · 2100 · 2100.5 ⇒ สตางค์ถูก · 2100,00 · 1,2,3 · 21 00 · 2.100,00 · -5 · 0 · เลขไทย · ทศนิยม 3 ตำแหน่ง · ยอดเกิน INT4 ⇒ satang null · กล่องใช้ lateAmountOf · ตัวแปลงของกล่องรับเงินปกติ (parseAmountSatang) ตรง BASE ทุกไบต์ (ℹ️ scope: ส่วนนี้เป็นข้อมูล) · trips-late-over role=alert คีย์ overTotal อยู่ในกล่อง (พฤติกรรมเมื่อพิมพ์ = นักล่า)", async () => {
     const f = bvc("lateAmountOf"); ok(typeof f === "function", "ไม่มี lateAmountOf"); const g = (x: string) => asRec((f as AnyFn)(x))?.satang ?? null;
     eq(["2,100", "12,345.50", "2100", "2100.5"].map(g), [210_000, 1_234_550, 210_000, 210_050], "ผ่าน");
     const badIn = ["2100,00", "1,2,3", "21 00", "2.100,00", "-5", "0", "๒๑๐๐", "2100.505", "99999999999"]; const leak = badIn.filter((x) => g(x) !== null); ok(leak.length === 0, `ผ่านทั้งที่ผิด: ${fmt(leak.map((x) => [x, g(x)]))}`);
     const body = (txt: string) => { const i = txt.indexOf("export function parseAmountSatang"); return i < 0 ? "" : txt.slice(i, txt.indexOf("\n}\n", i)); };
-    const now0 = body(read(MOD + "booking-view-core.ts")), base0 = body(git(["show", `${BASE}:${MOD}booking-view-core.ts`])); ok(now0 && now0 === base0, "parseAmountSatang ถูกแก้");
+    const now0 = body(read(MOD + "booking-view-core.ts")), base0 = body(git(["show", `${BASE}:${MOD}booking-view-core.ts`])); ok(now0, "ไม่มี parseAmountSatang"); await scopeInfo("LR-1", () => ok(now0 === base0, "parseAmountSatang ต่างจาก BASE")); // scope-cleanup: ส่วนเทียบ BASE เป็นข้อมูล
     const dlg = stripComments(read(F_DIALOG)); ok(/lateAmountOf/.test(dlg) && /data-testid="trips-late-over"[^>]*role="alert"|role="alert"[^>]*data-testid="trips-late-over"/.test(dlg) && /late\.overTotal/.test(dlg), "กล่องไม่มี lateAmountOf / trips-late-over role=alert / overTotal");
   });
   await st("LR-2", "[pure] L4 lateFailKeyOf: VALIDATION + เหตุนอกชุด (TOO_MANY_DUES) ⇒ err.other next L (ล็อก) · VALIDATION ที่มีแต่ fields ⇒ err.VALIDATION next R · VALIDATION SNAPSHOT_INVALID (ในชุด) ⇒ err.SNAPSHOT_INVALID L", () => {
@@ -1722,7 +1724,7 @@ try {
       }
       const close = /const close = \(\) => \{[\s\S]*?\n  \};/.exec(bkd)?.[0] ?? ""; if (!/dirty[\s\S]*window\.confirm\(/.test(close)) bad.push("ตัวควบคุม: close ของ BkDialog ไม่ถามเมื่อ dirty แล้ว");
     }
-    const psp = "src/components/trips/ProductsScreenParts.tsx"; if (git(["diff", "--name-only", BASE, "--", psp]).trim()) bad.push("ตัวควบคุม: Dialog (ProductsScreenParts.tsx) ต่างจาก BASE");
+    const psp = "src/components/trips/ProductsScreenParts.tsx"; await scopeInfo("R6-1", () => ok(!git(["diff", "--name-only", BASE, "--", psp]).trim(), "Dialog (ProductsScreenParts.tsx) ต่างจาก BASE")); // scope-cleanup: ส่วนเทียบ BASE เป็นข้อมูล · พฤติกรรมถามเมื่อ dirty ตรวจบรรทัดถัดไป
     if (!/\(st\.dirty \|\| touchedRef\.current\) && !window\.confirm\(/.test(read(psp))) bad.push("ตัวควบคุม: Dialog ไม่ถามเมื่อ dirty/พิมพ์");
     const others = git(["grep", "-l", "<BkDialog", "--", "src"]).split("\n").filter((f) => f && f !== F_DIALOG); const withSettled = others.filter((f) => /<BkDialog\b[^>]*\ssettled=/.test(read(f))); if (!others.length) bad.push("ตัวควบคุม: ไม่พบกล่องอื่นที่ใช้ BkDialog"); if (withSettled.length) bad.push(`กล่องอื่นส่ง settled: ${withSettled.join(", ")}`);
     const h = (await dialogAt("oa", B("RV"), NV)).html; if (!has(h, "trips-late-dialog") || has(h, "trips-late-result")) bad.push("ตัวควบคุมเรนเดอร์ RV ก่อนบันทึก");

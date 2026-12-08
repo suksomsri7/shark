@@ -30,6 +30,7 @@ import { fromW14b2Lane } from "./trips-lane-w14b2.mjs";
 import { fromW15Lane } from "./trips-lane-w15.mjs"; // ORACLE-EDIT W1.5 มติรอบ 6 (ลงในรอบข้อสอบ W1.5b รอบ 1): ไฟล์ของ W1.5a/b บนเลน l2 ในงบ ไม่ใช่งานของ T1.9
 import { fromT16bLane, t16bControlOk } from "./trips-lane-t16b.mjs"; // ORACLE-EDIT T1.6b1 รอบ 2 (ผู้คุม): ไฟล์ของใบ T1.6b1 บนเลน l1 ไม่ใช่ของใบนี้
 import { T19_FILES, T19_FIXTURE_FILES, T19_ORACLE, t19ControlOk, t19FixtureMarked, t19bBudgetOk } from "./trips-lane-t19.mjs"; // ORACLE-EDIT T1.9b รอบ 1: + t19bBudgetOk (S-1 · R10)
+import { scopeInfo } from "./trips-scope-info.mjs"; // ล้างข้อขอบเขต 8 ธ.ค. 2569 (TRIPS-PROCESS-LEAN §2): ข้อขอบเขต = ข้อมูล ไม่ใช่ด่าน
 
 const LABEL = "qc-trips-t1.9";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -446,7 +447,7 @@ try {
   // ORACLE-EDIT T1.9b รอบ 1 (ผู้เขียนข้อสอบ · มติ R10 แผน §B ของ wo-notes T1.9b): ไฟล์ของรอบ b (T19B_FILES) ที่อยู่ในงบรอบ b (t19bBudgetOk — รวมข้อยกเว้นบริการ R1+T3) ไม่นับที่นี่
   //   (ขอบเขต/งบรอบ b ตรวจที่ qc-trips-t1.9b S-1) · ไฟล์รอบ b เกินงบ ⇒ ยังนับ (นอกขอบเขต/เกินงบรอบ a ⇒ แดง)
   const inBBudget = (f: string) => { const [a, d] = numstat(f); return t19bBudgetOk(f, a, d); };
-  await st("S-1", `[code] ไฟล์ที่แตะ ⊆ ตาราง §2 รอบ a + งบต่อไฟล์ (เทียบ merge-base ${BASE.slice(0, 9)} · ไฟล์รอบ b ในงบรอบ b ตรวจที่ t1.9b) · ฟิกซ์เจอร์มีป้ายบล็อก "// ── T1.9 setup ──"`, () => {
+  await st("S-1", `ℹ️ scope: [code] ไฟล์ที่แตะ ⊆ ตาราง §2 รอบ a + งบต่อไฟล์ (เทียบ merge-base ${BASE.slice(0, 9)} · ไฟล์รอบ b ในงบรอบ b ตรวจที่ t1.9b) · ฟิกซ์เจอร์มีป้ายบล็อก "// ── T1.9 setup ──"`, () => scopeInfo("S-1", () => {
     ok(BASE, "ไม่มี session/trips"); ok(t19ControlOk(ROOT), "ตัวควบคุม: ตัวช่วยเลน T1.9 ต้องปฏิเสธไฟล์นอกตาราง/เกินงบ"); ok(t16bControlOk(ROOT), "ตัวควบคุมตัวช่วยเลน t16b (ORACLE-EDIT T1.6b1 รอบ 2)");
     // ตัวควบคุมข้อยกเว้นรอบ b: นอกตาราง b / เกินงบ b ⇒ ไม่ยกเว้น · พอดีงบ ⇒ ยกเว้น
     // ORACLE-EDIT T1.9b รอบ 2 (มติรอบ 8 + 9): ขอบใหม่ onboarding.ts +62/−6 · core +30/−4 · onboarding-labels.ts ใหม่ ≤ +40
@@ -465,17 +466,17 @@ try {
       const added = git(["diff", "-U0", BASE, "--", f]).split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++")).map((l) => l.slice(1));
       ok(t19FixtureMarked(added), `${f}: บรรทัดที่เพิ่มไม่มีป้ายบล็อก // ── T1.9 setup ──`);
     }
-  });
-  await st("S-2", "[code] ตัวช่วยเลน trips-lane-t19 = ตาราง A_FILES ของข้อสอบนี้ (งบเดียวกัน) + รายชื่อข้อสอบ ORACLE-EDIT มีข้อสอบนี้", () => {
+  }));
+  await st("S-2", "ℹ️ scope: [code] ตัวช่วยเลน trips-lane-t19 = ตาราง A_FILES ของข้อสอบนี้ (งบเดียวกัน) + รายชื่อข้อสอบ ORACLE-EDIT มีข้อสอบนี้", () => scopeInfo("S-2", () => {
     eq(T19_FILES.map((x) => [...x]), A_FILES, "งบในตัวช่วยเลน"); ok(T19_ORACLE.includes("scripts/qc-trips-t1.9.mts"), "T19_ORACLE");
-  });
-  await st("S-3", "[code] ไม่มี migration · ไม่แตะ prisma/ src/lib/core/ payment/ platform/ chat/ app/book/ systems · ไม่มีคีย์สิทธิ์ใหม่ (permissions.ts) · ไม่มีคีย์ค่าตั้งใหม่ (defs/*) · ไม่มีชนิด event ใหม่ (labels)", () => {
+  }));
+  await st("S-3", "ℹ️ scope: [code] ไม่มี migration · ไม่แตะ prisma/ src/lib/core/ payment/ platform/ chat/ app/book/ systems · ไม่มีคีย์สิทธิ์ใหม่ (permissions.ts) · ไม่มีคีย์ค่าตั้งใหม่ (defs/*) · ไม่มีชนิด event ใหม่ (labels)", () => scopeInfo("S-3", () => {
     const bad = changedFiles().filter((f) => /^(prisma\/|src\/lib\/core\/|src\/lib\/payment\/|src\/lib\/platform\/|src\/lib\/modules\/chat\/|src\/app\/book\/|src\/components\/settings\/)/.test(f) || f === "src/lib/systems.ts" || f === "src/lib/actions/systems.ts");
     ok(bad.length === 0, `แตะ: ${bad.slice(0, 4).join(", ")}`);
     for (const f of ["src/lib/core/permissions.ts", "src/lib/automation/labels.ts", "src/lib/webhooks/labels.ts", "src/lib/core/settings/defs/trips.ts", "src/lib/core/settings/defs/agency.ts", "src/lib/systems.ts"]) ok(!existsSync(join(ROOT, f)) || same(f) || fromA14Lane(ROOT, f) /* ORACLE-EDIT A1.4a1 รอบ 2 (มติ §13): ไฟล์ของ A1.4a1 ในงบ §5.2 (fromA14Lane · เกินงบ/นอกตาราง ⇒ ยังนับ) */, `${f} เปลี่ยน`);
-  });
+  }));
   // ORACLE-EDIT T1.9b รอบ 1 (มติ R10 · แผน §B): ตัด ProductsScreen.tsx ออก (จุดแก้ของรอบ b คุมที่ t1.9b S-2) · คง trips/layout.tsx
-  await st("S-4", "[code] ไฟล์บริการ trips เดิม/TRIPS_NAV/layout ไม่ถูกแตะ (ทุกการเขียนผ่าน facade · ProductsScreen คุมที่ t1.9b S-2)", () => {
+  await st("S-4", "ℹ️ scope: [code] ไฟล์บริการ trips เดิม/TRIPS_NAV/layout ไม่ถูกแตะ (ทุกการเขียนผ่าน facade · ProductsScreen คุมที่ t1.9b S-2)", () => scopeInfo("S-4", () => {
     ok(t16bControlOk(ROOT), "ตัวควบคุมตัวช่วยเลน t16b (ORACLE-EDIT T1.6b1 รอบ 2)");
     // ORACLE-EDIT T1.9b รอบ 2 (มติรอบ 8 V11): ไฟล์ใหม่บริสุทธิ์ onboarding-labels.ts ยกเว้นเฉพาะเมื่ออยู่ในงบรอบ b (≤ +40) · ไฟล์อื่นใต้ trips/ ยังแดง
     const labelsOk = (f: string) => f === M + "onboarding-labels.ts" && inBBudget(f);
@@ -483,7 +484,7 @@ try {
     const bad = changedFiles().filter((f) => f.startsWith(M) && ![CORE, SVC, ACT, FACADE].includes(f) && !labelsOk(f));
     ok(bad.length === 0, `แตะบริการเดิม: ${bad.slice(0, 4).join(", ")}`);
     for (const f of ["src/app/app/u/[unitSlug]/trips/layout.tsx"]) ok(same(f), `${f} เปลี่ยน`);
-  });
+  }));
   const svcSrc = () => stripComments(read(SVC)), coreSrc = () => stripComments(read(CORE)), actSrc = () => stripComments(read(ACT));
   const needFile = (f: string) => () => (existsSync(join(ROOT, f)) ? null : `ไม่มีไฟล์ ${f}`);
   await group("SC", "กติกาโค้ดของไฟล์ใหม่ (§1.1 §1.3 §4 §6 · F5)", needFile(SVC), async () => {

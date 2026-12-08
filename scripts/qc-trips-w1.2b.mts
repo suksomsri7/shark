@@ -41,6 +41,7 @@ import { fromT19Lane } from "./trips-lane-t19.mjs"; // ORACLE-EDIT T1.9a รอ�
 import { A14A2_FILES, A14_FILES, fromA14Lane } from "./trips-lane-a14.mjs"; // ORACLE-EDIT A1.4a1 รอบ 1 (ผู้เขียนข้อสอบ · มติ §11): ไฟล์ของใบ A1.4a1 บนเลน l4 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในตาราง/งบ §5.2 ของ A1.4 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { changedOnlyByMainMerge, fromMainMerge } from "./trips-main-merge.mjs";
 import * as FX from "./trips-fixture.mjs";
+import { scopeInfo } from "./trips-scope-info.mjs"; // ทำความสะอาดขอบเขต 8 ธ.ค. (TRIPS-PROCESS-LEAN §2): ข้อขอบเขต/งบ/เทียบ diff ⇒ ข้อมูล ไม่ใช่ด่าน
 
 const LABEL = "qc-trips-w1.2b";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -1233,7 +1234,7 @@ try {
   const tip = git(["rev-parse", "--verify", "-q", "session/trips"]).trim() || git(["rev-parse", "--verify", "-q", "origin/session/trips"]).trim();
   const same = (f: string) => !!tip && git(["ls-files", "--", f]).trim() !== "" && git(["diff", "--name-only", tip, "--", f]).trim() === "" && git(["ls-files", "--others", "--exclude-standard", "--", f]).trim() === "";
   const limBase = git(["merge-base", "HEAD", "session/trips"]).trim() || BASE_SHA;
-  await st("S-1", `ขอบเขต (เทียบ BASE ${BASE_SHA} · ไม่นับไฟล์ที่ตรงกับ session/trips · ไม่นับ scratchpad/ ledger/): แตะได้เฉพาะ ${LIMITED.map(([f]) => f.split("/").pop()).join(" · ")} ตามงบ · ไม่แตะ prisma/platform/party/core/app/components/messages/ข้อสอบเดิม/seed/fixture`, () => {
+  await st("S-1", `ℹ️ scope: ขอบเขต (เทียบ BASE ${BASE_SHA} · ไม่นับไฟล์ที่ตรงกับ session/trips · ไม่นับ scratchpad/ ledger/): แตะได้เฉพาะ ${LIMITED.map(([f]) => f.split("/").pop()).join(" · ")} ตามงบ · ไม่แตะ prisma/platform/party/core/app/components/messages/ข้อสอบเดิม/seed/fixture`, () => scopeInfo("S-1", () => {
     const changed = [...new Set([...git(["diff", "--name-only", BASE_SHA, "--", ...FORBIDDEN_PATHS]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", ...FORBIDDEN_PATHS]).split("\n")].filter(Boolean))]
       .filter((f) => !f.startsWith("scratchpad/") && !f.startsWith("ledger/"));
     const bad = changed.filter((f) => !same(f) && !fromMainMerge(ROOT, f) && !changedOnlyByMainMerge(ROOT, BASE_SHA, f) && !t16Allowed(f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f) && !fromW15Lane(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT16bLane(ROOT, f) /* ORACLE-EDIT T1.6b1 รอบ 1 (ข.4) */ && !fromT19Lane(ROOT, f) && !fromA14Lane(ROOT, f)); ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3)
@@ -1247,7 +1248,7 @@ try {
     const tot = LIMITED.map(([f]) => f).filter((f) => !t16Allowed(f) && !fromW14b2Lane(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f) && !fromA14Lane(ROOT, f) && !fromT16bLane(ROOT, f) /* ORACLE-EDIT T1.6b2 รอบ 1 (ถดถอยเลน · §9 ORACLE-EDIT ที่คาด): ไฟล์ของ T1.6b2 ในงบ b2 */) /* ORACLE-EDIT T1.6 (C9): ไฟล์ในงบ T1.6a1 ไม่นับรวมงบ W1.2b · ORACLE-EDIT W1.4b2 รอบ 6: ไฟล์ของ W1.4b2 ในงบ §2 ไม่นับรวมงบ W1.2b */.flatMap((f) => git(["diff", "--numstat", limBase, ...(fromT18Lane(ROOT, f) ? ["session/trips"] : []), "--", f]).trim().split("\n").filter(Boolean)).map((l) => l.split(/\s+/).map(Number)); // ORACLE-EDIT (T1.8a รอบ 3): เดียวกัน
     const ta = tot.reduce((x, r) => x + (r[0] || 0), 0), td = tot.reduce((x, r) => x + (r[1] || 0), 0);
     ok(ta <= TOTAL_BUDGET.add && td <= TOTAL_BUDGET.del, `รวมทั้งใบ +${ta} −${td} (จำกัด +${TOTAL_BUDGET.add} −${TOTAL_BUDGET.del} · E6)`);
-  });
+  }));
   await st("S-2", "ล็อกผู้จอง T0.4d คงเดิมใน finalizeCoreInTx: p:<เบอร์ ≥ 8 หลัก> ก่อน e:<อีเมลตัวเล็ก> ก่อน safeFindOrCreate ด้วยอาร์กิวเมนต์เดิม { name, phone, email } ของ P.booker", () => {
     const s = stripComments(read(BOOKING));
     const iP = s.indexOf("if (ph.length >= 8) await lockBookerKey(t, `p:${c.tenantId}:${ph}`);");
@@ -1256,11 +1257,11 @@ try {
     ok(iP > 0 && iE > iP && iF > iE, `ลำดับ/รูปเดิมของล็อกผู้จองหรือการหา Party เปลี่ยน (p ${iP} · e ${iE} · find ${iF})`);
     ok(/hashtext\('trips\.booker\.v1'\)/.test(s), "คลาสล็อก trips.booker.v1 (G3) หาย");
   });
-  await st("S-3", "เส้นยืนยันของแพลตฟอร์มไม่เปลี่ยน (รูป/เวลาผลผิดเดิม): trips-self.ts · trips-self-core.ts ตรงกับ session/trips", () => {
+  await st("S-3", "ℹ️ scope: เส้นยืนยันของแพลตฟอร์มไม่เปลี่ยน (รูป/เวลาผลผิดเดิม): trips-self.ts · trips-self-core.ts ตรงกับ session/trips", () => scopeInfo("S-3", () => {
     ok(tip, "ไม่มี session/trips ให้เทียบ");
     const t16Fenced = (f: string) => { if (!t16Allowed(f)) return false; const d = git(["diff", "-U0", tip, "--", f]).split("\n"); const add = d.filter((l) => l.startsWith("+") && !l.startsWith("+++")), del = d.filter((l) => l.startsWith("-") && !l.startsWith("---")); return add.length > 0 && add.every((l) => /\/\/ TRIPS T1\.6a1\b.*▸.*◂/.test(l)) && del.length <= add.length; }; // ORACLE-EDIT T1.6 (C9 · ถดถอยเลน 30 พ.ย.): รั้ว §6 ของ T1.6a1 ใน trips-self.ts (งบ −2/+20 · ทุกบรรทัดที่เพิ่ม/แก้ติดป้าย // TRIPS T1.6a1 ▸ … ◂) ไม่นับ · บรรทัดที่ไม่ติดป้ายยังแดง
     for (const f of [SSVC, SCORE]) ok(same(f) || t16Fenced(f), `${f} ต่างจาก session/trips`); // ORACLE-EDIT T1.6
-  });
+  }));
   await st("S-4", "findBookSelfFacts ยังเป็นคำสั่งอ่านเดิม 2 คำสั่ง ($queryRaw) · ยัง LEFT JOIN Party (ทางสำรอง) · คืน bookerPhoneNorm ชื่อเดิม (ไม่มีคิวรีเพิ่มต่อการยืนยัน)", () => {
     const s = stripComments(read(PUBMOD));
     const i = s.indexOf("export async function findBookSelfFacts");
@@ -1271,24 +1272,24 @@ try {
     ok(/LEFT JOIN "Party"/.test(body) && /bookerPhoneNorm\s*:/.test(body), "ไม่มี LEFT JOIN Party / bookerPhoneNorm");
   });
   const T18_SRC_EXCL = () => ["src/lib/platform/notify-customer.ts", "src/lib/core/settings/defs/trips.ts", "src/lib/modules/trips/notify-core.ts", "src/lib/modules/trips/notify.ts", "src/lib/modules/trips/jobs.ts", "src/lib/modules/trips/manifest.ts", "src/lib/modules/trips/trips-settings.ts", "src/lib/modules/trips/booking-screens.ts", "src/lib/modules/trips/index.ts", "src/lib/outbox-consumers.ts", "src/lib/platform/minute-jobs.ts", "src/components/trips/BookingDrawer.tsx", "src/components/trips/TripsMsgPreview.tsx", "src/components/trips/TripsSettings.tsx"].filter((f) => fromT18Lane(ROOT, f)).map((f) => `:(exclude)${f}`); // ORACLE-EDIT (T1.8a รอบ 3)
-  await st("S-5", "บรรทัดที่เพิ่มใน src/ ไม่มี console.* / logOps / ข้อความ audit-outbox ใหม่", () => {
+  await st("S-5", "ℹ️ scope: บรรทัดที่เพิ่มใน src/ ไม่มี console.* / logOps / ข้อความ audit-outbox ใหม่", () => scopeInfo("S-5", () => {
     ok(t18ControlOk(ROOT), "ตัวควบคุม T1.8"); // ORACLE-EDIT (T1.8a รอบ 3): บรรทัด log ของไฟล์ T1.8 (notify.ts ฯลฯ · ในงบ §3 ของ T1.8) ไม่ใช่ของใบนี้ ⇒ ตัดด้วย :(exclude) เฉพาะไฟล์ที่ผ่าน fromT18Lane
     const t16Only = git(["diff", "--name-only", limBase, "--", "src"]).split("\n").filter((f) => f && t16Allowed(f) && !LIMITED.some(([x]) => x === f)); // ORACLE-EDIT T1.6 (C9 · ถดถอยเลน 30 พ.ย.): ไฟล์ที่ T1.6a1 แก้ตามงบ (audit/อีเวนต์ของใบนั้นเอง §8) ไม่นับ · ไฟล์ที่ W1.2b แก้ด้วย (LIMITED) ยังตรวจทั้งไฟล์
     const a14Excl = [...new Set([...A14_FILES, ...A14A2_FILES].flatMap(([fs]) => [...fs]))].filter((f) => f.startsWith("src/") && fromA14Lane(ROOT, f)).map((f) => `:(exclude)${f}`); // ORACLE-EDIT A1.4a1 รอบ 2 (มติ §13): บรรทัด log/audit/outbox ของไฟล์ A1.4a1 ในงบ §5.2 ไม่ใช่ของใบนี้ · เกินงบ ⇒ ไม่ตัด (ยังแดง) · ORACLE-EDIT A1.4a2 รอบ 1 (แผนข้อ 2 · มติ §15): วนทั้งตาราง a1 และ a2
     const d = git(["diff", "-U0", limBase, "--", "src", ...T18_SRC_EXCL(), ...t16Only.map((f) => `:(exclude)${f}`), ...a14Excl]).split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++"));
     const bad = d.filter((l) => /console\.|logOps\(|auditBooking\(|auditTx\(|emitOutbox|emitTx\(|emitBooking\(/.test(l));
     ok(bad.length === 0, `มีบรรทัดเพิ่มที่ log/audit/outbox: ${bad.slice(0, 2).join(" | ").slice(0, 200)}`);
-  });
-  await st("S-6", "modules/party ไม่ถูกแตะ (ตรงกับ session/trips · ใช้ร่วมกับ CRM)", () => {
+  }));
+  await st("S-6", "ℹ️ scope: modules/party ไม่ถูกแตะ (ตรงกับ session/trips · ใช้ร่วมกับ CRM)", () => scopeInfo("S-6", () => {
     ok(tip, "ไม่มี session/trips ให้เทียบ");
     eq(git(["diff", "--name-only", tip, "--", PARTY]).trim() + git(["ls-files", "--others", "--exclude-standard", "--", PARTY]).trim(), "", "ไฟล์ party ที่ต่าง");
-  });
-  await st("S-7", "ไม่มี migration · ไม่มีคีย์ค่าตั้งใหม่ (prisma/ และ core/settings/defs ตรงกับ BASE ยกเว้นที่มาจากการรวม main)", () => {
+  }));
+  await st("S-7", "ℹ️ scope: ไม่มี migration · ไม่มีคีย์ค่าตั้งใหม่ (prisma/ และ core/settings/defs ตรงกับ BASE ยกเว้นที่มาจากการรวม main)", () => scopeInfo("S-7", () => {
     const pr = [...new Set([...git(["diff", "--name-only", BASE_SHA, "--", "prisma", "src/lib/core/settings/defs"]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", "prisma", "src/lib/core/settings/defs"]).split("\n")].filter(Boolean))]
       .filter((f) => !fromMainMerge(ROOT, f) && !changedOnlyByMainMerge(ROOT, BASE_SHA, f) && !t16Allowed(f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f) && !fromW15Lane(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f) && !fromA14Lane(ROOT, f)); // ORACLE-EDIT (T1.8a รอบ 3): defs/trips.ts ของ T1.8 = ค่าเริ่ม/writeVia ไม่มีคีย์ใหม่ · ORACLE-EDIT T1.6 (C9): คง t16Allowed คู่กัน (รวมเลน รอบ 4)
     ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); 
     ok(pr.length === 0, `แตะ: ${pr.slice(0, 4).join(", ")}`);
-  });
+  }));
   groupLine("S");
   exitCode = cks.some((c) => c.res !== "PASS") ? 1 : 0;
 } catch (e) {

@@ -20,6 +20,7 @@
 //   C-8 ตัวจำลองรู้จักโมดูลรีเฟรช (นับคำขอรีเฟรช + setState/โหลดโมดูลหลังถอด) · C-11 สัญญาของ BookLiveRefresh จริง · H-15 = หนี้ W15-V5-CHAIN (KNOWNRED · เกณฑ์เดิม · หนี้ห้ามโต) · H-16 chunk รีเฟรชไม่อยู่ในหน้าแรก + โหลดเมื่อจำเป็น + โฟกัส O3
 // รัน: bash scripts/iso.sh bash scripts/qc-trips.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-trips-w1.5b.mts [--base http://127.0.0.1:3242]
 //   (ห้าม timeout ครอบ · ห้าม kill กลางคัน · ห้ามรันพร้อมข้อสอบ TRIPS อื่น) · ข้อ H-4 รอการถามสดจริง ≤ 80 วิ
+// 🔁 ล้างข้อขอบเขต 8 ธ.ค. 2569: PC ตัวควบคุม V8 ไม่ต้องมีเซิร์ฟเวอร์ใช้ HTML สังเคราะห์ (ไม่ขึ้นกับอายุค่าตั้งต้น) · H-9 (--base) ยังเทียบค่าตั้งต้น — บันทึกใหม่เมื่อใบอื่นเพิ่มข้อความหน้านอก /book: bash scripts/iso.sh bash scripts/qc-trips.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-trips-w1.5a.mts --base http://127.0.0.1:<พอร์ตเซิร์ฟเวอร์ build ของฐาน> --record-v8
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -35,7 +36,8 @@ import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import * as FX from "./trips-fixture.mjs";
 import { fromMainMerge } from "./trips-main-merge.mjs";
 import { W15A_FILES, W15B_FILES, W15_ORACLE, fromW15Lane, w15ControlOk } from "./trips-lane-w15.mjs";
-import { V8_NORM, bkkYmd, hdrList, normV8, sha, v8TodayControls, v8TodayOf, V8_TODAY_PAGES, todayHits } from "./trips-w15-v8.mjs";
+import { V8_NORM, bkkYmd, hdrList, normV8, sha, v8TodayControls, v8TodayOf, V8_TODAY_PAGES, todayHits, v8SyntheticPage } from "./trips-w15-v8.mjs";
+import { scopeInfo } from "./trips-scope-info.mjs"; // ล้างข้อขอบเขต 8 ธ.ค. 2569 (TRIPS-PROCESS-LEAN §2): ข้อขอบเขต = ข้อมูล ไม่ใช่ด่าน
 
 const LABEL = "qc-trips-w1.5b";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -354,6 +356,7 @@ const R429 = (after = 1): SimRes => ({ status: 429, body: { v: 1, code: "RATE_LI
 const R200 = (sig: string, pick = "OPEN"): SimRes => ({ status: 200, body: { v: 1, sig, pick, next: 60 } });
 const gapsOf = (xs: number[]) => xs.slice(1).map((x, i) => x - xs[i]!);
 /** H-15 (มติรอบ 13): ตัวตัดสิน V5 — เกณฑ์ ≤ ค่าหลังรับ a + 6,144 B (ไม่เปลี่ยน) · หนี้ W15-V5-CHAIN รับเฉพาะ P1 ตัวควบคุมผ่าน + P3 ≤ เพดานหนี้ (ค่าที่วัดตอนตั้งหนี้ + 1,024 B) */
+const V5_DEBT_OPEN = false; // W1.5c: หนี้ปิด (ก่อนหน้า true)
 const V5_DEBT_MEASURED = 149_948; const V5_DEBT_CAP = V5_DEBT_MEASURED + 1_024;
 const V5_CTL: Record<string, number> = { "P1.th": 128_304, "P3.th": 128_284, "P3.en": 128_284 }; // ค่าหลังรับ a ของตัวควบคุมตัวตัดสิน (ไฟล์จริงอ่านตอนรัน)
 const v5Verdict = (got: Record<string, number>, base: Record<string, number>): { res: "PASS" | "KNOWNRED" | "FAIL"; why: string } => {
@@ -362,7 +365,8 @@ const v5Verdict = (got: Record<string, number>, base: Record<string, number>): {
   const zero = rows.filter((r) => !(r.js > 0)); if (zero.length) return { res: "FAIL", why: `วัดไม่ได้ ${fmt(zero)}` };
   const over = rows.filter((r) => r.js > r.lim); if (!over.length) return { res: "PASS", why: "" };
   const desc = over.map((r) => `${r.k}: JS ${r.js} B > ${r.lim - 6144} + 6144 = ${r.lim} (เพิ่ม ${r.js - r.lim + 6144} B · เกิน ${r.js - r.lim} B)`).join(" · ");
-  if (over.every((r) => r.js <= V5_DEBT_CAP)) return { res: "KNOWNRED", why: `หนี้ W15-V5-CHAIN (มติรอบ 13 · ต้นเหตุสาย import ฝั่งเซิร์ฟเวอร์ · ปิดใน W1.5c): ${desc} · เพดานหนี้ ${V5_DEBT_CAP}` };
+  // W1.5c รอบ 1 (ผู้เขียนข้อสอบ · คำสั่งผู้คุม): หนี้ W15-V5-CHAIN ปิดแล้ว ⇒ ไม่มีช่องผ่อน KNOWNRED อีก — เกินเพดานใดก็ FAIL
+  if (V5_DEBT_OPEN && over.every((r) => r.js <= V5_DEBT_CAP)) return { res: "KNOWNRED", why: `หนี้ W15-V5-CHAIN (มติรอบ 13 · ต้นเหตุสาย import ฝั่งเซิร์ฟเวอร์ · ปิดใน W1.5c): ${desc} · เพดานหนี้ ${V5_DEBT_CAP}` };
   return { res: "FAIL", why: `${desc} — เกินเพดานหนี้ W15-V5-CHAIN ${V5_DEBT_CAP} (หนี้โต)` };
 };
 
@@ -491,14 +495,14 @@ try {
     const badOnes = [{ ...good, extra: 1 }, { ...good, goneHrefs: { ...gh, PAST: undefined } }, { ...good, text: { ...tx, gone: undefined } }, (({ sig: _s, ...r }) => r)(good), (({ time: _t, ...r }) => r)(good), { ...good, text: { ...tx, was: { ...tx.was, FULL: undefined } } }].map((o) => islandShapeBad(islandProps(wrap(o))[0] ?? {}).length > 0);
     eq(badOnes, [true, true, true, true, true, true], "ตัวตรวจรูป props จับรูปผิด");
   });
-  await st("PC-1", "[code] ขอบเขต: ฐานของ b = A_ACCEPTED (บรรพบุรุษของ HEAD) หรือ merge-base(HEAD, session/trips) เมื่อ a รวมแล้ว · ตาราง W15B_FILES ของตัวช่วยเลน = SCOPE_B · ตัวควบคุมของตัวช่วยเลนผ่าน · ตัวช่วยเลนไม่รับไฟล์นอกตาราง/ไฟล์ §2.5", () => {
+  await st("PC-1", "ℹ️ scope: [code] ขอบเขต: ฐานของ b = A_ACCEPTED (บรรพบุรุษของ HEAD) หรือ merge-base(HEAD, session/trips) เมื่อ a รวมแล้ว · ตาราง W15B_FILES ของตัวช่วยเลน = SCOPE_B · ตัวควบคุมของตัวช่วยเลนผ่าน · ตัวช่วยเลนไม่รับไฟล์นอกตาราง/ไฟล์ §2.5", () => scopeInfo("PC-1", () => {
     ok(git(["rev-parse", "--verify", `${A_ACCEPTED}^{commit}`]).trim(), `ไม่มี ${A_ACCEPTED}`);
     ok(execOk(["merge-base", "--is-ancestor", A_ACCEPTED, "HEAD"]), `${A_ACCEPTED} ไม่ใช่บรรพบุรุษของ HEAD`);
     eq(W15B_FILES.map(([f, d, a]) => `${f}|${d}|${a}`).sort(), SCOPE_B.map(([f, d, a]) => `${f}|${d}|${a}`).sort(), "ตาราง W15B_FILES");
     ok(W15A_FILES.length === 10, "ตาราง W15A_FILES ถูกแก้");
     ok(w15ControlOk(ROOT), "ตัวควบคุมของตัวช่วยเลน W1.5 ไม่ผ่าน");
     eq([fromW15Lane(ROOT, "src/lib/platform/trips-book.ts"), fromW15Lane(ROOT, BK + "BookReservation.tsx"), fromW15Lane(ROOT, "src/app/globals.css"), fromW15Lane(ROOT, "scripts/qc-trips-w1.5b.mts")], [false, false, false, true], "fromW15Lane");
-  });
+  }));
   await st("PC-2", "[db] ฟิกซ์เจอร์ทำได้ทุกสภาพบนโค้ดวันนี้ (openBookProduct · dayCellOf เดิม): วัน 10 OPEN 2 รอบ · 11 OPEN · 12 NOT_RUNNING · 13 CLOSED · 14 NONE · 15 LOW 1 ที่ · นาฬิกาหลังวัน 10 ⇒ PAST · ถือจริง 4 ที่ (holdTrips) ⇒ รอบ 08:00 เหลือ 4 LOW · ถือเพิ่ม 4 ⇒ รอบเต็ม/วันยัง OPEN (13:00) · ปล่อย (releaseHold) ⇒ กลับ OPEN 8 · สินค้าซ่อน/ของร้านอื่น ⇒ NOT_FOUND · token รอบ = bookSlotToken", async () => {
     needFx();
     const v = await openProduct(PRD.L!.slug, { m: M, d: DL(10) }); ok(v.ok === true, `openBookProduct: ${fmt(v)}`); const vm = asRec(v.vm);
@@ -513,12 +517,13 @@ try {
     const c = asRec((await openProduct(PRD.L!.slug, { m: M, d: DL(10) })).vm); eq(slotsOf(c).map((s) => [s.state, s.left]), [["OPEN", 8], ["OPEN", 8]], "ปล่อยแล้ว");
     for (const [what, r] of [["ซ่อน", await openProduct(PRD.X!.slug, {})], ["ร้านอื่น", await openProduct(PRD.B!.slug, {})]] as const) eq([r.ok, r.code], [false, "NOT_FOUND"], what);
   });
-  await st("PC-3", "[code] ตัวควบคุม V8 ตัวตัดรุ่น 4 (มติรอบ 6 หนี้ · ใช้ร่วม qc-trips-w1.5a PC-6): ค่าตั้งต้นเป็นรุ่น 4 · ย้ายวันนี้ +1/+30/+60 (ข้ามเดือน/ปี) ⇒ เท่า · ปี/เดือนค้าง ⇒ ต่าง · ปี/เดือน/วันที่อื่นไม่ถูกตัด · แก้ตัวอักษรอื่น 1 ตัว ⇒ ต่าง", () => {
-    const base = asRec(JSON.parse(read(V8_FILE) || "null")); ok(base && Array.isArray(base.pages) && base.norm === V8_NORM, `ค่าตั้งต้น ${V8_FILE} ไม่ใช่รุ่น ${V8_NORM} (--rehash-v8 ของ qc-trips-w1.5a)`);
-    const p = (base!.pages as Rec[]).find((x) => x.name === "app"); ok(p, "ไม่มีหน้า app"); const t0 = v8TodayOf(p!); ok(t0 === bkkYmd(Date.parse(String(base!.at))), `today ${String(t0)}`);
-    const raw = read(join(V8_RAW_DIR, "app.html")); ok(raw, "ไม่มี HTML ดิบ app");
-    const r = v8TodayControls(raw, (p!.buildId as string | null) ?? null, t0!, String(p!.sha256)); ok(r.bad.length === 0, r.bad.slice(0, 4).join(" · "));
-    for (const x of (base!.pages as Rec[]).filter((y) => y.name !== "app")) { const rw = read(join(V8_RAW_DIR, `${String(x.name)}.html`)); if (rw && sha(normV8(rw, (x.buildId as string | null) ?? null, null)) !== x.sha256) throw new AssertFail(`${String(x.name)}: ดิบรอบ 0 ⇒ sha ≠ ค่าตั้งต้น`); }
+  await st("PC-3", "[code] ตัวควบคุม V8 ตัวตัดรุ่น 4 (มติรอบ 6 หนี้ · ใช้ร่วม qc-trips-w1.5a PC-6): ตัวตัดรุ่น 4 บน HTML สังเคราะห์ (ไม่ขึ้นกับอายุค่าตั้งต้น) · ย้ายวันนี้ +1/+30/+60 (ข้ามเดือน/ปี) ⇒ เท่า · ปี/เดือนค้าง ⇒ ต่าง · ปี/เดือน/วันที่อื่นไม่ถูกตัด · แก้ตัวอักษรอื่น 1 ตัว ⇒ ต่าง", () => {
+    // ล้างข้อขอบเขต 8 ธ.ค. 2569: หน้า /app สังเคราะห์ (trips-w15-v8 v8SyntheticPage) แทน HTML ดิบรอบ 0 + ค่าตั้งต้น — ไม่ขึ้นกับอายุค่าตั้งต้น (ค่าตั้งต้นใช้เฉพาะ H-9 ที่มี --base)
+    ok(V8_NORM === 4, `ตัวตัดรุ่น ${V8_NORM} (ต้อง 4)`);
+    const t0 = "2026-12-02"; const bid = "qcSynthBuildApp"; const raw = v8SyntheticPage({ name: "app", locale: "th", buildId: bid, today: t0 });
+    eq(todayHits(raw, t0), { label: 1, key: 1, ym: 1 }, "หน้าสังเคราะห์มีวันนี้ครบ 1/1/1");
+    const r = v8TodayControls(raw, bid, t0, sha(normV8(raw, bid, t0))); ok(r.bad.length === 0, r.bad.slice(0, 4).join(" · "));
+    for (const [name, locale] of [["home", "th"], ["login", "th"], ["portal", "en"]] as const) { const rw = v8SyntheticPage({ name, locale, buildId: "qcSynthB9" }); if (sha(normV8(rw, "qcSynthB9", null)) !== sha(normV8(rw.split("qcSynthB9").join("qcSynthB8"), "qcSynthB8", null))) throw new AssertFail(`${name}: buildId อื่น ⇒ sha ต่าง (ตัวตัดไม่พอ)`); if (sha(normV8(rw, "qcSynthB9", null)) === sha(normV8(rw.replace("ย่อหน้า 7", "ย่อหน้า 8"), "qcSynthB9", null))) throw new AssertFail(`${name}: แก้เนื้อหา ⇒ sha เท่า`); }
   });
   await st("PC-4", "[http] เซิร์ฟเวอร์ตอบ: หน้าสินค้า L ของร้านชั่วคราว 200 มีปฏิทิน + รอบวัน 10 (ตัวควบคุมของ H)", async () => {
     needBase(); needFx();
@@ -539,7 +544,8 @@ try {
   const src = (f: string) => stripComments(read(f));
   const verdict = (ch: string[], ns: (f: string) => { a: number; d: number }) => ({ out: ch.filter((f) => !SCOPE_B.some(([x]) => x === f)),
     over: SCOPE_B.filter(([f]) => ch.includes(f)).map(([f, md, ma]) => ({ f, ...ns(f), md, ma })).filter((x) => x.d > x.md || x.a > x.ma).map((x) => `${x.f} +${x.a}/−${x.d} (ได้ +${x.ma}/−${x.md})`) });
-  await st("S-1", "[code] ขอบเขต §2.3 (+ หนี้มติรอบ 7 ★) เทียบฐานของ b (A_ACCEPTED จนกว่า a รวม · แล้ว merge-base) — ไฟล์ของ a ที่ยังไม่รวมไม่นับเป็นงาน b · แตะเฉพาะตาราง ตามงบ −/+ (ไฟล์ใหม่นับทั้งไฟล์) · ไม่มีไฟล์ใหม่นอกตาราง (ตัวควบคุม: นอกตาราง/เกินงบ ⇒ จับได้)", () => {
+  await st("S-1", "[code] ขอบเขต §2.3 (+ หนี้มติรอบ 7 ★) เทียบฐานของ b (A_ACCEPTED จนกว่า a รวม · แล้ว merge-base) — ไฟล์ของ a ที่ยังไม่รวมไม่นับเป็นงาน b · แตะเฉพาะตาราง ตามงบ −/+ (ไฟล์ใหม่นับทั้งไฟล์) · ไม่มีไฟล์ใหม่นอกตาราง (ตัวควบคุม: นอกตาราง/เกินงบ ⇒ จับได้)", async () => {
+    await scopeInfo("S-1", () => {
     ok(BBASE, "ไม่มีฐานของ b");
     const c1 = verdict(["src/lib/platform/trips-book.ts", "src/lib/platform/trips-public.ts"], () => ({ a: 106, d: 0 })) /* รอบ 2: งบ trips-public +90 (มติรอบ 10) · รอบ 4: +105 (มติรอบ 14) */, c2 = verdict([LIVE_FILE], () => ({ a: 150, d: 0 }));
     eq([c1.out, c1.over.length, c2.out, c2.over], [["src/lib/platform/trips-book.ts"], 1, [], []], "ตัวควบคุมตัวตัดสิน");
@@ -550,23 +556,26 @@ try {
     const aStill = W15A_FILES.map(([f]) => f).filter((f) => !SCOPE_B.some(([x]) => x === f) && ch.includes(f));
     // รอบ 4 (TRIPS-PROCESS-LEAN · เจ้าของอนุมัติ): งบบรรทัด/ขอบเขต = ข้อมูลพิมพ์ ไม่ใช่ด่าน (ตัวควบคุมตัวตัดสินข้างบนยังต้องผ่าน)
     console.log(`  ℹ️ S-1 (ข้อมูล · ไม่ใช่ด่าน): นอกตาราง ${fmt(v.out.slice(0, 8))}${aStill.length ? ` (ไฟล์ของ a ที่ b แตะ ${fmt(aStill)})` : ""} · เกินงบ ${fmt(v.over)} · ${SCOPE_B.filter(([f]) => ch.includes(f)).map(([f]) => { const n = numstat(f); return `${f.replace(/^.*\//, "")} +${n.a}/−${n.d}`; }).join(" · ")}`);
-    built(existsSync(join(ROOT, LIVE_FILE)) || existsSync(join(ROOT, ROUTE_FILE)), `ยังไม่มีงาน b (แตะ ${ch.length} ไฟล์ในขอบเขต)`);
+    });
+    // ล้างข้อขอบเขต 8 ธ.ค. 2569: ส่วนที่ยังเป็นด่าน = สภาพปัจจุบัน (งาน b มีไฟล์อยู่จริง) ไม่ขึ้นกับ diff
+    built(existsSync(join(ROOT, LIVE_FILE)) || existsSync(join(ROOT, ROUTE_FILE)), "ยังไม่มีงาน b (ไม่มี BookLive.tsx / live/route.ts)");
   });
-  await st("S-2", "[code] §2.5 ห้ามแตะ (a และ b) เทียบฐานของ b: prisma core branding modules/trips trips-book*/self* actions.ts next.config globals.css i18n package/lockfile BookReservation/Self/Prices/Full proxy.ts layout.tsx ข้อสอบ/seed/fixture เดิม (ตัวควบคุม: รูปแบบจับตัวอย่างได้)", () => {
+  await st("S-2", "ℹ️ scope: [code] §2.5 ห้ามแตะ (a และ b) เทียบฐานของ b: prisma core branding modules/trips trips-book*/self* actions.ts next.config globals.css i18n package/lockfile BookReservation/Self/Prices/Full proxy.ts layout.tsx ข้อสอบ/seed/fixture เดิม (ตัวควบคุม: รูปแบบจับตัวอย่างได้)", () => scopeInfo("S-2", () => {
     eq(["prisma/schema/x.prisma", "src/lib/platform/trips-book.ts", "src/app/book/[shop]/actions.ts", "src/components/book/BookFull.tsx", "src/proxy.ts", "scripts/qc-trips-w1.4.mts", "src/components/book/BookLive.tsx"].map((f) => FORBIDDEN.some((re) => re.test(f))), [true, true, true, true, true, true, false], "ตัวควบคุมรูปแบบ");
     ok(BBASE, "ไม่มีฐานของ b");
     const hit = [...new Set([...git(["diff", "--name-only", BBASE]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard"]).split("\n")].filter(Boolean))].filter((f) => FORBIDDEN.some((re) => re.test(f)) && !ORACLE_B.has(f) && !sameAsSession(f) && !fromMainMerge(ROOT, f));
     ok(hit.length === 0, `แตะไฟล์ห้ามแตะ: ${fmt(hit)}`);
-  });
-  await st("S-3", "[code] กฎแทน §4.3 (ทั้งโฟลเดอร์ book): ไม่มี next/link · router.push( · router.replace( · ไม่มี loading/error ใต้ src/app/book · route ใต้ src/app/book มีเฉพาะ path ตรงตัว " + ROUTE_FILE + " · fetch( / new Date( / Date.now( ในไฟล์ book อื่นนอก BookLive.tsx ไม่มีเพิ่ม (ตัวควบคุม: ตัวจับจับตัวอย่างได้)", () => {
+  }));
+  await st("S-3", "[code] กฎแทน §4.3 (ทั้งโฟลเดอร์ book): ไม่มี next/link · router.push( · router.replace( · ไม่มี loading/error ใต้ src/app/book · route ใต้ src/app/book มีเฉพาะ path ตรงตัว " + ROUTE_FILE + " · fetch( / new Date( / Date.now( ในไฟล์ book อื่นนอก BookLive.tsx ไม่มีเพิ่ม (ตัวควบคุม: ตัวจับจับตัวอย่างได้)", async () => {
     const BAD = /from\s+["']next\/link["']|router\.(push|replace)\s*\(/;
     eq([BAD.test(`import Link from "next/link"`), BAD.test("router.push(x)"), BAD.test("router.refresh()")], [true, true, false], "ตัวควบคุม");
     const files = [...walk("src/components/book"), ...walk("src/app/book")];
     const bad = files.filter((f) => BAD.test(src(f)));
     const special = listAll("src/app/book").filter((f) => /\/(loading|error)\.(t|j)sx?$/.test(f));
     const routes = listAll("src/app/book").filter((f) => /\/route\.(t|j)sx?$/.test(f) && f !== ROUTE_FILE);
-    const clock = files.filter((f) => f !== LIVE_FILE && /\bfetch\(|new Date\(|Date\.now\(/.test(src(f)) && !/new Date\(|Date\.now\(|fetch\(/.test(stripComments(git(["show", `${BBASE || A_ACCEPTED}:${f}`]))));
-    ok(!bad.length && !special.length && !routes.length && !clock.length, `next/link/router.push|replace ${fmt(bad)} · loading/error ${fmt(special)} · route อื่น ${fmt(routes)} · นาฬิกา/fetch ใหม่ ${fmt(clock)}`);
+    ok(!bad.length && !special.length && !routes.length, `next/link/router.push|replace ${fmt(bad)} · loading/error ${fmt(special)} · route อื่น ${fmt(routes)}`);
+    // ล้างข้อขอบเขต 8 ธ.ค. 2569: "นาฬิกา/fetch ใหม่เทียบฐานของ b" ขึ้นกับ diff ⇒ ข้อมูล (ส่วนบนยังเป็นด่าน)
+    await scopeInfo("S-3", () => { const clock = files.filter((f) => f !== LIVE_FILE && /\bfetch\(|new Date\(|Date\.now\(/.test(src(f)) && !/new Date\(|Date\.now\(|fetch\(/.test(stripComments(git(["show", `${BBASE || A_ACCEPTED}:${f}`])))); ok(!clock.length, `นาฬิกา/fetch ใหม่ ${fmt(clock)}`); });
   });
   // ผู้เขียนข้อสอบรอบ 3 (มติรอบ 13): "use client" ได้เฉพาะ 2 ไฟล์ของตัวเกาะ (BookLive.tsx + BookLiveRefresh.tsx) — ไฟล์ book อื่นยังเป็นเซิร์ฟเวอร์ล้วน
   const CLIENT_OK = new Set([LIVE_FILE, REFRESH_FILE]);
@@ -580,9 +589,18 @@ try {
     const uc = ucBad(files, read);
     ok(!dsi.length && !sat.length && !uc.length, `dangerouslySetInnerHTML ${fmt(dsi)} · Satang ${fmt(sat)} · use client ${fmt(uc)}`);
   });
-  await st("S-5", "[code] หนี้ 3 ถอนแล้ว (มติรอบ 9): BookFull.tsx ไม่ถูกแตะเทียบฐานของ b (และ A_ACCEPTED) · BookProduct คืนลำดับเดิมในซอร์ส: {vm.full ? <BookFull} → <BookCalendar → <BookLive → <BookSelectPanel … anchor={!vm.full} ภายใน BookSelectAnchor (แบบ W1.4a)", () => {
-    ok(BBASE, "ไม่มีฐานของ b"); const f = BK + "BookFull.tsx";
-    eq([git(["diff", "--name-only", BBASE, "--", lit(f)]).trim(), git(["diff", "--name-only", A_ACCEPTED, "--", lit(f)]).trim(), git(["ls-files", "--", lit(f)]).trim()], ["", "", f], "BookFull.tsx");
+  // W1.5c รอบ 1 (ผู้เขียนข้อสอบ): ทางอ่านของหน้า /book ต้องไม่ลาก barrel ของ trips (สาย import ของหนี้ V5) — ใช้ได้เฉพาะ @/lib/modules/trips/public
+  const BARREL_RE = /(?:from\s+|import\s*\(\s*|require\s*\(\s*)["']@\/lib\/modules\/trips["']/;
+  await st("S-6", "[code] W1.5c: ไม่มีไฟล์ใต้ src/app/book/** · src/components/book/** · src/lib/platform/trips-{public,book,self}*.ts ที่ import barrel `@/lib/modules/trips` (แบบคงที่ · import() · require) — ใช้ได้เฉพาะ `@/lib/modules/trips/public` (ตัวควบคุม: ตัวจับจับทั้งสามรูป · ไม่จับ /public หรือ /public-catalog · ไม่จับคอมเมนต์)", () => {
+    eq([BARREL_RE.test(`import { a } from "@/lib/modules/trips";`), BARREL_RE.test(`const m = await import("@/lib/modules/trips")`), BARREL_RE.test(`require('@/lib/modules/trips')`), BARREL_RE.test(`import { a } from "@/lib/modules/trips/public";`), BARREL_RE.test(`import x from "@/lib/modules/trips/public-catalog"`), BARREL_RE.test(stripComments(`// import { a } from "@/lib/modules/trips";`))],
+      [true, true, true, false, false, false], "ตัวควบคุมตัวจับ barrel");
+    const files = [...walk("src/app/book"), ...walk("src/components/book"), ...readdirSync(join(ROOT, "src/lib/platform")).filter((n) => /^trips-(public|book|self)[\w.-]*\.ts$/.test(n)).map((n) => `src/lib/platform/${n}`)];
+    ok(files.length >= 10 && files.includes("src/lib/platform/trips-public.ts") && files.includes("src/lib/platform/trips-book.ts"), `ตัวควบคุม: รายการไฟล์ ${files.length}`);
+    const hits = files.filter((f) => BARREL_RE.test(src(f))); ok(hits.length === 0, `import barrel: ${fmt(hits)}`);
+  });
+  await st("S-5", "[code] หนี้ 3 ถอนแล้ว (มติรอบ 9): BookFull.tsx ไม่ถูกแตะเทียบฐานของ b (และ A_ACCEPTED) · BookProduct คืนลำดับเดิมในซอร์ส: {vm.full ? <BookFull} → <BookCalendar → <BookLive → <BookSelectPanel … anchor={!vm.full} ภายใน BookSelectAnchor (แบบ W1.4a)", async () => {
+    const f = BK + "BookFull.tsx"; ok(existsSync(join(ROOT, f)), "ไม่มี BookFull.tsx"); // ล้างข้อขอบเขต 8 ธ.ค. 2569: สภาพปัจจุบัน (ไฟล์ยังอยู่) = ด่าน · "ไม่ถูกแตะเทียบฐาน" = ข้อมูล
+    await scopeInfo("S-5", () => { ok(BBASE, "ไม่มีฐานของ b"); eq([git(["diff", "--name-only", BBASE, "--", lit(f)]).trim(), git(["diff", "--name-only", A_ACCEPTED, "--", lit(f)]).trim(), git(["ls-files", "--", lit(f)]).trim()], ["", "", f], "BookFull.tsx"); });
     const p = src(BK + "BookProduct.tsx"); const i = ["<BookSelectAnchor", "<BookFull", "<BookCalendar", "<BookLive", "<BookSelectPanel", "</BookSelectAnchor>"].map((x) => p.indexOf(x));
     ok(i.every((x, k) => x >= 0 && (k === 0 || x > i[k - 1]!)) && /<BookSelectPanel[^>]*anchor=\{!vm\.full\}/.test(p), `ลำดับในซอร์ส ${fmt(i)}`);
   });
@@ -1320,7 +1338,7 @@ try {
     };
     eq([v5Verdict({ "P1.th": 128_304, "P3.th": 149_948, "P3.en": 149_948 }, V5_CTL).res, v5Verdict({ "P1.th": 128_304, "P3.th": 134_428, "P3.en": 134_000 }, V5_CTL).res, v5Verdict({ "P1.th": 128_304, "P3.th": 150_973, "P3.en": 149_948 }, V5_CTL).res,
       v5Verdict({ "P1.th": 128_304, "P3.th": 150_972, "P3.en": 150_972 }, V5_CTL).res, v5Verdict({ "P1.th": 140_000, "P3.th": 149_948, "P3.en": 149_948 }, V5_CTL).res, v5Verdict({ "P1.th": 128_304, "P3.th": 0, "P3.en": 130_000 }, V5_CTL).res],
-      ["KNOWNRED", "PASS", "FAIL", "KNOWNRED", "FAIL", "FAIL"], "ตัวควบคุมตัวตัดสินหนี้ W15-V5-CHAIN");
+      ["FAIL", "PASS", "FAIL", "FAIL", "FAIL", "FAIL"], "ตัวควบคุมตัวตัดสิน V5 (W1.5c: ไม่มีช่องผ่อนหนี้ — เกินเพดาน 134,428 ⇒ FAIL · พอดีเพดาน ⇒ PASS)");
     const bad: string[] = []; const got: Record<string, number> = {};
     const bytesOf = (k: string) => Number(asRec(asRec(asRec(base![k])?.none)?.bytes)?.script ?? NaN);
     const p1 = await jsOf(String(asRec(base!["P1.th"])?.path)); got["P1.th"] = p1; if (!(p1 > 0 && Math.abs(p1 - bytesOf("P1.th")) <= 6144)) bad.push(`ตัวควบคุม P1.th ${p1} (ค่าตั้งต้น ${bytesOf("P1.th")})`);

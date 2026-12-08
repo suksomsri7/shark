@@ -31,6 +31,7 @@ import { fromA14Lane } from "./trips-lane-a14.mjs"; // ORACLE-EDIT A1.4a1 รอ
 import { fromT16bLane } from "./trips-lane-t16b.mjs"; // ORACLE-EDIT T1.6b2 รอบ 1 (ถดถอยเลน): ไฟล์ของ T1.6b2 บนเลน l1 ในงบ b2
 import { fromMainMerge } from "./trips-main-merge.mjs"; // ORACLE-EDIT (ผู้คุม 19 พ.ย.: รวม main) — commit ฝั่ง main ที่รวมเข้ามา อยู่ที่เดียว
 import * as FX from "./trips-fixture.mjs";
+import { scopeInfo } from "./trips-scope-info.mjs"; // ทำความสะอาดขอบเขต 8 ธ.ค. (TRIPS-PROCESS-LEAN §2): ข้อขอบเขต/งบ ⇒ ข้อมูล ไม่ใช่ด่าน
 
 const LABEL = "qc-trips-w1.1";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -314,7 +315,12 @@ try {
     for (const n of ["listAvailability", "quoteTripLine", "localize", "utcToLocal", "normalizeTimezone"]) tfn(n);
     ok(/export function rateBucketCte\b/.test(read("src/lib/core/rate-limit-db.ts")), "ไม่มี rateBucketCte");
     ok(typeof SET?.resolveSettings === "function", `ไม่มี resolveSettings (${SETI.err.slice(0, 60)})`);
-    ok(/export async function getPublicBranding\b/.test(read("src/lib/branding/service.ts")), "ไม่มี getPublicBranding");
+    // ORACLE-EDIT W1.5c รอบ 1 (ผู้คุมอนุมัติย้ายทางอ่านตราสินค้า d8c54215d): getPublicBranding ประกาศที่เดียวใน branding/tokens.ts · service.ts ส่งต่อ (re-export) · ตัวเก็บ tokensCache มีที่เดียว
+    { const decl = (t: string) => (stripComments(t).match(/export\s+async\s+function\s+getPublicBranding\b/g) ?? []).length; const brandFiles = readdirSync(join(ROOT, "src/lib/branding")).filter((n) => /\.tsx?$/.test(n)).map((n) => `src/lib/branding/${n}`);
+      const where = brandFiles.filter((f) => decl(read(f)) > 0), cacheAt = brandFiles.filter((f) => /\b(const|let|var)\s+tokensCache\b/.test(stripComments(read(f))));
+      const reexp = /export\s*\{[^}]*\bgetPublicBranding\b[^}]*\}\s*from\s*["']\.\/tokens["']/.test(stripComments(read("src/lib/branding/service.ts")));
+      eq([decl("export async function getPublicBranding(x) {}"), decl("// export async function getPublicBranding(x) {}"), /export\s*\{[^}]*\bgetPublicBranding\b[^}]*\}\s*from\s*["']\.\/tokens["']/.test(`export { getBrandingTokens, getPublicBranding } from "./tokens";`)], [1, 0, true], "ตัวควบคุมตัวจับ");
+      eq([where, where.length === 1 ? decl(read(where[0]!)) : 0, reexp, cacheAt], [["src/lib/branding/tokens.ts"], 1, true, ["src/lib/branding/tokens.ts"]], "getPublicBranding ที่เดียวใน tokens.ts · service.ts ส่งต่อ · tokensCache ที่เดียว"); }
     const sh = read("src/components/trips/trips-shared.ts");
     ok(/export function formatBaht\b/.test(sh) && /export function formatYmd\b/.test(sh), "trips-shared ไม่มี formatBaht/formatYmd");
   });
@@ -511,7 +517,7 @@ try {
       ok(!/@ts-ignore|@ts-expect-error|eslint-disable/.test(read(f)), `${f} มี ts-ignore/eslint-disable`);
     }
   });
-  await st("S-12", `ขอบเขต (เทียบ BASE ${BASE_SHA.slice(0, 9)} · ไม่นับไฟล์ที่ตรงกับ session/trips): ไม่แตะ prisma/proxy/core/i18n/branding/payment/api/app อื่น/platform อื่น/โมดูลอื่น/trips.json/components/trips/ข้อสอบเดิม/seed · facade เพิ่มอย่างเดียว`, () => {
+  await st("S-12", `ℹ️ scope: ขอบเขต (เทียบ BASE ${BASE_SHA.slice(0, 9)} · ไม่นับไฟล์ที่ตรงกับ session/trips): ไม่แตะ prisma/proxy/core/i18n/branding/payment/api/app อื่น/platform อื่น/โมดูลอื่น/trips.json/components/trips/ข้อสอบเดิม/seed · facade เพิ่มอย่างเดียว`, () => scopeInfo("S-12", () => {
     needOwn();
     ok(git(["cat-file", "-t", BASE_SHA]).trim() === "commit", `หา BASE ${BASE_SHA} ไม่เจอ`);
     const sameAsSession = (f: string) => git(["diff", "--name-only", "session/trips", "--", f]).trim() === "" && git(["ls-files", "--others", "--exclude-standard", "--", f]).trim() === "";
@@ -529,7 +535,7 @@ try {
     // ORACLE-EDIT S-12 (ผู้คุม 19 พ.ย.: รวม main — migration ของ main ไม่ใช่ของใบ): ไฟล์ใต้ prisma ที่ตรงกับ commit ฝั่ง main ที่รวมเข้ามา (fromMainMerge · scripts/trips-main-merge.mts) ไม่นับ — migration ที่ฝั่ง TRIPS เพิ่ม/แก้ หรือ untracked ยังแดง
     const prismaNew = [...new Set([...git(["diff", "--name-only", BASE_SHA, "--", "prisma/migrations"]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", "prisma"]).split("\n")].filter(Boolean))].filter((f) => !fromMainMerge(ROOT, f) && !t16Allowed(f) && !fromA14Lane(ROOT, f) /* ORACLE-EDIT A1.4a1 รอบ 2 (มติ §13): ไฟล์ของ A1.4a1 ในงบ §5.2 (fromA14Lane · เกินงบ/นอกตาราง ⇒ ยังนับ) */); // ORACLE-EDIT T1.6 (C9 · ถดถอยเลน 30 พ.ย.): migration 20270201000300_trips_t16a_departure_cancel ของ T1.6a1 ไม่นับ
     ok(prismaNew.length === 0, `มี migration/ไฟล์ prisma ใหม่: ${prismaNew.slice(0, 4).join(", ")}`);
-  });
+  }));
   groupLine("S");
 
   // ═══════════════ P. ตัวช่วยบริสุทธิ์ ═══════════════

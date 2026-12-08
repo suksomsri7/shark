@@ -4,7 +4,8 @@
 // 🔴 อ่านอย่างเดียว: ไฟล์นี้ไม่มีคำสั่งเขียนฐานเลย · ไม่เปิดธุรกรรม · ไม่ต้องมีผู้ใช้ร้าน (ผู้เรียก = platform/trips-public หลัง resolve ร้านแล้ว)
 // 🔴 ทุกคิวรีผูก tenantId + unitId (หน่วยต้องอยู่ใน ref.unitIds ซึ่งมาจากตัวแก้ร้านเท่านั้น) — ใช้ client ของ tenantDb ผ่าน unitDb ของโมดูล
 // 🔴 มองเห็น = สินค้า ACTIVE + TOUR ในหน่วยของ ref เท่านั้น — กรณีอื่นทุกกรณีคืน null ตัวเดียว (ผู้เรียกแยกสาเหตุไม่ได้)
-// 🔴 ที่ว่าง = listAvailability (T0.4) · ราคา = quoteTripLine (T0.5) — ไม่อ่านตารางราคา/กฎราคา/ตัวนับที่นั่งเอง
+// 🔴 ที่ว่าง = listAvailability (T0.4) · ราคา = บริการราคา T0.5 (loadPricingInput + resolveTripPrice = สองขั้นของ quoteTripLine) — ไม่อ่านตารางราคา/กฎราคา/ตัวนับที่นั่งเอง
+//    W1.5c: อ่านข้อมูลราคาของรอบ "ครั้งเดียวต่อรอบต่อคำขอ" แล้วคิดทุกใบเสนอของรอบนั้นจากชุดเดียวกัน (ไม่แคชข้ามคำขอ)
 // 🔴 ราคาต่อคน = ใบเสนอของ **คนเดียว ประเภทเดียว** ต่อครั้ง (มติ X3) — ราคากลุ่ม/ที่นั่งฟรีตามจำนวนไม่ปนเข้ามาในราคาต่อคน
 //    ร้านคิดภาษีเพิ่มจากราคาตั้ง ⇒ ยอดต่อบรรทัด = ยอดสุทธิ + ภาษีของบรรทัดนั้นจากบริการราคา และต้องรวมได้เท่ายอดที่จ่ายจริงของใบเสนอ (มติ X11 · ตัวช่วย payableOfLine)
 // 🔴 id ภายใน (รอบ/ตัวเลือก/ประเภทคน/รายการเสริม) ไม่ออกจากไฟล์นี้ — ผู้เรียกอ้างรอบด้วยลำดับ แล้วขอราคาผ่าน priceOf ที่ปิด id ไว้ข้างใน
@@ -13,7 +14,8 @@
 import type { SellCtx } from "@/lib/core/sellable";
 import { listAvailability } from "./capacity-service";
 import { hhmm, normalizeTimezone, utcToLocal } from "./departures-core";
-import { quoteTripLine } from "./pricing";
+import { loadPricingInput } from "./pricing";
+import { resolveTripPrice, type PricedQuote } from "./pricing-core";
 import { localize, type I18n, type I18nText } from "./products-core";
 import { unitDb } from "./resources";
 
@@ -195,12 +197,19 @@ export async function loadPublicProduct(ref: PublicRef, q: PublicProductQuery, o
     ]).then(([paxTypes, extraRows]) => ({ paxTypes, extraRows }));
     return catalog;
   };
-  type Quote = Extract<Awaited<ReturnType<typeof quoteTripLine>>, { ok: true }>["value"];
+  type Quote = PricedQuote;
   type Line = Quote["items"][number];
   type Quoted = { ok: true; v: Quote; added: boolean } | { ok: false; code: string };
   /** ใบเสนอของรอบนี้ — สกุลต้องเป็นบาท · ร้านคิดภาษีเพิ่ม ⇒ ยอดต่อบรรทัดต้องรวมได้เท่ายอดที่จ่ายจริงของบริการ ไม่งั้นถือว่าไม่มีราคา (ไม่ปั้นเลข) */
+  // W1.5c: ข้อมูลราคาของรอบ (สินค้า · รอบ · ประเภทคน · ราคา · ฤดู · กฎ · ต้นทุน · ค่าตั้ง) อ่านครั้งเดียวต่อรอบในคำขอนี้ — คนกับรายการเสริมไม่มีผลต่อการอ่าน
+  //   (ช่องทาง WEB · ผู้ซื้อสาธารณะ ⇒ ไม่มีเอเจนซี่/จุดรับ/โค้ด/แต้ม) ⇒ ใบเสนอทุกใบ = resolveTripPrice(ข้อมูลชุดนั้น + คน/รายการเสริมของใบ) ตัวเดียวกับใน quoteTripLine
+  const inputs = new Map<string, ReturnType<typeof loadPricingInput>>();
   const quoteOf = async (it: Internal, pax: { paxTypeId: string; qty: number }[], extras: { extraId: string; qty: number }[]): Promise<Quoted> => {
-    const r = await quoteTripLine(ctx, { productKind: "TRIP", unitId, productId, slotId: it.slotId, ...(it.optionId ? { optionId: it.optionId } : {}), pax, extras });
+    let base = inputs.get(it.slotId);
+    if (!base) inputs.set(it.slotId, (base = loadPricingInput(ctx, { productKind: "TRIP", unitId, productId, slotId: it.slotId, ...(it.optionId ? { optionId: it.optionId } : {}), pax, extras })));
+    const b = await base;
+    if (!b.ok) return { ok: false, code: b.code };
+    const r = resolveTripPrice({ ...b.value, pax, requestedExtras: extras });
     if (!r.ok) return { ok: false, code: r.code };
     const v = r.value;
     if (v.currency !== "THB") return { ok: false, code: "CURRENCY_NOT_ALLOWED" };

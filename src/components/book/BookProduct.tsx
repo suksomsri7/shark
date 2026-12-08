@@ -36,7 +36,8 @@ export function BookProduct({ vm, carry, select, closed: closedByHold, live }: {
   const multi = (sel?.slots.length ?? 0) > 1;
   // TRIPS W1.5b r6 T2 ▸ ลิงก์ปัก `t` ของรอบที่ขายไม่ได้ ⇒ ข้อความใต้ปุ่มตามสภาพจริงของรอบนั้น (ไม่ใช่ "ยังไม่เปิดจองออนไลน์") ◂
   const pinned = chosen && !chosen.selectable && (chosen.state === "FULL" || chosen.state === "CLOSED" || chosen.state === "NOT_RUNNING") ? chosen : null;
-  const pinnedNote = pinned ? t(`cta.pinned.${pinned.state}`, { time: pinned.timeText, next: t(sel?.slots.some((s) => s.selectable) ? "cta.pinned.other" : "cta.pinned.date") }) : null;
+  const PINNED = { FULL: "cta.pinned.FULL", CLOSED: "cta.pinned.CLOSED", NOT_RUNNING: "cta.pinned.NOT_RUNNING" } as const;
+  const pinnedNote = pinned ? t(PINNED[pinned.state as keyof typeof PINNED], { time: pinned.timeText, next: t(sel?.slots.some((s) => s.selectable) ? "cta.pinned.other" : "cta.pinned.date") }) : null;
   /** ร้านปิดปุ่มจองออนไลน์ / สินค้าที่ร้านต้องยืนยันก่อน (มติ R7 R8) ⇒ บอกให้ติดต่อร้าน */
   const closed = closedByHold === true || vm.cta.reason === "BOOKING_OFF" || vm.cta.reason === "SHOP_CONFIRMS";
   const view = { a: carry.a, m: vm.month, d: sel?.date ?? null, t: multi ? (chosen?.token ?? null) : null };

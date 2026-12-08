@@ -27,6 +27,7 @@ import { fromT16a2Lane } from "./trips-lane-t16a2.mjs"; // ORACLE-EDIT T1.6a2 (�
 import { fromT19Lane } from "./trips-lane-t19.mjs"; // ORACLE-EDIT T1.9a รอบ 1 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.9a บนเลน l3 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ T1.9 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromA14Lane } from "./trips-lane-a14.mjs"; // ORACLE-EDIT A1.4a1 รอบ 1 (ผู้เขียนข้อสอบ · มติ §11): ไฟล์ของใบ A1.4a1 บนเลน l4 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในตาราง/งบ §5.2 ของ A1.4 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromT16bLane } from "./trips-lane-t16b.mjs"; // ORACLE-EDIT T1.6b2 รอบ 1 (ถดถอยเลน): ไฟล์ของ T1.6b2 บนเลน l1 ในงบ b2
+import { scopeInfo } from "./trips-scope-info.mjs"; // ledger/TRIPS-PROCESS-LEAN.md §2: ข้อขอบเขตเป็นข้อมูล
 import * as FX from "./trips-fixture.mjs";
 
 const LABEL = "qc-trips-t1.3";
@@ -454,8 +455,9 @@ try {
       ok(noGate.length === 0, `action ไม่ผ่าน requireUnit: ${noGate.join(", ")}`);
     }
   });
-  await st("S-13", `ขอบเขต (เทียบ BASE ${BASE_SHA.slice(0, 9)} · ไม่นับไฟล์ที่ตรงกับ session/trips): ไม่แตะ prisma/settings/sellable/permissions/platform/payment/api/โมดูลอื่น/ไฟล์บริการ trips/ข้อสอบเดิม/seed · ไฟล์ที่แก้ได้จำกัดจำนวนบรรทัด`, () => {
-    needOwn();
+  await st("S-13", `ℹ️ scope: ขอบเขต (เทียบ BASE ${BASE_SHA.slice(0, 9)} · ไม่นับไฟล์ที่ตรงกับ session/trips): ไม่แตะ prisma/settings/sellable/permissions/platform/payment/api/โมดูลอื่น/ไฟล์บริการ trips/ข้อสอบเดิม/seed · ไฟล์ที่แก้ได้จำกัดจำนวนบรรทัด`, async () => {
+    needOwn(); // ไฟล์ของใบมีอยู่ (สภาพปัจจุบัน) ยังเป็นด่าน
+    await scopeInfo("S-13", () => { // scope-cleanup: ขอบเขต/งบบรรทัดเทียบ BASE ⇒ ข้อมูล
     ok(git(["cat-file", "-t", BASE_SHA]).trim() === "commit", `หา BASE ${BASE_SHA} ไม่เจอ`);
     const sameAsSession = (f: string) => git(["diff", "--name-only", "session/trips", "--", f]).trim() === "" && git(["ls-files", "--others", "--exclude-standard", "--", f]).trim() === "";
     const changed = [...new Set([...git(["diff", "--name-only", BASE_SHA, "--", ...FORBIDDEN_PATHS]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", ...FORBIDDEN_PATHS]).split("\n")].filter(Boolean))];
@@ -471,6 +473,7 @@ try {
     ok(over.length === 0, over.join(" · "));
     const scr = git(["diff", "-U0", BASE_SHA, "--", MOD + "screens.ts"]);
     ok(!scr.trim() || /trips\.booking\.view/.test(scr), "screens.ts เปลี่ยนแต่ไม่ใช่เรื่องสิทธิ์เห็นแท็บการจอง");
+    });
   });
   await st("S-14", "ไฟล์โมดูลของใบไม่เขียนฐาน (ไม่มี create/update/delete/upsert/INSERT/UPDATE/DELETE · ไม่มี $transaction · ไม่แตะ TripCashClose)", () => {
     needOwn();

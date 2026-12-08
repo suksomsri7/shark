@@ -33,6 +33,7 @@ import { fromT16a2Lane } from "./trips-lane-t16a2.mjs"; // ORACLE-EDIT T1.6a2 (�
 import { fromT16bLane } from "./trips-lane-t16b.mjs"; // ORACLE-EDIT T1.6b1 รอบ 1 (ผู้เขียนข้อสอบ · มติรอบ 2 ข.4): ไฟล์ของใบ T1.6b1 บนเลน (ในงบ §8.1 + มติรอบ 3–4 · ไฟล์ข้อสอบของใบ) ไม่ใช่ของใบนี้ — ตัวควบคุมในตัวช่วย
 import { fromT19Lane } from "./trips-lane-t19.mjs"; // ORACLE-EDIT T1.9a รอบ 1 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.9a บนเลน l3 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ T1.9 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromA14Lane } from "./trips-lane-a14.mjs"; // ORACLE-EDIT A1.4a1 รอบ 1 (ผู้เขียนข้อสอบ · มติ §11): ไฟล์ของใบ A1.4a1 บนเลน l4 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในตาราง/งบ §5.2 ของ A1.4 เท่านั้น (ตัวควบคุมในตัวช่วย)
+import { scopeInfo } from "./trips-scope-info.mjs"; // ledger/TRIPS-PROCESS-LEAN.md §2: ข้อขอบเขตเป็นข้อมูล
 import * as FX from "./trips-fixture.mjs";
 
 const LABEL = "qc-trips-t0.4d";
@@ -574,22 +575,22 @@ try {
   const baseOf = () => { const b = git(["merge-base", "HEAD", "session/trips"]).trim() || BASE_SHA; ok(git(["cat-file", "-t", b]).trim() === "commit", `หาฐาน ${b} ไม่เจอ`); return b; };
   const sameAsSession = (f: string) => git(["rev-parse", "--verify", "-q", "session/trips"]).trim() !== "" && git(["diff", "--name-only", "session/trips", "--", f]).trim() === "" && git(["ls-files", "--others", "--exclude-standard", "--", f]).trim() === "";
   const changedOf = (base: string, paths: string[]) => [...new Set([...git(["diff", "--name-only", base, "--", ...paths]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", ...paths]).split("\n")].filter(Boolean))].filter((f) => !sameAsSession(f) && !t16Allowed(f)); // ORACLE-EDIT T1.6 (C9 · ถดถอยเลน 30 พ.ย.): ไฟล์ของ T1.6a1 ตามงบ §1 + H3/H8 (migration · trips.prisma · src · ข้อสอบที่แก้เฉพาะบรรทัด T1.6) ไม่นับใน S-1..S-4
-  await st("S-1", "ไม่มี migration/schema ใหม่ (prisma/ ไม่เปลี่ยน) · core/sellable.ts ไม่เปลี่ยน", () => {
+  await st("S-1", "ℹ️ scope: ไม่มี migration/schema ใหม่ (prisma/ ไม่เปลี่ยน) · core/sellable.ts ไม่เปลี่ยน", () => scopeInfo("S-1", () => {
     const ch = changedOf(baseOf(), ["prisma", "src/lib/core/sellable.ts"]).filter((f) => !fromA14Lane(ROOT, f)) /* ORACLE-EDIT A1.4a1 รอบ 2 (มติ §13): ไฟล์ของ A1.4a1 ในงบ §5.2 (fromA14Lane · เกินงบ/นอกตาราง ⇒ ยังนับ) */;
     ok(ch.length === 0, `เปลี่ยน: ${ch.slice(0, 6).join(", ")}`);
-  });
-  await st("S-2", "ไม่มีค่าตั้งใหม่: src/lib/core/settings/ ไม่เปลี่ยน · ledger/TRIPS-DEFAULTS.md ไม่เปลี่ยน", () => {
+  }));
+  await st("S-2", "ℹ️ scope: ไม่มีค่าตั้งใหม่: src/lib/core/settings/ ไม่เปลี่ยน · ledger/TRIPS-DEFAULTS.md ไม่เปลี่ยน", () => scopeInfo("S-2", () => {
     const ch = changedOf(baseOf(), ["src/lib/core/settings", "ledger/TRIPS-DEFAULTS.md"]).filter((f) => !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f) && !fromW15Lane(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f) && !fromA14Lane(ROOT, f)); ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3): defs/trips.ts ของ T1.8 (ค่าเริ่ม/writeVia · ไม่มีคีย์ใหม่)
     ok(ch.length === 0, `เปลี่ยน: ${ch.slice(0, 6).join(", ")}`);
-  });
-  await st("S-3", `ไฟล์ src/ ที่แตะ ⊆ ขอบเขตของใบ (${OWN_FILES.map((f) => f.split("/").pop()).join(" · ")} · ${OWN_DIRS.join(" ")}) · ไม่แตะ modules/party · ไม่แก้ข้อสอบ scripts/qc-* (ยกเว้นไฟล์ของผู้เขียนข้อสอบ)`, () => {
+  }));
+  await st("S-3", `ℹ️ scope: ไฟล์ src/ ที่แตะ ⊆ ขอบเขตของใบ (${OWN_FILES.map((f) => f.split("/").pop()).join(" · ")} · ${OWN_DIRS.join(" ")}) · ไม่แตะ modules/party · ไม่แก้ข้อสอบ scripts/qc-* (ยกเว้นไฟล์ของผู้เขียนข้อสอบ)`, () => scopeInfo("S-3", () => {
     const base = baseOf();
     const out = changedOf(base, ["src"]).filter((f) => !OWN_FILES.includes(f) && !OWN_DIRS.some((d) => f.startsWith(d)) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f) && !fromA14Lane(ROOT, f) && !fromT16bLane(ROOT, f) /* ORACLE-EDIT T1.6b2 รอบ 1 (ถดถอยเลน · §9 ORACLE-EDIT ที่คาด): ไฟล์ของ T1.6b2 ในงบ b2 */); ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3)
     ok(out.length === 0, `แตะนอกขอบเขต: ${out.slice(0, 8).join(", ")}`);
     const qc = changedOf(base, ["scripts"]).filter((f) => /^scripts\/qc-/.test(f) && !ORACLE_FILES.includes(f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f) && !fromW15Lane(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT16bLane(ROOT, f) /* ORACLE-EDIT T1.6b1 รอบ 1 (ข.4) */ && !fromT19Lane(ROOT, f) && !fromA14Lane(ROOT, f)); // ORACLE-EDIT (T1.8a รอบ 3): ไฟล์ข้อสอบที่ผู้เขียนข้อสอบแก้ด้วย ORACLE-EDIT ในใบ T1.8 (T18_ORACLE)
     ok(qc.length === 0, `แก้ข้อสอบ: ${qc.slice(0, 6).join(", ")}`);
-  });
-  await st("S-4", `งบบรรทัดรวมของ src/ ≤ +${BUDGET.add}/−${BUDGET.del} (มติ G5) · capacity-core.ts ≤ +4/−2 (มติ G2)`, () => {
+  }));
+  await st("S-4", `ℹ️ scope: งบบรรทัดรวมของ src/ ≤ +${BUDGET.add}/−${BUDGET.del} (มติ G5) · capacity-core.ts ≤ +4/−2 (มติ G2)`, () => scopeInfo("S-4", () => {
     const base = baseOf();
     let add = 0, del = 0; const per: string[] = [];
     ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); 
@@ -606,7 +607,7 @@ try {
       return (x || 0) > lim.add || (y || 0) > lim.del;
     });
     ok(over.length === 0, `เกินงบรายไฟล์: ${over.map(([f, l]) => `${f} (≤ +${l.add}/−${l.del})`).join(" · ")}`);
-  });
+  }));
   groupLine("S");
 
   // ═══════════════ D1. SLOT_BUSY ═══════════════

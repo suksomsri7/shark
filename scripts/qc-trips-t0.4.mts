@@ -26,6 +26,7 @@ import { fromW14b2Lane } from "./trips-lane-w14b2.mjs"; import { fromW15Lane } f
 import { fromT16a2Lane } from "./trips-lane-t16a2.mjs"; // ORACLE-EDIT T1.6a2 (ผู้เขียนข้อสอบ · มติ a2-1 A5): ไฟล์ของใบ T1.6a2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ [a2] ของ T1.6 §1 + A5 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromT19Lane } from "./trips-lane-t19.mjs"; // ORACLE-EDIT T1.9a รอบ 1 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.9a บนเลน l3 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ T1.9 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromA14Lane } from "./trips-lane-a14.mjs"; // ORACLE-EDIT A1.4a1 รอบ 1 (ผู้เขียนข้อสอบ · มติ §11): ไฟล์ของใบ A1.4a1 บนเลน l4 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในตาราง/งบ §5.2 ของ A1.4 เท่านั้น (ตัวควบคุมในตัวช่วย)
+import { scopeInfo } from "./trips-scope-info.mjs"; // ledger/TRIPS-PROCESS-LEAN.md §2: ข้อขอบเขตเป็นข้อมูล
 import * as FX from "./trips-fixture.mjs";
 
 const LABEL = "qc-trips-t0.4";
@@ -466,7 +467,7 @@ try {
     ok(/FROM\s+"TripDeparture"[\s\S]{0,300}?FOR\s+UPDATE/i.test(c), "capacity.ts ไม่ล็อกแถวรอบ FOR UPDATE");
     ok(/pg_advisory_xact_lock\s*\(\s*hashtext\s*\(\s*'trips-holdcap:'/.test(c), "ไม่มี advisory lock ของเพดาน (§D.6)");
   });
-  await st("S-14", "ไม่แตะไฟล์ต้องห้ามเทียบ session/trips: prisma/ · core/settings/ · ไฟล์ของ T0.2/T0.3 · โมดูลเดิม · ข้อสอบ p0.1/t0.1–t0.4", () => {
+  await st("S-14", "ℹ️ scope: ไม่แตะไฟล์ต้องห้ามเทียบ session/trips: prisma/ · core/settings/ · ไฟล์ของ T0.2/T0.3 · โมดูลเดิม · ข้อสอบ p0.1/t0.1–t0.4", () => scopeInfo("S-14", () => {
     const base = git(["merge-base", "HEAD", "session/trips"]).trim();
     ok(base, "หา merge-base กับ session/trips ไม่ได้");
     const paths = ["prisma", "src/lib/core/settings", /* ORACLE-EDIT S-14 (ผู้คุม 12 พ.ย.): departures.ts ออกจากรายการ — มติข้อ 13 ให้แก้ doc comment ของสูตรสถานะ */ "src/lib/modules/trips/departures-core.ts", "src/lib/modules/trips/resources.ts", "src/lib/modules/trips/products.ts",
@@ -477,7 +478,7 @@ try {
     ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3): ไฟล์ของใบ T1.8 บนเลน (ในงบ §3) ไม่ใช่ของใบนี้
     const changedOurs = changed.filter((f) => !t16Allowed(f) && !fromT18Lane(ROOT, f) && !(fromW14b2Lane(ROOT, f) || fromW15Lane(ROOT, f)) && !fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f) && !fromA14Lane(ROOT, f)); // ORACLE-EDIT T1.6 (C9) + T1.8 รอบ 4: คงตัวอนุญาตทั้งสองใบ
     ok(changedOurs.length === 0, `แตะ: ${changedOurs.slice(0, 6).join(", ")}`);
-  });
+  }));
   groupLine("S");
 
   // ═══════════════ C. ฟังก์ชันบริสุทธิ์ ═══════════════
