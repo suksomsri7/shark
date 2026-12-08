@@ -17,6 +17,7 @@ import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import { changedOnlyByMainMerge, fromMainMerge } from "./trips-main-merge.mjs";
 import { AGENCY_BALANCE_DRIFT_SQL } from "./trips-agency-invariants.mjs";
 import { PRODUCT_RACHA, TRIPS_AS_OF } from "./trips-fixture.mjs";
+import { A15A4_FILES } from "./trips-lane-a15.mjs"; // ORACLE-EDIT A1.5a4 รอบ 1
 
 const LABEL = "qc-trips-a1.5a3b";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -106,6 +107,8 @@ const FORBIDDEN_A3B = [
 /** ไฟล์ในโฟลเดอร์ห้ามที่ใบอนุญาต (a3b ข้อ 7 · agent-money.ts ของ a2/a3) */
 const ALLOWED_A3B = [AM + "agent-book.ts", AM + "agent-side.ts", AM + "agent-money.ts"];
 const sha256h = (s: string) => createHash("sha256").update(s).digest("hex");
+/** เลขอ้างอิงที่ผ่าน referenceOk เสมอ (ตัวเลข ≥ 4 · ไม่ใช่รูปเบอร์โทร) — แก้ฟิกซ์เจอร์ที่สุ่มแล้วบางครั้งตัวเลขไม่ถึง 4 (REFERENCE_FORMAT) */
+const refDigits = () => `TRX-2026-${String(randomBytes(3).readUIntBE(0, 3) % 1_000_000).padStart(6, "0")}`;
 
 // ═══════════════ pg ═══════════════
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 30 });
@@ -523,7 +526,7 @@ try {
   const needRA = () => { const n = remitActionName(); if (!n) throw new AssertFail(`${NB}: trips/money-actions.ts ไม่มี action รับยอดส่งของเอเจนซี่ (เช่น recordAgencyRemittanceAction)${MACT.err ? ` (${MACT.err.slice(0, 80)})` : ""}`); return MACT.mod?.[n] as AnyFn; };
   const remitAct = async (k: string, bookingId: string, o: Rec = {}): Promise<Rec> => {
     const f = needRA(); const b = await bk(bookingId);
-    const input = { bookingId, expectedVersion: Number(b.version ?? 0), amountSatang: R0, tender: "TRANSFER", receivedAt: new Date(Date.now() - HOUR), reference: `TRX-A15D-${hex(3)}`, idempotencyKey: key("ra"), ...o };
+    const input = { bookingId, expectedVersion: Number(b.version ?? 0), amountSatang: R0, tender: "TRANSFER", receivedAt: new Date(Date.now() - HOUR), reference: refDigits(), idempotencyKey: key("ra"), ...o };
     try { return asRec(await inRequest(k, `/app/u/${UNIT_SLUG[uA]}/trips/bookings`, () => f(UNIT_SLUG[uA], input))) ?? { ok: "NONE" }; } catch (e) { return { ok: "THROW", e: errMsg(e), digest: String(asRec(e)?.digest ?? "") }; }
   };
 
@@ -538,7 +541,7 @@ try {
   const srcFiles = (dir: string): string[] => { const d = join(ROOT, dir); return existsSync(d) ? readdirSync(d, { recursive: true }).map(String).filter((f) => /\.(ts|tsx)$/.test(f)).map((f) => `${dir}/${f}`) : []; };
   const BOOK = AM + "agent-book.ts", SIDE = AM + "agent-side.ts";
   await st("S-1", `[code] ไฟล์ต้องห้ามของ a3b (ใบสรุป "ห้ามแตะ") ไม่เปลี่ยน เทียบ merge-base ${BASE.slice(0, 9)}: trips/{state capacity* quota pricing* snapshot booking-core booking-view-core refund late-payment} · platform/** · agency/ (ยกเว้น agent-book.ts agent-side.ts · agent-money.ts ของ a2/a3) · prisma/** · src/app src/components src/messages — ไฟล์ของ a3 ที่ผู้สร้าง r2 แก้บนเลนเดียวกันแยกไม่ได้ (ไม่นับ)`, () => {
-    ok(BASE, "ไม่มี session/trips"); const bad = changedFiles(FORBIDDEN_A3B).filter((f) => !ALLOWED_A3B.includes(f));
+    ok(BASE, "ไม่มี session/trips"); const bad = changedFiles(FORBIDDEN_A3B).filter((f) => !ALLOWED_A3B.includes(f) && !A15A4_FILES.includes(f)); /* ORACLE-EDIT A1.5a4 รอบ 1 */
     ok(bad.length === 0, `แตะ: ${bad.slice(0, 6).join(", ")}`);
   });
   await st("S-2", "[code] agency/agent-book.ts มี · ส่งออก confirmAgentBooking myMoney ทาง agent-side.ts เท่านั้น (ไม่อยู่บน agency/index.ts · ไม่อยู่บน facade trips) · agent-book ไม่ import agent-side · ไม่ใช้ prisma ดิบ", async () => {

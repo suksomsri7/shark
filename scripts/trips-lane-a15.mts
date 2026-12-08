@@ -41,7 +41,11 @@ export const A15A3_FILES: readonly string[] = [
 ];
 /** ไฟล์ของรอบ a3b (ผู้สร้าง a3b r1 · 5d6ea0007) — ORACLE-EDIT A1.5a3b รอบ 1: ข้อขอบเขตของ a1/a2/a3 รู้จักไฟล์เหล่านี้ (ใช้กรองเท่านั้น) */
 export const A15A3B_FILES: readonly string[] = [
-  A + "agent-book.ts", A + "agent-side.ts", T + "agency-booking.ts", T + "booking-screens.ts", T + "cancel-departure.ts", T + "index.ts", T + "manifest.ts", T + "money-actions.ts", T + "money.ts", T + "notify.ts", T + "report-core.ts", "scripts/fitness.mts",
+  A + "agent-book.ts", A + "agent-side.ts", T + "agency-booking.ts", T + "booking-screens.ts", T + "cancel-departure.ts", T + "index.ts", T + "manifest.ts", T + "money-actions.ts", T + "money.ts", T + "notify.ts", T + "report-core.ts", "scripts/fitness.mts", T + "agency-collect-core.ts", T + "notify-core.ts", // ORACLE-EDIT A1.5a4 รอบ 1: ไฟล์ของ a3b r2
+];
+/** ไฟล์ของรอบ a4 (ผู้สร้าง a4 · 55715fa9d) — ORACLE-EDIT A1.5a4 รอบ 1: ข้อขอบเขตของ a1/a2/a3/a3b รู้จักไฟล์เหล่านี้ (ใช้กรองเท่านั้น) */
+export const A15A4_FILES: readonly string[] = [
+  T + "agency-cancel.ts", T + "cancel-departure-core.ts", T + "cancel-departure.ts", T + "index.ts", T + "quota.ts", "prisma/migrations/20270204000000_trips_a15a4/migration.sql",
 ];
 /** ไฟล์ข้อสอบ/ตัวช่วยข้อสอบที่แก้ด้วย ORACLE-EDIT ระหว่างใบ A1.5 (ไม่ใช่โค้ดของผู้สร้าง · ใบ §2.4) */
 export const A15_ORACLE: readonly string[] = [

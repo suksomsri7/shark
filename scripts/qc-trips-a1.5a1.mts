@@ -23,7 +23,7 @@ import { isDeepStrictEqual } from "node:util";
 import pg from "pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import { changedOnlyByMainMerge, fromMainMerge } from "./trips-main-merge.mjs";
-import { A15A2_FILES, A15A3_FILES, A15A3B_FILES, A15_CORE, A15_FILES, A15_MIGRATION, A15_ORACLE, A15_WRITER, a15ControlOk } from "./trips-lane-a15.mjs";
+import { A15A2_FILES, A15A3_FILES, A15A3B_FILES, A15A4_FILES, A15_CORE, A15_FILES, A15_MIGRATION, A15_ORACLE, A15_WRITER, a15ControlOk } from "./trips-lane-a15.mjs";
 import { AGENCY_BALANCE_DRIFT_SQL } from "./trips-agency-invariants.mjs";
 
 const LABEL = "qc-trips-a1.5a1";
@@ -531,7 +531,7 @@ try {
   const writerSrc = () => { const s = src(A15_WRITER); if (!s) throw new AssertFail(`${NB}: ไม่มี ${A15_WRITER}`); return s; };
   await st("S-1", `[code] ไฟล์ที่แตะ (prisma/ src/ scripts/) ⊆ ตาราง a1 (§2.6) + ข้อสอบ ORACLE-EDIT (เทียบ merge-base ${BASE.slice(0, 9)}) · งบบรรทัดพิมพ์เป็นข้อมูล (TRIPS-PROCESS-LEAN §2)`, () => {
     ok(BASE, "ไม่มี session/trips"); ok(a15ControlOk(ROOT), "ตัวควบคุมตัวช่วยเลน");
-    const allowed = new Set([...[...A15_FILES, ...A15A2_FILES].flatMap(([fs]) => [...fs]), ...A15A3_FILES, ...A15A3B_FILES]); /* ORACLE-EDIT A1.5a3b รอบ 1 · ORACLE-EDIT A1.5a3 รอบ 1: ไฟล์ a3 อยู่บนเลนเดียวกัน */ // รอบ a2 อยู่บนเลนเดียวกัน (ตาราง a2 §2.6 + มติ §14 ข้อ 10)
+    const allowed = new Set([...[...A15_FILES, ...A15A2_FILES].flatMap(([fs]) => [...fs]), ...A15A3_FILES, ...A15A3B_FILES, ...A15A4_FILES]); /* ORACLE-EDIT A1.5a4 รอบ 1 */ /* ORACLE-EDIT A1.5a3b รอบ 1 · ORACLE-EDIT A1.5a3 รอบ 1: ไฟล์ a3 อยู่บนเลนเดียวกัน */ // รอบ a2 อยู่บนเลนเดียวกัน (ตาราง a2 §2.6 + มติ §14 ข้อ 10)
     const bad = changedFiles(["prisma", "src", "scripts", "next.config.ts", "package.json"]).filter((f) => !allowed.has(f) && !A15_ORACLE.includes(f));
     ok(bad.length === 0, `แตะไฟล์นอกขอบเขต: ${bad.slice(0, 6).join(", ")}`);
     // TRIPS-PROCESS-LEAN §2: งบบรรทัด = ข้อมูล ไม่ใช่ด่าน (พิมพ์อย่างเดียว)
@@ -540,7 +540,7 @@ try {
     INFO.push(`S-1 งบบรรทัด (ข้อมูล): ${bud.join(" · ")}`);
   });
   await st("S-2", "[code] ไฟล์ห้ามแตะ §5.2 + ไฟล์ของรอบ a2–a4 (booking · cancel-departure · money · agency/* · permissions · labels · จอ · prisma อื่น · ฟิกซ์เจอร์) ไม่เปลี่ยน", () => {
-    const bad = changedFiles(FORBIDDEN).filter((f) => !A15A3_FILES.includes(f) && !A15A3B_FILES.includes(f)); /* ORACLE-EDIT A1.5a3b รอบ 1 */ /* ORACLE-EDIT A1.5a3 รอบ 1: ไฟล์ของรอบ a3 ไม่นับ */ ok(bad.length === 0, `แตะ: ${bad.slice(0, 6).join(", ")}`);
+    const bad = changedFiles(FORBIDDEN).filter((f) => !A15A3_FILES.includes(f) && !A15A3B_FILES.includes(f) && !A15A4_FILES.includes(f)); /* ORACLE-EDIT A1.5a3b รอบ 1 · ORACLE-EDIT A1.5a4 รอบ 1 */ /* ORACLE-EDIT A1.5a3 รอบ 1: ไฟล์ของรอบ a3 ไม่นับ */ ok(bad.length === 0, `แตะ: ${bad.slice(0, 6).join(", ")}`);
   });
   const WRITE_SQL = /(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+"(AgentLedgerEntry|AgentBalance)"/;
   const ORM_LEDGER = /\bagentLedgerEntry\s*\.\s*(create|createMany|createManyAndReturn|update|updateMany|upsert|delete|deleteMany)\s*\(/;
@@ -598,7 +598,7 @@ try {
     const body = s.replace(/--[^\n]*/g, "").replace(/\s+/g, " ");
     const miss = MIG_MUST.filter((r) => !r.test(body)); ok(miss.length === 0, `ขาด: ${miss.map((r) => r.source.slice(0, 60)).join(" | ")}`);
     ok(!/\bDROP\b|\bUPDATE\s+"|\bDELETE\b|NOT VALID|CONCURRENTLY|ALTER COLUMN|SET NOT NULL/i.test(body), "มีคำสั่งนอก §2.1");
-    eq(changedFiles(["prisma/migrations"]).filter((f) => f !== A15_MIGRATION), [], "migration อื่น");
+    eq(changedFiles(["prisma/migrations"]).filter((f) => f !== A15_MIGRATION && !A15A4_FILES.includes(f)), [], "migration อื่น"); /* ORACLE-EDIT A1.5a4 รอบ 1: migration ของรอบ a4 (ตารางเลน) */
   });
   await st("S-10", "[code] agency.prisma model AgentLedgerEntry: tender/reference/reasonCode String? · receivedAt DateTime? · ไม่มี Json · คอมเมนต์ SQL มือระบุ CHECK 8 ชื่อ + ดัชนี docs_pending", () => {
     const ag = read("prisma/schema/agency.prisma"); const m = /model AgentLedgerEntry \{([\s\S]*?)\n\}/.exec(ag); ok(m, "หา model ไม่เจอ");

@@ -23,8 +23,8 @@ import { BookingAbort, casStatus } from "./booking";
 import { bookingColumnsFromSnapshot, seatsOfSnapshot, type SnapshotShape } from "./booking-core";
 import { cancellationOf } from "./agent-ledger-core";
 import { postBookingLedgerInTx } from "./agent-ledger";
-import { holdRequestHash, parseCtx, returnSoldInTx, sellFail, type Ctx, type Failure, type Gate, type Tx } from "./capacity";
-import { gateOf, runTx } from "./capacity-service";
+import { holdRequestHash, parseCtx, returnSoldInTx, sellFail, type CapacityPolicies, type Ctx, type Failure, type Gate, type Tx } from "./capacity";
+import { gateOf, loadCapacityPolicies, runTx } from "./capacity-service";
 import { lockDeparturesInTx, returnAllotSeatsInTx } from "./quota";
 import { releasePromoInTx } from "./promo";
 import { snapshotValue, type TripsBookingSnapshot } from "./snapshot";
@@ -44,6 +44,8 @@ export const AGENCY_CANCEL_TEXT = {
   },
   DEPARTURE_STARTED: { th: "รอบนี้ออกเดินทางแล้ว ยกเลิกด้วยเหตุจากลูกค้าไม่ได้", en: "The trip has started; customer-reason cancellation is closed" },
   REASON_KIND_ON_CANCELLED_DEPARTURE: { th: "รอบที่ร้านยกเลิกแล้วต้องใช้เหตุจากร้านหรือภายนอก", en: "Use a shop or external reason for a shop-cancelled departure" },
+  CANCELLATION_CHANGED: { th: "ยอดยกเลิกเปลี่ยนจากที่เสนอไว้ — ดูยอดใหม่แล้วยืนยันอีกครั้ง", en: "The cancellation amount changed since the quote — review the new amount and confirm again" },
+  ALREADY_CANCELLED: { th: "การจองนี้ถูกยกเลิกแล้ว", en: "This booking is already cancelled" },
   COMMISSION_STATE: { th: "สถานะค่าคอมมิชชันของการจองนี้เปลี่ยนแล้ว ยกเลิกทางนี้ไม่ได้", en: "The commission of this booking is no longer pending" },
 } as const;
 const failText = (code: Failure["code"], reason: keyof typeof AGENCY_CANCEL_TEXT): Failure => sellFail(code, { reason }, AGENCY_CANCEL_TEXT[reason].th);
@@ -53,6 +55,8 @@ function abortText(code: Failure["code"], reason: keyof typeof AGENCY_CANCEL_TEX
   throw e;
 }
 const NF = (): Failure => sellFail("NOT_FOUND");
+/** r2 m-3: การจองเอเจนซี่ของร้านนี้ที่ยกเลิกแล้ว (คีย์ใหม่/QUOTE) ⇒ STATE_CONFLICT ALREADY_CANCELLED · อื่นที่ไม่ใช่ของทางนี้ ⇒ NOT_FOUND */
+const goneOrNF = (b: BookingRow | undefined): Failure => (b && b.collectMode === "AGENT" && b.agentAccountId !== null && b.status === "CANCELLED" ? failText("STATE_CONFLICT", "ALREADY_CANCELLED") : NF());
 
 const INPUT = z.strictObject({
   bookingId: z.string().trim().min(1).max(128),
@@ -61,6 +65,8 @@ const INPUT = z.strictObject({
   reason: z.string().trim().min(1).max(120),
   expectedVersion: z.number().int().min(0).optional(),
   idempotencyKey: z.string().regex(/^[A-Za-z0-9_:.-]{8,100}$/).optional(),
+  /** r2 m-1: ยอดมีเครื่องหมายจาก QUOTE — EXECUTE ต้องส่ง · ยอดใต้ล็อกต่าง ⇒ PRICE_CHANGED ไม่เขียน */
+  expectedCancellationSatang: z.number().int().min(-2_147_483_647).max(2_147_483_647).optional(),
 });
 type In = z.infer<typeof INPUT>;
 export type AgencyCancelQuote = { refundBp: number; cancellationSatang: number; keepSatang: number; commissionClawSatang: number; seatsBack: { allot: number; public: number }; warnings: string[] };
@@ -169,6 +175,9 @@ export async function cancelAgencyBooking(ctx: unknown, input: unknown): Promise
   const p = INPUT.safeParse(input);
   if (!p.success) return sellFail("VALIDATION", { fields: [...new Set(p.error.issues.map((i) => i.path.join(".")))].slice(0, 5) });
   const v = p.data;
+  // r2 m-1 m-3: EXECUTE ต้องมีคีย์กันซ้ำ + ยอดที่ QUOTE แสดง
+  if (v.mode === "EXECUTE" && v.idempotencyKey === undefined) return sellFail("VALIDATION", { field: "idempotencyKey", fields: ["idempotencyKey"] });
+  if (v.mode === "EXECUTE" && v.expectedCancellationSatang === undefined) return sellFail("VALIDATION", { field: "expectedCancellationSatang", fields: ["expectedCancellationSatang"] });
   if (!(await canApprove(c))) return sellFail("FORBIDDEN");
   const g = await gateOf(c);
   if (!g) return NF();
@@ -178,7 +187,7 @@ export async function cancelAgencyBooking(ctx: unknown, input: unknown): Promise
   const b = await readBooking(db, g, v.bookingId, false);
   if (!isOurs(b)) {
     const rp = v.mode === "EXECUTE" && b && b.collectMode === "AGENT" && b.agentAccountId !== null ? await replayOf(db, g, b.id, keyHash, bodyHash) : null;
-    return rp ?? NF();
+    return rp ?? goneOrNF(b);
   }
   if (v.mode === "EXECUTE") {
     const rp = await replayOf(db, g, b.id, keyHash, bodyHash);
@@ -193,18 +202,21 @@ export async function cancelAgencyBooking(ctx: unknown, input: unknown): Promise
     const plan = await planOf(db, g, c, b, d, v.reasonKind);
     return "ok" in plan ? plan : { ok: true, value: plan.quote };
   }
-  const r = await runTx(g, (tx) => executeTx(tx, g, c, v, keyHash, bodyHash));
+  // r2 m-2: ค่าตั้งความจุก่อนเปิด tx (แบบ refund.ts executeTripRefund) ⇒ ที่คืนสาธารณะเสนอรายการรอใน tx เดียวกัน
+  const pol = await loadCapacityPolicies({ tenantId: g.tenantId, unitId: g.unitId, channel: c.channel, actor: c.actor, now: c.clock.now }, { departureIds: [b.departureId] });
+  const policies = pol.ok ? pol.value : undefined;
+  const r = await runTx(g, (tx) => executeTx(tx, g, c, v, keyHash, bodyHash, policies));
   if (r.ok) return r.value;
   const reason = typeof r.details?.reason === "string" ? r.details.reason : "";
   return reason in AGENCY_CANCEL_TEXT ? { ...r, messageTh: AGENCY_CANCEL_TEXT[reason as keyof typeof AGENCY_CANCEL_TEXT].th } : r;
 }
 
-async function executeTx(t: Tx, g: Gate, c: Ctx, v: In, keyHash: string | null, bodyHash: string): Promise<SellResult<AgencyCancelValue>> {
+async function executeTx(t: Tx, g: Gate, c: Ctx, v: In, keyHash: string | null, bodyHash: string, policies: CapacityPolicies | undefined): Promise<SellResult<AgencyCancelValue>> {
   await lockMoneyKey(t, "refund", v.bookingId); // 0
   const b0 = await readBooking(t, g, v.bookingId, false);
   if (!isOurs(b0)) {
     const rp = b0 ? await replayOf(t, g, b0.id, keyHash, bodyHash) : null;
-    return rp ?? NF();
+    return rp ?? goneOrNF(b0);
   }
   const sc: SellCtx = { tenantId: g.tenantId, unitId: g.unitId, channel: c.channel, actor: c.actor, now: c.clock.now };
   const lk = await lockDeparturesInTx(t, sc, { departureIds: [b0.departureId] }); // 1a
@@ -214,7 +226,7 @@ async function executeTx(t: Tx, g: Gate, c: Ctx, v: In, keyHash: string | null, 
     await t.$queryRaw`SELECT "id" FROM "AgentAllotment" WHERE "id" = ANY(${allot0.map((a) => a.allotmentId)}::text[]) AND "tenantId" = ${g.tenantId} AND "slotId" = ${b0.departureId} ORDER BY "id" FOR UPDATE`; // 1b
   }
   const b = await readBooking(t, g, b0.id, true); // 2b
-  if (!isOurs(b) || b.departureId !== b0.departureId) return NF();
+  if (!isOurs(b) || b.departureId !== b0.departureId) return goneOrNF(b);
   if (v.expectedVersion !== undefined && v.expectedVersion !== b.version) return sellFail("STATE_CONFLICT");
   const d = await readDep(t, g, b.departureId);
   if (!d) return NF();
@@ -222,6 +234,10 @@ async function executeTx(t: Tx, g: Gate, c: Ctx, v: In, keyHash: string | null, 
   if (pf) throw Object.assign(new BookingAbort(pf.code, pf.details), { messageTh: pf.messageTh });
   const plan = await planOf(t, g, c, b, d, v.reasonKind);
   if ("ok" in plan) throw new BookingAbort(plan.code, plan.details);
+  // r2 m-1: ยอดใต้ล็อกต้องเท่ายอดที่ QUOTE แสดง (เช่น ข้ามขั้นตารางคืนเงินตอนเที่ยงคืน) · ต่าง ⇒ PRICE_CHANGED พร้อมใบเสนอใหม่ · ยังไม่เขียนอะไร
+  if (plan.quote.cancellationSatang !== v.expectedCancellationSatang) {
+    throw Object.assign(new BookingAbort("PRICE_CHANGED", { reason: "CANCELLATION_CHANGED", quote: plan.quote }), { messageTh: AGENCY_CANCEL_TEXT.CANCELLATION_CHANGED.th });
+  }
   const agent = b.agentAccountId;
   // ที่นั่ง: โควตา (5b/5c · ล็อกเดิม) → สาธารณะ
   for (const a of plan.allot) {
@@ -230,7 +246,7 @@ async function executeTx(t: Tx, g: Gate, c: Ctx, v: In, keyHash: string | null, 
   }
   const nPublic = plan.seats - plan.allot.reduce((n, a) => n + a.qty, 0);
   if (nPublic > 0) {
-    const rr = await returnSoldInTx(t, sc, { departureId: b.departureId, qty: nPublic });
+    const rr = await returnSoldInTx(t, sc, { departureId: b.departureId, qty: nPublic }, policies); // r2 m-2: เสนอรายการรอ (returnCoreTx → offerNextInTx · ทางเดียวกับ refund.ts) · ที่คืนเข้าโควตาไม่เสนอ
     if (!rr.ok) throw new BookingAbort(rr.code, rr.details);
   }
   const version = await casStatus(t, g, b.id, "CONFIRMED", "CANCELLED", b.version, c.clock.iso, v.reason); // 2b (ภายใน · ไม่ผ่าน transitionBookingInTx)

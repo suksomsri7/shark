@@ -46,3 +46,13 @@
 
 ## ผลรัน
 `/root/trips-runs/l4-a15a4-b1/summary.txt`
+
+## หมายเหตุเพิ่ม r1
+- t1.6 P-5 ตรึง CANCEL_OUTCOMES 5 ค่า — ใบ a4 ข้อ 3 + a4 MG-3 บังคับเพิ่ม AGENCY_SETTLED ⇒ ต้อง ORACLE-EDIT (ค่าคงที่ ไม่ใช่พฤติกรรม)
+
+## r2 (ผู้ตรวจ MERGE WITH DEBTS · m-1 m-2 m-3)
+- m-1 agency-cancel.ts:180 EXECUTE ต้องมี `expectedCancellationSatang` (ไม่มี ⇒ VALIDATION details.field) · :238 ยอดใต้ล็อก (หลัง 2b · ก่อนคืนที่นั่ง/เขียนใด) ≠ ยอดที่ส่ง ⇒ PRICE_CHANGED reason CANCELLATION_CHANGED + `details.quote` ใบเสนอใหม่ + ข้อความไทย (:47)
+- m-2 agency-cancel.ts:206 `loadCapacityPolicies` ก่อนเปิด tx (แบบ refund.ts executeTripRefund :793) · :249 `returnSoldInTx(…, policies)` ⇒ returnCoreTx → offerNextInTx ทางเดียวกับคืนเงินการจองตรง · ที่คืนเข้าโควตา (returnAllotSeatsInTx) ไม่เสนอ
+- m-3 :179 EXECUTE ต้องมี `idempotencyKey` (ไม่มี ⇒ VALIDATION details.field) · :59 `goneOrNF` — การจองเอเจนซี่ของร้านนี้ที่ CANCELLED แล้ว (คีย์ใหม่ หรือ QUOTE) ⇒ STATE_CONFLICT ALREADY_CANCELLED + ข้อความไทย (:48) · ตรง/ร้านอื่น/ไม่มี/HOLD ⇒ NOT_FOUND เดิม · คีย์เดิม ⇒ replayed เดิม
+- หนี้: ป้าย AGENCY_SETTLED บนจอ (รอบจอ) · คอมฯ ที่ไม่ใช่ PENDING ขวางการยกเลิก (A1.7)
+- ผลรัน: `/root/trips-runs/l4-a15a4-b2/summary.txt`

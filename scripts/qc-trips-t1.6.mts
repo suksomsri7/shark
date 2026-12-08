@@ -795,9 +795,9 @@ try {
     eq([f("PENDING", NOW), f("PENDING", addMs(end, 1)), f("REFUND", addMs(end, DAY)), f("NO_MONEY", addMs(end, DAY)), f("PENDING", end)],
       [["PENDING", false], ["PENDING", true], ["REFUND", false], ["NO_MONEY", false], ["PENDING", false]], "ผล");
   });
-  await st("P-5", "[บริสุทธิ์] ค่าคงที่: CANCEL_KINDS = EXTERNAL MIN_NOT_MET SHOP_FAULT · CANCEL_OUTCOMES = PENDING MOVED REFUND NO_MONEY AGENCY_MONEY_HELD · CONSENT_CHANNELS = PHONE LINE EMAIL IN_PERSON AGENT (ตรงกับ CHECK ของ migration)", () => {
+  await st("P-5", "[บริสุทธิ์] ค่าคงที่: CANCEL_KINDS = EXTERNAL MIN_NOT_MET SHOP_FAULT · CANCEL_OUTCOMES = PENDING MOVED REFUND NO_MONEY AGENCY_MONEY_HELD AGENCY_SETTLED (ORACLE-EDIT A1.5a4 รอบ 1 · มติ a4 · migration 20270204000000) · CONSENT_CHANNELS = PHONE LINE EMAIL IN_PERSON AGENT (ตรงกับ CHECK ของ migration)", () => {
     const t = needTrips();
-    eq([t.CANCEL_KINDS, t.CANCEL_OUTCOMES, t.CONSENT_CHANNELS], [["EXTERNAL", "MIN_NOT_MET", "SHOP_FAULT"], ["PENDING", "MOVED", "REFUND", "NO_MONEY", "AGENCY_MONEY_HELD"], ["PHONE", "LINE", "EMAIL", "IN_PERSON", "AGENT"]], "ค่า");
+    eq([t.CANCEL_KINDS, t.CANCEL_OUTCOMES, t.CONSENT_CHANNELS], [["EXTERNAL", "MIN_NOT_MET", "SHOP_FAULT"], ["PENDING", "MOVED", "REFUND", "NO_MONEY", "AGENCY_MONEY_HELD", "AGENCY_SETTLED"], ["PHONE", "LINE", "EMAIL", "IN_PERSON", "AGENT"]], "ค่า"); /* ORACLE-EDIT A1.5a4 รอบ 1: เดิม 5 ค่า */
   });
   groupLine("P");
 
