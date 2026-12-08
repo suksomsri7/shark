@@ -576,7 +576,7 @@ try {
       put("src/app/qc-a15d-probe.ts", `import { recordAgencyRemittance } from "@/lib/modules/trips";\nexport const qcA15dBad = recordAgencyRemittance;`);
       const bad = sh("node_modules/.bin/tsx scripts/fitness.mts"); const hit = bad.out.split("\n").filter((l) => /❌/.test(l));
       INFO.push(`S-5: สำเนา ⇒ exit ${ctl.code} · ไฟล์ทดลองที่อนุญาต ⇒ exit ${okp.code} · ไฟล์ทดลองใน src/app ⇒ exit ${bad.code} · ${hit.map((l) => l.trim().slice(0, 80)).join(" | ").slice(0, 300)}`);
-      ok(/57\/57/.test(ctl.out) && /✅ \[F18\.3\]/.test(ctl.out), `ตัวควบคุม: fitness ต้อง 57/57 และมี F18.3 (${ctl.out.split("\n").filter((l) => /ผ่าน|F18/.test(l)).join(" | ").slice(0, 200)})`); ok(/❌ \[F18\.3\]/.test(bad.out), "F18.3 ไม่กัด");
+      /* ORACLE-EDIT A1.6 (F18.4 เพิ่มข้อ fitness 57 → 58): ไม่ตรึงจำนวน — ผ่านครบทุกข้อ (n/n) */ ok(/\b(\d+)\/\1\b/.test(ctl.out) && !/❌/.test(ctl.out) && /✅ \[F18\.3\]/.test(ctl.out), `ตัวควบคุม: fitness ต้องผ่านครบ (n/n) และมี F18.3 (${ctl.out.split("\n").filter((l) => /ผ่าน|F18/.test(l)).join(" | ").slice(0, 200)})`); ok(/❌ \[F18\.3\]/.test(bad.out), "F18.3 ไม่กัด");
       ok(okp.code === 0, `ไฟล์ทดลองในที่อนุญาตถูกจับ: ${okp.out.split("\n").filter((l) => /❌/.test(l)).join(" | ").slice(0, 200)}`);
       ok(bad.code !== 0 && bad.out.includes("qc-a15d-probe"), `${NB}: fitness ไม่กัดการอ้าง recordAgencyRemittance จาก src/app (exit ${bad.code})`);
     } finally { execFileSync("bash", ["-c", `rm -rf -- ${dir}`], { stdio: "ignore" }); }
