@@ -29,6 +29,8 @@ const VALUE_MAX = 700;
 const INT_RE = /^[0-9]{1,12}$/;
 const B64U_RE = /^[A-Za-z0-9_-]+$/;
 
+/** เวลาปัจจุบันเป็นวินาที (route ใต้ /book ไม่อ่านนาฬิกาเอง) */
+export const embedNowSec = (): number => Math.floor(Date.now() / 1000);
 export const embedPassCookieName = (slug: string): string => `__Host-tep-${slug}`;
 
 /** origin ที่ใส่หัวได้: รูป `https://host` ตัวเล็ก ไม่มีพอร์ต/path และ URL อ่านแล้วได้ origin เดิมตรงตัว */

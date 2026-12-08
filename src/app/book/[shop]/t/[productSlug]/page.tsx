@@ -18,7 +18,7 @@ import { bookSelectHref, selectionQuery } from "@/lib/platform/trips-book-core";
 import { bookLiveRefOf, bookLiveSig } from "@/lib/platform/trips-public";
 import { bookHref, bookLiveDepartMs, bookLiveHref, bookSeatsRequested } from "@/lib/platform/trips-public-core";
 import { startBookHoldAction } from "../../actions";
-import { EMBED_HEADER, embedOriginShape } from "@/lib/platform/trips-embed-pass"; // TRIPS W3.1 ▸ M9 ช่อง EMBED ◂
+import { EMBED_HEADER, embedOriginShape } from "@/lib/platform/trips-public"; // TRIPS W3.1 ▸ M9 ช่อง EMBED ◂
 
 export const dynamic = "force-dynamic";
 

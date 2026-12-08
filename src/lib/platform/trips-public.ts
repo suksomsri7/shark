@@ -646,6 +646,9 @@ export async function openBookProduct(
 }
 
 // ═══════════════ TRIPS W3.1 ▸ ทางเข้าเฟรมฝัง (ใบ W3.1 M3 · มติผู้คุมรอบ 1 N8) ◂ ═══════════════
+// หน้า/route ใต้ src/app/book import ได้เฉพาะ trips-public(-core) (กติกา W1.1 S-4) ⇒ ส่งต่อตัวช่วยบัตรฝัง/ข้อความหน้าแจ้งจากที่นี่
+export { EMBED_HEADER, embedNowSec, embedOriginShape, embedPassSetCookie, embedTargetOf, issueEmbedPass } from "./trips-embed-pass";
+export { EMBED_BLOCKED_HTML } from "./trips-embed-script";
 /**
  * ฝังได้ไหม: ไม่รู้ว่าใคร ⇒ ไม่ · ร้าน/สินค้าไม่พบ ⇒ ถังเดา (miss) แล้วไม่ · ด่านอ่านของร้านไม่ผ่าน ⇒ ไม่ · แล้วจึงอ่านนโยบาย
  * มีสินค้า ⇒ นโยบายของหน่วยของสินค้านั้น · ไม่มี (หน้าร้าน) ⇒ หน่วยทัวร์ใดของร้านที่อนุญาต origin นี้ · ผลไม่ผ่านไม่บอกเหตุ (รูปเดียว)
