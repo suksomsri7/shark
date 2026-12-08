@@ -57,8 +57,18 @@ const record = (id: string, name: string, res: Res, why: string) => {
   const icon = res === "PASS" ? "✅" : res === "FAIL" ? "❌" : res === "NOTBUILT" ? "🚧" : "⏭️ ";
   console.log(`  ${icon} [${id}] ${name}${res !== "PASS" && why ? ` — ${res === "NOTBUILT" ? "ยังไม่สร้าง: " : ""}${why}` : ""}`);
 };
+// ORACLE-EDIT W3.2a รอบตรวจซ้ำ: unhandled rejection/exception ⇒ ข้อที่กำลังรันแดง (ไม่ให้โพรเซสตายก่อนลบฟิกซ์เจอร์)
+const UNHANDLED: string[] = [];
+process.on("unhandledRejection", (e) => { UNHANDLED.push(`unhandledRejection: ${errMsg(e)}`); });
+process.on("uncaughtException", (e) => { UNHANDLED.push(`uncaughtException: ${errMsg(e)}`); });
 const st = async (id: string, name: string, fn: () => unknown | Promise<unknown>) => {
-  try { await fn(); record(id, name, "PASS", ""); } catch (e) {
+  const u0 = UNHANDLED.length;
+  try {
+    await fn();
+    await new Promise((r) => setImmediate(r));
+    if (UNHANDLED.length > u0) throw new AssertFail(`เกิด ${UNHANDLED.slice(u0).join(" · ")}`);
+    record(id, name, "PASS", "");
+  } catch (e) {
     record(id, name, e instanceof NotBuilt ? "NOTBUILT" : "FAIL", e instanceof AssertFail || e instanceof NotBuilt ? e.message : `throw: ${errMsg(e)}`);
   }
 };
@@ -93,6 +103,9 @@ const near = (act: unknown, exp: number, what: string, tol = 3000) => ok(typeof 
 // ═══════════════ กับดักเครือข่าย (ทั้งโพรเซส · ก่อน import โค้ดแอป) ═══════════════
 type NetHit = { kind: string; target: string };
 const NET: NetHit[] = [];
+/** Q-8: ตัวแทน dns.lookup ระดับโมดูลต่อชื่อ (ตอบ IP ที่กำหนด แทนการบล็อก) + ชื่อที่ปล่อย https.request ผ่านถึงชั้น socket (ORACLE-EDIT W3.2a รอบตรวจซ้ำ) */
+const LOOKUP_OVERRIDE = new Map<string, string>();
+const HTTPS_PASS = new Set<string>();
 const ALLOW = new Set<string>(["localhost", "127.0.0.1", "::1"]);
 for (const k of ["DATABASE_URL", "DIRECT_URL"]) { try { const h = new URL(String(process.env[k] ?? "")).hostname.toLowerCase(); if (h) ALLOW.add(h); } catch { /* */ } }
 const allowedHost = (h: unknown) => typeof h === "string" && ALLOW.has(h.toLowerCase().replace(/^\[|\]$/g, ""));
@@ -108,6 +121,13 @@ function installNetTrap(): void {
   const origLookup = D.lookup as AnyFn;
   D.lookup = function (this: unknown, host: unknown, ...rest: unknown[]) {
     if (allowedHost(host)) return origLookup.call(this, host, ...rest);
+    const ov = LOOKUP_OVERRIDE.get(String(host));
+    if (ov !== undefined) {
+      NET.push({ kind: "dns.lookup(override)", target: String(host) });
+      const cb = rest[rest.length - 1]; const o = R(rest[0]); const fam = ov.includes(":") ? 6 : 4;
+      if (typeof cb === "function") process.nextTick(() => (o.all ? (cb as AnyFn)(null, [{ address: ov, family: fam }]) : (cb as AnyFn)(null, ov, fam)));
+      return undefined;
+    }
     NET.push({ kind: "dns.lookup", target: String(host) });
     const cb = rest[rest.length - 1];
     if (typeof cb === "function") process.nextTick(() => (cb as AnyFn)(trapErr("ENOTFOUND"), undefined));
@@ -135,6 +155,7 @@ function installNetTrap(): void {
         const h = hostOfReqArgs(a);
         if (allowedHost(h)) return orig.apply(this, a);
         NET.push({ kind: `${nm}.${fnName}`, target: h });
+        if (HTTPS_PASS.has(h)) return orig.apply(this, a);
         throw trapErr("ECONNREFUSED");
       };
     }
@@ -203,7 +224,13 @@ appPool.on("connect", (client: pg.PoolClient) => {
   const cl = client as unknown as Rec; const orig = (cl.query as AnyFn).bind(client);
   cl.query = (...a: unknown[]) => {
     const x = a[0]; const sql = typeof x === "string" ? x : String(R(x).text ?? "");
-    if (FAIL_SQL && FAIL_SQL.test(sql)) return Promise.reject(Object.assign(new Error("qc-injected failure"), { code: "XX000" }));
+    if (FAIL_SQL && FAIL_SQL.test(sql)) {
+      // ORACLE-EDIT W3.2a รอบตรวจซ้ำ (ผู้สร้างรายงาน · จริง): pool.query ของ pg เรียก client.query(text, values, callback) แบบ callback ⇒ ต้องตอบทาง callback (เดิม Promise.reject = unhandled rejection โพรเซสตาย)
+      const err = Object.assign(new Error("qc-injected failure"), { code: "XX000" });
+      const cb = a.find((x) => typeof x === "function") as AnyFn | undefined;
+      if (cb) { process.nextTick(() => cb(err)); return undefined; }
+      return Promise.reject(err);
+    }
     return orig(...a);
   };
 });
@@ -272,6 +299,10 @@ try {
     const stale = (await q<{ id: string }>(`SELECT id FROM "Tenant" WHERE slug LIKE $1`, [`${SLUG}%`])).map((r) => r.id);
     if (stale.length) { console.log(`  🧹 กวาดร้านค้าง ${stale.length}`); await cleanupTenants(stale); }
     await cleanupUsers();
+    // ORACLE-EDIT W3.2a รอบตรวจซ้ำ: แถวฟิกซ์เจอร์ของชุดนี้เองที่ค้างบนร้าน seed จากรอบที่โพรเซสตาย (id ขึ้นต้น w32aqc เท่านั้น)
+    const sv = await q<{ id: string }>(`DELETE FROM "SettingValue" WHERE "tenantId" = $1 AND key = $2 AND "scopeId" = $3 AND id LIKE 'w32aqc%' RETURNING id`, [SEED_TENANT, EMBED_KEY, SEED_UNIT]);
+    if (sv.length) console.log(`  🧹 ลบค่าตั้ง seed ค้างของชุดนี้ ${sv.length}`);
+    if ((await cols(TABLE, true)).length) { const dr = await q<{ id: string }>(`DELETE FROM "${TABLE}" WHERE "unitId" = $1 AND id LIKE 'w32aqc%' RETURNING id`, [SEED_UNIT]); if (dr.length) console.log(`  🧹 ลบแถวโดเมน seed ค้างของชุดนี้ ${dr.length}`); }
   } catch (e) { console.log(`  ⚠️ กวาดค้าง: ${errMsg(e)}`); }
 
   tableOk = (await cols(TABLE, true)).length > 0;
@@ -296,15 +327,15 @@ try {
   const policy = async (tenantId: string, unitId: string) => R(await pubFn("bookFramePolicy")({ tenantId, unitId }));
 
   // ── ฟิกซ์เจอร์ร้านชั่วคราว ──
-  const tA = rid("ta"), tB = rid("tb"), tS = rid("ts");
+  const tA = rid("ta"), tB = rid("tb"), tS = rid("ts"), tP = rid("tp");
   const U: Record<string, { id: string; tenant: string; status: string }> = {};
-  for (const [k, tenant, status] of [["A", tA, "ACTIVE"], ["A2", tA, "ACTIVE"], ["AP", tA, "PAUSED"], ["CAP", tA, "ACTIVE"], ["RATE", tA, "ACTIVE"], ["REQ", tA, "ACTIVE"], ["J", tA, "ACTIVE"], ["V", tA, "ACTIVE"], ["F", tA, "ACTIVE"], ["F2", tA, "ACTIVE"], ["B", tB, "ACTIVE"], ["S", tS, "ACTIVE"]] as const) U[k] = { id: rid(`u${k.toLowerCase()}`), tenant, status };
+  for (const [k, tenant, status] of [["A", tA, "ACTIVE"], ["A2", tA, "ACTIVE"], ["AP", tA, "PAUSED"], ["CAP", tA, "ACTIVE"], ["RATE", tA, "ACTIVE"], ["REQ", tA, "ACTIVE"], ["J", tA, "ACTIVE"], ["J2", tA, "ACTIVE"], ["J3", tA, "ACTIVE"], ["V", tA, "ACTIVE"], ["F", tA, "ACTIVE"], ["F2", tA, "ACTIVE"], ["B", tB, "ACTIVE"], ["S", tS, "ACTIVE"], ["Q1", tA, "ACTIVE"], ["P1", tP, "ACTIVE"], ["P2", tP, "ACTIVE"]] as const) U[k] = { id: rid(`u${k.toLowerCase()}`), tenant, status };
   const uid = (k: string) => U[k]!.id;
   const USR: Record<string, string> = {};
-  const ctxOf = (k: string, tenant?: string) => ({ tenantId: tenant ?? (k === "ob" ? tB : tA), actorUserId: USR[k]! });
+  const ctxOf = (k: string, tenant?: string) => ({ tenantId: tenant ?? (k === "ob" ? tB : k === "op" ? tP : tA), actorUserId: USR[k]! });
   let setupErr = "";
   try {
-    for (const [t, k, status] of [[tA, "a", "ACTIVE"], [tB, "b", "ACTIVE"], [tS, "s", "SUSPENDED"]] as const) { await insertRow("Tenant", { id: t, name: `ทดสอบ W3.2a ${k}`, slug: `${SLUG}${STAMP}-${k}`, status, updatedAt: new Date() }); tenantIds.push(t); }
+    for (const [t, k, status] of [[tA, "a", "ACTIVE"], [tB, "b", "ACTIVE"], [tS, "s", "SUSPENDED"], [tP, "p", "ACTIVE"]] as const) { await insertRow("Tenant", { id: t, name: `ทดสอบ W3.2a ${k}`, slug: `${SLUG}${STAMP}-${k}`, status, updatedAt: new Date() }); tenantIds.push(t); }
     for (const [k, u] of Object.entries(U)) await insertRow("BusinessUnit", { id: u.id, tenantId: u.tenant, type: "TRIPS", status: u.status, name: `หน่วย ${k}`, slug: `${SLUG}${k.toLowerCase()}-${STAMP}`, settings: JSON.stringify({ timezone: "Asia/Bangkok" }), updatedAt: new Date() });
     const mkUser = async (k: string, tenant: string, role: string, perms: Rec, access: string[] = ["*"]) => {
       const u = rid(`us${k}`);
@@ -312,7 +343,7 @@ try {
       await insertRow("Membership", { id: rid("mb"), userId: u, tenantId: tenant, role, unitAccess: JSON.stringify(access), permissions: JSON.stringify(perms), acceptedAt: new Date(), updatedAt: new Date() });
       USR[k] = u;
     };
-    await mkUser("oa", tA, "OWNER", {}); await mkUser("ob", tB, "OWNER", {}); await mkUser("os", tS, "OWNER", {});
+    await mkUser("oa", tA, "OWNER", {}); await mkUser("ob", tB, "OWNER", {}); await mkUser("os", tS, "OWNER", {}); await mkUser("op", tP, "OWNER", {});
     await mkUser("ed", tA, "STAFF", { "trips.settings.edit": true });
     await mkUser("vw", tA, "STAFF", { "trips.booking.view": true });
     await mkUser("ed1", tA, "STAFF", { "trips.settings.edit": true }, [uid("A")]);
@@ -453,6 +484,9 @@ try {
     for (const k of ["verifiedAt", "lastCheckedAt", "nextCheckAt"]) { const x = c.get(k); if (!x || !x.data_type.startsWith("timestamp") || x.is_nullable !== "YES") bad.push(`${k}:${x ? `${x.data_type}/${x.is_nullable}` : "ไม่มี"}`); }
     for (const k of ["createdAt", "updatedAt"]) { const x = c.get(k); if (!x || !x.data_type.startsWith("timestamp")) bad.push(`${k}:${x ? x.data_type : "ไม่มี"}`); }
     { const x = c.get("failStreak"); if (!x || x.data_type !== "integer" || x.is_nullable !== "NO") bad.push(`failStreak:${x ? `${x.data_type}/${x.is_nullable}` : "ไม่มี"}`); }
+    // ORACLE-EDIT W3.2a รอบตรวจซ้ำ: คอลัมน์นอกใบ (pendingSince · softFails ของผู้สร้าง) ต้องว่างได้หรือมีค่าเริ่ม (migration เพิ่มอย่างเดียว · แถวเดิม/ฟิกซ์เจอร์ไม่ต้องรู้จัก)
+    const KNOWN = new Set(["id", "tenantId", "unitId", "host", "token", "status", "method", "verifiedAt", "lastCheckedAt", "nextCheckAt", "failStreak", "lastError", "createdById", "createdAt", "updatedAt"]);
+    for (const [k, x] of c) if (!KNOWN.has(k) && x.is_nullable === "NO" && x.column_default === null) bad.push(`${k}: คอลัมน์เพิ่มต้องว่างได้หรือมีค่าเริ่ม`);
     eq(bad, [], "คอลัมน์ผิดสัญญา");
   });
   await st("MG-3", "[db] CHECK ปฏิเสธค่าผิด: status นอกชุด · host ตัวใหญ่/มีพอร์ต/รูป IP · method นอกชุด · VERIFIED ไม่มี verifiedAt (S9) · failStreak < 0 — ตัวควบคุม: PENDING ปกติ · EXPIRED เก็บ verifiedAt เดิมได้ · VERIFIED ครบ", async () => {
@@ -676,6 +710,22 @@ try {
     await request("oa", "A", h); await remove("oa", "A", h);
     eq(netSince(n0), [], "การยิงระหว่าง action");
   });
+  await st("S-13", "[code] channel-actions.ts: server action 3 ตัว (add/remove/requestCheck) · ทุกตัวผ่าน guard ก่อน (requireUnit จาก slug ในร้านที่ล็อกอิน → หน่วย TRIPS → assertCan trips.settings.edit ของหน่วยนั้น) · ส่ง g.ctx + g.unitId ให้บริการ (ไม่รับ unitId/tenantId จาก input)", () => {
+    const s = stripComments(read(F_ACT)); if (!s) nb(F_ACT);
+    const bad: string[] = [];
+    if (!/^\s*["']use server["']/.test(s)) bad.push("ไม่มี use server");
+    const gi = s.indexOf("async function guard("); const gb = gi < 0 ? "" : s.slice(gi, s.indexOf("\n}\n", gi));
+    if (!/requireUnit\(/.test(gb) || !/unit\.type\s*!==\s*["']TRIPS["']/.test(gb) || !/assertCan\([^)]*action:\s*["']trips\.settings\.edit["'][^)]*unitId:\s*unit\.id/.test(gb)) bad.push(`guard: ${gb.slice(0, 160)}`);
+    const exps = [...s.matchAll(/export async function (\w+)\s*\(/g)].map((m) => m[1]!);
+    eq(exps.sort(), ["addEmbedDomainAction", "removeEmbedDomainAction", "requestEmbedDomainCheckAction"], "action ที่ส่งออก");
+    for (const n of exps) {
+      const i = s.indexOf(`export async function ${n}(`); const b = s.slice(i, s.indexOf("\n}\n", i));
+      if (!/const g = await guard\(unitSlug\);\s*if \(isFail\(g\)\) return g;/.test(b)) bad.push(`${n}: ไม่ผ่าน guard ก่อน`);
+      if (!/\(g\.ctx,\s*\{\s*unitId:\s*g\.unitId,/.test(b)) bad.push(`${n}: ไม่ได้ส่ง g.ctx/g.unitId`);
+      if (/tenantId|input\.unitId|\.unitId\s*\?\?/.test(b.replace(/g\.unitId/g, ""))) bad.push(`${n}: อ่าน tenant/unit จาก input`);
+    }
+    eq(bad, [], "ด่านของ action");
+  });
   groupLine("S");
 
   // ═══════════════ V ตัวหาหลักฐาน (S6 · S1) ═══════════════
@@ -777,7 +827,7 @@ try {
     }
     eq(bad, [], "กรณีที่ผิด");
   });
-  await st("V-9", "[core] ★2 MAJOR-2 ทางจริง (ไม่ฉีด fetchFn) บน APP_ENV=development: ยิงผ่านตัวส่งตรึง IP (https.request ถูกกับดักรับ) ไม่ใช่ global fetch · ไม่ฉีดอะไรเลย ⇒ แปลงชื่อด้วย Resolver (c-ares) ไม่ใช่ dns.lookup ⇒ DNS_FAIL", async () => {
+  await st("V-9", "[core] ★2 MAJOR-2 ทางจริง (ไม่ฉีด fetchFn) บน APP_ENV=development: ยิงผ่านตัวส่งตรึง IP (https.request ถูกกับดักรับ) ไม่ใช่ global fetch · ไม่ฉีดอะไรเลย ⇒ ด่านก่อนยิงแปลงชื่อด้วย Resolver (c-ares) ⇒ DNS_FAIL (ORACLE-EDIT W3.2a รอบตรวจซ้ำ ถ้อยคำ: socket ยังแปลงชื่อด้วย getaddrinfo ของ pinnedFetch — พิสูจน์การปิด rebinding ที่ Q-8)", async () => {
     const f = need("verifyEmbedHost");
     const h = dom("v9"), t = tok();
     const keep = process.env.APP_ENV; const n0 = NET.length;
@@ -787,7 +837,7 @@ try {
       const hits1 = netSince(n0);
       ok(r1.ok === false, `ผลทางจริง ${fmt(r1)}`);
       ok(hits1.some((x) => x === `https.request:${h}`), `ไม่เห็น https.request (ตัวส่งตรึง IP) ${fmt(hits1)}`);
-      ok(!hits1.some((x) => x.startsWith("fetch:") || x.startsWith("dns.lookup") || x.startsWith("dns.promises.lookup")), `ทางจริงใช้ fetch/dns.lookup ${fmt(hits1)}`);
+      ok(!hits1.some((x) => x.startsWith("fetch:")), `ทางจริงใช้ global fetch ${fmt(hits1)}`);
       const n1 = NET.length;
       const r2 = R(await f(h, t));
       const hits2 = netSince(n1);
@@ -820,6 +870,18 @@ try {
     const core = stripComments(read(F_CORE));
     if (core && /@\/lib\/core\/db|@prisma\/client|tenantDb|\bprisma\b/.test(core)) bad.push("embed-domains-core import ฐาน");
     eq(bad, [], "ข้อตรวจซอร์ส");
+  });
+  await st("V-11", "[core] ORACLE-EDIT W3.2a รอบตรวจซ้ำ: TOO_LARGE ของตัวส่งตรึง IP ผูกกับข้อความของ pinnedFetch (ไม่มีรหัส · ไฟล์ห้ามแก้) — ข้อความจริงใน webhooks/service.ts ⇒ TOO_LARGE · ถ้าข้อความต้นทางเปลี่ยน ข้อนี้แดง", async () => {
+    need("verifyEmbedHost");
+    const svc = read("src/lib/webhooks/service.ts");
+    const pi = svc.indexOf("export async function pinnedFetch"); const pb = pi < 0 ? "" : svc.slice(pi, svc.indexOf("\n}\n", pi));
+    const m = /req\.destroy\(new Error\("([^"]+)"\)\)/.exec(pb);
+    ok(m, "หาข้อความเกินขนาดใน pinnedFetch ไม่เจอ (ต้นทางเปลี่ยนรูป)");
+    const h = dom("v11"), t = tok();
+    const a = await verify(h, t, { http: { [h]: () => Promise.reject(new Error(m![1])) } });
+    eq([a.r.ok, a.r.code], [false, "TOO_LARGE"], `ข้อความต้นทาง "${m![1]}"`);
+    const b = await verify(h, t, { http: { [h]: () => Promise.reject(new Error("socket hang up")) } });
+    ok(b.r.code !== "TOO_LARGE", "ตัวควบคุม: ข้อความอื่นต้องไม่เป็น TOO_LARGE");
   });
   groupLine("V");
 
@@ -948,7 +1010,7 @@ try {
     const Q0 = new Date(Date.now() + 5 * HOUR);
     const hs = Array.from({ length: 5 }, (_, i) => dom(`j8n${i}`));
     const ids: string[] = [];
-    for (const [i, h] of hs.entries()) ids.push(await insertDomain("J", h, { status: "VERIFIED", nextCheckAt: new Date(Q0.getTime() - (5 - i) * MIN) }));
+    for (const [i, h] of hs.entries()) ids.push(await insertDomain("J2", h, { status: "VERIFIED", nextCheckAt: new Date(Q0.getTime() - (5 - i) * MIN) }));
     const toks = await Promise.all(ids.map(async (id) => (await rowById(id))!.token));
     await parkAll(Q0, ids);
     const j = await runJob(Q0, { txt: Object.fromEntries(hs.map((h, i) => [txtNameOf(h), [[txtValueOf(toks[i]!)]]])) });
@@ -961,7 +1023,7 @@ try {
     needSetup(); needTable(); need("runEmbedDomainChecks");
     const L0 = new Date(Date.now() + 6 * HOUR);
     const hs = [dom("j9a"), dom("j9b"), dom("j9c")];
-    const ids: string[] = []; for (const h of hs) ids.push(await insertDomain("J", h, { status: "VERIFIED", nextCheckAt: new Date(L0.getTime() - MIN) }));
+    const ids: string[] = []; for (const h of hs) ids.push(await insertDomain("J2", h, { status: "VERIFIED", nextCheckAt: new Date(L0.getTime() - MIN) }));
     const toks = await Promise.all(ids.map(async (id) => (await rowById(id))!.token));
     await parkAll(L0, ids);
     const leased: (number | null)[] = [];
@@ -982,7 +1044,7 @@ try {
     needSetup(); needTable(); need("runEmbedDomainChecks");
     const C0 = new Date(Date.now() + 7 * HOUR);
     const hd = dom("j10d"), hr = dom("j10r");
-    const rd = await addJ(hd, new Date()), rr = await addJ(hr, new Date());
+    const rd = await addJ(hd, new Date(), "J2"), rr = await addJ(hr, new Date(), "J2");
     const newTok = tok();
     await parkAll(C0, [rd.id, rr.id]); await setRow(rd.id, { nextCheckAt: C0 }); await setRow(rr.id, { nextCheckAt: C0 });
     const j = await runJob(C0, {
@@ -994,7 +1056,7 @@ try {
     });
     ok(j.r.ok !== "THROW", "งาน throw");
     eq(await rowById(rd.id), null, "แถวที่ลบต้องไม่กลับมา");
-    eq((await q(`SELECT 1 FROM "${TABLE}" WHERE "unitId" = $1 AND host = $2`, [uid("J"), hd])).length, 0, "ไม่มีแถวใหม่ของ host ที่ลบ");
+    eq((await q(`SELECT 1 FROM "${TABLE}" WHERE "unitId" = $1 AND host = $2`, [uid("J2"), hd])).length, 0, "ไม่มีแถวใหม่ของ host ที่ลบ");
     const a = await rowById(rr.id); eq([a?.status, a?.token, a?.verifiedAt_ms ?? null], ["PENDING", newTok, null], "token หมุนแล้ว ⇒ ทิ้งผล");
   });
   await st("J-11", "[job] ★10 ร้าน/หน่วยไม่ ACTIVE ไม่ถูกหยิบ: หน่วย PAUSED · ร้าน SUSPENDED ⇒ ไม่แตะตัวยิง nextCheckAt ไม่เปลี่ยน · ตัวควบคุม: แถวหน่วย ACTIVE ถูกตรวจ", async () => {
@@ -1003,7 +1065,7 @@ try {
     const hp = dom("j11p"), hs = dom("j11s"), hc = dom("j11c");
     const ip = await insertDomain("AP", hp, { status: "VERIFIED", nextCheckAt: new Date(R0.getTime() - 3 * MIN) });
     const is = await insertDomain("S", hs, { status: "VERIFIED", nextCheckAt: new Date(R0.getTime() - 2 * MIN) });
-    const ic = await insertDomain("J", hc, { status: "VERIFIED", nextCheckAt: new Date(R0.getTime() - MIN) });
+    const ic = await insertDomain("J3", hc, { status: "VERIFIED", nextCheckAt: new Date(R0.getTime() - MIN) });
     const tc = (await rowById(ic))!.token;
     await parkAll(R0, [ip, is, ic]);
     const j = await runJob(R0, { txt: { [txtNameOf(hc)]: [[txtValueOf(tc)]] } });
@@ -1011,15 +1073,15 @@ try {
     near((await rowById(ip))?.nextCheckAt_ms, R0.getTime() - 3 * MIN, "PAUSED ไม่เปลี่ยน", 1000);
     near((await rowById(is))?.nextCheckAt_ms, R0.getTime() - 2 * MIN, "SUSPENDED ไม่เปลี่ยน", 1000);
   });
-  await st("J-12", "[job] ★4 S2 งบเวลา: เหลือ < 10 วิ ⇒ ไม่เริ่มแถวใด (ไม่แตะ nextCheckAt) · ตัวยิงช้า (≥ 5 วิ) + deadline 12 วิ ⇒ ตรวจ ≤ 1 แถวแล้วหยุด แถวที่เหลือยังถึงกำหนด", async () => {
+  await st("J-12", "[job] ★4 S2 งบเวลา: เหลือ < 11 วิ ⇒ ไม่เริ่มแถวใด (ไม่แตะ nextCheckAt) · ตัวยิงช้า (≥ 5 วิ) + deadline 12 วิ ⇒ ตรวจ ≤ 1 แถวแล้วหยุด แถวที่เหลือยังถึงกำหนด", async () => {
     needSetup(); needTable(); need("runEmbedDomainChecks");
     const B0 = new Date(Date.now() + 9 * HOUR);
     const hs = [dom("j12a"), dom("j12b"), dom("j12c")];
-    const ids: string[] = []; for (const [i, h] of hs.entries()) ids.push(await insertDomain("J", h, { status: "VERIFIED", nextCheckAt: new Date(B0.getTime() - (3 - i) * MIN) }));
+    const ids: string[] = []; for (const [i, h] of hs.entries()) ids.push(await insertDomain("J3", h, { status: "VERIFIED", nextCheckAt: new Date(B0.getTime() - (3 - i) * MIN) }));
     await parkAll(B0, ids);
-    const j1 = await runJob(B0, {}, { deadline: Date.now() + 5_000 });
-    eq([Number(R(j1.r).checked ?? 0), hs.some((h) => j1.touched(h))], [0, false], "เหลือ 5 วิ");
-    for (const [i, id] of ids.entries()) near((await rowById(id))?.nextCheckAt_ms, B0.getTime() - (3 - i) * MIN, `เหลือ 5 วิ: แถว ${i + 1} ไม่ถูกเลื่อน`, 1000);
+    const j1 = await runJob(B0, {}, { deadline: Date.now() + 10_500 });
+    eq([Number(R(j1.r).checked ?? 0), hs.some((h) => j1.touched(h))], [0, false], "เหลือ 10.5 วิ (< EMBED_JOB_MIN_LEFT_MS 11,000 · มติรอบ 3 K1-1)");
+    for (const [i, id] of ids.entries()) near((await rowById(id))?.nextCheckAt_ms, B0.getTime() - (3 - i) * MIN, `เหลือ 10.5 วิ: แถว ${i + 1} ไม่ถูกเลื่อน`, 1000);
     const slow = (init: RequestInit) => new Promise<Response>((_res, rej) => { const s = init.signal; const t = setTimeout(() => rej(new DOMException("timeout", "TimeoutError")), 9_000); s?.addEventListener("abort", () => { clearTimeout(t); rej(s.reason ?? new DOMException("timeout", "TimeoutError")); }); });
     const t0 = Date.now();
     const j2 = await runJob(B0, { http: Object.fromEntries(hs.map((h) => [h, slow])) }, { deadline: Date.now() + 12_000 });
@@ -1033,7 +1095,7 @@ try {
   await st("J-13", "[job] ★4 MAJOR-3 ABORTED (signal ของงานถูกตัดกลางการยิง): failStreak/สถานะไม่เปลี่ยน · nextCheckAt = now+5 นาที · ไม่ throw", async () => {
     needSetup(); needTable(); need("runEmbedDomainChecks");
     const A0 = new Date(Date.now() + 10 * HOUR); const h = dom("j13");
-    const id = await insertDomain("J", h, { status: "VERIFIED", failStreak: 1, nextCheckAt: A0 });
+    const id = await insertDomain("J3", h, { status: "VERIFIED", failStreak: 1, nextCheckAt: A0 });
     await parkAll(A0, [id]);
     const hang = (init: RequestInit) => new Promise<Response>((_res, rej) => { const s = init.signal; s?.addEventListener("abort", () => rej(s.reason)); });
     const ac = new AbortController(); setTimeout(() => ac.abort(new DOMException("cut", "AbortError")), 300);
@@ -1042,27 +1104,31 @@ try {
     ok(Date.now() - t0 < 7_000, `ใช้เวลา ${Date.now() - t0} ms`);
     ok(j.r.ok !== "THROW", "throw");
     const a = await rowById(id);
-    eq([a?.status, a?.failStreak], ["VERIFIED", 1], "ไม่นับพลาด"); near(a?.nextCheckAt_ms, A0.getTime() + 5 * MIN, "ถัดไป +5 นาที");
+    eq([a?.status, a?.failStreak, a?.lastError], ["VERIFIED", 1, "ABORTED"], "ไม่นับพลาด · lastError ABORTED (มติรอบ 3 K1-2)"); near(a?.nextCheckAt_ms, A0.getTime() + 5 * MIN, "ถัดไป +5 นาที");
   });
-  await st("J-14", "[job] ★8 S5 ตรวจรูปซ้ำตอนงาน: แถวเก่าในฐานที่เป็น TLD ภายใน / shark.in.th / *.vercel.app ⇒ ไม่แตะตัวยิงและไม่ได้ผลผ่าน", async () => {
+  await st("J-14", "[job] ★8 S5 ตรวจรูปซ้ำตอนงาน (มติรอบ 2): แถวเก่าในฐานที่เป็น TLD ภายใน / shark.in.th / *.vercel.app ⇒ ไม่แตะตัวยิง · VERIFIED ⇒ EXPIRED · PENDING ⇒ FAILED · lastError INVALID_HOST · ไม่ค้างให้หยิบซ้ำ", async () => {
     needSetup(); needTable(); need("runEmbedDomainChecks");
     const S0 = new Date(Date.now() + 11 * HOUR);
-    const hs = [`shop-${MARK}${STAMP}.internal`, `api${STAMP}.shark.in.th`, `x-${MARK}${STAMP}.vercel.app`];
-    const ids: string[] = []; for (const [i, h] of hs.entries()) ids.push(await insertDomain("J", h, { status: "VERIFIED", nextCheckAt: new Date(S0.getTime() - (3 - i) * MIN) }));
+    const hs = [`shop-${MARK}${STAMP}.internal`, `api${STAMP}.shark.in.th`, `x-${MARK}${STAMP}.vercel.app`, `shop-${MARK}${STAMP}.test`];
+    const st0 = ["VERIFIED", "VERIFIED", "VERIFIED", "PENDING"];
+    const ids: string[] = []; for (const [i, h] of hs.entries()) ids.push(await insertDomain("J3", h, { status: st0[i], nextCheckAt: new Date(S0.getTime() - (4 - i) * MIN), ...(st0[i] === "PENDING" ? { pendingSince: new Date(S0.getTime() - HOUR) } : {}) }));
     const toks = await Promise.all(ids.map(async (id) => (await rowById(id))!.token));
     await parkAll(S0, ids);
-    const j = await runJob(S0, { txt: Object.fromEntries(hs.map((h, i) => [txtNameOf(h), [[txtValueOf(toks[i]!)]]])), http: Object.fromEntries(hs.map((h, i) => [h, htmlRes(page(metaTagOf(toks[i]!)))])) });
-    eq(hs.map((h) => j.touched(h)), [false, false, false], "แตะตัวยิง");
+    const cfg: FakeCfg = { txt: Object.fromEntries(hs.map((h, i) => [txtNameOf(h), [[txtValueOf(toks[i]!)]]])), http: Object.fromEntries(hs.map((h, i) => [h, htmlRes(page(metaTagOf(toks[i]!)))])) };
+    const j1 = await runJob(S0, cfg); const j2 = await runJob(S0, cfg);
+    eq(hs.map((h) => j1.touched(h) || j2.touched(h)), [false, false, false, false], "แตะตัวยิง");
     const after = await Promise.all(ids.map((id) => rowById(id)));
-    const passed = after.filter((a) => a && a.status === "VERIFIED" && a.failStreak === 0 && (a.lastCheckedAt_ms ?? 0) >= S0.getTime() - 1000);
-    eq(passed.map((a) => a!.host), [], "แถวที่ได้ผลผ่าน");
+    // ORACLE-EDIT W3.2a รอบตรวจซ้ำ: โฮสต์แพลตฟอร์ม (shark.in.th · *.vercel.app) ยอม PLATFORM_HOST ด้วย (รหัสเดียวกับตอนเพิ่ม · ไม่ยิง · ไม่ค้าง = เจตนาของมติรอบ 2) — TLD ภายในต้อง INVALID_HOST
+    const codeOk = (i: number, c: unknown) => (i === 1 || i === 2 ? ["INVALID_HOST", "PLATFORM_HOST"] : ["INVALID_HOST"]).includes(String(c));
+    eq(after.map((a) => a?.status), ["EXPIRED", "EXPIRED", "EXPIRED", "FAILED"], "สถานะ");
+    eq(after.map((a, i) => codeOk(i, a?.lastError)), [true, true, true, true], `รหัส ${fmt(after.map((a) => a?.lastError))}`);
   });
   await st("J-15", "[job] ★ S7 เก็บรหัสเท่านั้น: ข้อผิดพลาดที่มี IP:พอร์ต/เนื้อหาหน้าเว็บ ⇒ lastError เป็นรหัสในชุด · ไม่มีข้อความดิบในแถว/AuditLog", async () => {
     needSetup(); needTable(); need("runEmbedDomainChecks");
     const E0 = new Date(Date.now() + 12 * HOUR); const marker = `SECRETBODY${STAMP}`;
     const h1 = dom("j15a"), h2 = dom("j15b");
-    const i1 = await insertDomain("J", h1, { status: "VERIFIED", nextCheckAt: new Date(E0.getTime() - 2 * MIN) });
-    const i2 = await insertDomain("J", h2, { status: "VERIFIED", nextCheckAt: new Date(E0.getTime() - MIN) });
+    const i1 = await insertDomain("J3", h1, { status: "VERIFIED", nextCheckAt: new Date(E0.getTime() - 2 * MIN) });
+    const i2 = await insertDomain("J3", h2, { status: "VERIFIED", nextCheckAt: new Date(E0.getTime() - MIN) });
     await parkAll(E0, [i1, i2]);
     await runJob(E0, { http: { [h1]: () => Promise.reject(Object.assign(new Error(`connect ECONNREFUSED 10.9.8.7:443 ${marker}`), { code: "ECONNREFUSED" })), [h2]: htmlRes(page(`<meta name="description" content="${marker}">`, `<p>${marker} 10.9.8.7</p>`)) } });
     const a1 = await rowById(i1), a2 = await rowById(i2);
@@ -1083,7 +1149,149 @@ try {
     await runJob(G0, { txt: { [txtNameOf(h)]: [[txtValueOf(ra.token)], [txtValueOf(rb.token)]] } });
     eq((await rowById(rb.id))?.status, "VERIFIED", "ระเบียนของ B");
   });
+  await st("J-17", "[code] ★ S2 ลำดับจริงตอนรัน (ORACLE-EDIT มติรอบ 3: ลำดับราง minute คงไว้): import ครบตามตัวรัน scripts/crm-cron.mts ⇒ trips.embedDomainVerify อยู่หลังงาน trips.* ทุกตัวของราง minute (trips.expireHolds ก่อนเสมอ) + ownBudgetMs 12000 (คืนเวลาให้งานถัดไป) · งานท้ายรางจริงจดเป็นข้อมูล", async () => {
+    const cron = read("scripts/crm-cron.mts");
+    const head = cron.slice(0, cron.indexOf("await runMinuteJobs(") > 0 ? cron.indexOf("await runMinuteJobs(") : cron.length);
+    const specs = [...head.matchAll(/await import\("(@\/[^"]+)"\)/g)].map((m) => m[1]!).filter((x) => !/outbox-consumers/.test(x));
+    ok(specs[0] === "@/lib/platform/minute-jobs" && specs.length >= 2, `อ่านรายการ import ของตัวรันไม่ได้ ${fmt(specs)}`);
+    const n0 = NET.length; const errs: string[] = [];
+    for (const sp of specs) { const r = await tryImport(sp); if (!r.mod) errs.push(`${sp}: ${r.err.slice(0, 80)}`); }
+    eq(netSince(n0), [], "import ยิงเครือข่าย");
+    eq(errs, [], "import ไม่สำเร็จ");
+    const reg = (globalThis as unknown as Record<symbol, Map<string, Rec> | undefined>)[Symbol.for("shark.platform.minute-jobs.registry")];
+    if (!reg?.has(JOB)) nb(`การลงทะเบียน ${JOB}`);
+    const minute = [...reg!.values()].filter((x) => (x.cadence ?? "minute") === "minute").map((x) => String(x.name));
+    const at = minute.indexOf(JOB); const tripsAfter = minute.slice(at + 1).filter((n) => n.startsWith("trips."));
+    eq([tripsAfter, minute.indexOf("trips.expireHolds") >= 0 && minute.indexOf("trips.expireHolds") < at, R(reg!.get(JOB)).ownBudgetMs], [[], true, 12_000], "ลำดับ/งบ");
+    INFO.push(`J-17: งานหลัง ${JOB} บนราง minute ตอนรันจริง = ${fmt(minute.slice(at + 1))}`);
+  });
   groupLine("J");
+
+  // ═══════════════ Q ข้อตรวจของผู้ตรวจโค้ด (มติรอบ 3 K1–K7 · ORACLE-EDIT W3.2a รอบตรวจซ้ำ) ═══════════════
+  section("Q", "Q-1…Q-8 ของผู้ตรวจโค้ด + เพดาน PENDING ทั้งร้าน + WARN คิวค้าง (มติรอบ 3)");
+  const delayRes = <T,>(ms: number, v: T) => new Promise<T>((r) => setTimeout(() => r(v), ms));
+  await st("Q-1", "[job] K1-3 ความเป็นธรรมต่อร้าน: ร้าน X มี 6 แถวถึงกำหนดก่อน (ตัวแปลงชื่อหน่วง 5 วิ) + ร้าน Y 1 แถวถึงกำหนดทีหลัง ⇒ ภายใน 2 รอบ (งบ 12 วิ/รอบ) แถวของ Y ถูกตรวจ", async () => {
+    needSetup(); needTable(); need("runEmbedDomainChecks");
+    const N = new Date(Date.now() + 15 * HOUR);
+    const xs = Array.from({ length: 6 }, (_, i) => dom(`q1x${i}`)), y = dom("q1y");
+    const ids: string[] = []; for (const [i, h] of xs.entries()) ids.push(await insertDomain("Q1", h, { status: "VERIFIED", nextCheckAt: new Date(N.getTime() - (10 - i) * MIN) }));
+    const yid = await insertDomain("B", y, { status: "VERIFIED", nextCheckAt: new Date(N.getTime() - MIN) });
+    const ytok = (await rowById(yid))!.token;
+    await parkAll(N, [...ids, yid]);
+    const cfg: FakeCfg = { addr: Object.fromEntries(xs.map((h) => [h, [] as string[]])), txt: { [txtNameOf(y)]: [[txtValueOf(ytok)]] } };
+    const f = fake(cfg); const slow = { ...f.deps, resolveHost: async (h: string) => (xs.includes(h) ? delayRes(5_000, [PUBLIC_IP]) : f.deps.resolveHost(h)) };
+    const n0 = NET.length; const ac = new AbortController(); const run = () => call(need("runEmbedDomainChecks"), N, { signal: ac.signal, deadline: Date.now() + 12_000, deps: slow });
+    const r1 = await run(); const r2 = await run();
+    eq(netSince(n0), [], "ยิงจริง"); ok(r1.ok !== "THROW" && r2.ok !== "THROW", "งาน throw");
+    ok(f.log.txt.includes(txtNameOf(y)), `แถวร้าน Y ไม่ได้ตรวจใน 2 รอบ (ตรวจ ${fmt(f.log.txt)})`);
+    eq((await rowById(yid))?.failStreak, 0, "แถว Y ผ่าน");
+  });
+  await st("Q-2", "[job+core] K1-1/K1-2: ABORTED ครั้งแรก ⇒ lastError ABORTED +5 นาที ไม่นับ · ABORTED ซ้ำทันที ⇒ ถือเป็น TIMEOUT (ผลชั่วคราว +1 ชม.) · ตัวแปลงชื่อหน่วง 6 วิ ⇒ DNS_FAIL ภายใน ≈ 2–5 วิ (ตัวจับเวลาของเราเอง)", async () => {
+    needSetup(); needTable(); need("runEmbedDomainChecks"); const vf = need("verifyEmbedHost");
+    const A0 = new Date(Date.now() + 16 * HOUR); const h = dom("q2");
+    const id = await insertDomain("Q1", h, { status: "VERIFIED", nextCheckAt: A0 });
+    const hang = (init: RequestInit) => new Promise<Response>((_res, rej) => { const sg = init.signal; sg?.addEventListener("abort", () => rej(sg.reason)); });
+    for (const k of [1, 2]) {
+      const N = new Date(A0.getTime() + (k - 1) * 5 * MIN);
+      await parkAll(N, [id]); await setRow(id, { nextCheckAt: N });
+      const ac = new AbortController(); setTimeout(() => ac.abort(new DOMException("cut", "AbortError")), 300);
+      await runJob(N, { http: { [h]: hang } }, { signal: ac.signal });
+      const a = await rowById(id);
+      if (k === 1) { eq([a?.status, a?.failStreak, a?.lastError], ["VERIFIED", 0, "ABORTED"], "ABORTED ครั้งแรก"); near(a?.nextCheckAt_ms, N.getTime() + 5 * MIN, "+5 นาที"); }
+      else { eq([a?.status, a?.failStreak, a?.lastError], ["VERIFIED", 0, "TIMEOUT"], "ABORTED ซ้ำ ⇒ TIMEOUT"); near(a?.nextCheckAt_ms, N.getTime() + HOUR, "ผลชั่วคราว +1 ชม."); }
+    }
+    const h2 = dom("q2d"), t2 = tok(); const f = fake({}); const n0 = NET.length; const t0 = Date.now();
+    const r = R(await vf(h2, t2, { ...f.deps, resolveHost: () => delayRes(6_000, [PUBLIC_IP]) }));
+    const took = Date.now() - t0;
+    eq([r.ok, r.code], [false, "DNS_FAIL"], "หน่วง 6 วิ"); ok(took < 5_500, `ใช้เวลา ${took} ms (ต้องตัดเองที่ 2 วิ)`); eq(f.log.fetch.length, 0, "ไม่ยิง"); eq(netSince(n0), [], "ยิงจริง");
+    const t1 = Date.now();
+    const r3 = R(await vf(h2, t2, { ...f.deps, resolveTxt: () => delayRes(6_000, [[txtValueOf(t2)]]) }));
+    ok(Date.now() - t1 < 5_500 && r3.ok === false, `TXT หน่วง 6 วิ ⇒ ตัดที่ 3 วิ ได้ ${fmt(r3)} ใน ${Date.now() - t1} ms`);
+  });
+  await st("Q-3", "[svc] K2: เพิ่มโดเมนเดิมซ้ำบนแถว lastError BLOCKED_ADDRESS ⇒ row.lastError ที่คืนให้ผู้ใช้ = UNREACHABLE (ไม่คืนรหัสละเอียด)", async () => {
+    needSetup(); need("addEmbedDomain"); needTable();
+    const h = dom("q3"); await add("oa", "Q1", h); const row = await rowOf(uid("Q1"), h); ok(row, "ตั้งแถว");
+    const bad: string[] = [];
+    for (const code of ["BLOCKED_ADDRESS", "DNS_FAIL", "TLS", "TIMEOUT"]) {
+      await setRow(row!.id, { status: "FAILED", lastError: code });
+      const r = await add("oa", "Q1", h);
+      if (!(r.ok === true && r.existed === true && R(r.row).lastError === "UNREACHABLE")) bad.push(`${code}→${fmt(R(r.row).lastError)}`);
+    }
+    eq(bad, [], "รหัสที่รั่ว");
+  });
+  await st("Q-4", "[job+core] K3: แถว VERIFIED(TXT) + resolveTxt ล้มชั่วคราว (ETIMEOUT) + meta ไม่มี ⇒ DNS_FAIL (ผลชั่วคราว: failStreak คงเดิม · ถัดไป +1 ชม.) ไม่ใช่ META_MISSING", async () => {
+    needSetup(); needTable(); need("runEmbedDomainChecks");
+    const N = new Date(Date.now() + 17 * HOUR); const h = dom("q4");
+    const id = await insertDomain("Q1", h, { status: "VERIFIED", method: "TXT", nextCheckAt: N });
+    await parkAll(N, [id]);
+    const v = await verify(h, tok(), { txt: { [txtNameOf(h)]: dnsErr("ETIMEOUT") }, http: { [h]: htmlRes(page("")) } });
+    eq([v.r.ok, v.r.code], [false, "DNS_FAIL"], "verifyEmbedHost");
+    await runJob(N, { txt: { [txtNameOf(h)]: dnsErr("ETIMEOUT") }, http: { [h]: htmlRes(page("")) } });
+    const a = await rowById(id);
+    eq([a?.status, a?.failStreak, a?.lastError], ["VERIFIED", 0, "DNS_FAIL"], "แถว"); near(a?.nextCheckAt_ms, N.getTime() + HOUR, "+1 ชม.");
+  });
+  await st("Q-5", "[core] K4 ตัวหา meta: หน้าไม่มี <body> ที่มี token หลังเนื้อหา (<div>) · <! meta …> · <? meta ?> ⇒ META_MISSING · ตัวควบคุม: meta ใน head ปกติ ⇒ ผ่าน", async () => {
+    need("verifyEmbedHost");
+    const h = dom("q5"), t = tok(), m = metaTagOf(t);
+    const docs: [string, string][] = [["no-body", `<html><head><meta charset=utf-8><div>${m}</div>`], ["no-body-text", `<html><head><title>x</title><p>hi</p>${m}</html>`], ["bang", `<html><head><! ${m} ></head><body>x</body></html>`], ["pi", `<html><head><? ${m} ?></head><body>x</body></html>`]];
+    const bad: string[] = [];
+    for (const [n, d] of docs) { const a = await verify(h, t, { http: { [h]: htmlRes(d) } }); if (!(a.r.ok === false && a.r.code === "META_MISSING")) bad.push(`${n}:${fmt(a.r)}`); }
+    eq(bad, [], "กรณีที่นับ");
+    const c = await verify(h, t, { http: { [h]: htmlRes(`<html><head><meta charset=utf-8>${m}<div>x</div>`) } });
+    eq([c.r.ok, c.r.method], [true, "META"], "ตัวควบคุม: meta ก่อนเนื้อหา (ไม่มี body) ⇒ ผ่าน");
+  });
+  await st("Q-6", "[core] K5: WEBHOOK_ALLOW_PRIVATE=1 + APP_ENV=development + ไม่ฉีด fetchFn ⇒ BLOCKED_ADDRESS ไม่เกิด https.request", async () => {
+    const vf = need("verifyEmbedHost");
+    const h = dom("q6"), t = tok();
+    const keep = { p: process.env.WEBHOOK_ALLOW_PRIVATE, a: process.env.APP_ENV }; const n0 = NET.length;
+    try {
+      process.env.WEBHOOK_ALLOW_PRIVATE = "1"; process.env.APP_ENV = "development";
+      const r = R(await vf(h, t, { resolveHost: async () => [PUBLIC_IP], resolveTxt: async () => { throw dnsErr("ENODATA"); } }));
+      const hits = netSince(n0);
+      eq([r.ok, r.code], [false, "BLOCKED_ADDRESS"], "ผล");
+      eq(hits.filter((x) => /^(https?\.|fetch:|dns\.lookup)/.test(x)), [], "การยิง/แปลงชื่อที่ socket");
+    } finally {
+      if (keep.p === undefined) delete process.env.WEBHOOK_ALLOW_PRIVATE; else process.env.WEBHOOK_ALLOW_PRIVATE = keep.p;
+      if (keep.a === undefined) delete process.env.APP_ENV; else process.env.APP_ENV = keep.a;
+      NET.length = n0;
+    }
+  });
+  await st("Q-7", "[svc] K6: แถว VERIFIED ของ *.vercel.app / ลูกของ shark.in.th / TLD ภายใน / host ของ APP_URL ที่ใส่ตรงฐาน ⇒ ไม่อยู่ในนโยบายฝัง · ตัวควบคุม: โดเมนปกติอยู่", async () => {
+    needSetup(); needTable();
+    const ok1 = dom("q7ok"), appHost = dom("q7app");
+    const hs = [`x-${MARK}${STAMP}.vercel.app`, `q7${STAMP}.shark.in.th`, `q7-${MARK}${STAMP}.internal`, appHost];
+    const ids: string[] = []; for (const h of [ok1, ...hs]) ids.push(await insertDomain("F2", h, { status: "VERIFIED" }));
+    const keep = process.env.APP_URL;
+    try { process.env.APP_URL = `https://${appHost}`; eq((await policy(tA, uid("F2"))).domains, [ok1], "domains"); }
+    finally { if (keep === undefined) delete process.env.APP_URL; else process.env.APP_URL = keep; await q(`DELETE FROM "${TABLE}" WHERE id = ANY($1::text[])`, [ids]); }
+  });
+  await st("Q-8", "[core] ทางจริงของ socket (แทนข้อยืนยันว่างของ V-9): resolveHost ฉีดตอบ IP สาธารณะ แต่ dns.lookup ระดับโมดูลตอบ 127.0.0.1 · https.request ปล่อยถึง socket ⇒ BLOCKED_ADDRESS (pinnedLookup ตรวจ IP ภายในก่อนต่อ ⇒ ไม่มีการเชื่อมต่อ TCP)", async () => {
+    const vf = need("verifyEmbedHost");
+    const h = dom("q8"), t = tok(); const n0 = NET.length;
+    try {
+      LOOKUP_OVERRIDE.set(h, "127.0.0.1"); HTTPS_PASS.add(h);
+      const r = R(await vf(h, t, { resolveHost: async () => [PUBLIC_IP], resolveTxt: async () => { throw dnsErr("ENODATA"); } }));
+      const hits = netSince(n0);
+      eq([r.ok, r.code], [false, "BLOCKED_ADDRESS"], "ผล");
+      ok(hits.includes(`https.request:${h}`) && hits.includes(`dns.lookup(override):${h}`), `ไม่ได้ไปถึง pinnedLookup ${fmt(hits)}`);
+      ok(!hits.some((x) => x.startsWith("fetch:")), `ใช้ global fetch ${fmt(hits)}`);
+    } finally { LOOKUP_OVERRIDE.delete(h); HTTPS_PASS.delete(h); NET.length = n0; }
+  });
+  await st("Q-9", "[svc] K1-3 เพดาน PENDING รวมทั้งร้าน ≤ 20 (ข้ามหน่วย): หน่วย P1 12 + P2 8 = 20 ⇒ เพิ่มตัวที่ 21 (หน่วยใดก็ได้) ⇒ CAP_REACHED ไม่มีแถว · ขอตรวจจาก FAILED ขณะครบ ⇒ ปฏิเสธ · ตัวควบคุม: VERIFIED ไม่นับ", async () => {
+    needSetup(); need("addEmbedDomain"); needTable();
+    const bad: string[] = [];
+    for (let i = 0; i < 12; i++) { const r = await add("op", "P1", dom(`q9a${i}`), tP); if (r.ok !== true) bad.push(`P1#${i}:${fmt(r).slice(0, 80)}`); }
+    for (let i = 0; i < 8; i++) { const r = await add("op", "P2", dom(`q9b${i}`), tP); if (r.ok !== true) bad.push(`P2#${i}:${fmt(r).slice(0, 80)}`); }
+    eq(bad, [], "20 ตัวแรก");
+    const h21 = dom("q9c"); codeIs(await add("op", "P2", h21, tP), "CAP_REACHED", "ตัวที่ 21"); eq(await rowOf(uid("P2"), h21), null, "ไม่มีแถว");
+    const fid = await insertDomain("P2", dom("q9f"), { status: "FAILED", lastCheckedAt: new Date(Date.now() - 2 * MIN), nextCheckAt: null });
+    const fr = await call(need("requestEmbedDomainCheck"), ctxOf("op", tP), { unitId: uid("P2"), host: (await rowById(fid))!.host }, { now: new Date() });
+    ok(fr.ok === false, `ขอตรวจจาก FAILED ขณะครบต้องถูกปฏิเสธ ${fmt(fr)}`);
+    eq((await rowById(fid))?.status, "FAILED", "แถว FAILED คงเดิม");
+    const one = await rowOf(uid("P1"), dom("q9a0")); await setRow(one!.id, { status: "VERIFIED", method: "TXT", verifiedAt: new Date() });
+    ok((await add("op", "P2", h21, tP)).ok === true, "ตัวควบคุม: เหลือ PENDING 19 ⇒ เพิ่มได้");
+  });
+  groupLine("Q");
 
   // ═══════════════ F bookFramePolicy (S9) ═══════════════
   section("F", "bookFramePolicy อ่านเฉพาะ VERIFIED ของตาราง (S9)");
@@ -1252,3 +1460,35 @@ console.log(`\n===== QC TRIPS W3.2a · ยืนยันโดเมนฝั�
 console.log(`ต่อกลุ่ม: ${Object.entries(groupsOut).map(([g, v]) => `${g} ${v}`).join(" · ")}`);
 console.log(`JSON_SUMMARY ${JSON.stringify({ suite: LABEL, total: cks.length, passed: by("PASS").length, notBuilt: by("NOTBUILT"), failed: by("FAIL"), skipped: by("SKIP"), groups: groupsOut })}`);
 process.exit(exitCode);
+
+// ═══════════════ คำแนะนำของผู้เขียนข้อสอบ OC-1 … OC-12 (สัญญาที่มติผู้คุมรอบ 2 รับ · ORACLE-EDIT W3.2a รอบตรวจซ้ำ: เพิ่มบล็อกนี้ตามที่รายงานไว้ในรอบ 0) ═══════════════
+// OC-1  token: สุ่ม 128 บิต base64url 22 ตัว `^[A-Za-z0-9_-]{22}$` · proof = { metaTag: '<meta name="shark-embed-verification" content="<t>">',
+//       txtName: "_shark-embed.<host>", txtValue: "shark-embed-verification=<t>" } (เฉพาะผู้มีสิทธิ์แก้)
+// OC-2  การฉีด: verifyEmbedHost(host, token, deps?) · deps = { resolveTxt(name) → string[][], resolveHost(host) → string[], fetchFn }
+//       fetchFn ส่งต่อเข้า outboundFetch เท่านั้น พร้อม `lookup` จากผล resolveHost (ไม่ให้ targetProblem ไปถาม DNS จริง) · ค่าเริ่ม = Resolver c-ares + ตัวส่งตรึง IP
+//       runEmbedDomainChecks(now, { signal, deadline: ms epoch, deps }) → { checked, verified, failed } · ทุกเวลาของงานใช้ `now` ที่ส่งเข้า (lease = now + 10 นาที)
+// OC-3  บริการ: (ctx: { tenantId, actorUserId }, input, opts?: { now }) · ผิดพลาด { ok:false, code[, retryAfterSec | details.retryAfterSec] }
+//       loadTripsChannelsVM ⇒ { ok:true, vm } · หน่วย/ร้านอื่น ⇒ NOT_FOUND หรือ FORBIDDEN · add ⇒ { ok, row, existed } · remove ⇒ { ok, removed }
+// OC-4  เวลา: add ⇒ nextCheckAt = now + 1 นาที · PENDING ตรวจที่ +1/+5/+15/+60 นาที แล้วทุกชั่วโมง นับจากเริ่ม PENDING · ครบ 48 ชม. ⇒ FAILED
+//       ขอตรวจจาก FAILED ⇒ PENDING token เดิม เริ่มนับ 48 ชม. ใหม่ · จาก EXPIRED ⇒ PENDING token ใหม่ · ขอตรวจ ⇒ nextCheckAt = now (รอคิวอยู่แล้ว ⇒ ok ไม่เปลี่ยน)
+//       lastCheckedAt < 60 วิ ⇒ TOO_SOON · VERIFIED ผ่าน ⇒ failStreak 0 ถัดไป +24 ชม. · พลาดจริงครั้งที่ 3 ติด ⇒ EXPIRED (ไม่ฟื้นเอง) · ABORTED ⇒ ไม่นับ ถัดไป +5 นาที
+// OC-5  ผลชั่วคราวบน VERIFIED (TIMEOUT · DNS_FAIL · HTTP 5xx): ครั้งที่ 1–3 ติดกัน ⇒ +1 ชม. failStreak คงเดิม · ครั้งที่ 4 ติดกัน ⇒ นับพลาด 1 ครั้ง ถัดไป +24 ชม.
+//       TLS · BLOCKED_ADDRESS (และ 4xx · REDIRECT · NOT_HTML · TOO_LARGE · META_MISSING · TOKEN_MISMATCH) = พลาดจริงทันที
+// OC-6  อัตรา (S8): เพิ่ม > 30 ครั้ง/หน่วย/วัน · ขอตรวจ > 20 ครั้ง/หน่วย/ชม. ⇒ TOO_SOON + retryAfterSec > 0 · การเพิ่มซ้ำ (existed) ไม่นับ
+// OC-7  รูปโดเมน (S5): INVALID_HOST = พอร์ต (รวม :443) · พาธ · จุดท้าย · userinfo · ไม่มีจุด · ขีดล่าง · ช่องว่างกลาง · TLD ภายใน
+//       (internal local test localhost invalid example home lan corp intranet onion arpa) · PLATFORM_HOST = shark.in.th และลูก · *.vercel.app · localhost · IPv4 ·
+//       host ของ APP_URL (อ่านตอนเรียก · รายชื่อโดเมนแพลตฟอร์มอยู่ในค่าคงที่เดียว) · ตัด https:// และช่องว่างหัวท้ายได้ · ตัวเล็ก · IDN ⇒ punycode ตาม new URL
+//       ตอนงานตรวจ: ไม่ผ่านรูป ⇒ ไม่แตะตัวยิง · PENDING ⇒ FAILED · VERIFIED ⇒ EXPIRED · lastError INVALID_HOST (มติรอบ 2 · โฮสต์แพลตฟอร์มยอม PLATFORM_HOST)
+// OC-8  VM: views.rows ครบ 4 คีย์เรียง WEB, EMBED, LIFF, AGENT_LINK (ไม่มีแถว = 0) · linkId ไม่ว่าง ⇒ AGENT_LINK · from/to "YYYY-MM-DD" รวมปลาย ตามวันของร้าน
+//       ค่าเริ่ม 30 วันล่าสุด · 92 วันได้ 93 วัน ⇒ RANGE_TOO_LARGE · from > to / วันไม่มีจริง ⇒ INVALID_INPUT · note "productOnly" · embed.cap 20 · scriptUrl …/embed.js
+//       domains[].lastError: BLOCKED_ADDRESS/DNS_FAIL/TLS/TIMEOUT ⇒ "UNREACHABLE" (ฐานเก็บรหัสละเอียด) · ผู้ไม่มีสิทธิ์แก้: canEdit false ไม่มี token ใน VM
+// OC-9  audit: trips.embed_domain.add / .remove / .check (actorType USER) · .verified / .expired (SYSTEM) · targetType "TripEmbedDomain" · targetId = id แถว
+// OC-10 ตัวหาหลักฐาน: TXT ก่อน (ผ่าน ⇒ ไม่ยิง HTTP · รวม chunk ของระเบียนเดียว เทียบค่าเต็ม) → meta ใน <head> 256 KB แรก หลังตัด comment/script/style/title/
+//       template/noscript/textarea (ลำดับ attribute/อัญประกาศ/ตัวพิมพ์ของชื่อไม่สำคัญ · token ตรงตัว) · meta ผิด ⇒ TOKEN_MISMATCH · ไม่มี ⇒ META_MISSING
+//       3xx ⇒ REDIRECT (ไม่ตาม) · ไม่ใช่ 2xx ⇒ HTTP_STATUS · ไม่ใช่ text/html หรือ content-encoding ≠ identity ⇒ NOT_HTML · > 2 MB ⇒ TOO_LARGE
+//       TimeoutError ⇒ TIMEOUT · e.code/e.cause.code ERR_TLS_* ⇒ TLS · ที่อยู่ภายใน ⇒ BLOCKED_ADDRESS · แปลงชื่อไม่ได้/ว่าง ⇒ DNS_FAIL · อื่น ⇒ OTHER · เก็บรหัสเท่านั้น
+// OC-11 ซอร์ส: `transport: "pinned"` อยู่ในวงเล็บของการเรียก outboundFetch(...) ทุกจุด · maxBytes 2 MB · accept-encoding identity · UA SharkEmbedVerify/1 ·
+//       timeoutMs 5000 · new Resolver({ timeout, tries: 1 }) · ไฟล์ใหม่ห้ามมี fetch( / .fetch( / .fetchFn( / http(s).request / net|tls.connect / dns.lookup / rejectUnauthorized
+// OC-12 งาน: trips.embedDomainVerify ทุก 1 นาที · ราง minute · ownBudgetMs 12000 · vpsOnly true · ตัวสุดท้ายของราง minute (ตอนรันจริงตามตัวรัน — J-17)
+//       lease ทีละแถว ≤ 3 แถว/รอบ เรียง nextCheckAt น้อยก่อน · เหลือ < 10 วิ ⇒ ไม่เริ่มแถว (แถวที่ไม่ได้เริ่มยังถึงกำหนดรอบหน้า) · ยิงนอกธุรกรรม
+//       เขียนผลแบบ CAS (id, token, status) · ร้าน/หน่วยไม่ ACTIVE ไม่ถูกหยิบ · FAILED/EXPIRED ไม่ถูกหยิบ

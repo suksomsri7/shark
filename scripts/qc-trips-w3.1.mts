@@ -7,7 +7,7 @@
 // ผล: PASS · FAIL · SKIP (ต้องมี --base) — FAIL ⇒ exit 1 · ไม่มีข้องบบรรทัด (TRIPS-PROCESS-LEAN)
 // ภาพหัวตอบ "ก่อน" (build ก่อนใบ · ledger/trips-probes/w3.1/before.json + before-inproc.json) เก็บด้วย scripts/probe-trips-w3.1-snap.mts — ชุดนี้เก็บ "หลัง" ด้วยตัวเดียวกันแล้วเทียบทุกตัวอักษร
 //   กฎตัด (ที่เดียว · trips-w15-v8 V8_DROP_HDR + normV8): หัว date/etag/set-cookie/content-length/x-nextjs-*/keep-alive/connection/transfer-encoding · HTML: buildId · ชื่อไฟล์ static · nonce · ก้อน RSC เรียงแถว
-// 🔴 ฐาน QC เท่านั้น (loadTripsQcEnv) · ร้าน seed andaman-dive: ตั้ง trips.public.embedDomains ของหน่วยทัวร์ = ["shop.example"] ชั่วคราว (แถว SettingValue ของชุดนี้เอง · ลบใน finally · มีแถวเดิม ⇒ หยุด ไม่ทับ)
+// 🔴 ฐาน QC เท่านั้น (loadTripsQcEnv) · ร้าน seed andaman-dive: โดเมนฝังของหน่วยทัวร์ = shop.example ชั่วคราว (ORACLE-EDIT W3.2: แถว TripEmbedDomain VERIFIED ของชุดนี้เอง · ลบใน finally · มีแถวเดิม ⇒ หยุด ไม่ทับ)
 //    ตัวนับเปิดดูตรวจด้วยตัวดัก SQL (ไม่เขียน TripLinkStat ของร้าน seed) · เบราว์เซอร์ไม่ถือที่ (ไม่กดถือที่ในร้าน seed)
 // รัน: bash scripts/iso.sh bash scripts/qc-trips.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-trips-w3.1.mts [--base http://127.0.0.1:3243] [--shots scratchpad/w3.1/shots]
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -106,15 +106,20 @@ const isEmbed = (x: { hdr: Record<string, string> }, origin: string) => !("x-fra
 // ═══════════════ fixture: โดเมนฝังของร้าน seed (แถวของชุดนี้เอง) ═══════════════
 let fxRowId: string | null = null;
 let fxErr = "";
+// ORACLE-EDIT W3.2 (รอบตรวจซ้ำ W3.2a · มติ S9): แหล่งนโยบายฝังย้ายจากค่าตั้งไปตาราง TripEmbedDomain (เฉพาะ VERIFIED) ⇒ ฟิกซ์เจอร์ = แถว VERIFIED ของ shop.example
+//   (แถวของชุดนี้เอง id ขึ้นต้น w31qc_ · nextCheckAt ไกล ⇒ งานตรวจไม่หยิบ · ลบใน finally · มีแถว shop.example ของหน่วย seed อยู่ก่อน ⇒ หยุด ไม่ทับ) — ข้อยืนยันของข้ออื่นคงเดิม
+const EMBED_TABLE = "TripEmbedDomain";
 async function fixtureOn(): Promise<void> {
-  const prev = await q<{ id: string }>(`SELECT id FROM "SettingValue" WHERE "tenantId" = $1 AND key = $2 AND scope = 'UNIT' AND "scopeId" = $3`, [DIVE_TENANT, EMBED_KEY, UNIT]);
-  if (prev.length) { fxErr = `มีแถว ${EMBED_KEY} ของหน่วย seed อยู่แล้ว (${prev.map((x) => x.id).join(",")}) — ไม่ทับ`; return; }
+  await q(`DELETE FROM "${EMBED_TABLE}" WHERE "unitId" = $1 AND id LIKE 'w31qc_%'`, [UNIT]); // ของชุดนี้ที่ค้างจากรอบที่ตาย
+  const prev = await q<{ id: string }>(`SELECT id FROM "${EMBED_TABLE}" WHERE "unitId" = $1 AND host = 'shop.example'`, [UNIT]);
+  if (prev.length) { fxErr = `มีแถว ${EMBED_TABLE} shop.example ของหน่วย seed อยู่แล้ว (${prev.map((x) => x.id).join(",")}) — ไม่ทับ`; return; }
   const id = `w31qc_${Date.now().toString(36)}${randomBytes(3).toString("hex")}`;
-  await q(`INSERT INTO "SettingValue" (id, "tenantId", key, scope, "scopeId", value, "updatedAt") VALUES ($1, $2, $3, 'UNIT', $4, $5::jsonb, NOW())`, [id, DIVE_TENANT, EMBED_KEY, UNIT, JSON.stringify(["shop.example"])]);
+  await q(`INSERT INTO "${EMBED_TABLE}" (id, "tenantId", "unitId", host, token, status, method, "verifiedAt", "nextCheckAt", "failStreak", "createdById", "createdAt", "updatedAt")
+    VALUES ($1, $2, $3, 'shop.example', $4, 'VERIFIED', 'TXT', NOW(), '2099-01-01', 0, 'qc', NOW(), NOW())`, [id, DIVE_TENANT, UNIT, randomBytes(16).toString("base64url")]);
   fxRowId = id;
 }
 async function fixtureOff(): Promise<void> {
-  if (fxRowId) await q(`DELETE FROM "SettingValue" WHERE id = $1`, [fxRowId]);
+  if (fxRowId) await q(`DELETE FROM "${EMBED_TABLE}" WHERE id = $1`, [fxRowId]);
   fxRowId = null;
 }
 const needFx = () => ok(!fxErr && fxRowId, `fixture: ${fxErr || "ไม่ได้ตั้ง"}`);
@@ -567,7 +572,7 @@ try {
     const exp = /export\s*\{([^}]*)\}\s*from\s*"\.\/trips-embed-pass"/.exec(pub)?.[1] ?? "";
     ok(!/issueEmbedPass|embedPassSetCookie|embedTargetOf|embedNowSec/.test(exp), `trips-public ส่งต่อ: ${exp}`);
   });
-  await st("M-7", "[route] DEBT-1 (รอบ 2) trips.public.embedDomains ซ่อนจากฟอร์มค่าตั้ง + เขียนผ่าน setSettings ไม่ได้ (NOT_YET_AVAILABLE · ไม่มีแถวใหม่) · ค่าที่อยู่ในฐานยังอ่านได้ (นโยบายฝังของร้าน seed ตามแถวฟิกซ์เจอร์)", async () => {
+  await st("M-7", "[route] DEBT-1 (รอบ 2) trips.public.embedDomains ซ่อนจากฟอร์มค่าตั้ง + เขียนผ่าน setSettings ไม่ได้ (NOT_YET_AVAILABLE · ไม่มีแถวใหม่) · ORACLE-EDIT W3.2 (S9): นโยบายอ่านจากตารางเฉพาะ VERIFIED · แถวค่าตั้งเดิมไม่มีผล", async () => {
     needFx();
     const SET = (await import("@/lib/core/settings")) as unknown as Record<string, AnyFn>;
     const actor = { role: "OWNER", unitAccess: ["*"], permissions: {}, userId: "tripsqc-user-dive-owner" };
@@ -581,7 +586,19 @@ try {
     ok(form.includes("trips.public.showLeftAtOrBelow"), "ตัวควบคุม: ฟอร์มมีค่าตั้งกลุ่ม public อื่น");
     ok(!form.includes(EMBED_KEY), "ฟอร์มยังมีช่องโดเมนฝัง");
     const pub = (await import("@/lib/platform/trips-public")) as unknown as Record<string, AnyFn>;
-    eq(((await pub.bookFramePolicy!({ tenantId: DIVE_TENANT, unitId: UNIT })) as Rec).domains, ["shop.example"], "ค่าที่อยู่ในฐานยังอ่านได้");
+    // ORACLE-EDIT W3.2 (S9): แถว VERIFIED ⇒ อ่านได้ · แถวค่าตั้งเดิม (evil) ไม่มีผล · แถวไม่ VERIFIED ⇒ ไม่อยู่
+    const pol = async () => ((await pub.bookFramePolicy!({ tenantId: DIVE_TENANT, unitId: UNIT })) as Rec).domains;
+    eq(await pol(), ["shop.example"], "แถว VERIFIED อ่านได้");
+    const svId = `w31qc_sv_${Date.now().toString(36)}`;
+    try {
+      await q(`INSERT INTO "SettingValue" (id, "tenantId", key, scope, "scopeId", value, "updatedAt") VALUES ($1, $2, $3, 'UNIT', $4, $5::jsonb, NOW())`, [svId, DIVE_TENANT, EMBED_KEY, UNIT, JSON.stringify(["evil.example"])]);
+      eq(await pol(), ["shop.example"], "แถวค่าตั้งเดิมไม่มีผล");
+      await q(`UPDATE "TripEmbedDomain" SET status = 'PENDING' WHERE id = $1`, [fxRowId]);
+      eq(await pol(), [], "ไม่ VERIFIED ⇒ ไม่อยู่");
+    } finally {
+      await q(`DELETE FROM "SettingValue" WHERE id = $1`, [svId]);
+      await q(`UPDATE "TripEmbedDomain" SET status = 'VERIFIED' WHERE id = $1`, [fxRowId]);
+    }
   });
   groupLine("M");
 
