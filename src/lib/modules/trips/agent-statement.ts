@@ -357,12 +357,15 @@ export async function statementsPageOf(ctx: unknown, input: unknown): Promise<Se
   const db = tenantDb({ tenantId: c.tenantId, unitId: c.unitId }) as unknown as Tx;
   let after: { periodTo: string; id: string } | null = null;
   if (cursor) {
-    after = (await db.$queryRaw<{ periodTo: string; id: string }[]>`SELECT to_char("periodTo", 'YYYY-MM-DD') AS "periodTo", "id" FROM "AgentStatement" WHERE "id" = ${cursor} AND "tenantId" = ${c.tenantId}`)[0] ?? null;
+    // มติรอบ 7 H3: cursor ผูกกับบัญชีที่มองเห็น — ใบของบัญชีที่มองไม่เห็น/ร้านอื่น = เหมือน cursor ที่ไม่มี (VALIDATION ข้อความเดียว)
+    after = (await db.$queryRaw<{ periodTo: string; id: string }[]>`SELECT to_char("periodTo", 'YYYY-MM-DD') AS "periodTo", "id" FROM "AgentStatement" WHERE "id" = ${cursor} AND "tenantId" = ${c.tenantId}
+      ${agentAccountIds ? Prisma.sql`AND "agentAccountId" = ANY(${agentAccountIds}::text[])` : Prisma.empty}`)[0] ?? null;
     if (!after) return fail("VALIDATION", undefined, { field: "cursor" });
   }
   const dbStatus = status === "DRAFT" || status === "VOID" ? [status] : status ? ISSUED_LIKE : null;
   const cache = new Map<string, AllocMap>();
   const out: StatementListRow[] = [];
+  let scanned = 0, capHit: string | null = null; // H3: เพดานสแกนต่อคำขอเมื่อกรอง status (สถานะคิดตอนอ่าน) ⇒ คืน cursor ของแถวสุดท้ายที่สแกน (หน้าอาจสั้นกว่า limit)
   for (;;) {
     const batch = await db.$queryRaw<StDbRow[]>`
       SELECT ${ST_COLS} FROM "AgentStatement" s WHERE s."tenantId" = ${c.tenantId}
@@ -371,18 +374,21 @@ export async function statementsPageOf(ctx: unknown, input: unknown): Promise<Se
         ${after ? Prisma.sql`AND (s."periodTo", s."id") < (${after.periodTo}::date, ${after.id})` : Prisma.empty}
       ORDER BY s."periodTo" DESC, s."id" DESC LIMIT 200`;
     for (const r of batch) {
+      scanned++;
       const row = await listRowOf(db, c.tenantId, r, cache);
-      if (status && row.status !== status) continue;
-      out.push(row);
+      if (!status || row.status === status) out.push(row);
       if (out.length > limit) break;
+      if (status && scanned >= STATUS_SCAN_CAP) { capHit = r.id; break; }
     }
-    if (out.length > limit || batch.length < 200) break;
+    if (capHit || out.length > limit || batch.length < 200) break;
     const last = batch[batch.length - 1]!;
     after = { periodTo: last.periodTo, id: last.id };
   }
   const page = out.slice(0, limit);
-  return { ok: true, value: { rows: page, nextCursor: out.length > limit ? (page.at(-1)?.id ?? null) : null } };
+  return { ok: true, value: { rows: page, nextCursor: out.length > limit ? (page.at(-1)?.id ?? null) : capHit } };
 }
+/** เพดานจำนวนใบที่สแกนต่อคำขอเมื่อกรอง status (มติรอบ 7 H3) */
+export const STATUS_SCAN_CAP = 2_000;
 
 export type StatementDetail = {
   statement: StatementListRow & { lines: Record<string, number>; overdue: boolean; receivedSatang: number };
@@ -403,10 +409,14 @@ export async function statementDetailOf(ctx: unknown, input: unknown): Promise<S
     SELECT ${ST_COLS}, ${Prisma.join(LINE_COLS.map((k) => Prisma.sql`s.${Prisma.raw(`"${k}"`)}::text AS ${Prisma.raw(`"l_${k}"`)}`))} FROM "AgentStatement" s WHERE s."id" = ${v.data.statementId} AND s."tenantId" = ${c.tenantId}`)[0];
   if (!r) return fail("NOT_FOUND");
   const row = await listRowOf(db, c.tenantId, r, new Map());
-  const entries = await db.$queryRaw<{ id: string; seq: number; kind: string; amountSatang: number; unitId: string | null; bookingId: string | null; createdAt: Date; receivedAt: Date | null }[]>`
-    SELECT "id", "seq", "kind", "amountSatang", "unitId", "bookingId", "createdAt", "receivedAt" FROM "AgentLedgerEntry"
-    WHERE "tenantId" = ${c.tenantId} AND "agentAccountId" = ${r.agentAccountId} AND "statementId" = ${r.id} ORDER BY "seq"`;
-  const receipts = entries.filter((e) => e.kind === "PAYMENT" || e.kind === "WALLET_TOPUP").map((e) => ({ entryId: e.id, kind: e.kind, amountSatang: -Number(e.amountSatang), receivedAt: e.receivedAt }));
+  // มติรอบ 7 H3: แถวที่ผูก LIMIT 101 (หน้าแรก 100) · เงินรับคิวรีแยก (ดัชนี agentAccountId+statementId)
+  const entries = await db.$queryRaw<{ id: string; seq: number; kind: string; amountSatang: number; unitId: string | null; bookingId: string | null; createdAt: Date }[]>`
+    SELECT "id", "seq", "kind", "amountSatang", "unitId", "bookingId", "createdAt" FROM "AgentLedgerEntry"
+    WHERE "tenantId" = ${c.tenantId} AND "agentAccountId" = ${r.agentAccountId} AND "statementId" = ${r.id} ORDER BY "seq" LIMIT 101`;
+  const receipts = (await db.$queryRaw<{ id: string; kind: string; amountSatang: number; receivedAt: Date | null }[]>`
+    SELECT "id", "kind", "amountSatang", "receivedAt" FROM "AgentLedgerEntry"
+    WHERE "tenantId" = ${c.tenantId} AND "agentAccountId" = ${r.agentAccountId} AND "statementId" = ${r.id} AND "kind" IN ('PAYMENT', 'WALLET_TOPUP') ORDER BY "seq"`)
+    .map((e) => ({ entryId: e.id, kind: e.kind, amountSatang: -Number(e.amountSatang), receivedAt: e.receivedAt }));
   const lines = Object.fromEntries(LINE_COLS.map((k) => [k, Number(r[`l_${k}`])]));
   return {
     ok: true,

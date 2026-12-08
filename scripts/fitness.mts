@@ -705,20 +705,32 @@ chk(
   chk("F18.2", "เขียนสมุด/หัวสมุดเอเจนซี่ได้เฉพาะ trips/agent-ledger.ts", f18Ctl && writeBad.length === 0, !f18Ctl ? "ตัวควบคุม regex ไม่ผ่าน" : writeBad.length ? `เขียนนอกตัวเขียน: ${writeBad.join(", ")}` : "ครบ", "CRITICAL");
 }
 // ◂ TRIPS A1.5a2 F18
-// TRIPS A1.6a2 ▸ F18.4 (มติผู้คุม A1.6 รอบ 5–6) — ฟังก์ชันใบแจ้งยอดของ trips (สร้าง/ออก/VOID/refresh/ตัวอ่าน/งานต่อเอเจนซี่ · ไม่มีด่านสิทธิ์ของร้านในตัว)
-//   อ้างได้เฉพาะ trips/agent-statement*.ts (เจ้าของ) · trips/index.ts (facade) · trips/jobs.ts (งานรายวัน) · agency/agent-money-statement.ts (บริการที่ตรวจ agency.money.statement/ledger.view + seesAll)
-//   ไฟล์อื่น (รวม agency/agent-money*.ts อื่นที่ผ่าน F18.1) ⇒ ❌ · ตัวควบคุมในตัว: regex ต้องจับตัวอย่างที่ผิดและไม่จับชื่อบริการฝั่ง agency
+// TRIPS A1.6a2 ▸ F18.4 (มติผู้คุม A1.6 รอบ 5–7) — ฟังก์ชันใบแจ้งยอดของ trips (สร้าง/ออก/VOID/refresh/ตัวอ่าน/งานต่อเอเจนซี่/งานรายวัน · ไม่มีด่านสิทธิ์ของร้านในตัว)
+//   อ้างได้เฉพาะ trips/agent-statement.ts · trips/agent-statement-core.ts (เจ้าของ · ชื่อไฟล์ตรงตัว) · trips/index.ts (facade) · trips/jobs.ts (งานรายวัน) ·
+//   agency/agent-money-statement.ts (บริการที่ตรวจ agency.money.statement/ledger.view + seesAll) · runAgentStatements อ้างได้เพิ่มเฉพาะ platform/minute-jobs.ts (ทะเบียนงาน)
+//   ไฟล์อื่น (รวม agency/agent-money*.ts อื่นที่ผ่าน F18.1) ⇒ ❌ · ไฟล์ที่อนุญาตห้ามตั้งชื่อแฝง (`<ชื่อ> as <ชื่ออื่น>`) ⇒ ❌ (มติรอบ 7 H5)
+//   ตัวควบคุมในตัว: regex ต้องจับตัวอย่างที่ผิด/ชื่อแฝง และไม่จับชื่อบริการฝั่ง agency
 {
-  const F184_NAMES = /\b(generateStatement|issueStatement|voidStatement|refreshStatementStatusesInTx|statementsPageOf|statementDetailOf|agentAgingRowsOf|runStatementJobForAgent)\b/;
-  const F184_OK = (r: string) => /^src\/lib\/modules\/trips\/agent-statement[\w-]*\.ts$/.test(r) || r === "src/lib/modules/trips/index.ts" || r === "src/lib/modules/trips/jobs.ts" || r === "src/lib/modules/agency/agent-money-statement.ts";
+  const F184_NAMES = /\b(generateStatement|issueStatement|voidStatement|refreshStatementStatusesInTx|statementsPageOf|statementDetailOf|agentAgingRowsOf|runStatementJobForAgent|runAgentStatements)\b/;
+  const F184_ALIAS = /\b(generateStatement|issueStatement|voidStatement|refreshStatementStatusesInTx|statementsPageOf|statementDetailOf|agentAgingRowsOf|runStatementJobForAgent|runAgentStatements)\s+as\s+[A-Za-z_$]/;
+  const F184_OWNERS = new Set(["src/lib/modules/trips/agent-statement.ts", "src/lib/modules/trips/agent-statement-core.ts", "src/lib/modules/trips/index.ts", "src/lib/modules/trips/jobs.ts", "src/lib/modules/agency/agent-money-statement.ts"]);
+  const F184_JOB_ONLY = /\brunAgentStatements\b/;
   const f184Strip = (x: string) => x.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/[^\n]*/g, "$1");
-  const f184Ctl = F184_NAMES.test("await t.generateStatement(c, i)") && !F184_NAMES.test("generateAgentStatement(ctx)") && !F184_NAMES.test("issueAgentStatement") && !F184_OK("src/lib/modules/agency/agent-money.ts") && F184_OK("src/lib/modules/agency/agent-money-statement.ts");
+  const f184Allowed = (r: string, code: string) =>
+    F184_OWNERS.has(r) || (r === "src/lib/platform/minute-jobs.ts" && !F184_NAMES.test(code.replace(/\brunAgentStatements\b/g, "")) && F184_JOB_ONLY.test(code));
+  const f184Ctl = F184_NAMES.test("await t.generateStatement(c, i)") && !F184_NAMES.test("generateAgentStatement(ctx)") && !F184_NAMES.test("issueAgentStatement") && F184_NAMES.test("runAgentStatements(now)") &&
+    F184_ALIAS.test("export { generateStatement as makeStatement }") && !F184_ALIAS.test("export { generateStatement, issueStatement }") &&
+    !f184Allowed("src/lib/modules/agency/agent-money.ts", "x") && !f184Allowed("src/lib/modules/trips/agent-statement-extra.ts", "x") && f184Allowed("src/lib/modules/agency/agent-money-statement.ts", "x") &&
+    f184Allowed("src/lib/platform/minute-jobs.ts", "runAgentStatements(now)") && !f184Allowed("src/lib/platform/minute-jobs.ts", "generateStatement(c)");
   const f184Bad: string[] = [];
   for (const f of walk(join(ROOT, "src"), (p) => p.endsWith(".ts") || p.endsWith(".tsx"))) {
     const r = rel(f).replace(/\\/g, "/");
-    if (!F184_OK(r) && F184_NAMES.test(f184Strip(readFileSync(f, "utf8")))) f184Bad.push(r);
+    const code = f184Strip(readFileSync(f, "utf8"));
+    if (!F184_NAMES.test(code)) continue;
+    if (!f184Allowed(r, code)) f184Bad.push(r);
+    else if (F184_ALIAS.test(code)) f184Bad.push(`${r} (ชื่อแฝง)`);
   }
-  chk("F18.4", "ฟังก์ชันใบแจ้งยอดของ trips เรียกได้เฉพาะ agency/agent-money-statement.ts และ trips/jobs.ts", f184Ctl && f184Bad.length === 0, !f184Ctl ? "ตัวควบคุม regex ไม่ผ่าน" : f184Bad.length ? `อ้างนอกที่อนุญาต: ${f184Bad.join(", ")}` : "ครบ", "CRITICAL");
+  chk("F18.4", "ฟังก์ชันใบแจ้งยอดของ trips เรียกได้เฉพาะ agency/agent-money-statement.ts และ trips/jobs.ts (งานรายวันจาก platform/minute-jobs.ts)", f184Ctl && f184Bad.length === 0, !f184Ctl ? "ตัวควบคุม regex ไม่ผ่าน" : f184Bad.length ? `อ้างนอกที่อนุญาต: ${f184Bad.join(", ")}` : "ครบ", "CRITICAL");
 }
 // ◂ TRIPS A1.6a2 F18.4
 // TRIPS A1.5a3b ▸ F18.3 (R-a) — ทางยืนยัน/รับยอดส่งของเอเจนซี่ในแกน trips (ไม่มีด่านสิทธิ์ของร้าน/เอเจนซี่ในตัว) อ้างได้เฉพาะ

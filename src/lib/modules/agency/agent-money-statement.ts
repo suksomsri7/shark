@@ -166,18 +166,22 @@ export async function issueAgentStatement(ctx: unknown, input: unknown, opts?: S
     return { ok: true as const, code: v.code, status: v.status, dueAt: v.dueAt, version: v.version, replayed: v.replayed, warnings: v.warnings };
   });
 }
-/** ตัวจับ PII ในข้อความเหตุ (แบบตัวจับของ referenceOk + '@'): มือถือ/เบอร์บ้าน/+66 · เลข 13 หลัก · อีเมล — หลังตัด [-.() /] ระหว่างตัวเลข */
+/**
+ * ตัวจับ PII ในข้อความเหตุ (มติรอบ 7 H4): NFKC (เต็มความกว้าง → ASCII · ＠ → @) + เลขไทย ๐–๙ → 0–9 · ตัดตัวคั่น `_ , . - ( ) / ช่องว่าง` ระหว่างตัวเลข ·
+ * แล้วตรวจ: '@' · มือถือ 0[689]+8 · เบอร์บ้าน 0[2-7]+7 · +66/66 + 8–9 หลัก · เลข 13 หลัก (ชื่อคนตรวจด้วยเครื่องไม่ได้ — จอเตือน · OB-6)
+ */
 const PII_RES = [/(?:^|\D)0[689]\d{8}(?!\d)/, /(?:^|\D)0[2-7]\d{7}(?!\d)/, /(?:^|\D)\+?66\d{8,9}(?!\d)/, /(?:^|\D)\d{13}(?!\d)/];
-export function referenceOkForReason(s: string): boolean {
+export function reasonPiiFree(raw: string): boolean {
+  const s = raw.normalize("NFKC").replace(/[๐-๙]/g, (c) => String(c.charCodeAt(0) - 0x0e50));
   if (s.includes("@")) return false;
-  const d = s.replace(/(?<=\d)[-.() /]+(?=[\d+])/g, "");
+  const d = s.replace(/(?<=\d)[\s_,.\-()/]+(?=[\d+])/g, "");
   return !PII_RES.some((r) => r.test(d));
 }
 /** เหตุ VOID (OB-6): ตัดช่องว่างแล้ว 1–120 ตัว · มีเบอร์โทร/อีเมล/เลข 13 หลัก ⇒ VALIDATION REASON_PII (ชื่อคนตรวจด้วยเครื่องไม่ได้ — จอเตือน) */
 function voidReasonOf(raw: string): string {
   const r = raw.trim();
   if (r.length < 1 || r.length > 120) stop("VALIDATION", "BAD_INPUT");
-  if (!referenceOkForReason(r)) stop("VALIDATION", "REASON_PII");
+  if (!reasonPiiFree(r)) stop("VALIDATION", "REASON_PII");
   return r;
 }
 export type VoidAgentStatementDTO = { status: "VOID"; unbound: number; replayed: boolean };
@@ -235,8 +239,12 @@ export async function agencyAging(ctx: unknown, input: unknown, opts?: Statement
     const asOf = i.asOf === undefined ? now : new Date(i.asOf);
     if (!Number.isFinite(asOf.getTime())) stop("VALIDATION", "BAD_INPUT");
     const cand = await visibleAccounts(g, i.agentAccountIds);
-    const refs = await Promise.all(cand.map(async (a) => ({ a, unit: await refUnitOf(g, a) })));
-    const withUnit = refs.filter((x): x is { a: Acc; unit: string } => x.unit !== null);
+    // มติรอบ 7 H2: หน่วยอ้างอิงของทุกบัญชีจาก findMany ครั้งเดียว (unitIds เรียงแล้วตัวแรกที่มีในร้าน · ไม่มี ⇒ หน่วย TRIPS แรกของร้าน)
+    const allUnits = [...new Set(cand.flatMap((a) => a.unitIds))];
+    const units = await g.db.businessUnit.findMany({ where: { tenantId: g.tenantId, OR: [{ id: { in: allUnits } }, { type: "TRIPS" }] }, select: { id: true, type: true }, orderBy: { id: "asc" } });
+    const have = new Set(units.map((u) => u.id));
+    const firstTrips = units.find((u) => String(u.type) === "TRIPS")?.id ?? null;
+    const withUnit = cand.map((a) => ({ a, unit: [...a.unitIds].sort().find((u) => have.has(u)) ?? firstTrips })).filter((x): x is { a: Acc; unit: string } => x.unit !== null);
     const pol = await resolveSettingsMany({ tenantId: g.tenantId }, ["agency.money.paymentMethod"], withUnit.map((x) => ({ unitId: x.unit, agentId: x.a.id, ...(x.a.tierId ? { agentTierId: x.a.tierId } : {}) })), now);
     const credit = withUnit.filter((_, k) => pol[k]?.["agency.money.paymentMethod"]?.value === "CREDIT");
     const zero: AgencyAgingTotals = { billedSatang: 0, buckets: { notDue: 0, d1_30: 0, d31_60: 0, d61_90: 0, d90p: 0 }, overdueSatang: 0, unbilledSatang: 0, creditSatang: 0, balanceSatang: 0, openStatements: 0, agents: 0 };

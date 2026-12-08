@@ -1015,16 +1015,44 @@ export async function runAgentStatements(now: Date, opts?: CapacityJobOpts): Pro
   const { runStatementJobForAgent } = await import("./agent-statement");
   const out: AgentStatementsJobResult = { ok: true, checked: 0, generated: 0, refreshed: 0, failed: 0, more: false, skipped: { notCredit: 0, empty: 0, prevDraft: 0, beforeLast: 0, exists: 0, notActive: 0, notFound: 0 } };
   const tf = opts?.tenantIds ? Prisma.sql`AND a."tenantId" = ANY(${opts.tenantIds}::text[])` : Prisma.empty;
-  let cur = "";
+  // มติรอบ 7 H1: จุดเริ่มหมุนตามวัน (แบบ runAgentLedgerReconcile U-2) — งานที่ถูกตัดด้วยงบเวลาไม่ทำให้บัญชีท้ายแถวอดตายถาวร
+  const total = (await prisma.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS "n" FROM "AgentAccount" a WHERE true ${tf}`)[0]?.n ?? 0;
+  const offset = total ? (Math.floor(now.getTime() / 86_400_000) * SWEEP_PAGE_SIZE) % total : 0;
+  const startId = (await prisma.$queryRaw<{ id: string }[]>`SELECT a."id" FROM "AgentAccount" a WHERE true ${tf} ORDER BY a."id" OFFSET ${offset} LIMIT 1`)[0]?.id ?? "";
+  let cur = "", wrapped = false;
+  const seg = (w: boolean) => (w ? Prisma.sql`AND a."id" < ${startId}` : Prisma.sql`AND a."id" >= ${startId}`);
+  // H1: กรองล่วงหน้า "มีงาน" = มีแถวสมุดยังไม่ออกใบก่อนเวลางาน หรือมีใบร่าง/ใบที่แคชยังไม่ PAID (ISSUED/PARTIAL) · แล้วเฉพาะ A11 = CREDIT ที่หน่วยอ้างอิง
+  const take = (w: boolean, after: string, n: number) => prisma.$queryRaw<{ id: string; tenantId: string; unitIds: string[] | null; tierId: string | null; work: boolean }[]>`
+    SELECT a."id", a."tenantId", a."unitIds", a."tierId",
+      (EXISTS (SELECT 1 FROM "AgentLedgerEntry" e WHERE e."agentAccountId" = a."id" AND e."statementId" IS NULL AND e."createdAt" < ${now.toISOString()}::timestamp)
+        OR EXISTS (SELECT 1 FROM "AgentStatement" s WHERE s."agentAccountId" = a."id" AND s."tenantId" = a."tenantId" AND s."status" IN ('DRAFT', 'ISSUED', 'PARTIAL'))) AS "work"
+    FROM "AgentAccount" a WHERE a."id" > ${after} ${seg(w)} ${tf} ORDER BY a."id" LIMIT ${n}`;
   for (;;) {
     if (stopped(opts)) { out.more = true; break; }
-    const page = await prisma.$queryRaw<{ id: string; tenantId: string }[]>`
-      SELECT a."id", a."tenantId" FROM "AgentAccount" a WHERE a."id" > ${cur} ${tf} ORDER BY a."id" LIMIT ${SWEEP_PAGE_SIZE}`;
+    const page = await take(wrapped, cur, SWEEP_PAGE_SIZE);
+    if (page.length) cur = page[page.length - 1].id;
+    if (page.length < SWEEP_PAGE_SIZE && !wrapped && startId) { // ชนท้ายช่วง ⇒ วนต่อจากต้นช่วงจนเต็มหน้า
+      wrapped = true;
+      const more = await take(true, "", SWEEP_PAGE_SIZE - page.length);
+      page.push(...more);
+      cur = more.length ? more[more.length - 1].id : "";
+    }
     if (!page.length) break;
-    cur = page[page.length - 1].id;
-    for (const acc of page) {
+    const work = page.filter((a) => a.work);
+    out.checked += page.length - work.length;
+    out.skipped.empty += page.length - work.length;
+    const unitOf = new Map(work.map((a) => [a.id, [...(a.unitIds ?? [])].sort()[0] ?? null]));
+    const withUnit = work.map((a) => ({ a, unit: unitOf.get(a.id) ?? null })).filter((x): x is { a: (typeof work)[number]; unit: string } => x.unit !== null);
+    const credit = new Set<string>();
+    for (const [tenantId, list] of groupBy(withUnit, (x) => x.a.tenantId)) {
+      const r = await resolveSettingsMany({ tenantId }, ["agency.money.paymentMethod"], list.map((x) => ({ unitId: x.unit, agentId: x.a.id, ...(x.a.tierId ? { agentTierId: x.a.tierId } : {}) })), now);
+      list.forEach((x, k) => { if (r[k]?.["agency.money.paymentMethod"]?.value === "CREDIT") credit.add(x.a.id); });
+    }
+    for (const acc of work) {
       if (stopped(opts)) { out.more = true; break; }
       out.checked++;
+      // ไม่มี unitIds ⇒ ให้ตัวงานต่อเอเจนซี่ตัดสินเอง (หน่วย TRIPS แรกของร้าน) · มี unitIds แต่ไม่ใช่ CREDIT ⇒ ข้าม
+      if ((unitOf.get(acc.id) ?? null) !== null && !credit.has(acc.id)) { out.skipped.notCredit++; continue; }
       try {
         const r = await runStatementJobForAgent(now, acc.tenantId, acc.id);
         out.refreshed += r.refreshed;
@@ -1037,6 +1065,13 @@ export async function runAgentStatements(now: Date, opts?: CapacityJobOpts): Pro
     }
     if (out.more || page.length < SWEEP_PAGE_SIZE) break;
   }
+  // H1: ถูกตัดด้วยงบเวลา ⇒ OpsEvent WARN พร้อมจำนวนที่เหลือโดยประมาณ (รอบถัดไปเริ่มที่จุดหมุนใหม่)
+  if (out.more) await logOps("WARN", "trips.jobs", "agency.statements: ไม่ครบรอบ (งบเวลาหมด)", { detail: JSON.stringify({ day: now.toISOString().slice(0, 10), checked: out.checked, total, remainingApprox: Math.max(0, total - out.checked) }) }).catch(() => undefined);
   return out;
+}
+function groupBy<T>(xs: T[], key: (x: T) => string): Map<string, T[]> {
+  const m = new Map<string, T[]>();
+  for (const x of xs) { const k = key(x); const l = m.get(k); if (l) l.push(x); else m.set(k, [x]); }
+  return m;
 }
 // ◂ TRIPS A1.6a2

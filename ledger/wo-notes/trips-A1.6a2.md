@@ -26,3 +26,11 @@
 ## ยังไม่ยืนยัน
 - ต้นทุน agencyAging ทั้งร้าน: ทุกคำขอคิดทุกเอเจนซี่เครดิตที่เห็น (เพื่อ totals ทั้งชุด) — ต่อเอเจนซี่ 1 คิวรี + ค่าตั้ง 1 batch · ร้านที่มีเอเจนซี่เครดิตหลักร้อยยังรับได้ · มากกว่านั้นควรมีแคช/สรุปรายวัน
 - งานรายวันบนฐานจริง (ยังไม่เคยรันบน VPS)
+
+## รอบแก้ (มติผู้คุมรอบ 7 · H1–H5) — ผู้สร้าง b2
+- **H1** `runAgentStatements`: จุดเริ่มหมุนตามวัน (offset = วัน × SWEEP_PAGE_SIZE mod จำนวนบัญชี + วนรอบ แบบ runAgentLedgerReconcile) · กรองล่วงหน้าในหน้าเดียวกัน: "มีงาน" (EXISTS แถวสมุดยังไม่ออกใบก่อนเวลางาน หรือใบ DRAFT/ISSUED/PARTIAL) — ไม่มีงาน ⇒ skipped.empty · A11 ที่หน่วยอ้างอิง (resolveSettingsMany ต่อร้านต่อหน้า) ไม่ใช่ CREDIT ⇒ skipped.notCredit · ถูกตัดด้วยงบเวลา ⇒ OpsEvent WARN "ไม่ครบรอบ" + checked/total/remainingApprox
+- **H2** agencyAging: หน่วยอ้างอิงจาก `businessUnit.findMany` ครั้งเดียว
+- **H3** statementsPageOf: กรอง status ⇒ เพดานสแกน 2,000 ใบต่อคำขอ แล้วคืน cursor ของแถวสุดท้ายที่สแกน (หน้าอาจสั้นกว่า limit) · cursor ผูก agentAccountIds ที่มองเห็น (ใบที่มองไม่เห็น = VALIDATION แบบ cursor ไม่มี) · statementDetailOf: แถวที่ผูก LIMIT 101 + เงินรับคิวรีแยก
+- **H4** ตัวจับ PII: NFKC + เลขไทย → ASCII · ตัวคั่น `\s _ , . - ( ) /` ระหว่างตัวเลข · '@' (รวม ＠ หลัง NFKC)
+- **H5** F18.4: + runAgentStatements (ผู้อ้างเพิ่มได้เฉพาะ platform/minute-jobs.ts และต้องไม่อ้างชื่ออื่นในรายการ) · เจ้าของระบุชื่อไฟล์ตรงตัว · ไฟล์ที่อนุญาตห้ามมีชื่อแฝง `<ชื่อ> as …` · ลองไฟล์ทดลอง 2 กรณี (agency/ อ้าง runAgentStatements · index.ts ตั้งชื่อแฝง) ⇒ ❌ ทั้งคู่
+- m-7 ตั้งใจ (ไม่แก้โค้ด)
