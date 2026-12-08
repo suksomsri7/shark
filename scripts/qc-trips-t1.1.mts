@@ -965,8 +965,10 @@ try {
     const secs = asArr(shared("TRIPS_SETTINGS_SECTIONS"));
     eq(secs.map((s) => s.key), SECTION_KEYS, "ลำดับ");
     const groups = secs.flatMap((s) => (Array.isArray(s.groups) ? (s.groups as string[]) : []));
-    const reg = [...new Set(asArr(S("listDefs")("trips")).map((d) => String(d.group)))].sort();
-    eq([...groups].sort(), reg, "กลุ่ม");
+    // ORACLE-EDIT T1.10 (ผู้เขียนข้อสอบ T1.10a รอบตรวจซ้ำ): กลุ่ม "import" (trips.import.* ใบ T1.10a) ยังไม่มีหมวดบนจอค่าตั้ง — จอเป็นงานรอบ d (หนี้ T1.10d) ⇒ ยอมให้ขาดได้ · ถ้าใส่แล้วต้องอยู่หมวดเดียว
+    const reg = [...new Set(asArr(S("listDefs")("trips")).map((d) => String(d.group)))].filter((g) => g !== "import").sort();
+    eq([...groups].filter((g) => g !== "import").sort(), reg, "กลุ่ม");
+    ok(groups.filter((g) => g === "import").length <= 1, "กลุ่ม import อยู่หลายหมวด");
     eq(new Set(groups).size, groups.length, "ไม่ซ้ำ");
   });
   let UV: Rec | null = null;

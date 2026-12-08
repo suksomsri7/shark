@@ -449,8 +449,11 @@ try {
     const oid = String(co.id ?? asRec(co.value)?.id ?? ""); ok(co.ok === true && oid, `createOption ${unitKey}: ${fmt(co)}`);
     PP[unitKey] = { pid, oid }; return PP[unitKey];
   };
-  const UNIT_KEYS = ["pc", "pm", "pu", "pb", "pe", "pdep", "pdu", "pdto", "pctl", "ppg", "pfmt", "dm", "da", "dc", "dk", "ds", "df", "dx", "dg", "du", "dbk", "dexp", "duc", "dfmt", "dmax", "dpv", "fu", "au", "au2"];
-  const DEP_UNITS = ["pc", "dm", "da", "dc", "dk", "ds", "df", "dx", "dg", "du", "dbk", "dexp", "duc", "dfmt", "dpv", "au"];
+  const UNIT_KEYS = ["pc", "pm", "pu", "pb", "pe", "pdep", "pdu", "pdto", "pctl", "ppg", "pfmt", "dm", "da", "dc", "dk", "ds", "df", "dx", "dg", "du", "dbk", "dexp", "duc", "dfmt", "dmax", "dpv", "fu", "au", "au2",
+    // ORACLE-EDIT T1.10a รอบตรวจซ้ำ (ผู้เขียนข้อสอบ · คำสั่งผู้คุม): หน่วยของกลุ่ม RV
+    "rv1", "rvu", "rvad", "rvp", "rvo", "rvo2", "r500", "rvcol", "rvdup", "rvov",
+    "tx1", "tx2", "tx3", "tx4", "tx5", "tx6", "tx7", "tx8"]; // ORACLE-EDIT รอบตรวจซ้ำ (มติรอบ 3): หน่วยของ T-1…T-8
+  const DEP_UNITS = ["pc", "dm", "da", "dc", "dk", "ds", "df", "dx", "dg", "du", "dbk", "dexp", "duc", "dfmt", "dpv", "au", "rv1", "rvu", "rvad", "rvp", "r500", "rvcol", "rvdup", "rvov", "tx2", "tx5"];
   try {
     await loadTenantTables();
     await insertRow("Tenant", { id: tA, name: "ร้านทัวร์นำเข้า T110", slug: `${SLUG}${STAMP}-a`, status: "ACTIVE", updatedAt: new Date() }); tenantIds.push(tA);
@@ -460,6 +463,7 @@ try {
     await mkUser(tA, "imp2", "STAFF", PERM_IMPORTER);
     await mkUser(tA, "imp3", "STAFF", PERM_IMPORTER);
     await mkUser(tA, "impr", "STAFF", PERM_IMPORTER);
+    await mkUser(tA, "impg", "STAFF", PERM_IMPORTER); await mkUser(tA, "impg2", "STAFF", PERM_IMPORTER); // ORACLE-EDIT รอบตรวจซ้ำ: ผู้เริ่มชุดที่จะถูกถอด (T-1 T-5)
     await mkUser(tA, "noimp", "STAFF", Object.fromEntries(Object.entries(PERM_IMPORTER).filter(([k]) => k !== "trips.import")));
     await mkUser(tA, "nodown", "STAFF", { "trips.import": true, "trips.product.view": true, "trips.departure.view": true });
     await mkUser(tA, "noprice", "STAFF", Object.fromEntries(Object.entries(PERM_IMPORTER).filter(([k]) => k !== "trips.price.edit")));
@@ -991,7 +995,7 @@ try {
       const a1 = await ap("imp", "dk", f.batchId, f.p.previewHash, key); okR(a1, "ครั้งแรก");
       const done1 = (await rowsDb(f.batchId)).filter((r: Any) => r.status === "DONE").length;
       eq([a1.status, done1 <= 100, done1 > 0, a1.done], ["APPLYING", true, true, done1], "ครั้งแรก");
-      await q(`UPDATE "TripImportBatch" SET "claimUntil" = '2100-01-01', "claimToken" = coalesce("claimToken", $2) WHERE id = $1`, [f.batchId, hex(16)]);
+      await q(`UPDATE "TripImportBatch" SET "claimUntil" = '2100-01-01' WHERE id = $1`, [f.batchId]); // ORACLE-EDIT รอบตรวจซ้ำ (มติรอบ 3 N6): ไม่แตะ claimToken — คีย์เดิมรับช่วงได้เมื่อไม่มีตัวรัน
       codeR(await ap("imp2", "dk", f.batchId, f.p.previewHash, idk()), "BUSY", "คีย์อื่นระหว่าง claim");
       let a: Rec = {}; for (let i = 0; i < 3; i++) { a = await ap("imp", "dk", f.batchId, f.p.previewHash, key); if (a.status !== "APPLYING") break; }
       okR(a, "ทำต่อ"); eq([a.status, a.done, (await depsOf(U.dk)).length, (await rowsDb(f.batchId)).filter((r: Any) => r.status === "DONE").length], ["APPLIED", 105, 105, 105], "ครบ");
@@ -1015,7 +1019,7 @@ try {
     });
     await st("AP-8", "[service] ล้มกลางแถวหลังบริการ commit ก่อนจดผล (ฉีดล้มการเขียน TripImportRow แถว 2) → claim หมดอายุ → พนักงานคนที่ 2 ทำต่อ ⇒ ไม่มีรอบซ้ำ · แถวครบ DONE ชี้รอบเดียวกัน (ไม่มีรอบกำพร้า) · ทุกรอบสร้างในนามผู้เริ่มชุด (audit actor)", async () => {
       const rows = depRows(4, "06/02/2570"); const f = await flowPv("imp", "dx", "DEPARTURES", csvBytes(D7_H, rows), "crash.csv");
-      const off = await inject("TripImportRow", tA, `NEW."batchId" = '${f.batchId}' AND NEW."rowNo" = 2`, "UPDATE");
+      const off = await inject("TripImportRow", tA, `NEW."batchId" = '${f.batchId}' AND NEW."rowNo" = 2 AND NEW.status <> 'PLANNED'`, "UPDATE"); // ORACLE-EDIT รอบตรวจซ้ำ (มติรอบ 3 N4): ล้มเฉพาะตอนจดผล (หลังบริการ commit) — การจด attemptAt ผ่านได้
       let a1: Rec; try { a1 = await ap("imp", "dx", f.batchId, f.p.previewHash, idk()); } finally { await off(); }
       INFO.push(`AP-8 ผลครั้งล้ม: ${codeOf(a1)} ${fmt(a1).slice(0, 120)}`);
       await q(`UPDATE "TripImportBatch" SET "claimUntil" = '2000-01-01' WHERE id = $1 AND status = 'APPLYING'`, [f.batchId]);
@@ -1026,6 +1030,7 @@ try {
       eq([...new Set(rs.map((r: Any) => r.refId))].sort(), ds.map((d) => d.id).sort(), "refId = รอบทั้งหมด");
       const actors = (await auditOf(tA, "trips.departure.create")).filter((x) => ds.some((d) => d.id === x.targetId)).map((x) => x.actorId);
       eq([actors.length, [...new Set(actors)]], [4, [USR.imp]], "ผู้กระทำ");
+      ok((await auditOf(tA, "trips.import.resumed")).some((x) => x.targetId === f.batchId), "ไม่มี audit trips.import.resumed (มติรอบ 3)"); // ORACLE-EDIT รอบตรวจซ้ำ
     });
     await st("AP-9", "[service] ผู้เริ่มชุดไม่ใช่สมาชิกแล้ว (103 แถว · ค้าง APPLYING · claim หมดอายุ) ⇒ ผู้อื่นทำต่อ ok:false ไม่สร้างรอบเพิ่ม · ย้อนชุดค้างได้ (M6): 100 รอบ CANCELLED · แถวที่ยังไม่ทำ SKIPPED (OD-6) · ชุด UNDONE", async () => {
       const f = await flowPv("imp3", "dg", "DEPARTURES", csvBytes(D7_H, depRows(103, "07/02/2570")), "gone.csv");
@@ -1228,6 +1233,235 @@ try {
       const b2 = await batchDb(f.batchId); eq([b2.status, b2.parsed, b2.proposal, !!b2.parsedPurgedAt], ["APPLIED", null, null, true], "หลังครบ");
       eq((await q(`SELECT 1 FROM "FileAsset" WHERE id = $1`, [b0.fileId])).length, 0, "ไฟล์ต้นฉบับ");
       const rs = await rowsDb(f.batchId); eq([rs.length, rs.every((r: Any) => r.issues === null || isDeepStrictEqual(r.issues, []) || isDeepStrictEqual(r.issues, {}))], [2, true], "แถว");
+    });
+  });
+
+  // ═══════════════ RV ตรวจซ้ำ: จุดที่ผู้สร้างตัดสินเอง (wo-notes T1.10a) + ข้อที่ยังไม่มี ═══════════════
+  // ORACLE-EDIT T1.10a รอบตรวจซ้ำ (ผู้เขียนข้อสอบ · คำสั่งผู้คุม 9 ธ.ค.): RV-1…RV-12
+  await group("RV", "ตรวจซ้ำ: การตัดสินของผู้สร้าง (ก–ฉ) + 500 แถว · คอลัมน์เกิน/สลับ · ซ้ำในไฟล์ · ชุดทับกันพร้อมกัน · คิวรีก่อนลง", needSvc("uploadTripImport", "guessTripImport", "previewTripImport", "applyTripImport", "undoTripImport", "getTripImport", "listTripImports", "tripImportIssuesCsv", "purgeTripImports"), async () => {
+    needFx();
+    const prodSnap = async (pid: string) => ({ p: (await q<Any>(`SELECT status, "updatedAt", title FROM "TripProduct" WHERE id = $1`, [pid]))[0], o: (await optsOf(pid)).map((o) => [thOf(o.name), o.durationMin, o.active]), pr: (await pricesOf(pid)).map((x) => `${x.code}|${x.optionId}|${x.amountMinor}`).sort() });
+    let rv1Batch = "";
+    await st("RV-1", "[service] (ก) สินค้าที่มีอยู่แล้ว ⇒ ทั้งแถว SKIP_EXISTS ไม่เพิ่มตัวเลือก/ราคาให้ของเดิม (ตัวเลือก 'ครึ่งวัน' ในไฟล์ไม่ถูกเพิ่ม) · สินค้าใหม่ในไฟล์เดียวกันถูกสร้าง · ย้อนชุดแล้วสินค้าเดิมไม่ถูกแตะ (สถานะ/updatedAt/ตัวเลือก/ราคาเท่าเดิม)", async () => {
+      const before = await prodSnap(PP.rv1.pid);
+      const f = await flowPv("imp", "rv1", "PRODUCTS", csvBytes(P7_H, [["เกาะพีพี", "ครึ่งวัน", "13:00", "4:00", "1500", ""], ["เกาะใหม่ อาร์วี", "เช้า", "08:00", "3:00", "900", ""]]), "มีแล้ว.csv");
+      eq([rowOf(f.p, 1)?.action, rowOf(f.p, 2)?.action], ["SKIP_EXISTS", "CREATE"], "แผน"); rv1Batch = f.batchId;
+      const a = await ap("imp", "rv1", f.batchId, f.p.previewHash, idk()); okR(a, "apply"); eq(a.status, "APPLIED", "สถานะ");
+      eq(await prodSnap(PP.rv1.pid), before, "สินค้าเดิมหลังนำเข้า");
+      eq((await prodsOf(U.rv1)).map((x) => [thOf(x.title), x.status]), [["เกาะพีพี", "DRAFT"], ["เกาะใหม่ อาร์วี", "DRAFT"]], "สินค้าในหน่วย");
+      okR(await ud("imp", "rv1", f.batchId), "ย้อน");
+      eq(await prodSnap(PP.rv1.pid), before, "สินค้าเดิมหลังย้อน");
+      eq((await prodsOf(U.rv1)).map((x) => x.status), ["DRAFT", "ARCHIVED"], "สินค้าใหม่ถูกเก็บ");
+    });
+    await st("RV-2", "[service] (ข · มติรอบ 3 N3) slug สินค้าใหม่ผูก TripImportRow.id ของแถวผู้สร้าง (ไม่ใช่ batchId+rowNo · ไม่ใช้รหัสสินค้าในไฟล์)", async () => {
+      ok(rv1Batch, "ไม่มีชุด RV-1");
+      const rowId = String((await q<{ id: string }>(`SELECT id FROM "TripImportRow" WHERE "batchId" = $1 AND "rowNo" = 2 ORDER BY "createdAt" DESC LIMIT 1`, [rv1Batch]))[0]?.id ?? "");
+      const np = (await prodsOf(U.rv1)).find((x) => thOf(x.title) === "เกาะใหม่ อาร์วี"); ok(rowId && np?.slug.includes(rowId.toLowerCase().replace(/[^a-z0-9]/g, "")), `slug ${np?.slug} ไม่มี row.id ${rowId}`);
+      ok(!np?.slug.includes(rv1Batch.toLowerCase()), `slug ยังผูก batchId: ${np?.slug}`);
+    });
+    await st("RV-3", "[service] (ค · มติรอบ 3 N2) บริการล้มกลางการย้อน (ฉีดล้มการยกเลิกรอบของแถว 2) ⇒ UNDO_BLOCKED partial:true เหตุบอกตามจริง · หยุดย้อน: ชุดกลับ APPLIED (ไม่ค้าง UNDOING) · แถว 3 UNDONE · audit undo_halted · ถอดแล้วเรียกย้อนซ้ำ ⇒ UNDONE ครบ · ไม่มีรอบใดถูกยกเลิกซ้ำ", async () => {
+      const f = await flowAp("imp", "rvu", "DEPARTURES", csvBytes(D7_H, depRows(3, "09/02/2570")), "ย้อนครึ่ง.csv");
+      const rs = await rowsDb(f.batchId); const dep2 = rs.find((r: Any) => r.rowNo === 2)?.refId; ok(dep2, "ไม่มีรอบแถว 2");
+      const off = await inject("TripDeparture", tA, `NEW.id = '${dep2}' AND NEW.status = 'CANCELLED'`, "UPDATE");
+      let u1: Rec; try { u1 = await ud("imp", "rvu", f.batchId); } finally { await off(); }
+      codeR(u1, "UNDO_BLOCKED", "ย้อนครั้งแรก"); eq(u1.partial, true, "partial"); for (const b of asArr(u1.blockers)) reasonsOk(b, "blocker");
+      ok(!/ยังไม่ได้เปลี่ยน|ไม่ได้เปลี่ยนอะไร/.test(String(u1.reason)), `ข้อความบอกว่าไม่ได้เปลี่ยนอะไร: ${u1.reason}`);
+      const b1 = await batchDb(f.batchId); eq([b1.status, b1.lastError !== null], ["APPLIED", true], "หยุดย้อน");
+      ok((await auditOf(tA, "trips.import.undo_halted")).some((x) => x.targetId === f.batchId), "ไม่มี audit trips.import.undo_halted");
+      eq((await rowsDb(f.batchId)).map((r: Any) => r.status), ["DONE", "DONE", "UNDONE"], "แถวหลังครั้งแรก");
+      const u2 = await ud("imp", "rvu", f.batchId); okR(u2, "ย้อนซ้ำ"); eq(u2.status, "UNDONE", "ผล");
+      const ds = await depsOf(U.rvu); eq(ds.map((d) => d.status), ["CANCELLED", "CANCELLED", "CANCELLED"], "รอบ");
+      for (const d of ds) eq((await q(`SELECT 1 FROM "AuditLog" WHERE "tenantId" = $1 AND "targetId" = $2 AND action ILIKE '%cancel%'`, [tA, d.id])).length, 1, `audit ยกเลิก ${d.id}`);
+    });
+    // (ง) 103 แถว: ครั้งแรก 100 · ระหว่างค้าง มีรอบในช่องเวลาของแถว 101 (คนอื่นสร้าง) และ 102 (ผู้เริ่มชุดสร้างมือ)
+    let adB = "", adKey = "", adHash = "", otherDep = "", selfDep = "";
+    await st("RV-4", "[service] (ง) ทำต่อหลังค้าง: รอบในช่องเวลาเดียวกันที่ผู้อื่นสร้าง (เจ้าของร้าน) ⇒ ไม่ถูกรับเป็นของแถว (แถว FAILED EXISTS_NOT_OURS เหตุอ่านเข้าใจ) · ย้อนชุดแล้วรอบนั้นยังไม่ถูกยกเลิก", async () => {
+      const f = await flowPv("imp", "rvad", "DEPARTURES", csvBytes(D7_H, depRows(103, "10/02/2570")), "รับรอบ.csv"); adB = f.batchId; adKey = idk(); adHash = String(f.p.previewHash);
+      const a1 = await ap("imp", "rvad", adB, adHash, adKey); okR(a1, "ครั้งแรก"); eq(a1.status, "APPLYING", "ค้าง");
+      const mk = async (user: string, min: number) => { const r = await ext("createDeparture", C(user), { unitId: U.rvad, productId: PP.rvad.pid, optionId: PP.rvad.oid, localDate: "2027-02-10", departTimeMin: min, capacity: 20 }, { now: NOW0 }); okR(r, `สร้างมือ ${user}`); return String(r.id); };
+      otherDep = await mk("owner", 360 + 5 * 100); selfDep = await mk("imp", 360 + 5 * 101);
+      let a: Rec = {}; for (let i = 0; i < 3; i++) { a = await ap("imp", "rvad", adB, adHash, adKey); if (a.status !== "APPLYING") break; }
+      okR(a, "ทำต่อ"); eq(a.status, "APPLIED", "สถานะ");
+      const r101 = (await rowsDb(adB)).find((r: Any) => r.rowNo === 101);
+      eq([r101?.status, r101?.refId ?? null], ["FAILED", null], "แถว 101");
+      ok(issueCodes({ issues: r101?.issues }).includes("EXISTS_NOT_OURS"), `เหตุ: ${fmt(r101?.issues)}`); for (const i of asArr(r101?.issues)) if (i.code === "EXISTS_NOT_OURS") reasonsOk(i, "EXISTS_NOT_OURS");
+    });
+    await st("RV-5", "[service] (ง) รอบที่ผู้เริ่มชุดสร้างมือเองในช่องเวลาของแถวที่ค้าง (ไม่ได้มาจากการนำเข้า) ⇒ ต้องไม่ถูกรับเป็นของแถว (ไม่งั้นย้อนชุดจะยกเลิกรอบที่สร้างมือ) · ย้อนชุดแล้วรอบมือทั้งสองยังเปิด", async () => {
+      ok(adB && selfDep && otherDep, "ไม่มีชุด RV-4");
+      const r102 = (await rowsDb(adB)).find((r: Any) => r.rowNo === 102);
+      ok(r102?.status === "FAILED" && issueCodes({ issues: r102?.issues }).includes("EXISTS_NOT_OURS"), `แถว 102 (มติรอบ 3 N4 ไม่มี attemptAt ⇒ FAILED EXISTS_NOT_OURS): ${r102?.status} ${fmt(r102?.issues)}`);
+      const adopted = r102?.status === "DONE" && r102?.refId === selfDep;
+      const u = await ud("imp2", "rvad", adB); okR(u, "ย้อน");
+      const st2 = (await q<{ id: string; status: string }>(`SELECT id, status FROM "TripDeparture" WHERE id = ANY($1::text[])`, [[otherDep, selfDep]])).map((x) => [x.id === otherDep ? "owner" : "self", x.status]).sort();
+      INFO.push(`RV-5 แถว 102: ${r102?.status} refId=${r102?.refId === selfDep ? "รอบมือของผู้เริ่ม" : r102?.refId} · หลังย้อน ${fmt(st2)}`);
+      eq(st2, [["owner", "OPEN"], ["self", "OPEN"]], `รอบมือหลังย้อน (แถว 102 ${adopted ? "ถูกรับเป็นของแถว" : r102?.status})`);
+    });
+    await st("RV-6", "[service] (จ) ไม่มี trips.import ⇒ getTripImport / listTripImports / tripImportIssuesCsv = NOT_FOUND (ข้อความเดียวกับ id ไม่มีจริง)", async () => {
+      const b = (await batchesOf(U.au)).at(-1); ok(b, "ไม่มีชุด");
+      const rs = [await svc("getTripImport", C("noimp"), { unitId: U.au, batchId: b.id }), await svc("listTripImports", C("noimp"), { unitId: U.au }), await svc("tripImportIssuesCsv", C("noimp"), { unitId: U.au, batchId: b.id }), await svc("getTripImport", C("owner"), { unitId: U.au, batchId: "t110qcnosuchbatch000" })];
+      eq(rs.map((r) => codeOf(r)), ["NOT_FOUND", "NOT_FOUND", "NOT_FOUND", "NOT_FOUND"], "รหัส"); eq(new Set(rs.map((r) => String(r.reason))).size, 1, `ข้อความ: ${fmt(rs.map((r) => r.reason))}`);
+    });
+    await st("RV-7", "[service] (ฉ) ลบตามกำหนดตอนอัปโหลด: ลบเฉพาะหน่วยของตัวเอง (ร่างเก่าของหน่วยอื่นอยู่ครบ) · ชุด APPLYING/UNDOING เก่า 60 วันไม่ถูกแตะ (purgeTripImports ตรงด้วย)", async () => {
+      const mkRaw = async (unitKey: string, status: string) => insertRow("TripImportBatch", { id: rid("bt"), tenantId: tA, unitId: U[unitKey], kind: "DEPARTURES", status, mapping: "{}", createdRefs: "[]", fileName: "raw.csv", format: "CSV", fileHash: hex(16), rowCount: 1, columnCount: 1, parsed: JSON.stringify({ headers: ["x"], rows: [["y"]] }), claimUntil: status === "DRAFT" ? null : new Date("2000-01-01"), createdAt: new Date(NOW0.getTime() - 60 * DAY), updatedAt: new Date(NOW0.getTime() - 60 * DAY) });
+      const draftO = await mkRaw("rvo", "DRAFT"), applying = await mkRaw("rvo2", "APPLYING"), undoing = await mkRaw("rvo", "UNDOING");
+      okR(await up("imp", "rvp", "DEPARTURES", csvBytes(D7_H, depRows(1, "13/03/2570")), "ลบ-แยกหน่วย.csv"), "อัปโหลดหน่วยอื่น");
+      eq((await q(`SELECT 1 FROM "TripImportBatch" WHERE id = $1`, [draftO])).length, 1, "ร่างเก่าของหน่วยอื่น");
+      okR(await svc("purgeTripImports", { tenantId: tA }, { unitId: U.rvo }, { now: new Date(NOW0.getTime() + 90 * DAY), del: delRec }), "purge rvo");
+      okR(await svc("purgeTripImports", { tenantId: tA }, { unitId: U.rvo2 }, { now: new Date(NOW0.getTime() + 90 * DAY), del: delRec }), "purge rvo2");
+      const left = await q<Any>(`SELECT id, status, parsed IS NOT NULL AS p FROM "TripImportBatch" WHERE id = ANY($1::text[]) ORDER BY status`, [[applying, undoing, draftO]]);
+      eq(left.map((x: Any) => [x.status, x.p]), [["APPLYING", true], ["UNDOING", true]], "เหลือ (ร่างเก่าของ rvo ลบได้ · APPLYING/UNDOING คงอยู่)");
+      await q(`DELETE FROM "TripImportBatch" WHERE id = ANY($1::text[])`, [[applying, undoing]]);
+    });
+    await st("RV-8", "[service] (ฉ) ลบข้อมูลก่อนพ้นกำหนดย้อนไม่ได้ทำให้ย้อนพัง: keepFileDays 0 (ลบหลัง undoDays 7 วัน) · purge ที่ committedAt + 7 วัน (ยังอยู่ในกำหนดย้อน) แล้วย้อน ⇒ ok · รอบ CANCELLED ครบ", async () => {
+      await setRaw(tA, "trips.import.keepFileDays", U.rvp, 0);
+      try {
+        const f = await flowAp("imp", "rvp", "DEPARTURES", csvBytes(D7_H, depRows(2, "11/02/2570")), "ลบแล้วย้อน.csv");
+        const c = new Date((await batchDb(f.batchId)).committedAt).getTime(); const dl = endOfBkkDay(ymdAdd(bkkYmd(new Date(c)), 7)).getTime();
+        const t = Math.min(c + 7 * DAY + 1000, dl - 1000);
+        okR(await svc("purgeTripImports", { tenantId: tA }, { unitId: U.rvp }, { now: new Date(t), del: delRec }), "purge");
+        const b = await batchDb(f.batchId); INFO.push(`RV-8 ล้างแล้ว=${!!b.parsedPurgedAt} ณ committedAt+${((t - c) / DAY).toFixed(2)} วัน`);
+        const u = await ud("imp", "rvp", f.batchId, new Date(t)); okR(u, "ย้อนหลังล้าง");
+        eq((await depsOf(U.rvp)).map((d) => d.status), ["CANCELLED", "CANCELLED"], "รอบ");
+      } finally { await unsetRaw(tA, "trips.import.keepFileDays", U.rvp); }
+    });
+    await st("RV-9", "[service] 500 แถว (เพดานค่าเริ่ม): ยืนยันซ้ำด้วยคีย์เดิมจน APPLIED · ≥ 5 คำขอ · แถว DONE 500 · รอบ 500 ไม่ซ้ำ · เวลารวมเป็น INFO", async () => {
+      const rows = Array.from({ length: 500 }, (_, i) => ["เกาะพีพี", "เต็มวัน", `${12 + Math.floor(i / 100)}/02/2570`, hhmm(360 + 5 * (i % 100)), "20", ""]);
+      const t0 = Date.now(); const f = await flowPv("imp", "r500", "DEPARTURES", csvBytes(D7_H, rows), "500.csv"); const tPv = Date.now() - t0;
+      const key = idk(); let a: Rec = {}; let calls = 0; const t1 = Date.now(); const per: number[] = [];
+      for (let i = 0; i < 25; i++) { const s0 = Date.now(); a = await ap("imp", "r500", f.batchId, f.p.previewHash, key); per.push(Date.now() - s0); calls++; if (!(a.ok === true && a.status === "APPLYING")) break; }
+      const tAp = Date.now() - t1;
+      INFO.push(`RV-9 500 แถว: อัปโหลด+เดา+ตรวจแห้ง ${tPv} ms · ยืนยัน ${calls} คำขอ ${tAp} ms (ต่อคำขอ ${per.join("/")} ms)`);
+      okR(a, "apply"); eq([a.status, a.done, a.failed], ["APPLIED", 500, 0], "ผล"); ok(calls >= 5, `คำขอ ${calls}`); ok(Math.max(...per) <= 25_000, `คำขอนานสุด ${Math.max(...per)} ms`);
+      const ds = await depsOf(U.r500); eq([ds.length, new Set(ds.map((d) => iso(d.startsAt))).size], [500, 500], "รอบ");
+    });
+    await st("RV-10", "[service] คอลัมน์เกิน + ลำดับสลับ (หมายเหตุ · ที่นั่ง · เวลา · ผู้ติดต่อ · วันเดินทาง · ตัวเลือก · สินค้า · สีเรือ) ⇒ เดาถูก คอลัมน์เกินไม่จับ · รอบสร้างถูกค่า", async () => {
+      const H = ["หมายเหตุ", "ที่นั่ง", "เวลา", "ผู้ติดต่อ", "วันเดินทาง", "ตัวเลือก", "สินค้า", "สีเรือ"];
+      const f = await flowPv("imp", "rvcol", "DEPARTURES", csvBytes(H, [["ลมแรง", "25", "07:15", "คุณเอ", "20/02/2570", "เต็มวัน", "เกาะพีพี", "ฟ้า"]]), "สลับ.csv");
+      const m = asRec(f.g.mapping) ?? {}; eq([m["1"], m["2"], m["4"], m["5"], m["6"]], ["capacity", "time", "date", "option", "product"], "จับคู่");
+      ok([m["0"], m["3"], m["7"]].every((v) => v === undefined || v === "IGNORE"), `คอลัมน์เกิน: ${fmt(m)}`);
+      okR(await ap("imp", "rvcol", f.batchId, f.p.previewHash, idk()), "apply");
+      eq((await depsOf(U.rvcol)).map((d) => [iso(d.startsAt), d.capacity]), [["2027-02-20T00:15:00.000Z", 25]], "รอบ");
+    });
+    await st("RV-11", "[service] แถวซ้ำในไฟล์เดียว: สินค้าชื่อ+ตัวเลือกซ้ำ / รอบเวลาเดียวกันสองแถว ⇒ แถวหลังไม่ใช่ CREATE มีเหตุไทย+อังกฤษ ชี้แถวแรก · ยืนยันแล้วสร้างครั้งเดียว (ราคาจากแถวแรก)", async () => {
+      const fp = await flowPv("imp", "rvdup", "PRODUCTS", csvBytes(P7_H, [["เกาะซ้ำในไฟล์", "เช้า", "08:00", "3:00", "900", ""], ["เกาะซ้ำในไฟล์", "เช้า", "08:00", "3:00", "950", ""]]), "ซ้ำสินค้า.csv");
+      const fd = await flowPv("imp", "rvdup", "DEPARTURES", csvBytes(D7_H, [["เกาะพีพี", "เต็มวัน", "21/02/2570", "08:00", "20", ""], ["เกาะพีพี", "เต็มวัน", "21/02/2570", "8.00", "30", ""]]), "ซ้ำรอบ.csv");
+      for (const [n, f] of [["สินค้า", fp], ["รอบ", fd]] as [string, Any][]) {
+        const r2 = rowOf(f.p, 2); ok(r2?.action !== "CREATE" && issuesOf(r2).length > 0, `${n} แถว 2: ${fmt(r2)}`); for (const i of issuesOf(r2)) reasonsOk(i, `${n} แถว 2`);
+        ok(issuesOf(r2).some((i) => /1/.test(String(i.reason))), `${n} เหตุไม่ชี้แถวแรก: ${fmt(issuesOf(r2))}`);
+        okR(await ap("imp", "rvdup", f.batchId, f.p.previewHash, idk()), `${n} apply`);
+      }
+      const np = (await prodsOf(U.rvdup)).filter((x) => thOf(x.title) === "เกาะซ้ำในไฟล์"); eq(np.length, 1, "สินค้า");
+      eq([(await optsOf(np[0].id)).length, (await pricesOf(np[0].id)).map((x) => `${x.code}|${x.amountMinor}`)], [1, ["ADULT|90000"]], "ตัวเลือก/ราคา");
+      eq((await depsOf(U.rvdup)).map((d) => [iso(d.startsAt), d.capacity]), [["2027-02-21T01:00:00.000Z", 20]], "รอบ");
+    });
+    await st("RV-12", "[service] ยืนยันสองชุดต่างไฟล์ที่มีแถวทับกันพร้อมกัน ⇒ ผล ⊆ {ok, BUSY, STALE_PREVIEW} · ตรวจแห้งใหม่แล้วยืนยันจนครบ ⇒ 3 ช่องเวลา ไม่มีรอบซ้ำ · ทุกรอบมีแถว DONE ชี้ 1 แถวพอดี", async () => {
+      const A = await flowPv("imp", "rvov", "DEPARTURES", csvBytes(D7_H, [["เกาะพีพี", "เต็มวัน", "22/02/2570", "08:00", "20", ""], ["เกาะพีพี", "เต็มวัน", "22/02/2570", "09:00", "20", ""]]), "ทับ-ก.csv");
+      const B = await flowPv("imp2", "rvov", "DEPARTURES", csvBytes(D7_H, [["เกาะพีพี", "เต็มวัน", "22/02/2570", "09:00", "20", ""], ["เกาะพีพี", "เต็มวัน", "22/02/2570", "10:00", "20", ""]]), "ทับ-ข.csv");
+      const rs = await Promise.all([ap("imp", "rvov", A.batchId, A.p.previewHash, idk()), ap("imp2", "rvov", B.batchId, B.p.previewHash, idk())]);
+      ok(rs.every((r) => ["OK", "BUSY", "STALE_PREVIEW"].includes(codeOf(r))), `พร้อมกัน: ${fmt(rs)}`); INFO.push(`RV-12 พร้อมกัน: ${rs.map((r) => `${codeOf(r)}${r.status ? `/${r.status}` : ""}`).join(" · ")}`);
+      for (const [user, x] of [["imp", A], ["imp2", B]] as [string, Any][]) {
+        for (let i = 0; i < 6; i++) {
+          const b = await batchDb(x.batchId); if (b.status === "APPLIED") break;
+          if (b.status === "DRAFT") { const p = await pv(user, "rvov", x.batchId, x.g.mapping); okR(p, "ตรวจแห้งใหม่"); await ap(user, "rvov", x.batchId, p.previewHash, idk()); }
+          else await ap(user, "rvov", x.batchId, x.p.previewHash, String(b.applyKey ?? idk()));
+        }
+        eq((await batchDb(x.batchId)).status, "APPLIED", `ชุด ${user}`);
+      }
+      const ds = (await depsOf(U.rvov)).filter((d) => d.status !== "CANCELLED"); eq(ds.map((d) => iso(d.startsAt)), ["2027-02-22T01:00:00.000Z", "2027-02-22T02:00:00.000Z", "2027-02-22T03:00:00.000Z"], "ช่องเวลา");
+      for (const d of ds) eq((await q(`SELECT 1 FROM "TripImportRow" WHERE "refId" = $1 AND status = 'DONE'`, [d.id])).length, 1, `แถวชี้ ${iso(d.startsAt)}`);
+    });
+    await st("RV-13", "[service] ℹ️ คิวรีก่อนลง migration (ฐานเลนนี้): คอลัมน์ NOT NULL ใหม่ที่ไม่มีค่าเริ่ม + จำนวนแถว TripImportBatch นอกร้านทดสอบ (ต้อง 0 ก่อนลงฐานอื่น)", async () => {
+      const sql = read(`prisma/migrations/${readdirSync(join(ROOT, "prisma/migrations")).find((d) => MIG_RE.test(d)) ?? "x"}/migration.sql`);
+      const nn = [...sql.matchAll(/ADD COLUMN "(\w+)"[^,;]*NOT NULL(?![^,;]*DEFAULT)/g)].map((m) => m[1]);
+      const n = (await q<{ n: number }>(`SELECT count(*)::int AS n FROM "TripImportBatch" WHERE "tenantId" <> ALL($1::text[])`, [tenantIds]))[0]?.n;
+      INFO.push(`RV-13 คอลัมน์ NOT NULL ไม่มีค่าเริ่มใน TripImportBatch: ${nn.join(", ") || "ไม่มี"} ⇒ ทุกฐานต้อง SELECT count(*) FROM "TripImportBatch" = 0 ก่อนลง · ฐานเลน l1 ตอนนี้ (นอกร้านทดสอบ) = ${n}`);
+      eq(nn.sort(), ["fileHash", "fileName", "format"], "คอลัมน์ NOT NULL ไม่มีค่าเริ่ม (ตรงที่ผู้สร้างจด)");
+    });
+  });
+
+  // ═══════════════ TX ข้อตรวจของผู้ตรวจโค้ด T-1…T-8 (มติผู้คุมรอบ 3 N1–N6 · m-3 m-4) ═══════════════
+  // ORACLE-EDIT T1.10a รอบตรวจซ้ำ (ผู้เขียนข้อสอบ · มติรอบ 3)
+  await group("TX", "ข้อตรวจผู้ตรวจโค้ด T-1…T-8 (มติรอบ 3)", needSvc("uploadTripImport", "guessTripImport", "previewTripImport", "applyTripImport", "undoTripImport"), async () => {
+    needFx();
+    const expire = (batchId: string) => q(`UPDATE "TripImportBatch" SET "claimUntil" = '2000-01-01' WHERE id = $1`, [batchId]);
+    const nameRows = (n: number, pre: string) => Array.from({ length: n }, (_, i) => [`${pre} ${i + 1}`, "เช้า", "08:00", "3:00", "900", ""]);
+    await st("TX-1", "[service] T-1 (N1) PRODUCTS ค้าง APPLYING + ถอดผู้เริ่มชุด ⇒ ผู้อื่นย้อนได้ UNDONE · สินค้าที่สร้างทั้งหมด ARCHIVED · หน่วยนำเข้าชุดใหม่ได้", async () => {
+      const f = await flowPv("impg", "tx1", "PRODUCTS", csvBytes(P7_H, nameRows(105, "ทัวร์ค้าง")), "ค้าง.csv");
+      const a1 = await ap("impg", "tx1", f.batchId, f.p.previewHash, idk()); okR(a1, "ครั้งแรก"); eq(a1.status, "APPLYING", "ค้าง");
+      await q(`DELETE FROM "Membership" WHERE "userId" = $1 AND "tenantId" = $2`, [USR.impg, tA]); await expire(f.batchId);
+      const u = await ud("imp2", "tx1", f.batchId); okR(u, "ย้อน"); eq(u.status, "UNDONE", "ผล");
+      const ps = await prodsOf(U.tx1); ok(ps.length > 0, "ไม่มีสินค้าที่สร้าง"); eq(ps.filter((p) => p.status !== "ARCHIVED").map((p) => thOf(p.title)), [], "สินค้ายังไม่ถูกเก็บ");
+      await flowAp("imp", "tx1", "PRODUCTS", csvBytes(P7_H, nameRows(2, "ทัวร์ชุดใหม่")), "ใหม่.csv");
+    });
+    await st("TX-2", "[service] T-2 (N2) ย้อน partial → มีคนถือที่รอบที่ยังไม่ถูกยกเลิก → ย้อนซ้ำ ⇒ UNDO_BLOCKED DEPARTURE_SOLD · ชุดกลับ APPLIED (ไม่ค้าง UNDOING) · audit undo_halted · ข้อความไม่บอก 'ยังไม่ได้เปลี่ยนอะไร' · ดัชนี running ถูกปล่อย (ชุดใหม่ของหน่วย apply ได้)", async () => {
+      const f = await flowAp("imp", "tx2", "DEPARTURES", csvBytes(D7_H, depRows(3, "23/02/2570")), "ย้อนค้าง.csv");
+      const rs = await rowsDb(f.batchId); const d1 = rs.find((r: Any) => r.rowNo === 1)?.refId, d2 = rs.find((r: Any) => r.rowNo === 2)?.refId;
+      const off = await inject("TripDeparture", tA, `NEW.id = '${d2}' AND NEW.status = 'CANCELLED'`, "UPDATE");
+      let u1: Rec; try { u1 = await ud("imp", "tx2", f.batchId); } finally { await off(); }
+      codeR(u1, "UNDO_BLOCKED", "ย้อนครั้งแรก");
+      await q(`UPDATE "TripDeparture" SET held = 1 WHERE id = $1`, [d1]);
+      try {
+        const u2 = await ud("imp", "tx2", f.batchId); codeR(u2, "UNDO_BLOCKED", "ย้อนซ้ำ"); ok(asArr(u2.blockers).some((x) => x.code === "DEPARTURE_SOLD"), `blockers: ${fmt(u2.blockers)}`);
+        for (const r of [u1, u2]) ok(!/ยังไม่ได้เปลี่ยน|ไม่ได้เปลี่ยนอะไร/.test(String(r.reason)), `ข้อความ: ${r.reason}`);
+        eq((await batchDb(f.batchId)).status, "APPLIED", "ชุดไม่ค้าง UNDOING");
+        ok((await auditOf(tA, "trips.import.undo_halted")).some((x) => x.targetId === f.batchId), "ไม่มี audit undo_halted");
+        await flowAp("imp", "tx2", "DEPARTURES", csvBytes(D7_H, depRows(1, "24/02/2570")), "ชุดใหม่.csv");
+      } finally { await q(`UPDATE "TripDeparture" SET held = 0 WHERE id = $1`, [d1]); }
+    });
+    await st("TX-3", "[service] T-3 (N3) PRODUCTS ยืนยัน → ย้อน → อัปไฟล์เดิม (เปิดกลับ) → ตรวจแห้ง CREATE → ยืนยัน ⇒ DONE ทุกแถว failed 0 (= ผลตรวจแห้ง) · สินค้าใหม่ DRAFT ของเดิม ARCHIVED · ประวัติแถวรอบก่อน (ชี้สินค้าเดิม) ยังอยู่", async () => {
+      const bytes = csvBytes(P7_H, [["เกาะกลับมา", "เช้า", "08:00", "3:00", "900", ""], ["เกาะกลับมา", "บ่าย", "13:00", "3:00", "800", ""]]);
+      const f = await flowAp("imp", "tx3", "PRODUCTS", bytes, "กลับมา.csv"); const oldPid = (await prodsOf(U.tx3))[0]?.id; ok(oldPid, "ไม่มีสินค้ารอบแรก");
+      okR(await ud("imp", "tx3", f.batchId), "ย้อน");
+      const again = await up("imp", "tx3", "PRODUCTS", bytes, "กลับมา.csv"); okR(again, "อัปซ้ำ"); eq(again.batchId, f.batchId, "ชุดเดิม");
+      const g = await gs("imp", "tx3", again.batchId); const p = await pv("imp", "tx3", again.batchId, g.mapping); okR(p, "ตรวจแห้ง"); eq([rowOf(p, 1)?.action, rowOf(p, 2)?.action], ["CREATE", "CREATE"], "แผน");
+      const a = await ap("imp", "tx3", again.batchId, p.previewHash, idk()); okR(a, "ยืนยัน"); eq([a.status, a.failed], ["APPLIED", 0], "ผล");
+      const ps = await prodsOf(U.tx3); eq(ps.map((x) => x.status).sort(), ["ARCHIVED", "DRAFT"], "สินค้า");
+      const hist = (await q(`SELECT 1 FROM "TripImportRow" WHERE "refId" = $1`, [oldPid])).length + (JSON.stringify(await batchDb(f.batchId)).includes(oldPid) ? 1 : 0);
+      ok(hist > 0, "ประวัติแถวรอบก่อนหาย (ไม่มีอะไรชี้สินค้าเดิม)");
+    });
+    await st("TX-4", "[service] T-4 (N5ก) ฉีดล้ม setPrice ของแถวผู้สร้าง ⇒ แถว FAILED ผูก refId สินค้าที่สร้างแล้ว · ย้อน ⇒ สินค้านั้น ARCHIVED · นำเข้าไฟล์แก้แล้วไม่ติด PRODUCT_EXISTS (แถว CREATE)", async () => {
+      const off = await inject("TripPrice", tA, `NEW."amountMinor" = 777700`, "INSERT OR UPDATE");
+      let f: Any; try { f = await flowAp("imp", "tx4", "PRODUCTS", csvBytes(P7_H, [["เกาะราคาล้ม", "เช้า", "08:00", "3:00", "7777", ""]]), "ราคาล้ม.csv"); } finally { await off(); }
+      const r = (await rowsDb(f.batchId))[0]; const pid = (await prodsOf(U.tx4))[0]?.id;
+      eq([r?.status, r?.refType, r?.refId, f.a.failed], ["FAILED", "TripProduct", pid, 1], "แถว");
+      okR(await ud("imp", "tx4", f.batchId), "ย้อน"); eq((await prodsOf(U.tx4)).map((x) => x.status), ["ARCHIVED"], "สินค้า");
+      const g = await flowPv("imp", "tx4", "PRODUCTS", csvBytes(P7_H, [["เกาะราคาล้ม", "เช้า", "08:00", "3:00", "7000", ""]]), "ราคาแก้.csv");
+      eq(rowOf(g.p, 1)?.action, "CREATE", `นำเข้าใหม่: ${fmt(rowOf(g.p, 1))}`);
+    });
+    await st("TX-5", "[service] T-5 (N5ข) บริการ commit แล้วเขียนผลแถวล้ม (แบบ AP-8) + ถอดผู้เริ่มชุด → ผู้อื่นย้อน ⇒ UNDONE · ไม่มีรอบ OPEN กำพร้าในหน่วย", async () => {
+      const f = await flowPv("impg2", "tx5", "DEPARTURES", csvBytes(D7_H, depRows(4, "25/02/2570")), "กำพร้า.csv");
+      const off = await inject("TripImportRow", tA, `NEW."batchId" = '${f.batchId}' AND NEW."rowNo" = 2 AND NEW.status <> 'PLANNED'`, "UPDATE");
+      try { await ap("impg2", "tx5", f.batchId, f.p.previewHash, idk()); } finally { await off(); }
+      ok((await depsOf(U.tx5)).length >= 2, `บริการไม่ได้ commit รอบแถว 2 (${(await depsOf(U.tx5)).length})`);
+      await q(`DELETE FROM "Membership" WHERE "userId" = $1 AND "tenantId" = $2`, [USR.impg2, tA]); await expire(f.batchId);
+      const u = await ud("imp2", "tx5", f.batchId); okR(u, "ย้อน"); eq(u.status, "UNDONE", "ผล");
+      eq((await depsOf(U.tx5)).filter((d) => d.status !== "CANCELLED").map((d) => iso(d.startsAt)), [], "รอบ OPEN กำพร้า");
+    });
+    await st("TX-6", "[service] T-6 (N6) คีย์เดิม 2 คำขอพร้อมกันบน PRODUCTS 5 ตัวเลือก ⇒ ผล ⊆ {ok, BUSY} · ยืนยันจนครบ ⇒ ตัวเลือก 5 ชื่อไม่ซ้ำ (TripOption ต่อ (สินค้า, ชื่อ) = 1)", async () => {
+      const f = await flowPv("imp", "tx6", "PRODUCTS", csvBytes(P7_H, ["ก", "ข", "ค", "ง", "จ"].map((o) => ["เกาะหลายตัวเลือก", `รอบ${o}`, "08:00", "3:00", "900", ""])), "หลายตัวเลือก.csv");
+      const key = idk(); const rs = await Promise.all([ap("imp", "tx6", f.batchId, f.p.previewHash, key), ap("imp", "tx6", f.batchId, f.p.previewHash, key)]);
+      ok(rs.every((r) => ["OK", "BUSY"].includes(codeOf(r))), `ผล: ${fmt(rs)}`);
+      for (let i = 0; i < 5 && (await batchDb(f.batchId)).status !== "APPLIED"; i++) await ap("imp", "tx6", f.batchId, f.p.previewHash, key);
+      eq((await batchDb(f.batchId)).status, "APPLIED", "ชุด");
+      const ps = await prodsOf(U.tx6); eq(ps.length, 1, "สินค้า");
+      const names = (await optsOf(ps[0].id)).map((o) => thOf(o.name)).sort(); eq(names, ["รอบก", "รอบข", "รอบค", "รอบง", "รอบจ"], "ตัวเลือก");
+    });
+    await st("TX-7", "[service] T-7 (m-3) คอลัมน์ 'Passport No' ⇒ ค่าไม่อยู่ใน TripImportBatch.parsed (หลังอัปโหลด) · คอลัมน์ที่ไม่ได้จับคู่ ⇒ ค่าไม่อยู่ใน parsed หลังตรวจแห้ง", async () => {
+      const f = await flowPv("imp", "tx7", "PRODUCTS", csvBytes([...P7_H, "Passport No", "สีเรือ"], [["เกาะพาสปอร์ต", "เช้า", "08:00", "3:00", "900", "", "ZZ9876543", "ม่วงคิวซีหนึ่งสิบ"]]), "pp.csv");
+      const txt = String((await q<{ t: string }>(`SELECT coalesce(parsed::text, '') AS t FROM "TripImportBatch" WHERE id = $1`, [f.batchId]))[0]?.t ?? "");
+      ok(!txt.includes("ZZ9876543"), "เลขพาสปอร์ตอยู่ใน parsed"); ok(!txt.includes("ม่วงคิวซีหนึ่งสิบ"), "ค่าคอลัมน์ไม่จับคู่อยู่ใน parsed");
+      ok(txt.includes("เกาะพาสปอร์ต"), "parsed ไม่มีข้อมูลที่จับคู่ (ตัวควบคุม)");
+    });
+    await st("TX-8", "[service] T-8 (m-4) ชุด UNDONE อายุ 10 วัน → อัปไฟล์เดิม (เปิดกลับ DRAFT) → ผู้อื่นอัปไฟล์อื่นในหน่วยเดียวกัน ⇒ ชุดที่เปิดกลับยังอยู่ · ตรวจแห้ง/ยืนยันได้", async () => {
+      const bytes = csvBytes(P7_H, [["เกาะเปิดกลับ", "เช้า", "08:00", "3:00", "900", ""]]);
+      const f = await flowAp("imp", "tx8", "PRODUCTS", bytes, "เปิดกลับ.csv"); okR(await ud("imp", "tx8", f.batchId), "ย้อน");
+      const old = new Date(NOW0.getTime() - 10 * DAY);
+      await q(`UPDATE "TripImportBatch" SET "createdAt" = $2, "updatedAt" = $2, "committedAt" = $2, "undoneAt" = $2 WHERE id = $1`, [f.batchId, old]);
+      const again = await up("imp", "tx8", "PRODUCTS", bytes, "เปิดกลับ.csv"); okR(again, "อัปซ้ำ"); eq([again.batchId, (await batchDb(f.batchId))?.status], [f.batchId, "DRAFT"], "เปิดกลับ");
+      okR(await up("imp2", "tx8", "PRODUCTS", csvBytes(P7_H, [["เกาะไฟล์อื่น", "เช้า", "08:00", "3:00", "900", ""]]), "อื่น.csv"), "ผู้อื่นอัปโหลด");
+      ok(await batchDb(f.batchId), "ชุดที่เปิดกลับถูกลบ");
+      const g = await gs("imp", "tx8", f.batchId); const p = await pv("imp", "tx8", f.batchId, g.mapping); okR(p, "ตรวจแห้ง");
+      const a = await ap("imp", "tx8", f.batchId, p.previewHash, idk()); okR(a, "ยืนยัน"); eq(a.status, "APPLIED", "ผล");
     });
   });
 

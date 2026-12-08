@@ -323,7 +323,7 @@ const CHECKS: [string, string, string[]][] = [
   ["TripDocView", "viewerKind", ["STAFF", "AGENT", "LINK_CUSTOMER", "CUSTOMER"]], ["TripPdpaRequest", "kind", ["ACCESS", "RECTIFY", "ERASE", "OBJECT", "PORTABILITY"]],
   ["TripPdpaRequest", "status", ["RECEIVED", "IN_PROGRESS", "DONE", "REJECTED"]], ["TripCheckin", "result", ["FIRST", "DUPLICATE"]],
   ["TripWaitlist", "status", ["WAITING", "OFFERED", "ACCEPTED", "DECLINED", "EXPIRED", "CANCELLED"]], ["TripUnit", "status", ["FREE", "HELD", "SOLD", "BLOCKED", "ALLOTTED"]],
-  ["TripImportBatch", "status", ["PREVIEW", "APPLIED", "UNDONE"]], ["TripPriceRule", "kind", ["EARLY_BIRD", "LAST_MINUTE", "GROUP_TIER", "FREE_LEADER", "BLACKOUT", "PROMO_CODE"]],
+  ["TripImportBatch", "status", ["PREVIEW", "DRAFT", "APPLYING", "APPLIED", "UNDOING", "UNDONE"]], /* ORACLE-EDIT T1.10 (ผู้เขียนข้อสอบ T1.10a รอบตรวจซ้ำ · ใบ T1.10 §2 + มติรอบ 1): สถานะชุดนำเข้าขยาย */ ["TripPriceRule", "kind", ["EARLY_BIRD", "LAST_MINUTE", "GROUP_TIER", "FREE_LEADER", "BLACKOUT", "PROMO_CODE"]],
   ["TripCost", "kind", ["BOAT", "FUEL", "GUIDE", "FOOD", "PARK_FEE", "TRANSPORT", "EQUIPMENT", "OTHER"]],
 ];
 
@@ -848,7 +848,9 @@ try {
   await st("S-8", "เส้น import: โมดูล trips ไม่ import โมดูลอื่น (ใบนี้ไม่เพิ่ม ALLOWED_EDGES) · agency/supplier/ticket ไม่ import trips · fitness ไม่ถูกแก้", () => {
     ok(existsSync(join(ROOT, "src/lib/modules/trips")), "ยังไม่มีโฟลเดอร์ modules/trips");
     const walk = (dir: string): string[] => (existsSync(join(ROOT, dir)) ? readdirSync(join(ROOT, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(`${dir}/${e.name}`) : /\.(ts|tsx)$/.test(e.name) ? [`${dir}/${e.name}`] : [])) : []);
-    const out = walk("src/lib/modules/trips").filter((f) => /@\/lib\/modules\/(?!trips\/|party["']|approval["'])/.test(read(f))); // ORACLE-EDIT S-8 รอบ 2 (ผู้คุม 12 พ.ย.): เส้น trips→party · trips→approval อนุมัติในมติ T0.6 §16 ข้อ 4
+    // ORACLE-EDIT T1.10 (ผู้เขียนข้อสอบ T1.10a รอบตรวจซ้ำ · มติ T1.10 รอบ 1 M9): ข้อยกเว้นแคบ — เฉพาะไฟล์ trips/import-file.ts และเฉพาะ import "@/lib/modules/dorm/import-parse" (ตัดออกก่อนตรวจ · เป้าอื่นของหอ/ไฟล์อื่นยังแดง · ข้อตรวจคู่ = fitness F2.5)
+    const sans = (f: string) => (f === "src/lib/modules/trips/import-file.ts" ? read(f).replace(/from\s+["']@\/lib\/modules\/dorm\/import-parse["']/g, "") : read(f));
+    const out = walk("src/lib/modules/trips").filter((f) => /@\/lib\/modules\/(?!trips\/|party["']|approval["'])/.test(sans(f))); // ORACLE-EDIT S-8 รอบ 2 (ผู้คุม 12 พ.ย.): เส้น trips→party · trips→approval อนุมัติในมติ T0.6 §16 ข้อ 4
     ok(out.length === 0, `trips import โมดูลอื่น: ${out.join(", ")}`);
     // ORACLE-EDIT S-8 รอบ 4 (ผู้คุม 14 พ.ย. · A1.3a มติ R2): agency import ได้เฉพาะ facade `@/lib/modules/trips` (ไม่มี path ลึก) · supplier/ticket ยังห้าม
     const into = [...["supplier", "ticket"].flatMap((m) => walk(`src/lib/modules/${m}`)).filter((f) => /@\/lib\/modules\/trips/.test(read(f))), ...walk("src/lib/modules/agency").filter((f) => /@\/lib\/modules\/trips\//.test(read(f)))];
@@ -904,7 +906,9 @@ try {
     const listDefs = fnOf(needSet(), "listDefs", "settings");
     const regs = ((listDefs("trips") as unknown[]) ?? []).map((d) => String(asRec(d)?.key));
     const miss = EXPECT.filter((e) => !regs.includes(e.key)).map((e) => e.key);
-    const extra = regs.filter((k) => !EXPECT.some((e) => e.key === k));
+    // ORACLE-EDIT T1.10 (ผู้เขียนข้อสอบ T1.10a รอบตรวจซ้ำ · ใบ T1.10 §5 + มติรอบ 1/2): 4 คีย์ trips.import.* ของใบ T1.10 เท่านั้น (ชนิด/ค่าเริ่มตรวจที่ qc-trips-t1.10a CF)
+    const T110_KEYS = ["trips.import.maxRows", "trips.import.maxFileBytes", "trips.import.undoDays", "trips.import.keepFileDays"];
+    const extra = regs.filter((k) => !EXPECT.some((e) => e.key === k) && !T110_KEYS.includes(k));
     ok(miss.length === 0, `ขาด ${miss.length}/${EXPECT.length}: ${miss.slice(0, 4).join(", ")}`);
     ok(extra.length === 0, `เกิน: ${extra.join(", ")}`);
   });
