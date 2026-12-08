@@ -69,7 +69,7 @@ export async function confirmAgentBooking(actor: unknown, input: unknown, opts?:
     const now = nowOf(opts);
     const a = ACTOR.safeParse(actor);
     if (!a.success) return halt("NOT_FOUND");
-    let seat: Seat | null = null, unitId = "";
+    let seat: Seat | null = null, unitId = "", suspended = false;
     for (const x of await listAgentAccountsOfUser(a.data.agentUserId)) {
       const db = tenantDb({ tenantId: x.tenantId });
       const h = (await db.$queryRaw<{ unitId: string }[]>`SELECT "unitId" FROM "TripHold" WHERE "tenantId" = ${x.tenantId} AND "id" = ${i.holdId} AND "agentAccountId" = ${x.agentAccountId}`)[0];
@@ -77,11 +77,11 @@ export async function confirmAgentBooking(actor: unknown, input: unknown, opts?:
       const acc = await db.agentAccount.findFirst({ where: { id: x.agentAccountId, tenantId: x.tenantId }, select: { unitIds: true } });
       if (!acc || !(await trips()).agentAccountAdmits({ status: "ACTIVE", unitIds: acc.unitIds }, h.unitId)) continue; // หน่วยก่อนบทบาท
       if (!SELL_ROLES.has(x.role)) return halt("FORBIDDEN");
-      if (x.status !== "ACTIVE") return failOfTrips("AGENT_SUSPENDED", undefined, "บัญชีเอเจนซี่ถูกระงับ"); // มติ a3b: AgencyFail รหัสของ trips · ไม่เขียน
       const m = await memberOf(db, x.tenantId, x.agentAccountId, a.data.agentUserId);
       if (!m) return halt("NOT_FOUND");
       seat = { tenantId: x.tenantId, agentAccountId: x.agentAccountId, agentUserId: a.data.agentUserId, memberId: m.id, unitIds: acc.unitIds };
       unitId = h.unitId;
+      suspended = x.status !== "ACTIVE";
       break;
     }
     if (!seat) return halt("NOT_FOUND");
@@ -94,6 +94,8 @@ export async function confirmAgentBooking(actor: unknown, input: unknown, opts?:
     const replay = await t.agencyConfirmReplayOf(agentCtx(s, unitId, now, channel ?? "AGENT_PORTAL"), rest); // คีย์เดิม ⇒ ผลเดิม (ไม่มี audit เพิ่ม)
     if (!replay.ok) return failOfTrips(replay.code, replay.details, replay.messageTh);
     if (replay.value) { const v = replay.value; return { ok: true as const, bookingId: v.bookingId, code: v.code, status: v.status, payMethod: v.payMethod, remitSatang: v.remitSatang, creditLeftSatang: v.creditLeftSatang, warning: v.warning, holdExpiresAt: v.holdExpiresAt, duplicated: true }; }
+    // r2 m-2 ▸ ด่านสถานะบัญชีหลังกันซ้ำ: ลองซ้ำหลังยืนยันสำเร็จได้ผลเดิมแม้ร้านระงับบัญชีระหว่างนั้น · ยืนยันใหม่ ⇒ AGENT_SUSPENDED (AgencyFail · ไม่เขียน) ◂
+    if (suspended) return failOfTrips("AGENT_SUSPENDED", undefined, t.tripsFailTextOf("AGENT_SUSPENDED"));
     const prep = await t.prepareAgencyConfirm(agentCtx(s, unitId, now, channel ?? "AGENT_PORTAL"), rest);
     if (!prep.ok) return failOfTrips(prep.code, prep.details, prep.messageTh);
     try {
@@ -107,7 +109,8 @@ export async function confirmAgentBooking(actor: unknown, input: unknown, opts?:
       if (e instanceof SellAbort) throw e;
       if (e instanceof Error && e.name === "BookingAbort" || e instanceof Error && e.name === "CapacityAbort") {
         const x = e as Error & { code?: unknown; details?: unknown; messageTh?: unknown };
-        return failOfTrips(String(x.code), x.details, x.messageTh);
+        const code = String(x.code);
+        return failOfTrips(code, x.details, t.tripsFailTextOf(code, x.details) || x.messageTh); // r2 m-1 ▸ ข้อความไทยของเหตุ (ไม่ใช่ BAD_STATE ทั่วไป) ◂
       }
       throw e;
     }

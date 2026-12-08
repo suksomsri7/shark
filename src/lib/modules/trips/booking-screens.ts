@@ -10,6 +10,7 @@
 // 🔴 แถวรายการไม่มีเบอร์/อีเมล/token — เบอร์ออกเฉพาะรายละเอียดแบบปิดบัง (maskPhone)
 // SQL ดิบ (อ่านอย่างเดียว): ข้อความคำสั่งประกอบจากค่าคงที่ในไฟล์นี้เท่านั้น · ค่าจากผู้ใช้ทุกตัวผูกเป็นพารามิเตอร์ ($n) ไม่ต่อสตริง
 // ─────────────────────────────────────────────────────────────
+import { agentHoldsCustomerMoney } from "./agency-collect-core"; // TRIPS A1.5a3b r2 m-4 ◂
 import { z } from "zod";
 import { tenantDb } from "@/lib/core/db";
 import type { SellChannel, SellCtx } from "@/lib/core/sellable";
@@ -425,7 +426,7 @@ async function buildRows(g: TripsUnitGate, unit: BookingUnitVM, now: Date, base:
     const extrasVm = [...extraQty.entries()].map(([extraId, qty]) => ({ extraId, nameTh: i18nTh(extraOf.get(extraId)?.name), nameEn: i18nEn(extraOf.get(extraId)?.name), qty }));
 
     const payable = b.grossSatang - b.discountSatang - b.agentDiscountSatang;
-    const outstanding = b.collectMode === "AGENT" || b.agentAccountId !== null ? 0 : outstandingOf({ status: b.status, payableSatang: payable, paidSatang: b.paidSatang }); // TRIPS A1.5a3b ▸ เอเจนซี่เก็บ ⇒ 0 ◂
+    const outstanding = agentHoldsCustomerMoney(b) ? 0 : outstandingOf({ status: b.status, payableSatang: payable, paidSatang: b.paidSatang }); // TRIPS A1.5a3b ▸ เอเจนซี่เก็บ ⇒ 0 ◂
     const purged = b.piiPurgedAt !== null;
     const h = (holdsOf.get(b.id) ?? [])[0];
     const rf = (refundsOf.get(b.id) ?? [])[0];

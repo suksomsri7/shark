@@ -40,3 +40,16 @@
 
 ## ผลรัน
 ดู `/root/trips-runs/l4-a15a3b-b1/summary.txt`
+
+## r2 (ผู้ตรวจ: MERGE WITH DEBTS · m-1 m-2 m-4 m-5)
+- m-4 สองความหมาย สองตัวช่วย — `trips/agency-collect-core.ts` (ใหม่ · บริสุทธิ์)
+  - `agentHoldsCustomerMoney(b)` = `collectMode === "AGENT"` เท่านั้น (+ `agentHoldsCustomerMoneySql(alias)`) — ตัวอ่านของ a3b ทุกจุด:
+    money.ts:340 (duesView) · :797 (summary outstanding) · booking-screens.ts:429 · manifest.ts:185 (ยอดค้างรวม SQL) · :438 (แถว/CSV) · report-core.ts:92 (NO_SHOW) · notify.ts:177 (ลิงก์) ·
+    cancel-departure.ts:272 (offered.agencyRemitSatang) · :769 (confirm.agencyRemitSatang SQL) · :826 (status.agencyLedgerSatang)
+  - `isAgencyBooking(b)` = `collectMode AGENT หรือมี agentAccountId` — ด่าน a3 คงเดิม: cancel-departure.ts:146 (`isAgency` = ตัวนี้ · ใช้ :262 AGENCY_MONEY_HELD :271 ผู้รับ :368 :441 :579 :580 :593 :707 :868 :881 :914) · notify-core.ts:79 (re-export · :84) · notify.ts:435
+  - ไม่แตะ (นอกขอบ r2 · ตัวตัดสินเดิมก่อน a3b): booking.ts:1403 :1694 :1857 (SQL ด่าน a3) · money.ts:115 · manifest.ts:186 นับ `agentCollect` · report-core.ts:86/110 `agentCollect` (ยอดค้างรายงาน/ตัวนับ — มาก่อน a3b) · booking-view-core.ts:45 · public-booking.ts:308
+- m-1 agency-booking.ts:196 `tripsFailTextOf(code, details)` (LEDGER_REASON_TH → REASON_TH/ข้อความรหัส) ส่งออกทาง trips/index.ts · agent-book.ts:113 ผลพลาดในธุรกรรมใช้ข้อความนี้ (เดิม CapacityAbort ไม่มี messageTh ⇒ BAD_STATE)
+- m-2 agent-book.ts:84 จด `suspended` ตอน resolve (หลังหน่วย/บทบาท/สมาชิก) · :98 ด่านสถานะหลังกันซ้ำ (replay ก่อน)
+- m-5 fitness: F18.1 เพิ่ม `agentLedgerReferenceSeenTx` · F18.3 ใน trips/** ไฟล์ `*-actions.ts` อนุญาตเฉพาะ money-actions.ts (+ ตัวควบคุม regex) · พิสูจน์: `trips/qc-probe-actions.ts` อ้าง recordAgencyRemittance ⇒ ❌ F18.3 · `src/app/qc-a15d-builder-probe2.ts` อ้าง agentLedgerReferenceSeenTx ⇒ ❌ F18.1 · ลบไฟล์ทดลองแล้ว
+- หนี้ (รอบจอ): PAY_NOW ของเอเจนซี่ที่รอยอดส่ง จอร้านแสดง "ค้าง 0" ⇒ ต้องเป็น "รอเอเจนซี่ส่ง ฿X"
+- ผลรัน: `/root/trips-runs/l4-a15a3b-b2/summary.txt`

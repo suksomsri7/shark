@@ -9,6 +9,7 @@
 // 🔴 เนื้อหาสุขภาพออกได้ทางเดียว: revealManifestHealth (สิทธิ์ trips.passenger.health ตรงตัว + แถว audit ต่อผู้เดินทาง commit ก่อนคืนค่า · กล่องใดเปิดไม่ได้ ⇒ BUSY ทั้งคำขอ)
 // SQL ดิบ (อ่านอย่างเดียว): ข้อความคำสั่งมาจากค่าคงที่ในไฟล์นี้ · ค่าทุกตัวผูกเป็นพารามิเตอร์ ($n)
 // ─────────────────────────────────────────────────────────────
+import { agentHoldsCustomerMoney, agentHoldsCustomerMoneySql } from "./agency-collect-core"; // TRIPS A1.5a3b r2 m-4 ◂
 import { z } from "zod";
 import { tenantDb } from "@/lib/core/db";
 import { listBriefsByIds } from "@/lib/modules/party";
@@ -181,7 +182,7 @@ async function build(e: Entered, view: ManifestView, now: Date): Promise<Loaded 
     ),
     g.db.$queryRawUnsafe<{ n: number; outstanding: bigint | number; agentCollect: number }[]>(
       `SELECT count(*)::int AS "n",
-         COALESCE(sum(CASE WHEN b."status" = ANY($5::text[]) AND NOT (b."collectMode" = 'AGENT' OR b."agentAccountId" IS NOT NULL) THEN GREATEST(0, b."grossSatang" - b."discountSatang" - b."agentDiscountSatang" - b."paidSatang") ELSE 0 END), 0) AS "outstanding",
+         COALESCE(sum(CASE WHEN b."status" = ANY($5::text[]) AND NOT (${agentHoldsCustomerMoneySql("b")}) THEN GREATEST(0, b."grossSatang" - b."discountSatang" - b."agentDiscountSatang" - b."paidSatang") ELSE 0 END), 0) AS "outstanding",
          count(*) FILTER (WHERE b."collectMode" = 'AGENT' OR b."agentAccountId" IS NOT NULL)::int AS "agentCollect"
        FROM "TripBooking" b WHERE ${M_WHERE}`,
       ...mArgs(e),
@@ -434,7 +435,7 @@ async function build(e: Entered, view: ManifestView, now: Date): Promise<Loaded 
       seats,
       pickup: { time: st?.time ?? null, place: st?.place ?? null, note: st?.note ?? null, hint: loaded.find((x) => x.hint !== null)?.hint ?? null, paid: its.some((i) => i.kind === "PICKUP") },
       doc,
-      outstandingSatang: canSeeMoney ? (OWES.includes(b.status) && !(b.collectMode === "AGENT" || b.agentAccountId !== null) ? Math.max(0, payable - b.paidSatang) : 0) : null, // TRIPS A1.5a3b ▸ เอเจนซี่เก็บ ⇒ 0 ◂
+      outstandingSatang: canSeeMoney ? (OWES.includes(b.status) && !agentHoldsCustomerMoney(b) ? Math.max(0, payable - b.paidSatang) : 0) : null, // TRIPS A1.5a3b ▸ เอเจนซี่เก็บ ⇒ 0 ◂
       phoneMasked: viaAgent ? null : maskPhone(loaded.find((x) => x.phone)?.phone ?? null),
       travellers,
     };

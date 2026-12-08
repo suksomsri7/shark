@@ -8,6 +8,7 @@
 // 🔴 ทางเงินที่เดียว: คำขอคืนเงินผ่าน fileRefundRequestInTx / withdrawRefundInTx ของ refund.ts · ไม่มีแถวเงินในไฟล์นี้ · นาฬิกา = now ที่ฉีด (ไม่ใช้นาฬิกาฐาน)
 // 🔴 payload/audit ไม่มีข้อมูลบุคคล · ไม่มี decideBy ในอีเวนต์ต่อการจอง (N1 · จนกว่า T1.6b)
 // ─────────────────────────────────────────────────────────────
+import { agentHoldsCustomerMoney, agentHoldsCustomerMoneySql, isAgencyBooking } from "./agency-collect-core"; // TRIPS A1.5a3b r2 m-4 ◂
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { tenantDb } from "@/lib/core/db";
@@ -142,7 +143,7 @@ const ctxOf = (g: Gate, userId: string, now: Date): Ctx => {
   if (!pc.ok) throw new Error("trips.cancel-departure: ctx ไม่ถูกต้อง");
   return pc.c;
 };
-const isAgency = (b: { collectMode: string; agentAccountId: string | null }) => b.collectMode === "AGENT" || b.agentAccountId !== null;
+const isAgency = isAgencyBooking; // TRIPS A1.5a3b r2 m-4 ▸ ด่าน a3 = "เป็นการจองเอเจนซี่" (agency-collect-core) ◂
 /** audit ที่จดคีย์กันซ้ำ (after.idemKeyHash) ของเป้าหมายนี้ */
 async function idemAuditOf(db: Tx, tenantId: string, action: string, targetId: string, keyHash: string): Promise<Record<string, unknown> | null> {
   const rows = await db.$queryRaw<{ after: unknown }[]>`
@@ -268,7 +269,7 @@ export async function cancelDepartureWithBookings(ctx: TripCtx, input: unknown, 
         type: "trips.booking.cancel_choice_offered",
         key: `${b.id}:${dep.id}`,
         payload: { bookingId: b.id, departureId: dep.id, options, recipient: isAgency(b) ? "AGENT" : "CUSTOMER", agentAccountId: b.agentAccountId, paidSatang: money,
-          ...(isAgency(b) ? { agencyRemitSatang: Number(b.netToShopSatang) } : {}) }, // TRIPS A1.5a3b ▸ ยอดสมุดเอเจนซี่ (การจองตรง: ช่องเท่าเดิม) ◂
+          ...(agentHoldsCustomerMoney(b) ? { agencyRemitSatang: Number(b.netToShopSatang) } : {}) }, // TRIPS A1.5a3b ▸ ยอดสมุดเอเจนซี่ (การจองตรง: ช่องเท่าเดิม) ◂
       });
     }
     // T1.6b §7 [b1] ▸ offered ต่อการจองมีเส้นตาย (ISO · ตัวเดียวกับ cancelDecideBy ของรอบ) ◂
@@ -765,7 +766,7 @@ export async function departureCancelSummaryOf(db: Tx, g: { tenantId: string; un
       SELECT count(*)::int AS "n", COALESCE(sum("paidSatang" - "refundedSatang"), 0)::bigint AS "held",
         (count(*) FILTER (WHERE "collectMode" = 'AGENT' OR "agentAccountId" IS NOT NULL))::int AS "agency",
         (count(*) FILTER (WHERE "paidSatang" - "refundedSatang" = 0))::int AS "nomoney",
-        COALESCE(sum("netToShopSatang") FILTER (WHERE "collectMode" = 'AGENT' OR "agentAccountId" IS NOT NULL), 0)::bigint AS "remit"
+        COALESCE(sum("netToShopSatang") FILTER (WHERE ${Prisma.raw(agentHoldsCustomerMoneySql())}), 0)::bigint AS "remit"
       FROM "TripBooking" WHERE "departureId" = ${departureId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "status" IN ('CONFIRMED', 'PART_PAID', 'PAID')`,
     db.$queryRaw<{ cancelKind: string | null; cancelDecideBy: Date | null }[]>`
       SELECT "cancelKind", "cancelDecideBy" FROM "TripDeparture" WHERE "id" = ${departureId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}`,
@@ -800,14 +801,14 @@ export async function departureCancelSummaryOf(db: Tx, g: { tenantId: string; un
   };
 }
 export type DepCancelNotFiled = "AGENCY_HELD" | "CURRENCY" | "OPEN_REFUND" | "CAP" | "ANOMALY";
-type SystemStatRow = { bookingId: string; choice: string; by: string; reqStatus: string | null; amount: number | null; held: number; nf: string | null; remit: number };
+type SystemStatRow = { bookingId: string; choice: string; by: string; reqStatus: string | null; amount: number | null; held: number; nf: string | null; remit: number; collectMode: string };
 /**
  * T1.6b1 §6.2 ▸ ส่วนของงานเลยเส้นตายบนการ์ดรอบ (คิวรีเพิ่ม 2): แถวผล + การจอง + คำขอ + เหตุที่งานไม่ยื่น ณ เวลาเปิดจอ (defaultEligibleSql "held") ·
  * ยอดที่ย้าย = Σ after.amountSatang ของ audit cancel_choice MOVE ที่ after.departureId = รอบนี้ (ข้อยกเว้น N2 ที่ใบระบุ · AuditLog_action_idx)
  */
 async function systemStatusOf(db: Tx, g: { tenantId: string; unitId: string }, departureId: string, now: Date) {
   const rows = await db.$queryRaw<SystemStatRow[]>`
-    SELECT o."bookingId", o."choice", o."by", r."status" AS "reqStatus", r."amountSatang" AS "amount", (b."paidSatang" - b."refundedSatang")::int AS "held", b."netToShopSatang" AS "remit", ${defaultEligibleSql(now, "held")} AS "nf"
+    SELECT o."bookingId", o."choice", o."by", r."status" AS "reqStatus", r."amountSatang" AS "amount", (b."paidSatang" - b."refundedSatang")::int AS "held", b."netToShopSatang" AS "remit", b."collectMode", ${defaultEligibleSql(now, "held")} AS "nf"
     FROM "TripDepartureCancelOutcome" o JOIN "TripDeparture" d ON d."id" = o."departureId" AND d."tenantId" = o."tenantId"
     JOIN "TripBooking" b ON b."id" = o."bookingId" AND b."tenantId" = o."tenantId"
     LEFT JOIN "TripRefundRequest" r ON r."id" = o."refundRequestId" AND r."tenantId" = o."tenantId"
@@ -822,7 +823,7 @@ async function systemStatusOf(db: Tx, g: { tenantId: string; unitId: string }, d
     systemClosed: rows.filter((r) => r.choice === "NO_MONEY" && r.by === "SYSTEM_DEFAULT").length,
     notFiled: { AGENCY_HELD: nf("AGENCY_HELD"), CURRENCY: nf("CURRENCY"), OPEN_REFUND: nf("OPEN_REFUND"), CAP: nf("CAP"), ANOMALY: nf("ANOMALY") },
     cooling: nf("COOLING"),
-    agencyLedgerSatang: rows.filter((r) => r.choice === "AGENCY_MONEY_HELD").reduce((a, r) => a + Number(r.remit), 0), // TRIPS A1.5a3b ◂
+    agencyLedgerSatang: rows.filter((r) => r.choice === "AGENCY_MONEY_HELD" && agentHoldsCustomerMoney(r)).reduce((a, r) => a + Number(r.remit), 0), // TRIPS A1.5a3b ◂
     recon: depCancelReconOf(rows.map((r) => ({
       choice: r.choice,
       heldSatang: Number(r.held),

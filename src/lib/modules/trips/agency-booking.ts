@@ -189,6 +189,16 @@ function chargeSet(bookingId: string, unitId: string, commissionId: string, m: M
 }
 const DECISION_REASONS = new Set(["CREDIT_LIMIT", "WALLET_INSUFFICIENT", "OVERDUE"]);
 
+/**
+ * TRIPS A1.5a3b r2 m-1 ▸ ข้อความไทยของผลพลาด (รวมที่โยนในธุรกรรม: BookingAbort/CapacityAbort) — เหตุ (details.reason) ก่อน:
+ * LEDGER_REASON_TH → REASON_TH/ข้อความของรหัส (sellFail) · รหัสที่ไม่รู้จัก ⇒ "" (ผู้เรียกใช้ข้อความของตัวเอง)
+ */
+export function tripsFailTextOf(code: string, details?: unknown): string {
+  const reason = isRec(details) && typeof details.reason === "string" ? details.reason : undefined;
+  const byReason = reason ? LEDGER_REASON_TH[reason] : undefined;
+  if (byReason) return byReason;
+  return sellFail(code as Failure["code"], isRec(details) ? details : undefined).messageTh ?? "";
+}
 /** ผลเดิมของตะกร้าที่มีการจองแล้ว (duplicated) · null = ตะกร้ายังไม่มีการจอง */
 async function replayOfBasketTx(t: Tx, tenantId: string, basketId: string): Promise<AgencyConfirmValue | null> {
   const bk = (await t.$queryRaw<{ id: string; code: string; status: string; payMethod: string; netToShopSatang: number }[]>`

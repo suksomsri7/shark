@@ -10,6 +10,7 @@ import { renderTemplate } from "@/lib/core/settings/template";
 import type { SettingDef } from "@/lib/core/settings/types";
 import { addDaysYmd, localToUtc, utcToLocal, weekdayOfYmd } from "./departures-core";
 import { isYmd } from "./json-schemas";
+import { isAgencyBooking } from "./agency-collect-core"; // TRIPS A1.5a3b r2 m-4 ◂
 import { localize, type I18nText } from "./products-core";
 
 export const TRIPS_MSG_KINDS_A = ["confirmation", "reminder1Day", "paymentDue"] as const;
@@ -75,7 +76,7 @@ export type TripsMsgFacts = {
 const DUE_OPEN = ["OPEN", "PARTLY_PAID"];
 
 /** การจองเอเจนซี่ (V7) — ตัวตัดสินเดียวกับ cancel-departure.ts `isAgency` (agentAccountId มีค่า หรือ collectMode AGENT) */
-export const isAgencyBooking = (b: { collectMode: string; agentAccountId: string | null }) => b.collectMode === "AGENT" || b.agentAccountId !== null;
+export { isAgencyBooking } from "./agency-collect-core"; // TRIPS A1.5a3b r2 m-4 ▸ ตัวตัดสินเดียว (ย้ายไป agency-collect-core) ◂
 
 /** ผลก่อน claim — null = ส่งได้ · ตัวกั้นชั่วคราว (คำขอคืนเงินเปิด) = HELD (รอบหน้าตรวจใหม่ · R4) */
 export function msgEligibility(kind: TripsMsgKindA, f: TripsMsgFacts, now: Date): TripsPreGateStatus | null {

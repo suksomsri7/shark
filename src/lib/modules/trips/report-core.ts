@@ -4,6 +4,7 @@
 // 🔴 ทุกตัวเลขเป็น "ตัวเลขบริหาร" ไม่ใช่รายงานบัญชี (OQ10/OQ21) · สตางค์จำนวนเต็มเสมอ · หาร/ปัดผ่าน money-math เท่านั้น
 // 🔴 เงินเก็บแทน (ค่าอุทยาน ฯลฯ) ไม่ใช่รายได้และไม่ใช่ต้นทุน · ภาษีหัก ณ ที่จ่ายไม่ใช่ต้นทุน (N3)
 // ─────────────────────────────────────────────────────────────
+import { agentHoldsCustomerMoney } from "./agency-collect-core"; // TRIPS A1.5a3b r2 m-4 ◂
 import { mulDivHalfUp } from "./money-math";
 import { amountProblemOf, outstandingOf, parseAmountSatang } from "./booking-view-core";
 import { addDaysYmd, localToUtc, utcToLocal, weekdayOfYmd } from "./departures-core";
@@ -88,7 +89,7 @@ export function bookingMoneyOf(b: BookingMoneyIn): BookingMoney {
     let pt = T;
     let vat = V;
     let noShowUnpaid = false;
-    if (b.status === "NO_SHOW" && !agentCollect) { // TRIPS A1.5a3b ▸ เอเจนซี่เก็บ ⇒ ไม่มานับเต็มแบบ LIVE (เงินอยู่ที่สมุดเอเจนซี่) ◂
+    if (b.status === "NO_SHOW" && !agentHoldsCustomerMoney(b)) { // TRIPS A1.5a3b ▸ เอเจนซี่เก็บ ⇒ ไม่มานับเต็มแบบ LIVE (เงินอยู่ที่สมุดเอเจนซี่) ◂
       // N6 · C10: นับเท่าที่รับ — เงินที่รับลงส่วนที่ไม่ใช่เงินเก็บแทนก่อน
       const R = Math.min(Math.max(0, net), P);
       const nonPt = P - T;

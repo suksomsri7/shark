@@ -7,6 +7,7 @@
 // 🔴 ห้ามจับคู่ Party จากเบอร์/อีเมลที่พิมพ์ (R1) · ไม่ log ชื่อ/เบอร์/ข้อความ/token · ServiceMessageLog อ่านด้วย dedupeKey IN เท่านั้น
 // 🔴 สวิตช์ T69 ปิด ⇒ ไม่แตะ ServiceMessageLog และไม่เรียกประตู (R5) · ชนิดนอก a (T1.8b ฯลฯ) ⇒ BAD_STATE
 // ─────────────────────────────────────────────────────────────
+import { agentHoldsCustomerMoney } from "./agency-collect-core"; // TRIPS A1.5a3b r2 m-4 ◂
 import { tenantDb } from "@/lib/core/db";
 import { logOps } from "@/lib/core/ops";
 import { resolveSettings } from "@/lib/core/settings";
@@ -173,7 +174,7 @@ export async function notifyTripBooking(ctx: Ctx, i: TripsNotifyInput, opts?: { 
     const needPickup = !standard && (templateUses(tpl, "เวลารับ") || templateUses(tpl, "จุดนัด"));
     const usePickup = kind === "reminder1Day" || needPickup;
     const pickup = usePickup ? (await pickupFactsOf({ db: tenantDb({ tenantId: ctx.tenantId, unitId: ctx.unitId }), tenantId: ctx.tenantId, unitId: ctx.unitId }, f.departureId)).get(f.id) : null;
-    const token = isAgencyBooking(f) ? null : bookingPublicToken(f.id); // TRIPS A1.5a3b ▸ การจองเอเจนซี่ไม่มีหน้าลูกค้า ⇒ ไม่มีลิงก์ ◂
+    const token = agentHoldsCustomerMoney(f) ? null : bookingPublicToken(f.id); // TRIPS A1.5a3b ▸ การจองเอเจนซี่ไม่มีหน้าลูกค้า ⇒ ไม่มีลิงก์ ◂
     const link = token ? `${appOrigin()}/book/${f.shopSlug}/my/${token}` : "";
     const base = { shopName: f.shopName, code: f.code, productTitle: f.title, meetingPoint: f.meetingPoint, travelDate, tz, link, pickup, outstandingSatang: due?.outstandingSatang ?? null, dueAt: due?.dueAt ?? null };
     // V9: โหลดประตูตอนเรียก — ตัด chat / next/server ออกจากกราฟโหลดของ facade trips (หน้าสาธารณะ)
