@@ -749,6 +749,8 @@ export type DepartureCancelVM = {
   /** หลังร้านยกเลิก: การ์ดสถานะ · null = รอบไม่ได้ถูกยกเลิกทางนี้ */
   status: {
     kind: string; decideBy: string; pending: number; overdue: number; moved: number; refunding: number; refunded: number; noMoney: number; agencyHeld: number;
+    /** TRIPS A1.5a4 ▸ แถวผล AGENCY_SETTLED (ร้านยกเลิกการจองเอเจนซี่แล้ว · ไม่นับเป็นรอใน recon) ◂ */
+    agencySettled: number;
     /** H1 + T1.6b1 M6: จำนวนคำขอรออนุมัติ (REQUESTED/QUOTED) · อนุมัติแล้วรอโอน (APPROVED/EXECUTING/FAILED) — ถังเดียวกับยอดของ recon (reconBucketOf) · ยอดเงินอ่านจาก recon */
     awaitingApproval: number; approved: number;
     /** T1.6b1 §6.2: งานยื่นคืน/ปิดให้ · เลยกำหนดแต่งานไม่ยื่น (ต่อเหตุ) · อยู่ในช่วงพักหลังถอน/ปฏิเสธ · กระทบยอด (depCancelReconOf) */
@@ -796,6 +798,7 @@ export async function departureCancelSummaryOf(db: Tx, g: { tenantId: string; un
       refunded: n((r) => r.choice === "REFUND" && r.reqStatus === "DONE"),
       noMoney: n((r) => r.choice === "NO_MONEY"),
       agencyHeld: n((r) => r.choice === "AGENCY_MONEY_HELD"),
+      agencySettled: n((r) => r.choice === "AGENCY_SETTLED"), // TRIPS A1.5a4 ◂
       ...(await systemStatusOf(db, g, departureId, now)),
     },
   };

@@ -664,5 +664,7 @@ export type { AgentLedgerReconcileResult } from "./jobs";
 // TRIPS A1.5a3 ▸ เอเจนซี่ยืนยันการจอง (CREDIT · WALLET · PAY_NOW) · ร้านรับยอดส่ง PAY_NOW · ตัวอ่านเงินของเอเจนซี่ · คำเตือนเลขอ้างอิงซ้ำ (agent-money) ◂
 export { prepareAgencyConfirm, confirmAgencyHoldInTx, recordAgencyRemittance, agentMoneyFactsOf, agencyConfirmReplayOf, tripsFailTextOf } from "./agency-booking";
 export type { PreparedAgency, AgencyConfirmValue, AgencyRemittanceValue, AgentMoneyFacts } from "./agency-booking";
+export { cancelAgencyBooking, AGENCY_CANCEL_TEXT } from "./agency-cancel"; // TRIPS A1.5a4 ◂
+export type { AgencyCancelQuote, AgencyCancelValue } from "./agency-cancel";
 export { referenceSeenTx as agentLedgerReferenceSeenTx } from "./agent-ledger";
 // ◂ TRIPS A1.5
