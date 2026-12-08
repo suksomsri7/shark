@@ -10,7 +10,9 @@ import { addDaysYmd, localToUtc, utcToLocal } from "./departures-core";
 export const CANCEL_KINDS = ["EXTERNAL", "MIN_NOT_MET", "SHOP_FAULT"] as const;
 export type CancelKind = (typeof CANCEL_KINDS)[number];
 /** = CHECK TripDepartureCancelOutcome_choice_check (MOVED เขียนใน a2 · AGENCY_MONEY_HELD = เอเจนซี่มีเงิน · N11) */
-export const CANCEL_OUTCOMES = ["PENDING", "MOVED", "REFUND", "NO_MONEY", "AGENCY_MONEY_HELD"] as const;
+export const CANCEL_OUTCOMES = ["PENDING", "MOVED", "REFUND", "NO_MONEY", "AGENCY_MONEY_HELD", "AGENCY_SETTLED"] as const; // TRIPS A1.5a4 ▸ AGENCY_SETTLED = ร้านยกเลิกการจองเอเจนซี่ทาง cancelAgencyBooking (migration 20270204000000_trips_a15a4) ◂
+/** TRIPS A1.5a4 ▸ ป้ายการ์ดของแถวผล AGENCY_SETTLED (ไทย/อังกฤษ) ◂ */
+export const AGENCY_SETTLED_LABEL = { th: "ปิดกับเอเจนซี่แล้ว", en: "Settled with agency" } as const;
 export type CancelOutcome = (typeof CANCEL_OUTCOMES)[number];
 /** ช่องทางความยินยอมของการย้าย (a2 · N6) */
 export const CONSENT_CHANNELS = ["PHONE", "LINE", "EMAIL", "IN_PERSON", "AGENT"] as const;

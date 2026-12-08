@@ -8,6 +8,7 @@
 // 🔴 ทางเงินที่เดียว: คำขอคืนเงินผ่าน fileRefundRequestInTx / withdrawRefundInTx ของ refund.ts · ไม่มีแถวเงินในไฟล์นี้ · นาฬิกา = now ที่ฉีด (ไม่ใช้นาฬิกาฐาน)
 // 🔴 payload/audit ไม่มีข้อมูลบุคคล · ไม่มี decideBy ในอีเวนต์ต่อการจอง (N1 · จนกว่า T1.6b)
 // ─────────────────────────────────────────────────────────────
+import { agentHoldsCustomerMoney, agentHoldsCustomerMoneySql, isAgencyBooking } from "./agency-collect-core"; // TRIPS A1.5a3b r2 m-4 ◂
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { tenantDb } from "@/lib/core/db";
@@ -142,7 +143,7 @@ const ctxOf = (g: Gate, userId: string, now: Date): Ctx => {
   if (!pc.ok) throw new Error("trips.cancel-departure: ctx ไม่ถูกต้อง");
   return pc.c;
 };
-const isAgency = (b: { collectMode: string; agentAccountId: string | null }) => b.collectMode === "AGENT" || b.agentAccountId !== null;
+const isAgency = isAgencyBooking; // TRIPS A1.5a3b r2 m-4 ▸ ด่าน a3 = "เป็นการจองเอเจนซี่" (agency-collect-core) ◂
 /** audit ที่จดคีย์กันซ้ำ (after.idemKeyHash) ของเป้าหมายนี้ */
 async function idemAuditOf(db: Tx, tenantId: string, action: string, targetId: string, keyHash: string): Promise<Record<string, unknown> | null> {
   const rows = await db.$queryRaw<{ after: unknown }[]>`
@@ -162,7 +163,7 @@ const cancelInput = z.strictObject({
   idempotencyKey: IDEM_KEY,
 });
 export type CancelDepartureValue = { departureId: string; status: "CANCELLED"; kind: string; decideBy: string; outcomes: number; heldSatang: number; replayed: boolean };
-type BookingLockRow = { id: string; status: string; version: number; paidSatang: number; refundedSatang: number; collectMode: string; agentAccountId: string | null; channel: string; payable: number };
+type BookingLockRow = { id: string; status: string; version: number; paidSatang: number; refundedSatang: number; collectMode: string; agentAccountId: string | null; channel: string; payable: number; netToShopSatang: number };
 type OpenReqRow = { id: string; status: string; bookingId: string };
 
 /**
@@ -223,7 +224,7 @@ export async function cancelDepartureWithBookings(ctx: TripCtx, input: unknown, 
     }
     // 2b การจองทั้งรอบ เรียง id
     const bookings = await tx.$queryRaw<BookingLockRow[]>`
-      SELECT "id", "status", "version", "paidSatang", "refundedSatang", "collectMode", "agentAccountId", "channel",
+      SELECT "id", "status", "version", "paidSatang", "refundedSatang", "collectMode", "agentAccountId", "channel", "netToShopSatang",
         COALESCE(("policySnapshot"->'totals'->>'payableSatang')::int, 0) AS "payable"
       FROM "TripBooking" WHERE "departureId" = ${dep.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}
         AND "status" IN ('HOLD', 'PENDING', 'CONFIRMED', 'PART_PAID', 'PAID') ORDER BY "id" FOR UPDATE`;
@@ -258,7 +259,7 @@ export async function cancelDepartureWithBookings(ctx: TripCtx, input: unknown, 
       const money = b.paidSatang - b.refundedSatang;
       heldSatang += money;
       if (money === 0) noMoney++;
-      const choice = isAgency(b) && money > 0 ? "AGENCY_MONEY_HELD" : "PENDING";
+      const choice = isAgency(b) ? "AGENCY_MONEY_HELD" : "PENDING"; // TRIPS A1.5a3 ▸ B-1: การจองเอเจนซี่ที่ขายแล้ว ⇒ AGENCY_MONEY_HELD เสมอ (เงินอยู่ที่สมุดเอเจนซี่) ◂
       if (choice === "AGENCY_MONEY_HELD") agencyHeld++;
       await tx.$queryRaw`
         INSERT INTO "TripDepartureCancelOutcome" ("id", "tenantId", "unitId", "departureId", "bookingId", "choice", "by", "refundRequestId", "consent", "at", "createdAt", "updatedAt")
@@ -267,7 +268,8 @@ export async function cancelDepartureWithBookings(ctx: TripCtx, input: unknown, 
       evts.push({
         type: "trips.booking.cancel_choice_offered",
         key: `${b.id}:${dep.id}`,
-        payload: { bookingId: b.id, departureId: dep.id, options, recipient: isAgency(b) ? "AGENT" : "CUSTOMER", agentAccountId: b.agentAccountId, paidSatang: money },
+        payload: { bookingId: b.id, departureId: dep.id, options, recipient: isAgency(b) ? "AGENT" : "CUSTOMER", agentAccountId: b.agentAccountId, paidSatang: money,
+          ...(agentHoldsCustomerMoney(b) ? { agencyRemitSatang: Number(b.netToShopSatang) } : {}) }, // TRIPS A1.5a3b ▸ ยอดสมุดเอเจนซี่ (การจองตรง: ช่องเท่าเดิม) ◂
       });
     }
     // T1.6b §7 [b1] ▸ offered ต่อการจองมีเส้นตาย (ISO · ตัวเดียวกับ cancelDecideBy ของรอบ) ◂
@@ -363,6 +365,7 @@ async function settleNoMoneyInTx(
   }
   const b = await lockMoneyBookingInTx(tx, g, b0.id);
   if (!b) return abort("NOT_FOUND");
+  if (isAgency(b)) return abort("FORBIDDEN", "AGENCY_NOT_ENABLED"); // TRIPS A1.5a3 ▸ B-1 เข็มขัด: แถวผลเก่า PENDING ของการจองเอเจนซี่ ◂
   if (b.version !== o.expectedVersion || b.status !== b0.status || b.departureId !== b0.departureId || !SOLD.has(b.status)) return abort("STATE_CONFLICT");
   if (b.paidSatang - b.refundedSatang !== 0) return abort("VALIDATION", "HAS_MONEY_USE_REFUND");
   const out = await lockOutcomeTx(tx, g, b.departureId, b.id);
@@ -573,6 +576,7 @@ export async function resolveCancelledBooking(ctx: TripCtx, input: unknown, opts
   if (!out) return fail("STATE_CONFLICT", "NOT_CANCELLED_BY_SHOP");
   if (out.choice === "AGENCY_MONEY_HELD") return fail("FORBIDDEN", "AGENCY_NOT_ENABLED");
   if (out.choice !== "PENDING") return fail("STATE_CONFLICT", "CHOICE_ALREADY_MADE");
+  if (v.choice === "NO_MONEY" && isAgency(b)) return fail("FORBIDDEN", "AGENCY_NOT_ENABLED"); // TRIPS A1.5a3 ▸ B-1: ร้านปิดการจองเอเจนซี่เป็น "ไม่มีเงิน" ไม่ได้ (แถวผลเก่า PENDING) ◂
   if (isAgency(b) && !v.reason) return fail("VALIDATION", "REASON_REQUIRED", { fields: ["reason"] });
   const money = b.paidSatang - b.refundedSatang;
   if (v.choice === "REFUND" && money <= 0) return fail("VALIDATION", "NO_MONEY_USE_CLOSE");
@@ -653,7 +657,7 @@ export function defaultEligibleSql(now: Date, as: "where" | "held" = "where"): P
   const sane = Prisma.sql`(b."paidSatang" - b."refundedSatang" > 0 OR (b."paidSatang" - b."refundedSatang" = 0 AND d."sold" >= ${seats}))`;
   const sold = Prisma.sql`(b."departureId" = o."departureId" AND b."status" IN ('CONFIRMED', 'PART_PAID', 'PAID')
     AND EXISTS (SELECT 1 FROM "BusinessUnit" u WHERE u."id" = o."unitId" AND u."tenantId" = o."tenantId" AND u."type" = 'TRIPS' AND u."status" = 'ACTIVE') AND ${sane})`;
-  const agency = Prisma.sql`(o."choice" = 'AGENCY_MONEY_HELD' OR ((b."collectMode" = 'AGENT' OR b."agentAccountId" IS NOT NULL) AND b."paidSatang" - b."refundedSatang" > 0))`;
+  const agency = Prisma.sql`(o."choice" = 'AGENCY_MONEY_HELD' OR b."collectMode" = 'AGENT' OR b."agentAccountId" IS NOT NULL)`; // TRIPS A1.5a3 ▸ B-1 ◂
   const thb = Prisma.sql`(b."currency" = 'THB' OR b."paidSatang" - b."refundedSatang" = 0)`;
   const open = Prisma.sql`EXISTS (SELECT 1 FROM "TripRefundRequest" r WHERE r."tenantId" = b."tenantId" AND r."bookingId" = b."id"
     AND r."status" IN ('REQUESTED', 'QUOTED', 'APPROVED', 'EXECUTING', 'FAILED'))`;
@@ -741,17 +745,21 @@ export const TRANSFER_DUE_DAYS = 3;
 const DAY_MS = 86_400_000;
 export type DepartureCancelVM = {
   /** ก่อนยกเลิก: สรุปของกล่องยืนยัน (จำนวน = ค่าที่ต้องพิมพ์ยืนยัน) */
-  confirm: { bookings: number; heldSatang: number; agency: number; noMoney: number };
+  confirm: { bookings: number; heldSatang: number; agency: number; noMoney: number; agencyRemitSatang: number };
   /** หลังร้านยกเลิก: การ์ดสถานะ · null = รอบไม่ได้ถูกยกเลิกทางนี้ */
   status: {
     kind: string; decideBy: string; pending: number; overdue: number; moved: number; refunding: number; refunded: number; noMoney: number; agencyHeld: number;
+    /** TRIPS A1.5a4 ▸ แถวผล AGENCY_SETTLED (ร้านยกเลิกการจองเอเจนซี่แล้ว · ไม่นับเป็นรอใน recon) ◂ */
+    agencySettled: number;
     /** H1 + T1.6b1 M6: จำนวนคำขอรออนุมัติ (REQUESTED/QUOTED) · อนุมัติแล้วรอโอน (APPROVED/EXECUTING/FAILED) — ถังเดียวกับยอดของ recon (reconBucketOf) · ยอดเงินอ่านจาก recon */
     awaitingApproval: number; approved: number;
     /** T1.6b1 §6.2: งานยื่นคืน/ปิดให้ · เลยกำหนดแต่งานไม่ยื่น (ต่อเหตุ) · อยู่ในช่วงพักหลังถอน/ปฏิเสธ · กระทบยอด (depCancelReconOf) */
     systemRefund: number; systemClosed: number; notFiled: Record<DepCancelNotFiled, number>; cooling: number; recon: DepCancelRecon;
+    /** TRIPS A1.5a3b ▸ Σ netToShopSatang ของแถวผล AGENCY_MONEY_HELD (ยอดในสมุดเอเจนซี่ · ไม่ใช่เงินลูกค้า ⇒ ไม่อยู่ใน recon) ◂ */
+    agencyLedgerSatang: number;
   } | null;
 };
-type SummaryRow = { n: number; held: number | bigint | null; agency: number; nomoney: number };
+type SummaryRow = { n: number; held: number | bigint | null; agency: number; nomoney: number; remit: number | bigint | null };
 type OutcomeStatRow = { choice: string; reqStatus: string | null; amount: number | null };
 /** สรุปของรอบสำหรับแผงรอบ (กล่องยืนยัน + การ์ดสถานะ) — ดัชนี TripBooking (departureId) · TripDepartureCancelOutcome (departureId, bookingId) */
 export async function departureCancelSummaryOf(db: Tx, g: { tenantId: string; unitId: string }, departureId: string, now: Date): Promise<DepartureCancelVM> {
@@ -759,13 +767,14 @@ export async function departureCancelSummaryOf(db: Tx, g: { tenantId: string; un
     db.$queryRaw<SummaryRow[]>`
       SELECT count(*)::int AS "n", COALESCE(sum("paidSatang" - "refundedSatang"), 0)::bigint AS "held",
         (count(*) FILTER (WHERE "collectMode" = 'AGENT' OR "agentAccountId" IS NOT NULL))::int AS "agency",
-        (count(*) FILTER (WHERE "paidSatang" - "refundedSatang" = 0))::int AS "nomoney"
+        (count(*) FILTER (WHERE "paidSatang" - "refundedSatang" = 0))::int AS "nomoney",
+        COALESCE(sum("netToShopSatang") FILTER (WHERE ${Prisma.raw(agentHoldsCustomerMoneySql())}), 0)::bigint AS "remit"
       FROM "TripBooking" WHERE "departureId" = ${departureId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "status" IN ('CONFIRMED', 'PART_PAID', 'PAID')`,
     db.$queryRaw<{ cancelKind: string | null; cancelDecideBy: Date | null }[]>`
       SELECT "cancelKind", "cancelDecideBy" FROM "TripDeparture" WHERE "id" = ${departureId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}`,
   ]);
   const s = sum[0];
-  const confirm = { bookings: Number(s?.n ?? 0), heldSatang: Number(s?.held ?? 0), agency: Number(s?.agency ?? 0), noMoney: Number(s?.nomoney ?? 0) };
+  const confirm = { bookings: Number(s?.n ?? 0), heldSatang: Number(s?.held ?? 0), agency: Number(s?.agency ?? 0), noMoney: Number(s?.nomoney ?? 0), agencyRemitSatang: Number(s?.remit ?? 0) };
   const d = dep[0];
   if (!d?.cancelKind || !d.cancelDecideBy) return { confirm, status: null };
   const rows = await db.$queryRaw<OutcomeStatRow[]>`
@@ -789,19 +798,20 @@ export async function departureCancelSummaryOf(db: Tx, g: { tenantId: string; un
       refunded: n((r) => r.choice === "REFUND" && r.reqStatus === "DONE"),
       noMoney: n((r) => r.choice === "NO_MONEY"),
       agencyHeld: n((r) => r.choice === "AGENCY_MONEY_HELD"),
+      agencySettled: n((r) => r.choice === "AGENCY_SETTLED"), // TRIPS A1.5a4 ◂
       ...(await systemStatusOf(db, g, departureId, now)),
     },
   };
 }
 export type DepCancelNotFiled = "AGENCY_HELD" | "CURRENCY" | "OPEN_REFUND" | "CAP" | "ANOMALY";
-type SystemStatRow = { bookingId: string; choice: string; by: string; reqStatus: string | null; amount: number | null; held: number; nf: string | null };
+type SystemStatRow = { bookingId: string; choice: string; by: string; reqStatus: string | null; amount: number | null; held: number; nf: string | null; remit: number; collectMode: string };
 /**
  * T1.6b1 §6.2 ▸ ส่วนของงานเลยเส้นตายบนการ์ดรอบ (คิวรีเพิ่ม 2): แถวผล + การจอง + คำขอ + เหตุที่งานไม่ยื่น ณ เวลาเปิดจอ (defaultEligibleSql "held") ·
  * ยอดที่ย้าย = Σ after.amountSatang ของ audit cancel_choice MOVE ที่ after.departureId = รอบนี้ (ข้อยกเว้น N2 ที่ใบระบุ · AuditLog_action_idx)
  */
 async function systemStatusOf(db: Tx, g: { tenantId: string; unitId: string }, departureId: string, now: Date) {
   const rows = await db.$queryRaw<SystemStatRow[]>`
-    SELECT o."bookingId", o."choice", o."by", r."status" AS "reqStatus", r."amountSatang" AS "amount", (b."paidSatang" - b."refundedSatang")::int AS "held", ${defaultEligibleSql(now, "held")} AS "nf"
+    SELECT o."bookingId", o."choice", o."by", r."status" AS "reqStatus", r."amountSatang" AS "amount", (b."paidSatang" - b."refundedSatang")::int AS "held", b."netToShopSatang" AS "remit", b."collectMode", ${defaultEligibleSql(now, "held")} AS "nf"
     FROM "TripDepartureCancelOutcome" o JOIN "TripDeparture" d ON d."id" = o."departureId" AND d."tenantId" = o."tenantId"
     JOIN "TripBooking" b ON b."id" = o."bookingId" AND b."tenantId" = o."tenantId"
     LEFT JOIN "TripRefundRequest" r ON r."id" = o."refundRequestId" AND r."tenantId" = o."tenantId"
@@ -816,6 +826,7 @@ async function systemStatusOf(db: Tx, g: { tenantId: string; unitId: string }, d
     systemClosed: rows.filter((r) => r.choice === "NO_MONEY" && r.by === "SYSTEM_DEFAULT").length,
     notFiled: { AGENCY_HELD: nf("AGENCY_HELD"), CURRENCY: nf("CURRENCY"), OPEN_REFUND: nf("OPEN_REFUND"), CAP: nf("CAP"), ANOMALY: nf("ANOMALY") },
     cooling: nf("COOLING"),
+    agencyLedgerSatang: rows.filter((r) => r.choice === "AGENCY_MONEY_HELD" && agentHoldsCustomerMoney(r)).reduce((a, r) => a + Number(r.remit), 0), // TRIPS A1.5a3b ◂
     recon: depCancelReconOf(rows.map((r) => ({
       choice: r.choice,
       heldSatang: Number(r.held),

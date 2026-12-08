@@ -9,6 +9,7 @@
 // 🔴 เนื้อหาสุขภาพออกได้ทางเดียว: revealManifestHealth (สิทธิ์ trips.passenger.health ตรงตัว + แถว audit ต่อผู้เดินทาง commit ก่อนคืนค่า · กล่องใดเปิดไม่ได้ ⇒ BUSY ทั้งคำขอ)
 // SQL ดิบ (อ่านอย่างเดียว): ข้อความคำสั่งมาจากค่าคงที่ในไฟล์นี้ · ค่าทุกตัวผูกเป็นพารามิเตอร์ ($n)
 // ─────────────────────────────────────────────────────────────
+import { agentHoldsCustomerMoney, agentHoldsCustomerMoneySql } from "./agency-collect-core"; // TRIPS A1.5a3b r2 m-4 ◂
 import { z } from "zod";
 import { tenantDb } from "@/lib/core/db";
 import { listBriefsByIds } from "@/lib/modules/party";
@@ -146,6 +147,7 @@ type BookingRow = {
   typedBooker: unknown;
   channel: string;
   agentAccountId: string | null;
+  collectMode: string; // TRIPS A1.5a3b ◂
   agentRef: string | null;
   contactRoute: string;
   grossSatang: number;
@@ -173,14 +175,14 @@ async function build(e: Entered, view: ManifestView, now: Date): Promise<Loaded 
     g.db.tripProduct.findFirst({ where: { ...scope, id: dep.productId }, select: { id: true, title: true, crossBorder: true, deepDive: true } }),
     dep.optionId ? g.db.tripOption.findFirst({ where: { ...scope, id: dep.optionId }, select: { name: true } }) : Promise.resolve(null),
     g.db.$queryRawUnsafe<BookingRow[]>(
-      `SELECT b."id", b."code", b."status", b."bookerPartyId", b."piiPurgedAt", b."policySnapshot"->'booker' AS "typedBooker", b."channel", b."agentAccountId", b."agentRef", b."contactRoute", b."grossSatang", b."discountSatang", b."agentDiscountSatang", b."paidSatang"
+      `SELECT b."id", b."code", b."status", b."bookerPartyId", b."piiPurgedAt", b."policySnapshot"->'booker' AS "typedBooker", b."channel", b."agentAccountId", b."agentRef", b."contactRoute", b."grossSatang", b."discountSatang", b."agentDiscountSatang", b."paidSatang", b."collectMode"
        FROM "TripBooking" b WHERE ${M_WHERE} ORDER BY b."code" ASC, b."id" ASC LIMIT $5::int`,
       ...mArgs(e),
       TRIPS_MANIFEST_BOOKING_CAP,
     ),
     g.db.$queryRawUnsafe<{ n: number; outstanding: bigint | number; agentCollect: number }[]>(
       `SELECT count(*)::int AS "n",
-         COALESCE(sum(CASE WHEN b."status" = ANY($5::text[]) THEN GREATEST(0, b."grossSatang" - b."discountSatang" - b."agentDiscountSatang" - b."paidSatang") ELSE 0 END), 0) AS "outstanding",
+         COALESCE(sum(CASE WHEN b."status" = ANY($5::text[]) AND NOT (${agentHoldsCustomerMoneySql("b")}) THEN GREATEST(0, b."grossSatang" - b."discountSatang" - b."agentDiscountSatang" - b."paidSatang") ELSE 0 END), 0) AS "outstanding",
          count(*) FILTER (WHERE b."collectMode" = 'AGENT' OR b."agentAccountId" IS NOT NULL)::int AS "agentCollect"
        FROM "TripBooking" b WHERE ${M_WHERE}`,
       ...mArgs(e),
@@ -433,7 +435,7 @@ async function build(e: Entered, view: ManifestView, now: Date): Promise<Loaded 
       seats,
       pickup: { time: st?.time ?? null, place: st?.place ?? null, note: st?.note ?? null, hint: loaded.find((x) => x.hint !== null)?.hint ?? null, paid: its.some((i) => i.kind === "PICKUP") },
       doc,
-      outstandingSatang: canSeeMoney ? (OWES.includes(b.status) ? Math.max(0, payable - b.paidSatang) : 0) : null,
+      outstandingSatang: canSeeMoney ? (OWES.includes(b.status) && !agentHoldsCustomerMoney(b) ? Math.max(0, payable - b.paidSatang) : 0) : null, // TRIPS A1.5a3b ▸ เอเจนซี่เก็บ ⇒ 0 ◂
       phoneMasked: viaAgent ? null : maskPhone(loaded.find((x) => x.phone)?.phone ?? null),
       travellers,
     };

@@ -454,6 +454,7 @@ export const AUTOMATION_EVENTS: AutomationEventDef[] = [
   { value: "agency.request.created", label: "เมื่อเอเจนซี่ส่งคำขอจองที่ต้องให้ร้านอนุมัติ" }, // TRIPS A1.4a2 ▸ ตัวยิง trips/quota.ts · payload id + จำนวน ◂
   { value: "agency.request.decided", label: "เมื่อร้านอนุมัติ/ปฏิเสธ หรือเอเจนซี่ถอนคำขอจอง" },
   { value: "agency.request.expired", label: "เมื่อคำขอจองของเอเจนซี่หมดเวลาโดยร้านยังไม่ตอบ" },
+  { value: "agency.credit.exceeded", label: "เมื่อเอเจนซี่ยืนยันการจองเกินวงเงินเครดิต (เตือนอย่างเดียว)" }, // TRIPS A1.5a3 ◂
 ];
 
 // event code → ป้ายไทย (สำหรับ body แจ้งเตือน + รายการกติกา) — ไม่รู้จัก → คืน code เดิม

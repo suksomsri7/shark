@@ -160,14 +160,17 @@ type EntryIn = Record<string, unknown> & { kind: string; amountSatang: number; u
 async function writeOne(g: Gate, a: Acc, ctxUnit: string, now: Date, action: string, entry: EntryIn, guard?: LedgerGuard, warnings: string[] = []): Promise<MoneyWriteResult> {
   const t = await trips();
   return runTx(g.tenantId, async (tx) => {
+    // TRIPS A1.5a3 ▸ OQ132: เลขอ้างอิงเดิมในสมุดของเอเจนซี่นี้ ⇒ คำเตือน REFERENCE_SEEN (ไม่บล็อก) ◂
+    const seen = typeof entry.reference === "string" && (await t.agentLedgerReferenceSeenTx(tx, g.tenantId, a.id, entry.reference));
     const v = await t.postAgentLedgerInTx(tx, tctx(g, ctxUnit, now), { agentAccountId: a.id, entries: [entry] }, guard ? { guard } : undefined);
+
     const e = v.entries[0];
     if (!e.replayed) {
       const after: Record<string, string | number | null> = { entryId: e.id, kind: e.kind, amountSatang: e.amountSatang, seq: e.seq, unitId: entry.unitId };
       if (entry.approvalId) after.approvalId = entry.approvalId;
       await tx.auditLog.create({ data: { tenantId: g.tenantId, unitId: entry.unitId, actorType: "USER", actorId: g.userId, action, targetType: "AgentAccount", targetId: a.id, after } });
     }
-    return { entryId: e.id, seq: e.seq, balanceSatang: v.balanceSatang, replayed: e.replayed, warnings };
+    return { entryId: e.id, seq: e.seq, balanceSatang: v.balanceSatang, replayed: e.replayed, warnings: seen && !e.replayed ? [...warnings, "REFERENCE_SEEN"] : warnings };
   });
 }
 /** ใบพิสูจน์คำอนุมัติ — อ่านผ่าน trips "ก่อนเปิด tx" (มติ §12 U-1) */

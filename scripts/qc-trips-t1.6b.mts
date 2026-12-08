@@ -741,11 +741,11 @@ try {
   const measure = async <T,>(f: () => Promise<T>): Promise<{ n: number; r: T; full: { query: string; params: string }[] }> => { sqlFull = []; counting = true; try { const r = await f(); return { n: realSql().length, r, full: sqlFull.slice() }; } finally { counting = false; } };
 
   // ═══════════════ PC (ต่อ) — ฟิกซ์เจอร์ + ของเดิมที่ใบนี้พึ่ง ═══════════════
-  await st("PC-2", "[ฐาน] ฟิกซ์เจอร์ §2.1 ก่อนงานจากแถวดิบ: สถานะ/ยอดจ่าย e1–e12 · แถวผล dB (PENDING e1 e2 e3 e4 e7 e9 e12 · MOVED e5 · REFUND e6 คำขอ DONE · AGENCY_MONEY_HELD e8) · e5 อยู่ dT · e4 ใบรับ 2 ใบ 173,000 pt 25,317 · e2 งวดท้าย OVERDUE · dB sold 10 · cancelDecideBy dB = 2027-04-17T16:59:59.999Z · dE เส้นตายหลัง NOW_W + 24 ชม. · e11 ไม่มีแถวผล · ค่าคงที่เงิน/ที่นั่ง", async () => {
+  await st("PC-2", "[ฐาน] ฟิกซ์เจอร์ §2.1 ก่อนงานจากแถวดิบ: สถานะ/ยอดจ่าย e1–e12 · แถวผล dB (PENDING e1 e2 e3 e4 e9 e12 · MOVED e5 · REFUND e6 คำขอ DONE · AGENCY_MONEY_HELD e7 e8 [B-1]) · e5 อยู่ dT · e4 ใบรับ 2 ใบ 173,000 pt 25,317 · e2 งวดท้าย OVERDUE · dB sold 10 · cancelDecideBy dB = 2027-04-17T16:59:59.999Z · dE เส้นตายหลัง NOW_W + 24 ชม. · e11 ไม่มีแถวผล · ค่าคงที่เงิน/ที่นั่ง", async () => {
     needFx("A"); const bad: string[] = [];
     const want: [string, string | null, number][] = [["e1", "PAID", ONE], ["e2", "PART_PAID", DEP_TRIP2], ["e3", "CONFIRMED", 0], ["e4", "PART_PAID", E4_TOTAL], ["e5", "PAID", ONE], ["e6", "CANCELLED", ONE], ["e7", "CONFIRMED", 0], ["e8", null, AGENCY_E8], ["e9", "PAID", ONE], ["e12", "PART_PAID", DEP_ALL1], ["e10", "PAID", ONE], ["e11", "PAID", ONE]];
     for (const [k, s, p] of want) { const r = await bk(B(k).id); if ((s && r.status !== s) || num(r.paidSatang) !== p) bad.push(`${k} ${r.status}/${r.paidSatang}`); const mi = await moneyInv(B(k).id); if (mi.length) bad.push(`${k}: ${mi.join(",")}`); }
-    const oc: Record<string, string> = { e1: "PENDING", e2: "PENDING", e3: "PENDING", e4: "PENDING", e7: "PENDING", e9: "PENDING", e12: "PENDING", e5: "MOVED", e6: "REFUND", e8: "AGENCY_MONEY_HELD" };
+    const oc: Record<string, string> = { e1: "PENDING", e2: "PENDING", e3: "PENDING", e4: "PENDING", e7: "AGENCY_MONEY_HELD", e9: "PENDING", e12: "PENDING", e5: "MOVED", e6: "REFUND", e8: "AGENCY_MONEY_HELD" }; // ORACLE-EDIT A1.5a3 B-1 (ผู้เขียนข้อสอบ a4 รอบ 2): การจองเอเจนซี่ที่ขายแล้วได้แถวผล AGENCY_MONEY_HELD เสมอแม้ยอดจ่าย 0 (§1.12 · cancel-departure.ts :262) ⇒ e7/qe7 ไม่เข้างานปิด NO_MONEY (ปิดเป็น NO_MONEY ไม่ได้ :368 :579) · การจองตรงไม่เปลี่ยน · เดิม e7 PENDING
     for (const [k, c] of Object.entries(oc)) { const o = await outOf(B(k).id, D("A.B")); if (o.choice !== c || o.by !== "STAFF") bad.push(`แถวผล ${k} ${o.choice}/${o.by}`); }
     if ((await reqRow(REQ.e6 ?? "")).status !== "DONE") bad.push("e6 คำขอไม่ DONE");
     if ((await bk(B("e5").id)).departureId !== D("A.T")) bad.push("e5 ไม่อยู่ dT");
@@ -919,7 +919,7 @@ try {
     { choice: "REFUND", heldSatang: E4_TOTAL, request: { status: "QUOTED", amountSatang: E4_TOTAL }, movedSatang: 0 }, // e4
     { choice: "MOVED", heldSatang: 0, request: null, movedSatang: ONE }, // e5
     { choice: "REFUND", heldSatang: 0, request: { status: "DONE", amountSatang: ONE }, movedSatang: 0 }, // e6
-    { choice: "NO_MONEY", heldSatang: 0, request: null, movedSatang: 0 }, // e7
+    { choice: "AGENCY_MONEY_HELD", heldSatang: 0, request: null, movedSatang: 0 }, // e7 — ORACLE-EDIT A1.5a3 B-1 (ผู้เขียนข้อสอบ a4 รอบ 2): การจองเอเจนซี่ที่ขายแล้วได้แถวผล AGENCY_MONEY_HELD เสมอแม้ยอดจ่าย 0 (§1.12 · cancel-departure.ts :262) ⇒ e7/qe7 ไม่เข้างานปิด NO_MONEY (ปิดเป็น NO_MONEY ไม่ได้ :368 :579) · การจองตรงไม่เปลี่ยน · เดิม NO_MONEY (ยอด 0 ⇒ recon เท่าเดิม)
     { choice: "AGENCY_MONEY_HELD", heldSatang: AGENCY_E8, request: null, movedSatang: 0 }, // e8
     { choice: "REFUND", heldSatang: ONE, request: { status: "APPROVED", amountSatang: ONE }, movedSatang: 0 }, // e9 (g1)
     { choice: "REFUND", heldSatang: E4_TOTAL, request: { status: "QUOTED", amountSatang: E4_TOTAL }, movedSatang: 0 }, // e12
@@ -1033,36 +1033,36 @@ try {
     if (o.choice !== "NO_MONEY" || o.by !== "SYSTEM_DEFAULT" || row.status !== "CANCELLED" || du.some((x) => !["CANCELLED", "PAID", "WAIVED"].includes(String(x.status)))) bad.push(`${b.key} ${fmt([o.choice, o.by, row.status, du.map((x) => x.status)])}`);
     if ((await reqs(b.id)).length) bad.push(`${b.key} มีคำขอคืนเงิน`);
   };
-  await st("JB-1", "[งาน+ฐาน] §2.1 รอบ 1 (NOW_J1 · tenantIds ร้าน A): ผล refunds 4 (e1 e2 e9 e12) · refundsAwaitingApproval 1 (e4) · noMoney 2 (e3 e7) · raced 0 · held {AGENCY_HELD 1} · failed [] · more false · คำขอ/แถวผล/สถานะตามตาราง (e1 410,000 pt 60,000 · e2 210,000 pt 0 · e4 QUOTED 173,000 pt 25,317 · e9 410,000 · e12 123,000 pt 18,000 · g0 ทุกตัว · by SYSTEM · ป้ายคืนเต็ม · VAT = Σ ใบรับ) · e3 e7 NO_MONEY ปิด · งวด e2 ไม่แตะ · dB sold 7 · e5 e6 e8 e10 e11 ไม่แตะ · ไม่มี TripMoneyEvent ใหม่ · ไม่มีอีเวนต์ trips.payment.* · ไม่มี ServiceMessageLog", async () => {
+  await st("JB-1", "[งาน+ฐาน] §2.1 รอบ 1 (NOW_J1 · tenantIds ร้าน A): ผล refunds 4 (e1 e2 e9 e12) · refundsAwaitingApproval 1 (e4) · noMoney 1 (e3) · raced 0 · held {AGENCY_HELD 2 (e7 e8 · B-1)} · failed [] · more false · คำขอ/แถวผล/สถานะตามตาราง (e1 410,000 pt 60,000 · e2 210,000 pt 0 · e4 QUOTED 173,000 pt 25,317 · e9 410,000 · e12 123,000 pt 18,000 · g0 ทุกตัว · by SYSTEM · ป้ายคืนเต็ม · VAT = Σ ใบรับ) · e3 NO_MONEY ปิด · งวด e2 ไม่แตะ · dB sold 9 · e5 e6 e7 e8 e10 e11 ไม่แตะ · ไม่มี TripMoneyEvent ใหม่ · ไม่มีอีเวนต์ trips.payment.* · ไม่มี ServiceMessageLog", async () => {
     needFx("A"); needJob();
     const mev0 = await countRows(`SELECT count(*)::int AS n FROM "TripMoneyEvent" WHERE "tenantId" = $1`, [tA()]);
     const pay0 = await countRows(`SELECT count(*)::int AS n FROM "OutboxEvent" WHERE "tenantId" = $1 AND type LIKE 'trips.payment.%'`, [tA()]);
     const sml0 = await countRows(`SELECT count(*)::int AS n FROM "ServiceMessageLog" WHERE "tenantId" = $1`, [tA()]);
     const d2due0 = (await dues(B("e2").id)).map((x) => `${x.seq}:${x.status}:${x.paidSatang}:${isoOf(x.dueAt)}`);
-    const untouched = ["e5", "e6", "e8", "e10", "e11"]; const before: Record<string, string> = {};
+    const untouched = ["e5", "e6", "e7", "e8", "e10", "e11"]; /* ORACLE-EDIT A1.5a3 B-1 (ผู้เขียนข้อสอบ a4 รอบ 2): การจองเอเจนซี่ที่ขายแล้วได้แถวผล AGENCY_MONEY_HELD เสมอแม้ยอดจ่าย 0 (§1.12 · cancel-departure.ts :262) ⇒ e7/qe7 ไม่เข้างานปิด NO_MONEY (ปิดเป็น NO_MONEY ไม่ได้ :368 :579) · การจองตรงไม่เปลี่ยน · เดิมไม่มี e7 */ const before: Record<string, string> = {};
     for (const k of untouched) before[k] = JSON.stringify([await bk(B(k).id), await q(`SELECT choice, "by", "refundRequestId", "updatedAt" FROM "TripDepartureCancelOutcome" WHERE "bookingId" = $1 ORDER BY id`, [B(k).id]), (await reqs(B(k).id)).length]);
     const r = await runJob(NOW_J1, [tA()]);
     const bad: string[] = [];
-    if (!isDeepStrictEqual(counts(r), [4, 1, 2, 0])) bad.push(`จำนวน ${fmt(counts(r))}`); if (!isDeepStrictEqual(heldOf(r), heldExp({ AGENCY_HELD: 1 }))) bad.push(`held ${fmt(r.held)}`);
+    if (!isDeepStrictEqual(counts(r), [4, 1, 1, 0])) bad.push(`จำนวน ${fmt(counts(r))}`); if (!isDeepStrictEqual(heldOf(r), heldExp({ AGENCY_HELD: 2 }))) bad.push(`held ${fmt(r.held)}`); // ORACLE-EDIT A1.5a3 B-1 (ผู้เขียนข้อสอบ a4 รอบ 2): การจองเอเจนซี่ที่ขายแล้วได้แถวผล AGENCY_MONEY_HELD เสมอแม้ยอดจ่าย 0 (§1.12 · cancel-departure.ts :262) ⇒ e7/qe7 ไม่เข้างานปิด NO_MONEY (ปิดเป็น NO_MONEY ไม่ได้ :368 :579) · การจองตรงไม่เปลี่ยน · เดิม [4,1,2,0] · AGENCY_HELD 1
     if (failedOf(r).length || r.more !== false) bad.push(`failed/more ${fmt([r.failed, r.more])}`);
     await checkJobReq(B("e1"), 0, "APPROVED", ONE, PARK, bad); await checkJobReq(B("e2"), 0, "APPROVED", DEP_TRIP2, 0, bad); await checkJobReq(B("e4"), 0, "QUOTED", E4_TOTAL, E4_PT, bad);
     await checkJobReq(B("e9"), 0, "APPROVED", ONE, PARK, bad); await checkJobReq(B("e12"), 0, "APPROVED", DEP_ALL1, 18_000, bad);
     const e4pt = (await evs(B("e4").id, "RECEIVED")).reduce((s, x) => s + num(x.passThroughSatang), 0); if (e4pt !== E4_PT) bad.push(`e4 Σ pt ใบรับ ${e4pt}`);
-    await checkNoMoney(B("e3"), bad); await checkNoMoney(B("e7"), bad);
+    await checkNoMoney(B("e3"), bad); { const o7 = await outOf(B("e7")); if (o7.choice !== "AGENCY_MONEY_HELD" || o7.by !== "STAFF" || (await bk(B("e7").id)).status !== "CONFIRMED" || (await reqs(B("e7").id)).length) bad.push(`e7 ${fmt([o7.choice, o7.by])}`); } // B-1: เดิม checkNoMoney(e7)
     for (const k of ["e1", "e2", "e4", "e9", "e12"]) if ((await bk(B(k).id)).status === "CANCELLED") bad.push(`${k} ถูกปิด`);
     if (!isDeepStrictEqual((await dues(B("e2").id)).map((x) => `${x.seq}:${x.status}:${x.paidSatang}:${isoOf(x.dueAt)}`), d2due0)) bad.push("งวด e2 ถูกแตะ");
     for (const k of untouched) { const now1 = JSON.stringify([await bk(B(k).id), await q(`SELECT choice, "by", "refundRequestId", "updatedAt" FROM "TripDepartureCancelOutcome" WHERE "bookingId" = $1 ORDER BY id`, [B(k).id]), (await reqs(B(k).id)).length]); if (now1 !== before[k]) bad.push(`${k} ถูกแตะ`); }
-    const dB = await depRow(D("A.B")); if (num(dB.sold) !== 7) bad.push(`dB sold ${dB.sold}`); await seatInv(D("A.B"), "dB");
+    const dB = await depRow(D("A.B")); if (num(dB.sold) !== 9) bad.push(`dB sold ${dB.sold}`); /* B-1: เดิม 7 (e7 2 ที่ไม่ถูกงานคืน) */ await seatInv(D("A.B"), "dB");
     if ((await countRows(`SELECT count(*)::int AS n FROM "TripMoneyEvent" WHERE "tenantId" = $1`, [tA()])) !== mev0) bad.push("มี TripMoneyEvent ใหม่");
     if ((await countRows(`SELECT count(*)::int AS n FROM "OutboxEvent" WHERE "tenantId" = $1 AND type LIKE 'trips.payment.%'`, [tA()])) !== pay0) bad.push("มีอีเวนต์ trips.payment.*");
     if ((await countRows(`SELECT count(*)::int AS n FROM "ServiceMessageLog" WHERE "tenantId" = $1`, [tA()])) !== sml0) bad.push("มีแถว ServiceMessageLog");
     for (const k of ["e1", "e2", "e3", "e4", "e7", "e9", "e12"]) { const mi = await moneyInv(B(k).id); if (mi.length) bad.push(`${k}: ${mi.join(",")}`); }
     ok(bad.length === 0, bad.join(" · ")); jb1Done = true;
   });
-  await st("JB-2", "[งาน] กันซ้ำ: §2.1 รอบ 2 ทันที (NOW_J1) ⇒ ทุกจำนวน 0 · held {AGENCY_HELD 1} · ไม่มีอะไรเปลี่ยนในร้าน A (การจอง/แถวผล/คำขอ/งวด/เงิน/outbox/audit/ที่นั่ง) · Promise.all สองงานบนร้าน D2 (2 มีเงิน 1 ไม่มี) ⇒ รวม refunds 2 noMoney 1 · คำขอติดป้าย 1 ใบต่อการจอง · failed [] · ไม่มี unique violation", async () => {
+  await st("JB-2", "[งาน] กันซ้ำ: §2.1 รอบ 2 ทันที (NOW_J1) ⇒ ทุกจำนวน 0 · held {AGENCY_HELD 2 (B-1)} · ไม่มีอะไรเปลี่ยนในร้าน A (การจอง/แถวผล/คำขอ/งวด/เงิน/outbox/audit/ที่นั่ง) · Promise.all สองงานบนร้าน D2 (2 มีเงิน 1 ไม่มี) ⇒ รวม refunds 2 noMoney 1 · คำขอติดป้าย 1 ใบต่อการจอง · failed [] · ไม่มี unique violation", async () => {
     needJob(); ok(jb1Done, "JB-1 ไม่ผ่าน"); const s0 = await snapA();
     const r = await runJob(NOW_J1, [tA()]); const bad: string[] = [];
-    if (!isDeepStrictEqual(counts(r), [0, 0, 0, 0]) || !isDeepStrictEqual(heldOf(r), heldExp({ AGENCY_HELD: 1 })) || failedOf(r).length || r.more !== false) bad.push(`รอบ 2 ${fmt(r)}`);
+    if (!isDeepStrictEqual(counts(r), [0, 0, 0, 0]) || !isDeepStrictEqual(heldOf(r), heldExp({ AGENCY_HELD: 2 })) || failedOf(r).length || r.more !== false) bad.push(`รอบ 2 ${fmt(r)}`); // B-1: เดิม AGENCY_HELD 1
     if ((await snapA()) !== s0) bad.push("ร้าน A เปลี่ยนในรอบ 2");
     needFx("D2"); const d2 = shop("D2"); const [x, y] = await withTimeout(Promise.all([runJob(NOW_J1, [d2.t]), runJob(NOW_J1, [d2.t])]), 90_000, "สองงานพร้อมกัน");
     const sum = (k: string) => num(x[k]) + num(y[k]); if (sum("refunds") !== 2 || sum("noMoney") !== 1 || failedOf(x).length + failedOf(y).length) bad.push(`สองงาน ${fmt([counts(x), counts(y), x.failed, y.failed])}`);
@@ -1087,14 +1087,14 @@ try {
     V(await pay(c, SLIP, T_E12), "สลิป c7a"); await chk(c, cg0, num((await bk(c.id)).paidSatang)); // มัดจำ TRIP_ONLY 105,000 + สลิป 50,000
     ok(bad.length === 0, bad.join(" · ")); jb7Done = true;
   });
-  await st("JB-14", "[งาน+บริการ+ลิ้นชัก] §2.1 e9 (OQ99 · M3): ร้าน (canDecide) ถอน g0 ที่ NOW_W (ข้อสอบตั้ง updatedAt) ⇒ PENDING · ลิ้นชัก e9 ที่ NOW_W + 1 ชม. coolingUntil = NOW_W + 24 ชม. · งานที่ NOW_W + 23 ชม. ⇒ held {AGENCY_HELD 1 · COOLING 1} ไม่ยื่น · งานที่ NOW_W + 24 ชม. + 1 ms ⇒ refunds 1 = e9 g1 APPROVED 410,000 · g0 WITHDRAWN · รุ่น 2 ใบ", async () => {
+  await st("JB-14", "[งาน+บริการ+ลิ้นชัก] §2.1 e9 (OQ99 · M3): ร้าน (canDecide) ถอน g0 ที่ NOW_W (ข้อสอบตั้ง updatedAt) ⇒ PENDING · ลิ้นชัก e9 ที่ NOW_W + 1 ชม. coolingUntil = NOW_W + 24 ชม. · งานที่ NOW_W + 23 ชม. ⇒ held {AGENCY_HELD 2 (B-1) · COOLING 1} ไม่ยื่น · งานที่ NOW_W + 24 ชม. + 1 ms ⇒ refunds 1 = e9 g1 APPROVED 410,000 · g0 WITHDRAWN · รุ่น 2 ใบ", async () => {
     needJob(); ok(jb7Done, "JB-7 ไม่ผ่าน"); const e9 = B("e9"); const g0 = String((await jobReqs(e9.id, e9.dep))[0]?.id ?? ""); const bad: string[] = [];
     V(await withdrawSvc(e9, g0, NOW_W, true), "ถอน e9 g0"); await setUpdated(g0, NOW_W); if ((await outOf(e9)).choice !== "PENDING") bad.push("แถวผล e9 ไม่ PENDING");
     const cc = asRec((await drawerVM(shop("A").owner, e9, addMs(NOW_W, HOUR))).cancelChoice) ?? {}; need("coolingUntil" in cc, "BookingCancelChoiceVM ยังไม่มี coolingUntil");
     if (isoOf(cc.coolingUntil) !== addMs(NOW_W, DAY).toISOString()) bad.push(`coolingUntil ${fmt(cc.coolingUntil)}`);
-    const r1 = await runJob(addMs(NOW_W, 23 * HOUR), [tA()]); if (!isDeepStrictEqual(counts(r1), [0, 0, 0, 0]) || !isDeepStrictEqual(heldOf(r1), heldExp({ AGENCY_HELD: 1, COOLING: 1 }))) bad.push(`+23 ชม. ${fmt([counts(r1), r1.held])}`);
+    const r1 = await runJob(addMs(NOW_W, 23 * HOUR), [tA()]); if (!isDeepStrictEqual(counts(r1), [0, 0, 0, 0]) || !isDeepStrictEqual(heldOf(r1), heldExp({ AGENCY_HELD: 2, COOLING: 1 }))) bad.push(`+23 ชม. ${fmt([counts(r1), r1.held])}`);
     if ((await jobReqs(e9.id, e9.dep)).length !== 1) bad.push("ยื่นในช่วงพัก");
-    const r2 = await runJob(addMs(NOW_W, DAY + 1), [tA()]); if (!isDeepStrictEqual(counts(r2), [1, 0, 0, 0]) || !isDeepStrictEqual(heldOf(r2), heldExp({ AGENCY_HELD: 1 }))) bad.push(`+24 ชม. 1 ms ${fmt([counts(r2), r2.held])}`);
+    const r2 = await runJob(addMs(NOW_W, DAY + 1), [tA()]); if (!isDeepStrictEqual(counts(r2), [1, 0, 0, 0]) || !isDeepStrictEqual(heldOf(r2), heldExp({ AGENCY_HELD: 2 }))) bad.push(`+24 ชม. 1 ms ${fmt([counts(r2), r2.held])}`);
     await checkJobReq(e9, 1, "APPROVED", ONE, PARK, bad); if ((await reqRow(g0)).status !== "WITHDRAWN" || (await jobReqs(e9.id, e9.dep)).length !== 2) bad.push("รุ่น e9");
     ok(bad.length === 0, bad.join(" · ")); jb14Done = true;
   });
@@ -1103,16 +1103,16 @@ try {
   // ═══════════════ RC2. การ์ด/กระทบยอด (dB หลังทุกขั้น) ═══════════════
   console.log("\n── RC2: การ์ดรอบ · กระทบยอด (§6.2) ──");
   const T_CARD = addMs(NOW_W, DAY + 2);
-  await st("RC2-1", "[บริการ+หน้า] การ์ด dB หลังทุกขั้น (T_CARD): systemRefund 5 (e1 e2 e4 e9 e12) · systemClosed 2 · notFiled {AGENCY_HELD 1 · อื่น 0} · cooling 0 · recon 2,296,000 = 410,000 + 1,376,000 (346,000 · 1,030,000) + 410,000 + 100,000 · เรนเดอร์ th/en: trips-depcancel-system (5 · 2 · \"แจ้งลูกค้าเอง\") · trips-depcancel-notfiled (1 · \"ร้านต้องตัดสิน\") · ไม่มี trips-depcancel-cooling · trips-depcancel-recon มีทุกยอด · อังกฤษไม่มีอักษรไทย", async () => {
+  await st("RC2-1", "[บริการ+หน้า] การ์ด dB หลังทุกขั้น (T_CARD): systemRefund 5 (e1 e2 e4 e9 e12) · systemClosed 1 (e3 · B-1 เดิม 2) · notFiled {AGENCY_HELD 2 (e7 e8 · B-1 เดิม 1) · อื่น 0} · cooling 0 · recon 2,296,000 = 410,000 + 1,376,000 (346,000 · 1,030,000) + 410,000 + 100,000 · เรนเดอร์ th/en: trips-depcancel-system (5 · 1 · \"แจ้งลูกค้าเอง\") · trips-depcancel-notfiled (2 · \"ร้านต้องตัดสิน\") · ไม่มี trips-depcancel-cooling · trips-depcancel-recon มีทุกยอด · อังกฤษไม่มีอักษรไทย", async () => {
     needJob(); ok(jb14Done, "JB-14 ไม่ผ่าน"); const s = await statusOf(shop("A"), "A.B", T_CARD); need("recon" in s && "notFiled" in s, "DepartureCancelVM.status ยังไม่มี recon/notFiled");
     const bad: string[] = []; const nf = asRec(s.notFiled) ?? {};
-    if (num(s.systemRefund) !== 5 || num(s.systemClosed) !== 2 || num(s.cooling) !== 0) bad.push(`จำนวน ${fmt([s.systemRefund, s.systemClosed, s.cooling])}`);
-    if (!isDeepStrictEqual(Object.fromEntries(NOTFILED_KEYS.map((k) => [k, num(nf[k] ?? 0)])), { AGENCY_HELD: 1, CURRENCY: 0, OPEN_REFUND: 0, CAP: 0, ANOMALY: 0 })) bad.push(`notFiled ${fmt(nf)}`);
+    if (num(s.systemRefund) !== 5 || num(s.systemClosed) !== 1 || num(s.cooling) !== 0) /* B-1: เดิม systemClosed 2 */ bad.push(`จำนวน ${fmt([s.systemRefund, s.systemClosed, s.cooling])}`);
+    if (!isDeepStrictEqual(Object.fromEntries(NOTFILED_KEYS.map((k) => [k, num(nf[k] ?? 0)])), { AGENCY_HELD: 2, CURRENCY: 0, OPEN_REFUND: 0, CAP: 0, ANOMALY: 0 })) bad.push(`notFiled ${fmt(nf)}`); // B-1: เดิม AGENCY_HELD 1
     const rc = asRec(s.recon) ?? {}; if (!isDeepStrictEqual(Object.fromEntries(Object.keys(RECON).map((k) => [k, rc[k]])), RECON)) bad.push(`recon ${fmt(rc)}`);
     for (const L of ["th", "en"] as const) {
       const h = await cardAt(shop("A"), "A.B", T_CARD, L); const sy = unent(byTestid(h, "trips-depcancel-system")), nfx = unent(byTestid(h, "trips-depcancel-notfiled")), re = unent(byTestid(h, "trips-depcancel-recon"));
-      if (!/\b5\b/.test(sy) || !/\b2\b/.test(sy) || (L === "th" && !sy.includes("แจ้งลูกค้าเอง"))) bad.push(`${L} system "${sy}"`);
-      if (!/\b1\b/.test(nfx) || (L === "th" && !nfx.includes("ร้านต้องตัดสิน"))) bad.push(`${L} notfiled "${nfx}"`);
+      if (!/\b5\b/.test(sy) || !/\b1\b/.test(sy) || /* B-1: เดิม 2 */ (L === "th" && !sy.includes("แจ้งลูกค้าเอง"))) bad.push(`${L} system "${sy}"`);
+      if (!/\b2\b/.test(nfx) || /* B-1: เดิม 1 */ (L === "th" && !nfx.includes("ร้านต้องตัดสิน"))) bad.push(`${L} notfiled "${nfx}"`);
       if (has(h, "trips-depcancel-cooling")) bad.push(`${L} มี cooling ทั้งที่ 0`);
       for (const v of Object.values(RECON)) if (!re.includes(baht(v))) bad.push(`${L} recon ไม่มี ${baht(v)}`);
       if (L === "en" && THAI.test(unent(byTestid(h, "trips-depcancel-status")))) bad.push("en มีอักษรไทย");
@@ -1358,8 +1358,8 @@ try {
   });
   await st("AU-1", "[ฐาน] §1.3 §8.4 audit/อีเวนต์ของงาน (ร้าน A): audit trips.booking.cancel_choice ต่อการจองที่งานทำ = actorType SYSTEM · actorId null · after {choice, by SYSTEM_DEFAULT, job trips.departureCancelDefault, departureId, amountSatang, seq, idemKeyHash (≠ กุญแจดิบ)} + REFUND: refundRequestId requestStatus gen · cancel_choice_made by SYSTEM_DEFAULT (+ refundRequestId) · NO_MONEY ได้ trips.booking.cancelled · ไม่มีชนิดอีเวนต์ใหม่ (ไม่มี cancel_settled) · ไม่มีเบอร์/ชื่อผู้จองใน audit/payload ของงาน/ผลงาน/OpsEvent", async () => {
     needJob(); ok(jb14Done, "JB-14 ไม่ผ่าน"); const bad: string[] = []; const pii = Object.values(BK).filter((b) => b.shop.tag === "A").map((b) => b.phone).concat(["ลูกค้าทดสอบ"]);
-    for (const k of ["e1", "e2", "e3", "e4", "e7", "e9", "e12"]) {
-      const b = B(k); const as = (await choiceAudits(b)).filter((a) => asRec(a.after)?.job === JOB); const isNm = k === "e3" || k === "e7";
+    for (const k of ["e1", "e2", "e3", "e4", "e9", "e12"]) { // ORACLE-EDIT A1.5a3 B-1 (ผู้เขียนข้อสอบ a4 รอบ 2): การจองเอเจนซี่ที่ขายแล้วได้แถวผล AGENCY_MONEY_HELD เสมอแม้ยอดจ่าย 0 (§1.12 · cancel-departure.ts :262) ⇒ e7/qe7 ไม่เข้างานปิด NO_MONEY (ปิดเป็น NO_MONEY ไม่ได้ :368 :579) · การจองตรงไม่เปลี่ยน · เดิมมี e7 (NO_MONEY ของงาน)
+      const b = B(k); const as = (await choiceAudits(b)).filter((a) => asRec(a.after)?.job === JOB); const isNm = k === "e3";
       if (!as.length) { bad.push(`${k} ไม่มี audit ของงาน`); continue; }
       for (const a of as) {
         const x = asRec(a.after) ?? {};
@@ -1369,7 +1369,8 @@ try {
       }
       const ev = (await madeEvts(b)).filter((e) => asRec(e.payload)?.by === "SYSTEM_DEFAULT"); if (!ev.length || (!isNm && !asRec(ev[0]?.payload)?.refundRequestId)) bad.push(`${k} cancel_choice_made`);
     }
-    for (const k of ["e3", "e7"]) if (!(await outbox("trips.booking.cancelled", tA())).some((e) => asRec(e.payload)?.id === B(k).id || asRec(e.payload)?.bookingId === B(k).id)) bad.push(`${k} ไม่มี trips.booking.cancelled`);
+    if ((await choiceAudits(B("e7"))).some((a) => asRec(a.after)?.job === JOB)) bad.push("e7 (AGENCY_MONEY_HELD) ถูกงานแตะ"); // B-1
+    for (const k of ["e3"]) if (!(await outbox("trips.booking.cancelled", tA())).some((e) => asRec(e.payload)?.id === B(k).id || asRec(e.payload)?.bookingId === B(k).id)) bad.push(`${k} ไม่มี trips.booking.cancelled`);
     const types = (await q<{ type: string }>(`SELECT DISTINCT type FROM "OutboxEvent" WHERE "tenantId" = $1`, [tA()])).map((x) => x.type);
     if (types.some((t) => /cancel_settled/.test(t))) bad.push("มี cancel_settled");
     const evRows = await q<{ payload: Rec }>(`SELECT payload FROM "OutboxEvent" WHERE "tenantId" = $1 AND type IN ('trips.booking.cancel_choice_made','trips.refund.requested','trips.refund.approved')`, [tA()]); if (evRows.some((e) => pii.some((p) => JSON.stringify(e.payload).includes(p)))) bad.push("payload มีข้อมูลบุคคล");
@@ -1609,11 +1610,11 @@ try {
   const BRIEF_EN = `Money received THB ${baht(HELD_ALL)} = refunded THB ${baht(RECON.refundedSatang)} + being refunded THB ${baht(RECON.refundingSatang)} (awaiting approval THB ${baht(RECON.awaitingApprovalSatang)} · to transfer THB ${baht(RECON.toTransferSatang)}) + moved to another departure THB ${baht(RECON.movedSatang)} + still waiting THB ${baht(RECON.waitingSatang)}`;
   let qaReady = false;
 
-  await st("Q1-1", "[หน้า] §2.1 dB (ไม่มี ANOMALY · T_CARD): ข้อความกระทบยอดที่เรนเดอร์ th = สมการของใบ §2.1 ทุกตัวอักษร + วงเล็บแยก \"ยังรอ\" (รอทางเลือก 0 ราย ฿0.00 · เอเจนซี่ถือเงิน 1 ราย ฿1,000.00) · en ตามถ้อยคำที่ผู้คุมรับ (รอบ 6) · ไม่มีบรรทัด \"ต้องตรวจ\"/needs review · recon.reviewCount 0 · ตัวควบคุม: ตัวตรวจสมการบนจอแดงเมื่อยอดคลาด 1 สตางค์", async () => {
+  await st("Q1-1", "[หน้า] §2.1 dB (ไม่มี ANOMALY · T_CARD): ข้อความกระทบยอดที่เรนเดอร์ th = สมการของใบ §2.1 ทุกตัวอักษร + วงเล็บแยก \"ยังรอ\" (รอทางเลือก 0 ราย ฿0.00 · เอเจนซี่ถือเงิน 2 ราย ฿1,000.00 · B-1 เดิม 1 ราย) · en ตามถ้อยคำที่ผู้คุมรับ (รอบ 6) · ไม่มีบรรทัด \"ต้องตรวจ\"/needs review · recon.reviewCount 0 · ตัวควบคุม: ตัวตรวจสมการบนจอแดงเมื่อยอดคลาด 1 สตางค์", async () => {
     needJob(); ok(jb14Done, "JB-14 ไม่ผ่าน"); const bad: string[] = [];
     const s = await statusOf(shop("A"), "A.B", T_CARD); const rc = asRec(s.recon) ?? {}; need("reviewCount" in rc, "recon ยังไม่มี reviewCount (Q1)");
     if (num(rc.reviewCount) !== 0 || num(rc.reviewSatang) !== 0) bad.push(`review ${fmt([rc.reviewCount, rc.reviewSatang])}`);
-    const exp = { th: `${BRIEF_TH} (รอทางเลือก 0 ราย ฿0.00 · เอเจนซี่ถือเงิน 1 ราย ฿${baht(AGENCY_E8)})`, en: `${BRIEF_EN} (awaiting a choice: 0 bookings THB 0.00 · agency holds the money: 1 booking THB ${baht(AGENCY_E8)})` };
+    const exp = { th: `${BRIEF_TH} (รอทางเลือก 0 ราย ฿0.00 · เอเจนซี่ถือเงิน 2 ราย ฿${baht(AGENCY_E8)})`, en: `${BRIEF_EN} (awaiting a choice: 0 bookings THB 0.00 · agency holds the money: 2 bookings THB ${baht(AGENCY_E8)})` }; // B-1: เดิม 1 ราย/1 booking (e7 ยอด 0 ⇒ ยอดเท่าเดิม)
     for (const L of ["th", "en"] as const) {
       const h = keep("card dB", L, await cardAt(shop("A"), "A.B", T_CARD, L)); const re = txtOf(byTestid(h, "trips-depcancel-recon"));
       if (re !== exp[L]) bad.push(`${L} กระทบยอด "${re}" ≠ "${exp[L]}"`);
@@ -1625,13 +1626,13 @@ try {
     ok(bad.length === 0, bad.join(" · "));
   });
 
-  await st("Q1-2", "[งาน+ฐาน+หน้า] ร้าน QA = §2.1 ซ้ำทุกขั้น + ANOMALY 3 ราย (qan paid − refunded = −1,000 จากใบเงินจริง · qas ไม่มีเงิน ที่นั่ง 99 > sold · qac จ่าย 410,000 แต่ไม่ขายแล้ว): งาน NOW_J1 [4,1,2,0] held {AGENCY_HELD 1 · ANOMALY 3} → สลิป qe12 → ถอน qe9 → งาน +24 ชม. 1 ms [1,0,0,0] · การ์ด QA.B (T_CARD): ส่วนของ §2.1 ทุกถังเท่า dB · reviewCount 3 · สมการ received = คืนแล้ว + กำลังคืน + ย้าย + ยังรอ + ต้องตรวจ ลงตัวถึงสตางค์กับยอดอิสระจากใบเงิน (TripMoneyEvent ต่อแถวผล · แบบ RC2-3) ทั้งใน VM และข้อความที่เรนเดอร์ th/en · ต้องตรวจ = Σ ใบเงินสุทธิของ 3 ราย", async () => {
+  await st("Q1-2", "[งาน+ฐาน+หน้า] ร้าน QA = §2.1 ซ้ำทุกขั้น + ANOMALY 3 ราย (qan paid − refunded = −1,000 จากใบเงินจริง · qas ไม่มีเงิน ที่นั่ง 99 > sold · qac จ่าย 410,000 แต่ไม่ขายแล้ว): งาน NOW_J1 [4,1,1,0] held {AGENCY_HELD 2 (B-1) · ANOMALY 3} → สลิป qe12 → ถอน qe9 → งาน +24 ชม. 1 ms [1,0,0,0] · การ์ด QA.B (T_CARD): ส่วนของ §2.1 ทุกถังเท่า dB · reviewCount 3 · สมการ received = คืนแล้ว + กำลังคืน + ย้าย + ยังรอ + ต้องตรวจ ลงตัวถึงสตางค์กับยอดอิสระจากใบเงิน (TripMoneyEvent ต่อแถวผล · แบบ RC2-3) ทั้งใน VM และข้อความที่เรนเดอร์ th/en · ต้องตรวจ = Σ ใบเงินสุทธิของ 3 ราย", async () => {
     needFx("QA"); needJob(); const qa = shop("QA"); const bad: string[] = [];
-    const r1 = await runJob(NOW_J1, [qa.t]); if (!isDeepStrictEqual(counts(r1), [4, 1, 2, 0]) || !isDeepStrictEqual(heldOf(r1), heldExp({ AGENCY_HELD: 1, ANOMALY: 3 })) || failedOf(r1).length) bad.push(`งาน NOW_J1 ${fmt([counts(r1), r1.held, r1.failed])}`);
+    const r1 = await runJob(NOW_J1, [qa.t]); if (!isDeepStrictEqual(counts(r1), [4, 1, 1, 0]) || /* B-1: เดิม [4,1,2,0] · AGENCY_HELD 1 */ !isDeepStrictEqual(heldOf(r1), heldExp({ AGENCY_HELD: 2, ANOMALY: 3 })) || failedOf(r1).length) bad.push(`งาน NOW_J1 ${fmt([counts(r1), r1.held, r1.failed])}`);
     V(await pay(B("qe12"), SLIP, T_E12), "สลิป qe12");
     const g0 = String((await jobReqs(B("qe9").id, B("qe9").dep))[0]?.id ?? ""); V(await withdrawSvc(B("qe9"), g0, NOW_W, true), "ถอน qe9 g0"); await setUpdated(g0, NOW_W);
     for (const L of ["th", "en"] as const) { keep("card QA (ช่วงพัก)", L, await cardAt(qa, "QA.B", addMs(NOW_W, HOUR), L)); keep("drawer qe9 (ช่วงพัก)", L, await drawerAt(qa.owner, B("qe9"), addMs(NOW_W, HOUR), L), B("qe9")); }
-    const r2 = await runJob(addMs(NOW_W, DAY + 1), [qa.t]); if (!isDeepStrictEqual(counts(r2), [1, 0, 0, 0]) || !isDeepStrictEqual(heldOf(r2), heldExp({ AGENCY_HELD: 1, ANOMALY: 3 }))) bad.push(`งาน +24 ชม. ${fmt([counts(r2), r2.held])}`);
+    const r2 = await runJob(addMs(NOW_W, DAY + 1), [qa.t]); if (!isDeepStrictEqual(counts(r2), [1, 0, 0, 0]) || !isDeepStrictEqual(heldOf(r2), heldExp({ AGENCY_HELD: 2, ANOMALY: 3 }))) bad.push(`งาน +24 ชม. ${fmt([counts(r2), r2.held])}`);
     qaReady = bad.length === 0;
     const qan = await bk(B("qan").id); if (num(qan.paidSatang) - num(qan.refundedSatang) !== -1_000) bad.push(`qan paid − refunded ${num(qan.paidSatang) - num(qan.refundedSatang)}`); eq(await moneyInv(B("qan").id), [], "qan ใบเงิน = คอลัมน์");
     const s = await statusOf(qa, "QA.B", T_CARD); const rc = asRec(s.recon) ?? {}; need("reviewCount" in rc, "recon ยังไม่มี reviewCount (Q1)");
@@ -1689,15 +1690,15 @@ try {
   });
   groupLine("Q1");
 
-  await st("Q2-1", "[หน้า] Q2 ถ้อยคำเงิน (แถวจริง): en ป้าย e1 = \"…filed a full refund request…\" · การ์ด dB en มี \"filed refund requests for 5 bookings and closed 2 bookings\" · O.D (1/1) \"for 1 booking and closed 1 booking\" · th \"5 ราย\"/\"2 ราย\" · ไม่มี \"filed a full refund\" ที่ไม่ตามด้วย request · notFiledWhy ทุกเหตุมีหน่วย (การ์ดจริง: dB AGENCY_HELD 1 · E.1 CURRENCY/OPEN_REFUND/CAP 40 · ANOMALY 1 · QA ANOMALY 3) + ICU ของไฟล์ข้อความ n = 1/2 ทุกเหตุ th \"{n} ราย\" · en \"1 booking\"/\"2 bookings\"", async () => {
+  await st("Q2-1", "[หน้า] Q2 ถ้อยคำเงิน (แถวจริง): en ป้าย e1 = \"…filed a full refund request…\" · การ์ด dB en มี \"filed refund requests for 5 bookings and closed 1 booking\" (B-1 เดิม 2) · O.D (1/1) \"for 1 booking and closed 1 booking\" · th \"5 ราย\"/\"1 ราย\" · ไม่มี \"filed a full refund\" ที่ไม่ตามด้วย request · notFiledWhy ทุกเหตุมีหน่วย (การ์ดจริง: dB AGENCY_HELD 2 · E.1 CURRENCY/OPEN_REFUND/CAP 40 · ANOMALY 1 · QA AGENCY_HELD 2 ANOMALY 3) + ICU ของไฟล์ข้อความ n = 1/2 ทุกเหตุ th \"{n} ราย\" · en \"1 booking\"/\"2 bookings\"", async () => {
     needJob(); ok(qaReady, "Q1-2 ฟิกซ์เจอร์ไม่พร้อม"); needFx("E", "O", "R4"); const bad: string[] = [];
     const en1 = txtOf(byTestid(await drawerAt(shop("A").owner, B("e1"), T_CARD, "en"), "trips-bk-depcancel-by")); if (en1 !== "The system filed a full refund request after the deadline — tell the customer yourself") bad.push(`e1 en "${en1}"`);
     const sysOf = async (s0: Shop, dk: string, at: Date, L: "th" | "en") => txtOf(byTestid(await cardAt(s0, dk, at, L), "trips-depcancel-system"));
     const dBen = await sysOf(shop("A"), "A.B", T_CARD, "en"), dBth = await sysOf(shop("A"), "A.B", T_CARD, "th");
-    if (!dBen.includes("filed refund requests for 5 bookings and closed 2 bookings")) bad.push(`dB en "${dBen}"`); if (!dBth.includes("ระบบยื่นคืนให้ 5 ราย · ปิดให้ 2 ราย")) bad.push(`dB th "${dBth}"`);
+    if (!dBen.includes("filed refund requests for 5 bookings and closed 1 booking")) bad.push(`dB en "${dBen}"`); if (!dBth.includes("ระบบยื่นคืนให้ 5 ราย · ปิดให้ 1 ราย")) bad.push(`dB th "${dBth}"`); // B-1: เดิม closed 2 bookings / ปิดให้ 2 ราย
     const oen = await sysOf(shop("O"), "O.D", addMs(NOW_J1, MIN), "en"); if (!oen.includes("filed refund requests for 1 booking and closed 1 booking")) bad.push(`O.D en "${oen}"`);
     const allEn = [en1, dBen, oen, ...Object.entries(fen).filter(([k]) => k.startsWith("depCancel.")).map(([, v]) => String(v))]; for (const x of allEn) if (/filed a full refund(?! request)/i.test(x)) bad.push(`"filed a full refund" ไม่มี request: "${x.slice(0, 80)}"`);
-    const cards: [Shop, string, Date, Record<string, number>][] = [[shop("A"), "A.B", T_CARD, { AGENCY_HELD: 1 }], [shop("E"), "E.1", addMs(NOW_J1, MIN), { CURRENCY: 40, OPEN_REFUND: 40, CAP: 40, ANOMALY: 1 }], [shop("QA"), "QA.B", T_CARD, { AGENCY_HELD: 1, ANOMALY: 3 }]];
+    const cards: [Shop, string, Date, Record<string, number>][] = [[shop("A"), "A.B", T_CARD, { AGENCY_HELD: 2 }], [shop("E"), "E.1", addMs(NOW_J1, MIN), { CURRENCY: 40, OPEN_REFUND: 40, CAP: 40, ANOMALY: 1 }], [shop("QA"), "QA.B", T_CARD, { AGENCY_HELD: 2, ANOMALY: 3 }]]; // B-1: เดิม AGENCY_HELD 1
     for (const [s0, dk, at, want] of cards) for (const L of ["th", "en"] as const) {
       const nf = txtOf(byTestid(await cardAt(s0, dk, at, L), "trips-depcancel-notfiled"));
       for (const [k, n] of Object.entries(want)) { const w = icu(L, `depCancel.notFiledWhy.${k}`, { n }); const unit = L === "th" ? `${n} ราย` : `${n} ${n === 1 ? "booking" : "bookings"}`; if (!w.endsWith(unit) || !nf.includes(w)) bad.push(`${dk} ${L} ${k} "${nf.slice(0, 160)}"`); }
@@ -1911,7 +1912,7 @@ try {
     overdue: { e1: X("OVERDUE", ONE), e2: X("OVERDUE", DEP_TRIP2), e3: X("OVERDUE", 0), e4: X("OVERDUE", E4_TOTAL), e5: null, e6: X("REFUND_DONE", 0, { refund: ONE }), e7: X("AGENT", 0), e8: X("AGENT", AGENCY_E8),
       e9: X("OVERDUE", ONE), e10: X("PENDING", ONE, { decide: dEy }), e11: null, e12: X("OVERDUE", DEP_ALL1) },
     end: { e1: X("REFUND_APPROVED", ONE, { refund: ONE }), e2: X("REFUND_APPROVED", DEP_TRIP2, { refund: DEP_TRIP2 }), e3: X("CLOSED", 0), e4: X("REFUND_REVIEW", E4_TOTAL, { refund: E4_TOTAL }), e5: null, e6: X("REFUND_DONE", 0, { refund: ONE }),
-      e7: X("CLOSED", 0), e8: X("AGENT", AGENCY_E8), e9: X("REFUND_APPROVED", ONE, { refund: ONE }), e10: X("PENDING", ONE, { decide: dEy }), e11: null, e12: X("REFUND_REVIEW", E4_TOTAL, { refund: E4_TOTAL }) },
+      e7: X("AGENT", 0) /* B-1: เดิม CLOSED (งานปิดไม่ได้แล้ว) */, e8: X("AGENT", AGENCY_E8), e9: X("REFUND_APPROVED", ONE, { refund: ONE }), e10: X("PENDING", ONE, { decide: dEy }), e11: null, e12: X("REFUND_REVIEW", E4_TOTAL, { refund: E4_TOTAL }) },
   };
   /** ตัวตรวจหนึ่งภาพ (VM + HTML ของ BookReservation จริง) */
   const capProblems = async (c: Cap, e: DcExp): Promise<string[]> => {
