@@ -27,6 +27,7 @@ import { requestBindings, submitForApproval } from "@/lib/modules/approval";
 import type { SellResult } from "@/lib/core/sellable";
 import { CapacityAbort, asTx, parseCtx, sellFail, type Ctx, type Failure, type Tx } from "./capacity";
 import { FACADE_KINDS, INT4_MAX, KIND_SIGN, LEDGER_REASON_TH, MONEY_IN_KINDS, REASON_CODES, REASON_MAX, TENDERS, agentLedgerEntityId, referenceOk, type LedgerKind } from "./agent-ledger-core";
+import { allocateStatements, billedSatangOf } from "./agent-statement-core"; // TRIPS A1.6a1 ◂
 
 type Rec = Record<string, unknown>;
 type Code = Failure["code"];
@@ -339,12 +340,73 @@ async function readerOf(ctx: unknown, agentAccountId: unknown): Promise<{ db: Tx
   const acc = await db.$queryRaw<{ id: string }[]>`SELECT "id" FROM "AgentAccount" WHERE "id" = ${agentAccountId} AND "tenantId" = ${p.c.tenantId}`;
   return acc.length ? { db, c: p.c, acc: agentAccountId } : fail("NOT_FOUND");
 }
-/** ค้างเกินกำหนด (§1.2 · มติ §10 ข้อ 14) = ใบแจ้งยอด ISSUED/PARTIAL ที่ dueAt < now (A1.6 สร้างใบ — ก่อนนั้นเท็จเสมอ) */
-export async function agentOverdueOfTx(t: Tx, tenantId: string, agentAccountId: string, now: Date): Promise<boolean> {
-  const r = await t.$queryRaw<{ x: number }[]>`SELECT 1 AS "x" FROM "AgentStatement" WHERE "tenantId" = ${tenantId} AND "agentAccountId" = ${agentAccountId}
-    AND "status" IN ('ISSUED', 'PARTIAL') AND "dueAt" < ${now.toISOString()}::timestamp LIMIT 1`;
-  return r.length > 0;
+// ═══════════════ TRIPS A1.6a1 ▸ ใบแจ้งยอด: ผูก/ปลด statementId · ยอดเรียกเก็บ (ใบสั่ง A1.6 §2.4 · มติ R1″ R3 R5 R6 R10) ═══════════════
+// 🔴 ตัวเขียนสมุด (writeLedgerInTx) ไม่รู้จักใบ — ไม่ refresh สถานะใบ (R6) · ไม่ตั้ง settledAt (R3) · ไม่มี settlesStatementId (R5)
+// 🔴 ผูก/ปลดเรียกได้เฉพาะผู้ถือ 2f ของเอเจนซี่นั้น (lockLedgerHeadInTx) — แถว AgentStatement + ตัวนับ ST:* = ลูกของ 2f (R10)
+/** 2f: ล็อกหัวสมุด (FOR UPDATE · ไม่สร้างหัวสมุด) · ไม่มีหัวสมุด ⇒ null (ยังไม่มีรายการ) */
+export async function lockLedgerHeadInTx(t: Tx, tenantId: string, agentAccountId: string): Promise<{ balanceSatang: bigint; lastSeq: number } | null> {
+  const h = (await t.$queryRaw<{ b: string; lastSeq: number }[]>`
+    SELECT "balanceSatang"::text AS "b", "lastSeq" FROM "AgentBalance" WHERE "agentAccountId" = ${agentAccountId} AND "tenantId" = ${tenantId} FOR UPDATE`)[0];
+  return h ? { balanceSatang: BigInt(h.b), lastSeq: h.lastSeq } : null;
 }
+/** ผูกแถวที่ยังไม่ผูก (seq ≤ maxSeq · createdAt < periodEnd) เข้าใบ — คืนจำนวนแถวที่ผูก (ผู้เรียกเทียบกับที่ SELECT ไว้) */
+export async function bindStatementEntriesInTx(t: Tx, c: Ctx, i: { agentAccountId: string; statementId: string; maxSeq: number; periodEnd: Date }): Promise<number> {
+  const r = await t.$queryRaw<{ id: string }[]>`
+    UPDATE "AgentLedgerEntry" SET "statementId" = ${i.statementId}
+    WHERE "tenantId" = ${c.tenantId} AND "agentAccountId" = ${i.agentAccountId} AND "statementId" IS NULL AND "seq" <= ${i.maxSeq} AND "createdAt" < ${i.periodEnd.toISOString()}::timestamp
+    RETURNING "id"`;
+  return r.length;
+}
+/** ปลดทุกแถวของใบที่ VOID แล้ว (ตัวกันในฐานยอมเฉพาะเมื่อใบเดิม VOID) — คืนจำนวนแถว */
+export async function unbindVoidStatementInTx(t: Tx, c: Ctx, i: { statementId: string }): Promise<number> {
+  const r = await t.$queryRaw<{ id: string }[]>`
+    UPDATE "AgentLedgerEntry" SET "statementId" = NULL WHERE "tenantId" = ${c.tenantId} AND "statementId" = ${i.statementId}
+      AND EXISTS (SELECT 1 FROM "AgentStatement" s WHERE s."id" = ${i.statementId} AND s."tenantId" = ${c.tenantId} AND s."status" = 'VOID')
+    RETURNING "id"`;
+  return r.length;
+}
+export type StatementBillingRow = { id: string; status: string; version: number; chargeSatang: number; paidSatang: number; lastSeq: number; dueAt: Date };
+const CS_SQL = Prisma.sql`('CHARGE', 'CHARGE_PASS_THROUGH', 'COMMISSION_NETTED', 'COMMISSION_VAT', 'WHT_GROSSUP')`;
+/**
+ * ข้อมูลยอดเรียกเก็บของเอเจนซี่ในคิวรีเดียว (snapshot เดียว · m-6) ตาม R1″ (มติรอบ 3): หัวสมุด · แถวเปิด (ยังไม่ผูก/ผูก DRAFT) · ใบ ISSUED/PARTIAL/PAID เรียงเก่า→ใหม่
+ * charge ของใบ = Σ แถวเดบิตที่ผูกใบ (ชุด CHARGE · ยอดบวกทุกชนิด · CANCELLATION ≤ 0 ที่ชุด CHARGE ของการจองเดียวกันเปิดหรือผูกใบเดียวกัน) — คิดจากแถวจริงทุกครั้ง
+ */
+export async function statementBillingOfTx(t: Tx, tenantId: string, agentAccountId: string): Promise<{ balanceSatang: number; openRows: { kind: string; amountSatang: number; bookingId: string | null }[]; statements: StatementBillingRow[] }> {
+  const r = (await t.$queryRaw<{ bal: string | null; open: { kind: string; a: string; b: string | null }[]; sts: { id: string; status: string; version: number; charge: string; paid: string; lastSeq: number | null; dueAt: string }[] }[]>`
+    SELECT (SELECT b."balanceSatang"::text FROM "AgentBalance" b WHERE b."agentAccountId" = ${agentAccountId} AND b."tenantId" = ${tenantId}) AS "bal",
+      COALESCE((SELECT json_agg(json_build_object('kind', e."kind", 'a', e."amountSatang"::text, 'b', e."bookingId")) FROM "AgentLedgerEntry" e
+        WHERE e."tenantId" = ${tenantId} AND e."agentAccountId" = ${agentAccountId}
+          AND (e."statementId" IS NULL OR EXISTS (SELECT 1 FROM "AgentStatement" d WHERE d."id" = e."statementId" AND d."tenantId" = e."tenantId" AND d."status" = 'DRAFT'))), '[]'::json) AS "open",
+      COALESCE((SELECT json_agg(json_build_object('id', s."id", 'status', s."status", 'version', s."version", 'paid', s."paidSatang"::text,
+          'dueAt', to_char(s."dueAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+          'lastSeq', (SELECT max(e."seq") FROM "AgentLedgerEntry" e WHERE e."statementId" = s."id" AND e."tenantId" = s."tenantId"),
+          'charge', (SELECT COALESCE(sum(e."amountSatang"), 0)::text FROM "AgentLedgerEntry" e WHERE e."statementId" = s."id" AND e."tenantId" = s."tenantId"
+            AND (e."kind" IN ${CS_SQL} OR e."amountSatang" > 0 OR (e."kind" = 'CANCELLATION' AND EXISTS (
+              SELECT 1 FROM "AgentLedgerEntry" x LEFT JOIN "AgentStatement" xs ON xs."id" = x."statementId"
+              WHERE x."tenantId" = e."tenantId" AND x."agentAccountId" = e."agentAccountId" AND x."bookingId" = e."bookingId" AND x."kind" IN ${CS_SQL}
+                AND (x."statementId" IS NULL OR xs."status" = 'DRAFT' OR x."statementId" = e."statementId")))))) ORDER BY s."periodTo", s."createdAt", s."id")
+        FROM "AgentStatement" s WHERE s."tenantId" = ${tenantId} AND s."agentAccountId" = ${agentAccountId} AND s."status" IN ('ISSUED', 'PARTIAL', 'PAID')), '[]'::json) AS "sts"`)[0];
+  return {
+    balanceSatang: Number(r?.bal ?? 0), openRows: (r?.open ?? []).map((o) => ({ kind: o.kind, amountSatang: Number(o.a), bookingId: o.b })),
+    statements: (r?.sts ?? []).map((s) => ({ id: s.id, status: s.status, version: Number(s.version), chargeSatang: Number(s.charge), paidSatang: Number(s.paid), lastSeq: Number(s.lastSeq ?? 0), dueAt: new Date(s.dueAt) })),
+  };
+}
+/** การกระจายของใบ ณ ตอนอ่าน (R6 · บริสุทธิ์หลังคิวรีเดียว) */
+export async function statementAllocationOfTx(t: Tx, tenantId: string, agentAccountId: string): Promise<{ billedSatang: number; rows: (StatementBillingRow & { allocSatang: number; calcPaidSatang: number; calcStatus: string })[] }> {
+  const f = await statementBillingOfTx(t, tenantId, agentAccountId);
+  const billed = billedSatangOf(f.balanceSatang, f.openRows);
+  const al = allocateStatements(billed, f.statements.map((s) => ({ id: s.id, chargeSatang: s.chargeSatang })));
+  return { billedSatang: billed, rows: f.statements.map((s, i) => ({ ...s, allocSatang: al[i]!.allocSatang, calcPaidSatang: al[i]!.paidSatang, calcStatus: al[i]!.status })) };
+}
+/**
+ * ค้างเกินกำหนด (§1.2 · มติ §10 ข้อ 14 · A1.6 R6 · OA-12) = มีใบ ISSUED/PARTIAL/PAID ที่ alloc > 0 และ dueAt < now
+ * คำนวณจากยอดเรียกเก็บ (R1″) + allocateStatements ทุกครั้ง — ไม่อ่านแคช status/paidSatang (รับเงินทาง A1.5 แล้วพลิกทันที)
+ */
+export async function agentOverdueOfTx(t: Tx, tenantId: string, agentAccountId: string, now: Date): Promise<boolean> {
+  const a = await statementAllocationOfTx(t, tenantId, agentAccountId);
+  return a.rows.some((s) => s.allocSatang > 0 && s.dueAt.getTime() < now.getTime());
+}
+// ◂ TRIPS A1.6a1
 export type AgentLedgerFacts = { balanceSatang: number; lastSeq: number; lastEntryAt: Date | null; overdue: boolean; pendingDocs: number };
 export async function agentLedgerFactsOf(ctx: unknown, input: unknown): Promise<SellResult<AgentLedgerFacts>> {
   const r = await readerOf(ctx, (input as Rec | null)?.agentAccountId);

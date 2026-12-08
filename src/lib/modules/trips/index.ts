@@ -668,3 +668,6 @@ export { cancelAgencyBooking, AGENCY_CANCEL_TEXT } from "./agency-cancel"; // TR
 export type { AgencyCancelQuote, AgencyCancelValue } from "./agency-cancel";
 export { referenceSeenTx as agentLedgerReferenceSeenTx } from "./agent-ledger";
 // ◂ TRIPS A1.5
+// TRIPS A1.6a1 ▸ ใบแจ้งยอดรายงวดเอเจนซี่ (ใบสั่ง ledger/trips-briefs/A1.6.md · มติรอบ 1–3): สร้าง/ออก/VOID + แคชสถานะ — ผูก/ปลดสมุดอยู่ใน agent-ledger.ts (ไม่ส่งออก) ◂
+export { generateStatement, issueStatement, voidStatement, refreshStatementStatusesInTx, STATEMENT_REASON_TH } from "./agent-statement";
+export type { GenerateStatementValue, IssueStatementValue, VoidStatementValue } from "./agent-statement";

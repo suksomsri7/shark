@@ -254,7 +254,7 @@ async function executeTx(t: Tx, g: Gate, c: Ctx, v: In, keyHash: string | null, 
   await releasePromoInTx(t, sc, { bookingId: b.id });
   // 2e คอมฯ (A23 จาก snapshot)
   const cm = await t.$queryRaw<{ id: string }[]>`
-    UPDATE "AgentCommission" SET "status" = ${plan.entry.commissionStatus}, "clawbackSatang" = ${plan.entry.clawbackSatang}, "updatedAt" = now()
+    UPDATE "AgentCommission" SET "status" = ${plan.entry.commissionStatus}, "clawbackSatang" = ${plan.entry.clawbackSatang}, "clawbackWhtSatang" = ${plan.entry.clawbackWhtSatang}, "updatedAt" = now()
     WHERE "tenantId" = ${g.tenantId} AND "bookingKind" = 'TRIP' AND "bookingId" = ${b.id} AND "agentAccountId" = ${agent} AND "status" = 'PENDING' RETURNING "id"`;
   if (cm.length !== 1) abortText("STATE_CONFLICT", "COMMISSION_STATE");
   // 2f สมุด (แถว CANCELLATION เดียว · ยอด 0 ⇒ ไม่มีแถว)

@@ -456,6 +456,7 @@ model AgentMediaAsset {
 // TRIPS A1.5a1 ▸ SQL มือ (migration 20270203000000_agency_a15): CHECK AgentLedgerEntry_tender_check · _reference_check (PDPA: เลขอ้างอิงเท่านั้น ไม่ใช่ชื่อ/เบอร์) ·
 //   _reasonCode_check · _reason_len_check (≤ 120) · _money_in_check · _manual_check · _cancel_check · _bookingref_check ·
 //   ดัชนี partial AgentLedgerEntry_docs_pending_idx ("tenantId","unitId","createdAt") WHERE "accountDocId" IS NULL AND kind รับ/คืนเงิน (Prisma ประกาศ WHERE ไม่ได้) ◂
+// TRIPS A1.6a1 ▸ SQL มือ (migration 20270205000000_agency_a16): ดัชนี partial AgentLedgerEntry_unbilled_idx ("agentAccountId","createdAt") WHERE "statementId" IS NULL ◂
 model AgentLedgerEntry {
   id                 String    @id @default(cuid())
   tenantId           String
@@ -515,6 +516,8 @@ model AgentBalance {
 // SQL มือ: AgentStatement_agentAccountId_periodKey_key UNIQUE ("agentAccountId","periodKey") WHERE status <> 'VOID'
 //   AgentStatement_dueAt_open_idx ("dueAt") WHERE status IN ('ISSUED','PARTIAL') (มติ R9 · O4)
 //   AgentStatement_status_check · ตัวเลข >= 0 · AgentStatement_total_check (สูตร §2.3) · AgentStatement_period_check
+//   TRIPS A1.6a1 (migration 20270205000000_agency_a16): AgentStatement_prev_key UNIQUE ("agentAccountId", COALESCE("prevStatementId",'')) WHERE status <> 'VOID' (โซ่ใบเส้นเดียว) ·
+//   AgentStatement_prev_check (prev <> id) · AgentStatement_issued_check (สถานะคู่ issuedAt) · AgentStatement_voided_check (VOID ⇔ voidedAt)
 model AgentStatement {
   id                     String    @id @default(cuid())
   tenantId               String
@@ -545,6 +548,7 @@ model AgentStatement {
   issuedAt               DateTime?
   overdueAt              DateTime?
   voidedAt               DateTime?
+  prevStatementId        String? // TRIPS A1.6a1: ใบก่อนหน้าที่ไม่ VOID (opening = total ของใบนั้น · ใบแรก null)
   createdAt              DateTime  @default(now())
   updatedAt              DateTime  @updatedAt
 
@@ -555,6 +559,7 @@ model AgentStatement {
 
 // คอมมิชชันต่อการจอง (int4 · OQ19) · SQL มือ: AgentCommission_bookingKind_check · _status_check · _settleMode_check · _whtMode_check · ตัวเลข
 //   AgentCommission_clawbackSatang_check (0 ≤ x ≤ commission + vat · คิดแบบ bigint) · AgentCommission_wht_check · AgentCommission_currency_check
+//   TRIPS A1.6a1: AgentCommission_clawbackWht_check (0 ≤ clawbackWhtSatang ≤ COALESCE(whtSatang, 0))
 model AgentCommission {
   id               String    @id @default(cuid())
   tenantId         String
@@ -570,6 +575,7 @@ model AgentCommission {
   whtRateBp        Int       @default(0)
   whtSatang        Int? // null = ม.50(1) ยังไม่กรอก (W10)
   clawbackSatang   Int       @default(0)
+  clawbackWhtSatang Int      @default(0) // TRIPS A1.6a1 R4: ภาษีหัก ณ ที่จ่ายที่กลับรายการตอนยกเลิก (ฐาน whtSatang · ไม่ขึ้นกับ gross-up)
   clawbackRunId    String?
   currency         String    @default("THB")
   fxRateMicros     Int?
