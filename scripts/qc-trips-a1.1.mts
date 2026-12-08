@@ -153,8 +153,8 @@ const TABLES: Record<string, { axis: Axis; cols: string }> = {
   AgentMediaAsset: { axis: "tenant", cols: `id:t tenantId:t productKind:t? productId:t? fileId:t title:j sortOrder:i active:b ${TS}` },
   AgentLedgerEntry: { axis: "tenant", cols: "id:t tenantId:t agentAccountId:t unitId:t? seq:i kind:t amountSatang:i currency:t bookingKind:t? bookingId:t? statementId:t? settlesStatementId:t? commissionId:t? entitledAt:ts? settledAt:ts? dueAt:ts? refEntryId:t? requestId:t? approvalId:t? accountDocId:t? slipId:t? runId:t? whtCertDocId:t? reason:t? idempotencyKey:t actorId:t createdAt:ts" },
   AgentBalance: { axis: "tenant", cols: `agentAccountId:t tenantId:t balanceSatang:bi lastSeq:i version:i ${TS}` },
-  AgentStatement: { axis: "tenant", cols: `id:t tenantId:t agentAccountId:t code:t periodKey:t periodFrom:d periodTo:d status:t version:i openingSatang:bi salesSatang:bi passThroughSatang:bi commissionSatang:bi commissionVatSatang:bi whtSatang:bi cancelledSatang:bi adjustmentSatang:bi otherSatang:bi paidDuringPeriodSatang:bi totalSatang:bi paidSatang:bi whtCertSatang:bi? billingNoteDocId:t? whtCertDocId:t? receiveUnitId:t dueAt:ts issuedAt:ts? overdueAt:ts? voidedAt:ts? ${TS}` },
-  AgentCommission: { axis: "tenant", cols: `id:t tenantId:t agentAccountId:t bookingKind:t bookingId:t bookingUnitId:t baseSatang:i rateBp:i? commissionSatang:i vatSatang:i whtMode:t whtRateBp:i whtSatang:i? clawbackSatang:i clawbackRunId:t? currency:t fxRateMicros:i? status:t earnedAt:ts? settledAt:ts? settleMode:t runId:t? whtCertDocId:t? ${TS}` },
+  AgentStatement: { axis: "tenant", cols: `id:t tenantId:t agentAccountId:t code:t periodKey:t periodFrom:d periodTo:d status:t version:i openingSatang:bi salesSatang:bi passThroughSatang:bi commissionSatang:bi commissionVatSatang:bi whtSatang:bi cancelledSatang:bi adjustmentSatang:bi otherSatang:bi paidDuringPeriodSatang:bi totalSatang:bi paidSatang:bi whtCertSatang:bi? billingNoteDocId:t? whtCertDocId:t? receiveUnitId:t dueAt:ts issuedAt:ts? overdueAt:ts? voidedAt:ts? prevStatementId:t? ${TS}` /* ORACLE-EDIT A1.6 (migration a16): + prevStatementId */ },
+  AgentCommission: { axis: "tenant", cols: `id:t tenantId:t agentAccountId:t bookingKind:t bookingId:t bookingUnitId:t baseSatang:i rateBp:i? commissionSatang:i vatSatang:i whtMode:t whtRateBp:i whtSatang:i? clawbackSatang:i clawbackWhtSatang:i clawbackRunId:t? currency:t fxRateMicros:i? status:t earnedAt:ts? settledAt:ts? settleMode:t runId:t? whtCertDocId:t? ${TS}` },
   AgentCommissionRun: { axis: "tenant", cols: `id:t tenantId:t code:t cutoffAt:ts status:t totalCommissionSatang:bi totalVatSatang:bi totalWhtSatang:bi totalPaidSatang:bi paidAt:ts? idempotencyKey:t? createdById:t? ${TS}` },
   AgentCommissionPayout: { axis: "tenant", cols: `id:t tenantId:t runId:t agentAccountId:t unitId:t financeAccountId:t? commissionSatang:bi vatSatang:bi whtSatang:bi clawbackNettedSatang:bi paidSatang:bi whtMode:t whtRateBp:i accountDocId:t? whtCertDocId:t? status:t paidAt:ts? idempotencyKey:t ${TS}` },
   TripSupplier: { axis: "tenant", cols: `id:t tenantId:t code:t? name:t partyId:t accountContactId:t? payeeType:t peerLinkId:t? status:t defaultChannel:t? paymentTerms:j? ${TS}` },
@@ -226,7 +226,7 @@ const NUM_CASES: NumCase[] = [
   ["AgentStatement", "salesSatang", -1], ["AgentStatement", "passThroughSatang", -1], ["AgentStatement", "commissionSatang", -1], ["AgentStatement", "commissionVatSatang", -1],
   ["AgentStatement", "whtSatang", -1], ["AgentStatement", "paidDuringPeriodSatang", -1], ["AgentStatement", "paidSatang", -1], ["AgentStatement", "whtCertSatang", -1], ["AgentStatement", "version", -1],
   ["AgentCommission", "baseSatang", -1], ["AgentCommission", "rateBp", -1], ["AgentCommission", "rateBp", 10_001], ["AgentCommission", "commissionSatang", -1, { vatSatang: 1 }],
-  ["AgentCommission", "vatSatang", -1], ["AgentCommission", "whtRateBp", 10_001], ["AgentCommission", "whtSatang", -1], ["AgentCommission", "fxRateMicros", 0],
+  ["AgentCommission", "vatSatang", -1], ["AgentCommission", "whtRateBp", 10_001], ["AgentCommission", "whtSatang", -1, {}, ["AgentCommission_clawbackWht_check"]] /* ORACLE-EDIT A1.6 (migration a16): CHECK clawbackWht ≤ whtSatang ก็ปฏิเสธค่าเดียวกัน */, ["AgentCommission", "fxRateMicros", 0],
   ["AgentCommission", "clawbackSatang", -1], ["AgentCommission", "clawbackSatang", 105_001],
   ["AgentCommissionRun", "totalCommissionSatang", -1], ["AgentCommissionRun", "totalVatSatang", -1], ["AgentCommissionRun", "totalWhtSatang", -1], ["AgentCommissionRun", "totalPaidSatang", -1],
   ["AgentCommissionPayout", "commissionSatang", -1], ["AgentCommissionPayout", "vatSatang", -1], ["AgentCommissionPayout", "whtSatang", -1], ["AgentCommissionPayout", "clawbackNettedSatang", -1],
@@ -548,6 +548,9 @@ try {
       openingSatang: 0, salesSatang: 10_170_000, passThroughSatang: 1_140_000, commissionSatang: 1_525_500, commissionVatSatang: 0, whtSatang: 45_765, cancelledSatang: -718_150,
       adjustmentSatang: 0, otherSatang: 0, paidDuringPeriodSatang: 500_000, receiveUnitId: unitId, dueAt: now(), ...o };
     if (!("totalSatang" in o)) r.totalSatang = stTotal(r);
+    // ORACLE-EDIT A1.6 (migration a16 CHECK AgentStatement_issued_check / _voided_check): ใบออกแล้วต้องมี issuedAt · VOID ⇔ voidedAt
+    if (["ISSUED", "PARTIAL", "PAID"].includes(String(r.status)) && !("issuedAt" in o)) r.issuedAt = now();
+    if (r.status === "VOID" && !("voidedAt" in o)) r.voidedAt = now();
     return r;
   };
   /** แถวถูกต้องเต็มของทุกตารางใหม่ + SellBasket (ใช้ทั้ง C · U · X1) */
@@ -943,7 +946,7 @@ try {
     ok(ix.some((x) => x.uniq && /'VOID'/.test(x.pred ?? "")) && !ix.some((x) => x.uniq && x.pred === null), `ดัชนี: ${fmt(ix.map((x) => [x.name, x.uniq, x.pred]))}`);
     const a = rid("a");
     const r = await codes([["AgentStatement", stRowOf({ agentAccountId: a, periodKey: "6911-1" })], ["AgentStatement", stRowOf({ agentAccountId: a, periodKey: "6911-1" })],
-      ["AgentStatement", stRowOf({ agentAccountId: a, periodKey: "6911-1", status: "VOID" })], `UPDATE "AgentStatement" SET status = 'VOID' WHERE "agentAccountId" = '${a}'`, ["AgentStatement", stRowOf({ agentAccountId: a, periodKey: "6911-1" })]]);
+      ["AgentStatement", stRowOf({ agentAccountId: a, periodKey: "6911-1", status: "VOID" })], `UPDATE "AgentStatement" SET status = 'VOID', "voidedAt" = now() WHERE "agentAccountId" = '${a}'` /* ORACLE-EDIT A1.6: VOID ⇔ voidedAt */, ["AgentStatement", stRowOf({ agentAccountId: a, periodKey: "6911-1" })]]);
     eq(r, ["", "23505", "", "", ""], "รหัส");
   });
   await st("U-9", "unique/ดัชนีอื่นตาม §2 (pg_index · รวม AgentRequest holdId · สมุด unitId/settlesStatementId · webhook delivery partial)", async () => {
@@ -1002,7 +1005,7 @@ try {
     // ORACLE-EDIT L-4 (ผู้คุม 13 พ.ย.): รอบแก้ F6 — ผูกได้เฉพาะใบแจ้งยอดของบัญชี+ร้านเดียวกัน ⇒ สร้างใบจริงสองใบของบัญชีนี้ก่อน · เพิ่ม: ใบของบัญชีอื่น ⇒ 23001
     const acc4 = String((await q<{ agentAccountId: string }>(`SELECT "agentAccountId" FROM "AgentLedgerEntry" WHERE id = $1`, [ledgerId]))[0]?.agentAccountId);
     const st1 = rid("st"), st2 = rid("st"), stX = rid("st");
-    await ins("AgentStatement", stRowOf({ id: st1, agentAccountId: acc4 })); await ins("AgentStatement", stRowOf({ id: st2, agentAccountId: acc4 })); await ins("AgentStatement", stRowOf({ id: stX }));
+    await ins("AgentStatement", stRowOf({ id: st1, agentAccountId: acc4 })); await ins("AgentStatement", stRowOf({ id: st2, agentAccountId: acc4, prevStatementId: st1 })); /* ORACLE-EDIT A1.6: โซ่ใบ (AgentStatement_prev_key) */ await ins("AgentStatement", stRowOf({ id: stX }));
     eq(await codes([upd(`"statementId" = '${stX}'`), upd(`"statementId" = '${st1}'`), upd(`"statementId" = '${st2}'`), upd(`"statementId" = '${st1}'`), upd(`"statementId" = NULL`)]), ["23001", "", "23001", "", "23001"], "รหัส");
   });
   await st("L-5", "settledAt · whtCertDocId · accountDocId: null → ค่า ได้ครั้งเดียว · เปลี่ยนซ้ำ ⇒ 23001 · พ่วงคอลัมน์อื่น ⇒ 23001", async () => {
@@ -1036,7 +1039,7 @@ try {
     // ORACLE-EDIT L-8 (ผู้คุม 13 พ.ย.): รอบแก้ F6 — ใบแจ้งยอดต้องมีจริงและเป็นของบัญชีเดียวกัน
     const acc8 = String((await q<{ agentAccountId: string }>(`SELECT "agentAccountId" FROM "AgentLedgerEntry" WHERE id = $1`, [id]))[0]?.agentAccountId);
     const stP1 = rid("st"), stP2 = rid("st");
-    await ins("AgentStatement", stRowOf({ id: stP1, agentAccountId: acc8 })); await ins("AgentStatement", stRowOf({ id: stP2, agentAccountId: acc8 }));
+    await ins("AgentStatement", stRowOf({ id: stP1, agentAccountId: acc8 })); await ins("AgentStatement", stRowOf({ id: stP2, agentAccountId: acc8, prevStatementId: stP1 })); /* ORACLE-EDIT A1.6: โซ่ใบ (AgentStatement_prev_key) */
     eq([await u({ amountSatang: 1 }), await u({ statementId: stP1 }), await u({ accountDocId: "docP1" }), await u({ statementId: stP2 }), await u({ accountDocId: "docP2" }), await u({ statementId: stP1 }), await u({ kind: "CHARGE" })],
       ["APPEND_ONLY", "", "", "APPEND_ONLY", "APPEND_ONLY", "", ""], "ผล");
   });
@@ -1044,7 +1047,7 @@ try {
     needLedger();
     const a = rid("a"), s1 = rid("st1"), s2 = rid("st2"), e = rid("e");
     const r = await codes([["AgentStatement", stRowOf({ id: s1, agentAccountId: a, periodKey: "6911-2" })], ["AgentLedgerEntry", { ...valid("AgentLedgerEntry", tA, uA), id: e, agentAccountId: a, statementId: s1 }],
-      ["AgentStatement", stRowOf({ agentAccountId: a, periodKey: "6911-2" })], `UPDATE "AgentStatement" SET status = 'VOID' WHERE id = '${s1}'`, ["AgentStatement", stRowOf({ id: s2, agentAccountId: a, periodKey: "6911-2" })],
+      ["AgentStatement", stRowOf({ agentAccountId: a, periodKey: "6911-2" })], `UPDATE "AgentStatement" SET status = 'VOID', "voidedAt" = now() WHERE id = '${s1}'` /* ORACLE-EDIT A1.6: VOID ⇔ voidedAt */, ["AgentStatement", stRowOf({ id: s2, agentAccountId: a, periodKey: "6911-2" })],
       upd(`"statementId" = '${s2}'`, e), upd(`"statementId" = 'st-other'`, e), upd(`"statementId" = NULL`, e)]);
     eq(r, ["", "", "23505", "", "", "", "23001", "23001"], "รหัส");
   });

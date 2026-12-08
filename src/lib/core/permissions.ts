@@ -929,6 +929,7 @@ const MODULE_DEFS: readonly ModuleDef[] = [
       "agency.money.receive": "บันทึกเงินรับจากเอเจนซี่และเติมกระเป๋า",
       "agency.money.refund": "คืนเงินคงเหลือให้เอเจนซี่ (ต้องมีคำอนุมัติ)",
       "agency.money.adjust": "ปรับยอดสมุดเอเจนซี่ (ต้องมีคำอนุมัติ)",
+      "agency.money.statement": "สร้าง/ออก/ยกเลิกใบแจ้งยอดเอเจนซี่", // TRIPS A1.6a2 ▸ (ใบ A1.6 §3.3 · R11 · ส่วน money = อ่อนไหวอัตโนมัติ) ◂
     },
   },
 ] as const;

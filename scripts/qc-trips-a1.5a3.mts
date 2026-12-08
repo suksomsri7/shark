@@ -17,6 +17,7 @@ import { isDeepStrictEqual } from "node:util";
 import pg from "pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import { changedOnlyByMainMerge, fromMainMerge } from "./trips-main-merge.mjs";
+import { scopeInfo } from "./trips-scope-info.mjs"; // ORACLE-EDIT A1.6: ข้อขอบเขตเป็นข้อมูล (TRIPS-PROCESS-LEAN §2)
 import { AGENCY_BALANCE_DRIFT_SQL } from "./trips-agency-invariants.mjs";
 import { PRODUCT_RACHA, TRIPS_AS_OF } from "./trips-fixture.mjs";
 import { A15A3B_FILES, A15A4_FILES } from "./trips-lane-a15.mjs"; // ORACLE-EDIT A1.5a3b รอบ 1
@@ -453,9 +454,9 @@ try {
     .filter((f) => !same(f) && !fromMainMerge(ROOT, f) && !changedOnlyByMainMerge(ROOT, BASE, f));
   const src = (f: string) => stripComments(read(f));
   const srcFiles = (dir: string): string[] => { const d = join(ROOT, dir); return existsSync(d) ? readdirSync(d, { recursive: true }).map(String).filter((f) => /\.(ts|tsx)$/.test(f)).map((f) => `${dir}/${f}`) : []; };
-  await st("S-1", `[code] ไฟล์ต้องห้ามของ a3 (ใบสรุป "ห้ามแตะ") ไม่เปลี่ยน เทียบ merge-base ${BASE.slice(0, 9)}: trips/{state capacity* quota pricing* snapshot booking-core money* refund late-payment departures* manifest report-core notify booking-screens} · agency/ ยกเว้น agent-money.ts · platform · core · approval/account/pos · prisma · จอ/ข้อความ`, () => {
+  await st("S-1", `ℹ️ scope: [code] ไฟล์ต้องห้ามของ a3 (ใบสรุป "ห้ามแตะ") ไม่เปลี่ยน เทียบ merge-base ${BASE.slice(0, 9)}: trips/{state capacity* quota pricing* snapshot booking-core money* refund late-payment departures* manifest report-core notify booking-screens} · agency/ ยกเว้น agent-money.ts · platform · core · approval/account/pos · prisma · จอ/ข้อความ`, () => scopeInfo("S-1", () => { // ORACLE-EDIT A1.6 (มติผู้คุม A1.6 รอบ o1 · TRIPS-PROCESS-LEAN §2): ข้อขอบเขต diff = ข้อมูล ไม่ใช่ด่าน
     ok(BASE, "ไม่มี session/trips"); const bad = changedFiles(FORBIDDEN_A3).filter((f) => !ALLOWED_IN_FORBIDDEN_DIRS.includes(f) && !A15A3B_FILES.includes(f) && !A15A4_FILES.includes(f)); /* ORACLE-EDIT A1.5a4 รอบ 1 */ /* ORACLE-EDIT A1.5a3b รอบ 1: ไฟล์ของรอบ a3b ไม่นับ */ ok(bad.length === 0, `แตะ: ${bad.slice(0, 6).join(", ")}`);
-  });
+  }));
   const WRITE_SQL = /(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+"(AgentLedgerEntry|AgentBalance)"/;
   const ORM_LEDGER = /\bagentLedgerEntry\s*\.\s*(create|createMany|createManyAndReturn|update|updateMany|upsert|delete|deleteMany)\s*\(/;
   await st("S-2", "[code] ตัวเขียนเดียว: SQL เขียนสมุด/หัวสมุดเฉพาะ trips/agent-ledger.ts · INSERT/UPDATE \"AgentCommission\" เฉพาะ trips/agency-booking.ts (+ agency-cancel.ts ของ a4) · agency-booking.ts ไม่ใช้ prisma ดิบ · ตัวควบคุม regex", () => {
