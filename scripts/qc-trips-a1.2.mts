@@ -1255,7 +1255,7 @@ try {
     R(await AS("setAgentAccountMember")({ agentUserId: x.agentUserId }, { agentAccountId: accXB, agentUserId: z2!.agentUserId, role: "ADMIN" }));
     await pool.query(`INSERT INTO "AgentBalance" ("agentAccountId","tenantId","balanceSatang","lastSeq","version","updatedAt") VALUES ($1,$2,100,1,1,now()) ON CONFLICT ("agentAccountId") DO UPDATE SET "balanceSatang" = 100, "lastSeq" = 1`, [accXB, tB]);
     const leId = rid("le");
-    await ins("AgentLedgerEntry", { id: leId, tenantId: tB, agentAccountId: accXB, seq: 1, kind: "ADJUSTMENT", amountSatang: 100, currency: "THB", approvalId: "qca12", reason: "qc", idempotencyKey: `qca12-le-${STAMP}`, actorId: z2!.agentUserId });
+    await ins("AgentLedgerEntry", { id: leId, tenantId: tB, agentAccountId: accXB, seq: 1, kind: "ADJUSTMENT", amountSatang: 100, currency: "THB", approvalId: "qca12", reasonCode: "OTHER" /* ORACLE-EDIT A1.5 (§2.4 · CHECK AgentLedgerEntry_manual_check: ADJUSTMENT ต้องมี approvalId + reasonCode) */, reason: "qc", idempotencyKey: `qca12-le-${STAMP}`, actorId: z2!.agentUserId });
     const r = R(await AS("eraseAgentUser")({ agentUserId: x.agentUserId }, { targetUserId: z2!.agentUserId }));
     const u = (await q<{ status: string; displayName: string; lastLoginAt: Date | null }>(`SELECT status, "displayName", "lastLoginAt" FROM "AgentUser" WHERE id = $1`, [z2!.agentUserId]))[0];
     const n = (await q<{ l: number; s: number; m: number; e: number }>(`SELECT (SELECT count(*)::int FROM "AgentLogin" WHERE "agentUserId" = $1) AS l, (SELECT count(*)::int FROM "AgentSession" WHERE "agentUserId" = $1) AS s,

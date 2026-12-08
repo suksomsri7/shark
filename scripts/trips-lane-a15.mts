@@ -37,7 +37,7 @@ export const A15A2_FILES: readonly (readonly [readonly string[], number, number]
 export const A15_ORACLE: readonly string[] = [
   "scripts/qc-trips-a1.5a1.mts", "scripts/trips-lane-a15.mts", "scripts/qc-trips-a1.5a2.mts", // ผู้เขียนข้อสอบ A1.5a2 รอบ 0
   // ORACLE-EDIT A1.5a1 รอบ 0 (ใบ §2.4 แถว a1.1 · a1.4a1 · a1.4a2)
-  "scripts/qc-trips-a1.1.mts", "scripts/qc-trips-a1.4a1.mts", "scripts/qc-trips-a1.4a2.mts",
+  "scripts/qc-trips-a1.1.mts", "scripts/qc-trips-a1.4a1.mts", "scripts/qc-trips-a1.4a2.mts", "scripts/qc-trips-a1.2.mts", // ORACLE-EDIT A1.5 (§2.4): ฟิกซ์เจอร์ M-11 ตาม CHECK manual_check
   // ผู้คุม (ใบ §2.4 แถว fitness · ด่านเจ้าของคำสั่งสมุด §5.1)
   "scripts/fitness.mts",
 ];
