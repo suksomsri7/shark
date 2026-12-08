@@ -31,7 +31,7 @@ export const A15A2_FILES: readonly (readonly [readonly string[], number, number]
   [[A + "agent-money.ts"], 0, 380],
   [[A + "index.ts"], 2, 14],
   [["src/lib/core/permissions.ts"], 1, 6],
-  [[T + "index.ts", A15_WRITER], 2, 70],
+  [[T + "index.ts", A15_WRITER, A15_CORE], 2, 70], // มติ §14 ข้อ 10: agent-ledger-core.ts (ตัวจับข้อ 5) อนุญาตใน a2
 ];
 /** ไฟล์ข้อสอบ/ตัวช่วยข้อสอบที่แก้ด้วย ORACLE-EDIT ระหว่างใบ A1.5 (ไม่ใช่โค้ดของผู้สร้าง · ใบ §2.4) */
 export const A15_ORACLE: readonly string[] = [

@@ -23,7 +23,7 @@ import { isDeepStrictEqual } from "node:util";
 import pg from "pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import { changedOnlyByMainMerge, fromMainMerge } from "./trips-main-merge.mjs";
-import { A15_CORE, A15_FILES, A15_MIGRATION, A15_ORACLE, A15_WRITER, a15ControlOk } from "./trips-lane-a15.mjs";
+import { A15A2_FILES, A15_CORE, A15_FILES, A15_MIGRATION, A15_ORACLE, A15_WRITER, a15ControlOk } from "./trips-lane-a15.mjs";
 import { AGENCY_BALANCE_DRIFT_SQL } from "./trips-agency-invariants.mjs";
 
 const LABEL = "qc-trips-a1.5a1";
@@ -103,9 +103,9 @@ const REASON_CODES = ["RECEIPT_ERROR", "AMOUNT_ERROR", "GOODWILL", "BANK_FEE", "
 const FORBIDDEN = [
   ...["refund", "late-payment", "pricing", "pricing-core", "snapshot", "state", "departures", "departures-core", "departure-desk", "products", "capacity", "capacity-core", "capacity-service", "booking-core", "booking-view-core", "money-core",
     "booking", "cancel-departure", "cancel-departure-core", "money", "booking-screens", "manifest", "report-core", "notify", "quota", "agency-booking", "agency-cancel"].map((f) => `${TM}${f}.ts`),
-  ...["rates", "rates-core", "accounts", "accounts-core", "identity-core", "tokens", "allotment", "allotment-core", "requests", "entry", "agent-money", "agent-money-core", "index", "agent-sell", "agent-side", "agent-book"].map((f) => `${AM}${f}.ts`),
+  ...["rates", "rates-core", "accounts", "accounts-core", "identity-core", "tokens", "allotment", "allotment-core", "requests", "entry", "agent-sell", "agent-side", "agent-book"].map((f) => `${AM}${f}.ts`),
   ...["agent-auth", "sellables", "basket", "trips-book", "trips-self-core"].map((f) => `src/lib/platform/${f}.ts`),
-  "src/lib/core/settings", "src/lib/core/db.ts", "src/lib/core/scope.ts", "src/lib/core/outbox.ts", "src/lib/core/sellable.ts", "src/lib/core/permissions.ts", "src/lib/staff/levels.ts",
+  "src/lib/core/settings", "src/lib/core/db.ts", "src/lib/core/scope.ts", "src/lib/core/outbox.ts", "src/lib/core/sellable.ts", "src/lib/staff/levels.ts", // a2 (มติ §14): agency/agent-money*.ts · agency/index.ts · core/permissions.ts ไม่ห้ามแล้ว
   "src/lib/modules/approval", "src/lib/modules/account", "src/lib/modules/pos", "src/lib/payment", "src/lib/outbox-consumers.ts", "src/lib/automation/labels.ts", "src/lib/webhooks/labels.ts",
   "src/app", "src/components", "src/messages", "scripts/trips-fixture.mts", "scripts/seed-trips-qc.mts", "scripts/trips-agency-invariants.mts",
   ...["trips.prisma", "core.prisma", "approval.prisma", "sellable.prisma", "supplier.prisma"].map((f) => `prisma/schema/${f}`),
@@ -531,7 +531,7 @@ try {
   const writerSrc = () => { const s = src(A15_WRITER); if (!s) throw new AssertFail(`${NB}: ไม่มี ${A15_WRITER}`); return s; };
   await st("S-1", `[code] ไฟล์ที่แตะ (prisma/ src/ scripts/) ⊆ ตาราง a1 (§2.6) + ข้อสอบ ORACLE-EDIT (เทียบ merge-base ${BASE.slice(0, 9)}) · งบบรรทัดพิมพ์เป็นข้อมูล (TRIPS-PROCESS-LEAN §2)`, () => {
     ok(BASE, "ไม่มี session/trips"); ok(a15ControlOk(ROOT), "ตัวควบคุมตัวช่วยเลน");
-    const allowed = new Set(A15_FILES.flatMap(([fs]) => [...fs]));
+    const allowed = new Set([...A15_FILES, ...A15A2_FILES].flatMap(([fs]) => [...fs])); // รอบ a2 อยู่บนเลนเดียวกัน (ตาราง a2 §2.6 + มติ §14 ข้อ 10)
     const bad = changedFiles(["prisma", "src", "scripts", "next.config.ts", "package.json"]).filter((f) => !allowed.has(f) && !A15_ORACLE.includes(f));
     ok(bad.length === 0, `แตะไฟล์นอกขอบเขต: ${bad.slice(0, 6).join(", ")}`);
     // TRIPS-PROCESS-LEAN §2: งบบรรทัด = ข้อมูล ไม่ใช่ด่าน (พิมพ์อย่างเดียว)
@@ -1091,12 +1091,11 @@ try {
     codeR(await verify(ACC.RF2, E, { ...C(), channel: "AGENT_PORTAL", actor: { kind: "AGENT", agentAccountId: ACC.RF2, agentUserId: rid("au") } }), "FORBIDDEN", "AGENT");
     V(await verify(ACC.RF2, E), "ตัวควบคุม");
   });
-  await st("A-11", "[db] ใบพิสูจน์ปลอม/หมดอายุส่งตรงให้ตัวเขียน บนบัญชีที่ยังไม่มีหัวสมุด (ผู้เรียกจับ error แล้ว commit ⇒ ไม่มีแถว ไม่มีหัวสมุด): มี approvalId ไม่มีใบพิสูจน์ ⇒ VALIDATION REFS field approval · entityId ถูกแก้ ⇒ ปฏิเสธ (MISMATCH) · คำขอถูกถอนหลัง verify ⇒ APPROVAL_NOT_APPROVED · decidedById = ผู้บันทึก ⇒ APPROVAL_SELF · approvalId ประดิษฐ์ ⇒ NOT_FOUND · ตัวควบคุม: ใบพิสูจน์ถูกต้อง ⇒ สร้างหัวสมุดและเขียน", async () => {
+  await st("A-11", "[db] ใบพิสูจน์ปลอม/หมดอายุส่งตรงให้ตัวเขียน บนบัญชีที่ยังไม่มีหัวสมุด (ผู้เรียกจับ error แล้ว commit ⇒ ไม่มีแถว ไม่มีหัวสมุด): มี approvalId ไม่มีใบพิสูจน์ ⇒ VALIDATION REFS field approval · entityId ถูกแก้ ⇒ ปฏิเสธ (MISMATCH) · คำขอถูกถอนหลัง verify ⇒ APPROVAL_NOT_APPROVED · approvalId ประดิษฐ์ ⇒ NOT_FOUND · ตัวควบคุม: ใบพิสูจน์ถูกต้อง ⇒ สร้างหัวสมุดและเขียน", async () => {
     T("postAgentLedgerInTx"); const acc = ACC.NH3;
     const p = await apOk(acc, "REFUND_TO_AGENT", 8_000); await decideAp(p.id, USR.s2, "APPROVED"); const pe = await proofed(acc, refundEntry(8_000, p)); const pf = R(pe.approval);
     await refusedNoHead(acc, [{ ...pe, approval: undefined }], "VALIDATION", "REFS", "ไม่มีใบพิสูจน์", "approval");
     await refusedNoHead(acc, [{ ...pe, approval: { ...pf, entityId: `agl1_${"0".repeat(64)}` } }], "FORBIDDEN", MM, "entityId ถูกแก้");
-    await refusedNoHead(acc, [{ ...pe, approval: { ...pf, decidedById: USR.s1 } }], "FORBIDDEN", "APPROVAL_SELF", "decidedById = ผู้บันทึก");
     const ghost = rid("apghost"); await refusedNoHead(acc, [{ ...pe, approvalId: ghost, approval: { ...pf, approvalId: ghost } }], "NOT_FOUND", undefined, "id ประดิษฐ์");
     await q(`UPDATE "ApprovalRequest" SET status = 'REJECTED' WHERE id = $1`, [p.id]);
     await refusedNoHead(acc, [pe], "FORBIDDEN", "APPROVAL_NOT_APPROVED", "ถอนหลัง verify");
@@ -1109,6 +1108,11 @@ try {
     await noTouch(ACC.RF2, () => post(ACC.RF2, [{ ...E, approval: forged }], { user: "s1" }), "FORBIDDEN", "APPROVAL_SELF", "ใบพิสูจน์ปลอม decidedById");
     eq(await consumedN(p.id), 0, "ไม่ใช้คำอนุมัติ");
     outOf(await post(ACC.RF2, [{ ...E, approval: forged }], { user: "s2" }), "ตัวควบคุม s2");
+  });
+  await st("A-13", "[db] มติรอบตรวจซ้ำ a2: decidedById ในใบพิสูจน์เป็นข้อมูลเท่านั้น — ผู้ตัดสินจริง s2 แต่ใบพิสูจน์อ้างผู้บันทึก (s1) ⇒ บันทึกได้ (s1) · consumed 1 · ตัวควบคุมฝั่งตรงข้ามอยู่ที่ A-12", async () => {
+    const p = await apOk(ACC.RF2, "REFUND_TO_AGENT", 2_222); await decideAp(p.id, USR.s2, "APPROVED"); const E = refundEntry(2_222, p);
+    const claim = { approvalId: p.id, entityId: oEntityId("REFUND_TO_AGENT", tA, ACC.RF2, uA, 2_222, "OTHER", p.k), decidedById: USR.s1 };
+    outOf(await post(ACC.RF2, [{ ...E, approval: claim }], { user: "s1" }), "ใบอ้างผู้บันทึก ผู้ตัดสินจริงคนอื่น"); eq(await consumedN(p.id), 1, "consumed");
   });
 
   // ═══════════════ T ตัวอ่าน ═══════════════
@@ -1260,7 +1264,8 @@ try {
     const others = L.slice(beginI, lastI + 1).filter((x) => x.c !== C0); eq(others.map((x) => x.sql.replace(/\s+/g, " ").slice(0, 90)), [], "คำสั่งบนการเชื่อมต่ออื่นระหว่าง tx");
     // คิวรี facade ของ verify (ApprovalRequest/ApprovalDecision ผ่าน prisma นอก tx) — พูลอาจคืนการเชื่อมต่อเดิมให้ tx ⇒ ไม่กรองด้วยหมายเลขการเชื่อมต่อ · ต้องอยู่ก่อน BEGIN ทั้งหมด
     const ver = L.map((x, i) => (i < beginI && /"Approval(Request|Decision)"/.test(x.sql) ? i : -1)).filter((i) => i >= 0); ok(ver.length >= 2, `ไม่เห็นคิวรี verify ก่อน BEGIN: [${ver.join(",")}] · BEGIN ${beginI}`);
-    const inTxAp = L.slice(beginI, lastI + 1).filter((x) => /"ApprovalDecision"/.test(x.sql)); eq(inTxAp.length, 0, "ตัวเขียนอ่าน ApprovalDecision ใน tx (ควรอยู่ใน verify)");
+    // มติ §13 A-12: ตัวเขียนอ่านผู้ตัดสินจริงบน tx ⇒ ApprovalDecision ใน tx ต้องมีครั้งเดียว และอยู่บนการเชื่อมต่อของ tx
+    const inTxAp = L.slice(beginI, lastI + 1).filter((x) => /"ApprovalDecision"/.test(x.sql)); eq([inTxAp.length, inTxAp.every((x) => x.c === C0)], [1, true], "ApprovalDecision ใน tx (A-12: ครั้งเดียวบนการเชื่อมต่อของ tx)");
     INFO.push(`R2-2: ${L.length} คำสั่ง · การเชื่อมต่อ ${new Set(L.map((x) => x.c)).size} · tx = คำสั่ง ${beginI}–${lastI} (${lastI - beginI + 1} คำสั่ง บนการเชื่อมต่อเดียว) · คิวรี verify ${ver.length} ตัวก่อน BEGIN`);
   });
   await st("R2-3", "[db] พูลแอปเหลือการเชื่อมต่อว่างได้ 1 เดียว · ตัวควบคุม: โพสต์ไม่มีคำอนุมัติเสร็จ · verify (ก่อน tx) + โพสต์คืนยอดด้วยใบพิสูจน์ต้องเสร็จ (tx 15 วิ · จับเวลา 45 วิ) — หลักฐานว่า U-1 ปิดพูลค้างแล้ว", async () => {
