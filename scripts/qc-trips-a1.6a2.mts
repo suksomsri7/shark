@@ -334,11 +334,11 @@ try {
   });
 
   // ── ฟิกซ์เจอร์ (แบบ qc-trips-a1.5a4) ──
-  const tA = rid("ta"), tB = rid("tb"), tJ = rid("tj"), tK = rid("tk");
-  const uA = rid("ua"), uA2 = rid("uc"), uB = rid("ub"), uJ = rid("uj"), uK = rid("uk");
-  const UNIT_TENANT: Record<string, string> = { [uA]: tA, [uA2]: tA, [uB]: tB, [uJ]: tJ, [uK]: tK };
-  const UNIT_OF: Record<string, string> = { [tA]: uA, [tB]: uB, [tJ]: uJ, [tK]: uK };
-  const OWNER_OF: Record<string, string> = { [tA]: "oa", [tB]: "ob", [tJ]: "oj", [tK]: "ok" };
+  const tA = rid("ta"), tB = rid("tb"), tJ = rid("tj"), tK = rid("tk"), tH = rid("th");
+  const uA = rid("ua"), uA2 = rid("uc"), uB = rid("ub"), uJ = rid("uj"), uK = rid("uk"), uH = rid("uh");
+  const UNIT_TENANT: Record<string, string> = { [uA]: tA, [uA2]: tA, [uB]: tB, [uJ]: tJ, [uK]: tK, [uH]: tH };
+  const UNIT_OF: Record<string, string> = { [tA]: uA, [tB]: uB, [tJ]: uJ, [tK]: uK, [tH]: uH };
+  const OWNER_OF: Record<string, string> = { [tA]: "oa", [tB]: "ob", [tJ]: "oj", [tK]: "ok", [tH]: "oh" };
   const TEN: Record<string, string> = {};
   const USR: Record<string, string> = {}; const ACC: Record<string, string> = {}; const CODE: Record<string, string> = {}; const IDN: Record<string, string> = {};
   type Prod = { id: string; opt: string; unit: string; tenant: string; pt: Record<string, string> };
@@ -380,24 +380,26 @@ try {
   const J_KEYS = ["J1", "J2", "J3", "J4", "JF", "JR", "JC"];
   try {
     await loadTenantTables();
-    for (const [t, k] of [[tA, "a"], [tB, "b"], [tJ, "j"], [tK, "k"]] as const) { await insertRow("Tenant", { id: t, name: `ทดสอบ A1.6a2 ${k}`, slug: `${SLUG}${STAMP}-${k}`, updatedAt: new Date() }); tenantIds.push(t); }
-    for (const u of [uA, uA2, uB, uJ, uK]) await insertRow("BusinessUnit", { id: u, tenantId: UNIT_TENANT[u], type: "TRIPS", status: "ACTIVE", name: `หน่วย ${u.slice(-5)}`, slug: `${SLUG}${u.slice(-8)}-${STAMP}`, settings: JSON.stringify({ timezone: "Asia/Bangkok" }), updatedAt: new Date() });
-    await mkUser(tA, "oa", "OWNER"); await mkUser(tB, "ob", "OWNER"); await mkUser(tJ, "oj", "OWNER"); await mkUser(tK, "ok", "OWNER");
+    for (const [t, k] of [[tA, "a"], [tB, "b"], [tJ, "j"], [tK, "k"], [tH, "h"]] as const) { await insertRow("Tenant", { id: t, name: `ทดสอบ A1.6a2 ${k}`, slug: `${SLUG}${STAMP}-${k}`, updatedAt: new Date() }); tenantIds.push(t); }
+    for (const u of [uA, uA2, uB, uJ, uK, uH]) await insertRow("BusinessUnit", { id: u, tenantId: UNIT_TENANT[u], type: "TRIPS", status: "ACTIVE", name: `หน่วย ${u.slice(-5)}`, slug: `${SLUG}${u.slice(-8)}-${STAMP}`, settings: JSON.stringify({ timezone: "Asia/Bangkok" }), updatedAt: new Date() });
+    await mkUser(tA, "oa", "OWNER"); await mkUser(tB, "ob", "OWNER"); await mkUser(tJ, "oj", "OWNER"); await mkUser(tK, "ok", "OWNER"); await mkUser(tH, "oh", "OWNER");
     const ALL5 = { "agency.ledger.view": true, "agency.money.receive": true, "agency.money.refund": true, "agency.money.adjust": true, "agency.money.statement": true };
     await mkUser(tA, "s1", "STAFF", ALL5); await mkUser(tA, "s0", "STAFF", { "agency.ledger.view": true, "agency.money.receive": true }); await mkUser(tA, "r1", "STAFF", ALL5, [uA]); await mkUser(tA, "v1", "STAFF", { "agency.money.statement": true });
     const park = R(R(await S("resolveSetting")({ tenantId: tA }, "trips.parkFee.table", { unitId: uA })).value);
     await setV(tA, [{ key: "trips.tax.vatRegistered", scope: "UNIT", scopeId: uA, value: { registered: true, thresholdSatang: 180_000_000, warnAtPct: 90 } }, { key: "trips.parkFee.table", scope: "UNIT", scopeId: uA, value: { ...park, shopRates: [{ label: "เกาะราชา", adultSatang: PARK_ADULT, childSatang: PARK_CHILD, diverSatang: null, effectiveFrom: "2026-11-01" }] } }]);
     await mkProd("A", tA, uA);
-    for (const [t, own] of [[tA, "oa"], [tB, "ob"], [tJ, "oj"], [tK, "ok"]] as const) { const r = R(await AG("ensureAgentTiers")({ tenantId: t, actorUserId: USR[own] })); ok(r.ok === true, `ensureAgentTiers: ${fmt(r)}`); TIER[t] = String(asArr(r.tiers).find((x) => x.code === "B")?.id ?? ""); }
+    for (const [t, own] of [[tA, "oa"], [tB, "ob"], [tJ, "oj"], [tK, "ok"], [tH, "oh"]] as const) { const r = R(await AG("ensureAgentTiers")({ tenantId: t, actorUserId: USR[own] })); ok(r.ok === true, `ensureAgentTiers: ${fmt(r)}`); TIER[t] = String(asArr(r.tiers).find((x) => x.code === "B")?.id ?? ""); }
     for (const k of ACC_KEYS) await mkAcc(k, tA, k === "PTD" ? { code: "PTD" } : k === "PTC" ? { code: "PTC" } : ["MU", "VAR"].includes(k) ? { unitIds: [uA, uA2] } : k === "PEN" ? { status: "PENDING" } : {});
-    await mkAcc("BB", tB); for (const k of J_KEYS) await mkAcc(k, tJ); await mkAcc("JK", tK); await mkAcc("JP", tK, { status: "PENDING" });
+    await mkAcc("BB", tB); for (const k of J_KEYS) await mkAcc(k, tJ); await mkAcc("JK", tK); await mkAcc("JP", tK, { status: "PENDING" }); for (const k of ["JD1", "JD2", "JD3"]) await mkAcc(k, tK);
+    for (let i = 0; i < 100; i++) await mkAcc(`H${i}`, tH);
     const creditA = ACC_KEYS.filter((k) => !["PN", "WL", "PG", "VAR"].includes(k));
     await setV(tA, [...creditA.flatMap((k) => credit(ACC[k]!)), ...credit(ACC.PG!, { cycle: "WEEKLY" }), ...credit(ACC.VAR!, { cycle: null }), { key: "agency.money.statementCycle", scope: "UNIT", scopeId: uA2, value: "MONTHLY" },
       agentSet(ACC.PN!, "agency.money.paymentMethod", "PAY_NOW"), agentSet(ACC.WL!, "agency.money.paymentMethod", "WALLET")]);
-    await setV(tB, credit(ACC.BB!)); await setV(tK, [...credit(ACC.JK!), ...credit(ACC.JP!)]);
+    await setV(tB, credit(ACC.BB!)); await setV(tK, [...credit(ACC.JK!), ...credit(ACC.JP!), ...["JD1", "JD2", "JD3"].flatMap((k) => credit(ACC[k]!))]);
+    await setV(tH, Array.from({ length: 100 }, (_, i) => agentSet(ACC[`H${i}`]!, "agency.money.paymentMethod", "CREDIT"))); // 100 เอเจนซี่: เครดิตชั้น AGENT (ชั้นระดับเอเจนซี่ชนะชั้นหน่วย · ค่าอื่นค่าเริ่ม)
     await setV(tJ, [...J_KEYS.filter((k) => k !== "J3").flatMap((k) => credit(ACC[k]!)), agentSet(ACC.J3!, "agency.money.paymentMethod", "PAY_NOW")]);
   } catch (e) { setupErr = errMsg(e); console.log(`  ⚠️ ตั้งร้านชั่วคราวไม่สำเร็จ: ${setupErr}`); }
-  INV_TIDS = [tA, tB, tJ, tK];
+  INV_TIDS = [tA, tB, tJ, tK, tH];
 
   // ── ตัวช่วยของข้อสอบ ──
   /** แทรกแถวสมุดตรง (ฟิกซ์เจอร์ · createdAt ควบคุม) + ปรับหัวสมุดใน tx เดียว (FOR UPDATE) — คืน id ตามลำดับ */
@@ -547,6 +549,8 @@ try {
   const rowsOfAging = (v: Rec) => asArr(v.rows);
   const recon = (r: Rec): string | null => { const x = agRow(r); const sb = x.b.reduce((a, b) => a + b, 0); return sb !== x.billed ? `Σbucket ${sb} ≠ billed ${x.billed}` : x.billed - x.credit + x.unbilled !== x.balance ? `billed − credit + unbilled ≠ balance ${fmt(x)}` : x.overdue !== x.b.slice(1).reduce((a, b) => a + b, 0) ? `overdue ${x.overdue}` : null; };
 
+  /** ORACLE-EDIT o1: แถวยกเลิกของการจองที่มีแถว CHARGE = chargeId (เดิมอ้างโดยไม่ประกาศ · G-3) */
+  const cxlOf = async (chargeId: string, amount: number, d: string): Promise<[string, number, string, Rec]> => ["CANCELLATION", amount, d, { bookingId: await bkOf(chargeId), refEntryId: chargeId }];
   // ═══════════════ A บริการฝั่งร้าน: สร้าง/ออก/VOID ═══════════════
   section("A", "agency/agent-money-statement.ts — สร้าง/ออก/VOID (agency.money.statement · seesAll · แปลงรหัส · เหตุ VOID · audit ครั้งเดียว · ไม่เขียนเมื่อปฏิเสธ)");
   await st("A-1", "[service] generateAgentStatement (s1 · SG · ก) S:2026-11:1 ⇒ ok · created true · empty false · code ST-6911-<code>-1 · warnings [] · ใบ DRAFT total 8,612,115 · audit ใหม่ 1 แถว (USER · actorId = s1 · อ้างใบ) — ไม่ซ้ำกับชั้น trips", async () => {
@@ -719,6 +723,13 @@ try {
   await st("G-8", "[service] หลังรับเงินครบ (RC2 · ไม่ refresh) ⇒ อายุคิดตอนอ่าน: billed 0 · ทุกช่อง 0 · ใบค้าง 0 · balance 0", async () => {
     const v = await agingA({ agentAccountIds: [ACC.RC2] }); ok(v.ok === true, fmt(v)); const x = agRow(rowsOfAging(v)[0] ?? {}); eq([x.billed, x.b, x.open, x.balance], [0, [0, 0, 0, 0, 0], 0, 0], "RC2");
   });
+  await st("G-9", "[service] ผู้ใช้เห็นบางสาขา (r1 · เห็น A) · ตัวกรอง [MU (A+A2) · SU (A)] ⇒ แถวเฉพาะ SU และ totals ไม่รวม MU (totals.billed/unbilled = ของ SU) · s1 ⇒ totals = MU + SU", async () => {
+    needA2(); const r = await agingA({ agentAccountIds: [ACC.MU, ACC.SU] }, { user: "r1" }), s0 = await agingA({ agentAccountIds: [ACC.MU, ACC.SU] }); ok(r.ok === true && s0.ok === true, fmt(r));
+    const su = rowsOfAging(r)[0] ?? {}; const tot = (v: Rec) => [N(R(v.totals).billedSatang), N(R(v.totals).unbilledSatang), N(R(v.totals).creditSatang)];
+    eq(tot(r), [N(su.billedSatang), N(su.unbilledSatang), N(su.creditSatang)], "r1 totals = SU"); const all = rowsOfAging(s0);
+    eq(tot(s0), [all.reduce((a, x) => a + N(x.billedSatang), 0), all.reduce((a, x) => a + N(x.unbilledSatang), 0), all.reduce((a, x) => a + N(x.creditSatang), 0)], "s1 totals = MU + SU"); ok(tot(s0)[1]! > tot(r)[1]!, `MU ต้องทำให้ totals ของ s1 มากกว่า ${fmt([tot(s0), tot(r)])}`);
+  });
+
   // ═══════════════ J งานรายวัน agency.statements ═══════════════
   section("J", "runAgentStatements (trips/jobs.ts · งาน agency.statements) — ร่างใบงวดที่ปิด · ไม่ออกเอง · ข้าม PREV_DRAFT/ไม่ใช่เครดิต/ว่าง · refresh · ต่อเอเจนซี่หนึ่ง tx · ล้มหนึ่งรายไม่ล้มทั้งงาน · แยกร้าน");
   const job = (tids: string[], now = NOWD) => withTimer(call(T("runAgentStatements"), now, { tenantIds: tids }), 60_000, "งานรายวัน (มติรอบ 6: เพดานรอล็อก ≈ 5 วิ/เอเจนซี่)");
@@ -733,7 +744,8 @@ try {
     await seed("JR", CHARGE_SET4("2026-11-05")); const jr1 = await genIssue("JR", "S:2026-11:1"); await seed("JR", [["PAYMENT", -R0, "2026-11-20"]]); eq(await cache(jr1), ["ISSUED", 0], "JR แคชก่อนงาน");
     await seed("JF", CHARGE_SET4("2026-11-20")); await seed("JC", CHARGE_SET4("2026-11-05")); V(await gen("JC", "S:2026-11:1"), "ร่าง JC"); await seed("JC", CHARGE_SET4("2026-11-20")); await seed("JK", CHARGE_SET4("2026-11-20"));
     const o0 = await opsN(tJ); const lk = await pool.connect(); let r: Rec = {};
-    try { await lk.query("BEGIN"); await lk.query(`SELECT 1 FROM "AgentBalance" WHERE "agentAccountId" = $1 FOR UPDATE`, [ACC.JF]); r = await job([tJ]); } finally { await lk.query("ROLLBACK").catch(() => undefined); lk.release(); }
+    let tJob = 0; try { await lk.query("BEGIN"); await lk.query(`SELECT 1 FROM "AgentBalance" WHERE "agentAccountId" = $1 FOR UPDATE`, [ACC.JF]); const t0 = performance.now(); r = await job([tJ]); tJob = performance.now() - t0; } finally { await lk.query("ROLLBACK").catch(() => undefined); lk.release(); }
+    INFO.push(`J-2: เวลางาน (JF ถูกล็อก) ${Math.round(tJob)} ms`); ok(tJob < 20_000, `งานรอล็อกนานเกิน (มติรอบ 6 ≈ 5 วิ/เอเจนซี่): ${Math.round(tJob)} ms`);
     INFO.push(`J-2: ผลงาน ${fmt(r).slice(0, 240)}`); ok(r.ok !== "THROW", `งาน throw: ${fmt(r)}`);
     eq([await nonVoid("J1"), await nonVoid("J2"), await nonVoid("J3"), await nonVoid("J4"), await nonVoid("JF"), await cache(jr1), (await nonVoid("JR")).length],
       [[["S:2026-11:2", "DRAFT", true]], [["S:2026-11:1", "DRAFT", true]], [], [], [], ["PAID", R0], 2], "ผลต่อเอเจนซี่");
@@ -761,6 +773,18 @@ try {
   await st("J-7", "[service] บัญชี PENDING (JP · มีแถว) ⇒ งานข้าม (ไม่มีใบ · ไม่นับล้ม) · failed 0", async () => {
     T("runAgentStatements"); await seed("JP", CHARGE_SET4("2026-11-20")); const r = await job([tK]); ok(r.ok !== "THROW", fmt(r)); eq([await nonVoid("JP"), N(r.failed)], [[], 0], "PENDING");
   });
+  // ORACLE-EDIT A1.6a2 o1 (รอบตรวจซ้ำ): งานรายวันสองตัวพร้อมกัน · 100 เอเจนซี่
+  await st("J-8", "[service] งานรายวันสองตัวพร้อมกัน (ร้าน K · JD1–JD3 มีแถว 20 พ.ย.) ⇒ ไม่มี 40P01/throw · แต่ละรายมีร่าง S:2026-11:2 ใบเดียว · ใบไม่ VOID ต่องวด ≤ 1 · ค่าคงที่", async () => {
+    T("runAgentStatements"); for (const k of ["JD1", "JD2", "JD3"]) await seed(k, CHARGE_SET4("2026-11-20"));
+    const rs = await withTimer(Promise.all([job([tK]), job([tK])]), 90_000, "J-8"); ok(!rs.some((r) => isDeadlock(r) || r.ok === "THROW"), `40P01/throw ${fmt(rs)}`); INFO.push(`J-8: ${rs.map((r) => fmt(r).slice(0, 100)).join(" ∥ ")}`);
+    eq(await Promise.all(["JD1", "JD2", "JD3"].map(nonVoid)), [0, 1, 2].map(() => [["S:2026-11:2", "DRAFT", true]]), "ใบเดียวต่อราย"); eq(await invViol([tK]), [], "ค่าคงที่");
+  });
+  await st("J-9", "[service] งานรายวันกับเอเจนซี่ 100 ราย (ร้าน H · เครดิตชั้น AGENT · แถวรายละ 1 ชุด 20 พ.ย.) ⇒ ร่าง :2 ครบ 100 ราย · failed 0 · เวลารวม = ข้อมูล", async () => {
+    T("runAgentStatements"); for (let i = 0; i < 100; i++) await seed(`H${i}`, CHARGE_SET4("2026-11-20")); const t0 = performance.now(); const r = await withTimer(call(T("runAgentStatements"), NOWD, { tenantIds: [tH] }), 600_000, "J-9"); const ms = performance.now() - t0;
+    INFO.push(`J-9: งาน 100 เอเจนซี่ ${Math.round(ms)} ms · ผล ${fmt(r).slice(0, 160)}`); ok(r.ok !== "THROW", fmt(r));
+    const n = N((await q<Rec>(`SELECT count(*)::int AS n FROM "AgentStatement" WHERE "tenantId" = $1 AND "periodKey" = 'S:2026-11:2' AND status = 'DRAFT'`, [tH]))[0]?.n); eq([n, N(r.failed)], [100, 0], "100 ราย");
+  });
+
   // ═══════════════ F fitness ═══════════════
   section("F", "fitness: ฟังก์ชันใบแจ้งยอดของ trips เรียกได้จาก agency/agent-money-statement.ts และ trips/jobs.ts เท่านั้น + F18_NAMES");
   await st("F-1", "[code] fitness มีกฎผู้เรียกฟังก์ชันใบแจ้งยอด (อ้าง agent-money-statement) และ F18_NAMES มี generateStatement issueStatement voidStatement refreshStatementStatusesInTx · กัดจริง: สำเนาที่ commit ⇒ เขียว · + ไฟล์ทดลอง agency/agent-money-qcprobe.ts (ผ่าน F18 เดิม) อ้าง generateStatement ⇒ exit ≠ 0 · ❌ ชี้ไฟล์ทดลอง", () => {
@@ -801,13 +825,13 @@ try {
   // ═══════════════ Z ปิดท้าย ═══════════════
   section("Z", "ปิดท้าย");
   const anyRan = () => cks.some((c) => c.res === "PASS" && /^(A|R|G|J|C)-\d+$/.test(c.id));
-  await st("Z-1", "[db] B1–B3 + S1 S2 S3 S5 + ผูกใบที่ถูก ร้าน A B J K หลังทั้งชุด", async () => { ok(anyRan(), `${NB}: ยังไม่มีข้อ a2 ใดผ่าน`); eq(await invViol([tA, tB, tJ, tK]), [], "ค่าคงที่"); });
+  await st("Z-1", "[db] B1–B3 + S1 S2 S3 S5 + ผูกใบที่ถูก ร้าน A B J K H หลังทั้งชุด", async () => { ok(anyRan(), `${NB}: ยังไม่มีข้อ a2 ใดผ่าน`); eq(await invViol([tA, tB, tJ, tK, tH]), [], "ค่าคงที่"); });
   await st("Z-2", "[db] S4 (R1‴) ทุกบัญชีที่มีใบออกแล้ว (หลัง refresh): แคช = การกระจายแบบอ้างอิง · B สองรูปเท่ากัน", async () => {
     ok(anyRan(), `${NB}: ยังไม่มีข้อ a2 ใดผ่าน`); const bad: string[] = [];
     for (const k of [...ACC_KEYS, ...J_KEYS, "JK", "BB"]) { if (!(await stsOf(k)).some((s) => ["ISSUED", "PARTIAL", "PAID"].includes(String(s.status)))) continue; await refresh(k); bad.push(...(await s4(k))); } eq(bad.slice(0, 6), [], "S4");
   });
   await st("Z-3", "[db] R3 R5 R8: ไม่มีแถวสมุดที่ settledAt/settlesStatementId ถูกตั้ง · ใบไม่มี whtCertSatang/billingNoteDocId · ไม่มี OutboxEvent ชนิด agency.statement.*", async () => {
-    ok(anyRan(), `${NB}: ยังไม่มีข้อ a2 ใดผ่าน`); const T4 = [tA, tB, tJ, tK];
+    ok(anyRan(), `${NB}: ยังไม่มีข้อ a2 ใดผ่าน`); const T4 = [tA, tB, tJ, tK, tH];
     eq(N((await q<Rec>(`SELECT count(*)::int AS n FROM "AgentLedgerEntry" WHERE "tenantId" = ANY($1::text[]) AND ("settledAt" IS NOT NULL OR "settlesStatementId" IS NOT NULL)`, [T4]))[0]?.n), 0, "สมุด");
     eq(N((await q<Rec>(`SELECT count(*)::int AS n FROM "AgentStatement" WHERE "tenantId" = ANY($1::text[]) AND ("whtCertSatang" IS NOT NULL OR "billingNoteDocId" IS NOT NULL)`, [T4]))[0]?.n), 0, "ใบ");
     eq(N((await q<Rec>(`SELECT count(*)::int AS n FROM "OutboxEvent" WHERE "tenantId" = ANY($1::text[]) AND type LIKE 'agency.statement%'`, [T4]))[0]?.n), 0, "event");
