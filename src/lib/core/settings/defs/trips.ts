@@ -681,6 +681,12 @@ const DEFS: SettingDef[] = [
   row({ key: "trips.supplier.shopDecisionHours", type: "int", labelTh: "ร้านตัดสินต่อหลังหมดเวลา (ชั่วโมง)", chain: U_P, schema: INT(1, 720), d: all(12) }),
   row({ key: "trips.supplier.autoCancelOnTimeout", type: "bool", labelTh: "หมดเวลาแล้วยกเลิกเอง", chain: U_P, schema: BOOL, d: all(false) }),
   row({ key: "trips.cash.varianceApprovalSatang", type: "money", labelTh: "เงินสดขาด/เกินเกินยอดนี้ต้องอนุมัติก่อนลงบัญชี", chain: U, schema: SATANG, d: all(20_000) }),
+
+  // ── TRIPS T1.10a ▸ นำเข้าจากไฟล์ Excel/CSV (ใบ T1.10 §5 · มติผู้คุม รอบ 2: maxRows 500) ──
+  row({ key: "trips.import.maxRows", type: "int", labelTh: "นำเข้าจากไฟล์: จำนวนแถวสูงสุดต่อไฟล์", helpTh: "ไม่นับแถวหัวคอลัมน์ · เกินนี้ระบบไม่รับไฟล์ (แบ่งเป็นหลายไฟล์)", chain: U, schema: INT(10, 5000), d: all(500) }),
+  row({ key: "trips.import.maxFileBytes", type: "int", labelTh: "นำเข้าจากไฟล์: ขนาดไฟล์สูงสุด (ไบต์)", helpTh: "ไฟล์ใหญ่กว่านี้ระบบไม่รับ · ไฟล์ Excel ที่คลายแล้วใหญ่ผิดปกติถูกปฏิเสธด้วย", chain: U, schema: INT(10_000, 10_000_000), d: all(2_000_000) }),
+  row({ key: "trips.import.undoDays", type: "days", labelTh: "นำเข้าจากไฟล์: ย้อนกลับทั้งชุดได้ภายใน (วัน)", helpTh: "นับจากวันที่ยืนยันนำเข้า ถึง 23:59 น. ของวันสุดท้าย · 0 = ภายในวันที่นำเข้า", chain: U, schema: INT(0, 30), d: all(7) }),
+  row({ key: "trips.import.keepFileDays", type: "days", labelTh: "นำเข้าจากไฟล์: เก็บไฟล์ต้นฉบับและข้อมูลที่อ่านจากไฟล์ (วัน)", helpTh: "นับจากวันปิดชุด · ระบบลบไฟล์และข้อมูลที่อ่านแล้วเมื่อพ้นทั้งระยะนี้และระยะย้อนกลับ", chain: U, schema: INT(0, 90), d: all(30) }),
 ];
 
 // ─────────────────── แม่แบบ · snapshot · กฎรูปข้อมูล · ป้ายกลุ่ม ───────────────────
@@ -755,6 +761,7 @@ const GROUP_LABELS_TH: Record<string, string> = {
   ops: "การปฏิบัติงานหน้างาน",
   supplier: "ผู้ให้บริการ",
   cash: "เงินสดหน้าร้าน",
+  import: "นำเข้าจากไฟล์", // TRIPS T1.10a ◂
 };
 
 defineSettings("trips", DEFS, { templates: TEMPLATES, snapshots: SNAPSHOTS, groupRules: GROUP_RULES, groupLabelsTh: GROUP_LABELS_TH });
