@@ -63,14 +63,16 @@ export type PostLedgerValue = { entries: { id: string; seq: number; kind: string
 /** ตรวจรูปทั้งชุดก่อนแตะฐาน (§4.2) — ลำดับ: จำนวน → ชนิด → ยอด → ศูนย์ → เครื่องหมาย → ช่องอ้างอิง → รูปค่า · คืนรายการที่ทำให้เป็นรูปเดียว */
 function shapeOf(raw: unknown, bookingKinds: boolean): Entry[] {
   const list = (raw as Rec | null)?.entries;
-  if (!Array.isArray(list) || list.length < 1 || list.length > 4) return abort("VALIDATION", undefined, { field: "entries" });
+  if (!Array.isArray(list) || list.length < 1 || list.length > (bookingKinds ? 6 : 4)) return abort("VALIDATION", undefined, { field: "entries" });
   const out: Entry[] = [];
   for (const it of list as unknown[]) {
     const e = (it !== null && typeof it === "object" ? it : {}) as Rec;
     const has = (k: string) => e[k] !== undefined && e[k] !== null;
     const kind = String(e.kind ?? "") as LedgerKind;
-    const facade = (FACADE_KINDS as readonly string[]).includes(kind);
-    if (!facade && !(bookingKinds && BOOKING_REFS[kind])) abort("VALIDATION", "KIND_NOT_ALLOWED", { field: "kind" });
+    // TRIPS A1.5a3 ▸ ทางการจอง: PAYMENT ที่มี bookingId (รับยอดส่ง · pay:rem:) = ชนิดของการจอง (facade ยังปฏิเสธ) ◂
+    const bookPay = bookingKinds && kind === "PAYMENT" && has("bookingId");
+    const facade = !bookPay && (FACADE_KINDS as readonly string[]).includes(kind);
+    if (!facade && !bookPay && !(bookingKinds && BOOKING_REFS[kind])) abort("VALIDATION", "KIND_NOT_ALLOWED", { field: "kind" });
     const extra = Object.keys(e).find((k) => !(FIELDS as readonly string[]).includes(k) && e[k] !== undefined);
     if (extra) abort("VALIDATION", undefined, { field: extra });
     const amt = e.amountSatang;
@@ -79,10 +81,10 @@ function shapeOf(raw: unknown, bookingKinds: boolean): Entry[] {
     if (amount === 0) abort("VALIDATION", "ZERO", { field: "amountSatang" });
     const sign = KIND_SIGN[kind];
     if ((sign === 1 && amount < 0) || (sign === -1 && amount > 0)) abort("VALIDATION", "SIGN", { field: "amountSatang" });
-    const need = facade ? [...(MONEY_IN_KINDS.includes(kind) ? ["tender", "receivedAt", "unitId"] : []), ...(ENTITY_TYPE[kind] ? ["approvalId", "reasonCode"] : []), ...(kind === "ADJUSTMENT" ? ["reason"] : [])] : (BOOKING_REFS[kind] ?? []);
+    const need = facade ? [...(MONEY_IN_KINDS.includes(kind) ? ["tender", "receivedAt", "unitId"] : []), ...(ENTITY_TYPE[kind] ? ["approvalId", "reasonCode"] : []), ...(kind === "ADJUSTMENT" ? ["reason"] : [])] : bookPay ? ["bookingId", "unitId", "tender", "receivedAt"] : (BOOKING_REFS[kind] ?? []);
     const miss = need.find((k) => !has(k));
     if (miss) abort("VALIDATION", "REFS", { field: miss });
-    const okExtra = facade ? ALLOWED[kind] : ["bookingKind", "bookingId", "commissionId", "refEntryId"];
+    const okExtra = facade ? ALLOWED[kind] : bookPay ? ["tender", "reference", "receivedAt", "bookingKind", "bookingId"] : ["bookingKind", "bookingId", "commissionId", "refEntryId"];
     const stray = ["tender", "reference", "receivedAt", "approvalId", "reasonCode", "reason", "bookingKind", "bookingId", "commissionId", "refEntryId", "approval"].find((k) => has(k) && !okExtra.includes(k));
     if (stray) abort("VALIDATION", "REFS", { field: stray });
     const str = (k: string, max: number) => {
@@ -146,6 +148,15 @@ async function writeLedgerInTx(t: Tx, c: Ctx, agentAccountId: string, entries: E
   if (units.length) {
     const n = await t.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS "n" FROM "BusinessUnit" WHERE "tenantId" = ${tenantId} AND "id" = ANY(${units}::text[])`;
     if ((n[0]?.n ?? 0) !== units.length) abort("VALIDATION", undefined, { field: "unitId" });
+  }
+  // TRIPS A1.5a3 ▸ m-7: ช่องอ้างอิงของการจองต้องเป็นของร้าน + บัญชีนี้ (ไม่ตรง/ไม่มี ⇒ STATE_CONFLICT REFS_OWNER ข้อความเดียว) ◂
+  for (const e of entries) {
+    if (e.bookingId === null) continue;
+    const own = await t.$queryRaw<{ b: boolean; c: boolean; r: boolean }[]>`
+      SELECT EXISTS (SELECT 1 FROM "TripBooking" x WHERE x."id" = ${e.bookingId} AND x."tenantId" = ${tenantId} AND x."agentAccountId" = ${agentAccountId} AND x."unitId" = ${e.unitId}) AS "b",
+        (${e.commissionId}::text IS NULL OR EXISTS (SELECT 1 FROM "AgentCommission" x WHERE x."id" = ${e.commissionId} AND x."tenantId" = ${tenantId} AND x."agentAccountId" = ${agentAccountId} AND x."bookingId" = ${e.bookingId})) AS "c",
+        (${e.refEntryId}::text IS NULL OR EXISTS (SELECT 1 FROM "AgentLedgerEntry" x WHERE x."id" = ${e.refEntryId} AND x."tenantId" = ${tenantId} AND x."agentAccountId" = ${agentAccountId} AND x."bookingId" = ${e.bookingId})) AS "r"`;
+    if (!own[0]?.b || !own[0].c || !own[0].r) abort("STATE_CONFLICT", "REFS_OWNER");
   }
   // U-1: ใบพิสูจน์ตรวจบน tx นี้เท่านั้น (ไม่เรียก facade/ไม่ขอการเชื่อมต่อที่สอง) ก่อนแตะหัวสมุด — ใต้ 2f เหลือ advisory + แถว consumed
   const approvals = [...entries].filter((x) => x.approvalId !== null).sort((a, b) => String(a.approvalId).localeCompare(String(b.approvalId)));
@@ -252,6 +263,12 @@ export async function postAgentLedgerInTx(tx: unknown, ctx: unknown, input: unkn
   const entries = shapeOf(raw, false);
   const guard = opts?.guard ?? (typeof raw.guard === "function" ? (raw.guard as LedgerGuard) : undefined);
   return writeLedgerInTx(t, p.c, raw.agentAccountId as string, entries, guard);
+}
+/** TRIPS A1.5a3 ▸ เลขอ้างอิงนี้เคยอยู่ในสมุดของเอเจนซี่นี้ (คำเตือน REFERENCE_SEEN · ไม่บล็อก · OQ132) — อ่านบน tx ของผู้เรียก ◂ */
+export async function referenceSeenTx(t: Tx, tenantId: string, agentAccountId: string, reference: string | null | undefined): Promise<boolean> {
+  if (!reference) return false;
+  const r = await t.$queryRaw<{ x: number }[]>`SELECT 1 AS "x" FROM "AgentLedgerEntry" WHERE "tenantId" = ${tenantId} AND "agentAccountId" = ${agentAccountId} AND "reference" = ${reference} LIMIT 1`;
+  return r.length > 0;
 }
 /** ชนิดของการจอง (ชุด CHARGE · PAYMENT ของรับยอดส่ง · CANCELLATION) — ผู้เรียกใน modules/trips เท่านั้น (a3/a4) · ไม่ส่งออกจาก index */
 export async function postBookingLedgerInTx(t: Tx, c: Ctx, agentAccountId: string, entries: LedgerEntryIn[], guard?: LedgerGuard): Promise<PostLedgerValue> {

@@ -8,6 +8,7 @@
 // 🔴 ทุกแถวเงิน postingStatus 'UNPOSTED' (T0.7b ลงบัญชีย้อนด้วยคีย์เดิม) · ไม่เรียกบัญชี/POS · ไม่มี DELETE · ไม่ส่ง object ผู้เรียกเข้า Prisma data
 // 🔴 รุ่นของการจองอ่านใต้ล็อกเสมอ (มติ §22 ข้อ 5) · การจองที่ลบข้อมูลผู้จองแล้ว (piiPurgedAt) ⇒ STATE_CONFLICT BOOKER_PURGED (หมายเหตุผู้คุม 13 พ.ย.)
 // ─────────────────────────────────────────────────────────────
+import { agentHoldsCustomerMoney } from "./agency-collect-core"; // TRIPS A1.5a3b r2 m-4 ◂
 import { createHash, randomBytes } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -336,6 +337,7 @@ const OPEN_DUE_SET: ReadonlySet<string> = new Set(TRIP_DUE_OPEN_STATUSES);
  * การจองที่ไม่ค้างจ่ายแล้ว (CANCELLED/EXPIRED/PAID/…) หรืองวดที่ CANCELLED ⇒ ยอดค้าง 0 เสมอ
  */
 async function duesView(db: Tx, g: Gate, b: MoneyBooking): Promise<TripDueDTO[] | null> {
+  if (agentHoldsCustomerMoney(b)) return []; // TRIPS A1.5a3b ▸ การจองที่เอเจนซี่เก็บ: ลูกค้าไม่มีงวดกับร้าน ◂
   const owes = OWES.has(b.status);
   const all = await db.$queryRaw<DueRow[]>`
     SELECT ${DUE_COLS} FROM "TripPaymentDue" WHERE "bookingId" = ${b.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} ORDER BY "seq"`;
@@ -792,7 +794,7 @@ export async function tripMoneySummary(ctx: unknown, input: unknown): Promise<Se
         payableSatang: payable,
         paidSatang: b.paidSatang,
         refundedSatang: b.refundedSatang,
-        outstandingSatang: SOLD.has(b.status) || b.status === "HOLD" ? Math.max(0, payable - b.paidSatang) : 0,
+        outstandingSatang: agentHoldsCustomerMoney(b) ? 0 : SOLD.has(b.status) || b.status === "HOLD" ? Math.max(0, payable - b.paidSatang) : 0, // TRIPS A1.5a3b ▸ เอเจนซี่เก็บ ⇒ ลูกค้าค้าง 0 ◂
         document: doc,
         dues,
         events: evs.map((e) => ({ id: e.id, kind: e.kind, dueId: e.dueId, tender: e.tender, amountSatang: Number(e.amountSatang), vatSatang: Number(e.vatSatang), passThroughSatang: Number(e.passThroughSatang), postingStatus: e.postingStatus, at: new Date(e.createdAt).toISOString() })),

@@ -1604,6 +1604,7 @@ const baseConsumers: Record<string, OutboxHandler> = {
   "agency.request.created": withAutomation(async () => {}), // TRIPS A1.4a2 ▸ trips/quota.ts ยิงใน tx เดียวกับ hold/การตัดสิน · payload id + จำนวน/สถานะ ◂
   "agency.request.decided": withAutomation(async () => {}),
   "agency.request.expired": withAutomation(async () => {}),
+  "agency.credit.exceeded": withAutomation(async () => {}), // TRIPS A1.5a3 ▸ trips/agency-booking.ts ยิงใน tx ยืนยัน (WARN_ONLY เกินวงเงิน) · payload {agentAccountId, bookingId, exposureSatang, limitSatang} ◂
 };
 
 // POS P3.6 ▸ R11: คืนเงินบิลหน้าร้าน → หักจากดีล CRM ที่นับบิลนั้นไว้ (แถว POS_REFUND ติดลบ · pos/crm-link.dealOnSaleRefunded → seam ของ CRM) —
