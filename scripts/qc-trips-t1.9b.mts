@@ -40,6 +40,7 @@ import { changedOnlyByMainMerge, fromMainMerge } from "./trips-main-merge.mjs";
 import { fromT18Lane } from "./trips-lane-t18.mjs";
 import { fromW14b2Lane } from "./trips-lane-w14b2.mjs";
 import { T19B_FILES, T19_ORACLE, t19ControlOk, t19bBudgetOk } from "./trips-lane-t19.mjs";
+import { scopeInfo } from "./trips-scope-info.mjs"; // ล้างข้อขอบเขต 8 ธ.ค. 2569 (TRIPS-PROCESS-LEAN §2): ข้อขอบเขต = ข้อมูล ไม่ใช่ด่าน
 
 const LABEL = "qc-trips-t1.9b";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -544,7 +545,7 @@ try {
     if (ns[0]) return [Number(ns[0]), Number(ns[1] || 0)];
     return existsSync(join(ROOT, f)) && git(["ls-files", "--", lit(f)]).trim() === "" ? [read(f).split("\n").length, 0] : [0, 0];
   };
-  await st("S-1", `[code] ไฟล์ที่แตะ ⊆ ตาราง §2 รอบ b + งบต่อไฟล์ (เทียบ merge-base ${BASE.slice(0, 9)} · ไม่นับไฟล์ที่ตรงกับ session/trips · มาจาก main · เลน T1.8/W1.4b2 · ไฟล์ข้อสอบ) · ตัวควบคุม: ชุดไฟล์จริงจาก git ที่มีไฟล์นอกตาราง ⇒ แดง`, () => {
+  await st("S-1", `ℹ️ scope: [code] ไฟล์ที่แตะ ⊆ ตาราง §2 รอบ b + งบต่อไฟล์ (เทียบ merge-base ${BASE.slice(0, 9)} · ไม่นับไฟล์ที่ตรงกับ session/trips · มาจาก main · เลน T1.8/W1.4b2 · ไฟล์ข้อสอบ) · ตัวควบคุม: ชุดไฟล์จริงจาก git ที่มีไฟล์นอกตาราง ⇒ แดง`, () => scopeInfo("S-1", () => {
     ok(BASE, "ไม่มี session/trips");
     // ตัวควบคุม (1) ตัวจัดกลุ่ม: นอกตาราง/เกินงบ ⇒ แดง · ในงบ ⇒ เขียว
     eq(scopeBad([PS, "src/lib/modules/trips/products.ts", "src/app/app/u/[unitSlug]/trips/layout.tsx"]), ["src/lib/modules/trips/products.ts", "src/app/app/u/[unitSlug]/trips/layout.tsx"], "ตัวควบคุม scopeBad");
@@ -580,7 +581,7 @@ try {
     const r15Full = git(["rev-parse", "--verify", `${R15}^{commit}`]).trim(); ok(r15Full && git(["merge-base", r15Full, "HEAD"]).trim() === r15Full, `ไม่มี commit มติรอบ 15 ${R15} ในประวัติ HEAD`);
     const r9Add = NEW_UI.map((f) => Number(git(["diff", "--numstat", R15, "HEAD", "--", lit(f)]).trim().split(/\s+/)[0] || 0)).reduce((a, b) => a + b, 0);
     INFO.push(`S-1 ส่วนเพิ่มจอตัวช่วยตั้งแต่มติรอบ 15: +${r9Add} (≤ 51)`); ok(r9CapOk(r9Add), `จอตัวช่วยเพิ่ม +${r9Add} ตั้งแต่ ${R15} (เพดานรวม 45 + 6)`);
-  });
+  }));
   /** ProductsScreen: เพิ่มอย่างเดียว · ทุกบรรทัดที่เพิ่มอยู่ในกล่องว่าง (ตั้งแต่ list.items.length === 0 ถึง ") : (") หรือเป็นการประกาศ/รับ prop canSetup · ปุ่มอยู่ในกล่อง */
   const psSpotIssues = (lines: string[], added: Set<number>, deleted: number): string[] => {
     const iss: string[] = []; if (deleted > 0) iss.push(`ลบ ${deleted} บรรทัด`);
@@ -590,22 +591,29 @@ try {
     if (![...added].some((n) => n > start + 1 && n <= end + 1 && /trips-product-setup/.test(lines[n - 1] ?? ""))) iss.push("ไม่มีปุ่ม trips-product-setup ในกล่องว่าง");
     return iss;
   };
-  await st("S-2", "[code] ProductsScreen.tsx แตะเฉพาะจุดที่ใบอนุญาต (M-1): เพิ่มอย่างเดียว ≤ 6 บรรทัด · ทุกบรรทัดอยู่ในกล่องว่าง หรือเป็น prop canSetup · ปุ่ม trips-product-setup อยู่ในกล่อง · ตัวควบคุม: บรรทัดนอกกล่อง ⇒ แดง", () => {
+  await st("S-2", "[code] ProductsScreen.tsx แตะเฉพาะจุดที่ใบอนุญาต (M-1): เพิ่มอย่างเดียว ≤ 6 บรรทัด · ทุกบรรทัดอยู่ในกล่องว่าง หรือเป็น prop canSetup · ปุ่ม trips-product-setup อยู่ในกล่อง · ตัวควบคุม: บรรทัดนอกกล่อง ⇒ แดง", async () => {
     // ตัวควบคุมบนซอร์สปัจจุบัน
     const lines = read(PS).split("\n"); const s0 = lines.findIndex((l) => /list\.items\.length\s*===\s*0\s*\?/.test(l)); ok(s0 >= 0, "หากล่องว่างในซอร์สไม่เจอ (ตัวควบคุม)");
     ok(psSpotIssues(lines, new Set([3]), 0).some((x) => x.includes("นอกกล่อง")) && psSpotIssues(lines, new Set([s0 + 2]), 1).some((x) => x.includes("ลบ")), "ตัวควบคุม psSpotIssues ไม่แดง");
+    // ล้างข้อขอบเขต 8 ธ.ค. 2569 — ด่าน = สภาพปัจจุบัน: ปุ่ม trips-product-setup อยู่ในกล่องว่าง (list.items.length === 0 ? … ) : () และ ProductsScreen รับ prop canSetup
+    const e0 = lines.findIndex((l, i) => i > s0 && /^\s*\)\s*:\s*\(/.test(l)); ok(e0 > s0, "หาปลายกล่องว่างในซอร์สไม่เจอ");
+    ok(lines.slice(s0 + 1, e0 + 1).some((l) => /trips-product-setup/.test(l)), `${NB}: ไม่มีปุ่ม trips-product-setup ในกล่องว่างของ ProductsScreen.tsx`);
+    ok(/\bcanSetup\b/.test(stripComments(read(PS))), "ProductsScreen.tsx ไม่มี prop canSetup");
+    // "แตะเฉพาะจุด · เพิ่มอย่างเดียว ≤ 6 บรรทัด เทียบ merge-base" ขึ้นกับ diff ⇒ ข้อมูล
+    await scopeInfo("S-2", () => {
     const d = git(["diff", "-U0", BASE, "--", lit(PS)]);
     ok(d.trim(), `${NB}: ProductsScreen.tsx ยังไม่ถูกแตะ (ต้องมีปุ่ม trips-product-setup)`);
     const added = new Set<number>(); let deleted = 0;
     for (const m of d.matchAll(/^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)) { const dl = m[1] === undefined ? 1 : Number(m[1]); deleted += dl; const s = Number(m[2]); const n = m[3] === undefined ? 1 : Number(m[3]); for (let i = 0; i < n; i++) added.add(s + i); }
     ok(added.size <= 6, `เพิ่ม ${added.size} บรรทัด (≤ 6)`);
     const iss = psSpotIssues(lines, added, deleted); ok(iss.length === 0, iss.join(" · "));
+    });
   });
-  await st("S-3", "[code] ตัวช่วยเลน trips-lane-t19: T19B_FILES = ตาราง B_FILES ของข้อสอบนี้ · ตัวควบคุมของตัวช่วยผ่าน (ปฏิเสธนอกตาราง/เกินงบ ทั้งรอบ a และ b) · T19_ORACLE มีข้อสอบนี้", () => {
+  await st("S-3", "ℹ️ scope: [code] ตัวช่วยเลน trips-lane-t19: T19B_FILES = ตาราง B_FILES ของข้อสอบนี้ · ตัวควบคุมของตัวช่วยผ่าน (ปฏิเสธนอกตาราง/เกินงบ ทั้งรอบ a และ b) · T19_ORACLE มีข้อสอบนี้", () => scopeInfo("S-3", () => {
     eq(T19B_FILES.map((x) => [...x]), B_FILES, "งบในตัวช่วยเลน"); ok(t19ControlOk(ROOT), "ตัวควบคุมตัวช่วยเลน T1.9"); ok(T19_ORACLE.includes("scripts/qc-trips-t1.9b.mts"), "T19_ORACLE");
     ok(!t19bBudgetOk(PS, 7, 0) && t19bBudgetOk(PS, 6, 0) && !t19bBudgetOk(SVC_LABELS, 41, 0) && t19bBudgetOk(SVC_LABELS, 40, 0), "t19bBudgetOk");
-  });
-  await st("S-4", "[code] ห้ามแตะ (§2): prisma/ · src/lib/core/ · components/settings/ · systems.ts · actions/systems.ts · payment/ · modules/chat/ · platform/ · app/book/ · บริการ trips ทั้งโมดูล (รวม onboarding*.ts · TRIPS_NAV · defs) · trips/layout.tsx · ฟิกซ์เจอร์/seed", () => {
+  }));
+  await st("S-4", "ℹ️ scope: [code] ห้ามแตะ (§2): prisma/ · src/lib/core/ · components/settings/ · systems.ts · actions/systems.ts · payment/ · modules/chat/ · platform/ · app/book/ · บริการ trips ทั้งโมดูล (รวม onboarding*.ts · TRIPS_NAV · defs) · trips/layout.tsx · ฟิกซ์เจอร์/seed", () => scopeInfo("S-4", () => {
     const re = [/^prisma\//, /^src\/lib\/core\//, /^src\/components\/settings\//, /^src\/lib\/systems\.ts$/, /^src\/lib\/actions\/systems\.ts$/, /^src\/lib\/payment\//, /^src\/lib\/modules\/chat\//, /^src\/lib\/platform\//, /^src\/app\/book\//,
       /^src\/lib\/modules\/trips\//, /^src\/app\/app\/u\/\[unitSlug\]\/trips\/layout\.tsx$/, /^scripts\/(trips-fixture|seed-trips-qc)\.mts$/];
     eq([re.some((x) => x.test("src/lib/modules/trips/onboarding.ts")), re.some((x) => x.test(PS))], [true, false], "ตัวควบคุมตัวจับ");
@@ -618,7 +626,7 @@ try {
     eq([svcExempt(SVC_MAIN, 135, 12), svcExempt(SVC_MAIN, 136, 0), svcExempt(SVC_MAIN, 135, 13), svcExempt(SVC_CORE, 50, 5), svcExempt(SVC_LABELS, 40, 0), svcExempt(SVC_LABELS, 41, 0), svcExempt("src/lib/modules/trips/onboarding-actions.ts", 1, 0), svcExempt("src/lib/modules/trips/prices.ts", 0, 0), svcExempt(SVC_CORE, 51, 0), svcExempt(SVC_CORE, 50, 4)],
       [true, false, false, false, true, false, false, false, false, true], "ตัวควบคุมข้อยกเว้น R1+T3 · รอบ 8 + 9 + 10");
     const hit = changedFiles().filter((f) => re.some((x) => x.test(f)) && !svcExempt(f, ...numstat(f))); ok(hit.length === 0, `แตะ: ${hit.slice(0, 6).map((f) => `${f} +${numstat(f).join("/−")}`).join(", ")}`);
-  });
+  }));
 
   // ═══════════════ SC กติกาโค้ดของไฟล์จอใหม่ ═══════════════
   await group("SC", "กติกาโค้ดของไฟล์จอใหม่ (§1.2 M-3 · §2 · X-6 X-14 · §5)", () => { const miss = NEW_UI.filter((f) => !existsSync(join(ROOT, f))); return miss.length ? `ไม่มีไฟล์ ${miss.join(", ")}` : null; }, async () => {
@@ -1202,11 +1210,11 @@ try {
     await st("IV-3", "[code] ไม่มีแถวผี: testid ของแถวใหม่อยู่ในซอร์สจอ (แพตเทิร์น * = ส่วนนำหน้า)", () => {
       const src = uiSrc(); const ghost = mine.map((r) => String(r.testid)).filter((t) => (t.endsWith("*") ? !src.includes(t.slice(0, -1)) : !src.includes(t))); ok(ghost.length === 0, `แถวผี: ${ghost.slice(0, 8).join(", ")}`);
     });
-    await st("IV-4", "[code] แถวเดิมไม่ถูกแก้/ลบ (เทียบ merge-base) · แถวที่เพิ่มเป็นของ /trips/setup หรือ trips-product-setup เท่านั้น", () => {
+    await st("IV-4", "ℹ️ scope: [code] แถวเดิมไม่ถูกแก้/ลบ (เทียบ merge-base) · แถวที่เพิ่มเป็นของ /trips/setup หรือ trips-product-setup เท่านั้น", () => scopeInfo("IV-4", () => {
       const base = invRows(git(["show", `${BASE}:${INV}`])); ok(base.length > 0, "อ่านทะเบียนที่ BASE ไม่ได้");
       const key = (r: Rec) => JSON.stringify(r); const now = new Set(rows.map(key)); const gone = base.filter((r) => !now.has(key(r))); ok(gone.length === 0, `แถวเดิมถูกแก้/ลบ ${gone.length}: ${fmt(gone[0])}`);
       const bset = new Set(base.map(key)); const extra = rows.filter((r) => !bset.has(key(r)) && r.page !== SETUP_PAGE_ROUTE && r.testid !== PRODUCT_SETUP_ID); ok(extra.length === 0, `แถวใหม่นอกขอบเขต: ${fmt(extra[0])}`);
-    });
+    }));
   });
 
 

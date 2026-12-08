@@ -44,6 +44,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import * as FX from "./trips-fixture.mjs";
 import { fromMainMerge } from "./trips-main-merge.mjs";
+import { scopeInfo } from "./trips-scope-info.mjs"; // ข้อขอบเขต → ข้อมูล (ledger/TRIPS-PROCESS-LEAN.md §2 · ledger/wo-notes/trips-scope-cleanup.md)
 import { fromT18Lane, t18ControlOk } from "./trips-lane-t18.mjs"; // ORACLE-EDIT (T1.8a รอบ 6 · รวมเลน): ไฟล์ของใบ T1.8 บนเลน (ในงบของ T1.8) + ไฟล์ข้อสอบ ORACLE-EDIT ของใบ T1.8 ไม่ใช่ของใบนี้
 import { fromW14b2Lane } from "./trips-lane-w14b2.mjs"; import { fromW15Lane } from "./trips-lane-w15.mjs"; /* ORACLE-EDIT W1.5a รอบ 0 (ผู้เขียนข้อสอบ · คู่ fromW14b2Lane): ไฟล์ของใบ W1.5a บนเลน l2 ในงบ §2.1 */ // ORACLE-EDIT W1.4b2 รอบ 6 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ W1.4b2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ W1.4b2 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromT16a2Lane } from "./trips-lane-t16a2.mjs"; // ORACLE-EDIT T1.6a2 (ผู้เขียนข้อสอบ · มติ a2-1 A5): ไฟล์ของใบ T1.6a2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ [a2] ของ T1.6 §1 + A5 เท่านั้น (ตัวควบคุมในตัวช่วย)
@@ -529,11 +530,11 @@ try {
     const r = V(await call("resolveCancelledBooking", tc("oa"), { unitId: uA, bookingId: b.id, expectedVersion: num((await bk(b.id)).version), choice: "REFUND", idempotencyKey: `rs${hex(6)}` }, { now: NOWL }), "resolve REFUND");
     const rq = await reqRow(r.refundRequestId); eq([rq.status, num(rq.amountSatang), asRec(rq.computed)?.path], ["APPROVED", DEP1, "DEPARTURE_CANCEL"], "คำขอ");
   });
-  await st("PC-5", "[code] ตัวช่วยขอบเขต: BASE = merge-base(HEAD, session/trips) มีจริง · session/trips มีไฟล์ T1.6a1 (cancel-departure.ts) · fromMainMerge negative (ไฟล์ของใบ ⇒ false)", () => {
+  await st("PC-5", "ℹ️ scope: [code] ตัวช่วยขอบเขต: BASE = merge-base(HEAD, session/trips) มีจริง · session/trips มีไฟล์ T1.6a1 (cancel-departure.ts) · fromMainMerge negative (ไฟล์ของใบ ⇒ false)", () => scopeInfo("PC-5", () => {
     const base = git(["merge-base", "HEAD", "session/trips"]).trim(); ok(/^[0-9a-f]{40}$/.test(base), `ไม่มี merge-base (${base})`);
     ok(git(["cat-file", "-t", `session/trips:${MOD}cancel-departure.ts`]).trim() === "blob", "session/trips ไม่มี cancel-departure.ts (T1.6a1 ยังไม่รวม?)");
     eq([fromMainMerge(ROOT, F_SVC), fromMainMerge(ROOT, MOD + "refund.ts"), fromMainMerge(ROOT, "ledger/trips-briefs/W1.4b.md")], [false, false, false], "negative");
-  });
+  }));
   await st("PC-6", "[service] ตัวควบคุมพฤติกรรมเดิมของ recordTripPayment (มติ R4-1 ต้องไม่เปลี่ยนเมื่อไม่มีสลิป/เลขซ้ำ): การจองปกติ CONFIRMED · จ่าย 100,000 เลข A ⇒ ok · จ่าย 100,000 เลข B ⇒ ok · paid 200,000 · ส่งคำขอแรกซ้ำคีย์เดิมเนื้อเดิม ⇒ replayed แถวเงินเดิม ไม่มีแถวใหม่", async () => {
     needFix(); await mkDep("d_PC6"); const b = await mkBk("PC6", "d_PC6", { pay: "PAY_LATER", now: NOW0 }); const K = `p${hex(8)}`, A = `PC6 A ${hex(3)}`;
     const v1 = V(await pay(b, 100_000, { ref: A, key: K }), "จ่ายครั้งแรก"); V(await pay(b, 100_000, { ref: `PC6 B ${hex(3)}` }), "จ่ายครั้งที่สอง");
@@ -566,7 +567,7 @@ try {
     let depth = 0; for (let j = open; j < src.length; j++) { const ch = src[j]; if (ch === "{") depth++; else if (ch === "}") { depth--; if (depth === 0) return src.slice(i, j + 1); } }
     return src.slice(i);
   };
-  await st("S-1", `[code] ขอบเขต §1 เทียบ BASE (merge-base กับ session/trips · ไม่นับไฟล์ที่ตรงกับ session/trips · ที่มาจาก main · scratchpad/ ledger/ · ไฟล์ข้อสอบ/ORACLE-EDIT ที่คาด): แตะเฉพาะไฟล์ใหม่ 3 ไฟล์ (≤ 130/430/50 บรรทัด) + ไฟล์เดิม 12 ไฟล์ตามงบ −/+`, () => {
+  await st("S-1", `ℹ️ scope: [code] ขอบเขต §1 เทียบ BASE (merge-base กับ session/trips · ไม่นับไฟล์ที่ตรงกับ session/trips · ที่มาจาก main · scratchpad/ ledger/ · ไฟล์ข้อสอบ/ORACLE-EDIT ที่คาด): แตะเฉพาะไฟล์ใหม่ 3 ไฟล์ (≤ 130/430/50 บรรทัด) + ไฟล์เดิม 12 ไฟล์ตามงบ −/+`, () => scopeInfo("S-1", () => {
     ok(BASE, "ไม่มี BASE"); ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 6)
     const allowed = new Set([...NEW_FILES.map(([f]) => f), ...LIMITED.map(([f]) => f)]);
     const ch = changedVsBase(); const out = ch.filter((f) => !allowed.has(f)); ok(out.length === 0, `แตะนอกขอบเขต: ${out.slice(0, 8).join(", ")}`);
@@ -577,18 +578,18 @@ try {
       const [a, d] = line.split("\t").map(Number); if ((d ?? 0) > maxD || (a ?? 0) > maxA) bad.push(`${f} +${a}/−${d} (ได้ +${maxA}/−${maxD})`);
     }
     ok(bad.length === 0, `เกินงบ: ${bad.join(" · ")}`);
-  });
-  await st("S-2", "[code] ไม่มี migration · ไม่มีคีย์ค่าตั้ง/คีย์สิทธิ์ใหม่: prisma/** · src/lib/core/** ตรงกับ BASE (หรือ session/trips/main)", () => {
+  }));
+  await st("S-2", "ℹ️ scope: [code] ไม่มี migration · ไม่มีคีย์ค่าตั้ง/คีย์สิทธิ์ใหม่: prisma/** · src/lib/core/** ตรงกับ BASE (หรือ session/trips/main)", () => scopeInfo("S-2", () => {
     const ch = changedVsBase().filter((f) => f.startsWith("prisma/") || f.startsWith("src/lib/core/")); ok(ch.length === 0, `แตะ: ${ch.slice(0, 6).join(", ")}`);
-  });
-  await st("S-3", "[code] ห้ามแตะ (§1): capacity*.ts jobs.ts pdpa.ts promo.ts pricing*.ts snapshot.ts products.ts trips-self*.ts · src/lib/staff/** src/lib/payment/** src/app/api/** src/app/book/**/actions.ts · src/components/** src/messages/** · proxy.ts next.config.* · ข้อสอบ/seed/fixture เดิม", () => {
+  }));
+  await st("S-3", "ℹ️ scope: [code] ห้ามแตะ (§1): capacity*.ts jobs.ts pdpa.ts promo.ts pricing*.ts snapshot.ts products.ts trips-self*.ts · src/lib/staff/** src/lib/payment/** src/app/api/** src/app/book/**/actions.ts · src/components/** src/messages/** · proxy.ts next.config.* · ข้อสอบ/seed/fixture เดิม", () => scopeInfo("S-3", () => {
     const re = [/^src\/lib\/modules\/trips\/(capacity[\w-]*|jobs|pdpa|promo|pricing[\w-]*|snapshot|products)\.ts$/, /^src\/lib\/platform\/trips-self[\w-]*\.ts$/, /^src\/lib\/(staff|payment)\//, /^src\/app\/api\//, /^src\/app\/book\/.*actions\.ts$/,
       /^src\/components\//, /^src\/messages\//, /^src\/proxy\.ts$/, /^next\.config\./, /^scripts\/(qc-trips-[\w.]+\.mts|seed-trips[\w.-]*|trips-fixture\.mts|probe-trips[\w.-]*)$/];
     const hit = changedVsBase().filter((f) => re.some((x) => x.test(f))); ok(hit.length === 0, `แตะไฟล์ต้องห้าม: ${hit.slice(0, 6).join(", ")}`);
     eq([oracleEditLinesOnly(["+  const x = 1;"], []), oracleEditLinesOnly(["+ // ORACLE-EDIT W1.4b", "+ y"], []), oracleEditLinesOnly(["+ // W1.4b"], ["-a", "-b"]), oracleEditLinesOnly(["+ // ORACLE-EDIT W1.4b"], []), oracleEditOnly(MOD + "refund.ts"), oracleEditOnly("scripts/trips-fixture.mts")], [false, false, false, true, false, false], "ตัวควบคุม: ตัวยกเว้นข้อสอบเดิมไม่ยกเว้นไฟล์อื่น"); // ORACLE-EDIT W1.4b2 รอบ 6: เดิมตรวจ oracleEditOnly(ไฟล์ข้อสอบนี้) = false — หลังรวม T1.8a BASE = session/trips ไฟล์นี้ต่างแค่บรรทัด ORACLE-EDIT W1.4b2 (ติดป้าย) จึงเป็น true โดยชอบ ⇒ ตรวจตัวตัดสินด้วยบรรทัดสังเคราะห์แทน
-  });
-  await st("S-4", "[code] การแก้ไฟล์เดิมอยู่ในรั้ว `// TRIPS W1.4b ▸ … ◂` (ทุกไฟล์เดิมที่แก้มีรั้วเปิด/ปิด · ทุกบรรทัดที่เพิ่มอยู่ในหรือติดรั้ว) · late-payment-core.ts import ค่าได้เฉพาะ ./money-core (import type ได้) · ไม่มี I/O (prisma/db/fetch)", () => {
-    const bad: string[] = []; const ch = changedVsBase();
+  }));
+  await st("S-4", "[code] การแก้ไฟล์เดิมอยู่ในรั้ว `// TRIPS W1.4b ▸ … ◂` (ทุกไฟล์เดิมที่แก้มีรั้วเปิด/ปิด · ทุกบรรทัดที่เพิ่มอยู่ในหรือติดรั้ว) · late-payment-core.ts import ค่าได้เฉพาะ ./money-core (import type ได้) · ไม่มี I/O (prisma/db/fetch) (แยก scope-cleanup: รั้วเทียบ diff BASE = ℹ️ scope: · กฎ core คงเป็นด่าน)", async () => {
+    await scopeInfo("S-4", () => { const bad: string[] = []; const ch = changedVsBase();
     for (const [f] of LIMITED) {
       if (!ch.includes(f)) continue; const src = read(f);
       if (!/TRIPS W1\.4b\b/.test(src)) { bad.push(`${f} ไม่มีรั้ว TRIPS W1.4b`); continue; }
@@ -599,6 +600,8 @@ try {
       const loose = hunks.filter(([st0, n]) => !Array.from({ length: n }, (_, k) => fenced[st0 - 1 + k]).some(Boolean) && Array.from({ length: n }, (_, k) => lines[st0 - 1 + k] ?? "").some((l) => l.trim()));
       if (loose.length) bad.push(`${f} ก้อนนอกรั้ว ${loose.length} (บรรทัด ${loose.map(([x]) => x).slice(0, 4).join(",")})`);
     }
+    ok(bad.length === 0, bad.join(" · ")); });
+    const bad: string[] = [];
     const core = read(F_CORE); if (!core) bad.push("ยังไม่มี late-payment-core.ts");
     else {
       const imps = [...stripComments(core).matchAll(/^\s*import\s+(type\s+)?[^;]*?from\s+["']([^"']+)["']/gm)].filter((m) => !m[1]).map((m) => m[2]); const other = imps.filter((p) => p !== "./money-core"); if (other.length) bad.push(`core import ค่า ${other.join(",")}`);

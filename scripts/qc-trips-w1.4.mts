@@ -36,6 +36,7 @@ import { fromT16bLane } from "./trips-lane-t16b.mjs"; // ORACLE-EDIT T1.6b1 ร�
 import { fromT19Lane } from "./trips-lane-t19.mjs"; // ORACLE-EDIT T1.9a รอบ 1 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.9a บนเลน l3 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ T1.9 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromA14Lane } from "./trips-lane-a14.mjs"; // ORACLE-EDIT A1.4a1 รอบ 1 (ผู้เขียนข้อสอบ · มติ §11): ไฟล์ของใบ A1.4a1 บนเลน l4 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในตาราง/งบ §5.2 ของ A1.4 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import * as FX from "./trips-fixture.mjs";
+import { scopeInfo } from "./trips-scope-info.mjs"; // ข้อขอบเขต → ข้อมูล (ledger/TRIPS-PROCESS-LEAN.md §2 · ledger/wo-notes/trips-scope-cleanup.md)
 
 const LABEL = "qc-trips-w1.4";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -491,7 +492,7 @@ try {
   const tip = git(["rev-parse", "--verify", "-q", "session/trips"]).trim();
   const same = (f: string) => !!tip && git(["diff", "--name-only", tip, "--", f]).trim() === "" && git(["ls-files", "--others", "--exclude-standard", "--", f]).trim() === "" && git(["ls-files", "--", f]).trim() !== "";
   const limBase = git(["merge-base", "HEAD", "session/trips"]).trim() || BASE_SHA;
-  await st("S-1", `[code] ขอบเขต (เทียบ BASE ${BASE_SHA} · ไม่นับไฟล์ที่ตรงกับ session/trips/มาจาก main · ไม่นับ scratchpad/ ledger/): แตะได้เฉพาะไฟล์ใบสั่ง §3 ตามงบ`, () => {
+  await st("S-1", `ℹ️ scope: [code] ขอบเขต (เทียบ BASE ${BASE_SHA} · ไม่นับไฟล์ที่ตรงกับ session/trips/มาจาก main · ไม่นับ scratchpad/ ledger/): แตะได้เฉพาะไฟล์ใบสั่ง §3 ตามงบ`, () => scopeInfo("S-1", () => {
     const changed = [...new Set([...git(["diff", "--name-only", BASE_SHA, "--", ...FORBIDDEN_PATHS]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", ...FORBIDDEN_PATHS]).split("\n")].filter(Boolean))]
       .filter((f) => !f.startsWith("scratchpad/") && !f.startsWith("ledger/"));
     const bad = changed.filter((f) => !same(f) && !fromMainMerge(ROOT, f) && !changedOnlyByMainMerge(ROOT, BASE_SHA, f) && !t16Allowed(f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f) && !fromW15Lane(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT16bLane(ROOT, f) /* ORACLE-EDIT T1.6b1 รอบ 1 (ข.4) */ && !fromT19Lane(ROOT, f) && !fromA14Lane(ROOT, f)); // ORACLE-EDIT (T1.8a รอบ 3) · ORACLE-EDIT T1.6 (C9): คง t16Allowed คู่กัน (รวมเลน รอบ 4)
@@ -503,17 +504,21 @@ try {
       const add = ns[0] ? Number(ns[0]) : existsSync(join(ROOT, f)) ? read(f).split("\n").length : 0, del = Number(ns[1] || 0);
       ok(del <= maxDel && add <= maxAdd, `${f}: +${add} −${del} (จำกัด −${maxDel} +${maxAdd})`);
     }
-  });
-  await st("S-2", "[code] ไม่มี migration · ไม่มีคีย์ค่าตั้งใหม่ (prisma/ · core/settings ตรงกับ BASE ยกเว้นที่มาจาก main)", () => {
+  }));
+  await st("S-2", "ℹ️ scope: [code] ไม่มี migration · ไม่มีคีย์ค่าตั้งใหม่ (prisma/ · core/settings ตรงกับ BASE ยกเว้นที่มาจาก main)", () => scopeInfo("S-2", () => {
     const pr = [...new Set([...git(["diff", "--name-only", BASE_SHA, "--", "prisma", "src/lib/core/settings"]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", "prisma", "src/lib/core/settings"]).split("\n")].filter(Boolean))]
       .filter((f) => !fromMainMerge(ROOT, f) && !changedOnlyByMainMerge(ROOT, BASE_SHA, f) && !t16Allowed(f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f) && !fromW15Lane(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f) && !fromA14Lane(ROOT, f)); // ORACLE-EDIT (T1.8a รอบ 3): defs/trips.ts ของ T1.8 (ค่าเริ่ม/writeVia · ไม่มีคีย์ใหม่) · ORACLE-EDIT T1.6 (C9): คง t16Allowed คู่กัน (รวมเลน รอบ 4)
     ok(t18ControlOk(ROOT), "ตัวควบคุม T1.8");
     ok(pr.length === 0, `แตะ: ${pr.slice(0, 4).join(", ")}`);
-  });
-  await st("S-3", "[code] ไม่มี server action ใหม่: src/app/book/**/actions.ts ตรงกับ session/trips · ไฟล์ใหม่ใต้ /book ไม่มี 'use server'", () => {
-    for (const f of walk("src/app/book").filter((x) => /actions\.ts$/.test(x))) ok(same(f), `${f} เปลี่ยน`);
-    const fresh = git(["ls-files", "--others", "--exclude-standard", "--", "src/app/book", "src/components/book"]).split("\n").filter(Boolean);
-    ok(!fresh.some((f) => /["']use server["']/.test(read(f))), "ไฟล์ใหม่มี 'use server'");
+  }));
+  await st("S-3", "[code] ไม่มี server action ใหม่: src/app/book/**/actions.ts ตรงกับ session/trips · ไฟล์ใหม่ใต้ /book ไม่มี 'use server' (ℹ️ scope: ส่วนเทียบ session/trips/untracked เป็นข้อมูล · กฎคงที่: ไฟล์ของใบ W1.4a ไม่มี 'use server')", async () => {
+    // แยก (scope-cleanup 8 ธ.ค.): กฎจริง = ไฟล์ของใบเองไม่ประกาศ server action — ตรวจสถานะปัจจุบันของรายการไฟล์ตายตัว
+    for (const f of [PCORE, PSVC, BCORE, PUBMOD, COMP_FULL, COMP_PROD, COMP_RES]) ok(!/["']use server["']/.test(stripComments(read(f))), `${f} มี 'use server'`);
+    await scopeInfo("S-3", () => {
+      for (const f of walk("src/app/book").filter((x) => /actions\.ts$/.test(x))) ok(same(f), `${f} เปลี่ยน`);
+      const fresh = git(["ls-files", "--others", "--exclude-standard", "--", "src/app/book", "src/components/book"]).split("\n").filter(Boolean);
+      ok(!fresh.some((f) => /["']use server["']/.test(read(f))), "ไฟล์ใหม่มี 'use server'");
+    });
   });
   await st("S-4", "[code] ไม่มีหน้าใดใต้ src/app/book ตั้ง metadata referrer \"no-referrer\" (บทเรียน W1.3a V1) · หน้า t/ และ my/ ยัง force-dynamic", () => {
     const pages = walk("src/app/book").filter((f) => /\/(page|layout)\.tsx?$/.test(f));
@@ -537,17 +542,23 @@ try {
       ok(!/:\s*any\b|<any>|\bas any\b|@ts-ignore|@ts-expect-error|eslint-disable/.test(read(f)), `${f}: any/ธงปิดตัวตรวจ`);
     }
   });
-  await st("S-7", "[code] W1.4a อ่านอย่างเดียว: บรรทัดที่เพิ่มใน src/ ไม่มีคำสั่งเขียน (INSERT/UPDATE/DELETE · .create/.update/.upsert/.delete · emitOutbox · audit) และไม่เรียกบริการเขียนของ trips", () => {
+  await st("S-7", "[code] W1.4a อ่านอย่างเดียว: บรรทัดที่เพิ่มใน src/ ไม่มีคำสั่งเขียน (INSERT/UPDATE/DELETE · .create/.update/.upsert/.delete · emitOutbox · audit) และไม่เรียกบริการเขียนของ trips (แยก scope-cleanup: กฎจริงตรวจทั้งไฟล์ของใบที่อ่านอย่างเดียวตามรายการตายตัว · ส่วน diff เทียบ merge-base เป็น ℹ️ scope:)", async () => {
     const t16Only = git(["diff", "--name-only", limBase, "--", "src"]).split("\n").filter((f) => f && ((t16Allowed(f) && !LIMITED.some(([x]) => x === f)) || fromT16a2Lane(ROOT, f))); // ORACLE-EDIT T1.6a2 รอบ 3: ไฟล์ของ a2 บนเลนในงบ [a2] (ทางเขียนของใบนั้นเอง · ตัวช่วยมีตัวควบคุม) ไม่นับ // ORACLE-EDIT T1.6 (C9 · ถดถอยเลน 30 พ.ย.): ไฟล์ที่ T1.6a1 แก้ตามงบ (ทางเขียนของใบนั้นเอง) ไม่นับ · ไฟล์ที่ W1.4a แก้ด้วย (LIMITED) ยังตรวจทั้งไฟล์
     const t19Only = git(["diff", "--name-only", limBase, "--", "src"]).split("\n").filter((f) => f && (fromT19Lane(ROOT, f) || fromA14Lane(ROOT, f) || fromT16bLane(ROOT, f) /* ORACLE-EDIT T1.6b2 รอบ 1 (ถดถอยเลน · §9 ORACLE-EDIT ที่คาด): ไฟล์ของ T1.6b2 ในงบ b2 */) && !LIMITED.some(([x]) => x === f)); // ORACLE-EDIT T1.9a รอบ 2 (ถดถอยเลน): ไฟล์ของใบ T1.9a บนเลน l3 (ทางเขียนของตัวช่วยเอง · ในงบ §2 ของ T1.9) ไม่นับ
-    const d = git(["diff", "-U0", limBase, "--", "src", ...t16Only.map((f) => `:(exclude)${f}`), ...t19Only.map((f) => `:(exclude)${f}`)]).split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++"));
+    const d = () => git(["diff", "-U0", limBase, "--", "src", ...t16Only.map((f) => `:(exclude)${f}`), ...t19Only.map((f) => `:(exclude)${f}`)]).split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++"));
     const W15_HDR_DEL = /^\+\s*\w+\.delete\(\s*["']x-shark-book-locale["']\s*\);?\s*$/; // ORACLE-EDIT W1.5a รอบ 1 (ผู้เขียนข้อสอบ · คู่ w1.5a S-8): ลบหัวคำขอภายในใน src/proxy.ts (Headers.delete) ไม่ใช่การเขียนฐาน — บรรทัดรูปนี้ตรงตัวเท่านั้น
     const W15B_HMAC = /\bcreateHmac\(\s*"sha256"\s*,\s*\w+\s*\)\.update\(/g; // ORACLE-EDIT W1.5b มติรอบ 9: createHmac("sha256", key).update( ของ bookLiveSig ไม่ใช่การเขียนฐาน — ตัดเฉพาะรูปนี้ตรงตัวออกก่อนตรวจ · .update( อื่นในบรรทัดเดียวกัน/บรรทัดอื่นยังแดง
     const isWrite = (l0: string) => { const l = l0.replace(W15B_HMAC, "createHmac(/*W15B*/)"); return !W15_HDR_DEL.test(l) && /\b(INSERT|UPDATE|DELETE)\b|\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|emitOutbox|audit[A-Z]\w*\(|holdTrips|confirmTrips|bookTripsNow|recordTripPayment|cancelTripBooking|joinWaitlist/.test(l); }; // W1.5a · W1.5b
     eq([isWrite(`+  headers.delete("x-shark-book-locale");`), isWrite(`+  await prisma.tripBooking.delete({ where });`), isWrite(`+  headers.delete("x-shark-book-locale"); await db.tripHold.delete({ where });`), isWrite(`+  h.delete("x-other");`)], [false, true, true, true], "ตัวควบคุมตัวจับการเขียน (W1.5a)");
     eq([isWrite(`+  return createHmac("sha256", secret).update(\`trips.book.live.v1:\${x}\`).digest("base64url").slice(0, 22);`), isWrite(`+  return createHmac("sha256", secret).update(x).digest("hex"); await prisma.tripHold.update({ where });`), isWrite(`+  hash.update(x);`), isWrite(`+  await db.tripProduct.update({ where, data });`), isWrite(`+  createHmac("sha256", s); x.update(y);`)], [false, true, true, true, true], "ตัวควบคุมตัวจับการเขียน (W1.5b HMAC)");
-    const bad = d.filter(isWrite); // W1.5a
-    ok(bad.length === 0, `มีบรรทัดเขียน: ${bad.slice(0, 2).join(" | ").slice(0, 200)}`);
+    // กฎจริง (สถานะปัจจุบัน): ไฟล์อ่านอย่างเดียวของ W1.4a ไม่มีคำสั่งเขียนเลยทั้งไฟล์ (ตัดคอมเมนต์ก่อน) — trips-public.ts (TripLinkStat ของใบหลัง) และ trips-book.ts (ทางถือที่ของ W1.2) ไม่อยู่ในรายการเพราะเป็นทางเขียนโดยชอบของใบอื่น
+    const RO_FILES = [PCORE, BCORE, PUBMOD, COMP_FULL, COMP_PROD, COMP_RES];
+    const roBad = RO_FILES.flatMap((f) => { const s = read(f); ok(s, `ไม่มี ${f}`); return stripComments(s).split("\n").map((l) => `+${l}`).filter(isWrite).map((l) => `${f}: ${l.trim()}`); });
+    ok(roBad.length === 0, `มีบรรทัดเขียน: ${roBad.slice(0, 2).join(" | ").slice(0, 200)}`);
+    await scopeInfo("S-7", () => {
+      const bad = d().filter(isWrite); // W1.5a
+      ok(bad.length === 0, `มีบรรทัดเขียน (เทียบ merge-base): ${bad.slice(0, 2).join(" | ").slice(0, 200)}`);
+    });
   });
   const th = (() => { try { return JSON.parse(read(MSG_TH)) as Rec; } catch { return {}; } })(), en = (() => { try { return JSON.parse(read(MSG_EN)) as Rec; } catch { return {}; } })();
   const flat = (o: unknown, pre = "", out: Record<string, unknown> = {}): Record<string, unknown> => { const r = asRec(o); if (!r) return out; for (const [k, v] of Object.entries(r)) { if (asRec(v)) flat(v, `${pre}${k}.`, out); else out[`${pre}${k}`] = v; } return out; };

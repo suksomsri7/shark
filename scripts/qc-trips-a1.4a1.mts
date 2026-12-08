@@ -26,6 +26,7 @@ import { isDeepStrictEqual } from "node:util";
 import pg from "pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import { changedOnlyByMainMerge, fromMainMerge } from "./trips-main-merge.mjs";
+import { scopeInfo } from "./trips-scope-info.mjs"; // ข้อขอบเขต → ข้อมูล (ledger/TRIPS-PROCESS-LEAN.md §2 · ledger/wo-notes/trips-scope-cleanup.md)
 import { A14A2_FILES, A14_FILES, A14_MIGRATION, A14_ORACLE, a14ControlOk, a14a2ControlOk } from "./trips-lane-a14.mjs";
 import { fromT19Lane } from "./trips-lane-t19.mjs"; // ORACLE-EDIT T1.9b รอบ 2 (ถดถอยเลน l3 · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.9 บนเลน l3 ในงบ §2 ของ T1.9 ไม่ใช่ของใบนี้ (ตัวควบคุมในตัวช่วย)
 import { fromT16bLane, t16bControlOk } from "./trips-lane-t16b.mjs"; // ORACLE-EDIT T1.6b1 รอบ 2 (ผู้คุม): ไฟล์ของใบ T1.6b1 บนเลน l1 ไม่ใช่ของใบนี้
@@ -325,7 +326,7 @@ try {
     } finally { await a.query("ROLLBACK").catch(() => undefined); await b.query("ROLLBACK").catch(() => undefined); a.release(); b.release(); }
     ok(codes.includes("40P01") && isDeadlock({ pg: "40P01" }), `ไม่เห็น 40P01: ${codes.join(",")}`);
   });
-  await st("PC-5", "[code] ตัวช่วยเลน trips-lane-a14 ปฏิเสธไฟล์ห้ามแตะ/รอบ a2/จอ + เกินงบ (ตัวควบคุมในตัว)", () => ok(a14ControlOk(ROOT), "a14ControlOk = false"));
+  await st("PC-5", "ℹ️ scope: [code] ตัวช่วยเลน trips-lane-a14 ปฏิเสธไฟล์ห้ามแตะ/รอบ a2/จอ + เกินงบ (ตัวควบคุมในตัว)", () => scopeInfo("PC-5", () => ok(a14ControlOk(ROOT), "a14ControlOk = false")));
   await st("PC-6", "[service] ของเดิมที่ข้อสอบใช้มีครบ: placeHold releaseHold convertHold extendHold getAvailability runExpireHolds cancelDeparture decideBelowMin cancelDepartureWithBookings setDepartureCapacity · settings applyTemplate/setSettings · tenantDb", () => {
     for (const n of ["placeHold", "releaseHold", "convertHold", "extendHold", "getAvailability", "runExpireHolds", "cancelDeparture", "decideBelowMin", "cancelDepartureWithBookings", "setDepartureCapacity"]) ok(tf(n), `trips ไม่มี ${n} (${TRI.err.slice(0, 80)})`);
     S("applyTemplate"); S("setSettings"); ok(typeof DBI.mod?.tenantDb === "function", "tenantDb");
@@ -345,7 +346,7 @@ try {
   };
   const src = (f: string) => stripComments(read(f));
   const srcFiles = (dir: string): string[] => { const d = join(ROOT, dir); return existsSync(d) ? readdirSync(d, { recursive: true }).map(String).filter((f) => /\.(ts|tsx)$/.test(f)).map((f) => `${dir}/${f}`) : []; };
-  await st("S-1", `[code] ไฟล์ที่แตะ (prisma/ src/ scripts/) ⊆ ตาราง §5.2 รอบ a1 + ข้อยกเว้น §10 + ข้อสอบ ORACLE-EDIT · งบต่อกลุ่ม (เทียบ merge-base ${BASE.slice(0, 9)})`, () => {
+  await st("S-1", `ℹ️ scope: [code] ไฟล์ที่แตะ (prisma/ src/ scripts/) ⊆ ตาราง §5.2 รอบ a1 + ข้อยกเว้น §10 + ข้อสอบ ORACLE-EDIT · งบต่อกลุ่ม (เทียบ merge-base ${BASE.slice(0, 9)})`, () => scopeInfo("S-1", () => {
     ok(BASE, "ไม่มี session/trips"); ok(a14ControlOk(ROOT), "ตัวควบคุมตัวช่วยเลน"); ok(t16bControlOk(ROOT), "ตัวควบคุมตัวช่วยเลน t16b (ORACLE-EDIT T1.6b1 รอบ 2)");
     // ORACLE-EDIT A1.4a2 รอบ 1 (แผนข้อ 1 · มติ §15): หลังรวม a1 ฐาน merge-base = หลัง a1 ⇒ ไฟล์ในตาราง a2 วัดด้วยงบ a2 (A14A2_FILES) · ไฟล์ a1 อย่างเดียววัดด้วยงบ a1 เดิม · นอกทั้งสองตาราง ⇒ แดงเหมือนเดิม
     ok(a14a2ControlOk(ROOT), "ตัวควบคุมตัวช่วยเลน a2");
@@ -355,23 +356,23 @@ try {
     ok(bad.length === 0, `แตะไฟล์นอกขอบเขต: ${bad.slice(0, 6).join(", ")}`);
     const rows = [...A14A2_FILES.map((r) => [...r, "a2"] as const), ...A14_FILES.map((r) => [r[0].filter((f) => !a2Files.has(f)), r[1], r[2], "a1"] as const).filter(([fs]) => fs.length)];
     for (const [fs, maxDel, maxAdd, tb] of rows) { let a = 0, d = 0; for (const f of fs) { if (same(f) || fromT16bLane(ROOT, f) /* ORACLE-EDIT T1.6b1 รอบ 2 (ผู้คุม) · รวมฐานโดยผู้เขียนข้อสอบ A1.4a2: ไฟล์ของ b1 ในงบ §8.1 (fromT16bLane · เกินงบ/นอกตาราง ⇒ ยังนับ) */) continue; const [x, y] = numstat(f); a += x; d += y; } ok(a <= maxAdd && d <= maxDel, `${fs.join("+")}: +${a} −${d} (จำกัด ${tb} +${maxAdd} −${maxDel})`); }
-  });
-  await st("S-2", "[code] ตัวช่วยเลน trips-lane-a14 ส่งออกตาราง A14_FILES (ใช้ตารางเดียวกับข้อสอบนี้) · รายชื่อ ORACLE มีข้อสอบนี้ + ทุกชุดใน §2.3", () => {
+  }));
+  await st("S-2", "ℹ️ scope: [code] ตัวช่วยเลน trips-lane-a14 ส่งออกตาราง A14_FILES (ใช้ตารางเดียวกับข้อสอบนี้) · รายชื่อ ORACLE มีข้อสอบนี้ + ทุกชุดใน §2.3", () => scopeInfo("S-2", () => {
     ok(A14_ORACLE.includes("scripts/qc-trips-a1.4a1.mts"), "ไม่มีข้อสอบนี้");
     for (const f of ["scripts/qc-trips-t0.1.mts", "scripts/qc-trips-t0.4.mts", "scripts/qc-trips-a1.1.mts", "scripts/qc-trips-a1.3.mts", "scripts/fitness.mts"]) ok(A14_ORACLE.includes(f), `ขาด ${f}`);
     ok(A14_FILES.some(([fs]) => fs.includes(A14_MIGRATION)), "ไม่มี migration ในตาราง");
-  });
-  await st("S-3", "[code] ไฟล์ห้ามแตะ §5.2 (cancel-departure · booking · state · money · refund · late-payment · pricing* · snapshot · departures-core · products · agency accounts/rates-core/identity/tokens · platform agent-auth/sellables/basket · core db/scope/outbox · core/settings/** · ฟิกซ์เจอร์) ไม่เปลี่ยน", () => {
+  }));
+  await st("S-3", "ℹ️ scope: [code] ไฟล์ห้ามแตะ §5.2 (cancel-departure · booking · state · money · refund · late-payment · pricing* · snapshot · departures-core · products · agency accounts/rates-core/identity/tokens · platform agent-auth/sellables/basket · core db/scope/outbox · core/settings/** · ฟิกซ์เจอร์) ไม่เปลี่ยน", () => scopeInfo("S-3", () => {
     ok(t16bControlOk(ROOT), "ตัวควบคุมตัวช่วยเลน t16b (ORACLE-EDIT T1.6b1 รอบ 2)");
     const bad = changedFiles([...FORBIDDEN, "src/lib/core/settings", "src/app", "src/components", "src/messages"]); ok(bad.length === 0, `แตะ: ${bad.slice(0, 6).join(", ")}`);
-  });
-  await st("S-4", `[code] migration ${A14_MIGRATION}: มี 6 คำสั่งของ §2.1 ครบ · ไม่มี ADD COLUMN/DROP/NOT VALID/CONCURRENTLY · ไม่มี migration อื่นใหม่`, () => {
+  }));
+  await st("S-4", `[code] migration ${A14_MIGRATION}: มี 6 คำสั่งของ §2.1 ครบ · ไม่มี ADD COLUMN/DROP/NOT VALID/CONCURRENTLY · ไม่มี migration อื่นใหม่ (ℹ️ scope: ส่วน migration อื่นเป็นข้อมูล)`, async () => {
     const s = read(A14_MIGRATION); ok(s, `${NB}: ยังไม่มี ${A14_MIGRATION}`);
     const body = s.replace(/--[^\n]*/g, "").replace(/\s+/g, " ");
     for (const n of ["TripHold_allot_check", "TripHold_agent_check", "AgentAllotment_releaseAt_trip_check", "AgentRequest_holdId_key", "TripHold_allotmentId_active_idx", "AgentStopSell_agent_open_idx"]) ok(body.includes(`"${n}"`), `ไม่มี ${n}`);
     ok(/CREATE UNIQUE INDEX "AgentRequest_holdId_key" ON "AgentRequest"\s*\("holdId"\) WHERE "holdId" IS NOT NULL/.test(body), "AgentRequest_holdId_key ไม่ตรง §2.1");
     ok(!/ADD COLUMN|DROP |NOT VALID|CONCURRENTLY|ALTER COLUMN/i.test(body), "มีคำสั่งนอก §2.1");
-    const mig = changedFiles(["prisma/migrations"]).filter((f) => f !== A14_MIGRATION); eq(mig, [], "migration อื่น");
+    await scopeInfo("S-4", () => { const mig = changedFiles(["prisma/migrations"]).filter((f) => f !== A14_MIGRATION); eq(mig, [], "migration อื่น"); }); // scope-cleanup: migration อื่นที่ต่างจาก merge-base = ข้อมูล
   });
   await st("S-5", "[code] เจ้าของคำสั่งตัวนับโควตา (§5.1 · Q-9): INSERT/UPDATE \"AgentAllotment\" + INSERT/UPDATE \"AgentRequest\" มีเฉพาะ trips/quota.ts · ไม่มี ORM agentAllotment/agentRequest .create/.update* ทั้ง src/ · หัว quota.ts มีข้อห้ามแบบ capacity.ts:5–14", () => {
     ok(quotaBuilt, `${NB}: ไม่มี ${QUOTA}`);

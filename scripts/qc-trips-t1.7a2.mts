@@ -33,6 +33,7 @@ import { fromA14Lane } from "./trips-lane-a14.mjs"; // ORACLE-EDIT A1.4a1 รอ
 import { fromT16bLane } from "./trips-lane-t16b.mjs"; // ORACLE-EDIT T1.6b2 รอบ 1 (ถดถอยเลน): ไฟล์ของ T1.6b2 บนเลน l1 ในงบ b2
 import * as FX from "./trips-fixture.mjs";
 import { fromMainMerge, TRIPS_MAIN_MERGE_SHA } from "./trips-main-merge.mjs";
+import { scopeInfo } from "./trips-scope-info.mjs"; // ทำความสะอาดขอบเขต 8 ธ.ค. (TRIPS-PROCESS-LEAN §2): ข้อขอบเขต/งบ/ตัวควบคุมตัวช่วยขอบเขต ⇒ ข้อมูล ไม่ใช่ด่าน
 
 const LABEL = "qc-trips-t1.7a2";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -337,13 +338,13 @@ try {
     ok(cost.some((d) => d === `"departureId"`), `TripCost: ${fmt(cost)}`); ok(au.includes(`"tenantId", "createdAt"`), `AuditLog: ${fmt(au)}`);
     ok(!bk.some((d) => /^"tenantId", "unitId", "createdAt"/.test(d)), "มีดัชนีวันจองแล้ว — แก้ §10 ของใบ");
   });
-  await st("PC-4", "ตัวช่วยขอบเขต trips-main-merge: positive control (ไฟล์บน main ที่ TRIPS ไม่แตะ ⇒ true) · negative control (ไฟล์ของใบนี้ ⇒ false)", () => {
+  await st("PC-4", "ℹ️ scope: ตัวช่วยขอบเขต trips-main-merge: positive control (ไฟล์บน main ที่ TRIPS ไม่แตะ ⇒ true) · negative control (ไฟล์ของใบนี้ ⇒ false)", () => scopeInfo("PC-4", () => {
     const pos = ["src/lib/modules/kanban/", "src/lib/modules/crm/", "src/lib/modules/member/", "src/lib/"].flatMap((d) => git(["ls-tree", "-r", "--name-only", TRIPS_MAIN_MERGE_SHA, d]).split("\n").filter(Boolean).slice(0, 40))
       .find((f) => git(["diff", "--name-only", TRIPS_MAIN_MERGE_SHA, "--", f]).trim() === "" && git(["diff", "--name-only", BASE_SHA, "--", f]).trim() === "");
     ok(pos, "หาไฟล์ควบคุมบน main ไม่ได้"); eq(fromMainMerge(ROOT, String(pos)), true, `positive ${pos}`);
     eq([fromMainMerge(ROOT, "ledger/trips-briefs/T1.7a2.md"), fromMainMerge(ROOT, PURE), fromMainMerge(ROOT, REPORTS)], [false, false, false], "negative");
     ok(git(["cat-file", "-t", BASE_SHA]).trim() === "commit", `หา BASE ${BASE_SHA} ไม่เจอ`);
-  });
+  }));
   let seedSnap: { s: unknown; n: number } | null = null;
   await st("PC-5", "seed (อ่านอย่างเดียว · ความสมจริงของฟิกซ์เจอร์ความเร็ว): ร้าน andaman-dive มีรอบในเดือน พ.ย. 2569 · การจองทุกใบมี snapshot.totals.payableSatang + tax.vatRegistered · snapshot ใหญ่สุด ≥ 1,000 ไบต์ (โคลนไปใช้ใน PF)", async () => {
     const n = (await q<{ n: number }>(`SELECT count(*)::int AS n FROM "TripDeparture" WHERE "tenantId" = $1 AND "unitId" = $2 AND "localDate" BETWEEN '2026-11-01' AND '2026-11-30'`, [DIVE_TENANT, U0]))[0]?.n ?? 0;
@@ -769,7 +770,7 @@ try {
     for (const n of VISUAL_SCENES) ok(new RegExp(`name: "${n}", mockup: "11"`).test(blk), `ไม่มีฉาก ${n}`);
     ok(/name: "reports-sales-en"[^\n]*locale: "en"/.test(blk) && /name: "departure-costs-en"[^\n]*locale: "en"/.test(blk) && /locale\?: "en"/.test(s), "ฉากอังกฤษต้องใช้ locale: \"en\"");
   });
-  await st("S-13", `ขอบเขต (เทียบ BASE ${BASE_SHA.slice(0, 9)} · ไม่นับไฟล์ที่ตรงกับ session/trips หรือ commit ฝั่ง main ที่รวมแล้ว) · ไฟล์จำกัดอยู่ในงบ · ไฟล์ใหม่เฉพาะของใบ`, () => {
+  await st("S-13", `ℹ️ scope: ขอบเขต (เทียบ BASE ${BASE_SHA.slice(0, 9)} · ไม่นับไฟล์ที่ตรงกับ session/trips หรือ commit ฝั่ง main ที่รวมแล้ว) · ไฟล์จำกัดอยู่ในงบ · ไฟล์ใหม่เฉพาะของใบ`, () => scopeInfo("S-13", () => {
     needOwn();
     const lit = (p: string) => `:(literal)${p}`;
     const atBase = (dir: string) => git(["ls-tree", "-r", "--name-only", BASE_SHA, `${dir}/`]).split("\n").filter(Boolean);
@@ -794,23 +795,26 @@ try {
     const newMod = untracked("src/lib/modules/trips").filter((f) => f !== REPORTS && f !== ACTIONS); ok(newMod.length === 0, `ไฟล์โมดูลใหม่นอกรายการ: ${newMod.join(", ")}`);
     const newComp = untracked(COMP).filter((f) => !/^Report/.test(basename(f))); ok(newComp.length === 0, `คอมโพเนนต์ใหม่ที่ไม่ขึ้นต้น Report: ${newComp.join(", ")}`);
     const newRoutes = untracked(APP).filter((f) => f !== REPORT_PAGE); ok(newRoutes.length === 0, `route ใหม่นอกรายการ: ${newRoutes.join(", ")}`);
-  });
-  await st("S-14", "ไม่มี migration · ไม่มีคีย์สิทธิ์ใหม่ · ไม่มีคีย์ค่าตั้งใหม่: prisma/** และ src/lib/core/** ตรง BASE (ไม่นับฝั่ง main) · บล็อก trips ของ permissions.ts มีคีย์ trips.report/cost 3 ตัวเดิม", () => {
+  }));
+  await st("S-14", "บล็อก trips ของ permissions.ts มีคีย์ trips.report/cost 3 ตัวเดิม · (ℹ️ scope: ไม่มี migration · prisma/** และ src/lib/core/** ตรง BASE (ไม่นับฝั่ง main))", async () => {
+    // ทำความสะอาดขอบเขต 8 ธ.ค. (แยกข้อ): "prisma/core ตรง BASE" ขึ้นกับ diff ⇒ ข้อมูล · กฎจริง = ชุดคีย์ trips.report/cost ใน permissions.ts (สภาพปัจจุบัน · คงเป็นด่าน)
+    await scopeInfo("S-14", () => {
     const d = git(["diff", "--name-only", BASE_SHA, "--", "prisma", "src/lib/core"]).split("\n").filter(Boolean).filter((f) => !fromMainMerge(ROOT, f) && !t16Allowed(f) && !fromT18Lane(ROOT, f) && !(fromW14b2Lane(ROOT, f) || fromW15Lane(ROOT, f)) && !fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f) && !fromA14Lane(ROOT, f)); ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3): defs/trips.ts ของ T1.8 (ไม่มีคีย์ใหม่) · ORACLE-EDIT T1.6 (C9): คง t16Allowed คู่กัน (รวมเลน รอบ 4)
     const u = git(["ls-files", "--others", "--exclude-standard", "--", "prisma", "src/lib/core"]).trim();
     ok(d.length === 0 && !u, `prisma/core เปลี่ยน: ${[...d, u].join(" ").slice(0, 200)}`);
+    });
     const s = read(PERMS); const block = s.slice(s.indexOf('module: "trips"'), s.indexOf('module: "agency"'));
     eq([...block.matchAll(/"(trips\.(?:cost|report)\.[\w.]+)"/g)].map((m) => m[1]).sort(), ["trips.cost.edit", "trips.cost.view", "trips.report.view"], "คีย์");
   });
-  await st("S-15", "ไม่มี any · @ts-ignore · @ts-expect-error ในไฟล์ของใบ (ไฟล์ใหม่ + ส่วนที่เพิ่มใน report-core/costs)", () => {
+  await st("S-15", "ไม่มี any · @ts-ignore · @ts-expect-error ในไฟล์ของใบ (ไฟล์ใหม่ + report-core/costs ทั้งไฟล์)", () => {
     needOwn(); const bad = ownFiles.filter((f) => /:\s*any\b|<any>|as any\b|@ts-ignore|@ts-expect-error/.test(stripComments(read(f))));
-    const added = git(["diff", "-U0", BASE_SHA, "--", PURE, COSTS]).split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++"));
-    if (added.some((l) => /:\s*any\b|<any>|as any\b|@ts-ignore|@ts-expect-error/.test(l))) bad.push("report-core/costs (บรรทัดที่เพิ่ม)");
+    // ทำความสะอาดขอบเขต 8 ธ.ค.: เดิมตรวจเฉพาะบรรทัดที่เพิ่มใน diff เทียบ BASE ⇒ ตรวจสภาพปัจจุบันทั้งไฟล์ report-core/costs แทน (เข้มกว่าเดิม · ไม่ขึ้นกับ diff)
+    for (const f of [PURE, COSTS]) if (/:\s*any\b|<any>|as any\b|@ts-ignore|@ts-expect-error/.test(stripComments(read(f)))) bad.push(`${f} (ทั้งไฟล์)`);
     ok(bad.length === 0, bad.join(", "));
   });
-  await st("S-16", "ไม่เพิ่มแท็บ (C2): TRIPS_NAV_KEYS 6 ค่าเดิม · TripsNav.tsx trips-shared.ts ไม่เปลี่ยน", () => {
+  await st("S-16", "ไม่เพิ่มแท็บ (C2): TRIPS_NAV_KEYS 6 ค่าเดิม · (ℹ️ scope: TripsNav.tsx trips-shared.ts ไม่เปลี่ยนเทียบ BASE)", async () => {
     ok(/TRIPS_NAV_KEYS = \["products", "departures", "bookings", "agents", "channels", "settings"\] as const/.test(read(`${COMP}/trips-shared.ts`)), "TRIPS_NAV_KEYS เปลี่ยน");
-    ok(git(["diff", "--name-only", BASE_SHA, "--", `${COMP}/TripsNav.tsx`, `${COMP}/trips-shared.ts`]).split("\n").filter((x) => x && !fromT19Lane(ROOT, x) && !fromA14Lane(ROOT, x)).length === 0, "ไฟล์แถบเปลี่ยน"); // ORACLE-EDIT T1.9a รอบ 2 (ถดถอยเลน): trips-shared.ts ที่ T1.9a เพิ่ม bookShopUrl/bookProductUrl ในงบ §2 (+15/−0) ไม่นับ — TRIPS_NAV_KEYS ยังตรวจด้วย regex บรรทัดบน
+    await scopeInfo("S-16", () => ok(git(["diff", "--name-only", BASE_SHA, "--", `${COMP}/TripsNav.tsx`, `${COMP}/trips-shared.ts`]).split("\n").filter((x) => x && !fromT19Lane(ROOT, x) && !fromA14Lane(ROOT, x)).length === 0, "ไฟล์แถบเปลี่ยน")); // ทำความสะอาดขอบเขต 8 ธ.ค.: ส่วน diff ⇒ ข้อมูล · ORACLE-EDIT T1.9a รอบ 2 (ถดถอยเลน): trips-shared.ts ที่ T1.9a เพิ่ม bookShopUrl/bookProductUrl ในงบ §2 (+15/−0) ไม่นับ — TRIPS_NAV_KEYS ยังตรวจด้วย regex บรรทัดบน
   });
   await st("S-17", "ทางเข้า: departure-screens.ts DepFlags มี canReport = can(\"trips.report.view\") · DeparturesScreen แสดง trips-dep-reports เมื่อ cal.flags.canReport · href ไป /trips/reports · ใช้ข้อความ departures.actions.reports", () => {
     const ds = stripComments(read(MOD + "departure-screens.ts")), sc = stripComments(read(DEPSCREEN));

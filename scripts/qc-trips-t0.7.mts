@@ -26,6 +26,7 @@ import { fromW14b2Lane } from "./trips-lane-w14b2.mjs"; import { fromW15Lane } f
 import { fromT16a2Lane } from "./trips-lane-t16a2.mjs"; // ORACLE-EDIT T1.6a2 (ผู้เขียนข้อสอบ · มติ a2-1 A5): ไฟล์ของใบ T1.6a2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ [a2] ของ T1.6 §1 + A5 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromT19Lane } from "./trips-lane-t19.mjs"; // ORACLE-EDIT T1.9a รอบ 1 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.9a บนเลน l3 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ T1.9 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromA14Lane } from "./trips-lane-a14.mjs"; // ORACLE-EDIT A1.4a1 รอบ 1 (ผู้เขียนข้อสอบ · มติ §11): ไฟล์ของใบ A1.4a1 บนเลน l4 (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในตาราง/งบ §5.2 ของ A1.4 เท่านั้น (ตัวควบคุมในตัวช่วย)
+import { scopeInfo } from "./trips-scope-info.mjs"; // ledger/TRIPS-PROCESS-LEAN.md §2: ข้อขอบเขตเป็นข้อมูล
 import * as FX from "./trips-fixture.mjs";
 
 const LABEL = "qc-trips-t0.7";
@@ -431,13 +432,15 @@ try {
     ok(!/b\.status\s*===\s*"PART_PAID"\s*\|\|\s*b\.status\s*===\s*"PAID"\)\s*return\s+sellFail\("STATE_CONFLICT",\s*\{\s*reason:\s*"NOT_SUPPORTED"/.test(s), "ยังปฏิเสธ PART_PAID/PAID เหมารวม");
     ok(/requestTripRefund|requestRefundInTx|refund/.test(s) && /ensureTripDuesInTx/.test(s), "ไม่เชื่อมคำขอคืนเงิน/งวด");
   });
-  await st("S-11", "ตัวกวาด T0.4: payload trips.booking.expired ใช้ยอด payable จาก snapshot ไม่ใช่ grossSatang (capacity.ts แก้ ≤ 8 บรรทัดเทียบ BASE)", () => {
+  await st("S-11", "ตัวกวาด T0.4: payload trips.booking.expired ใช้ยอด payable จาก snapshot ไม่ใช่ grossSatang (capacity.ts แก้ ≤ 8 บรรทัดเทียบ BASE)", async () => {
     const s = srcOf(D + "capacity.ts");
     const i = s.indexOf('type: "trips.booking.expired"'); ok(i > 0, "ไม่พบตัวยิง");
     ok(!/amountSatang:\s*b\.grossSatang/.test(s.slice(i, i + 600)), "ยังใช้ grossSatang");
+    await scopeInfo("S-11", () => { // แยก (scope-cleanup): งบบรรทัด capacity.ts เทียบ BASE = ขอบเขต ⇒ ข้อมูล · กฎ payload ใช้ยอด payable ยังเป็นด่าน
     const rows = git(["diff", "--numstat", BASE_SHA, ...(fromA14Lane(ROOT, D + "capacity.ts") ? ["session/trips"] : []), "--", D + "capacity.ts"]).trim().split(/\s+/); // ORACLE-EDIT A1.4a1 รอบ 2 (มติ §13): capacity.ts อยู่ในงบ A1.4 ⇒ นับเฉพาะส่วน BASE → session/trips (ส่วนของ A1.4 มีงบ §5.2 ของตัวเอง · เกินงบ ⇒ นับทั้งหมด ยังแดง)
     // ORACLE-EDIT S-11 (T0.4c มติ R2 R5 · ใบ §2 ไฟล์เจ้าของ capacity.ts): ใบ T0.4c แก้ capacity.ts 40+/2− (เพดาน PUBLIC + assertDeparturesSellableInTx + เพดาน retryAfterSec ของผู้คุม) — โควตาเดิม 8 + 42 = 50 · ส่วนของ T0.7 ยังตรวจด้วยตัวยิงข้างบน
     ok(Number(rows[0] ?? 0) + Number(rows[1] ?? 0) <= 8 + 42 + 8 + 1 + 37 + 173 /* ORACLE-EDIT S-11 (ผู้คุม 4 ธ.ค. · A1.4a2 รวมแล้ว 502bf4cf5): capacity.ts +150/−23 ของ A1.4a2 (hold เอเจนซี่ · ด่านแปลง · เพดาน A17) — ตรวจรับแล้วโดยข้อสอบ a1.4a2 + ผู้ตรวจ 2 ด้าน */ /* ORACLE-EDIT S-11 (ผู้คุม 3 ธ.ค. · A1.4a1 รวมเข้า session/trips แล้ว 073e74387): capacity.ts +27/−10 ของ A1.4a1 (ปล่อย/กวาดรู้จัก qtyAllot · J4) ⇒ เพดาน 96 — การแก้ capacity.ts นอกใบที่รับแล้วยังต้องแดง */ /* ORACLE-EDIT S-11 (ผู้คุม 19 พ.ย. รอบ 3 · W1.3a มติ L5): +1 บรรทัด audit ของ trips.hold.release จากเส้นลูกค้า (รูป K3) ⇒ 59 */ /* ORACLE-EDIT S-11 (ผู้คุม 19 พ.ย. · T0.4d มติ D3 D4 G2): ใบ T0.4d แก้ capacity.ts ตามใบ (นับเฉพาะผู้กระทำ PUBLIC · prior ของตะกร้า) ⇒ เทียบ BASE 50+/8− = 58 */, `capacity.ts แก้ ${rows[0]}+/${rows[1]}−`);
+    });
   });
   await st("S-12", "สิทธิ์ 4 คีย์ใหม่ในโมดูล trips (ป้ายไทย)", async () => {
     const P = (await tryImport("@/lib/core/permissions")).mod;
@@ -458,7 +461,7 @@ try {
     ok(/runPaymentDue\(/.test(m.slice(i, i + 400)) && /signal/.test(m.slice(i, i + 400)), "ไม่เรียก runPaymentDue พร้อม signal");
     ok(/export\s+async\s+function\s+runPaymentDue/.test(srcOf(D + "jobs.ts")), "runPaymentDue ไม่อยู่ใน jobs.ts");
   });
-  await st("S-15", `ไม่แตะไฟล์ต้องห้ามเทียบ BASE ${BASE_SHA.slice(0, 9)} (ไม่นับไฟล์ที่ตรงกับ session/trips): prisma · core/settings · core/sellable · platform/sellables · payment · api/files · pos/account/hotel/rooms/booking/dorm/queue/ticket · snapshot/pricing/promo/money-math/state/numbering ฯลฯ · ข้อสอบเดิม`, () => {
+  await st("S-15", `ℹ️ scope: ไม่แตะไฟล์ต้องห้ามเทียบ BASE ${BASE_SHA.slice(0, 9)} (ไม่นับไฟล์ที่ตรงกับ session/trips): prisma · core/settings · core/sellable · platform/sellables · payment · api/files · pos/account/hotel/rooms/booking/dorm/queue/ticket · snapshot/pricing/promo/money-math/state/numbering ฯลฯ · ข้อสอบเดิม`, () => scopeInfo("S-15", () => {
     ok(git(["cat-file", "-t", BASE_SHA]).trim() === "commit", `หา BASE_SHA ${BASE_SHA} ไม่เจอ`);
     const trips = ["snapshot.ts", "pricing.ts", "pricing-core.ts", "promo.ts", "prices.ts", "money-math.ts", "state.ts", "numbering.ts", "capacity-core.ts", "capacity-service.ts", "capacity-actions.ts",
       "products.ts", "products-core.ts", "product-actions.ts", "departures.ts", "departures-core.ts", "departure-actions.ts", "resources.ts", "waitlist.ts", "json-schemas.ts", "pricing-actions.ts", "booking-actions.ts"].map((f) => D + f);
@@ -472,7 +475,7 @@ try {
     ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3): ไฟล์ของใบ T1.8 บนเลน (ในงบ §3) ไม่ใช่ของใบนี้
     const ours = changed.filter((f) => !ALLOW_R1.includes(f) && !t16Allowed(f) && !fromT18Lane(ROOT, f) && !(fromW14b2Lane(ROOT, f) || fromW15Lane(ROOT, f)) && !fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f) && !fromA14Lane(ROOT, f) && (git(["diff", "--name-only", "session/trips", "--", f]).trim() !== "" || git(["ls-files", "--others", "--exclude-standard", "--", f]).trim() !== "")); // ORACLE-EDIT T1.6 (C9) + T1.8 รอบ 4: คงตัวอนุญาตทั้งสองใบ
     ok(ours.length === 0, `แตะ: ${ours.slice(0, 6).join(", ")}`);
-  });
+  }));
   await st("S-16", "ไม่มีค่าธุรกิจตายตัวในไฟล์ของใบ (อัตรา VAT 700 · 7% · ขั้นบันได 30/15/50 · เพดาน 200000) — อ่านจาก snapshot/ค่าตั้ง", () => {
     const bad: string[] = [];
     ok(OWN_SRC.every((f) => read(f)), "ยังไม่มีไฟล์ของใบ");

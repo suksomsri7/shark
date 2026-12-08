@@ -36,6 +36,7 @@ import { fromA14Lane } from "./trips-lane-a14.mjs"; // ORACLE-EDIT A1.4a1 รอ
 import { fromT16bLane } from "./trips-lane-t16b.mjs"; // ORACLE-EDIT T1.6b2 รอบ 1 (ถดถอยเลน): ไฟล์ของ T1.6b2 บนเลน l1 ในงบ b2
 import { changedOnlyByMainMerge, fromMainMerge } from "./trips-main-merge.mjs"; // ORACLE-EDIT (ผู้คุม 19 พ.ย.: รวม main) — commit ฝั่ง main ที่รวมเข้ามา อยู่ที่เดียว
 import * as FX from "./trips-fixture.mjs";
+import { scopeInfo } from "./trips-scope-info.mjs"; // ทำความสะอาดขอบเขต 8 ธ.ค. (TRIPS-PROCESS-LEAN §2): ข้อขอบเขต/งบ/เทียบ diff ⇒ ข้อมูล ไม่ใช่ด่าน
 
 const LABEL = "qc-trips-w1.3";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -630,7 +631,7 @@ try {
     ok(!/sendSms|sendEmail|notifyCustomer|pushLine/.test(s), "ใบนี้ไม่ส่งข้อความ");
     ok(!/changeTripBooking|rotate[A-Z]\w*Token|moveBookSelf/.test(s), "K1: ห้ามเลื่อน/ขอลิงก์ใหม่ในใบนี้");
   });
-  await st("S-5", "รั้วบริการ (K1 K2 K5): booking.ts + refund.ts มี publicSelf + tokenHash ในบล็อก TRIPS W1.3 · ตัวช่วย selfReplayOf · ฟังก์ชัน changeImpl ไม่เปลี่ยนจาก BASE · ไม่มี rotateBookingPublicToken · บริการไม่อ่านคำขอ (FormData/headers)", () => {
+  await st("S-5", "รั้วบริการ (K1 K2 K5): booking.ts + refund.ts มี publicSelf + tokenHash ในบล็อก TRIPS W1.3 · ตัวช่วย selfReplayOf · (ℹ️ scope: ฟังก์ชัน changeImpl ไม่เปลี่ยนจาก BASE) · ไม่มี rotateBookingPublicToken · บริการไม่อ่านคำขอ (FormData/headers)", async () => {
     const b = read(BOOKING), r = read(REFUND);
     ok(/publicSelf/.test(b) && /publicSelf/.test(r) && /tokenHash/.test(b), "ไม่มี publicSelf/tokenHash ใน booking.ts/refund.ts");
     ok(/TRIPS W1\.3/.test(b) && /TRIPS W1\.3/.test(r), "การแก้บริการต้องอยู่ในบล็อกรั้ว // TRIPS W1.3 ▸ … ◂");
@@ -641,8 +642,9 @@ try {
       const lines = src.slice(i, j < 0 ? undefined : j).split("\n"); const out: string[] = []; let inFence = false; let t16Skip = false; // ORACLE-EDIT T1.6
       for (const l of lines) { if (inFence) { if (l.includes("◂")) inFence = false; continue; } if (/\/\/ TRIPS W1\.2b ▸/.test(l)) { if (!l.includes("◂")) inFence = true; continue; } if (/^\s*const oldSha\s*=/.test(l)) continue; if (t16Skip) { t16Skip = false; if (/departureCancelKindOf\(/.test(l) && /DEPARTURE_CANCELLED_USE_RESOLVE/.test(l)) continue; } if (/\/\/ TRIPS T1\.6a1 §6 ▸.*◂/.test(l)) { t16Skip = true; continue; } out.push(l); } // ORACLE-EDIT T1.6 (C9): รั้ว §6 ของ T1.6a1 (หมายเหตุ 1 บรรทัด + บรรทัดรั้ว departureCancelKindOf → DEPARTURE_CANCELLED_USE_RESOLVE) ไม่นับ
       return out.join("\n"); };
-    const base = git(["show", `${BASE_SHA}:${BOOKING}`]);
-    ok(body(base) && body(b) === body(base), "K1: changeImpl ต้องไม่เปลี่ยนจาก BASE");
+    // ทำความสะอาดขอบเขต 8 ธ.ค. (แยกข้อ): "changeImpl ตรงกับ BASE ที่ตรึง" ขึ้นกับ diff ⇒ ข้อมูล · กฎจริงของ K1 (ไม่มี rotateBookingPublicToken · รั้ว/ตัวช่วย · ไม่อ่านคำขอ) คงเป็นด่าน
+    await scopeInfo("S-5", () => { const base = git(["show", `${BASE_SHA}:${BOOKING}`]);
+    ok(body(base) && body(b) === body(base), "K1: changeImpl ต้องไม่เปลี่ยนจาก BASE"); });
     ok(!/FormData|next\/headers/.test(stripComments(b) + stripComments(r)), "บริการห้ามอ่านคำขอ");
   });
   await st("S-6", "หน้า my/[token]: force-dynamic · noindex/nofollow · no-referrer (K7 หน้าที่มี g) · ไม่มีคุกกี้ใหม่ · ไม่มี dangerouslySetInnerHTML/fetch · ฟอร์มเป็น <form action={…}> · ไม่มี route/loading/error ใต้ /book", () => {
@@ -683,7 +685,7 @@ try {
       ok(!/@ts-ignore|@ts-expect-error|eslint-disable/.test(read(f)), `${basename(f)} มีธงปิดตัวตรวจ`);
     }
   });
-  await st("S-10", `ขอบเขต (เทียบ BASE ${BASE_SHA} · ไม่นับไฟล์ที่ตรงกับ session/trips · ไม่นับ scratchpad/): ไม่แตะ prisma/proxy/core/i18n/payment/api/(store) · modules/platform นอกไฟล์ของใบ · ข้อสอบเดิม · seed/fixture · ไฟล์จำกัดตามงบ (money.ts ≤ +12/−2 · K3) · ไม่มี migration`, () => {
+  await st("S-10", `ℹ️ scope: ขอบเขต (เทียบ BASE ${BASE_SHA} · ไม่นับไฟล์ที่ตรงกับ session/trips · ไม่นับ scratchpad/): ไม่แตะ prisma/proxy/core/i18n/payment/api/(store) · modules/platform นอกไฟล์ของใบ · ข้อสอบเดิม · seed/fixture · ไฟล์จำกัดตามงบ (money.ts ≤ +12/−2 · K3) · ไม่มี migration`, () => scopeInfo("S-10", () => {
     const tip = git(["rev-parse", "--verify", "-q", "session/trips"]).trim() || git(["rev-parse", "--verify", "-q", "origin/session/trips"]).trim();
     const same = (f: string) => !!tip && git(["ls-files", "--", f]).trim() !== "" && git(["diff", "--name-only", tip, "--", f]).trim() === "";
     const changed = [...new Set([...git(["diff", "--name-only", BASE_SHA, "--", ...FORBIDDEN_PATHS]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", ...FORBIDDEN_PATHS]).split("\n")].filter(Boolean))]
@@ -703,7 +705,7 @@ try {
     // ORACLE-EDIT S-10 (ผู้คุม 19 พ.ย.: รวม main — migration ของ main ไม่ใช่ของใบ): ไฟล์ใต้ prisma ที่ตรงกับ commit ฝั่ง main ที่รวมเข้ามา (fromMainMerge · scripts/trips-main-merge.mts) ไม่นับ · ฝั่ง TRIPS เพิ่ม/แก้ หรือ untracked ใต้ prisma ยังแดง
     const prismaNew = [...new Set([...git(["diff", "--name-only", BASE_SHA, "--", "prisma"]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", "prisma"]).split("\n")].filter(Boolean))].filter((f) => !fromMainMerge(ROOT, f) && !changedOnlyByMainMerge(ROOT, BASE_SHA, f) && !fromA14Lane(ROOT, f) /* ORACLE-EDIT A1.4a1 รอบ 2 (มติ §13): ไฟล์ของ A1.4a1 ในงบ §5.2 (fromA14Lane · เกินงบ/นอกตาราง ⇒ ยังนับ) */ && !t16Allowed(f) /* ORACLE-EDIT T1.6 (C9): migration + trips.prisma ของ T1.6a1 */); // ORACLE-EDIT S-10 (ผู้คุม 26 พ.ย.): ไฟล์ prisma ที่ต่างจาก BASE เพราะการรวม main อย่างเดียว (เช่น core.prisma ที่ TRIPS แก้ก่อน BASE แล้ว main แก้ต่อ) ไม่ใช่ของใบ — แบบเดียวกับ a1.1 M-6
     ok(prismaNew.length === 0, `ใบนี้ไม่มี migration: ${prismaNew.slice(0, 4).join(", ")}`);
-  });
+  }));
   groupLine("S");
 
   // ═══════════════ P. ตัวช่วยบริสุทธิ์ ═══════════════
@@ -1769,15 +1771,18 @@ try {
 
   console.log("\n── L10: หัว HTTP ของ /book/:shop/my/* (next.config headers()) ──");
   // ORACLE-EDIT L10-1 (ผู้คุม 19 พ.ย. · มติ L10 แก้): proxy.ts ใส่ Referrer-Policy ให้ทุกคำตอบอยู่แล้ว (strict-origin-when-cross-origin ⇒ ข้ามโดเมนส่งแค่ origin ไม่มี path/query — token และ g ไม่รั่วออกนอกโดเมน) และจะทับค่าจาก next.config ⇒ ไม่แตะ next.config/proxy · หน้าต้องเป็น dynamic (no-store) · ผู้คุม curl จริงภายหลัง
-  await st("L10-1", "proxy ใส่ Referrer-Policy ทุกคำตอบ (ข้ามโดเมนไม่ส่ง path/query) · หน้า my/[token] เป็น force-dynamic · ใบนี้ไม่แตะ next.config/proxy", () => {
+  await st("L10-1", "proxy ใส่ Referrer-Policy ทุกคำตอบ (ข้ามโดเมนไม่ส่ง path/query) · หน้า my/[token] เป็น force-dynamic · (ℹ️ scope: ใบนี้ไม่แตะ next.config/proxy)", async () => {
     const px = stripComments(read("src/proxy.ts"));
     ok(/headers\.set\(\s*["']Referrer-Policy["']\s*,[^)]*(no-referrer|strict-origin-when-cross-origin)/.test(px), "proxy ไม่ตั้ง Referrer-Policy");
     const pg = read("src/app/book/[shop]/my/[token]/page.tsx");
     ok(/export const dynamic\s*=\s*["']force-dynamic["']/.test(pg), "หน้าไม่ใช่ force-dynamic");
     // ORACLE-EDIT W1.5a รอบ 3 (มติผู้คุมรอบ 5): src/proxy.ts ของใบ W1.5a บนเลน l2 ในงบ §2.1 (fromW15Lane: commit แล้ว · ในตาราง · ในงบ −3/+22) ไม่นับ — next.config ไม่ยกเว้นเลย · proxy นอกงบ/ยังไม่ commit ⇒ ยังแดง
+    // ทำความสะอาดขอบเขต 8 ธ.ค. (แยกข้อ): ตัวควบคุมตัวช่วยเลน W1.5 + "ไม่แตะ next.config/proxy เทียบ session/trips" ⇒ ข้อมูล · Referrer-Policy/force-dynamic (สภาพปัจจุบัน) คงเป็นด่าน
+    await scopeInfo("L10-1", () => {
     const w15Px = (f: string) => f === "src/proxy.ts" && fromW15Lane(ROOT, f);
     ok(!w15Px(NEXT_CONFIG) && !w15Px("next.config.ts") && !w15Px("next.config.mjs") && !w15BudgetOk("src/proxy.ts", 23, 0) && !w15BudgetOk("src/proxy.ts", 0, 4) && w15BudgetOk("src/proxy.ts", 22, 3), "ตัวควบคุม: ยกเว้นเฉพาะ src/proxy.ts ในงบ W1.5a (next.config/เกินงบ ⇒ ต้องไม่ยกเว้น)");
     eq(git(["diff", "--name-only", "session/trips", "--", NEXT_CONFIG, "src/proxy.ts"]).split("\n").filter((f) => f && !w15Px(f)).join(","), "", "แตะ next.config/proxy");
+    });
   });
   groupLine("L10");
 

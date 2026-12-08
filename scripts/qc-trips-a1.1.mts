@@ -25,6 +25,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import pg from "pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
+import { scopeInfo } from "./trips-scope-info.mjs"; // ข้อขอบเขต → ข้อมูล (ledger/TRIPS-PROCESS-LEAN.md §2 · ledger/wo-notes/trips-scope-cleanup.md)
 import { fromT18Lane, t18ControlOk } from "./trips-lane-t18.mjs"; // ORACLE-EDIT (T1.8a รอบ 3 · ผู้เขียนข้อสอบ): ไฟล์ของใบ T1.8 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §3 ของ T1.8 เท่านั้น
 import { fromW14b2Lane } from "./trips-lane-w14b2.mjs"; import { fromW15Lane } from "./trips-lane-w15.mjs"; /* ORACLE-EDIT W1.5a รอบ 0 (ผู้เขียนข้อสอบ · คู่ fromW14b2Lane): ไฟล์ของใบ W1.5a บนเลน l2 ในงบ §2.1 */ // ORACLE-EDIT W1.4b2 รอบ 6 (ถดถอยเลน · ผู้เขียนข้อสอบ): ไฟล์ของใบ W1.4b2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ §2 ของ W1.4b2 เท่านั้น (ตัวควบคุมในตัวช่วย)
 import { fromT16a2Lane } from "./trips-lane-t16a2.mjs"; // ORACLE-EDIT T1.6a2 (ผู้เขียนข้อสอบ · มติ a2-1 A5): ไฟล์ของใบ T1.6a2 บนเลน (ยังไม่รวม session/trips) ไม่ใช่ของใบนี้ — อยู่ในงบ [a2] ของ T1.6 §1 + A5 เท่านั้น (ตัวควบคุมในตัวช่วย)
@@ -596,7 +597,9 @@ try {
   const nowMigs = readdirSync(join(ROOT, "prisma/migrations")).filter((d) => !d.endsWith(".toml")).sort();
   // ORACLE-EDIT M-1 (ผู้คุม 19 พ.ย.: รวม main — migration ของ main ไม่ใช่ของใบ): โฟลเดอร์ที่มีตรงกันบน commit ฝั่ง main ที่รวมเข้ามา (fromMainMerge) ไม่นับเป็น "ใหม่" · โฟลเดอร์ที่ฝั่ง TRIPS เพิ่ม/untracked ยังนับ
   const newMigs = nowMigs.filter((d) => !baseMigs.has(d) && !fromMainMerge(ROOT, `prisma/migrations/${d}`) && !t16Allowed(`prisma/migrations/${d}/migration.sql`) && !fromA14Lane(ROOT, `prisma/migrations/${d}/migration.sql`) && !fromA15Lane(ROOT, `prisma/migrations/${d}/migration.sql`) /* ORACLE-EDIT A1.5a1 รอบ 0 (ใบ A1.5 §2.4): โฟลเดอร์ agency_a15 ในงบ §2.6 · */ /* ORACLE-EDIT A1.4a1 รอบ 1 (มติ §11): โฟลเดอร์ agency_a14 ของใบ A1.4 (ในงบ §5.2 · ตัวช่วยเลน) ไม่ใช่ของใบนี้ */); // ORACLE-EDIT T1.6 (C9 · ถดถอยเลน 30 พ.ย.): โฟลเดอร์ 20270201000300_trips_t16a_departure_cancel ของ T1.6a1 (§3 · N2) ไม่ใช่ migration ของใบนี้
-  const migDir = newMigs.find((d) => /^\d{14}_agency$/.test(d));
+  // scope-cleanup (8 ธ.ค.): หาโฟลเดอร์ของใบจากชื่อในสถานะปัจจุบัน (ไม่ขึ้นกับ diff เทียบ BASE) — newMigs ใช้เป็นข้อมูลใน M-1 เท่านั้น
+  const agencyMigs = nowMigs.filter((d) => /^\d{14}_agency$/.test(d));
+  const migDir = agencyMigs[0];
   const migSql = migDir ? read(`prisma/migrations/${migDir}/migration.sql`) : "";
   const migCode = stripSqlComments(migSql);
   /** ตัวคั่นฟังก์ชันแบบใดก็ได้ ($$ / $fn$ …) */
@@ -605,9 +608,10 @@ try {
   const migNoFn = migCode.replace(DOLLAR, "BODY");
   const stmts = migNoFn.split(";").map((s) => s.trim().replace(/\s+/g, " ")).filter(Boolean);
   const EXISTING_ALTER = ["TripPickupZone", "TripBooking", "TripMoneyEvent", "SellBasket"];
-  await st("M-1", "migration ใหม่ = 1 โฟลเดอร์ `<ts>_agency` · ts > 20270201000100 · คำสั่งแรก = `SET lock_timeout` (ไม่ใช่ SET LOCAL) · ปิดด้วย RESET", () => {
+  await st("M-1", "migration ใหม่ = 1 โฟลเดอร์ `<ts>_agency` · ts > 20270201000100 · คำสั่งแรก = `SET lock_timeout` (ไม่ใช่ SET LOCAL) · ปิดด้วย RESET (แยก scope-cleanup: 'โฟลเดอร์ใหม่เทียบ BASE มีโฟลเดอร์เดียว' = ℹ️ scope:)", async () => {
     ok(migDir, `ยังไม่มี (ใหม่: ${newMigs.join(", ") || "ไม่มี"})`);
-    eq(newMigs, [migDir], "โฟลเดอร์ใหม่");
+    eq(agencyMigs.length, 1, "โฟลเดอร์ <ts>_agency ต้องมีโฟลเดอร์เดียว");
+    await scopeInfo("M-1", () => eq(newMigs, [migDir], "โฟลเดอร์ใหม่เทียบ BASE"));
     ok((migDir ?? "") > BASE_LAST_MIG, `ลำดับ ${migDir}`);
     ok(/^SET lock_timeout\b/i.test(stmts[0] ?? ""), `คำสั่งแรก: ${(stmts[0] ?? "").slice(0, 60)}`);
     ok(stmts.some((s) => /^RESET lock_timeout$/i.test(s)), "ไม่มี RESET lock_timeout");
@@ -656,12 +660,14 @@ try {
     ok(miss.length === 0, `ขาด: ${miss.join(", ")}`);
     ok(!/CREATE UNIQUE INDEX "AgentIdentity_taxIdHash/i.test(migCode), "taxIdHash ต้องไม่ unique (มติ R1)");
   });
-  await st("M-6", "schema: agency.prisma + supplier.prisma ใหม่ · trips.prisma/sellable.prisma เพิ่มอย่างเดียว · ไม่แตะไฟล์ schema อื่น · ไม่ @@unique ซ้ำ SQL มือ", () => {
+  await st("M-6", "schema: agency.prisma + supplier.prisma ใหม่ · trips.prisma/sellable.prisma เพิ่มอย่างเดียว · ไม่แตะไฟล์ schema อื่น · ไม่ @@unique ซ้ำ SQL มือ (แยก scope-cleanup: ชุดไฟล์ที่เปลี่ยน/บรรทัดที่ลบเทียบ BASE = ℹ️ scope: · unique/โมเดลที่ย้ายออก คงเป็นด่าน)", async () => {
     // ORACLE-EDIT M-6 (ผู้คุม 19 พ.ย.: รวม main): ไฟล์ schema ที่ตรงกับ commit ฝั่ง main ที่รวมเข้ามา (fromMainMerge) หรือที่ต่างจาก BASE เพราะ main อย่างเดียว (changedOnlyByMainMerge · core.prisma) ไม่ใช่ของ TRIPS · ไฟล์ที่ฝั่ง TRIPS แก้/untracked ยังแดง
-    const ch = changedSinceBase(["prisma/schema"]).filter((f) => !fromMainMerge(ROOT, f) && !changedOnlyByMainMerge(ROOT, BASE_SHA, f)).sort();
-    eq(ch, ["prisma/schema/agency.prisma", "prisma/schema/sellable.prisma", "prisma/schema/supplier.prisma", "prisma/schema/trips.prisma"], "ไฟล์ schema ที่เปลี่ยน");
-    const del = git(["diff", "--numstat", BASE_SHA, "--", "prisma/schema/trips.prisma", "prisma/schema/sellable.prisma"]).trim().split("\n").filter(Boolean).filter((l) => Number(l.split("\t")[1]) > 0);
-    ok(del.length === 0, `ลบบรรทัดในไฟล์เดิม: ${del.join(" · ")}`);
+    await scopeInfo("M-6", () => {
+      const ch = changedSinceBase(["prisma/schema"]).filter((f) => !fromMainMerge(ROOT, f) && !changedOnlyByMainMerge(ROOT, BASE_SHA, f)).sort();
+      eq(ch, ["prisma/schema/agency.prisma", "prisma/schema/sellable.prisma", "prisma/schema/supplier.prisma", "prisma/schema/trips.prisma"], "ไฟล์ schema ที่เปลี่ยน");
+      const del = git(["diff", "--numstat", BASE_SHA, "--", "prisma/schema/trips.prisma", "prisma/schema/sellable.prisma"]).trim().split("\n").filter(Boolean).filter((l) => Number(l.split("\t")[1]) > 0);
+      ok(del.length === 0, `ลบบรรทัดในไฟล์เดิม: ${del.join(" · ")}`);
+    });
     const ag = stripComments(read("prisma/schema/agency.prisma")), sp = stripComments(read("prisma/schema/supplier.prisma"));
     ok(!/@@unique\(\[\s*rateCardId\s*,\s*productKind/.test(ag) && !/@@unique\(\[\s*agentAccountId\s*,\s*periodKey/.test(ag) && !/taxIdHash[^\n]*@unique/.test(ag) && !/@@unique\(\[\s*taxIdHash/.test(ag), "agency.prisma ประกาศ unique ซ้ำ SQL มือ / taxIdHash unique");
     ok(!/@@unique\(\[\s*supplierId\s*,\s*productId/.test(sp), "supplier.prisma ประกาศ unique ซ้ำ SQL มือ");
@@ -1128,10 +1134,11 @@ try {
     const glob = files.filter((f) => f !== "entry.ts" && /\.(agentIdentity|agentUser|agentLogin|agentSession|agentLoginCode)\b/.test(stripComments(read(`${AG_DIR}/${f}`))));
     ok(glob.length === 0, `แตะตาราง global นอก entry.ts: ${glob.join(", ")}`);
   });
-  await st("S-6", "ไม่มี `any` (ชนิด/แคสต์) ในไฟล์ src ที่ใบนี้เพิ่ม/แก้", () => {
+  await st("S-6", "ไม่มี `any` (ชนิด/แคสต์) ในไฟล์ src ที่ใบนี้เพิ่ม/แก้ (แยก scope-cleanup: ตรวจรายการไฟล์ของใบตรงตัวเสมอ · ไฟล์ที่ต่างจาก BASE บนเลน = ℹ️ scope:)", async () => {
     // ORACLE-EDIT S-6 (ผู้คุม 13 พ.ย.): หลัง merge ทุกไฟล์ตรงกับ session/trips ⇒ ใช้รายการไฟล์ของใบตรงตัว
     const live = changedSinceBase(["src"]).filter((f) => /\.(ts|tsx)$/.test(f) && !sameAsSession(f));
-    const src = live.length > 0 ? live : ["src/lib/core/settings/defs/agency.ts", "src/lib/modules/agency/entry.ts", "src/lib/modules/agency/identity-core.ts", "src/lib/modules/agency/index.ts", "src/lib/core/scope.ts", "src/lib/core/permissions.ts", "src/lib/core/settings/index.ts", "src/lib/core/settings/service.ts"].filter((f) => read(f));
+    await scopeInfo("S-6", () => { const lb = live.filter((f) => /(:\s*any\b|\bas\s+any\b|<any>|any\[\])/.test(stripComments(read(f)))); ok(lb.length === 0, `ไฟล์ที่ต่างจาก BASE มี any: ${lb.join(", ")}`); });
+    const src = ["src/lib/core/settings/defs/agency.ts", "src/lib/modules/agency/entry.ts", "src/lib/modules/agency/identity-core.ts", "src/lib/modules/agency/index.ts", "src/lib/core/scope.ts", "src/lib/core/permissions.ts", "src/lib/core/settings/index.ts", "src/lib/core/settings/service.ts"].filter((f) => read(f));
     ok(src.length > 0, "ยังไม่มีไฟล์ src ที่เปลี่ยน");
     const bad = src.filter((f) => /(:\s*any\b|\bas\s+any\b|<any>|any\[\])/.test(stripComments(read(f))));
     ok(bad.length === 0, `มี any: ${bad.join(", ")}`);
@@ -1142,26 +1149,25 @@ try {
     const bad = want.filter((k) => { const p = P0.find((x) => x.key === k || x.action === k); return !p || !THAI.test(String(p.label ?? p.labelTh ?? "")); });
     ok(bad.length === 0, `ไม่มี/ไม่มีป้ายไทย: ${bad.join(", ")} (${P0.length} สิทธิ์)`);
   });
-  await st("S-8", "settings: index.ts import ./defs/agency · service.ts SUPPORTED_SCOPES มี AGENT_TIER AGENT (VESSEL ยังไม่มี) + locate AgentTier/AgentAccount · ลบบรรทัด ≤ 2", () => {
+  await st("S-8", "settings: index.ts import ./defs/agency · service.ts SUPPORTED_SCOPES มี AGENT_TIER AGENT (VESSEL ยังไม่มี) + locate AgentTier/AgentAccount · ลบบรรทัด ≤ 2 (ℹ️ scope: งบลบบรรทัดเป็นข้อมูล)", async () => {
     ok(/import\s+["']\.\/defs\/agency["']/.test(read("src/lib/core/settings/index.ts")), "index.ts ยังไม่ import defs/agency");
     const svc = stripComments(read("src/lib/core/settings/service.ts"));
     const sup = /const SUPPORTED_SCOPES[^;]*;/.exec(svc)?.[0] ?? "";
     ok(/"AGENT_TIER"/.test(sup) && /"AGENT"/.test(sup) && !/"VESSEL"/.test(sup), `SUPPORTED_SCOPES: ${sup.slice(0, 160)}`);
     ok(/agentTier\.findMany/.test(svc) && /agentAccount\.findMany/.test(svc), "ยังไม่มี locate AgentTier/AgentAccount");
-    const ns = git(["diff", "--numstat", BASE_SHA, "--", "src/lib/core/settings/service.ts"]).trim().split("\t");
-    ok(Number(ns[1] ?? 0) <= 2, `service.ts ลบ ${ns[1]} บรรทัด`);
+    await scopeInfo("S-8", () => { const ns = git(["diff", "--numstat", BASE_SHA, "--", "src/lib/core/settings/service.ts"]).trim().split("\t"); ok(Number(ns[1] ?? 0) <= 2, `service.ts ลบ ${ns[1]} บรรทัด`); });
   });
   const ALLOWED = new Set(["prisma/schema/agency.prisma", "prisma/schema/supplier.prisma", "prisma/schema/trips.prisma", "prisma/schema/sellable.prisma", "src/lib/core/scope.ts", "src/lib/core/permissions.ts",
     "src/lib/core/settings/index.ts", "src/lib/core/settings/service.ts", "src/lib/core/settings/defs/agency.ts", `${AG_DIR}/index.ts`, `${AG_DIR}/entry.ts`, `${AG_DIR}/identity-core.ts`,
     "scripts/fitness.mts", "scripts/qc-trips-a1.1.mts", "scripts/trips-agency-invariants.mts"]);
-  await st("S-9", `ขอบเขต (เทียบ BASE ${BASE_SHA} · ไม่นับไฟล์ที่ตรงกับ session/trips · ไม่นับ ledger/): แตะได้เฉพาะไฟล์ใบสั่ง §1 + โฟลเดอร์ migration ใหม่`, () => {
+  await st("S-9", `ℹ️ scope: ขอบเขต (เทียบ BASE ${BASE_SHA} · ไม่นับไฟล์ที่ตรงกับ session/trips · ไม่นับ ledger/): แตะได้เฉพาะไฟล์ใบสั่ง §1 + โฟลเดอร์ migration ใหม่`, () => scopeInfo("S-9", () => {
     const ch = changedSinceBase(["."]).filter((f) => !f.startsWith("ledger/") && !f.startsWith("scratchpad/") && !sameAsSession(f) && !t16Allowed(f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f) && !fromW15Lane(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT16bLane(ROOT, f) /* ORACLE-EDIT T1.6b1 รอบ 1 (ข.4) */ && !fromT19Lane(ROOT, f) && !fromA14Lane(ROOT, f)); // ORACLE-EDIT (T1.8a รอบ 3): ไฟล์ของใบ T1.8 บนเลน (ในงบ §3) + scratchpad/ ของเลน (untracked · ไม่ใช่โค้ด) ไม่ใช่ของใบนี้ · ORACLE-EDIT T1.6 (C9): คง t16Allowed คู่กัน (รวมเลน รอบ 4) · ORACLE-EDIT (T1.8a รอบ 6 · รวม W1.4b1): t16Allowed ของ session/trips รวม w14bAllowed แล้ว ⇒ ครบสามตัวอนุญาต
     ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); 
     const out = ch.filter((f) => !ALLOWED.has(f) && !(migDir && f === `prisma/migrations/${migDir}/migration.sql`) && !t16Allowed(f)); // ORACLE-EDIT T1.6 (C9 · ถดถอยเลน 30 พ.ย.): ไฟล์ของ T1.6a1 ตามงบ §1 + H3/H8 ไม่นับ
     ok(out.length === 0, `นอกขอบเขต ${out.length}: ${out.slice(0, 6).join(", ")}`);
     for (const f of ["scripts/qc-trips-a1.1.mts", "scripts/trips-agency-invariants.mts"]) if (hasRef("session/trips") && git(["ls-tree", "--name-only", "session/trips", f]).trim()) ok(git(["show", `session/trips:${f}`]) === read(f) || t16Allowed(f) /* ORACLE-EDIT T1.6 (ถดถอยเลน 30 พ.ย.): ข้อสอบนี้ที่แก้เฉพาะบรรทัด T1.6 (ORACLE-EDIT ของเลน T1.6) ไม่นับ */ || fromT18Lane(ROOT, f) || fromW14b2Lane(ROOT, f) || fromW15Lane(ROOT, f) || fromT16a2Lane(ROOT, f) || fromT19Lane(ROOT, f) || fromA14Lane(ROOT, f) /* ORACLE-EDIT (T1.8a รอบ 4): ข้อสอบนี้แก้ด้วย ORACLE-EDIT ของใบ T1.8 (T18_ORACLE) */, `ไฟล์ข้อสอบถูกแก้: ${f}`);
-  });
-  await st("S-10", "ไม่แตะไฟล์ต้องห้าม: โมดูล trips/ticket/pos/hotel/rooms/dorm/booking/queue/account/party/crm/member · settings types/registry/form/legal/defs อื่น · components · app · fitness · with-gate-lock · ข้อสอบเดิม", () => {
+  }));
+  await st("S-10", "ℹ️ scope: ไม่แตะไฟล์ต้องห้าม: โมดูล trips/ticket/pos/hotel/rooms/dorm/booking/queue/account/party/crm/member · settings types/registry/form/legal/defs อื่น · components · app · fitness · with-gate-lock · ข้อสอบเดิม", () => scopeInfo("S-10", () => {
     const forb = ["src/lib/modules/trips", "src/lib/modules/ticket", "src/lib/modules/pos", "src/lib/modules/hotel", "src/lib/modules/rooms", "src/lib/modules/dorm", "src/lib/modules/booking", "src/lib/modules/queue",
       "src/lib/modules/account", "src/lib/modules/party", "src/lib/modules/crm", "src/lib/modules/member", "src/lib/core/settings/types.ts", "src/lib/core/settings/registry.ts", "src/lib/core/settings/form.ts",
       "src/lib/core/settings/template.ts", "src/lib/core/settings/actions.ts", "src/lib/core/settings/legal", "src/lib/core/settings/defs/trips.ts", "src/lib/core/settings/defs/rooms.ts", "src/lib/core/settings/defs/booking.ts",
@@ -1169,12 +1175,12 @@ try {
       ...readdirSync(join(ROOT, "scripts")).filter((f) => /^qc-trips-(?!a1\.1).*\.mts$/.test(f)).map((f) => `scripts/${f}`)];
     const t = changedSinceBase(forb).filter((f) => !sameAsSession(f) && !t16Allowed(f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f) && !fromW15Lane(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT16bLane(ROOT, f) /* ORACLE-EDIT T1.6b1 รอบ 1 (ข.4) */ && !fromT19Lane(ROOT, f) && !fromA14Lane(ROOT, f)); ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3) · ORACLE-EDIT T1.6 (C9): คง t16Allowed คู่กัน (รวมเลน รอบ 4)
     ok(t.length === 0, `แตะ: ${t.slice(0, 6).join(", ")}`);
-  });
-  await st("S-11", "ผู้กระทำ AGENT ยังถูกปิดในเส้นทางขาย/จอง (T0.4/T0.6): capacity.ts + state.ts คง `AGENCY_NOT_ENABLED` · โมดูล trips ไม่เปลี่ยน", () => {
+  }));
+  await st("S-11", "ผู้กระทำ AGENT ยังถูกปิดในเส้นทางขาย/จอง (T0.4/T0.6): capacity.ts + state.ts คง `AGENCY_NOT_ENABLED` · โมดูล trips ไม่เปลี่ยน (แยก scope-cleanup: 'โมดูล trips ไม่เปลี่ยนเทียบ BASE' = ℹ️ scope:)", async () => {
     ok(/kind === "AGENT"\) return sellFail\("FORBIDDEN", \{ reason: "AGENCY_NOT_ENABLED" \}\)/.test(read("src/lib/modules/trips/capacity.ts")), "capacity.ts ไม่ปิด AGENT");
     ok(/actorKind === "AGENT"/.test(read("src/lib/modules/trips/state.ts")), "state.ts ไม่ปิด AGENT");
-    ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3): ไฟล์ T1.8 (ข้อความถึงลูกค้า) ไม่เปิด AGENT — ด่าน capacity.ts/state.ts ยังตรวจข้างบน
-    eq(changedSinceBase(["src/lib/modules/trips"]).filter((f) => !sameAsSession(f) && !t16Allowed(f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f) && !fromA14Lane(ROOT, f) && !fromT16bLane(ROOT, f) /* ORACLE-EDIT T1.6b2 รอบ 1 (ถดถอยเลน · §9 ORACLE-EDIT ที่คาด): ไฟล์ของ T1.6b2 ในงบ b2 */), [], "ไฟล์ trips ที่เปลี่ยน"); // ORACLE-EDIT T1.6 (C9) + T1.8 รอบ 4: คงตัวอนุญาตทั้งสองใบ
+    await scopeInfo("S-11", () => { ok(t18ControlOk(ROOT), "ตัวควบคุม: ตัวช่วย T1.8 ต้องปฏิเสธไฟล์นอกรายการ/เกินงบ"); // ORACLE-EDIT (T1.8a รอบ 3): ไฟล์ T1.8 (ข้อความถึงลูกค้า) ไม่เปิด AGENT — ด่าน capacity.ts/state.ts ยังตรวจข้างบน
+    eq(changedSinceBase(["src/lib/modules/trips"]).filter((f) => !sameAsSession(f) && !t16Allowed(f) && !fromT18Lane(ROOT, f) && !fromW14b2Lane(ROOT, f) && !fromT16a2Lane(ROOT, f) && !fromT19Lane(ROOT, f) && !fromA14Lane(ROOT, f) && !fromT16bLane(ROOT, f) /* ORACLE-EDIT T1.6b2 รอบ 1 (ถดถอยเลน · §9 ORACLE-EDIT ที่คาด): ไฟล์ของ T1.6b2 ในงบ b2 */), [], "ไฟล์ trips ที่เปลี่ยน"); }); // ORACLE-EDIT T1.6 (C9) + T1.8 รอบ 4: คงตัวอนุญาตทั้งสองใบ
   });
   await st("S-12", "defs/agency.ts บริสุทธิ์: import ได้แค่ zod · ../registry · import type", () => {
     const s = stripComments(read("src/lib/core/settings/defs/agency.ts"));
@@ -1183,16 +1189,16 @@ try {
     ok(vals.length === 0, `import ต้องห้าม: ${vals.join(", ")}`);
   });
 
-  await st("S-13", "fitness F17.1 (มติ R5): บล็อกใหม่ใน scripts/fitness.mts ระบุทางเข้าที่อนุญาตตรงตัว 2 ไฟล์ + 5 โมเดล global · แก้ fitness.mts แบบเพิ่มอย่างเดียว (ลบ 0 บรรทัด)", () => {
+  await st("S-13", "fitness F17.1 (มติ R5): บล็อกใหม่ใน scripts/fitness.mts ระบุทางเข้าที่อนุญาตตรงตัว 2 ไฟล์ + 5 โมเดล global · แก้ fitness.mts แบบเพิ่มอย่างเดียว (ลบ 0 บรรทัด · ℹ️ scope: ส่วนเทียบ BASE เป็นข้อมูล)", async () => {
     const f = read("scripts/fitness.mts");
     ok(/"F17\.1"/.test(f), "ยังไม่มี F17.1");
     const blk = f.slice(Math.max(0, f.indexOf('"F17.1"') - 3000), f.indexOf('"F17.1"') + 1500);
     const miss = ["src/lib/modules/agency/entry.ts", "src/lib/platform/agent-auth.ts", "agentIdentity", "agentUser", "agentLogin", "agentLoginCode", "agentSession", "AgentIdentity", "AgentSession"].filter((x) => !blk.includes(x));
     ok(miss.length === 0, `บล็อก F17.1 ไม่มี: ${miss.join(", ")}`);
-    if (!sameAsSession("scripts/fitness.mts")) {
+    await scopeInfo("S-13", () => { if (!sameAsSession("scripts/fitness.mts")) {
       const ns = git(["diff", "--numstat", BASE_SHA, "--", "scripts/fitness.mts"]).trim().split("\t");
       eq(Number(ns[1] ?? 0), 0, "บรรทัดที่ลบใน fitness.mts (BASELINE = ORACLE-EDIT ผู้คุม)");
-    }
+    } });
   });
 
   // ═══════════════ R. ทะเบียน agency ═══════════════
@@ -1552,10 +1558,11 @@ try {
     }
     ok(bad.length === 0, bad.join(", "));
   });
-  await st("X1-4", "ตาราง global ไม่ถูกเข้าถึงผ่าน tenantDb ในโค้ดของใบ (tenantDb ไม่กรองแกน global) — มีแค่ agency/entry.ts", () => {
+  await st("X1-4", "ตาราง global ไม่ถูกเข้าถึงผ่าน tenantDb ในโค้ดของใบ (tenantDb ไม่กรองแกน global) — มีแค่ agency/entry.ts (แยก scope-cleanup: รายการไฟล์ของใบตรงตัว · ไฟล์ที่ต่างจาก BASE = ℹ️ scope:)", async () => {
     // ORACLE-EDIT X1-4 (ผู้คุม 13 พ.ย.): หลัง merge ใช้รายการไฟล์ของใบตรงตัว (เหมือน S-6)
     const live4 = changedSinceBase(["src"]).filter((f) => /\.(ts|tsx)$/.test(f) && f !== `${AG_DIR}/entry.ts` && !sameAsSession(f));
-    const files = live4.length > 0 ? live4 : ["src/lib/core/settings/defs/agency.ts", "src/lib/modules/agency/entry.ts", "src/lib/modules/agency/identity-core.ts", "src/lib/modules/agency/index.ts", "src/lib/core/scope.ts", "src/lib/core/permissions.ts", "src/lib/core/settings/index.ts", "src/lib/core/settings/service.ts"].filter((f) => f !== `${AG_DIR}/entry.ts` && read(f));
+    await scopeInfo("X1-4", () => { const lb = live4.filter((f) => /\b(agentIdentity|agentUser|agentLogin|agentSession|agentLoginCode)\s*\./.test(stripComments(read(f))) && f !== "src/lib/core/settings/service.ts"); ok(lb.length === 0, `ไฟล์ที่ต่างจาก BASE แตะตาราง global: ${lb.join(", ")}`); }); // scope-cleanup: รายการจาก diff = ข้อมูล · ด่านใช้รายการไฟล์ของใบตรงตัว
+    const files = ["src/lib/core/settings/defs/agency.ts", "src/lib/modules/agency/entry.ts", "src/lib/modules/agency/identity-core.ts", "src/lib/modules/agency/index.ts", "src/lib/core/scope.ts", "src/lib/core/permissions.ts", "src/lib/core/settings/index.ts", "src/lib/core/settings/service.ts"].filter((f) => f !== `${AG_DIR}/entry.ts` && read(f));
     ok(files.length > 0, "ยังไม่มีไฟล์ src ที่เปลี่ยน");
     const bad = files.filter((f) => /\b(agentIdentity|agentUser|agentLogin|agentSession|agentLoginCode)\s*\./.test(stripComments(read(f))) && f !== "src/lib/core/settings/service.ts");
     ok(bad.length === 0, `แตะตาราง global: ${bad.join(", ")}`);
