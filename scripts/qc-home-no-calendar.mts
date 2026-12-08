@@ -4,7 +4,10 @@
 import { PrismaClient } from "@prisma/client";
 const BASE = process.env.HOME_BASE ?? "http://127.0.0.1:3274";
 const url = process.env.DATABASE_URL ?? "";
-if (!process.env.HF_QC_HOST_MARK || !url.includes(process.env.HF_QC_HOST_MARK)) throw new Error("ต้องรันผ่าน scripts/qc-hf.sh เท่านั้น");
+// ORACLE-EDIT (HR HOME-V2 item 2 · controller) 8 Dec: also accept the HR lane wrapper scripts/qc-hr.sh (HR_QC_HOST_MARK = one of the HR lane QC branches, hr-qc-hosts.mjs) beside qc-hf.sh ◂
+const { HR_QC_LANES } = (await import("./hr-qc-hosts.mjs" as string)) as { HR_QC_LANES: Record<string, string> };
+const HOST_MARK = process.env.HF_QC_HOST_MARK || (Object.values(HR_QC_LANES).includes(process.env.HR_QC_HOST_MARK ?? "") ? process.env.HR_QC_HOST_MARK! : ""); // ORACLE-EDIT (HR HOME-V2 item 2) ◂
+if (!HOST_MARK || !url.includes(HOST_MARK)) throw new Error("ต้องรันผ่าน scripts/qc-hf.sh หรือ scripts/qc-hr.sh เท่านั้น"); // ORACLE-EDIT (HR HOME-V2 item 2) ◂
 const { prisma } = (await import("@/lib/core/db")) as unknown as { prisma: PrismaClient };
 const { randomToken, sha256 } = await import("@/lib/core/hash");
 const sys = await import("@/lib/modules/system/service");

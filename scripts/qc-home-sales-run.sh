@@ -7,8 +7,8 @@
 # No secret in this file: SESSION_SECRET is random per run. Exit code = last failing suite's (0 = all green).
 set -uo pipefail
 cd "$(dirname "$0")/.."
-[ -n "${HF_QC_HOST_MARK:-}" ] || { echo "🔴 run through scripts/qc-hf.sh" >&2; exit 2; }
-PORT=3274
+[ -n "${HF_QC_HOST_MARK:-}" ] || [ -n "${HR_QC_HOST_MARK:-}" ] || { echo "🔴 run through scripts/qc-hf.sh or scripts/qc-hr.sh" >&2; exit 2; } # ORACLE-EDIT (HR HOME-V2 item 2 · controller) 8 Dec: + HR lane wrapper ◂
+PORT="${HOME_PORT:-3274}" # ORACLE-EDIT (HR HOME-V2 item 2) 8 Dec: lane port override (HR lane = 3271) · default unchanged ◂
 if ss -ltn | grep -qE ":${PORT}\b"; then echo "🔴 port ${PORT} already open — stop" >&2; exit 3; fi
 OUT="${1:-}"; [ $# -gt 0 ] && shift
 [ -n "$OUT" ] || OUT="$(mktemp -d /tmp/qc-home-sales.XXXXXX)"
