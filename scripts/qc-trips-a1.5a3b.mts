@@ -24,6 +24,8 @@ loadTripsQcEnv(LABEL);
 if (process.env.CI) { console.error(`🔴 ${LABEL}: ห้าม export CI (with-gate-lock ข้าม flock)`); process.exit(4); }
 if (process.env.APP_ENV === "production" || process.env.VERCEL_ENV === "production") { console.error(`🔴 ${LABEL}: APP_ENV=production`); process.exit(4); }
 pg.defaults.parseInputDatesAsUTC = true;
+// ORACLE-EDIT A1.5a3b รอบ 1 (ผู้สร้าง O-3 · จริง): action ของ Next ต้องมี globalThis.AsyncLocalStorage (แบบ qc-trips-t1.6b)
+(globalThis as unknown as Record<string, unknown>).AsyncLocalStorage ??= (await import("node:async_hooks")).AsyncLocalStorage;
 
 type Rec = Record<string, unknown>;
 type AnyFn = (...a: unknown[]) => unknown;
@@ -377,19 +379,21 @@ try {
       const park = R(R(await S("resolveSetting")({ tenantId: t }, "trips.parkFee.table", { unitId: u })).value);
       await setV(t, [{ key: "trips.tax.vatRegistered", scope: "UNIT", scopeId: u, value: { registered: true, thresholdSatang: 180_000_000, warnAtPct: 90 } }, { key: "trips.parkFee.table", scope: "UNIT", scopeId: u, value: { ...park, shopRates: PARK_TABLE_RATES } }]);
     }
-    await mkProd("A", tA, uA); await mkProd("A2", tA, uA2); await mkProd("B", tB, uB);
+    await mkProd("A", tA, uA); await mkProd("A2", tA, uA2); await mkProd("B", tB, uB); await mkProd("SC", tA, uA);
+    await setV(tA, [{ key: "trips.sell.confirmMode", scope: "PRODUCT", scopeId: PRD.SC!.id, value: "SHOP_CONFIRMS" }]);
     for (const [t, own] of [[tA, "oa"], [tB, "ob"]] as const) {
       const r = R(await AG("ensureAgentTiers")({ tenantId: t, actorUserId: USR[own] }));
       ok(r.ok === true, `ensureAgentTiers: ${fmt(r)}`); TIER[t] = String(asArr(r.tiers).find((x) => x.code === "B")?.id ?? "");
     }
     await mkAcc("RDA", tA, { balance: 0 }); await mkAcc("CRB", tA, { balance: 8_630_000 }); await mkAcc("WAB", tA, { balance: -1_000_000 }); await mkAcc("PNA", tA); await mkAcc("BLKB", tA, { balance: 14_500_000 });
     await mkAcc("SUB", tA, { balance: 0 }); await mkAcc("RLB", tA, { balance: 0 }); await mkAcc("RL2", tA, { balance: 0 }); await mkAcc("OTHB", tA, { balance: 0 }); await mkAcc("IDB", tA, { balance: 0 }); await mkAcc("QTB", tA, { balance: 0 });
-    await mkAcc("BBB", tB);
+    await mkAcc("BBB", tB); await mkAcc("WAZ", tA, { balance: 0 }); await mkAcc("SCC", tA); await mkAcc("MSGB", tA, { balance: 0 }); // ORACLE-EDIT A1.5a3b รอบ 1 (ข้อความต่อรหัส)
     const credit = (a: string, lim = L0) => [agentSet(a, "agency.money.paymentMethod", "CREDIT"), agentSet(a, "agency.money.creditLimit", lim), agentSet(a, "agency.money.overLimitAction", "BLOCK_NEW")];
     await setV(tA, [...credit(ACC.RDA, 2_000_000_000), ...credit(ACC.CRB), ...credit(ACC.BLKB), ...credit(ACC.SUB), ...credit(ACC.RLB), ...credit(ACC.RL2), ...credit(ACC.OTHB), ...credit(ACC.IDB, 2_000_000_000), ...credit(ACC.QTB),
-      agentSet(ACC.WAB, "agency.money.paymentMethod", "WALLET"), agentSet(ACC.PNA, "agency.money.paymentMethod", "PAY_NOW")]);
+      agentSet(ACC.WAB, "agency.money.paymentMethod", "WALLET"), agentSet(ACC.PNA, "agency.money.paymentMethod", "PAY_NOW"),
+      agentSet(ACC.WAZ, "agency.money.paymentMethod", "WALLET"), agentSet(ACC.SCC, "agency.money.collector", "SHOP_COLLECTS"), ...credit(ACC.MSGB)]);
     await setV(tB, credit(ACC.BBB));
-    for (const k of ["CRB", "WAB", "PNA", "BLKB", "SUB", "RLB", "RL2", "OTHB", "IDB", "QTB", "BBB"]) await mkAgentUser(k, "SALES");
+    for (const k of ["CRB", "WAB", "PNA", "BLKB", "SUB", "RLB", "RL2", "OTHB", "IDB", "QTB", "BBB", "WAZ", "SCC", "MSGB"]) await mkAgentUser(k, "SALES");
     await mkAgentUser("CRB", "ACCOUNTING", { tag: "acct" }); await mkAgentUser("CRB", "OWNER", { tag: "own" }); await mkAgentUser("CRB", "ADMIN", { tag: "adm" }); await mkAgentUser("CRB", "SALES", { tag: "off", active: false });
   } catch (e) { setupErr = errMsg(e); console.log(`  ⚠️ ตั้งร้านชั่วคราวไม่สำเร็จ: ${setupErr}`); }
   INV_TIDS = [tA, tB];
@@ -556,7 +560,7 @@ try {
     const RE = /\b(confirmAgentBooking|myMoney|recordAgencyRemittance|prepareAgencyConfirm|confirmAgencyHoldInTx|agentMoneyFactsOf)\b/; ok(RE.test("await recordAgencyRemittance(ctx)") && !RE.test("recordAgencyRemittanceAction"), "ตัวควบคุม regex");
     const bad = [...srcFiles("src/app"), ...srcFiles("src/components")].filter((f) => RE.test(src(f))); ok(bad.length === 0, `ผู้เรียก: ${bad.slice(0, 5).join(", ")}`);
   });
-  await st("S-5", "[code] R-a fitness กัดจริง: สำเนาไฟล์ที่ commit (git archive · node_modules ลิงก์) ⇒ fitness exit 0 · + ไฟล์ทดลองใน src/lib/modules/agency/agent-book-qcprobe.ts (ที่อนุญาต) อ้าง recordAgencyRemittance ⇒ ยัง exit 0 · + ไฟล์ทดลอง src/app/qc-a15d-probe.ts อ้าง recordAgencyRemittance ⇒ exit ≠ 0 และบรรทัด ❌ ชี้ไฟล์ทดลอง (ทดสอบเฉพาะสิ่งที่ commit แล้ว)", () => {
+  await st("S-5", "[code] R-a fitness กัดจริง: สำเนาไฟล์ที่ commit (git archive · node_modules ลิงก์) ⇒ fitness exit 0 · + ไฟล์ทดลองใน src/lib/modules/agency/agent-book-qcprobe.ts (ที่อนุญาต) อ้าง recordAgencyRemittance ⇒ ยัง exit 0 · + ไฟล์ทดลอง src/app/qc-a15d-probe.ts อ้าง recordAgencyRemittance ⇒ exit ≠ 0 และบรรทัด ❌ ชี้ไฟล์ทดลอง · ตัวควบคุม 57/57 มี ✅ F18.3 · ไฟล์ทดลองใน src/app ⇒ ❌ F18.3 (ORACLE-EDIT A1.5a3b รอบ 1) (ทดสอบเฉพาะสิ่งที่ commit แล้ว)", () => {
     const dir = `/tmp/a15d-fit-${STAMP}`;
     const sh = (cmd: string) => { try { return { code: 0, out: execFileSync("bash", ["-c", cmd], { cwd: dir, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: 900_000, stdio: ["ignore", "pipe", "pipe"] }) }; } catch (e) { const x = e as { status?: number; stdout?: string }; return { code: x.status ?? 1, out: String(x.stdout ?? "") }; } };
     const put = (rel: string, body: string) => execFileSync("bash", ["-c", `mkdir -p "$(dirname ${dir}/${rel})" && cat > ${dir}/${rel} <<'X'\n${body}\nX`], { stdio: "ignore" });
@@ -568,6 +572,7 @@ try {
       put("src/app/qc-a15d-probe.ts", `import { recordAgencyRemittance } from "@/lib/modules/trips";\nexport const qcA15dBad = recordAgencyRemittance;`);
       const bad = sh("node_modules/.bin/tsx scripts/fitness.mts"); const hit = bad.out.split("\n").filter((l) => /❌/.test(l));
       INFO.push(`S-5: สำเนา ⇒ exit ${ctl.code} · ไฟล์ทดลองที่อนุญาต ⇒ exit ${okp.code} · ไฟล์ทดลองใน src/app ⇒ exit ${bad.code} · ${hit.map((l) => l.trim().slice(0, 80)).join(" | ").slice(0, 300)}`);
+      ok(/57\/57/.test(ctl.out) && /✅ \[F18\.3\]/.test(ctl.out), `ตัวควบคุม: fitness ต้อง 57/57 และมี F18.3 (${ctl.out.split("\n").filter((l) => /ผ่าน|F18/.test(l)).join(" | ").slice(0, 200)})`); ok(/❌ \[F18\.3\]/.test(bad.out), "F18.3 ไม่กัด");
       ok(okp.code === 0, `ไฟล์ทดลองในที่อนุญาตถูกจับ: ${okp.out.split("\n").filter((l) => /❌/.test(l)).join(" | ").slice(0, 200)}`);
       ok(bad.code !== 0 && bad.out.includes("qc-a15d-probe"), `${NB}: fitness ไม่กัดการอ้าง recordAgencyRemittance จาก src/app (exit ${bad.code})`);
     } finally { execFileSync("bash", ["-c", `rm -rf -- ${dir}`], { stdio: "ignore" }); }
@@ -579,7 +584,7 @@ try {
   await st("S-7", "[code] R-a: trips/money-actions.ts มี action รับยอดส่งของเอเจนซี่ ที่ assertCan ทั้ง trips.payment.record และ agency.money.receive ก่อนเรียก recordAgencyRemittance", () => {
     const n = remitActionName(); ok(n, `${NB}: ไม่มี action รับยอดส่ง`); const s0 = src(TM + "money-actions.ts");
     const i0 = s0.search(new RegExp(`export\\s+async\\s+function\\s+${n}\\b`)); const i1 = s0.slice(i0 + 10).search(/\nexport\s/); const body = i1 < 0 ? s0.slice(i0) : s0.slice(i0, i0 + 10 + i1);
-    const a = body.indexOf("trips.payment.record"), m = body.indexOf("agency.money.receive"), c = body.indexOf("recordAgencyRemittance"); ok(a >= 0 && m >= 0 && c > Math.max(a, m), `ด่านสิทธิ์ก่อนเรียก: ${fmt([a, m, c])}`);
+    const a = body.indexOf("trips.payment.record"), m = body.indexOf("agency.money.receive"), c = body.lastIndexOf("recordAgencyRemittance("); /* ORACLE-EDIT A1.5a3b รอบ 1 (ผู้สร้าง O-1 · จริง): เดิม indexOf ชนชื่อ action เอง */ ok(a >= 0 && m >= 0 && c > Math.max(a, m), `ด่านสิทธิ์ก่อนเรียก: ${fmt([a, m, c])}`);
   });
 
   // ═══════════════ RD ตัวอ่านของร้าน ═══════════════
@@ -634,8 +639,19 @@ try {
     const f = fn(NCORE, "tripsMsgVars", "notify-core");
     const fx = (link: string): Rec => ({ shopName: "ร้านคิวซี", code: "TR-QC-1", productTitle: "ทริปทดสอบ", meetingPoint: null, travelDate: "2027-03-10", tz: "Asia/Bangkok", link, pickup: null, outstandingSatang: null, dueAt: null });
     for (const L of ["th", "en"]) { const v = JSON.stringify(f(fx(""), L)); ok(!/undefined|https?:|\/my\//.test(v), `ลิงก์ว่าง ${L}: ${v.slice(0, 200)}`); ok(JSON.stringify(f(fx("https://qc.invalid/book/x/my/t"), L)).includes("https://qc.invalid/book/x/my/t"), `ตัวควบคุม ${L}`); }
-    const s0 = src(TM + "notify.ts"); ok(/isAgency\w*\([^)]*\)\s*\?\s*null\s*:\s*bookingPublicToken\(/.test(s0), "notify.ts: token ไม่ตัดสำหรับการจองเอเจนซี่");
+    const s0 = src(TM + "notify.ts"); ok(/\w+\([^)]*\)\s*\?\s*null\s*:\s*bookingPublicToken\(/.test(s0), "notify.ts: token ไม่ตัดสำหรับการจองเอเจนซี่"); /* ORACLE-EDIT A1.5a3b รอบ 1: ไม่ผูกชื่อฟังก์ชันตัดสิน (ผู้สร้างเปลี่ยนชื่อระหว่างรัน) */
   }));
+  await st("RD-13", "[service] (ข) มติผู้คุมรอบนี้: การจองเอเจนซี่ที่ร้านเก็บเงินเอง (collectMode SHOP + agentAccountId · ทางจริงยังสร้างไม่ได้ — A18 ปฏิเสธที่ prepare ⇒ ฟิกซ์เจอร์ = การจองตรงจริง + ตั้ง agentAccountId) ⇒ ทุกตัวอ่านยังแสดงยอดค้าง/งวดของลูกค้า: tripMoneySummary · listTripDues · ลิ้นชัก · รายการ · manifest = payable (เฉพาะ collectMode AGENT ที่เป็น 0)", async () => { // ORACLE-EDIT A1.5a3b รอบ 1
+    const d = await mkDep(); const id = await mkDirect(d); await q(`UPDATE "TripBooking" SET "agentAccountId" = $2 WHERE id = $1`, [id, ACC.OTHB]); const b0 = await bk(id); eq([b0.collectMode, b0.agentAccountId], ["SHOP", ACC.OTHB], "ฟิกซ์เจอร์");
+    const P = Number(V(await call(T("tripMoneySummary"), staffCtx(), { bookingId: id }), "สรุปเงิน").payableSatang); const bad: string[] = [];
+    const sm = V(await call(T("tripMoneySummary"), staffCtx(), { bookingId: id }), "สรุปเงิน"); if (sm.outstandingSatang !== P || asArr(sm.dues).length === 0) bad.push(`tripMoneySummary ${fmt([sm.outstandingSatang, asArr(sm.dues).length])}`);
+    const du = await call(T("listTripDues"), staffCtx(), { bookingId: id }); if (asArr(R(du.value).items).reduce((x, y) => x + Number(y.amountSatang), 0) !== P) bad.push(`listTripDues ${fmt(du).slice(0, 80)}`);
+    const dv = R(await fn(SCRN, "loadBookingDetailVM", "booking-screens")(tc(), { unitId: uA, bookingId: id }, { now: NOW })); if (!deepVals(dv.vm, "outstandingSatang").includes(P)) bad.push(`ลิ้นชัก ${fmt(deepVals(dv.vm, "outstandingSatang"))}`);
+    const lv = R(await fn(SCRN, "loadBookingListVM", "booking-screens")(tc(), { unitId: uA, dep: d }, { now: NOW })); const lr = findObjs(lv.vm, (o) => (o.bookingId === id || o.id === id) && "outstandingSatang" in o)[0]; if (lr?.outstandingSatang !== P) bad.push(`รายการ ${fmt(lr?.outstandingSatang)}`);
+    const mv = R(await T("loadManifestVM")(tc(), { unitId: uA, departureId: d }, { now: NOW })); const mr = findObjs(mv.vm, (o) => o.bookingId === id && "outstandingSatang" in o)[0]; const mt = findObjs(mv.vm, (o) => "agentCollectBookings" in o)[0] ?? {};
+    if (mr?.outstandingSatang !== P || mt.outstandingSatang !== P) bad.push(`manifest แถว ${fmt(mr?.outstandingSatang)} รวม ${fmt(mt.outstandingSatang)}`);
+    ok(P > 0 && bad.length === 0, `ยอดค้างของลูกค้าถูกซ่อน (P ${P}): ${bad.join(" · ")}`);
+  });
   const RDC: { dep: string; ag: string; dir: string; ctl: string } = { dep: "", ag: "", dir: "", ctl: "" };
   const cancelDep = async (dep: string, n: number) => call(T("cancelDepartureWithBookings"), { tenantId: tA, actorUserId: USR.oa }, { unitId: uA, departureId: dep, expectedVersion: Number((await depRow(dep)).version), kind: "EXTERNAL", reason: "คลื่นลมแรง", confirmBookings: n, idempotencyKey: key("cd") }, { now: NOW });
   const summaryOf = async (dep: string): Promise<Rec> => { const td = DBI.mod?.tenantDb as AnyFn; return R(await fn(CDEP, "departureCancelSummaryOf", "cancel-departure")(td({ tenantId: tA, unitId: uA }), { tenantId: tA, unitId: uA }, dep, NOW)); };
@@ -684,7 +700,7 @@ try {
     eq([v.status, v.payMethod, v.remitSatang, (await headOf(ACC.WAB))?.b, (await ledgerOf(String(v.bookingId))).length], ["CONFIRMED", "WALLET", R0, "-281850", 4], "ผล");
   });
   await st("E-5", "[service] PAY_NOW (§4.4 ค): PNA ⇒ status HOLD · payMethod PAY_NOW · remitSatang 718,150 · holdExpiresAt = expiresAt ของ hold · ไม่มีแถวสมุด", async () => {
-    needE(); const d = await mkDep(); const h = await fxHold(d, ACC.PNA); const exp = new Date(String((await holdRow(h)).expiresAt)).toISOString(); const v = vE(await ce("PNA", h), "ยืนยัน");
+    needE(); const d = await mkDep(); const h = await fxHold(d, ACC.PNA); const exp = new Date((await holdRow(h)).expiresAt as Date | string).toISOString(); /* ORACLE-EDIT A1.5a3b รอบ 1 (ผู้สร้าง O-2 · จริง): String(Date) ตัดมิลลิวินาที */ const v = vE(await ce("PNA", h), "ยืนยัน");
     eq([v.status, v.payMethod, v.remitSatang, v.holdExpiresAt ? new Date(String(v.holdExpiresAt)).toISOString() : null, (await rowsOf(ACC.PNA)).length], ["HOLD", "PAY_NOW", R0, exp, 0], "ผล"); E.pn = v.bookingId;
   });
   await st("E-6", "[service] กันซ้ำ (R-c): คีย์เดิมเนื้อเดิมซ้ำ (เตรียมใหม่ทุกครั้ง) ⇒ bookingId เดิม duplicated true · ไม่มีแถวสมุด/คอมฯ/audit เพิ่ม · คีย์เดิม ×5 พร้อมกันบน hold ใหม่ ⇒ การจอง 1 · audit 1 · สมุด 4 · ไม่มี throw/40P01", async () => {
@@ -750,6 +766,42 @@ try {
     const p = await call(AS("placeAgentHold"), actor("QTB"), { departureId: d, qty: 2, idempotencyKey: key("e16") }, { now: new Date() }); ok(p.ok === true && p.status === "HELD", `placeAgentHold: ${fmt(p)}`);
     const v = vE(await ce("QTB", String(p.holdId)), "ยืนยัน"); const a = (await q<Rec>(`SELECT used, held FROM "AgentAllotment" WHERE id = $1`, [al]))[0] ?? {};
     eq([v.status, a.used, a.held, (await ledgerOf(String(v.bookingId))).reduce((s, r) => s + Number(r.amountSatang), 0)], ["CONFIRMED", 2, 0, R0], "ผล");
+  });
+
+  /** ล็อกแถวรอบจากอีกธุรกรรมไว้ ms มิลลิวินาที ระหว่างที่ f ทำงาน */
+  const withDepLock = async <X,>(dep: string, ms: number, f: () => Promise<X>): Promise<{ r: X; waited: number }> => {
+    const c = await pool.connect(); try { await c.query("BEGIN"); await c.query(`SELECT 1 FROM "TripDeparture" WHERE id = $1 FOR UPDATE`, [dep]);
+      const t0 = Date.now(); const p0 = f(); await sleep(ms); await c.query("COMMIT"); const r = await withTimer(p0, 120_000, "รอล็อก"); return { r, waited: Date.now() - t0 }; }
+    catch (e) { await c.query("ROLLBACK").catch(() => undefined); throw e; } finally { c.release(); }
+  };
+  await st("E-17", "[service] (ก) hold หมดอายุระหว่างธุรกรรมยืนยันรอล็อก (นาฬิกาสด a3 r2): prepare ตอน hold ยังดี (หมดใน 5 วิ) → อีกธุรกรรมถือแถวรอบไว้เลยเวลาหมด (ไม่รันตัวกวาด) → confirmAgencyHoldInTx ⇒ ปฏิเสธด้วยรหัสหมดอายุ (HOLD_EXPIRED | HOLD_NOT_FOUND) · ไม่เขียน · รอล็อกจริง ≥ 6 วิ", async () => { // ORACLE-EDIT A1.5a3b รอบ 1
+    needA3(); const d = await mkDep(); const h = await fxHold(d, ACC.MSGB, { expiresAt: new Date(Date.now() + 5_000) }); const p = V(await prep(ACC.MSGB, h, {}, { now: new Date() }), "prepare"); const s0 = await snapAcc(ACC.MSGB, h);
+    const { r, waited } = await withDepLock(d, 7_000, () => confirmTx(p)); INFO.push(`E-17: รอ ${waited} ms ⇒ ${r.ok === true ? `CONFIRMED ${String(R(r.value).bookingId)}` : `${String(r.code)} ${String(reasonOf(r) ?? "")}`}`);
+    ok(waited >= 6_000, `ไม่ได้รอล็อก (${waited} ms)`); codeR(r, ["HOLD_EXPIRED", "HOLD_NOT_FOUND"], "หมดอายุระหว่างรอ"); eq(await snapAcc(ACC.MSGB, h), s0, "ไม่เขียน");
+  });
+  await st("E-18", "[service] (ก) เลย cutoff ระหว่างธุรกรรมยืนยันรอล็อก: รอบ cutoffAt = ตอนนี้ + 5 วิ (hold ยังดีอีก 3 ชม.) → prepare → อีกธุรกรรมถือแถวรอบ 7 วิ → confirm ⇒ CUTOFF_PASSED · ไม่เขียน", async () => { // ORACLE-EDIT A1.5a3b รอบ 1
+    needA3(); const d = await mkDep("A", { cutoffAt: new Date(Date.now() + 5_000) }); const h = await fxHold(d, ACC.MSGB); const p = V(await prep(ACC.MSGB, h, {}, { now: new Date() }), "prepare"); const s0 = await snapAcc(ACC.MSGB, h);
+    const { r, waited } = await withDepLock(d, 7_000, () => confirmTx(p)); INFO.push(`E-18: รอ ${waited} ms ⇒ ${r.ok === true ? "CONFIRMED" : `${String(r.code)} ${String(reasonOf(r) ?? "")}`}`);
+    ok(waited >= 6_000, `ไม่ได้รอล็อก (${waited} ms)`); codeR(r, "CUTOFF_PASSED", "เลย cutoff ระหว่างรอ"); eq(await snapAcc(ACC.MSGB, h), s0, "ไม่เขียน");
+  });
+  await st("E-19", "[service] (ค) ทุกรหัสที่ทางเข้าเอเจนซี่ส่งถึงเอเจนซี่มีข้อความไทยไม่ว่าง และไม่ใช่ข้อความกลาง BAD_STATE (เว้นรหัส BAD_STATE): NOT_FOUND · FORBIDDEN (ACCOUNTING · SHOP_COLLECTS_A18) · AGENT_SUSPENDED · RATE_LIMITED · CREDIT_LIMIT · WALLET_INSUFFICIENT · PRICE_CHANGED · VALIDATION (HOLD_MISMATCH · รูปอินพุต) · IDEMPOTENCY_CONFLICT · SLOT_CLOSED · CUTOFF_PASSED · REQUIRES_APPROVAL", async () => { // ORACLE-EDIT A1.5a3b รอบ 1
+    needE(); const ACF = await tryImport("@/lib/modules/agency/accounts-core"); const generic = String(R(ACF.mod?.AGENCY_FAIL_MESSAGES).BAD_STATE ?? "@@");
+    const got: [string, Rec][] = []; const d = await mkDep(); const H = (acc: string, o: Rec = {}) => fxHold(d, acc, o as { expiresAt?: Date });
+    got.push(["ghost", await ce("MSGB", rid("hghost"))]); got.push(["acct", await ce("CRB:acct", await H(ACC.CRB))]); got.push(["a18", await ce("SCC", await H(ACC.SCC), { expectedRemitSatang: 0 })]);
+    await q(`UPDATE "AgentAccount" SET status = 'SUSPENDED', "suspendedAt" = now() WHERE id = $1`, [ACC.SUB]); try { got.push(["susp", await ce("SUB", await H(ACC.SUB))]); } finally { await q(`UPDATE "AgentAccount" SET status = 'ACTIVE', "suspendedAt" = NULL WHERE id = $1`, [ACC.SUB]); }
+    await q(`INSERT INTO "ChatRateBucket" (id, key, count, "windowStart", "createdAt", "updatedAt") VALUES ($1, $2, 120, $3, now(), now()) ON CONFLICT (key) DO UPDATE SET count = 120, "windowStart" = EXCLUDED."windowStart"`, [rid("rb"), `agency:confirm:${tA}:${ACC.RLB}`, new Date()]); // ฟิกซ์เจอร์รอบ 1: E-12 สร้างถังใหม่ไว้แล้ว
+    try { got.push(["rate", await ce("RLB", await H(ACC.RLB))]); } finally { await q(`DELETE FROM "ChatRateBucket" WHERE key = $1`, [`agency:confirm:${tA}:${ACC.RLB}`]); }
+    got.push(["limit", await ce("BLKB", await H(ACC.BLKB))]); got.push(["wallet", await ce("WAZ", await H(ACC.WAZ))]); got.push(["price", await ce("MSGB", await H(ACC.MSGB), { expectedRemitSatang: R0 - 1 })]);
+    got.push(["mismatch", await ce("MSGB", await H(ACC.MSGB), { pax: [{ paxTypeId: PRD.A.pt.ADULT, qty: 3 }] })]); got.push(["shape", await ce("MSGB", await H(ACC.MSGB), { foo: 1 })]);
+    const k = key("e19"); vE(await ce("MSGB", await H(ACC.MSGB), { idempotencyKey: k }), "แรก"); got.push(["idem", await ce("MSGB", await H(ACC.MSGB), { idempotencyKey: k })]);
+    const hs = await H(ACC.MSGB); await insertRow("AgentStopSell", { id: rid("ss"), tenantId: tA, agentAccountId: ACC.MSGB, productKind: "TRIP", slotId: d, productId: PRD.A.id, channel: null, from: new Date(Date.now() - HOUR), to: null, reason: "หยุดขาย qc", updatedAt: new Date() });
+    got.push(["stop", await ce("MSGB", hs)]); await q(`DELETE FROM "AgentStopSell" WHERE "agentAccountId" = $1`, [ACC.MSGB]);
+    const dc = await mkDep("A", { cutoffAt: new Date(Date.now() - HOUR) }); got.push(["cutoff", await ce("MSGB", await fxHold(dc, ACC.MSGB))]);
+    const dsc = await mkDep("SC"); got.push(["approval", await ce("MSGB", await fxHold(dsc, ACC.MSGB), { pax: [{ paxTypeId: PRD.SC!.pt.ADULT, qty: 2 }] })]);
+    const bad: string[] = [];
+    for (const [tag, r] of got) { const m = String(r.message ?? ""); if (r.ok !== false) bad.push(`${tag}: ไม่ใช่ผลพลาด ${fmt(r).slice(0, 80)}`); else if (!/[\u0E00-\u0E7F]/.test(m) || (r.code !== "BAD_STATE" && m === generic)) bad.push(`${tag} ${String(r.code)}/${String(r.reason ?? "")}: ข้อความ "${m.slice(0, 40)}"`); }
+    INFO.push(`E-19: ${got.map(([t, r]) => `${t}=${String(r.code)}${r.reason ? `/${String(r.reason)}` : ""}`).join(" · ")}`);
+    ok(bad.length === 0, bad.join(" · "));
   });
 
   // ═══════════════ M myMoney ═══════════════
