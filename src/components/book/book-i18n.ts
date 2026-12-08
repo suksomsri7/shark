@@ -73,6 +73,8 @@ export function bookGmtOffset(offsetMin: number): string {
 /** TRIPS W1.5b ▸ ข้อความของตัวเกาะที่ว่างสด (ส่งเป็น prop — BookLive.tsx ไม่ import ไฟล์นี้ เพื่อไม่ให้ book.json ทั้งสองภาษาไปอยู่ใน JS ของลูกค้า) ◂ */
 export function bookLiveText(locale: unknown): { updated: string; changed: string; refresh: string; alternatives: string; gone: Record<"FULL" | "CLOSED" | "NOT_RUNNING" | "PAST", string>; switched: string; was: Record<"FULL" | "CLOSED" | "NOT_RUNNING" | "PAST" | "CHANGED", string> } {
   const t = bookT(locale);
-  const four = (k: string) => ({ FULL: t(`${k}.FULL`), CLOSED: t(`${k}.CLOSED`), NOT_RUNNING: t(`${k}.NOT_RUNNING`), PAST: t(`${k}.PAST`) });
-  return { updated: t("live.updated"), changed: t("live.changed"), refresh: t("live.refresh"), alternatives: t("live.alternatives"), gone: four("live.gone"), switched: t("live.switched"), was: { ...four("live.was"), CHANGED: t("live.was.CHANGED") } };
+  // คีย์เขียนตรงตัว (ตัวตรวจคีย์ที่ไม่มีที่ใช้ของ w1.1 LG-2 หาแบบข้อความ)
+  const gone = { FULL: t("live.gone.FULL"), CLOSED: t("live.gone.CLOSED"), NOT_RUNNING: t("live.gone.NOT_RUNNING"), PAST: t("live.gone.PAST") };
+  const was = { FULL: t("live.was.FULL"), CLOSED: t("live.was.CLOSED"), NOT_RUNNING: t("live.was.NOT_RUNNING"), PAST: t("live.was.PAST"), CHANGED: t("live.was.CHANGED") };
+  return { updated: t("live.updated"), changed: t("live.changed"), refresh: t("live.refresh"), alternatives: t("live.alternatives"), gone, switched: t("live.switched"), was };
 }
