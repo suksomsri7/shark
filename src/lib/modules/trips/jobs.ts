@@ -1005,7 +1005,7 @@ export async function runAgentLedgerReconcile(now: Date, opts?: CapacityJobOpts)
   return out;
 }
 
-// TRIPS A1.6a2 ▸ งานรายวัน agency.statements (ใบสั่ง A1.6 §3.1 · มติรอบ 5–6 · OB-10): ร่างใบงวดล่าสุดที่ปิดของเอเจนซี่เครดิต (ไม่ออกเอง) + refresh แคชสถานะ
+// TRIPS A1.6a2 ▸ งาน agency.statements รายชั่วโมง (ใบสั่ง A1.6 §3.1 · มติรอบ 5–6 · OB-10): ร่างใบงวดล่าสุดที่ปิดของเอเจนซี่เครดิต (ไม่ออกเอง) + refresh แคชสถานะ
 //   ไล่ข้ามร้านก่อนรู้ร้าน (where ผูก tenantId) · ต่อเอเจนซี่หนึ่ง tx (runStatementJobForAgent · lock_timeout 5 วิ) · ล้มหนึ่งราย ⇒ failed + OpsEvent WARN ของร้านนั้น แล้วไปรายถัดไป ◂
 export type AgentStatementsJobResult = {
   ok: true; checked: number; generated: number; refreshed: number; failed: number; more: boolean;
@@ -1015,9 +1015,11 @@ export async function runAgentStatements(now: Date, opts?: CapacityJobOpts): Pro
   const { runStatementJobForAgent } = await import("./agent-statement");
   const out: AgentStatementsJobResult = { ok: true, checked: 0, generated: 0, refreshed: 0, failed: 0, more: false, skipped: { notCredit: 0, empty: 0, prevDraft: 0, beforeLast: 0, exists: 0, notActive: 0, notFound: 0 } };
   const tf = opts?.tenantIds ? Prisma.sql`AND a."tenantId" = ANY(${opts.tenantIds}::text[])` : Prisma.empty;
-  // มติรอบ 7 H1: จุดเริ่มหมุนตามวัน (แบบ runAgentLedgerReconcile U-2) — งานที่ถูกตัดด้วยงบเวลาไม่ทำให้บัญชีท้ายแถวอดตายถาวร
+  // มติรอบ 7 H1 + ชี้ขาดหลังรอบ 7 (งานรายชั่วโมง): จุดเริ่มหมุนตามชั่วโมง (แบบ runAgentLedgerReconcile U-2) — งานที่ถูกตัดด้วยงบเวลาไม่ทำให้บัญชีท้ายแถวอดตายถาวร
+  //   (ไม่มีที่เก็บ cursor ของรอบก่อน ⇒ หมุนตามชั่วโมง · รันซ้ำปลอดภัย: ใบงวดเดิม = exists · refresh เขียนเฉพาะใบที่ค่าเปลี่ยน)
   const total = (await prisma.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS "n" FROM "AgentAccount" a WHERE true ${tf}`)[0]?.n ?? 0;
-  const offset = total ? (Math.floor(now.getTime() / 86_400_000) * SWEEP_PAGE_SIZE) % total : 0;
+  const offset = total ? (Math.floor(now.getTime() / 3_600_000) * SWEEP_PAGE_SIZE) % total : 0;
+  const day = now.toISOString().slice(0, 10);
   const startId = (await prisma.$queryRaw<{ id: string }[]>`SELECT a."id" FROM "AgentAccount" a WHERE true ${tf} ORDER BY a."id" OFFSET ${offset} LIMIT 1`)[0]?.id ?? "";
   let cur = "", wrapped = false;
   const seg = (w: boolean) => (w ? Prisma.sql`AND a."id" < ${startId}` : Prisma.sql`AND a."id" >= ${startId}`);
@@ -1060,14 +1062,22 @@ export async function runAgentStatements(now: Date, opts?: CapacityJobOpts): Pro
         else out.skipped[r.outcome]++;
       } catch (e) {
         out.failed++;
-        await logOps("WARN", "trips.jobs", `agency.statements: ล้ม ${acc.id}`, { tenantId: acc.tenantId, detail: JSON.stringify({ agentAccountId: acc.id, day: now.toISOString().slice(0, 10), error: e instanceof CapacityAbort ? `${e.code}:${String(e.details?.reason ?? "")}` : errorCodeOf(e) }) }).catch(() => undefined);
+        await warnOncePerDay(`agency.statements:fail:${acc.id}@${day}`, `agency.statements: ล้ม ${acc.id}`, acc.tenantId, { agentAccountId: acc.id, day, error: e instanceof CapacityAbort ? `${e.code}:${String(e.details?.reason ?? "")}` : errorCodeOf(e) });
       }
     }
     if (out.more || page.length < SWEEP_PAGE_SIZE) break;
   }
   // H1: ถูกตัดด้วยงบเวลา ⇒ OpsEvent WARN พร้อมจำนวนที่เหลือโดยประมาณ (รอบถัดไปเริ่มที่จุดหมุนใหม่)
-  if (out.more) await logOps("WARN", "trips.jobs", "agency.statements: ไม่ครบรอบ (งบเวลาหมด)", { detail: JSON.stringify({ day: now.toISOString().slice(0, 10), checked: out.checked, total, remainingApprox: Math.max(0, total - out.checked) }) }).catch(() => undefined);
+  if (out.more) await warnOncePerDay(`agency.statements:cut@${day}`, "agency.statements: ไม่ครบรอบ (งบเวลาหมด)", null, { day, checked: out.checked, total, remainingApprox: Math.max(0, total - out.checked) });
   return out;
+}
+/** OpsEvent WARN ไม่เกิน 1 ครั้ง/วันต่อคีย์ (คีย์ผูกร้าน/บัญชีและวัน · งานรันทุกชั่วโมง) — แบบ runAgentLedgerReconcile (detail มีคีย์) */
+async function warnOncePerDay(key: string, message: string, tenantId: string | null, detail: Record<string, unknown>): Promise<void> {
+  try {
+    const seen = await prisma.opsEvent.findFirst({ where: { source: "trips.jobs", ...(tenantId ? { tenantId } : {}), message: { startsWith: "agency.statements" }, detail: { contains: `"${key}"` } }, select: { id: true } });
+    if (seen) return;
+    await logOps("WARN", "trips.jobs", message, { ...(tenantId ? { tenantId } : {}), detail: JSON.stringify({ key, ...detail }) });
+  } catch { /* การจดเตือนพลาดไม่ทำให้งานล้ม */ }
 }
 function groupBy<T>(xs: T[], key: (x: T) => string): Map<string, T[]> {
   const m = new Map<string, T[]>();
