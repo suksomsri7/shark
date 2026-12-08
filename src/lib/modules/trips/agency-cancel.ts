@@ -24,7 +24,7 @@ import { bookingColumnsFromSnapshot, seatsOfSnapshot, type SnapshotShape } from 
 import { cancellationOf } from "./agent-ledger-core";
 import { postBookingLedgerInTx } from "./agent-ledger";
 import { holdRequestHash, parseCtx, returnSoldInTx, sellFail, type CapacityPolicies, type Ctx, type Failure, type Gate, type Tx } from "./capacity";
-import { gateOf, loadCapacityPolicies, runTx } from "./capacity-service";
+import { gateOf, loadCapacityPolicies, runTxC } from "./capacity-service";
 import { lockDeparturesInTx, returnAllotSeatsInTx } from "./quota";
 import { releasePromoInTx } from "./promo";
 import { snapshotValue, type TripsBookingSnapshot } from "./snapshot";
@@ -205,7 +205,7 @@ export async function cancelAgencyBooking(ctx: unknown, input: unknown): Promise
   // r2 m-2: ค่าตั้งความจุก่อนเปิด tx (แบบ refund.ts executeTripRefund) ⇒ ที่คืนสาธารณะเสนอรายการรอใน tx เดียวกัน
   const pol = await loadCapacityPolicies({ tenantId: g.tenantId, unitId: g.unitId, channel: c.channel, actor: c.actor, now: c.clock.now }, { departureIds: [b.departureId] });
   const policies = pol.ok ? pol.value : undefined;
-  const r = await runTx(g, (tx) => executeTx(tx, g, c, v, keyHash, bodyHash, policies));
+  const r = await runTxC(g, c, (tx) => executeTx(tx, g, c, v, keyHash, bodyHash, policies)); // runTxC: ข้อเสนอรายการรอที่ล้ม ⇒ รายงานหลัง commit (แบบ T0.6)
   if (r.ok) return r.value;
   const reason = typeof r.details?.reason === "string" ? r.details.reason : "";
   return reason in AGENCY_CANCEL_TEXT ? { ...r, messageTh: AGENCY_CANCEL_TEXT[reason as keyof typeof AGENCY_CANCEL_TEXT].th } : r;
@@ -248,6 +248,7 @@ async function executeTx(t: Tx, g: Gate, c: Ctx, v: In, keyHash: string | null, 
   if (nPublic > 0) {
     const rr = await returnSoldInTx(t, sc, { departureId: b.departureId, qty: nPublic }, policies); // r2 m-2: เสนอรายการรอ (returnCoreTx → offerNextInTx · ทางเดียวกับ refund.ts) · ที่คืนเข้าโควตาไม่เสนอ
     if (!rr.ok) throw new BookingAbort(rr.code, rr.details);
+    if (rr.value.offerFailures?.length) c.offerFailures.push(...rr.value.offerFailures);
   }
   const version = await casStatus(t, g, b.id, "CONFIRMED", "CANCELLED", b.version, c.clock.iso, v.reason); // 2b (ภายใน · ไม่ผ่าน transitionBookingInTx)
   await releasePromoInTx(t, sc, { bookingId: b.id });

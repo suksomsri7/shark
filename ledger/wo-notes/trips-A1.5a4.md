@@ -56,3 +56,10 @@
 - m-3 :179 EXECUTE ต้องมี `idempotencyKey` (ไม่มี ⇒ VALIDATION details.field) · :59 `goneOrNF` — การจองเอเจนซี่ของร้านนี้ที่ CANCELLED แล้ว (คีย์ใหม่ หรือ QUOTE) ⇒ STATE_CONFLICT ALREADY_CANCELLED + ข้อความไทย (:48) · ตรง/ร้านอื่น/ไม่มี/HOLD ⇒ NOT_FOUND เดิม · คีย์เดิม ⇒ replayed เดิม
 - หนี้: ป้าย AGENCY_SETTLED บนจอ (รอบจอ) · คอมฯ ที่ไม่ใช่ PENDING ขวางการยกเลิก (A1.7)
 - ผลรัน: `/root/trips-runs/l4-a15a4-b2/summary.txt`
+
+## r2 ผู้สร้างคนที่ 2 (ต่อจาก wip d88fb6b59 · 9 ธ.ค.)
+- ตรวจโค้ดค้าง m-1 m-2 m-3 ครบตามใบ · เพิ่ม: `runTx` → `runTxC` + ส่ง `offerFailures` ของ returnSoldInTx เข้า ctx ⇒ ข้อเสนอรายการรอที่ล้มถูกรายงานหลัง commit (แบบ T0.6)
+- ผล: a4 54/56 · a3b 53/53 · a3 63/63 · typecheck 0 error
+- แดง 2 ข้อ = ข้อสอบยังเขียนตามพฤติกรรมก่อนมติ r2 (ไม่ดัดโค้ด):
+  - G-6 คาด NOT_FOUND สำหรับคีย์ใหม่บนการจองที่ยกเลิกแล้ว — m-3 กำหนด STATE_CONFLICT ALREADY_CANCELLED (ได้ตามนั้น · คีย์เดิม replayed ✓)
+  - SX-3 คาดที่ว่าง [0,2] หลังยกเลิก — m-2 เสนอรายการรอใน tx เดียวกัน ⇒ ที่ว่าง [0,0] + คนรอ OFFERED ทันที (imm OFFERED · ทางเดียวกับคืนเงินการจองตรง)
