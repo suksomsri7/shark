@@ -26,9 +26,11 @@ import { getPublicBranding } from "@/lib/branding/tokens";
 import { storagePathFromCdnUrl } from "@/lib/storage/service";
 import { findPublicProduct, listAvailability, loadBookCatalog, loadBookDay, loadPublicCatalog, loadPublicProduct, loadSameDayProducts, normalizeTimezone, utcToLocal, type PublicRef, type PublicSlot } from "@/lib/modules/trips/public";
 import { bookErrorParam, bookSelectHref, parseBookSelection, selectionQuery } from "./trips-book-core"; // TRIPS W1.4a ▸ ◂
-import { embedPassSetCookie, embedTargetOf, issueEmbedPass } from "./trips-embed-pass"; // TRIPS W3.1 ▸ ออกบัตรฝัง (ผ่าน issueBookEmbed เท่านั้น) ◂
+import { embedPassSetCookie, embedTargetOf, issueEmbedPass } from "./trips-embed-pass";
+import { embedHostProblem } from "@/lib/modules/trips/embed-domains-core"; // TRIPS W3.2a K6 ▸ ไฟล์บริสุทธิ์ ◂ // TRIPS W3.1 ▸ ออกบัตรฝัง (ผ่าน issueBookEmbed เท่านั้น) ◂
 import {
   BOOK_CODE_RE,
+  BOOK_EMBED_DOMAIN_CAP,
   BOOK_LIMITER_DOWN_RETRY_SEC,
   BOOK_MISS_LIMIT,
   BOOK_PRODUCT_CAP,
@@ -102,7 +104,6 @@ const SHOP_SLUG_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const CLIENT_KEY_RE = /^pc_[0-9a-f]{40}$/;
 const CLIENT_KEY_CONTEXT = "trips.public.client.v1:";
 const SECRET_MIN = 32;
-const EMBED_KEY = "trips.public.embedDomains";
 const MS_MIN = 60_000;
 
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -343,16 +344,23 @@ export async function bookPageGate(input: BookGateInput, opts?: BookOpts): Promi
 // ═══════════════ โดเมนฝัง ═══════════════
 const FRAME_NONE = (): { frameAncestors: string; domains: string[] } => ({ frameAncestors: frameAncestorsOf(null), domains: [] });
 /**
- * นโยบายฝังของหน่วย (ค่าตั้ง trips.public.embedDomains) — หน่วยไม่ใช่หน่วยทัวร์ ACTIVE ของร้าน ACTIVE นั้น / อ่านค่าตั้งไม่ได้ ⇒ 'none'
+ * นโยบายฝังของหน่วย — หน่วยไม่ใช่หน่วยทัวร์ ACTIVE ของร้าน ACTIVE นั้น / อ่านตารางไม่ได้ ⇒ 'none'
  * TRIPS W3.1 ▸ ใช้ตอนออกบัตรฝัง (openBookEmbed) — หัว HTTP ตั้งที่ proxy จากบัตร (proxy ไม่แตะฐาน) ◂
+ * TRIPS W3.2a ▸ แหล่งเดียว = แถว VERIFIED ของตาราง TripEmbedDomain (มติ S9 · ไม่อ่านค่าตั้งเดิมอีก — ค่าตั้งเดิมอย่างเดียว ⇒ ฝังไม่ได้)
+ *   ผ่าน embedDomainsOf ซ้ำ (รูป/ซ้ำ/เพดาน) · อ่านตรงด้วย prisma ในฟังก์ชันนี้ (ข้อตรวจซอร์ส F-6 ตรึงรูปคิวรีไว้ที่นี่ — ข้อยกเว้นของกติกา facade ในหัวไฟล์) ◂
  */
 export async function bookFramePolicy(ref: { tenantId: string; unitId: string }): Promise<{ frameAncestors: string; domains: string[] }> {
   try {
     if (!isRec(ref) || !isId(ref.tenantId) || !isId(ref.unitId)) return FRAME_NONE();
     const unit = await prisma.businessUnit.findFirst({ where: { id: ref.unitId, tenantId: ref.tenantId, type: "TRIPS", status: "ACTIVE", tenant: { status: "ACTIVE" } }, select: { id: true } });
     if (!unit) return FRAME_NONE();
-    const r = await resolveSettings({ tenantId: ref.tenantId }, [EMBED_KEY], { unitId: unit.id });
-    const domains = embedDomainsOf(r[EMBED_KEY]?.value);
+    const rows = await prisma.tripEmbedDomain.findMany({
+      where: { tenantId: ref.tenantId, unitId: unit.id, status: "VERIFIED" },
+      orderBy: { host: "asc" },
+      take: BOOK_EMBED_DOMAIN_CAP,
+      select: { host: true },
+    });
+    const domains = embedDomainsOf(rows.map((r) => r.host).filter((h) => embedHostProblem(h) === null)); // K6: รูป/โฮสต์แพลตฟอร์ม (รวม APP_URL ใหม่) ตรวจซ้ำตอนอ่าน
     return { frameAncestors: frameAncestorsOf(domains), domains };
   } catch {
     return FRAME_NONE();

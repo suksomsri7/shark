@@ -676,3 +676,17 @@ export { statementsPageOf, statementDetailOf, agentAgingRowsOf } from "./agent-s
 export type { StatementListRow, StatementDetail, AgentAgingRow } from "./agent-statement";
 export { runAgentStatements } from "./jobs";
 export type { AgentStatementsJobResult } from "./jobs";
+
+// TRIPS W3.2a ▸ โดเมนฝังที่ยืนยันเจ้าของ (ใบ W3.2 §3 · มติ S1–S11 · OC-1…OC-12): บริการเพิ่ม/ลบ/ขอตรวจ · ตัวหาหลักฐาน · งาน trips.embedDomainVerify · VM จอช่องทาง ◂
+//   K7: ตัวหาหลักฐาน (verifyEmbedHost) และชนิดที่ฉีดตัวยิงได้ (EmbedVerifyDeps · EmbedDomainJobOpts.deps) ไม่ออกทาง facade —
+//   ผู้เรียกผ่าน facade ส่งได้แค่ signal/deadline (ชนิดแคบ) · ชุดตรวจ import ตรงจาก ./embed-domains และ ./jobs
+export { addEmbedDomain, removeEmbedDomain, requestEmbedDomainCheck } from "./embed-domains";
+export type { AddEmbedDomainValue, RemoveEmbedDomainValue, RequestEmbedCheckValue, EmbedDomainFail, EmbedDomainFailCode, EmbedDomainRowView } from "./embed-domains";
+export { normalizeEmbedHost, embedHostProblem, embedProofOf, EMBED_DOMAIN_CAP } from "./embed-domains-core";
+export type { EmbedVerifyResult, EmbedDomainStatus, EmbedProof } from "./embed-domains-core";
+import { runEmbedDomainChecks as runEmbedDomainChecksWithDeps, type EmbedDomainJobResult } from "./jobs";
+export const runEmbedDomainChecks: (now: Date, opts?: { signal?: AbortSignal; deadline?: number }) => Promise<EmbedDomainJobResult> = runEmbedDomainChecksWithDeps;
+export type { EmbedDomainJobResult } from "./jobs";
+export { loadTripsChannelsVM } from "./channels";
+export type { TripsChannelsVM, TripsChannelsDomainVM, TripsChannelsFail } from "./channels";
+// ◂ TRIPS W3.2a
