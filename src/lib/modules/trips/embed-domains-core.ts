@@ -49,10 +49,17 @@ export const EMBED_SOFT_MAX = 3;
 /** S3: lease ของแถวขณะยิง · S2/MAJOR-3: ABORTED ⇒ +5 นาที */
 export const EMBED_LEASE_MS = 10 * MIN;
 export const EMBED_ABORT_RETRY_MS = 5 * MIN;
-/** S2: ≤ 3 แถว/รอบ · ต้องเหลืองบ ≥ 10 วิก่อนเริ่มแถว · งบของงาน 12 วิ */
+/** S2: ≤ 3 แถว/รอบ · ต้องเหลืองบ ≥ 11 วิก่อนเริ่มแถว (K1) · งบของงาน 12 วิ */
 export const EMBED_JOB_ROWS_PER_RUN = 3;
-export const EMBED_JOB_MIN_LEFT_MS = 10_000;
+export const EMBED_JOB_MIN_LEFT_MS = 11_000; // มติรอบ 3 K1: > แถวเลวสุด 10 วิ (TXT 3 + A/AAAA 2 + HTTP 5) + ระยะเผื่อ
 export const EMBED_JOB_BUDGET_MS = 12_000;
+/** K1(3): ร้านที่มีแถวถูกตรวจในช่วงนี้ถูกเลื่อนไปท้ายคิว (ความเป็นธรรมต่อร้าน) */
+export const EMBED_FAIR_WINDOW_MS = 5 * MIN;
+/** K1(3): PENDING รวมทั้งร้าน (ทุกหน่วย) ≤ 20 — ตอนเพิ่ม/ขอตรวจ */
+export const EMBED_PENDING_PER_TENANT = 20;
+/** K1(4): แถวที่ค้างนานสุดเลยกำหนดเกินนี้ ⇒ OpsEvent WARN (≤ 1 ครั้ง/ชม.) */
+export const EMBED_QUEUE_LAG_WARN_MS = 30 * MIN;
+export const EMBED_QUEUE_LAG_WARN_EVERY_MS = HOUR;
 
 export type EmbedDomainStatus = "PENDING" | "VERIFIED" | "FAILED" | "EXPIRED";
 export type EmbedMethod = "META" | "TXT";
@@ -161,6 +168,8 @@ export function txtVerdictOf(records: unknown, token: string): EmbedVerdict {
 // ── ตัวหา meta (เชิงเส้น) ──
 /** แท็กที่เนื้อในไม่ใช่ HTML (ข้ามไปถึงแท็กปิด) — S6: script/style/title/template/noscript/textarea (+ ชนิดเดียวกันของ HTML) */
 const RAW_TEXT_TAGS: readonly string[] = ["script", "style", "title", "template", "noscript", "textarea", "xmp", "iframe", "noembed", "noframes"];
+/** K4: แท็กเปิดที่อยู่ใน head ได้ — แท็กเปิดอื่น (div p img …) = head ปิดโดยนัย ⇒ หยุด (หน้าที่ไม่มี <body> ก็หยุดถูกที่) */
+const HEAD_TAGS: readonly string[] = ["html", "head", "meta", "link", "title", "style", "script", "base", "noscript", "template"];
 const isNameChar = (c: number) => (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 45; // a-z 0-9 -
 const isSpace = (c: number) => c === 32 || c === 9 || c === 10 || c === 12 || c === 13;
 /** ตัวพิมพ์เล็กเฉพาะ A-Z (ความยาวคงเดิม ⇒ ตำแหน่งตรงกับต้นฉบับ) */
@@ -211,7 +220,7 @@ function attrsOf(src: string, lo: string, from: number, end: number): Map<string
   return out;
 }
 /**
- * S6 meta: เฉพาะใน `<head>` (หยุดที่ `</head>` หรือ `<body` ตัวแรก) หลังข้าม comment และแท็กเนื้อดิบ (script/style/title/template/noscript/textarea…)
+ * S6 meta: เฉพาะใน `<head>` (หยุดที่ `</head>` · `<body` · แท็กเปิดที่ไม่ใช่ของ head — K4) หลังข้าม comment และแท็กเนื้อดิบ (script/style/title/template/noscript/textarea…)
  * name ไม่สนตัวพิมพ์ · content เทียบ token ตรงตัว · หลายแท็กได้ (ผ่านถ้าใดตรง) · ไม่ parse DOM ไม่รันสคริปต์
  */
 export function metaVerdictOf(html: string, token: string): EmbedVerdict {
@@ -223,9 +232,24 @@ export function metaVerdictOf(html: string, token: string): EmbedVerdict {
     const lt = lo.indexOf("<", i);
     if (lt < 0) break;
     if (lo.startsWith("<!--", lt)) {
+      if (lo.startsWith("<!-->", lt)) {
+        i = lt + 5;
+        continue;
+      }
+      if (lo.startsWith("<!--->", lt)) {
+        i = lt + 6;
+        continue;
+      }
       const e = lo.indexOf("-->", lt + 4);
       if (e < 0) break;
       i = e + 3;
+      continue;
+    }
+    // K4: <!doctype …> · <! …> · <? …> (bogus comment) ⇒ ข้ามถึง > แรก
+    if (lo.startsWith("<!", lt) || lo.startsWith("<?", lt)) {
+      const e = lo.indexOf(">", lt + 2);
+      if (e < 0) break;
+      i = e + 1;
       continue;
     }
     let j = lt + 1;
@@ -244,7 +268,7 @@ export function metaVerdictOf(html: string, token: string): EmbedVerdict {
       i = end;
       continue;
     }
-    if (name === "body") break;
+    if (name === "body" || !HEAD_TAGS.includes(name)) break;
     if (name === "meta") {
       const a = attrsOf(src, lo, k, end);
       if ((a.get("name") ?? "").trim().toLowerCase() === EMBED_META_NAME) {
@@ -281,6 +305,12 @@ const chainOf = (e: unknown): Record<string, unknown>[] => {
   }
   return out;
 };
+/** K3: ข้อผิดพลาดของการถาม TXT ที่ "ไม่แน่ใจ" (ไม่ใช่คำตอบว่าไม่มีระเบียน) */
+const TXT_DEFINITE_CODES: readonly string[] = ["ENODATA", "ENOTFOUND", "NXDOMAIN"];
+export function txtErrorIsTransient(e: unknown): boolean {
+  const codes = chainOf(e).map((x) => String(x.code ?? ""));
+  return !codes.some((c) => TXT_DEFINITE_CODES.includes(c));
+}
 /** ข้อผิดพลาดของการยิง ⇒ รหัส (ไม่อ่าน/ไม่เก็บข้อความ ยกเว้นเครื่องหมายขนาดของ pinnedFetch) */
 export function fetchErrorCodeOf(e: unknown): { code: EmbedVerifyCode; transient: boolean } {
   const chain = chainOf(e);
@@ -313,6 +343,8 @@ export type EmbedCheckRow = {
   createdAt: Date;
   verifiedAt: Date | null;
   method: string | null;
+  /** K1(2): ABORTED ครั้งก่อน + ABORTED อีก ⇒ ถือเป็น TIMEOUT */
+  lastError?: string | null;
 };
 export type EmbedRowPatch = {
   status: EmbedDomainStatus;
@@ -325,11 +357,11 @@ export type EmbedRowPatch = {
   pendingSince: Date | null;
   lastError: EmbedStoredCode | null;
 };
-export type EmbedNextState = { kind: "defer"; nextCheckAt: Date } | { kind: "write"; patch: EmbedRowPatch; event: "verified" | "expired" | "failed" | null };
+export type EmbedNextState = { kind: "defer"; nextCheckAt: Date; lastError: "ABORTED" } | { kind: "write"; patch: EmbedRowPatch; event: "verified" | "expired" | "failed" | null };
 
 /**
  * ผลตรวจหนึ่งแถว ⇒ สถานะถัดไป (S4 · OC-5 · มติรอบ 2)
- *  ABORTED (เราตัดเอง) ⇒ เลื่อน +5 นาที ไม่แตะอย่างอื่น
+ *  ABORTED (เราตัดเอง) ⇒ เลื่อน +5 นาที + lastError ABORTED (สถานะ/ตัวนับไม่แตะ) · ABORTED ติดกันครั้งที่ 2 ⇒ TIMEOUT (K1)
  *  ผ่าน ⇒ VERIFIED · failStreak/softFails 0 · ถัดไป +24 ชม. (verifiedAt = ครั้งแรกที่ผ่านของรอบนี้)
  *  PENDING ไม่ผ่าน ⇒ ตารางถอยห่างจาก pendingSince (null ⇒ createdAt) · ครบ 48 ชม. ⇒ FAILED
  *  VERIFIED ผลชั่วคราว (TIMEOUT · DNS_FAIL · 5xx · OTHER) ครั้งที่ 1–3 ⇒ +1 ชม. · ครั้งที่ 4 ⇒ นับพลาด · TLS/BLOCKED_ADDRESS/อื่น ⇒ พลาดจริงทันที
@@ -338,7 +370,11 @@ export type EmbedNextState = { kind: "defer"; nextCheckAt: Date } | { kind: "wri
  */
 export function embedNextStateOf(row: EmbedCheckRow, r: EmbedVerifyResult, now: Date): EmbedNextState {
   const t = now.getTime();
-  if (!r.ok && r.code === "ABORTED") return { kind: "defer", nextCheckAt: new Date(t + EMBED_ABORT_RETRY_MS) };
+  if (!r.ok && r.code === "ABORTED") {
+    // K1(2): ABORTED ติดกัน 2 ครั้ง ⇒ TIMEOUT (ผลชั่วคราว เดินวงจรปกติ) — กันแถวที่ทำให้งานถูกตัดทุกครั้งวนอยู่ในคิวตลอดไป
+    if (row.lastError !== "ABORTED") return { kind: "defer", nextCheckAt: new Date(t + EMBED_ABORT_RETRY_MS), lastError: "ABORTED" };
+    r = { ok: false, code: "TIMEOUT", transient: true };
+  }
   const method: EmbedMethod | null = row.method === "META" || row.method === "TXT" ? row.method : null;
   if (r.ok) {
     return {

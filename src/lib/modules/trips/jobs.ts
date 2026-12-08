@@ -1006,12 +1006,22 @@ export async function runAgentLedgerReconcile(now: Date, opts?: CapacityJobOpts)
 }
 
 // ── W3.2a embed domains ── TRIPS W3.2a ▸ งาน trips.embedDomainVerify (ใบ W3.2 §4 · มติ S2 S3 S4 S7 · OC-4 OC-5 OC-12)
-//   หยิบ "ทีละแถว" ≤ 3 แถว/รอบ ด้วย lease (UPDATE เลื่อน nextCheckAt +10 นาที · ORDER BY nextCheckAt ASC · JOIN ร้าน/หน่วยทัวร์ ACTIVE · SKIP LOCKED)
+//   หยิบ "ทีละแถว" ≤ 3 แถว/รอบ ด้วย lease (UPDATE เลื่อน nextCheckAt +10 นาที · JOIN ร้าน/หน่วยทัวร์ ACTIVE · SKIP LOCKED)
+//   มติรอบ 3 K1: ลำดับ = ร้านที่ไม่มีแถวถูกตรวจใน 5 นาทีล่าสุดก่อน แล้วจึง nextCheckAt ASC (ร้านเดียวยึดหัวคิวไม่ได้) · WARN เมื่อคิวค้าง > 30 นาที (≤ 1/ชม.)
 //   → ยิงนอกธุรกรรม (verifyEmbedHost · ไม่ถือล็อก/connection ข้าม I/O) → เขียนผลแบบ CAS บน (id, token, status) ด้วย tenantDb ของร้านนั้น
 //   ต้องเหลืองบ ≥ 10 วิก่อนเริ่มแถว · signal/deadline ของงานตัด ⇒ ABORTED (ไม่นับพลาด · เลื่อน +5 นาที) · ความล้มต่อแถว = นับ failed ไม่ throw
 //   lease เป็นคำสั่งเขียนข้ามร้านคำสั่งเดียวของไฟล์นี้ (เขียนแค่ nextCheckAt ของแถวที่ถึงกำหนด) — ผลตรวจเขียนผ่าน tenantDb เสมอ ◂
 import { verifyEmbedHost, type EmbedVerifyDeps } from "./embed-domains";
-import { EMBED_JOB_MIN_LEFT_MS, EMBED_JOB_ROWS_PER_RUN, EMBED_LEASE_MS, embedNextStateOf, type EmbedCheckRow } from "./embed-domains-core";
+import {
+  EMBED_FAIR_WINDOW_MS,
+  EMBED_JOB_MIN_LEFT_MS,
+  EMBED_JOB_ROWS_PER_RUN,
+  EMBED_LEASE_MS,
+  EMBED_QUEUE_LAG_WARN_EVERY_MS,
+  EMBED_QUEUE_LAG_WARN_MS,
+  embedNextStateOf,
+  type EmbedCheckRow,
+} from "./embed-domains-core";
 import { tenantDb } from "@/lib/core/db";
 
 export type EmbedDomainJobOpts = { signal?: AbortSignal; deadline?: number; deps?: EmbedVerifyDeps };
@@ -1028,12 +1038,17 @@ async function leaseEmbedRow(now: Date): Promise<LeasedEmbedRow | null> {
       JOIN "BusinessUnit" u ON u."id" = e."unitId" AND u."tenantId" = e."tenantId" AND u."status" = 'ACTIVE' AND u."type" = 'TRIPS'
       JOIN "Tenant" t ON t."id" = e."tenantId" AND t."status" = 'ACTIVE'
       WHERE e."status" IN ('PENDING', 'VERIFIED') AND e."nextCheckAt" <= (${pgTs(now)}::timestamptz AT TIME ZONE 'UTC')
-      ORDER BY e."nextCheckAt" ASC, e."id" ASC
+      ORDER BY EXISTS (
+          SELECT 1 FROM "TripEmbedDomain" y
+          WHERE y."tenantId" = e."tenantId"
+            AND y."lastCheckedAt" > (${pgTs(new Date(now.getTime() - EMBED_FAIR_WINDOW_MS))}::timestamptz AT TIME ZONE 'UTC')
+            AND y."lastCheckedAt" <= (${pgTs(now)}::timestamptz AT TIME ZONE 'UTC')
+        ) ASC, e."nextCheckAt" ASC, e."id" ASC
       LIMIT 1
       FOR UPDATE OF e SKIP LOCKED
     )
     AND d."status" IN ('PENDING', 'VERIFIED') AND d."nextCheckAt" <= (${pgTs(now)}::timestamptz AT TIME ZONE 'UTC')
-    RETURNING d."id", d."tenantId", d."unitId", d."host", d."token", d."status", d."method", d."failStreak", d."softFails", d."pendingSince", d."verifiedAt", d."createdAt"`;
+    RETURNING d."id", d."tenantId", d."unitId", d."host", d."token", d."status", d."method", d."failStreak", d."softFails", d."pendingSince", d."verifiedAt", d."createdAt", d."lastError"`;
   return rows[0] ?? null;
 }
 
@@ -1052,7 +1067,7 @@ export async function runEmbedDomainChecks(now: Date, opts?: EmbedDomainJobOpts)
       const db = tenantDb({ tenantId: row.tenantId, unitId: row.unitId });
       const cas = { id: row.id, tenantId: row.tenantId, unitId: row.unitId, token: row.token, status: row.status };
       if (next.kind === "defer") {
-        await db.tripEmbedDomain.updateMany({ where: cas, data: { nextCheckAt: next.nextCheckAt } });
+        await db.tripEmbedDomain.updateMany({ where: cas, data: { nextCheckAt: next.nextCheckAt, lastError: next.lastError } });
         out.deferred++;
         continue;
       }
@@ -1075,6 +1090,21 @@ export async function runEmbedDomainChecks(now: Date, opts?: EmbedDomainJobOpts)
       await logOps("WARN", "trips.jobs", "trips.embedDomainVerify: ตรวจแถวล้ม", { tenantId: row.tenantId, detail: JSON.stringify({ id: row.id, error: e instanceof Error ? e.name : "unknown" }) }).catch(() => undefined);
     }
   }
+  await warnEmbedQueueLag(now).catch(() => undefined);
   return out;
+}
+const EMBED_LAG_MSG = "trips.embedDomainVerify: คิวตรวจโดเมนค้าง";
+/** K1(4): แถวที่ถึงกำหนดค้างนานสุดเลย 30 นาที ⇒ OpsEvent WARN (dedupe ≤ 1 ครั้ง/ชม. ตามเวลาจริง) — อ่านอย่างเดียว */
+async function warnEmbedQueueLag(now: Date): Promise<void> {
+  const rows = await prisma.$queryRaw<{ oldest: Date | null; n: number }[]>`
+    SELECT min(e."nextCheckAt") AS "oldest", count(*)::int AS "n" FROM "TripEmbedDomain" e
+    JOIN "BusinessUnit" u ON u."id" = e."unitId" AND u."tenantId" = e."tenantId" AND u."status" = 'ACTIVE' AND u."type" = 'TRIPS'
+    JOIN "Tenant" t ON t."id" = e."tenantId" AND t."status" = 'ACTIVE'
+    WHERE e."status" IN ('PENDING', 'VERIFIED') AND e."nextCheckAt" <= (${pgTs(new Date(now.getTime() - EMBED_QUEUE_LAG_WARN_MS))}::timestamptz AT TIME ZONE 'UTC')`;
+  const oldest = rows[0]?.oldest;
+  if (!oldest) return;
+  const seen = await prisma.opsEvent.findFirst({ where: { source: "trips.jobs", message: EMBED_LAG_MSG, createdAt: { gt: new Date(Date.now() - EMBED_QUEUE_LAG_WARN_EVERY_MS) } }, select: { id: true } });
+  if (seen) return;
+  await logOps("WARN", "trips.jobs", EMBED_LAG_MSG, { detail: JSON.stringify({ lagMin: Math.round((now.getTime() - oldest.getTime()) / 60_000), overdueRows: rows[0]?.n ?? 0 }) });
 }
 // ── /W3.2a embed domains ──

@@ -26,7 +26,8 @@ import { getPublicBranding } from "@/lib/branding/tokens";
 import { storagePathFromCdnUrl } from "@/lib/storage/service";
 import { findPublicProduct, listAvailability, loadBookCatalog, loadBookDay, loadPublicCatalog, loadPublicProduct, loadSameDayProducts, normalizeTimezone, utcToLocal, type PublicRef, type PublicSlot } from "@/lib/modules/trips/public";
 import { bookErrorParam, bookSelectHref, parseBookSelection, selectionQuery } from "./trips-book-core"; // TRIPS W1.4a ▸ ◂
-import { embedPassSetCookie, embedTargetOf, issueEmbedPass } from "./trips-embed-pass"; // TRIPS W3.1 ▸ ออกบัตรฝัง (ผ่าน issueBookEmbed เท่านั้น) ◂
+import { embedPassSetCookie, embedTargetOf, issueEmbedPass } from "./trips-embed-pass";
+import { embedHostProblem } from "@/lib/modules/trips/embed-domains-core"; // TRIPS W3.2a K6 ▸ ไฟล์บริสุทธิ์ ◂ // TRIPS W3.1 ▸ ออกบัตรฝัง (ผ่าน issueBookEmbed เท่านั้น) ◂
 import {
   BOOK_CODE_RE,
   BOOK_EMBED_DOMAIN_CAP,
@@ -359,7 +360,7 @@ export async function bookFramePolicy(ref: { tenantId: string; unitId: string })
       take: BOOK_EMBED_DOMAIN_CAP,
       select: { host: true },
     });
-    const domains = embedDomainsOf(rows.map((r) => r.host));
+    const domains = embedDomainsOf(rows.map((r) => r.host).filter((h) => embedHostProblem(h) === null)); // K6: รูป/โฮสต์แพลตฟอร์ม (รวม APP_URL ใหม่) ตรวจซ้ำตอนอ่าน
     return { frameAncestors: frameAncestorsOf(domains), domains };
   } catch {
     return FRAME_NONE();

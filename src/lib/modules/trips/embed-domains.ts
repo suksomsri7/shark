@@ -4,7 +4,8 @@
 //
 // 🔴 ผู้ใช้ไม่เคยทำให้เซิร์ฟเวอร์ยิงออก: เพิ่ม/ลบ/ขอตรวจ แค่เขียนแถว (ขอตรวจ = ตั้ง nextCheckAt) · การยิงอยู่ในงาน trips.embedDomainVerify (trips/jobs.ts)
 // 🔴 S1: ยิง HTTP ผ่าน outboundFetch ของ webhooks/service.ts เท่านั้น ด้วย transport "pinned" ทุกครั้ง (ไม่ขึ้นกับ APP_ENV · ตัวส่งตรึง IP กัน DNS rebinding)
-//    ไม่มีตัวยิง/socket ของตัวเองในไฟล์นี้ · แปลงชื่อด้วย Resolver ของ c-ares ที่มีเพดานเวลา (S2) แล้วส่งผลเป็น lookup ให้ด่าน SSRF ของ outboundFetch
+//    ไม่มีตัวยิง/socket ของตัวเองในไฟล์นี้ · แปลงชื่อด้วย Resolver ของ c-ares + ตัวจับเวลาของเราเอง (S2 · K1) ใช้กับ "ด่านก่อนยิง" (lookup ของ outboundFetch)
+//    ตอนต่อ socket จริง pinnedFetch ยังแปลงชื่อเองด้วย getaddrinfo (dns.lookup) แล้วตรวจ IP ภายใน + ตรึง IP อีกชั้น (MINOR-9 — ไม่ใช่ "ไม่ใช้ dns.lookup เลย")
 //    ตัวยิง/ตัวแปลงชื่อฉีดได้ผ่าน deps (ชุดตรวจ · ค่าเริ่ม = ของจริง)
 // 🔴 S7: ผลเก็บเป็นรหัสเท่านั้น — ไม่เก็บข้อความข้อผิดพลาด/เนื้อหาที่ดึงมา
 // 🔴 สิทธิ์: เพิ่ม/ลบ/ขอตรวจ = trips.settings.edit ของหน่วย (tripsUnitGate · สมาชิกภาพสด) · ทุกคิวรีกรอง tenantId+unitId (tenantDb)
@@ -12,6 +13,7 @@
 import { Resolver } from "node:dns/promises";
 import { Prisma } from "@prisma/client";
 import { OutboundBlockedError, isPrivateAddress, outboundFetch } from "@/lib/webhooks/service";
+import { privateTargetsAllowed } from "@/lib/webhooks/private-targets";
 import {
   EMBED_ADD_PER_DAY,
   EMBED_CHECK_MIN_GAP_MS,
@@ -21,9 +23,11 @@ import {
   EMBED_HOST_DNS_TIMEOUT_MS,
   EMBED_MAX_BYTES,
   EMBED_MSG,
+  EMBED_PENDING_PER_TENANT,
   EMBED_SCAN_BYTES,
   EMBED_TXT_DNS_TIMEOUT_MS,
   EMBED_VERIFY_UA,
+  embedErrorForScreen,
   embedHostProblem,
   embedProofOf,
   embedTxtNameOf,
@@ -31,6 +35,7 @@ import {
   metaVerdictOf,
   newEmbedToken,
   normalizeEmbedHost,
+  txtErrorIsTransient,
   txtVerdictOf,
   type EmbedProof,
   type EmbedVerifyCode,
@@ -65,6 +70,7 @@ export type EmbedDomainRowView = {
   lastCheckedAt: string | null;
   nextCheckAt: string | null;
   failStreak: number;
+  /** S7 · K2: รหัสสำหรับจอ (BLOCKED_ADDRESS/DNS_FAIL/TLS/TIMEOUT ⇒ UNREACHABLE) */
   lastError: string | null;
   createdAt: string;
   /** เฉพาะผู้มีสิทธิ์แก้ (token ไม่ออกนอกจอผู้มีสิทธิ์) */
@@ -82,7 +88,7 @@ const iso = (d: Date | null) => (d ? d.toISOString() : null);
 export function embedRowViewOf(r: EmbedDomainDbRow, withProof: boolean): EmbedDomainRowView {
   return {
     host: r.host, status: r.status, method: r.method, verifiedAt: iso(r.verifiedAt), lastCheckedAt: iso(r.lastCheckedAt), nextCheckAt: iso(r.nextCheckAt),
-    failStreak: r.failStreak, lastError: r.lastError, createdAt: r.createdAt.toISOString(),
+    failStreak: r.failStreak, lastError: embedErrorForScreen(r.lastError), createdAt: r.createdAt.toISOString(),
     ...(withProof ? { proof: embedProofOf(r.host, r.token) } : {}),
   };
 }
@@ -101,13 +107,13 @@ class Abort extends Error {
     super(f.code);
   }
 }
-/** ธุรกรรมของหน่วยใต้ advisory lock ต่อหน่วย (เพดาน/อัตรานับในธุรกรรมเดียวกับการเขียน) */
+/** ธุรกรรมใต้ advisory lock ต่อร้าน (เพดานหน่วย/อัตรา/PENDING ทั้งร้าน K1 นับในธุรกรรมเดียวกับการเขียน) */
 async function locked<T>(g: TripsUnitGate, fn: (tx: Tx) => Promise<T>): Promise<T | EmbedDomainFail> {
   for (let attempt = 0; ; attempt++) {
     try {
       return await g.db.$transaction(async (t) => {
         const tx = t as unknown as Tx;
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`trips-embed-domain:${g.tenantId}:${g.unitId}`}, 0))`;
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`trips-embed-domain:${g.tenantId}`}, 0))`;
         return fn(tx);
       }, TX_OPTS);
     } catch (e) {
@@ -128,6 +134,13 @@ async function rateGate(tx: Tx, g: TripsUnitGate, action: string, windowMs: numb
   const first = await tx.auditLog.findFirst({ where, orderBy: { createdAt: "asc" }, select: { createdAt: true } });
   const wait = first ? Math.ceil((first.createdAt.getTime() + windowMs - Date.now()) / 1000) : Math.ceil(windowMs / 1000);
   throw new Abort(fail("TOO_SOON", Math.max(1, wait)));
+}
+/** K1(3): PENDING รวมทั้งร้าน (ทุกหน่วย) ≤ 20 — กันร้านเดียวยึดคิวตรวจของทั้งแพลตฟอร์ม */
+async function pendingGate(tx: Tx, g: TripsUnitGate): Promise<void> {
+  // คำสั่งดิบ: tenantDb ของ gate ผูกหน่วย (scope unit) ⇒ count ผ่าน delegate จะนับแค่หน่วยนี้ — ที่นี่ต้องนับทุกหน่วยของร้าน (กรอง tenantId ตรง)
+  const rows = await tx.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS "n" FROM "TripEmbedDomain" WHERE "tenantId" = ${g.tenantId} AND "status" = 'PENDING'`;
+  const n = rows[0]?.n ?? 0;
+  if (n >= EMBED_PENDING_PER_TENANT) throw new Abort(fail("CAP_REACHED"));
 }
 async function audit(tx: Tx, g: TripsUnitGate, action: string, targetId: string, after: Record<string, unknown>): Promise<void> {
   await tx.auditLog.create({
@@ -153,6 +166,7 @@ export async function addEmbedDomain(ctx: unknown, input: unknown, opts?: Opts):
     await rateGate(tx, g, "trips.embed_domain.add", DAY, EMBED_ADD_PER_DAY);
     const n = await tx.tripEmbedDomain.count({ where: { tenantId: g.tenantId, unitId: g.unitId } });
     if (n >= EMBED_DOMAIN_CAP) throw new Abort(fail("CAP_REACHED"));
+    await pendingGate(tx, g);
     const row = await tx.tripEmbedDomain.create({
       data: {
         tenantId: g.tenantId, unitId: g.unitId, host: h.host, token: newEmbedToken(), status: "PENDING", method: null, failStreak: 0, softFails: 0,
@@ -205,6 +219,7 @@ export async function requestEmbedDomainCheck(ctx: unknown, input: unknown, opts
     if (queued) return { ok: true as const, nextCheckAt: row.nextCheckAt!.toISOString() };
     await rateGate(tx, g, "trips.embed_domain.check", HOUR, EMBED_CHECK_PER_HOUR);
     const restart = row.status === "FAILED" || row.status === "EXPIRED";
+    if (restart) await pendingGate(tx, g);
     const token = row.status === "EXPIRED" ? newEmbedToken() : row.token;
     const u = await tx.tripEmbedDomain.updateMany({
       where: { id: row.id, tenantId: g.tenantId, unitId: g.unitId, token: row.token, status: row.status },
@@ -240,21 +255,28 @@ async function defaultResolveHost(host: string): Promise<string[]> {
 }
 const ABORTED = Symbol("aborted");
 type Settled<T> = { ok: true; value: T } | { ok: false; error: unknown };
-/** รอ promise หรือ signal (อันไหนก่อน) — promise ที่ค้างอยู่ถูกจับ reject ทิ้ง (ไม่มี unhandled rejection) */
-function guarded<T>(signal: AbortSignal | undefined, p: Promise<T>): Promise<Settled<T> | typeof ABORTED> {
+/**
+ * รอ promise หรือ signal หรือตัวจับเวลาของเราเอง (K1 · ไม่พึ่ง timeout ต่อ nameserver ของ c-ares) — อันไหนก่อน
+ * หมดเวลา ⇒ { ok:false, error: {code:"ETIMEOUT"} } · promise ที่ค้างอยู่ถูกจับ reject ทิ้ง (ไม่มี unhandled rejection)
+ */
+function guarded<T>(signal: AbortSignal | undefined, p: Promise<T>, timeoutMs?: number): Promise<Settled<T> | typeof ABORTED> {
   const settled = p.then(
     (value): Settled<T> => ({ ok: true, value }),
     (error: unknown): Settled<T> => ({ ok: false, error }),
   );
-  if (!signal) return settled;
-  if (signal.aborted) return Promise.resolve(ABORTED);
+  if (signal?.aborted) return Promise.resolve(ABORTED);
+  if (!signal && timeoutMs === undefined) return settled;
   return new Promise((resolve) => {
-    const onAbort = () => resolve(ABORTED);
-    signal.addEventListener("abort", onAbort, { once: true });
-    void settled.then((v) => {
-      signal.removeEventListener("abort", onAbort);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const done = (v: Settled<T> | typeof ABORTED) => {
+      if (timer) clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
       resolve(v);
-    });
+    };
+    const onAbort = () => done(ABORTED);
+    signal?.addEventListener("abort", onAbort, { once: true });
+    if (timeoutMs !== undefined) timer = setTimeout(() => done({ ok: false, error: Object.assign(new Error("step timeout"), { code: "ETIMEOUT" }) }), timeoutMs);
+    void settled.then(done);
   });
 }
 const no = (code: EmbedVerifyCode, transient = false): EmbedVerifyResult => ({ ok: false, code, transient });
@@ -296,11 +318,13 @@ async function readHead(res: Response): Promise<{ ok: true; text: string } | { o
   return { ok: true, text: new TextDecoder("utf-8").decode(buf) };
 }
 async function metaCheck(host: string, token: string, deps: EmbedVerifyDeps): Promise<EmbedVerifyResult> {
-  const addrs = await guarded(deps.signal, (deps.resolveHost ?? defaultResolveHost)(host));
+  const addrs = await guarded(deps.signal, (deps.resolveHost ?? defaultResolveHost)(host), EMBED_HOST_DNS_TIMEOUT_MS);
   if (addrs === ABORTED) return no("ABORTED");
   const list = addrs.ok && Array.isArray(addrs.value) ? addrs.value.filter((a): a is string => typeof a === "string" && a.length > 0) : [];
   if (list.length === 0) return no("DNS_FAIL", true);
   if (list.some((a) => isPrivateAddress(a))) return no("BLOCKED_ADDRESS");
+  // K5: สวิตช์ WEBHOOK_ALLOW_PRIVATE (นอก production) ทำให้ pinnedLookup ยอม IP ภายใน ⇒ ไม่ยิงเลย (ตัวยิงฉีดของชุดตรวจไม่ต่อเครือข่าย จึงยกเว้น)
+  if (privateTargetsAllowed() && !deps.fetchFn) return no("BLOCKED_ADDRESS");
   // S1: URL ตายตัว https://<host>/ · GET · ไม่ตาม redirect (outboundFetch) · ตัวส่งตรึง IP ทุกครั้ง · 5 วิ · ≤ 2 MB · ไม่บีบอัด · ไม่มีคุกกี้/Authorization
   const sent = outboundFetch(
     `https://${host}/`,
@@ -349,18 +373,23 @@ async function metaCheck(host: string, token: string, deps: EmbedVerifyDeps): Pr
  * คืน `{ok:true, method}` | `{ok:false, code, transient}` — ไม่ throw · host ต้องเป็นรูปมาตรฐานที่ผ่าน S5 (ไม่ผ่าน ⇒ ไม่แตะเครือข่าย)
  */
 export async function verifyEmbedHost(host: string, token: string, deps?: EmbedVerifyDeps): Promise<EmbedVerifyResult> {
-  const d: EmbedVerifyDeps = deps ?? {};
+  const d: EmbedVerifyDeps = { ...(deps ?? {}) };
+  // K7: ตัวยิงฉีดได้เฉพาะนอก production (ชุดตรวจ) — production ใช้ตัวส่งตรึง IP เสมอแม้มีผู้ส่ง fetchFn มา
+  if (process.env.APP_ENV === "production" || process.env.VERCEL_ENV === "production") delete d.fetchFn;
   try {
     const bad = typeof host === "string" ? embedHostProblem(host) : "INVALID_HOST";
     if (bad) return { ok: false, code: bad, transient: false };
     if (typeof token !== "string" || token.length === 0) return no("TOKEN_MISMATCH");
     if (d.signal?.aborted) return no("ABORTED");
-    const txt = await guarded(d.signal, (d.resolveTxt ?? defaultResolveTxt)(embedTxtNameOf(host)));
+    const txt = await guarded(d.signal, (d.resolveTxt ?? defaultResolveTxt)(embedTxtNameOf(host)), EMBED_TXT_DNS_TIMEOUT_MS);
     if (txt === ABORTED) return no("ABORTED");
     const tv = txt.ok ? txtVerdictOf(txt.value, token) : "MISSING";
     if (tv === "MATCH") return { ok: true, method: "TXT" };
     const meta = await metaCheck(host, token, d);
-    if (!meta.ok && meta.code === "META_MISSING" && tv === "MISMATCH") return no("TOKEN_MISMATCH");
+    if (meta.ok || meta.code === "ABORTED") return meta;
+    // K3: TXT ล้มแบบไม่แน่ใจ (timeout/SERVFAIL…) + meta ไม่ผ่าน ⇒ DNS_FAIL ชั่วคราว (ไม่ตัดสินว่าไม่มีหลักฐาน)
+    if (!txt.ok && txtErrorIsTransient(txt.error)) return no("DNS_FAIL", true);
+    if (meta.code === "META_MISSING" && tv === "MISMATCH") return no("TOKEN_MISMATCH");
     return meta;
   } catch {
     return no("OTHER", true);
