@@ -859,6 +859,14 @@ registerMinuteJob({
   vpsOnly: true,
   run: async (now, _budgetMs, ctrl) => (await import("@/lib/modules/trips")).runAgentLedgerReconcile(now, { signal: ctrl.signal, deadline: ctrl.deadline }),
 });
+// TRIPS A1.6a2 ▸ ใบแจ้งยอดรายงวดเอเจนซี่ (ใบ A1.6 §3.1 · OB-10): ร่างใบงวดที่ปิดแล้ว (ไม่ออกเอง) + refresh แคชสถานะ · ต่อเอเจนซี่หนึ่ง tx · วันละครั้งจากตัวรันบน VPS ◂
+registerMinuteJob({
+  name: "agency.statements",
+  everyMinutes: 1440,
+  cadence: "daily",
+  vpsOnly: true,
+  run: async (now, _budgetMs, ctrl) => (await import("@/lib/modules/trips")).runAgentStatements(now, { signal: ctrl.signal, deadline: ctrl.deadline }),
+});
 
 function errorText(e: unknown): string {
   let s: string;

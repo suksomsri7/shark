@@ -1004,3 +1004,39 @@ export async function runAgentLedgerReconcile(now: Date, opts?: CapacityJobOpts)
   }
   return out;
 }
+
+// TRIPS A1.6a2 ▸ งานรายวัน agency.statements (ใบสั่ง A1.6 §3.1 · มติรอบ 5–6 · OB-10): ร่างใบงวดล่าสุดที่ปิดของเอเจนซี่เครดิต (ไม่ออกเอง) + refresh แคชสถานะ
+//   ไล่ข้ามร้านก่อนรู้ร้าน (where ผูก tenantId) · ต่อเอเจนซี่หนึ่ง tx (runStatementJobForAgent · lock_timeout 5 วิ) · ล้มหนึ่งราย ⇒ failed + OpsEvent WARN ของร้านนั้น แล้วไปรายถัดไป ◂
+export type AgentStatementsJobResult = {
+  ok: true; checked: number; generated: number; refreshed: number; failed: number; more: boolean;
+  skipped: { notCredit: number; empty: number; prevDraft: number; beforeLast: number; exists: number; notActive: number; notFound: number };
+};
+export async function runAgentStatements(now: Date, opts?: CapacityJobOpts): Promise<AgentStatementsJobResult> {
+  const { runStatementJobForAgent } = await import("./agent-statement");
+  const out: AgentStatementsJobResult = { ok: true, checked: 0, generated: 0, refreshed: 0, failed: 0, more: false, skipped: { notCredit: 0, empty: 0, prevDraft: 0, beforeLast: 0, exists: 0, notActive: 0, notFound: 0 } };
+  const tf = opts?.tenantIds ? Prisma.sql`AND a."tenantId" = ANY(${opts.tenantIds}::text[])` : Prisma.empty;
+  let cur = "";
+  for (;;) {
+    if (stopped(opts)) { out.more = true; break; }
+    const page = await prisma.$queryRaw<{ id: string; tenantId: string }[]>`
+      SELECT a."id", a."tenantId" FROM "AgentAccount" a WHERE a."id" > ${cur} ${tf} ORDER BY a."id" LIMIT ${SWEEP_PAGE_SIZE}`;
+    if (!page.length) break;
+    cur = page[page.length - 1].id;
+    for (const acc of page) {
+      if (stopped(opts)) { out.more = true; break; }
+      out.checked++;
+      try {
+        const r = await runStatementJobForAgent(now, acc.tenantId, acc.id);
+        out.refreshed += r.refreshed;
+        if (r.outcome === "generated") out.generated++;
+        else out.skipped[r.outcome]++;
+      } catch (e) {
+        out.failed++;
+        await logOps("WARN", "trips.jobs", `agency.statements: ล้ม ${acc.id}`, { tenantId: acc.tenantId, detail: JSON.stringify({ agentAccountId: acc.id, day: now.toISOString().slice(0, 10), error: e instanceof CapacityAbort ? `${e.code}:${String(e.details?.reason ?? "")}` : errorCodeOf(e) }) }).catch(() => undefined);
+      }
+    }
+    if (out.more || page.length < SWEEP_PAGE_SIZE) break;
+  }
+  return out;
+}
+// ◂ TRIPS A1.6a2

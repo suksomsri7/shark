@@ -374,7 +374,7 @@ const CS_SQL = Prisma.sql`('CHARGE', 'CHARGE_PASS_THROUGH', 'COMMISSION_NETTED',
  *  charge_k = Σ ชุด CHARGE + ยอดบวก ที่ผูกใบ k + Σ CANCELLATION ≤ 0 (ผูกที่ใดก็ได้) ของการจองที่ชุด CHARGE ผูกใบ k · B = max(0, balance − เดบิตเปิดสุทธิ)
  *  ทุกซับคิวรีของสมุดกรอง agentAccountId (F1) · ไม่ส่งแถวสมุดออกมา
  */
-export async function statementBillingOfTx(t: Tx, tenantId: string, agentAccountId: string): Promise<{ balanceSatang: number; billedSatang: number; statements: StatementBillingRow[] }> {
+export async function statementBillingOfTx(t: Tx, tenantId: string, agentAccountId: string): Promise<{ balanceSatang: number; billedSatang: number; openDebitSatang: number; statements: StatementBillingRow[] }> {
   const r = (await t.$queryRaw<{ bal: string | null; od: string; sts: { id: string; status: string; version: number; charge: string; paid: string; dueAt: string }[] }[]>`
     WITH d AS (
       SELECT s."id" FROM "AgentStatement" s WHERE s."tenantId" = ${tenantId} AND s."agentAccountId" = ${agentAccountId} AND s."status" = 'DRAFT'
@@ -402,16 +402,16 @@ export async function statementBillingOfTx(t: Tx, tenantId: string, agentAccount
           ORDER BY iss."periodTo", iss."createdAt", iss."id") FROM iss), '[]'::json) AS "sts"`)[0];
   const bal = Number(r?.bal ?? 0);
   return {
-    balanceSatang: bal, billedSatang: Math.max(0, bal - Number(r?.od ?? 0)),
+    balanceSatang: bal, billedSatang: Math.max(0, bal - Number(r?.od ?? 0)), openDebitSatang: Number(r?.od ?? 0), // A1.6a2: เดบิตเปิดสุทธิ = unbilled ของรายงานอายุ (ตัวอ่านเพิ่ม · สูตรเดิม)
     statements: (r?.sts ?? []).map((s) => ({ id: s.id, status: s.status, version: Number(s.version), chargeSatang: Number(s.charge), paidSatang: Number(s.paid), dueAt: new Date(s.dueAt) })),
   };
 }
 /** การกระจายของใบ ณ ตอนอ่าน (R6) · ยอดเหลือหลังกระจาย ⇒ leftoverSatang > 0 (F5 · ผู้เรียกตัดสิน INTEGRITY) */
-export async function statementAllocationOfTx(t: Tx, tenantId: string, agentAccountId: string): Promise<{ billedSatang: number; leftoverSatang: number; rows: (StatementBillingRow & { allocSatang: number; calcPaidSatang: number; calcStatus: string })[] }> {
+export async function statementAllocationOfTx(t: Tx, tenantId: string, agentAccountId: string): Promise<{ balanceSatang: number; openDebitSatang: number; billedSatang: number; leftoverSatang: number; rows: (StatementBillingRow & { allocSatang: number; calcPaidSatang: number; calcStatus: string })[] }> {
   const f = await statementBillingOfTx(t, tenantId, agentAccountId);
   const charges = f.statements.map((s) => ({ id: s.id, chargeSatang: s.chargeSatang }));
   const al = allocateStatements(f.billedSatang, charges);
-  return { billedSatang: f.billedSatang, leftoverSatang: allocationLeftoverOf(f.billedSatang, charges), rows: f.statements.map((s, i) => ({ ...s, allocSatang: al[i]!.allocSatang, calcPaidSatang: al[i]!.paidSatang, calcStatus: al[i]!.status })) };
+  return { balanceSatang: f.balanceSatang, openDebitSatang: f.openDebitSatang, billedSatang: f.billedSatang, leftoverSatang: allocationLeftoverOf(f.billedSatang, charges), rows: f.statements.map((s, i) => ({ ...s, allocSatang: al[i]!.allocSatang, calcPaidSatang: al[i]!.paidSatang, calcStatus: al[i]!.status })) };
 }
 /** F5: ยอดเหลือหลังกระจาย = ข้อมูลเพี้ยน ⇒ OpsEvent ERROR + STATE_CONFLICT INTEGRITY (ทางเขียน) */
 export async function statementIntegrityTx(tenantId: string, agentAccountId: string, leftoverSatang: number): Promise<void> {

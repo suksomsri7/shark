@@ -11,13 +11,15 @@
 // 🔴 ไม่ใช้ prisma ดิบ (F5) · ไม่มี any
 // ─────────────────────────────────────────────────────────────
 import { randomUUID } from "node:crypto";
+import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { tenantDb } from "@/lib/core/db";
+import { logOps } from "@/lib/core/ops";
 import { resolveSettings } from "@/lib/core/settings";
 import type { SellResult } from "@/lib/core/sellable";
 import { bindStatementEntriesInTx, lockLedgerHeadInTx, statementAllocationOfTx, statementIntegrityTx, unbindVoidStatementInTx } from "./agent-ledger";
 import {
-  STATEMENT_CYCLES, addDaysYmd, dueOf, lastClosedPeriod, parsePeriodKey, periodEndOf, receiveUnitOf, statementCodeOf, statementLinesOf, statementPeriodOf, type StatementCycle,
+  STATEMENT_CYCLES, addDaysYmd, agingOf, dueOf, lastClosedPeriod, localDateOf, parsePeriodKey, periodEndOf, receiveUnitOf, statementCodeOf, statementLinesOf, statementPeriodOf, type StatementCycle,
 } from "./agent-statement-core";
 import { CapacityAbort, asTx, parseCtx, sellFail, type Ctx, type Failure, type Tx } from "./capacity";
 import { runTx } from "./capacity-service";
@@ -131,59 +133,67 @@ export async function generateStatement(ctx: unknown, input: unknown): Promise<S
   if (!staffOrSystem(c)) return fail("FORBIDDEN");
   const v = GEN.safeParse(input);
   if (!v.success) return fail("VALIDATION", undefined, { field: String(v.error.issues[0]?.path[0] ?? "(root)") });
+  const g = await prepareGenerate(c, v.data);
+  if ("ok" in g) return g;
+  return withText(await runTx({ tenantId: c.tenantId, unitId: c.unitId, tz: g.tz }, (t) => generateBodyTx(t, c, g)));
+}
+type GenPrep = { a: AccRow; tz: string; refUnitId: string; per: { periodKey: string; periodFrom: string; periodTo: string }; periodEnd: Date; dueAt: Date };
+/** ตรวจนอก tx (ลำดับ OA-4 ส่วนก่อน 2f): NOT_FOUND → PERIOD_KEY → PERIOD_OPEN → ACCOUNT_NOT_ACTIVE → NOT_CREDIT_METHOD */
+async function prepareGenerate(c: Ctx, i: { agentAccountId: string; periodKey?: string }): Promise<GenPrep | Failure> {
   const db = tenantDb({ tenantId: c.tenantId, unitId: c.unitId }) as unknown as Tx;
-  const a = await accountOf(db, c.tenantId, v.data.agentAccountId);
+  const a = await accountOf(db, c.tenantId, i.agentAccountId);
   if (!a) return fail("NOT_FOUND");
   const ref = await refUnitOf(db, c.tenantId, a);
   if (!ref) return fail("NOT_FOUND");
   const pol = await policyOf(c, a, ref.unitId);
   let per: { periodKey: string; periodFrom: string; periodTo: string };
-  if (v.data.periodKey !== undefined) {
-    const k = parsePeriodKey(v.data.periodKey);
+  if (i.periodKey !== undefined) {
+    const k = parsePeriodKey(i.periodKey);
     if (!k) return fail("VALIDATION", "PERIOD_KEY", { field: "periodKey" });
-    per = { periodKey: v.data.periodKey, periodFrom: k.periodFrom, periodTo: k.periodTo };
+    per = { periodKey: i.periodKey, periodFrom: k.periodFrom, periodTo: k.periodTo };
   } else per = lastClosedPeriod(pol.cycle, c.clock.now, ref.tz);
   const periodEnd = periodEndOf(per.periodTo, ref.tz);
   if (periodEnd.getTime() > c.clock.now.getTime()) return fail("VALIDATION", "PERIOD_OPEN", { field: "periodKey" });
   if (a.status === "INVITED" || a.status === "PENDING") return fail("STATE_CONFLICT", "ACCOUNT_NOT_ACTIVE");
   if (pol.method !== "CREDIT") return fail("STATE_CONFLICT", "NOT_CREDIT_METHOD");
-  const due = dueOf(per.periodTo, pol.termDays, ref.tz);
-
-  return withText(await runTx({ tenantId: c.tenantId, unitId: c.unitId, tz: ref.tz }, async (t): Promise<GenerateStatementValue> => {
-    const head = await lockLedgerHeadInTx(t, c.tenantId, a.id); // 2f
-    const same = (await t.$queryRaw<{ id: string; code: string }[]>`
-      SELECT "id", "code" FROM "AgentStatement" WHERE "tenantId" = ${c.tenantId} AND "agentAccountId" = ${a.id} AND "periodKey" = ${per.periodKey} AND "status" <> 'VOID' LIMIT 1`)[0];
-    if (same) return { statementId: same.id, code: same.code, created: false, empty: false };
-    const prev = (await t.$queryRaw<{ id: string; status: string; total: string; periodTo: string }[]>`
-      SELECT s."id", s."status", s."totalSatang"::text AS "total", to_char(s."periodTo", 'YYYY-MM-DD') AS "periodTo" FROM "AgentStatement" s
-      WHERE s."tenantId" = ${c.tenantId} AND s."agentAccountId" = ${a.id} AND s."status" <> 'VOID'
-        AND NOT EXISTS (SELECT 1 FROM "AgentStatement" x WHERE x."prevStatementId" = s."id" AND x."tenantId" = s."tenantId" AND x."status" <> 'VOID')
-      ORDER BY s."periodTo" DESC, s."createdAt" DESC, s."id" DESC LIMIT 1`)[0];
-    if (prev?.status === "DRAFT") abort("STATE_CONFLICT", "PREV_DRAFT");
-    if (prev && per.periodTo <= prev.periodTo) abort("VALIDATION", "PERIOD_BEFORE_LAST", { field: "periodKey" });
-    if (!head) return { statementId: null, code: null, created: false, empty: true };
-    const rows = await t.$queryRaw<{ kind: string; amountSatang: number; unitId: string | null }[]>`
-      SELECT "kind", "amountSatang", "unitId" FROM "AgentLedgerEntry"
-      WHERE "tenantId" = ${c.tenantId} AND "agentAccountId" = ${a.id} AND "statementId" IS NULL AND "seq" <= ${head.lastSeq} AND "createdAt" < ${periodEnd.toISOString()}::timestamp`;
-    if (!rows.length) return { statementId: null, code: null, created: false, empty: true };
-    const L = statementLinesOf(rows, prev ? Number(prev.total) : 0);
-    const nextDay = prev ? addDaysYmd(prev.periodTo, 1) : per.periodFrom;
-    const periodFrom = prev && nextDay > per.periodFrom ? nextDay : per.periodFrom; // OA-10 (เปลี่ยนรอบกลางทางไม่ซ้อน)
-    const n = await nextSeqInTx(t, { tenantId: c.tenantId, series: `ST:${a.code}`, period: statementPeriodOf(per.periodTo) });
-    const code = statementCodeOf(per.periodTo, a.code, n);
-    const id = `ast_${randomUUID().replace(/-/g, "")}`;
-    await t.$executeRaw`
-      INSERT INTO "AgentStatement" ("id", "tenantId", "agentAccountId", "code", "periodKey", "periodFrom", "periodTo", "status", "version", "openingSatang", "salesSatang", "passThroughSatang",
-        "commissionSatang", "commissionVatSatang", "whtSatang", "cancelledSatang", "adjustmentSatang", "otherSatang", "paidDuringPeriodSatang", "totalSatang", "paidSatang", "whtCertSatang",
-        "receiveUnitId", "dueAt", "prevStatementId", "createdAt", "updatedAt")
-      VALUES (${id}, ${c.tenantId}, ${a.id}, ${code}, ${per.periodKey}, ${periodFrom}::date, ${per.periodTo}::date, 'DRAFT', 0, ${L.openingSatang}::bigint, ${L.salesSatang}::bigint, ${L.passThroughSatang}::bigint,
-        ${L.commissionSatang}::bigint, ${L.commissionVatSatang}::bigint, ${L.whtSatang}::bigint, ${L.cancelledSatang}::bigint, ${L.adjustmentSatang}::bigint, ${L.otherSatang}::bigint, ${L.paidDuringPeriodSatang}::bigint,
-        ${L.totalSatang}::bigint, 0, NULL, ${receiveUnitOf(rows, ref.unitId)}, ${due.dueAt.toISOString()}::timestamp, ${prev?.id ?? null}, now(), now())`;
-    const bound = await bindStatementEntriesInTx(t, c, { agentAccountId: a.id, statementId: id, maxSeq: head.lastSeq, periodEnd });
-    if (bound !== rows.length) abort("STATE_CONFLICT", "INTEGRITY");
-    await auditTx(t, c, "agency.statement.generated", id, { code, periodKey: per.periodKey, totalSatang: L.totalSatang, entries: bound });
-    return { statementId: id, code, created: true, empty: false };
-  }));
+  return { a, tz: ref.tz, refUnitId: ref.unitId, per, periodEnd, dueAt: dueOf(per.periodTo, pol.termDays, ref.tz).dueAt };
+}
+/** ส่วนใต้ 2f ของการสร้างใบ (ลำดับล็อก §3.4 · R10) — โยน CapacityAbort PREV_DRAFT/PERIOD_BEFORE_LAST ก่อนการเขียนใด */
+async function generateBodyTx(t: Tx, c: Ctx, g: GenPrep): Promise<GenerateStatementValue> {
+  const { a, per, periodEnd } = g;
+  const head = await lockLedgerHeadInTx(t, c.tenantId, a.id); // 2f
+  const same = (await t.$queryRaw<{ id: string; code: string }[]>`
+    SELECT "id", "code" FROM "AgentStatement" WHERE "tenantId" = ${c.tenantId} AND "agentAccountId" = ${a.id} AND "periodKey" = ${per.periodKey} AND "status" <> 'VOID' LIMIT 1`)[0];
+  if (same) return { statementId: same.id, code: same.code, created: false, empty: false };
+  const prev = (await t.$queryRaw<{ id: string; status: string; total: string; periodTo: string }[]>`
+    SELECT s."id", s."status", s."totalSatang"::text AS "total", to_char(s."periodTo", 'YYYY-MM-DD') AS "periodTo" FROM "AgentStatement" s
+    WHERE s."tenantId" = ${c.tenantId} AND s."agentAccountId" = ${a.id} AND s."status" <> 'VOID'
+      AND NOT EXISTS (SELECT 1 FROM "AgentStatement" x WHERE x."prevStatementId" = s."id" AND x."tenantId" = s."tenantId" AND x."status" <> 'VOID')
+    ORDER BY s."periodTo" DESC, s."createdAt" DESC, s."id" DESC LIMIT 1`)[0];
+  if (prev?.status === "DRAFT") abort("STATE_CONFLICT", "PREV_DRAFT");
+  if (prev && per.periodTo <= prev.periodTo) abort("VALIDATION", "PERIOD_BEFORE_LAST", { field: "periodKey" });
+  if (!head) return { statementId: null, code: null, created: false, empty: true };
+  const rows = await t.$queryRaw<{ kind: string; amountSatang: number; unitId: string | null }[]>`
+    SELECT "kind", "amountSatang", "unitId" FROM "AgentLedgerEntry"
+    WHERE "tenantId" = ${c.tenantId} AND "agentAccountId" = ${a.id} AND "statementId" IS NULL AND "seq" <= ${head.lastSeq} AND "createdAt" < ${periodEnd.toISOString()}::timestamp`;
+  if (!rows.length) return { statementId: null, code: null, created: false, empty: true };
+  const L = statementLinesOf(rows, prev ? Number(prev.total) : 0);
+  const nextDay = prev ? addDaysYmd(prev.periodTo, 1) : per.periodFrom;
+  const periodFrom = prev && nextDay > per.periodFrom ? nextDay : per.periodFrom; // OA-10 (เปลี่ยนรอบกลางทางไม่ซ้อน)
+  const n = await nextSeqInTx(t, { tenantId: c.tenantId, series: `ST:${a.code}`, period: statementPeriodOf(per.periodTo) });
+  const code = statementCodeOf(per.periodTo, a.code, n);
+  const id = `ast_${randomUUID().replace(/-/g, "")}`;
+  await t.$executeRaw`
+    INSERT INTO "AgentStatement" ("id", "tenantId", "agentAccountId", "code", "periodKey", "periodFrom", "periodTo", "status", "version", "openingSatang", "salesSatang", "passThroughSatang",
+      "commissionSatang", "commissionVatSatang", "whtSatang", "cancelledSatang", "adjustmentSatang", "otherSatang", "paidDuringPeriodSatang", "totalSatang", "paidSatang", "whtCertSatang",
+      "receiveUnitId", "dueAt", "prevStatementId", "createdAt", "updatedAt")
+    VALUES (${id}, ${c.tenantId}, ${a.id}, ${code}, ${per.periodKey}, ${periodFrom}::date, ${per.periodTo}::date, 'DRAFT', 0, ${L.openingSatang}::bigint, ${L.salesSatang}::bigint, ${L.passThroughSatang}::bigint,
+      ${L.commissionSatang}::bigint, ${L.commissionVatSatang}::bigint, ${L.whtSatang}::bigint, ${L.cancelledSatang}::bigint, ${L.adjustmentSatang}::bigint, ${L.otherSatang}::bigint, ${L.paidDuringPeriodSatang}::bigint,
+      ${L.totalSatang}::bigint, 0, NULL, ${receiveUnitOf(rows, g.refUnitId)}, ${g.dueAt.toISOString()}::timestamp, ${prev?.id ?? null}, now(), now())`;
+  const bound = await bindStatementEntriesInTx(t, c, { agentAccountId: a.id, statementId: id, maxSeq: head.lastSeq, periodEnd });
+  if (bound !== rows.length) abort("STATE_CONFLICT", "INTEGRITY");
+  await auditTx(t, c, "agency.statement.generated", id, { code, periodKey: per.periodKey, totalSatang: L.totalSatang, entries: bound });
+  return { statementId: id, code, created: true, empty: false };
 }
 
 // ═══════════════ ออกใบ / VOID (§2.3 · CAS version · OA-5 OA-7 OA-8) ═══════════════
@@ -266,3 +276,181 @@ export async function voidStatement(ctx: unknown, input: unknown): Promise<SellR
     return { status: "VOID", unbound, replayed: false };
   }));
 }
+
+// ═══════════════ TRIPS A1.6a2 ▸ งานรายวัน (ต่อเอเจนซี่) + ตัวอ่าน (มติรอบ 5–6 · OB-7 OB-8 OB-9 OB-10) ═══════════════
+// 🔴 ตัวอ่านไม่มีด่านสิทธิ์ของร้าน — ผู้เรียกได้เฉพาะ agency/agent-money-statement.ts (ด่าน agency.ledger.view + seesAll) และ trips/jobs.ts (fitness F18.4)
+// 🔴 สถานะ/ยอดคงเหลือ/ค้าง คิดตอนอ่าน (R1‴ · statementAllocationOfTx คิวรีเดียวต่อเอเจนซี่) — ไม่อ่านแคช
+export type StatementJobOutcome = "generated" | "exists" | "empty" | "prevDraft" | "beforeLast" | "notCredit" | "notActive" | "notFound";
+const JOB_NAME = "agency.statements";
+/**
+ * งานรายวันของเอเจนซี่หนึ่งราย (OB-10 · มติรอบ 6): ตรวจนอก tx → tx เดียว: `SET LOCAL lock_timeout` (หัวสมุดถูกถือค้าง ⇒ โยน 55P03 ⇒ ผู้เรียกนับ failed) →
+ * 2f → ร่างใบงวดล่าสุดที่ปิด (ไม่ออกเอง) · PREV_DRAFT/PERIOD_BEFORE_LAST = ข้าม (โยนก่อนการเขียนใด จึงจับแล้วทำต่อใน tx เดียวกันได้) → refresh แคชสถานะ
+ */
+export async function runStatementJobForAgent(now: Date, tenantId: string, agentAccountId: string): Promise<{ outcome: StatementJobOutcome; refreshed: number }> {
+  const db = tenantDb({ tenantId }) as unknown as Tx;
+  const a = await accountOf(db, tenantId, agentAccountId);
+  const ref = a ? await refUnitOf(db, tenantId, a) : null;
+  if (!a || !ref) return { outcome: "notFound", refreshed: 0 };
+  const p = parseCtx({ tenantId, unitId: ref.unitId, channel: "COUNTER", actor: { kind: "SYSTEM", job: JOB_NAME }, now });
+  if (!p.ok) return { outcome: "notFound", refreshed: 0 };
+  const c = p.c;
+  const g = await prepareGenerate(c, { agentAccountId });
+  if ("ok" in g) {
+    const r = typeof g.details?.reason === "string" ? g.details.reason : g.code;
+    return { outcome: r === "NOT_CREDIT_METHOD" ? "notCredit" : r === "ACCOUNT_NOT_ACTIVE" ? "notActive" : r === "NOT_FOUND" ? "notFound" : "empty", refreshed: 0 };
+  }
+  return tenantDb({ tenantId, unitId: ref.unitId }).$transaction(async (tt) => {
+    const t = tt as unknown as Tx;
+    await t.$executeRaw`SET LOCAL lock_timeout = '5s'`; // มติรอบ 6: เพดานรอล็อก ≈ 5 วิ
+    let outcome: StatementJobOutcome;
+    try {
+      const v = await generateBodyTx(t, c, g);
+      outcome = v.created ? "generated" : v.empty ? "empty" : "exists";
+    } catch (e) {
+      const reason = e instanceof CapacityAbort && typeof e.details?.reason === "string" ? e.details.reason : null;
+      if (reason === "PREV_DRAFT") outcome = "prevDraft";
+      else if (reason === "PERIOD_BEFORE_LAST") outcome = "beforeLast";
+      else throw e;
+    }
+    const refreshed = (await refreshCacheTx(t, c, a.id)).changed;
+    return { outcome, refreshed };
+  }, { maxWait: 10_000, timeout: 60_000 });
+}
+
+export type StatementListRow = {
+  id: string; agentAccountId: string; code: string; periodKey: string; periodFrom: string; periodTo: string; status: string;
+  totalSatang: number; chargeSatang: number; outstandingSatang: number; paidSatang: number; dueAt: Date; issuedAt: Date | null;
+};
+type StDbRow = { id: string; agentAccountId: string; code: string; periodKey: string; periodFrom: string; periodTo: string; status: string; totalSatang: string; dueAt: Date; issuedAt: Date | null };
+const ST_COLS = Prisma.sql`s."id", s."agentAccountId", s."code", s."periodKey", to_char(s."periodFrom", 'YYYY-MM-DD') AS "periodFrom", to_char(s."periodTo", 'YYYY-MM-DD') AS "periodTo",
+  s."status", s."totalSatang"::text AS "totalSatang", s."dueAt", s."issuedAt"`;
+type AllocMap = Map<string, { allocSatang: number; calcPaidSatang: number; calcStatus: string; chargeSatang: number; dueAt: Date }>;
+/** การกระจายต่อเอเจนซี่ (แคชในคำขอเดียว) */
+async function allocOf(db: Tx, tenantId: string, agentAccountId: string, cache: Map<string, AllocMap>): Promise<AllocMap> {
+  const hit = cache.get(agentAccountId);
+  if (hit) return hit;
+  const a = await statementAllocationOfTx(db, tenantId, agentAccountId);
+  const m: AllocMap = new Map(a.rows.map((r) => [r.id, { allocSatang: r.allocSatang, calcPaidSatang: r.calcPaidSatang, calcStatus: r.calcStatus, chargeSatang: r.chargeSatang, dueAt: r.dueAt }]));
+  cache.set(agentAccountId, m);
+  return m;
+}
+async function listRowOf(db: Tx, tenantId: string, r: StDbRow, cache: Map<string, AllocMap>): Promise<StatementListRow> {
+  const base = { id: r.id, agentAccountId: r.agentAccountId, code: r.code, periodKey: r.periodKey, periodFrom: r.periodFrom, periodTo: r.periodTo, totalSatang: Number(r.totalSatang), dueAt: r.dueAt, issuedAt: r.issuedAt };
+  if (!ISSUED_LIKE.includes(r.status)) return { ...base, status: r.status, chargeSatang: 0, outstandingSatang: 0, paidSatang: 0 };
+  const x = (await allocOf(db, tenantId, r.agentAccountId, cache)).get(r.id);
+  return { ...base, status: x?.calcStatus ?? r.status, chargeSatang: x?.chargeSatang ?? 0, outstandingSatang: x?.allocSatang ?? 0, paidSatang: x?.calcPaidSatang ?? 0 };
+}
+const PAGE_IN = z.strictObject({
+  agentAccountIds: z.array(ID).max(5_000).nullable().optional(), status: z.enum(["DRAFT", "ISSUED", "PARTIAL", "PAID", "VOID"]).optional(),
+  cursor: z.string().min(1).max(128).nullable().optional(), limit: z.number().int().min(1).max(200).default(50),
+});
+/** OB-7: รายการใบของร้าน เรียง periodTo ใหม่→เก่า (แล้ว id) · status/คงเหลือ/จ่ายแล้ว คิดตอนอ่าน · กรอง status ด้วยค่าที่คิด · cursor = id ใบสุดท้ายของหน้า */
+export async function statementsPageOf(ctx: unknown, input: unknown): Promise<SellResult<{ rows: StatementListRow[]; nextCursor: string | null }>> {
+  const p = parseCtx(ctx);
+  if (!p.ok) return p;
+  const c = p.c;
+  if (!staffOrSystem(c)) return fail("FORBIDDEN");
+  const v = PAGE_IN.safeParse(input ?? {});
+  if (!v.success) return fail("VALIDATION", undefined, { field: String(v.error.issues[0]?.path[0] ?? "(root)") });
+  const { agentAccountIds, status, cursor, limit } = v.data;
+  if (agentAccountIds && !agentAccountIds.length) return { ok: true, value: { rows: [], nextCursor: null } };
+  const db = tenantDb({ tenantId: c.tenantId, unitId: c.unitId }) as unknown as Tx;
+  let after: { periodTo: string; id: string } | null = null;
+  if (cursor) {
+    after = (await db.$queryRaw<{ periodTo: string; id: string }[]>`SELECT to_char("periodTo", 'YYYY-MM-DD') AS "periodTo", "id" FROM "AgentStatement" WHERE "id" = ${cursor} AND "tenantId" = ${c.tenantId}`)[0] ?? null;
+    if (!after) return fail("VALIDATION", undefined, { field: "cursor" });
+  }
+  const dbStatus = status === "DRAFT" || status === "VOID" ? [status] : status ? ISSUED_LIKE : null;
+  const cache = new Map<string, AllocMap>();
+  const out: StatementListRow[] = [];
+  for (;;) {
+    const batch = await db.$queryRaw<StDbRow[]>`
+      SELECT ${ST_COLS} FROM "AgentStatement" s WHERE s."tenantId" = ${c.tenantId}
+        ${agentAccountIds ? Prisma.sql`AND s."agentAccountId" = ANY(${agentAccountIds}::text[])` : Prisma.empty}
+        ${dbStatus ? Prisma.sql`AND s."status" = ANY(${dbStatus}::text[])` : Prisma.empty}
+        ${after ? Prisma.sql`AND (s."periodTo", s."id") < (${after.periodTo}::date, ${after.id})` : Prisma.empty}
+      ORDER BY s."periodTo" DESC, s."id" DESC LIMIT 200`;
+    for (const r of batch) {
+      const row = await listRowOf(db, c.tenantId, r, cache);
+      if (status && row.status !== status) continue;
+      out.push(row);
+      if (out.length > limit) break;
+    }
+    if (out.length > limit || batch.length < 200) break;
+    const last = batch[batch.length - 1]!;
+    after = { periodTo: last.periodTo, id: last.id };
+  }
+  const page = out.slice(0, limit);
+  return { ok: true, value: { rows: page, nextCursor: out.length > limit ? (page.at(-1)?.id ?? null) : null } };
+}
+
+export type StatementDetail = {
+  statement: StatementListRow & { lines: Record<string, number>; overdue: boolean; receivedSatang: number };
+  entries: { id: string; seq: number; kind: string; amountSatang: number; unitId: string | null; bookingId: string | null; createdAt: Date }[];
+  receipts: { entryId: string; kind: string; amountSatang: number; receivedAt: Date | null }[];
+};
+const LINE_COLS = ["openingSatang", "salesSatang", "passThroughSatang", "commissionSatang", "commissionVatSatang", "whtSatang", "cancelledSatang", "adjustmentSatang", "otherSatang", "paidDuringPeriodSatang", "totalSatang"] as const;
+/** OB-8: รายละเอียดใบ — บรรทัด (ยอดเอกสาร) · สถานะ/คงเหลือคิดตอนอ่าน · ค้างเกินกำหนดของใบ (alloc > 0 และ dueAt < now) · แถวที่ผูก (≤ 100 · seq น้อย→มาก) · เงินรับ = PAYMENT/WALLET_TOPUP ที่ผูกใบ */
+export async function statementDetailOf(ctx: unknown, input: unknown): Promise<SellResult<StatementDetail>> {
+  const p = parseCtx(ctx);
+  if (!p.ok) return p;
+  const c = p.c;
+  if (!staffOrSystem(c)) return fail("FORBIDDEN");
+  const v = z.strictObject({ statementId: ID }).safeParse(input);
+  if (!v.success) return fail("VALIDATION", undefined, { field: "statementId" });
+  const db = tenantDb({ tenantId: c.tenantId, unitId: c.unitId }) as unknown as Tx;
+  const r = (await db.$queryRaw<(StDbRow & Record<string, unknown>)[]>`
+    SELECT ${ST_COLS}, ${Prisma.join(LINE_COLS.map((k) => Prisma.sql`s.${Prisma.raw(`"${k}"`)}::text AS ${Prisma.raw(`"l_${k}"`)}`))} FROM "AgentStatement" s WHERE s."id" = ${v.data.statementId} AND s."tenantId" = ${c.tenantId}`)[0];
+  if (!r) return fail("NOT_FOUND");
+  const row = await listRowOf(db, c.tenantId, r, new Map());
+  const entries = await db.$queryRaw<{ id: string; seq: number; kind: string; amountSatang: number; unitId: string | null; bookingId: string | null; createdAt: Date; receivedAt: Date | null }[]>`
+    SELECT "id", "seq", "kind", "amountSatang", "unitId", "bookingId", "createdAt", "receivedAt" FROM "AgentLedgerEntry"
+    WHERE "tenantId" = ${c.tenantId} AND "agentAccountId" = ${r.agentAccountId} AND "statementId" = ${r.id} ORDER BY "seq"`;
+  const receipts = entries.filter((e) => e.kind === "PAYMENT" || e.kind === "WALLET_TOPUP").map((e) => ({ entryId: e.id, kind: e.kind, amountSatang: -Number(e.amountSatang), receivedAt: e.receivedAt }));
+  const lines = Object.fromEntries(LINE_COLS.map((k) => [k, Number(r[`l_${k}`])]));
+  return {
+    ok: true,
+    value: {
+      statement: { ...row, lines, overdue: row.outstandingSatang > 0 && row.dueAt.getTime() < c.clock.now.getTime(), receivedSatang: receipts.reduce((a, x) => a + x.amountSatang, 0) },
+      entries: entries.slice(0, 100).map((e) => ({ id: e.id, seq: e.seq, kind: e.kind, amountSatang: Number(e.amountSatang), unitId: e.unitId, bookingId: e.bookingId, createdAt: e.createdAt })),
+      receipts,
+    },
+  };
+}
+
+export type AgentAgingRow = {
+  agentAccountId: string; billedSatang: number; buckets: { notDue: number; d1_30: number; d31_60: number; d61_90: number; d90p: number }; overdueSatang: number;
+  unbilledSatang: number; creditSatang: number; balanceSatang: number; oldestDueDate: string | null; openStatements: number;
+};
+/**
+ * OB-9 (มติรอบ 6): แถวลูกหนี้ตามอายุของเอเจนซี่ที่ระบุ (ผู้เรียกกรองเครดิต/seesAll และแบ่งหน้าเอง) — ต่อเอเจนซี่คิวรีเดียว (snapshot เดียว)
+ * billed = B · unbilled = เดบิตเปิดสุทธิ · credit = max(0, −(balance − unbilled)) ⇒ billed − credit + unbilled = balance · วัน = วันท้องถิ่นของ asOf − dueDate
+ */
+export async function agentAgingRowsOf(ctx: unknown, input: { agentAccountIds: string[]; asOf: Date }): Promise<SellResult<AgentAgingRow[]>> {
+  const p = parseCtx(ctx);
+  if (!p.ok) return p;
+  const c = p.c;
+  if (!staffOrSystem(c)) return fail("FORBIDDEN");
+  if (!Array.isArray(input?.agentAccountIds) || !(input.asOf instanceof Date) || !Number.isFinite(input.asOf.getTime())) return fail("VALIDATION");
+  const db = tenantDb({ tenantId: c.tenantId, unitId: c.unitId }) as unknown as Tx;
+  const out: AgentAgingRow[] = [];
+  for (const id of input.agentAccountIds) {
+    const a = await accountOf(db, c.tenantId, id);
+    if (!a) continue;
+    const tz = (await refUnitOf(db, c.tenantId, a))?.tz ?? "Asia/Bangkok";
+    const al = await statementAllocationOfTx(db, c.tenantId, id);
+    if (al.leftoverSatang > 0) await statementLeftoverLog(c.tenantId, id, al.leftoverSatang);
+    const open = al.rows.filter((r) => r.allocSatang > 0).map((r) => ({ allocSatang: r.allocSatang, dueDate: addDaysYmd(localDateOf(r.dueAt, tz), -1) }));
+    const buckets = agingOf(open, localDateOf(input.asOf, tz));
+    const net = al.balanceSatang - al.openDebitSatang;
+    out.push({
+      agentAccountId: id, billedSatang: al.billedSatang, buckets, overdueSatang: buckets.d1_30 + buckets.d31_60 + buckets.d61_90 + buckets.d90p, unbilledSatang: al.openDebitSatang,
+      creditSatang: Math.max(0, -net), balanceSatang: al.balanceSatang, oldestDueDate: open.length ? open.map((o) => o.dueDate).sort()[0]! : null, openStatements: open.length,
+    });
+  }
+  return { ok: true, value: out };
+}
+async function statementLeftoverLog(tenantId: string, agentAccountId: string, leftoverSatang: number): Promise<void> {
+  await logOps("ERROR", "trips.agent-statement", `agent statement INTEGRITY STATEMENT_LEFTOVER ${agentAccountId}`, { tenantId, detail: JSON.stringify({ rule: "STATEMENT_LEFTOVER", agentAccountId, leftoverSatang }) }).catch(() => undefined);
+}
+// ◂ TRIPS A1.6a2
