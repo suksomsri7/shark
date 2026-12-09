@@ -86,7 +86,9 @@ const isDeadlock = (r: Rec) => /40P01|deadlock|P2034/i.test(`${String(r.e ?? "")
 // ═══════════════ สเปก (ใบสรุป a3) ═══════════════
 const TM = "src/lib/modules/trips/", AM = "src/lib/modules/agency/";
 const WRITER = TM + "agent-ledger.ts", BOOKING_FILE = TM + "agency-booking.ts";
-const COMMISSION_WRITERS = [BOOKING_FILE, TM + "agency-cancel.ts", TM + "agency-link.ts"]; // ORACLE-EDIT A1.8 (รอบตรวจซ้ำ · ผู้เขียนข้อสอบ A1.8a): แถว AgentCommission PAYOUT ของการจองผ่านลิงก์เขียนใน trips/agency-link.ts (ใบ A1.8 §6 · OE-12) — กฎอื่นของ S-2 คงบังคับ
+const CLOSE_FILE = TM + "close.ts"; // ORACLE-EDIT T1.5a2 (ผู้เขียนข้อสอบ T1.5 รอบตรวจซ้ำ): ใบ T1.5 §3 2e + มติ M5/OQ184 ให้ปิดทริปเปลี่ยน PENDING → EARNED/VOID — อนุญาตแบบมีเงื่อนไข (ข้อ S-2b) ไม่ใช่ตัวเขียนอิสระ
+const CLOSE_WRITERS = [CLOSE_FILE, TM + "jobs.ts"]; // ORACLE-EDIT T1.5a2 (มติรอบ 6): ไฟล์งานที่ผู้สร้างอาจย้ายตัวเขียนของปิดทริปไป — เงื่อนไขเดียวกับ close.ts (S-2b)
+const COMMISSION_WRITERS = [BOOKING_FILE, TM + "agency-cancel.ts", TM + "agency-link.ts", ...CLOSE_WRITERS]; // ORACLE-EDIT A1.8 (รอบตรวจซ้ำ · ผู้เขียนข้อสอบ A1.8a): แถว AgentCommission PAYOUT ของการจองผ่านลิงก์เขียนใน trips/agency-link.ts (ใบ A1.8 §6 · OE-12) — กฎอื่นของ S-2 คงบังคับ
 const A3_FNS = ["prepareAgencyConfirm", "confirmAgencyHoldInTx", "recordAgencyRemittance", "agentMoneyFactsOf"] as const;
 const EV_EXCEEDED = "agency.credit.exceeded";
 const ADULT = PRODUCT_RACHA.adultSatang, CHILD = PRODUCT_RACHA.childSatang, PARK_ADULT = PRODUCT_RACHA.parkAdultSatang, PARK_CHILD = PRODUCT_RACHA.parkChildSatang;
@@ -465,6 +467,25 @@ try {
     const bad: string[] = [];
     for (const f of srcFiles("src")) { const s0 = src(f); if (f !== WRITER && WRITE_SQL.test(s0)) bad.push(`${f}: สมุด SQL`); if (ORM_LEDGER.test(s0)) bad.push(`${f}: สมุด ORM`); if (!COMMISSION_WRITERS.includes(f) && /(INSERT\s+INTO|UPDATE)\s+"AgentCommission"|\bagentCommission\s*\.\s*(create|update|upsert)/.test(s0)) bad.push(`${f}: AgentCommission`); }
     ok(!/\bprisma\s*\.\s*\$?\w/.test(stripComments(ab)), "agency-booking.ts ใช้ prisma ดิบ"); ok(bad.length === 0, bad.slice(0, 5).join(" · "));
+  });
+  // ORACLE-EDIT T1.5a2: เงื่อนไขของ close.ts ในรายชื่อตัวเขียน (พฤติกรรมจริงตรวจใน qc-trips-t1.5a2 RV-13 · CM-5)
+  await st("S-2b", "[code] trips/close.ts (+ jobs.ts ถ้าย้ายไป) แตะ AgentCommission ได้เฉพาะ UPDATE PENDING → EARNED/VOID: ไม่มี INSERT/DELETE/ORM เขียน · ทุก UPDATE มี WHERE \"status\" = 'PENDING' · ช่องที่ SET ⊆ {status, earnedSatang, earnedVatSatang, earnedAt, updatedAt} · ค่าสถานะ ∈ {EARNED, VOID} · ตัวควบคุม regex", () => {
+    const ups = (s0: string) => [...s0.matchAll(/UPDATE\s+"AgentCommission"\s+SET\s+([\s\S]*?)\bWHERE\b([\s\S]*?)(?:RETURNING|`)/g)].map((m) => ({ set: m[1] ?? "", where: m[2] ?? "" }));
+    const colsOf = (set: string) => [...set.matchAll(/"(\w+)"\s*=/g)].map((m) => m[1]);
+    const ctl = ups('UPDATE "AgentCommission" SET "status" = \'EARNED\', "commissionSatang" = 1 WHERE "id" = x AND "status" = \'PENDING\' RETURNING');
+    eq([ctl.length, colsOf(ctl[0]?.set ?? "")], [1, ["status", "commissionSatang"]], "ตัวควบคุม");
+    ok(src(CLOSE_FILE), `${NB}: ไม่มี ${CLOSE_FILE}`); const bad: string[] = []; const us: { set: string; where: string }[] = [];
+    for (const f of CLOSE_WRITERS) { const s0 = src(f);
+      if (/(INSERT\s+INTO|DELETE\s+FROM)\s+"AgentCommission"|\bagentCommission\s*\.\s*(create|createMany|update|updateMany|upsert|delete|deleteMany)\s*\(/.test(s0)) bad.push(`${f}: INSERT/DELETE/ORM`);
+      us.push(...ups(s0)); }
+    if (!us.length) bad.push("ไม่พบ UPDATE ในไฟล์ปิดทริป (ตัวอ่านผิด?)");
+    const ALLOW = ["status", "earnedSatang", "earnedVatSatang", "earnedAt", "updatedAt"]; // มติรอบ 6: ห้ามแตะ clawback*/commission*/wht* (และช่องอื่นทั้งหมด)
+    for (const u of us) {
+      const cs = colsOf(u.set).filter((c) => !ALLOW.includes(String(c))); if (cs.length) bad.push(`SET ช่องต้องห้าม ${cs.join(",")}`);
+      if (!/"status"\s*=\s*'PENDING'/.test(u.where)) bad.push("UPDATE ไม่มี WHERE status='PENDING'");
+      const sv = [...u.set.matchAll(/"status"\s*=\s*'(\w+)'/g)].map((m) => m[1]); if (!sv.length || sv.some((x) => !["EARNED", "VOID"].includes(String(x)))) bad.push(`สถานะ ${sv.join(",") || "(ไม่ใช่ค่าคงที่)"}`);
+    }
+    eq(bad, [], "close.ts");
   });
   await st("S-3", "[code] facade trips ส่งออก prepareAgencyConfirm confirmAgencyHoldInTx recordAgencyRemittance agentMoneyFactsOf · booking.ts ส่งออกระดับไฟล์ prepareCore finalizeCoreInTx seal casStatus · postBookingLedgerInTx ไม่อยู่ใน facade", async () => {
     const miss = A3_FNS.filter((n) => !tf(n)); ok(miss.length === 0, `${NB}: facade ขาด ${miss.join(", ")}`);

@@ -24,7 +24,7 @@ const PICK = "inline-flex min-h-11 w-fit max-w-full items-center rounded-lg bord
  * select = แผงเลือกคน/รับส่ง/เสริม + สรุป + ถือที่ (W1.2 · มีเมื่อปุ่มจองเปิด) · ไม่มี ⇒ หน้าอ่านอย่างเดียวแบบ W1.1
  * closed = platform ปิดการถือของร้านนี้ (เวลาถือสั้นเกิน · มติ Y1) ⇒ แสดงแบบปิดจอง "ติดต่อร้าน"
  */
-export function BookProduct({ vm, carry, select, closed: closedByHold, live }: { vm: BookProductVM; carry: BookCarry; select?: BookSelectData | null; closed?: boolean; live?: Omit<LiveProps, "text"> | null }) {
+export function BookProduct({ vm, carry, select, closed: closedByHold, live, agent }: { vm: BookProductVM; carry: BookCarry; select?: BookSelectData | null; closed?: boolean; live?: Omit<LiveProps, "text"> | null; agent?: { name: string } | null /* TRIPS A1.8b ◂ */ }) {
   const t = bookT(vm.locale);
   const names = bookDateNames(vm.locale);
   const shop = vm.shop.slug;
@@ -55,6 +55,7 @@ export function BookProduct({ vm, carry, select, closed: closedByHold, live }: {
     <BookShell
       brand={vm.shop}
       locale={vm.locale}
+      agent={agent ?? null}
       homeHref={bookHref(shop, null, { lang: carry.lang, a: carry.a, s: carry.s ?? null })}
       langHrefs={full ? { th: fullLang("th"), en: fullLang("en") } : { th: bookHref(shop, slug, { ...view, lang: "th" }), en: bookHref(shop, slug, { ...view, lang: "en" }) }}
       bottomBar

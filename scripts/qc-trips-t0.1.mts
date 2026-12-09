@@ -136,6 +136,8 @@ const EXPECT: Exp[] = [
   E("X29", "trips.public.bookingEnabled", "bool", [U]), E("X30", "trips.public.shopContact", "table", [U]),
   // ORACLE-EDIT R-1 R-2 F-2 (T0.4c มติ R1 · ใบ §3.2 §7): เพดานที่ลูกค้าออนไลน์ถือรอชำระต่อรอบ — ตรง ledger/TRIPS-DEFAULTS.md แถว X31 (ชั้น SHOP · PRODUCT)
   E("X31", "trips.public.unpaidHoldMaxPct", "percent", [U, P]),
+  // ORACLE-EDIT T1.5a1 R-1 R-2 R-3 R-4 F-2 (ผู้เขียนข้อสอบ T1.5a1 รอบตรวจซ้ำ · ใบ T1.5 §2 "ค่าตั้งใหม่ 1 คีย์" · OQ188): อายุลิงก์ทีมงานหลังจบรอบ — ตรง ledger/TRIPS-DEFAULTS.md แถว X32 (int · ชั้น SHOP · PRODUCT) · คีย์อื่นที่ไม่อยู่ในรายการยังแดง
+  E("X32", "trips.ops.crewLinkHours", "int", [U, P]),
 ];
 const TPLS = ["DIVE_SHOP", "DAY_TOUR", "LIVEABOARD", "ATTRACTION"] as const;
 type Tpl = (typeof TPLS)[number];
@@ -225,6 +227,7 @@ const DEF: Record<string, { v: [unknown, unknown, unknown]; at?: unknown }> = {
   "trips.ops.autoCloseHoursAfterEnd": { v: [12, 12, 24] },
   "trips.ops.offlineCheckin": { v: [true, true, true] },
   "trips.ops.noShowFixHours": { v: [48, 48, 48] },
+  "trips.ops.crewLinkHours": { v: [24, 24, 24] }, // ORACLE-EDIT T1.5a1 R-5 (ใบ T1.5 §2 · OQ188): ค่าเริ่ม 24 ทุกแม่แบบ
   "trips.pdpa.viewLogDays": { v: [1095, 1095, 1095] },
   "trips.pdpa.maskOnScreen": { v: [true, true, true] },
   "trips.pdpa.abandonedRetentionDays": { v: [30, 30, 30] },
@@ -315,7 +318,7 @@ const CHECKS: [string, string, string[]][] = [
   ["TripExtra", "kind", ["PARK_FEE", "PORT_FEE", "FUEL", "EQUIPMENT", "NITROX", "TRANSFER", "COURSE", "INSURANCE", "OTHER"]], ["TripExtra", "basis", ["PER_PAX", "PER_BOOKING", "PER_DAY", "PER_PAX_DAY", "PER_BOAT_NIGHT"]],
   ["TripResource", "kind", ["BOAT", "VAN", "GUIDE", "OTHER"]], ["TripPaymentDue", "kind", ["DEPOSIT", "BALANCE", "INSTALMENT", "PASSENGER_SHARE"]],
   ["TripPaymentDue", "status", ["OPEN", "PARTLY_PAID", "PAID", "OVERDUE", "WAIVED", "CANCELLED"]],
-  ["TripMoneyEvent", "kind", ["RECEIVED", "REFUNDED", "RETAINED", "REVENUE_RECOGNISED", "PASS_THROUGH_PAID", "CREDIT_ISSUED"]], ["TripMoneyEvent", "tender", ["CASH", "PROMPTPAY", "TRANSFER", "CARD", "AGENCY"]],
+  ["TripMoneyEvent", "kind", ["RECEIVED", "REFUNDED", "RETAINED", "REVENUE_RECOGNISED", "PASS_THROUGH_PAID", "CREDIT_ISSUED"]], ["TripMoneyEvent", "tender", ["CASH", "PROMPTPAY", "TRANSFER", "CARD", "AGENCY", "NONE"]], /* ORACLE-EDIT T1.5a1 (ผู้เขียนข้อสอบ T1.5a1 รอบตรวจซ้ำ · ใบ T1.5 §2 ข้อ 7 + OQ183 อนุญาตในมติรอบ 1): ชุดเดิมครบ + NONE เท่านั้น (เทียบเท่ากันทั้งชุด — ค่าอื่นเกิน/ขาดยังแดง · NONE ไม่อยู่ใน TRIP_TENDERS ตรวจที่ qc-trips-t1.5a1 NB-2/NB-3) */
   ["TripMoneyEvent", "postingStatus", ["POSTED", "UNPOSTED", "FAILED_NEEDS_ACTION"]],
   ["TripRefundRequest", "status", ["REQUESTED", "QUOTED", "APPROVED", "REJECTED", "WITHDRAWN", "EXECUTING", "DONE", "FAILED"]], ["TripRefundRequest", "reasonKind", ["CUSTOMER", "EXTERNAL", "MIN_NOT_MET", "SHOP_FAULT"]],
   ["TripRefundRequest", "choice", ["MONEY", "CREDIT", "MOVE_DATE"]],

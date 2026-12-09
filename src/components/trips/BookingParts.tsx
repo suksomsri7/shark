@@ -96,7 +96,9 @@ export function useBkText() {
   /** จำนวนเงินพร้อมสกุลเงิน — รูปเดียวต่อภาษา (ข้อความ ไม่ฝังสัญลักษณ์ในคอมโพเนนต์) */
   const money = (satang: number) => t("bookings.detail.baht", { amount: formatBaht(satang) });
   /** ช่องทาง: เอเจนซี่ / ชื่อช่องทาง (+ เลขอ้างอิงเอเจนซี่) */
-  const channel = (row: Pick<BookingRowVM, "channel" | "agentAccountId" | "agentRef">, channels: readonly string[]) => {
+  const channel = (row: Pick<BookingRowVM, "channel" | "agentAccountId" | "agentRef"> & { link?: BookingRowVM["link"] }, channels: readonly string[]) => {
+    // TRIPS A1.8b ▸ การจองผ่านลิงก์: ชื่อเอเจนซี่ · ช่องทางจริง (ป้าย "ลิงก์" วาดแยกที่ตาราง/การ์ด) ◂
+    if (row.link) return [row.link.agentName, channels.includes(row.channel) ? channelName(row.channel) : null].filter((x): x is string => !!x).join(" · ");
     const name = row.agentAccountId ? t("bookings.filter.agent") : channels.includes(row.channel) ? channelName(row.channel) : t("bookings.filter.direct");
     return row.agentRef ? `${name} · ${t("bookings.row.agentRef", { ref: row.agentRef })}` : name;
   };

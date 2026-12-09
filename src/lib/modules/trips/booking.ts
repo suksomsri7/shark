@@ -1859,7 +1859,7 @@ async function changeImpl(ctx: unknown, input: unknown, opts?: BookingOpts): Pro
     const k = cols.booking;
     // TRIPS T1.4b ▸ + pickupZoneId = โซนของบรรทัดใหม่ (มติรอบ 3 ข้อ 2 · ราคา/snapshot ไม่อ่านคอลัมน์นี้) ◂
     const upd = await tx.$queryRaw<{ version: number }[]>`
-      UPDATE "TripBooking" SET "version" = "version" + 1, "departureId" = ${to}, "travelDate" = ${k.travelDate}::date,
+      UPDATE "TripBooking" SET "version" = "version" + 1, "departureId" = ${to}, "travelDate" = ${k.travelDate}::date, /* TRIPS T1.5 MJ-1 ▸ ย้ายรอบ ⇒ ล้างเช็กอิน + epoch+1 ◂ */ "checkedInPax" = CASE WHEN "departureId" = ${to} THEN "checkedInPax" ELSE 0 END, "checkinAt" = CASE WHEN "departureId" = ${to} THEN "checkinAt" ELSE NULL END, "checkinEpoch" = CASE WHEN "departureId" = ${to} THEN "checkinEpoch" ELSE "checkinEpoch" + 1 END,
         "grossSatang" = ${k.grossSatang}, "discountSatang" = ${k.discountSatang}, "agentDiscountSatang" = ${k.agentDiscountSatang}, "passThroughSatang" = ${k.passThroughSatang},
         "vatSatang" = ${k.vatSatang}, "commissionSatang" = ${k.commissionSatang}, "commissionVatSatang" = ${k.commissionVatSatang}, "whtSatang" = ${k.whtSatang},
         "netToShopSatang" = ${k.netToShopSatang}, "fxRateMicros" = ${k.fxRateMicros}::int, "policySnapshot" = ${JSON.stringify(snap)}::jsonb, "updatedAt" = now(),
@@ -1920,7 +1920,8 @@ export async function moveCancelledBookingInTx(tx: Tx, c: Ctx, g: Gate, policies
   const rb = rebaseSnapshotTravel(b.policySnapshot, v.to, c.clock.now, v.balanceDueAt, paidSeqs);
   if (!rb.ok) throw new BookingAbort("VALIDATION", { reason: rb.reason });
   const upd = await tx.$queryRaw<{ version: number }[]>`
-    UPDATE "TripBooking" SET "version" = "version" + 1, "departureId" = ${v.to.id}, "travelDate" = ${v.to.localDate}::date, "policySnapshot" = ${JSON.stringify(rb.snap)}::jsonb, "updatedAt" = now()
+    UPDATE "TripBooking" SET "version" = "version" + 1, "departureId" = ${v.to.id}, "travelDate" = ${v.to.localDate}::date, "policySnapshot" = ${JSON.stringify(rb.snap)}::jsonb, "updatedAt" = now(),
+      "checkedInPax" = 0, "checkinAt" = NULL, "checkinEpoch" = "checkinEpoch" + 1 -- TRIPS T1.5 MJ-1 ▸ ย้ายรอบ ⇒ ค่าเช็กอินของรอบเก่าไม่ติดไป · คิวเก่า (epoch เดิม) ⇒ STALE_EPOCH ◂
     WHERE "id" = ${v.bookingId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "version" = ${v.expectedVersion} RETURNING "version"`;
   const nv = upd[0]?.version;
   if (nv === undefined) throw new BookingAbort("STATE_CONFLICT");

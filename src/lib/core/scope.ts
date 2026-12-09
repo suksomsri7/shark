@@ -697,6 +697,12 @@ const MODULE_SCOPES: Record<string, ScopeDescriptor> = {
   TripPassengerLink: unit,
   // ◂ TRIPS A1.1
   TripEmbedDomain: unit, // TRIPS W3.2a ▸ โดเมนฝังที่ยืนยันเจ้าของ ◂
+  // TRIPS T1.5a1 ▸ เช็กอิน · ลิงก์ทีมงาน · ปิดทริป · จุดรับ · บันทึกไกด์ (ใบ T1.5 §2 · มติรอบ 3 D2) ◂
+  TripDepartureClose: unit,
+  TripCheckinEvent: unit,
+  TripCrewLink: unit,
+  TripPickupEvent: unit,
+  TripCrewReport: unit,
   // TRIPS L1.1 ▸ ผังเรือ Liveaboard (liveaboard.prisma 7) — เรียงลูกก่อนแม่ (registeredModels = Object.keys ⇒ purgeTenantRows ลบหมดในรอบแรก · ใบ §5)
   //   tenantDb ไม่กรอง nested write/include ⇒ ความถูกต้องของต้นไม้พึ่ง FK ผสม (ใบ §2 · M1)
   VesselBerth: unit,

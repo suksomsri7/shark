@@ -169,6 +169,7 @@ export default function BookingsScreen({
               <option value="all">{t("bookings.filter.allChannels")}</option>
               <option value="direct">{t("bookings.filter.direct")}</option>
               <option value="agent">{t("bookings.filter.agent")}</option>
+              <option value="link">{t("bookings.filter.link")}</option>
               {channels.map((c) => (
                 <option key={c} value={c}>
                   {X.channelName(c)}

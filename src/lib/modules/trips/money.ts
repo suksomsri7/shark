@@ -117,14 +117,17 @@ export function moneyBookingGate(b: MoneyBooking): Failure | null {
   if (b.currency !== "THB") return sellFail("CURRENCY_NOT_ALLOWED", { reason: "CURRENCY_NOT_THB" });
   return null;
 }
-/** สถานะที่รับเงิน/ออก QR ได้ (§6.2) · การจองที่ลบข้อมูลผู้จองแล้ว ⇒ BOOKER_PURGED */
-export function payableStatusGate(b: Pick<MoneyBooking, "status" | "piiPurgedAt">): Failure | null {
+/** สถานะที่รับเงิน/ออก QR ได้ (§6.2) · การจองที่ลบข้อมูลผู้จองแล้ว ⇒ BOOKER_PURGED
+ *  TRIPS T1.5a2 ▸ มติ B1 + มติรอบ 4 ข้อ 1: "เดินทางแล้ว" รับเงินค้างได้เฉพาะทางพนักงาน (actorKind STAFF · รวม QR ที่พนักงานออก) · ไม่มา/ลูกค้า/ระบบ ⇒ NOT_PAYABLE ◂ */
+export function payableStatusGate(b: Pick<MoneyBooking, "status" | "piiPurgedAt">, actorKind?: string): Failure | null {
   if (b.piiPurgedAt !== null) return sellFail("STATE_CONFLICT", { reason: "BOOKER_PURGED" }, "ข้อมูลผู้จองของการจองนี้ถูกลบแล้ว — ให้ลูกค้าจองใหม่");
   switch (b.status) {
     case "HOLD":
     case "CONFIRMED":
     case "PART_PAID":
       return null;
+    case "TRAVELLED": // TRIPS T1.5a2 ▸ B1 ◂
+      return actorKind === "STAFF" ? null : sellFail("STATE_CONFLICT", { reason: "NOT_PAYABLE" });
     case "PENDING":
       return sellFail("STATE_CONFLICT", { reason: "PENDING_APPROVAL" });
     case "PAID":
@@ -338,7 +341,7 @@ const OPEN_DUE_SET: ReadonlySet<string> = new Set(TRIP_DUE_OPEN_STATUSES);
  */
 async function duesView(db: Tx, g: Gate, b: MoneyBooking): Promise<TripDueDTO[] | null> {
   if (agentHoldsCustomerMoney(b)) return []; // TRIPS A1.5a3b ▸ การจองที่เอเจนซี่เก็บ: ลูกค้าไม่มีงวดกับร้าน ◂
-  const owes = OWES.has(b.status);
+  const owes = OWES.has(b.status) || b.status === "TRAVELLED"; // TRIPS T1.5a2 ▸ M6/มติรอบ 4 ข้อ 1: ลูกหนี้หลังเดินทาง — งวดเปิดยังมียอดค้าง (QR ที่พนักงานออกใช้ยอดนี้) ◂
   const all = await db.$queryRaw<DueRow[]>`
     SELECT ${DUE_COLS} FROM "TripPaymentDue" WHERE "bookingId" = ${b.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} ORDER BY "seq"`;
   if (!all.length) {
@@ -474,7 +477,7 @@ async function payTx(tx: Tx, c: Ctx, g: Gate, v: PayInput, base: string, keyHash
   if (v.reference?.trim() && (await referenceUsedOf(tx, g.tenantId, v.reference, true))) throw new BookingAbort("IDEMPOTENCY_CONFLICT", { reason: "REFERENCE_ALREADY_USED" });
   const pre = await readMoneyBooking(tx, g, v.bookingId);
   if (!pre) throw new BookingAbort("NOT_FOUND");
-  const pg = payableStatusGate(pre) ?? moneyBookingGate(pre);
+  const pg = payableStatusGate(pre, c.actor.kind) ?? moneyBookingGate(pre);
   if (pg) abortOf(pg);
   if (pre.status === "HOLD") {
     // 1a → 2a: แปลงทุก hold ACTIVE ของการจอง เรียง (รอบ, id) — hold หมดเวลา ⇒ rollback ทั้งก้อน HOLD_EXPIRED (ไม่มีเงินถูกบันทึก)
@@ -490,7 +493,7 @@ async function payTx(tx: Tx, c: Ctx, g: Gate, v: PayInput, base: string, keyHash
   const b = await lockMoneyBookingInTx(tx, g, v.bookingId);
   if (!b) throw new BookingAbort("NOT_FOUND");
   if (b.status !== pre.status) throw new BookingAbort("STATE_CONFLICT");
-  const sg = payableStatusGate(b) ?? moneyBookingGate(b);
+  const sg = payableStatusGate(b, c.actor.kind) ?? moneyBookingGate(b);
   if (sg) abortOf(sg);
   // T1.6a1 N13 ▸ รอบที่ร้านยกเลิก: รับเงินได้ · คำขอคืนเต็มที่เปิดอยู่ถูกถอนก่อน แล้วยื่นใหม่ (ยอดใหม่) หลังบันทึกเงินในธุรกรรมเดียวกัน ◂
   const shopCancelled = (await departureCancelKindOf(tx, g, b.departureId)) !== null;
@@ -543,7 +546,7 @@ export async function receiveInTx(tx: Tx, c: Ctx, g: Gate, b: MoneyBooking, v: P
   }
   // 2b CAS การจอง
   const newPaid = b.paidSatang + v.amountSatang;
-  const to = bookingStatusAfterPayment(newPaid, payable) ?? b.status;
+  const to = b.status === "TRAVELLED" ? "TRAVELLED" : (bookingStatusAfterPayment(newPaid, payable) ?? b.status); // TRIPS T1.5a2 ▸ B1: เดินทางแล้ว รับเงินแล้วสถานะคงเดิม (ไม่ยิง part_paid/paid) ◂
   if (to !== b.status && !canTransitionBooking(b.status, to, c.actor.kind)) throw new BookingAbort("STATE_CONFLICT", { reason: "TRANSITION_NOT_ALLOWED" });
   const cas = await tx.$queryRaw<{ version: number; paidSatang: number }[]>`
     UPDATE "TripBooking" SET "paidSatang" = "paidSatang" + ${v.amountSatang}, "status" = ${to}, "version" = "version" + 1, "updatedAt" = now()
@@ -682,7 +685,7 @@ export async function recordTripPayment(ctx: unknown, input: unknown): Promise<S
     // สลิปตรวจหลังกันซ้ำ: สลิปที่ใช้แล้วกับคำขออื่น ⇒ IDEMPOTENCY_CONFLICT SLIP_ALREADY_USED (ไม่ใช่ SLIP_MISMATCH)
     const sg = await slipGate(db, g, v);
     if (sg) return sg;
-    const st = payableStatusGate(b);
+    const st = payableStatusGate(b, c.actor.kind);
     if (st) return st;
     const r = await runTripsTx(g, (tx) => payTx(tx, c, g, v, base, keyHash, bodyHash));
     if (!r.ok) {
@@ -727,7 +730,7 @@ export async function tripPaymentIntent(ctx: unknown, input: unknown): Promise<S
     } else b = await readMoneyBooking(db, g, v.bookingId);
     if (!b) return NF();
     if (await departureCancelKindOf(db, g, b.departureId)) return sellFail("STATE_CONFLICT", { reason: "DEPARTURE_CANCELLED" }); // T1.6a1 §4.5 ▸ ไม่ขอเงินเพิ่ม ◂
-    const gate = moneyBookingGate(b) ?? payableStatusGate(b);
+    const gate = moneyBookingGate(b) ?? payableStatusGate(b, c.actor.kind);
     if (gate) return gate;
     // มติ r1 V6: HOLD ต้องมี hold ACTIVE ที่ยังไม่หมดเวลา ณ ctx.now ทุกตัว (กติกาเดียวกับ CAS ของ convertHoldForBookingInTx ในเส้นรับเงิน) — ไม่ออก QR ให้เงินที่จะถูกปฏิเสธ
     if (b.status === "HOLD") {

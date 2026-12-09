@@ -12,7 +12,7 @@ export const TRIPS_NAV: readonly { key: TripsNavKey; path: string; available: bo
   { key: "products", path: "/trips/products", available: true, wo: "T1.1" },
   { key: "departures", path: "/trips/departures", available: true, wo: "T1.2" },
   { key: "bookings", path: "/trips/bookings", available: true, wo: "T1.3" },
-  { key: "agents", path: "/trips/agents", available: false, wo: "A1.2" },
+  { key: "agents", path: "/trips/agents", available: true, wo: "A1.8" }, // TRIPS A1.8b ▸ แท็บเอเจนซี่เปิด (แถบย่อย "ลิงก์ขาย") ◂
   { key: "channels", path: "/trips/channels", available: true, wo: "W3.2" },
   { key: "settings", path: "/trips/settings", available: true, wo: "T1.1" },
 ];

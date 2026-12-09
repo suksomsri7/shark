@@ -1147,7 +1147,8 @@
       "onDate": "Only {date}",
       "departure": "Showing one departure only",
       "clearDeparture": "Show all departures",
-      "late": "Money to refund (paid after expiry) {n}"
+      "late": "Money to refund (paid after expiry) {n}",
+      "link": "Via agent link"
     },
     "when": {
       "upcoming": "From today",
@@ -1288,7 +1289,8 @@
       "noBooker": "No booker name",
       "purged": "Booker details were deleted",
       "agentRef": "Ref {ref}",
-      "tableAria": "Bookings"
+      "tableAria": "Bookings",
+      "linkBadge": "Link"
     },
     "detail": {
       "customer": "Customer",
@@ -1871,7 +1873,8 @@
     "chgroup": {
       "DIRECT": "Direct sales",
       "AGENT": "Agents",
-      "OTHER": "Other"
+      "OTHER": "Other",
+      "LINK": "Via agent links"
     },
     "channels": {
       "title": "Sales by channel",
@@ -1880,7 +1883,8 @@
       "seats": "Seats",
       "sales": "Sales",
       "share": "Share",
-      "commission": "Commission"
+      "commission": "Commission",
+      "linkMoved": "Bookings via agent sales links, moved out of {from} (customers pay the shop directly) — totals across groups are unchanged"
     },
     "channel": {
       "WEB": "Online booking page",
@@ -2165,6 +2169,227 @@
       }
     }
   },
+  "agentLinks": {
+    "nav": {
+      "links": "Sales links",
+      "accounts": "Accounts & contracts"
+    },
+    "title": "Agent sales links",
+    "subtitle": "Make links for agents to share — customers book and pay the shop directly, and the shop pays the agent's commission later",
+    "create": "+ New link",
+    "createFirst": "+ Create the first link",
+    "list": {
+      "title": "All links",
+      "count": "{n} links · {active} active"
+    },
+    "filter": {
+      "agent": "Agent",
+      "allAgents": "All agents",
+      "status": "Link status",
+      "active": "Active",
+      "all": "All"
+    },
+    "col": {
+      "agent": "Agent",
+      "scope": "Applies to",
+      "discount": "Discount",
+      "expires": "Expires",
+      "status": "Status",
+      "link": "Link",
+      "actions": "Actions",
+      "revoked": "Revoked"
+    },
+    "agentLine": "{code} · {pct}% commission",
+    "agentLineNet": "{code} · net rates",
+    "agentLineCode": "{code}",
+    "brandOn": "Name shown on booking page",
+    "brandOff": "Name hidden",
+    "discountOff": "{pct}% · discount off",
+    "noDiscount": "None",
+    "pct": "{pct}%",
+    "scope": {
+      "shop": "Whole shop (all trips)",
+      "unit": "Unit {unit}",
+      "product": "Trip {product}"
+    },
+    "created": "Created {date} · {name}",
+    "createdNoName": "Created {date}",
+    "revokedBy": "{date} · {name}",
+    "revokedNoName": "{date}",
+    "noExpiry": "Never expires",
+    "status": {
+      "ACTIVE": "Active",
+      "EXPIRED": "Expired",
+      "REVOKED": "Revoked",
+      "SUSPENDED": "Agent suspended",
+      "expiredHelp": "Customers opening this link book at the normal price",
+      "suspendedHelp": "Not usable until the agent account is active again"
+    },
+    "netHelp": "Sells at retail price, no commission",
+    "netHelpCard": "Net-rate agent — this link sells at retail price with no commission",
+    "copy": "Copy",
+    "copied": "Copied",
+    "copyManual": "The link text is selected — copy it yourself",
+    "results": "Results",
+    "revoke": "Revoke",
+    "noOrigin": "The app's web address isn't set, so the full link can't be copied yet — link code {code}",
+    "note": {
+      "inactive": "Expired, revoked or suspended-agent links still let customers book at the normal price, with no discount and no credit to the agent · Existing bookings don't change"
+    },
+    "empty": {
+      "title": "No sales links yet",
+      "body": "Make a link for an agent to share. Customers book and pay the shop directly, and you'll see views, bookings and commission per link here",
+      "noAgents": "No agents to make links for",
+      "noAgentsBody": "You need an active agent account first — add one under Agents › Accounts & contracts",
+      "filtered": "No links match this filter"
+    },
+    "card": {
+      "scope": "Applies to",
+      "discount": "Discount",
+      "expires": "Expires",
+      "revoked": "Revoked"
+    },
+    "form": {
+      "title": "New sales link",
+      "agent": "Agent",
+      "agentPick": "Choose an agent",
+      "scope": "Applies to",
+      "scopeShop": "Whole shop (all trips)",
+      "scopeUnit": "Unit {unit} only",
+      "scopeProduct": "One trip",
+      "scopeShopHelp": "Links to the shop page; customers pick the trip",
+      "scopeUnitHelp": "All trips in this unit",
+      "scopeProductHelp": "Goes straight to the chosen trip",
+      "product": "Trip",
+      "productPick": "Choose a trip",
+      "discount": "Customer discount (taken from the agent's commission)",
+      "discountUnit": "% of the selling price",
+      "discountHelp": "Up to {cap}% of the selling price and never more than the commission · Leave empty for no discount · Customers can't choose or change it",
+      "discountOff": "Agent discounts from commission are turned off for this shop — turn them on in Settings › Agents ›",
+      "discountOffNet": "You can still create the link",
+      "sales": "Agent salesperson (optional)",
+      "salesNone": "Not specified",
+      "salesHelp": "Tracks who at the agency made the sale",
+      "brand": "Show the agent's name on the booking page",
+      "brandHelp": "Customers see \"Booking via {agent}\" and \"Discount from {agent}\" · The commission rate is never shown",
+      "expiry": "Expires",
+      "expiryDays": "({days} days, shop setting)",
+      "expiryHelp": "Change the number of days in Settings › Agents › Sales link lifetime · You can revoke any time before then",
+      "noExpiry": "Never expires",
+      "payNote": "Customers from this link pay the shop directly, not using the agent's credit · The shop pays the agent's commission after the trip",
+      "netWarning": "This link will sell at the normal retail price, with no commission and no discount",
+      "netWarningBody": "This agent buys at net rates, so customers from the link book as direct customers · You'll still see the link's views",
+      "shopScopeLocked": "You manage only some units, so you can't make a whole-shop link",
+      "cancel": "Cancel",
+      "submit": "Create link",
+      "submitting": "Creating…",
+      "close": "Close",
+      "otherErrors": "Other errors"
+    },
+    "err": {
+      "LINK_DISCOUNT_OVER_CAP": "The discount is above the shop's limit — set {cap}% of the selling price or less",
+      "capHelp": "Change the limit in Settings › Agents › Discount from commission · If you lower it later, existing links keep working with the discount cut down to the new limit",
+      "UNIT_REQUIRED": "Choose the unit or trip for this link",
+      "PRODUCT_REQUIRED": "Choose the trip for this link",
+      "AGENT_REQUIRED": "Choose an agent",
+      "DISCOUNT_FORMAT": "Enter the discount as a number, e.g. 5 or 2.5",
+      "DISCOUNT_DECIMALS": "Use at most 2 decimal places for the discount, e.g. 2.25",
+      "SALES_NOT_MEMBER": "This salesperson is no longer on this agent account — reload and pick again",
+      "ACCOUNT_NOT_IN_UNIT": "This agent doesn't sell this unit's trips — choose another unit or update the agent's contract",
+      "ACCOUNT_NOT_ACTIVE": "This agent account isn't active — you can make links once it is",
+      "STATE_CONFLICT": "Someone else changed this link — reload and try again",
+      "BUSY": "The system is busy — try again",
+      "FORBIDDEN": "You don't have permission to manage sales links",
+      "NOT_FOUND": "That agent, unit or trip wasn't found",
+      "IDEMPOTENCY_CONFLICT": "This form was already sent with different details — reload",
+      "VALIDATION": "Some details are missing or in the wrong format"
+    },
+    "createdBox": {
+      "title": "Link created",
+      "summary": "{agent} · {scope} · discount {discount} · expires {expires}",
+      "summaryNoDiscount": "{agent} · {scope} · no discount · expires {expires}",
+      "help": "Send this link to the agent — they can share it in chat, on a website or as a QR code · It only works for {scope}",
+      "another": "Make another",
+      "done": "Done"
+    },
+    "revokeDlg": {
+      "title": "Revoke this link?",
+      "keepStrong": "Bookings already made don't change",
+      "keep": " — their discount and commission stay as they are",
+      "new": "Anyone opening the link from now books at the normal price, with no discount and no credit to the agent",
+      "inflight": "Customers filling in their details will see the new price before confirming",
+      "final": "A revoked link can't be turned back on — make a new one",
+      "cancel": "Keep link",
+      "confirm": "Revoke link",
+      "done": "Revoked the link for {agent}"
+    },
+    "readonly": "View only",
+    "scopeNote": "Showing only agents that sell in the units you manage ({units})",
+    "res": {
+      "title": "Link results",
+      "agent": "Agent",
+      "link": "Link",
+      "allLinks": "All this agent's links ({n})",
+      "range": {
+        "prev": "Last month",
+        "this": "This month",
+        "next": "Next month"
+      },
+      "rangeText": "Travel dates {range}",
+      "csv": "Export CSV",
+      "csvFail": "Export failed — try again",
+      "unpaid": "Commission payments aren't recorded in the system yet — pay outside the system and keep your own record",
+      "unpaidBody": "Pay only the \"due\" amount (trips already taken) · Use the CSV as your list · Amounts are before withholding tax",
+      "views": "Booking page views",
+      "viewsUnit": "times · by the date the link was opened",
+      "bookings": "Bookings",
+      "pax": "{n} people",
+      "discount": "Discount given",
+      "discountHelp": "Taken from the agent's commission",
+      "due": "Commission due",
+      "dueHelp": "From {n} bookings",
+      "awaiting": "Commission awaiting travel",
+      "awaitingHelp": "Not payable yet",
+      "perLink": "By link",
+      "rows": "Bookings via links (no customer names)",
+      "noRows": "No bookings via these links in this period",
+      "col": {
+        "booking": "Booking",
+        "link": "Link",
+        "travelDate": "Travel date",
+        "sale": "Sale",
+        "discount": "Discount",
+        "commission": "Commission",
+        "status": "Booking status",
+        "views": "Views",
+        "bookingsPax": "Bookings (people)",
+        "due": "Due",
+        "awaiting": "Awaiting",
+        "travel": "Travel"
+      },
+      "perLinkViews": "{n} times",
+      "perLinkBookings": "{n} bookings · {pax} people",
+      "saleWithDiscount": "{sale} (less {discount})",
+      "bucket": {
+        "DUE": "Due",
+        "AWAITING": "Awaiting travel",
+        "NONE": "No commission"
+      },
+      "cancelKept": "Shop kept {pct}% · commission applies pro rata",
+      "cancelKeptNoComm": "Shop kept a {pct}% cancellation fee · no commission (the shop claws back commission on cancellation)",
+      "cancelRefundFull": "Refunded in full",
+      "cancelUnpaid": "Customer hadn't paid",
+      "noShowPaid": "Paid in full",
+      "footnote": "Sale = what the customer pays the shop (including park fees collected on behalf) · Commission = the commission that applies at the booking's current status · Bookings count only bookings still in effect (cancelled ones are not counted)",
+      "footKept": "Cancelled bookings where the shop kept part of the payment still carry commission pro rata and count as \"Due\"",
+      "footNoComm": "Cancelled bookings with commission 0.00 are not paid to the agent",
+      "statement": "This agent's credit statement",
+      "statementSub": "Bookings the agent made and collected payment for",
+      "statementOwed": "Owed to the shop · Statement {no}",
+      "noNetting": "Not offset against link commission",
+      "noNettingBody": "Link commission is paid to the agent separately · The agent pays this statement as usual"
+    }
+  },
   "channels": {
     "title": "Booking page & channels",
     "intro": "Share a link or QR · put the booking page on your website · see where people open it",
@@ -2369,6 +2594,89 @@
       "note": "Only trip pages are counted (the shop page is not) · bookings made on your website count under \"Web\" in sales",
       "report": "Sales by channel: Reports › Channels ›",
       "empty": "No trip page views in this period yet — try sharing your link or QR"
+    }
+  },
+  "ops": {
+    "errors": {
+      "VALIDATION": "Some details are missing or in the wrong format — please try again",
+      "NOT_FOUND": "This trip or booking was not found in the selected unit",
+      "FORBIDDEN": "This account or link can't do this — contact the shop",
+      "STALE": "The checked-in count has changed — reload the list and try again",
+      "STATE_CONFLICT": "This booking or trip can't be changed right now",
+      "BUSY": "The system is busy — please try again",
+      "RATE_LIMITED": "Too many requests — wait a moment and try again",
+      "LINK_GONE": "This link no longer works — ask the shop for a new one",
+      "UNAUTHORIZED": "This link isn't valid — ask the shop for a new one",
+      "EXPIRED": "This link has expired — ask the shop for a new one",
+      "REVOKED": "The shop has turned this link off — ask the shop for a new one",
+      "CANCELLED": "This trip has been cancelled",
+      "INVALID": "This link isn't valid — ask the shop for a new one",
+      "DEPARTURE_CLOSED": "This trip is closed — check-ins can't be undone; use \"fix no-show\" instead",
+      "NOT_LOWER": "The new count must be lower than the current check-in count",
+      "BOOKING_STATUS": "This booking can't be checked in in its current state",
+      "LINK_WOULD_EXPIRE": "This trip ended long ago — the link would expire right away",
+      "VEHICLE_NOT_IN_DEPARTURE": "This vehicle isn't on this trip",
+      "NOTE_HAS_CONTACT": "The note contains a phone number or email — remove it and send again",
+      "NOTE_TOO_LONG": "The note is longer than 500 characters",
+      "DRIVER_CANNOT_CHECKIN": "A driver link can't be used to check guests in",
+      "LINK_QUOTA": "This link has reached its limit — contact the shop",
+      "LIMITER_DOWN": "The rate limiter is temporarily unavailable — wait a moment and try again"
+    },
+    "reasons": {
+      "WRONG_DEPARTURE": "This booking is for another trip",
+      "NOT_THIS_TRIP": "Not a booking for this trip — ask the guest to contact the shop",
+      "BOOKING_NOT_FOUND": "Booking not found",
+      "INVALID_QR": "This QR code can't be used — search by name instead",
+      "QR_NOT_SUPPORTED": "QR scanning isn't available here — search by name instead",
+      "BOOKING_CANCELLED": "This booking was cancelled",
+      "BOOKING_NOT_CONFIRMED": "This booking isn't confirmed yet",
+      "BOOKING_ENDED": "This booking is already closed",
+      "REFUND_PENDING": "This booking has a refund request in progress — contact the shop",
+      "DEPARTURE_CANCELLED": "This trip has been cancelled",
+      "STALE_EPOCH": "The shop corrected the count — this older entry wasn't counted",
+      "BAD_EPOCH": "This device is out of date — reload the list",
+      "NOT_HIGHER": "Already counted",
+      "DEPARTURE_CLOSED": "The trip is closed — the shop will see this entry and fix it"
+    }
+  },
+  "close": {
+    "errors": {
+      "VALIDATION": "Some details are missing or in the wrong format — please try again",
+      "NOT_FOUND": "This trip or booking was not found in the selected unit",
+      "FORBIDDEN": "This account can't do this",
+      "STATE_CONFLICT": "This trip or booking can't be changed right now",
+      "IDEMPOTENCY_CONFLICT": "This request was already used with different details",
+      "BUSY": "The system is busy — please try again"
+    },
+    "reasons": {
+      "PLAN_CHANGED": "The trip changed after you opened the preview (a check-in, payment or booking change) — open the preview again and confirm",
+      "OPEN_REFUND": "There are open refund requests on this trip — settle them before closing",
+      "ALREADY_CLOSED": "This trip is already closed",
+      "BEFORE_START": "This trip hasn't departed yet — it can be closed after departure",
+      "BEFORE_END": "The trip hasn't ended and the guide's phone may still have check-ins waiting — tick to confirm closing early",
+      "CANCELLED": "This trip was cancelled and can't be closed",
+      "CONFIRM_NO_SHOW_REQUIRED": "Some bookings will be marked \"no-show\" — tick to confirm before closing",
+      "ALL_TRAVELLED_NOT_ALLOWED": "Check-ins were scanned on this trip, so \"everyone travelled\" can't be used",
+      "FIX_WINDOW_PASSED": "The time to fix a no-show has passed",
+      "NOT_CLOSED": "This trip isn't closed yet — use the trip's close button instead",
+      "NOT_NO_SHOW": "This booking isn't marked as a no-show",
+      "NOT_SOLD": "This booking isn't confirmed or paid, so it can't be closed",
+      "SNAPSHOT_INVALID": "This booking's price details can't be read — it was skipped; please check it",
+      "NOTES_HAVE_CONTACT": "The note contains a phone number or email — remove it and try again",
+      "PARTIAL_SCAN": "Not every booking was scanned — the shop must close this trip",
+      "OVERDUE": "Ended more than 72 hours ago and still not closed",
+      "UNSCANNED": "Ended and not closed yet",
+      "LATE_SALE": "Some bookings were sold or paid after the trip was closed — close them one by one",
+      "LATE_CHECKIN": "A check-in arrived after the trip was closed — check it and use \"fix no-show\" if the customer travelled",
+      "OWED_AFTER_TRAVEL": "A balance is still owed after travel — take payment from the booking page",
+      "PASS_THROUGH_TO_RETURN": "Pass-through fees (such as park fees) of no-show customers haven't been returned — check with the shop's accountant",
+      "NEEDS_REVIEW": "Closed, but a commission couldn't be worked out — please check it",
+      "COMMISSION_SHAPE": "The commission details don't match the booking — not worked out; please check it",
+      "CLAWBACK_SPLIT": "The clawed-back commission couldn't be split — not worked out; please check it",
+      "TRAVELLED": "Travelled",
+      "NO_SHOW": "No-show",
+      "SKIPPED": "Skipped (check)",
+      "UNTOUCHED": "Not finished (unchanged)"
     }
   },
   "vehiclePlan": {

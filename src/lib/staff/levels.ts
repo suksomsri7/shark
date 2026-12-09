@@ -59,6 +59,9 @@ export const SENSITIVE_KEYS: ReadonlySet<string> = new Set([
   "booking.job.runany", // สั่งงานแทนคนอื่น
   "trips.cost.view", // TRIPS T1.7a1 U1 ▸ ต้นทุนรอบ/คอมฯ/กำไร — ต้องติ๊กเอง ระดับสำเร็จรูปไม่แจก ◂
   "trips.cost.edit", // TRIPS T1.7a1 U1 ▸ บันทึกต้นทุนรอบ — ต้องติ๊กเอง ◂
+  "trips.trip.close", // TRIPS T1.5 MJ-4 ▸ ปิดทริป = รับรู้รายได้/ยืนยันไม่มา — ต้องติ๊กเอง ◂
+  "trips.booking.fix", // TRIPS T1.5 MJ-4 ▸ แก้ไม่มา — ต้องติ๊กเอง ◂
+  "trips.ops.share", // TRIPS T1.5 MJ-4 ▸ ออกลิงก์ทีมงานให้คนนอก — ต้องติ๊กเอง ◂
 ]);
 export function isSensitiveKey(key: string): boolean {
   const k = String(key ?? "").toLowerCase();

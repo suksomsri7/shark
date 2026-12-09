@@ -851,6 +851,13 @@ export const agencyPricingPort: { load(ctx: SellCtx, q: AgencyPricingQuery): Pro
 
 /** TRIPS A1.8a ▸ port ทางลิงก์ (ดู agencyPricingPort) ◂ */
 async function linkPortLoad(tenantId: string, unitId: string, q: AgencyPricingQuery): Promise<AgencyPricingInput | null> {
+  const b = await linkBuiltOf(tenantId, unitId, q);
+  if (!b || !linkLevelSellsCommission(b.input)) return null;
+  return { ...b.input, terms: { ...b.input.terms, collector: "SHOP_COLLECTS", sellerOfRecord: "SHOP_PRINCIPAL", actualSaleSatang: null } /* G5 (m-4) ◂ */, link: { linkId: b.link.linkId, discountBp: b.link.discountBp }, policySnapshot: b.snapshot };
+}
+type LinkBuiltInput = Extract<ReturnType<typeof buildAgencyPricingInput>, { ok: true }>["input"];
+/** TRIPS A1.8b รอบแก้ ▸ ข้อเท็จจริงของลิงก์ (ลิงก์ใช้ได้ → บัญชี → ระดับ/สัญญา) — ตัวเดียวที่ linkPortLoad และ linkSellsAsCommission ใช้ (มติรอบ 6 ข้อ 3) ◂ */
+async function linkBuiltOf(tenantId: string, unitId: string, q: AgencyPricingQuery): Promise<{ input: LinkBuiltInput; link: { linkId: string; discountBp: number }; snapshot: PolicySnapshot } | null> {
   const link = await linkPricingOf({ tenantId, unitId, productId: q.productId, linkId: q.linkId ?? "", at: q.at });
   if (!link) return null;
   const { agentAccountAdmits } = await import("@/lib/modules/trips");
@@ -860,9 +867,37 @@ async function linkPortLoad(tenantId: string, unitId: string, q: AgencyPricingQu
   if (loaded === "SETTINGS_INVALID") throw new Error("AGENCY_PRICING_SETTINGS_INVALID");
   const built = buildAgencyPricingInput(loaded.facts);
   if (!built.ok) throw new Error("AGENCY_PRICING_SETTINGS_INVALID");
-  const level = built.input.contract ?? built.input.tier;
-  if (!level || (level.mode !== "COMMISSION_PCT" && level.mode !== "COMMISSION_FIXED") || level.unitMinorByPaxCode !== null || level.minSellMinor !== null) return null;
-  return { ...built.input, terms: { ...built.input.terms, collector: "SHOP_COLLECTS", sellerOfRecord: "SHOP_PRINCIPAL", actualSaleSatang: null } /* G5 (m-4) ◂ */, link: { linkId: link.linkId, discountBp: link.discountBp }, policySnapshot: loaded.snapshot };
+  return { input: built.input, link: { linkId: link.linkId, discountBp: link.discountBp }, snapshot: loaded.snapshot };
+}
+/** ระดับที่มีผลขายแบบค่าคอมฯ (%/บาท) ไม่มีราคารายประเภทคน ไม่มีขั้นต่ำ — ไม่ใช่ ⇒ การจองตรงราคาปลีก (L1 · B-1) */
+function linkLevelSellsCommission(input: LinkBuiltInput): boolean {
+  const level = input.contract ?? input.tier;
+  return !!level && (level.mode === "COMMISSION_PCT" || level.mode === "COMMISSION_FIXED") && level.unitMinorByPaxCode === null && level.minSellMinor === null;
+}
+/**
+ * TRIPS A1.8b รอบแก้ ▸ มติรอบ 6 ข้อ 3: ลิงก์นี้ (ที่ทริปนี้) ขายแบบค่าคอมฯ ไหม — สูตรเดียวกับตัวคิดราคาของลิงก์ (linkBuiltOf + linkLevelSellsCommission)
+ * ใช้ตัดสินแถบ "จองผ่าน …" ของหน้าจอง และป้าย "ลิงก์นี้ขายราคาปลีก ไม่มีค่าคอมฯ" ของจอร้าน · รอบที่ใช้คิด = รอบแรกของวันเดินทางที่ส่งมา
+ * (ไม่ส่ง ⇒ รอบแรกตั้งแต่เมื่อวาน) · ไม่มีรอบให้คิด ⇒ null (ตัดสินไม่ได้) · ลิงก์ใช้ไม่ได้/ค่าตั้งเพี้ยน ⇒ false · หน้ายืนยัน (ตะกร้า) เป็นตัวตัดสินสุดท้าย · อ่านอย่างเดียว ◂
+ */
+export async function linkSellsAsCommission(q: { tenantId: string; productId: string; linkId: string; at: Date; travelDate?: string | null }): Promise<boolean | null> {
+  try {
+    if (!AGENCY_ID_RE.test(q.tenantId) || !AGENCY_ID_RE.test(q.productId) || !AGENCY_ID_RE.test(q.linkId)) return false;
+    const db = tenantDb({ tenantId: q.tenantId });
+    const p = (await db.$queryRaw<{ unitId: string }[]>`SELECT "unitId" FROM "TripProduct" WHERE "id" = ${q.productId} AND "tenantId" = ${q.tenantId}`)[0];
+    if (!p) return false;
+    const day = typeof q.travelDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(q.travelDate) ? q.travelDate : null;
+    const dep = (
+      await db.$queryRaw<{ id: string; d: string }[]>`
+        SELECT "id", "localDate"::text AS "d" FROM "TripDeparture"
+        WHERE "tenantId" = ${q.tenantId} AND "productId" = ${q.productId} AND (${day}::date IS NULL OR "localDate" = ${day}::date) AND "localDate" >= (${q.at.toISOString()}::timestamptz AT TIME ZONE 'UTC')::date - 1
+        ORDER BY "localDate", "startsAt", "id" LIMIT 1`
+    )[0];
+    if (!dep) return null;
+    const b = await linkBuiltOf(q.tenantId, p.unitId, { linkId: q.linkId, productId: q.productId, departureId: dep.id, travelDate: dep.d.slice(0, 10), at: q.at });
+    return !!b && linkLevelSellsCommission(b.input);
+  } catch {
+    return false;
+  }
 }
 
 let portInstalled = false;

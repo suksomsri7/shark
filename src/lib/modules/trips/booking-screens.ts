@@ -11,6 +11,7 @@
 // SQL ดิบ (อ่านอย่างเดียว): ข้อความคำสั่งประกอบจากค่าคงที่ในไฟล์นี้เท่านั้น · ค่าจากผู้ใช้ทุกตัวผูกเป็นพารามิเตอร์ ($n) ไม่ต่อสตริง
 // ─────────────────────────────────────────────────────────────
 import { agentHoldsCustomerMoney } from "./agency-collect-core"; // TRIPS A1.5a3b r2 m-4 ◂
+import { attributedAgentsOf } from "./agency-link"; // TRIPS A1.8b ▸ m-6 · รอบแก้: แบบกลุ่ม ◂
 import { z } from "zod";
 import { tenantDb } from "@/lib/core/db";
 import type { SellChannel, SellCtx } from "@/lib/core/sellable";
@@ -89,7 +90,7 @@ const POSTING_STATUSES = ["UNPOSTED", "POSTED", "FAILED_NEEDS_ACTION"];
 const NAME_WILDCARD_RE = /[%_\\]/g;
 const MONEY_DOC_KINDS = ["RECEIVED", "REFUNDED", "RETAINED"];
 const DUE_OPEN = ["OPEN", "PARTLY_PAID", "OVERDUE"];
-const PAYABLE_STATUSES = ["HOLD", "CONFIRMED", "PART_PAID"];
+const PAYABLE_STATUSES = ["HOLD", "CONFIRMED", "PART_PAID", "TRAVELLED"]; // TRIPS T1.5a2 ▸ M6(2): ปุ่มรับเงินของลูกหนี้หลังเดินทาง (เงื่อนไขปุ่มเท่านั้น · ด่านจริงคือ payableStatusGate) ◂
 const UNPAID_CANCEL_STATUSES = ["HOLD", "PENDING"];
 const OPEN_REFUND: string[] = [...TRIP_REFUND_OPEN_STATUSES];
 const OWES: readonly string[] = BOOKING_OWES_STATUSES;
@@ -156,7 +157,7 @@ const LATE_ORDER_SQL = `(SELECT min(r."createdAt") ${LATE_OPEN_REQ}) ASC, b."cod
 /** ใบรับหลังหมดเวลา = แถวรับเงินที่คีย์อยู่ในช่วง rcv:late: (ช่วงคีย์ใช้ดัชนี unique · R6-1) */
 const LATE_RECEIPT_SQL = `e."kind" = 'RECEIVED' AND e."idempotencyKey" >= 'rcv:late:' AND e."idempotencyKey" < 'rcv:late;'`;
 const PAYABLE_SQL = `(b."grossSatang" - b."discountSatang" - b."agentDiscountSatang")`;
-const ROW_COLS = `b."id", b."code", b."status", b."version", b."productId", b."departureId", b."travelDate", b."bookerPartyId", b."piiPurgedAt", b."channel", b."agentAccountId", b."agentRef",
+const ROW_COLS = `b."id", b."code", b."status", b."version", b."productId", b."departureId", b."travelDate", b."bookerPartyId", b."piiPurgedAt", b."channel", b."agentAccountId", b."agentRef", b."linkId",
   b."collectMode", b."currency", b."grossSatang", b."discountSatang", b."agentDiscountSatang", b."paidSatang", b."refundedSatang", b."createdAt", b."policySnapshot"->'booker' AS "typedBooker",
   d."startsAt" AS "depStartsAt", d."endsAt" AS "depEndsAt", d."status" AS "depStatus", d."cancelReason" AS "depCancelReason"`;
 const ROW_FROM = `FROM "TripBooking" b LEFT JOIN "TripDeparture" d ON d."id" = b."departureId" AND d."tenantId" = b."tenantId" AND d."unitId" = b."unitId"`;
@@ -174,6 +175,7 @@ type BaseRow = {
   channel: string;
   agentAccountId: string | null;
   agentRef: string | null;
+  linkId: string | null; // TRIPS A1.8b ◂
   collectMode: string;
   currency: string;
   grossSatang: number;
@@ -204,8 +206,9 @@ function baseWhere(g: TripsUnitGate, f: BaseFilter, p: Params): string {
   if (f.from) w.push(`b."travelDate" >= ${p.add(f.from)}::date`);
   if (f.to) w.push(`b."travelDate" <= ${p.add(f.to)}::date`);
   if (f.product) w.push(`b."productId" = ${p.add(f.product)}`);
-  if (f.channel === "direct") w.push(`b."agentAccountId" IS NULL`);
+  if (f.channel === "direct") w.push(`b."agentAccountId" IS NULL AND b."linkId" IS NULL`); // TRIPS A1.8b ▸ m-6/D6: การจองผ่านลิงก์ย้ายจาก "ลูกค้าตรง" ไปตัวเลือก "link" ◂
   else if (f.channel === "agent") w.push(`b."agentAccountId" IS NOT NULL`);
+  else if (f.channel === "link") w.push(`b."linkId" IS NOT NULL`); // TRIPS A1.8b ▸ ผ่านลิงก์เอเจนซี่ (D9 ตัวเลือกใหม่) ◂
   else if (f.channel !== "all") w.push(`b."channel" = ${p.add(f.channel)}`);
   if (f.dep) w.push(`b."departureId" = ${p.add(f.dep)}`);
   if (f.code) w.push(`b."code" = ${p.add(f.code)}`);
@@ -260,6 +263,8 @@ export type BookingRowVM = {
   channel: string;
   agentAccountId: string | null;
   agentRef: string | null;
+  /** TRIPS A1.8b ▸ การจองผ่านลิงก์ขายของเอเจนซี่ (ป้าย "ลิงก์" + ชื่อเอเจนซี่ผ่าน attributedAgentOf · m-6) · null = ไม่ใช่ ◂ */
+  link: { agentName: string | null } | null;
   collectMode: string;
   currency: string;
   pax: { paxTypeId: string; code: string; labelTh: string; labelEn: string | null; qty: number }[];
@@ -392,6 +397,12 @@ async function buildRows(g: TripsUnitGate, unit: BookingUnitVM, now: Date, base:
   const paxOf = new Map(paxTypes.map((p) => [p.id, p]));
   const extraOf = new Map(extras.map((e) => [e.id, e]));
   const nameOf = new Map(briefs.map((p) => [p.id, p.name]));
+  // TRIPS A1.8b ▸ m-6: เอเจนซี่ของการจองผ่านลิงก์ ผ่านตัวอ่านเดียว attributedAgentOf (ร้านเห็นชื่อเสมอ — ไม่ใช่หน้าลูกค้า) ◂
+  const linkAgentOf = await attributedAgentsOf(g.tenantId, base.filter((b) => b.linkId)); // รอบแก้ ▸ คิวรีเดียว (m-7) ◂
+  const linkAccIds = [...new Set([...linkAgentOf.values()].filter((x): x is string => typeof x === "string"))];
+  const linkAccName = new Map(
+    linkAccIds.length ? (await g.db.agentAccount.findMany({ where: { tenantId: g.tenantId, id: { in: linkAccIds } }, select: { id: true, legalName: true } })).map((a) => [a.id, a.legalName] as const) : [],
+  );
   const group = <T extends { bookingId: string | null }>(list: readonly T[]): Map<string, T[]> => {
     const m = new Map<string, T[]>();
     for (const x of list) {
@@ -454,6 +465,7 @@ async function buildRows(g: TripsUnitGate, unit: BookingUnitVM, now: Date, base:
       channel: b.channel,
       agentAccountId: b.agentAccountId,
       agentRef: b.agentRef,
+      link: b.linkId ? { agentName: linkAccName.get(linkAgentOf.get(b.id) ?? "") ?? null } : null, // TRIPS A1.8b ◂
       collectMode: b.collectMode,
       currency: b.currency,
       pax,
@@ -491,14 +503,14 @@ function attentionOf(kind: BookingAttention, b: { status: string; hasOpenRefund:
 }
 
 // ═══════════════ 1. รายการการจอง ═══════════════
-const CHANNELS: readonly string[] = ["all", "direct", "agent", ...DEPARTURE_SELL_CHANNELS];
+const CHANNELS: readonly string[] = ["all", "direct", "agent", "link", ...DEPARTURE_SELL_CHANNELS]; // TRIPS A1.8b ▸ + link ◂
 const LIST_IN = z.strictObject({
   unitId: ID,
   q: z.string().trim().min(1).max(100).refine(noCtl).optional(),
   product: ID.optional(),
   when: z.enum(BOOKING_LIST_WHENS).optional(),
   date: YMD.optional(),
-  channel: z.string().refine((c): c is "all" | "direct" | "agent" | SellChannel => CHANNELS.includes(c)).optional(),
+  channel: z.string().refine((c): c is "all" | "direct" | "agent" | "link" | SellChannel => CHANNELS.includes(c)).optional(),
   chip: z.enum(BOOKING_LIST_CHIPS).optional(),
   dep: ID.refine((d) => !d.startsWith("late:") || d === LATE_LIST_DEP).optional(), // TRIPS W1.4b2 ▸ late:* อื่น ⇒ INVALID_INPUT ◂
 });

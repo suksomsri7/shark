@@ -44,7 +44,7 @@ export default async function TripsBookingsPage({ params, searchParams }: { para
   const when = pick(BOOKING_LIST_WHENS, one(sp.when));
   const date = realYmd(one(sp.date));
   const chRaw = one(sp.ch);
-  const channel = chRaw && (["all", "direct", "agent"].includes(chRaw) || channels.includes(chRaw)) ? chRaw : undefined;
+  const channel = chRaw && (["all", "direct", "agent", "link"].includes(chRaw) || channels.includes(chRaw)) ? chRaw : undefined;
   const chip = pick(BOOKING_LIST_CHIPS, one(sp.chip));
   const dep = clean(one(sp.dep), 128);
 

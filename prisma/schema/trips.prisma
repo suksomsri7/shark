@@ -445,6 +445,11 @@ model TripBooking {
   // TRIPS A1.1 ▸ ภาพ 04ค/05 (ใบ A2.1/A2.2 ใช้ · nullable) · SQL มือ: TripBooking_agentRef_check (1–64 ตัว) ◂
   agentRef              String?
   voucherOptions        Json?
+  // TRIPS T1.5a1 ▸ เช็กอิน (ใบ T1.5 §2 ข้อ 3 · MINOR 8) · SQL มือ: TripBooking_checkedInPax_check · TripBooking_checkinEpoch_check (≥ 0) ◂
+  checkedInPax          Int       @default(0) // รวมแบบ max ของเหตุการณ์ · ไม่เกินที่นั่ง (บริการตัด)
+  checkinAt             DateTime? // ครั้งแรกที่ > 0 (นาฬิกาเซิร์ฟเวอร์)
+  checkinEpoch          Int       @default(0) // +1 ทุกครั้งที่ยกเลิกเช็กอินสำเร็จ · เหตุการณ์ epoch เก่า ⇒ STALE_EPOCH
+  closedOutAt           DateTime? // TRIPS T1.5 มติรอบ 4 ข้อ 6 ▸ ปิดรายการทีหลัง (closeLateBooking · รอบ a2) · หน้าต่างแก้ไม่มา = ค่านี้ + 48 ชม. ◂
   // TRIPS T1.4b ▸ โซนรับส่งที่ลูกค้าเลือกตอนจอง (ทั้งโซนฟรีและมีค่าบวก · มติรอบ 3 ข้อ 2) · การจองเก่า = null (ใช้ร่องรอย pickup:<zoneId> ของ snapshot) · ไม่มีผลต่อราคา ◂
   pickupZoneId          String?
   createdAt             DateTime  @default(now())
@@ -561,7 +566,7 @@ model TripMoneyEvent {
   vatSatang           Int
   passThroughSatang   Int
   dueId               String?
-  tender              String // CASH | PROMPTPAY | TRANSFER | CARD | AGENCY
+  tender              String // CASH | PROMPTPAY | TRANSFER | CARD | AGENCY | NONE (TRIPS T1.5 ▸ แถวรับรู้รายได้เท่านั้น · SQL มือ: TripMoneyEvent_tender_none_check ◂)
   accountDocId        String?
   accountEntryId      String?
   postingStatus       String // POSTED | UNPOSTED | FAILED_NEEDS_ACTION
@@ -915,3 +920,115 @@ model TripEmbedDomain {
   @@index([tenantId, unitId])
 }
 // ◂ TRIPS W3.2a
+
+// TRIPS T1.5a1 ▸ มือถือไกด์/คนขับ · ปิดทริป (ใบ ledger/trips-briefs/T1.5.md §2 + มติผู้คุม รอบ 1–3) — ไม่มี FK (แบบตาราง Trip* อื่น)
+//   ทุกตารางลง core/scope.ts = unit · SQL มือ (CHECK) อยู่ใน migration 20270207000000_trips_t15
+// แถวปิดทริป (รอบ a2 เขียน) · unique ต่อรอบ = ตัวกันปิดซ้ำ · noShowFixUntil = closedAt + X19 ตรึงตอนปิด (M2)
+//   travelledCount/noShowCount = ค่า ณ ตอนปิด (แก้ไม่มาไม่ได้ปรับ · MINOR 10) · notes ≤ 500 ตัวต่อช่อง ห้ามชื่อ/เบอร์
+//   SQL มือ: TripDepartureClose_closedByKind_check (STAFF|SYSTEM) · _counts_check
+model TripDepartureClose {
+  id             String   @id @default(cuid())
+  tenantId       String
+  unitId         String
+  departureId    String
+  closedAt       DateTime
+  closedByKind   String // STAFF | SYSTEM
+  closedById     String?
+  planHash       String
+  travelledCount Int      @default(0)
+  noShowCount    Int      @default(0)
+  notes          Json?
+  noShowFixUntil DateTime
+  createdAt      DateTime @default(now())
+
+  @@unique([tenantId, departureId])
+  @@index([tenantId, noShowFixUntil])
+}
+
+// เหตุการณ์เช็กอิน (ต่อท้ายอย่างเดียว · ไม่มีทาง update/delete ในโค้ด) · คีย์กันซ้ำต่อ (ร้าน, รอบ, ผู้กระทำ) (MINOR 8)
+//   bookingId ว่าง = ถูกปฏิเสธเพราะไม่ใช่การจองของรอบนี้ (ไม่จดเลขการจองนอกรอบ) · receivedAt = นาฬิกาเซิร์ฟเวอร์ · deviceAt แสดงอย่างเดียว
+//   epoch = checkinEpoch ที่เครื่องเห็น · actorRef = userId (STAFF) หรือ crewLinkId (CREW_LINK)
+//   SQL มือ: TripCheckinEvent_kind_check · _result_check · _actorKind_check · _paxCount_check (0–999) · _epoch_check · _eventKey_check · _deviceId_check · _reason_check · _applied_check
+model TripCheckinEvent {
+  id          String    @id @default(cuid())
+  tenantId    String
+  unitId      String
+  departureId String
+  bookingId   String?
+  kind        String // CHECKIN | UNDO
+  paxCount    Int
+  epoch       Int       @default(0)
+  deviceId    String
+  deviceAt    DateTime?
+  receivedAt  DateTime
+  actorKind   String // STAFF | CREW_LINK
+  actorRef    String
+  eventKey    String
+  result      String // APPLIED | DUPLICATE | NO_EFFECT | LATE_AFTER_CLOSE | REJECTED
+  reason      String?
+
+  @@unique([tenantId, departureId, actorRef, eventKey])
+  @@index([bookingId])
+  @@index([departureId, receivedAt])
+}
+
+// ลิงก์ทีมงาน (ไกด์/คนขับอิสระ) — เก็บ sha256(token) hex เท่านั้น · โทเค็นอยู่ใน fragment ของ URL · หมดอายุ endsAt + crewLinkHours
+//   SQL มือ: TripCrewLink_role_check (GUIDE|DRIVER) · _tokenHash_check (hex 64)
+model TripCrewLink {
+  id           String    @id @default(cuid())
+  tenantId     String
+  unitId       String
+  departureId  String
+  role         String // GUIDE | DRIVER
+  vehicleRunId String?
+  tokenHash    String    @unique
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  revokedById  String?
+  createdById  String
+  lastUsedAt   DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([departureId])
+}
+
+// สถานะจุดรับของคนขับ (รอบ c เขียน · ต่อท้ายอย่างเดียว)
+//   SQL มือ: TripPickupEvent_stage_check · _actorKind_check · _etaMin_check
+model TripPickupEvent {
+  id        String   @id @default(cuid())
+  tenantId  String
+  unitId    String
+  runId     String
+  bookingId String
+  stage     String // EN_ROUTE | ARRIVED | PICKED | NOT_FOUND | DELAYED
+  etaMin    Int?
+  eventKey  String
+  actorKind String // STAFF | CREW_LINK
+  actorRef  String
+  at        DateTime
+
+  @@unique([tenantId, runId, actorRef, eventKey])
+  @@index([runId, at])
+}
+
+// บันทึกของไกด์ถึงร้าน (มติรอบ 3 D2 · ต่อท้ายอย่างเดียว · ส่งซ้ำ = แถวใหม่ · ร้านอ่านแถวล่าสุด) — ไม่มีผลต่อเงิน/สถานะ
+//   ตัวเลขมา/ไม่มาคิดที่เซิร์ฟเวอร์ ณ เวลาส่ง · createdAt = ctx.now (ไม่มีค่าเริ่ม)
+//   SQL มือ: TripCrewReport_actorKind_check · _counts_check · _incident_check (≤ 500) · _equipment_check (≤ 500)
+model TripCrewReport {
+  id                   String   @id @default(cuid())
+  tenantId             String
+  unitId               String
+  departureId          String
+  actorKind            String // STAFF | CREW_LINK
+  actorRef             String
+  bookingsCheckedIn    Int      @default(0)
+  bookingsNotCheckedIn Int      @default(0)
+  paxCheckedIn         Int      @default(0)
+  paxExpected          Int      @default(0)
+  incident             String?
+  equipment            String?
+  createdAt            DateTime
+
+  @@index([departureId, createdAt])
+}
+// ◂ TRIPS T1.5a1

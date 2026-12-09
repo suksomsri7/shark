@@ -477,6 +477,8 @@ export type BookProductVM = {
 /** เหตุที่ปุ่มจองปิด (W1.2 มติ R7 · R8) */
 export type BookCtaReason = null | "BOOKING_OFF" | "SHOP_CONFIRMS" | "UNAVAILABLE";
 /** พารามิเตอร์ที่ลิงก์ในหน้าพาต่อ (ภาษาที่เลือกเอง · รหัสผู้แนะนำที่ผูกได้จริง) */
+/** TRIPS A1.8b ▸ แถบ "จองผ่าน …" (ลิงก์ใช้ได้ ∧ showBrand · ไม่ใช่ราคาเน็ต) — มีแค่ชื่อ (ไม่มีรหัส/อัตราคอมฯ/id) ◂ */
+export type BookAgentBarVM = { name: string };
 export type BookCarry = { lang: BookLocale | null; a: string | null; s?: string | null /* TRIPS A1.8a ▸ ?s ที่แก้ได้ ◂ */ };
 
 export type BookCancelRow = { kind: "FROM_DAYS"; days: number; pct: number } | { kind: "LATER_PCT"; pct: number } | { kind: "LATER_NONE" };
