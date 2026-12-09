@@ -34,7 +34,7 @@ import { quoteTripLine, quoteTrips } from "./pricing";
 import { decideTripRefund, executeTripRefund, withdrawTripRefund } from "./refund";
 import { publicLeftOf, QTY_MAX } from "./capacity-core";
 import { nameSimilarity, normalizePartyPhone } from "@/lib/modules/party";
-import { requestBindings, submitForApproval } from "@/lib/modules/approval";
+import { cancelRequests, requestBindings, resolvePolicy, submitForApproval } from "@/lib/modules/approval";
 import {
   ceYearInBeFormat,
   dateIsAmbiguous,
@@ -252,6 +252,8 @@ const I: Record<string, [string, string]> = {
   BOOKING_TRAVELLED: ["การจองนี้เดินทางไปแล้ว — ย้อนไม่ได้", "This booking has already travelled; it cannot be undone."],
   DEPARTURE_CANCELLED: ["รอบของการจองนี้ถูกร้านยกเลิก — จัดการผ่านหน้ายกเลิกรอบ", "The shop cancelled this booking's departure; handle it on the departure cancellation page."],
   REFUND_IN_PROGRESS: ["การจองนี้มีคำขอคืนเงินที่ไม่ได้มาจากการย้อนนี้ค้างอยู่", "This booking has an open refund request that is not from this undo."],
+  REFUND_WITHDRAWN_BY_OTHER: ["คำขอคืนเงินยอด 0 ของการย้อนถูกถอนหรือปฏิเสธโดยผู้อื่น — เก็บการจองไว้ ตรวจในหน้าการจอง", "The zero refund request of this undo was withdrawn or rejected by someone else; the booking is kept."],
+  PRICE_CHANGED_SINCE_PREVIEW: ["ราคาเปลี่ยนหลังตรวจแห้ง — ไม่ได้จองแถวนี้", "The price changed after the check; this row was not booked."],
   REFUND_NOT_ZERO: ["ยอดคืนเงินของการจองนี้ไม่เป็นศูนย์ (มีการรับเงินแทรก) — ถอนคำขอแล้ว และเก็บการจองไว้", "The refund amount is not zero (money was received meanwhile); the request was withdrawn and the booking kept."],
   EXISTS_NOT_OURS: ["มีรายการนี้ถูกสร้างระหว่างตรวจกับยืนยัน (ไม่ใช่ของชุดนี้)", "This item was created by someone else between the check and the confirmation."],
 };
@@ -466,7 +468,7 @@ type PlanRow = {
   externalRef: string | null;
   payload: Rec;
 };
-type Plan = { rows: PlanRow[]; summary: TripImportSummary; hash: string };
+type Plan = { rows: PlanRow[]; summary: TripImportSummary; hash: string; toSubmit?: { entityId: string; amountSatang: number }[] };
 const sevOf = (issues: TripImportIssue[]): TripImportSeverity => (issues.some((i) => i.severity === "MUST_FIX") ? "MUST_FIX" : issues.length ? "WARN" : "OK");
 const i18nTh = (v: unknown): string => (isRec(v) && typeof v.th === "string" ? v.th : "");
 
@@ -504,7 +506,11 @@ function applySkip(r: PlanRow, options: TripImportOptions): PlanRow {
 }
 async function priorRefs(db: Tx, g: { tenantId: string; unitId: string }, kind: TripImportKind, batchId: string): Promise<Set<string>> {
   const rows = await db.tripImportRow.findMany({
-    where: { tenantId: g.tenantId, unitId: g.unitId, kind, status: { in: ["DONE", "PLANNED"] }, externalRef: { not: null }, batchId: { not: batchId } },
+    // X1 ▸ การจอง: แถว KEPT (การจองยังอยู่) และแถว FAILED ที่ผูกการจองไว้ (X2) นับด้วย — อัปไฟล์ใหม่ต้องไม่จองซ้ำ
+    where:
+      kind === "BOOKINGS"
+        ? { tenantId: g.tenantId, unitId: g.unitId, kind, externalRef: { not: null }, batchId: { not: batchId }, OR: [{ status: { in: ["DONE", "PLANNED", "KEPT"] } }, { status: "FAILED", refId: { not: null } }] }
+        : { tenantId: g.tenantId, unitId: g.unitId, kind, status: { in: ["DONE", "PLANNED"] }, externalRef: { not: null }, batchId: { not: batchId } },
     select: { externalRef: true },
   });
   return new Set(rows.map((r) => r.externalRef ?? ""));
@@ -840,7 +846,12 @@ export async function uploadTripImport(ctx: TripImportCtx, input: { unitId: stri
           if (upd.count !== 1) throw new Abort(busy());
           // N3 ▸ เปิดกลับไม่ลบประวัติ: แถวของรอบก่อนย้ายไปที่ batchId ประวัติ `<id>~<version>` (ไม่มี FK · refType/refId ยังค้นได้) · ร่างที่เปลี่ยนชีต = ผลตรวจแห้งเท่านั้น ⇒ ลบ
           const histId = `${already.id}~${already.version}`;
-          if (reopen) await tx.tripImportRow.updateMany({ where: { tenantId: g.tenantId, unitId: g.unitId, batchId: already.id }, data: { batchId: histId, externalRef: null } });
+          if (reopen) {
+            // X1 ▸ แถวที่การจองยังอยู่ (KEPT · FAILED ที่ผูกการจอง) คงเลขที่จองเดิมไว้ ⇒ ไฟล์เดิมได้ SKIP_EXISTS ไม่จองซ้ำ
+            const live = { OR: [{ status: "KEPT" }, { status: "FAILED", refType: "TripBooking", refId: { not: null } }] };
+            await tx.tripImportRow.updateMany({ where: { tenantId: g.tenantId, unitId: g.unitId, batchId: already.id, NOT: live }, data: { batchId: histId, externalRef: null } });
+            await tx.tripImportRow.updateMany({ where: { tenantId: g.tenantId, unitId: g.unitId, batchId: already.id, ...live }, data: { batchId: histId } });
+          }
           else await tx.tripImportRow.deleteMany({ where: { tenantId: g.tenantId, unitId: g.unitId, batchId: already.id } });
           if (reopen) await audit(tx, g, g.actorUserId, "trips.import.reopened", already.id, { batchId: already.id, fileHash, previousUndoneAt: iso(already.undoneAt), historyBatchId: histId });
           return true;
@@ -983,7 +994,11 @@ export async function previewTripImport(
           mapping: json(mapping),
           options: json(options),
           previewHash: plan.hash,
-          summary: json({ ...plan.summary, ...(batchIssues.length ? { batchIssues, batchMustFix: batchIssues.filter((x) => x.severity === "MUST_FIX").length } : {}) }),
+          summary: json({
+            ...plan.summary,
+            ...(batchIssues.length ? { batchIssues, batchMustFix: batchIssues.filter((x) => x.severity === "MUST_FIX").length } : {}),
+            ...(kind === "BOOKINGS" ? { approvalIds: approvalIdsOf(b) } : {}),
+          }),
           parsed: json(slimParsed(parsedOf(b), used)),
           version: { increment: 1 },
         },
@@ -993,6 +1008,19 @@ export async function previewTripImport(
       return plan;
     });
     if (isFailR(r)) return r;
+    // X8 ▸ ยื่นคำขออนุมัติราคาหลัง CAS ของชุดสำเร็จเท่านั้น (ร่างที่แพ้ CAS ไม่ทิ้งคำขอในกล่องผู้อนุมัติ) · จด requestId ไว้ในชุด
+    if (r.toSubmit?.length) {
+      const ids: Record<string, string> = {};
+      for (const t of r.toSubmit) {
+        const sub = await submitForApproval({ tenantId: g.tenantId }, { entityType: "trips.price_override", entityId: t.entityId, unitId: g.unitId, amountSatang: t.amountSatang, requestedById: g.actorUserId });
+        if ("requestId" in sub) ids[t.entityId] = sub.requestId;
+      }
+      const cur = await readBatch(g, b0.id);
+      if (cur && cur.status === "DRAFT") {
+        const sm = isRec(cur.summary) ? cur.summary : {};
+        await dbOf(g).tripImportBatch.updateMany({ where: { id: cur.id, tenantId: g.tenantId, unitId: g.unitId, status: "DRAFT" }, data: { summary: json({ ...sm, approvalIds: { ...approvalIdsOf(cur), ...ids } }) } });
+      }
+    }
     return { ok: true, previewHash: r.hash, summary: r.summary, rows: previewRowsOf(r), issuesCsvReady: r.summary.mustFix + r.summary.warn > 0, batchIssues };
   } catch {
     return failOf("UNAVAILABLE");
@@ -1070,7 +1098,7 @@ export async function applyTripImport(
             claimUntil: new Date(now.getTime() + CLAIM_MS),
             applyActorId: g.actorUserId,
             applyKey: key,
-            summary: json(plan.summary),
+            summary: json({ ...plan.summary, ...(kind === "BOOKINGS" ? { approvalIds: approvalIdsOf(b) } : {}) }),
             lastError: Prisma.DbNull,
             version: { increment: 1 },
           },
@@ -1194,7 +1222,11 @@ async function runRows(g: G, b: Batch, kind: TripImportKind, token: string, init
         : kind === "DEPARTURES"
           ? await departureRow(g, b, row, actorCtx, initiator, token, now)
           : await bookingRow(g, b, row, initiator, token, now);
-    if (isFailR(res)) return res;
+    if (isFailR(res)) {
+      // X2 ▸ ผลการจองยังไม่ทราบ ⇒ แถวคง PLANNED · หยุดคำขอนี้ไว้ที่ APPLYING (เรียกทำต่อด้วยคีย์เดิม ⇒ ตรวจซ้ำด้วยคำขอเดิม)
+      if (res.code === ROW_PENDING) break;
+      return res;
+    }
     const w = await importTx(g, async (tx) => {
       await holdClaim(tx, g, b.id, token, "APPLYING", now);
       // N1 ▸ ลายนิ้วมือสินค้าต่อแถว ณ แถวนี้ DONE (ตัวกั้น "ถูกแก้หลังนำเข้า" อ่านจากแถว — ย้อนชุดค้าง APPLYING ได้)
@@ -1208,7 +1240,7 @@ async function runRows(g: G, b: Batch, kind: TripImportKind, token: string, init
           refId: res.refId,
           meta: json({ ...metaOf(row), ...res.meta, ...(print ? { print } : {}) }),
           ...(res.issues.length ? { issues: json([...(Array.isArray(row.issues) ? (row.issues as unknown[]) : []), ...res.issues]) } : {}),
-          ...(res.status === "FAILED" ? { externalRef: null } : {}),
+          ...(res.status === "FAILED" && !res.refId ? { externalRef: null } : {}),
         },
       });
       if (u.count !== 1) throw new Abort(busy());
@@ -1253,14 +1285,16 @@ async function productPrints(db: Tx | ReturnType<typeof dbOf>, g: { tenantId: st
     : [];
   return new Map(rows.map((r) => [r.id, sha256(stable({ ...r, publishedAt: iso(r.publishedAt), updatedAt: iso(r.updatedAt) }))]));
 }
-type Manifest = { type: "TripProduct" | "TripDeparture"; id: string; rowNo: number }[];
+type Manifest = { type: "TripProduct" | "TripDeparture" | "TripBooking"; id: string; rowNo: number }[];
+/** X7 ▸ ชนิดของสิ่งที่สร้างต่อชนิดชุด */
+const REF_TYPE: Record<TripImportKind, "TripProduct" | "TripDeparture" | "TripBooking"> = { PRODUCTS: "TripProduct", DEPARTURES: "TripDeparture", BOOKINGS: "TripBooking" };
 async function manifestOf(g: { tenantId: string; unitId: string }, b: Batch, kind: TripImportKind): Promise<Manifest> {
   const rows = await dbOf(g).tripImportRow.findMany({
-    where: { tenantId: g.tenantId, unitId: g.unitId, batchId: b.id, status: { in: ["DONE", "FAILED"] }, refType: kind === "PRODUCTS" ? "TripProduct" : "TripDeparture", refId: { not: null } },
+    where: { tenantId: g.tenantId, unitId: g.unitId, batchId: b.id, status: { in: ["DONE", "FAILED"] }, refType: REF_TYPE[kind], refId: { not: null } },
     select: { rowNo: true, refId: true },
     orderBy: { rowNo: "asc" },
   });
-  return rows.map((r) => ({ type: kind === "PRODUCTS" ? ("TripProduct" as const) : ("TripDeparture" as const), id: r.refId!, rowNo: r.rowNo }));
+  return rows.map((r) => ({ type: REF_TYPE[kind], id: r.refId!, rowNo: r.rowNo }));
 }
 
 const svcCall = async <R>(f: () => Promise<R>): Promise<R | { ok: false; code: string; message: string }> => {
@@ -1412,12 +1446,20 @@ async function departureRow(g: G, b: Batch, row: ImportRowRec, actorCtx: TripImp
 // 🔴 meta ของแถวไม่มีชื่อ/เบอร์/อีเมล/หมายเหตุ/ข้อความเอเจนซี่ (V5) — ผู้จองอ่านจาก parsed ตอนยืนยันเท่านั้น
 // 🔴 ย้อน = คำขอคืนเงินยอด 0 แบบ 3 ขั้นต่อแถว (V1 V2) · ไม่บันทึกเงิน · ยอดไม่ใช่ 0 ⇒ ถอนคำขอ + KEPT
 const BOOKINGS_MAX_ROWS = 200;
+/** ผลภายใน: แถวยังไม่ทราบผล (คง PLANNED) — ไม่ออก facade */
+const ROW_PENDING = "ROW_PENDING";
 const NAME_SIM_MIN = 0.9;
 const OPEN_REFUND = ["REQUESTED", "QUOTED", "APPROVED", "EXECUTING", "FAILED"];
 type BookPax = { paxTypeId: string; code: string; qty: number };
 type BookOverride = { itemRef: string; unitMinor: number; reason: string };
 type BookApproval = { approvalId: string; itemRef: string; unitMinor: number; resolvedMinor: number };
 const sealOf = (v: unknown) => sha256(stable(v));
+/** คำขออนุมัติราคาที่ชุดนี้ยื่นแล้ว (entityId → requestId · X8) */
+const approvalIdsOf = (b: Batch): Record<string, string> => {
+  const sm = isRec(b.summary) ? b.summary : {};
+  const m = isRec(sm.approvalIds) ? sm.approvalIds : {};
+  return Object.fromEntries(Object.entries(m).filter((e): e is [string, string] => typeof e[1] === "string"));
+};
 const maskName = (s: string) => {
   const t = [...(typeof s === "string" ? s.trim() : "")];
   return t.length ? `${t[0]}${"*".repeat(Math.min(6, Math.max(2, t.length - 1)))}` : "—";
@@ -1464,6 +1506,7 @@ async function planBookings(g: G, b: Batch, p: Parsed, mapping: TripImportMappin
   const seenDup = new Map<string, number>();
   const filePhones = new Map<string, { name: string; rowNo: number }>();
   const seenEntity = new Map<string, number>();
+  const toSubmit: { entityId: string; amountSatang: number }[] = [];
   const canOverride = evaluate(g.m, { module: "trips", action: "trips.price.override", unitId: g.unitId });
   const sc = sellCtxFor(g, g.actorUserId, now);
   const out: PlanRow[] = [];
@@ -1621,11 +1664,15 @@ async function planBookings(g: G, b: Batch, p: Parsed, mapping: TripImportMappin
           if (it && it.unitMinor !== fp) overrides.push({ itemRef: it.itemRef, unitMinor: fp, reason: `นำเข้าจากไฟล์ ${b.id} แถว ${rowNo}` });
         }
         if (!anyGiven) issues.push(issue("SYSTEM_PRICE", "WARN"));
+        let grossOk: number | null = overrides.length ? null : (base.value as { totals: { grossSatang: number } }).totals.grossSatang;
         if (overrides.length && !canOverride) issues.push(issue("NO_OVERRIDE_PERMISSION", "MUST_FIX"));
         else if (overrides.length) {
           for (let k = 0; k < 4; k++) {
             const q = await svcCall(() => quoteTripLine(sc, line, { overrides, canOverride: true, ...(approvals.length ? { overrideApprovals: approvals } : {}) }));
-            if (q.ok) break;
+            if (q.ok) {
+              grossOk = (q.value as { totals: { grossSatang: number } }).totals.grossSatang;
+              break;
+            }
             const d = isRec((q as { details?: unknown }).details) ? ((q as { details: Rec }).details) : {};
             if (q.code !== "REQUIRES_APPROVAL" || typeof d.itemRef !== "string" || typeof d.resolvedMinor !== "number" || typeof d.requestedMinor !== "number") {
               issues.push(sellIssue(q, "QUOTE_FAILED"));
@@ -1639,14 +1686,23 @@ async function planBookings(g: G, b: Batch, p: Parsed, mapping: TripImportMappin
               break;
             }
             seenEntity.set(entityId, rowNo);
-            const sub = await submitForApproval({ tenantId: g.tenantId }, { entityType: "trips.price_override", entityId, unitId: g.unitId, amountSatang: d.requestedMinor * qty, requestedById: g.actorUserId });
-            if (!("requestId" in sub)) {
-              issues.push(issue("PRICE_APPROVAL_NO_POLICY", "MUST_FIX"));
+            // X8 ▸ ตรวจแห้งไม่ยื่นคำขออนุมัติเอง: คำขอที่ชุดนี้เคยยื่น (summary.approvalIds) ⇒ อ่านสถานะ · ยังไม่มี ⇒ จดไว้ยื่นหลัง CAS ของชุดสำเร็จ
+            const amountSatang = d.requestedMinor * qty;
+            const known = approvalIdsOf(b)[entityId];
+            if (!known) {
+              const pol = await resolvePolicy({ tenantId: g.tenantId }, { entityType: "trips.price_override", unitId: g.unitId, systemId: null, amountSatang });
+              if (!pol) {
+                issues.push(issue("PRICE_APPROVAL_NO_POLICY", "MUST_FIX"));
+                break;
+              }
+              toSubmit.push({ entityId, amountSatang });
+              pending = true;
+              issues.push(issue("PRICE_NEEDS_APPROVAL", "WARN"));
               break;
             }
-            const st = (await requestBindings({ tenantId: g.tenantId }, [sub.requestId]))[sub.requestId]?.status;
+            const st = (await requestBindings({ tenantId: g.tenantId }, [known]))[known]?.status;
             if (st === "APPROVED") {
-              approvals.push({ approvalId: sub.requestId, itemRef: d.itemRef, unitMinor: d.requestedMinor, resolvedMinor: d.resolvedMinor });
+              approvals.push({ approvalId: known, itemRef: d.itemRef, unitMinor: d.requestedMinor, resolvedMinor: d.resolvedMinor });
               continue;
             }
             pending = true;
@@ -1654,8 +1710,10 @@ async function planBookings(g: G, b: Batch, p: Parsed, mapping: TripImportMappin
             break;
           }
         }
-        expectedGross = items.reduce((s, it) => s + it.qty * (overrides.find((o) => o.itemRef === it.itemRef)?.unitMinor ?? it.unitMinor), 0);
-        if (totalSatang !== null && totalMismatch(totalSatang, expectedGross)) issues.push(issue("TOTAL_MISMATCH", "MUST_FIX"));
+        const seatSum = items.reduce((s, it) => s + it.qty * (overrides.find((o) => o.itemRef === it.itemRef)?.unitMinor ?? it.unitMinor), 0);
+        // X4 ▸ ยอดที่ผู้ใช้เห็นในพรีวิว = ยอดรวมของใบเสนอ (รวมรายการบังคับ) — ตอนจองต้องเท่านี้
+        expectedGross = grossOk;
+        if (totalSatang !== null && totalMismatch(totalSatang, seatSum)) issues.push(issue("TOTAL_MISMATCH", "MUST_FIX"));
       }
     }
     // ── ซ้ำ ──
@@ -1701,7 +1759,7 @@ async function planBookings(g: G, b: Batch, p: Parsed, mapping: TripImportMappin
   }
   const plan = finishPlan("BOOKINGS", out, mapping, options);
   // แฮชของการจอง: ไม่รวมผลที่นั่งของตรวจแห้ง (ตอนยืนยันตัวนับจริงตัดสิน ⇒ แพ้ขายแข่ง = FAILED ไม่ใช่ STALE_PREVIEW)
-  return { ...plan, hash: sha256(stable({ kind: "BOOKINGS", mapping, options, rows: hashRows })) };
+  return { ...plan, hash: sha256(stable({ kind: "BOOKINGS", mapping, options, rows: hashRows })), toSubmit };
 }
 /** ปัญหาระดับชุด (OF-3): ยังไม่ติ๊ก "ทุกแถวยังไม่ได้รับเงิน" · หัวคอลัมน์เรื่องเงินที่ไม่ได้จับคู่ */
 function bookingBatchIssues(p: Parsed, mapping: TripImportMapping, options: TripImportOptions): TripImportIssue[] {
@@ -1751,7 +1809,28 @@ async function bookingRow(g: G, b: Batch, row: ImportRowRec, initiator: string, 
   const overrides = Array.isArray(p.overrides) ? (p.overrides as BookOverride[]) : [];
   const approvals = Array.isArray(p.approvals) ? (p.approvals as BookApproval[]) : [];
   if (typeof p.productId !== "string" || typeof p.departureId !== "string" || typeof p.optionId !== "string" || !pax.length) return failedRow(issue("SERVICE_ERROR", "MUST_FIX"));
-  const needsReview = () => failedRow(issue("NEEDS_REVIEW", "MUST_FIX"));
+  const done = async (bid: string, extra: Rec = {}): Promise<RowRes> => {
+    const bk = bid ? await dbOf(g).tripBooking.findFirst({ where: { tenantId: g.tenantId, unitId: g.unitId, id: bid }, select: { id: true, version: true, status: true, paidSatang: true, grossSatang: true, departureId: true } }) : null;
+    if (!bk) return failedRow(issue("SERVICE_ERROR", "MUST_FIX"));
+    return { status: "DONE", refType: "TripBooking", refId: bk.id, meta: { ...extra, print: { version: bk.version, status: bk.status, paidSatang: bk.paidSatang, grossSatang: bk.grossSatang, departureId: bk.departureId, seats: p.seats ?? null } }, issues: [] };
+  };
+  /**
+   * X2 ▸ ก่อนตัดสินแถวที่จดคำขอแล้ว (meta.req) ว่าล้ม/รอคนดู ⇒ ค้นการจองของคีย์ผู้เริ่มชุด (ตะกร้า CHECKED_OUT):
+   *   เจอ + ผลชัดว่าต้องรอคนดู ⇒ FAILED ที่ผูกการจองไว้ (refId · คงเลขที่จองเดิม) · เจอ + ผลอื่น ⇒ DONE
+   *   ไม่เจอ + ผลไม่ชัด ⇒ แถวคง PLANNED (คืน busy ระดับชุด ทำต่อภายหลัง) · ไม่เจอ + ผลชัด ⇒ FAILED ตามเหตุ
+   */
+  const settle = async (iss: TripImportIssue, unclear: boolean, review = false): Promise<RowRes | TripImportFail> => {
+    if (isRec(metaOf(row).req)) {
+      const bid = await bookingOfAttempt(g, b, row);
+      if (bid) {
+        if (!review) return done(bid, { recovered: true });
+        return { status: "FAILED", refType: "TripBooking", refId: bid, meta: {}, issues: [iss] };
+      }
+      if (unclear) return failOf(ROW_PENDING, { rowNo: row.rowNo }, [`แถว ${row.rowNo}: ยังไม่ทราบผลการจอง — ระบบจะตรวจซ้ำเมื่อกดทำต่อ`, `Row ${row.rowNo}: the booking result is not known yet; it is checked again when you continue.`]);
+    }
+    return failedRow(iss);
+  };
+  const needsReview = () => settle(issue("NEEDS_REVIEW", "MUST_FIX"), false, true);
   // MINOR (มติรอบ 4) ▸ ผู้เริ่มชุดเสียสิทธิ์แก้ราคา ⇒ ไม่เรียกบริการ (อาจมีการจองแล้ว) · ห้ามคีย์ใหม่
   if (overrides.length) {
     const im = await membershipOf(g.tenantId, initiator);
@@ -1779,38 +1858,43 @@ async function bookingRow(g: G, b: Batch, row: ImportRowRec, initiator: string, 
         overrides.length ? { canOverride: true } : {},
       ),
     );
-  const done = async (r: { ok: true; value: unknown }): Promise<RowRes> => {
-    const bid = String(asArrOf(r.value)[0]?.bookingId ?? "");
-    const bk = bid ? await dbOf(g).tripBooking.findFirst({ where: { tenantId: g.tenantId, unitId: g.unitId, id: bid }, select: { id: true, version: true, status: true, paidSatang: true, grossSatang: true, departureId: true } }) : null;
-    if (!bk) return failedRow(issue("SERVICE_ERROR", "MUST_FIX"));
-    return { status: "DONE", refType: "TripBooking", refId: bk.id, meta: { print: { version: bk.version, status: bk.status, paidSatang: bk.paidSatang, grossSatang: bk.grossSatang, departureId: bk.departureId, seats: p.seats ?? null } }, issues: [] };
-  };
+  const bookedId = (r: { ok: true; value: unknown }) => String(asArrOf(r.value)[0]?.bookingId ?? "");
+  /** ผลชัดว่าไม่มีการจอง (ปฏิเสธก่อนเขียน) — อื่น ๆ (ล้มภายใน · BUSY · STATE_CONFLICT) = ไม่ชัด */
+  const DEFINITE = ["SOLD_OUT", "INSUFFICIENT_ALLOTMENT", "CUTOFF_PASSED", "SLOT_CLOSED", "VALIDATION", "FORBIDDEN", "NOT_FOUND", "REQUIRES_APPROVAL", "CURRENCY_NOT_ALLOWED", "PRICE_CHANGED", "KIND_NOT_SUPPORTED"];
   const m = metaOf(row);
   if (isRec(m.req)) {
     // B4 ▸ ทำต่อด้วยคำขอเดิมทุกไบต์ (คีย์ผูกผู้เริ่มชุด) · meta.req ถูกแก้ ⇒ รอคนดู ห้ามคีย์ใหม่
     if (m.reqSeal !== sealOf(m.req)) return needsReview();
     const r = await call(m.req as Req);
-    if (r.ok) return done(r);
+    if (r.ok) return done(bookedId(r));
     if (r.code === "IDEMPOTENCY_CONFLICT") return needsReview();
-    if (r.code !== "PRICE_CHANGED") return failedRow(sellIssue(r));
+    if (r.code !== "PRICE_CHANGED") return settle(sellIssue(r), !DEFINITE.includes(String(r.code)));
+    // PRICE_CHANGED: ตะกร้าไม่มี (ไม่เคย commit) ⇒ ขอราคาใหม่แล้วใช้คีย์เดิม
   }
   const q = await svcCall(() =>
     quoteTrips(ctx, { lines: [line] }, { ...(overrides.length ? { overrides, canOverride: true } : {}), ...(approvals.length ? { overrideApprovals: approvals } : {}) }),
   );
-  if (!q.ok) return failedRow(sellIssue(q, "QUOTE_FAILED"));
-  const qv = q.value as { quoteId: string; expiresAt: string };
+  if (!q.ok) return settle(sellIssue(q, "QUOTE_FAILED"), false);
+  const qv = q.value as { quoteId: string; expiresAt: string; totals?: { gross?: { satang?: number } } };
+  // X4 ▸ ยอดที่บริการคิดตอนนี้ต้องเท่ายอดในพรีวิว — ต่าง ⇒ ไม่จอง (ไม่จองด้วยราคาที่ผู้ใช้ไม่เคยเห็น)
+  const grossNow = qv.totals?.gross?.satang;
+  if (typeof p.expectedGross === "number" && grossNow !== p.expectedGross)
+    return settle(
+      issue("PRICE_CHANGED_SINCE_PREVIEW", "MUST_FIX", [
+        `ราคาเปลี่ยนหลังตรวจแห้ง (พรีวิว ${p.expectedGross} สตางค์ · ตอนนี้ ${grossNow ?? "-"} สตางค์) — ไม่ได้จองแถวนี้ นำเข้าใหม่ด้วยราคาปัจจุบัน`,
+        `The price changed after the check (preview ${p.expectedGross}, now ${grossNow ?? "-"} satang). This row was not booked; import it again.`,
+      ]),
+      false,
+    );
   const req: Req = { quoteId: qv.quoteId, quoteExpiresAt: qv.expiresAt, ...(overrides.length ? { priceOverrides: overrides } : {}), ...(approvals.length ? { overrideApprovals: approvals } : {}) };
-  // OF-7 ▸ จดคำขอ (ไม่มีข้อมูลบุคคล) + ป้ายเวลาความพยายาม ก่อนเรียกบริการ
+  // OF-7 ▸ จดคำขอ (ไม่มีข้อมูลบุคคล) + ป้ายเวลาความพยายาม ก่อนเรียกบริการ (ต่ออายุ claim ในธุรกรรมเดียวกัน)
   const at = await markAttempt(g, b.id, row, token, now, { req, reqSeal: sealOf(req) });
   if (isFailR(at)) return at;
   const r = await call(req);
-  if (r.ok) return done(r);
+  if (r.ok) return done(bookedId(r));
   if (r.code === "IDEMPOTENCY_CONFLICT") return needsReview();
-  if (["SOLD_OUT", "INSUFFICIENT_ALLOTMENT", "CUTOFF_PASSED", "SLOT_CLOSED", "VALIDATION", "FORBIDDEN", "NOT_FOUND", "REQUIRES_APPROVAL", "CURRENCY_NOT_ALLOWED"].includes(String(r.code))) return failedRow(sellIssue(r));
-  // ผลไม่ชัด (ล้มภายใน/ชั่วคราว) ⇒ ลองซ้ำด้วยคำขอเดิม 1 ครั้ง (กันการจองที่ commit แล้วกลายเป็นแถว FAILED)
-  const r2 = await call(req);
-  if (r2.ok) return done(r2);
-  return failedRow(sellIssue(r2.code === "IDEMPOTENCY_CONFLICT" ? r2 : r));
+  // X2 ▸ ไม่ลองซ้ำในคำขอเดียวกัน: ผลไม่ชัด ⇒ ค้นการจองของคีย์ · ไม่เจอ ⇒ แถวคง PLANNED (ทำต่อภายหลังด้วยคำขอเดิม)
+  return settle(sellIssue(r), !DEFINITE.includes(String(r.code)));
 }
 const asArrOf = (v: unknown): Rec[] => (Array.isArray(v) ? v.filter(isRec) : []);
 
@@ -1846,7 +1930,10 @@ async function bookingRowBlockers(g: { tenantId: string; unitId: string }, b: { 
   if (bk.paidSatang > 0 || money > 0) out.push(mk("BOOKING_PAID"));
   const u = undoOf(row);
   const print = isRec(metaOf(row).print) ? (metaOf(row).print as Rec) : null;
-  if (bk.status !== "CONFIRMED" || (!u.actor && print && (print.version !== bk.version || print.status !== bk.status))) out.push(mk("BOOKING_CHANGED"));
+  // X5 ▸ เทียบลายนิ้วมือจนกว่าการย้อนจะยื่นคำขอสำเร็จ (มีคำขอของตัวนำเข้าแล้ว) — จด actor อย่างเดียวยังไม่ปิดการเทียบ
+  const reqs0 = await refundsOf(g, bid);
+  const filed = !!u.requestId || reqs0.some((r) => isOurRefund(g, r, bid, u.actor ?? null, b.id, row.rowNo));
+  if (bk.status !== "CONFIRMED" || (!filed && print && (print.version !== bk.version || print.status !== bk.status))) out.push(mk("BOOKING_CHANGED"));
   const dep = await db.tripDeparture.findFirst({ where: { tenantId: g.tenantId, unitId: g.unitId, id: bk.departureId }, select: { startsAt: true, cancelKind: true } });
   if (dep && dep.startsAt.getTime() <= now.getTime()) out.push(mk("BOOKING_TRAVELLED"));
   if (dep?.cancelKind) out.push(mk("DEPARTURE_CANCELLED"));
@@ -1877,7 +1964,12 @@ async function undoBookingRow(g: G, b: Batch, row: BookUndoRow, token: string, n
   if (bl.length) return blockOrKeep(bl);
   let u = undoOf(row);
   const reqs = await refundsOf(g, bid);
-  let req = reqs.find((r) => (u.requestId ? r.id === u.requestId : false) && isOurRefund(g, r, bid, u.actor ?? null, b.id, row.rowNo)) ?? reqs.find((r) => isOurRefund(g, r, bid, u.actor ?? null, b.id, row.rowNo) && OPEN_REFUND.concat("DONE").includes(r.status));
+  let req = reqs.find((r) => (u.requestId ? r.id === u.requestId : false) && isOurRefund(g, r, bid, u.actor ?? null, b.id, row.rowNo)) ?? reqs.find((r) => isOurRefund(g, r, bid, u.actor ?? null, b.id, row.rowNo));
+  // X6 ▸ คำขอ 0 บาทของการย้อนถูกคนอื่นถอน/ปฏิเสธ (คีย์เดิม replay คืนสถานะนั้นเสมอ) ⇒ partial: KEPT · ไม่ partial: หยุดย้อน
+  if (req && (req.status === "WITHDRAWN" || req.status === "REJECTED")) {
+    const kb = blocker("REFUND_WITHDRAWN_BY_OTHER", row.rowNo, bid, I.REFUND_WITHDRAWN_BY_OTHER);
+    return partial ? { kind: "KEPT", blocker: kb } : { kind: "HALT", blockers: [kb] };
+  }
   if (!req) {
     // ขั้น ① ยื่นคำขอคืนเงิน (ยอด 0 · ผู้ยื่น = ผู้ย้อน · จดผู้ยื่นก่อนเรียก)
     const w0 = await writeUndoMeta(g, b.id, row, token, now, { step: "REQUESTING", actor: g.actorUserId });
@@ -1907,8 +1999,22 @@ async function undoBookingRow(g: G, b: Batch, row: BookUndoRow, token: string, n
   // V1 ▸ หลังยื่นทุกกรณี: ยอดคืน ≠ 0 ⇒ ถอนทันที ⇒ KEPT REFUND_NOT_ZERO (มีคนรับเงินแทรก)
   const notZero = async (): Promise<BookUndoOut> => {
     const cur = await reload();
-    if (cur && (cur.status === "QUOTED" || cur.status === "APPROVED" || cur.status === "REQUESTED"))
-      await svcCall(() => withdrawTripRefund(ctx, { requestId: cur.id, reason: `ยอดคืนไม่เป็นศูนย์ — ถอนคำขอของการย้อนนำเข้า ${b.id}`, idempotencyKey: importUndoKey(b.id, row.rowNo, "w") }, { canDecide: true }));
+    if (cur && cur.status !== "WITHDRAWN") {
+      const w = await svcCall(() => withdrawTripRefund(ctx, { requestId: cur.id, reason: `ยอดคืนไม่เป็นศูนย์ — ถอนคำขอของการย้อนนำเข้า ${b.id}`, idempotencyKey: importUndoKey(b.id, row.rowNo, "w") }, { canDecide: true }));
+      // X3 ▸ ตรวจผลการถอนด้วยสถานะสด: ยังไม่ WITHDRAWN ⇒ หยุดย้อน REFUND_STATE (แม้ partial) — ห้ามรายงานว่าถอนแล้ว
+      const after = await reload();
+      if (!w.ok && after?.status !== "WITHDRAWN") {
+        return {
+          kind: "HALT",
+          blockers: [
+            blocker("REFUND_STATE", row.rowNo, bid, [
+              `ยอดคืนของการจองนี้ไม่เป็นศูนย์ และถอนคำขอคืนเงิน ${cur.id} ไม่สำเร็จ (สถานะ ${after?.status ?? "-"}) — ยังมีคำขอคืนเงินเปิดอยู่ ต้องจัดการที่หน้าคำขอคืนเงิน`,
+              `The refund amount is not zero and withdrawing request ${cur.id} failed (status ${after?.status ?? "-"}). A refund request is still open; handle it on the refund page.`,
+            ]),
+          ],
+        };
+      }
+    }
     const kb = blocker("REFUND_NOT_ZERO", row.rowNo, bid, I.REFUND_NOT_ZERO);
     return partial ? { kind: "KEPT", blocker: kb } : { kind: "HALT", blockers: [kb] };
   };
@@ -2016,7 +2122,7 @@ async function undoBlockers(g: { tenantId: string; unitId: string }, batchId: st
   const rows = await undoRowsOf(g, batchId);
   if (kind === "BOOKINGS") {
     const out: TripImportBlocker[] = [];
-    for (const r of rows) if (r.refType === "TripBooking" && r.status === "DONE") out.push(...(await bookingRowBlockers(g, { id: batchId }, r, now)));
+    for (const r of rows) if (r.refType === "TripBooking" && r.refId) out.push(...(await bookingRowBlockers(g, { id: batchId }, r, now))); // DONE + FAILED ที่ผูกการจอง (X2)
     return out;
   }
   if (kind === "PRODUCTS")
@@ -2173,7 +2279,7 @@ export async function undoTripImport(ctx: TripImportCtx, input: { unitId: string
       });
     if (kind === "BOOKINGS") {
       // c.5 ▸ ทีละแถว (การจองล่าสุดก่อน): คำขอคืนเงินยอด 0 → อนุมัติ → บันทึกโอนคืน · สถานะย่อยใน meta.undo
-      for (const r of rows.filter((x) => x.refType === "TripBooking" && x.status === "DONE")) {
+      for (const r of rows.filter((x) => x.refType === "TripBooking" && x.refId)) {
         const o = await undoBookingRow(g, started, r, token, now, partial);
         if (isFailR(o)) return o;
         if (o.kind === "HALT") return await haltUndo(g, started, { token }, o.blockers, now);
@@ -2184,7 +2290,7 @@ export async function undoTripImport(ctx: TripImportCtx, input: { unitId: string
           const cur = await tx.tripImportRow.findFirst({ where: { id: r.id, tenantId: g.tenantId, unitId: g.unitId }, select: { issues: true } });
           const issuesNow = Array.isArray(cur?.issues) ? (cur!.issues as unknown[]) : [];
           await tx.tripImportRow.updateMany({
-            where: { id: r.id, tenantId: g.tenantId, unitId: g.unitId, status: "DONE" },
+            where: { id: r.id, tenantId: g.tenantId, unitId: g.unitId, status: { in: ["DONE", "FAILED"] } },
             data: {
               status: o.kind === "UNDONE" ? "UNDONE" : "KEPT",
               externalRef: o.kind === "UNDONE" ? null : undefined,
@@ -2391,7 +2497,7 @@ async function purgeUnit(g: { tenantId: string; unitId: string }, now: Date, opt
   // ร่างค้าง > 7 วัน ⇒ ลบทิ้ง (ไฟล์ + แถว + ชุด)
   const drafts = await db.tripImportBatch.findMany({
     where: { tenantId: g.tenantId, unitId: g.unitId, status: "DRAFT", createdAt: { lt: new Date(now.getTime() - DRAFT_KEEP_DAYS * DAY_MS) }, ...(keepId ? { id: { not: keepId } } : {}) },
-    select: { id: true, fileId: true, version: true },
+    select: { id: true, fileId: true, version: true, summary: true },
     take: 200,
   });
   let draftsDeleted = 0;
@@ -2403,6 +2509,11 @@ async function purgeUnit(g: { tenantId: string; unitId: string }, now: Date, opt
       return n.count;
     });
     if (!isFailR(r)) draftsDeleted += r;
+    // X8 ▸ ร่างถูกทิ้ง ⇒ คำขออนุมัติราคาที่ยังรอของร่างนั้นถูกยกเลิก (ไม่ค้างในกล่องผู้อนุมัติ)
+    if (!isFailR(r) && r === 1) {
+      const ids = Object.values(approvalIdsOf(d as unknown as Batch));
+      if (ids.length) await cancelRequests({ tenantId: g.tenantId }, ids).catch(() => 0);
+    }
   }
   // ชุดปิดแล้ว ⇒ พ้น max(undoDays, keepFileDays) หลังปิด ⇒ ลบไฟล์ + ล้าง parsed/proposal/lastError + issues/label ของแถว
   const keepMs = Math.max(st.undoDays, st.keepFileDays) * DAY_MS;
