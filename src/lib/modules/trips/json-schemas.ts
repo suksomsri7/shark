@@ -121,8 +121,10 @@ export type TripDepartureInsurance = z.infer<typeof tripDepartureInsuranceSchema
 //      L1.2 ต้องตรวจทุกครั้งที่เขียนว่า FileAsset.tenantId = ร้านของแถว และ FileAsset.kind = ATTACHMENT (m11)
 //   ตำแหน่งบนจอ: โหมด GRID = เลขช่อง · โหมด IMAGE = ต่อพันของภาพ (0–1000) · LIST = ไม่ใช้ตำแหน่ง (เรียงตาม sortOrder)
 const PLAN_POS = z.number().int().min(0).max(1000);
+/** กว้าง/สูง ต่ำสุด 1 (กล่องขนาด 0 มองไม่เห็นบนจอ · มติรอบ 3 mn-9) */
+const PLAN_SIZE = z.number().int().min(1).max(1000);
 const PLAN_I18N = z.strictObject({ th: z.string().min(1).max(80), en: z.string().min(1).max(80) });
-export const vesselCabinLayoutSchema = z.strictObject({ x: PLAN_POS, y: PLAN_POS, w: PLAN_POS, h: PLAN_POS });
+export const vesselCabinLayoutSchema = z.strictObject({ x: PLAN_POS, y: PLAN_POS, w: PLAN_SIZE, h: PLAN_SIZE });
 export type VesselCabinLayout = z.infer<typeof vesselCabinLayoutSchema>;
 export const vesselDeckCanvasSchema = z.strictObject({
   mode: z.enum(["GRID", "LIST", "IMAGE"]),

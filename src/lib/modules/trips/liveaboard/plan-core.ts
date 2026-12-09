@@ -39,6 +39,8 @@ export type PlanIssueCode =
   | "DUP_CABIN_CODE"
   | "DUP_CABIN_KEY"
   | "DUP_BERTH_KEY"
+  | "DUP_BERTH_CODE"
+  | "ORPHAN_ROW"
   | "CABIN_NO_BERTHS"
   | "BED_KIND_MISMATCH"
   | "DOUBLE_SELL_PER_BERTH"
@@ -110,6 +112,20 @@ export function validatePlan(plan: Plan, opts: ValidatePlanOptions): PlanIssue[]
   for (const c of plan.cabins) if (dupCk.has(c.cabinKey)) err("DUP_CABIN_KEY", `เคบิน ${c.code} ใช้กุญแจซ้ำกับเคบินอื่น`, { cabinId: c.id, cabinKey: c.cabinKey });
   const dupBk = dupes(plan.berths.map((b) => b.berthKey));
   for (const b of plan.berths) if (dupBk.has(b.berthKey)) err("DUP_BERTH_KEY", `เตียง ${b.code} ใช้กุญแจซ้ำกับเตียงอื่น`, { berthId: b.id, berthKey: b.berthKey });
+  // รหัสเตียงซ้ำในเคบินเดียวกัน (คู่กับ unique VesselBerth(cabinId, code) · มติรอบ 3 mn-4)
+  const seenBerthCode = new Set<string>();
+  const dupBc = new Set<string>();
+  for (const b of plan.berths) {
+    const k = `${b.cabinId}\u0000${b.code}`;
+    (seenBerthCode.has(k) ? dupBc : seenBerthCode).add(k);
+  }
+  for (const b of plan.berths) if (dupBc.has(`${b.cabinId}\u0000${b.code}`)) err("DUP_BERTH_CODE", `รหัสเตียง ${b.code} ซ้ำกันในเคบินเดียวกัน`, { berthId: b.id, berthKey: b.berthKey });
+
+  // แถวกำพร้า: เคบินที่ deckId ไม่อยู่ในแผน · เตียงที่ cabinId ไม่อยู่ในแผน (มติรอบ 3 mn-4)
+  const deckIds = new Set(plan.decks.map((d) => d.id));
+  const cabinIds = new Set(plan.cabins.map((c) => c.id));
+  for (const c of plan.cabins) if (!deckIds.has(c.deckId)) err("ORPHAN_ROW", `เคบิน ${c.code} อยู่บนดาดฟ้าที่ไม่มีในผัง`, { cabinId: c.id, cabinKey: c.cabinKey });
+  for (const b of plan.berths) if (!cabinIds.has(b.cabinId)) err("ORPHAN_ROW", `เตียง ${b.code} อยู่ในเคบินที่ไม่มีในผัง`, { berthId: b.id, berthKey: b.berthKey });
 
   // เตียงต่อเคบิน · ชนิดเตียง · ขายแยกเตียงคู่
   const berthsOf = new Map<string, PlanBerth[]>();
@@ -186,7 +202,7 @@ const sideMap = (p: Plan): Map<string, Side> => {
 };
 /**
  * เทียบสองแผนต่อ berthKey (หนึ่งแถวต่อกุญแจที่อยู่ในแผนใดแผนหนึ่ง · เรียงตามฐานแล้วตามด้วยที่เพิ่ม)
- * STRUCT_CHANGED = cabinTypeId · bedType · sellPerBerth (ของเคบินที่ถือเตียง) · bedKind · sellable เปลี่ยน — ย้ายดาดฟ้า/รหัส/layout/sortOrder ไม่นับ
+ * STRUCT_CHANGED = cabinKey (เคบินที่ถือเตียงเปลี่ยน · มติรอบ 3 mn-3) · cabinTypeId · bedType · sellPerBerth (ของเคบินที่ถือเตียง) · bedKind · sellable เปลี่ยน — ย้ายดาดฟ้า/รหัส/layout/sortOrder ไม่นับ
  */
 export function diffPlans(base: Plan, next: Plan): PlanDiffRow[] {
   const a = sideMap(base);
@@ -199,6 +215,7 @@ export function diffPlans(base: Plan, next: Plan): PlanDiffRow[] {
       continue;
     }
     const changed: string[] = [];
+    if (x.cabin?.cabinKey !== y.cabin?.cabinKey) changed.push("cabinKey");
     if (x.cabin?.cabinTypeId !== y.cabin?.cabinTypeId) changed.push("cabinTypeId");
     if (x.cabin?.bedType !== y.cabin?.bedType) changed.push("bedType");
     if (x.cabin?.sellPerBerth !== y.cabin?.sellPerBerth) changed.push("sellPerBerth");

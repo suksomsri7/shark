@@ -1,6 +1,6 @@
 // ─────────────────────────────────────────────────────────────
 // liveaboard.prisma — เรือ · ประเภทเคบิน · เวอร์ชันผัง · ดาดฟ้า · โปรไฟล์เคบิน · เคบิน · เตียง (7 ตาราง) · RUN TRIPS L1.1
-// ใบสั่ง: ledger/trips-briefs/L1.1.md §2 §3 (+ มติผู้คุม รอบ 1–2) · migration «20270210000000_liveaboard»
+// ใบสั่ง: ledger/trips-briefs/L1.1.md §2 §3 (+ มติผู้คุม รอบ 1–3) · migration «20270210000000_liveaboard» + «20270210010000_liveaboard_b» (มติรอบ 3)
 // อย่าประกาศ generator/datasource ที่นี่ (อยู่ใน core)
 // 🔴 FK ผสมในต้นไม้เท่านั้น 9 ตัว (ประกาศเป็น relation ใน Prisma · ON DELETE RESTRICT ON UPDATE NO ACTION) — ไม่มี FK ไป/จากตาราง trips
 //    (TripUnit.berthId/cabinId · TripDeparture.vesselId/deckPlanVersionId · TripProduct.vesselId · TripPrice.cabinTypeId · AgentRate.cabinTypeId = id หลวม)
@@ -12,8 +12,10 @@
 //      "VesselCabinType_unitId_vesselId_code_key"    UNIQUE NULLS NOT DISTINCT (unitId, vesselId, code)   ← migrate diff เสนอ DROP INDEX เสมอ: ห้ามรับ
 //      "VesselDeckPlanVersion_vesselId_draft_key"    UNIQUE (vesselId) WHERE status = 'DRAFT'
 //      "VesselDeckPlanVersion_vesselId_effectiveFrom_published_key"  UNIQUE (vesselId, effectiveFrom) WHERE status = 'PUBLISHED'
-//    ตัวกัน (trigger · ERRCODE 23001 · VESSEL_PLAN_LOCKED): vessel_plan_guard (Deck/Cabin/Berth) · vessel_plan_version_guard (Version) · vessel_cabin_type_guard (CabinType DELETE)
+//    ตัวกัน (trigger · ERRCODE 23001 · VESSEL_*): vessel_plan_guard (Deck/Cabin/Berth) · vessel_plan_version_guard (Version) · vessel_cabin_type_guard (CabinType DELETE + UPDATE OF id/tenantId/unitId/vesselId)
 //    ⇒ ใบที่เพิ่มคอลัมน์ "หน้าตา" ใน VesselDeck/VesselCabin/VesselBerth/VesselDeckPlanVersion ต้องแก้ allow-list ในตัวกันเอง (คอลัมน์ใหม่ = โครงโดยปริยาย)
+//    🔴 ตัวกันเทียบทั้งแถว (`แถว IS DISTINCT FROM OLD`) ⇒ ทุกคอลัมน์ของ 4 ตารางนี้ต้องมีตัวดำเนินการ `=` — ห้ามเพิ่มคอลัมน์ชนิด `json` (ใช้ `Json` = jsonb เท่านั้น)
+//       · ชนิดที่ไม่มี `=` ทำให้ตัวกันล้มด้วย "could not identify an equality operator" ทุก UPDATE (มติรอบ 3 ข้อ 11)
 // ─────────────────────────────────────────────────────────────
 
 // เรือ · SQL มือ: status · code ^[A-Z0-9-]{1,12}$ · maxGuests 1–200 · licenceCapacity/grossTonnage NULL หรือ ≥ 1 · Vessel_resourceId_key (partial)
@@ -167,6 +169,8 @@ model VesselCabin {
   @@unique([versionId, code])
   @@unique([versionId, cabinKey])
   @@unique([id, versionId, tenantId, unitId])
+  @@index([cabinTypeId]) // ตัวกันประเภท (มีเคบินอ้างไหม) + FK RESTRICT ตอนลบประเภท · มติรอบ 3 mn-5
+  @@index([vesselId, cabinKey]) // FK → VesselCabinProfile(vesselId, cabinKey) · มติรอบ 3 mn-5
 }
 
 // เตียง (ต่อเวอร์ชัน) · SQL มือ: bedKind · sortOrder 0–99 · sortKey ^\d{3}\|\d{4}\|\d{2}$ (berthSortKey · คำนวณครั้งเดียวตอนสร้างเตียง แล้วคัดลอกตามกุญแจ)

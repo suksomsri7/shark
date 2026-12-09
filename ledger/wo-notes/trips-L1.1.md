@@ -42,3 +42,17 @@
 ## หนี้ส่งต่อ (เพิ่มจากใบ §9.2)
 - L1.2: อ่านข้อความผิดตัวกันแยกจาก RESTRICT (รหัส 23001 ซ้ำ) · XH-1 ถ้ายังไม่ผูก trigger ให้ service ห้ามแก้ `vesselId` ของประเภทที่มีเคบินอ้าง · XH-6
 - แพลตฟอร์ม: XH-4 (ยกเลิกการลบร้านหลังลบผังบางส่วน)
+
+## รอบแก้เดียว — มติผู้คุม รอบ 3 (ผู้สร้าง · 9 ธ.ค. 2569)
+migration ต่อท้าย `prisma/migrations/20270210010000_liveaboard_b/` (migration.sql + down.sql · ไฟล์เดิมไม่แตะ · deploy ด้วย `migrate deploy` ครั้งเดียว)
+- ข้อ 1–3: `vessel_cabin_type_guard` เขียนใหม่ (CREATE OR REPLACE) — DELETE เหมือนเดิม · UPDATE: id/tenantId/unitId ห้ามเปลี่ยนเสมอ (`VESSEL_CABIN_TYPE_LOCKED`) · vesselId เปลี่ยนไม่ได้เมื่อมีเคบินอ้าง ทุกทิศ ทุกสถานะผัง (`VESSEL_CABIN_TYPE_IN_USE`) · trigger = `CREATE OR REPLACE TRIGGER "VesselCabinType_no_delete" BEFORE DELETE OR UPDATE OF "id","tenantId","unitId","vesselId"`
+  - คงชื่อ trigger เดิม (ชื่อไม่ตรงความหมายแล้ว) เพราะ down.sql เดิม DROP TRIGGER ตามชื่อก่อน DROP FUNCTION — ชื่อใหม่ ⇒ down.sql เดิม/MG-12 ล้ม "cannot drop function … other objects depend on it"
+- ข้อ 4: G6 `… FROM public."VesselCabinType" ty WHERE ty."id" = NEW."cabinTypeId" FOR KEY SHARE` (UPDATE vesselId ของประเภทถือ FOR UPDATE เพราะ vesselId อยู่ใน unique ⇒ ชนกัน)
+- ข้อ 5: `VESSEL_PLAN_PUBLISH_ISOLATION` (23001) เมื่อ `transaction_isolation <> 'read committed'` ในสาขาเผยแพร่
+- ข้อ 8: `VesselCabin_cabinTypeId_idx` · `VesselCabin_vesselId_cabinKey_idx` (@@index + migration)
+- ข้อ 9: seed — ประเภทที่เคบินนอกเรือ seed อ้าง ⇒ ไม่ลบ แก้ค่าด้วย update (ไม่แตะ id/tenantId/unitId) · json `w`/`h` ≥ 1
+- ข้อ 11: หัว liveaboard.prisma จดกติกา `=` ทุกคอลัมน์ (ห้าม `json`) · down.sql ใหม่มีบล็อก `DO` กันถอยเมื่อมีแถว Vessel · down.sql ใหม่คืนฟังก์ชัน 3 ตัวเป็นตัวเดิม (ตรวจ md5 ของ pg_get_functiondef ตรงก่อน migration ใน tx ROLLBACK)
+- ⛔ **ข้อ 10 (TRUNCATE) ไม่ได้ทำ — ข้อสอบขัด:** MG-8 รวมบิตต่อ (ตาราง, ฟังก์ชัน) ⇒ trigger TRUNCATE ต้องใช้ฟังก์ชันเดียวกับ trigger แถว (ฟังก์ชันอื่น = "trigger อื่น" แดง) · trigger TRUNCATE ต้องเป็น FOR EACH STATEMENT ⇒ ต้องเป็น trigger ชื่อที่สองบนตาราง · MG-12 รัน down.sql **เดิม** ซึ่ง DROP TRIGGER แค่ชื่อเดิมแล้ว DROP FUNCTION ⇒ ล้ม
+  - หลักฐาน (ฐานเลน PG 18.7 · tx ROLLBACK): `CREATE TRIGGER "VesselBerth_truncate_guard" BEFORE TRUNCATE ON "VesselBerth" FOR EACH STATEMENT EXECUTE FUNCTION "vessel_plan_guard"()` แล้ว `\i 20270210000000_liveaboard/down.sql` ⇒ `ERROR: cannot drop function vessel_plan_guard() because other objects depend on it · DETAIL: trigger VesselBerth_truncate_guard on table "VesselBerth" depends on function vessel_plan_guard()`
+  - ทางแก้ (ผู้คุมเลือก): ORACLE-EDIT MG-12 ให้รัน down.sql ของ liveaboard_b ก่อน down.sql เดิม (หรือ DROP TRIGGER … TRUNCATE ก่อน) → แล้วเพิ่ม migration ต่อท้ายอีกตัว: สาขา `IF TG_OP = 'TRUNCATE' THEN IF current_setting('shark.ledger_purge', true) = 'on' THEN RETURN NULL; END IF; RAISE … 23001 VESSEL_PLAN_LOCKED; END IF;` ต้นฟังก์ชันทั้ง 3 + `CREATE TRIGGER "<T>_no_truncate" BEFORE TRUNCATE ON "<T>" FOR EACH STATEMENT EXECUTE FUNCTION <ฟังก์ชันเดิมของตาราง>()` บน VesselDeck VesselCabin VesselBerth VesselDeckPlanVersion VesselCabinType (MG-8 sig ไม่ดูบิต TRUNCATE ⇒ เขียว)
+- ⚠️ **MG-1 ขัดชื่อตามมติ:** ข้อสอบ `qc-trips-l1.1.mts:693` คาดโฟลเดอร์ที่ชื่อมี `liveaboard` = `[20270210000000_liveaboard]` เท่านั้น แต่มติรอบ 3 กำหนดชื่อ `20270210010000_liveaboard_b` ⇒ ทำตามมติ · MG-1 แดงด้วยเหตุนี้ (ต้อง ORACLE-EDIT ยอม `_liveaboard_b`)

@@ -948,6 +948,7 @@ const liveaboardExpected: Record<string, unknown> = {};
     const existed = curVessel.length > 0 || curTypes.length > 0;
     await prisma.$transaction(
       async (tx) => {
+        let keptTypes = new Set<string>(); // ประเภทใช้ร่วมที่เคบินนอกเรือ seed อ้าง ⇒ ไม่ลบ · แก้ค่าแทน (มติรอบ 3 mn-6)
         if (existed) {
           await tx.$executeRawUnsafe(`SET LOCAL shark.ledger_purge = 'on'`); // ทางหนีของตัวกัน (DELETE เท่านั้น) — ล้างเรือ seed ลำนี้
           const vs = curVersions.map((v) => v.id);
@@ -956,11 +957,18 @@ const liveaboardExpected: Record<string, unknown> = {};
           await tx.vesselDeck.deleteMany({ where: { tenantId: T, versionId: { in: vs } } });
           await tx.vesselDeckPlanVersion.deleteMany({ where: { tenantId: T, id: { in: vs } } });
           await tx.vesselCabinProfile.deleteMany({ where: { tenantId: T, vesselId: V } });
-          await tx.vesselCabinType.deleteMany({ where: { tenantId: T, id: { in: curTypes.map((t) => t.id) } } });
+          const curTypeIds = curTypes.map((t) => t.id);
+          const refd = await tx.vesselCabin.findMany({ where: { tenantId: T, cabinTypeId: { in: curTypeIds } }, select: { cabinTypeId: true }, distinct: ["cabinTypeId"] });
+          keptTypes = new Set(refd.map((c) => c.cabinTypeId));
+          await tx.vesselCabinType.deleteMany({ where: { tenantId: T, id: { in: curTypeIds.filter((id) => !keptTypes.has(id)) } } });
           await tx.vessel.deleteMany({ where: { tenantId: T, id: V } });
         }
         await tx.vessel.create({ data: vessel });
-        await tx.vesselCabinType.createMany({ data: types.map((t) => ({ ...t, description: Prisma.DbNull })) });
+        await tx.vesselCabinType.createMany({ data: types.filter((t) => !keptTypes.has(t.id)).map((t) => ({ ...t, description: Prisma.DbNull })) });
+        for (const t of types.filter((x) => keptTypes.has(x.id))) {
+          const { id, tenantId: _t, unitId: _u, ...rest } = t; // ตัวตนแก้ไม่ได้ (ตัวกัน XE-6) · vesselId ที่ต่างจากเดิมบนประเภทที่ถูกอ้าง ⇒ ตัวกัน XH-7 ปฏิเสธ (ตั้งใจ)
+          await tx.vesselCabinType.update({ where: { id }, data: { ...rest, description: Prisma.DbNull } });
+        }
         await tx.vesselCabinProfile.createMany({ data: profiles.map((p) => ({ ...p, features: p.features ?? Prisma.DbNull })) });
         for (const [v, p] of [[versions[0], p2], [versions[1], p3]] as const) {
           await tx.vesselDeckPlanVersion.create({
