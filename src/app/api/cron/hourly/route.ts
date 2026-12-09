@@ -174,6 +174,18 @@ export async function GET(req: Request) {
     });
   }
   // ◂ POS P3.6
+  // TRIPS T1.10d ▸ ลบตามกำหนดของการนำเข้าจากไฟล์ (ไฟล์ต้นฉบับ + ข้อมูลที่อ่านจากไฟล์ หลังพ้นกำหนด · ร่างค้างเกิน 7 วัน) — ข้ามร้าน · งบ 20 วิ ·
+  //   best-effort: ล้มห้ามทำให้รอบนี้แดง (ไม่อยู่ในตัวจัดคิวรายนาที — มติรอบ 7) ◂
+  let tripsImportPurged = -1;
+  try {
+    const r = await (await import("@/lib/modules/trips")).runTripImportPurge(new Date(), { deadline: Date.now() + 20_000 });
+    tripsImportPurged = r.purged + r.draftsDeleted;
+  } catch (e) {
+    await logOps("WARN", "cron", "runTripImportPurge (ลบตามกำหนดของการนำเข้าทัวร์) ล้ม", {
+      detail: e instanceof Error ? (e.stack ?? e.message) : String(e),
+    });
+  }
+  // ◂ TRIPS T1.10d
   // C5.4 (L3-M1 ส่วนแพลตฟอร์ม) — ระบายคิวจนเงียบด้วยตัวช่วยเดิม (`drainAll` → `drainUntilQuiet`: วนรอบละ 50 จนรอบหนึ่งหยิบไม่ได้เลย
   //   · เพดาน 10 รอบ · งบเวลา 20 วิ เหมือนทุกทางที่ระบาย) · best-effort: ล้มห้ามทำให้รอบนี้แดง · ต้อง await (แลมบ์ดาจบ = งานค้างถูกแช่แข็ง)
   let outboxDrained = -1;
@@ -200,6 +212,7 @@ export async function GET(req: Request) {
     posIntentsExpired,
     posPreordersExpired, // POS P2.7 ◂
     posBriefsSent, // POS P3.9 ◂
+    tripsImportPurged, // TRIPS T1.10d ◂
     outboxDrained,
     at: new Date().toISOString(),
   });

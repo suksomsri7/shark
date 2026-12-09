@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { requireUnit } from "@/lib/core/context";
-import { loadProductEditorVM, loadProductListVM, tripsPageGate } from "@/lib/modules/trips";
+import { canOpenTripImport, loadProductEditorVM, loadProductListVM, tripsPageGate } from "@/lib/modules/trips";
+import ImportEntry from "@/components/trips/import/ImportEntry"; // T1.10d ◂
 import TripsForbidden from "@/components/trips/TripsForbidden";
 import ProductsScreen from "@/components/trips/ProductsScreen";
 import { loadSetupGate } from "@/lib/modules/trips";
@@ -43,5 +44,6 @@ export default async function TripsProductsPage({ params, searchParams }: { para
   // TRIPS T1.9b ▸ ปุ่ม "เริ่มด้วยตัวช่วยเปิดร้าน" ในกล่องว่าง (M-1): canSetup จากด่านของตัวช่วย (ไม่คิดสิทธิ์เอง · ไม่แตะตัวโหลด T1.1) ◂
   const setup = await loadSetupGate(ctx, { unitId: unit.id });
   Object.assign(list.vm, { canSetup: setup.ok && setup.canSetup });
-  return <ProductsScreen unitSlug={unitSlug} list={list.vm} editor={editor} filters={{ type, q, archived, productId }} />;
+  const canImport = await canOpenTripImport(ctx, { unitId: unit.id }); // T1.10d ▸ ปุ่มทางเข้านำเข้า (เฉพาะผู้มี trips.import) ◂
+  return <ProductsScreen unitSlug={unitSlug} list={list.vm} editor={editor} filters={{ type, q, archived, productId }} importEntry={canImport ? <ImportEntry unitSlug={unitSlug} kind="PRODUCTS" /> : null} />;
 }

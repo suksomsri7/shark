@@ -65,6 +65,8 @@ export function viewText(t: T, view: View, f: SettingsField, v: unknown): string
       }
       return parts.join(" · ") || "—";
     }
+    case "BYTES_MB": // T1.10d ▸ ไบต์ → MB (1 MB = 1,000,000 ไบต์ ตามบริการนำเข้า) ◂
+      return num(v) === null ? "—" : t("import.settingsMb", { n: Number(((num(v) ?? 0) / 1_000_000).toFixed(2)).toLocaleString("en-US") });
     case "DEDUCTIONS":
       if (!isRec(v)) return "—";
       return [Array.isArray(v.categories) && v.categories.length ? codeList(t, "settings.view.deduction", v.categories) : t("settings.view.noDeductions"), v.evidenceRequired === true ? t("settings.view.evidenceRequired") : t("settings.view.evidenceOptional")].join(" · ");

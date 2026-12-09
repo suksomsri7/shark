@@ -46,8 +46,8 @@ const TEXTS: Record<TripParseFailCode, (n?: number) => { th: string; en: string 
     en: "This file expands to an unusual size or has too many parts, so it was not opened. Save it as a new file and try again.",
   }),
   EMPTY_FILE: () => ({
-    th: "ไฟล์ว่าง หรือมีแต่แถวหัวคอลัมน์ — ใส่ข้อมูลสินค้าหรือรอบเดินทางอย่างน้อย 1 แถว",
-    en: "The file is empty or has only a header row. Add at least one row of products or departures.",
+    th: "ไฟล์ว่าง หรือมีแต่แถวหัวคอลัมน์ — ใส่ข้อมูล (สินค้า รอบเดินทาง หรือการจอง) อย่างน้อย 1 แถว",
+    en: "The file is empty or has only a header row. Add at least one row (products, departures or bookings).",
   }),
   SHEET_NOT_FOUND: () => ({ th: "ไม่พบชีตที่เลือกในไฟล์นี้ — เลือกชีตใหม่", en: "The selected sheet was not found in this file. Choose another sheet." }),
   TOO_MANY_ROWS: (n) => ({
