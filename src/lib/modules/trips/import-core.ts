@@ -7,6 +7,7 @@
 // ─────────────────────────────────────────────────────────────
 import {
   TRIP_IMPORT_FIELDS,
+  TRIP_IMPORT_MONEY_WORDS,
   TRIP_IMPORT_SENSITIVE_WORDS,
   isTripImportKind,
   type TripImportFieldKey,
@@ -223,3 +224,18 @@ export function guessTripColumns(kind: string, headers: readonly string[]): Trip
   for (const k of Object.keys(out).sort((a, b) => Number(a) - Number(b))) sorted[k] = out[k];
   return sorted;
 }
+
+// ═══════════════ การจองล่วงหน้า (T1.10c) ═══════════════
+/** คีย์กันซ้ำของการจองที่นำเข้า (B4 · รูป `imp_<batchId>_<rowNo>` ผ่าน IDEM_KEY ของการจอง) */
+export const importBookingKey = (batchId: string, rowNo: number): string => `imp_${batchId}_${rowNo}`;
+/** คีย์ของขั้นย้อน (r = ยื่นคำขอคืนเงิน · d = อนุมัติ · x = บันทึกโอนคืน · w = ถอน) — ผูกชุด/แถว (V2) */
+export const importUndoKey = (batchId: string, rowNo: number, step: "r" | "d" | "x" | "w"): string => `impu_${batchId}_${rowNo}_${step}`;
+/** ราคารวมในไฟล์ต่างจากผลรวมต่อคน > 1 บาท (100 สตางค์ · c.3) */
+export const totalMismatch = (totalSatang: number, expectedSatang: number): boolean => Math.abs(totalSatang - expectedSatang) > 100;
+/** หัวคอลัมน์เรื่องเงิน (ไม่ได้จับคู่ ⇒ เตือนระดับชุด) */
+export const isMoneyHeader = (h: string): boolean => {
+  const q = squash(typeof h === "string" ? h : "");
+  return !!q && TRIP_IMPORT_MONEY_WORDS.some((w) => q.includes(squash(w)));
+};
+/** ชื่อเดียวกัน (สำหรับ "เบอร์เดียวกันหลายชื่อในไฟล์") — ไม่สนช่องว่าง/ตัวพิมพ์ */
+export const sameName = (a: string, b: string): boolean => nameKey(a).replace(/\s+/g, "") === nameKey(b).replace(/\s+/g, "");

@@ -12,7 +12,7 @@
 import { prisma } from "@/lib/core/db";
 import { logOps } from "@/lib/core/ops";
 import { errorCodeOf, evaluateMinPaxCore, materializeCore } from "./departures";
-import { addDaysYmd } from "./departures-core";
+import { addDaysYmd, utcToLocal } from "./departures-core";
 import { isFail, systemGate } from "./resources";
 // ── T0.4 capacity ── (ตัวกวาดหมดเวลา · เสนอที่รายการรอ)
 import { Prisma } from "@prisma/client";
@@ -433,7 +433,7 @@ export async function runRequestsReconcile(now: Date, opts?: CapacityJobOpts): P
 // ── T0.7 money ──
 // TRIPS T0.7 ▸ งาน trips.paymentDue (ใบสั่ง T0.7 §13 · CC :926) — อ่านไม่ล็อกข้ามร้านด้วย prisma ดิบ (ดัชนี TripPaymentDue_status_dueAt_idx · หน้าละ 200 · keyset)
 //   แล้วเขียนต่อร้านผ่าน money.ts (tenantDb · ต่องวดหนึ่ง tx) · AUTO_RELEASE = ยื่นคำขอคืนเงิน SYSTEM ผ่าน refund.ts (ไม่บันทึกโอนคืน/ไม่ปล่อยที่เอง) ◂
-type PayDueRow = { id: string; tenantId: string; unitId: string; bookingId: string; productId: string; dueAt: Date; amountSatang: number; paidSatang: number };
+type PayDueRow = { id: string; tenantId: string; unitId: string; bookingId: string; productId: string; dueAt: Date; amountSatang: number; paidSatang: number; channel: string; travelDate: Date };
 /** ขอบเขตการเตือนล่วงหน้า (T16 สูงสุด 365 วันตามสคีมาค่าตั้ง + 1 · ค่าทางเทคนิคของการสแกน ไม่ใช่ตัวเลขธุรกิจ) */
 const REMINDER_HORIZON_MS = 366 * 86_400_000;
 const K_REMINDER_DAYS = "trips.pay.reminderDaysBefore"; // T16 (ค่าปัจจุบันของหน่วย/สินค้า · นโยบาย ไม่ใช่ยอด)
@@ -492,7 +492,7 @@ export async function runPaymentDue(
     return (tx, b, dueId) => autoReleaseOverdueInTx(tx, sysCtx, b, dueId, auto);
   };
   const page = (statuses: Prisma.Sql, where: Prisma.Sql, cur: DueCursor, limit: number) => prisma.$queryRaw<PayDueRow[]>`
-    SELECT d."id", d."tenantId", d."unitId", d."bookingId", b."productId", d."dueAt", d."amountSatang", d."paidSatang"
+    SELECT d."id", d."tenantId", d."unitId", d."bookingId", b."productId", d."dueAt", d."amountSatang", d."paidSatang", b."channel", b."travelDate"
     FROM "TripPaymentDue" d JOIN "TripBooking" b ON b."id" = d."bookingId" AND b."tenantId" = d."tenantId"
     WHERE d."status" IN (${statuses}) AND ${where} AND ${LIVE_BOOKING_SQL} ${tenantFilter} ${afterOf(cur)}
     ORDER BY d."dueAt", d."id" LIMIT ${limit}`;
@@ -550,7 +550,8 @@ export async function runPaymentDue(
       if (lastPage && complete) remDone = true;
     }
     if (!ovDone && !stopped(opts)) {
-      const rows = await page(OPEN, Prisma.sql`d."dueAt" <= ${iso}::timestamp AND d."dueAt" + make_interval(hours => ${GRACE_SQL}) <= ${iso}::timestamp`, ovCur, SWEEP_PAGE_SIZE);
+      // TRIPS T1.10c V3 ▸ การจองนำเข้า (IMPORT) เข้าคิวเลยกำหนดเฉพาะหลังวันเดินทาง (วันเดินทาง < วันนี้เวลาร้าน · กรองหยาบใน SQL แล้วตัดสินด้วยเขตเวลาของหน่วยข้างล่าง) ◂
+      const rows = await page(OPEN, Prisma.sql`d."dueAt" <= ${iso}::timestamp AND d."dueAt" + make_interval(hours => ${GRACE_SQL}) <= ${iso}::timestamp AND (b."channel" <> 'IMPORT' OR b."travelDate" <= (${iso}::timestamp)::date)`, ovCur, SWEEP_PAGE_SIZE);
       const lastPage = rows.length < SWEEP_PAGE_SIZE;
       let complete = true;
       ovCur = nextCursor(rows) ?? ovCur;
@@ -562,7 +563,10 @@ export async function runPaymentDue(
         try {
           const g = await gateFor(d);
           if (!g) continue;
-          const ov = await markTripDueOverdue(g, { id: d.id, bookingId: d.bookingId }, now, autoReleaseFor(g, await autoFor(g)));
+          // TRIPS T1.10c V3 ▸ IMPORT: ยังไม่ถึงวันหลังวันเดินทาง (เวลาร้าน) ⇒ ไม่ OVERDUE · เลยแล้ว ⇒ OVERDUE แต่ไม่ปล่อยที่อัตโนมัติ (ไม่ส่งตัวยื่น) ◂
+          const imported = d.channel === "IMPORT";
+          if (imported && new Date(d.travelDate).toISOString().slice(0, 10) >= utcToLocal(g.tz, now).ymd) continue;
+          const ov = await markTripDueOverdue(g, { id: d.id, bookingId: d.bookingId }, now, imported ? undefined : autoReleaseFor(g, await autoFor(g)));
           if (!ov.ok) {
             tally.add(d.tenantId, d.unitId, ov.code);
             continue;
@@ -586,7 +590,7 @@ export async function runPaymentDue(
     const keySql = Prisma.sql`'refund:' || b."id" || ':sys:trips.paymentDue:due_' || d."id" || '@' || d."unitId"`;
     const rows = await page(
       Prisma.sql`'OVERDUE'`,
-      Prisma.sql`d."paidSatang" < d."amountSatang" AND ${ACTION_SQL} = 'AUTO_RELEASE'
+      Prisma.sql`d."paidSatang" < d."amountSatang" AND ${ACTION_SQL} = 'AUTO_RELEASE' AND b."channel" <> 'IMPORT' /* TRIPS T1.10c V3 ▸ การจองนำเข้าไม่ปล่อยที่อัตโนมัติ ◂ */
         AND NOT EXISTS (SELECT 1 FROM "TripRefundRequest" x WHERE x."tenantId" = d."tenantId" AND x."idempotencyKey" = ${keySql})
         AND NOT EXISTS (SELECT 1 FROM "TripDepartureCancelOutcome" o WHERE o."bookingId" = b."id" AND o."tenantId" = b."tenantId" AND o."choice" = 'MOVED') /* TRIPS T1.6a2 D1 ▸ การจองที่ร้านย้ายรอบให้ไม่ AUTO_RELEASE (money.ts) ⇒ ไม่เข้าคิว ไม่บังงวดของการจองปกติ ◂ */
         AND NOT (d."id" = ANY(${flipped}::text[]))`,
