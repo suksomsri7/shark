@@ -51,6 +51,7 @@ import { isDeepStrictEqual } from "node:util";
 import * as zlib from "node:zlib";
 import pg from "pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
+import { scopeInfo } from "./trips-scope-info.mjs"; // ORACLE-EDIT (ผู้คุม · TRIPS-PROCESS-LEAN §2): ข้อขอบเขตแบบ diff = ข้อมูล ไม่ใช่ด่าน
 
 const LABEL = "qc-trips-t1.10a";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -616,13 +617,16 @@ try {
       ok(sql.trim(), "migration.sql ว่าง"); ok(existsSync(join(ROOT, `prisma/migrations/${dir}/down.sql`)), "ไม่มี down.sql");
       ok(/DROP\s+TABLE[^;]*"TripImportRow"/i.test(read(`prisma/migrations/${dir}/down.sql`)), "down.sql ไม่ทิ้ง TripImportRow");
     });
-    await st("MG-2", "[code] เพิ่มอย่างเดียว: DROP ที่ยอมได้มีแค่ CHECK kind/status (สร้างใหม่ชื่อเดิม) + fileId DROP NOT NULL · ไม่แตะ migration เดิม", () => {
+    await st("MG-2", "[code] เพิ่มอย่างเดียว: DROP ที่ยอมได้มีแค่ CHECK kind/status (สร้างใหม่ชื่อเดิม) + fileId DROP NOT NULL · ไม่แตะ migration เดิม", async () => {
       const drops = stripComments(sql).split(";").filter((s) => /\bDROP\b/i.test(s)).map((s) => s.replace(/\s+/g, " ").trim());
       const bad = drops.filter((s) => !/DROP CONSTRAINT (IF EXISTS )?"TripImportBatch_(kind|status)_check"/i.test(s) && !/ALTER COLUMN "fileId" DROP NOT NULL/i.test(s));
       eq(bad, [], "คำสั่ง DROP นอกข้อยกเว้น");
-      const tip = git(["merge-base", "HEAD", "origin/session/trips"]).trim();
-      ok(tip, "หา merge-base ไม่ได้");
-      eq(git(["diff", "--name-only", "--diff-filter=MD", tip, "--", "prisma/migrations"]).trim(), "", "migration เดิมถูกแก้/ลบ");
+      // ORACLE-EDIT (ผู้คุม · TRIPS-PROCESS-LEAN §2): ส่วน diff "migration เดิมถูกแก้/ลบ" เทียบ merge-base = ข้อมูล (ℹ️ scope) ไม่ใช่ด่าน · ตรวจ DROP ข้างบนยังเป็นด่าน
+      await scopeInfo("MG-2", () => {
+        const tip = git(["merge-base", "HEAD", "origin/session/trips"]).trim();
+        ok(tip, "หา merge-base ไม่ได้");
+        eq(git(["diff", "--name-only", "--diff-filter=MD", tip, "--", "prisma/migrations"]).trim(), "", "migration เดิมถูกแก้/ลบ");
+      });
     });
     await st("MG-3", "[service] TripImportBatch มีคอลัมน์ใหม่ครบ §2 · fileId NULL ได้ · mapping/createdRefs/version คงอยู่", async () => {
       const m = await bcol();
@@ -724,11 +728,11 @@ try {
       eq(prodDep.filter(([, b]) => /\b(bookTripsNow|cancelTripBooking|decideTripRefund|executeTripRefund|withdrawTripRefund)\b/.test(b)).map(([n]) => n), [], "ทางสินค้า/รอบเรียกบริการการจอง");
       ok(!/trips\.import/.test(read("src/lib/platform/minute-jobs.ts")), "minute-jobs มีงานนำเข้า");
     });
-    await st("CR-6", "[code] ไม่แก้โค้ดของหอ (มติ: อะแดปเตอร์ฝั่งทัวร์เท่านั้น) · ไม่แตะไฟล์ต้องห้าม §8 (products/departures/prices/onboarding/booking/money/capacity)", () => {
+    await st("CR-6", "ℹ️ scope: [code] ไม่แก้โค้ดของหอ (มติ: อะแดปเตอร์ฝั่งทัวร์เท่านั้น) · ไม่แตะไฟล์ต้องห้าม §8 (products/departures/prices/onboarding/booking/money/capacity)", () => scopeInfo("CR-6", () => { // ORACLE-EDIT (ผู้คุม · TRIPS-PROCESS-LEAN §2): ข้อ diff เทียบ merge-base = ข้อมูล ไม่ใช่ด่าน (กฎ import ข้ามโมดูลจริง = CR-3 + fitness F2.5 ยังเป็นด่าน)
       const tip = git(["merge-base", "HEAD", "origin/session/trips"]).trim(); ok(tip, "ไม่มี merge-base");
       const ch = [...new Set([...git(["diff", "--name-only", tip, "--", "src/lib/modules/dorm", ...["products.ts", "departures.ts", "prices.ts", "onboarding.ts", "onboarding-core.ts", "booking.ts", "booking-core.ts", "money.ts", "money-core.ts", "money-math.ts", "refund.ts", "quota.ts", "capacity.ts", "capacity-core.ts", "capacity-service.ts"].map((f) => M + f), "src/proxy.ts"]).split("\n").filter(Boolean)])];
       eq(ch, [], "ไฟล์ต้องห้ามที่ถูกแก้");
-    });
+    }));
   });
 
   // ═══════════════ F อะแดปเตอร์ไฟล์ (pure) ═══════════════
