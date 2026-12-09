@@ -555,7 +555,7 @@ try {
     eq(engNums(await qline("KA", "A", d, 2)), [820_000, 718_150, 105_000, 3_150, 120_000], "ก"); eq(engNums(await qline("KA", "A", d, 1)), [410_000, 359_075, 52_500, 1_575, 60_000], "ข");
   });
   await st("PC-6", "[service] ตัวควบคุม FIXED 50,000/ที่นั่ง (บัตรของบัญชี KF): 2 ผู้ใหญ่ ⇒ 820,000/723,000/100,000/3,000", async () => { needFx(); eq(engNums(await qline("KF", "A", await mkDep("A"), 2)).slice(0, 4), [820_000, 723_000, 100_000, 3_000], "ค"); });
-  await st("PC-7", "[service] ตัวควบคุม NET 300,000 (D1): คอมฯ 0 · ส่งร้าน 720,000 · บัตรขั้นต่ำ (KM) ยังเป็นคอมฯ 15% (ปิดในพอร์ทัลเพราะมี minSell ไม่ใช่เพราะโหมด)", async () => {
+  await st("PC-7", "[service] ตัวควบคุม NET 300,000 (D1): คอมฯ 0 · ส่งร้าน 720,000 · บัตร KM (PCT + minSell แทรกตรง · สถานะที่บริการสร้างไม่ได้ ⇒ P-9b) ยังเป็นคอมฯ 15% [ORACLE-EDIT A2.1a: ถ้อยคำเท่านั้น]", async () => {
     needFx(); const d = await mkDep("A"); const n = engNums(await qline("KN", "A", d, 2)); eq([n[1], n[2]], [R_NET, 0], "NET");
     eq(engNums(await qline("KM", "A", d, 2)).slice(1, 3), [718_150, 105_000], "KM");
   });
@@ -685,10 +685,33 @@ try {
     const bad = OLD7.filter((n) => new RegExp(`\\b${n}\\s*\\(`).test(s0)); eq(bad, [], "เรียกชื่อเดิม");
     ok(!/from\s+["'][^"']*agency\/(agent-portal|agent-sell|agent-book)["']/.test(s0), "import บริการเอเจนซี่ตรง");
   });
-  await st("F-4", "[code] agent-auth.ts: ไม่มีฟังก์ชันส่งออกที่รับ agentAccountId/tenantId จากผู้เรียก (§3 fitness) · ตัวห่อ portal* ไม่รับ meta.deps/channel จากอินพุต (สแกนชื่อพารามิเตอร์)", () => {
-    needP("portalHome"); const s0 = src(AUTH_FILE);
-    const sigs = [...s0.matchAll(/export\s+(?:async\s+)?function\s+(\w+)\s*\(([^)]*)\)/g), ...s0.matchAll(/export\s+const\s+(\w+)\s*=\s*(?:async\s*)?\(([^)]*)\)\s*=>/g)];
-    const bad = sigs.filter((m) => /\b(agentAccountId|tenantId)\b/.test(m[2] ?? "")).map((m) => m[1]); eq(bad, [], "ฟังก์ชันรับ agentAccountId/tenantId");
+  // ORACLE-EDIT A2.1a (ผู้เขียนข้อสอบ · มติผู้คุม รอบ 3 F-4): เดิมสแกนทุกฟังก์ชันส่งออกของ agent-auth.ts ⇒ จับ setAccountMember (agent-auth.ts:643 · ของ A1.2a ก่อนใบนี้ ·
+  //   git blame ก่อน 5ee2af426) ซึ่งเปลี่ยนไม่ได้ในใบนี้ (§8) · แก้: จำกัดการสแกนเฉพาะตัวห่อพอร์ทัล 10 ตัวตามสัญญาชื่อ (ตรึงชื่อครบ — ขาดตัวใด = แดง) ·
+  //   ไม่ยกเว้นด้วยชื่อ/รูปแบบกว้าง · ตามชนิดที่ตั้งชื่อ (type alias/interface ในไฟล์) ด้วย กันหลบด้วย alias · ตัวควบคุม F-4c (จำลองตัวห่อที่รับ agentAccountId ⇒ ต้องจับ) ·
+  //   ตัวตรวจขณะรัน F-4b (ส่ง agentAccountId/tenantId ในอินพุต ⇒ ไม่มีผล)
+  const portalSigScan = (s0: string, names: readonly string[]): { found: string[]; bad: string[]; badMeta: string[] } => {
+    const sigs = [...s0.matchAll(/export\s+(?:async\s+)?function\s+(\w+)\s*\(([^)]*)\)/g), ...s0.matchAll(/export\s+const\s+(\w+)\s*=\s*(?:async\s*)?\(([^)]*)\)\s*=>/g)].filter((m) => names.includes(m[1] ?? ""));
+    const aliasOf = (n: string): string => { const m = s0.match(new RegExp(`(?:type\\s+${n}\\b[^=]*=([\\s\\S]*?);\\s*\\n|interface\\s+${n}\\b[^{]*(\\{[\\s\\S]*?\\n\\}))`)); return m ? (m[1] ?? m[2] ?? "") : ""; };
+    const expand = (txt: string, depth = 0): string => depth > 3 ? txt : txt + [...new Set([...txt.matchAll(/\b([A-Z]\w*)\b/g)].map((m) => m[1] ?? ""))].map((n) => expand(aliasOf(n), depth + 1)).join(" ");
+    const full = sigs.map((m) => [m[1] ?? "", expand(m[2] ?? "")] as const);
+    return { found: [...new Set(full.map(([n]) => n))].sort(), bad: full.filter(([, p]) => /\b(agentAccountId|tenantId)\b/.test(p)).map(([n]) => n), badMeta: full.filter(([, p]) => /\b(deps|channel)\b/.test(p)).map(([n]) => n) };
+  };
+  await st("F-4", "[code] agent-auth.ts: ตัวห่อพอร์ทัล 10 ตัวของใบ (ตรึงชื่อครบตามสัญญา) ไม่รับ agentAccountId/tenantId จากผู้เรียก (§3 fitness · ตามชนิดที่ตั้งชื่อด้วย) · ไม่รับ meta.deps/channel (สแกนชื่อพารามิเตอร์) [ORACLE-EDIT A2.1a: เดิมสแกนทุกฟังก์ชันส่งออก ⇒ จับ setAccountMember ของ A1.2a]", () => {
+    needP("portalHome"); const s0 = src(AUTH_FILE); const r = portalSigScan(s0, PORTAL_FNS);
+    eq(r.found, [...PORTAL_FNS].sort(), "ตัวห่อที่สแกนพบ (ลายเซ็นส่งออกแบบ function/const)"); eq(r.bad, [], "ตัวห่อรับ agentAccountId/tenantId"); eq(r.badMeta, [], "ตัวห่อรับ deps/channel");
+    const legacy = [...s0.matchAll(/export\s+const\s+(\w+)\s*=\s*(?:async\s*)?\(([^)]*)\)\s*=>/g), ...s0.matchAll(/export\s+(?:async\s+)?function\s+(\w+)\s*\(([^)]*)\)/g)].filter((m) => !PORTAL_FNS.includes(m[1] as PortalFn) && /\b(agentAccountId|tenantId)\b/.test(m[2] ?? "")).map((m) => m[1]);
+    if (legacy.length) INFO.push(`F-4: ฟังก์ชันส่งออกนอกใบที่รับ agentAccountId/tenantId (ของเดิม ไม่ใช่ด่านใบนี้): ${legacy.join(" ")}`);
+  });
+  await st("F-4c", "[pure] ตัวควบคุมของ F-4 (ORACLE-EDIT A2.1a): จำลองไฟล์ที่ portalHome รับ agentAccountId ตรง ⇒ จับ · รับผ่าน type alias ⇒ จับ · รับ tenantId ใน interface ⇒ จับ · ตัวห่อหายไป 1 ตัว ⇒ found ขาด · ไฟล์จริงไม่ถูกแตะ", () => {
+    const s0 = src(AUTH_FILE); ok(/export\s+async\s+function\s+portalHome\s*\(/.test(s0), `${NB}: ไม่มี portalHome`);
+    const sig = /export\s+async\s+function\s+portalHome\s*\([^)]*\)/;
+    const direct = s0.replace(sig, `export async function portalHome(token: string, input: { shopSlug: string; agentAccountId: string })`);
+    const alias = s0.replace(sig, `export async function portalHome(token: string, input: QcHomeIn)`) + `\ntype QcHomeIn = { shopSlug: string; agentAccountId?: string };\n`;
+    const iface = s0.replace(sig, `export async function portalHome(token: string, input: QcHomeIf)`) + `\ninterface QcHomeIf {\n  shopSlug: string;\n  tenantId: string;\n}\n`;
+    eq([portalSigScan(direct, PORTAL_FNS).bad, portalSigScan(alias, PORTAL_FNS).bad, portalSigScan(iface, PORTAL_FNS).bad], [["portalHome"], ["portalHome"], ["portalHome"]], "ตัวสแกนไม่จับ");
+    const gone = s0.replace(/export\s+async\s+function\s+portalLinkResults\s*\(/, "async function portalLinkResultsX(");
+    ok(!portalSigScan(gone, PORTAL_FNS).found.includes("portalLinkResults"), "ตัวห่อหายแต่ found ยังมี");
+    ok(portalSigScan(`export const setAccountMember = (token: string, input: { agentAccountId: string }) => 1;`, PORTAL_FNS).bad.length === 0, "ตัวสแกนครอบนอกตัวห่อของใบ");
   });
   await st("F-5", "[code] agency/portal-core.ts มี · ส่งออก threeNumbersOf · บริสุทธิ์ (ไม่ import db/prisma/settings/trips บริการ) · agency/agent-portal.ts มี", () => {
     ok(existsSync(join(ROOT, CORE_FILE)) && existsSync(join(ROOT, PORTAL_FILE)), `${NB}: ยังไม่มี ${CORE_FILE} / ${PORTAL_FILE}`);
@@ -883,15 +906,31 @@ try {
     eq(numsOf(n), handOf(HAND.KP), "3 ตัวเลข"); eq([n.creditLeftSatang ?? null, n.creditLeftAfterSatang ?? null], [null, null], "ไม่มีวงเงิน");
     const r = V(await pin("portalBook", "KP", bookIn("A", D1, 2, 718_150)), "ฉ"); eq([r.status, r.remitSatang], ["HOLD", 718_150], "ผล"); eq(await ledgerOf(String(r.bookingId)), [], "สมุด");
   });
-  await st("P-9", "[service] D1 สินค้า NET (KN) / MARKUP (KK) / คอมฯ มีราคาขายขั้นต่ำ (KM): portalQuote bookable false · blockReason NET_NOT_YET · NET/MARKUP เก็บลูกค้า = null (m4) · portalBook ⇒ VALIDATION NET_NOT_YET · ไม่ถือ ไม่จอง", async () => {
+  // ORACLE-EDIT A2.1a (ผู้เขียนข้อสอบ · มติผู้คุม รอบ 3 P-9): ถอดกรณี KM (บัตร COMMISSION_PCT + minSellMinor ที่ฟิกซ์เจอร์แทรกตรง) — สถานะนี้สร้างผ่านบริการไม่ได้:
+  //   rates-core.ts:277 ปฏิเสธ PCT/FIXED + minSell (MODE_VALUE_MISMATCH) · :436 ระดับ PCT ไม่ส่ง minSell · พิสูจน์ด้วยบริการจริงที่ P-9b (createAgentRateCard + upsertAgentRate)
+  //   KN/KK คงเดิม
+  await st("P-9", "[service] D1 สินค้า NET (KN) / MARKUP (KK): portalQuote bookable false · blockReason NET_NOT_YET · NET/MARKUP เก็บลูกค้า = null (m4) · portalBook ⇒ VALIDATION NET_NOT_YET · ไม่ถือ ไม่จอง [ORACLE-EDIT A2.1a: ถอดกรณี KM → P-9b]", async () => {
     needP("portalQuote", "portalBook"); needFx(); const bad: string[] = [];
-    for (const k0 of ["KN", "KK", "KM"]) {
+    for (const k0 of ["KN", "KK"]) {
       const v = await pin("portalQuote", k0, qIn(D1, 2)); if (!(v.ok === true && v.bookable === false && v.blockReason === "NET_NOT_YET")) bad.push(`${k0} quote ${fmt(v).slice(0, 100)}`);
       if (k0 !== "KM" && v.ok === true && nums(v).collectFromCustomerSatang !== null) bad.push(`${k0} เก็บลูกค้า ${fmt(nums(v).collectFromCustomerSatang)}`);
       const r = await pin("portalBook", k0, bookIn("A", D1, 2, R_NET)); if (!(r.ok === false && r.code === "VALIDATION" && String(reasonOf(r)) === "NET_NOT_YET")) bad.push(`${k0} book ${fmt(r).slice(0, 100)}`);
       if ((await countOf(`SELECT count(*)::int AS n FROM "TripHold" WHERE "agentAccountId" = $1`, [AGY[k0].acc])) !== 0 || (await bookingsOf(AGY[k0].acc)) !== 0) bad.push(`${k0} เขียนฐาน`);
     }
     eq(bad, [], "D1");
+  });
+  await st("P-9b", "[service] ตัวควบคุมแทนกรณี KM (ORACLE-EDIT A2.1a · มติรอบ 3): บริการไม่ยอมให้สร้างบัตร COMMISSION_PCT ที่มี minSell — upsertAgentRate PCT 15% + minSellMinor ⇒ VALIDATION MODE_VALUE_MISMATCH (สร้างใหม่ และแก้แถวเดิมด้วย id) · FIXED + minSell ⇒ ปฏิเสธเช่นกัน · ตัวบวก: PCT ไม่มี minSell ⇒ ok · NET + minSell ⇒ ok · ฐานไม่มีแถว PCT/FIXED ที่มี minSell จากบริการ", async () => {
+    needFx(); const ctx = shopCtx();
+    const mk = async (name: string) => { const c = V(await call(AG("createAgentRateCard"), ctx, { owner: { kind: "AGENT", agentAccountId: AGY.KM.acc }, name, validFrom: "2026-01-01" }), `createAgentRateCard ${name}`); const card = R(c.card); ok(typeof card.id === "string", fmt(c)); return { id: String(card.id), version: num(card.version) }; };
+    const up = (card: { id: string; version: number }, rate: Rec) => call(AG("upsertAgentRate"), ctx, { cardId: card.id, expectedVersion: card.version, rate: { productKind: "TRIP", productId: PRD.A.id, ...rate } });
+    const c1 = await mk(`qc-p9b-${hex(2)}`);
+    const pctMin = await up(c1, { mode: "COMMISSION_PCT", valueBp: 1_500, minSellMinor: 430_000 }); codeR(pctMin, "VALIDATION", "PCT + minSell", "MODE_VALUE_MISMATCH");
+    const fixMin = await up(c1, { mode: "COMMISSION_FIXED", valueMinor: 50_000, minSellMinor: 430_000 }); codeR(fixMin, "VALIDATION", "FIXED + minSell", "MODE_VALUE_MISMATCH");
+    const pos = V(await up(c1, { mode: "COMMISSION_PCT", valueBp: 1_500 }), "ตัวบวก PCT ไม่มี minSell"); const rate = R(pos.rate); const c1v = { id: c1.id, version: num(R(pos.card).version) };
+    const edit = await up(c1v, { id: rate.id, mode: "COMMISSION_PCT", valueBp: 1_500, minSellMinor: 430_000 }); codeR(edit, "VALIDATION", "แก้แถวเดิม + minSell", "MODE_VALUE_MISMATCH");
+    const c2 = await mk(`qc-p9b-net-${hex(2)}`);
+    V(await up(c2, { mode: "NET", valueMinor: 300_000, minSellMinor: 430_000 }), "ตัวบวก NET + minSell");
+    eq(await countOf(`SELECT count(*)::int AS n FROM "AgentRate" WHERE "rateCardId" = ANY($1::text[]) AND mode IN ('COMMISSION_PCT','COMMISSION_FIXED') AND "minSellMinor" IS NOT NULL`, [[c1.id, c2.id]]), 0, "แถวคอมฯ ที่มี minSell จากบริการ");
   });
   await st("P-10", "[service] m7 ราคาเฉพาะรอบ 385,000 (KQ): quote 890,000/777,965/115,500/3,465 = snapshot ของการจองจริง ทุกช่อง", async () => {
     needP("portalQuote", "portalBook"); needFx(); ok(DPRICE, "ไม่มีรอบราคาเฉพาะ (PC-8)");
@@ -1022,6 +1061,273 @@ try {
       ms.sort((a, b) => a - b); out.push(`${fn} p95≈${ms[ms.length - 1]}ms คิวรีสูงสุด ${qs}`);
     }
     INFO.push(`Q-2: ${out.join(" · ")}`);
+  });
+
+  // ═══════════════ X รอบตรวจซ้ำของผู้เขียนข้อสอบ (หลังโค้ด 48da856ba · มติรอบ 3) ═══════════════
+  // ข้อตรึงการตัดสินใจนอกใบของผู้สร้าง (wo-notes ข้อ 1 · 3 — ผู้คุมรับทั้งหมด) + ช่องโหว่ที่ผู้เขียนข้อสอบลองเอง · ทุกข้อใช้รอบ/บัญชีของตัวเองเท่าที่ทำได้
+  section("X", "ตรวจซ้ำ: ตรึงการตัดสินใจของผู้สร้าง · ช่องโหว่ข้ามร้าน/คีย์ฟอร์ม/ยอดปลอม/แข่งวงเงิน/ระงับกลางทาง/ถัง rate/3 ตัวเลขผู้ใหญ่+เด็ก+รายการเสริม");
+  const holdsOfAcc = (acc: string) => countOf(`SELECT count(*)::int AS n FROM "TripHold" WHERE "agentAccountId" = $1`, [acc]);
+  const reqRow = async (id: string) => (await q<Rec>(`SELECT * FROM "AgentRequest" WHERE id = $1`, [id]))[0] ?? {};
+  const FAKE_DEP = "a21aqcnodeparture", FAKE_HOLD = "a21aqcnohold", FAKE_REQ = "a21aqcnorequest";
+  /** บัญชีขณะรัน (ร้าน A) + ผู้ใช้ตามบทบาท + ล็อกอินจริง */
+  const mkRunAgency = async (k0: string, roles: [string, string][], o: { unitIds?: string[]; limit?: number; action?: string } = {}) => {
+    await mkAgency(k0, tA, { balance: 0, ...(o.unitIds ? { unitIds: o.unitIds } : {}) });
+    await setV(tA, credit(AGY[k0].acc, o.limit ?? 2_000_000_000, o.action ?? "BLOCK_NEW"));
+    for (const [tag, role] of roles) { await mkAgUser(k0, tag, role); await loginAs(AGY[k0].u[tag]); }
+    return AGY[k0];
+  };
+
+  await st("F-4b", "[service] F-4 ขณะรัน (ORACLE-EDIT A2.1a): ส่ง agentAccountId (ของ KA) + tenantId (ร้าน B) ปนในอินพุตของตัวห่อทุกตัวด้วย token ของ KQ ⇒ VALIDATION (อินพุต strict) หรือไม่มีผล (ไม่มีข้อมูล/แถวของ KA · hold/การจองเป็นของ KQ)", async () => {
+    needP(...PORTAL_FNS); needFx(); const t = tok("KQ"); const inp = G1_INPUT(formKey()); const bad: string[] = [];
+    const before = [await holdsOfAcc(AGY.KA.acc), await bookingsOf(AGY.KA.acc)];
+    for (const fn of PORTAL_FNS) {
+      const r = await pcall(fn, t, { ...inp[fn], agentAccountId: AGY.KA.acc, tenantId: tB });
+      if (r.ok === false && ["VALIDATION", "NOT_FOUND"].includes(String(r.code))) continue;
+      if (JSON.stringify(r).includes(AGY.KA.acc) || r.ok !== true) { bad.push(`${fn}: ${fmt(r).slice(0, 100)}`); continue; }
+      if (typeof r.holdId === "string" && (await holdRow(String(r.holdId))).agentAccountId !== AGY.KQ.acc) bad.push(`${fn}: hold ไม่ใช่ของ KQ`);
+      if (typeof r.bookingId === "string" && (await bk(String(r.bookingId))).agentAccountId !== AGY.KQ.acc) bad.push(`${fn}: การจองไม่ใช่ของ KQ`);
+    }
+    eq(bad, [], "รับ agentAccountId/tenantId จากอินพุต"); eq([await holdsOfAcc(AGY.KA.acc), await bookingsOf(AGY.KA.acc)], before, "แถวของ KA เปลี่ยน");
+  });
+
+  await st("X-1", "[service] ตรึง wo-notes ข้อ 1 (ACCOUNTING · บทบาทก่อน id): ตัวห่อเขียนทั้ง 5 ตัว (hold/book/confirm/release/cancelRequest) ⇒ FORBIDDEN · id จริงกับ id ปลอม (และอินพุตเสีย) ได้ผลเท่ากันทุกไบต์ · ไม่เขียนฐาน · ตัวบวก: ACCOUNTING ดูที่ว่าง (portalAvailability) ok", async () => {
+    needP(...PORTAL_FNS); needFx(); const fk = formKey();
+    const reqId = String((await q<Rec>(`SELECT id FROM "AgentRequest" WHERE "holdId" = $1`, [reqTodo]))[0]?.id ?? "");
+    const pairs: [PortalFn, Rec, Rec][] = [
+      ["portalHold", { departureId: D1, qty: 1, formKey: fk }, { departureId: FAKE_DEP, qty: 1, formKey: fk }],
+      ["portalBook", bookIn("A", D1, 1, 359_075, fk), { ...bookIn("A", D1, 1, 359_075, fk), departureId: FAKE_DEP }],
+      ["portalConfirm", { holdId: hTodo, pax: adultPax("A", 1), booker: BOOKER, expectedRemitSatang: 359_075, formKey: fk }, { holdId: FAKE_HOLD, pax: adultPax("A", 1), booker: BOOKER, expectedRemitSatang: 359_075, formKey: fk }],
+      ["portalRelease", { holdId: hTodo }, { holdId: FAKE_HOLD }],
+      ["portalCancelRequest", { requestId: reqId }, { requestId: FAKE_REQ }]];
+    const before = [await holdsOfAcc(AGY.KH.acc), await activeHoldsOf(AGY.KH.acc), await bookingsOf(AGY.KH.acc), (await reqRow(reqId)).status];
+    const bad: string[] = [];
+    for (const [fn, real, fake] of pairs) {
+      const a = await pin(fn, "KH", real, "acct"), b = await pin(fn, "KH", fake, "acct"), c = await pin(fn, "KH", { junk: 1 }, "acct");
+      if (!(a.ok === false && a.code === "FORBIDDEN")) bad.push(`${fn} จริง: ${fmt(a).slice(0, 90)}`);
+      if (!isDeepStrictEqual(a, b) || !isDeepStrictEqual(a, c)) bad.push(`${fn} ไบต์ต่าง: ${fmt([a, b, c]).slice(0, 160)}`);
+    }
+    eq(bad, [], "ACCOUNTING"); eq([await holdsOfAcc(AGY.KH.acc), await activeHoldsOf(AGY.KH.acc), await bookingsOf(AGY.KH.acc), (await reqRow(reqId)).status], before, "เขียนฐาน");
+    ok((await pin("portalAvailability", "KH", { productId: PRD.A.id, from: "2027-03-08", to: "2027-03-14", date: DEP_DATE }, "acct")).ok === true, "ตัวบวก ACCOUNTING ดูที่ว่าง");
+  });
+
+  /** รหัส+เหตุของทางเดิมสำหรับร้านเก็บเอง (KS) — ยืนยัน hold ดิบด้วย confirmAgentBooking แล้วปล่อยคืน */
+  const shopCollectsOld = async (): Promise<[unknown, unknown]> => {
+    const h = await fxHold(await mkDep("A"), AGY.KS.acc, 2); const old = await oldConfirm("KS", "own", h, "A", 2, 718_150); ok(old.ok === false, `ทางเดิมไม่ปฏิเสธ: ${fmt(old)}`);
+    V(await call(AS("releaseAgentHold"), actor("KS"), { holdId: h }, { now: new Date() }), "ปล่อย hold ดิบของ KS");
+    return [old.code, reasonOf(old) ?? null];
+  };
+  /** ถือผ่านทางเดิม (agent-sell · ไม่ผ่านพอร์ทัล) — ทางเดิมไม่ยอม ⇒ hold ดิบ (สถานะเดียวกับ hold ที่ทางเดิมสร้าง) */
+  const oldHold = async (k0: string, dep: string, qty: number): Promise<{ holdId: string; via: string }> => {
+    const r = await call(AS("placeAgentHold"), actor(k0), { departureId: dep, qty, idempotencyKey: key("oh") }, { now: new Date() });
+    if (r.ok === true && r.status === "HELD") return { holdId: String(r.holdId), via: "placeAgentHold" };
+    return { holdId: await fxHold(dep, AGY[k0].acc, qty), via: `hold ดิบ (ทางเดิมตอบ ${fmt(r).slice(0, 60)})` };
+  };
+  await st("X-2", "[service] ตรึง wo-notes ข้อ 3 (มติรอบ 2 ข้อ 6): portalHold ของบัญชีร้านเก็บเอง (KS · SHOP_COLLECTS) ⇒ รหัส+เหตุเดียวกับทางเดิม · ปฏิเสธก่อนถือ (ไม่มี hold ใหม่ · held ของรอบไม่ขยับ)", async () => {
+    needP("portalHold"); needFx(); const [code, reason] = await shopCollectsOld(); const d = await mkDep("A");
+    const n0 = await holdsOfAcc(AGY.KS.acc); const r = await pin("portalHold", "KS", { departureId: d, qty: 2, formKey: formKey() });
+    eq([r.ok, r.code, reasonOf(r) ?? null], [false, code, reason], "รหัส"); eq([await holdsOfAcc(AGY.KS.acc), num((await depRow(d)).held)], [n0, 0], "hold ค้าง");
+  });
+  await st("X-3", "[service] ตรึง wo-notes ข้อ 3 ทางอ้อม: hold ที่ถือผ่านทางเดิม (agent-sell ไม่ผ่านพอร์ทัล) ของบัญชี NET (KN) / MARKUP (KK) ⇒ portalConfirm = VALIDATION NET_NOT_YET · ของร้านเก็บเอง (KS) ⇒ รหัส+เหตุเดียวกับทางเดิม · ไม่มีการจอง · hold เดิมไม่ถูกแปลง", async () => {
+    needP("portalConfirm"); needFx(); const [code, reason] = await shopCollectsOld(); const bad: string[] = []; const via: string[] = [];
+    for (const [k0, exp] of [["KN", ["VALIDATION", "NET_NOT_YET"]], ["KK", ["VALIDATION", "NET_NOT_YET"]], ["KS", [code, reason]]] as [string, unknown[]][]) {
+      const d = await mkDep("A"); const h = await oldHold(k0, d, 2); via.push(`${k0}:${h.via}`); const b0 = await bookingsOf(AGY[k0].acc);
+      const r = await pin("portalConfirm", k0, { holdId: h.holdId, pax: adultPax("A", 2), booker: BOOKER, expectedRemitSatang: k0 === "KS" ? 718_150 : R_NET, formKey: formKey() });
+      if (!isDeepStrictEqual([r.ok, r.code, reasonOf(r) ?? null], [false, ...exp])) bad.push(`${k0}: ${fmt(r).slice(0, 110)}`);
+      if ((await bookingsOf(AGY[k0].acc)) !== b0 || (await holdRow(h.holdId)).status !== "ACTIVE" || (await holdRow(h.holdId)).bookingId) bad.push(`${k0}: เขียนฐาน`);
+      await call(AS("releaseAgentHold"), actor(k0), { holdId: h.holdId }, { now: new Date() });
+    }
+    INFO.push(`X-3: วิธีถือทางเดิม ${via.join(" · ")}`); eq(bad, [], "ยืนยันผ่านพอร์ทัล");
+  });
+
+  await st("X-4", "[service] ข้ามร้าน (ผู้ใช้ KH สมาชิกสองร้าน · token เดียว): hold ร้าน B ไม่อยู่ใน todo ของ shopSlug A (อยู่ใน B) · การจองของ KHB (ร้าน B · เดินทางวันนี้+3) ไม่อยู่ใน upcoming ของ A (อยู่ใน B) · linkId ร้าน B (LKB) ผ่าน shopSlug A ⇒ ไม่มีในผล", async () => {
+    needP("portalHome", "portalLinkResults"); needFx(); const t = tok("KH");
+    const hB = V(await call(AS("placeAgentHold"), actor("KH"), { departureId: await mkDep("B"), qty: 1, idempotencyKey: key("x4h") }, { now: new Date() }), "hold ร้าน B");
+    const bB = await oldBook("KHB", "own", await mkDep("B", { date: TODAY3 }), "B", 2, 718_150); const codeB = String((await bk(bB)).code);
+    try {
+      const a = V(await pcall("portalHome", t, {}, SA), "home A"), b = V(await pcall("portalHome", t, {}, SB), "home B");
+      const todo = (v: Rec) => asArr(v.todo).map((x) => x.holdId), up = (v: Rec) => asArr(v.upcoming).map((x) => x.code);
+      // รหัสการจองนับต่อร้าน (รหัสเดียวกันมีได้ในร้าน A กับ B) ⇒ เทียบกับชุดการจองของบัญชีในร้านนั้นเอง ไม่เทียบรหัสข้ามร้าน
+      const codesOf = async (tenant: string, acc: string) => new Set((await q<{ code: string }>(`SELECT b.code FROM "TripBooking" b LEFT JOIN "AgentLink" l ON l.id = b."linkId" WHERE b."tenantId" = $1 AND (b."agentAccountId" = $2 OR l."agentAccountId" = $2)`, [tenant, acc])).map((r) => r.code));
+      const mineA = await codesOf(tA, AGY.KH.acc);
+      eq([todo(a).includes(hB.holdId), todo(b).includes(hB.holdId), up(b).includes(codeB)], [false, true, true], "todo A|B · upcoming B");
+      eq(up(a).filter((c) => !mineA.has(String(c))), [], "upcoming ของร้าน A มีรหัสที่ไม่ใช่การจองของ KH ร้าน A");
+      const nA = await countOf(`SELECT count(*)::int AS n FROM "TripBooking" WHERE "tenantId" = $1 AND "agentAccountId" = $2 AND "travelDate" BETWEEN $3::date AND ($3::date + 7) AND status NOT IN ('CANCELLED','EXPIRED')`, [tA, AGY.KH.acc, ymdBkk(Date.now())]);
+      eq(up(a).length, Math.min(nA, 10), "จำนวนแถว upcoming ร้าน A = การจองของ KH ร้าน A ในช่วง (ไม่มีแถวร้าน B ปน)");
+      INFO.push(`X-4: รหัสการจองของ KHB ร้าน B (${codeB}) ${mineA.has(codeB) ? "ซ้ำกับรหัสการจองของ KH ในร้าน A (รหัสนับต่อร้าน)" : "ไม่ซ้ำกับร้าน A"}`);
+      const l = await pcall("portalLinkResults", t, { from: "2027-03-01", to: "2027-03-31", linkId: LINK.LKB }, SA); ok(!JSON.stringify(l).includes(LINK.LKB), `linkId ร้าน B: ${fmt(l)}`);
+    } finally { await call(AS("releaseAgentHold"), actor("KH"), { holdId: hB.holdId }, { now: new Date() }); }
+  });
+  await st("X-5", "[db] ตัวตนเดียว 2 บัญชีในร้านเดียวกัน: ฐานไม่ยอม (@@unique tenantId+identityId) ⇒ ประตูเลือกบัญชีผิดไม่ได้ · ตัวบวก: ตัวตนเดียวกันในร้านอื่น (KHB) แทรกได้อยู่แล้ว", async () => {
+    needFx(); let err = "";
+    try { await insertRow("AgentAccount", { id: rid("accdup"), tenantId: tA, identityId: AGY.KH.idn, kind: "AGENT", code: `QDUP${hex(2)}`.toUpperCase(), status: "ACTIVE", tierId: TIER[tA], partyId: rid("party"), unitIds: [uA], legalName: `${IDN_MARK} dup`, payeeType: "TH_JURISTIC", country: "TH", vatRegistered: false, approvedAt: new Date(), updatedAt: new Date() }); }
+    catch (e) { err = errMsg(e); }
+    ok(/unique|duplicate|23505/i.test(err), `ฐานยอมบัญชีที่สองของตัวตนเดียวกันในร้านเดียว: ${err || "แทรกสำเร็จ"}`); eq(AGY.KHB.idn, AGY.KH.idn, "ตัวบวก");
+  });
+  await st("X-6", "[service] ข้ามบัญชีในร้านเดียวกัน: KQ ส่ง holdId ของ KA (ปล่อย/ยืนยัน) · requestId ของ KH (ถอน) ⇒ NOT_FOUND ทุกไบต์เท่ากับ id ปลอม · hold/คำขอเดิมไม่เปลี่ยน · REQUESTED hold ของตัวเอง ⇒ portalConfirm ไม่ ok ไม่มีการจอง", async () => {
+    needP("portalRelease", "portalConfirm", "portalCancelRequest", "portalHold"); needFx();
+    const hA = await fxHold(await mkDep("A"), AGY.KA.acc, 1); const reqId = String((await q<Rec>(`SELECT id FROM "AgentRequest" WHERE "holdId" = $1`, [reqTodo]))[0]?.id ?? "");
+    const cf = (holdId: string) => ({ holdId, pax: adultPax("A", 1), booker: BOOKER, expectedRemitSatang: 359_075, formKey: formKey() });
+    const bad: string[] = [];
+    for (const [fn, real, fake] of [["portalRelease", { holdId: hA }, { holdId: FAKE_HOLD }], ["portalConfirm", cf(hA), cf(FAKE_HOLD)], ["portalCancelRequest", { requestId: reqId }, { requestId: FAKE_REQ }]] as [PortalFn, Rec, Rec][]) {
+      const a = await pin(fn, "KQ", real), b = await pin(fn, "KQ", fake); if (!(a.ok === false && a.code === "NOT_FOUND" && isDeepStrictEqual(a, b))) bad.push(`${fn}: ${fmt([a, b]).slice(0, 140)}`);
+    }
+    eq(bad, [], "ข้ามบัญชี"); eq([(await holdRow(hA)).status, (await reqRow(reqId)).status], ["ACTIVE", "PENDING"], "ของเดิม");
+    await call(AS("releaseAgentHold"), actor("KA"), { holdId: hA }, { now: new Date() });
+    const rq = V(await pin("portalHold", "KQ", { departureId: await mkDep("R"), qty: 1, formKey: formKey() }), "ถือสินค้าต้องขอก่อน"); eq(rq.status, "REQUESTED", "สถานะ");
+    const b0 = await bookingsOf(AGY.KQ.acc); const c = await pin("portalConfirm", "KQ", { holdId: rq.holdId, pax: adultPax("R", 1), booker: BOOKER, expectedRemitSatang: 359_075, formKey: formKey() });
+    ok(c.ok !== true, `ยืนยัน hold ที่ยังรออนุมัติได้: ${fmt(c)}`); eq(await bookingsOf(AGY.KQ.acc), b0, "การจอง");
+    if (typeof rq.requestId === "string") await pin("portalCancelRequest", "KQ", { requestId: rq.requestId });
+  });
+
+  await st("X-7", "[service] expectedRemitSatang ปลอม: ติดลบ · ทศนิยม · เกิน safe integer · เกิน int4 · สตริง · NaN · Infinity · null ⇒ VALIDATION ก่อนถือ (ไม่มี hold ใหม่) · ต่ำ/สูงกว่า 1 สตางค์ หรือ 0 ⇒ PRICE_CHANGED + holdId · ไม่มีการจอง · hold ค้าง ACTIVE ตามสัญญา (OQ-A21-3) ปล่อยได้", async () => {
+    needP("portalBook", "portalRelease"); needFx(); const d = await mkDep("A"); const bad: string[] = [];
+    const h0 = await holdsOfAcc(AGY.KQ.acc), b0 = await bookingsOf(AGY.KQ.acc);
+    for (const v of [-1, 718_150.5, Number.MAX_SAFE_INTEGER + 2, 2 ** 31, "718150", Number.NaN, Number.POSITIVE_INFINITY, null]) {
+      const r = await pin("portalBook", "KQ", { ...bookIn("A", d, 2, 0), expectedRemitSatang: v }); if (!(r.ok === false && r.code === "VALIDATION")) bad.push(`${String(v)}: ${fmt(r).slice(0, 90)}`);
+    }
+    eq(bad, [], "ค่าเสีย"); eq([await holdsOfAcc(AGY.KQ.acc), await bookingsOf(AGY.KQ.acc)], [h0, b0], "ค่าเสียเขียนฐาน");
+    for (const v of [718_149, 718_151, 0]) {
+      const r = await pin("portalBook", "KQ", bookIn("A", d, 2, v));
+      if (!(r.ok === false && r.code === "PRICE_CHANGED" && typeof r.holdId === "string")) { bad.push(`${v}: ${fmt(r).slice(0, 110)}`); continue; }
+      if ((await holdRow(String(r.holdId))).status !== "ACTIVE") bad.push(`${v}: hold ไม่ ACTIVE`);
+      if (!(await pin("portalRelease", "KQ", { holdId: r.holdId })).ok) bad.push(`${v}: ปล่อยไม่ได้`);
+    }
+    eq(bad, [], "ยอดผิด"); eq(await bookingsOf(AGY.KQ.acc), b0, "การจอง");
+    // ข้อมูล: ส่งยอดผิดแล้วแก้ยอดด้วยคีย์ฟอร์มเดิม
+    const fk = formKey(); const r1 = await pin("portalBook", "KQ", bookIn("A", d, 2, 718_149, fk)); const r2 = await pin("portalBook", "KQ", bookIn("A", d, 2, 718_150, fk));
+    INFO.push(`X-7: ยอดผิด→แก้ยอด คีย์ฟอร์มเดิม: ครั้งแรก ${String(r1.code ?? r1.status)} · ครั้งสอง ${r2.ok === true ? `ok ${String(r2.status)} hold เดิม ${String(r2.holdId === r1.holdId)}` : String(r2.code)}`);
+    if (r2.ok !== true && typeof r1.holdId === "string") await pin("portalRelease", "KQ", { holdId: r1.holdId });
+  });
+
+  await st("X-8", "[service] คีย์ฟอร์มเดียวกันข้ามบัญชี (KA · KQ ร้านเดียวกัน) และข้ามร้าน (KH@A · KH@B) ⇒ การจองแยกกัน ของบัญชี/ร้านของตัวเอง (ไม่ได้ผลของอีกฝ่าย) · คีย์เดิมเนื้อใหม่ก่อนยืนยัน (ถือ 1 แล้วจอง 2) / ต่างรอบหลังสำเร็จ ⇒ ไม่ ok ไม่มีการจองเพิ่ม", async () => {
+    needP("portalBook", "portalHold", "portalRelease"); needFx(); const fk = formKey(); const d = await mkDep("A");
+    const a = V(await pin("portalBook", "KA", bookIn("A", d, 1, 359_075, fk)), "KA"), b = V(await pin("portalBook", "KQ", bookIn("A", d, 1, 359_075, fk)), "KQ");
+    ok(a.bookingId !== b.bookingId && b.duplicated === false, `ข้ามบัญชีได้ผลเดิม: ${fmt([a, b])}`);
+    eq([(await bk(String(a.bookingId))).agentAccountId, (await bk(String(b.bookingId))).agentAccountId], [AGY.KA.acc, AGY.KQ.acc], "เจ้าของการจอง");
+    const fk2 = formKey(); const xa = V(await pin("portalBook", "KH", bookIn("A", await mkDep("A"), 1, 359_075, fk2)), "KH@A"), xb = V(await pin("portalBook", "KH", bookIn("B", await mkDep("B"), 1, 359_075, fk2), "own", SB), "KH@B");
+    ok(xa.bookingId !== xb.bookingId && xb.duplicated === false, `ข้ามร้านได้ผลเดิม: ${fmt([xa, xb])}`);
+    eq([(await bk(String(xa.bookingId))).tenantId, (await bk(String(xb.bookingId))).tenantId], [tA, tB], "ร้านของการจอง");
+    const fk3 = formKey(); const d3 = await mkDep("A"); const h = V(await pin("portalHold", "KQ", { departureId: d3, qty: 1, formKey: fk3 }), "ถือ 1"); const n3 = await bookingsOf(AGY.KQ.acc);
+    const c = await pin("portalBook", "KQ", bookIn("A", d3, 2, 718_150, fk3)); ok(c.ok !== true, `คีย์เดิมเนื้อใหม่ (ถือ 1 → จอง 2) สำเร็จ: ${fmt(c)}`); eq(await bookingsOf(AGY.KQ.acc), n3, "การจอง");
+    eq(num((await depRow(d3)).held), 1, "held ของรอบ"); await pin("portalRelease", "KQ", { holdId: h.holdId });
+    const e = await pin("portalBook", "KQ", bookIn("A", await mkDep("A"), 1, 359_075, fk)); ok(!(e.ok === true && e.bookingId === b.bookingId), `คีย์เดิมต่างรอบได้การจองเดิม: ${fmt(e)}`); ok(e.ok !== true, `คีย์เดิมต่างรอบสำเร็จ: ${fmt(e)}`);
+  });
+  await st("X-9", "[service] ℹ️ คีย์ฟอร์มเดียวกันจากสมาชิกสองคนของบัญชีเดียวกัน (KH OWNER แล้ว SALES · เนื้อเดียวกัน): ไม่มีการจองที่สอง (ผลซ้ำ duplicated ของการจองเดิม หรือ IDEMPOTENCY_CONFLICT — รายงานว่าเป็นแบบไหน)", async () => {
+    needP("portalBook"); needFx(); const fk = formKey(); const inp = bookIn("A", await mkDep("A"), 1, 359_075, fk);
+    const a = V(await pin("portalBook", "KH", inp), "OWNER"); const n = await bookingsOf(AGY.KH.acc); const b = await pin("portalBook", "KH", inp, "sal");
+    eq(await bookingsOf(AGY.KH.acc), n, "การจองที่สอง");
+    ok((b.ok === true && b.duplicated === true && b.bookingId === a.bookingId) || (b.ok === false && ["IDEMPOTENCY_CONFLICT", "NOT_FOUND"].includes(String(b.code))), `ผลของสมาชิกคนที่สอง: ${fmt(b)}`);
+    INFO.push(`X-9: สมาชิก SALES ส่งคีย์ฟอร์มเดียวกับ OWNER ⇒ ${b.ok === true ? `ได้ผลเดิมของ OWNER (bookingId/code ของ OWNER · duplicated true)` : String(b.code)} — ผู้คุมตัดสินว่ารับได้ไหม (คีย์ = บัญชี ไม่ใช่ผู้ใช้ · idemKeyFor ag:<บัญชี>:)`);
+  });
+
+  await st("X-10", "[service] แข่งวงเงิน: บัญชี KY (CREDIT 1,500,000 · BLOCK_NEW) 3 สมาชิก (OWNER/ADMIN/SALES) ดูราคาแล้วแต่ละคน 'เหลือพอ' (หลังจอง 781,850 ≥ 0) · จอง 2 ผู้ใหญ่ (718,150) พร้อมกัน ⇒ สำเร็จ ≤ 2 · Σ ส่งร้าน ≤ วงเงิน · ที่ล้ม = CREDIT_LIMIT (หรือ BUSY) · วงเงินเหลือ = 1,500,000 − Σ · สมุดตรง (ตัวตรวจค่าคงที่)", async () => {
+    needP("portalQuote", "portalBook"); needFx(); const ky = await mkRunAgency("KY", [["own", "OWNER"], ["adm", "ADMIN"], ["sal", "SALES"]], { limit: 1_500_000 });
+    const d = await mkDep("A"); const tags = ["own", "adm", "sal"];
+    for (const tag of tags) { const n = nums(V(await pin("portalQuote", "KY", qIn(d, 2), tag), `quote ${tag}`)); eq([n.creditLeftSatang, n.creditLeftAfterSatang], [1_500_000, 781_850], `ก่อนจอง ${tag}`); }
+    const rs = await withTimer(Promise.all(tags.map((tag) => pin("portalBook", "KY", bookIn("A", d, 2, 718_150), tag))), 90_000, "X-10");
+    const oks = rs.filter((r) => r.ok === true); const fails = rs.filter((r) => r.ok !== true);
+    ok(oks.length >= 1 && oks.length <= 2, `สำเร็จ ${oks.length}: ${fmt(rs)}`); eq(fails.filter((r) => !["CREDIT_LIMIT", "BUSY"].includes(String(r.code))).map((r) => r.code), [], "ล้มนอก CREDIT_LIMIT/BUSY");
+    const sum = num((await q<{ s: number }>(`SELECT COALESCE(sum("netToShopSatang"),0)::bigint AS s FROM "TripBooking" WHERE "agentAccountId" = $1`, [ky.acc]))[0]?.s);
+    ok(sum <= 1_500_000, `Σ ส่งร้าน ${sum} เกินวงเงิน`); eq(sum, oks.length * 718_150, "Σ"); eq(await oldMoneyLeft("KY"), 1_500_000 - sum, "วงเงินเหลือ");
+    INFO.push(`X-10: แข่ง 3 สมาชิก ⇒ สำเร็จ ${oks.length} · ล้ม ${fails.map((r) => r.code).join(",")}`);
+    for (const r of fails) if (typeof r.holdId === "string") await pin("portalRelease", "KY", { holdId: r.holdId });
+  });
+
+  await st("X-11", "[service] ระงับกลางทาง: (ก) สมาชิก ADMIN ของ KH ถือแล้วถูกปิดสมาชิกก่อนยืนยัน ⇒ portalConfirm NOT_FOUND ทุกไบต์เท่ากับร้านไม่มี · ไม่มีการจอง · hold คงอยู่ (ข) บัญชี KG ดูราคาแล้วถูกระงับก่อนจอง ⇒ portalBook NOT_FOUND (ไม่มีผลเดิม) · ไม่ถือ · ตัวอ่านทุกตัว NOT_FOUND · คืนสถานะแล้ว ok", async () => {
+    needP(...PORTAL_FNS); needFx();
+    const h = V(await pin("portalHold", "KH", { departureId: await mkDep("A"), qty: 1, formKey: formKey() }, "adm"), "ถือ ADMIN"); const b0 = await bookingsOf(AGY.KH.acc);
+    const cin = { holdId: h.holdId, pax: adultPax("A", 1), booker: BOOKER, expectedRemitSatang: 359_075, formKey: formKey() };
+    await q(`UPDATE "AgentAccountMember" SET active = false WHERE id = $1`, [AGY.KH.u.adm.memberId]);
+    try { const ref = await pcall("portalConfirm", tok("KH", "adm"), cin, SNONE); const r = await pin("portalConfirm", "KH", cin, "adm"); codeR(r, "NOT_FOUND", "สมาชิกปิด"); eq(r, ref, "ไบต์"); }
+    finally { await q(`UPDATE "AgentAccountMember" SET active = true WHERE id = $1`, [AGY.KH.u.adm.memberId]); }
+    eq([await bookingsOf(AGY.KH.acc), (await holdRow(String(h.holdId))).status], [b0, "ACTIVE"], "หลังสมาชิกปิด"); await pin("portalRelease", "KH", { holdId: h.holdId }, "adm");
+    const d = await mkDep("A"); V(await pin("portalQuote", "KG", qIn(d, 2)), "quote KG"); const hk0 = await holdsOfAcc(AGY.KG.acc);
+    await q(`UPDATE "AgentAccount" SET status = 'SUSPENDED' WHERE id = $1`, [AGY.KG.acc]); const bad: string[] = [];
+    try {
+      codeR(await pin("portalBook", "KG", bookIn("A", d, 2, 718_150)), "NOT_FOUND", "จองหลังระงับ");
+      for (const fn of ["portalHome", "portalCatalog", "portalAvailability", "portalQuote", "portalLinkResults"] as PortalFn[]) { const r = await pin(fn, "KG", G1_INPUT(formKey())[fn]); if (!(r.ok === false && r.code === "NOT_FOUND")) bad.push(fn); }
+    } finally { await q(`UPDATE "AgentAccount" SET status = 'ACTIVE' WHERE id = $1`, [AGY.KG.acc]); }
+    eq(bad, [], "ตัวอ่านหลังระงับ"); eq(await holdsOfAcc(AGY.KG.acc), hk0, "ถือหลังระงับ"); ok((await pin("portalQuote", "KG", qIn(d, 2))).ok === true, "คืนสถานะ");
+  });
+
+  await st("X-12", `[service] upcoming/todo ไม่มีของคนอื่น: รอบวันนี้+3 มีการจองของ KQ (เอเจนซี่อื่น) + การจองหน้าเว็บสาธารณะไม่มีลิงก์ ⇒ upcoming ของ KH (OWNER) มี h4 ไม่มีสองใบนั้น · ทุกแถวเป็นการจองของบัญชี KH (agentAccountId หรือลิงก์ของ KH) · todo ทุก holdId เป็น hold ACTIVE ของ KH ร้าน A`, async () => {
+    needP("portalHome"); needFx(); const dS = await mkDep("A", { date: TODAY3 });
+    const bQ = await oldBook("KQ", "own", dS, "A", 2, 718_150);
+    const ckey = ck(); const quote: Rec = { lines: [lineOf("A", dS, 2)] }; const qt = V(await call(T("quoteTrips"), pubCtx(ckey), quote), "quoteTrips PUBLIC"); const basketToken = randomBytes(24).toString("base64url");
+    const hp = V(await call(T("holdTrips"), pubCtx(ckey), { quote, quoteId: qt.quoteId, quoteExpiresAt: qt.expiresAt, idempotencyKey: key("ph"), basketToken }), "holdTrips PUBLIC");
+    const cp = await call(T("confirmTrips"), pubCtx(ckey), { holdIds: hp.holdIds, basketId: hp.basketId, basketToken, quote, quoteId: qt.quoteId, idempotencyKey: key("pc"), booker: { name: "ผู้จอง สาธารณะ ทดสอบ", phone: `06${String(Date.now() % 100_000_000).padStart(8, "0")}` }, pay: { method: "PAY_NOW" } });
+    const bP = String(asArr(cp.value)[0]?.bookingId ?? ""); ok(cp.ok === true && bP, `confirmTrips: ${fmt(cp)}`);
+    const bL = await linkBook(dS, LINK.LK1);
+    const v = V(await pin("portalHome", "KH", {}), "home"); const codes = asArr(v.upcoming).map((u) => String(u.code));
+    const [cQ, cP, cL, c4] = await Promise.all([bQ, bP, bL, H.h4].map(async (id) => String((await bk(id)).code)));
+    eq([codes.includes(c4), codes.includes(cQ), codes.includes(cP)], [true, false, false], "upcoming");
+    const mine = new Set((await q<{ code: string }>(`SELECT b.code FROM "TripBooking" b LEFT JOIN "AgentLink" l ON l.id = b."linkId" WHERE b."tenantId" = $1 AND (b."agentAccountId" = $2 OR l."agentAccountId" = $2)`, [tA, AGY.KH.acc])).map((r) => r.code));
+    eq(codes.filter((c) => !mine.has(c)), [], "upcoming ที่ไม่ใช่ของ KH");
+    const myHolds = new Set((await q<{ id: string }>(`SELECT id FROM "TripHold" WHERE "tenantId" = $1 AND "agentAccountId" = $2 AND status = 'ACTIVE'`, [tA, AGY.KH.acc])).map((r) => r.id));
+    eq(asArr(v.todo).map((x) => String(x.holdId)).filter((x) => !myHolds.has(x)), [], "todo ที่ไม่ใช่ hold ของ KH");
+    INFO.push(`X-12: การจองผ่านลิงก์ของ KH รอบวันนี้+3 ${codes.includes(cL) ? "อยู่" : "ไม่อยู่"}ใน upcoming (ใบไม่ระบุ — ผู้คุมตัดสิน)`);
+  });
+
+  const HEAVY = /"(TripDeparture|TripPrice|TripBooking|TripProduct|TripHold|TripExtra|AgentLedgerEntry|AgentRate|AgentRateCard|AgentCommission|AgentLink|AgentBalance)"/;
+  const qcount = async (f: () => Promise<Rec>): Promise<{ r: Rec; n: number; heavy: string[] }> => {
+    QLOG.length = 0; QLOGGING = true; let r: Rec = {};
+    try { r = await f(); } finally { QLOGGING = false; }
+    return { r, n: QLOG.length, heavy: QLOG.filter((x) => HEAVY.test(x)).map((x) => x.replace(/\s+/g, " ").slice(0, 60)) };
+  };
+  const READS: [PortalFn, () => Rec][] = [["portalHome", () => ({})], ["portalCatalog", () => ({})], ["portalAvailability", () => avIn], ["portalQuote", () => ({ departureId: D1, pax: adultPax("A", 2) })], ["portalLinkResults", () => ({ from: "2027-03-01", to: "2027-03-31" })]];
+  await st("X-13", "[service] [ชั่วคราว: เพดาน 8 คิวรี] ถัง rate ก่อนงานหนัก: ถังสมาชิกเต็ม (KF) และถังบัญชีเต็ม (KR · R-2) ⇒ ตัวอ่านทั้ง 5 ตัว RATE_LIMITED · คำขอที่ถูกปฏิเสธ ≤ 8 คิวรี ไม่แตะตารางสินค้า/รอบ/ราคา/การจอง/สมุด · ตัวบวก: บัญชีถังว่าง (KA) portalQuote แตะตารางเหล่านั้น", async () => {
+    needP(...READS.map(([f]) => f)); needFx(); ok(!APP_POOL_ERR, APP_POOL_ERR);
+    await bucketAt(`agency:portal:read:${tA}:${AGY.KF.acc}:${AGY.KF.u.own.memberId}`, 600); await bucketAt(`agency:portal:read:${tA}:${AGY.KR.acc}`, 2_000);
+    const bad: string[] = []; const seen: string[] = [];
+    for (const [k0, what] of [["KF", "สมาชิก"], ["KR", "บัญชี"]] as const) for (const [fn, inp] of READS) {
+      const m = await qcount(() => pin(fn, k0, inp())); seen.push(`${what}/${fn}:${m.n}`);
+      if (!(m.r.ok === false && m.r.code === "RATE_LIMITED")) bad.push(`${what}/${fn}: ${fmt(m.r).slice(0, 80)}`); else if (m.n > 8 || m.heavy.length) bad.push(`${what}/${fn}: ${m.n} คิวรี ${fmt(m.heavy.slice(0, 2))}`);
+    }
+    const pos = await qcount(() => pin("portalQuote", "KA", { departureId: D1, pax: adultPax("A", 2) }));
+    INFO.push(`X-13: คิวรีของคำขอที่ถูกปฏิเสธ ${seen.join(" ")} · ตัวบวก portalQuote ${pos.n}`);
+    ok(pos.r.ok === true && pos.heavy.length > 0, `ตัวบวก: ${fmt(pos.r).slice(0, 80)} heavy ${pos.heavy.length}`); eq(bad, [], "ถัง rate");
+  });
+
+  // 3 ตัวเลข ผู้ใหญ่ + เด็ก + รายการเสริมบังคับที่คิดคอมฯ (คิดมือ · สตางค์):
+  //   สินค้า AX (หน่วย uA2 · ราชา) + EQUIPMENT บังคับ PER_BOOKING 50,000 (คิดคอมฯ ตามค่าตั้ง trips.line.defaults EQUIPMENT 50%) · 2 ผู้ใหญ่ + 1 เด็ก
+  //   เก็บ = 2×350,000 + 245,000 + อุทยาน (2×60,000 + 30,000) + 50,000 = 1,145,000 · เก็บแทน 150,000
+  //   ฐานคอมฯ = 700,000 + 245,000 + 50% × 50,000 = 970,000 · C = 15% = 145,500 · W = 3% × 145,500 = 4,365
+  //   ส่งร้าน = 1,145,000 − 145,500 + 4,365 = 1,003,865 · สมุด CHARGE 995,000 / PT 150,000 / NETTED −145,500 / WHT_GROSSUP 4,365
+  const HAND_X = { collect: 1_145_000, C: 145_500, W: 4_365, R: 1_003_865, earn: 145_500, pt: 150_000, left: null, after: null } as Hand;
+  const CHARGE_X: [string, number][] = [["CHARGE", 995_000], ["CHARGE_PASS_THROUGH", 150_000], ["COMMISSION_NETTED", -145_500], ["WHT_GROSSUP", 4_365]];
+  await st("X-14", "[service] 3 ตัวเลขของ portalQuote = ตัวเลขที่การจองจริงบันทึก สำหรับ 2 ผู้ใหญ่ + 1 เด็ก + รายการเสริมบังคับคิดคอมฯ (บัญชี KX หน่วย uA2): quote = มือ (1,145,000 · 1,003,865 · 145,500 · VAT 0 · หัก 4,365 · เก็บแทน 150,000) = snapshot ของการจอง · สมุด 4 แถว Σ 1,003,865 · แถวคอมฯ 145,500 · remit ในผล · วงเงินลดเท่ายอดส่งร้าน", async () => {
+    needP("portalQuote", "portalBook"); needFx();
+    eq([HAND_X.collect, HAND_X.R, CHARGE_X.reduce((a, [, v]) => a + v, 0), Math.round(0.15 * 970_000), Math.round(0.03 * 145_500)], [2 * ADULT + PRODUCT_RACHA.childSatang + 2 * PARK + PRODUCT_RACHA.parkChildSatang + 50_000, (HAND_X.collect ?? 0) - HAND_X.C + HAND_X.W, HAND_X.R, HAND_X.C, HAND_X.W], "เลขคิดมือ");
+    if (!PRD.AX) {
+      const ax = await mkProd("AX", tA, uA2);
+      await insertRow("TripExtra", { id: rid("xeq"), tenantId: tA, unitId: uA2, productId: ax.id, kind: "EQUIPMENT", basis: "PER_BOOKING", mandatory: true, priceMinor: 50_000, currency: "THB", commissionable: true, discountable: false, passThrough: false, taxKind: "VAT7", name: JSON.stringify({ th: "อุปกรณ์", en: "Gear" }), paxPrices: null, active: true, sortOrder: 1, updatedAt: new Date() });
+    }
+    if (!AGY.KX) await mkRunAgency("KX", [["own", "OWNER"]], { unitIds: [uA2] });
+    const d = await mkDep("AX"); const pax = [{ paxTypeId: PRD.AX.pt.ADULT, qty: 2 }, { paxTypeId: PRD.AX.pt.CHILD, qty: 1 }];
+    const qv = V(await pin("portalQuote", "KX", { departureId: d, pax }), "quote"); eq(numsOf(nums(qv)), handOf(HAND_X), "quote = มือ"); eq(qv.expectedRemitSatang, HAND_X.R, "expectedRemit");
+    const left0 = num(await oldMoneyLeft("KX"));
+    const r = V(await pin("portalBook", "KX", { departureId: d, pax, booker: BOOKER, agentRef: "PTD-X", expectedRemitSatang: num(qv.expectedRemitSatang), formKey: formKey() }), "book");
+    const b = await bk(String(r.bookingId));
+    eq(snapNums(b), numsOf(nums(qv)), "snapshot = quote"); eq(sortSet(await ledgerOf(String(r.bookingId))), sortSet(CHARGE_X), "สมุด");
+    eq((await q<Rec>(`SELECT "commissionSatang" FROM "AgentCommission" WHERE "bookingId" = $1`, [r.bookingId])).map((x) => num(x.commissionSatang)), [HAND_X.C], "แถวคอมฯ");
+    eq([r.status, r.remitSatang, left0 - num(await oldMoneyLeft("KX"))], ["CONFIRMED", HAND_X.R, HAND_X.R], "ผล/วงเงิน");
+  });
+
+  await st("X-15", "[service] สแกนลึกผลตัวห่อทุกครั้งที่เรียก (รวมผลผิดพลาด details/warning): คีย์ต้องห้ามในวัตถุ · ในอาร์เรย์ซ้อน · ในสตริง JSON ที่ฝังอยู่ (แตกแล้วสแกน) · ไม่มีค่า id ภายใน (tenantId ร้าน · agentAccountId · identityId · agentUserId) ในค่าใด ๆ · ตัวควบคุม: ตัวสแกนจับคีย์ในสตริง JSON ซ้อนและ id ในค่าได้", () => {
+    needP(...PORTAL_FNS);
+    const deep = (v: unknown, keys: string[] = [], strs: string[] = [], d = 0): [string[], string[]] => {
+      if (d > 12) return [keys, strs];
+      if (typeof v === "string") { strs.push(v); const t0 = v.trim(); if (/^[[{]/.test(t0)) { try { deep(JSON.parse(t0), keys, strs, d + 1); } catch { /* ไม่ใช่ JSON */ } } }
+      else if (Array.isArray(v)) v.forEach((x) => deep(x, keys, strs, d + 1));
+      else { const o = asRec(v); if (o) for (const [k0, x] of Object.entries(o)) { keys.push(k0); deep(x, keys, strs, d + 1); } }
+      return [keys, strs];
+    };
+    const ids = [tA, tB, ...Object.values(AGY).flatMap((a) => [a.acc, a.idn, ...Object.values(a.u).map((u) => u.userId)])].filter(Boolean);
+    const scan = (v: unknown): string[] => { const [ks, ss] = deep(v); return [...new Set([...ks.filter((k0) => FORBIDDEN_KEYS.includes(k0)), ...(ss.some((s0) => /^W22\b/.test(s0)) ? ["W22"] : []), ...ids.filter((x) => ss.some((s0) => s0.includes(x))).map(() => "id-ภายใน")])];
+    };
+    eq([scan({ a: [{ b: JSON.stringify({ c: [{ agentAccountId: 1 }] }) }] }), scan({ msg: `x ${AGY.KA?.acc ?? tA} y` }), scan({ ok: true, items: [[{ x: 1 }]] })], [["agentAccountId"], ["id-ภายใน"], []], "ตัวควบคุม");
+    const bad = OUT.map((o) => [o.fn, o.r.ok, scan(o.r)] as const).filter(([, , f]) => f.length).map(([fn, okv, f]) => `${fn}(${String(okv)}):${f.join(",")}`);
+    eq([...new Set(bad)], [], "คีย์/ค่าต้องห้ามแบบลึก"); INFO.push(`X-15: สแกนผลตัวห่อ ${OUT.length} ครั้ง (ผิดพลาด ${OUT.filter((o) => o.r.ok !== true).length})`);
   });
 
   exitCode = cks.some((c) => c.res !== "PASS") ? 1 : 0;
