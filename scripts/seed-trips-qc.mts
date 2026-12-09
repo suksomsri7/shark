@@ -60,6 +60,7 @@ import {
   BOOKING_TR_0142,
   DEPARTURE_RACHA_1114,
   // ── /T0.6 booking ──
+  TRIPS_SEED_RUNS, // ── T1.4b runs ──
 } from "./trips-fixture.mjs";
 
 const TRIPS_EXPECTED_PATH = "scripts/trips-expected.json";
@@ -704,6 +705,85 @@ console.log(`T0.3: รอบ ${Object.keys(tripsDepartures.departureIds).length}
   }
 }
 // ── /T0.6 booking ──
+// ── T1.4b runs ──
+// TRIPS T1.4b ▸ ตัวอย่าง ก ของใบ: รอบราชาเฉพาะใบนี้ (MJ-7) + การจองตรง 3 รายการ (โซนที่เลือกเก็บบนการจอง) + แผนรถผ่าน saveVehiclePlan ◂
+//   รันซ้ำ: รอบมีแล้ว ⇒ ไม่สร้าง · ตะกร้าของคีย์ CHECKED_OUT ⇒ ไม่จอง · แผน = คีย์เดิมเนื้อเดิม ⇒ replayed (ไม่เขียน) · มีคนแก้แผนแล้ว (STALE) ⇒ ไม่ทับ
+{
+  const R = TRIPS_SEED_RUNS;
+  const unitId = D.units.trips.id;
+  const racha = tripProducts["racha-yai-day-trip"];
+  const adultPt = racha?.paxTypes.ADULT;
+  const childPt = racha?.paxTypes.CHILD;
+  const joinOpt = racha?.options["ร่วมกลุ่ม"];
+  const van = tripsDepartures.resourceIds[R.van];
+  if (!racha || !adultPt || !childPt || !joinOpt || !van) throw new Error("seed T1.4b: ไม่พบสินค้าราชา/ประเภทคน/รถตู้ (seed T0.2/T0.3 ยังไม่ลง)");
+  const ctx = { tenantId: D.tenant.id, actorUserId: diveOwner.userId };
+  const opts = { now: new Date(TRIPS_AS_OF) };
+  const found = await trips.listDepartures(ctx, { unitId, from: R.date, to: R.date, productId: racha.productId }, opts);
+  if (!found.ok) throw new Error(`seed T1.4b listDepartures: ${found.code}`);
+  let depId = found.items.find((d) => d.optionId === joinOpt)?.id;
+  if (!depId) {
+    const [h, m] = PRODUCT_RACHA.time.start.split(":").map(Number);
+    const c = await trips.createDeparture(ctx, { unitId, productId: racha.productId, optionId: joinOpt, localDate: R.date, departTimeMin: h * 60 + m, capacity: PRODUCT_RACHA.capacity }, opts);
+    if (!c.ok) throw new Error(`seed T1.4b createDeparture: ${c.code} ${c.message}`);
+    depId = c.id;
+    bump(created, "tripDeparture");
+  }
+  const zones = await trips.listPickupZones(ctx, { unitId });
+  if (!zones.ok) throw new Error(`seed T1.4b listPickupZones: ${zones.code}`);
+  const zoneId = (th: string) => zones.items.find((z) => z.name.th === th && z.active)?.id;
+  const sctx = { tenantId: D.tenant.id, unitId, channel: "COUNTER" as const, actor: { kind: "STAFF" as const, userId: diveOwner.userId }, now: new Date(TRIPS_AS_OF), locale: "th" as const };
+  const bookingIds: Record<string, string> = {};
+  for (const bk of R.bookings) {
+    const key = `seed-t14b-${bk.key}`;
+    const basketKeys = [`st:${diveOwner.userId}:${key}@${unitId}`, `st:${diveOwner.userId}:${key}`];
+    const findBooking = async () => {
+      const basket = await prisma.sellBasket.findFirst({ where: { tenantId: D.tenant.id, idempotencyKey: { in: basketKeys } }, select: { id: true, status: true } });
+      const b = basket?.status === "CHECKED_OUT" ? await prisma.tripBooking.findFirst({ where: { tenantId: D.tenant.id, unitId, basketId: basket.id }, select: { id: true } }) : null;
+      return b?.id ?? null;
+    };
+    let id = await findBooking();
+    if (!id) {
+      const party = DIVE_PARTIES.find((x) => x.name === bk.customer);
+      const zone = zoneId(bk.zone);
+      if (!party || !zone) throw new Error(`seed T1.4b: ไม่มี Party/โซนของ ${bk.key}`);
+      const line = {
+        productKind: "TRIP" as const,
+        unitId,
+        productId: racha.productId,
+        slotId: depId,
+        optionId: joinOpt,
+        pax: [{ paxTypeId: adultPt, qty: bk.adults }, ...(bk.children > 0 ? [{ paxTypeId: childPt, qty: bk.children }] : [])],
+        extras: [],
+        pickupZoneId: zone,
+      };
+      const q = await trips.quoteTrips(sctx, { lines: [line] });
+      if (!q.ok) throw new Error(`seed T1.4b quote ${bk.key}: ${q.code} ${q.messageTh}`);
+      const r = await trips.bookTripsNow(sctx, { quote: { lines: [line] }, quoteId: q.value.quoteId, quoteExpiresAt: q.value.expiresAt, idempotencyKey: key, booker: { name: bk.customer, partyId: party.id }, pay: { method: "PAY_LATER" } }, {});
+      if (!r.ok) throw new Error(`seed T1.4b bookTripsNow ${bk.key}: ${r.code} ${r.messageTh} ${JSON.stringify(r.details ?? {})}`);
+      bump(created, "tripBooking");
+      id = await findBooking();
+    }
+    if (!id) throw new Error(`seed T1.4b: หาการจอง ${bk.key} ไม่พบหลังจอง`);
+    bookingIds[bk.key] = id;
+  }
+  const plan = await trips.saveVehiclePlan(
+    ctx,
+    {
+      unitId,
+      departureId: depId,
+      expectedVersion: 0,
+      idempotencyKey: R.idempotencyKey,
+      runs: [{ resourceId: van, driverName: R.driverName, endPlace: R.endPlace, endTime: R.endTime, stops: [{ bookingId: bookingIds[R.stop.booking], place: R.stop.place, note: R.stop.note, time: R.stop.time }] }],
+      self: R.self.bookings.map((k) => ({ bookingId: bookingIds[k], place: R.self.place, note: null, time: R.self.time })),
+    },
+    opts,
+  );
+  if (plan.ok && !plan.replayed) bump(created, "tripPickupPlan");
+  else if (!plan.ok && plan.code !== "STALE") throw new Error(`seed T1.4b saveVehiclePlan: ${plan.code} ${plan.reason ?? ""} ${plan.message}`);
+  console.log(`T1.4b: รอบ ${R.date} · แผนรถ ${plan.ok ? (plan.replayed ? "มีแล้ว (replayed)" : `v${plan.version}`) : "มีคนแก้แล้ว (ไม่ทับ)"}`);
+}
+// ── /T1.4b runs ──
 
 // ── T1.9 setup ── ร้านดำน้ำกะตะ (ใบ T1.9 §8.4 · ค่าใน trips-fixture SHOP_KATA): ร้าน · หน่วย TRIPS 2 · ผู้ใช้ 5 บทบาท
 //   หน่วย setup ว่าง (ไม่ใช้แม่แบบ · ไม่มีสินค้า) · หน่วย legacy มีสินค้า DRAFT 1 ตัว ผ่าน facade trips (เจ้าของร้าน) · รันซ้ำ = อ่านเทียบ ไม่เขียน

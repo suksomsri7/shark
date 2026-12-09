@@ -635,6 +635,7 @@ const MODULE_SCOPES: Record<string, ScopeDescriptor> = {
   TripResource: unit,
   TripResourceUse: unit,
   TripVehicleRun: unit,
+  TripPickupPlan: unit, // TRIPS T1.4b
   TripSeason: unit,
   TripPrice: unit,
   TripPriceRule: unit,

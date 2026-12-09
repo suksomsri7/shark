@@ -1151,3 +1151,25 @@ export const SHOP_KATA = {
   step2Form: { titleTh: "เกาะราชาใหญ่ เดย์ทริป ดำน้ำตื้น", adultBaht: 3500, capacity: 24, start: "08:00", end: "16:30", rule: "DAILY" },
 } as const;
 // ── /T1.9 setup ──
+
+// ── T1.4b runs ──
+/**
+ * TRIPS T1.4b ▸ ตัวอย่าง ก ของใบ T1.4b §6 (แผนรถของรอบราชา) — ลงรอบราชาที่ seed สร้างเฉพาะใบนี้ (MJ-7: ไม่แตะรอบ seed ร่วม ส. 14 พ.ย.)
+ * การจองตรง 3 รายการผ่าน bookTripsNow (โซนที่เลือกเก็บบนการจอง) · แผนผ่าน saveVehiclePlan (คีย์คงที่ ⇒ รันซ้ำ = replayed ไม่เขียน) ◂
+ */
+export const TRIPS_SEED_RUNS = {
+  date: "2026-12-05",
+  bookings: [
+    { key: "pattra", customer: "ภัทรา สายใจ", adults: 2, children: 1, zone: "ในโซน" },
+    { key: "chen", customer: "Chen Yu", adults: 2, children: 0, zone: "มาเอง" },
+    { key: "wittaya", customer: "วิทยา พรหมมา", adults: 1, children: 0, zone: "มาเอง" },
+  ],
+  van: "van1",
+  driverName: "พี่ชัย",
+  endPlace: SHOP_DIVE.pier,
+  endTime: "07:50",
+  stop: { booking: "pattra", place: "กะตะ บีช รีสอร์ต", note: "ล็อบบี้", time: "07:25" },
+  self: { bookings: ["chen", "wittaya"], place: SHOP_DIVE.pier, time: "08:00" },
+  idempotencyKey: "seed-t14b-plan-v1",
+} as const;
+// ── /T1.4b runs ──

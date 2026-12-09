@@ -178,10 +178,11 @@ export type ManifestRowVM = {
   travellers: ManifestPaxVM[];
 };
 export type ManifestGroupVM = {
-  /** run:<runId> | unassigned | all */
+  /** run:<runId> | self | unassigned | all */
   key: string;
-  kind: "RUN" | "UNASSIGNED" | "ALL";
-  run: { id: string; resourceId: string; vehicleName: string | null; vehicleSeats: number | null; driverName: null; route: string[] } | null;
+  kind: "RUN" | "SELF" | "UNASSIGNED" | "ALL"; // TRIPS T1.4b ▸ SELF = ผู้มาเอง (TripPickupPlan.selfStops) ระหว่าง RUN กับ UNASSIGNED ◂
+  // TRIPS T1.4b ▸ driverName จากคอลัมน์ · end = ปลายทาง/เวลาถึง (ไม่มีทั้งคู่ ⇒ null) ◂
+  run: { id: string; resourceId: string; vehicleName: string | null; vehicleSeats: number | null; driverName: string | null; route: string[]; end: { place: string | null; time: string | null } | null } | null;
   people: number;
   /** คนในรถเกินที่นั่งของรถ (ตัดสินในตัวโหลด) */
   overSeats: boolean;
@@ -191,7 +192,7 @@ export type ManifestGroupVM = {
 export type ManifestCuts = { runs: boolean; itemGroups: boolean; items: boolean; resourceUses: boolean; paxTypes: boolean };
 export type ManifestVM = {
   unit: { id: string; slug: string; name: string; tz: string; today: string; nowIso: string; nowLocal: string };
-  flags: { canSeeMoney: boolean; canSeeHealth: boolean; canExport: true; canPrint: true; canEditRuns: false; canSend: false };
+  flags: { canSeeMoney: boolean; canSeeHealth: boolean; canExport: true; canPrint: true; canEditRuns: boolean; canSend: false }; // TRIPS T1.4b ▸ canEditRuns = ดูได้ ∧ trips.departure.edit ◂
   view: ManifestView;
   departure: {
     id: string;
@@ -226,13 +227,16 @@ export type ManifestVM = {
     /** null เมื่อผู้ดูไม่มีสิทธิ์ดูการจอง */
     outstandingSatang: number | null;
     agentCollectBookings: number | null;
-    pickup: { assignedPeople: number; vehicles: number; unassignedPeople: number; staleStops: number };
+    pickup: { assignedPeople: number; vehicles: number; unassignedPeople: number; staleStops: number; selfPeople: number }; // TRIPS T1.4b ▸ selfPeople ◂
     pendingBookings: number;
     cuts: ManifestCuts;
   };
   /** finSizes/finMissing นับจากผู้เดินทางที่โหลด ⇒ null เมื่อรายการถูกตัด */
   prep: { extras: ManifestExtraQty[]; finSizes: { size: string; n: number }[] | null; finMissing: number | null; meals: { travellers: number; guides: number } };
   groups: ManifestGroupVM[];
+  // TRIPS T1.4b ▸ เวลาข้อความเตือนวันก่อนเดินทางของรอบ (12c §5 ข้อ 1) · แผนรถ (null = ยังไม่เคยบันทึก · แถบ "มี n การจองยังไม่ได้จัดรถ" MJ-5 (3)) ◂
+  reminder: { windowFrom: string; started: boolean };
+  plan: { version: number; savedAt: string } | null;
   bookingsTotal: number;
   bookingsShown: number;
   bookingCap: number;

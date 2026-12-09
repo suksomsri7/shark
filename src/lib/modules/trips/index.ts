@@ -503,6 +503,13 @@ export { loadManifestVM, exportManifestCsv, revealManifestHealth, recordManifest
 export type { ManifestCsvOut, ManifestHealthItem, ManifestHealthOut, ManifestPrintOut } from "./manifest";
 // ◂ TRIPS T1.4
 // ── /T1.4 manifest ──
+// ── T1.4b vehicle plan ──
+// TRIPS T1.4b ▸ แผนรถของรอบ: ตัวแก้ (อ่าน) · บันทึกทั้งแผน (CAS) · ค่าเสนอเวลา/จุดรับ · ใบคนขับต่อคัน (ใบสั่ง ledger/trips-briefs/T1.4b.md รอบ a) ◂
+export { VEHICLE_PLAN_ERRORS, VEHICLE_PLAN_REASONS, VEHICLE_PLAN_WARNINGS, DRIVER_NAME_MAX, END_PLACE_MAX, VEHICLE_RUNS_MAX, proposeStops, selfDefaultOf } from "./vehicle-plan-core";
+export type { VehiclePlanInput, VehiclePlanErrorCode, VehiclePlanReason, Proposal, ProposalSource } from "./vehicle-plan-core";
+export { loadVehiclePlanVM, saveVehiclePlan, loadDriverSheetVM } from "./vehicle-plan";
+export type { VehiclePlanVM, VehiclePlanFail, VehiclePlanSaved, VehiclePlanWarnings, DriverSheetVM } from "./vehicle-plan";
+// ── /T1.4b vehicle plan ──
 // ── W1.1 public ──
 // TRIPS W1.1 ▸ ตัวอ่านสินค้าทัวร์ของหน้าจองสาธารณะ /book/[shop] (อ่านอย่างเดียว · ผู้เรียก = platform/trips-public หลัง resolve ร้าน · ใบสั่ง ledger/trips-briefs/W1.1.md) ◂
 export { findPublicProduct, loadPublicCatalog, loadPublicProduct } from "./public-catalog";
