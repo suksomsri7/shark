@@ -1600,7 +1600,8 @@
       "contact": "Contact"
     },
     "group": {
-      "unassigned": "Unassigned / own way",
+      "unassigned": "No vehicle yet",
+      "self": "Own way",
       "all": "All bookings",
       "seats": "Seats {used}/{seats}",
       "vehicleRemoved": "Removed vehicle",
@@ -2452,5 +2453,38 @@
       "SKIPPED": "Skipped (check)",
       "UNTOUCHED": "Not finished (unchanged)"
     }
+  },
+  "vehiclePlan": {
+    "error": {
+      "INVALID_INPUT": "The vehicle plan has an invalid field — check the highlighted field and try again",
+      "STALE": "Someone saved this departure's vehicle plan first — reload and edit again",
+      "BAD_STATE": "This departure is cancelled or closed, so its vehicle plan can't be changed",
+      "RESOURCE_KIND": "Choose a vehicle of this unit (van or other vehicle)",
+      "RESOURCE_INACTIVE": "This vehicle is switched off — remove it from the plan before saving",
+      "DUPLICATE_RUN": "The same vehicle appears more than once in the plan",
+      "RESOURCE_CLASH": "This vehicle is already used by another departure at the same time — choose another vehicle",
+      "RESOURCE_CLASH_AT": "This vehicle is already used by \"{title}\" on {date} at {time} — choose another vehicle",
+      "FORBIDDEN": "This account can't arrange vehicles yet — ask the owner or a manager for access",
+      "NOT_FOUND": "This departure or vehicle wasn't found in the selected unit",
+      "BUSY": "The system is busy — try again"
+    },
+    "reason": {
+      "UNKNOWN_RUN": "A vehicle in the plan doesn't belong to this departure — reload and edit again",
+      "RUN_RESOURCE_CHANGED": "You can't swap the vehicle of an existing run — remove it and add a new vehicle",
+      "UNKNOWN_BOOKING": "The plan contains a booking that isn't in this unit",
+      "DUPLICATE_STOP": "The same booking appears more than once (in a vehicle and own way, or in two vehicles)",
+      "PICKUP_AFTER_DEPART": "Pick-up time can't be after the departure time — for a pick-up the day before, enter an early time on the travel day",
+      "IDEMPOTENCY_MISMATCH": "This request was already sent with different data — reload and save again"
+    },
+    "warn": {
+      "SEAT_OVER": "{vehicle}: {people} people, over {seats} seats — saved",
+      "DROPPED_STALE": "Removed {n} cancelled or moved bookings from the plan",
+      "AFTER_REMINDER": "{n} customers already received the old pick-up time — please tell them yourself",
+      "UNASSIGNED_AFTER_PLAN": "{n} bookings have no vehicle yet",
+      "VEHICLE_INACTIVE": "This vehicle is switched off — remove it before saving",
+      "VEHICLE_UNASSIGNED": "This vehicle is no longer assigned to this departure"
+    },
+    "reminder": "Pick-up times are sent to customers at {at}",
+    "noteHelp": "Don't enter phone numbers or document numbers"
   }
 }

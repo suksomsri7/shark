@@ -607,6 +607,7 @@ export type PreparedLine = {
   readonly passengers: readonly { name: string; paxTypeId: string }[];
   readonly promo: { ruleId: string; discountSatang: number } | null;
   readonly holdId: string | null;
+  readonly pickupZoneId: string | null; // TRIPS T1.4b ▸ โซนที่เลือก (เก็บบนการจองเท่านั้น · ไม่ใช่ข้อมูลราคา) ◂
 };
 /** ผลของการเตรียมยืนยัน — ออกโดยโมดูลนี้เท่านั้น (WeakSet · แช่แข็ง · R4) · finalizeTripsInTx ไม่รับก้อนที่สร้างเอง */
 export type PreparedConfirm = {
@@ -746,6 +747,7 @@ export async function prepareCore(
       prefix: set.prefix,
       passengers: paxOf[i],
       promo: s.promo && s.promo.discountSatang > 0 ? { ruleId: s.promo.ruleId, discountSatang: s.promo.discountSatang } : null,
+      pickupZoneId: req.quote.lines[i].pickupZoneId ?? null, // TRIPS T1.4b ◂
     });
   }
   for (const l of lines) if (!extra.policies.departures[l.departureId]) return NF();
@@ -1120,6 +1122,7 @@ export async function finalizeCoreInTx(t: Tx, c: Ctx, P: PreparedConfirm, holdId
         policySnapshot: (typed ? { ...l.snapshot, booker: typed } : l.snapshot) as unknown as Prisma.InputJsonValue,
         version: 0,
         createdById: staffId,
+        pickupZoneId: l.pickupZoneId, // TRIPS T1.4b ▸ โซนรับส่งที่เลือก (มติรอบ 3 ข้อ 2 · ราคา/snapshot ไม่เปลี่ยน) ◂
         // TRIPS A1.5a3 ▸ การจองเอเจนซี่ (ทับค่าตายตัวของ booking-core: SHOP · DIRECT · true) · ติดต่อ/การตลาดจาก snapshot A31/A30 ◂
         ...(P.agency ? { collectMode: "AGENT", agentAccountId: P.agency.agentAccountId, agentUserId: P.agency.agentUserId, agentRef: P.agency.agentRef, contactRoute: P.agency.contactRoute, marketingEligible: P.agency.marketingEligible } : {}),
         // TRIPS A1.8a ▸ การจองผ่านลิงก์: ร้านเก็บ (agentAccountId null · SHOP · DIRECT) + ลิงก์ + ผู้ขายของเอเจนซี่ · การตลาด = A31 ชั้น AGENT (OQ154) ◂
@@ -1854,11 +1857,13 @@ async function changeImpl(ctx: unknown, input: unknown, opts?: BookingOpts): Pro
     if (approvalIds.length) await consumeApprovalsInTx(tx, a, approvalIds, [b.id]);
     if (keptBooker) Object.assign(snap, keptBooker); // TRIPS W1.2b ▸ พกผู้จองที่พิมพ์ (หรือป้ายลบ) ต่อทั้งก้อน (§3.3 · UPDATE ด้านล่าง CAS เวอร์ชัน = แถวเดียวกับที่อ่าน) ◂
     const k = cols.booking;
+    // TRIPS T1.4b ▸ + pickupZoneId = โซนของบรรทัดใหม่ (มติรอบ 3 ข้อ 2 · ราคา/snapshot ไม่อ่านคอลัมน์นี้) ◂
     const upd = await tx.$queryRaw<{ version: number }[]>`
       UPDATE "TripBooking" SET "version" = "version" + 1, "departureId" = ${to}, "travelDate" = ${k.travelDate}::date, /* TRIPS T1.5 MJ-1 ▸ ย้ายรอบ ⇒ ล้างเช็กอิน + epoch+1 ◂ */ "checkedInPax" = CASE WHEN "departureId" = ${to} THEN "checkedInPax" ELSE 0 END, "checkinAt" = CASE WHEN "departureId" = ${to} THEN "checkinAt" ELSE NULL END, "checkinEpoch" = CASE WHEN "departureId" = ${to} THEN "checkinEpoch" ELSE "checkinEpoch" + 1 END,
         "grossSatang" = ${k.grossSatang}, "discountSatang" = ${k.discountSatang}, "agentDiscountSatang" = ${k.agentDiscountSatang}, "passThroughSatang" = ${k.passThroughSatang},
         "vatSatang" = ${k.vatSatang}, "commissionSatang" = ${k.commissionSatang}, "commissionVatSatang" = ${k.commissionVatSatang}, "whtSatang" = ${k.whtSatang},
-        "netToShopSatang" = ${k.netToShopSatang}, "fxRateMicros" = ${k.fxRateMicros}::int, "policySnapshot" = ${JSON.stringify(snap)}::jsonb, "updatedAt" = now()
+        "netToShopSatang" = ${k.netToShopSatang}, "fxRateMicros" = ${k.fxRateMicros}::int, "policySnapshot" = ${JSON.stringify(snap)}::jsonb, "updatedAt" = now(),
+        "pickupZoneId" = ${v.line.pickupZoneId ?? null}
       WHERE "id" = ${b.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "status" = ${b.status} AND "version" = ${v.expectedVersion}
       RETURNING "version"`;
     const nv = upd[0]?.version;

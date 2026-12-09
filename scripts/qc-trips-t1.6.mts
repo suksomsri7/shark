@@ -732,7 +732,18 @@ try {
   const S8_PROMISE_EN = /\b(refund|transfer)[^{}]*?\b\d+\s*(business\s+)?(days?|hours?|hrs?)\b|\b\d+\s*(business\s+)?(days?|hours?|hrs?)\b[^{}]*?\b(refund|transfer)/i;
   await st("S-8", "[โค้ด] ข้อความ th/en ที่เพิ่มเทียบ BASE (+ ORACLE-EDIT T1.6b1 รอบ 3: ตรวจซ้ำหลังแทนค่า {ตัวแปร} · ยกเว้น depCancel.withdrawEffect เท่านั้น · ตัวควบคุม): มีอย่างน้อย 1 คีย์ · คีย์สองภาษาเท่ากัน · ไม่มี \"อัตโนมัติ\"/\"automatic\" · ไม่สัญญาระยะเวลาคืนเงิน · ไม่มีรหัสดิบ · อังกฤษไม่มีอักษรไทย", () => {
     const bth = baseJson("src/messages/th/trips.json"), ben = baseJson("src/messages/en/trips.json");
-    const nth = Object.keys(fth).filter((k) => !(k in bth)), nen = Object.keys(fen).filter((k) => !(k in ben)); ok(nth.length > 0, "ยังไม่มีข้อความใหม่ของใบ");
+    // ORACLE-EDIT (ผู้คุม 9 ธ.ค.): ขอบเขต = คีย์ที่ T1.6 (a1 a2 b1 b2) เพิ่มเองเท่านั้น — เดิมตรวจ "ทุกคีย์ใหม่เทียบ BASE" ทำให้คีย์ของใบที่เข้าฐานทีหลัง
+    //   (W3.2 channels.embed.langOpt.auto "Automatic" · channels.domains.* "automatic check") แดงข้อนี้ทั้งที่ไม่ใช่ข้อความของ T1.6 · กติกาถ้อยคำทุกข้อคงเดิมสำหรับคีย์ของ T1.6
+    //   รายการ prefix หาจาก git ของ commit ใบ T1.6 (939ba6bb6 81df94d51 8cd6a2ce1 4918c9951 7017b9a94 4c23f8fb0 94191eb2f 1f86a52ca d265ec11c d5c6a9563 8517e3bf1 efe5bc8b9 f2b656845):
+    //   คีย์ใหม่เทียบ BASE ที่ commit เหล่านี้เพิ่ม = depCancel.* ทั้งหมด + bookings.reason.DEPARTURE_CANCELLED{,_SLIP_ONLY,_USE_RESOLVE} (81df94d51) · ไม่มีข้อยกเว้นรายคีย์ของใบอื่น
+    const S8_T16_PREFIXES = ["depCancel.", "bookings.reason.DEPARTURE_CANCELLED"];
+    const isT16Key = (k: string) => S8_T16_PREFIXES.some((p) => k.startsWith(p));
+    const nthAll = Object.keys(fth).filter((k) => !(k in bth)), nenAll = Object.keys(fen).filter((k) => !(k in ben));
+    const nth = nthAll.filter(isT16Key), nen = nenAll.filter(isT16Key); ok(nth.length > 0, "ยังไม่มีข้อความใหม่ของใบ");
+    // ตัวควบคุม: คีย์ของ T1.6 ยังถูกตรวจ (จำนวนพอสมควร + คีย์ตัวอย่างที่รู้จักทั้งสามกลุ่ม) · ตัวกรองไม่ทิ้งคีย์ depCancel ที่ใหม่เทียบ BASE
+    for (const k of ["depCancel.button", "depCancel.withdrawEffect", "depCancel.payRefUsed", "bookings.reason.DEPARTURE_CANCELLED_USE_RESOLVE"]) ok(nth.includes(k), `ตัวควบคุม: คีย์ของ T1.6 ${k} ไม่ถูกตรวจ`);
+    ok(nth.length >= 100 && nthAll.filter((k) => k.startsWith("depCancel.")).every((k) => nth.includes(k)), `ตัวควบคุม: คีย์ T1.6 ที่ตรวจ ${nth.length}`);
+    ok(isT16Key("depCancel.zz") && !isT16Key("channels.embed.langOpt.auto") && !isT16Key("bookings.reason.REFERENCE_ALREADY_USED") && !isT16Key("vehiclePlan.error.STALE"), "ตัวควบคุม: ตัวกรอง prefix");
     eq([...nth].sort(), [...nen].sort(), "คีย์ใหม่ th/en"); const bad: string[] = [];
     for (const k of nth) {
       const a = fth[k] ?? "", b = fen[k] ?? "";
@@ -746,7 +757,7 @@ try {
     //   ขอบเขต = คีย์ที่ T1.6b1 เพิ่ม/แก้ (เทียบฐานของ b1 · คีย์ของ a1/a2 คงกติกาเดิม เช่น transferDue "เกิน {days} วัน" = คำเตือนภายในร้าน ไม่ใช่คำสัญญา)
     const b1b = t16bBaseOf(ROOT); const b1j = (f: string): Record<string, string> => { try { return flat(asRec(JSON.parse(git(["show", `${b1b?.sha}:${f}`]))) ?? {}); } catch { return {}; } };
     const b1th = b1j("src/messages/th/trips.json"), b1en = b1j("src/messages/en/trips.json"); if (!b1b || !Object.keys(b1th).length) bad.push("หาฐานของ T1.6b1 ไม่ได้");
-    const b1Keys = Object.keys(fth).filter((k) => fth[k] !== b1th[k] || fen[k] !== b1en[k]);
+    const b1Keys = Object.keys(fth).filter((k) => isT16Key(k) && (fth[k] !== b1th[k] || fen[k] !== b1en[k])); // ORACLE-EDIT (ผู้คุม 9 ธ.ค.): เฉพาะคีย์ของ T1.6 (ชุด prefix เดียวกับข้างบน)
     for (const k of b1Keys) if (!S8_EXEMPT.has(k) && (S8_PROMISE_TH.test(s8fill(String(fth[k] ?? ""))) || S8_PROMISE_EN.test(s8fill(String(fen[k] ?? ""))))) bad.push(`${k}: ระยะเวลาคืน/โอนหลังแทนค่า`);
     // ตัวควบคุม: คีย์สมมติที่สัญญาเวลาผ่านตัวแปร ⇒ จับได้ · withdrawEffect เมื่อไม่ยกเว้น ⇒ จับได้ (ข้อยกเว้นจำเป็นและแคบ) · ข้อยกเว้นมีคีย์เดียว
     if (!S8_PROMISE_TH.test(s8fill("ระบบจะโอนคืนให้ลูกค้าภายใน {d} วัน")) || !S8_PROMISE_EN.test(s8fill("The refund will be transferred within {d} days"))) bad.push("ตัวควบคุม: คำสัญญาผ่านตัวแปรไม่ถูกจับ");

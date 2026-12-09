@@ -40,6 +40,7 @@ import {
 } from "./manifest-core";
 import { PENDING_OBJ_SQL, auditTx, inTx, isFailure, loadCfg, openHealth, safely, valuesOf, type Cfg, type PaxRow, type Unit } from "./passengers";
 import { canSeeSensitive, healthViewOf, isPurgedAll, maskDoc, missingFields, parseAnswers, waiverStatusOf } from "./passengers-core";
+import { reminderWindow } from "./notify-core"; // TRIPS T1.4b ◂
 import { tripsFail, tripsUnitGate, type TripsFail, type TripsScreenCtx, type TripsUnitGate } from "./pickup";
 
 type Opts = { now?: Date };
@@ -58,6 +59,7 @@ const DAY_MS = 86_400_000;
 const DEP_VIEW = "trips.departure.view";
 const PAX_VIEW = "trips.passenger.view";
 const BOOKING_VIEW = "trips.booking.view";
+const DEP_EDIT = "trips.departure.edit"; // TRIPS T1.4b ▸ แก้แผนรถ (canEditRuns) ◂
 const HEALTH_KEY = "trips.passenger.health";
 const A_EXPORTED = "trips.manifest.exported";
 const A_PRINTED = "trips.manifest.printed";
@@ -171,7 +173,7 @@ async function build(e: Entered, view: ManifestView, now: Date): Promise<Loaded 
   const canSeeHealth = canSeeSensitive(g.member, HEALTH_KEY, g.unitId);
 
   // ── รอบ 1: สินค้า · การจองที่แสดง (เพดานใน SQL) · ยอดรวมทั้งชุด · รถ · ทรัพยากรของรอบ ──
-  const [product, option, bookings, bookingAgg, pendingBookings, itemAggRaw, paxTypesRaw, runsRaw, usesRaw, paxAll] = await Promise.all([
+  const [product, option, bookings, bookingAgg, pendingBookings, itemAggRaw, paxTypesRaw, runsRaw, usesRaw, paxAll, planRow] = await Promise.all([
     g.db.tripProduct.findFirst({ where: { ...scope, id: dep.productId }, select: { id: true, title: true, crossBorder: true, deepDive: true } }),
     dep.optionId ? g.db.tripOption.findFirst({ where: { ...scope, id: dep.optionId }, select: { name: true } }) : Promise.resolve(null),
     g.db.$queryRawUnsafe<BookingRow[]>(
@@ -198,9 +200,10 @@ async function build(e: Entered, view: ManifestView, now: Date): Promise<Loaded 
       ITEM_GROUP_CAP + 1,
     ),
     g.db.tripPaxType.findMany({ where: { ...scope, productId: dep.productId }, orderBy: [{ sortOrder: "asc" }, { code: "asc" }], take: PAX_TYPE_CAP + 1, select: { id: true, code: true, label: true, sortOrder: true } }),
-    g.db.tripVehicleRun.findMany({ where: { ...scope, departureId: dep.id }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], take: RUN_CAP + 1, select: { id: true, resourceId: true, stops: true, createdAt: true } }),
+    g.db.tripVehicleRun.findMany({ where: { ...scope, departureId: dep.id }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], take: RUN_CAP + 1, select: { id: true, resourceId: true, stops: true, createdAt: true, driverName: true, endPlace: true, endTime: true } }), // TRIPS T1.4b ▸ + คนขับ/ปลายทาง ◂
     g.db.tripResourceUse.findMany({ where: { ...scope, departureId: dep.id, active: true }, orderBy: [{ id: "asc" }], take: RESOURCE_USE_CAP + 1, select: { resourceId: true } }),
     paxAggOfM(e),
+    g.db.tripPickupPlan.findFirst({ where: { ...scope, departureId: dep.id }, select: { version: true, selfStops: true, updatedAt: true } }), // TRIPS T1.4b ▸ ผู้มาเอง ◂
   ]);
   if (!product) return tripsFail("NOT_FOUND");
   // เพดานรอง: อ่านเกิน 1 แถวเพื่อรู้ว่าถูกตัด แล้วรายงานใน totals.cuts (ไม่ตัดเงียบ)
@@ -213,9 +216,10 @@ async function build(e: Entered, view: ManifestView, now: Date): Promise<Loaded 
   const shown = new Set(ids);
   const bookingsTotal = bookingAgg[0]?.n ?? 0;
   const truncated = bookingsTotal > bookings.length;
-  const parsedRuns = runs.map((r) => ({ id: r.id, resourceId: r.resourceId, createdAt: r.createdAt, stops: parseRunStops(r.stops) }));
+  const parsedRuns = runs.map((r) => ({ id: r.id, resourceId: r.resourceId, createdAt: r.createdAt, stops: parseRunStops(r.stops), driverName: r.driverName, endPlace: r.endPlace, endTime: r.endTime }));
+  const selfStops = parseRunStops(planRow?.selfStops); // TRIPS T1.4b ◂
   /** การจองที่ stop อ้างถึงแต่ไม่อยู่ในชุดที่แสดง — ตรวจกับชุด M ทั้งชุดเฉพาะเมื่อรายการถูกตัด (ไม่งั้นจะนับเป็นจุดรับค้างผิด) */
-  const offPage = truncated ? [...new Set(parsedRuns.flatMap((r) => r.stops.map((s) => s.bookingId)).filter((id) => !shown.has(id)))] : [];
+  const offPage = truncated ? [...new Set([...parsedRuns.flatMap((r) => r.stops.map((s) => s.bookingId)), ...selfStops.map((s) => s.bookingId)].filter((id) => !shown.has(id)))] : []; // TRIPS T1.4b ▸ + ผู้มาเอง ◂
   const extraIds = [...new Set(itemAgg.filter((i) => i.kind === "EXTRA" && i.extraId).map((i) => String(i.extraId)))];
   const resourceIds = [...new Set([...parsedRuns.map((r) => r.resourceId), ...uses.map((x) => x.resourceId)])];
   const partyIds = [...new Set(bookings.filter((b) => b.piiPurgedAt === null && b.bookerPartyId).map((b) => String(b.bookerPartyId)))];
@@ -314,10 +318,17 @@ async function build(e: Entered, view: ManifestView, now: Date): Promise<Loaded 
       const mine = r.usable.filter((s) => !stopOf.has(s.bookingId));
       staleStops += r.usable.length - mine.length;
       for (const s of mine) stopOf.set(s.bookingId, { runId: r.id, stop: s });
-      return { id: r.id, resourceId: r.resourceId, createdAt: r.createdAt, stops: mine };
+      return { id: r.id, resourceId: r.resourceId, createdAt: r.createdAt, stops: mine, driverName: r.driverName, endPlace: r.endPlace, endTime: r.endTime };
     })
     .filter((r) => r.stops.length > 0)
     .sort((x, y) => x.stops[0].time.localeCompare(y.stops[0].time) || x.createdAt.getTime() - y.createdAt.getTime() || x.id.localeCompare(y.id));
+  // TRIPS T1.4b ▸ ผู้มาเอง: RUN ชนะ SELF (B-m3) · ซ้ำกับรถ/ไม่อยู่ใน M ⇒ จุดรับค้าง · อยู่นอกหน้าที่แสดง (ถูกตัด) ⇒ ไม่นับค้าง ◂
+  const selfOf = new Map<string, RunStop>();
+  for (const s of selfStops) {
+    if (stopOf.has(s.bookingId)) staleStops++;
+    else if (shown.has(s.bookingId)) selfOf.set(s.bookingId, s);
+    else if (!inMSet.has(s.bookingId)) staleStops++;
+  }
 
   // ── แถวต่อการจอง ──
   const nowMs = now.getTime();
@@ -416,7 +427,7 @@ async function build(e: Entered, view: ManifestView, now: Date): Promise<Loaded 
       if (t.finSize && t.finSize.trim()) add(finCount, t.finSize.trim(), 1);
       else finMissing++;
     }
-    const st = stopOf.get(b.id)?.stop ?? null;
+    const st = stopOf.get(b.id)?.stop ?? selfOf.get(b.id) ?? null; // TRIPS T1.4b ▸ ผู้มาเอง: เวลา/จุดนัดที่ร้านกำหนด ◂
     const purged = b.piiPurgedAt !== null;
     const viaAgent = b.contactRoute === "VIA_AGENT";
     const payable = b.grossSatang - b.discountSatang - b.agentDiscountSatang;
@@ -452,15 +463,18 @@ async function build(e: Entered, view: ManifestView, now: Date): Promise<Loaded 
     for (const s of r.stops) if (route[route.length - 1] !== s.place) route.push(s.place);
     const people = peopleOf(list);
     const vehicleSeats = res?.seats ?? null;
-    return { key: `run:${r.id}`, kind: "RUN", run: { id: r.id, resourceId: r.resourceId, vehicleName: res?.name ?? null, vehicleSeats, driverName: null, route }, people, overSeats: vehicleSeats !== null && people > vehicleSeats, rows: list };
+    const end = r.endPlace !== null || r.endTime !== null ? { place: r.endPlace, time: r.endTime } : null; // TRIPS T1.4b ◂
+    return { key: `run:${r.id}`, kind: "RUN", run: { id: r.id, resourceId: r.resourceId, vehicleName: res?.name ?? null, vehicleSeats, driverName: r.driverName, route, end }, people, overSeats: vehicleSeats !== null && people > vehicleSeats, rows: list };
   });
-  const unassigned = rows.filter((r) => !stopOf.has(r.bookingId));
+  const selfRows = [...selfOf.keys()].map((id) => rowById.get(id)).filter((x): x is ManifestRowVM => !!x); // TRIPS T1.4b ◂
+  const selfPeople = peopleOf(selfRows);
+  const unassigned = rows.filter((r) => !stopOf.has(r.bookingId) && !selfOf.has(r.bookingId));
   const groups: ManifestGroupVM[] =
     view === "booking"
       ? rows.length
         ? [{ key: "all", kind: "ALL", run: null, people: peopleOf(rows), overSeats: false, rows }]
         : []
-      : [...runGroups, ...(unassigned.length ? [{ key: "unassigned", kind: "UNASSIGNED" as const, run: null, people: peopleOf(unassigned), overSeats: false, rows: unassigned }] : [])];
+      : [...runGroups, ...(selfRows.length ? [{ key: "self", kind: "SELF" as const, run: null, people: selfPeople, overSeats: false, rows: selfRows }] : []), ...(unassigned.length ? [{ key: "unassigned", kind: "UNASSIGNED" as const, run: null, people: peopleOf(unassigned), overSeats: false, rows: unassigned }] : [])];
 
   // ── ยอดรวม ──
   const paxTotals = new Map<string, number>();
@@ -481,7 +495,7 @@ async function build(e: Entered, view: ManifestView, now: Date): Promise<Loaded 
   const local = utcToLocal(u.tz, now);
   const vm: ManifestVM = {
     unit: { id: g.unitId, slug: g.unitSlug, name: g.unitName, tz: u.tz, today: local.ymd, nowIso: now.toISOString(), nowLocal: `${local.ymd} ${hhmm(local.minutes)}` },
-    flags: { canSeeMoney, canSeeHealth, canExport: true, canPrint: true, canEditRuns: false, canSend: false },
+    flags: { canSeeMoney, canSeeHealth, canExport: true, canPrint: true, canEditRuns: g.can(DEP_EDIT), canSend: false }, // TRIPS T1.4b ◂
     view,
     departure: {
       id: dep.id,
@@ -513,7 +527,7 @@ async function build(e: Entered, view: ManifestView, now: Date): Promise<Loaded 
       healthMissing: partial ? null : healthMissing,
       outstandingSatang: canSeeMoney ? Number(bookingAgg[0]?.outstanding ?? 0) : null,
       agentCollectBookings: canSeeMoney ? (bookingAgg[0]?.agentCollect ?? 0) : null,
-      pickup: { assignedPeople, vehicles: runGroups.length, unassignedPeople: Math.max(0, people - assignedPeople), staleStops },
+      pickup: { assignedPeople, vehicles: runGroups.length, unassignedPeople: Math.max(0, people - assignedPeople - selfPeople), staleStops, selfPeople }, // TRIPS T1.4b ▸ + ผู้มาเอง ◂
       pendingBookings,
       cuts,
     },
@@ -524,6 +538,8 @@ async function build(e: Entered, view: ManifestView, now: Date): Promise<Loaded 
       meals: { travellers: people, guides: guides.length },
     },
     groups,
+    reminder: reminderOfDep(u.tz, e.localDate, now), // TRIPS T1.4b ◂
+    plan: planRow ? { version: planRow.version, savedAt: new Date(planRow.updatedAt).toISOString() } : null,
     bookingsTotal,
     bookingsShown: bookings.length,
     bookingCap: TRIPS_MANIFEST_BOOKING_CAP,
@@ -534,6 +550,12 @@ async function build(e: Entered, view: ManifestView, now: Date): Promise<Loaded 
     paxTruncated,
   };
   return { vm };
+}
+
+// TRIPS T1.4b ▸ เวลาข้อความเตือนวันก่อนเดินทาง (notify-core.reminderWindow) — ตัวแก้แผนรถใช้ค่าเดียวกัน ◂
+function reminderOfDep(tz: string, localDate: string, now: Date): { windowFrom: string; started: boolean } {
+  const from = reminderWindow(localDate, tz).from;
+  return { windowFrom: from.toISOString(), started: now.getTime() >= from.getTime() };
 }
 
 /** ใบรายชื่อของรอบ — 2 มุมมอง: ตามรถรับส่ง (ปริยาย) · ตามการจอง · อ่านอย่างเดียว */
@@ -581,7 +603,7 @@ export async function exportManifestCsv(ctx: TripsScreenCtx, input: unknown, opt
     // แต่ละบรรทัดจำว่าเป็นของการจองใด และเป็นแถวผู้เดินทางจริงหรือไม่ (ใช้นับในบรรทัดแจ้งเมื่อไฟล์ถูกตัด)
     const lines: { bookingId: string; traveller: boolean; cells: (string | number | null)[] }[] = [];
     for (const grp of vm.groups) {
-      const groupName = grp.run ? (grp.run.vehicleName ?? M.group.vehicleRemoved) : M.group.unassigned;
+      const groupName = grp.run ? (grp.run.vehicleName ?? M.group.vehicleRemoved) : grp.kind === "SELF" ? M.group.self : M.group.unassigned; // TRIPS T1.4b ▸ ผู้มาเอง ◂
       for (const row of grp.rows) {
         const lead = [groupName, row.pickup.time, row.pickup.place, row.code, row.bookerPurged ? null : row.bookerName, word(channels, row.channel)];
         const live = row.travellers.filter((t) => !t.purged);

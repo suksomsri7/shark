@@ -60,6 +60,7 @@ import {
   BOOKING_TR_0142,
   DEPARTURE_RACHA_1114,
   // ── /T0.6 booking ──
+  SHOP_RUNS, // ── T1.4b runs ──
 } from "./trips-fixture.mjs";
 
 const TRIPS_EXPECTED_PATH = "scripts/trips-expected.json";
@@ -704,6 +705,150 @@ console.log(`T0.3: รอบ ${Object.keys(tripsDepartures.departureIds).length}
   }
 }
 // ── /T0.6 booking ──
+// ── T1.4b runs ──
+const runsExpected: Record<string, unknown> = {};
+// TRIPS T1.4b ▸ ตัวอย่าง ก ของใบ ในร้าน seed แยก SHOP_RUNS (มติผู้คุมรอบ 4 · รูปแบบ SHOP_KATA): ร้าน · หน่วย TRIPS · เจ้าของ · ผู้จอง 3 · แม่แบบร้านดำน้ำ ·
+//   สินค้าราชา (ร่วมกลุ่ม · ราคาผู้ใหญ่) · โซนในเขต + มาเอง · รถตู้ 1 · รอบ 5 ธ.ค. · การจองตรง 3 (โซนเก็บบนการจอง) · แผนผ่าน saveVehiclePlan ◂
+//   ทุกขั้นผ่าน facade ด้วยเจ้าของร้าน · รันซ้ำ: อ่านเทียบก่อน · การจองหาด้วยผู้จอง (id ตายตัว) + รอบ (ไม่พึ่งรูปคีย์ตะกร้า · NIT-5) · แผน = คีย์เดิมเนื้อเดิม ⇒ replayed (ไม่เขียน) · มีคนแก้แล้ว (STALE) ⇒ ไม่ทับ
+//   ร้าน seed ร่วม andaman-dive ไม่ถูกแตะ (แถวที่ seed รอบก่อนเคยเพิ่มไว้ลบด้วย scripts/unseed-trips-t14b-andaman.mts)
+{
+  const S = SHOP_RUNS;
+  const R = S.runs;
+  const unitId = S.units.trips.id;
+  await ensureTenant(S.tenant);
+  await ensureUnit(S.tenant.id, S.units.trips);
+  for (const u of S.users) await ensureUser(S.tenant.id, u);
+  await ensureParties(S.tenant.id, S.parties);
+  const owner = S.users[0];
+  await ensureTripsTemplate(S.tenant.id, unitId, owner, D.template);
+  const ctx = { tenantId: S.tenant.id, actorUserId: owner.userId };
+  const opts = { now: new Date(TRIPS_AS_OF) };
+  const sctx = { tenantId: S.tenant.id, unitId, channel: "COUNTER" as const, actor: { kind: "STAFF" as const, userId: owner.userId }, now: new Date(TRIPS_AS_OF), locale: "th" as const };
+  // 1) สินค้า (รูปเดียวกับราชาของร้าน seed ร่วม · ตัวเลือกร่วมกลุ่มอย่างเดียว · ไม่มีรายการเสริม)
+  const base = TRIPS_SEED_PRODUCTS.find((x) => x.key === "racha");
+  if (!base) throw new Error("seed T1.4b: ไม่มีสินค้าราชาในฟิกซ์เจอร์");
+  const [sh, sm] = S.product.start.split(":").map(Number);
+  const [eh, em] = S.product.end.split(":").map(Number);
+  const sp: SeedProduct = {
+    ...base,
+    slug: S.product.slug,
+    title: S.product.title,
+    meeting: S.product.meeting,
+    options: [{ name: S.product.option, durationMin: eh * 60 + em - (sh * 60 + sm), nights: null, active: true }],
+    extras: [],
+  };
+  const productId = await ensureTripProduct(ctx, unitId, sp);
+  const pr = await trips.getProductBySlug(ctx, { unitId, slug: sp.slug });
+  if (!pr.ok) throw new Error(`seed T1.4b getProductBySlug: ${pr.code}`);
+  const adultPt = pr.product.paxTypes.find((x) => x.code === "ADULT")?.id;
+  const childPt = pr.product.paxTypes.find((x) => x.code === "CHILD")?.id;
+  const joinOpt = pr.product.options.find((o) => o.name.th === S.product.option.th)?.id;
+  if (!adultPt || !childPt || !joinOpt) throw new Error("seed T1.4b: สินค้าไม่มีประเภทผู้ใหญ่/เด็ก/ตัวเลือกร่วมกลุ่ม");
+  // 2) ราคาปลีกผู้ใหญ่ (เด็กคิดจากค่าตั้งของแม่แบบตอน quote)
+  const pl = await trips.listPrices(sctx, { productId });
+  if (!pl.ok) throw new Error(`seed T1.4b listPrices: ${pl.code} ${pl.messageTh}`);
+  const adultPrice = pl.value.find((p) => p.paxTypeId === adultPt && p.optionId === null && p.seasonId === null && p.departureId === null && p.weekdayMask === null && p.bookFrom === null && p.travelFrom === null);
+  if (!adultPrice || adultPrice.amountMinor !== S.product.adultSatang || adultPrice.currency !== "THB") {
+    bump(adultPrice ? updated : created, "tripPrice");
+    const r = await trips.setPrice(sctx, { productId, paxTypeId: adultPt, currency: "THB", amountMinor: S.product.adultSatang });
+    if (!r.ok) throw new Error(`seed T1.4b setPrice: ${r.code} ${r.messageTh}`);
+  }
+  // 3) โซนรับส่ง (จับคู่ด้วยชื่อไทย)
+  const zl = await trips.listPickupZones(ctx, { unitId, includeInactive: true });
+  if (!zl.ok) throw new Error(`seed T1.4b listPickupZones: ${zl.code}`);
+  for (const want of S.zones) {
+    const cur = zl.items.find((z) => z.name.th === want.name.th);
+    if (!cur) {
+      bump(created, "tripPickupZone");
+      const r = await trips.createPickupZone(ctx, { unitId, ...want });
+      if (!r.ok) throw new Error(`seed T1.4b createPickupZone ${want.name.th}: ${r.code} ${r.message}`);
+    } else if (!cur.active) {
+      bump(updated, "tripPickupZoneActive");
+      const r = await trips.setPickupZoneActive(ctx, { unitId, zoneId: cur.id, active: true });
+      if (!r.ok) throw new Error(`seed T1.4b setPickupZoneActive ${want.name.th}: ${r.code}`);
+    }
+  }
+  const zones = await trips.listPickupZones(ctx, { unitId });
+  if (!zones.ok) throw new Error(`seed T1.4b listPickupZones: ${zones.code}`);
+  const zoneId = (th: string) => zones.items.find((z) => z.name.th === th && z.active)?.id;
+  // 4) รถตู้ 1 คัน (ไม่ตั้งที่นั่ง — OQ-B7)
+  const rl = await trips.listResources(ctx, { unitId, includeInactive: true });
+  if (!rl.ok) throw new Error(`seed T1.4b listResources: ${rl.code}`);
+  const van = rl.items.find((x) => x.kind === S.van.kind && x.name === S.van.name);
+  let vanId = van?.id;
+  if (!van) {
+    bump(created, "tripResource");
+    const r = await trips.createResource(ctx, { unitId, kind: S.van.kind, name: S.van.name, seats: S.van.seats });
+    if (!r.ok) throw new Error(`seed T1.4b createResource: ${r.code} ${r.message}`);
+    vanId = r.id;
+  } else if (!van.active) {
+    bump(updated, "tripResourceActive");
+    const r = await trips.setResourceActive(ctx, { unitId, resourceId: van.id, active: true }, opts);
+    if (!r.ok) throw new Error(`seed T1.4b setResourceActive: ${r.code}`);
+  }
+  if (!vanId) throw new Error("seed T1.4b: ไม่มีรถตู้");
+  // 5) รอบราชา 5 ธ.ค.
+  const found = await trips.listDepartures(ctx, { unitId, from: R.date, to: R.date, productId }, opts);
+  if (!found.ok) throw new Error(`seed T1.4b listDepartures: ${found.code}`);
+  let depId = found.items.find((d) => d.optionId === joinOpt)?.id;
+  if (!depId) {
+    const c = await trips.createDeparture(ctx, { unitId, productId, optionId: joinOpt, localDate: R.date, departTimeMin: sh * 60 + sm, capacity: S.product.capacity }, opts);
+    if (!c.ok) throw new Error(`seed T1.4b createDeparture: ${c.code} ${c.message}`);
+    depId = c.id;
+    bump(created, "tripDeparture");
+  }
+  // 6) การจองตรง 3 รายการ (COUNTER · PAY_LATER · โซนที่เลือกเก็บบนการจอง)
+  const bookingIds: Record<string, string> = {};
+  for (const bk of R.bookings) {
+    const findBooking = async () =>
+      (await prisma.tripBooking.findFirst({ where: { tenantId: S.tenant.id, unitId, departureId: depId, bookerPartyId: bk.partyId }, orderBy: { createdAt: "asc" }, select: { id: true } }))?.id ?? null;
+    let id = await findBooking();
+    if (!id) {
+      const zone = zoneId(bk.zone);
+      if (!zone) throw new Error(`seed T1.4b: ไม่มีโซน ${bk.zone}`);
+      const line = {
+        productKind: "TRIP" as const,
+        unitId,
+        productId,
+        slotId: depId,
+        optionId: joinOpt,
+        pax: [{ paxTypeId: adultPt, qty: bk.adults }, ...(bk.children > 0 ? [{ paxTypeId: childPt, qty: bk.children }] : [])],
+        extras: [],
+        pickupZoneId: zone,
+      };
+      const q = await trips.quoteTrips(sctx, { lines: [line] });
+      if (!q.ok) throw new Error(`seed T1.4b quote ${bk.key}: ${q.code} ${q.messageTh}`);
+      const r = await trips.bookTripsNow(
+        sctx,
+        { quote: { lines: [line] }, quoteId: q.value.quoteId, quoteExpiresAt: q.value.expiresAt, idempotencyKey: `seed-t14b-${bk.key}`, booker: { name: bk.customer, partyId: bk.partyId }, pay: { method: "PAY_LATER" } },
+        {},
+      );
+      if (!r.ok) throw new Error(`seed T1.4b bookTripsNow ${bk.key}: ${r.code} ${r.messageTh} ${JSON.stringify(r.details ?? {})}`);
+      bump(created, "tripBooking");
+      id = await findBooking();
+    }
+    if (!id) throw new Error(`seed T1.4b: หาการจอง ${bk.key} ไม่พบหลังจอง`);
+    bookingIds[bk.key] = id;
+  }
+  // 7) แผนรถ (คีย์คงที่ · expectedVersion 0)
+  const plan = await trips.saveVehiclePlan(
+    ctx,
+    {
+      unitId,
+      departureId: depId,
+      expectedVersion: 0,
+      idempotencyKey: R.idempotencyKey,
+      runs: [{ resourceId: vanId, driverName: R.driverName, endPlace: R.endPlace, endTime: R.endTime, stops: [{ bookingId: bookingIds[R.stop.booking], place: R.stop.place, note: R.stop.note, time: R.stop.time }] }],
+      self: R.self.bookings.map((k) => ({ bookingId: bookingIds[k], place: R.self.place, note: null, time: R.self.time })),
+    },
+    opts,
+  );
+  if (plan.ok && !plan.replayed) bump(created, "tripPickupPlan");
+  else if (!plan.ok && plan.code !== "STALE") throw new Error(`seed T1.4b saveVehiclePlan: ${plan.code} ${plan.reason ?? ""} ${plan.message}`);
+  console.log(`T1.4b: ร้าน ${S.tenant.slug} · รอบ ${R.date} · แผนรถ ${plan.ok ? (plan.replayed ? "มีแล้ว (replayed)" : `v${plan.version}`) : "มีคนแก้แล้ว (ไม่ทับ)"}`);
+  Object.assign(runsExpected, { tenantId: S.tenant.id, slug: S.tenant.slug, unitId, departureId: depId, productId, vanId, bookingIds, userIds: Object.fromEntries(S.users.map((u) => [u.key, u.userId])) });
+}
+// ── /T1.4b runs ──
 
 // ── T1.9 setup ── ร้านดำน้ำกะตะ (ใบ T1.9 §8.4 · ค่าใน trips-fixture SHOP_KATA): ร้าน · หน่วย TRIPS 2 · ผู้ใช้ 5 บทบาท
 //   หน่วย setup ว่าง (ไม่ใช้แม่แบบ · ไม่มีสินค้า) · หน่วย legacy มีสินค้า DRAFT 1 ตัว ผ่าน facade trips (เจ้าของร้าน) · รันซ้ำ = อ่านเทียบ ไม่เขียน
@@ -775,6 +920,9 @@ Object.assign(expected.dive, { departures: tripsDepartures.departureIds });
 // ── T1.9 setup ── id ของร้านดำน้ำกะตะ (ฉากภาพ T1.9b) ◂
 Object.assign(expected, { kata: { tenantId: K.tenant.id, slug: K.tenant.slug, setupUnitId: K.units.setup.id, legacyUnitId: K.units.legacy.id, userIds: Object.fromEntries(K.users.map((u) => [u.key, u.userId])) } });
 // ── /T1.9 setup ──
+// ── T1.4b runs ── id ของร้านจัดรถ (ฉากภาพ T1.4b รอบ b) ◂
+Object.assign(expected, { runs: runsExpected });
+// ── /T1.4b runs ──
 writeFileSync(TRIPS_EXPECTED_PATH, JSON.stringify(expected, null, 2) + "\n");
 
 const wrote = has(created) || has(updated);

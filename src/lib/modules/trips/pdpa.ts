@@ -20,6 +20,7 @@ import type { SellResult } from "@/lib/core/sellable";
 import { resolveSettings } from "@/lib/core/settings";
 import type { DeleteDeps } from "@/lib/storage/service";
 import { normalizeTimezone } from "./departures-core";
+import { scrubPickupStopsOfBookingInTx } from "./vehicle-plan"; // TRIPS T1.4b ▸ MJ-8 ◂
 import {
   A,
   KEY_MISSING,
@@ -103,6 +104,11 @@ const PENDING_DOC = Prisma.sql`"deletedAt" IS NOT NULL AND ("consent"->'objDel')
  * คงไว้: id · bookingId · itemId · isMinor · formStatus · waiverSignedAt · checkinAt · createdAt
  */
 async function erasePassengerInTx(tx: Prisma.TransactionClient, u: Unit, who: Who, passengerId: string, now: Date): Promise<{ id: string; fileId: string }[]> {
+  // TRIPS T1.4b ▸ m2: ผู้ลบของการจองเดียวกันเข้าทีละคน (advisory ต่อการจอง ก่อนล็อกแถวผู้เดินทาง) ⇒ คิวรีนับ "เหลือกี่คน" ข้างล่างเห็นของคนก่อนเสมอ
+  //   ลำดับทุกเส้น: การจอง (retention) → advisory erase → ผู้เดินทาง → advisory trips.runs ⇒ ไม่มีวง ◂
+  const own = await tx.$queryRaw<{ bookingId: string }[]>`
+    SELECT "bookingId" FROM "TripPassenger" WHERE "id" = ${passengerId} AND "tenantId" = ${u.tenantId} AND "unitId" = ${u.unitId}`;
+  if (own[0]) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('trips.pdpa.erase'), hashtext(${own[0].bookingId}))`;
   const L = await loadPax(tx, u.tenantId, u.unitId, passengerId, "UPDATE");
   if (!L) return [];
   const a = parseAnswers(L.answers);
@@ -115,6 +121,11 @@ async function erasePassengerInTx(tx: Prisma.TransactionClient, u: Unit, who: Wh
     WHERE "id" = ${L.id} AND "tenantId" = ${u.tenantId} AND "unitId" = ${u.unitId} AND COALESCE(("answers"->>'rev')::int, 0) = ${a.rev}
     RETURNING "id"`;
   if (done.length !== 1) return abort("STATE_CONFLICT", { rev: a.rev });
+  // TRIPS T1.4b ▸ MJ-8: ผู้เดินทางทุกคนของการจองถูกลบทั้งคนแล้ว ⇒ ล้างชื่อที่รับ/หมายเหตุของการจองนี้ในแผนรถ (ธุรกรรมเดียวกัน) ◂
+  const left = await tx.$queryRaw<{ n: number }[]>`
+    SELECT count(*)::int AS "n" FROM "TripPassenger" WHERE "bookingId" = ${L.bookingId} AND "tenantId" = ${u.tenantId} AND "unitId" = ${u.unitId}
+      AND NOT (COALESCE("answers"->'purged'->'stages', '[]'::jsonb) ? 'ALL')`;
+  if ((left[0]?.n ?? 1) === 0) await scrubPickupStopsOfBookingInTx(tx, u, L.bookingId);
   const live = await tx.$queryRaw<{ id: string }[]>`
     SELECT "id" FROM "TripDocument" WHERE "tenantId" = ${u.tenantId} AND "unitId" = ${u.unitId} AND "passengerId" = ${L.id} AND "deletedAt" IS NULL`;
   const marked = await markDocsDeletedInTx(tx, u, who, live.map((d) => d.id), L.bookingId, now, "ERASE", false);
@@ -522,6 +533,7 @@ export async function purgeTripPersonalDataForUnit(i: { tenantId: string; unitId
           await auditTx(tx, u, SYSTEM, A.bookingPiiPurged, "TripBooking", b.id, { bookingId: b.id, passengers: pax.length });
           // r4 F1: ไม่มีผู้เดินทาง (กรณีปกติของการถือที่หมดเวลา) ⇒ ไม่มีอะไรค้าง ⇒ event BOOKER ในธุรกรรมเดียวกับการตัดผู้จอง
           if (!pax.length) await emitTx(tx, u, [purgedEvt(`booking:${b.id}`, b.id, null, "BOOKER")]);
+          if (!pax.length) await scrubPickupStopsOfBookingInTx(tx, u, b.id); // TRIPS T1.4b ▸ MJ-8 (มีผู้เดินทาง ⇒ erasePassengerInTx ล้างให้แล้ว) ◂
           return { n: 1, docs, pax: pax.map((x) => x.id) };
         });
         if (!r.ok) {
