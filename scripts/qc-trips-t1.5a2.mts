@@ -7,6 +7,8 @@
 // กลุ่ม: PC ตัวควบคุม · P0 ของเดิมไม่เปลี่ยนทุกสตางค์ (เขียวตั้งแต่รอบ 0) · EX เลขคิดมือ §7 + 4ง + VAT 4 แบบ · ID idempotency/ชนกัน · NS ไม่มา/แก้ไม่มา
 //   RF คำขอคืนเงินกั้น · LT ขายหลังปิด · AU งานอัตโนมัติ · PY รับเงินหลังเดินทาง · AR ลูกหนี้หลังเดินทาง · CM ค่าคอมฯ · EV event · PM สิทธิ์
 //   LK ลำดับล็อก (ยิงพร้อมกันจริง) · NA ไม่มีบัญชี V2/จ่าย/WHT · TD tender NONE · Z ปิดท้าย
+//   RV (ORACLE-EDIT T1.5a2 รอบตรวจซ้ำ): มติรอบ 4 ข้อ 1/5/6 · MN-10 · MJ-1 × a2 · เงินหลังปิด · ตัวอ่านเงินไม่นับแถวรับรู้/RETAINED · HOLD กลายเป็นขาย · migration t15b · ตัวเขียนคอมฯ
+//   + ORACLE-EDIT ฟิกซ์เจอร์ EX-1 (ค่าอุทยานเด็ก) · EX-4 (balanceDueDaysBefore) · EV-1 (ตรวจทะเบียนจากค่าจริง) · V2 ยกเว้นการจองที่ข้อสอบทำ snapshot เสียเอง
 //   ของยังไม่มี ⇒ ทุกข้อของกลุ่มแดง "ยังไม่สร้าง (not built)" · PC/P0/-X ล้ม ⇒ broken · ผลรอบ 0 ที่ถูก: PC + P0 (+ TD-1/TD-2) เขียว · ที่เหลือยังไม่สร้าง · พัง 0
 //
 // ═══ สัญญาชื่อ (ใบไม่ได้ตั้งรูปเรียก ⇒ ผู้เขียนข้อสอบตั้ง · ผู้คุมประสานกับชุด a1) ═══
@@ -256,7 +258,7 @@ const fpDiff = (a: Record<string, string>, b: Record<string, string>) => Object.
 // V7 event trips.booking.travelled ≤ 1 ต่อการจอง · V8 TRAVELLED/NO_SHOW ต้องมีแถวปิดของรอบ · V9 แถวปิด noShowFixUntil = closedAt + 48 ชม.
 const INV_PARTS: string[] = [
   `SELECT 'V1 '||e.id AS v FROM "TripMoneyEvent" e JOIN "TripBooking" b ON b.id = e."bookingId" WHERE e."tenantId" = ANY($1::text[]) AND e.kind = 'REVENUE_RECOGNISED' AND (e.tender <> 'NONE' OR e."postingStatus" <> 'UNPOSTED' OR e."passThroughSatang" <> 0 OR e."accountDocId" IS NOT NULL OR e."accountEntryId" IS NOT NULL OR e."idempotencyKey" <> 'trips-rev:'||e."bookingId" OR b.status <> 'TRAVELLED')`,
-  `SELECT 'V2 '||b.id AS v FROM "TripBooking" b WHERE b."tenantId" = ANY($1::text[]) AND b.status = 'TRAVELLED' AND (b."accountingState" <> 'RECOGNISED' OR (SELECT count(*) FROM "TripMoneyEvent" e WHERE e."bookingId" = b.id AND e.kind = 'REVENUE_RECOGNISED') <> 1)`,
+  `SELECT 'V2 '||b.id AS v FROM "TripBooking" b WHERE b."tenantId" = ANY($1::text[]) AND b.status = 'TRAVELLED' /*V2X*/ AND (b."accountingState" <> 'RECOGNISED' OR (SELECT count(*) FROM "TripMoneyEvent" e WHERE e."bookingId" = b.id AND e.kind = 'REVENUE_RECOGNISED') <> 1)`,
   `SELECT 'V3 '||e.id AS v FROM "TripMoneyEvent" e JOIN "TripBooking" b ON b.id = e."bookingId" WHERE e."tenantId" = ANY($1::text[]) AND e."idempotencyKey" LIKE 'trips-ns:%' AND (e.kind <> 'RETAINED' OR b.status <> 'NO_SHOW' OR b."accountingState" <> 'RECOGNISED' OR e."postingStatus" <> 'UNPOSTED' OR e."accountDocId" IS NOT NULL)`,
   `SELECT 'V4 '||c.id AS v FROM "AgentCommission" c WHERE c."tenantId" = ANY($1::text[]) AND c.status = 'EARNED' AND (c."earnedSatang" IS NULL OR c."earnedAt" IS NULL OR c."earnedSatang" < 0 OR c."earnedSatang" > c."commissionSatang" OR c."earnedVatSatang" IS NULL OR c."earnedVatSatang" < 0 OR c."earnedVatSatang" > c."vatSatang")`,
   `SELECT 'V5 '||b.id AS v FROM "TripBooking" b WHERE b."tenantId" = ANY($1::text[]) AND b.status = 'NO_SHOW' AND b."checkedInPax" >= 1`,
@@ -264,8 +266,13 @@ const INV_PARTS: string[] = [
   `SELECT 'V8 '||b.id AS v FROM "TripBooking" b WHERE b."tenantId" = ANY($1::text[]) AND b.status IN ('TRAVELLED', 'NO_SHOW') AND NOT EXISTS (SELECT 1 FROM "TripDepartureClose" c WHERE c."departureId" = b."departureId")`,
   `SELECT 'V9 '||c.id AS v FROM "TripDepartureClose" c WHERE c."tenantId" = ANY($1::text[]) AND c."noShowFixUntil" <> c."closedAt" + interval '${X19H} hours'`,
 ];
-async function invRun(tids: string[], client: pg.Pool | pg.PoolClient = pool, parts = INV_PARTS): Promise<string[]> {
+/** ORACLE-EDIT T1.5a2 (รอบตรวจซ้ำ · มติรอบ 4 ข้อ 5): การจองที่ข้อสอบทำ snapshot ราคาเสียเอง (RV-3/RV-4) — มติให้ "ปิดสถานะตามปกติ" แต่ใบไม่ได้บอกว่าแถวรับรู้ต้องมีไหม (คิดยอดไม่ได้)
+ *  ⇒ ยกเว้นเฉพาะ id เหล่านี้จาก V2 (ส่วน "แถวรับรู้ 1 แถวพอดี" · จุดกำกวมรายงานผู้คุม) · V1/V3–V9 ยังครอบ */
+const V2_EXEMPT: string[] = [];
+async function invRun(tids: string[], client: pg.Pool | pg.PoolClient = pool, parts0 = INV_PARTS): Promise<string[]> {
   const out: string[] = [];
+  const ex = V2_EXEMPT.filter((x) => /^[A-Za-z0-9_-]+$/.test(x));
+  const parts = parts0.map((p) => p.replace("/*V2X*/", ex.length ? `AND b.id NOT IN (${ex.map((x) => `'${x}'`).join(", ")})` : ""));
   for (const p of parts) {
     if (client === pool) { try { for (const r of (await pool.query(p + " LIMIT 50", [tids])).rows as Rec[]) out.push(String(r.v)); } catch { /* ส่วนนี้ยังไม่มีตาราง */ } }
     else { await client.query("SAVEPOINT inv"); try { for (const r of (await client.query(p + " LIMIT 50", [tids])).rows as Rec[]) out.push(String(r.v)); await client.query("RELEASE SAVEPOINT inv"); } catch { await client.query("ROLLBACK TO SAVEPOINT inv"); } }
@@ -356,13 +363,15 @@ try {
     await insertRow("Membership", { id: rid("mb"), userId: u, tenantId: tenant, role, unitAccess: JSON.stringify(unitAccess), permissions: JSON.stringify(perms), acceptedAt: new Date(), updatedAt: new Date() });
     USR[k] = u; return u;
   };
-  const mkProd = async (k: string, tenantId: string, unitId: string, o: { ext?: { price: number; commissionable?: boolean } } = {}) => {
+  // ORACLE-EDIT T1.5a2 (รอบตรวจซ้ำ · EX-1 ข้ออ้างผู้สร้างจริง): ค่าอุทยาน PER_PAX ไม่มี paxPrices ⇒ pricing-core.ts:703 คิด totalPax × priceMinor (เด็กโดน 60,000)
+  //   ⇒ ฟิกซ์เจอร์ (ไม่ใช่ค่าคาด) ต้องเป็นค่าอุทยานต่อประเภทคนตามตัวอย่างใบ §7 กรณี 1 (ผู้ใหญ่ 60,000 · เด็ก 30,000) — o.parkByPax ใส่ paxPrices (ใช้เฉพาะสินค้า H2 · สินค้าผู้ใหญ่ล้วนผลเท่าเดิม)
+  const mkProd = async (k: string, tenantId: string, unitId: string, o: { ext?: { price: number; commissionable?: boolean }; parkByPax?: boolean } = {}) => {
     const id = rid(`p${k}`), opt = rid(`o${k}`), slug = `t15a2qc-${k}-${STAMP}`.toLowerCase().replace(/[^a-z0-9-]/g, "");
     await insertRow("TripProduct", { id, tenantId, unitId, slug, productType: "TOUR", sourceKind: "OWN", status: "ACTIVE", title: JSON.stringify({ th: `ทดสอบ ${k}`, en: `Test ${k}` }), body: "{}", currency: "THB", deepDive: false, crossBorder: false, publishedAt: new Date("2026-10-01T00:00:00Z"), updatedAt: new Date() });
     await insertRow("TripOption", { id: opt, tenantId, unitId, productId: id, name: JSON.stringify({ th: "ร่วมกลุ่ม", en: "Join-in" }), durationMin: 480, sortOrder: 1, active: true, updatedAt: new Date() });
     const pt: Record<string, string> = {};
     for (const [i, code] of ["ADULT", "CHILD", "INFANT"].entries()) pt[code] = await insertRow("TripPaxType", { id: rid(`pt${code}`), tenantId, unitId, productId: id, code, label: JSON.stringify({ th: code, en: code }), ageMin: code === "CHILD" ? 4 : code === "ADULT" ? 12 : null, ageMax: code === "CHILD" ? 11 : code === "INFANT" ? 3 : null, countsTowardCapacity: code !== "INFANT", sortOrder: i, active: true, updatedAt: new Date() });
-    await insertRow("TripExtra", { id: rid("xpark"), tenantId, unitId, productId: id, kind: "PARK_FEE", basis: "PER_PAX", mandatory: true, priceMinor: PARK_ADULT, currency: "THB", commissionable: false, discountable: false, passThrough: true, taxKind: "NONE", name: JSON.stringify({ th: "ค่าอุทยาน", en: "Park fee" }), active: true, sortOrder: 0, updatedAt: new Date() });
+    await insertRow("TripExtra", { id: rid("xpark"), tenantId, unitId, productId: id, kind: "PARK_FEE", basis: "PER_PAX", mandatory: true, priceMinor: PARK_ADULT, ...(o.parkByPax ? { paxPrices: { ADULT: PARK_ADULT, CHILD: PARK_CHILD } } : {}), currency: "THB", commissionable: false, discountable: false, passThrough: true, taxKind: "NONE", name: JSON.stringify({ th: "ค่าอุทยาน", en: "Park fee" }), active: true, sortOrder: 0, updatedAt: new Date() });
     const ext = o.ext ? await insertRow("TripExtra", { id: rid("xext"), tenantId, unitId, productId: id, kind: "EQUIPMENT", basis: "PER_BOOKING", mandatory: false, priceMinor: o.ext.price, currency: "THB", commissionable: o.ext.commissionable ?? true, discountable: true, passThrough: false, taxKind: "VAT7", name: JSON.stringify({ th: "อุปกรณ์เสริม", en: "Extra" }), active: true, sortOrder: 1, updatedAt: new Date() }) : null;
     for (const [code, amt] of [["ADULT", ADULT], ["CHILD", CHILD], ["INFANT", 0]] as const) await insertRow("TripPrice", { id: rid("pr"), tenantId, unitId, productId: id, optionId: null, paxTypeId: pt[code], cabinTypeId: null, seasonId: null, departureId: null, currency: "THB", amountMinor: amt, weekdayMask: null, priority: 0, updatedAt: new Date() });
     PRD[k] = { id, opt, unit: unitId, tenant: tenantId, slug, pt, ext };
@@ -372,11 +381,11 @@ try {
   const agentSet = (acc: string, k: string, value: unknown): Rec => ({ key: k, scope: "AGENT", scopeId: acc, value });
   const capOf = (acc: string, capPct: number) => agentSet(acc, "agency.comm.discountFromCommission", { enabled: true, capPct });
   const credit = (a: string) => [agentSet(a, "agency.money.paymentMethod", "CREDIT"), agentSet(a, "agency.money.creditLimit", 2_000_000_000), agentSet(a, "agency.money.overLimitAction", "BLOCK_NEW")];
-  const mkAcc = async (k: string, tenant: string, unitIds: string[]) => {
+  const mkAcc = async (k: string, tenant: string, unitIds: string[], vatRegistered = false) => {
     const identityId = rid(`i${k}`); const AL = "23456789ABCDEFGHJKMNPQRSTVWXYZ";
     await insertRow("AgentIdentity", { id: identityId, displayName: `${IDN_MARK} ${k} ${STAMP}`, publicCode: `AG-${Array.from(randomBytes(6)).map((b) => AL[b % AL.length]).join("")}`, status: "ACTIVE", updatedAt: new Date() });
     const id = rid(`acc${k}`);
-    await insertRow("AgentAccount", { id, tenantId: tenant, identityId, kind: "AGENT", code: `Q${k}${hex(2)}`.toUpperCase().slice(0, 20), status: "ACTIVE", tierId: TIER[tenant] ?? null, partyId: rid("party"), unitIds, legalName: `${IDN_MARK} บจก. ${k}`, payeeType: "TH_JURISTIC", country: "TH", approvedAt: new Date(), updatedAt: new Date() });
+    await insertRow("AgentAccount", { id, tenantId: tenant, identityId, kind: "AGENT", code: `Q${k}${hex(2)}`.toUpperCase().slice(0, 20), status: "ACTIVE", tierId: TIER[tenant] ?? null, partyId: rid("party"), unitIds, legalName: `${IDN_MARK} บจก. ${k}`, payeeType: "TH_JURISTIC", country: "TH", ...(vatRegistered ? { vatRegistered: true } : {}), approvedAt: new Date(), updatedAt: new Date() });
     await insertRow("AgentBalance", { agentAccountId: id, tenantId: tenant, updatedAt: new Date() });
     ACC[k] = id; IDN[k] = identityId; return id;
   };
@@ -400,16 +409,20 @@ try {
     }
     try { await setV(tA, [uSet(uX, "trips.tax.priceIncludesVat", false)]); } catch (e) { FX_WARN.push(`uX ราคาไม่รวม VAT: ${errMsg(e)}`); }
     try { await setV(tA, [uSet(uD, "trips.pay.depositBase", "TRIP_ONLY")]); } catch (e) { FX_WARN.push(`uD มัดจำ TRIP_ONLY: ${errMsg(e)}`); }
+    // ORACLE-EDIT T1.5a2 (รอบตรวจซ้ำ · EX-4 ข้ออ้างผู้สร้างจริง): งวดมัดจำแยกเมื่อมี trips.pay.balanceDueDaysBefore และวันครบหลังวันจองเท่านั้น (pricing-core.ts:1144)
+    //   ฟิกซ์เจอร์ไม่ได้ตั้ง ⇒ งวดเดียว 1,230,000 · ตั้ง 20 วัน (ครบ ก.พ. 2027 > วันจอง พ.ย. 2026) ⇒ งวด [315,000 · 915,000] ตามใบ §7 กรณี 4ก · ค่าคาดไม่แตะ
+    try { await setV(tA, [uSet(uD, "trips.pay.balanceDueDaysBefore", 20)]); } catch (e) { FX_WARN.push(`uD balanceDueDaysBefore: ${errMsg(e)}`); }
     try { await setV(tA, [uSet(uE, "trips.tax.vatRate", { mode: "EXEMPT_81_1_N", rateBp: 700 })]); } catch (e) { FX_WARN.push(`uE ยกเว้น VAT: ${errMsg(e)}`); }
-    await mkProd("A", tA, uA); await mkProd("H2", tA, uA, { ext: { price: EXT50 } }); await mkProd("A2", tA, uA2); await mkProd("N", tA, uN); await mkProd("X", tA, uX); await mkProd("E", tA, uE, { ext: { price: CAMERA } });
+    await mkProd("A", tA, uA); await mkProd("H2", tA, uA, { ext: { price: EXT50 }, parkByPax: true }); /* ORACLE-EDIT T1.5a2: parkByPax (EX-1) */ await mkProd("A2", tA, uA2); await mkProd("N", tA, uN); await mkProd("X", tA, uX); await mkProd("E", tA, uE, { ext: { price: CAMERA } });
     await mkProd("D", tA, uD); await mkProd("P0", tA, uP0); await mkProd("J", tJ, uJ); await mkProd("B", tB, uB);
     for (const [t, own] of [[tA, "oa"], [tB, "ob"], [tJ, "oj"]] as const) { const r = R(await AG("ensureAgentTiers")({ tenantId: t, actorUserId: USR[own] })); ok(r.ok === true, `ensureAgentTiers: ${fmt(r)}`); TIER[t] = String(asArr(r.tiers).find((x) => x.code === "B")?.id ?? ""); }
     // เอเจนซี่ร้าน A (ระดับ B 15% · TH_JURISTIC · ไม่จด VAT): PTD เครดิต (A23 เปิด) · PTC เครดิต A23 ปิด · PTO ON_CONFIRM · PS เครดิตของ P0 (ใบแจ้งยอด)
     //   ลิงก์: LD เพดาน 10% (ลิงก์ลด 5%) · LNC A23 ปิด · LCB A23 เปิด   ร้าน J: JPTC เครดิต A23 ปิด · JLCB ลิงก์
     for (const k of ["PTD", "PTC", "PTO"]) await mkAcc(k, tA, [uA]);
+    await mkAcc("PTCV", tA, [uA], true); // ORACLE-EDIT T1.5a2 (มติรอบ 6 CM-1): เอเจนซี่จด VAT · เครดิต · A23 ปิด — ทดสอบการแยก clawback จริง (Vc ≠ 0)
     await mkAcc("PS", tA, [uP0]); for (const k of ["LD", "LNC", "LCB"]) await mkAcc(k, tA, [uA, uP0]);
     await mkAcc("JPTC", tJ, [uJ]); await mkAcc("JLCB", tJ, [uJ]);
-    await setV(tA, [...credit(ACC.PTD!), ...credit(ACC.PTC!), ...credit(ACC.PTO!), ...credit(ACC.PS!), agentSet(ACC.PTC!, "agency.comm.clawbackOnCancel", false), agentSet(ACC.PTO!, "agency.comm.earnedAt", "ON_CONFIRM"),
+    await setV(tA, [...credit(ACC.PTD!), ...credit(ACC.PTC!), ...credit(ACC.PTO!), ...credit(ACC.PS!), agentSet(ACC.PTC!, "agency.comm.clawbackOnCancel", false), ...credit(ACC.PTCV!), agentSet(ACC.PTCV!, "agency.comm.clawbackOnCancel", false), agentSet(ACC.PTO!, "agency.comm.earnedAt", "ON_CONFIRM"),
       capOf(ACC.LD!, 10), capOf(ACC.LNC!, 10), capOf(ACC.LCB!, 10), agentSet(ACC.LNC!, "agency.comm.clawbackOnCancel", false)]);
     await setV(tJ, [...credit(ACC.JPTC!), agentSet(ACC.JPTC!, "agency.comm.clawbackOnCancel", false), capOf(ACC.JLCB!, 10)]);
     await AG("installAgencyPricingPort")();
@@ -457,11 +470,11 @@ try {
   };
   const payOk = async (b: Bk | string, amount: number, o: { now?: Date } = {}) => V(await pay(b, amount, o), `recordTripPayment ${amount}`);
   /** การจองเอเจนซี่เครดิต (NETTED) ผ่าน prepareAgencyConfirm + confirmAgencyHoldInTx (ฟิกซ์เจอร์ TripHold SQL แบบ a1.8a PC-6) */
-  const agencyBook = async (accKey: string, d: D): Promise<Bk> => {
+  const agencyBook = async (accKey: string, d: D, remit: number = HAND.E2.remit): Promise<Bk> => {
     const acc = ACC[accKey] ?? ""; const h = rid("h");
     await insertRow("TripHold", { id: h, tenantId: d.tenant, unitId: d.unit, departureId: d.id, bookingId: null, channel: "AGENT_PORTAL", agentAccountId: acc, allotmentId: null, qtyPublic: 2, qtyAllot: 0, unitIds: [], purpose: "AGENT_HOLD", capKeyHash: hex(32), requestHash: hex(32), idempotencyKey: `ag:${acc}:qc${hex(6)}`, status: "ACTIVE", expiresAt: new Date(NOW.getTime() + 2 * HOUR), updatedAt: new Date() });
     await q(`UPDATE "TripDeparture" SET held = held + 2 WHERE id = $1`, [d.id]);
-    const p = V(await call(T("prepareAgencyConfirm"), agentCtx(acc, d.unit), { holdId: h, pax: [{ paxTypeId: PRD[d.prod]?.pt.ADULT, qty: 2 }], booker: { name: "Jonas Weber", phone: "+66812345678" }, agentRef: `PTD-${hex(2)}`, expectedRemitSatang: HAND.E2.remit, idempotencyKey: key("cf") }), "prepareAgencyConfirm");
+    const p = V(await call(T("prepareAgencyConfirm"), agentCtx(acc, d.unit), { holdId: h, pax: [{ paxTypeId: PRD[d.prod]?.pt.ADULT, qty: 2 }], booker: { name: "Jonas Weber", phone: "+66812345678" }, agentRef: `PTD-${hex(2)}`, expectedRemitSatang: remit, idempotencyKey: key("cf") }), "prepareAgencyConfirm");
     const v = V(await inTx(d.tenant, d.unit, (tx) => T("confirmAgencyHoldInTx")(tx, p) as Promise<unknown>), "confirmAgencyHoldInTx");
     ok(v.status === "CONFIRMED" && v.bookingId, `การจองเอเจนซี่: ${fmt(v)}`); return { id: String(v.bookingId), d };
   };
@@ -1005,13 +1018,17 @@ try {
 
   // ═══════════════ CM ค่าคอมฯ ═══════════════
   await group("CM", "ค่าคอมฯ PENDING → EARNED/VOID (M5 earnedSatang ไม่รวม VAT · earnedVatSatang · OQ184 · OQ186 แก้ · WHERE status='PENDING')", () => needClose(["runTripAutoClose"]), async () => {
-    await st("CM-1", "[service] OQ184 การจองเอเจนซี่ที่ยกเลิกแล้วในรอบ (A23 ปิด · คืน 50%: Cr 52,500) ⇒ ปิดทริป ⇒ EARNED earned 52,500 (= C − Cr จาก cancellationOf ไม่ใช่ C − clawbackSatang รวม VAT) · earnedVat 0 · การจองยัง CANCELLED", async () => {
-      const d = await mkDep("A", { date: "2026-11-30" }); const o = await directPaid(d); const a = await agencyBook("PTC", d);
+    // ORACLE-EDIT T1.5a2 (มติรอบ 6 · ข้อเสนอผู้ตรวจเงิน): CM-1 เดิมใช้ PTC (Vc 0) ⇒ clawbackSplitOf ทางค้นทวิภาคไม่ถูกเรียก — เปลี่ยนเป็น PTCV (จด VAT)
+    //   คิดเอง: C = 15% × 700,000 = 105,000 · Vc = 7% × 105,000 = 7,350 · คืน 50% (ฐาน 350,000/700,000) ⇒ Cr = 52,500 · Vcr = 3,675 · clawbackSatang = 56,175
+    //   ⇒ earned = 105,000 − 52,500 = 52,500 · earnedVat = 7,350 − 3,675 = 3,675 (ตรงตารางคิดซ้ำของผู้ตรวจ) · กรณี Vc 0 ยังครอบโดย AU-5 (JPTC)
+    await st("CM-1", "[service] OQ184 การจองเอเจนซี่จด VAT ที่ยกเลิกแล้วในรอบ (A23 ปิด · คืน 50%: Cr 52,500 · Vcr 3,675 · clawback 56,175) ⇒ ปิดทริป ⇒ EARNED earned 52,500 · earnedVat 3,675 (แยกกลับด้วย cancellationOf) · การจองยัง CANCELLED", async () => {
+      const d = await mkDep("A", { date: "2026-11-30" }); const o = await directPaid(d); const a = await agencyBook("PTCV", d, 820_000 - 105_000 - 7_350 + 3_150); /* ยอดส่งร้าน = 820,000 − C − Vc + WHT gross-up 3,150 = 710,800 (คิดเอง · ตรงที่บริการตอบ) */
+      eq([N((await commOf(a.id)).commissionSatang), N((await commOf(a.id)).vatSatang)], [105_000, 7_350], "ฟิกซ์เจอร์ C/Vc (จด VAT)");
       const qq = V(await call(T("cancelAgencyBooking"), staffCtx("oa", { unit: uA }), { bookingId: a.id, mode: "QUOTE", reasonKind: "CUSTOMER", reason: "ลูกค้ายกเลิก ทดสอบ" }), "QUOTE");
       V(await call(T("cancelAgencyBooking"), staffCtx("oa", { unit: uA }), { bookingId: a.id, mode: "EXECUTE", reasonKind: "CUSTOMER", reason: "ลูกค้ายกเลิก ทดสอบ", expectedVersion: N((await bk(a.id)).version), idempotencyKey: key("acx"), expectedCancellationSatang: N(qq.cancellationSatang ?? R(qq.quote).cancellationSatang) }), "EXECUTE");
-      eq([(await bk(a.id)).status, (await commOf(a.id)).status, N((await commOf(a.id)).clawbackSatang)], ["CANCELLED", "PENDING", HAND.CX50.Cr], "ฟิกซ์เจอร์"); const l0 = await ledgerOf(ACC.PTC!);
+      eq([(await bk(a.id)).status, (await commOf(a.id)).status, N((await commOf(a.id)).clawbackSatang)], ["CANCELLED", "PENDING", 52_500 + 3_675], "ฟิกซ์เจอร์"); const l0 = await ledgerOf(ACC.PTCV!);
       await checkin(o, 2); await closeOk(d); const c = await commOf(a.id);
-      eq([c.status, N(c.earnedSatang), N(c.earnedVatSatang), (await bk(a.id)).status, await ledgerOf(ACC.PTC!)], ["EARNED", HAND.CX50.earned, 0, "CANCELLED", l0], "หลังปิด");
+      eq([c.status, N(c.earnedSatang), N(c.earnedVatSatang), (await bk(a.id)).status, await ledgerOf(ACC.PTCV!)], ["EARNED", 52_500, 3_675, "CANCELLED", l0], "หลังปิด");
     });
     await st("CM-2", "[service] OQ184 ยอดที่มีผล = 0 ⇒ VOID: ลิงก์ A23 เปิด ที่ยกเลิกก่อนจ่าย (HOLD → CANCELLED · แถว PAYOUT ยัง PENDING) ⇒ ปิดทริป ⇒ VOID · earnedSatang ว่าง", async () => {
       const d = await mkDep(); const o = await directPaid(d); const l = await linkBook("LCB", d, 0);
@@ -1046,8 +1063,16 @@ try {
 
   // ═══════════════ EV event ═══════════════
   await group("EV", "event trips.booking.travelled ครั้งเดียวต่อการจอง · 3 ทะเบียน · payload ไม่มีข้อมูลบุคคล", () => needClose(["closeLateBooking"]), async () => {
-    await st("EV-1", "[code] ลงทะเบียน \"trips.booking.travelled\" ครบ 3 ที่: outbox-consumers.ts · automation/labels.ts · webhooks/labels.ts", () => {
-      for (const f of ["src/lib/outbox-consumers.ts", "src/lib/automation/labels.ts", "src/lib/webhooks/labels.ts"]) ok(stripComments(read(f)).includes("\"trips.booking.travelled\""), `${f} ไม่มี`);
+    // ORACLE-EDIT T1.5a2 (รอบตรวจซ้ำ · EV-1 ข้ออ้างผู้สร้างจริง): webhooks/labels.ts ได้ event จาก `...AUTOMATION_EVENTS` (กติกาของไฟล์ :6–:54 ห้ามประกาศซ้ำ — ช่องติ๊ก 2 แถว)
+    //   เดิมตรวจสตริงตรงตัวในไฟล์ webhooks ⇒ เปลี่ยนเป็นตรวจค่าจริงแบบชุดก่อนหน้า (a1.5a3 S-4 :476) + เข้มขึ้น: ป้ายไทยมีจริง · ทะเบียนละ 1 แถวพอดี (ไม่ซ้ำ) · consumer ยังตรวจสตริง
+    //   ป้ายอังกฤษ: AutomationEventDef = {value, label} ไม่มีช่องภาษาอังกฤษทั้งระบบ (ทุก event ป้ายไทยอย่างเดียว) ⇒ ตรวจไม่ได้ — รายงานผู้คุม
+    await st("EV-1", "[code] ลงทะเบียน \"trips.booking.travelled\" ครบ 3 ที่: outbox-consumers.ts (สตริง) · AUTOMATION_EVENTS (1 แถว · ป้ายไทย) · WEBHOOK_EVENTS (1 แถว · มาจาก spread)", async () => {
+      ok(stripComments(read("src/lib/outbox-consumers.ts")).includes("\"trips.booking.travelled\""), "outbox-consumers.ts ไม่มี");
+      const ae = asArr((await tryImport("@/lib/automation/labels")).mod?.AUTOMATION_EVENTS), we = asArr((await tryImport("@/lib/webhooks/labels")).mod?.WEBHOOK_EVENTS);
+      ok(ae.length > 10 && we.length > 10, `โหลดทะเบียนไม่ได้ (${ae.length}/${we.length})`);
+      const a = ae.filter((x) => x.value === "trips.booking.travelled"), w = we.filter((x) => x.value === "trips.booking.travelled");
+      eq([a.length, w.length], [1, 1], "จำนวนแถว [automation, webhook]"); ok(/[\u0E00-\u0E7F]/.test(String(a[0]?.label ?? "")), `ป้ายไทย: ${fmt(a[0])}`);
+      eq(String(w[0]?.label ?? ""), String(a[0]?.label ?? ""), "ป้าย webhook = ป้าย automation");
     });
     await st("EV-2", "[service] payload = {bookingId unitId departureId status channel amountSatang (+ agentAccountId)} · ไม่มีชื่อ/เบอร์/อีเมล/party · amount = Σ RECEIVED − REFUNDED ส่วนไม่ใช่เก็บแทน (ตรง 700,000 · เอเจนซี่ 0) · ไม่มี event สำหรับ NO_SHOW/สรุปไม่มา", async () => {
       const d = await mkDep(); const a = await directPaid(d); const g = await agencyBook("PTD", d); const n = await directPaid(d); await checkin(a, 2); await checkin(g, 2); const closedAt = after(d, 1); await closeOk(d, { now: closedAt }); await settle(d, closedAt);
@@ -1142,6 +1167,273 @@ try {
       const rs = await withTimer(Promise.all([closeWith(d, pv.planHash), call(T("cancelAgencyBooking"), staffCtx("oa", { unit: uA }), { bookingId: g.id, mode: "EXECUTE", reasonKind: "CUSTOMER", reason: "ยกเลิก ทดสอบ", expectedVersion: N((await bk(g.id)).version), idempotencyKey: key("acx"), expectedCancellationSatang: N(qq.cancellationSatang ?? R(qq.quote).cancellationSatang) })]), 60_000, "ปิด ∥ ยกเลิกเอเจนซี่");
       ok(!rs.some(isDeadlock), "deadlock"); const st0 = String((await bk(g.id)).status); ok(["CANCELLED", "TRAVELLED"].includes(st0), `สถานะ ${st0}`);
       if (st0 === "CANCELLED") eq((await revOf(g.id)).length, 0, "ยกเลิกชนะ");
+    });
+  });
+
+
+  // ═══════════════ RV รอบตรวจซ้ำ (ข้อสอบเพิ่มตามมติรอบ 4–5 ที่ออกหลังรอบ 0 + ข้อโจมตีจากโค้ดจริง) ═══════════════
+  // ORACLE-EDIT T1.5a2 (รอบตรวจซ้ำ): กลุ่มใหม่ทั้งกลุ่ม — เรียกบริการจริง · เลขคิดเองทีละสตางค์ (ตรง 2 ผู้ใหญ่ = 700,000 + เก็บแทน 120,000 = 820,000)
+  const BOOKI = await tryImport("@/lib/platform/trips-book");
+  await group("RV", "รอบตรวจซ้ำ: มติรอบ 4 ข้อ 1/5/6 · MN-10 · MJ-1 × a2 · เงินหลังปิด · ตัวอ่านเงินไม่นับแถวรับรู้/RETAINED · HOLD กลายเป็นขาย · migration t15b · ตัวเขียนคอมฯ", () => needClose(["closeLateBooking", "listTripsAwaitingClose", "runTripAutoClose"]), async () => {
+    const sysCtx = (now: Date, unit = uA): Rec => ({ tenantId: UNIT_TENANT[unit], unitId: unit, channel: "COUNTER", actor: { kind: "SYSTEM", job: "qc.t15a2" }, now, locale: "th" });
+    const tokOf = (b: Bk) => { const t = P(TRI, "bookingPublicToken")(b.id); ok(typeof t === "string", "ไม่มี token"); return String(t); };
+    /** หน้าการจองของลูกค้า (platform) — ok ⇒ ต้องไม่มีก้อนจ่าย/QR · ไม่ ok ⇒ INFO (ไม่ใช่ทางจ่าย) */
+    const custPage = async (b: Bk, now: Date, what: string) => {
+      const f = BOOKI.mod?.openBookReservation; if (typeof f !== "function") { INFO.push(`${what}: ไม่มี openBookReservation`); return; }
+      const r = await call(f as AnyFn, { shop: `${SLUG}${STAMP}-a`, token: tokOf(b), lang: "th", clientKey: ck() }, { now });
+      if (r.ok !== true) { INFO.push(`${what}: หน้าการจองตอบ ${fmt(r).slice(0, 120)}`); return; }
+      const vm = R(r.vm); eq([vm.pay ?? null, vm.state === "PAY"], [null, false], `${what}: หน้าการจองของลูกค้าต้องไม่มีก้อนจ่าย/QR`);
+    };
+    const lv = (v: unknown, path = "", out: Record<string, unknown> = {}): Record<string, unknown> => {
+      if (Array.isArray(v)) v.forEach((x, i) => lv(x, `${path}[${i}]`, out));
+      else if (v !== null && typeof v === "object" && !(v instanceof Date)) for (const [k, x] of Object.entries(v as Rec)) lv(x, path ? `${path}.${k}` : k, out);
+      else if (typeof v === "number" && /Satang$/.test(path.replace(/\[\d+\]$/, ""))) out[path] = v;
+      return out;
+    };
+
+    // ── (ก) มติรอบ 4 ข้อ 1 ──
+    await st("RV-1", "[service] (ก) มติรอบ 4 ข้อ 1: \"ไม่มา\" ที่งวดถูกยกเลิกแล้ว (ตรงไม่จ่าย · หลังสรุป) — QR ลูกค้าผ่าน publicToken ⇒ ปฏิเสธ · หน้าการจองของลูกค้าไม่มีก้อนจ่าย · QR พนักงาน/SYSTEM ⇒ ปฏิเสธ · ไม่มีใบรับ", async () => {
+      const d = await mkDep(); const b = await staffBook(d); const closedAt = after(d, 1); await closeOk(d, { now: closedAt }); await settle(d, closedAt);
+      eq([(await bk(b.id)).status, (await duesOf(b.id)).map((x) => x.status)], ["NO_SHOW", ["CANCELLED"]], "ฟิกซ์เจอร์ (ไม่มา + งวดยกเลิก)");
+      const t = after(d, 60);
+      const rp = await call(T("tripPaymentIntent"), pubCtx(ck(), uA, t), { publicToken: tokOf(b) }); ok(rp.ok !== true, `QR ลูกค้าของไม่มาออกได้: ${fmt(rp).slice(0, 160)}`);
+      const rs = await call(T("tripPaymentIntent"), sysCtx(t), { bookingId: b.id }); ok(rs.ok !== true, `QR SYSTEM ของไม่มาออกได้: ${fmt(rs).slice(0, 160)}`);
+      await custPage(b, t, "RV-1 ไม่มา");
+      eq((await rcvOf(b.id)).length, 0, "ไม่มีใบรับ");
+    });
+    await st("RV-2", "[service] (ก)(ฉ) \"เดินทางแล้ว\" ค้าง 820,000: SYSTEM รับเงิน/ออก QR ⇒ NOT_PAYABLE · ลูกค้า (PUBLIC) ⇒ ปฏิเสธ · หน้าการจองไม่มีก้อนจ่าย · QR พนักงาน = 820,000 · รับ 820,001 ⇒ ปฏิเสธ ไม่มีใบรับ · รับ 820,000 ⇒ คง TRAVELLED · แถวรับรู้เดิมไม่เปลี่ยนทุกไบต์ · ไม่มีแถวรับรู้/RETAINED เพิ่ม · event travelled ไม่ยิงซ้ำ (ใบ §3: ค้าง = รับรู้เต็มตอนปิด)", async () => {
+      const c = await staffBook(await mkDep());
+      const ctl = await call(T("recordTripPayment"), sysCtx(NOW), { bookingId: c.id, amountSatang: 100_000, tender: "TRANSFER", reference: `QCSY${hex(3)}`, idempotencyKey: key("sy") });
+      INFO.push(`RV-2: ตัวควบคุม SYSTEM รับเงินการจอง CONFIRMED ⇒ ${c.id && ctl.ok === true ? "ได้" : fmt(ctl).slice(0, 100)}`);
+      const d = await mkDep(); const b = await staffBook(d); await checkin(b, 2); await closeOk(d); eq((await bk(b.id)).status, "TRAVELLED", "ฟิกซ์เจอร์");
+      const rev0 = JSON.stringify(await revOf(b.id)); const t = after(d, 2);
+      const rs = await call(T("recordTripPayment"), sysCtx(t), { bookingId: b.id, amountSatang: 100_000, tender: "TRANSFER", reference: `QCSY${hex(3)}`, idempotencyKey: key("sy") });
+      ok(rs.ok !== true, `SYSTEM รับเงิน TRAVELLED ได้: ${fmt(rs).slice(0, 160)}`); if (ctl.ok === true) rej(rs, "NOT_PAYABLE", "SYSTEM รับเงิน TRAVELLED");
+      const ri = await call(T("tripPaymentIntent"), sysCtx(t), { bookingId: b.id }); ok(ri.ok !== true, `SYSTEM ออก QR TRAVELLED ได้: ${fmt(ri).slice(0, 160)}`);
+      const rpub = await call(T("recordTripPayment"), pubCtx(ck(), uA, t), { bookingId: b.id, amountSatang: 100_000, tender: "PROMPTPAY", idempotencyKey: key("pu") }); ok(rpub.ok !== true, `PUBLIC รับเงิน TRAVELLED ได้: ${fmt(rpub).slice(0, 160)}`);
+      const rq = await call(T("tripPaymentIntent"), pubCtx(ck(), uA, t), { publicToken: tokOf(b) }); ok(rq.ok !== true, `QR ลูกค้า TRAVELLED ออกได้: ${fmt(rq).slice(0, 160)}`);
+      await custPage(b, t, "RV-2 เดินทางแล้วค้าง");
+      const si = V(await call(T("tripPaymentIntent"), staffCtx("oa", { unit: uA, now: t }), { bookingId: b.id }), "QR พนักงาน"); eq(N(si.amountSatang), 820_000, "ยอด QR พนักงาน");
+      const over = await pay(b, 820_001, { now: t }); ok(over.ok !== true, `รับเกินยอดค้างได้: ${fmt(over).slice(0, 160)}`); eq((await rcvOf(b.id)).length, 0, "ไม่มีใบรับจากคำขอที่ถูกปฏิเสธ");
+      await payOk(b, 820_000, { now: after(d, 3) }); const row = await bk(b.id);
+      eq([row.status, N(row.paidSatang), JSON.stringify(await revOf(b.id)) === rev0, (await retOf(b.id)).length, (await moneyRows(b.id)).map((x) => x.kind).sort(), (await evOf(b.id)).length], ["TRAVELLED", 820_000, true, 0, ["RECEIVED", "REVENUE_RECOGNISED"], 1], "หลังรับครบ");
+    });
+
+    // ── (ข) มติรอบ 4 ข้อ 5 + มติรอบ 6 MN-1: ข้อมูลราคาอ่านไม่ได้ ──
+    const snapOf = async (id: string) => (await q<Rec>(`SELECT "policySnapshot" AS s FROM "TripBooking" WHERE id = $1`, [id]))[0]?.s;
+    const breakSnap = async (id: string) => { await q(`UPDATE "TripBooking" SET "policySnapshot" = jsonb_set("policySnapshot"::jsonb, '{totals,payableSatang}', '"qc-broken"'::jsonb) WHERE id = $1`, [id]); V2_EXEMPT.push(id); };
+    await st("RV-3", "[service] (ข) มติรอบ 4 ข้อ 5 + รอบ 6 MN-1 (ร้านกดปิด): การจองเอเจนซี่ที่ snapshot อ่านยอดไม่ได้ (ฟิกซ์เจอร์ SQL) · รอบไม่สแกน ติ๊กทุกคนเดินทาง ⇒ รอบปิดได้ · การจองอื่น TRAVELLED · การจองนั้น TRAVELLED · ไม่มีแถวรับรู้ · accountingState NONE · คอมฯ PENDING · NEEDS_REVIEW (ไม่ใช่ขายหลังปิด) · ทางซ่อม: ข้อมูลกลับมาอ่านได้ ⇒ closeLateBooking TRAVELLED เขียนแถวรับรู้ 700,000/45,794 + คอมฯ EARNED 105,000 ครั้งเดียว (เรียกซ้ำคีย์ใหม่ไม่เพิ่ม)", async () => {
+      const d = await mkDep(); const o = await directPaid(d); const g = await agencyBook("PTD", d); const orig = await snapOf(g.id); await breakSnap(g.id);
+      const now = after(d, 1); await closeOk(d, { allTravelled: true, now });
+      eq([(await closeRow(d)).length, (await bk(o.id)).status], [1, "TRAVELLED"], "รอบปิดได้ (ไม่ทำให้ทั้งรอบปิดไม่ได้)");
+      const c = await commOf(g.id); const items = await awaiting(d, after(d, 2)); const row = await bk(g.id);
+      const inBk = (re: RegExp) => hasReason(items, d, re).some((x) => Object.entries(R(x.bookings)).some(([k, v]) => re.test(k) && JSON.stringify(v).includes(g.id)));
+      eq([row.status, row.accountingState, (await revOf(g.id)).length, c.status, c.earnedSatang ?? null, inBk(/review/i), inBk(/late.?sale/i)], ["TRAVELLED", "NONE", 0, "PENDING", null, true, false], "การจองข้อมูลราคาเสีย [สถานะ, accountingState, แถวรับรู้, คอมฯ, earned, ต้องดู, ขายหลังปิด]");
+      // ทางซ่อม (มติรอบ 6 MN-1: closeLateBooking รับการจองสถานะนี้ได้เมื่อข้อมูลอ่านได้แล้ว)
+      await q(`UPDATE "TripBooking" SET "policySnapshot" = $2::jsonb WHERE id = $1`, [g.id, JSON.stringify(orig)]);
+      const rr = await late(g, "TRAVELLED", { now: after(d, 3) }); ok(rr.ok === true, `ทางซ่อม closeLateBooking (ถ้าผู้สร้างใช้ชื่ออื่น ⇒ ข้อนี้รอชื่อ): ${fmt(rr).slice(0, 200)}`);
+      await late(g, "TRAVELLED", { now: after(d, 4) });
+      await expectRev(g.id, HAND.E2.rev, HAND.E2.vat, "หลังซ่อม"); const c2 = await commOf(g.id);
+      eq([c2.status, N(c2.earnedSatang), N(c2.earnedVatSatang), (await evOf(g.id)).length <= 1], ["EARNED", HAND.E2.C, 0, true], "คอมฯ/event หลังซ่อม");
+      V2_EXEMPT.splice(V2_EXEMPT.indexOf(g.id), 1); // ซ่อมแล้ว ⇒ V2 ครอบเต็มอีกครั้ง
+    });
+    await st("RV-4", "[service] (ข) มติรอบ 4 ข้อ 5 + รอบ 6 MN-1 (งานปิดเอง · ร้าน J X17 = 12 · รอบไม่สแกน): มีการจองที่ snapshot อ่านไม่ได้ ⇒ ยังปิดรอบ · การจองนั้น TRAVELLED · ไม่มีแถวรับรู้ · คอมฯ คง PENDING", async () => {
+      const d = await mkDep("J"); const a = await directPaid(d); const g = await agencyBook("JPTC", d); await breakSnap(g.id);
+      jobOk(await job(after(d, 12 + 1 / 60), [tJ]), "runTripAutoClose");
+      eq([(await closeRow(d)).length, (await bk(a.id)).status, (await bk(g.id)).status, (await revOf(g.id)).length, (await commOf(g.id)).status], [1, "TRAVELLED", "TRAVELLED", 0, "PENDING"], "งานปิดเอง [แถวปิด, การจองปกติ, การจองข้อมูลเสีย, แถวรับรู้, คอมฯ]");
+    });
+
+    // ── (ค) มติรอบ 4 ข้อ 6: closedOutAt + หน้าต่างแก้ต่อการจอง ──
+    await st("RV-5", "[service] (ค) มติรอบ 4 ข้อ 6: closeLateBooking ตั้ง TripBooking.closedOutAt = เวลากด (ทั้ง NO_SHOW/TRAVELLED) · แก้ไม่มาของรายการนั้นได้ถึง closedOutAt + 48 ชม. (ทั้งที่ช่วงของรอบพ้นแล้ว): +47 ชม. ⇒ TRAVELLED · +48 ชม. ⇒ FIX_WINDOW_PASSED", async () => {
+      ok(await hasCol("TripBooking", "closedOutAt", true), "ไม่มีคอลัมน์ TripBooking.closedOutAt");
+      const d = await mkDep(); const a = await directPaid(d); const hs = [await pubHold(d), await pubHold(d), await pubHold(d)]; await checkin(a, 2); await closeOk(d);
+      for (const h of hs) await payOk(h, 820_000, { now: new Date(NOW.getTime() + 5 * MIN) });
+      const t0 = after(d, 100); V(await late(hs[0]!, "NO_SHOW", { now: t0 }), "late NO_SHOW 1"); V(await late(hs[1]!, "NO_SHOW", { now: t0 }), "late NO_SHOW 2"); V(await late(hs[2]!, "TRAVELLED", { now: t0 }), "late TRAVELLED");
+      eq(await Promise.all(hs.map(async (h) => { const r = await bk(h.id); return r.closedOutAt ? new Date(String(r.closedOutAt)).getTime() : null; })), [t0.getTime(), t0.getTime(), t0.getTime()], "closedOutAt");
+      V(await fix(hs[0]!, { u: "sf", now: new Date(t0.getTime() + 47 * HOUR) }), "แก้ไม่มา +47 ชม."); eq((await bk(hs[0]!.id)).status, "TRAVELLED", "หลังแก้");
+      rej(await fix(hs[1]!, { u: "sf", now: new Date(t0.getTime() + X19H * HOUR) }), "FIX_WINDOW_PASSED", "+48 ชม."); eq((await bk(hs[1]!.id)).status, "NO_SHOW", "คง NO_SHOW");
+    });
+
+    // ── (ง) MN-10 ──
+    await st("RV-6", "[service] (ง) MN-10 ก: เช็กอินเพิ่ม (1 → 2 · ผลยังเดินทาง · version ไม่ขยับ) ระหว่างดูตัวอย่างกับยืนยัน ⇒ PLAN_CHANGED · ยกเลิกเช็กอิน (2 → 1) ระหว่างนั้น ⇒ PLAN_CHANGED · ไม่มีแถวปิด · ดูใหม่แล้วปิดได้", async () => {
+      nb(fnOf("recordCheckinEvents", OPS) && fnOf("undoCheckin", OPS), "บริการเช็กอิน/ยกเลิก (a1) ยังไม่มี");
+      const d = await mkDep(); const a = await directPaid(d); const b = await directPaid(d); await checkin(a, 1); await checkin(b, 2);
+      const pv = V(await preview(d), "preview 1"); const v0 = N((await bk(a.id)).version);
+      await checkinSvc(a, 2); eq([N((await bk(a.id)).checkedInPax), N((await bk(a.id)).version)], [2, v0], "เช็กอินเพิ่ม (pax, version เดิม)");
+      rej(await closeWith(d, pv.planHash), "PLAN_CHANGED", "หลังเช็กอินเพิ่ม"); eq((await closeRow(d)).length, 0, "ไม่มีแถวปิด 1");
+      const pv2 = V(await preview(d), "preview 2");
+      V(await call(fnOf("undoCheckin", OPS) as AnyFn, staffCtx(ownerOfUnit(uA), { unit: uA, now: new Date(d.startsAt.getTime() + 40 * MIN) }), { bookingId: b.id, paxCount: 1, expectedCheckedInPax: 2, eventKey: `ck:qcdev1:${randomUUID()}` }), "ยกเลิกเช็กอิน");
+      eq(N((await bk(b.id)).checkedInPax), 1, "หลังยกเลิก"); rej(await closeWith(d, pv2.planHash), "PLAN_CHANGED", "หลังยกเลิกเช็กอิน"); eq((await closeRow(d)).length, 0, "ไม่มีแถวปิด 2");
+      await closeOk(d); eq([(await bk(a.id)).status, (await bk(b.id)).status], ["TRAVELLED", "TRAVELLED"], "ปิดหลังดูใหม่");
+    });
+    await st("RV-7", "[service] (ง) MN-10 ข: หน้าตัวอย่าง noShowOwing = การจองที่จะเป็นไม่มาและยังค้าง (ตรงไม่จ่าย 820,000 · จ่ายบางส่วน 300,000 ⇒ 520,000) · ไม่มีการจองจ่ายครบ/เอเจนซี่เก็บ/คนที่มา", async () => {
+      const d = await mkDep(); const a = await staffBook(d); await checkin(a, 2); const n1 = await staffBook(d); const n2 = await staffBook(d); await payOk(n2, 300_000); await directPaid(d); await agencyBook("PTD", d);
+      const pv = V(await preview(d, { u: "sc" }), "preview"); const srt = (x: unknown[][]) => x.sort((p, c) => String(p[0]).localeCompare(String(c[0])));
+      eq(srt(asArr(pv.noShowOwing).map((x) => [x.bookingId, N(x.outstandingSatang)])), srt([[n1.id, 820_000], [n2.id, 520_000]]), "noShowOwing");
+    });
+
+    // ── (จ) MJ-1 × a2 ──
+    await st("RV-8", "[service] (จ) MJ-1 × a2: เช็กอิน 2 ที่รอบต้นทาง → ร้านยกเลิกรอบ → ย้าย (MOVE) ไปรอบปลายทาง ⇒ ปิดรอบปลายทางเห็น \"ยังไม่เช็กอิน\" (checkedInPax 0 · ผล NO_SHOW · hasCheckinEvents false) · ปิดแล้วเป็น NO_SHOW ไม่มีแถวรับรู้", async () => {
+      nb(fnOf("recordCheckinEvents", OPS), "บริการเช็กอิน (a1) ยังไม่มี");
+      const src = await mkDep(); const dst = await mkDep("A", { date: new Date(Date.parse(`${bkkYmd(src.startsAt)}T00:00:00Z`) + 3 * DAY).toISOString().slice(0, 10) });
+      const b = await staffBook(src); await checkinSvc(b, 2, new Date(src.startsAt.getTime() - 3 * HOUR)); eq(N((await bk(b.id)).checkedInPax), 2, "เช็กอินที่รอบต้นทาง");
+      const tC = new Date(src.startsAt.getTime() - 2 * HOUR), tM = new Date(tC.getTime() + 30 * MIN);
+      V(await call(T("cancelDepartureWithBookings"), shop(), { unitId: uA, departureId: src.id, expectedVersion: N((await q<Rec>(`SELECT version FROM "TripDeparture" WHERE id = $1`, [src.id]))[0]?.version), kind: "EXTERNAL", reason: "คลื่นลมแรง ประกาศเตือนภัย ทดสอบ", confirmBookings: 1, idempotencyKey: key("cd") }, { now: tC }), "ยกเลิกรอบต้นทาง");
+      V(await call(T("resolveCancelledBooking"), shop(), { unitId: uA, bookingId: b.id, expectedVersion: N((await bk(b.id)).version), choice: "MOVE", targetDepartureId: dst.id, consent: { channel: "PHONE", at: new Date(tM.getTime() - 10 * MIN).toISOString(), note: "ลูกค้ายินยอมย้ายวันทางโทรศัพท์ ทดสอบปิดทริป" }, idempotencyKey: key("mv") }, { now: tM }), "ย้ายรอบ");
+      eq((await bk(b.id)).departureId, dst.id, "อยู่รอบปลายทาง");
+      const pv = V(await preview(dst), "preview รอบปลายทาง"); const row = asArr(pv.bookings).find((x) => x.bookingId === b.id) ?? {};
+      eq([N(row.checkedInPax), row.outcome, pv.hasCheckinEvents], [0, "NO_SHOW", false], "หน้าตัวอย่างรอบปลายทาง");
+      V(await closeWith(dst, pv.planHash), "ปิดรอบปลายทาง"); eq([(await bk(b.id)).status, (await revOf(b.id)).length], ["NO_SHOW", 0], "หลังปิด");
+    });
+
+    // ── (ช) แถวรับรู้/RETAINED ไม่ใช่เงินรับ ──
+    await st("RV-9", "[service] (ช) ตัวอ่านเงินก่อน/หลัง ปิด + สรุปไม่มา (ตรงจ่ายครบเดินทาง · ลิงก์จ่ายครบ · เอเจนซี่ · ตรงจ่ายครบไม่มา): รายงานเงินสดของวันปิดและวันสรุป · tripMoneySummary · listTripDues · paid/refunded ของการจอง — ทุกช่องสตางค์เดิมเท่าเดิม (ยกเว้น vat.retainedVatSatang ของการจองไม่มา)", async () => {
+      const d = await mkDep(); const a = await directPaid(d); const l = await linkBook("LD", d); const g = await agencyBook("PTD", d); const n = await directPaid(d); for (const b of [a, l, g]) await checkin(b, 2);
+      const closedAt = after(d, 1), settleAt = new Date(closedAt.getTime() + X19H * HOUR + MIN); const sc = staffCtx("oa", { unit: uA, now: new Date(settleAt.getTime() + DAY) });
+      const snap = async () => {
+        const s: Record<string, Record<string, unknown>> = {};
+        for (const day of [...new Set([bkkYmd(closedAt), bkkYmd(settleAt)])]) s[`cash:${day}`] = lv(V(await call(T("tripCashDay"), sc, { businessDate: day }), `tripCashDay ${day}`));
+        for (const b of [a, l, g, n]) {
+          s[`sum:${b.id}`] = lv(V(await call(T("tripMoneySummary"), sc, { bookingId: b.id }), "tripMoneySummary"));
+          s[`dues:${b.id}`] = lv(V(await call(T("listTripDues"), sc, { bookingId: b.id }), "listTripDues"));
+          const r = await bk(b.id); s[`bk:${b.id}`] = { paidSatang: N(r.paidSatang), refundedSatang: N(r.refundedSatang) };
+        }
+        return s;
+      };
+      const S0 = await snap(); ok(Object.values(S0).reduce((x, v) => x + Object.keys(v).length, 0) >= 40, `ช่องน้อยไป ${fmt(Object.keys(S0))}`);
+      await closeOk(d, { now: closedAt }); await settle(d, closedAt); eq([(await bk(n.id)).status, (await retOf(n.id)).length, (await revOf(a.id)).length], ["NO_SHOW", 1, 1], "ฉาก (มีแถวรับรู้/RETAINED จริง)");
+      const S1 = await snap(); const bad: string[] = [];
+      for (const [k, v] of Object.entries(S0)) for (const [p0, x] of Object.entries(v)) { if (k === `sum:${n.id}` && p0 === "vat.retainedVatSatang") continue; if (!isDeepStrictEqual(x, S1[k]?.[p0])) bad.push(`${k}:${p0} ${fmt(x)}→${fmt(S1[k]?.[p0])}`); }
+      eq(bad.slice(0, 6), [], "ตัวอ่านเงินก่อน/หลัง");
+    });
+    await st("RV-10", "[service] (ช × M6) ลูกหนี้หลังเดินทางต้องปรากฏ: TRAVELLED ค้าง 820,000 ⇒ tripMoneySummary.outstandingSatang = 820,000 = Σ ยอดค้างของงวด (ไม่ขัดกันในผลเดียว)", async () => {
+      const d = await mkDep(); const b = await staffBook(d); await checkin(b, 2); await closeOk(d);
+      const v = V(await call(T("tripMoneySummary"), staffCtx("oa", { unit: uA, now: after(d, 2) }), { bookingId: b.id }), "tripMoneySummary");
+      eq([v.status, N(v.outstandingSatang), asArr(v.dues).reduce((x, y) => x + N(y.outstandingSatang), 0)], ["TRAVELLED", 820_000, 820_000], "[สถานะ, outstanding, Σ งวด]");
+    });
+
+    // ── (ซ) HOLD กลายเป็นขายระหว่างดูตัวอย่างกับยืนยัน ──
+    await st("RV-11", "[service] (ซ) HOLD ที่จ่ายครบระหว่างดูตัวอย่างกับยืนยัน ⇒ ยืนยันด้วย hash เดิม PLAN_CHANGED (ไม่ถูกปิดเป็นไม่มาเงียบ ๆ) · ไม่มีแถวปิด · การจองคง PAID · ดูใหม่เห็นเป็นไม่มา (ร้านยืนยันเอง)", async () => {
+      const d = await mkDep(); const a = await directPaid(d); await checkin(a, 2); const h = await pubHold(d);
+      const pv = V(await preview(d), "preview"); ok(!asArr(pv.bookings).some((x) => x.bookingId === h.id), "HOLD อยู่ในแผน");
+      await payOk(h, 820_000, { now: new Date(NOW.getTime() + 5 * MIN) }); eq((await bk(h.id)).status, "PAID", "HOLD จ่ายแล้ว");
+      rej(await closeWith(d, pv.planHash), "PLAN_CHANGED", "hash เดิม"); eq([(await closeRow(d)).length, (await bk(h.id)).status], [0, "PAID"], "ไม่เปลี่ยน");
+      const pv2 = V(await preview(d), "preview ใหม่"); eq((asArr(pv2.bookings).find((x) => x.bookingId === h.id) ?? {}).outcome, "NO_SHOW", "ดูใหม่เห็นไม่มา");
+    });
+
+    // ── (ฌ) migration 20270207010000_trips_t15b ──
+    await st("RV-12", "[db] (ฌ) CHECK TripMoneyEvent_tender_none_check: NONE กับ RETAINED/RECEIVED/REFUNDED ⇒ 23514 · NONE กับ REVENUE_RECOGNISED ผ่าน · RETAINED ด้วย PROMPTPAY/AGENCY ผ่าน · แถว trips-ns: ทั้งชุด tender = ของใบรับ (ตรง) หรือ AGENCY (เอเจนซี่) ไม่มี NONE", async () => {
+      const b = await staffBook(await mkDep());
+      const ins = (kind: string, tender: string): [string, unknown[]] => [`INSERT INTO "TripMoneyEvent" (id, "tenantId", "unitId", "bookingId", kind, "amountSatang", "vatSatang", "passThroughSatang", tender, "postingStatus", "idempotencyKey", "updatedAt") VALUES ($1, $2, $3, $4, $5, 1, 0, 0, $6, 'UNPOSTED', $7, now())`, [rid("me"), tA, uA, b.id, kind, tender, `qc:${hex(6)}`]];
+      const r = await codesC([ins("RETAINED", "NONE"), ins("RECEIVED", "NONE"), ins("REFUNDED", "NONE"), ins("REVENUE_RECOGNISED", "NONE"), ins("RETAINED", "PROMPTPAY"), ins("RETAINED", "AGENCY")]);
+      const C = "23514:TripMoneyEvent_tender_none_check"; eq(r, [C, C, C, "", "", ""], "CHECK");
+      const bad = await q<Rec>(`SELECT e.id FROM "TripMoneyEvent" e LEFT JOIN "TripMoneyEvent" r ON r.id = e."refEventId" WHERE e."tenantId" = ANY($1::text[]) AND e."idempotencyKey" LIKE 'trips-ns:%' AND NOT ((e."idempotencyKey" LIKE '%:agent' AND e.tender = 'AGENCY') OR (r.kind = 'RECEIVED' AND e.tender = r.tender))`, [tenantIds]);
+      eq(bad.map((x) => x.id), [], "tender ของแถว trips-ns:"); ok((await q<Rec>(`SELECT 1 FROM "TripMoneyEvent" WHERE "tenantId" = ANY($1::text[]) AND "idempotencyKey" LIKE 'trips-ns:%' LIMIT 1`, [tenantIds])).length, "ยังไม่มีแถว trips-ns: ในชุด (positive control)");
+    });
+
+    // ── ORACLE-EDIT a1.5a3 S-2 (พฤติกรรม): ปิดทริปแตะ AgentCommission ได้เฉพาะ status/earned* ──
+    await st("RV-13", "[service] ตัวเขียน AgentCommission ใน close.ts (คู่กับ a1.5a3 S-2): ปิด + สรุปไม่มา (NETTED เดินทาง · PAYOUT เดินทาง · PAYOUT ไม่มา) ⇒ จำนวนแถวเท่าเดิม (ไม่ INSERT) · ช่องอื่นนอก status/earnedSatang/earnedVatSatang/earnedAt/updatedAt ไม่เปลี่ยน · สถานะใหม่ ∈ EARNED/VOID", async () => {
+      const d = await mkDep(); const g = await agencyBook("PTD", d); const l = await linkBook("LD", d); const n = await linkBook("LNC", d); await checkin(g, 2); await checkin(l, 2);
+      const ids = [g.id, l.id, n.id];
+      const snapC = async () => (await q<Rec>(`SELECT * FROM "AgentCommission" WHERE "bookingId" = ANY($1::text[]) ORDER BY id`, [ids])).map((r) => { const x: Rec = { ...r }; for (const k of ["status", "earnedSatang", "earnedVatSatang", "earnedAt", "updatedAt"]) delete x[k]; return JSON.stringify(x); });
+      const n0 = await countOf(`SELECT count(*)::int AS n FROM "AgentCommission" WHERE "tenantId" = $1`, [tA]); const c0 = await snapC(); eq(c0.length, 3, "ฟิกซ์เจอร์คอมฯ 3 แถว");
+      const closedAt = after(d, 1); await closeOk(d, { now: closedAt }); await settle(d, closedAt);
+      eq([await countOf(`SELECT count(*)::int AS n FROM "AgentCommission" WHERE "tenantId" = $1`, [tA]), await snapC()], [n0, c0], "จำนวนแถว/ช่องอื่น");
+      const sts = await Promise.all(ids.map(async (id) => String((await commOf(id)).status))); ok(sts.every((x) => ["EARNED", "VOID"].includes(x)), `สถานะ ${fmt(sts)}`);
+    });
+
+    // ═══ มติผู้คุม รอบ 6 (ORACLE-EDIT T1.5a2 · ข้อสอบเพิ่มของรอบแก้ a2) ═══
+    const cancelAgency = async (b: Bk, now = NOW) => {
+      const sc = staffCtx(ownerOfUnit(b.d.unit), { unit: b.d.unit, now });
+      const qq = V(await call(T("cancelAgencyBooking"), sc, { bookingId: b.id, mode: "QUOTE", reasonKind: "CUSTOMER", reason: "ลูกค้ายกเลิก ทดสอบ" }), "QUOTE");
+      V(await call(T("cancelAgencyBooking"), sc, { bookingId: b.id, mode: "EXECUTE", reasonKind: "CUSTOMER", reason: "ลูกค้ายกเลิก ทดสอบ", expectedVersion: N((await bk(b.id)).version), idempotencyKey: key("acx"), expectedCancellationSatang: N(qq.cancellationSatang ?? R(qq.quote).cancellationSatang) }), "EXECUTE");
+    };
+    await st("RV-14", "[service] r6 MJ-1: รอบปกติ (ไม่ถูกยกเลิก) ที่ไม่เหลือการจองขายแล้ว — การจองเอเจนซี่เดียว (PTC · A23 ปิด) ยกเลิกคืน 50% ⇒ งาน ณ startsAt − 1 ชม. คง PENDING · ณ startsAt + 1 นาที ⇒ EARNED 52,500 · earnedVat 0 · ไม่มีแถวปิด · การจองคง CANCELLED", async () => {
+      const d = await mkDep("A", { date: "2026-11-30" }); const a = await agencyBook("PTC", d); await cancelAgency(a);
+      eq([(await bk(a.id)).status, (await commOf(a.id)).status, N((await commOf(a.id)).clawbackSatang)], ["CANCELLED", "PENDING", HAND.CX50.Cr], "ฟิกซ์เจอร์");
+      await job(new Date(d.startsAt.getTime() - HOUR), [tA]); eq((await commOf(a.id)).status, "PENDING", "ก่อน startsAt");
+      await job(new Date(d.startsAt.getTime() + MIN), [tA]); const c = await commOf(a.id);
+      eq([c.status, N(c.earnedSatang), N(c.earnedVatSatang), (await closeRow(d)).length, (await bk(a.id)).status], ["EARNED", HAND.CX50.earned, 0, 0, "CANCELLED"], "หลัง startsAt");
+    });
+    await st("RV-15", "[service] r6 MJ-1: การจองที่ขายหลังปิดทริปแล้วถูกยกเลิกทีหลัง (เอเจนซี่ PTC · คืน 50%) ⇒ งานรอบถัดไปทำคอมฯ EARNED 52,500", async () => {
+      const d = await mkDep("A", { date: "2026-11-30" }); const o = await directPaid(d); await checkin(o, 2); await closeOk(d);
+      const a = await agencyBook("PTC", d); await cancelAgency(a); eq([(await bk(a.id)).status, (await commOf(a.id)).status], ["CANCELLED", "PENDING"], "ฟิกซ์เจอร์ (ขายหลังปิด → ยกเลิก)");
+      await job(after(d, 3), [tA]); const c = await commOf(a.id); eq([c.status, N(c.earnedSatang)], ["EARNED", HAND.CX50.earned], "หลังงาน");
+    });
+    const rejectedOn = async (d: D, other: Bk) => {
+      const f = fnOf("recordCheckinEvents", OPS); nb(f, "บริการเช็กอิน (a1) ยังไม่มี");
+      await call(f as AnyFn, staffCtx(ownerOfUnit(d.unit), { unit: d.unit, now: new Date(d.startsAt.getTime() + 30 * MIN) }), { departureId: d.id, events: [{ bookingId: other.id, kind: "CHECKIN", paxCount: 2, deviceId: "qcdev1", epoch: N((await bk(other.id)).checkinEpoch ?? 0) || 0, eventKey: `ck:qcdev1:${randomUUID()}` }] });
+      if (!(await q<Rec>(`SELECT 1 FROM "TripCheckinEvent" WHERE "departureId" = $1`, [d.id])).length) { INFO.push("rejectedOn: บริการไม่บันทึกแถว REJECTED ⇒ ฟิกซ์เจอร์ SQL (ประกาศ)"); await insertRow("TripCheckinEvent", { id: rid("ce"), tenantId: d.tenant, unitId: d.unit, departureId: d.id, bookingId: other.id, kind: "CHECKIN", paxCount: 2, deviceId: "qcsql", receivedAt: new Date(d.startsAt.getTime() + 30 * MIN), actorKind: "STAFF", actorRef: USR.oa, eventKey: `ck:qcsql:${randomUUID()}`, result: "REJECTED", reason: "WRONG_DEPARTURE", updatedAt: new Date() }); }
+      const rs = await q<Rec>(`SELECT result FROM "TripCheckinEvent" WHERE "departureId" = $1`, [d.id]);
+      eq([rs.length >= 1, rs.every((x) => x.result !== "APPLIED"), N((await bk(other.id)).checkedInPax)], [true, true, 0], "ฟิกซ์เจอร์ (มีแต่เหตุการณ์ไม่ APPLIED)");
+    };
+    await st("RV-16", "[service] r6 MJ-2 (งานปิดเอง · ร้าน J): รอบที่มีแต่เหตุการณ์ REJECTED (สแกนการจองของรอบอื่น) ไม่มี APPLIED ⇒ งานปิดเอง SYSTEM · ทุกการจอง TRAVELLED", async () => {
+      const d = await mkDep("J"); const a = await directPaid(d); const other = await directPaid(await mkDep("J")); await rejectedOn(d, other);
+      await job(after(d, 12 + 1 / 60), [tJ]); eq([(await closeRow(d)).length, (await bk(a.id)).status], [1, "TRAVELLED"], "ปิดเอง");
+    });
+    await st("RV-17", "[service] r6 MJ-2 (ร้านกด): รอบที่มีแต่เหตุการณ์ REJECTED ⇒ หน้าตัวอย่าง hasCheckinEvents false · รายการรอปิดไม่ขึ้น PARTIAL_SCAN · ติ๊ก \"ทุกคนเดินทาง\" ได้ ⇒ TRAVELLED", async () => {
+      const d = await mkDep(); const a = await directPaid(d); const other = await directPaid(await mkDep()); await rejectedOn(d, other);
+      eq(R((await preview(d)).value).hasCheckinEvents, false, "hasCheckinEvents"); eq(hasReason(await awaiting(d, after(d, 13)), d, /partial/i).length, 0, "PARTIAL_SCAN");
+      await closeOk(d, { allTravelled: true }); eq((await bk(a.id)).status, "TRAVELLED", "ติ๊กทุกคนเดินทาง");
+    });
+    await st("RV-18", "[service] r6 MJ-2 (ข้อผู้ตรวจ ID-11 · ตัวควบคุมกลับด้าน): เช็กอิน APPLIED แล้วยกเลิกจนทุกการจอง 0 คน ⇒ ยังถือว่าสแกน: งานไม่ปิดเอง · ติ๊กทุกคนเดินทางไม่ได้", async () => {
+      nb(fnOf("undoCheckin", OPS), "undoCheckin (a1) ยังไม่มี");
+      const d = await mkDep("J"); const a = await directPaid(d); await checkinSvc(a, 1); eq(N((await bk(a.id)).checkedInPax), 1, "เช็กอิน");
+      V(await call(fnOf("undoCheckin", OPS) as AnyFn, staffCtx("oj", { unit: uJ, now: new Date(d.startsAt.getTime() + 40 * MIN) }), { bookingId: a.id, paxCount: 0, expectedCheckedInPax: 1, eventKey: `ck:qcdev1:${randomUUID()}` }), "ยกเลิกเช็กอิน");
+      await job(after(d, 13), [tJ]); eq((await closeRow(d)).length, 0, "งานไม่ปิดเอง");
+      const pv = await preview(d, { allTravelled: true, now: after(d, 13) }); const r = pv.ok === true ? await closeWith(d, R(pv.value).planHash, { allTravelled: true, now: after(d, 13) }) : pv; ok(r.ok !== true, `ติ๊กทุกคนเดินทางได้: ${fmt(r).slice(0, 160)}`);
+    });
+    await st("RV-19", "[service] r6 MN-2: สรุปไม่มาที่ถูกข้าม (เอเจนซี่ไม่มา · snapshot อ่านยอดไม่ได้) — งานรัน 3 รอบ (+48 ชม. · +49 · +50) ⇒ ไม่มีแถวเงิน/งวด/คอมฯ เปลี่ยนหลังรอบแรก · คำเตือนที่อ้างการจองนี้ ≤ 1 แถว", async () => {
+      const d = await mkDep(); const a = await directPaid(d); const g = await agencyBook("PTD", d); await checkin(a, 2); await breakSnap(g.id);
+      const closedAt = after(d, 1); await closeOk(d, { now: closedAt }); eq((await bk(g.id)).status, "NO_SHOW", "ฟิกซ์เจอร์ (ไม่มา)");
+      const rowsOf = async () => JSON.stringify([await moneyRows(g.id), await duesOf(g.id), await commOf(g.id), (await bk(g.id)).updatedAt]);
+      await settle(d, closedAt); const r1 = await rowsOf(); await settle(d, closedAt, 1); await settle(d, closedAt, 2);
+      const warns = await countOf(`SELECT count(*)::int AS n FROM "OpsEvent" WHERE "tenantId" = $1 AND detail LIKE $2`, [tA, `%${g.id}%`]);
+      eq([await rowsOf() === r1, warns <= 1], [true, true], `[ไม่มีอะไรเปลี่ยนหลังรอบแรก, คำเตือน ≤ 1 (ได้ ${warns})]`);
+    });
+    await st("RV-20", "[service] r6 MN-3: รอบที่จบเกิน 31 วัน/90 วันยังไม่ปิด — ร้าน A: รายการรอปิด ณ endsAt + 40 วัน และ + 100 วัน ยังขึ้น OVERDUE · ร้าน J: งาน ณ endsAt + 40 วัน ปิดเอง · อีกรอบ ณ endsAt + 100 วัน ปิดเอง", async () => {
+      const d = await mkDep(); await directPaid(d);
+      eq([hasReason(await awaiting(d, after(d, 40 * 24)), d, /overdue/i).length, hasReason(await awaiting(d, after(d, 100 * 24)), d, /overdue/i).length], [1, 1], "รายการรอปิด [+40 วัน, +100 วัน]");
+      const j1 = await mkDep("J"); await directPaid(j1); await job(after(j1, 40 * 24), [tJ]);
+      const j2 = await mkDep("J"); await directPaid(j2); await job(after(j2, 100 * 24), [tJ]);
+      eq([(await closeRow(j1)).length, (await closeRow(j2)).length], [1, 1], "งานปิดเอง [+40 วัน, +100 วัน]");
+    });
+    await st("RV-21", "[service] r6 MN-4: ทางเร็วของ closeTrip ข้ามหน่วย — su2 (เข้าได้เฉพาะ uA2) ส่ง unitId uA2 + รอบของ uA ที่ปิดแล้ว · เจ้าของส่งคีย์เดิมแต่ unitId uA2 ⇒ ไม่ ok · ไม่มีผลการปิด (closedAt/planHash/travelledCount) ของหน่วย uA รั่วในคำตอบ", async () => {
+      const d = await mkDep(); const a = await directPaid(d); await checkin(a, 2); const pv = V(await preview(d), "preview"); const k = key("mn4"); V(await closeWith(d, pv.planHash, { key: k }), "ปิด");
+      const cr = (await closeRow(d))[0] ?? {}; const leaks = (r: Rec) => [String(cr.planHash), "closedAt", "travelledCount", "noShowFixUntil"].filter((x) => fmt(r).includes(x));
+      const r1 = await closeWith(d, pv.planHash, { u: "su2", unit: uA2 }); const r2 = await closeWith(d, pv.planHash, { unit: uA2, key: k });
+      eq([r1.ok === true, leaks(r1), r2.ok === true, leaks(r2)], [false, [], false, []], "ข้ามหน่วย [su2 ok, รั่ว, เจ้าของคีย์เดิม ok, รั่ว]");
+    });
+    await st("RV-22", "[service] r6 MN-7: หน่วยที่ปิดใช้ (BusinessUnit.status = PAUSED · ฟิกซ์เจอร์ SQL ชั่วคราว) ⇒ งานปิดเองข้าม · คืน ACTIVE ⇒ งานปิดได้ (ตัวควบคุม)", async () => {
+      const d = await mkDep("J"); const a = await directPaid(d);
+      await q(`UPDATE "BusinessUnit" SET status = 'PAUSED' WHERE id = $1`, [uJ]);
+      try { await job(after(d, 13), [tJ]); eq((await closeRow(d)).length, 0, "หน่วยปิดใช้ ⇒ ไม่ปิดเอง"); }
+      finally { await q(`UPDATE "BusinessUnit" SET status = 'ACTIVE' WHERE id = $1`, [uJ]); }
+      await job(after(d, 13), [tJ]); eq([(await closeRow(d)).length, (await bk(a.id)).status], [1, "TRAVELLED"], "ตัวควบคุม");
+    });
+    await st("RV-23", "[service] r6 MN-8: การจองลิงก์ถือแล้วหมดเวลา (EXPIRED · runExpireHolds) ⇒ ปิดทริป + งานหลัง startsAt: คอมฯ คง PENDING (ไม่ VOID — ฟื้นได้) · ขึ้นรายการต้องดู (/review/) พร้อม bookingId", async () => {
+      const d = await mkDep(); const o = await directPaid(d); await checkin(o, 2); const l = await linkBook("LD", d, 0); eq((await commOf(l.id)).status, "PENDING", "ฟิกซ์เจอร์ PENDING");
+      await withTimer(call(T("runExpireHolds"), new Date(NOW.getTime() + 6 * HOUR), { tenantIds: [tA] }), 90_000, "runExpireHolds"); eq((await bk(l.id)).status, "EXPIRED", "หมดเวลา");
+      await closeOk(d); await job(after(d, 2), [tA]);
+      const items = await awaiting(d, after(d, 3)); const inReview = hasReason(items, d, /review/i).some((x) => JSON.stringify(x).includes(l.id));
+      eq([(await commOf(l.id)).status, inReview], ["PENDING", true], "[คอมฯ, ต้องดู]");
+    });
+    await st("RV-24", "[service] r6 MJ-1 + MN-5 (แบบย่อ): รอบที่คอมฯ ของการจองยกเลิกถูกข้าม (SKIP · ฟิกซ์เจอร์ SQL 205 รอบ startsAt/ id มาก่อน) ไม่ทำให้งานค้างที่หัวรายการ — รอบจริงที่อยู่ท้าย (PTC ยกเลิก 50%) ยังได้ EARNED 52,500 ใน 1 รอบงาน · (ย่อ: ข้ามที่ SKIP ด้วย snapshot ว่าง แทนรอบที่มีคำขอคืนเปิด) · ลบฟิกซ์เจอร์ท้ายข้อ", async () => {
+      const deps: string[] = [], bks: string[] = [], cms: string[] = []; const p = PRD.A as Prod;
+      try {
+        for (let i = 0; i < 205; i++) {
+          const id = rid("c"); const st0 = new Date(BKK("2026-11-20", "06:00").getTime() + i * MIN);
+          await insertRow("TripDeparture", { id, tenantId: tA, unitId: uA, productId: p.id, optionId: p.opt, scheduleId: null, localDate: "2026-11-20", startsAt: st0, endsAt: new Date(st0.getTime() + 8 * HOUR), status: "OPEN", capacity: 40, sold: 0, held: 0, reserved: 0, minPax: null, cutoffAt: st0, version: 0, updatedAt: new Date() }); deps.push(id);
+          const b = await insertRow("TripBooking", { id: rid("b"), tenantId: tA, unitId: uA, code: `QX${hex(5)}`.toUpperCase(), publicTokenHash: hex(32), status: "CANCELLED", productId: p.id, departureId: id, travelDate: "2026-11-20", channel: "COUNTER", collectMode: "SHOP", payMethod: "PAY_LATER", contactRoute: "DIRECT", currency: "THB", grossSatang: 0, discountSatang: 0, agentDiscountSatang: 0, passThroughSatang: 0, vatSatang: 0, commissionSatang: 0, commissionVatSatang: 0, whtSatang: 0, netToShopSatang: 0, accountingState: "NONE", policySnapshot: {}, updatedAt: new Date() }); bks.push(b);
+          cms.push(await insertRow("AgentCommission", { id: rid("cm"), tenantId: tA, agentAccountId: ACC.PTC, bookingKind: "TRIP", bookingId: b, bookingUnitId: uA, baseSatang: 700_000, rateBp: 1_500, commissionSatang: 105_000, vatSatang: 0, whtMode: "NONE", whtRateBp: 0, whtSatang: 0, clawbackSatang: 52_500, currency: "THB", status: "PENDING", settleMode: "NETTED", updatedAt: new Date() }));
+        }
+        const d = await mkDep("A", { date: "2026-11-30" }); const a = await agencyBook("PTC", d); await cancelAgency(a);
+        await job(new Date(d.startsAt.getTime() + MIN), [tA]);
+        const stuck = await countOf(`SELECT count(*)::int AS n FROM "AgentCommission" WHERE id = ANY($1::text[]) AND status = 'PENDING'`, [cms]);
+        eq([(await commOf(a.id)).status, N((await commOf(a.id)).earnedSatang)], ["EARNED", HAND.CX50.earned], `รอบท้ายรายการ (ฟิกซ์เจอร์ที่ยัง PENDING ${stuck}/205)`);
+      } finally {
+        try { await q(`DELETE FROM "AgentCommission" WHERE id = ANY($1::text[])`, [cms]); await q(`DELETE FROM "TripBooking" WHERE id = ANY($1::text[])`, [bks]); await q(`DELETE FROM "TripDeparture" WHERE id = ANY($1::text[])`, [deps]); } catch (e) { INFO.push(`RV-24: ลบฟิกซ์เจอร์ไม่หมด ${errMsg(e)}`); }
+      }
     });
   });
 

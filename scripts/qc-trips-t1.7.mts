@@ -1434,12 +1434,18 @@ try {
     USE: ["trips.booking.approve", "trips.booking.create", "trips.booking.edit", "trips.booking.view", "trips.departure.edit", "trips.departure.status", "trips.departure.view", "trips.passenger.edit", "trips.passenger.health",
       "trips.passenger.reveal", "trips.passenger.view", "trips.pdpa.manage", "trips.price.edit", "trips.price.override", "trips.product.edit", "trips.product.publish", "trips.product.view", "trips.report.view", "trips.resource.edit", "trips.seat.manage"],
   };
+  // ORACLE-EDIT T1.5a2 (ผู้เขียนข้อสอบ T1.5 รอบตรวจซ้ำ · สาเหตุจริงของ R-20 แดง): ชุดเดิม (ถ่าย 19 พ.ย.) ไม่เคยมี trips.trip.close/booking.fix/ops.share — สามคีย์นี้เกิดใน T1.5a1
+  //   และมติรอบ 5 MJ-4 ทำให้อ่อนไหว (ไม่อยู่ในระดับใด) · ที่เปลี่ยนจริงคือ T1.5a1 เพิ่มคีย์ปกติ trips.ops.checkin (permissions.ts:905 · ไม่อ่อนไหว) ซึ่งระดับ USE แจกโดยชอบ
+  //   ⇒ เพิ่ม trips.ops.checkin เข้า USE เท่านั้น (คีย์อื่นคงตรึงทุกตัว) + ข้อตรวจใหม่ใน R-20: สามคีย์ MJ-4 ไม่อยู่ในระดับใด + isSensitiveKey = true
+  LEVEL_SNAP.USE = [...(LEVEL_SNAP.USE ?? []), "trips.ops.checkin"].sort();
+  const MJ4K = ["trips.trip.close", "trips.booking.fix", "trips.ops.share"];
   await st("R-20", "U1 ระดับสำเร็จรูป (levels.ts · ใช้ทั้งตั้งระดับและคำเชิญของแอปเลขา): permissionsForLevel(\"trips\", OFF/VIEW/USE) ไม่มี trips.cost.view/edit · คีย์อื่นครบตามชุดเดิม · isSensitiveKey(สองคีย์) = true (คำเชิญจึงปฏิเสธคีย์ต้นทุนที่ใส่มาตรง) · ระดับที่มี = OFF/VIEW/USE เหมือนเดิม", () => {
     const pfl = LEVELS.mod?.permissionsForLevel as AnyFn | undefined, isS = LEVELS.mod?.isSensitiveKey as AnyFn | undefined, avail = LEVELS.mod?.levelsAvailableFor as AnyFn | undefined;
     ok(typeof pfl === "function" && typeof isS === "function" && typeof avail === "function", `levels.ts (${LEVELS.err.slice(0, 80)})`);
     const got = Object.fromEntries(["OFF", "VIEW", "USE"].map((lv) => [lv, Object.keys(asRec((pfl as AnyFn)("trips", lv, {})) ?? {}).sort()]));
     eq(got, LEVEL_SNAP, "ชุดคีย์ต่อระดับ");
     eq([COSTK.map((k) => (isS as AnyFn)(k)), (avail as AnyFn)("trips")], [[true, true], ["OFF", "VIEW", "USE"]], "คีย์อ่อนไหว/ระดับ");
+    eq([MJ4K.map((k) => (isS as AnyFn)(k)), Object.values(got).flat().filter((k) => MJ4K.includes(String(k)))], [[true, true, true], []], "ORACLE-EDIT T1.5a2 MJ-4: คีย์อ่อนไหว + ไม่อยู่ในระดับใด");
   });
   await st("R-21", "U1 ปลายทางจริง: OWNER ตั้งพนักงานเป็น ทัวร์:ดู / ทัวร์:ใช้งาน ผ่าน setStaffLevels ⇒ สิทธิ์ในฐานไม่มีคีย์ต้นทุน · costAccessOf = {view:false, edit:false} · สรุปเงิน dR ช่องต้นทุน/กำไร/noCosts = null · จอต้นทุน FORBIDDEN", async () => {
     needSetup(); const ssl = LEVELS.mod?.setStaffLevels as AnyFn | undefined; ok(typeof ssl === "function", "ไม่มี setStaffLevels");
