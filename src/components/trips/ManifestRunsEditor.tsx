@@ -66,7 +66,7 @@ function newIdemKey(): string {
   const b = new Uint8Array(16);
   if (c && typeof c.getRandomValues === "function") c.getRandomValues(b);
   else for (let i = 0; i < b.length; i++) b[i] = Math.floor(Math.random() * 256);
-  return `runs-${Date.now().toString(36)}-${Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("")}`;
+  return `runs-${Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("")}`;
 }
 const normSettings = (v: RunSettings): RunSettings => ({ ...v, endTime: v.endTime.trim() ? normHm(v.endTime) : "" });
 
