@@ -674,7 +674,9 @@ async function portalGateOf(token: unknown, input: unknown): Promise<PortalGate>
   const a = await accountAtShop(s, shop.tenantId);
   if (!a || !a.memberId || a.memberActive !== true || !isRole(a.memberRole)) return NO_GATE;
   const sc: PortalScope = Object.freeze({ agentUserId: s.agentUserId, tenantId: shop.tenantId, agentAccountId: a.agentAccountId, memberId: a.memberId, role: a.memberRole });
-  return a.status === "ACTIVE" ? { scope: sc, replay: null } : { scope: null, replay: sc };
+  if (a.status === "ACTIVE") return { scope: sc, replay: null };
+  // m10: ทางผลเดิม (D5) เฉพาะบัญชีที่ถูกระงับ/ปิดหลังเคยขาย — INVITED/PENDING/สถานะอื่น ⇒ ไม่ผ่านประตู
+  return a.status === "SUSPENDED" || a.status === "CLOSED" ? { scope: null, replay: sc } : NO_GATE;
 }
 const portalNotFound = (): AgencyFail => agencyFail("NOT_FOUND");
 /** อินพุตของบริการ = อินพุตของคำขอที่ตัด shopSlug (บริการตรวจรูปแบบ strict เอง) */

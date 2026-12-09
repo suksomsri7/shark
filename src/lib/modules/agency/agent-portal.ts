@@ -17,7 +17,7 @@ import { resolveSettingsMany } from "@/lib/core/settings";
 import type { PricedQuote } from "@/lib/modules/trips";
 import { agencyFail, type AgencyFail } from "./accounts-core";
 import { SELL_POLICY_KEYS } from "./allotment-core";
-import { confirmAgentBookingInScope, failOfTrips, myMoneyInScope, type AgentConfirmResult } from "./agent-book";
+import { confirmAgentBookingInScope, confirmReplayInScope, failOfTrips, myMoneyInScope, type AgentConfirmResult } from "./agent-book";
 import { myOpenStatementDue } from "./agent-money-statement";
 import { agentAvailabilityInScope, cancelAgentRequestInScope, listMyHoldsInScope, placeAgentHoldInScope, releaseAgentHoldInScope } from "./agent-sell";
 import { PORTAL_FORM_KEY_RE, PORTAL_SELL_ROLES, portalConfirmKey, portalHoldKey, seatsOf, threeNumbersOf, type Numbers, type PortalScope } from "./portal-core";
@@ -27,6 +27,8 @@ import { SellAbort, departureFacts, guarded, halt, nowOf, parseIn, trips, ymdOf,
 export type PortalOpts = { now?: Date };
 /** ค่าป้องกันระบบของถังอ่าน (ใบ §4 · m2 · ชื่อถังตามข้อสอบ = สัญญา มติรอบ 2 ข้อ 7) */
 export const PORTAL_READ_LIMITS = { perMemberPerHour: 600, perAccountPerHour: 2_000 } as const;
+/** ค่าป้องกันระบบของถังเขียน (มติรอบ 3 ข้อ 1 · M1): แยกจากถังอ่าน · ไม่ตัดถังของแกนเดิม (agency:confirm/ถือ ยังนับต่อ) */
+export const PORTAL_WRITE_LIMITS = { perMemberPerHour: 200, perAccountPerHour: 600 } as const;
 const HOUR_MS = 3_600_000;
 const CATALOG_PAGE = 20;
 const PRICED_SLOTS_MAX = 20;
@@ -45,6 +47,19 @@ async function readGate(s: PortalScope, now: Date): Promise<void> {
   for (const [key, limit] of [
     [`agency:portal:read:${s.tenantId}:${s.agentAccountId}:${s.memberId}`, PORTAL_READ_LIMITS.perMemberPerHour],
     [`agency:portal:read:${s.tenantId}:${s.agentAccountId}`, PORTAL_READ_LIMITS.perAccountPerHour],
+  ] as const) {
+    const v = await checkRateLimitDb(key, { limit, windowMs: HOUR_MS }, now.getTime());
+    if (!v.ok) throw new SellAbort(agencyFail("RATE_LIMITED", { retryAfterSec: Math.max(1, Math.ceil(v.retryAfterSec ?? 60)) }));
+  }
+}
+/**
+ * ถังเขียน (มติรอบ 3 ข้อ 1 · M1): ตัวห่อเขียนทั้ง 5 เรียกหลังตรวจบทบาท ก่อนแตะ id/ก่อนคิดราคา — สมาชิกก่อน แล้วบัญชี ·
+ * คำขอที่ถูกปฏิเสธใช้แค่คิวรีของถัง (ไม่แตะตารางสินค้า/รอบ/ราคา/การจอง/สมุด)
+ */
+async function writeGate(s: PortalScope, now: Date): Promise<void> {
+  for (const [key, limit] of [
+    [`agency:portal:write:${s.tenantId}:${s.agentAccountId}:${s.memberId}`, PORTAL_WRITE_LIMITS.perMemberPerHour],
+    [`agency:portal:write:${s.tenantId}:${s.agentAccountId}`, PORTAL_WRITE_LIMITS.perAccountPerHour],
   ] as const) {
     const v = await checkRateLimitDb(key, { limit, windowMs: HOUR_MS }, now.getTime());
     if (!v.ok) throw new SellAbort(agencyFail("RATE_LIMITED", { retryAfterSec: Math.max(1, Math.ceil(v.retryAfterSec ?? 60)) }));
@@ -85,6 +100,7 @@ async function adultPaxTypeOf(s: PortalScope, d: { unitId: string; productId: st
 async function blockOrStop(n: Numbers): Promise<void> {
   if (n.blockReason === null) return;
   if (n.blockReason === "NET_NOT_YET") halt("VALIDATION", "NET_NOT_YET");
+  if (n.blockReason === "PRICE_INVALID") halt("BAD_STATE", "PRICE_INVALID"); // m5: ราคาเสีย ⇒ ไม่ถือ
   const t = await trips();
   throw new SellAbort(failOfTrips("FORBIDDEN", { reason: n.blockReason }, t.tripsFailTextOf("FORBIDDEN", { reason: n.blockReason })));
 }
@@ -114,7 +130,7 @@ export async function portalHomeOf(s: PortalScope, input: unknown, opts?: Portal
         const due = mm.method === "CREDIT" ? await myOpenStatementDue({ tenantId: s.tenantId, agentAccountId: s.agentAccountId }, { now }) : null;
         money = {
           method: mm.method, creditLimitSatang: mm.creditLimitSatang, creditLeftSatang: mm.creditLeftSatang, balanceSatang: mm.balanceSatang, overdue: mm.overdue,
-          dueDate: due && due.ok ? due.dueDate : null, statementOutstandingSatang: due && due.ok ? due.outstandingSatang : null,
+          dueDate: due && due.ok ? due.dueDate : null, statementOutstandingSatang: due && due.ok ? due.outstandingSatang : null, statementComplete: due && due.ok ? due.complete : null,
         };
       }
     }
@@ -185,6 +201,12 @@ async function requestFirstOf(s: PortalScope, acc: { tierId: string | null }, pa
 
 // ═══════════════ ที่ว่าง + ราคาต่อหัว (§4 · ข) ═══════════════
 const AVAIL_IN = z.strictObject({ productId: ID, from: YMD, to: YMD, date: YMD });
+const AVAIL_MAX_DAYS = 14;
+const ymdMs = (v: string): number => Date.UTC(Number(v.slice(0, 4)), Number(v.slice(5, 7)) - 1, Number(v.slice(8, 10)));
+const realYmd = (v: string): boolean => new Date(ymdMs(v)).toISOString().slice(0, 10) === v;
+/** m6: วันจริง · from ≤ to · ช่วง ≤ 14 วัน (นับรวมทั้งสองปลาย) · date ∈ [from, to] */
+const availRangeOk = (i: { from: string; to: string; date: string }): boolean =>
+  realYmd(i.from) && realYmd(i.to) && realYmd(i.date) && i.from <= i.to && (ymdMs(i.to) - ymdMs(i.from)) / 86_400_000 + 1 <= AVAIL_MAX_DAYS && i.date >= i.from && i.date <= i.to;
 export type PortalSlot = { slotId: string; localDate: string; agentLeft: number; allotLeft: number; releaseAt: string | null; requestFirst: boolean; saleBlock: string | null; perAdult: Numbers | null };
 /** agentAvailabilityInScope (ช่วง ≤ 14 วัน · ไม่มี publicLeft) + ราคา 1 ผู้ใหญ่ของรอบในวันที่เลือก (≤ 20 quote · ไม่แคช · m3 ราคาสำหรับ 1 ผู้ใหญ่ ห้ามคูณ) */
 export async function portalAvailabilityOf(s: PortalScope, input: unknown, opts?: PortalOpts) {
@@ -192,6 +214,7 @@ export async function portalAvailabilityOf(s: PortalScope, input: unknown, opts?
     const now = nowOf(opts);
     await readGate(s, now);
     const i = parseIn(AVAIL_IN, input);
+    if (!availRangeOk(i)) return halt("VALIDATION", "BAD_INPUT");
     const av = await agentAvailabilityInScope(s, { productId: i.productId, from: i.from, to: i.to }, { now });
     if (!av.ok) return av;
     const ymd = (v: unknown) => (typeof v === "string" ? v.slice(0, 10) : v instanceof Date ? v.toISOString().slice(0, 10) : "");
@@ -238,7 +261,8 @@ export async function portalQuoteOf(s: PortalScope, input: unknown, opts?: Porta
     const q = await quoteOf(s, d, i.pax, now);
     const mm = await myMoneyInScope(s, { unitId: d.unitId }, { now });
     const n = threeNumbersOf(q, mm.ok ? mm : null);
-    return { ok: true as const, numbers: n, expectedRemitSatang: n.remitToShopSatang, bookable: n.bookable, blockReason: n.blockReason, requestFirst: slot.requestFirst, agentLeft: slot.agentLeft };
+    // m7: canSell แยกจาก bookable — ACCOUNTING ดูราคาได้แต่ถือ/จองไม่ได้ (ตาราง §3)
+    return { ok: true as const, numbers: n, expectedRemitSatang: n.remitToShopSatang, bookable: n.bookable, blockReason: n.blockReason, canSell: PORTAL_SELL_ROLES.has(s.role), requestFirst: slot.requestFirst, agentLeft: slot.agentLeft };
   });
 }
 
@@ -249,8 +273,9 @@ export type PortalHoldResult = { ok: true; holdId: string; status: string; expir
 export async function portalHoldOf(s: PortalScope, input: unknown, opts?: PortalOpts) {
   return guarded("portalHold", s.tenantId, async (): Promise<PortalHoldResult | AgencyFail> => {
     sellRoleOrStop(s);
-    const i = parseIn(HOLD_IN, input);
     const now = nowOf(opts);
+    await writeGate(s, now);
+    const i = parseIn(HOLD_IN, input);
     const d = await slotIn(s, i.departureId);
     const adult = await adultPaxTypeOf(s, d);
     if (!adult) return halt("NOT_FOUND");
@@ -269,15 +294,37 @@ export type PortalBookResult = {
 const bookOk = (holdId: string, c: AgentConfirmResult): PortalBookResult => ({
   ok: true, status: c.status, holdId, bookingId: c.bookingId, code: c.code, remitSatang: c.remitSatang, creditLeftSatang: c.creditLeftSatang, warning: c.warning, duplicated: c.duplicated,
 });
+type BookIn = z.infer<typeof BOOK_IN>;
 /**
- * บทบาทขาย → รอบในขอบเขต → quote (ปิด NET/ร้านเก็บก่อนถือ) → placeAgentHoldInScope (pbh_<คีย์ฟอร์ม>) → REQUESTED ⇒ หยุด "ส่งคำขอแล้ว" ·
+ * m1 (มติรอบ 3 ข้อ 3): ผลเดิมของคีย์ฟอร์ม — hold คีย์ pbh_<คีย์> ของบัญชีในขอบเขต + รอบเดียวกัน (departureId) + หน่วยที่บัญชียังรับ ·
+ * แล้ว confirmReplayInScope (agent-book → agencyConfirmReplayOf · อ่านอย่างเดียว · ตะกร้า ag:<บัญชี>:pbc_<คีย์> · แฮชคำขอตรงทุกช่อง: holdId pax booker agentRef ยอดส่งร้าน) ⇒ ผล duplicated ·
+ * ไม่พบ/แฮชต่าง/ยังไม่มีการจอง ⇒ null (ไปทางปกติ — ไม่คืนผลของคำขออื่น · ทางปกติตัดสินคีย์ชนตามเดิม)
+ */
+async function priorBookOf(s: PortalScope, i: BookIn, now: Date): Promise<PortalBookResult | null> {
+  const t = await trips();
+  const key = t.idemKeyFor({ kind: "AGENT", agentAccountId: s.agentAccountId, agentUserId: s.agentUserId }, portalHoldKey(i.formKey));
+  const h = (await tenantDb({ tenantId: s.tenantId }).$queryRaw<{ id: string; unitId: string }[]>`
+    SELECT "id", "unitId" FROM "TripHold" WHERE "tenantId" = ${s.tenantId} AND "agentAccountId" = ${s.agentAccountId} AND "idempotencyKey" = ${key} AND "departureId" = ${i.departureId}`)[0];
+  if (!h) return null;
+  const acc = await accountOf(s);
+  if (!t.agentAccountAdmits({ status: "ACTIVE", unitIds: acc.unitIds }, h.unitId)) return null;
+  const c = await confirmReplayInScope(s, h.unitId, {
+    holdId: h.id, pax: i.pax, booker: i.booker, ...(i.agentRef ? { agentRef: i.agentRef } : {}), expectedRemitSatang: i.expectedRemitSatang, idempotencyKey: portalConfirmKey(i.formKey),
+  }, { now });
+  return c ? bookOk(h.id, c) : null;
+}
+/**
+ * บทบาทขาย → ถังเขียน → ผลเดิมของคีย์ฟอร์ม (m1) → รอบในขอบเขต → quote (ปิด NET/ร้านเก็บก่อนถือ) → placeAgentHoldInScope (pbh_<คีย์ฟอร์ม>) → REQUESTED ⇒ หยุด "ส่งคำขอแล้ว" ·
  * อื่น ⇒ confirmAgentBookingInScope (pbc_<คีย์ฟอร์ม> · expectedRemitSatang จากจอ — แกนตัดสิน PRICE_CHANGED/วงเงินใต้ล็อก) · ยืนยันล้ม ⇒ ผลพลาด + holdId (hold คงอยู่ · OQ-A21-3)
  */
 export async function portalBookOf(s: PortalScope, input: unknown, opts?: PortalOpts) {
   return guarded("portalBook", s.tenantId, async (): Promise<PortalBookResult | AgencyFail | (AgencyFail & { holdId: string })> => {
     sellRoleOrStop(s);
-    const i = parseIn(BOOK_IN, input);
     const now = nowOf(opts);
+    await writeGate(s, now);
+    const i = parseIn(BOOK_IN, input);
+    const prior = await priorBookOf(s, i, now); // m1: ผลเดิมของคีย์ฟอร์มก่อน slot/quote/ตัวปิด
+    if (prior) return prior;
     const d = await slotIn(s, i.departureId);
     const q = await quoteOf(s, d, i.pax, now);
     await blockOrStop(threeNumbersOf(q, null));
@@ -318,8 +365,9 @@ const CONFIRM_IN = z.strictObject({ holdId: ID, pax: PAX, booker: BOOKER, agentR
 export async function portalConfirmOf(s: PortalScope, input: unknown, opts?: PortalOpts) {
   return guarded("portalConfirm", s.tenantId, async (): Promise<AgentConfirmResult | AgencyFail> => {
     sellRoleOrStop(s);
-    const i = parseIn(CONFIRM_IN, input);
     const now = nowOf(opts);
+    await writeGate(s, now);
+    const i = parseIn(CONFIRM_IN, input);
     const h = (await tenantDb({ tenantId: s.tenantId }).$queryRaw<{ departureId: string }[]>`
       SELECT "departureId" FROM "TripHold" WHERE "tenantId" = ${s.tenantId} AND "id" = ${i.holdId} AND "agentAccountId" = ${s.agentAccountId}`)[0];
     if (!h) return halt("NOT_FOUND");
@@ -333,15 +381,19 @@ export async function portalConfirmOf(s: PortalScope, input: unknown, opts?: Por
 export async function portalReleaseOf(s: PortalScope, input: unknown, opts?: PortalOpts) {
   return guarded("portalRelease", s.tenantId, async () => {
     sellRoleOrStop(s);
+    const now = nowOf(opts);
+    await writeGate(s, now);
     if (tooMany(input, ["holdId"])) return halt("VALIDATION", "BAD_INPUT");
-    return releaseAgentHoldInScope(s, input, { now: nowOf(opts) });
+    return releaseAgentHoldInScope(s, input, { now });
   });
 }
 export async function portalCancelRequestOf(s: PortalScope, input: unknown, opts?: PortalOpts) {
   return guarded("portalCancelRequest", s.tenantId, async () => {
     sellRoleOrStop(s);
+    const now = nowOf(opts);
+    await writeGate(s, now);
     if (tooMany(input, ["requestId"])) return halt("VALIDATION", "BAD_INPUT");
-    return cancelAgentRequestInScope(s, input, { now: nowOf(opts) });
+    return cancelAgentRequestInScope(s, input, { now });
   });
 }
 

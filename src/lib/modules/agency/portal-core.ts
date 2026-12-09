@@ -27,9 +27,10 @@ export const portalConfirmKey = (formKey: string): string => `pbc_${formKey}`;
 export const PORTAL_SELL_ROLES: ReadonlySet<string> = new Set(["OWNER", "ADMIN", "SALES"]);
 
 /** เหตุที่จองผ่านพอร์ทัลไม่ได้ (D1 · มติรอบ 2 ข้อ 5–6) */
-export type PortalBlockReason = "NET_NOT_YET" | "SHOP_COLLECTS_A18" | "AGENCY_NOT_ENABLED";
+/** PRICE_INVALID = ช่องเงินหลักของใบเสนอไม่ใช่สตางค์จำนวนเต็ม (m5 · ไม่แสดง 0 แทน) */
+export type PortalBlockReason = "NET_NOT_YET" | "SHOP_COLLECTS_A18" | "AGENCY_NOT_ENABLED" | "PRICE_INVALID";
 /** คำเตือนที่ส่งออกได้ (D3 · รายการอนุญาต) */
-const WARN_ALLOW: ReadonlySet<string> = new Set(["AGENT_ACTUAL_SALE_MISSING", "W05"]);
+const WARN_ALLOW: ReadonlySet<string> = new Set(["AGENT_ACTUAL_SALE_MISSING"]); // มติรอบ 3 ข้อ 4: ตัด W05 (คำเตือนต้นทุน ไม่ส่งให้เอเจนซี่)
 
 /** วงเงินของบัญชี (รูปผลของ myMoney/myMoneyInScope — รับทั้งผลพลาดแล้วถือว่าไม่มี) */
 export type PortalMoneyIn = { ok: true; method: string; creditLeftSatang: number | null; overdue: boolean } | { ok: false } | null | undefined;
@@ -40,9 +41,9 @@ export type Numbers = {
   collectFromCustomerSatang: number | null;
   /** ส่งร้าน (ร้านเก็บ ⇒ null) */
   remitToShopSatang: number | null;
-  /** ฉันได้ (โหมดคอมฯ = คอมฯ ก่อนหัก ณ ที่จ่าย) */
-  agentEarnsSatang: number;
-  commissionSatang: number;
+  /** ฉันได้ (โหมดคอมฯ = คอมฯ ก่อนหัก ณ ที่จ่าย) · ช่องเงินหลักเสีย ⇒ null (m5) */
+  agentEarnsSatang: number | null;
+  commissionSatang: number | null;
   commissionVatSatang: number;
   whtSatang: number;
   /** หัก ณ ที่จ่ายบวกกลับในยอดส่งร้าน (gross-up) */
@@ -66,6 +67,7 @@ export type Numbers = {
 };
 
 const int = (v: unknown): number => (typeof v === "number" && Number.isSafeInteger(v) ? v : 0);
+const isInt = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v);
 
 /**
  * VM ของใบเสนอราคาเอเจนซี่ (บริสุทธิ์ · ไม่แก้อินพุต · เรียกซ้ำได้ผลเดิม) — แหล่งเดียว = quote.commission/totals ของ quoteTripLine (D3)
@@ -87,13 +89,16 @@ export function threeNumbersOf(quote: PricedQuote, money: PortalMoneyIn): Number
   const net = c.mode === "NET" || c.mode === "MARKUP";
   const minSell = warnCodes.includes("AGENT_ACTUAL_SALE_MISSING");
   const shopCollects = c.collectMode !== "AGENT_COLLECTS";
-  const blockReason: PortalBlockReason | null = shopCollects ? "SHOP_COLLECTS_A18" : net || minSell ? "NET_NOT_YET" : null;
-  const remit = shopCollects ? null : int(c.remitToShopSatang);
+  const blockReason0: PortalBlockReason | null = shopCollects ? "SHOP_COLLECTS_A18" : net || minSell ? "NET_NOT_YET" : null;
+  // m5: ช่องเงินหลักที่จอใช้ (เก็บลูกค้า · ส่งร้าน · ฉันได้ · คอมฯ) ต้องเป็นสตางค์จำนวนเต็ม — ไม่ใช่ ⇒ ปิดจอง + เหตุ PRICE_INVALID · ช่องนั้นเป็น null (ไม่แสดง 0)
+  const badMoney = (!shopCollects && !net && !isInt(c.collectFromCustomerSatang)) || (!shopCollects && !isInt(c.remitToShopSatang)) || !isInt(c.agentEarnsSatang) || !isInt(c.commissionSatang);
+  const blockReason: PortalBlockReason | null = badMoney ? "PRICE_INVALID" : blockReason0;
+  const remit = shopCollects || badMoney ? null : int(c.remitToShopSatang);
   return {
-    collectFromCustomerSatang: shopCollects || net ? null : int(c.collectFromCustomerSatang),
+    collectFromCustomerSatang: shopCollects || net || badMoney ? null : int(c.collectFromCustomerSatang),
     remitToShopSatang: remit,
-    agentEarnsSatang: int(c.agentEarnsSatang),
-    commissionSatang: int(c.commissionSatang),
+    agentEarnsSatang: badMoney ? null : int(c.agentEarnsSatang),
+    commissionSatang: badMoney ? null : int(c.commissionSatang),
     commissionVatSatang: int(c.commissionVatSatang),
     whtSatang: int(c.wht?.whtSatang),
     whtGrossUp: c.wht?.grossUp === true,

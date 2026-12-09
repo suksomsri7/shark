@@ -164,6 +164,18 @@ const hasKey = (input: unknown, k: string): boolean => typeof input === "object"
 export async function confirmAgentBookingInScope(scope: PortalScope, input: unknown, opts?: AgentBookOpts): Promise<AgentConfirmResult | AgencyFail> {
   return hasKey(input, "channel") ? agencyFail("VALIDATION", { reason: "BAD_INPUT" }) : confirmImpl({ agentUserId: scope.agentUserId }, input, opts, scope);
 }
+/**
+ * มติรอบ 3 ข้อ 3 (m1) ▸ ผลเดิมของการยืนยันคีย์เดิม (อ่านอย่างเดียว · ไม่ถือ ไม่ยืนยัน ไม่ audit) — ตะกร้า ag:<บัญชีในขอบเขต>:<คีย์> + แฮชคำขอตรงทุกช่อง ⇒ ผล duplicated ·
+ * ไม่มีตะกร้า/ยังไม่มีการจอง/แฮชต่าง/อินพุตเสีย ⇒ null (ผู้เรียกไปทางปกติ) · ผู้เรียก (agent-portal) ตรวจ hold ของบัญชี + รอบ + หน่วยก่อน
+ */
+export async function confirmReplayInScope(scope: PortalScope, unitId: string, input: unknown, opts?: AgentBookOpts): Promise<AgentConfirmResult | null> {
+  if (hasKey(input, "channel")) return null;
+  const ctx = { tenantId: scope.tenantId, unitId, channel: "AGENT_PORTAL", actor: { kind: "AGENT", agentAccountId: scope.agentAccountId, agentUserId: scope.agentUserId }, now: nowOf(opts), locale: "th" };
+  const r = await (await trips()).agencyConfirmReplayOf(ctx, input);
+  if (!r.ok || !r.value) return null;
+  const v = r.value;
+  return { ok: true as const, bookingId: v.bookingId, code: v.code, status: v.status, payMethod: v.payMethod, remitSatang: v.remitSatang, creditLeftSatang: v.creditLeftSatang, warning: v.warning, holdExpiresAt: v.holdExpiresAt, duplicated: true };
+}
 /** วงเงินของบัญชีในขอบเขต · unitId (ไม่บังคับ) = หน่วยของรอบที่กำลังจอง (m11 · ต้องอยู่ใน unitIds ของบัญชี) — ไม่ส่ง = หน่วยแรกของบัญชีแบบทางเดิม */
 export async function myMoneyInScope(scope: PortalScope, input?: { unitId?: string }, opts?: AgentBookOpts): Promise<MyMoneyResult | AgencyFail> {
   const unitId = typeof input === "object" && input !== null && typeof input.unitId === "string" && input.unitId.length > 0 && input.unitId.length <= 128 ? input.unitId : undefined;

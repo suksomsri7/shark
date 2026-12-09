@@ -794,13 +794,35 @@ chk(
     if (!F185_OK(r) && F185_NAMES.test(strip(readFileSync(f, "utf8")))) bad.push(r);
   }
   chk("F18.5", "ตัวอ่านพอร์ทัลเอเจนซี่ของ trips เรียกได้เฉพาะ modules/trips และ agency/agent-portal.ts", ctl && bad.length === 0, !ctl ? "ตัวควบคุม regex ไม่ผ่าน" : bad.length ? `อ้างนอกที่อนุญาต: ${bad.join(", ")}` : "ครบ", "CRITICAL");
-  const OLD7 = /\b(agentAvailability|placeAgentHold|releaseAgentHold|cancelAgentRequest|listMyHolds|confirmAgentBooking|myMoney)\s*\(/;
-  const DIRECT = /from\s+["'][^"']*modules\/agency\/(?!agent-side["'])[\w-]+["']/;
-  const ctl6 = OLD7.test("await myMoney(actor)") && !OLD7.test("await myMoneyInScope(scope)") && DIRECT.test(`import { x } from "@/lib/modules/agency/agent-portal"`) && !DIRECT.test(`import { x } from "@/lib/modules/agency/agent-side"`);
-  const authFile = join(ROOT, "src/lib/platform/agent-auth.ts");
-  const auth = existsSync(authFile) ? strip(readFileSync(authFile, "utf8")) : "";
-  const bad6 = [OLD7.test(auth) ? "เรียกชื่อเดิม (ไม่มี InScope)" : "", DIRECT.test(auth) ? "import บริการเอเจนซี่ไม่ผ่าน agent-side" : ""].filter(Boolean);
-  chk("F18.6", "platform/agent-auth.ts ใช้ชุด …InScope (ไม่เรียกชื่อเดิม 7 ตัว) และ import ฝั่งเอเจนซี่ทาง agent-side เท่านั้น", ctl6 && bad6.length === 0, !ctl6 ? "ตัวควบคุม regex ไม่ผ่าน" : bad6.length ? bad6.join(" · ") : "ครบ", "CRITICAL");
+  // มติรอบ 3 ข้อ 2 (M2): สแกน agent-auth.ts + agency/agent-portal.ts + src/app/agent/** (ล่วงหน้า) — ห้ามอ้างชื่อเดิม 7 ตัวแบบคำเดี่ยว
+  //   (เรียก · import แบบ alias/relative · ดึงจาก import() · ส่งต่อเป็นค่า) · ชุด …InScope ผ่าน (\b ไม่ตัดกลางคำ) · agent-auth: import ฝั่งเอเจนซี่ (static + import()) ทาง agent-side เท่านั้น
+  const OLD7 = /\b(agentAvailability|placeAgentHold|releaseAgentHold|cancelAgentRequest|listMyHolds|confirmAgentBooking|myMoney)\b/;
+  const DIRECT = /(?:\bfrom\s+|\bimport\s*\(\s*)["'][^"']*(?:modules\/agency|\.\.?\/agency)\/(?!agent-side["'])[\w-]+["']/;
+  const bad6Of = (src0: string, auth0: boolean): string[] => {
+    const s1 = strip(src0);
+    return [OLD7.test(s1) ? "อ้างชื่อเดิม (ไม่มี InScope)" : "", auth0 && DIRECT.test(s1) ? "import บริการเอเจนซี่ไม่ผ่าน agent-side" : ""].filter(Boolean);
+  };
+  const portalFile = join(ROOT, "src/lib/modules/agency/agent-portal.ts");
+  const portalSrc = existsSync(portalFile) ? readFileSync(portalFile, "utf8") : "";
+  // ตัวควบคุมบวก: ใส่ชื่อเดิมลงในสำเนาของ agent-portal.ts จริง (เรียกตรง · import relative + alias · ดึงจาก import()) ⇒ ต้องแดงทุกแบบ · ตัวลบ: ชุด InScope / ความเห็น ⇒ เขียว
+  const ctl6 =
+    portalSrc.length > 0 && bad6Of(portalSrc, false).length === 0 &&
+    bad6Of(`${portalSrc}\nawait myMoney(actor);`, false).length > 0 &&
+    bad6Of(`import { placeAgentHold as ph } from "./agent-sell";\n${portalSrc}`, false).length > 0 &&
+    bad6Of(`${portalSrc}\nconst { listMyHolds } = await import("./agent-sell");`, false).length > 0 &&
+    bad6Of(`${portalSrc}\nconst f = confirmAgentBooking;`, false).length > 0 &&
+    bad6Of(`${portalSrc}\n// placeAgentHold(x)\nawait myMoneyInScope(scope);`, false).length === 0 &&
+    bad6Of(`import { x } from "../modules/agency/agent-portal";`, true).length > 0 &&
+    bad6Of(`const m = await import("@/lib/modules/agency/agent-book");`, true).length > 0 &&
+    bad6Of(`import { x } from "@/lib/modules/agency/agent-side";`, true).length === 0;
+  const targets: { f: string; auth: boolean }[] = [
+    { f: join(ROOT, "src/lib/platform/agent-auth.ts"), auth: true },
+    { f: portalFile, auth: false },
+    ...(existsSync(join(ROOT, "src/app/agent")) ? walk(join(ROOT, "src/app/agent"), (p) => p.endsWith(".ts") || p.endsWith(".tsx")).map((f) => ({ f, auth: false })) : []),
+  ];
+  const bad6: string[] = [];
+  for (const x of targets) if (existsSync(x.f)) for (const b of bad6Of(readFileSync(x.f, "utf8"), x.auth)) bad6.push(`${rel(x.f).replace(/\\/g, "/")}: ${b}`);
+  chk("F18.6", "agent-auth.ts · agency/agent-portal.ts · src/app/agent/** ไม่อ้างชื่อเดิม 7 ตัว (ใช้ชุด …InScope) และ agent-auth import ฝั่งเอเจนซี่ทาง agent-side เท่านั้น", ctl6 && bad6.length === 0, !ctl6 ? "ตัวควบคุม regex ไม่ผ่าน" : bad6.length ? bad6.join(" · ") : "ครบ", "CRITICAL");
 }
 // ◂ TRIPS A2.1a F18.5 / F18.6
 
