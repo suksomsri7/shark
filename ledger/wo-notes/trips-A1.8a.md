@@ -43,3 +43,6 @@
 - **G5** `rates.ts` port ทางลิงก์ทับ sellerOfRecord = SHOP_PRINCIPAL
 - นอก G (ตามข้อสอบ LB-15 ของผู้เขียนข้อสอบ · ผู้คุมข้อ 3จ): `trips-public.ts openBookShop` หน้าร้าน ?a ของลิงก์ทั้งร้าน ⇒ carry.a = รหัส (ไม่นับเปิดดู)
 - ผล: a1.8a 90/90 (P0 13/13) · w1.2 ดู summary.txt · fitness 58/58 · typecheck rc 0 · log /root/trips-runs/l4-a18a-b2/
+- **G6** หน้าร้าน `openBookShop` ผูก ?a ฝั่งเซิร์ฟเวอร์ (ลิงก์ทั้งร้านเท่านั้น · ใช้ไม่ได้ ⇒ เหมือนไม่มีรหัส) + ?s (ตรวจกับหน่วยใดของร้าน) · `carry.s` ใส่เฉพาะเมื่อแก้ได้ (w1.1 TK-7/TK-8 ตรึง carry = {lang, a}) ·
+  หน้า `/book/[shop]` `/t/[slug]` `/cal` + BookIndex/BookProduct/BookCalendar พา a/s ทุกลิงก์ · หน้าสินค้าใส่ a/s ใน `base` ของใบเสนอราคา/ฟอร์มถือ (ก่อนหน้านี้ฟอร์มถือไม่พา a ⇒ ลิงก์ไม่ถึงตะกร้าจริงบนเว็บ) · ไม่มี ?a/?s ⇒ HTML เดิม
+- ผลหลัง G6: a1.8a 90/90 · w1.1 84/84 · w1.2 99/99 · fitness ผ่าน (pre-commit) · typecheck rc 0
