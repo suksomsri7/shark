@@ -1,10 +1,10 @@
 // ─────────────────────────────────────────────────────────────
 // trips/vehicle-plan.ts — แผนรถของรอบ (RUN TRIPS T1.4b รอบ a · ใบ §2 §2.1 §4 §5 + มติผู้คุมรอบ 1–3 · ไม่มีจอในรอบนี้)
 //   loadVehiclePlanVM (ตัวแก้ · อ่านอย่างเดียว) · saveVehiclePlan (บันทึกทั้งแผนครั้งเดียว · CAS · คีย์กันซ้ำ) · loadDriverSheetVM (ใบคนขับต่อคัน)
-//   scrubPickupStopsOfBookingInTx (ลบตาม PDPA · MJ-8 — pdpa.ts เรียกในธุรกรรมของการลบ)
+//   scrubPickupStopsOfBookingInTx (ลบตาม PDPA · MJ-8 + MJ-B — pdpa.ts เรียกในธุรกรรมของการลบ)
 // ด่าน: zod strict (INVALID_INPUT + path) → หน่วย (NOT_FOUND/UNIT_NOT_TRIPS) → สิทธิ์ (FORBIDDEN) → รอบของหน่วยนี้ (NOT_FOUND)
 //   ดู = trips.departure.view ∧ trips.passenger.view · บันทึก = + trips.departure.edit (ตรวจในบริการ · B-m10) · ไม่มีคีย์สิทธิ์ใหม่ (OQ-B2)
-// 🔴 ลำดับล็อกของการบันทึก (ใบ §2.1 + MJ-3): advisory 'trips.runs'(รอบ) → แถวรอบ FOR UPDATE (ทุกครั้ง · ตรวจสถานะหลังล็อก) → TripResource FOR SHARE เรียง id → TripResourceUse
+// 🔴 ลำดับล็อกของการบันทึก (ใบ §2.1 + MJ-3 + รอบแก้ m1): advisory 'trips.runs'(รอบ) → แถวรอบ FOR SHARE (ทุกครั้ง · ตรวจสถานะหลังล็อก) → TripResource FOR SHARE เรียง id → TripResourceUse
 //    ไม่มีเส้นใดถือแถวรอบแล้วขอ advisory นี้ · ไม่ล็อก TripBooking (อ่านเฉย ๆ) · T1.5 ที่ต้องรู้สถานะแผนต้องขอ advisory นี้ก่อนแถวรอบ (B-m11)
 // 🔴 id รถคงเดิมตลอดอายุแผน (UPDATE ไม่ใช่ลบ-สร้าง · MJ-1) · ทุก UPDATE/DELETE มี departureId ใน WHERE + ตรวจจำนวนแถว
 // 🔴 audit ไม่มีชื่อโรงแรม/หมายเหตุ/ชื่อคนขับ/ปลายทาง/ชื่อผู้จอง (จำนวน/id เท่านั้น) · ตัวแก้/ใบคนขับไม่มีเบอร์ · เลขเอกสาร · สุขภาพ · เงิน
@@ -23,10 +23,12 @@ import { pickupZoneFromRow, type PickupZoneDTO } from "./pickup-core";
 import { tripsFail, tripsUnitGate, type TripsScreenCtx, type TripsUnitGate } from "./pickup";
 import { assignUseTx, auditTx, findClash, lockDeparture, pgCodeOf, unitDb, type Gate, type Tx } from "./resources";
 import {
+  CTL_RE,
   VEHICLE_KINDS,
   VEHICLE_RUNS_MAX,
   changedFacts,
   factsOfRuns,
+  oneLine,
   pathText,
   planRequestCanon,
   proposeStops,
@@ -52,7 +54,6 @@ export type VehiclePlanFail = {
 };
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isFail = (x: unknown): x is VehiclePlanFail => isRec(x) && x.ok === false;
-const CTL_RE = /[\u0000-\u001f\u007f]/;
 const ID = z.string().min(1).max(128).refine((s) => !CTL_RE.test(s));
 const nowOf = (opts?: Opts): Date | null => {
   const n = opts?.now;
@@ -118,6 +119,8 @@ async function runTx<T>(g: Gate, fn: (tx: Tx) => Promise<T>): Promise<T | Vehicl
       const code = pgCodeOf(e);
       if ((code === "40P01" || code === "40001") && attempt === 0) continue;
       if (code === "40P01" || code === "40001" || code === "TX_TIMEOUT") return fail("BUSY");
+      // m3 ตาข่ายชั้นสุดท้าย: CHECK ของฐาน (zod ตรวจชุดอักขระเดียวกันแล้ว — ไม่ควรถึงตรงนี้) ⇒ INVALID_INPUT ไม่ throw
+      if (code === "23514") return fail("INVALID_INPUT");
       throw e;
     }
   }
@@ -166,20 +169,21 @@ function reminderOf(e: Entered, now: Date): { windowFrom: string; started: boole
 // ═══════════════ การจองของรอบ (ชุด M) ═══════════════
 type MBooking = { id: string; code: string; createdAt: Date; bookerName: string | null; seats: number; pax: { label: string; qty: number }[]; zoneId: string | null; hint: string | null };
 type MRow = { id: string; code: string; createdAt: Date; piiPurgedAt: Date | null; bookerPartyId: string | null; typedBooker: unknown; pickupZoneId: string | null; pickupRef: string | null };
-/** การจองของรอบที่ขึ้นใบรายชื่อ (เพดาน TRIPS_MANIFEST_BOOKING_CAP · ไม่มีเบอร์/เอกสาร/สุขภาพ/เงิน) */
-async function bookingsOfM(ug: TripsUnitGate, departureId: string, productId: string): Promise<MBooking[]> {
-  const rows = await ug.db.$queryRawUnsafe<MRow[]>(
-    `SELECT b."id", b."code", b."createdAt", b."piiPurgedAt", b."bookerPartyId", b."policySnapshot"->'booker' AS "typedBooker", b."pickupZoneId",
+const M_ROW_SELECT = `SELECT b."id", b."code", b."createdAt", b."piiPurgedAt", b."bookerPartyId", b."policySnapshot"->'booker' AS "typedBooker", b."pickupZoneId",
        (SELECT l->>'itemRef' FROM jsonb_array_elements(CASE WHEN jsonb_typeof(b."policySnapshot"->'lines') = 'array' THEN b."policySnapshot"->'lines' ELSE '[]'::jsonb END) l
          WHERE l->>'itemRef' LIKE 'pickup:%' LIMIT 1) AS "pickupRef"
-     FROM "TripBooking" b WHERE b."tenantId" = $1 AND b."unitId" = $2 AND b."departureId" = $3 AND b."status" = ANY($4::text[])
-     ORDER BY b."code" ASC, b."id" ASC LIMIT $5::int`,
-    ug.tenantId,
-    ug.unitId,
-    departureId,
-    M_STATUSES,
-    TRIPS_MANIFEST_BOOKING_CAP,
-  );
+     FROM "TripBooking" b WHERE b."tenantId" = $1 AND b."unitId" = $2 AND b."departureId" = $3 AND b."status" = ANY($4::text[])`;
+/**
+ * การจองของรอบที่ขึ้นใบรายชื่อ (ชุด M · ไม่มีเบอร์/เอกสาร/สุขภาพ/เงิน)
+ *   { cap } = หน้าแรกเรียงเลขจอง (เพดาน TRIPS_MANIFEST_BOOKING_CAP) · { ids } = เฉพาะการจองที่แผนอ้าง (ไม่มีเพดาน — จำนวนมีขอบเขตจากเพดานของแผน · รอบแก้ MJ-A)
+ *   ทั้งสองแบบกรองร้าน/หน่วย/รอบ/สถานะ M เหมือนกัน
+ */
+async function bookingsOfM(ug: TripsUnitGate, departureId: string, productId: string, pick: { cap: number } | { ids: readonly string[] }): Promise<MBooking[]> {
+  if ("ids" in pick && pick.ids.length === 0) return [];
+  const rows =
+    "ids" in pick
+      ? await ug.db.$queryRawUnsafe<MRow[]>(`${M_ROW_SELECT} AND b."id" = ANY($5::text[]) ORDER BY b."code" ASC, b."id" ASC`, ug.tenantId, ug.unitId, departureId, M_STATUSES, [...new Set(pick.ids)])
+      : await ug.db.$queryRawUnsafe<MRow[]>(`${M_ROW_SELECT} ORDER BY b."code" ASC, b."id" ASC LIMIT $5::int`, ug.tenantId, ug.unitId, departureId, M_STATUSES, pick.cap);
   const ids = rows.map((r) => r.id);
   const partyIds = [...new Set(rows.filter((r) => r.piiPurgedAt === null && r.bookerPartyId).map((r) => String(r.bookerPartyId)))];
   const [items, paxTypes, hints, briefs] = await Promise.all([
@@ -209,7 +213,8 @@ async function bookingsOfM(ug: TripsUnitGate, departureId: string, productId: st
   ]);
   const ptOf = new Map(paxTypes.map((p) => [p.id, p]));
   const nameOf = new Map(briefs.map((p) => [p.id, p.name]));
-  const hintOf = new Map(hints.map((h) => [h.bookingId, h.hint.slice(0, 200)]));
+  // m4: hint = บรรทัดเดียว ≤ 120 (ค่าที่ตัวเขียนรับ) · ว่างหลังทำความสะอาด ⇒ null
+  const hintOf = new Map(hints.map((h) => [h.bookingId, oneLine(h.hint) || null]));
   const itemsOf = new Map<string, { paxTypeId: string | null; qty: number }[]>();
   for (const it of items) itemsOf.set(it.bookingId, [...(itemsOf.get(it.bookingId) ?? []), it]);
   return rows.map((r) => {
@@ -231,6 +236,20 @@ async function bookingsOfM(ug: TripsUnitGate, departureId: string, productId: st
     };
   });
 }
+/** จำนวนการจองทั้งหมดในชุด M ของรอบ (บอกจอเมื่อหน้าแรกถูกตัด · MJ-A) */
+async function countOfM(ug: TripsUnitGate, departureId: string): Promise<number> {
+  const r = await ug.db.$queryRawUnsafe<{ n: number }[]>(
+    `SELECT count(*)::int AS "n" FROM "TripBooking" b WHERE b."tenantId" = $1 AND b."unitId" = $2 AND b."departureId" = $3 AND b."status" = ANY($4::text[])`,
+    ug.tenantId,
+    ug.unitId,
+    departureId,
+    M_STATUSES,
+  );
+  return r[0]?.n ?? 0;
+}
+const stopIdsOf = (runs: readonly { stops: unknown }[], selfStops?: unknown): string[] => [
+  ...new Set([...runs.flatMap((r) => parseRunStops(r.stops).map((s) => s.bookingId)), ...parseRunStops(selfStops).map((s) => s.bookingId)]),
+];
 async function zonesOf(ug: TripsUnitGate): Promise<PickupZoneDTO[]> {
   const rows = await ug.db.tripPickupZone.findMany({
     where: { tenantId: ug.tenantId, unitId: ug.unitId },
@@ -275,6 +294,9 @@ export type VehiclePlanVM = {
   stale: { runId: string | null; bookingId: string }[];
   defaults: { stops: Proposal[]; self: { time: string; place: string } };
   reminder: { windowFrom: string; started: boolean };
+  /** MJ-A: bookings = หน้าแรกถูกตัดที่ TRIPS_MANIFEST_BOOKING_CAP (การจองที่แผนอ้างอยู่ในชุดเสมอ) · bookingsTotal = จำนวนจริงในชุด M */
+  cuts: { bookings: boolean };
+  bookingsTotal: number;
   bookings: Record<string, { code: string; bookerName: string | null; seats: number; pax: { label: string; qty: number }[]; zoneId: string | null; zoneLabel: string | null; hint: string | null }>;
 };
 const LOAD_IN = z.strictObject({ unitId: ID, departureId: ID });
@@ -287,19 +309,25 @@ export async function loadVehiclePlanVM(ctx: TripsScreenCtx, input: unknown, opt
   if (isFail(e)) return e;
   const { ug, dep } = e;
   const scope = { tenantId: ug.tenantId, unitId: ug.unitId };
-  const [snap, bookings, zones, product, vansRaw, uses] = await Promise.all([
+  const [snap, page, total, zones, product, vansRaw, uses] = await Promise.all([
     planSnapOf(ug.db, ug.tenantId, ug.unitId, dep.id),
-    bookingsOfM(ug, dep.id, dep.productId),
+    bookingsOfM(ug, dep.id, dep.productId, { cap: TRIPS_MANIFEST_BOOKING_CAP }),
+    countOfM(ug, dep.id),
     zonesOf(ug),
     ug.db.tripProduct.findFirst({ where: { ...scope, id: dep.productId }, select: { meetingPoint: true } }),
     ug.db.tripResource.findMany({ where: { ...scope, kind: { in: VAN_KINDS }, active: true }, orderBy: [{ name: "asc" }, { id: "asc" }], take: VAN_CAP, select: { id: true, name: true, seats: true } }),
     ug.db.tripResourceUse.findMany({ where: { ...scope, departureId: dep.id, active: true }, take: 500, select: { resourceId: true } }),
   ]);
+  // MJ-A: การจองที่แผนอ้างแต่อยู่นอกหน้าแรก ⇒ โหลดตาม id (ยังกรอง M ของรอบนี้) — ไม่กลายเป็นจุดค้างเพราะเพดาน
+  const inPage = new Set(page.map((b) => b.id));
+  const outIds = stopIdsOf(snap.runs, snap.plan?.selfStops).filter((id) => !inPage.has(id));
   const runResIds = [...new Set(snap.runs.map((r) => r.resourceId))];
-  const [runRes, saver] = await Promise.all([
+  const [extra, runRes, saver] = await Promise.all([
+    bookingsOfM(ug, dep.id, dep.productId, { ids: outIds }),
     runResIds.length ? ug.db.tripResource.findMany({ where: { ...scope, id: { in: runResIds } }, take: VEHICLE_RUNS_MAX, select: { id: true, name: true, seats: true, active: true } }) : Promise.resolve([]),
     snap.plan?.updatedById ? ug.db.membership.findFirst({ where: { tenantId: ug.tenantId, userId: snap.plan.updatedById }, select: { user: { select: { name: true } } } }) : Promise.resolve(null),
   ]);
+  const bookings = [...page, ...extra].sort((x, y) => x.code.localeCompare(y.code) || x.id.localeCompare(y.id));
   const used = new Set(uses.map((u) => u.resourceId));
   const resOf = new Map(runRes.map((r) => [r.id, r]));
   const bOf = new Map(bookings.map((b) => [b.id, b]));
@@ -342,6 +370,8 @@ export async function loadVehiclePlanVM(ctx: TripsScreenCtx, input: unknown, opt
       self: selfDefaultOf({ departTime: e.departTime, meetingPoint, zones }),
     },
     reminder: reminderOf(e, now),
+    cuts: { bookings: total > page.length },
+    bookingsTotal: total,
     bookings: Object.fromEntries(
       bookings.map((b) => [b.id, { code: b.code, bookerName: b.bookerName, seats: b.seats, pax: b.pax, zoneId: b.zoneId, zoneLabel: b.zoneId ? (zoneOf.get(b.zoneId)?.name.th ?? null) : null, hint: b.hint }]),
     ),
@@ -350,7 +380,13 @@ export async function loadVehiclePlanVM(ctx: TripsScreenCtx, input: unknown, opt
 }
 
 // ═══════════════ บันทึกทั้งแผน (ใบ §2.1 + MJ-1 MJ-2 MJ-3 MJ-5 · B-m5 B-m6 B-m7 · มติรอบ 3) ═══════════════
-export type VehiclePlanWarnings = { SEAT_OVER: { runId: string; people: number; seats: number }[]; DROPPED_STALE: number; AFTER_REMINDER?: { changed: number } };
+export type VehiclePlanWarnings = {
+  SEAT_OVER: { runId: string; people: number; seats: number }[];
+  DROPPED_STALE: number;
+  AFTER_REMINDER?: { changed: number };
+  /** m5: รถคันเดิมในแผน (ส่ง id) ที่ไม่ได้ถูกมอบให้รอบแล้ว — บันทึกไม่มอบกลับเอง (จอแสดง runs[].assigned=false) · มีเมื่อพบเท่านั้น */
+  RUN_VEHICLE_UNASSIGNED?: { runId: string; resourceId: string }[];
+};
 export type VehiclePlanSaved = { ok: true; version: number; replayed: boolean; warnings: VehiclePlanWarnings };
 const EMPTY_WARN = (): VehiclePlanWarnings => ({ SEAT_OVER: [], DROPPED_STALE: 0 });
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -395,8 +431,10 @@ export async function saveVehiclePlan(ctx: TripsScreenCtx, input: unknown, opts?
       return abort(invalid("IDEMPOTENCY_MISMATCH", "idempotencyKey"));
     }
     if ((plan?.version ?? 0) !== v.expectedVersion) return abort(fail("STALE"));
-    // ③ แถวรอบ (ล็อกทุกครั้ง · ตัดสินสถานะจากแถวที่ล็อก · MJ-3)
-    const dep = await lockDeparture(tx, g, e.dep.id);
+    // ③ แถวรอบ FOR SHARE (ล็อกทุกครั้ง · ตัดสินสถานะจากแถวที่ล็อก · MJ-3 + รอบแก้ m1)
+    //    ยกเลิกรอบ/ปิดทริป/แก้เวลา ถือแถวรอบ FOR UPDATE ⇒ ยังรอกันเหมือนเดิม · เช็กอิน T1.5 (รอบ FOR SHARE → การจอง) ไม่ชน ⇒ วงสามทางกับ PDPA หาย
+    //    การบันทึกสองคนเรียงกันด้วย advisory ข้างบนอยู่แล้ว · ในธุรกรรมนี้ไม่มีการแก้แถวรอบ (TripResourceUse อ้างรอบด้วย FK = KEY SHARE เข้ากันได้)
+    const dep = await lockDeparture(tx, g, e.dep.id, "SHARE");
     if (!dep) return abort(fail("NOT_FOUND"));
     if (dep.status === "CANCELLED") return abort(fail("BAD_STATE"));
     if (await closedTripOf(tx, g, dep.id)) return abort(fail("BAD_STATE"));
@@ -435,22 +473,25 @@ export async function saveVehiclePlan(ctx: TripsScreenCtx, input: unknown, opts?
       : [];
     const bkOf = new Map(bk.map((x) => [x.id, x]));
     for (const s of allStops) if (!bkOf.has(s.bookingId)) return abort(invalid("UNKNOWN_BOOKING", `${s.path}.bookingId`));
-    for (const s of allStops) if (s.time > departTime) return abort(invalid("PICKUP_AFTER_DEPART", `${s.path}.time`));
     const live = (id: string) => {
       const x = bkOf.get(id);
       return !!x && x.departureId === dep.id && M_STATUSES.includes(x.status);
     };
+    // NIT-1: ตรวจเวลาเฉพาะจุดที่จะถูกเขียน (จุดค้างถูกทิ้งอยู่แล้ว ไม่กักการบันทึก)
+    for (const s of allStops) if (live(s.bookingId) && s.time > departTime) return abort(invalid("PICKUP_AFTER_DEPART", `${s.path}.time`));
     const dropped = allStops.filter((s) => !live(s.bookingId)).length;
     const runsOut = v.runs.map((run) => ({ ...run, stops: run.stops.map(stopOut).filter((s) => live(s.bookingId)) }));
     const selfOut = v.self.map(stopOut).filter((s) => live(s.bookingId));
-    // ⑦ มอบรถที่ยังไม่ถูกมอบให้รอบ (ชน ⇒ RESOURCE_CLASH + รอบที่ชน · ไม่เขียนอะไร) + audit trips.resource.assign ต่อคัน (B-m6)
+    // ⑦ มอบรถเฉพาะคันที่เพิ่มใหม่ในคำขอนี้ (ไม่มี id · ใบ §2.1 ④ · รอบแก้ m5) ที่ยังไม่ถูกมอบ (ชน ⇒ RESOURCE_CLASH + รอบที่ชน · ไม่เขียนอะไร) + audit trips.resource.assign ต่อคัน (B-m6)
+    //    คันเดิม (มี id) ที่ผู้จัดการปลดจากรอบไปแล้ว ⇒ ไม่มอบกลับเอง · คืนคำเตือน RUN_VEHICLE_UNASSIGNED (OQ-B8)
+    const newRes = new Set(v.runs.filter((x) => x.id === undefined).map((x) => x.resourceId));
     const usesNow = resIds.length
       ? await tx.$queryRaw<{ resourceId: string }[]>`
           SELECT DISTINCT "resourceId" FROM "TripResourceUse" WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "departureId" = ${dep.id} AND "active" AND "resourceId" = ANY(${resIds}::text[])`
       : [];
     const usedSet = new Set(usesNow.map((u) => u.resourceId));
     for (const rid of resIds) {
-      if (usedSet.has(rid)) continue;
+      if (usedSet.has(rid) || !newRes.has(rid)) continue;
       const a = await assignUseTx(tx, g, dep, rid);
       if (!a.ok) {
         if (a.code === "RESOURCE_CLASH") {
@@ -512,6 +553,8 @@ export async function saveVehiclePlan(ctx: TripsScreenCtx, input: unknown, opts?
       if (seats !== null && people > seats) warnings.SEAT_OVER.push({ runId: createdIds[i], people, seats });
     });
     warnings.DROPPED_STALE = dropped;
+    const notAssigned = v.runs.flatMap((run, i) => (run.id !== undefined && !usedSet.has(run.resourceId) ? [{ runId: createdIds[i], resourceId: run.resourceId }] : []));
+    if (notAssigned.length) warnings.RUN_VEHICLE_UNASSIGNED = notAssigned;
     const rem = reminderWindow(dep.localDate, g.tz).from;
     let afterReminder: number | null = null;
     if (now.getTime() >= rem.getTime()) {
@@ -564,16 +607,22 @@ export async function loadDriverSheetVM(ctx: TripsScreenCtx, input: unknown, _op
   const snap = await planSnapOf(ug.db, ug.tenantId, ug.unitId, dep.id);
   const run = snap.runs.find((r) => r.id === p.data.runId);
   if (!run) return fail("NOT_FOUND");
+  // MJ-A: โหลดเฉพาะการจองที่รถคันนี้และคันก่อนหน้าอ้าง ตาม id (ไม่ใช้เพดาน 200) · ยังกรอง M ของรอบนี้
+  const upTo = snap.runs.slice(0, snap.runs.indexOf(run) + 1);
   const [bookings, res, product] = await Promise.all([
-    bookingsOfM(ug, dep.id, dep.productId),
+    bookingsOfM(ug, dep.id, dep.productId, { ids: stopIdsOf(upTo) }),
     ug.db.tripResource.findFirst({ where: { tenantId: ug.tenantId, unitId: ug.unitId, id: run.resourceId }, select: { name: true } }),
     ug.db.tripProduct.findFirst({ where: { tenantId: ug.tenantId, unitId: ug.unitId, id: dep.productId }, select: { title: true } }),
   ]);
   const bOf = new Map(bookings.map((b) => [b.id, b]));
-  // จุดของรถคันนี้ที่ยังใช้ได้ — การจองที่อยู่รถคันก่อนหน้าแล้ว (ตามลำดับสร้าง) ไม่นับซ้ำ
-  const earlier = new Set(snap.runs.slice(0, snap.runs.indexOf(run)).flatMap((r) => parseRunStops(r.stops).map((s) => s.bookingId)));
+  // จุดของรถคันนี้ที่ยังใช้ได้ — การจองที่อยู่รถคันก่อนหน้าแล้ว (ตามลำดับสร้าง · เฉพาะจุดที่ยังใช้ได้ = กติกาเดียวกับตัวโหลดตัวแก้) ไม่นับซ้ำ
+  const earlier = new Set(snap.runs.slice(0, snap.runs.indexOf(run)).flatMap((r) => parseRunStops(r.stops).map((s) => s.bookingId)).filter((id) => bOf.has(id)));
   const stops = parseRunStops(run.stops)
-    .filter((s) => bOf.has(s.bookingId) && !earlier.has(s.bookingId))
+    .filter((s) => {
+      if (!bOf.has(s.bookingId) || earlier.has(s.bookingId)) return false;
+      earlier.add(s.bookingId); // ซ้ำในคันเดียวกัน ⇒ จุดแรก (ตัวแก้ก็นับแบบนี้)
+      return true;
+    })
     .map((s) => {
       const b = bOf.get(s.bookingId);
       return { time: s.time, place: s.place, note: s.note, bookerName: b?.bookerName ?? null, pax: b?.pax ?? [] };
@@ -590,20 +639,37 @@ export async function loadDriverSheetVM(ctx: TripsScreenCtx, input: unknown, _op
   };
 }
 
-// ═══════════════ ลบตาม PDPA (MJ-8) ═══════════════
+// ═══════════════ ลบตาม PDPA (MJ-8 + รอบแก้ MJ-B) ═══════════════
 /**
  * ในธุรกรรมของงานลบ (ผู้เดินทางทุกคนของการจองถูกลบทั้งคน หรือผู้จองถูกลบ): ล้าง place → "—" และ note → null ของ stop ของการจองนี้
- * ในทุก TripVehicleRun/TripPickupPlan.selfStops ของหน่วย (ไม่ลบ stop · bookingId/time คงเดิม) · แผนที่ถูกแก้ version + 1 (จอที่เปิดค้างบันทึกทับไม่ได้)
- * ล็อก: advisory 'trips.runs' ของทุกรอบที่เกี่ยว (เรียง id) ก่อนแตะ — เส้น PDPA ไม่ถือแถวรอบ ⇒ ไม่มีวงกับ saveVehiclePlan · คืนจำนวนแถวที่แก้
+ * ในทุก TripVehicleRun/TripPickupPlan.selfStops ของหน่วย (ไม่ลบ stop · bookingId/time คงเดิม)
+ * MJ-B: (1) ขอ advisory 'trips.runs' ของรอบปัจจุบันของการจอง **เสมอ** (+ รอบอื่นที่พบจุดค้าง · เรียง id) **ก่อน**ค้น ⇒ เห็นการบันทึกที่ commit แล้วทุกตัว
+ *       (2) ขยับ version ของแผนในรอบปัจจุบัน (+ รอบที่ถูกแก้) **ทุกครั้ง** แม้ไม่พบจุด — upsert แถวแผน ⇒ จอที่เปิดค้าง (ถือชื่อโรงแรมเป็นค่าเสนอ) ได้ STALE
+ * ลำดับล็อก: เส้น PDPA ถือการจอง/ผู้เดินทางแล้วจึงขอ advisory · เส้นบันทึกแผนไม่ล็อกการจอง/ผู้เดินทาง ⇒ ไม่มีวง · คืนจำนวนแถวที่แก้
  */
 export async function scrubPickupStopsOfBookingInTx(tx: Prisma.TransactionClient, scope: { tenantId: string; unitId: string }, bookingId: string): Promise<number> {
   const probe = JSON.stringify([{ bookingId }]);
-  const deps = await tx.$queryRaw<{ departureId: string }[]>`
-    SELECT "departureId" FROM "TripVehicleRun" WHERE "tenantId" = ${scope.tenantId} AND "unitId" = ${scope.unitId} AND "stops" @> ${probe}::jsonb
-    UNION SELECT "departureId" FROM "TripPickupPlan" WHERE "tenantId" = ${scope.tenantId} AND "unitId" = ${scope.unitId} AND "selfStops" @> ${probe}::jsonb`;
-  if (!deps.length) return 0;
-  const ids = [...new Set(deps.map((d) => d.departureId))].sort();
-  for (const d of ids) await lockRunsTx(tx as unknown as Tx, d);
+  const cur = await tx.$queryRaw<{ departureId: string }[]>`
+    SELECT "departureId" FROM "TripBooking" WHERE "id" = ${bookingId} AND "tenantId" = ${scope.tenantId} AND "unitId" = ${scope.unitId}`;
+  const curDep = cur[0]?.departureId ?? null;
+  const findDeps = async () =>
+    (
+      await tx.$queryRaw<{ departureId: string }[]>`
+        SELECT "departureId" FROM "TripVehicleRun" WHERE "tenantId" = ${scope.tenantId} AND "unitId" = ${scope.unitId} AND "stops" @> ${probe}::jsonb
+        UNION SELECT "departureId" FROM "TripPickupPlan" WHERE "tenantId" = ${scope.tenantId} AND "unitId" = ${scope.unitId} AND "selfStops" @> ${probe}::jsonb`
+    ).map((d) => d.departureId);
+  // ① advisory ของ (รอบปัจจุบัน ∪ รอบที่พบก่อนล็อก) เรียง id → ค้นซ้ำใต้ล็อก · รอบที่เพิ่งพบ (ไม่ควรมี: การบันทึกเขียนจุดได้เฉพาะรอบปัจจุบันของการจอง) ⇒ ขอเพิ่ม
+  const locked = new Set<string>();
+  const lockAll = async (ids: Iterable<string>) => {
+    for (const d of [...new Set(ids)].filter((x) => !locked.has(x)).sort()) {
+      await lockRunsTx(tx as unknown as Tx, d);
+      locked.add(d);
+    }
+  };
+  await lockAll([...(curDep ? [curDep] : []), ...(await findDeps())]);
+  await lockAll(await findDeps());
+  const ids = [...locked].sort();
+  if (!ids.length) return 0;
   const runs = await tx.$queryRaw<{ departureId: string }[]>`
     UPDATE "TripVehicleRun" SET "stops" = (
         SELECT COALESCE(jsonb_agg(CASE WHEN jsonb_typeof(x.e) = 'object' AND x.e->>'bookingId' = ${bookingId} THEN x.e || '{"place":"—","note":null}'::jsonb ELSE x.e END ORDER BY x.o), '[]'::jsonb)
@@ -613,13 +679,15 @@ export async function scrubPickupStopsOfBookingInTx(tx: Prisma.TransactionClient
   const self = await tx.$queryRaw<{ departureId: string }[]>`
     UPDATE "TripPickupPlan" SET "selfStops" = (
         SELECT COALESCE(jsonb_agg(CASE WHEN jsonb_typeof(x.e) = 'object' AND x.e->>'bookingId' = ${bookingId} THEN x.e || '{"place":"—","note":null}'::jsonb ELSE x.e END ORDER BY x.o), '[]'::jsonb)
-        FROM jsonb_array_elements("selfStops") WITH ORDINALITY AS x(e, o)), "version" = "version" + 1, "lastIdemKey" = NULL, "lastIdemHash" = NULL, "updatedAt" = now()
+        FROM jsonb_array_elements("selfStops") WITH ORDINALITY AS x(e, o)), "updatedAt" = now()
     WHERE "tenantId" = ${scope.tenantId} AND "unitId" = ${scope.unitId} AND "departureId" = ANY(${ids}::text[]) AND jsonb_typeof("selfStops") = 'array' AND "selfStops" @> ${probe}::jsonb
     RETURNING "departureId"`;
-  const bumped = new Set(self.map((x) => x.departureId));
-  const rest = [...new Set(runs.map((x) => x.departureId))].filter((d) => !bumped.has(d));
-  if (rest.length)
-    await tx.$executeRaw`UPDATE "TripPickupPlan" SET "version" = "version" + 1, "lastIdemKey" = NULL, "lastIdemHash" = NULL, "updatedAt" = now()
-      WHERE "tenantId" = ${scope.tenantId} AND "unitId" = ${scope.unitId} AND "departureId" = ANY(${rest}::text[])`;
+  // ② version + 1 ของรอบปัจจุบัน (เสมอ) และรอบที่ถูกแก้ — upsert (ไม่มีแถวแผน ⇒ สร้าง version 1 · selfStops ว่าง) · ล้างคีย์กันซ้ำ (ส่งซ้ำของเดิม = CAS ตามปกติ)
+  const bump = [...new Set([...(curDep ? [curDep] : []), ...runs.map((x) => x.departureId), ...self.map((x) => x.departureId)])].sort();
+  for (const d of bump)
+    await tx.$executeRaw`
+      INSERT INTO "TripPickupPlan" ("id", "tenantId", "unitId", "departureId", "version", "selfStops", "updatedById", "createdAt", "updatedAt")
+      VALUES (${newPlanId()}, ${scope.tenantId}, ${scope.unitId}, ${d}, 1, '[]'::jsonb, '', now(), now())
+      ON CONFLICT ("tenantId", "departureId") DO UPDATE SET "version" = "TripPickupPlan"."version" + 1, "lastIdemKey" = NULL, "lastIdemHash" = NULL, "updatedAt" = now()`;
   return runs.length + self.length;
 }

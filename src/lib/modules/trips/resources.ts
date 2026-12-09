@@ -324,8 +324,17 @@ export type LockedDeparture = {
   version: number;
   guaranteedAt: Date | null;
 };
-export async function lockDeparture(tx: Tx, g: Gate, id: string): Promise<LockedDeparture | null> {
-  const rows = await tx.$queryRaw<LockedDeparture[]>`
+export async function lockDeparture(tx: Tx, g: Gate, id: string, mode: "UPDATE" | "SHARE" = "UPDATE"): Promise<LockedDeparture | null> {
+  // TRIPS T1.4b ▸ m1: โหมด SHARE สำหรับผู้อ่านสถานะที่ไม่แก้แถวรอบ (บันทึกแผนรถ) — ผู้แก้แถวรอบ (ยกเลิก/ปิดทริป/แก้เวลา) ถือ UPDATE จึงยังรอกันอยู่ ◂
+  const rows =
+    mode === "SHARE"
+      ? await tx.$queryRaw<LockedDeparture[]>`
+    SELECT "id", "productId", "optionId", "scheduleId", to_char("localDate", 'YYYY-MM-DD') AS "localDate", "startsAt", "endsAt", "status",
+           "capacity", "sold", "held", "reserved", "minPax", "version", "guaranteedAt"
+    FROM "TripDeparture"
+    WHERE "id" = ${id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}
+    FOR SHARE`
+      : await tx.$queryRaw<LockedDeparture[]>`
     SELECT "id", "productId", "optionId", "scheduleId", to_char("localDate", 'YYYY-MM-DD') AS "localDate", "startsAt", "endsAt", "status",
            "capacity", "sold", "held", "reserved", "minPax", "version", "guaranteedAt"
     FROM "TripDeparture"

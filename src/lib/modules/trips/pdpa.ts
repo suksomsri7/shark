@@ -104,6 +104,11 @@ const PENDING_DOC = Prisma.sql`"deletedAt" IS NOT NULL AND ("consent"->'objDel')
  * คงไว้: id · bookingId · itemId · isMinor · formStatus · waiverSignedAt · checkinAt · createdAt
  */
 async function erasePassengerInTx(tx: Prisma.TransactionClient, u: Unit, who: Who, passengerId: string, now: Date): Promise<{ id: string; fileId: string }[]> {
+  // TRIPS T1.4b ▸ m2: ผู้ลบของการจองเดียวกันเข้าทีละคน (advisory ต่อการจอง ก่อนล็อกแถวผู้เดินทาง) ⇒ คิวรีนับ "เหลือกี่คน" ข้างล่างเห็นของคนก่อนเสมอ
+  //   ลำดับทุกเส้น: การจอง (retention) → advisory erase → ผู้เดินทาง → advisory trips.runs ⇒ ไม่มีวง ◂
+  const own = await tx.$queryRaw<{ bookingId: string }[]>`
+    SELECT "bookingId" FROM "TripPassenger" WHERE "id" = ${passengerId} AND "tenantId" = ${u.tenantId} AND "unitId" = ${u.unitId}`;
+  if (own[0]) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('trips.pdpa.erase'), hashtext(${own[0].bookingId}))`;
   const L = await loadPax(tx, u.tenantId, u.unitId, passengerId, "UPDATE");
   if (!L) return [];
   const a = parseAnswers(L.answers);

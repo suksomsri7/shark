@@ -1154,22 +1154,55 @@ export const SHOP_KATA = {
 
 // ── T1.4b runs ──
 /**
- * TRIPS T1.4b ▸ ตัวอย่าง ก ของใบ T1.4b §6 (แผนรถของรอบราชา) — ลงรอบราชาที่ seed สร้างเฉพาะใบนี้ (MJ-7: ไม่แตะรอบ seed ร่วม ส. 14 พ.ย.)
- * การจองตรง 3 รายการผ่าน bookTripsNow (โซนที่เลือกเก็บบนการจอง) · แผนผ่าน saveVehiclePlan (คีย์คงที่ ⇒ รันซ้ำ = replayed ไม่เขียน) ◂
+ * TRIPS T1.4b ▸ ตัวอย่าง ก ของใบ T1.4b §6 (แผนรถของรอบราชา) — **ร้าน seed แยก** (มติผู้คุมรอบ 4 "seed" · รูปแบบ SHOP_KATA ของ T1.9)
+ *   ร้าน seed ร่วม andaman-dive ไม่ถูกแตะ (ชุด t1.3 LV-* ตรึงจำนวนการจองทั้งหน่วย) · ไม่อยู่ใน TRIPS_SHOPS / TRIPS_TENANT_IDS / TRIPS_EMAILS (ตัวนับของข้อสอบเดิมไม่ขยับ)
+ *   หน่วย TRIPS 1 · สินค้าราชา 1 (ร่วมกลุ่ม · ราคาผู้ใหญ่ · ไม่มีรายการเสริม) · โซน "ในโซน" + "มาเอง" · รถตู้ 1 คัน (ไม่ตั้งที่นั่ง) · การจองตรง 3 (รถ 1 · มาเอง 2) · แผนผ่าน saveVehiclePlan
+ *   ฉากภาพรอบ b (manifest-runs) ใช้ร้านนี้ (ผู้ใช้ runs-owner) ◂
  */
-export const TRIPS_SEED_RUNS = {
-  date: "2026-12-05",
-  bookings: [
-    { key: "pattra", customer: "ภัทรา สายใจ", adults: 2, children: 1, zone: "ในโซน" },
-    { key: "chen", customer: "Chen Yu", adults: 2, children: 0, zone: "มาเอง" },
-    { key: "wittaya", customer: "วิทยา พรหมมา", adults: 1, children: 0, zone: "มาเอง" },
-  ],
-  van: "van1",
-  driverName: "พี่ชัย",
-  endPlace: SHOP_DIVE.pier,
-  endTime: "07:50",
-  stop: { booking: "pattra", place: "กะตะ บีช รีสอร์ต", note: "ล็อบบี้", time: "07:25" },
-  self: { bookings: ["chen", "wittaya"], place: SHOP_DIVE.pier, time: "08:00" },
-  idempotencyKey: "seed-t14b-plan-v1",
+const RUNS_TRIPS_UNIT: FixtureUnit = { id: "tripsqc-unit-runs-trips", type: "TRIPS", slug: "andaman-pickup-trips", name: "อันดามันพิกอัพ ทัวร์" };
+const RUNS_PIER = "ท่าเรืออ่าวฉลอง";
+export const SHOP_RUNS = {
+  key: "runs",
+  tenant: { id: "tripsqc-tenant-runs", slug: "andaman-pickup", name: "อันดามันพิกอัพ" },
+  units: { trips: RUNS_TRIPS_UNIT },
+  users: [user("runs", "owner", "เจ้าของ (อันดามันพิกอัพ QC)", "OWNER", ["*"])],
+  /** ผู้จอง (id ตายตัว · ชื่อตรงกับ runs.bookings[].customer) */
+  parties: [
+    { id: "tripsqc-party-runs-pattra", kind: "PERSON", name: "ภัทรา สายใจ", note: "ตัวอย่าง ก (T1.4b) · ในโซน" },
+    { id: "tripsqc-party-runs-chenyu", kind: "PERSON", name: "Chen Yu", note: "ตัวอย่าง ก (T1.4b) · มาเอง" },
+    { id: "tripsqc-party-runs-wittaya", kind: "PERSON", name: "วิทยา พรหมมา", note: "ตัวอย่าง ก (T1.4b) · มาเอง" },
+  ] as readonly FixtureParty[],
+  product: {
+    slug: "runs-racha-yai-day-trip",
+    title: { th: PRODUCT_RACHA.name, en: "Racha Yai Island Day Trip" },
+    meeting: { th: `${RUNS_PIER} หรือรับที่โรงแรมในโซน` },
+    option: { th: "ร่วมกลุ่ม", en: "Join-in group" },
+    start: PRODUCT_RACHA.time.start,
+    end: PRODUCT_RACHA.time.end,
+    capacity: PRODUCT_RACHA.capacity,
+    adultSatang: PRODUCT_RACHA.adultSatang,
+  },
+  zones: [
+    { kind: "ZONE", name: { th: "ในโซน", en: "In zone" }, areas: { th: "กะตะ · กะรน · ป่าตอง · ฉลอง", en: "Kata · Karon · Patong · Chalong" }, pickupOffsetMin: 75, windowMin: 50, surchargeSatang: 0 },
+    { kind: "SELF", name: { th: "มาเอง", en: "Own way" }, areas: { th: RUNS_PIER, en: "Chalong Pier" }, pickupOffsetMin: 0, windowMin: 0, surchargeSatang: 0 },
+  ] as const,
+  van: { kind: "VAN", name: "รถตู้ 1", seats: null },
+  /** ค่าของแผน (ข้อสอบ SD-1 อ่าน SHOP_RUNS.runs) */
+  runs: {
+    date: "2026-12-05",
+    bookings: [
+      { key: "pattra", customer: "ภัทรา สายใจ", partyId: "tripsqc-party-runs-pattra", adults: 2, children: 1, zone: "ในโซน" },
+      { key: "chen", customer: "Chen Yu", partyId: "tripsqc-party-runs-chenyu", adults: 2, children: 0, zone: "มาเอง" },
+      { key: "wittaya", customer: "วิทยา พรหมมา", partyId: "tripsqc-party-runs-wittaya", adults: 1, children: 0, zone: "มาเอง" },
+    ],
+    driverName: "พี่ชัย",
+    endPlace: RUNS_PIER,
+    endTime: "07:50",
+    stop: { booking: "pattra", place: "กะตะ บีช รีสอร์ต", note: "ล็อบบี้", time: "07:25" },
+    self: { bookings: ["chen", "wittaya"], place: RUNS_PIER, time: "08:00" },
+    idempotencyKey: "seed-t14b-plan-v1",
+  },
 } as const;
+/** ชื่อเดิมของค่าแผน (ข้อสอบรอบ 0 อ่านชื่อนี้) = SHOP_RUNS.runs */
+export const TRIPS_SEED_RUNS = SHOP_RUNS.runs;
 // ── /T1.4b runs ──

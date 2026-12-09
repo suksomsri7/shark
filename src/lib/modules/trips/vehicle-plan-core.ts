@@ -14,7 +14,7 @@ export type VehiclePlanErrorCode = (typeof VEHICLE_PLAN_ERRORS)[number];
 export const VEHICLE_PLAN_REASONS = ["UNKNOWN_RUN", "RUN_RESOURCE_CHANGED", "UNKNOWN_BOOKING", "DUPLICATE_STOP", "PICKUP_AFTER_DEPART", "IDEMPOTENCY_MISMATCH"] as const;
 export type VehiclePlanReason = (typeof VEHICLE_PLAN_REASONS)[number];
 /** คำเตือนของการบันทึก (ไม่กัก) */
-export const VEHICLE_PLAN_WARNINGS = ["SEAT_OVER", "DROPPED_STALE", "AFTER_REMINDER"] as const;
+export const VEHICLE_PLAN_WARNINGS = ["SEAT_OVER", "DROPPED_STALE", "AFTER_REMINDER", "RUN_VEHICLE_UNASSIGNED"] as const;
 export const DRIVER_NAME_MAX = 60;
 export const END_PLACE_MAX = 120;
 export const STOP_TEXT_MAX = 120;
@@ -25,7 +25,27 @@ export const SELF_STOPS_MAX = 200;
 /** ชนิดทรัพยากรที่เป็นรถรับส่งได้ */
 export const VEHICLE_KINDS = ["VAN", "OTHER"] as const;
 
-const CTL_RE = /[\u0000-\u001f\u007f]/;
+/**
+ * อักขระควบคุมที่ไม่รับ = ชุดเดียวกับ CHECK `!~ '[[:cntrl:]]'` ของฐาน (glibc UTF-8): C0 · DEL · C1 · U+2028/U+2029 (รอบแก้ m3)
+ * — ผ่าน zod แล้วต้องไม่ชน CHECK (ไม่ throw 23514)
+ */
+export const CTL_RE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
+const CTL_ALL_RE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
+/**
+ * ข้อความเสนอ (ชื่อโรงแรม/จุดนัด/ชื่อโซน) → ค่าที่ตัวเขียนรับแน่นอน (รอบแก้ m4): อักขระควบคุม/ขึ้นบรรทัด → ช่องว่าง · ช่องว่างซ้ำ → ตัวเดียว · ตัดหัวท้าย ·
+ * ตัดที่ max หน่วย UTF-16 (ไม่ทิ้ง surrogate ครึ่งตัวไว้ท้าย) · ว่าง ⇒ ""
+ */
+export function oneLine(s: string | null | undefined, max: number = STOP_TEXT_MAX): string {
+  if (typeof s !== "string") return "";
+  let t = s.replace(CTL_ALL_RE, " ").replace(/\s+/g, " ").trim();
+  if (t.length > max) {
+    t = t.slice(0, max);
+    const last = t.charCodeAt(t.length - 1);
+    if (last >= 0xd800 && last <= 0xdbff) t = t.slice(0, -1);
+    t = t.trimEnd();
+  }
+  return t;
+}
 export const HM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const ID = z.string().min(1).max(128).refine((s) => !CTL_RE.test(s) && s.trim() === s, { message: "รหัสไม่ถูกต้อง" });
 /** ข้อความ 1..max ตัวหลังตัดช่องว่าง · มีอักขระควบคุม (รวมขึ้นบรรทัด) ⇒ ไม่รับ · ผล = ค่าที่ตัดช่องว่างแล้ว */
@@ -106,7 +126,8 @@ export type ProposeInput = {
 };
 const minOf = (hm: string): number | null => (HM_RE.test(hm) ? Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5)) : null);
 const usable = (z1: PickupZoneDTO | undefined): z1 is PickupZoneDTO => !!z1 && z1.active && !z1.corrupt;
-const nonEmpty = (s: string | null | undefined): string | null => (typeof s === "string" && s.trim() ? s.trim() : null);
+/** ข้อความเสนอที่ไม่ว่างหลังทำเป็นบรรทัดเดียว ≤ 120 (m4) ⇒ ค่าเสนอทุกตัวผ่าน runStopInSchema.shape.place */
+const nonEmpty = (s: string | null | undefined): string | null => oneLine(s) || null;
 /**
  * ค่าเริ่มของเวลา/จุดรับต่อการจอง (อ่านอย่างเดียว · ไม่เลือกคันให้)
  * โซน ZONE ⇒ เวลาเริ่มของช่วงรับ (รับวันก่อน ⇒ time null) · จุด = hint ?? ชื่อโซน · โซน SELF ⇒ เวลา MEET · จุด = จุดนัดสินค้า ?? ชื่อโซน
@@ -121,8 +142,8 @@ export function proposeStops(input: ProposeInput): Proposal[] {
     const z1 = b.zoneId ? zoneOf.get(b.zoneId) : undefined;
     if (!usable(z1) || dep === null) return { bookingId: b.bookingId, code: b.code, time: null, place: hint ?? "", source: "NONE" };
     const w = pickupWindowFor(z1, dep);
-    if (w.kind === "MEET") return { bookingId: b.bookingId, code: b.code, time: w.atMin >= 0 ? w.atHm : null, place: nonEmpty(input.meetingPoint) ?? z1.name.th, source: "SELF" };
-    return { bookingId: b.bookingId, code: b.code, time: w.dayBefore ? null : w.fromHm, place: hint ?? z1.name.th, source: "ZONE" };
+    if (w.kind === "MEET") return { bookingId: b.bookingId, code: b.code, time: w.atMin >= 0 ? w.atHm : null, place: nonEmpty(input.meetingPoint) ?? oneLine(z1.name.th), source: "SELF" };
+    return { bookingId: b.bookingId, code: b.code, time: w.dayBefore ? null : w.fromHm, place: hint ?? oneLine(z1.name.th), source: "ZONE" };
   });
   out.sort((x, y) => (x.time === null ? 1 : 0) - (y.time === null ? 1 : 0) || (x.time ?? "").localeCompare(y.time ?? "") || x.code.localeCompare(y.code) || x.bookingId.localeCompare(y.bookingId));
   return out.map(({ bookingId, time, place, source }) => ({ bookingId, time, place, source }));
@@ -133,7 +154,7 @@ export function selfDefaultOf(input: Pick<ProposeInput, "departTime" | "meetingP
   const first = [...input.zones].filter((z1) => usable(z1) && z1.kind === "SELF").sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id))[0];
   const w = first && dep !== null ? pickupWindowFor(first, dep) : null;
   const time = w && w.kind === "MEET" && w.atMin >= 0 ? w.atHm : input.departTime;
-  return { time, place: nonEmpty(input.meetingPoint) ?? first?.name.th ?? "" };
+  return { time, place: nonEmpty(input.meetingPoint) ?? oneLine(first?.name.th) };
 }
 
 // ═══════════════ สิ่งที่ลูกค้าได้รับแจ้ง (กติกาเดียวกับ pickupFactsOf · MJ-5 · มติรอบ 3 ข้อ 4) ═══════════════
