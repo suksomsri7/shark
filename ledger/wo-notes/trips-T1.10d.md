@@ -61,3 +61,27 @@
 - รหัสคำขออนุมัติราคาต่อแถวมีเฉพาะผลตรวจล่าสุด (ร่างที่เปิดกลับมาต้องกดตรวจใหม่จึงเห็นลิงก์)
 - ตัวแก้ค่าตั้งขนาดไฟล์ยังเป็นไบต์ (ฟอร์มกลาง)
 - นักล่าบนเบราว์เซอร์/ผู้ตรวจโค้ดอิสระ — ขั้นถัดไปของผู้คุม
+
+## รอบแก้เดียว r2 (มติผู้คุม รอบ 8 · 9 ธ.ค. 2569 · `64c9b969a`)
+| ข้อ | ทำที่ | ข้อสอบ |
+|---|---|---|
+| 1 ตัดข้อมูลการจองที่เซิร์ฟเวอร์ (ไม่มี booking.view) | import.ts `getTripImport` (`hide` · `personalHidden`) · ImportBatch ป้าย `trips-import-personal-hidden` + สถานะแถว | V-6 |
+| 2 ปิดบังอีเมลเสมอ + ยกเว้นเฉพาะวันที่จริง | import.ts `maskTripEmails` · `isRealDate` · `samplesOf` (ชั้นทัวร์ — หอไม่แตะ) | V-7 |
+| 3 ล้างการนำเข้าค้าง APPLYING/UNDOING | import.ts `purgeUnit` (stale · logOps) + guard `FILE_PURGED` ก่อนแตะ claim · jobs.ts คิวรีหน่วย · จอ `trips-import-file-purged` + ปุ่มย้อน | J-2 |
+| 4 รายการประวัติไม่ดึง parsed/proposal · ไม่เรียก gate/settings ซ้ำ | import.ts `LIST_SELECT` · `listItemsOf` | (เดิม V-4/B-1) |
+| 5 ไฟล์ใหญ่: ตรวจก่อนส่ง + คำขอถูกตัด | ImportUpload `send` · ImportParts `requestTooLarge` · SheetPicker | B-5 |
+| 6 ปุ่มทางเข้าต่อชนิด · ร่างทำต่อไม่ได้ | หน้า products/departures/bookings `canImportTripKind` · ImportBatch `trips-import-map-readonly` | B-6 · C-3 |
+| 7 กำลังนำเข้า (claim มีชีวิต) · BUSY · รีเฟรชระหว่างตรวจซ้ำ | import.ts `running` · ImportBatch poll 3 วิ + `runMark` (localStorage 3 นาที) + `trips-import-refresh` | B-7 |
+| 8 key ไม่ผูกสถานะ · ย้อนบางส่วนยืนยัน 2 ขั้น · นับแถวไม่ซ้ำ | [batchId]/page.tsx key · ImportUndo `partialAsk`/`keptRows` | B-2 (ข้อความผลค้างหลังรีเฟรช) |
+| 9 ประวัติ "ย้อน n" | ImportHistory `trips-import-undone-n` | B-8 |
+| 10 serial ทุกรูปวันที่ | import-file.ts `parseTripDate` | V-8 |
+| 11 ลิงก์ดูการจอง | ตัวอ่านรายการการจองรับ `ch=IMPORT` อยู่แล้ว (DEPARTURE_SELL_CHANNELS มี IMPORT) ⇒ คงลิงก์ | B-2 (ตัวกรองค่า IMPORT) |
+| 12 วันที่ตามภาษาในรายละเอียด | ImportParts `D.label`/`day` | B-2 |
+| 13 ข้อย่อย | อังกฤษเลิก batch · `why` ไม่มีรหัสดิบ · `purgeUnit` orderBy · `/app/approvals` · ลบกิ่ง FORBIDDEN · ข้อความชื่อ .xlsx ⇒ UNSUPPORTED_FORMAT · ป้าย "อื่น ๆ" ตรงรายงาน (IMPORT ∈ CHANNEL_GROUPS.OTHER · report.chgroup.OTHER = "อื่น ๆ") คงไว้ | C-5 · V-9 |
+
+ภาพคู่รอบ 2: `scratchpad/t1.10d/pairs-r2/` (A C D E ไทย/อังกฤษ 1440/390 · L · J · G2 · Cro)
+หมายเหตุที่เห็นจากภาพ: แถวประวัติของการนำเข้าที่ claim ยังมีชีวิตยังเขียนย่อย "ค้างกลางทาง — กด ทำต่อ" + ปุ่มทำต่อ (มติข้อ 7 ครอบจอการนำเข้าหนึ่งไฟล์ — กดแล้วหน้าแสดง "กำลังนำเข้า") · ไม่แก้ในรอบนี้
+
+### ผลรัน r2 (บนโค้ดที่ commit `64c9b969a` · เซิร์ฟเวอร์ build จากโค้ดเดียวกัน)
+qc-trips-t1.10d 24/24 (`--base http://127.0.0.1:3241`) · t1.10a **113/114 (RV-7 แดงตามมติรอบ 8 ข้อ 3 — หยุด ไม่แก้ชุด)** · t1.10c 71/71 · t1.9 139/139 · t1.1 100/100 · t0.7 150/150 · t1.8 108/108 · t0.8 160/160 · fitness 59/59 · typecheck 0 · build ผ่าน
+- RV-7 (t1.10a) ตรึงว่า "ชุด APPLYING/UNDOING เก่า 60 วันไม่ถูกแตะ" โดย purgeTripImports — มติรอบ 8 ข้อ 3 (PDPA ชนะ) ให้ล้าง parsed ของรายการค้างที่ claim หมด + เงียบเกิน max(undoDays, keepFileDays) ⇒ ต้อง ORACLE-EDIT: คาด `[["APPLYING", false], ["UNDOING", false]]` (status คงเดิม · parsed ถูกล้าง)
