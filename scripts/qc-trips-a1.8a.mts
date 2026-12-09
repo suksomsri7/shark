@@ -84,7 +84,7 @@ const sha256hex = (s: string) => createHash("sha256").update(s).digest("hex");
 const isDeadlock = (r: Rec) => /40P01|deadlock|P2034/i.test(`${String(r.e ?? "")} ${String(r.pg ?? "")} ${String(r.message ?? "")}`);
 const num = (v: unknown) => (typeof v === "bigint" ? Number(v) : typeof v === "string" && /^-?\d+$/.test(v) ? Number(v) : v);
 /** ปัดครึ่งขึ้น a×b/c (สตางค์ · ตัวช่วยของข้อสอบ — ตรวจใน PC-2) */
-const mulDivHalfUp = (a: number, b: number, c: number) => { const n = BigInt(a) * BigInt(b); const d = BigInt(c); const q0 = n / d, r0 = n % d; return Number(r0 * 2n >= d ? q0 + 1n : q0); };
+const mulDivHalfUp = (a: number, b: number, c: number) => { const n = BigInt(a) * BigInt(b); const d = BigInt(c); const q0 = n / d, r0 = n % d; return Number(r0 * BigInt(2) >= d ? q0 + BigInt(1) : q0); }; // ORACLE-EDIT รอบตรวจซ้ำ: ไม่ใช้ BigInt literal (TS2737 · target ES2017 ของโปรเจกต์)
 const vatIn = (gross: number) => mulDivHalfUp(gross, 7, 107);
 
 // ═══════════════ สเปก (ใบ A1.8 §3 §5 + มติรอบ 1) ═══════════════
@@ -212,7 +212,7 @@ const withTimer = async <T,>(p: Promise<T>, ms: number, what: string): Promise<T
 // LK2: linkId ⇒ มีแถว AgentCommission PAYOUT ของเอเจนซี่ของลิงก์ (ตัวเดียว) · LK3: แถว PAYOUT ต้องเป็นของการจองที่มี linkId · LK4: การจองผ่านลิงก์ไม่มีแถวสมุดเอเจนซี่
 const INV_SQL = `
 WITH b AS (SELECT * FROM "TripBooking" WHERE "tenantId" = ANY($1::text[]))
-SELECT 'LK0 '||b.id AS v FROM b WHERE b."agentAccountId" IS NULL AND b."agentDiscountSatang" > 0 AND NOT EXISTS (SELECT 1 FROM "AgentCommission" c WHERE c."bookingKind" = 'TRIP' AND c."bookingId" = b.id)
+SELECT 'LK0 '||b.id AS v FROM b WHERE b."agentAccountId" IS NULL AND b."agentDiscountSatang" > 0 AND NOT EXISTS (SELECT 1 FROM "AgentCommission" c WHERE c."bookingKind" = 'TRIP' AND c."bookingId" = b.id AND c."settleMode" = 'PAYOUT')
 UNION ALL SELECT 'LK1 '||b.id FROM b WHERE b."linkId" IS NOT NULL AND (b."agentAccountId" IS NOT NULL OR b."collectMode" <> 'SHOP')
 UNION ALL SELECT 'LK2 '||b.id FROM b WHERE b."linkId" IS NOT NULL AND (SELECT count(*) FROM "AgentCommission" c JOIN "AgentLink" l ON l.id = b."linkId" WHERE c."bookingKind" = 'TRIP' AND c."bookingId" = b.id AND c."settleMode" = 'PAYOUT' AND c."agentAccountId" = l."agentAccountId") <> 1
 UNION ALL SELECT 'LK3 '||c.id FROM "AgentCommission" c LEFT JOIN b ON b.id = c."bookingId" WHERE c."tenantId" = ANY($1::text[]) AND c."settleMode" = 'PAYOUT' AND (b.id IS NULL OR b."linkId" IS NULL)
@@ -295,10 +295,10 @@ try {
   const TIER: Record<string, string> = {};
   let setupErr = "", seq = 0;
   const actorOf = (role: string, userId: string) => ({ role, unitAccess: ["*"], permissions: {}, userId });
-  const mkUser = async (tenant: string, k: string, role: string, perms: Rec = {}) => {
+  const mkUser = async (tenant: string, k: string, role: string, perms: Rec = {}, unitAccess: string[] = ["*"]) => {
     const u = rid(`u${k}`);
     await insertRow("User", { id: u, email: `${EMAIL_PREFIX}${k}-${STAMP}@qc.invalid`, name: `ผู้ทดสอบ ${k}`, updatedAt: new Date() });
-    await insertRow("Membership", { id: rid("mb"), userId: u, tenantId: tenant, role, unitAccess: JSON.stringify(["*"]), permissions: JSON.stringify(perms), acceptedAt: new Date(), updatedAt: new Date() });
+    await insertRow("Membership", { id: rid("mb"), userId: u, tenantId: tenant, role, unitAccess: JSON.stringify(unitAccess), permissions: JSON.stringify(perms), acceptedAt: new Date(), updatedAt: new Date() });
     USR[k] = u; return u;
   };
   const mkProd = async (k: string, tenantId: string, unitId: string, o: { park?: boolean; camera?: boolean } = {}) => {
@@ -542,6 +542,23 @@ try {
     });
   }
 
+  // ORACLE-EDIT รอบตรวจซ้ำ (ผู้คุมข้อ 3ก): กรณี P0 เพิ่มที่ hunk ของผู้สร้างแตะ — ค่าคาดคิดมือ/จากสูตรโค้ดฐาน (โค้ดฐานไม่มีการจอง SHOP_COLLECTS ทางพอร์ทัล · บรรทัด VAT ของการจองตรงไม่มีส่วนลดจากคอมฯ)
+  await st("P0-12", "[service] P0 (เพิ่ม): หน้าสินค้าการจองตรง 2 ผู้ใหญ่ + กล้อง (ร้านคิดราคารวม VAT) ⇒ สรุป 920,000 · vatNote INCLUDED · บรรทัด [SEAT 2×350,000=700,000] [EXTRA กล้อง 1×100,000] [EXTRA อุทยาน 2×60,000=120,000 ส่งผ่าน] · ไม่มีบรรทัด VAT แยก (lineVMs ที่ผู้สร้างแก้ :500)", async () => {
+    needFx(); const f = await pubFlow({ camera: true, stop: "summary" }); const s0 = R(f.summary);
+    eq([f.total, s0.vatNote, asArr(s0.lines).map((l) => [l.kind, num(l.qty), num(l.unitSatang), num(l.amountSatang), l.passThrough]).sort((a, b) => String(a).localeCompare(String(b)))],
+      [920_000, "INCLUDED", [["EXTRA", 1, CAMERA, CAMERA, false], ["EXTRA", 2, PARK_ADULT, 2 * PARK_ADULT, true], ["SEAT", 2, ADULT, 2 * ADULT, false]].sort((a, b) => String(a).localeCompare(String(b)))], "สรุป");
+  });
+  await st("P0-13", "[service] P0 (เพิ่ม · booking-core :279): เอเจนซี่ SHOP_COLLECTS (A10 ชั้น AGENT) ทางพอร์ทัล — ใบเสนอราคา 820,000 · VAT 45,794 · คอมฯ 105,000 · WHT 3,150 · shopCollects 820,000 · payToAgent 101,850 (สูตรโค้ดฐาน) · ยืนยันทางพอร์ทัลยัง FORBIDDEN SHOP_COLLECTS_A18 (ไม่มีการจอง SHOP_COLLECTS ทางพอร์ทัล ⇒ netToShop ใหม่ไม่กระทบการจองเอเจนซี่เดิม) · ไม่เขียน", async () => {
+    needFx(); const acc = ACC.SCX ?? (await mkAcc("SCX", tA)); await setV(tA, [agentSet(acc, "agency.money.collector", "SHOP_COLLECTS")]);
+    const d = await mkDep(); const v = await qLine(agentCtx(acc), lineA(d)); const s0 = sumQ(v); const c = R(v.commission);
+    eq([s0.payable, s0.vat, s0.C, s0.wht, s0.collect, num(c.shopCollectsSatang), s0.payTo], [820_000, HAND.K.vat, HAND.K.C, HAND.K.wht, "SHOP_COLLECTS", 820_000, HAND.K.payTo], "ใบเสนอราคา");
+    const h = rid("h");
+    await insertRow("TripHold", { id: h, tenantId: tA, unitId: uA, departureId: d, bookingId: null, channel: "AGENT_PORTAL", agentAccountId: acc, allotmentId: null, qtyPublic: 2, qtyAllot: 0, unitIds: [], purpose: "AGENT_HOLD", capKeyHash: hex(32), requestHash: hex(32), idempotencyKey: `ag:${acc}:qc${hex(6)}`, status: "ACTIVE", expiresAt: new Date(NOW.getTime() + 2 * HOUR), updatedAt: new Date() });
+    await q(`UPDATE "TripDeparture" SET held = held + 2 WHERE id = $1`, [d]);
+    const r = await call(T("prepareAgencyConfirm"), agentCtx(acc), { holdId: h, pax: [{ paxTypeId: PRD.A?.pt.ADULT, qty: 2 }], booker: { name: "Jonas Weber", phone: "+66812345678" }, agentRef: "PTD-2291", expectedRemitSatang: 0, idempotencyKey: key("cf") });
+    codeR(r, "FORBIDDEN", "พอร์ทัล SHOP_COLLECTS", "SHOP_COLLECTS_A18"); eq(await countOf(`SELECT count(*)::int AS n FROM "TripBooking" WHERE "departureId" = $1`, [d]), 0, "ไม่เขียน");
+  });
+
   // ═══════════════ MG migration ═══════════════
   section("MG", "migration agency_a18: AgentLink (รหัสสุ่ม 22 · หมดอายุ · เพิกถอน · หน่วย) + CHECK linkId (m-2/M10) + ดัชนี");
   await st("MG-1", "[db] AgentLink มีคอลัมน์ใหม่ unitId expiresAt revokedAt revokedById createdById version (int ค่าเริ่ม 0) · _prisma_migrations มีแถว agency_a18 ที่ลงสำเร็จ", async () => {
@@ -676,6 +693,8 @@ try {
       const f = await pubFlow({ a: l.code, between: () => mut(tag), skipCheckout: true });
       const holdId = String((await q<Rec>(`SELECT h.id FROM "TripHold" h JOIN "SellBasket" s ON s.id = h."basketId" WHERE s."publicTokenHash" = $1`, [sha256hex(f.basketToken)]))[0]?.id ?? "");
       if (f.confirm?.ok === true || f.confirm?.code === "DONE") bad.push(`${what}: ยืนยันสำเร็จ`);
+      // ORACLE-EDIT มติรอบ 3 G2: ผลของ confirmBookHold = "ราคาเปลี่ยน" (ยอดใหม่ไม่มีลิงก์ 820,000 · ยอดตอนถือ 750,000 · มีทางถือใหม่) ไม่ใช่ BUSY
+      if (!(f.confirm?.code === "PRICE_CHANGED" && num(f.confirm?.totalSatang) === 820_000 && num(f.confirm?.heldTotalSatang) === HAND.RS.payable && f.confirm?.rehold)) bad.push(`${what}: ยืนยัน ${fmt(f.confirm).slice(0, 120)}`);
       if (await countOf(`SELECT count(*)::int AS n FROM "TripBooking" WHERE "departureId" = $1`, [f.dep]) !== 0) bad.push(`${what}: มีการจอง`);
       if ((await holdStatus(holdId)) !== "ACTIVE") bad.push(`${what}: ที่ถือ ${await holdStatus(holdId)}`);
       const co = await call(P(BSI, "loadBookCheckout"), { shop: SA, basketToken: f.basketToken, sel: f.sel, lang: "th", acceptLanguage: "th", clientKey: f.ckey }, at(20_000));
@@ -771,7 +790,31 @@ try {
   await st("LB-13", "[service] L6 พอร์ทัล (เพดานใหม่ = 5% ของ base ไม่ใช่ของคอมฯ): บัญชี PD agentDiscountSatang 35,000 ⇒ ผ่าน 785,000 / C 70,000 / WHT 2,100 / ส่งร้าน 717,100 · 35,001 ⇒ DISCOUNT_OVER_CAP", async () => {
     await needA18(); const d = await mkDep(); const s = sumQ(await qLine(agentCtx(ACC.PD ?? ""), lineA(d), { agentDiscountSatang: 35_000 }));
     eq([s.payable, s.C, s.wht, s.remit], [HAND.L6.payable, HAND.L6.C, HAND.L6.wht, HAND.L6.remit], "35,000");
-    codeR(await call(T("quoteTripLine"), agentCtx(ACC.PD ?? ""), lineA(d), { agentDiscountSatang: 35_001 }), "DISCOUNT_OVER_CAP", "35,001");
+    const over = await call(T("quoteTripLine"), agentCtx(ACC.PD ?? ""), lineA(d), { agentDiscountSatang: 35_001 }); codeR(over, "DISCOUNT_OVER_CAP", "35,001"); eq(num(R(over.details).capSatang), 35_000, "capSatang ใน error");
+    // ORACLE-EDIT รอบตรวจซ้ำ (ผู้คุมข้อ 2): เพดานไม่เกินคอมฯ ก่อนลด — บัญชี AH เพดาน 50% (350,000) แต่คอมฯ 105,000 ⇒ ขอบ = 105,000 ผ่าน (C 0) · 105,001 ⇒ DISCOUNT_OVER_CAP capSatang 105,000 · เพดานแบบเดิม (% ของคอมฯ) = 52,500 ⇒ 52,501 ต้องผ่านแล้ว
+    const e = sumQ(await qLine(agentCtx(ACC.AH ?? ""), lineA(d), { agentDiscountSatang: 105_000 })); eq([e.payable, e.C, e.wht], [715_000, 0, 0], "ขอบ = คอมฯ");
+    V(await call(T("quoteTripLine"), agentCtx(ACC.AH ?? ""), lineA(d), { agentDiscountSatang: 52_501 }), "52,501 (เกินเพดานแบบเดิม)");
+    const o2 = await call(T("quoteTripLine"), agentCtx(ACC.AH ?? ""), lineA(d), { agentDiscountSatang: 105_001 }); codeR(o2, "DISCOUNT_OVER_CAP", "105,001"); eq(num(R(o2.details).capSatang), 105_000, "capSatang = คอมฯ");
+  });
+  await st("LB-14", "[service] ORACLE-EDIT รอบตรวจซ้ำ (ผู้คุมข้อ 3ง): ลิงก์ไม่ผูกหน่วย ของบัญชีที่รับ 2 หน่วยซึ่งตั้งเพดาน A24 ต่างกัน (หน่วย C1 10% · C2 2% · ชั้น UNIT) ⇒ ราคาใช้เพดานของหน่วยที่ขายจริง: C1 ลด 70,000 → 750,000 · C2 ลด 14,000 → 806,000 / VAT 44,879 / C 91,000", async () => {
+    await needA18(); const uC1 = rid("uc1"), uC2 = rid("uc2");
+    for (const u of [uC1, uC2]) { await insertRow("BusinessUnit", { id: u, tenantId: tA, type: "TRIPS", status: "ACTIVE", name: `หน่วย ${u.slice(-5)}`, slug: `${SLUG}${u.slice(-8)}-${STAMP}`, settings: JSON.stringify({ timezone: "Asia/Bangkok" }), updatedAt: new Date() });
+      const park = R(R(await S("resolveSetting")({ tenantId: tA }, "trips.parkFee.table", { unitId: u })).value);
+      await setV(tA, [{ key: "trips.tax.vatRegistered", scope: "UNIT", scopeId: u, value: { registered: true, thresholdSatang: 180_000_000, warnAtPct: 90 } }, { key: "trips.parkFee.table", scope: "UNIT", scopeId: u, value: { ...park, shopRates: PARK_TABLE_RATES } }]); }
+    await mkProd("C1", tA, uC1); await mkProd("C2", tA, uC2);
+    await setV(tA, [{ key: "agency.comm.discountFromCommission", scope: "UNIT", scopeId: uC1, value: { enabled: true, capPct: 10 } }, { key: "agency.comm.discountFromCommission", scope: "UNIT", scopeId: uC2, value: { enabled: true, capPct: 2 } }]);
+    await mkAcc("MU", tA, { unitIds: [uC1, uC2] }); const l = await mkLink("MU0", "MU", { discountBp: 1_000 });
+    const s1 = sumQ(await qLine(pubCtx(ck(), { unit: uC1 }), lineA(await mkDep("C1"), 2, { prod: "C1" }), { linkId: l.id })), s2 = sumQ(await qLine(pubCtx(ck(), { unit: uC2 }), lineA(await mkDep("C2"), 2, { prod: "C2" }), { linkId: l.id }));
+    eq([[s1.payable, s1.agentDisc, s1.C], [s2.payable, s2.agentDisc, s2.vat, s2.C]], [[750_000, 70_000, 35_000], [806_000, 14_000, vatIn(686_000), 91_000]], "เพดานของหน่วยที่ขาย");
+  });
+  await st("LB-15", "[service] ORACLE-EDIT รอบตรวจซ้ำ (ผู้คุมข้อ 3จ): ทางเข้าอื่นพารหัส — หน้าสินค้าในเฟรมฝัง (channel EMBED · data-agent ⇒ ?a) ⇒ carry.a = รหัส + TripLinkStat ช่อง EMBED ของลิงก์ · bookHref พา a และ s · หน้าร้าน /book/<ร้าน>?a=<ลิงก์ทั้งร้าน> ⇒ carry.a = รหัส (ใบ §1: ลิงก์ = /book/<ร้าน>[/t/<สินค้า>]?a=)", async () => {
+    await needA18(); const l = await mkLink("EMB", "RA");
+    const e = await call(P(PUBI, "openBookProduct"), { shop: SA, productSlug: PRD.A?.slug, query: { a: l.code }, acceptLanguage: "th", clientKey: ck(), countView: true, channel: "EMBED" }, N0);
+    eq([e.ok, R(e.carry).a, await countOf(`SELECT COALESCE(sum(views), 0)::int AS n FROM "TripLinkStat" WHERE "linkId" = $1 AND channel = 'EMBED'`, [l.id])], [true, l.code, 1], "ฝังเว็บ");
+    const href = String((await tryImport("@/lib/platform/trips-public-core")).mod?.bookHref instanceof Function ? ((await tryImport("@/lib/platform/trips-public-core")).mod?.bookHref as AnyFn)(SA, PRD.A?.slug ?? "", { a: l.code, s: "abcdefghijkl" }) : "");
+    ok(href.includes(`a=${l.code}`) && href.includes("s=abcdefghijkl"), `bookHref: ${href}`);
+    const sh = await call(P(PUBI, "openBookShop"), { shop: SA, query: { a: l.code }, acceptLanguage: "th", clientKey: ck() }, N0);
+    eq([sh.ok, R(sh.carry).a ?? null], [true, l.code], "หน้าร้าน ?a ต้องพารหัสไปหน้าสินค้า");
   });
 
   // ═══════════════ AT attribution ฝั่งเซิร์ฟเวอร์ (L2) ═══════════════
@@ -874,6 +917,19 @@ try {
     await needA18(); await efSetup(); const m = await effMap(ACC.AM9 ?? ""); eq([m[EFB.e5 ?? ""], m[EFB.e6 ?? ""]], [HAND.NS30, HAND.K.C], "NO_SHOW");
   });
 
+  await st("EF-5", "[service] มติรอบ 3 G1 (MJ-1 · A23 ปิด · บัญชี ANC): ยกเลิกตอนยังไม่จ่าย (HOLD → CANCELLED ทางจริง) ⇒ คอมฯ ที่มีผล 0 · ลิงก์นั้นถึงกำหนด 0 · แถว CSV (ถ้ามี) 0 · รับมัดจำ 235,500 (ส่วนเก็บแทน 36,000) แล้วยกเลิกโดยร้านเก็บไว้ (ลิงก์ ข · payable 785,000) ⇒ round(70,000 × 199,500 / 665,000) = 21,000 และนับถึงกำหนด · จ่ายครบเดิม ง′ 52,500 · ง 0 ไม่เปลี่ยน [ฟิกซ์เจอร์มัดจำ SQL]", async () => {
+    await needA18(); await efSetup(); await setV(tA, [capOf(ACC.ANC ?? "", true, 5)]);
+    const l0 = await mkLink("NC0", "ANC"); const l5 = await mkLink("NC5", "ANC", { discountBp: 500 });
+    const fa = await pubBook({ a: l0.code }); V(await call(T("cancelTripBooking"), staffCtx(), { bookingId: fa.bookingId, mode: "EXECUTE", reason: "ลูกค้ายกเลิก ไม่จ่าย", reasonKind: "CUSTOMER", idempotencyKey: key("cx") }), "ยกเลิก HOLD");
+    const fb = await pubBook({ a: l5.code }); eq(fb.total, HAND.D.payable, "ราคา ข"); const bb = await bk(fb.bookingId); await moneyEvent(bb, "RECEIVED", 235_500, 36_000); await setStatus(fb.bookingId, "CANCELLED");
+    const m = await effMap(ACC.ANC ?? ""); eq([(await bk(fa.bookingId)).status, m[fa.bookingId], m[fb.bookingId], m[EFB.n1 ?? ""], (await effMap(ACC.AM9 ?? ""))[EFB.e4 ?? ""]], ["CANCELLED", 0, mulDivHalfUp(70_000, 199_500, 665_000), HAND.Dpp, 0], "คอมฯ ที่มีผล");
+    eq(mulDivHalfUp(70_000, 199_500, 665_000), 21_000, "เลขคิดมือ");
+    const v = await linkResults({ agentAccountId: ACC.ANC, from: "2027-03-01", to: "2027-03-31" }); const per = (id: string) => linksOfResult(v).find((r) => r.linkId === id || r.id === id) ?? {};
+    eq([num(per(l0.id).dueSatang ?? 0), num(per(l5.id).dueSatang)], [0, 21_000], "ถึงกำหนด");
+    const r = await call(al("exportLinkResultsCsv"), shopCtx(), { agentAccountId: ACC.ANC, from: "2027-03-01", to: "2027-03-31" }, N0); const cv = V(r, "CSV"); const csv = String(cv.csv ?? "");
+    const code = String((await bk(fa.bookingId)).code); const line = csv.split(/\r?\n/).find((x) => x.replace(/"/g, "").startsWith(`${code},`)); ok(!line || ["0", "0.00"].includes(String(line.replace(/"/g, "").split(",")[4] ?? "").trim()), `CSV ยกเลิกไม่จ่าย: ${line}`);
+  });
+
   // ═══════════════ RR ผลของลิงก์ ═══════════════
   section("RR", "L5/R2: ผลของลิงก์ — ถึงกำหนด (TRAVELLED/NO_SHOW ตาม travelDate) แยกจากรอเดินทาง · CSV ต่อการจอง · views · ไม่มี PII · attributedAgentOf");
   const RRB: Record<string, string> = {};
@@ -943,6 +999,16 @@ try {
     for (const s of ["abcdefghijkl", staffCode(USR.gone ?? "")]) { const f = await pubBook({ s }); eq([f.total, (await bk(f.bookingId)).salesStaffId], [820_000, null], `?s ${s.slice(0, 4)}`); }
   });
 
+  await st("SS-3", "[service] ORACLE-EDIT รอบตรวจซ้ำ (ผู้คุมข้อ 3ข): ผู้เรียกบริการตรง PUBLIC ใส่ quote.attribution.staffCode = userId ของสมาชิกร้าน ⇒ บันทึก salesStaffId ได้ แต่ไม่มีเงิน/สิทธิ์: ยอด 820,000 · ไม่มีแถวคอมฯ · ส่วนลด 0 · userId ของร้านอื่น ⇒ null · หน้าเว็บ ?s = userId ดิบ (ไม่ใช่รหัสที่เซ็น) ⇒ null", async () => {
+    await needA18(); const d = await mkDep(); const ckey = ck(); const lines = [lineA(d)];
+    const one = async (staffCode: string) => { const quote = { lines, attribution: { staffCode } }; const qt = V(await call(T("quoteTrips"), pubCtx(ckey), quote), "quote"); const bt = randomBytes(24).toString("base64url");
+      const h = V(await call(T("holdTrips"), pubCtx(ckey), { quote, quoteId: qt.quoteId, quoteExpiresAt: qt.expiresAt, idempotencyKey: key("bh"), basketToken: bt }), "hold");
+      const r = await call(T("confirmTrips"), pubCtx(ckey, { now: at(10_000).now }), { holdIds: h.holdIds, basketId: h.basketId, basketToken: bt, quote: { lines }, quoteId: qt.quoteId, idempotencyKey: key("bc"), booker: { name: "ผู้จอง s", phone: freshPhone() }, pay: { method: "PAY_NOW" } });
+      const b = await bk(bookingOfConfirm(r)); return [num(R(R(qt.totals).payable).satang), b.salesStaffId ?? null, num(b.agentDiscountSatang), (await commRows(String(b.id))).length]; };
+    eq(await one(USR.oa ?? ""), [820_000, USR.oa, 0, 0], "สมาชิกร้าน"); eq(await one(USR.ob ?? ""), [820_000, null, 0, 0], "ผู้ใช้ร้านอื่น");
+    const f = await pubBook({ s: USR.sell }); eq([f.total, (await bk(f.bookingId)).salesStaffId], [820_000, null], "?s ดิบทางหน้าเว็บ");
+  });
+
   // ═══════════════ CC ยิงพร้อมกัน ═══════════════
   section("CC", "M4/M5: ยืนยันซ้ำ/พร้อมกัน · เพิกถอนพร้อมยืนยัน · สองการจองลิงก์เดียวกัน");
   await st("CC-1", "[service] M4 คีย์เดียว ×20 พร้อมกัน (ตะกร้าลิงก์ ข) ⇒ การจอง 1 · AgentCommission 1 · ไม่มี 40P01/throw · คีย์ต่างกัน 2 ตัวบนตะกร้าเดียว ⇒ การจอง 1 · แถวคอมฯ 1", async () => {
@@ -970,12 +1036,83 @@ try {
     eq([await countOf(`SELECT count(*)::int AS n FROM "TripBooking" WHERE "linkId" = $1`, [l.id]), await countOf(`SELECT count(DISTINCT c."bookingId")::int AS n FROM "AgentCommission" c JOIN "TripBooking" b ON b.id = c."bookingId" WHERE b."linkId" = $1`, [l.id])], [2, 2], "สองการจอง");
   });
 
+  // ORACLE-EDIT รอบตรวจซ้ำ (ผู้คุมข้อ 3ค): แข่งยืนยัน ∥ เพิกถอน แบบคุมลำดับด้วยล็อกแถว AgentLink (ไม่สุ่ม)
+  const lockWaiters = async (re: RegExp) => (await q<{ query: string }>(`SELECT query FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()`)).filter((r) => re.test(r.query)).length;
+  const waitFor = async (re: RegExp, ms = 20_000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if ((await lockWaiters(re)) > 0) return true; await sleep(100); } return false; };
+  await st("CC-4", "[service] คุมลำดับ (ก) เพิกถอนชนะ: ข้อสอบถือ AgentLink FOR UPDATE → ยืนยันวิ่งจนรอล็อก FOR SHARE ของตัวเอง → เพิกถอน (UPDATE) แล้วปล่อย ⇒ STATE_CONFLICT LINK_INVALID · ไม่มีการจอง · ที่ถือ ACTIVE · (ข) ยืนยันชนะ: ข้อสอบถือ FOR SHARE → revokeAgentLink รอล็อก → ยืนยันผ่านได้ (FOR SHARE เข้ากันได้) ⇒ การจอง + แถวคอมฯ ครบ C 35,000 → ปล่อย ⇒ เพิกถอนสำเร็จ · การจองยังมีแถวคอมฯ", async () => {
+    await needA18();
+    { const l = await mkLink("CCA", "ACC", { discountBp: 1_000 }); const d = await mkDep(); const h = await svcHold(d, l.id); const c = await pool.connect(); let rc: Rec = {};
+      try { await c.query("BEGIN"); await c.query(`SELECT 1 FROM "AgentLink" WHERE id = $1 FOR UPDATE`, [l.id]);
+        const pc = svcConfirm(h); const waited = await waitFor(/AgentLink/i);
+        await c.query(`UPDATE "AgentLink" SET active = false, "revokedAt" = $2, version = version + 1 WHERE id = $1`, [l.id, NOW]); await c.query("COMMIT");
+        rc = await withTimer(pc, 60_000, "CC-4a"); ok(waited, "ยืนยันไม่ได้รอล็อก AgentLink (ลำดับไม่ถูกคุม)");
+      } finally { await c.query("ROLLBACK").catch(() => undefined); c.release(); }
+      codeR(rc, "STATE_CONFLICT", "เพิกถอนชนะ", "LINK_INVALID"); eq([await countOf(`SELECT count(*)::int AS n FROM "TripBooking" WHERE "departureId" = $1`, [d]), await holdStatus(h.holdIds[0] ?? "")], [0, "ACTIVE"], "ไม่มีการจอง"); }
+    { const l = await mkLink("CCB", "ACC", { discountBp: 1_000 }); const d = await mkDep(); const h = await svcHold(d, l.id); const c = await pool.connect(); let rc: Rec = {}, rv: Rec = {};
+      try { await c.query("BEGIN"); await c.query(`SELECT 1 FROM "AgentLink" WHERE id = $1 FOR SHARE`, [l.id]);
+        const pv = revoke("CCB"); const waited = await waitFor(/AgentLink/i); ok(waited, "เพิกถอนไม่ได้รอล็อก (ลำดับไม่ถูกคุม)");
+        rc = await withTimer(svcConfirm(h), 60_000, "CC-4b ยืนยันระหว่างเพิกถอนรอ"); await c.query("COMMIT"); rv = await withTimer(pv, 60_000, "CC-4b เพิกถอน");
+      } finally { await c.query("ROLLBACK").catch(() => undefined); c.release(); }
+      const id = bookingOfConfirm(rc); ok(rc.ok === true && id, `ยืนยันชนะ: ${fmt(rc)}`); V(rv, "เพิกถอนหลังปล่อย");
+      eq([(await bk(id)).linkId, (await commRows(id)).map((x) => num(x.commissionSatang)), (await linkRow(l.id)).active], [l.id, [HAND.RS.C], false], "ครบ"); }
+  });
+  await st("MN-4", "[service] ORACLE-EDIT รอบตรวจซ้ำ (ผู้คุมข้อ 3ฉ): การจองผ่านลิงก์ (บัญชี ANC · A23 ปิด) จ่ายครบ → ลูกค้ายกเลิก (คำขอคืนเงิน) → อนุมัติ → คืนจริง ⇒ CANCELLED · คอมฯ ที่มีผล = 105,000 − round½↑(105,000 × คืนส่วนไม่ใช่เก็บแทน / 700,000) ตามแถว REFUNDED จริง · ไม่มีแถวสมุด · ร้านรับมัดจำบางส่วนแล้ว NO_SHOW ⇒ ตามยอดรับ", async () => {
+    await needA18(); ok(LINK.NCL, `${NB}: EF ยังไม่ผ่าน`); const f = await pubBook({ a: LINK.NCL?.code }); await pay(f.bookingId, 820_000);
+    const rq = V(await call(T("cancelTripBooking"), staffCtx(), { bookingId: f.bookingId, mode: "EXECUTE", reason: "ลูกค้ายกเลิก ทดสอบ", reasonKind: "CUSTOMER", choice: "MONEY", idempotencyKey: key("cx") }), "ยกเลิก");
+    const reqId = String(rq.requestId ?? R(rq.refund).requestId ?? (await q<{ id: string }>(`SELECT id FROM "TripRefundRequest" WHERE "bookingId" = $1 ORDER BY "createdAt" DESC LIMIT 1`, [f.bookingId]))[0]?.id ?? "");
+    const mid = (await effMap(ACC.ANC ?? ""))[f.bookingId]; INFO.push(`MN-4: ระหว่างรอคืนเงิน สถานะ ${String((await bk(f.bookingId)).status)} · คอมฯ ที่มีผล ${String(mid)}`);
+    V(await call(T("decideTripRefund"), staffCtx(), { requestId: reqId, decision: "APPROVE", idempotencyKey: key("dc") }), "อนุมัติ");
+    V(await call(T("executeTripRefund"), staffCtx(), { requestId: reqId, idempotencyKey: key("ex"), bankTender: "TRANSFER" }), "คืนจริง");
+    const ev = (await q<Rec>(`SELECT COALESCE(sum("amountSatang"), 0)::int AS a, COALESCE(sum("passThroughSatang"), 0)::int AS p FROM "TripMoneyEvent" WHERE "bookingId" = $1 AND kind = 'REFUNDED'`, [f.bookingId]))[0] ?? {};
+    const exp = HAND.K.C - mulDivHalfUp(HAND.K.C, Number(ev.a) - Number(ev.p), 700_000);
+    eq([(await bk(f.bookingId)).status, (await effMap(ACC.ANC ?? ""))[f.bookingId], await ledgerOfBooking(f.bookingId)], ["CANCELLED", exp, 0], `หลังคืน (คืน ${String(ev.a)} · ส่งผ่าน ${String(ev.p)})`);
+    const g = await pubBook({ a: LINK.NCL?.code }); await pay(g.bookingId, 300_000); await setStatus(g.bookingId, "NO_SHOW");
+    const rec = (await q<Rec>(`SELECT COALESCE(sum("amountSatang"), 0)::int AS a, COALESCE(sum("passThroughSatang"), 0)::int AS p FROM "TripMoneyEvent" WHERE "bookingId" = $1 AND kind = 'RECEIVED'`, [g.bookingId]))[0] ?? {};
+    eq((await effMap(ACC.ANC ?? ""))[g.bookingId], mulDivHalfUp(HAND.K.C, Math.min(Number(rec.a) - Number(rec.p), 700_000), 700_000), `NO_SHOW มัดจำ (รับ ${String(rec.a)} · ส่งผ่าน ${String(rec.p)})`);
+  });
+
+  section("G", "มติรอบ 3: G3 จำกัดหน่วยตอนสร้าง · G4 การมองเห็นของผลลิงก์ · G5 ผู้ขายตามสัญญา · m-8 สองสำเนาของสูตรแถวคอมฯ");
+  await st("G-3", "[service] G3 (m-2): ผู้ใช้ถูกจำกัดหน่วย [A] + agency.link.manage · บัญชีรับทุกหน่วย (unitIds []) — สร้างลิงก์ไม่ระบุหน่วย ⇒ ok:false ไม่มีแถว · ระบุหน่วย A2 (เข้าไม่ได้) ⇒ ok:false · ระบุหน่วย A ⇒ สร้างได้ unitId = A", async () => {
+    await needA18(); await mkAcc("ALL", tA, { unitIds: [] }); await mkUser(tA, "ru", "STAFF", { "agency.link.manage": true, "agency.account.view": true }, [uA]);
+    const n0 = await countOf(`SELECT count(*)::int AS n FROM "AgentLink" WHERE "agentAccountId" = $1`, [ACC.ALL]);
+    const mk = (o: Rec) => call(lk("createAgentLink"), shopCtx("ru"), { agentAccountId: ACC.ALL, showBrand: true, idempotencyKey: key("lk"), ...o }, N0);
+    const r0 = await mk({}), r2 = await mk({ unitId: uA2 }); ok(r0.ok === false, `ทุกหน่วย: ${fmt(r0)}`); ok(r2.ok === false, `หน่วย A2: ${fmt(r2)}`);
+    eq(await countOf(`SELECT count(*)::int AS n FROM "AgentLink" WHERE "agentAccountId" = $1`, [ACC.ALL]), n0, "ไม่เขียน");
+    const l = linkOf(V(await mk({ unitId: uA }), "หน่วย A")); eq((await linkRow(String(l.id))).unitId, uA, "ผูกหน่วย A");
+  });
+  await st("G-4", "[service] G4 (m-3): ผู้อ่านถูกจำกัดหน่วย [A2] (agency.account.view) ขอผลของลิงก์ของบัญชี RA (รับหน่วย A) ⇒ ok:false หรือว่าง · ไม่มีรหัสลิงก์/รหัสการจองของ RA ใน JSON/CSV (ทั้งแบบ agentAccountId และ linkIds)", async () => {
+    await needA18(); await rrSetup(); await mkUser(tA, "rv", "STAFF", { "agency.account.view": true }, [uA2]);
+    const secrets = [LINK.R1?.code, LINK.R2?.code, String((await bk(RRB.b1 ?? "")).code)].filter(Boolean) as string[];
+    for (const qq of [{ agentAccountId: ACC.RA }, { linkIds: [LINK.R1?.id, LINK.R2?.id] }]) {
+      const a = await call(al("linkResults"), shopCtx("rv"), { ...qq, from: "2026-11-01", to: "2027-04-30" }, N0); const c = await call(al("exportLinkResultsCsv"), shopCtx("rv"), { ...qq, from: "2026-11-01", to: "2027-04-30" }, N0);
+      const txt = JSON.stringify([a, c]); eq(secrets.filter((x) => txt.includes(x)), [], `รั่ว ${Object.keys(qq)[0]}`);
+      ok(a.ok !== true || (linksOfResult(R(a.value ?? a)).length === 0 && rowsOfResult(R(a.value ?? a)).length === 0), `ผล: ${fmt(a)}`);
+    }
+  });
+  await st("G-5", "[service] G5 (m-4): ใบเสนอราคาทางลิงก์และ snapshot ของการจองผ่านลิงก์ จด commission.sellerOfRecord = SHOP_PRINCIPAL · collectMode SHOP_COLLECTS (ค่าตั้งวันนี้มีแค่ SHOP_PRINCIPAL — ทาง AGENT_RESELLS ตั้งผ่านบริการไม่ได้ จึงตรวจได้เท่านี้)", async () => {
+    await needA18(); ok(LB2, `${NB}: LB-2 ยังไม่ผ่าน`); const v = await qLine(pubCtx(ck()), lineA(await mkDep()), { linkId: LINK.D10?.id }); const snap = R((await bk((LB2 as unknown as Flow).bookingId)).policySnapshot);
+    eq([R(v.commission).sellerOfRecord, R(v.commission).collectMode, R(snap.commission).sellerOfRecord, R(snap.commission).collectMode], ["SHOP_PRINCIPAL", "SHOP_COLLECTS", "SHOP_PRINCIPAL", "SHOP_COLLECTS"], "ผู้ขาย");
+  });
+  await st("G-6", "[pure+db] m-8 สองสำเนาของสูตร snapshot → แถวคอมฯ: linkCommissionRowOf (agency-link-core) เทียบสูตรของ agency-booking.ts:146–147 (ถอดตรงในข้อสอบ) บน 4 แบบภาษี (RATE · PROGRESSIVE_50_1 W null · NONE · RATE W null) ทุกช่องเท่ากัน · แถวจริง: พอร์ทัล ค (AMIX) กับลิงก์ ก (K0) ยอดเดียวกัน ⇒ base/rate/C/vat/whtMode/whtRateBp/wht เท่ากัน", async () => {
+    await needA18(); const f = (await tryImport("@/lib/modules/trips/agency-link-core")).mod?.linkCommissionRowOf as AnyFn | undefined; ok(f, "ไม่มี linkCommissionRowOf");
+    const portal = (cm: Rec) => { const w = R(cm.wht); const W = (w.whtSatang as number | null) ?? 0; return { baseSatang: cm.baseSatang, rateBp: cm.rateBp, commissionSatang: cm.commissionSatang, vatSatang: cm.commissionVatSatang, whtMode: w.mode === "RATE" ? "FLAT" : w.mode === "PROGRESSIVE_50_1" ? "M50_1" : "NONE", whtRateBp: (w.rateBp as number | null) ?? 0, whtSatang: w.mode === "PROGRESSIVE_50_1" ? w.whtSatang : W }; };
+    const cases: Rec[] = [{ mode: "RATE", rateBp: 300, whtSatang: 3_150 }, { mode: "PROGRESSIVE_50_1", rateBp: null, whtSatang: null }, { mode: "NONE", rateBp: null, whtSatang: 0 }, { mode: "RATE", rateBp: 300, whtSatang: null }].map((wht) => ({ baseSatang: 700_000, rateBp: 1_500, commissionSatang: 105_000, commissionVatSatang: 7_350, collectMode: "SHOP_COLLECTS", wht }));
+    eq(cases.map((c) => f?.(c)), cases.map(portal), "สูตรสองสำเนา");
+    ok(LB1, `${NB}: LB-1 ยังไม่ผ่าน`); const pick = (r: Rec) => [num(r.baseSatang), num(r.rateBp), num(r.commissionSatang), num(r.vatSatang), r.whtMode, num(r.whtRateBp), num(r.whtSatang)];
+    const pb = (await q<{ id: string }>(`SELECT b.id FROM "TripBooking" b JOIN "AgentCommission" c ON c."bookingId" = b.id WHERE b."agentAccountId" = $1 AND c."settleMode" = 'NETTED' AND c."commissionSatang" = 105000 LIMIT 1`, [ACC.AMIX]))[0]?.id ?? "";
+    eq(pick((await commRows(pb))[0] ?? {}), pick((await commRows((LB1 as unknown as Flow).bookingId))[0] ?? {}), "แถวจริง พอร์ทัล = ลิงก์");
+  });
+
   // ═══════════════ Z ปิดท้าย ═══════════════
   section("Z", "ปิดท้าย: ค่าคงที่ทั้งร้าน · ไม่มี promise หลุด");
   await st("Z-1", "[db] ค่าคงที่ LK0–LK4 + สมุด L + ที่นั่ง S1/S3 ร้าน A B หลังทั้งชุด · มีการจองผ่านลิงก์อย่างน้อย 1 (ไม่ใช่ผ่านเพราะว่าง)", async () => {
     eq(await invA18([tA, tB]), [], "ค่าคงที่"); ok(await countOf(`SELECT count(*)::int AS n FROM "TripBooking" WHERE "tenantId" = $1 AND "linkId" IS NOT NULL`, [tA]) > 0, `${NB}: ยังไม่มีการจองผ่านลิงก์`);
   });
   await st("Z-2", "[db] ไม่มี unhandledRejection/uncaughtException ตลอดชุด", () => eq(UNHANDLED, [], "promise หลุด"));
+  await st("Z-3", "[db] มติรอบ 3: ค่าคงที่ระดับฐานทั้งฐานของชุด (ทุกร้าน): การจองที่มีส่วนลดจากคอมฯ ไม่มีเอเจนซี่ แต่ไม่มีแถวคอมฯ PAYOUT = 0 · การจองที่มี linkId ทุกใบมีแถว PAYOUT ของเอเจนซี่ของลิงก์", async () => {
+    eq(await countOf(`SELECT count(*)::int AS n FROM "TripBooking" b WHERE b."agentDiscountSatang" > 0 AND b."agentAccountId" IS NULL AND NOT EXISTS (SELECT 1 FROM "AgentCommission" c WHERE c."bookingId" = b.id AND c."settleMode" = 'PAYOUT')`, []), 0, "ส่วนลดไม่มีแถวคอมฯ");
+    eq(await countOf(`SELECT count(*)::int AS n FROM "TripBooking" b JOIN "AgentLink" l ON l.id = b."linkId" WHERE NOT EXISTS (SELECT 1 FROM "AgentCommission" c WHERE c."bookingId" = b.id AND c."settleMode" = 'PAYOUT' AND c."agentAccountId" = l."agentAccountId")`, []), 0, "ลิงก์ไม่มีแถวคอมฯ");
+  });
   exitCode = cks.some((c) => c.res !== "PASS") ? 1 : 0;
 } catch (e) {
   record("FATAL", "ข้อสอบล้มกลางทาง (ไม่ควรเกิด)", "FAIL", errMsg(e));
@@ -1036,6 +1173,7 @@ OE-11 ?s: ตะกร้า attribution = { v: 1, linkId?, agentAccountId?, sta
 OE-12 แถว AgentCommission ของการจองลิงก์เขียนในธุรกรรมยืนยันแม้การจองเป็น HOLD (PAY_NOW ยังไม่จ่าย) — มีผล 0 จนสถานะมีผล · การจองที่มี linkId ทุกใบมีแถว PAYOUT ของเอเจนซี่ของลิงก์ 1 แถว (ค่าคงที่ LK2)
       · ยอดในแถว: baseSatang = base ก่อนส่วนลดจากคอมฯ · rateBp · commissionSatang = C หลังลด · vatSatang = Vc · whtMode/whtRateBp/whtSatang ประมาณจาก snapshot · status PENDING · earnedAt null
 OE-13 ลิงก์ของบัญชี NET/MARKUP (L1) = "ใช้ไม่ได้" ตั้งแต่ถือที่ (ตะกร้าไม่มี attribution · การจองตรง) แต่ยังนับ views ตอนเปิดหน้า (ตัวแก้ของหน้าเปิดผูกได้ · ตัวแก้ของถือ/ยืนยันไม่ผูก)
-สิ่งที่ครอบไม่ได้ (ไม่มีข้อ): ขีด room ของ d (ผูกไม่ได้บน THB) · Liveaboard USD ⇒ d 0 (ฐานห้าม TOUR สกุลอื่น · LIVEABOARD ต้องเคบิน/ผังเรือ) · ใบแจ้งยอด A1.6 รายใบ (ครอบผ่านสมุด/หัวสมุดไม่ขยับ) ·
+มติผู้คุมรอบ 3 (ORACLE-EDIT รอบตรวจซ้ำ): G1 ⇒ EF-5 · G2 ⇒ RS-3 (confirmBookHold = PRICE_CHANGED {totalSatang ราคาตรง, heldTotalSatang, rehold}) · G3 ⇒ G-3 · G4 ⇒ G-4 · G5 ⇒ G-5 · m-8 ⇒ G-6 · ค่าคงที่ทั้งฐาน ⇒ Z-3
+สิ่งที่ครอบไม่ได้ (ไม่มีข้อ): INSERT แถวคอมฯ ล้มกลางธุรกรรม (ต้องแก้ schema/port override ในฐาน) · ขีด room ของ d (ผูกไม่ได้บน THB) · Liveaboard USD ⇒ d 0 (ฐานห้าม TOUR สกุลอื่น · LIVEABOARD ต้องเคบิน/ผังเรือ) · ใบแจ้งยอด A1.6 รายใบ (ครอบผ่านสมุด/หัวสมุดไม่ขยับ) ·
   marketingEligible = A31 ชั้น AGENT แบบเปิด (ครอบเฉพาะค่าเริ่ม false) · LIFF/ฝังเว็บ data-agent · ข้อ A1.1/A1.3/t0.5 ที่ต้อง ORACLE-EDIT (รอบตรวจซ้ำ)
 */

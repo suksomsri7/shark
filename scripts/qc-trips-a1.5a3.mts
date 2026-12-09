@@ -86,7 +86,7 @@ const isDeadlock = (r: Rec) => /40P01|deadlock|P2034/i.test(`${String(r.e ?? "")
 // ═══════════════ สเปก (ใบสรุป a3) ═══════════════
 const TM = "src/lib/modules/trips/", AM = "src/lib/modules/agency/";
 const WRITER = TM + "agent-ledger.ts", BOOKING_FILE = TM + "agency-booking.ts";
-const COMMISSION_WRITERS = [BOOKING_FILE, TM + "agency-cancel.ts"];
+const COMMISSION_WRITERS = [BOOKING_FILE, TM + "agency-cancel.ts", TM + "agency-link.ts"]; // ORACLE-EDIT A1.8 (รอบตรวจซ้ำ · ผู้เขียนข้อสอบ A1.8a): แถว AgentCommission PAYOUT ของการจองผ่านลิงก์เขียนใน trips/agency-link.ts (ใบ A1.8 §6 · OE-12) — กฎอื่นของ S-2 คงบังคับ
 const A3_FNS = ["prepareAgencyConfirm", "confirmAgencyHoldInTx", "recordAgencyRemittance", "agentMoneyFactsOf"] as const;
 const EV_EXCEEDED = "agency.credit.exceeded";
 const ADULT = PRODUCT_RACHA.adultSatang, CHILD = PRODUCT_RACHA.childSatang, PARK_ADULT = PRODUCT_RACHA.parkAdultSatang, PARK_CHILD = PRODUCT_RACHA.parkChildSatang;
