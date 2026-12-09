@@ -3,6 +3,7 @@
 //   จอ ≥ md: ตารางเต็มความกว้าง (ขั้นต่ำ 900px ในกล่องเลื่อนของตัวเอง) · มือถือ: การ์ด ไม่มีตาราง
 //   🔴 แสดงผลเท่านั้น — แถว/ป้าย/ยอด/จำนวน มาจาก loadBookingListVM · กดแถว = ลิงก์จริง ?b=<การจอง> (เปิดลิ้นชักรายละเอียด)
 import Link from "next/link";
+import { useTranslations } from "next-intl"; // TRIPS A1.8b ◂
 import { useRouter } from "next/navigation";
 import type { BookingListVM, BookingRowVM } from "@/lib/modules/trips";
 import { TD, TH } from "./ProductsScreenParts";
@@ -84,7 +85,10 @@ export default function BookingsTable({ vm, base, q, channels }: { vm: BookingLi
                   </td>
                   <td className={TD}>
                     <div className="[overflow-wrap:anywhere]">{customerOf(row)}</div>
-                    <div className="text-sm text-[color:var(--color-muted)] [overflow-wrap:anywhere]">{X.channel(row, channels)}</div>
+                    <div className="text-sm text-[color:var(--color-muted)] [overflow-wrap:anywhere]">
+                      {row.link ? <LinkBadge /> : null}
+                      {X.channel(row, channels)}
+                    </div>
                   </td>
                   <td className={TD}>
                     <div className="[overflow-wrap:anywhere]">{tripLine(row)}</div>
@@ -124,7 +128,8 @@ export default function BookingsTable({ vm, base, q, channels }: { vm: BookingLi
                 <BookingBadge row={row} today={today} />
               </span>
               <span className="[overflow-wrap:anywhere]">
-                {customerOf(row)} · <span className="text-[color:var(--color-muted)]">{X.channel(row, channels)}</span>
+                {customerOf(row)} · {row.link ? <LinkBadge /> : null}
+                <span className="text-[color:var(--color-muted)]">{X.channel(row, channels)}</span>
               </span>
               <span className="[overflow-wrap:anywhere]">{tripLine(row)}</span>
               {subLine(row) ? <span className="text-[color:var(--color-muted)] [overflow-wrap:anywhere]">{subLine(row)}</span> : null}
@@ -155,5 +160,15 @@ function Footer({ vm }: { vm: BookingListVM }) {
         </p>
       ) : null}
     </div>
+  );
+}
+
+/** TRIPS A1.8b ▸ ป้าย "ลิงก์" ของการจองผ่านลิงก์ขายของเอเจนซี่ (ภาพ 04b ค · m-6) ◂ */
+function LinkBadge() {
+  const t = useTranslations("trips");
+  return (
+    <span data-testid="trips-bk-link-badge" className="mr-1 inline-flex items-center rounded-full border border-[color:var(--color-ink)] px-1.5 text-[12.5px] font-semibold leading-5 text-[color:var(--color-ink)]">
+      {t("bookings.row.linkBadge")}
+    </span>
   );
 }

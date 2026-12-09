@@ -95,5 +95,5 @@ export default async function BookProductPage(props: Props) {
   const live = vm.selected && sig && shown?.token !== null
     ? { href: bookLiveHref(vm.shop.slug, vm.product.slug, { m: vm.month, d: vm.selected.date, t: shown?.token ?? null, lang: vm.locale }), sig, time: shown?.timeText ?? "", departAtMs: bookLiveDepartMs(vm), goneHrefs: { FULL: fullHref, CLOSED: dayHref, NOT_RUNNING: dayHref, PAST: bookHref(vm.shop.slug, vm.product.slug, { ...day, d: null }) } }
     : null;
-  return <BookProduct vm={vm} carry={r.carry} select={select} closed={closed} live={live} />;
+  return <BookProduct vm={vm} carry={r.carry} select={select} closed={closed} live={live} agent={r.agent} />;
 }

@@ -149,7 +149,7 @@ const sellRank = (c: string): number => {
 // ═══════════════ อ่านเงินของรอบ (ตัวคิดเดียว: สรุปเงิน · แผงรอบ · จอต้นทุน) ═══════════════
 type DepRow = { id: string; productId: string; optionId: string | null; localDate: Date; startsAt: Date; endsAt: Date; status: string; capacity: number; sold: number };
 /** แถวของตัวอ่านการจองร่วม (a1 + รายงาน a2 · §4.4) — เงินตาม BookingMoneyRow + รอบ (วันเดินทาง · สถานะ) + วันจอง */
-export type BookingReadRow = BookingMoneyRow & { id: string; departureId: string; productId: string; localDate: Date; depStatus: string; createdAt: Date };
+export type BookingReadRow = BookingMoneyRow & { id: string; departureId: string; productId: string; localDate: Date; depStatus: string; createdAt: Date; linkId?: string | null /* TRIPS A1.8b ▸ m-6 แถวแยกในรายงานช่องทาง ◂ */ };
 type BookingRow = BookingReadRow;
 type Computed = { money: DepartureMoneyVM; perBooking: { b: BookingRow; m: BookingMoney; commissionVatCounted: boolean }[]; costs: CostDb[] };
 const READ_STATUSES = [...REPORT_LIVE_STATUSES, ...REPORT_PENDING_STATUSES, "CANCELLED"];
@@ -169,7 +169,7 @@ export async function readMoneyBookings(
   const channel = w.channel ? Prisma.sql` AND b."channel" = ${w.channel}` : Prisma.empty;
   const limit = w.limit === undefined ? Prisma.empty : Prisma.sql` LIMIT ${w.limit}`;
   return g.db.$queryRaw<BookingReadRow[]>`
-      SELECT b."id", b."status", b."collectMode", b."agentAccountId", b."channel", b."currency",
+      SELECT b."id", b."status", b."collectMode", b."agentAccountId", b."channel", b."currency", b."linkId",
         b."grossSatang", b."discountSatang", b."agentDiscountSatang", b."passThroughSatang", b."vatSatang", b."commissionSatang", b."commissionVatSatang",
         b."paidSatang", b."refundedSatang",
         b."policySnapshot"->'totals'->'payableSatang' AS "payableJson", b."policySnapshot"->'tax'->'vatRegistered' AS "vatRegJson",
