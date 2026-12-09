@@ -703,6 +703,16 @@ const MODULE_SCOPES: Record<string, ScopeDescriptor> = {
   TripCrewLink: unit,
   TripPickupEvent: unit,
   TripCrewReport: unit,
+  // TRIPS L1.1 ▸ ผังเรือ Liveaboard (liveaboard.prisma 7) — เรียงลูกก่อนแม่ (registeredModels = Object.keys ⇒ purgeTenantRows ลบหมดในรอบแรก · ใบ §5)
+  //   tenantDb ไม่กรอง nested write/include ⇒ ความถูกต้องของต้นไม้พึ่ง FK ผสม (ใบ §2 · M1)
+  VesselBerth: unit,
+  VesselCabin: unit,
+  VesselDeck: unit,
+  VesselDeckPlanVersion: unit,
+  VesselCabinProfile: unit,
+  VesselCabinType: unit,
+  Vessel: unit,
+  // ◂ TRIPS L1.1
 };
 
 const REGISTRY: Record<string, ScopeDescriptor> = { ...CORE_SCOPES, ...MODULE_SCOPES };
