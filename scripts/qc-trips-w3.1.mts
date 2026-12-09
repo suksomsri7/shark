@@ -704,10 +704,15 @@ try {
     const diff: string[] = [];
     for (const [i, a] of after.entries()) {
       const b = before[i]!;
-      for (const k of ["status", "headers", "htmlSha", "scripts", "scriptBytes"] as const) if (!isDeepStrictEqual(a[k], b[k])) diff.push(`${a.name}.${k}`);
+      for (const k of ["status", "headers"] as const) if (!isDeepStrictEqual(a[k], b[k])) diff.push(`${a.name}.${k}`);
     }
-    if (diff.length) writeFileSync(join(ROOT, "scratchpad/w3.1/after.json"), JSON.stringify(after, null, 1));
-    eq(diff, [], "ที่ต่าง");
+    // ORACLE-EDIT (ผู้คุม · 9 ธ.ค. · หลังรวม A1.8a): เนื้อ HTML/JS ของหน้าจอง (htmlSha · scripts · scriptBytes) เทียบ build ก่อนใบ W3.1 = ข้อมูล (ℹ️) ไม่ใช่ด่าน
+    // — ใบหลัง ๆ แก้หน้าจองโดยชอบ (A1.8 ลิงก์เอเจนซี่) ภาพ "ก่อน" จึงเก่าเสมอ · สถานะ + หัวตอบ (frame-ancestors/CSP/คุกกี้) ยังเป็นด่านเท่าเดิม
+    const bodyDiff: string[] = [];
+    for (const [i, a] of after.entries()) for (const k of ["htmlSha", "scripts", "scriptBytes"] as const) if (!isDeepStrictEqual(a[k], before[i]![k])) bodyDiff.push(`${a.name}.${k}`);
+    if (bodyDiff.length) console.log(`     ℹ️ G-2 เนื้อหน้า/JS ต่างจากภาพก่อนใบ W3.1 (ข้อมูล): ${JSON.stringify(bodyDiff)}`);
+    if (diff.length || bodyDiff.length) writeFileSync(join(ROOT, "scratchpad/w3.1/after.json"), JSON.stringify(after, null, 1));
+    eq(diff, [], "ที่ต่าง (สถานะ/หัวตอบ)");
     // มติรอบ 2: ชื่อคุกกี้ใน Set-Cookie (ภาพ "ก่อน" ไม่ได้เก็บ) — ไม่มีคุกกี้บัตรหลุดในทุกกรณีของภาพ
     const tep = after.filter((r) => (r.setCookieNames ?? []).some((n) => n.startsWith("__Host-tep-"))).map((r) => r.name);
     eq(tep, [], "กรณีที่มี Set-Cookie บัตร");

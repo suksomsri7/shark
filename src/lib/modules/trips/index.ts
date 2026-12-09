@@ -725,3 +725,9 @@ export type {
 export { TRIP_IMPORT_FIELDS, TRIP_IMPORT_KINDS } from "./import-fields";
 export type { TripImportKind, TripImportFieldKey, TripImportMapping, TripImportField } from "./import-fields";
 // ◂ TRIPS T1.10a
+// TRIPS A1.8a ▸ ลิงก์ขายของเอเจนซี่ (ใบสั่ง ledger/trips-briefs/A1.8.md · มติรอบ 1–2): "ใช้ได้" ตัวเดียว (agency ใช้ใน port/ตัวแก้หน้าเปิด) · คอมฯ ที่มีผล ·
+//   เอเจนซี่ของการจอง (m-6) · ผลของลิงก์ + CSV (ร้าน) — ตัวเขียนแถวคอมฯ ใต้ล็อก/attribution ของตะกร้าไม่ส่งออก (ใช้ใน booking.ts) ◂
+export { agentLinkUsable, effectiveLinkCommission, linkCommissionBucket } from "./agency-link-core";
+export type { AgentLinkFacts, AgentLinkAccountFacts, LinkEffectiveIn } from "./agency-link-core";
+export { attributedAgentOf, linkResults, exportLinkResultsCsv } from "./agency-link";
+export type { LinkResultsCtx, LinkResultsQuery, LinkResultsValue, LinkResultLink, LinkResultRow } from "./agency-link";

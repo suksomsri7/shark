@@ -296,11 +296,11 @@ export function slotTokensOf(startTimes: readonly string[]): (string | null)[] {
   });
 }
 
-/** ลิงก์ของหน้าจอง — ส่วน path เข้ารหัส · query ลำดับตายตัว lang, a, m, d, t · ค่าว่างไม่ใส่ */
-export function bookHref(shop: string, productSlug: string | null, q?: { lang?: string | null; a?: string | null; m?: string | null; d?: string | null; t?: string | null }): string {
+/** ลิงก์ของหน้าจอง — ส่วน path เข้ารหัส · query ลำดับตายตัว lang, a, s, m, d, t · ค่าว่างไม่ใส่ */
+export function bookHref(shop: string, productSlug: string | null, q?: { lang?: string | null; a?: string | null; s?: string | null; m?: string | null; d?: string | null; t?: string | null }): string {
   const path = `/book/${encodeURIComponent(String(shop))}${productSlug === null || productSlug === undefined || productSlug === "" ? "" : `/t/${encodeURIComponent(String(productSlug))}`}`;
   const parts: string[] = [];
-  for (const k of ["lang", "a", "m", "d", "t"] as const) {
+  for (const k of ["lang", "a", "s", "m", "d", "t"] as const) { // TRIPS A1.8a ▸ + s ◂
     const v = q?.[k];
     if (typeof v === "string" && v !== "") parts.push(`${k}=${encodeURIComponent(v)}`);
   }
@@ -477,7 +477,7 @@ export type BookProductVM = {
 /** เหตุที่ปุ่มจองปิด (W1.2 มติ R7 · R8) */
 export type BookCtaReason = null | "BOOKING_OFF" | "SHOP_CONFIRMS" | "UNAVAILABLE";
 /** พารามิเตอร์ที่ลิงก์ในหน้าพาต่อ (ภาษาที่เลือกเอง · รหัสผู้แนะนำที่ผูกได้จริง) */
-export type BookCarry = { lang: BookLocale | null; a: string | null };
+export type BookCarry = { lang: BookLocale | null; a: string | null; s?: string | null /* TRIPS A1.8a ▸ ?s ที่แก้ได้ ◂ */ };
 
 export type BookCancelRow = { kind: "FROM_DAYS"; days: number; pct: number } | { kind: "LATER_PCT"; pct: number } | { kind: "LATER_NONE" };
 /**

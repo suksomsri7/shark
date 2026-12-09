@@ -375,6 +375,7 @@ model TripHold {
 }
 
 // การจอง — ไม่มี holdExpiresAt (เวลาหมดอยู่ที่ TripHold.expiresAt) · policySnapshot NOT NULL
+// TRIPS A1.8a ▸ SQL มือ: TripBooking_link_check (linkId ⇒ agentAccountId IS NULL ∧ collectMode = 'SHOP') · ดัชนีบางส่วน TripBooking_link_idx (tenantId, linkId) WHERE linkId IS NOT NULL ◂
 model TripBooking {
   id                    String    @id @default(cuid())
   tenantId              String

@@ -143,7 +143,7 @@ const TABLES: Record<string, { axis: Axis; cols: string }> = {
   AgentRateCard: { axis: "tenant", cols: `id:t tenantId:t ownerKind:t tierId:t? agentAccountId:t? name:t status:t validFrom:d? validTo:d? version:i priority:i label:j? conditions:j? ${TS}` },
   AgentRate: { axis: "tenant", cols: `id:t tenantId:t rateCardId:t productKind:t productId:t optionId:t? paxTypeId:t? cabinTypeId:t? mode:t valueBp:i? valueMinor:i? currency:t minSellMinor:i? markupCapBp:i? bookFrom:d? bookTo:d? travelFrom:d? travelTo:d? priority:i active:b ${TS}` },
   AgentRequest: { axis: "tenant", cols: `id:t tenantId:t agentAccountId:t requestedByAgentUserId:t? kind:t payload:j holdId:t? bookingId:t? productKind:t? productId:t? slotId:t? qty:i? status:t expiresAt:ts? approvalId:t? decidedById:t? decidedAt:ts? decisionNote:t? idempotencyKey:t? ${TS}` },
-  AgentLink: { axis: "tenant", cols: `id:t tenantId:t agentAccountId:t code:t salesUserId:t? productKind:t? productId:t? showBrand:b discountBp:i? active:b ${TS}` },
+  AgentLink: { axis: "tenant", cols: `id:t tenantId:t agentAccountId:t code:t salesUserId:t? productKind:t? productId:t? showBrand:b discountBp:i? active:b ${TS} unitId:t? expiresAt:ts? revokedAt:ts? revokedById:t? createdById:t? version:i` }, // ORACLE-EDIT A1.8a (ใบ A1.8 §6 · migration agency_a18): คอลัมน์ใหม่ของลิงก์ขาย
   AgentApiKey: { axis: "tenant", cols: `id:t tenantId:t agentAccountId:t name:t keyHash:t last4:t scopes:ta createdByAgentUserId:t? lastUsedAt:ts? expiresAt:ts? revokedAt:ts? ${TS}` },
   AgentAllotmentBlock: { axis: "tenant", cols: `id:t tenantId:t agentAccountId:t productKind:t productId:t optionId:t? qtyPerSlot:i releaseDaysBefore:i? requestFirst:b? freeSale:b? holdHours:i? validFrom:d? validTo:d? active:b createdById:t? ${TS}` },
   AgentAllotment: { axis: "tenant", cols: `id:t tenantId:t agentAccountId:t productKind:t slotId:t unitId:t productId:t slotDate:d qty:i used:i held:i returnedToPublic:i releaseAt:ts? releasedAt:ts? releasedQty:i? blockId:t? ${TS}` },
@@ -297,6 +297,7 @@ const EXPECT: Exp[] = [
   E("A31", "agency.crm.addToShopMarketing", "bool", [U, A]), E("A32", "agency.crm.whoMessagesCustomer", "enum", [AT, A]), E("A33", "agency.crm.customerContactRoute", "enum", [A]),
   E("A34", "agency.privacy.seeHealthForms", "bool", [U, A]), E("A35", "agency.privacy.customerSelfFillLink", "bool", [U, A]), E("A36", "agency.signup.requireApproval", "bool", [U]),
   E("A37", "agency.license.fields", "table", [U]),
+  E("A38", "agency.link.defaultExpiryDays", "days", [U, A]), // ORACLE-EDIT A1.8a: ค่าตั้งใหม่ A38 (ใบ A1.8 §3.7 · agency 37 → 38) — R-1 ต้องการแถว A38 ใน ledger/TRIPS-DEFAULTS.md (ผู้คุมเติม)
   E("X24", "agency.quota.requestFirst", "bool", [U, AT, A, P]), E("X25", "agency.quota.returnCancelledToQuota", "bool", [U, AT, A]), E("X26", "agency.comm.vatMode", "enum", [U, AT, A]),
 ];
 const KEY = (code: string) => EXPECT.find((e) => e.code === code)?.key ?? "";
@@ -326,7 +327,7 @@ const DEF: Record<string, { v: unknown[]; at?: unknown }> = {
   [KEY("A27")]: { v: all({ amountSatang: 100_000, appliesTo: { TH_JURISTIC: true, TH_FOUNDATION: false }, continuousContract: "EVERY_PAYMENT" }) },
   [KEY("A28")]: { v: all({ enabled: false, rateBp: 100, untilPaidOn: "2027-12-31" }) }, [KEY("A29")]: { v: all(true) }, [KEY("A30")]: { v: all("SHOP") },
   [KEY("A31")]: { v: all(false) }, [KEY("A32")]: { v: all("SHOP_OPS_ONLY") }, [KEY("A33")]: { v: all("VIA_AGENT") }, [KEY("A34")]: { v: all(false) },
-  [KEY("A35")]: { v: all(true) }, [KEY("A36")]: { v: all(true) }, [KEY("A37")]: { v: all({ visible: true, expiryReminder: false }) },
+  [KEY("A35")]: { v: all(true) }, [KEY("A36")]: { v: all(true) }, [KEY("A37")]: { v: all({ visible: true, expiryReminder: false }) }, [KEY("A38")]: { v: all(365) }, // ORACLE-EDIT A1.8a
   [KEY("X24")]: { v: all(false) }, [KEY("X25")]: { v: all(true) }, [KEY("X26")]: { v: all("NONE") },
 };
 /** ตัวเลือก enum ตาม schema (A5 A22 = เฉพาะค่าที่เปิดในรุ่นแรก · A12 = ข้อความ) */
@@ -569,7 +570,7 @@ try {
       case "AgentRateCard": return { tenantId, ownerKind: "TIER", tierId: rid("t"), name: "บัตรราคา", status: "ACTIVE" };
       case "AgentRate": return { tenantId, rateCardId: rid("rc"), productKind: "TRIP", productId: rid("p"), mode: "COMMISSION_PCT", valueBp: 1500 };
       case "AgentRequest": return { tenantId, agentAccountId: rid("a"), kind: "BOOKING", payload: {}, holdId: rid("h"), bookingId: rid("b"), productKind: "TRIP", productId: rid("p"), slotId: rid("d"), qty: 2 };
-      case "AgentLink": return { tenantId, agentAccountId: rid("a"), code: `L${k}` };
+      case "AgentLink": return { tenantId, agentAccountId: rid("a"), code: (`L${k}`.replace(/[^A-Za-z0-9]/g, "") + hex(11)).slice(0, 22) }; // ORACLE-EDIT A1.8a: CHECK รหัสใหม่ ^[A-Za-z0-9]{22}$
       case "AgentApiKey": return { tenantId, agentAccountId: rid("a"), name: "คีย์", keyHash: hex(32), last4: "ab12", scopes: ["read"] };
       case "AgentAllotmentBlock": return { tenantId, agentAccountId: rid("a"), productKind: "TRIP", productId: rid("p"), qtyPerSlot: 10 };
       case "AgentAllotment": return { tenantId, agentAccountId: rid("a"), productKind: "TRIP", slotId: rid("d"), unitId, productId: rid("p"), slotDate: D0, qty: 10, releaseAt: new Date("2027-01-01T00:00:00Z") }; // ORACLE-EDIT A1.4a1 รอบ 1 (มติ §11): CHECK AgentAllotment_releaseAt_trip_check ของ A1.4 — แถวตั้งต้นที่ถูกต้องต้องมี releaseAt (NUM/CROSS/U-7 ยังจับ CHECK เดิมของตัวเอง)

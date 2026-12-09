@@ -41,8 +41,8 @@ export function BookCalendar({ vm, carry, dayTarget, monthHrefOf }: Props) {
   const names = bookDateNames(vm.locale);
   const shop = vm.shop.slug;
   const slug = vm.product.slug;
-  const dayHref = (date: string) => bookHref(shop, slug, { lang: carry.lang, a: carry.a, m: vm.month, d: date });
-  const monthHref = monthHrefOf ?? ((month: string) => bookHref(shop, slug, { lang: carry.lang, a: carry.a, m: month }));
+  const dayHref = (date: string) => bookHref(shop, slug, { lang: carry.lang, a: carry.a, s: carry.s ?? null, m: vm.month, d: date });
+  const monthHref = monthHrefOf ?? ((month: string) => bookHref(shop, slug, { lang: carry.lang, a: carry.a, s: carry.s ?? null, m: month }));
   const newTab = dayTarget ? { target: dayTarget, rel: "noopener" } : {}; // ไม่ส่ง ⇒ ไม่มีคีย์ใน props (RSC ไม่มี "$undefined" · HTML เดิมทุกไบต์)
   const listed = vm.weeks.flatMap((w) => w.flatMap((d) => (d !== null && dayHasDeparture(d.state) ? [d] : [])));
 

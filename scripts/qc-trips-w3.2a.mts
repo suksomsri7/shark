@@ -552,6 +552,18 @@ try {
     eq(bad, [], "กรณีที่ไม่ได้ INVALID_HOST");
     eq(await countUnit(uid("A")), n0, "จำนวนแถวหลังปฏิเสธ");
   });
+  // ORACLE-EDIT W3.2b (มติรอบ 5 ข้อ 11): เพิ่มกรณี — ไม่แก้ข้อเดิม
+  await st("H-2b", "[svc] ป้ายชื่อ DNS ขึ้นต้น/ลงท้ายด้วยขีด (-bad-.com · bad-.x.com · x.-bad.com) ⇒ INVALID_HOST ไม่มีแถวเพิ่ม · ตัวควบคุม: ขีดกลางป้าย (a-b) และ punycode (xn--) ผ่าน", async () => {
+    needSetup(); need("addEmbedDomain"); needTable();
+    const n0 = await countUnit(uid("A"));
+    const bad: string[] = [];
+    for (const c of [`-bad-${MARK}${STAMP}.com`, `bad${STAMP}-.${MARK}.com`, `x${STAMP}.-bad${MARK}.com`]) { const r = await add("oa", "A", c); if (!(r.ok === false && r.code === "INVALID_HOST")) bad.push(`${c}→${fmt(r).slice(0, 80)}`); }
+    eq(bad, [], "กรณีที่ไม่ได้ INVALID_HOST");
+    eq(await countUnit(uid("A")), n0, "จำนวนแถวหลังปฏิเสธ");
+    const core = R(CORE.mod); const norm = core.normalizeEmbedHost as ((x: unknown) => Rec) | undefined;
+    ok(typeof norm === "function", "normalizeEmbedHost");
+    eq([R(norm!(`a-b-${MARK}.com`)).ok, R(norm!("xn--ae0c33-2444e.com")).ok], [true, true], "ตัวควบคุม");
+  });
   await st("H-3", "[svc] PLATFORM_HOST: shark.in.th · www./ลูกของ shark.in.th · *.vercel.app · localhost · รูป IP (127.0.0.1 · 169.254.169.254 · 10.0.0.1) · host ของ APP_URL (อ่านตอนเรียก) ⇒ ไม่มีแถวเพิ่ม", async () => {
     needSetup(); need("addEmbedDomain"); needTable();
     const n0 = await countUnit(uid("A"));
@@ -1289,7 +1301,7 @@ try {
     for (let i = 0; i < 12; i++) { const r = await add("op", "P1", dom(`q9a${i}`), tP); if (r.ok !== true) bad.push(`P1#${i}:${fmt(r).slice(0, 80)}`); }
     for (let i = 0; i < 8; i++) { const r = await add("op", "P2", dom(`q9b${i}`), tP); if (r.ok !== true) bad.push(`P2#${i}:${fmt(r).slice(0, 80)}`); }
     eq(bad, [], "20 ตัวแรก");
-    const h21 = dom("q9c"); codeIs(await add("op", "P2", h21, tP), "CAP_REACHED", "ตัวที่ 21"); eq(await rowOf(uid("P2"), h21), null, "ไม่มีแถว");
+    const h21 = dom("q9c"); codeIs(await add("op", "P2", h21, tP), "PENDING_CAP", "ตัวที่ 21"); eq(await rowOf(uid("P2"), h21), null, "ไม่มีแถว"); // ORACLE-EDIT W3.2b D1: เพดาน PENDING ทั้งร้าน = รหัส PENDING_CAP (แยกจาก CAP_REACHED ต่อหน่วย)
     const fid = await insertDomain("P2", dom("q9f"), { status: "FAILED", lastCheckedAt: new Date(Date.now() - 2 * MIN), nextCheckAt: null });
     const fr = await call(need("requestEmbedDomainCheck"), ctxOf("op", tP), { unitId: uid("P2"), host: (await rowById(fid))!.host }, { now: new Date() });
     ok(fr.ok === false, `ขอตรวจจาก FAILED ขณะครบต้องถูกปฏิเสธ ${fmt(fr)}`);

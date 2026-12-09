@@ -17,15 +17,15 @@ type Props = { params: Promise<{ shop: string }>; searchParams: Promise<Record<s
 const NO_INDEX: Metadata = { robots: { index: false, follow: false } };
 
 // เปิดหน้า 1 ครั้งต่อคำขอ — อาร์กิวเมนต์เป็นค่าพื้นฐานทั้งหมด เพื่อให้ชื่อหน้าและเนื้อหาได้ผลเดียวกัน
-const openOnce = cache(async (shop: string, lang: string | null, a: string | null) => {
+const openOnce = cache(async (shop: string, lang: string | null, a: string | null, s: string | null) => {
   const h = await headers();
   const req = bookRequestFromHeaders((name) => h.get(name));
-  return openBookShop({ shop, query: { lang, a }, acceptLanguage: req.acceptLanguage, clientKey: req.clientKey });
+  return openBookShop({ shop, query: { lang, a, s }, acceptLanguage: req.acceptLanguage, clientKey: req.clientKey });
 });
 async function opened(props: Props) {
   const { shop } = await props.params;
   const q = parseBookQuery(await props.searchParams);
-  return openOnce(shop, q.lang, q.a);
+  return openOnce(shop, q.lang, q.a, q.s); // TRIPS A1.8a G6 ▸ ?s พาต่อ ◂
 }
 
 export async function generateMetadata(props: Props): Promise<Metadata> {

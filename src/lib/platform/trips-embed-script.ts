@@ -4,6 +4,8 @@
 // 🔴 `/embed.js` = สตริงคงที่ไฟล์เดียว: ไม่อ่านฐาน ไม่รับพารามิเตอร์ ⇒ ไบต์เดียวกันทุกคำขอ (เดาร้านไม่ได้) · URL คงที่ตลอด · โปรโตคอล v:1 (แตกหัก ⇒ /embed.v2.js)
 // 🔴 ES2017 วานิลลา · ไม่มี innerHTML/eval/Function(/document.write · ข้อความทุกตัวผ่าน textContent · data-* ไม่ผ่านรูป ⇒ ทิ้งเงียบ
 // 🔴 URL ทุกตัวสร้างด้วย URL/URLSearchParams บน origin ของ script.src เท่านั้น (ชี้โดเมนอื่นไม่ได้)
+// 🔴 W3.2b รอบ 5 (MINOR-6): เฟรมของโมดัลถูกแทนด้วยลิงก์สำรอง ⇒ โฟกัสไปที่ลิงก์ (เฟรมที่มีโฟกัสหายไปพร้อมโฟกัส)
+// 🔴 W3.2b (หนี้ H5): focus trap ของโมดัล = ตัวกั้นโฟกัส 2 ตัว (span tabIndex 0) หัว/ท้ายโมดัล — Shift+Tab จากปุ่มปิด ⇒ เฟรม (หรือลิงก์สำรอง) · Tab ออกท้ายเฟรม ⇒ ปุ่มปิด · ปิดแล้วคืนโฟกัสปุ่มที่เปิด
 // 🔴 postMessage (M6 · J2): {ns:"shark-trips", v:1, type:"ready"|"resize", h?} เท่านั้น — ไม่มี URL/token/ชื่อ/เบอร์/ยอด · ไม่มีชนิด blocked
 //    ฝั่ง embed.js รับเมื่อ e.origin === origin ของ script.src และ e.source === contentWindow ของเฟรมของตัวเอง และคีย์/ค่าตรงรูปทุกช่อง (อ่านทีละช่อง ไม่ spread)
 //    สัญญาณเดียวของ "ฝังไม่ได้" = ไม่ได้ ready ใน 6 วิ ⇒ ลิงก์เปิดหน้าจองในแท็บใหม่ (ลิงก์สาธารณะ เปิดได้เสมอ)
@@ -61,12 +63,14 @@ var pane=el("div","position:relative;width:100%;max-width:960px;height:100%;back
 var x=el("button","align-self:flex-end;min-width:44px;min-height:44px;border:0;background:transparent;font-size:24px;line-height:1;cursor:pointer;color:#111");
 x.type="button";x.textContent="\\u00d7";x.setAttribute("aria-label",T.c);
 var body=el("div","flex:1;min-height:0;padding:0 16px 16px;box-sizing:border-box");
-var r=frame(0,"display:block;width:100%;height:100%;border:0",function(){drop(r);body.textContent="";body.appendChild(link())});
+var r=frame(0,"display:block;width:100%;height:100%;border:0",function(){drop(r);body.textContent="";var a=link();body.appendChild(a);a.focus()});
 var ov0=D.body.style.overflow;
 function close(){drop(r);D.removeEventListener("keydown",esc,true);if(ov.parentNode)ov.parentNode.removeChild(ov);D.body.style.overflow=ov0;b.focus()}
 function esc(e){if(e.key==="Escape"){e.preventDefault();close()}}
 r.close=close;x.addEventListener("click",close);ov.addEventListener("click",function(e){if(e.target===ov)close()});D.addEventListener("keydown",esc,true);
-body.appendChild(r.f);pane.appendChild(x);pane.appendChild(body);ov.appendChild(pane);D.body.appendChild(ov);D.body.style.overflow="hidden";x.focus()})
+function g(f){var e=el("span");e.tabIndex=0;e.addEventListener("focus",f);return e}
+var g1=g(function(){var t=body.lastChild;(t||x).focus()}),g2=g(function(){x.focus()});
+body.appendChild(r.f);pane.appendChild(x);pane.appendChild(body);ov.appendChild(g1);ov.appendChild(pane);ov.appendChild(g2);D.body.appendChild(ov);D.body.style.overflow="hidden";x.focus()})
 })();
 `;
 
