@@ -18,6 +18,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isDeepStrictEqual } from "node:util";
 import pg from "pg";
+import { renderToStaticMarkup } from "react-dom/server";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import { AGENCY_BALANCE_DRIFT_SQL } from "./trips-agency-invariants.mjs";
 import { PRODUCT_RACHA, TRIPS_AS_OF } from "./trips-fixture.mjs";
@@ -1079,6 +1080,10 @@ try {
     const r0 = await mk({}), r2 = await mk({ unitId: uA2 }); ok(r0.ok === false, `ทุกหน่วย: ${fmt(r0)}`); ok(r2.ok === false, `หน่วย A2: ${fmt(r2)}`);
     eq(await countOf(`SELECT count(*)::int AS n FROM "AgentLink" WHERE "agentAccountId" = $1`, [ACC.ALL]), n0, "ไม่เขียน");
     const l = linkOf(V(await mk({ unitId: uA }), "หน่วย A")); eq((await linkRow(String(l.id))).unitId, uA, "ผูกหน่วย A");
+    // ORACLE-EDIT รอบตรวจซ้ำ (ผู้คุมรับ G3 แบบผูกหน่วยของสินค้าอัตโนมัติ): ส่ง productId ไม่ส่ง unitId ⇒ ผูกหน่วยของสินค้า (ผู้ใช้เข้าหน่วยนั้นได้) · สินค้าของหน่วยที่ผู้ใช้เข้าไม่ได้ ⇒ ปฏิเสธ ไม่มีแถว
+    const lp = linkOf(V(await mk({ productId: PRD.A?.id }), "สินค้าหน่วย A")); eq([(await linkRow(String(lp.id))).unitId, (await linkRow(String(lp.id))).productId], [uA, PRD.A?.id], "ผูกหน่วยของสินค้า");
+    const n1 = await countOf(`SELECT count(*)::int AS n FROM "AgentLink" WHERE "agentAccountId" = $1`, [ACC.ALL]);
+    const rx = await mk({ productId: PRD.A2?.id }); ok(rx.ok === false, `สินค้าหน่วย A2: ${fmt(rx)}`); eq(await countOf(`SELECT count(*)::int AS n FROM "AgentLink" WHERE "agentAccountId" = $1`, [ACC.ALL]), n1, "ไม่เขียน");
   });
   await st("G-4", "[service] G4 (m-3): ผู้อ่านถูกจำกัดหน่วย [A2] (agency.account.view) ขอผลของลิงก์ของบัญชี RA (รับหน่วย A) ⇒ ok:false หรือว่าง · ไม่มีรหัสลิงก์/รหัสการจองของ RA ใน JSON/CSV (ทั้งแบบ agentAccountId และ linkIds)", async () => {
     await needA18(); await rrSetup(); await mkUser(tA, "rv", "STAFF", { "agency.account.view": true }, [uA2]);
@@ -1101,6 +1106,65 @@ try {
     ok(LB1, `${NB}: LB-1 ยังไม่ผ่าน`); const pick = (r: Rec) => [num(r.baseSatang), num(r.rateBp), num(r.commissionSatang), num(r.vatSatang), r.whtMode, num(r.whtRateBp), num(r.whtSatang)];
     const pb = (await q<{ id: string }>(`SELECT b.id FROM "TripBooking" b JOIN "AgentCommission" c ON c."bookingId" = b.id WHERE b."agentAccountId" = $1 AND c."settleMode" = 'NETTED' AND c."commissionSatang" = 105000 LIMIT 1`, [ACC.AMIX]))[0]?.id ?? "";
     eq(pick((await commRows(pb))[0] ?? {}), pick((await commRows((LB1 as unknown as Flow).bookingId))[0] ?? {}), "แถวจริง พอร์ทัล = ลิงก์");
+  });
+
+  // ═══════════════ WEB หน้าเว็บจริง (เรนเดอร์หน้า + server action แบบ qc-trips-w1.4 · ไม่เปิดเซิร์ฟเวอร์ · นาฬิกาจริง) ═══════════════
+  section("WEB", "ORACLE-EDIT รอบตรวจซ้ำ (ผู้คุมข้อ 2): หน้าร้าน ?a → หน้าสินค้า → ฟอร์มถือ (ค่าจาก HTML) → หน้ายืนยัน → ยืนยัน");
+  await st("WEB-1", "[page+action] หน้าร้าน /book/<ร้าน>?a=<ลิงก์ ข> ⇒ ลิงก์ไปสินค้าพา a · หน้าสินค้า: ทุกลิงก์/ฟอร์ม GET ของสินค้านี้พา a · ฟอร์มถือ (ช่องจาก HTML) มี a · startBookHoldAction ⇒ หน้ายืนยัน 785,000 · ฟอร์มยืนยันจาก HTML ⇒ confirmBookHoldAction ⇒ หน้าการจอง · การจอง linkId · ส่วนลด 35,000 · VAT 43,505 · แถวคอมฯ PAYOUT C 70,000", async () => {
+    await needA18(); ok(LINK.D10, `${NB}: LB-2 ยังไม่ผ่าน`);
+    const nWork = asRec(await import("next/dist/server/app-render/work-async-storage.external.js" as string).catch(() => null));
+    const nUnit = asRec(await import("next/dist/server/app-render/work-unit-async-storage.external.js" as string).catch(() => null));
+    const nCookies = asRec(await import("next/dist/server/web/spec-extension/cookies.js" as string).catch(() => null));
+    const ws = asRec(nWork?.workAsyncStorage), us = asRec(nUnit?.workUnitAsyncStorage), RC = nCookies?.RequestCookies; ok(ws && us && typeof RC === "function", "หาขอบเขตคำขอของ Next ไม่ได้");
+    const ip = `100.72.${Number.parseInt(hex(1), 16)}.${Number.parseInt(hex(1), 16)}`;
+    const inReq = async <X,>(route: string, pathname: string, search: string, phase: "render" | "action", fn: () => X | Promise<X>): Promise<X> => {
+      const req = new Request(`http://qc.local${pathname}${search}`, { method: phase === "action" ? "POST" : "GET", headers: { "x-real-ip": ip, "accept-language": "th", "user-agent": "qc-a18a", ...(phase === "action" ? { "content-type": "multipart/form-data; boundary=x", "next-action": "qc" } : {}) } });
+      const jar = new (RC as new (h: Headers) => unknown)(req.headers);
+      const workStore = { route, page: `${route}/page`, forceStatic: false, dynamicShouldError: false, isStaticGeneration: false, fallbackRouteParams: null, incrementalCache: {}, pendingRevalidatedTags: [] };
+      const unit = { type: "request", phase, implicitTags: [], cookies: jar, mutableCookies: jar, userspaceMutableCookies: jar, headers: req.headers, draftMode: undefined, rootParams: {}, url: { pathname, search } };
+      return (ws?.run as AnyFn).call(ws, workStore, () => (us?.run as AnyFn).call(us, unit, fn)) as Promise<X>;
+    };
+    const unent = (h: string) => h.replace(/&#x27;|&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+    const render = async (mod: string, route: string, params: Rec, pathname: string, sp: Record<string, string>) => {
+      const M = await tryImport(mod); const Page = M.mod?.default; ok(typeof Page === "function", `โหลดหน้า ${route} ไม่ได้ (${M.err.slice(0, 100)})`);
+      const el = await inReq(route, pathname, `?${new URLSearchParams(sp)}`, "render", () => (Page as AnyFn)({ params: Promise.resolve(params), searchParams: Promise.resolve(sp) }));
+      return renderToStaticMarkup(el as never);
+    };
+    const ACT = await tryImport("@/app/book/[shop]/actions");
+    const act = async (name: string, args: unknown[]): Promise<string> => {
+      const fn = ACT.mod?.[name]; ok(typeof fn === "function", `โหลด ${name} ไม่ได้ (${ACT.err.slice(0, 100)})`);
+      try { await inReq("/book/[shop]", "/book/x", "", "action", () => (fn as AnyFn)(...args)); return "RETURN"; } catch (e) { const dg = String(asRec(e)?.digest ?? ""); if (dg.startsWith("NEXT_REDIRECT")) return dg.split(";")[2] ?? ""; return `THROW ${errMsg(e)}`; }
+    };
+    const formOf = (h: string, pick: (f: string) => boolean, typed: Record<string, string>): FormData => {
+      const fd = new FormData(); const form = (h.match(/<form\b[\s\S]*?<\/form>/g) ?? []).find(pick) ?? ""; ok(form, "ไม่พบฟอร์ม");
+      for (const tag of form.match(/<(input|select|textarea)\b[^>]*>/g) ?? []) { const name = /\bname="([^"]*)"/.exec(tag)?.[1]; if (!name) continue; const type = /\btype="([^"]*)"/.exec(tag)?.[1] ?? "text"; if (name in typed) continue; if (type === "hidden") fd.append(name, unent(/\bvalue="([^"]*)"/.exec(tag)?.[1] ?? "")); }
+      for (const [k, v] of Object.entries(typed)) fd.append(k, v); return fd;
+    };
+    const code = String(LINK.D10?.code); const slug = String(PRD.A?.slug); const dep = await mkDep(); const d = String((await q<{ d: string }>(`SELECT "localDate"::text AS d FROM "TripDeparture" WHERE id = $1`, [dep]))[0]?.d ?? ""); const t = String(P(PUBI, "bookSlotToken")(tA, dep));
+    // 1) หน้าร้าน
+    const hs = await render("@/app/book/[shop]/page", "/book/[shop]", { shop: SA }, `/book/${SA}`, { a: code });
+    const toProd = [...hs.matchAll(/href="([^"]*)"/g)].map((m) => unent(m[1] ?? "")).find((x) => x.startsWith(`/book/${SA}/t/${slug}`)) ?? ""; ok(toProd, "หน้าร้านไม่มีลิงก์ไปสินค้า A");
+    const pq = new URL(toProd, "http://x").searchParams; eq(pq.get("a"), code, `ลิงก์ไปสินค้าต้องพา a: ${toProd}`);
+    // 2) หน้าสินค้า (ลิงก์จากหน้าร้าน + วัน/รอบ/จำนวนคนที่ลูกค้าเลือก)
+    const sp: Record<string, string> = { ...Object.fromEntries(pq.entries()), m: d.slice(0, 7), d, t, "n.ADULT": "2" };
+    const hp = await render("@/app/book/[shop]/t/[productSlug]/page", "/book/[shop]/t/[productSlug]", { shop: SA, productSlug: slug }, `/book/${SA}/t/${slug}`, sp);
+    const own = [...hp.matchAll(/href="([^"]*)"/g)].map((m) => unent(m[1] ?? "")).filter((x) => x.startsWith(`/book/${SA}/t/${slug}?`));
+    ok(own.length > 0, "หน้าสินค้าไม่มีลิงก์ของสินค้าเอง"); eq(own.filter((x) => new URL(x, "http://x").searchParams.get("a") !== code).slice(0, 3), [], "ลิงก์ของสินค้าที่ทิ้ง a");
+    const getForms = (hp.match(/<form\b[\s\S]*?<\/form>/g) ?? []).filter((f) => !/name="nonce"/.test(f) && /method="get"/i.test(f));
+    eq(getForms.filter((f) => !new RegExp(`name="a"[^>]*value="${code}"|value="${code}"[^>]*name="a"`).test(f)).length, 0, `ฟอร์ม GET ที่ทิ้ง a (${getForms.length} ฟอร์ม)`);
+    const fd = formOf(hp, (f) => /name="nonce"/.test(f), {}); eq([fd.get("a"), fd.get("seen")], [code, String(HAND.D.payable)], "ฟอร์มถือจาก HTML");
+    // 3) ถือ → หน้ายืนยัน
+    await sleep(1_200); // ฟอร์มส่งเร็วกว่า BOOK_FORM_MIN_SEC (1 วิ) ⇒ TOO_FAST
+    const loc = await act("startBookHoldAction", [SA, slug, fd]); ok(loc.startsWith(`/book/${SA}/c/`), `ถือ: ${loc}`);
+    const cu = new URL(loc, "http://x"); const basket = decodeURIComponent(cu.pathname.split("/").pop() ?? ""); const csp = Object.fromEntries(cu.searchParams.entries());
+    const hc = await render("@/app/book/[shop]/c/[basket]/page", "/book/[shop]/c/[basket]", { shop: SA, basket }, cu.pathname, csp);
+    ok(hc.includes("785,000") || hc.includes("7,850") || hc.includes("7850"), "หน้ายืนยันไม่แสดงยอด 7,850 บาท");
+    // 4) ยืนยัน (ฟอร์มจาก HTML ของหน้ายืนยัน + ค่าที่ลูกค้ากรอก)
+    const fc = formOf(hc, (f) => /name="nonce"/.test(f) && /name="phone"/.test(f), { name: "ลูกค้า หน้าเว็บ", phone: freshPhone(), email: "", accept: "on" });
+    await sleep(1_200);
+    const done = await act("confirmBookHoldAction", [SA, basket, csp.sel ?? "", fc]); ok(done.includes("/my/"), `ยืนยัน: ${done}`);
+    const token = decodeURIComponent(new URL(done, "http://x").pathname.split("/").pop() ?? ""); const id = String((await q<{ id: string }>(`SELECT id FROM "TripBooking" WHERE "publicTokenHash" = $1`, [sha256hex(token)]))[0]?.id ?? "");
+    const b = await bk(id); eq([b.linkId, money(b), (await commRows(id)).map((c) => [c.settleMode, num(c.commissionSatang), num(c.whtSatang)])], [LINK.D10?.id, [820_000, 0, HAND.D.agentDisc, 120_000, HAND.D.vat, HAND.D.C, 0, HAND.D.wht, HAND.D.payable], [["PAYOUT", HAND.D.C, HAND.D.wht]]], "การจองจากหน้าเว็บ");
   });
 
   // ═══════════════ Z ปิดท้าย ═══════════════
