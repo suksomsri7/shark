@@ -144,6 +144,11 @@ const F_INDEX = `${TM}index.ts`;
 const F_PRISMA = "prisma/schema/liveaboard.prisma";
 const MIG_NAME = "20270210000000_liveaboard";
 const MIG_DIR = `prisma/migrations/${MIG_NAME}`;
+// ORACLE-EDIT L1.2a1 (ผู้เขียนข้อสอบ · ใบ L1.2 §2.0 §5 + มติผู้คุม รอบ 1–3): ข้อ MG-1 MG-3 P0-4 ST-4 เคยตรึงสภาพ "ก่อนมี L1.2" — ใบ L1.2 บังคับ migration
+//   `20270211000000_liveaboard_l12` (+3 คอลัมน์ VesselDeckPlanVersion) และสิทธิ์ 2 ตัว · ตัวบอกแบบมีเงื่อนไข (แบบ t0.1 RS-5): ทรีที่มีโฟลเดอร์ l12 ⇒ ตรึงค่าใหม่ตรงตัว · ไม่มี ⇒ ค่าเดิมตรงตัว (ไม่อ่อนลงทั้งสองทาง)
+const MIG_L12 = "20270211000000_liveaboard_l12";
+const HAS_L12 = existsSync(join(ROOT, `prisma/migrations/${MIG_L12}`));
+const VESSEL_PERMS_L12 = ["trips.vessel.edit", "trips.vessel.publish"];
 const BASE_LAST_MIG = "20270206000000_agency_a18";
 const TABLES = ["Vessel", "VesselCabinType", "VesselDeckPlanVersion", "VesselDeck", "VesselCabinProfile", "VesselCabin", "VesselBerth"] as const;
 type Tbl = (typeof TABLES)[number];
@@ -165,7 +170,9 @@ const COLS: Record<Tbl, ColSpec[]> = {
   VesselCabinType: [...COMMON, ["vesselId", T, true], ["code", T, false], ["name", J, false], ["description", J, true], ["basePriceMinor", I, true], ["currency", T, true],
     ["photoFileIds", A, false], ["sortOrder", I, false], ["status", T, false]],
   VesselDeckPlanVersion: [...COMMON, ["vesselId", T, false], ["version", I, false], ["status", T, false], ["effectiveFrom", DT, true], ["basedOnVersionId", T, true],
-    ["publishedAt", TS, true], ["publishedById", T, true], ["retiredAt", TS, true], ["berthCount", I, true], ["sellableBerthCount", I, true], ["impactReport", J, true], ["note", T, true]],
+    ["publishedAt", TS, true], ["publishedById", T, true], ["retiredAt", TS, true], ["berthCount", I, true], ["sellableBerthCount", I, true], ["impactReport", J, true], ["note", T, true],
+    // ORACLE-EDIT L1.2a1: ใบ L1.2 §2.0 (OQ10 · MJ-4) เพิ่ม 3 คอลัมน์ตรงตัว — คอลัมน์อื่นตรึงเดิม (ดูหัวไฟล์ HAS_L12)
+    ...(HAS_L12 ? ([["revision", I, false], ["lastIdemKey", T, true], ["lastIdemHash", T, true]] as ColSpec[]) : [])],
   VesselDeck: [...COMMON, ["versionId", T, false], ["name", J, false], ["sortOrder", I, false], ["canvas", J, false], ["backgroundFileId", T, true], ["areas", J, false]],
   VesselCabinProfile: [...COMMON, ["vesselId", T, false], ["cabinKey", T, false], ["photoFileIds", A, false], ["features", J, true], ["ensuite", B, false], ["internalNote", T, true]],
   VesselCabin: [...COMMON, ["versionId", T, false], ["vesselId", T, false], ["deckId", T, false], ["cabinKey", T, false], ["code", T, false], ["cabinTypeId", T, false],
@@ -598,7 +605,7 @@ try {
     const tu = (o: Rec): Rec => ({ id: rid("tu"), tenantId: tA, unitId: uA, departureId: String(d.id), berthId: "b1", cabinId: "c1", sortKey: sk(0, 0, 0), status: "FREE", updatedAt: nowD(), ...o });
     eq(await run([insStep("TripDeparture", d), insStep("TripUnit", tu({})), insStep("TripUnit", tu({ cabinId: "c2" })), insStep("TripDeparture", depRow(tA, uA, { vesselId: "v", deckPlanVersionId: "p" }))]), ["", "", "23505", ""], "รหัส");
   });
-  await st("P0-4", "ทะเบียนค่าตั้งเดิม: T31 trips.pax.cabinSharing chain UNIT→VESSEL→DEPARTURE · คีย์ที่มีชั้น VESSEL = 3 ตัวเดิม (T31 T59 T60) · ไม่มีคีย์ trips.* ที่ชื่อมี vessel/liveaboard/deckplan · trips.resource.edit ยังมี · ไม่มีสิทธิ์ trips.vessel.*", () => {
+  await st("P0-4", "ทะเบียนค่าตั้งเดิม: T31 trips.pax.cabinSharing chain UNIT→VESSEL→DEPARTURE · คีย์ที่มีชั้น VESSEL = 3 ตัวเดิม (T31 T59 T60) · ไม่มีคีย์ trips.* ที่ชื่อมี vessel/liveaboard/deckplan · trips.resource.edit ยังมี · ไม่มีสิทธิ์ trips.vessel.* (ORACLE-EDIT L1.2a1: ทรีที่มี L1.2 ⇒ = [trips.vessel.edit, trips.vessel.publish] ตรงตัว)", () => {
     const listDefs = fnOf(SET, "listDefs", "settings") as (d: string) => Rec[];
     const defs = listDefs("trips");
     ok(defs.length > 0, `ทะเบียน trips ว่าง (${SETI.err.slice(0, 60)})`);
@@ -607,7 +614,8 @@ try {
     eq(defs.map((d) => String(d.key)).filter((k) => /vessel|liveaboard|deckplan/i.test(k)), [], "คีย์ใหม่ของเรือ");
     const keys = [...((PERM?.PERMISSION_KEYS as Set<string> | undefined) ?? new Set<string>())];
     ok(keys.includes("trips.resource.edit"), "ไม่มี trips.resource.edit");
-    eq(keys.filter((k) => /^trips\.(vessel|liveaboard|deckplan)/i.test(k)), [], "สิทธิ์ใหม่ของเรือ");
+    // ORACLE-EDIT L1.2a1: ใบ L1.2 §5 (SN-8) บังคับ 2 คีย์ตรงตัว — ทรีที่มี L1.2 ⇒ [edit, publish] · ไม่มี ⇒ ว่าง (ค่าเดิม)
+    eq(keys.filter((k) => /^trips\.(vessel|liveaboard|deckplan)/i.test(k)).sort(), HAS_L12 ? VESSEL_PERMS_L12 : [], "สิทธิ์ใหม่ของเรือ");
   });
   await st("P0-5", "ทะเบียน scope: TripUnit/TripDeparture = unit · ทุก model ใน prisma/schema ลงทะเบียน (assertRegistryComplete ไม่โยน · fitness F1 แบบ static)", () => {
     const scopeOf = fnOf(SCOPE, "scopeOf", "core/scope") as (m: string) => Rec;
@@ -686,13 +694,15 @@ try {
     if (cur.trim()) out.push(cur.trim().replace(/\s+/g, " "));
     return out;
   };
-  await st("MG-1", `โฟลเดอร์ ${MIG_DIR}/ มี migration.sql + down.sql · ลงฐานเลนแล้ว (_prisma_migrations finished) · ไม่มีโฟลเดอร์ใหม่อื่นของใบนี้`, async () => {
+  await st("MG-1", `โฟลเดอร์ ${MIG_DIR}/ มี migration.sql + down.sql · ลงฐานเลนแล้ว (_prisma_migrations finished) · ไม่มีโฟลเดอร์ใหม่อื่นของใบนี้ (ORACLE-EDIT L1.2a1: ทรีที่มี L1.2 ⇒ ชื่อ liveaboard 3 ตัวตรงตัว + l12 ลงฐานแล้ว)`, async () => {
     if (!existsSync(join(ROOT, MIG_DIR))) nb(`โฟลเดอร์ ${MIG_DIR}`);
     ok(migSql.length > 0, "ไม่มี migration.sql"); ok(downSql.length > 0, "ไม่มี down.sql");
     eq((await q<{ n: number }>(`SELECT count(*)::int AS n FROM "_prisma_migrations" WHERE migration_name = $1 AND finished_at IS NOT NULL AND rolled_back_at IS NULL`, [MIG_NAME]))[0]?.n, 1, "ลงฐานเลน");
     // ORACLE-EDIT L1.1 (ผู้คุม · มติรอบ 3): รอบแก้เพิ่ม migration ต่อท้าย `20270210010000_liveaboard_b` ตามมติ — ตรึงชื่อทั้งสองตรงตัว และตัวที่สองต้องลงฐานแล้ว
-    eq(readdirSync(join(ROOT, "prisma/migrations")).filter((d) => /liveaboard/i.test(d)).sort(), [MIG_NAME, "20270210010000_liveaboard_b"], "โฟลเดอร์ชื่อ liveaboard");
+    // ORACLE-EDIT L1.2a1: ใบ L1.2 §2.0 (SN-9) เพิ่มโฟลเดอร์ที่สาม `20270211000000_liveaboard_l12` — ทรีที่มี L1.2 ⇒ 3 ชื่อตรงตัว + ตัวที่สามลงฐานแล้ว · ไม่มี ⇒ 2 ชื่อเดิม
+    eq(readdirSync(join(ROOT, "prisma/migrations")).filter((d) => /liveaboard/i.test(d)).sort(), HAS_L12 ? [MIG_NAME, "20270210010000_liveaboard_b", MIG_L12] : [MIG_NAME, "20270210010000_liveaboard_b"], "โฟลเดอร์ชื่อ liveaboard");
     eq((await q<{ n: number }>(`SELECT count(*)::int AS n FROM "_prisma_migrations" WHERE migration_name = $1 AND finished_at IS NOT NULL AND rolled_back_at IS NULL`, ["20270210010000_liveaboard_b"]))[0]?.n, 1, "ลงฐานเลน (_b)");
+    if (HAS_L12) eq((await q<{ n: number }>(`SELECT count(*)::int AS n FROM "_prisma_migrations" WHERE migration_name = $1 AND finished_at IS NOT NULL AND rolled_back_at IS NULL`, [MIG_L12]))[0]?.n, 1, "ลงฐานเลน (l12)");
   });
   await st("MG-2", "migration.sql เพิ่มอย่างเดียว: ไม่มี DROP/UPDATE/DELETE/TRUNCATE/INSERT/RENAME/ALTER COLUMN/CREATE|ALTER TYPE ระดับบน · ตารางเดิมแตะได้แค่ CREATE INDEX บน TripUnit + ADD CONSTRAINT บน TripDeparture", () => {
     if (!migSql) nb("migration.sql");
@@ -715,7 +725,7 @@ try {
     eq(bad, [], "คำสั่งต้องห้าม");
     ok(stmts.some((s) => /^CREATE TABLE "?Vessel"?/i.test(s)), "ไม่มี CREATE TABLE Vessel");
   });
-  await st("MG-3", "7 ตารางตาม §2 ทีละตาราง: ชุดคอลัมน์ตรงตัว (ไม่มี basis · ไม่มีคอลัมน์นอกใบ) · ชนิด · NULL ได้/ไม่ได้ · lengthM numeric(5,2) · photoFileIds text[]", async () => {
+  await st("MG-3", "7 ตารางตาม §2 ทีละตาราง: ชุดคอลัมน์ตรงตัว (ไม่มี basis · ไม่มีคอลัมน์นอกใบ) · ชนิด · NULL ได้/ไม่ได้ · lengthM numeric(5,2) · photoFileIds text[] (ORACLE-EDIT L1.2a1: ทรีที่มี L1.2 ⇒ VesselDeckPlanVersion + revision integer NOT NULL · lastIdemKey/lastIdemHash text NULL)", async () => {
     needDb();
     const bad: string[] = [];
     for (const t of TABLES) {
@@ -1455,12 +1465,13 @@ try {
     ok(out.includes(`VESSEL|${F.vessel}`) && !out.includes(`VESSEL|${VA2?.vessel}`), `ผล ${fmt(out)}`);
     ok(/VESSEL/.test(/async function deeperPairs[\s\S]*?\n\}/.exec(read("src/lib/core/settings/form.ts"))?.[0] ?? ""), "deeperPairs ไม่มีสาขา VESSEL");
   });
-  await st("ST-4", "ไม่มีคีย์/สิทธิ์ใหม่นอกใบ: คีย์ชั้น VESSEL ยัง 3 ตัวเดิม · ไม่มีคีย์ trips.*vessel* · ไม่มีสิทธิ์ trips.vessel.* (เสนอให้ L1.2) · คีย์ trips ทั้งหมดยังผ่าน getDef", () => {
+  await st("ST-4", "ไม่มีคีย์/สิทธิ์ใหม่นอกใบ: คีย์ชั้น VESSEL ยัง 3 ตัวเดิม · ไม่มีคีย์ trips.*vessel* · ไม่มีสิทธิ์ trips.vessel.* (เสนอให้ L1.2 · ORACLE-EDIT L1.2a1: ทรีที่มี L1.2 ⇒ = [trips.vessel.edit, trips.vessel.publish] ตรงตัว) · คีย์ trips ทั้งหมดยังผ่าน getDef", () => {
     if (!BUILT) nb("งานของใบ (ข้อนี้ตรวจหลังสร้าง · ค่าเดิมดู P0-4)");
     const defs = (fnOf(SET, "listDefs", "settings") as (d: string) => Rec[])("trips");
     eq(defs.filter((d) => JSON.stringify(d.chain ?? []).includes("VESSEL")).map((d) => String(d.key)).sort(), ["trips.marine.manifestColumns", "trips.marine.tm30Notice", "trips.pax.cabinSharing"], "คีย์ชั้น VESSEL");
     eq(defs.map((d) => String(d.key)).filter((k) => /vessel|liveaboard|deckplan/i.test(k)), [], "คีย์ใหม่");
-    eq([...((PERM?.PERMISSION_KEYS as Set<string> | undefined) ?? new Set<string>())].filter((k) => /vessel|liveaboard|deckplan/i.test(k)), [], "สิทธิ์ใหม่");
+    // ORACLE-EDIT L1.2a1: ใบ L1.2 §5 (SN-8) — ทรีที่มี L1.2 ⇒ สิทธิ์ที่มีคำ vessel/liveaboard/deckplan = [trips.vessel.edit, trips.vessel.publish] ตรงตัว · ไม่มี ⇒ ว่าง
+    eq([...((PERM?.PERMISSION_KEYS as Set<string> | undefined) ?? new Set<string>())].filter((k) => /vessel|liveaboard|deckplan/i.test(k)).sort(), HAS_L12 ? VESSEL_PERMS_L12 : [], "สิทธิ์ใหม่");
   });
   await st("ST-5", "fitness (ลูกโพรเซส · หลังสร้าง): ไม่มี ❌ ที่เกี่ยวกับ liveaboard/Vessel/plan-core/scope · F1 (ทะเบียน scope) ไม่แดง", () => {
     if (!BUILT || !BUILT_CORE) nb("งานของใบ (fitness ตรวจหลังสร้าง)");
