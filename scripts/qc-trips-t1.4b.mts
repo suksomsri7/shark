@@ -46,6 +46,8 @@
 // 🔴 fetch ออกนอกเครื่องถูกปิด · ห้ามรันพร้อมข้อสอบ TRIPS อื่นบนฐานเดียวกัน
 // รัน: bash scripts/iso.sh bash scripts/qc-trips.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-trips-t1.4b.mts   (ห้าม timeout ครอบ · ห้าม kill กลางคัน)
 // ผลที่ถูกต้องก่อนมีงาน T1.4b: PC + P0 เขียว · กลุ่มอื่นแดง "ยังไม่สร้าง" · พัง 0
+// ── รอบตรวจซ้ำ (9 ธ.ค. · มติผู้คุมรอบ 3 + รอบ 4): ORACLE-EDIT PS-6 VM-3 SD-1 (ติดป้ายในข้อ) · เพิ่ม P0-6 · กลุ่ม ZB AR DR IA CL PX R4
+//    ตัวดักรหัสผิดพลาดของ Prisma (SNIFF) สำหรับ CL/R4-6 · ฟิกซ์เจอร์เพิ่มอยู่เดือน มิ.ย. 2027 · seed ของใบนี้อ่านจาก trips-fixture SHOP_RUNS
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -207,9 +209,21 @@ type Hook = { at: number; seen: number; fired: boolean; busy: boolean; fire: () 
 let HOOK: Hook | null = null;
 let HOOK_TICKS = 0;
 const ORIG_QUERY = pg.Client.prototype.query;
-(pg.Client.prototype as Any).query = function (this: object, ...a: unknown[]) {
+// รอบตรวจซ้ำ (T5-7): ตัวดักรหัสผิดพลาดของคำสั่ง Prisma (ไม่ใช่ pool ของข้อสอบ) — เห็น 40P01 ที่บริการลองใหม่เงียบ ๆ ด้วย · ไม่เปลี่ยนผลของคำสั่ง
+let SNIFF: string[] | null = null;
+const sniffArgs = (a: unknown[]): unknown[] => {
+  const i = a.findIndex((x) => typeof x === "function");
+  if (!SNIFF || i < 0) return a;
+  const cb = a[i] as AnyFn; const b = [...a];
+  b[i] = function (this: unknown, err: unknown, ...rest: unknown[]) { if (err && SNIFF) SNIFF.push(String((err as { code?: string }).code ?? "ERR")); return cb.call(this, err, ...rest); };
+  return b;
+};
+const sniffRes = <T,>(r: T): T => { if (SNIFF && r && typeof (r as { then?: unknown }).then === "function") (r as unknown as Promise<unknown>).then(undefined, (e: unknown) => { if (SNIFF) SNIFF.push(String((e as { code?: string })?.code ?? "ERR")); }); return r; };
+(pg.Client.prototype as Any).query = function (this: object, ...a0: unknown[]) {
   const h = HOOK;
-  if (!h || h.busy || OWN_CLIENTS.has(this)) return (ORIG_QUERY as Any).apply(this, a);
+  if (OWN_CLIENTS.has(this)) return (ORIG_QUERY as Any).apply(this, a0);
+  const a = sniffArgs(a0);
+  if (!h || h.busy) return sniffRes((ORIG_QUERY as Any).apply(this, a));
   HOOK_TICKS++;
   h.seen++;
   if (h.fired || h.seen !== h.at) return (ORIG_QUERY as Any).apply(this, a);
@@ -272,6 +286,7 @@ try {
   type Prod = { id: string; opt: string; unit: string; tenant: string; adult: string };
   const PRD: Record<string, Prod> = {};
   const ZN: Record<string, string> = {};
+  const ZX: Record<string, string> = {}; // โซนของหน่วยอื่น/ร้านอื่น (รอบตรวจซ้ำ ZB-4)
   const RS: Record<string, string> = {};
   const BASE_P = ["trips.departure.view", "trips.passenger.view"];
   const ctxOf = (tag: string) => { const a = U[tag]; if (!a) throw new AssertFail(`ไม่มีผู้ใช้ ${tag} (${setupErr || "ยังไม่ตั้ง"})`); return { tenantId: tag === "ob" ? tB : tA, actorUserId: a.userId }; };
@@ -391,6 +406,29 @@ try {
       D.A2 = await mkDep("PA2", "2027-04-10"); B.a2 = await mkBooking("PA2", D.A2, 1);
       D.BB = await mkDep("PB", "2027-04-10"); B.bb = await mkBooking("PB", D.BB, 1);
       D.CTL = await mkDep("PA", "2027-05-10"); D.CTL2 = await mkDep("PA", "2027-05-11"); D.CTLM = await mkDep("PA", "2027-05-12"); B.ctl = await mkBooking("PA", D.CTLM, 1); B.ctle = await mkBooking("PA", D.CTLM, 1);
+      // ── รอบตรวจซ้ำ (มติรอบ 3): ฟิกซ์เจอร์ของกลุ่ม ZB AR DR IA CL PX (เดือน มิ.ย. — ไม่ชนรถของกลุ่มเดิม) ──
+      D.ZP = await mkDep("PA", "2027-06-01");
+      D.LG = await mkDep("PA", "2027-06-02");
+      B.lgFree = await mkBooking("PA", D.LG, 1, { zone: ZN.zin, hotel: `${MK.hotel}-lg` }); B.lgPaid = await mkBooking("PA", D.LG, 1, { zone: ZN.zout }); B.lgNone = await mkBooking("PA", D.LG, 1);
+      B.lgOldFree = await mkBooking("PA", D.LG, 1, { zone: ZN.zin }); B.lgOldPaid = await mkBooking("PA", D.LG, 1, { zone: ZN.zout });
+      D.ZC1 = await mkDep("PA", "2027-06-03"); D.ZC2 = await mkDep("PA", "2027-06-04"); B.zc1 = await mkBooking("PA", D.ZC1, 1, { zone: ZN.zin });
+      D.AR = await mkDep("PA", "2027-06-05"); for (let i = 1; i <= 9; i++) B[`ar${i}`] = await mkBooking("PA", D.AR, 1);
+      D.DR = await mkDep("PA", "2027-06-06"); B.dr1 = await mkBooking("PA", D.DR, 1);
+      D.IA = await mkDep("PA", "2027-06-07"); B.ia1 = await mkBooking("PA", D.IA, 1);
+      D.CL = await mkDep("PA", "2027-06-08"); for (let i = 1; i <= 6; i++) B[`cl${i}`] = await mkBooking("PA", D.CL, 1);
+      D.PX = await mkDep("PA", "2027-06-09"); for (let i = 1; i <= 4; i++) B[`px${i}`] = await mkBooking("PA", D.PX, 2);
+      // ── มติผู้คุมรอบ 4 (ผลผู้ตรวจโค้ดอิสระ): MJ-A MJ-B m1 m4 m5 ──
+      D.MA = await mkDep("PA", "2027-06-10"); B.ma1 = await mkBooking("PA", D.MA, 1);
+      D.EB = await mkDep("PA", "2027-06-11"); B.eb1 = await mkBooking("PA", D.EB, 1, { hotel: `${MK.hotel}-eb` }); B.eb2 = await mkBooking("PA", D.EB, 1);
+      D.EC = await mkDep("PA", "2027-06-12"); B.ec1 = await mkBooking("PA", D.EC, 1, { hotel: `${MK.hotel}-ec` });
+      D.UA = await mkDep("PA", "2027-06-13"); B.ua1 = await mkBooking("PA", D.UA, 1);
+      for (let i = 1; i <= 3; i++) { D[`DL${i}`] = await mkDep("PA", `2027-06-${13 + i}`); B[`dl${i}`] = await mkBooking("PA", D[`DL${i}`], 1, { hotel: `${MK.hotel}-dl${i}` }); B[`dlx${i}`] = await mkBooking("PA", D[`DL${i}`], 1); }
+      D.LH = await mkDep("PA", "2027-06-17"); B.lh1 = await mkBooking("PA", D.LH, 1, { zone: ZN.zin, hotel: `${"กะตะ บีช รีสอร์ต ".repeat(9)}\nห้อง 1203\tตึก B` });
+      // โซนของหน่วยอื่น/ร้านอื่น (ZB-4 · ไม่นับใน ZN ของ PC-1)
+      for (const [k, tag, unitId] of [["a2", "oa", uA2], ["b", "ob", uB]] as const) {
+        const r = await call("createPickupZone", ctxOf(tag), { unitId, areas: null, kind: "ZONE", name: { th: `โซนต่างหน่วย ${k} ${STAMP}`, en: "Foreign" }, pickupOffsetMin: 60, windowMin: 30, surchargeSatang: 0 });
+        ok(r.ok === true && typeof r.id === "string", `createPickupZone ${k}: ${fmt(r)}`); ZX[k] = String(r.id);
+      }
     }
   } catch (e) { plantErr = errMsg(e); console.log(`  ⚠️ ปลูกฟิกซ์เจอร์ไม่สำเร็จ: ${plantErr}`); }
   const needFx = () => { ok(!setupErr && !plantErr && D.M, `ฟิกซ์เจอร์ไม่พร้อม: ${setupErr || plantErr || "ไม่มีโมดูล trips"}`); };
@@ -537,6 +575,12 @@ try {
       ok(dep, "ไม่มีรอบ seed");
       eq((await q<{ n: number }>(`SELECT count(*)::int AS n FROM "TripVehicleRun" WHERE "departureId" = $1`, [dep]))[0]?.n, 0, "TripVehicleRun ของรอบ seed ร่วม");
       if (await hasTable("TripPickupPlan")) eq((await q<{ n: number }>(`SELECT count(*)::int AS n FROM "TripPickupPlan" WHERE "departureId" = $1`, [dep]))[0]?.n, 0, "TripPickupPlan ของรอบ seed ร่วม");
+    });
+    // รอบตรวจซ้ำ (ผู้คุม 9 ธ.ค.): seed ของใบนี้ต้องไม่เพิ่มการจองในร้าน seed ร่วม — ชุด t1.3 (LV-1/5/6/7/8/9) ตรึงการจองของหน่วย TRIPS ของ andaman-dive = 3 ใบของ ส. 14 พ.ย. (T0.6)
+    await st("P0-6", "[db] MJ-7 ต่อ: ร้าน seed ร่วม (andaman-dive · หน่วย TRIPS) มีการจอง 3 รายการเท่าเดิม ทั้งหมดอยู่วันเดินทาง ส. 14 พ.ย. (ค่าที่ชุด t1.3 คาด)", async () => {
+      const T = FX.SHOP_DIVE.tenant.id, U0 = FX.SHOP_DIVE.units.trips.id;
+      const rows = await q<{ d: string; n: number }>(`SELECT to_char("travelDate", 'YYYY-MM-DD') AS d, count(*)::int AS n FROM "TripBooking" WHERE "tenantId" = $1 AND "unitId" = $2 GROUP BY 1 ORDER BY 1`, [T, U0]);
+      eq(rows.map((r) => [r.d, r.n]), [[FX.DEPARTURE_RACHA_1114.date, 3]], "การจองของหน่วย TRIPS ร้าน seed ร่วม (วัน · จำนวน)");
     });
   });
 
@@ -954,13 +998,15 @@ try {
       const a = P({ departTime: "08:00", meetingPoint: null, zones, bookings: bs }), b = P({ departTime: "08:00", meetingPoint: null, zones, bookings: [...bs].reverse() });
       eq(a.map((x) => x.bookingId), ["b2", "b1", "b3", "b4"], "ลำดับ"); eq(a, b, "ไม่ขึ้นกับลำดับอินพุต"); eq(JSON.stringify(bs), frozen, "ไม่แก้อินพุต");
     });
-    await st("PS-6", "[service] vm.defaults ใช้กติกาเดียวกัน: stops ครอบทุกการจองใน M (ไม่มี HOLD/CANCELLED) · m1 (ในเขต + hint) 06:45 hint · m2 (นอกเขต มีร่องรอย) 06:15 · m3 (ไม่มีโซน) null · defaults.self = {08:00, meetingPoint สินค้า}", async () => {
+    await st("PS-6", "[service] vm.defaults ใช้กติกาเดียวกัน: stops ครอบทุกการจองใน M (ไม่มี HOLD/CANCELLED) · m1 (โซนฟรีในเขต เก็บบนการจอง + hint) 06:45 ZONE hint · m2 (นอกเขต) 06:15 ZONE · m3 (ไม่มีโซน) null NONE · defaults.self = {08:00, meetingPoint สินค้า}", async () => {
       ok(!(await needSvc()), `${NB}: ${await needSvc()}`);
       const vm = await vmOk(D.M); const d = asRec(vm.defaults) ?? {}; const m = by(asArr(d.stops));
       eq(Object.keys(m).sort(), [B.m1.id, B.m2.id, B.m3.id, B.m4.id, B.m5.id].sort(), "ครอบ M");
-      eq([m[B.m2.id]?.[0], m[B.m2.id]?.[2], m[B.m3.id]?.[0]], ["06:15", "ZONE", null], "m2/m3");
-      // m1: โซนฟรีไม่มีร่องรอยบนการจอง (B-m8) ⇒ ไม่มีโซน ⇒ time null แต่ place = hint
-      eq([m[B.m1.id]?.[0], m[B.m1.id]?.[1]], [null, MK.hotel], "m1 (โซนฟรี ไม่มีร่องรอย)");
+      eq([m[B.m2.id]?.[0], m[B.m2.id]?.[2], m[B.m3.id]?.[0], m[B.m3.id]?.[2]], ["06:15", "ZONE", null, "NONE"], "m2/m3");
+      // ORACLE-EDIT T1.4b (รอบตรวจซ้ำ · มติผู้คุมรอบ 3 ข้อ 2 "เก็บ pickupZoneId บนการจองทั้งโซนฟรีและมีค่าบวก"): รอบ 0 ตรึง m1 = [null, hint] เพราะตอนนั้นโซนฟรีไม่มีร่องรอยบนการจอง (B-m8)
+      //   มติรอบ 3 ให้เส้นจองเก็บโซนที่เลือก ⇒ m1 (จองผ่าน bookTripsNow หลังมีคอลัมน์ โซนในเขต 75/50 ออก 08:00) ต้องได้ 06:45 ZONE (= ตัวอย่าง ก/ข ของใบ) · ไม่อ่อนลง:
+      //   ค่าตรึงตรงตัวเหมือนเดิม (เวลา · place = hint · source) · กรณี "ไม่มีข้อมูลโซน ⇒ time null · NONE" ยังตรึงด้วย m3 ข้างบน + การจองเก่า (คอลัมน์ null ไม่มีร่องรอย) ใน ZB-6
+      eq([m[B.m1.id]?.[0], m[B.m1.id]?.[1], m[B.m1.id]?.[2]], ["06:45", MK.hotel, "ZONE"], "m1 (โซนฟรีที่เก็บบนการจอง)");
       eq(asRec(d.self), { time: "08:00", place: `ท่าเรือ QC ${STAMP}` }, "defaults.self");
     });
   });
@@ -984,7 +1030,10 @@ try {
       const bs = asRec(vm0.bookings) ?? {};
       eq(Object.keys(bs).sort(), [B.m1.id, B.m2.id, B.m3.id, B.m4.id, B.m5.id].sort(), "การจอง");
       const m2 = asRec(bs[B.m2.id]) ?? {}, m1 = asRec(bs[B.m1.id]) ?? {};
-      eq([m2.code, m2.seats, m2.zoneId, m2.zoneLabel, m1.hint, m1.seats, m1.zoneId ?? null], [B.m2.code, 2, ZN.zout, `นอกเขต ${STAMP}`, MK.hotel, 4, null], "ค่า");
+      // ORACLE-EDIT T1.4b (รอบตรวจซ้ำ · มติผู้คุมรอบ 3 ข้อ 2): รอบ 0 ตรึง m1.zoneId = null (โซนฟรีไม่มีร่องรอย) · มติให้เก็บโซนฟรีบนการจอง ⇒ m1.zoneId = โซนในเขต + zoneLabel ชื่อโซน
+      //   ไม่อ่อนลง: ค่าตรงตัว · กรณีไม่มีโซน ⇒ zoneId null / zoneLabel null ยังตรึงด้วย m3
+      const m3 = asRec(bs[B.m3.id]) ?? {};
+      eq([m2.code, m2.seats, m2.zoneId, m2.zoneLabel, m1.hint, m1.seats, m1.zoneId ?? null, m1.zoneLabel ?? null, m3.zoneId ?? null, m3.zoneLabel ?? null], [B.m2.code, 2, ZN.zout, `นอกเขต ${STAMP}`, MK.hotel, 4, ZN.zin, `ในเขต ${STAMP}`, null, null], "ค่า");
       ok(String(m1.bookerName).startsWith(MK.booker) && asArr(m1.pax).some((p) => num(p.qty) === 4 && typeof p.label === "string"), `m1: ${fmt(m1)}`);
     });
     await st("VM-4", "[service] unassigned (ก่อนมีแผน) = ทุกการจองใน M · {bookingId, code, bookerName, seats, hint, zoneId, createdAt}", async () => {
@@ -1161,16 +1210,336 @@ try {
 
   // ═══════════════ SD. seed (MJ-7) ═══════════════
   await group("SD", "seed ตัวอย่าง ก ผ่านบริการ ลงรอบที่ไม่ใช่รอบ seed ร่วม (MJ-7)", async () => (await svcBuilt()) ?? null, async () => {
-    await st("SD-1", "[db] ร้าน seed andaman-dive: มีแผนรถ ≥ 1 บนรอบราชาที่ไม่ใช่ ส. 14 พ.ย. · รถตู้ 1 คนขับ \"พี่ชัย\" ปลายทาง ท่าเรืออ่าวฉลอง 07:50 · จุด กะตะ บีช รีสอร์ต 07:25 \"ล็อบบี้\" · มาเอง 2 การจอง 08:00 ท่าเรืออ่าวฉลอง · audit trips.runs.saved (ผ่านบริการ)", async () => {
-      const T = FX.SHOP_DIVE.tenant.id;
-      const plans = await q<{ departureId: string; selfStops: unknown; localDate: string }>(`SELECT p."departureId", p."selfStops", to_char(d."localDate", 'YYYY-MM-DD') AS "localDate" FROM "TripPickupPlan" p JOIN "TripDeparture" d ON d.id = p."departureId" WHERE p."tenantId" = $1`, [T]);
-      ok(plans.length >= 1, "ร้าน seed ไม่มีแผนรถ");
-      const p = plans.find((x) => x.localDate !== FX.DEPARTURE_RACHA_1114.date); ok(p, "แผนอยู่บนรอบ seed ร่วม (MJ-7 ห้าม)");
-      const runs = await runsOf(String(p?.departureId)); const r = runs.find((x) => x.driverName === "พี่ชัย");
-      ok(r && r.endPlace === "ท่าเรืออ่าวฉลอง" && r.endTime === "07:50", `รถตู้ 1: ${fmt(runs.map((x) => [x.driverName, x.endPlace, x.endTime]))}`);
-      ok(asArr(jsonOf(r?.stops)).some((s) => s.time === "07:25" && s.place === "กะตะ บีช รีสอร์ต" && s.note === "ล็อบบี้"), `จุดรับ: ${fmt(r?.stops)}`);
-      const self = asArr(jsonOf(p?.selfStops)); eq([self.length, self.every((s) => s.time === "08:00" && s.place === "ท่าเรืออ่าวฉลอง")], [2, true], "มาเอง");
+    // ORACLE-EDIT T1.4b (รอบตรวจซ้ำ · ผู้คุม 9 ธ.ค. + มติรอบ 4 "seed"): รอบ 0 ตรึงแผน seed ไว้ใน "ร้าน seed andaman-dive" · seed ของรอบ a เพิ่มการจองจริง 3 รายการลงหน่วย TRIPS
+    //   ของร้าน seed ร่วม ⇒ ชุด t1.3 (LV-1/5/6/7/8/9) แดง · มติรอบ 4 ให้ย้ายไปร้าน seed แยก `SHOP_RUNS` (รูปแบบ SHOP_KATA) ⇒ ข้อนี้อ่านตำแหน่งจากค่าคงที่ที่ export ใน trips-fixture.mts:
+    //   SHOP_RUNS.tenant.id (≠ andaman-dive) · SHOP_RUNS.units.trips.id (หน่วยทัวร์) · ค่าของแผน = SHOP_RUNS.runs ?? TRIPS_SEED_RUNS
+    //   { date driverName endPlace endTime stop{place,note,time} self{bookings,place,time} }
+    //   ไม่อ่อนลง: ยังต้องมีแผนผ่านบริการ (audit) · รถ 1 คันตามตัวอย่าง ก · ผู้มาเอง 2 · ร้านแยกจากร้าน seed ร่วม · การจองของร้าน seed ร่วมเท่าเดิมตรึงที่ P0-6
+    await st("SD-1", "[db] seed ตัวอย่าง ก ในร้าน seed แยก SHOP_RUNS (tenant.id · units.trips.id จาก trips-fixture): แผนรถบนรอบวันตามค่าคงที่ · รถ 1 คัน คนขับ/ปลายทาง/เวลาจบตามค่าคงที่ · จุดรับตามค่าคงที่ · มาเอง 2 การจอง · audit trips.runs.saved (ผ่านบริการ)", async () => {
+      const SR = asRec((FX as unknown as Rec).SHOP_RUNS) ?? {};
+      const us0 = asRec(SR.units) ?? {}; const uList = Object.values(us0).map((x) => asRec(x)?.id).filter((x) => typeof x === "string");
+      const T = asRec(SR.tenant)?.id, UU = asRec(us0.trips)?.id ?? (uList.length === 1 ? uList[0] : undefined); // units.trips หรือหน่วยเดียวของร้าน
+      const R = asRec(SR.runs) ?? asRec((FX as unknown as Rec).TRIPS_SEED_RUNS) ?? {};
+      ok(typeof T === "string" && typeof UU === "string" && typeof R.date === "string", `trips-fixture.mts ต้อง export SHOP_RUNS { tenant.id, units.trips.id } + ค่าแผน (SHOP_RUNS.runs หรือ TRIPS_SEED_RUNS) มี date: ได้ ${fmt({ tenant: T, unit: UU, date: R.date })}`);
+      ok(T !== FX.SHOP_DIVE.tenant.id, "SHOP_RUNS ต้องเป็นร้านแยก ไม่ใช่ร้าน seed ร่วม andaman-dive (มติรอบ 4)");
+      const unit = (await q<{ type: string }>(`SELECT type FROM "BusinessUnit" WHERE id = $1 AND "tenantId" = $2`, [UU, T]))[0];
+      ok(unit?.type === "TRIPS", `หน่วย seed ${UU} ไม่ใช่หน่วย TRIPS ของร้าน ${T}: ${fmt(unit)}`);
+      const plans = await q<{ departureId: string; selfStops: unknown; localDate: string }>(`SELECT p."departureId", p."selfStops", to_char(d."localDate", 'YYYY-MM-DD') AS "localDate" FROM "TripPickupPlan" p JOIN "TripDeparture" d ON d.id = p."departureId" WHERE p."tenantId" = $1 AND p."unitId" = $2`, [T, UU]);
+      const p = plans.find((x) => x.localDate === R.date); ok(p, `ไม่มีแผนรถบนรอบ ${String(R.date)} ในร้าน/หน่วย seed: ${fmt(plans.map((x) => x.localDate))}`);
+      ok(!(T === FX.SHOP_DIVE.tenant.id && p?.localDate === FX.DEPARTURE_RACHA_1114.date), "แผนอยู่บนรอบ seed ร่วม (MJ-7 ห้าม)");
+      const runs = await runsOf(String(p?.departureId)); eq(runs.length, 1, "จำนวนรถในแผน seed");
+      const r = runs[0]; const st0 = asRec(R.stop) ?? {}, sf = asRec(R.self) ?? {};
+      eq([r?.driverName, r?.endPlace, r?.endTime], [R.driverName, R.endPlace, R.endTime], "รถตู้ 1 (คนขับ · ปลายทาง · เวลาจบ)");
+      ok(asArr(jsonOf(r?.stops)).some((s) => s.time === st0.time && s.place === st0.place && s.note === st0.note), `จุดรับ: ${fmt(r?.stops)}`);
+      const self = asArr(jsonOf(p?.selfStops)); eq([self.length, self.every((s) => s.time === sf.time && s.place === sf.place)], [2, true], "มาเอง");
       ok(num((await q<{ n: number }>(`SELECT count(*)::int AS n FROM "AuditLog" WHERE "tenantId" = $1 AND action = 'trips.runs.saved' AND "targetId" = $2`, [T, p?.departureId]))[0]?.n) >= 1, "ไม่มี audit (ไม่ได้ seed ผ่านบริการ)");
+    });
+  });
+
+  // ═══════════════ รอบตรวจซ้ำ (มติผู้คุมรอบ 3) ═══════════════
+  // ZB โซนรับบนการจอง (ข้อ 2) · AR AFTER_REMINDER (ข้อ 4) · DR DUPLICATE_RUN (ข้อ 3) · IA รถปิดใช้ภายหลัง (bullet) · CL ยิงชนกับคำขอที่ล็อกแถวรอบ (ข้อ 5) · PX PDPA ลบสองคนพร้อมกัน (MJ-8)
+  const zoneCol = async (id: string) => (await q<{ z: string | null }>(`SELECT "pickupZoneId" AS z FROM "TripBooking" WHERE id = $1`, [id]))[0]?.z ?? null;
+  const bookingIdOf = (r: Rec) => String(asArr(r.value)[0]?.bookingId ?? "");
+  const pubCtx = (): Rec => ({ tenantId: tA, unitId: uA, channel: "WEB", actor: { kind: "PUBLIC", clientKey: `t14bqc_c${hex(4)}` }, now: NOW0, locale: "th" });
+  const holdConfirm = async (ctx: Rec, lines: Rec[], confirmLines: Rec[] = lines, booker: Rec = { name: `${MK.booker} hc`, phone: `08${String(20_000_000 + (Number.parseInt(hex(3), 16) % 79_999_999)).slice(-8)}` }): Promise<Rec> => {
+    const pub = asRec(ctx.actor)?.kind === "PUBLIC";
+    const quote = V(await call("quoteTrips", ctx, { lines }, {}), "quoteTrips (hold)");
+    const token = pub ? randomBytes(24).toString("base64url") : undefined;
+    const h = V(await call("holdTrips", ctx, { quote: { lines }, quoteId: quote.quoteId, quoteExpiresAt: quote.expiresAt, idempotencyKey: `h${hex(6)}`, ...(token ? { basketToken: token } : {}) }, {}), "holdTrips");
+    return call("confirmTrips", ctx, { basketId: h.basketId, holdIds: h.holdIds, idempotencyKey: `c${hex(6)}`, quoteId: quote.quoteId, quote: { lines: confirmLines }, booker, pay: { method: pub ? "PAY_NOW" : "PAY_LATER" }, ...(token ? { basketToken: token } : {}) }, {});
+  };
+  const bookNowLines = async (ctx: Rec, lines: Rec[], quoteLines: Rec[] = lines, booker: Rec = { name: `${MK.booker} bn`, phone: `08${String(30_000_000 + (Number.parseInt(hex(3), 16) % 69_999_999)).slice(-8)}` }): Promise<Rec> => {
+    const quote = asRec((await call("quoteTrips", ctx, { lines: quoteLines }, {})).value) ?? {};
+    return call("bookTripsNow", ctx, { quote: { lines }, quoteId: quote.quoteId, quoteExpiresAt: quote.expiresAt, idempotencyKey: `n${hex(6)}`, booker, pay: { method: "PAY_LATER" } }, {});
+  };
+
+  await group("ZB", "โซนรับบนการจอง (มติรอบ 3 ข้อ 2: เก็บ pickupZoneId ทั้งโซนฟรี/มีค่าบวก · ราคาเท่าเดิมทุกสตางค์ · โซนต้องเป็นของหน่วยนั้น)", async () => (setupErr || plantErr ? `ฟิกซ์เจอร์ไม่พร้อม: ${setupErr || plantErr}` : !(await cols("TripBooking")).some((c) => c.column_name === "pickupZoneId") ? "ยังไม่มีคอลัมน์ TripBooking.pickupZoneId" : null), async () => {
+    await st("ZB-1", "[db] คอลัมน์ TripBooking.pickupZoneId text NULL · เส้นร้าน (bookTripsNow COUNTER) เขียนโซนที่เลือก: m1 โซนฟรีในเขต = zin · m2 โซนมีค่าบวก = zout · m3 ไม่เลือก = null", async () => {
+      const c = (await cols("TripBooking")).find((x) => x.column_name === "pickupZoneId");
+      eq([c?.data_type, c?.is_nullable], ["text", "YES"], "คอลัมน์");
+      eq([await zoneCol(B.m1.id), await zoneCol(B.m2.id), await zoneCol(B.m3.id)], [ZN.zin, ZN.zout, null], "pickupZoneId");
+    });
+    await st("ZB-2", "[service] ทุกทางที่เลือกโซน: ร้าน ถือที่→ยืนยัน (STAFF hold→confirm · โซนฟรี) · ลูกค้า (PUBLIC WEB hold→confirm) โซนมีค่าบวก/โซนฟรี/มาเอง/ไม่เลือก ⇒ คอลัมน์ = โซนที่เลือก (null เมื่อไม่เลือก)", async () => {
+      const dep = D.ZP; const out: unknown[] = []; const exp: unknown[] = [];
+      for (const [ctx, zone, w] of [[staff(uA), ZN.zin, "STAFF hold→confirm ฟรี"], [pubCtx(), ZN.zout, "PUBLIC มีค่าบวก"], [pubCtx(), ZN.zin, "PUBLIC ฟรี"], [pubCtx(), ZN.zself, "PUBLIC มาเอง"], [pubCtx(), undefined, "PUBLIC ไม่เลือก"]] as const) {
+        const r = await holdConfirm(ctx as Rec, [lineOf("PA", dep, 1, zone)]); ok(r.ok === true, `${w}: ${fmt(r)}`);
+        out.push([w, await zoneCol(bookingIdOf(r))]); exp.push([w, zone ?? null]);
+      }
+      eq(out, exp, "pickupZoneId ต่อทาง");
+    });
+    await st("ZB-3", "[service] ราคา/ยอดเงิน/snapshot เท่าเดิมทุกสตางค์: การจองคู่ (ผู้จองเดียวกัน · รอบเดียวกัน · 2 คน) เลือกโซนฟรี vs ไม่เลือก ⇒ คอลัมน์เงินทุกตัว · บรรทัดการจอง · งวดชำระ · policySnapshot (นอก id/เลขจอง/เวลา/ลายนิ้วมือที่ผูกโซนมาแต่ T0.5) ตรงกัน — ต่างเฉพาะ pickupZoneId", async () => {
+      const dep = D.ZP; const booker = { name: `${MK.booker} คู่`, phone: `08${String(40_000_000 + (Number.parseInt(hex(3), 16) % 59_999_999)).slice(-8)}` };
+      const rf = await bookNowLines(staff(uA), [lineOf("PA", dep, 2, ZN.zin)], undefined, booker); ok(rf.ok === true, `โซนฟรี: ${fmt(rf)}`);
+      const rn = await bookNowLines(staff(uA), [lineOf("PA", dep, 2)], undefined, booker); ok(rn.ok === true, `ไม่เลือก: ${fmt(rn)}`);
+      const [f, n] = [bookingIdOf(rf), bookingIdOf(rn)];
+      eq([await zoneCol(f), await zoneCol(n)], [ZN.zin, null], "คอลัมน์โซน");
+      const IGN = new Set(["id", "code", "publicTokenHash", "basketId", "createdAt", "updatedAt", "pickupZoneId", "policySnapshot", "version", "bookingId"]);
+      const strip = (r: Rec | undefined) => Object.fromEntries(Object.entries(r ?? {}).filter(([k]) => !IGN.has(k)).map(([k, v]) => [k, v instanceof Date ? v.toISOString() : v]));
+      const rowOf = async (id: string) => strip((await q<Rec>(`SELECT * FROM "TripBooking" WHERE id = $1`, [id]))[0]);
+      const diffKeys = (a: Rec, b: Rec) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => !isDeepStrictEqual(a[k], b[k]));
+      const bf = await rowOf(f), bn = await rowOf(n);
+      eq(diffKeys(bf, bn), [], `คอลัมน์ TripBooking ที่ต่าง (ได้ ${fmt(diffKeys(bf, bn).map((k) => [k, bf[k], bn[k]]))})`);
+      ok(num(bf.grossSatang) === 300_000, `grossSatang ${fmt(bf.grossSatang)} ต้อง 300,000 (2 × 150,000 · ตัวควบคุมว่าเทียบการจองจริง)`);
+      const itemsOf = async (id: string) => (await q<Rec>(`SELECT * FROM "TripBookingItem" WHERE "bookingId" = $1 ORDER BY kind, "paxTypeId", "amountSatang", id`, [id])).map(strip);
+      eq(await itemsOf(f), await itemsOf(n), "บรรทัดการจอง (TripBookingItem)");
+      if (await hasTable("TripPaymentDue")) { const dues = async (id: string) => (await q<Rec>(`SELECT * FROM "TripPaymentDue" WHERE "bookingId" = $1 ORDER BY seq, id`, [id]).catch(() => [])).map(strip); eq(await dues(f), await dues(n), "งวดชำระ (TripPaymentDue)"); }
+      const sf = jsonOf((await q<{ s: unknown }>(`SELECT "policySnapshot" AS s FROM "TripBooking" WHERE id = $1`, [f]))[0]?.s), sn = jsonOf((await q<{ s: unknown }>(`SELECT "policySnapshot" AS s FROM "TripBooking" WHERE id = $1`, [n]))[0]?.s);
+      const leafDiff = (a: unknown, b: unknown, p = ""): string[] => {
+        const ra = asRec(a), rb = asRec(b);
+        if (ra && rb) return [...new Set([...Object.keys(ra), ...Object.keys(rb)])].flatMap((k) => leafDiff(ra[k], rb[k], p ? `${p}.${k}` : k));
+        if (Array.isArray(a) && Array.isArray(b) && a.length === b.length) return a.flatMap((x, i) => leafDiff(x, b[i], `${p}[${i}]`));
+        return isDeepStrictEqual(a, b) ? [] : [p];
+      };
+      const SNAP_IGN = /(^|\.)(bookingId|code|quotedAt|pricedAt|policyAt|at|createdAt|fingerprint|quotedFingerprint|quoteId)$/;
+      const sd = leafDiff(sf, sn).filter((x) => !SNAP_IGN.test(x));
+      eq(sd, [], "policySnapshot ที่ต่าง (นอก id/เวลา/ลายนิ้วมือ)");
+      INFO.push(`ZB-3: policySnapshot ต่างเฉพาะ ${fmt(leafDiff(sf, sn))}`);
+    });
+    await st("ZB-4", "[service] โซนต้องเป็นของหน่วย/ร้านนั้น: โซนหน่วยอื่น (uA2) / ร้านอื่น (B) / id มั่ว ⇒ quoteTrips ไม่ผ่าน · bookTripsNow (ใบเสนอราคาเดิมไม่มีโซน แต่บรรทัดใส่โซนแปลก) ไม่ผ่าน · hold→confirm ที่สลับบรรทัดเป็นโซนแปลก ไม่ผ่าน · ไม่มีการจองใดของร้านทดสอบที่ pickupZoneId ไม่ใช่โซนของ (ร้าน, หน่วย) ตัวเอง", async () => {
+      const dep = D.ZP; const bad: string[] = [];
+      for (const [z, w] of [[ZX.a2, "หน่วยอื่น"], [ZX.b, "ร้านอื่น"], [`zone-มั่ว-${hex(3)}`, "มั่ว"]] as const) {
+        const qz = await call("quoteTrips", staff(uA), { lines: [lineOf("PA", dep, 1, z)] }, {}); if (qz.ok === true) bad.push(`quote ${w} ผ่าน`);
+        const bn = await bookNowLines(staff(uA), [lineOf("PA", dep, 1, z)], [lineOf("PA", dep, 1)]); if (bn.ok === true) bad.push(`bookTripsNow ${w} ผ่าน (${await zoneCol(bookingIdOf(bn))})`);
+        const hc = await holdConfirm(staff(uA), [lineOf("PA", dep, 1)], [lineOf("PA", dep, 1, z)]); if (hc.ok === true) bad.push(`confirm ${w} ผ่าน (${await zoneCol(bookingIdOf(hc))})`);
+      }
+      eq(bad, [], "ทางที่รับโซนแปลก");
+      const leak = await q<{ id: string; z: string }>(`SELECT b.id, b."pickupZoneId" AS z FROM "TripBooking" b WHERE b."tenantId" = ANY($1::text[]) AND b."pickupZoneId" IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM "TripPickupZone" z WHERE z.id = b."pickupZoneId" AND z."tenantId" = b."tenantId" AND z."unitId" = b."unitId")`, [[tA, tB]]);
+      eq(leak, [], "การจองที่เก็บโซนข้ามหน่วย/ร้าน");
+      ok(num((await q<{ n: number }>(`SELECT count(*)::int AS n FROM "TripBooking" WHERE "tenantId" = $1 AND "pickupZoneId" IS NOT NULL`, [tA]))[0]?.n) >= 5, "ตัวควบคุม: ต้องมีการจองที่เก็บโซนของตัวเอง");
+    });
+    await st("ZB-5", "[service] changeTripBooking: ย้ายรอบพร้อมโซนเดิม ⇒ คอลัมน์คงเป็นโซนเดิม · เปลี่ยนโซน (ฟรี→มาเอง) ⇒ คอลัมน์ตามบรรทัดใหม่ · โซนร้านอื่น ⇒ ไม่ผ่าน คอลัมน์/version ไม่เปลี่ยน · [code] moveCancelledBookingInTx (ย้ายออกจากรอบที่ร้านยกเลิก) ไม่เขียนทับ pickupZoneId", async () => {
+      const b = B.zc1; const ctx = staff(uA);
+      const change = async (dep: string, zone?: string) => {
+        const ln = lineOf("PA", dep, 1, zone); const quote = asRec((await call("quoteTrips", ctx, { lines: [ln] }, {})).value) ?? {};
+        const bv = num((await q<{ v: number }>(`SELECT version AS v FROM "TripBooking" WHERE id = $1`, [b.id]))[0]?.v);
+        return call("changeTripBooking", ctx, { bookingId: b.id, expectedVersion: bv, line: ln, quoteId: quote.quoteId, quoteExpiresAt: quote.expiresAt, idempotencyKey: `m${hex(6)}` }, {});
+      };
+      eq(await zoneCol(b.id), ZN.zin, "ก่อนย้าย");
+      const m1 = await change(D.ZC2, ZN.zin); ok(m1.ok === true, `ย้ายรอบ: ${fmt(m1)}`);
+      eq([(await q<{ d: string }>(`SELECT "departureId" AS d FROM "TripBooking" WHERE id = $1`, [b.id]))[0]?.d, await zoneCol(b.id)], [D.ZC2, ZN.zin], "ย้ายรอบ: โซนคงอยู่");
+      const m2 = await change(D.ZC2, ZN.zself); ok(m2.ok === true, `เปลี่ยนโซน: ${fmt(m2)}`); eq(await zoneCol(b.id), ZN.zself, "เปลี่ยนโซน");
+      const v0 = (await q<{ v: number }>(`SELECT version AS v FROM "TripBooking" WHERE id = $1`, [b.id]))[0]?.v;
+      const m3 = await change(D.ZC2, ZX.b); ok(m3.ok !== true, `โซนร้านอื่นต้องไม่ผ่าน: ${fmt(m3)}`);
+      eq([await zoneCol(b.id), (await q<{ v: number }>(`SELECT version AS v FROM "TripBooking" WHERE id = $1`, [b.id]))[0]?.v], [ZN.zself, v0], "หลังถูกปฏิเสธ");
+      const src = stripComments(read(MOD + "booking.ts")); const i0 = src.indexOf("export async function moveCancelledBookingInTx"); ok(i0 >= 0, "ไม่พบ moveCancelledBookingInTx");
+      const body = src.slice(i0, src.indexOf("\nexport ", i0 + 10) > 0 ? src.indexOf("\nexport ", i0 + 10) : undefined);
+      ok(!/"pickupZoneId"\s*=/.test(body), "moveCancelledBookingInTx เขียน pickupZoneId (ต้องคงโซนเดิม)");
+    });
+    await st("ZB-6", "[service] ตัวโหลดตามมติ: จองโซนฟรีหลังมีคอลัมน์ ⇒ zoneId โซนฟรี · เวลาเสนอ 06:45 ZONE (ตัวอย่าง ก/ข) · โซนมีค่าบวก 06:15 · ไม่เลือก ⇒ null NONE · การจองเก่า (คอลัมน์ null) โซนฟรีไม่มีร่องรอย ⇒ zoneId null · time null · NONE · โซนมีค่าบวกมีร่องรอย pickup: ⇒ 06:15 ZONE", async () => {
+      ok(!(await needSvc()), `${NB}: ${await needSvc()}`);
+      await pool.query(`UPDATE "TripBooking" SET "pickupZoneId" = NULL WHERE id = ANY($1::text[])`, [[B.lgOldFree.id, B.lgOldPaid.id]]); // จำลองการจองก่อนมีคอลัมน์
+      const vm = await vmOk(D.LG); const d = Object.fromEntries(asArr(asRec(vm.defaults)?.stops).map((x) => [String(x.bookingId), [x.time, x.source]]));
+      const bz = (k: string) => asRec(asRec(vm.bookings)?.[B[k].id])?.zoneId ?? null;
+      eq([d[B.lgFree.id], d[B.lgPaid.id], d[B.lgNone.id], d[B.lgOldFree.id], d[B.lgOldPaid.id]], [["06:45", "ZONE"], ["06:15", "ZONE"], [null, "NONE"], [null, "NONE"], ["06:15", "ZONE"]], "ค่าเสนอ");
+      eq([bz("lgFree"), bz("lgPaid"), bz("lgNone"), bz("lgOldFree"), bz("lgOldPaid")], [ZN.zin, ZN.zout, null, null, ZN.zout], "bookings[].zoneId");
+      eq(asArr(asRec(vm.defaults)?.stops).find((x) => x.bookingId === B.lgFree.id)?.place, `${MK.hotel}-lg`, "place = hint");
+    });
+    await st("ZB-7", "[code] เส้นราคาไม่ถูกแตะในใบนี้: pricing.ts / pricing-core.ts / booking-core.ts ไม่ต่างจากฐานรอบ a (93662b2e6) · ลายนิ้วมือราคาเดิมผูกโซนตั้งแต่ T0.5 (pricing-core priceFingerprint pickup) · ℹ️ เส้นเอเจนซี่ไม่มีช่องเลือกโซน", async () => {
+      const { execFileSync } = await import("node:child_process");
+      const d = execFileSync("git", ["diff", "--stat", "93662b2e6", "--", "src/lib/modules/trips/pricing.ts", "src/lib/modules/trips/pricing-core.ts", "src/lib/modules/trips/booking-core.ts"], { cwd: ROOT, encoding: "utf8" }).trim();
+      eq(d, "", "ไฟล์ราคาถูกแก้");
+      ok(/pickup:\s*input\.pickup\s*\?\s*input\.pickup\.zoneId/.test(read(MOD + "pricing-core.ts")), "ลายนิ้วมือราคาไม่ผูกโซน (ตัวควบคุมของ SNAP_IGN fingerprint ใน ZB-3)");
+      const ab = read(MOD + "agency-booking.ts"); const ci = /const CONFIRM_IN = z\.strictObject\(\{([\s\S]*?)\}\);/.exec(ab)?.[1] ?? "";
+      INFO.push(`ZB-7: เส้นเอเจนซี่ (agency-booking.ts CONFIRM_IN) ${/pickupZoneId/.test(ci) ? "รับ pickupZoneId" : "ไม่มีช่อง pickupZoneId ⇒ การจองเอเจนซี่ = null เสมอ"}`);
+    });
+  });
+
+  await group("AR", "AFTER_REMINDER.changed (มติรอบ 3 ข้อ 4): เวลา/จุดรับเปลี่ยน · เพิ่มเข้ารถ · เอาออกจากแผน · รถ ↔ มาเอง", needSvc, async () => {
+    const dep = D.AR, ymd = "2027-06-05", after = AFTER_REM(ymd);
+    const s = (k: string, t: string, p: string) => stop(B[k], t, p);
+    const m = { x: [s("ar1", "06:45", "A"), s("ar2", "07:00", "B"), s("ar3", "07:10", "C"), s("ar4", "07:20", "D"), s("ar8", "07:25", "F"), s("ar9", "07:40", "G")], y: [] as StopIn[], self: [s("ar5", "08:00", "ท่าเรือ"), s("ar6", "08:00", "ท่าเรือ")] };
+    let idX = "", idY = "";
+    const push = async (now: Date) => {
+      const r = await saveOk(dep, [{ ...(idX ? { id: idX } : {}), resourceId: RS.van12, stops: m.x }, { ...(idY ? { id: idY } : {}), resourceId: RS.van13, stops: m.y }], m.self, { now });
+      idX = String((await runOfRes(dep, "van12"))?.id ?? ""); idY = String((await runOfRes(dep, "van13"))?.id ?? "");
+      return asRec(asRec(r.warnings)?.AFTER_REMINDER);
+    };
+    const changed = (w: Rec | null) => (w ? num(w.changed) : 0);
+    let base = false;
+    await st("AR-1", "[service] ตั้งต้นก่อนเวลาเตือน (รถ X 6 จุด · รถ Y ว่าง · มาเอง 2 · ar7 ยังไม่จัด) ⇒ ไม่มี AFTER_REMINDER", async () => { const w = await push(NOW0); ok(w === null, `ก่อนเวลา: ${fmt(w)}`); base = true; });
+    const step = async (id: string, name: string, mut: () => void, exp: number) => st(id, name, async () => {
+      ok(base, "AR-1 ไม่ผ่าน"); mut(); const w = await push(after);
+      ok(w !== null || exp === 0, `ต้องมี AFTER_REMINDER: ${fmt(w)}`); eq(changed(w), exp, "AFTER_REMINDER.changed");
+      const a = (await auditsOf("trips.runs.saved", dep)).at(-1); eq(a?.after?.afterReminder ?? 0, exp, "audit afterReminder");
+    });
+    await step("AR-2", "[service] หลังเวลาเตือน: เปลี่ยนเวลารับ 1 การจอง (ar1 06:45→06:50) ⇒ changed 1", () => { m.x[0] = s("ar1", "06:50", "A"); }, 1);
+    await step("AR-3", "[service] เปลี่ยนจุดรับอย่างเดียว (ar2 B→B2 เวลาเดิม) ⇒ changed 1", () => { m.x[1] = s("ar2", "07:00", "B2"); }, 1);
+    await step("AR-4", "[service] เพิ่มเข้ารถ (ar7 ที่ยังไม่จัด → รถ X) ⇒ changed 1", () => { m.x.push(s("ar7", "07:30", "H")); }, 1);
+    await step("AR-5", "[service] เอาออกจากแผน (ar4 รถ X → ยังไม่จัด) ⇒ changed 1", () => { m.x = m.x.filter((x) => x.bookingId !== B.ar4.id); }, 1);
+    await step("AR-6", "[service] ย้ายรถ → มาเอง (ar8) ⇒ changed 1", () => { m.x = m.x.filter((x) => x.bookingId !== B.ar8.id); m.self.push(s("ar8", "08:00", "ท่าเรือ")); }, 1);
+    await step("AR-7", "[service] ย้ายมาเอง → รถ (ar5 → รถ Y 07:35) ⇒ changed 1", () => { m.self = m.self.filter((x) => x.bookingId !== B.ar5.id); m.y.push(s("ar5", "07:35", "E")); }, 1);
+    await step("AR-8", "[service] ไม่นับ: มาเอง→มาเองเปลี่ยนจุดนัด (ar6) + ย้ายรถ X→Y เวลา/จุดเดิม (ar9) + บันทึกซ้ำเนื้อเดิมที่เหลือ ⇒ changed 0", () => { m.self = m.self.map((x) => (x.bookingId === B.ar6.id ? s("ar6", "08:00", "ท่าเรือ 2") : x)); m.x = m.x.filter((x) => x.bookingId !== B.ar9.id); m.y.push(s("ar9", "07:40", "G")); }, 0);
+    await step("AR-9", "[service] หลายอย่างในการบันทึกเดียว: เวลา (ar3) + เพิ่ม (ar4 กลับเข้ารถ Y) + รถ→มาเอง (ar2) ⇒ changed 3", () => { m.x = m.x.map((x) => (x.bookingId === B.ar3.id ? s("ar3", "07:15", "C") : x)).filter((x) => x.bookingId !== B.ar2.id); m.y.push(s("ar4", "07:45", "D")); m.self.push(s("ar2", "08:00", "ท่าเรือ")); }, 3);
+  });
+
+  await group("DR", "รถที่มีแถวแล้วส่งโดยไม่ใส่ id (มติรอบ 3 ข้อ 3) ⇒ DUPLICATE_RUN", needSvc, async () => {
+    await st("DR-1", "[service] บันทึก van14 ครั้งแรก (ไม่มี id) ได้ · ส่ง van14 อีกครั้งโดยไม่ใส่ id ⇒ DUPLICATE_RUN ไม่เขียน (ไม่ลบ-สร้างใหม่เงียบ · id เดิมคงอยู่) · ส่งพร้อม id ⇒ ได้ id เดิม", async () => {
+      const dep = D.DR;
+      await saveOk(dep, [{ resourceId: RS.van14, stops: [stop(B.dr1, "07:00", "ป่าตอง")] }]);
+      const id0 = (await runsOf(dep))[0]?.id; ok(id0, "ไม่มีแถวรถ");
+      const s0 = await snap(dep);
+      rej(await save(dep, [{ resourceId: RS.van14, stops: [stop(B.dr1, "07:05", "ป่าตอง")] }]), "DUPLICATE_RUN", "ไม่ใส่ id");
+      eq(await snap(dep), s0, "ไม่เขียน");
+      await saveOk(dep, [{ id: id0, resourceId: RS.van14, stops: [stop(B.dr1, "07:05", "ป่าตอง")] }]);
+      eq((await runsOf(dep)).map((x) => x.id), [id0], "id เดิม");
+    });
+  });
+
+  await group("IA", "รถในแผนถูกปิดใช้ภายหลัง (มติรอบ 3 bullet) ⇒ ตัวโหลด runs[].active=false · บันทึกไม่ได้จนเอาออก", needSvc, async () => {
+    await st("IA-1", "[service] รถ (ทรัพยากรใหม่ของกลุ่มนี้) อยู่ในแผนแล้วถูกปิดใช้ ⇒ vm.runs[].active false · ไม่อยู่ใน vans · บันทึกโดยคงรถไว้ (มี id) ⇒ RESOURCE_INACTIVE|RESOURCE_KIND ไม่เขียน · เอาออกแล้วบันทึกได้ แถวรถหาย", async () => {
+      const dep = D.IA; const rIA = await insertRow("TripResource", { id: rid("ria"), tenantId: tA, unitId: uA, kind: "VAN", name: `vanIA ${STAMP}`, seats: 10, active: true, updatedAt: new Date() });
+      await saveOk(dep, [{ resourceId: rIA, stops: [stop(B.ia1, "07:00", "ป่าตอง")] }]);
+      const id0 = (await runsOf(dep))[0]?.id; ok(id0, "ไม่มีแถวรถ");
+      await pool.query(`UPDATE "TripResource" SET active = false WHERE id = $1`, [rIA]);
+      const vm = await vmOk(dep); const r = asArr(vm.runs).find((x) => x.id === id0) ?? {};
+      eq([r.active, r.resourceId, asArr(vm.vans).some((v) => v.id === rIA)], [false, rIA, false], "vm");
+      const s0 = await snap(dep);
+      rej(await save(dep, asArr(vm.runs).map((x) => ({ id: String(x.id), resourceId: String(x.resourceId), stops: asArr(x.stops) as unknown as StopIn[] })), asArr(vm.self) as unknown as StopIn[], { ver: num(vm.version) }), ["RESOURCE_INACTIVE", "RESOURCE_KIND"], "คงรถปิดใช้");
+      eq(await snap(dep), s0, "ไม่เขียน");
+      await saveOk(dep, [], [], { ver: num(vm.version) });
+      eq((await runsOf(dep)).length, 0, "เอาออกแล้วแถวหาย");
+    });
+  });
+
+  await group("CL", "บันทึกแผนชนกับคำขอที่ล็อกแถวรอบ (มติรอบ 3 ข้อ 5 · คู่กับ T5-5): ทุกคำขอจบ · ไม่มี 40P01 แม้ที่ลองใหม่เงียบ", needSvc, async () => {
+    await st("CL-0", "[db] ตัวควบคุม: ตัวดักรหัสผิดพลาดของคำสั่ง Prisma เห็นข้อผิดพลาดจริง (SELECT 1/0 ⇒ 22012) และไม่นับ pool ของข้อสอบ", async () => {
+      SNIFF = [];
+      try { await qcPrisma.$queryRawUnsafe("SELECT 1/0"); } catch { /* */ }
+      try { await q("SELECT 1/0"); } catch { /* */ }
+      const got = [...SNIFF]; SNIFF = null;
+      eq(got, ["22012"], "รหัสที่ดักได้");
+    });
+    await st("CL-1", "[service] 5 รอบ × พร้อมกัน: บันทึกแผน ×2 (CAS ชนกันเอง) ∥ assignResource/unassignResource (ล็อกรอบ) ∥ bookTripsNow รอบเดียวกัน (ล็อกรอบ) ∥ ลบตาม PDPA ผู้เดินทางของการจองในแผน (advisory trips.runs) ⇒ ไม่มี throw · ไม่มี BUSY · ไม่มี 40P01/40001 ในคำสั่งใดของ Prisma · บันทึกสำเร็จ ≥ 1 ต่อรอบ", async () => {
+      const dep = D.CL; const bad: string[] = []; const codes: string[] = [];
+      for (let i = 1; i <= 5; i++) {
+        const run = (await runsOf(dep)).find((x) => x.resourceId === RS.van1); const v = await curVer(dep);
+        const stops = [1, 2, 3, 4, 5, 6].filter((k) => k >= i).map((k) => stop(B[`cl${k}`], `07:${String(k * 5).padStart(2, "0")}`, `จุด ${k}`));
+        const body = (d: string): RunIn[] => [{ ...(run ? { id: run.id } : {}), resourceId: RS.van1, driverName: d, stops }];
+        const rq = await call("recordPdpaRequest", staff(uA), { kind: "ERASE", passengerId: B[`cl${i}`].pax[0], receivedAt: "2027-03-01", idempotencyKey: `pq${hex(5)}` }); ok(rq.ok === true, `record: ${fmt(rq)}`);
+        SNIFF = [];
+        const rs = await Promise.all([
+          save(dep, body(`a${i}`), [], { ver: v }), save(dep, body(`b${i}`), [], { ver: v }),
+          call(i % 2 ? "assignResource" : "unassignResource", ctxOf("oa"), { unitId: uA, departureId: dep, resourceId: RS.van2 }),
+          bookNowLines(staff(uA), [lineOf("PA", dep, 1)]),
+          call("resolvePdpaRequest", staff(uA), { requestId: asRec(rq.value)?.requestId, expectedStatus: "RECEIVED", decision: "DONE" }, { del: async () => undefined }),
+        ]);
+        await new Promise((r) => setTimeout(r, 50)); codes.push(...SNIFF); SNIFF = null;
+        for (const [j, r] of rs.entries()) if (r.ok === "THROW" || r.code === "BUSY" || /40P01|40001|deadlock/i.test(JSON.stringify(r))) bad.push(`รอบ ${i} คำขอ ${j}: ${fmt(r)}`);
+        const saves = rs.slice(0, 2); if (!saves.some((r) => r.ok === true) || !saves.every((r) => r.ok === true || r.code === "STALE")) bad.push(`รอบ ${i} บันทึก: ${fmt(saves)}`);
+        if (rs[4]?.ok !== true) bad.push(`รอบ ${i} PDPA: ${fmt(rs[4])}`);
+      }
+      INFO.push(`CL-1: รหัสผิดพลาดของ Prisma ระหว่างยิงชน ${fmt([...new Set(codes)])}`);
+      eq([bad, codes.filter((c) => c === "40P01" || c === "40001")], [[], []], "ผลยิงชน");
+    });
+  });
+
+  await group("PX", "ลบตาม PDPA สองคนของการจองเดียวพร้อมกัน (MJ-8 · หนี้ที่ผู้สร้างจด)", needSvc, async () => {
+    await st("PX-1", "[service] 4 การจอง × 2 ผู้เดินทาง อยู่ในรถ (place/หมายเหตุปลูก) · ลบทั้งสองคนของแต่ละการจองพร้อมกัน (8 คำขอพร้อมกัน) ⇒ ผู้เดินทางถูกลบครบ (ตัวควบคุม) และ stop ของทุกการจองถูกล้าง place '—' note null (MJ-8 ไม่มีข้อยกเว้นเรื่องจังหวะ)", async () => {
+      const dep = D.PX;
+      await saveOk(dep, [{ resourceId: RS.van5, stops: [1, 2, 3, 4].map((i) => stop(B[`px${i}`], `07:0${i}`, `${MK.hotel}-px${i}`, MK.note)) }]);
+      const reqs: Rec[] = [];
+      for (let i = 1; i <= 4; i++) for (const pid of B[`px${i}`].pax) { const rq = await call("recordPdpaRequest", staff(uA), { kind: "ERASE", passengerId: pid, receivedAt: "2027-03-01", idempotencyKey: `pq${hex(5)}` }); ok(rq.ok === true, `record: ${fmt(rq)}`); reqs.push(asRec(rq.value) ?? {}); }
+      const rs = await Promise.all(reqs.map((r) => call("resolvePdpaRequest", staff(uA), { requestId: r.requestId, expectedStatus: "RECEIVED", decision: "DONE" }, { del: async () => undefined })));
+      eq(rs.filter((r) => r.ok !== true).map(fmt), [], "คำขอลบทุกคำขอสำเร็จ");
+      const purged = (await q<{ n: number }>(`SELECT count(*)::int AS n FROM "TripPassenger" WHERE "bookingId" = ANY($1::text[]) AND (COALESCE(answers->'purged'->'stages', '[]'::jsonb) ? 'ALL')`, [[1, 2, 3, 4].map((i) => B[`px${i}`].id)]))[0]?.n;
+      eq(purged, 8, "ตัวควบคุม: ผู้เดินทางถูกลบครบ 8 คน");
+      const st0 = asArr(jsonOf((await runsOf(dep))[0]?.stops));
+      const left = st0.filter((x) => x.place !== "—" || x.note !== null).map((x) => String(x.place));
+      eq(left, [], `stop ที่ยังไม่ถูกล้าง (${left.length}/4)`);
+    });
+  });
+
+  // ═══════════════ มติผู้คุมรอบ 4 (ผู้ตรวจโค้ดอิสระ · scratchpad/t1.4b/review-code-a.md) — โค้ดรอบ a แดงจนรอบแก้เสร็จ (ถูกแล้ว) ═══════════════
+  await group("R4", "มติรอบ 4: MJ-A เพดาน 200 · MJ-B PDPA ขยับ version เสมอ · m1 ยิงชนเช็กอิน/ยกเลิก/PDPA · m3 C1/U+2028 · m4 ค่าเสนอบันทึกได้ · m5 ไม่มอบรถคืนเอง", needSvc, async () => {
+    const eraseAll = async (b: Bk) => { for (const pid of b.pax) { const rq = await call("recordPdpaRequest", staff(uA), { kind: "ERASE", passengerId: pid, receivedAt: "2027-03-01", idempotencyKey: `pq${hex(5)}` }); ok(rq.ok === true, `record: ${fmt(rq)}`); const rs = await call("resolvePdpaRequest", staff(uA), { requestId: asRec(rq.value)?.requestId, expectedStatus: "RECEIVED", decision: "DONE" }, { del: async () => undefined }); ok(rs.ok === true, `resolve: ${fmt(rs)}`); } };
+    await st("R4-1", "[service] MJ-A: รอบมีการจองใน M 206 รายการ · จุดรับของการจองลำดับท้าย (เลขจองหลัง 200 แรก) อยู่ในรถ ⇒ ตัวแก้: จุดอยู่ใน runs[].stops ไม่อยู่ใน stale · vm.cuts.bookings true · bookingsTotal 206 · ใบคนขับมีจุดนั้น · บันทึกกลับจาก vm ไม่ทิ้งจุด (DROPPED_STALE 0 · จุดยังอยู่ในฐาน)", async () => {
+      const dep = D.MA, b = B.ma1;
+      // ปลูกการจองโคลน 205 รายการ (สถานะ/รอบเดียวกัน · เลขจอง 'A…' เรียงก่อนเลขจองจริง) ด้วย SQL — ไม่ผ่านบริการจองเพื่อความเร็ว (ตัวอ่านดูแค่แถวการจอง)
+      ok(b.code > "A9999", `เลขจองจริง ${b.code} ต้องเรียงหลัง 'A…'`);
+      await pool.query(`INSERT INTO "TripBooking" SELECT (jsonb_populate_record(NULL::"TripBooking", to_jsonb(x) || jsonb_build_object('id', 't14bqcma' || g || $2::text, 'code', 'A' || lpad(g::text, 4, '0') || $2::text, 'publicTokenHash', 'qcma' || g || $2::text || x."publicTokenHash", 'basketId', NULL, 'pickupZoneId', NULL))).* FROM "TripBooking" x, generate_series(1, 205) g WHERE x.id = $1`, [b.id, hex(3)]);
+      await saveOk(dep, [{ resourceId: RS.van6, stops: [stop(b, "07:00", "ป่าตอง")] }]);
+      const vm = await vmOk(dep); const run = asArr(vm.runs)[0] ?? {};
+      eq([asArr(run.stops).map((s) => s.bookingId), asArr(vm.stale).map((s) => s.bookingId), asRec(vm.cuts)?.bookings, vm.bookingsTotal], [[b.id], [], true, 206], "ตัวแก้");
+      const sh = V(await call("loadDriverSheetVM", ctxOf("oa"), { unitId: uA, departureId: dep, runId: run.id }, { now: NOW0 }), "ใบคนขับ");
+      eq(asArr(sh.stops).map((s) => [s.time, s.place]), [["07:00", "ป่าตอง"]], "ใบคนขับ");
+      const r = await saveOk(dep, asArr(vm.runs).map((x) => ({ id: String(x.id), resourceId: String(x.resourceId), stops: asArr(x.stops) as unknown as StopIn[] })), asArr(vm.self) as unknown as StopIn[], { ver: num(vm.version) });
+      eq([num(asRec(r.warnings)?.DROPPED_STALE ?? 0), asArr(jsonOf((await runsOf(dep))[0]?.stops)).map((s) => s.bookingId)], [0, [b.id]], "บันทึกกลับ");
+    });
+    await st("R4-2", "[service] MJ-B: ตัวแก้เปิดค้าง (การจอง eb1 ยังไม่จัด · hint ชื่อโรงแรม) → ลบ PDPA ผู้เดินทางครบ → บันทึกด้วย version ที่โหลดมาโดยใส่ eb1 พร้อมชื่อโรงแรม ⇒ STALE (ทั้งรอบที่มีแผนแล้ว และรอบที่ยังไม่มีแถวแผน) · โหลดใหม่ hint ของ eb1 null · ไม่มีชื่อโรงแรมในแถวรถ/แผน", async () => {
+      await saveOk(D.EB, [{ resourceId: RS.van7, stops: [stop(B.eb2, "07:00", "ป่าตอง")] }]);
+      const out: unknown[] = [];
+      for (const [dep, b, other] of [[D.EB, B.eb1, B.eb2], [D.EC, B.ec1, null]] as const) {
+        const vm = await vmOk(dep); const hint = asRec(asRec(vm.bookings)?.[b.id])?.hint; ok(typeof hint === "string" && hint.startsWith(MK.hotel), `hint ก่อนลบ: ${fmt(hint)}`);
+        await eraseAll(b);
+        const runs = asArr(vm.runs).map((x) => ({ id: String(x.id), resourceId: String(x.resourceId), stops: [...(asArr(x.stops) as unknown as StopIn[]), stop(b, "07:10", String(hint))] }));
+        const r = await save(dep, runs.length ? runs : [{ resourceId: RS.van8, stops: [stop(b, "07:10", String(hint))] }], [], { ver: num(vm.version) });
+        const vm2 = await vmOk(dep);
+        const leak = JSON.stringify([await runsOf(dep), await planRow(dep)]).includes(String(hint));
+        out.push([dep === D.EB ? "มีแผน" : "ไม่มีแผน", r.ok === false ? r.code : "OK", asRec(asRec(vm2.bookings)?.[b.id])?.hint ?? null, leak]); void other;
+      }
+      eq(out, [["มีแผน", "STALE", null, false], ["ไม่มีแผน", "STALE", null, false]], "[กรณี, ผลบันทึก, hint หลังโหลดใหม่, ชื่อโรงแรมอยู่ในฐาน]");
+    });
+    await st("R4-3", "[service] m3: อักขระควบคุม C1 (U+0085) / U+2028 / U+2029 ใน driverName · endPlace · place · note ⇒ INVALID_INPUT (ไม่ throw จากฐาน) · ไม่เขียน", async () => {
+      const dep = D.S; const v = await curVer(dep); const s0 = await snap(dep); const bad: string[] = [];
+      for (const ch of ["\u0085", "\u2028", "\u2029", "\u009f"]) for (const [w, run] of [["driverName", { resourceId: RS.van1, driverName: `พี่${ch}ชัย`, stops: [] }], ["endPlace", { resourceId: RS.van1, endPlace: `ท่า${ch}เรือ`, stops: [] }], ["place", { resourceId: RS.van1, stops: [stop(B.s1, "07:00", `ป่า${ch}ตอง`)] }], ["note", { resourceId: RS.van1, stops: [stop(B.s1, "07:00", "ป่าตอง", `ล็อบ${ch}บี้`)] }]] as const) {
+        const r = await save(dep, [run as RunIn], [], { ver: v });
+        if (!(r.ok === false && r.code === "INVALID_INPUT")) bad.push(`${w} U+${ch.charCodeAt(0).toString(16).padStart(4, "0")}: ${fmt(r).slice(0, 120)}`);
+      }
+      eq(bad, [], "ต้อง INVALID_INPUT"); eq(await snap(dep), s0, "ไม่เขียน");
+    });
+    await st("R4-4", "[pure+service] m4: hint ยาว 150+ ตัว + ขึ้นบรรทัด/แท็บ ⇒ proposeStops place ≤ 120 ตัว บรรทัดเดียว ไม่มีอักขระควบคุม · ตัวโหลดของรอบจริงเช่นกัน · บันทึกค่าเสนอทั้งชุด (เวลา/จุดของ defaults) ได้", async () => {
+      const long = `${"กะตะ บีช รีสอร์ต ".repeat(9)}\nห้อง 1203\tตึก B`;
+      const p = asArr(fn("proposeStops")({ departTime: "08:00", meetingPoint: null, zones: [{ id: "zin", unitId: "u", kind: "ZONE", name: { th: "ในเขต", en: null }, areas: null, pickupOffsetMin: 75, windowMin: 50, surchargeSatang: 0, basis: "PER_BOOKING", active: true, sortOrder: 0, corrupt: false }], bookings: [{ bookingId: "b1", code: "TR-1", zoneId: "zin", hint: long }] }))[0] ?? {};
+      const okPlace = (x: unknown) => typeof x === "string" && x.length >= 1 && x.length <= 120 && !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(x);
+      ok(okPlace(p.place), `proposeStops place: ${fmt(p.place)} (ยาว ${String(p.place ?? "").length})`);
+      const vm = await vmOk(D.LH); const d = asArr(asRec(vm.defaults)?.stops).find((x) => x.bookingId === B.lh1.id) ?? {};
+      ok(okPlace(d.place) && d.time === "06:45", `defaults ของ lh1: ${fmt(d)}`);
+      const r = await save(D.LH, [{ resourceId: RS.van9, stops: [stop(B.lh1, String(d.time), String(d.place))] }], [], { ver: num(vm.version) });
+      ok(r.ok === true, `บันทึกค่าเสนอ: ${fmt(r)}`);
+    });
+    await st("R4-5", "[service] m5: รถในแผนที่ผู้จัดการปลดจากรอบ (unassignResource) ⇒ ตัวโหลด runs[].assigned false · บันทึกแผน (คันเดิมส่ง id) ไม่มอบกลับ (ไม่มี TripResourceUse active · ไม่มี audit assign ใหม่) + คำเตือน RUN_VEHICLE_UNASSIGNED อ้าง runId · คันใหม่ไม่มี id ยังมอบตามเดิม", async () => {
+      const dep = D.UA;
+      await saveOk(dep, [{ resourceId: RS.van10, stops: [stop(B.ua1, "07:00", "ป่าตอง")] }]);
+      const runId = (await runsOf(dep))[0]?.id; ok(runId, "ไม่มีรถ");
+      ok((await call("unassignResource", ctxOf("oa"), { unitId: uA, departureId: dep, resourceId: RS.van10 })).ok === true, "unassignResource");
+      const vm = await vmOk(dep); eq(asArr(vm.runs).find((x) => x.id === runId)?.assigned, false, "runs[].assigned");
+      const a0 = (await auditsOf("trips.resource.assign", dep)).length;
+      const r = await saveOk(dep, [{ id: runId, resourceId: RS.van10, stops: [stop(B.ua1, "07:05", "ป่าตอง")] }, { resourceId: RS.van11, stops: [] }], [], { ver: num(vm.version) });
+      const act = (await usesOf(dep)).filter((u) => u.active).map((u) => u.resourceId);
+      eq([act.includes(RS.van10), act.includes(RS.van11), (await auditsOf("trips.resource.assign", dep)).length - a0], [false, true, 1], "[คันเดิมถูกมอบกลับ, คันใหม่ถูกมอบ, audit assign ใหม่]");
+      ok(JSON.stringify(asRec(r.warnings)?.RUN_VEHICLE_UNASSIGNED ?? null).includes(String(runId)), `คำเตือน RUN_VEHICLE_UNASSIGNED: ${fmt(r.warnings)}`);
+    });
+    await st("R4-6", "[service] m1: เช็กอิน (จำลองด้วย SQL ลำดับเดียวกับ T1.5: รอบ FOR SHARE → การจอง FOR UPDATE → ผู้เดินทาง FOR UPDATE) ∥ บันทึกแผน ∥ ลบ PDPA ผู้เดินทางของการจองในแผน (∥ ยกเลิกรอบในรอบที่ 3) × 3 รอบ ⇒ ทุกคำขอจบ · ไม่มี 40P01/40001 (ทั้งตัวจำลอง · ผลบริการ · คำสั่ง Prisma ที่ลองใหม่เงียบ) · ไม่มี BUSY/throw", async () => {
+      const bad: string[] = []; const codes: string[] = [];
+      for (let i = 1; i <= 3; i++) {
+        const dep = D[`DL${i}`], b = B[`dl${i}`];
+        await saveOk(dep, [{ resourceId: RS.van12, stops: [stop(b, "07:00", "ป่าตอง"), stop(B[`dlx${i}`], "07:10", "กะรน")] }]);
+        const run = (await runsOf(dep))[0]; const v = await curVer(dep); const dv = num((await q<{ v: number }>(`SELECT version AS v FROM "TripDeparture" WHERE id = $1`, [dep]))[0]?.v);
+        const rq = await call("recordPdpaRequest", staff(uA), { kind: "ERASE", passengerId: b.pax[0], receivedAt: "2027-03-01", idempotencyKey: `pq${hex(5)}` }); ok(rq.ok === true, `record: ${fmt(rq)}`);
+        const c = await pool.connect(); let simErr = "";
+        SNIFF = [];
+        try {
+          await c.query("BEGIN");
+          await c.query(`SELECT id FROM "TripDeparture" WHERE id = $1 FOR SHARE`, [dep]);
+          await c.query(`SELECT id FROM "TripBooking" WHERE id = $1 FOR UPDATE`, [b.id]);
+          const later = (async () => { await new Promise((r) => setTimeout(r, 150)); return Promise.all([
+            save(dep, [{ id: run?.id, resourceId: RS.van12, stops: [stop(b, "07:05", "ป่าตอง"), stop(B[`dlx${i}`], "07:10", "กะรน")] }], [], { ver: v }),
+            call("resolvePdpaRequest", staff(uA), { requestId: asRec(rq.value)?.requestId, expectedStatus: "RECEIVED", decision: "DONE" }, { del: async () => undefined }),
+            ...(i === 3 ? [call("cancelDepartureWithBookings", ctxOf("oa"), { unitId: uA, departureId: dep, expectedVersion: dv, kind: "EXTERNAL", reason: "คลื่นลมแรง ประกาศเตือนภัย", confirmBookings: 2, idempotencyKey: `cd${hex(6)}` }, { now: NOW0 })] : []),
+          ]); })();
+          await new Promise((r) => setTimeout(r, 900));
+          try { await c.query(`SELECT id FROM "TripPassenger" WHERE "bookingId" = $1 FOR UPDATE`, [b.id]); await c.query(`SELECT pg_sleep(0.1)`); await c.query("COMMIT"); } catch (e) { simErr = String((e as { code?: string }).code ?? errMsg(e)); await c.query("ROLLBACK").catch(() => undefined); }
+          const rs = await later;
+          await new Promise((r) => setTimeout(r, 50));
+          for (const [j, r] of rs.entries()) if (r.ok === "THROW" || r.code === "BUSY" || /40P01|40001|deadlock/i.test(JSON.stringify(r))) bad.push(`รอบ ${i} คำขอ ${j}: ${fmt(r).slice(0, 160)}`);
+          if (!(rs[0]?.ok === true || ["STALE", "BAD_STATE"].includes(String(rs[0]?.code)))) bad.push(`รอบ ${i} บันทึก: ${fmt(rs[0]).slice(0, 160)}`);
+          if (rs[1]?.ok !== true) bad.push(`รอบ ${i} PDPA: ${fmt(rs[1]).slice(0, 160)}`);
+        } finally { c.release(); codes.push(...(SNIFF ?? [])); SNIFF = null; }
+        if (simErr) bad.push(`รอบ ${i} ตัวจำลองเช็กอิน: ${simErr}`);
+      }
+      INFO.push(`R4-6: รหัสผิดพลาดของ Prisma ${fmt([...new Set(codes)])}`);
+      eq([bad, codes.filter((x) => x === "40P01" || x === "40001")], [[], []], "ผลยิงชน");
     });
   });
 
