@@ -1192,20 +1192,27 @@ async function warnEmbedQueueLag(now: Date): Promise<void> {
   await logOps("WARN", "trips.jobs", EMBED_LAG_MSG, { detail: JSON.stringify({ lagMin: Math.round((now.getTime() - oldest.getTime()) / 60_000), overdueRows: rows[0]?.n ?? 0 }) });
 }
 // ── /W3.2a embed domains ──
-// ── T1.5a2 close ── TRIPS T1.5a2 ▸ งาน trips.autoClose (ใบ T1.5 §3 · มติ M2 M4 M8 · OQ177): ทุก 60 นาที · ข้ามร้าน (อ่านไม่ล็อกที่นี่ · เขียนต่อร้านใน trips/close.ts ด้วย tenantDb)
-//   ก. ปิดเอง (X17 ของหน่วย/สินค้า · null = ไม่ปิด) เฉพาะรอบที่ไม่สแกนเลย หรือทุกการจองมีคนมา — สแกนบางส่วน ⇒ ไม่ปิด + WARN วันละครั้ง
-//   ข. สรุปไม่มา (ทุกร้าน ไม่ขึ้นกับ X17 · M8(1)) — พ้นช่วงแก้ที่ตรึงในแถวปิด ⇒ RETAINED/ยกเลิกงวดค้าง/คอมฯ · รันซ้ำจบ (accountingState)
-//   ค. คอมฯ ของรอบที่ร้านยกเลิกเมื่อพ้น startsAt (M8(3)) · ง. WARN วันละครั้ง: รอบจบ > 72 ชม. ยังไม่ปิด (M8(2)) · ขายหลังปิด (M4(2))
+// ── T1.5a2 close ── TRIPS T1.5a2 ▸ งาน trips.autoClose (ใบ T1.5 §3 · มติ M2 M4 M8 · OQ177 · มติรอบ 6): ทุก 60 นาที · ข้ามร้าน (อ่านไม่ล็อกที่นี่ · เขียนต่อร้านใน trips/close.ts ด้วย tenantDb)
+//   ก. ปิดเอง (X17 ของหน่วย/สินค้า · null = ไม่ปิด · หน่วย ACTIVE เท่านั้น MN-7) เฉพาะรอบที่ไม่มีเช็กอินที่มีผล หรือทุกการจองมีคนมา — สแกนบางส่วน ⇒ ไม่ปิด + WARN วันละครั้ง
+//   ข. สรุปไม่มา (ทุกร้าน ไม่ขึ้นกับ X17 · M8(1)) — พ้นช่วงแก้ที่ตรึงในแถวปิด ⇒ RETAINED/ยกเลิกงวดค้าง/คอมฯ · รันซ้ำจบ (accountingState) · ถูกข้าม ⇒ ไม่หยิบซ้ำ (MN-2)
+//   ค. คอมฯ ของการจองที่ยกเลิกบนรอบใดก็ได้ที่พ้น startsAt (MJ-1) · ง. WARN วันละครั้ง: รอบจบ > 72 ชม. ยังไม่ปิด (M8(2)) · ขายหลังปิด (M4(2))
+//   มติรอบ 6 MN-3/MN-5: ไม่มีขอบล่างของเวลา · ไล่ด้วย cursor เรียงใหม่ → เก่า (รอบใหม่ไม่ถูกรอบเก่าที่ค้างบัง) · เพดานแถวต่อขั้นต่อรอบงาน AUTO_CLOSE_MAX_ROWS ⇒ more
 //   ทีละรอบ/การจอง ธุรกรรมละหนึ่ง · เคารพ signal/deadline · ความล้มต่อแถว = นับ failed ไม่ throw ◂
 import { AUTO_CLOSE_JOB, CLOSE_OVERDUE_HOURS } from "./close-core";
-import { autoCloseDepartureForJob, settleCancelledDepartureForJob, settleNoShowForJob } from "./close";
+import { SETTLE_BLOCKED_ACTION, autoCloseDepartureForJob, settleCancelledDepartureForJob, settleNoShowForJob } from "./close";
 export type TripAutoCloseResult = { closed: number; partial: number; raced: number; settled: number; commissionsEarned: number; commissionsVoided: number; failed: CapacityJobFailure[]; more: boolean };
 const AUTO_CLOSE_KEY = "trips.ops.autoCloseHoursAfterEnd";
-const AUTO_CLOSE_LOOKBACK_DAYS = 31; // X17 ≤ 720 ชม.
 const AUTO_CLOSE_PAGE = 200;
+/** เพดานแถวที่อ่านต่อขั้นต่อรอบงาน (ก ข ค) — เกิน ⇒ more = true · รอบงานถัดไปเริ่มจากรายการใหม่สุดอีกครั้ง */
+export const AUTO_CLOSE_MAX_ROWS = 2000;
+/** MN-9: คีย์เตือนทุกตัวมีวันอยู่แล้ว (`…@YYYY-MM-DD`) ⇒ ค้น OpsEvent เฉพาะ 26 ชม. ล่าสุดตามนาฬิกาจริง (ดัชนี source + createdAt) ไม่สแกนทั้งประวัติ */
+const WARN_ONCE_LOOKBACK_MS = 26 * 3_600_000;
 async function warnAutoCloseOnce(key: string, message: string, tenantId: string, detail: Record<string, unknown>): Promise<void> {
   try {
-    const seen = await prisma.opsEvent.findFirst({ where: { source: "trips.jobs", tenantId, message: { startsWith: AUTO_CLOSE_JOB }, detail: { contains: `"${key}"` } }, select: { id: true } });
+    const seen = await prisma.opsEvent.findFirst({
+      where: { source: "trips.jobs", createdAt: { gte: new Date(Date.now() - WARN_ONCE_LOOKBACK_MS) }, tenantId, message: { startsWith: AUTO_CLOSE_JOB }, detail: { contains: `"${key}"` } },
+      select: { id: true },
+    });
     if (seen) return;
     await logOps("WARN", "trips.jobs", message, { tenantId, detail: JSON.stringify({ key, ...detail }) });
   } catch { /* การจดเตือนพลาดไม่ทำให้งานล้ม */ }
@@ -1218,21 +1225,23 @@ export async function runTripAutoClose(now: Date, opts?: CapacityJobOpts): Promi
   const ids = opts?.tenantIds;
   const tf = (alias: string) => (Array.isArray(ids) ? Prisma.sql`AND ${Prisma.raw(`${alias}."tenantId"`)} = ANY(${ids}::text[])` : Prisma.empty);
   try {
-    // ก. ปิดเอง
-    const since = new Date(now.getTime() - AUTO_CLOSE_LOOKBACK_DAYS * 86_400_000).toISOString();
+    // ก. ปิดเอง (หน่วย ACTIVE · ไม่มีขอบล่าง · ใหม่ → เก่า)
     const x17 = new Map<string, number | null>();
     let cursor: { at: string; id: string } | null = null;
+    let seenA = 0;
     for (let walking = true; walking && !stopped(opts); ) {
-      const after: Prisma.Sql = cursor ? Prisma.sql`AND (d."endsAt", d."id") > (${cursor.at}::timestamp, ${cursor.id})` : Prisma.empty;
+      const after: Prisma.Sql = cursor ? Prisma.sql`AND (d."endsAt", d."id") < (${cursor.at}::timestamp, ${cursor.id})` : Prisma.empty;
       const rows: { id: string; tenantId: string; unitId: string; productId: string; endsAt: Date }[] = await prisma.$queryRaw`
         SELECT d."id", d."tenantId", d."unitId", d."productId", d."endsAt" FROM "TripDeparture" d
-        WHERE d."status" <> 'CANCELLED' AND d."cancelKind" IS NULL AND d."endsAt" <= ${iso}::timestamp AND d."endsAt" > ${since}::timestamp ${tf("d")} ${after}
+          JOIN "BusinessUnit" u ON u."id" = d."unitId" AND u."tenantId" = d."tenantId" AND u."status" = 'ACTIVE'
+        WHERE d."status" <> 'CANCELLED' AND d."cancelKind" IS NULL AND d."endsAt" <= ${iso}::timestamp ${tf("d")} ${after}
           AND NOT EXISTS (SELECT 1 FROM "TripDepartureClose" c WHERE c."departureId" = d."id" AND c."tenantId" = d."tenantId")
           AND EXISTS (SELECT 1 FROM "TripBooking" b WHERE b."departureId" = d."id" AND b."tenantId" = d."tenantId" AND b."status" IN ('CONFIRMED', 'PART_PAID', 'PAID'))
-        ORDER BY d."endsAt", d."id" LIMIT ${AUTO_CLOSE_PAGE}`;
+        ORDER BY d."endsAt" DESC, d."id" DESC LIMIT ${AUTO_CLOSE_PAGE}`;
       walking = rows.length === AUTO_CLOSE_PAGE;
       for (const d of rows) {
-        if (stopped(opts)) { out.more = true; walking = false; break; }
+        if (stopped(opts) || seenA >= AUTO_CLOSE_MAX_ROWS) { out.more = true; walking = false; break; }
+        seenA++;
         cursor = { at: new Date(d.endsAt).toISOString(), id: d.id };
         try {
           const ck = `${d.tenantId}|${d.unitId}|${d.productId}`;
@@ -1254,17 +1263,21 @@ export async function runTripAutoClose(now: Date, opts?: CapacityJobOpts): Promi
         }
       }
     }
-    // ข. สรุปไม่มา (ทุกร้าน)
+    // ข. สรุปไม่มา (ทุกร้าน) · MN-2: การจองที่ถูกข้ามแล้ว (audit ตราตรงกับแถวปัจจุบัน) ไม่หยิบซ้ำ
     let lastId = "";
+    let seenB = 0;
     for (let walking = true; walking && !stopped(opts); ) {
       const rows: { id: string; tenantId: string; unitId: string }[] = await prisma.$queryRaw`
         SELECT b."id", b."tenantId", b."unitId" FROM "TripBooking" b JOIN "TripDepartureClose" c ON c."departureId" = b."departureId" AND c."tenantId" = b."tenantId"
         WHERE b."status" = 'NO_SHOW' AND b."accountingState" <> 'RECOGNISED' ${tf("b")} AND b."id" > ${lastId}
           AND (CASE WHEN b."closedOutAt" IS NULL THEN c."noShowFixUntil" ELSE b."closedOutAt" + (c."noShowFixUntil" - c."closedAt") END) <= ${iso}::timestamp
+          AND NOT EXISTS (SELECT 1 FROM "AuditLog" a WHERE a."action" = ${SETTLE_BLOCKED_ACTION} AND a."tenantId" = b."tenantId" AND a."targetId" = b."id"
+            AND a."after"->>'version' = b."version"::text AND a."after"->>'updatedAtMs' = (round(extract(epoch FROM b."updatedAt") * 1000))::bigint::text)
         ORDER BY b."id" LIMIT ${AUTO_CLOSE_PAGE}`;
       walking = rows.length === AUTO_CLOSE_PAGE;
       for (const b of rows) {
-        if (stopped(opts)) { out.more = true; walking = false; break; }
+        if (stopped(opts) || seenB >= AUTO_CLOSE_MAX_ROWS) { out.more = true; walking = false; break; }
+        seenB++;
         lastId = b.id;
         try {
           if ((await settleNoShowForJob(b.tenantId, b.unitId, b.id, now)) === "SETTLED") out.settled++;
@@ -1273,38 +1286,48 @@ export async function runTripAutoClose(now: Date, opts?: CapacityJobOpts): Promi
         }
       }
     }
-    // ค. คอมฯ ของรอบที่ร้านยกเลิก (พ้น startsAt)
-    if (!stopped(opts)) {
-      const deps: { id: string; tenantId: string; unitId: string }[] = await prisma.$queryRaw`
-        SELECT DISTINCT d."id", d."tenantId", d."unitId" FROM "TripDeparture" d
-          JOIN "TripBooking" b ON b."departureId" = d."id" AND b."tenantId" = d."tenantId" AND b."status" = 'CANCELLED'
-          JOIN "AgentCommission" c ON c."tenantId" = b."tenantId" AND c."bookingKind" = 'TRIP' AND c."bookingId" = b."id" AND c."status" = 'PENDING'
-        WHERE (d."status" = 'CANCELLED' OR d."cancelKind" IS NOT NULL) AND d."startsAt" <= ${iso}::timestamp ${tf("d")}
-        ORDER BY d."id" LIMIT ${AUTO_CLOSE_PAGE}`;
+    // ค. คอมฯ ของการจองที่ยกเลิก — รอบใดก็ได้ที่พ้น startsAt (MJ-1) · cursor (startsAt, id) ใหม่ → เก่า · ตัดรอบที่ทุกการจองยังมีคำขอคืนเปิด
+    let cur: { at: string; id: string } | null = null;
+    let seenC = 0;
+    for (let walking = true; walking && !stopped(opts); ) {
+      const after: Prisma.Sql = cur ? Prisma.sql`AND (d."startsAt", d."id") < (${cur.at}::timestamp, ${cur.id})` : Prisma.empty;
+      const deps: { id: string; tenantId: string; unitId: string; startsAt: Date }[] = await prisma.$queryRaw`
+        SELECT d."id", d."tenantId", d."unitId", d."startsAt" FROM "TripDeparture" d
+        WHERE d."startsAt" <= ${iso}::timestamp ${tf("d")} ${after}
+          AND EXISTS (SELECT 1 FROM "TripBooking" b JOIN "AgentCommission" c ON c."tenantId" = b."tenantId" AND c."bookingKind" = 'TRIP' AND c."bookingId" = b."id" AND c."status" = 'PENDING'
+            WHERE b."departureId" = d."id" AND b."tenantId" = d."tenantId" AND b."status" = 'CANCELLED'
+              AND NOT EXISTS (SELECT 1 FROM "TripRefundRequest" r WHERE r."bookingId" = b."id" AND r."tenantId" = b."tenantId" AND r."status" IN ('REQUESTED', 'QUOTED', 'APPROVED', 'EXECUTING', 'FAILED')))
+        ORDER BY d."startsAt" DESC, d."id" DESC LIMIT ${AUTO_CLOSE_PAGE}`;
+      walking = deps.length === AUTO_CLOSE_PAGE;
       for (const d of deps) {
-        if (stopped(opts)) { out.more = true; break; }
+        if (stopped(opts) || seenC >= AUTO_CLOSE_MAX_ROWS) { out.more = true; walking = false; break; }
+        seenC++;
+        cur = { at: new Date(d.startsAt).toISOString(), id: d.id };
         try {
           const r = await settleCancelledDepartureForJob(d.tenantId, d.unitId, d.id, now);
           out.commissionsEarned += r.earned;
           out.commissionsVoided += r.voided;
+          if (r.skipped.length) {
+            await warnAutoCloseOnce(`autoClose:CANCELLED_COMMISSION:${d.id}@${day}`, `${AUTO_CLOSE_JOB}: ข้ามค่าคอมฯ ของการจองที่ยกเลิก ${r.skipped.length} รายการ (คง PENDING · ต้องตรวจ)`, d.tenantId, { unitId: d.unitId, departureId: d.id, skipped: r.skipped.slice(0, 50) });
+          }
         } catch (e) {
           tally.add(d.tenantId, d.unitId, capCodeOf(e));
         }
       }
     }
-    // ง. เตือน: จบเกิน 72 ชม. ยังไม่ปิด · ขายหลังปิด (วันละครั้งต่อรอบ)
+    // ง. เตือน: จบเกิน 72 ชม. ยังไม่ปิด · ขายหลังปิด (วันละครั้งต่อรอบ · ไม่มีขอบล่าง MN-3 · ใหม่ → เก่า 200 ต่อชนิด)
     if (!stopped(opts)) {
       const overdue = new Date(now.getTime() - CLOSE_OVERDUE_HOURS * 3_600_000).toISOString();
       const warnRows: { id: string; tenantId: string; unitId: string; k: string }[] = await prisma.$queryRaw`
         (SELECT d."id", d."tenantId", d."unitId", 'OVERDUE' AS "k" FROM "TripDeparture" d
-          WHERE d."status" <> 'CANCELLED' AND d."cancelKind" IS NULL AND d."endsAt" <= ${overdue}::timestamp AND d."endsAt" > ${since}::timestamp ${tf("d")}
+          WHERE d."status" <> 'CANCELLED' AND d."cancelKind" IS NULL AND d."endsAt" <= ${overdue}::timestamp ${tf("d")}
             AND NOT EXISTS (SELECT 1 FROM "TripDepartureClose" c WHERE c."departureId" = d."id" AND c."tenantId" = d."tenantId")
             AND EXISTS (SELECT 1 FROM "TripBooking" b WHERE b."departureId" = d."id" AND b."tenantId" = d."tenantId" AND b."status" IN ('CONFIRMED', 'PART_PAID', 'PAID'))
-          ORDER BY d."id" LIMIT ${AUTO_CLOSE_PAGE})
+          ORDER BY d."endsAt" DESC, d."id" LIMIT ${AUTO_CLOSE_PAGE})
         UNION ALL
-        (SELECT DISTINCT c."departureId" AS "id", c."tenantId", c."unitId", 'LATE_SALE' AS "k" FROM "TripDepartureClose" c
-          JOIN "TripBooking" b ON b."departureId" = c."departureId" AND b."tenantId" = c."tenantId" AND b."status" IN ('CONFIRMED', 'PART_PAID', 'PAID')
-          WHERE c."closedAt" > ${since}::timestamp ${tf("c")} ORDER BY c."departureId" LIMIT ${AUTO_CLOSE_PAGE})`;
+        (SELECT c."departureId" AS "id", c."tenantId", c."unitId", 'LATE_SALE' AS "k" FROM "TripDepartureClose" c
+          WHERE EXISTS (SELECT 1 FROM "TripBooking" b WHERE b."departureId" = c."departureId" AND b."tenantId" = c."tenantId" AND b."status" IN ('CONFIRMED', 'PART_PAID', 'PAID')) ${tf("c")}
+          ORDER BY c."closedAt" DESC, c."departureId" LIMIT ${AUTO_CLOSE_PAGE})`;
       for (const w of warnRows) {
         if (stopped(opts)) { out.more = true; break; }
         await warnAutoCloseOnce(`autoClose:${w.k}:${w.id}@${day}`, `${AUTO_CLOSE_JOB}: ${w.k === "OVERDUE" ? "รอบจบเกิน 72 ชม. ยังไม่ปิดทริป" : "มีการจองที่ขายหลังปิดทริป"}`, w.tenantId, { unitId: w.unitId, departureId: w.id, reason: w.k });

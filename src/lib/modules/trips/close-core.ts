@@ -29,21 +29,21 @@ export const CLOSE_OVERDUE_HOURS = 72;
 /** ชื่อผู้กระทำของงานอัตโนมัติ */
 export const AUTO_CLOSE_JOB = "trips.autoClose";
 
-export type CloseOutcome = "TRAVELLED" | "NO_SHOW" | "SKIPPED";
+export type CloseOutcome = "TRAVELLED" | "NO_SHOW";
 export type PlanRowIn = { id: string; status: string; version: number; checkedInPax: number; paidSatang: number; revenueOk: boolean };
 export type PlanRow = PlanRowIn & { outcome: CloseOutcome; reason: string | null };
 
 /**
- * ผลต่อการจอง (ใบ §3 ตาราง · OQ178 · มติ M1): มาอย่างน้อย 1 คน ⇒ เดินทาง · ร้านติ๊ก "ทุกคนเดินทาง" (เฉพาะรอบที่ไม่มีเหตุการณ์เช็กอินเลย) ⇒ เดินทาง ·
- * นอกนั้น ⇒ ไม่มา · เดินทางแต่ snapshot อ่านยอดไม่ได้ ⇒ ข้าม (SNAPSHOT_INVALID · ไม่แตะการจอง)
+ * ผลต่อการจอง (ใบ §3 ตาราง · OQ178 · มติ M1): มาอย่างน้อย 1 คน ⇒ เดินทาง · ร้านติ๊ก "ทุกคนเดินทาง" (เฉพาะรอบที่ไม่มีเหตุการณ์เช็กอินที่มีผล · มติรอบ 6 MJ-2) ⇒ เดินทาง ·
+ * นอกนั้น ⇒ ไม่มา · เดินทางแต่ snapshot อ่านยอดไม่ได้ ⇒ ยังเดินทาง (มติรอบ 4 ข้อ 5 · รอบ 6 MN-1) + reason SNAPSHOT_INVALID =
+ * ข้ามแถวรับรู้และค่าคอมฯ ของการจองนั้น (accountingState คงเดิม · ขึ้นรายการ NEEDS_REVIEW · ซ่อมทีหลังด้วย closeLateBooking)
  */
 export function planRowsOf(rows: readonly PlanRowIn[], o: { allTravelled: boolean }): PlanRow[] {
   return [...rows]
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
     .map((r) => {
       const travelled = r.checkedInPax >= 1 || o.allTravelled;
-      if (travelled && !r.revenueOk) return { ...r, outcome: "SKIPPED" as const, reason: "SNAPSHOT_INVALID" };
-      return { ...r, outcome: travelled ? ("TRAVELLED" as const) : ("NO_SHOW" as const), reason: null };
+      return { ...r, outcome: travelled ? ("TRAVELLED" as const) : ("NO_SHOW" as const), reason: travelled && !r.revenueOk ? "SNAPSHOT_INVALID" : null };
     });
 }
 /**

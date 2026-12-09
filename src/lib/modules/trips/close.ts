@@ -42,6 +42,8 @@ import {
   type PlanRow,
 } from "./close-core";
 import { emitMoney, moneyRowId, type MoneyEvt } from "./money";
+import { remainingReceiptsOf } from "./money-core";
+import { mulDivHalfUp } from "./money-math";
 import { auditTx, lockDeparture, systemGate, type Gate, type TripCtx, type TripOpts } from "./resources";
 import { snapshotValue } from "./snapshot";
 
@@ -60,7 +62,6 @@ const K_X19 = "trips.ops.noShowFixHours";
 const SOLD: readonly string[] = CLOSE_SOLD_STATUSES;
 const OPEN_REFUND: string[] = [...CLOSE_OPEN_REFUND];
 const OPEN_DUE: string[] = ["OPEN", "PARTLY_PAID", "OVERDUE"];
-const AWAIT_WINDOW_DAYS = 90;
 const AWAIT_CAP = 200;
 
 export type CloseFail = { ok: false; code: string; details?: Record<string, unknown>; message: string };
@@ -137,10 +138,11 @@ type BRow = {
   linkId: string | null;
   accountingState: string;
   closedOutAt: Date | null;
+  updatedAt: Date;
   policySnapshot: unknown;
 };
 const B_COLS = Prisma.raw(
-  `"id", "code", "status", "version", "departureId", "checkedInPax", "paidSatang", "refundedSatang", "channel", "collectMode", "agentAccountId", "linkId", "accountingState", "closedOutAt", "policySnapshot"`,
+  `"id", "code", "status", "version", "departureId", "checkedInPax", "paidSatang", "refundedSatang", "channel", "collectMode", "agentAccountId", "linkId", "accountingState", "closedOutAt", "updatedAt", "policySnapshot"`,
 );
 /** การจองที่ขายแล้วของรอบ (เรียง id) · lock = FOR UPDATE (2b) */
 async function soldOf(db: Tx, g: { tenantId: string; unitId: string }, departureId: string, lock: boolean): Promise<BRow[]> {
@@ -153,8 +155,16 @@ async function lockBooking(tx: Tx, g: { tenantId: string; unitId: string }, id: 
   const rows = await tx.$queryRaw<BRow[]>`SELECT ${B_COLS} FROM "TripBooking" WHERE "id" = ${id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} FOR UPDATE`;
   return rows[0] ?? null;
 }
+/**
+ * มติรอบ 6 MJ-2 — "รอบมีเหตุการณ์เช็กอิน" = มีแถว TripCheckinEvent ของรอบที่ result = 'APPLIED' (CHECKIN หรือ UNDO ที่มีผลกับการจอง) ·
+ * ไม่นับ REJECTED / LATE_AFTER_CLOSE / DUPLICATE / NO_EFFECT (สแกนผิด/คำขอขยะจากลิงก์ต้องไม่เปลี่ยนทางปิด) ·
+ * นิยามเดียว (ส่วน SQL นี้) ใช้ทั้ง 3 จุด: งานปิดเอง · ตัวเลือก "ทุกคนเดินทาง" (หน้าตัวอย่าง + closeTrip) · รายการรอปิด (PARTIAL_SCAN)
+ */
+const appliedCheckinSql = (tenantId: Prisma.Sql, departureId: Prisma.Sql): Prisma.Sql =>
+  Prisma.sql`EXISTS (SELECT 1 FROM "TripCheckinEvent" e WHERE e."tenantId" = ${tenantId} AND e."departureId" = ${departureId} AND e."result" = 'APPLIED')`;
 async function hasCheckinEventsOf(db: Tx, tenantId: string, departureId: string): Promise<boolean> {
-  return (await db.$queryRaw<{ x: number }[]>`SELECT 1 AS "x" FROM "TripCheckinEvent" WHERE "tenantId" = ${tenantId} AND "departureId" = ${departureId} LIMIT 1`).length > 0;
+  const r = await db.$queryRaw<{ x: boolean }[]>`SELECT ${appliedCheckinSql(Prisma.sql`${tenantId}`, Prisma.sql`${departureId}`)} AS "x"`;
+  return r[0]?.x === true;
 }
 type RefundRow = { requestId: string; bookingId: string; code: string; status: string; createdAt: Date };
 async function openRefundsOf(db: Tx, g: { tenantId: string; unitId: string }, bookingIds: readonly string[]): Promise<RefundRow[]> {
@@ -166,10 +176,11 @@ async function openRefundsOf(db: Tx, g: { tenantId: string; unitId: string }, bo
     ORDER BY r."createdAt", r."id"`;
 }
 type CloseRow = { id: string; closedAt: Date; closedByKind: string; closedById: string | null; planHash: string; travelledCount: number; noShowCount: number; noShowFixUntil: Date };
-async function closeRowOf(db: Tx, tenantId: string, departureId: string): Promise<CloseRow | null> {
+/** แถวปิดของรอบ — กรองหน่วยด้วย (มติรอบ 6 MN-4: คิวรีดิบไม่ถูก tenantDb กรองหน่วย ⇒ ผลการปิดของหน่วยอื่นต้องไม่รั่ว) */
+async function closeRowOf(db: Tx, g: { tenantId: string; unitId: string }, departureId: string): Promise<CloseRow | null> {
   const rows = await db.$queryRaw<CloseRow[]>`
     SELECT "id", "closedAt", "closedByKind", "closedById", "planHash", "travelledCount", "noShowCount", "noShowFixUntil" FROM "TripDepartureClose"
-    WHERE "tenantId" = ${tenantId} AND "departureId" = ${departureId}`;
+    WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "departureId" = ${departureId}`;
   return rows[0] ?? null;
 }
 /** ช่วงแก้ "ไม่มา" ของการจอง (M2 · มติรอบ 4 ข้อ 6): ปิดพร้อมรอบ ⇒ noShowFixUntil ของแถวปิด · ปิดรายการทีหลัง ⇒ closedOutAt + ความยาวช่วงของแถวปิด */
@@ -215,7 +226,7 @@ function planOf(departureId: string, bookings: readonly BRow[], allTravelled: bo
 
 // ═══════════════ เขียน (ในธุรกรรมของผู้เรียก) ═══════════════
 type CommissionRow = { id: string; agentAccountId: string; settleMode: string; commissionSatang: number; vatSatang: number; clawbackSatang: number };
-type Skipped = { bookingId: string; commissionId: string; reason: string };
+export type Skipped = { bookingId: string; commissionId: string; reason: string };
 /** 2e: ตัดสินคอมฯ PENDING ของการจอง (สถานะหลังการกระทำ = status) แล้วเขียน WHERE status='PENDING' · ไม่ทับ earnedAt ที่มีอยู่ (OQ186 แก้) */
 async function settleCommissionsInTx(tx: Tx, g: Gate, b: BRow, status: string, at: Date, sums: MoneySums | null): Promise<{ earned: number; voided: number; skipped: Skipped[] }> {
   const rows = await tx.$queryRaw<CommissionRow[]>`
@@ -251,14 +262,16 @@ async function settleCommissionsInTx(tx: Tx, g: Gate, b: BRow, status: string, a
       continue;
     }
     if (d.kind === "VOID") {
-      await tx.$queryRaw`UPDATE "AgentCommission" SET "status" = 'VOID', "updatedAt" = now() WHERE "id" = ${c.id} AND "tenantId" = ${g.tenantId} AND "status" = 'PENDING' RETURNING "id"`;
+      const vd = await tx.$queryRaw<{ id: string }[]>`UPDATE "AgentCommission" SET "status" = 'VOID', "updatedAt" = now() WHERE "id" = ${c.id} AND "tenantId" = ${g.tenantId} AND "status" = 'PENDING' RETURNING "id"`;
+      if (vd.length !== 1) abort("STATE_CONFLICT", "INTEGRITY", { commissionId: c.id }); // NIT-1 (ใต้ล็อกการจอง ⇒ ไม่ควรเกิด)
       out.voided++;
       continue;
     }
-    await tx.$queryRaw`
+    const ed = await tx.$queryRaw<{ id: string }[]>`
       UPDATE "AgentCommission" SET "status" = 'EARNED', "earnedSatang" = ${d.earnedSatang}, "earnedVatSatang" = ${d.earnedVatSatang},
         "earnedAt" = COALESCE("earnedAt", CASE WHEN ${rule === "ON_CONFIRM"} THEN "createdAt" ELSE ${at.toISOString()}::timestamp END), "updatedAt" = now()
       WHERE "id" = ${c.id} AND "tenantId" = ${g.tenantId} AND "status" = 'PENDING' RETURNING "id"`;
+    if (ed.length !== 1) abort("STATE_CONFLICT", "INTEGRITY", { commissionId: c.id });
     out.earned++;
   }
   return out;
@@ -274,24 +287,14 @@ async function insertMoneyRowInTx(tx: Tx, g: Gate, r: { bookingId: string; kind:
     ON CONFLICT ("tenantId", "idempotencyKey") DO NOTHING RETURNING "id"`;
   return ins.length === 1;
 }
-/**
- * การจองหนึ่งรายการ → เดินทางแล้ว (ใต้ล็อก 2b ของผู้เรียก · b = แถวที่ล็อก): CAS สถานะ (state.ts ตัดสินผู้กระทำ) → accountingState RECOGNISED →
- * 2d REVENUE_RECOGNISED `trips-rev:<id>` (M1 · tender NONE · receivedAt = at) → 2e คอมฯ → 2h trips.booking.travelled (ครั้งเดียว · คีย์ = การจอง)
- */
-async function travelInTx(tx: Tx, u: Unit, b: BRow, at: Date, o: { closedOutAt?: Date } = {}): Promise<{ skipped: Skipped[] }> {
-  const rev = revenueOfSnapshot(b.policySnapshot);
-  if (!rev) return abort("STATE_CONFLICT", "SNAPSHOT_INVALID", { bookingId: b.id });
-  const tr = await transitionBookingInTx(tx, sellCtxOf(u, at), { bookingId: b.id, from: b.status, to: "TRAVELLED", expectedVersion: Number(b.version) });
-  if (!tr.ok) abort(tr.code);
-  const iso = at.toISOString();
-  await tx.$queryRaw`
-    UPDATE "TripBooking" SET "accountingState" = 'RECOGNISED', "closedOutAt" = COALESCE(${o.closedOutAt ? o.closedOutAt.toISOString() : null}::timestamp, "closedOutAt"), "updatedAt" = ${iso}::timestamp
-    WHERE "id" = ${b.id} AND "tenantId" = ${u.g.tenantId} AND "unitId" = ${u.g.unitId} AND "status" = 'TRAVELLED' RETURNING "id"`;
-  if (!(await insertMoneyRowInTx(tx, u.g, { bookingId: b.id, kind: "REVENUE_RECOGNISED", amountSatang: rev.amountSatang, vatSatang: rev.vatSatang, tender: "NONE", key: `trips-rev:${b.id}`, refEventId: null, at }))) {
-    abort("STATE_CONFLICT", "INTEGRITY", { bookingId: b.id });
-  }
-  const sums = await moneySumsOf(tx, u.g.tenantId, b.id);
-  const cm = await settleCommissionsInTx(tx, u.g, b, "TRAVELLED", at, sums);
+/** คอมฯ PENDING ของการจองเป็นรายการ "ข้าม" (ใช้เมื่อข้อมูลราคาอ่านไม่ได้ · ไม่เขียนคอมฯ) */
+async function pendingAsSkipped(tx: Tx, g: Gate, bookingId: string, reason: string): Promise<Skipped[]> {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "AgentCommission" WHERE "tenantId" = ${g.tenantId} AND "bookingKind" = 'TRIP' AND "bookingId" = ${bookingId} AND "status" = 'PENDING' ORDER BY "id"`;
+  return rows.map((r) => ({ bookingId, commissionId: r.id, reason }));
+}
+/** 2h trips.booking.travelled (ครั้งเดียวต่อการจอง · คีย์ outbox = การจอง · ซ้ำ = ข้าม) */
+async function emitTravelledInTx(tx: Tx, u: Unit, b: BRow, sums: MoneySums): Promise<void> {
   const evt: MoneyEvt = {
     type: "trips.booking.travelled",
     key: b.id,
@@ -306,7 +309,41 @@ async function travelInTx(tx: Tx, u: Unit, b: BRow, at: Date, o: { closedOutAt?:
     },
   };
   await emitMoney(tx, u.g, [evt]);
+}
+/**
+ * ส่วนเงินของ "เดินทางแล้ว" (ใต้ล็อก 2b ของผู้เรียก · การจองเป็น TRAVELLED แล้ว · accountingState ยังไม่ RECOGNISED):
+ * accountingState RECOGNISED (CAS) → 2d REVENUE_RECOGNISED `trips-rev:<id>` (M1 · tender NONE · receivedAt = at) → 2e คอมฯ → 2h event
+ * ใช้ทั้งทางปิดปกติและทางซ่อม (closeLateBooking · มติรอบ 6 MN-1) · คีย์เดิม ⇒ ไม่เกิดซ้ำ
+ */
+async function recogniseTravelInTx(tx: Tx, u: Unit, b: BRow, rev: { amountSatang: number; vatSatang: number }, at: Date): Promise<{ skipped: Skipped[] }> {
+  const iso = at.toISOString();
+  const st = await tx.$queryRaw<{ id: string }[]>`
+    UPDATE "TripBooking" SET "accountingState" = 'RECOGNISED', "updatedAt" = GREATEST("updatedAt", ${iso}::timestamp)
+    WHERE "id" = ${b.id} AND "tenantId" = ${u.g.tenantId} AND "unitId" = ${u.g.unitId} AND "status" = 'TRAVELLED' AND "accountingState" <> 'RECOGNISED' RETURNING "id"`;
+  if (st.length !== 1) abort("STATE_CONFLICT", "INTEGRITY", { bookingId: b.id });
+  if (!(await insertMoneyRowInTx(tx, u.g, { bookingId: b.id, kind: "REVENUE_RECOGNISED", amountSatang: rev.amountSatang, vatSatang: rev.vatSatang, tender: "NONE", key: `trips-rev:${b.id}`, refEventId: null, at }))) {
+    abort("STATE_CONFLICT", "INTEGRITY", { bookingId: b.id });
+  }
+  const sums = await moneySumsOf(tx, u.g.tenantId, b.id);
+  const cm = await settleCommissionsInTx(tx, u.g, b, "TRAVELLED", at, sums);
+  await emitTravelledInTx(tx, u, b, sums);
   return { skipped: cm.skipped };
+}
+/**
+ * การจองหนึ่งรายการ → เดินทางแล้ว (ใต้ล็อก 2b ของผู้เรียก · b = แถวที่ล็อก): CAS สถานะ (state.ts ตัดสินผู้กระทำ) → ส่วนเงิน (recogniseTravelInTx) ·
+ * มติรอบ 4 ข้อ 5 / รอบ 6 MN-1: snapshot อ่านยอดไม่ได้ ⇒ สถานะยังเปลี่ยน · ข้ามแถวรับรู้และค่าคอมฯ (accountingState คงเดิม · คอมฯ PENDING) ·
+ * event travelled ยังยิง (สถานะจริง) · ขึ้นรายการ NEEDS_REVIEW · ซ่อมทีหลังด้วย closeLateBooking (TRAVELLED → เขียนส่วนเงินที่ขาด)
+ */
+async function travelInTx(tx: Tx, u: Unit, b: BRow, at: Date, o: { closedOutAt?: Date } = {}): Promise<{ skipped: Skipped[] }> {
+  const tr = await transitionBookingInTx(tx, sellCtxOf(u, at), { bookingId: b.id, from: b.status, to: "TRAVELLED", expectedVersion: Number(b.version) });
+  if (!tr.ok) abort(tr.code);
+  if (o.closedOutAt) {
+    await tx.$queryRaw`UPDATE "TripBooking" SET "closedOutAt" = ${o.closedOutAt.toISOString()}::timestamp WHERE "id" = ${b.id} AND "tenantId" = ${u.g.tenantId} AND "status" = 'TRAVELLED' RETURNING "id"`;
+  }
+  const rev = revenueOfSnapshot(b.policySnapshot);
+  if (rev) return recogniseTravelInTx(tx, u, b, rev, at);
+  await emitTravelledInTx(tx, u, b, await moneySumsOf(tx, u.g.tenantId, b.id));
+  return { skipped: await pendingAsSkipped(tx, u.g, b.id, "SNAPSHOT_INVALID") };
 }
 async function noShowInTx(tx: Tx, u: Unit, b: BRow, at: Date, o: { closedOutAt?: Date } = {}): Promise<void> {
   const tr = await transitionBookingInTx(tx, sellCtxOf(u, at), { bookingId: b.id, from: b.status, to: "NO_SHOW", expectedVersion: Number(b.version) });
@@ -315,15 +352,20 @@ async function noShowInTx(tx: Tx, u: Unit, b: BRow, at: Date, o: { closedOutAt?:
     await tx.$queryRaw`UPDATE "TripBooking" SET "closedOutAt" = ${o.closedOutAt.toISOString()}::timestamp WHERE "id" = ${b.id} AND "tenantId" = ${u.g.tenantId} AND "status" = 'NO_SHOW' RETURNING "id"`;
   }
 }
-/** OQ184 · M8(3): คอมฯ PENDING ของการจองที่ยกเลิกแล้วในรอบ (ยอดที่มีผล > 0 ⇒ EARNED · = 0 ⇒ VOID) — ข้ามการจองที่ยังมีคำขอคืนเงินเปิด */
+/**
+ * OQ184 · M8(3) · มติรอบ 6 MJ-1/MN-6: คอมฯ PENDING ของการจองที่ยกเลิกแล้วในรอบ (ยอดที่มีผล > 0 ⇒ EARNED · = 0 ⇒ VOID · สูตร earnedOf เดิม) ·
+ * ผู้เรียกถือล็อกรอบ (1a) แล้ว ⇒ 2b ล็อกการจองที่ยกเลิก FOR UPDATE เรียง id ก่อนอ่านยอดเงิน · คำขอคืนเงินเปิดตรวจใต้ล็อก (มี ⇒ ข้ามการจองนั้น ไว้รอบงานถัดไป)
+ */
 async function settleCancelledCommissionsInTx(tx: Tx, g: Gate, departureId: string, at: Date): Promise<{ earned: number; voided: number; skipped: Skipped[] }> {
-  const bs = await tx.$queryRaw<BRow[]>`
+  const locked = await tx.$queryRaw<BRow[]>`
     SELECT ${B_COLS} FROM "TripBooking" b WHERE b."departureId" = ${departureId} AND b."tenantId" = ${g.tenantId} AND b."unitId" = ${g.unitId} AND b."status" = 'CANCELLED'
       AND EXISTS (SELECT 1 FROM "AgentCommission" c WHERE c."tenantId" = b."tenantId" AND c."bookingKind" = 'TRIP' AND c."bookingId" = b."id" AND c."status" = 'PENDING')
-      AND NOT EXISTS (SELECT 1 FROM "TripRefundRequest" r WHERE r."bookingId" = b."id" AND r."tenantId" = b."tenantId" AND r."status" = ANY(${OPEN_REFUND}::text[]))
-    ORDER BY b."id"`;
+    ORDER BY b."id" FOR UPDATE OF b`;
   const out = { earned: 0, voided: 0, skipped: [] as Skipped[] };
-  for (const b of bs) {
+  if (!locked.length) return out;
+  const blocked = new Set((await openRefundsOf(tx, g, locked.map((b) => b.id))).map((r) => r.bookingId));
+  for (const b of locked) {
+    if (blocked.has(b.id) || b.status !== "CANCELLED") continue;
     const r = await settleCommissionsInTx(tx, g, b, "CANCELLED", at, null);
     out.earned += r.earned;
     out.voided += r.voided;
@@ -355,7 +397,7 @@ async function closeCoreTx(tx: Tx, u: Unit, v: CoreIn): Promise<{ value: CloseVa
   // 1a รอบ (FOR UPDATE · เช็กอินที่ถือ FOR SHARE ต้องจบก่อน · เช็กอินใหม่รอจนเรา commit แล้วเห็นแถวปิด)
   const dep = await lockDeparture(tx, g, v.departureId);
   if (!dep) return abort("NOT_FOUND");
-  const prior = await closeRowOf(tx, g.tenantId, dep.id);
+  const prior = await closeRowOf(tx, g, dep.id);
   if (prior) {
     if (await idemAuditOf(tx, g.tenantId, "trips.trip.close", dep.id, v.keyHash)) return { value: valueOfRow(dep.id, prior, true), skipped: [] };
     return abort("STATE_CONFLICT", "ALREADY_CLOSED", { first: valueOfRow(dep.id, prior, true) });
@@ -394,7 +436,7 @@ async function closeCoreTx(tx: Tx, u: Unit, v: CoreIn): Promise<{ value: CloseVa
   const cx = await settleCancelledCommissionsInTx(tx, g, dep.id, v.now);
   skipped.push(...cx.skipped);
   const row: CloseRow = { id: ins[0]?.id ?? "", closedAt: v.now, closedByKind: u.actor.kind, closedById: u.actor.kind === "STAFF" ? u.actor.userId : null, planHash: plan.hash, travelledCount: travels.length, noShowCount: noShows.length, noShowFixUntil: fixUntil };
-  const skippedRows = plan.rows.filter((r) => r.outcome === "SKIPPED");
+  const skippedRows = plan.rows.filter((r) => r.reason === "SNAPSHOT_INVALID");
   await auditTx(tx, g, "trips.trip.close", "TripDeparture", dep.id, {
     closedByKind: u.actor.kind,
     planHash: plan.hash,
@@ -421,7 +463,8 @@ export type ClosePreviewBooking = {
   agency: boolean;
   seats: number;
   checkedInPax: number;
-  outcome: "TRAVELLED" | "NO_SHOW" | "SKIPPED";
+  outcome: "TRAVELLED" | "NO_SHOW";
+  /** SNAPSHOT_INVALID = เดินทางแล้วแต่ข้อมูลราคาอ่านไม่ได้ ⇒ ไม่มีแถวรับรู้/คอมฯ ตอนปิด (ต้องดู · ซ่อมด้วย closeLateBooking) */
   reason: string | null;
   outstandingSatang: number | null;
   /** เก็บแทนของคนที่ไม่มา (การจองไม่มาทั้งใบ = เก็บแทนที่รับแล้ว/ของ snapshot ถ้าเอเจนซี่เก็บ · มาบางคน = ประมาณตามที่นั่ง) · MINOR 5 */
@@ -468,7 +511,7 @@ export async function previewTripClose(ctx: TripCtx, input: unknown, opts?: Trip
   const [sold, hasEvents, closed, unfinished, fixHours, crew] = await Promise.all([
     soldOf(db, g, dep.id, false),
     hasCheckinEventsOf(db, g.tenantId, dep.id),
-    closeRowOf(db, g.tenantId, dep.id),
+    closeRowOf(db, g, dep.id),
     db.$queryRaw<{ bookingId: string; code: string; status: string }[]>`
       SELECT "id" AS "bookingId", "code", "status" FROM "TripBooking" WHERE "departureId" = ${dep.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}
         AND "status" = ANY(${[...CLOSE_UNFINISHED_STATUSES]}::text[]) ORDER BY "id" LIMIT 200`,
@@ -502,7 +545,7 @@ export async function previewTripClose(ctx: TripCtx, input: unknown, opts?: Trip
     const sums = await moneySumsOf(db, g.tenantId, b.id);
     const ptPaid = agentCollect ? (tot?.passThroughSatang ?? 0) : Math.max(0, sums.rcvPt - sums.rfdPt);
     const pax = Number(b.checkedInPax);
-    const noShowPt = r.outcome === "NO_SHOW" ? ptPaid : r.outcome === "TRAVELLED" && seats > 0 && pax < seats && tot ? Math.round((tot.passThroughSatang * (seats - pax)) / seats) : 0;
+    const noShowPt = r.outcome === "NO_SHOW" ? ptPaid : r.outcome === "TRAVELLED" && seats > 0 && pax < seats && tot ? mulDivHalfUp(tot.passThroughSatang, seats - pax, seats) : 0; // NIT-3
     const mine = comms.filter((c) => c.bookingId === b.id);
     bookings.push({
       bookingId: b.id,
@@ -517,7 +560,7 @@ export async function previewTripClose(ctx: TripCtx, input: unknown, opts?: Trip
       outstandingSatang: canView && tot && !agentCollect ? Math.max(0, tot.payableSatang - Number(b.paidSatang)) : null,
       noShowPassThroughSatang: noShowPt,
       commissions: mine.map((c) => {
-        if (r.outcome !== "TRAVELLED" || !tot) return { agentAccountId: c.agentAccountId, settleMode: c.settleMode, earnedSatang: null, status: r.outcome === "NO_SHOW" ? ("LATER" as const) : ("SKIP" as const) };
+        if (r.outcome !== "TRAVELLED" || !tot || r.reason === "SNAPSHOT_INVALID") return { agentAccountId: c.agentAccountId, settleMode: c.settleMode, earnedSatang: null, status: r.outcome === "NO_SHOW" ? ("LATER" as const) : ("SKIP" as const) };
         const d = earnedOf({
           settleMode: c.settleMode, commissionSatang: Number(c.commissionSatang), vatSatang: Number(c.vatSatang), clawbackSatang: Number(c.clawbackSatang), agentAccountId: c.agentAccountId,
           bookingStatus: "TRAVELLED", bookingAgentAccountId: b.agentAccountId, linkId: b.linkId, payableSatang: tot.payableSatang, passThroughSatang: tot.passThroughSatang,
@@ -547,7 +590,7 @@ export async function previewTripClose(ctx: TripCtx, input: unknown, opts?: Trip
         : null,
       noShowFixUntilIfClosedNow: new Date(now.getTime() + fixHours * HOUR).toISOString(),
       vatRegistered,
-      counts: { travelled: plan.rows.filter((r) => r.outcome === "TRAVELLED").length, noShow: plan.rows.filter((r) => r.outcome === "NO_SHOW").length, skipped: plan.rows.filter((r) => r.outcome === "SKIPPED").length },
+      counts: { travelled: plan.rows.filter((r) => r.outcome === "TRAVELLED").length, noShow: plan.rows.filter((r) => r.outcome === "NO_SHOW").length, skipped: plan.rows.filter((r) => r.reason === "SNAPSHOT_INVALID").length },
       bookings,
       crewReport: cr
         ? { createdAt: new Date(cr.createdAt).toISOString(), bookingsCheckedIn: Number(cr.bookingsCheckedIn), bookingsNotCheckedIn: Number(cr.bookingsNotCheckedIn), paxCheckedIn: Number(cr.paxCheckedIn), paxExpected: Number(cr.paxExpected), incident: cr.incident, equipment: cr.equipment }
@@ -594,7 +637,7 @@ export async function closeTrip(ctx: TripCtx, input: unknown, opts?: TripOpts): 
   const db = tenantDb({ tenantId: g.tenantId, unitId: g.unitId }) as unknown as Tx;
   const keyHash = sha256hex(`tripclose:${g.unitId}:${v.departureId}:${v.idempotencyKey}`);
   // ทางเร็วนอก tx (ตัดสินจริงใต้ล็อกซ้ำ)
-  const prior = await closeRowOf(db, g.tenantId, v.departureId);
+  const prior = await closeRowOf(db, g, v.departureId);
   if (prior) {
     if (await idemAuditOf(db, g.tenantId, "trips.trip.close", v.departureId, keyHash)) return { ok: true, value: valueOfRow(v.departureId, prior, true) };
     return fail("STATE_CONFLICT", "ALREADY_CLOSED", { first: valueOfRow(v.departureId, prior, true) });
@@ -632,7 +675,7 @@ export async function confirmNoShowFix(ctx: TripCtx, input: unknown, opts?: Trip
     if (!b) return abort("NOT_FOUND");
     if (await idemAuditOf(tx, g.tenantId, "trips.booking.no_show_fix", b.id, keyHash)) return { value: { bookingId: b.id, status: "TRAVELLED", replayed: true }, skipped: [] };
     if (b.status !== "NO_SHOW") return abort("STATE_CONFLICT", "NOT_NO_SHOW");
-    const row = await closeRowOf(tx, g.tenantId, b.departureId);
+    const row = await closeRowOf(tx, g, b.departureId);
     if (!row) return abort("STATE_CONFLICT", "NOT_CLOSED");
     const until = fixUntilOf(row, b.closedOutAt);
     if (b.accountingState === "RECOGNISED" || now.getTime() >= until.getTime()) return abort("STATE_CONFLICT", "FIX_WINDOW_PASSED", { fixUntil: until.toISOString() });
@@ -651,6 +694,8 @@ export type LateCloseValue = { bookingId: string; outcome: "TRAVELLED" | "NO_SHO
 /**
  * การจอง CONFIRMED/PART_PAID/PAID ของรอบที่ปิดแล้ว ⇒ ปิดทีละรายการด้วยกติกาเงินเดียวกับ §3 (สิทธิ์ trips.trip.close) ·
  * closedOutAt = now · ไม่มา ⇒ ช่วงแก้ของการจองนี้ = closedOutAt + ความยาวช่วงของแถวปิด (D8 · คืน noShowFixUntil) · รอบยังไม่ปิด ⇒ NOT_CLOSED
+ * ทางซ่อม (มติรอบ 6 MN-1): การจอง TRAVELLED ที่ยังไม่ RECOGNISED (ข้อมูลราคาอ่านไม่ได้ตอนปิด) + outcome TRAVELLED ⇒ เขียนส่วนเงินที่ขาด
+ * (แถวรับรู้ `trips-rev:<id>` · คอมฯ · คีย์เดิม · ไม่เปลี่ยนสถานะ/closedOutAt) · ยังอ่านไม่ได้ ⇒ SNAPSHOT_INVALID
  */
 export async function closeLateBooking(ctx: TripCtx, input: unknown, opts?: TripOpts): Promise<{ ok: true; value: LateCloseValue } | CloseFail> {
   const u = await staffUnit(ctx, isRec(input) ? input.unitId : undefined, [P_CLOSE]);
@@ -681,8 +726,19 @@ export async function closeLateBooking(ctx: TripCtx, input: unknown, opts?: Trip
     if (!b || b.departureId !== dep.id) return abort("STATE_CONFLICT");
     const again = await idemAuditOf(tx, g.tenantId, "trips.booking.close_late", b.id, keyHash);
     if (again) return { value: replay(again), skipped: [] };
-    const row = await closeRowOf(tx, g.tenantId, dep.id);
+    const row = await closeRowOf(tx, g, dep.id);
     if (!row) return abort("STATE_CONFLICT", "NOT_CLOSED");
+    if (b.status === "TRAVELLED" && b.accountingState !== "RECOGNISED") {
+      if (v.outcome !== "TRAVELLED") return abort("STATE_CONFLICT", "NOT_SOLD");
+      const rev = revenueOfSnapshot(b.policySnapshot);
+      if (!rev) return abort("STATE_CONFLICT", "SNAPSHOT_INVALID", { bookingId: b.id });
+      // เวลาของแถวเงิน/earnedAt = เวลาปิดของการจองนี้ (มติรอบ 4: receivedAt ของแถวรับรู้ = closedAt) ไม่ใช่เวลาซ่อม
+      const closedAtOfBooking = new Date(b.closedOutAt ?? row.closedAt);
+      const t = await recogniseTravelInTx(tx, u, b, rev, closedAtOfBooking);
+      const outAt = closedAtOfBooking.toISOString();
+      await auditTx(tx, g, "trips.booking.close_late", "TripBooking", b.id, { outcome: "TRAVELLED", repair: true, departureId: dep.id, closedOutAt: outAt, noShowFixUntil: null, idemKeyHash: keyHash }, { status: b.status, accountingState: b.accountingState, version: Number(b.version) });
+      return { value: { bookingId: b.id, outcome: "TRAVELLED", closedOutAt: outAt, noShowFixUntil: null, replayed: false }, skipped: t.skipped };
+    }
     if (!SOLD.includes(b.status)) return abort("STATE_CONFLICT", "NOT_SOLD");
     if ((await openRefundsOf(tx, g, [b.id])).length) return abort("STATE_CONFLICT", "OPEN_REFUND", { bookingIds: [b.id] });
     let skipped: Skipped[] = [];
@@ -716,11 +772,22 @@ export type AwaitingItem = {
   bookings: Partial<Record<AwaitingReason, string[]>>;
 };
 const awaitingInput = z.strictObject({ unitId: ID });
-/** รายการของหน่วย (สิทธิ์ trips.trip.close หรือ trips.departure.view) · รอบที่จบภายใน 90 วันล่าสุด · ≤ 200 รอบต่อชนิด */
+/** งานสรุปไม่มาที่ถูกข้าม (มติรอบ 6 MN-2) — audit ต่อการจองต่อสถานะแถว (version + updatedAt) · งานไม่หยิบซ้ำ · รายการรอปิดขึ้น NEEDS_REVIEW */
+export const SETTLE_BLOCKED_ACTION = "trips.booking.no_show_settle_blocked";
+/**
+ * รายการของหน่วย (สิทธิ์ trips.trip.close หรือ trips.departure.view) · มติรอบ 6 MN-3: ไม่มีขอบล่างของเวลา (รอบที่ค้างนานไม่หายเงียบ) ·
+ * เพดาน 200 รอบต่อชนิด เรียงใหม่ → เก่า · ปิดแล้ว = เฉพาะรอบที่ยังมีเรื่องต้องดู ·
+ * NEEDS_REVIEW = คอมฯ ค้าง PENDING หลังรับรู้ · เดินทางแล้วแต่ยังไม่มีส่วนเงิน (MN-1) · สรุปไม่มาถูกข้าม (MN-2) · การจอง EXPIRED ที่คอมฯ ค้างเมื่อพ้น startsAt (MN-8 · ไม่ VOID) ·
+ * NIT-7: ทางสำรองสิทธิ์ trips.departure.view ไม่เห็นรหัสการจองของเหตุเงิน (OWED_AFTER_TRAVEL)
+ */
 export async function listTripsAwaitingClose(ctx: TripCtx, input: unknown, opts?: TripOpts): Promise<{ ok: true; value: { items: AwaitingItem[] } } | CloseFail> {
   const unitId = isRec(input) ? input.unitId : undefined;
   let u = await staffUnit(ctx, unitId, [P_CLOSE]);
-  if (isFailOf(u) && u.code === "FORBIDDEN") u = await staffUnit(ctx, unitId, [P_VIEW_DEP]);
+  let canViewMoney = true;
+  if (isFailOf(u) && u.code === "FORBIDDEN") {
+    u = await staffUnit(ctx, unitId, [P_VIEW_DEP]);
+    canViewMoney = !isFailOf(u) && !isFailOf(await gateAll(ctx, unitId, [P_VIEW_DEP, P_VIEW_BOOKING]));
+  }
   if (isFailOf(u)) return u;
   const p = awaitingInput.safeParse(input);
   if (!p.success) return fail("VALIDATION", undefined, { fields: fieldsOf(p.error) });
@@ -729,44 +796,61 @@ export async function listTripsAwaitingClose(ctx: TripCtx, input: unknown, opts?
   const g = u.g;
   const db = tenantDb({ tenantId: g.tenantId, unitId: g.unitId }) as unknown as Tx;
   const iso = now.toISOString();
-  const since = new Date(now.getTime() - AWAIT_WINDOW_DAYS * 24 * HOUR).toISOString();
   const sold = SOLD as string[];
   // ก. รอบที่จบแล้วยังไม่ปิด (มีการจองที่ขายแล้ว)
   const open = await db.$queryRaw<{ id: string; localDate: string; startsAt: Date; endsAt: Date; zero: number; scanned: boolean; refund: boolean }[]>`
     SELECT d."id", to_char(d."localDate", 'YYYY-MM-DD') AS "localDate", d."startsAt", d."endsAt",
       (SELECT count(*)::int FROM "TripBooking" b WHERE b."departureId" = d."id" AND b."tenantId" = d."tenantId" AND b."status" = ANY(${sold}::text[]) AND b."checkedInPax" = 0) AS "zero",
-      EXISTS (SELECT 1 FROM "TripCheckinEvent" e WHERE e."departureId" = d."id" AND e."tenantId" = d."tenantId") AS "scanned",
+      ${appliedCheckinSql(Prisma.sql`d."tenantId"`, Prisma.sql`d."id"`)} AS "scanned",
       EXISTS (SELECT 1 FROM "TripRefundRequest" r JOIN "TripBooking" b ON b."id" = r."bookingId" AND b."tenantId" = r."tenantId"
         WHERE b."departureId" = d."id" AND r."tenantId" = d."tenantId" AND r."status" = ANY(${OPEN_REFUND}::text[])) AS "refund"
     FROM "TripDeparture" d
     WHERE d."tenantId" = ${g.tenantId} AND d."unitId" = ${g.unitId} AND d."status" <> 'CANCELLED' AND d."cancelKind" IS NULL
-      AND d."endsAt" <= ${iso}::timestamp AND d."endsAt" > ${since}::timestamp
+      AND d."endsAt" <= ${iso}::timestamp
       AND NOT EXISTS (SELECT 1 FROM "TripDepartureClose" c WHERE c."departureId" = d."id" AND c."tenantId" = d."tenantId")
       AND EXISTS (SELECT 1 FROM "TripBooking" b WHERE b."departureId" = d."id" AND b."tenantId" = d."tenantId" AND b."status" = ANY(${sold}::text[]))
     ORDER BY d."endsAt" DESC, d."id" LIMIT ${AWAIT_CAP}`;
   const items: AwaitingItem[] = [];
+  const byDep = new Map<string, AwaitingItem>();
   for (const d of open) {
     const reasons: AwaitingReason[] = [];
     if (new Date(d.endsAt).getTime() + CLOSE_OVERDUE_HOURS * HOUR <= now.getTime()) reasons.push("OVERDUE");
     if (d.scanned && Number(d.zero) > 0) reasons.push("PARTIAL_SCAN");
     if (d.refund) reasons.push("OPEN_REFUND");
     if (!reasons.length) reasons.push("UNSCANNED");
-    items.push({ departureId: d.id, localDate: d.localDate, startsAt: new Date(d.startsAt).toISOString(), endsAt: new Date(d.endsAt).toISOString(), closedAt: null, noShowFixUntil: null, reasons, bookings: {} });
+    const it: AwaitingItem = { departureId: d.id, localDate: d.localDate, startsAt: new Date(d.startsAt).toISOString(), endsAt: new Date(d.endsAt).toISOString(), closedAt: null, noShowFixUntil: null, reasons, bookings: {} };
+    items.push(it);
+    byDep.set(d.id, it);
   }
-  // ข. รอบที่ปิดแล้วที่ยังมีเรื่องต้องดู
-  const rows = await db.$queryRaw<{ departureId: string; localDate: string; startsAt: Date; endsAt: Date; closedAt: Date; noShowFixUntil: Date; bookingId: string; reason: AwaitingReason }[]>`
-    WITH c AS (
-      SELECT c."departureId", c."closedAt", c."noShowFixUntil" FROM "TripDepartureClose" c
-      WHERE c."tenantId" = ${g.tenantId} AND c."unitId" = ${g.unitId} AND c."closedAt" > ${since}::timestamp ORDER BY c."closedAt" DESC LIMIT ${AWAIT_CAP}
-    ), x AS (
-      SELECT b."departureId", b."id" AS "bookingId",
+  type BkReasonRow = { departureId: string; localDate: string; startsAt: Date; endsAt: Date; closedAt: Date | null; noShowFixUntil: Date | null; bookingId: string; reason: AwaitingReason };
+  const add = (r: BkReasonRow) => {
+    let it = byDep.get(r.departureId);
+    if (!it) {
+      it = {
+        departureId: r.departureId, localDate: r.localDate, startsAt: new Date(r.startsAt).toISOString(), endsAt: new Date(r.endsAt).toISOString(),
+        closedAt: r.closedAt ? new Date(r.closedAt).toISOString() : null, noShowFixUntil: r.noShowFixUntil ? new Date(r.noShowFixUntil).toISOString() : null, reasons: [], bookings: {},
+      };
+      byDep.set(r.departureId, it);
+      items.push(it);
+    }
+    if (!it.reasons.includes(r.reason)) it.reasons.push(r.reason);
+    if (r.reason === "OWED_AFTER_TRAVEL" && !canViewMoney) return;
+    (it.bookings[r.reason] ??= []).push(r.bookingId);
+  };
+  // ข. รอบที่ปิดแล้วที่ยังมีเรื่องต้องดู (ไม่มีขอบเวลา · 200 รอบล่าสุดที่มีเรื่อง)
+  const rows = await db.$queryRaw<BkReasonRow[]>`
+    WITH x AS (
+      SELECT b."departureId", b."id" AS "bookingId", c."closedAt",
         CASE
           WHEN b."status" = ANY(${sold}::text[]) THEN 'LATE_SALE'
           WHEN b."status" = 'NO_SHOW' AND b."accountingState" <> 'RECOGNISED'
             AND (CASE WHEN b."closedOutAt" IS NULL THEN c."noShowFixUntil" ELSE b."closedOutAt" + (c."noShowFixUntil" - c."closedAt") END) > ${iso}::timestamp
             AND EXISTS (SELECT 1 FROM "TripCheckinEvent" e WHERE e."bookingId" = b."id" AND e."tenantId" = b."tenantId" AND e."result" = 'LATE_AFTER_CLOSE') THEN 'LATE_CHECKIN'
-          WHEN b."status" IN ('TRAVELLED', 'NO_SHOW') AND b."accountingState" = 'RECOGNISED'
-            AND EXISTS (SELECT 1 FROM "AgentCommission" m WHERE m."tenantId" = b."tenantId" AND m."bookingKind" = 'TRIP' AND m."bookingId" = b."id" AND m."status" = 'PENDING') THEN 'NEEDS_REVIEW'
+          WHEN (b."status" = 'TRAVELLED' AND b."accountingState" <> 'RECOGNISED')
+            OR (b."status" = 'NO_SHOW' AND b."accountingState" <> 'RECOGNISED'
+              AND EXISTS (SELECT 1 FROM "AuditLog" a WHERE a."action" = ${SETTLE_BLOCKED_ACTION} AND a."tenantId" = b."tenantId" AND a."targetId" = b."id"))
+            OR (b."status" IN ('TRAVELLED', 'NO_SHOW') AND b."accountingState" = 'RECOGNISED'
+              AND EXISTS (SELECT 1 FROM "AgentCommission" m WHERE m."tenantId" = b."tenantId" AND m."bookingKind" = 'TRIP' AND m."bookingId" = b."id" AND m."status" = 'PENDING')) THEN 'NEEDS_REVIEW'
           WHEN b."status" = 'TRAVELLED' AND b."collectMode" <> 'AGENT'
             AND EXISTS (SELECT 1 FROM "TripPaymentDue" q WHERE q."bookingId" = b."id" AND q."tenantId" = b."tenantId" AND q."status" = ANY(${OPEN_DUE}::text[])) THEN 'OWED_AFTER_TRAVEL'
           WHEN b."status" = 'NO_SHOW' AND b."accountingState" = 'RECOGNISED' AND (
@@ -775,45 +859,50 @@ export async function listTripsAwaitingClose(ctx: TripCtx, input: unknown, opts?
               FROM "TripMoneyEvent" e WHERE e."bookingId" = b."id" AND e."tenantId" = b."tenantId") > 0)) THEN 'PASS_THROUGH_TO_RETURN'
           ELSE NULL
         END AS "reason"
-      FROM c JOIN "TripBooking" b ON b."departureId" = c."departureId" AND b."tenantId" = ${g.tenantId} AND b."unitId" = ${g.unitId}
-      WHERE b."status" IN ('CONFIRMED', 'PART_PAID', 'PAID', 'TRAVELLED', 'NO_SHOW')
+      FROM "TripDepartureClose" c JOIN "TripBooking" b ON b."departureId" = c."departureId" AND b."tenantId" = c."tenantId" AND b."unitId" = ${g.unitId}
+      WHERE c."tenantId" = ${g.tenantId} AND c."unitId" = ${g.unitId} AND b."status" IN ('CONFIRMED', 'PART_PAID', 'PAID', 'TRAVELLED', 'NO_SHOW')
+    ), deps AS (
+      SELECT x."departureId", max(x."closedAt") AS "closedAt" FROM x WHERE x."reason" IS NOT NULL GROUP BY x."departureId" ORDER BY 2 DESC, 1 LIMIT ${AWAIT_CAP}
     )
     SELECT x."departureId", to_char(d."localDate", 'YYYY-MM-DD') AS "localDate", d."startsAt", d."endsAt", c."closedAt", c."noShowFixUntil", x."bookingId", x."reason"
-    FROM x JOIN c ON c."departureId" = x."departureId" JOIN "TripDeparture" d ON d."id" = x."departureId" AND d."tenantId" = ${g.tenantId}
+    FROM x JOIN deps ON deps."departureId" = x."departureId"
+      JOIN "TripDepartureClose" c ON c."departureId" = x."departureId" AND c."tenantId" = ${g.tenantId} AND c."unitId" = ${g.unitId}
+      JOIN "TripDeparture" d ON d."id" = x."departureId" AND d."tenantId" = ${g.tenantId}
     WHERE x."reason" IS NOT NULL ORDER BY c."closedAt" DESC, x."departureId", x."bookingId"`;
-  const byDep = new Map<string, AwaitingItem>();
-  for (const r of rows) {
-    let it = byDep.get(r.departureId);
-    if (!it) {
-      it = { departureId: r.departureId, localDate: r.localDate, startsAt: new Date(r.startsAt).toISOString(), endsAt: new Date(r.endsAt).toISOString(), closedAt: new Date(r.closedAt).toISOString(), noShowFixUntil: new Date(r.noShowFixUntil).toISOString(), reasons: [], bookings: {} };
-      byDep.set(r.departureId, it);
-      items.push(it);
-    }
-    if (!it.reasons.includes(r.reason)) it.reasons.push(r.reason);
-    (it.bookings[r.reason] ??= []).push(r.bookingId);
-  }
+  for (const r of rows) add(r);
+  // ค. MN-8: การจอง EXPIRED ที่คอมฯ ยังค้าง PENDING เมื่อรอบพ้น startsAt (ไม่ VOID — จ่ายช้าฟื้นได้) ⇒ ต้องดู (รอบปิดแล้วหรือยังก็ได้)
+  const expired = await db.$queryRaw<BkReasonRow[]>`
+    SELECT d."id" AS "departureId", to_char(d."localDate", 'YYYY-MM-DD') AS "localDate", d."startsAt", d."endsAt", c."closedAt", c."noShowFixUntil", b."id" AS "bookingId", 'NEEDS_REVIEW' AS "reason"
+    FROM "TripBooking" b JOIN "TripDeparture" d ON d."id" = b."departureId" AND d."tenantId" = b."tenantId"
+      LEFT JOIN "TripDepartureClose" c ON c."departureId" = d."id" AND c."tenantId" = d."tenantId"
+    WHERE b."tenantId" = ${g.tenantId} AND b."unitId" = ${g.unitId} AND b."status" = 'EXPIRED' AND d."startsAt" <= ${iso}::timestamp
+      AND EXISTS (SELECT 1 FROM "AgentCommission" m WHERE m."tenantId" = b."tenantId" AND m."bookingKind" = 'TRIP' AND m."bookingId" = b."id" AND m."status" = 'PENDING')
+    ORDER BY d."startsAt" DESC, d."id", b."id" LIMIT ${AWAIT_CAP * 5}`;
+  for (const r of expired) add(r);
   return { ok: true, value: { items } };
 }
 
 // ═══════════════ ทางของงาน trips.autoClose (เรียกจาก trips/jobs.ts เท่านั้น) ═══════════════
 export type AutoCloseOutcome = "CLOSED" | "PARTIAL_SCAN" | "OPEN_REFUND" | "NEEDS_REVIEW" | "NOT_ELIGIBLE" | "RACED";
 /**
- * ปิดเองหนึ่งรอบ (X17 ผ่านแล้ว — ผู้เรียกตัดสินเวลา): ผู้กระทำ SYSTEM · รอบไม่มีเหตุการณ์เช็กอินเลย ⇒ ทุกการจองเดินทาง · มีเช็กอินแต่บางการจอง 0 คน ⇒ ไม่ปิด
- * (SYSTEM ทำ NO_SHOW ไม่ได้ · state.ts) · มีคำขอคืนเงินเปิด/ข้อมูลราคาอ่านไม่ได้ ⇒ ไม่ปิด · ชนคนกด ⇒ RACED (แถวปิด unique)
+ * ปิดเองหนึ่งรอบ (X17 ผ่านแล้ว — ผู้เรียกตัดสินเวลา): ผู้กระทำ SYSTEM · รอบไม่มีเหตุการณ์เช็กอินที่มีผล (APPLIED · MJ-2) ⇒ ทุกการจองเดินทาง ·
+ * มีเช็กอินแต่บางการจอง 0 คน ⇒ ไม่ปิด (SYSTEM ทำ NO_SHOW ไม่ได้ · state.ts) · มีคำขอคืนเงินเปิด ⇒ ไม่ปิด · ข้อมูลราคาอ่านไม่ได้ ⇒ ยังปิด (MN-1 · การจองนั้นต้องดู) ·
+ * หน่วยที่ปิดใช้ ⇒ ไม่ปิดเอง (MN-7 · สรุปไม่มา/คอมฯ ยกเลิกยังทำต่อ) · ชนคนกด ⇒ RACED (แถวปิด unique)
  */
 export async function autoCloseDepartureForJob(tenantId: string, unitId: string, departureId: string, now: Date): Promise<AutoCloseOutcome> {
   const g = await systemGate(tenantId, unitId);
   if (!g) return "NOT_ELIGIBLE";
+  const unit = await tenantDb({ tenantId }).businessUnit.findFirst({ where: { id: unitId }, select: { status: true } });
+  if (unit?.status !== "ACTIVE") return "NOT_ELIGIBLE";
   const u = unitOf(g, { kind: "SYSTEM" });
   const db = tenantDb({ tenantId, unitId }) as unknown as Tx;
   const dep = await readDeparture(db, g, departureId);
   if (!dep || dep.status === "CANCELLED" || dep.cancelKind !== null || now.getTime() < new Date(dep.endsAt).getTime()) return "NOT_ELIGIBLE";
-  if (await closeRowOf(db, tenantId, departureId)) return "RACED";
+  if (await closeRowOf(db, g, departureId)) return "RACED";
   const [sold, hasEvents] = await Promise.all([soldOf(db, g, departureId, false), hasCheckinEventsOf(db, tenantId, departureId)]);
   if (!sold.length) return "NOT_ELIGIBLE";
   const plan = planOf(departureId, sold, !hasEvents);
   if (plan.rows.some((r) => r.outcome === "NO_SHOW")) return "PARTIAL_SCAN";
-  if (plan.rows.some((r) => r.outcome === "SKIPPED")) return "NEEDS_REVIEW";
   if ((await openRefundsOf(db, g, sold.map((b) => b.id))).length) return "OPEN_REFUND";
   const fixHours = await fixHoursOf(g, now);
   const r = await txOf(u.cg, (tx) => closeCoreTx(tx, u, { departureId, planHash: plan.hash, allTravelled: !hasEvents, confirmNoShow: false, confirmEarly: false, notes: null, keyHash: sha256hex(`tripclose:auto:${departureId}`), fixHours, now }));
@@ -827,11 +916,15 @@ export async function autoCloseDepartureForJob(tenantId: string, unitId: string,
   await warnSkipped(g, AUTO_CLOSE_JOB, r.value.skipped);
   return "CLOSED";
 }
-export type SettleOutcome = "SETTLED" | "RACED" | "SKIPPED";
+export type SettleOutcome = "SETTLED" | "RACED" | "SKIPPED" | "BLOCKED";
+/** ตราสถานะแถวการจองของ audit "สรุปไม่มาถูกข้าม" (MN-2): version + updatedAt (ms) — ซ่อมข้อมูลแล้วขยับอย่างใดอย่างหนึ่ง ⇒ งานลองใหม่ (และเตือนใหม่ครั้งเดียว) */
+const blockStampOf = (b: BRow) => ({ version: String(Number(b.version)), updatedAtMs: String(new Date(b.updatedAt).getTime()) });
 /**
  * สรุปไม่มาหนึ่งการจอง (M2 M3 MINOR 4 · ทุกร้าน ไม่ขึ้นกับ X17 · M8(1)) — 2b การจอง FOR UPDATE: ยัง NO_SHOW ∧ ยังไม่ RECOGNISED ∧ พ้นช่วงแก้ที่ตรึง →
  * 2d แถว RETAINED (ตรง: ต่อใบรับ `trips-ns:<id>:<rcvId>` · เอเจนซี่เก็บ: แถวเดียว `trips-ns:<id>:agent` tender AGENCY) · งวดค้าง → CANCELLED (OQ194) ·
- * accountingState RECOGNISED → 2e คอมฯ → audit · ไม่มี event travelled · มีแถวคืนเงินอยู่ก่อน ⇒ ข้าม + WARN (ไม่เดา)
+ * accountingState RECOGNISED → 2e คอมฯ → audit · ไม่มี event travelled · มีแถวคืนเงินอยู่ก่อน ⇒ RETAINED = ส่วนคงเหลือของใบรับหลังหักแถวคืน (X1) · ผูกแถวคืนกับใบรับไม่ได้ ⇒ ข้าม + WARN (ไม่เดา)
+ * มติรอบ 6 MN-2: ข้าม ⇒ audit SETTLE_BLOCKED_ACTION (ตรา version/updatedAt ของแถว) ในธุรกรรมเดียวกัน + WARN ครั้งเดียว · งานไม่หยิบการจองที่มีตราตรงซ้ำ ·
+ * รายการรอปิดขึ้น NEEDS_REVIEW
  */
 export async function settleNoShowForJob(tenantId: string, unitId: string, bookingId: string, now: Date): Promise<SettleOutcome> {
   const g = await systemGate(tenantId, unitId);
@@ -841,33 +934,42 @@ export async function settleNoShowForJob(tenantId: string, unitId: string, booki
   const r = await txOf(u.cg, async (tx): Promise<{ outcome: SettleOutcome; skipped: Skipped[] }> => {
     const b = await lockBooking(tx, g, bookingId); // 2b
     if (!b || b.status !== "NO_SHOW" || b.accountingState === "RECOGNISED") return { outcome: "RACED", skipped: [] };
-    const row = await closeRowOf(tx, tenantId, b.departureId);
+    const row = await closeRowOf(tx, g, b.departureId);
     if (!row) return { outcome: "RACED", skipped: [] };
     if (now.getTime() < fixUntilOf(row, b.closedOutAt).getTime()) return { outcome: "RACED", skipped: [] };
+    const stamp = blockStampOf(b);
+    const seen = await tx.$queryRaw<{ x: number }[]>`
+      SELECT 1 AS "x" FROM "AuditLog" WHERE "action" = ${SETTLE_BLOCKED_ACTION} AND "tenantId" = ${tenantId} AND "targetId" = ${b.id}
+        AND "after"->>'version' = ${stamp.version} AND "after"->>'updatedAtMs' = ${stamp.updatedAtMs} LIMIT 1`;
+    if (seen.length) return { outcome: "BLOCKED", skipped: [] };
+    const blocked = async (reason: string): Promise<{ outcome: SettleOutcome; skipped: Skipped[] }> => {
+      warn = reason;
+      await auditTx(tx, g, SETTLE_BLOCKED_ACTION, "TripBooking", b.id, { reason, departureId: b.departureId, ...stamp });
+      return { outcome: "BLOCKED", skipped: [] };
+    };
     const iso = now.toISOString();
     const keys: string[] = [];
     if (agentHoldsCustomerMoney(b)) {
       const rev = revenueOfSnapshot(b.policySnapshot);
-      if (!rev) {
-        warn = "SNAPSHOT_INVALID";
-        return { outcome: "SKIPPED", skipped: [] };
-      }
+      if (!rev) return blocked("SNAPSHOT_INVALID");
       const key = `trips-ns:${b.id}:agent`;
       if (await insertMoneyRowInTx(tx, g, { bookingId: b.id, kind: "RETAINED", amountSatang: rev.amountSatang, vatSatang: rev.vatSatang, tender: "AGENCY", key, refEventId: null, at: now })) keys.push(key);
     } else {
-      const ev = await tx.$queryRaw<{ id: string; kind: string; amountSatang: number; vatSatang: number; passThroughSatang: number; tender: string }[]>`
-        SELECT "id", "kind", "amountSatang", "vatSatang", "passThroughSatang", "tender" FROM "TripMoneyEvent"
-        WHERE "bookingId" = ${b.id} AND "tenantId" = ${tenantId} AND "kind" IN ('RECEIVED', 'REFUNDED') ORDER BY "createdAt", "id"`;
-      if (ev.some((e) => e.kind === "REFUNDED")) {
-        warn = "REFUNDED_BEFORE_SETTLE";
-        return { outcome: "SKIPPED", skipped: [] };
-      }
-      for (const e of ev) {
-        const x = retainedOfReceipt({ amountSatang: Number(e.amountSatang), vatSatang: Number(e.vatSatang), passThroughSatang: Number(e.passThroughSatang) });
-        if (!x) {
-          warn = "RECEIPT_SHAPE";
-          return { outcome: "SKIPPED", skipped: [] };
-        }
+      const ev = await tx.$queryRaw<{ id: string; kind: string; amountSatang: number; vatSatang: number; passThroughSatang: number; tender: string; idempotencyKey: string }[]>`
+        SELECT "id", "kind", "amountSatang", "vatSatang", "passThroughSatang", "tender", "idempotencyKey" FROM "TripMoneyEvent"
+        WHERE "bookingId" = ${b.id} AND "tenantId" = ${tenantId} AND "kind" IN ('RECEIVED', 'REFUNDED', 'RETAINED') ORDER BY "createdAt", "id"`;
+      if (ev.some((e) => e.kind === "RETAINED")) return blocked("RETAINED_BEFORE_SETTLE"); // ไม่เดา (กันเก็บซ้ำ)
+      // ผู้คุม X1 (ใบ §3): มีแถว REFUNDED อยู่ก่อน ⇒ RETAINED ต่อใบรับ = ส่วนคงเหลือของใบรับหลังหักแถวคืนที่อ้างใบรับนั้น (remainingReceiptsOf เดียวกับ refund.ts ·
+      //   คีย์ `trips-ref:<คำขอ>:<ใบรับ>` · ไม่ติดลบ — ผูกไม่ได้/ติดลบ ⇒ ข้าม REFUND_SHAPE + NEEDS_REVIEW) · ส่วนเก็บแทน/VAT หักตามแถวคืน
+      const num = (e: (typeof ev)[number]) => ({ amountSatang: Number(e.amountSatang), vatSatang: Number(e.vatSatang), passThroughSatang: Number(e.passThroughSatang) });
+      const left = remainingReceiptsOf(
+        ev.filter((e) => e.kind === "RECEIVED").map((e) => ({ id: e.id, tender: e.tender, ...num(e) })),
+        ev.filter((e) => e.kind === "REFUNDED").map((e) => ({ idempotencyKey: e.idempotencyKey, ...num(e) })),
+      );
+      if (!left.ok) return blocked("REFUND_SHAPE");
+      for (const e of left.value) {
+        const x = retainedOfReceipt({ amountSatang: e.amountSatang, vatSatang: e.vatSatang, passThroughSatang: e.passThroughSatang });
+        if (!x) return blocked("RECEIPT_SHAPE");
         if (x.amountSatang === 0 && x.vatSatang === 0) continue;
         const key = `trips-ns:${b.id}:${e.id}`;
         if (await insertMoneyRowInTx(tx, g, { bookingId: b.id, kind: "RETAINED", amountSatang: x.amountSatang, vatSatang: x.vatSatang, tender: e.tender, key, refEventId: e.id, at: now })) keys.push(key);
@@ -886,19 +988,22 @@ export async function settleNoShowForJob(tenantId: string, unitId: string, booki
   await warnSkipped(g, `${AUTO_CLOSE_JOB} สรุปไม่มา`, r.value.skipped);
   return r.value.outcome;
 }
-/** M8(3): รอบที่ร้านยกเลิกและพ้น startsAt แล้ว ⇒ ปิดเฉพาะคอมฯ PENDING ของการจองที่ยกเลิก (ไม่สร้างแถวปิด · ไม่แตะการจอง) */
-export async function settleCancelledDepartureForJob(tenantId: string, unitId: string, departureId: string, now: Date): Promise<{ earned: number; voided: number; skipped: number }> {
+/**
+ * M8(3) · มติรอบ 6 MJ-1: รอบใดก็ได้ที่พ้น startsAt (ร้านยกเลิกหรือไม่ · ปิดแล้วหรือยัง — รวมการจองที่ขายหลังปิดแล้วถูกยกเลิกทีหลัง) ⇒
+ * ปิดเฉพาะคอมฯ PENDING ของการจองที่ยกเลิก (สูตร earnedOf เดิม · WHERE status='PENDING' · ไม่เขียนสมุดเอเจนซี่) · ไม่สร้างแถวปิด · ไม่แตะการจอง ·
+ * ลำดับล็อก 1a รอบ FOR UPDATE → 2b การจองที่ยกเลิก FOR UPDATE เรียง id → อ่านยอด · คืนรายการที่ข้าม (ผู้เรียกเตือนวันละครั้ง)
+ */
+export async function settleCancelledDepartureForJob(tenantId: string, unitId: string, departureId: string, now: Date): Promise<{ earned: number; voided: number; skipped: Skipped[] }> {
   const g = await systemGate(tenantId, unitId);
-  if (!g) return { earned: 0, voided: 0, skipped: 0 };
+  if (!g) return { earned: 0, voided: 0, skipped: [] };
   const u = unitOf(g, { kind: "SYSTEM" });
   const r = await txOf(u.cg, async (tx) => {
-    const dep = await readDeparture(tx, g, departureId);
-    if (!dep || (dep.status !== "CANCELLED" && dep.cancelKind === null) || now.getTime() < new Date(dep.startsAt).getTime()) return { earned: 0, voided: 0, skipped: [] as Skipped[] };
+    const dep = await lockDeparture(tx, g, departureId); // 1a
+    if (!dep || now.getTime() < new Date(dep.startsAt).getTime()) return { earned: 0, voided: 0, skipped: [] as Skipped[] };
     const x = await settleCancelledCommissionsInTx(tx, g, departureId, now);
     if (x.earned || x.voided) await auditTx(tx, g, "trips.departure.commissions_settled", "TripDeparture", departureId, { earned: x.earned, voided: x.voided, skipped: x.skipped.length });
     return x;
   });
   if (!r.ok) throw new Error(`trips.autoClose.cancelled: ${r.code}`);
-  await warnSkipped(g, `${AUTO_CLOSE_JOB} รอบที่ร้านยกเลิก`, r.value.skipped);
-  return { earned: r.value.earned, voided: r.value.voided, skipped: r.value.skipped.length };
+  return r.value;
 }
