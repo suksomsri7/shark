@@ -1,0 +1,558 @@
+<!doctype html>
+<html lang="th"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>04b · ลิงก์ขายของเอเจนซี่ (ฉากหลัก)</title>
+<style>
+/* 04b · ลิงก์ขายของเอเจนซี่ (ฉากหลัก) — A1.8 รอบ b · ภาพร่างนิ่ง · CSS ฐานเดียวกับ 06b (โทเคนสีชุด design-trips · ไม่เพิ่มสี) · ฟอนต์ IBM Plex Sans Thai ในเครื่อง */
+/* 06b · หน้าจองและช่องทาง (W3.2 รอบ b) — เลียนแบบเปลือกจอจริงใต้ trips/layout.tsx (ภาพจริง hunter-t1.9b) · โทเคนสีชุดเดิมของ design-trips (_base.part) ไม่เพิ่มสี
+   ฟอนต์ = IBM Plex Sans Thai (ตัวเดียวกับแอป · ติดตั้งในเครื่อง ไม่โหลดจากเน็ต) */
+:root{
+  --ink:#0a0a0a; --ink2:#404040; --mut:#737373; --mut2:#a3a3a3;
+  --line:#e5e5e5; --line2:#d4d4d4; --sf:#fff; --sf2:#fafafa; --stage:#f4f5f7;
+  --acc:#1d4ed8; --acc-bg:#e9eefc; --dg:#b91c1c;
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-font-smoothing:antialiased}
+body{font-family:'IBM Plex Sans Thai','Noto Sans Thai',system-ui,sans-serif;color:var(--ink);background:var(--stage);font-size:14px;line-height:1.5}
+code,.mono{font-family:ui-monospace,'DejaVu Sans Mono',Menlo,monospace}
+.cap{max-width:1440px;margin:0 auto;padding:18px 24px 10px;font-size:12.5px;font-weight:700;color:var(--ink2);line-height:1.6}
+.cap span{font-weight:400;color:var(--mut)}
+.tid{font:500 10.5px/1.3 ui-monospace,'DejaVu Sans Mono',monospace;color:var(--acc);background:var(--acc-bg);border-radius:4px;padding:1px 5px;white-space:nowrap;vertical-align:middle}
+.sp{flex:1}
+.mut{color:var(--mut)}.ink2{color:var(--ink2)}.dg{color:var(--dg)}
+small{font-size:12.5px}
+
+/* ── เปลือกแอป ── */
+.app{max-width:1440px;margin:0 auto 28px;background:var(--sf);border:1px solid var(--line2);border-radius:8px;overflow:hidden}
+.topbar{height:56px;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--line)}
+.topbar .lg{width:32px;height:32px;border-radius:8px;background:var(--acc);color:#fff;display:grid;place-items:center;font-size:11px;font-weight:700}
+.topbar b{font-size:14.5px}
+.topbar .rep{border:1px solid var(--ink);border-radius:999px;padding:6px 14px;font-size:13px}
+.topbar .av{width:34px;height:34px;border-radius:50%;background:radial-gradient(circle at 40% 40%,#fff 0 30%,var(--acc) 31% 60%,var(--acc-bg) 61%)}
+.topbar .hb{display:none;font-size:22px;line-height:1;width:28px}
+.body{display:flex}
+.side{width:288px;flex:none;border-right:1px solid var(--line);padding:16px;display:flex;flex-direction:column;gap:6px;min-height:100%}
+.side .biz{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:10px}
+.side .biz i{width:34px;height:34px;border-radius:8px;background:var(--acc);color:#fff;display:grid;place-items:center;font-style:normal;font-size:11px;font-weight:700}
+.side .biz small{display:block;color:var(--mut);font-size:11px}
+.side .it{padding:9px 10px;border-radius:8px;color:var(--ink2)}
+.side .it.on{border:1px solid var(--line);color:var(--acc);font-weight:700}
+.side .grp{font-size:12px;color:var(--mut);margin-top:10px}
+.main{flex:1;min-width:0;padding:0 24px 32px}
+.unav{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-height:64px;border-bottom:1px solid var(--line);padding:8px 0}
+.unav .u{display:flex;align-items:center;gap:8px;font-weight:700;margin-right:10px}
+.unav .u i{width:32px;height:32px;border-radius:8px;background:var(--ink);color:#fff;display:grid;place-items:center;font-style:normal;font-size:13px}
+.unav a{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border-radius:8px;color:var(--ink2);white-space:nowrap;text-decoration:none}
+.unav a.on{background:var(--sf2);font-weight:700;color:var(--ink);border:1px solid var(--line)}
+.soon{border:1px dashed var(--line2);border-radius:6px;padding:0 6px;color:var(--mut);font-size:12.5px}
+
+/* ── หัวหน้า ── */
+.ph{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin:22px 0 18px}
+.ph h1{font-size:22px;line-height:1.3}
+.ph p{color:var(--mut);font-size:13.5px}
+
+/* ── การ์ด/ปุ่ม (ตาม CARD/BTN ของ ProductsScreenParts) ── */
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start}
+.full{grid-column:1/-1}
+.card{display:flex;flex-direction:column;gap:12px;min-width:0;border:1px solid var(--line);border-radius:16px;background:var(--sf);padding:20px}
+.ch{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ch h2{font-size:16px;line-height:1.35}
+.sub{color:var(--mut);font-size:13.5px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--sf);font-size:13.5px;color:var(--ink);white-space:nowrap}
+.btn.sm{min-height:36px;padding:0 10px;font-size:13px}
+.btn.pri{background:var(--ink);color:var(--sf);border-color:var(--ink);font-weight:700;padding:0 16px}
+.btn.dgr{color:var(--dg)}
+.btn.off{color:var(--mut2);background:var(--sf2)}
+.lnk{color:var(--ink2);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line2)}
+.lnk.acc{color:var(--acc);text-decoration-color:currentColor}
+.inp{min-height:44px;border:1px solid var(--line2);border-radius:8px;padding:0 12px;display:flex;align-items:center;font-size:14px;background:var(--sf);min-width:0}
+.inp.err{border-color:var(--dg);box-shadow:inset 0 0 0 1px var(--dg)}
+.inp .ph2{color:var(--mut2)}
+.sel{min-height:44px;border:1px solid var(--line2);border-radius:8px;padding:0 12px;display:flex;align-items:center;gap:8px;font-size:14px;background:var(--sf);min-width:0}
+.sel::after{content:"▾";margin-left:auto;color:var(--mut)}
+.lbl{font-size:12.5px;color:var(--ink2);font-weight:600;margin-bottom:4px;display:block}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;padding:3px;gap:2px;background:var(--sf2);flex-wrap:wrap}
+.seg span{padding:7px 14px;border-radius:8px;font-size:13.5px;color:var(--ink2);white-space:nowrap}
+.seg span.on{background:var(--sf);color:var(--ink);font-weight:700;box-shadow:0 0 0 1px var(--line2)}
+.note{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);background:var(--sf2);border-radius:12px;padding:10px 12px;font-size:13px;color:var(--ink2)}
+.note.acc{border-color:var(--acc-bg);background:var(--acc-bg);color:var(--ink)}
+.note.dg{border-color:var(--dg);background:var(--sf);color:var(--ink)}
+.note .ic{flex:none;width:18px;height:18px;border-radius:50%;border:1.5px solid currentColor;display:grid;place-items:center;font-size:11px;font-weight:700;margin-top:1px}
+.note.dg .ic{color:var(--dg)}.note.acc .ic{color:var(--acc)}
+.note b{display:block}
+.errl{color:var(--dg);font-size:13px;display:flex;gap:6px;align-items:flex-start}
+.errl::before{content:"!";flex:none;width:16px;height:16px;border-radius:50%;background:var(--dg);color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center;margin-top:2px}
+.okl{font-size:13px;color:var(--ink2)}
+
+/* ── การ์ด 1 ลิงก์ ── */
+.lk{display:flex;gap:16px;min-width:0}
+.qr{flex:none;width:148px;height:148px;border:1px solid var(--line);border-radius:12px;padding:8px;background:var(--sf);display:grid;place-items:center}
+.qr i{display:block;width:130px;height:130px;position:relative;
+  background:
+   linear-gradient(var(--sf),var(--sf)) 0 0/0 0 no-repeat,
+   repeating-conic-gradient(var(--ink) 0 25%,var(--sf) 0 50%) 0 0/13px 13px}
+.qr i::before,.qr i::after,.qr b{content:"";position:absolute;width:38px;height:38px;border:7px solid var(--ink);background:var(--sf);box-shadow:inset 0 0 0 5px var(--sf),inset 0 0 0 20px var(--ink)}
+.qr i::before{left:0;top:0}.qr i::after{right:0;top:0}
+.qr b{left:0;bottom:0}
+.qr.none{background:var(--sf2);border-style:dashed}
+.qr.none p{font-size:12.5px;color:var(--mut);text-align:center;padding:6px}
+.urlrow{display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--sf2);border-radius:8px;padding:4px 4px 4px 12px;min-width:0}
+.urlrow span{flex:1;min-width:0;font-weight:700;font-size:14px;overflow-wrap:anywhere}
+.plist{display:flex;flex-direction:column;border-top:1px solid var(--line)}
+.prow{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);min-width:0}
+.prow .nm{flex:1;min-width:0}
+.prow .nm b{display:block;font-size:13.5px;font-weight:600}
+.prow .nm small{display:block;color:var(--mut);overflow-wrap:anywhere}
+
+/* ── การ์ด 2 ฝัง ── */
+.emb{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:20px}
+.opts{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1.2fr);gap:12px}
+.code{font:12.5px/1.75 ui-monospace,'DejaVu Sans Mono',Menlo,monospace;background:var(--ink);color:var(--line);border-radius:12px;padding:14px 16px;white-space:pre-wrap;overflow-wrap:anywhere}
+.code .a{color:#9db4f5}.code .v{color:#fff}
+.pv{border:1px dashed var(--line2);border-radius:14px;background:var(--sf2);padding:14px;display:flex;flex-direction:column;gap:10px}
+.pv .site{border:1px solid var(--line);border-radius:10px;background:var(--sf);overflow:hidden}
+.pv .site .bar{display:flex;align-items:center;gap:6px;padding:6px 10px;border-bottom:1px solid var(--line);font-size:12px;color:var(--mut)}
+.pv .site .bar i{width:8px;height:8px;border-radius:50%;background:var(--line2)}
+.pv .site .pg2{padding:16px;display:flex;flex-direction:column;gap:8px}
+.pv .ln{height:8px;border-radius:4px;background:var(--line)}
+.pv .mockbtn{align-self:flex-start;background:#0b132b;color:#fff;border-radius:10px;padding:12px 20px;font-weight:600;font-size:14px}
+.pv .mockframe{border:1.5px dashed var(--mut2);border-radius:10px;height:118px;display:grid;place-items:center;color:var(--mut);font-size:12.5px;text-align:center;padding:8px}
+
+/* ── การ์ด 3 โดเมน ── */
+.add{display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap}
+.add .inp{flex:1;min-width:220px}
+.dtab{width:100%;border-collapse:collapse;font-size:13.5px}
+.dtab th{text-align:left;font-size:12px;color:var(--mut);font-weight:600;padding:10px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+.dtab td{padding:12px;border-bottom:1px solid var(--line);vertical-align:top}
+.dtab tr.open td{border-bottom:0;background:var(--sf2)}
+.dtab tr.proofrow td{background:var(--sf2);padding-top:0}
+.dtab .host{font-weight:700;font-size:14px;overflow-wrap:anywhere}
+.dtab small{display:block;color:var(--mut)}
+.dtab .acts{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
+.st{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:2px 10px;font-size:12.5px;font-weight:700;white-space:nowrap;border:1.5px solid transparent}
+.st.v{background:var(--ink);color:var(--sf)}
+.st.p{background:var(--acc-bg);color:var(--acc);border-color:var(--acc);border-style:dashed}
+.st.f{color:var(--dg);border-color:var(--dg);background:var(--sf)}
+.st.x{background:var(--dg);color:#fff}
+.why{margin-top:4px;font-size:12.5px;color:var(--ink2)}
+.why.dg{color:var(--dg)}
+.proof{border:1px solid var(--line);border-radius:12px;background:var(--sf);padding:14px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+.way{display:flex;flex-direction:column;gap:8px;min-width:0}
+.way h4{font-size:14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.rec{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:6px 8px;align-items:center;font-size:12.5px}
+.rec .k{color:var(--mut)}
+.rec .val{font:12.5px/1.45 ui-monospace,'DejaVu Sans Mono',monospace;background:var(--sf2);border:1px solid var(--line);border-radius:6px;padding:5px 8px;overflow-wrap:anywhere}
+.mtag{font:12.5px/1.5 ui-monospace,'DejaVu Sans Mono',monospace;background:var(--sf2);border:1px solid var(--line);border-radius:6px;padding:8px 10px;overflow-wrap:anywhere}
+.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 20px;font-size:13px;color:var(--ink2)}
+.facts div{display:flex;gap:8px}
+.facts div::before{content:"•";color:var(--mut)}
+.capbar{display:flex;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--ink2)}
+.capbar b{color:var(--ink)}
+.dlist{display:none}
+.empty{border:1px dashed var(--line2);border-radius:12px;padding:22px;text-align:center;color:var(--mut);display:flex;flex-direction:column;gap:6px;align-items:center}
+.empty b{color:var(--ink);font-size:14.5px}
+
+/* ── การ์ด 4 เปิดดู ── */
+.vrow{display:grid;grid-template-columns:minmax(0,1fr) 90px;gap:4px 12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.vrow:last-child{border-bottom:0}
+.vrow b{font-size:14px;font-weight:600}.vrow small{display:block;color:var(--mut)}
+.vrow .n{text-align:right;font-weight:700;font-size:16px;font-variant-numeric:tabular-nums}
+.vrow .bar{grid-column:1/-1;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.vrow .bar i{display:block;height:100%;background:var(--ink)}
+.range{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+
+/* ── โมดัลยืนยันลบ ── */
+.dlg{border:1px solid var(--line2);border-radius:16px;background:var(--sf);padding:20px;max-width:440px;box-shadow:0 12px 32px rgba(0,0,0,.12);display:flex;flex-direction:column;gap:12px}
+.dlg h3{font-size:16px}
+.dlg .row{display:flex;gap:8px;justify-content:flex-end}
+
+/* ── ฉาก (ไฟล์สถานะ) ── */
+.scene{max-width:1440px;margin:0 auto 26px;background:var(--sf);border:1px solid var(--line2);border-radius:8px;padding:20px 24px}
+.scene>h3{font-size:14px;margin-bottom:4px}
+.scene>p.d{font-size:12.5px;color:var(--mut);margin-bottom:14px}
+.sgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:start}
+.sgrid.c3{grid-template-columns:repeat(3,minmax(0,1fr))}
+
+/* ── มือถือ 390 ── */
+@media (max-width:760px){
+  .cap{padding:12px 12px 8px}
+  .app{border:0;border-radius:0;margin:0}
+  .tid{display:none}
+  .topbar .hb{display:block}.topbar .rep{display:none}
+  .side{display:none}
+  .main{padding:0 16px 28px}
+  .unav{padding:10px 0}
+  .unav a{padding:0 12px}
+  .ph h1{font-size:20px}
+  .grid,.emb,.opts,.proof,.facts,.sgrid,.sgrid.c3{grid-template-columns:minmax(0,1fr)}
+  .card{padding:16px}
+  .lk{flex-direction:column-reverse}
+  .dtab{display:none}
+  .dlist{display:flex;flex-direction:column;gap:10px}
+  .ditem{border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px}
+  .ditem .hd{display:flex;align-items:flex-start;gap:8px}
+  .ditem .hd b{flex:1;min-width:0;overflow-wrap:anywhere;font-size:14px}
+  .ditem .mt{font-size:12.5px;color:var(--mut);display:flex;flex-direction:column;gap:2px}
+  .ditem .acts{display:flex;gap:8px;flex-wrap:wrap}
+  .ditem .acts .btn{flex:1}
+  .rec{grid-template-columns:minmax(0,1fr) auto}
+  .rec .k{grid-column:1/-1;margin-bottom:-4px}
+  .add .inp{min-width:0;flex-basis:100%}
+  .add .btn{flex:1}
+}
+.urlrow .btn{flex:none}
+.urlrow span{overflow-wrap:break-word;word-break:keep-all}
+.dtab{table-layout:fixed}
+.dtab col.c1{width:23%}.dtab col.c2{width:14%}.dtab col.c3{width:27%}.dtab col.c4{width:13%}.dtab col.c5{width:23%}
+.dtab .acts{flex-wrap:nowrap}
+@media (max-width:760px){
+  .rec{grid-template-columns:minmax(0,1fr)}
+  .rec .btn{justify-self:start}
+  .rec .val,.mtag{font-size:12px}
+}
+.ro{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line2);border-radius:999px;padding:2px 10px;font-size:12.5px;color:var(--ink2)}
+.mini{border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:8px}
+.mini h5{font-size:12.5px;color:var(--mut);font-weight:600}
+.dim{position:relative;border-radius:12px;background:rgba(10,10,10,.35);padding:28px;display:grid;place-items:center}
+
+/* ══ 04b เพิ่มจาก 06b (ไม่มีสีใหม่ · ใช้โทเคนเดิม) ══ */
+.subnav{display:flex;gap:4px;flex-wrap:wrap;margin-top:14px}
+.subnav span{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--line);color:var(--ink2);font-size:13.5px;white-space:nowrap}
+.subnav span.on{background:var(--ink);color:var(--sf);border-color:var(--ink);font-weight:700}
+.ph .act{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.filters{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.filters .sel{min-width:200px}
+.ltab{width:100%;border-collapse:collapse;font-size:13.5px;table-layout:fixed}
+.ltab th{text-align:left;font-size:12px;color:var(--mut);font-weight:600;padding:10px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+.ltab td{padding:12px 10px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:break-word}
+.ltab td.num,.ltab th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ltab tr.dimrow td{color:var(--mut)}
+.ltab b.ag{display:block;font-size:14px}
+.ltab small{display:block;color:var(--mut)}
+.ltab .acts{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
+.url{font:12.5px/1.45 ui-monospace,'DejaVu Sans Mono',monospace;background:var(--sf2);border:1px solid var(--line);border-radius:6px;padding:5px 8px;overflow-wrap:anywhere;display:block}
+.urlbox{display:flex;flex-direction:column;gap:6px;min-width:0}
+.st.ok{background:var(--ink);color:var(--sf)}
+.st.exp{color:var(--mut);border-color:var(--line2);border-style:dashed;background:var(--sf2)}
+.st.rev{color:var(--dg);border-color:var(--dg);background:var(--sf)}
+.st.sus{background:var(--dg);color:#fff}
+.st.due{background:var(--ink);color:var(--sf)}
+.st.wait{background:var(--acc-bg);color:var(--acc);border-color:var(--acc);border-style:dashed}
+.st.none{color:var(--mut);border-color:var(--line2);background:var(--sf)}
+.st.net{color:var(--ink2);border-color:var(--line2);background:var(--sf2)}
+.llist{display:none}
+.kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+.kpi{border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.kpi small{color:var(--mut);font-size:12.5px}
+.kpi b{font-size:20px;font-variant-numeric:tabular-nums;line-height:1.3}
+.kpi.hi{border:2px solid var(--ink)}
+.kpi .s2{font-size:12.5px;color:var(--ink2)}
+.warn{display:flex;gap:10px;align-items:flex-start;border:2px solid var(--ink);border-radius:12px;padding:12px 14px;font-size:13.5px;background:var(--sf)}
+.warn .ic{flex:none;width:20px;height:20px;border-radius:50%;background:var(--ink);color:var(--sf);display:grid;place-items:center;font-size:12px;font-weight:700;margin-top:1px}
+.warn b{display:block}
+.two{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;align-items:start}
+.sep{border:1px dashed var(--line2);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px;background:var(--sf2)}
+.sep .big{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
+.money{font-variant-numeric:tabular-nums;white-space:nowrap}
+.form{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px 18px}
+.form .full{grid-column:1/-1}
+.help{font-size:12.5px;color:var(--mut);margin-top:4px}
+.chk{display:flex;gap:10px;align-items:flex-start;font-size:14px}
+.chk i{flex:none;width:20px;height:20px;border:1.5px solid var(--ink);border-radius:5px;display:grid;place-items:center;font-style:normal;font-size:13px;margin-top:1px}
+.chk i.on{background:var(--ink);color:var(--sf)}
+.pct{display:flex;align-items:center;gap:8px}
+.pct .inp{width:120px}
+.inp.dis,.sel.dis{background:var(--sf2);color:var(--mut2);border-style:dashed}
+.ro-line{display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-height:44px;border:1px solid var(--line);border-radius:8px;padding:6px 12px;background:var(--sf2);font-size:14px}
+.radio{display:flex;flex-direction:column;gap:8px}
+.radio label{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:14px}
+.radio label.on{border:2px solid var(--ink)}
+.radio label.off{color:var(--mut2);background:var(--sf2);border-style:dashed}
+.radio i{flex:none;width:18px;height:18px;border-radius:50%;border:1.5px solid currentColor;margin-top:2px;position:relative}
+.radio label.on i::after{content:"";position:absolute;inset:3px;border-radius:50%;background:var(--ink)}
+.radio small{display:block;color:var(--mut);font-size:12.5px}
+.btnrow{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+
+/* ── หน้าจองสาธารณะ (เลียน BookShell/BookCheckout/BookSelect) ── */
+.bk{background:var(--sf2);border:1px solid var(--line2);border-radius:12px;overflow:hidden}
+.bk .hd{display:flex;align-items:center;gap:12px;padding:12px 24px;background:var(--sf);border-bottom:1px solid var(--line)}
+.bk .hd .lg{width:40px;height:40px;border-radius:8px;background:#0b132b;color:#fff;display:grid;place-items:center;font-weight:700;font-size:13px;flex:none}
+.bk .hd b{font-size:16px;flex:1;min-width:0}
+.bk .hd .lang{display:flex;gap:8px}
+.bk .hd .lang span{min-width:44px;min-height:44px;display:grid;place-items:center;border-radius:8px;border:1px solid var(--line);font-size:14px}
+.bk .hd .lang span.on{background:#0b132b;color:#fff;border-color:#0b132b}
+.agbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 24px;background:var(--sf);border-bottom:1px solid var(--line);font-size:14px}
+.agbar .mk{flex:none;width:28px;height:28px;border-radius:50%;background:var(--sf2);border:1px solid var(--line2);display:grid;place-items:center;font-size:11px;font-weight:700;color:var(--ink2)}
+.agbar b{font-weight:700}
+.agbar small{color:var(--mut);font-size:12.5px;flex-basis:auto}
+.bk .bm{padding:24px 40px 32px}
+.bgrid{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:32px;align-items:start;max-width:1100px;margin:0 auto}
+.bcard{background:var(--sf);border:1px solid var(--line);border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.bcard h1{font-size:22px;line-height:1.35}
+.bcard h2{font-size:17px;line-height:1.35}
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;font-size:13.5px;color:var(--mut)}
+.steps span{display:flex;flex-direction:column;gap:4px}
+.steps span::before{content:"";height:4px;border-radius:4px;background:var(--line)}
+.steps span.dn::before{background:var(--ink)}
+.steps span.on{color:var(--ink);font-weight:700}
+.blines{display:flex;flex-direction:column}
+.bl{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+.bl:last-child{border-bottom:0}
+.bl .l{min-width:0}
+.bl .q{color:var(--mut);margin-left:4px;white-space:nowrap}
+.bl .pt{display:block;color:var(--mut);font-size:13px}
+.bl .a{flex:none;font-weight:600;font-variant-numeric:tabular-nums}
+.bl.disc{background:var(--sf2);margin:0 -10px;padding:9px 10px;border-radius:8px;border-bottom:0}
+.bl.disc .a{color:var(--ink)}
+.btot{display:flex;align-items:baseline;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding-top:12px}
+.btot span{font-size:15px;font-weight:700}
+.btot b{font-size:24px;font-variant-numeric:tabular-nums}
+.bnote{font-size:13.5px;color:var(--ink2)}
+.cta{display:flex;align-items:center;justify-content:center;min-height:48px;border-radius:12px;background:#0b132b;color:#fff;font-weight:700;font-size:15px;padding:0 20px;text-align:center}
+.cta.ghost{background:var(--sf);color:var(--ink);border:1px solid var(--line2)}
+.binp{min-height:44px;border:1px solid var(--line2);border-radius:12px;padding:0 12px;display:flex;align-items:center;color:var(--mut2);font-size:14px}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;font-size:13px;text-align:center}
+.cal span{border:1px solid var(--line);border-radius:10px;padding:8px 0;background:var(--sf)}
+.cal span.h{border:0;background:none;color:var(--mut);padding:2px 0}
+.cal span.x{color:var(--mut2);background:var(--sf2)}
+.cal span.on{background:var(--ink);color:var(--sf);font-weight:700}
+.paxrow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line)}
+.paxrow:last-child{border-bottom:0}
+.stepper{display:flex;align-items:center;gap:8px;flex:none}
+.stepper i{width:40px;height:40px;border:1px solid var(--line2);border-radius:10px;display:grid;place-items:center;font-style:normal;font-weight:700}
+.botbar{display:none}
+.pc{border:1.5px solid var(--dg);border-radius:16px;background:var(--sf);padding:20px;display:flex;flex-direction:column;gap:10px}
+.pc .was{text-decoration:line-through;color:var(--mut)}
+.scenes2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start}
+.tag{display:inline-block;font-size:12px;font-weight:700;border-radius:6px;padding:1px 8px;background:var(--ink);color:var(--sf);margin-right:6px;vertical-align:middle}
+.tag.alt{background:var(--sf);color:var(--ink);border:1px solid var(--ink)}
+.chan{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+.lkchip{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--ink);border-radius:999px;padding:0 8px;font-size:12px;font-weight:600;white-space:nowrap}
+
+@media (max-width:760px){
+  .ph .act{margin-left:0;width:100%}
+  .ph .act .btn{flex:1}
+  .filters .sel{min-width:0;flex:1 1 100%}
+  .ltab{display:none}
+  .llist{display:flex;flex-direction:column;gap:10px}
+  .litem{border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px;min-width:0}
+  .litem .hd2{display:flex;align-items:flex-start;gap:8px}
+  .litem .hd2 b{flex:1;min-width:0;font-size:14.5px}
+  .litem .mt{font-size:13px;color:var(--ink2);display:grid;grid-template-columns:96px minmax(0,1fr);gap:2px 8px}
+  .litem .mt .k{color:var(--mut)}
+  .litem .acts{display:flex;gap:8px;flex-wrap:wrap}
+  .litem .acts .btn{flex:1}
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kpis .kpi:first-child{grid-column:1/-1}
+  .two,.form,.scenes2{grid-template-columns:minmax(0,1fr)}
+  .bk{border-radius:0;border-left:0;border-right:0}
+  .bk .hd{padding:10px 16px}
+  .agbar{padding:10px 16px}
+  .bk .bm{padding:16px 16px 20px}
+  .bgrid{grid-template-columns:minmax(0,1fr);gap:16px}
+  .bcard h1{font-size:20px}
+  .botbar{display:flex;align-items:center;gap:12px;justify-content:space-between;border-top:1px solid var(--line);background:var(--sf);padding:12px 16px}
+  .botbar b{font-size:18px;font-variant-numeric:tabular-nums}
+  .botbar .cta{min-height:44px}
+  .hide-m{display:none}
+  .scene{padding:16px 0;border-left:0;border-right:0;border-radius:0}
+  .scene>h3,.scene>p.d{padding:0 16px}
+  .scene .pad-m{padding:0 16px}
+}
+@media (min-width:761px){.only-m{display:none}}
+
+.nw{white-space:nowrap}
+
+</style></head><body>
+<p class="cap">04b · ลิงก์ขายของเ⁠อ⁠เ⁠จ⁠น⁠ซ⁠ี⁠่ (A1.8 รอบ b) — ฉากหลัก: ผู้มีสิทธิ์จัดการลิงก์ (agency.link.manage) · ไม่ถูกจำกัดหน่วย · ร้านเปิดส่วนลดจากคอมฯ (A24 เพดาน 5%) <span>— เส้นทาง <code>/app/u/&lt;หน่วย&gt;/trips/agents/links</code> · แทนภาพ 04ง (นั่นคือมุมพอร์ทัลเ⁠อ⁠เ⁠จ⁠น⁠ซ⁠ี⁠่ = A2.1) · ลิงก์ = <code>/book/&lt;ร้าน&gt;[/t/&lt;ทริป&gt;]?a=&lt;รหัสสุ่ม 22 ตัว&gt;</code> บนต้นทาง appOrigin() (ภาพใช้ app.example) · ช่วงผล = วันเดินทาง 1–31 ธ.ค. 2569 ดู ณ 9 ธ.ค. 2569 · ตัวเลขชุดเดียวกับใบ A1.8 §5 ข (2 ผู้ใหญ่ราชา 8,200 − ส่วนลด 350 = 7,850 · คอมฯ 1,050 − 350 = 700) · ป้ายฟ้า = data-testid ที่เสนอ</span></p>
+<div class="app" data-testid="trips-agent-links">
+ <div class="topbar"><span class="hb">☰</span><span class="lg">อด</span><b>อันดามันไดฟ์</b><span class="sp"></span><span class="rep">แจ้งปัญหาการใ⁠ช⁠้⁠ง⁠า⁠น</span><span class="av"></span></div>
+ <div class="body">
+  <aside class="side">
+   <div class="biz"><i>อด</i><span><small>กิจการ</small><b>อันดามันไดฟ์</b></span></div>
+   <span class="it">หน้าหลัก</span>
+   <span class="grp">ระบบทั้งหมด</span>
+   <span class="it on">ทัวร์ภูเก็ต</span>
+   <span class="it">คลังความรู้ (KB)</span>
+   <span class="it">การจัดการ (Page)</span>
+  </aside>
+  <main class="main">
+   <nav class="unav"><span class="u"><i>ท</i>ทัวร์ภูเก็ต</span><a>สินค้า</a><a>รอบและที่ว่าง</a><a>การจอง</a><a class="on">เ⁠อ⁠เ⁠จ⁠น⁠ซ⁠ี⁠่</a><a>หน้าจองและช่องทาง</a><a>ตั้งค่า</a></nav>
+   <div class="subnav" data-testid="trips-agent-links-subnav"><span class="on">ลิงก์ขาย</span><span>บัญชีและสัญญา <span class="soon">เร็ว ๆ นี้</span></span></div>
+   <div class="ph">
+    <div><h1>ลิงก์ขายของเ⁠อ⁠เ⁠จ⁠น⁠ซ⁠ี⁠่</h1><p>ทำลิงก์ให้เ⁠อ⁠เ⁠จ⁠น⁠ซ⁠ี⁠่ส่งต่อลูกค้า — ลูกค้าจองและจ่ายเงินให้ร้านโดยตรง แล้วร้านจ่ายค⁠่⁠า⁠ค⁠อ⁠ม⁠ฯ ให้เ⁠อ⁠เ⁠จ⁠น⁠ซ⁠ี⁠่ภายหลัง</p></div>
+    <div class="act"><span class="btn pri" data-testid="trips-agent-links-create">+ สร้างลิงก์</span></div>
+   </div>
+
+   <div style="display:flex;flex-direction:column;gap:20px">
+    <!-- ═══ การ์ด 1 รายการลิงก์ ═══ -->
+    <section class="card" data-testid="trips-agent-links-list">
+     <div class="ch"><h2>ลิงก์ทั้งหมด</h2><span class="tid">trips-agent-links-list</span><span class="sp"></span><span class="mut" style="font-size:13px">5 ลิงก์ · ใช้ได้ 2</span></div>
+     <div class="filters">
+      <div class="sel" data-testid="trips-agent-links-filter-agent">ทุกเ⁠อ⁠เ⁠จ⁠น⁠ซ⁠ี⁠่</div>
+      <span class="seg" data-testid="trips-agent-links-filter-status"><span>ใช้ได้</span><span class="on">ทั้งหมด</span></span>
+     </div>
+     <table class="ltab" data-testid="trips-agent-links-table">
+      <colgroup><col style="width:16%"><col style="width:16%"><col style="width:7%"><col style="width:10%"><col style="width:15%"><col style="width:22%"><col style="width:14%"></colgroup>
+      <thead><tr><th>เ⁠อ⁠เ⁠จ⁠น⁠ซ⁠ี⁠่</th><th>ใช้กับ</th><th class="num">ส่วนลด</th><th>หมดอายุ</th><th>สถานะ</th><th>ลิงก์</th><th style="text-align:right">จัดการ</th></tr></thead>
+      <tbody>
+       <tr data-testid="trips-agent-link-row" data-status="ACTIVE">
+        <td><b class="ag">ภ⁠ู⁠เ⁠ก⁠็⁠ต⁠ท⁠ร⁠า⁠เ⁠ว⁠ล⁠เ⁠ด⁠ส⁠ก⁠์</b><small>PTD · คอมฯ 15%</small><small>แสดงชื่อบนหน้าจอง</small></td>
+        <td>ทริป เกาะราชาใหญ่ เ⁠ด⁠ย⁠์⁠ท⁠ร⁠ิ⁠ป<small>สร้าง 2 ธ.ค. 2569 · นภา ศรีสุข</small></td>
+        <td class="num">5%</td>
+        <td>2 ธ.ค. 2570</td>
+        <td><span class="st ok">ใช้ได้</span></td>
+        <td><span class="urlbox"><span class="url" data-testid="trips-agent-link-url">app.example/book/<wbr>a⁠n⁠d⁠a⁠m⁠a⁠n⁠-⁠d⁠i⁠v⁠e/<wbr>t/r⁠a⁠y⁠a⁠-⁠d⁠a⁠y⁠t⁠r⁠i⁠p<wbr>?a=Xk7Qm2Rt9LpVa3Nw8Hc4Zd</span></span></td>
+        <td><div class="acts"><span class="btn sm" data-testid="trips-agent-link-copy">คัดลอก</span><span class="btn sm" data-testid="trips-agent-link-results">ดูผล</span><span class="btn sm dgr" data-testid="trips-agent-link-revoke">เพิกถอน</span></div></td>
+       </tr>
+       <tr data-testid="trips-agent-link-row" data-status="ACTIVE">
+        <td><b class="ag">ภ⁠ู⁠เ⁠ก⁠็⁠ต⁠ท⁠ร⁠า⁠เ⁠ว⁠ล⁠เ⁠ด⁠ส⁠ก⁠์</b><small>PTD · คอมฯ 15%</small><small>ไม่แสดงชื่อ</small></td>
+        <td>ทั้งร้าน (ทุกทริป)<small>สร้าง 10 พ.ย. 2569 · นภา ศรีสุข</small></td>
+        <td class="num">—</td>
+        <td>10 พ.ย. 2570</td>
+        <td><span class="st ok">ใช้ได้</span></td>
+        <td><span class="url">app.example/book/<wbr>a⁠n⁠d⁠a⁠m⁠a⁠n⁠-⁠d⁠i⁠v⁠e<wbr>?a=bT5nW8qLz2Kd6Rf0Ym3Hs1</span></td>
+        <td><div class="acts"><span class="btn sm">คัดลอก</span><span class="btn sm">ดูผล</span><span class="btn sm dgr">เพิกถอน</span></div></td>
+       </tr>
+       <tr data-testid="trips-agent-link-row" data-status="NET">
+        <td><b class="ag">กะตะ ฮอลิเดย์</b><small>KTH · ร⁠า⁠ค⁠า⁠เ⁠น⁠็⁠ต</small><small>แสดงชื่อบนหน้าจอง</small></td>
+        <td>ทั้งร้าน (ทุกทริป)<small>สร้าง 4 ธ.ค. 2569 · วิชัย ทองดี</small></td>
+        <td class="num">—</td>
+        <td>4 ธ.ค. 2570</td>
+        <td><span class="st ok">ใช้ได้</span><div class="why" data-testid="trips-agent-link-net">ขายร⁠า⁠ค⁠า⁠ป⁠ล⁠ี⁠ก ไม่มีค⁠่⁠า⁠ค⁠อ⁠ม⁠ฯ</div></td>
+        <td><span class="url">app.example/book/<wbr>a⁠n⁠d⁠a⁠m⁠a⁠n⁠-⁠d⁠i⁠v⁠e<wbr>?a=rP8dJ3kZ6mY1fB5wQ9nC2v</span></td>
+        <td><div class="acts"><span class="btn sm">คัดลอก</span><span class="btn sm">ดูผล</span><span class="btn sm dgr">เพิกถอน</span></div></td>
+       </tr>
+       <tr class="dimrow" data-testid="trips-agent-link-row" data-status="EXPIRED">
+        <td><b class="ag">Blue Planet Tours</b><small>BPT · คอมฯ 10%</small><small>แสดงชื่อบนหน้าจอง</small></td>
+        <td>หน่วย ทัวร์ภูเก็ต<small>สร้าง 30 พ.ย. 2568 · นภา ศรีสุข</small></td>
+        <td class="num">3%</td>
+        <td>30 พ.ย. 2569</td>
+        <td><span class="st exp">หมดอายุ</span><div class="why">ลูกค้าที่เปิดลิงก์นี้จองได้ราคาปกติ</div></td>
+        <td><span class="url">app.example/book/<wbr>a⁠n⁠d⁠a⁠m⁠a⁠n⁠-⁠d⁠i⁠v⁠e<wbr>?a=Gh4Vc9Np1Xs7Qa2Le6Tw0M</span></td>
+        <td><div class="acts"><span class="btn sm">ดูผล</span></div></td>
+       </tr>
+       <tr class="dimrow" data-testid="trips-agent-link-row" data-status="SUSPENDED">
+        <td><b class="ag">Sea Star Travel</b><small>SST · คอมฯ 10%</small><small>ไม่แสดงชื่อ</small></td>
+        <td>ทั้งร้าน (ทุกทริป)<small>สร้าง 1 ต.ค. 2569 · นภา ศรีสุข</small></td>
+        <td class="num">—</td>
+        <td>1 ต.ค. 2570</td>
+        <td><span class="st sus">เ⁠อ⁠เ⁠จ⁠น⁠ซ⁠ี⁠่ระงับ</span><div class="why dg">ใช้ไม่ได้จนกว่าบัญชีเ⁠อ⁠เ⁠จ⁠น⁠ซ⁠ี⁠่จะกลับมาใ⁠ช⁠้⁠ง⁠า⁠น</div></td>
+        <td><span class="url">app.example/book/<wbr>a⁠n⁠d⁠a⁠m⁠a⁠n⁠-⁠d⁠i⁠v⁠e<wbr>?a=Ue2Hq7Ls4Ga9Wk1Nz6Bd3x</span></td>
+        <td><div class="acts"><span class="btn sm">ดูผล</span><span class="btn sm dgr">เพิกถอน</span></div></td>
+       </tr>
+       <tr class="dimrow" data-testid="trips-agent-link-row" data-status="REVOKED">
+        <td><b class="ag">กะตะ ฮอลิเดย์</b><small>KTH · ร⁠า⁠ค⁠า⁠เ⁠น⁠็⁠ต</small><small>แสดงชื่อบนหน้าจอง</small></td>
+        <td>ทริป ดำน้ำลึกหินแดง ห⁠ิ⁠น⁠ม⁠่⁠ว⁠ง<small>สร้าง 3 พ.ย. 2569 · วิชัย ทองดี</small></td>
+        <td class="num">—</td>
+        <td>3 พ.ย. 2570</td>
+        <td><span class="st rev">เพิกถอนแล้ว</span><div class="why">1 ธ.ค. 2569 · นภา ศรีสุข</div></td>
+        <td><span class="url">app.example/book/<wbr>a⁠n⁠d⁠a⁠m⁠a⁠n⁠-⁠d⁠i⁠v⁠e/<wbr>t/h⁠i⁠n⁠-⁠d⁠a⁠e⁠n⁠g<wbr>?a=Lm5Rt8Qz2Vb6Np0Kc3Wf9H</span></td>
+        <td><div class="acts"><span class="btn sm">ดูผล</span></div></td>
+       </tr>
+      </tbody>
+     </table>
+     <!-- 390: การ์ดรายลิงก์ -->
+     <div class="llist" data-testid="trips-agent-links-cards">
+      <div class="litem"><div class="hd2"><b>ภ⁠ู⁠เ⁠ก⁠็⁠ต⁠ท⁠ร⁠า⁠เ⁠ว⁠ล⁠เ⁠ด⁠ส⁠ก⁠์</b><span class="st ok">ใช้ได้</span></div>
+       <div class="mt"><span class="k">ใช้กับ</span><span>ทริป เกาะราชาใหญ่ เ⁠ด⁠ย⁠์⁠ท⁠ร⁠ิ⁠ป</span><span class="k">ส่วนลด</span><span>5% · แสดงชื่อบนหน้าจอง</span><span class="k">หมดอายุ</span><span>2 ธ.ค. 2570</span></div>
+       <span class="url">app.example/book/<wbr>a⁠n⁠d⁠a⁠m⁠a⁠n⁠-⁠d⁠i⁠v⁠e/<wbr>t/r⁠a⁠y⁠a⁠-⁠d⁠a⁠y⁠t⁠r⁠i⁠p<wbr>?a=Xk7Qm2Rt9LpVa3Nw8Hc4Zd</span>
+       <div class="acts"><span class="btn sm">คัดลอก</span><span class="btn sm">ดูผล</span><span class="btn sm dgr">เพิกถอน</span></div></div>
+      <div class="litem"><div class="hd2"><b>ภ⁠ู⁠เ⁠ก⁠็⁠ต⁠ท⁠ร⁠า⁠เ⁠ว⁠ล⁠เ⁠ด⁠ส⁠ก⁠์</b><span class="st ok">ใช้ได้</span></div>
+       <div class="mt"><span class="k">ใช้กับ</span><span>ทั้งร้าน (ทุกทริป)</span><span class="k">ส่วนลด</span><span>ไม่มี · ไม่แสดงชื่อ</span><span class="k">หมดอายุ</span><span>10 พ.ย. 2570</span></div>
+       <span class="url">app.example/book/<wbr>a⁠n⁠d⁠a⁠m⁠a⁠n⁠-⁠d⁠i⁠v⁠e<wbr>?a=bT5nW8qLz2Kd6Rf0Ym3Hs1</span>
+       <div class="acts"><span class="btn sm">คัดลอก</span><span class="btn sm">ดูผล</span><span class="btn sm dgr">เพิกถอน</span></div></div>
+      <div class="litem"><div class="hd2"><b>กะตะ ฮอลิเดย์</b><span class="st ok">ใช้ได้</span></div>
+       <div class="mt"><span class="k">ใช้กับ</span><span>ทั้งร้าน (ทุกทริป)</span><span class="k">ส่วนลด</span><span>ไม่มี · แสดงชื่อบนหน้าจอง</span><span class="k">หมดอายุ</span><span>4 ธ.ค. 2570</span></div>
+       <p class="why">เ⁠อ⁠เ⁠จ⁠น⁠ซ⁠ี⁠่แบบร⁠า⁠ค⁠า⁠เ⁠น⁠็⁠ต — ลิงก์นี้ขายร⁠า⁠ค⁠า⁠ป⁠ล⁠ี⁠ก ไม่มีค⁠่⁠า⁠ค⁠อ⁠ม⁠ฯ</p>
+       <span class="url">app.example/book/<wbr>a⁠n⁠d⁠a⁠m⁠a⁠n⁠-⁠d⁠i⁠v⁠e<wbr>?a=rP8dJ3kZ6mY1fB5wQ9nC2v</span>
+       <div class="acts"><span class="btn sm">คัดลอก</span><span class="btn sm">ดูผล</span><span class="btn sm dgr">เพิกถอน</span></div></div>
+      <div class="litem"><div class="hd2"><b>Blue Planet Tours</b><span class="st exp">หมดอายุ</span></div>
+       <div class="mt"><span class="k">ใช้กับ</span><span>หน่วย ทัวร์ภูเก็ต</span><span class="k">ส่วนลด</span><span>3%</span><span class="k">หมดอายุ</span><span>30 พ.ย. 2569</span></div>
+       <div class="acts"><span class="btn sm">ดูผล</span></div></div>
+      <div class="litem"><div class="hd2"><b>Sea Star Travel</b><span class="st sus">เ⁠อ⁠เ⁠จ⁠น⁠ซ⁠ี⁠่ระงับ</span></div>
+       <div class="mt"><span class="k">ใช้กับ</span><span>ทั้งร้าน (ทุกทริป)</span><span class="k">หมดอายุ</span><span>1 ต.ค. 2570</span></div>
+       <p class="why dg">ใช้ไม่ได้จนกว่าบัญชีเ⁠อ⁠เ⁠จ⁠น⁠ซ⁠ี⁠่จะกลับมาใ⁠ช⁠้⁠ง⁠า⁠น</p>
+       <div class="acts"><span class="btn sm">ดูผล</span><span class="btn sm dgr">เพิกถอน</span></div></div>
+      <div class="litem"><div class="hd2"><b>กะตะ ฮอลิเดย์</b><span class="st rev">เพิกถอนแล้ว</span></div>
+       <div class="mt"><span class="k">ใช้กับ</span><span>ทริป ดำน้ำลึกหินแดง ห⁠ิ⁠น⁠ม⁠่⁠ว⁠ง</span><span class="k">เพิกถอน</span><span>1 ธ.ค. 2569 · นภา ศรีสุข</span></div>
+       <div class="acts"><span class="btn sm">ดูผล</span></div></div>
+     </div>
+     <div class="note"><span class="ic">i</span><span>ลิงก์ที่หมดอายุ เพิกถอน หรือเ⁠อ⁠เ⁠จ⁠น⁠ซ⁠ี⁠่ถูกระงับ — ลูกค้าที่เปิดยังจองได้ตามปกติในราคาปกติ ไม่มีส่วนลด และไม่นับให้เ⁠อ⁠เ⁠จ⁠น⁠ซ⁠ี⁠่ · การจองที่ทำไปแล้วไม่เปลี่ยน</span></div>
+    </section>
+
+    <!-- ═══ การ์ด 2 ผลของลิงก์ ═══ -->
+    <section class="card" data-testid="trips-agent-links-results">
+     <div class="ch"><h2>ผลของลิงก์</h2><span class="tid">trips-agent-links-results</span></div>
+     <div class="filters">
+      <div class="sel" data-testid="trips-agent-links-results-agent">ภ⁠ู⁠เ⁠ก⁠็⁠ต⁠ท⁠ร⁠า⁠เ⁠ว⁠ล⁠เ⁠ด⁠ส⁠ก⁠์</div>
+      <div class="sel" data-testid="trips-agent-links-results-link">ทุกลิงก์ของเ⁠อ⁠เ⁠จ⁠น⁠ซ⁠ี⁠่นี้ (2)</div>
+      <span class="seg" data-testid="trips-agent-links-results-range"><span>เดือนก่อน</span><span class="on">เดือนนี้</span><span>เดือนหน้า</span></span>
+      <span class="mut" style="font-size:13px">วันเดินทาง 1–31 ธ.ค. 2569</span>
+      <span class="sp"></span>
+      <span class="btn sm" data-testid="trips-agent-links-results-csv">ส่งออก CSV</span>
+     </div>
+     <div class="warn" data-testid="trips-agent-links-results-unpaid-note"><span class="ic">!</span><span><b>ระบบยังไม่บันทึกการจ่ายค⁠่⁠า⁠ค⁠อ⁠ม⁠ฯ — จ่ายเองนอกระบบแล้วจดไว้</b>จ่ายเฉพาะยอด "ถึงกำหนดจ่าย" (เดินทางแล้ว) · ใช้ไฟล์ CSV เป็นรายการอ้างอิง · ยอดค⁠่⁠า⁠ค⁠อ⁠ม⁠ฯ เป็นยอดก่อนหักภาษี ณ ที่จ่าย</span></div>
+     <div class="kpis">
+      <div class="kpi" data-testid="trips-agent-links-results-views"><small>เปิดดูหน้าจอง</small><b>271</b><span class="s2">ครั้ง</span></div>
+      <div class="kpi" data-testid="trips-agent-links-results-bookings"><small>การจอง</small><b>5</b><span class="s2">10 คน</span></div>
+      <div class="kpi" data-testid="trips-agent-links-results-discount"><small>ส่วนลดที่ให้ลูกค้า</small><b>฿1,400.00</b><span class="s2">หักจากค⁠่⁠า⁠ค⁠อ⁠ม⁠ฯ ของเ⁠อ⁠เ⁠จ⁠น⁠ซ⁠ี⁠่</span></div>
+      <div class="kpi hi" data-testid="trips-agent-links-results-due"><small>ค⁠่⁠า⁠ค⁠อ⁠ม⁠ฯ ถึงกำหนดจ่าย</small><b>฿1,750.00</b><span class="s2">จาก 3 การจอง</span></div>
+      <div class="kpi" data-testid="trips-agent-links-results-awaiting"><small>ค⁠่⁠า⁠ค⁠อ⁠ม⁠ฯ รอเดินทาง</small><b>฿2,450.00</b><span class="s2">ยังไม่ต้องจ่าย</span></div>
+     </div>
+     <div class="two">
+      <div style="display:flex;flex-direction:column;gap:12px;min-width:0">
+       <span class="lbl">แยกตามลิงก์ <span class="tid">trips-agent-links-results-perlink</span></span>
+       <table class="ltab">
+        <colgroup><col style="width:34%"><col><col><col><col><col></colgroup>
+        <thead><tr><th>ลิงก์</th><th class="num">เปิดดู</th><th class="num">จอง (คน)</th><th class="num">ส่วนลด</th><th class="num">ถึงกำหนด</th><th class="num">รอเดินทาง</th></tr></thead>
+        <tbody>
+         <tr><td>ทริป เกาะราชาใหญ่ เ⁠ด⁠ย⁠์⁠ท⁠ร⁠ิ⁠ป<small>…?a=Xk7Qm2Rt9LpVa3Nw8Hc4Zd</small></td><td class="num">214</td><td class="num">4 (8)</td><td class="num">1,400.00</td><td class="num">1,750.00</td><td class="num">1,400.00</td></tr>
+         <tr><td>ทั้งร้าน (ทุกทริป)<small>…?a=bT5nW8qLz2Kd6Rf0Ym3Hs1</small></td><td class="num">57</td><td class="num">1 (2)</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">1,050.00</td></tr>
+        </tbody>
+       </table>
+       <div class="llist">
+        <div class="litem"><b>ทริป เกาะราชาใหญ่ เ⁠ด⁠ย⁠์⁠ท⁠ร⁠ิ⁠ป</b><div class="mt"><span class="k">เปิดดู</span><span>214 ครั้ง</span><span class="k">จอง</span><span>4 การจอง · 8 คน</span><span class="k">ส่วนลด</span><span>฿1,400.00</span><span class="k">ถึงกำหนด</span><span>฿1,750.00</span><span class="k">รอเดินทาง</span><span>฿1,400.00</span></div></div>
+        <div class="litem"><b>ทั้งร้าน (ทุกทริป)</b><div class="mt"><span class="k">เปิดดู</span><span>57 ครั้ง</span><span class="k">จอง</span><span>1 การจอง · 2 คน</span><span class="k">ส่วนลด</span><span>฿0.00</span><span class="k">ถึงกำหนด</span><span>฿0.00</span><span class="k">รอเดินทาง</span><span>฿1,050.00</span></div></div>
+       </div>
+      </div>
+      <aside class="sep" data-testid="trips-agent-links-results-statement">
+       <span class="lbl" style="margin:0">ใบแจ้งยอดเครดิตของเ⁠อ⁠เ⁠จ⁠น⁠ซ⁠ี⁠่นี้</span>
+       <span class="mut" style="font-size:12.5px">การจองที่เ⁠อ⁠เ⁠จ⁠น⁠ซ⁠ี⁠่จองให้และเก็บเงินลูกค้าเอง</span>
+       <span class="big">฿86,121.15</span>
+       <span style="font-size:13px">เ⁠อ⁠เ⁠จ⁠น⁠ซ⁠ี⁠่ค้างส่งร้าน · ใบ ST-6911-PTD-1</span>
+       <div class="note acc" style="font-size:12.5px"><span class="ic">i</span><span><b>ไม่หักกลบกับค⁠่⁠า⁠ค⁠อ⁠ม⁠ฯ ของลิงก์</b>ค⁠่⁠า⁠ค⁠อ⁠ม⁠ฯ จากลิงก์ ร้านจ่ายให้เ⁠อ⁠เ⁠จ⁠น⁠ซ⁠ี⁠่แยกต⁠่⁠า⁠ง⁠ห⁠า⁠ก · ยอดนี้เ⁠อ⁠เ⁠จ⁠น⁠ซ⁠ี⁠่ส่งร้านตามใบแจ้งยอดตามปกติ</span></div>
+       <a class="lnk acc" style="font-size:13px">ดูใบแจ้งยอด ›</a>
+      </aside>
+     </div>
+
+     <span class="lbl">การจองผ่านลิงก์ (ไม่แสดงชื่อลูกค้า) <span class="tid">trips-agent-links-results-rows</span></span>
+     <table class="ltab" data-testid="trips-agent-links-results-table">
+      <colgroup><col style="width:14%"><col style="width:18%"><col style="width:11%"><col style="width:10%"><col style="width:9%"><col style="width:11%"><col style="width:16%"><col style="width:11%"></colgroup>
+      <thead><tr><th>เลขการจอง</th><th>ลิงก์</th><th>วันเดินทาง</th><th class="num">ยอดขาย</th><th class="num">ส่วนลด</th><th class="num">ค⁠่⁠า⁠ค⁠อ⁠ม⁠ฯ</th><th>สถานะการจอง</th><th>ค⁠่⁠า⁠ค⁠อ⁠ม⁠ฯ</th></tr></thead>
+      <tbody>
+       <tr data-testid="trips-agent-links-result-row" data-bucket="DUE"><td><b>TR-6912-0204</b></td><td>ราชา<small>…Xk7Q</small></td><td>พ. 3 ธ.ค.</td><td class="num">7,850.00</td><td class="num">350.00</td><td class="num">700.00</td><td>เดินทางแล้ว</td><td><span class="st due">ถึงกำหนด</span></td></tr>
+       <tr data-bucket="DUE"><td><b>TR-6912-0211</b></td><td>ราชา<small>…Xk7Q</small></td><td>ศ. 5 ธ.ค.</td><td class="num">7,850.00</td><td class="num">350.00</td><td class="num">700.00</td><td>ไม่มาตามนัด<small>จ่ายครบแล้ว</small></td><td><span class="st due">ถึงกำหนด</span></td></tr>
+       <tr data-bucket="DUE"><td><b>TR-6912-0219</b></td><td>ราชา<small>…Xk7Q</small></td><td>อา. 7 ธ.ค.</td><td class="num">7,850.00</td><td class="num">350.00</td><td class="num">350.00</td><td>ยกเลิกแล้ว<small>ร้านเก็บค่ายกเลิก 50% · ค⁠่⁠า⁠ค⁠อ⁠ม⁠ฯ ยังมีผลตามส่วน</small></td><td><span class="st due">ถึงกำหนด</span></td></tr>
+       <tr class="dimrow" data-bucket="NONE"><td><b>TR-6912-0226</b></td><td>ราชา<small>…Xk7Q</small></td><td>จ. 8 ธ.ค.</td><td class="num">7,850.00</td><td class="num">350.00</td><td class="num">0.00</td><td>ยกเลิกแล้ว<small>คืนเงินเต็มจำนวน</small></td><td><span class="st none">ไม่มีค⁠่⁠า⁠ค⁠อ⁠ม⁠ฯ</span></td></tr>
+       <tr data-bucket="AWAITING"><td><b>TR-6912-0233</b></td><td>ราชา<small>…Xk7Q</small></td><td>อา. 14 ธ.ค.</td><td class="num">7,850.00</td><td class="num">350.00</td><td class="num">700.00</td><td>จ่ายครบ</td><td><span class="st wait">รอเดินทาง</span></td></tr>
+       <tr data-bucket="AWAITING"><td><b>TR-6912-0236</b></td><td>ทั้งร้าน<small>…bT5n</small></td><td>อ. 16 ธ.ค.</td><td class="num">8,200.00</td><td class="num">0.00</td><td class="num">1,050.00</td><td>ยืนยันแล้ว รอจ่าย</td><td><span class="st wait">รอเดินทาง</span></td></tr>
+       <tr data-bucket="AWAITING"><td><b>TR-6912-0240</b></td><td>ราชา<small>…Xk7Q</small></td><td>ส. 20 ธ.ค.</td><td class="num">7,850.00</td><td class="num">350.00</td><td class="num">700.00</td><td>จ่ายมัดจำแล้ว</td><td><span class="st wait">รอเดินทาง</span></td></tr>
+      </tbody>
+     </table>
+     <div class="llist">
+      <div class="litem"><div class="hd2"><b>TR-6912-0204</b><span class="st due">ถึงกำหนด</span></div><div class="mt"><span class="k">เดินทาง</span><span>พ. 3 ธ.ค. · ราชา</span><span class="k">ยอดขาย</span><span>฿7,850.00 (ลด ฿350.00)</span><span class="k">ค⁠่⁠า⁠ค⁠อ⁠ม⁠ฯ</span><span>฿700.00</span><span class="k">สถานะ</span><span>เดินทางแล้ว</span></div></div>
+      <div class="litem"><div class="hd2"><b>TR-6912-0211</b><span class="st due">ถึงกำหนด</span></div><div class="mt"><span class="k">เดินทาง</span><span>ศ. 5 ธ.ค. · ราชา</span><span class="k">ยอดขาย</span><span>฿7,850.00 (ลด ฿350.00)</span><span class="k">ค⁠่⁠า⁠ค⁠อ⁠ม⁠ฯ</span><span>฿700.00</span><span class="k">สถานะ</span><span>ไม่มาตามนัด · จ่ายครบแล้ว</span></div></div>
+      <div class="litem"><div class="hd2"><b>TR-6912-0219</b><span class="st due">ถึงกำหนด</span></div><div class="mt"><span class="k">เดินทาง</span><span>อา. 7 ธ.ค. · ราชา</span><span class="k">ยอดขาย</span><span>฿7,850.00 (ลด ฿350.00)</span><span class="k">ค⁠่⁠า⁠ค⁠อ⁠ม⁠ฯ</span><span>฿350.00</span><span class="k">สถานะ</span><span>ยกเลิกแล้ว · ร้านเก็บค่ายกเลิก 50% · ค⁠่⁠า⁠ค⁠อ⁠ม⁠ฯ ยังมีผลตามส่วน</span></div></div>
+      <div class="litem"><div class="hd2"><b>TR-6912-0226</b><span class="st none">ไม่มีค⁠่⁠า⁠ค⁠อ⁠ม⁠ฯ</span></div><div class="mt"><span class="k">เดินทาง</span><span>จ. 8 ธ.ค. · ราชา</span><span class="k">ยอดขาย</span><span>฿7,850.00 (ลด ฿350.00)</span><span class="k">ค⁠่⁠า⁠ค⁠อ⁠ม⁠ฯ</span><span>฿0.00</span><span class="k">สถานะ</span><span>ยกเลิกแล้ว · คืนเงินเต็มจำนวน</span></div></div>
+      <div class="litem"><div class="hd2"><b>TR-6912-0233</b><span class="st wait">รอเดินทาง</span></div><div class="mt"><span class="k">เดินทาง</span><span>อา. 14 ธ.ค. · ราชา</span><span class="k">ยอดขาย</span><span>฿7,850.00 (ลด ฿350.00)</span><span class="k">ค⁠่⁠า⁠ค⁠อ⁠ม⁠ฯ</span><span>฿700.00</span><span class="k">สถานะ</span><span>จ่ายครบ</span></div></div>
+      <div class="litem"><div class="hd2"><b>TR-6912-0236</b><span class="st wait">รอเดินทาง</span></div><div class="mt"><span class="k">เดินทาง</span><span>อ. 16 ธ.ค. · ทั้งร้าน</span><span class="k">ยอดขาย</span><span>฿8,200.00</span><span class="k">ค⁠่⁠า⁠ค⁠อ⁠ม⁠ฯ</span><span>฿1,050.00</span><span class="k">สถานะ</span><span>ยืนยันแล้ว รอจ่าย</span></div></div>
+      <div class="litem"><div class="hd2"><b>TR-6912-0240</b><span class="st wait">รอเดินทาง</span></div><div class="mt"><span class="k">เดินทาง</span><span>ส. 20 ธ.ค. · ราชา</span><span class="k">ยอดขาย</span><span>฿7,850.00 (ลด ฿350.00)</span><span class="k">ค⁠่⁠า⁠ค⁠อ⁠ม⁠ฯ</span><span>฿700.00</span><span class="k">สถานะ</span><span>จ่ายมัดจำแล้ว</span></div></div>
+     </div>
+     <p class="mut" style="font-size:12.5px">ยอดขาย = ยอดที่ลูกค้าจ่ายร้าน (รวมค่าอุทยานที่เก็บแทน) · ค⁠่⁠า⁠ค⁠อ⁠ม⁠ฯ = ค⁠่⁠า⁠ค⁠อ⁠ม⁠ฯ ที่มีผลตามสถานะการจองตอนนี้ · การจองที่ยกเลิกแล้วแต่ร้านเก็บเงินไว้บางส่วน ค⁠่⁠า⁠ค⁠อ⁠ม⁠ฯ ยังมีผลตามส่วนและนับเป็น "ถึงกำหนด" · นับจองเฉพาะการจองที่ยังมีผล (ยกเลิกแล้วไม่นับ)</p>
+    </section>
+   </div>
+  </main>
+ </div>
+</div>
+
+</body></html>
