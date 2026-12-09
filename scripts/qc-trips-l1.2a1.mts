@@ -7,6 +7,8 @@
 //        M รหัสผิดพลาดจากฐาน (ตัวแปลงใน deckplan-core) · X แข่ง 2 ธุรกรรมที่รอล็อกจริง · T แยกร้าน/หน่วย · E sweep · Z ปิดท้าย
 // รอบตรวจซ้ำ (หลังโค้ด 181e72e97 · มติผู้คุม รอบ 3): TP applyTemplate MN-12 · AC การตัดสินใจของผู้สร้างที่รับแล้ว · K กุญแจเตียง/เคบินหลายรอบบันทึก · W เขียนผิดเป้า/ล้มกลางธุรกรรม/คีย์ข้ามชนิด
 //        PB วันนี้ตามเขตเวลาหน่วย + นิยามรอบ · S สิทธิ์เพิ่ม · Y แข่ง (ผูก BOAT · แม่แบบ) + คัดลอกเรือที่มีร่าง · L ผลไม่มีข้อความดิบ/tenantId
+// ORACLE-EDIT มติผู้คุม รอบ 3 (ผู้เขียนข้อสอบ · 9 ธ.ค. 2569 · หลังโค้ด 7b6bb9801): พลิกข้อมูล→ด่าน AC-4 (ARCHIVED มีร่าง) · AC-5 (discardDraft บน ARCHIVED ok) · Y-3 (fromVersionId ร่าง ⇒ INVALID_INPUT · ไม่มีเวอร์ชันเผยแพร่ ⇒ เรือ+ประเภท+ร่างว่าง)
+//        · PB-4 (NO_SELLABLE_BERTH ผังว่าง + ทุกเตียงขายไม่ได้) · +กลุ่ม R 7 ข้อ (ข้อ 4 mapDbError/lengthM/รหัสประเภทซ้ำ · ข้อ 5 §6 (ข) (จ) ARCHIVED∥saveDraft ด้วยตัวหยุดกลางธุรกรรม PAUSE)
 //        ตัวฉีดข้อผิดกลางธุรกรรม (TP-5 W-4) ห่อ pg.Client.prototype.query ในโพรเซสชุดตรวจเท่านั้น (ไม่แตะ schema/trigger ของฐาน)
 // ของที่ยังไม่มี ⇒ "ยังไม่สร้าง" (NOTBUILT) — เมื่อเริ่มสร้างแล้ว (มี vessel.ts / deckplan.ts / deckplan-core.ts / โฟลเดอร์ migration l12) ของที่ขาด = FAIL
 // 🔴 MJ-9: ไม่เผยแพร่/ไม่เขียนบนเรือ seed ร่วม (MV-AE · ร้าน tripsqc-tenant-dive) — ทุกอย่างทำบนร้าน/เรือชั่วคราว slug `trips-l12a1-*` (ลบใน finally ด้วยทางหนี GUC)
@@ -1557,7 +1559,7 @@ try {
     ok(s.includes("PRODUCT_LINKED") && s.includes(prodId), `ไม่มีคำเตือน PRODUCT_LINKED/id สินค้า: ${fmt(r)}`);
     eq((await q<{ s: string }>(`SELECT status AS s FROM "Vessel" WHERE id = $1`, [f.vessel]))[0]?.s, "ARCHIVED", "สถานะ");
   });
-  await st("AC-5", "ใบ §6 \"เก็บเรือ (ARCHIVED) ∥ เผยแพร่/บันทึกร่าง · ARCHIVED ก่อน ⇒ VESSEL_ARCHIVED\" (ลำดับเรียง = เก็บก่อน แล้วบันทึก): ร่างของเรือที่เก็บแล้ว — saveDraft · applyTemplate ⇒ VESSEL_ARCHIVED · ร่างไม่เปลี่ยน  (ℹ️ discardDraft บนเรือ ARCHIVED บันทึกเป็นข้อมูล)", async () => {
+  await st("AC-5", "ใบ §6 \"เก็บเรือ (ARCHIVED) ∥ เผยแพร่/บันทึกร่าง · ARCHIVED ก่อน ⇒ VESSEL_ARCHIVED\" (ลำดับเรียง = เก็บก่อน แล้วบันทึก): ร่างของเรือที่เก็บแล้ว — saveDraft · applyTemplate ⇒ VESSEL_ARCHIVED · ร่างไม่เปลี่ยน · discardDraft บนเรือ ARCHIVED ⇒ ok ร่างหายพร้อมลูก (ORACLE-EDIT มติรอบ 3 ข้อ 1: จากข้อมูลเป็นด่าน)", async () => {
     needFx(); const f = await fresh("QAC5", SMALL(), { vo: { status: "ARCHIVED" } }); const vid = f.v1.versionId; const fp = await fpVer(vid);
     const c = okR(await svc("v", "createVessel", OA(), newVessel("QAC5E")), "create เรือว่าง");
     await pool.query(`UPDATE "Vessel" SET status = 'ARCHIVED' WHERE id = $1`, [String(c.id)]);
@@ -1566,15 +1568,16 @@ try {
     const b = await svc("d", "applyTemplate", OA(), tplIn(String(c.draftVersionId), 0, idem(), { cabinTypeId: TY.S }));
     eq([a.ok ? "ok" : String(a.code), b.ok ? "ok" : String(b.code)], ["VESSEL_ARCHIVED", "VESSEL_ARCHIVED"], "saveDraft · applyTemplate บนเรือ ARCHIVED");
     eq([await fpVer(vid), (await cabinsOf(String(c.draftVersionId))).length], [fp, 0], "ไม่เขียน");
-    const d = await svc("d", "discardDraft", OA(), { unitId: uA, versionId: vid, expectedRevision: await curRev(vid) });
-    INFO.push(`AC-5: discardDraft บนเรือ ARCHIVED ⇒ ${d.ok ? "ok" : String(d.code)} (ใบไม่กำหนด)`);
+    okR(await svc("d", "discardDraft", OA(), { unitId: uA, versionId: vid, expectedRevision: await curRev(vid) }), "discardDraft บนเรือ ARCHIVED (มติรอบ 3 ข้อ 1: ล้างร่างค้างได้)");
+    eq([await ver(vid), (await cabinsOf(vid)).length, (await berthsOf(vid)).length, (await draftsOf(f.vessel)).length], [null, 0, 0, 0], "ร่างหายพร้อมลูก");
   });
-  await st("AC-4", "openDraft บนเรือ ARCHIVED ที่ไม่มีร่าง ⇒ VESSEL_ARCHIVED · ไม่มีร่างเกิด (ℹ️ เรือ ARCHIVED ที่มีร่างอยู่แล้ว ⇒ บันทึกผลเป็นข้อมูล)", async () => {
+  await st("AC-4", "openDraft บนเรือ ARCHIVED ⇒ VESSEL_ARCHIVED ทั้งกรณีไม่มีร่าง (ไม่มีร่างเกิด) และกรณีมีร่างเดิม (ไม่คืนร่างเดิม · ร่าง/revision ไม่เปลี่ยน) (ORACLE-EDIT มติรอบ 3 ข้อ 1: กรณีมีร่างจากข้อมูลเป็นด่าน)", async () => {
     needFx(); const f = await fresh("QAC4", SMALL(), { pub1: "2027-01-01", vo: { status: "ARCHIVED" } });
     failR(await svc("d", "openDraft", OA(), { unitId: uA, vesselId: f.vessel }), "VESSEL_ARCHIVED", "archived");
     eq((await draftsOf(f.vessel)).length, 0, "ไม่มีร่าง");
-    const r = await svc("d", "openDraft", OA(), { unitId: uA, vesselId: fx(PV3).vessel });
-    INFO.push(`AC-4: openDraft บนเรือ ARCHIVED ที่มีร่างอยู่แล้ว (PV3) ⇒ ${r.ok ? `ok created=${String(r.created)} (คืนร่างเดิม)` : String(r.code)}`);
+    const g = await fresh("QAC4B", SMALL(), { vo: { status: "ARCHIVED" } }); const gv = g.v1.versionId; const fp = await fpVer(gv);
+    failR(await svc("d", "openDraft", OA(), { unitId: uA, vesselId: g.vessel }), "VESSEL_ARCHIVED", "archived + มีร่างเดิม");
+    eq([(await draftsOf(g.vessel)).map((x) => x.id), await fpVer(gv)], [[gv], fp], "ร่างเดิมไม่เปลี่ยน");
   });
   groupLine("AC");
 
@@ -1755,12 +1758,22 @@ try {
     okR(await svcO("d", "publishVersion", OA(), pubIn(vid, await curRev(vid), idem(), "2027-03-10"), { now }), "หลังยกเลิกรอบควบคุม");
     eq((await q<{ v: string | null }>(`SELECT "deckPlanVersionId" AS v FROM "TripDeparture" WHERE id = ANY($1::text[]) ORDER BY id`, [[dStarted.id, dCancel.id, dClosed.id]])).map((x) => x.v), [f.v1.versionId, f.v1.versionId, f.v1.versionId], "รอบไม่ถูกแตะ");
   });
-  await st("PB-4", "ℹ️ เผยแพร่ผังว่าง (ร่าง v1 ของเรือใหม่ ไม่มีดาดฟ้า/เคบิน/เตียง) — ใบไม่กำหนด ⇒ บันทึกผลเป็นข้อมูลให้ผู้คุมตัดสิน (ข้อนี้ไม่แดง)", async () => {
+  await st("PB-4", "เผยแพร่ผังที่ไม่มีเตียงขายได้ ⇒ PLAN_INVALID issue NO_SELLABLE_BERTH ไม่เขียน (ORACLE-EDIT มติรอบ 3 ข้อ 3 · mn-3: จากข้อมูลเป็นด่าน): (ก) ผังว่าง (ร่าง v1 ของเรือใหม่ ไม่มีดาดฟ้า/เคบิน/เตียง) · (ข) ผังมีเตียงแต่ทุกเตียง sellable=false · ตัวควบคุม: ผังเดียวกันมีเตียงขายได้ 1 ⇒ ok", async () => {
     needFx();
     const c = okR(await svc("v", "createVessel", OA(), newVessel("QPB4")), "create"); const vid = String(c.draftVersionId);
-    const r = await svc("d", "publishVersion", OA(), pubIn(vid, 0, idem(), "2027-06-01"));
-    const v = await ver(vid);
-    INFO.push(`PB-4: เผยแพร่ผังว่าง ⇒ ${r.ok ? `ok (สถานะ ${v?.status} berthCount ${v?.n})` : `${String(r.code)} ${fmt(R(r.details).issues ?? "").slice(0, 80)}`}`);
+    const fa = await fpVer(vid);
+    const ra = failR(await svc("d", "publishVersion", OA(), pubIn(vid, await curRev(vid), idem(), "2027-06-01")), "PLAN_INVALID", "(ก) ผังว่าง");
+    ok(issueCodes(ra).includes("NO_SELLABLE_BERTH"), `(ก) issues ${issueCodes(ra).join(",")}`);
+    await noWrite(vid, fa, "(ก) ผังว่าง");
+    const f = await fresh("QPB4N", TWO()); const vb = f.v1.versionId;
+    await pool.query(`UPDATE "VesselBerth" SET sellable = false WHERE "versionId" = $1`, [vb]); // แถวตรงบนร่าง (ตัวกันยอม)
+    const fb = await fpVer(vb);
+    const rb = failR(await svc("d", "publishVersion", OA(), pubIn(vb, await curRev(vb), idem(), "2027-06-01")), "PLAN_INVALID", "(ข) ทุกเตียง sellable=false");
+    ok(issueCodes(rb).includes("NO_SELLABLE_BERTH"), `(ข) issues ${issueCodes(rb).join(",")}`);
+    await noWrite(vb, fb, "(ข) ทุกเตียงขายไม่ได้");
+    await pool.query(`UPDATE "VesselBerth" SET sellable = true WHERE id = $1`, [Object.values(f.v1.berths)[0]?.id]);
+    okR(await svc("d", "publishVersion", OA(), pubIn(vb, await curRev(vb), idem(), "2027-06-01")), "ตัวควบคุม: เตียงขายได้ 1");
+    const v = await ver(vb); eq([v?.status, v?.n, v?.ns], ["PUBLISHED", 4, 1], "ตัวควบคุม: สถานะ/จำนวน");
   });
   groupLine("PB");
 
@@ -1822,14 +1835,21 @@ try {
     eq([a, b].map((r) => (r.ok ? "ok" : String(r.code))).sort(), ["STALE", "ok"], "ผล");
     eq([(await ownTypes(String(c.id))).map((t) => t.code), (await cabinsOf(vid)).length], [["STD"], 6], "STD/เคบิน");
   });
-  await st("Y-3", "copyVessel ของเรือที่มีร่างค้าง (v1 PUBLISHED 2 เคบิน + ร่าง v2 3 เคบิน) ไม่ระบุ fromVersionId ⇒ คัดลอกจาก PUBLISHED (2 เคบิน 4 เตียง) · ร่างต้นทางไม่เปลี่ยน · เรือใหม่มีร่างเดียว (ℹ️ fromVersionId = ร่าง ⇒ บันทึกผลเป็นข้อมูล)", async () => {
+  await st("Y-3", "copyVessel (ORACLE-EDIT มติรอบ 3 ข้อ 2 · MJ-B: ส่วนข้อมูลเป็นด่าน): (ก) เรือที่มีร่างค้าง (v1 PUBLISHED 2 เคบิน + ร่าง v2 3 เคบิน) ไม่ระบุ fromVersionId ⇒ คัดลอกจาก PUBLISHED (2 เคบิน 4 เตียง) · ร่างต้นทางไม่เปลี่ยน · เรือใหม่มีร่างเดียว · (ข) fromVersionId = ร่าง ⇒ INVALID_INPUT ไม่มีเรือใหม่ · (ค) เรือต้นทางไม่มีเวอร์ชันเผยแพร่ (มีแต่ร่าง 2 เคบิน) ⇒ ได้เรือ + ประเภทเฉพาะเรือ (คัดลอก) + ร่างว่าง v1 ไม่มีเคบิน/เตียงของร่างต้นทาง · ร่างต้นทางไม่เปลี่ยน", async () => {
     needFx(); const f = await fresh("QY3", TWO(), { pub1: "2027-01-01", s2: [...TWO(), { code: "X3", deck: 0, type: "S", bedType: "BUNK", sell: true, berths: BUNK }] });
     const fp = await fpVer(v2Of(f).versionId);
     const r = okR(await svc("v", "copyVessel", OA(), { unitId: uA, sourceVesselId: f.vessel, code: "QY3C", name: { th: "สำเนา", en: "Copy" } }), "copy");
     const nd = String(r.draftVersionId);
-    eq([(await cabinsOf(nd)).map((x) => x.code).sort(), (await berthsOf(nd)).length, (await draftsOf(String(r.id))).length, await fpVer(v2Of(f).versionId)], [["X1", "X2"], 4, 1, fp], "ผล");
-    const r2 = await svc("v", "copyVessel", OA(), { unitId: uA, sourceVesselId: f.vessel, fromVersionId: v2Of(f).versionId, code: "QY3D", name: { th: "สำเนา", en: "Copy" } });
-    INFO.push(`Y-3: copyVessel fromVersionId = ร่าง ⇒ ${r2.ok ? `ok เคบิน ${(await cabinsOf(String(r2.draftVersionId))).length}` : String(r2.code)}`);
+    eq([(await cabinsOf(nd)).map((x) => x.code).sort(), (await berthsOf(nd)).length, (await draftsOf(String(r.id))).length, await fpVer(v2Of(f).versionId)], [["X1", "X2"], 4, 1, fp], "(ก) ผล");
+    failR(await svc("v", "copyVessel", OA(), { unitId: uA, sourceVesselId: f.vessel, fromVersionId: v2Of(f).versionId, code: "QY3D", name: { th: "สำเนา", en: "Copy" } }), "INVALID_INPUT", "(ข) fromVersionId = ร่าง");
+    eq([await n1(`SELECT count(*)::int AS n FROM "Vessel" WHERE "tenantId" = $1 AND code = 'QY3D'`, [tA]), await fpVer(v2Of(f).versionId)], [0, fp], "(ข) ไม่มีเรือใหม่ · ร่างต้นทางไม่เปลี่ยน");
+    const u = await fresh("QY3U", TWO()); const own = typeRow(tA, uA, u.vessel, "Y3Q"); await insertRow(pool, "VesselCabinType", own);
+    const fpu = await fpVer(u.v1.versionId);
+    const ru = okR(await svc("v", "copyVessel", OA(), { unitId: uA, sourceVesselId: u.vessel, code: "QY3E", name: { th: "สำเนา", en: "Copy" } }), "(ค) copy เรือไม่มีเวอร์ชันเผยแพร่");
+    const nu = String(ru.draftVersionId); const nv = await ver(nu);
+    eq([nv?.status, nv?.version, nv?.base, (await draftsOf(String(ru.id))).map((x) => x.id), (await cabinsOf(nu)).length, (await berthsOf(nu)).length,
+      await n1(`SELECT count(*)::int AS n FROM "VesselDeck" WHERE "versionId" = $1`, [nu]), (await ownTypes(String(ru.id))).map((t) => t.code), await fpVer(u.v1.versionId)],
+      ["DRAFT", 1, null, [nu], 0, 0, 0, ["Y3Q"], fpu], "(ค) เรือ + ประเภท + ร่างว่าง v1");
   });
   await st("Y-4", "ใบ §6 บันทึกร่าง ∥ เผยแพร่ (revision เดียวกัน · ร่างเพิ่มเตียง): ผลเดียว (save ok + publish STALE) หรือ (publish ok + save NOT_DRAFT) · berthCount/sellableBerthCount = เตียงจริงของเวอร์ชัน · event ตรงผล", async () => {
     needFx(); const f = await fresh("QY4", SMALL(), { pub1: "2027-01-01", s2: SMALL() }); const vid = v2Of(f).versionId; const r0 = await curRev(vid);
@@ -1843,6 +1863,178 @@ try {
     else eq([v?.status, real.length, (await obRows(vid)).length], ["DRAFT", 3, 0], "บันทึกชนะ");
   });
   groupLine("Y");
+
+  // ═══════════════ R มติผู้คุม รอบ 3 ข้อ 4 + 5 (ORACLE-EDIT ผู้เขียนข้อสอบ · 9 ธ.ค. 2569 · หลังโค้ด 7b6bb9801) ═══════════════
+  section("R", "มติรอบ 3 ข้อ 4 (mapDbError mn-1 mn-2 · lengthM mn-4 · รหัสประเภทซ้ำ mn-8) + ข้อ 5 พร้อมกันตามตาราง §6 (ข) ย้ายประเภท ∥ วางเคบิน · (จ) copyVessel ∥ saveDraft · ARCHIVED ∥ saveDraft");
+  // ── ตัวหยุดกลางธุรกรรม: ห่อ pg.Client.prototype.query ชั้นนอก (แบบตัวฉีดข้างบน) — คำสั่งแรกที่ตรง regex รอจนปล่อย (ธุรกรรมถือล็อกเดิมไว้) แล้วส่งจริง ──
+  const PAUSE: { re: RegExp | null; gate: Promise<void> | null; hit: (() => void) | null } = { re: null, gate: null, hit: null };
+  {
+    const proto = pg.Client.prototype as unknown as Rec;
+    const orig = proto.query as AnyFn;
+    proto.query = function (this: unknown, ...a: unknown[]) {
+      if (PAUSE.re && PAUSE.gate) {
+        const t = typeof a[0] === "string" ? a[0] : String(asRec(a[0])?.text ?? "");
+        if (PAUSE.re.test(t)) {
+          PAUSE.re = null; const gate = PAUSE.gate; PAUSE.hit?.();
+          const cb = a[a.length - 1];
+          if (typeof cb === "function") { void gate.then(() => orig.apply(this, a)); return undefined; }
+          return gate.then(() => orig.apply(this, a));
+        }
+      }
+      return orig.apply(this, a);
+    };
+  }
+  /** เรียก main จนหยุดที่คำสั่งแรกที่ตรง re → เรียก during (รอได้ไม่เกิน waitMs) → ปล่อย main · คืนผลทั้งคู่ + hit (หยุดจริง) + duringEarly (during จบขณะ main หยุดอยู่) */
+  const withPause = async (re: RegExp, main: () => Promise<Rec>, during: () => Promise<Rec>, waitMs = 2500): Promise<{ res: Rec; dur: Rec | null; hit: boolean; duringEarly: boolean }> => {
+    let release: () => void = () => undefined; const gate = new Promise<void>((r) => { release = r; });
+    let hitR: () => void = () => undefined; const hitP = new Promise<void>((r) => { hitR = r; });
+    PAUSE.gate = gate; PAUSE.hit = hitR; PAUSE.re = re;
+    const wrap = (p: Promise<Rec>): Promise<Rec> => p.catch((e: unknown) => ({ ok: false, code: `THROW:${errMsg(e)}` }) as Rec);
+    const pm = wrap(main());
+    const first = await Promise.race([hitP.then(() => "hit"), pm.then(() => "done"), sleep(20_000).then(() => "timeout")]);
+    PAUSE.re = null;
+    let dur: Rec | null = null, duringEarly = false;
+    if (first === "hit") {
+      let settled = false; const pd = wrap(during()).then((r) => { settled = true; return r; });
+      await Promise.race([pd, sleep(waitMs)]); duringEarly = settled;
+      release(); dur = await pd;
+    } else release();
+    return { res: await pm, dur, hit: first === "hit", duringEarly };
+  };
+  const tagOf = (r: Rec | null) => (!r ? "-" : r.ok === true ? "ok" : String(r.code));
+  /** ไม่มีเคบินที่ประเภทผูกเรือลำอื่น (ทั้งร้าน A) */
+  const wrongVesselCabins = () => n1(`SELECT count(*)::int AS n FROM "VesselCabin" c JOIN "VesselCabinType" t ON t.id = c."cabinTypeId" WHERE c."tenantId" = $1 AND t."vesselId" IS NOT NULL AND t."vesselId" <> c."vesselId"`, [tA]);
+  const isOtherVessel = (r: Rec) => r.ok === false && (r.code === "CABIN_TYPE_OTHER_VESSEL" || (r.code === "PLAN_INVALID" && issueCodes(r).includes("CABIN_TYPE_OTHER_VESSEL")));
+
+  await st("R-1", "มติรอบ 3 ข้อ 4 mn-1 mn-2 · mapDbError (error จริงผ่าน Prisma · ROLLBACK): ข้อความหลักไม่ขึ้นต้น VESSEL_* (RAISE 23001 ที่มีคำ VESSEL_PLAN_LOCKED กลางข้อความ · CHECK ล้มที่ค่าข้อมูลมีคำ VESSEL_CABIN_TYPE_IN_USE) ⇒ null · ตัวควบคุม RAISE 'VESSEL_PLAN_LOCKED: …' ⇒ PLAN_LOCKED · 23503 ของ constraint ที่ไม่รู้จัก (qc_r1_c_fk) ⇒ null · \"update or delete on table\" (23503 NO ACTION) ⇒ IN_USE", async () => {
+    needFx();
+    MARK["mid VESSEL"] = "กลางข้อความ"; MARK["head VESSEL"] = "VESSEL_PLAN_LOCKED"; MARK["check value"] = "Vessel_code_check"; MARK["23503 unknown"] = "qc_r1_c_fk"; MARK["update or delete"] = "update or delete on table";
+    const tmp = [`CREATE TEMP TABLE qc_r1_p (id int PRIMARY KEY)`, `CREATE TEMP TABLE qc_r1_c (p int CONSTRAINT qc_r1_c_fk REFERENCES qc_r1_p)`];
+    await expectMap([
+      ["mid VESSEL", [`DO $$ BEGIN RAISE EXCEPTION 'ข้อผิดอื่น: คำว่า VESSEL_PLAN_LOCKED อยู่กลางข้อความ' USING ERRCODE = '23001'; END $$`], null],
+      ["head VESSEL", [`DO $$ BEGIN RAISE EXCEPTION 'VESSEL_PLAN_LOCKED: ตัวควบคุมของ R-1' USING ERRCODE = '23001'; END $$`], "PLAN_LOCKED"],
+      ["check value", [`INSERT INTO "Vessel" (id, "tenantId", "unitId", code, name, status, "maxGuests", "photoFileIds", "updatedAt") VALUES ('${rid("ves")}', '${tA}', '${uA}', 'bad code', '{"th":"VESSEL_CABIN_TYPE_IN_USE: x","en":"x"}', 'ACTIVE', 10, '{}', now())`], null],
+      ["23503 unknown", [...tmp, `INSERT INTO qc_r1_c VALUES (5)`], null],
+      ["update or delete", [...tmp, `INSERT INTO qc_r1_p VALUES (1)`, `INSERT INTO qc_r1_c VALUES (1)`, `DELETE FROM qc_r1_p WHERE id = 1`], "IN_USE"],
+    ]);
+  });
+  await st("R-2", "มติรอบ 3 ข้อ 4 mn-4 · lengthM ทศนิยม 3 หลัก ⇒ INVALID_INPUT (createVessel 25.125 ไม่มีเรือเกิด · updateVessel 12.345 ค่าเดิมคง) · ตัวควบคุม 2 หลัก (25.12) ⇒ ok เก็บ 25.12", async () => {
+    needFx();
+    failR(await svc("v", "createVessel", OA(), newVessel("QR2A", { lengthM: 25.125 })), "INVALID_INPUT", "create 25.125");
+    eq(await n1(`SELECT count(*)::int AS n FROM "Vessel" WHERE "tenantId" = $1 AND code = 'QR2A'`, [tA]), 0, "ไม่มีเรือเกิด");
+    const c = okR(await svc("v", "createVessel", OA(), newVessel("QR2B", { lengthM: 25.12 })), "ตัวควบคุม 25.12"); const id = String(c.id);
+    failR(await svc("v", "updateVessel", OA(), { unitId: uA, vesselId: id, expectedUpdatedAt: await uaOf("Vessel", id), lengthM: 12.345 }), "INVALID_INPUT", "update 12.345");
+    eq((await q<{ l: string }>(`SELECT "lengthM"::text AS l FROM "Vessel" WHERE id = $1`, [id]))[0]?.l, "25.12", "ค่าเดิมคง");
+  });
+  await st("R-3", "มติรอบ 3 ข้อ 4 mn-8 · updateCabinType ประเภทเฉพาะเรือเปลี่ยนรหัสให้ซ้ำประเภทใช้ร่วมของหน่วย (S) ⇒ DUPLICATE_CODE ไม่เขียน · ตัวควบคุม: รหัสใหม่ไม่ซ้ำ ⇒ ok", async () => {
+    needFx(); const f = await fresh("QR3", SMALL()); const own = typeRow(tA, uA, f.vessel, "R3Q"); await insertRow(pool, "VesselCabinType", own); const tid = String(own.id);
+    const ua0 = await uaOf("VesselCabinType", tid);
+    failR(await svc("v", "updateCabinType", OA(), { unitId: uA, cabinTypeId: tid, expectedUpdatedAt: ua0, code: "S" }), "DUPLICATE_CODE", "รหัสซ้ำประเภทใช้ร่วม S");
+    eq([(await ownTypes(f.vessel)).map((t) => t.code), await uaOf("VesselCabinType", tid)], [["R3Q"], ua0], "ไม่เขียน");
+    okR(await svc("v", "updateCabinType", OA(), { unitId: uA, cabinTypeId: tid, expectedUpdatedAt: ua0, code: "R3Z" }), "ตัวควบคุม");
+    eq((await ownTypes(f.vessel)).map((t) => t.code), ["R3Z"], "ตัวควบคุม: รหัสใหม่");
+  });
+  /** ร่าง v1 ของเรือใหม่ A + เรือ B + ประเภทใช้ร่วมใหม่ T · payload ของ A ที่เพิ่มเคบินประเภท T */
+  const typeRaceFx = async (tag: string) => {
+    const A = await fresh(`QR${tag}A`, SMALL()), Bv = await fresh(`QR${tag}B`, SMALL());
+    const T = String(okR(await svc("v", "createCabinType", OA(), newType(`R${tag}`, null)), `ประเภท ${tag}`).id);
+    const vid = A.v1.versionId; const p = await payloadOf(vid);
+    p.cabins.push({ tempId: "trt", deckId: p.decks[0]?.id, code: `T${tag}`, cabinTypeId: T, bedType: "BUNK", sellPerBerth: true, sortOrder: 9, layout: { x: 8, y: 0, w: 2, h: 1 } });
+    p.berths.push({ tempId: "trtb", cabinId: "trt", code: "ล่าง", sortOrder: 0, bedKind: "BUNK_LOWER", sellable: true });
+    return { A, Bv, T, vid, p, fp: await fpVer(vid), rev: await curRev(vid) };
+  };
+  const moveType = async (T: string, to: string) => svc("v", "updateCabinType", OA(), { unitId: uA, cabinTypeId: T, expectedUpdatedAt: await uaOf("VesselCabinType", T), vesselId: to });
+  const typeRaceCheck = async (x: Awaited<ReturnType<typeof typeRaceFx>>, save: Rec, move: Rec, what: string) => {
+    const ty = (await q<{ v: string | null }>(`SELECT "vesselId" AS v FROM "VesselCabinType" WHERE id = $1`, [x.T]))[0]?.v ?? null;
+    const placed = (await cabinsOf(x.vid)).filter((c) => c.cabinTypeId === x.T).length;
+    if (save.ok === true) { eq([tagOf(move), ty, placed], ["CABIN_TYPE_IN_USE", null, 1], `${what}: วางเคบินชนะ`); }
+    else { ok(move.ok === true && isOtherVessel(save), `${what}: ผลไม่สอดคล้อง save=${fmt(save)} move=${fmt(move)}`); eq([ty, placed, await fpVer(x.vid)], [x.Bv.vessel, 0, x.fp], `${what}: ย้ายประเภทชนะ`); }
+    eq(await wrongVesselCabins(), 0, `${what}: มีเคบินผิดเรือค้าง`);
+  };
+  await st("R-4", "มติรอบ 3 ข้อ 5 · ตาราง §6 (ข) ย้ายประเภทใช้ร่วม T ไปเรือ B ∥ saveDraft ร่างเรือ A ที่วางเคบินประเภท T — บังคับลำดับด้วยตัวหยุดกลางธุรกรรม: (1) saveDraft หยุดก่อน INSERT VesselCabin (ตรวจผังผ่านแล้ว) แล้วย้ายประเภทจบ ⇒ ย้าย ok + saveDraft CABIN_TYPE_OTHER_VESSEL (ไม่ throw) · (2) ย้ายประเภทหยุดที่ UPDATE (ถือ FOR UPDATE) แล้ว saveDraft ⇒ ย้าย ok + saveDraft CABIN_TYPE_OTHER_VESSEL|PLAN_INVALID · (3) saveDraft หยุดหลังวางเคบิน (bump revision) แล้วย้าย ⇒ save ok + ย้าย CABIN_TYPE_IN_USE · ทุกทาง: ไม่มีเคบินผิดเรือค้าง ไม่ throw", async () => {
+    needFx(); needFn("d", "saveDraft"); needFn("v", "updateCabinType");
+    const x1 = await typeRaceFx("41");
+    const o1 = await withPause(/INSERT INTO "VesselCabin" \(/, () => svc("d", "saveDraft", OA(), saveIn(x1.vid, x1.rev, idem(), x1.p)), () => moveType(x1.T, x1.Bv.vessel));
+    INFO.push(`R-4(1): hit ${o1.hit} · ย้ายจบระหว่างหยุด ${o1.duringEarly} · save ${tagOf(o1.res)} · move ${tagOf(o1.dur)}`);
+    ok(o1.hit, "ตัวควบคุม: saveDraft ไม่ถึง INSERT VesselCabin");
+    eq([tagOf(o1.dur), tagOf(o1.res)], ["ok", "CABIN_TYPE_OTHER_VESSEL"], "(1) ผล move/save");
+    await typeRaceCheck(x1, o1.res, o1.dur ?? {}, "(1)");
+    const x2 = await typeRaceFx("42");
+    const o2 = await withPause(/UPDATE "VesselCabinType" SET/, () => moveType(x2.T, x2.Bv.vessel), () => svc("d", "saveDraft", OA(), saveIn(x2.vid, x2.rev, idem(), x2.p)));
+    INFO.push(`R-4(2): hit ${o2.hit} · save จบระหว่างหยุด ${o2.duringEarly} · move ${tagOf(o2.res)} · save ${tagOf(o2.dur)}`);
+    ok(o2.hit, "ตัวควบคุม: updateCabinType ไม่ถึง UPDATE");
+    ok(o2.res.ok === true && isOtherVessel(o2.dur ?? {}), `(2) ผล move=${fmt(o2.res)} save=${fmt(o2.dur)}`);
+    await typeRaceCheck(x2, o2.dur ?? {}, o2.res, "(2)");
+    const x3 = await typeRaceFx("43");
+    const o3 = await withPause(/UPDATE "VesselDeckPlanVersion" SET/, () => svc("d", "saveDraft", OA(), saveIn(x3.vid, x3.rev, idem(), x3.p)), () => moveType(x3.T, x3.Bv.vessel));
+    INFO.push(`R-4(3): hit ${o3.hit} · ย้ายจบระหว่างหยุด ${o3.duringEarly} · save ${tagOf(o3.res)} · move ${tagOf(o3.dur)}`);
+    ok(o3.hit, "ตัวควบคุม: saveDraft ไม่ถึง bump revision");
+    eq([tagOf(o3.res), tagOf(o3.dur)], ["ok", "CABIN_TYPE_IN_USE"], "(3) ผล save/move");
+    await typeRaceCheck(x3, o3.res, o3.dur ?? {}, "(3)");
+  });
+  await st("R-5", "มติรอบ 3 ข้อ 5 · (ข) แข่งจริง 3 รอบ (Promise.all ไม่บังคับลำดับ): ทุกรอบได้ผลเดียวที่สอดคล้อง — (save ok + ย้าย CABIN_TYPE_IN_USE) หรือ (ย้าย ok + save CABIN_TYPE_OTHER_VESSEL|PLAN_INVALID[CABIN_TYPE_OTHER_VESSEL]) · ไม่มีเคบินผิดเรือค้าง", async () => {
+    needFx(); needFn("d", "saveDraft"); needFn("v", "updateCabinType");
+    const tags: string[] = [];
+    for (const k of ["51", "52", "53"]) {
+      const x = await typeRaceFx(k);
+      const [sv, mv] = await Promise.all([svc("d", "saveDraft", OA(), saveIn(x.vid, x.rev, idem(), x.p)), moveType(x.T, x.Bv.vessel)]);
+      tags.push(`${tagOf(sv)}/${tagOf(mv)}`); await typeRaceCheck(x, sv, mv, `รอบ ${k}`);
+    }
+    INFO.push(`R-5: save/move ${tags.join(" · ")}`);
+  });
+  /** ลายเซ็นผัง: เคบิน/เตียง/ชนิด/ขายได้ (ไม่รวม id/กุญแจ — สำเนาออกกุญแจใหม่) */
+  const sigOf = async (versionId: string) => (await q<{ s: string }>(`SELECT c.code || '/' || b.code || '/' || b."bedKind" || '/' || b.sellable::text || '/' || c."bedType" AS s FROM "VesselBerth" b JOIN "VesselCabin" c ON c.id = b."cabinId" WHERE b."versionId" = $1 ORDER BY 1`, [versionId])).map((r) => r.s);
+  await st("R-6", "มติรอบ 3 ข้อ 5 · ตาราง §6 (จ) copyVessel ∥ saveDraft ของเรือต้นทาง (v1 PUBLISHED 2 เคบิน 4 เตียง + ร่าง v2 · save ลบ X2 เพิ่ม N6): (1) copy หยุดก่อน INSERT VesselBerth แล้ว save จบ · (2) save หยุดก่อน INSERT VesselBerth แล้ว copy · (3) แข่งจริง ⇒ ทุกทาง ทั้งคู่ ok · สำเนา = ผังเวอร์ชันเผยแพร่ v1 ครบ (เคบิน/เตียงไม่ขาดไม่เกิน) · เรือใหม่มีร่างเดียว", async () => {
+    needFx(); needFn("v", "copyVessel"); needFn("d", "saveDraft");
+    const mk = async (k: string) => {
+      const f = await fresh(`QR6${k}`, TWO(), { pub1: "2027-01-01", s2: TWO() }); const d = v2Of(f).versionId;
+      const p = await payloadOf(d); const x2 = p.cabins.find((c) => c.code === "X2");
+      p.cabins = p.cabins.filter((c) => c !== x2); p.berths = p.berths.filter((b) => b.cabinId !== x2?.id);
+      p.cabins.push({ tempId: "t6", deckId: p.decks[0]?.id, code: "N6", cabinTypeId: TY.S, bedType: "BUNK", sellPerBerth: true, sortOrder: 9, layout: { x: 8, y: 0, w: 2, h: 1 } });
+      p.berths.push({ tempId: "t6b", cabinId: "t6", code: "ล่าง", sortOrder: 0, bedKind: "BUNK_LOWER", sellable: true });
+      return { f, d, p, rev: await curRev(d), sig1: await sigOf(f.v1.versionId) };
+    };
+    const copy = (f: Fx, code: string) => () => svc("v", "copyVessel", OA(), { unitId: uA, sourceVesselId: f.vessel, code, name: { th: "สำเนา", en: "Copy" } });
+    const check = async (x: Awaited<ReturnType<typeof mk>>, c: Rec, s: Rec, what: string) => {
+      eq([tagOf(c), tagOf(s)], ["ok", "ok"], `${what}: copy/save`);
+      eq([await sigOf(String(c.draftVersionId)), (await draftsOf(String(c.id))).length], [x.sig1, 1], `${what}: สำเนา = v1`);
+      eq((await cabinsOf(x.d)).map((r) => r.code), ["N6", "X1"], `${what}: ร่างต้นทางได้เนื้อ save`);
+    };
+    const a = await mk("1"); eq(a.sig1.length, 4, "ตัวควบคุม: v1 4 เตียง");
+    const o1 = await withPause(/INSERT INTO "VesselBerth" \(/, copy(a.f, "QR6C1"), () => svc("d", "saveDraft", OA(), saveIn(a.d, a.rev, idem(), a.p)));
+    INFO.push(`R-6(1): hit ${o1.hit} · save จบระหว่างหยุด ${o1.duringEarly}`); ok(o1.hit, "ตัวควบคุม: copy ไม่ถึง INSERT VesselBerth");
+    await check(a, o1.res, o1.dur ?? {}, "(1)");
+    const b = await mk("2");
+    const o2 = await withPause(/INSERT INTO "VesselBerth" \(/, () => svc("d", "saveDraft", OA(), saveIn(b.d, b.rev, idem(), b.p)), copy(b.f, "QR6C2"));
+    INFO.push(`R-6(2): hit ${o2.hit} · copy จบระหว่างหยุด ${o2.duringEarly}`); ok(o2.hit, "ตัวควบคุม: save ไม่ถึง INSERT VesselBerth");
+    await check(b, o2.dur ?? {}, o2.res, "(2)");
+    const c = await mk("3");
+    const [cr, sr] = await Promise.all([copy(c.f, "QR6C3")(), svc("d", "saveDraft", OA(), saveIn(c.d, c.rev, idem(), c.p))]);
+    await check(c, cr, sr, "(3)");
+  });
+  await st("R-7", "มติรอบ 3 ข้อ 1 + 5 · ARCHIVED ∥ saveDraft: (1) saveDraft หยุดที่ bump revision (ถือ Vessel FOR SHARE) แล้วเก็บเรือ ⇒ การเก็บรอ (ไม่จบระหว่างหยุด) · save ok (revision +1 เนื้อใหม่) + เก็บ ok · (2) เก็บเรือหยุดที่ UPDATE Vessel (ถือ FOR UPDATE) แล้ว saveDraft ⇒ เก็บ ok + save VESSEL_ARCHIVED ร่างไม่เปลี่ยน · (3) แข่งจริง ⇒ ผลสอดคล้องสถานะ", async () => {
+    needFx(); needFn("d", "saveDraft"); needFn("v", "setVesselStatus");
+    const mk = async (k: string) => { const f = await fresh(`QR7${k}`, SMALL()); const vid = f.v1.versionId; const p = await payloadOf(vid); const c0 = p.cabins[0]; if (c0) c0.code = "A7"; return { f, vid, p, rev: await curRev(vid), fp: await fpVer(vid) }; };
+    const arch = (f: Fx) => async () => svc("v", "setVesselStatus", OA(), { unitId: uA, vesselId: f.vessel, status: "ARCHIVED", expectedUpdatedAt: await uaOf("Vessel", f.vessel) });
+    const state = async (x: Awaited<ReturnType<typeof mk>>) => [(await q<{ s: string }>(`SELECT status AS s FROM "Vessel" WHERE id = $1`, [x.f.vessel]))[0]?.s, await curRev(x.vid), (await cabinsOf(x.vid)).map((c) => c.code)];
+    const a = await mk("1");
+    const o1 = await withPause(/UPDATE "VesselDeckPlanVersion" SET/, () => svc("d", "saveDraft", OA(), saveIn(a.vid, a.rev, idem(), a.p)), arch(a.f));
+    INFO.push(`R-7(1): hit ${o1.hit} · เก็บจบระหว่างหยุด ${o1.duringEarly} · save ${tagOf(o1.res)} · archive ${tagOf(o1.dur)}`);
+    ok(o1.hit, "ตัวควบคุม: save ไม่ถึง bump"); ok(!o1.duringEarly, "เก็บเรือไม่รอ saveDraft (saveDraft ต้องถือ Vessel FOR SHARE · MJ-3)");
+    eq([tagOf(o1.res), tagOf(o1.dur), ...(await state(a))], ["ok", "ok", "ARCHIVED", a.rev + 1, ["A7"]], "(1)");
+    const b = await mk("2");
+    const o2 = await withPause(/UPDATE "Vessel" SET/, arch(b.f), () => svc("d", "saveDraft", OA(), saveIn(b.vid, b.rev, idem(), b.p)));
+    INFO.push(`R-7(2): hit ${o2.hit} · save จบระหว่างหยุด ${o2.duringEarly} · archive ${tagOf(o2.res)} · save ${tagOf(o2.dur)}`);
+    ok(o2.hit, "ตัวควบคุม: เก็บเรือไม่ถึง UPDATE Vessel");
+    eq([tagOf(o2.res), tagOf(o2.dur), await fpVer(b.vid)], ["ok", "VESSEL_ARCHIVED", b.fp], "(2)");
+    const c = await mk("3");
+    const [sv, ar] = await Promise.all([svc("d", "saveDraft", OA(), saveIn(c.vid, c.rev, idem(), c.p)), arch(c.f)()]);
+    INFO.push(`R-7(3): save ${tagOf(sv)} · archive ${tagOf(ar)}`);
+    eq(tagOf(ar), "ok", "(3) เก็บเรือ");
+    if (sv.ok === true) eq(await state(c), ["ARCHIVED", c.rev + 1, ["A7"]], "(3) save ชนะ");
+    else eq([tagOf(sv), await fpVer(c.vid)], ["VESSEL_ARCHIVED", c.fp], "(3) เก็บชนะ");
+  });
+  groupLine("R");
 
   // ═══════════════ T แยกร้าน/หน่วย ═══════════════
   section("T", "แยกร้าน/หน่วย: ทุก id ของร้าน A จากร้าน B ⇒ NOT_FOUND (ไม่มีแถวของ A เปลี่ยน) · ข้ามหน่วยในร้านเดียว");
