@@ -26,3 +26,17 @@
 ## หนี้
 - QC ไม่มีโดเมนร้าน ACTIVE ⇒ ตัวสลับ "โดเมนของร้าน" ตรวจแค่เรนเดอร์ (R-1) ไม่ได้เห็นบนเซิร์ฟเวอร์
 - ป้าย A5 · การ์ด LINE · N3 (ตามมติ)
+
+## รอบ 5 (มติผู้คุม · รอบแก้เดียว หลังผู้ตรวจ `scratchpad/w3.2/review-code-b.md` + นักล่า `scratchpad/hunter-w3.2b/`)
+- ข้อ 1 (MINOR-1/m1): "กำลังรอตรวจ" ผูกกับ `lastCheckedAt` ของแถว ณ ตอนกด + `nextCheckAt` ยังไม่เลื่อนไปอนาคต · ลบแถว ⇒ ล้าง queued/open/rowErr ของ host
+- ข้อ 2 (m2): กันส่งซ้ำด้วย `busyRef` · ข้อ 3 (m10): เพิ่ม host ที่เป็น EXPIRED ⇒ `existedExpired` (ไม่เปิดแผง)
+- ข้อ 4: ลบ ⇒ `role=status aria-live=polite` "ลบ … แล้ว" (testid `trips-channels-domain-note`) + โฟกัสช่องเพิ่มเว็บเมื่อแถวหายจาก VM · ป้ายสถานะตัวเดียวต่อแถว (grid 2 ช่องบนจอแคบ)
+- ข้อ 5: เหตุของโค้ดว่าง `trips-channels-embed-why` (ไม่มีทริป · ยังไม่เลือกทริป · slug ไม่ผ่านรูป) · ข้อ 6: "เพิ่มโดย" บรรทัดเดียว truncate + title
+- ข้อ 7: `waitPartsOf` ปัดเป็นนาทีก่อนแตกชั่วโมง (ไม่มี "60 นาที" · ชั่วโมงลงตัว = "22 ชั่วโมง") · `domainErrKeyOf`: TOO_SOON ขอตรวจ retryAfterSec > 60 ⇒ `TOO_SOON_CHECK_HOURLY` · INVALID_HOST + ที่พิมพ์ลงท้าย TLD ภายใน ⇒ `INTERNAL_TLD` (ชั้นจอ · รหัสบริการไม่เปลี่ยน · P-5 ตรึงรายการ TLD ให้ตรงบริการ)
+- ข้อ 8: `hostDisplayOf`/`hostTextOf` (ถอด punycode RFC 3492 ในไฟล์ pure) — ตาราง/ข้อความเพิ่ม-ลบ/หัวกล่องยืนยัน · TXT/meta ยังเป็น punycode · ข้อ 9: www/apex เฉพาะโดเมนเปล่าหรือ www.
+- **ข้อ 10 ตรรกะจริง** `src/lib/platform/trips-public.ts:665-692` `openBookEmbed`: มี `product` ⇒ `visibleProduct` แล้วตรวจ `bookFramePolicy` ของ **หน่วยของทริปนั้นหน่วยเดียว** (`:687` `p ? [p.unit] : r.shop.units`) · ไม่มี product (หน้ารวม) ⇒ วนทุกหน่วยทัวร์ ACTIVE ของร้าน ผ่านหน่วยใดก็ได้ · ไม่แก้ตรรกะ · แก้ถ้อยคำ facts.shop + เพิ่ม `embed.scopeShop/scopeTrip` ใต้โค้ด + ป้าย "ยังไม่มีเว็บที่ยืนยัน": ทั้งร้าน ⇒ `vm.embed.verifiedShop` (VERIFIED ของหน่วยทัวร์ ACTIVE ทั้งร้าน) · ระบุทริป/ปฏิทิน ⇒ หน่วยนี้ (`unverifiedTitleUnit`) · 06b.md แก้ตาม · ข้อสังเกต: บัตรฝังผูกร้าน (W3.1 MINOR-4) ⇒ เมื่อเข้าทางหน้ารวมแล้วกดไปทริปของหน่วยอื่นในเฟรมยังเปิดได้ (หนี้เดิม ไม่ใช่ทางเข้าแบบระบุทริป)
+- ข้อ 11: `normalizeEmbedHost` ปฏิเสธป้ายขึ้นต้น/ลงท้ายด้วยขีด (embed-domains-core.ts จุดเดียว) + w3.2a H-2b (ORACLE-EDIT W3.2b เพิ่มกรณี)
+- ข้อ 12: embed.js โหมดปุ่ม fallback ⇒ `a.focus()` ที่ลิงก์สำรอง (4810 B / gzip 2288 B)
+- อื่น: ป้ายปุ่มไม่ตัดกลางอักขระคู่ (อีโมจิที่ตำแหน่ง 40) · QR ล้างภาพเก่าระหว่างวาดใหม่ (NIT)
+- ชุด w3.2b 32 ข้อ: เพิ่ม P-5..7 · S-5..7 · B-1..3 (เซิร์ฟเวอร์จริง `--base` · ไม่มี ⇒ ข้าม) · R-6..8 · E-3..4 · ผู้ตรวจ 2 ยิง action จริงทาง HTTP (จับ action ID จากหน้าผู้แก้แล้วยิงด้วยคุกกี้ผู้อ่าน) ใน B-2
+- คงไว้/หนี้: MINOR-7 · m8 · NIT อื่น · ดาวน์โหลด QR บน iOS Safari

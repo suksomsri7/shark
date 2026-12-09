@@ -30,6 +30,7 @@ export default function TripsChannelsLink({ vm }: { vm: TripsChannelsVM }) {
   const full = !!url && FULL.test(url);
   useEffect(() => {
     let alive = true;
+    setQr(null); // NIT: ไม่ให้ภาพ QR ของลิงก์เดิมค้างระหว่างวาดใหม่
     if (!url || !full) return;
     QRCode.toDataURL(url, { margin: 1, width: 264, errorCorrectionLevel: "M" })
       .then((d: string) => alive && setQr(d))

@@ -552,6 +552,18 @@ try {
     eq(bad, [], "กรณีที่ไม่ได้ INVALID_HOST");
     eq(await countUnit(uid("A")), n0, "จำนวนแถวหลังปฏิเสธ");
   });
+  // ORACLE-EDIT W3.2b (มติรอบ 5 ข้อ 11): เพิ่มกรณี — ไม่แก้ข้อเดิม
+  await st("H-2b", "[svc] ป้ายชื่อ DNS ขึ้นต้น/ลงท้ายด้วยขีด (-bad-.com · bad-.x.com · x.-bad.com) ⇒ INVALID_HOST ไม่มีแถวเพิ่ม · ตัวควบคุม: ขีดกลางป้าย (a-b) และ punycode (xn--) ผ่าน", async () => {
+    needSetup(); need("addEmbedDomain"); needTable();
+    const n0 = await countUnit(uid("A"));
+    const bad: string[] = [];
+    for (const c of [`-bad-${MARK}${STAMP}.com`, `bad${STAMP}-.${MARK}.com`, `x${STAMP}.-bad${MARK}.com`]) { const r = await add("oa", "A", c); if (!(r.ok === false && r.code === "INVALID_HOST")) bad.push(`${c}→${fmt(r).slice(0, 80)}`); }
+    eq(bad, [], "กรณีที่ไม่ได้ INVALID_HOST");
+    eq(await countUnit(uid("A")), n0, "จำนวนแถวหลังปฏิเสธ");
+    const core = R(CORE.mod); const norm = core.normalizeEmbedHost as ((x: unknown) => Rec) | undefined;
+    ok(typeof norm === "function", "normalizeEmbedHost");
+    eq([R(norm!(`a-b-${MARK}.com`)).ok, R(norm!("xn--ae0c33-2444e.com")).ok], [true, true], "ตัวควบคุม");
+  });
   await st("H-3", "[svc] PLATFORM_HOST: shark.in.th · www./ลูกของ shark.in.th · *.vercel.app · localhost · รูป IP (127.0.0.1 · 169.254.169.254 · 10.0.0.1) · host ของ APP_URL (อ่านตอนเรียก) ⇒ ไม่มีแถวเพิ่ม", async () => {
     needSetup(); need("addEmbedDomain"); needTable();
     const n0 = await countUnit(uid("A"));

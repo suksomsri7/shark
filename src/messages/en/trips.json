@@ -2217,7 +2217,12 @@
       "unverified": "You can paste the code now, but until a website is confirmed visitors get an \"Open in a new tab\" link instead",
       "unverifiedLink": "Add a website ›",
       "noOriginTitle": "Embed code not available yet",
-      "noOrigin": "The system web address is not set — you can still add and confirm your websites"
+      "noOrigin": "The system web address is not set — you can still add and confirm your websites",
+      "whySlug": "Embed code not available — the shop or trip name in the link has characters that cannot be used (only a–z, 0–9 and -) · rename the link on the trips page or in shop settings",
+      "noTrips": "This unit has no trips open for online booking yet — the availability calendar needs a trip",
+      "scopeShop": "Whole-shop code works on websites confirmed in any unit of your shop",
+      "scopeTrip": "This trip's code works only on websites confirmed in this unit",
+      "unverifiedTitleUnit": "No confirmed website in this unit yet"
     },
     "domains": {
       "title": "Websites that can show the booking page",
@@ -2290,13 +2295,18 @@
         "TOO_SOON_ADD": "Too many additions today — try again in {wait}",
         "TOO_SOON_CHECK": "Just checked — try again in {wait}",
         "NOT_FOUND": "This website is no longer listed — refresh the page",
-        "FORBIDDEN": "You do not have permission for this — ask the shop owner or a manager"
+        "FORBIDDEN": "You do not have permission for this — ask the shop owner or a manager",
+        "TOO_SOON_CHECK_HOURLY": "This unit has already asked for 20 checks this hour — try again in {wait}",
+        "INTERNAL_TLD": "This is an internal-only address and cannot show the booking page — enter your real website"
       },
       "wait": {
         "s": "{n} s",
         "m": "{n} min",
-        "hm": "{h} h {m} min"
-      }
+        "hm": "{h} h {m} min",
+        "h": "{h} h"
+      },
+      "existedExpired": "This website is already listed but has lapsed — press \"Confirm again\" on its row to get a new code",
+      "removed": "{host} removed"
     },
     "proof": {
       "txtTitle": "Option 1 · Add a TXT record",
@@ -2314,7 +2324,7 @@
     },
     "facts": {
       "title": "Good to know",
-      "shop": "A website confirmed in this unit can show booking pages for the whole shop, not just this unit",
+      "shop": "A website confirmed in this unit can show your shop page and this unit's trips — trips of other units need the website confirmed in that unit too",
       "www": "{www} and {apex} are different websites — add both if you use both",
       "removed12h": "After removing a website, booking pages already on it may keep working for up to 12 hours",
       "cleanup": "Always remove websites you no longer use — if the domain passes to someone else, they could show your booking page",

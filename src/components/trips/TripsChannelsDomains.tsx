@@ -7,19 +7,18 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import type { TripsChannelsDomainVM, TripsChannelsVM } from "@/lib/modules/trips";
-import { waitPartsOf, wwwPairOf } from "@/lib/modules/trips/channels-core";
+import { domainErrKeyOf, hostDisplayOf, hostTextOf, waitPartsOf, wwwPairOf } from "@/lib/modules/trips/channels-core";
 import { BTN_PRIMARY, Dialog } from "./ProductsScreenParts";
 import { BTN_DANGER, BTN_SM, CH_CARD, CH_H2, CH_MONO, CH_SUB, ChError, ChNote, CopyButton, useChDates, useCopy } from "./TripsChannelsParts";
 
 type Fail = { ok: false; code: string; retryAfterSec?: number };
-type Out = { ok: true; existed?: boolean } | Fail;
+type Out = { ok: true; existed?: boolean; row?: { host?: string; status?: string } } | Fail;
 export type ChannelActions = {
   add: (input: { host: string }) => Promise<unknown>;
   remove: (input: { host: string }) => Promise<unknown>;
   check: (input: { host: string }) => Promise<unknown>;
 } | null;
 
-const ERR_CODES = new Set(["INVALID_HOST", "PLATFORM_HOST", "CAP_REACHED", "PENDING_CAP", "NOT_FOUND", "FORBIDDEN"]);
 const WHY_CODES = new Set(["META_MISSING", "TOKEN_MISMATCH", "HTTP_STATUS", "REDIRECT", "NOT_HTML", "TOO_LARGE", "UNREACHABLE", "ABORTED", "OTHER", "INVALID_HOST", "PLATFORM_HOST"]);
 const outOf = (r: unknown): Out => (typeof r === "object" && r !== null && (r as { ok?: unknown }).ok === true ? (r as Out) : { ok: false, code: String((r as { code?: unknown } | null)?.code ?? "FAILED"), retryAfterSec: (r as { retryAfterSec?: number } | null)?.retryAfterSec });
 
@@ -104,9 +103,21 @@ export default function TripsChannelsDomains({ vm, actions }: { vm: TripsChannel
   const [addNote, setAddNote] = useState<string | null>(null);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [rowErr, setRowErr] = useState<Record<string, string>>({});
-  const [queued, setQueued] = useState<Set<string>>(new Set());
+  // MINOR-1: "กำลังรอตรวจ" ผูกกับ lastCheckedAt ของแถว ณ ตอนกด — งานตรวจเขียนผล (lastCheckedAt เปลี่ยน) / nextCheckAt เลื่อนไปอนาคต / แถวถูกลบ ⇒ ปุ่มกลับเป็นปกติ
+  const [queued, setQueued] = useState<Map<string, string | null>>(new Map());
+  const busyRef = useRef(false);
+  const inputRef = useRef<HTMLInputElement>(null);
   const [dlg, setDlg] = useState<{ kind: "remove" | "reverify"; host: string } | null>(null);
   const focusHost = useRef<string | null>(null);
+  // MINOR-5: หลังลบ ⇒ โฟกัสช่องเพิ่มเว็บเมื่อแถวหายจากจอแล้ว (refresh มาถึงทีหลัง Dialog คืนโฟกัสให้ปุ่มที่กำลังจะหาย)
+  const focusAfterRemove = useRef<string | null>(null);
+  //   effect ของการ์ดนี้รันหลัง cleanup ของ Dialog (ที่คืนโฟกัสให้ปุ่มลบ) ในรอบ commit เดียวกัน ⇒ ช่องเพิ่มเว็บชนะ · ค้างธงไว้จนแถวหาย (refresh มาทีหลังก็ยังโฟกัสถูก)
+  useEffect(() => {
+    const h = focusAfterRemove.current;
+    if (!h || dlg) return;
+    inputRef.current?.focus();
+    if (!rows.some((r) => r.host === h)) focusAfterRemove.current = null;
+  }, [rows, dlg]);
   useEffect(() => {
     const h = focusHost.current;
     if (!h) return;
@@ -119,12 +130,12 @@ export default function TripsChannelsDomains({ vm, actions }: { vm: TripsChannel
 
   const waitText = (sec: number | undefined) => {
     const w = waitPartsOf(sec);
-    return w.unit === "s" ? t("channels.domains.wait.s", { n: w.s }) : w.unit === "m" ? t("channels.domains.wait.m", { n: w.m }) : t("channels.domains.wait.hm", { h: w.h, m: w.m });
+    return w.unit === "s" ? t("channels.domains.wait.s", { n: w.s }) : w.unit === "m" ? t("channels.domains.wait.m", { n: w.m }) : w.unit === "h" ? t("channels.domains.wait.h", { h: w.h }) : t("channels.domains.wait.hm", { h: w.h, m: w.m });
   };
-  const errText = (r: Fail, op: "add" | "check"): string => {
-    if (r.code === "TOO_SOON") return t(op === "add" ? "channels.domains.err.TOO_SOON_ADD" : "channels.domains.err.TOO_SOON_CHECK", { wait: waitText(r.retryAfterSec) });
-    if (ERR_CODES.has(r.code)) return t(`channels.domains.err.${r.code}`);
-    return t("common.failed");
+  const errText = (r: Fail, op: "add" | "check" | "remove", typed?: string): string => {
+    const k = domainErrKeyOf(r.code, op, r.retryAfterSec, typed);
+    if (!k.key) return t("common.failed");
+    return k.wait !== undefined ? t(`channels.domains.err.${k.key}`, { wait: waitText(k.wait) }) : t(`channels.domains.err.${k.key}`);
   };
   const openProof = (h: string) => setOpen((s) => new Set(s).add(h));
   const toggle = (h: string) =>
@@ -134,14 +145,17 @@ export default function TripsChannelsDomains({ vm, actions }: { vm: TripsChannel
       else n.add(h);
       return n;
     });
-  async function run<T>(fn: () => Promise<T>): Promise<T | null> {
-    if (busy) return null;
+  // m2: กันกดซ้ำด้วย ref (ค่า state ใน closure ยังเป็นค่าเก่าจนกว่าจะ re-render)
+  async function run<T>(fn: () => Promise<T>): Promise<T | "BUSY" | null> {
+    if (busyRef.current) return "BUSY";
+    busyRef.current = true;
     setBusy(true);
     try {
       return await fn();
     } catch {
       return null;
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
@@ -149,28 +163,33 @@ export default function TripsChannelsDomains({ vm, actions }: { vm: TripsChannel
     if (!actions) return;
     setAddErr(null);
     setAddNote(null);
-    const raw = await run(() => actions.add({ host }));
+    const typed = host;
+    const raw = await run(() => actions.add({ host: typed }));
+    if (raw === "BUSY") return;
     const r = outOf(raw);
     if (raw === null) return setAddErr(t("common.failed"));
-    if (!r.ok) return setAddErr(errText(r, "add"));
-    const row = (raw as { row?: { host?: string } }).row;
-    const h = typeof row?.host === "string" ? row.host : host.trim().toLowerCase();
+    if (!r.ok) return setAddErr(errText(r, "add", typed));
+    const h = typeof r.row?.host === "string" ? r.row.host : typed.trim().toLowerCase();
+    const expired = r.existed && r.row?.status === "EXPIRED";
     setHost("");
-    setAddNote(r.existed ? t("channels.domains.existed") : t("channels.domains.added", { host: h }));
-    openProof(h);
+    // m10: มีอยู่แล้วแต่หมดสถานะ ⇒ บอกให้กด "ยืนยันใหม่" (แผงวิธียืนยันของแถว EXPIRED ไม่แสดง เพราะรหัสจะเปลี่ยน)
+    setAddNote(expired ? t("channels.domains.existedExpired") : r.existed ? t("channels.domains.existed") : t("channels.domains.added", { host: hostTextOf(h) }));
+    if (!expired) openProof(h);
     focusHost.current = h;
     router.refresh();
   };
   const check = async (h: string, reverify = false) => {
     if (!actions) return;
     setRowErr((e) => ({ ...e, [h]: "" }));
+    const before = rows.find((x) => x.host === h)?.lastCheckedAt ?? null;
     const raw = await run(() => actions.check({ host: h }));
+    if (raw === "BUSY") return false;
     const r = outOf(raw);
     if (raw === null || !r.ok) {
       setRowErr((e) => ({ ...e, [h]: raw === null ? t("common.failed") : errText(r as Fail, "check") }));
       return false;
     }
-    setQueued((s) => new Set(s).add(h));
+    setQueued((s) => new Map(s).set(h, before));
     if (reverify) openProof(h);
     router.refresh();
     return true;
@@ -178,11 +197,18 @@ export default function TripsChannelsDomains({ vm, actions }: { vm: TripsChannel
   const remove = async (h: string) => {
     if (!actions) return false;
     const raw = await run(() => actions.remove({ host: h }));
+    if (raw === "BUSY") return false;
     const r = outOf(raw);
     if (raw === null || !r.ok) {
-      setRowErr((e) => ({ ...e, [h]: raw === null ? t("common.failed") : errText(r as Fail, "check") }));
+      setRowErr((e) => ({ ...e, [h]: raw === null ? t("common.failed") : errText(r as Fail, "remove") }));
       return false;
     }
+    // MINOR-1: ล้างสถานะฝั่งจอของ host นี้ (เพิ่มกลับภายหลังต้องได้ปุ่มปกติ) · MINOR-5: ประกาศ + ย้ายโฟกัสไปช่องเพิ่มเว็บ (ปุ่มลบหายไปกับแถว)
+    setQueued((s) => { const n = new Map(s); n.delete(h); return n; });
+    setOpen((s) => { const n = new Set(s); n.delete(h); return n; });
+    setRowErr((e) => { const n = { ...e }; delete n[h]; return n; });
+    setAddErr(null);
+    setAddNote(t("channels.domains.removed", { host: hostTextOf(h) }));
     router.refresh();
     return true;
   };
@@ -230,6 +256,7 @@ export default function TripsChannelsDomains({ vm, actions }: { vm: TripsChannel
             }}
           >
             <input
+              ref={inputRef}
               data-testid="trips-channels-domain-input"
               aria-label={t("channels.domains.inputLabel")}
               aria-invalid={addErr ? true : undefined}
@@ -248,11 +275,9 @@ export default function TripsChannelsDomains({ vm, actions }: { vm: TripsChannel
             </button>
           </form>
           <ChError text={addErr} testid="trips-channels-domain-error" />
-          {addNote ? (
-            <p role="status" className="text-[13px] text-[color:var(--color-ink-soft)]">
-              {addNote}
-            </p>
-          ) : null}
+          <p role="status" aria-live="polite" data-testid="trips-channels-domain-note" className={addNote ? "text-[13px] text-[color:var(--color-ink-soft)]" : "sr-only"}>
+            {addNote ?? ""}
+          </p>
         </div>
       )}
 
@@ -301,7 +326,8 @@ export default function TripsChannelsDomains({ vm, actions }: { vm: TripsChannel
             const checked = d.lastCheckedAt ? t("channels.domains.lastChecked", { at: D.at(d.lastCheckedAt) }) : t("channels.domains.notChecked");
             const by = d.addedBy ?? t("channels.domains.addedByGone");
             const err = rowErr[d.host] || null;
-            const isQueued = queued.has(d.host);
+            const isQueued = queued.has(d.host) && queued.get(d.host) === d.lastCheckedAt && (d.nextCheckAt === null || Date.parse(d.nextCheckAt) <= Date.now() + 60_000);
+            const hd = hostDisplayOf(d.host);
             return (
               <div
                 key={d.host}
@@ -312,38 +338,39 @@ export default function TripsChannelsDomains({ vm, actions }: { vm: TripsChannel
                 data-open={isOpen ? "1" : undefined}
                 className={`flex min-w-0 flex-col gap-2 rounded-xl border border-[color:var(--color-line)] p-3 xl:rounded-none xl:border-0 xl:border-b xl:p-0 ${isOpen ? "xl:bg-[color:var(--color-surface-2)]" : ""}`}
               >
-                <div className={`flex min-w-0 flex-col gap-2 xl:items-start xl:gap-y-0 xl:px-3 xl:py-3 ${grid}`}>
+                {/* 390–1279: grid 2 ช่อง (เว็บ | ป้ายสถานะ) แล้วเซลล์อื่นเต็มแถว · ≥ xl: 5 ช่อง — ป้ายสถานะมีตัวเดียว (testid ไม่ซ้ำ · MINOR-4) */}
+                <div className={`grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-2 xl:gap-y-0 xl:px-3 xl:py-3 ${grid}`}>
                   {/* เว็บ */}
-                  <div role="cell" className="flex min-w-0 items-start gap-2 xl:flex-col xl:gap-0">
-                    <span className="min-w-0 flex-1 text-sm font-bold [overflow-wrap:anywhere] xl:flex-none">{d.host}</span>
-                    <span className="xl:hidden">
-                      <StatusPill status={d.status} />
-                    </span>
+                  <div role="cell" className="flex min-w-0 flex-col">
+                    <span className="min-w-0 text-sm font-bold [overflow-wrap:anywhere]">{hd.unicode ?? d.host}</span>
+                    {hd.unicode ? <small data-testid="trips-channels-domain-ascii" className="text-xs text-[color:var(--color-muted)] [overflow-wrap:anywhere]">{d.host}</small> : null}
                     {methodLine ? <small className="hidden text-[13px] text-[color:var(--color-muted)] xl:block">{methodLine}</small> : null}
                   </div>
                   {/* สถานะ */}
-                  <div role="cell" className={`${statusSub ? "flex" : "hidden xl:flex"} min-w-0 flex-col gap-1 text-[13px]`}>
-                    <span className="hidden xl:block">
-                      <StatusPill status={d.status} />
-                    </span>
-                    {statusSub ? <span className="text-[color:var(--color-danger)]">{statusSub}</span> : null}
+                  <div role="cell" className="flex min-w-0 flex-col items-end gap-1 text-[13px] xl:items-start">
+                    <StatusPill status={d.status} />
+                    {statusSub ? <span className="hidden text-[color:var(--color-danger)] xl:block">{statusSub}</span> : null}
                   </div>
                   {/* การตรวจ */}
-                  <div role="cell" className="flex min-w-0 flex-col gap-0.5 text-[13px] text-[color:var(--color-muted)] xl:text-sm xl:text-[color:var(--color-ink)]">
+                  <div role="cell" className="col-span-2 flex min-w-0 flex-col gap-0.5 text-[13px] text-[color:var(--color-muted)] xl:col-span-1 xl:text-sm xl:text-[color:var(--color-ink)]">
+                    {statusSub ? <span className="text-[color:var(--color-danger)] xl:hidden">{statusSub}</span> : null}
                     {methodLine ? <span className="xl:hidden">{methodLine}</span> : null}
                     <span>{checked}</span>
                     {showWhy ? <small className="text-[13px] text-[color:var(--color-danger)]">{why}</small> : null}
                     {sched ? <small className="text-[13px] text-[color:var(--color-muted)]">{sched}</small> : null}
                   </div>
                   {/* เพิ่มโดย */}
-                  <div role="cell" className="min-w-0 text-[13px] text-[color:var(--color-muted)] xl:text-sm xl:text-[color:var(--color-ink)]">
+                  <div role="cell" className="col-span-2 min-w-0 text-[13px] text-[color:var(--color-muted)] xl:col-span-1 xl:text-sm xl:text-[color:var(--color-ink)]">
                     <span className="xl:hidden">{t("channels.domains.addedByLine", { name: by, date: D.date(d.createdAt) })}</span>
-                    <span className="hidden xl:block [overflow-wrap:anywhere]">{by}</span>
+                    {/* m9: ชื่อบรรทัดเดียว ตัดด้วย … (ชื่อเต็มใน title) */}
+                    <span data-testid="trips-channels-domain-addedby" title={by} className="hidden truncate xl:block">
+                      {by}
+                    </span>
                     <small className="hidden text-[13px] text-[color:var(--color-muted)] xl:block">{D.dateTime(d.createdAt)}</small>
                   </div>
                   {/* จัดการ */}
                   {canEdit ? (
-                    <div role="cell" className="flex min-w-0 flex-nowrap gap-1.5 xl:justify-end [&>button]:whitespace-nowrap [&>button]:px-2 sm:[&>button]:px-3">
+                    <div role="cell" className="col-span-2 flex min-w-0 flex-nowrap gap-1.5 xl:col-span-1 xl:justify-end [&>button]:whitespace-nowrap [&>button]:px-2 sm:[&>button]:px-3">
                       {d.status !== "EXPIRED" && d.proof ? (
                         <button type="button" data-testid="trips-channels-domain-proof-toggle" aria-expanded={isOpen} className={`${BTN_SM} flex-1 xl:flex-none`} onClick={() => toggle(d.host)}>
                           {`${t("channels.domains.proof")} ${isOpen ? "▴" : "▾"}`}
@@ -404,7 +431,7 @@ export default function TripsChannelsDomains({ vm, actions }: { vm: TripsChannel
       </ChNote>
 
       {dlg ? (
-        <Dialog title={dlg.kind === "remove" ? t("channels.dlg.removeTitle", { host: dlg.host }) : t("channels.dlg.reverifyTitle", { host: dlg.host })} closeLabel={t("common.close")} busy={busy} onClose={() => setDlg(null)}>
+        <Dialog title={dlg.kind === "remove" ? t("channels.dlg.removeTitle", { host: hostTextOf(dlg.host) }) : t("channels.dlg.reverifyTitle", { host: hostTextOf(dlg.host) })} closeLabel={t("common.close")} busy={busy} onClose={() => setDlg(null)}>
           <div data-testid={dlg.kind === "remove" ? "trips-channels-domain-remove-dialog" : "trips-channels-domain-reverify-dialog"} data-host={dlg.host} className="flex min-w-0 flex-col gap-4">
             <p className="text-sm text-[color:var(--color-ink-soft)]">{dlg.kind === "remove" ? t("channels.dlg.removeBody") : t("channels.dlg.reverifyBody")}</p>
             <div className="flex flex-wrap justify-end gap-2">
@@ -418,9 +445,12 @@ export default function TripsChannelsDomains({ vm, actions }: { vm: TripsChannel
                 className={dlg.kind === "remove" ? BTN_PRIMARY.replace("bg-[color:var(--color-ink)]", "bg-[color:var(--color-danger)]") : BTN_PRIMARY}
                 onClick={async () => {
                   const h = dlg.host;
-                  if (dlg.kind === "remove") await remove(h);
+                  let removed = false;
+                  if (dlg.kind === "remove") removed = await remove(h);
                   else await check(h, true);
                   setDlg(null);
+                  // Dialog คืนโฟกัสให้ปุ่มที่เปิดตอนปิด — ปุ่มลบหายไปกับแถว ⇒ ย้ายไปช่องเพิ่มเว็บหลังกล่องปิด
+                  if (removed) focusAfterRemove.current = h;
                 }}
               >
                 {dlg.kind === "remove" ? t("channels.dlg.removeOk") : t("channels.dlg.reverifyOk")}

@@ -97,7 +97,9 @@
 | proof.copyTag | คัดลอกแท็ก | Copy tag |
 | proof.footer | ทำทางใดทางหนึ่งก็พอ · ระบบตรวจให้อัตโนมัติ (ภายในไม่กี่นาทีแรก แล้วทุกชั่วโมงจนครบ 48 ชม.) หรือกด "ตรวจอีกครั้ง" · รหัสนี้ใช้กับเว็บนี้ของร้านเท่านั้น | Either option is enough · we check automatically (within minutes, then hourly for 48 hours) or press "Check again" · this code is only for this website |
 | facts.title | ควรรู้ | Good to know |
-| facts.shop | เว็บที่ยืนยันในหน่วยนี้ ฝังหน้าจองได้ทั้งร้าน ไม่เฉพาะหน่วยนี้ | A website confirmed in this unit can show booking pages for the whole shop, not just this unit |
+| facts.shop | เว็บที่ยืนยันในหน่วยนี้ ฝังหน้ารวมของร้านและทริปของหน่วยนี้ได้ — ทริปของหน่วยอื่นต้องยืนยันเว็บในหน่วยนั้นด้วย (แก้ W3.2b รอบ 5 ข้อ 10: ตรงกับ `openBookEmbed` — ระบุทริป ⇒ ตรวจเฉพาะหน่วยของทริป · ไม่ระบุ ⇒ หน่วยทัวร์ใดของร้านก็ได้) | A website confirmed in this unit can show your shop page and this unit's trips — trips of other units need the website confirmed in that unit too |
+| embed.scopeShop / scopeTrip (ใต้โค้ดฝัง · W3.2b รอบ 5) | โค้ดแบบทั้งร้านใช้ได้บนเว็บที่ยืนยันแล้วในหน่วยใดก็ได้ของร้าน / โค้ดของทริปนี้ใช้ได้เฉพาะบนเว็บที่ยืนยันแล้วในหน่วยนี้ | Whole-shop code works on websites confirmed in any unit of your shop / This trip's code works only on websites confirmed in this unit |
+| embed.unverifiedTitleUnit (W3.2b รอบ 5) | ยังไม่มีเว็บที่ยืนยันแล้วในหน่วยนี้ (ป้ายเตือน: ทั้งร้าน ⇒ ดู VERIFIED ทุกหน่วยทัวร์ · ระบุทริป/ปฏิทิน ⇒ ดูหน่วยนี้) | No confirmed website in this unit yet |
 | facts.www | {www} กับ {apex} นับเป็นคนละเว็บ — ใช้ทั้งสองแบบให้เพิ่มทั้งสอง | {www} and {apex} are different websites — add both if you use both |
 | facts.removed12h | ลบเว็บออกแล้ว หน้าจองที่ฝังไว้อาจยังเปิดได้อีกไม่เกิน 12 ชั่วโมง | After removing a website, booking pages already on it may keep working for up to 12 hours |
 | facts.cleanup | เลิกใช้เว็บไหนแล้วให้ลบออกเสมอ — ถ้าโดเมนตกไปเป็นของคนอื่น เขาอาจนำหน้าจองของร้านไปฝังได้ | Always remove websites you no longer use — if the domain passes to someone else, they could show your booking page |
@@ -172,7 +174,7 @@
 
 ## 6. จุดที่ผู้คุมต้องตัดสิน
 - D1 แยกรหัส `PENDING_CAP` (แตะ `embed-domains.ts` ของรอบ a ที่รับแล้ว) หรือให้จอแยกเองไม่ได้ ⇒ ใช้ข้อความกลาง "ครบเพดานแล้ว — ลบหรือยืนยันรายการที่ค้างก่อน"
-- D2 ข้อความ "บัตรฝังใช้ได้ทั้งร้าน" ใช้ถ้อยคำคนทั่วไป "เว็บที่ยืนยันในหน่วยนี้ ฝังหน้าจองได้ทั้งร้าน ไม่เฉพาะหน่วยนี้" (ไม่มีคำว่า "บัตร") — ข้อตรวจรอบ b ควรจับที่ testid `trips-channels-fact-shop` ไม่ใช่ถ้อยคำ
+- D2 ข้อความ "บัตรฝังใช้ได้ทั้งร้าน" ใช้ถ้อยคำคนทั่วไป ~~"เว็บที่ยืนยันในหน่วยนี้ ฝังหน้าจองได้ทั้งร้าน ไม่เฉพาะหน่วยนี้"~~ ⇒ (W3.2b รอบ 5) "เว็บที่ยืนยันในหน่วยนี้ ฝังหน้ารวมของร้านและทริปของหน่วยนี้ได้ — ทริปของหน่วยอื่นต้องยืนยันเว็บในหน่วยนั้นด้วย" (ไม่มีคำว่า "บัตร") — ข้อตรวจรอบ b ควรจับที่ testid `trips-channels-fact-shop` ไม่ใช่ถ้อยคำ
 - D3 ปุ่ม "ดาวน์โหลด QR" (PNG จาก dataURL ในเครื่อง) — ของเพิ่มเล็ก ๆ แทนป้าย A5 ที่ตัดไป · ไม่เอาก็ตัดได้
 - D4 สินค้า TOUR อย่างเดียว (ข้อ 5.8)
 - D5 ช่วงเปิดดู 7/30/90 วัน (≤ 92) ไม่มีตัวเลือกวันเอง — พอสำหรับใบนี้หรือไม่

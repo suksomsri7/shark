@@ -51,15 +51,20 @@ export default function TripsChannelsEmbed({ vm }: { vm: TripsChannelsVM }) {
   const code = embedSnippetOf({ scriptUrl, shop: vm.shopSlug, product: product || null, mode, lang, label });
   const needTrip = mode === "calendar" && !product;
   const verified = vm.embed.domains.find((d) => d.status === "VERIFIED") ?? null;
+  // ข้อ 10 (มติรอบ 5): openBookEmbed — ระบุทริป ⇒ ตรวจเฉพาะโดเมนของหน่วยของทริป · ทั้งร้าน ⇒ หน่วยทัวร์ใดของร้านก็ได้ ⇒ ป้ายเตือนคิดตามกติกาเดียวกัน
+  const tripScoped = !!product || mode === "calendar";
+  const unverified = tripScoped ? !verified : vm.embed.verifiedShop === 0;
+  // MINOR-3: โค้ดว่างต้องบอกเหตุ — ไม่มีทริป (ปฏิทิน) · ยังไม่เลือกทริป · ชื่อร้าน/ทริปในลิงก์ไม่ผ่านรูป
+  const why = code ? null : mode === "calendar" && vm.products.length === 0 ? t("channels.embed.noTrips") : needTrip ? t("channels.embed.calendarNeedsTrip") : t("channels.embed.whySlug");
   const shownLabel = embedLabelOf(label) || t("channels.embed.defaultLabel");
   const openUrl = product ? (vm.products.find((p) => p.slug === product)?.url ?? null) : vm.shopUrl;
   return (
     <section data-testid="trips-channels-embed" className={CH_CARD}>
       <h2 className={CH_H2}>{t("channels.embed.title")}</h2>
       <p className={CH_SUB}>{t("channels.embed.hint")}</p>
-      {!verified ? (
+      {unverified ? (
         <ChNote tone="accent" testid="trips-channels-embed-unverified">
-          <b className="font-bold">{t("channels.embed.unverifiedTitle")}</b>
+          <b className="font-bold">{tripScoped ? t("channels.embed.unverifiedTitleUnit") : t("channels.embed.unverifiedTitle")}</b>
           <span>
             {t("channels.embed.unverified")}{" "}
             <a href="#trips-channels-domains" className="text-[color:var(--color-accent)] underline underline-offset-2">
@@ -115,7 +120,7 @@ export default function TripsChannelsEmbed({ vm }: { vm: TripsChannelsVM }) {
                 ) : null}
               </div>
               <p className="text-[13px] text-[color:var(--color-muted)]">{t("channels.embed.optionsHint")}</p>
-              {needTrip ? <ChError text={t("channels.embed.calendarNeedsTrip")} /> : null}
+              <ChError text={why} testid="trips-channels-embed-why" />
               <pre
                 ref={codeRef}
                 data-testid="trips-channels-embed-code"
@@ -139,6 +144,11 @@ export default function TripsChannelsEmbed({ vm }: { vm: TripsChannelsVM }) {
                 ) : null}
               </div>
               <ManualCopyNote show={copier.copied("code") === "manual"} />
+              {code ? (
+                <p data-testid="trips-channels-embed-scope" className="text-[13px] text-[color:var(--color-ink-soft)]">
+                  {tripScoped ? t("channels.embed.scopeTrip") : t("channels.embed.scopeShop")}
+                </p>
+              ) : null}
             </>
           ) : (
             <ChNote tone="danger" testid="trips-channels-embed-no-origin">

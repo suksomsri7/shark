@@ -67,7 +67,8 @@ export type TripsChannelsVM = {
   customDomainUrl: string | null;
   canEdit: boolean;
   /** scriptUrl = null เมื่อ appOrigin() ว่าง (ไม่สร้างโค้ดพาธสัมพัทธ์) · pendingShop = แถว PENDING ทั้งร้าน (ทุกหน่วย · K1) */
-  embed: { scriptUrl: string | null; domains: TripsChannelsDomainVM[]; cap: number; pendingShop: number; pendingShopCap: number };
+  /** verifiedShop = แถว VERIFIED ทั้งร้าน (ทุกหน่วย) — โค้ดแบบทั้งร้านฝังได้บนเว็บที่ยืนยันในหน่วยใดก็ได้ (openBookEmbed วนทุกหน่วย) · แบบระบุทริปใช้เฉพาะหน่วยของทริป */
+  embed: { scriptUrl: string | null; domains: TripsChannelsDomainVM[]; cap: number; pendingShop: number; pendingShopCap: number; verifiedShop: number };
   views: { from: string; to: string; days: number | null; rows: { key: ChannelViewKey; views: number }[]; note: "productOnly" };
 };
 
@@ -138,8 +139,10 @@ export async function loadTripsChannelsVM(ctx: unknown, input: unknown, opts?: {
     ...(canEdit ? { proof: embedProofOf(r.host, r.token) } : {}),
   }));
 
-  // K1: PENDING รวมทุกหน่วยของร้าน — คำสั่งดิบกรอง tenantId ตรง (tenantDb ของ gate ผูกหน่วย) · นับอย่างเดียว ไม่อ่านแถวหน่วยอื่น
-  const pend = await g.db.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS "n" FROM "TripEmbedDomain" WHERE "tenantId" = ${g.tenantId} AND "status" = 'PENDING'`;
+  // K1: PENDING รวมทุกหน่วยของร้าน (เท่าตัวนับเพดานของบริการ) + VERIFIED ของหน่วยทัวร์ที่เปิดอยู่ (ชุดเดียวกับที่ openBookEmbed วนเมื่อไม่ระบุทริป)
+  //     คำสั่งดิบกรอง tenantId ตรง (tenantDb ของ gate ผูกหน่วย) · นับอย่างเดียว ไม่อ่านแถวหน่วยอื่น
+  const pend = await g.db.$queryRaw<{ n: number; v: number }[]>`SELECT count(*) FILTER (WHERE d."status" = 'PENDING')::int AS "n", count(*) FILTER (WHERE d."status" = 'VERIFIED' AND b."type" = 'TRIPS' AND b."status" = 'ACTIVE')::int AS "v"
+    FROM "TripEmbedDomain" d JOIN "BusinessUnit" b ON b."id" = d."unitId" AND b."tenantId" = d."tenantId" WHERE d."tenantId" = ${g.tenantId}`;
   const sums = await g.db.$queryRaw<{ k: string; v: string }[]>`
     SELECT CASE WHEN "linkId" IS NOT NULL THEN 'AGENT_LINK' ELSE "channel" END AS "k", COALESCE(SUM("views"), 0)::text AS "v"
     FROM "TripLinkStat"
@@ -153,7 +156,7 @@ export async function loadTripsChannelsVM(ctx: unknown, input: unknown, opts?: {
     products: products.map((p) => ({ slug: p.slug, name: titleOf(p.title), url: origin && slug ? bookProductUrl(origin, slug, p.slug) : null })),
     customDomainUrl: tenant?.customDomain && tenant.domainStatus === "ACTIVE" && slug ? `https://${tenant.customDomain}/book/${encodeURIComponent(slug)}` : null,
     canEdit,
-    embed: { scriptUrl: origin ? `${origin}/embed.js` : null, domains, cap: EMBED_DOMAIN_CAP, pendingShop: pend[0]?.n ?? 0, pendingShopCap: EMBED_PENDING_PER_TENANT },
+    embed: { scriptUrl: origin ? `${origin}/embed.js` : null, domains, cap: EMBED_DOMAIN_CAP, pendingShop: pend[0]?.n ?? 0, pendingShopCap: EMBED_PENDING_PER_TENANT, verifiedShop: pend[0]?.v ?? 0 },
     views: { from: range.from, to: range.to, days, rows: CHANNEL_VIEW_KEYS.map((key) => ({ key, views: byKey.get(key) ?? 0 })), note: "productOnly" },
   };
   return { ok: true, vm };
