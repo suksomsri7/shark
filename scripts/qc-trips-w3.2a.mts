@@ -1289,7 +1289,7 @@ try {
     for (let i = 0; i < 12; i++) { const r = await add("op", "P1", dom(`q9a${i}`), tP); if (r.ok !== true) bad.push(`P1#${i}:${fmt(r).slice(0, 80)}`); }
     for (let i = 0; i < 8; i++) { const r = await add("op", "P2", dom(`q9b${i}`), tP); if (r.ok !== true) bad.push(`P2#${i}:${fmt(r).slice(0, 80)}`); }
     eq(bad, [], "20 ตัวแรก");
-    const h21 = dom("q9c"); codeIs(await add("op", "P2", h21, tP), "CAP_REACHED", "ตัวที่ 21"); eq(await rowOf(uid("P2"), h21), null, "ไม่มีแถว");
+    const h21 = dom("q9c"); codeIs(await add("op", "P2", h21, tP), "PENDING_CAP", "ตัวที่ 21"); eq(await rowOf(uid("P2"), h21), null, "ไม่มีแถว"); // ORACLE-EDIT W3.2b D1: เพดาน PENDING ทั้งร้าน = รหัส PENDING_CAP (แยกจาก CAP_REACHED ต่อหน่วย)
     const fid = await insertDomain("P2", dom("q9f"), { status: "FAILED", lastCheckedAt: new Date(Date.now() - 2 * MIN), nextCheckAt: null });
     const fr = await call(need("requestEmbedDomainCheck"), ctxOf("op", tP), { unitId: uid("P2"), host: (await rowById(fid))!.host }, { now: new Date() });
     ok(fr.ok === false, `ขอตรวจจาก FAILED ขณะครบต้องถูกปฏิเสธ ${fmt(fr)}`);

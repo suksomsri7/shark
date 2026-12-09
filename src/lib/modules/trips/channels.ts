@@ -12,6 +12,8 @@ import {
   CHANNEL_VIEW_KEYS,
   EMBED_DOMAIN_CAP,
   EMBED_MSG,
+  EMBED_PENDING_GIVE_UP_MS,
+  EMBED_PENDING_PER_TENANT,
   channelViewRangeOf,
   embedErrorForScreen,
   embedProofOf,
@@ -20,6 +22,7 @@ import {
 } from "./embed-domains-core";
 import { EMBED_ROW_SELECT } from "./embed-domains";
 import { tripsUnitGate, type TripsUnitGate } from "./pickup";
+import { fromOfDays, isChannelViewDays } from "./channels-core";
 
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const TRIPS_ALL = PERMISSIONS.filter((p) => p.module === "trips").map((p) => p.key);
@@ -39,6 +42,10 @@ export type TripsChannelsDomainVM = {
   method: string | null;
   verifiedAt: string | null;
   lastCheckedAt: string | null;
+  /** W3.2b: ตรวจอัตโนมัติครั้งถัดไป (null = หยุดตรวจเอง: FAILED/EXPIRED) */
+  nextCheckAt: string | null;
+  /** W3.2b: เส้นตายของ PENDING (pendingSince + 48 ชม.) · สถานะอื่น ⇒ null */
+  pendingUntil: string | null;
   /** S7: BLOCKED_ADDRESS/DNS_FAIL/TLS/TIMEOUT ⇒ UNREACHABLE */
   lastError: string | null;
   failStreak: number;
@@ -49,14 +56,19 @@ export type TripsChannelsDomainVM = {
   proof?: EmbedProof;
 };
 export type TripsChannelsVM = {
+  /** slug ร้าน (data-shop ของโค้ดฝัง) — มีแม้ไม่มีต้นทางแพลตฟอร์ม */
+  shopSlug: string;
+  /** เขตเวลาของหน่วย (จอแสดงเวลาตรวจตามเวลาร้าน) */
+  timezone: string;
   /** S11: ต้นทางแพลตฟอร์มจาก appOrigin() — ว่าง ⇒ null (จอไม่วาด QR) */
   shopUrl: string | null;
   products: { slug: string; name: string; url: string | null }[];
   /** โดเมนร้านเอง (Tenant.customDomain) เฉพาะ domainStatus ACTIVE */
   customDomainUrl: string | null;
   canEdit: boolean;
-  embed: { scriptUrl: string; domains: TripsChannelsDomainVM[]; cap: number };
-  views: { from: string; to: string; rows: { key: ChannelViewKey; views: number }[]; note: "productOnly" };
+  /** scriptUrl = null เมื่อ appOrigin() ว่าง (ไม่สร้างโค้ดพาธสัมพัทธ์) · pendingShop = แถว PENDING ทั้งร้าน (ทุกหน่วย · K1) */
+  embed: { scriptUrl: string | null; domains: TripsChannelsDomainVM[]; cap: number; pendingShop: number; pendingShopCap: number };
+  views: { from: string; to: string; days: number | null; rows: { key: ChannelViewKey; views: number }[]; note: "productOnly" };
 };
 
 /** origin ของแอป — ตรรกะเดียวกับ onboarding.ts/notify.ts (APP_URL → NEXT_PUBLIC_APP_URL · ไม่อ่าน Host ของคำขอ) */
@@ -88,7 +100,10 @@ export async function loadTripsChannelsVM(ctx: unknown, input: unknown, opts?: {
   const inp = isRec(input) ? input : {};
   const unit = await g.db.businessUnit.findFirst({ where: { id: g.unitId, tenantId: g.tenantId }, select: { settings: true } });
   const tz = normalizeTimezone(isRec(unit?.settings) ? unit.settings.timezone : null);
-  const range = channelViewRangeOf({ from: inp.from, to: inp.to }, utcToLocal(tz, now).ymd);
+  const today = utcToLocal(tz, now).ymd;
+  // W3.2b D5: days 7/30/90 (ไม่ส่ง from) ⇒ ช่วง N วันล่าสุดถึงวันนี้ของร้าน
+  const days = isChannelViewDays(inp.days) && (inp.from === undefined || inp.from === null || inp.from === "") ? inp.days : null;
+  const range = channelViewRangeOf({ from: days ? fromOfDays(today, days) : inp.from, to: inp.to }, today);
   if (!range.ok) return fail(range.code);
   const canEdit = g.can("trips.settings.edit");
 
@@ -102,7 +117,7 @@ export async function loadTripsChannelsVM(ctx: unknown, input: unknown, opts?: {
     select: { slug: true, title: true },
   });
 
-  const rows = await g.db.tripEmbedDomain.findMany({ where: { tenantId: g.tenantId, unitId: g.unitId }, orderBy: { host: "asc" }, take: EMBED_DOMAIN_CAP * 2, select: EMBED_ROW_SELECT });
+  const rows = await g.db.tripEmbedDomain.findMany({ where: { tenantId: g.tenantId, unitId: g.unitId }, orderBy: { host: "asc" }, take: EMBED_DOMAIN_CAP * 2, select: { ...EMBED_ROW_SELECT, pendingSince: true } });
   const userIds = [...new Set(rows.map((r) => r.createdById))];
   const members = userIds.length
     ? await g.db.membership.findMany({ where: { tenantId: g.tenantId, userId: { in: userIds } }, select: { userId: true, user: { select: { name: true } } } })
@@ -114,6 +129,8 @@ export async function loadTripsChannelsVM(ctx: unknown, input: unknown, opts?: {
     method: r.method,
     verifiedAt: r.verifiedAt ? r.verifiedAt.toISOString() : null,
     lastCheckedAt: r.lastCheckedAt ? r.lastCheckedAt.toISOString() : null,
+    nextCheckAt: r.nextCheckAt ? r.nextCheckAt.toISOString() : null,
+    pendingUntil: r.status === "PENDING" ? new Date((r.pendingSince ?? r.createdAt).getTime() + EMBED_PENDING_GIVE_UP_MS).toISOString() : null,
     lastError: embedErrorForScreen(r.lastError),
     failStreak: r.failStreak,
     addedBy: nameOf.get(r.createdById) ?? null,
@@ -121,6 +138,8 @@ export async function loadTripsChannelsVM(ctx: unknown, input: unknown, opts?: {
     ...(canEdit ? { proof: embedProofOf(r.host, r.token) } : {}),
   }));
 
+  // K1: PENDING รวมทุกหน่วยของร้าน — คำสั่งดิบกรอง tenantId ตรง (tenantDb ของ gate ผูกหน่วย) · นับอย่างเดียว ไม่อ่านแถวหน่วยอื่น
+  const pend = await g.db.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS "n" FROM "TripEmbedDomain" WHERE "tenantId" = ${g.tenantId} AND "status" = 'PENDING'`;
   const sums = await g.db.$queryRaw<{ k: string; v: string }[]>`
     SELECT CASE WHEN "linkId" IS NOT NULL THEN 'AGENT_LINK' ELSE "channel" END AS "k", COALESCE(SUM("views"), 0)::text AS "v"
     FROM "TripLinkStat"
@@ -128,12 +147,14 @@ export async function loadTripsChannelsVM(ctx: unknown, input: unknown, opts?: {
     GROUP BY 1`;
   const byKey = new Map(sums.map((s) => [s.k, Number(s.v)]));
   const vm: TripsChannelsVM = {
+    shopSlug: slug,
+    timezone: tz,
     shopUrl: origin && slug ? bookShopUrl(origin, slug) : null,
     products: products.map((p) => ({ slug: p.slug, name: titleOf(p.title), url: origin && slug ? bookProductUrl(origin, slug, p.slug) : null })),
     customDomainUrl: tenant?.customDomain && tenant.domainStatus === "ACTIVE" && slug ? `https://${tenant.customDomain}/book/${encodeURIComponent(slug)}` : null,
     canEdit,
-    embed: { scriptUrl: `${origin}/embed.js`, domains, cap: EMBED_DOMAIN_CAP },
-    views: { from: range.from, to: range.to, rows: CHANNEL_VIEW_KEYS.map((key) => ({ key, views: byKey.get(key) ?? 0 })), note: "productOnly" },
+    embed: { scriptUrl: origin ? `${origin}/embed.js` : null, domains, cap: EMBED_DOMAIN_CAP, pendingShop: pend[0]?.n ?? 0, pendingShopCap: EMBED_PENDING_PER_TENANT },
+    views: { from: range.from, to: range.to, days, rows: CHANNEL_VIEW_KEYS.map((key) => ({ key, views: byKey.get(key) ?? 0 })), note: "productOnly" },
   };
   return { ok: true, vm };
 }
