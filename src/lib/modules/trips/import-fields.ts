@@ -4,8 +4,8 @@
 // 🔴 ของทัวร์เอง — ไม่ใช้รายการช่อง/ตัวเดาของหอ (ผูกกับห้อง/ผู้เช่า · มติ M9)
 // ─────────────────────────────────────────────────────────────
 
-/** ชนิดที่รอบ a รับ (ชนิดอื่นของ CHECK = รอบ b/c · ปฏิเสธ INVALID_INPUT · OD-8) */
-export const TRIP_IMPORT_KINDS = ["PRODUCTS", "DEPARTURES"] as const;
+/** ชนิดที่รับ (รอบ a: สินค้า/รอบ · รอบ c: การจอง) (ชนิดอื่นของ CHECK = รอบ b/c · ปฏิเสธ INVALID_INPUT · OD-8) */
+export const TRIP_IMPORT_KINDS = ["PRODUCTS", "DEPARTURES", "BOOKINGS"] as const; // T1.10c ▸ BOOKINGS (การจองล่วงหน้า) ◂
 export type TripImportKind = (typeof TRIP_IMPORT_KINDS)[number];
 export const isTripImportKind = (v: unknown): v is TripImportKind => typeof v === "string" && (TRIP_IMPORT_KINDS as readonly string[]).includes(v);
 
@@ -23,7 +23,18 @@ export type TripImportFieldKey =
   | "product"
   | "date"
   | "capacity"
-  | "minPax";
+  | "minPax"
+  // BOOKINGS (T1.10c · c.2 · OF-1)
+  | "bookerName"
+  | "phone"
+  | "email"
+  | "adults"
+  | "children"
+  | "total"
+  | "paid"
+  | "externalRef"
+  | "agency"
+  | "note";
 /** key = ดัชนีคอลัมน์ 0-based เป็นสตริง (รูปเดียวกับการจับคู่ของหอ · OD-2) */
 export type TripImportMapping = Record<string, TripImportFieldKey | "IGNORE">;
 
@@ -60,7 +71,28 @@ export const TRIP_IMPORT_FIELDS: Readonly<Record<TripImportKind, readonly TripIm
     { key: "capacity", required: true, labelTh: "จำนวนที่นั่ง", labelEn: "Seats", aliases: ["ที่นั่ง", "จำนวนที่", "จำนวนที่นั่ง", "ความจุ", "จำนวนรับ", "capacity", "seats", "seat", "cap"] },
     { key: "minPax", required: false, labelTh: "ขั้นต่ำออกเดินทาง", labelEn: "Minimum to depart", aliases: ["ขั้นต่ำ", "จำนวนขั้นต่ำ", "ขั้นต่ำออกเดินทาง", "min", "min pax", "minpax", "minimum"] },
   ],
+  // T1.10c ▸ การจองล่วงหน้า (ใบสรุป c.2 · OF-1) — "ราคา" เปล่าไม่เดา (กำกวมกับราคารวม) · ช่องเอเจนซี่/หมายเหตุ = ข้อความเฉย ๆ (ไม่ส่งเข้าการจอง · M11 · V5) ◂
+  BOOKINGS: [
+    { key: "product", required: true, labelTh: "สินค้า (ชื่อหรือรหัส)", labelEn: "Product (name or code)", aliases: ["สินค้า", "ชื่อสินค้า", "ทัวร์", "ชื่อทัวร์", "โปรแกรม", "รหัสสินค้า", "product", "product name", "tour", "program", "sku"] },
+    { key: "option", required: false, labelTh: "ตัวเลือก", labelEn: "Option", aliases: ["ตัวเลือก", "แบบ", "option", "variant"] },
+    { key: "date", required: true, labelTh: "วันเดินทาง", labelEn: "Travel date", aliases: ["วันเดินทาง", "วันที่", "วันที่เดินทาง", "date", "travel date", "trip date"] },
+    { key: "time", required: true, labelTh: "เวลาออก", labelEn: "Time", aliases: ["เวลา", "เวลาออก", "เวลาออกเดินทาง", "time", "start time", "departure time"] },
+    { key: "bookerName", required: true, labelTh: "ชื่อผู้จอง", labelEn: "Booker name", aliases: ["ชื่อผู้จอง", "ผู้จอง", "ลูกค้า", "ชื่อ", "ชื่อลูกค้า", "name", "customer", "customer name", "booker"] },
+    { key: "phone", required: false, labelTh: "โทร", labelEn: "Phone", aliases: ["โทร", "เบอร์", "เบอร์โทร", "โทรศัพท์", "มือถือ", "phone", "tel", "mobile"] },
+    { key: "email", required: false, labelTh: "อีเมล", labelEn: "Email", aliases: ["อีเมล", "อีเมล์", "email", "e-mail", "mail"] },
+    { key: "adults", required: true, labelTh: "ผู้ใหญ่", labelEn: "Adults", aliases: ["ผู้ใหญ่", "จำนวนผู้ใหญ่", "จำนวน", "adult", "adults", "pax"] },
+    { key: "children", required: false, labelTh: "เด็ก", labelEn: "Children", aliases: ["เด็ก", "จำนวนเด็ก", "child", "children", "kid", "kids"] },
+    { key: "adultPrice", required: false, labelTh: "ราคาผู้ใหญ่ (ต่อคน)", labelEn: "Adult price (each)", aliases: ["ราคาผู้ใหญ่", "ราคาต่อคน", "adult price", "price per person"] },
+    { key: "childPrice", required: false, labelTh: "ราคาเด็ก (ต่อคน)", labelEn: "Child price (each)", aliases: ["ราคาเด็ก", "child price"] },
+    { key: "total", required: false, labelTh: "ราคารวม (ใช้ตรวจเท่านั้น)", labelEn: "Total (check only)", aliases: ["ราคารวม", "ยอดรวม", "total", "amount", "total amount"] },
+    { key: "paid", required: false, labelTh: "รับแล้ว", labelEn: "Paid", aliases: ["รับแล้ว", "มัดจำ", "จ่ายแล้ว", "ชำระแล้ว", "deposit", "paid"] },
+    { key: "externalRef", required: false, labelTh: "เลขที่จองเดิม", labelEn: "Original booking ref", aliases: ["เลขที่จอง", "เลขจอง", "รหัสอ้างอิง", "รหัสการจอง", "ref", "reference", "booking no", "booking ref"] },
+    { key: "agency", required: false, labelTh: "เอเจนซี่ (ข้อความเท่านั้น)", labelEn: "Agency (text only)", aliases: ["เอเจนซี่", "เอเยนต์", "agent", "agency"] },
+    { key: "note", required: false, labelTh: "หมายเหตุ", labelEn: "Note", aliases: ["หมายเหตุ", "บันทึก", "note", "notes", "remark", "remarks"] },
+  ],
 };
+/** หัวคอลัมน์ที่ดูเป็นเรื่องเงิน — ไม่ได้จับคู่ ⇒ เตือนระดับชุดก่อนติ๊ก "ทุกแถวยังไม่ได้รับเงิน" (T1.10c MINOR · OF-3) */
+export const TRIP_IMPORT_MONEY_WORDS: readonly string[] = ["ยอดค้าง", "ค้างชำระ", "ค้างจ่าย", "สถานะชำระ", "ชำระ", "จ่าย", "มัดจำ", "รับเงิน", "ยอดรับ", "paid", "payment", "deposit", "balance", "outstanding"];
 
 /**
  * หัวคอลัมน์ข้อมูลอ่อนไหวที่ระบบไม่นำเข้า (PDPA เก็บเท่าที่จำเป็น · ใบ §5) — ตรงคำใดคำหนึ่ง "ในหัว" ⇒ IGNORE บังคับ
