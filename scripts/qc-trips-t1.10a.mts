@@ -715,7 +715,13 @@ try {
     });
     await st("CR-5", "[code] นอกรอบ a: ไฟล์นำเข้าไม่เรียก bookTripsNow/recordTripPayment/การจอง/เงิน · ไม่ import agency · ไม่ลงทะเบียนงานรายนาที (M8)", () => {
       const s = IMPORT_FILES.map(src).join("\n");
-      eq([...s.matchAll(/\b(bookTripsNow|recordTripPayment|cancelTripBooking|requestTripRefund\w*)\b|@\/lib\/modules\/agency|minute-jobs/g)].map((m) => m[0]), [], "อ้างถึง");
+      // ORACLE-EDIT T1.10c (ผู้เขียนข้อสอบ รอบตรวจซ้ำ c · ใบสรุป T1.10c c.4/c.5): ชนิด BOOKINGS เรียก bookTripsNow/cancelTripBooking ได้ (ทางการจอง/ย้อนการจอง)
+      //   — เงิน (recordTripPayment · requestTripRefund ตรง) · agency · minute-jobs ยังห้ามทั้งไฟล์ · ทางสินค้า/รอบ (plan/row ของ PRODUCTS DEPARTURES) ยังห้ามเรียกบริการการจอง
+      eq([...s.matchAll(/\b(recordTripPayment|requestTripRefund\w*)\b|@\/lib\/modules\/agency|minute-jobs/g)].map((m) => m[0]), [], "อ้างถึง");
+      const imp = src(IMPORT); const bodyOf = (name: string) => { const i = imp.search(new RegExp(`function\\s+${name}\\b`)); if (i < 0) return ""; const j = imp.slice(i + 10).search(/\n(export\s+)?(async\s+)?function\s/); return imp.slice(i, j < 0 ? undefined : i + 10 + j); };
+      const prodDep = ["planProducts", "planDepartures", "productRow", "departureRow"].map((n) => [n, bodyOf(n)] as const);
+      ok(prodDep.every(([, b]) => b.length > 0), `หาฟังก์ชันทางสินค้า/รอบไม่พบ: ${prodDep.filter(([, b]) => !b).map(([n]) => n).join(", ")}`);
+      eq(prodDep.filter(([, b]) => /\b(bookTripsNow|cancelTripBooking|decideTripRefund|executeTripRefund|withdrawTripRefund)\b/.test(b)).map(([n]) => n), [], "ทางสินค้า/รอบเรียกบริการการจอง");
       ok(!/trips\.import/.test(read("src/lib/platform/minute-jobs.ts")), "minute-jobs มีงานนำเข้า");
     });
     await st("CR-6", "[code] ไม่แก้โค้ดของหอ (มติ: อะแดปเตอร์ฝั่งทัวร์เท่านั้น) · ไม่แตะไฟล์ต้องห้าม §8 (products/departures/prices/onboarding/booking/money/capacity)", () => {
@@ -805,12 +811,12 @@ try {
       codeR(a, "UNSAFE_FILE", "bomb"); ok(ms < 10_000, `${ms} ms`); codeR(await up("imp", "fu", "PRODUCTS", ZIP600, "many.xlsx"), "UNSAFE_FILE", "600 รายการ");
       eq([(await batchesOf(U.fu)).length, (await q(`SELECT 1 FROM "FileAsset" WHERE "tenantId" = $1`, [tA])).length], [n0, f0], "ชุด/ไฟล์");
     });
-    await st("FU-3", "[service] ไฟล์ว่าง/หัวอย่างเดียว ⇒ EMPTY_FILE (ข้อความทัวร์ ไม่มี 'ห้อง') · 61 คอลัมน์ ⇒ TOO_MANY_COLUMNS · ชีตไม่มี ⇒ SHEET_NOT_FOUND · ชนิดนอกรอบ a (BOOKINGS AGENTS) ⇒ INVALID_INPUT (OD-8)", async () => {
+    await st("FU-3", "[service] ไฟล์ว่าง/หัวอย่างเดียว ⇒ EMPTY_FILE (ข้อความทัวร์ ไม่มี 'ห้อง') · 61 คอลัมน์ ⇒ TOO_MANY_COLUMNS · ชีตไม่มี ⇒ SHEET_NOT_FOUND · ชนิดที่ยังไม่รองรับ (PRICES SUPPLIER_COSTS AGENTS · ORACLE-EDIT T1.10c) ⇒ INVALID_INPUT (OD-8)", async () => {
       const e1 = await up("imp", "fu", "PRODUCTS", enc(""), "ว่าง.csv"), e2 = await up("imp", "fu", "PRODUCTS", csvBytes(P7_H, []), "หัว.csv");
       codeR(e1, "EMPTY_FILE", "ว่าง"); codeR(e2, "EMPTY_FILE", "หัวอย่างเดียว"); ok(!/ห้อง/.test(String(e2.reason)), `ข้อความหอ: ${e2.reason}`); reasonsOk(e2, "EMPTY");
       const h61 = Array.from({ length: 61 }, (_, i) => `c${i}`); codeR(await up("imp", "fu", "PRODUCTS", csvBytes(h61, [h61.map(() => "1")]), "กว้าง.csv"), "TOO_MANY_COLUMNS", "61");
       codeR(await up("imp", "fu", "DEPARTURES", xlsxBytes([{ name: "รอบ", rows: [D7_H, D7_R[0]] }]), "รอบ2.xlsx", { sheet: "ไม่มีชีตนี้" }), "SHEET_NOT_FOUND", "ชีต");
-      codeR(await up("imp", "fu", "BOOKINGS", P7, "จอง.csv"), "INVALID_INPUT", "BOOKINGS"); codeR(await up("imp", "fu", "AGENTS", P7, "ag.csv"), "INVALID_INPUT", "AGENTS");
+      codeR(await up("imp", "fu", "PRICES", P7, "ราคา.csv"), "INVALID_INPUT", "PRICES"); /* ORACLE-EDIT T1.10c (รอบตรวจซ้ำ c): BOOKINGS รองรับแล้วในรอบ c ⇒ ชนิดที่ยังไม่รองรับอื่นยังต้อง INVALID_INPUT */ codeR(await up("imp", "fu", "SUPPLIER_COSTS", P7, "ต้นทุน.csv"), "INVALID_INPUT", "SUPPLIER_COSTS"); codeR(await up("imp", "fu", "AGENTS", P7, "ag.csv"), "INVALID_INPUT", "AGENTS");
     });
     await st("FU-4", "[service] maxRows ค่าเริ่ม 500: 501 แถว ⇒ TOO_MANY_ROWS · 500 ผ่าน · หน่วยตั้ง 10: 11 ⇒ TOO_MANY_ROWS ไม่มีชุด · 10 ผ่าน (rowCount 10)", async () => {
       codeR(await up("imp", "dmax", "DEPARTURES", csvBytes(D7_H, depRows(501)), "501.csv"), "TOO_MANY_ROWS", "501");

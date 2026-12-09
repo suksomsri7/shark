@@ -357,9 +357,9 @@ try {
     await insertRow("Membership", { id: rid("mb"), userId: u, tenantId: tenant, role, unitAccess: JSON.stringify(["*"]), permissions: JSON.stringify(perms), acceptedAt: new Date(), invitedAt: new Date(), updatedAt: new Date() });
     USR[key] = u; return u;
   };
-  const mkUnit = async (tenant: string, key: string, type = "TRIPS") => {
+  const mkUnit = async (tenant: string, key: string, type = "TRIPS", tz = "Asia/Bangkok") => {
     const id = rid(`n${key}`);
-    await insertRow("BusinessUnit", { id, tenantId: tenant, type, status: "ACTIVE", name: `หน่วย ${key}`, slug: `${SLUG}${key.toLowerCase()}-${STAMP}`, settings: JSON.stringify({ timezone: "Asia/Bangkok" }), updatedAt: new Date() });
+    await insertRow("BusinessUnit", { id, tenantId: tenant, type, status: "ACTIVE", name: `หน่วย ${key}`, slug: `${SLUG}${key.toLowerCase()}-${STAMP}`, settings: JSON.stringify({ timezone: tz }), updatedAt: new Date() });
     U[key] = id; return id;
   };
   /** สินค้า ACTIVE "เกาะพีพี" · ตัวเลือก "เต็มวัน" 480 นาที · ผู้ใหญ่ 250000 · เด็ก 180000 (แถวดิบแบบ qc-trips-t0.7) */
@@ -389,16 +389,16 @@ try {
   };
   let bkN = 0;
   /** จองผ่านบริการจริง (quoteTrips → bookTripsNow · PAY_LATER) */
-  const bookNow = async (o: { user?: string; unit: string; dep: string; a: number; c?: number; channel?: string; now?: Date; key?: string; overrides?: Rec[]; canOverride?: boolean; booker?: Rec }): Promise<{ r: Rec; req: Rec; ctx: Rec; id: string }> => {
+  const bookNow = async (o: { user?: string; unit: string; dep: string; a: number; c?: number; channel?: string; now?: Date; key?: string; overrides?: Rec[]; canOverride?: boolean; booker?: Rec; approvals?: Rec[] }): Promise<{ r: Rec; req: Rec; ctx: Rec; id: string }> => {
     const ctx = sell(o.user ?? "owner", o.unit, o.channel ?? "COUNTER", o.now ?? NOW0);
     const lines = [lineOf(o.unit, o.dep, o.a, o.c ?? 0)];
-    const qopts: Rec = { ...(o.overrides ? { overrides: o.overrides } : {}), ...(o.canOverride ? { canOverride: true } : {}) };
+    const qopts: Rec = { ...(o.overrides ? { overrides: o.overrides } : {}), ...(o.canOverride ? { canOverride: true } : {}), ...(o.approvals ? { overrideApprovals: o.approvals } : {}) };
     const qv = await ext("quoteTrips", ctx, { lines }, qopts);
     if (qv.ok !== true) return { r: qv, req: {}, ctx, id: "" };
     const quote = asRec(qv.value) ?? {};
     bkN++;
     const req: Rec = { quote: { lines }, quoteId: quote.quoteId, quoteExpiresAt: quote.expiresAt, idempotencyKey: o.key ?? `t110cbk${hex(5)}`, booker: o.booker ?? { name: `ลูกค้าหน้าร้าน ${bkN}`, phone: freshPhone() }, pay: { method: "PAY_LATER" },
-      ...(o.overrides ? { priceOverrides: o.overrides } : {}) };
+      ...(o.overrides ? { priceOverrides: o.overrides } : {}), ...(o.approvals ? { overrideApprovals: o.approvals } : {}) };
     const r = await ext("bookTripsNow", ctx, req, o.canOverride ? { canOverride: true } : {});
     return { r, req, ctx, id: r.ok === true ? String(asArr(r.value)[0]?.bookingId ?? "") : "" };
   };
@@ -422,16 +422,20 @@ try {
     await mkUser(tA, "noover", "STAFF", without("trips.price.override")); await mkUser(tA, "nosell", "STAFF", without("trips.seat.sell")); await mkUser(tA, "nocreate", "STAFF", without("trips.booking.create"));
     await mkUser(tA, "noexec", "STAFF", without("trips.refund.execute"));
     await mkUser(tB, "bowner", "OWNER");
-    const UNITS = ["pc", "auto", "jA", "jN", "bf", "bk1", "bk2", "bap", "bc", "bcut", "bcc", "bx", "bu", "bua", "bu3", "bu4", "bub", "buv", "bu7", "bdep", "bpii", "bph", "bperm", "bcon", "bres", "bidc"];
+    const UNITS = ["pc", "auto", "jA", "jN", "bf", "bk1", "bk2", "bap", "bc", "bcut", "bcc", "bx", "bu", "bua", "bu3", "bu4", "bub", "buv", "bu7", "bdep", "bpii", "bph", "bperm", "bcon", "bres", "bidc",
+      "rwa", "rwp", "rwseq", "rwc", "rwe", "jT", "r200", // ORACLE-EDIT T1.10c รอบตรวจซ้ำ: หน่วยของกลุ่ม RW
+      "rx1", "rx2", "rx3", "rx4", "rx6", "rx7", "rx8", "rx9"]; // ORACLE-EDIT T1.10c รอบตรวจซ้ำ (มติรอบ 6): หน่วยของกลุ่ม RX
     for (const k of UNITS) await mkUnit(tA, k);
-    await mkUnit(tA, "usd"); await mkUnit(tB, "b");
-    for (const k of [...UNITS, "usd"]) { const r = await (fnOf(SETI, "applyTemplate") as AnyFn)(actorOf("OWNER", USR.owner), { tenantId: tA }, { unitId: U[k], domain: "trips", templateKey: "DIVE_SHOP", overwrite: "KEEP_CUSTOM" }); ok(asRec(r)?.ok === true, `applyTemplate ${k}: ${fmt(r)}`); }
-    for (const k of UNITS) await mkProd(k, tA);
+    await mkUnit(tA, "usd"); await mkUnit(tB, "b"); await mkUnit(tA, "tzla", "TRIPS", "America/Los_Angeles"); await mkUnit(tA, "tzki", "TRIPS", "Pacific/Kiritimati");
+    for (const k of [...UNITS, "usd", "tzla", "tzki"]) { const r = await (fnOf(SETI, "applyTemplate") as AnyFn)(actorOf("OWNER", USR.owner), { tenantId: tA }, { unitId: U[k], domain: "trips", templateKey: "DIVE_SHOP", overwrite: "KEEP_CUSTOM" }); ok(asRec(r)?.ok === true, `applyTemplate ${k}: ${fmt(r)}`); }
+    for (const k of [...UNITS, "tzla", "tzki"]) await mkProd(k, tA);
     await mkProd("usd", tA, "USD");
     // ค่าตั้งหน่วย (ก่อนจอง ⇒ อยู่ใน snapshot): อนุมัติคืนอัตโนมัติ · งานเลยกำหนด
     for (const k of ["auto", "bua", "bub"]) await setRaw(tA, "trips.cancel.autoApproveUpTo", U[k], 100_000);
     for (const k of ["jA", "jN"]) await setRaw(tA, "trips.pay.overdueGraceHours", U[k], 0);
     await setRaw(tA, "trips.pay.overdueAction", U.jA, "AUTO_RELEASE");
+    await setRaw(tA, "trips.cancel.autoApproveUpTo", U.rx4, 100_000);
+    for (const k of ["jT", "tzla", "tzki"]) { await setRaw(tA, "trips.pay.overdueGraceHours", U[k], 0); await setRaw(tA, "trips.pay.overdueAction", U[k], "AUTO_RELEASE"); }
     // สายอนุมัติราคาแก้มือของหน่วย bap (ผู้อนุมัติ = เจ้าของ)
     const cp = fnOf(APV, "createPolicy"); ok(cp, `ไม่มี approval.createPolicy (${APV.err})`);
     await cp!({ tenantId: tA }, { name: "อนุมัติราคานำเข้า T110c", entityType: "trips.price_override", unitId: U.bap, steps: [{ order: 1, approverRole: "OWNER" }] });
@@ -641,12 +645,13 @@ try {
     });
     await st("BP-2", "[service] ช่องรับแล้ว: 'จ่ายแล้ว' / '✓' (ไม่ใช่ตัวเลข) ⇒ MUST_FIX (ไม่ตีเป็น 0 · OF-4) · '0' ⇒ ผ่าน", async () => {
       const { p } = await flowPv("imp", "bk1", [{ date: "16/01/2570", paid: "จ่ายแล้ว" }, { date: "16/01/2570", paid: "✓" }, { date: "16/01/2570", paid: "0" }]);
-      eq([rowOf(p, 1)?.severity, rowOf(p, 2)?.severity], ["MUST_FIX", "MUST_FIX"], "ไม่ใช่ตัวเลข"); ok(rowOf(p, 3)?.severity !== "MUST_FIX", `'0': ${fmt(rowOf(p, 3))}`);
+      mustFix(rowOf(p, 1), "PAID_INVALID", "จ่ายแล้ว"); mustFix(rowOf(p, 2), "PAID_INVALID", "✓"); // ORACLE-EDIT รอบตรวจซ้ำ c (ซ): รหัสของผู้สร้าง ok(rowOf(p, 3)?.severity !== "MUST_FIX", `'0': ${fmt(rowOf(p, 3))}`);
     });
     await st("BP-3", "[service] ไม่ติ๊ก noPriorPayment ⇒ previewHash ต่างจากติ๊ก · ยืนยัน = HAS_MUST_FIX ไม่สร้างการจอง · ติ๊กแล้วยืนยันได้", async () => {
       const f = await flowPv("imp", "bk1", [{ date: "16/01/2570" }], { noPriorPayment: false });
       const h1 = String(f.p.previewHash); const n0 = (await bookingsOnDep(D.B)).length;
       codeR(await ap("imp", "bk1", f.batchId, h1, idk()), "HAS_MUST_FIX", "ไม่ติ๊ก"); eq((await bookingsOnDep(D.B)).length, n0, "การจอง");
+      ok(asArr(f.p.batchIssues).some((i) => i.severity === "MUST_FIX" && i.code === "NO_PRIOR_PAYMENT_UNCONFIRMED"), `batchIssues: ${fmt(f.p.batchIssues)}`); // ORACLE-EDIT รอบตรวจซ้ำ c (ซ)
       const p2 = await pv("imp", "bk1", f.batchId, f.g.mapping, { noPriorPayment: true }); okR(p2, "ติ๊ก"); ok(String(p2.previewHash) !== h1, "previewHash ไม่รวม noPriorPayment");
     });
     await st("BP-4", "[service] หัวคอลัมน์เรื่องเงินที่ไม่ได้จับคู่ ('ยอดค้าง' 'สถานะชำระ') ⇒ WARN ระดับชุด (batchIssues · OF-3) ก่อนติ๊ก noPriorPayment", async () => {
@@ -656,7 +661,7 @@ try {
     });
     await st("BP-5", "[service] ตัวกั้นเดียวกับบริการ (M3): รอบพรุ่งนี้ 08:30 นำเข้า 18:05 ⇒ CUTOFF_PASSED · รอบผ่านแล้ว ⇒ DEPARTURE_PAST · ไม่มีรอบเวลานี้ ⇒ DEPARTURE_NOT_FOUND · ผู้ใหญ่ 51 ⇒ PAX_INVALID · 0 คน ⇒ PAX_INVALID · สินค้า USD ⇒ CURRENCY_NOT_THB · ไม่มีประเภทเด็กแต่มีเด็ก ⇒ PAX_TYPE_MISSING · ไม่มีสินค้า ⇒ PRODUCT_NOT_FOUND", async () => {
       const at = BKK("2026-12-09", "18:05");
-      await mkDep("bcut", "2026-12-10", "08:30", 40); await mkDep("bcut", "2026-12-09", "09:00", 40); await mkDep("bcut", "2027-01-20", "08:30", 80);
+      await mkDep("bcut", "2026-12-10", "08:30", 40); await mkDep("bcut", "2026-12-09", "09:00", 40, {}, BKK("2026-12-09", "08:00")); /* ORACLE-EDIT รอบตรวจซ้ำ c: สร้างรอบ 09:00 ก่อนเวลาออก (บั๊กฟิกซ์เจอร์ที่ผู้สร้างรายงาน · ยืนยันแล้ว) */ await mkDep("bcut", "2027-01-20", "08:30", 80);
       const u = await up("imp", "bcut", bcsv([{ date: "10/12/2569" }, { date: "09/12/2569", time: "09:00" }, { date: "20/01/2570", time: "10:00" }, { date: "20/01/2570", a: "51" }, { date: "20/01/2570", a: "0" }, { date: "20/01/2570", product: "เกาะไม่มีจริง" }]), "ตัวกั้น.csv", "BOOKINGS", at); okR(u, "upload");
       const g = await gs("imp", "bcut", u.batchId); const p = await pv("imp", "bcut", u.batchId, g.mapping, {}, at); okR(p, "preview");
       mustFix(rowOf(p, 1), "CUTOFF_PASSED", "cut-off"); mustFix(rowOf(p, 2), "DEPARTURE_PAST", "ผ่านแล้ว"); mustFix(rowOf(p, 3), "DEPARTURE_NOT_FOUND", "ไม่มีรอบ");
@@ -677,20 +682,21 @@ try {
       eq([ar.length, Number(ar[0]?.amountSatang), ar[0]?.requestedById, ar[0]?.status], [1, 899_996, USR.imp, "PENDING"], "คำขออนุมัติ"); void d;
     });
     await st("BP-8", "[service] ลูกค้า (V4): เบอร์ของลูกค้าเดิม 2 คน (เก่าสุด 'สมหญิง ใจดี') แถวชื่อ 'สมชาย ใจดี' ⇒ PHONE_OTHER_CUSTOMER (เทียบคนเก่าสุด) · ติ๊ก samePartyRows ⇒ ลดเป็น WARN · แถวชื่อ 'สมหญิง ใจดี' ⇒ ผ่าน · เบอร์ใหม่เดียวกัน 2 ชื่อในไฟล์ ⇒ MUST_FIX · เบอร์ 5 หลัก ⇒ PHONE_INVALID", async () => {
+      await mkDep("bph", "2027-01-16", "08:30", 40); // ORACLE-EDIT รอบตรวจซ้ำ c: หน่วย bph ไม่มีรอบ (บั๊กฟิกซ์เจอร์ที่ผู้สร้างรายงาน · ยืนยันแล้ว)
       const ph = freshPhone();
       await insertRow("Party", { id: rid("py"), tenantId: tA, kind: "PERSON", name: "สมหญิง ใจดี", phone: ph, phoneNorm: ph, createdAt: new Date("2025-01-01"), updatedAt: new Date() });
       await insertRow("Party", { id: rid("py"), tenantId: tA, kind: "PERSON", name: "สมชาย ใจดี", phone: ph, phoneNorm: ph, createdAt: new Date("2026-01-01"), updatedAt: new Date() });
       const np = freshPhone();
       const f = await flowPv("imp", "bph", [{ date: "16/01/2570", name: "สมชาย ใจดี", phone: ph }, { date: "16/01/2570", name: "สมหญิง ใจดี", phone: ph }, { date: "16/01/2570", name: "ก้อง", phone: np }, { date: "16/01/2570", name: "เก่ง", phone: np }, { date: "16/01/2570", phone: "12345" }]);
       mustFix(rowOf(f.p, 1), "PHONE_OTHER_CUSTOMER", "เบอร์คนอื่น"); ok(rowOf(f.p, 2)?.severity !== "MUST_FIX", `ชื่อตรงคนเก่าสุด: ${fmt(rowOf(f.p, 2))}`);
-      ok([rowOf(f.p, 3), rowOf(f.p, 4)].some((r) => r?.severity === "MUST_FIX"), `เบอร์ใหม่ 2 ชื่อ: ${fmt([rowOf(f.p, 3), rowOf(f.p, 4)])}`); mustFix(rowOf(f.p, 5), "PHONE_INVALID", "เบอร์สั้น");
+      ok([rowOf(f.p, 3), rowOf(f.p, 4)].some((r) => r?.severity === "MUST_FIX" && codes(r).includes("PHONE_SHARED_NAMES")), `เบอร์ใหม่ 2 ชื่อ (PHONE_SHARED_NAMES): ${fmt([rowOf(f.p, 3), rowOf(f.p, 4)])}`); mustFix(rowOf(f.p, 5), "PHONE_INVALID", "เบอร์สั้น");
       const p2 = await pv("imp", "bph", f.batchId, f.g.mapping, { samePartyRows: [1] }); okR(p2, "ติ๊ก"); eq(rowOf(p2, 1)?.severity, "WARN", "ติ๊กแล้ว");
       ok(!JSON.stringify(f.p).includes(ph), "พรีวิวมีเบอร์เต็ม");
     });
     await st("BP-9", "[service] ซ้ำ: เลขที่จองเดิมซ้ำในไฟล์ ⇒ แถวหลัง MUST_FIX · ไม่มี ref + (รอบ·เบอร์·จำนวน) ซ้ำ ⇒ WARN POSSIBLE_DUPLICATE", async () => {
       const ph = freshPhone();
       const { p } = await flowPv("imp", "bk1", [{ date: "16/01/2570", ref: "BK-001" }, { date: "16/01/2570", ref: "BK-001" }, { date: "16/01/2570", phone: ph, a: "2" }, { date: "16/01/2570", phone: ph, a: "2" }]);
-      eq(rowOf(p, 2)?.severity, "MUST_FIX", "ref ซ้ำ"); ok(codes(rowOf(p, 4)).includes("POSSIBLE_DUPLICATE") || codes(rowOf(p, 3)).includes("POSSIBLE_DUPLICATE"), `ซ้ำแบบไม่มี ref: ${fmt([rowOf(p, 3), rowOf(p, 4)])}`);
+      mustFix(rowOf(p, 2), "REF_DUP_IN_FILE", "ref ซ้ำ"); ok(codes(rowOf(p, 4)).includes("POSSIBLE_DUPLICATE") || codes(rowOf(p, 3)).includes("POSSIBLE_DUPLICATE"), `ซ้ำแบบไม่มี ref: ${fmt([rowOf(p, 3), rowOf(p, 4)])}`);
     });
     await st("BP-10", "[service] ตรวจแห้งไม่เขียนข้อมูลธุรกิจ: ลายนิ้วมือต่างได้แค่ TripImportBatch/TripImportRow (+ ApprovalRequest/AuditLog/OutboxEvent เมื่อยื่นอนุมัติ) · ที่นั่งไม่เปลี่ยน · ไม่มี TripBooking/SellBasket/Party ใหม่", async () => {
       const u = await up("imp", "bk1", bcsv([{ date: "16/01/2570", a: "2" }, { date: "15/01/2570", a: "1" }])); okR(u, "upload"); const g = await gs("imp", "bk1", u.batchId);
@@ -878,12 +884,246 @@ try {
     });
   });
 
+  // ═══════════════ RW ตรวจซ้ำรอบ c: จุดที่ผู้สร้างตัดสินเอง (wo-notes T1.10c) + มติรอบ 5 ═══════════════
+  // ORACLE-EDIT T1.10c รอบตรวจซ้ำ (ผู้เขียนข้อสอบ · คำสั่งผู้คุม): RW-1…RW-14
+  await group("RW", "ตรวจซ้ำรอบ c: ที่นั่ง/ราคา/รอบเปลี่ยนหลังตรวจแห้ง · ตราประทับ meta.req · ลองซ้ำ · พร้อมกัน · ย้อนรับช่วง · V3 เขตเวลา · 200 แถว", needBookings, async () => {
+    needFx();
+    await st("RW-1", "[service] (ก) แถวที่ตรวจแห้งเป็น MUST_FIX (ที่นั่งไม่พอ) ยังกันการยืนยัน แม้ที่นั่งว่างภายหลัง ⇒ ยืนยันไม่ได้ (HAS_MUST_FIX/STALE_PREVIEW) ไม่มีการจอง", async () => {
+      const d = await mkDep("rwa", "2027-01-24", "08:30", 2, { sold: 2 });
+      const f = await flowPv("imp", "rwa", [{ date: "24/01/2570", a: "1" }]); mustFix(rowOf(f.p, 1), "NOT_ENOUGH_SEATS", "ตรวจแห้ง");
+      await q(`UPDATE "TripDeparture" SET sold = 0 WHERE id = $1`, [d]);
+      codeR(await ap("imp", "rwa", f.batchId, f.p.previewHash, idk()), ["HAS_MUST_FIX", "STALE_PREVIEW"], "ยืนยัน"); eq((await bookingsOnDep(d)).length, 0, "การจอง");
+    });
+    await st("RW-2", "[service] (ก) ราคาระบบเปลี่ยนหลังตรวจแห้ง (ผู้ใหญ่ 250000 → 260000) ⇒ ไม่มีการจองด้วยราคาเก่า (STALE_PREVIEW หรือจองด้วยราคาใหม่)", async () => {
+      const d = await mkDep("rwp", "2027-01-24", "08:30", 40);
+      const f = await flowPv("imp", "rwp", [{ date: "24/01/2570", a: "2" }]);
+      await q(`UPDATE "TripPrice" SET "amountMinor" = 260000 WHERE "productId" = $1 AND "paxTypeId" = $2`, [PRD.rwp.id, PRD.rwp.pt.ADULT]);
+      const a = await applyAll("imp", "rwp", f.batchId, f.p.previewHash); INFO.push(`RW-2 ราคาเปลี่ยน ⇒ ${codeOf(a)}${a.status ? `/${a.status} done=${a.done}` : ""}`);
+      eq((await bookingsOnDep(d)).filter((b) => payable(b) === 500_000).length, 0, "จองด้วยราคาเก่า");
+      for (const b of await bookingsOnDep(d)) eq(payable(b), 520_000, "ราคาที่จอง");
+    });
+    await st("RW-3", "[service] (ก) รอบถูกยกเลิกหลังตรวจแห้ง ⇒ ไม่มีการจองบนรอบที่ยกเลิก · cut-off ผ่านระหว่างตรวจแห้งกับยืนยัน (ยืนยัน 18:05 วันก่อนเดินทาง) ⇒ ไม่มีการจอง (แถว FAILED CUTOFF_PASSED หรือชุดปฏิเสธ)", async () => {
+      const dX = await mkDep("rwa", "2027-01-25", "08:30", 40);
+      const fx = await flowPv("imp", "rwa", [{ date: "25/01/2570", a: "1" }]);
+      okR(await ext("cancelDeparture", C("owner"), { unitId: U.rwa, departureId: dX, reason: "ทดสอบยกเลิกหลังตรวจแห้ง" }, { now: NOW0 }), "ยกเลิกรอบ");
+      const ax = await applyAll("imp", "rwa", fx.batchId, fx.p.previewHash); INFO.push(`RW-3 รอบยกเลิก ⇒ ${codeOf(ax)}${ax.status ? `/${ax.status}` : ""}`);
+      eq((await bookingsOnDep(dX)).filter((b) => LIVE.includes(String(b.status))).length, 0, "การจองบนรอบยกเลิก");
+      const dC = await mkDep("rwa", "2026-12-10", "08:30", 40);
+      const fc = await flowPv("imp", "rwa", [{ date: "10/12/2569", a: "1" }]); ok(rowOf(fc.p, 1)?.severity !== "MUST_FIX", `ตรวจแห้ง 10:00: ${fmt(rowOf(fc.p, 1))}`);
+      const ac = await applyAll("imp", "rwa", fc.batchId, fc.p.previewHash, idk(), BKK("2026-12-09", "18:05")); INFO.push(`RW-3 cut-off ผ่าน ⇒ ${codeOf(ac)}${ac.status ? `/${ac.status}` : ""}`);
+      eq((await bookingsOnDep(dC)).length, 0, "การจองหลัง cut-off");
+      const r = (await rowsDb(fc.batchId))[0]; if (r?.status === "FAILED") ok(JSON.stringify(r.issues).includes("CUTOFF_PASSED"), `เหตุ: ${fmt(r.issues)}`);
+    });
+    await st("RW-4", "[service] (ค) bookTripsNow ล้มภายในครั้งแรก (ฉีดล้มการเขียน TripBooking ครั้งเดียวผ่าน sequence) ⇒ ไม่จองซ้ำ · แถว DONE ⇔ มีการจอง 1 รายการ", async () => {
+      const d = await mkDep("rwseq", "2027-01-24", "08:30", 40);
+      const f = await flowPv("imp", "rwseq", [{ date: "24/01/2570", a: "2" }]);
+      await pool.query(`CREATE SEQUENCE IF NOT EXISTS t110cqc_fail_seq`);
+      await pool.query(`CREATE OR REPLACE FUNCTION t110cqc_fail_seqbk() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN IF NEW."tenantId" = '${tA}' AND NEW."departureId" = '${d}' AND nextval('t110cqc_fail_seq') = 1 THEN RAISE EXCEPTION 't110cqc injected once'; END IF; RETURN NEW; END $f$`);
+      await pool.query(`CREATE TRIGGER t110cqc_fail_seqbk BEFORE INSERT ON "TripBooking" FOR EACH ROW EXECUTE FUNCTION t110cqc_fail_seqbk()`);
+      let a: Rec; try { a = await applyAll("imp", "rwseq", f.batchId, f.p.previewHash); } finally { await pool.query(`DROP TRIGGER IF EXISTS t110cqc_fail_seqbk ON "TripBooking"`); await pool.query(`DROP FUNCTION IF EXISTS t110cqc_fail_seqbk()`); await pool.query(`DROP SEQUENCE IF EXISTS t110cqc_fail_seq`); }
+      const r = (await rowsDb(f.batchId))[0]; const n = (await bookingsOnDep(d)).length; INFO.push(`RW-4 ล้มครั้งแรก ⇒ ชุด ${codeOf(a)}/${a.status} แถว ${r?.status} การจอง ${n}`);
+      ok(n <= 1, `จองซ้ำ ${n}`); eq(r?.status === "DONE", n === 1, `แถว ${r?.status} ไม่ตรงการจอง ${n}`); if (n === 1) eq(r?.refId, (await bookingsOnDep(d))[0]?.id, "refId");
+    });
+    await st("RW-5", "[service] (ข) ตราประทับ meta.reqSeal: แก้ meta.req หลังล้ม (priceOverrides ถูกเติม) ⇒ ทำต่อแถวนั้น FAILED NEEDS_REVIEW · ไม่มีการจองที่สอง", async () => {
+      const d = await mkDep("rwseq", "2027-01-26", "08:30", 40);
+      const f = await flowPv("imp", "rwseq", [{ date: "26/01/2570", a: "1" }, { date: "26/01/2570", a: "2" }]);
+      const off = await inject("TripImportRow", tA, `NEW."batchId" = '${f.batchId}' AND NEW."rowNo" = 2 AND NEW.status <> 'PLANNED'`, "UPDATE");
+      try { await ap("imp", "rwseq", f.batchId, f.p.previewHash, idk()); } finally { await off(); }
+      await q(`UPDATE "TripImportRow" SET meta = jsonb_set(meta, '{req,priceOverrides}', '[{"itemRef":"seat:ADULT","unitMinor":1,"reason":"แก้ไขโดยไม่ได้รับอนุญาต"}]'::jsonb) WHERE "batchId" = $1 AND "rowNo" = 2 AND meta ? 'req'`, [f.batchId]);
+      await expire(f.batchId); await applyAll("imp2", "rwseq", f.batchId, f.p.previewHash);
+      const r2 = (await rowsDb(f.batchId)).find((r: Any) => r.rowNo === 2); eq(r2?.status, "FAILED", "แถว 2"); ok(JSON.stringify(r2?.issues).includes("NEEDS_REVIEW"), `เหตุ: ${fmt(r2?.issues)}`);
+      eq([(await bookingsOnDep(d)).length, (await bookingsOnDep(d)).some((b) => payable(b) < 100_000)], [2, false], "ไม่มีการจองที่สอง/ราคาปลอม");
+    });
+    await st("RW-6", "[service] (ง) ตรวจแห้งใหม่ ∥ ยืนยัน บนชุดเดียวกันพร้อมกัน แล้วทำจนจบ ⇒ การจองต่อแถว 1 รายการ · ไม่มีซ้ำ · ยืนยัน 2 คีย์พร้อมกัน (ชุดใหม่) ⇒ ผล ⊆ {ok, BUSY} การจองครั้งเดียว", async () => {
+      const d = await mkDep("rwc", "2027-01-24", "08:30", 60);
+      const f = await flowPv("imp", "rwc", [{ date: "24/01/2570", a: "1" }, { date: "24/01/2570", a: "2" }, { date: "24/01/2570", a: "1" }]);
+      const rs = await Promise.all([pv("imp", "rwc", f.batchId, f.g.mapping), ap("imp", "rwc", f.batchId, f.p.previewHash, idk())]); INFO.push(`RW-6 ตรวจแห้ง∥ยืนยัน: ${rs.map((r) => `${codeOf(r)}${r.status ? `/${r.status}` : ""}`).join(" · ")}`);
+      for (let i = 0; i < 6; i++) { const b = await batchDb(f.batchId); if (b.status === "APPLIED") break; if (b.status === "DRAFT") { const p = await pv("imp", "rwc", f.batchId, f.g.mapping); await ap("imp", "rwc", f.batchId, p.previewHash, idk()); } else { await expire(f.batchId); await ap("imp", "rwc", f.batchId, b.previewHash, idk()); } }
+      eq([(await batchDb(f.batchId)).status, (await bookingsOnDep(d)).length, (await dep(d)).sold], ["APPLIED", 3, 4], "ชุด 1");
+      const g = await flowPv("imp", "rwc", [{ date: "24/01/2570", a: "1" }, { date: "24/01/2570", a: "1" }]);
+      const rr = await Promise.all([ap("imp", "rwc", g.batchId, g.p.previewHash, idk()), ap("imp2", "rwc", g.batchId, g.p.previewHash, idk())]);
+      ok(rr.every((r) => ["OK", "BUSY"].includes(codeOf(r))), `ผล: ${fmt(rr)}`);
+      for (let i = 0; i < 4 && (await batchDb(g.batchId)).status !== "APPLIED"; i++) { await expire(g.batchId); await ap("imp", "rwc", g.batchId, g.p.previewHash, idk()); }
+      eq([(await bookingsOnDep(d)).length, (await dep(d)).sold, await seatsLive(d)], [5, 6, 6], "ชุด 2");
+    });
+    await st("RW-7", "[service] (จ) ย้อน: execute ล้มตอนจบ (ฉีดล้มคำขอ → DONE) ⇒ ผู้ย้อนคนอื่นรับช่วงจนจบ: UNDONE · คำขอใบเดียว · การจอง CANCELLED · ที่นั่งคืน · ไม่มีเงิน", async () => {
+      const d = await mkDep("rwe", "2027-01-24", "08:30", 40);
+      const f = await flowAp("imp", "rwe", [{ date: "24/01/2570", a: "2" }]); const bid = await rowBooking(f.batchId, 1);
+      const off = await inject("TripRefundRequest", tA, `NEW."bookingId" = '${bid}' AND NEW.status = 'DONE'`, "UPDATE");
+      let u1: Rec; try { u1 = await ud("imp", "rwe", f.batchId); } finally { await off(); }
+      INFO.push(`RW-7 ครั้งแรก: ${codeOf(u1)} · คำขอ ${(await reqs(bid)).map((r) => r.status).join(",")} · ชุด ${(await batchDb(f.batchId)).status}`);
+      await q(`UPDATE "TripImportBatch" SET "claimUntil" = '2000-01-01' WHERE id = $1 AND status = 'UNDOING'`, [f.batchId]);
+      const u2 = await ud("imp2", "rwe", f.batchId); okR(u2, "รับช่วง"); eq(u2.status, "UNDONE", "ผล");
+      eq([(await reqs(bid)).length, (await reqs(bid))[0]?.status, (await bk(bid)).status, (await dep(d)).sold, (await moneyEvs(bid)).length], [1, "DONE", "CANCELLED", 0, 0], "ผล");
+    });
+    await st("RW-8", "[service] (จ) คำอนุมัติราคาที่ APPROVED ถูกใช้ไปแล้ว (การจองหน้าร้านใช้ก่อน) ⇒ ยืนยันชุดไม่สร้างการจองราคาต่ำกว่าเพดานอีก (ใบเดียวใช้ได้ครั้งเดียว)", async () => {
+      const d = await mkDep("bap", "2027-01-27", "08:30", 40);
+      const f = await flowPv("imp", "bap", [{ date: "27/01/2570", a: "4", ap: "2,249.99" }]);
+      const ar = (await q<Rec>(`SELECT id FROM "ApprovalRequest" WHERE "tenantId" = $1 AND "unitId" = $2 AND status = 'PENDING' ORDER BY "createdAt" DESC LIMIT 1`, [tA, U.bap]))[0]; ok(ar, "ไม่มีคำขออนุมัติ");
+      const dr = asRec(await (fnOf(APV, "decide") as AnyFn)({ role: "OWNER", unitAccess: ["*"], permissions: {}, userId: USR.owner }, { tenantId: tA }, String(ar!.id), { decision: "APPROVED" })) ?? {}; ok(dr.ok === true, `อนุมัติ: ${fmt(dr)}`);
+      const p2 = await pv("imp", "bap", f.batchId, f.g.mapping); okR(p2, "ตรวจแห้งใหม่");
+      const ov = [{ itemRef: "seat:ADULT", unitMinor: 224_999, reason: OVR_REASON }];
+      const ctr = await bookNow({ user: "owner", unit: "bap", dep: d, a: 4, overrides: ov, canOverride: true, approvals: [{ approvalId: String(ar!.id), itemRef: "seat:ADULT", unitMinor: 224_999, resolvedMinor: ADULT }] });
+      okR(ctr.r, "หน้าร้านใช้คำอนุมัติ");
+      const a = await applyAll("imp", "bap", f.batchId, p2.previewHash); INFO.push(`RW-8 ยืนยันหลังคำอนุมัติถูกใช้ ⇒ ${codeOf(a)}${a.status ? `/${a.status} failed=${a.failed}` : ""}`);
+      eq((await bookingsOnDep(d)).filter((b) => payable(b) === 899_996).length, 1, "การจองราคาต่ำกว่าเพดาน (หน้าร้านเท่านั้น)");
+    });
+    await st("RW-9", "[service] (ฉ) V3 เขตเวลาหน่วย (ไทย): วันเดินทาง = วันนี้ (ยังไม่ผ่าน) ⇒ ไม่ OVERDUE · วันถัดไป ⇒ OVERDUE ไม่มีคำขอปล่อยที่ (AUTO_RELEASE)", async () => {
+      const d = await mkDep("jT", "2026-12-20", "08:00", 30); const b = await bookNow({ user: "imp", unit: "jT", dep: d, a: 1, channel: "IMPORT" }); okR(b.r, "จอง");
+      await (fnOf(TRI, "runPaymentDue") as AnyFn)(BKK("2026-12-20", "20:00"), { tenantIds: [tA] });
+      eq((await dues(b.id)).some((x) => x.status === "OVERDUE"), false, "วันเดินทาง = วันนี้");
+      await (fnOf(TRI, "runPaymentDue") as AnyFn)(BKK("2026-12-21", "00:30"), { tenantIds: [tA] });
+      eq([(await dues(b.id)).some((x) => x.status === "OVERDUE"), (await reqs(b.id)).length, (await bk(b.id)).status], [true, 0, "CONFIRMED"], "วันถัดไป");
+    });
+    await st("RW-10", "[service] (ฉ) หน่วยเขตเวลา America/Los_Angeles: วันเดินทาง (ท้องถิ่น) 20 ธ.ค. · 18:00 LA (= 21 ธ.ค. UTC) ⇒ ยังไม่ OVERDUE · 21 ธ.ค. 18:00 LA ⇒ OVERDUE ไม่มีคำขอปล่อยที่", async () => {
+      const d = await mkDep("tzla", "2026-12-20", "08:00", 30); const b = await bookNow({ user: "imp", unit: "tzla", dep: d, a: 1, channel: "IMPORT" }); okR(b.r, "จอง");
+      eq((await q<{ d: string }>(`SELECT to_char("travelDate", 'YYYY-MM-DD') AS d FROM "TripBooking" WHERE id = $1`, [b.id]))[0]?.d, "2026-12-20", "travelDate ท้องถิ่น");
+      await (fnOf(TRI, "runPaymentDue") as AnyFn)(new Date("2026-12-21T02:00:00Z"), { tenantIds: [tA] });
+      eq((await dues(b.id)).some((x) => x.status === "OVERDUE"), false, "ท้องถิ่นยังเป็นวันเดินทาง");
+      await (fnOf(TRI, "runPaymentDue") as AnyFn)(new Date("2026-12-22T02:00:00Z"), { tenantIds: [tA] });
+      eq([(await dues(b.id)).some((x) => x.status === "OVERDUE"), (await reqs(b.id)).length], [true, 0], "วันถัดไปท้องถิ่น");
+    });
+    await st("RW-11", "[service] เพดาน BOOKINGS 200 แถว/ชุด (มติรอบ 5): 201 แถว ⇒ TOO_MANY_ROWS เหตุไทย/อังกฤษ · 200 แถวอัปโหลดได้", async () => {
+      const rows = (n: number) => Array.from({ length: n }, () => ({ date: "24/01/2570", a: "1" }));
+      const r = await up("imp", "r200", bcsv(rows(201))); codeR(r, "TOO_MANY_ROWS", "201"); reasonsOk(r, "TOO_MANY_ROWS");
+    });
+    await st("RW-12", "[service] (ช) ℹ️ 200 แถวจริง: ตรวจแห้ง (เวลา) + ยืนยันจนครบ (จำนวนคำขอ/เวลา) ⇒ การจอง 200 · sold 200 · ไม่มีแถวตก", async () => {
+      const d = await mkDep("r200", "2027-01-24", "08:30", 250);
+      const t0 = Date.now(); const f = await flowPv("imp", "r200", Array.from({ length: 200 }, () => ({ date: "24/01/2570", a: "1" }))); const tPv = Date.now() - t0;
+      const key = idk(); let a: Rec = {}; let calls = 0; const per: number[] = []; const t1 = Date.now();
+      for (let i = 0; i < 20; i++) { const s0 = Date.now(); a = await ap("imp", "r200", f.batchId, f.p.previewHash, key); per.push(Date.now() - s0); calls++; if (!(a.ok === true && a.status === "APPLYING")) break; }
+      INFO.push(`RW-12 200 แถว: อัปโหลด+เดา+ตรวจแห้ง ${tPv} ms · ยืนยัน ${calls} คำขอ ${Date.now() - t1} ms (ต่อคำขอ ${per.join("/")} ms)`);
+      okR(a, "apply"); eq([a.status, a.done, a.failed, (await bookingsOnDep(d)).length, (await dep(d)).sold], ["APPLIED", 200, 0, 200, 200], "ผล");
+    });
+  });
+
+  // ═══════════════ RX ข้อตรวจผู้ตรวจโค้ดเงิน/ที่นั่ง 8 ข้อ + X7 X8 (มติผู้คุมรอบ 6) ═══════════════
+  // ORACLE-EDIT T1.10c รอบตรวจซ้ำ (ผู้เขียนข้อสอบ · มติรอบ 6 X1–X8)
+  await group("RX", "มติรอบ 6: ไม่จองซ้ำหลังย้อนบางส่วน · ผลไม่ชัดไม่ทิ้งการจองกำพร้า · ถอนคำขอต้องตรวจผล · เขตเวลา · ราคาเปลี่ยนก่อนทำต่อ · BOOKING_CHANGED · คำขอถูกถอน", needBookings, async () => {
+    needFx();
+    const savedSecret = process.env.SESSION_SECRET;
+    const crashRow = async (unitKey: string, batchId: string, hash: unknown, rowNo: number, user = "imp") => {
+      const off = await inject("TripImportRow", tA, `NEW."batchId" = '${batchId}' AND NEW."rowNo" = ${rowNo} AND NEW.status <> 'PLANNED'`, "UPDATE");
+      try { await ap(user, unitKey, batchId, hash, idk()); } finally { await off(); }
+      await expire(batchId);
+    };
+    await st("RX-1", "[service] X1: ย้อน partial (แถว 1 KEPT เพราะรับเงินจริง 500 บาท) → อัปไฟล์เดิม / ไฟล์แก้ 1 เซลล์ ⇒ แถว 1 SKIP_EXISTS · ไม่มีการจองที่สอง · ที่นั่งไม่ถูกตัดซ้ำ", async () => {
+      const d = await mkDep("rx1", "2027-01-24", "08:30", 40);
+      const rows = [{ date: "24/01/2570", a: "1", ref: "RX1-001", name: "ลูกค้าจ่ายแล้ว" }, { date: "24/01/2570", a: "1", ref: "RX1-002" }];
+      const f = await flowAp("imp", "rx1", rows); const b1 = await rowBooking(f.batchId, 1);
+      V(await ext("recordTripPayment", sell("owner", "rx1"), { bookingId: b1, amountSatang: 50_000, tender: "PROMPTPAY", idempotencyKey: `t110crx1${hex(4)}` }), "รับเงินจริง");
+      const u = await ud("imp", "rx1", f.batchId, { partial: true }); okR(u, "ย้อน partial");
+      eq([(await rowsDb(f.batchId)).map((r: Any) => r.status), (await dep(d)).sold], [["KEPT", "UNDONE"], 1], "หลังย้อน");
+      for (const [n, bytes] of [["ไฟล์เดิม", bcsv(rows)], ["ไฟล์แก้", bcsv([{ ...rows[0], note: "แก้หมายเหตุ" }, rows[1]])]] as const) {
+        const up2 = await svc("uploadTripImport", C("imp"), { unitId: U.rx1, kind: "BOOKINGS", fileName: `${n}.csv`, data: bytes }, { now: NOW0, put: putRec, del: delRec }); okR(up2, n);
+        const g = await gs("imp", "rx1", up2.batchId); const p = await pv("imp", "rx1", up2.batchId, g.mapping); okR(p, `${n} ตรวจแห้ง`);
+        eq(rowOf(p, 1)?.action, "SKIP_EXISTS", `${n} แถว 1`);
+        if (n === "ไฟล์เดิม") okR(await applyAll("imp", "rx1", String(up2.batchId), p.previewHash), `${n} ยืนยัน`);
+      }
+      const live = (await bookingsOnDep(d)).filter((b) => LIVE.includes(String(b.status)));
+      eq([live.filter((b) => b.id === b1).length, live.length, (await dep(d)).sold, await seatsLive(d)], [1, 2, 2, 2], "การจอง/ที่นั่ง");
+    });
+    await st("RX-2", "[service] X2: บริการ commit แล้วผลไม่ชัดตอนทำต่อ (BUSY SERVER_KEY_MISSING) ⇒ แถวไม่ FAILED ref ว่าง (DONE ผูกการจองเดิม หรือคง PLANNED) · แถวที่ยังไม่เคยจองและผลไม่ชัด ⇒ คง PLANNED · ทำต่อจนจบ ⇒ การจองต่อแถว 1 · ย้อนแล้วที่นั่งคืนครบ ไม่มีการจองกำพร้า", async () => {
+      const d = await mkDep("rx2", "2027-01-24", "08:30", 40);
+      const f = await flowPv("imp", "rx2", [{ date: "24/01/2570", a: "1" }, { date: "24/01/2570", a: "2" }, { date: "24/01/2570", a: "1" }]);
+      await crashRow("rx2", f.batchId, f.p.previewHash, 2);
+      delete process.env.SESSION_SECRET;
+      try { await ap("imp2", "rx2", f.batchId, f.p.previewHash, idk()); } finally { if (savedSecret === undefined) delete process.env.SESSION_SECRET; else process.env.SESSION_SECRET = savedSecret; }
+      const mid = await rowsDb(f.batchId); INFO.push(`RX-2 ผลไม่ชัด ⇒ แถว ${mid.map((r: Any) => `${r.rowNo}:${r.status}${r.refId ? "+ref" : ""}`).join(" ")}`);
+      const bookedIds = (await bookingsOnDep(d)).map((b) => String(b.id));
+      for (const r of mid) { if (r.status === "FAILED") ok(r.refId && bookedIds.includes(r.refId), `แถว ${r.rowNo} FAILED ไม่ผูกการจอง`); if (r.rowNo === 3) ok(["PLANNED", "DONE"].includes(r.status), `แถว 3 (ยังไม่เคยจอง) ⇒ ${r.status}`); }
+      await expire(f.batchId); const a = await applyAll("imp2", "rx2", f.batchId, f.p.previewHash); okR(a, "ทำต่อ"); eq(a.status, "APPLIED", "สถานะ");
+      const rs = await rowsDb(f.batchId); eq([rs.map((r: Any) => r.status), new Set(rs.map((r: Any) => r.refId)).size, (await bookingsOnDep(d)).length, (await dep(d)).sold], [["DONE", "DONE", "DONE"], 3, 3, 4], "หลังทำต่อ");
+      okR(await ud("imp", "rx2", f.batchId), "ย้อน"); eq([(await dep(d)).sold, (await bookingsOnDep(d)).filter((b) => LIVE.includes(String(b.status))).length], [0, 0], "ไม่มีการจองกำพร้า");
+    });
+    await st("RX-3", "[service] X2: ตราประทับเสียหลังบริการ commit ⇒ แถว 2 FAILED NEEDS_REVIEW แต่คง refId ของการจองที่มี + externalRef · อัปไฟล์แก้ 1 เซลล์ ⇒ แถว 2 SKIP_EXISTS ไม่สร้างซ้ำ", async () => {
+      const d = await mkDep("rx3", "2027-01-24", "08:30", 40);
+      const rows = [{ date: "24/01/2570", a: "1", ref: "RX3-1" }, { date: "24/01/2570", a: "2", ref: "RX3-2" }];
+      const f = await flowPv("imp", "rx3", rows); await crashRow("rx3", f.batchId, f.p.previewHash, 2);
+      const booked = (await bookingsOnDep(d)).find((b) => payable(b) === 500_000); ok(booked, "บริการไม่ได้ commit แถว 2");
+      await q(`UPDATE "TripImportRow" SET meta = jsonb_set(meta, '{req,quoteExpiresAt}', to_jsonb('2099-01-01T00:00:00.000Z'::text)) WHERE "batchId" = $1 AND "rowNo" = 2 AND meta ? 'req'`, [f.batchId]);
+      await applyAll("imp2", "rx3", f.batchId, f.p.previewHash);
+      const r2 = (await rowsDb(f.batchId)).find((r: Any) => r.rowNo === 2);
+      eq([r2?.status, r2?.refId, !!r2?.externalRef], ["FAILED", booked!.id, true], "แถว 2 คงร่องรอย"); ok(JSON.stringify(r2?.issues).includes("NEEDS_REVIEW"), `เหตุ: ${fmt(r2?.issues)}`);
+      const g = await flowPv("imp", "rx3", [rows[0], { ...rows[1], note: "แก้" }]); eq(rowOf(g.p, 2)?.action, "SKIP_EXISTS", "อัปใหม่ แถว 2");
+      okR(await applyAll("imp", "rx3", g.batchId, g.p.previewHash), "ยืนยัน"); eq((await bookingsOnDep(d)).length, 2, "ไม่สร้างซ้ำ");
+    });
+    await st("RX-4", "[service] X3: คำขอคืนเงินของการย้อนมียอด > 0 (ยอดถูกแก้หลังยื่น · autoApprove) และถอนล้ม ⇒ ไม่มีแถว KEPT ที่บอกว่าถอนแล้ว ขณะคำขอยัง APPROVED > 0 · ชุดหยุดย้อน (ไม่ UNDONE) ด้วย REFUND_STATE · ไม่มีเงินคืน", async () => {
+      const d = await mkDep("rx4", "2027-01-24", "08:30", 40);
+      const f = await flowAp("imp", "rx4", [{ date: "24/01/2570", a: "2" }]); const bid = await rowBooking(f.batchId, 1);
+      const offA = await sideEffect("TripRefundRequest", tA, `NEW."bookingId" = '${bid}' AND NEW."amountSatang" = 0`, `UPDATE "TripRefundRequest" SET "amountSatang" = 5000 WHERE id = NEW.id`, "INSERT");
+      const offW = await inject("TripRefundRequest", tA, `NEW."bookingId" = '${bid}' AND NEW.status = 'WITHDRAWN'`, "UPDATE");
+      let u: Rec; try { u = await ud("imp", "rx4", f.batchId, { partial: true }); } finally { await offA(); await offW(); }
+      const rq = (await reqs(bid))[0]; const r = (await rowsDb(f.batchId))[0]; const b = await batchDb(f.batchId);
+      INFO.push(`RX-4 ผล ${codeOf(u)} · คำขอ ${rq?.status}/${rq?.amountSatang} · แถว ${r?.status} · ชุด ${b.status}`);
+      eq([rq?.status, rq?.amountSatang], ["APPROVED", 5000], "คำขอ (ถอนล้ม)");
+      ok(r?.status !== "KEPT" && r?.status !== "UNDONE", `แถวรายงาน ${r?.status} ขณะคำขอยังเปิด`); ok(b.status !== "UNDONE" && b.status !== "UNDOING", `ชุด ${b.status}`);
+      ok(/REFUND_STATE/.test(JSON.stringify([u, b.lastError])), `ไม่มี REFUND_STATE: ${fmt([u, b.lastError])}`);
+      eq([(await moneyEvs(bid)).filter((e) => e.kind === "REFUNDED").length, (await bk(bid)).status, (await dep(d)).sold], [0, "CONFIRMED", 2], "เงิน/ที่นั่ง");
+    });
+    await st("RX-5", "[service] X: เขตเวลาหน่วย America/Los_Angeles และ Pacific/Kiritimati: การจอง IMPORT วันเดินทาง 20 ธ.ค. (ท้องถิ่น) · 23:59 ท้องถิ่นของวันนั้น ⇒ ไม่ OVERDUE · 00:00 ของวันถัดไป ⇒ OVERDUE · ไม่มีคำขอปล่อยที่ (AUTO_RELEASE)", async () => {
+      const cases: [string, string, string][] = [["tzki", "2026-12-20T09:59:00Z", "2026-12-20T10:00:00Z"], ["tzla", "2026-12-21T07:59:00Z", "2026-12-21T08:00:00Z"]];
+      for (const [k, before, after] of cases) {
+        const dd = await mkDep(k, "2026-12-20", "07:00", 30); const b = await bookNow({ user: "imp", unit: k, dep: dd, a: 1, channel: "IMPORT" }); okR(b.r, `จอง ${k}`);
+        eq((await q<{ d: string }>(`SELECT to_char("travelDate", 'YYYY-MM-DD') AS d FROM "TripBooking" WHERE id = $1`, [b.id]))[0]?.d, "2026-12-20", `${k} travelDate`);
+        await (fnOf(TRI, "runPaymentDue") as AnyFn)(new Date(before), { tenantIds: [tA] }); eq((await dues(b.id)).some((x) => x.status === "OVERDUE"), false, `${k} 23:59`);
+        await (fnOf(TRI, "runPaymentDue") as AnyFn)(new Date(after), { tenantIds: [tA] });
+        eq([(await dues(b.id)).some((x) => x.status === "OVERDUE"), (await reqs(b.id)).length], [true, 0], `${k} 00:00 วันถัดไป`);
+      }
+    });
+    await st("RX-6", "[service] X4: ร้านเปลี่ยนราคาระหว่างชุดค้าง APPLYING กับการทำต่อ ⇒ แถวที่เหลือ FAILED PRICE_CHANGED_SINCE_PREVIEW · ไม่มีการจองที่ยอดต่างจากพรีวิว", async () => {
+      const d = await mkDep("rx6", "2027-01-24", "08:30", 40);
+      const f = await flowPv("imp", "rx6", [{ date: "24/01/2570", a: "2" }, { date: "24/01/2570", a: "2" }, { date: "24/01/2570", a: "2" }]);
+      const off = await inject("TripImportRow", tA, `NEW."batchId" = '${f.batchId}' AND NEW."rowNo" = 2`, "UPDATE");
+      try { await ap("imp", "rx6", f.batchId, f.p.previewHash, idk()); } finally { await off(); }
+      await q(`UPDATE "TripPrice" SET "amountMinor" = 270000 WHERE "productId" = $1 AND "paxTypeId" = $2`, [PRD.rx6.id, PRD.rx6.pt.ADULT]); await expire(f.batchId);
+      await applyAll("imp", "rx6", f.batchId, f.p.previewHash);
+      const rs = await rowsDb(f.batchId); INFO.push(`RX-6 แถว ${rs.map((r: Any) => `${r.rowNo}:${r.status}`).join(" ")}`);
+      eq((await bookingsOnDep(d)).filter((b) => payable(b) !== 500_000).map((b) => payable(b)), [], "การจองยอดต่างพรีวิว");
+      for (const r of rs.filter((x: Any) => x.rowNo > 1)) { eq(r.status, "FAILED", `แถว ${r.rowNo}`); ok(JSON.stringify(r.issues).includes("PRICE_CHANGED_SINCE_PREVIEW"), `แถว ${r.rowNo}: ${fmt(r.issues)}`); }
+    });
+    await st("RX-7", "[service] X5: การย้อนหยุดหลังจด actor ก่อนยื่นคำขอสำเร็จ (ฉีดล้มการสร้างคำขอ) → การจองถูกแก้ (version ขยับ) → ย้อนต่อ ⇒ UNDO_BLOCKED BOOKING_CHANGED · การจองยัง CONFIRMED ไม่มีคำขอ", async () => {
+      await mkDep("rx7", "2027-01-24", "08:30", 40);
+      const f = await flowAp("imp", "rx7", [{ date: "24/01/2570", a: "1" }]); const bid = await rowBooking(f.batchId, 1);
+      const off = await inject("TripRefundRequest", tA, `NEW."bookingId" = '${bid}'`, "INSERT");
+      let u1: Rec; try { u1 = await ud("imp", "rx7", f.batchId); } finally { await off(); }
+      ok(u1.ok !== true, `ย้อนครั้งแรกไม่หยุด: ${fmt(u1)}`); INFO.push(`RX-7 ครั้งแรก ${codeOf(u1)} · meta.undo ${fmt(asRec((await rowsDb(f.batchId))[0]?.meta)?.undo)}`);
+      await q(`UPDATE "TripBooking" SET version = version + 1, "updatedAt" = now() WHERE id = $1`, [bid]);
+      await q(`UPDATE "TripImportBatch" SET "claimUntil" = '2000-01-01' WHERE id = $1`, [f.batchId]);
+      const u2 = await ud("imp", "rx7", f.batchId); codeR(u2, "UNDO_BLOCKED", "ย้อนต่อ"); ok(JSON.stringify(u2).includes("BOOKING_CHANGED"), `เหตุ: ${fmt(u2)}`);
+      eq([(await bk(bid)).status, (await reqs(bid)).length], ["CONFIRMED", 0], "การจอง/คำขอ");
+    });
+    await st("RX-8", "[service] X6: คำขอ 0 บาทของการย้อนถูกพนักงานถอน → ย้อน partial ⇒ แถวนั้น KEPT REFUND_WITHDRAWN_BY_OTHER · แถวอื่น UNDONE · ชุด UNDONE (ไม่ HALT ทั้งชุด)", async () => {
+      const d = await mkDep("rx8", "2027-01-24", "08:30", 40);
+      const f = await flowAp("imp", "rx8", [{ date: "24/01/2570", a: "1" }, { date: "24/01/2570", a: "1" }]); const b1 = await rowBooking(f.batchId, 1);
+      const off = await inject("TripRefundRequest", tA, `NEW."bookingId" = '${b1}' AND NEW.status = 'APPROVED'`, "UPDATE");
+      try { await ud("imp", "rx8", f.batchId, { partial: true }); } finally { await off(); }
+      const rq = (await reqs(b1))[0]; ok(rq && rq.status === "QUOTED", `คำขอแถว 1: ${fmt(rq?.status)}`);
+      V(await ext("withdrawTripRefund", sell("owner", "rx8"), { requestId: rq!.id, reason: "พนักงานถอนเอง", idempotencyKey: `t110cw${hex(4)}` }), "พนักงานถอน");
+      await q(`UPDATE "TripImportBatch" SET "claimUntil" = '2000-01-01' WHERE id = $1`, [f.batchId]);
+      const u = await ud("imp", "rx8", f.batchId, { partial: true }); okR(u, "ย้อน partial ต่อ"); eq(u.status, "UNDONE", "ชุด");
+      const rs = await rowsDb(f.batchId); eq(rs.map((r: Any) => r.status), ["KEPT", "UNDONE"], "แถว"); ok(JSON.stringify([rs[0]?.issues, rs[0]?.meta]).includes("REFUND_WITHDRAWN_BY_OTHER"), `เหตุ: ${fmt([rs[0]?.issues, rs[0]?.meta])}`);
+      eq([(await bk(b1)).status, (await dep(d)).sold], ["CONFIRMED", 1], "การจองที่เก็บไว้");
+    });
+    await st("RX-9", "[service] X7: createdRefs ของชุด BOOKINGS ที่ยืนยันแล้วไม่ว่าง (ผูกการจองที่สร้าง) · X8: ตรวจแห้งพร้อมกัน 2 คำขอบนแถวที่ต้องอนุมัติ ⇒ คำขออนุมัติ PENDING ของ tuple นี้ ≤ 1 (ไม่มีกำพร้าจากร่างที่แพ้ CAS)", async () => {
+      await mkDep("rx9", "2027-01-24", "08:30", 40);
+      const f = await flowAp("imp", "rx9", [{ date: "24/01/2570", a: "1" }]); const bid = await rowBooking(f.batchId, 1);
+      const cr = (await batchDb(f.batchId)).createdRefs; ok(JSON.stringify(cr).includes(bid), `createdRefs: ${fmt(cr)}`);
+      const dd = await mkDep("bap", "2027-01-28", "08:30", 40); void dd;
+      const u = await up("imp", "bap", bcsv([{ date: "28/01/2570", a: "4", ap: "2,249.99" }])); okR(u, "upload"); const g = await gs("imp", "bap", u.batchId);
+      const t0 = String((await q<{ t: string }>(`SELECT now()::text AS t`))[0]?.t);
+      const rs = await Promise.all([pv("imp", "bap", u.batchId, g.mapping), pv("imp", "bap", u.batchId, g.mapping)]); INFO.push(`RX-9 ตรวจแห้งพร้อมกัน: ${rs.map((r) => codeOf(r)).join(" · ")}`);
+      const pend = await q<Rec>(`SELECT id FROM "ApprovalRequest" WHERE "tenantId" = $1 AND "unitId" = $2 AND status = 'PENDING' AND "createdAt" >= $3::timestamptz`, [tA, U.bap, t0]);
+      ok(pend.length <= 1, `คำขออนุมัติ PENDING ${pend.length}`);
+    });
+  });
+
   // ═══════════════ ค่าคงที่ปิดท้าย ═══════════════
   await st("PC-11", "[service] ค่าคงที่ปิดท้าย: ทุกรอบของร้าน A sold ≤ capacity · รอบที่ตั้งตัวนับจาก 0 (ไม่ได้ตั้งด้วย SQL) sold = Σ ที่นั่งการจองที่ยังอยู่ · การจอง IMPORT ไม่มี TripMoneyEvent · ไม่มีคำขอออกนอก · trigger ถูกถอดหมด", async () => {
     needFx();
     eq((await q(`SELECT id FROM "TripDeparture" WHERE "tenantId" = $1 AND sold > capacity`, [tA])).length, 0, "ขายเกิน");
     eq((await q(`SELECT e.id FROM "TripMoneyEvent" e JOIN "TripBooking" b ON b.id = e."bookingId" WHERE b."tenantId" = $1 AND b.channel = 'IMPORT'`, [tA])).length, 0, "เงินของการจองนำเข้า");
-    const clean = await q<{ id: string }>(`SELECT d.id FROM "TripDeparture" d WHERE d."tenantId" = $1 AND d.held = 0 AND d.reserved = 0 AND d."unitId" = ANY($2::text[])`, [tA, [U.pc, U.jA, U.jN, U.bcon, U.bres, U.bidc, U.bu3, U.bu4, U.bua, U.bu7]]);
+    const clean = await q<{ id: string }>(`SELECT d.id FROM "TripDeparture" d WHERE d."tenantId" = $1 AND d.held = 0 AND d.reserved = 0 AND d."unitId" = ANY($2::text[])`, [tA, [U.pc, U.jA, U.jN, U.bcon, U.bres, U.bidc, U.bu3, U.bu4, U.bua, U.bu7, U.rwc, U.rwe, U.rwseq, U.r200, U.jT, U.tzla, U.tzki, U.rx1, U.rx2, U.rx3, U.rx6, U.rx7, U.rx8, U.rx9]]);
     const bad: string[] = []; for (const d of clean.filter((x) => !RAW_DEPS.has(x.id))) { const r = await dep(d.id); if (Number(r.sold) !== (await seatsLive(d.id))) bad.push(`${d.id}: sold ${r.sold} ≠ ${await seatsLive(d.id)}`); }
     eq(bad, [], "sold = Σ ที่นั่ง");
     eq(BLOCKED, [], "คำขอออกนอก"); eq((await q(`SELECT 1 FROM pg_trigger WHERE tgname LIKE 't110cqc_fail_%'`)).length, 0, "trigger ค้าง");
@@ -922,8 +1162,8 @@ process.exit(exitCode);
       (บังคับ adults bookerName date product time) · "ราคา" เปล่าไม่เดา · "มัดจำ" "จ่ายแล้ว" ⇒ paid · "pax" ⇒ adults · "ลูกค้า" ⇒ bookerName
  OF-2 options ของ previewTripImport เพิ่ม noPriorPayment: boolean · samePartyRows: number[] (rowNo) · ใช้ skipRows เดิมของรอบ a · ทุกตัวอยู่ใน previewHash
  OF-3 ผลตรวจแห้งมี batchIssues: { code, severity, reason, reasonEn }[] (ปัญหาระดับชุด) · หัวคอลัมน์เงินที่ไม่จับคู่ ⇒ WARN MONEY_COLUMN_UNMAPPED · ไม่ติ๊ก noPriorPayment ⇒ ยืนยันได้ HAS_MUST_FIX
- OF-4 ช่องรับแล้วมีค่าไม่ใช่ตัวเลข ("จ่ายแล้ว" "✓") ⇒ MUST_FIX (รหัสไม่ตรึง · คาด PAID_INVALID) · ตัวเลข > 0 ⇒ PRIOR_PAYMENT_NOT_SUPPORTED · "0" ผ่าน
- OF-5 เบอร์ใหม่เดียวกันหลายชื่อในไฟล์ ⇒ MUST_FIX ที่แถวใดแถวหนึ่ง (รหัสไม่ตรึง) · เลือก Party เก่าสุดของเบอร์ (createdAt) ก่อนเทียบชื่อ
+ OF-4 ช่องรับแล้วมีค่าไม่ใช่ตัวเลข ("จ่ายแล้ว" "✓") ⇒ MUST_FIX PAID_INVALID (ตรึงหลังรอบตรวจซ้ำ c) · ตัวเลข > 0 ⇒ PRIOR_PAYMENT_NOT_SUPPORTED · "0" ผ่าน
+ OF-5 เบอร์ใหม่เดียวกันหลายชื่อในไฟล์ ⇒ MUST_FIX PHONE_SHARED_NAMES (ตรึงหลังรอบตรวจซ้ำ c) · ref ซ้ำในไฟล์ ⇒ REF_DUP_IN_FILE · ไม่ติ๊ก noPriorPayment ⇒ batchIssues MUST_FIX NO_PRIOR_PAYMENT_UNCONFIRMED · เลือก Party เก่าสุดของเบอร์ (createdAt) ก่อนเทียบชื่อ
  OF-6 รหัสแถวที่ตรึง: SYSTEM_PRICE(WARN) NOT_ENOUGH_SEATS PRIOR_PAYMENT_NOT_SUPPORTED CUTOFF_PASSED DEPARTURE_PAST DEPARTURE_NOT_FOUND PAX_INVALID PRODUCT_NOT_FOUND CURRENCY_NOT_THB
       PRICE_APPROVAL_NO_POLICY PRICE_NEEDS_APPROVAL PRICE_APPROVAL_SHARED TOTAL_MISMATCH NO_OVERRIDE_PERMISSION PHONE_OTHER_CUSTOMER PHONE_INVALID POSSIBLE_DUPLICATE · STATUS ⇒ DEPARTURE_CLOSED · STARTED ⇒ DEPARTURE_PAST
       (ใบเขียน "รอบผ่านไปแล้ว" ทั้ง PAST_DEPARTURE ของรอบ a และ DEPARTURE_PAST ของ c.3 — ข้อสอบตรึง DEPARTURE_PAST ตาม c.3 สำหรับ BOOKINGS)
