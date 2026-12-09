@@ -16,6 +16,7 @@
 //   🔴 ไม่แตะแถวของร้านอื่น · ไม่ลบอะไรเลย (แถวนอกฟิกซ์เจอร์ = แจ้งเตือนเฉย ๆ)
 //   ผลท้ายไฟล์: `scripts/trips-expected.json` (id ที่ข้อสอบใช้) · บรรทัด `SEED_SUMMARY {...}` · `JSON_SUMMARY {...}`
 import { writeFileSync } from "node:fs";
+import { Prisma } from "@prisma/client"; // ── L1.1 liveaboard ── DbNull ◂
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import {
   AQUARIUM_PARTIES,
@@ -61,6 +62,7 @@ import {
   DEPARTURE_RACHA_1114,
   // ── /T0.6 booking ──
   SHOP_RUNS, // ── T1.4b runs ──
+  LIVEABOARD_SEED, // ── L1.1 liveaboard ──
 } from "./trips-fixture.mjs";
 
 const TRIPS_EXPECTED_PATH = "scripts/trips-expected.json";
@@ -865,6 +867,132 @@ if (!kataLegacy.ok) {
 }
 // ── /T1.9 setup ──
 
+// ── L1.1 liveaboard ──
+// TRIPS L1.1 ▸ เรือ "MV อันดามัน เอ็กซ์พลอเรอร์" + ผัง v2 (PUBLISHED) / v3 (DRAFT) ในหน่วย TRIPS ของอันดามันไดฟ์ (ค่าใน trips-fixture LIVEABOARD_SEED · OC-5) ◂
+//   ใบ L1.1 ไม่มีบริการเรือ (L1.2) ⇒ เขียนตรงตารางผังด้วย prisma · ตรวจแผนด้วย validatePlan ก่อนเขียน · สร้างแบบ DRAFT → ลูก → UPDATE เป็น PUBLISHED (V1)
+//   รันซ้ำ: อ่านทั้งต้นไม้มาเทียบ (ไม่นับเวลา) — ตรงแล้วไม่เขียน · ต่าง ⇒ ผังที่เผยแพร่แล้วแก้โครงไม่ได้ (ตัวกันในฐาน) จึงล้างต้นไม้ของเรือ seed ลำนี้ (id ตายตัวเท่านั้น)
+//   ใน tx เดียวด้วยทางหนี `SET LOCAL shark.ledger_purge = 'on'` แล้วสร้างใหม่ · ไม่แตะเรือ/ประเภทอื่นของร้าน
+const liveaboardExpected: Record<string, unknown> = {};
+{
+  const L = LIVEABOARD_SEED;
+  const T = D.tenant.id;
+  const U = L.unitId;
+  const V = L.vessel.id;
+  const base = { tenantId: T, unitId: U };
+  const typeId = (k: string) => `tripsqc-cabintype-${k}`;
+  const verId = (v: number) => `tripsqc-deckplan-v${v}`;
+  const ck = (code: string) => `tripsqc-ck-${code}`;
+  const features = (code: string, type: string) => (code === "S5" ? { sizeSqm: 8, windowKind: "ช่องกลม" } : type === "D" ? { sizeSqm: 12 } : null); // ภาพ 09
+  const vessel = { id: V, ...base, code: L.vessel.code, name: L.vessel.name, status: "ACTIVE", maxGuests: L.vessel.maxGuests, licenceCapacity: null, grossTonnage: null, lengthM: null, homePort: null, photoFileIds: [] as string[], resourceId: null };
+  const types = L.cabinTypes.map((t) => ({
+    id: t.id, ...base, vesselId: t.vesselBound ? V : null, code: t.code, name: t.name, description: null, basePriceMinor: t.basePriceMinor, currency: t.currency, photoFileIds: [] as string[], sortOrder: t.sortOrder, status: "ACTIVE",
+  }));
+  type CabinIn = { code: string; deck: string; type: string };
+  const planOf = (v: number, cabins: readonly CabinIn[]) => {
+    const vid = verId(v);
+    const decks = L.decks.map((d) => ({ id: `${vid}-deck-${d.key}`, ...base, versionId: vid, name: d.name, sortOrder: d.sortOrder, canvas: { mode: "GRID", cols: 12, rows: 2 }, backgroundFileId: null, areas: [] as unknown[] }));
+    const per = new Map<string, number>();
+    const cabinRows = cabins.map((c) => {
+      const i = per.get(c.deck) ?? 0;
+      per.set(c.deck, i + 1);
+      const bed = L.bedOf[c.type as keyof typeof L.bedOf];
+      return { id: `${vid}-cabin-${c.code}`, ...base, versionId: vid, vesselId: V, deckId: `${vid}-deck-${c.deck}`, cabinKey: ck(c.code), code: c.code, cabinTypeId: typeId(c.type), bedType: bed.bedType, sellPerBerth: bed.sellPerBerth, layout: { x: i * 2, y: 0, w: 2, h: 1 }, sortOrder: i };
+    });
+    const berthRows = cabinRows.flatMap((c) => {
+      const deckSort = L.decks.find((d) => `${vid}-deck-${d.key}` === c.deckId)?.sortOrder ?? 0;
+      const bed = L.bedOf[cabins.find((x) => x.code === c.code)?.type as keyof typeof L.bedOf];
+      return bed.berths.map(([code, kind], i) => ({ id: `${c.id}-berth-${i}`, ...base, versionId: vid, cabinId: c.id, berthKey: `tripsqc-bk-${c.code}-${i}`, code, sortOrder: i, sortKey: trips.berthSortKey(deckSort, c.sortOrder, i), bedKind: kind, sellable: true }));
+    });
+    return { decks, cabins: cabinRows, berths: berthRows };
+  };
+  const p2 = planOf(L.v2.version, L.v2.cabins);
+  const p3 = planOf(L.v3.version, L.v3.cabins);
+  const profiles = L.v3.cabins.map((c) => ({ id: `tripsqc-cabinprofile-${c.code}`, ...base, vesselId: V, cabinKey: ck(c.code), photoFileIds: [] as string[], features: features(c.code, c.type), ensuite: true, internalNote: null }));
+  const versions = [
+    { id: verId(2), ...base, vesselId: V, version: 2, status: "PUBLISHED", effectiveFrom: L.v2.effectiveFrom, basedOnVersionId: null, publishedById: null, retiredAt: null, berthCount: p2.berths.length, sellableBerthCount: p2.berths.filter((b) => b.sellable).length, impactReport: null, note: null },
+    { id: verId(3), ...base, vesselId: V, version: 3, status: "DRAFT", effectiveFrom: L.v3.effectiveFrom, basedOnVersionId: verId(2), publishedById: null, retiredAt: null, berthCount: null, sellableBerthCount: null, impactReport: null, note: null },
+  ];
+  // ตรวจแผนก่อนเขียน (กุญแจ v3 ต้องตามฐาน v2 · ไม่มีคำเตือน)
+  const asPlan = (p: typeof p2) => ({ vesselId: V, decks: p.decks, cabins: p.cabins, berths: p.berths });
+  const cabinTypes = types.map((t) => ({ id: t.id, code: t.code, vesselId: t.vesselId, status: t.status }));
+  for (const [name, p, o] of [["v2", p2, {}], ["v3", p3, { base: asPlan(p2), everCabinKeys: p2.cabins.map((c) => c.cabinKey), everBerthKeys: p2.berths.map((b) => b.berthKey) }]] as const) {
+    const issues = trips.validatePlan(asPlan(p), { maxGuests: vessel.maxGuests, licenceCapacity: vessel.licenceCapacity, cabinTypes, ...o });
+    if (issues.length) throw new Error(`seed L1.1: ผัง ${name} ไม่ผ่าน validatePlan ${JSON.stringify(issues.map((i) => i.code))}`);
+  }
+  const fullOf = (p: typeof p2) => p.berths.reduce((s, b) => s + (types.find((t) => t.id === p.cabins.find((c) => c.id === b.cabinId)?.cabinTypeId)?.basePriceMinor ?? 0), 0);
+  if (fullOf(p2) !== L.fullBoatSatang.v2 || fullOf(p3) !== L.fullBoatSatang.v3) throw new Error(`seed L1.1: เต็มลำ ${fullOf(p2)}/${fullOf(p3)} ไม่ตรงภาพ`);
+
+  // อ่านของเดิมมาเทียบ (ไม่นับ createdAt/updatedAt/publishedAt)
+  const ymd = (x: unknown) => (x instanceof Date ? x.toISOString().slice(0, 10) : x);
+  const pick = (rows: Record<string, unknown>[], want: Record<string, unknown>[]) =>
+    canon(rows.map((r) => Object.fromEntries(Object.keys(want[0] ?? {}).map((k) => [k, k === "effectiveFrom" ? ymd(r[k]) : r[k] !== null && typeof r[k] === "object" && "toNumber" in (r[k] as object) ? Number(r[k]) : r[k]])) ).sort((a, b) => String(a.id).localeCompare(String(b.id))));
+  const sorted = (xs: Record<string, unknown>[]) => canon([...xs].sort((a, b) => String(a.id).localeCompare(String(b.id))));
+  const verIds = versions.map((v) => v.id);
+  const curVessel = await prisma.vessel.findMany({ where: { tenantId: T, id: V } });
+  const curTypes = await prisma.vesselCabinType.findMany({ where: { tenantId: T, OR: [{ id: { in: types.map((t) => t.id) } }, { vesselId: V }] } });
+  const curVersions = await prisma.vesselDeckPlanVersion.findMany({ where: { tenantId: T, vesselId: V } });
+  const curDecks = await prisma.vesselDeck.findMany({ where: { tenantId: T, versionId: { in: curVersions.map((v) => v.id) } } });
+  const curCabins = await prisma.vesselCabin.findMany({ where: { tenantId: T, versionId: { in: curVersions.map((v) => v.id) } } });
+  const curBerths = await prisma.vesselBerth.findMany({ where: { tenantId: T, versionId: { in: curVersions.map((v) => v.id) } } });
+  const curProfiles = await prisma.vesselCabinProfile.findMany({ where: { tenantId: T, vesselId: V } });
+  const R = (x: object[]) => x as unknown as Record<string, unknown>[];
+  const same =
+    pick(R(curVessel), [vessel]) === sorted([vessel]) &&
+    pick(R(curTypes), types) === sorted(types) &&
+    pick(R(curVersions), versions) === sorted(versions) &&
+    pick(R(curDecks), [...p2.decks, ...p3.decks]) === sorted([...p2.decks, ...p3.decks]) &&
+    pick(R(curProfiles), profiles) === sorted(profiles) &&
+    pick(R(curCabins), [...p2.cabins, ...p3.cabins]) === sorted([...p2.cabins, ...p3.cabins]) &&
+    pick(R(curBerths), [...p2.berths, ...p3.berths]) === sorted([...p2.berths, ...p3.berths]);
+  if (!same) {
+    const existed = curVessel.length > 0 || curTypes.length > 0;
+    await prisma.$transaction(
+      async (tx) => {
+        let keptTypes = new Set<string>(); // ประเภทใช้ร่วมที่เคบินนอกเรือ seed อ้าง ⇒ ไม่ลบ · แก้ค่าแทน (มติรอบ 3 mn-6)
+        if (existed) {
+          await tx.$executeRawUnsafe(`SET LOCAL shark.ledger_purge = 'on'`); // ทางหนีของตัวกัน (DELETE เท่านั้น) — ล้างเรือ seed ลำนี้
+          const vs = curVersions.map((v) => v.id);
+          await tx.vesselBerth.deleteMany({ where: { tenantId: T, versionId: { in: vs } } });
+          await tx.vesselCabin.deleteMany({ where: { tenantId: T, versionId: { in: vs } } });
+          await tx.vesselDeck.deleteMany({ where: { tenantId: T, versionId: { in: vs } } });
+          await tx.vesselDeckPlanVersion.deleteMany({ where: { tenantId: T, id: { in: vs } } });
+          await tx.vesselCabinProfile.deleteMany({ where: { tenantId: T, vesselId: V } });
+          const curTypeIds = curTypes.map((t) => t.id);
+          const refd = await tx.vesselCabin.findMany({ where: { tenantId: T, cabinTypeId: { in: curTypeIds } }, select: { cabinTypeId: true }, distinct: ["cabinTypeId"] });
+          keptTypes = new Set(refd.map((c) => c.cabinTypeId));
+          await tx.vesselCabinType.deleteMany({ where: { tenantId: T, id: { in: curTypeIds.filter((id) => !keptTypes.has(id)) } } });
+          await tx.vessel.deleteMany({ where: { tenantId: T, id: V } });
+        }
+        await tx.vessel.create({ data: vessel });
+        await tx.vesselCabinType.createMany({ data: types.filter((t) => !keptTypes.has(t.id)).map((t) => ({ ...t, description: Prisma.DbNull })) });
+        for (const t of types.filter((x) => keptTypes.has(x.id))) {
+          const { id, tenantId: _t, unitId: _u, ...rest } = t; // ตัวตนแก้ไม่ได้ (ตัวกัน XE-6) · vesselId ที่ต่างจากเดิมบนประเภทที่ถูกอ้าง ⇒ ตัวกัน XH-7 ปฏิเสธ (ตั้งใจ)
+          await tx.vesselCabinType.update({ where: { id }, data: { ...rest, description: Prisma.DbNull } });
+        }
+        await tx.vesselCabinProfile.createMany({ data: profiles.map((p) => ({ ...p, features: p.features ?? Prisma.DbNull })) });
+        for (const [v, p] of [[versions[0], p2], [versions[1], p3]] as const) {
+          await tx.vesselDeckPlanVersion.create({
+            data: { ...v, status: "DRAFT", berthCount: null, sellableBerthCount: null, effectiveFrom: v.status === "DRAFT" ? new Date(`${v.effectiveFrom}T00:00:00Z`) : null, impactReport: Prisma.DbNull },
+          });
+          await tx.vesselDeck.createMany({ data: p.decks.map((d) => ({ ...d, areas: d.areas as Prisma.InputJsonValue[] })) });
+          await tx.vesselCabin.createMany({ data: p.cabins });
+          await tx.vesselBerth.createMany({ data: p.berths });
+          if (v.status === "PUBLISHED")
+            await tx.vesselDeckPlanVersion.update({
+              where: { id: v.id },
+              data: { status: "PUBLISHED", publishedAt: new Date(L.v2.publishedAt), effectiveFrom: new Date(`${v.effectiveFrom}T00:00:00Z`), berthCount: v.berthCount, sellableBerthCount: v.sellableBerthCount },
+            });
+        }
+      },
+      { timeout: 60_000, maxWait: 30_000 },
+    );
+    bump(existed ? updated : created, "vesselPlan");
+  }
+  console.log(`L1.1: เรือ ${L.vessel.code} · v2 ${p2.cabins.length} เคบิน ${p2.berths.length} เตียง (PUBLISHED) · v3 ${p3.cabins.length}/${p3.berths.length} (DRAFT) · ${same ? "ตรงแล้ว" : "เขียนใหม่"}`);
+  Object.assign(liveaboardExpected, { unitId: U, vesselId: V, cabinTypeIds: Object.fromEntries(types.map((t) => [t.code, t.id])), versionIds: { v2: verIds[0], v3: verIds[1] } });
+}
+// ── /L1.1 liveaboard ──
+
 // ═══════════════ สรุป (ต้องเหมือนเดิมทุกตัวอักษรเมื่อรันซ้ำ) ═══════════════
 async function countsOf(tenantId: string) {
   const w = { tenantId };
@@ -923,6 +1051,9 @@ Object.assign(expected, { kata: { tenantId: K.tenant.id, slug: K.tenant.slug, se
 // ── T1.4b runs ── id ของร้านจัดรถ (ฉากภาพ T1.4b รอบ b) ◂
 Object.assign(expected, { runs: runsExpected });
 // ── /T1.4b runs ──
+// ── L1.1 liveaboard ── id ของเรือ seed (ฉากภาพ 08/09) ◂
+Object.assign(expected, { liveaboard: liveaboardExpected });
+// ── /L1.1 liveaboard ──
 writeFileSync(TRIPS_EXPECTED_PATH, JSON.stringify(expected, null, 2) + "\n");
 
 const wrote = has(created) || has(updated);

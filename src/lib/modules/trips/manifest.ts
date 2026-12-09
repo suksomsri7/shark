@@ -93,7 +93,7 @@ function parse<S extends z.ZodType>(schema: S, input: unknown): z.output<S> | Fa
 const LOAD_IN = z.strictObject({ unitId: ID, departureId: ID, view: z.enum(MANIFEST_VIEWS).optional() });
 const EXPORT_IN = z.strictObject({ unitId: ID, departureId: ID, locale: z.enum(["th", "en"]).optional() });
 const REVEAL_IN = z.strictObject({ unitId: ID, departureId: ID, purpose: z.enum(MANIFEST_HEALTH_PURPOSES) });
-const PRINT_IN = z.strictObject({ unitId: ID, departureId: ID });
+const PRINT_IN = z.strictObject({ unitId: ID, departureId: ID, runId: ID.optional() }); // TRIPS T1.4b ▸ runId = ใบคนขับต่อคัน (ใบ §4) ◂
 
 // ═══════════════ ด่าน + รอบ ═══════════════
 type DepRow = { id: string; productId: string; optionId: string | null; localDate: Date; startsAt: Date; endsAt: Date; status: string; capacity: number; sold: number };
@@ -703,9 +703,19 @@ export async function recordManifestPrint(ctx: TripsScreenCtx, input: unknown, o
     if (isFail(p)) return p;
     const e = await enter(ctx, p.unitId, p.departureId);
     if (isFail(e)) return e;
-    const agg = await paxAggOfM(e);
+    // TRIPS T1.4b ▸ ใบคนขับต่อคัน: รถต้องเป็นของรอบนี้ (ไม่พบ ⇒ NOT_FOUND ไม่เขียน audit) · passengers = ผู้เดินทางที่ยังไม่ถูกลบของการจอง (ชุด M) ที่รถคันนี้อ้าง
+    let agg: PaxAgg;
+    if (p.runId !== undefined) {
+      const run = await e.g.db.tripVehicleRun.findFirst({ where: { tenantId: e.g.tenantId, unitId: e.g.unitId, departureId: e.dep.id, id: p.runId }, select: { id: true, stops: true } });
+      if (!run) return tripsFail("NOT_FOUND");
+      const ids = [...new Set(parseRunStops(run.stops).map((s) => s.bookingId))];
+      const rows = ids.length ? await e.g.db.$queryRawUnsafe<PaxAgg[]>(`SELECT ${PAX_AGG_COLS} ${PAX_JOIN} WHERE p."tenantId" = $1 AND p."unitId" = $2 AND ${M_WHERE} AND b."id" = ANY($6::text[])`, ...mArgs(e), FORM_DONE, ids) : [];
+      agg = rows[0] ?? ZERO_AGG;
+    } else agg = await paxAggOfM(e);
     const passengers = Math.max(0, agg.slots - agg.purged);
-    const w = await inTx(e.u, (tx) => auditTx(tx, e.u, who(e.g), A_PRINTED, "TripDeparture", e.dep.id, { departureId: e.dep.id, purpose: "MANIFEST", passengers }));
+    const after: Record<string, string | number> = { departureId: e.dep.id, purpose: "MANIFEST", passengers };
+    if (p.runId !== undefined) Object.assign(after, { scope: "RUN", runId: p.runId }); // ◂
+    const w = await inTx(e.u, (tx) => auditTx(tx, e.u, who(e.g), A_PRINTED, "TripDeparture", e.dep.id, after));
     if (!w.ok) return fail("BUSY");
     const local = utcToLocal(e.u.tz, nowOf(opts));
     return { ok: true, value: { passengers, printedLocal: `${local.ymd} ${hhmm(local.minutes)}` } };

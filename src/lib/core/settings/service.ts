@@ -84,7 +84,7 @@ const CONSUMED_ACTION = "settings.legal_override.consumed";
 const PROPOSAL_TARGET = "SettingProposal";
 
 /** ชั้นที่มีตารางให้ตรวจความเป็นเจ้าของ — ชั้นอื่น (LEASE RATE_PLAN RESOURCE DEVICE COURSE) ปฏิเสธจนกว่าใบที่สร้างตารางยื่นขอเพิ่ม */
-const SUPPORTED_SCOPES: ReadonlySet<ScopeKind> = new Set<ScopeKind>(["TENANT", "UNIT", "BUILDING", "ROOM_TYPE", "ROOM", "STAFF", "SERVICE", "DEVICE", "RESOURCE", "RATE_PLAN", "PRODUCT", "DEPARTURE", "AGENT_TIER", "AGENT"]); // SVC B.6 ▸ DEVICE = QueueDisplay ◂ · SVC B.13 ▸ RESOURCE = SvcResource ◂ · SVC H.0 ▸ RATE_PLAN = HotelRatePlan ◂ · TRIPS T0.1 ▸ PRODUCT = TripProduct · DEPARTURE = TripDeparture (VESSEL = L1.1 · AGENT_TIER/AGENT = A1.1 · Ticket* = K1.1) ◂
+const SUPPORTED_SCOPES: ReadonlySet<ScopeKind> = new Set<ScopeKind>(["TENANT", "UNIT", "BUILDING", "ROOM_TYPE", "ROOM", "STAFF", "SERVICE", "DEVICE", "RESOURCE", "RATE_PLAN", "PRODUCT", "DEPARTURE", "AGENT_TIER", "AGENT", "VESSEL"]); // SVC B.6 ▸ DEVICE = QueueDisplay ◂ · SVC B.13 ▸ RESOURCE = SvcResource ◂ · SVC H.0 ▸ RATE_PLAN = HotelRatePlan ◂ · TRIPS T0.1 ▸ PRODUCT = TripProduct · DEPARTURE = TripDeparture (VESSEL = L1.1 · AGENT_TIER/AGENT = A1.1 · Ticket* = K1.1) ◂ · TRIPS L1.1 ▸ VESSEL = Vessel ◂
 const REF_FIELD: Record<ScopeKind, keyof ScopeRefs | null> = {
   TENANT: null,
   UNIT: "unitId",
@@ -307,6 +307,13 @@ async function locateMany(db: Tx, tenantId: string, pairs: readonly { scope: str
             });
         }),
     );
+  // TRIPS L1.1 ▸ ชั้น VESSEL = Vessel ของร้าน (รวม ARCHIVED — ค่าตั้งคงไว้) · รู้ UNIT ◂
+  if (by.has("VESSEL"))
+    jobs.push(
+      db.vessel.findMany({ where: { tenantId: T, id: { in: ids("VESSEL") } }, select: { id: true, unitId: true } }).then((rs) => {
+        for (const r of rs) out.set(`VESSEL|${r.id}`, { unitId: r.unitId, known: { TENANT: T, UNIT: r.unitId, VESSEL: r.id } });
+      }),
+    );
   // TRIPS A1.1 ▸ ชั้น AGENT_TIER = AgentTier · AGENT = AgentAccount ของร้าน (ไม่มีหน่วยของตัวเอง ⇒ unitId null · ผู้เรียกส่ง ScopeRefs เต็มเอง · CC §E.1 L-4) ◂
   if (by.has("AGENT_TIER"))
     jobs.push(
@@ -337,15 +344,16 @@ const chunks = <T,>(a: readonly T[], n: number): T[][] => {
  * TRIPS T0.1 r2 (ผลล่า MAJOR-1 · รีวิว #4) ▸ ชั้นสินค้า/รอบ/เรือ: ไม่ไล่ทุกสินค้า/ทุกรอบของหน่วย (รอบโตไม่มีเพดาน)
  * เริ่มจากแถว SettingValue ที่มีอยู่จริงของชั้นนั้น แล้วยืนยันความเป็นเจ้าของ (tenant + unit · + product ถ้าระบุ) ทีละชุดไม่เกิน ID_BATCH
  * ⇒ ต้นทุนตามจำนวนค่าที่ร้านปรับ ไม่ใช่จำนวนรอบ · id ที่ไม่มีแถวค่าตั้งไม่จำเป็นต่อ diff/ฟอร์ม/RESET_ALL (ไม่มีอะไรให้นับหรือล้าง)
- * VESSEL ยังไม่มีตาราง (L1.1) ⇒ ข้าม (เขียนชั้นนี้ไม่ได้อยู่แล้ว · SCOPE_UNSUPPORTED) ◂
+ * TRIPS L1.1 ▸ ชั้น VESSEL = Vessel ของหน่วย (มีแถวค่าตั้งจริงเท่านั้น) · opts.vesselId = สาขาของเรือ: สินค้าที่ vesselId ตรง ·
+ *   รอบที่ vesselId ตรง หรือรอบที่ไม่ระบุเรือแต่สินค้าระบุเรือนั้น (แบบ locateMany) ◂
  */
 export async function tripEntitiesWithRows(
   db: Tx,
   tenantId: string,
   unitId: string,
-  opts: { scopes?: readonly ("PRODUCT" | "DEPARTURE")[]; productId?: string } = {},
+  opts: { scopes?: readonly ("VESSEL" | "PRODUCT" | "DEPARTURE")[]; productId?: string; vesselId?: string } = {},
 ): Promise<{ scope: ScopeKind; scopeId: string }[]> {
-  const scopes = opts.scopes ?? ["PRODUCT", "DEPARTURE"];
+  const scopes = opts.scopes ?? ["VESSEL", "PRODUCT", "DEPARTURE"];
   const rows = await db.settingValue.findMany({
     where: { tenantId, scope: { in: [...scopes] } },
     select: { scope: true, scopeId: true },
@@ -353,16 +361,32 @@ export async function tripEntitiesWithRows(
   });
   const ids = (sc: string) => [...new Set(rows.filter((r) => r.scope === sc).map((r) => r.scopeId))];
   const out: { scope: ScopeKind; scopeId: string }[] = [];
+  if (scopes.includes("VESSEL") && !opts.productId && !opts.vesselId) {
+    for (const part of chunks(ids("VESSEL"), ID_BATCH)) {
+      const ok = await db.vessel.findMany({ where: { tenantId, unitId, id: { in: part } }, select: { id: true } });
+      for (const r of ok) out.push({ scope: "VESSEL", scopeId: r.id });
+    }
+  }
+  // TRIPS L1.1 ▸ สาขาของเรือ: สินค้าของหน่วยที่ระบุเรือนี้ (ทุกตัว — ใช้กรองรอบที่ไม่ระบุเรือ · หน่วยหนึ่งมีสินค้าไม่มาก) ◂
+  const vesselProducts = opts.vesselId
+    ? (await db.tripProduct.findMany({ where: { tenantId, unitId, vesselId: opts.vesselId }, select: { id: true } })).map((r) => r.id)
+    : [];
   if (scopes.includes("PRODUCT") && !opts.productId) {
     for (const part of chunks(ids("PRODUCT"), ID_BATCH)) {
-      const ok = await db.tripProduct.findMany({ where: { tenantId, unitId, id: { in: part } }, select: { id: true } });
+      const ok = await db.tripProduct.findMany({ where: { tenantId, unitId, id: { in: part }, ...(opts.vesselId ? { vesselId: opts.vesselId } : {}) }, select: { id: true } });
       for (const r of ok) out.push({ scope: "PRODUCT", scopeId: r.id });
     }
   }
   if (scopes.includes("DEPARTURE")) {
     for (const part of chunks(ids("DEPARTURE"), ID_BATCH)) {
       const ok = await db.tripDeparture.findMany({
-        where: { tenantId, unitId, id: { in: part }, ...(opts.productId ? { productId: opts.productId } : {}) },
+        where: {
+          tenantId,
+          unitId,
+          id: { in: part },
+          ...(opts.productId ? { productId: opts.productId } : {}),
+          ...(opts.vesselId ? { OR: [{ vesselId: opts.vesselId }, { vesselId: null, productId: { in: vesselProducts } }] } : {}),
+        },
         select: { id: true },
       });
       for (const r of ok) out.push({ scope: "DEPARTURE", scopeId: r.id });
@@ -398,7 +422,7 @@ export async function entitiesOfUnit(db: Tx, tenantId: string, unitId: string): 
     db.queueDisplay.findMany({ where: { ...w, revokedAt: null }, select: sel }), // SVC B.6 ▸ อุปกรณ์ที่ใช้อยู่ของสาขา (ชั้น DEVICE) ◂
     db.svcResource.findMany({ where: w, select: sel }), // SVC B.13 ▸ ทรัพยากรของสาขา (ชั้น RESOURCE) ◂
     db.hotelRatePlan.findMany({ where: { ...w, status: "ACTIVE" }, select: sel }), // SVC H.0 ▸ แผนราคาที่ใช้อยู่ของหน่วย (ชั้น RATE_PLAN) ◂
-    tripEntitiesWithRows(db, tenantId, unitId), // TRIPS T0.1 r2 ▸ สินค้า/รอบของหน่วยที่มีค่าตั้งจริง (ไม่ไล่ทุกรอบ) ◂
+    tripEntitiesWithRows(db, tenantId, unitId), // TRIPS T0.1 r2 ▸ สินค้า/รอบของหน่วยที่มีค่าตั้งจริง (ไม่ไล่ทุกรอบ) ◂ · TRIPS L1.1 ▸ + เรือ ◂
   ]);
   return [
     ...b.map((r) => ({ scope: "BUILDING" as const, scopeId: r.id })),

@@ -124,6 +124,8 @@ async function deeperPairs(ctx: SettingsCtx, unitId: string, scope: ScopeKind, s
   }
   // TRIPS T0.1 r2 ▸ ชั้นสินค้า ⇒ รอบของสินค้านั้นที่มีค่าตั้งจริง (ไม่ไล่ทุกรอบ · ผลล่า MAJOR-1) ◂
   if (scope === "PRODUCT") return tripEntitiesWithRows(prisma, ctx.tenantId, unitId, { scopes: ["DEPARTURE"], productId: scopeId });
+  // TRIPS L1.1 ▸ ชั้นเรือ ⇒ สินค้า/รอบของเรือนั้นที่มีค่าตั้งจริง ◂
+  if (scope === "VESSEL") return tripEntitiesWithRows(prisma, ctx.tenantId, unitId, { scopes: ["PRODUCT", "DEPARTURE"], vesselId: scopeId });
   return [];
 }
 
