@@ -1,0 +1,587 @@
+<!doctype html>
+<html lang="th"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>12c · จัดรถรับส่ง — สถานะและข้อผิดพลาด</title>
+<style>
+/* ภาพร่าง T1.4b รอบ b — จัดรถ/ใบคนขับ · โทเคนสีเดียวกับ src/app/globals.css (ชุดเดียวกับภาพ 07) */
+:root{
+  --ink:#0a0a0a; --ink2:#404040; --mut:#737373; --line:#e5e5e5; --sf:#fff; --sf2:#fafafa; --stage:#f4f5f7;
+  --acc:#1d4ed8; --acc-bg:#e9eefc; --dg:#b91c1c; --dg-bg:#fdeeee; --amb:#b45309; --amb-bg:#fdf6ec;
+  --grn:#15803d; --grn-bg:#eef7f0; --note:#fffaed; --note-line:#ecd9a4; --note-ink:#8a6414;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Noto Sans Thai','Sarabun',system-ui,sans-serif;color:var(--ink);background:var(--stage);font-size:14px;line-height:1.55;-webkit-font-smoothing:antialiased}
+.doc{padding:28px;display:flex;flex-direction:column;gap:36px;max-width:1440px;margin:0 auto}
+.doc-h h1{font-size:20px}
+.doc-h p{color:var(--ink2);font-size:13px;margin-top:4px}
+.scene-cap{font-size:13px;font-weight:700;color:var(--ink2);margin:0 0 8px 2px}
+.scene-cap span{font-weight:400;color:var(--mut)}
+.scene{background:var(--sf);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.shell-top{display:flex;align-items:center;gap:10px;height:52px;padding:0 20px;border-bottom:1px solid var(--line);color:var(--mut);font-size:13px}
+.shell-top b{color:var(--ink);font-size:14px}
+.shell-top .host{margin-left:auto;font-size:12px}
+.body{padding:20px 24px 28px;display:flex;flex-direction:column;gap:18px}
+/* แถบแท็บของโมดูลทัวร์ (TripsNav) */
+.tnav{display:flex;flex-wrap:wrap;align-items:center;gap:4px;border-bottom:1px solid var(--line);padding-bottom:8px}
+.tnav .unit{display:inline-flex;align-items:center;gap:8px;font-weight:700;margin-right:8px;min-height:44px}
+.tnav .ini{width:32px;height:32px;border-radius:8px;background:var(--ink);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:13px}
+.tnav a{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:8px;color:var(--ink2);text-decoration:none;white-space:nowrap}
+.tnav a.on{background:var(--sf2);font-weight:700;color:var(--ink)}
+.tnav a .soon{margin-left:6px;border:1px dashed var(--line);border-radius:6px;padding:0 6px;font-size:12px;color:var(--mut)}
+/* หัวหน้า */
+.ph{display:flex;flex-wrap:wrap;align-items:flex-start;gap:12px}
+.ph .t{flex:1 1 320px;min-width:0}
+.ph h2{font-size:22px;line-height:1.3}
+.ph p{color:var(--ink2);margin-top:2px}
+.back{font-size:13px;color:var(--acc);text-decoration:none;display:inline-block;margin-bottom:4px}
+/* ปุ่ม */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--sf);color:var(--ink);font:inherit;font-size:14px;white-space:nowrap;text-decoration:none}
+.btn.pri{background:var(--ink);border-color:var(--ink);color:#fff;font-weight:700}
+.btn.dg{border-color:var(--dg);color:var(--dg)}
+.btn.dgp{background:var(--dg);border-color:var(--dg);color:#fff;font-weight:700}
+.btn[disabled],.btn.dis{background:var(--sf2);border-color:var(--line);color:var(--mut);font-weight:400}
+.btn.sm{min-height:36px;padding:0 12px;font-size:13px}
+.lnk{color:var(--acc);text-decoration:none}
+.btns{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+/* ขั้นตอน */
+.steps{display:flex;gap:6px;list-style:none;counter-reset:s;flex-wrap:wrap}
+.steps li{flex:1 1 0;min-width:0;display:flex;align-items:center;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;color:var(--mut);font-size:13px}
+.steps li::before{counter-increment:s;content:counter(s);flex:none;width:24px;height:24px;border-radius:50%;border:1px solid var(--line);display:inline-flex;align-items:center;justify-content:center;font-size:12px}
+.steps li.done{color:var(--ink2)}
+.steps li.done::before{content:"✓";background:var(--sf2)}
+.steps li.on{border-color:var(--ink);color:var(--ink);font-weight:700}
+.steps li.on::before{background:var(--ink);color:#fff;border-color:var(--ink)}
+/* การ์ด/กล่อง */
+.card{border:1px solid var(--line);border-radius:12px;padding:16px;background:var(--sf)}
+.card h3{font-size:16px;margin-bottom:6px}
+.card h4{font-size:14px;margin-bottom:4px}
+.mut{color:var(--mut)} .ink2{color:var(--ink2)} .sm{font-size:13px} .xs{font-size:12px} .b{font-weight:700}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.side{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;align-items:start}
+/* ป้ายแจ้ง */
+.note{border:1px solid var(--line);border-left:4px solid var(--ink2);border-radius:10px;padding:12px 14px;background:var(--sf2);font-size:13.5px}
+.note b{display:block;font-size:14px;margin-bottom:2px}
+.note.money{border-color:var(--note-line);border-left-color:var(--note-ink);background:var(--note);color:var(--ink)}
+.note.money b{color:var(--note-ink)}
+.note.err{border-color:#f3c9c9;border-left-color:var(--dg);background:var(--dg-bg)}
+.note.err b{color:var(--dg)}
+.note.warn{border-color:#efd7b5;border-left-color:var(--amb);background:var(--amb-bg)}
+.note.ok{border-color:#c8e3cf;border-left-color:var(--grn);background:var(--grn-bg)}
+.note.info{border-left-color:var(--acc);background:var(--acc-bg);border-color:#cfd9f6}
+.notes{display:flex;flex-direction:column;gap:8px}
+/* ป้ายสถานะ (แยกด้วยรูปทรง+คำ ไม่ใช้สีอย่างเดียว) */
+.pill{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:1px 10px;font-size:12.5px;border:1px solid var(--line);white-space:nowrap;line-height:22px}
+.pill.ok{background:var(--grn-bg);border-color:#c8e3cf;color:var(--grn)}
+.pill.warn{background:var(--amb-bg);border-color:#efd7b5;color:var(--amb)}
+.pill.fix{background:var(--dg-bg);border-color:#f3c9c9;color:var(--dg);font-weight:700}
+.pill.run{border-style:dashed;color:var(--acc);border-color:var(--acc)}
+.pill.draft{border-style:dashed;color:var(--mut)}
+.pill.undone{background:var(--sf2);color:var(--ink2);text-decoration:line-through}
+.pill.solid{background:var(--ink);color:#fff;border-color:var(--ink)}
+/* ตาราง → การ์ดบนจอเล็ก */
+table.t{width:100%;border-collapse:collapse;font-size:13.5px}
+table.t th{text-align:left;font-weight:700;color:var(--ink2);font-size:12.5px;padding:8px 10px;border-bottom:1px solid var(--line);background:var(--sf2);white-space:nowrap}
+table.t td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top}
+table.t tr.fix td:first-child{box-shadow:inset 3px 0 0 var(--dg)}
+table.t tr.warn td:first-child{box-shadow:inset 3px 0 0 var(--amb)}
+table.t tr.skip td{color:var(--mut)}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.why{margin-top:3px;font-size:13px;color:var(--ink2)}
+.why.fix{color:var(--dg)} .why.warn{color:var(--amb)}
+.chk{display:flex;gap:8px;align-items:flex-start;font-size:13px;margin-top:6px}
+.chk .box{flex:none;width:20px;height:20px;border:1.5px solid var(--ink2);border-radius:4px;display:inline-flex;align-items:center;justify-content:center;font-size:13px;background:#fff;margin-top:1px}
+.chk .box.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.chk.big{font-size:14px;padding:12px;border:1.5px solid var(--ink);border-radius:10px;background:#fff}
+/* แบบฟอร์ม */
+.sel{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:40px;border:1px solid var(--line);border-radius:8px;padding:0 10px;background:#fff;font-size:13.5px;min-width:0}
+.sel::after{content:"▾";color:var(--mut)}
+.sel.req-miss{border-color:var(--dg);border-width:1.5px;color:var(--dg)}
+.sel.lock{background:var(--sf2);color:var(--mut)}
+.sel.lock::after{content:"🔒︎";font-size:11px}
+.inp{min-height:44px;border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:#fff;font-size:14px}
+.field label{display:block;font-size:13px;font-weight:700;margin-bottom:4px}
+.field .help{font-size:12.5px;color:var(--mut);margin-top:3px}
+/* อัปโหลด */
+.kinds{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.kind{border:1.5px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:2px;position:relative}
+.kind .k{font-weight:700}
+.kind .d{font-size:12.5px;color:var(--mut)}
+.kind.on{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)}
+.kind.on::after{content:"✓ เลือกแล้ว";position:absolute;top:10px;right:12px;font-size:12px;font-weight:700}
+.kind.off{border-style:dashed;color:var(--mut)}
+.kind .ord{font-size:12px;color:var(--ink2)}
+.drop{border:2px dashed var(--line);border-radius:14px;padding:28px 16px;text-align:center;background:var(--sf2);display:flex;flex-direction:column;align-items:center;gap:6px}
+.drop .big{font-size:16px;font-weight:700}
+.limits{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12.5px;color:var(--ink2);justify-content:center}
+.limits span::before{content:"• ";color:var(--mut)}
+/* สรุปผลตรวจ */
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.stat{border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+.stat .n{font-size:24px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.2}
+.stat .l{font-size:12.5px;color:var(--ink2)}
+.stat.fix{border-color:#f3c9c9;background:var(--dg-bg)} .stat.fix .n{color:var(--dg)}
+.stat.warn{border-color:#efd7b5;background:var(--amb-bg)} .stat.warn .n{color:var(--amb)}
+.stat.ok{border-color:#c8e3cf;background:var(--grn-bg)} .stat.ok .n{color:var(--grn)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg span{padding:8px 14px;font-size:13px;min-height:40px;display:inline-flex;align-items:center;white-space:nowrap}
+.seg span.on{background:var(--ink);color:#fff;font-weight:700}
+.bar{height:10px;border-radius:99px;background:var(--line);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--ink)}
+.sticky{position:relative;border-top:1px solid var(--line);padding-top:14px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+/* กล่องยืนยัน */
+.dlg-wrap{background:rgba(10,10,10,.35);padding:28px;display:flex;justify-content:center}
+.dlg{background:#fff;border-radius:14px;max-width:560px;width:100%;padding:20px;display:flex;flex-direction:column;gap:12px;box-shadow:0 10px 30px rgba(0,0,0,.18)}
+.dlg h3{font-size:18px}
+ul.list{padding-left:18px;font-size:13.5px;display:flex;flex-direction:column;gap:3px}
+.ann{font-size:12px;color:var(--acc);border:1px dashed var(--acc);border-radius:8px;padding:6px 10px;background:#fff}
+.ann code{font-size:11.5px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.sp{flex:1}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:13px}
+.kv dt{color:var(--mut)}
+.mobile-only{display:none}
+
+/* ══ จอเล็ก (390) ══ */
+@media (max-width:640px){
+  .doc{padding:12px;gap:26px}
+  .body{padding:14px 12px 20px;gap:14px}
+  .shell-top{padding:0 12px}
+  .shell-top .host{display:none}
+  .tnav{flex-wrap:wrap}
+  .tnav a{padding:0 10px}
+  .tnav .hide-m{display:none}
+  .ph h2{font-size:19px}
+  .ph .btns{width:100%}
+  .ph .btns .btn{flex:1 1 auto}
+  .grid2,.grid3,.side{grid-template-columns:minmax(0,1fr)}
+  .grid4,.stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kinds{grid-template-columns:minmax(0,1fr)}
+  .steps li{padding:8px 6px;font-size:0;justify-content:center;gap:0}
+  .steps li.on{font-size:12.5px;flex:3 1 0;gap:6px;justify-content:flex-start}
+  .steps li::before{font-size:12px}
+  table.t thead{display:none}
+  table.t,table.t tbody,table.t tr,table.t td{display:block;width:100%}
+  table.t tr{border:1px solid var(--line);border-radius:12px;margin-bottom:10px;padding:8px 12px;background:#fff}
+  table.t tr.fix{border-left:4px solid var(--dg)} table.t tr.warn{border-left:4px solid var(--amb)}
+  table.t tr.fix td:first-child,table.t tr.warn td:first-child{box-shadow:none}
+  table.t td{border:0;padding:3px 0}
+  table.t td[data-l]::before{content:attr(data-l);display:block;font-size:11.5px;color:var(--mut)}
+  table.t td.num{text-align:left}
+  .dlg-wrap{padding:10px}
+  .dlg{padding:16px}
+  .btn{white-space:normal;text-align:center}
+  .sticky .btns{width:100%}
+  .sticky .btns .btn{flex:1 1 100%}
+  .mobile-only{display:block}
+  .desk-only{display:none}
+}
+@media (max-width:640px){
+  table.t td[data-l]::before{display:inline;margin-right:6px}
+  table.t td.nl::before{display:none}
+  table.t td.il{display:inline-block;width:auto;margin-right:14px;vertical-align:middle}
+  table.t td:not([data-l]){padding-top:6px}
+}
+.side.set{grid-template-columns:240px minmax(0,1fr)}
+
+@media (max-width:640px){ .side.set{grid-template-columns:minmax(0,1fr)} }
+/* ══ ส่วนเพิ่มของ 12c ══ */
+code{font-size:12px;background:var(--sf2);border:1px solid var(--line);border-radius:4px;padding:0 4px;overflow-wrap:anywhere}
+.chip{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);border-radius:8px;padding:1px 8px;font-size:12.5px;white-space:nowrap;background:var(--sf2)}
+.chip.ink{background:var(--sf);border-color:var(--ink);font-weight:700}
+.chip.dg{background:var(--dg-bg);border-color:#f3c9c9;color:var(--dg);font-weight:700}
+.chip.prop{border-style:dashed;border-color:var(--acc);color:var(--acc);background:#fff}
+.chip.chg{border-color:var(--amb);color:var(--amb);background:var(--amb-bg)}
+.chip.new{border-color:var(--acc);color:#fff;background:var(--acc);font-weight:700}
+/* เวลาเตือนลูกค้า */
+.remind{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:13.5px;color:var(--ink2);padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--sf)}
+.remind .ic{flex:none;width:22px;height:22px;border-radius:50%;background:var(--sf2);border:1px solid var(--line);display:inline-flex;align-items:center;justify-content:center;font-size:12px}
+.remind.sent{border-color:#efd7b5;background:var(--amb-bg);color:var(--ink)}
+/* KPI ของใบรายชื่อ */
+.kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
+.kpi{border:1px solid var(--line);border-radius:12px;padding:10px 14px;display:flex;flex-direction:column;gap:1px}
+.kpi .l{font-size:12.5px;color:var(--ink2)} .kpi .n{font-size:21px;font-weight:700;line-height:1.3} .kpi .s{font-size:12.5px;color:var(--mut)}
+/* กลุ่มรถในใบรายชื่อ (อ่าน) */
+.mf{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#fff}
+.gh{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:10px 14px;background:var(--sf2);border-bottom:1px solid var(--line)}
+.gh + table, .gh + .rows{border-top:0}
+.mf .gh:not(:first-child){border-top:1px solid var(--line)}
+.gh .nm{font-weight:700;font-size:15px}
+.gh .rt{font-size:13px;color:var(--ink2)}
+.gh.over{background:var(--dg-bg);box-shadow:inset 4px 0 0 var(--dg)}
+.gh.self{background:#fff}
+.gh.un{background:var(--amb-bg);box-shadow:inset 4px 0 0 var(--amb)}
+.seat{font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}
+.seat.over{color:var(--dg)}
+.meter{display:inline-flex;align-items:center;gap:8px}
+.meter .bar{width:90px;height:8px}
+.meter.over .bar i{background:var(--dg)}
+table.mt{width:100%;border-collapse:collapse;font-size:13.5px}
+table.mt th{text-align:left;font-size:12.5px;color:var(--ink2);padding:7px 12px;border-bottom:1px solid var(--line);white-space:nowrap;font-weight:700}
+table.mt td{padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+table.mt tr:last-child td{border-bottom:0}
+table.mt td small{display:block;color:var(--mut);font-size:12.5px}
+table.mt td.tm{font-weight:700;font-variant-numeric:tabular-nums;width:72px}
+table.mt tr.end td{color:var(--ink2);background:#fff}
+@media (max-width:640px){
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  table.mt thead{display:none}
+  table.mt,table.mt tbody,table.mt tr,table.mt td{display:block;width:100%}
+  table.mt tr{padding:10px 12px;border-bottom:1px solid var(--line)}
+  table.mt tr:last-child{border-bottom:0}
+  table.mt td{border:0;padding:1px 0}
+  table.mt td.tm{width:auto;font-size:15px}
+  table.mt td[data-l]::before{content:attr(data-l) " ";color:var(--mut);font-size:12px}
+  .gh .sp{display:none}
+}
+/* ══ ตัวแก้ ══ */
+.ed{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:18px;align-items:start}
+.col{display:flex;flex-direction:column;gap:14px;min-width:0}
+.van{border:1.5px solid var(--line);border-radius:14px;background:#fff;overflow:hidden}
+.van.over{border-color:var(--dg)}
+.van .vh{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:12px 14px;border-bottom:1px solid var(--line);background:var(--sf2)}
+.van.over .vh{background:var(--dg-bg)}
+.van .vh .nm{font-size:16px;font-weight:700}
+.van .vh .dv{font-size:13.5px;color:var(--ink2)}
+.van .vend{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;padding:10px 14px;font-size:13.5px;color:var(--ink2);border-top:1px dashed var(--line);background:#fff}
+.van .warnline{padding:8px 14px;font-size:13px;color:var(--dg);font-weight:700;border-bottom:1px solid #f3c9c9;background:var(--dg-bg)}
+.stop{display:grid;grid-template-columns:34px 92px minmax(0,1.3fr) minmax(0,1fr) minmax(0,1.1fr) auto;gap:8px 10px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line)}
+.stop:last-of-type{border-bottom:0}
+.stop.hd{padding-top:8px;padding-bottom:6px;font-size:12px;font-weight:700;color:var(--ink2);background:#fff}
+.stop.chg{box-shadow:inset 4px 0 0 var(--amb)}
+.stop.added{box-shadow:inset 4px 0 0 var(--acc);background:#f7f9ff}
+.stop.gone{background:var(--sf2);color:var(--mut);text-decoration:line-through}
+.stop .no{width:28px;height:28px;border-radius:50%;background:var(--ink);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:13px;font-weight:700}
+.stop .who b{display:block}
+.stop .who span{font-size:12.5px;color:var(--ink2)}
+.stop .acts{display:flex;gap:6px}
+.ib{width:44px;height:44px;border-radius:10px;border:1px solid var(--line);background:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:16px;color:var(--ink)}
+.ib.dis{color:#c8c8c8;background:var(--sf2)}
+.in{display:flex;align-items:center;min-height:44px;border:1px solid var(--line);border-radius:8px;padding:0 10px;background:#fff;font-size:14px;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.in.t{font-variant-numeric:tabular-nums;font-weight:700;justify-content:space-between}
+.in.t::after{content:"🕒︎";font-size:12px;color:var(--mut);font-weight:400}
+.in.ph{color:var(--mut)}
+.in.prop{border-style:dashed;border-color:var(--acc);color:var(--acc)}
+.in.chg{border-color:var(--amb);background:var(--amb-bg)}
+.in.err{border-color:var(--dg);border-width:1.5px;background:var(--dg-bg)}
+.lbl-m{display:none}
+.fe{font-size:12.5px;color:var(--dg);margin-top:2px}
+.ftip{font-size:12px;color:var(--mut)}
+.uncard{border:1.5px solid #efd7b5;border-radius:14px;background:#fff;overflow:hidden}
+.uncard .uh{padding:12px 14px;background:var(--amb-bg);border-bottom:1px solid #efd7b5}
+.urow{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:10px 14px;border-bottom:1px solid var(--line)}
+.urow:last-child{border-bottom:0}
+.urow .who{flex:1 1 180px;min-width:0}
+.urow .who b{display:block}
+.urow .who span{font-size:12.5px;color:var(--ink2)}
+.selfcard{border:1.5px solid var(--line);border-radius:14px;background:#fff;overflow:hidden}
+.selfcard .sh{padding:12px 14px;background:var(--sf2);border-bottom:1px solid var(--line)}
+.addvan{border:1.5px dashed var(--line);border-radius:14px;padding:14px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;background:#fff}
+.savebar{position:sticky;bottom:0;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:12px 16px;border:1px solid var(--line);border-radius:14px;background:#fff;box-shadow:0 -6px 18px rgba(0,0,0,.06)}
+.savebar .msg{font-size:13.5px}
+.savebar .msg b{display:block}
+.edhead{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.edhead .t b{font-size:18px;display:block}
+.toast{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:12px;background:var(--ink);color:#fff;font-size:13.5px;max-width:560px}
+.toast b{display:block}
+/* กล่องเลือกปลายทาง */
+.dest{display:flex;flex-direction:column;gap:8px}
+.dopt{display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 14px;border:1.5px solid var(--line);border-radius:12px;background:#fff}
+.dopt .rd{flex:none;width:20px;height:20px;border-radius:50%;border:1.5px solid var(--ink2)}
+.dopt.on{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)}
+.dopt.on .rd{border:6px solid var(--ink)}
+.dopt.cur{background:var(--sf2);color:var(--mut)}
+.dopt .tx{flex:1;min-width:0}
+.dopt .tx b{display:block}
+.dopt .tx span{font-size:12.5px;color:var(--ink2)}
+.dopt .after{font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+.dopt .after.over{color:var(--dg);font-weight:700}
+.dlg .ft{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;border-top:1px solid var(--line);padding-top:12px}
+.dlg .hd{display:flex;align-items:flex-start;gap:8px}
+.dlg .hd .x{margin-left:auto}
+.fgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.fgrid .full{grid-column:1/-1}
+/* ฉากเคียงกัน */
+.pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}
+.ro{opacity:.75}
+.lockbar{display:flex;gap:10px;align-items:center;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:var(--sf2);font-size:13.5px}
+.empty{border:1.5px dashed var(--line);border-radius:14px;padding:28px 18px;text-align:center;display:flex;flex-direction:column;gap:8px;align-items:center;background:#fff}
+.empty .big{font-size:17px;font-weight:700}
+@media (max-width:640px){
+  .ed,.pair{grid-template-columns:minmax(0,1fr)}
+  .ed .side-un{order:-1}
+  .stop{grid-template-columns:34px minmax(0,1fr) minmax(0,1fr);grid-template-areas:"no who who" "tm pl pl" "nt nt nt" "ac ac ac";padding:12px}
+  .stop.hd{display:none}
+  .stop .no{grid-area:no}
+  .stop .who{grid-area:who}
+  .stop .c-tm{grid-area:tm;grid-column:1/2}
+  .stop .c-tm{grid-column:1/3}
+  .stop{grid-template-areas:"no who who" "tm tm pl" "nt nt nt" "ac ac ac"}
+  .stop .c-tm{grid-area:tm}
+  .stop .c-pl{grid-area:pl}
+  .stop .c-nt{grid-area:nt}
+  .stop .acts{grid-area:ac;display:grid;grid-template-columns:44px 44px minmax(0,1fr);gap:8px}
+  .lbl-m{display:block;font-size:11.5px;color:var(--mut);margin-bottom:2px}
+  .van .vh .sp{display:none}
+  .van .vh .btns{width:100%}
+  .van .vh .btns .btn{flex:1 1 0}
+  .savebar{border-radius:14px 14px 0 0}
+  .savebar .btns{width:100%}
+  .savebar .btns .btn{flex:1 1 0}
+  .urow .btn{flex:1 1 100%}
+  .fgrid{grid-template-columns:minmax(0,1fr)}
+  .dlg-wrap.sheet{padding:40px 0 0;align-items:flex-end}
+  .dlg-wrap.sheet .dlg{border-radius:16px 16px 0 0;max-width:none}
+  .dlg .ft .btn{flex:1 1 0}
+  .dopt .after{font-size:12.5px}
+  .edhead .btns{width:100%}
+  .edhead .btns .btn{flex:1 1 auto}
+}
+/* ══ ใบคนขับ A4 ══ */
+.paper-stage{background:#d9dbe0;padding:28px;display:flex;justify-content:center}
+.a4{width:794px;min-height:1123px;background:#fff;padding:48px 52px;box-shadow:0 4px 20px rgba(0,0,0,.18);display:flex;flex-direction:column;gap:16px;font-size:14px}
+.a4 .top{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;border-bottom:2px solid var(--ink);padding-bottom:12px}
+.a4 h1{font-size:22px;line-height:1.3}
+.a4 .meta{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;border:1px solid var(--ink);border-radius:8px;padding:10px 12px}
+.a4 .meta div span{display:block;font-size:11.5px;color:var(--ink2)}
+.a4 .meta div b{font-size:15px}
+table.ds{width:100%;border-collapse:collapse;font-size:14px}
+table.ds th{text-align:left;border-bottom:1.5px solid var(--ink);padding:6px 8px;font-size:12.5px}
+table.ds td{border-bottom:1px solid #bbb;padding:10px 8px;vertical-align:top}
+table.ds td.no{font-weight:700;width:32px}
+table.ds td.tm{font-weight:700;font-size:16px;width:64px;font-variant-numeric:tabular-nums}
+table.ds td small{display:block;color:var(--ink2);font-size:12.5px}
+table.ds td.ck{width:84px;text-align:center}
+table.ds .box{display:inline-block;width:22px;height:22px;border:1.5px solid var(--ink);border-radius:4px}
+table.ds tr.end td{border-bottom:0;border-top:1.5px solid var(--ink);background:var(--sf2)}
+.a4 .foot{margin-top:auto;font-size:11.5px;color:var(--ink2);border-top:1px solid var(--line);padding-top:8px;display:flex;justify-content:space-between;gap:12px}
+.pv-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--line);background:#fff}
+@media (max-width:640px){
+  .paper-stage{padding:10px}
+  .a4{width:100%;min-height:0;padding:16px 14px;gap:12px}
+  .a4 .top{flex-direction:column;gap:6px}
+  .a4 .meta{grid-template-columns:repeat(2,minmax(0,1fr))}
+  table.ds thead{display:none}
+  table.ds,table.ds tbody,table.ds tr,table.ds td{display:block;width:100%}
+  table.ds tr{display:grid;grid-template-columns:30px 58px minmax(0,1fr) 44px;gap:2px 8px;padding:10px 0;border-bottom:1px solid #bbb}
+  table.ds td{border:0;padding:0}
+  table.ds td.no{grid-row:1/3}
+  table.ds td.tm{grid-row:1/3;width:auto}
+  table.ds td.pl{grid-column:3}
+  table.ds td.bk{grid-column:3}
+  table.ds td.px{grid-column:3}
+  table.ds td.ck{grid-column:4;grid-row:1/3;width:auto}
+  table.ds tr.end{grid-template-columns:30px 58px minmax(0,1fr);padding:10px 6px}
+  .a4 .foot{flex-direction:column}
+  .pv-bar .btns{width:100%}
+  .pv-bar .btns .btn{flex:1 1 0}
+}
+@media print{ .noprint{display:none} }
+@media (max-width:640px){ .btn.sm{min-height:44px} }
+.ed{grid-template-areas:"vans un" "vans self" "vans add" "vans rest";grid-template-rows:auto auto auto 1fr}
+.ed .c-vans{grid-area:vans} .ed .c-un{grid-area:un} .ed .c-self{grid-area:self} .ed .c-add{grid-area:add}
+.srow{display:flex;flex-direction:column;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line)}
+.srow:last-child{border-bottom:0}
+.srow .who b{display:block} .srow .who span{font-size:12.5px;color:var(--ink2)}
+.stop .who span.chip.new{color:#fff}
+.stop .who span.chip.prop{color:var(--acc)} .stop .who span.chip.chg{color:var(--amb)}
+.remind{flex-wrap:nowrap;align-items:flex-start}
+table.mt{table-layout:fixed}
+table.mt td:nth-child(1),table.mt th:nth-child(1){width:76px}
+table.mt td:nth-child(2),table.mt th:nth-child(2){width:19%}
+table.mt td:nth-child(3),table.mt th:nth-child(3){width:19%}
+table.mt td:nth-child(4),table.mt th:nth-child(4){width:12%}
+table.mt td:nth-child(5),table.mt th:nth-child(5){width:12%}
+table.mt td:nth-child(7),table.mt th:nth-child(7){width:12%}
+@media (max-width:640px){
+  .ed{grid-template-areas:"un" "vans" "self" "add";grid-template-rows:none}
+  table.mt td:nth-child(n){width:100%}
+}
+@media (max-width:640px){ .stop{grid-template-columns:34px 84px minmax(0,1fr)} }
+@media (max-width:640px){ .dlg .ft .sp{display:none} .dlg .ft .btn.dg{flex:1 1 100%;order:3} }
+.a4 .top .tr{text-align:right}
+@media (max-width:640px){
+  .a4 .top .tr{text-align:left}
+  table.ds tr.end{border-top:1.5px solid var(--ink);background:var(--sf2);border-bottom:0}
+  table.ds tr.end td{border-top:0;background:transparent}
+}
+
+</style></head>
+<body>
+<div class="doc">
+<div class="doc-h">
+  <h1>12c · จัดรถรับส่ง — สถานะและข้อผิดพลาด (T1.4b รอบ b)</h1>
+  <p>ข้อมูลเดียวกับไฟล์ 12c-runs-editor: รอบ ส. 19 ธ.ค. 2569 ออก 08:00 · รถตู้ 1 (พี่ชัย · 10 ที่) ป่าตอง 4 → กะรน 2 → กะตะ 3 · รถตู้ 2 (พี่หนุ่ม · 10 ที่) กมลา 2 → ฉลอง 3 · มาเอง 3 · ใหม่ยังไม่จัด Mika 2 · แผนครั้งที่ 3 · แต่ละฉากตัดเฉพาะส่วนที่เปลี่ยน · ทุกข้อผิดพลาด "ที่คุณแก้ยังอยู่บนจอ" ยกเว้นที่บอกไว้</p>
+</div>
+
+<!-- F เกินที่นั่ง -->
+<section>
+<div class="scene-cap">F · เกินที่นั่ง (เตือน ไม่ห้าม) <span>— ย้าย Anna (กมลา 2 คน) เข้ารถตู้ 1 ⇒ 11/10 · ขณะแก้: หัวคันสีแดง + บรรทัดเตือน · บันทึกได้ ⇒ <code>warnings.SEAT_OVER</code> · ใบรายชื่อหัวกลุ่มแดง (มีแล้ว <code>overSeats</code>) · รถที่ไม่ได้ตั้งจำนวนที่นั่งไม่เตือนและไม่มีแถบ</span></div>
+<div class="scene"><div class="body">
+<div class="pair">
+  <div class="col">
+    <div class="van over" data-testid="trips-runs-run-r1" data-over="true">
+      <div class="vh"><span class="nm">🚐︎ รถตู้ 1</span><span class="dv">คนขับ: <b>พี่ชัย</b></span><span class="sp"></span><span class="meter over"><span class="bar"><i style="width:100%"></i></span><span class="seat over">11/10 ที่นั่ง</span></span></div>
+      <div class="warnline" role="status">เกินที่นั่ง 1 คน — บันทึกได้ แต่ต้องหาที่นั่งเพิ่ม หรือย้ายบางการจองไปคันอื่น</div>
+      <div class="stop added"><span class="no">1</span><div class="c-tm"><span class="lbl-m">เวลารับ</span><div class="in t">06:15</div></div><div class="c-pl"><span class="lbl-m">จุดรับ</span><div class="in">กมลา บีช โฮเทล</div></div><div class="c-nt"><span class="lbl-m">หมายเหตุจุดรับ</span><div class="in">ล็อบบี้</div></div><div class="who"><b>Anna Schmidt</b><span>2 ผู้ใหญ่ · <span class="chip chg">ย้ายมา</span></span></div><div class="acts"><span class="ib dis">↑</span><span class="ib">↓</span><a class="btn sm">ย้ายไป…</a></div></div>
+      <div class="vend">+ อีก 3 จุด (ป่าตอง · กะรน · กะตะ) · ปลายทาง <b>ท่าเรืออ่าวฉลอง 07:50</b></div>
+    </div>
+  </div>
+  <div class="col">
+    <p class="xs mut">หลังบันทึก ⇒</p>
+    <div class="toast" data-testid="trips-runs-saved"><span>✓</span><span><b>บันทึกแผนรถแล้ว (ครั้งที่ 4)</b>รถตู้ 1 เกินที่นั่ง 11/10 — ตรวจอีกครั้งก่อนออกรถ</span></div>
+    <p class="xs mut">ใบรายชื่อ ⇒</p>
+    <div class="mf"><div class="gh over"><span class="nm">🚐︎ รถตู้ 1</span><span class="rt">คนขับ: พี่ชัย · 11 คน</span><span class="sp"></span><span class="meter over"><span class="bar"><i style="width:100%"></i></span><span class="seat over">ที่นั่ง 11/10 · เกินที่นั่งของรถ</span></span></div></div>
+  </div>
+</div>
+</div></div>
+</section>
+
+<!-- G รถชนรอบอื่น -->
+<section>
+<div class="scene-cap">G · รถติดรอบอื่นช่วงเวลาเดียวกัน <span>— เพิ่มรถตู้ 3 แล้วบันทึก ⇒ <code>RESOURCE_CLASH</code> · ไม่มีอะไรถูกบันทึก (ทั้งแผน) · ใช้ข้อความรูปเดียวกับกล่องเปลี่ยนเรือ/รถ/ไกด์ของหน้ารอบ (<code>departures.resourceDialog.clash</code>) ⇒ ต้องการรายละเอียดรอบที่ชนจากบริการ</span></div>
+<div class="scene"><div class="body">
+<div class="note err" role="alert" data-testid="trips-runs-error" data-code="RESOURCE_CLASH"><b>บันทึกไม่ได้ — รถตู้ 3 ติดรอบอื่นในช่วงเวลาเดียวกัน</b>ติดรอบ ส. 19 ธ.ค. · เกาะพีพี สปีดโบ๊ท · 07:30 — เลือกคันอื่น หรือเอารถตู้ 3 ออกจากรอบนั้นก่อน · ที่คุณแก้ยังอยู่ ยังไม่ได้บันทึก</div>
+<div class="van over">
+  <div class="vh"><span class="nm">🚐︎ รถตู้ 3</span><span class="chip dg">ติดรอบอื่น</span><span class="dv">คนขับ: <b>พี่เอก</b></span><span class="sp"></span><span class="meter"><span class="bar"><i style="width:17%"></i></span><span class="seat">2/12 ที่นั่ง</span></span>
+    <div class="btns"><a class="btn sm">ตั้งค่ารถ</a><a class="btn sm dg">เอารถออก</a></div></div>
+  <div class="vend">Mika Tanaka · 2 คน · 06:45 ป่าตอง ซีวิว</div>
+</div>
+</div></div>
+</section>
+
+<!-- H แผนถูกคนอื่นแก้ -->
+<section>
+<div class="scene-cap">H · แผนถูกคนอื่นแก้ระหว่างทาง <span>— บันทึกด้วยครั้งที่ 3 แต่ฐานเป็นครั้งที่ 4 แล้ว ⇒ <code>STALE</code> · ไม่รวมให้อัตโนมัติ · บอกสิ่งที่ผู้ใช้แก้ (จอรู้เองจากร่าง) เพื่อทำซ้ำหลังโหลดใหม่</span></div>
+<div class="scene">
+<div class="dlg-wrap sheet">
+<div class="dlg" role="alertdialog" data-testid="trips-runs-stale">
+  <h3>มีคนอื่นแก้แผนรถนี้ก่อนคุณ</h3>
+  <p class="sm">แผนรถถูกบันทึกใหม่ระหว่างที่คุณแก้ ที่คุณแก้จึง<b>ยังไม่ได้บันทึก</b> — โหลดแผนล่าสุด แล้วแก้ซ้ำตามรายการนี้</p>
+  <div class="card" style="padding:12px 14px"><h4>ที่คุณแก้ (2 จุด)</h4>
+    <ul class="list"><li>เวลารับ Jonas Weber 07:10 → 07:05</li><li>Mika Tanaka → รถตู้ 2 · 06:45 ป่าตอง ซีวิว</li></ul></div>
+  <div class="ft"><a class="btn" data-testid="trips-runs-stale-close">ปิด (ดูร่างต่อ)</a><a class="btn pri" data-testid="trips-runs-reload">โหลดแผนล่าสุด</a></div>
+</div>
+</div>
+</div>
+</section>
+
+<!-- I การจองถูกยกเลิก/ย้ายรอบ -->
+<section>
+<div class="scene-cap">I · การจองถูกยกเลิก/ย้ายรอบ <span>— ซ้าย: เปิดตัวแก้ตอนมีจุดค้างอยู่แล้ว (ตัวโหลดส่งใน <code>stale</code> ไม่อยู่ในรถ · มติ MJ-2) · ขวา: การจองถูกยกเลิกระหว่างที่แก้ ⇒ บันทึกผ่าน + <code>DROPPED_STALE: 1</code> · ไม่กักการบันทึก</span></div>
+<div class="scene"><div class="body">
+<div class="pair">
+  <div class="note warn" data-testid="trips-runs-stale-note"><b>รถตู้ 1 มี 1 จุดรับของการจองที่ถูกยกเลิกหรือย้ายรอบไปแล้ว</b>จุดนี้ไม่แสดงในรถแล้ว และจะถูกล้างออกจากแผนเมื่อกดบันทึก — ใบคนขับไม่มีจุดนี้
+    <div class="btns" style="margin-top:8px"><a class="btn sm" data-testid="trips-runs-stale-clear">ล้างตอนนี้</a></div></div>
+  <div class="col">
+    <p class="xs mut">หลังบันทึก ⇒</p>
+    <div class="toast" data-testid="trips-runs-saved"><span>✓</span><span><b>บันทึกแผนรถแล้ว (ครั้งที่ 4)</b>นำออกจากแผน 1 การจอง เพราะถูกยกเลิกหรือย้ายรอบระหว่างที่คุณแก้ — รถตู้ 1 เหลือ 7 คน</span></div>
+  </div>
+</div>
+</div></div>
+</section>
+
+<!-- J หลังข้อความเตือนออก -->
+<section>
+<div class="scene-cap">J · แก้หลังข้อความเตือนลูกค้าออกแล้ว (<code>AFTER_REMINDER</code>) <span>— ดู ณ ศ. 18 ธ.ค. 19:40 · แถบเวลาเตือนเปลี่ยนเป็น "ส่งแล้ว" ตั้งแต่เปิดตัวแก้ · หลังบันทึก: กล่องรายชื่อการจองที่เวลา/จุดเปลี่ยน (เทียบร่างกับแผนเดิมฝั่งจอ · บริการคืนแค่จำนวน) · ระบบไม่ส่งข้อความใหม่ให้ (มติ B5)</span></div>
+<div class="scene"><div class="body">
+<div class="remind sent" data-testid="trips-runs-reminder" data-started="true"><span class="ic">✉︎</span><span><b>ส่งเวลารับให้ลูกค้าแล้ว เมื่อ ศ. 18 ธ.ค. 17:00</b> — ถ้าแก้เวลาหรือจุดรับตอนนี้ ลูกค้าจะไม่ได้ข้อความใหม่ ต้องแจ้งลูกค้าเอง</span></div>
+<div class="dlg-wrap sheet">
+<div class="dlg" role="alertdialog" data-testid="trips-runs-after-reminder">
+  <h3>บันทึกแล้ว — ต้องแจ้งลูกค้า 2 รายเอง</h3>
+  <p class="sm">ลูกค้าได้เวลารับเดิมไปแล้วตอน 17:00 · ระบบ<b>ไม่ส่ง</b>ข้อความใหม่ให้</p>
+  <table class="t">
+    <thead><tr><th>ผู้จอง</th><th>ลูกค้าได้รับ</th><th>เวลาใหม่</th></tr></thead>
+    <tbody>
+      <tr><td class="nl" data-l="ผู้จอง"><b>Jonas Weber</b> · 2 คน</td><td data-l="ลูกค้าได้รับ:">07:10 กะรน ซี แซนด์</td><td data-l="เวลาใหม่:"><b>07:05</b> กะรน ซี แซนด์</td></tr>
+      <tr><td class="nl" data-l="ผู้จอง"><b>Mika Tanaka</b> · 2 คน</td><td data-l="ลูกค้าได้รับ:">"ร้านจะแจ้งเวลารับ"</td><td data-l="เวลาใหม่:"><b>06:45</b> ป่าตอง ซีวิว · รถตู้ 2</td></tr>
+    </tbody>
+  </table>
+  <p class="xs mut">ช่องทางติดต่อของแต่ละการจองอยู่ในใบรายชื่อ</p>
+  <div class="ft"><a class="btn" data-testid="trips-runs-after-copy">คัดลอกรายการ</a><a class="btn pri">ไปใบรายชื่อ</a></div>
+</div>
+</div>
+</div></div>
+</section>
+
+<!-- K รอบถูกยกเลิก -->
+<section>
+<div class="scene-cap">K · รอบถูกยกเลิก <span>— ใบรายชื่อ: ปุ่มจัดรถปิด + แถบอ่านอย่างเดียว · ถ้ารอบถูกยกเลิกระหว่างที่แก้ ⇒ บันทึกได้ <code>BAD_STATE</code></span></div>
+<div class="scene"><div class="body">
+<div class="row"><b style="font-size:18px">ใบรายชื่อ · เกาะราชาใหญ่ เดย์ทริป</b><span class="pill fix">ยกเลิกแล้ว</span></div>
+<div class="row"><a class="btn pri">พิมพ์</a><a class="btn">ส่งออก CSV</a><a class="btn dis" data-testid="trips-mf-runs-edit" aria-disabled="true">🚐︎ จัดรถ</a></div>
+<div class="lockbar" data-testid="trips-mf-runs-locked">🔒︎ รอบนี้ถูกยกเลิกแล้ว — แผนรถดูได้อย่างเดียว แก้ไม่ได้</div>
+<div class="note err" role="alert" data-code="BAD_STATE"><b>บันทึกไม่ได้ — รอบนี้เพิ่งถูกยกเลิก</b>มีคนยกเลิกรอบระหว่างที่คุณแก้ แผนรถไม่ถูกเปลี่ยน · รถถูกปลดจากรอบแล้ว</div>
+</div></div>
+</section>
+
+<!-- L ไม่มีรถในร้าน -->
+<section>
+<div class="scene-cap">L · ร้านยังไม่มีรถ / รถถูกปลดหรือปิดใช้ <span>— ซ้าย: <code>vans</code> ว่าง ⇒ ยังตั้ง "มาเอง" ได้ · ขวา: รถในแผนไม่ได้ผูกกับรอบแล้ว (มติ B8 · บันทึกครั้งหน้าผูกให้ใหม่) และรถถูกปิดใช้ (<code>RESOURCE_KIND</code>/ปิดใช้ ⇒ ต้องเอาออกก่อนบันทึก)</span></div>
+<div class="scene"><div class="body">
+<div class="pair">
+  <div class="empty" data-testid="trips-runs-no-vans">
+    <span class="big">ร้านยังไม่มีรถในระบบ</span>
+    <span class="sm ink2">เพิ่มรถตู้ของร้านก่อน แล้วกลับมาจัดรถ — ระหว่างนี้ใช้ "ย้ายไป… → มาเอง" กับการจองที่ลูกค้ามาเองได้</span>
+    <a class="btn pri" data-testid="trips-runs-add-vehicle-link">ไปเพิ่มรถของร้าน</a>
+  </div>
+  <div class="col">
+    <div class="note warn"><b>รถตู้ 2 ไม่ได้ผูกกับรอบนี้แล้ว</b>มีคนปลดรถที่หน้ารอบ · กดบันทึก ระบบจะผูกให้ใหม่ (ถ้าไม่ติดรอบอื่น) หรือเอารถออกจากแผน</div>
+    <div class="note err"><b>รถตู้ 1 ถูกปิดใช้งาน</b>ย้ายผู้โดยสาร 9 คนไปคันอื่น แล้วเอารถออกจากแผนก่อนบันทึก</div>
+  </div>
+</div>
+</div></div>
+</section>
+
+<!-- M ไม่มีสิทธิ์ -->
+<section>
+<div class="scene-cap">M · ผู้ไม่มีสิทธิ์แก้รอบ <span>— มีสิทธิ์ดูใบรายชื่อ (ดูรอบ + ดูผู้เดินทาง) แต่ไม่มี <code>trips.departure.edit</code> ⇒ เห็นแผนรถ + พิมพ์ใบคนขับได้ · ปุ่มจัดรถปิดพร้อมเหตุผล · เปิดลิงก์ <code>?edit=runs</code> ตรง ⇒ กลับมุมอ่าน</span></div>
+<div class="scene"><div class="body">
+<div class="row"><a class="btn pri">พิมพ์</a><a class="btn">ส่งออก CSV</a><a class="btn dis" aria-disabled="true">🚐︎ จัดรถ</a></div>
+<div class="lockbar" data-testid="trips-mf-runs-noperm">🔒︎ ดูได้อย่างเดียว — การจัดรถต้องมีสิทธิ์ "แก้รอบเดินทาง" ขอจากเจ้าของร้าน</div>
+<div class="mf"><div class="gh"><span class="nm">🚐︎ รถตู้ 1</span><span class="rt">คนขับ: พี่ชัย · 9 คน</span><span class="sp"></span><span class="seat">ที่นั่ง 9/10</span><a class="btn sm">🖨︎ ใบคนขับ</a></div></div>
+</div></div>
+</section>
+
+<!-- N ว่าง -->
+<section>
+<div class="scene-cap">N · ยังไม่เคยจัดรถ <span>— ใบรายชื่อ: ทุกคนอยู่ "ยังไม่จัดรถ" (ไม่ขึ้นแถบ "การจองใหม่" เพราะยังไม่มีแผน) · ตัวแก้: ยังไม่มีรถ + รายการยังไม่จัดครบ 8 การจอง · version 0</span></div>
+<div class="scene"><div class="body">
+<div class="pair">
+  <div class="empty" data-testid="trips-mf-runs-empty">
+    <span class="big">ยังไม่ได้จัดรถสำหรับรอบนี้</span>
+    <span class="sm ink2">19 คน 8 การจอง ยังไม่มีเวลารับ · ลูกค้าจะได้ข้อความ "ร้านจะแจ้งเวลารับ" ตอน 17:00 ถ้ายังไม่จัด</span>
+    <a class="btn pri">🚐︎ เริ่มจัดรถ</a>
+  </div>
+  <div class="col">
+    <div class="addvan"><span><b>ยังไม่มีรถในแผน</b><br><span class="sm ink2">เพิ่มรถก่อน แล้วใส่การจองทีละรายการ</span></span><a class="btn pri">+ เพิ่มรถ</a></div>
+    <div class="uncard">
+      <div class="uh"><b>⚠︎ ยังไม่จัดรถ · 8 การจอง 19 คน</b></div>
+      <div class="urow"><div class="who"><b>Anna Schmidt · 2 ผู้ใหญ่</b><span>กมลา บีช โฮเทล · นอกเขต</span></div><a class="btn">ใส่รถ / มาเอง…</a></div>
+      <div class="urow"><div class="who"><b>สมชาย ใจดี · 4 ผู้ใหญ่</b><span>ป่าตอง เมอร์ลิน · ในเขต</span></div><a class="btn">ใส่รถ / มาเอง…</a></div>
+      <div class="urow"><div class="who"><span>+ อีก 6 การจอง</span></div></div>
+    </div>
+  </div>
+</div>
+</div></div>
+</section>
+
+<!-- O ช่องกรอกผิด + กำลังบันทึก + ออกโดยไม่บันทึก -->
+<section>
+<div class="scene-cap">O · ช่องกรอกผิด · กำลังบันทึก · ออกโดยไม่บันทึก <span>— ตรวจบนจอก่อนส่ง (บริการตรวจซ้ำ <code>INVALID_INPUT</code>) · เวลารับต้องก่อนเวลาออก 08:00 และเป็นเช้าวันเดินทาง (ไม่รับเวลาข้ามวัน) · จุดรับต้องมี · ชื่อคนขับ ≤ 60</span></div>
+<div class="scene"><div class="body">
+<div class="van">
+  <div class="stop"><span class="no">2</span><div class="c-tm"><span class="lbl-m">เวลารับ</span><div class="in t err">08:10</div><div class="fe">ต้องก่อนเวลาออก 08:00</div></div><div class="c-pl"><span class="lbl-m">จุดรับ</span><div class="in err ph">ใส่จุดรับ</div><div class="fe">ใส่จุดรับ</div></div><div class="c-nt"><span class="lbl-m">หมายเหตุจุดรับ</span><div class="in">หน้าโรงแรม</div></div><div class="who"><b>Jonas Weber</b><span>2 ผู้ใหญ่</span></div><div class="acts"><span class="ib">↑</span><span class="ib">↓</span><a class="btn sm">ย้ายไป…</a></div></div>
+  <div class="stop"><span class="no">3</span><div class="c-tm"><span class="lbl-m">เวลารับ</span><div class="in t err">23:40</div><div class="fe">ใส่เวลาเช้าวันเดินทาง (ไม่รับเวลาของคืนก่อน)</div></div><div class="c-pl"><span class="lbl-m">จุดรับ</span><div class="in">กะตะ บีช รีสอร์ต</div></div><div class="c-nt"><span class="lbl-m">หมายเหตุจุดรับ</span><div class="in">ล็อบบี้</div></div><div class="who"><b>ภัทรา สายใจ</b><span>2 ผู้ใหญ่ 1 เด็ก</span></div><div class="acts"><span class="ib">↑</span><span class="ib dis">↓</span><a class="btn sm">ย้ายไป…</a></div></div>
+</div>
+<div class="savebar"><div class="msg"><b style="color:var(--dg)">แก้ 3 ช่องที่ขึ้นสีแดงก่อนบันทึก</b><span class="ink2">รถตู้ 1 จุดที่ 2–3</span></div><div class="btns"><a class="btn">ยกเลิกที่แก้</a><a class="btn dis" aria-disabled="true">บันทึกแผนรถ</a></div></div>
+<div class="pair">
+  <div class="savebar" style="position:relative"><div class="msg"><b>กำลังบันทึก…</b><span class="ink2">อย่าปิดหน้านี้</span></div><div class="btns"><a class="btn dis">ยกเลิกที่แก้</a><a class="btn dis" data-testid="trips-runs-save" aria-busy="true">กำลังบันทึก…</a></div></div>
+  <div class="dlg" role="alertdialog" style="max-width:none;box-shadow:none;border:1px solid var(--line)"><h3>ออกโดยไม่บันทึก?</h3><p class="sm">ที่แก้ 2 จุดจะหายไป แผนรถยังเป็นแบบเดิม (ครั้งที่ 3)</p><div class="ft"><a class="btn">อยู่ต่อ</a><a class="btn dg">ออกโดยไม่บันทึก</a></div></div>
+</div>
+</div></div>
+</section>
+</div>
+
+</body></html>
