@@ -772,3 +772,25 @@ export type { Plan as VesselPlan, PlanDeck, PlanCabin, PlanBerth, PlanCabinType,
 export { vesselDeckCanvasSchema, vesselDeckAreasSchema, vesselCabinLayoutSchema, vesselCabinFeaturesSchema } from "./json-schemas";
 export type { VesselDeckCanvas, VesselDeckAreas, VesselCabinLayout, VesselCabinFeatures } from "./json-schemas";
 // ◂ TRIPS L1.1
+// TRIPS L1.2 ▸ บริการเรือ Liveaboard + ผังเรือ รอบ a1 (ใบสั่ง ledger/trips-briefs/L1.2.md · มติรอบ 1–2 · สัญญาชื่อ qc-trips-l1.2a1): เรือ · ประเภทเคบิน · หน้าตาเคบิน ·
+//   ร่าง/แม่แบบ/บันทึก/ทิ้ง · เผยแพร่เมื่อไม่มีรอบให้ย้าย (มีรอบ ⇒ REPOINT_NOT_READY · a2 = ตัวตรวจผลกระทบ/ย้ายรอบ/เลิกใช้) ◂
+export {
+  listVessels,
+  getVessel,
+  createVessel,
+  updateVessel,
+  setVesselStatus,
+  copyVessel,
+  listCabinTypes,
+  createCabinType,
+  updateCabinType,
+  setCabinTypeStatus,
+  updateCabinProfile,
+  VESSEL_PERM,
+} from "./liveaboard/vessel";
+export type { VesselDTO, VesselListItem, VesselVersionDTO, CabinTypeDTO } from "./liveaboard/vessel";
+export { loadDeckPlanVM, openDraft, saveDraft, applyTemplate, discardDraft, publishVersion } from "./liveaboard/deckplan";
+export type { DeckPlanVM } from "./liveaboard/deckplan";
+export { VESSEL_ERROR_CODES, VESSEL_MESSAGES, TEMPLATE_SIZES, mapDbError as mapVesselDbError } from "./liveaboard/deckplan-core";
+export type { VesselErrorCode, VesselFail, PlanPayload as VesselPlanPayload } from "./liveaboard/deckplan-core";
+// ◂ TRIPS L1.2

@@ -1,0 +1,444 @@
+// ─────────────────────────────────────────────────────────────
+// trips/liveaboard/deckplan-core.ts — ตัวคิดบริสุทธิ์ของบริการเรือ/ผังเรือ · RUN TRIPS L1.2 a1 (ใบ §2 · มติผู้คุม รอบ 1–2 · สัญญาชื่อ SN-1…SN-11 ของ qc-trips-l1.2a1)
+//   รหัส/ข้อความผิดพลาด · zod อินพุต (strict ทุกตัว) · แม่แบบ 6/8/10/12 · รูปผังที่ส่งให้ saveDraft (OC-2) · ข้อผิดที่บล็อกบันทึก vs บล็อกเผยแพร่
+//   · ตัวแปลงข้อผิดฐาน mapDbError (OC-3) · hash ของคำขอ (คีย์กันซ้ำ)
+// 🔴 pure ล้วน: ไม่ import ฐาน/เครือข่าย/โมดูลแอป (นอกจาก zod · schema JSON เดิม · plan-core)
+// ─────────────────────────────────────────────────────────────
+import { z } from "zod";
+import { vesselCabinFeaturesSchema, vesselCabinLayoutSchema, vesselDeckAreasSchema, vesselDeckCanvasSchema } from "../json-schemas";
+import { berthSortKey, type PlanIssue, type PlanIssueCode } from "./plan-core";
+
+// ═══════════════════════ รหัสผิดพลาด (ใบ §2.3 รหัสรวม · SN-6) ═══════════════════════
+export const VESSEL_ERROR_CODES = [
+  "INVALID_INPUT",
+  "NOT_FOUND",
+  "UNIT_NOT_TRIPS",
+  "FORBIDDEN",
+  "STALE",
+  "IDEMPOTENCY_MISMATCH",
+  "BUSY",
+  "DUPLICATE_CODE",
+  "PLAN_INVALID",
+  "PLAN_LOCKED",
+  "NOT_DRAFT",
+  "DRAFT_NOT_EMPTY",
+  "EFFECTIVE_IN_PAST",
+  "EFFECTIVE_NOT_AFTER",
+  "REPOINT_NOT_READY",
+  "VESSEL_IN_USE",
+  "VESSEL_ARCHIVED",
+  "OVER_MAX_GUESTS",
+  "RESOURCE_INVALID",
+  "RESOURCE_TAKEN",
+  "FILE_INVALID",
+  "CABIN_TYPE_IN_USE",
+  "CABIN_TYPE_OTHER_VESSEL",
+  "IN_USE",
+] as const;
+export type VesselErrorCode = (typeof VESSEL_ERROR_CODES)[number];
+export type VesselFail = { ok: false; code: VesselErrorCode; message: string; details?: Record<string, unknown> };
+
+export const VESSEL_MESSAGES: Record<VesselErrorCode, string> = {
+  INVALID_INPUT: "ข้อมูลไม่ถูกต้อง",
+  NOT_FOUND: "ไม่พบรายการ",
+  UNIT_NOT_TRIPS: "หน่วยนี้ไม่ใช่หน่วยทัวร์",
+  FORBIDDEN: "ไม่มีสิทธิ์ทำรายการนี้",
+  STALE: "มีคนแก้รายการนี้ไปก่อนแล้ว — โหลดใหม่แล้วลองอีกครั้ง",
+  IDEMPOTENCY_MISMATCH: "คำขอนี้ใช้รหัสกันซ้ำเดิมแต่เนื้อหาต่างไป — ส่งใหม่ด้วยรหัสใหม่",
+  BUSY: "ระบบกำลังทำรายการเดียวกันอยู่ ลองใหม่อีกครั้ง",
+  DUPLICATE_CODE: "รหัสนี้ถูกใช้แล้ว",
+  PLAN_INVALID: "ผังเรือยังมีข้อผิดพลาด — แก้ตามรายการแล้วลองอีกครั้ง",
+  PLAN_LOCKED: "ผังที่เผยแพร่แล้วแก้โครงไม่ได้ — เปิดร่างใหม่แทน",
+  NOT_DRAFT: "เวอร์ชันนี้ไม่ใช่ร่างแล้ว (เผยแพร่ไปแล้ว)",
+  DRAFT_NOT_EMPTY: "ร่างนี้มีดาดฟ้า/เคบินอยู่แล้ว ใช้แม่แบบได้เฉพาะร่างว่าง",
+  EFFECTIVE_IN_PAST: "วันเริ่มใช้ต้องไม่ก่อนวันนี้",
+  EFFECTIVE_NOT_AFTER: "วันเริ่มใช้ต้องหลังวันเริ่มใช้ของผังที่เผยแพร่ล่าสุด",
+  REPOINT_NOT_READY: "มีทริปที่ต้องย้ายไปผังใหม่ — การย้ายทริปยังไม่เปิดใช้ (เลือกวันเริ่มใช้หลังทริปที่มีอยู่)",
+  VESSEL_IN_USE: "เรือลำนี้ยังมีทริปที่ยังไม่ถึง",
+  VESSEL_ARCHIVED: "เรือลำนี้ถูกเก็บแล้ว",
+  OVER_MAX_GUESTS: "จำนวนแขกสูงสุดน้อยกว่าเตียงที่ขายได้ของผังที่เผยแพร่แล้ว",
+  RESOURCE_INVALID: "ทรัพยากรที่เลือกต้องเป็นเรือ (BOAT) ที่เปิดใช้ของหน่วยนี้",
+  RESOURCE_TAKEN: "ทรัพยากรเรือนี้ผูกกับเรือลำอื่นแล้ว",
+  FILE_INVALID: "รูปที่เลือกใช้ไม่ได้ (ต้องเป็นรูปภาพไฟล์แนบของร้าน ที่ไม่ใช่ไฟล์ส่วนตัว)",
+  CABIN_TYPE_IN_USE: "มีเคบินใช้ประเภทนี้อยู่ — เปลี่ยนเรือของประเภทไม่ได้ (สร้างประเภทใหม่แทน)",
+  CABIN_TYPE_OTHER_VESSEL: "ประเภทเคบินนี้เป็นของเรือลำอื่น",
+  IN_USE: "รายการนี้ยังถูกใช้อยู่ ลบไม่ได้",
+};
+
+export function vesselFail(code: VesselErrorCode, message?: string, details?: Record<string, unknown>): VesselFail {
+  return details ? { ok: false, code, message: message ?? VESSEL_MESSAGES[code], details } : { ok: false, code, message: message ?? VESSEL_MESSAGES[code] };
+}
+export function isVesselFail(x: unknown): x is VesselFail {
+  return typeof x === "object" && x !== null && !Array.isArray(x) && (x as { ok?: unknown }).ok === false;
+}
+export function zodFail(e: z.ZodError): VesselFail {
+  const i = e.issues[0];
+  const path = i?.path?.length ? ` (${i.path.join(".")})` : "";
+  return vesselFail("INVALID_INPUT", i?.message ? `ข้อมูลไม่ถูกต้อง: ${i.message}${path}` : undefined);
+}
+
+// ═══════════════════════ เพดานทางเทคนิค (ใบ §5 · ไม่ใช่ค่าธุรกิจ) ═══════════════════════
+export const VESSEL_PHOTOS_MAX = 20;
+export const PLAN_DECKS_MAX = 20;
+export const PLAN_CABINS_MAX = 300;
+export const PLAN_BERTHS_MAX = 1200;
+export const VESSEL_LIST_CAP = 500;
+export const TEMPLATE_SIZES = [6, 8, 10, 12] as const;
+
+// ═══════════════════════ zod อินพุต ═══════════════════════
+const ID = z.string().trim().min(1).max(128);
+const I18N = z.strictObject({ th: z.string().trim().min(1).max(80), en: z.string().trim().min(1).max(80) });
+const I18N_LONG = z.strictObject({ th: z.string().max(2000), en: z.string().max(2000) });
+const PHOTOS = z.array(ID).max(VESSEL_PHOTOS_MAX);
+const STAMP = z.string().trim().min(1).max(40).refine((s) => Number.isFinite(Date.parse(s)), "เวลาไม่ถูกต้อง");
+const YMD = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "วันที่ต้องเป็น YYYY-MM-DD")
+  .refine((s) => {
+    const d = new Date(`${s}T00:00:00Z`);
+    return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === s;
+  }, "วันที่ไม่มีจริง");
+const IDEM = z.string().trim().min(8).max(128);
+const REV = z.number().int().min(0).max(2_147_483_647);
+export const VESSEL_CODE = z.string().regex(/^[A-Z0-9-]{1,12}$/, "รหัสเรือใช้ A–Z 0–9 - ไม่เกิน 12 ตัว");
+export const CABIN_TYPE_CODE = z.string().regex(/^[A-Z0-9-]{1,4}$/, "รหัสประเภทใช้ A–Z 0–9 - ไม่เกิน 4 ตัว");
+const MAX_GUESTS = z.number().int().min(1).max(200);
+const OPT_POS_INT = z.number().int().min(1).max(100_000).nullable().optional();
+const LENGTH_M = z.number().positive().max(999.99).nullable().optional();
+const HOME_PORT = z.string().trim().min(1).max(80).nullable().optional();
+const RESOURCE = z.discriminatedUnion("mode", [
+  z.strictObject({ mode: z.literal("LINK"), resourceId: ID }),
+  z.strictObject({ mode: z.literal("NEW") }),
+  z.strictObject({ mode: z.literal("NONE") }),
+]);
+export type ResourceChoice = z.infer<typeof RESOURCE>;
+
+export const listVesselsInput = z.strictObject({ unitId: ID, includeArchived: z.boolean().optional() });
+export const getVesselInput = z.strictObject({ unitId: ID, vesselId: ID });
+export const createVesselInput = z.strictObject({
+  unitId: ID,
+  code: VESSEL_CODE,
+  name: I18N,
+  maxGuests: MAX_GUESTS,
+  licenceCapacity: OPT_POS_INT,
+  grossTonnage: OPT_POS_INT,
+  lengthM: LENGTH_M,
+  homePort: HOME_PORT,
+  photoFileIds: PHOTOS.optional(),
+  resource: RESOURCE.optional(),
+});
+/** OQ11: แก้ code ไม่ได้ (ส่ง code = คีย์เกิน ⇒ INVALID_INPUT) */
+export const updateVesselInput = z.strictObject({
+  unitId: ID,
+  vesselId: ID,
+  expectedUpdatedAt: STAMP,
+  name: I18N.optional(),
+  maxGuests: MAX_GUESTS.optional(),
+  licenceCapacity: OPT_POS_INT,
+  grossTonnage: OPT_POS_INT,
+  lengthM: LENGTH_M,
+  homePort: HOME_PORT,
+  photoFileIds: PHOTOS.optional(),
+  resource: RESOURCE.optional(),
+});
+export const setVesselStatusInput = z.strictObject({ unitId: ID, vesselId: ID, status: z.enum(["ACTIVE", "ARCHIVED"]), expectedUpdatedAt: STAMP });
+export const copyVesselInput = z.strictObject({ unitId: ID, sourceVesselId: ID, fromVersionId: ID.optional(), code: VESSEL_CODE, name: I18N });
+export const listCabinTypesInput = z.strictObject({ unitId: ID, vesselId: ID.optional(), includeArchived: z.boolean().optional() });
+const PRICE = z.number().int().min(0).max(2_147_483_647).nullable().optional();
+const CURRENCY = z.string().regex(/^[A-Z]{3}$/, "สกุลเงิน 3 ตัวอักษร").nullable().optional();
+export const createCabinTypeInput = z.strictObject({
+  unitId: ID,
+  vesselId: ID.nullable(),
+  code: CABIN_TYPE_CODE,
+  name: I18N,
+  description: I18N_LONG.nullable().optional(),
+  basePriceMinor: PRICE,
+  currency: CURRENCY,
+  photoFileIds: PHOTOS.optional(),
+  sortOrder: z.number().int().min(0).max(9999),
+});
+export const updateCabinTypeInput = z.strictObject({
+  unitId: ID,
+  cabinTypeId: ID,
+  expectedUpdatedAt: STAMP,
+  vesselId: ID.nullable().optional(),
+  code: CABIN_TYPE_CODE.optional(),
+  name: I18N.optional(),
+  description: I18N_LONG.nullable().optional(),
+  basePriceMinor: PRICE,
+  currency: CURRENCY,
+  photoFileIds: PHOTOS.optional(),
+  sortOrder: z.number().int().min(0).max(9999).optional(),
+});
+export const setCabinTypeStatusInput = z.strictObject({ unitId: ID, cabinTypeId: ID, status: z.enum(["ACTIVE", "ARCHIVED"]), expectedUpdatedAt: STAMP });
+export const updateCabinProfileInput = z.strictObject({
+  unitId: ID,
+  vesselId: ID,
+  cabinKey: ID,
+  photoFileIds: PHOTOS,
+  features: vesselCabinFeaturesSchema.nullable(),
+  ensuite: z.boolean(),
+  internalNote: z.string().max(2000).nullable(),
+  expectedUpdatedAt: STAMP,
+});
+
+// ── ผัง (OC-2 · SN-5) ──
+const REF = z.string().trim().min(1).max(128);
+const ROW_CODE = z.string().trim().min(1).max(16);
+export const BED_TYPES = ["DOUBLE", "TWIN", "TWIN_OR_DOUBLE", "BUNK", "MIXED"] as const;
+export const BED_KINDS = ["SINGLE", "DOUBLE_HALF", "BUNK_UPPER", "BUNK_LOWER", "EXTRA"] as const;
+const deckRow = z.strictObject({
+  id: REF.optional(),
+  tempId: REF.optional(),
+  name: I18N,
+  sortOrder: z.number().int().min(0).max(999),
+  canvas: vesselDeckCanvasSchema,
+  areas: vesselDeckAreasSchema,
+  backgroundFileId: ID.nullable().optional(),
+});
+const cabinRow = z.strictObject({
+  id: REF.optional(),
+  cabinKey: REF.optional(),
+  tempId: REF.optional(),
+  deckId: REF,
+  code: ROW_CODE,
+  cabinTypeId: REF,
+  bedType: z.enum(BED_TYPES),
+  sellPerBerth: z.boolean(),
+  sortOrder: z.number().int().min(0).max(9999),
+  layout: vesselCabinLayoutSchema,
+});
+const berthRow = z.strictObject({
+  id: REF.optional(),
+  berthKey: REF.optional(),
+  sortKey: z.string().max(16).optional(),
+  tempId: REF.optional(),
+  cabinId: REF,
+  code: ROW_CODE,
+  sortOrder: z.number().int().min(0).max(99),
+  bedKind: z.enum(BED_KINDS),
+  sellable: z.boolean(),
+});
+export const planPayloadSchema = z.strictObject({
+  decks: z.array(deckRow).max(PLAN_DECKS_MAX),
+  cabins: z.array(cabinRow).max(PLAN_CABINS_MAX),
+  berths: z.array(berthRow).max(PLAN_BERTHS_MAX),
+});
+export type PlanPayload = z.infer<typeof planPayloadSchema>;
+export type DeckIn = z.infer<typeof deckRow>;
+export type CabinIn = z.infer<typeof cabinRow>;
+export type BerthIn = z.infer<typeof berthRow>;
+
+export const loadDeckPlanVMInput = z.strictObject({ unitId: ID, vesselId: ID, versionId: ID.optional() });
+export const openDraftInput = z.strictObject({ unitId: ID, vesselId: ID, fromVersionId: ID.optional() });
+export const saveDraftInput = z.strictObject({
+  unitId: ID,
+  versionId: ID,
+  expectedRevision: REV,
+  idempotencyKey: IDEM,
+  plan: planPayloadSchema,
+  effectiveFrom: YMD.nullable().optional(),
+  note: z.string().max(2000).nullable().optional(),
+});
+export const applyTemplateInput = z.strictObject({
+  unitId: ID,
+  versionId: ID,
+  expectedRevision: REV,
+  idempotencyKey: IDEM,
+  template: z.union([z.literal(6), z.literal(8), z.literal(10), z.literal(12)]),
+  cabinTypeId: ID.optional(),
+});
+export const discardDraftInput = z.strictObject({ unitId: ID, versionId: ID, expectedRevision: REV });
+export const publishVersionInput = z.strictObject({
+  unitId: ID,
+  versionId: ID,
+  expectedRevision: REV,
+  idempotencyKey: IDEM,
+  effectiveFrom: YMD,
+  impactToken: z.string().trim().min(1).max(128).optional(),
+  pin: z.array(z.strictObject({ departureId: ID })).max(300).optional(),
+});
+
+// ═══════════════════════ ผังที่ส่งมา → แถวจริง (ตรวจรูปที่ zod ทำไม่ได้) ═══════════════════════
+/** แถวต้องมี id (แถวเดิม) หรือ tempId (แถวใหม่) อย่างใดอย่างหนึ่ง · แถวใหม่ห้ามถือกุญแจ/sortKey · id/tempId ไม่ซ้ำ — ผิด ⇒ ข้อความ (ผู้เรียกคืน INVALID_INPUT) */
+export function payloadShapeError(p: PlanPayload): string | null {
+  const refs = new Set<string>();
+  const seen = (r: string, what: string): string | null => {
+    if (refs.has(`${what}:${r}`)) return `${what} อ้างซ้ำ (${r})`;
+    refs.add(`${what}:${r}`);
+    return null;
+  };
+  for (const d of p.decks) {
+    if ((d.id === undefined) === (d.tempId === undefined)) return "ดาดฟ้าต้องมี id หรือ tempId อย่างใดอย่างหนึ่ง";
+    const e = seen(d.id ?? d.tempId ?? "", "ดาดฟ้า");
+    if (e) return e;
+  }
+  for (const c of p.cabins) {
+    if ((c.id === undefined) === (c.tempId === undefined)) return "เคบินต้องมี id หรือ tempId อย่างใดอย่างหนึ่ง";
+    if (c.id !== undefined && c.cabinKey === undefined) return "เคบินเดิมต้องส่ง cabinKey เดิม";
+    if (c.tempId !== undefined && c.cabinKey !== undefined) return "เคบินใหม่ห้ามกำหนด cabinKey เอง (เซิร์ฟเวอร์ออกให้)";
+    const e = seen(c.id ?? c.tempId ?? "", "เคบิน");
+    if (e) return e;
+  }
+  for (const b of p.berths) {
+    if ((b.id === undefined) === (b.tempId === undefined)) return "เตียงต้องมี id หรือ tempId อย่างใดอย่างหนึ่ง";
+    if (b.id !== undefined && (b.berthKey === undefined || b.sortKey === undefined)) return "เตียงเดิมต้องส่ง berthKey และ sortKey เดิม";
+    if (b.tempId !== undefined && (b.berthKey !== undefined || b.sortKey !== undefined)) return "เตียงใหม่ห้ามกำหนด berthKey/sortKey เอง (เซิร์ฟเวอร์ออกให้)";
+    const e = seen(b.id ?? b.tempId ?? "", "เตียง");
+    if (e) return e;
+  }
+  // ตำแหน่งโหมด IMAGE = ต่อพันของภาพ — กล่องต้องอยู่ในภาพ
+  const imageDecks = new Set(p.decks.filter((d) => d.canvas.mode === "IMAGE").map((d) => d.id ?? d.tempId ?? ""));
+  for (const c of p.cabins) if (imageDecks.has(c.deckId) && (c.layout.x + c.layout.w > 1000 || c.layout.y + c.layout.h > 1000)) return `ตำแหน่งเคบิน ${c.code} เกินขอบภาพผัง (ต่อพัน)`;
+  for (const d of p.decks) if (d.canvas.mode === "IMAGE") for (const a of d.areas) if (a.layout.x + a.layout.w > 1000 || a.layout.y + a.layout.h > 1000) return `ตำแหน่งพื้นที่ ${a.key} เกินขอบภาพผัง (ต่อพัน)`;
+  return null;
+}
+
+/** โหมด LIST: เซิร์ฟเวอร์จัด layout เป็นแถวเรียงตาม sortOrder เอง (ใบ §2.2) — คืน payload ใหม่ (ไม่แก้ตัวเดิม) */
+export function normalizeListLayouts(p: PlanPayload): PlanPayload {
+  const listDecks = new Set(p.decks.filter((d) => d.canvas.mode === "LIST").map((d) => d.id ?? d.tempId ?? ""));
+  if (!listDecks.size) return p;
+  const rank = new Map<string, number>();
+  for (const deck of listDecks) {
+    const cs = p.cabins.filter((c) => c.deckId === deck).sort((a, b) => a.sortOrder - b.sortOrder || a.code.localeCompare(b.code));
+    cs.forEach((c, i) => rank.set(c.id ?? c.tempId ?? "", i));
+  }
+  return { ...p, cabins: p.cabins.map((c) => (listDecks.has(c.deckId) ? { ...c, layout: { x: 0, y: Math.min(rank.get(c.id ?? c.tempId ?? "") ?? 0, 999), w: 1, h: 1 } } : c)) };
+}
+
+// ═══════════════════════ ข้อผิดที่บล็อกบันทึก vs บล็อกเผยแพร่ (ใบ §2.2 · มติรอบ 2 ข้อ 4) ═══════════════════════
+export const SAVE_BLOCKING: ReadonlySet<PlanIssueCode> = new Set<PlanIssueCode>([
+  "DUP_CABIN_CODE",
+  "DUP_CABIN_KEY",
+  "DUP_BERTH_KEY",
+  "DUP_BERTH_CODE",
+  "ORPHAN_ROW",
+  "BERTH_KEY_MOVED",
+  "KEY_REUSED",
+  "CABIN_TYPE_UNKNOWN",
+  "CABIN_TYPE_OTHER_VESSEL",
+]);
+export function saveBlockingIssues(issues: readonly PlanIssue[]): PlanIssue[] {
+  return issues.filter((i) => i.level === "ERROR" && SAVE_BLOCKING.has(i.code));
+}
+export function publishBlockingIssues(issues: readonly PlanIssue[]): PlanIssue[] {
+  return issues.filter((i) => i.level === "ERROR");
+}
+
+// ═══════════════════════ แม่แบบ (OQ5 · SN-11 · TA :416) ═══════════════════════
+export type TemplateSize = (typeof TEMPLATE_SIZES)[number];
+/** 1 ดาดฟ้า "ดาดฟ้าหลัก" (GRID) · N เคบิน C1…CN TWIN_OR_DOUBLE ขายทั้งห้อง · เตียง SINGLE ×2 ขายได้ · ประเภทเดียว — รูปที่ saveDraft รับ (tempId ทั้งหมด) */
+export function templatePayload(n: TemplateSize, cabinTypeId: string): PlanPayload {
+  const perRow = 6;
+  const deckTemp = "tpl-deck";
+  const cabins: CabinIn[] = [];
+  const berths: BerthIn[] = [];
+  for (let i = 0; i < n; i++) {
+    const tempId = `tpl-c${i + 1}`;
+    cabins.push({ tempId, deckId: deckTemp, code: `C${i + 1}`, cabinTypeId, bedType: "TWIN_OR_DOUBLE", sellPerBerth: false, sortOrder: i, layout: { x: (i % perRow) * 2, y: Math.floor(i / perRow), w: 2, h: 1 } });
+    for (let b = 0; b < 2; b++) berths.push({ tempId: `${tempId}-b${b + 1}`, cabinId: tempId, code: String(b + 1), sortOrder: b, bedKind: "SINGLE", sellable: true });
+  }
+  return {
+    decks: [{ tempId: deckTemp, name: { th: "ดาดฟ้าหลัก", en: "Main deck" }, sortOrder: 0, canvas: { mode: "GRID", cols: perRow * 2, rows: Math.ceil(n / perRow) }, areas: [] }],
+    cabins,
+    berths,
+  };
+}
+/** ประเภทเริ่มต้นที่ applyTemplate สร้างเมื่อเรือยังไม่มีประเภทใช้ได้และไม่ส่ง cabinTypeId (MN-12 · มติรอบ 2 ข้อ 9) */
+export const DEFAULT_CABIN_TYPE = { code: "STD", name: { th: "มาตรฐาน", en: "Standard" }, sortOrder: 0 } as const;
+
+/** sortKey ของเตียงใหม่ = berthSortKey(ดาดฟ้า, เคบิน, เตียง) ณ ตอนสร้าง (L1.1 §3.1 ข้อ 4) */
+export function newBerthSortKey(deckSort: number, cabinSort: number, berthSort: number): string {
+  return berthSortKey(deckSort, cabinSort, berthSort);
+}
+
+// ═══════════════════════ hash ของคำขอ (คีย์กันซ้ำ) ═══════════════════════
+/** JSON เรียงคีย์ (ค่า undefined ตัดทิ้ง) — เนื้อเดียวกัน = สตริงเดียวกัน */
+export function canonicalJson(v: unknown): string {
+  if (v === null || typeof v !== "object") return JSON.stringify(v ?? null);
+  if (Array.isArray(v)) return `[${v.map((x) => canonicalJson(x === undefined ? null : x)).join(",")}]`;
+  const o = v as Record<string, unknown>;
+  return `{${Object.keys(o)
+    .filter((k) => o[k] !== undefined)
+    .sort()
+    .map((k) => `${JSON.stringify(k)}:${canonicalJson(o[k])}`)
+    .join(",")}}`;
+}
+/** เนื้อคำขอที่ใช้ทำ hash: ทุกช่องยกเว้น unitId/idempotencyKey (ผู้เรียก sha256 เอง) */
+export function requestCanon(kind: string, input: Record<string, unknown>): string {
+  const rest: Record<string, unknown> = { ...input };
+  delete rest.unitId;
+  delete rest.idempotencyKey;
+  return `${kind}|${canonicalJson(rest)}`;
+}
+
+// ═══════════════════════ ตัวแปลงข้อผิดฐาน (SN-7 · OC-3 · ใบ §2.3 · MN-9) ═══════════════════════
+/** ข้อความตัวกัน → รหัสบริการ · null = บั๊กของบริการ (ผู้เรียก throw) */
+const GUARD_MAP: Record<string, string | null> = {
+  VESSEL_PLAN_LOCKED: "PLAN_LOCKED",
+  VESSEL_PLAN_COUNT_MISMATCH: "STALE",
+  VESSEL_PLAN_EFFECTIVE_NOT_AFTER: "EFFECTIVE_NOT_AFTER",
+  VESSEL_CABIN_TYPE_IN_USE: "CABIN_TYPE_IN_USE",
+  VESSEL_CABIN_TYPE_OTHER_VESSEL: "CABIN_TYPE_OTHER_VESSEL",
+  VESSEL_PLAN_BASE_OTHER_VESSEL: null,
+  VESSEL_PLAN_PUBLISH_ISOLATION: null,
+  VESSEL_CABIN_TYPE_LOCKED: null,
+  VESSEL_CABIN_TYPE_NO_DELETE: null,
+};
+/** 23505 ตามชื่อ index (ยาวก่อน · ชื่อไม่เป็นสตริงย่อยของกัน) */
+const UNIQUE_MAP: readonly [string, string][] = [
+  ["VesselDeckPlanVersion_vesselId_effectiveFrom_published_key", "EFFECTIVE_NOT_AFTER"],
+  ["VesselDeckPlanVersion_vesselId_draft_key", "DRAFT_EXISTS"],
+  ["VesselCabinType_unitId_vesselId_code_key", "DUPLICATE_CODE"],
+  ["Vessel_unitId_code_key", "DUPLICATE_CODE"],
+  ["Vessel_resourceId_key", "RESOURCE_TAKEN"],
+];
+const CODE_KEYS = ["originalCode", "code", "sqlState", "sqlstate"];
+
+/** เก็บสตริงทั้งหมดในสาย error (Prisma → driver adapter → pg) + รหัส SQLSTATE ที่พบ */
+function walkError(e: unknown): { texts: string[]; codes: Set<string> } {
+  const texts: string[] = [];
+  const codes = new Set<string>();
+  const seen = new Set<unknown>();
+  const stack: unknown[] = [e];
+  let steps = 0;
+  while (stack.length && steps++ < 400) {
+    const cur = stack.pop();
+    if (typeof cur === "string") {
+      texts.push(cur);
+      continue;
+    }
+    if (!cur || typeof cur !== "object" || seen.has(cur)) continue;
+    seen.add(cur);
+    const o = cur as Record<string, unknown>;
+    if (cur instanceof Error) texts.push(cur.message);
+    for (const k of CODE_KEYS) {
+      const v = o[k];
+      if (typeof v === "string" && /^[0-9A-Z]{5}$/.test(v)) codes.add(v);
+    }
+    for (const v of Object.values(o)) stack.push(v);
+    const cause = (cur as { cause?: unknown }).cause;
+    if (cause) stack.push(cause);
+  }
+  return { texts, codes };
+}
+
+/**
+ * error ที่ Prisma โยน → รหัสบริการ (string) · null = ไม่รู้จัก/บั๊กของบริการ (ผู้เรียก throw ต่อ)
+ * 🔴 PG 18 รายงานทั้งตัวกันและ FK RESTRICT ด้วย 23001 ⇒ ตัวกัน = ข้อความขึ้นต้น VESSEL_* · RESTRICT = ชื่อ constraint/ข้อความ "violates RESTRICT setting"
+ * "DRAFT_EXISTS" = ชนร่างต่อเรือ (บริการคืนร่างเดิม)
+ */
+export function mapDbError(e: unknown): string | null {
+  const { texts, codes } = walkError(e);
+  const all = texts.join("\n");
+  const guard = /\b(VESSEL_[A-Z_]+)\b/.exec(all)?.[1];
+  if (guard && guard in GUARD_MAP) return GUARD_MAP[guard] ?? null;
+  const has = (c: string) => codes.has(c) || new RegExp(`\\b${c}\\b`).test(all);
+  if (/violates RESTRICT setting of foreign key/i.test(all) || (has("23001") && /_fkey\b/.test(all))) return "IN_USE";
+  if (has("23503") || /violates foreign key constraint/i.test(all)) return "NOT_FOUND";
+  if (has("23505") || /duplicate key value|unique constraint/i.test(all)) {
+    for (const [name, code] of UNIQUE_MAP) if (all.includes(name)) return code;
+    return null;
+  }
+  return null;
+}
