@@ -15,6 +15,8 @@ type Props = {
   langHrefs: { th: string; en: string };
   /** เว้นท้ายหน้าเผื่อแถบล่างติดจอของมือถือ */
   bottomBar?: boolean;
+  /** TRIPS A1.8b ▸ แถบ "จองผ่าน …" (ลิงก์ขายของเอเจนซี่ที่ใช้ได้ ∧ แสดงชื่อ · ตัวโหลดตัดสิน) — ไม่มี ⇒ ไม่มีแถบ ◂ */
+  agent?: { name: string } | null;
   children: ReactNode;
 };
 
@@ -47,7 +49,7 @@ export function bookAccentOf(hex: string | null): { ink: string | null; line: st
   return { ink: pick(4.5, ["#fafafa", soft]), line: pick(3, ["#ffffff", "#fafafa"]) };
 }
 
-export function BookShell({ brand, locale, homeHref, langHrefs, bottomBar, children }: Props) {
+export function BookShell({ brand, locale, homeHref, langHrefs, bottomBar, agent, children }: Props) {
   const t = bookT(locale);
   const theme = publicThemeStyle({ displayName: brand.name, logoUrl: brand.logoUrl, brandColor: brand.brandColor, brandFg: brand.brandFg });
   const accent = bookAccentOf(brand.brandColor);
@@ -71,7 +73,32 @@ export function BookShell({ brand, locale, homeHref, langHrefs, bottomBar, child
           </nav>
         </div>
       </header>
+      {agent?.name ? <BookAgentBar name={agent.name} shop={brand.name} locale={locale} /> : null}
       <main className="mx-auto w-full max-w-[1360px] px-4 pt-5 lg:px-10 lg:pt-8">{children}</main>
+    </div>
+  );
+}
+
+/** TRIPS A1.8b ▸ แถบ "จองผ่าน <เอเจนซี่>" ใต้หัวร้าน (ภาพ 04b ก.1 · D11 วงกลมอักษรแรก · ไม่มีโลโก้/อัตราคอมฯ) — ร้านยังเป็นผู้ขายและรับเงิน ◂ */
+function BookAgentBar({ name, shop, locale }: { name: string; shop: string; locale: BookLocale }) {
+  const t = bookT(locale);
+  const initial = Array.from(name.trim())[0] ?? "";
+  const [pre, post] = t("agent.bar", { agent: "\u0000" }).split("\u0000");
+  return (
+    <div data-testid="book-agent-bar" className="border-b bg-[color:var(--color-surface)]">
+      <div className="mx-auto flex w-full max-w-[1360px] flex-wrap items-center gap-x-2 gap-y-0.5 px-4 py-2.5 text-sm lg:px-10">
+        <span aria-hidden="true" className="grid h-7 w-7 shrink-0 place-items-center rounded-full border text-[13px] font-semibold text-[color:var(--color-ink-soft)]">
+          {initial}
+        </span>
+        <span className="min-w-0 break-words">
+          {pre}
+          <b data-testid="book-agent-name" className="font-semibold">
+            {name}
+          </b>
+          {post}
+        </span>
+        <span className="min-w-0 break-words text-[color:var(--color-muted)]">· {t("agent.seller", { shop })}</span>
+      </div>
     </div>
   );
 }

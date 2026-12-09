@@ -368,7 +368,7 @@ export default function ReportScreen({ vm, error }: { vm: TripReportVM; error: s
           {vm.channelsTab.groups.map((g) => (
             <div key={g.group} data-testid={`trips-rp-chgroup-${g.group}`} className="flex min-w-0 flex-col border-t border-[color:var(--color-line)] pt-2 first:border-t-0 first:pt-0">
               <div className={ROW}>
-                <b className="min-w-0 text-[color:var(--color-ink)]">{t(`report.chgroup.${g.group}`)}</b>
+                <b className="min-w-0 text-[color:var(--color-ink)]">{g.group === "LINK" ? t("report.chgroup.LINK") : t(`report.chgroup.${g.group}`)}</b>
                 <span className="flex min-w-0 flex-wrap gap-x-3 gap-y-0.5">
                   <span className={CELL}>
                     {t("report.channels.bookings")} <b className={NUM}>{g.bookings}</b>
@@ -388,9 +388,15 @@ export default function ReportScreen({ vm, error }: { vm: TripReportVM; error: s
                   ) : null}
                 </span>
               </div>
+              {g.group === "LINK" && g.movedFrom?.length ? (
+                // TRIPS A1.8b ▸ m-6/D6: บอกว่าแถวนี้ย้ายมาจากกลุ่มใด (ผลรวมทุกกลุ่มเท่าเดิม) ◂
+                <p data-testid="trips-rp-chgroup-LINK-note" className="pl-3 text-[13px] text-[color:var(--color-muted)]">
+                  {t("report.channels.linkMoved", { from: g.movedFrom.map((x) => t(`report.chgroup.${x}`)).join(" · ") })}
+                </p>
+              ) : null}
               <ul className="flex min-w-0 flex-col pl-3">
                 {g.channels.map((c) => (
-                  <li key={c.channel} data-testid={`trips-rp-ch-${c.channel}`} className={ROW}>
+                  <li key={c.channel} data-testid={g.group === "LINK" ? `trips-rp-ch-LINK-${c.channel}` : `trips-rp-ch-${c.channel}`} className={ROW}>
                     <span className="min-w-0 text-[color:var(--color-ink)] [overflow-wrap:anywhere]">{t(`report.channel.${c.channel}`)}</span>
                     <span className="flex min-w-0 flex-wrap gap-x-3 gap-y-0.5">
                       <span className={CELL}>

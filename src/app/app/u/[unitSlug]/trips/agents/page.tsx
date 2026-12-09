@@ -1,10 +1,9 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { requireUnit } from "@/lib/core/context";
 import { tripsPageGate } from "@/lib/modules/trips";
 import TripsForbidden from "@/components/trips/TripsForbidden";
-import TripsNotYet from "@/components/trips/TripsNotYet";
 
-// TRIPS T1.1 ▸ แท็บ "agents" ยังไม่สร้าง (ใบ A1.2) — ลิงก์จริงในแถบ ⇒ หน้า "ยังไม่เปิดใช้" ผ่านด่าน tripsPageGate (สิทธิ์ตามตารางใบสั่ง §3)
+// TRIPS A1.8b ▸ แท็บ "เอเจนซี่" เปิดด้วยแถบย่อยแรก "ลิงก์ขาย" (ภาพ 04b) — "บัญชีและสัญญา" ยังไม่เปิด (A1.2 · เร็ว ๆ นี้) · ผ่านด่าน tripsPageGate ก่อนพาไป ◂
 export default async function TripsAgentsPage({ params }: { params: Promise<{ unitSlug: string }> }) {
   const { unitSlug } = await params;
   const { auth, unit } = await requireUnit(unitSlug);
@@ -13,5 +12,5 @@ export default async function TripsAgentsPage({ params }: { params: Promise<{ un
     if (g.code === "FORBIDDEN") return <TripsForbidden />;
     notFound();
   }
-  return <TripsNotYet wo="A1.2" titleKey="nav.agents" />;
+  redirect(`/app/u/${encodeURIComponent(unitSlug)}/trips/agents/links`);
 }

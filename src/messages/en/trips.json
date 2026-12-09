@@ -1147,7 +1147,8 @@
       "onDate": "Only {date}",
       "departure": "Showing one departure only",
       "clearDeparture": "Show all departures",
-      "late": "Money to refund (paid after expiry) {n}"
+      "late": "Money to refund (paid after expiry) {n}",
+      "link": "Via agent link"
     },
     "when": {
       "upcoming": "From today",
@@ -1288,7 +1289,8 @@
       "noBooker": "No booker name",
       "purged": "Booker details were deleted",
       "agentRef": "Ref {ref}",
-      "tableAria": "Bookings"
+      "tableAria": "Bookings",
+      "linkBadge": "Link"
     },
     "detail": {
       "customer": "Customer",
@@ -1870,7 +1872,8 @@
     "chgroup": {
       "DIRECT": "Direct sales",
       "AGENT": "Agents",
-      "OTHER": "Other"
+      "OTHER": "Other",
+      "LINK": "Via agent links"
     },
     "channels": {
       "title": "Sales by channel",
@@ -1879,7 +1882,8 @@
       "seats": "Seats",
       "sales": "Sales",
       "share": "Share",
-      "commission": "Commission"
+      "commission": "Commission",
+      "linkMoved": "Bookings via agent sales links, moved out of {from} (customers pay the shop directly) — totals across groups are unchanged"
     },
     "channel": {
       "WEB": "Online booking page",
@@ -2162,6 +2166,220 @@
         "REASON_REQUIRED": "Agency bookings need a reason",
         "field": "\"{field}\" is not valid — check it and try again"
       }
+    }
+  },
+  "agentLinks": {
+    "nav": {
+      "links": "Sales links",
+      "accounts": "Accounts & contracts"
+    },
+    "title": "Agent sales links",
+    "subtitle": "Make links for agents to share — customers book and pay the shop directly, and the shop pays the agent's commission later",
+    "create": "+ New link",
+    "createFirst": "+ Create the first link",
+    "list": {
+      "title": "All links",
+      "count": "{n} links · {active} active"
+    },
+    "filter": {
+      "agent": "Agent",
+      "allAgents": "All agents",
+      "status": "Link status",
+      "active": "Active",
+      "all": "All"
+    },
+    "col": {
+      "agent": "Agent",
+      "scope": "Applies to",
+      "discount": "Discount",
+      "expires": "Expires",
+      "status": "Status",
+      "link": "Link",
+      "actions": "Actions",
+      "revoked": "Revoked"
+    },
+    "agentLine": "{code} · {pct}% commission",
+    "agentLineNet": "{code} · net rates",
+    "agentLineCode": "{code}",
+    "brandOn": "Name shown on booking page",
+    "brandOff": "Name hidden",
+    "noDiscount": "None",
+    "pct": "{pct}%",
+    "scope": {
+      "shop": "Whole shop (all trips)",
+      "unit": "Unit {unit}",
+      "product": "Trip {product}"
+    },
+    "created": "Created {date} · {name}",
+    "createdNoName": "Created {date}",
+    "revokedBy": "{date} · {name}",
+    "revokedNoName": "{date}",
+    "noExpiry": "Never expires",
+    "status": {
+      "ACTIVE": "Active",
+      "EXPIRED": "Expired",
+      "REVOKED": "Revoked",
+      "SUSPENDED": "Agent suspended",
+      "expiredHelp": "Customers opening this link book at the normal price",
+      "suspendedHelp": "Not usable until the agent account is active again"
+    },
+    "netHelp": "Sells at retail price, no commission",
+    "netHelpCard": "Net-rate agent — this link sells at retail price with no commission",
+    "copy": "Copy",
+    "copied": "Copied",
+    "copyManual": "The link text is selected — copy it yourself",
+    "results": "Results",
+    "revoke": "Revoke",
+    "noOrigin": "The app's web address isn't set, so the full link can't be copied yet — link code {code}",
+    "note": {
+      "inactive": "Expired, revoked or suspended-agent links still let customers book at the normal price, with no discount and no credit to the agent · Existing bookings don't change"
+    },
+    "empty": {
+      "title": "No sales links yet",
+      "body": "Make a link for an agent to share. Customers book and pay the shop directly, and you'll see views, bookings and commission per link here",
+      "noAgents": "No agents to make links for",
+      "noAgentsBody": "You need an active agent account first — add one under Agents › Accounts & contracts",
+      "filtered": "No links match this filter"
+    },
+    "card": {
+      "scope": "Applies to",
+      "discount": "Discount",
+      "expires": "Expires",
+      "revoked": "Revoked"
+    },
+    "form": {
+      "title": "New sales link",
+      "agent": "Agent",
+      "agentPick": "Choose an agent",
+      "scope": "Applies to",
+      "scopeShop": "Whole shop (all trips)",
+      "scopeUnit": "Unit {unit} only",
+      "scopeProduct": "One trip",
+      "scopeShopHelp": "Links to the shop page; customers pick the trip",
+      "scopeUnitHelp": "All trips in this unit",
+      "scopeProductHelp": "Goes straight to the chosen trip",
+      "product": "Trip",
+      "productPick": "Choose a trip",
+      "discount": "Customer discount (taken from the agent's commission)",
+      "discountUnit": "% of the selling price",
+      "discountHelp": "Up to {cap}% of the selling price and never more than the commission · Leave empty for no discount · Customers can't choose or change it",
+      "discountOff": "Agent discounts from commission are turned off for this shop — turn them on in Settings › Agents ›",
+      "discountOffNet": "You can still create the link",
+      "sales": "Agent salesperson (optional)",
+      "salesNone": "Not specified",
+      "salesHelp": "Tracks who at the agency made the sale",
+      "brand": "Show the agent's name on the booking page",
+      "brandHelp": "Customers see \"Booking via {agent}\" and \"Discount from {agent}\" · The commission rate is never shown",
+      "expiry": "Expires",
+      "expiryDays": "({days} days, shop setting)",
+      "expiryHelp": "Change the number of days in Settings › Agents › Sales link lifetime · You can revoke any time before then",
+      "noExpiry": "Never expires",
+      "payNote": "Customers from this link pay the shop directly, not using the agent's credit · The shop pays the agent's commission after the trip",
+      "netWarning": "This link will sell at the normal retail price, with no commission and no discount",
+      "netWarningBody": "This agent buys at net rates, so customers from the link book as direct customers · You'll still see the link's views",
+      "shopScopeLocked": "You manage only some units, so you can't make a whole-shop link",
+      "cancel": "Cancel",
+      "submit": "Create link",
+      "submitting": "Creating…",
+      "close": "Close",
+      "otherErrors": "Other errors"
+    },
+    "err": {
+      "LINK_DISCOUNT_OVER_CAP": "The discount is above the shop's limit — set {cap}% of the selling price or less",
+      "capHelp": "Change the limit in Settings › Agents › Discount from commission · If you lower it later, existing links keep working with the discount cut down to the new limit",
+      "UNIT_REQUIRED": "Choose the unit or trip for this link",
+      "PRODUCT_REQUIRED": "Choose the trip for this link",
+      "AGENT_REQUIRED": "Choose an agent",
+      "DISCOUNT_FORMAT": "Enter the discount as a number, e.g. 5 or 2.5",
+      "ACCOUNT_NOT_IN_UNIT": "This agent doesn't sell this unit's trips — choose another unit or update the agent's contract",
+      "ACCOUNT_NOT_ACTIVE": "This agent account isn't active — you can make links once it is",
+      "STATE_CONFLICT": "Someone else changed this link — reload and try again",
+      "BUSY": "The system is busy — try again",
+      "FORBIDDEN": "You don't have permission to manage sales links",
+      "NOT_FOUND": "That agent, unit or trip wasn't found",
+      "IDEMPOTENCY_CONFLICT": "This form was already sent with different details — reload",
+      "VALIDATION": "Some details are missing or in the wrong format"
+    },
+    "createdBox": {
+      "title": "Link created",
+      "summary": "{agent} · {scope} · discount {discount} · expires {expires}",
+      "help": "Send this link to the agent — they can share it in chat, on a website or as a QR code · It only works for {scope}",
+      "another": "Make another",
+      "done": "Done"
+    },
+    "revokeDlg": {
+      "title": "Revoke this link?",
+      "keepStrong": "Bookings already made don't change",
+      "keep": " — their discount and commission stay as they are",
+      "new": "Anyone opening the link from now books at the normal price, with no discount and no credit to the agent",
+      "inflight": "Customers filling in their details will see the new price before confirming",
+      "final": "A revoked link can't be turned back on — make a new one",
+      "cancel": "Keep link",
+      "confirm": "Revoke link",
+      "done": "Revoked the link for {agent}"
+    },
+    "readonly": "View only",
+    "scopeNote": "Showing only agents that sell in the units you manage ({units})",
+    "res": {
+      "title": "Link results",
+      "agent": "Agent",
+      "link": "Link",
+      "allLinks": "All this agent's links ({n})",
+      "range": {
+        "prev": "Last month",
+        "this": "This month",
+        "next": "Next month"
+      },
+      "rangeText": "Travel dates {range}",
+      "csv": "Export CSV",
+      "csvFail": "Export failed — try again",
+      "unpaid": "Commission payments aren't recorded in the system yet — pay outside the system and keep your own record",
+      "unpaidBody": "Pay only the \"due\" amount (trips already taken) · Use the CSV as your list · Amounts are before withholding tax",
+      "views": "Booking page views",
+      "viewsUnit": "times · by the date the link was opened",
+      "bookings": "Bookings",
+      "pax": "{n} people",
+      "discount": "Discount given",
+      "discountHelp": "Taken from the agent's commission",
+      "due": "Commission due",
+      "dueHelp": "From {n} bookings",
+      "awaiting": "Commission awaiting travel",
+      "awaitingHelp": "Not payable yet",
+      "perLink": "By link",
+      "rows": "Bookings via links (no customer names)",
+      "noRows": "No bookings via these links in this period",
+      "col": {
+        "booking": "Booking",
+        "link": "Link",
+        "travelDate": "Travel date",
+        "sale": "Sale",
+        "discount": "Discount",
+        "commission": "Commission",
+        "status": "Booking status",
+        "views": "Views",
+        "bookingsPax": "Bookings (people)",
+        "due": "Due",
+        "awaiting": "Awaiting",
+        "travel": "Travel"
+      },
+      "perLinkViews": "{n} times",
+      "perLinkBookings": "{n} bookings · {pax} people",
+      "saleWithDiscount": "{sale} (less {discount})",
+      "bucket": {
+        "DUE": "Due",
+        "AWAITING": "Awaiting travel",
+        "NONE": "No commission"
+      },
+      "cancelKept": "Shop kept {pct}% · commission applies pro rata",
+      "cancelRefundFull": "Refunded in full",
+      "cancelUnpaid": "Customer hadn't paid",
+      "noShowPaid": "Paid in full",
+      "footnote": "Sale = what the customer pays the shop (including fees collected for others) · Commission = what currently applies given the booking status · Cancelled bookings where the shop kept some money still carry pro-rata commission, counted as \"due\" · Bookings counted only while active (cancelled not counted)",
+      "statement": "This agent's credit statement",
+      "statementSub": "Bookings the agent made and collected payment for",
+      "statementOwed": "Owed to the shop · Statement {no}",
+      "noNetting": "Not offset against link commission",
+      "noNettingBody": "Link commission is paid to the agent separately · The agent pays this statement as usual"
     }
   }
 }

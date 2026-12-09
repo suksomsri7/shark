@@ -80,6 +80,7 @@ import {
   type BookShopVM,
   type BookSlotState,
   type BookSlotVM,
+  type BookAgentBarVM, // TRIPS A1.8b ◂
 } from "./trips-public-core";
 
 // ═══════════════ ชนิด ═══════════════
@@ -98,7 +99,7 @@ export type BookGateInput = {
 };
 export type BookGateResult = { ok: true; counted: boolean; linkId: string | null } | BookRateLimited;
 // TRIPS A1.8a ▸ ตัวแก้ได้สินค้า/หน่วยของหน้าด้วย (กติกา "ใช้ได้" ของลิงก์: หน่วยที่บัญชีรับ · สินค้า/หน่วยของลิงก์) + showBrand (จอรอบ b) ◂
-export type BookLinkResolver = (q: { tenantId: string; code: string; productId?: string | null; unitId?: string | null }) => Promise<{ linkId: string; agentAccountId: string; productId: string | null; active: boolean; showBrand?: boolean } | null>;
+export type BookLinkResolver = (q: { tenantId: string; code: string; productId?: string | null; unitId?: string | null }) => Promise<{ linkId: string; agentAccountId: string; productId: string | null; active: boolean; showBrand?: boolean; agentName?: string | null } | null>; // TRIPS A1.8b ▸ agentName = ชื่อเมื่อ showBrand (และไม่ใช่ราคาเน็ต) เท่านั้น ◂
 
 const NOT_FOUND: BookNotFound = { ok: false, code: "NOT_FOUND" };
 const notFound = (): BookNotFound => ({ ...NOT_FOUND });
@@ -199,7 +200,7 @@ async function ensureAgencyLinks(): Promise<void> {
     /* ไม่ผูก */
   }
 }
-type BoundLink = { linkId: string; agentAccountId: string };
+type BoundLink = { linkId: string; agentAccountId: string; agentName: string | null };
 /** ผูกรหัสกับลิงก์ของร้านนี้ — ตัวแก้ได้ tenantId ของร้านที่ resolve แล้วเสมอ · ผลผิดรูป/ปิด/ผูกสินค้าอื่น/ตัวแก้ล้ม ⇒ ไม่ผูก */
 async function bindLink(tenantId: string, productId: string | null, code: string | null, unitId: string | null = null): Promise<BoundLink | null> {
   if (typeof code !== "string" || !BOOK_CODE_RE.test(code)) return null;
@@ -210,7 +211,7 @@ async function bindLink(tenantId: string, productId: string | null, code: string
     const r = await fn({ tenantId, code, productId, unitId });
     if (!isRec(r) || r.active !== true || !isId(r.linkId) || !isId(r.agentAccountId)) return null;
     if (r.productId !== null && r.productId !== productId) return null;
-    return { linkId: r.linkId, agentAccountId: r.agentAccountId };
+    return { linkId: r.linkId, agentAccountId: r.agentAccountId, agentName: r.showBrand === true && typeof r.agentName === "string" && r.agentName.trim() ? r.agentName.trim().slice(0, 120) : null };
   } catch {
     return null;
   }
@@ -622,7 +623,7 @@ async function miss(clientKey: string, opts: BookOpts | undefined): Promise<Open
 export async function openBookShop(
   input: { shop: unknown; query?: unknown; acceptLanguage?: unknown; clientKey: string | null },
   opts?: BookOpts,
-): Promise<{ ok: true; vm: BookShopVM; carry: BookCarry } | OpenFail> {
+): Promise<{ ok: true; vm: BookShopVM; carry: BookCarry; agent: BookAgentBarVM | null } | OpenFail> {
   const i: Record<string, unknown> = isRec(input) ? input : {};
   const clientKey = typeof i.clientKey === "string" && CLIENT_KEY_RE.test(i.clientKey) ? i.clientKey : null;
   if (clientKey === null) return noClient();
@@ -635,7 +636,7 @@ export async function openBookShop(
   const link = await bindLink(r.shop.tenantId, null, q.a);
   let staff: string | null = null;
   for (const u of q.s !== null ? r.shop.units : []) if ((staff = await resolveBookStaff(r.shop.tenantId, u.id, q.s)) !== null) break;
-  return { ok: true, vm: await shopVM(r.shop, bookLocaleOf(q.lang, i.acceptLanguage)), carry: { lang: q.lang, a: link !== null ? q.a : null, ...(staff !== null ? { s: q.s } : {}) } };
+  return { ok: true, vm: await shopVM(r.shop, bookLocaleOf(q.lang, i.acceptLanguage)), carry: { lang: q.lang, a: link !== null ? q.a : null, ...(staff !== null ? { s: q.s } : {}) }, agent: link?.agentName ? { name: link.agentName } : null };
 }
 
 /**
@@ -647,7 +648,7 @@ export async function openBookShop(
 export async function openBookProduct(
   input: { shop: unknown; productSlug: unknown; query?: unknown; acceptLanguage?: unknown; clientKey: string | null; countView?: boolean; channel?: BookPublicChannel },
   opts?: BookOpts,
-): Promise<{ ok: true; vm: BookProductVM; carry: BookCarry } | OpenFail> {
+): Promise<{ ok: true; vm: BookProductVM; carry: BookCarry; agent: BookAgentBarVM | null } | OpenFail> {
   const i: Record<string, unknown> = isRec(input) ? input : {};
   const clientKey = typeof i.clientKey === "string" && CLIENT_KEY_RE.test(i.clientKey) ? i.clientKey : null;
   if (clientKey === null) return noClient();
@@ -696,7 +697,7 @@ export async function openBookProduct(
   const channel: BookPublicChannel = i.channel === "EMBED" ? "EMBED" : "WEB";
   if (i.countView !== false) await countBookView({ tenantId: r.shop.tenantId, unit: p.unit, channel, clientKey, link, now }, opts);
   const staff = q.s !== null ? await resolveBookStaff(r.shop.tenantId, p.unit.id, q.s) : null; // TRIPS A1.8a ▸ ?s พาต่อเฉพาะเมื่อแก้ได้ ◂
-  return { ok: true, vm, carry: { lang: q.lang, a: link !== null ? q.a : null, ...(staff !== null ? { s: q.s } : {}) } };
+  return { ok: true, vm, carry: { lang: q.lang, a: link !== null ? q.a : null, ...(staff !== null ? { s: q.s } : {}) }, agent: link?.agentName ? { name: link.agentName } : null }; // TRIPS A1.8b ▸ แถบ "จองผ่าน …" (ลิงก์ใช้ได้ ∧ showBrand) ◂
 }
 
 // ═══════════════ TRIPS W3.1 ▸ ทางเข้าเฟรมฝัง (ใบ W3.1 M3 · มติผู้คุมรอบ 1 N8) ◂ ═══════════════

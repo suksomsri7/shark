@@ -37,6 +37,11 @@ export function BookReservation({ vm, frame, selfTop, selfManage }: { vm: BookRe
             <p className="text-sm text-[color:var(--color-ink-soft)]">
               {formatYmd(vm.date, names)} · {vm.timeText}
             </p>
+            {vm.link?.agentName ? (
+              <p data-testid="book-res-agent" className="text-sm text-[color:var(--color-ink-soft)]">
+                {t("res.agent", { agent: vm.link.agentName })}
+              </p>
+            ) : null}
           </div>
         </header>
 

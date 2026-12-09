@@ -143,7 +143,9 @@ export type ReportPeriodVM = {
 export type ReportLoadVM = { rows: { productId: string; titleTh: string; titleEn: string | null; departures: number; capacity: number; sold: number; loadFactorBp: number | null; charterLikeDepartures: number }[] };
 export type ReportLeadVM = { buckets: { key: LeadBucketKey; bookings: number; seats: number; salesSatang: number }[]; medianDays: number | null; counted: number; excludedImport: number; excludedNegative: number };
 type ChannelSum = { bookings: number; cancelledBookings: number; seats: number; salesSatang: number; commissionCostSatang: number | null; shareBp: number | null };
-export type ReportChannelsVM = { groups: ({ group: ChannelGroup; channels: ({ channel: string } & ChannelSum)[] } & ChannelSum)[] };
+/** TRIPS A1.8b ▸ m-6/D6: กลุ่ม "LINK" = การจองผ่านลิงก์ขายของเอเจนซี่ (มีเฉพาะเมื่อมีการจองแบบนี้ในช่วง) — แยกออกจากกลุ่มที่ช่องทางจริงเคยถูกนับ (movedFrom · ปกติ DIRECT) · ผลรวมทุกกลุ่มเท่าเดิม ◂ */
+export type ReportChannelGroup = ChannelGroup | "LINK";
+export type ReportChannelsVM = { groups: ({ group: ReportChannelGroup; movedFrom?: ChannelGroup[]; channels: ({ channel: string } & ChannelSum)[] } & ChannelSum)[] };
 export type ReportDepartureRowVM = {
   departureId: string;
   productId: string;
@@ -499,19 +501,24 @@ function leadVM(b: Built): ReportLeadVM {
 }
 function channelsVM(b: Built, totalSales: number): ReportChannelsVM {
   const by = new Map<string, BookingMoney[]>();
-  for (const x of bookingsOf(b)) if (x.m.counted === "LIVE" || x.m.counted === "CANCELLED") pushTo(by, x.b.channel, x.m);
+  const link = new Map<string, BookingMoney[]>(); // TRIPS A1.8b ▸ m-6: linkId ≠ null ⇒ แถวแยก (ไม่นับซ้ำในกลุ่มเดิม) ◂
+  for (const x of bookingsOf(b)) if (x.m.counted === "LIVE" || x.m.counted === "CANCELLED") pushTo(x.b.linkId ? link : by, x.b.channel, x.m);
   // D5: ส่วนแบ่งปัดแต่ละแถวอิสระ (ผลรวมอาจไม่เท่า 100.00% · ไม่มีแถวรวม %)
   const share = (sales: number) => (totalSales > 0 ? mulDivHalfUp(sales, 10_000, totalSales) : null);
   const sumOf = (ms: readonly BookingMoney[]): ChannelSum => {
     const s = sumMoney(ms);
     return { bookings: s.bookings, cancelledBookings: s.cancelledBookings, seats: s.seats, salesSatang: s.salesSatang, commissionCostSatang: b.costView ? s.commissionCostSatang : null, shareBp: share(s.salesSatang) };
   };
-  return {
-    groups: GROUP_KEYS.map((group) => {
-      const chs = [...by.keys()].filter((c) => channelGroupOf(c) === group).sort((a, z2) => sellRank(a) - sellRank(z2) || a.localeCompare(z2));
-      return { group, ...sumOf(chs.flatMap((c) => by.get(c) ?? [])), channels: chs.map((channel) => ({ channel, ...sumOf(by.get(channel) ?? []) })) };
-    }),
-  };
+  const groups: ReportChannelsVM["groups"] = GROUP_KEYS.map((group) => {
+    const chs = [...by.keys()].filter((c) => channelGroupOf(c) === group).sort((a, z2) => sellRank(a) - sellRank(z2) || a.localeCompare(z2));
+    return { group, ...sumOf(chs.flatMap((c) => by.get(c) ?? [])), channels: chs.map((channel) => ({ channel, ...sumOf(by.get(channel) ?? []) })) };
+  });
+  if (link.size) {
+    const chs = [...link.keys()].sort((a, z2) => sellRank(a) - sellRank(z2) || a.localeCompare(z2));
+    const movedFrom = GROUP_KEYS.filter((g) => chs.some((c) => channelGroupOf(c) === g));
+    groups.splice(1, 0, { group: "LINK", movedFrom, ...sumOf(chs.flatMap((c) => link.get(c) ?? [])), channels: chs.map((channel) => ({ channel, ...sumOf(link.get(channel) ?? []) })) });
+  }
+  return { groups };
 }
 function rowVM(c: DepCalc, tz: string): ReportDepartureRowVM {
   const m = c.money;

@@ -39,5 +39,5 @@ export default async function BookShopPage(props: Props) {
     if (!("reason" in r)) notFound();
     return <BookRateLimited />;
   }
-  return <BookIndex vm={r.vm} carry={r.carry} />;
+  return <BookIndex vm={r.vm} carry={r.carry} agent={r.agent} />;
 }

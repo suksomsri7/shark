@@ -103,6 +103,17 @@ async function safely<T>(where: string, ctx: unknown, fn: () => Promise<T>): Pro
 
 // ═══════════════ ด่านสิทธิ์ ═══════════════
 type Gate = { tenantId: string; userId: string; member: MembershipCtx; unrestricted: boolean; canManage: boolean; canRead: boolean; db: Db };
+/** TRIPS A1.8b ▸ ด่านเดียวกันของตัวโหลดจอ (links-vm.ts) ◂ */
+export async function agentLinkGateOf(ctx: unknown): Promise<Gate | AgentLinkFail> {
+  try {
+    return await gateOf(ctx);
+  } catch (e) {
+    if (e instanceof Abort) return e.fail;
+    throw e;
+  }
+}
+export type AgentLinkGate = Gate;
+export { hasNetRates as agentHasNetRates, LINK_SELECT as AGENT_LINK_SELECT, dtoOf as agentLinkDtoOf, ACCOUNT_LINKABLE as AGENT_ACCOUNT_LINKABLE };
 async function gateOf(ctx: unknown): Promise<Gate> {
   const c = CTX.safeParse(ctx);
   if (!c.success) stop("FORBIDDEN");
@@ -292,7 +303,7 @@ async function usableRow(tenantId: string, where: { code: string } | { id: strin
  * ใช้ได้ ⇒ { linkId, agentAccountId, productId, active: true, showBrand } · อื่นทุกกรณี ⇒ null (หน้าเหมือนไม่มีรหัส · ไม่มี oracle)
  * หน่วย = หน่วยของสินค้า (productId) หรือหน่วยที่ส่งมา (หน้าร้าน) · โหมดราคาไม่ตัดสินที่นี่ (นับเปิดดูได้ · OE-13)
  */
-export async function resolveAgentLinkForBook(q: { tenantId: string; code: string; productId?: string | null; unitId?: string | null }, opts: AgentLinkOpts = {}): Promise<{ linkId: string; agentAccountId: string; productId: string | null; active: boolean; showBrand: boolean } | null> {
+export async function resolveAgentLinkForBook(q: { tenantId: string; code: string; productId?: string | null; unitId?: string | null }, opts: AgentLinkOpts = {}): Promise<{ linkId: string; agentAccountId: string; productId: string | null; active: boolean; showBrand: boolean; agentName: string | null } | null> {
   try {
     if (!isRec(q) || typeof q.tenantId !== "string" || !AGENCY_ID_RE.test(q.tenantId) || typeof q.code !== "string" || !AGENT_LINK_CODE_RE.test(q.code)) return null;
     const productId = typeof q.productId === "string" && AGENCY_ID_RE.test(q.productId) ? q.productId : null;
@@ -303,7 +314,15 @@ export async function resolveAgentLinkForBook(q: { tenantId: string; code: strin
       unitId = p.unitId;
     }
     const l = await usableRow(q.tenantId, { code: q.code }, { unitId, productId, now: nowOf(opts) });
-    return l ? { linkId: l.id, agentAccountId: l.agentAccountId, productId: l.productId, active: true, showBrand: l.showBrand } : null;
+    if (!l) return null;
+    // TRIPS A1.8b ▸ ชื่อบนแถบ "จองผ่าน …" (มติรอบ 5): เฉพาะ showBrand และบัญชีไม่ใช่ราคาเน็ต (L1 — ลิงก์ราคาเน็ตเป็นการจองตรง ไม่มีแถบ) · ไม่มีอัตราคอมฯ ◂
+    let agentName: string | null = null;
+    if (l.showBrand) {
+      const db = tenantDb({ tenantId: q.tenantId });
+      const acc = await db.agentAccount.findFirst({ where: { id: l.agentAccountId, tenantId: q.tenantId }, select: { id: true, tierId: true, legalName: true } });
+      if (acc && !(await hasNetRates(db, q.tenantId, acc, productId)) && acc.legalName.trim()) agentName = acc.legalName.trim();
+    }
+    return { linkId: l.id, agentAccountId: l.agentAccountId, productId: l.productId, active: true, showBrand: l.showBrand, agentName };
   } catch {
     return null;
   }

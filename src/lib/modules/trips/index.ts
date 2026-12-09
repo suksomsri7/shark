@@ -729,5 +729,5 @@ export type { TripImportKind, TripImportFieldKey, TripImportMapping, TripImportF
 //   เอเจนซี่ของการจอง (m-6) · ผลของลิงก์ + CSV (ร้าน) — ตัวเขียนแถวคอมฯ ใต้ล็อก/attribution ของตะกร้าไม่ส่งออก (ใช้ใน booking.ts) ◂
 export { agentLinkUsable, effectiveLinkCommission, linkCommissionBucket } from "./agency-link-core";
 export type { AgentLinkFacts, AgentLinkAccountFacts, LinkEffectiveIn } from "./agency-link-core";
-export { attributedAgentOf, linkResults, exportLinkResultsCsv } from "./agency-link";
+export { attributedAgentOf, linkResults, exportLinkResultsCsv, linkBrandOf, bookingLinkBrandOf } from "./agency-link"; // TRIPS A1.8b ▸ + ป้ายเอเจนซี่ของหน้าจอง ◂
 export type { LinkResultsCtx, LinkResultsQuery, LinkResultsValue, LinkResultLink, LinkResultRow } from "./agency-link";

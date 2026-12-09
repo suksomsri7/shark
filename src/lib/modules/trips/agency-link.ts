@@ -124,10 +124,41 @@ export async function attributedAgentOf(booking: { tenantId: string; agentAccoun
   return rows[0]?.agentAccountId ?? null;
 }
 
+// ═══════════════ TRIPS A1.8b ▸ ป้ายเอเจนซี่ของหน้าจองสาธารณะ (มติรอบ 5 · D2 D10) ◂ ═══════════════
+/**
+ * ชื่อที่หน้าลูกค้าแสดงได้ของลิงก์ (ฝั่งเซิร์ฟเวอร์ · tenantId ของร้านที่ resolve แล้ว): showBrand ปิด ⇒ name = null เสมอ (ไม่อ่านชื่อเลย)
+ * ลิงก์ไม่พบ ⇒ null · ไม่มีอัตราคอมฯ/รหัสเอเจนซี่ในผล (หน้าลูกค้าห้ามเผย)
+ */
+export async function linkBrandOf(tenantId: string, linkId: string | null, db: Db = dbOf(tenantId)): Promise<{ showBrand: boolean; name: string | null } | null> {
+  if (typeof tenantId !== "string" || !ID_RE.test(tenantId) || typeof linkId !== "string" || !ID_RE.test(linkId)) return null;
+  const rows = await db.$queryRaw<{ showBrand: boolean; name: string | null }[]>`
+    SELECT l."showBrand", CASE WHEN l."showBrand" THEN a."legalName" ELSE NULL END AS "name"
+    FROM "AgentLink" l JOIN "AgentAccount" a ON a."id" = l."agentAccountId" AND a."tenantId" = l."tenantId"
+    WHERE l."id" = ${linkId} AND l."tenantId" = ${tenantId}`;
+  const r = rows[0];
+  if (!r) return null;
+  const name = r.showBrand && typeof r.name === "string" && r.name.trim() ? r.name.trim() : null;
+  return { showBrand: r.showBrand === true, name };
+}
+/** การจองผ่านลิงก์ของหน้า "การจองของฉัน" (D10): ไม่มีลิงก์ ⇒ null · มี ⇒ ชื่อเฉพาะเมื่อ showBrand */
+export async function bookingLinkBrandOf(tenantId: string, bookingId: string): Promise<{ name: string | null } | null> {
+  if (typeof tenantId !== "string" || !ID_RE.test(tenantId) || typeof bookingId !== "string" || !ID_RE.test(bookingId)) return null;
+  const db = dbOf(tenantId);
+  const b = await db.$queryRaw<{ linkId: string | null }[]>`SELECT "linkId" FROM "TripBooking" WHERE "id" = ${bookingId} AND "tenantId" = ${tenantId}`;
+  const linkId = b[0]?.linkId ?? null;
+  if (!linkId) return null;
+  const brand = await linkBrandOf(tenantId, linkId, db);
+  return { name: brand?.name ?? null };
+}
+
 // ═══════════════ ผลของลิงก์ (§3.8 · L5 · R2 · OE-6) ═══════════════
 export type LinkResultsCtx = { tenantId: string; actorUserId: string };
 export type LinkResultsQuery = { agentAccountId?: string; linkIds?: string[]; from: string; to: string };
-export type LinkResultRow = { bookingId: string; code: string; linkId: string; travelDate: string; status: string; saleSatang: number; discountSatang: number; effectiveCommissionSatang: number; pax: number };
+export type LinkResultRow = {
+  bookingId: string; code: string; linkId: string; travelDate: string; status: string; saleSatang: number; discountSatang: number; effectiveCommissionSatang: number; pax: number;
+  /** TRIPS A1.8b ▸ ข้อเท็จจริงของคำอธิบายใต้สถานะ (จอ · ไม่ใช่เงินใหม่): ยอดก่อนเก็บแทน · รับสุทธิส่วนไม่ใช่เก็บแทน (ก่อนหักคืน) · คืนส่วนไม่ใช่เก็บแทน · ช่องของผล ◂ */
+  baseSatang: number; receivedNonPtSatang: number; refundedNonPtSatang: number; bucket: "DUE" | "AWAITING" | null;
+};
 export type LinkResultLink = { linkId: string; code: string; agentAccountId: string; views: number; bookings: number; pax: number; dueSatang: number; awaitingSatang: number; discountGivenSatang: number };
 export type LinkResultsValue = { ok: true; links: LinkResultLink[]; rows: LinkResultRow[] };
 type Fail = Extract<SellResult<never>, { ok: false }>;
@@ -204,7 +235,11 @@ async function loadResults(ctx: unknown, input: unknown): Promise<LinkResultsVal
       refundedSatang: num(b.rfd),
       refundedPassThroughSatang: num(b.rfdPt),
     });
-    return { bookingId: b.id, code: b.code, linkId: b.linkId, travelDate: ymd(b.travelDate), status: b.status, saleSatang: payable, discountSatang: num(b.agentDiscountSatang), effectiveCommissionSatang: eff, pax: num(b.pax) };
+    const pt = num(totals.passThroughSatang);
+    return {
+      bookingId: b.id, code: b.code, linkId: b.linkId, travelDate: ymd(b.travelDate), status: b.status, saleSatang: payable, discountSatang: num(b.agentDiscountSatang), effectiveCommissionSatang: eff, pax: num(b.pax),
+      baseSatang: Math.max(0, payable - pt), receivedNonPtSatang: Math.max(0, num(b.rcv) - num(b.rcvPt)), refundedNonPtSatang: Math.max(0, num(b.rfd) - num(b.rfdPt)), bucket: linkCommissionBucket(b.status, eff), // TRIPS A1.8b ◂
+    };
   });
   const viewOf = new Map(views.map((v) => [v.linkId, num(v.v)]));
   const out: LinkResultLink[] = links.map((l) => {

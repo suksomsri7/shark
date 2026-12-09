@@ -20,6 +20,8 @@ import { rateBucketCte } from "@/lib/core/rate-limit-db";
 import { resolveSettings } from "@/lib/core/settings";
 import {
   basketAttributionOf, // TRIPS A1.8a ◂
+  bookingLinkBrandOf, // TRIPS A1.8b ◂
+  linkBrandOf, // TRIPS A1.8b ◂
   bookingPublicToken,
   confirmTrips,
   findBookBasket,
@@ -437,7 +439,7 @@ const lineOf = (unitId: string, productId: string, departureId: string, optionId
 });
 
 // ═══════════════ บรรทัดเงิน (ตัวสรุปเดียว: ก่อนจอง = ใบเสนอราคา · หลังจอง = snapshot) ═══════════════
-type PricedLike = { kind: string; paxTypeId: string | null; paxTypeCode: string | null; extraId: string | null; itemRef: string; qty: number; unitMinor: number; amountSatang: number; vatSatang: number; passThrough: boolean; usesCapacity: boolean };
+type PricedLike = { kind: string; paxTypeId: string | null; paxTypeCode: string | null; extraId: string | null; itemRef: string; qty: number; unitMinor: number; amountSatang: number; vatSatang: number; passThrough: boolean; usesCapacity: boolean; agentDiscountSatang: number /* TRIPS A1.8b ◂ */ };
 type TotalsLike = { grossSatang: number; discountSatang: number; passThroughSatang: number; vatSatang: number; payableSatang: number; agentDiscountSatang?: number };
 /** บรรทัดของ snapshot/ใบเสนอราคา (JSON) ⇒ รูปที่ตรวจแล้ว · ผิดรูป ⇒ null */
 function pricedOf(v: unknown): PricedLike[] | null {
@@ -457,6 +459,7 @@ function pricedOf(v: unknown): PricedLike[] | null {
       vatSatang: isInt(l.vatSatang) ? l.vatSatang : 0,
       passThrough: l.passThrough === true,
       usesCapacity: l.kind === "SEAT" && l.usesCapacity !== false,
+      agentDiscountSatang: isInt(l.agentDiscountSatang) && l.agentDiscountSatang > 0 ? l.agentDiscountSatang : 0, // TRIPS A1.8b ▸ ส่วนลดจากคอมฯ ของบรรทัด (บริการ/snapshot) ◂
     });
   }
   return out;
@@ -473,10 +476,11 @@ const joinText = (a: BookText, b: BookText | null): BookText => (b && b.text ? {
  * บรรทัดที่ลูกค้าเห็น: ป้ายตามภาษาจากแคตตาล็อก (ประเภทคน/รายการเสริม/โซน) · ยอดของบรรทัด = ยอดของบริการตรงตัว
  * ร้านคิดภาษีเพิ่ม (payable > gross − discount) ⇒ บรรทัด VAT เดียว = payable − Σ บรรทัด (ที่เดียว · มติ R12 R16) · ผลรวมไม่ตรงด้วยเหตุอื่น ⇒ null (ไม่ปั้นเลข)
  */
-function lineVMs(items: PricedLike[], totals: TotalsLike, cat: BookCatalog): { lines: BookLineVM[]; seats: number; added: boolean } | null {
+function lineVMs(items: PricedLike[], totals: TotalsLike, cat: BookCatalog, agentLabel: BookText | null = null): { lines: BookLineVM[]; seats: number; added: boolean } | null {
   const lines: BookLineVM[] = [];
   let sum = 0;
   let seats = 0;
+  let agentDisc = 0; // TRIPS A1.8b ▸ ส่วนลดจากคอมฯ: บรรทัดสินค้าแสดงยอดก่อนลด + บรรทัด "ส่วนลดจาก …" ยอดติดลบหนึ่งบรรทัด (ผลรวมเท่าเดิม · ไม่ปั้นเลข) ◂
   for (const it of items) {
     if (it.kind !== "SEAT" && it.kind !== "EXTRA" && it.kind !== "PICKUP") return null;
     const paxOf = (id: string | null, code: string | null) => cat.paxTypes.find((p) => (id !== null && p.id === id) || (id === null && code !== null && p.code === code)) ?? null;
@@ -494,9 +498,12 @@ function lineVMs(items: PricedLike[], totals: TotalsLike, cat: BookCatalog): { l
       const z = cat.zones.find((x) => x.id === zoneId);
       label = z ? z.name : { text: null, fallback: false };
     }
-    lines.push({ kind: it.kind, label, qty: it.qty, unitSatang: it.unitMinor, amountSatang: it.amountSatang, passThrough: it.passThrough });
+    lines.push({ kind: it.kind, label, qty: it.qty, unitSatang: it.unitMinor, amountSatang: it.amountSatang + it.agentDiscountSatang, passThrough: it.passThrough });
     sum += it.amountSatang;
+    agentDisc += it.agentDiscountSatang;
   }
+  if (totals.agentDiscountSatang !== undefined && totals.agentDiscountSatang !== agentDisc) return null; // บรรทัดกับยอดรวมไม่ตรงกัน ⇒ ไม่แสดงสรุป (ไม่ปั้นเลข)
+  if (agentDisc > 0) lines.push({ kind: "AGENT_DISCOUNT", label: agentLabel ?? { text: null, fallback: false }, qty: 1, unitSatang: -agentDisc, amountSatang: -agentDisc, passThrough: false });
   const added = totals.vatSatang > 0 && totals.payableSatang > totals.grossSatang - totals.discountSatang - (totals.agentDiscountSatang ?? 0); // TRIPS A1.8a ▸ ส่วนลดจากคอมฯ ◂
   const diff = totals.payableSatang - sum;
   if (diff !== 0) {
@@ -625,7 +632,9 @@ async function summaryOf(ctx: QuoteCtx, line: LineReq, cat: BookCatalog, meta: {
   if (!r.ok) return mapService(r);
   const v = r.value;
   if (v.currency !== "THB") return fail("UNAVAILABLE");
-  const built = lineVMs(pricedOf(v.items) ?? [], v.totals, cat);
+  // TRIPS A1.8b ▸ ป้ายบรรทัดส่วนลด: ชื่อเอเจนซี่เฉพาะเมื่อลิงก์ตั้งแสดงชื่อ (D2: ไม่แสดง ⇒ "ส่วนลดพิเศษ") — อ่านจากลิงก์ที่เซิร์ฟเวอร์ผูกเอง ◂
+  const brand = linkId && v.totals.agentDiscountSatang > 0 ? await linkBrandOf(meta.tenantId, linkId) : null;
+  const built = lineVMs(pricedOf(v.items) ?? [], v.totals, cat, brand?.name ? { text: brand.name, fallback: false } : null);
   const hm = await holdMinutesOf(meta.tenantId, line.unitId, line.productId, line.slotId, ctx.now);
   if (!built || hm === null) return fail("UNAVAILABLE");
   return {
@@ -915,10 +924,14 @@ export async function loadBookCheckout(input: { shop: unknown; basketToken: unkn
     const qt = await quoteTrips(ctx, { lines: [l.line], ...(linkId ? { attribution: { linkId } } : {}) });
     if (!qt.ok) return { ...mapService(qt), ...(qt.code === "NOT_FOUND" ? {} : { shopSlug: o.shop.slug }) };
     const payable = qt.value.totals.payable.satang;
-    if (qt.value.quoteId !== h.payload.q) return fail("PRICE_CHANGED", { heldTotalSatang: h.payload.t, totalSatang: payable, rehold: h.rehold, shopSlug: o.shop.slug });
+    // TRIPS A1.8b ▸ ตะกร้าผูกลิงก์แต่ใบเสนอราคาไม่มีชั้นเอเจนซี่แล้ว (ลิงก์เพิกถอน/หมดอายุ/เอเจนซี่ระงับ) ⇒ เหตุ "LINK" ให้หน้าบอกว่าส่วนลดจากลิงก์ใช้ไม่ได้แล้ว ◂
+    const linkGone = linkId !== null && !qt.value.agent;
+    const changed = (): BookFail => fail("PRICE_CHANGED", { heldTotalSatang: h.payload.t, totalSatang: payable, rehold: h.rehold, shopSlug: o.shop.slug, ...(linkGone ? { reason: "LINK" } : {}) });
+    if (qt.value.quoteId !== h.payload.q) return changed();
     const s = await summaryOf(ctx, l.line, l.cat, { date: h.dep.localDate, token: h.payload.s, timeText: h.dep.timeText, tenantId: o.shop.tenantId }, linkId);
     if (!s.ok) return s.code === "NOT_FOUND" ? NOT_FOUND() : { ...s, shopSlug: o.shop.slug };
-    if (s.s.totalSatang !== payable) return fail("PRICE_CHANGED", { heldTotalSatang: h.payload.t, totalSatang: payable, rehold: h.rehold, shopSlug: o.shop.slug });
+    if (s.s.totalSatang !== payable) return changed();
+    const bar = linkId && !linkGone ? await linkBrandOf(o.shop.tenantId, linkId) : null; // TRIPS A1.8b ▸ แถบจากตะกร้า (ไม่ใช่ URL · L2) ◂
     const nonce = issueBookFormNonce({ now: o.now, scope: { tenantId: o.shop.tenantId, purpose: "confirm" } });
     if (!nonce) return fail("UNAVAILABLE");
     const [{ info, licenseNo }, brand] = await Promise.all([shopInfoOf(o.shop, h.unit.id, o.now), bookBrandOf(o.shop)]);
@@ -938,6 +951,7 @@ export async function loadBookCheckout(input: { shop: unknown; basketToken: unkn
         cancelRows: s.s.cancelRows,
         legal: { licenseNo, termsVersion: BOOK_TERMS_VERSION },
         form: { nonce },
+        agent: bar?.name ? { name: bar.name } : null,
       },
     };
   } catch {
@@ -1016,7 +1030,7 @@ export async function confirmBookHold(
     if (r.code === "STATE_CONFLICT" && isRec(r.details) && r.details.reason === "LINK_INVALID") {
       const direct = await quoteTrips(ctx, { lines: [l.line] });
       const q0 = Object.fromEntries(Object.entries(h.rehold.query).filter(([k]) => k !== "a"));
-      return fail("PRICE_CHANGED", { ...slug, heldTotalSatang: h.payload.t, ...(direct.ok ? { totalSatang: direct.value.totals.payable.satang } : {}), rehold: { ...h.rehold, query: q0 } });
+      return fail("PRICE_CHANGED", { ...slug, reason: "LINK", heldTotalSatang: h.payload.t, ...(direct.ok ? { totalSatang: direct.value.totals.payable.satang } : {}), rehold: { ...h.rehold, query: q0 } }); // TRIPS A1.8b ▸ reason ◂
     }
     const m = mapService(r);
     if (m.code === "NOT_FOUND") return m;
@@ -1103,7 +1117,8 @@ export async function openBookReservation(input: { shop: unknown; token: unknown
     const state = reservationStateOf({ status: row.status, holdExpiresAt: row.holdExpiresAt, now: o.now.toISOString() });
     if (!dep || !items || !totals || !state || snap?.currency !== "THB") return fail("UNAVAILABLE");
     const cat = await loadBookCatalog({ tenantId: o.shop.tenantId, unitId: unit.id, productId: dep.productId }, locale);
-    const built = lineVMs(items, totals, cat);
+    const link = await bookingLinkBrandOf(o.shop.tenantId, row.bookingId); // TRIPS A1.8b ▸ D10: การจองผ่านลิงก์ (ชื่อเฉพาะเมื่อ showBrand) ◂
+    const built = lineVMs(items, totals, cat, link?.name ? { text: link.name, fallback: false } : null);
     if (!built) return fail("UNAVAILABLE");
     const ladder = Array.isArray(snap.cancelLadder)
       ? snap.cancelLadder.flatMap((s) => (isRec(s) && isInt(s.daysBefore) && isInt(s.refundBp) ? [{ daysBefore: s.daysBefore, refundBp: s.refundBp }] : []))
@@ -1180,6 +1195,7 @@ export async function openBookReservation(input: { shop: unknown; token: unknown
         expired,
         ...(depCancel && { outstandingSatang: 0, todo: [], cancelRows: [], cancelUntil: [] }), // TRIPS T1.6b ▸ §5.3 ◂
         depCancel,
+        link: link ? { agentName: link.name } : null, // TRIPS A1.8b ◂
       },
     };
   } catch {

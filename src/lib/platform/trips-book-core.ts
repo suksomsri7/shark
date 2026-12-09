@@ -395,7 +395,7 @@ export type BookOptionsVM = {
   left: number;
   slot: { token: string | null; timeText: string };
 };
-export type BookLineKind = "SEAT" | "EXTRA" | "PICKUP" | "VAT";
+export type BookLineKind = "SEAT" | "EXTRA" | "PICKUP" | "VAT" | "AGENT_DISCOUNT"; // TRIPS A1.8b ▸ AGENT_DISCOUNT = ส่วนลดจากคอมฯ ของลิงก์ (ยอดติดลบ · label.text = ชื่อเอเจนซี่เมื่อ showBrand · null ⇒ "ส่วนลดพิเศษ") ◂
 export type BookLineVM = { kind: BookLineKind; label: BookText; qty: number; unitSatang: number; amountSatang: number; passThrough: boolean };
 export type BookVatNoteVM = "INCLUDED" | "ADDED" | "NONE";
 export type BookSummaryVM = {
@@ -429,6 +429,8 @@ export type BookCheckoutVM = {
   cancelRows: BookCancelRow[];
   legal: { licenseNo: string | null; termsVersion: string };
   form: { nonce: string };
+  /** TRIPS A1.8b ▸ แถบ "จองผ่าน …" จากลิงก์ของตะกร้า (ลิงก์ยังใช้ได้ ∧ showBrand) · ไม่มี ⇒ null ◂ */
+  agent: { name: string } | null;
 };
 /**
  * QR ยอดงวดแรกค้าง (บริการ) · ไม่มี QR พร้อมเหตุ: NO_RECEIVER ร้านยังไม่ตั้งผู้รับเงิน · TOO_LATE ใกล้หมดเวลาถือ (R8)
@@ -468,6 +470,8 @@ export type BookReservationVM = {
   expired: BookExpiredVM | null;
   /** TRIPS T1.6b ▸ ร้านยกเลิกรอบของการจองนี้ (ใบสั่ง T1.6b §5.2) — มีค่า ⇒ ไม่มีจ่าย/วอเชอร์/จัดการ/ตารางคืน · null = หน้าปกติ ◂ */
   depCancel: BookDepCancelVM | null;
+  /** TRIPS A1.8b ▸ การจองผ่านลิงก์ขายของเอเจนซี่ (D10): agentName เฉพาะเมื่อลิงก์ตั้งแสดงชื่อ · null = ไม่ใช่การจองผ่านลิงก์ ◂ */
+  link: { agentName: string | null } | null;
 };
 
 // ═══════════════ TRIPS W1.4a ▸ หน้าการจองที่หมดเวลา (ใบสั่ง W1.4 §4.2 · ภาพ 07ข) ◂ ═══════════════

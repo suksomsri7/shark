@@ -59,7 +59,7 @@ export default async function BookCheckoutPage(props: Props) {
   if (!r.ok) {
     // ถือใหม่ = ฟอร์ม POST (ปล่อยที่ถือของตะกร้านี้ก่อน · มติ W2) — มีเมื่อ platform คืน rehold (ตะกร้า/sel ตรวจลายเซ็นแล้ว)
     const rehold = r.rehold && sel ? reholdBookAction.bind(null, shop, basket, sel) : null;
-    return <BookCheckoutStop code={r.code} frame={frame} rehold={rehold} heldTotalSatang={r.heldTotalSatang ?? null} totalSatang={r.totalSatang ?? null} />;
+    return <BookCheckoutStop code={r.code} frame={frame} rehold={rehold} heldTotalSatang={r.heldTotalSatang ?? null} totalSatang={r.totalSatang ?? null} reason={r.code === "PRICE_CHANGED" ? (r.reason ?? null) : null} />;
   }
   return <BookCheckout vm={r.vm} frame={frame} action={confirmBookHoldAction.bind(null, shop, basket, sel)} error={bookErrorParam(sp)} />;
 }

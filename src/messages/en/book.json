@@ -210,7 +210,9 @@
     "holdNote": "We hold your seats for {min} minutes for you to enter your details and confirm the booking",
     "vat": "VAT",
     "seats": "{n, plural, =1 {1 seat} other {{n} seats}}",
-    "lineQty": "{qty} × {unit}"
+    "lineQty": "{qty} × {unit}",
+    "agentDiscount": "Discount from {agent}",
+    "agentDiscountAnon": "Special discount"
   },
   "checkout": {
     "title": "Your details and payment",
@@ -241,7 +243,9 @@
     "rehold": "Hold again at the new price",
     "termsTitle": "The booking terms changed since your hold",
     "termsBody": "The total is the same, but the terms of this booking have changed, such as the payment schedule or cancellation. Hold again to see the latest terms before booking.",
-    "reholdTerms": "Hold again with the latest terms"
+    "reholdTerms": "Hold again with the latest terms",
+    "linkBody": "The discount from the link you opened is no longer available, so the price below is the shop's normal price. Check the new total and continue below if you'd like to book",
+    "noCharge": "You haven't been charged · If you don't want to continue, just close this page"
   },
   "page": {
     "titleCheckout": "Confirm booking",
@@ -330,7 +334,8 @@
     "lateApproved": "The shop has approved the refund and will transfer it back",
     "lateDone": "The shop has recorded the refund of {amount}",
     "lateAsk": "Questions about this money? Contact the shop {contact} with booking code {code}",
-    "lateAskNoContact": "Questions about this money? Contact the shop with booking code {code}"
+    "lateAskNoContact": "Questions about this money? Contact the shop with booking code {code}",
+    "agent": "Booked via {agent}"
   },
   "todo": {
     "title": "Before you travel",
@@ -380,7 +385,8 @@
       "cancelOnly": "Request cancellation",
       "contact": "Contact {contact} and quote booking code {code}",
       "contactBare": "Contact the shop and quote booking code {code}",
-      "agent": "This booking was made through an agent — contact your agent to change or cancel it"
+      "agent": "This booking was made through an agent — contact your agent to change or cancel it",
+      "linkNoChange": "This booking can't be moved or resized online — please contact the shop"
     },
     "verify": {
       "title": "Verify it's your booking",
@@ -457,5 +463,6 @@
       "REFUND_IN_PROGRESS": "A refund request is being reviewed by the shop",
       "REFUND_REJECTED": "The shop did not approve the request for this booking"
     }
-  }
+  },
+  "agent": { "bar": "Booking via {agent}", "seller": "{shop} is the seller and receives your payment" }
 }
