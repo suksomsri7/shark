@@ -33,11 +33,11 @@
 15. **listCabinTypes**: รับ `includeArchived?` เพิ่ม (false = เฉพาะ ACTIVE · ไม่ส่ง = ทั้งหมด)
 
 ## ข้อขัด ข้อสอบเพื่อนบ้าน ↔ ใบ/สัญญา L1.2 (หยุด · ไม่แก้ข้อสอบ)
-`qc-trips-l1.1` ตรึงสภาพ "ก่อนมี L1.2" ไว้ 3 ข้อ — แดงโดยเลี่ยงไม่ได้เมื่อทำตามสัญญา L1.2 (ต้อง ORACLE-EDIT ของผู้คุม):
+`qc-trips-l1.1` ตรึงสภาพ "ก่อนมี L1.2" ไว้ 4 ข้อ (ผล 100/104) — แดงโดยเลี่ยงไม่ได้เมื่อทำตามสัญญา L1.2 (ต้อง ORACLE-EDIT ของผู้คุม):
 - **MG-1** (`qc-trips-l1.1.mts:694`): โฟลเดอร์ที่ชื่อมี `liveaboard` ต้องเป็น `[20270210000000_liveaboard, 20270210010000_liveaboard_b]` ตรงตัว — ชื่อที่สัญญากำหนด `20270211000000_liveaboard_l12` (SN-9 · MG-1 ของ a1) มีคำ liveaboard
 - **MG-3** (`:162–:170` COLS): VesselDeckPlanVersion ต้องไม่มีคอลัมน์นอกใบ L1.1 — 3 คอลัมน์ใหม่ (§2.0 · OQ10) = "นอกใบ"
-- **P0-4** (`:610`): "ไม่มีสิทธิ์ trips.vessel.*" — ใบ §5 + SN-8 บังคับ 2 คีย์
-- ข้อเสนอ ORACLE-EDIT: MG-1 ยอมชื่อ l12 · MG-3 เพิ่ม `revision I false` `lastIdemKey T true` `lastIdemHash T true` · P0-4 คาด `[trips.vessel.edit, trips.vessel.publish]`
+- **P0-4** (`:610`) และ **ST-4** (`:1458`): "ไม่มีสิทธิ์ trips.vessel.*" — ใบ §5 + SN-8 บังคับ 2 คีย์ (ST-4 เขียนเองว่า "เสนอให้ L1.2")
+- ข้อเสนอ ORACLE-EDIT: MG-1 ยอมชื่อ l12 · MG-3 เพิ่ม `revision I false` `lastIdemKey T true` `lastIdemHash T true` · P0-4/ST-4 คาด `[trips.vessel.edit, trips.vessel.publish]`
 
 ## หนี้ / สิ่งที่ a2 ต้องรู้
 - `vtx` + `lockVessel` + `readPlanRows` + `insert*` + `checkFiles` อยู่ใน `vessel.ts` (deckplan.ts import ทางเดียว · ไม่มีวง) — a2 ใช้ต่อได้

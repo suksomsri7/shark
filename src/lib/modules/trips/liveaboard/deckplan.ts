@@ -11,7 +11,7 @@
 import { Prisma } from "@prisma/client";
 import { emitOutbox } from "@/lib/core/outbox";
 import { utcToLocal } from "../departures-core";
-import { auditTx, underSavepoint, unitDb, type Gate, type Tx } from "../resources";
+import { auditTx, pgCodeOf, underSavepoint, unitDb, type Gate, type Tx } from "../resources";
 import {
   DEFAULT_CABIN_TYPE,
   applyTemplateInput,
@@ -411,9 +411,8 @@ export async function openDraft(ctx: VCtx, input: unknown): Promise<{ ok: true; 
     const nextVersion = Math.max(0, ...vers.map((x) => Number(x.version))) + 1;
     const ins = await underSavepoint(tx, () => insertDraftVersion(tx, g, vessel.id, nextVersion, fromId));
     if (!ins.ok) {
-      const m = mapDbError(ins.error);
-      const dupVersion = /VesselDeckPlanVersion_vesselId_version_key/.test(String((ins.error as Error)?.message ?? "")) || m === "DRAFT_EXISTS";
-      if (!dupVersion) throw ins.error;
+      // ชน `_draft_key` (mapDbError ⇒ DRAFT_EXISTS) หรือ `_vesselId_version_key` (สองคนคิด max+1 เดียวกัน · 23505 ชื่ออื่น) ⇒ คืนร่างเดิม
+      if (mapDbError(ins.error) !== "DRAFT_EXISTS" && pgCodeOf(ins.error) !== "23505") throw ins.error;
       const other = await findDraft(); // ชน unique ร่างต่อเรือ (MN-9) ⇒ คืนร่างที่อีกธุรกรรมเพิ่ง commit
       if (other) return { ok: true as const, versionId: other.id, revision: Number(other.revision), created: false };
       return vesselFail("BUSY");
