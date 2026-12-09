@@ -198,7 +198,7 @@ export function ref(inp: Rec, opt: { childFromCommon?: boolean; contractReplaces
     const G = mode === "COMMISSION_PCT" ? (lv && lv.rateBp !== null ? bp(base, lv.rateBp) : 0) : mode === "COMMISSION_FIXED" ? (lv.fixedSatang ?? 0) * paid : 0;
     const ad = inp.agentDiscountSatang;
     if (ad > 0) {
-      if (!thb || !ag.terms.discountFromCommission.enabled || ad > bp(G, ag.terms.discountFromCommission.capPct * 100)) return { ok: false, code: "DISCOUNT_OVER_CAP" };
+      if (!thb || !ag.terms.discountFromCommission.enabled || ad > Math.min(bp(base, ag.terms.discountFromCommission.capPct * 100), G)) return { ok: false, code: "DISCOUNT_OVER_CAP" }; // ORACLE-EDIT A1.8 มติ L6 (จองไว้ในมติรอบ 1): เพดาน = % ของราคาขาย (ฐาน base) และไม่เกินคอมฯ ก่อนลด (เดิม % ของคอมฯ G)
       const el = cl.filter((l) => amtS(l) > 0); const a = alloc(ad, el.map(amtS)); el.forEach((l, i) => (l.adisc += a[i]));
     }
     const Ga = G - ad, vr = ag.terms.vatRateBp;

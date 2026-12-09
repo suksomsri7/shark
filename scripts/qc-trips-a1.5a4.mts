@@ -582,7 +582,7 @@ try {
     const s0 = src(CXF); ok(s0, `${NB}: ไม่มี ${CXF}`); const p = ["lockMoneyKey", "casStatus", "postBookingLedgerInTx"].map((x) => s0.indexOf(x)); ok(p[0]! < p[1]! && p[1]! < p[2]!, `ลำดับ ${fmt(p)}`);
     ok(/agency\.cancel/.test(s0) && /trips\.booking\.agency_cancel/.test(s0), "ctx SYSTEM agency.cancel / audit");
     const W = /(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+"(AgentLedgerEntry|AgentBalance)"/, C = /(INSERT\s+INTO|UPDATE)\s+"AgentCommission"/; const bad: string[] = [];
-    for (const f of srcFiles("src")) { const x = src(f); if (f !== TM + "agent-ledger.ts" && W.test(x)) bad.push(`${f} สมุด`); if (![TM + "agency-booking.ts", CXF].includes(f) && C.test(x)) bad.push(`${f} คอมฯ`); } ok(bad.length === 0, bad.slice(0, 4).join(" · "));
+    for (const f of srcFiles("src")) { const x = src(f); if (f !== TM + "agent-ledger.ts" && W.test(x)) bad.push(`${f} สมุด`); if (![TM + "agency-booking.ts", CXF, TM + "agency-link.ts" /* ORACLE-EDIT A1.8 (รอบตรวจซ้ำ · ผู้เขียนข้อสอบ A1.8a): แถวคอมฯ PAYOUT ของการจองผ่านลิงก์ (ใบ A1.8 §6 · OE-12) — คู่กับ a1.5a3 S-2 */].includes(f) && C.test(x)) bad.push(`${f} คอมฯ`); } ok(bad.length === 0, bad.slice(0, 4).join(" · "));
   });
   await st("S-4", "[code] ข้อความของใบ (ไทย + อังกฤษ): CANCEL_POLICY_CONTRACT · DEPARTURE_STARTED · REASON_KIND_ON_CANCELLED_DEPARTURE · ป้าย AGENCY_SETTLED 'ปิดกับเอเจนซี่แล้ว' / 'Settled with agency'", () => {
     const all = [CXF, TM + "agent-ledger-core.ts", TM + "cancel-departure.ts", TM + "cancel-departure-core.ts", TM + "capacity.ts", "src/messages/th.json", "src/messages/en.json"].map(read).join("\n");

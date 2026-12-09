@@ -12,6 +12,7 @@ export { getAvailability, listAvailability, releaseHold } from "./capacity-servi
 export { normalizeTimezone, utcToLocal, hhmm as tripsHhmm } from "./departures-core";
 export { bookingPublicToken, holdTrips, confirmTrips, cancelTripBooking, selfReplayOf, TRIPS_PUBLIC_SELF_REASON } from "./booking";
 export { outstandingOf } from "./booking-view-core";
+export { basketAttributionOf } from "./agency-link"; // TRIPS A1.8a ▸ attribution ของตะกร้า (หน้ายืนยันเชื่อค่านี้เท่านั้น · L2) ◂
 export { loadPricingInput, quoteTripLine, quoteTrips } from "./pricing";
 export { resolveTripPrice } from "./pricing-core";
 export { tripPaymentIntent } from "./money";

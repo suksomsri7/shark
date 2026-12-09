@@ -12,8 +12,8 @@ export function BookIndex({ vm, carry }: { vm: BookShopVM; carry: BookCarry }) {
     <BookShell
       brand={vm.shop}
       locale={vm.locale}
-      homeHref={bookHref(slug, null, { lang: carry.lang, a: carry.a })}
-      langHrefs={{ th: bookHref(slug, null, { lang: "th", a: carry.a }), en: bookHref(slug, null, { lang: "en", a: carry.a }) }}
+      homeHref={bookHref(slug, null, { lang: carry.lang, a: carry.a, s: carry.s ?? null })}
+      langHrefs={{ th: bookHref(slug, null, { lang: "th", a: carry.a, s: carry.s ?? null }), en: bookHref(slug, null, { lang: "en", a: carry.a, s: carry.s ?? null }) }}
     >
       <section data-testid="book-index">
         <h1 className="text-2xl font-semibold">{t("index.title")}</h1>
@@ -27,7 +27,7 @@ export function BookIndex({ vm, carry }: { vm: BookShopVM; carry: BookCarry }) {
               <li key={p.slug} className="min-w-0">
                 <a
                   data-testid={`book-card-${p.slug}`}
-                  href={bookHref(slug, p.slug, { lang: carry.lang, a: carry.a })}
+                  href={bookHref(slug, p.slug, { lang: carry.lang, a: carry.a, s: carry.s ?? null })}
                   className="flex h-full min-h-11 flex-col gap-2 rounded-2xl border bg-[color:var(--color-surface)] p-5 hover:border-[color:var(--color-accent)]"
                 >
                   <span lang={shopLang(p.title, vm.locale)} className="break-words text-lg font-semibold">

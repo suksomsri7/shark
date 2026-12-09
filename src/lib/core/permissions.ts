@@ -870,6 +870,8 @@ const MODULE_DEFS: readonly ModuleDef[] = [
       "trips.price.edit": "ตั้งราคา ฤดูกาล และโปรโมชันทัวร์",
       "trips.price.override": "แก้ราคามือในการจอง",
       // ── /T0.5 pricing ──
+      // TRIPS T1.10a ▸ นำเข้าจากไฟล์ (ต้องมีสิทธิ์ของงานปลายทางด้วย: สินค้า/ราคา/รอบ) ◂
+      "trips.import": "นำเข้าสินค้าและรอบทัวร์จากไฟล์ Excel/CSV",
       // ── T0.4 capacity ── TRIPS T0.4 ▸ ถือ/ขายที่นั่ง · คืน/ย้าย · รายการรอ (ใบสั่ง T0.4 §5) ◂
       "trips.seat.sell": "ถือ/ขายที่นั่งหน้าร้าน",
       "trips.seat.manage": "คืน/ย้ายที่นั่ง และจัดการรายการรอ",
@@ -928,6 +930,7 @@ const MODULE_DEFS: readonly ModuleDef[] = [
       "agency.money.refund": "คืนเงินคงเหลือให้เอเจนซี่ (ต้องมีคำอนุมัติ)",
       "agency.money.adjust": "ปรับยอดสมุดเอเจนซี่ (ต้องมีคำอนุมัติ)",
       "agency.money.statement": "สร้าง/ออก/ยกเลิกใบแจ้งยอดเอเจนซี่", // TRIPS A1.6a2 ▸ (ใบ A1.6 §3.3 · R11 · ส่วน money = อ่อนไหวอัตโนมัติ) ◂
+      "agency.link.manage": "สร้าง/เพิกถอนลิงก์ขายของเอเจนซี่", // TRIPS A1.8a ▸ (ใบ A1.8 §3.1 · อ่านรายการด้วย agency.account.view) ◂
     },
   },
 ] as const;

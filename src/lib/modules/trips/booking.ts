@@ -80,6 +80,7 @@ import { BOOKING_SOLD_STATUSES, canTransitionBooking, initialBookingStatus, isBo
 // TRIPS T0.7 ▸ เงินฝั่ง trips: งวดในธุรกรรมยืนยัน · ยกเลิก/แก้การจองที่ขายแล้ว (ใบสั่ง T0.7 §9) ◂
 import { currentDues, departureCancelKindOf, duesShapeUnchanged, ensureTripDuesInTx, openRefundOf, readMoneyBooking, replaceTripDuesInTx, retimeTripDuesInTx } from "./money";
 import { requestTripRefundForCancel, tripRefundQuote } from "./refund";
+import { basketAttributionOf, bindLinkCommissionInTx, holdAttributionOf, usableLinkOf, type BasketAttribution, type UsableLink } from "./agency-link"; // TRIPS A1.8a ◂
 
 // ── T0.6 booking ──
 /** อาร์กิวเมนต์ที่ 3 ของบริการ — ตั้งได้จาก booking-actions หลัง assertCan("trips.price.override") เท่านั้น */
@@ -272,6 +273,10 @@ function quoteOptsOf(req: OverrideReq, opts: BookingOpts | undefined): TripQuote
 function lineOptsOf(q: QuoteRequestInput, base: TripQuoteOpts): TripQuoteOpts {
   return { ...base, ...(q.agentDiscountSatang ? { agentDiscountSatang: q.agentDiscountSatang } : {}), ...(q.attribution?.linkId ? { linkId: q.attribution.linkId } : {}) };
 }
+/** TRIPS A1.8a ▸ คำขอมี attribution ที่มีผล (ลิงก์/พนักงานขาย) — รับจากผู้กระทำ PUBLIC เท่านั้น (OQ155) ◂ */
+function attributionOfReq(q: QuoteRequestInput): boolean {
+  return Boolean(q.attribution?.linkId || q.attribution?.staffCode);
+}
 /** รายการที่คิดราคาแล้วของบรรทัด (ราคาตั้งต้น ไม่มีราคาแก้มือ) — จำนวนของ itemRef ไม่ขึ้นกับราคาที่แก้ */
 async function baseItemsOf(sc: SellCtx, line: LineInput): Promise<{ itemRef: string; qty: number }[] | null> {
   const r = await quoteTripLine(sc, { ...line, productKind: "TRIP" }, {});
@@ -413,10 +418,11 @@ async function basketTokenUsed(db: Tx, tokenHash: string): Promise<boolean> {
   return rows.length > 0;
 }
 /** ชั้น 0: INSERT ตะกร้า OPEN · ชนคีย์/ token ⇒ false (ผู้เรียกตัดสิน) */
-export async function insertBasket(tx: Tx, b: { id: string; tenantId: string; channel: string; expiresAt: Date; tokenHash: string | null; key: string; requestHash: string; unitId: string }): Promise<boolean> {
+export async function insertBasket(tx: Tx, b: { id: string; tenantId: string; channel: string; expiresAt: Date; tokenHash: string | null; key: string; requestHash: string; unitId: string; attribution?: BasketAttribution | null }): Promise<boolean> {
+  const attribution = b.attribution ? JSON.stringify(b.attribution) : null; // TRIPS A1.8a ▸ ตรึง attribution ตอนถือ (§3.3 · OE-11) ◂
   const rows = await tx.$queryRaw<{ id: string }[]>`
-    INSERT INTO "SellBasket" ("id", "tenantId", "channel", "status", "expiresAt", "publicTokenHash", "idempotencyKey", "requestHash", "unitIds", "createdAt", "updatedAt")
-    VALUES (${b.id}, ${b.tenantId}, ${b.channel}, 'OPEN', ${b.expiresAt.toISOString()}::timestamp, ${b.tokenHash}::text, ${b.key}, ${b.requestHash}, ${[b.unitId]}::text[], now(), now())
+    INSERT INTO "SellBasket" ("id", "tenantId", "channel", "status", "expiresAt", "publicTokenHash", "idempotencyKey", "requestHash", "unitIds", "attribution", "createdAt", "updatedAt")
+    VALUES (${b.id}, ${b.tenantId}, ${b.channel}, 'OPEN', ${b.expiresAt.toISOString()}::timestamp, ${b.tokenHash}::text, ${b.key}, ${b.requestHash}, ${[b.unitId]}::text[], ${attribution}::jsonb, now(), now())
     ON CONFLICT DO NOTHING
     RETURNING "id"`;
   return rows.length === 1;
@@ -534,6 +540,7 @@ async function holdTripsImpl(ctx: unknown, input: unknown, opts?: BookingOpts): 
   const req = p.data;
   const pub = c.actor.kind === "PUBLIC";
   if (pub && !req.basketToken) return sellFail("VALIDATION", { fields: ["basketToken"] });
+  if (!pub && attributionOfReq(req.quote)) return sellFail("VALIDATION", { reason: "ATTRIBUTION_PUBLIC_ONLY" }); // TRIPS A1.8a ▸ OQ155 ◂
   const lg = linesGate(c, req.quote.lines) ?? overrideGate(req, opts, c.actor.kind);
   if (lg) return lg;
   if (!tokenSecret()) return keyMissing();
@@ -555,6 +562,8 @@ async function holdTripsImpl(ctx: unknown, input: unknown, opts?: BookingOpts): 
   if (fresh.value.quoteId !== req.quoteId) return priceChanged(fresh.value);
   const ag = await approvalsGate(c, sc, req, req.quote.lines);
   if (ag) return ag;
+  // TRIPS A1.8a ▸ attribution ของตะกร้า (PUBLIC): ลิงก์เฉพาะเมื่อใบเสนอราคามีชั้นเอเจนซี่จริง (ลิงก์ใช้ได้ + โหมดคอมฯ · OE-13) · ?s = สมาชิกของร้าน ◂
+  const attribution = pub ? await holdAttributionOf({ tenantId: g.tenantId, linkId: fresh.value.agent ? (req.quote.attribution?.linkId ?? null) : null, staffUserId: req.quote.attribution?.staffCode ?? null, now: c.clock.now }) : null;
   const seats = await seatsOfLines(g, req.quote.lines);
   if (!Array.isArray(seats)) return seats;
   const refs = await productRefsOf(g, req.quote.lines);
@@ -567,7 +576,7 @@ async function holdTripsImpl(ctx: unknown, input: unknown, opts?: BookingOpts): 
   const basketId = newId("sb_");
   const r = await runBooking(g, async (tx): Promise<{ dup: BasketRow } | { value: Hold }> => {
     // ชั้น 0
-    if (!(await insertBasket(tx, { id: basketId, tenantId: g.tenantId, channel: c.channel, expiresAt, tokenHash, key, requestHash, unitId: g.unitId }))) {
+    if (!(await insertBasket(tx, { id: basketId, tenantId: g.tenantId, channel: c.channel, expiresAt, tokenHash, key, requestHash, unitId: g.unitId, attribution }))) {
       const b = await basketByKey(tx, g.tenantId, key);
       if (b) return { dup: b };
       throw new BookingAbort("VALIDATION", { reason: "BASKET_TOKEN_USED" });
@@ -621,6 +630,9 @@ export type PreparedConfirm = {
   readonly policies: CapacityPolicies;
   /** TRIPS A1.5a3 ▸ การจองของเอเจนซี่ (agency-booking.ts) — บรรทัดแยกตามแหล่งที่นั่งแล้ว ต่อ index ◂ */
   readonly agency?: AgencyPrepared;
+  /** TRIPS A1.8a ▸ ลิงก์ขายของตะกร้า (ตรวจ "ใช้ได้" ตอนเตรียม · ตรวจซ้ำใต้ล็อกตอนยืนยัน) + พนักงานขายจาก ?s (PUBLIC เท่านั้น) ◂ */
+  readonly link?: UsableLink | null;
+  readonly staffUserId?: string | null;
 };
 export type AgencyPrepared = {
   readonly agentAccountId: string;
@@ -784,6 +796,7 @@ async function prepareTripConfirmImpl(ctx: unknown, input: unknown, opts?: Booki
   const pub = c.actor.kind === "PUBLIC";
   if (pub && !req.basketToken) return sellFail("VALIDATION", { fields: ["basketToken"] });
   if (pub && req.onExpired === "REHOLD") return sellFail("VALIDATION", { fields: ["onExpired"] });
+  if (!pub && attributionOfReq(req.quote)) return sellFail("VALIDATION", { reason: "ATTRIBUTION_PUBLIC_ONLY" }); // TRIPS A1.8a ▸ OQ155 ◂
   if (!tokenSecret()) return keyMissing();
   const g = await gateOf(c);
   if (!g) return sellFail("HOLD_NOT_FOUND");
@@ -814,6 +827,22 @@ async function prepareTripConfirmImpl(ctx: unknown, input: unknown, opts?: Booki
   }
   const lg = linesGate(c, req.quote.lines);
   if (lg) return lg;
+  // TRIPS A1.8a ▸ L2 (M-1): attribution ของ PUBLIC มาจากตะกร้าเท่านั้น — ส่ง linkId ไม่ตรงตะกร้า ⇒ ATTRIBUTION_MISMATCH · ลิงก์ใช้ไม่ได้แล้ว ⇒ STATE_CONFLICT LINK_INVALID
+  //   (หน้ายืนยันคิดราคาใหม่แบบตรงแล้วให้ลูกค้ากดอีกครั้ง · ห้ามยืนยันเงียบ ๆ) · ใบเสนอราคาที่คิดซ้ำ = บรรทัดของคำขอ + ลิงก์ของตะกร้า ◂
+  let quote = req.quote;
+  let link: UsableLink | null = null;
+  let staffUserId: string | null = null;
+  if (pub) {
+    const att = await basketAttributionOf(g.tenantId, b.id, db);
+    const sent = req.quote.attribution?.linkId;
+    if (sent !== undefined && sent !== (att?.linkId ?? null)) return sellFail("VALIDATION", { reason: "ATTRIBUTION_MISMATCH" });
+    if (att?.linkId) {
+      link = await usableLinkOf(db, { tenantId: g.tenantId, unitId: c.unitId, linkId: att.linkId, productIds: req.quote.lines.map((l) => l.productId), now: c.clock.now });
+      if (!link || link.agentAccountId !== att.agentAccountId) return sellFail("STATE_CONFLICT", { reason: "LINK_INVALID" });
+    }
+    staffUserId = att?.staffUserId ?? null;
+    quote = { lines: req.quote.lines, ...(req.quote.agentDiscountSatang !== undefined ? { agentDiscountSatang: req.quote.agentDiscountSatang } : {}), ...(link ? { attribution: { linkId: link.linkId } } : {}) };
+  }
   // hold ของตะกร้า ↔ บรรทัด (รอบ + จำนวน)
   const holds = await db.$queryRaw<{ id: string; departureId: string; qtyPublic: number; qtyAllot: number }[]>`
     SELECT "id", "departureId", "qtyPublic", "qtyAllot" FROM "TripHold"
@@ -832,7 +861,11 @@ async function prepareTripConfirmImpl(ctx: unknown, input: unknown, opts?: Booki
   const sc = sellCtxOf(c, ctx);
   const policies = await loadCapacityPolicies(sc, { departureIds: [...new Set(req.quote.lines.map((l) => l.slotId))] });
   if (!policies.ok) return policies;
-  const core = await prepareCore(c, sc, g, req, opts, { policies: policies.value, refs });
+  const core = await prepareCore(c, sc, g, { ...req, quote }, opts, { policies: policies.value, refs });
+  // TRIPS A1.8a ▸ ลิงก์ถูกเพิกถอน/หมดอายุ/ระงับระหว่างตรวจกับคิดราคา ⇒ เหตุเดียวกัน LINK_INVALID (M5) ◂
+  if (!core.ok && link && core.code === "PRICE_CHANGED" && !(await usableLinkOf(db, { tenantId: g.tenantId, unitId: c.unitId, linkId: link.linkId, productIds: req.quote.lines.map((l) => l.productId), now: c.clock.now }))) {
+    return sellFail("STATE_CONFLICT", { reason: "LINK_INVALID" });
+  }
   if (!core.ok) return core;
   for (const l of core.lines) if (l.seats !== seats[l.index]) return sellFail("VALIDATION", { reason: "HOLD_MISMATCH" });
   const prepared = seal({
@@ -853,8 +886,10 @@ async function prepareTripConfirmImpl(ctx: unknown, input: unknown, opts?: Booki
     onExpired: req.onExpired ?? "FAIL",
     lines: core.lines.map((l) => ({ ...l, holdId: req.holdIds[l.index] })),
     policies: policies.value,
+    ...(link ? { link } : {}),
+    ...(staffUserId ? { staffUserId } : {}),
   });
-  return { ok: true, value: { prepared, c, sc, g, quote: req.quote, qopts: quoteOptsOf(req, opts) } };
+  return { ok: true, value: { prepared, c, sc, g, quote, qopts: quoteOptsOf(req, opts) } };
 }
 
 // ═══════════════════════ ยืนยัน (ใบสั่ง §5.4) ═══════════════════════
@@ -1062,7 +1097,7 @@ export async function finalizeCoreInTx(t: Tx, c: Ctx, P: PreparedConfirm, holdId
         travelDate: dateOfYmd(k.travelDate),
         basketId: P.basketId,
         channel: c.channel,
-        salesStaffId: staffId,
+        salesStaffId: staffId ?? (pub ? (P.staffUserId ?? null) : null), // TRIPS A1.8a ▸ ?s ของการจองสาธารณะ (บันทึกอย่างเดียว) ◂
         collectMode: k.collectMode,
         payMethod: P.payMethod,
         bookerPartyId,
@@ -1087,6 +1122,8 @@ export async function finalizeCoreInTx(t: Tx, c: Ctx, P: PreparedConfirm, holdId
         createdById: staffId,
         // TRIPS A1.5a3 ▸ การจองเอเจนซี่ (ทับค่าตายตัวของ booking-core: SHOP · DIRECT · true) · ติดต่อ/การตลาดจาก snapshot A31/A30 ◂
         ...(P.agency ? { collectMode: "AGENT", agentAccountId: P.agency.agentAccountId, agentUserId: P.agency.agentUserId, agentRef: P.agency.agentRef, contactRoute: P.agency.contactRoute, marketingEligible: P.agency.marketingEligible } : {}),
+        // TRIPS A1.8a ▸ การจองผ่านลิงก์: ร้านเก็บ (agentAccountId null · SHOP · DIRECT) + ลิงก์ + ผู้ขายของเอเจนซี่ · การตลาด = A31 ชั้น AGENT (OQ154) ◂
+        ...(P.link && !P.agency ? { linkId: P.link.linkId, agentUserId: P.link.salesUserId, marketingEligible: linkMarketingOf(l.snapshot) } : {}),
       },
     });
     const itemIds = await insertItems(t, c.tenantId, c.unitId, l.bookingId, l.departureId, P.agency ? (P.agency.items[l.index] ?? cols.items) : cols.items);
@@ -1133,9 +1170,21 @@ export async function finalizeCoreInTx(t: Tx, c: Ctx, P: PreparedConfirm, holdId
     WHERE "id" = ${P.basketId} AND "tenantId" = ${c.tenantId} AND "status" = 'OPEN'
     RETURNING "id"`;
   if (co.length !== 1) throw new BookingAbort("STATE_CONFLICT", { reason: "BASKET_CHECKED_OUT" });
+  // TRIPS A1.8a ▸ ล็อกสุดท้าย: AgentLink + AgentAccount FOR SHARE → ใช้ได้ + ตรง snapshot ⇒ แถวคอมฯ PAYOUT PENDING · ไม่ ⇒ ยกเลิกทั้งธุรกรรม (M5: ได้ครบหรือไม่ได้เลย) ◂
+  if (P.link && !P.agency) {
+    for (const d of done) {
+      const ok = await bindLinkCommissionInTx(t, { tenantId: c.tenantId, unitId: c.unitId, bookingId: d.line.bookingId, productId: d.line.productId, now: c.clock.now, expect: P.link, commission: d.line.snapshot.commission, currency: d.line.snapshot.currency });
+      if (!ok) throw new BookingAbort("STATE_CONFLICT", { reason: "LINK_INVALID" });
+    }
+  }
   return done.map((d) => ({ productKind: "TRIP", bookingId: d.line.bookingId, code: d.code, status: d.line.status, publicToken: d.token, dues: duesOf(d.line.snapshot) }));
 }
 
+/** TRIPS A1.8a ▸ A31 «agency.crm.addToShopMarketing» ของ snapshot ชั้นเอเจนซี่ (ค่าเริ่ม false) ◂ */
+function linkMarketingOf(s: TripsBookingSnapshot): boolean {
+  const v = s.policy.agency?.values as Record<string, unknown> | undefined;
+  return v?.["agency.crm.addToShopMarketing"] === true;
+}
 /** INSERT รายการของการจอง (id ฝั่งแอป · คืน id ต่อรายการให้ผูกผู้เดินทาง) */
 async function insertItems(tx: Tx, tenantId: string, unitId: string, bookingId: string, departureId: string, items: readonly (BookingItemColumns & { allotmentId?: string | null })[]): Promise<{ id: string; kind: string; paxTypeId: string | null }[]> {
   const rows = items.map((it) => ({
@@ -1190,6 +1239,7 @@ async function bookTripsNowImpl(ctx: unknown, input: unknown, opts?: BookingOpts
   const p = bookNowRequestSchema.safeParse(input);
   if (!p.success) return invalidInput(p.error);
   const req = p.data;
+  if (attributionOfReq(req.quote)) return sellFail("VALIDATION", { reason: "ATTRIBUTION_PUBLIC_ONLY" }); // TRIPS A1.8a ▸ OQ155 ◂
   const lg = linesGate(c, req.quote.lines) ?? overrideGate(req, opts, c.actor.kind);
   if (lg) return lg;
   if (!tokenSecret()) return keyMissing();
@@ -1692,6 +1742,8 @@ async function changeImpl(ctx: unknown, input: unknown, opts?: BookingOpts): Pro
   if (!b) return NF();
   // TRIPS A1.5a3 ▸ การจองเอเจนซี่แก้/เลื่อนผ่านทางนี้ไม่ได้ (คิดราคาแบบการจองตรง) ◂
   if ((await db.$queryRaw<{ x: number }[]>`SELECT 1 AS "x" FROM "TripBooking" WHERE "id" = ${b.id} AND "tenantId" = ${g.tenantId} AND ("agentAccountId" IS NOT NULL OR "collectMode" = 'AGENT')`).length) return sellFail("FORBIDDEN", { reason: "AGENCY_NOT_ENABLED" });
+  // TRIPS A1.8a ▸ การจองผ่านลิงก์เลื่อน/เปลี่ยนจำนวนไม่ได้ (L3 · OQ153 — คิดราคาใหม่จะทิ้งคอมฯ/ส่วนลด) · ย้ายรอบตอนร้านยกเลิกรอบไม่กัน ◂
+  if ((await db.$queryRaw<{ x: number }[]>`SELECT 1 AS "x" FROM "TripBooking" WHERE "id" = ${b.id} AND "tenantId" = ${g.tenantId} AND "linkId" IS NOT NULL`).length) return sellFail("FORBIDDEN", { reason: "LINK_BOOKING_CHANGE" });
   // กันซ้ำ (R12): คีย์เดิม + คำขอเดิม = ผลเดิม · คำขอต่าง = IDEMPOTENCY_CONFLICT
   const keyHash = sha256hex(`change:${b.id}:${nsKey(c, v.idempotencyKey, null)}`);
   const { idempotencyKey: _k, ...body } = v;

@@ -375,6 +375,7 @@ model TripHold {
 }
 
 // การจอง — ไม่มี holdExpiresAt (เวลาหมดอยู่ที่ TripHold.expiresAt) · policySnapshot NOT NULL
+// TRIPS A1.8a ▸ SQL มือ: TripBooking_link_check (linkId ⇒ agentAccountId IS NULL ∧ collectMode = 'SHOP') · ดัชนีบางส่วน TripBooking_link_idx (tenantId, linkId) WHERE linkId IS NOT NULL ◂
 model TripBooking {
   id                    String    @id @default(cuid())
   tenantId              String
@@ -749,19 +750,72 @@ model TripUnit {
   @@index([holdId])
 }
 
+// T1.10a ▸ ชุดนำเข้า Excel/CSV (migration 20270205000000_trips_t110_import) · SQL มือ: CHECK kind/status/format/rowCount
+//   + partial UNIQUE "TripImportBatch_unitId_running_key" ("unitId") WHERE status IN ('APPLYING','UNDOING') (ห้ามประกาศซ้ำฝั่ง Prisma)
+//   parsed/proposal = ข้อมูลจากไฟล์ (ข้อมูลส่วนบุคคล · ห้ามออก DTO · ล้างเมื่อพ้นกำหนด) · createdRefs = manifest ของที่สร้าง
 model TripImportBatch {
+  id             String    @id @default(cuid())
+  tenantId       String
+  unitId         String
+  kind           String // PRODUCTS | DEPARTURES | BOOKINGS | AGENTS | AGENT_RATES | PRICES | SUPPLIER_COSTS
+  fileId         String?
+  mapping        Json
+  status         String // DRAFT | APPLYING | APPLIED | UNDOING | UNDONE (+ PREVIEW เดิม)
+  createdRefs    Json
+  fileHash       String
+  fileName       String
+  format         String // CSV | XLSX
+  sheet          String?
+  rowCount       Int       @default(0)
+  columnCount    Int       @default(0)
+  parsed         Json?
+  proposal       Json?
+  options        Json?
+  previewHash    String?
+  summary        Json?
+  version        Int       @default(0)
+  claimToken     String?
+  claimUntil     DateTime?
+  applyActorId   String?
+  applyKey       String?
+  createdById    String?
+  committedAt    DateTime?
+  undoneAt       DateTime?
+  undoneById     String?
+  undoReason     String?
+  lastError      Json?
+  parsedPurgedAt DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@unique([unitId, kind, fileHash])
+  @@index([tenantId, unitId, status])
+}
+
+// T1.10a ▸ แถวของชุดนำเข้า · SQL มือ: CHECK action/severity/status/rowNo
+//   + partial UNIQUE "TripImportRow_unitId_kind_externalRef_key" ("unitId","kind","externalRef") WHERE status IN ('DONE','PLANNED') AND externalRef IS NOT NULL
+model TripImportRow {
   id          String   @id @default(cuid())
   tenantId    String
   unitId      String
-  kind        String // PRODUCTS | DEPARTURES | PRICES | BOOKINGS | SUPPLIER_COSTS
-  fileId      String
-  mapping     Json
-  status      String // PREVIEW | APPLIED | UNDONE
-  createdRefs Json
+  batchId     String
+  kind        String
+  rowNo       Int
+  action      String // CREATE | SKIP_EXISTS | SKIPPED | BLOCKED
+  severity    String // OK | WARN | MUST_FIX
+  issues      Json?
+  label       String?
+  refType     String?
+  refId       String?
+  status      String // PLANNED | DONE | FAILED | UNDONE | KEPT | SKIPPED
+  idemKey     String
+  externalRef String?
+  meta        Json?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  @@index([tenantId, unitId, status])
+  @@unique([batchId, rowNo])
+  @@index([tenantId, refType, refId])
 }
 
 // ตัวนับวันละแถว · SQL มือ: UNIQUE "TripLinkStat_unitId_day_channel_linkId_key" ("unitId","day","channel","linkId") NULLS NOT DISTINCT

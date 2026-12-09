@@ -690,3 +690,44 @@ export type { EmbedDomainJobResult } from "./jobs";
 export { loadTripsChannelsVM } from "./channels";
 export type { TripsChannelsVM, TripsChannelsDomainVM, TripsChannelsFail } from "./channels";
 // ◂ TRIPS W3.2a
+// TRIPS T1.10a ▸ นำเข้า Excel/CSV รอบ a (ใบ ledger/trips-briefs/T1.10.md · มติผู้คุม รอบ 1/2): แกนนำเข้า + PRODUCTS + DEPARTURES
+//   อัปโหลด → เดาคอลัมน์ → ตรวจแห้ง → ยืนยัน (ทีละ ≤ 100 แถว) → ย้อนทั้งชุด · รายงานแถวผิด CSV · ลบตามกำหนด ◂
+export {
+  uploadTripImport,
+  guessTripImport,
+  previewTripImport,
+  applyTripImport,
+  undoTripImport,
+  getTripImport,
+  listTripImports,
+  tripImportIssuesCsv,
+  purgeTripImports,
+} from "./import";
+export type {
+  TripImportCtx,
+  TripImportOpts,
+  TripImportStatus,
+  TripImportAction,
+  TripImportSeverity,
+  TripImportIssue,
+  TripImportOptions,
+  TripImportSummary,
+  TripImportPreviewRow,
+  TripImportFail,
+  TripImportBlocker,
+  TripImportView,
+  TripImportUploadResult,
+  TripImportPreviewResult,
+  TripImportApplyResult,
+  TripImportUndoResult,
+  TripImportPurgeResult,
+} from "./import";
+export { TRIP_IMPORT_FIELDS, TRIP_IMPORT_KINDS } from "./import-fields";
+export type { TripImportKind, TripImportFieldKey, TripImportMapping, TripImportField } from "./import-fields";
+// ◂ TRIPS T1.10a
+// TRIPS A1.8a ▸ ลิงก์ขายของเอเจนซี่ (ใบสั่ง ledger/trips-briefs/A1.8.md · มติรอบ 1–2): "ใช้ได้" ตัวเดียว (agency ใช้ใน port/ตัวแก้หน้าเปิด) · คอมฯ ที่มีผล ·
+//   เอเจนซี่ของการจอง (m-6) · ผลของลิงก์ + CSV (ร้าน) — ตัวเขียนแถวคอมฯ ใต้ล็อก/attribution ของตะกร้าไม่ส่งออก (ใช้ใน booking.ts) ◂
+export { agentLinkUsable, effectiveLinkCommission, linkCommissionBucket } from "./agency-link-core";
+export type { AgentLinkFacts, AgentLinkAccountFacts, LinkEffectiveIn } from "./agency-link-core";
+export { attributedAgentOf, linkResults, exportLinkResultsCsv } from "./agency-link";
+export type { LinkResultsCtx, LinkResultsQuery, LinkResultsValue, LinkResultLink, LinkResultRow } from "./agency-link";
