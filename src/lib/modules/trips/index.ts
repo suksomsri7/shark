@@ -746,6 +746,10 @@ export { agentLinkUsable, effectiveLinkCommission, linkCommissionBucket, linkRes
 export type { AgentLinkFacts, AgentLinkAccountFacts, LinkEffectiveIn } from "./agency-link-core";
 export { attributedAgentOf, linkResults, exportLinkResultsCsv, linkBrandOf, bookingLinkBrandOf } from "./agency-link"; // TRIPS A1.8b ▸ + ป้ายเอเจนซี่ของหน้าจอง ◂
 export type { LinkResultsCtx, LinkResultsQuery, LinkResultsValue, LinkResultLink, LinkResultRow } from "./agency-link";
+// TRIPS A2.1a ▸ ตัวอ่านพอร์ทัลเอเจนซี่ (ผู้เรียก = agency/agent-portal.ts เท่านั้น · fitness F18.5) ◂
+export { agentLinkResultsOf } from "./agency-link";
+export { agentSalesOf, agentUpcomingOf } from "./agency-portal-read";
+export type { AgentPortalReadQuery, AgentSalesValue, AgentUpcomingRow } from "./agency-portal-read";
 // TRIPS T1.5a1 ▸ เช็กอินหน้างาน + ลิงก์ทีมงาน + บันทึกไกด์ (ใบ ledger/trips-briefs/T1.5.md §2 §4 §5 · มติผู้คุม รอบ 1–3 · SN-3 SN-5):
 //   ไม่มีเงิน · ไม่เปลี่ยนสถานะการจอง · ฝั่งลิงก์ (crew*) เรียกจาก platform/trips-crew.ts เท่านั้นหลังตรวจคุกกี้/จำกัดอัตรา ◂
 export { recordCheckinEvents, undoCheckin, loadCheckinRoster, latestCrewReport } from "./ops";

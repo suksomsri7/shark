@@ -262,3 +262,30 @@ export async function agencyAging(ctx: unknown, input: unknown, opts?: Statement
     return { ok: true as const, rows: page, totals, nextCursor: rest.length > limit ? (page.at(-1)?.agentAccountId ?? null) : null };
   });
 }
+
+// ═══════════════ TRIPS A2.1a ▸ ใบแจ้งยอดที่เปิดอยู่ของบัญชี (การ์ด "ยอดต้องส่งร้าน · ครบ d/m" ของพอร์ทัล · ใบ A2.1 §6 · OQ-A21-9) ═══════════════
+// 🔴 ผู้เรียก = agency/agent-portal.ts หลังประตูพอร์ทัล (tenantId/agentAccountId จากขอบเขต · ไม่ใช่สมาชิกร้าน) — ctx SYSTEM ของชั้น trips · อ่านอย่างเดียว · ไม่มีด่านสิทธิ์ร้านในตัว
+// 🔴 ไฟล์เดียวที่ F18.4 อนุญาตให้เรียก statementsPageOf (fitness.mts F18.4)
+export type OpenStatementDue = { ok: true; dueDate: string | null; outstandingSatang: number; openStatements: number };
+/** ใบที่ออกแล้วและยังค้าง (ISSUED/PARTIAL · คงเหลือ > 0) ของบัญชี — วันครบกำหนดเร็วสุด + ยอดค้างรวม · ไม่มีใบ ⇒ dueDate null (จอใช้ยอดสมุดแทน) */
+export async function myOpenStatementDue(q: { tenantId: string; agentAccountId: string }, opts?: StatementOpts): Promise<OpenStatementDue | AgencyFail> {
+  return safely("myOpenStatementDue", q, async () => {
+    if (!isRec(q) || typeof q.tenantId !== "string" || typeof q.agentAccountId !== "string" || !AGENCY_ID_RE.test(q.tenantId) || !AGENCY_ID_RE.test(q.agentAccountId)) return stop("NOT_FOUND");
+    const db = tenantDb({ tenantId: q.tenantId });
+    const a = await db.agentAccount.findFirst({ where: { id: q.agentAccountId, tenantId: q.tenantId }, select: { unitIds: true } });
+    if (!a) return stop("NOT_FOUND");
+    let unit: string | null = null;
+    for (const u of [...a.unitIds].sort()) if (await db.businessUnit.findFirst({ where: { id: u, tenantId: q.tenantId }, select: { id: true } })) { unit = u; break; }
+    unit ??= (await db.businessUnit.findFirst({ where: { tenantId: q.tenantId, type: "TRIPS" }, select: { id: true }, orderBy: { id: "asc" } }))?.id ?? null;
+    if (!unit) return { ok: true as const, dueDate: null, outstandingSatang: 0, openStatements: 0 };
+    const ctx = { tenantId: q.tenantId, unitId: unit, channel: "COUNTER", actor: { kind: "SYSTEM" as const, job: "agency.portal" }, now: nowOf(opts), locale: "th" };
+    const t = await trips();
+    const open: StatementListRow[] = [];
+    for (const status of ["ISSUED", "PARTIAL"] as const) {
+      const v = unwrap(await t.statementsPageOf(ctx, { agentAccountIds: [q.agentAccountId], status, limit: 50 }));
+      open.push(...v.rows.filter((r) => r.outstandingSatang > 0));
+    }
+    const due = open.map((r) => r.dueAt.getTime()).sort((x, y) => x - y)[0];
+    return { ok: true as const, dueDate: due === undefined ? null : new Date(due).toISOString().slice(0, 10), outstandingSatang: open.reduce((s, r) => s + r.outstandingSatang, 0), openStatements: open.length };
+  });
+}

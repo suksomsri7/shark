@@ -780,6 +780,29 @@ chk(
   chk("F18.3", "ทางยืนยัน/รับยอดส่ง/วงเงินของเอเจนซี่ (แกน trips) เรียกได้เฉพาะ modules/trips และ agency/agent-book* agent-money*", ctl && bad.length === 0, !ctl ? "ตัวควบคุม regex ไม่ผ่าน" : bad.length ? `อ้างนอกที่อนุญาต: ${bad.join(", ")}` : "ครบ", "CRITICAL");
 }
 // ◂ TRIPS A1.5a3b F18.3
+// TRIPS A2.1a ▸ F18.5 / F18.6 — พอร์ทัลมือถือของเอเจนซี่ (ใบ A2.1 §3 §6 · มติ D2 D6)
+//   F18.5 ตัวอ่านพอร์ทัลของ trips (agentSalesOf · agentUpcomingOf · agentLinkResultsOf — ไม่มีด่านสิทธิ์ในตัว รับ tenantId/agentAccountId จากผู้เรียก) อ้างได้เฉพาะ src/lib/modules/trips/** และ agency/agent-portal.ts
+//   F18.6 platform/agent-auth.ts ไม่เรียกชื่อเดิม 7 ตัวของฝั่งเอเจนซี่ที่วนทุกร้านของผู้ใช้ (ต้องใช้ชุด …InScope ผ่านบริการพอร์ทัล) และ import บริการเอเจนซี่ทาง agent-side เท่านั้น
+{
+  const F185_NAMES = /\b(agentSalesOf|agentUpcomingOf|agentLinkResultsOf)\b/;
+  const F185_OK = (r: string) => (r.startsWith("src/lib/modules/trips/") && !/-actions\.tsx?$/.test(r)) || r === "src/lib/modules/agency/agent-portal.ts";
+  const strip = (s0: string) => s0.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/[^\n]*/g, "$1");
+  const ctl = F185_NAMES.test("await t.agentSalesOf(q)") && !F185_NAMES.test("agentSalesOfX") && F185_OK("src/lib/modules/agency/agent-portal.ts") && !F185_OK("src/lib/modules/agency/agent-book.ts") && !F185_OK("src/app/agent/x.ts");
+  const bad: string[] = [];
+  for (const f of walk(join(ROOT, "src"), (p) => p.endsWith(".ts") || p.endsWith(".tsx"))) {
+    const r = rel(f).replace(/\\/g, "/");
+    if (!F185_OK(r) && F185_NAMES.test(strip(readFileSync(f, "utf8")))) bad.push(r);
+  }
+  chk("F18.5", "ตัวอ่านพอร์ทัลเอเจนซี่ของ trips เรียกได้เฉพาะ modules/trips และ agency/agent-portal.ts", ctl && bad.length === 0, !ctl ? "ตัวควบคุม regex ไม่ผ่าน" : bad.length ? `อ้างนอกที่อนุญาต: ${bad.join(", ")}` : "ครบ", "CRITICAL");
+  const OLD7 = /\b(agentAvailability|placeAgentHold|releaseAgentHold|cancelAgentRequest|listMyHolds|confirmAgentBooking|myMoney)\s*\(/;
+  const DIRECT = /from\s+["'][^"']*modules\/agency\/(?!agent-side["'])[\w-]+["']/;
+  const ctl6 = OLD7.test("await myMoney(actor)") && !OLD7.test("await myMoneyInScope(scope)") && DIRECT.test(`import { x } from "@/lib/modules/agency/agent-portal"`) && !DIRECT.test(`import { x } from "@/lib/modules/agency/agent-side"`);
+  const authFile = join(ROOT, "src/lib/platform/agent-auth.ts");
+  const auth = existsSync(authFile) ? strip(readFileSync(authFile, "utf8")) : "";
+  const bad6 = [OLD7.test(auth) ? "เรียกชื่อเดิม (ไม่มี InScope)" : "", DIRECT.test(auth) ? "import บริการเอเจนซี่ไม่ผ่าน agent-side" : ""].filter(Boolean);
+  chk("F18.6", "platform/agent-auth.ts ใช้ชุด …InScope (ไม่เรียกชื่อเดิม 7 ตัว) และ import ฝั่งเอเจนซี่ทาง agent-side เท่านั้น", ctl6 && bad6.length === 0, !ctl6 ? "ตัวควบคุม regex ไม่ผ่าน" : bad6.length ? bad6.join(" · ") : "ครบ", "CRITICAL");
+}
+// ◂ TRIPS A2.1a F18.5 / F18.6
 
 // ═══════════════════════════════════════════════════════════════
 // F6 — authz coverage: ทุกไฟล์ server actions ต้องมีการตรวจสิทธิ์
