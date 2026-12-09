@@ -2369,5 +2369,46 @@
       "report": "Sales by channel: Reports › Channels ›",
       "empty": "No trip page views in this period yet — try sharing your link or QR"
     }
+  },
+  "ops": {
+    "errors": {
+      "VALIDATION": "Some details are missing or in the wrong format — please try again",
+      "NOT_FOUND": "This trip or booking was not found in the selected unit",
+      "FORBIDDEN": "This account or link can't do this — contact the shop",
+      "STALE": "The checked-in count has changed — reload the list and try again",
+      "STATE_CONFLICT": "This booking or trip can't be changed right now",
+      "BUSY": "The system is busy — please try again",
+      "RATE_LIMITED": "Too many requests — wait a moment and try again",
+      "LINK_GONE": "This link no longer works — ask the shop for a new one",
+      "UNAUTHORIZED": "This link isn't valid — ask the shop for a new one",
+      "EXPIRED": "This link has expired — ask the shop for a new one",
+      "REVOKED": "The shop has turned this link off — ask the shop for a new one",
+      "CANCELLED": "This trip has been cancelled",
+      "INVALID": "This link isn't valid — ask the shop for a new one",
+      "DEPARTURE_CLOSED": "This trip is closed — check-ins can't be undone; use \"fix no-show\" instead",
+      "NOT_LOWER": "The new count must be lower than the current check-in count",
+      "BOOKING_STATUS": "This booking can't be checked in in its current state",
+      "LINK_WOULD_EXPIRE": "This trip ended long ago — the link would expire right away",
+      "VEHICLE_NOT_IN_DEPARTURE": "This vehicle isn't on this trip",
+      "NOTE_HAS_CONTACT": "The note contains a phone number or email — remove it and send again",
+      "NOTE_TOO_LONG": "The note is longer than 500 characters",
+      "DRIVER_CANNOT_CHECKIN": "A driver link can't be used to check guests in"
+    },
+    "reasons": {
+      "WRONG_DEPARTURE": "This booking is for another trip",
+      "NOT_THIS_TRIP": "Not a booking for this trip — ask the guest to contact the shop",
+      "BOOKING_NOT_FOUND": "Booking not found",
+      "INVALID_QR": "This QR code can't be used — search by name instead",
+      "QR_NOT_SUPPORTED": "QR scanning isn't available here — search by name instead",
+      "BOOKING_CANCELLED": "This booking was cancelled",
+      "BOOKING_NOT_CONFIRMED": "This booking isn't confirmed yet",
+      "BOOKING_ENDED": "This booking is already closed",
+      "REFUND_PENDING": "This booking has a refund request in progress — contact the shop",
+      "DEPARTURE_CANCELLED": "This trip has been cancelled",
+      "STALE_EPOCH": "The shop corrected the count — this older entry wasn't counted",
+      "BAD_EPOCH": "This device is out of date — reload the list",
+      "NOT_HIGHER": "Already counted",
+      "DEPARTURE_CLOSED": "The trip is closed — the shop will see this entry and fix it"
+    }
   }
 }

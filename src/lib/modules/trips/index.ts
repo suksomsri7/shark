@@ -731,3 +731,13 @@ export { agentLinkUsable, effectiveLinkCommission, linkCommissionBucket } from "
 export type { AgentLinkFacts, AgentLinkAccountFacts, LinkEffectiveIn } from "./agency-link-core";
 export { attributedAgentOf, linkResults, exportLinkResultsCsv } from "./agency-link";
 export type { LinkResultsCtx, LinkResultsQuery, LinkResultsValue, LinkResultLink, LinkResultRow } from "./agency-link";
+// TRIPS T1.5a1 ▸ เช็กอินหน้างาน + ลิงก์ทีมงาน + บันทึกไกด์ (ใบ ledger/trips-briefs/T1.5.md §2 §4 §5 · มติผู้คุม รอบ 1–3 · SN-3 SN-5):
+//   ไม่มีเงิน · ไม่เปลี่ยนสถานะการจอง · ฝั่งลิงก์ (crew*) เรียกจาก platform/trips-crew.ts เท่านั้นหลังตรวจคุกกี้/จำกัดอัตรา ◂
+export { recordCheckinEvents, undoCheckin, loadCheckinRoster, latestCrewReport } from "./ops";
+export { submitCrewReportStaff as submitCrewReport } from "./ops";
+export type { CheckinBatchValue, CheckinItemResult, CheckinRosterRow, CheckinRosterVM, StaffRosterVM, UndoCheckinValue, CrewReportValue, CrewReportView, QrResolver } from "./ops";
+export { issueCrewLink, revokeCrewLink, listCrewLinks, crewLinkByToken, crewSessionOf, crewRoster, crewRecordCheckins, crewSubmitReport } from "./crew";
+export type { CrewLinkView, IssueCrewLinkValue, CrewRosterVM, CrewSession, CrewSessionResult } from "./crew";
+export { CHECKIN_EVENTS_MAX, CHECKIN_REASONS, CHECKIN_RESULTS, CREW_LINK_DEAD_REASONS, CREW_REPORT_TEXT_MAX } from "./ops-core";
+export type { CheckinReason, CheckinResult, CrewLinkDeadReason, CrewRole, OpsFail, OpsFailCode } from "./ops-core";
+// ◂ TRIPS T1.5a1

@@ -677,6 +677,7 @@ const DEFS: SettingDef[] = [
   row({ key: "trips.ops.autoCloseHoursAfterEnd", type: "int", labelTh: "ปิดทริปอัตโนมัติหลังจบรอบ (ชั่วโมง)", helpTh: "ไม่ตั้ง = ไม่ปิดเอง", chain: U_P, schema: INT(0, 720).nullable(), d: per(12, 12, 24) }),
   row({ key: "trips.ops.offlineCheckin", type: "bool", labelTh: "ไกด์เช็กอินออฟไลน์ได้", chain: U_P, schema: BOOL, d: all(true) }),
   row({ key: "trips.ops.noShowFixHours", type: "int", labelTh: "แก้ \"ไม่มา\" กลับได้ภายใน (ชั่วโมง)", chain: U, schema: INT(0, 720), d: all(48) }),
+  row({ key: "trips.ops.crewLinkHours", type: "int", labelTh: "ลิงก์ไกด์/คนขับใช้ได้ถึงหลังจบรอบ (ชั่วโมง)", helpTh: "ลิงก์ที่ส่งให้ไกด์หรือคนขับใช้ได้จนจบรอบบวกเวลานี้ · ร้านเพิกถอนลิงก์ก่อนได้เสมอ", chain: U_P, schema: INT(1, 720), d: all(24) }), // TRIPS T1.5a1 (OQ188) ◂
   row({ key: "trips.supplier.respondHours", type: "int", labelTh: "ผู้ให้บริการต้องตอบภายใน (ชั่วโมง)", chain: U_P, schema: INT(1, 720), d: all(24) }),
   row({ key: "trips.supplier.shopDecisionHours", type: "int", labelTh: "ร้านตัดสินต่อหลังหมดเวลา (ชั่วโมง)", chain: U_P, schema: INT(1, 720), d: all(12) }),
   row({ key: "trips.supplier.autoCancelOnTimeout", type: "bool", labelTh: "หมดเวลาแล้วยกเลิกเอง", chain: U_P, schema: BOOL, d: all(false) }),
