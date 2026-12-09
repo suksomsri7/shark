@@ -1231,7 +1231,7 @@ try {
     const mineA = new Set([`PRODUCT|${pA1}`, `PRODUCT|${pA2}`, `DEPARTURE|${dA1}`]);
     ok([...sig].filter((x) => /^(PRODUCT|DEPARTURE)\|/.test(x)).every((x) => mineA.has(x) || !x.endsWith(pB1)) && !sig.has(`PRODUCT|${pB1}`), `entitiesOfUnit: ${[...sig].filter((x) => /PRODUCT|DEPARTURE/.test(x)).join(", ") || "ไม่มี PRODUCT/DEPARTURE"}`);
   });
-  await st("RS-5", "ชั้นที่ยังไม่รองรับ (AGENT · AGENT_TIER · VESSEL) ⇒ VALIDATION/SCOPE_UNSUPPORTED ไม่มีแถว", async () => {
+  await st("RS-5", "ชั้นที่ยังไม่รองรับ (AGENT · AGENT_TIER · VESSEL) ⇒ VALIDATION/SCOPE_UNSUPPORTED ไม่มีแถว (เปิดแล้ว: id ไม่มีจริง ⇒ NOT_FOUND · VESSEL ตามตาราง Vessel ORACLE-EDIT L1.1)", async () => {
     pre();
     const o = needOwnerA();
     const out: string[] = [];
@@ -1239,7 +1239,10 @@ try {
       const r = await setV(o, ctxA, [{ key, scope, scopeId: rid("x"), value: key === "trips.pay.depositPct" ? 50 : "ANY" }], { ackLegalWarn: true });
       out.push(`${scope}:${String(r.code)}:${String(asRec((r.issues as unknown[] | undefined)?.[0])?.code)}`);
     }
-    eq(out, ["AGENT:NOT_FOUND:NOT_FOUND", "AGENT_TIER:NOT_FOUND:NOT_FOUND", "VESSEL:VALIDATION:SCOPE_UNSUPPORTED"], "ผล"); // ORACLE-EDIT RS-5 (ผู้คุม 13 พ.ย.): A1.1 เปิดชั้น AGENT/AGENT_TIER — id ที่ไม่มีจริง ⇒ NOT_FOUND
+    // ORACLE-EDIT L1.1 (มติผู้คุม L1.1 รอบ 2 ข้อ 5 · ผู้เขียนข้อสอบ L1.1 9 ธ.ค.): L1.1 เปิดชั้น VESSEL (SUPPORTED_SCOPES + locateMany สาขา Vessel) — ตัวบอก = มีตาราง "Vessel" ในฐาน
+    //   มีตาราง ⇒ id เรือที่ไม่มีจริง = NOT_FOUND:NOT_FOUND (เหมือน AGENT/AGENT_TIER) · ยังไม่มีตาราง ⇒ ค่าเดิมตรงตัว (SCOPE_UNSUPPORTED)
+    const vesselOn = (await q<{ r: string | null }>(`SELECT to_regclass('"Vessel"')::text AS r`))[0]?.r != null;
+    eq(out, ["AGENT:NOT_FOUND:NOT_FOUND", "AGENT_TIER:NOT_FOUND:NOT_FOUND", vesselOn ? "VESSEL:NOT_FOUND:NOT_FOUND" : "VESSEL:VALIDATION:SCOPE_UNSUPPORTED"], "ผล"); // ORACLE-EDIT RS-5 (ผู้คุม 13 พ.ย.): A1.1 เปิดชั้น AGENT/AGENT_TIER — id ที่ไม่มีจริง ⇒ NOT_FOUND
   });
   await st("RS-6", "ไม่มีแม่แบบ (หน่วยไม่มี SettingProfile) ⇒ _fallback = DIVE_SHOP (source FALLBACK)", async () => {
     needOwnerA(); needDef("trips.sell.holdMinutes");

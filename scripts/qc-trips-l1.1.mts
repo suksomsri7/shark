@@ -4,7 +4,9 @@
 // ที่มา: ledger/trips-briefs/L1.1.md (ร่าง 2 + "มติผู้คุม รอบ 1" — มติชนะ) · ledger/trips-briefs/reviews/L1.1-brief-review.md (B1 4 ทาง · M1 · M2 · M5 · M7)
 // กลุ่ม: PC ตัวควบคุม · P0 ของเดิมไม่เปลี่ยน (เขียวตั้งแต่ก่อนสร้าง) · MG migration/แคตตาล็อก · CK ข้อจำกัด (แทรกจริง) · GD ตัวกัน G1–G6/V1–V5 + โจมตี B1 4 ทาง
 //        XT ข้ามร้าน/ข้ามเรือ/ข้ามหน่วย (M1) · PG ทางหนี purge (M2) · PL plan-core (pure · M5) · J json-schemas · FX ฟิกซ์เจอร์ v2/v3 · ST ค่าตั้ง/สิทธิ์/fitness
-//        NS ไม่มีผลกับการขาย · XH ข้อเสนอนอกใบ (ℹ️ ไม่ใช่ด่าน — รอมติผู้คุม) · Z ปิดท้าย
+//        NS ไม่มีผลกับการขาย · XH ช่องโหว่นอกใบ (XH-1/2/3/5/7 = ด่านตามมติรอบ 2–3 · XH-4/6 = ข้อมูล) · XE ช่องโหว่รอบตรวจซ้ำ · Z ปิดท้าย
+// ORACLE-EDIT L1.1 (รอบตรวจซ้ำ 9 ธ.ค. · ผู้เขียนข้อสอบ): CK-3 (expectCodes) · CK-10/GD-17 (FK RESTRICT = 23001 + ชื่อ FK · PC-7 ตัวควบคุม) · PL-8 (รหัสใหม่ D2-ใหม่)
+//   · MG-8 (vessel_cabin_type_guard BEFORE DELETE+UPDATE · มติรอบ 3) · XH-1/2/3/5 ยกเป็นด่าน + XH-7 · กลุ่ม XE ใหม่ — เหตุผลอยู่ที่แต่ละข้อ
 //   ของที่ยังไม่มี ⇒ "ยังไม่สร้าง" (NOTBUILT) — เมื่อเริ่มสร้างแล้ว (มีโฟลเดอร์ migration หรือตาราง Vessel / มีไฟล์ plan-core.ts) ของที่ขาด = FAIL
 // 🔴 SQL ดิบผ่าน pg ทุกข้อของตัวกัน · ข้อที่ทำได้รันใน tx ROLLBACK · แข่งการเผยแพร่ใช้ 2 การเชื่อมต่อจริง (pg.Client แยก · lock_timeout)
 // 🔴 ร้านชั่วคราว slug `trips-l11-*` (ลบใน finally ด้วยทางหนี `SET LOCAL shark.ledger_purge = 'on'` · ทางหนียังไม่มี ⇒ ทางสำรอง PENDING_DELETE → ปิด trigger ใน tx เดียว)
@@ -16,7 +18,7 @@
 // OC-1  ข้อผิดของตัวกัน: ERRCODE 23001 · ข้อความมี "VESSEL_PLAN_LOCKED" สำหรับ G2/G3/V1/V2/V4/V5 (ข้อสอบใช้รหัส "23001!")
 //       G6 · V3 · vessel_cabin_type_guard: ERRCODE 23001 (ข้อความอิสระ) · ข้อที่ CHECK/FK อาจชนก่อน ⇒ ยอม "ถูกปฏิเสธ" รหัสใดก็ได้ (REJ)
 // OC-2  ฟังก์ชัน trigger ชื่อตามใบ: vessel_plan_guard (BEFORE INSERT/UPDATE/DELETE บน VesselDeck VesselCabin VesselBerth) ·
-//       vessel_plan_version_guard (BEFORE INSERT/UPDATE/DELETE บน VesselDeckPlanVersion) · vessel_cabin_type_guard (BEFORE DELETE บน VesselCabinType)
+//       vessel_plan_version_guard (BEFORE INSERT/UPDATE/DELETE บน VesselDeckPlanVersion) · vessel_cabin_type_guard (BEFORE DELETE + BEFORE UPDATE บน VesselCabinType · ORACLE-EDIT L1.1 มติรอบ 3)
 //       ทุกตัว `SET search_path = pg_catalog, public` (proconfig) · ชื่อ trigger อิสระ
 // OC-3  plan-core.ts (src/lib/modules/trips/liveaboard/plan-core.ts · pure):
 //       berthSortKey(deckSort, cabinSort, berthSort) ⇒ "DDD|CCCC|BB" (เติม 0 หน้า) · นอกช่วง 0–999/0–9999/0–99 หรือไม่ใช่จำนวนเต็ม ⇒ throw
@@ -251,6 +253,12 @@ const fks = () => q<FkRow>(
      FROM pg_constraint c JOIN pg_class s ON s.oid = c.conrelid JOIN pg_class d ON d.oid = c.confrelid JOIN pg_namespace n ON n.oid = s.relnamespace
     WHERE c.contype = 'f' AND n.nspname = current_schema() AND (s.relname = ANY($1::text[]) OR d.relname = ANY($1::text[]))`, [[...TABLES]]);
 const fkSig = (sc: string[], dc: string[]) => sc.map((c, i) => `${c}>${dc[i]}`).sort().join(",");
+/** ORACLE-EDIT L1.1: รหัสที่คาดของ FK RESTRICT ที่ชี้ไป dst (จากตาราง src ถ้าระบุ) = "23001@<ชื่อ FK จริงในแคตตาล็อก>" */
+const fkCodes = async (dst: string, src?: string): Promise<string[]> => {
+  const n = (await fks()).filter((f) => f.dst === dst && (!src || f.src === src)).map((f) => `23001@${f.name}`);
+  if (!n.length) throw new Error(`ไม่พบ FK ${src ?? "*"}→${dst} ในแคตตาล็อก`);
+  return n;
+};
 
 /** INSERT — jsonb ⇒ JSON.stringify · คอลัมน์ NOT NULL ไม่มี default ที่ไม่ได้ส่ง เติมให้ (ใช้กับตารางแพลตฟอร์ม/ตารางเดิม · แถวผังส่งเต็มเสมอ) */
 async function insertRow(c: Qy, table: string, row: Rec): Promise<void> {
@@ -280,7 +288,7 @@ async function execStep(c: pg.ClientBase, s: Step): Promise<void> {
   if (/^\s*(UPDATE|DELETE)\b/i.test(sql) && r.rowCount === 0) throw new ZeroRows("0 แถว");
 }
 /** ลำดับคำสั่งใน tx เดียว (savepoint ต่อคำสั่ง) → รหัสผล ("" = ผ่าน · "0ROWS" = UPDATE/DELETE ไม่โดนแถว · "23001!" = ตัวกัน VESSEL_PLAN_LOCKED) · ROLLBACK เสมอ */
-async function run(steps: Step[]): Promise<string[]> {
+async function run(steps: Step[], coder: (e: unknown) => string = codeOf): Promise<string[]> {
   const c = await pool.connect();
   try {
     await c.query("BEGIN");
@@ -289,7 +297,7 @@ async function run(steps: Step[]): Promise<string[]> {
     for (const s of steps) {
       await c.query("SAVEPOINT s");
       try { await execStep(c, s); out.push(""); await c.query("RELEASE SAVEPOINT s"); }
-      catch (e) { if (e instanceof AssertFail || e instanceof NotBuilt) throw e; out.push(codeOf(e)); await c.query("ROLLBACK TO SAVEPOINT s"); }
+      catch (e) { if (e instanceof AssertFail || e instanceof NotBuilt) throw e; out.push(coder(e)); await c.query("ROLLBACK TO SAVEPOINT s"); }
     }
     return out;
   } finally { try { await c.query("ROLLBACK"); } catch { /* */ } c.release(); }
@@ -303,6 +311,30 @@ function expectCodes(act: string[], exp: string[], what: string): void {
     const a = act[i] ?? "<ไม่มี>";
     const good = e === REJ ? rejected(a) : e === "23001" ? a.startsWith("23001") : a === e;
     if (!good) bad.push(`#${i + 1} ได้ ${a || "ผ่าน"} ต้อง ${e || "ผ่าน"}`);
+  });
+  if (bad.length) throw new AssertFail(`${what}: ${bad.slice(0, 6).join(" · ")}${bad.length > 6 ? ` …(+${bad.length - 6})` : ""}`);
+}
+// ORACLE-EDIT L1.1 (รอบตรวจซ้ำ 9 ธ.ค.): PG 18 รายงาน FK ON DELETE RESTRICT เป็น SQLSTATE 23001 (restrict_violation) — รหัสเดียวกับตัวกันของเรา
+//   ⇒ ข้อที่คาด FK RESTRICT แยกจากตัวกันด้วยชื่อ constraint ของ FK (pg error .constraint) ไม่ใช่ด้วยข้อความ VESSEL_* (ตัวควบคุม PC-7 พิสูจน์พฤติกรรมของ PG บนตารางชั่วคราว)
+/** รหัสละเอียด: "23001!" = VESSEL_PLAN_LOCKED · "23001V" = ข้อความ VESSEL_* อื่น (ตัวกันของเรา) · "<รหัส>@<constraint>" = ข้อจำกัดของ PG (FK/unique/CHECK) · อื่นเหมือน codeOf */
+const codeX = (e: unknown): string => {
+  if (e instanceof ZeroRows) return "0ROWS";
+  const c = pgCode(e); if (!c) return codeOf(e);
+  const m = errMsg(e);
+  if (/VESSEL_PLAN_LOCKED/.test(m)) return `${c}!`;
+  if (/VESSEL_/.test(m)) return `${c}V`;
+  const k = String(R(e).constraint ?? "");
+  return k ? `${c}@${k}` : c;
+};
+const VG = "23001V";
+type XExp = string | readonly string[] | RegExp;
+/** เทียบผลทีละขั้น (ใช้กับ codeX): สตริง = ตรงตัว · อาร์เรย์ = ตัวใดตัวหนึ่งตรงตัว · RegExp = ตรงรูป */
+function expectX(act: string[], exp: XExp[], what: string): void {
+  const bad: string[] = [];
+  exp.forEach((e, i) => {
+    const a = act[i] ?? "<ไม่มี>";
+    const good = typeof e === "string" ? a === e : e instanceof RegExp ? e.test(a) : e.includes(a);
+    if (!good) bad.push(`#${i + 1} ได้ ${a || "ผ่าน"} ต้อง ${typeof e === "string" ? e || "ผ่าน" : e instanceof RegExp ? e.source : e.join("|")}`);
   });
   if (bad.length) throw new AssertFail(`${what}: ${bad.slice(0, 6).join(" · ")}${bad.length > 6 ? ` …(+${bad.length - 6})` : ""}`);
 }
@@ -469,6 +501,19 @@ try {
       `UPDATE qc_l11_t SET v = 2 WHERE id = 1`, `UPDATE qc_l11_t SET v = 3 WHERE id = 1`, `UPDATE qc_l11_t SET v = 4 WHERE id = 1`,
     ]);
     eq(r, ["", "", "", "", LOCK, "23001", ""], "รหัส");
+  });
+  // ORACLE-EDIT L1.1 (รอบตรวจซ้ำ): ตัวควบคุมของ CK-10/GD-17 — พิสูจน์ว่า PG ของฐานเลนรายงาน ON DELETE RESTRICT = 23001 (restrict_violation) และ NO ACTION = 23503 พร้อมชื่อ constraint
+  await st("PC-7", "ตัวควบคุม FK (pg_temp · tx ROLLBACK): ลบแม่ที่ลูก ON DELETE RESTRICT อ้าง ⇒ \"23001@<ชื่อ FK>\" (ข้อความไม่มี VESSEL_) · NO ACTION ⇒ \"23503@<ชื่อ FK>\" · server_version_num ≥ 180000", async () => {
+    const ver = Number((await q<{ v: string }>(`SELECT current_setting('server_version_num') AS v`))[0]?.v ?? 0);
+    INFO.push(`PC-7: server_version_num=${ver}`);
+    ok(ver >= 180000, `PG ${ver} < 18 (สมมติฐาน 23001 ของ FK RESTRICT ใช้ไม่ได้)`);
+    const r = await run([
+      `CREATE TEMP TABLE qc_l11_p (id int PRIMARY KEY)`, `INSERT INTO qc_l11_p VALUES (1), (2)`,
+      `CREATE TEMP TABLE qc_l11_r (p int CONSTRAINT qc_l11_r_fk REFERENCES qc_l11_p ON DELETE RESTRICT)`, `CREATE TEMP TABLE qc_l11_n (p int CONSTRAINT qc_l11_n_fk REFERENCES qc_l11_p ON DELETE NO ACTION)`,
+      `INSERT INTO qc_l11_r VALUES (1)`, `INSERT INTO qc_l11_n VALUES (2)`,
+      `DELETE FROM qc_l11_p WHERE id = 1`, `DELETE FROM qc_l11_p WHERE id = 2`,
+    ], codeX);
+    eq(r, ["", "", "", "", "", "", "23001@qc_l11_r_fk", "23503@qc_l11_n_fk"], "รหัส");
   });
 
   // ── ร้านชั่วคราว (แพลตฟอร์ม) ──
@@ -721,17 +766,22 @@ try {
     if (!dd || !/deckPlanVersionId"?\s+IS\s+NULL/i.test(dd) || !/vesselId"?\s+IS\s+NOT\s+NULL/i.test(dd)) bad.push(`${DEP_CHECK}: ${fmt(dd)}`);
     eq(bad, [], "CHECK");
   });
-  await st("MG-8", "trigger + ฟังก์ชันตัวกัน: vessel_plan_guard BEFORE INSERT/UPDATE/DELETE ROW บน Deck/Cabin/Berth · vessel_plan_version_guard บนเวอร์ชัน · vessel_cabin_type_guard BEFORE DELETE บนประเภท · search_path ตรึง pg_catalog, public · ไม่มี trigger อื่นบน 7 ตาราง", async () => {
+  await st("MG-8", "trigger + ฟังก์ชันตัวกัน: vessel_plan_guard BEFORE INSERT/UPDATE/DELETE ROW บน Deck/Cabin/Berth · vessel_plan_version_guard บนเวอร์ชัน · vessel_cabin_type_guard BEFORE DELETE+UPDATE (UPDATE OF ครอบ id/tenantId/unitId/vesselId หรือทุกคอลัมน์ · มติรอบ 3 XH-1) บนประเภท · search_path ตรึง pg_catalog, public · ไม่มี trigger อื่นบน 7 ตาราง", async () => {
     needDb();
-    type TgRow = { tbl: string; fn: string; tgtype: number };
-    const rows = await q<TgRow>(`SELECT c.relname AS tbl, p.proname AS fn, t.tgtype::int AS tgtype FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_proc p ON p.oid = t.tgfoid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE NOT t.tgisinternal AND n.nspname = current_schema() AND c.relname = ANY($1::text[])`, [[...TABLES]]);
+    type TgRow = { tbl: string; fn: string; tgtype: number; cols: string[] };
+    const rows = await q<TgRow>(`SELECT c.relname AS tbl, p.proname AS fn, t.tgtype::int AS tgtype, ARRAY(SELECT a.attname::text FROM unnest(t.tgattr::int2[]) k(n) JOIN pg_attribute a ON a.attrelid = t.tgrelid AND a.attnum = k.n) AS cols FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_proc p ON p.oid = t.tgfoid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE NOT t.tgisinternal AND n.nspname = current_schema() AND c.relname = ANY($1::text[])`, [[...TABLES]]);
     // tgtype: 1 ROW · 2 BEFORE · 4 INSERT · 8 DELETE · 16 UPDATE
     const sig = (r: TgRow) => `${r.tbl}:${r.fn}:${r.tgtype & 1 ? "ROW" : "STMT"}:${r.tgtype & 2 ? "BEFORE" : "AFTER"}:${["I", "D", "U"].filter((_, i) => r.tgtype & [4, 8, 16][i]).join("")}`;
-    const want = [...["VesselDeck", "VesselCabin", "VesselBerth"].map((t) => `${t}:${FN_PLAN}:ROW:BEFORE:IDU`), `VesselDeckPlanVersion:${FN_VER}:ROW:BEFORE:IDU`, `VesselCabinType:${FN_TYPE}:ROW:BEFORE:D`].sort();
+    const want = [...["VesselDeck", "VesselCabin", "VesselBerth"].map((t) => `${t}:${FN_PLAN}:ROW:BEFORE:IDU`), `VesselDeckPlanVersion:${FN_VER}:ROW:BEFORE:IDU`, `VesselCabinType:${FN_TYPE}:ROW:BEFORE:DU`].sort();
     // ยอมแยกเป็นหลาย trigger ต่อเหตุการณ์ได้: รวมบิตต่อ (ตาราง, ฟังก์ชัน)
     const merged = new Map<string, TgRow>();
     for (const r of rows) { const k = `${r.tbl}|${r.fn}`; const m = merged.get(k); merged.set(k, m ? { ...m, tgtype: m.tgtype | r.tgtype } : r); }
     eq([...merged.values()].map(sig).sort(), want, "trigger");
+    // ORACLE-EDIT L1.1 (มติผู้คุม รอบ 3 · XH-1 เป็นด่าน): vessel_cabin_type_guard ต้องกันทั้ง BEFORE DELETE และ BEFORE UPDATE (เดิม ":D") · UPDATE OF ต้องครอบคอลัมน์ตัวตน
+    const typeUpd = rows.filter((r) => r.tbl === "VesselCabinType" && r.fn === FN_TYPE && (r.tgtype & 16) !== 0);
+    const IDENT = ["id", "tenantId", "unitId", "vesselId"];
+    const updCols = new Set(typeUpd.flatMap((r) => r.cols));
+    ok(typeUpd.length > 0 && (typeUpd.some((r) => r.cols.length === 0) || IDENT.every((c) => updCols.has(c))), `UPDATE OF ของ vessel_cabin_type_guard ต้องครอบ ${IDENT.join("/")} (หรือไม่ระบุคอลัมน์) · ได้ ${fmt(typeUpd.map((r) => r.cols))}`);
     const fns = await q<{ name: string; cfg: string[] | null }>(`SELECT proname AS name, proconfig AS cfg FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = current_schema() AND proname = ANY($1::text[])`, [[FN_PLAN, FN_VER, FN_TYPE]]);
     eq(fns.map((f) => f.name).sort(), [FN_PLAN, FN_TYPE, FN_VER].sort(), "ฟังก์ชัน");
     eq(fns.filter((f) => !(f.cfg ?? []).some((c) => /^search_path=pg_catalog,\s*public$/.test(c))).map((f) => `${f.name}:${fmt(f.cfg)}`), [], "search_path");
@@ -828,13 +878,13 @@ try {
   await st("CK-3", "VesselDeckPlanVersion: version 0 ⇒ ปฏิเสธ · เผยแพร่โดยไม่มี effectiveFrom ⇒ 23514 · RETIRED ไม่มี retiredAt ⇒ ปฏิเสธ · sellableBerthCount > berthCount / ติดลบ ⇒ ปฏิเสธ", async () => {
     const F = needFx();
     const vr = VR[0];
-    eq(await run([
+    expectCodes(await run([
       insStep("VesselDeckPlanVersion", versionRow(tQ, uQ, VQ?.vessel ?? "", 0)),
       `UPDATE "VesselDeckPlanVersion" SET status = 'PUBLISHED', "publishedAt" = now(), "berthCount" = ${vr.v1.n}, "sellableBerthCount" = ${vr.v1.nSell} WHERE id = '${vr.v1.versionId}'`,
       `UPDATE "VesselDeckPlanVersion" SET status = 'RETIRED' WHERE id = '${F.v2.versionId}'`,
       `UPDATE "VesselDeckPlanVersion" SET status = 'PUBLISHED', "publishedAt" = now(), "effectiveFrom" = '2027-09-01', "berthCount" = ${vr.v1.n}, "sellableBerthCount" = ${vr.v1.n + 1} WHERE id = '${vr.v1.versionId}'`,
       `UPDATE "VesselDeckPlanVersion" SET status = 'PUBLISHED', "publishedAt" = now(), "effectiveFrom" = '2027-09-01', "berthCount" = ${vr.v1.n}, "sellableBerthCount" = -1 WHERE id = '${vr.v1.versionId}'`,
-    ]), ["23514", REJ, REJ, REJ, REJ], "รหัส");
+    ]), ["23514", REJ, REJ, REJ, REJ], "รหัส"); // ORACLE-EDIT L1.1 (รอบตรวจซ้ำ): เดิม eq(…) เทียบสตริง "REJ" ตรงตัว (codeOf ไม่มีทางคืน "REJ" ⇒ แดงเสมอ) — เจตนาตามชื่อข้อ = "ปฏิเสธ" ⇒ expectCodes (ค่าคาดเดิมทุกขั้น)
     eq(await run([`UPDATE "VesselDeckPlanVersion" SET status = 'PUBLISHED', "publishedAt" = now(), "berthCount" = ${vr.v1.n}, "sellableBerthCount" = ${vr.v1.nSell} WHERE id = '${vr.v1.versionId}'`]), ["23514"], "ไม่มี effectiveFrom = CHECK (นับเตียงตรง ⇒ V3 ไม่ขวาง)");
   });
   await st("CK-4", "ช่วง sortOrder (m9): ดาดฟ้า -1/1000 · เคบิน -1/10000 · เตียง -1/100 ⇒ 23514 · 999/9999/99 ผ่าน (ในร่าง v3)", async () => {
@@ -879,12 +929,15 @@ try {
     eq(await run([insStep("Vessel", vesselRow(tA, uA, "QCA")), insStep("Vessel", vesselRow(tA, uA2, "QCA")), insStep("Vessel", vesselRow(tA, uA, "R1", { resourceId: res })), insStep("Vessel", vesselRow(tA, uA, "R2", { resourceId: res })), insStep("Vessel", vesselRow(tA, uA, "N1")), insStep("Vessel", vesselRow(tA, uA, "N2"))]),
       ["23505", "", "", "23505", "", ""], "รหัส");
   });
-  await st("CK-10", "profile (vesselId, cabinKey) ซ้ำ ⇒ 23505 · FK RESTRICT: ลบเคบินร่างที่มีเตียง ⇒ 23503 · ลบ profile ที่เคบินอ้าง ⇒ 23503 · ลบเรือที่มีเวอร์ชัน ⇒ 23503 · ลบ profile ที่ไม่มีใครอ้าง ผ่าน", async () => {
+  // ORACLE-EDIT L1.1 (รอบตรวจซ้ำ): เดิมคาด FK RESTRICT = 23503 — PG 18 รายงาน ON DELETE RESTRICT เป็น 23001 restrict_violation (PC-7 พิสูจน์) · ใบ §2 + MG-6 บังคับ RESTRICT
+  //   ⇒ ค่าคาด = 23001 และต้องเป็น FK ตัวที่ถูก (ชื่อ constraint จากแคตตาล็อก) ไม่ใช่ตัวกัน (ข้อความ VESSEL_* ⇒ "23001!"/"23001V" ไม่ผ่าน) — ไม่อ่อนลง: ระบุ FK ต่อขั้น
+  await st("CK-10", "profile (vesselId, cabinKey) ซ้ำ ⇒ 23505 · FK RESTRICT (PG 18 = 23001 + ชื่อ FK ไม่ใช่ตัวกัน): ลบเคบินร่างที่มีเตียง ⇒ FK เตียง→เคบิน · ลบ profile ที่เคบินอ้าง ⇒ FK เคบิน→profile · ลบเรือที่มีเวอร์ชัน ⇒ FK →Vessel · ลบ profile ที่ไม่มีใครอ้าง ผ่าน", async () => {
     const F = needFx(); const v3 = F.v3;
     const pid = rid("pf");
-    eq(await run([insStep("VesselCabinProfile", profileRow(tA, uA, F.vessel, v3.cabins.S1.cabinKey)), del("VesselCabin", v3.cabins.S5.id),
+    const r = await run([insStep("VesselCabinProfile", profileRow(tA, uA, F.vessel, v3.cabins.S1.cabinKey)), del("VesselCabin", v3.cabins.S5.id),
       `DELETE FROM "VesselCabinProfile" WHERE "vesselId" = '${F.vessel}' AND "cabinKey" = '${v3.cabins.S5.cabinKey}'`, del("Vessel", F.vessel),
-      insStep("VesselCabinProfile", profileRow(tA, uA, F.vessel, rid("ck"), { id: pid })), del("VesselCabinProfile", pid)]), ["23505", "23503", "23503", "23503", "", ""], "รหัส");
+      insStep("VesselCabinProfile", profileRow(tA, uA, F.vessel, rid("ck"), { id: pid })), del("VesselCabinProfile", pid)], codeX);
+    expectX(r, [/^23505@/, await fkCodes("VesselCabin", "VesselBerth"), await fkCodes("VesselCabinProfile", "VesselCabin"), await fkCodes("Vessel"), "", ""], "รหัส");
   });
   await st("CK-11", `TripDeparture: ${DEP_CHECK} — deckPlanVersionId ไม่มี vesselId ⇒ 23514 (ชื่อข้อจำกัดตรง) · มีทั้งคู่ ⇒ ผ่าน · ไม่มีทั้งคู่ ⇒ ผ่าน · มีแต่ vesselId ⇒ ผ่าน`, async () => {
     needDb(); needSetup();
@@ -1101,10 +1154,11 @@ try {
       upd("VesselDeckPlanVersion", `note = 'เลิกใช้'`, v1), upd("VesselDeckPlanVersion", `"effectiveFrom" = '2026-07-01'`, v1),
     ]), ["", "", LOCK, LOCK, LOCK, LOCK, LOCK, LOCK, LOCK, LOCK, "", LOCK], "รหัส");
   });
-  await st("GD-17", "V5 ลบเวอร์ชัน: ร่างว่างลบได้ · v2 PUBLISHED / v1 RETIRED ⇒ 23001 VESSEL_PLAN_LOCKED (ตัวกันก่อน FK) · ร่าง v3 ที่มีลูก ⇒ 23503 (FK RESTRICT)", async () => {
+  // ORACLE-EDIT L1.1 (รอบตรวจซ้ำ): ขั้นสุดท้ายเดิมคาด 23503 — PG 18 ON DELETE RESTRICT = 23001 (PC-7) ⇒ ต้องเป็น "23001@<FK ลูก→เวอร์ชัน>" (ไม่ใช่ตัวกัน VESSEL_*)
+  await st("GD-17", "V5 ลบเวอร์ชัน: ร่างว่างลบได้ · v2 PUBLISHED / v1 RETIRED ⇒ 23001 VESSEL_PLAN_LOCKED (ตัวกันก่อน FK) · ร่าง v3 ที่มีลูก ⇒ FK RESTRICT (PG 18 = 23001 + ชื่อ FK ลูก→เวอร์ชัน)", async () => {
     const F = needFx(); const vNew = vesselRow(tA, uA, "QCV5"); const ver = versionRow(tA, uA, String(vNew.id), 1);
-    eq(await run([insStep("Vessel", vNew), insStep("VesselDeckPlanVersion", ver), del("VesselDeckPlanVersion", String(ver.id)), del("VesselDeckPlanVersion", F.v2.versionId), del("VesselDeckPlanVersion", F.v1.versionId), del("VesselDeckPlanVersion", F.v3.versionId)]),
-      ["", "", "", LOCK, LOCK, "23503"], "รหัส");
+    const r = await run([insStep("Vessel", vNew), insStep("VesselDeckPlanVersion", ver), del("VesselDeckPlanVersion", String(ver.id)), del("VesselDeckPlanVersion", F.v2.versionId), del("VesselDeckPlanVersion", F.v1.versionId), del("VesselDeckPlanVersion", F.v3.versionId)], codeX);
+    expectX(r, ["", "", "", LOCK, LOCK, await fkCodes("VesselDeckPlanVersion")], "รหัส");
   });
   await st("GD-18", "ประเภทเคบิน (§3.4): ห้ามลบเสมอ ⇒ 23001 (ประเภทที่เคบินอ้าง · ประเภทที่ไม่มีใครอ้าง · ประเภท ARCHIVED) · แก้ name/code/description/status ARCHIVED/ราคา ได้ทุกเวลา", async () => {
     const F = needFx();
@@ -1308,7 +1362,7 @@ try {
     const d = asArr(core("diffPlans")(P2, n));
     const by = new Map(d.map((x) => [String(x.berthKey), String(x.kind)] as [string, string]));
     const k = (p: JPlan, code: string) => berthsOf(p, code).map((b) => by.get(String(b.berthKey)));
-    eq({ D4: k(P2, "D4"), D3: k(n, "D3"), S1: k(n, "S1"), S2: k(n, "S2"), M1: k(n, "M1"), D1: k(n, "D1"), D2: k(n, "D2"), M2: k(n, "M2"), S3: k(n, "S3"), S4: k(n, "S4") },
+    eq({ D4: k(P2, "D4"), D3: k(n, "D3"), S1: k(n, "S1"), S2: k(n, "S2"), M1: k(n, "M1"), D1: k(n, "D1"), D2: k(n, "D2-ใหม่") /* ORACLE-EDIT L1.1 (รอบตรวจซ้ำ): เดิม k(n, "D2") หลังเปลี่ยนรหัสเป็น "D2-ใหม่" ⇒ cabOf โยนก่อนเทียบ · ค่าคาดเดิม */, M2: k(n, "M2"), S3: k(n, "S3"), S4: k(n, "S4") },
       { D4: ["REMOVED", "REMOVED"], D3: ["STRUCT_CHANGED", "STRUCT_CHANGED"], S1: ["UNCHANGED", "STRUCT_CHANGED"], S2: ["STRUCT_CHANGED", "STRUCT_CHANGED"], M1: ["STRUCT_CHANGED", "STRUCT_CHANGED"],
         D1: ["UNCHANGED", "UNCHANGED"], D2: ["UNCHANGED", "UNCHANGED"], M2: ["UNCHANGED", "UNCHANGED"], S3: ["UNCHANGED", "UNCHANGED"], S4: ["UNCHANGED", "UNCHANGED"] }, "ชนิดต่อเคบิน");
     eq(d.length, 20, "จำนวนแถว (18 ใน next + 2 REMOVED)");
@@ -1447,17 +1501,43 @@ try {
   }));
   groupLine("NS");
 
-  // ═══════════════ XH ข้อเสนอนอกใบ (ℹ️ ไม่ใช่ด่าน) ═══════════════
-  section("XH", "ช่องโหว่ที่ผู้เขียนข้อสอบพบเพิ่ม — พิมพ์เป็นข้อมูล รอมติผู้คุม");
-  await proposal("XH-1", "เปลี่ยน VesselCabinType.vesselId (null → เรืออื่น) ทั้งที่เคบินของเรือ A อ้างอยู่ ⇒ G6 ถูกเลี่ยง (ตัวกันประเภทมีแค่ BEFORE DELETE)", async () => {
-    const F = needFx(); const r = await run([upd("VesselCabinType", `"vesselId" = '${VA2?.vessel}'`, F.types.S)]); ok(rejected(r[0]), "UPDATE ผ่าน");
+  // ═══════════════ XH ช่องโหว่ที่ผู้เขียนข้อสอบพบ (มติรอบ 2 ข้อ 4 + รอบ 3: XH-1 XH-2 XH-3 XH-5 = ด่าน · XH-4 XH-6 = ข้อมูล) ═══════════════
+  // ORACLE-EDIT L1.1 (รอบตรวจซ้ำ 9 ธ.ค.): XH-1 XH-2 XH-3 XH-5 ยกจาก proposal (ข้อมูล) เป็นข้อสอบเชิงพฤติกรรม (ด่าน) ตามมติผู้คุมรอบ 2 ข้อ 4 + รอบ 3
+  //   เทียบด้วยรหัส 23001 + คำ VESSEL_ ในข้อความ ("23001V"/"23001!" ผ่าน codeX) ไม่ตรึงข้อความเต็ม · XH-5 ใบกำหนด VESSEL_PLAN_LOCKED ⇒ "23001!"
+  section("XH", "ช่องโหว่ที่ผู้เขียนข้อสอบพบเพิ่ม — XH-1/2/3/5/7 ด่าน (มติรอบ 2–3) · XH-4/6 ข้อมูล");
+  const GUARD = /^23001[V!]$/;
+  await st("XH-1", "มติรอบ 3: vessel_cabin_type_guard BEFORE UPDATE — ย้าย VesselCabinType.vesselId ไปเรือลำอื่นทั้งที่เคบินอ้างอยู่ ⇒ 23001 + VESSEL_ (M ผูกเรือ A ที่ผัง v2 PUBLISHED อ้าง → QCA2 · S ร่วม (null) ที่ผัง PUBLISHED อ้าง → QCA2 · X ของ QCA2 ที่ร่างอ้าง → เรือ A) · คอลัมน์ตัวตน id/tenantId/unitId ของประเภทที่ถูกอ้าง ⇒ ปฏิเสธ · ตัวควบคุม: ประเภทที่ไม่ถูกอ้าง/ถูกอ้าง แก้ชื่อ/รหัสได้", async () => {
+    const F = needFx(); if (!VA2) throw new AssertFail("ไม่มี QCA2");
+    const r = await run([
+      upd("VesselCabinType", `"vesselId" = '${VA2.vessel}'`, F.types.M), upd("VesselCabinType", `"vesselId" = '${VA2.vessel}'`, F.types.S), upd("VesselCabinType", `"vesselId" = '${F.vessel}'`, typeX),
+      upd("VesselCabinType", `"tenantId" = '${tB}'`, F.types.M), upd("VesselCabinType", `"unitId" = '${uA2}'`, F.types.M), upd("VesselCabinType", `id = '${rid("x")}'`, F.types.M),
+      upd("VesselCabinType", `name = '{"th":"ไม่ถูกอ้าง","en":"Unused"}'::jsonb, code = 'Z2'`, typeUnused), upd("VesselCabinType", `name = '{"th":"มาสเตอร์ใหม่","en":"Master"}'::jsonb, code = 'MM'`, F.types.M),
+    ], codeX);
+    expectX(r, [GUARD, GUARD, GUARD, /^23(001|503)/, /^23(001|503)/, /^23(001|503)/, "", ""], "รหัส");
   });
-  await proposal("XH-2", "basedOnVersionId ชี้เวอร์ชันของเรือ/ร้านอื่นได้ (id หลวม · ไม่มี FK/ตัวกัน)", async () => {
-    needFx(); const vN = vesselRow(tA, uA, "QCX2");
-    const r = await run([insStep("Vessel", vN), insStep("VesselDeckPlanVersion", versionRow(tA, uA, String(vN.id), 1, { basedOnVersionId: VB?.v1.versionId }))]); ok(rejected(r[1]), "แทรกผ่าน");
+  await st("XH-7", "มติรอบ 3 (อ่านตรงตัว): UPDATE vesselId ของประเภทที่ผัง PUBLISHED อ้าง ⇒ ปฏิเสธ 23001 แม้ไม่ทำให้เคบินผิดเรือ (M ผูกเรือ A → null = ใช้ร่วม) · ตัวควบคุม: ประเภทที่ไม่มีเคบินอ้าง (Z ร่วม) ย้าย vesselId → เรือ A ได้", async () => {
+    const F = needFx();
+    const r = await run([upd("VesselCabinType", `"vesselId" = NULL`, F.types.M), upd("VesselCabinType", `"vesselId" = '${F.vessel}'`, typeUnused)], codeX);
+    expectX(r, [GUARD, ""], "รหัส");
   });
-  await proposal("XH-3", "เผยแพร่เวอร์ชันใหม่ที่ effectiveFrom ก่อนเวอร์ชัน PUBLISHED เดิม (v3 = 2026-12-01 < v2 = 2027-01-01) ได้ — L1.3 เลือกเวอร์ชันด้วยวันอาจย้อนลำดับ", async () => {
-    const F = needFx(); const r = await run([publishSql(F.v3.versionId, "2026-12-01", F.v3.n, F.v3.nSell)]); ok(rejected(r[0]), "เผยแพร่ย้อนวันผ่าน");
+  await st("XH-2", "basedOnVersionId ต้องเป็นเวอร์ชันของเรือเดียวกัน ⇒ 23001 + VESSEL_: แทรกร่างที่อ้างเวอร์ชันร้าน B · เรืออื่นร้านเดียวกัน (v2 ของเรือ A) · id ไม่มีจริง · แก้ร่างให้อ้างเรืออื่น · ตัวควบคุม: ไม่อ้าง (null) ผ่าน · ร่าง v3 เปลี่ยนไปอ้าง v1 ของเรือเดียวกัน ผ่าน", async () => {
+    const F = needFx(); if (!VB) throw new AssertFail("ไม่มีเรือร้าน B");
+    const vN = vesselRow(tA, uA, "QCX2"); const vid = String(vN.id); const verId = rid("ver");
+    const r = await run([
+      insStep("Vessel", vN),
+      insStep("VesselDeckPlanVersion", versionRow(tA, uA, vid, 1, { basedOnVersionId: VB.v1.versionId })),
+      insStep("VesselDeckPlanVersion", versionRow(tA, uA, vid, 1, { basedOnVersionId: F.v2.versionId })),
+      insStep("VesselDeckPlanVersion", versionRow(tA, uA, vid, 1, { basedOnVersionId: rid("nope") })),
+      insStep("VesselDeckPlanVersion", versionRow(tA, uA, vid, 1, { id: verId })),
+      upd("VesselDeckPlanVersion", `"basedOnVersionId" = '${F.v2.versionId}'`, verId),
+      upd("VesselDeckPlanVersion", `"basedOnVersionId" = '${F.v1.versionId}'`, F.v3.versionId),
+    ], codeX);
+    expectX(r, ["", VG, VG, VG, "", VG, ""], "รหัส");
+  });
+  await st("XH-3", "เผยแพร่ได้เมื่อ effectiveFrom หลังวันเริ่มใช้ของ PUBLISHED ล่าสุดของเรือ: v3 = 2026-12-01 (< v2 2027-01-01) ⇒ 23001 + VESSEL_ · วันเดียวกัน 2027-01-01 ⇒ ปฏิเสธ (unique 23505 หรือตัวกัน) · 2027-05-01 ผ่าน (ตัวควบคุม)", async () => {
+    const F = needFx(); const v = F.v3;
+    const r = await run([publishSql(v.versionId, "2026-12-01", v.n, v.nSell), publishSql(v.versionId, "2027-01-01", v.n, v.nSell), publishSql(v.versionId, "2027-05-01", v.n, v.nSell)], codeX);
+    expectX(r, [VG, /^23(505@|001[V!])/, ""], "รหัส");
   });
   await proposal("XH-4", "ร้าน PENDING_DELETE ช่วง 30 วัน: ลบเตียงของผังเผยแพร่ได้ แล้ว cancelTenantDeletion คืนร้าน ⇒ ผังเผยแพร่เสีย berthCount ≠ จริง (ทางหนีไม่ผูกกับรอบ purge จริง)", async () => {
     const F = needFx();
@@ -1465,14 +1545,126 @@ try {
     try { await c.query("BEGIN"); await c.query(`UPDATE "Tenant" SET status = 'PENDING_DELETE' WHERE id = $1`, [tA]); await c.query("SAVEPOINT s"); let code = ""; try { await c.query(`DELETE FROM "VesselBerth" WHERE id = $1`, [F.v2.berths["M2/2"].id]); } catch (e) { code = codeOf(e); } ok(rejected(code), "ลบได้ระหว่างรอลบร้าน"); }
     finally { try { await c.query("ROLLBACK"); } catch { /* */ } c.release(); }
   });
-  await proposal("XH-5", "PUBLISHED ตั้ง retiredAt ได้โดยไม่เปลี่ยนสถานะ · RETIRED เขียน retiredAt ใหม่ได้ (allow-list V4 มี retiredAt)", async () => {
-    const F = needFx(); const r = await run([upd("VesselDeckPlanVersion", `"retiredAt" = now()`, F.v2.versionId), upd("VesselDeckPlanVersion", `"retiredAt" = now() + interval '1 day'`, F.v1.versionId)]);
-    ok(rejected(r[0]) && rejected(r[1]), `ผล ${fmt(r)}`);
+  await st("XH-5", "retiredAt ตั้งได้เฉพาะตอน PUBLISHED→RETIRED ⇒ อื่นทั้งหมด 23001 VESSEL_PLAN_LOCKED: PUBLISHED ตั้ง retiredAt (สถานะเดิม) · RETIRED เขียน retiredAt ใหม่ / ล้างเป็น NULL · ร่างตั้ง retiredAt · แทรกร่างพร้อม retiredAt · ตัวควบคุม: PUBLISHED→RETIRED + retiredAt ผ่าน", async () => {
+    const F = needFx(); const vN = vesselRow(tA, uA, "QCX5");
+    const r = await run([
+      upd("VesselDeckPlanVersion", `"retiredAt" = now()`, F.v2.versionId), upd("VesselDeckPlanVersion", `"retiredAt" = now() + interval '1 day'`, F.v1.versionId),
+      upd("VesselDeckPlanVersion", `"retiredAt" = NULL`, F.v1.versionId), upd("VesselDeckPlanVersion", `"retiredAt" = now()`, F.v3.versionId),
+      insStep("Vessel", vN), insStep("VesselDeckPlanVersion", versionRow(tA, uA, String(vN.id), 1, { retiredAt: nowD() })),
+      upd("VesselDeckPlanVersion", `status = 'RETIRED', "retiredAt" = now()`, F.v2.versionId),
+    ]);
+    eq(r, [LOCK, LOCK, LOCK, LOCK, "", LOCK, ""], "รหัส");
   });
   await proposal("XH-6", "Vessel.resourceId ชี้ TripResource ของร้าน/หน่วยอื่น หรือไม่ใช่ BOAT/active=false ได้ (ฐานไม่ตรวจ · m5 ให้ L1.2)", async () => {
     needFx(); const r = await run([insStep("Vessel", vesselRow(tA, uA, "QCX6", { resourceId: `res-of-other-${hex(2)}` }))]); ok(rejected(r[0]), "ผูกทรัพยากรหลวมได้");
   });
   groupLine("XH");
+
+  // ═══════════════ XE ช่องโหว่ที่ผู้เขียนข้อสอบรอบตรวจซ้ำลองเพิ่ม (ORACLE-EDIT L1.1 · 9 ธ.ค.) ═══════════════
+  section("XE", "รอบตรวจซ้ำ: คอลัมน์นอก allow-list ทีละคอลัมน์ · ย้ายแถวลูก · ลบเวอร์ชันที่มีรอบอ้าง · เผยแพร่ซ้อน · ตัวตนของ profile/ประเภท · ทางหนี GUC · TRUNCATE");
+  await st("XE-1", "แก้ทีละคอลัมน์ (อ่านคอลัมน์จริงจากแคตตาล็อก) บนแถวของ v2 PUBLISHED และ v1 RETIRED: ดาดฟ้า/เคบิน/เตียง/เวอร์ชัน — allow-list ผ่าน · อื่นทั้งหมด (รวมคอลัมน์ที่เพิ่มในอนาคต) ⇒ 23001 VESSEL_PLAN_LOCKED (สถานะ/retiredAt ของเวอร์ชันอยู่ใน GD-14/XH-5)", async () => {
+    const F = needFx();
+    const ALLOW: Record<string, string[]> = { VesselDeck: ["name", "sortOrder", "canvas", "areas", "backgroundFileId", "updatedAt"], VesselCabin: ["code", "layout", "sortOrder", "updatedAt"], VesselBerth: ["code", "sortOrder", "updatedAt"], VesselDeckPlanVersion: ["note", "updatedAt"] };
+    const SKIP: Record<string, string[]> = { VesselDeckPlanVersion: ["status", "retiredAt"] };
+    const targets: [string, string, string][] = [
+      ["VesselDeck", F.v2.decks[1], "v2"], ["VesselCabin", F.v2.cabins.D1.id, "v2"], ["VesselBerth", F.v2.berths["D1/1"].id, "v2"], ["VesselDeckPlanVersion", F.v2.versionId, "v2"],
+      ["VesselDeck", F.v1.decks[0], "v1"], ["VesselCabin", F.v1.cabins.X1.id, "v1"], ["VesselBerth", F.v1.berths["X1/ล่าง"].id, "v1"], ["VesselDeckPlanVersion", F.v1.versionId, "v1"],
+    ];
+    const steps: Step[] = [], exp: string[] = [], lbl: string[] = [];
+    for (const [t, id, tag] of targets) for (const c of await cols(t)) {
+      if ((SKIP[t] ?? []).includes(c.column_name)) continue;
+      const n = `"${c.column_name}"`, ty = c.data_type;
+      const v = ty === "text" ? `COALESCE(${n}, '') || 'q'` : ty === "integer" || ty === "numeric" ? `COALESCE(${n}, 0) + 1` : ty === "jsonb" ? `'{"qcSweep":1}'::jsonb`
+        : ty === "boolean" ? `NOT COALESCE(${n}, false)` : ty.startsWith("timestamp") ? `COALESCE(${n}, now()) + interval '1 second'` : ty === "date" ? `COALESCE(${n}, DATE '2027-01-01') + 1`
+        : ty === "ARRAY" ? `array_append(COALESCE(${n}, '{}'), 'q')` : null;
+      if (v === null) throw new AssertFail(`ไม่รู้จักชนิด ${t}.${c.column_name} (${ty})`);
+      steps.push(upd(t, `${n} = ${v}`, id)); exp.push((ALLOW[t] ?? []).includes(c.column_name) ? "" : LOCK); lbl.push(`${tag}:${t}.${c.column_name}`);
+    }
+    ok(steps.length >= 60, `คอลัมน์น้อยผิดปกติ (${steps.length})`);
+    const r = await run(steps);
+    eq(lbl.map((l, i) => (r[i] === exp[i] ? "" : `${l} ได้ ${r[i] || "ผ่าน"} ต้อง ${exp[i] || "ผ่าน"}`)).filter(Boolean), [], "คอลัมน์ที่ผลไม่ตรง");
+  });
+  await st("XE-2", "ย้ายแถวลูกจากร่างเข้าเวอร์ชันที่เผยแพร่ด้วย versionId (ดาดฟ้า/เคบิน/เตียงของ v3 → v2 · ดาดฟ้าร่างของ QCA2 → v2 เรือ A) และย้าย tenantId/vesselId ของแถวลูกในร่าง ⇒ 23001 VESSEL_PLAN_LOCKED · v2 ยัง 3 ดาดฟ้า 10 เคบิน 20 เตียง", async () => {
+    const F = needFx(); const v2 = F.v2.versionId, v3 = F.v3; if (!VA2) throw new AssertFail("ไม่มี QCA2");
+    eq(await run([
+      upd("VesselDeck", `"versionId" = '${v2}'`, v3.decks[0]), upd("VesselCabin", `"versionId" = '${v2}'`, v3.cabins.S6.id), upd("VesselBerth", `"versionId" = '${v2}'`, v3.berths["S6/ล่าง"].id),
+      upd("VesselDeck", `"versionId" = '${v2}'`, VA2.v1.decks[0]),
+      upd("VesselDeck", `"tenantId" = '${tB}', "unitId" = '${uB}'`, v3.decks[2]), upd("VesselCabin", `"vesselId" = '${VA2.vessel}'`, v3.cabins.S6.id), upd("VesselBerth", `"tenantId" = '${tB}', "unitId" = '${uB}'`, v3.berths["S6/บน"].id),
+    ]), Array(7).fill(LOCK), "รหัส");
+    const n = (await q<{ d: number; c: number; b: number }>(`SELECT (SELECT count(*)::int FROM "VesselDeck" WHERE "versionId" = $1) AS d, (SELECT count(*)::int FROM "VesselCabin" WHERE "versionId" = $1) AS c, (SELECT count(*)::int FROM "VesselBerth" WHERE "versionId" = $1) AS b`, [v2]))[0];
+    eq([n?.d, n?.c, n?.b], [3, 10, 20], "v2");
+  });
+  await st("XE-3", "ลบเวอร์ชัน PUBLISHED (v2) และ RETIRED (v1) ที่มีรอบทริปอ้าง (TripDeparture.deckPlanVersionId · id หลวม) ⇒ 23001 VESSEL_PLAN_LOCKED (ร้าน ACTIVE · ไม่มีทางหนี)", async () => {
+    const F = needFx();
+    eq(await run([insStep("TripDeparture", depRow(tA, uA, { vesselId: F.vessel, deckPlanVersionId: F.v2.versionId })), insStep("TripDeparture", depRow(tA, uA, { vesselId: F.vessel, deckPlanVersionId: F.v1.versionId })),
+      del("VesselDeckPlanVersion", F.v2.versionId), del("VesselDeckPlanVersion", F.v1.versionId)]), ["", "", LOCK, LOCK], "รหัส");
+  });
+  await st("XE-4", "เผยแพร่ซ้อน 2 ธุรกรรม (ร่างเดียวกัน · จำนวนถูก): A เผยแพร่ค้าง tx ∥ B เผยแพร่ ⇒ B รอล็อก แล้วล้ม 23001 VESSEL_PLAN_LOCKED (หรือเป็น no-op) · สุดท้าย PUBLISHED ครั้งเดียว จำนวนตรง", async () => {
+    needFx();
+    const made = await mkVesselWithVersion(pool, tA, uA, "QCXP", SMALL_SPEC(), FA?.types ?? {});
+    const vr = { vessel: made.vessel, v1: made.v1 };
+    const pub = publishSql(vr.v1.versionId, "2027-03-01", vr.v1.n, vr.v1.nSell);
+    const a = new pg.Client({ connectionString: process.env.DATABASE_URL }), b = new pg.Client({ connectionString: process.env.DATABASE_URL });
+    await a.connect(); await b.connect();
+    let aCode = "", bCode = "", waited = false;
+    try {
+      for (const c of [a, b]) { await c.query("SET lock_timeout = '20s'"); await c.query("SET statement_timeout = '40s'"); await c.query("BEGIN"); }
+      try { await a.query(pub); } catch (e) { aCode = codeOf(e); }
+      const pid = Number((await b.query("SELECT pg_backend_pid() AS p")).rows[0]?.p);
+      let done = false;
+      const pB = b.query(pub).then(() => { done = true; return ""; }, (e) => { done = true; return codeOf(e); });
+      await sleep(700);
+      waited = !done && (await q<{ w: string | null }>(`SELECT wait_event_type AS w FROM pg_stat_activity WHERE pid = $1`, [pid]))[0]?.w === "Lock";
+      if (aCode) await a.query("ROLLBACK"); else await a.query("COMMIT");
+      bCode = await pB;
+      if (bCode) await b.query("ROLLBACK"); else await b.query("COMMIT");
+    } finally { await a.end().catch(() => undefined); await b.end().catch(() => undefined); }
+    INFO.push(`XE-4: B รอล็อก=${waited} · B=${bCode || "ผ่าน(no-op)"}`);
+    eq(aCode, "", "A เผยแพร่");
+    ok(waited, "B ไม่รอล็อกแถวเวอร์ชัน");
+    ok(bCode === LOCK || bCode === "", `B ได้ ${bCode}`);
+    const s1 = await verState(vr.v1.versionId);
+    ok(s1?.status === "PUBLISHED" && invariantOk(s1), `สถานะ ${fmt(s1)}`);
+  });
+  await st("XE-5", "profile ที่เคบินของ v2 PUBLISHED อ้าง: ย้าย vesselId / เปลี่ยน cabinKey / ย้าย tenantId+unitId ⇒ ปฏิเสธ (FK ผสม ON UPDATE NO ACTION) · แก้หน้าตาผ่าน (ตัวควบคุม GD-19)", async () => {
+    const F = needFx(); if (!VA2) throw new AssertFail("ไม่มี QCA2");
+    const pid = (await q<{ id: string }>(`SELECT id FROM "VesselCabinProfile" WHERE "vesselId" = $1 AND "cabinKey" = $2`, [F.vessel, F.v2.cabins.D1.cabinKey]))[0]?.id ?? "";
+    ok(pid, "ไม่พบ profile D1");
+    expectCodes(await run([upd("VesselCabinProfile", `"vesselId" = '${VA2.vessel}'`, pid), upd("VesselCabinProfile", `"cabinKey" = '${rid("ck")}'`, pid), upd("VesselCabinProfile", `"tenantId" = '${tB}', "unitId" = '${uB}'`, pid), upd("VesselCabinProfile", `ensuite = false`, pid)]),
+      [REJ, REJ, REJ, ""], "รหัส");
+  });
+  await st("XE-6", "ประเภทที่ไม่มีเคบินอ้าง (Z ร่วม · ราคา/อัตราเอเจนซี่อ้าง id หลวม): ย้ายร้าน (tenantId+unitId → ร้าน B) · ย้ายหน่วย (unitId → uA2) · เปลี่ยน id ⇒ ปฏิเสธ (มติรอบ 3: คอลัมน์ตัวตนที่ทำให้ประเภทย้ายร้าน — FK MATCH SIMPLE ข้ามเมื่อ vesselId null ⇒ ต้องเป็นตัวกัน)", async () => {
+    needFx();
+    expectCodes(await run([upd("VesselCabinType", `"tenantId" = '${tB}', "unitId" = '${uB}'`, typeUnused), upd("VesselCabinType", `"unitId" = '${uA2}'`, typeUnused), upd("VesselCabinType", `id = '${rid("x")}'`, typeUnused)]),
+      [REJ, REJ, REJ], "รหัส");
+  });
+  await st("XE-7", "ทางหนี shark.ledger_purge ไม่มีทางเปิดจากธุรกรรมปกติของ service: src/** ไม่อ้าง ledger_purge · ทุกไฟล์ใน src/ scripts/ prisma/ ตั้งค่าแบบ SET LOCAL เท่านั้น (ไม่มีระดับ session / set_config(…, false)) · pg_db_role_setting ไม่มีค่า · การเชื่อมต่อใหม่ (pg และ prisma ของ core/db) ค่าไม่ใช่ 'on'", async () => {
+    needDb();
+    const walk = (dir: string): string[] => (existsSync(join(ROOT, dir)) ? readdirSync(join(ROOT, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? (e.name === "node_modules" ? [] : walk(`${dir}/${e.name}`)) : /\.(ts|tsx|mts|mjs|js|cjs|sql)$/.test(e.name) ? [`${dir}/${e.name}`] : [])) : []);
+    const self = "scripts/qc-trips-l1.1.mts";
+    eq(walk("src").filter((f) => /ledger_purge/.test(read(f))), [], "src/** อ้าง ledger_purge");
+    const SESSION_SET = /\bSET\s+(?!LOCAL\b)(?:SESSION\s+)?shark\.ledger_purge/i, CFG_SESSION = /set_config\(\s*'shark\.ledger_purge'\s*,[^,)]*,\s*false\s*\)/i;
+    eq(["src", "scripts", "prisma"].flatMap(walk).filter((f) => f !== self).filter((f) => { const x = read(f); return SESSION_SET.test(x) || CFG_SESSION.test(x); }), [], "ตั้งค่าระดับ session");
+    eq((await q<{ n: number }>(`SELECT count(*)::int AS n FROM pg_db_role_setting WHERE array_to_string(setconfig, ',') ILIKE '%ledger_purge%'`))[0]?.n, 0, "pg_db_role_setting");
+    const c = new pg.Client({ connectionString: process.env.DATABASE_URL }); await c.connect();
+    let fresh: string | null = null;
+    try { fresh = (await c.query<{ v: string | null }>(`SELECT current_setting('shark.ledger_purge', true) AS v`)).rows[0]?.v ?? null; } finally { await c.end().catch(() => undefined); }
+    ok(fresh !== "on", `การเชื่อมต่อใหม่ (pg) = ${fresh}`);
+    const pr = prismaC(); const qr = pr.$queryRawUnsafe as AnyFn | undefined; ok(typeof qr === "function", "prisma ไม่มี $queryRawUnsafe");
+    const viaPrisma = asArr(await (qr as AnyFn).call(pr, `SELECT current_setting('shark.ledger_purge', true) AS v`))[0]?.v ?? null;
+    ok(viaPrisma !== "on", `prisma ของ core/db = ${String(viaPrisma)}`);
+    const role = (await q<{ u: string; su: boolean }>(`SELECT current_user AS u, rolsuper AS su FROM pg_roles WHERE rolname = current_user`))[0];
+    INFO.push(`XE-7: role ${role?.u} superuser=${role?.su} ตั้ง SET LOCAL shark.ledger_purge ได้เอง (GUC แบบ placeholder ไม่มีสิทธิ์กำกับ) — กันได้ด้วยวินัยโค้ดเท่านั้น`);
+  });
+  await proposal("XE-8", "TRUNCATE บนตารางผังไม่ถูกตัวกัน (ใบ §3.4 ยอมโดยตั้งใจ) — รายงานว่า role ของแอปมีสิทธิ์ TRUNCATE ไหม (ลองใน tx ROLLBACK · lock_timeout 5s)", async () => {
+    needDb();
+    const priv = (await q<{ p: boolean }>(`SELECT has_table_privilege(current_user, '"VesselBerth"', 'TRUNCATE') AS p`))[0]?.p;
+    const c = await pool.connect(); let code = "";
+    try { await c.query("BEGIN"); await c.query("SET LOCAL lock_timeout = '5s'"); try { await c.query(`TRUNCATE "VesselBerth"`); } catch (e) { code = codeOf(e); } }
+    finally { try { await c.query("ROLLBACK"); } catch { /* */ } c.release(); }
+    ok(rejected(code), `role มีสิทธิ์ TRUNCATE=${priv} · TRUNCATE "VesselBerth" ผ่าน (rollback แล้ว)`);
+  });
+  groupLine("XE");
 
   // ═══════════════ Z ปิดท้าย ═══════════════
   section("Z", "ค่าคงที่ปิดท้าย + ลบร้านชั่วคราว");

@@ -1153,11 +1153,14 @@ try {
     const bad = want.filter((k) => { const p = P0.find((x) => x.key === k || x.action === k); return !p || !THAI.test(String(p.label ?? p.labelTh ?? "")); });
     ok(bad.length === 0, `ไม่มี/ไม่มีป้ายไทย: ${bad.join(", ")} (${P0.length} สิทธิ์)`);
   });
-  await st("S-8", "settings: index.ts import ./defs/agency · service.ts SUPPORTED_SCOPES มี AGENT_TIER AGENT (VESSEL ยังไม่มี) + locate AgentTier/AgentAccount · ลบบรรทัด ≤ 2 (ℹ️ scope: งบลบบรรทัดเป็นข้อมูล)", async () => {
+  await st("S-8", "settings: index.ts import ./defs/agency · service.ts SUPPORTED_SCOPES มี AGENT_TIER AGENT (VESSEL ตามตาราง Vessel · ORACLE-EDIT L1.1) + locate AgentTier/AgentAccount · ลบบรรทัด ≤ 2 (ℹ️ scope: งบลบบรรทัดเป็นข้อมูล)", async () => {
     ok(/import\s+["']\.\/defs\/agency["']/.test(read("src/lib/core/settings/index.ts")), "index.ts ยังไม่ import defs/agency");
     const svc = stripComments(read("src/lib/core/settings/service.ts"));
     const sup = /const SUPPORTED_SCOPES[^;]*;/.exec(svc)?.[0] ?? "";
-    ok(/"AGENT_TIER"/.test(sup) && /"AGENT"/.test(sup) && !/"VESSEL"/.test(sup), `SUPPORTED_SCOPES: ${sup.slice(0, 160)}`);
+    // ORACLE-EDIT L1.1 (มติผู้คุม L1.1 รอบ 2 ข้อ 5 · ผู้เขียนข้อสอบ L1.1 9 ธ.ค.): L1.1 เปิดชั้น VESSEL — ตัวบอก = มีตาราง "Vessel" ในฐาน
+    //   มีตาราง ⇒ ต้องมี "VESSEL" + locate สาขา vessel.findMany · ยังไม่มีตาราง ⇒ ค่าเดิมตรงตัว (ห้ามมี "VESSEL")
+    const vesselOn = (await q<{ r: string | null }>(`SELECT to_regclass('"Vessel"')::text AS r`))[0]?.r != null;
+    ok(/"AGENT_TIER"/.test(sup) && /"AGENT"/.test(sup) && (vesselOn ? /"VESSEL"/.test(sup) && /vessel\.findMany/.test(svc) : !/"VESSEL"/.test(sup)), `SUPPORTED_SCOPES (ตาราง Vessel ${vesselOn ? "มี" : "ไม่มี"}): ${sup.slice(0, 160)}`);
     ok(/agentTier\.findMany/.test(svc) && /agentAccount\.findMany/.test(svc), "ยังไม่มี locate AgentTier/AgentAccount");
     await scopeInfo("S-8", () => { const ns = git(["diff", "--numstat", BASE_SHA, "--", "src/lib/core/settings/service.ts"]).trim().split("\t"); ok(Number(ns[1] ?? 0) <= 2, `service.ts ลบ ${ns[1]} บรรทัด`); });
   });
@@ -1474,11 +1477,13 @@ try {
     eq([r1.code, r2.code], ["NOT_FOUND", "NOT_FOUND"], "ผล");
     eq(await countVals(KEY("A13"), tB), before, "แถวร้าน B");
   });
-  await st("RS-5", "VESSEL ยัง SCOPE_UNSUPPORTED · คีย์ที่ chain ไม่มี AGENT ตั้งที่ AGENT ⇒ SCOPE_NOT_ALLOWED", async () => {
+  await st("RS-5", "VESSEL: ก่อน L1.1 SCOPE_UNSUPPORTED · หลังมีตาราง Vessel id ไม่มีจริง ⇒ NOT_FOUND (ORACLE-EDIT L1.1) · คีย์ที่ chain ไม่มี AGENT ตั้งที่ AGENT ⇒ SCOPE_NOT_ALLOWED", async () => {
     needAgRows();
     const r1 = await setV(needOwnerA(), ctxA, [{ key: "trips.pax.cabinSharing", scope: "VESSEL", scopeId: rid("v"), value: "ANY" }], { ackLegalWarn: true });
     const r2 = await setV(needOwnerA(), ctxA, [{ key: KEY("A36"), scope: "AGENT", scopeId: accA, value: false }]);
-    eq([`${String(r1.code)}:${issueCode(r1)}`, `${String(r2.code)}:${issueCode(r2)}`], ["VALIDATION:SCOPE_UNSUPPORTED", "VALIDATION:SCOPE_NOT_ALLOWED"], "ผล");
+    // ORACLE-EDIT L1.1 (มติผู้คุม L1.1 รอบ 2 ข้อ 5 · ผู้เขียนข้อสอบ L1.1 9 ธ.ค.): ชั้น VESSEL รองรับแล้วเมื่อมีตาราง "Vessel" ⇒ id เรือที่ไม่มีจริง = NOT_FOUND:NOT_FOUND · ยังไม่มีตาราง ⇒ ค่าเดิมตรงตัว
+    const vesselOn = (await q<{ r: string | null }>(`SELECT to_regclass('"Vessel"')::text AS r`))[0]?.r != null;
+    eq([`${String(r1.code)}:${issueCode(r1)}`, `${String(r2.code)}:${issueCode(r2)}`], [vesselOn ? "NOT_FOUND:NOT_FOUND" : "VALIDATION:SCOPE_UNSUPPORTED", "VALIDATION:SCOPE_NOT_ALLOWED"], "ผล");
   });
   await st("RS-6", `snapshotPolicy('agency.booking') ด้วย refs เต็ม ⇒ ${SNAP_AGENCY.length} คีย์ · A13 ไม่อยู่ใน snapshot · A12 = ค่าของเอเจนซี่`, async () => {
     needAgRows();
