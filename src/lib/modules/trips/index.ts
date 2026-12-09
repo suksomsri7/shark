@@ -739,3 +739,22 @@ export { agentLinkUsable, effectiveLinkCommission, linkCommissionBucket } from "
 export type { AgentLinkFacts, AgentLinkAccountFacts, LinkEffectiveIn } from "./agency-link-core";
 export { attributedAgentOf, linkResults, exportLinkResultsCsv } from "./agency-link";
 export type { LinkResultsCtx, LinkResultsQuery, LinkResultsValue, LinkResultLink, LinkResultRow } from "./agency-link";
+// TRIPS T1.5a1 ▸ เช็กอินหน้างาน + ลิงก์ทีมงาน + บันทึกไกด์ (ใบ ledger/trips-briefs/T1.5.md §2 §4 §5 · มติผู้คุม รอบ 1–3 · SN-3 SN-5):
+//   ไม่มีเงิน · ไม่เปลี่ยนสถานะการจอง · ฝั่งลิงก์ (crew*) เรียกจาก platform/trips-crew.ts เท่านั้นหลังตรวจคุกกี้/จำกัดอัตรา ◂
+export { recordCheckinEvents, undoCheckin, loadCheckinRoster, latestCrewReport } from "./ops";
+export { submitCrewReportStaff as submitCrewReport } from "./ops";
+export { listCrewReports } from "./ops"; // TRIPS T1.5a1 รอบแก้ (MJ-3) ▸ ร้านอ่านบันทึกทุกแถวของรอบ ◂
+export type { DriverRosterRow } from "./crew"; // TRIPS T1.5a1 รอบแก้ (MJ-2) ◂
+export type { CheckinBatchValue, CheckinItemResult, CheckinRosterRow, CheckinRosterVM, StaffRosterVM, UndoCheckinValue, CrewReportValue, CrewReportView, QrResolver } from "./ops";
+export { issueCrewLink, revokeCrewLink, listCrewLinks, crewLinkByToken, crewSessionOf, crewRoster, crewRecordCheckins, crewSubmitReport } from "./crew";
+export type { CrewLinkView, IssueCrewLinkValue, CrewRosterVM, CrewSession, CrewSessionResult } from "./crew";
+export { CHECKIN_EVENTS_MAX, CHECKIN_REASONS, CHECKIN_RESULTS, CREW_LINK_DEAD_REASONS, CREW_REPORT_TEXT_MAX } from "./ops-core";
+export type { CheckinReason, CheckinResult, CrewLinkDeadReason, CrewRole, OpsFail, OpsFailCode } from "./ops-core";
+// ◂ TRIPS T1.5a1
+// TRIPS T1.5a2 ▸ ปิดทริป + เงิน (ใบ ledger/trips-briefs/T1.5.md §3 · มติผู้คุม รอบ 1–4 · สัญญาชื่อ qc-trips-t1.5a2): ดูตัวอย่าง → ปิด (planHash) · แก้ไม่มา ·
+//   ปิดรายการขายหลังปิด · รายการรอปิด · งาน trips.autoClose — ทางของงานต่อรอบ/การจอง (autoClose*/settle*ForJob) ไม่ส่งออก (เรียกจาก jobs.ts เท่านั้น) ◂
+export { previewTripClose, closeTrip, confirmNoShowFix, closeLateBooking, listTripsAwaitingClose, AWAITING_REASONS } from "./close";
+export type { CloseFail, CloseValue, ClosePreviewValue, ClosePreviewBooking, FixValue, LateCloseValue, AwaitingItem, AwaitingReason } from "./close";
+export { runTripAutoClose } from "./jobs";
+export type { TripAutoCloseResult } from "./jobs";
+// ◂ TRIPS T1.5a2

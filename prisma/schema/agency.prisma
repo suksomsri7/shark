@@ -589,6 +589,8 @@ model AgentCommission {
   fxRateMicros     Int?
   status           String    @default("PENDING") // PENDING | EARNED | SETTLING | SETTLED | CLAWED_BACK | VOID
   earnedAt         DateTime?
+  earnedSatang     Int? // TRIPS T1.5a1 (M5) ▸ คอมฯ ที่ได้สิทธิ์ ไม่รวม VAT ทุกโหมด · SQL มือ: AgentCommission_earnedSatang_check (0..commissionSatang · bigint) · _earned_check ◂
+  earnedVatSatang  Int? // TRIPS T1.5a1 (M5) ▸ VAT ของคอมฯ ที่ได้สิทธิ์ · SQL มือ: AgentCommission_earnedVatSatang_check (0..vatSatang) ◂
   settledAt        DateTime?
   settleMode       String // PAYOUT | NETTED
   runId            String?

@@ -107,7 +107,9 @@ export function bookingMoneyOf(b: BookingMoneyIn): BookingMoney {
       revenueExVatSatang: sales - vat,
       commissionCostSatang,
       collectedSatang: net,
-      outstandingSatang: agentCollect ? 0 : outstandingOf({ status: b.status, payableSatang: P, paidSatang: b.paidSatang }),
+      // TRIPS T1.5a2 ▸ M6 (ผู้คุม X2): ลูกหนี้หลังเดินทาง (TRAVELLED ยังค้าง) ต้องปรากฏในรายงาน — outstandingOf ใช้ BOOKING_OWES_STATUSES ซึ่งไม่รวม TRAVELLED
+      //   (ตัวช่วยร่วมกับหน้าลูกค้า trips-book.ts — ไม่แก้ที่ตัวช่วยเพื่อไม่เปิดยอดค้าง/ทางจ่ายให้ลูกค้า · มติรอบ 4 ข้อ 1) · NO_SHOW คง 0 (งวดถูกยกเลิกตอนสรุป) ◂
+      outstandingSatang: agentCollect ? 0 : b.status === "TRAVELLED" ? Math.max(0, P - b.paidSatang) : outstandingOf({ status: b.status, payableSatang: P, paidSatang: b.paidSatang }),
       heldSatang: 0,
       agentCollect,
       noShowUnpaid,

@@ -1,0 +1,622 @@
+<!doctype html>
+<html lang="th"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>12b · ปิดทริป (ร้าน)</title>
+<style>
+/* 06b · หน้าจองและช่องทาง (W3.2 รอบ b) — เลียนแบบเปลือกจอจริงใต้ trips/layout.tsx (ภาพจริง hunter-t1.9b) · โทเคนสีชุดเดิมของ design-trips (_base.part) ไม่เพิ่มสี
+   ฟอนต์ = IBM Plex Sans Thai (ตัวเดียวกับแอป · ติดตั้งในเครื่อง ไม่โหลดจากเน็ต) */
+:root{
+  --ink:#0a0a0a; --ink2:#404040; --mut:#737373; --mut2:#a3a3a3;
+  --line:#e5e5e5; --line2:#d4d4d4; --sf:#fff; --sf2:#fafafa; --stage:#f4f5f7;
+  --acc:#1d4ed8; --acc-bg:#e9eefc; --dg:#b91c1c;
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-font-smoothing:antialiased}
+body{font-family:'IBM Plex Sans Thai','Noto Sans Thai',system-ui,sans-serif;color:var(--ink);background:var(--stage);font-size:14px;line-height:1.5}
+code,.mono{font-family:ui-monospace,'DejaVu Sans Mono',Menlo,monospace}
+.cap{max-width:1440px;margin:0 auto;padding:18px 24px 10px;font-size:12.5px;font-weight:700;color:var(--ink2);line-height:1.6}
+.cap span{font-weight:400;color:var(--mut)}
+.tid{font:500 10.5px/1.3 ui-monospace,'DejaVu Sans Mono',monospace;color:var(--acc);background:var(--acc-bg);border-radius:4px;padding:1px 5px;white-space:nowrap;vertical-align:middle}
+.sp{flex:1}
+.mut{color:var(--mut)}.ink2{color:var(--ink2)}.dg{color:var(--dg)}
+small{font-size:12.5px}
+
+/* ── เปลือกแอป ── */
+.app{max-width:1440px;margin:0 auto 28px;background:var(--sf);border:1px solid var(--line2);border-radius:8px;overflow:hidden}
+.topbar{height:56px;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--line)}
+.topbar .lg{width:32px;height:32px;border-radius:8px;background:var(--acc);color:#fff;display:grid;place-items:center;font-size:11px;font-weight:700}
+.topbar b{font-size:14.5px}
+.topbar .rep{border:1px solid var(--ink);border-radius:999px;padding:6px 14px;font-size:13px}
+.topbar .av{width:34px;height:34px;border-radius:50%;background:radial-gradient(circle at 40% 40%,#fff 0 30%,var(--acc) 31% 60%,var(--acc-bg) 61%)}
+.topbar .hb{display:none;font-size:22px;line-height:1;width:28px}
+.body{display:flex}
+.side{width:288px;flex:none;border-right:1px solid var(--line);padding:16px;display:flex;flex-direction:column;gap:6px;min-height:100%}
+.side .biz{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:10px}
+.side .biz i{width:34px;height:34px;border-radius:8px;background:var(--acc);color:#fff;display:grid;place-items:center;font-style:normal;font-size:11px;font-weight:700}
+.side .biz small{display:block;color:var(--mut);font-size:11px}
+.side .it{padding:9px 10px;border-radius:8px;color:var(--ink2)}
+.side .it.on{border:1px solid var(--line);color:var(--acc);font-weight:700}
+.side .grp{font-size:12px;color:var(--mut);margin-top:10px}
+.main{flex:1;min-width:0;padding:0 24px 32px}
+.unav{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-height:64px;border-bottom:1px solid var(--line);padding:8px 0}
+.unav .u{display:flex;align-items:center;gap:8px;font-weight:700;margin-right:10px}
+.unav .u i{width:32px;height:32px;border-radius:8px;background:var(--ink);color:#fff;display:grid;place-items:center;font-style:normal;font-size:13px}
+.unav a{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border-radius:8px;color:var(--ink2);white-space:nowrap;text-decoration:none}
+.unav a.on{background:var(--sf2);font-weight:700;color:var(--ink);border:1px solid var(--line)}
+.soon{border:1px dashed var(--line2);border-radius:6px;padding:0 6px;color:var(--mut);font-size:12.5px}
+
+/* ── หัวหน้า ── */
+.ph{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin:22px 0 18px}
+.ph h1{font-size:22px;line-height:1.3}
+.ph p{color:var(--mut);font-size:13.5px}
+
+/* ── การ์ด/ปุ่ม (ตาม CARD/BTN ของ ProductsScreenParts) ── */
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start}
+.full{grid-column:1/-1}
+.card{display:flex;flex-direction:column;gap:12px;min-width:0;border:1px solid var(--line);border-radius:16px;background:var(--sf);padding:20px}
+.ch{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ch h2{font-size:16px;line-height:1.35}
+.sub{color:var(--mut);font-size:13.5px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--sf);font-size:13.5px;color:var(--ink);white-space:nowrap}
+.btn.sm{min-height:36px;padding:0 10px;font-size:13px}
+.btn.pri{background:var(--ink);color:var(--sf);border-color:var(--ink);font-weight:700;padding:0 16px}
+.btn.dgr{color:var(--dg)}
+.btn.off{color:var(--mut2);background:var(--sf2)}
+.lnk{color:var(--ink2);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line2)}
+.lnk.acc{color:var(--acc);text-decoration-color:currentColor}
+.inp{min-height:44px;border:1px solid var(--line2);border-radius:8px;padding:0 12px;display:flex;align-items:center;font-size:14px;background:var(--sf);min-width:0}
+.inp.err{border-color:var(--dg);box-shadow:inset 0 0 0 1px var(--dg)}
+.inp .ph2{color:var(--mut2)}
+.sel{min-height:44px;border:1px solid var(--line2);border-radius:8px;padding:0 12px;display:flex;align-items:center;gap:8px;font-size:14px;background:var(--sf);min-width:0}
+.sel::after{content:"▾";margin-left:auto;color:var(--mut)}
+.lbl{font-size:12.5px;color:var(--ink2);font-weight:600;margin-bottom:4px;display:block}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;padding:3px;gap:2px;background:var(--sf2);flex-wrap:wrap}
+.seg span{padding:7px 14px;border-radius:8px;font-size:13.5px;color:var(--ink2);white-space:nowrap}
+.seg span.on{background:var(--sf);color:var(--ink);font-weight:700;box-shadow:0 0 0 1px var(--line2)}
+.note{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);background:var(--sf2);border-radius:12px;padding:10px 12px;font-size:13px;color:var(--ink2)}
+.note.acc{border-color:var(--acc-bg);background:var(--acc-bg);color:var(--ink)}
+.note.dg{border-color:var(--dg);background:var(--sf);color:var(--ink)}
+.note .ic{flex:none;width:18px;height:18px;border-radius:50%;border:1.5px solid currentColor;display:grid;place-items:center;font-size:11px;font-weight:700;margin-top:1px}
+.note.dg .ic{color:var(--dg)}.note.acc .ic{color:var(--acc)}
+.note b{display:block}
+.errl{color:var(--dg);font-size:13px;display:flex;gap:6px;align-items:flex-start}
+.errl::before{content:"!";flex:none;width:16px;height:16px;border-radius:50%;background:var(--dg);color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center;margin-top:2px}
+.okl{font-size:13px;color:var(--ink2)}
+
+/* ── การ์ด 1 ลิงก์ ── */
+.lk{display:flex;gap:16px;min-width:0}
+.qr{flex:none;width:148px;height:148px;border:1px solid var(--line);border-radius:12px;padding:8px;background:var(--sf);display:grid;place-items:center}
+.qr i{display:block;width:130px;height:130px;position:relative;
+  background:
+   linear-gradient(var(--sf),var(--sf)) 0 0/0 0 no-repeat,
+   repeating-conic-gradient(var(--ink) 0 25%,var(--sf) 0 50%) 0 0/13px 13px}
+.qr i::before,.qr i::after,.qr b{content:"";position:absolute;width:38px;height:38px;border:7px solid var(--ink);background:var(--sf);box-shadow:inset 0 0 0 5px var(--sf),inset 0 0 0 20px var(--ink)}
+.qr i::before{left:0;top:0}.qr i::after{right:0;top:0}
+.qr b{left:0;bottom:0}
+.qr.none{background:var(--sf2);border-style:dashed}
+.qr.none p{font-size:12.5px;color:var(--mut);text-align:center;padding:6px}
+.urlrow{display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--sf2);border-radius:8px;padding:4px 4px 4px 12px;min-width:0}
+.urlrow span{flex:1;min-width:0;font-weight:700;font-size:14px;overflow-wrap:anywhere}
+.plist{display:flex;flex-direction:column;border-top:1px solid var(--line)}
+.prow{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);min-width:0}
+.prow .nm{flex:1;min-width:0}
+.prow .nm b{display:block;font-size:13.5px;font-weight:600}
+.prow .nm small{display:block;color:var(--mut);overflow-wrap:anywhere}
+
+/* ── การ์ด 2 ฝัง ── */
+.emb{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:20px}
+.opts{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1.2fr);gap:12px}
+.code{font:12.5px/1.75 ui-monospace,'DejaVu Sans Mono',Menlo,monospace;background:var(--ink);color:var(--line);border-radius:12px;padding:14px 16px;white-space:pre-wrap;overflow-wrap:anywhere}
+.code .a{color:#9db4f5}.code .v{color:#fff}
+.pv{border:1px dashed var(--line2);border-radius:14px;background:var(--sf2);padding:14px;display:flex;flex-direction:column;gap:10px}
+.pv .site{border:1px solid var(--line);border-radius:10px;background:var(--sf);overflow:hidden}
+.pv .site .bar{display:flex;align-items:center;gap:6px;padding:6px 10px;border-bottom:1px solid var(--line);font-size:12px;color:var(--mut)}
+.pv .site .bar i{width:8px;height:8px;border-radius:50%;background:var(--line2)}
+.pv .site .pg2{padding:16px;display:flex;flex-direction:column;gap:8px}
+.pv .ln{height:8px;border-radius:4px;background:var(--line)}
+.pv .mockbtn{align-self:flex-start;background:#0b132b;color:#fff;border-radius:10px;padding:12px 20px;font-weight:600;font-size:14px}
+.pv .mockframe{border:1.5px dashed var(--mut2);border-radius:10px;height:118px;display:grid;place-items:center;color:var(--mut);font-size:12.5px;text-align:center;padding:8px}
+
+/* ── การ์ด 3 โดเมน ── */
+.add{display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap}
+.add .inp{flex:1;min-width:220px}
+.dtab{width:100%;border-collapse:collapse;font-size:13.5px}
+.dtab th{text-align:left;font-size:12px;color:var(--mut);font-weight:600;padding:10px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+.dtab td{padding:12px;border-bottom:1px solid var(--line);vertical-align:top}
+.dtab tr.open td{border-bottom:0;background:var(--sf2)}
+.dtab tr.proofrow td{background:var(--sf2);padding-top:0}
+.dtab .host{font-weight:700;font-size:14px;overflow-wrap:anywhere}
+.dtab small{display:block;color:var(--mut)}
+.dtab .acts{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
+.st{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:2px 10px;font-size:12.5px;font-weight:700;white-space:nowrap;border:1.5px solid transparent}
+.st.v{background:var(--ink);color:var(--sf)}
+.st.p{background:var(--acc-bg);color:var(--acc);border-color:var(--acc);border-style:dashed}
+.st.f{color:var(--dg);border-color:var(--dg);background:var(--sf)}
+.st.x{background:var(--dg);color:#fff}
+.why{margin-top:4px;font-size:12.5px;color:var(--ink2)}
+.why.dg{color:var(--dg)}
+.proof{border:1px solid var(--line);border-radius:12px;background:var(--sf);padding:14px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+.way{display:flex;flex-direction:column;gap:8px;min-width:0}
+.way h4{font-size:14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.rec{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:6px 8px;align-items:center;font-size:12.5px}
+.rec .k{color:var(--mut)}
+.rec .val{font:12.5px/1.45 ui-monospace,'DejaVu Sans Mono',monospace;background:var(--sf2);border:1px solid var(--line);border-radius:6px;padding:5px 8px;overflow-wrap:anywhere}
+.mtag{font:12.5px/1.5 ui-monospace,'DejaVu Sans Mono',monospace;background:var(--sf2);border:1px solid var(--line);border-radius:6px;padding:8px 10px;overflow-wrap:anywhere}
+.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 20px;font-size:13px;color:var(--ink2)}
+.facts div{display:flex;gap:8px}
+.facts div::before{content:"•";color:var(--mut)}
+.capbar{display:flex;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--ink2)}
+.capbar b{color:var(--ink)}
+.dlist{display:none}
+.empty{border:1px dashed var(--line2);border-radius:12px;padding:22px;text-align:center;color:var(--mut);display:flex;flex-direction:column;gap:6px;align-items:center}
+.empty b{color:var(--ink);font-size:14.5px}
+
+/* ── การ์ด 4 เปิดดู ── */
+.vrow{display:grid;grid-template-columns:minmax(0,1fr) 90px;gap:4px 12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.vrow:last-child{border-bottom:0}
+.vrow b{font-size:14px;font-weight:600}.vrow small{display:block;color:var(--mut)}
+.vrow .n{text-align:right;font-weight:700;font-size:16px;font-variant-numeric:tabular-nums}
+.vrow .bar{grid-column:1/-1;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.vrow .bar i{display:block;height:100%;background:var(--ink)}
+.range{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+
+/* ── โมดัลยืนยันลบ ── */
+.dlg{border:1px solid var(--line2);border-radius:16px;background:var(--sf);padding:20px;max-width:440px;box-shadow:0 12px 32px rgba(0,0,0,.12);display:flex;flex-direction:column;gap:12px}
+.dlg h3{font-size:16px}
+.dlg .row{display:flex;gap:8px;justify-content:flex-end}
+
+/* ── ฉาก (ไฟล์สถานะ) ── */
+.scene{max-width:1440px;margin:0 auto 26px;background:var(--sf);border:1px solid var(--line2);border-radius:8px;padding:20px 24px}
+.scene>h3{font-size:14px;margin-bottom:4px}
+.scene>p.d{font-size:12.5px;color:var(--mut);margin-bottom:14px}
+.sgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:start}
+.sgrid.c3{grid-template-columns:repeat(3,minmax(0,1fr))}
+
+/* ── มือถือ 390 ── */
+@media (max-width:760px){
+  .cap{padding:12px 12px 8px}
+  .app{border:0;border-radius:0;margin:0}
+  .tid{display:none}
+  .topbar .hb{display:block}.topbar .rep{display:none}
+  .side{display:none}
+  .main{padding:0 16px 28px}
+  .unav{padding:10px 0}
+  .unav a{padding:0 12px}
+  .ph h1{font-size:20px}
+  .grid,.emb,.opts,.proof,.facts,.sgrid,.sgrid.c3{grid-template-columns:minmax(0,1fr)}
+  .card{padding:16px}
+  .lk{flex-direction:column-reverse}
+  .dtab{display:none}
+  .dlist{display:flex;flex-direction:column;gap:10px}
+  .ditem{border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px}
+  .ditem .hd{display:flex;align-items:flex-start;gap:8px}
+  .ditem .hd b{flex:1;min-width:0;overflow-wrap:anywhere;font-size:14px}
+  .ditem .mt{font-size:12.5px;color:var(--mut);display:flex;flex-direction:column;gap:2px}
+  .ditem .acts{display:flex;gap:8px;flex-wrap:wrap}
+  .ditem .acts .btn{flex:1}
+  .rec{grid-template-columns:minmax(0,1fr) auto}
+  .rec .k{grid-column:1/-1;margin-bottom:-4px}
+  .add .inp{min-width:0;flex-basis:100%}
+  .add .btn{flex:1}
+}
+.urlrow .btn{flex:none}
+.urlrow span{overflow-wrap:break-word;word-break:keep-all}
+.dtab{table-layout:fixed}
+.dtab col.c1{width:23%}.dtab col.c2{width:14%}.dtab col.c3{width:27%}.dtab col.c4{width:13%}.dtab col.c5{width:23%}
+.dtab .acts{flex-wrap:nowrap}
+@media (max-width:760px){
+  .rec{grid-template-columns:minmax(0,1fr)}
+  .rec .btn{justify-self:start}
+  .rec .val,.mtag{font-size:12px}
+}
+.ro{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line2);border-radius:999px;padding:2px 10px;font-size:12.5px;color:var(--ink2)}
+.mini{border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:8px}
+.mini h5{font-size:12.5px;color:var(--mut);font-weight:600}
+.dim{position:relative;border-radius:12px;background:rgba(10,10,10,.35);padding:28px;display:grid;place-items:center}
+
+/* ═══ T1.5 รอบ b — เพิ่มจากชุด 06b (ไม่เพิ่มสีใหม่ · ใช้ --ink --dg --acc เดิม) ═══ */
+.ok{color:var(--ink)}
+.num{font-variant-numeric:tabular-nums}
+
+/* ── มือถือไกด์ (ใช้กลางแดด มือเดียว): ตัวใหญ่ · ดำบนขาว · ปุ่มหลัก ≥ 56px ── */
+.gwrap{display:flex;flex-wrap:wrap;gap:24px;justify-content:center;max-width:1440px;margin:0 auto 28px;padding:0 24px}
+.gcol{width:390px;display:flex;flex-direction:column;gap:8px}
+.glab{font-size:12.5px;font-weight:700;color:var(--ink2);padding:0 2px}
+.glab span{font-weight:400;color:var(--mut)}
+.gp{width:390px;min-height:760px;background:var(--sf);border:1px solid var(--line2);border-radius:24px;overflow:hidden;display:flex;flex-direction:column;font-size:17px;line-height:1.45;position:relative}
+.gp.short{min-height:0}
+.g-sys{height:30px;display:flex;align-items:center;padding:0 22px;font-size:13px;font-weight:700}
+.g-sys .sp{flex:1}
+.g-hd{padding:6px 18px 12px;border-bottom:2px solid var(--ink)}
+.g-hd small{display:block;font-size:14px;color:var(--ink2)}
+.g-hd h1{font-size:22px;line-height:1.3}
+.g-hd .when{font-size:17px;font-weight:700}
+.g-net{display:flex;align-items:center;gap:10px;padding:10px 18px;font-size:15px;font-weight:700;border-bottom:1px solid var(--line)}
+.g-net i{width:12px;height:12px;border-radius:50%;background:var(--ink);flex:none}
+.g-net.off{background:var(--ink);color:#fff;border-bottom:0}
+.g-net.off i{background:#fff;box-shadow:0 0 0 3px rgba(255,255,255,.35)}
+.g-net.late{background:var(--sf2);border-bottom:2px solid var(--ink)}
+.g-net .sp{flex:1}
+.g-net .g-mini{border:2px solid currentColor;border-radius:10px;padding:6px 12px;font-size:15px;min-height:44px;display:inline-flex;align-items:center}
+.g-body{flex:1;padding:16px 18px;display:flex;flex-direction:column;gap:14px}
+.g-count{border:2px solid var(--ink);border-radius:18px;padding:14px 16px;display:flex;flex-direction:column;gap:8px}
+.g-count .big{font-size:44px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+.g-count .big small{font-size:22px;color:var(--ink2);font-weight:700}
+.g-count .lbl2{font-size:16px;font-weight:700}
+.g-count .bar{height:12px;border-radius:6px;background:var(--line);overflow:hidden}
+.g-count .bar i{display:block;height:100%;background:var(--ink)}
+.g-count .row2{display:flex;justify-content:space-between;font-size:15px;color:var(--ink2);gap:8px;flex-wrap:wrap}
+.g-btn{display:flex;align-items:center;justify-content:center;gap:10px;min-height:56px;padding:0 18px;border:2px solid var(--ink);border-radius:14px;background:var(--sf);font-size:18px;font-weight:700;color:var(--ink);text-align:center;line-height:1.25}
+.g-btn.pri{background:var(--ink);color:#fff;min-height:64px;font-size:20px}
+.g-btn.dg{border-color:var(--dg);color:var(--dg)}
+.g-btn.off{border-color:var(--line2);color:var(--mut2);background:var(--sf2)}
+.g-btn.sm{min-height:48px;font-size:16px}
+.g-btns{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.g-qr{width:26px;height:26px;border:3px solid currentColor;border-radius:4px;position:relative;flex:none}
+.g-qr::after{content:"";position:absolute;inset:5px;background:currentColor}
+.g-note{border-left:4px solid var(--ink);background:var(--sf2);padding:10px 12px;font-size:15px;color:var(--ink);border-radius:0 10px 10px 0}
+.g-note.dg{border-left-color:var(--dg)}
+.g-note b{display:block}
+.g-search{min-height:52px;border:2px solid var(--ink);border-radius:12px;display:flex;align-items:center;padding:0 14px;font-size:17px;color:var(--mut);gap:8px}
+.g-search::before{content:"⌕";font-size:22px;color:var(--ink)}
+.g-seg{display:grid;grid-template-columns:repeat(3,1fr);border:2px solid var(--ink);border-radius:12px;overflow:hidden}
+.g-seg span{min-height:48px;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:700;border-left:2px solid var(--ink);text-align:center;padding:0 4px}
+.g-seg span:first-child{border-left:0}
+.g-seg span.on{background:var(--ink);color:#fff}
+.g-list{display:flex;flex-direction:column;border-top:2px solid var(--ink)}
+.g-row{display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line2);min-height:76px}
+.g-row .who{flex:1;min-width:0}
+.g-row .who b{display:block;font-size:18px;line-height:1.3}
+.g-row .who .m{font-size:15px;color:var(--ink2)}
+.g-row .who .tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.g-tag{display:inline-flex;align-items:center;gap:4px;border:2px solid var(--ink);border-radius:8px;padding:1px 8px;font-size:14px;font-weight:700;white-space:nowrap;line-height:1.5}
+.g-tag.fill{background:var(--ink);color:#fff}
+.g-tag.dg{border-color:var(--dg);color:var(--dg)}
+.g-tag.mut{border-color:var(--line2);color:var(--ink2);font-weight:600}
+.g-ck{flex:none;width:64px;min-height:56px;border:2px solid var(--ink);border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:14px;font-weight:700;line-height:1.2;text-align:center}
+.g-ck.done{background:var(--ink);color:#fff}
+.g-ck.done b{font-size:20px}
+.g-ck.part{border-style:solid;box-shadow:inset 0 -14px 0 var(--line)}
+.g-foot{border-top:2px solid var(--ink);padding:12px 18px 18px;display:flex;flex-direction:column;gap:10px;background:var(--sf)}
+.g-cam{background:#111;color:#fff;flex:1;min-height:420px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:20px;text-align:center}
+.g-cam .vf{width:240px;height:240px;position:relative}
+.g-cam .vf i{position:absolute;width:56px;height:56px;border:6px solid #fff}
+.g-cam .vf i:nth-child(1){left:0;top:0;border-right:0;border-bottom:0;border-radius:14px 0 0 0}
+.g-cam .vf i:nth-child(2){right:0;top:0;border-left:0;border-bottom:0;border-radius:0 14px 0 0}
+.g-cam .vf i:nth-child(3){left:0;bottom:0;border-right:0;border-top:0;border-radius:0 0 0 14px}
+.g-cam .vf i:nth-child(4){right:0;bottom:0;border-left:0;border-top:0;border-radius:0 0 14px 0}
+.g-cam .vf u{position:absolute;left:18px;right:18px;top:50%;height:3px;background:#fff;opacity:.8}
+.g-cam p{font-size:19px;font-weight:700}
+.g-cam .g-btn{background:transparent;color:#fff;border-color:#fff;width:100%}
+.g-sheet{border-top:2px solid var(--ink);border-radius:22px 22px 0 0;background:var(--sf);padding:18px;display:flex;flex-direction:column;gap:14px;box-shadow:0 -10px 30px rgba(0,0,0,.18);margin-top:auto}
+.g-dim{flex:1;background:rgba(10,10,10,.55);display:flex;flex-direction:column;justify-content:flex-end}
+.g-sheet h2{font-size:22px;line-height:1.3}
+.g-sheet .m{font-size:16px;color:var(--ink2)}
+.g-res{display:flex;gap:12px;align-items:flex-start}
+.g-res .ic{flex:none;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font-size:24px;font-weight:700;background:var(--ink);color:#fff}
+.g-res .ic.dg{background:var(--dg)}
+.g-res .ic.o{background:var(--sf);color:var(--ink);border:3px solid var(--ink)}
+.g-pick{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.g-pick span{min-height:64px;border:2px solid var(--ink);border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:24px;font-weight:700;line-height:1.1}
+.g-pick span small{font-size:13px;font-weight:600}
+.g-pick span.on{background:var(--ink);color:#fff}
+.g-toast{margin:0 18px 14px;background:var(--ink);color:#fff;border-radius:14px;padding:12px 14px;font-size:16px;font-weight:700;display:flex;gap:10px;align-items:flex-start}
+.g-toast.dg{background:var(--dg)}
+.g-toast small{display:block;font-weight:400;font-size:14px;opacity:.9}
+.g-ta{border:2px solid var(--ink);border-radius:12px;min-height:88px;padding:10px 12px;font-size:16px;color:var(--ink)}
+.g-ta.ph3{color:var(--mut)}
+.g-fl{font-size:15px;font-weight:700;margin-bottom:6px;display:flex;justify-content:space-between;gap:8px}
+.g-fl span{font-weight:400;color:var(--mut)}
+.g-sum{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.g-sum div{border:2px solid var(--ink);border-radius:14px;padding:12px}
+.g-sum div b{display:block;font-size:34px;line-height:1.1}
+.g-sum div span{font-size:15px;font-weight:700}
+.g-sum div.no{border-color:var(--dg);color:var(--dg)}
+.g-q{display:flex;flex-direction:column;border:2px solid var(--ink);border-radius:14px;overflow:hidden}
+.g-q div{display:flex;gap:10px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line2);font-size:16px}
+.g-q div:last-child{border-bottom:0}
+.g-q div b{flex:1}
+.g-center{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:14px;padding:28px 22px}
+.g-center .ic{width:72px;height:72px;border-radius:50%;border:4px solid var(--ink);display:grid;place-items:center;font-size:36px;font-weight:700}
+.g-center .ic.dg{border-color:var(--dg);color:var(--dg)}
+.g-center h2{font-size:24px;line-height:1.3}
+.g-center p{font-size:17px;color:var(--ink2)}
+.g-center .g-btn{width:100%}
+.gp .tid{font-size:10px}
+
+/* ── จอร้าน: ปิดทริป ── */
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.kpi{border:1px solid var(--line);border-radius:16px;padding:14px 16px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.kpi .k{font-size:12.5px;color:var(--mut)}
+.kpi .v{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+.kpi small{color:var(--ink2);font-size:12.5px}
+.kpi.dg{border-color:var(--dg)}.kpi.dg .v{color:var(--dg)}
+.ptab{width:100%;border-collapse:collapse;font-size:13.5px;table-layout:fixed}
+.ptab th{text-align:left;font-size:12px;color:var(--mut);font-weight:600;padding:10px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+.ptab td{padding:12px 10px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
+.ptab td.r,.ptab th.r{text-align:right;font-variant-numeric:tabular-nums}
+.ptab small{display:block;color:var(--mut)}
+.ptab tr.hl td{background:var(--sf2)}
+.pill{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:1px 10px;font-size:12.5px;font-weight:700;white-space:nowrap;border:1.5px solid var(--ink)}
+.pill.fill{background:var(--ink);color:var(--sf)}
+.pill.dg{border-color:var(--dg);color:var(--dg)}
+.pill.mut{border-color:var(--line2);color:var(--ink2);font-weight:600}
+.pill.acc{border-color:var(--acc);color:var(--acc);background:var(--acc-bg)}
+.law{display:inline-flex;align-items:center;gap:4px;border:1.5px dashed var(--ink2);border-radius:6px;padding:0 6px;font-size:12px;font-weight:700;color:var(--ink2);white-space:nowrap}
+.sec{display:flex;flex-direction:column;gap:10px}
+.sec h3{font-size:15px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.lrow{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);min-width:0;flex-wrap:wrap}
+.lrow:last-child{border-bottom:0}
+.lrow .nm{flex:1;min-width:200px}
+.lrow .nm b{display:block;font-size:14px}
+.lrow .nm small{display:block;color:var(--mut);font-size:12.5px}
+.lrow .amt{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ck{display:flex;gap:10px;align-items:flex-start;border:1.5px solid var(--ink);border-radius:12px;padding:12px;font-size:13.5px}
+.ck i{flex:none;width:20px;height:20px;border:2px solid var(--ink);border-radius:4px;margin-top:1px;display:grid;place-items:center;font-style:normal;font-size:13px;font-weight:700}
+.ck.on i{background:var(--ink);color:var(--sf)}
+.ck.off{border-color:var(--line2);color:var(--mut)}
+.ck.off i{border-color:var(--line2)}
+.actbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:14px}
+.closecols{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:20px;align-items:start}
+.wait{width:100%;border-collapse:collapse;font-size:13.5px;table-layout:fixed}
+.wait th{text-align:left;font-size:12px;color:var(--mut);font-weight:600;padding:10px;border-bottom:1px solid var(--line)}
+.wait td{padding:12px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+.wait td small{display:block;color:var(--mut)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.mcard{display:none}
+.dlg.wide{max-width:560px}
+.ltab{width:100%;border-collapse:collapse;font-size:13px}
+.ltab th{text-align:left;font-size:12px;color:var(--mut);font-weight:600;padding:8px;border-bottom:1px solid var(--line)}
+.ltab td{padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+.ltab td small{display:block;color:var(--mut)}
+.radio{display:flex;flex-direction:column;gap:8px}
+.radio label{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line2);border-radius:10px;padding:10px 12px;font-size:13.5px}
+.radio label.on{border:1.5px solid var(--ink)}
+.radio label i{flex:none;width:18px;height:18px;border-radius:50%;border:2px solid var(--ink);margin-top:2px}
+.radio label.on i{box-shadow:inset 0 0 0 3px var(--sf);background:var(--ink)}
+.radio label.off{color:var(--mut)}
+.radio label.off i{border-color:var(--line2)}
+.radio small{display:block;color:var(--mut)}
+.bc{font-size:13px;color:var(--mut)}
+
+@media (max-width:760px){
+  .gwrap{padding:0;gap:18px}
+  .gcol{width:100%}
+  .glab{padding:0 12px}
+  .gp{width:100%;border-radius:0;border-left:0;border-right:0}
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .closecols{grid-template-columns:minmax(0,1fr)}
+  .ptab,.wait,.ltab{display:none}
+  .mcard{display:flex;flex-direction:column;gap:10px}
+  .mi{border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:6px;font-size:13.5px}
+  .mi .hd{display:flex;gap:8px;align-items:flex-start;justify-content:space-between}
+  .mi .hd b{min-width:0;overflow-wrap:anywhere}
+  .mi .kv{display:flex;justify-content:space-between;gap:10px;color:var(--ink2)}
+  .mi .kv b{color:var(--ink);font-variant-numeric:tabular-nums}
+  .mi .btn{width:100%}
+  .lrow .nm{min-width:0;flex-basis:100%}
+  .lrow .btn{flex:1}
+  .actbar .btn{flex:1 1 100%}
+  .dlg,.dlg.wide{max-width:none}
+}
+.btn.pri,.btn.sm.pri{min-height:48px}
+.dim>.dlg{width:100%;min-width:0}
+@media (max-width:760px){ .dim{padding:10px;place-items:stretch} .dim>.dlg{padding:16px} }
+.ck b{display:block}
+</style></head><body>
+<p class="cap">12b ข · จอร้าน "ปิดทริป" (T1.5 รอบ b) <span>— ฉาก 6 รายการรอปิดทริป (ในหน้ารอบและที่ว่าง) · ฉาก 7 ดูตัวอย่างก่อนปิด → ยืนยัน · ฉาก 8 หลังปิด · ฉาก 9 ใบรายชื่อ → ส่งให้ไกด์ · ตัวอย่างเงินใช้เลขคิดมือ §7 ของใบ (บาท) · ไม่มีการ์ดขายบนเรือ/ขอรีวิว/ขายรูป (OQ189) · ⚖️ = "ตรวจกับนักบัญชีของร้าน" (ระบบไม่เดา) · ป้ายฟ้า = data-testid ที่เสนอ</span></p>
+
+<!-- ═══════════ ฉาก 6 · รอปิดทริป ═══════════ -->
+<p class="cap">ฉาก 6 · รอบและที่ว่าง → การ์ด "รอปิดทริป" <span>— รอบที่จบแล้วยังไม่ปิด + รอบที่ปิดแล้วแต่มีเรื่องต้องดู (เช็กอินมาช้าหลังปิด · ขายหลังปิดทริป) · ปิดเองได้เฉพาะรอบที่ไม่สแกนเลย</span></p>
+<div class="app">
+ <div class="topbar"><span class="hb">☰</span><span class="lg">อด</span><b>อันดามันไดฟ์</b><span class="sp"></span><span class="rep">แจ้งปัญหาการใช้งาน</span><span class="av"></span></div>
+ <div class="body">
+  <aside class="side">
+   <div class="biz"><i>อด</i><span><small>กิจการ</small><b>อันดามันไดฟ์</b></span></div>
+   <span class="it">หน้าหลัก</span><span class="grp">ระบบทั้งหมด</span><span class="it on">ทัวร์ภูเก็ต</span><span class="it">คลังความรู้ (KB)</span>
+  </aside>
+  <main class="main">
+   <nav class="unav"><span class="u"><i>ท</i>ทัวร์ภูเก็ต</span><a>สินค้า</a><a class="on">รอบและที่ว่าง</a><a>การจอง</a><a>เอเจนซี่</a><a>หน้าจองและช่องทาง</a><a>ตั้งค่า</a></nav>
+   <div class="ph"><div><h1>รอบและที่ว่าง</h1><p>อา. 15 พ.ย. 2569 · 09:10</p></div></div>
+   <section class="card" data-testid="trips-close-waiting">
+    <div class="ch"><h2>รอปิดทริป · 4 รอบ</h2><span class="tid">trips-close-waiting</span><span class="sp"></span><span class="sub">ปิดทริปแล้วระบบจะนับรายได้ เปลี่ยนค่าคอมฯ เป็น "ได้สิทธิ์" และส่งสัญญาณให้แต้มสมาชิก</span></div>
+    <table class="wait"><colgroup><col style="width:28%"><col style="width:16%"><col style="width:14%"><col style="width:26%"><col style="width:16%"></colgroup>
+     <thead><tr><th>รอบ</th><th>จบเมื่อ</th><th>เช็กอิน</th><th>ต้องทำ</th><th></th></tr></thead>
+     <tbody>
+      <tr data-testid="trips-close-waiting-row" data-reason="partial"><td><b>เกาะราชาใหญ่ เดย์ทริป</b><small>ส. 14 พ.ย. · 08:00 · 6 การจอง</small></td><td>ส. 14 พ.ย. 17:00<small>16 ชม. ที่แล้ว</small></td><td class="num">13/14 คน<small>มา 5 จาก 6 การจอง</small></td><td><div class="chips"><span class="pill">สแกนไม่ครบ · ต้องยืนยัน "ไม่มา" 1</span><span class="pill mut">ไกด์ส่งสรุปแล้ว</span></div></td><td style="text-align:right"><span class="btn pri" data-testid="trips-close-open">ดูตัวอย่างและปิด</span></td></tr>
+      <tr data-reason="refund"><td><b>เกาะเฮ ครึ่งวัน</b><small>ศ. 13 พ.ย. · 13:00 · 4 การจอง</small></td><td>ศ. 13 พ.ย. 17:30<small>1 วันที่แล้ว</small></td><td class="num">8/8 คน</td><td><div class="chips"><span class="pill dg" data-testid="trips-close-blocked-refund">มีคำขอคืนเงินค้าง 1 · ปิดไม่ได้จนตัดสิน</span></div></td><td style="text-align:right"><span class="btn">ดูคำขอคืนเงิน</span></td></tr>
+      <tr data-reason="auto"><td><b>เกาะพีพี สปีดโบ๊ต</b><small>ส. 14 พ.ย. · 07:30 · 9 การจอง</small></td><td>ส. 14 พ.ย. 16:30<small>17 ชม. ที่แล้ว</small></td><td class="mut">ไม่ได้สแกน</td><td><div class="chips"><span class="pill mut" data-testid="trips-close-auto-at">ระบบจะปิดเองวันนี้ 04:30 แล้ว · ถือว่าทุกคนเดินทาง</span></div><small class="mut" style="font-size:12px">ตั้งค่า "ปิดทริปอัตโนมัติ" = 12 ชม.หลังจบรอบ · ปิดเองก่อนได้</small></td><td style="text-align:right"><span class="btn">ดูตัวอย่างและปิด</span></td></tr>
+      <tr data-reason="overdue" class="hl"><td><b>เกาะราชาใหญ่ เดย์ทริป</b><small>พ. 11 พ.ย. · 08:00 · 5 การจอง</small></td><td>พ. 11 พ.ย. 17:00<small>ค้างเกิน 3 วัน</small></td><td class="num">9/12 คน</td><td><div class="chips"><span class="pill dg" data-testid="trips-close-overdue">ค้างเกิน 3 วัน · ค่าคอมฯ และรายได้ยังไม่ถูกนับ</span></div></td><td style="text-align:right"><span class="btn pri">ดูตัวอย่างและปิด</span></td></tr>
+     </tbody>
+    </table>
+    <div class="mcard">
+     <div class="mi"><div class="hd"><b>เกาะราชาใหญ่ เดย์ทริป · ส. 14 พ.ย. 08:00</b></div><div class="kv">จบเมื่อ<b>ส. 14 พ.ย. 17:00</b></div><div class="kv">เช็กอิน<b>13/14 คน · 5/6 การจอง</b></div><div class="chips"><span class="pill">สแกนไม่ครบ · ต้องยืนยัน "ไม่มา" 1</span><span class="pill mut">ไกด์ส่งสรุปแล้ว</span></div><span class="btn pri">ดูตัวอย่างและปิด</span></div>
+     <div class="mi"><div class="hd"><b>เกาะเฮ ครึ่งวัน · ศ. 13 พ.ย. 13:00</b></div><div class="chips"><span class="pill dg">มีคำขอคืนเงินค้าง 1 · ปิดไม่ได้จนตัดสิน</span></div><span class="btn">ดูคำขอคืนเงิน</span></div>
+     <div class="mi"><div class="hd"><b>เกาะพีพี สปีดโบ๊ต · ส. 14 พ.ย. 07:30</b></div><div class="chips"><span class="pill mut">ระบบจะปิดเองวันนี้ 04:30 แล้ว · ถือว่าทุกคนเดินทาง</span></div><span class="btn">ดูตัวอย่างและปิด</span></div>
+     <div class="mi"><div class="hd"><b>เกาะราชาใหญ่ เดย์ทริป · พ. 11 พ.ย. 08:00</b></div><div class="chips"><span class="pill dg">ค้างเกิน 3 วัน · ค่าคอมฯ และรายได้ยังไม่ถูกนับ</span></div><span class="btn pri">ดูตัวอย่างและปิด</span></div>
+    </div>
+    <div class="sec" style="border-top:1px solid var(--line);padding-top:12px" data-testid="trips-close-attention">
+     <h3>ปิดแล้ว · มีเรื่องต้องดู <span class="tid">trips-close-attention</span></h3>
+     <div class="lrow"><div class="nm"><b>เกาะราชาใหญ่ · ศ. 13 พ.ย.</b><small>ไกด์ส่งเช็กอินมาหลังร้านปิด 1 การจอง — ตอนนี้ยังเป็น "ไม่มา" · แก้ได้ถึง อา. 15 พ.ย. 18:10</small></div><span class="pill" data-testid="trips-close-late-checkin">เช็กอินมาช้าหลังปิด 1</span><span class="btn sm">ตรวจและแก้</span></div>
+     <div class="lrow"><div class="nm"><b>เกาะเฮ ครึ่งวัน · ศ. 13 พ.ย.</b><small>การจองที่จ่ายเงินหลังรอบปิดแล้ว ยังไม่ได้ปิดรายการ</small></div><span class="pill" data-testid="trips-close-late-sale">ขายหลังปิดทริป 1</span><span class="btn sm">ปิดรายการ</span></div>
+    </div>
+   </section>
+  </main>
+ </div>
+</div>
+
+<!-- ═══════════ ฉาก 7 · ดูตัวอย่างก่อนปิด ═══════════ -->
+<p class="cap">ฉาก 7 · ปิดทริป → ดูตัวอย่างผลก่อนยืนยัน <span>— /app/u/&lt;หน่วย&gt;/trips/departures/&lt;รอบ&gt;/close · ยังไม่มีอะไรเปลี่ยนจนกด "ยืนยันปิดทริป" · ปุ่มส่ง planHash ของตัวอย่างนี้ไปด้วย (ข้อมูลเปลี่ยน ⇒ PLAN_CHANGED ดูฉาก E1 ในไฟล์สถานะ)</span></p>
+<div class="app" data-testid="trips-close">
+ <div class="topbar"><span class="hb">☰</span><span class="lg">อด</span><b>อันดามันไดฟ์</b><span class="sp"></span><span class="rep">แจ้งปัญหาการใช้งาน</span><span class="av"></span></div>
+ <div class="body">
+  <aside class="side">
+   <div class="biz"><i>อด</i><span><small>กิจการ</small><b>อันดามันไดฟ์</b></span></div>
+   <span class="it">หน้าหลัก</span><span class="grp">ระบบทั้งหมด</span><span class="it on">ทัวร์ภูเก็ต</span><span class="it">คลังความรู้ (KB)</span>
+  </aside>
+  <main class="main">
+   <nav class="unav"><span class="u"><i>ท</i>ทัวร์ภูเก็ต</span><a>สินค้า</a><a class="on">รอบและที่ว่าง</a><a>การจอง</a><a>เอเจนซี่</a><a>หน้าจองและช่องทาง</a><a>ตั้งค่า</a></nav>
+   <div class="ph"><div><span class="bc">รอบและที่ว่าง › ส. 14 พ.ย. 2569</span><h1>ปิดทริป · เกาะราชาใหญ่ เดย์ทริป</h1><p>ส. 14 พ.ย. 2569 · 08:00–17:00 · เรือราชา 1 · ไกด์: ลิงก์ไกด์ (ส่งสรุปเมื่อ 16:20)</p></div><span class="sp"></span><span class="pill mut" data-testid="trips-close-preview-at">ตัวอย่าง ณ 17:28</span><span class="btn sm" data-testid="trips-close-refresh">ดูตัวอย่างใหม่</span></div>
+
+   <div class="kpis" data-testid="trips-close-kpis">
+    <div class="kpi" data-testid="trips-close-kpi-travelled"><span class="k">เดินทางแล้ว</span><span class="v">5 การจอง</span><small>13 คน · มาบางคน 1 การจอง (นับทั้งการจอง)</small></div>
+    <div class="kpi" data-testid="trips-close-kpi-noshow"><span class="k">ไม่มา</span><span class="v">1 การจอง</span><small>1 คน · แก้ได้ถึง จ. 16 พ.ย. 17:30 ถ้าปิดตอนนี้</small></div>
+    <div class="kpi dg" data-testid="trips-close-kpi-due"><span class="k">ค้างชำระหลังเดินทาง</span><span class="v">฿9,150</span><small>1 การจอง · ยังทวงได้ ไม่ถูกยกเลิก</small></div>
+    <div class="kpi" data-testid="trips-close-kpi-commission"><span class="k">ค่าคอมฯ ที่จะ "ได้สิทธิ์"</span><span class="v">฿1,750</span><small>2 เอเจนซี่ · ยังไม่จ่าย · ไม่รวม VAT</small></div>
+   </div>
+
+   <div class="closecols" style="margin-top:20px">
+    <div style="display:flex;flex-direction:column;gap:20px;min-width:0">
+     <section class="card" data-testid="trips-close-plan">
+      <div class="ch"><h2>ผลต่อการจองแต่ละรายการ</h2><span class="tid">trips-close-plan</span></div>
+      <table class="ptab"><colgroup><col style="width:30%"><col style="width:18%"><col style="width:12%"><col style="width:22%"><col style="width:18%"></colgroup>
+       <thead><tr><th>การจอง</th><th>ช่องทาง</th><th class="r">มา/จอง</th><th>เมื่อปิด</th><th class="r">ค้างชำระ</th></tr></thead>
+       <tbody>
+        <tr data-testid="trips-close-plan-row" data-outcome="NO_SHOW" class="hl"><td><b>วิทยา พรหมมา</b><small>TR-6911-0160 · จ่ายครบ</small></td><td>หน้าร้าน</td><td class="r">0/1</td><td><span class="pill dg">ไม่มา</span><small>ไม่มีใครเช็กอิน</small></td><td class="r">—</td></tr>
+        <tr data-outcome="TRAVELLED"><td><b>Sarah Lee</b><small>TR-6911-0157 · จ่ายมัดจำ</small></td><td>ตรง · LINE</td><td class="r">2/3</td><td><span class="pill fill">เดินทางแล้ว</span><small>มาบางคน</small></td><td class="r dg"><b>฿9,150</b></td></tr>
+        <tr data-outcome="TRAVELLED"><td><b>สมชาย ใจดี</b><small>TR-6911-0148</small></td><td>ลิงก์เอเจนซี่ PTD</td><td class="r">4/4</td><td><span class="pill fill">เดินทางแล้ว</span></td><td class="r">—</td></tr>
+        <tr data-outcome="TRAVELLED"><td><b>ภัทรา สายใจ</b><small>TR-6911-0142</small></td><td>ตรง · LINE</td><td class="r">3/3</td><td><span class="pill fill">เดินทางแล้ว</span></td><td class="r">—</td></tr>
+        <tr data-outcome="TRAVELLED"><td><b>Jonas Weber</b><small>TR-6911-0151 · PTD-2291</small></td><td>เอเจนซี่ PTD (เครดิต)</td><td class="r">2/2</td><td><span class="pill fill">เดินทางแล้ว</span></td><td class="r">—</td></tr>
+        <tr data-outcome="TRAVELLED"><td><b>Chen Yu</b><small>TR-6911-0155</small></td><td>เว็บ</td><td class="r">2/2</td><td><span class="pill fill">เดินทางแล้ว</span></td><td class="r">—</td></tr>
+        <tr data-outcome="UNTOUCHED"><td><b>Mia K.</b><small>TR-6911-0166 · กันที่ไว้</small></td><td>เว็บ</td><td class="r">—</td><td><span class="pill mut" data-testid="trips-close-unfinished">ยังไม่จบ · ไม่ถูกแตะ</span><small>หมดเวลากันที่จะปล่อยเอง</small></td><td class="r">—</td></tr>
+       </tbody>
+      </table>
+      <div class="mcard">
+       <div class="mi"><div class="hd"><b>วิทยา พรหมมา · TR-6911-0160</b><span class="pill dg">ไม่มา</span></div><div class="kv">หน้าร้าน · จ่ายครบ<b>มา 0/1</b></div></div>
+       <div class="mi"><div class="hd"><b>Sarah Lee · TR-6911-0157</b><span class="pill fill">เดินทางแล้ว</span></div><div class="kv">ตรง · มาบางคน<b>มา 2/3</b></div><div class="kv">ค้างชำระ<b class="dg">฿9,150</b></div></div>
+       <div class="mi"><div class="hd"><b>อีก 4 การจอง · มาครบ</b><span class="pill fill">เดินทางแล้ว</span></div><div class="kv">0148 · 0142 · 0151 · 0155<b>11 คน</b></div></div>
+       <div class="mi"><div class="hd"><b>Mia K. · TR-6911-0166</b><span class="pill mut">ยังไม่จบ</span></div><div class="kv">กันที่ไว้ · ไม่ถูกแตะ<b>—</b></div></div>
+      </div>
+     </section>
+
+     <section class="card" data-testid="trips-close-due">
+      <div class="ch"><h2>ค้างชำระหลังเดินทาง</h2><span class="tid">trips-close-due</span><span class="law" data-testid="trips-close-law-vat">⚖️ ตรวจกับนักบัญชีของร้าน</span></div>
+      <div class="lrow"><div class="nm"><b>Sarah Lee · TR-6911-0157</b><small>งวด 2 ค้าง · ครบกำหนด ส. 14 พ.ย. · ลูกค้ายังต้องจ่ายแม้เดินทางแล้ว</small></div><span class="amt">฿9,150</span><span class="btn" data-testid="trips-close-receive">รับเงิน</span></div>
+      <div class="note"><span class="ic">!</span><span><b>ยอดนี้รวมค่าอุทยานของคนที่ไม่มา ฿600</b>ร้านลดยอดงวดเองได้ในหน้าการจอง · ร้านจด VAT: ยอดที่ยังไม่จ่ายตอนเดินทาง ควรออกใบกำกับเมื่อไร ให้ตรวจกับนักบัญชี ระบบยังไม่ลงบัญชีให้</span></div>
+     </section>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:20px;min-width:0">
+     <section class="card" data-testid="trips-close-commission">
+      <div class="ch"><h2>ค่าคอมฯ เอเจนซี่</h2><span class="tid">trips-close-commission</span></div>
+      <div class="lrow"><div class="nm"><b>PTD · Jonas Weber</b><small>หักจากยอดที่เอเจนซี่ค้างร้าน</small></div><span class="amt">฿1,050</span></div>
+      <div class="lrow"><div class="nm"><b>PTD (ลิงก์) · สมชาย ใจดี</b><small>ร้านจ่ายเอเจนซี่ภายหลัง</small></div><span class="amt">฿700</span></div>
+      <p class="sub">ปิดแล้วเปลี่ยนเป็น "ได้สิทธิ์" · <b>ยังไม่จ่าย ยังไม่หัก ณ ที่จ่าย</b> · ตัวเลขไม่รวม VAT ค่าคอมฯ</p>
+     </section>
+     <section class="card" data-testid="trips-close-passthrough">
+      <div class="ch"><h2>เงินเก็บแทนของคนไม่มา</h2><span class="law">⚖️ ตรวจกับนักบัญชีของร้าน</span></div>
+      <div class="lrow"><div class="nm"><b>วิทยา พรหมมา · ค่าอุทยาน</b><small>ถ้ายังไม่มาเมื่อพ้นช่วงแก้ (จ. 16 พ.ย. 17:30) จะเข้ารายการ "เก็บแทนค้างคืน"</small></div><span class="amt">฿600</span></div>
+      <p class="sub">ระบบยังไม่คืนเงินเก็บแทนให้ · ร้านคืนเองนอกระบบได้ระหว่างนี้</p>
+     </section>
+     <section class="card" data-testid="trips-close-notes">
+      <div class="ch"><h2>บันทึกจากไกด์</h2><span class="sub">แก้ได้ก่อนปิด · ห้ามใส่ชื่อ/เบอร์</span></div>
+      <div><span class="lbl">เหตุการณ์ระหว่างทริป</span><div class="inp" style="min-height:64px;align-items:flex-start;padding-top:10px" data-testid="trips-close-note-incident">คลื่นแรงช่วงบ่าย งดจุดที่ 3 กลับเข้าฝั่งช้า 20 นาที</div></div>
+      <div><span class="lbl">อุปกรณ์เสียหาย/หาย</span><div class="inp" data-testid="trips-close-note-equipment">หน้ากาก 1 ชิ้น สายขาด</div></div>
+     </section>
+    </div>
+   </div>
+
+   <section class="card" style="margin-top:20px" data-testid="trips-close-confirm-box">
+    <div class="ck on" data-testid="trips-close-confirm-noshow"><i>✓</i><span><b>ยืนยันว่า 1 การจองที่ไม่มีใครเช็กอิน "ไม่มา"</b>วิทยา พรหมมา (TR-6911-0160) · ถ้าผิด แก้เป็น "เดินทางแล้ว" ได้ภายใน 48 ชม.หลังปิด</span></div>
+    <div class="note"><span class="ic">i</span><span><b>ระบบยังไม่ลงบัญชีและยังไม่จ่ายค่าคอมฯ</b>ปิดแล้ว: นับรายได้ของการจองที่เดินทาง (รอลงบัญชี) · ค่าคอมฯ เป็น "ได้สิทธิ์" · ส่งสัญญาณแต้มสมาชิก · ลิงก์ไกด์ใช้เช็กอินต่อไม่ได้ (เช็กอินที่ค้างในเครื่องยังส่งเข้ามาให้ดูได้) · ปิดแล้วเปิดกลับทั้งรอบไม่ได้</span></div>
+    <div class="actbar"><span class="btn">กลับ</span><span class="sp"></span><span class="btn pri" data-testid="trips-close-submit">ยืนยันปิดทริป</span></div>
+   </section>
+  </main>
+ </div>
+</div>
+
+<!-- ═══════════ ฉาก 8 · หลังปิด ═══════════ -->
+<p class="cap">ฉาก 8 · หลังปิดทริป <span>— หน้าเดียวกันแสดงผลที่ปิด · แก้ ไม่มา → เดินทางแล้ว (ภายใน 48 ชม. · กล่องยืนยัน) · เช็กอินมาช้าหลังปิด อยู่บนสุด · ขายหลังปิดทริป + ปิดรายการ · ค้างชำระ + รับเงิน</span></p>
+<div class="app" data-testid="trips-closed">
+ <div class="topbar"><span class="hb">☰</span><span class="lg">อด</span><b>อันดามันไดฟ์</b><span class="sp"></span><span class="rep">แจ้งปัญหาการใช้งาน</span><span class="av"></span></div>
+ <div class="body">
+  <aside class="side">
+   <div class="biz"><i>อด</i><span><small>กิจการ</small><b>อันดามันไดฟ์</b></span></div>
+   <span class="it">หน้าหลัก</span><span class="grp">ระบบทั้งหมด</span><span class="it on">ทัวร์ภูเก็ต</span><span class="it">คลังความรู้ (KB)</span>
+  </aside>
+  <main class="main">
+   <nav class="unav"><span class="u"><i>ท</i>ทัวร์ภูเก็ต</span><a>สินค้า</a><a class="on">รอบและที่ว่าง</a><a>การจอง</a><a>เอเจนซี่</a><a>หน้าจองและช่องทาง</a><a>ตั้งค่า</a></nav>
+   <div class="ph"><div><span class="bc">รอบและที่ว่าง › ส. 14 พ.ย. 2569</span><h1>ปิดทริปแล้ว · เกาะราชาใหญ่ เดย์ทริป</h1><p>ปิดเมื่อ ส. 14 พ.ย. 17:30 โดย นิดา (พนักงาน) · เดินทางแล้ว 5 การจอง 13 คน · ไม่มา 1 การจอง</p></div><span class="sp"></span><span class="pill fill" data-testid="trips-closed-badge">ปิดทริปแล้ว</span></div>
+
+   <div class="note acc" data-testid="trips-closed-unposted"><span class="ic">i</span><span><b>ระบบยังไม่ลงบัญชีและยังไม่จ่ายค่าคอมฯ</b>รายได้และค่าคอมฯ ถูกบันทึกเป็นรายการรอลงบัญชี · การจ่ายค่าคอมฯ ทำในเมนูเอเจนซี่เมื่อเปิดใช้</span></div>
+
+   <div class="grid" style="margin-top:20px">
+    <section class="card full" data-testid="trips-closed-late-checkin">
+     <div class="ch"><h2>เช็กอินมาช้าหลังปิด · 1</h2><span class="tid">trips-closed-late-checkin</span><span class="sub">ไกด์ส่งมาเมื่อ 18:06 — ตอนปิดเครื่องไกด์ไม่มีสัญญาณ</span></div>
+     <div class="lrow"><div class="nm"><b>วิทยา พรหมมา · TR-6911-0160</b><small>ตอนนี้: ไม่มา · ไกด์เช็กอิน 1 คน เวลาในเครื่อง 08:04 · แก้ได้ถึง จ. 16 พ.ย. 17:30 (อีก 47 ชม.)</small></div><span class="pill dg">ไม่มา</span><span class="btn pri" data-testid="trips-closed-fix">แก้เป็น "เดินทางแล้ว"</span></div>
+    </section>
+
+    <section class="card" data-testid="trips-closed-noshow">
+     <div class="ch"><h2>ไม่มา · 1</h2><span class="tid">trips-closed-noshow</span></div>
+     <div class="lrow"><div class="nm"><b>วิทยา พรหมมา · TR-6911-0160</b><small>แก้ได้ถึง จ. 16 พ.ย. 17:30 · พ้นแล้วระบบสรุป: เก็บค่าทริปไว้ · ยกเลิกยอดที่ยังค้าง</small></div><span class="btn" data-testid="trips-closed-fix">แก้เป็น "เดินทางแล้ว"</span></div>
+     <div class="dlg" data-testid="trips-closed-fix-dialog" style="margin-top:6px">
+      <h3>แก้ "ไม่มา" เป็น "เดินทางแล้ว"?</h3>
+      <p class="sub">วิทยา พรหมมา · TR-6911-0160 · ระบบจะนับรายได้ของการจองนี้และส่งสัญญาณแต้ม · แก้กลับเป็น "ไม่มา" อีกไม่ได้</p>
+      <div class="row"><span class="btn">ยกเลิก</span><span class="btn pri" data-testid="trips-closed-fix-confirm">ยืนยัน เดินทางแล้ว</span></div>
+     </div>
+    </section>
+
+    <section class="card" data-testid="trips-closed-late-sale">
+     <div class="ch"><h2>ขายหลังปิดทริป · 1</h2><span class="tid">trips-closed-late-sale</span></div>
+     <p class="sub">การจองที่ยืนยันหรือจ่ายเงินหลังรอบนี้ปิดแล้ว ยังไม่ได้นับรายได้/ค่าคอมฯ — เลือกผลของรายการนี้</p>
+     <div class="lrow"><div class="nm"><b>Mia K. · TR-6911-0166</b><small>จ่ายครบ ส. 14 พ.ย. 18:40 (จ่ายช้าหลังกันที่หมดเวลา) · เช็กอิน 0</small></div></div>
+     <div class="actbar" style="border-top:0;padding-top:0"><span class="btn" data-testid="trips-closed-late-sale-noshow">ปิดเป็น "ไม่มา"</span><span class="btn pri" data-testid="trips-closed-late-sale-travelled">ปิดเป็น "เดินทางแล้ว"</span></div>
+    </section>
+
+    <section class="card" data-testid="trips-closed-due">
+     <div class="ch"><h2>ค้างชำระหลังเดินทาง</h2><span class="law">⚖️ ตรวจกับนักบัญชีของร้าน</span></div>
+     <div class="lrow"><div class="nm"><b>Sarah Lee · TR-6911-0157</b><small>เดินทางแล้ว · งวด 2 ค้าง (รวมค่าอุทยานคนไม่มา ฿600)</small></div><span class="amt dg">฿9,150</span><span class="btn">รับเงิน</span></div>
+    </section>
+
+    <section class="card" data-testid="trips-closed-summary">
+     <div class="ch"><h2>สรุปที่ปิด</h2></div>
+     <div class="lrow"><div class="nm"><b>รายได้ที่นับ (รอลงบัญชี)</b><small>5 การจอง · ไม่รวมเงินเก็บแทน</small></div><span class="amt">฿41,100</span></div>
+     <div class="lrow"><div class="nm"><b>ค่าคอมฯ ได้สิทธิ์ (ยังไม่จ่าย)</b><small>2 เอเจนซี่ · ไม่รวม VAT</small></div><span class="amt">฿1,750</span></div>
+     <div class="lrow"><div class="nm"><b>เก็บแทนค้างคืน</b><small>ขึ้นเมื่อพ้นช่วงแก้ไม่มา</small></div><span class="amt mut">—</span></div>
+     <div class="lrow"><div class="nm"><b>บันทึกจากไกด์</b><small>คลื่นแรง งดจุดที่ 3 · หน้ากาก 1 ชิ้นสายขาด</small></div></div>
+    </section>
+   </div>
+  </main>
+ </div>
+</div>
+
+<!-- ═══════════ ฉาก 9 · ใบรายชื่อ → ส่งให้ไกด์ ═══════════ -->
+<p class="cap">ฉาก 9 · ใบรายชื่อ → "ส่งให้ไกด์" <span>— เปิดจากปุ่มที่ disabled ใน T1.4a (trips-mf-send) · ลิงก์แสดงครั้งเดียวตอนสร้าง (ระบบเก็บแค่ค่าแฮช) · โทเค็นอยู่หลัง # (ไม่ติด log/Referer) · บทบาทคนขับเปิดในรอบ c</span></p>
+<div class="app">
+ <div class="topbar"><span class="hb">☰</span><span class="lg">อด</span><b>อันดามันไดฟ์</b><span class="sp"></span><span class="rep">แจ้งปัญหาการใช้งาน</span><span class="av"></span></div>
+ <div class="body">
+  <aside class="side">
+   <div class="biz"><i>อด</i><span><small>กิจการ</small><b>อันดามันไดฟ์</b></span></div>
+   <span class="it">หน้าหลัก</span><span class="grp">ระบบทั้งหมด</span><span class="it on">ทัวร์ภูเก็ต</span><span class="it">คลังความรู้ (KB)</span>
+  </aside>
+  <main class="main">
+   <nav class="unav"><span class="u"><i>ท</i>ทัวร์ภูเก็ต</span><a>สินค้า</a><a class="on">รอบและที่ว่าง</a><a>การจอง</a><a>เอเจนซี่</a><a>หน้าจองและช่องทาง</a><a>ตั้งค่า</a></nav>
+   <div class="ph"><div><span class="bc">รอบและที่ว่าง › ส. 14 พ.ย. 2569</span><h1>ใบรายชื่อ · เกาะราชาใหญ่ เดย์ทริป</h1><p>ส. 14 พ.ย. · 08:00 · 15 คน · 6 การจอง</p></div><span class="sp"></span><span class="btn pri">พิมพ์</span><span class="btn">ส่งออก CSV</span><span class="btn pri" style="background:var(--acc);border-color:var(--acc)" data-testid="trips-mf-send">ส่งให้ไกด์</span><span class="btn">ปิดทริป</span></div>
+   <div class="dim">
+    <div class="dlg wide" data-testid="trips-crew-dialog">
+     <div class="ch"><h3>ส่งลิงก์ให้ไกด์</h3><span class="tid">trips-crew-dialog</span></div>
+     <p class="sub">ไกด์เปิดลิงก์บนมือถือได้เลย ไม่ต้องมีบัญชี · เห็นชื่อผู้จองแบบย่อ จำนวนคน จุดรับ และสถานะเอกสาร ครบ/ขาด · <b>ไม่เห็นเงิน เบอร์ เลขเอกสาร ข้อมูลสุขภาพ</b> · เช็กอินได้ ยกเลิก/ปิดทริปไม่ได้</p>
+     <div class="radio" data-testid="trips-crew-role"><label class="on"><i></i><span><b>ไกด์ · เช็กอินขึ้นเรือ</b><small>ทั้งรอบ</small></span></label><label class="off"><i></i><span><b>คนขับ · ลำดับจุดรับ</b><small>ยังไม่เปิดใช้ (ต้องจัดรถก่อน)</small></span></label></div>
+     <div class="kv" style="font-size:13.5px"><span class="lbl">ใช้ได้ถึง</span><b data-testid="trips-crew-expires">อา. 15 พ.ย. 2569 17:00</b> <span class="sub">(จบรอบ + 24 ชม. · ตามค่าตั้ง)</span></div>
+     <div class="note acc" data-testid="trips-crew-created"><span class="ic">✓</span><span style="min-width:0;display:flex;flex-direction:column;gap:8px;flex:1"><b>สร้างลิงก์แล้ว — คัดลอกตอนนี้ ปิดกล่องแล้วดูอีกไม่ได้</b>
+      <span class="lk" style="gap:12px"><span class="qr" style="width:112px;height:112px" data-testid="trips-crew-qr"><i style="width:96px;height:96px"><b></b></i></span>
+      <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:8px"><span class="urlrow"><span data-testid="trips-crew-url" style="font-size:13px">app.example/crew/<wbr>andaman-dive#k=Xq3Vx9Lm2TfR8aKp<wbr>0wYzB4cE7nH1sJ5uD6gW</span><span class="btn sm pri" data-testid="trips-crew-copy">คัดลอก</span></span><span class="sub">ส่งในแชทถึงไกด์คนเดียว · ลิงก์หลุด ⇒ กดเพิกถอนแล้วสร้างใหม่</span></span></span></span></div>
+     <div class="sec"><h3>ลิงก์ที่ออกแล้วของรอบนี้ <span class="tid">trips-crew-links</span></h3>
+      <table class="ltab"><thead><tr><th>บทบาท</th><th>ออกโดย · เมื่อ</th><th>ใช้ล่าสุด</th><th>สถานะ</th><th></th></tr></thead><tbody>
+       <tr data-testid="trips-crew-link-row"><td>ไกด์</td><td>นิดา<small>ส. 14 พ.ย. 07:20</small></td><td>07:58</td><td><span class="pill fill">ใช้ได้</span></td><td><span class="btn sm dgr" data-testid="trips-crew-revoke">เพิกถอน</span></td></tr>
+       <tr><td>ไกด์</td><td>นิดา<small>ศ. 13 พ.ย. 18:02</small></td><td>—</td><td><span class="pill mut">เพิกถอนแล้ว</span></td><td></td></tr>
+       <tr><td>ไกด์</td><td>นิดา<small>ส. 14 พ.ย. 07:40</small></td><td>ยังไม่เปิด</td><td><span class="pill fill">ใช้ได้</span></td><td><span class="btn sm dgr">เพิกถอน</span></td></tr>
+      </tbody></table>
+      <div class="mcard">
+       <div class="mi"><div class="hd"><b>ไกด์ · นิดา · ส. 14 พ.ย. 07:20</b><span class="pill fill">ใช้ได้</span></div><div class="kv">ใช้ล่าสุด<b>07:58</b></div><span class="btn sm dgr">เพิกถอน</span></div>
+       <div class="mi"><div class="hd"><b>ไกด์ · นิดา · ศ. 13 พ.ย. 18:02</b><span class="pill mut">เพิกถอนแล้ว</span></div></div>
+       <div class="mi"><div class="hd"><b>ไกด์ · นิดา · ส. 14 พ.ย. 07:40</b><span class="pill fill">ใช้ได้</span></div><div class="kv">ใช้ล่าสุด<b>ยังไม่เปิด</b></div><span class="btn sm dgr">เพิกถอน</span></div>
+      </div>
+     </div>
+     <div class="row"><span class="btn">ปิด</span><span class="btn pri" data-testid="trips-crew-create">สร้างลิงก์ใหม่</span></div>
+    </div>
+   </div>
+   <div class="dlg" style="margin-top:20px" data-testid="trips-crew-revoke-dialog"><h3>เพิกถอนลิงก์ไกด์?</h3><p class="sub">เครื่องที่เปิดลิงก์นี้จะเช็กอินต่อไม่ได้ และรายชื่อในเครื่องจะถูกลบเมื่อมีสัญญาณ · เช็กอินที่เครื่องยังไม่ได้ส่งจะหายไป</p><div class="row"><span class="btn">ไม่เพิกถอน</span><span class="btn pri" style="background:var(--dg);border-color:var(--dg)">เพิกถอน</span></div></div>
+  </main>
+ </div>
+</div>
+</body></html>
