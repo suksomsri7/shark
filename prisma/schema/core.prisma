@@ -97,6 +97,8 @@ model BusinessUnit {
   createdAt DateTime   @default(now())
   updatedAt DateTime   @updatedAt
 
+  tripEmbedDomains TripEmbedDomain[] // TRIPS W3.2a — back-relation เท่านั้น (FK อยู่ที่ TripEmbedDomain.unitId · CASCADE)
+
   @@unique([tenantId, slug])
   @@index([tenantId, type])
   // resolve หน้า storefront สาธารณะ: ค้นด้วย slug ของสาขา + เงื่อนไข tenant ในคิวรีเดียว
