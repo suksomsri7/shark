@@ -11,15 +11,15 @@
 import { Prisma } from "@prisma/client";
 import { emitOutbox } from "@/lib/core/outbox";
 import { utcToLocal } from "../departures-core";
-import { auditTx, pgCodeOf, underSavepoint, unitDb, type Gate, type Tx } from "../resources";
+import { auditTx, underSavepoint, unitDb, type Gate, type Tx } from "../resources";
 import {
   DEFAULT_CABIN_TYPE,
   applyTemplateInput,
   canonicalJson,
   discardDraftInput,
+  isDraftRaceUnique,
   isVesselFail,
   loadDeckPlanVMInput,
-  mapDbError,
   newBerthSortKey,
   normalizeListLayouts,
   openDraftInput,
@@ -44,6 +44,7 @@ import {
   insertDecks,
   insertDraftVersion,
   insertProfiles,
+  abortV,
   lockVessel,
   newId,
   newKey,
@@ -280,7 +281,9 @@ async function bumpDraft(tx: Tx, g: Gate, ver: VerRow, key: string, hash: string
   const out = await tx.$queryRaw<{ revision: number }[]>`
     UPDATE "VesselDeckPlanVersion" SET ${Prisma.join(sets, ", ")}
     WHERE "id" = ${ver.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "status" = 'DRAFT' RETURNING "revision"`;
-  return Number(out[0]?.revision ?? ver.revision + 1);
+  const row = out[0];
+  if (!row) abortV(vesselFail("NOT_DRAFT")); // mn-6: 0 แถว (ร่างหลุดสถานะระหว่างธุรกรรม) ⇒ NOT_DRAFT · ย้อนทั้งธุรกรรม
+  return Number(row.revision);
 }
 
 // ═══════════════════════ บริการ ═══════════════════════
@@ -394,9 +397,9 @@ export async function openDraft(ctx: VCtx, input: unknown): Promise<{ ok: true; 
         await tx.$queryRaw<{ id: string; revision: number }[]>`
         SELECT "id", "revision" FROM "VesselDeckPlanVersion" WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "vesselId" = ${vessel.id} AND "status" = 'DRAFT' LIMIT 1`
       )[0] ?? null;
+    if (vessel.status !== "ACTIVE") return vesselFail("VESSEL_ARCHIVED"); // มติรอบ 3 ข้อ 1: ทั้งกรณีมีและไม่มีร่างเดิม
     const existing = await findDraft();
     if (existing) return { ok: true as const, versionId: existing.id, revision: Number(existing.revision), created: false };
-    if (vessel.status !== "ACTIVE") return vesselFail("VESSEL_ARCHIVED");
     const vers = await tx.$queryRaw<{ id: string; version: number; status: string; eff: string | null }[]>`
       SELECT "id", "version", "status", to_char("effectiveFrom", 'YYYY-MM-DD') AS "eff" FROM "VesselDeckPlanVersion"
       WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "vesselId" = ${vessel.id}`;
@@ -411,8 +414,8 @@ export async function openDraft(ctx: VCtx, input: unknown): Promise<{ ok: true; 
     const nextVersion = Math.max(0, ...vers.map((x) => Number(x.version))) + 1;
     const ins = await underSavepoint(tx, () => insertDraftVersion(tx, g, vessel.id, nextVersion, fromId));
     if (!ins.ok) {
-      // ชน `_draft_key` (mapDbError ⇒ DRAFT_EXISTS) หรือ `_vesselId_version_key` (สองคนคิด max+1 เดียวกัน · 23505 ชื่ออื่น) ⇒ คืนร่างเดิม
-      if (mapDbError(ins.error) !== "DRAFT_EXISTS" && pgCodeOf(ins.error) !== "23505") throw ins.error;
+      // ชน `_draft_key` หรือ `_vesselId_version_key` (สองคนคิด max+1 เดียวกัน) ⇒ คืนร่างเดิม · 23505 ชื่ออื่น = บั๊ก ⇒ throw (mn-5)
+      if (!isDraftRaceUnique(ins.error)) throw ins.error;
       const other = await findDraft(); // ชน unique ร่างต่อเรือ (MN-9) ⇒ คืนร่างที่อีกธุรกรรมเพิ่ง commit
       if (other) return { ok: true as const, versionId: other.id, revision: Number(other.revision), created: false };
       return vesselFail("BUSY");
@@ -449,6 +452,7 @@ export async function saveDraft(ctx: VCtx, input: unknown): Promise<{ ok: true; 
       const rows = await readPlanRows(tx, g, ver.id);
       return { ok: true as const, versionId: ver.id, revision: ver.revision, issues: await validateRows(tx, g, vessel, ver, rows, rows), replayed: true };
     }
+    if (vessel.status !== "ACTIVE") return vesselFail("VESSEL_ARCHIVED"); // หลังด่านคำขอซ้ำ (replay ยังตอบได้ · มติรอบ 3 ข้อ 1)
     const w = await writePlan(tx, g, vessel, ver, v.plan);
     if (isVesselFail(w)) return w;
     const extra: Prisma.Sql[] = [];
@@ -482,6 +486,7 @@ export async function applyTemplate(ctx: VCtx, input: unknown): Promise<{ ok: tr
       const rows = await readPlanRows(tx, g, ver.id);
       return { ok: true as const, versionId: ver.id, revision: ver.revision, issues: await validateRows(tx, g, vessel, ver, rows, rows), replayed: true, cabinTypeId: rows.cabins[0]?.cabinTypeId ?? v.cabinTypeId ?? "" };
     }
+    if (vessel.status !== "ACTIVE") return vesselFail("VESSEL_ARCHIVED"); // หลังด่านคำขอซ้ำ (มติรอบ 3 ข้อ 1)
     const cur = await readPlanRows(tx, g, ver.id);
     if (cur.decks.length || cur.cabins.length || cur.berths.length) return vesselFail("DRAFT_NOT_EMPTY");
     const types = await tx.$queryRaw<{ id: string; code: string; vesselId: string | null; status: string }[]>`
@@ -590,6 +595,11 @@ export async function publishVersion(
     const issues = await validateRows(tx, g, vessel, ver, rows, rows);
     const errs = publishBlockingIssues(issues);
     if (errs.length) return vesselFail("PLAN_INVALID", undefined, { issues: errs });
+    // มติรอบ 3 ข้อ 3 (mn-3): ผังที่ไม่มีเตียงขายได้ (รวมผังว่าง) เผยแพร่ไม่ได้ — ตรวจในบริการ (plan-core ไม่เปลี่ยน)
+    if (!rows.berths.some((b) => b.sellable)) {
+      const messageTh = "ผังนี้ไม่มีเตียงที่ขายได้ — เพิ่มเคบิน/เตียงที่ขายได้ก่อนเผยแพร่";
+      return vesselFail("PLAN_INVALID", messageTh, { issues: [{ level: "ERROR", code: "NO_SELLABLE_BERTH", messageTh }] });
+    }
     const toMove = await departuresToRepoint(tx, g, vessel.id, ver.id, v.effectiveFrom, now);
     if (toMove.length) return vesselFail("REPOINT_NOT_READY", undefined, { departureIds: toMove.slice(0, 300) });
     if ((v.pin ?? []).length) return vesselFail("INVALID_INPUT", "ไม่มีรอบให้ตรึง (ไม่มีทริปที่ต้องย้ายไปผังนี้)");

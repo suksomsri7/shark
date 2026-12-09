@@ -48,3 +48,9 @@
 - `loadDeckPlanVM.checklist.repointReady = null` (a2 ใส่สรุปผลกระทบโดยประมาณ) · `getVessel.staleDepartureCount = null` (a2)
 - OQ14 (`setResourceActive` ปิด BOAT ที่ผูกเรือ ⇒ RESOURCE_IN_USE) ยังไม่ทำ — อยู่ในรายการไฟล์ a2 (`resources.ts`)
 - หนี้ส่งต่อ L1.3 (MJ-3): สร้างรอบ Liveaboard ต้องล็อก `Vessel` FOR SHARE ก่อนคำนวณ E และ INSERT รอบ
+
+## รอบแก้เดียว (มติผู้คุม รอบ 3 · 9 ธ.ค. 2569)
+1. MJ-A: `saveDraft`/`applyTemplate` ⇒ `VESSEL_ARCHIVED` เมื่อเรือไม่ ACTIVE (หลัง `draftGuards` — replay ยังตอบได้) · `openDraft` ตรวจสถานะเรือก่อนหาร่างเดิม (ARCHIVED ⇒ `VESSEL_ARCHIVED` ทั้งมี/ไม่มีร่าง) · `discardDraft` ไม่เปลี่ยน (ทิ้งร่างค้างของเรือ ARCHIVED ได้)
+2. MJ-B: `copyVessel` — `fromVersionId` ต้อง PUBLISHED/RETIRED (ร่าง ⇒ `INVALID_INPUT`) · ไม่ระบุ = PUBLISHED ล่าสุด · ไม่มีเวอร์ชันเผยแพร่ ⇒ เรือ + ประเภทเฉพาะเรือ + ร่างว่าง v1 (ไม่อ่านร่างต้นทาง)
+3. mn-3: `publishVersion` — ไม่มีเตียง `sellable` เลย (รวมผังว่าง) ⇒ `PLAN_INVALID` `details.issues=[{level:ERROR, code:NO_SELLABLE_BERTH}]` (ตรวจหลัง validatePlan · plan-core ไม่แก้)
+4. mn-1 `mapDbError` จับตัวกันเฉพาะ "ข้อความหลัก" (pg `message` ที่มี SQLSTATE คู่ · `originalMessage` · "Message: `…`") ที่ขึ้นต้น `VESSEL_*` · mn-2 23503: "update or delete on table" ⇒ IN_USE · ชื่อ `Vessel*_fkey` ⇒ NOT_FOUND · อื่น ⇒ null (throw) · mn-4 `lengthM` ทศนิยม ≤ 2 หลัก · mn-5 `openDraft` จับ 23505 เฉพาะ `_draft_key`/`_vesselId_version_key` (`isDraftRaceUnique`) · mn-6 `bumpDraft` 0 แถว ⇒ `NOT_DRAFT` (abort ย้อนธุรกรรม) · mn-8 `updateCabinType` ประเภทเฉพาะเรือที่รหัสซ้ำประเภทใช้ร่วมของหน่วย ⇒ `DUPLICATE_CODE`

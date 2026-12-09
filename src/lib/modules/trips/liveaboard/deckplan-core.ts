@@ -104,7 +104,13 @@ export const VESSEL_CODE = z.string().regex(/^[A-Z0-9-]{1,12}$/, "รหัส�
 export const CABIN_TYPE_CODE = z.string().regex(/^[A-Z0-9-]{1,4}$/, "รหัสประเภทใช้ A–Z 0–9 - ไม่เกิน 4 ตัว");
 const MAX_GUESTS = z.number().int().min(1).max(200);
 const OPT_POS_INT = z.number().int().min(1).max(100_000).nullable().optional();
-const LENGTH_M = z.number().positive().max(999.99).nullable().optional();
+const LENGTH_M = z
+  .number()
+  .positive()
+  .max(999.99)
+  .refine((n) => Math.abs(Math.round(n * 100) - n * 100) < 1e-6, "ความยาวเรือทศนิยมไม่เกิน 2 หลัก") // mn-4 (คอลัมน์ numeric(5,2) ไม่ปัดเงียบ)
+  .nullable()
+  .optional();
 const HOME_PORT = z.string().trim().min(1).max(80).nullable().optional();
 const RESOURCE = z.discriminatedUnion("mode", [
   z.strictObject({ mode: z.literal("LINK"), resourceId: ID }),
@@ -396,9 +402,11 @@ const UNIQUE_MAP: readonly [string, string][] = [
 const CODE_KEYS = ["originalCode", "code", "sqlState", "sqlstate"];
 
 /** เก็บสตริงทั้งหมดในสาย error (Prisma → driver adapter → pg) + รหัส SQLSTATE ที่พบ */
-function walkError(e: unknown): { texts: string[]; codes: Set<string> } {
+function walkError(e: unknown): { texts: string[]; codes: Set<string>; primaries: string[] } {
   const texts: string[] = [];
   const codes = new Set<string>();
+  /** ข้อความหลักของข้อผิดฐาน (pg `message` ที่มี SQLSTATE คู่ · adapter `originalMessage` · "Message: `…`" ของ Prisma) — mn-1 */
+  const primaries: string[] = [];
   const seen = new Set<unknown>();
   const stack: unknown[] = [e];
   let steps = 0;
@@ -412,15 +420,31 @@ function walkError(e: unknown): { texts: string[]; codes: Set<string> } {
     seen.add(cur);
     const o = cur as Record<string, unknown>;
     if (cur instanceof Error) texts.push(cur.message);
+    let hasState = false;
     for (const k of CODE_KEYS) {
       const v = o[k];
-      if (typeof v === "string" && /^[0-9A-Z]{5}$/.test(v)) codes.add(v);
+      if (typeof v === "string" && /^[0-9A-Z]{5}$/.test(v)) {
+        codes.add(v);
+        hasState = true;
+      }
     }
+    if (typeof o.originalMessage === "string") primaries.push(o.originalMessage);
+    if (hasState && typeof o.message === "string") primaries.push(o.message);
     for (const v of Object.values(o)) stack.push(v);
     const cause = (cur as { cause?: unknown }).cause;
     if (cause) stack.push(cause);
   }
-  return { texts, codes };
+  for (const t of texts) for (const m of t.matchAll(/Message: `([^`]*)/g)) primaries.push(m[1] ?? "");
+  return { texts, codes, primaries };
+}
+
+/** ชน unique ที่เกิดได้จากเปิดร่างพร้อมกัน (`_draft_key` · `_vesselId_version_key`) — นอกนั้น = บั๊ก (mn-5) */
+const DRAFT_RACE_INDEXES = ["VesselDeckPlanVersion_vesselId_draft_key", "VesselDeckPlanVersion_vesselId_version_key"] as const;
+export function isDraftRaceUnique(e: unknown): boolean {
+  const { texts, codes } = walkError(e);
+  const all = texts.join("\n");
+  if (!codes.has("23505") && !/\b23505\b/.test(all) && !/duplicate key value|unique constraint/i.test(all)) return false;
+  return DRAFT_RACE_INDEXES.some((n) => all.includes(n));
 }
 
 /**
@@ -429,13 +453,21 @@ function walkError(e: unknown): { texts: string[]; codes: Set<string> } {
  * "DRAFT_EXISTS" = ชนร่างต่อเรือ (บริการคืนร่างเดิม)
  */
 export function mapDbError(e: unknown): string | null {
-  const { texts, codes } = walkError(e);
+  const { texts, codes, primaries } = walkError(e);
   const all = texts.join("\n");
-  const guard = /\b(VESSEL_[A-Z_]+)\b/.exec(all)?.[1];
-  if (guard && guard in GUARD_MAP) return GUARD_MAP[guard] ?? null;
+  // mn-1: ตัวกัน = ต้นข้อความหลักขึ้นต้น VESSEL_* เท่านั้น (ไม่จับคำนี้กลางข้อความ/ค่าข้อมูล)
+  for (const pm of primaries) {
+    const guard = /^\s*(VESSEL_[A-Z_]+)\b/.exec(pm)?.[1];
+    if (guard) return guard in GUARD_MAP ? (GUARD_MAP[guard] ?? null) : null;
+  }
   const has = (c: string) => codes.has(c) || new RegExp(`\\b${c}\\b`).test(all);
   if (/violates RESTRICT setting of foreign key/i.test(all) || (has("23001") && /_fkey\b/.test(all))) return "IN_USE";
-  if (has("23503") || /violates foreign key constraint/i.test(all)) return "NOT_FOUND";
+  // mn-2: 23503 — ลบ/แก้แถวที่ถูกอ้าง ⇒ IN_USE · อ้างแถวที่ไม่มีผ่าน constraint ที่รู้จัก (Vessel*_fkey) ⇒ NOT_FOUND · นอกนั้น = บั๊ก (null)
+  if (has("23503") || /violates foreign key constraint/i.test(all)) {
+    if (/update or delete on table/i.test(all)) return "IN_USE";
+    if (/\bVessel[A-Za-z]*_[A-Za-z_]+_fkey\b/.test(all)) return "NOT_FOUND";
+    return null;
+  }
   if (has("23505") || /duplicate key value|unique constraint/i.test(all)) {
     for (const [name, code] of UNIQUE_MAP) if (all.includes(name)) return code;
     return null;

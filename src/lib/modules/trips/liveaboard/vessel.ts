@@ -524,17 +524,19 @@ export async function copyVessel(ctx: VCtx, input: unknown): Promise<{ ok: true;
     if (!src) return vesselFail("NOT_FOUND");
     const dup = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "Vessel" WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "code" = ${v.code} LIMIT 1`;
     if (dup.length) return vesselFail("DUPLICATE_CODE", `รหัสเรือ ${v.code} ถูกใช้แล้วในหน่วยนี้`);
-    // เวอร์ชันต้นทาง: ระบุ (ของลำนี้) · ไม่ระบุ = PUBLISHED ล่าสุด → ร่าง → ว่าง
+    // เวอร์ชันต้นทาง (มติรอบ 3 ข้อ 2 · ห้ามคัดลอกจากร่าง): ระบุ = ของลำนี้ และ PUBLISHED/RETIRED (ร่าง ⇒ INVALID_INPUT)
+    //   ไม่ระบุ = PUBLISHED ล่าสุด · ไม่มีเวอร์ชันเผยแพร่ ⇒ เรือ + ประเภท + ร่างว่าง v1 (ไม่อ่านผังของร่างต้นทาง)
     const vers = await tx.$queryRaw<{ id: string; status: string; eff: string | null }[]>`
       SELECT "id", "status", to_char("effectiveFrom", 'YYYY-MM-DD') AS "eff" FROM "VesselDeckPlanVersion"
       WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "vesselId" = ${src.id}`;
     let fromId: string | null = null;
     if (v.fromVersionId) {
-      if (!vers.some((x) => x.id === v.fromVersionId)) return vesselFail("NOT_FOUND", "ไม่พบเวอร์ชันผังของเรือต้นทาง");
-      fromId = v.fromVersionId;
+      const f = vers.find((x) => x.id === v.fromVersionId);
+      if (!f) return vesselFail("NOT_FOUND", "ไม่พบเวอร์ชันผังของเรือต้นทาง");
+      if (f.status !== "PUBLISHED" && f.status !== "RETIRED") return vesselFail("INVALID_INPUT", "คัดลอกได้เฉพาะผังที่เผยแพร่แล้ว (ไม่รับร่าง)");
+      fromId = f.id;
     } else {
-      const pub = vers.filter((x) => x.status === "PUBLISHED").sort((a, b) => String(b.eff).localeCompare(String(a.eff)))[0];
-      fromId = pub?.id ?? vers.find((x) => x.status === "DRAFT")?.id ?? null;
+      fromId = vers.filter((x) => x.status === "PUBLISHED").sort((a, b) => String(b.eff).localeCompare(String(a.eff)))[0]?.id ?? null;
     }
     const id = newId("ves_");
     await tx.$executeRaw`INSERT INTO "Vessel" ("id", "tenantId", "unitId", "code", "name", "status", "maxGuests", "licenceCapacity", "grossTonnage", "lengthM", "homePort", "photoFileIds", "resourceId", "createdAt", "updatedAt")
@@ -683,8 +685,10 @@ export async function updateCabinType(ctx: VCtx, input: unknown): Promise<{ ok: 
       if (used.length) return vesselFail("CABIN_TYPE_IN_USE");
     }
     if (nextVessel !== cur.vesselId || nextCode !== cur.code) {
+      // mn-8: ประเภทเฉพาะเรือห้ามซ้ำรหัสกับประเภทใช้ร่วมของหน่วยด้วย (ไม่งั้นผังเห็นสองประเภทรหัสเดียวกัน)
       const dup = await tx.$queryRaw<{ id: string }[]>`
-        SELECT "id" FROM "VesselCabinType" WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "vesselId" IS NOT DISTINCT FROM ${nextVessel} AND "code" = ${nextCode} AND "id" <> ${cur.id} LIMIT 1`;
+        SELECT "id" FROM "VesselCabinType" WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "code" = ${nextCode} AND "id" <> ${cur.id}
+          AND ("vesselId" IS NOT DISTINCT FROM ${nextVessel} OR (${nextVessel}::text IS NOT NULL AND "vesselId" IS NULL)) LIMIT 1`;
       if (dup.length) return vesselFail("DUPLICATE_CODE", `รหัสประเภท ${nextCode} ถูกใช้แล้ว`);
     }
     const sets: Prisma.Sql[] = [];
