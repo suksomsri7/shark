@@ -17,16 +17,16 @@ type Props = { params: Promise<{ shop: string; productSlug: string }>; searchPar
 const NO_INDEX: Metadata = { robots: { index: false, follow: false } };
 
 // เปิดหน้า 1 ครั้งต่อคำขอ — อาร์กิวเมนต์เป็นค่าพื้นฐานทั้งหมด (ชื่อหน้าและเนื้อหาได้ผลเดียวกัน · นับเปิดดูครั้งเดียว) · หัวภายในจาก proxy ⇒ ช่อง EMBED (M9)
-const openOnce = cache(async (shop: string, productSlug: string, lang: string | null, a: string | null, m: string | null, d: string | null) => {
+const openOnce = cache(async (shop: string, productSlug: string, lang: string | null, a: string | null, s: string | null, m: string | null, d: string | null) => {
   const h = await headers();
   const req = bookRequestFromHeaders((name) => h.get(name));
   const channel = embedOriginShape(h.get(EMBED_HEADER)) ? "EMBED" : "WEB";
-  return openBookProduct({ shop, productSlug, query: { lang, a, m, d }, acceptLanguage: req.acceptLanguage, clientKey: req.clientKey, countView: req.countView, channel });
+  return openBookProduct({ shop, productSlug, query: { lang, a, s, m, d }, acceptLanguage: req.acceptLanguage, clientKey: req.clientKey, countView: req.countView, channel });
 });
 async function opened(props: Props) {
   const { shop, productSlug } = await props.params;
   const q = parseBookQuery(await props.searchParams);
-  return openOnce(shop, productSlug, q.lang, q.a, q.m, q.d);
+  return openOnce(shop, productSlug, q.lang, q.a, q.s, q.m, q.d);
 }
 
 export async function generateMetadata(props: Props): Promise<Metadata> {
@@ -44,12 +44,12 @@ export default async function BookCalendarEmbedPage(props: Props) {
   }
   const vm = r.vm;
   const calHref = (p: { lang: string | null; m: string | null }) => {
-    const base = bookHref(vm.shop.slug, vm.product.slug, { lang: p.lang, a: r.carry.a, m: p.m });
+    const base = bookHref(vm.shop.slug, vm.product.slug, { lang: p.lang, a: r.carry.a, s: r.carry.s ?? null, m: p.m });
     const i = base.indexOf("?");
     return i < 0 ? `${base}/cal` : `${base.slice(0, i)}/cal${base.slice(i)}`;
   };
   return (
-    <BookShell brand={vm.shop} locale={vm.locale} homeHref={bookHref(vm.shop.slug, null, { lang: r.carry.lang, a: r.carry.a })} langHrefs={{ th: calHref({ lang: "th", m: vm.month }), en: calHref({ lang: "en", m: vm.month }) }}>
+    <BookShell brand={vm.shop} locale={vm.locale} homeHref={bookHref(vm.shop.slug, null, { lang: r.carry.lang, a: r.carry.a, s: r.carry.s ?? null })} langHrefs={{ th: calHref({ lang: "th", m: vm.month }), en: calHref({ lang: "en", m: vm.month }) }}>
       <div data-testid="book-cal-embed">
         <BookCalendar vm={vm} carry={r.carry} dayTarget="_blank" monthHrefOf={(month) => calHref({ lang: r.carry.lang, m: month })} />
       </div>

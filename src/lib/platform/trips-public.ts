@@ -625,7 +625,9 @@ export async function openBookShop(
   if (!g.ok) return g;
   // TRIPS A1.8a r2 ▸ หน้าร้าน ?a = ลิงก์ทั้งร้าน (ไม่ผูกหน่วย/สินค้า) ⇒ พารหัสไปหน้าสินค้า (ใบ §1) · ไม่นับเปิดดู (หน้าร้านไม่มีหน่วย) ◂
   const link = await bindLink(r.shop.tenantId, null, q.a);
-  return { ok: true, vm: await shopVM(r.shop, bookLocaleOf(q.lang, i.acceptLanguage)), carry: { lang: q.lang, a: link !== null ? q.a : null } };
+  let staff: string | null = null;
+  for (const u of q.s !== null ? r.shop.units : []) if ((staff = await resolveBookStaff(r.shop.tenantId, u.id, q.s)) !== null) break;
+  return { ok: true, vm: await shopVM(r.shop, bookLocaleOf(q.lang, i.acceptLanguage)), carry: { lang: q.lang, a: link !== null ? q.a : null, ...(staff !== null ? { s: q.s } : {}) } };
 }
 
 /**
@@ -686,7 +688,7 @@ export async function openBookProduct(
   const channel: BookPublicChannel = i.channel === "EMBED" ? "EMBED" : "WEB";
   if (i.countView !== false) await countBookView({ tenantId: r.shop.tenantId, unit: p.unit, channel, clientKey, link, now }, opts);
   const staff = q.s !== null ? await resolveBookStaff(r.shop.tenantId, p.unit.id, q.s) : null; // TRIPS A1.8a ▸ ?s พาต่อเฉพาะเมื่อแก้ได้ ◂
-  return { ok: true, vm, carry: { lang: q.lang, a: link !== null ? q.a : null, s: staff !== null ? q.s : null } };
+  return { ok: true, vm, carry: { lang: q.lang, a: link !== null ? q.a : null, ...(staff !== null ? { s: q.s } : {}) } };
 }
 
 // ═══════════════ TRIPS W3.1 ▸ ทางเข้าเฟรมฝัง (ใบ W3.1 M3 · มติผู้คุมรอบ 1 N8) ◂ ═══════════════

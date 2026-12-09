@@ -40,7 +40,7 @@ export function BookProduct({ vm, carry, select, closed: closedByHold, live }: {
   const pinnedNote = pinned ? t(PINNED[pinned.state as keyof typeof PINNED], { time: pinned.timeText, next: t(sel?.slots.some((s) => s.selectable) ? "cta.pinned.other" : "cta.pinned.date") }) : null;
   /** ร้านปิดปุ่มจองออนไลน์ / สินค้าที่ร้านต้องยืนยันก่อน (มติ R7 R8) ⇒ บอกให้ติดต่อร้าน */
   const closed = closedByHold === true || vm.cta.reason === "BOOKING_OFF" || vm.cta.reason === "SHOP_CONFIRMS";
-  const view = { a: carry.a, m: vm.month, d: sel?.date ?? null, t: multi ? (chosen?.token ?? null) : null };
+  const view = { a: carry.a, s: carry.s ?? null, m: vm.month, d: sel?.date ?? null, t: multi ? (chosen?.token ?? null) : null };
   // TRIPS W1.4a ▸ มีก้อนรอบเต็ม ⇒ ลิงก์สลับภาษาคงวันที่ขอและจำนวนคน (มติ E6) · แถบสรุปบอกวันที่ของรอบที่จะถือ (E1 · หน้าอาจเลือกวันอื่นแทนวันที่เต็ม) ◂
   const full = vm.full;
   const fullLang = (lang: "th" | "en") => bookSelectHref(shop, { productSlug: slug, query: { lang, m: vm.month, d: full?.date ?? "", ...(full?.keep ?? {}) } });
@@ -55,7 +55,7 @@ export function BookProduct({ vm, carry, select, closed: closedByHold, live }: {
     <BookShell
       brand={vm.shop}
       locale={vm.locale}
-      homeHref={bookHref(shop, null, { lang: carry.lang, a: carry.a })}
+      homeHref={bookHref(shop, null, { lang: carry.lang, a: carry.a, s: carry.s ?? null })}
       langHrefs={full ? { th: fullLang("th"), en: fullLang("en") } : { th: bookHref(shop, slug, { ...view, lang: "th" }), en: bookHref(shop, slug, { ...view, lang: "en" }) }}
       bottomBar
     >
@@ -130,7 +130,7 @@ export function BookProduct({ vm, carry, select, closed: closedByHold, live }: {
                         </div>
                       ) : null}
                       {multi && !s.selected && s.selectable && s.token ? (
-                        <a href={bookHref(shop, slug, { lang: carry.lang, a: carry.a, m: vm.month, d: sel.date, t: s.token })} aria-label={t("slot.choose", { time: s.timeText })} className={PICK}>
+                        <a href={bookHref(shop, slug, { lang: carry.lang, a: carry.a, s: carry.s ?? null, m: vm.month, d: sel.date, t: s.token })} aria-label={t("slot.choose", { time: s.timeText })} className={PICK}>
                           {t("slot.pick")}
                         </a>
                       ) : null}
