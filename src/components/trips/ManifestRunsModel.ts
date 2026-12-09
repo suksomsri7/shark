@@ -169,9 +169,32 @@ export function removeRun(d: Draft, runKey: string): Draft {
   return { ...d, runs: d.runs.filter((x) => x.key !== runKey), none: [...d.none, ...r.stops.map((s) => s.bookingId)] };
 }
 
-export function addRun(d: Draft, v: { id: string; name: string; seats: number | null; assigned: boolean }, s: { driverName: string; endPlace: string; endTime: string }): Draft {
+/** เพิ่มรถเข้าร่าง · รถที่อยู่ในแผนที่โหลด (เอาออกแล้วเพิ่มคืนในร่างเดียวกัน) ⇒ ใช้ key/id เดิมของคันนั้น (จุดรับว่าง · ค่าตั้งใหม่) — บริการคืน DUPLICATE_RUN ถ้าส่งคันเดิมโดยไม่มี id (มติรอบ 5 ข้อ 1) */
+export function addRun(d: Draft, v: { id: string; name: string; seats: number | null; assigned: boolean }, s: { driverName: string; endPlace: string; endTime: string }, orig?: Draft): Draft {
   if (d.runs.some((r) => r.resourceId === v.id)) return d;
-  return { ...d, runs: [...d.runs, { key: `new-${v.id}`, id: null, resourceId: v.id, vehicleName: v.name, seats: v.seats, driverName: s.driverName, endPlace: s.endPlace, endTime: s.endTime, stops: [], assigned: v.assigned, active: true }] };
+  const o = orig?.runs.find((r) => r.resourceId === v.id && r.id);
+  const key = o ? o.key : `new-${v.id}`;
+  return { ...d, runs: [...d.runs, { key, id: o?.id ?? null, resourceId: v.id, vehicleName: v.name, seats: v.seats, driverName: s.driverName, endPlace: s.endPlace, endTime: s.endTime, stops: [], assigned: v.assigned, active: o ? o.active : true }] };
+}
+
+/** จัดรูปเวลาทุกช่องของร่าง (เวลารับ · เวลาถึงปลายทาง) — ใช้ก่อนตรวจ/บันทึก (มติรอบ 5 ข้อ 4 · คลิกบันทึกครั้งเดียวพอ) · ไม่มีอะไรเปลี่ยน ⇒ คืนตัวเดิม */
+export function normDraft(d: Draft): Draft {
+  let changed = false;
+  const st = (s: DStop): DStop => {
+    const time = normHm(s.time);
+    if (time === s.time) return s;
+    changed = true;
+    return { ...s, time };
+  };
+  const runs = d.runs.map((r) => {
+    const stops = r.stops.map(st);
+    const endTime = r.endTime.trim() ? normHm(r.endTime) : "";
+    if (endTime === r.endTime && stops.every((s, i) => s === r.stops[i])) return r;
+    changed = true;
+    return { ...r, stops, endTime };
+  });
+  const self = d.self.map(st);
+  return changed ? { ...d, runs, self } : d;
 }
 
 export function patchRun(d: Draft, runKey: string, s: { driverName: string; endPlace: string; endTime: string }): Draft {
@@ -232,11 +255,28 @@ export function changesOf(orig: Draft, d: Draft): Change[] {
 
 // ═══════════════ ตรวจช่องฝั่งจอ (ภาพ O) ═══════════════
 export type FieldErr = { k: string; p?: Record<string, string | number> };
-/** เบอร์โทร/เลขเอกสาร/เลขห้องในหมายเหตุ (คนขับเห็นช่องนี้ — PDPA) */
-export function looksSensitive(s: string): boolean {
-  const digits = s.replace(/[\s.\-()/]/g, "");
-  return /\d{7,}/.test(digits) || /(ห้อง|room|rm\.?)\s*#?\s*\d/i.test(s) || /\b[a-z]{1,2}\d{6,}\b/i.test(s) || /@/.test(s);
+export type Sensitive = "phone" | "email" | "room" | "doc";
+/** ช่วงเวลา/เวลา (07.30-08.00 · 7:30) ไม่นับเป็นเบอร์ */
+const TIME_RE = /(^|[^\d])\d{1,2}[.:]\d{2}(?!\d)/g;
+/** รูปเบอร์โทร: ตัวเลขต่อเนื่อง (คั่นด้วยเว้นวรรค - . ( ) + ได้) ตั้งแต่ 7 หลัก — หลังตัดเวลาออกแล้ว */
+export function hasPhone(s: string): boolean {
+  const t = s.replace(TIME_RE, "$1 ");
+  return (t.match(/\+?\d[\d\s\-.()]*\d/g) ?? []).some((run) => run.replace(/\D/g, "").length >= 7);
 }
+/** ข้อมูลที่ห้ามอยู่ในช่องที่คนขับเห็น (PDPA) — คืนเหตุ (ข้อความเตือนตรงเหตุ · มติรอบ 5 ข้อ 3) · `@` เดี่ยว ๆ ไม่ใช่อีเมล */
+export function sensitiveOf(s: string): Sensitive | null {
+  if (/[^\s@]+@[^\s@]+\.[^\s@]{2,}/.test(s)) return "email";
+  if (/\b[a-z]{1,2}\d{6,}\b/i.test(s)) return "doc";
+  if (hasPhone(s)) return "phone";
+  if (/(ห้อง|room|rm\.?)\s*#?\s*\d/i.test(s)) return "room";
+  return null;
+}
+export const looksSensitive = (s: string): boolean => sensitiveOf(s) !== null;
+const SENS_KEY: Record<Sensitive, string> = { phone: "runs.err.hasPhone", email: "runs.err.hasEmail", room: "runs.err.hasRoom", doc: "runs.err.hasDoc" };
+const sensErr = (s: string): FieldErr | null => {
+  const k = sensitiveOf(s);
+  return k ? { k: SENS_KEY[k] } : null;
+};
 const textErr = (v: string, max: number, required: boolean, reqKey: string): FieldErr | null => {
   if (CTL_RE.test(v)) return { k: "runs.err.badChars" };
   const t = v.trim();
@@ -259,13 +299,13 @@ export function errorsOf(d: Draft, departTime: string): Map<string, FieldErr> {
   };
   const stop = (s: DStop) => {
     put(`${s.bookingId}.time`, timeErr(s.time, departTime));
-    put(`${s.bookingId}.place`, textErr(s.place, STOP_TEXT_MAX, true, "runs.err.placeRequired"));
-    const n = textErr(s.note, STOP_TEXT_MAX, false, "");
-    put(`${s.bookingId}.note`, n ?? (looksSensitive(s.note) ? { k: "runs.err.noteSensitive" } : null));
+    // จุดรับ: เตือนเฉพาะรูปเบอร์โทร (ชื่อโรงแรมอาจมีคำว่า Room/เลขอื่นได้)
+    put(`${s.bookingId}.place`, textErr(s.place, STOP_TEXT_MAX, true, "runs.err.placeRequired") ?? (hasPhone(s.place) ? { k: "runs.err.hasPhonePlace" } : null));
+    put(`${s.bookingId}.note`, textErr(s.note, STOP_TEXT_MAX, false, "") ?? sensErr(s.note));
   };
   for (const r of d.runs) {
     r.stops.forEach(stop);
-    put(`${r.key}.driver`, textErr(r.driverName, DRIVER_NAME_MAX, false, "") ?? (looksSensitive(r.driverName) ? { k: "runs.err.noteSensitive" } : null));
+    put(`${r.key}.driver`, textErr(r.driverName, DRIVER_NAME_MAX, false, "") ?? sensErr(r.driverName));
     put(`${r.key}.endPlace`, textErr(r.endPlace, END_PLACE_MAX, false, ""));
     if (r.endTime && !HM_RE.test(r.endTime)) out.set(`${r.key}.endTime`, { k: "runs.err.endTimeBad" });
     if (!r.active) out.set(`${r.key}.inactive`, { k: "runs.err.inactive" });

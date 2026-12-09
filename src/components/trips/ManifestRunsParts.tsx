@@ -141,6 +141,7 @@ export function AddDialog({
   vans,
   initial,
   canCreate,
+  errOf,
   onCreate,
   onAdd,
   onClose,
@@ -149,6 +150,8 @@ export function AddDialog({
   vans: VanOption[];
   initial: RunSettings;
   canCreate: boolean;
+  /** ตัวตรวจเดียวกับกล่องตั้งค่ารถ (มติรอบ 5 ข้อ 4) */
+  errOf: (v: RunSettings) => { driver?: string; endPlace?: string; endTime?: string };
   onCreate: (name: string, seats: number | null) => Promise<string | null>;
   onAdd: (vanId: string, s: RunSettings) => void;
   onClose: () => void;
@@ -160,6 +163,8 @@ export function AddDialog({
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const chosen = vans.find((x) => x.id === pick && !x.inPlan);
+  const errs = errOf(v);
+  const bad = Object.keys(errs).length > 0;
   const create = async () => {
     const name = nName.trim();
     const seats = nSeats.trim() ? Number(nSeats.trim()) : null;
@@ -219,12 +224,12 @@ export function AddDialog({
             ) : null}
           </details>
         ) : null}
-        <RunFields r={r} v={v} set={setV} errs={{}} />
+        <RunFields r={r} v={v} set={setV} errs={errs} />
         <div className="flex flex-wrap justify-end gap-2">
           <button type="button" className={BTN} onClick={onClose}>
             {r("runs.close")}
           </button>
-          <button type="button" data-testid="trips-runs-add-confirm" className={BTN_PRIMARY} disabled={!chosen || busy} onClick={() => chosen && onAdd(chosen.id, v)}>
+          <button type="button" data-testid="trips-runs-add-confirm" className={BTN_PRIMARY} disabled={!chosen || busy || bad} onClick={() => chosen && !bad && onAdd(chosen.id, v)}>
             {chosen ? r("runs.addBtn", { name: chosen.name }) : r("runs.addNone")}
           </button>
         </div>

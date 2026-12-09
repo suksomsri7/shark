@@ -29,6 +29,7 @@ import {
   locsOf,
   moveTo,
   moveWithin,
+  normDraft,
   normHm,
   patchRun,
   patchStop,
@@ -58,6 +59,16 @@ const IB = "inline-flex size-11 items-center justify-center rounded-lg border bo
 type ServerErr = { code: string; title: string; body: string | null; field: string | null; resourceId: string | null };
 type Dlg = { kind: "move"; bookingId: string } | { kind: "add" } | { kind: "settings"; runKey: string } | { kind: "stale"; items: string[] } | { kind: "after"; rows: { key: string; who: string; got: string; now: string }[] } | { kind: "leave"; href: string } | null;
 type Saved = { version: number; lines: string[]; over: boolean; dropped: number };
+/** คีย์กันซ้ำ · เบราว์เซอร์ที่ไม่มี crypto.randomUUID (ไม่ใช่ secure context) ⇒ ใช้ getRandomValues/Math.random (มติรอบ 5 ข้อ 4 · m8) */
+function newIdemKey(): string {
+  const c = typeof globalThis.crypto === "undefined" ? null : globalThis.crypto;
+  if (c && typeof c.randomUUID === "function") return `runs-${c.randomUUID()}`;
+  const b = new Uint8Array(16);
+  if (c && typeof c.getRandomValues === "function") c.getRandomValues(b);
+  else for (let i = 0; i < b.length; i++) b[i] = Math.floor(Math.random() * 256);
+  return `runs-${Date.now().toString(36)}-${Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("")}`;
+}
+const normSettings = (v: RunSettings): RunSettings => ({ ...v, endTime: v.endTime.trim() ? normHm(v.endTime) : "" });
 
 export default function ManifestRunsEditor({ unitSlug, plan, mf, channels, canCreateVehicle }: { unitSlug: string; plan: VehiclePlanVM; mf: ManifestVM; channels: readonly string[]; canCreateVehicle: boolean }) {
   const X = useMfText(channels);
@@ -69,7 +80,10 @@ export default function ManifestRunsEditor({ unitSlug, plan, mf, channels, canCr
   const manifestHref = `/app/u/${unitSlug}/trips/departures/${encodeURIComponent(d0.id)}/manifest`;
   const departTime = plan.departure.departTime;
 
+  /** version ที่ร่างตั้งต้น (expectedVersion ของการบันทึก) · seen = version ล่าสุดที่จอรับรู้ · awaitV = version จากการบันทึกของตัวเองที่รอหน้าโหลดตาม */
   const [base, setBase] = useState(plan.version);
+  const [seen, setSeen] = useState(plan.version);
+  const [awaitV, setAwaitV] = useState<number | null>(null);
   const [orig, setOrig] = useState<Draft>(() => draftOf(plan));
   const [draft, setDraft] = useState<Draft>(() => draftOf(plan));
   const [dlg, setDlg] = useState<Dlg>(null);
@@ -79,15 +93,6 @@ export default function ManifestRunsEditor({ unitSlug, plan, mf, channels, canCr
   const [saving, setSaving] = useState(false);
   const idem = useRef<{ sig: string; key: string } | null>(null);
   const errRef = useRef<HTMLDivElement>(null);
-
-  // แผนใหม่จากเซิร์ฟเวอร์ (หลังบันทึก/โหลดใหม่) ⇒ ร่างเริ่มจากแผนนั้น
-  if (plan.version !== base) {
-    setBase(plan.version);
-    setOrig(draftOf(plan));
-    setDraft(draftOf(plan));
-    setServerErr(null);
-    setProposed(null);
-  }
 
   // ── ข้อมูลแสดงของการจอง (ชื่อ · คนตามประเภท) — ใบรายชื่อก่อน (ป้ายตามภาษา) แล้ว VM ของตัวแก้ ──
   const rowOf = useMemo(() => {
@@ -123,8 +128,10 @@ export default function ManifestRunsEditor({ unitSlug, plan, mf, channels, canCr
     return l.ymd === mf.unit.today ? hhmm(l.minutes) : r("runs.whenAt", { date: D.short(l.ymd), time: hhmm(l.minutes) });
   };
 
-  const changes = useMemo(() => changesOf(orig, draft), [orig, draft]);
-  const errs = useMemo(() => errorsOf(draft, departTime), [draft, departTime]);
+  // ร่างที่จัดรูปเวลาแล้ว (730 ⇒ 07:30) — ใช้คิดสิ่งที่แก้ · ตรวจช่อง · payload (ช่องยังแสดงที่พิมพ์จนออกจากช่อง)
+  const nd = useMemo(() => normDraft(draft), [draft]);
+  const changes = useMemo(() => changesOf(orig, nd), [orig, nd]);
+  const errs = useMemo(() => errorsOf(nd, departTime), [nd, departTime]);
   const errText = (e: FieldErr | undefined) => (e ? r(e.k, e.p) : null);
   const fieldErr = (k: string): string | null => (serverErr?.field === k ? serverErr.title : errText(errs.get(k)));
   const dirty = changes.length > 0;
@@ -172,32 +179,50 @@ export default function ManifestRunsEditor({ unitSlug, plan, mf, channels, canCr
     }
   };
 
+  // แผนใหม่จากเซิร์ฟเวอร์ (มติรอบ 5 ข้อ 2): การบันทึกของตัวเอง หรือร่างยังไม่ได้แก้ ⇒ ร่างเริ่มจากแผนนั้น
+  //   คนอื่นบันทึกขณะร่างถูกแก้ (เช่น หน้าโหลดใหม่หลัง "เพิ่มรถใหม่") ⇒ คงร่าง + base เดิม แล้วเปิดกล่อง STALE (ไม่ทับเงียบ · บันทึกด้วย base เดิมจะได้ STALE)
+  if (plan.version !== seen) {
+    setSeen(plan.version);
+    if ((awaitV !== null && plan.version >= awaitV) || !dirty) {
+      setBase(plan.version);
+      setOrig(draftOf(plan));
+      setDraft(draftOf(plan));
+      setServerErr(null);
+      setProposed(null);
+      setAwaitV(null);
+    } else if (plan.version > base) {
+      setDlg({ kind: "stale", items: changes.map(changeText) });
+    }
+  }
+
   // ── บันทึก ──
   const factText = (f: Fact) => (f ? r("runs.factRun", { time: f.time, place: f.place, vehicle: whereText(f.runKey) }) : r("runs.after.noTimeYet"));
   const save = async () => {
-    if (saving || errs.size > 0 || !dirty) return;
-    const payload = payloadOf(draft);
-    const sig = JSON.stringify([plan.version, payload]);
-    if (!idem.current || idem.current.sig !== sig) idem.current = { sig, key: `runs-${crypto.randomUUID()}` };
-    const afterRows = changedFactsOf(orig, draft).map((x) => ({ key: x.bookingId, who: `${nameOf(x.bookingId)} · ${r("runs.people", { n: seatsOfB(x.bookingId) })}`, got: factText(x.got), now: factText(x.now) }));
+    if (saving || awaitV !== null || errs.size > 0 || !dirty) return;
+    if (nd !== draft) setDraft(nd);
+    const payload = payloadOf(nd);
+    const sig = JSON.stringify([base, payload]);
+    if (!idem.current || idem.current.sig !== sig) idem.current = { sig, key: newIdemKey() };
+    const afterRows = changedFactsOf(orig, nd).map((x) => ({ key: x.bookingId, who: `${nameOf(x.bookingId)} · ${r("runs.people", { n: seatsOfB(x.bookingId) })}`, got: factText(x.got), now: factText(x.now) }));
     setSaving(true);
     setServerErr(null);
     setSaved(null);
     try {
-      const res = await saveVehiclePlanAction(unitSlug, { departureId: d0.id, expectedVersion: plan.version, idempotencyKey: idem.current.key, ...payload });
+      const res = await saveVehiclePlanAction(unitSlug, { departureId: d0.id, expectedVersion: base, idempotencyKey: idem.current.key, ...payload });
       if (res.ok) {
         const w = res.warnings;
         const lines: string[] = [];
         if (!plan.reminder.started) lines.push(r("runs.savedReminder", { when: whenOf(plan.reminder.windowFrom) }));
         // รถคันใหม่ได้ id จากการบันทึก ⇒ จับคู่ด้วยที่นั่ง/จำนวนคนของคันที่ยังไม่มี id
-        const runOfWarn = (runId: string, people: number, seats: number) => draft.runs.find((x) => x.id === runId) ?? draft.runs.find((x) => !x.id && x.seats === seats && runPeople(plan, x) === people);
+        const runOfWarn = (runId: string, people: number, seats: number) => nd.runs.find((x) => x.id === runId) ?? nd.runs.find((x) => !x.id && x.seats === seats && runPeople(plan, x) === people);
         for (const o of w.SEAT_OVER ?? []) lines.push(r("runs.savedOver", { name: runName(runOfWarn(o.runId, o.people, o.seats)), used: o.people, seats: o.seats }));
         if (w.DROPPED_STALE > 0) lines.push(r("runs.savedDropped", { n: w.DROPPED_STALE }));
-        for (const u of w.RUN_VEHICLE_UNASSIGNED ?? []) lines.push(r("runs.savedUnlinked", { name: runName(draft.runs.find((x) => x.resourceId === u.resourceId)) }));
+        for (const u of w.RUN_VEHICLE_UNASSIGNED ?? []) lines.push(r("runs.savedUnlinked", { name: runName(nd.runs.find((x) => x.resourceId === u.resourceId)) }));
         if (w.AFTER_REMINDER && w.AFTER_REMINDER.changed > 0) lines.push(r("runs.savedAfter", { n: w.AFTER_REMINDER.changed }));
         setSaved({ version: res.version, lines, over: (w.SEAT_OVER ?? []).length > 0, dropped: w.DROPPED_STALE });
         if (w.AFTER_REMINDER && w.AFTER_REMINDER.changed > 0 && afterRows.length > 0) setDlg({ kind: "after", rows: afterRows });
-        idem.current = null;
+        // ปุ่มบันทึกปิดจนหน้าโหลดแผน version นี้ตามทัน · คีย์กันซ้ำคงไว้ (กดซ้ำ = ส่งคีย์เดิม ไม่เกิด STALE ปลอม) — version ใหม่ทำให้ลายเซ็นเปลี่ยน ⇒ คีย์ใหม่เอง
+        setAwaitV(res.version);
         router.refresh();
         return;
       }
@@ -205,14 +230,14 @@ export default function ManifestRunsEditor({ unitSlug, plan, mf, channels, canCr
         setDlg({ kind: "stale", items: changes.map(changeText) });
         return;
       }
-      const field = fieldOfPath(draft, "path" in res ? res.path : undefined);
+      const field = fieldOfPath(nd, "path" in res ? res.path : undefined);
       let title = VEHICLE_PLAN_ERRORS.includes(res.code as (typeof VEHICLE_PLAN_ERRORS)[number]) ? t(`vehiclePlan.error.${res.code}`) : r("runs.err.generic");
       let body: string | null = null;
       const reason = "reason" in res ? res.reason : undefined;
       if (res.code === "INVALID_INPUT" && reason && VEHICLE_PLAN_REASONS.includes(reason)) body = t(`vehiclePlan.reason.${reason}`);
       const rid = "resourceId" in res && typeof res.resourceId === "string" ? res.resourceId : null;
       if (res.code === "RESOURCE_CLASH") {
-        const name = runName(draft.runs.find((x) => x.resourceId === rid));
+        const name = runName(nd.runs.find((x) => x.resourceId === rid));
         title = r("runs.err.clash", { name });
         const c = "clash" in res ? res.clash : undefined;
         body = c ? r("runs.err.clashAt", { date: D.short(c.localDate), title: c.productTitle, time: c.timeText, name }) : r("runs.err.clashNoAt", { name });
@@ -235,10 +260,15 @@ export default function ManifestRunsEditor({ unitSlug, plan, mf, channels, canCr
     edit(orig);
     setProposed(null);
   };
+  /** โหลดแผนล่าสุด = ทิ้งร่าง (กล่อง STALE บอกไว้ · มติรอบ 5 ข้อ 5) · หน้ามีแผนใหม่อยู่แล้ว ⇒ ตั้งร่างจากแผนนั้นทันที · ยังไม่มี ⇒ ร่างกลับเป็นแผนเดิม แล้วรอหน้าโหลดตาม */
   const reload = () => {
     setDlg(null);
-    setDraft(orig);
+    const fresh = draftOf(plan);
+    setBase(plan.version);
+    setOrig(fresh);
+    setDraft(fresh);
     setServerErr(null);
+    setProposed(null);
     router.refresh();
   };
   const leave = (href: string) => (e: MouseEvent) => {
@@ -535,7 +565,7 @@ export default function ManifestRunsEditor({ unitSlug, plan, mf, channels, canCr
   })();
 
   const settingsErr = (v: RunSettings) => {
-    const probe = errorsOf({ runs: [{ key: "x", id: null, resourceId: "x", vehicleName: null, seats: null, ...v, stops: [], assigned: true, active: true }], self: [], none: [], staleCleared: false }, departTime);
+    const probe = errorsOf({ runs: [{ key: "x", id: null, resourceId: "x", vehicleName: null, seats: null, ...normSettings(v), stops: [], assigned: true, active: true }], self: [], none: [], staleCleared: false }, departTime);
     const e = (k: string) => errText(probe.get(`x.${k}`)) ?? undefined;
     return Object.fromEntries(Object.entries({ driver: e("driver"), endPlace: e("endPlace"), endTime: e("endTime") }).filter(([, v2]) => v2)) as { driver?: string; endPlace?: string; endTime?: string };
   };
@@ -553,7 +583,7 @@ export default function ManifestRunsEditor({ unitSlug, plan, mf, channels, canCr
         errOf={settingsErr}
         onClose={() => setDlg(null)}
         onApply={(v) => {
-          edit(patchRun(draft, run.key, v));
+          edit(patchRun(draft, run.key, normSettings(v)));
           setDlg(null);
         }}
         onRemove={() => {
@@ -571,6 +601,7 @@ export default function ManifestRunsEditor({ unitSlug, plan, mf, channels, canCr
         vans={plan.vans.map((v) => ({ ...v, inPlan: draft.runs.some((x) => x.resourceId === v.id) }))}
         initial={{ driverName: "", endPlace: lastRun?.endPlace ?? "", endTime: lastRun?.endTime ?? "" }}
         canCreate={canCreateVehicle}
+        errOf={settingsErr}
         onClose={() => setDlg(null)}
         onCreate={async (name, seats) => {
           try {
@@ -584,7 +615,7 @@ export default function ManifestRunsEditor({ unitSlug, plan, mf, channels, canCr
         }}
         onAdd={(vanId, s) => {
           const v = plan.vans.find((x) => x.id === vanId);
-          if (v) edit(addRun(draft, v, s));
+          if (v) edit(addRun(draft, v, normSettings(s), orig));
           setDlg(null);
         }}
       />
@@ -602,7 +633,7 @@ export default function ManifestRunsEditor({ unitSlug, plan, mf, channels, canCr
   const title = r("runs.title", { date: D.short(d0.localDate), product: T(d0.titleTh, d0.titleEn) });
 
   return (
-    <div data-testid="trips-runs-editor" data-version={plan.version} aria-label={r("runs.aria")} className="flex min-w-0 flex-col gap-4 pb-2">
+    <div data-testid="trips-runs-editor" data-version={base} data-awaiting={awaitV !== null ? "true" : undefined} aria-label={r("runs.aria")} className="flex min-w-0 flex-col gap-4 pb-2">
       {/* ── หัว ── */}
       <div className="flex min-w-0 flex-wrap items-end justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1">
@@ -811,10 +842,10 @@ export default function ManifestRunsEditor({ unitSlug, plan, mf, channels, canCr
           )}
         </div>
         <div className="grid grid-cols-2 gap-2 sm:flex">
-          <button type="button" data-testid="trips-runs-cancel" className={BTN} disabled={!dirty || saving} onClick={discard}>
+          <button type="button" data-testid="trips-runs-cancel" className={BTN} disabled={!dirty || saving || awaitV !== null} onClick={discard}>
             {r("runs.cancel")}
           </button>
-          <button type="button" data-testid="trips-runs-save" aria-busy={saving ? true : undefined} className={BTN_PRIMARY} disabled={!dirty || saving || errCount > 0} onClick={save}>
+          <button type="button" data-testid="trips-runs-save" aria-busy={saving ? true : undefined} className={BTN_PRIMARY} disabled={!dirty || saving || awaitV !== null || errCount > 0} onClick={save}>
             {saving ? r("runs.saving") : r("runs.save")}
           </button>
         </div>

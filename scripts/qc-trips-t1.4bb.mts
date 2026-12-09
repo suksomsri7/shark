@@ -108,12 +108,36 @@ await st("P-2", "ร่างฝั่งจอ (ManifestRunsModel): ย้า�
   const pf = f("proposeFill")(edited, vm) as Rec;
   eq(A(A(R(pf.draft).runs)[0]!.stops).map((s) => [s.bookingId, s.time]), [["a", "06:50"], ["m", "07:10"], ["b", "07:25"], ["n", ""]], "เติมไม่ทับที่แก้ · เวลาว่างท้าย");
   const errs = f("errorsOf")({ runs: [{ key: "r1", driverName: "", endPlace: "", endTime: "", active: true, stops: [{ bookingId: "a", time: "08:30", place: "A", note: "", proposed: false }, { bookingId: "b", time: "23:40", place: " ", note: "โทร 081-234-5678", proposed: false }] }], self: [{ bookingId: "s", time: "", place: "x", note: "", proposed: false }], none: [], staleCleared: false }, "08:00") as Map<string, Rec>;
-  eq([...errs.entries()].map(([k, v]) => [k, v.k]).sort(), [["a.time", "runs.err.timeAfterDepart"], ["b.note", "runs.err.noteSensitive"], ["b.place", "runs.err.placeRequired"], ["b.time", "runs.err.timePrevDay"], ["s.time", "runs.err.timeRequired"]], "ตรวจช่อง");
+  eq([...errs.entries()].map(([k, v]) => [k, v.k]).sort(), [["a.time", "runs.err.timeAfterDepart"], ["b.note", "runs.err.hasPhone"], ["b.place", "runs.err.placeRequired"], ["b.time", "runs.err.timePrevDay"], ["s.time", "runs.err.timeRequired"]], "ตรวจช่อง");
   eq([f("looksSensitive")("ล็อบบี้"), f("looksSensitive")("บ้านเลขที่ 12/4"), f("looksSensitive")("ห้อง 1203"), f("looksSensitive")("AA1234567")], [false, false, true, true], "หมายเหตุอ่อนไหว");
   eq([f("fieldOfPath")(R(mv.draft), "runs[0].stops[1].time"), f("fieldOfPath")(R(mv.draft), "self[0].place"), f("fieldOfPath")(R(mv.draft), "runs[0].resourceId")], ["m.time", "s.place", "r1.inactive"], "path → ช่อง");
   const toSelf = f("moveTo")(d0, "m", "self", f("fillFor")(d0, vm, "m", "self")) as Rec;
   const toRun = f("moveTo")(d0, "s", "r1", f("fillFor")(d0, vm, "s", "r1")) as Rec;
   eq([A(f("changedFactsOf")(d0, R(toSelf.draft))).length, A(f("changedFactsOf")(d0, R(toRun.draft))).map((x) => x.bookingId)], [0, ["s"]], "ลูกค้าได้รับเปลี่ยน");
+});
+
+await st("P-3", "มติรอบ 5 (ร่างฝั่งจอ): ข้อ 1 เอารถออกแล้วเพิ่มคืน ⇒ key/id เดิม (payload มี id · ไม่นับเป็นเพิ่ม/เอาออก) · ไม่มีในแผนเดิม ⇒ new-<id> · ข้อ 4 จัดรูปเวลาทั้งร่าง (730 ⇒ 07:30 · ไม่เปลี่ยน ⇒ ตัวเดิม) · ข้อ 3 เหตุตรง (เบอร์/อีเมล/ห้อง/เอกสาร) · ช่วงเวลา 07.30-08.00 ไม่ใช่เบอร์ · @ เดี่ยวไม่ใช่อีเมล · จุดรับที่มีรูปเบอร์ ⇒ แดง", async () => {
+  const M = (await import("../src/components/trips/ManifestRunsModel")) as unknown as Rec;
+  const f = (n: string) => M[n] as AnyFn;
+  const vm = { version: 3, runs: [{ id: "r1", resourceId: "v1", vehicleName: "รถตู้ 1", seats: 10, driverName: "พี่ชัย", endPlace: "ท่าเรือ", endTime: "07:50", stops: [{ bookingId: "a", place: "A", note: null, time: "06:45" }], people: 4, over: false, assigned: true, active: true }], self: [], unassigned: [], defaults: { stops: [], self: { time: "08:00", place: "ท่าเรือ" } }, bookings: { a: { seats: 4 } } };
+  const d0 = f("draftOf")(vm) as Rec;
+  const van = { id: "v1", name: "รถตู้ 1", seats: 10, assigned: true }, set = { driverName: "พี่หนุ่ม", endPlace: "", endTime: "" };
+  const back = f("addRun")(f("removeRun")(d0, "r1"), van, set, d0) as Rec;
+  const r = A(back.runs)[0]!;
+  eq([r.key, r.id, A(r.stops).length, r.driverName, back.none], ["r1", "r1", 0, "พี่หนุ่ม", ["a"]], "เพิ่มคืน = key/id เดิม · จุดว่าง · ค่าตั้งใหม่");
+  eq(A(R(f("payloadOf")(back)).runs)[0]!.id, "r1", "payload ส่ง id เดิม");
+  eq(A(f("changesOf")(d0, back)).map((c) => c.kind).filter((k) => k === "added" || k === "removed"), [], "ไม่นับเพิ่ม/เอาออก");
+  const fresh = f("addRun")(f("removeRun")(d0, "r1"), van, set) as Rec;
+  eq([A(fresh.runs)[0]!.key, A(fresh.runs)[0]!.id], ["new-v1", null], "ไม่มีแผนเดิม ⇒ new-");
+  const raw = { ...d0, runs: [{ ...A(d0.runs)[0]!, endTime: "750", stops: [{ bookingId: "a", place: "A", note: "", time: "640", proposed: false }] }] };
+  const n = f("normDraft")(raw) as Rec;
+  eq([A(A(n.runs)[0]!.stops)[0]!.time, A(n.runs)[0]!.endTime, f("normDraft")(d0) === d0], ["06:40", "07:50", true], "จัดรูปเวลา");
+  const so = f("sensitiveOf");
+  eq(["รับ 07.30-08.00 หน้าล็อบบี้", "7:30-8:00", "@ล็อบบี้", "LINE @shark", "บ้านเลขที่ 12/4", "โทร 081-234-5678", "081.234.5678", "+66 81 234 5678", "ติดต่อ a@b.co", "ห้อง 1203", "AA1234567"].map((x) => so(x)), [null, null, null, null, null, "phone", "phone", "phone", "email", "room", "doc"], "เหตุ");
+  const errs = f("errorsOf")({ runs: [{ key: "r1", driverName: "a@b.co", endPlace: "", endTime: "", active: true, stops: [{ bookingId: "a", time: "07:00", place: "โทร 0812345678", note: "รับ 07.30-08.00", proposed: false }, { bookingId: "b", time: "07:10", place: "Patong Room Inn", note: "ห้อง 12", proposed: false }] }], self: [], none: [], staleCleared: false }, "08:00") as Map<string, Rec>;
+  eq([...errs.entries()].map(([k, v]) => [k, v.k]).sort(), [["a.place", "runs.err.hasPhonePlace"], ["b.note", "runs.err.hasRoom"], ["r1.driver", "runs.err.hasEmail"]], "ตรวจช่องตามเหตุ");
+  const ed = read(FILES.editor), parts = read(FILES.parts);
+  ok(/expectedVersion: base\b/.test(ed) && !/idem\.current = null/.test(ed) && /typeof c\.randomUUID === "function"/.test(ed) && /errOf=\{settingsErr\}/.test(ed) && !/errs=\{\{\}\}/.test(parts), "ซอร์ส: CAS ด้วย base · ไม่ล้างคีย์หลังสำเร็จ · ตัวสำรอง randomUUID · กล่องเพิ่มรถใช้ตัวตรวจ");
 });
 
 // ═══════════════ ฟิกซ์เจอร์ ═══════════════
@@ -578,6 +602,111 @@ try {
     }
   });
 
+  // ═══════════════ มติรอบ 5 (รอบแก้เดียว) ═══════════════
+  await st("B-10", "มติ 5 ข้อ 1: เอารถตู้ 2 ออก → เพิ่มคืนคันเดิม (การ์ดใช้ id เดิม · ไม่ขึ้น \"ใหม่\") → ใส่ผู้จองกลับ 1 ราย → บันทึกครั้งเดียวสำเร็จ (ไม่ DUPLICATE_RUN) ⇒ ฐาน: รถตู้ 2 แถวเดียว id เดิม · จุด = ผู้จองที่ใส่กลับ · คนขับใหม่ · ที่เหลือยังไม่จัด · version + 1", async () => {
+    skipNoBase();
+    const r2 = (await runRows(D1)).find((x) => x.resourceId === VAN.v2);
+    ok(r2 && r2.id === RUN2 && A(r2.stops).length >= 1, `แผนก่อน ${fmt(r2)}`);
+    const s0 = A(r2!.stops)[0]!, others = A(r2!.stops).slice(1).map((s) => String(s.bookingId));
+    const v0 = await planVersion(D1);
+    const p = await page({ cookie: sEd });
+    try {
+      await p.goto(mfUrl(D1, "?edit=runs"), { waitUntil: "networkidle" });
+      await p.click(tid(`trips-runs-run-remove-${RUN2}`));
+      eq(await p.locator(tid(`trips-runs-run-${RUN2}`)).count(), 0, "เอาออกแล้ว");
+      await p.click(tid("trips-runs-add-btn")); await p.check(tid(`trips-runs-van-${VAN.v2}`));
+      await p.fill(tid("trips-runs-field-driver"), "พี่เก่ง");
+      await p.click(tid("trips-runs-add-confirm"));
+      eq([await p.locator(tid(`trips-runs-run-${RUN2}`)).count(), await p.locator(tid(`trips-runs-run-new-${VAN.v2}`)).count(), await p.locator(`${tid(`trips-runs-run-${RUN2}`)} [data-testid="trips-runs-run-settings-${RUN2}"]`).count()], [1, 0, 1], "การ์ด key เดิม");
+      await p.click(tid(`trips-runs-place-${String(s0.bookingId)}`)); await p.check(tid(`trips-runs-dest-${RUN2}`)); await p.click(tid("trips-runs-move-confirm"));
+      await p.fill(tid(`trips-runs-stop-time-${String(s0.bookingId)}`), String(s0.time));
+      await p.fill(tid(`trips-runs-stop-place-${String(s0.bookingId)}`), String(s0.place));
+      await p.click(tid("trips-runs-save")); await p.waitForSelector(`${tid("trips-runs-saved")}, ${tid("trips-runs-error")}`);
+      eq(await p.locator(tid("trips-runs-error")).count(), 0, `ไม่มีข้อผิดพลาด ${await p.locator(tid("trips-runs-error")).count() ? await txt(p, tid("trips-runs-error")) : ""}`);
+      await p.waitForSelector(`${tid("trips-runs-editor")}[data-version="${v0 + 1}"]`);
+      const rows = (await runRows(D1)).filter((x) => x.resourceId === VAN.v2);
+      eq([await planVersion(D1), rows.length, rows[0]?.id, A(rows[0]?.stops).map((s) => [s.bookingId, s.time, s.place]), rows[0]?.driverName], [v0 + 1, 1, RUN2, [[s0.bookingId, s0.time, s0.place]], "พี่เก่ง"], "ฐาน");
+      const inRuns = new Set((await runRows(D1)).flatMap((x) => A(x.stops).map((s) => String(s.bookingId))));
+      eq(others.filter((id) => inRuns.has(id)), [], "ที่เหลือยังไม่จัด");
+    } finally { await p.context().close(); }
+  });
+
+  await st("B-11", "มติ 5 ข้อ 2 (บันทึกของตัวเอง): หน่วงการโหลดหน้าใหม่ (RSC) 4 วิ · บันทึกสำเร็จ ⇒ ปุ่มบันทึก/ยกเลิกปิด (data-awaiting) จนหน้าโหลด version ใหม่ตามทัน · ไม่มีกล่อง STALE · ร่างเริ่มจากแผนใหม่ · แก้ต่อแล้วบันทึกทันที ⇒ สำเร็จ version + 2 (ไม่มี STALE ปลอม)", async () => {
+    skipNoBase();
+    const p = await page({ cookie: sEd });
+    let hold = false;
+    try {
+      await p.route("**/*", async (route: Any) => { const rq = route.request(); if (hold && rq.method() === "GET" && rq.headers()["rsc"]) await sleep(4000); await route.continue().catch(() => undefined); });
+      await p.goto(mfUrl(D1, "?edit=runs"), { waitUntil: "networkidle" });
+      const v0 = await planVersion(D1);
+      eq(await p.getAttribute(tid("trips-runs-editor"), "data-version"), String(v0), "version");
+      hold = true;
+      await p.fill(tid(`trips-runs-stop-note-${B.som!.id}`), "รอหน้าล็อบบี้");
+      await p.click(tid("trips-runs-save")); await p.waitForSelector(tid("trips-runs-saved"));
+      eq([await p.getAttribute(tid("trips-runs-editor"), "data-awaiting"), await p.locator(tid("trips-runs-save")).isDisabled(), await p.locator(tid("trips-runs-cancel")).isDisabled()], ["true", true, true], "ปิดระหว่างรอ");
+      await p.evaluate(() => (document.querySelector('[data-testid="trips-runs-save"]') as HTMLButtonElement | null)?.click());
+      await p.waitForSelector(`${tid("trips-runs-editor")}[data-version="${v0 + 1}"]`, { timeout: 20_000 });
+      hold = false;
+      eq([await p.getAttribute(tid("trips-runs-editor"), "data-awaiting"), await p.locator(tid("trips-runs-stale")).count(), await p.inputValue(tid(`trips-runs-stop-note-${B.som!.id}`)), await planVersion(D1)], [null, 0, "รอหน้าล็อบบี้", v0 + 1], "หลังหน้าตามทัน");
+      await p.fill(tid(`trips-runs-stop-note-${B.som!.id}`), "ล็อบบี้");
+      await p.click(tid("trips-runs-save")); await p.waitForSelector(`${tid("trips-runs-editor")}[data-version="${v0 + 2}"]`);
+      eq([await p.locator(tid("trips-runs-stale")).count(), await planVersion(D1), A((await runRows(D1)).find((x) => x.id === RUN1)?.stops).find((s) => s.bookingId === B.som!.id)?.note], [0, v0 + 2, "ล็อบบี้"], "บันทึกซ้ำทันที");
+    } finally { await p.context().close(); }
+  });
+
+  await st("B-12", "มติ 5 ข้อ 2 + 5 (คนอื่นบันทึกขณะร่างถูกแก้): แท็บ ก (เจ้าของ) แก้หมายเหตุค้างไว้ · แท็บ ข บันทึกเวลาใหม่ · ก กด \"เพิ่มรถใหม่\" (หน้าโหลดใหม่) ⇒ กล่อง STALE ขึ้นเอง + บอกว่าโหลดแผนล่าสุดจะทิ้งร่าง · ร่างของ ก ยังอยู่ (ไม่ทับเงียบ) · ปิดกล่องแล้วบันทึก ⇒ STALE อีก · ฐานคงของ ข · โหลดแผนล่าสุด ⇒ ร่างจากแผนของ ข", async () => {
+    skipNoBase();
+    const a = await page({ cookie: sOwn }), b = await page({ cookie: sEd });
+    try {
+      const v0 = await planVersion(D1);
+      for (const p of [a, b]) await p.goto(mfUrl(D1, "?edit=runs"), { waitUntil: "networkidle" });
+      await a.fill(tid(`trips-runs-stop-note-${B.pat!.id}`), "ร่างของแท็บ ก");
+      await b.fill(tid(`trips-runs-stop-time-${B.som!.id}`), "06:35"); await b.click(tid("trips-runs-save")); await b.waitForSelector(`${tid("trips-runs-editor")}[data-version="${v0 + 1}"]`);
+      await a.click(tid("trips-runs-add-btn")); await a.click(tid("trips-runs-new-vehicle"));
+      await a.fill(tid("trips-runs-new-vehicle-name"), "รถตู้ทดสอบ 9"); await a.fill(tid("trips-runs-new-vehicle-seats"), "10");
+      await a.click(tid("trips-runs-new-vehicle-create"));
+      await a.waitForSelector(tid("trips-runs-stale"), { timeout: 30_000 });
+      const box = await txt(a, tid("trips-runs-stale"));
+      ok(box.includes("ทิ้งร่าง") && box.includes("หมายเหตุ"), `ข้อความกล่อง ${box.slice(0, 300)}`);
+      eq([await a.inputValue(tid(`trips-runs-stop-note-${B.pat!.id}`)), await a.getAttribute(tid("trips-runs-editor"), "data-version")], ["ร่างของแท็บ ก", String(v0)], "ร่างไม่ถูกทับ");
+      await a.click(tid("trips-runs-stale-close"));
+      await a.click(tid("trips-runs-save")); await a.waitForSelector(tid("trips-runs-stale"));
+      const st1 = A((await runRows(D1)).find((x) => x.id === RUN1)?.stops);
+      eq([await planVersion(D1), st1.find((s) => s.bookingId === B.som!.id)?.time, st1.find((s) => s.bookingId === B.pat!.id)?.note === "ร่างของแท็บ ก"], [v0 + 1, "06:35", false], "ฐานคงของ ข");
+      await a.click(tid("trips-runs-reload")); await a.waitForSelector(`${tid("trips-runs-editor")}[data-version="${v0 + 1}"]`);
+      eq([await a.inputValue(tid(`trips-runs-stop-time-${B.som!.id}`)), await a.inputValue(tid(`trips-runs-stop-note-${B.pat!.id}`)) === "ร่างของแท็บ ก", await a.locator(tid("trips-runs-save")).isDisabled()], ["06:35", false, true], "โหลดแผนล่าสุด");
+    } finally { await a.context().close(); await b.context().close(); }
+  });
+
+  await st("B-13", "มติ 5 ข้อ 3 + 4 บนจอ: หมายเหตุ \"รับ 07.30-08.00\" / \"@ล็อบบี้\" ไม่แดง · อีเมล ⇒ ข้อความอีเมล · จุดรับมีเบอร์ ⇒ แดง \"รูปเบอร์โทร\" · กล่องเพิ่มรถตรวจช่อง (คนขับมีเบอร์/เวลาผิด ⇒ แดง + ปุ่มเพิ่มปิด) · พิมพ์เวลา 640 แล้วคลิกบันทึกครั้งเดียว ⇒ บันทึก 06:40", async () => {
+    skipNoBase();
+    const p = await page({ cookie: sEd });
+    try {
+      await p.goto(mfUrl(D1, "?edit=runs"), { waitUntil: "networkidle" });
+      const note = tid(`trips-runs-stop-note-${B.som!.id}`), place = tid(`trips-runs-stop-place-${B.som!.id}`);
+      const inv = async (sel: string) => p.getAttribute(sel, "aria-invalid");
+      await p.fill(note, "รับ 07.30-08.00 หน้าล็อบบี้"); eq(await inv(note), null, "ช่วงเวลา");
+      await p.fill(note, "@ล็อบบี้"); eq(await inv(note), null, "@ เดี่ยว");
+      await p.fill(note, "ติดต่อ a@b.co"); eq(await inv(note), "true", "อีเมล");
+      ok((await txt(p, tid(`trips-runs-stop-${B.som!.id}`))).includes("ห้ามใส่อีเมล"), "ข้อความอีเมล");
+      await p.fill(note, "ล็อบบี้");
+      await p.fill(place, "โทร 0812345678"); eq(await inv(place), "true", "จุดรับมีเบอร์");
+      ok((await txt(p, tid(`trips-runs-stop-${B.som!.id}`))).includes("รูปเบอร์โทร"), "ข้อความจุดรับ");
+      await p.click(tid("trips-runs-cancel"));
+      await p.click(tid("trips-runs-add-btn")); await p.check(tid(`trips-runs-van-${VAN.v3}`));
+      await p.fill(tid("trips-runs-field-driver"), "พี่ชัย 081 234 5678");
+      eq([await p.getAttribute(tid("trips-runs-field-driver"), "aria-invalid"), await p.locator(tid("trips-runs-add-confirm")).isDisabled()], ["true", true], "กล่องเพิ่มรถ: คนขับ");
+      await p.fill(tid("trips-runs-field-driver"), "พี่ชัย"); await p.fill(tid("trips-runs-field-endtime"), "25:00"); await p.locator(tid("trips-runs-field-driver")).focus();
+      eq([await p.getAttribute(tid("trips-runs-field-endtime"), "aria-invalid"), await p.locator(tid("trips-runs-add-confirm")).isDisabled()], ["true", true], "กล่องเพิ่มรถ: เวลา");
+      p.once("dialog", (d: Any) => d.accept()); await p.keyboard.press("Escape"); await p.waitForSelector(tid("trips-runs-add-dialog"), { state: "detached" });
+      const v0 = await planVersion(D1);
+      await p.fill(tid(`trips-runs-stop-time-${B.som!.id}`), "640");
+      await p.click(tid("trips-runs-save"), { timeout: 8000 });
+      await p.waitForSelector(`${tid("trips-runs-editor")}[data-version="${v0 + 1}"]`);
+      eq(A((await runRows(D1)).find((x) => x.id === RUN1)?.stops).find((s) => s.bookingId === B.som!.id)?.time, "06:40", "ฐาน 06:40");
+    } finally { await p.context().close(); }
+  });
+
   // ═══════════════ ภาพ RENDER (--shots) ═══════════════
   if (SHOTS && BASE) {
     console.log(`\n── ภาพ RENDER → ${SHOTS} ──`);
@@ -630,6 +759,9 @@ try {
       await shot(`N-never-${w}`, u(D2), { w, cookie: sOwn });
       await shot(`N-never-editor-${w}`, u(D2, "?edit=runs"), { w, cookie: sOwn });
       await shot(`O-invalid-${w}`, u(DS, "?edit=runs"), { w, cookie: sEd, act: async (p) => { await p.fill(tid(`trips-runs-stop-time-${C.jon!.id}`), "08:10"); await p.fill(tid(`trips-runs-stop-place-${C.jon!.id}`), ""); await p.fill(tid(`trips-runs-stop-time-${C.pat!.id}`), "23:40"); } });
+      // มติรอบ 5: กล่องเพิ่มรถตรวจช่อง (ข้อ 4) · เหตุตรงของจุดรับ/หมายเหตุ (ข้อ 3)
+      await shot(`D-add-invalid-${w}`, u(DS, "?edit=runs"), { w, cookie: sEd, full: false, act: async (p) => { await p.click(tid("trips-runs-add-btn")); await p.check(tid(`trips-runs-van-${VAN.v3}`)); await p.fill(tid("trips-runs-field-driver"), "พี่เอก 081 234 5678"); await p.fill(tid("trips-runs-field-endtime"), "25:00"); await p.locator(tid("trips-runs-field-driver")).focus(); } });
+      await shot(`O-sensitive-${w}`, u(DS, "?edit=runs"), { w, cookie: sEd, el: tid(`trips-runs-run-${R1}`), act: async (p) => { await p.fill(tid(`trips-runs-stop-note-${C.som!.id}`), "รับ 07.30-08.00 @ล็อบบี้"); await p.fill(tid(`trips-runs-stop-place-${C.jon!.id}`), "โทร 0812345678"); await p.fill(tid(`trips-runs-stop-note-${C.pat!.id}`), "ติดต่อ a@b.co"); } });
       await shot(`Q-sheet-incomplete-${w}`, u(D6, `?run=${(await runRows(D6)).find((x) => x.resourceId === VAN.v2)!.id}`), { w, cookie: sOwn });
     }
     // ฉาก H (STALE): บันทึกแข่งจากบริการ แล้วกดบันทึกในจอ
