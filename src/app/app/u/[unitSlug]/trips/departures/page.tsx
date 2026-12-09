@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { requireUnit } from "@/lib/core/context";
 import { calendarMonthDays, calendarWeekDays, loadDepartureCalendarVM, loadDeparturePanelVM, loadDepartureSchedulesVM, tripsPageGate } from "@/lib/modules/trips";
+import { loadAwaitingCardVM } from "@/lib/modules/trips/close-screens";
 import TripsForbidden from "@/components/trips/TripsForbidden";
 import DeparturesScreen from "@/components/trips/DeparturesScreen";
 
@@ -51,5 +52,7 @@ export default async function TripsDeparturesPage({ params, searchParams }: { pa
     const s = await loadDepartureSchedulesVM(ctx, { unitId: unit.id });
     if (s.ok) sched = s.vm;
   }
-  return <DeparturesScreen unitSlug={unitSlug} cal={cal.vm} panel={panel} sched={sched} openDecide={one(sp.decide) === "1"} />;
+  // TRIPS T1.5 รอบ b ▸ การ์ด "รอปิดทริป" (ภาพ 12b ฉาก 6 · D5) — ตัวโหลดตรวจสิทธิ์เอง · ไม่ผ่าน/ว่าง ⇒ ไม่แสดง ◂
+  const aw = await loadAwaitingCardVM(ctx, { unitId: unit.id });
+  return <DeparturesScreen unitSlug={unitSlug} cal={cal.vm} panel={panel} sched={sched} openDecide={one(sp.decide) === "1"} awaiting={aw.ok ? aw.vm : null} />;
 }

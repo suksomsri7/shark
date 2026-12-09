@@ -11,6 +11,8 @@ import { SEG_OFF, SEG_ON, SEG_WRAP, calHref, useDepDates, useReasonText, type Ca
 import DeparturesCalendar from "./DeparturesCalendar";
 import { DecisionsCard, DeparturePanel, PanelHint } from "./DeparturePanel";
 import { CreateDepartureDialog, SchedulesDialog } from "./DepartureDialogs";
+import type { AwaitingCardVM } from "@/lib/modules/trips/close-screens";
+import AwaitingCard from "./close/AwaitingCard";
 
 export default function DeparturesScreen({
   unitSlug,
@@ -18,12 +20,14 @@ export default function DeparturesScreen({
   panel,
   sched,
   openDecide,
+  awaiting = null,
 }: {
   unitSlug: string;
   cal: DepartureCalendarVM;
   panel: DeparturePanelVM | null;
   sched: DepartureSchedulesVM | null;
   openDecide: boolean;
+  awaiting?: AwaitingCardVM | null;
 }) {
   const t = useTranslations("trips");
   const D = useDepDates();
@@ -113,6 +117,9 @@ export default function DeparturesScreen({
           </div>
         ) : null}
       </div>
+
+      {/* TRIPS T1.5 รอบ b ▸ รอปิดทริป + ปิดแล้วมีเรื่องต้องดู (ภาพ 12b ฉาก 6) ◂ */}
+      {awaiting ? <AwaitingCard unitSlug={unitSlug} vm={awaiting} /> : null}
 
       {/* ── เนื้อหา: ตาราง | แผง ── */}
       {/* 2 คอลัมน์เมื่อเนื้อหา ≥ 1060px (1440 + แถบซ้าย = 1104 · มีแถบเลื่อน ≈ 1087): ตาราง ≥ 1087 − 340 − 16 = 731 → ในกรอบ 705 ≥ ตาราง 704 */}

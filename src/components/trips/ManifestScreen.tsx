@@ -14,6 +14,7 @@ import { MfNotYet, useMfText } from "./ManifestParts";
 import ManifestGroups from "./ManifestTable";
 import ManifestPrint from "./ManifestPrint";
 import { HealthDialog } from "./ManifestDialogs";
+import CrewLinkDialog from "./close/CrewLinkDialog";
 
 const NOTE = "rounded-lg border border-dashed border-[color:var(--color-line)] px-3 py-2 text-sm text-[color:var(--color-ink)] [overflow-wrap:anywhere]";
 /** BOM ของ UTF-8 (เขียนเป็น escape — ไม่ใช่อักขระมองไม่เห็นในซอร์ส) */
@@ -45,7 +46,7 @@ function Kpi({ "data-testid": testid, label, value, children }: { "data-testid":
   );
 }
 
-export default function ManifestScreen({ unitSlug, vm, channels, printedBy }: { unitSlug: string; vm: ManifestVM; channels: readonly string[]; printedBy: string }) {
+export default function ManifestScreen({ unitSlug, vm, channels, printedBy, caps = { canShare: false, canClose: false } }: { unitSlug: string; vm: ManifestVM; channels: readonly string[]; printedBy: string; caps?: { canShare: boolean; canClose: boolean } }) {
   const X = useMfText(channels);
   const { t, D, T } = X;
   const d = vm.departure;
@@ -59,6 +60,7 @@ export default function ManifestScreen({ unitSlug, vm, channels, printedBy }: { 
   const [exportError, setExportError] = useState<string | null>(null);
   const [exported, setExported] = useState<{ rows: number; truncated: boolean } | null>(null);
   const [healthOpen, setHealthOpen] = useState(false);
+  const [sendOpen, setSendOpen] = useState(false);
   const codeText = (code: string | undefined, fallback: string) => (code === "FORBIDDEN" || code === "NOT_FOUND" ? t(`errors.${code}`) : fallback);
 
   const onPrint = async () => {
@@ -169,7 +171,17 @@ export default function ManifestScreen({ unitSlug, vm, channels, printedBy }: { 
                 {t("manifest.actions.health")}
               </button>
             ) : null}
-            <MfNotYet data-testid="trips-mf-send" label={t("manifest.actions.send")} hint={t("manifest.notYet.send")} />
+            {/* TRIPS T1.5 รอบ b ▸ เปิดใช้ "ส่งให้ไกด์" (ภาพ 12b ฉาก 9 · สิทธิ์ trips.ops.share — ไม่มี ⇒ ไม่แสดง) + ทางไปหน้าปิดทริป ◂ */}
+            {caps.canShare ? (
+              <button type="button" data-testid="trips-mf-send" className={BTN_PRIMARY} onClick={() => setSendOpen(true)}>
+                {t("crew.send")}
+              </button>
+            ) : null}
+            {caps.canClose ? (
+              <Link data-testid="trips-mf-close" href={`${base}/${encodeURIComponent(d.id)}/close`} className={BTN}>
+                {t("manifest.actions.close")}
+              </Link>
+            ) : null}
             <MfNotYet data-testid="trips-mf-runs-edit" label={t("manifest.actions.runs")} hint={t("manifest.notYet.runs")} />
           </div>
         </div>
@@ -270,6 +282,7 @@ export default function ManifestScreen({ unitSlug, vm, channels, printedBy }: { 
       </div>
 
       <ManifestPrint vm={vm} X={X} printedAt={printedAt} printedBy={printedBy} />
+      {sendOpen ? <CrewLinkDialog unitSlug={unitSlug} departureId={d.id} onClose={() => setSendOpen(false)} /> : null}
       {healthOpen ? <HealthDialog unitSlug={unitSlug} departureId={d.id} onClose={() => setHealthOpen(false)} /> : null}
     </div>
   );
