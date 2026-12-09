@@ -4,6 +4,7 @@ import { ScrollView, StyleSheet, View } from "react-native";
 import { useRouter, type Href } from "expo-router";
 import { Text } from "@/src/components/ui/text";
 import { AiryScreen, type IconName } from "@/src/components/airy";
+import { useWideScreen } from "@/src/components/ui/page";
 import { SecTopBar, TenantTitle } from "@/src/components/secretary/SecTopBar";
 import { SettingRow } from "@/src/components/secretary/SettingRow";
 import { useBusinessSwitcher } from "@/src/components/secretary/BusinessSwitcherSheet";
@@ -25,17 +26,19 @@ const ROWS: Row[] = [
 
 export default function SecretarySettingsScreen() {
   const { c } = useTheme();
+  const wide = useWideScreen();
   const t = useT();
   const router = useRouter();
   const switcher = useBusinessSwitcher();
   const sec = useSecretaryMe();
   const valueOf = (r: Row): string | undefined => (r.key === "secretary" ? (sec?.name ?? DEFAULT_SECRETARY_NAME) : undefined);
 
+  const topBar = <SecTopBar zone="secretary" center="none" />;
   return (
-    <AiryScreen testID="sec-settings">
+    <AiryScreen testID="sec-settings" topBar={wide ? topBar : undefined}>
       <ScrollView contentContainerStyle={styles.page} showsVerticalScrollIndicator={false}>
         {/* S2.20 (Q-8): ชื่อกิจการไม่อัดอยู่กลางแถบ 5 ปุ่ม (ถูกตัด) — วางเต็มบรรทัดใต้แถบ แบบหน้า K */}
-        <SecTopBar zone="secretary" center="none" />
+        {wide ? null : topBar}
         <View style={styles.tenant}>
           <TenantTitle />
         </View>

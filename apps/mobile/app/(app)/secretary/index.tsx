@@ -16,6 +16,7 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { AiryScreen, Glass, Icon, LoadError, Loading, Orb, SectionLabel, SysBadge } from "@/src/components/airy";
+import { useWideScreen } from "@/src/components/ui/page";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { RoomCard, isTodayBkk, sysName } from "@/src/components/secretary/RoomCard";
 import { TodayCard } from "@/src/components/calendar/TodayCard";
@@ -53,6 +54,7 @@ type C3Item = { testID: string; system: string; badge: string; title: string; su
 
 export default function SecretaryHome() {
   const { c } = useTheme();
+  const wide = useWideScreen();
   const t = useT();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -169,8 +171,9 @@ export default function SecretaryHome() {
   const startWith = (instruction: string) => router.push({ pathname: "/secretary/new", params: { q: instruction } });
 
 
+  const topBar = <SecTopBar zone="secretary" center="none" showPlus={false} />;
   return (
-    <AiryScreen testID="sec-secretary">
+    <AiryScreen testID="sec-secretary" topBar={wide ? topBar : undefined}>
       <ScrollView
         testID="sec-home"
         contentContainerStyle={[styles.page, { paddingBottom: LIST_BOTTOM + insets.bottom }]}
@@ -178,7 +181,7 @@ export default function SecretaryHome() {
         keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} tintColor={c.textMuted} />}
       >
-        <SecTopBar zone="secretary" center="none" showPlus={false} />
+        {wide ? null : topBar}
 
         {denied ? (
           <Glass testID="sec-home-denied" style={styles.denied}>
