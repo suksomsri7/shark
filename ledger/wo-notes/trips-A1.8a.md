@@ -34,3 +34,12 @@
 
 ## ยังไม่ยืนยัน
 - คิวรีตรวจก่อนลงบนฐานหลัก/prod (ผู้คุม) · LIFF/ฝังเว็บ data-agent (ไม่มีข้อ) · marketingEligible เมื่อ A31 เปิด (ไม่มีข้อ) · ขีด room ของ d
+
+## รอบแก้ (มติผู้คุม รอบ 3 · G1–G5) — ผู้สร้าง b2
+- **G1** `agency-link-core.ts` CANCELLED: refundNonPt ที่ส่งเข้า cancellationOf = base − clamp(รับสุทธิส่วนไม่ใช่เก็บแทน − คืนส่วนไม่ใช่เก็บแทน, 0, base) ⇒ ไม่เคยจ่าย 0 · มัดจำตามสัดส่วน (21,000) · จ่ายครบค่าเดิม (ง′ 52,500 · ง 0)
+- **G2** `trips-book.ts confirmBookHold`: STATE_CONFLICT LINK_INVALID ⇒ PRICE_CHANGED { heldTotalSatang, totalSatang = quoteTrips ไม่มีลิงก์, rehold (ตัด `a` ออกจาก query) }
+- **G3** `links.ts createAgentLink`: ผู้ใช้ไม่ unrestricted ไม่ส่ง unitId ⇒ ส่ง productId ⇒ ผูก unitId = หน่วยของสินค้า (ตรวจบัญชีรับหน่วยนั้น) · ไม่ส่งทั้งคู่ ⇒ VALIDATION UNIT_REQUIRED
+- **G4** `agency-link.ts linkResults/CSV`: JOIN AgentAccount แล้วกรองแบบ visible() ของ listAgentLinks (unitIds ว่าง หรือมีหน่วยที่ผู้อ่านเข้าได้)
+- **G5** `rates.ts` port ทางลิงก์ทับ sellerOfRecord = SHOP_PRINCIPAL
+- นอก G (ตามข้อสอบ LB-15 ของผู้เขียนข้อสอบ · ผู้คุมข้อ 3จ): `trips-public.ts openBookShop` หน้าร้าน ?a ของลิงก์ทั้งร้าน ⇒ carry.a = รหัส (ไม่นับเปิดดู)
+- ผล: a1.8a 90/90 (P0 13/13) · w1.2 ดู summary.txt · fitness 58/58 · typecheck rc 0 · log /root/trips-runs/l4-a18a-b2/

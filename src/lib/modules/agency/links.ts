@@ -165,7 +165,7 @@ export async function createAgentLink(
     const acc = await g.db.agentAccount.findFirst({ where: { id: i.agentAccountId, tenantId: g.tenantId }, select: { id: true, tierId: true, status: true, unitIds: true } });
     if (!acc || !visible(g, acc.unitIds)) stop("NOT_FOUND");
     if (!ACCOUNT_LINKABLE.includes(acc.status)) stop("VALIDATION", "ACCOUNT_NOT_ACTIVE");
-    const unitId: string | null = i.unitId ?? null;
+    let unitId: string | null = i.unitId ?? null;
     if (unitId !== null) {
       const u = await g.db.businessUnit.findFirst({ where: { id: unitId, tenantId: g.tenantId, status: "ACTIVE", type: "TRIPS" }, select: { id: true } });
       if (!u) stop("NOT_FOUND");
@@ -181,7 +181,13 @@ export async function createAgentLink(
       if (!g.unrestricted && !g.member.unitAccess.includes(p.unitId)) stop("NOT_FOUND");
       productId = p.id;
       refUnit = p.unitId;
+      if (!g.unrestricted && unitId === null) {
+        if (acc.unitIds.length > 0 && !acc.unitIds.includes(p.unitId)) stop("VALIDATION", "ACCOUNT_NOT_IN_UNIT");
+        unitId = p.unitId; // G3: ผู้ใช้ที่ถูกจำกัดหน่วย ⇒ ลิงก์ผูกหน่วยของสินค้า
+      }
     }
+    // TRIPS A1.8a r2 ▸ G3 (m-2): ผู้ใช้ที่ถูกจำกัดหน่วยสร้างลิงก์ "ทุกหน่วย" ไม่ได้ — ต้องผูกหน่วยที่ตนเข้าได้ ◂
+    if (!g.unrestricted && unitId === null) stop("VALIDATION", "UNIT_REQUIRED");
     // หน่วยอ้างอิงของค่าตั้ง (ชั้น UNIT ของ A24/A38): หน่วยของลิงก์ → หน่วยของสินค้า → หน่วยแรกที่บัญชีรับ → หน่วยทัวร์แรกของร้าน (ชั้น AGENT ทับทุกกรณี)
     refUnit ??= acc.unitIds[0] ?? (await g.db.businessUnit.findFirst({ where: { tenantId: g.tenantId, type: "TRIPS", status: "ACTIVE" }, select: { id: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }))?.id ?? null;
     if (refUnit === null) stop("VALIDATION", "NO_TRIPS_UNIT");

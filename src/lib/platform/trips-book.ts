@@ -1012,6 +1012,12 @@ export async function confirmBookHold(
       const d2 = doneOf(again);
       if (d2) return { ...d2, lang };
     }
+    // TRIPS A1.8a r2 ▸ G2 (m-1): ลิงก์ใช้ไม่ได้ตอนยืนยัน ⇒ "ราคาเปลี่ยน" (ยอดตอนถือ · ยอดตรงไม่มีลิงก์) + ถือใหม่โดยไม่พารหัสลิงก์ (ไม่ใช่ BUSY วนซ้ำ) ◂
+    if (r.code === "STATE_CONFLICT" && isRec(r.details) && r.details.reason === "LINK_INVALID") {
+      const direct = await quoteTrips(ctx, { lines: [l.line] });
+      const q0 = Object.fromEntries(Object.entries(h.rehold.query).filter(([k]) => k !== "a"));
+      return fail("PRICE_CHANGED", { ...slug, heldTotalSatang: h.payload.t, ...(direct.ok ? { totalSatang: direct.value.totals.payable.satang } : {}), rehold: { ...h.rehold, query: q0 } });
+    }
     const m = mapService(r);
     if (m.code === "NOT_FOUND") return m;
     if (m.code === "PRICE_CHANGED") return { ...m, ...slug, heldTotalSatang: h.payload.t, rehold: h.rehold };

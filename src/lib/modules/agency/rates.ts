@@ -862,7 +862,7 @@ async function linkPortLoad(tenantId: string, unitId: string, q: AgencyPricingQu
   if (!built.ok) throw new Error("AGENCY_PRICING_SETTINGS_INVALID");
   const level = built.input.contract ?? built.input.tier;
   if (!level || (level.mode !== "COMMISSION_PCT" && level.mode !== "COMMISSION_FIXED") || level.unitMinorByPaxCode !== null || level.minSellMinor !== null) return null;
-  return { ...built.input, terms: { ...built.input.terms, collector: "SHOP_COLLECTS", actualSaleSatang: null }, link: { linkId: link.linkId, discountBp: link.discountBp }, policySnapshot: loaded.snapshot };
+  return { ...built.input, terms: { ...built.input.terms, collector: "SHOP_COLLECTS", sellerOfRecord: "SHOP_PRINCIPAL", actualSaleSatang: null } /* G5 (m-4) ◂ */, link: { linkId: link.linkId, discountBp: link.discountBp }, policySnapshot: loaded.snapshot };
 }
 
 let portInstalled = false;

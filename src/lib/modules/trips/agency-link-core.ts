@@ -83,6 +83,8 @@ export function effectiveLinkCommission(i: LinkEffectiveIn): number {
       return mulDivHalfUp(C, kept, base);
     }
     case "CANCELLED": {
+      // TRIPS A1.8a r2 ▸ G1 (MJ-1): "ยอดคืน" ที่ส่งเข้า cancellationOf = ส่วนที่ร้านไม่ได้เก็บไว้ (base − ที่เก็บได้สุทธิ) — ไม่เคยจ่าย ⇒ 0 · มัดจำ ⇒ ตามสัดส่วน · จ่ายครบ ⇒ ค่าเดิม ◂
+      const keptNonPt = base <= 0 ? 0 : Math.max(0, Math.min(i.receivedSatang - i.receivedPassThroughSatang - refundNonPt, base));
       const r = cancellationOf({
         bookingId: "-",
         payableSatang: i.payableSatang,
@@ -91,7 +93,7 @@ export function effectiveLinkCommission(i: LinkEffectiveIn): number {
         commissionVatSatang: 0,
         whtSatang: 0,
         whtGrossUp: false,
-        refundNonPtSatang: refundNonPt,
+        refundNonPtSatang: Math.max(0, base) - keptNonPt,
         refundPassThroughSatang: Math.max(0, i.refundedPassThroughSatang),
         clawbackOnCancel: i.clawbackRule !== "NO_CLAWBACK",
       });

@@ -160,9 +160,14 @@ async function loadResults(ctx: unknown, input: unknown): Promise<LinkResultsVal
   if (!p.success) return fail("VALIDATION", "BAD_INPUT");
   const q = p.data;
   const db = dbOf(g.tenantId);
-  const links = q.agentAccountId
-    ? await db.$queryRaw<{ id: string; code: string; agentAccountId: string }[]>`SELECT "id", "code", "agentAccountId" FROM "AgentLink" WHERE "tenantId" = ${g.tenantId} AND "agentAccountId" = ${q.agentAccountId} ORDER BY "createdAt", "id"`
-    : await db.$queryRaw<{ id: string; code: string; agentAccountId: string }[]>`SELECT "id", "code", "agentAccountId" FROM "AgentLink" WHERE "tenantId" = ${g.tenantId} AND "id" = ANY(${q.linkIds ?? []}::text[]) ORDER BY "createdAt", "id"`;
+  type L = { id: string; code: string; agentAccountId: string; unitIds: string[] };
+  const all = q.agentAccountId
+    ? await db.$queryRaw<L[]>`SELECT l."id", l."code", l."agentAccountId", a."unitIds" FROM "AgentLink" l JOIN "AgentAccount" a ON a."id" = l."agentAccountId" AND a."tenantId" = l."tenantId"
+        WHERE l."tenantId" = ${g.tenantId} AND l."agentAccountId" = ${q.agentAccountId} ORDER BY l."createdAt", l."id"`
+    : await db.$queryRaw<L[]>`SELECT l."id", l."code", l."agentAccountId", a."unitIds" FROM "AgentLink" l JOIN "AgentAccount" a ON a."id" = l."agentAccountId" AND a."tenantId" = l."tenantId"
+        WHERE l."tenantId" = ${g.tenantId} AND l."id" = ANY(${q.linkIds ?? []}::text[]) ORDER BY l."createdAt", l."id"`;
+  // TRIPS A1.8a r2 ▸ G4 (m-3): กติกาการมองเห็นเดียวกับ listAgentLinks — บัญชีที่ผู้อ่านมองไม่เห็น ⇒ ไม่คืนลิงก์/การจอง ◂
+  const links = g.units === null ? all : all.filter((l) => l.unitIds.length === 0 || l.unitIds.some((u) => (g.units ?? []).includes(u)));
   if (!links.length) return { ok: true, links: [], rows: [] };
   const ids = links.map((l) => l.id);
   const units = g.units;

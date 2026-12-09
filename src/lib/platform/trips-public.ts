@@ -623,7 +623,9 @@ export async function openBookShop(
   if (!r.ok) return miss(clientKey, opts);
   const g = await bookPageGate({ tenantId: r.shop.tenantId, unit: null, productId: null, clientKey, channel: "WEB", linkCode: null }, opts);
   if (!g.ok) return g;
-  return { ok: true, vm: await shopVM(r.shop, bookLocaleOf(q.lang, i.acceptLanguage)), carry: { lang: q.lang, a: null } };
+  // TRIPS A1.8a r2 ▸ หน้าร้าน ?a = ลิงก์ทั้งร้าน (ไม่ผูกหน่วย/สินค้า) ⇒ พารหัสไปหน้าสินค้า (ใบ §1) · ไม่นับเปิดดู (หน้าร้านไม่มีหน่วย) ◂
+  const link = await bindLink(r.shop.tenantId, null, q.a);
+  return { ok: true, vm: await shopVM(r.shop, bookLocaleOf(q.lang, i.acceptLanguage)), carry: { lang: q.lang, a: link !== null ? q.a : null } };
 }
 
 /**
