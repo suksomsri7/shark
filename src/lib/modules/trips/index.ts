@@ -727,7 +727,7 @@ export type { TripImportKind, TripImportFieldKey, TripImportMapping, TripImportF
 // ◂ TRIPS T1.10a
 // TRIPS A1.8a ▸ ลิงก์ขายของเอเจนซี่ (ใบสั่ง ledger/trips-briefs/A1.8.md · มติรอบ 1–2): "ใช้ได้" ตัวเดียว (agency ใช้ใน port/ตัวแก้หน้าเปิด) · คอมฯ ที่มีผล ·
 //   เอเจนซี่ของการจอง (m-6) · ผลของลิงก์ + CSV (ร้าน) — ตัวเขียนแถวคอมฯ ใต้ล็อก/attribution ของตะกร้าไม่ส่งออก (ใช้ใน booking.ts) ◂
-export { agentLinkUsable, effectiveLinkCommission, linkCommissionBucket } from "./agency-link-core";
+export { agentLinkUsable, effectiveLinkCommission, linkCommissionBucket, linkResultRowShown } from "./agency-link-core"; // TRIPS A1.8b รอบแก้ ▸ + linkResultRowShown ◂
 export type { AgentLinkFacts, AgentLinkAccountFacts, LinkEffectiveIn } from "./agency-link-core";
 export { attributedAgentOf, linkResults, exportLinkResultsCsv, linkBrandOf, bookingLinkBrandOf } from "./agency-link"; // TRIPS A1.8b ▸ + ป้ายเอเจนซี่ของหน้าจอง ◂
 export type { LinkResultsCtx, LinkResultsQuery, LinkResultsValue, LinkResultLink, LinkResultRow } from "./agency-link";

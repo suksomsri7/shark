@@ -111,6 +111,8 @@ export function linkCommissionBucket(status: string, effectiveSatang: number): "
   return null;
 }
 export const isLinkLiveStatus = (s: string): boolean => (LINK_LIVE_STATUSES as readonly string[]).includes(s);
+/** TRIPS A1.8b รอบแก้ ▸ แถวที่ตาราง/CSV ผลของลิงก์แสดง = การจองที่มีผล + ยกเลิกแล้ว (ชุดเดียวกับไทล์ · มติรอบ 6 ข้อ 5) — ถือที่/หมดเวลาถือ/รอร้านยืนยัน ไม่แสดง ◂ */
+export const linkResultRowShown = (s: string): boolean => isLinkLiveStatus(s) || s === "CANCELLED";
 
 // ═══════════════ CSV ต่อการจอง (OE-8 · ไม่มีข้อมูลผู้จอง) ═══════════════
 export type LinkResultCsvRow = { code: string; travelDate: string; saleSatang: number; discountSatang: number; effectiveCommissionSatang: number; status: string; linkCode: string };

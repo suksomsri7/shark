@@ -51,7 +51,7 @@ export default function AgentLinksResults({ vm, unitSlug, csv }: { vm: AgentLink
     return l.scope.kind === "SHOP" ? t("agentLinks.scope.shop") : l.scope.kind === "UNIT" ? (l.scope.unitName ?? "") : ((en ? (l.scope.productTitleEn ?? l.scope.productTitleTh) : l.scope.productTitleTh) ?? l.scope.productSlug ?? "");
   };
   const noteText = (x: AgentLinkResultRowVM) =>
-    !x.note ? null : x.note.kind === "KEPT" ? t("agentLinks.res.cancelKept", { pct: x.note.pct }) : x.note.kind === "REFUND_FULL" ? t("agentLinks.res.cancelRefundFull") : x.note.kind === "UNPAID" ? t("agentLinks.res.cancelUnpaid") : t("agentLinks.res.noShowPaid");
+    !x.note ? null : x.note.kind === "KEPT" ? t("agentLinks.res.cancelKept", { pct: x.note.pct }) : x.note.kind === "KEPT_NO_COMM" ? t("agentLinks.res.cancelKeptNoComm", { pct: x.note.pct }) /* TRIPS A1.8b รอบแก้ ▸ ข้อ 4 ◂ */ : x.note.kind === "REFUND_FULL" ? t("agentLinks.res.cancelRefundFull") : x.note.kind === "UNPAID" ? t("agentLinks.res.cancelUnpaid") : t("agentLinks.res.noShowPaid");
   const statusText = (s: string) => t(`bookings.status.${["HOLD", "PENDING", "CONFIRMED", "PART_PAID", "PAID", "EXPIRED", "CANCELLED", "TRAVELLED", "NO_SHOW"].includes(s) ? s : "unknown"}`);
   const doCsv = async () => {
     if (csvBusy) return;
@@ -274,7 +274,10 @@ export default function AgentLinksResults({ vm, unitSlug, csv }: { vm: AgentLink
             </li>
           ))}
         </ul>
-        <p className="text-[13px] text-[color:var(--color-muted)]">{t("agentLinks.res.footnote")}</p>
+        {/* TRIPS A1.8b รอบแก้ ▸ มติรอบ 6 ข้อ 4: หมายเหตุตามแถวที่มีจริง (ไม่เขียนตายตัว) ◂ */}
+        <p data-testid="trips-agent-links-results-footnote" className="text-[13px] text-[color:var(--color-muted)]">
+          {[t("agentLinks.res.footnote"), r.footnote.cancelKeptComm ? t("agentLinks.res.footKept") : null, r.footnote.cancelNoComm ? t("agentLinks.res.footNoComm") : null].filter(Boolean).join(" · ")}
+        </p>
       </div>
     </section>
   );

@@ -499,7 +499,15 @@ function leadVM(b: Built): ReportLeadVM {
   }
   return { buckets, medianDays: medianOf(days), counted: days.length, excludedImport, excludedNegative };
 }
-function channelsVM(b: Built, totalSales: number): ReportChannelsVM {
+/** TRIPS A1.8b รอบแก้ ▸ ร้านเคยมีลิงก์ขายของเอเจนซี่ไหม (อ่านอย่างเดียว · คิวรีเดียว) ◂ */
+async function shopHasAgentLinks(g: TripsUnitGate): Promise<boolean> {
+  try {
+    return (await g.db.$queryRaw<{ x: number }[]>`SELECT 1 AS "x" FROM "AgentLink" WHERE "tenantId" = ${g.tenantId} LIMIT 1`).length > 0;
+  } catch {
+    return false;
+  }
+}
+function channelsVM(b: Built, totalSales: number, shopHasLinks = false): ReportChannelsVM {
   const by = new Map<string, BookingMoney[]>();
   const link = new Map<string, BookingMoney[]>(); // TRIPS A1.8b ▸ m-6: linkId ≠ null ⇒ แถวแยก (ไม่นับซ้ำในกลุ่มเดิม) ◂
   for (const x of bookingsOf(b)) if (x.m.counted === "LIVE" || x.m.counted === "CANCELLED") pushTo(x.b.linkId ? link : by, x.b.channel, x.m);
@@ -513,10 +521,11 @@ function channelsVM(b: Built, totalSales: number): ReportChannelsVM {
     const chs = [...by.keys()].filter((c) => channelGroupOf(c) === group).sort((a, z2) => sellRank(a) - sellRank(z2) || a.localeCompare(z2));
     return { group, ...sumOf(chs.flatMap((c) => by.get(c) ?? [])), channels: chs.map((channel) => ({ channel, ...sumOf(by.get(channel) ?? []) })) };
   });
-  if (link.size) {
+  // TRIPS A1.8b รอบแก้ ▸ มติรอบ 6 ข้อ 7 (m-8): กลุ่ม LINK แสดงเสมอเมื่อร้านเคยมีลิงก์เอเจนซี่ (เป็น 0 ได้ · ไม่โผล่ ๆ หาย ๆ ตามช่วง) · วางต่อจาก DIRECT ◂
+  if (link.size || shopHasLinks) {
     const chs = [...link.keys()].sort((a, z2) => sellRank(a) - sellRank(z2) || a.localeCompare(z2));
     const movedFrom = GROUP_KEYS.filter((g) => chs.some((c) => channelGroupOf(c) === g));
-    groups.splice(1, 0, { group: "LINK", movedFrom, ...sumOf(chs.flatMap((c) => link.get(c) ?? [])), channels: chs.map((channel) => ({ channel, ...sumOf(link.get(channel) ?? []) })) });
+    groups.splice(Math.max(0, groups.findIndex((g) => g.group === "DIRECT")) + 1, 0, { group: "LINK", movedFrom, ...sumOf(chs.flatMap((c) => link.get(c) ?? [])), channels: chs.map((channel) => ({ channel, ...sumOf(link.get(channel) ?? []) })) });
   }
   return { groups };
 }
@@ -590,7 +599,7 @@ export async function loadTripReportVM(ctx: TripsScreenCtx, input: unknown, opts
       periods: f.tab === "sales" ? periodsVM(b) : null,
       load: f.tab === "load" ? loadVM(b) : null,
       lead: f.tab === "lead" ? leadVM(b) : null,
-      channelsTab: f.tab === "channel" ? channelsVM(b, totals.salesSatang) : null,
+      channelsTab: f.tab === "channel" ? channelsVM(b, totals.salesSatang, await shopHasAgentLinks(e.g)) : null,
       departures: rows ? { rows: rows.slice((page - 1) * REPORT_PAGE_SIZE, page * REPORT_PAGE_SIZE), page, pageCount, total: rows.length, pageSize: REPORT_PAGE_SIZE } : null,
       warnings: warningsOf(b),
     },

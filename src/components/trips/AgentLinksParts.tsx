@@ -1,7 +1,7 @@
 "use client";
 // TRIPS A1.8b ▸ ชิ้นส่วนร่วมของจอ "ลิงก์ขายของเอเจนซี่" (ภาพ 04b): ค่าคลาส · ตัวจัดวัน (เขตเวลาร้าน · ชื่อเดือน/ปีจาก trips.dates) · ปุ่มคัดลอก · กล่องแจ้ง · ป้ายสถานะ
 //   🔴 แสดงผลเท่านั้น · สีจากโทเคนของแอป · ปุ่ม ≥ 44 px · ไม่คิดเงิน (ยอดทุกตัวจาก VM)
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import type { AgentLinkStatus, AgentLinkScopeVM } from "@/lib/modules/agency/links-vm";
 import { BTN, BTN_PRIMARY } from "./ProductsScreenParts";
@@ -148,4 +148,47 @@ export function UrlText({ url }: { url: string }) {
       ))}
     </>
   );
+}
+
+/**
+ * TRIPS A1.8b รอบแก้ ▸ มติรอบ 6 ข้อ 7 (m-5): กล่องโต้ตอบ — กักโฟกัสในกล่อง (Tab/Shift+Tab วน) · Esc ปิดเฉพาะเมื่อไม่ busy ·
+ * ปิดแล้วคืนโฟกัสให้ปุ่มที่เปิด (ถ้ายังอยู่ในหน้า) ◂
+ */
+export function useDialogFocus(box: RefObject<HTMLElement | null>, o: { busy: boolean; onClose: () => void }) {
+  const busy = useRef(o.busy);
+  const close = useRef(o.onClose);
+  useEffect(() => {
+    busy.current = o.busy;
+    close.current = o.onClose;
+  });
+  useEffect(() => {
+    const opener = typeof document !== "undefined" && document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const SEL = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+    const focusables = () => (box.current ? [...box.current.querySelectorAll<HTMLElement>(SEL)].filter((e) => e.offsetParent !== null || e === document.activeElement) : []);
+    if (box.current && !box.current.contains(document.activeElement)) (box.current.querySelector<HTMLElement>("[data-autofocus]") ?? focusables()[0])?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        if (!busy.current) close.current();
+        return;
+      }
+      if (e.key !== "Tab" || !box.current) return;
+      const f = focusables();
+      if (!f.length) return;
+      const first = f[0]!, last = f[f.length - 1]!;
+      const inside = box.current.contains(document.activeElement);
+      if (e.shiftKey && (document.activeElement === first || !inside)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (document.activeElement === last || !inside)) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      if (opener && opener.isConnected) opener.focus();
+    };
+  }, [box]);
 }

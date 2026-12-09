@@ -14,6 +14,7 @@ import {
   agentLinkUsable,
   effectiveLinkCommission,
   isLinkLiveStatus,
+  linkResultRowShown,
   linkCommissionBucket,
   linkCommissionRowOf,
   linkResultsCsv,
@@ -122,6 +123,18 @@ export async function attributedAgentOf(booking: { tenantId: string; agentAccoun
   if (typeof booking.linkId !== "string" || !ID_RE.test(booking.linkId)) return null;
   const rows = await dbOf(booking.tenantId).$queryRaw<{ agentAccountId: string }[]>`SELECT "agentAccountId" FROM "AgentLink" WHERE "id" = ${booking.linkId} AND "tenantId" = ${booking.tenantId}`;
   return rows[0]?.agentAccountId ?? null;
+}
+
+/** TRIPS A1.8b รอบแก้ ▸ มติรอบ 6 ข้อ 7 (m-7): attributedAgentOf แบบกลุ่ม — กติกาเดียวกัน (agentAccountId ก่อน · ไม่มี ⇒ บัญชีของลิงก์) · คิวรีเดียว · คืน bookingId → agentAccountId|null ◂ */
+export async function attributedAgentsOf(tenantId: string, rows: readonly { id: string; agentAccountId: string | null; linkId: string | null }[]): Promise<Map<string, string | null>> {
+  const out = new Map<string, string | null>();
+  if (typeof tenantId !== "string" || !ID_RE.test(tenantId)) return out;
+  const linkIds = [...new Set(rows.filter((r) => !r.agentAccountId && typeof r.linkId === "string" && ID_RE.test(r.linkId)).map((r) => r.linkId as string))];
+  const accOf = new Map(
+    linkIds.length ? (await dbOf(tenantId).$queryRaw<{ id: string; agentAccountId: string }[]>`SELECT "id", "agentAccountId" FROM "AgentLink" WHERE "id" = ANY(${linkIds}::text[]) AND "tenantId" = ${tenantId}`).map((r) => [r.id, r.agentAccountId] as const) : [],
+  );
+  for (const r of rows) out.set(r.id, r.agentAccountId ? r.agentAccountId : r.linkId ? (accOf.get(r.linkId) ?? null) : null);
+  return out;
 }
 
 // ═══════════════ TRIPS A1.8b ▸ ป้ายเอเจนซี่ของหน้าจองสาธารณะ (มติรอบ 5 · D2 D10) ◂ ═══════════════
@@ -273,12 +286,12 @@ export async function linkResults(ctx: LinkResultsCtx, q: LinkResultsQuery, _opt
   }
 }
 /** CSV ต่อการจอง (OE-8 · สตางค์จำนวนเต็ม) ของช่วงเดียวกับ linkResults */
-export async function exportLinkResultsCsv(ctx: LinkResultsCtx, q: LinkResultsQuery, _opts?: { now?: Date }): Promise<{ ok: true; csv: string; filename: string } | Fail> {
+export async function exportLinkResultsCsv(ctx: LinkResultsCtx, q: LinkResultsQuery, opts?: { now?: Date; shownOnly?: boolean /* TRIPS A1.8b รอบแก้ ▸ เฉพาะแถวที่จอแสดง (linkResultRowShown) · ไม่ส่ง = ทุกแถวเหมือนเดิม ◂ */ }): Promise<{ ok: true; csv: string; filename: string } | Fail> {
   try {
     const r = await loadResults(ctx, q);
     if (!r.ok) return r;
     const codeOf = new Map(r.links.map((l) => [l.linkId, l.code]));
-    const rows: LinkResultCsvRow[] = r.rows.map((x) => ({ code: x.code, travelDate: x.travelDate, saleSatang: x.saleSatang, discountSatang: x.discountSatang, effectiveCommissionSatang: x.effectiveCommissionSatang, status: x.status, linkCode: codeOf.get(x.linkId) ?? "" }));
+    const rows: LinkResultCsvRow[] = r.rows.filter((x) => opts?.shownOnly !== true || linkResultRowShown(x.status)).map((x) => ({ code: x.code, travelDate: x.travelDate, saleSatang: x.saleSatang, discountSatang: x.discountSatang, effectiveCommissionSatang: x.effectiveCommissionSatang, status: x.status, linkCode: codeOf.get(x.linkId) ?? "" }));
     const p = QUERY.safeParse(q);
     const span = p.success ? `${p.data.from}_${p.data.to}` : "range";
     return { ok: true, csv: linkResultsCsv(rows), filename: `agent-link-results_${span}.csv` };

@@ -11,7 +11,7 @@
 // SQL ดิบ (อ่านอย่างเดียว): ข้อความคำสั่งประกอบจากค่าคงที่ในไฟล์นี้เท่านั้น · ค่าจากผู้ใช้ทุกตัวผูกเป็นพารามิเตอร์ ($n) ไม่ต่อสตริง
 // ─────────────────────────────────────────────────────────────
 import { agentHoldsCustomerMoney } from "./agency-collect-core"; // TRIPS A1.5a3b r2 m-4 ◂
-import { attributedAgentOf } from "./agency-link"; // TRIPS A1.8b ▸ m-6 ◂
+import { attributedAgentsOf } from "./agency-link"; // TRIPS A1.8b ▸ m-6 · รอบแก้: แบบกลุ่ม ◂
 import { z } from "zod";
 import { tenantDb } from "@/lib/core/db";
 import type { SellChannel, SellCtx } from "@/lib/core/sellable";
@@ -398,8 +398,7 @@ async function buildRows(g: TripsUnitGate, unit: BookingUnitVM, now: Date, base:
   const extraOf = new Map(extras.map((e) => [e.id, e]));
   const nameOf = new Map(briefs.map((p) => [p.id, p.name]));
   // TRIPS A1.8b ▸ m-6: เอเจนซี่ของการจองผ่านลิงก์ ผ่านตัวอ่านเดียว attributedAgentOf (ร้านเห็นชื่อเสมอ — ไม่ใช่หน้าลูกค้า) ◂
-  const linkAgentOf = new Map<string, string | null>();
-  for (const b of base) if (b.linkId) linkAgentOf.set(b.id, await attributedAgentOf({ tenantId: g.tenantId, agentAccountId: b.agentAccountId, linkId: b.linkId }));
+  const linkAgentOf = await attributedAgentsOf(g.tenantId, base.filter((b) => b.linkId)); // รอบแก้ ▸ คิวรีเดียว (m-7) ◂
   const linkAccIds = [...new Set([...linkAgentOf.values()].filter((x): x is string => typeof x === "string"))];
   const linkAccName = new Map(
     linkAccIds.length ? (await g.db.agentAccount.findMany({ where: { tenantId: g.tenantId, id: { in: linkAccIds } }, select: { id: true, legalName: true } })).map((a) => [a.id, a.legalName] as const) : [],

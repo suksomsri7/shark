@@ -476,7 +476,8 @@ const joinText = (a: BookText, b: BookText | null): BookText => (b && b.text ? {
  * บรรทัดที่ลูกค้าเห็น: ป้ายตามภาษาจากแคตตาล็อก (ประเภทคน/รายการเสริม/โซน) · ยอดของบรรทัด = ยอดของบริการตรงตัว
  * ร้านคิดภาษีเพิ่ม (payable > gross − discount) ⇒ บรรทัด VAT เดียว = payable − Σ บรรทัด (ที่เดียว · มติ R12 R16) · ผลรวมไม่ตรงด้วยเหตุอื่น ⇒ null (ไม่ปั้นเลข)
  */
-function lineVMs(items: PricedLike[], totals: TotalsLike, cat: BookCatalog, agentLabel: BookText | null = null): { lines: BookLineVM[]; seats: number; added: boolean } | null {
+// TRIPS A1.8b รอบแก้ ▸ มติรอบ 6 ข้อ 6: แยกบรรทัดส่วนลด (`split`) เฉพาะการจอง/ใบเสนอราคาผ่านลิงก์ — การจองพอร์ทัล A1.5 แสดงบรรทัดสุทธิแบบเดิมทุกตัวอักษร ◂
+function lineVMs(items: PricedLike[], totals: TotalsLike, cat: BookCatalog, agent: { split: boolean; label: BookText | null } = { split: false, label: null }): { lines: BookLineVM[]; seats: number; added: boolean } | null {
   const lines: BookLineVM[] = [];
   let sum = 0;
   let seats = 0;
@@ -498,12 +499,14 @@ function lineVMs(items: PricedLike[], totals: TotalsLike, cat: BookCatalog, agen
       const z = cat.zones.find((x) => x.id === zoneId);
       label = z ? z.name : { text: null, fallback: false };
     }
-    lines.push({ kind: it.kind, label, qty: it.qty, unitSatang: it.unitMinor, amountSatang: it.amountSatang + it.agentDiscountSatang, passThrough: it.passThrough });
+    lines.push({ kind: it.kind, label, qty: it.qty, unitSatang: it.unitMinor, amountSatang: it.amountSatang + (agent.split ? it.agentDiscountSatang : 0), passThrough: it.passThrough });
     sum += it.amountSatang;
     agentDisc += it.agentDiscountSatang;
   }
-  if (totals.agentDiscountSatang !== undefined && totals.agentDiscountSatang !== agentDisc) return null; // บรรทัดกับยอดรวมไม่ตรงกัน ⇒ ไม่แสดงสรุป (ไม่ปั้นเลข)
-  if (agentDisc > 0) lines.push({ kind: "AGENT_DISCOUNT", label: agentLabel ?? { text: null, fallback: false }, qty: 1, unitSatang: -agentDisc, amountSatang: -agentDisc, passThrough: false });
+  if (agent.split) {
+    if (totals.agentDiscountSatang !== undefined && totals.agentDiscountSatang !== agentDisc) return null; // บรรทัดกับยอดรวมไม่ตรงกัน ⇒ ไม่แสดงสรุป (ไม่ปั้นเลข)
+    if (agentDisc > 0) lines.push({ kind: "AGENT_DISCOUNT", label: agent.label ?? { text: null, fallback: false }, qty: 1, unitSatang: -agentDisc, amountSatang: -agentDisc, passThrough: false });
+  }
   const added = totals.vatSatang > 0 && totals.payableSatang > totals.grossSatang - totals.discountSatang - (totals.agentDiscountSatang ?? 0); // TRIPS A1.8a ▸ ส่วนลดจากคอมฯ ◂
   const diff = totals.payableSatang - sum;
   if (diff !== 0) {
@@ -634,7 +637,7 @@ async function summaryOf(ctx: QuoteCtx, line: LineReq, cat: BookCatalog, meta: {
   if (v.currency !== "THB") return fail("UNAVAILABLE");
   // TRIPS A1.8b ▸ ป้ายบรรทัดส่วนลด: ชื่อเอเจนซี่เฉพาะเมื่อลิงก์ตั้งแสดงชื่อ (D2: ไม่แสดง ⇒ "ส่วนลดพิเศษ") — อ่านจากลิงก์ที่เซิร์ฟเวอร์ผูกเอง ◂
   const brand = linkId && v.totals.agentDiscountSatang > 0 ? await linkBrandOf(meta.tenantId, linkId) : null;
-  const built = lineVMs(pricedOf(v.items) ?? [], v.totals, cat, brand?.name ? { text: brand.name, fallback: false } : null);
+  const built = lineVMs(pricedOf(v.items) ?? [], v.totals, cat, { split: linkId !== null, label: brand?.name ? { text: brand.name, fallback: false } : null });
   const hm = await holdMinutesOf(meta.tenantId, line.unitId, line.productId, line.slotId, ctx.now);
   if (!built || hm === null) return fail("UNAVAILABLE");
   return {
@@ -1118,7 +1121,7 @@ export async function openBookReservation(input: { shop: unknown; token: unknown
     if (!dep || !items || !totals || !state || snap?.currency !== "THB") return fail("UNAVAILABLE");
     const cat = await loadBookCatalog({ tenantId: o.shop.tenantId, unitId: unit.id, productId: dep.productId }, locale);
     const link = await bookingLinkBrandOf(o.shop.tenantId, row.bookingId); // TRIPS A1.8b ▸ D10: การจองผ่านลิงก์ (ชื่อเฉพาะเมื่อ showBrand) ◂
-    const built = lineVMs(items, totals, cat, link?.name ? { text: link.name, fallback: false } : null);
+    const built = lineVMs(items, totals, cat, { split: link !== null, label: link?.name ? { text: link.name, fallback: false } : null });
     if (!built) return fail("UNAVAILABLE");
     const ladder = Array.isArray(snap.cancelLadder)
       ? snap.cancelLadder.flatMap((s) => (isRec(s) && isInt(s.daysBefore) && isInt(s.refundBp) ? [{ daysBefore: s.daysBefore, refundBp: s.refundBp }] : []))

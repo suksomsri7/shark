@@ -4,13 +4,13 @@
 //   🔴 แสดงผลจาก VM เท่านั้น · ปุ่มสร้าง/เพิกถอนมีเมื่อ VM.canManage และหน้าให้ action (สิทธิ์ตรวจซ้ำที่บริการ) · D7: เพิกถอนได้เมื่อยังไม่เพิกถอนและยังไม่หมดอายุ
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import type { AgentLinkRowVM, AgentLinksVM } from "@/lib/modules/agency/links-vm";
 import type { AgentLinkActionResult } from "@/lib/modules/agency/link-actions";
 import AgentLinksForm from "./AgentLinksForm";
 import AgentLinksResults from "./AgentLinksResults";
-import { AL_BTN, AL_BTN_DANGER, AL_BTN_PRIMARY, AL_CARD, AL_H2, AL_MONO, AL_SEG, AL_SEG_OFF, AL_SEG_ON, AL_SELECT, AL_SUB, AL_TD, AL_TH, AlError, AlNote, StatusPill, UrlText, useAlDates, useCopy, useScopeText } from "./AgentLinksParts";
+import { AL_BTN, AL_BTN_DANGER, AL_BTN_PRIMARY, AL_CARD, AL_H2, AL_MONO, AL_SEG, AL_SEG_OFF, AL_SEG_ON, AL_SELECT, AL_SUB, AL_TD, AL_TH, AlError, AlNote, StatusPill, UrlText, useAlDates, useCopy, useDialogFocus, useScopeText } from "./AgentLinksParts";
 
 export type AgentLinkActions = { create: (input: unknown) => Promise<AgentLinkActionResult>; revoke: (input: unknown) => Promise<AgentLinkActionResult> } | null;
 export type AgentLinkCsv = (input: unknown) => Promise<{ ok: true; csv: string; filename: string } | { ok: false; code: string }>;
@@ -27,6 +27,19 @@ function SubNav() {
         <span className="inline-flex min-h-8 items-center rounded-full border border-[color:var(--color-line)] px-3 text-sm text-[color:var(--color-muted)]">{t("nav.soon")}</span>
       </span>
     </nav>
+  );
+}
+
+/** TRIPS A1.8b รอบแก้ ▸ มติรอบ 6 ข้อ 7: กล่องยืนยันเพิกถอน — กักโฟกัส · Esc/คลิกฉากหลังไม่ทำงานระหว่างส่ง · ปิดแล้วโฟกัสกลับปุ่มที่เปิด ◂ */
+function RevokeDialog({ busy, onClose, children }: { busy: boolean; onClose: () => void; children: ReactNode }) {
+  const box = useRef<HTMLDivElement | null>(null);
+  useDialogFocus(box, { busy, onClose });
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="presentation" onClick={() => !busy && onClose()}>
+      <div ref={box} data-testid="trips-agent-link-revoke-dialog" role="dialog" aria-modal="true" aria-labelledby="al-revoke-title" className="flex w-full max-w-md flex-col gap-3 rounded-2xl bg-[color:var(--color-surface)] p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
+        {children}
+      </div>
+    </div>
   );
 }
 
@@ -51,10 +64,10 @@ export default function AgentLinks({ vm, unitSlug, actions, csv }: { vm: AgentLi
   const linkAgents = [...new Map(vm.links.map((l) => [l.agentId, l.agentName])).entries()];
   const base = `/app/u/${unitSlug}/trips/agents/links`;
   const resultsHref = (l: AgentLinkRowVM) => `${base}?ra=${encodeURIComponent(l.agentId)}&rl=${encodeURIComponent(l.id)}${vm.results ? `&rr=${vm.results.range}` : ""}#results`;
-  const canRevoke = (l: AgentLinkRowVM) => canManage && (l.status === "ACTIVE" || l.status === "SUSPENDED");
+  const canRevoke = (l: AgentLinkRowVM) => canManage && l.canRevoke; // TRIPS A1.8b รอบแก้ ▸ มติรอบ 6 ข้อ 2 + D7: ค่าจาก VM (หน่วยของลิงก์ · หมดอายุ) ◂
   const canCopy = (l: AgentLinkRowVM) => l.url !== null && l.status === "ACTIVE";
   const agentLine = (l: AgentLinkRowVM) => (l.net ? t("agentLinks.agentLineNet", { code: l.agentCode }) : l.ratePct ? t("agentLinks.agentLine", { code: l.agentCode, pct: l.ratePct }) : t("agentLinks.agentLineCode", { code: l.agentCode }));
-  const discountOf = (l: AgentLinkRowVM) => (l.discountPct ? t("agentLinks.pct", { pct: l.discountPct }) : "—");
+  const discountOf = (l: AgentLinkRowVM) => (l.discountPct ? (l.discountOff ? t("agentLinks.discountOff", { pct: l.discountPct }) : t("agentLinks.pct", { pct: l.discountPct })) : "—"); // TRIPS A1.8b รอบแก้ ▸ ร้านปิด A24 ⇒ "ส่วนลดปิดอยู่" ◂
   const createdLine = (l: AgentLinkRowVM) => (l.createdBy ? t("agentLinks.created", { date: D.date(l.createdAt), name: l.createdBy }) : t("agentLinks.createdNoName", { date: D.date(l.createdAt) }));
   const revokedLine = (l: AgentLinkRowVM) => (l.revokedBy ? t("agentLinks.revokedBy", { date: D.date(l.revokedAt), name: l.revokedBy }) : t("agentLinks.revokedNoName", { date: D.date(l.revokedAt) }));
   const statusHelp = (l: AgentLinkRowVM) =>
@@ -293,7 +306,7 @@ export default function AgentLinks({ vm, unitSlug, actions, csv }: { vm: AgentLi
                           <>
                             <dt className="text-[color:var(--color-muted)]">{t("agentLinks.card.discount")}</dt>
                             <dd>
-                              {[l.discountPct ? t("agentLinks.pct", { pct: l.discountPct }) : t("agentLinks.noDiscount"), l.status === "ACTIVE" ? (l.showBrand ? t("agentLinks.brandOn") : t("agentLinks.brandOff")) : null].filter(Boolean).join(" · ")}
+                              {[l.discountPct ? discountOf(l) : t("agentLinks.noDiscount"), l.status === "ACTIVE" ? (l.showBrand ? t("agentLinks.brandOn") : t("agentLinks.brandOff")) : null].filter(Boolean).join(" · ")}
                             </dd>
                           </>
                         ) : null}
@@ -324,19 +337,7 @@ export default function AgentLinks({ vm, unitSlug, actions, csv }: { vm: AgentLi
 
       {formOpen && actions ? <AgentLinksForm vm={vm} create={actions.create} onClose={() => setFormOpen(false)} onCreated={() => router.refresh()} /> : null}
 
-      {revoking ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="presentation" onClick={() => !busy && setRevoking(null)}>
-          <div
-            data-testid="trips-agent-link-revoke-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="al-revoke-title"
-            className="flex w-full max-w-md flex-col gap-3 rounded-2xl bg-[color:var(--color-surface)] p-5 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-            onKeyDown={(e) => {
-              if (e.key === "Escape" && !busy) setRevoking(null);
-            }}
-          >
+      {revoking ? <RevokeDialog busy={busy} onClose={() => setRevoking(null)}>
             <h2 id="al-revoke-title" className={AL_H2}>
               {t("agentLinks.revokeDlg.title")}
             </h2>
@@ -354,16 +355,14 @@ export default function AgentLinks({ vm, unitSlug, actions, csv }: { vm: AgentLi
             </ul>
             <AlError text={revokeErr} testid="trips-agent-link-revoke-error" />
             <div className="flex flex-wrap justify-end gap-2">
-              <button type="button" autoFocus className={AL_BTN} disabled={busy} onClick={() => setRevoking(null)}>
+              <button type="button" data-autofocus className={AL_BTN} disabled={busy} onClick={() => setRevoking(null)}>
                 {t("agentLinks.revokeDlg.cancel")}
               </button>
               <button type="button" data-testid="trips-agent-link-revoke-confirm" disabled={busy} className={`${AL_BTN_PRIMARY} bg-[color:var(--color-danger)]`} onClick={doRevoke}>
                 {t("agentLinks.revokeDlg.confirm")}
               </button>
             </div>
-          </div>
-        </div>
-      ) : null}
+      </RevokeDialog> : null}
     </div>
   );
 }

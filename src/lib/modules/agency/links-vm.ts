@@ -8,7 +8,8 @@
 import { z } from "zod";
 import { resolveSettingsMany, type ScopeRefs } from "@/lib/core/settings";
 import { AGENCY_ID_RE } from "./accounts-core";
-import { AGENT_ACCOUNT_LINKABLE, AGENT_LINK_SELECT, agentHasNetRates, agentLinkGateOf, type AgentLinkFail, type AgentLinkGate } from "./links";
+import { tenantDb } from "@/lib/core/db";
+import { AGENT_ACCOUNT_LINKABLE, AGENT_LINK_SELECT, agentLinkGateOf, linkUnitOf, type AgentLinkFail, type AgentLinkGate } from "./links";
 
 type TripsMod = typeof import("@/lib/modules/trips");
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -37,6 +38,12 @@ export type AgentLinkRowVM = {
   createdBy: string | null;
   revokedAt: string | null;
   revokedBy: string | null;
+  /** TRIPS A1.8b รอบแก้ ▸ หมดอายุแล้ว (คงสถานะที่แสดงตามลำดับ 04b · D7 ไม่มีปุ่มเพิกถอนทุกกรณี) ◂ */
+  expired: boolean;
+  /** TRIPS A1.8b รอบแก้ ▸ มติรอบ 6 ข้อ 2: canManage ∧ ยังไม่เพิกถอน ∧ ยังไม่หมดอายุ ∧ (ไม่ถูกจำกัดหน่วย ∨ หน่วยของลิงก์ ∈ หน่วยที่ดูแล) — กติกาเดียวกับบริการ ◂ */
+  canRevoke: boolean;
+  /** TRIPS A1.8b รอบแก้ ▸ ลิงก์ตั้งส่วนลดไว้แต่ร้านปิด A24 (ของหน่วยนี้) ⇒ "ส่วนลดปิดอยู่" ◂ */
+  discountOff: boolean;
 };
 export type AgentOptionVM = {
   id: string;
@@ -49,6 +56,8 @@ export type AgentOptionVM = {
   linkable: boolean;
   cap: { enabled: boolean; capPct: number };
   expiryDays: number;
+  /** TRIPS A1.8b รอบแก้ ▸ ค่าตั้งของลิงก์ "ทั้งร้าน" = หน่วยอ้างอิงเดียวกับบริการ (หน่วยแรกที่บัญชีรับ → หน่วยทัวร์แรกของร้าน) — เพดานในฟอร์ม = เพดานที่บริการใช้จริง ◂ */
+  shop: { cap: { enabled: boolean; capPct: number }; expiryDays: number };
   sales: { id: string; name: string }[];
 };
 export type AgentLinkResultsRange = "prev" | "this" | "next";
@@ -62,7 +71,7 @@ export type AgentLinkResultRowVM = {
   status: string;
   bucket: "DUE" | "AWAITING" | "NONE";
   /** คำอธิบายใต้สถานะ: ยกเลิก (ร้านเก็บไว้ % / คืนเต็ม / ยังไม่จ่าย) · ไม่มาตามนัดจ่ายครบ */
-  note: { kind: "KEPT"; pct: number } | { kind: "REFUND_FULL" | "UNPAID" | "PAID_FULL" } | null;
+  note: { kind: "KEPT" | "KEPT_NO_COMM"; pct: number } | { kind: "REFUND_FULL" | "UNPAID" | "PAID_FULL" } | null;
 };
 export type AgentLinkResultsVM = {
   agentId: string;
@@ -73,6 +82,8 @@ export type AgentLinkResultsVM = {
   links: { linkId: string; code: string; views: number; bookings: number; pax: number; discountSatang: number; dueSatang: number; awaitingSatang: number }[];
   totals: { views: number; bookings: number; pax: number; discountSatang: number; dueSatang: number; dueBookings: number; awaitingSatang: number };
   rows: AgentLinkResultRowVM[];
+  /** TRIPS A1.8b รอบแก้ ▸ มติรอบ 6 ข้อ 4: หมายเหตุท้ายตารางตามแถวที่มีจริง — ยกเลิกแล้วค่าคอมฯ ยังมีผลตามส่วน / ยกเลิกแล้วร้านดึงค่าคอมฯ คืน ◂ */
+  footnote: { cancelKeptComm: boolean; cancelNoComm: boolean };
   /** ใบแจ้งยอดเครดิตล่าสุดของเอเจนซี่ (A1.6 · ผู้มีสิทธิ์ดูสมุดเอเจนซี่เท่านั้น) · ไม่มี ⇒ null */
   statement: { code: string; outstandingSatang: number } | null;
 };
@@ -139,17 +150,24 @@ export function resultNoteOf(r: { status: string; baseSatang: number; receivedNo
   if (r.status === "CANCELLED") {
     if (r.receivedNonPtSatang === 0) return { kind: "UNPAID" };
     if (kept === 0) return { kind: "REFUND_FULL" };
-    return { kind: "KEPT", pct: r.baseSatang > 0 ? Math.round((kept * 100) / r.baseSatang) : 0 };
+    // TRIPS A1.8b รอบแก้ ▸ มติรอบ 6 ข้อ 4: ข้อความตามค่าคอมฯ ที่มีผลจริง — ร้านตั้งดึงคอมฯ คืนเมื่อยกเลิก (คอมฯ มีผล 0) ⇒ "ไม่มีค่าคอมฯ" ไม่ใช่ "ยังมีผลตามส่วน" ◂
+    return { kind: r.effectiveCommissionSatang > 0 ? "KEPT" : "KEPT_NO_COMM", pct: r.baseSatang > 0 ? Math.round((kept * 100) / r.baseSatang) : 0 };
   }
   if (r.status === "NO_SHOW" && r.baseSatang > 0 && kept >= r.baseSatang) return { kind: "PAID_FULL" };
   return null;
 }
 
 type Acc = { id: string; code: string; legalName: string; status: string; tierId: string | null; unitIds: string[]; identityId: string | null };
-async function accountFacts(g: AgentLinkGate, accs: Acc[], unitId: string, productIds: string[], now: Date): Promise<Map<string, Omit<AgentOptionVM, "id" | "name" | "code" | "status" | "linkable">>> {
-  const out = new Map<string, Omit<AgentOptionVM, "id" | "name" | "code" | "status" | "linkable">>();
+type Facts = Omit<AgentOptionVM, "id" | "name" | "code" | "status" | "linkable">;
+const capOf = (v: unknown): { enabled: boolean; capPct: number } => (isRec(v) && typeof v.capPct === "number" ? { enabled: v.enabled === true, capPct: v.capPct } : { enabled: false, capPct: 0 });
+const daysOf = (v: unknown): number => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : 365);
+async function accountFacts(g: AgentLinkGate, accs: Acc[], unitId: string, productIds: string[], now: Date): Promise<Map<string, Facts>> {
+  const out = new Map<string, Facts>();
   if (!accs.length) return out;
-  const refsList: ScopeRefs[] = accs.map((a) => ({ unitId, agentId: a.id, ...(a.tierId ? { agentTierId: a.tierId } : {}) }));
+  // TRIPS A1.8b รอบแก้ ▸ หน่วยอ้างอิงของลิงก์ทั้งร้าน = กติกาเดียวกับ createAgentLink (หน่วยแรกที่บัญชีรับ → หน่วยทัวร์แรกของร้าน) ◂
+  const firstUnit = (await g.db.businessUnit.findFirst({ where: { tenantId: g.tenantId, type: "TRIPS", status: "ACTIVE" }, select: { id: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }))?.id ?? unitId;
+  const refOf = (a: Acc, u: string): ScopeRefs => ({ unitId: u, agentId: a.id, ...(a.tierId ? { agentTierId: a.tierId } : {}) });
+  const refsList: ScopeRefs[] = accs.flatMap((a) => [refOf(a, unitId), refOf(a, a.unitIds[0] ?? firstUnit)]);
   const set = await resolveSettingsMany({ tenantId: g.tenantId }, ["agency.comm.discountFromCommission", "agency.link.defaultExpiryDays", "agency.tier.table", "agency.price.defaultModel"], refsList, now);
   const tiers = await g.db.agentTier.findMany({ where: { tenantId: g.tenantId }, select: { id: true, code: true } });
   const tierCode = new Map(tiers.map((t) => [t.id, t.code]));
@@ -161,6 +179,15 @@ async function accountFacts(g: AgentLinkGate, accs: Acc[], unitId: string, produ
         WHERE r."tenantId" = ${g.tenantId} AND c."status" = 'ACTIVE' AND r."active" AND r."mode" = 'COMMISSION_PCT' AND r."valueBp" IS NOT NULL AND r."productId" = ANY(${productIds}::text[])
           AND ((c."ownerKind" = 'AGENT' AND c."agentAccountId" = ANY(${ids}::text[])) OR (c."ownerKind" = 'TIER' AND c."tierId" = ANY(${tierIds}::text[])))`
     : [];
+  // TRIPS A1.8b รอบแก้ ▸ มติรอบ 6 ข้อ 7 (m-7): การ์ด NET/MARKUP ของทุกบัญชีในคิวรีเดียว (เงื่อนไขเดียวกับ hasNetRates ของบริการ · ไม่กรองทริป) ◂
+  const netOwners = new Set(
+    (
+      await g.db.$queryRaw<{ owner: string }[]>`
+        SELECT DISTINCT COALESCE(c."agentAccountId", c."tierId") AS "owner" FROM "AgentRate" r JOIN "AgentRateCard" c ON c."id" = r."rateCardId" AND c."tenantId" = r."tenantId"
+        WHERE r."tenantId" = ${g.tenantId} AND c."status" = 'ACTIVE' AND r."active" AND r."mode" IN ('NET', 'MARKUP')
+          AND ((c."ownerKind" = 'AGENT' AND c."agentAccountId" = ANY(${ids}::text[])) OR (c."ownerKind" = 'TIER' AND c."tierId" = ANY(${tierIds}::text[])))`
+    ).map((r) => r.owner),
+  );
   // พนักงานขายของเอเจนซี่ = สมาชิกบัญชีที่ใช้งานอยู่ (ตารางของร้าน) · ชื่อ/สถานะของผู้ใช้เอเจนซี่ผ่านทางเข้า entry.ts เท่านั้น (F17)
   const mem = await g.db.agentAccountMember.findMany({ where: { tenantId: g.tenantId, agentAccountId: { in: ids }, active: true }, select: { agentAccountId: true, agentUserId: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], take: 2000 });
   const entry = await import("./entry");
@@ -169,12 +196,10 @@ async function accountFacts(g: AgentLinkGate, accs: Acc[], unitId: string, produ
   const members = mem.filter((m) => usable.has(m.agentUserId)).map((m) => ({ agentAccountId: m.agentAccountId, id: m.agentUserId, name: names.get(m.agentUserId) ?? "" }));
   for (let k = 0; k < accs.length; k++) {
     const a = accs[k]!;
-    const s = set[k] ?? {};
-    const capV = s["agency.comm.discountFromCommission"]?.value;
-    const cap = isRec(capV) && typeof capV.capPct === "number" ? { enabled: capV.enabled === true, capPct: capV.capPct } : { enabled: false, capPct: 0 };
-    const exp = s["agency.link.defaultExpiryDays"]?.value;
+    const s = set[2 * k] ?? {};
+    const sh = set[2 * k + 1] ?? {};
     const model = s["agency.price.defaultModel"]?.value;
-    const net = model === "NET" || model === "MARKUP" || (await agentHasNetRates(g.db, g.tenantId, { id: a.id, tierId: a.tierId }, null));
+    const net = model === "NET" || model === "MARKUP" || netOwners.has(a.id) || (a.tierId !== null && netOwners.has(a.tierId));
     const own = [...new Set(pctRows.filter((r) => r.owner === a.id).map((r) => r.valueBp))];
     const tier = [...new Set(pctRows.filter((r) => a.tierId !== null && r.owner === a.tierId).map((r) => r.valueBp))];
     const table = s["agency.tier.table"]?.value;
@@ -182,9 +207,29 @@ async function accountFacts(g: AgentLinkGate, accs: Acc[], unitId: string, produ
     const row = isRec(table) && code ? table[code] : undefined;
     const tierPct = isRec(row) && typeof row.tourPct === "number" ? String(row.tourPct) : null;
     const ratePct = net ? null : own.length === 1 ? pctTextOfBp(own[0]!) : own.length === 0 && tier.length === 1 ? pctTextOfBp(tier[0]!) : own.length === 0 && tier.length === 0 ? tierPct : null;
-    out.set(a.id, { ratePct, net, cap, expiryDays: typeof exp === "number" && Number.isInteger(exp) && exp >= 0 ? exp : 365, sales: members.filter((m) => m.agentAccountId === a.id).map((m) => ({ id: m.id, name: m.name })) });
+    out.set(a.id, {
+      ratePct, net,
+      cap: capOf(s["agency.comm.discountFromCommission"]?.value), expiryDays: daysOf(s["agency.link.defaultExpiryDays"]?.value),
+      shop: { cap: capOf(sh["agency.comm.discountFromCommission"]?.value), expiryDays: daysOf(sh["agency.link.defaultExpiryDays"]?.value) },
+      sales: members.filter((m) => m.agentAccountId === a.id).map((m) => ({ id: m.id, name: m.name })),
+    });
   }
   return out;
+}
+
+/** TRIPS A1.8b รอบแก้ ▸ URL เต็มของลิงก์ (ต้นทางแอป + /book/<ร้าน>[/t/<ทริป>]?a=<รหัส>) — ตัวเดียวของจอและผลของ action สร้าง (มติรอบ 6 ข้อ 7) · ไม่มีต้นทาง ⇒ null ◂ */
+export function agentLinkUrlOf(origin: string, tenantSlug: string | null, productSlug: string | null, code: string): string | null {
+  if (!origin || !tenantSlug) return null;
+  return `${origin}/book/${encodeURIComponent(tenantSlug)}${productSlug ? `/t/${encodeURIComponent(productSlug)}` : ""}?a=${encodeURIComponent(code)}`;
+}
+/** URL ของลิงก์ที่เพิ่งสร้าง (action) — อ่าน slug ร้าน/ทริปของร้านนี้ */
+export async function agentLinkUrlFor(tenantId: string, link: { code: string; productId: string | null }): Promise<string | null> {
+  const origin = appOrigin();
+  if (!origin || !AGENCY_ID_RE.test(tenantId)) return null;
+  const db = tenantDb({ tenantId });
+  const t = (await db.$queryRaw<{ slug: string }[]>`SELECT "slug" FROM "Tenant" WHERE "id" = ${tenantId}`)[0]?.slug ?? null;
+  const p = link.productId ? ((await db.$queryRaw<{ slug: string }[]>`SELECT "slug" FROM "TripProduct" WHERE "id" = ${link.productId} AND "tenantId" = ${tenantId}`)[0]?.slug ?? null) : null;
+  return agentLinkUrlOf(origin, t, p, link.code);
 }
 
 /**
@@ -226,13 +271,28 @@ export async function loadAgentLinksVM(ctx: { tenantId: string; actorUserId: str
   const members = userIds.length ? await g.db.membership.findMany({ where: { tenantId: g.tenantId, userId: { in: userIds } }, select: { userId: true, user: { select: { name: true } } } }) : [];
   const userName = new Map(members.map((m) => [m.userId, m.user?.name ?? null]));
   const unitNames = new Map((await g.db.businessUnit.findMany({ where: { tenantId: g.tenantId }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
-  // ทริปของลิงก์ที่อยู่หน่วยอื่น (ลิงก์ทั้งร้านไม่มีทริป · ลิงก์ทริปของหน่วยนี้อยู่ใน products แล้ว)
-  const pathOf = (l: { productId: string | null; code: string }): string => {
-    const pr = l.productId ? prodOf.get(l.productId) : undefined;
-    const q = `?a=${encodeURIComponent(l.code)}`;
-    return `/book/${encodeURIComponent(tenant?.slug ?? "")}${pr ? `/t/${encodeURIComponent(pr.slug)}` : ""}${q}`;
+  // TRIPS A1.8b รอบแก้ ▸ มติรอบ 6 ข้อ 3: "ขายราคาปลีก ไม่มีค่าคอมฯ" ตัดสินด้วยสูตรเดียวกับตัวคิดราคาของลิงก์ (linkSellsAsCommission) — เฉพาะแถวที่ใช้ได้ ·
+  //   ลิงก์ทริป = ทริปนั้น · ลิงก์ทั้งร้าน/หน่วย = ไม่มีทริปใดของหน่วยนี้ที่ขายแบบค่าคอมฯ (สูงสุด 20 ทริป) · ผลขึ้นกับบัญชี+ทริป ⇒ จำผลต่อคู่ ◂
+  const rates = await import("./rates");
+  const sellsMemo = new Map<string, boolean | null>();
+  const sells = async (accId: string, linkId: string, productId: string): Promise<boolean | null> => {
+    const k = `${accId}|${productId}`;
+    if (!sellsMemo.has(k)) sellsMemo.set(k, await rates.linkSellsAsCommission({ tenantId: g.tenantId, productId, linkId, at: now }));
+    return sellsMemo.get(k) ?? null;
   };
-  const links: AgentLinkRowVM[] = linksRaw.map((l) => {
+  const activeProducts = products.filter((x) => x.status === "ACTIVE").slice(0, 20).map((x) => x.id);
+  /** ไม่มีรอบให้คิดเลย (ทุกทริปตอบ null) ⇒ ใช้ป้ายเดิมจากการ์ด NET/MARKUP ของบัญชี */
+  const retailOnly = async (l: (typeof linksRaw)[number], fallback: boolean): Promise<boolean> => {
+    let known = false;
+    for (const pid of l.productId ? [l.productId] : activeProducts) {
+      const v = await sells(l.agentAccountId, l.id, pid);
+      if (v === true) return false;
+      if (v === false) known = true;
+    }
+    return known ? true : fallback;
+  };
+  const links: AgentLinkRowVM[] = [];
+  for (const l of linksRaw) {
     const a = accOf.get(l.agentAccountId)!;
     const f = facts.get(a.id);
     const pr = l.productId ? prodOf.get(l.productId) : undefined;
@@ -241,27 +301,33 @@ export async function loadAgentLinksVM(ctx: { tenantId: string; actorUserId: str
       : l.unitId
         ? { kind: "UNIT", unitName: unitNames.get(l.unitId) ?? null, productTitleTh: null, productTitleEn: null, productSlug: null }
         : { kind: "SHOP", unitName: null, productTitleTh: null, productTitleEn: null, productSlug: null };
-    return {
+    const status = agentLinkStatusOf(l, a.status, now);
+    const expired = l.expiresAt !== null && !(l.expiresAt.getTime() > now.getTime());
+    const linkUnit = linkUnitOf({ unitId: l.unitId, productUnitId: l.productId ? (prodOf.has(l.productId) ? unit.id : null) : null });
+    links.push({
       id: l.id,
       version: l.version,
       code: l.code,
-      url: origin && tenant?.slug ? `${origin}${pathOf(l)}` : null,
+      url: agentLinkUrlOf(origin, tenant?.slug ?? null, pr?.slug ?? null, l.code),
       agentId: a.id,
       agentName: a.legalName,
       agentCode: a.code,
       ratePct: f?.ratePct ?? null,
-      net: f?.net ?? false,
+      net: status === "ACTIVE" ? await retailOnly(l, f?.net ?? false) : (f?.net ?? false),
       showBrand: l.showBrand,
       scope,
       discountPct: l.discountBp && l.discountBp > 0 ? pctTextOfBp(l.discountBp) : null,
       expiresAt: iso(l.expiresAt),
-      status: agentLinkStatusOf(l, a.status, now),
+      status,
       createdAt: iso(l.createdAt) ?? "",
       createdBy: l.createdById ? (userName.get(l.createdById) ?? null) : null,
       revokedAt: iso(l.revokedAt),
       revokedBy: l.revokedById ? (userName.get(l.revokedById) ?? null) : null,
-    };
-  });
+      expired,
+      canRevoke: g.canManage && status !== "REVOKED" && !expired && (g.unrestricted || (linkUnit !== null && g.member.unitAccess.includes(linkUnit))),
+      discountOff: !!l.discountBp && l.discountBp > 0 && !(f?.cap.enabled ?? false),
+    });
+  }
   const agents: AgentOptionVM[] = factsAccs
     .map((a) => {
       const f = facts.get(a.id)!;
@@ -281,7 +347,8 @@ export async function loadAgentLinksVM(ctx: { tenantId: string; actorUserId: str
     const ids = linkId ? [linkId] : mine.map((l) => l.id);
     const r = ids.length ? await trips.linkResults(ctx, { linkIds: ids, from, to }) : { ok: true as const, links: [], rows: [] };
     if (r.ok) {
-      const rows: AgentLinkResultRowVM[] = r.rows.map((x) => ({
+      // TRIPS A1.8b รอบแก้ ▸ มติรอบ 6 ข้อ 5: ตาราง = ชุดเดียวกับไทล์ (การจองที่มีผล + ยกเลิกแล้ว) — ถือที่/หมดเวลาถือ/รอร้านยืนยัน ไม่อยู่ในตาราง/CSV ◂
+      const rows: AgentLinkResultRowVM[] = r.rows.filter((x) => trips.linkResultRowShown(x.status)).map((x) => ({
         code: x.code, linkId: x.linkId, travelDate: x.travelDate, saleSatang: x.saleSatang, discountSatang: x.discountSatang, commissionSatang: x.effectiveCommissionSatang, status: x.status,
         bucket: x.bucket ?? "NONE", note: resultNoteOf(x),
       }));
@@ -301,6 +368,7 @@ export async function loadAgentLinksVM(ctx: { tenantId: string; actorUserId: str
         links: r.links.map((l) => ({ linkId: l.linkId, code: l.code, views: l.views, bookings: l.bookings, pax: l.pax, discountSatang: l.discountGivenSatang, dueSatang: l.dueSatang, awaitingSatang: l.awaitingSatang })),
         totals: { views: sum((l) => l.views), bookings: sum((l) => l.bookings), pax: sum((l) => l.pax), discountSatang: sum((l) => l.discountGivenSatang), dueSatang: sum((l) => l.dueSatang), dueBookings: rows.filter((x) => x.bucket === "DUE").length, awaitingSatang: sum((l) => l.awaitingSatang) },
         rows,
+        footnote: { cancelKeptComm: rows.some((x) => x.note?.kind === "KEPT"), cancelNoComm: rows.some((x) => x.status === "CANCELLED" && x.commissionSatang === 0) },
         statement,
       };
     }
@@ -330,6 +398,6 @@ export async function exportAgentLinkResultsCsv(ctx: { tenantId: string; actorUs
   if (!res) return { ok: false, code: "NOT_FOUND", message: "ไม่มีลิงก์ของเอเจนซี่นี้" };
   const ids = res.linkId ? [res.linkId] : r.vm.links.filter((l) => l.agentId === res.agentId).map((l) => l.id);
   const trips: TripsMod = await import("@/lib/modules/trips");
-  const c = await trips.exportLinkResultsCsv(ctx, { linkIds: ids, from: res.from, to: res.to });
+  const c = await trips.exportLinkResultsCsv(ctx, { linkIds: ids, from: res.from, to: res.to }, { shownOnly: true }); // TRIPS A1.8b รอบแก้ ▸ ข้อ 5: ชุดเดียวกับตาราง ◂
   return c.ok ? c : { ok: false, code: c.code, message: c.messageTh };
 }

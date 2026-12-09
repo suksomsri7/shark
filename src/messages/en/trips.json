@@ -2203,6 +2203,7 @@
     "agentLineCode": "{code}",
     "brandOn": "Name shown on booking page",
     "brandOff": "Name hidden",
+    "discountOff": "{pct}% · discount off",
     "noDiscount": "None",
     "pct": "{pct}%",
     "scope": {
@@ -2291,6 +2292,8 @@
       "PRODUCT_REQUIRED": "Choose the trip for this link",
       "AGENT_REQUIRED": "Choose an agent",
       "DISCOUNT_FORMAT": "Enter the discount as a number, e.g. 5 or 2.5",
+      "DISCOUNT_DECIMALS": "Use at most 2 decimal places for the discount, e.g. 2.25",
+      "SALES_NOT_MEMBER": "This salesperson is no longer on this agent account — reload and pick again",
       "ACCOUNT_NOT_IN_UNIT": "This agent doesn't sell this unit's trips — choose another unit or update the agent's contract",
       "ACCOUNT_NOT_ACTIVE": "This agent account isn't active — you can make links once it is",
       "STATE_CONFLICT": "Someone else changed this link — reload and try again",
@@ -2303,6 +2306,7 @@
     "createdBox": {
       "title": "Link created",
       "summary": "{agent} · {scope} · discount {discount} · expires {expires}",
+      "summaryNoDiscount": "{agent} · {scope} · no discount · expires {expires}",
       "help": "Send this link to the agent — they can share it in chat, on a website or as a QR code · It only works for {scope}",
       "another": "Make another",
       "done": "Done"
@@ -2371,10 +2375,13 @@
         "NONE": "No commission"
       },
       "cancelKept": "Shop kept {pct}% · commission applies pro rata",
+      "cancelKeptNoComm": "Shop kept a {pct}% cancellation fee · no commission (the shop claws back commission on cancellation)",
       "cancelRefundFull": "Refunded in full",
       "cancelUnpaid": "Customer hadn't paid",
       "noShowPaid": "Paid in full",
-      "footnote": "Sale = what the customer pays the shop (including fees collected for others) · Commission = what currently applies given the booking status · Cancelled bookings where the shop kept some money still carry pro-rata commission, counted as \"due\" · Bookings counted only while active (cancelled not counted)",
+      "footnote": "Sale = what the customer pays the shop (including park fees collected on behalf) · Commission = the commission that applies at the booking's current status · Bookings count only bookings still in effect (cancelled ones are not counted)",
+      "footKept": "Cancelled bookings where the shop kept part of the payment still carry commission pro rata and count as \"Due\"",
+      "footNoComm": "Cancelled bookings with commission 0.00 are not paid to the agent",
       "statement": "This agent's credit statement",
       "statementSub": "Bookings the agent made and collected payment for",
       "statementOwed": "Owed to the shop · Statement {no}",

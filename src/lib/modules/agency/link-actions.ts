@@ -8,13 +8,13 @@
 import { requireUnit } from "@/lib/core/context";
 import { assertCan, ForbiddenError, type MembershipCtx } from "@/lib/core/rbac";
 import { createAgentLink, revokeAgentLink } from "./links";
-import { exportAgentLinkResultsCsv } from "./links-vm";
+import { agentLinkUrlFor, exportAgentLinkResultsCsv } from "./links-vm";
 
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const str = (o: Record<string, unknown>, k: string): string | undefined => (typeof o[k] === "string" && (o[k] as string).length <= 200 ? (o[k] as string) : undefined);
 export type AgentLinkActionResult =
-  | { ok: true; link: { id: string; code: string; version: number }; warnings: string[] }
-  | { ok: false; code: string; reason?: string };
+  | { ok: true; link: { id: string; code: string; version: number }; warnings: string[]; url?: string | null /* TRIPS A1.8b รอบแก้ ▸ URL ของลิงก์ที่เพิ่งสร้าง (ตัวช่วยเดียวกับจอ) ◂ */ }
+  | { ok: false; code: string; reason?: string; capPct?: number /* TRIPS A1.8b รอบแก้ ▸ เพดานที่บริการใช้จริง ◂ */ };
 
 /** ร้าน/ผู้ใช้/หน่วยจาก session + ด่านสิทธิ์ชั้นแรก (บริการตรวจซ้ำจากสมาชิกภาพสดเสมอ) — ไม่มีสิทธิ์ ⇒ allowed false */
 async function ctxOf(unitSlug: unknown, needs: readonly string[]) {
@@ -53,6 +53,7 @@ export async function createAgentLinkAction(unitSlug: string, input: unknown): P
   const raw = (str(i, "discountPct") ?? "").trim();
   let discountBp: number | undefined;
   if (raw !== "") {
+    if (/^\d{1,3}\.\d{3,}$/.test(raw)) return { ok: false, code: "VALIDATION", reason: "DISCOUNT_DECIMALS" }; // TRIPS A1.8b รอบแก้ ▸ ข้อความเฉพาะ "ทศนิยมเกิน 2 ตำแหน่ง" ◂
     if (!/^\d{1,3}(\.\d{1,2})?$/.test(raw)) return { ok: false, code: "VALIDATION", reason: "DISCOUNT_FORMAT" };
     discountBp = Math.round(Number(raw) * 100);
     if (discountBp > 10_000) return { ok: false, code: "VALIDATION", reason: "DISCOUNT_FORMAT" };
@@ -70,17 +71,19 @@ export async function createAgentLinkAction(unitSlug: string, input: unknown): P
     showBrand: i.showBrand === true,
     idempotencyKey: str(i, "idempotencyKey") ?? "",
   });
-  if (!r.ok) return { ok: false, code: r.code, ...(r.reason ? { reason: r.reason } : {}) };
-  return { ok: true, link: { id: r.link.id, code: r.link.code, version: r.link.version }, warnings: r.warnings };
+  if (!r.ok) return { ok: false, code: r.code, ...(r.reason ? { reason: r.reason } : {}), ...(typeof r.capPct === "number" ? { capPct: r.capPct } : {}) };
+  const url = await agentLinkUrlFor(ctx.tenantId, { code: r.link.code, productId: r.link.productId }).catch(() => null);
+  return { ok: true, link: { id: r.link.id, code: r.link.code, version: r.link.version }, warnings: r.warnings, url };
 }
 
 /** เพิกถอน — input: { linkId, expectedVersion } · บริการตรวจสิทธิ์/การมองเห็น/เวอร์ชัน */
 export async function revokeAgentLinkAction(unitSlug: string, input: unknown): Promise<AgentLinkActionResult> {
-  const { ctx, allowed } = await ctxOf(unitSlug, MANAGE);
+  const { ctx, unitId, allowed } = await ctxOf(unitSlug, MANAGE);
   if (!allowed) return { ok: false, code: "FORBIDDEN" };
   const i = isRec(input) ? input : {};
   const v = i.expectedVersion;
-  const r = await revokeAgentLink(ctx, { linkId: str(i, "linkId") ?? "", ...(typeof v === "number" && Number.isInteger(v) ? { expectedVersion: v } : {}) });
+  // TRIPS A1.8b รอบแก้ ▸ มติรอบ 6 ข้อ 2: ส่งหน่วยของหน้า — บริการปฏิเสธลิงก์ของหน่วยอื่น และลิงก์ทั้งร้านเมื่อผู้ใช้ถูกจำกัดหน่วย ◂
+  const r = await revokeAgentLink(ctx, { linkId: str(i, "linkId") ?? "", unitId, ...(typeof v === "number" && Number.isInteger(v) ? { expectedVersion: v } : {}) });
   if (!r.ok) return { ok: false, code: r.code, ...(r.reason ? { reason: r.reason } : {}) };
   return { ok: true, link: { id: r.link.id, code: r.link.code, version: r.link.version }, warnings: [] };
 }
