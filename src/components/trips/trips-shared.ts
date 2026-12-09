@@ -12,7 +12,7 @@ export const TRIPS_NAV: readonly { key: TripsNavKey; path: string; available: bo
   { key: "products", path: "/trips/products", available: true, wo: "T1.1" },
   { key: "departures", path: "/trips/departures", available: true, wo: "T1.2" },
   { key: "bookings", path: "/trips/bookings", available: true, wo: "T1.3" },
-  { key: "agents", path: "/trips/agents", available: false, wo: "A1.2" },
+  { key: "agents", path: "/trips/agents", available: true, wo: "A1.8" }, // TRIPS A1.8b ▸ แท็บเอเจนซี่เปิด (แถบย่อย "ลิงก์ขาย") ◂
   { key: "channels", path: "/trips/channels", available: true, wo: "W3.2" },
   { key: "settings", path: "/trips/settings", available: true, wo: "T1.1" },
 ];
@@ -21,7 +21,7 @@ export const isTripsNavKey = (v: unknown): v is TripsNavKey => typeof v === "str
 export type TripsNavEntry = { key: TripsNavKey; href: string; available: boolean; visible: boolean; wo: string };
 
 // ═══════════════ จอค่าตั้ง (ภาพ 17 เมนูซ้าย · TRIPS-DEFAULTS §1.1–§1.9) ═══════════════
-export const TRIPS_SETTINGS_SECTION_KEYS = ["sell", "pay", "cancel", "pax", "tax", "line", "dive", "pdpa", "msg"] as const;
+export const TRIPS_SETTINGS_SECTION_KEYS = ["sell", "pay", "cancel", "pax", "tax", "line", "dive", "pdpa", "msg", "import"] as const; // T1.10d ▸ + import (มติรอบ 7 ข้อ 2) ◂
 export type TripsSettingsSectionKey = (typeof TRIPS_SETTINGS_SECTION_KEYS)[number];
 /** 9 หมวด ครอบทุกกลุ่มของทะเบียน trips ครั้งเดียว · ป้ายไทยของเมนู (กรอบจอ i18n: `trips.settings.sections.<key>`) */
 export const TRIPS_SETTINGS_SECTIONS: readonly { key: TripsSettingsSectionKey; labelTh: string; groups: readonly string[] }[] = [
@@ -34,6 +34,7 @@ export const TRIPS_SETTINGS_SECTIONS: readonly { key: TripsSettingsSectionKey; l
   { key: "dive", labelTh: "ดำน้ำ เรือ ประกัน ใบอนุญาต", groups: ["dive", "insurance", "license", "prospectus", "marine"] },
   { key: "pdpa", labelTh: "ข้อมูลส่วนบุคคลและเอกสารยินยอม", groups: ["pdpa", "waiver"] },
   { key: "msg", labelTh: "ข้อความแจ้งเตือน", groups: ["msg"] },
+  { key: "import", labelTh: "นำเข้าจากไฟล์", groups: ["import"] }, // T1.10d ▸ trips.import.* (อายุย้อน · อายุเก็บไฟล์ · ขนาดไฟล์แสดงเป็น MB · แถวต่อไฟล์) ◂
 ];
 export const isTripsSettingsSection = (v: unknown): v is TripsSettingsSectionKey => typeof v === "string" && (TRIPS_SETTINGS_SECTION_KEYS as readonly string[]).includes(v);
 /** หมวดของกลุ่มทะเบียน (ไม่รู้จัก ⇒ "sell") */

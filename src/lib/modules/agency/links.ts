@@ -22,7 +22,7 @@ type Tx = Prisma.TransactionClient;
 export type AgentLinkCtx = { tenantId: string; actorUserId: string };
 export type AgentLinkOpts = { now?: Date };
 export type AgentLinkErrorCode = AgencyErrorCode | "STATE_CONFLICT";
-export type AgentLinkFail = { ok: false; code: AgentLinkErrorCode; message: string; reason?: string };
+export type AgentLinkFail = { ok: false; code: AgentLinkErrorCode; message: string; reason?: string; capPct?: number /* TRIPS A1.8b รอบแก้ ▸ LINK_DISCOUNT_OVER_CAP: เพดานที่ใช้ตัดสินจริง (%) ◂ */ };
 export type AgentLinkDTO = {
   id: string;
   code: string;
@@ -56,7 +56,7 @@ const CREATE = z
     idempotencyKey: KEY,
   })
   .strict();
-const REVOKE = z.object({ linkId: ID, expectedVersion: z.number().int().min(0).max(1_000_000).optional() }).strict();
+const REVOKE = z.object({ linkId: ID, expectedVersion: z.number().int().min(0).max(1_000_000).optional(), unitId: ID.optional() /* TRIPS A1.8b รอบแก้ ▸ หน่วยของหน้า ◂ */ }).strict();
 const LIST = z.object({ agentAccountId: ID.optional() }).strict();
 /** สถานะบัญชีที่ออกลิงก์ได้ (ลิงก์ของบัญชีที่ไม่ ACTIVE ใช้ไม่ได้จนบัญชีกลับมา ACTIVE) */
 const ACCOUNT_LINKABLE = ["ACTIVE", "SUSPENDED", "PENDING"];
@@ -103,6 +103,17 @@ async function safely<T>(where: string, ctx: unknown, fn: () => Promise<T>): Pro
 
 // ═══════════════ ด่านสิทธิ์ ═══════════════
 type Gate = { tenantId: string; userId: string; member: MembershipCtx; unrestricted: boolean; canManage: boolean; canRead: boolean; db: Db };
+/** TRIPS A1.8b ▸ ด่านเดียวกันของตัวโหลดจอ (links-vm.ts) ◂ */
+export async function agentLinkGateOf(ctx: unknown): Promise<Gate | AgentLinkFail> {
+  try {
+    return await gateOf(ctx);
+  } catch (e) {
+    if (e instanceof Abort) return e.fail;
+    throw e;
+  }
+}
+export type AgentLinkGate = Gate;
+export { hasNetRates as agentHasNetRates, LINK_SELECT as AGENT_LINK_SELECT, dtoOf as agentLinkDtoOf, ACCOUNT_LINKABLE as AGENT_ACCOUNT_LINKABLE };
 async function gateOf(ctx: unknown): Promise<Gate> {
   const c = CTX.safeParse(ctx);
   if (!c.success) stop("FORBIDDEN");
@@ -119,6 +130,8 @@ async function gateOf(ctx: unknown): Promise<Gate> {
   const canManage = can("agency.link.manage");
   return { tenantId, userId: actorUserId, member, unrestricted: member.role === "OWNER" || member.unitAccess.includes("*"), canManage, canRead: canManage || can("agency.account.view"), db };
 }
+/** TRIPS A1.8b รอบแก้ ▸ หน่วยของลิงก์: unitId ของลิงก์ → หน่วยของทริป → null (ทั้งร้าน) — ตัวเดียวของบริการเพิกถอนและ canRevoke ของจอ ◂ */
+export const linkUnitOf = (l: { unitId: string | null; productUnitId: string | null }): string | null => l.unitId ?? l.productUnitId ?? null;
 const visible = (g: Gate, unitIds: readonly string[]) => g.unrestricted || unitIds.length === 0 || unitIds.some((u) => g.member.unitAccess.includes(u));
 
 type LinkRow = {
@@ -162,9 +175,16 @@ export async function createAgentLink(
     if (!g.canManage) stop("FORBIDDEN");
     const i = parseIn(CREATE, input);
     const now = nowOf(opts);
-    const acc = await g.db.agentAccount.findFirst({ where: { id: i.agentAccountId, tenantId: g.tenantId }, select: { id: true, tierId: true, status: true, unitIds: true } });
+    const acc = await g.db.agentAccount.findFirst({ where: { id: i.agentAccountId, tenantId: g.tenantId }, select: { id: true, tierId: true, status: true, unitIds: true, identityId: true } });
     if (!acc || !visible(g, acc.unitIds)) stop("NOT_FOUND");
     if (!ACCOUNT_LINKABLE.includes(acc.status)) stop("VALIDATION", "ACCOUNT_NOT_ACTIVE");
+    // TRIPS A1.8b รอบแก้ ▸ มติรอบ 6 ข้อ 7: พนักงานขายต้องเป็นสมาชิกที่ใช้งานอยู่ของบัญชีเอเจนซี่นี้ — id อื่น ⇒ VALIDATION SALES_NOT_MEMBER ◂
+    //   สมาชิก = แถวสมาชิกบัญชีของร้านที่ใช้งานอยู่ หรือผู้ใช้เอเจนซี่ ACTIVE ของตัวตนเดียวกับบัญชี (ผ่านทางเข้า entry.ts · F17)
+    if (i.salesUserId !== undefined) {
+      const member = await g.db.agentAccountMember.findFirst({ where: { tenantId: g.tenantId, agentAccountId: acc.id, agentUserId: i.salesUserId, active: true }, select: { id: true } });
+      const actor = member ? null : await (await import("./entry")).agentActorNow(i.salesUserId);
+      if (!member && !(actor && acc.identityId !== null && actor.identityId === acc.identityId)) stop("VALIDATION", "SALES_NOT_MEMBER");
+    }
     let unitId: string | null = i.unitId ?? null;
     if (unitId !== null) {
       const u = await g.db.businessUnit.findFirst({ where: { id: unitId, tenantId: g.tenantId, status: "ACTIVE", type: "TRIPS" }, select: { id: true } });
@@ -196,7 +216,12 @@ export async function createAgentLink(
     if (productId) refs.productId = productId;
     if (acc.tierId) refs.agentTierId = acc.tierId;
     const set = await resolveSettings({ tenantId: g.tenantId }, ["agency.comm.discountFromCommission", "agency.link.defaultExpiryDays"], refs, now);
-    if (!linkDiscountWithinCap(discountBp, set["agency.comm.discountFromCommission"]?.value)) stop("VALIDATION", "LINK_DISCOUNT_OVER_CAP");
+    const capV = set["agency.comm.discountFromCommission"]?.value;
+    if (!linkDiscountWithinCap(discountBp, capV)) {
+      // TRIPS A1.8b รอบแก้ ▸ มติรอบ 6 ข้อ 7: ข้อความในฟอร์มใช้เพดานที่บริการใช้จริง (ชั้นทริป/หน่วยของลิงก์) ◂
+      const c = isRec(capV) && capV.enabled === true && typeof capV.capPct === "number" ? capV.capPct : 0;
+      throw new Abort({ ...failOf("VALIDATION", "LINK_DISCOUNT_OVER_CAP"), capPct: c });
+    }
     const expiresAt = linkExpiresAt(now, set["agency.link.defaultExpiryDays"]?.value);
     const warnings = (await hasNetRates(g.db, g.tenantId, acc, productId)) ? ["LINK_NET_RATE_NOT_USED"] : [];
     const body = { agentAccountId: acc.id, unitId, productId, salesUserId: i.salesUserId ?? null, discountBp, showBrand: i.showBrand ?? true };
@@ -231,7 +256,7 @@ export async function createAgentLink(
 
 // ═══════════════ เพิกถอน ═══════════════
 /** เพิกถอน (ทางเดียว · ไม่ลบแถว · เปิดกลับไม่ได้) — expectedVersion ไม่ตรง ⇒ STATE_CONFLICT · เพิกถอนซ้ำ = ผลเดิม (revokedAt เดิม) · การจองที่ยืนยันแล้วคงคอมฯ (OQ157) */
-export async function revokeAgentLink(ctx: AgentLinkCtx, input: { linkId: string; expectedVersion?: number }, opts: AgentLinkOpts = {}): Promise<{ ok: true; link: AgentLinkDTO; changed: boolean } | AgentLinkFail> {
+export async function revokeAgentLink(ctx: AgentLinkCtx, input: { linkId: string; expectedVersion?: number; unitId?: string }, opts: AgentLinkOpts = {}): Promise<{ ok: true; link: AgentLinkDTO; changed: boolean } | AgentLinkFail> {
   return safely("revokeAgentLink", ctx, async () => {
     const g = await gateOf(ctx);
     if (!g.canManage) stop("FORBIDDEN");
@@ -239,11 +264,18 @@ export async function revokeAgentLink(ctx: AgentLinkCtx, input: { linkId: string
     const now = nowOf(opts);
     const out = await tenantDb({ tenantId: g.tenantId }).$transaction(async (t) => {
       const tx = t as unknown as Tx;
-      const cur = (await tx.$queryRaw<{ id: string; agentAccountId: string; version: number; revokedAt: Date | null }[]>`
-        SELECT "id", "agentAccountId", "version", "revokedAt" FROM "AgentLink" WHERE "id" = ${i.linkId} AND "tenantId" = ${g.tenantId} FOR UPDATE`)[0];
+      const cur = (await tx.$queryRaw<{ id: string; agentAccountId: string; version: number; revokedAt: Date | null; unitId: string | null; productUnitId: string | null }[]>`
+        SELECT l."id", l."agentAccountId", l."version", l."revokedAt", l."unitId", p."unitId" AS "productUnitId"
+        FROM "AgentLink" l LEFT JOIN "TripProduct" p ON p."id" = l."productId" AND p."tenantId" = l."tenantId"
+        WHERE l."id" = ${i.linkId} AND l."tenantId" = ${g.tenantId} FOR UPDATE OF l`)[0];
       if (!cur) stop("NOT_FOUND");
       const acc = await tx.agentAccount.findFirst({ where: { id: cur.agentAccountId, tenantId: g.tenantId }, select: { unitIds: true } });
       if (!acc || !visible(g, acc.unitIds)) stop("NOT_FOUND");
+      // TRIPS A1.8b รอบแก้ ▸ มติรอบ 6 ข้อ 2 (สมมาตรกับ G3): หน่วยของลิงก์ = unitId หรือหน่วยของทริป · ผู้ถูกจำกัดหน่วยเพิกถอนได้เฉพาะลิงก์ของหน่วยที่ตนดูแล
+      //   (ลิงก์ทั้งร้านไม่ได้) · ส่งหน่วยของหน้ามา ⇒ ลิงก์ของหน่วยอื่นไม่ได้ — ผลเดียวกับไม่พบ (ไม่บอกว่ามีลิงก์) ◂
+      const linkUnit = linkUnitOf(cur);
+      if (!g.unrestricted && (linkUnit === null || !g.member.unitAccess.includes(linkUnit))) stop("NOT_FOUND");
+      if (i.unitId !== undefined && linkUnit !== null && linkUnit !== i.unitId) stop("NOT_FOUND");
       if (i.expectedVersion !== undefined && i.expectedVersion !== cur.version) stop("STATE_CONFLICT", "VERSION");
       if (cur.revokedAt !== null) return { changed: false };
       const n = await tx.$executeRaw`
@@ -292,7 +324,7 @@ async function usableRow(tenantId: string, where: { code: string } | { id: strin
  * ใช้ได้ ⇒ { linkId, agentAccountId, productId, active: true, showBrand } · อื่นทุกกรณี ⇒ null (หน้าเหมือนไม่มีรหัส · ไม่มี oracle)
  * หน่วย = หน่วยของสินค้า (productId) หรือหน่วยที่ส่งมา (หน้าร้าน) · โหมดราคาไม่ตัดสินที่นี่ (นับเปิดดูได้ · OE-13)
  */
-export async function resolveAgentLinkForBook(q: { tenantId: string; code: string; productId?: string | null; unitId?: string | null }, opts: AgentLinkOpts = {}): Promise<{ linkId: string; agentAccountId: string; productId: string | null; active: boolean; showBrand: boolean } | null> {
+export async function resolveAgentLinkForBook(q: { tenantId: string; code: string; productId?: string | null; unitId?: string | null; travelDate?: string | null }, opts: AgentLinkOpts = {}): Promise<{ linkId: string; agentAccountId: string; productId: string | null; active: boolean; showBrand: boolean; agentName: string | null } | null> {
   try {
     if (!isRec(q) || typeof q.tenantId !== "string" || !AGENCY_ID_RE.test(q.tenantId) || typeof q.code !== "string" || !AGENT_LINK_CODE_RE.test(q.code)) return null;
     const productId = typeof q.productId === "string" && AGENCY_ID_RE.test(q.productId) ? q.productId : null;
@@ -303,7 +335,17 @@ export async function resolveAgentLinkForBook(q: { tenantId: string; code: strin
       unitId = p.unitId;
     }
     const l = await usableRow(q.tenantId, { code: q.code }, { unitId, productId, now: nowOf(opts) });
-    return l ? { linkId: l.id, agentAccountId: l.agentAccountId, productId: l.productId, active: true, showBrand: l.showBrand } : null;
+    if (!l) return null;
+    // TRIPS A1.8b ▸ ชื่อบนแถบ "จองผ่าน …" (มติรอบ 5): เฉพาะ showBrand · ไม่มีอัตราคอมฯ ◂
+    // TRIPS A1.8b รอบแก้ ▸ มติรอบ 6 ข้อ 3: แถบขึ้นเมื่อตัวคิดราคาของลิงก์ขายแบบค่าคอมฯ จริง (linkSellsAsCommission = สูตรเดียวกับ linkPortLoad) — ราคาถอยเป็นการจองตรง ⇒ ไม่มีแถบ · หน้าที่ไม่มีทริป (หน้าร้าน) ⇒ ไม่มีแถบ ◂
+    let agentName: string | null = null;
+    if (l.showBrand && productId !== null) {
+      const db = tenantDb({ tenantId: q.tenantId });
+      const acc = await db.agentAccount.findFirst({ where: { id: l.agentAccountId, tenantId: q.tenantId }, select: { legalName: true } });
+      const { linkSellsAsCommission } = await import("./rates");
+      if (acc && acc.legalName.trim() && (await linkSellsAsCommission({ tenantId: q.tenantId, productId, linkId: l.id, at: nowOf(opts), travelDate: typeof q.travelDate === "string" ? q.travelDate : null })) === true) agentName = acc.legalName.trim();
+    }
+    return { linkId: l.id, agentAccountId: l.agentAccountId, productId: l.productId, active: true, showBrand: l.showBrand, agentName };
   } catch {
     return null;
   }

@@ -16,6 +16,7 @@
 //   🔴 ไม่แตะแถวของร้านอื่น · ไม่ลบอะไรเลย (แถวนอกฟิกซ์เจอร์ = แจ้งเตือนเฉย ๆ)
 //   ผลท้ายไฟล์: `scripts/trips-expected.json` (id ที่ข้อสอบใช้) · บรรทัด `SEED_SUMMARY {...}` · `JSON_SUMMARY {...}`
 import { writeFileSync } from "node:fs";
+import { Prisma } from "@prisma/client"; // ── L1.1 liveaboard ── DbNull ◂
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import {
   AQUARIUM_PARTIES,
@@ -60,6 +61,8 @@ import {
   BOOKING_TR_0142,
   DEPARTURE_RACHA_1114,
   // ── /T0.6 booking ──
+  SHOP_RUNS, // ── T1.4b runs ──
+  LIVEABOARD_SEED, // ── L1.1 liveaboard ──
 } from "./trips-fixture.mjs";
 
 const TRIPS_EXPECTED_PATH = "scripts/trips-expected.json";
@@ -704,6 +707,150 @@ console.log(`T0.3: รอบ ${Object.keys(tripsDepartures.departureIds).length}
   }
 }
 // ── /T0.6 booking ──
+// ── T1.4b runs ──
+const runsExpected: Record<string, unknown> = {};
+// TRIPS T1.4b ▸ ตัวอย่าง ก ของใบ ในร้าน seed แยก SHOP_RUNS (มติผู้คุมรอบ 4 · รูปแบบ SHOP_KATA): ร้าน · หน่วย TRIPS · เจ้าของ · ผู้จอง 3 · แม่แบบร้านดำน้ำ ·
+//   สินค้าราชา (ร่วมกลุ่ม · ราคาผู้ใหญ่) · โซนในเขต + มาเอง · รถตู้ 1 · รอบ 5 ธ.ค. · การจองตรง 3 (โซนเก็บบนการจอง) · แผนผ่าน saveVehiclePlan ◂
+//   ทุกขั้นผ่าน facade ด้วยเจ้าของร้าน · รันซ้ำ: อ่านเทียบก่อน · การจองหาด้วยผู้จอง (id ตายตัว) + รอบ (ไม่พึ่งรูปคีย์ตะกร้า · NIT-5) · แผน = คีย์เดิมเนื้อเดิม ⇒ replayed (ไม่เขียน) · มีคนแก้แล้ว (STALE) ⇒ ไม่ทับ
+//   ร้าน seed ร่วม andaman-dive ไม่ถูกแตะ (แถวที่ seed รอบก่อนเคยเพิ่มไว้ลบด้วย scripts/unseed-trips-t14b-andaman.mts)
+{
+  const S = SHOP_RUNS;
+  const R = S.runs;
+  const unitId = S.units.trips.id;
+  await ensureTenant(S.tenant);
+  await ensureUnit(S.tenant.id, S.units.trips);
+  for (const u of S.users) await ensureUser(S.tenant.id, u);
+  await ensureParties(S.tenant.id, S.parties);
+  const owner = S.users[0];
+  await ensureTripsTemplate(S.tenant.id, unitId, owner, D.template);
+  const ctx = { tenantId: S.tenant.id, actorUserId: owner.userId };
+  const opts = { now: new Date(TRIPS_AS_OF) };
+  const sctx = { tenantId: S.tenant.id, unitId, channel: "COUNTER" as const, actor: { kind: "STAFF" as const, userId: owner.userId }, now: new Date(TRIPS_AS_OF), locale: "th" as const };
+  // 1) สินค้า (รูปเดียวกับราชาของร้าน seed ร่วม · ตัวเลือกร่วมกลุ่มอย่างเดียว · ไม่มีรายการเสริม)
+  const base = TRIPS_SEED_PRODUCTS.find((x) => x.key === "racha");
+  if (!base) throw new Error("seed T1.4b: ไม่มีสินค้าราชาในฟิกซ์เจอร์");
+  const [sh, sm] = S.product.start.split(":").map(Number);
+  const [eh, em] = S.product.end.split(":").map(Number);
+  const sp: SeedProduct = {
+    ...base,
+    slug: S.product.slug,
+    title: S.product.title,
+    meeting: S.product.meeting,
+    options: [{ name: S.product.option, durationMin: eh * 60 + em - (sh * 60 + sm), nights: null, active: true }],
+    extras: [],
+  };
+  const productId = await ensureTripProduct(ctx, unitId, sp);
+  const pr = await trips.getProductBySlug(ctx, { unitId, slug: sp.slug });
+  if (!pr.ok) throw new Error(`seed T1.4b getProductBySlug: ${pr.code}`);
+  const adultPt = pr.product.paxTypes.find((x) => x.code === "ADULT")?.id;
+  const childPt = pr.product.paxTypes.find((x) => x.code === "CHILD")?.id;
+  const joinOpt = pr.product.options.find((o) => o.name.th === S.product.option.th)?.id;
+  if (!adultPt || !childPt || !joinOpt) throw new Error("seed T1.4b: สินค้าไม่มีประเภทผู้ใหญ่/เด็ก/ตัวเลือกร่วมกลุ่ม");
+  // 2) ราคาปลีกผู้ใหญ่ (เด็กคิดจากค่าตั้งของแม่แบบตอน quote)
+  const pl = await trips.listPrices(sctx, { productId });
+  if (!pl.ok) throw new Error(`seed T1.4b listPrices: ${pl.code} ${pl.messageTh}`);
+  const adultPrice = pl.value.find((p) => p.paxTypeId === adultPt && p.optionId === null && p.seasonId === null && p.departureId === null && p.weekdayMask === null && p.bookFrom === null && p.travelFrom === null);
+  if (!adultPrice || adultPrice.amountMinor !== S.product.adultSatang || adultPrice.currency !== "THB") {
+    bump(adultPrice ? updated : created, "tripPrice");
+    const r = await trips.setPrice(sctx, { productId, paxTypeId: adultPt, currency: "THB", amountMinor: S.product.adultSatang });
+    if (!r.ok) throw new Error(`seed T1.4b setPrice: ${r.code} ${r.messageTh}`);
+  }
+  // 3) โซนรับส่ง (จับคู่ด้วยชื่อไทย)
+  const zl = await trips.listPickupZones(ctx, { unitId, includeInactive: true });
+  if (!zl.ok) throw new Error(`seed T1.4b listPickupZones: ${zl.code}`);
+  for (const want of S.zones) {
+    const cur = zl.items.find((z) => z.name.th === want.name.th);
+    if (!cur) {
+      bump(created, "tripPickupZone");
+      const r = await trips.createPickupZone(ctx, { unitId, ...want });
+      if (!r.ok) throw new Error(`seed T1.4b createPickupZone ${want.name.th}: ${r.code} ${r.message}`);
+    } else if (!cur.active) {
+      bump(updated, "tripPickupZoneActive");
+      const r = await trips.setPickupZoneActive(ctx, { unitId, zoneId: cur.id, active: true });
+      if (!r.ok) throw new Error(`seed T1.4b setPickupZoneActive ${want.name.th}: ${r.code}`);
+    }
+  }
+  const zones = await trips.listPickupZones(ctx, { unitId });
+  if (!zones.ok) throw new Error(`seed T1.4b listPickupZones: ${zones.code}`);
+  const zoneId = (th: string) => zones.items.find((z) => z.name.th === th && z.active)?.id;
+  // 4) รถตู้ 1 คัน (ไม่ตั้งที่นั่ง — OQ-B7)
+  const rl = await trips.listResources(ctx, { unitId, includeInactive: true });
+  if (!rl.ok) throw new Error(`seed T1.4b listResources: ${rl.code}`);
+  const van = rl.items.find((x) => x.kind === S.van.kind && x.name === S.van.name);
+  let vanId = van?.id;
+  if (!van) {
+    bump(created, "tripResource");
+    const r = await trips.createResource(ctx, { unitId, kind: S.van.kind, name: S.van.name, seats: S.van.seats });
+    if (!r.ok) throw new Error(`seed T1.4b createResource: ${r.code} ${r.message}`);
+    vanId = r.id;
+  } else if (!van.active) {
+    bump(updated, "tripResourceActive");
+    const r = await trips.setResourceActive(ctx, { unitId, resourceId: van.id, active: true }, opts);
+    if (!r.ok) throw new Error(`seed T1.4b setResourceActive: ${r.code}`);
+  }
+  if (!vanId) throw new Error("seed T1.4b: ไม่มีรถตู้");
+  // 5) รอบราชา 5 ธ.ค.
+  const found = await trips.listDepartures(ctx, { unitId, from: R.date, to: R.date, productId }, opts);
+  if (!found.ok) throw new Error(`seed T1.4b listDepartures: ${found.code}`);
+  let depId = found.items.find((d) => d.optionId === joinOpt)?.id;
+  if (!depId) {
+    const c = await trips.createDeparture(ctx, { unitId, productId, optionId: joinOpt, localDate: R.date, departTimeMin: sh * 60 + sm, capacity: S.product.capacity }, opts);
+    if (!c.ok) throw new Error(`seed T1.4b createDeparture: ${c.code} ${c.message}`);
+    depId = c.id;
+    bump(created, "tripDeparture");
+  }
+  // 6) การจองตรง 3 รายการ (COUNTER · PAY_LATER · โซนที่เลือกเก็บบนการจอง)
+  const bookingIds: Record<string, string> = {};
+  for (const bk of R.bookings) {
+    const findBooking = async () =>
+      (await prisma.tripBooking.findFirst({ where: { tenantId: S.tenant.id, unitId, departureId: depId, bookerPartyId: bk.partyId }, orderBy: { createdAt: "asc" }, select: { id: true } }))?.id ?? null;
+    let id = await findBooking();
+    if (!id) {
+      const zone = zoneId(bk.zone);
+      if (!zone) throw new Error(`seed T1.4b: ไม่มีโซน ${bk.zone}`);
+      const line = {
+        productKind: "TRIP" as const,
+        unitId,
+        productId,
+        slotId: depId,
+        optionId: joinOpt,
+        pax: [{ paxTypeId: adultPt, qty: bk.adults }, ...(bk.children > 0 ? [{ paxTypeId: childPt, qty: bk.children }] : [])],
+        extras: [],
+        pickupZoneId: zone,
+      };
+      const q = await trips.quoteTrips(sctx, { lines: [line] });
+      if (!q.ok) throw new Error(`seed T1.4b quote ${bk.key}: ${q.code} ${q.messageTh}`);
+      const r = await trips.bookTripsNow(
+        sctx,
+        { quote: { lines: [line] }, quoteId: q.value.quoteId, quoteExpiresAt: q.value.expiresAt, idempotencyKey: `seed-t14b-${bk.key}`, booker: { name: bk.customer, partyId: bk.partyId }, pay: { method: "PAY_LATER" } },
+        {},
+      );
+      if (!r.ok) throw new Error(`seed T1.4b bookTripsNow ${bk.key}: ${r.code} ${r.messageTh} ${JSON.stringify(r.details ?? {})}`);
+      bump(created, "tripBooking");
+      id = await findBooking();
+    }
+    if (!id) throw new Error(`seed T1.4b: หาการจอง ${bk.key} ไม่พบหลังจอง`);
+    bookingIds[bk.key] = id;
+  }
+  // 7) แผนรถ (คีย์คงที่ · expectedVersion 0)
+  const plan = await trips.saveVehiclePlan(
+    ctx,
+    {
+      unitId,
+      departureId: depId,
+      expectedVersion: 0,
+      idempotencyKey: R.idempotencyKey,
+      runs: [{ resourceId: vanId, driverName: R.driverName, endPlace: R.endPlace, endTime: R.endTime, stops: [{ bookingId: bookingIds[R.stop.booking], place: R.stop.place, note: R.stop.note, time: R.stop.time }] }],
+      self: R.self.bookings.map((k) => ({ bookingId: bookingIds[k], place: R.self.place, note: null, time: R.self.time })),
+    },
+    opts,
+  );
+  if (plan.ok && !plan.replayed) bump(created, "tripPickupPlan");
+  else if (!plan.ok && plan.code !== "STALE") throw new Error(`seed T1.4b saveVehiclePlan: ${plan.code} ${plan.reason ?? ""} ${plan.message}`);
+  console.log(`T1.4b: ร้าน ${S.tenant.slug} · รอบ ${R.date} · แผนรถ ${plan.ok ? (plan.replayed ? "มีแล้ว (replayed)" : `v${plan.version}`) : "มีคนแก้แล้ว (ไม่ทับ)"}`);
+  Object.assign(runsExpected, { tenantId: S.tenant.id, slug: S.tenant.slug, unitId, departureId: depId, productId, vanId, bookingIds, userIds: Object.fromEntries(S.users.map((u) => [u.key, u.userId])) });
+}
+// ── /T1.4b runs ──
 
 // ── T1.9 setup ── ร้านดำน้ำกะตะ (ใบ T1.9 §8.4 · ค่าใน trips-fixture SHOP_KATA): ร้าน · หน่วย TRIPS 2 · ผู้ใช้ 5 บทบาท
 //   หน่วย setup ว่าง (ไม่ใช้แม่แบบ · ไม่มีสินค้า) · หน่วย legacy มีสินค้า DRAFT 1 ตัว ผ่าน facade trips (เจ้าของร้าน) · รันซ้ำ = อ่านเทียบ ไม่เขียน
@@ -719,6 +866,132 @@ if (!kataLegacy.ok) {
   must(await trips.createProduct(kataCtx, { unitId: K.units.legacy.id, productType: "TOUR", slug: K.legacyProduct.slug, title: K.legacyProduct.title }), "kata legacy product");
 }
 // ── /T1.9 setup ──
+
+// ── L1.1 liveaboard ──
+// TRIPS L1.1 ▸ เรือ "MV อันดามัน เอ็กซ์พลอเรอร์" + ผัง v2 (PUBLISHED) / v3 (DRAFT) ในหน่วย TRIPS ของอันดามันไดฟ์ (ค่าใน trips-fixture LIVEABOARD_SEED · OC-5) ◂
+//   ใบ L1.1 ไม่มีบริการเรือ (L1.2) ⇒ เขียนตรงตารางผังด้วย prisma · ตรวจแผนด้วย validatePlan ก่อนเขียน · สร้างแบบ DRAFT → ลูก → UPDATE เป็น PUBLISHED (V1)
+//   รันซ้ำ: อ่านทั้งต้นไม้มาเทียบ (ไม่นับเวลา) — ตรงแล้วไม่เขียน · ต่าง ⇒ ผังที่เผยแพร่แล้วแก้โครงไม่ได้ (ตัวกันในฐาน) จึงล้างต้นไม้ของเรือ seed ลำนี้ (id ตายตัวเท่านั้น)
+//   ใน tx เดียวด้วยทางหนี `SET LOCAL shark.ledger_purge = 'on'` แล้วสร้างใหม่ · ไม่แตะเรือ/ประเภทอื่นของร้าน
+const liveaboardExpected: Record<string, unknown> = {};
+{
+  const L = LIVEABOARD_SEED;
+  const T = D.tenant.id;
+  const U = L.unitId;
+  const V = L.vessel.id;
+  const base = { tenantId: T, unitId: U };
+  const typeId = (k: string) => `tripsqc-cabintype-${k}`;
+  const verId = (v: number) => `tripsqc-deckplan-v${v}`;
+  const ck = (code: string) => `tripsqc-ck-${code}`;
+  const features = (code: string, type: string) => (code === "S5" ? { sizeSqm: 8, windowKind: "ช่องกลม" } : type === "D" ? { sizeSqm: 12 } : null); // ภาพ 09
+  const vessel = { id: V, ...base, code: L.vessel.code, name: L.vessel.name, status: "ACTIVE", maxGuests: L.vessel.maxGuests, licenceCapacity: null, grossTonnage: null, lengthM: null, homePort: null, photoFileIds: [] as string[], resourceId: null };
+  const types = L.cabinTypes.map((t) => ({
+    id: t.id, ...base, vesselId: t.vesselBound ? V : null, code: t.code, name: t.name, description: null, basePriceMinor: t.basePriceMinor, currency: t.currency, photoFileIds: [] as string[], sortOrder: t.sortOrder, status: "ACTIVE",
+  }));
+  type CabinIn = { code: string; deck: string; type: string };
+  const planOf = (v: number, cabins: readonly CabinIn[]) => {
+    const vid = verId(v);
+    const decks = L.decks.map((d) => ({ id: `${vid}-deck-${d.key}`, ...base, versionId: vid, name: d.name, sortOrder: d.sortOrder, canvas: { mode: "GRID", cols: 12, rows: 2 }, backgroundFileId: null, areas: [] as unknown[] }));
+    const per = new Map<string, number>();
+    const cabinRows = cabins.map((c) => {
+      const i = per.get(c.deck) ?? 0;
+      per.set(c.deck, i + 1);
+      const bed = L.bedOf[c.type as keyof typeof L.bedOf];
+      return { id: `${vid}-cabin-${c.code}`, ...base, versionId: vid, vesselId: V, deckId: `${vid}-deck-${c.deck}`, cabinKey: ck(c.code), code: c.code, cabinTypeId: typeId(c.type), bedType: bed.bedType, sellPerBerth: bed.sellPerBerth, layout: { x: i * 2, y: 0, w: 2, h: 1 }, sortOrder: i };
+    });
+    const berthRows = cabinRows.flatMap((c) => {
+      const deckSort = L.decks.find((d) => `${vid}-deck-${d.key}` === c.deckId)?.sortOrder ?? 0;
+      const bed = L.bedOf[cabins.find((x) => x.code === c.code)?.type as keyof typeof L.bedOf];
+      return bed.berths.map(([code, kind], i) => ({ id: `${c.id}-berth-${i}`, ...base, versionId: vid, cabinId: c.id, berthKey: `tripsqc-bk-${c.code}-${i}`, code, sortOrder: i, sortKey: trips.berthSortKey(deckSort, c.sortOrder, i), bedKind: kind, sellable: true }));
+    });
+    return { decks, cabins: cabinRows, berths: berthRows };
+  };
+  const p2 = planOf(L.v2.version, L.v2.cabins);
+  const p3 = planOf(L.v3.version, L.v3.cabins);
+  const profiles = L.v3.cabins.map((c) => ({ id: `tripsqc-cabinprofile-${c.code}`, ...base, vesselId: V, cabinKey: ck(c.code), photoFileIds: [] as string[], features: features(c.code, c.type), ensuite: true, internalNote: null }));
+  const versions = [
+    { id: verId(2), ...base, vesselId: V, version: 2, status: "PUBLISHED", effectiveFrom: L.v2.effectiveFrom, basedOnVersionId: null, publishedById: null, retiredAt: null, berthCount: p2.berths.length, sellableBerthCount: p2.berths.filter((b) => b.sellable).length, impactReport: null, note: null },
+    { id: verId(3), ...base, vesselId: V, version: 3, status: "DRAFT", effectiveFrom: L.v3.effectiveFrom, basedOnVersionId: verId(2), publishedById: null, retiredAt: null, berthCount: null, sellableBerthCount: null, impactReport: null, note: null },
+  ];
+  // ตรวจแผนก่อนเขียน (กุญแจ v3 ต้องตามฐาน v2 · ไม่มีคำเตือน)
+  const asPlan = (p: typeof p2) => ({ vesselId: V, decks: p.decks, cabins: p.cabins, berths: p.berths });
+  const cabinTypes = types.map((t) => ({ id: t.id, code: t.code, vesselId: t.vesselId, status: t.status }));
+  for (const [name, p, o] of [["v2", p2, {}], ["v3", p3, { base: asPlan(p2), everCabinKeys: p2.cabins.map((c) => c.cabinKey), everBerthKeys: p2.berths.map((b) => b.berthKey) }]] as const) {
+    const issues = trips.validatePlan(asPlan(p), { maxGuests: vessel.maxGuests, licenceCapacity: vessel.licenceCapacity, cabinTypes, ...o });
+    if (issues.length) throw new Error(`seed L1.1: ผัง ${name} ไม่ผ่าน validatePlan ${JSON.stringify(issues.map((i) => i.code))}`);
+  }
+  const fullOf = (p: typeof p2) => p.berths.reduce((s, b) => s + (types.find((t) => t.id === p.cabins.find((c) => c.id === b.cabinId)?.cabinTypeId)?.basePriceMinor ?? 0), 0);
+  if (fullOf(p2) !== L.fullBoatSatang.v2 || fullOf(p3) !== L.fullBoatSatang.v3) throw new Error(`seed L1.1: เต็มลำ ${fullOf(p2)}/${fullOf(p3)} ไม่ตรงภาพ`);
+
+  // อ่านของเดิมมาเทียบ (ไม่นับ createdAt/updatedAt/publishedAt)
+  const ymd = (x: unknown) => (x instanceof Date ? x.toISOString().slice(0, 10) : x);
+  const pick = (rows: Record<string, unknown>[], want: Record<string, unknown>[]) =>
+    canon(rows.map((r) => Object.fromEntries(Object.keys(want[0] ?? {}).map((k) => [k, k === "effectiveFrom" ? ymd(r[k]) : r[k] !== null && typeof r[k] === "object" && "toNumber" in (r[k] as object) ? Number(r[k]) : r[k]])) ).sort((a, b) => String(a.id).localeCompare(String(b.id))));
+  const sorted = (xs: Record<string, unknown>[]) => canon([...xs].sort((a, b) => String(a.id).localeCompare(String(b.id))));
+  const verIds = versions.map((v) => v.id);
+  const curVessel = await prisma.vessel.findMany({ where: { tenantId: T, id: V } });
+  const curTypes = await prisma.vesselCabinType.findMany({ where: { tenantId: T, OR: [{ id: { in: types.map((t) => t.id) } }, { vesselId: V }] } });
+  const curVersions = await prisma.vesselDeckPlanVersion.findMany({ where: { tenantId: T, vesselId: V } });
+  const curDecks = await prisma.vesselDeck.findMany({ where: { tenantId: T, versionId: { in: curVersions.map((v) => v.id) } } });
+  const curCabins = await prisma.vesselCabin.findMany({ where: { tenantId: T, versionId: { in: curVersions.map((v) => v.id) } } });
+  const curBerths = await prisma.vesselBerth.findMany({ where: { tenantId: T, versionId: { in: curVersions.map((v) => v.id) } } });
+  const curProfiles = await prisma.vesselCabinProfile.findMany({ where: { tenantId: T, vesselId: V } });
+  const R = (x: object[]) => x as unknown as Record<string, unknown>[];
+  const same =
+    pick(R(curVessel), [vessel]) === sorted([vessel]) &&
+    pick(R(curTypes), types) === sorted(types) &&
+    pick(R(curVersions), versions) === sorted(versions) &&
+    pick(R(curDecks), [...p2.decks, ...p3.decks]) === sorted([...p2.decks, ...p3.decks]) &&
+    pick(R(curProfiles), profiles) === sorted(profiles) &&
+    pick(R(curCabins), [...p2.cabins, ...p3.cabins]) === sorted([...p2.cabins, ...p3.cabins]) &&
+    pick(R(curBerths), [...p2.berths, ...p3.berths]) === sorted([...p2.berths, ...p3.berths]);
+  if (!same) {
+    const existed = curVessel.length > 0 || curTypes.length > 0;
+    await prisma.$transaction(
+      async (tx) => {
+        let keptTypes = new Set<string>(); // ประเภทใช้ร่วมที่เคบินนอกเรือ seed อ้าง ⇒ ไม่ลบ · แก้ค่าแทน (มติรอบ 3 mn-6)
+        if (existed) {
+          await tx.$executeRawUnsafe(`SET LOCAL shark.ledger_purge = 'on'`); // ทางหนีของตัวกัน (DELETE เท่านั้น) — ล้างเรือ seed ลำนี้
+          const vs = curVersions.map((v) => v.id);
+          await tx.vesselBerth.deleteMany({ where: { tenantId: T, versionId: { in: vs } } });
+          await tx.vesselCabin.deleteMany({ where: { tenantId: T, versionId: { in: vs } } });
+          await tx.vesselDeck.deleteMany({ where: { tenantId: T, versionId: { in: vs } } });
+          await tx.vesselDeckPlanVersion.deleteMany({ where: { tenantId: T, id: { in: vs } } });
+          await tx.vesselCabinProfile.deleteMany({ where: { tenantId: T, vesselId: V } });
+          const curTypeIds = curTypes.map((t) => t.id);
+          const refd = await tx.vesselCabin.findMany({ where: { tenantId: T, cabinTypeId: { in: curTypeIds } }, select: { cabinTypeId: true }, distinct: ["cabinTypeId"] });
+          keptTypes = new Set(refd.map((c) => c.cabinTypeId));
+          await tx.vesselCabinType.deleteMany({ where: { tenantId: T, id: { in: curTypeIds.filter((id) => !keptTypes.has(id)) } } });
+          await tx.vessel.deleteMany({ where: { tenantId: T, id: V } });
+        }
+        await tx.vessel.create({ data: vessel });
+        await tx.vesselCabinType.createMany({ data: types.filter((t) => !keptTypes.has(t.id)).map((t) => ({ ...t, description: Prisma.DbNull })) });
+        for (const t of types.filter((x) => keptTypes.has(x.id))) {
+          const { id, tenantId: _t, unitId: _u, ...rest } = t; // ตัวตนแก้ไม่ได้ (ตัวกัน XE-6) · vesselId ที่ต่างจากเดิมบนประเภทที่ถูกอ้าง ⇒ ตัวกัน XH-7 ปฏิเสธ (ตั้งใจ)
+          await tx.vesselCabinType.update({ where: { id }, data: { ...rest, description: Prisma.DbNull } });
+        }
+        await tx.vesselCabinProfile.createMany({ data: profiles.map((p) => ({ ...p, features: p.features ?? Prisma.DbNull })) });
+        for (const [v, p] of [[versions[0], p2], [versions[1], p3]] as const) {
+          await tx.vesselDeckPlanVersion.create({
+            data: { ...v, status: "DRAFT", berthCount: null, sellableBerthCount: null, effectiveFrom: v.status === "DRAFT" ? new Date(`${v.effectiveFrom}T00:00:00Z`) : null, impactReport: Prisma.DbNull },
+          });
+          await tx.vesselDeck.createMany({ data: p.decks.map((d) => ({ ...d, areas: d.areas as Prisma.InputJsonValue[] })) });
+          await tx.vesselCabin.createMany({ data: p.cabins });
+          await tx.vesselBerth.createMany({ data: p.berths });
+          if (v.status === "PUBLISHED")
+            await tx.vesselDeckPlanVersion.update({
+              where: { id: v.id },
+              data: { status: "PUBLISHED", publishedAt: new Date(L.v2.publishedAt), effectiveFrom: new Date(`${v.effectiveFrom}T00:00:00Z`), berthCount: v.berthCount, sellableBerthCount: v.sellableBerthCount },
+            });
+        }
+      },
+      { timeout: 60_000, maxWait: 30_000 },
+    );
+    bump(existed ? updated : created, "vesselPlan");
+  }
+  console.log(`L1.1: เรือ ${L.vessel.code} · v2 ${p2.cabins.length} เคบิน ${p2.berths.length} เตียง (PUBLISHED) · v3 ${p3.cabins.length}/${p3.berths.length} (DRAFT) · ${same ? "ตรงแล้ว" : "เขียนใหม่"}`);
+  Object.assign(liveaboardExpected, { unitId: U, vesselId: V, cabinTypeIds: Object.fromEntries(types.map((t) => [t.code, t.id])), versionIds: { v2: verIds[0], v3: verIds[1] } });
+}
+// ── /L1.1 liveaboard ──
 
 // ═══════════════ สรุป (ต้องเหมือนเดิมทุกตัวอักษรเมื่อรันซ้ำ) ═══════════════
 async function countsOf(tenantId: string) {
@@ -775,6 +1048,12 @@ Object.assign(expected.dive, { departures: tripsDepartures.departureIds });
 // ── T1.9 setup ── id ของร้านดำน้ำกะตะ (ฉากภาพ T1.9b) ◂
 Object.assign(expected, { kata: { tenantId: K.tenant.id, slug: K.tenant.slug, setupUnitId: K.units.setup.id, legacyUnitId: K.units.legacy.id, userIds: Object.fromEntries(K.users.map((u) => [u.key, u.userId])) } });
 // ── /T1.9 setup ──
+// ── T1.4b runs ── id ของร้านจัดรถ (ฉากภาพ T1.4b รอบ b) ◂
+Object.assign(expected, { runs: runsExpected });
+// ── /T1.4b runs ──
+// ── L1.1 liveaboard ── id ของเรือ seed (ฉากภาพ 08/09) ◂
+Object.assign(expected, { liveaboard: liveaboardExpected });
+// ── /L1.1 liveaboard ──
 writeFileSync(TRIPS_EXPECTED_PATH, JSON.stringify(expected, null, 2) + "\n");
 
 const wrote = has(created) || has(updated);

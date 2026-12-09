@@ -132,7 +132,7 @@ const DEFAULT_ROW_KEYS = ["trips.pax.childAgeBand", "trips.sell.holdMinutes", "t
   "trips.pax.fields", "trips.waiver.requiredFor", "trips.tax.invoiceOnEachPayment", "trips.msg.enabled", "trips.general.customerLocales"];
 /** §1.5 ลำดับรายการทำต่อ */
 const TODO_KEYS = ["photos", "line", "embed", "agent", "staff", "import", "promptpay", "contact", "messages", "infant"];
-const SOON_KEYS = ["embed", "agent", "import"];
+const SOON_KEYS = ["embed", "agent"]; // ORACLE-EDIT T1.10d: import ออกจาก SOON — มติรอบ 7 ข้อ 2 (ใบ T1.10) ให้ "ทำต่อเมื่อพร้อม" ลิงก์ไปหน้านำเข้า ⇒ ตรึงใน ST-10 แทน
 
 // ═══════════════ pg + ร้านชั่วคราว ═══════════════
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 10 });
@@ -1174,9 +1174,10 @@ try {
       INFO.push(`ST-9 คีย์ ownerOnly ในการ์ด: ${priv.join(", ") || "ไม่มี"}`);
     });
     const todo = (vm: Rec) => Object.fromEntries(asArr(vm.todo).map((t) => [String(t.key), t]));
-    await st("ST-10", "[service] todo: 10 รายการตามลำดับ §1.5 · embed/agent/import = SOON ไม่มีลิงก์ · promptpay/contact DONE · line/messages/photos/infant TODO + ลิงก์", async () => {
+    await st("ST-10", "[service] todo: 10 รายการตามลำดับ §1.5 · embed/agent = SOON ไม่มีลิงก์ · import TODO + /trips/import · promptpay/contact DONE · line/messages/photos/infant TODO + ลิงก์", async () => {
       const vm = await vmU(U.main); eq(asArr(vm.todo).map((t) => t.key), TODO_KEYS, "ลำดับ"); const t = todo(vm);
       for (const k of SOON_KEYS) eq([t[k]?.state, t[k]?.href ?? null], ["SOON", null], k);
+      eq([t.import?.state, t.import?.href], ["TODO", `/app/u/${SLUG}main-${STAMP}/trips/import`], "import"); // ORACLE-EDIT T1.10d: มติรอบ 7 ข้อ 2 ⇒ import = TODO + ลิงก์หน้านำเข้าของหน่วยนี้ (เดิม SOON ไม่มีลิงก์)
       eq([t.promptpay?.state, t.contact?.state, t.staff?.state], ["DONE", "DONE", "DONE"], "DONE");
       eq([t.line?.state, t.messages?.state, t.photos?.state, t.infant?.state], ["TODO", "TODO", "TODO", "TODO"], "TODO");
       ok(String(t.photos?.href ?? "").includes(`p=${MAIN.pid}`) && String(t.photos?.href).endsWith("#content"), `photos href ${fmt(t.photos?.href)}`);

@@ -322,6 +322,8 @@ export function bookerEmailOf(v: unknown): string | null {
 // ═══════════════ ลิงก์ของเส้นจอง (ไม่มีค่าที่ผู้จองกรอก) ═══════════════
 const enc = encodeURIComponent;
 const SELECT_ORDER = ["lang", "m", "d", "t"] as const;
+/** = BOOK_CODE_RE ของ trips-public-core (ไฟล์นี้ import ค่าไม่ได้ · pure) */
+const LINK_CODE_RE = /^[A-Za-z0-9_-]{1,32}$/;
 /** หน้าสินค้าพร้อมการเลือก (ปุ่ม "ถือใหม่" · กลับไปแก้เมื่อถือไม่สำเร็จ) — query จาก platform (ค่าที่ตรวจรูปแล้ว) + รหัสผิดพลาด */
 /** T0.4d D1: นาทีที่ให้รอของ SLOT_BUSY = ceil(วินาที/60) ขั้นต่ำ 1 · พารามิเตอร์ `r` รับเฉพาะจำนวนเต็ม 1–1440 (อื่น ⇒ ไม่มี) */
 export function bookWaitMinutes(v: unknown): number | null {
@@ -335,6 +337,11 @@ export function bookSelectHref(shopSlug: string, back: { productSlug: string; qu
   for (const k of SELECT_ORDER) if (typeof q[k] === "string" && q[k] !== "") parts.push(`${k}=${enc(q[k])}`);
   for (const k of Object.keys(q).filter((x) => x.startsWith("n.") || x.startsWith("x.")).sort(byStr)) parts.push(`${enc(k)}=${enc(q[k] ?? "")}`);
   if (typeof q.z === "string" && q.z !== "") parts.push(`z=${enc(q.z)}`);
+  // TRIPS A1.8b รอบแก้ ▸ มติรอบ 6 ข้อ 1: รหัสลิงก์ `a` / พนักงานขาย `s` อยู่ต่อทุกทางเด้งกลับ (ราคาเปลี่ยน · ที่เต็ม · ถือใหม่ ฯลฯ) — รูปเดียวกับ BOOK_CODE_RE ◂
+  for (const k of ["a", "s"] as const) {
+    const v = q[k];
+    if (typeof v === "string" && LINK_CODE_RE.test(v)) parts.push(`${k}=${enc(v)}`);
+  }
   if (e && (isBookErrorCode(e) || e === BOOK_HOLD_LIMITED)) parts.push(`e=${e}`);
   if (e === "SLOT_BUSY" && bookWaitMinutes(r)) parts.push(`r=${r}`);
   const path = `/book/${enc(shopSlug)}/t/${enc(back.productSlug)}`;
@@ -395,7 +402,7 @@ export type BookOptionsVM = {
   left: number;
   slot: { token: string | null; timeText: string };
 };
-export type BookLineKind = "SEAT" | "EXTRA" | "PICKUP" | "VAT";
+export type BookLineKind = "SEAT" | "EXTRA" | "PICKUP" | "VAT" | "AGENT_DISCOUNT"; // TRIPS A1.8b ▸ AGENT_DISCOUNT = ส่วนลดจากคอมฯ ของลิงก์ (ยอดติดลบ · label.text = ชื่อเอเจนซี่เมื่อ showBrand · null ⇒ "ส่วนลดพิเศษ") ◂
 export type BookLineVM = { kind: BookLineKind; label: BookText; qty: number; unitSatang: number; amountSatang: number; passThrough: boolean };
 export type BookVatNoteVM = "INCLUDED" | "ADDED" | "NONE";
 export type BookSummaryVM = {
@@ -429,6 +436,8 @@ export type BookCheckoutVM = {
   cancelRows: BookCancelRow[];
   legal: { licenseNo: string | null; termsVersion: string };
   form: { nonce: string };
+  /** TRIPS A1.8b ▸ แถบ "จองผ่าน …" จากลิงก์ของตะกร้า (ลิงก์ยังใช้ได้ ∧ showBrand) · ไม่มี ⇒ null ◂ */
+  agent: { name: string } | null;
 };
 /**
  * QR ยอดงวดแรกค้าง (บริการ) · ไม่มี QR พร้อมเหตุ: NO_RECEIVER ร้านยังไม่ตั้งผู้รับเงิน · TOO_LATE ใกล้หมดเวลาถือ (R8)
@@ -468,6 +477,8 @@ export type BookReservationVM = {
   expired: BookExpiredVM | null;
   /** TRIPS T1.6b ▸ ร้านยกเลิกรอบของการจองนี้ (ใบสั่ง T1.6b §5.2) — มีค่า ⇒ ไม่มีจ่าย/วอเชอร์/จัดการ/ตารางคืน · null = หน้าปกติ ◂ */
   depCancel: BookDepCancelVM | null;
+  /** TRIPS A1.8b ▸ การจองผ่านลิงก์ขายของเอเจนซี่ (D10): agentName เฉพาะเมื่อลิงก์ตั้งแสดงชื่อ · null = ไม่ใช่การจองผ่านลิงก์ ◂ */
+  link: { agentName: string | null } | null;
 };
 
 // ═══════════════ TRIPS W1.4a ▸ หน้าการจองที่หมดเวลา (ใบสั่ง W1.4 §4.2 · ภาพ 07ข) ◂ ═══════════════

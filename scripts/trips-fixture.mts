@@ -1151,3 +1151,100 @@ export const SHOP_KATA = {
   step2Form: { titleTh: "เกาะราชาใหญ่ เดย์ทริป ดำน้ำตื้น", adultBaht: 3500, capacity: 24, start: "08:00", end: "16:30", rule: "DAILY" },
 } as const;
 // ── /T1.9 setup ──
+
+// ── T1.4b runs ──
+/**
+ * TRIPS T1.4b ▸ ตัวอย่าง ก ของใบ T1.4b §6 (แผนรถของรอบราชา) — **ร้าน seed แยก** (มติผู้คุมรอบ 4 "seed" · รูปแบบ SHOP_KATA ของ T1.9)
+ *   ร้าน seed ร่วม andaman-dive ไม่ถูกแตะ (ชุด t1.3 LV-* ตรึงจำนวนการจองทั้งหน่วย) · ไม่อยู่ใน TRIPS_SHOPS / TRIPS_TENANT_IDS / TRIPS_EMAILS (ตัวนับของข้อสอบเดิมไม่ขยับ)
+ *   หน่วย TRIPS 1 · สินค้าราชา 1 (ร่วมกลุ่ม · ราคาผู้ใหญ่ · ไม่มีรายการเสริม) · โซน "ในโซน" + "มาเอง" · รถตู้ 1 คัน (ไม่ตั้งที่นั่ง) · การจองตรง 3 (รถ 1 · มาเอง 2) · แผนผ่าน saveVehiclePlan
+ *   ฉากภาพรอบ b (manifest-runs) ใช้ร้านนี้ (ผู้ใช้ runs-owner) ◂
+ */
+const RUNS_TRIPS_UNIT: FixtureUnit = { id: "tripsqc-unit-runs-trips", type: "TRIPS", slug: "andaman-pickup-trips", name: "อันดามันพิกอัพ ทัวร์" };
+const RUNS_PIER = "ท่าเรืออ่าวฉลอง";
+export const SHOP_RUNS = {
+  key: "runs",
+  tenant: { id: "tripsqc-tenant-runs", slug: "andaman-pickup", name: "อันดามันพิกอัพ" },
+  units: { trips: RUNS_TRIPS_UNIT },
+  users: [user("runs", "owner", "เจ้าของ (อันดามันพิกอัพ QC)", "OWNER", ["*"])],
+  /** ผู้จอง (id ตายตัว · ชื่อตรงกับ runs.bookings[].customer) */
+  parties: [
+    { id: "tripsqc-party-runs-pattra", kind: "PERSON", name: "ภัทรา สายใจ", note: "ตัวอย่าง ก (T1.4b) · ในโซน" },
+    { id: "tripsqc-party-runs-chenyu", kind: "PERSON", name: "Chen Yu", note: "ตัวอย่าง ก (T1.4b) · มาเอง" },
+    { id: "tripsqc-party-runs-wittaya", kind: "PERSON", name: "วิทยา พรหมมา", note: "ตัวอย่าง ก (T1.4b) · มาเอง" },
+  ] as readonly FixtureParty[],
+  product: {
+    slug: "runs-racha-yai-day-trip",
+    title: { th: PRODUCT_RACHA.name, en: "Racha Yai Island Day Trip" },
+    meeting: { th: `${RUNS_PIER} หรือรับที่โรงแรมในโซน` },
+    option: { th: "ร่วมกลุ่ม", en: "Join-in group" },
+    start: PRODUCT_RACHA.time.start,
+    end: PRODUCT_RACHA.time.end,
+    capacity: PRODUCT_RACHA.capacity,
+    adultSatang: PRODUCT_RACHA.adultSatang,
+  },
+  zones: [
+    { kind: "ZONE", name: { th: "ในโซน", en: "In zone" }, areas: { th: "กะตะ · กะรน · ป่าตอง · ฉลอง", en: "Kata · Karon · Patong · Chalong" }, pickupOffsetMin: 75, windowMin: 50, surchargeSatang: 0 },
+    { kind: "SELF", name: { th: "มาเอง", en: "Own way" }, areas: { th: RUNS_PIER, en: "Chalong Pier" }, pickupOffsetMin: 0, windowMin: 0, surchargeSatang: 0 },
+  ] as const,
+  van: { kind: "VAN", name: "รถตู้ 1", seats: null },
+  /** ค่าของแผน (ข้อสอบ SD-1 อ่าน SHOP_RUNS.runs) */
+  runs: {
+    date: "2026-12-05",
+    bookings: [
+      { key: "pattra", customer: "ภัทรา สายใจ", partyId: "tripsqc-party-runs-pattra", adults: 2, children: 1, zone: "ในโซน" },
+      { key: "chen", customer: "Chen Yu", partyId: "tripsqc-party-runs-chenyu", adults: 2, children: 0, zone: "มาเอง" },
+      { key: "wittaya", customer: "วิทยา พรหมมา", partyId: "tripsqc-party-runs-wittaya", adults: 1, children: 0, zone: "มาเอง" },
+    ],
+    driverName: "พี่ชัย",
+    endPlace: RUNS_PIER,
+    endTime: "07:50",
+    stop: { booking: "pattra", place: "กะตะ บีช รีสอร์ต", note: "ล็อบบี้", time: "07:25" },
+    self: { bookings: ["chen", "wittaya"], place: RUNS_PIER, time: "08:00" },
+    idempotencyKey: "seed-t14b-plan-v1",
+  },
+} as const;
+/** ชื่อเดิมของค่าแผน (ข้อสอบรอบ 0 อ่านชื่อนี้) = SHOP_RUNS.runs */
+export const TRIPS_SEED_RUNS = SHOP_RUNS.runs;
+// ── /T1.4b runs ──
+// ── L1.1 liveaboard ──
+// TRIPS L1.1 ▸ ผังเรือ "MV อันดามัน เอ็กซ์พลอเรอร์" ของร้าน seed ร่วม (ภาพ 08/09 · ใบ L1.1 §5 · OC-4/OC-5) — seed เขียนตรงตารางผัง (ใบนี้ไม่มีบริการ · L1.2)
+//   หน่วย TRIPS ของอันดามันไดฟ์ · ประเภท M D ผูกเรือ · S ใช้ร่วม (vesselId null) · ราคาต่อคนเป็นสตางค์ THB (= CABIN_TYPES)
+//   v2 PUBLISHED (3 ดาดฟ้า 10 เคบิน 20 เตียง · ภาพ 08 เต็มลำ ฿642,000) · v3 DRAFT effectiveFrom 2027-05-01 basedOn v2 (+S5 S6 · ภาพ 09 เต็มลำ ฿753,600)
+//   ภาพไม่มี v1 ⇒ seed เริ่มที่ v2 · id/กุญแจตายตัว (ฟิกซ์เจอร์ — แอปจริงสร้างกุญแจเป็น cuid)
+export type SeedBerthKind = "SINGLE" | "DOUBLE_HALF" | "BUNK_UPPER" | "BUNK_LOWER" | "EXTRA";
+export type SeedBedType = "DOUBLE" | "TWIN" | "TWIN_OR_DOUBLE" | "BUNK" | "MIXED";
+const LB_BERTHS: Record<CabinTypeKey, { bedType: SeedBedType; sellPerBerth: boolean; berths: readonly (readonly [string, SeedBerthKind])[] }> = {
+  M: { bedType: "DOUBLE", sellPerBerth: false, berths: [["1", "DOUBLE_HALF"], ["2", "DOUBLE_HALF"]] },
+  D: { bedType: "TWIN_OR_DOUBLE", sellPerBerth: false, berths: [["1", "SINGLE"], ["2", "SINGLE"]] }, // ภาพ 09 "เตียงคู่ · เดี่ยว" · ขายแยกไม่ได้ (OQ3)
+  S: { bedType: "BUNK", sellPerBerth: true, berths: [["ล่าง", "BUNK_LOWER"], ["บน", "BUNK_UPPER"]] },
+};
+const LB_DECKS = [
+  { key: "UPPER", sortOrder: 0, name: { th: "ดาดฟ้าบน", en: "Upper deck" } },
+  { key: "MAIN", sortOrder: 1, name: { th: "ดาดฟ้าหลัก", en: "Main deck" } },
+  { key: "LOWER", sortOrder: 2, name: { th: "ดาดฟ้าล่าง", en: "Lower deck" } },
+] as const;
+export const LIVEABOARD_SEED = {
+  unitId: SHOP_DIVE.units.trips.id,
+  vessel: { id: "tripsqc-vessel-andaman", code: "MV-AE", name: { th: VESSEL.name, en: "MV Andaman Explorer" }, maxGuests: DECKPLAN_V3.maxGuests },
+  cabinTypes: (["M", "D", "S"] as const).map((k, i) => ({
+    key: k,
+    id: `tripsqc-cabintype-${k}`,
+    code: k,
+    name: { th: CABIN_TYPES[k].name, en: ({ M: "Master", D: "Deluxe", S: "Standard" } as const)[k] },
+    vesselBound: k !== "S",
+    basePriceMinor: CABIN_TYPES[k].perPersonSatang,
+    currency: "THB",
+    sortOrder: i,
+  })),
+  decks: LB_DECKS,
+  bedOf: LB_BERTHS,
+  /** ลำดับเคบินต่อดาดฟ้า = ลำดับภาพ 08 (DECKPLAN_V2.cabins) */
+  v2: { version: 2, effectiveFrom: "2027-01-01", publishedAt: "2026-10-01T00:00:00Z", cabins: DECKPLAN_V2.cabins.map((c) => ({ code: c.code, deck: c.deck, type: c.type })) },
+  v3: {
+    version: 3,
+    effectiveFrom: DECKPLAN_V3.effectiveFrom,
+    cabins: [...DECKPLAN_V2.cabins.map((c) => ({ code: c.code, deck: c.deck, type: c.type })), ...DECKPLAN_V3.addedCabins.map((c) => ({ code: c.code, deck: c.deck, type: c.type }))],
+  },
+  fullBoatSatang: { v2: DECKPLAN_V2_TOTALS.fullBoatSatang, v3: DECKPLAN_V3.fullBoatSatang },
+} as const;
+// ── /L1.1 liveaboard ──

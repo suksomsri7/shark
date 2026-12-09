@@ -46,8 +46,8 @@ const TEXTS: Record<TripParseFailCode, (n?: number) => { th: string; en: string 
     en: "This file expands to an unusual size or has too many parts, so it was not opened. Save it as a new file and try again.",
   }),
   EMPTY_FILE: () => ({
-    th: "ไฟล์ว่าง หรือมีแต่แถวหัวคอลัมน์ — ใส่ข้อมูลสินค้าหรือรอบเดินทางอย่างน้อย 1 แถว",
-    en: "The file is empty or has only a header row. Add at least one row of products or departures.",
+    th: "ไฟล์ว่าง หรือมีแต่แถวหัวคอลัมน์ — ใส่ข้อมูล (สินค้า รอบเดินทาง หรือการจอง) อย่างน้อย 1 แถว",
+    en: "The file is empty or has only a header row. Add at least one row (products, departures or bookings).",
   }),
   SHEET_NOT_FOUND: () => ({ th: "ไม่พบชีตที่เลือกในไฟล์นี้ — เลือกชีตใหม่", en: "The selected sheet was not found in this file. Choose another sheet." }),
   TOO_MANY_ROWS: (n) => ({
@@ -89,7 +89,10 @@ export function parseTripDate(v: string, fmt: TripDateFormat = "BE_DMY"): string
   const s = toArabicDigits(typeof v === "string" ? v : "").trim();
   if (!s || looksFormula(s)) return null;
   // มีตัวอักษร ⇒ รูปชื่อเดือนเท่านั้น (OD-12 · ปีต้อง 4 หลัก) · ไม่มี ⇒ ตัวอ่านวันที่ตัวเลขของหอ
-  return hasLetters(s) ? parseThaiMonthDate(s) : parseThaiDate(s, fmt);
+  if (hasLetters(s)) return parseThaiMonthDate(s);
+  // T1.10d r2 (มติรอบ 8 ข้อ 10) ▸ เลข serial ของ Excel (5 หลัก) อ่านได้ทุกรูปวันที่ที่เลือก — ตัวอ่านของหอรับ serial เฉพาะรูปวัน/เดือน/ปี จึงส่งรูป ค.ศ. ให้ (serial ไม่ขึ้นกับรูป) ◂
+  if (fmt === "ISO" && /^\d{5}(\.\d+)?$/.test(s)) return parseThaiDate(s, "CE_DMY");
+  return parseThaiDate(s, fmt);
 }
 
 /** เงินในเซลล์ ⇒ สตางค์ (เลขไทยแปลงก่อน · "฿2,500.00" "4500 บาท") · ผิด/ติดลบ/ทศนิยมเกิน 2 ⇒ null */

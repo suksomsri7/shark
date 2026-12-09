@@ -2,7 +2,7 @@
 // TRIPS T1.2 ▸ จอปฏิทินรอบและที่ว่าง ฝั่งร้าน (ภาพ 11): แถบช่วงวัน · มุมมอง · ชิป · ตัวกรอง · ปฏิทิน | แผงรอบ + ต้องตัดสินใจ
 //   ผังกว้าง: 2 คอลัมน์ (ตาราง | แผง 356px) เมื่อเนื้อหากว้าง ≥ 1100px (container query — เปลือกแอปมีแถบซ้าย) ไม่งั้นแผงลงใต้ตาราง
 //   ข้อมูลทั้งหมดจากตัวโหลด (loadDepartureCalendarVM / loadDeparturePanelVM / loadDepartureSchedulesVM) · URL: ?view= &start= &month= &f= &dep= &decide=1
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import type { DepartureCalendarVM, DeparturePanelVM, DepartureSchedulesVM } from "@/lib/modules/trips";
@@ -21,8 +21,11 @@ export default function DeparturesScreen({
   sched,
   openDecide,
   awaiting = null,
+  importEntry,
 }: {
   unitSlug: string;
+  /** T1.10d ▸ ปุ่ม "นำเข้าจาก Excel" (เฉพาะผู้มี trips.import) ◂ */
+  importEntry?: ReactNode;
   cal: DepartureCalendarVM;
   panel: DeparturePanelVM | null;
   sched: DepartureSchedulesVM | null;
@@ -101,6 +104,7 @@ export default function DeparturesScreen({
           <SegLink data-testid="trips-cal-filter-tour" href={filterHref("tour")} on={cal.filter === "tour"} label={t("departures.filter.tour")} />
           <SegLink data-testid="trips-cal-filter-dive" href={filterHref("dive")} on={cal.filter === "dive"} label={t("departures.filter.dive")} />
         </nav>
+        {importEntry ?? null}
         {cal.flags.canReport ? (
           <Link data-testid="trips-dep-reports" href={`/app/u/${unitSlug}/trips/reports`} className={BTN}>
             {t("departures.actions.reports")}

@@ -1,7 +1,7 @@
 "use client";
 // TRIPS T1.1 ▸ จอสินค้าทัวร์ฝั่งร้าน (ภาพ 16): สามคอลัมน์ — รายการสินค้า · ตัวแก้สินค้า · แผงขวา (ชี้ชวน · ค่าที่ใช้ · ลูกค้าจะเห็น)
 //   ข้อมูลทั้งหมดมาจากตัวโหลด (loadProductListVM / loadProductEditorVM) · เขียนผ่าน server action เท่านั้น · URL: ?type= &q= &archived=1 &p= &ex=
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import type { ProductEditorVM, ProductListVM } from "@/lib/modules/trips";
 import { createProductAction } from "@/lib/modules/trips/product-actions";
@@ -23,7 +23,7 @@ const hrefOf = (base: string, f: ProductsFilters, patch: Partial<ProductsFilters
   return s ? `${base}?${s}` : base;
 };
 
-export default function ProductsScreen({ unitSlug, list, editor, filters }: { unitSlug: string; list: ProductListVM; editor: ProductEditorVM | null; filters: ProductsFilters }) {
+export default function ProductsScreen({ unitSlug, list, editor, filters, importEntry }: { unitSlug: string; list: ProductListVM; editor: ProductEditorVM | null; filters: ProductsFilters; importEntry?: ReactNode /* T1.10d ◂ */ }) {
   const t = useTranslations("trips");
   const base = `/app/u/${unitSlug}/trips/products`;
   const [creating, setCreating] = useState(false);
@@ -36,8 +36,9 @@ export default function ProductsScreen({ unitSlug, list, editor, filters }: { un
       {/* ── ซ้าย: รายการสินค้า ── */}
       <aside data-testid="trips-product-list" className={`${CARD} p-0`}>
         <div className="flex flex-col gap-3 p-4 pb-0">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h1 className="text-base font-bold text-[color:var(--color-ink)]">{t("products.count", { n: list.counts.all })}</h1>
+            {importEntry ?? null}
             {list.canCreate ? (
               <button type="button" data-testid="trips-product-add" className={BTN} onClick={() => setCreating(true)}>
                 {t("products.add")}

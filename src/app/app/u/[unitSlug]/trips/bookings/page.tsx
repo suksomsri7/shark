@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { requireUnit } from "@/lib/core/context";
-import { BOOKING_LIST_CHIPS, BOOKING_LIST_WHENS, DEPARTURE_SELL_CHANNELS, loadBookingDetailVM, loadBookingDocsVM, loadBookingListVM, loadCashDayVM, tripsPageGate } from "@/lib/modules/trips";
+import { BOOKING_LIST_CHIPS, BOOKING_LIST_WHENS, DEPARTURE_SELL_CHANNELS, canImportTripKind, loadBookingDetailVM, loadBookingDocsVM, loadBookingListVM, loadCashDayVM, tripsPageGate } from "@/lib/modules/trips";
+import ImportEntry from "@/components/trips/import/ImportEntry"; // T1.10d ◂
 import TripsForbidden from "@/components/trips/TripsForbidden";
 import BookingsScreen from "@/components/trips/BookingsScreen";
 
@@ -44,7 +45,7 @@ export default async function TripsBookingsPage({ params, searchParams }: { para
   const when = pick(BOOKING_LIST_WHENS, one(sp.when));
   const date = realYmd(one(sp.date));
   const chRaw = one(sp.ch);
-  const channel = chRaw && (["all", "direct", "agent"].includes(chRaw) || channels.includes(chRaw)) ? chRaw : undefined;
+  const channel = chRaw && (["all", "direct", "agent", "link"].includes(chRaw) || channels.includes(chRaw)) ? chRaw : undefined;
   const chip = pick(BOOKING_LIST_CHIPS, one(sp.chip));
   const dep = clean(one(sp.dep), 128);
 
@@ -82,5 +83,6 @@ export default async function TripsBookingsPage({ params, searchParams }: { para
     if (!c.ok && c.code === "INVALID_INPUT") c = await loadCashDayVM(ctx, { unitId: unit.id });
     if (c.ok) cash = c.vm;
   }
-  return <BookingsScreen unitSlug={unitSlug} list={list.vm} detail={detail} detailFailed={detailFailed} docs={docs} cash={cash} view={view} day={day} channels={channels} />;
+  const canImport = await canImportTripKind(ctx, { unitId: unit.id, kind: "BOOKINGS" }); // T1.10d r2 ▸ ปุ่มทางเข้าเฉพาะผู้นำเข้าชนิดนี้ได้ (มติรอบ 8 ข้อ 6) ◂
+  return <BookingsScreen unitSlug={unitSlug} list={list.vm} detail={detail} detailFailed={detailFailed} docs={docs} cash={cash} view={view} day={day} channels={channels} importEntry={canImport ? <ImportEntry unitSlug={unitSlug} kind="BOOKINGS" /> : null} />;
 }

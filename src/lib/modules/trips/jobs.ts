@@ -1192,6 +1192,50 @@ async function warnEmbedQueueLag(now: Date): Promise<void> {
   await logOps("WARN", "trips.jobs", EMBED_LAG_MSG, { detail: JSON.stringify({ lagMin: Math.round((now.getTime() - oldest.getTime()) / 60_000), overdueRows: rows[0]?.n ?? 0 }) });
 }
 // ── /W3.2a embed domains ──
+// ── T1.10d import purge ──
+// TRIPS T1.10d ▸ งานลบตามกำหนดของการนำเข้าจากไฟล์ (เงื่อนไขรับรอบ d · มติรอบ 3/7) — รายชั่วโมงผ่าน /api/cron/hourly (ไม่อยู่ในตัวจัดคิวรายนาที · CR-5 ของ t1.10a)
+//   หน่วยที่มีงาน = ร่างค้างเกิน 7 วัน หรือการนำเข้าที่ปิดแล้ว (APPLIED/UNDONE) ที่ยังไม่ล้างข้อมูลจากไฟล์
+//   + (r2 มติรอบ 8 ข้อ 3) การนำเข้าค้าง APPLYING/UNDOING ที่ claim หมดอายุ (บริการตัดสินอายุเอง) · prisma ดิบอ่านหน่วยข้ามร้านอย่างเดียว
+//   ต่อหน่วยเรียก purgeTripImports (บริการเดิมของรอบ a · ตัดสินกำหนดต่อการนำเข้าเอง: max(undoDays, keepFileDays) หลังปิด · ร่าง > 7 วัน) — ของที่ยังไม่ถึงกำหนดไม่ถูกแตะ
+//   หมุนลำดับหน่วยรายชั่วโมง · เคารพ signal/deadline · ล้มรายหน่วย ⇒ failed (รหัสสั้น) แล้วไปต่อ ◂
+export type TripImportPurgeJobResult = { units: number; draftsDeleted: number; purged: number; filesDeleted: number; more: boolean; failed: TripJobFailure[] };
+export async function runTripImportPurge(
+  now: Date,
+  opts?: TripJobOpts & { deadline?: number; storage?: { del?: (path: string) => Promise<number> } },
+): Promise<TripImportPurgeJobResult> {
+  const out: TripImportPurgeJobResult = { units: 0, draftsDeleted: 0, purged: 0, filesDeleted: 0, more: false, failed: [] };
+  const draftBefore = new Date(now.getTime() - 7 * 86_400_000).toISOString();
+  const tf = opts?.tenantIds ? Prisma.sql`AND "tenantId" = ANY(${opts.tenantIds}::text[])` : Prisma.empty;
+  const bucket = String(Math.floor(now.getTime() / 3_600_000));
+  const units = await prisma.$queryRaw<{ tenantId: string; unitId: string }[]>`
+    SELECT DISTINCT "tenantId", "unitId", md5("unitId" || ${bucket}) AS o FROM "TripImportBatch"
+    WHERE ((status = 'DRAFT' AND "createdAt" < ${draftBefore}::timestamp) OR (status IN ('APPLIED', 'UNDONE') AND "parsedPurgedAt" IS NULL)
+      OR (status IN ('APPLYING', 'UNDOING') AND "parsedPurgedAt" IS NULL AND ("claimUntil" IS NULL OR "claimUntil" < ${now.toISOString()}::timestamp))) ${tf}
+    ORDER BY o`;
+  const { purgeTripImports } = await import("./import");
+  for (const u of units) {
+    if (opts?.signal?.aborted || (typeof opts?.deadline === "number" && Date.now() >= opts.deadline)) {
+      out.more = true;
+      break;
+    }
+    try {
+      const r = await purgeTripImports({ tenantId: u.tenantId }, { unitId: u.unitId }, { now, ...(opts?.storage?.del ? { del: opts.storage.del } : {}) });
+      if (r.ok !== true) {
+        out.failed.push({ tenantId: u.tenantId, unitId: u.unitId, code: r.code });
+        continue;
+      }
+      out.units++;
+      out.draftsDeleted += r.draftsDeleted;
+      out.purged += r.purged;
+      out.filesDeleted += r.filesDeleted;
+    } catch (e) {
+      out.failed.push({ tenantId: u.tenantId, unitId: u.unitId, code: errorCodeOf(e) });
+    }
+  }
+  await reportFailures("trips.importPurge", out.failed);
+  return out;
+}
+// ── /T1.10d import purge ──
 // ── T1.5a2 close ── TRIPS T1.5a2 ▸ งาน trips.autoClose (ใบ T1.5 §3 · มติ M2 M4 M8 · OQ177 · มติรอบ 6): ทุก 60 นาที · ข้ามร้าน (อ่านไม่ล็อกที่นี่ · เขียนต่อร้านใน trips/close.ts ด้วย tenantDb)
 //   ก. ปิดเอง (X17 ของหน่วย/สินค้า · null = ไม่ปิด · หน่วย ACTIVE เท่านั้น MN-7) เฉพาะรอบที่ไม่มีเช็กอินที่มีผล หรือทุกการจองมีคนมา — สแกนบางส่วน ⇒ ไม่ปิด + WARN วันละครั้ง
 //   ข. สรุปไม่มา (ทุกร้าน ไม่ขึ้นกับ X17 · M8(1)) — พ้นช่วงแก้ที่ตรึงในแถวปิด ⇒ RETAINED/ยกเลิกงวดค้าง/คอมฯ · รันซ้ำจบ (accountingState) · ถูกข้าม ⇒ ไม่หยิบซ้ำ (MN-2)

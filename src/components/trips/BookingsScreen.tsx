@@ -3,7 +3,7 @@
 //   ข้อมูลทั้งหมดจากตัวโหลด (loadBookingListVM / loadBookingDetailVM / loadBookingDocsVM / loadCashDayVM)
 //   URL: ?q= &p= &when= &date= &ch= &chip= &dep= &b= &view= &day= — ตัวกรองทุกตัวเป็นลิงก์/ฟอร์ม GET จริง (ใช้ได้แม้สคริปต์ยังไม่ทำงาน)
 //   🔴 แสดงผลเท่านั้น — ไม่มีตรรกะธุรกิจ (ป้าย · ต้องทำ · ปุ่ม · ยอด มาจากตัวโหลด) · ส่วนที่ยังไม่เปิดใช้ = ปุ่มกดไม่ได้ + ข้อความบอกตรง ๆ
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { BookingDetailVM, BookingDocsVM, BookingListVM, CashDayVM } from "@/lib/modules/trips";
@@ -33,8 +33,11 @@ export default function BookingsScreen({
   view,
   day,
   channels,
+  importEntry,
 }: {
   unitSlug: string;
+  /** T1.10d ▸ ปุ่ม "นำเข้าจาก Excel" (เฉพาะผู้มี trips.import) ◂ */
+  importEntry?: ReactNode;
   list: BookingListVM;
   detail: BookingDetailVM | null;
   detailFailed: boolean;
@@ -83,6 +86,7 @@ export default function BookingsScreen({
         </nav>
         <NotYetButton data-testid="trips-bk-seg-refunds" label={t("bookings.segment.refunds", { n: list.segments.refundsOpen })} hint={t("bookings.notYet.refunds")} />
         <span className="hidden flex-1 md:block" />
+        {importEntry ?? null}
         <NotYetButton data-testid="trips-bk-new" label={t("bookings.actions.new")} hint={t("bookings.notYet.newBooking")} />
       </div>
 
@@ -169,6 +173,7 @@ export default function BookingsScreen({
               <option value="all">{t("bookings.filter.allChannels")}</option>
               <option value="direct">{t("bookings.filter.direct")}</option>
               <option value="agent">{t("bookings.filter.agent")}</option>
+              <option value="link">{t("bookings.filter.link")}</option>
               {channels.map((c) => (
                 <option key={c} value={c}>
                   {X.channelName(c)}

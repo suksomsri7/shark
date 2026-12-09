@@ -191,7 +191,7 @@ model TripDeparture {
   minPax            Int?
   cutoffAt          DateTime?
   vesselId          String?
-  deckPlanVersionId String?
+  deckPlanVersionId String? // TRIPS L1.1 ▸ id หลวมไป VesselDeckPlanVersion · SQL มือ CHECK "TripDeparture_deckplan_needs_vessel_check" (deckPlanVersionId IS NULL OR vesselId IS NOT NULL) ◂
   insurance         Json?
   stopSell          Json?
   version           Int       @default(0)
@@ -251,10 +251,33 @@ model TripVehicleRun {
   resourceId       String
   driverEmployeeId String?
   stops            Json
+  // TRIPS T1.4b ▸ ชื่อคนขับ (ข้อความ · OQ-B1) · ปลายทาง/เวลาถึง (ภาพ 12 :21) · SQL มือ: TripVehicleRun_driverName_check (1–60 ไม่มีอักขระควบคุม) · _endPlace_check (1–120) · _endTime_check (HH:MM) ◂
+  driverName       String?
+  endPlace         String?
+  endTime          String?
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
+  @@unique([tenantId, departureId, resourceId])
   @@index([departureId])
+}
+
+// TRIPS T1.4b ▸ แผนรถของรอบ (หนึ่งแถวต่อรอบ = เป้า CAS ของทั้งแผน) · selfStops = ผู้มาเอง (รูปเดียวกับ TripVehicleRun.stops) · ไม่มีแถว = version 0
+//   คีย์กันซ้ำเก็บตัวล่าสุด (lastIdemKey + lastIdemHash) · SQL มือ: TripPickupPlan_version_check (version >= 0) ◂
+model TripPickupPlan {
+  id           String   @id @default(cuid())
+  tenantId     String
+  unitId       String
+  departureId  String
+  version      Int      @default(0)
+  selfStops    Json     @default("[]")
+  lastIdemKey  String?
+  lastIdemHash String?
+  updatedById  String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([tenantId, departureId])
 }
 
 // SQL มือ: TripSeason_status_check · TripSeason_dates_check (dateEnd >= dateStart)
@@ -427,6 +450,8 @@ model TripBooking {
   checkinAt             DateTime? // ครั้งแรกที่ > 0 (นาฬิกาเซิร์ฟเวอร์)
   checkinEpoch          Int       @default(0) // +1 ทุกครั้งที่ยกเลิกเช็กอินสำเร็จ · เหตุการณ์ epoch เก่า ⇒ STALE_EPOCH
   closedOutAt           DateTime? // TRIPS T1.5 มติรอบ 4 ข้อ 6 ▸ ปิดรายการทีหลัง (closeLateBooking · รอบ a2) · หน้าต่างแก้ไม่มา = ค่านี้ + 48 ชม. ◂
+  // TRIPS T1.4b ▸ โซนรับส่งที่ลูกค้าเลือกตอนจอง (ทั้งโซนฟรีและมีค่าบวก · มติรอบ 3 ข้อ 2) · การจองเก่า = null (ใช้ร่องรอย pickup:<zoneId> ของ snapshot) · ไม่มีผลต่อราคา ◂
+  pickupZoneId          String?
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
 
@@ -753,6 +778,7 @@ model TripUnit {
   @@index([departureId, status])
   @@index([allotmentId])
   @@index([holdId])
+  @@index([departureId, cabinId, sortKey]) // TRIPS L1.1 ▸ ล็อกทั้งเคบินเรียง sortKey (CC :450 :500) ◂
 }
 
 // T1.10a ▸ ชุดนำเข้า Excel/CSV (migration 20270205000000_trips_t110_import) · SQL มือ: CHECK kind/status/format/rowCount

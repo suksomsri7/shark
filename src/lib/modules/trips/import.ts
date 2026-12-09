@@ -25,6 +25,7 @@ import { tenantDb } from "@/lib/core/db";
 import { canAccessUnit, evaluate, type MembershipCtx } from "@/lib/core/rbac";
 import { getDef, resolveSettings } from "@/lib/core/settings";
 import { deleteFileAsset, uploadFile } from "@/lib/storage/service";
+import { logOps } from "@/lib/core/ops";
 import { archiveProduct, createOption, createProduct } from "./products";
 import { setPrice } from "./prices";
 import { cancelDeparture, createDeparture } from "./departures";
@@ -54,7 +55,7 @@ import {
   type TripDateFormat,
   type TripImportProductType,
 } from "./import-core";
-import { isFieldOf, isTripImportKind, requiredFieldsOf, type TripImportFieldKey, type TripImportKind, type TripImportMapping } from "./import-fields";
+import { TRIP_IMPORT_FIELDS, isFieldOf, isTripImportKind, requiredFieldsOf, type TripImportFieldKey, type TripImportKind, type TripImportMapping } from "./import-fields";
 import {
   TRIP_IMPORT_MAX_CELL,
   TRIP_IMPORT_MAX_COLUMNS,
@@ -64,6 +65,7 @@ import {
   parseTripMoneySatang,
   safeCsvLine,
   safeEcho,
+  tripParseFail,
 } from "./import-file";
 
 // ═══════════════ สัญญา ═══════════════
@@ -75,9 +77,20 @@ export type TripImportSeverity = "OK" | "WARN" | "MUST_FIX";
 export type TripImportIssue = { code: string; severity: "WARN" | "MUST_FIX"; reason: string; reasonEn: string };
 export type TripImportOptions = { dateFormat: TripDateFormat; onExisting: "SKIP" | "BLOCK"; skipRows: number[]; noPriorPayment: boolean; samePartyRows: number[] };
 export type TripImportSummary = { rows: number; ready: number; warn: number; mustFix: number; create: number; skip: number };
-export type TripImportPreviewRow = { rowNo: number; action: TripImportAction; severity: TripImportSeverity; label: string; issues: TripImportIssue[] };
+export type TripImportPreviewRow = {
+  rowNo: number;
+  action: TripImportAction;
+  severity: TripImportSeverity;
+  label: string;
+  issues: TripImportIssue[];
+  /** T1.10d ▸ ส่วนอ่านของจอ (ไม่อยู่ในแฮช): จำนวนคน · ยอดที่จะจอง (สตางค์) · ชื่อผู้จอง (จากข้อมูลที่อ่านจากไฟล์ — หายเมื่อลบตามกำหนด) · รหัสคำขออนุมัติราคา ◂ */
+  pax?: number | null;
+  gross?: number | null;
+  booker?: string | null;
+  approvalRequestId?: string | null;
+};
 export type TripImportFail = { ok: false; code: string; reason: string; reasonEn: string } & Record<string, unknown>;
-export type TripImportBlocker = { code: string; rowNo: number | null; refId: string | null; reason: string; reasonEn: string };
+export type TripImportBlocker = { code: string; rowNo: number | null; refId: string | null; reason: string; reasonEn: string; batchId?: string; fileName?: string }; // T1.10d ▸ DEPENDENT_BATCH: การนำเข้าที่กั้น (ชื่อไฟล์) ◂
 export type TripImportView = {
   batchId: string;
   kind: string;
@@ -101,7 +114,26 @@ export type TripImportView = {
   undoReason: string | null;
   undoDeadline: string | null;
   purged: boolean;
-  rows: (TripImportPreviewRow & { status: string; refType: string | null; refId: string | null })[];
+  rows: (TripImportPreviewRow & { status: string; refType: string | null; refId: string | null; refCode?: string | null })[];
+  // ── T1.10d ▸ ส่วนอ่านของจอ (มติรอบ 7 ข้อ 4) ──
+  /** ชื่อ + บทบาทของผู้เริ่ม (สมาชิกของร้าน) */
+  createdByName: string | null;
+  createdByRole: string | null;
+  skipped: number;
+  kept: number;
+  undone: number;
+  /** การย้อนที่หยุดกลางทาง (lastError ของชุดที่กลับเป็น APPLIED) — แสดงซ้ำได้หลังโหลดหน้าใหม่ */
+  halted: { haltedAt: string; undone: number; remaining: number; blockers: TripImportBlocker[] } | null;
+  /** ร่างที่ไม่ทำต่อถูกลบเมื่อพ้นเวลานี้ */
+  draftExpiresAt: string | null;
+  /** ร่างที่กลับมาทำต่อ (ยังไม่ลบตามกำหนด): ตัวอย่าง 3 ค่า (ปิดบัง) · การเดา · ชีต — get เท่านั้น */
+  samples?: string[][];
+  proposal?: TripImportMapping | null;
+  sheets?: { name: string; rowCount: number }[];
+  /** T1.10d r2 (มติรอบ 8 ข้อ 1) ▸ ผู้ดูไม่มี trips.booking.view ⇒ แถวการจองเหลือเลขแถว+สถานะ (ตัดที่เซิร์ฟเวอร์) */
+  personalHidden?: boolean;
+  /** T1.10d r2 (ข้อ 7) ▸ กำลังนำเข้า/ย้อนอยู่ (claim ยังไม่หมดอายุ) — จอแสดง "กำลังนำเข้า" ไม่ใช่ "ทำต่อ" */
+  running?: boolean;
 };
 
 // ═══════════════ ค่าคงที่ทางเทคนิค ═══════════════
@@ -153,7 +185,7 @@ const chars = (s: string) => [...s].length;
 
 // ═══════════════ ข้อความ ═══════════════
 const T: Record<string, [string, string]> = {
-  NOT_FOUND: ["ไม่พบชุดนำเข้าหรือหน่วยที่ระบุ หรือบัญชีนี้ไม่มีสิทธิ์นำเข้าข้อมูล", "The import batch or unit was not found, or this account cannot import data."],
+  NOT_FOUND: ["ไม่พบการนำเข้าหรือหน่วยที่ระบุ หรือบัญชีนี้ไม่มีสิทธิ์นำเข้าข้อมูล", "The import or unit was not found, or this account cannot import data."],
   FORBIDDEN: ["บัญชีนี้ยังไม่มีสิทธิ์ทำรายการนี้ — ต้องมีสิทธิ์นำเข้าและสิทธิ์ของงานที่ไฟล์จะสร้าง (สินค้า/ราคา/รอบ)", "This account lacks permission: importing needs the import permission and the permissions of what the file creates (products, prices, departures)."],
   INVALID_INPUT: ["ข้อมูลที่ส่งมายังไม่ครบหรือรูปแบบไม่ตรง — ตรวจแล้วลองอีกครั้ง", "The request is incomplete or malformed. Check it and try again."],
   BUSY: ["มีการนำเข้า/ย้อนกลับของหน่วยนี้กำลังทำอยู่ — รอสักครู่แล้วลองใหม่", "Another import or undo is running for this unit. Wait a moment and try again."],
@@ -161,13 +193,14 @@ const T: Record<string, [string, string]> = {
   MAPPING_INCOMPLETE: ["ยังจับคู่คอลัมน์ที่จำเป็นไม่ครบ — เลือกคอลัมน์ให้ช่องที่มีดอกจันทุกช่อง", "Required columns are not mapped yet. Map every required field."],
   HAS_MUST_FIX: ["ยังมีแถวที่ต้องแก้ — แก้ไฟล์แล้วอัปโหลดใหม่ หรือเลือกข้ามแถวนั้นก่อนยืนยัน", "Some rows must be fixed. Fix the file and upload again, or skip those rows before confirming."],
   STALE_PREVIEW: ["ข้อมูลในระบบเปลี่ยนไปหลังตรวจ — ตรวจใหม่อีกครั้งแล้วจึงยืนยัน", "Data changed after the check. Run the check again before confirming."],
-  NOT_APPLIED: ["ชุดนี้ยังไม่ได้นำเข้า จึงไม่มีอะไรให้ย้อน", "This batch has not been imported, so there is nothing to undo."],
-  UNDO_EXPIRED: ["เลยกำหนดย้อนกลับของชุดนี้แล้ว — แก้รายการทีละรายการในหน้าสินค้า/รอบแทน", "The undo window for this batch has passed. Edit the items one by one instead."],
-  UNDO_BLOCKED: ["ย้อนชุดนี้ไม่ได้ เพราะของบางรายการถูกใช้หรือถูกแก้ไปแล้ว — ดูรายการเหตุด้านล่าง (ระบบยังไม่ได้เปลี่ยนอะไร)", "This batch cannot be undone because some items are in use or were edited. See the reasons below (nothing was changed)."],
+  NOT_APPLIED: ["ไฟล์นี้ยังไม่ได้นำเข้า จึงไม่มีอะไรให้ย้อน", "This file has not been imported, so there is nothing to undo."],
+  UNDO_EXPIRED: ["เลยกำหนดย้อนการนำเข้าไฟล์นี้แล้ว — แก้รายการทีละรายการในหน้าสินค้า/รอบ/การจองแทน", "The undo window for this import has passed. Edit the items one by one instead."],
+  UNDO_BLOCKED: ["ย้อนการนำเข้าไฟล์นี้ไม่ได้ เพราะบางรายการถูกใช้หรือถูกแก้ไปแล้ว — ดูรายการเหตุด้านล่าง (ระบบยังไม่ได้เปลี่ยนอะไร)", "This import cannot be undone because some items are in use or were edited. See the reasons below (nothing was changed)."],
   FILE_TOO_LARGE: ["ไฟล์ใหญ่เกินที่ตั้งไว้ — แบ่งเป็นหลายไฟล์ หรือลบคอลัมน์ที่ไม่ใช้", "The file is larger than allowed. Split it or remove unused columns."],
   TOO_MANY_ROWS: ["ไฟล์มีแถวเกินที่ตั้งไว้ — แบ่งเป็นหลายไฟล์", "The file has more rows than allowed. Split it into several files."],
-  BAD_STATE: ["ชุดนี้ย้อนกลับแล้ว — อัปโหลดไฟล์อีกครั้งเพื่อเริ่มชุดใหม่", "This batch was undone. Upload the file again to start over."],
-  INITIATOR_GONE: ["ผู้ที่เริ่มนำเข้าชุดนี้ไม่ได้เป็นสมาชิกหรือไม่มีสิทธิ์แล้ว — ทำต่อแทนไม่ได้ ให้ย้อนชุดนี้แล้วนำเข้าใหม่", "The person who started this import is no longer a member or lost permission. It cannot be continued; undo it and import again."],
+  BAD_STATE: ["การนำเข้านี้ย้อนแล้ว — อัปโหลดไฟล์อีกครั้งเพื่อเริ่มใหม่", "This import was undone. Upload the file again to start over."],
+  FILE_PURGED: ["ไฟล์ถูกลบตามกำหนดแล้ว — ทำต่อไม่ได้ ให้ย้อนการนำเข้านี้ (รายการที่สร้างแล้วย้อนได้ตามเดิม) แล้วอัปโหลดไฟล์ใหม่", "The file was deleted on schedule, so this import cannot continue. Undo it (items already created can still be undone) and upload the file again."],
+  INITIATOR_GONE: ["ผู้ที่เริ่มนำเข้าไฟล์นี้ไม่ได้เป็นสมาชิกหรือไม่มีสิทธิ์แล้ว — ทำต่อแทนไม่ได้ ให้ย้อนการนำเข้านี้แล้วนำเข้าใหม่", "The person who started this import is no longer a member or lost permission. It cannot be continued; undo it and import again."],
 };
 const failOf = (code: string, extra?: Rec, msg?: [string, string]): TripImportFail => {
   const [th, en] = msg ?? T[code] ?? T.INVALID_INPUT;
@@ -193,8 +226,8 @@ const I: Record<string, [string, string]> = {
   CHILD_TYPE_MISSING: ["สินค้านี้ไม่มีประเภทผู้เดินทาง \"เด็ก\" ตามค่าตั้งช่วงอายุ — ไม่ได้ตั้งราคาเด็ก", "This product has no child traveller type under the age settings; the child price was not set."],
   PRODUCT_EXISTS: ["มีสินค้านี้อยู่แล้ว — ระบบไม่แก้สินค้าเดิม (เพิ่มตัวเลือก/ราคาในหน้าสินค้า)", "This product already exists. The import does not change existing products (add options or prices on the product page)."],
   PRODUCT_OPTION_EXISTS: ["มีสินค้าและตัวเลือกนี้อยู่แล้ว (ข้าม)", "This product and option already exist (skipped)."],
-  ALREADY_IMPORTED: ["แถวนี้นำเข้าแล้วในชุดก่อน (ยังไม่ได้ย้อน)", "This row was already imported in an earlier batch (not undone)."],
-  EXISTS_BLOCKED: ["มีอยู่แล้วในระบบ และเลือกไว้ว่า \"ห้ามมีซ้ำ\" — ลบแถวนี้ออกจากไฟล์หรือเปลี่ยนเป็น \"ข้ามที่มีแล้ว\"", "It already exists and the batch is set to block existing items. Remove the row or choose to skip existing items."],
+  ALREADY_IMPORTED: ["แถวนี้นำเข้าแล้วในไฟล์ก่อน (ยังไม่ได้ย้อน)", "This row was already imported in an earlier import (not undone)."],
+  EXISTS_BLOCKED: ["มีอยู่แล้วในระบบ และเลือกไว้ว่า \"ห้ามมีซ้ำ\" — ลบแถวนี้ออกจากไฟล์หรือเปลี่ยนเป็น \"ข้ามที่มีแล้ว\"", "It already exists and the import is set to block existing items. Remove the row or choose to skip existing items."],
   PRODUCT_REQUIRED: ["ไม่มีชื่อหรือรหัสสินค้า", "The product name or code is empty."],
   PRODUCT_NOT_FOUND: ["ไม่พบสินค้าชื่อ/รหัสนี้ในหน่วย — นำเข้าสินค้าก่อน หรือแก้ชื่อให้ตรง", "No product with this name or code in the unit. Import the product first or fix the name."],
   PRODUCT_AMBIGUOUS: ["ชื่อนี้ตรงกับสินค้ามากกว่า 1 รายการ — ใช้รหัสสินค้า (ชื่อลิงก์) แทน", "This name matches more than one product. Use the product code (link name) instead."],
@@ -203,8 +236,8 @@ const I: Record<string, [string, string]> = {
   DATE_REQUIRED: ["ไม่มีวันเดินทาง", "The date is empty."],
   DATE_INVALID: ["วันที่อ่านไม่ได้หรือไม่มีจริง — ใช้รูป 15/01/2570 · 15 ม.ค. 2570 · 2027-01-15", "The date is unreadable or does not exist. Use 15/01/2570, 15 Jan 2027 or 2027-01-15."],
   DATE_YEAR_4_DIGITS: ["วันที่แบบชื่อเดือนต้องเขียนปี 4 หลัก เช่น 15 ม.ค. 2570 หรือ 15 ม.ค. 2027", "Dates with a month name need a 4-digit year, e.g. 15 Jan 2027 or 15 ม.ค. 2570."],
-  DATE_CE_IN_BE: ["ปีเป็น ค.ศ. แต่ชุดนี้ตั้งรูปวันที่เป็น พ.ศ. — เปลี่ยนรูปวันที่ของชุดเป็น ค.ศ. หรือแก้ปีในไฟล์", "The year is in CE but the batch date format is Buddhist Era. Switch the batch date format to CE or fix the year."],
-  DATE_AMBIGUOUS: ["วันกับเดือนสลับกันได้ — ระบบอ่านตามรูปวันที่ของชุด (วัน/เดือน/ปี) ตรวจให้แน่ใจ", "Day and month could be swapped; the batch date format (day/month/year) was used. Please double-check."],
+  DATE_CE_IN_BE: ["ปีเป็น ค.ศ. แต่เลือกรูปวันที่ไว้เป็น พ.ศ. — เปลี่ยนรูปวันที่เป็น ค.ศ. หรือแก้ปีในไฟล์", "The year is in CE but the chosen date format is Buddhist Era. Switch the date format to CE or fix the year."],
+  DATE_AMBIGUOUS: ["วันกับเดือนสลับกันได้ — ระบบอ่านตามรูปวันที่ที่เลือก (วัน/เดือน/ปี) ตรวจให้แน่ใจ", "Day and month could be swapped; the chosen date format (day/month/year) was used. Please double-check."],
   DATE_OUT_OF_RANGE: ["วันที่อยู่นอกช่วงที่ระบบรับ (ไม่เกิน 730 วันจากวันนี้)", "The date is outside the accepted range (within 730 days of today)."],
   TIME_REQUIRED: ["ไม่มีเวลาออก", "The departure time is empty."],
   TIME_INVALID: ["เวลาออกอ่านไม่ได้ — ใช้รูป 08:30 · 8.30 · 0830 · 8:30 น.", "The departure time could not be read. Use 08:30, 8.30, 0830 or 8:30 am."],
@@ -229,7 +262,7 @@ const I: Record<string, [string, string]> = {
   DEPARTURE_NOT_FOUND: ["ไม่มีรอบของสินค้าในวันและเวลานี้ — นำเข้ารอบก่อน", "No departure of this product at this date and time. Import the departure first."],
   DEPARTURE_CLOSED: ["รอบนี้ปิดรับหรือยกเลิกแล้ว", "This departure is closed or cancelled."],
   DEPARTURE_PAST: ["รอบนี้ออกเดินทางไปแล้ว — การเดินทางที่จบแล้วไม่นำเข้า", "This departure has already left; past trips are not imported."],
-  CUTOFF_PASSED: ["เลยเวลาปิดรับของช่องทางนำเข้า — ตั้งเวลาปิดรับของช่องทางนำเข้า (perChannel.IMPORT) ในค่าตั้ง trips.sell.cutoff หรือจองหน้าร้าน", "The cut-off for the import channel has passed. Set perChannel.IMPORT in trips.sell.cutoff or book at the counter."],
+  CUTOFF_PASSED: ["เลยเวลาปิดรับของช่องทางนำเข้า — จองหน้าร้านแทน หรือตั้งเวลาปิดรับของการนำเข้าที่ ตั้งค่า › ทั่วไปและการขาย", "The import cut-off has passed. Book at the counter, or set the import cut-off in Settings › General and sales."],
   STOP_SELL: ["รอบนี้ถูกหยุดขายสำหรับช่องทางนำเข้า", "Sales of this departure are stopped for the import channel."],
   PAX_INVALID: ["จำนวนคนต้องเป็นจำนวนเต็ม รวมกัน 1–50 คนต่อการจอง", "The party size must be whole numbers totalling 1–50 per booking."],
   PAX_TYPE_MISSING: ["สินค้านี้ไม่มีประเภทผู้เดินทางที่ไฟล์ระบุ (ผู้ใหญ่/เด็ก)", "This product has no traveller type for the file (adult/child)."],
@@ -255,7 +288,7 @@ const I: Record<string, [string, string]> = {
   REFUND_WITHDRAWN_BY_OTHER: ["คำขอคืนเงินยอด 0 ของการย้อนถูกถอนหรือปฏิเสธโดยผู้อื่น — เก็บการจองไว้ ตรวจในหน้าการจอง", "The zero refund request of this undo was withdrawn or rejected by someone else; the booking is kept."],
   PRICE_CHANGED_SINCE_PREVIEW: ["ราคาเปลี่ยนหลังตรวจแห้ง — ไม่ได้จองแถวนี้", "The price changed after the check; this row was not booked."],
   REFUND_NOT_ZERO: ["ยอดคืนเงินของการจองนี้ไม่เป็นศูนย์ (มีการรับเงินแทรก) — ถอนคำขอแล้ว และเก็บการจองไว้", "The refund amount is not zero (money was received meanwhile); the request was withdrawn and the booking kept."],
-  EXISTS_NOT_OURS: ["มีรายการนี้ถูกสร้างระหว่างตรวจกับยืนยัน (ไม่ใช่ของชุดนี้)", "This item was created by someone else between the check and the confirmation."],
+  EXISTS_NOT_OURS: ["มีรายการนี้ถูกสร้างระหว่างตรวจกับยืนยัน (ไม่ได้มาจากไฟล์นี้)", "This item was created by someone else between the check and the confirmation."],
 };
 const issue = (code: string, severity: "WARN" | "MUST_FIX", msg?: [string, string]): TripImportIssue => {
   const [th, en] = msg ?? I[code] ?? I.SERVICE_ERROR;
@@ -267,7 +300,8 @@ function serviceIssue(r: unknown): TripImportIssue {
   const code = typeof x.code === "string" ? x.code : "SERVICE_ERROR";
   const th = [x.message, x.messageTh, x.reason].find((v): v is string => typeof v === "string" && v.trim().length > 0);
   const base = I[code];
-  return { code, severity: "MUST_FIX", reason: th ?? base?.[0] ?? I.SERVICE_ERROR[0], reasonEn: base?.[1] ?? `${I.SERVICE_ERROR[1]} (${code})` };
+  // T1.10d ▸ อังกฤษไม่มีรหัสดิบในวงเล็บ (มติรอบ 7 ข้อ 3) — รหัสยังอยู่ในช่อง code
+  return { code, severity: "MUST_FIX", reason: th ?? base?.[0] ?? I.SERVICE_ERROR[0], reasonEn: base?.[1] ?? I.SERVICE_ERROR[1] };
 }
 
 // ═══════════════ ด่าน ═══════════════
@@ -366,6 +400,20 @@ const statusOf = (s: string): TripImportStatus => (["DRAFT", "APPLYING", "APPLIE
 const kindOf = (b: Batch): TripImportKind | null => (isTripImportKind(b.kind) ? b.kind : null);
 const claimAlive = (b: { claimUntil: Date | null }, now: Date) => !!b.claimUntil && b.claimUntil.getTime() >= now.getTime();
 const headersOf = (p: Parsed) => p.headers.map((h) => safeEcho(h, 80));
+const DATE_SHAPE = /^(\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4})$/;
+const safeCsvSafe = (v: string) => (looksFormula(v) ? `'${v}` : v);
+/** T1.10d r2 ▸ ปิดบังอีเมลเสมอ (ชั้นของทัวร์ — ไม่เปลี่ยนตัวปิดบังของหอ): `somchai@example.com` ⇒ `s•••@example.com` ◂ */
+const EMAIL_RE = /([^\s@<>"',;:()[\]]+)@([^\s@<>"',;:()[\]]+\.[^\s@<>"',;:()[\]]+)/g;
+export const maskTripEmails = (v: string): string => v.replace(EMAIL_RE, (_m, user: string, dom: string) => `${[...user][0] ?? ""}•••@${dom}`);
+/** T1.10d r2 (m-1) ▸ ยกเว้นการปิดบังเฉพาะวันที่จริง: รูปวันที่ + ตัวอ่านวันที่อ่านได้ (รูปใดรูปหนึ่ง) + ปี ค.ศ. 1950–2150 ◂ */
+function isRealDate(v: string): boolean {
+  if (!DATE_SHAPE.test(v)) return false;
+  return (["ISO", "CE_DMY", "BE_DMY"] as const).some((f) => {
+    const d = parseTripDate(v, f);
+    const y = d ? Number(d.slice(0, 4)) : 0;
+    return y >= 1950 && y <= 2150;
+  });
+}
 function samplesOf(p: Parsed): string[][] {
   return p.headers.map((h, ci) => {
     if (isSensitiveHeader(h)) return [];
@@ -373,7 +421,8 @@ function samplesOf(p: Parsed): string[][] {
     for (const r of p.rows) {
       const v = (r[ci] ?? "").trim();
       if (!v) continue;
-      out.push(safeEcho(v, 60));
+      // T1.10d ▸ วันที่จริง (2027-01-16 · 16/01/2570) ไม่ใช่เบอร์โทร — ตัวปิดบังของหออ่านเป็นเลขยาวแล้วปิดกลาง ⇒ แสดงตามจริง (ยังผ่านตัวกันสูตร) · อีเมลปิดบังเสมอ ◂
+      out.push(isRealDate(v) ? safeCsvSafe(v) : safeEcho(maskTripEmails(v), 60));
       if (out.length >= MAX_SAMPLES) break;
     }
     return out;
@@ -467,6 +516,8 @@ type PlanRow = {
   label: string;
   externalRef: string | null;
   payload: Rec;
+  /** T1.10d ▸ ส่วนอ่านของจอ (ไม่อยู่ในแฮช): คำขออนุมัติราคาของแถว (รหัสคำขอ หรือ entityId ที่ยื่นหลัง CAS) ◂ */
+  approvalRef?: { entityId: string; requestId: string | null };
 };
 type Plan = { rows: PlanRow[]; summary: TripImportSummary; hash: string; toSubmit?: { entityId: string; amountSatang: number }[] };
 const sevOf = (issues: TripImportIssue[]): TripImportSeverity => (issues.some((i) => i.severity === "MUST_FIX") ? "MUST_FIX" : issues.length ? "WARN" : "OK");
@@ -780,7 +831,11 @@ export async function uploadTripImport(ctx: TripImportCtx, input: { unitId: stri
       maxUnzippedBytes: Math.min(MAX_UNZIP, st.maxFileBytes * ZIP_RATIO),
       maxChars: Math.min(MAX_PARSED_CHARS, st.maxFileBytes * PARSED_RATIO),
     });
-    if (!p.ok) return p;
+    if (!p.ok) {
+      // T1.10d r2 ▸ ไฟล์ข้อความที่ตั้งชื่อ .xlsx (ไม่ใช่ zip) แล้วอ่านได้แต่หัว ⇒ "อ่านไฟล์ชนิดนี้ไม่ได้" (CSV จริงที่ตั้งชื่อ .xlsx ยังรับตามเดิม) ◂
+      if (p.code === "EMPTY_FILE" && /\.xlsx$/i.test(fileName) && !(input.data[0] === 0x50 && input.data[1] === 0x4b)) return tripParseFail("UNSUPPORTED_FORMAT");
+      return p;
+    }
     if (p.rows.length > maxRows)
       return failOf("TOO_MANY_ROWS", undefined, [
         `ไฟล์มี ${p.rows.length.toLocaleString("en-US")} แถว เกินที่ตั้งไว้ ${maxRows.toLocaleString("en-US")} แถว — แบ่งเป็นหลายไฟล์`,
@@ -942,7 +997,7 @@ export async function guessTripImport(
     const b = await readBatch(g, input.batchId);
     const kind = b ? kindOf(b) : null;
     if (!b || !kind) return notFound();
-    if (b.parsedPurgedAt) return failOf("INVALID_INPUT", undefined, ["ข้อมูลจากไฟล์ของชุดนี้ถูกลบตามกำหนดแล้ว — อัปโหลดไฟล์ใหม่", "The file data of this batch was deleted on schedule. Upload the file again."]);
+    if (b.parsedPurgedAt) return failOf("INVALID_INPUT", undefined, ["ข้อมูลที่อ่านจากไฟล์นี้ถูกลบตามกำหนดแล้ว — อัปโหลดไฟล์ใหม่", "The file data of this import was deleted on schedule. Upload the file again."]);
     if (typeof input.sheet === "string" && input.sheet.trim() && input.sheet.trim() !== b.sheet)
       return failOf("INVALID_INPUT", undefined, ["เปลี่ยนชีตโดยอัปโหลดไฟล์เดิมอีกครั้งพร้อมเลือกชีต", "To change the sheet, upload the file again and choose the sheet."]);
     const mapping = guessTripColumns(kind, parsedOf(b).headers);
@@ -956,6 +1011,22 @@ export async function guessTripImport(
 // ═══════════════ 3. ตรวจแห้ง ═══════════════
 export type TripImportPreviewResult = { ok: true; previewHash: string; summary: TripImportSummary; rows: TripImportPreviewRow[]; issuesCsvReady: boolean; batchIssues: TripImportIssue[] };
 const previewRowsOf = (plan: Plan): TripImportPreviewRow[] => plan.rows.slice(0, PREVIEW_ROWS).map((r) => ({ rowNo: r.rowNo, action: r.action, severity: r.severity, label: r.label, issues: r.issues }));
+/** T1.10d ▸ แถวผลตรวจของจอ: + จำนวนคน · ยอด · ชื่อผู้จอง · รหัสคำขออนุมัติ (อ่านอย่างเดียว · ไม่แตะแฮช) */
+function previewRowsVM(plan: Plan, b: Batch, mapping: TripImportMapping, ids: Record<string, string>): TripImportPreviewRow[] {
+  const p = parsedOf(b);
+  return previewRowsOf(plan).map((r, i) => {
+    const pr = plan.rows[i]!;
+    if (b.kind !== "BOOKINGS") return r;
+    const ref = pr.approvalRef;
+    return {
+      ...r,
+      pax: qtyOf(pr.payload),
+      gross: grossOfPlan(pr.payload),
+      booker: bookerLabel(b, p, r.rowNo, mapping),
+      approvalRequestId: ref ? (ref.requestId ?? ids[ref.entityId] ?? null) : null,
+    };
+  });
+}
 export async function previewTripImport(
   ctx: TripImportCtx,
   input: { unitId: string; batchId: string; mapping: unknown; options?: unknown },
@@ -969,8 +1040,8 @@ export async function previewTripImport(
     const kind = b0 ? kindOf(b0) : null;
     if (!b0 || !kind) return notFound();
     if (!canAll(g.m, g.unitId, KIND_PERMS[kind])) return failOf("FORBIDDEN");
-    if (b0.status !== "DRAFT") return failOf("INVALID_INPUT", undefined, ["ชุดนี้ยืนยันนำเข้าแล้ว — ดูผลในรายการชุด", "This batch was already confirmed. See its result in the batch list."]);
-    if (b0.parsedPurgedAt) return failOf("INVALID_INPUT", undefined, ["ข้อมูลจากไฟล์ของชุดนี้ถูกลบตามกำหนดแล้ว — อัปโหลดไฟล์ใหม่", "The file data was deleted on schedule. Upload the file again."]);
+    if (b0.status !== "DRAFT") return failOf("INVALID_INPUT", undefined, ["ไฟล์นี้ยืนยันนำเข้าแล้ว — ดูผลในประวัติการนำเข้า", "This file was already imported. See its result in the import history."]);
+    if (b0.parsedPurgedAt) return failOf("INVALID_INPUT", undefined, ["ข้อมูลที่อ่านจากไฟล์นี้ถูกลบตามกำหนดแล้ว — อัปโหลดไฟล์ใหม่", "The file data was deleted on schedule. Upload the file again."]);
     const mapping = mappingOf(kind, input.mapping, parsedOf(b0).headers);
     const options = optionsOf(input.options);
     if (!mapping || !options) return failOf("INVALID_INPUT", undefined, ["การจับคู่คอลัมน์หรือตัวเลือกไม่ถูกต้อง (คอลัมน์ต้องมีอยู่จริง · ช่องละ 1 คอลัมน์ · คอลัมน์ข้อมูลอ่อนไหวไม่นำเข้า)", "Invalid column mapping or options (columns must exist, one column per field, sensitive columns are not imported)."]);
@@ -1009,8 +1080,8 @@ export async function previewTripImport(
     });
     if (isFailR(r)) return r;
     // X8 ▸ ยื่นคำขออนุมัติราคาหลัง CAS ของชุดสำเร็จเท่านั้น (ร่างที่แพ้ CAS ไม่ทิ้งคำขอในกล่องผู้อนุมัติ) · จด requestId ไว้ในชุด
+    const ids: Record<string, string> = {}; // T1.10d ▸ ยกขึ้นมาให้แถวผลตรวจอ้างรหัสคำขอได้ ◂
     if (r.toSubmit?.length) {
-      const ids: Record<string, string> = {};
       for (const t of r.toSubmit) {
         const sub = await submitForApproval({ tenantId: g.tenantId }, { entityType: "trips.price_override", entityId: t.entityId, unitId: g.unitId, amountSatang: t.amountSatang, requestedById: g.actorUserId });
         if ("requestId" in sub) ids[t.entityId] = sub.requestId;
@@ -1021,7 +1092,7 @@ export async function previewTripImport(
         await dbOf(g).tripImportBatch.updateMany({ where: { id: cur.id, tenantId: g.tenantId, unitId: g.unitId, status: "DRAFT" }, data: { summary: json({ ...sm, approvalIds: { ...approvalIdsOf(cur), ...ids } }) } });
       }
     }
-    return { ok: true, previewHash: r.hash, summary: r.summary, rows: previewRowsOf(r), issuesCsvReady: r.summary.mustFix + r.summary.warn > 0, batchIssues };
+    return { ok: true, previewHash: r.hash, summary: r.summary, rows: previewRowsVM(r, b0, mapping, { ...approvalIdsOf(b0), ...ids }), issuesCsvReady: r.summary.mustFix + r.summary.warn > 0, batchIssues };
   } catch {
     return failOf("UNAVAILABLE");
   }
@@ -1067,6 +1138,8 @@ export async function applyTripImport(
     if (b0.status === "APPLIED") return applyResult(g, b0.id, "APPLIED");
     if (b0.status === "UNDONE") return failOf("BAD_STATE");
     if (b0.status === "UNDOING") return busy();
+    // T1.10d r2 (มติรอบ 8 ข้อ 3) ▸ การนำเข้าค้างที่งานลบตามกำหนดล้างข้อมูลจากไฟล์แล้ว ⇒ ทำต่อไม่ได้ (อ่านค่าอย่างเดียว ก่อนแตะ claim) ◂
+    if (b0.status === "APPLYING" && b0.parsedPurgedAt) return failOf("FILE_PURGED");
     const token = newToken();
     let started: Batch | TripImportFail;
     if (b0.status === "DRAFT") {
@@ -1472,7 +1545,7 @@ function sellIssue(r: unknown, fallback = "SERVICE_ERROR"): TripImportIssue {
   const c = map[code] ?? code;
   const base = I[c];
   const th = typeof x.messageTh === "string" && x.messageTh.trim() ? x.messageTh : typeof x.message === "string" && x.message.trim() ? x.message : null;
-  return { code: c, severity: "MUST_FIX", reason: base?.[0] ?? th ?? I.SERVICE_ERROR[0], reasonEn: base?.[1] ?? `${I.SERVICE_ERROR[1]} (${code})` };
+  return { code: c, severity: "MUST_FIX", reason: base?.[0] ?? th ?? I.SERVICE_ERROR[0], reasonEn: base?.[1] ?? I.SERVICE_ERROR[1] }; // T1.10d ▸ ไม่มีรหัสดิบในอังกฤษ ◂
 }
 const sellCtxFor = (g: { tenantId: string; unitId: string }, userId: string, now: Date): SellCtx => ({ tenantId: g.tenantId, unitId: g.unitId, channel: "IMPORT", actor: { kind: "STAFF", userId }, now });
 type PartyHit = { name: string } | null;
@@ -1647,6 +1720,7 @@ async function planBookings(g: G, b: Batch, p: Parsed, mapping: TripImportMappin
     const approvals: BookApproval[] = [];
     let expectedGross: number | null = null;
     let pending = false;
+    let approvalRef: PlanRow["approvalRef"]; // T1.10d ▸ อ่านอย่างเดียว ◂
     const priced = !issues.some((x) => x.severity === "MUST_FIX") && dep && productId && optionId && pax.length;
     if (priced) {
       const line = { productKind: "TRIP" as const, unitId: g.unitId, productId: productId!, slotId: dep!.id, optionId: optionId!, pax: pax.map((x) => ({ paxTypeId: x.paxTypeId, qty: x.qty })) };
@@ -1696,6 +1770,7 @@ async function planBookings(g: G, b: Batch, p: Parsed, mapping: TripImportMappin
                 break;
               }
               toSubmit.push({ entityId, amountSatang });
+              approvalRef = { entityId, requestId: null };
               pending = true;
               issues.push(issue("PRICE_NEEDS_APPROVAL", "WARN"));
               break;
@@ -1706,6 +1781,7 @@ async function planBookings(g: G, b: Batch, p: Parsed, mapping: TripImportMappin
               continue;
             }
             pending = true;
+            approvalRef = { entityId, requestId: known };
             issues.push(issue(st === "PENDING" || !st ? "PRICE_NEEDS_APPROVAL" : "PRICE_APPROVAL_REJECTED", st === "PENDING" || !st ? "WARN" : "MUST_FIX"));
             break;
           }
@@ -1752,7 +1828,7 @@ async function planBookings(g: G, b: Batch, p: Parsed, mapping: TripImportMappin
     const label = safeEcho(`${prodRaw}${optRaw ? ` · ${optRaw}` : ""} · ${ymd ?? dateRaw} ${timeRaw} · ${aRaw}${chRaw ? `+${chRaw}` : ""}`.trim(), 120);
     const hashIssues = issues;
     const all = [...issues, ...seatIssues];
-    const row = applySkip({ rowNo, action, severity: sevOf(all), issues: all, label, externalRef: action === "CREATE" ? refKey : null, payload }, options);
+    const row = applySkip({ rowNo, action, severity: sevOf(all), issues: all, label, externalRef: action === "CREATE" ? refKey : null, payload, ...(approvalRef ? { approvalRef } : {}) }, options);
     const hashView = applySkip({ rowNo, action, severity: sevOf(hashIssues), issues: hashIssues, label, externalRef: action === "CREATE" ? refKey : null, payload }, options);
     out.push(row);
     hashRows.push([hashView.rowNo, hashView.action, hashView.severity, hashView.issues.map((x) => x.code), hashView.externalRef, hashView.payload]);
@@ -2008,8 +2084,8 @@ async function undoBookingRow(g: G, b: Batch, row: BookUndoRow, token: string, n
           kind: "HALT",
           blockers: [
             blocker("REFUND_STATE", row.rowNo, bid, [
-              `ยอดคืนของการจองนี้ไม่เป็นศูนย์ และถอนคำขอคืนเงิน ${cur.id} ไม่สำเร็จ (สถานะ ${after?.status ?? "-"}) — ยังมีคำขอคืนเงินเปิดอยู่ ต้องจัดการที่หน้าคำขอคืนเงิน`,
-              `The refund amount is not zero and withdrawing request ${cur.id} failed (status ${after?.status ?? "-"}). A refund request is still open; handle it on the refund page.`,
+              `ยอดคืนของการจองนี้ไม่เป็นศูนย์ และถอนคำขอคืนเงินไม่สำเร็จ (สถานะ: ${refundStateTh(after?.status)}) — ยังมีคำขอคืนเงินเปิดอยู่ ต้องจัดการที่หน้าคำขอคืนเงิน`,
+              `The refund amount is not zero and withdrawing the refund request failed (status: ${refundStateEn(after?.status)}). A refund request is still open; handle it on the refund page.`,
             ]),
           ],
         };
@@ -2038,8 +2114,21 @@ async function undoBookingRow(g: G, b: Batch, row: BookUndoRow, token: string, n
     if (!x.ok && cur?.status !== "DONE") return { kind: "HALT", blockers: [refundBlocker(x, row, bid)] };
   }
   if (cur?.status === "DONE" && (await readBk())?.status === "CANCELLED") return { kind: "UNDONE" };
-  return { kind: "HALT", blockers: [blocker("REFUND_STATE", row.rowNo, bid, [`คำขอคืนเงินของการย้อนอยู่ในสถานะ ${cur?.status ?? "-"} — ตรวจในหน้าคำขอคืนเงิน`, `The undo refund request is ${cur?.status ?? "-"}; check it on the refund page.`])] };
+  return { kind: "HALT", blockers: [blocker("REFUND_STATE", row.rowNo, bid, [`คำขอคืนเงินของการย้อนอยู่ในสถานะ "${refundStateTh(cur?.status)}" — ตรวจในหน้าคำขอคืนเงิน`, `The undo refund request is "${refundStateEn(cur?.status)}"; check it on the refund page.`])] };
 }
+/** T1.10d ▸ สถานะคำขอคืนเงินเป็นภาษาคน (มติรอบ 7 ข้อ 3 · ไม่แสดงสถานะดิบ) */
+const REFUND_STATE_TXT: Record<string, [string, string]> = {
+  REQUESTED: ["รอตรวจ", "awaiting review"],
+  QUOTED: ["รอตรวจ", "awaiting review"],
+  APPROVED: ["อนุมัติแล้ว", "approved"],
+  EXECUTING: ["กำลังคืนเงิน", "being refunded"],
+  FAILED: ["คืนเงินไม่สำเร็จ", "refund failed"],
+  DONE: ["คืนเงินแล้ว", "refunded"],
+  WITHDRAWN: ["ถอนแล้ว", "withdrawn"],
+  REJECTED: ["ถูกปฏิเสธ", "rejected"],
+};
+const refundStateTh = (s: string | null | undefined) => (s && REFUND_STATE_TXT[s] ? REFUND_STATE_TXT[s][0] : "ไม่ทราบ");
+const refundStateEn = (s: string | null | undefined) => (s && REFUND_STATE_TXT[s] ? REFUND_STATE_TXT[s][1] : "unknown");
 function refundBlocker(r: unknown, row: { rowNo: number }, bid: string): TripImportBlocker {
   const iss = serviceIssue(r);
   return blocker(iss.code, row.rowNo, bid, [iss.reason, iss.reasonEn]);
@@ -2097,13 +2186,18 @@ async function productBlockers(g: { tenantId: string; unitId: string }, rows: Un
   const depRefs = deps.length
     ? await db.tripImportRow.findMany({ where: { tenantId: g.tenantId, unitId: g.unitId, refType: "TripDeparture", refId: { in: deps.map((d) => d.id) }, status: "DONE" }, select: { refId: true, batchId: true } })
     : [];
+  // T1.10d ▸ ชื่อไฟล์ของการนำเข้าที่กั้น (ข้อความบอกชื่อไฟล์ ไม่ใช่รหัสดิบ) ◂
+  const childFiles = depRefs.length
+    ? new Map((await db.tripImportBatch.findMany({ where: { tenantId: g.tenantId, unitId: g.unitId, id: { in: [...new Set(depRefs.map((x) => x.batchId))] } }, select: { id: true, fileName: true } })).map((x) => [x.id, safeEcho(x.fileName, 120)]))
+    : new Map<string, string>();
   for (const d of deps) {
     const child = depRefs.find((x) => x.refId === d.id);
     const rowNo = rowOf(d.productId);
+    const cf = child ? (childFiles.get(child.batchId) ?? child.batchId) : "";
     out.push(
       child
-        ? blocker("DEPENDENT_BATCH", rowNo, d.id, [`สินค้าของแถว ${rowNo} มีรอบจากชุดนำเข้าอื่น (${child.batchId}) — ย้อนชุดนั้นก่อน`, `The product of row ${rowNo} has departures from another import batch (${child.batchId}). Undo that batch first.`])
-        : blocker("PRODUCT_IN_USE", rowNo, d.id, [`สินค้าของแถว ${rowNo} มีรอบที่สร้างนอกชุดนี้แล้ว`, `The product of row ${rowNo} has departures created outside this batch.`]),
+        ? { ...blocker("DEPENDENT_BATCH", rowNo, d.id, [`สินค้าของแถว ${rowNo} มีรอบจากการนำเข้าไฟล์ "${cf}" — ย้อนการนำเข้าไฟล์นั้นก่อน`, `The product of row ${rowNo} has departures from the import of "${cf}". Undo that import first.`]), batchId: child.batchId, fileName: cf }
+        : blocker("PRODUCT_IN_USE", rowNo, d.id, [`สินค้าของแถว ${rowNo} มีรอบที่ไม่ได้มาจากไฟล์นี้แล้ว`, `The product of row ${rowNo} has departures created outside this import.`]),
     );
   }
   const booked = await db.tripBooking.findMany({ where: { tenantId: g.tenantId, unitId: g.unitId, productId: { in: liveIds } }, select: { productId: true }, distinct: ["productId"] });
@@ -2139,7 +2233,7 @@ async function undoBlockers(g: { tenantId: string; unitId: string }, batchId: st
     const used = d.sold + d.held + d.reserved;
     if (used > 0) {
       const rowNo = rows.find((r) => r.refId === d.id)?.rowNo ?? null;
-      out.push(blocker("DEPARTURE_SOLD", rowNo, d.id, [`รอบของแถว ${rowNo} มีที่นั่งถูกถือ/ขาย/กันโควตาแล้ว ${used} ที่ — ย้อนทั้งชุดไม่ได้`, `The departure of row ${rowNo} already has ${used} seats held, sold or reserved.`]));
+      out.push(blocker("DEPARTURE_SOLD", rowNo, d.id, [`รอบของแถว ${rowNo} มีที่นั่งถูกถือ/ขาย/กันโควตาแล้ว ${used} ที่ — ย้อนทั้งไฟล์ไม่ได้`, `The departure of row ${rowNo} already has ${used} seats held, sold or reserved.`]));
     }
   }
   return out;
@@ -2201,12 +2295,12 @@ async function haltUndo(g: G, b: Batch, cas: { token: string } | { version: numb
   const msg: [string, string] =
     c.undone > 0
       ? [
-          `ย้อนไปแล้ว ${c.undone} รายการ ยังเหลือ ${remaining} รายการที่ย้อนไม่ได้ — ชุดกลับเป็น "นำเข้าแล้ว" ดูเหตุด้านล่าง แก้แล้วกดย้อนอีกครั้งได้ภายในกำหนดเดิม`,
-          `${c.undone} items were undone and ${remaining} could not be. The batch is back to "imported". See the reasons below; fix them and undo again within the original window.`,
+          `ย้อนไปแล้ว ${c.undone} รายการ ยังเหลือ ${remaining} รายการที่ย้อนไม่ได้ — การนำเข้ากลับเป็น "นำเข้าแล้ว" ดูเหตุด้านล่าง แก้แล้วกดย้อนอีกครั้งได้ภายในกำหนดเดิม`,
+          `${c.undone} items were undone and ${remaining} could not be. The import is back to "imported". See the reasons below; fix them and undo again within the original window.`,
         ]
       : [
-          `ย้อนชุดนี้ไม่ได้ ยังเหลือ ${remaining} รายการ — ชุดกลับเป็น "นำเข้าแล้ว" ดูเหตุด้านล่าง`,
-          `This batch could not be undone; ${remaining} items remain. The batch is back to "imported". See the reasons below.`,
+          `ย้อนการนำเข้านี้ไม่ได้ ยังเหลือ ${remaining} รายการ — การนำเข้ากลับเป็น "นำเข้าแล้ว" ดูเหตุด้านล่าง`,
+          `This import could not be undone; ${remaining} items remain. The import is back to "imported". See the reasons below.`,
         ];
   return failOf("UNDO_BLOCKED", { blockers, partial: c.undone > 0, halted: true, undone: c.undone, remaining }, msg);
 }
@@ -2243,7 +2337,7 @@ export async function undoTripImport(ctx: TripImportCtx, input: { unitId: string
       const c0 = await countsOf(g, b0.id);
       if (c0.undone > 0)
         return failOf("UNDO_BLOCKED", { blockers: pre, partial: true, undone: c0.undone }, [
-          `ย้อนต่อไม่ได้ — ก่อนหน้านี้ย้อนไปแล้ว ${c0.undone} รายการ ครั้งนี้ไม่มีรายการถูกย้อนเพิ่ม ชุดยังเป็น "นำเข้าแล้ว" ดูเหตุด้านล่าง`,
+          `ย้อนต่อไม่ได้ — ก่อนหน้านี้ย้อนไปแล้ว ${c0.undone} รายการ ครั้งนี้ไม่มีรายการถูกย้อนเพิ่ม การนำเข้ายังเป็น "นำเข้าแล้ว" ดูเหตุด้านล่าง`,
           `Cannot continue the undo. ${c0.undone} items were undone earlier; nothing more changed this time. See the reasons below.`,
         ]);
       return failOf("UNDO_BLOCKED", { blockers: pre, partial: false });
@@ -2269,7 +2363,7 @@ export async function undoTripImport(ctx: TripImportCtx, input: { unitId: string
     const kept: TripImportBlocker[] = [];
     const actorCtx = { tenantId: g.tenantId, actorUserId: g.actorUserId };
     const db = dbOf(g);
-    const why = `ย้อนชุดนำเข้า ${b0.id}`;
+    const why = `ย้อนการนำเข้าไฟล์ "${safeEcho(b0.fileName, 80)}"`; // T1.10d r2 ▸ ไม่มีรหัสดิบ (มติรอบ 8 ข้อ 13) ◂
     const rows = await undoRowsOf(g, started.id);
     const markUndone = async (ids: string[]) =>
       importTx(g, async (tx) => {
@@ -2372,18 +2466,60 @@ export async function undoTripImport(ctx: TripImportCtx, input: { unitId: string
 }
 
 // ═══════════════ 6. อ่าน ═══════════════
-async function viewOf(g: { tenantId: string; unitId: string; tz: string }, b: Batch, undoDays: number, withRows: boolean): Promise<TripImportView> {
+type WhoMap = Map<string, { name: string; role: string }>;
+/** T1.10d ▸ ชื่อ + บทบาทของสมาชิกร้าน (ผู้เริ่มการนำเข้า) — อ่านครั้งเดียวต่อรายการ */
+async function whoOf(g: { tenantId: string }, ids: (string | null)[]): Promise<WhoMap> {
+  const want = [...new Set(ids.filter((x): x is string => !!x))];
+  if (!want.length) return new Map();
+  const ms = await tenantDb({ tenantId: g.tenantId }).membership.findMany({ where: { tenantId: g.tenantId, userId: { in: want } }, select: { userId: true, role: true, user: { select: { name: true, email: true } } } });
+  return new Map(ms.map((m) => [m.userId, { name: safeEcho(m.user?.name?.trim() || (m.user?.email ?? "").split("@")[0] || "-", 60), role: m.role }]));
+}
+const qtyOf = (plan: Rec): number | null => (Array.isArray(plan.pax) ? (plan.pax as unknown[]).filter(isRec).reduce((n, x) => n + (typeof x.qty === "number" ? x.qty : 0), 0) : null);
+const grossOfPlan = (plan: Rec): number | null => (typeof plan.expectedGross === "number" ? plan.expectedGross : null);
+/** T1.10d ▸ ชื่อผู้จองของแถว (จากข้อมูลที่อ่านจากไฟล์ · ลบตามกำหนดแล้ว ⇒ null) */
+function bookerLabel(b: Batch, p: Parsed, rowNo: number, mapping: TripImportMapping | null): string | null {
+  if (b.parsedPurgedAt || b.kind !== "BOOKINGS" || !mapping) return null;
+  const v = cellsOf(mapping, p.rows[rowNo - 1] ?? []).get("bookerName");
+  return v ? safeEcho(v, 60) : null;
+}
+function haltedOf(b: Batch): TripImportView["halted"] {
+  const le = isRec(b.lastError) ? b.lastError : null;
+  if (!le || b.status !== "APPLIED" || typeof le.haltedAt !== "string") return null;
+  const bl = Array.isArray(le.blockers) ? (le.blockers as unknown[]).filter(isRec) : [];
+  return {
+    haltedAt: le.haltedAt,
+    undone: typeof le.undone === "number" ? le.undone : 0,
+    remaining: typeof le.remaining === "number" ? le.remaining : 0,
+    blockers: bl.map((x) => ({
+      code: String(x.code ?? ""),
+      rowNo: typeof x.rowNo === "number" ? x.rowNo : null,
+      refId: typeof x.refId === "string" ? x.refId : null,
+      reason: String(x.reason ?? ""),
+      reasonEn: String(x.reasonEn ?? ""),
+      ...(typeof x.batchId === "string" ? { batchId: x.batchId } : {}),
+      ...(typeof x.fileName === "string" ? { fileName: x.fileName } : {}),
+    })),
+  };
+}
+async function viewOf(g: { tenantId: string; unitId: string; tz: string }, b: Batch, undoDays: number, withRows: boolean, who?: WhoMap, counts?: Map<string, Awaited<ReturnType<typeof countsOf>>>): Promise<TripImportView> {
   const kind = kindOf(b);
   const p = parsedOf(b);
-  const c = await countsOf(g, b.id);
+  const c = counts?.get(b.id) ?? (await countsOf(g, b.id));
+  const mapping = kind && isRec(b.mapping) ? (mappingOf(kind, b.mapping, p.headers) ?? null) : null;
   const rows = withRows
     ? await dbOf(g).tripImportRow.findMany({
         where: { tenantId: g.tenantId, unitId: g.unitId, batchId: b.id },
         orderBy: { rowNo: "asc" },
         take: PREVIEW_ROWS,
-        select: { rowNo: true, action: true, severity: true, label: true, issues: true, status: true, refType: true, refId: true },
+        select: { rowNo: true, action: true, severity: true, label: true, issues: true, status: true, refType: true, refId: true, meta: true },
       })
     : [];
+  const bookingIds = rows.filter((r) => r.refType === "TripBooking" && r.refId).map((r) => r.refId!);
+  const codes = bookingIds.length
+    ? new Map((await dbOf(g).tripBooking.findMany({ where: { tenantId: g.tenantId, unitId: g.unitId, id: { in: bookingIds } }, select: { id: true, code: true } })).map((x) => [x.id, x.code]))
+    : new Map<string, string>();
+  const names = who ?? (await whoOf(g, [b.createdById]));
+  const by = b.createdById ? (names.get(b.createdById) ?? null) : null;
   return {
     batchId: b.id,
     kind: b.kind,
@@ -2394,7 +2530,7 @@ async function viewOf(g: { tenantId: string; unitId: string; tz: string }, b: Ba
     rowCount: b.rowCount,
     columnCount: b.columnCount,
     headers: headersOf(p),
-    mapping: kind && isRec(b.mapping) ? (mappingOf(kind, b.mapping, p.headers) ?? null) : null,
+    mapping,
     options: b.options ? optionsOf(b.options) : null,
     summary: isRec(b.summary) ? (b.summary as unknown as TripImportSummary) : null,
     previewHash: b.previewHash,
@@ -2407,16 +2543,30 @@ async function viewOf(g: { tenantId: string; unitId: string; tz: string }, b: Ba
     undoReason: b.undoReason,
     undoDeadline: b.status === "APPLIED" && b.committedAt ? iso(undoDeadline(b.committedAt, undoDays, g.tz)) : null,
     purged: !!b.parsedPurgedAt,
-    rows: rows.map((r) => ({
-      rowNo: r.rowNo,
-      action: r.action as TripImportAction,
-      severity: r.severity as TripImportSeverity,
-      label: r.label ?? "",
-      issues: Array.isArray(r.issues) ? (r.issues as unknown as TripImportIssue[]) : [],
-      status: r.status,
-      refType: r.refType,
-      refId: r.refId,
-    })),
+    rows: rows.map((r) => {
+      const plan = isRec(r.meta) && isRec(r.meta.plan) ? r.meta.plan : {};
+      return {
+        rowNo: r.rowNo,
+        action: r.action as TripImportAction,
+        severity: r.severity as TripImportSeverity,
+        label: r.label ?? "",
+        issues: Array.isArray(r.issues) ? (r.issues as unknown as TripImportIssue[]) : [],
+        status: r.status,
+        refType: r.refType,
+        refId: r.refId,
+        refCode: r.refType === "TripBooking" && r.refId ? (codes.get(r.refId) ?? null) : null,
+        pax: qtyOf(plan),
+        gross: grossOfPlan(plan),
+        booker: bookerLabel(b, p, r.rowNo, mapping),
+      };
+    }),
+    createdByName: by?.name ?? null,
+    createdByRole: by?.role ?? null,
+    skipped: c.skipped,
+    kept: c.kept,
+    undone: c.undone,
+    halted: haltedOf(b),
+    draftExpiresAt: b.status === "DRAFT" ? new Date(b.createdAt.getTime() + DRAFT_KEEP_DAYS * DAY_MS).toISOString() : null,
   };
 }
 export async function getTripImport(ctx: TripImportCtx, input: { unitId: string; batchId: string }): Promise<({ ok: true } & TripImportView) | TripImportFail> {
@@ -2427,31 +2577,65 @@ export async function getTripImport(ctx: TripImportCtx, input: { unitId: string;
     const b = await readBatch(g, input.batchId);
     if (!b) return notFound();
     const st = await settingsOf(g.tenantId, g.unitId);
-    return { ok: true, ...(await viewOf(g, b, st.undoDays, true)) };
+    const v0 = await viewOf(g, b, st.undoDays, true);
+    const running = (b.status === "APPLYING" || b.status === "UNDOING") && claimAlive(b, new Date()); // claim ยังไม่หมดอายุ (กำลังรัน หรือว่างระหว่างคำขอ) ⇒ "กำลังนำเข้า"
+    // T1.10d r2 (มติรอบ 8 ข้อ 1) ▸ การนำเข้าการจอง + ผู้ดูไม่มีสิทธิ์ดูการจอง ⇒ ไม่ส่งชื่อผู้จอง/ยอด/รหัสการจอง/รายการ/เหตุ/ตัวอย่างจากไฟล์ (จอแสดงเลขแถว+สถานะ)
+    const hide = b.kind === "BOOKINGS" && !evaluate(g.m, { module: "trips", action: "trips.booking.view", unitId: g.unitId });
+    const v: TripImportView = hide
+      ? { ...v0, personalHidden: true, rows: v0.rows.map((r) => ({ rowNo: r.rowNo, action: r.action, severity: r.severity, status: r.status, label: "", issues: [], refType: null, refId: null, refCode: null, pax: null, gross: null, booker: null })) }
+      : v0;
+    if (running) v.running = true;
+    // T1.10d ▸ ร่างที่กลับมาทำต่อ: ตัวอย่าง (ปิดบัง) · การเดา · ชีต — เฉพาะร่างที่ข้อมูลจากไฟล์ยังไม่ถูกลบ
+    if (b.status === "DRAFT" && !b.parsedPurgedAt && !hide) {
+      const p = parsedOf(b);
+      const kind = kindOf(b);
+      return { ok: true, ...v, samples: samplesOf(p), proposal: isRec(b.proposal) ? (b.proposal as TripImportMapping) : kind ? guessTripColumns(kind, p.headers) : null, sheets: p.sheets };
+    }
+    return { ok: true, ...v };
   } catch {
     return failOf("UNAVAILABLE");
   }
 }
-export async function listTripImports(ctx: TripImportCtx, input: { unitId: string }): Promise<{ ok: true; items: Omit<TripImportView, "rows" | "headers" | "mapping">[] } | TripImportFail> {
+type ListItem = Omit<TripImportView, "rows" | "headers" | "mapping">;
+/** T1.10d r2 (มติรอบ 8 ข้อ 4) ▸ คอลัมน์ของรายการประวัติ — ไม่ดึง parsed/proposal/createdRefs (เนื้อไฟล์) */
+const LIST_SELECT = {
+  id: true, tenantId: true, unitId: true, kind: true, fileId: true, mapping: true, status: true, fileHash: true, fileName: true, format: true, sheet: true,
+  rowCount: true, columnCount: true, options: true, previewHash: true, summary: true, version: true, claimToken: true, claimUntil: true, applyActorId: true,
+  applyKey: true, createdById: true, committedAt: true, undoneAt: true, undoneById: true, undoReason: true, lastError: true, parsedPurgedAt: true, createdAt: true, updatedAt: true,
+} as const;
+export async function listTripImports(ctx: TripImportCtx, input: { unitId: string }): Promise<{ ok: true; items: ListItem[] } | TripImportFail> {
   try {
     if (!isRec(input)) return notFound();
     const g = await gate(ctx, input.unitId);
     if (isFailR(g)) return g.code === "FORBIDDEN" ? notFound() : g;
     const st = await settingsOf(g.tenantId, g.unitId);
-    const bs = (await dbOf(g).tripImportBatch.findMany({ where: { tenantId: g.tenantId, unitId: g.unitId }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 200 })) as Batch[];
-    const items: Omit<TripImportView, "rows" | "headers" | "mapping">[] = [];
-    for (const b of bs) {
-      const v = await viewOf(g, b, st.undoDays, false);
-      const { rows: _r, headers: _h, mapping: _m, ...rest } = v;
-      void _r;
-      void _h;
-      void _m;
-      items.push(rest);
-    }
-    return { ok: true, items };
+    return { ok: true, items: await listItemsOf(g, st) };
   } catch {
     return failOf("UNAVAILABLE");
   }
+}
+async function listItemsOf(g: G, st: ImportSettings): Promise<ListItem[]> {
+  const bs = (await dbOf(g).tripImportBatch.findMany({ where: { tenantId: g.tenantId, unitId: g.unitId }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 200, select: LIST_SELECT })) as unknown as Batch[];
+  const items: ListItem[] = [];
+  const who = await whoOf(g, bs.map((b) => b.createdById)); // T1.10d ▸ ชื่อผู้ทำ (อ่านครั้งเดียว) ◂
+  // T1.10d ▸ ตัวนับของทุกการนำเข้าในคิวรีเดียว (เดิมคิวรีละการนำเข้า = 200 รอบไปกลับฐานต่อการเปิดหน้า) ◂
+  const grouped = bs.length
+    ? await dbOf(g).tripImportRow.groupBy({ by: ["batchId", "status"], where: { tenantId: g.tenantId, unitId: g.unitId, batchId: { in: bs.map((b) => b.id) } }, _count: { _all: true } })
+    : [];
+  const counts = new Map<string, Awaited<ReturnType<typeof countsOf>>>();
+  for (const b of bs) {
+    const n = (status: string) => grouped.find((r) => r.batchId === b.id && r.status === status)?._count._all ?? 0;
+    counts.set(b.id, { done: n("DONE"), failed: n("FAILED"), kept: n("KEPT"), skipped: n("SKIPPED"), planned: n("PLANNED"), undone: n("UNDONE") });
+  }
+  for (const b of bs) {
+    const v = await viewOf(g, b, st.undoDays, false, who, counts);
+    const { rows: _r, headers: _h, mapping: _m, ...rest } = v;
+    void _r;
+    void _h;
+    void _m;
+    items.push(rest);
+  }
+  return items;
 }
 
 // ═══════════════ 7. รายงานแถวผิด (CSV · กัน CSV injection) ═══════════════
@@ -2520,6 +2704,7 @@ async function purgeUnit(g: { tenantId: string; unitId: string }, now: Date, opt
   const closed = await db.tripImportBatch.findMany({
     where: { tenantId: g.tenantId, unitId: g.unitId, status: { in: ["APPLIED", "UNDONE"] }, parsedPurgedAt: null },
     select: { id: true, fileId: true, committedAt: true, undoneAt: true },
+    orderBy: [{ committedAt: "asc" }, { id: "asc" }], // T1.10d r2 (m-5) ◂
     take: 500,
   });
   let purged = 0;
@@ -2538,6 +2723,27 @@ async function purgeUnit(g: { tenantId: string; unitId: string }, now: Date, opt
     });
     if (!isFailR(r)) purged += r;
   }
+  // T1.10d r2 (มติรอบ 8 ข้อ 3 · PDPA) ▸ การนำเข้าค้าง APPLYING/UNDOING ที่ claim หมดอายุ และไม่มีความเคลื่อนไหวเกิน max(undoDays, keepFileDays) วัน
+  //   ⇒ ลบไฟล์ + ข้อมูลที่อ่านจากไฟล์ (parsed) · ไม่แตะ status/claim/version/แถว/แผนย้อน · logOps 1 ครั้งต่อรายการ
+  //   ทำต่อหลังล้าง ⇒ FILE_PURGED (อ่านได้) · ย้อนแถวที่สร้างแล้วยังทำได้ (การย้อนไม่อ่าน parsed)
+  const stale = await db.tripImportBatch.findMany({
+    where: { tenantId: g.tenantId, unitId: g.unitId, status: { in: ["APPLYING", "UNDOING"] }, parsedPurgedAt: null, updatedAt: { lt: new Date(now.getTime() - keepMs) }, OR: [{ claimUntil: null }, { claimUntil: { lt: now } }] },
+    select: { id: true, fileId: true, status: true, updatedAt: true },
+    orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
+    take: 200,
+  });
+  for (const b of stale) {
+    if (!(await dropFile(b.fileId))) continue;
+    const n = await db.tripImportBatch
+      .updateMany({
+        where: { id: b.id, tenantId: g.tenantId, unitId: g.unitId, status: b.status, parsedPurgedAt: null, OR: [{ claimUntil: null }, { claimUntil: { lt: now } }] },
+        data: { parsed: Prisma.DbNull, fileId: null, parsedPurgedAt: now },
+      })
+      .catch(() => ({ count: 0 }));
+    if (n.count !== 1) continue;
+    purged++;
+    await logOps("WARN", "trips.importPurge", "ล้างข้อมูลจากไฟล์ของการนำเข้าที่ค้าง (เกินกำหนดเก็บ)", { tenantId: g.tenantId, detail: JSON.stringify({ unitId: g.unitId, batchId: b.id, status: b.status, idleSince: b.updatedAt.toISOString() }) });
+  }
   return { ok: true, draftsDeleted, purged, filesDeleted };
 }
 /** งานลบตามกำหนดของหน่วย (ผู้เรียก = ระบบ · ctx ไม่ต้องมีผู้ใช้) — รอบ a เรียกตอนอัปโหลด · รอบ d ลงทะเบียนงานรายวัน */
@@ -2546,6 +2752,111 @@ export async function purgeTripImports(ctx: { tenantId: string }, input: { unitI
     const g = await systemGate(ctx, isRec(input) ? input.unitId : null);
     if (!g) return notFound();
     return await purgeUnit(g, nowOf(opts), opts);
+  } catch {
+    return failOf("UNAVAILABLE");
+  }
+}
+
+// ═══════════════ 9. ส่วนอ่านของจอ (T1.10d · มติรอบ 7 ข้อ 4) — ไม่เปลี่ยนเส้นนำเข้า/ย้อน/เงิน/ที่นั่ง/claim/CAS ═══════════════
+export type TripImportCaps = {
+  /** นำเข้าชนิดนี้ได้ (trips.import + สิทธิ์ปลายทางของชนิด) */
+  kinds: Record<TripImportKind, boolean>;
+  /** ย้อนการนำเข้าชนิดนี้ได้ */
+  undo: Record<TripImportKind, boolean>;
+  /** แก้ราคามือได้ (แถวที่ราคาในไฟล์ต่างจากระบบ) */
+  override: boolean;
+};
+export type TripImportScreenVM = {
+  unitId: string;
+  timezone: string;
+  settings: { maxRows: number; bookingsMaxRows: number; maxFileBytes: number; undoDays: number; keepFileDays: number; draftKeepDays: number };
+  caps: TripImportCaps;
+  items: Omit<TripImportView, "rows" | "headers" | "mapping">[];
+};
+const capsOf = (g: G): TripImportCaps => {
+  const kinds = { PRODUCTS: false, DEPARTURES: false, BOOKINGS: false } as Record<TripImportKind, boolean>;
+  const undo = { PRODUCTS: false, DEPARTURES: false, BOOKINGS: false } as Record<TripImportKind, boolean>;
+  for (const k of Object.keys(KIND_PERMS) as TripImportKind[]) {
+    kinds[k] = canAll(g.m, g.unitId, KIND_PERMS[k]);
+    undo[k] = canAll(g.m, g.unitId, UNDO_PERMS[k]);
+  }
+  return { kinds, undo, override: evaluate(g.m, { module: "trips", action: "trips.price.override", unitId: g.unitId }) };
+};
+/** จอนำเข้า: ค่าตั้ง (สั้น) · สิทธิ์ต่อชนิด · ประวัติ — ไม่มี trips.import ⇒ NOT_FOUND (หน้าไม่พบ · ไม่บอกว่ามีหน้า) */
+export async function loadTripImportVM(ctx: TripImportCtx, input: { unitId: string }): Promise<{ ok: true; vm: TripImportScreenVM } | TripImportFail> {
+  try {
+    if (!isRec(input)) return notFound();
+    const g = await gate(ctx, input.unitId);
+    if (isFailR(g)) return g.code === "FORBIDDEN" ? notFound() : g;
+    const st = await settingsOf(g.tenantId, g.unitId);
+    const items = await listItemsOf(g, st); // T1.10d r2 ▸ ใช้ด่าน/ค่าตั้งชุดเดียว (ไม่เรียกซ้ำ) ◂
+    return {
+      ok: true,
+      vm: {
+        unitId: g.unitId,
+        timezone: g.tz,
+        settings: { maxRows: st.maxRows, bookingsMaxRows: Math.min(st.maxRows, BOOKINGS_MAX_ROWS), maxFileBytes: st.maxFileBytes, undoDays: st.undoDays, keepFileDays: st.keepFileDays, draftKeepDays: DRAFT_KEEP_DAYS },
+        caps: capsOf(g),
+        items,
+      },
+    };
+  } catch {
+    return failOf("UNAVAILABLE");
+  }
+}
+/** ปุ่มทางเข้า (หัวหน้าสินค้า/รอบ/การจอง): มีสิทธิ์นำเข้าในหน่วยนี้หรือไม่ (ไม่มี ⇒ ไม่แสดงปุ่ม) */
+export async function canOpenTripImport(ctx: TripImportCtx, input: { unitId: string }): Promise<boolean> {
+  try {
+    const g = await gate(ctx, isRec(input) ? input.unitId : null);
+    return !isFailR(g);
+  } catch {
+    return false;
+  }
+}
+/** อัปโหลดของชนิดนี้ได้ไหม (trips.import + สิทธิ์ปลายทางของชนิด · สมาชิกภาพสด) — action อัปโหลดถามก่อนรับไฟล์ ⇒ ผู้ไม่มีสิทธิ์ของชนิดไม่เกิดร่าง */
+export async function canImportTripKind(ctx: TripImportCtx, input: { unitId: string; kind: string }): Promise<boolean> {
+  try {
+    if (!isRec(input) || !isTripImportKind(input.kind)) return false;
+    const g = await gate(ctx, input.unitId);
+    return !isFailR(g) && canAll(g.m, g.unitId, KIND_PERMS[input.kind]);
+  } catch {
+    return false;
+  }
+}
+/** ไฟล์ตัวอย่างต่อชนิด: หัวคอลัมน์ไทยของทะเบียนช่อง + 2 แถวตัวอย่าง · BOM UTF-8 · ทุกเซลล์ผ่านตัวกันสูตร · ไม่มีข้อมูลของร้าน */
+const TEMPLATE_ROWS: Record<TripImportKind, Partial<Record<TripImportFieldKey, [string, string]>>> = {
+  PRODUCTS: { productName: ["เกาะราชา ดำน้ำ 3 ไดฟ์", "เกาะราชา ดำน้ำ 3 ไดฟ์"], productType: ["TOUR", "TOUR"], option: ["เต็มวัน", "ครึ่งวัน"], time: ["08:30", "13:00"], duration: ["8 ชม.", "4 ชม."], adultPrice: ["3500", "2000"], childPrice: ["2450", ""], productCode: ["", ""] },
+  DEPARTURES: { product: ["เกาะราชา ดำน้ำ 3 ไดฟ์", "เกาะราชา ดำน้ำ 3 ไดฟ์"], option: ["เต็มวัน", "เต็มวัน"], date: ["16/01/2570", "17/01/2570"], time: ["08:30", "08:30"], capacity: ["24", "24"], minPax: ["6", ""] },
+  BOOKINGS: {
+    product: ["เกาะราชา ดำน้ำ 3 ไดฟ์", "เกาะราชา ดำน้ำ 3 ไดฟ์"],
+    option: ["เต็มวัน", "เต็มวัน"],
+    date: ["16/01/2570", "16/01/2570"],
+    time: ["08:30", "08:30"],
+    bookerName: ["สมชาย ใจดี", "Jane Doe"],
+    phone: ["0812345678", ""],
+    email: ["", "jane@example.com"],
+    adults: ["2", "4"],
+    children: ["1", "0"],
+    adultPrice: ["", ""],
+    childPrice: ["", ""],
+    total: ["", ""],
+    paid: ["0", "0"],
+    externalRef: ["BK-0001", "BK-0002"],
+    agency: ["", ""],
+    note: ["", ""],
+  },
+};
+export async function tripImportTemplateCsv(ctx: TripImportCtx, input: { unitId: string; kind: string }): Promise<{ ok: true; csv: string; fileName: string } | TripImportFail> {
+  try {
+    if (!isRec(input)) return notFound();
+    const g = await gate(ctx, input.unitId);
+    if (isFailR(g)) return g.code === "FORBIDDEN" ? notFound() : g;
+    if (!isTripImportKind(input.kind)) return notFound();
+    const kind = input.kind;
+    const fields = TRIP_IMPORT_FIELDS[kind].filter((f) => f.key in TEMPLATE_ROWS[kind]);
+    const lines = [safeCsvLine(fields.map((f) => f.labelTh))];
+    for (const i of [0, 1] as const) lines.push(safeCsvLine(fields.map((f) => TEMPLATE_ROWS[kind][f.key]?.[i] ?? "")));
+    return { ok: true, csv: `﻿${lines.join("\r\n")}\r\n`, fileName: `trips-import-${kind.toLowerCase()}-sample.csv` };
   } catch {
     return failOf("UNAVAILABLE");
   }

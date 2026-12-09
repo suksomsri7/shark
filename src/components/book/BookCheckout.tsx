@@ -31,7 +31,7 @@ export function BookCheckout({
   const names = bookDateNames(vm.locale);
   const bad = (f: BookFormField): boolean => error?.code === "INVALID" && error.fields.includes(f);
   return (
-    <BookShell brand={frame.brand} locale={vm.locale} homeHref={frame.homeHref} langHrefs={frame.langHrefs}>
+    <BookShell brand={frame.brand} locale={vm.locale} homeHref={frame.homeHref} langHrefs={frame.langHrefs} agent={vm.agent ?? null}>
       <div data-testid="book-checkout" className="mx-auto grid w-full max-w-[1100px] grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_400px] xl:gap-10">
         <div className="flex min-w-0 flex-col gap-5">
           <BookSteps current="details" locale={vm.locale} />
@@ -129,12 +129,15 @@ export function BookCheckoutStop({
   rehold,
   heldTotalSatang,
   totalSatang,
+  reason,
 }: {
   code: BookErrorCode;
   frame: Frame;
   rehold: ((formData: FormData) => void | Promise<void>) | null;
   heldTotalSatang: number | null;
   totalSatang: number | null;
+  /** TRIPS A1.8b ▸ "LINK" = ราคาเปลี่ยนเพราะลิงก์ขายของเอเจนซี่ใช้ไม่ได้แล้ว (ตัวโหลดตัดสิน) ◂ */
+  reason?: string | null;
 }) {
   const t = bookT(frame.locale);
   const again = (label: string, testId?: string) =>
@@ -154,9 +157,23 @@ export function BookCheckoutStop({
         {priced && heldTotalSatang !== totalSatang ? (
           <section data-testid="book-price-changed" role="alert" className="flex flex-col gap-3 rounded-2xl border border-[color:var(--color-danger)] bg-[color:var(--color-surface)] p-5">
             <h1 className="text-lg font-semibold">{t("priceChanged.title")}</h1>
-            <p className="text-base tabular-nums">{t("priceChanged.old", { amount: bookMoney(t, heldTotalSatang ?? 0) })}</p>
+            {reason === "LINK" ? (
+              <p data-testid="book-price-changed-link" className="text-base">
+                {t("priceChanged.linkBody")}
+              </p>
+            ) : null}
+            <p className="text-base tabular-nums">
+              {reason === "LINK" ? (
+                <>
+                  {t("priceChanged.old", { amount: "" }).trim()} <s>{bookMoney(t, heldTotalSatang ?? 0)}</s>
+                </>
+              ) : (
+                t("priceChanged.old", { amount: bookMoney(t, heldTotalSatang ?? 0) })
+              )}
+            </p>
             <p className="text-base font-semibold tabular-nums">{t("priceChanged.new", { amount: bookMoney(t, totalSatang ?? 0) })}</p>
             {again(t("priceChanged.rehold"), "book-rehold")}
+            {reason === "LINK" ? <p className="text-sm text-[color:var(--color-muted)]">{t("priceChanged.noCharge")}</p> : null}
           </section>
         ) : priced ? (
           // ยอดเท่าเดิมแต่ใบเสนอราคาเปลี่ยน (เงื่อนไข/ตารางยกเลิก/รายการ) — ไม่โชว์ยอดเดิม/ใหม่ที่เท่ากัน (มติ W5)

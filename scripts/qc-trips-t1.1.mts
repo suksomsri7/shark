@@ -88,7 +88,7 @@ const walk = (rel: string): string[] => {
 // ═══════════════ สเปก (ใบสั่ง T1.1) ═══════════════
 const APP = "src/app/app/u/[unitSlug]/trips";
 const PAGE_KEYS = ["products", "departures", "bookings", "agents", "channels", "settings"] as const;
-const STUB_KEYS = ["agents"] as const; // ORACLE-EDIT W3.2b (ผู้คุม): แท็บ channels เปิดจริง (จอ 06b) // ORACLE-EDIT (ผู้คุม 13 พ.ย. · T1.3a): แท็บการจองเปิดจริง · เห็นเมื่อมี trips.booking.view · // ORACLE-EDIT (ผู้คุม 13 พ.ย.): departures เปิดจริงใน T1.2
+const STUB_KEYS = [] as const; // ORACLE-EDIT A1.8b (ผู้คุม): แท็บ agents เปิดจริง (จอ 04b · ไม่มีหน้า stub เหลือ) // ORACLE-EDIT W3.2b (ผู้คุม): แท็บ channels เปิดจริง (จอ 06b) // ORACLE-EDIT (ผู้คุม 13 พ.ย. · T1.3a): แท็บการจองเปิดจริง · เห็นเมื่อมี trips.booking.view · // ORACLE-EDIT (ผู้คุม 13 พ.ย.): departures เปิดจริงใน T1.2
 const PAGES = [`${APP}/page.tsx`, ...PAGE_KEYS.map((k) => `${APP}/${k}/page.tsx`)];
 const MOD = "src/lib/modules/trips/";
 const OWN_MOD = ["pickup-core.ts", "pickup.ts", "pickup-actions.ts", "screens.ts", "trips-settings.ts", "screen-actions.ts"].map((f) => MOD + f);
@@ -113,7 +113,7 @@ const TESTID_PATTERNS = ["trips-product-item-", "trips-editor-tab-", "trips-opti
   "trips-departure-price-row-", "trips-extra-row-", "trips-extra-toggle-", "trips-pickup-row-", "trips-pickup-edit-", "trips-pickup-toggle-", "trips-pickup-up-", "trips-pickup-down-",
   "trips-content-edit-", "trips-settings-section-", "trips-settings-product-", "trips-settings-warning-"];
 const I18N_REQUIRED = [...PAGE_KEYS.map((k) => `nav.${k}`), "notYet.title", "notYet.body", "forbidden.title", "forbidden.body", "products.title", "products.add", "products.search", "products.empty", "settings.title"];
-const SECTION_KEYS = ["sell", "pay", "cancel", "pax", "tax", "line", "dive", "pdpa", "msg"];
+const SECTION_KEYS = ["sell", "pay", "cancel", "pax", "tax", "line", "dive", "pdpa", "msg", "import"]; // ORACLE-EDIT T1.10d: + หมวด "import" (นำเข้าจากไฟล์) ท้ายสุด — มติรอบ 7 ข้อ 2 (ใบ T1.10) ⇒ 10 หมวด
 const SETTING_KEY_RE = /["'`]trips\.(general|fx|sell|price|public|ops|supplier|pay|cash|cancel|pax|tax|giftcard|consumer|line|parkFee|dive|insurance|license|prospectus|marine|pdpa|waiver|msg)\.[A-Za-z]/;
 // ภาพ 16/README (ตัวเลข · ไม่ใช่ค่าตั้ง)
 const R = FX.PRODUCT_RACHA;
@@ -259,7 +259,7 @@ try {
     const del = NO_DELETE.filter((n) => t[n] !== undefined || new RegExp(`\\b${n}\\b`).test(stripComments(read(MOD + "pickup.ts"))));
     ok(del.length === 0, `มีฟังก์ชันลบ: ${del.join(", ")}`);
   });
-  await st("S-3", "route ครบ: layout · loading · error · page.tsx ×7 (index + 6 แท็บ) · หน้า stub 4 ตัวใช้ <TripsNotYet>", () => {
+  await st("S-3", "route ครบ: layout · loading · error · page.tsx ×7 (index + 6 แท็บ) · หน้า stub ที่เหลือ (ตอนนี้ 0 ตัว) ใช้ <TripsNotYet>", () => { // ORACLE-EDIT A1.8b (ผู้คุม): แท็บ agents เปิดจริง — ถ้อยคำ: ไม่มีหน้า stub เหลือ
     const need = [`${APP}/layout.tsx`, `${APP}/loading.tsx`, `${APP}/error.tsx`, ...PAGES];
     const miss = need.filter((f) => !existsSync(join(ROOT, f)));
     ok(miss.length === 0, `ยังไม่มี: ${miss.join(", ")}`);
@@ -703,9 +703,9 @@ try {
     const e = await navOf(SEED, DIVE_TRIPS_UNIT.id);
     eq(e.map((x) => x.key), [...PAGE_KEYS], "ลำดับ");
     eq(e.map((x) => x.href), PAGE_KEYS.map((k) => `/app/u/${DIVE_TRIPS_UNIT.slug}/trips/${k}`), "href");
-    eq(e.map((x) => x.available), [true, true, true, false, true, true], "available"); // ORACLE-EDIT W3.2b (ผู้คุม): channels available // ORACLE-EDIT (ผู้คุม 13 พ.ย. · T1.3a): แท็บการจองเปิดจริง · เห็นเมื่อมี trips.booking.view · // ORACLE-EDIT NAV-1 (ผู้คุม 13 พ.ย.): departures เปิดใน T1.2
+    eq(e.map((x) => x.available), [true, true, true, true, true, true], "available"); // ORACLE-EDIT A1.8b (ผู้คุม): แท็บ agents เปิดจริง // ORACLE-EDIT W3.2b (ผู้คุม): channels available // ORACLE-EDIT (ผู้คุม 13 พ.ย. · T1.3a): แท็บการจองเปิดจริง · เห็นเมื่อมี trips.booking.view · // ORACLE-EDIT NAV-1 (ผู้คุม 13 พ.ย.): departures เปิดใน T1.2
     eq(e.map((x) => x.visible), [true, true, true, true, true, true], "visible (เจ้าของ)");
-    eq(e.filter((x) => !x.available).map((x) => x.wo), ["A1.2"], "wo"); // ORACLE-EDIT W3.2b (ผู้คุม): channels เปิดแล้ว ไม่อยู่ในรายการรอ // ORACLE-EDIT (ผู้คุม 13 พ.ย. · T1.3a): แท็บการจองเปิดจริง · เห็นเมื่อมี trips.booking.view
+    eq(e.filter((x) => !x.available).map((x) => x.wo), [], "wo"); // ORACLE-EDIT A1.8b (ผู้คุม): แท็บ agents เปิดจริง // ORACLE-EDIT W3.2b (ผู้คุม): channels เปิดแล้ว ไม่อยู่ในรายการรอ // ORACLE-EDIT (ผู้คุม 13 พ.ย. · T1.3a): แท็บการจองเปิดจริง · เห็นเมื่อมี trips.booking.view
   });
   await st("NAV-2", "viewer (product.view): เห็น products/bookings/agents/channels · ไม่เห็น departures (ไม่มี departure.view) · ไม่เห็น settings", async () => {
     const e = await navOf(ctxOf("vw"), uA);
@@ -733,6 +733,22 @@ try {
     eq(nav.map((x) => x.path), PAGE_KEYS.map((k) => `/trips/${k}`), "path");
     const src = stripComments(read(SHARED));
     ok(!/^\s*["']use (client|server)["']/.test(read(SHARED)) && !/^\s*import\s+(?!type\b)/m.test(src), "trips-shared ไม่บริสุทธิ์");
+  });
+  await st("NAV-6", "ไม่มีสิทธิ์ agency เปิดแท็บ agents ⇒ หน้า \"ไม่มีสิทธิ์\" (TripsForbidden) ไม่ใช่หน้าว่าง/500: ตัวโหลดจอคืน FORBIDDEN (ไม่ throw) · ทั้งสองหน้าแปลง FORBIDDEN เป็น <TripsForbidden /> · ตัวควบคุม: เจ้าของ seed ได้ ok", async () => { // ORACLE-EDIT A1.8b (ผู้คุม): แท็บ agents เปิดจริง
+    const LV = await tryImport("@/lib/modules/agency/links-vm");
+    const load = LV.mod?.loadAgentLinksVM;
+    ok(typeof load === "function", `ยังไม่มี loadAgentLinksVM (${LV.err.slice(0, 100)})`);
+    const f = load as AnyFn;
+    okR(await call("tripsPageGate", ctxOf("vw"), { unitId: uA, page: "agents" }), "vw ผ่านด่านแท็บ agents (แท็บมองเห็น)");
+    codeR(asRec(await f(ctxOf("vw"), { unitId: uA })) ?? {}, "FORBIDDEN", "vw (ไม่มี agency.*) โหลดจอลิงก์");
+    codeR(asRec(await f(ctxOf("none"), { unitId: uA })) ?? {}, "FORBIDDEN", "none โหลดจอลิงก์");
+    okR(asRec(await f(SEED, { unitId: DIVE_TRIPS_UNIT.id })) ?? {}, "ตัวควบคุม: เจ้าของ seed");
+    for (const p of [`${APP}/agents/page.tsx`, `${APP}/agents/links/page.tsx`]) {
+      const src = stripComments(read(p));
+      ok(/<TripsForbidden\s*\/>/.test(src) && /["']FORBIDDEN["']/.test(src), `${p} ไม่แสดง TripsForbidden เมื่อ FORBIDDEN`);
+    }
+    const lp = stripComments(read(`${APP}/agents/links/page.tsx`));
+    ok(/if\s*\(!r\.ok\)[\s\S]*?return\s*<TripsForbidden\s*\/>/.test(lp), "หน้า links: ผลไม่ ok ที่ไม่ใช่ NOT_FOUND ต้องจบที่ TripsForbidden");
   });
   groupLine("NAV");
 
@@ -961,14 +977,14 @@ try {
 
   // ═══════════════ SET. จอค่าตั้ง (ภาพ 17) ═══════════════
   console.log("\n── SET: จอค่าตั้ง trips (ภาพ 17) ──");
-  await st("SET-1", "TRIPS_SETTINGS_SECTIONS: 9 หมวดตาม TRIPS-DEFAULTS §1.1–1.9 · ครอบทุกกลุ่มของทะเบียน trips ครั้งเดียว", () => {
+  await st("SET-1", "TRIPS_SETTINGS_SECTIONS: 10 หมวด (§1.1–1.9 + import มติ T1.10 รอบ 7) · ครอบทุกกลุ่มของทะเบียน trips ครั้งเดียว", () => {
     const secs = asArr(shared("TRIPS_SETTINGS_SECTIONS"));
     eq(secs.map((s) => s.key), SECTION_KEYS, "ลำดับ");
     const groups = secs.flatMap((s) => (Array.isArray(s.groups) ? (s.groups as string[]) : []));
-    // ORACLE-EDIT T1.10 (ผู้เขียนข้อสอบ T1.10a รอบตรวจซ้ำ): กลุ่ม "import" (trips.import.* ใบ T1.10a) ยังไม่มีหมวดบนจอค่าตั้ง — จอเป็นงานรอบ d (หนี้ T1.10d) ⇒ ยอมให้ขาดได้ · ถ้าใส่แล้วต้องอยู่หมวดเดียว
-    const reg = [...new Set(asArr(S("listDefs")("trips")).map((d) => String(d.group)))].filter((g) => g !== "import").sort();
-    eq([...groups].filter((g) => g !== "import").sort(), reg, "กลุ่ม");
-    ok(groups.filter((g) => g === "import").length <= 1, "กลุ่ม import อยู่หลายหมวด");
+    // ORACLE-EDIT T1.10d: มติรอบ 7 ข้อ 2 เพิ่มหมวด import แล้ว ⇒ เลิกผ่อน (เดิมยอมให้กลุ่ม import ขาด) · ทุกกลุ่มของทะเบียนต้องครบรวม import · หมวด import ถือกลุ่ม import กลุ่มเดียว
+    const reg = [...new Set(asArr(S("listDefs")("trips")).map((d) => String(d.group)))].sort();
+    eq([...groups].sort(), reg, "กลุ่ม");
+    eq(secs.find((s) => s.key === "import")?.groups, ["import"], "หมวด import");
     eq(new Set(groups).size, groups.length, "ไม่ซ้ำ");
   });
   let UV: Rec | null = null;

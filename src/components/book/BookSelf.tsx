@@ -58,7 +58,7 @@ export function BookSelfError({ code, locale, id }: { code: SelfPageError; local
 
 /** ก้อน "จัดการการจอง" บนหน้าการจอง: ปุ่มยกเลิก (ลิงก์ GET ?do=cancel) / เหตุที่ปิด / สถานะคำขอ / ผลที่เพิ่งทำ — ช่องทางติดต่อร้านขึ้นครั้งเดียว */
 /** `cancelledBySelf` = การยกเลิกเป็นของเส้นลูกค้า (แบนเนอร์ ?done=CANCELLED · V2 · ไม่ส่ง = ไม่ใช่) */
-export function BookSelfManage({ manage, shop, code, locale, cancelHref, done, state, cancelledBySelf }: { manage: SelfManageVM; shop: BookShopInfo; code: string; locale: BookLocale; cancelHref: string; done: SelfOutcome | null; state: string; cancelledBySelf?: boolean }) {
+export function BookSelfManage({ manage, shop, code, locale, cancelHref, done, state, cancelledBySelf, linkNoChange }: { manage: SelfManageVM; shop: BookShopInfo; code: string; locale: BookLocale; cancelHref: string; done: SelfOutcome | null; state: string; cancelledBySelf?: boolean; linkNoChange?: boolean /* TRIPS A1.8b ▸ D10 ◂ */ }) {
   const t = bookT(locale);
   const reach = bookReachText(shop);
   const rf = manage.refund;
@@ -89,6 +89,11 @@ export function BookSelfManage({ manage, shop, code, locale, cancelHref, done, s
       {manage.block && !statusText ? (
         <p data-testid="book-manage-contact" className="text-sm text-[color:var(--color-ink-soft)]">
           {manage.block === "AGENT" ? t("self.manage.agent") : withReach(t, reach, "self.manage.contact", "self.manage.contactBare", { code })}
+        </p>
+      ) : null}
+      {linkNoChange ? (
+        <p data-testid="book-res-link-nochange" className="text-sm text-[color:var(--color-muted)]">
+          {t("self.manage.linkNoChange")}
         </p>
       ) : null}
     </section>

@@ -5,13 +5,14 @@ import { BookShell } from "./BookShell";
 import { BookUntranslated, shopLang } from "./BookContent";
 import { bookT } from "./book-i18n";
 
-export function BookIndex({ vm, carry }: { vm: BookShopVM; carry: BookCarry }) {
+export function BookIndex({ vm, carry, agent }: { vm: BookShopVM; carry: BookCarry; agent?: { name: string } | null /* TRIPS A1.8b ◂ */ }) {
   const t = bookT(vm.locale);
   const slug = vm.shop.slug;
   return (
     <BookShell
       brand={vm.shop}
       locale={vm.locale}
+      agent={agent ?? null}
       homeHref={bookHref(slug, null, { lang: carry.lang, a: carry.a, s: carry.s ?? null })}
       langHrefs={{ th: bookHref(slug, null, { lang: "th", a: carry.a, s: carry.s ?? null }), en: bookHref(slug, null, { lang: "en", a: carry.a, s: carry.s ?? null }) }}
     >

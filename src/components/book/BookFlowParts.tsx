@@ -56,7 +56,16 @@ export function BookLines({ lines, locale }: { lines: BookLineVM[]; locale: Book
   const t = bookT(locale);
   return (
     <ul className="flex flex-col divide-y">
-      {lines.map((l, i) => (
+      {lines.map((l, i) =>
+        l.kind === "AGENT_DISCOUNT" ? (
+          // TRIPS A1.8b ▸ ส่วนลดจากคอมฯ ของลิงก์ (D2: ไม่แสดงชื่อ ⇒ "ส่วนลดพิเศษ") — ยอดติดลบจากตัวโหลด · ไม่มีอัตราคอมฯ ◂
+          <li key={i} data-testid="book-agent-discount" data-kind={l.kind} className="-mx-2 flex items-baseline justify-between gap-3 rounded-lg bg-[color:var(--color-surface-2)] px-2 py-2 text-sm">
+            <span lang={l.label.text ? shopLang(l.label, locale) : locale} className="min-w-0 break-words">
+              {l.label.text ? t("summary.agentDiscount", { agent: l.label.text }) : t("summary.agentDiscountAnon")}
+            </span>
+            <span className="shrink-0 font-medium tabular-nums">−{bookMoney(t, Math.abs(l.amountSatang))}</span>
+          </li>
+        ) : (
         <li key={i} data-testid={`book-summary-line-${i}`} data-kind={l.kind} className="flex items-baseline justify-between gap-3 py-2 text-sm">
           <div className="min-w-0">
             <span lang={l.kind === "VAT" ? locale : shopLang(l.label, locale)} className="break-words">
@@ -67,7 +76,8 @@ export function BookLines({ lines, locale }: { lines: BookLineVM[]; locale: Book
           </div>
           <span className="shrink-0 font-medium tabular-nums">{l.amountSatang === 0 ? t("pax.free") : bookMoney(t, l.amountSatang)}</span>
         </li>
-      ))}
+        ),
+      )}
     </ul>
   );
 }

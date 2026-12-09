@@ -819,7 +819,7 @@ export type TripsSettingsVM = {
    */
   fieldViews: Record<string, TripsFieldView>;
 };
-export type TripsFieldView = "LADDER" | "PAX_FIELDS" | "PARK_FEE" | "CANCEL_OPTIONS" | "DEDUCTIONS" | "SATANG_FIELDS";
+export type TripsFieldView = "LADDER" | "PAX_FIELDS" | "PARK_FEE" | "CANCEL_OPTIONS" | "DEDUCTIONS" | "SATANG_FIELDS" | "BYTES_MB"; // T1.10d ▸ BYTES_MB ◂
 const FIELD_VIEWS: Readonly<Record<string, TripsFieldView>> = {
   "trips.cancel.ladder": "LADDER",
   "trips.pax.fields": "PAX_FIELDS",
@@ -829,6 +829,7 @@ const FIELD_VIEWS: Readonly<Record<string, TripsFieldView>> = {
   // ช่องย่อยเงินเก็บเป็นสตางค์ (ชนิดช่องย่อยของทะเบียนไม่มีเงิน) — การ์ดแสดงเป็นบาท · ตัวแก้คงเป็นสตางค์ตามทะเบียน
   "trips.tax.vatRegistered": "SATANG_FIELDS",
   "trips.insurance.minSum": "SATANG_FIELDS",
+  "trips.import.maxFileBytes": "BYTES_MB", // T1.10d ▸ ขนาดไฟล์นำเข้าเก็บเป็นไบต์ — การ์ดแสดงเป็น MB (ตัวแก้คงเป็นไบต์ตามทะเบียน) ◂
 };
 const SEV_RANK: Record<string, number> = { HIGHEST: 3, HIGH: 2, NORMAL: 1 };
 
