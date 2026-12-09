@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="th"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>06b · หน้าจองและช่องทาง</title>
+<style>
+/* 06b · หน้าจองและช่องทาง (W3.2 รอบ b) — เลียนแบบเปลือกจอจริงใต้ trips/layout.tsx (ภาพจริง hunter-t1.9b) · โทเคนสีชุดเดิมของ design-trips (_base.part) ไม่เพิ่มสี
+   ฟอนต์ = IBM Plex Sans Thai (ตัวเดียวกับแอป · ติดตั้งในเครื่อง ไม่โหลดจากเน็ต) */
+:root{
+  --ink:#0a0a0a; --ink2:#404040; --mut:#737373; --mut2:#a3a3a3;
+  --line:#e5e5e5; --line2:#d4d4d4; --sf:#fff; --sf2:#fafafa; --stage:#f4f5f7;
+  --acc:#1d4ed8; --acc-bg:#e9eefc; --dg:#b91c1c;
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-font-smoothing:antialiased}
+body{font-family:'IBM Plex Sans Thai','Noto Sans Thai',system-ui,sans-serif;color:var(--ink);background:var(--stage);font-size:14px;line-height:1.5}
+code,.mono{font-family:ui-monospace,'DejaVu Sans Mono',Menlo,monospace}
+.cap{max-width:1440px;margin:0 auto;padding:18px 24px 10px;font-size:12.5px;font-weight:700;color:var(--ink2);line-height:1.6}
+.cap span{font-weight:400;color:var(--mut)}
+.tid{font:500 10.5px/1.3 ui-monospace,'DejaVu Sans Mono',monospace;color:var(--acc);background:var(--acc-bg);border-radius:4px;padding:1px 5px;white-space:nowrap;vertical-align:middle}
+.sp{flex:1}
+.mut{color:var(--mut)}.ink2{color:var(--ink2)}.dg{color:var(--dg)}
+small{font-size:12.5px}
+
+/* ── เปลือกแอป ── */
+.app{max-width:1440px;margin:0 auto 28px;background:var(--sf);border:1px solid var(--line2);border-radius:8px;overflow:hidden}
+.topbar{height:56px;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--line)}
+.topbar .lg{width:32px;height:32px;border-radius:8px;background:var(--acc);color:#fff;display:grid;place-items:center;font-size:11px;font-weight:700}
+.topbar b{font-size:14.5px}
+.topbar .rep{border:1px solid var(--ink);border-radius:999px;padding:6px 14px;font-size:13px}
+.topbar .av{width:34px;height:34px;border-radius:50%;background:radial-gradient(circle at 40% 40%,#fff 0 30%,var(--acc) 31% 60%,var(--acc-bg) 61%)}
+.topbar .hb{display:none;font-size:22px;line-height:1;width:28px}
+.body{display:flex}
+.side{width:288px;flex:none;border-right:1px solid var(--line);padding:16px;display:flex;flex-direction:column;gap:6px;min-height:100%}
+.side .biz{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:10px}
+.side .biz i{width:34px;height:34px;border-radius:8px;background:var(--acc);color:#fff;display:grid;place-items:center;font-style:normal;font-size:11px;font-weight:700}
+.side .biz small{display:block;color:var(--mut);font-size:11px}
+.side .it{padding:9px 10px;border-radius:8px;color:var(--ink2)}
+.side .it.on{border:1px solid var(--line);color:var(--acc);font-weight:700}
+.side .grp{font-size:12px;color:var(--mut);margin-top:10px}
+.main{flex:1;min-width:0;padding:0 24px 32px}
+.unav{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-height:64px;border-bottom:1px solid var(--line);padding:8px 0}
+.unav .u{display:flex;align-items:center;gap:8px;font-weight:700;margin-right:10px}
+.unav .u i{width:32px;height:32px;border-radius:8px;background:var(--ink);color:#fff;display:grid;place-items:center;font-style:normal;font-size:13px}
+.unav a{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border-radius:8px;color:var(--ink2);white-space:nowrap;text-decoration:none}
+.unav a.on{background:var(--sf2);font-weight:700;color:var(--ink);border:1px solid var(--line)}
+.soon{border:1px dashed var(--line2);border-radius:6px;padding:0 6px;color:var(--mut);font-size:12.5px}
+
+/* ── หัวหน้า ── */
+.ph{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin:22px 0 18px}
+.ph h1{font-size:22px;line-height:1.3}
+.ph p{color:var(--mut);font-size:13.5px}
+
+/* ── การ์ด/ปุ่ม (ตาม CARD/BTN ของ ProductsScreenParts) ── */
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start}
+.full{grid-column:1/-1}
+.card{display:flex;flex-direction:column;gap:12px;min-width:0;border:1px solid var(--line);border-radius:16px;background:var(--sf);padding:20px}
+.ch{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ch h2{font-size:16px;line-height:1.35}
+.sub{color:var(--mut);font-size:13.5px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--sf);font-size:13.5px;color:var(--ink);white-space:nowrap}
+.btn.sm{min-height:36px;padding:0 10px;font-size:13px}
+.btn.pri{background:var(--ink);color:var(--sf);border-color:var(--ink);font-weight:700;padding:0 16px}
+.btn.dgr{color:var(--dg)}
+.btn.off{color:var(--mut2);background:var(--sf2)}
+.lnk{color:var(--ink2);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line2)}
+.lnk.acc{color:var(--acc);text-decoration-color:currentColor}
+.inp{min-height:44px;border:1px solid var(--line2);border-radius:8px;padding:0 12px;display:flex;align-items:center;font-size:14px;background:var(--sf);min-width:0}
+.inp.err{border-color:var(--dg);box-shadow:inset 0 0 0 1px var(--dg)}
+.inp .ph2{color:var(--mut2)}
+.sel{min-height:44px;border:1px solid var(--line2);border-radius:8px;padding:0 12px;display:flex;align-items:center;gap:8px;font-size:14px;background:var(--sf);min-width:0}
+.sel::after{content:"▾";margin-left:auto;color:var(--mut)}
+.lbl{font-size:12.5px;color:var(--ink2);font-weight:600;margin-bottom:4px;display:block}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;padding:3px;gap:2px;background:var(--sf2);flex-wrap:wrap}
+.seg span{padding:7px 14px;border-radius:8px;font-size:13.5px;color:var(--ink2);white-space:nowrap}
+.seg span.on{background:var(--sf);color:var(--ink);font-weight:700;box-shadow:0 0 0 1px var(--line2)}
+.note{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);background:var(--sf2);border-radius:12px;padding:10px 12px;font-size:13px;color:var(--ink2)}
+.note.acc{border-color:var(--acc-bg);background:var(--acc-bg);color:var(--ink)}
+.note.dg{border-color:var(--dg);background:var(--sf);color:var(--ink)}
+.note .ic{flex:none;width:18px;height:18px;border-radius:50%;border:1.5px solid currentColor;display:grid;place-items:center;font-size:11px;font-weight:700;margin-top:1px}
+.note.dg .ic{color:var(--dg)}.note.acc .ic{color:var(--acc)}
+.note b{display:block}
+.errl{color:var(--dg);font-size:13px;display:flex;gap:6px;align-items:flex-start}
+.errl::before{content:"!";flex:none;width:16px;height:16px;border-radius:50%;background:var(--dg);color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center;margin-top:2px}
+.okl{font-size:13px;color:var(--ink2)}
+
+/* ── การ์ด 1 ลิงก์ ── */
+.lk{display:flex;gap:16px;min-width:0}
+.qr{flex:none;width:148px;height:148px;border:1px solid var(--line);border-radius:12px;padding:8px;background:var(--sf);display:grid;place-items:center}
+.qr i{display:block;width:130px;height:130px;position:relative;
+  background:
+   linear-gradient(var(--sf),var(--sf)) 0 0/0 0 no-repeat,
+   repeating-conic-gradient(var(--ink) 0 25%,var(--sf) 0 50%) 0 0/13px 13px}
+.qr i::before,.qr i::after,.qr b{content:"";position:absolute;width:38px;height:38px;border:7px solid var(--ink);background:var(--sf);box-shadow:inset 0 0 0 5px var(--sf),inset 0 0 0 20px var(--ink)}
+.qr i::before{left:0;top:0}.qr i::after{right:0;top:0}
+.qr b{left:0;bottom:0}
+.qr.none{background:var(--sf2);border-style:dashed}
+.qr.none p{font-size:12.5px;color:var(--mut);text-align:center;padding:6px}
+.urlrow{display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--sf2);border-radius:8px;padding:4px 4px 4px 12px;min-width:0}
+.urlrow span{flex:1;min-width:0;font-weight:700;font-size:14px;overflow-wrap:anywhere}
+.plist{display:flex;flex-direction:column;border-top:1px solid var(--line)}
+.prow{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);min-width:0}
+.prow .nm{flex:1;min-width:0}
+.prow .nm b{display:block;font-size:13.5px;font-weight:600}
+.prow .nm small{display:block;color:var(--mut);overflow-wrap:anywhere}
+
+/* ── การ์ด 2 ฝัง ── */
+.emb{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:20px}
+.opts{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1.2fr);gap:12px}
+.code{font:12.5px/1.75 ui-monospace,'DejaVu Sans Mono',Menlo,monospace;background:var(--ink);color:var(--line);border-radius:12px;padding:14px 16px;white-space:pre-wrap;overflow-wrap:anywhere}
+.code .a{color:#9db4f5}.code .v{color:#fff}
+.pv{border:1px dashed var(--line2);border-radius:14px;background:var(--sf2);padding:14px;display:flex;flex-direction:column;gap:10px}
+.pv .site{border:1px solid var(--line);border-radius:10px;background:var(--sf);overflow:hidden}
+.pv .site .bar{display:flex;align-items:center;gap:6px;padding:6px 10px;border-bottom:1px solid var(--line);font-size:12px;color:var(--mut)}
+.pv .site .bar i{width:8px;height:8px;border-radius:50%;background:var(--line2)}
+.pv .site .pg2{padding:16px;display:flex;flex-direction:column;gap:8px}
+.pv .ln{height:8px;border-radius:4px;background:var(--line)}
+.pv .mockbtn{align-self:flex-start;background:#0b132b;color:#fff;border-radius:10px;padding:12px 20px;font-weight:600;font-size:14px}
+.pv .mockframe{border:1.5px dashed var(--mut2);border-radius:10px;height:118px;display:grid;place-items:center;color:var(--mut);font-size:12.5px;text-align:center;padding:8px}
+
+/* ── การ์ด 3 โดเมน ── */
+.add{display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap}
+.add .inp{flex:1;min-width:220px}
+.dtab{width:100%;border-collapse:collapse;font-size:13.5px}
+.dtab th{text-align:left;font-size:12px;color:var(--mut);font-weight:600;padding:10px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+.dtab td{padding:12px;border-bottom:1px solid var(--line);vertical-align:top}
+.dtab tr.open td{border-bottom:0;background:var(--sf2)}
+.dtab tr.proofrow td{background:var(--sf2);padding-top:0}
+.dtab .host{font-weight:700;font-size:14px;overflow-wrap:anywhere}
+.dtab small{display:block;color:var(--mut)}
+.dtab .acts{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
+.st{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:2px 10px;font-size:12.5px;font-weight:700;white-space:nowrap;border:1.5px solid transparent}
+.st.v{background:var(--ink);color:var(--sf)}
+.st.p{background:var(--acc-bg);color:var(--acc);border-color:var(--acc);border-style:dashed}
+.st.f{color:var(--dg);border-color:var(--dg);background:var(--sf)}
+.st.x{background:var(--dg);color:#fff}
+.why{margin-top:4px;font-size:12.5px;color:var(--ink2)}
+.why.dg{color:var(--dg)}
+.proof{border:1px solid var(--line);border-radius:12px;background:var(--sf);padding:14px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+.way{display:flex;flex-direction:column;gap:8px;min-width:0}
+.way h4{font-size:14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.rec{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:6px 8px;align-items:center;font-size:12.5px}
+.rec .k{color:var(--mut)}
+.rec .val{font:12.5px/1.45 ui-monospace,'DejaVu Sans Mono',monospace;background:var(--sf2);border:1px solid var(--line);border-radius:6px;padding:5px 8px;overflow-wrap:anywhere}
+.mtag{font:12.5px/1.5 ui-monospace,'DejaVu Sans Mono',monospace;background:var(--sf2);border:1px solid var(--line);border-radius:6px;padding:8px 10px;overflow-wrap:anywhere}
+.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 20px;font-size:13px;color:var(--ink2)}
+.facts div{display:flex;gap:8px}
+.facts div::before{content:"•";color:var(--mut)}
+.capbar{display:flex;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--ink2)}
+.capbar b{color:var(--ink)}
+.dlist{display:none}
+.empty{border:1px dashed var(--line2);border-radius:12px;padding:22px;text-align:center;color:var(--mut);display:flex;flex-direction:column;gap:6px;align-items:center}
+.empty b{color:var(--ink);font-size:14.5px}
+
+/* ── การ์ด 4 เปิดดู ── */
+.vrow{display:grid;grid-template-columns:minmax(0,1fr) 90px;gap:4px 12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.vrow:last-child{border-bottom:0}
+.vrow b{font-size:14px;font-weight:600}.vrow small{display:block;color:var(--mut)}
+.vrow .n{text-align:right;font-weight:700;font-size:16px;font-variant-numeric:tabular-nums}
+.vrow .bar{grid-column:1/-1;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.vrow .bar i{display:block;height:100%;background:var(--ink)}
+.range{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+
+/* ── โมดัลยืนยันลบ ── */
+.dlg{border:1px solid var(--line2);border-radius:16px;background:var(--sf);padding:20px;max-width:440px;box-shadow:0 12px 32px rgba(0,0,0,.12);display:flex;flex-direction:column;gap:12px}
+.dlg h3{font-size:16px}
+.dlg .row{display:flex;gap:8px;justify-content:flex-end}
+
+/* ── ฉาก (ไฟล์สถานะ) ── */
+.scene{max-width:1440px;margin:0 auto 26px;background:var(--sf);border:1px solid var(--line2);border-radius:8px;padding:20px 24px}
+.scene>h3{font-size:14px;margin-bottom:4px}
+.scene>p.d{font-size:12.5px;color:var(--mut);margin-bottom:14px}
+.sgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:start}
+.sgrid.c3{grid-template-columns:repeat(3,minmax(0,1fr))}
+
+/* ── มือถือ 390 ── */
+@media (max-width:760px){
+  .cap{padding:12px 12px 8px}
+  .app{border:0;border-radius:0;margin:0}
+  .tid{display:none}
+  .topbar .hb{display:block}.topbar .rep{display:none}
+  .side{display:none}
+  .main{padding:0 16px 28px}
+  .unav{padding:10px 0}
+  .unav a{padding:0 12px}
+  .ph h1{font-size:20px}
+  .grid,.emb,.opts,.proof,.facts,.sgrid,.sgrid.c3{grid-template-columns:minmax(0,1fr)}
+  .card{padding:16px}
+  .lk{flex-direction:column-reverse}
+  .dtab{display:none}
+  .dlist{display:flex;flex-direction:column;gap:10px}
+  .ditem{border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px}
+  .ditem .hd{display:flex;align-items:flex-start;gap:8px}
+  .ditem .hd b{flex:1;min-width:0;overflow-wrap:anywhere;font-size:14px}
+  .ditem .mt{font-size:12.5px;color:var(--mut);display:flex;flex-direction:column;gap:2px}
+  .ditem .acts{display:flex;gap:8px;flex-wrap:wrap}
+  .ditem .acts .btn{flex:1}
+  .rec{grid-template-columns:minmax(0,1fr) auto}
+  .rec .k{grid-column:1/-1;margin-bottom:-4px}
+  .add .inp{min-width:0;flex-basis:100%}
+  .add .btn{flex:1}
+}
+.urlrow .btn{flex:none}
+.urlrow span{overflow-wrap:break-word;word-break:keep-all}
+.dtab{table-layout:fixed}
+.dtab col.c1{width:23%}.dtab col.c2{width:14%}.dtab col.c3{width:27%}.dtab col.c4{width:13%}.dtab col.c5{width:23%}
+.dtab .acts{flex-wrap:nowrap}
+@media (max-width:760px){
+  .rec{grid-template-columns:minmax(0,1fr)}
+  .rec .btn{justify-self:start}
+  .rec .val,.mtag{font-size:12px}
+}
+.ro{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line2);border-radius:999px;padding:2px 10px;font-size:12.5px;color:var(--ink2)}
+.mini{border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:8px}
+.mini h5{font-size:12.5px;color:var(--mut);font-weight:600}
+.dim{position:relative;border-radius:12px;background:rgba(10,10,10,.35);padding:28px;display:grid;place-items:center}
+</style></head><body>
+<p class="cap">06b · หน้าจองและช่องทาง (W3.2 รอบ b) — ฉากหลัก: ผู้มีสิทธิ์แก้ · โดเมนครบ 4 สถานะ · โดเมนร้านเอง ACTIVE <span>— แทนภาพ 06 · ลิงก์ = <code>/book/&lt;ร้าน&gt;</code> บนต้นทางจาก appOrigin() (ภาพใช้ app.example แทน) · ไทย/อังกฤษเท่านั้น · ผลตามช่องทาง = "เปิดดู" อย่างเดียว · ไม่มีป้ายตั้งโต๊ะ A5 · ไม่มีการ์ด LINE/หน้าตา/หน้าเอเจนซี่ · ป้ายฟ้า = data-testid ที่เสนอ (ไม่แสดงในจอจริง)</span></p>
+<div class="app" data-testid="trips-channels">
+ <div class="topbar"><span class="hb">☰</span><span class="lg">อด</span><b>อันดามันไดฟ์</b><span class="sp"></span><span class="rep">แจ้งปัญหาการใช้งาน</span><span class="av"></span></div>
+ <div class="body">
+  <aside class="side">
+   <div class="biz"><i>อด</i><span><small>กิจการ</small><b>อันดามันไดฟ์</b></span></div>
+   <span class="it">หน้าหลัก</span>
+   <span class="grp">ระบบทั้งหมด</span>
+   <span class="it on">ทัวร์ภูเก็ต</span>
+   <span class="it">คลังความรู้ (KB)</span>
+   <span class="it">การจัดการ (Page)</span>
+  </aside>
+  <main class="main">
+   <nav class="unav"><span class="u"><i>ท</i>ทัวร์ภูเก็ต</span><a>สินค้า</a><a>รอบและที่ว่าง</a><a>การจอง</a><a>เอเจนซี่ <span class="soon">เร็ว ๆ นี้</span></a><a class="on">หน้าจองและช่องทาง</a><a>ตั้งค่า</a></nav>
+   <div class="ph"><div><h1>หน้าจองและช่องทาง</h1><p>ส่งลิงก์หรือ QR ให้ลูกค้า · ฝังหน้าจองบนเว็บของร้าน · ดูว่ามีคนเปิดดูจากช่องทางไหน</p></div></div>
+
+   <div class="grid">
+    <!-- ═══ การ์ด 1 ลิงก์ + QR ═══ -->
+    <section class="card" data-testid="trips-channels-link">
+     <div class="ch"><h2>ลิงก์หน้าจองและ QR</h2><span class="tid">trips-channels-link</span></div>
+     <p class="sub">ส่งในแชท ใส่ไบโอ หรือพิมพ์ QR ติดหน้าร้าน — ลูกค้าเปิดแล้วจองได้เลย</p>
+     <div><span class="lbl">ลิงก์ของ</span><div class="sel" data-testid="trips-channels-link-target">ทั้งร้าน (ทุกทริป)</div></div>
+     <div class="seg" data-testid="trips-channels-link-host"><span class="on">ที่อยู่ของระบบ</span><span>โดเมนของร้าน</span></div>
+     <div class="lk">
+      <div class="qr" data-testid="trips-channels-qr"><i><b></b></i></div>
+      <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:8px">
+       <div class="urlrow"><span data-testid="trips-channels-url">app.example/book/<wbr>andaman-dive</span><span class="btn sm" data-testid="trips-channels-copy">คัดลอก</span></div>
+       <div style="display:flex;gap:8px;flex-wrap:wrap"><span class="btn sm">เปิดหน้าจอง ↗</span><span class="btn sm" data-testid="trips-channels-qr-download">ดาวน์โหลด QR</span></div>
+       <p class="mut" style="font-size:12.5px">ลิงก์ทั้งร้านรวมทุกทริปที่เปิดขาย · เลือก "ลิงก์ของ" เพื่อได้ลิงก์และ QR ของทริปเดียว</p>
+       <p style="font-size:12.5px"><span class="tid">trips-channels-custom</span> โดเมนของร้าน: <b>book.andamandive.com/book/<wbr>andaman-dive</b> — กด "โดเมนของร้าน" เพื่อใช้แทน</p>
+      </div>
+     </div>
+     <div>
+      <span class="lbl">ลิงก์ต่อทริป <span class="tid">trips-channels-products</span></span>
+      <div class="plist">
+       <div class="prow" data-testid="trips-channels-product-raya-daytrip"><span class="nm"><b>เกาะราชาใหญ่ เดย์ทริป</b><small>…/book/<wbr>andaman-dive/<wbr>t/raya-daytrip</small></span><span class="btn sm">คัดลอก</span></div>
+       <div class="prow"><span class="nm"><b>หมู่เกาะพีพี สปีดโบ๊ท</b><small>…/book/<wbr>andaman-dive/<wbr>t/phiphi-speedboat</small></span><span class="btn sm">คัดลอก</span></div>
+       <div class="prow"><span class="nm"><b>ดำน้ำลึกหินแดง หินม่วง</b><small>…/book/<wbr>andaman-dive/<wbr>t/hin-daeng</small></span><span class="btn sm">คัดลอก</span></div>
+      </div>
+     </div>
+    </section>
+
+    <!-- ═══ การ์ด 4 ผลตามช่องทาง (เปิดดู) ═══ -->
+    <section class="card" data-testid="trips-channels-views">
+     <div class="ch"><h2>มีคนเปิดดูจากช่องทางไหน</h2><span class="tid">trips-channels-views</span></div>
+     <div class="range" data-testid="trips-channels-views-range"><span class="seg"><span>7 วัน</span><span class="on">30 วัน</span><span>90 วัน</span></span><span class="mut" style="font-size:13px">10 พ.ย. – 9 ธ.ค. 2569</span></div>
+     <div>
+      <div class="vrow" data-testid="trips-channels-views-WEB"><span><b>เว็บ (ลิงก์และ QR)</b><small>รวมการเปิดจาก QR</small></span><span class="n">1,284</span><span class="bar"><i style="width:100%"></i></span></div>
+      <div class="vrow" data-testid="trips-channels-views-EMBED"><span><b>ฝังบนเว็บร้าน</b><small>นับเมื่อหน้าจองโหลดบนเว็บร้าน</small></span><span class="n">312</span><span class="bar"><i style="width:24%"></i></span></div>
+      <div class="vrow" data-testid="trips-channels-views-LIFF"><span><b>LINE</b><small>เปิดผ่านแอป LINE</small></span><span class="n">0</span><span class="bar"><i style="width:0"></i></span></div>
+      <div class="vrow" data-testid="trips-channels-views-AGENT_LINK"><span><b>ลิงก์เอเจนซี่</b><small>ลิงก์ขายที่เอเจนซี่ส่งต่อ</small></span><span class="n">205</span><span class="bar"><i style="width:16%"></i></span></div>
+     </div>
+     <div class="note"><span class="ic">i</span><span>นับเฉพาะการเปิดหน้าทริป (หน้ารวมของร้านไม่นับ) · คนที่จองจากเว็บที่ฝังไว้ จะนับยอดขายรวมใน "เว็บ"<br><a class="lnk acc" data-testid="trips-channels-views-report">ดูยอดขายตามช่องทาง ที่ รายงาน › ช่องทาง ›</a></span></div>
+    </section>
+
+    <!-- ═══ การ์ด 2 ฝังบนเว็บของร้าน ═══ -->
+    <section class="card full" data-testid="trips-channels-embed">
+     <div class="ch"><h2>ฝังหน้าจองบนเว็บของร้าน</h2><span class="tid">trips-channels-embed</span></div>
+     <p class="sub">คัดลอกโค้ดไปวางบนเว็บของร้าน (WordPress · Wix · เว็บทั่วไป) — ใช้ได้เฉพาะเว็บที่ยืนยันแล้วในหัวข้อ "เว็บที่ฝังหน้าจองได้" ด้านล่าง</p>
+     <div class="emb">
+      <div style="display:flex;flex-direction:column;gap:12px;min-width:0">
+       <div class="seg" data-testid="trips-channels-embed-mode"><span class="on">ปุ่ม "จองเลย"</span><span>ฝังทั้งหน้า</span><span>ปฏิทินที่ว่าง</span></div>
+       <div class="opts">
+        <div><span class="lbl">ทริป</span><div class="sel" data-testid="trips-channels-embed-product">เกาะราชาใหญ่ เดย์ทริป</div></div>
+        <div><span class="lbl">ภาษา</span><div class="sel" data-testid="trips-channels-embed-lang">ไทย</div></div>
+        <div><span class="lbl">ข้อความบนปุ่ม</span><div class="inp" data-testid="trips-channels-embed-label">จองทริปราชา</div></div>
+       </div>
+       <p class="mut" style="font-size:12.5px">ทริป: เลือก "ทั้งร้าน" ได้ (ยกเว้นปฏิทินที่ว่าง ต้องเลือกทริป) · ภาษา: อัตโนมัติ (ตามเว็บ/เครื่องลูกค้า) · ไทย · English · ข้อความบนปุ่ม ไม่เกิน 40 ตัวอักษร เว้นว่าง = "จองเลย"</p>
+       <div class="code" data-testid="trips-channels-embed-code">&lt;script src="<span class="v">https://app.example/embed.js</span>"
+  <span class="a">data-shop</span>="<span class="v">andaman-dive</span>"
+  <span class="a">data-mode</span>="<span class="v">button</span>"
+  <span class="a">data-product</span>="<span class="v">raya-daytrip</span>"
+  <span class="a">data-lang</span>="<span class="v">th</span>"
+  <span class="a">data-label</span>="<span class="v">จองทริปราชา</span>"&gt;&lt;/script&gt;</div>
+       <div style="display:flex;gap:8px;flex-wrap:wrap"><span class="btn sm" data-testid="trips-channels-embed-copy">คัดลอกโค้ด</span><span class="btn sm">เปิดหน้าจอง ↗</span></div>
+      </div>
+      <div class="pv" data-testid="trips-channels-embed-preview">
+       <b style="font-size:13px">ตัวอย่างบนเว็บของร้าน</b>
+       <div class="site"><div class="bar"><i></i><i></i><i></i><span>andamandive.com</span></div>
+        <div class="pg2"><span class="ln" style="width:60%"></span><span class="ln" style="width:85%"></span><span class="ln" style="width:40%"></span><span class="mockbtn">จองทริปราชา</span><span class="ln" style="width:75%"></span></div></div>
+       <p style="font-size:12.5px;color:var(--mut)">ภาพจำลองเท่านั้น — กดปุ่มบนเว็บจริงแล้วหน้าจองเปิดซ้อนบนเว็บ ไม่ออกจากหน้าเดิม · ถ้าเว็บยังไม่ได้ยืนยัน ลูกค้าจะเห็นลิงก์ "เปิดหน้าจองในแท็บใหม่" แทน</p>
+      </div>
+     </div>
+    </section>
+
+    <!-- ═══ การ์ด 3 โดเมนที่ฝังได้ ═══ -->
+    <section class="card full" data-testid="trips-channels-domains">
+     <div class="ch"><h2>เว็บที่ฝังหน้าจองได้</h2><span class="tid">trips-channels-domains</span><span class="sp"></span><span class="capbar" data-testid="trips-channels-domains-cap"><span>ในหน่วยนี้ <b>5</b>/20</span><span>รอยืนยันทั้งร้าน <b>1</b>/20</span></span></div>
+     <p class="sub">เพิ่มที่อยู่เว็บของร้าน แล้วยืนยันว่าเป็นเจ้าของ — หน้าจองจะฝังได้หลังขึ้น "ยืนยันแล้ว" เท่านั้น</p>
+     <div class="add" data-testid="trips-channels-domain-add"><div class="inp" data-testid="trips-channels-domain-input"><span class="ph2">เช่น andamandive.com หรือ www.andamandive.com</span></div><span class="btn pri" data-testid="trips-channels-domain-add-btn">เพิ่มเว็บ</span></div>
+
+     <table class="dtab" data-testid="trips-channels-domain-table"><colgroup><col class="c1"><col class="c2"><col class="c3"><col class="c4"><col class="c5"></colgroup>
+      <tr><th>เว็บ</th><th>สถานะ</th><th>การตรวจ</th><th>เพิ่มโดย</th><th style="text-align:right">จัดการ</th></tr>
+      <tr data-testid="trips-channels-domain-row" data-host="andamandive.com"><td><span class="host">andamandive.com</span><small>ยืนยันด้วยระเบียน TXT · 2 ธ.ค. 2569</small></td>
+       <td><span class="st v">✓ ยืนยันแล้ว</span></td>
+       <td>ตรวจล่าสุด 9 ธ.ค. 08:40<small>ตรวจซ้ำอัตโนมัติ 10 ธ.ค. 08:40</small></td>
+       <td>นภา ศรีสุข<small>2 ธ.ค. 2569 14:05</small></td>
+       <td><div class="acts"><span class="btn sm">วิธียืนยัน ▾</span><span class="btn sm">ตรวจอีกครั้ง</span><span class="btn sm dgr">ลบ</span></div></td></tr>
+      <tr data-host="blog.andamandive.com"><td><span class="host">blog.andamandive.com</span><small>ยืนยันด้วยแท็กในหน้าเว็บ · 3 ธ.ค. 2569</small></td>
+       <td><span class="st v">✓ ยืนยันแล้ว</span><div class="why dg">ตรวจซ้ำไม่ผ่าน 1 ครั้ง · ยังฝังได้</div></td>
+       <td>ตรวจล่าสุด 9 ธ.ค. 07:10<small class="dg">เชื่อมต่อเว็บนี้ไม่ได้ — ตรวจว่าเว็บเปิดได้ด้วย https</small><small>ไม่ผ่านครบ 3 ครั้งติดกัน จะหยุดฝัง</small></td>
+       <td>นภา ศรีสุข<small>3 ธ.ค. 2569 10:22</small></td>
+       <td><div class="acts"><span class="btn sm">วิธียืนยัน ▾</span><span class="btn sm">ตรวจอีกครั้ง</span><span class="btn sm dgr">ลบ</span></div></td></tr>
+      <tr data-host="booking.andamandive.com"><td><span class="host">booking.andamandive.com</span></td>
+       <td><span class="st f">✕ ไม่ผ่าน</span></td>
+       <td>ตรวจล่าสุด 7 ธ.ค. 16:00<small class="dg">โดเมนนี้ส่งต่อไปที่อื่น — ใส่โดเมนที่แสดงหน้าเว็บจริง</small><small>หยุดตรวจเองแล้ว (ครบ 48 ชม.) · แก้แล้วกด "ตรวจอีกครั้ง"</small></td>
+       <td>วิชัย ทองดี<small>5 ธ.ค. 2569 16:00</small></td>
+       <td><div class="acts"><span class="btn sm">วิธียืนยัน ▾</span><span class="btn sm">ตรวจอีกครั้ง</span><span class="btn sm dgr">ลบ</span></div></td></tr>
+      <tr data-host="old-andaman.net"><td><span class="host">old-andaman.net</span><small>เคยยืนยันด้วยระเบียน TXT · 1 ต.ค. 2569</small></td>
+       <td><span class="st x">หมดสถานะ</span><div class="why dg">หยุดฝังแล้ว</div></td>
+       <td>ตรวจล่าสุด 8 ธ.ค. 06:30<small class="dg">เชื่อมต่อเว็บนี้ไม่ได้ — ตรวจว่าเว็บเปิดได้ด้วย https</small><small>ตรวจไม่ผ่าน 3 วันติดกัน · ยืนยันใหม่จะได้รหัสใหม่ ต้องวางแทนของเดิม</small></td>
+       <td>นภา ศรีสุข<small>1 ต.ค. 2569 09:00</small></td>
+       <td><div class="acts"><span class="btn sm">ยืนยันใหม่</span><span class="btn sm dgr">ลบ</span></div></td></tr>
+      <tr class="open" data-host="www.andamandive.com"><td><span class="host">www.andamandive.com</span></td>
+       <td><span class="st p">◷ รอยืนยัน</span></td>
+       <td>ตรวจล่าสุด 9 ธ.ค. 10:15<small class="dg">ยังไม่พบรหัสยืนยัน (ทั้งระเบียน TXT และแท็กในหน้าเว็บ)</small><small>ตรวจอัตโนมัติครั้งถัดไป 11:00 · ตรวจถึง 11 ธ.ค. 09:00</small></td>
+       <td>นภา ศรีสุข<small>9 ธ.ค. 2569 09:00</small></td>
+       <td><div class="acts"><span class="btn sm">วิธียืนยัน ▴</span><span class="btn sm">ตรวจอีกครั้ง</span><span class="btn sm dgr">ลบ</span></div></td></tr>
+      <tr class="proofrow"><td colspan="5">
+       <div class="proof" data-testid="trips-channels-domain-proof">
+        <div class="way" data-testid="trips-channels-proof-txt">
+         <h4>ทางที่ 1 · เพิ่มระเบียน TXT <span class="st v" style="font-size:11.5px;padding:1px 8px">แนะนำ</span></h4>
+         <p style="font-size:12.5px" class="ink2">เข้าหน้าจัดการ DNS ที่ร้านซื้อโดเมน แล้วเพิ่มระเบียนชนิด TXT ตามนี้ ไม่ต้องแก้หน้าเว็บ</p>
+         <div class="rec"><span class="k">ชนิด</span><span class="val">TXT</span><span></span>
+          <span class="k">ชื่อ</span><span class="val">_shark-embed.www.andamandive.com</span><span class="btn sm">คัดลอก</span>
+          <span class="k">ค่า</span><span class="val">shark-embed-verification=q3Vx9Lm2TfR8aKp0wYzB4c</span><span class="btn sm">คัดลอก</span></div>
+         <p style="font-size:12px" class="mut">บางที่ให้ใส่ชื่อแค่ <code>_shark-embed.www</code> แล้วต่อท้ายโดเมนให้เอง · การเปลี่ยน DNS อาจใช้เวลาเป็นชั่วโมง</p>
+        </div>
+        <div class="way" data-testid="trips-channels-proof-meta">
+         <h4>ทางที่ 2 · วางแท็กบนหน้าแรกของเว็บ</h4>
+         <p style="font-size:12.5px" class="ink2">วางในส่วน <code>&lt;head&gt;</code> ของ https://www.andamandive.com/ (WordPress/Wix: ช่อง "โค้ดส่วนหัว")</p>
+         <div class="mtag">&lt;meta name="shark-embed-verification" content="q3Vx9Lm2TfR8aKp0wYzB4c"&gt;</div>
+         <div><span class="btn sm">คัดลอกแท็ก</span></div>
+         <p style="font-size:12px" class="mut">หน้าแรกต้องเปิดได้ด้วย https และไม่ส่งต่อไปที่อื่น</p>
+        </div>
+        <p style="grid-column:1/-1;font-size:12.5px;color:var(--ink2)">ทำทางใดทางหนึ่งก็พอ · ระบบตรวจให้อัตโนมัติ (ภายในไม่กี่นาทีแรก แล้วทุกชั่วโมงจนครบ 48 ชม.) หรือกด "ตรวจอีกครั้ง" · รหัสนี้ใช้กับเว็บนี้ของร้านเท่านั้น</p>
+       </div>
+      </td></tr>
+     </table>
+
+     <!-- มือถือ: รายการแทนตาราง -->
+     <div class="dlist">
+      <div class="ditem"><div class="hd"><b>andamandive.com</b><span class="st v">✓ ยืนยันแล้ว</span></div>
+       <div class="mt"><span>ยืนยันด้วยระเบียน TXT · ตรวจล่าสุด 9 ธ.ค. 08:40</span><span>ตรวจซ้ำอัตโนมัติ 10 ธ.ค. 08:40</span><span>เพิ่มโดย นภา ศรีสุข · 2 ธ.ค. 2569</span></div>
+       <div class="acts"><span class="btn sm">วิธียืนยัน ▾</span><span class="btn sm">ตรวจอีกครั้ง</span><span class="btn sm dgr">ลบ</span></div></div>
+      <div class="ditem"><div class="hd"><b>blog.andamandive.com</b><span class="st v">✓ ยืนยันแล้ว</span></div>
+       <div class="mt"><span class="dg">ตรวจซ้ำไม่ผ่าน 1 ครั้ง · ยังฝังได้</span><span class="dg">เชื่อมต่อเว็บนี้ไม่ได้ — ตรวจว่าเว็บเปิดได้ด้วย https</span><span>ไม่ผ่านครบ 3 ครั้งติดกัน จะหยุดฝัง</span><span>เพิ่มโดย นภา ศรีสุข · 3 ธ.ค. 2569</span></div>
+       <div class="acts"><span class="btn sm">วิธียืนยัน ▾</span><span class="btn sm">ตรวจอีกครั้ง</span><span class="btn sm dgr">ลบ</span></div></div>
+      <div class="ditem"><div class="hd"><b>booking.andamandive.com</b><span class="st f">✕ ไม่ผ่าน</span></div>
+       <div class="mt"><span class="dg">โดเมนนี้ส่งต่อไปที่อื่น — ใส่โดเมนที่แสดงหน้าเว็บจริง</span><span>หยุดตรวจเองแล้ว (ครบ 48 ชม.) · แก้แล้วกด "ตรวจอีกครั้ง"</span><span>เพิ่มโดย วิชัย ทองดี · 5 ธ.ค. 2569</span></div>
+       <div class="acts"><span class="btn sm">วิธียืนยัน ▾</span><span class="btn sm">ตรวจอีกครั้ง</span><span class="btn sm dgr">ลบ</span></div></div>
+      <div class="ditem"><div class="hd"><b>old-andaman.net</b><span class="st x">หมดสถานะ</span></div>
+       <div class="mt"><span class="dg">หยุดฝังแล้ว — ตรวจไม่ผ่าน 3 วันติดกัน</span><span>ยืนยันใหม่จะได้รหัสใหม่ ต้องวางแทนของเดิม</span><span>เพิ่มโดย นภา ศรีสุข · 1 ต.ค. 2569</span></div>
+       <div class="acts"><span class="btn sm">ยืนยันใหม่</span><span class="btn sm dgr">ลบ</span></div></div>
+      <div class="ditem"><div class="hd"><b>www.andamandive.com</b><span class="st p">◷ รอยืนยัน</span></div>
+       <div class="mt"><span class="dg">ยังไม่พบรหัสยืนยัน (ทั้งระเบียน TXT และแท็กในหน้าเว็บ)</span><span>ตรวจอัตโนมัติครั้งถัดไป 11:00 · ตรวจถึง 11 ธ.ค. 09:00</span><span>เพิ่มโดย นภา ศรีสุข · 9 ธ.ค. 2569</span></div>
+       <div class="acts"><span class="btn sm">วิธียืนยัน ▴</span><span class="btn sm">ตรวจอีกครั้ง</span><span class="btn sm dgr">ลบ</span></div>
+       <div class="proof">
+        <div class="way"><h4>ทางที่ 1 · เพิ่มระเบียน TXT <span class="st v" style="font-size:11.5px;padding:1px 8px">แนะนำ</span></h4>
+         <p style="font-size:12.5px" class="ink2">เข้าหน้าจัดการ DNS ที่ร้านซื้อโดเมน แล้วเพิ่มระเบียนชนิด TXT ตามนี้</p>
+         <div class="rec"><span class="k">ชื่อ</span><span class="val">_shark-embed.www.andamandive.com</span><span class="btn sm">คัดลอก</span>
+          <span class="k">ค่า</span><span class="val">shark-embed-verification=q3Vx9Lm2TfR8aKp0wYzB4c</span><span class="btn sm">คัดลอก</span></div></div>
+        <div class="way"><h4>ทางที่ 2 · วางแท็กบนหน้าแรกของเว็บ</h4>
+         <p style="font-size:12.5px" class="ink2">วางในส่วน <code>&lt;head&gt;</code> ของหน้าแรก</p>
+         <div class="mtag">&lt;meta name="shark-embed-verification" content="q3Vx9Lm2TfR8aKp0wYzB4c"&gt;</div>
+         <div><span class="btn sm">คัดลอกแท็ก</span></div></div>
+       </div></div>
+     </div>
+
+     <div class="note" data-testid="trips-channels-domain-facts"><span class="ic">i</span><span><b>ควรรู้</b>
+      <span class="facts" style="margin-top:6px">
+       <div data-testid="trips-channels-fact-shop">เว็บที่ยืนยันในหน่วยนี้ ฝังหน้าจองได้ทั้งร้าน ไม่เฉพาะหน่วยนี้</div>
+       <div data-testid="trips-channels-fact-www">www.andamandive.com กับ andamandive.com นับเป็นคนละเว็บ — ใช้ทั้งสองแบบให้เพิ่มทั้งสอง</div>
+       <div data-testid="trips-channels-fact-12h">ลบเว็บออกแล้ว หน้าจองที่ฝังไว้อาจยังเปิดได้อีกไม่เกิน 12 ชั่วโมง</div>
+       <div data-testid="trips-channels-fact-cleanup">เลิกใช้เว็บไหนแล้วให้ลบออกเสมอ — ถ้าโดเมนตกไปเป็นของคนอื่น เขาอาจนำหน้าจองของร้านไปฝังได้</div>
+       <div>ระบบตรวจเว็บที่ยืนยันแล้วซ้ำทุกวัน — ไม่ผ่าน 3 วันติดกันจะหมดสถานะ ต้องยืนยันใหม่ด้วยรหัสใหม่</div>
+       <div>เพิ่มได้ไม่เกิน 20 เว็บต่อหน่วย · รอยืนยันพร้อมกันได้ไม่เกิน 20 เว็บทั้งร้าน</div>
+      </span></span></div>
+    </section>
+   </div>
+  </main>
+ </div>
+</div>
+</body></html>
