@@ -709,6 +709,10 @@ export {
   listTripImports,
   tripImportIssuesCsv,
   purgeTripImports,
+  loadTripImportVM, // T1.10d ▸ ส่วนอ่านของจอ ◂
+  canOpenTripImport,
+  canImportTripKind, // T1.10d r2 ▸ ปุ่มทางเข้าต่อชนิด ◂
+  tripImportTemplateCsv,
 } from "./import";
 export type {
   TripImportCtx,
@@ -728,7 +732,11 @@ export type {
   TripImportApplyResult,
   TripImportUndoResult,
   TripImportPurgeResult,
+  TripImportCaps, // T1.10d ◂
+  TripImportScreenVM,
 } from "./import";
+export { runTripImportPurge } from "./jobs"; // T1.10d ▸ งานลบตามกำหนดของการนำเข้า (รายชั่วโมง) ◂
+export type { TripImportPurgeJobResult } from "./jobs";
 export { TRIP_IMPORT_FIELDS, TRIP_IMPORT_KINDS } from "./import-fields";
 export type { TripImportKind, TripImportFieldKey, TripImportMapping, TripImportField } from "./import-fields";
 // ◂ TRIPS T1.10a
@@ -757,3 +765,10 @@ export type { CloseFail, CloseValue, ClosePreviewValue, ClosePreviewBooking, Fix
 export { runTripAutoClose } from "./jobs";
 export type { TripAutoCloseResult } from "./jobs";
 // ◂ TRIPS T1.5a2
+// TRIPS L1.1 ▸ ผังเรือ Liveaboard (ใบสั่ง ledger/trips-briefs/L1.1.md · มติรอบ 1–2): ตัวคิดบริสุทธิ์ (sortKey · ตรวจผัง · เทียบเวอร์ชันต่อ berthKey) + รูป JSON
+//   ใบนี้ไม่มีทางเขียนจากผู้ใช้ (บริการเรือ/ผัง = L1.2) ◂
+export { berthSortKey, validatePlan, diffPlans } from "./liveaboard/plan-core";
+export type { Plan as VesselPlan, PlanDeck, PlanCabin, PlanBerth, PlanCabinType, PlanIssue, PlanIssueCode, ValidatePlanOptions, PlanDiffRow, PlanDiffKind } from "./liveaboard/plan-core";
+export { vesselDeckCanvasSchema, vesselDeckAreasSchema, vesselCabinLayoutSchema, vesselCabinFeaturesSchema } from "./json-schemas";
+export type { VesselDeckCanvas, VesselDeckAreas, VesselCabinLayout, VesselCabinFeatures } from "./json-schemas";
+// ◂ TRIPS L1.1

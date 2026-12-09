@@ -264,7 +264,7 @@ export function setupTodoOf(f: SetupFacts): SetupTodoItem[] {
     embed: soon("W3.1"),
     agent: soon("A1.2b"),
     staff: done(f.acceptedMembers > 1, "/app/settings/staff"),
-    import: soon("T1.10"),
+    import: done(false, `${f.unitPath}/trips/import`), // T1.10d ▸ ลิงก์ไปหน้านำเข้า (มติรอบ 7 ข้อ 2) ◂
     promptpay: done(f.hasReceiver, `${f.unitPath}/trips/setup?step=3`),
     contact: done(f.contactAny, `${f.unitPath}/trips/settings?section=sell`),
     messages: done(f.msgAnyEnabled, `${f.unitPath}/trips/settings?section=msg`),
