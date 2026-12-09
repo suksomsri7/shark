@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import type { TripImportFail, TripImportUploadResult } from "@/lib/modules/trips";
-import { BTN, CARD, IMP_KINDS, INK2, LNK, MUT, Note, Steps, importBase, templateHref, useImpDates, type ImpKind } from "./ImportParts";
+import { BTN, CARD, IMP_KINDS, INK2, LNK, MUT, Note, Steps, importBase, requestTooLarge, templateHref, useImpDates, type ImpKind } from "./ImportParts";
 
 export type UploadAction = (form: FormData) => Promise<TripImportUploadResult | TripImportFail>;
 type Props = {
@@ -36,11 +36,19 @@ export default function ImportUpload({ unitSlug, caps, settings, initialKind, up
   const input = useRef<HTMLInputElement>(null);
   const mb = (settings.maxFileBytes / 1_000_000).toLocaleString("en-US", { maximumFractionDigits: 2 });
 
+  const tooBig = (name: string, sent: boolean) =>
+    setErr({ name, fail: { ok: false, code: "FILE_TOO_LARGE", reason: sent ? t("upload.tooBigSent") : t("upload.tooBig", { mb }), reasonEn: sent ? t("upload.tooBigSent") : t("upload.tooBig", { mb }) } });
   const send = async (file: File | null | undefined) => {
     if (!file || !kind || busy) return;
-    setBusy(true);
     setErr(null);
     setDup(null);
+    // T1.10d r2 (มติรอบ 8 ข้อ 5) ▸ ตรวจขนาดตามค่าตั้งก่อนส่ง (ไม่ส่งไฟล์ใหญ่ขึ้นเซิร์ฟเวอร์) ◂
+    if (file.size > settings.maxFileBytes) {
+      tooBig(file.name, false);
+      if (input.current) input.current.value = "";
+      return;
+    }
+    setBusy(true);
     try {
       const fd = new FormData();
       fd.set("file", file);
@@ -49,8 +57,10 @@ export default function ImportUpload({ unitSlug, caps, settings, initialKind, up
       if (!r.ok) setErr({ name: file.name, fail: r });
       else if (r.duplicate && r.status !== "DRAFT") setDup(r);
       else router.push(`${base}/${r.batchId}`);
-    } catch {
-      setErr({ name: file.name, fail: { ok: false, code: "UNAVAILABLE", reason: t("err.generic"), reasonEn: t("err.generic") } });
+    } catch (e) {
+      // คำขอถูกตัด (เกินเพดานขนาดคำขอของเซิร์ฟเวอร์/ผู้ให้บริการ) ⇒ "ไฟล์ใหญ่เกิน" ไม่ใช่ "ลองอีกครั้ง"
+      if (requestTooLarge(e, file.size)) tooBig(file.name, true);
+      else setErr({ name: file.name, fail: { ok: false, code: "UNAVAILABLE", reason: t("err.generic"), reasonEn: t("err.generic") } });
     } finally {
       setBusy(false);
       if (input.current) input.current.value = "";

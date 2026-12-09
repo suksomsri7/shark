@@ -2,7 +2,6 @@ import { notFound } from "next/navigation";
 import { requireUnit } from "@/lib/core/context";
 import { loadTripImportVM } from "@/lib/modules/trips";
 import { uploadTripImportAction } from "@/lib/modules/trips/import-actions";
-import TripsForbidden from "@/components/trips/TripsForbidden";
 import ImportUpload from "@/components/trips/import/ImportUpload";
 import { isTripImportKind as isImpKind } from "@/lib/modules/trips/import-fields";
 
@@ -15,10 +14,7 @@ export default async function TripsImportNewPage({ params, searchParams }: { par
   const sp = await searchParams;
   const { auth, unit } = await requireUnit(unitSlug);
   const r = await loadTripImportVM({ tenantId: auth.active.tenantId, actorUserId: auth.user.id }, { unitId: unit.id });
-  if (!r.ok) {
-    if (r.code === "FORBIDDEN") return <TripsForbidden />;
-    notFound();
-  }
+  if (!r.ok) notFound(); // ไม่มีสิทธิ์/ไม่ใช่หน่วยของร้าน ⇒ หน้าไม่พบ (ตัวโหลดแปลง FORBIDDEN เป็น NOT_FOUND แล้ว · ภาพฉาก L)
   const caps = r.vm.caps.kinds;
   if (!Object.values(caps).some(Boolean)) notFound();
   const k = typeof sp.kind === "string" ? sp.kind : null;

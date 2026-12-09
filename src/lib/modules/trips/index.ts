@@ -704,6 +704,7 @@ export {
   purgeTripImports,
   loadTripImportVM, // T1.10d ▸ ส่วนอ่านของจอ ◂
   canOpenTripImport,
+  canImportTripKind, // T1.10d r2 ▸ ปุ่มทางเข้าต่อชนิด ◂
   tripImportTemplateCsv,
 } from "./import";
 export type {

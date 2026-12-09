@@ -89,7 +89,10 @@ export function parseTripDate(v: string, fmt: TripDateFormat = "BE_DMY"): string
   const s = toArabicDigits(typeof v === "string" ? v : "").trim();
   if (!s || looksFormula(s)) return null;
   // มีตัวอักษร ⇒ รูปชื่อเดือนเท่านั้น (OD-12 · ปีต้อง 4 หลัก) · ไม่มี ⇒ ตัวอ่านวันที่ตัวเลขของหอ
-  return hasLetters(s) ? parseThaiMonthDate(s) : parseThaiDate(s, fmt);
+  if (hasLetters(s)) return parseThaiMonthDate(s);
+  // T1.10d r2 (มติรอบ 8 ข้อ 10) ▸ เลข serial ของ Excel (5 หลัก) อ่านได้ทุกรูปวันที่ที่เลือก — ตัวอ่านของหอรับ serial เฉพาะรูปวัน/เดือน/ปี จึงส่งรูป ค.ศ. ให้ (serial ไม่ขึ้นกับรูป) ◂
+  if (fmt === "ISO" && /^\d{5}(\.\d+)?$/.test(s)) return parseThaiDate(s, "CE_DMY");
+  return parseThaiDate(s, fmt);
 }
 
 /** เงินในเซลล์ ⇒ สตางค์ (เลขไทยแปลงก่อน · "฿2,500.00" "4500 บาท") · ผิด/ติดลบ/ทศนิยมเกิน 2 ⇒ null */

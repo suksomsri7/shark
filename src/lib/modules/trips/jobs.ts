@@ -1194,7 +1194,8 @@ async function warnEmbedQueueLag(now: Date): Promise<void> {
 // ── /W3.2a embed domains ──
 // ── T1.10d import purge ──
 // TRIPS T1.10d ▸ งานลบตามกำหนดของการนำเข้าจากไฟล์ (เงื่อนไขรับรอบ d · มติรอบ 3/7) — รายชั่วโมงผ่าน /api/cron/hourly (ไม่อยู่ในตัวจัดคิวรายนาที · CR-5 ของ t1.10a)
-//   หน่วยที่มีงาน = ร่างค้างเกิน 7 วัน หรือการนำเข้าที่ปิดแล้ว (APPLIED/UNDONE) ที่ยังไม่ล้างข้อมูลจากไฟล์ · prisma ดิบอ่านหน่วยข้ามร้านอย่างเดียว
+//   หน่วยที่มีงาน = ร่างค้างเกิน 7 วัน หรือการนำเข้าที่ปิดแล้ว (APPLIED/UNDONE) ที่ยังไม่ล้างข้อมูลจากไฟล์
+//   + (r2 มติรอบ 8 ข้อ 3) การนำเข้าค้าง APPLYING/UNDOING ที่ claim หมดอายุ (บริการตัดสินอายุเอง) · prisma ดิบอ่านหน่วยข้ามร้านอย่างเดียว
 //   ต่อหน่วยเรียก purgeTripImports (บริการเดิมของรอบ a · ตัดสินกำหนดต่อการนำเข้าเอง: max(undoDays, keepFileDays) หลังปิด · ร่าง > 7 วัน) — ของที่ยังไม่ถึงกำหนดไม่ถูกแตะ
 //   หมุนลำดับหน่วยรายชั่วโมง · เคารพ signal/deadline · ล้มรายหน่วย ⇒ failed (รหัสสั้น) แล้วไปต่อ ◂
 export type TripImportPurgeJobResult = { units: number; draftsDeleted: number; purged: number; filesDeleted: number; more: boolean; failed: TripJobFailure[] };
@@ -1208,7 +1209,8 @@ export async function runTripImportPurge(
   const bucket = String(Math.floor(now.getTime() / 3_600_000));
   const units = await prisma.$queryRaw<{ tenantId: string; unitId: string }[]>`
     SELECT DISTINCT "tenantId", "unitId", md5("unitId" || ${bucket}) AS o FROM "TripImportBatch"
-    WHERE ((status = 'DRAFT' AND "createdAt" < ${draftBefore}::timestamp) OR (status IN ('APPLIED', 'UNDONE') AND "parsedPurgedAt" IS NULL)) ${tf}
+    WHERE ((status = 'DRAFT' AND "createdAt" < ${draftBefore}::timestamp) OR (status IN ('APPLIED', 'UNDONE') AND "parsedPurgedAt" IS NULL)
+      OR (status IN ('APPLYING', 'UNDOING') AND "parsedPurgedAt" IS NULL AND ("claimUntil" IS NULL OR "claimUntil" < ${now.toISOString()}::timestamp))) ${tf}
     ORDER BY o`;
   const { purgeTripImports } = await import("./import");
   for (const u of units) {

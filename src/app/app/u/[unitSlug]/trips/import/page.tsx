@@ -2,7 +2,6 @@ import { notFound } from "next/navigation";
 import { requireUnit } from "@/lib/core/context";
 import { loadTripImportVM } from "@/lib/modules/trips";
 import { undoTripImportAction } from "@/lib/modules/trips/import-actions";
-import TripsForbidden from "@/components/trips/TripsForbidden";
 import ImportHistory from "@/components/trips/import/ImportHistory";
 
 // TRIPS T1.10d ▸ ประวัติการนำเข้าจาก Excel/CSV (ภาพ 07-import ฉาก A · 07-import-states ฉาก F L) — หน้าบาง: ตัวโหลด VM (ด่านสิทธิ์ในบริการ) → คอมโพเนนต์
@@ -12,10 +11,7 @@ export default async function TripsImportPage({ params }: { params: Promise<{ un
   const { unitSlug } = await params;
   const { auth, unit } = await requireUnit(unitSlug);
   const r = await loadTripImportVM({ tenantId: auth.active.tenantId, actorUserId: auth.user.id }, { unitId: unit.id });
-  if (!r.ok) {
-    if (r.code === "FORBIDDEN") return <TripsForbidden />;
-    notFound();
-  }
+  if (!r.ok) notFound(); // ไม่มีสิทธิ์/ไม่ใช่หน่วยของร้าน ⇒ หน้าไม่พบ (ตัวโหลดแปลง FORBIDDEN เป็น NOT_FOUND แล้ว · ภาพฉาก L)
   const anyUndo = Object.values(r.vm.caps.undo).some(Boolean);
   return <ImportHistory vm={r.vm} unitSlug={unitSlug} undo={anyUndo ? undoTripImportAction.bind(null, unitSlug) : null} />;
 }

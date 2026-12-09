@@ -41,6 +41,8 @@ export default function ImportUndo({ target, action, onClose, unitSlug }: { targ
   const [busy, setBusy] = useState(false);
   const [fail, setFail] = useState<TripImportFail | null>(null);
   const [done, setDone] = useState<TripImportUndoResult | null>(null);
+  const [partialAsk, setPartialAsk] = useState(false); // T1.10d r2 (มติรอบ 8 ข้อ 8) ▸ "ย้อนเฉพาะที่ย้อนได้" ต้องยืนยันขั้น 2 ◂
+  const [partialTyped, setPartialTyped] = useState("");
   const kindN = t(`kindNoun.${target.kind}`);
   const reasonOk = [...reason.trim()].length >= 3;
   const blockers = fail && Array.isArray(fail.blockers) ? (fail.blockers as TripImportBlocker[]) : [];
@@ -62,7 +64,10 @@ export default function ImportUndo({ target, action, onClose, unitSlug }: { targ
       setBusy(false);
     }
   };
-  const canPartial = target.kind === "BOOKINGS" && fail?.code === "UNDO_BLOCKED" && fail.halted !== true && blockers.length > 0 && blockers.length < target.n;
+  // ตัวเลขนับเลขแถวไม่ซ้ำ (การจองหนึ่งรายการอาจมีตัวกั้นหลายข้อ)
+  const keptRows = new Set(blockers.map((b) => (b.rowNo === null ? `x${b.refId ?? b.code}` : String(b.rowNo)))).size;
+  const partialN = target.n - keptRows;
+  const canPartial = target.kind === "BOOKINGS" && fail?.code === "UNDO_BLOCKED" && fail.halted !== true && keptRows > 0 && partialN > 0;
 
   return (
     <Dialog title={t("undo.title", { file: target.fileName })} onClose={onClose} closeLabel={t("undo.close")} busy={busy}>
@@ -96,10 +101,30 @@ export default function ImportUndo({ target, action, onClose, unitSlug }: { targ
               {target.kind !== "BOOKINGS" ? <p className={`text-[13px] ${MUT}`}>{t("undo.depsHint")}</p> : null}
               {canPartial ? (
                 <div className="flex min-w-0 flex-col gap-2 rounded-xl border border-[color:var(--color-line)] p-3">
-                  <b className="text-sm">{t("undo.partialTitle", { n: target.n - blockers.length })}</b>
-                  <p className="text-[13px]">{t("undo.partialBody", { k: blockers.length })}</p>
-                  <button type="button" data-testid="trips-import-undo-partial" disabled={busy || !reasonOk} className={BTN_DGP} onClick={() => run(true)}>
-                    {busy ? t("undo.working") : t("undo.partialCta", { n: target.n - blockers.length })}
+                  <b className="text-sm">{t("undo.partialTitle", { n: partialN })}</b>
+                  <p className="text-[13px]">{t("undo.partialBody", { k: keptRows })}</p>
+                  {partialAsk ? (
+                    <label className="flex min-w-0 flex-col gap-1 rounded-xl border-[1.5px] border-[color:var(--color-danger)] p-3">
+                      <span className="text-sm font-bold text-[color:var(--color-danger)]">{t("undo.partialConfirm", { n: partialN })}</span>
+                      <input
+                        data-testid="trips-import-undo-partial-n"
+                        inputMode="numeric"
+                        value={partialTyped}
+                        aria-label={t("undo.typeN")}
+                        onChange={(e) => setPartialTyped(e.target.value)}
+                        className="min-h-11 rounded-lg border border-[color:var(--color-line)] bg-[color:var(--color-surface)] px-3 text-sm"
+                      />
+                    </label>
+                  ) : null}
+                  <button
+                    type="button"
+                    data-testid="trips-import-undo-partial"
+                    data-stage={partialAsk ? "confirm" : "ask"}
+                    disabled={busy || !reasonOk || (partialAsk && partialTyped.trim() !== String(partialN))}
+                    className={BTN_DGP}
+                    onClick={() => (partialAsk ? run(true) : setPartialAsk(true))}
+                  >
+                    {busy ? t("undo.working") : t("undo.partialCta", { n: partialN })}
                   </button>
                 </div>
               ) : null}

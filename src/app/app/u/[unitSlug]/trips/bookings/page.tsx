@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { requireUnit } from "@/lib/core/context";
-import { BOOKING_LIST_CHIPS, BOOKING_LIST_WHENS, DEPARTURE_SELL_CHANNELS, canOpenTripImport, loadBookingDetailVM, loadBookingDocsVM, loadBookingListVM, loadCashDayVM, tripsPageGate } from "@/lib/modules/trips";
+import { BOOKING_LIST_CHIPS, BOOKING_LIST_WHENS, DEPARTURE_SELL_CHANNELS, canImportTripKind, loadBookingDetailVM, loadBookingDocsVM, loadBookingListVM, loadCashDayVM, tripsPageGate } from "@/lib/modules/trips";
 import ImportEntry from "@/components/trips/import/ImportEntry"; // T1.10d ◂
 import TripsForbidden from "@/components/trips/TripsForbidden";
 import BookingsScreen from "@/components/trips/BookingsScreen";
@@ -83,6 +83,6 @@ export default async function TripsBookingsPage({ params, searchParams }: { para
     if (!c.ok && c.code === "INVALID_INPUT") c = await loadCashDayVM(ctx, { unitId: unit.id });
     if (c.ok) cash = c.vm;
   }
-  const canImport = await canOpenTripImport(ctx, { unitId: unit.id }); // T1.10d ◂
+  const canImport = await canImportTripKind(ctx, { unitId: unit.id, kind: "BOOKINGS" }); // T1.10d r2 ▸ ปุ่มทางเข้าเฉพาะผู้นำเข้าชนิดนี้ได้ (มติรอบ 8 ข้อ 6) ◂
   return <BookingsScreen unitSlug={unitSlug} list={list.vm} detail={detail} detailFailed={detailFailed} docs={docs} cash={cash} view={view} day={day} channels={channels} importEntry={canImport ? <ImportEntry unitSlug={unitSlug} kind="BOOKINGS" /> : null} />;
 }

@@ -2465,7 +2465,8 @@
       "noPerm": "Only staff who can cancel and refund bookings can undo",
       "noPermOther": "This account cannot undo this kind of import",
       "close": "Close",
-      "doneMsg": "{n} items undone"
+      "doneMsg": "{n} items undone",
+      "partialConfirm": "Confirm undoing {n} bookings (cannot be repeated) — type {n} to confirm"
     },
     "continue": "Continue",
     "purgeNote": "Original files and data read from them (names, phone numbers) are deleted automatically {days} days after import. Created items stay. Change it in ",
@@ -2504,7 +2505,9 @@
       "errorTitle": "Could not open \"{name}\"",
       "duplicate": "This file was already uploaded as {kind} on {when} ({status}). The existing import is opened; nothing is duplicated.",
       "openExisting": "Open existing",
-      "pickAnother": "Choose another file"
+      "pickAnother": "Choose another file",
+      "tooBig": "The file is larger than the shop's {mb} MB limit. Split it or remove unused columns (nothing was sent).",
+      "tooBigSent": "The file is too large to send. Split it or remove unused columns."
     },
     "moneyNote": {
       "title": "This version does not record money from the file",
@@ -2545,7 +2548,8 @@
       "notReady": "Required fields are not matched yet. Choose a column for every field with an asterisk.",
       "next": "Check before import →",
       "otherFile": "Choose another file",
-      "purged": "The data read from this file was deleted on schedule. Upload the file again."
+      "purged": "The data read from this file was deleted on schedule. Upload the file again.",
+      "readonly": "View only — this account cannot import this kind of data."
     },
     "check": {
       "ready": "Ready",
@@ -2610,7 +2614,13 @@
       "incompleteTitle": "Import not finished — {done} of {total} {kind}",
       "incompleteBody": "The connection dropped. Rows already done are kept; press Continue to resume without duplicates.",
       "staleTitle": "Data changed after the check",
-      "staleBody": "Press \"Check again\" before importing."
+      "staleBody": "Press \"Check again\" before importing.",
+      "refresh": "View result / refresh",
+      "busyBody": "This file is being imported from another window or by someone else. This page updates by itself when it finishes.",
+      "elsewhere": "This file is being imported (started before the page reloaded or from another window). This page updates by itself when it finishes; do not import again.",
+      "autoUpdate": "Updates every 3 seconds",
+      "purgedBody": "The file was deleted on schedule, so this import cannot continue. Undo it (items already created can still be undone) and upload the file again.",
+      "undoingNow": "Undoing this import… This page updates by itself when it finishes."
     },
     "done": {
       "title": "Imported {n} {kind}",
@@ -2631,11 +2641,14 @@
       "undoneTitle": "This import was undone ({date})",
       "undoneBody": "Reason: \"{reason}\" · {n} undone · {k} kept",
       "keptHead": "Kept (could not be undone)",
-      "purged": "Data read from the file (customer names) was deleted on schedule. Created items stay."
+      "purged": "Data read from the file (customer names) was deleted on schedule. Created items stay.",
+      "hiddenNote": "This account cannot view bookings — only row numbers and statuses are shown."
     },
     "err": {
       "generic": "Something went wrong. Try again."
     },
-    "settingsMb": "{n} MB"
+    "settingsMb": "{n} MB",
+    "undoneN": "Undone {n}",
+    "rowStatus": { "DONE": "Created", "UNDONE": "Undone", "KEPT": "Kept", "FAILED": "Failed", "SKIPPED": "Skipped", "PLANNED": "Pending" }
   }
 }

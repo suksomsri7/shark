@@ -106,6 +106,10 @@ export function useImpDates(tz: string) {
   const dm = (ymd: string) => `${Number(ymd.slice(8, 10))} ${t(`dates.mon${Number(ymd.slice(5, 7))}`)}`;
   const y = (ymd: string) => String(Number(ymd.slice(0, 4)) + off);
   const ymdOf = (iso: string | null) => localPartsOf(iso, tz)?.ymd ?? null;
+  const dayOf = (ymd: string) => {
+    const w = new Date(`${ymd}T00:00:00Z`).getUTCDay();
+    return Number.isNaN(w) ? ymd : `${t(`dates.wd${w}`)} ${dm(ymd)} ${y(ymd)}`;
+  };
   return {
     ymdOf,
     /** "16 ธ.ค. 2569" */
@@ -123,6 +127,10 @@ export function useImpDates(tz: string) {
       const p = localPartsOf(iso, tz);
       return p ? `${dm(p.ymd)} ${y(p.ymd)} ${p.hm}` : "";
     },
+    /** T1.10d r2 (มติรอบ 8 ข้อ 12) ▸ "2027-01-16" ⇒ "ส. 16 ม.ค. 2570" (ตามภาษา) */
+    day: dayOf,
+    /** ข้อความรายการของบริการ (สินค้า · ตัวเลือก · YYYY-MM-DD เวลา · จำนวน) ⇒ วันที่ตามภาษา */
+    label: (s: string) => s.replace(/\b\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])\b/g, dayOf),
     /** จำนวนวันจากวันนี้ (เวลาร้าน) ถึงวันของ iso */
     daysUntil: (iso: string | null, now: Date = new Date()) => {
       const a = localPartsOf(now.toISOString(), tz)?.ymd;
@@ -133,6 +141,11 @@ export function useImpDates(tz: string) {
   };
 }
 export const baht = (satang: number) => `฿${formatBahtShort(satang)}`;
+
+/** T1.10d r2 (มติรอบ 8 ข้อ 5) ▸ คำขออัปโหลดล้มเพราะเกินเพดานขนาดคำขอ (ข้อความ body/size/413 หรือไฟล์ ≥ 4 MB ที่ผู้ให้บริการบางรายตัด) */
+export const REQUEST_CAP_HINT_BYTES = 4_000_000;
+export const requestTooLarge = (e: unknown, size: number) =>
+  size >= REQUEST_CAP_HINT_BYTES || /body.*(exceed|limit|large)|too large|payload|413/i.test(e instanceof Error ? e.message : String(e ?? ""));
 
 /** ไฟล์ตัวอย่างต่อชนิด (เส้นทาง GET ของหน้า · ด่านเดียวกับหน้า) */
 export const templateHref = (unitSlug: string, kind: ImpKind) => `/app/u/${unitSlug}/trips/import/template/${kind}`;

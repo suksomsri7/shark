@@ -3,14 +3,14 @@
 //   ขั้น 2 จับคู่คอลัมน์ (ระบบเดาให้ · ช่องละคอลัมน์ · คอลัมน์อ่อนไหวล็อก) → ขั้น 3 ตรวจก่อนนำเข้า (previewTripImport · ยังไม่สร้างอะไร)
 //   → ติ๊ก/ข้ามแถวเก็บไว้ที่จอ แล้วกด "ตรวจใหม่" ครั้งเดียว (มติรอบ 7 ข้อ 6 · ระหว่างตรวจกดซ้ำไม่ได้) → ขั้น 4 นำเข้า (applyTripImport วนด้วยคีย์เดิมจน APPLIED)
 //   ผล/ค้างกลางทาง/ย้อน อ่านจาก getTripImport (โหลดหน้าใหม่ได้) · ข้อความรายแถว = reason/reasonEn ของบริการ (มติรอบ 7 ข้อ 3)
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import type { TripImportApplyResult, TripImportFail, TripImportIssue, TripImportPreviewResult, TripImportPreviewRow, TripImportView } from "@/lib/modules/trips";
 import { TRIP_IMPORT_FIELDS, type TripImportFieldKey, type TripImportMapping } from "@/lib/modules/trips/import-fields";
 import { isMoneyHeader, isSensitiveHeader } from "@/lib/modules/trips/import-core";
-import { BTN, BTN_DG, BTN_PRI, BTN_SM, CARD, INK2, LNK, MUT, Note, Pill, SELECT, Steps, baht, importBase, useImpDates, type ImpKind, type PillTone } from "./ImportParts";
+import { BTN, BTN_DG, BTN_PRI, BTN_SM, CARD, INK2, LNK, MUT, Note, Pill, SELECT, Steps, baht, importBase, requestTooLarge, useImpDates, type ImpKind, type PillTone } from "./ImportParts";
 import ImportUndo, { BlockerList, type UndoAction, type UndoTarget } from "./ImportUndo";
 import type { UploadAction } from "./ImportUpload";
 
@@ -33,6 +33,16 @@ const newKey = () => {
   crypto.getRandomValues(b);
   return `imp${Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("")}`;
 };
+/** T1.10d r2 (มติรอบ 8 ข้อ 7) ▸ ป้าย "กำลังนำเข้าไฟล์นี้" ในเบราว์เซอร์ (ใช้ร่วมทุกแท็บ) — ช่วงตรวจซ้ำก่อนเริ่มนำเข้ายังไม่มี claim บนเซิร์ฟเวอร์
+ *  ⇒ รีเฟรช/เปิดแท็บอื่นระหว่างนั้นยังแสดง "กำลังนำเข้า" (ไม่กลับขั้น 2) · หมดอายุเอง 3 นาที (เกินเวลาของคำขอหนึ่งรอบ) */
+const RUN_PREFIX = "trips-import-run:";
+const RUN_TTL_MS = 180_000;
+const runMark = {
+  set: (id: string) => { try { window.localStorage.setItem(RUN_PREFIX + id, String(Date.now())); } catch { /* ไม่มีที่เก็บ ⇒ ข้าม */ } },
+  clear: (id: string) => { try { window.localStorage.removeItem(RUN_PREFIX + id); } catch { /* ข้าม */ } },
+  alive: (id: string) => { try { const v = Number(window.localStorage.getItem(RUN_PREFIX + id)); return Number.isFinite(v) && v > 0 && Date.now() - v < RUN_TTL_MS; } catch { return false; } },
+};
+const POLL_MS = 3000;
 /** คีย์กันกดซ้ำของการนำเข้าไฟล์นี้ — เก็บในเครื่องเพื่อ "ทำต่อ" ด้วยคีย์เดิม (มติ: ทำต่อไม่สร้างซ้ำ) */
 function keyOf(batchId: string): string {
   try {
@@ -119,30 +129,58 @@ export default function ImportBatch({ view, unitSlug, tz, caps, actions }: Props
   // ── ขั้น 4: นำเข้า ──
   const [prog, setProg] = useState<{ done: number; failed: number; skipped: number } | null>(null);
   const [running, setRunning] = useState(false);
+  const [watching, setWatching] = useState(false); // แพ้การแข่ง (BUSY) ⇒ เฝ้าผลจากเซิร์ฟเวอร์
+  const [elsewhere, setElsewhere] = useState(false); // ร่างที่เบราว์เซอร์นี้เพิ่งกดนำเข้า (รีเฟรช/แท็บอื่น)
   const stop = useRef(false);
+  useEffect(() => {
+    // หลังโหลด (ฝั่งเบราว์เซอร์เท่านั้น): ร่างที่มีป้ายกำลังนำเข้า ⇒ จอ "กำลังนำเข้า" + เฝ้าจนสถานะเปลี่ยน
+    const on = view.status === "DRAFT" && !running && runMark.alive(view.batchId);
+    const id = window.setTimeout(() => setElsewhere(on), 0);
+    return () => window.clearTimeout(id);
+  }, [view.status, view.batchId, running]);
+  const serverBusy = (view.status === "APPLYING" || view.status === "UNDOING") && view.running === true;
+  const poll = !running && (watching || elsewhere || serverBusy);
+  useEffect(() => {
+    if (!poll) return;
+    const id = window.setInterval(() => {
+      if (view.status === "DRAFT" && elsewhere && !runMark.alive(view.batchId)) setElsewhere(false);
+      router.refresh();
+    }, POLL_MS);
+    return () => window.clearInterval(id);
+  }, [poll, router, view.status, view.batchId, elsewhere]);
+  useEffect(() => {
+    if (view.status !== "DRAFT") runMark.clear(view.batchId);
+  }, [view.status, view.batchId]);
   const total = (view.summary?.create ?? preview?.summary.create ?? 0) as number;
   const runApply = async (hash: string) => {
     if (!actions.apply || running) return;
     setRunning(true);
     setFail(null);
+    setWatching(false);
     setMode("run");
     stop.current = false;
     const key = keyOf(view.batchId);
+    runMark.set(view.batchId);
     try {
       for (let i = 0; i < 200 && !stop.current; i++) {
         const r = await actions.apply({ batchId: view.batchId, previewHash: hash, idempotencyKey: key });
         if (!r.ok) {
           setFail(r);
+          if (r.code === "BUSY") setWatching(true);
+          else runMark.clear(view.batchId);
           if (r.code === "STALE_PREVIEW" || r.code === "HAS_MUST_FIX") setMode("check");
           break;
         }
+        runMark.set(view.batchId);
         setProg({ done: r.done, failed: r.failed, skipped: r.skipped });
         if (r.status === "APPLIED") {
+          runMark.clear(view.batchId);
           router.refresh();
           break;
         }
       }
     } catch {
+      runMark.clear(view.batchId);
       setFail({ ok: false, code: "UNAVAILABLE", reason: t("err.generic"), reasonEn: t("err.generic") });
     } finally {
       setRunning(false);
@@ -159,9 +197,20 @@ export default function ImportBatch({ view, unitSlug, tz, caps, actions }: Props
       {mode === "map" ? <p className="text-[13px]">{t("map.sub", { rows: view.rowCount, cols: view.columnCount })}</p> : null}
     </div>
   );
+  const refreshLink = (
+    <button type="button" data-testid="trips-import-refresh" className={`${LNK} mt-1 block text-[13px]`} onClick={() => router.refresh()}>
+      {t("run.refresh")}
+    </button>
+  );
   const errNote = fail ? (
     <Note tone={fail.code === "BUSY" || fail.code === "STALE_PREVIEW" ? "warn" : "err"} testid="trips-import-error" extra={{ "data-code": fail.code }} role="alert">
       {reasonOf(fail)}
+      {fail.code === "BUSY" ? (
+        <>
+          <span className="mt-1 block">{t("run.busyBody")}</span>
+          {refreshLink}
+        </>
+      ) : null}
     </Note>
   ) : null;
 
@@ -173,8 +222,20 @@ export default function ImportBatch({ view, unitSlug, tz, caps, actions }: Props
         <Steps step={4} done={view.status !== "APPLYING" || undefined} />
         {errNote}
         {view.status === "APPLYING" ? (
-          running || prog ? (
-            <Progress done={prog?.done ?? view.done} failed={prog?.failed ?? view.failed} total={total} skipped={prog?.skipped ?? view.skipped} kindN={kindN} />
+          running || serverBusy || (prog && watching) ? (
+            <>
+              <Progress done={running ? (prog?.done ?? view.done) : view.done} failed={running ? (prog?.failed ?? view.failed) : view.failed} total={total} skipped={running ? (prog?.skipped ?? view.skipped) : view.skipped} kindN={kindN} live={!running} />
+              {!running ? refreshLink : null}
+            </>
+          ) : view.purged ? (
+            <Note tone="err" testid="trips-import-file-purged" title={t("run.incompleteTitle", { done: view.done, total, kind: kindN })}>
+              <p>{t("run.purgedBody")}</p>
+              {actions.undo && caps.undo[kind] ? (
+                <button type="button" data-testid="trips-import-undo" className={`${BTN_DG} mt-2 min-h-11`} onClick={() => setUndoing({ batchId: view.batchId, kind, fileName: view.fileName, n: view.done, deadlineText: null })}>
+                  {t("done.undoBtn")}
+                </button>
+              ) : null}
+            </Note>
           ) : (
             <Note tone="warn" testid="trips-import-incomplete" title={t("run.incompleteTitle", { done: view.done, total, kind: kindN })}>
               <p>{t("run.incompleteBody")}</p>
@@ -186,11 +247,28 @@ export default function ImportBatch({ view, unitSlug, tz, caps, actions }: Props
             </Note>
           )
         ) : view.status === "UNDOING" ? (
-          <Note tone="warn" testid="trips-import-undo-halted" title={t("status.UNDOING")} />
+          <Note tone="warn" testid={serverBusy ? "trips-import-undoing" : "trips-import-undo-halted"} title={serverBusy ? t("run.undoingNow") : t("status.UNDOING")}>
+            {serverBusy ? refreshLink : null}
+          </Note>
         ) : (
           <Result view={view} kind={kind} unitSlug={unitSlug} D={D} onUndo={actions.undo && caps.undo[kind] ? setUndoing : null} />
         )}
         {undoing && actions.undo ? <ImportUndo target={undoing} action={actions.undo} unitSlug={unitSlug} onClose={() => setUndoing(null)} /> : null}
+      </section>
+    );
+  }
+
+  // ══════════ ขั้น 4: เบราว์เซอร์นี้เพิ่งกดนำเข้า (รีเฟรช/แท็บอื่น · ยังไม่มีผลบนเซิร์ฟเวอร์) ══════════
+  if (elsewhere && !running && mode !== "run") {
+    return (
+      <section data-testid="trips-import" data-elsewhere="true" className="flex min-w-0 flex-col gap-[18px]">
+        {title}
+        <Steps step={4} />
+        <Note tone="info" testid="trips-import-running-elsewhere">
+          {t("run.elsewhere")}
+          {refreshLink}
+        </Note>
+        <Progress done={view.done} failed={view.failed} total={view.summary?.create ?? 0} skipped={0} kindN={kindN} live />
       </section>
     );
   }
@@ -328,17 +406,26 @@ export default function ImportBatch({ view, unitSlug, tz, caps, actions }: Props
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-[color:var(--color-line)] pt-3.5">
-          <span className={`text-[13px] ${missing.length ? "text-[color:var(--color-danger)]" : INK2}`} role="status">
-            {checking ? t("check.checking") : missing.length ? t("map.notReady") : t("map.ready")}
-          </span>
-          <div className="flex w-full flex-wrap gap-2 sm:w-auto">
-            <Link href={`${base}/new?kind=${kind}`} className={`${BTN} flex-1 sm:flex-none`}>
-              {t("map.otherFile")}
-            </Link>
-            <button type="button" data-testid="trips-import-check" disabled={!canImport || missing.length > 0 || checking || view.purged} aria-busy={checking || undefined} onClick={() => runCheck(ticks)} className={`${BTN_PRI} flex-1 sm:flex-none`}>
-              {checking ? t("check.checking").split("…")[0] + "…" : t("map.next")}
-            </button>
-          </div>
+          {canImport ? (
+            <>
+              <span className={`text-[13px] ${missing.length ? "text-[color:var(--color-danger)]" : INK2}`} role="status">
+                {checking ? t("check.checking") : missing.length ? t("map.notReady") : t("map.ready")}
+              </span>
+              <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+                <Link data-testid="trips-import-other-file" href={`${base}/new?kind=${kind}`} className={`${BTN} flex-1 sm:flex-none`}>
+                  {t("map.otherFile")}
+                </Link>
+                <button type="button" data-testid="trips-import-check" disabled={missing.length > 0 || checking || view.purged} aria-busy={checking || undefined} onClick={() => runCheck(ticks)} className={`${BTN_PRI} flex-1 sm:flex-none`}>
+                  {checking ? t("check.checking").split("…")[0] + "…" : t("map.next")}
+                </button>
+              </div>
+            </>
+          ) : (
+            /* T1.10d r2 (มติรอบ 8 ข้อ 6) ▸ ไม่มีสิทธิ์นำเข้าชนิดนี้: ไม่มี "เลือกไฟล์อื่น"/ปุ่มตรวจ/ข้อความขั้นต่อไป ◂ */
+            <span data-testid="trips-import-map-readonly" className={`text-[13px] ${INK2}`} role="status">
+              {t("map.readonly")}
+            </span>
+          )}
         </div>
       </section>
     );
@@ -380,6 +467,8 @@ function SheetPicker({ sheets, current, kind, upload, onDone }: { sheets: { name
         setWant(null);
         onDone();
       } else setErr(en ? r.reasonEn : r.reason);
+    } catch (e) {
+      setErr(requestTooLarge(e, file.size) ? t("upload.tooBigSent") : t("err.generic"));
     } finally {
       setBusy(false);
     }
@@ -406,17 +495,18 @@ function SheetPicker({ sheets, current, kind, upload, onDone }: { sheets: { name
   );
 }
 
-function Progress({ done, failed, total, skipped, kindN }: { done: number; failed: number; total: number; skipped: number; kindN: string }) {
+function Progress({ done, failed, total, skipped, kindN, live }: { done: number; failed: number; total: number; skipped: number; kindN: string; live?: boolean }) {
   const t = useTranslations("trips.import");
   const pct = total > 0 ? Math.min(100, Math.round(((done + failed) / total) * 100)) : 0;
   return (
-    <div data-testid="trips-import-progress" data-done={done} data-total={total} className="flex min-w-0 flex-col gap-3">
+    <div data-testid="trips-import-progress" data-done={done} data-total={total} data-live={live ? "true" : undefined} className="flex min-w-0 flex-col gap-3">
       <h3 className="text-lg font-bold">{t("run.title")}</h3>
       <div className="h-2.5 overflow-hidden rounded-full bg-[color:var(--color-line)]" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done + failed}>
         <i className="block h-full bg-[color:var(--color-ink)]" style={{ width: `${pct}%` }} />
       </div>
       <p className="text-[13px]" aria-live="polite">
         <b>{t("run.progress", { done: done + failed, total, kind: kindN })}</b> · {t("run.skipped", { n: skipped })}
+        {live ? <span className={`block text-xs ${MUT}`}>{t("run.autoUpdate")}</span> : null}
       </p>
       <Note title={t("run.leaveTitle")}>{t("run.leaveBody")}</Note>
     </div>
@@ -575,7 +665,7 @@ function CheckStep(p: CheckProps) {
                 <td className={TD}>
                   {r.booker ? <b className="[overflow-wrap:anywhere]">{r.booker}</b> : null}
                   <div className={`${r.booker ? "text-[13px]" : "font-bold"} ${r.booker ? INK2 : ""} [overflow-wrap:anywhere]`}>
-                    {r.label}
+                    {p.D.label(r.label)}
                     {isB && r.gross !== null && r.gross !== undefined ? ` · ${baht(r.gross)}` : ""}
                   </div>
                 </td>
@@ -596,7 +686,7 @@ function CheckStep(p: CheckProps) {
                     </label>
                   ) : null}
                   {needsApproval(r) && r.approvalRequestId ? (
-                    <a data-testid="trips-import-approval-link" href={`/app/approvals?r=${encodeURIComponent(r.approvalRequestId)}`} className={`${LNK} text-[13px]`}>
+                    <a data-testid="trips-import-approval-link" href="/app/approvals" className={`${LNK} text-[13px]`}>
                       {t("check.approvalLink")}
                     </a>
                   ) : null}
@@ -708,6 +798,11 @@ function Result({ view, kind, unitSlug, D, onUndo }: { view: View; kind: ImpKind
         </Note>
       ) : null}
       {view.purged ? <p className={`text-xs ${MUT}`}>{t("done.purged")}</p> : null}
+      {view.personalHidden ? (
+        <Note tone="plain" testid="trips-import-personal-hidden">
+          {t("done.hiddenNote")}
+        </Note>
+      ) : null}
       {done.length ? (
         <table data-testid="trips-import-result-rows" className="block w-full border-collapse text-[13.5px] md:table">
           <thead className="hidden md:table-header-group">
@@ -729,14 +824,15 @@ function Result({ view, kind, unitSlug, D, onUndo }: { view: View; kind: ImpKind
                   <td className={TD}>
                     {href && r.status === "DONE" ? (
                       <a data-testid="trips-import-created-link" href={href} className={LNK}>
-                        {r.refCode ?? r.label}
+                        {r.refCode ?? D.label(r.label)}
                       </a>
                     ) : (
-                      <span className={r.status === "UNDONE" ? "line-through" : ""}>{r.refCode ?? r.label}</span>
+                      <span className={r.status === "UNDONE" ? "line-through" : ""}>{r.refCode ?? D.label(r.label)}</span>
                     )}{" "}
                     <span className="[overflow-wrap:anywhere]">
-                      {[r.booker, r.refCode ? r.label : null].filter(Boolean).join(" · ")}
+                      {[r.booker, r.refCode ? D.label(r.label) : null].filter(Boolean).join(" · ")}
                     </span>
+                    {view.personalHidden ? <span data-testid="trips-import-row-status">{t(`rowStatus.${r.status}`)}</span> : null}
                     {r.status === "KEPT" ? <div className="text-[12.5px] text-[color:var(--color-tag-amber)]">{(r.issues.at(-1) && (en ? r.issues.at(-1)!.reasonEn : r.issues.at(-1)!.reason)) || ""}</div> : null}
                   </td>
                   {isB ? (
@@ -757,7 +853,7 @@ function Result({ view, kind, unitSlug, D, onUndo }: { view: View; kind: ImpKind
           <ul className="flex flex-col gap-1.5 text-[13.5px]">
             {failed.map((r) => (
               <li key={r.rowNo} data-row={r.rowNo} className="rounded-lg border border-[color:var(--color-line)] px-3 py-2">
-                <b>{`${t("check.colRow")} ${r.rowNo}`}</b> · {[r.booker, r.label].filter(Boolean).join(" · ")}
+                <b>{`${t("check.colRow")} ${r.rowNo}`}</b> · {[r.booker, D.label(r.label)].filter(Boolean).join(" · ") || t(`rowStatus.${r.status}`)}
                 {r.issues.map((i, k) => (
                   <div key={k} data-code={i.code} className="text-[13px] text-[color:var(--color-danger)]">
                     {i.code === "NEEDS_REVIEW" ? <Pill tone="warn">{t("done.needsReview")}</Pill> : null} {en ? i.reasonEn : i.reason}

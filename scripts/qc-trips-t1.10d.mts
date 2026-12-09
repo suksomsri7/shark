@@ -1,4 +1,5 @@
-// QC — TRIPS T1.10 รอบ d · จอนำเข้า Excel/CSV (ภาพ 07-import* · มติผู้คุม รอบ 7) — ชุดของผู้สร้าง (ระดับเบา · ≤ 25 ข้อ)
+// QC — TRIPS T1.10 รอบ d · จอนำเข้า Excel/CSV (ภาพ 07-import* · มติผู้คุม รอบ 7 + รอบแก้เดียว มติรอบ 8) — ชุดของผู้สร้าง (ระดับเบา)
+// r2 (มติรอบ 8): V-6 ข้อ 1 · V-7 ข้อ 2 · J-2 ข้อ 3 · V-8 ข้อ 10 · V-9 ข้อ 13 · B-5 ข้อ 5 · B-6 ข้อ 6 · B-7 ข้อ 7 · B-8 ข้อ 9 (+ B-2 ครอบข้อ 8 11 12)
 // กลุ่ม: C ซอร์ส/ทะเบียน (action · i18n · ค่าตั้ง · งานลบ · ทางเข้า) · V VM + บริการ (ฐาน QC · ร้านชั่วคราว) · J งานลบตามกำหนด (รันจริง)
 //   · B เซิร์ฟเวอร์จริง (--base http://127.0.0.1:3241): เดินเส้นนำเข้าการจองจากไฟล์จริงบนหน้าเว็บ · ไฟล์ใช้ไม่ได้ · ผู้อ่านอย่างเดียว · ยิง action ตรง
 // 🔴 ร้านชั่วคราว slug `trips-t110d-*` (ลบใน finally + กวาดค้างตอนเริ่ม) · ไม่แตะร้าน seed · ไฟล์ทดสอบสร้างเอง (scratchpad/t1.10d/files)
@@ -125,7 +126,7 @@ await st("C-2", "i18n ไทย+อังกฤษ trips.import คีย์ต�
 await st("C-3", "มติรอบ 7: ไม่มีการ์ดเอเจนซี่ (ซ่อน) · ทางเข้า 3 หน้า + รายการทำต่อเมื่อพร้อม · ค่าตั้งหมวด import (แสดง MB) · ไม่เพิ่มแท็บ · ไม่แตะ proxy", async () => {
   const comps = COMP.map(read).join("\n");
   ok(!/AGENTS|AGENT_RATES/.test(comps), "การ์ดเอเจนซี่ยังอยู่");
-  for (const p of ["products", "departures", "bookings"]) ok(/canOpenTripImport\(ctx, \{ unitId: unit\.id \}\)/.test(read(`src/app/app/u/[unitSlug]/trips/${p}/page.tsx`)), `ทางเข้า ${p}`);
+  for (const [p, k] of [["products", "PRODUCTS"], ["departures", "DEPARTURES"], ["bookings", "BOOKINGS"]]) ok(new RegExp(`canImportTripKind\\(ctx, \\{ unitId: unit\\.id, kind: "${k}" \\}\\)`).test(read(`src/app/app/u/[unitSlug]/trips/${p}/page.tsx`)), `ทางเข้า ${p} (ต่อชนิด · มติรอบ 8 ข้อ 6)`);
   const sh = (await import("@/components/trips/trips-shared")) as unknown as Rec;
   eq((sh.TRIPS_NAV_KEYS as string[]).length, 6, "แท็บ");
   ok(A(sh.TRIPS_SETTINGS_SECTIONS).some((s) => s.key === "import" && isDeepStrictEqual(s.groups, ["import"])), "หมวดค่าตั้ง import");
@@ -149,8 +150,16 @@ await st("C-5", "ข้อความต้นทาง (มติรอบ 7 �
   const F = (await import("@/lib/modules/trips/import-file")) as unknown as Rec;
   const e = R((F.parseTripImportFile as AnyFn)(enc("﻿a,b\r\n"), { maxRows: 10 }));
   ok(e.code === "EMPTY_FILE" && /การจอง/.test(String(e.reason)) && /bookings/.test(String(e.reasonEn)), fmt(e));
-  const strs = [...stripComments(src).matchAll(/(["`])((?:(?!\1)[^\\\n]|\\.)*[ก-๙](?:(?!\1)[^\\\n]|\\.)*)\1/g)].map((m) => m[2]).filter((s) => /ชุด/.test(s) && !/^ย้อนชุดนำเข้า/.test(s));
+  const strs = [...stripComments(src).matchAll(/(["`])((?:(?!\1)[^\\\n]|\\.)*[ก-๙](?:(?!\1)[^\\\n]|\\.)*)\1/g)].map((m) => m[2]).filter((s) => /ชุด/.test(s));
   eq(strs, [], "ข้อความที่ยังมีคำว่า ชุด");
+  // r2 (มติรอบ 8 ข้อ 13) ▸ อังกฤษไม่มีคำว่า batch · เหตุผลยกเลิกจากการย้อนไม่มีรหัสดิบ · purgeUnit มี orderBy · ลิงก์อนุมัติตรง · ไม่มีกิ่ง FORBIDDEN ที่ไม่มีวันเกิด
+  const enStrs = [...stripComments(src).matchAll(/(["`])((?:(?!\1)[^\\\n]|\\.)*)\1/g)].map((m) => m[2]).filter((s) => /\bbatch\b/i.test(s) && /\s/.test(s) && !/[ก-๙]/.test(s));
+  eq(enStrs, [], "ข้อความอังกฤษที่ยังมีคำว่า batch");
+  ok(/const why = `ย้อนการนำเข้าไฟล์ "\$\{safeEcho\(b0\.fileName, 80\)\}"`/.test(src) && !/\$\{b0\.id\}/.test(src), "เหตุผลยกเลิกจากการย้อน");
+  ok(/take: 500,/.test(src) && /orderBy: \[\{ committedAt: "asc" \}, \{ id: "asc" \}\]/.test(src), "purgeUnit orderBy");
+  const comps = COMP.map(read).join("\n");
+  ok(/href="\/app\/approvals"/.test(comps) && !/approvals\?r=/.test(comps), "ลิงก์คำขออนุมัติ");
+  eq(PAGES.filter((p) => /TripsForbidden|"FORBIDDEN"/.test(read(p))), [], "กิ่ง FORBIDDEN ในหน้า");
 });
 
 // ═══════════════ V/J: ฐาน QC ═══════════════
@@ -224,14 +233,15 @@ try {
     await q(`INSERT INTO "User" (id, email, name, "updatedAt") VALUES ($1, $2, $3, now())`, [id, `trips-t110d-${k}-${STAMP}@qc.invalid`, `มะลิ ${k}`]);
     await q(`INSERT INTO "Membership" (id, "userId", "tenantId", role, "unitAccess", permissions, "acceptedAt", "updatedAt") VALUES ($1, $2, $3, $4, '["*"]', $5, now(), now())`, [rid("mb"), id, tenant, role, JSON.stringify(perms)]);
   };
-  for (const k of ["a", "v", "w", "j"]) await mkUnit(T, k);
+  for (const k of ["a", "v", "w", "j", "x", "y"]) await mkUnit(T, k);
   await mkUnit(T2, "o");
   await mkUser(T, "own", "OWNER", {});
   await mkUser(T, "ro", "STAFF", { "trips.import": true, "trips.booking.view": true });
   await mkUser(T, "vw", "STAFF", { "trips.booking.view": true, "trips.product.view": true });
+  await mkUser(T, "nb", "STAFF", { "trips.import": true, "trips.product.view": true, "trips.product.edit": true, "trips.price.edit": true }); // r2: นำเข้าสินค้าได้ · ไม่มีสิทธิ์ดูการจอง
   await mkUser(T2, "own2", "OWNER", {});
   const SETI = (await import("@/lib/core/settings")) as unknown as Rec;
-  for (const k of ["a", "v", "w", "j"]) { const r = R(await (SETI.applyTemplate as AnyFn)({ role: "OWNER", unitAccess: ["*"], permissions: {}, userId: USR.own }, { tenantId: T }, { unitId: U[k], domain: "trips", templateKey: "DIVE_SHOP", overwrite: "KEEP_CUSTOM" })); ok(r.ok === true, `applyTemplate ${k} ${fmt(r)}`); }
+  for (const k of ["a", "v", "w", "j", "x", "y"]) { const r = R(await (SETI.applyTemplate as AnyFn)({ role: "OWNER", unitAccess: ["*"], permissions: {}, userId: USR.own }, { tenantId: T }, { unitId: U[k], domain: "trips", templateKey: "DIVE_SHOP", overwrite: "KEEP_CUSTOM" })); ok(r.ok === true, `applyTemplate ${k} ${fmt(r)}`); }
   const ctx = (k: string, tenant = T) => ({ tenantId: tenant, actorUserId: USR[k]! });
   const TRI = (await import("@/lib/modules/trips")) as unknown as Rec;
   const fn = (n: string) => TRI[n] as AnyFn;
@@ -346,6 +356,62 @@ try {
     eq([b!.batchId, b!.fileName, String(b!.reason).includes(String(ud.batchId)), /รอบ-ลูก\.csv/.test(String(b!.reason)), /ชุด/.test(String(b!.reason) + String(u.reason))], [ud.batchId, "รอบ-ลูก.csv", false, true, false], "ตัวกั้น");
   });
 
+  // ═══ r2 (มติรอบ 8) ═══
+  const putS = { put: async () => undefined, del: async () => 200 };
+  const setRaw = async (tenant: string, key: string, scopeId: string, value: unknown) => {
+    await pool.query(`DELETE FROM "SettingValue" WHERE "tenantId" = $1 AND key = $2 AND scope = 'UNIT' AND "scopeId" = $3`, [tenant, key, scopeId]);
+    await insertRow("SettingValue", { id: rid("sv"), tenantId: tenant, key, scope: "UNIT", scopeId, value: JSON.stringify(value), effectiveFrom: new Date("1970-01-01T00:00:00Z"), updatedAt: new Date() });
+  };
+  const pY = await mkProd("y");
+  await mkProd("x");
+  await st("V-6", "มติรอบ 8 ข้อ 1: getTripImport ของการนำเข้าการจอง · ผู้ไม่มี trips.booking.view ⇒ ตัดชื่อผู้จอง/ยอด/รหัสการจอง/รายการ/เหตุ/ตัวอย่างที่เซิร์ฟเวอร์ (เหลือเลขแถว+สถานะ · personalHidden) · ผู้มีสิทธิ์ดูการจองยังเห็น (ตัวควบคุม)", async () => {
+    ok(flowA, "ไม่มีชุด V-3");
+    const hid = R(await fn("getTripImport")(ctx("nb"), { unitId: U.a, batchId: flowA!.batchId })); ok(hid.ok === true, fmt(hid));
+    const rows = A(hid.rows);
+    eq([hid.personalHidden, "samples" in hid, rows.length, rows.every((r) => r.booker === null && r.gross === null && r.pax === null && r.refCode === null && r.refId === null && r.label === "" && A(r.issues).length === 0 && typeof r.rowNo === "number" && typeof r.status === "string")], [true, false, 5, true], "ตัดที่เซิร์ฟเวอร์");
+    ok(!/BKA|สมชาย|เกาะราชา/.test(JSON.stringify(hid)), `ข้อมูลจากไฟล์หลุด ${fmt(hid).slice(0, 200)}`);
+    const ro = R(await fn("getTripImport")(ctx("ro"), { unitId: U.a, batchId: flowA!.batchId }));
+    ok(ro.ok === true && ro.personalHidden === undefined && A(ro.rows).some((r) => r.booker === "สมชาย BKA") && Array.isArray(ro.samples), `ตัวควบคุม ${fmt(ro).slice(0, 200)}`);
+    const pr = R(await fn("uploadTripImport")(ctx("nb"), { unitId: U.a, kind: "PRODUCTS", fileName: "nb-สินค้า.csv", data: csvBytes([["ชื่อทัวร์", "ตัวเลือก", "ระยะเวลา", "ผู้ใหญ่"], [`ทัวร์ nb ${STAMP}`, "เต็มวัน", "8 ชม.", "1500"]]) }, putS));
+    const pv = R(await fn("getTripImport")(ctx("nb"), { unitId: U.a, batchId: pr.batchId }));
+    ok(pv.ok === true && pv.personalHidden === undefined && Array.isArray(pv.samples), "การนำเข้าสินค้าไม่ถูกตัด");
+  });
+  await st("V-7", "มติรอบ 8 ข้อ 2: ตัวอย่างค่าขั้นจับคู่ปิดบังอีเมลเสมอ (s•••@example.com · อีเมลกลางข้อความ) · วันที่จริงแสดงตามจริง · '12-34-5678' / '2027-02-30' (ไม่ใช่วันที่จริง) ถูกปิด · เบอร์ปิดตามเดิม · ตัวปิดบังของหอไม่เปลี่ยน", async () => {
+    const H = ["ชื่อผู้จอง", "อีเมล", "วันเดินทาง", "รหัส"];
+    const data = csvBytes([H, ["สมชาย", "somchai@example.com", "2027-01-16", "12-34-5678"], ["Jane", "Jane.Doe@mail.co.th", "16/01/2570", "0812345678"], ["x", "ติดต่อ a@b.co หรือโทร", "2027-02-30", ""]]);
+    const u = R(await fn("uploadTripImport")(ctx("own"), { unitId: U.y, kind: "BOOKINGS", fileName: `อีเมล-${STAMP}.csv`, data }, putS)); ok(u.ok === true, fmt(u));
+    const sm = u.samples as string[][];
+    eq(sm[1], ["s•••@example.com", "J•••@mail.co.th", "ติดต่อ a•••@b.co หรือโทร"], "อีเมล");
+    eq(sm[2]!.slice(0, 2), ["2027-01-16", "16/01/2570"], "วันที่จริง");
+    ok(sm[2]![2] !== "2027-02-30" && sm[3]![0] !== "12-34-5678" && sm[3]![1] === "081-xxx-5678", `ไม่ใช่วันที่จริง/เบอร์ ${fmt(sm)}`);
+    const g = R(await fn("getTripImport")(ctx("own"), { unitId: U.y, batchId: u.batchId }));
+    eq((g.samples as string[][])[1], sm[1], "getTripImport ปิดเหมือนกัน");
+    ok(!JSON.stringify(g).includes("somchai@") && !JSON.stringify(g).includes("Jane.Doe@"), "อีเมลเต็มหลุด");
+    const D = (await import("@/lib/modules/dorm/import-parse")) as unknown as Rec;
+    eq([(D.maskPersonal as AnyFn)("somchai@example.com"), (D.safeEcho as AnyFn)("somchai@example.com")], ["somchai@example.com", "somchai@example.com"], "ตัวปิดบังของหอคงพฤติกรรมเดิม");
+  });
+  await st("V-8", "มติรอบ 8 ข้อ 10: วันที่ serial ของ Excel อ่านได้ทุกรูปวันที่ (พ.ศ./ค.ศ./ISO) · ISO ยังไม่รับ 16/01/2027 · ตรวจแห้งรอบจาก .xlsx (serial เป็นตัวเลข) รูป ISO ⇒ ไม่มี DATE_INVALID", async () => {
+    const F = (await import("@/lib/modules/trips/import-file")) as unknown as Rec;
+    const serial = String(Math.round((Date.parse(`${depYmd}T00:00:00Z`) - Date.UTC(1899, 11, 30)) / DAY));
+    eq(["BE_DMY", "CE_DMY", "ISO"].map((f) => (F.parseTripDate as AnyFn)(serial, f)), [depYmd, depYmd, depYmd], `serial ${serial}`);
+    eq([(F.parseTripDate as AnyFn)(depYmd, "ISO"), (F.parseTripDate as AnyFn)("16/01/2027", "ISO")], [depYmd, null], "ISO เดิม");
+    const u = R(await fn("uploadTripImport")(ctx("own"), { unitId: U.y, kind: "DEPARTURES", fileName: `serial-${STAMP}.xlsx`, data: xlsxBytes("รอบ", [["สินค้า", "ตัวเลือก", "วันเดินทาง", "เวลา", "ที่นั่ง"], ["เกาะราชา", "เต็มวัน", serial, "07:00", "10"]]) }, putS)); ok(u.ok === true, fmt(u));
+    const g = R(await fn("guessTripImport")(ctx("own"), { unitId: U.y, batchId: u.batchId }));
+    const pv = R(await fn("previewTripImport")(ctx("own"), { unitId: U.y, batchId: u.batchId, mapping: g.mapping, options: { dateFormat: "ISO" } })); ok(pv.ok === true, fmt(pv));
+    const r1 = A(pv.rows)[0]!;
+    eq([r1.action, A(r1.issues).map((i) => i.code).filter((c) => /DATE/.test(String(c)))], ["CREATE", []], `แถว ${fmt(r1)}`);
+    void pY;
+  });
+  await st("V-9", "มติรอบ 8 ข้อ 13: ไฟล์ข้อความที่ตั้งชื่อ .xlsx ⇒ UNSUPPORTED_FORMAT (อ่านไฟล์ชนิดนี้ไม่ได้) ไม่ใช่ EMPTY_FILE · ไบต์เดียวกันชื่อ .csv ⇒ EMPTY_FILE (ตัวควบคุม) · CSV มีข้อมูลที่ตั้งชื่อ .xlsx ยังรับ (FU-1 เดิม)", async () => {
+    const txt = enc("hello this is not a spreadsheet\n");
+    const a = R(await fn("uploadTripImport")(ctx("own"), { unitId: U.y, kind: "PRODUCTS", fileName: "ข้อความ.xlsx", data: txt }, putS));
+    const b = R(await fn("uploadTripImport")(ctx("own"), { unitId: U.y, kind: "PRODUCTS", fileName: "ข้อความ.csv", data: txt }, putS));
+    eq([a.code, b.code], ["UNSUPPORTED_FORMAT", "EMPTY_FILE"], "รหัส");
+    ok(/อ่านไฟล์ชนิดนี้ไม่ได้/.test(String(a.reason)), String(a.reason));
+    const c = R(await fn("uploadTripImport")(ctx("own"), { unitId: U.y, kind: "PRODUCTS", fileName: "csv-จริง.xlsx", data: csvBytes([["ชื่อทัวร์", "ตัวเลือก", "ระยะเวลา", "ผู้ใหญ่"], [`v9 ${STAMP}`, "เต็มวัน", "8 ชม.", "1000"]]) }, putS));
+    eq([c.ok, c.format], [true, "CSV"], "CSV ชื่อ .xlsx");
+  });
+
   console.log("\n── J: งานลบตามกำหนด (รันจริง) ──");
   await st("J-1", "runTripImportPurge: ลบไฟล์+ข้อมูลจากไฟล์ของการนำเข้าที่พ้นกำหนด · ลบร่างค้าง > 7 วัน · ไม่แตะของที่ยังไม่ถึงกำหนด · ไม่แตะร้านอื่น (tenantIds) · ไฟล์ที่ลบผ่านตัวลบของงาน", async () => {
     const mk = async (tenant: string, unitId: string, status: string, ago: number, parsed = true) => {
@@ -365,6 +431,36 @@ try {
     eq([!!a?.parsedPurgedAt && a?.parsed === null, !!f?.parsedPurgedAt, d, !!fd, !!o?.parsedPurgedAt, o?.parsed !== null], [true, false, null, true, false, true], "ผล (เก่า ลบ · ใหม่ คง · ร่างเก่า หาย · ร่างใหม่ คง · ร้านอื่น คง)");
     const r2 = R(await (job.runTripImportPurge as AnyFn)(new Date(), { tenantIds: [T2] }));
     ok(r2.purged === 1 && !!(await st0(otherOld))?.parsedPurgedAt, `ร้านอื่นเมื่อถึงรอบของร้านนั้น ${fmt(r2)}`);
+  });
+
+  await st("J-2", "มติรอบ 8 ข้อ 3: การนำเข้าค้าง APPLYING ที่ claim หมดอายุ + เงียบเกิน max(undoDays, keepFileDays) ⇒ งานลบไฟล์+parsed · status/claimToken/version/แถวไม่เปลี่ยน · logOps 1 ครั้ง (รันซ้ำไม่ซ้ำ) · claim ยังไม่หมด/ยังไม่ถึงกำหนด ⇒ คง · ทำต่อ ⇒ FILE_PURGED อ่านได้ · ย้อนรอบที่สร้างแล้วได้ตามแผนเดิม", async () => {
+    const ud = R(await fn("uploadTripImport")(ctx("own"), { unitId: U.y, kind: "DEPARTURES", fileName: `ค้าง-${STAMP}.csv`, data: csvBytes([["สินค้า", "ตัวเลือก", "วันเดินทาง", "เวลา", "ที่นั่ง"], ["เกาะราชา", "เต็มวัน", beDate(depYmd), "10:00", "10"]]) }, putS)); ok(ud.ok === true, fmt(ud));
+    const gd = R(await fn("guessTripImport")(ctx("own"), { unitId: U.y, batchId: ud.batchId }));
+    const pd = R(await fn("previewTripImport")(ctx("own"), { unitId: U.y, batchId: ud.batchId, mapping: gd.mapping, options: {} })); ok(pd.ok === true, fmt(pd));
+    const ad = R(await fn("applyTripImport")(ctx("own"), { unitId: U.y, batchId: ud.batchId, previewHash: pd.previewHash, idempotencyKey: `qc${hex(6)}` }, putS)); eq(ad.status, "APPLIED", fmt(ad));
+    const sid = String(ud.batchId);
+    await q(`UPDATE "TripImportBatch" SET status = 'APPLYING', "committedAt" = NULL, "claimToken" = 'idle-qcj2', "claimUntil" = now() - interval '1 hour', "updatedAt" = now() - interval '40 days' WHERE id = $1`, [sid]);
+    const mk = async (unitId: string, claimUntil: Date, idleDays: number) => insertRow("TripImportBatch", { id: rid("b"), tenantId: T, unitId, kind: "BOOKINGS", status: "APPLYING", fileHash: hex(16), fileName: "x.csv", format: "CSV", rowCount: 1, columnCount: 1, parsed: JSON.stringify({ headers: ["ชื่อ"], rows: [["สมชาย"]] }), mapping: "{}", createdRefs: "[]", claimToken: `qc${hex(4)}`, claimUntil, createdAt: new Date(Date.now() - 50 * DAY), updatedAt: new Date(Date.now() - idleDays * DAY) });
+    // ดัชนี UNIQUE "หนึ่งงานที่กำลังทำต่อหน่วย" ⇒ ตัวควบคุมอยู่คนละหน่วย
+    const alive = await mk(U.j, new Date(Date.now() + HOUR), 40), recent = await mk(U.w, new Date(Date.now() - HOUR), 2);
+    const snap = async (id: string) => (await q<Rec>(`SELECT status, version, "claimToken", "fileId", "parsedPurgedAt", parsed IS NULL AS gone FROM "TripImportBatch" WHERE id = $1`, [id]))[0]!;
+    const b0 = await snap(sid);
+    const rows0 = await q<Rec>(`SELECT "rowNo", status, "refId" FROM "TripImportRow" WHERE "batchId" = $1 ORDER BY "rowNo"`, [sid]);
+    const job = (await import("@/lib/modules/trips/jobs")) as unknown as Rec;
+    const del = async () => 200;
+    R(await (job.runTripImportPurge as AnyFn)(new Date(), { tenantIds: [T], storage: { del } }));
+    const b1 = await snap(sid);
+    eq([b1.status, b1.version, b1.claimToken, b1.fileId, !!b1.parsedPurgedAt, b1.gone, b0.fileId !== null], ["APPLYING", b0.version, "idle-qcj2", null, true, true, true], "การนำเข้าค้างถูกล้าง (status/claim/version คง)");
+    eq(await q<Rec>(`SELECT "rowNo", status, "refId" FROM "TripImportRow" WHERE "batchId" = $1 ORDER BY "rowNo"`, [sid]), rows0, "แถว/แผนย้อนไม่เปลี่ยน");
+    eq([(await snap(alive)).gone, (await snap(recent)).gone], [false, false], "claim ยังไม่หมด / ยังไม่ถึงกำหนด ⇒ คง");
+    R(await (job.runTripImportPurge as AnyFn)(new Date(), { tenantIds: [T], storage: { del } }));
+    const logs = await q<Rec>(`SELECT level, detail FROM "OpsEvent" WHERE source = 'trips.importPurge' AND "tenantId" = $1 AND detail LIKE $2`, [T, `%${sid}%`]);
+    eq(logs.length, 1, "logOps 1 ครั้งต่อรายการ");
+    const ap = R(await fn("applyTripImport")(ctx("own"), { unitId: U.y, batchId: sid, previewHash: String(pd.previewHash), idempotencyKey: `qc${hex(6)}` }, putS));
+    eq([ap.ok, ap.code, /ลบตามกำหนด/.test(String(ap.reason)), String(ap.reasonEn).length > 10], [false, "FILE_PURGED", true, true], `ทำต่อ ${fmt(ap)}`);
+    const un = R(await fn("undoTripImport")(ctx("own"), { unitId: U.y, batchId: sid, reason: "ค้างนานเกิน ทดสอบ" }, putS));
+    eq([un.ok, un.status], [true, "UNDONE"], `ย้อน ${fmt(un)}`);
+    eq((await q<Rec>(`SELECT status FROM "TripDeparture" WHERE id = $1`, [rows0[0]!.refId]))[0]?.status, "CANCELLED", "รอบที่สร้างแล้วถูกยกเลิกตามแผนเดิม");
   });
 
   // ═══ B: เซิร์ฟเวอร์จริง ═══
@@ -437,6 +533,9 @@ try {
       await waitFor(p, tid("trips-import-preview"), 90_000);
       for (const n of ["trips-import-money-note", "trips-import-reminder-note", "trips-import-report-note", "trips-import-batch-issue-MONEY_COLUMN_UNMAPPED"]) ok(await p.$(tid(n)), `ไม่มี ${n}`);
       eq(await p.$eval(tid("trips-import-summary"), (e: Element) => e.getAttribute("data-mustfix")), "3", "ต้องแก้");
+      // r2 (มติรอบ 8 ข้อ 12) ▸ วันที่ในบรรทัดรายละเอียดตามภาษา ไม่ใช่ ISO
+      const lbl = await p.$eval(`${tid("trips-import-prow")}[data-row="1"]`, (e: Element) => e.textContent ?? "");
+      ok(!/\d{4}-\d{2}-\d{2}/.test(lbl) && /(อา|จ|อ|พ|พฤ|ศ|ส)\. \d{1,2} \S+ 25\d\d/.test(lbl), `วันที่ในรายละเอียด: ${lbl}`);
       ok(await p.$eval(tid("trips-import-apply"), (e: HTMLButtonElement) => e.disabled), "ปุ่มนำเข้าต้องปิด");
       for (const r of [3, 4, 5]) await p.click(`${tid("trips-import-skip-row")}[data-row="${r}"]`);
       await p.click(`${tid("trips-import-no-prior-payment")} input`);
@@ -455,12 +554,14 @@ try {
       eq(Number((await q<Rec>(`SELECT sold FROM "TripDeparture" WHERE "unitId" = $1`, [U.v]))[0]!.sold), 5, "ที่นั่งขาย (3+2)");
       const resultUrl = p.url();
       const goto = await p.$eval(tid("trips-import-goto-bookings"), (e: Element) => (e as HTMLAnchorElement).href);
-      ok(/\/trips\/bookings\?/.test(goto), `ลิงก์ไปหน้าการจอง ${goto}`);
+      ok(/\/trips\/bookings\?/.test(goto) && /ch=IMPORT/.test(goto), `ลิงก์ไปหน้าการจอง ${goto}`);
       await p.goto(goto, { waitUntil: "networkidle2", timeout: 120_000 });
       await waitFor(p, tid("trips-bk"));
       const t0 = Date.now(); let html = "";
       while (Date.now() - t0 < 30_000) { html = await p.content(); if (bks.every((b) => html.includes(String(b.code)))) break; await sleep(500); }
       ok(bks.every((b) => html.includes(String(b.code))), `การจองไม่อยู่ในรายการจองจริง (${goto})`);
+      // r2 (มติรอบ 8 ข้อ 11) ▸ ตัวอ่านรายการการจองรองรับกรองช่องทาง IMPORT อยู่แล้ว ⇒ ตัวกรองคงค่า (ไม่ถูกทิ้ง)
+      eq(await p.$eval('select[name="ch"]', (e: HTMLSelectElement) => e.value), "IMPORT", "ตัวกรองช่องทางบนหน้าการจอง");
       await p.goto(resultUrl, { waitUntil: "networkidle2", timeout: 120_000 });
       await waitFor(p, tid("trips-import-undo"));
       await p.click(tid("trips-import-undo"));
@@ -472,10 +573,25 @@ try {
       await p.type(tid("trips-import-undo-confirm-n"), "2");
       await p.click(tid("trips-import-undo-confirm"));
       await waitFor(p, tid("trips-import-undo-done"), 120_000);
+      // r2 (มติรอบ 8 ข้อ 8) ▸ router.refresh ⇒ ผลด้านหลังเป็น "ย้อนแล้ว" แต่กล่องย้อน + ข้อความยืนยันยังอยู่ (key ไม่ผูกสถานะ)
+      await waitFor(p, tid("trips-import-undone"), 60_000);
+      await sleep(1500);
+      ok((await p.$(tid("trips-import-undo-done"))) && (await p.$(tid("trips-import-undo-dialog"))), "ข้อความยืนยันการย้อนหายหลังรีเฟรช");
       const after = await q<Rec>(`SELECT status FROM "TripBooking" WHERE "unitId" = $1`, [U.v]);
       eq([after.map((b) => b.status), Number((await q<Rec>(`SELECT sold FROM "TripDeparture" WHERE "unitId" = $1`, [U.v]))[0]!.sold), (await batchesOf("v")).map((b) => b.status)], [["CANCELLED", "CANCELLED"], 0, ["UNDONE"]], "หลังย้อน");
       eq(Number((await q<Rec>(`SELECT count(*)::int AS n FROM "TripMoneyEvent" WHERE "tenantId" = $1`, [T]))[0]!.n), 0, "เหตุการณ์เงิน");
     } finally { await close(); }
+  });
+  await st("B-8", "มติรอบ 8 ข้อ 9: ประวัติของการนำเข้าที่ย้อนแล้วแสดง \"ย้อน n\" (ไม่ใช่ \"สร้าง 0\") — ไทย + อังกฤษ", async () => {
+    skipNoBase();
+    const bs = await batchesOf("v");
+    const undone = bs.find((b) => b.status === "UNDONE");
+    ok(undone, `ไม่มีการนำเข้าที่ย้อนแล้วจาก B-2 ${fmt(bs)}`);
+    for (const [loc, re] of [["th", /ย้อน 2/], ["en", /Undone 2/]] as const) {
+      const h = await get(page("v"), await sess("own", T, loc));
+      const row = new RegExp(`data-batch-id="${undone!.id}"[\\s\\S]*?</tr>`).exec(h.b)?.[0] ?? "";
+      ok(/data-testid="trips-import-undone-n"/.test(row) && re.test(row.replace(/<!-- -->/g, "")), `${loc}: ${row.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 300)}`);
+    }
   });
   await st("B-3", "ไฟล์ใช้ไม่ได้บนหน้าเว็บ: PDF ตั้งชื่อ .xlsx ⇒ UNSUPPORTED_FORMAT · CSV มีแต่หัว ⇒ EMPTY_FILE (ข้อความครอบการจอง) · ไม่มีการนำเข้าใหม่ · ไฟล์เดิมซ้ำ ⇒ ป้ายไฟล์เดิม + เปิดรายการเดิม", async () => {
     skipNoBase();
@@ -546,6 +662,105 @@ try {
     const good = await replay(caps[0]!, await sess("own"));
     ok(/"ok":true,"batchId"/.test(good.t) && (await batchesOf("w")).length === n0 + 1, `ตัวควบคุม (เจ้าของ) ${good.s} ${good.t.slice(0, 400)}`);
   });
+  await st("B-5", "มติรอบ 8 ข้อ 5: ไฟล์ใหญ่เกินค่าตั้ง ⇒ เบราว์เซอร์ตรวจก่อนส่ง (2.4 MB ที่ค่าเริ่ม 2 MB · 11 MB ที่ตั้ง 10 MB) แสดง \"ไฟล์ใหญ่เกิน\" ไม่ยิงคำขอ · คำขอถูกตัด (เกินเพดานคำขอ) ⇒ \"ไฟล์ใหญ่เกิน\" ไม่ใช่ \"ลองอีกครั้ง\" · ตัวควบคุม: ไฟล์เล็กที่คำขอล้ม ⇒ ข้อความทั่วไป", async () => {
+    skipNoBase();
+    await setRaw(T, "trips.import.maxFileBytes", U.x, 10_000_000);
+    const big = (n: number, name: string) => { const f = join(FILES, `${name}-${STAMP}.csv`); const head = "ชื่อทัวร์,ตัวเลือก,ระยะเวลา,ผู้ใหญ่\r\n"; const line = "ทัวร์ทดสอบขนาดไฟล์,เต็มวัน,8 ชม.,1500\r\n"; writeFileSync(f, head + line.repeat(Math.ceil(n / Buffer.byteLength(line)))); return f; };
+    const f24 = big(2_400_000, "ใหญ่24"), f11 = big(11_000_000, "ใหญ่11"), f5 = big(5_000_000, "ใหญ่5"), f1 = big(1_000, "เล็ก");
+    const n0 = [(await batchesOf("w")).length, (await batchesOf("x")).length];
+    const run = async (unit: string, file: string, cut: boolean, body = "Request body exceeded 10MB") => {
+      const { p, close } = await openAs("own", page(unit, "/new?kind=PRODUCTS"));
+      let posts = 0;
+      try {
+        await p.setRequestInterception(true);
+        p.on("request", (r: Any) => { if (r.method() === "POST" && r.headers()["next-action"]) { posts++; if (cut) return void r.respond({ status: 500, contentType: "text/plain", body }); } return void r.continue(); });
+        const inp = await p.$(tid("trips-import-pick")); await inp.uploadFile(file);
+        await waitFor(p, tid("trips-import-error"), 120_000);
+        return { code: await p.$eval(tid("trips-import-error"), (e: Element) => e.getAttribute("data-code")), text: await p.$eval(tid("trips-import-error"), (e: Element) => e.textContent ?? ""), posts };
+      } finally { await close(); }
+    };
+    const a = await run("w", f24, false), b = await run("x", f11, false), c = await run("x", f5, true), d = await run("x", f1, true, "Internal Server Error");
+    eq([a.code, a.posts, /ใหญ่เกิน 2 MB/.test(a.text)], ["FILE_TOO_LARGE", 0, true], `2.4 MB ค่าเริ่ม ${a.text}`);
+    eq([b.code, b.posts, /ใหญ่เกิน 10 MB/.test(b.text)], ["FILE_TOO_LARGE", 0, true], `11 MB ${b.text}`);
+    eq([c.code, c.posts >= 1, /ใหญ่เกินที่ระบบรับส่งได้/.test(c.text), /ลองอีกครั้ง/.test(c.text)], ["FILE_TOO_LARGE", true, true, false], `5 MB ถูกตัด ${c.text}`);
+    eq([d.code, d.posts >= 1, /ลองอีกครั้ง/.test(d.text)], ["UNAVAILABLE", true, true], `ตัวควบคุมไฟล์เล็ก ${d.text}`);
+    eq([(await batchesOf("w")).length, (await batchesOf("x")).length], n0, "ไม่มีการนำเข้าใหม่");
+  });
+  await st("B-6", "มติรอบ 8 ข้อ 6: ปุ่มทางเข้าเฉพาะผู้นำเข้าชนิดนั้นได้ (trips.import + booking.view ไม่มีปุ่มบนหน้าการจอง · นำเข้าสินค้าได้ ⇒ มีปุ่มบนหน้าสินค้า) · ร่างที่ทำต่อไม่ได้: ไม่มี \"เลือกไฟล์อื่น\"/ปุ่มตรวจ/ข้อความ \"ขั้นต่อไประบบจะตรวจ\" · เจ้าของยังเห็น (ตัวควบคุม)", async () => {
+    skipNoBase();
+    ok(flowA, "ไม่มีชุด V-3");
+    const [co, cr, cn] = [await sess("own"), await sess("ro"), await sess("nb")];
+    const bk = await get(`/app/u/${slugOf("a")}/trips/bookings`, cr);
+    ok(bk.s === 200 && /data-testid="trips-bk"/.test(bk.b) && !/trips-import-entry/.test(bk.b), `หน้าการจองของผู้ดูอย่างเดียว ${bk.s}`);
+    ok(/data-testid="trips-import-entry"[^>]*data-kind="BOOKINGS"|data-kind="BOOKINGS"[^>]*data-testid="trips-import-entry"/.test((await get(`/app/u/${slugOf("a")}/trips/bookings`, co)).b), "ตัวควบคุม: เจ้าของมีปุ่ม");
+    const pr = await get(`/app/u/${slugOf("a")}/trips/products`, cn);
+    ok(/data-kind="PRODUCTS"/.test(pr.b) && /trips-import-entry/.test(pr.b), "ผู้นำเข้าสินค้าได้ ⇒ ปุ่มบนหน้าสินค้า");
+    ok(!/trips-import-entry/.test((await get(`/app/u/${slugOf("a")}/trips/bookings`, cn)).b), "ผู้นำเข้าสินค้าได้ ⇒ ไม่มีปุ่มบนหน้าการจอง");
+    // ข้อความบนจอตรวจจากข้อความที่มองเห็น (HTML ดิบมีชุดข้อความของแอปฝังอยู่)
+    const seen = async (k: string) => {
+      const { p, close } = await openAs(k, page("a", `/${flowA!.batchId}`));
+      try {
+        await waitFor(p, tid("trips-import-mapping"));
+        return { text: await p.evaluate(() => document.body.innerText), other: !!(await p.$(tid("trips-import-other-file"))), check: !!(await p.$(tid("trips-import-check"))), ro: !!(await p.$(tid("trips-import-map-readonly"))) };
+      } finally { await close(); }
+    };
+    const ro = await seen("ro");
+    eq([ro.other, ro.check, ro.ro, /ขั้นต่อไประบบจะตรวจ|เลือกไฟล์อื่น/.test(ro.text)], [false, false, true, false], "ร่างของผู้อื่น (ทำต่อไม่ได้)");
+    const own = await seen("own");
+    eq([own.other, own.check, own.ro, /ขั้นต่อไประบบจะตรวจ/.test(own.text)], [true, true, false, true], "ตัวควบคุม: เจ้าของ");
+  });
+  await st("B-7", "มติรอบ 8 ข้อ 7: claim ยังไม่หมดอายุ ⇒ หน้า (โหลดใหม่/แท็บอื่น) แสดง \"กำลังนำเข้า\" อัปเดตเอง ไม่ใช่ขั้น 2/ทำต่อ · claim หมด ⇒ ทำต่อ · แท็บที่ได้ BUSY มีลิงก์ \"ดูผล/รีเฟรช\" แล้วแสดงผลเองเมื่ออีกฝั่งนำเข้าเสร็จ · เบราว์เซอร์ที่เพิ่งกดนำเข้า (ป้ายในเครื่อง) รีเฟรชระหว่างตรวจซ้ำ ⇒ \"กำลังนำเข้า\" (ป้ายหมดอายุ ⇒ ขั้น 2)", async () => {
+    skipNoBase();
+    const H_P = ["ชื่อทัวร์", "ตัวเลือก", "ระยะเวลา", "ผู้ใหญ่"];
+    const draftP = async (name: string) => {
+      const u = R(await fn("uploadTripImport")(ctx("own"), { unitId: U.x, kind: "PRODUCTS", fileName: `${name}.csv`, data: csvBytes([H_P, [`${name} ${STAMP}`, "เต็มวัน", "8 ชม.", "1500"]]) }, putS)); ok(u.ok === true, fmt(u));
+      const g = R(await fn("guessTripImport")(ctx("own"), { unitId: U.x, batchId: u.batchId }));
+      const pv = R(await fn("previewTripImport")(ctx("own"), { unitId: U.x, batchId: u.batchId, mapping: g.mapping, options: {} })); ok(pv.ok === true, fmt(pv));
+      return String(u.batchId);
+    };
+    const co = await sess("own");
+    // (ก) สถานะจากเซิร์ฟเวอร์
+    const d1 = await draftP("ค้างclaim");
+    await q(`UPDATE "TripImportBatch" SET status = 'APPLYING', "claimToken" = $2, "claimUntil" = now() + interval '2 minutes', "applyActorId" = $3, "applyKey" = 'qckeyb7xx' WHERE id = $1`, [d1, `qc${hex(8)}`, USR.own]);
+    const live = await get(page("x", `/${d1}`), co);
+    ok(/data-testid="trips-import-progress"[^>]*data-live="true"|data-live="true"[^>]*data-testid="trips-import-progress"/.test(live.b) && !/trips-import-continue|trips-import-mapping/.test(live.b), "claim มีชีวิต ⇒ กำลังนำเข้า");
+    await q(`UPDATE "TripImportBatch" SET "claimUntil" = now() - interval '1 minute' WHERE id = $1`, [d1]);
+    ok(/trips-import-continue/.test((await get(page("x", `/${d1}`), co)).b), "claim หมด ⇒ ทำต่อ");
+    await q(`UPDATE "TripImportBatch" SET status = 'DRAFT', "claimToken" = NULL, "claimUntil" = NULL, "applyActorId" = NULL, "applyKey" = NULL WHERE id = $1`, [d1]);
+    // (ข) แท็บที่แพ้การแข่ง (ถือล็อกของหน่วยไว้แทนอีกแท็บ)
+    const d2 = await draftP("แข่ง");
+    const lock = await pool.connect();
+    const { p, close } = await openAs("own", page("x", `/${d2}`));
+    try {
+      await p.click(tid("trips-import-check"));
+      await waitFor(p, tid("trips-import-preview"), 90_000);
+      await p.waitForFunction((sel: string) => { const e = document.querySelector(sel) as HTMLButtonElement | null; return !!e && !e.disabled; }, { timeout: 60_000 }, tid("trips-import-apply"));
+      // (หลังตรวจเสร็จ) ล็อกแบบธุรกรรม (ใช้ได้ทั้งต่อฐานตรงและผ่านตัวรวมการเชื่อมต่อ) — ถือไว้จนกว่าจะ COMMIT
+      await lock.query("BEGIN");
+      await lock.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, [`trips.import:${U.x}`]);
+      await p.click(tid("trips-import-apply"));
+      try { await waitFor(p, `${tid("trips-import-error")}[data-code="BUSY"]`, 60_000); }
+      catch { throw new AssertFail(`ไม่ได้ BUSY: ${(await p.evaluate(() => document.body.innerText)).replace(/\s+/g, " ").slice(0, 300)}`); }
+      ok(await p.$(tid("trips-import-refresh")), "ไม่มีลิงก์ดูผล/รีเฟรช");
+      await lock.query("COMMIT");
+      const hash = String((await q<Rec>(`SELECT "previewHash" FROM "TripImportBatch" WHERE id = $1`, [d2]))[0]!.previewHash);
+      const ap = R(await fn("applyTripImport")(ctx("own"), { unitId: U.x, batchId: d2, previewHash: hash, idempotencyKey: `qc${hex(6)}` }, putS)); eq(ap.status, "APPLIED", fmt(ap));
+      await waitFor(p, tid("trips-import-result"), 45_000);
+    } finally { await lock.query("ROLLBACK").catch(() => undefined); lock.release(); await close(); }
+    // (ค) ป้ายในเครื่อง: เพิ่งกดนำเข้าแล้วรีเฟรช (ยังเป็นร่างบนเซิร์ฟเวอร์)
+    const d3 = await draftP("รีเฟรช");
+    const t2 = await openAs("own", page("x", `/${d3}`));
+    try {
+      await t2.p.evaluate((id: string) => window.localStorage.setItem(`trips-import-run:${id}`, String(Date.now())), d3);
+      await t2.p.reload({ waitUntil: "networkidle2" });
+      await waitFor(t2.p, tid("trips-import-running-elsewhere"), 30_000);
+      ok(!(await t2.p.$(tid("trips-import-mapping"))), "ยังแสดงขั้น 2");
+      await t2.p.evaluate((id: string) => window.localStorage.setItem(`trips-import-run:${id}`, String(Date.now() - 600_000)), d3);
+      await t2.p.reload({ waitUntil: "networkidle2" });
+      await waitFor(t2.p, tid("trips-import-mapping"), 30_000);
+      ok(!(await t2.p.$(tid("trips-import-running-elsewhere"))), "ป้ายหมดอายุยังแสดงกำลังนำเข้า");
+    } finally { await t2.close(); }
+  });
   // ═══ --shots: ฟิกซ์เจอร์ของภาพคู่ MOCKUP | RENDER (ไม่ใช่ข้อตรวจ · ลบพร้อมร้านชั่วคราว) ═══
   if (SHOTS && BASE) {
     console.log("\n── shots: ฟิกซ์เจอร์ภาพคู่ ──");
@@ -572,9 +787,18 @@ try {
     const draft = await flow("BOOKINGS", "การจอง-ก.พ.2570.xlsx", xlsxBytes("ก.พ.", [H_S, row("วิชัย ทองดี", "0860004411", "3", "", "BK-0501"), row("กมล ศรีสุข", "", "2", "", "BK-0502", "5000"), row("สุดา พรมมา", "", "2", "", "BK-0503", "จ่ายแล้ว"), row("ต้น อินทร์แก้ว", "", "1", "", "BK-0501"), row("Mark Lee", "", "1", "", "BK-0505"), row("ปิยะ แสงทอง", "", "1", "", "BK-0402")]), {}, false);
     const draftEn = await flow("BOOKINGS", "bookings-en.xlsx", xlsxBytes("Sheet1", [["Tour", "Date", "Pickup", "Guest", "Pax", "Allergy"], ["Raya Island", "2027-01-16", "08:30", "Jane Doe", "2", "nuts"], ["Raya Island", "2027-01-16", "08:30", "Tom Ng", "4", ""]]), {}, false);
     const prodDraft = await flow("PRODUCTS", "สินค้าทั้งหมด.xlsx", xlsxBytes("สินค้า", [["ชื่อทัวร์", "ตัวเลือก", "ระยะเวลา", "ผู้ใหญ่", "เด็ก"], ["เกาะราชา", "เต็มวัน", "8 ชม.", "3500", "2450"], ["=HYPERLINK(\"x\")", "เต็มวัน", "8", "abc", ""], [`เกาะไม้ท่อน ${STAMP}`, "ครึ่งวัน", "4:00", "1500", ""]]), {}, false);
+    // r2 ▸ ฉาก J: การนำเข้าสินค้าที่ claim ยังมีชีวิต (กำลังนำเข้า) · G2: ไฟล์ 2.4 MB (เกินค่าเริ่ม 2 MB)
+    const running = await flow("PRODUCTS", "สินค้า-กำลังนำเข้า.csv", csvBytes([["ชื่อทัวร์", "ตัวเลือก", "ระยะเวลา", "ผู้ใหญ่"], [`ทัวร์ยาว ${STAMP}`, "เต็มวัน", "8 ชม.", "1500"], [`ทัวร์สั้น ${STAMP}`, "ครึ่งวัน", "4 ชม.", "900"]]), {}, false);
+    {
+      const g = R(await fn("guessTripImport")(ctx("own"), { unitId: U.s, batchId: running }));
+      R(await fn("previewTripImport")(ctx("own"), { unitId: U.s, batchId: running, mapping: g.mapping, options: {} }));
+      await q(`UPDATE "TripImportBatch" SET status = 'APPLYING', "claimToken" = $2, "claimUntil" = now() + interval '40 minutes', "applyActorId" = $3, "applyKey" = 'qcshotsrun' WHERE id = $1`, [running, `qc${hex(8)}`, USR.own]);
+    }
+    const bigF = join(FILES, "การจอง-ใหญ่.csv");
+    writeFileSync(bigF, "ลูกค้า,ทัวร์\r\n" + "สมชาย,เกาะราชา\r\n".repeat(Math.ceil(2_400_000 / Buffer.byteLength("สมชาย,เกาะราชา\r\n"))));
     const pdf = join(FILES, "ข้อมูลลูกค้า.xlsx");
     writeFileSync(pdf, Buffer.from("%PDF-1.4\n%%EOF\n"));
-    const cfg = { base: BASE, cookies: { th: await sess("own"), en: await sess("own", T, "en"), ro: await sess("ro") }, slug: { s: slugOf("s"), e: slugOf("e") }, ids: { draft, draftEn, applied, prodDraft }, files: { pdf }, ...(SHOTS_ONLY ? { only: SHOTS_ONLY.split(",") } : {}) };
+    const cfg = { base: BASE, out: argOf("--shots-out") || "pairs", cookies: { th: await sess("own"), en: await sess("own", T, "en"), ro: await sess("ro") }, slug: { s: slugOf("s"), e: slugOf("e") }, ids: { draft, draftEn, applied, prodDraft, running }, files: { pdf, big: bigF }, ...(SHOTS_ONLY ? { only: SHOTS_ONLY.split(",") } : {}) };
     try { execFileSync(process.execPath, [join(ROOT, "scratchpad/t1.10d/shots.mjs"), JSON.stringify(cfg)], { stdio: "inherit", timeout: 40 * 60_000 }); } catch (e) { console.log(`  ⚠️ shots: ${errMsg(e)}`); }
   }
   exit = cks.every((c) => c.ok) ? 0 : 1;

@@ -163,7 +163,7 @@ function HistoryTable({ items, vm, unitSlug, D, onUndo }: { items: Item[]; vm: T
                 </td>
                 <td className={NUM}>
                   <L text={t("col.created")} inline />
-                  {noNums ? "–" : it.done}
+                  {noNums ? "–" : st === "UNDONE" ? <span data-testid="trips-import-undone-n">{t("undoneN", { n: it.undone })}</span> : it.done}
                 </td>
                 <td className={NUM}>
                   <L text={t("col.skipped")} inline />
