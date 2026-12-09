@@ -11,6 +11,7 @@ import { DocBadge, DocExtras, HealthCounts, PaxList, type MfText } from "./Manif
 /** ชื่อกลุ่ม: ชื่อรถ (รถถูกลบ ⇒ ข้อความ) · ยังไม่จัดรถ / มาเอง · การจองทั้งหมด */
 export function groupTitle(grp: ManifestGroupVM, X: MfText): string {
   if (grp.run) return grp.run.vehicleName ?? X.t("manifest.group.vehicleRemoved");
+  if (grp.kind === "SELF") return X.t("manifest.group.self"); // TRIPS T1.4b ◂
   return grp.key === "all" ? X.t("manifest.group.all") : X.t("manifest.group.unassigned");
 }
 
@@ -20,6 +21,13 @@ export default function ManifestGroups({ vm, unitSlug, X }: { vm: ManifestVM; un
   const toggle = (id: string) => setOpen((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
   const bookingHref = (row: ManifestRowVM) => `/app/u/${unitSlug}/trips/bookings?when=all&b=${encodeURIComponent(row.bookingId)}`;
   const canLink = vm.flags.canSeeMoney;
+  const sheetBase = `/app/u/${unitSlug}/trips/departures/${encodeURIComponent(vm.departure.id)}/manifest?run=`; // TRIPS T1.4b ◂
+  /** จุดนัดของผู้มาเอง — แสดงเมื่อทุกการจองนัดที่เดียวเวลาเดียว (TRIPS T1.4b) */
+  const selfMeet = (grp: ManifestGroupVM): string | null => {
+    const ps = new Set(grp.rows.map((x) => `${x.pickup.place ?? ""}|${x.pickup.time ?? ""}`));
+    const first = grp.rows[0]?.pickup;
+    return ps.size === 1 && first?.place && first.time ? t("manifest.group.selfMeet", { place: first.place, time: first.time }) : null;
+  };
 
   const code = (row: ManifestRowVM) =>
     canLink ? (
@@ -76,13 +84,33 @@ export default function ManifestGroups({ vm, unitSlug, X }: { vm: ManifestVM; un
               <h2 className="min-w-0 text-base font-bold text-[color:var(--color-ink)] [overflow-wrap:anywhere]">
                 {name} · {t("manifest.group.people", { n: grp.people })}
               </h2>
-              {run && run.route.length > 0 ? <span className="min-w-0 text-sm text-[color:var(--color-ink-soft)] [overflow-wrap:anywhere]">{t("manifest.group.route", { route: run.route.join(" → ") })}</span> : null}
+              {/* TRIPS T1.4b ▸ คนขับ · ปลายทาง+เวลาถึง (คอลัมน์ใหม่) · จุดนัดของผู้มาเอง · คำอธิบายกลุ่มยังไม่จัด · ปุ่มใบคนขับ (ภาพ 12c ฉาก A) ◂ */}
+              {run && run.driverName ? <span className="min-w-0 text-sm text-[color:var(--color-ink-soft)] [overflow-wrap:anywhere]">{t("manifest.group.driver", { name: run.driverName })}</span> : null}
+              {run && (run.route.length > 0 || run.end?.place) ? (
+                <span className="min-w-0 text-sm text-[color:var(--color-ink-soft)] [overflow-wrap:anywhere]">
+                  {t("manifest.group.route", { route: [...run.route, ...(run.end?.place ? [t("manifest.group.endAt", { place: run.end.place, time: run.end.time ?? "" }).trim()] : [])].join(" → ") })}
+                </span>
+              ) : null}
+              {grp.kind === "SELF" && selfMeet(grp) ? <span className="min-w-0 text-sm text-[color:var(--color-ink-soft)] [overflow-wrap:anywhere]">{selfMeet(grp)}</span> : null}
+              {grp.kind === "UNASSIGNED" && vm.view === "pickup" ? <span className="min-w-0 text-sm text-[color:var(--color-ink-soft)] [overflow-wrap:anywhere]">{t("manifest.group.unassignedHint")}</span> : null}
               {run && run.vehicleSeats !== null ? (
                 <span data-over={over ? "true" : undefined} className={`whitespace-nowrap text-sm tabular-nums ${over ? "font-bold text-[color:var(--color-danger)]" : "text-[color:var(--color-ink-soft)]"}`}>
                   {over ? <span aria-hidden="true">⚠ </span> : null}
                   {t("manifest.group.seats", { used: grp.people, seats: run.vehicleSeats })}
                   {over ? ` · ${t("manifest.group.over")}` : ""}
                 </span>
+              ) : null}
+              {run ? (
+                grp.rows.length > 0 ? (
+                  <Link data-testid={`trips-mf-run-print-${run.id}`} href={`${sheetBase}${encodeURIComponent(run.id)}`} aria-label={t("manifest.group.printRunAria", { name })} className={`${BTN} ml-auto print:hidden`}>
+                    <span aria-hidden="true">🖨︎</span>
+                    {t("manifest.group.printRun")}
+                  </Link>
+                ) : (
+                  <button type="button" data-testid={`trips-mf-run-print-${run.id}`} disabled title={t("manifest.group.printRunOff")} className={`${BTN} ml-auto print:hidden`}>
+                    {t("manifest.group.printRun")}
+                  </button>
+                )
               ) : null}
             </header>
 
