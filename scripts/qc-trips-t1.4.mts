@@ -158,7 +158,7 @@ const CSV_COLS = ["group", "pickupTime", "pickupPlace", "bookingCode", "booker",
 const HEALTH_VIEWS = ["NOT_COLLECTED", "MISSING", "PROVIDED", "DECLINED", "WITHDRAWN", "GUARDIAN_REQUIRED", "PURGED"];
 const FORM_ST = ["NOT_REQUIRED", "PENDING", "SUBMITTED", "VERIFIED", "NEEDS_FIX"];
 const WAIVER_ST = ["NOT_REQUIRED", "MISSING", "SIGNED", "NEEDS_RESIGN"];
-const RAW_CODES = new Set([...HEALTH_VIEWS, ...FORM_ST, ...WAIVER_ST, ...DOC_STATES, "PASSPORT", "ID_CARD", "OTHER", "COUNTER", "WEB", "ADULT", "CHILD", "INFANT", "UNASSIGNED", "RUN", "ALL", "DIRECT", "VIA_AGENT"]);
+const RAW_CODES = new Set([...HEALTH_VIEWS, ...FORM_ST, ...WAIVER_ST, ...DOC_STATES, "PASSPORT", "ID_CARD", "OTHER", "COUNTER", "WEB", "ADULT", "CHILD", "INFANT", "UNASSIGNED", "RUN", "ALL", "DIRECT", "VIA_AGENT", "SELF"]); // ORACLE-EDIT T1.4b (ผู้เขียนข้อสอบ T1.4b · ใบ T1.4b §6 + MJ-7): กลุ่มใหม่ kind SELF ต้องไม่โผล่เป็นรหัสดิบในไฟล์เช่นเดียวกับ RUN/UNASSIGNED — เพิ่มรหัสที่ห้าม = เข้มขึ้น
 const VM_KEYS = ["unit", "flags", "view", "departure", "totals", "prep", "groups", "bookingsTotal", "bookingsShown", "bookingCap", "truncated", "paxTotal", "paxShown", "paxCap", "paxTruncated"];
 const ROW_KEYS = ["bookingId", "code", "status", "bookerName", "bookerPurged", "channel", "agentAccountId", "agentRef", "contactRoute", "pax", "extras", "seats", "pickup", "doc", "outstandingSatang", "phoneMasked", "travellers"];
 const PAX_KEYS_VM = ["passengerId", "no", "fullName", "purged", "paxTypeCode", "paxTypeTh", "paxTypeEn", "nationality", "docType", "docMasked", "isMinor", "formStatus", "missing", "waiver", "health", "finSize", "docs"];
@@ -283,6 +283,17 @@ try {
   const BOX = (await tryImport("@/lib/core/integrations/secret-box")).mod;
   const PCORE = (await tryImport("@/lib/modules/trips/passengers-core")).mod;
   const needTrips = (): Rec => { if (!TR) throw new AssertFail(`ยังไม่มีโมดูล trips (${TRI.err.slice(0, 120)})`); return TR; };
+  // ORACLE-EDIT T1.4b (ผู้เขียนข้อสอบ T1.4b · มติ MJ-7 + มติรอบ 2 ข้อ 7): ตัวบอกว่างาน T1.4b รอบ a เข้าฐานแล้ว = facade มี saveVehiclePlan — ก่อนมี ⇒ ข้อเดิมตรวจค่าเดิมตรงตัวทุกตัว · หลังมี ⇒ ตรวจค่าเดิมครบ + ของใหม่ที่ใบระบุชื่อ (ไม่มีทางผ่านด้วยรูปอื่น)
+  const T14B = typeof TR?.saveVehiclePlan === "function";
+  const T14B_VM_EXTRA_REQ = ["reminder"], T14B_VM_EXTRA_OPT = ["plan"]; // 12c §5 ข้อ 1 (มติรอบ 2 รับ): reminder ทั้งใน loadVehiclePlanVM และ loadManifestVM · plan {version, savedAt}|null ใช้ขึ้นแถบ "มี n การจองยังไม่ได้จัดรถ" (MJ-5 (3)) = ทางเลือก
+  const vmKeysOk = (vm: Rec) => { // ORACLE-EDIT T1.4b: ก่อน T1.4b = VM_KEYS ตรงตัว · หลัง = VM_KEYS ครบ + reminder {windowFrom ISO, started boolean} + plan (ทางเลือก) · คีย์อื่นไม่ได้
+    const ks = Object.keys(vm).sort();
+    if (!T14B) { eq(ks, [...VM_KEYS].sort(), "คีย์ VM"); return; }
+    const opt = T14B_VM_EXTRA_OPT.filter((k) => ks.includes(k));
+    eq(ks, [...VM_KEYS, ...T14B_VM_EXTRA_REQ, ...opt].sort(), "คีย์ VM (T1.4b: + reminder [+ plan])");
+    const rm = asRec(vm.reminder) ?? {};
+    eq(Object.keys(rm).sort(), ["started", "windowFrom"], "reminder"); ok(typeof rm.started === "boolean" && typeof rm.windowFrom === "string" && !Number.isNaN(Date.parse(String(rm.windowFrom))), `reminder: ${fmt(rm)}`);
+  };
   const fn = (name: string): AnyFn => { const f = needTrips()[name]; if (typeof f !== "function") throw new AssertFail(`facade trips ยังไม่มี ${name} (T1.4a ยังไม่สร้าง)`); return f as AnyFn; };
   const call = async (name: string, ...a: unknown[]): Promise<Rec> => {
     const f = fn(name);
@@ -340,7 +351,11 @@ try {
     for (const n of ["parseAnswers", "healthViewOf", "waiverStatusOf", "isPurgedAll", "missingFields"]) ok(typeof PCORE?.[n] === "function", `passengers-core ไม่มี ${n}`);
   });
   await st("PC-5", "ตาราง TripVehicleRun ตรงสัญญา (id tenantId unitId departureId resourceId driverEmployeeId stops createdAt updatedAt) + ดัชนี departureId · ดัชนีที่ตัวโหลดใช้: TripBooking (departureId,status) · TripPassenger bookingId · TripDocument passengerId · TripBookingItem bookingId", async () => {
-    eq((await cols("TripVehicleRun")).map((c) => c.column_name).sort(), ["createdAt", "departureId", "driverEmployeeId", "id", "resourceId", "stops", "tenantId", "unitId", "updatedAt"], "คอลัมน์");
+    // ORACLE-EDIT T1.4b (ผู้เขียนข้อสอบ T1.4b · มติ MJ-7 ":343 เพิ่ม 4 คอลัมน์" + B-m1 ตัด sortOrder ได้): เดิมเทียบรายชื่อตรงตัว ⇒ ต้องมีครบ 9 คอลัมน์เดิม + คอลัมน์เพิ่มได้เฉพาะชุดที่ใบ T1.4b §2 ข้อ 1 ระบุชื่อ (driverName endPlace endTime มาด้วยกันทั้งสาม · sortOrder ทางเลือก) — ชื่ออื่น/ขาดตัวเดิม = แดงเหมือนเดิม
+    const OLD9 = ["createdAt", "departureId", "driverEmployeeId", "id", "resourceId", "stops", "tenantId", "unitId", "updatedAt"], NEW3 = ["driverName", "endPlace", "endTime"];
+    const have = (await cols("TripVehicleRun")).map((c) => c.column_name).sort(); const extra = have.filter((c) => !OLD9.includes(c));
+    eq(OLD9.filter((c) => !have.includes(c)), [], "คอลัมน์เดิมที่หาย");
+    ok(extra.length === 0 || (NEW3.every((c) => extra.includes(c)) && extra.every((c) => [...NEW3, "sortOrder"].includes(c))), `คอลัมน์เกินสัญญา: ${extra.join(", ")} (ได้เฉพาะ ${NEW3.join(" ")} [+ sortOrder] ของ T1.4b)`);
     const idx = (await q<{ i: string }>(`SELECT indexname AS i FROM pg_indexes WHERE schemaname = current_schema() AND tablename IN ('TripVehicleRun','TripBooking','TripPassenger','TripDocument','TripBookingItem')`)).map((r) => r.i);
     const miss = ["TripVehicleRun_departureId_idx", "TripBooking_departureId_status_idx", "TripPassenger_bookingId_idx", "TripDocument_passengerId_idx", "TripBookingItem_bookingId_idx"].filter((n) => !idx.includes(n));
     ok(miss.length === 0, `ไม่มีดัชนี: ${miss.join(", ")}`);
@@ -669,11 +684,11 @@ try {
   const seedLoad = async (input: Rec = {}) => call("loadManifestVM", SEED, { unitId: U0, departureId: seedDep, ...input }, { now: AS_OF });
   await st("LV-1", "รอบราชา ส. 14 พ.ย.: หัวใบรายชื่อ (ชื่อสินค้าไทย/อังกฤษ · วันที่ 2026-11-14 · 08:00–16:30) · รูป VM ครบคีย์ · view ปริยาย pickup · unit.today = 2026-11-12 · ธงเจ้าของร้าน", async () => {
     ok(seedDep, "ไม่มีรอบ seed"); const vm = VM(await seedLoad(), "loadManifestVM");
-    eq(Object.keys(vm).sort(), [...VM_KEYS].sort(), "คีย์ VM");
+    vmKeysOk(vm); // ORACLE-EDIT T1.4b: เดิม eq(Object.keys(vm).sort(), VM_KEYS) — ก่อน T1.4b ยังเทียบตรงตัวใน vmKeysOk
     const d = asRec(vm.departure) ?? {};
     eq([d.id, d.titleTh, d.localDate, d.timeText, vm.view, asRec(vm.unit)?.today, asRec(vm.unit)?.tz], [seedDep, R.name, D14, `${R.time.start}–${R.time.end}`, "pickup", "2026-11-12", "Asia/Bangkok"], "หัว");
     ok(typeof d.titleEn === "string" && !/[฀-๿]/.test(String(d.titleEn)), "titleEn");
-    eq(vm.flags, { canSeeMoney: true, canSeeHealth: true, canExport: true, canPrint: true, canEditRuns: false, canSend: false }, "flags");
+    eq(vm.flags, { canSeeMoney: true, canSeeHealth: true, canExport: true, canPrint: true, canEditRuns: T14B, canSend: false }, "flags"); // ORACLE-EDIT T1.4b (MJ-7 ":676 canEditRuns = ตามสิทธิ์"): เจ้าของร้าน seed มี trips.departure.edit ⇒ true เมื่อ T1.4b เข้าฐาน · ก่อนนั้น false ตรงตัวเหมือนเดิม
     ok(asArr(d.boats).every((x) => typeof x.name === "string") && asArr(d.guides).every((x) => typeof x.name === "string"), "boats/guides");
   });
   await st("LV-2", "แถว 3 การจอง (ภาพ :26 :34 :35): ภัทรา \"2 ผู้ใหญ่ 1 เด็ก\" + เช่ากล้อง · Chen Yu 2 ผู้ใหญ่ · วิทยา 1 ผู้ใหญ่ · รูปแถวครบคีย์ · เรียงตามเลขจอง", async () => {
@@ -690,7 +705,7 @@ try {
   await st("LV-3", "การ์ดสรุป (ภาพ :13–:18 เท่าที่ seed มี): 3 การจอง · 6 คน (ผู้ใหญ่ 5 · เด็ก 1) · ค้างชำระ ฿23,750.00 · ต้องเตรียม กล้อง 1 · อาหาร 6 · ยังไม่จัดรถ 6 คน รถ 0 คัน", async () => {
     const vm = VM(await seedLoad(), "load"); const t = asRec(vm.totals) ?? {}; const pr = asRec(vm.prep) ?? {};
     eq([t.bookings, t.people, asArr(t.pax).map((x) => [x.code, x.qty]), t.outstandingSatang, t.agentCollectBookings], [3, 6, [["ADULT", 5], ["CHILD", 1]], SEED_PAYABLE, 0], "totals");
-    eq(t.pickup, { assignedPeople: 0, vehicles: 0, unassignedPeople: 6, staleStops: 0 }, "pickup");
+    eq(t.pickup, { assignedPeople: 0, vehicles: 0, unassignedPeople: 6, staleStops: 0, ...(T14B ? { selfPeople: 0 } : {}) }, "pickup"); // ORACLE-EDIT T1.4b (MJ-7 ":693 เพิ่ม selfPeople: 0"): รอบ seed ร่วมไม่มีแผน (MJ-7 ข้อ 1) ⇒ ผู้มาเอง 0 · ค่าเดิมทั้งสี่ตรงตัว
     eq([asArr(pr.extras).map((x) => [x.nameTh, x.qty]), asRec(pr.meals)?.travellers], [[[R.extras.camera.name, 1]], 6], "prep");
     eq([vm.bookingsTotal, vm.bookingsShown, vm.truncated, vm.paxTruncated, vm.bookingCap, vm.paxCap], [3, 3, false, false, constOf("TRIPS_MANIFEST_BOOKING_CAP"), constOf("TRIPS_MANIFEST_PAX_CAP")], "เพดาน");
   });
@@ -944,7 +959,7 @@ try {
     needDb();
     const fl = async (t: string) => { const f = asRec(VM(await lm(t), t).flags) ?? {}; return [f.canSeeMoney, f.canSeeHealth, f.canExport, f.canPrint, f.canEditRuns, f.canSend]; };
     eq(await fl("v"), [false, false, true, true, false, false], "v"); eq(await fl("vb"), [true, false, true, true, false, false], "vb"); eq(await fl("vh"), [false, true, true, true, false, false], "vh");
-    eq((await fl("vw"))[1], false, "vw สุขภาพ"); eq((await fl("mg"))[1], false, "mg สุขภาพ"); eq(await fl("oa"), [true, true, true, true, false, false], "oa");
+    eq((await fl("vw"))[1], false, "vw สุขภาพ"); eq((await fl("mg"))[1], false, "mg สุขภาพ"); eq(await fl("oa"), [true, true, true, true, T14B, false], "oa"); // ORACLE-EDIT T1.4b (MJ-7 ":945–:946"): v/vb/vh ไม่มี trips.departure.edit ⇒ false ตรงตัวเสมอ · เจ้าของ ⇒ true เมื่อ T1.4b เข้าฐาน (ก่อนนั้น false ตรงตัว)
   });
   await st("BT-4", "ชุดการจองของใบ = CONFIRMED/PART_PAID/PAID/TRAVELLED/NO_SHOW เท่านั้น: HOLD และ CANCELLED ไม่อยู่ในแถว/ยอดรวม · pendingBookings นับ HOLD+PENDING = 1 · เรียงตามเลขจอง (มุมมอง booking)", async () => {
     needDb(); const vm = VM(await lm("oa", { view: "booking" }), "load");
@@ -969,15 +984,17 @@ try {
   await st("BT-6", "มุมมองตามรถ: กลุ่ม RUN เรียงตามเวลาจุดรับแรก (รถ ก 06:45 ก่อนรถ ข 07:35 แม้สร้างทีหลัง) แล้ว UNASSIGNED · แถวในรถเรียงตาม stops · เวลา/จุดรับ/หมายเหตุจาก stop · ชื่อรถ/ที่นั่ง/เส้นทาง · driverName null", async () => {
     needDb(); const vm = VM(await lm("oa", { view: "pickup" }), "load"); const gs = groupsOf(vm);
     eq(gs.map((g) => [g.kind, g.key, asArr(g.rows).map((r) => r.bookingId), g.people]), [["RUN", `run:${run1}`, [B.b1.id, B.b2.id], 5], ["RUN", `run:${run2}`, [B.b3.id], 1], ["UNASSIGNED", "unassigned", byCode([B.b4.id, B.gone.id]), 3]], "กลุ่ม");
-    eq([asRec(gs[0]?.run), asRec(gs[1]?.run), gs[2]?.run], [{ id: run1, resourceId: van1, vehicleName: `รถตู้ ก ${STAMP}`, vehicleSeats: 10, driverName: null, route: [NASTY.place, "กะรน ซี แซนด์"] },
-      { id: run2, resourceId: van2, vehicleName: `รถตู้ ข ${STAMP}`, vehicleSeats: null, driverName: null, route: ["ฉลอง วิลล่า"] }, null], "run");
+    // ORACLE-EDIT T1.4b (MJ-7 ":972–:973" + B-m2): หลัง T1.4b รูป run = ของเดิมครบทุกคีย์ค่าเดิม + end (null เมื่อคอลัมน์ endPlace ว่าง) · driverName มาจากคอลัมน์ใหม่ (แถวที่ปลูกไม่มี ⇒ null แม้ driverEmployeeId มีค่า) — ก่อน T1.4b เทียบตรงตัวเหมือนเดิม
+    const endX = T14B ? { end: null } : {};
+    eq([asRec(gs[0]?.run), asRec(gs[1]?.run), gs[2]?.run], [{ id: run1, resourceId: van1, vehicleName: `รถตู้ ก ${STAMP}`, vehicleSeats: 10, driverName: null, route: [NASTY.place, "กะรน ซี แซนด์"], ...endX },
+      { id: run2, resourceId: van2, vehicleName: `รถตู้ ข ${STAMP}`, vehicleSeats: null, driverName: null, route: ["ฉลอง วิลล่า"], ...endX }, null], "run");
     const pk = (id: string) => { const p = asRec(rowOf(vm, id)?.pickup) ?? {}; return [p.time, p.place, p.note]; };
     eq([pk(B.b1.id), pk(B.b2.id), pk(B.b3.id), pk(B.b4.id)], [["06:45", NASTY.place, "ล็อบบี้"], ["07:10", "กะรน ซี แซนด์", null], ["07:35", "ฉลอง วิลล่า", "บ้านเลขที่ 12/4"], [null, null, null]], "จุดรับ");
     eq(asRec(rowOf(vm, B.b1.id)?.pickup)?.hint, MK.hotel, "hint จากแบบฟอร์ม (pickupHotel)");
   });
   await st("BT-7", "จุดรับค้าง/ซ้ำ/ข้ามหน่วย: stop ของการจองที่ยกเลิก + ของหน่วยอื่น + การจองที่อยู่รถแรกแล้ว ⇒ ทิ้งและนับ staleStops = 3 · stop ผิดรูปถูกทิ้งเงียบ · รถของหน่วยอื่น/ร้านอื่นที่ชี้รอบเดียวกันไม่ถูกอ่าน (ชื่อหก ยังไม่จัดรถ) · รถที่ไม่มีแถวไม่เป็นกลุ่ม", async () => {
     needDb(); const vm = VM(await lm("oa", { view: "pickup" }), "load");
-    eq(asRec(asRec(vm.totals)?.pickup), { assignedPeople: 6, vehicles: 2, unassignedPeople: 3, staleStops: 3 }, "pickup totals");
+    eq(asRec(asRec(vm.totals)?.pickup), { assignedPeople: 6, vehicles: 2, unassignedPeople: 3, staleStops: 3, ...(T14B ? { selfPeople: 0 } : {}) }, "pickup totals"); // ORACLE-EDIT T1.4b (ผู้เขียนข้อสอบ T1.4b · คู่ของ LV-3 ที่ MJ-7 ไม่ได้ระบุ): ร้านชั่วคราวไม่มีแผน ⇒ selfPeople 0 · ค่าเดิมทั้งสี่ตรงตัว
     const js = JSON.stringify(vm);
     ok(!js.includes(MK.other) && !js.includes("จุดของการจองที่ยกเลิก") && !js.includes("ซ้ำกับรถแรก") && !js.includes("จุดของหน่วยอื่น"), "ข้อมูลจาก stop ที่ต้องทิ้ง/รถข้ามหน่วยโผล่");
     eq(groupsOf(vm).filter((g) => g.kind === "RUN").length, 2, "จำนวนกลุ่มรถ");
