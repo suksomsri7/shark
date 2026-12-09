@@ -11,6 +11,7 @@ import { exportManifestCsvAction, recordManifestPrintAction } from "@/lib/module
 import { BTN, BTN_PRIMARY } from "./ProductsScreenParts";
 import { SEG_OFF, SEG_ON, SEG_WRAP } from "./DepartureParts";
 import { MfNotYet, useMfText } from "./ManifestParts";
+import { hhmm, utcToLocal } from "@/lib/modules/trips/departures-core";
 import ManifestGroups from "./ManifestTable";
 import ManifestPrint from "./ManifestPrint";
 import { HealthDialog } from "./ManifestDialogs";
@@ -21,6 +22,8 @@ const NOTE = "rounded-lg border border-dashed border-[color:var(--color-line)] p
 const BOM = "\uFEFF";
 const REVOKE_DELAY_MS = 60_000;
 const CUT_KEYS = ["runs", "itemGroups", "items", "resourceUses", "paxTypes"] as const;
+const WARN = "rounded-lg border-l-4 border-[color:var(--color-tag-amber)] bg-[color:var(--color-note)] px-3 py-2 text-sm text-[color:var(--color-ink)] [overflow-wrap:anywhere]";
+const NOTE_SOLID = "rounded-lg border border-[color:var(--color-line)] bg-[color:var(--color-surface)] px-3 py-2 text-sm text-[color:var(--color-ink)] [overflow-wrap:anywhere]";
 const ALERT ="rounded-lg border border-[color:var(--color-danger)] px-3 py-2 text-sm font-medium text-[color:var(--color-danger)] [overflow-wrap:anywhere]";
 
 /**
@@ -116,6 +119,19 @@ export default function ManifestScreen({ unitSlug, vm, channels, printedBy, caps
   const names = (list: readonly { name: string }[]) => list.map((r) => r.name).join(", ");
   const partial = vm.truncated || vm.paxTruncated;
   const cutParts = CUT_KEYS.filter((k) => tot.cuts[k]).map((k) => t(`manifest.cut.${k}`));
+  // TRIPS T1.4b ▸ แผนรถ: สิทธิ์/สถานะ · เวลาข้อความเตือน · การจองใหม่หลังจัดรถ ◂
+  const cancelled = d.status === "CANCELLED";
+  const runsEditable = vm.flags.canEditRuns && !cancelled;
+  const runsOff = cancelled ? t("manifest.runs.editOff.cancelled") : t("manifest.runs.editOff.noPerm");
+  const remAt = utcToLocal(vm.unit.tz, new Date(vm.reminder.windowFrom));
+  const remWhen = vm.reminder.started
+    ? t("manifest.runs.whenAt", { date: D.short(remAt.ymd), time: hhmm(remAt.minutes) })
+    : remAt.ymd === vm.unit.today
+      ? t("manifest.runs.whenToday", { time: hhmm(remAt.minutes), date: D.short(remAt.ymd) })
+      : t("manifest.runs.whenAt", { date: D.short(remAt.ymd), time: hhmm(remAt.minutes) });
+  const unGroup = vm.groups.find((g) => g.kind === "UNASSIGNED");
+  const hasRuns = vm.groups.some((g) => g.kind === "RUN" || g.kind === "SELF");
+  const savedLocal = vm.plan ? utcToLocal(vm.unit.tz, new Date(vm.plan.savedAt)) : null;
 
   return (
     <div data-testid="trips-mf" className="flex min-w-0 flex-col gap-4">
@@ -182,7 +198,17 @@ export default function ManifestScreen({ unitSlug, vm, channels, printedBy, caps
                 {t("manifest.actions.close")}
               </Link>
             ) : null}
-            <MfNotYet data-testid="trips-mf-runs-edit" label={t("manifest.actions.runs")} hint={t("manifest.notYet.runs")} />
+            {/* TRIPS T1.4b ▸ จัดรถ = ลิงก์ไปโหมดแก้ (?edit=runs) · ไม่มีสิทธิ์/รอบยกเลิก ⇒ ปุ่มปิด + เหตุผล (มติรอบ 2 ข้อ 6) ◂ */}
+            {runsEditable ? (
+              <Link data-testid="trips-mf-runs-edit" href={`${self}?edit=runs`} className={BTN}>
+                {t("manifest.actions.runs")}
+              </Link>
+            ) : (
+              <button type="button" data-testid="trips-mf-runs-edit" disabled aria-disabled="true" title={runsOff} aria-label={`${t("manifest.actions.runs")} — ${runsOff}`} className={`${BTN} h-auto flex-wrap gap-x-1.5 gap-y-0`}>
+                <span>{t("manifest.actions.runs")}</span>
+                <span className="text-sm text-[color:var(--color-muted)]">· {runsOff}</span>
+              </button>
+            )}
           </div>
         </div>
         {printError ? (
@@ -214,9 +240,11 @@ export default function ManifestScreen({ unitSlug, vm, channels, printedBy, caps
             <span>{t("manifest.kpi.bookings", { n: tot.bookings })}</span>
           </Kpi>
           <Kpi data-testid="trips-mf-kpi-pickup" label={t("manifest.kpi.pickup")} value={String(tot.pickup.assignedPeople)}>
-            <span>{t("manifest.kpi.assigned", { n: tot.pickup.assignedPeople })}</span>
-            <span>{t("manifest.kpi.vehicles", { n: tot.pickup.vehicles })}</span>
-            <span>{t("manifest.kpi.unassigned", { n: tot.pickup.unassignedPeople })}</span>
+            <span className="flex flex-wrap gap-x-1.5">
+              <span className="whitespace-nowrap">{t("manifest.kpi.vehicles", { n: tot.pickup.vehicles })} ·</span>
+              <span className="whitespace-nowrap">{t("manifest.kpi.self", { n: tot.pickup.selfPeople })} ·</span>
+              <b className={`whitespace-nowrap ${tot.pickup.unassignedPeople > 0 ? "text-[color:var(--color-tag-amber)]" : ""}`}>{t("manifest.kpi.unassigned", { n: tot.pickup.unassignedPeople })}</b>
+            </span>
           </Kpi>
           <Kpi data-testid="trips-mf-kpi-names" label={t("manifest.kpi.names")} value={ratio(tot.named, tot.people)}>
             <span>{tot.missingNames > 0 ? t("manifest.kpi.missing", { n: tot.missingNames }) : t("manifest.kpi.namesDone")}</span>
@@ -249,6 +277,41 @@ export default function ManifestScreen({ unitSlug, vm, channels, printedBy, caps
         </div>
 
         {/* ── แถบแจ้ง ── */}
+        {/* TRIPS T1.4b ▸ แผนรถ: อ่านอย่างเดียว (รอบยกเลิก/ไม่มีสิทธิ์) · เวลาข้อความเตือน · การจองใหม่ยังไม่จัดรถ · ยังไม่เคยจัด (ภาพ 12c ฉาก A K M N) ◂ */}
+        {cancelled ? (
+          <p data-testid="trips-mf-runs-locked" role="note" className={NOTE}>
+            <span aria-hidden="true">🔒︎ </span>
+            {t("manifest.runs.locked.cancelled")}
+          </p>
+        ) : !vm.flags.canEditRuns ? (
+          <p data-testid="trips-mf-runs-noperm" role="note" className={NOTE}>
+            <span aria-hidden="true">ⓘ </span>
+            {t("manifest.runs.locked.noPerm")}
+          </p>
+        ) : null}
+        {!cancelled ? (
+          <p data-testid="trips-mf-reminder" data-started={vm.reminder.started ? "true" : "false"} role="note" className={vm.reminder.started ? WARN : NOTE_SOLID}>
+            <span aria-hidden="true">✉ </span>
+            {vm.reminder.started ? t("manifest.runs.reminderSent", { when: remWhen }) : t("manifest.runs.reminderAt", { when: remWhen })}
+          </p>
+        ) : null}
+        {vm.plan && unGroup && tot.pickup.unassignedPeople > 0 ? (
+          <div data-testid="trips-mf-unassigned-note" role="note" className={WARN}>
+            <b className="block">{t("manifest.note.newAfterPlan", { n: unGroup.rows.length, people: tot.pickup.unassignedPeople })}</b>
+            {savedLocal ? t("manifest.note.newAfterPlanHint", { time: savedLocal.ymd === vm.unit.today ? hhmm(savedLocal.minutes) : `${D.short(savedLocal.ymd)} ${hhmm(savedLocal.minutes)}` }) : null}
+          </div>
+        ) : null}
+        {!vm.plan && !hasRuns && tot.bookings > 0 && vm.view === "pickup" && !cancelled ? (
+          <div data-testid="trips-mf-runs-empty" className="flex min-w-0 flex-col items-center gap-2 rounded-2xl border border-dashed border-[color:var(--color-line)] bg-[color:var(--color-surface)] px-5 py-6 text-center">
+            <b className="text-base text-[color:var(--color-ink)]">{t("manifest.runs.empty")}</b>
+            <p className="text-sm text-[color:var(--color-ink-soft)]">{t("manifest.runs.emptyHint", { people: tot.people, bookings: tot.bookings })}</p>
+            {runsEditable ? (
+              <Link data-testid="trips-mf-runs-start" href={`${self}?edit=runs`} className={BTN_PRIMARY}>
+                {t("manifest.runs.start")}
+              </Link>
+            ) : null}
+          </div>
+        ) : null}
         {tot.pendingBookings > 0 ? (
           <p data-testid="trips-mf-pending-note" role="note" className={NOTE}>
             {t("manifest.note.pending", { n: tot.pendingBookings })}
