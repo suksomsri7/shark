@@ -690,3 +690,38 @@ export type { EmbedDomainJobResult } from "./jobs";
 export { loadTripsChannelsVM } from "./channels";
 export type { TripsChannelsVM, TripsChannelsDomainVM, TripsChannelsFail } from "./channels";
 // ◂ TRIPS W3.2a
+// TRIPS T1.10a ▸ นำเข้า Excel/CSV รอบ a (ใบ ledger/trips-briefs/T1.10.md · มติผู้คุม รอบ 1/2): แกนนำเข้า + PRODUCTS + DEPARTURES
+//   อัปโหลด → เดาคอลัมน์ → ตรวจแห้ง → ยืนยัน (ทีละ ≤ 100 แถว) → ย้อนทั้งชุด · รายงานแถวผิด CSV · ลบตามกำหนด ◂
+export {
+  uploadTripImport,
+  guessTripImport,
+  previewTripImport,
+  applyTripImport,
+  undoTripImport,
+  getTripImport,
+  listTripImports,
+  tripImportIssuesCsv,
+  purgeTripImports,
+} from "./import";
+export type {
+  TripImportCtx,
+  TripImportOpts,
+  TripImportStatus,
+  TripImportAction,
+  TripImportSeverity,
+  TripImportIssue,
+  TripImportOptions,
+  TripImportSummary,
+  TripImportPreviewRow,
+  TripImportFail,
+  TripImportBlocker,
+  TripImportView,
+  TripImportUploadResult,
+  TripImportPreviewResult,
+  TripImportApplyResult,
+  TripImportUndoResult,
+  TripImportPurgeResult,
+} from "./import";
+export { TRIP_IMPORT_FIELDS, TRIP_IMPORT_KINDS } from "./import-fields";
+export type { TripImportKind, TripImportFieldKey, TripImportMapping, TripImportField } from "./import-fields";
+// ◂ TRIPS T1.10a

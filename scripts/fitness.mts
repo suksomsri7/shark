@@ -254,6 +254,9 @@ const ALLOWED_EDGES = new Set([
   // TRIPS A1.2a (ผู้คุม 13 พ.ย. 2569 · สัญญา TRIPS-CORE-CONTRACT ตารางเส้นข้ามโมดูล): ทะเบียนเอเจนซี่ผูก Party (ชื่ออย่างเดียว) และบริษัทใน CRM ผ่าน facade · ทิศทางเดียว
   "agency→party",
   "agency→crm",
+  // TRIPS T1.10a (มติผู้คุม รอบ 1 ข้อ M9 + ข้อ 7 · ledger/trips-briefs/T1.10.md): ตัวแยกไฟล์ Excel/CSV ใช้ตัวอ่านบริสุทธิ์ของหอ
+  //   ผ่านไฟล์อะแดปเตอร์เดียว trips/import-file.ts → dorm/import-parse (ไม่ผ่าน facade หอ · ไม่แก้โค้ดหอ) · ตรึงต้นทาง/เป้าที่ข้อ F2.5 · ทิศเดียว
+  "trips→dorm",
   "agency→trips", // TRIPS A1.3a (ผู้คุม 13 พ.ย. 2569): agency ลงทะเบียนตัวคิดราคาเอเจนซี่เข้าพอร์ตของ trips (T0.5) + เครื่องลองคิดเรียก facade ของ trips — trips ไม่ import agency
   // chokepoint (K2.9 · ledger/KANBAN-RUN.md ท้าย §K3.2 "เส้น import ข้ามโมดูลที่ Fable อนุมัติ"):
   // การกระทำ `open_approval` ของกฎอัตโนมัติบอร์ดงาน ยื่นคำขอผ่าน `approval.submitForApproval`
@@ -541,6 +544,33 @@ chk(
   "โมดูลอื่นแตะ account ได้เฉพาะผ่าน account/index (facade)",
   deepAccountImports.length === 0,
   deepAccountImports.length ? `ล้วงลึก: ${deepAccountImports.map(rel).join(", ")}` : "ครบ",
+  "MAJOR",
+);
+
+// ═══ F2.5 (TRIPS T1.10a · มติผู้คุม รอบ 1 ข้อ M9) — เส้น trips→dorm มีได้เฉพาะอะแดปเตอร์ไฟล์นำเข้า ═══
+// ไฟล์ trips ที่ import โมดูล dorm = `trips/import-file.ts` เท่านั้น และเป้า = `@/lib/modules/dorm/import-parse` เท่านั้น
+// (ตัวอ่านไฟล์บริสุทธิ์ · ไม่ใช่ facade หอที่ลากบริการเงินหอ) — เส้นระดับโมดูลของ F2.1 แยกรายไฟล์ไม่ได้ จึงตรึงที่นี่
+const TRIPS_DORM_ADAPTER = "trips/import-file.ts";
+const TRIPS_DORM_TARGET = "@/lib/modules/dorm/import-parse";
+const tripsDormBad: string[] = [];
+for (const f of moduleFiles) {
+  const r = relative(moduleDir, f);
+  if (r.split("/")[0] !== "trips") continue;
+  // m-9 ▸ จับทั้ง alias และ path สัมพัทธ์ (../dorm) · from / import( / import "…" / require(
+  for (const m of readFileSync(f, "utf8").matchAll(/(?:from\s+|import\(\s*|import\s+|require\(\s*)["']((?:@\/lib\/modules\/|(?:\.\.\/)+)dorm(?:\/[^"']*)?)["']/g)) {
+    if (r !== TRIPS_DORM_ADAPTER || m[1] !== TRIPS_DORM_TARGET) tripsDormBad.push(`${r}→${m[1]}`);
+  }
+}
+// ตัวอ่านของหอที่ทัวร์ใช้ต้องบริสุทธิ์ (ไม่ import โค้ดของระบบ — ไม่งั้นทัวร์ลากกราฟหอผ่านอะแดปเตอร์)
+const dormParseFile = join(moduleDir, "dorm", "import-parse.ts");
+if (existsSync(dormParseFile)) {
+  for (const m of readFileSync(dormParseFile, "utf8").matchAll(/(?:from\s+|import\(\s*|import\s+|require\(\s*)["']((?:@\/|\.\.?\/)[^"']*)["']/g)) tripsDormBad.push(`dorm/import-parse.ts→${m[1]} (ต้องบริสุทธิ์)`);
+}
+chk(
+  "F2.5",
+  `เส้น trips→dorm ผ่านอะแดปเตอร์เดียว ${TRIPS_DORM_ADAPTER} → dorm/import-parse เท่านั้น (import-file)`,
+  tripsDormBad.length === 0,
+  tripsDormBad.length ? `ละเมิด: ${tripsDormBad.sort().join(" · ")}` : "ครบ",
   "MAJOR",
 );
 
