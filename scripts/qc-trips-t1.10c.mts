@@ -301,6 +301,8 @@ const PII_RE = (vals: string[]) => vals.filter(Boolean);
 const tenantIds: string[] = [];
 /** รอบที่ข้อสอบตั้งตัวนับด้วย SQL (ไม่เข้าค่าคงที่ sold = Σ ที่นั่ง) */
 const RAW_DEPS = new Set<string>();
+/** การจองนำเข้าที่ข้อสอบรับเงินจริงเอง (RX-1) — ไม่เข้าค่าคงที่ "การจอง IMPORT ไม่มี TripMoneyEvent" (เงินไม่ได้มาจากตัวนำเข้า) */
+const PAID_BY_TEST = new Set<string>();
 let exitCode = 1;
 process.on("unhandledRejection", (e) => { record("FATAL", "unhandledRejection", "FAIL", errMsg(e)); });
 
@@ -1011,7 +1013,7 @@ try {
       const d = await mkDep("rx1", "2027-01-24", "08:30", 40);
       const rows = [{ date: "24/01/2570", a: "1", ref: "RX1-001", name: "ลูกค้าจ่ายแล้ว" }, { date: "24/01/2570", a: "1", ref: "RX1-002" }];
       const f = await flowAp("imp", "rx1", rows); const b1 = await rowBooking(f.batchId, 1);
-      V(await ext("recordTripPayment", sell("owner", "rx1"), { bookingId: b1, amountSatang: 50_000, tender: "PROMPTPAY", idempotencyKey: `t110crx1${hex(4)}` }), "รับเงินจริง");
+      PAID_BY_TEST.add(b1); V(await ext("recordTripPayment", sell("owner", "rx1"), { bookingId: b1, amountSatang: 50_000, tender: "PROMPTPAY", idempotencyKey: `t110crx1${hex(4)}` }), "รับเงินจริง");
       const u = await ud("imp", "rx1", f.batchId, { partial: true }); okR(u, "ย้อน partial");
       eq([(await rowsDb(f.batchId)).map((r: Any) => r.status), (await dep(d)).sold], [["KEPT", "UNDONE"], 1], "หลังย้อน");
       for (const [n, bytes] of [["ไฟล์เดิม", bcsv(rows)], ["ไฟล์แก้", bcsv([{ ...rows[0], note: "แก้หมายเหตุ" }, rows[1]])]] as const) {
@@ -1122,7 +1124,7 @@ try {
   await st("PC-11", "[service] ค่าคงที่ปิดท้าย: ทุกรอบของร้าน A sold ≤ capacity · รอบที่ตั้งตัวนับจาก 0 (ไม่ได้ตั้งด้วย SQL) sold = Σ ที่นั่งการจองที่ยังอยู่ · การจอง IMPORT ไม่มี TripMoneyEvent · ไม่มีคำขอออกนอก · trigger ถูกถอดหมด", async () => {
     needFx();
     eq((await q(`SELECT id FROM "TripDeparture" WHERE "tenantId" = $1 AND sold > capacity`, [tA])).length, 0, "ขายเกิน");
-    eq((await q(`SELECT e.id FROM "TripMoneyEvent" e JOIN "TripBooking" b ON b.id = e."bookingId" WHERE b."tenantId" = $1 AND b.channel = 'IMPORT'`, [tA])).length, 0, "เงินของการจองนำเข้า");
+    eq((await q(`SELECT e.id FROM "TripMoneyEvent" e JOIN "TripBooking" b ON b.id = e."bookingId" WHERE b."tenantId" = $1 AND b.channel = 'IMPORT' AND NOT (b.id = ANY($2::text[]))`, [tA, [...PAID_BY_TEST]])).length, 0, "เงินของการจองนำเข้า (ไม่นับที่ข้อสอบรับเงินเอง · ORACLE-EDIT รอบตรวจซ้ำ c)");
     const clean = await q<{ id: string }>(`SELECT d.id FROM "TripDeparture" d WHERE d."tenantId" = $1 AND d.held = 0 AND d.reserved = 0 AND d."unitId" = ANY($2::text[])`, [tA, [U.pc, U.jA, U.jN, U.bcon, U.bres, U.bidc, U.bu3, U.bu4, U.bua, U.bu7, U.rwc, U.rwe, U.rwseq, U.r200, U.jT, U.tzla, U.tzki, U.rx1, U.rx2, U.rx3, U.rx6, U.rx7, U.rx8, U.rx9]]);
     const bad: string[] = []; for (const d of clean.filter((x) => !RAW_DEPS.has(x.id))) { const r = await dep(d.id); if (Number(r.sold) !== (await seatsLive(d.id))) bad.push(`${d.id}: sold ${r.sold} ≠ ${await seatsLive(d.id)}`); }
     eq(bad, [], "sold = Σ ที่นั่ง");
