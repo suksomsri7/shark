@@ -1483,7 +1483,8 @@ try {
     await st("R4-3", "[service] m3: อักขระควบคุม C1 (U+0085) / U+2028 / U+2029 ใน driverName · endPlace · place · note ⇒ INVALID_INPUT (ไม่ throw จากฐาน) · ไม่เขียน", async () => {
       const dep = D.S; const v = await curVer(dep); const s0 = await snap(dep); const bad: string[] = [];
       for (const ch of ["\u0085", "\u2028", "\u2029", "\u009f"]) for (const [w, run] of [["driverName", { resourceId: RS.van1, driverName: `พี่${ch}ชัย`, stops: [] }], ["endPlace", { resourceId: RS.van1, endPlace: `ท่า${ch}เรือ`, stops: [] }], ["place", { resourceId: RS.van1, stops: [stop(B.s1, "07:00", `ป่า${ch}ตอง`)] }], ["note", { resourceId: RS.van1, stops: [stop(B.s1, "07:00", "ป่าตอง", `ล็อบ${ch}บี้`)] }]] as const) {
-        const r = await save(dep, [run as RunIn], [], { ver: v });
+      // ORACLE-EDIT T1.4b (ผู้คุม): cast ผ่าน unknown เท่านั้น (TS2352 readonly tuple) ไม่เปลี่ยนค่าคาด
+        const r = await save(dep, [run as unknown as RunIn], [], { ver: v });
         if (!(r.ok === false && r.code === "INVALID_INPUT")) bad.push(`${w} U+${ch.charCodeAt(0).toString(16).padStart(4, "0")}: ${fmt(r).slice(0, 120)}`);
       }
       eq(bad, [], "ต้อง INVALID_INPUT"); eq(await snap(dep), s0, "ไม่เขียน");
