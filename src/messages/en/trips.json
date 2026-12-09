@@ -2392,7 +2392,9 @@
       "VEHICLE_NOT_IN_DEPARTURE": "This vehicle isn't on this trip",
       "NOTE_HAS_CONTACT": "The note contains a phone number or email — remove it and send again",
       "NOTE_TOO_LONG": "The note is longer than 500 characters",
-      "DRIVER_CANNOT_CHECKIN": "A driver link can't be used to check guests in"
+      "DRIVER_CANNOT_CHECKIN": "A driver link can't be used to check guests in",
+      "LINK_QUOTA": "This link has reached its limit — contact the shop",
+      "LIMITER_DOWN": "The rate limiter is temporarily unavailable — wait a moment and try again"
     },
     "reasons": {
       "WRONG_DEPARTURE": "This booking is for another trip",
@@ -2409,6 +2411,46 @@
       "BAD_EPOCH": "This device is out of date — reload the list",
       "NOT_HIGHER": "Already counted",
       "DEPARTURE_CLOSED": "The trip is closed — the shop will see this entry and fix it"
+    }
+  },
+  "close": {
+    "errors": {
+      "VALIDATION": "Some details are missing or in the wrong format — please try again",
+      "NOT_FOUND": "This trip or booking was not found in the selected unit",
+      "FORBIDDEN": "This account can't do this",
+      "STATE_CONFLICT": "This trip or booking can't be changed right now",
+      "IDEMPOTENCY_CONFLICT": "This request was already used with different details",
+      "BUSY": "The system is busy — please try again"
+    },
+    "reasons": {
+      "PLAN_CHANGED": "The trip changed after you opened the preview (a check-in, payment or booking change) — open the preview again and confirm",
+      "OPEN_REFUND": "There are open refund requests on this trip — settle them before closing",
+      "ALREADY_CLOSED": "This trip is already closed",
+      "BEFORE_START": "This trip hasn't departed yet — it can be closed after departure",
+      "BEFORE_END": "The trip hasn't ended and the guide's phone may still have check-ins waiting — tick to confirm closing early",
+      "CANCELLED": "This trip was cancelled and can't be closed",
+      "CONFIRM_NO_SHOW_REQUIRED": "Some bookings will be marked \"no-show\" — tick to confirm before closing",
+      "ALL_TRAVELLED_NOT_ALLOWED": "Check-ins were scanned on this trip, so \"everyone travelled\" can't be used",
+      "FIX_WINDOW_PASSED": "The time to fix a no-show has passed",
+      "NOT_CLOSED": "This trip isn't closed yet — use the trip's close button instead",
+      "NOT_NO_SHOW": "This booking isn't marked as a no-show",
+      "NOT_SOLD": "This booking isn't confirmed or paid, so it can't be closed",
+      "SNAPSHOT_INVALID": "This booking's price details can't be read — it was skipped; please check it",
+      "NOTES_HAVE_CONTACT": "The note contains a phone number or email — remove it and try again",
+      "PARTIAL_SCAN": "Not every booking was scanned — the shop must close this trip",
+      "OVERDUE": "Ended more than 72 hours ago and still not closed",
+      "UNSCANNED": "Ended and not closed yet",
+      "LATE_SALE": "Some bookings were sold or paid after the trip was closed — close them one by one",
+      "LATE_CHECKIN": "A check-in arrived after the trip was closed — check it and use \"fix no-show\" if the customer travelled",
+      "OWED_AFTER_TRAVEL": "A balance is still owed after travel — take payment from the booking page",
+      "PASS_THROUGH_TO_RETURN": "Pass-through fees (such as park fees) of no-show customers haven't been returned — check with the shop's accountant",
+      "NEEDS_REVIEW": "Closed, but a commission couldn't be worked out — please check it",
+      "COMMISSION_SHAPE": "The commission details don't match the booking — not worked out; please check it",
+      "CLAWBACK_SPLIT": "The clawed-back commission couldn't be split — not worked out; please check it",
+      "TRAVELLED": "Travelled",
+      "NO_SHOW": "No-show",
+      "SKIPPED": "Skipped (check)",
+      "UNTOUCHED": "Not finished (unchanged)"
     }
   }
 }
