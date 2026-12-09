@@ -655,6 +655,7 @@ const MODULE_SCOPES: Record<string, ScopeDescriptor> = {
   TripDepartureCancelOutcome: unit,
   TripUnit: unit,
   TripImportBatch: unit,
+  TripImportRow: unit, // TRIPS T1.10a ◂
   TripLinkStat: unit,
   TripPromoRedemption: unit, // มติผู้คุม 12 พ.ย. (T0.5)
   // ◂ TRIPS T0.1
@@ -694,6 +695,7 @@ const MODULE_SCOPES: Record<string, ScopeDescriptor> = {
   TripSupplierPayable: unit,
   TripPassengerLink: unit,
   // ◂ TRIPS A1.1
+  TripEmbedDomain: unit, // TRIPS W3.2a ▸ โดเมนฝังที่ยืนยันเจ้าของ ◂
 };
 
 const REGISTRY: Record<string, ScopeDescriptor> = { ...CORE_SCOPES, ...MODULE_SCOPES };

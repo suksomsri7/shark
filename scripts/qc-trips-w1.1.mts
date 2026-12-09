@@ -1784,11 +1784,16 @@ try {
   try {
     if (!setupErr) {
       embedNotYet = asRec(await S("setSettings")(U.oa, { tenantId: tA }, [{ key: "trips.public.embedDomains", scope: "UNIT", scopeId: uA, value: ["shop-a.example.com", "www.shop-a.example.com"] }], { ackLegalWarn: true })) ?? {};
+      // ORACLE-EDIT W3.2 (รอบตรวจซ้ำ W3.2a · มติ S9): แหล่งนโยบายฝัง = แถว TripEmbedDomain VERIFIED ⇒ โดเมนของหน่วย A ใส่เป็นแถวตาราง (ร้านชั่วคราว · ลบพร้อมร้าน)
+      //   แถวค่าตั้งเดิมย้ายไปไว้ที่หน่วย A2 ⇒ ยืนยันว่าแถวค่าตั้งเดิมไม่มีผล (A2 ต้อง 'none')
+      for (const h of ["shop-a.example.com", "www.shop-a.example.com"])
+        await pool.query(`INSERT INTO "TripEmbedDomain" (id, "tenantId", "unitId", host, token, status, method, "verifiedAt", "nextCheckAt", "failStreak", "createdById", "createdAt", "updatedAt") VALUES ($1, $2, $3, $4, $5, 'VERIFIED', 'TXT', NOW(), '2099-01-01', 0, 'qc', NOW(), NOW())`,
+          [`w11em_${Date.now().toString(36)}${randomBytes(3).toString("hex")}`, tA, uA, h, randomBytes(16).toString("base64url")]);
       embedRowId = `w11em_${Date.now().toString(36)}${randomBytes(3).toString("hex")}`;
-      await pool.query(`INSERT INTO "SettingValue" (id, "tenantId", key, scope, "scopeId", value, "updatedAt") VALUES ($1, $2, 'trips.public.embedDomains', 'UNIT', $3, $4::jsonb, NOW())`, [embedRowId, tA, uA, JSON.stringify(["shop-a.example.com", "www.shop-a.example.com"])]);
+      await pool.query(`INSERT INTO "SettingValue" (id, "tenantId", key, scope, "scopeId", value, "updatedAt") VALUES ($1, $2, 'trips.public.embedDomains', 'UNIT', $3, $4::jsonb, NOW())`, [embedRowId, tA, uA2, JSON.stringify(["shop-a2.example.com"])]);
     }
   } catch (e) { embedErr = errMsg(e); }
-  await st("EM-1", "หน่วยที่ตั้งโดเมน ⇒ frame-ancestors https://… ตามค่าตั้ง · หน่วยอื่นของร้านเดียวกัน/ร้านอื่น (ไม่ได้ตั้ง) ⇒ 'none' (ค่าตั้งไม่รั่วข้ามหน่วย/ร้าน)", async () => {
+  await st("EM-1", "หน่วยที่ตั้งโดเมน ⇒ frame-ancestors https://… ตามแถว VERIFIED (ORACLE-EDIT W3.2: ตาราง TripEmbedDomain) · หน่วยอื่นของร้านเดียวกัน (มีแค่แถวค่าตั้งเดิม)/ร้านอื่น ⇒ 'none' (ไม่รั่วข้ามหน่วย/ร้าน · ค่าตั้งเดิมไม่มีผล)", async () => {
     needDb(); ok(!embedErr, `ตั้งค่าตั้งไม่ได้: ${embedErr}`);
     const a = await call("bookFramePolicy", { tenantId: tA, unitId: uA }), a2 = await call("bookFramePolicy", { tenantId: tA, unitId: uA2 }), b = await call("bookFramePolicy", { tenantId: tB, unitId: uB });
     const NONE = { frameAncestors: "frame-ancestors 'none'", domains: [] };
