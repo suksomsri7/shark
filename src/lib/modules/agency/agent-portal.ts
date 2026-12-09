@@ -296,7 +296,7 @@ const bookOk = (holdId: string, c: AgentConfirmResult): PortalBookResult => ({
 });
 type BookIn = z.infer<typeof BOOK_IN>;
 /**
- * m1 (มติรอบ 3 ข้อ 3): ผลเดิมของคีย์ฟอร์ม — hold คีย์ pbh_<คีย์> ของบัญชีในขอบเขต + รอบเดียวกัน (departureId) + หน่วยที่บัญชียังรับ ·
+ * m1 (มติรอบ 3 ข้อ 3 · รอบ 4): ผลเดิมของคีย์ฟอร์ม — hold คีย์ pbh_<คีย์> ของบัญชีในขอบเขต + รอบเดียวกัน (departureId) · ไม่ตรวจหน่วยที่บัญชียังรับ (หน่วยถูกเอาออกภายหลังยังได้ผลเดิม) ·
  * แล้ว confirmReplayInScope (agent-book → agencyConfirmReplayOf · อ่านอย่างเดียว · ตะกร้า ag:<บัญชี>:pbc_<คีย์> · แฮชคำขอตรงทุกช่อง: holdId pax booker agentRef ยอดส่งร้าน) ⇒ ผล duplicated ·
  * ไม่พบ/แฮชต่าง/ยังไม่มีการจอง ⇒ null (ไปทางปกติ — ไม่คืนผลของคำขออื่น · ทางปกติตัดสินคีย์ชนตามเดิม)
  */
@@ -305,9 +305,7 @@ async function priorBookOf(s: PortalScope, i: BookIn, now: Date): Promise<Portal
   const key = t.idemKeyFor({ kind: "AGENT", agentAccountId: s.agentAccountId, agentUserId: s.agentUserId }, portalHoldKey(i.formKey));
   const h = (await tenantDb({ tenantId: s.tenantId }).$queryRaw<{ id: string; unitId: string }[]>`
     SELECT "id", "unitId" FROM "TripHold" WHERE "tenantId" = ${s.tenantId} AND "agentAccountId" = ${s.agentAccountId} AND "idempotencyKey" = ${key} AND "departureId" = ${i.departureId}`)[0];
-  if (!h) return null;
-  const acc = await accountOf(s);
-  if (!t.agentAccountAdmits({ status: "ACTIVE", unitIds: acc.unitIds }, h.unitId)) return null;
+  if (!h) return null; // มติผู้คุมรอบ 4 (M-6c): ไม่ใช้การรับหน่วย "ปัจจุบัน" ของบัญชีเป็นเงื่อนไขผลเดิม — การจองนี้เป็นของบัญชีอยู่แล้ว · ทางปกติยังผ่านด่านหน่วยของ slotIn
   const c = await confirmReplayInScope(s, h.unitId, {
     holdId: h.id, pax: i.pax, booker: i.booker, ...(i.agentRef ? { agentRef: i.agentRef } : {}), expectedRemitSatang: i.expectedRemitSatang, idempotencyKey: portalConfirmKey(i.formKey),
   }, { now });

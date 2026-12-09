@@ -166,7 +166,7 @@ export async function confirmAgentBookingInScope(scope: PortalScope, input: unkn
 }
 /**
  * มติรอบ 3 ข้อ 3 (m1) ▸ ผลเดิมของการยืนยันคีย์เดิม (อ่านอย่างเดียว · ไม่ถือ ไม่ยืนยัน ไม่ audit) — ตะกร้า ag:<บัญชีในขอบเขต>:<คีย์> + แฮชคำขอตรงทุกช่อง ⇒ ผล duplicated ·
- * ไม่มีตะกร้า/ยังไม่มีการจอง/แฮชต่าง/อินพุตเสีย ⇒ null (ผู้เรียกไปทางปกติ) · ผู้เรียก (agent-portal) ตรวจ hold ของบัญชี + รอบ + หน่วยก่อน
+ * ไม่มีตะกร้า/ยังไม่มีการจอง/แฮชต่าง/อินพุตเสีย ⇒ null (ผู้เรียกไปทางปกติ) · ผู้เรียก (agent-portal) ตรวจ hold ของบัญชี + รอบก่อน (ไม่ตรวจหน่วยปัจจุบัน · มติรอบ 4)
  */
 export async function confirmReplayInScope(scope: PortalScope, unitId: string, input: unknown, opts?: AgentBookOpts): Promise<AgentConfirmResult | null> {
   if (hasKey(input, "channel")) return null;
