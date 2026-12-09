@@ -113,7 +113,7 @@ const TESTID_PATTERNS = ["trips-product-item-", "trips-editor-tab-", "trips-opti
   "trips-departure-price-row-", "trips-extra-row-", "trips-extra-toggle-", "trips-pickup-row-", "trips-pickup-edit-", "trips-pickup-toggle-", "trips-pickup-up-", "trips-pickup-down-",
   "trips-content-edit-", "trips-settings-section-", "trips-settings-product-", "trips-settings-warning-"];
 const I18N_REQUIRED = [...PAGE_KEYS.map((k) => `nav.${k}`), "notYet.title", "notYet.body", "forbidden.title", "forbidden.body", "products.title", "products.add", "products.search", "products.empty", "settings.title"];
-const SECTION_KEYS = ["sell", "pay", "cancel", "pax", "tax", "line", "dive", "pdpa", "msg"];
+const SECTION_KEYS = ["sell", "pay", "cancel", "pax", "tax", "line", "dive", "pdpa", "msg", "import"]; // ORACLE-EDIT T1.10d: + หมวด "import" (นำเข้าจากไฟล์) ท้ายสุด — มติรอบ 7 ข้อ 2 (ใบ T1.10) ⇒ 10 หมวด
 const SETTING_KEY_RE = /["'`]trips\.(general|fx|sell|price|public|ops|supplier|pay|cash|cancel|pax|tax|giftcard|consumer|line|parkFee|dive|insurance|license|prospectus|marine|pdpa|waiver|msg)\.[A-Za-z]/;
 // ภาพ 16/README (ตัวเลข · ไม่ใช่ค่าตั้ง)
 const R = FX.PRODUCT_RACHA;
@@ -961,14 +961,14 @@ try {
 
   // ═══════════════ SET. จอค่าตั้ง (ภาพ 17) ═══════════════
   console.log("\n── SET: จอค่าตั้ง trips (ภาพ 17) ──");
-  await st("SET-1", "TRIPS_SETTINGS_SECTIONS: 9 หมวดตาม TRIPS-DEFAULTS §1.1–1.9 · ครอบทุกกลุ่มของทะเบียน trips ครั้งเดียว", () => {
+  await st("SET-1", "TRIPS_SETTINGS_SECTIONS: 10 หมวด (§1.1–1.9 + import มติ T1.10 รอบ 7) · ครอบทุกกลุ่มของทะเบียน trips ครั้งเดียว", () => {
     const secs = asArr(shared("TRIPS_SETTINGS_SECTIONS"));
     eq(secs.map((s) => s.key), SECTION_KEYS, "ลำดับ");
     const groups = secs.flatMap((s) => (Array.isArray(s.groups) ? (s.groups as string[]) : []));
-    // ORACLE-EDIT T1.10 (ผู้เขียนข้อสอบ T1.10a รอบตรวจซ้ำ): กลุ่ม "import" (trips.import.* ใบ T1.10a) ยังไม่มีหมวดบนจอค่าตั้ง — จอเป็นงานรอบ d (หนี้ T1.10d) ⇒ ยอมให้ขาดได้ · ถ้าใส่แล้วต้องอยู่หมวดเดียว
-    const reg = [...new Set(asArr(S("listDefs")("trips")).map((d) => String(d.group)))].filter((g) => g !== "import").sort();
-    eq([...groups].filter((g) => g !== "import").sort(), reg, "กลุ่ม");
-    ok(groups.filter((g) => g === "import").length <= 1, "กลุ่ม import อยู่หลายหมวด");
+    // ORACLE-EDIT T1.10d: มติรอบ 7 ข้อ 2 เพิ่มหมวด import แล้ว ⇒ เลิกผ่อน (เดิมยอมให้กลุ่ม import ขาด) · ทุกกลุ่มของทะเบียนต้องครบรวม import · หมวด import ถือกลุ่ม import กลุ่มเดียว
+    const reg = [...new Set(asArr(S("listDefs")("trips")).map((d) => String(d.group)))].sort();
+    eq([...groups].sort(), reg, "กลุ่ม");
+    eq(secs.find((s) => s.key === "import")?.groups, ["import"], "หมวด import");
     eq(new Set(groups).size, groups.length, "ไม่ซ้ำ");
   });
   let UV: Rec | null = null;
