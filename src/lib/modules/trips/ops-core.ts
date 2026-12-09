@@ -80,7 +80,14 @@ export const checkinEventSchema = z
 export type CheckinEventInput = z.output<typeof checkinEventSchema>;
 export const checkinEventsSchema = z.array(checkinEventSchema).min(1).max(CHECKIN_EVENTS_MAX);
 export const recordCheckinInput = z.strictObject({ departureId: ID, events: checkinEventsSchema });
-export const crewCheckinInput = z.strictObject({ events: checkinEventsSchema });
+/** MJ-3 (ข) มติรอบ 5: ทางลิงก์ ≤ 50 เหตุการณ์ต่อคำขอ (คิวในเครื่องส่งหลายก้อนได้) · ทางพนักงานคง 200 */
+export const CREW_CHECKIN_EVENTS_MAX = 50;
+export const crewCheckinInput = z.strictObject({ events: z.array(checkinEventSchema).min(1).max(CREW_CHECKIN_EVENTS_MAX) });
+/** MJ-3 (ก) เพดานสะสมต่อลิงก์: เหตุการณ์ ≤ max(500, 10 × ที่นั่งของรอบ) · บันทึกไกด์ ≤ 20 แถว — เกิน ⇒ RATE_LIMITED reason LINK_QUOTA */
+export const CREW_LINK_EVENTS_FLOOR = 500;
+export const CREW_LINK_EVENTS_PER_SEAT = 10;
+export const CREW_LINK_REPORTS_MAX = 20;
+export const crewLinkEventCap = (seats: number): number => Math.max(CREW_LINK_EVENTS_FLOOR, CREW_LINK_EVENTS_PER_SEAT * Math.max(0, Math.trunc(seats)));
 export const undoCheckinInput = z.strictObject({
   bookingId: ID,
   paxCount: z.number().int().min(0).max(999),
@@ -108,6 +115,13 @@ export function cleanReportText(v: string | undefined): string | null | undefine
   if (!t) return null;
   return [...t].length <= CREW_REPORT_TEXT_MAX ? t : undefined;
 }
+
+/** NT-6: ข้อความบันทึกยาวเกินเพดานของ zod ⇒ reason NOTE_TOO_LONG (เหมือนเกิน 500 หลังทำความสะอาด) */
+export function reportTooLong(e: z.ZodError): boolean {
+  return e.issues.some((i) => i.code === "too_big" && (i.path[0] === "incident" || i.path[0] === "equipment"));
+}
+/** MN-8: เลขไทย (๐–๙) ⇒ เลขอารบิก ก่อนตรวจเบอร์/อีเมล — ตัวกรองเป็นตัวช่วย ไม่ใช่การรับประกัน (จอแสดงเป็นข้อความธรรมดาเท่านั้น) */
+export const thaiDigitsToArabic = (s: string): string => s.replace(/[๐-๙]/g, (d) => String(d.charCodeAt(0) - 0x0e50));
 
 /** ปัญหารูปคำขอ ⇒ รายชื่อช่อง (ไม่สะท้อนค่า) */
 export function fieldsOf(e: z.ZodError): string[] {
@@ -161,11 +175,18 @@ export function unpaidOf(b: { status: string; collectMode: string; grossSatang: 
   return b.grossSatang - b.discountSatang - b.agentDiscountSatang - b.paidSatang > 0;
 }
 
-/** ชื่อผู้จองแบบย่อที่เซิร์ฟเวอร์ (มติรอบ 2 ข้อ ง): คำแรก + อักษรแรกของคำที่สอง + "." · ไม่มีชื่อ ⇒ null */
+/** คำนำหน้าชื่อที่ตัดทิ้งก่อนย่อ (MN-9) */
+const NAME_TITLES: ReadonlySet<string> = new Set(["นาย", "นาง", "นางสาว", "น.ส.", "ด.ช.", "ด.ญ.", "เด็กชาย", "เด็กหญิง", "mr", "mr.", "mrs", "mrs.", "ms", "ms.", "miss", "dr", "dr."]);
+/**
+ * ชื่อผู้จองแบบย่อที่เซิร์ฟเวอร์ (มติรอบ 2 ข้อ ง · MN-9): ตัดคำนำหน้า → คำแรก + อักษรแรกของคำที่สอง + "." ·
+ * มีคำที่มีตัวเลข ≥ 3 ตัว หรือมี "@" (เบอร์/อีเมลในช่องชื่อ) ⇒ null · ไม่มีชื่อ ⇒ null
+ */
 export function shortNameOf(name: string | null | undefined): string | null {
   if (typeof name !== "string") return null;
   // eslint-disable-next-line no-control-regex
-  const parts = name.replace(/[\u0000-\u001f\u007f]/g, " ").trim().split(/\s+/).filter(Boolean);
+  const raw = name.replace(/[\u0000-\u001f\u007f]/g, " ").trim().split(/\s+/).filter(Boolean);
+  if (raw.some((w) => w.includes("@") || (thaiDigitsToArabic(w).match(/\d/g) ?? []).length >= 3)) return null;
+  const parts = raw.filter((w, i) => !(i < raw.length - 1 && NAME_TITLES.has(w.toLowerCase())));
   const first = parts[0];
   if (!first) return null;
   const head = [...first].slice(0, 40).join("");

@@ -541,7 +541,7 @@ model TripMoneyEvent {
   vatSatang           Int
   passThroughSatang   Int
   dueId               String?
-  tender              String // CASH | PROMPTPAY | TRANSFER | CARD | AGENCY
+  tender              String // CASH | PROMPTPAY | TRANSFER | CARD | AGENCY | NONE (TRIPS T1.5 ▸ แถวรับรู้รายได้เท่านั้น · SQL มือ: TripMoneyEvent_tender_none_check ◂)
   accountDocId        String?
   accountEntryId      String?
   postingStatus       String // POSTED | UNPOSTED | FAILED_NEEDS_ACTION

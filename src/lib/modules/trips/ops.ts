@@ -29,7 +29,9 @@ import {
   fieldsOf,
   opsFail,
   recordCheckinInput,
+  reportTooLong,
   shortNameOf,
+  thaiDigitsToArabic,
   staffCrewReportInput,
   statusBlockOf,
   undoCheckinInput,
@@ -91,7 +93,7 @@ export async function opsStaffGate(ctx: unknown, anyOf: readonly string[]): Prom
 }
 /** หน่วยของร้าน (ทางลิงก์ทีมงาน — ผู้เรียกตรวจลิงก์แล้ว) */
 export async function opsUnitOf(tenantId: string, unitId: string): Promise<OpsUnit | null> {
-  const u = await tenantDb({ tenantId }).businessUnit.findFirst({ where: { id: unitId, tenantId, type: "TRIPS" }, select: { id: true, settings: true } });
+  const u = await tenantDb({ tenantId }).businessUnit.findFirst({ where: { id: unitId, tenantId, type: "TRIPS", status: "ACTIVE" } /* MN-5 ▸ หน่วยที่ปิดใช้ ⇒ ลิงก์ใช้ไม่ได้ ◂ */, select: { id: true, settings: true } });
   return u ? { tenantId, unitId: u.id, tz: normalizeTimezone(isRec(u.settings) ? u.settings.timezone : null) } : null;
 }
 export const opsClient = (u: { tenantId: string; unitId: string }) => tenantDb({ tenantId: u.tenantId, unitId: u.unitId }) as unknown as Tx;
@@ -279,7 +281,7 @@ export async function recordCheckinCore(
           result: "DUPLICATE",
           ...(orig ? { originalResult: orig.result } : {}),
           ...(orig?.bookingId ? { bookingId: orig.bookingId } : {}),
-          ...(ob ? { checkedInPax: ob.checkedInPax, checkinEpoch: ob.checkinEpoch, unpaid: unpaidOf(ob) } : {}),
+          ...(ob ? { checkedInPax: Math.min(ob.checkedInPax, seats.get(ob.id) ?? ob.checkedInPax), checkinEpoch: ob.checkinEpoch, unpaid: unpaidOf(ob) } : {}), // MN-2 ▸ ค่าที่ส่งออกไม่เกินที่นั่ง ◂
         });
         continue;
       }
@@ -289,7 +291,7 @@ export async function recordCheckinCore(
           if (!b.checkinAt && !firstAt.has(b.id)) firstAt.set(b.id, now);
           changed.add(b.id);
         }
-        item.checkedInPax = b.checkedInPax;
+        item.checkedInPax = Math.min(b.checkedInPax, seats.get(b.id) ?? b.checkedInPax); // MN-2 ▸ ค่าที่ส่งออกไม่เกินที่นั่ง (ฐานเก็บค่าเดิม) ◂
         item.checkinEpoch = b.checkinEpoch;
         item.unpaid = unpaidOf(b);
       }
@@ -396,6 +398,8 @@ export type CheckinRosterVM = {
   /** D4: วันนี้ (เขตเวลาของหน่วย) ไม่ใช่วันเดินทางของรอบ ⇒ จอขึ้นแถบเตือน */
   otherDay: boolean;
   rows: CheckinRosterRow[];
+  /** MN-4: รายชื่อถึงเพดาน ROSTER_CAP แล้วถูกตัด (มีการจองที่ไม่อยู่ในรายชื่อ) */
+  truncated: boolean;
 };
 const titleOf = (v: unknown): { th: string; en: string | null } => {
   const r = isRec(v) ? v : {};
@@ -421,8 +425,10 @@ export async function buildCheckinRoster(u: OpsUnit, dep: OpsDeparture, now: Dat
     FROM "TripBooking" b
     WHERE b."tenantId" = ${u.tenantId} AND b."unitId" = ${u.unitId} AND b."departureId" = ${dep.id} AND b."status" = ANY(${OK_STATUS}::text[])
       AND NOT EXISTS (SELECT 1 FROM "TripRefundRequest" r WHERE r."tenantId" = b."tenantId" AND r."bookingId" = b."id" AND r."status" = ANY(${OPEN_REFUND}::text[]))
-    ORDER BY b."code", b."id" LIMIT ${ROSTER_CAP}`;
-  const rows = o.onlyBookingIds ? all.filter((r) => o.onlyBookingIds?.has(r.id)) : all;
+      ${o.onlyBookingIds ? Prisma.sql`AND b."id" = ANY(${[...o.onlyBookingIds]}::text[])` : Prisma.empty}
+    ORDER BY b."code", b."id" LIMIT ${ROSTER_CAP + 1}`; // MN-4 ▸ กรองคนขับก่อน LIMIT · อ่านเกิน 1 แถวเพื่อรู้ว่าถูกตัด ◂
+  const truncated = all.length > ROSTER_CAP;
+  const rows = truncated ? all.slice(0, ROSTER_CAP) : all;
   const ids = rows.map((r) => r.id);
   const [items, pax, pickups] = await Promise.all([
     ids.length
@@ -464,6 +470,7 @@ export async function buildCheckinRoster(u: OpsUnit, dep: OpsDeparture, now: Dat
     shopName: tenant?.name ?? "",
     offlineCheckin: settings["trips.ops.offlineCheckin"]?.value !== false,
     otherDay: today !== dep.localDate,
+    truncated,
     rows: rows.map((r) => {
       const types = itemsOf.get(r.id) ?? [];
       const seats = types.reduce((s, x) => s + x.qty, 0);
@@ -476,7 +483,7 @@ export async function buildCheckinRoster(u: OpsUnit, dep: OpsDeparture, now: Dat
         bookerShort: purged ? null : shortNameOf(typedBookerOf(r.typedBooker)?.name ?? (r.bookerPartyId ? (names.get(r.bookerPartyId) ?? null) : null)),
         seats,
         paxTypes: types,
-        checkedInPax: Number(r.checkedInPax),
+        checkedInPax: Math.min(Number(r.checkedInPax), seats), // MN-2 ◂
         checkinEpoch: Number(r.checkinEpoch),
         docsIncomplete: (p?.named ?? 0) < seats || (p?.pending ?? 0) > 0,
         unpaid: unpaidOf(r),
@@ -507,7 +514,8 @@ export function crewReportTexts(v: { incident?: string; equipment?: string }, lo
   const incident = cleanReportText(v.incident);
   const equipment = cleanReportText(v.equipment);
   if (incident === undefined || equipment === undefined) return opsFail("VALIDATION", { fields: [incident === undefined ? "incident" : "equipment"], reason: "NOTE_TOO_LONG" }, locale);
-  if ((incident && consentNoteHasPii(incident)) || (equipment && consentNoteHasPii(equipment))) return opsFail("VALIDATION", { fields: [incident && consentNoteHasPii(incident) ? "incident" : "equipment"], reason: "NOTE_HAS_CONTACT" }, locale);
+  const pii = (t: string | null) => t !== null && consentNoteHasPii(thaiDigitsToArabic(t)); // MN-8 ▸ เลขไทยนับเป็นตัวเลข ◂
+  if (pii(incident) || pii(equipment)) return opsFail("VALIDATION", { fields: [pii(incident) ? "incident" : "equipment"], reason: "NOTE_HAS_CONTACT" }, locale);
   return { incident, equipment };
 }
 /** เขียนบันทึก 1 แถว (ต่อท้าย · ส่งซ้ำ = แถวใหม่) · ตัวเลขมา/ไม่มาคิดจากการจองที่เช็กอินได้ ณ ตอนนี้ */
@@ -521,8 +529,8 @@ export async function insertCrewReport(u: OpsUnit, dep: OpsDeparture, actor: Che
         FROM "TripBooking" b
         WHERE b."tenantId" = ${u.tenantId} AND b."unitId" = ${u.unitId} AND b."departureId" = ${dep.id} AND b."status" = ANY(${OK_STATUS}::text[])
           AND NOT EXISTS (SELECT 1 FROM "TripRefundRequest" r WHERE r."tenantId" = b."tenantId" AND r."bookingId" = b."id" AND r."status" = ANY(${OPEN_REFUND}::text[])))
-      SELECT count(*) FILTER (WHERE "checkedInPax" > 0)::int AS "inB", count(*) FILTER (WHERE "checkedInPax" = 0)::int AS "outB",
-             COALESCE(sum("checkedInPax"), 0)::int AS "inPax", COALESCE(sum("seats"), 0)::int AS "expected" FROM b`
+      SELECT count(*) FILTER (WHERE least("checkedInPax", "seats") > 0)::int AS "inB", count(*) FILTER (WHERE least("checkedInPax", "seats") = 0)::int AS "outB",
+             COALESCE(sum(least("checkedInPax", "seats")), 0)::int AS "inPax", COALESCE(sum("seats"), 0)::int AS "expected" FROM b` /* MN-2 ▸ ไม่เกินที่นั่ง ◂ */
   )[0] ?? { inB: 0, outB: 0, inPax: 0, expected: 0 };
   const id = newId("cr");
   await db.$executeRaw`
@@ -535,7 +543,7 @@ export async function submitCrewReportStaff(ctx: unknown, input: unknown): Promi
   const g = await opsStaffGate(ctx, [P_CHECKIN]);
   if ("ok" in g) return g;
   const p = staffCrewReportInput.safeParse(input);
-  if (!p.success) return opsFail("VALIDATION", { fields: fieldsOf(p.error) }, g.locale);
+  if (!p.success) return opsFail("VALIDATION", { fields: fieldsOf(p.error), ...(reportTooLong(p.error) ? { reason: "NOTE_TOO_LONG" } : {}) }, g.locale);
   const t = crewReportTexts(p.data, g.locale);
   if ("ok" in t) return t;
   const dep = await readOpsDeparture(opsClient(g), g, p.data.departureId);
@@ -561,5 +569,25 @@ export async function latestCrewReport(ctx: unknown, input: unknown): Promise<{ 
     value: r
       ? { id: r.id, actorKind: r.actorKind, createdAt: r.createdAt.toISOString(), bookingsCheckedIn: r.bookingsCheckedIn, bookingsNotCheckedIn: r.bookingsNotCheckedIn, paxCheckedIn: r.paxCheckedIn, paxExpected: r.paxExpected, incident: r.incident, equipment: r.equipment }
       : null,
+  };
+}
+
+/** MJ-3 มติรอบ 5: บันทึกทุกแถวของรอบ (ใหม่ → เก่า · ≤ 200) สำหรับร้าน — บันทึกที่ผู้ถือลิงก์ส่งไม่กลบของคนอื่น · สิทธิ์เดียวกับ latestCrewReport */
+export async function listCrewReports(ctx: unknown, input: unknown): Promise<{ ok: true; value: { reports: (CrewReportView & { actorRef: string })[] } } | OpsFail> {
+  const g = await opsStaffGate(ctx, ["trips.departure.view", P_CHECKIN, "trips.trip.close"]);
+  if ("ok" in g) return g;
+  const p = departureRefInput.safeParse(input);
+  if (!p.success) return opsFail("VALIDATION", { fields: fieldsOf(p.error) }, g.locale);
+  const db = opsClient(g);
+  const dep = await readOpsDeparture(db, g, p.data.departureId);
+  if (!dep) return opsFail("NOT_FOUND", undefined, g.locale);
+  const rows = await db.$queryRaw<{ id: string; actorKind: "STAFF" | "CREW_LINK"; actorRef: string; bookingsCheckedIn: number; bookingsNotCheckedIn: number; paxCheckedIn: number; paxExpected: number; incident: string | null; equipment: string | null; createdAt: Date }[]>`
+    SELECT "id", "actorKind", "actorRef", "bookingsCheckedIn", "bookingsNotCheckedIn", "paxCheckedIn", "paxExpected", "incident", "equipment", "createdAt"
+    FROM "TripCrewReport" WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "departureId" = ${dep.id} ORDER BY "createdAt" DESC, "id" DESC LIMIT 200`;
+  return {
+    ok: true,
+    value: {
+      reports: rows.map((r) => ({ id: r.id, actorKind: r.actorKind, actorRef: r.actorRef, createdAt: r.createdAt.toISOString(), bookingsCheckedIn: r.bookingsCheckedIn, bookingsNotCheckedIn: r.bookingsNotCheckedIn, paxCheckedIn: r.paxCheckedIn, paxExpected: r.paxExpected, incident: r.incident, equipment: r.equipment })),
+    },
   };
 }

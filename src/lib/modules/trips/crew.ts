@@ -4,7 +4,9 @@
 //   ฝั่งลิงก์ (ผู้เรียก = platform/trips-crew.ts หลังตรวจโทเค็น/คุกกี้ + จำกัดอัตรา): crewLinkByToken · crewSessionOf · crewRoster · crewRecordCheckins · crewSubmitReport
 // 🔴 โทเค็นสุ่ม 32 ไบต์ (base64url) · ฐานเก็บ sha256 hex เท่านั้น · โทเค็นออกจากบริการครั้งเดียวตอนออก (ใน url fragment + token) · ไม่เข้า audit/log/outbox
 // 🔴 ทุกคำขอฝั่งลิงก์อ่านแถวลิงก์สด (เพิกถอน/หมดอายุมีผลทันที) · ผูกร้าน + รอบ + บทบาท ของแถว · DRIVER เห็นเฉพาะการจองบนรถของตัวเอง เช็กอินไม่ได้
-// 🔴 ผู้ถือลิงก์ไม่เห็น: เบอร์/อีเมล/เลขเอกสาร/สุขภาพ/ยอดเงิน/ช่องทาง/เอเจนซี่/วันที่ของการจองรอบอื่น · audit ของฝั่งลิงก์ = actorType SYSTEM + meta.crewLinkId (MINOR 12)
+// 🔴 ผู้ถือลิงก์ไม่เห็น: เบอร์/อีเมล/เลขเอกสาร/สุขภาพ/ยอดเงิน/ช่องทาง/เอเจนซี่/วันที่ของการจองรอบอื่น · คนขับเห็นแค่ ชื่อย่อ/จำนวน/จุดรับ+เวลา (MJ-2)
+// 🔴 audit ฝั่งลิงก์ (MINOR 12 · MN-1 มติรอบ 5): actorType SYSTEM · actorId null · targetId = crewLinkId · เฉพาะการแลกลิงก์และการส่งบันทึก (ไม่มีโทเค็น/ข้อความดิบ/IP)
+// 🔴 เพดานต่อลิงก์ (MJ-3): ≤ 50 เหตุการณ์/คำขอ · สะสม ≤ max(500, 10 × ที่นั่ง) · บันทึก ≤ 20 แถว — เกิน ⇒ RATE_LIMITED reason LINK_QUOTA
 // ─────────────────────────────────────────────────────────────
 import { createHash, randomBytes } from "node:crypto";
 import { Prisma } from "@prisma/client";
@@ -15,8 +17,10 @@ import {
   CREW_LINK_HOURS_DEFAULT,
   CREW_LINK_HOURS_KEY,
   CREW_TOKEN_RE,
+  CREW_LINK_REPORTS_MAX,
   crewCheckinInput,
   crewLinkDeadReason,
+  crewLinkEventCap,
   crewLinkExpiry,
   crewReportInput,
   crewUrlOf,
@@ -24,6 +28,7 @@ import {
   fieldsOf,
   issueCrewLinkInput,
   opsFail,
+  reportTooLong,
   revokeCrewLinkInput,
   type CrewLinkDeadReason,
   type CrewRole,
@@ -41,6 +46,7 @@ import {
   readOpsDeparture,
   recordCheckinCore,
   type CheckinBatchValue,
+  type CheckinRosterRow,
   type CheckinRosterVM,
   type CrewReportValue,
   type OpsDeparture,
@@ -188,7 +194,10 @@ export async function crewLinkByToken(tenantId: string, token: unknown, now: Dat
   const db = tenantDb({ tenantId }) as unknown as Tx;
   const row = (await db.$queryRaw<LinkRow[]>`SELECT ${LINK_COLS} FROM "TripCrewLink" WHERE "tokenHash" = ${sha256hex(token)} AND "tenantId" = ${tenantId} LIMIT 1`)[0];
   const s = await sessionOfRow(tenantId, row, now);
-  if (s.ok) await touch(s.session, now);
+  if (s.ok) {
+    await touch(s.session, now);
+    await linkAudit(s.session, "trips.crew_link.redeem", { departureId: s.session.departureId, role: s.session.role }); // MN-1 ◂
+  }
   return s;
 }
 /** ตรวจแถวลิงก์สดจาก id (คุกกี้ของ platform เซ็นแล้ว) — ทุกคำขอฝั่งลิงก์ผ่านที่นี่ (เพิกถอน/หมดอายุมีผลทันที) */
@@ -202,9 +211,18 @@ async function touch(s: CrewSession, now: Date): Promise<void> {
   const db = tenantDb({ tenantId: s.tenantId, unitId: s.unitId }) as unknown as Tx;
   await db.$executeRaw`UPDATE "TripCrewLink" SET "lastUsedAt" = ${now} WHERE "id" = ${s.linkId} AND "tenantId" = ${s.tenantId} AND "unitId" = ${s.unitId}`;
 }
+/** audit ฝั่งลิงก์ (MN-1): ไม่มีโทเค็น/ข้อความ/IP */
+async function linkAudit(s: CrewSession, action: string, after: Record<string, unknown>): Promise<void> {
+  const db = tenantDb({ tenantId: s.tenantId, unitId: s.unitId });
+  await db.auditLog.create({ data: { tenantId: s.tenantId, unitId: s.unitId, actorType: "SYSTEM", actorId: null, action, targetType: TARGET, targetId: s.linkId, after: { ...after, crewLinkId: s.linkId } as Prisma.InputJsonValue } });
+}
 const gone = (reason: CrewLinkDeadReason, locale: OpsLocale): OpsFail => opsFail(reason === "INVALID" ? "UNAUTHORIZED" : "LINK_GONE", { reason }, locale);
 
-export type CrewRosterVM = CheckinRosterVM & { role: CrewRole; link: { expiresAt: string } };
+/** MJ-2: แถวของลิงก์คนขับ — ชื่อย่อ · จำนวนคน · จุดรับ/เวลา เท่านั้น (ไม่มีรหัสการจอง/ป้ายค้างชำระ/ป้ายเอกสาร/สถานะเช็กอิน/digest) */
+export type DriverRosterRow = Pick<CheckinRosterRow, "bookingId" | "bookerShort" | "seats" | "paxTypes" | "pickup">;
+export type CrewRosterVM =
+  | (CheckinRosterVM & { role: "GUIDE"; link: { expiresAt: string } })
+  | (Omit<CheckinRosterVM, "rows"> & { role: "DRIVER"; link: { expiresAt: string }; rows: DriverRosterRow[] });
 /** รายชื่อของผู้ถือลิงก์ (มติรอบ 2 ข้อ ง + รอบ 3 D1): GUIDE = ทุกการจองที่เช็กอินได้ · DRIVER = เฉพาะการจองบนรถของตัวเอง */
 export async function crewRoster(tenantId: string, linkId: string, opts: { now: Date; locale?: OpsLocale }): Promise<{ ok: true; vm: CrewRosterVM } | OpsFail> {
   const L = opts.locale ?? "th";
@@ -218,7 +236,9 @@ export async function crewRoster(tenantId: string, linkId: string, opts: { now: 
     only = new Set(parseRunStops(run?.stops).map((x) => x.bookingId));
   }
   const vm = await buildCheckinRoster(s.unit, s.dep, opts.now, only ? { onlyBookingIds: only } : {});
-  return { ok: true, vm: { ...vm, role: s.session.role, link: { expiresAt: s.session.expiresAt.toISOString() } } };
+  const link = { expiresAt: s.session.expiresAt.toISOString() };
+  if (s.session.role === "DRIVER") return { ok: true, vm: { ...vm, role: "DRIVER", link, rows: vm.rows.map((r) => ({ bookingId: r.bookingId, bookerShort: r.bookerShort, seats: r.seats, paxTypes: r.paxTypes, pickup: r.pickup })) } };
+  return { ok: true, vm: { ...vm, role: "GUIDE", link } };
 }
 /**
  * เหตุการณ์เช็กอินจากผู้ถือลิงก์ (SN-6): รูปผิด/มี UNDO ⇒ VALIDATION ทั้งคำขอ · DRIVER ⇒ FORBIDDEN · การจองนอกรอบ ⇒ REJECTED NOT_THIS_TRIP ·
@@ -231,6 +251,15 @@ export async function crewRecordCheckins(tenantId: string, linkId: string, input
   const p = crewCheckinInput.safeParse(input);
   if (!p.success) return opsFail("VALIDATION", { fields: fieldsOf(p.error) }, L);
   if (s.session.role !== "GUIDE") return opsFail("FORBIDDEN", { reason: "DRIVER_CANNOT_CHECKIN" }, L);
+  // MJ-3 (ก) เพดานสะสมต่อลิงก์ (นับทุกแถว รวมที่ถูกปฏิเสธ · ดัชนี unique (tenantId, departureId, actorRef, eventKey))
+  const db = opsClient(s.unit);
+  const q = (
+    await db.$queryRaw<{ n: number; seats: number }[]>`
+      SELECT (SELECT count(*)::int FROM "TripCheckinEvent" WHERE "tenantId" = ${tenantId} AND "departureId" = ${s.dep.id} AND "actorRef" = ${s.session.linkId}) AS "n",
+        (SELECT COALESCE(sum(i."qty"), 0)::int FROM "TripBookingItem" i JOIN "TripBooking" b ON b."id" = i."bookingId" AND b."tenantId" = i."tenantId"
+          WHERE i."tenantId" = ${tenantId} AND b."departureId" = ${s.dep.id} AND i."active" = true AND i."kind" IN ('SEAT', 'BERTH', 'CABIN') AND b."status" IN ('CONFIRMED', 'PART_PAID', 'PAID')) AS "seats"`
+  )[0];
+  if (Number(q?.n ?? 0) + p.data.events.length > crewLinkEventCap(Number(q?.seats ?? 0))) return opsFail("RATE_LIMITED", { reason: "LINK_QUOTA" }, L);
   await touch(s.session, opts.now);
   const r = await recordCheckinCore(s.unit, s.dep, { kind: "CREW_LINK", crewLinkId: s.session.linkId }, "CREW", p.data.events, opts.now, L, opts.resolveQr);
   return "ok" in r ? r : { ok: true, value: r };
@@ -241,9 +270,14 @@ export async function crewSubmitReport(tenantId: string, linkId: string, input: 
   const s = await crewSessionOf(tenantId, linkId, opts.now);
   if (!s.ok) return gone(s.reason, L);
   const p = crewReportInput.safeParse(input);
-  if (!p.success) return opsFail("VALIDATION", { fields: fieldsOf(p.error) }, L);
+  if (!p.success) return opsFail("VALIDATION", { fields: fieldsOf(p.error), ...(reportTooLong(p.error) ? { reason: "NOTE_TOO_LONG" } : {}) }, L);
   const t = crewReportTexts(p.data, L);
   if ("ok" in t) return t;
+  const db = opsClient(s.unit);
+  const n = (await db.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS "n" FROM "TripCrewReport" WHERE "tenantId" = ${tenantId} AND "departureId" = ${s.dep.id} AND "actorRef" = ${s.session.linkId}`)[0]?.n ?? 0;
+  if (Number(n) >= CREW_LINK_REPORTS_MAX) return opsFail("RATE_LIMITED", { reason: "LINK_QUOTA" }, L); // MJ-3 ◂
   await touch(s.session, opts.now);
-  return { ok: true, value: await insertCrewReport(s.unit, s.dep, { kind: "CREW_LINK", crewLinkId: s.session.linkId }, t, opts.now) };
+  const value = await insertCrewReport(s.unit, s.dep, { kind: "CREW_LINK", crewLinkId: s.session.linkId }, t, opts.now);
+  await linkAudit(s.session, "trips.crew_report.submit", { departureId: s.dep.id, reportId: value.id, hasIncident: t.incident !== null, hasEquipment: t.equipment !== null }); // MN-1 ◂
+  return { ok: true, value };
 }
