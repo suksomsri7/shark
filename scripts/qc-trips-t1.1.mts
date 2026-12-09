@@ -88,7 +88,7 @@ const walk = (rel: string): string[] => {
 // ═══════════════ สเปก (ใบสั่ง T1.1) ═══════════════
 const APP = "src/app/app/u/[unitSlug]/trips";
 const PAGE_KEYS = ["products", "departures", "bookings", "agents", "channels", "settings"] as const;
-const STUB_KEYS = ["agents", "channels"] as const; // ORACLE-EDIT (ผู้คุม 13 พ.ย. · T1.3a): แท็บการจองเปิดจริง · เห็นเมื่อมี trips.booking.view · // ORACLE-EDIT (ผู้คุม 13 พ.ย.): departures เปิดจริงใน T1.2
+const STUB_KEYS = ["agents"] as const; // ORACLE-EDIT W3.2b (ผู้คุม): แท็บ channels เปิดจริง (จอ 06b) // ORACLE-EDIT (ผู้คุม 13 พ.ย. · T1.3a): แท็บการจองเปิดจริง · เห็นเมื่อมี trips.booking.view · // ORACLE-EDIT (ผู้คุม 13 พ.ย.): departures เปิดจริงใน T1.2
 const PAGES = [`${APP}/page.tsx`, ...PAGE_KEYS.map((k) => `${APP}/${k}/page.tsx`)];
 const MOD = "src/lib/modules/trips/";
 const OWN_MOD = ["pickup-core.ts", "pickup.ts", "pickup-actions.ts", "screens.ts", "trips-settings.ts", "screen-actions.ts"].map((f) => MOD + f);
@@ -703,9 +703,9 @@ try {
     const e = await navOf(SEED, DIVE_TRIPS_UNIT.id);
     eq(e.map((x) => x.key), [...PAGE_KEYS], "ลำดับ");
     eq(e.map((x) => x.href), PAGE_KEYS.map((k) => `/app/u/${DIVE_TRIPS_UNIT.slug}/trips/${k}`), "href");
-    eq(e.map((x) => x.available), [true, true, true, false, false, true], "available"); // ORACLE-EDIT (ผู้คุม 13 พ.ย. · T1.3a): แท็บการจองเปิดจริง · เห็นเมื่อมี trips.booking.view · // ORACLE-EDIT NAV-1 (ผู้คุม 13 พ.ย.): departures เปิดใน T1.2
+    eq(e.map((x) => x.available), [true, true, true, false, true, true], "available"); // ORACLE-EDIT W3.2b (ผู้คุม): channels available // ORACLE-EDIT (ผู้คุม 13 พ.ย. · T1.3a): แท็บการจองเปิดจริง · เห็นเมื่อมี trips.booking.view · // ORACLE-EDIT NAV-1 (ผู้คุม 13 พ.ย.): departures เปิดใน T1.2
     eq(e.map((x) => x.visible), [true, true, true, true, true, true], "visible (เจ้าของ)");
-    eq(e.filter((x) => !x.available).map((x) => x.wo), ["A1.2", "W1.1"], "wo"); // ORACLE-EDIT (ผู้คุม 13 พ.ย. · T1.3a): แท็บการจองเปิดจริง · เห็นเมื่อมี trips.booking.view
+    eq(e.filter((x) => !x.available).map((x) => x.wo), ["A1.2"], "wo"); // ORACLE-EDIT W3.2b (ผู้คุม): channels เปิดแล้ว ไม่อยู่ในรายการรอ // ORACLE-EDIT (ผู้คุม 13 พ.ย. · T1.3a): แท็บการจองเปิดจริง · เห็นเมื่อมี trips.booking.view
   });
   await st("NAV-2", "viewer (product.view): เห็น products/bookings/agents/channels · ไม่เห็น departures (ไม่มี departure.view) · ไม่เห็น settings", async () => {
     const e = await navOf(ctxOf("vw"), uA);

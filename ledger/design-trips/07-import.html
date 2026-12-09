@@ -1,0 +1,505 @@
+<!doctype html>
+<html lang="th"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>T1.10d นำเข้าจาก Excel — รายการ + นำเข้าการจอง 4 ขั้น</title>
+<style>
+/* ภาพร่าง T1.10d — จอนำเข้า Excel/CSV · โทเคนสีเดียวกับ src/app/globals.css (ไม่เพิ่มสีใหม่) */
+:root{
+  --ink:#0a0a0a; --ink2:#404040; --mut:#737373; --line:#e5e5e5; --sf:#fff; --sf2:#fafafa; --stage:#f4f5f7;
+  --acc:#1d4ed8; --acc-bg:#e9eefc; --dg:#b91c1c; --dg-bg:#fdeeee; --amb:#b45309; --amb-bg:#fdf6ec;
+  --grn:#15803d; --grn-bg:#eef7f0; --note:#fffaed; --note-line:#ecd9a4; --note-ink:#8a6414;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Noto Sans Thai','Sarabun',system-ui,sans-serif;color:var(--ink);background:var(--stage);font-size:14px;line-height:1.55;-webkit-font-smoothing:antialiased}
+.doc{padding:28px;display:flex;flex-direction:column;gap:36px;max-width:1440px;margin:0 auto}
+.doc-h h1{font-size:20px}
+.doc-h p{color:var(--ink2);font-size:13px;margin-top:4px}
+.scene-cap{font-size:13px;font-weight:700;color:var(--ink2);margin:0 0 8px 2px}
+.scene-cap span{font-weight:400;color:var(--mut)}
+.scene{background:var(--sf);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.shell-top{display:flex;align-items:center;gap:10px;height:52px;padding:0 20px;border-bottom:1px solid var(--line);color:var(--mut);font-size:13px}
+.shell-top b{color:var(--ink);font-size:14px}
+.shell-top .host{margin-left:auto;font-size:12px}
+.body{padding:20px 24px 28px;display:flex;flex-direction:column;gap:18px}
+/* แถบแท็บของโมดูลทัวร์ (TripsNav) */
+.tnav{display:flex;flex-wrap:wrap;align-items:center;gap:4px;border-bottom:1px solid var(--line);padding-bottom:8px}
+.tnav .unit{display:inline-flex;align-items:center;gap:8px;font-weight:700;margin-right:8px;min-height:44px}
+.tnav .ini{width:32px;height:32px;border-radius:8px;background:var(--ink);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:13px}
+.tnav a{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:8px;color:var(--ink2);text-decoration:none;white-space:nowrap}
+.tnav a.on{background:var(--sf2);font-weight:700;color:var(--ink)}
+.tnav a .soon{margin-left:6px;border:1px dashed var(--line);border-radius:6px;padding:0 6px;font-size:12px;color:var(--mut)}
+/* หัวหน้า */
+.ph{display:flex;flex-wrap:wrap;align-items:flex-start;gap:12px}
+.ph .t{flex:1 1 320px;min-width:0}
+.ph h2{font-size:22px;line-height:1.3}
+.ph p{color:var(--ink2);margin-top:2px}
+.back{font-size:13px;color:var(--acc);text-decoration:none;display:inline-block;margin-bottom:4px}
+/* ปุ่ม */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--sf);color:var(--ink);font:inherit;font-size:14px;white-space:nowrap;text-decoration:none}
+.btn.pri{background:var(--ink);border-color:var(--ink);color:#fff;font-weight:700}
+.btn.dg{border-color:var(--dg);color:var(--dg)}
+.btn.dgp{background:var(--dg);border-color:var(--dg);color:#fff;font-weight:700}
+.btn[disabled],.btn.dis{background:var(--sf2);border-color:var(--line);color:var(--mut);font-weight:400}
+.btn.sm{min-height:36px;padding:0 12px;font-size:13px}
+.lnk{color:var(--acc);text-decoration:none}
+.btns{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+/* ขั้นตอน */
+.steps{display:flex;gap:6px;list-style:none;counter-reset:s;flex-wrap:wrap}
+.steps li{flex:1 1 0;min-width:0;display:flex;align-items:center;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;color:var(--mut);font-size:13px}
+.steps li::before{counter-increment:s;content:counter(s);flex:none;width:24px;height:24px;border-radius:50%;border:1px solid var(--line);display:inline-flex;align-items:center;justify-content:center;font-size:12px}
+.steps li.done{color:var(--ink2)}
+.steps li.done::before{content:"✓";background:var(--sf2)}
+.steps li.on{border-color:var(--ink);color:var(--ink);font-weight:700}
+.steps li.on::before{background:var(--ink);color:#fff;border-color:var(--ink)}
+/* การ์ด/กล่อง */
+.card{border:1px solid var(--line);border-radius:12px;padding:16px;background:var(--sf)}
+.card h3{font-size:16px;margin-bottom:6px}
+.card h4{font-size:14px;margin-bottom:4px}
+.mut{color:var(--mut)} .ink2{color:var(--ink2)} .sm{font-size:13px} .xs{font-size:12px} .b{font-weight:700}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.side{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;align-items:start}
+/* ป้ายแจ้ง */
+.note{border:1px solid var(--line);border-left:4px solid var(--ink2);border-radius:10px;padding:12px 14px;background:var(--sf2);font-size:13.5px}
+.note b{display:block;font-size:14px;margin-bottom:2px}
+.note.money{border-color:var(--note-line);border-left-color:var(--note-ink);background:var(--note);color:var(--ink)}
+.note.money b{color:var(--note-ink)}
+.note.err{border-color:#f3c9c9;border-left-color:var(--dg);background:var(--dg-bg)}
+.note.err b{color:var(--dg)}
+.note.warn{border-color:#efd7b5;border-left-color:var(--amb);background:var(--amb-bg)}
+.note.ok{border-color:#c8e3cf;border-left-color:var(--grn);background:var(--grn-bg)}
+.note.info{border-left-color:var(--acc);background:var(--acc-bg);border-color:#cfd9f6}
+.notes{display:flex;flex-direction:column;gap:8px}
+/* ป้ายสถานะ (แยกด้วยรูปทรง+คำ ไม่ใช้สีอย่างเดียว) */
+.pill{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:1px 10px;font-size:12.5px;border:1px solid var(--line);white-space:nowrap;line-height:22px}
+.pill.ok{background:var(--grn-bg);border-color:#c8e3cf;color:var(--grn)}
+.pill.warn{background:var(--amb-bg);border-color:#efd7b5;color:var(--amb)}
+.pill.fix{background:var(--dg-bg);border-color:#f3c9c9;color:var(--dg);font-weight:700}
+.pill.run{border-style:dashed;color:var(--acc);border-color:var(--acc)}
+.pill.draft{border-style:dashed;color:var(--mut)}
+.pill.undone{background:var(--sf2);color:var(--ink2);text-decoration:line-through}
+.pill.solid{background:var(--ink);color:#fff;border-color:var(--ink)}
+/* ตาราง → การ์ดบนจอเล็ก */
+table.t{width:100%;border-collapse:collapse;font-size:13.5px}
+table.t th{text-align:left;font-weight:700;color:var(--ink2);font-size:12.5px;padding:8px 10px;border-bottom:1px solid var(--line);background:var(--sf2);white-space:nowrap}
+table.t td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top}
+table.t tr.fix td:first-child{box-shadow:inset 3px 0 0 var(--dg)}
+table.t tr.warn td:first-child{box-shadow:inset 3px 0 0 var(--amb)}
+table.t tr.skip td{color:var(--mut)}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.why{margin-top:3px;font-size:13px;color:var(--ink2)}
+.why.fix{color:var(--dg)} .why.warn{color:var(--amb)}
+.chk{display:flex;gap:8px;align-items:flex-start;font-size:13px;margin-top:6px}
+.chk .box{flex:none;width:20px;height:20px;border:1.5px solid var(--ink2);border-radius:4px;display:inline-flex;align-items:center;justify-content:center;font-size:13px;background:#fff;margin-top:1px}
+.chk .box.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.chk.big{font-size:14px;padding:12px;border:1.5px solid var(--ink);border-radius:10px;background:#fff}
+/* แบบฟอร์ม */
+.sel{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:40px;border:1px solid var(--line);border-radius:8px;padding:0 10px;background:#fff;font-size:13.5px;min-width:0}
+.sel::after{content:"▾";color:var(--mut)}
+.sel.req-miss{border-color:var(--dg);border-width:1.5px;color:var(--dg)}
+.sel.lock{background:var(--sf2);color:var(--mut)}
+.sel.lock::after{content:"🔒︎";font-size:11px}
+.inp{min-height:44px;border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:#fff;font-size:14px}
+.field label{display:block;font-size:13px;font-weight:700;margin-bottom:4px}
+.field .help{font-size:12.5px;color:var(--mut);margin-top:3px}
+/* อัปโหลด */
+.kinds{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.kind{border:1.5px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:2px;position:relative}
+.kind .k{font-weight:700}
+.kind .d{font-size:12.5px;color:var(--mut)}
+.kind.on{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)}
+.kind.on::after{content:"✓ เลือกแล้ว";position:absolute;top:10px;right:12px;font-size:12px;font-weight:700}
+.kind.off{border-style:dashed;color:var(--mut)}
+.kind .ord{font-size:12px;color:var(--ink2)}
+.drop{border:2px dashed var(--line);border-radius:14px;padding:28px 16px;text-align:center;background:var(--sf2);display:flex;flex-direction:column;align-items:center;gap:6px}
+.drop .big{font-size:16px;font-weight:700}
+.limits{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12.5px;color:var(--ink2);justify-content:center}
+.limits span::before{content:"• ";color:var(--mut)}
+/* สรุปผลตรวจ */
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.stat{border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+.stat .n{font-size:24px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.2}
+.stat .l{font-size:12.5px;color:var(--ink2)}
+.stat.fix{border-color:#f3c9c9;background:var(--dg-bg)} .stat.fix .n{color:var(--dg)}
+.stat.warn{border-color:#efd7b5;background:var(--amb-bg)} .stat.warn .n{color:var(--amb)}
+.stat.ok{border-color:#c8e3cf;background:var(--grn-bg)} .stat.ok .n{color:var(--grn)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg span{padding:8px 14px;font-size:13px;min-height:40px;display:inline-flex;align-items:center;white-space:nowrap}
+.seg span.on{background:var(--ink);color:#fff;font-weight:700}
+.bar{height:10px;border-radius:99px;background:var(--line);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--ink)}
+.sticky{position:relative;border-top:1px solid var(--line);padding-top:14px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+/* กล่องยืนยัน */
+.dlg-wrap{background:rgba(10,10,10,.35);padding:28px;display:flex;justify-content:center}
+.dlg{background:#fff;border-radius:14px;max-width:560px;width:100%;padding:20px;display:flex;flex-direction:column;gap:12px;box-shadow:0 10px 30px rgba(0,0,0,.18)}
+.dlg h3{font-size:18px}
+ul.list{padding-left:18px;font-size:13.5px;display:flex;flex-direction:column;gap:3px}
+.ann{font-size:12px;color:var(--acc);border:1px dashed var(--acc);border-radius:8px;padding:6px 10px;background:#fff}
+.ann code{font-size:11.5px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.sp{flex:1}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:13px}
+.kv dt{color:var(--mut)}
+.mobile-only{display:none}
+
+/* ══ จอเล็ก (390) ══ */
+@media (max-width:640px){
+  .doc{padding:12px;gap:26px}
+  .body{padding:14px 12px 20px;gap:14px}
+  .shell-top{padding:0 12px}
+  .shell-top .host{display:none}
+  .tnav{flex-wrap:wrap}
+  .tnav a{padding:0 10px}
+  .tnav .hide-m{display:none}
+  .ph h2{font-size:19px}
+  .ph .btns{width:100%}
+  .ph .btns .btn{flex:1 1 auto}
+  .grid2,.grid3,.side{grid-template-columns:minmax(0,1fr)}
+  .grid4,.stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kinds{grid-template-columns:minmax(0,1fr)}
+  .steps li{padding:8px 6px;font-size:0;justify-content:center;gap:0}
+  .steps li.on{font-size:12.5px;flex:3 1 0;gap:6px;justify-content:flex-start}
+  .steps li::before{font-size:12px}
+  table.t thead{display:none}
+  table.t,table.t tbody,table.t tr,table.t td{display:block;width:100%}
+  table.t tr{border:1px solid var(--line);border-radius:12px;margin-bottom:10px;padding:8px 12px;background:#fff}
+  table.t tr.fix{border-left:4px solid var(--dg)} table.t tr.warn{border-left:4px solid var(--amb)}
+  table.t tr.fix td:first-child,table.t tr.warn td:first-child{box-shadow:none}
+  table.t td{border:0;padding:3px 0}
+  table.t td[data-l]::before{content:attr(data-l);display:block;font-size:11.5px;color:var(--mut)}
+  table.t td.num{text-align:left}
+  .dlg-wrap{padding:10px}
+  .dlg{padding:16px}
+  .btn{white-space:normal;text-align:center}
+  .sticky .btns{width:100%}
+  .sticky .btns .btn{flex:1 1 100%}
+  .mobile-only{display:block}
+  .desk-only{display:none}
+}
+@media (max-width:640px){
+  table.t td[data-l]::before{display:inline;margin-right:6px}
+  table.t td.nl::before{display:none}
+  table.t td.il{display:inline-block;width:auto;margin-right:14px;vertical-align:middle}
+  table.t td:not([data-l]){padding-top:6px}
+}
+.side.set{grid-template-columns:240px minmax(0,1fr)}
+@media (max-width:640px){ .side.set{grid-template-columns:minmax(0,1fr)} }
+</style></head>
+<body>
+<div class="doc">
+<div class="doc-h">
+  <h1>T1.10d · นำเข้าจาก Excel/CSV — ฉากหลัก</h1>
+  <p>ร้านตัวอย่าง อันดามันไดฟ์ · ดู ณ อ. 9 ธ.ค. 2569 · หน้าใหม่ <code>/app/u/[unitSlug]/trips/import</code> ใต้แถบทัวร์เดิม (ไม่มีแท็บใหม่ — เข้าจากปุ่ม "นำเข้าจาก Excel" ของหน้าสินค้า/รอบ/การจอง และรายการ "ทำต่อเมื่อพร้อม") · รอบ ส. 16 ม.ค. 2570 08:30 เกาะราชา รับ 24 ขายแล้ว 15 ⇒ ว่าง 9 · ราคาระบบ ผู้ใหญ่ ฿3,500 เด็ก ฿2,450 · เพดานราคาที่ต้องอนุมัติ 10 % (ต่ำกว่า ฿3,150)</p>
+</div>
+
+<!-- ═════════ ฉาก A · ประวัติการนำเข้า ═════════ -->
+<section>
+<div class="scene-cap">A · ประวัติการนำเข้า <span>— หน้าแรกของการนำเข้า · <code>listTripImports</code></span></div>
+<div class="scene" data-testid="trips-import">
+<div class="shell-top"><b>SHARK</b><span>· อันดามันไดฟ์</span><span class="host">app.example/app/u/andaman/trips/import</span></div>
+<div class="body">
+<nav class="tnav" data-testid="trips-nav"><span class="unit"><span class="ini">อด</span>อันดามันไดฟ์</span><a class="">สินค้า</a><a class=" hide-m">รอบเดินทาง</a><a class="">การจอง</a><a class=" hide-m">เอเจนซี่<span class="soon">เร็ว ๆ นี้</span></a><a class=" hide-m">ช่องทางขาย<span class="soon">เร็ว ๆ นี้</span></a><a class=" hide-m">ตั้งค่า</a></nav>
+<div class="ph">
+  <div class="t">
+    <h2>นำเข้าข้อมูลจาก Excel</h2>
+    <p>ย้ายสินค้า รอบเดินทาง และการจองล่วงหน้าที่มีอยู่ในไฟล์เข้าระบบ โดยไม่ต้องพิมพ์ใหม่ · ระบบตรวจให้ก่อนทุกครั้ง และย้อนทั้งไฟล์ได้ภายใน 7 วัน</p>
+  </div>
+  <div class="btns"><a class="btn pri" data-testid="trips-import-new">+ นำเข้าไฟล์ใหม่</a></div>
+</div>
+
+<div class="note info"><b>ลำดับที่แนะนำ: สินค้า → รอบเดินทาง → การจองล่วงหน้า</b>การจองต้องลงในรอบที่มีอยู่แล้ว และรอบต้องอยู่ในสินค้าที่มีอยู่แล้ว · ไฟล์ตัวอย่าง:
+  <a class="lnk" data-testid="trips-import-template-PRODUCTS">สินค้า</a> ·
+  <a class="lnk" data-testid="trips-import-template-DEPARTURES">รอบเดินทาง</a> ·
+  <a class="lnk" data-testid="trips-import-template-BOOKINGS">การจองล่วงหน้า</a> (.csv)</div>
+
+<table class="t" data-testid="trips-import-list">
+<thead><tr><th>ข้อมูล</th><th>ไฟล์</th><th>เมื่อ · โดย</th><th>สถานะ</th><th class="num">สร้าง</th><th class="num">ข้าม</th><th class="num">ไม่สำเร็จ</th><th>ย้อนทั้งไฟล์</th><th></th></tr></thead>
+<tbody>
+<tr data-testid="trips-import-row" data-status="APPLIED">
+  <td class="nl" data-l="ข้อมูล"><b>การจองล่วงหน้า</b></td>
+  <td class="nl" data-l="ไฟล์">การจองเดิม-ม.ค.2570.xlsx<div class="xs mut">12 แถว · ชีต "ม.ค."</div></td>
+  <td class="nl" data-l="เมื่อ · โดย">9 ธ.ค. 2569 10:42<div class="xs mut">มะลิ (เจ้าของ)</div></td>
+  <td class="nl" data-l="สถานะ"><span class="pill ok">✓ นำเข้าแล้ว</span></td>
+  <td class="num il" data-l="สร้าง">6</td><td class="num il" data-l="ข้าม">6</td><td class="num il" data-l="ไม่สำเร็จ">0</td>
+  <td data-l="ย้อนทั้งไฟล์">ได้ถึง 16 ธ.ค. 23:59<div class="xs mut">อีก 7 วัน</div></td>
+  <td><div class="btns"><a class="btn sm" data-testid="trips-import-open">ดูผล</a><a class="btn sm dg" data-testid="trips-import-undo">ย้อน</a></div></td>
+</tr>
+<tr data-testid="trips-import-row" data-status="DRAFT">
+  <td class="nl" data-l="ข้อมูล"><b>การจองล่วงหน้า</b></td>
+  <td class="nl" data-l="ไฟล์">การจอง-ก.พ.2570.xlsx<div class="xs mut">38 แถว</div></td>
+  <td class="nl" data-l="เมื่อ · โดย">9 ธ.ค. 2569 11:30<div class="xs mut">ต้น (พนักงาน)</div></td>
+  <td class="nl" data-l="สถานะ"><span class="pill draft">ยังไม่ยืนยัน</span><div class="xs mut">ลบเองถ้าไม่ทำต่อภายใน 16 ธ.ค.</div></td>
+  <td class="num il" data-l="สร้าง">–</td><td class="num il" data-l="ข้าม">–</td><td class="num il" data-l="ไม่สำเร็จ">–</td>
+  <td class="mut " data-l="ย้อนทั้งไฟล์">–</td>
+  <td><a class="btn sm" data-testid="trips-import-resume">ทำต่อ</a></td>
+</tr>
+<tr data-testid="trips-import-row" data-status="APPLIED">
+  <td class="nl" data-l="ข้อมูล"><b>รอบเดินทาง</b></td>
+  <td class="nl" data-l="ไฟล์">รอบ-ธค-มีค.csv<div class="xs mut">50 แถว</div></td>
+  <td class="nl" data-l="เมื่อ · โดย">8 ธ.ค. 2569 16:05<div class="xs mut">มะลิ (เจ้าของ)</div></td>
+  <td class="nl" data-l="สถานะ"><span class="pill ok">✓ นำเข้าแล้ว</span></td>
+  <td class="num il" data-l="สร้าง">48</td><td class="num il" data-l="ข้าม">2</td><td class="num il" data-l="ไม่สำเร็จ">0</td>
+  <td data-l="ย้อนทั้งไฟล์">ได้ถึง 15 ธ.ค. 23:59<div class="xs mut">มีการจองลงแล้ว — ย้อนไฟล์การจองก่อน</div></td>
+  <td><div class="btns"><a class="btn sm">ดูผล</a><a class="btn sm dg">ย้อน</a></div></td>
+</tr>
+<tr data-testid="trips-import-row" data-status="APPLIED">
+  <td class="nl" data-l="ข้อมูล"><b>สินค้า</b></td>
+  <td class="nl" data-l="ไฟล์">สินค้าทั้งหมด.xlsx<div class="xs mut">6 แถว</div></td>
+  <td class="nl" data-l="เมื่อ · โดย">8 ธ.ค. 2569 15:20<div class="xs mut">มะลิ (เจ้าของ)</div></td>
+  <td class="nl" data-l="สถานะ"><span class="pill ok">✓ นำเข้าแล้ว</span></td>
+  <td class="num il" data-l="สร้าง">4</td><td class="num il" data-l="ข้าม">2</td><td class="num il" data-l="ไม่สำเร็จ">0</td>
+  <td data-l="ย้อนทั้งไฟล์">ได้ถึง 15 ธ.ค. 23:59</td>
+  <td><div class="btns"><a class="btn sm">ดูผล</a><a class="btn sm dg">ย้อน</a></div></td>
+</tr>
+<tr class="skip" data-testid="trips-import-row" data-status="UNDONE">
+  <td class="nl" data-l="ข้อมูล"><b>สินค้า</b></td>
+  <td class="nl" data-l="ไฟล์">ทดลอง.csv<div class="xs">3 แถว</div></td>
+  <td class="nl" data-l="เมื่อ · โดย">2 ธ.ค. 2569 09:10<div class="xs">มะลิ (เจ้าของ)</div></td>
+  <td class="nl" data-l="สถานะ"><span class="pill undone">ย้อนแล้ว</span><div class="xs">3 ธ.ค. · "ราคาผิดทั้งไฟล์"</div></td>
+  <td class="num il" data-l="สร้าง">3</td><td class="num il" data-l="ข้าม">0</td><td class="num il" data-l="ไม่สำเร็จ">0</td>
+  <td data-l="ย้อนทั้งไฟล์">–</td>
+  <td><a class="btn sm">ดูผล</a></td>
+</tr>
+<tr data-testid="trips-import-row" data-status="APPLIED">
+  <td class="nl" data-l="ข้อมูล"><b>รอบเดินทาง</b></td>
+  <td class="nl" data-l="ไฟล์">รอบ-พย.csv<div class="xs mut">20 แถว</div></td>
+  <td class="nl" data-l="เมื่อ · โดย">20 พ.ย. 2569 14:00<div class="xs mut">มะลิ (เจ้าของ)</div></td>
+  <td class="nl" data-l="สถานะ"><span class="pill ok">✓ นำเข้าแล้ว</span></td>
+  <td class="num il" data-l="สร้าง">20</td><td class="num il" data-l="ข้าม">0</td><td class="num il" data-l="ไม่สำเร็จ">0</td>
+  <td class="mut " data-l="ย้อนทั้งไฟล์">หมดเวลาแล้ว (27 พ.ย.)</td>
+  <td><a class="btn sm">ดูผล</a></td>
+</tr>
+</tbody></table>
+<p class="xs mut">ไฟล์ต้นฉบับและข้อมูลที่อ่านจากไฟล์ (ชื่อ เบอร์ลูกค้า) ถูกลบอัตโนมัติ 30 วันหลังนำเข้า — ผลที่สร้างแล้วยังอยู่ · เปลี่ยนได้ที่ ตั้งค่า › นำเข้าจากไฟล์</p>
+</div></div>
+</section>
+
+<!-- ═════════ ฉาก B · ขั้น 1 เลือกข้อมูล + ไฟล์ ═════════ -->
+<section>
+<div class="scene-cap">B · ขั้น 1 เลือกข้อมูลและไฟล์ <span>— เลือก "การจองล่วงหน้า" · <code>uploadTripImport</code></span></div>
+<div class="scene" data-testid="trips-import-upload">
+<div class="shell-top"><b>SHARK</b><span>· อันดามันไดฟ์</span><span class="host">app.example/app/u/andaman/trips/import/new</span></div>
+<div class="body">
+<nav class="tnav" data-testid="trips-nav"><span class="unit"><span class="ini">อด</span>อันดามันไดฟ์</span><a class="">สินค้า</a><a class=" hide-m">รอบเดินทาง</a><a class="">การจอง</a><a class=" hide-m">เอเจนซี่<span class="soon">เร็ว ๆ นี้</span></a><a class=" hide-m">ช่องทางขาย<span class="soon">เร็ว ๆ นี้</span></a><a class=" hide-m">ตั้งค่า</a></nav>
+<div class="ph"><div class="t"><a class="back">← ประวัติการนำเข้า</a><h2>นำเข้าไฟล์ใหม่</h2></div></div>
+<ol class="steps" data-testid="trips-import-steps"><li class="on">เลือกไฟล์</li><li>บอกว่าคอลัมน์ไหนคืออะไร</li><li>ตรวจก่อนนำเข้า</li><li>นำเข้า</li></ol>
+
+<div>
+<h3 style="font-size:15px;margin-bottom:8px">ไฟล์นี้มีข้อมูลอะไร</h3>
+<div class="kinds" data-testid="trips-import-kind">
+  <div class="kind" data-testid="trips-import-kind-PRODUCTS"><span class="ord">ขั้นที่ 1</span><span class="k">สินค้า</span><span class="d">ชื่อทัวร์ ตัวเลือก ราคาผู้ใหญ่/เด็ก · สร้างเป็นแบบร่าง</span></div>
+  <div class="kind" data-testid="trips-import-kind-DEPARTURES"><span class="ord">ขั้นที่ 2</span><span class="k">รอบเดินทาง</span><span class="d">วัน เวลาออก จำนวนที่นั่ง ของสินค้าที่มีแล้ว</span></div>
+  <div class="kind on" data-testid="trips-import-kind-BOOKINGS"><span class="ord">ขั้นที่ 3</span><span class="k">การจองล่วงหน้า</span><span class="d">การจองที่ยังไม่ได้รับเงิน ลงในรอบที่มีแล้ว</span></div>
+  <div class="kind off" aria-disabled="true" data-testid="trips-import-kind-AGENTS"><span class="ord">&nbsp;</span><span class="k">เอเจนซี่และราคา</span><span class="d">เร็ว ๆ นี้</span></div>
+</div>
+</div>
+
+<div class="note money" data-testid="trips-import-money-note"><b>รุ่นนี้ไม่บันทึกเงินจากไฟล์</b>นำเข้าได้เฉพาะการจองที่ยังไม่รับเงิน · การจองที่รับมัดจำแล้วให้ลงหน้าร้านเอง (หน้า "การจอง" › จองหน้าร้าน)</div>
+
+<div class="drop" data-testid="trips-import-drop">
+  <span class="big">ลากไฟล์มาวางที่นี่</span>
+  <span class="sm ink2">หรือ</span>
+  <a class="btn" data-testid="trips-import-pick">เลือกไฟล์จากเครื่อง</a>
+  <div class="limits" data-testid="trips-import-limits"><span>ไฟล์ .xlsx หรือ .csv</span><span>ไม่เกิน 2 MB</span><span>การจองไม่เกิน 200 แถวต่อไฟล์</span><span>แถวแรกต้องเป็นหัวคอลัมน์</span></div>
+</div>
+
+<div class="grid2">
+  <div class="card"><h4>ใช้ Google Sheets?</h4><p class="sm ink2">เปิดชีต → ไฟล์ → ดาวน์โหลด → <b>Microsoft Excel (.xlsx)</b> แล้วนำไฟล์นั้นมาวางที่นี่ (ยังวางลิงก์ชีตไม่ได้)</p></div>
+  <div class="card"><h4>บันทึกจาก Excel แล้วภาษาไทยเพี้ยน?</h4><p class="sm ink2">บันทึกเป็น <b>.xlsx</b> หรือ <b>CSV UTF-8</b> (ไม่ใช่ CSV ธรรมดา) · <a class="lnk" data-testid="trips-import-template">ดาวน์โหลดไฟล์ตัวอย่างการจอง</a></p></div>
+</div>
+<p class="xs mut">ระบบไม่นำเข้าเลขพาสปอร์ต เลขบัตรประชาชน หรือข้อมูลสุขภาพ แม้มีในไฟล์ · ชื่อและเบอร์ลูกค้าใช้เพื่อสร้างการจองเท่านั้น</p>
+</div></div>
+</section>
+
+<!-- ═════════ ฉาก C · ขั้น 2 จับคู่คอลัมน์ ═════════ -->
+<section>
+<div class="scene-cap">C · ขั้น 2 บอกว่าคอลัมน์ไหนคืออะไร <span>— ระบบเดาให้แล้ว แก้ได้ทุกช่อง · ตัวอย่าง 3 แถวแรก (ปิดบังเบอร์) · <code>upload.proposal / samples · guessTripImport</code></span></div>
+<div class="scene" data-testid="trips-import-mapping">
+<div class="shell-top"><b>SHARK</b><span>· อันดามันไดฟ์</span><span class="host">app.example/app/u/andaman/trips/import/b_7f3k…</span></div>
+<div class="body">
+<nav class="tnav" data-testid="trips-nav"><span class="unit"><span class="ini">อด</span>อันดามันไดฟ์</span><a class="">สินค้า</a><a class=" hide-m">รอบเดินทาง</a><a class="">การจอง</a><a class=" hide-m">เอเจนซี่<span class="soon">เร็ว ๆ นี้</span></a><a class=" hide-m">ช่องทางขาย<span class="soon">เร็ว ๆ นี้</span></a><a class=" hide-m">ตั้งค่า</a></nav>
+<div class="ph"><div class="t"><a class="back">← ประวัติการนำเข้า</a><h2>การจองล่วงหน้า · การจองเดิม-ม.ค.2570.xlsx</h2><p class="sm">12 แถว · 13 คอลัมน์</p></div></div>
+<ol class="steps"><li class="done">เลือกไฟล์</li><li class="on">บอกว่าคอลัมน์ไหนคืออะไร</li><li>ตรวจก่อนนำเข้า</li><li>นำเข้า</li></ol>
+
+<div class="side">
+<div>
+<table class="t" data-testid="trips-import-map-table">
+<thead><tr><th>คอลัมน์ในไฟล์</th><th>ตัวอย่างจากไฟล์</th><th style="width:250px">ใช้เป็น</th></tr></thead>
+<tbody>
+<tr><td class="nl" data-l="คอลัมน์ในไฟล์"><b>ลูกค้า</b></td><td class="ink2 " data-l="ตัวอย่าง">สมชาย ใจดี · Jane Doe · วิชัย ทองดี</td><td class="nl" data-l="ใช้เป็น"><div class="sel" data-testid="trips-import-map-0">ชื่อผู้จอง *</div></td></tr>
+<tr><td class="nl" data-l="คอลัมน์ในไฟล์"><b>โทร</b></td><td class="ink2 " data-l="ตัวอย่าง">081-•••-5678 · +66 89-•••-0000 · 086-•••-4411</td><td class="nl" data-l="ใช้เป็น"><div class="sel">เบอร์โทร</div></td></tr>
+<tr><td class="nl" data-l="คอลัมน์ในไฟล์"><b>ทัวร์</b></td><td class="ink2 " data-l="ตัวอย่าง">เกาะราชา · เกาะราชา · เกาะราชา</td><td class="nl" data-l="ใช้เป็น"><div class="sel">สินค้า (ชื่อหรือรหัส) *</div></td></tr>
+<tr><td class="nl" data-l="คอลัมน์ในไฟล์"><b>แบบ</b></td><td class="ink2 " data-l="ตัวอย่าง">เต็มวัน · เต็มวัน · เต็มวัน</td><td class="nl" data-l="ใช้เป็น"><div class="sel">ตัวเลือก</div></td></tr>
+<tr><td class="nl" data-l="คอลัมน์ในไฟล์"><b>วันเดินทาง</b></td><td class="ink2 " data-l="ตัวอย่าง">16/01/2570 · 16 ม.ค. 2570 · 16/1/70</td><td class="nl" data-l="ใช้เป็น"><div class="sel">วันเดินทาง *</div></td></tr>
+<tr><td class="nl" data-l="คอลัมน์ในไฟล์"><b>เวลา</b></td><td class="ink2 " data-l="ตัวอย่าง">08:30 · 8.30 · 0830</td><td class="nl" data-l="ใช้เป็น"><div class="sel">เวลาออก *</div></td></tr>
+<tr><td class="nl" data-l="คอลัมน์ในไฟล์"><b>ผู้ใหญ่</b></td><td class="ink2 " data-l="ตัวอย่าง">2 · 4 · 3</td><td class="nl" data-l="ใช้เป็น"><div class="sel">ผู้ใหญ่ *</div></td></tr>
+<tr><td class="nl" data-l="คอลัมน์ในไฟล์"><b>เด็ก</b></td><td class="ink2 " data-l="ตัวอย่าง">1 · (ว่าง) · (ว่าง)</td><td class="nl" data-l="ใช้เป็น"><div class="sel">เด็ก</div></td></tr>
+<tr><td class="nl" data-l="คอลัมน์ในไฟล์"><b>ราคารวม</b></td><td class="ink2 " data-l="ตัวอย่าง">9,450 · 14,000 · 10,500</td><td class="nl" data-l="ใช้เป็น"><div class="sel">ราคารวม (ใช้ตรวจเท่านั้น)</div></td></tr>
+<tr><td class="nl" data-l="คอลัมน์ในไฟล์"><b>มัดจำ</b></td><td class="ink2 " data-l="ตัวอย่าง">0 · 0 · (ว่าง)</td><td class="nl" data-l="ใช้เป็น"><div class="sel">รับแล้ว</div></td></tr>
+<tr><td class="nl" data-l="คอลัมน์ในไฟล์"><b>เลขที่จอง</b></td><td class="ink2 " data-l="ตัวอย่าง">BK-0401 · BK-0402 · BK-0403</td><td class="nl" data-l="ใช้เป็น"><div class="sel">เลขที่จองเดิม</div></td></tr>
+<tr><td class="nl" data-l="คอลัมน์ในไฟล์"><b>สถานะชำระ</b></td><td class="ink2 " data-l="ตัวอย่าง">ค้าง · ค้าง · โอนแล้ว</td><td class="nl" data-l="ใช้เป็น"><div class="sel">ไม่นำเข้า</div><div class="why warn xs">ดูเป็นเรื่องเงิน — ถ้ามีแถวที่จ่ายแล้ว อย่านำเข้าแถวนั้น</div></td></tr>
+<tr><td class="nl" data-l="คอลัมน์ในไฟล์"><b>Passport No.</b></td><td class="mut " data-l="ตัวอย่าง">ระบบไม่แสดงและไม่นำเข้า</td><td class="nl" data-l="ใช้เป็น"><div class="sel lock" data-testid="trips-import-map-sensitive">ไม่นำเข้า (ข้อมูลอ่อนไหว)</div></td></tr>
+</tbody></table>
+<p class="xs mut">* = ต้องมี · ตัวเลือกในช่อง "ใช้เป็น" แต่ละอย่างใช้ได้คอลัมน์เดียว · เลือก "ไม่นำเข้า" ได้ทุกคอลัมน์</p>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:12px">
+  <div class="card" data-testid="trips-import-required">
+    <h4>ช่องที่ต้องมี</h4>
+    <ul class="list" style="list-style:none;padding:0">
+      <li>✓ สินค้า (ชื่อหรือรหัส)</li><li>✓ วันเดินทาง</li><li>✓ เวลาออก</li><li>✓ ชื่อผู้จอง</li><li>✓ ผู้ใหญ่</li>
+    </ul>
+  </div>
+  <div class="card">
+    <div class="field"><label>ชีตที่ใช้</label><div class="sel" data-testid="trips-import-sheet">ม.ค. (12 แถว)</div><div class="help">ไฟล์มี 2 ชีต · เปลี่ยนชีต = อ่านไฟล์ใหม่</div></div>
+    <div class="field" style="margin-top:10px"><label>วันที่ในไฟล์เขียนแบบ</label><div class="sel" data-testid="trips-import-dateformat">วัน/เดือน/ปี พ.ศ. (16/01/2570)</div><div class="help">ตัวเลือก: วัน/เดือน/ปี ค.ศ. · ปี-เดือน-วัน · ชื่อเดือน เช่น "16 ม.ค. 2570" อ่านได้เสมอ</div></div>
+    <div class="field" style="margin-top:10px"><label>ถ้าการจองนี้เคยนำเข้าแล้ว</label><div class="sel" data-testid="trips-import-onexisting">ข้ามแถวนั้น</div><div class="help">ดูจากเลขที่จองเดิม · อีกแบบ: "หยุด ให้ฉันแก้ไฟล์"</div></div>
+  </div>
+</div>
+</div>
+
+<div class="sticky"><span class="sm ink2">จับคู่ครบแล้ว — ขั้นต่อไประบบจะตรวจทุกแถว ยังไม่สร้างอะไร</span><div class="btns"><a class="btn">เลือกไฟล์อื่น</a><a class="btn pri" data-testid="trips-import-check">ตรวจก่อนนำเข้า →</a></div></div>
+</div></div>
+</section>
+
+<!-- ═════════ ฉาก D · ขั้น 3 ตรวจก่อนนำเข้า ═════════ -->
+<section>
+<div class="scene-cap">D · ขั้น 3 ตรวจก่อนนำเข้า <span>— ผลตรวจรายแถว ยังไม่สร้างอะไร · ติ๊ก/ข้ามแถวแล้วระบบตรวจใหม่ให้ · <code>previewTripImport</code></span></div>
+<div class="scene" data-testid="trips-import-preview">
+<div class="shell-top"><b>SHARK</b><span>· อันดามันไดฟ์</span><span class="host">app.example/app/u/andaman/trips/import/b_7f3k…</span></div>
+<div class="body">
+<nav class="tnav" data-testid="trips-nav"><span class="unit"><span class="ini">อด</span>อันดามันไดฟ์</span><a class="">สินค้า</a><a class=" hide-m">รอบเดินทาง</a><a class="">การจอง</a><a class=" hide-m">เอเจนซี่<span class="soon">เร็ว ๆ นี้</span></a><a class=" hide-m">ช่องทางขาย<span class="soon">เร็ว ๆ นี้</span></a><a class=" hide-m">ตั้งค่า</a></nav>
+<div class="ph"><div class="t"><a class="back">← ประวัติการนำเข้า</a><h2>การจองล่วงหน้า · การจองเดิม-ม.ค.2570.xlsx</h2></div></div>
+<ol class="steps"><li class="done">เลือกไฟล์</li><li class="done">บอกว่าคอลัมน์ไหนคืออะไร</li><li class="on">ตรวจก่อนนำเข้า</li><li>นำเข้า</li></ol>
+
+<div class="stats" data-testid="trips-import-summary">
+  <div class="stat ok"><div class="n">3</div><div class="l">พร้อมนำเข้า</div></div>
+  <div class="stat warn"><div class="n">3</div><div class="l">มีคำเตือน (นำเข้าได้)</div></div>
+  <div class="stat fix"><div class="n">5</div><div class="l">ต้องแก้ หรือเลือกข้าม</div></div>
+  <div class="stat"><div class="n">1</div><div class="l">ข้ามตามที่เลือก</div></div>
+</div>
+
+<div class="notes">
+  <div class="note money" data-testid="trips-import-money-note"><b>รุ่นนี้ไม่บันทึกเงินจากไฟล์</b>นำเข้าได้เฉพาะการจองที่ยังไม่รับเงิน · การจองที่รับมัดจำแล้วให้ลงหน้าร้านเอง · การจองที่นำเข้าจะขึ้นเป็น "ค้างรับเต็มจำนวน" แล้วเก็บเงินที่หน้าการจองตามปกติ</div>
+  <div class="note" data-testid="trips-import-reminder-note"><b>ลูกค้าที่นำเข้าจะได้รับข้อความเตือนก่อนเดินทางตามค่าร้าน</b>ระบบไม่ส่งข้อความยืนยันการจองหรือทวงเงินให้การจองที่นำเข้า · แต่ถ้าร้านเปิด "เตือน 1 วันก่อนเดินทาง" หรือมีกฎอัตโนมัติของร้าน (เช่น เมื่อมีการจองใหม่ / ค้างจ่ายเลยกำหนด) ลูกค้ากลุ่มนี้จะได้รับด้วย · <a class="lnk">ดูข้อความแจ้งเตือน</a></div>
+  <div class="note" data-testid="trips-import-report-note"><b>ยอดรายงานตามวันจองจะขึ้นในวันนำเข้า</b>รายงานแบบ "นับตามวันจอง" จะเห็นการจองชุดนี้เป็นของวันที่ 9 ธ.ค. 2569 และนับในช่องทาง "อื่น ๆ" · รายงานตามวันเดินทางถูกต้องตามปกติ</div>
+</div>
+
+<div class="note warn" data-testid="trips-import-batch-issue-MONEY_COLUMN_UNMAPPED"><b>ไฟล์มีคอลัมน์ที่ดูเป็นเรื่องเงินแต่ไม่ได้ใช้: "สถานะชำระ"</b>ถ้าคอลัมน์นี้บอกว่าลูกค้าจ่ายแล้ว อย่านำเข้าแถวนั้น — กลับไปขั้น 2 แล้วเลือกเป็น "รับแล้ว" เพื่อให้ระบบตรวจให้</div>
+
+<label class="chk big" data-testid="trips-import-no-prior-payment"><span class="box"></span><span><b>ฉันยืนยันว่าทุกแถวที่จะนำเข้ายังไม่ได้รับเงินเลย</b> (ไม่มีมัดจำ ไม่มีโอน) — ต้องติ๊กก่อนนำเข้า</span></label>
+
+<div class="row">
+  <div class="seg" data-testid="trips-import-filter"><span>ทั้งหมด 12</span><span class="on">มีปัญหา 8</span><span>ต้องแก้ 5</span></div>
+  <span class="sp"></span>
+  <a class="btn sm" data-testid="trips-import-issues-csv">ดาวน์โหลดรายการแถวที่มีปัญหา (.csv)</a>
+</div>
+
+<table class="t" data-testid="trips-import-preview-rows">
+<thead><tr><th>แถว</th><th>การจองในไฟล์</th><th>ระบบจะทำ</th><th>ผลตรวจ</th><th></th></tr></thead>
+<tbody>
+<tr class="fix" data-testid="trips-import-prow" data-row="4">
+  <td class="il" data-l="แถว">4</td>
+  <td class="nl" data-l="การจองในไฟล์"><b>วิชัย ทองดี</b><div class="sm ink2">เกาะราชา · เต็มวัน · ส. 16 ม.ค. 2570 08:30 · ผู้ใหญ่ 3</div></td>
+  <td class="il" data-l="ระบบจะทำ"><span class="pill fix">ต้องแก้</span></td>
+  <td class="nl" data-l="ผลตรวจ"><div class="why fix">ที่นั่งไม่พอ — รอบนี้เหลือ 2 ที่ หลังแถว 2–3 ของไฟล์นี้</div></td>
+  <td><a class="btn sm" data-testid="trips-import-skip-row">ข้ามแถวนี้</a></td>
+</tr>
+<tr class="fix" data-row="5">
+  <td class="il" data-l="แถว">5</td>
+  <td class="nl" data-l="การจองในไฟล์"><b>กมล ศรีสุข</b><div class="sm ink2">เกาะราชา · เต็มวัน · อา. 17 ม.ค. 2570 08:30 · ผู้ใหญ่ 2 · รับแล้ว ฿5,000</div></td>
+  <td class="il" data-l="ระบบจะทำ"><span class="pill fix">ต้องแก้</span></td>
+  <td class="nl" data-l="ผลตรวจ"><div class="why fix">รุ่นนี้ยังนำเข้าการจองที่รับเงินแล้วไม่ได้ — บันทึกหน้าร้านเอง</div></td>
+  <td><a class="btn sm">ข้ามแถวนี้</a></td>
+</tr>
+<tr class="fix" data-row="6">
+  <td class="il" data-l="แถว">6</td>
+  <td class="nl" data-l="การจองในไฟล์"><b>นภา รุ่งเรือง</b><div class="sm ink2">เกาะราชา · อา. 17 ม.ค. 2570 08:30 · ผู้ใหญ่ 2 · 089-•••-1122</div></td>
+  <td class="il" data-l="ระบบจะทำ"><span class="pill fix">ต้องแก้</span></td>
+  <td class="nl" data-l="ผลตรวจ"><div class="why fix">เบอร์นี้เป็นของลูกค้า น***ทร์ ในสมุดลูกค้า — แก้เบอร์ หรือติ๊กยืนยันว่าเป็นคนเดียวกัน (การจองจะผูกกับลูกค้าเดิม)</div>
+    <label class="chk" data-testid="trips-import-same-party"><span class="box"></span>เป็นคนเดียวกัน ผูกกับลูกค้าเดิม</label></td>
+  <td><a class="btn sm">ข้ามแถวนี้</a></td>
+</tr>
+<tr class="fix" data-row="10">
+  <td class="il" data-l="แถว">10</td>
+  <td class="nl" data-l="การจองในไฟล์"><b>สุดา พรมมา</b><div class="sm ink2">เกาะราชา · ส. 23 ม.ค. 2570 08:30 · ผู้ใหญ่ 2 · รับแล้ว "จ่ายแล้ว"</div></td>
+  <td class="il" data-l="ระบบจะทำ"><span class="pill fix">ต้องแก้</span></td>
+  <td class="nl" data-l="ผลตรวจ"><div class="why fix">ช่อง "รับแล้ว" ไม่ใช่จำนวนเงิน — ใส่ 0 ถ้ายังไม่ได้รับเงิน ระบบไม่ตีความเป็น 0 ให้</div></td>
+  <td><a class="btn sm">ข้ามแถวนี้</a></td>
+</tr>
+<tr class="fix" data-row="11">
+  <td class="il" data-l="แถว">11</td>
+  <td class="nl" data-l="การจองในไฟล์"><b>ต้น อินทร์แก้ว</b><div class="sm ink2">เกาะราชา · ส. 23 ม.ค. 2570 08:30 · ผู้ใหญ่ 1 · BK-0402</div></td>
+  <td class="il" data-l="ระบบจะทำ"><span class="pill fix">ต้องแก้</span></td>
+  <td class="nl" data-l="ผลตรวจ"><div class="why fix">เลขที่จองเดิมซ้ำกับแถว 3 ในไฟล์</div></td>
+  <td><a class="btn sm">ข้ามแถวนี้</a></td>
+</tr>
+<tr class="warn" data-row="7">
+  <td class="il" data-l="แถว">7</td>
+  <td class="nl" data-l="การจองในไฟล์"><b>ธนา วงศ์ใหญ่</b><div class="sm ink2">เกาะราชา · อา. 17 ม.ค. 2570 08:30 · ผู้ใหญ่ 2 × ฿3,000 = ฿6,000</div></td>
+  <td class="il" data-l="ระบบจะทำ"><span class="pill warn">รออนุมัติราคา</span></td>
+  <td class="nl" data-l="ผลตรวจ"><div class="why warn">ราคาในไฟล์ต่ำกว่าเพดาน (ระบบ ฿3,500 · ต่ำสุดที่ไม่ต้องอนุมัติ ฿3,150) — ยื่นขออนุมัติแล้ว รอผู้อนุมัติก่อนยืนยันนำเข้า</div><a class="lnk sm" data-testid="trips-import-approval-link">ดูคำขออนุมัติ</a></td>
+  <td></td>
+</tr>
+<tr class="warn" data-row="8">
+  <td class="il" data-l="แถว">8</td>
+  <td class="nl" data-l="การจองในไฟล์"><b>Mark Lee</b><div class="sm ink2">เกาะราชา · อา. 17 ม.ค. 2570 08:30 · ผู้ใหญ่ 1</div></td>
+  <td class="il" data-l="ระบบจะทำ"><span class="pill ok">สร้างการจอง</span></td>
+  <td class="nl" data-l="ผลตรวจ"><div class="why warn">ไฟล์ไม่มีราคาต่อคน — ใช้ราคาปัจจุบันของระบบ (฿3,500)</div></td>
+  <td></td>
+</tr>
+<tr class="warn skip" data-row="9">
+  <td class="il" data-l="แถว">9</td>
+  <td class="nl" data-l="การจองในไฟล์"><b>ปิยะ แสงทอง</b><div class="sm">เกาะราชา · ส. 23 ม.ค. 2570 · BK-0390</div></td>
+  <td class="il" data-l="ระบบจะทำ"><span class="pill draft">ข้าม (มีแล้ว)</span></td>
+  <td class="nl" data-l="ผลตรวจ"><div class="why warn">แถวนี้นำเข้าแล้วในไฟล์ก่อน (ยังไม่ได้ย้อน)</div></td>
+  <td></td>
+</tr>
+</tbody></table>
+<p class="xs mut">ซ่อนแถวที่ไม่มีปัญหา 4 แถว (2 · 3 · 12 พร้อมนำเข้า · 13 ข้ามตามที่เลือก — <a class="lnk">เลิกข้าม</a>) · แสดงได้สูงสุด 200 แถวแรก</p>
+
+<div class="sticky" data-testid="trips-import-confirm-bar">
+  <div class="sm"><b>จะสร้าง 5 การจอง · 14 คน · ยอดค้างรับ ฿44,850</b><div class="why fix">ยังนำเข้าไม่ได้: ต้องแก้หรือข้าม 5 แถว · แถว 7 รออนุมัติราคา · ยังไม่ได้ติ๊กยืนยันว่ายังไม่ได้รับเงิน</div></div>
+  <div class="btns"><a class="btn">← แก้การจับคู่</a><a class="btn">ตรวจใหม่</a><a class="btn dis" aria-disabled="true" data-testid="trips-import-apply">นำเข้า 5 การจอง</a></div>
+</div>
+</div></div>
+</section>
+
+<!-- ═════════ ฉาก E · ขั้น 4 กำลังนำเข้า + ผล ═════════ -->
+<section>
+<div class="scene-cap">E · ขั้น 4 นำเข้า <span>— หลังข้ามแถว 4 · 5 · 10 · 11 ติ๊กแถว 6 และแถว 7 ได้รับอนุมัติ ⇒ สร้าง 6 · จอเรียก <code>applyTripImport</code> ซ้ำจน APPLIED (ครั้งละ ≤ 100 แถว)</span></div>
+<div class="grid2">
+<div class="scene" data-testid="trips-import-progress">
+<div class="shell-top"><b>SHARK</b><span>· อันดามันไดฟ์</span><span class="host">app.example/app/u/andaman/trips/import/b_7f3k…</span></div>
+<div class="body">
+<ol class="steps"><li class="done">เลือกไฟล์</li><li class="done">คอลัมน์</li><li class="done">ตรวจ</li><li class="on">นำเข้า</li></ol>
+<h3 style="font-size:18px">กำลังนำเข้า…</h3>
+<div class="bar"><i style="width:66%"></i></div>
+<p class="sm"><b>4 จาก 6 การจอง</b> · ข้าม 6 แถว</p>
+<div class="note"><b>ปิดหน้านี้ได้</b>ถ้าปิดหรือเน็ตหลุด กลับมาที่ "ประวัติการนำเข้า" แล้วกด "ทำต่อ" — ระบบทำต่อจากแถวที่ค้าง ไม่สร้างซ้ำ</div>
+</div></div>
+
+<div class="scene" data-testid="trips-import-result">
+<div class="shell-top"><b>SHARK</b><span>· อันดามันไดฟ์</span><span class="host">app.example/app/u/andaman/trips/import/b_7f3k…</span></div>
+<div class="body">
+<ol class="steps"><li class="done">เลือกไฟล์</li><li class="done">คอลัมน์</li><li class="done">ตรวจ</li><li class="done">นำเข้า</li></ol>
+<div class="note ok"><b>นำเข้าสำเร็จ 6 การจอง</b>ข้าม 6 แถว · ไม่สำเร็จ 0 · ยอดค้างรับรวม ฿51,850 (ยังไม่ได้รับเงิน) · เก็บเงินได้ที่หน้าการจองตามปกติ</div>
+<table class="t" data-testid="trips-import-result-rows">
+<thead><tr><th>แถว</th><th>การจอง</th><th class="num">ยอด</th></tr></thead>
+<tbody>
+<tr><td class="il" data-l="แถว">2</td><td class="nl" data-l="การจอง"><a class="lnk" data-testid="trips-import-created-link">TR-7001-0201</a> สมชาย · 16 ม.ค. · 2+1</td><td class="num il" data-l="ยอด">฿9,450</td></tr>
+<tr><td class="il" data-l="แถว">3</td><td class="nl" data-l="การจอง"><a class="lnk">TR-7001-0202</a> Jane · 16 ม.ค. · 4</td><td class="num il" data-l="ยอด">฿14,000</td></tr>
+<tr><td class="il" data-l="แถว">6</td><td class="nl" data-l="การจอง"><a class="lnk">TR-7001-0203</a> นภา (ลูกค้าเดิม) · 17 ม.ค. · 2</td><td class="num il" data-l="ยอด">฿7,000</td></tr>
+<tr><td class="il" data-l="แถว">7</td><td class="nl" data-l="การจอง"><a class="lnk">TR-7001-0204</a> ธนา · 17 ม.ค. · 2 (ราคาอนุมัติ)</td><td class="num il" data-l="ยอด">฿6,000</td></tr>
+<tr><td class="il" data-l="แถว">8</td><td class="nl" data-l="การจอง"><a class="lnk">TR-7001-0205</a> Mark · 17 ม.ค. · 1</td><td class="num il" data-l="ยอด">฿3,500</td></tr>
+<tr><td class="il" data-l="แถว">12</td><td class="nl" data-l="การจอง"><a class="lnk">TR-7001-0206</a> Lisa · 18 ม.ค. · 2+2</td><td class="num il" data-l="ยอด">฿11,900</td></tr>
+</tbody></table>
+<div class="btns"><a class="btn pri" data-testid="trips-import-goto-bookings">ดูการจองที่นำเข้า</a><a class="btn">ประวัติการนำเข้า</a></div>
+<p class="xs mut">ย้อนทั้งไฟล์ได้ถึง อ. 16 ธ.ค. 2569 23:59 (ยกเลิกการจองทั้ง 6 และคืนที่นั่ง) · การจองที่รับเงินในระบบแล้วจะย้อนไม่ได้</p>
+</div></div>
+</div>
+</section>
+</div>
+
+</body></html>

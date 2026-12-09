@@ -2381,5 +2381,211 @@
       "noNetting": "Not offset against link commission",
       "noNettingBody": "Link commission is paid to the agent separately · The agent pays this statement as usual"
     }
+  },
+  "channels": {
+    "title": "Booking page & channels",
+    "intro": "Share a link or QR · put the booking page on your website · see where people open it",
+    "link": {
+      "title": "Booking link & QR",
+      "hint": "Send it in chat, put it in your bio or print the QR — customers can book right away",
+      "target": "Link for",
+      "wholeShop": "Whole shop (all trips)",
+      "hostPlatform": "System address",
+      "hostCustom": "Your domain",
+      "customHint": "Your domain: {url} — choose \"Your domain\" to use it",
+      "customSetup": "Want your own web address in the link?",
+      "customSetupLink": "Shop settings › Domain ›",
+      "qrDownload": "Download QR",
+      "allTrips": "The shop link shows every trip on sale · pick \"Link for\" to get one trip's link and QR",
+      "perTrip": "Link per trip",
+      "customQr": "This QR opens your own domain",
+      "noOriginTitle": "Link and QR not available yet",
+      "noOrigin": "The system web address is not set — tell the administrator; the link will show here once it is set",
+      "noQr": "No QR",
+      "qrAlt": "QR code of the booking link"
+    },
+    "embed": {
+      "title": "Put the booking page on your website",
+      "hint": "Copy the code into your website (WordPress · Wix · any site) — it only works on websites confirmed under \"Websites that can show the booking page\" below",
+      "mode": {
+        "button": "\"Book now\" button",
+        "page": "Full page",
+        "calendar": "Availability calendar"
+      },
+      "product": "Trip",
+      "wholeShop": "Whole shop",
+      "pickTrip": "Pick a trip",
+      "lang": "Language",
+      "langOpt": {
+        "auto": "Automatic",
+        "th": "ไทย",
+        "en": "English"
+      },
+      "label": "Button text",
+      "defaultLabel": "Book now",
+      "optionsHint": "Trip: \"Whole shop\" is allowed (except the calendar, which needs a trip) · Language: automatic follows the website/visitor · ไทย · English · Button text up to 40 characters, empty = \"Book now\"",
+      "calendarNeedsTrip": "Pick a trip for the availability calendar",
+      "copy": "Copy code",
+      "preview": "Preview on your website",
+      "previewNote": "Illustration only — on your real site the booking page opens on top of the page · if the website is not confirmed yet, visitors see an \"Open the booking page in a new tab\" link instead",
+      "previewSite": "yourshop.com",
+      "previewFrame": "The booking page shows here in your page",
+      "previewCalendar": "The trip's availability calendar shows here",
+      "unverifiedTitle": "No confirmed website yet",
+      "unverified": "You can paste the code now, but until a website is confirmed visitors get an \"Open in a new tab\" link instead",
+      "unverifiedLink": "Add a website ›",
+      "noOriginTitle": "Embed code not available yet",
+      "noOrigin": "The system web address is not set — you can still add and confirm your websites",
+      "whySlug": "Embed code not available — the shop or trip name in the link has characters that cannot be used (only a–z, 0–9 and -) · rename the link on the trips page or in shop settings",
+      "noTrips": "This unit has no trips open for online booking yet — the availability calendar needs a trip",
+      "scopeShop": "Whole-shop code works on websites confirmed in any unit of your shop",
+      "scopeTrip": "This trip's code works only on websites confirmed in this unit",
+      "unverifiedTitleUnit": "No confirmed website in this unit yet"
+    },
+    "domains": {
+      "title": "Websites that can show the booking page",
+      "hint": "Add your website and prove you own it — the booking page works there only once it shows \"Confirmed\"",
+      "cap": "This unit {n}/{cap}",
+      "capShop": "Waiting, whole shop {n}/{cap}",
+      "placeholder": "e.g. yourshop.com or www.yourshop.com",
+      "inputLabel": "Your website address",
+      "add": "Add website",
+      "col": {
+        "host": "Website",
+        "status": "Status",
+        "check": "Checks",
+        "addedBy": "Added by",
+        "actions": "Actions"
+      },
+      "status": {
+        "PENDING": "Waiting",
+        "VERIFIED": "Confirmed",
+        "FAILED": "Not confirmed",
+        "EXPIRED": "Lapsed"
+      },
+      "methodName": {
+        "TXT": "TXT record",
+        "META": "page tag"
+      },
+      "method": "Confirmed by {method} · {date}",
+      "methodPast": "Was confirmed by {method} · {date}",
+      "lastChecked": "Last checked {at}",
+      "notChecked": "Not checked yet",
+      "nextVerified": "Next automatic check {at}",
+      "nextPending": "Next automatic check {at} · checking until {until}",
+      "softFail": "Re-check failed {n} time(s) · still working",
+      "softFailNote": "After 3 failed checks in a row it stops working",
+      "failedNote": "Automatic checks stopped (48 hours) · fix it, then press \"Check again\"",
+      "expiredShort": "Stopped working",
+      "expiredNote": "Failed 3 days in a row · confirming again gives a new code to replace the old one",
+      "check": "Check again",
+      "checking": "Waiting for check…",
+      "reverify": "Confirm again",
+      "proof": "How to confirm",
+      "remove": "Remove",
+      "checkQueued": "Sent for checking — the result appears within a few minutes (refresh this page)",
+      "addedByGone": "—",
+      "addedByLine": "Added by {name} · {date}",
+      "empty": "No websites yet",
+      "emptyHint": "Type your website above and follow the steps shown (takes a few minutes)",
+      "readonly": "View only",
+      "readonlyHint": "Adding, confirming or removing websites needs the \"Edit tour settings\" permission — ask the shop owner or a manager",
+      "existed": "This website is already listed — showing how to confirm it (same code)",
+      "added": "{host} added — follow the steps below to confirm it",
+      "why": {
+        "META_MISSING": "Code not found yet (neither TXT record nor page tag)",
+        "TOKEN_MISMATCH": "A code was found but it does not match — copy the current code from this page again",
+        "HTTP_STATUS": "The home page did not open",
+        "REDIRECT": "This domain redirects elsewhere — add the domain that shows your site",
+        "NOT_HTML": "The home page is not a normal web page",
+        "TOO_LARGE": "The home page is too large to check — use the TXT option",
+        "UNREACHABLE": "Could not reach this website — check it opens over https",
+        "ABORTED": "Check did not finish — we will retry automatically",
+        "OTHER": "Check did not finish — we will retry automatically",
+        "INVALID_HOST": "This address cannot be used — remove it and add your shop's website",
+        "PLATFORM_HOST": "This address cannot be used — remove it and add your shop's website"
+      },
+      "err": {
+        "INVALID_HOST": "Enter just the website name, e.g. yourshop.com — no /page, port or trailing dot",
+        "PLATFORM_HOST": "System or internal addresses cannot be used — enter your own website",
+        "CAP_REACHED": "This unit already has 20 websites — remove one you no longer use",
+        "PENDING_CAP": "The shop already has 20 websites waiting — confirm or remove some first",
+        "TOO_SOON_ADD": "Too many additions today — try again in {wait}",
+        "TOO_SOON_CHECK": "Just checked — try again in {wait}",
+        "NOT_FOUND": "This website is no longer listed — refresh the page",
+        "FORBIDDEN": "You do not have permission for this — ask the shop owner or a manager",
+        "TOO_SOON_CHECK_HOURLY": "This unit has already asked for 20 checks this hour — try again in {wait}",
+        "INTERNAL_TLD": "This is an internal-only address and cannot show the booking page — enter your real website"
+      },
+      "wait": {
+        "s": "{n} s",
+        "m": "{n} min",
+        "hm": "{h} h {m} min",
+        "h": "{h} h"
+      },
+      "existedExpired": "This website is already listed but has lapsed — press \"Confirm again\" on its row to get a new code",
+      "removed": "{host} removed"
+    },
+    "proof": {
+      "txtTitle": "Option 1 · Add a TXT record",
+      "recommended": "Recommended",
+      "txtHint": "In the DNS settings where you bought the domain, add a TXT record like this — no website change needed",
+      "type": "Type",
+      "name": "Name",
+      "value": "Value",
+      "txtShortName": "Some providers want only {short} and add the domain themselves · DNS changes can take hours",
+      "metaTitle": "Option 2 · Put a tag on your home page",
+      "metaHint": "Paste it inside {head} of https://{host}/ (WordPress/Wix: \"header code\")",
+      "metaNote": "The home page must open over https and not redirect",
+      "copyTag": "Copy tag",
+      "footer": "Either option is enough · we check automatically (within minutes, then hourly for 48 hours) or press \"Check again\" · this code is only for this website"
+    },
+    "facts": {
+      "title": "Good to know",
+      "shop": "A website confirmed in this unit can show your shop page and this unit's trips — trips of other units need the website confirmed in that unit too",
+      "www": "{www} and {apex} are different websites — add both if you use both",
+      "removed12h": "After removing a website, booking pages already on it may keep working for up to 12 hours",
+      "cleanup": "Always remove websites you no longer use — if the domain passes to someone else, they could show your booking page",
+      "recheck": "Confirmed websites are re-checked daily — 3 failed days in a row and it lapses; confirm again with a new code",
+      "caps": "Up to 20 websites per unit · up to 20 waiting at once for the whole shop"
+    },
+    "dlg": {
+      "removeTitle": "Remove {host}?",
+      "removeBody": "The booking page on this website will stop working — pages already open may work for up to 12 more hours · adding it back later needs a new code",
+      "removeOk": "Remove website",
+      "reverifyTitle": "Confirm {host} again?",
+      "reverifyBody": "You will get a new code — the old one no longer works; replace it on your site (TXT record or page tag). Until confirmed the booking page will not show there",
+      "reverifyOk": "Get new code and check"
+    },
+    "views": {
+      "title": "Where people open your trips",
+      "range": {
+        "d7": "7 days",
+        "d30": "30 days",
+        "d90": "90 days"
+      },
+      "rangeText": "{from} – {to}",
+      "ch": {
+        "WEB": {
+          "label": "Web (link & QR)",
+          "sub": "Includes QR scans"
+        },
+        "EMBED": {
+          "label": "On your website",
+          "sub": "Counted when the page loads on your site"
+        },
+        "LIFF": {
+          "label": "LINE",
+          "sub": "Opened in the LINE app"
+        },
+        "AGENT_LINK": {
+          "label": "Agent links",
+          "sub": "Sales links shared by agents"
+        }
+      },
+      "note": "Only trip pages are counted (the shop page is not) · bookings made on your website count under \"Web\" in sales",
+      "report": "Sales by channel: Reports › Channels ›",
+      "empty": "No trip page views in this period yet — try sharing your link or QR"
+    }
   }
 }

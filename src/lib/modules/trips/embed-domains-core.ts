@@ -128,6 +128,8 @@ export function normalizeEmbedHost(input: unknown): EmbedHostCheck {
   }
   if (IPV4_RE.test(h)) return plat;
   if (!HOST_RE.test(h)) return bad;
+  // W3.2b m4: ป้ายชื่อ DNS ขึ้นต้น/ลงท้ายด้วยขีดไม่ใช่ชื่อที่ถูกต้อง (-bad-.com)
+  if (h.split(".").some((l) => l.startsWith("-") || l.endsWith("-"))) return bad;
   const tld = h.slice(h.lastIndexOf(".") + 1);
   if (INTERNAL_TLDS.includes(tld)) return bad;
   if (isPlatformHost(h)) return plat;
