@@ -50,14 +50,16 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
-export type EmbedDomainFailCode = "FORBIDDEN" | "NOT_FOUND" | "INVALID_INPUT" | "UNIT_NOT_TRIPS" | "INVALID_HOST" | "PLATFORM_HOST" | "CAP_REACHED" | "TOO_SOON" | "BUSY";
+export type EmbedDomainFailCode = "FORBIDDEN" | "NOT_FOUND" | "INVALID_INPUT" | "UNIT_NOT_TRIPS" | "INVALID_HOST" | "PLATFORM_HOST" | "CAP_REACHED" | "PENDING_CAP" | "TOO_SOON" | "BUSY";
 export type EmbedDomainFail = { ok: false; code: EmbedDomainFailCode; message: string; retryAfterSec?: number };
 const fail = (code: EmbedDomainFailCode, retryAfterSec?: number): EmbedDomainFail => ({
   ok: false,
   code,
-  message: EMBED_MSG[code] ?? (code === "FORBIDDEN" ? "บัญชีนี้ยังไม่ได้รับสิทธิ์ทำรายการนี้ — ติดต่อเจ้าของร้านหรือผู้จัดการเพื่อขอสิทธิ์" : "ทำรายการไม่สำเร็จ — ลองอีกครั้ง"),
+  message: EMBED_MSG[code] ?? (code === "PENDING_CAP" ? PENDING_CAP_MSG : code === "FORBIDDEN" ? "บัญชีนี้ยังไม่ได้รับสิทธิ์ทำรายการนี้ — ติดต่อเจ้าของร้านหรือผู้จัดการเพื่อขอสิทธิ์" : "ทำรายการไม่สำเร็จ — ลองอีกครั้ง"),
   ...(retryAfterSec !== undefined ? { retryAfterSec } : {}),
 });
+/** W3.2b D1: เพดาน PENDING ทั้งร้าน (คนละรหัสกับ CAP_REACHED ต่อหน่วย) */
+const PENDING_CAP_MSG = `ทั้งร้านมีเว็บรอยืนยันพร้อมกันครบ ${EMBED_PENDING_PER_TENANT} รายการแล้ว — ยืนยันหรือลบรายการที่ค้างก่อน`;
 type Opts = { now?: Date };
 const nowOf = (o?: Opts): Date => (o?.now instanceof Date && Number.isFinite(o.now.getTime()) ? o.now : new Date());
 
@@ -140,7 +142,8 @@ async function pendingGate(tx: Tx, g: TripsUnitGate): Promise<void> {
   // คำสั่งดิบ: tenantDb ของ gate ผูกหน่วย (scope unit) ⇒ count ผ่าน delegate จะนับแค่หน่วยนี้ — ที่นี่ต้องนับทุกหน่วยของร้าน (กรอง tenantId ตรง)
   const rows = await tx.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS "n" FROM "TripEmbedDomain" WHERE "tenantId" = ${g.tenantId} AND "status" = 'PENDING'`;
   const n = rows[0]?.n ?? 0;
-  if (n >= EMBED_PENDING_PER_TENANT) throw new Abort(fail("CAP_REACHED"));
+  // W3.2b D1: รหัสแยก PENDING_CAP (ทั้งร้าน) — CAP_REACHED คงไว้สำหรับเพดานต่อหน่วย
+  if (n >= EMBED_PENDING_PER_TENANT) throw new Abort(fail("PENDING_CAP"));
 }
 async function audit(tx: Tx, g: TripsUnitGate, action: string, targetId: string, after: Record<string, unknown>): Promise<void> {
   await tx.auditLog.create({

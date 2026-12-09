@@ -13,7 +13,7 @@ export const TRIPS_NAV: readonly { key: TripsNavKey; path: string; available: bo
   { key: "departures", path: "/trips/departures", available: true, wo: "T1.2" },
   { key: "bookings", path: "/trips/bookings", available: true, wo: "T1.3" },
   { key: "agents", path: "/trips/agents", available: false, wo: "A1.2" },
-  { key: "channels", path: "/trips/channels", available: false, wo: "W1.1" },
+  { key: "channels", path: "/trips/channels", available: true, wo: "W3.2" },
   { key: "settings", path: "/trips/settings", available: true, wo: "T1.1" },
 ];
 export const isTripsNavKey = (v: unknown): v is TripsNavKey => typeof v === "string" && (TRIPS_NAV_KEYS as readonly string[]).includes(v);
