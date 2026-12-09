@@ -20,6 +20,7 @@ import { createHmac } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/core/db";
 import { logOps } from "@/lib/core/ops";
+import { evaluate, type MembershipCtx } from "@/lib/core/rbac"; // TRIPS A1.8a ▸ ตัวแก้ ?s ◂
 import { rateBucketCte } from "@/lib/core/rate-limit-db";
 import { resolveSettings } from "@/lib/core/settings";
 import { getPublicBranding } from "@/lib/branding/tokens";
@@ -96,7 +97,8 @@ export type BookGateInput = {
   linkCode: string | null;
 };
 export type BookGateResult = { ok: true; counted: boolean; linkId: string | null } | BookRateLimited;
-export type BookLinkResolver = (q: { tenantId: string; code: string }) => Promise<{ linkId: string; agentAccountId: string; productId: string | null; active: boolean } | null>;
+// TRIPS A1.8a ▸ ตัวแก้ได้สินค้า/หน่วยของหน้าด้วย (กติกา "ใช้ได้" ของลิงก์: หน่วยที่บัญชีรับ · สินค้า/หน่วยของลิงก์) + showBrand (จอรอบ b) ◂
+export type BookLinkResolver = (q: { tenantId: string; code: string; productId?: string | null; unitId?: string | null }) => Promise<{ linkId: string; agentAccountId: string; productId: string | null; active: boolean; showBrand?: boolean } | null>;
 
 const NOT_FOUND: BookNotFound = { ok: false, code: "NOT_FOUND" };
 const notFound = (): BookNotFound => ({ ...NOT_FOUND });
@@ -129,7 +131,7 @@ const B32 = "abcdefghijklmnopqrstuvwxyz234567";
  * ref สาธารณะของแถว = 12 ตัวแรก base32 ตัวเล็กของ HMAC(กุญแจ, "trips.public.ref.v1:"+ร้าน+":"+ชนิด+":"+id) — ผูกร้าน · ย้อนเป็น id ไม่ได้
  * ใช้ทั้งเส้นจอง (สินค้า/รายการเสริม/โซน) และตัวอ้างรอบ `t` (ชนิด slot · W1.2a มติ W5)
  */
-export function bookPublicRef(secret: string, tenantId: string, kind: "product" | "extra" | "zone" | "slot", id: string): string {
+export function bookPublicRef(secret: string, tenantId: string, kind: "product" | "extra" | "zone" | "slot" | "staff", id: string): string {
   const buf = createHmac("sha256", secret).update(`trips.public.ref.v1:${tenantId}:${kind}:${id}`).digest();
   let out = "";
   let bits = 0;
@@ -184,23 +186,61 @@ function noteOnce(topic: "limiter" | "branding" | "view", message: string, cause
 
 // ═══════════════ ช่องเสียบตัวแก้ลิงก์ผู้แนะนำ (?a) ═══════════════
 let linkResolver: BookLinkResolver | null = null;
-/** ลงทะเบียนตัวแก้รหัสลิงก์ของเอเจนซี่ (null = ถอน) — ยังไม่มีใครลงทะเบียนในโค้ดจริง ⇒ ทุกรหัส = ไม่ผูก */
+/** ลงทะเบียนตัวแก้รหัสลิงก์ของเอเจนซี่ (null = ถอน) — TRIPS A1.8a ▸ agency ลงทะเบียนใน installAgencyPricingPort ◂ */
 export function registerBookLinkResolver(fn: BookLinkResolver | null): void {
   linkResolver = typeof fn === "function" ? fn : null;
 }
+/** TRIPS A1.8a ▸ ติดตั้งชั้นเอเจนซี่ (port ราคา + ตัวแก้ลิงก์) ครั้งเดียวต่อโพรเซส ก่อนผูกรหัสครั้งแรก (หน้าจองไม่ผ่าน sellableFor) · ล้ม ⇒ ไม่ผูก ◂ */
+async function ensureAgencyLinks(): Promise<void> {
+  if (linkResolver) return;
+  try {
+    await (await import("@/lib/platform/sellables")).sellableFor("TRIP");
+  } catch {
+    /* ไม่ผูก */
+  }
+}
 type BoundLink = { linkId: string; agentAccountId: string };
 /** ผูกรหัสกับลิงก์ของร้านนี้ — ตัวแก้ได้ tenantId ของร้านที่ resolve แล้วเสมอ · ผลผิดรูป/ปิด/ผูกสินค้าอื่น/ตัวแก้ล้ม ⇒ ไม่ผูก */
-async function bindLink(tenantId: string, productId: string | null, code: string | null): Promise<BoundLink | null> {
+async function bindLink(tenantId: string, productId: string | null, code: string | null, unitId: string | null = null): Promise<BoundLink | null> {
+  if (typeof code !== "string" || !BOOK_CODE_RE.test(code)) return null;
+  await ensureAgencyLinks();
   const fn = linkResolver;
-  if (!fn || typeof code !== "string" || !BOOK_CODE_RE.test(code)) return null;
+  if (!fn) return null;
   try {
-    const r = await fn({ tenantId, code });
+    const r = await fn({ tenantId, code, productId, unitId });
     if (!isRec(r) || r.active !== true || !isId(r.linkId) || !isId(r.agentAccountId)) return null;
     if (r.productId !== null && r.productId !== productId) return null;
     return { linkId: r.linkId, agentAccountId: r.agentAccountId };
   } catch {
     return null;
   }
+}
+
+/**
+ * TRIPS A1.8a ▸ ?s = พนักงานขายของร้าน (บันทึกอย่างเดียว · ไม่มีเงิน · OQ156): รหัส = bookPublicRef(กุญแจ, ร้าน, "staff", userId) ·
+ * วนสมาชิกที่ตอบรับแล้วของร้าน (เพดาน 200) ที่เข้าหน่วยนี้ได้และมีสิทธิ์ขายทัวร์ (trips.booking.create) — ไม่พบ/ไม่มีกุญแจ ⇒ null ◂
+ */
+export async function resolveBookStaff(tenantId: string, unitId: string, code: unknown): Promise<string | null> {
+  const secret = process.env.SESSION_SECRET;
+  if (typeof secret !== "string" || secret.length < SECRET_MIN || !isId(tenantId) || !isId(unitId) || typeof code !== "string" || !/^[a-z2-7]{12}$/.test(code)) return null;
+  try {
+    const rows = await prisma.$queryRaw<{ userId: string; role: string; unitAccess: unknown; permissions: unknown }[]>`
+      SELECT "userId", "role"::text AS "role", "unitAccess", "permissions" FROM "Membership"
+      WHERE "tenantId" = ${tenantId} AND "acceptedAt" IS NOT NULL ORDER BY "createdAt", "id" LIMIT 200`;
+    for (const m of rows) {
+      if (bookPublicRef(secret, tenantId, "staff", m.userId) !== code) continue;
+      const member = { role: m.role as MembershipCtx["role"], unitAccess: Array.isArray(m.unitAccess) ? m.unitAccess.filter((x): x is string => typeof x === "string") : [], permissions: isRec(m.permissions) ? m.permissions : {} };
+      return evaluate(member, { module: "trips", action: "trips.booking.create", unitId }) ? m.userId : null;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/** TRIPS A1.8a ▸ ผูกรหัส `a` ฝั่งเซิร์ฟเวอร์สำหรับเส้นจอง (trips-book: หน้าสินค้า · ถือที่) — กติกาเดียวกับหน้าเปิด · ไม่ผูก ⇒ null ◂ */
+export async function bookLinkOf(tenantId: string, productId: string, unitId: string, code: unknown): Promise<{ linkId: string; agentAccountId: string } | null> {
+  return bindLink(tenantId, productId, typeof code === "string" ? code : null, unitId);
 }
 
 // ═══════════════ ตัวแก้ร้าน ═══════════════
@@ -308,7 +348,7 @@ export async function bookPageGate(input: BookGateInput, opts?: BookOpts): Promi
     const ctes: Prisma.Sql[] = [rateBucketCte("rb", readKey, limit.windowMs, nowMs)];
     let tail = Prisma.sql`0 AS "sn"`;
     if (tenantId && unit) {
-      link = await bindLink(tenantId, productId, typeof i.linkCode === "string" ? i.linkCode : null);
+      link = await bindLink(tenantId, productId, typeof i.linkCode === "string" ? i.linkCode : null, unit.id);
       ctes.push(...viewCtes({ tenantId, unit, channel, clientKey, link, now }, { after: "rb", limit: limit.limit }));
       tail = Prisma.sql`(SELECT count(*)::int FROM st) AS "sn"`;
     }
@@ -591,7 +631,11 @@ export async function openBookShop(
   if (!r.ok) return miss(clientKey, opts);
   const g = await bookPageGate({ tenantId: r.shop.tenantId, unit: null, productId: null, clientKey, channel: "WEB", linkCode: null }, opts);
   if (!g.ok) return g;
-  return { ok: true, vm: await shopVM(r.shop, bookLocaleOf(q.lang, i.acceptLanguage)), carry: { lang: q.lang, a: null } };
+  // TRIPS A1.8a r2 ▸ หน้าร้าน ?a = ลิงก์ทั้งร้าน (ไม่ผูกหน่วย/สินค้า) ⇒ พารหัสไปหน้าสินค้า (ใบ §1) · ไม่นับเปิดดู (หน้าร้านไม่มีหน่วย) ◂
+  const link = await bindLink(r.shop.tenantId, null, q.a);
+  let staff: string | null = null;
+  for (const u of q.s !== null ? r.shop.units : []) if ((staff = await resolveBookStaff(r.shop.tenantId, u.id, q.s)) !== null) break;
+  return { ok: true, vm: await shopVM(r.shop, bookLocaleOf(q.lang, i.acceptLanguage)), carry: { lang: q.lang, a: link !== null ? q.a : null, ...(staff !== null ? { s: q.s } : {}) } };
 }
 
 /**
@@ -646,12 +690,13 @@ export async function openBookProduct(
       vm.full = await bookFullOf(r.shop, { ...p, date: q.d, slot, error: sold ? "SOLD_OUT" : null, want, nq: pax ? selectionQuery({ pax, extras: [], zone: null }) : {}, lang: q.lang, locale: vm.locale }, now);
     }
   }
-  const link = await bindLink(r.shop.tenantId, p.productId, q.a);
+  const link = await bindLink(r.shop.tenantId, p.productId, q.a, p.unit.id);
   liveRefs.set(vm, { tenantId: r.shop.tenantId, productId: p.productId }); // TRIPS W1.5b ▸ ลายเซ็นของหน้า (bookLiveRefOf) — id ไม่ออกนอกฝั่งเซิร์ฟเวอร์ ◂
   // TRIPS W3.1 ▸ M9: หน้าที่โหลดในเฟรมฝัง (หัวภายในจาก proxy) นับช่อง EMBED — นับเฉพาะการโหลดเอกสาร (J3) ◂
   const channel: BookPublicChannel = i.channel === "EMBED" ? "EMBED" : "WEB";
   if (i.countView !== false) await countBookView({ tenantId: r.shop.tenantId, unit: p.unit, channel, clientKey, link, now }, opts);
-  return { ok: true, vm, carry: { lang: q.lang, a: link !== null ? q.a : null } };
+  const staff = q.s !== null ? await resolveBookStaff(r.shop.tenantId, p.unit.id, q.s) : null; // TRIPS A1.8a ▸ ?s พาต่อเฉพาะเมื่อแก้ได้ ◂
+  return { ok: true, vm, carry: { lang: q.lang, a: link !== null ? q.a : null, ...(staff !== null ? { s: q.s } : {}) } };
 }
 
 // ═══════════════ TRIPS W3.1 ▸ ทางเข้าเฟรมฝัง (ใบ W3.1 M3 · มติผู้คุมรอบ 1 N8) ◂ ═══════════════
