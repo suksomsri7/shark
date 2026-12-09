@@ -817,6 +817,13 @@ registerMinuteJob({
   run: async (now, _budgetMs, ctrl) => (await import("@/lib/modules/trips")).runPdpaPurge(now, { signal: ctrl.signal, deadline: ctrl.deadline }),
 });
 // ── /T0.8 pdpa ──
+// TRIPS T1.5a2 ▸ ปิดทริปอัตโนมัติ + สรุปไม่มา + คอมฯ ของรอบที่ร้านยกเลิก (ใบ T1.5 §3 · มติ M2 M8) — ข้ามร้าน (ทางเข้า `trips/jobs.ts`) · ธุรกรรมละรอบ/การจอง · ซ้อนกัน = ผลเดียว ◂
+registerMinuteJob({
+  name: "trips.autoClose",
+  everyMinutes: 60,
+  cadence: "hourly",
+  run: async (now, _budgetMs, ctrl) => (await import("@/lib/modules/trips")).runTripAutoClose(now, { signal: ctrl.signal, deadline: ctrl.deadline }),
+});
 // TRIPS T1.8a ▸ ข้อความถึงลูกค้าทริป (ใบ T1.8 §4.6): เตือนวันก่อนเดินทาง (≥ 17:00 เวลาหน่วย) + ลองซ้ำจาก OutboxEvent (≥ 60 นาที) · ข้ามร้าน (ทางเข้า `trips/jobs.ts`) ◂
 registerMinuteJob({
   name: "trips.customerMessages",

@@ -437,6 +437,7 @@ export const AUTOMATION_EVENTS: AutomationEventDef[] = [
   { value: "trips.payment.overdue", label: "เมื่องวดจ่ายทัวร์เลยกำหนด" },
   { value: "trips.booking.part_paid", label: "เมื่อการจองทัวร์ชำระบางส่วน" },
   { value: "trips.booking.paid", label: "เมื่อการจองทัวร์ชำระครบ" },
+  { value: "trips.booking.travelled", label: "เมื่อการจองทัวร์เดินทางแล้ว (ปิดทริป)" }, // TRIPS T1.5a2 ◂
   { value: "trips.refund.requested", label: "เมื่อมีคำขอคืนเงินทัวร์" },
   { value: "trips.refund.approved", label: "เมื่ออนุมัติคำขอคืนเงินทัวร์" },
   { value: "trips.refund.requoted", label: "เมื่อคำขอคืนเงินทัวร์ถูกคำนวณใหม่หลังอนุมัติ" },
