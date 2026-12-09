@@ -527,10 +527,33 @@ try {
     ok(typeof f === "function", "ไม่มี action");
     try { return asRec(await inRequest(tag, path, "action", () => (f as AnyFn)(...args))) ?? { ok: "NONE" }; } catch (e) { return { ok: "THROW", e: errMsg(e), digest: String(asRec(e)?.digest ?? "") }; }
   };
+  /** ORACLE-EDIT T1.10d: แก้ค่า async server component (ตัว element และ element ที่อยู่ใน props) แบบที่ RSC ทำ ก่อนส่ง renderToStaticMarkup */
+  const resolveAsyncEls = async (node: unknown, depth = 0): Promise<unknown> => {
+    const R = RX?.react; if (!R || depth > 60) return node;
+    if (Array.isArray(node)) return Promise.all(node.map((n) => resolveAsyncEls(n, depth + 1)));
+    if (!(R.isValidElement as AnyFn)(node)) return node;
+    const e = node as { type: unknown; props: Rec };
+    if (typeof e.type === "function" && (e.type as AnyFn).constructor?.name === "AsyncFunction") {
+      try { return await resolveAsyncEls(await (e.type as AnyFn)(e.props ?? {}), depth + 1); }
+      catch (x) {
+        // next-intl/server นอก RSC (tsx ไม่มีเงื่อนไข react-server) ⇒ getTranslations โยนข้อนี้เสมอ — แทนด้วยเครื่องหมาย (แบบ qc-trips-t1.9b) · ข้อผิดอื่นโยนต่อ
+        if (!/not supported in Client Components/.test(errMsg(x))) throw x;
+        return (R.createElement as AnyFn)("span", { "data-qc-async-server": String((e.type as AnyFn).name || "anonymous") });
+      }
+    }
+    let changed = false; const np: Rec = {};
+    for (const [k, v] of Object.entries(e.props ?? {})) {
+      if (Array.isArray(v) || (R.isValidElement as AnyFn)(v)) { const nv = await resolveAsyncEls(v, depth + 1); np[k] = nv; changed = true; }
+    }
+    return changed ? (R.cloneElement as AnyFn)(node, np) : node;
+  };
   const pageAt = async (route: "departures" | "bookings", sp: Record<string, string>, tag = "oa", locale: "th" | "en" = "th"): Promise<string> => {
     const PG = await tryImport(`@/app/app/u/[unitSlug]/trips/${route}/page`); ok(typeof PG.mod?.default === "function", `ไม่มีหน้า ${route} (${PG.err.slice(0, 100)})`); ok(RX, `เรนเดอร์ไม่ได้ (${renderErr})`);
     let el: unknown;
-    try { el = await inRequest(tag, `/app/u/${SLUG_A}/trips/${route}`, "render", () => (PG.mod?.default as AnyFn)({ params: Promise.resolve({ unitSlug: SLUG_A }), searchParams: Promise.resolve(sp) })); }
+    // ORACLE-EDIT T1.10d (9 ธ.ค. 2569): T1.10 รอบ d ส่ง <ImportEntry> (async server component · getTranslations) เป็น prop importEntry ของหน้าจอ client —
+    //   RSC จริงรอ async component ได้ แต่ renderToStaticMarkup (sync) ของตัวช่วยไม่ได้ ⇒ "A component suspended while responding to synchronous input" ⇒ PC-9 แดงเพราะตัวช่วย
+    //   แก้: แก้ค่า async server component ในต้นไม้ (รวม element ใน props) ก่อนเรนเดอร์ ภายในบริบทคำขอเดียวกัน (แบบ RSC) · สิ่งที่ PC-9 ตรวจคงเดิม
+    try { el = await inRequest(tag, `/app/u/${SLUG_A}/trips/${route}`, "render", async () => resolveAsyncEls(await (PG.mod?.default as AnyFn)({ params: Promise.resolve({ unitSlug: SLUG_A }), searchParams: Promise.resolve(sp) }))); }
     catch (e) { throw new AssertFail(`หน้า throw (notFound/redirect?): ${errMsg(e).slice(0, 80)} ${String(asRec(e)?.digest ?? "")}`); }
     return wrap(el, locale);
   };
@@ -1445,7 +1468,13 @@ try {
       await mkDep("Nfull", "2027-05-13", { cap: 2 }); await paidBk("Nf1", "Nfull"); await pool.query(`UPDATE "TripDeparture" SET reserved = 1 WHERE id = $1`, [D("Nfull")]); // แถวตรง: ว่าง 2 − 1 − 1 = 0
       await mkDep("Nstop", "2027-05-14"); await pool.query(`UPDATE "TripDeparture" SET "stopSell" = $2::jsonb WHERE id = $1`, [D("Nstop"), JSON.stringify({ reason: "qc" })]); // แถวตรง: หยุดขายทุกช่องทาง
       await mkDep("Ncanc", "2027-05-15"); V(await call("cancelDeparture", tc("oa"), { unitId: uA, departureId: D("Ncanc"), reason: "ทดสอบปลายทางยกเลิก" }, { now: NOW }), "ยกเลิก dNcanc");
-      await mkDep("Nopt", "2027-05-16", { opt: OPT2 }); await mkDep("Ndeck", "2027-05-17"); await pool.query(`UPDATE "TripDeparture" SET "deckPlanVersionId" = 'qc-deck-other' WHERE id = $1`, [D("Ndeck")]); // แถวตรง: ผังต่าง
+      // ORACLE-EDIT L1.1 (9 ธ.ค. 2569): migration 20270210000000_liveaboard เพิ่ม CHECK TripDeparture_deckplan_needs_vessel_check (รอบที่มีผังต้องมีเรือ) —
+      //   เดิมใส่ deckPlanVersionId = 'qc-deck-other' ลอย ๆ ⇒ ฟิกซ์เจอร์ MV ล้มทั้งกลุ่ม · แก้: เรือ + เวอร์ชันผังจริงขั้นต่ำใต้ร้านชั่วคราว tA (แถวตรง)
+      //   เวอร์ชันเป็นร่าง (DRAFT) ⇒ ตัวกัน vessel_plan_version_guard ยอมให้ลบตอนกวาดร้าน (ลำดับ FK: รอบ → ผัง → เรือ ผ่านรอบลบหลายรอบของ cleanupTenants)
+      //   สิ่งที่ข้อทดสอบคงเดิม: dNdeck มี deckPlanVersionId ต่างจากต้นทาง (null) ⇒ MOVE_TARGET_INVALID (MV ข้อปลายทาง) · ค่าคาดไม่เปลี่ยน
+      const qcVessel = await insertRow("Vessel", { id: rid("vs"), tenantId: tA, unitId: uA, code: `T16-${hex(3).toUpperCase()}`.slice(0, 12), name: JSON.stringify({ th: "เรือทดสอบ T1.6", en: "QC vessel T1.6" }), status: "ACTIVE", maxGuests: 10, updatedAt: new Date() });
+      const qcDeck = await insertRow("VesselDeckPlanVersion", { id: rid("dpv"), tenantId: tA, unitId: uA, vesselId: qcVessel, version: 1, status: "DRAFT", updatedAt: new Date() });
+      await mkDep("Nopt", "2027-05-16", { opt: OPT2 }); await mkDep("Ndeck", "2027-05-17"); await pool.query(`UPDATE "TripDeparture" SET "vesselId" = $2, "deckPlanVersionId" = $3 WHERE id = $1`, [D("Ndeck"), qcVessel, qcDeck]); // แถวตรง: ผังต่าง
       await mkDep("Nprod", "2027-05-18", { prod: "PR2" }); await mkDep("Ncut", "2027-04-16", { hm: "12:00" });
       // W: X16 สองทิศ (A8)
       await mkDep("W", "2027-09-30"); await paidBk("Wp1", "W"); await paidBk("Wp2", "W"); await paidBk("Wp3", "W"); // Wp3: X16 ไม่จดใน snapshot (รอบ 2)
