@@ -14,5 +14,11 @@ await q("salary profiles duplicated on (tenantId, systemId, employeeId) — must
 await q("leaves starting more than 10 years ahead (count by status)", `select status::text, count(*)::int n from "HrLeave" where "fromDate" > now() + interval '10 years' group by 1`);
 await q("residue: HR rows whose system belongs to another tenant (counts)", `select (select count(*) from "HrEmployee" e join "AppSystem" s on s.id = e."systemId" where s."tenantId" <> e."tenantId")::int employees, (select count(*) from "HrPayrollRun" r join "AppSystem" s on s.id = r."systemId" where s."tenantId" <> r."tenantId")::int runs`);
 await q("indexes on HrPayrollRun / HrSalaryProfile", `select indexname, indexdef from pg_indexes where tablename in ('HrPayrollRun','HrSalaryProfile') order by 1`);
+await q("1208b: HrShift rows total / endMin=0 (rewritten by 20261228 hr_clock_v2)", `select count(*)::int total, count(*) filter (where "endMin" = 0)::int end0 from "HrShift"`);
+await q("1208b: HrRosterEntry rows", `select count(*)::int n from "HrRosterEntry"`);
+await q("1208b: employees with a plain pinCode (pin-hash backfill scope)", `select count(*)::int n from "HrEmployee" where "pinCode" is not null`);
+await q("1208b: duplicate (tenantId, pinCode) groups — would block the pinHash unique after backfill", `select count(*)::int groups from (select 1 from "HrEmployee" where "pinCode" is not null group by "tenantId","pinCode" having count(*) > 1) x`);
+await q("1208b: duplicate (tenantId, linkedUserId) groups — must be 0", `select count(*)::int groups from (select 1 from "HrEmployee" where "linkedUserId" is not null group by "tenantId","linkedUserId" having count(*) > 1) x`);
+await q("1208b: employees without a unit (unit backfill scope; column exists only after V2)", `select count(*)::int n from "HrEmployee" where "unitId" is null`);
 await c.query("ROLLBACK");
 await c.end();
