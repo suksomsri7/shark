@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { requireUnit } from "@/lib/core/context";
+import { loadManifestOpsCaps } from "@/lib/modules/trips/close-screens";
 import { DEPARTURE_SELL_CHANNELS, MANIFEST_VIEWS, loadManifestVM, tripsPageGate } from "@/lib/modules/trips";
 import TripsForbidden from "@/components/trips/TripsForbidden";
 import ManifestScreen from "@/components/trips/ManifestScreen";
@@ -29,5 +30,7 @@ export default async function TripsManifestPage({ params, searchParams }: { para
     notFound();
   }
   const channels: readonly string[] = DEPARTURE_SELL_CHANNELS;
-  return <ManifestScreen unitSlug={unitSlug} vm={r.vm} channels={channels} printedBy={auth.user.name?.trim() || auth.user.email} />;
+  // TRIPS T1.5 รอบ b ▸ ปุ่ม "ส่งให้ไกด์" (trips.ops.share) · "ปิดทริป" (trips.trip.close) — แสดงตามสิทธิ์ · action/บริการตรวจซ้ำ ◂
+  const caps = await loadManifestOpsCaps(ctx, { unitId: unit.id });
+  return <ManifestScreen unitSlug={unitSlug} vm={r.vm} channels={channels} printedBy={auth.user.name?.trim() || auth.user.email} caps={caps} />;
 }

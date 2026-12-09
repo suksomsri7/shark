@@ -177,9 +177,10 @@ export function unpaidOf(b: { status: string; collectMode: string; grossSatang: 
 
 /** คำนำหน้าชื่อที่ตัดทิ้งก่อนย่อ (MN-9) */
 const NAME_TITLES: ReadonlySet<string> = new Set(["นาย", "นาง", "นางสาว", "น.ส.", "ด.ช.", "ด.ญ.", "เด็กชาย", "เด็กหญิง", "mr", "mr.", "mrs", "mrs.", "ms", "ms.", "miss", "dr", "dr."]);
+const SHORT_NAME_MAX = 12;
 /**
  * ชื่อผู้จองแบบย่อที่เซิร์ฟเวอร์ (มติรอบ 2 ข้อ ง · MN-9): ตัดคำนำหน้า → คำแรก + อักษรแรกของคำที่สอง + "." ·
- * มีคำที่มีตัวเลข ≥ 3 ตัว หรือมี "@" (เบอร์/อีเมลในช่องชื่อ) ⇒ null · ไม่มีชื่อ ⇒ null
+ * มีคำที่มีตัวเลข ≥ 3 ตัว หรือมี "@" (เบอร์/อีเมลในช่องชื่อ) ⇒ null · ไม่มีชื่อ ⇒ null · คำเดียวยาวเกิน 12 ตัว ⇒ ตัด + "…" (มติรอบ 7 ข้อ 9)
  */
 export function shortNameOf(name: string | null | undefined): string | null {
   if (typeof name !== "string") return null;
@@ -189,10 +190,12 @@ export function shortNameOf(name: string | null | undefined): string | null {
   const parts = raw.filter((w, i) => !(i < raw.length - 1 && NAME_TITLES.has(w.toLowerCase())));
   const first = parts[0];
   if (!first) return null;
-  const head = [...first].slice(0, 40).join("");
   const second = parts[1];
   const initial = second ? [...second][0] : undefined;
-  return initial ? `${head} ${initial}.` : head;
+  if (initial) return `${[...first].slice(0, 40).join("")} ${initial}.`;
+  // มติผู้คุม รอบ 7 ข้อ 9 (นักล่า MINOR-4): ชื่อที่ไม่มีช่องว่าง (ชื่อเต็มติดกัน/นามแฝงยาว) ต้องถูกย่อด้วย ⇒ ≤ 12 ตัวอักษร + "…"
+  const chars = [...first];
+  return chars.length > SHORT_NAME_MAX ? `${chars.slice(0, SHORT_NAME_MAX).join("")}…` : first;
 }
 
 /** อายุลิงก์ทีมงาน = endsAt + crewLinkHours (ใบ §5 · OQ188) */

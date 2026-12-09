@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { requireUnit } from "@/lib/core/context";
 import { calendarMonthDays, calendarWeekDays, canImportTripKind, loadDepartureCalendarVM, loadDeparturePanelVM, loadDepartureSchedulesVM, tripsPageGate } from "@/lib/modules/trips";
+import { loadAwaitingCardVM } from "@/lib/modules/trips/close-screens";
 import ImportEntry from "@/components/trips/import/ImportEntry"; // T1.10d ◂
 import TripsForbidden from "@/components/trips/TripsForbidden";
 import DeparturesScreen from "@/components/trips/DeparturesScreen";
@@ -52,6 +53,8 @@ export default async function TripsDeparturesPage({ params, searchParams }: { pa
     const s = await loadDepartureSchedulesVM(ctx, { unitId: unit.id });
     if (s.ok) sched = s.vm;
   }
+  // TRIPS T1.5 รอบ b ▸ การ์ด "รอปิดทริป" (ภาพ 12b ฉาก 6 · D5) — ตัวโหลดตรวจสิทธิ์เอง · ไม่ผ่าน/ว่าง ⇒ ไม่แสดง ◂
+  const aw = await loadAwaitingCardVM(ctx, { unitId: unit.id });
   const canImport = await canImportTripKind(ctx, { unitId: unit.id, kind: "DEPARTURES" }); // T1.10d r2 ▸ ปุ่มทางเข้าเฉพาะผู้นำเข้าชนิดนี้ได้ (มติรอบ 8 ข้อ 6) ◂
-  return <DeparturesScreen unitSlug={unitSlug} cal={cal.vm} panel={panel} sched={sched} openDecide={one(sp.decide) === "1"} importEntry={canImport ? <ImportEntry unitSlug={unitSlug} kind="DEPARTURES" /> : null} />;
+  return <DeparturesScreen unitSlug={unitSlug} cal={cal.vm} panel={panel} sched={sched} openDecide={one(sp.decide) === "1"} awaiting={aw.ok ? aw.vm : null} importEntry={canImport ? <ImportEntry unitSlug={unitSlug} kind="DEPARTURES" /> : null} />;
 }
