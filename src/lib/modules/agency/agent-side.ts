@@ -56,3 +56,21 @@ export type { AgentSellOpts, AgentSlotDTO, PlaceAgentHoldResult, AgentHoldDTO } 
 // TRIPS A1.5a3b ▸ ยืนยันการจองของเอเจนซี่ + วงเงิน (agent-book.ts · ใบ a3b ข้อ 7) ◂
 export { confirmAgentBooking, myMoney } from "./agent-book";
 export type { AgentBookOpts, AgentConfirmResult, MyMoneyResult } from "./agent-book";
+// TRIPS A2.1a ▸ พอร์ทัลมือถือของเอเจนซี่ (ใบ A2.1 §3 · มติ D2): ชุด …InScope (scope บังคับในชนิด) + บริการพอร์ทัล (agent-portal.ts) + ชนิดขอบเขต — ผู้เรียก = platform/agent-auth.ts ◂
+export { agentAvailabilityInScope, placeAgentHoldInScope, releaseAgentHoldInScope, cancelAgentRequestInScope, listMyHoldsInScope } from "./agent-sell";
+export { confirmAgentBookingInScope, myMoneyInScope } from "./agent-book";
+export {
+  portalHomeOf,
+  portalCatalogOf,
+  portalAvailabilityOf,
+  portalQuoteOf,
+  portalHoldOf,
+  portalBookOf,
+  portalBookReplayOf,
+  portalConfirmOf,
+  portalReleaseOf,
+  portalCancelRequestOf,
+  portalLinkResultsOf,
+} from "./agent-portal";
+export type { PortalOpts, PortalTodo, PortalCatalogItem, PortalSlot, PortalHoldResult, PortalBookResult, PortalLink, PortalLinkRow } from "./agent-portal";
+export type { PortalScope, Numbers } from "./portal-core";

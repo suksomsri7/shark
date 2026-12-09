@@ -15,6 +15,7 @@ import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
 import { agencyFail, type AgencyFail } from "./accounts-core";
 import { AGENT_CHANNELS, AGENT_SELL_LIMITS } from "./allotment-core";
 import { listAgentAccountsOfUser } from "./entry";
+import { accountsInScope, type PortalScope } from "./portal-core";
 import {
   SellAbort,
   agencyTx,
@@ -37,6 +38,7 @@ import {
 type Tx = Prisma.TransactionClient;
 export type AgentSellOpts = { now?: Date };
 const SELL_ROLES: ReadonlySet<string> = new Set(["OWNER", "ADMIN", "SALES"]);
+const PORTAL_READ_ROLES: ReadonlySet<string> = new Set(["OWNER", "ADMIN", "SALES", "ACCOUNTING"]);
 const RATE_WINDOW_MS = 3_600_000;
 const ACTOR = z.object({ agentUserId: z.string().min(1).max(64) }).strict();
 const TID = z.string().trim().min(1).max(128);
@@ -49,16 +51,16 @@ const unitGate = (t: TripsMod, unitIds: string[], unitId: string): boolean => t.
  * ผู้กระทำ → บัญชีในร้านที่ `find` พบเป้าหมาย (ลองทุกร้านที่ผู้ใช้เป็นสมาชิก active) · ไม่พบ ⇒ NOT_FOUND · บทบาทขายไม่ได้ ⇒ FORBIDDEN
  * unitOf (Q1 · มติ §19): ด่านหน่วยก่อนด่านบทบาท — หน่วยนอก unitIds เดินทางเดียวกับไม่พบทุกไบต์ ไม่ว่าบทบาทใด
  */
-async function seatOf<T>(actor: unknown, find: (db: Db, tenantId: string, agentAccountId: string) => Promise<T | null>, unitOf?: (f: T) => string): Promise<{ seat: Seat; found: T }> {
+async function seatOf<T>(actor: unknown, find: (db: Db, tenantId: string, agentAccountId: string) => Promise<T | null>, unitOf?: (f: T) => string, scope?: PortalScope, roles: ReadonlySet<string> = SELL_ROLES): Promise<{ seat: Seat; found: T }> {
   const a = ACTOR.safeParse(actor);
   if (!a.success) return halt("NOT_FOUND");
-  for (const x of await listAgentAccountsOfUser(a.data.agentUserId)) {
+  for (const x of accountsInScope(await listAgentAccountsOfUser(a.data.agentUserId), scope)) {
     const db = tenantDb({ tenantId: x.tenantId });
     const found = await find(db, x.tenantId, x.agentAccountId);
     if (found === null) continue;
     const acc = await db.agentAccount.findFirst({ where: { id: x.agentAccountId, tenantId: x.tenantId }, select: { tierId: true, unitIds: true } });
     if (unitOf && !(acc && unitGate(await trips(), acc.unitIds, unitOf(found)))) continue;
-    if (!SELL_ROLES.has(x.role)) return halt("FORBIDDEN");
+    if (!roles.has(x.role)) return halt("FORBIDDEN");
     const m = await db.agentAccountMember.findFirst({ where: { tenantId: x.tenantId, agentAccountId: x.agentAccountId, agentUserId: a.data.agentUserId, active: true }, select: { id: true } });
     if (!m || !acc) return halt("NOT_FOUND");
     return { seat: { tenantId: x.tenantId, agentAccountId: x.agentAccountId, agentUserId: a.data.agentUserId, memberId: m.id, tierId: acc.tierId, unitIds: acc.unitIds }, found };
@@ -78,12 +80,17 @@ const AVAIL_INPUT = z.object({ productId: TID, from: z.string().max(10), to: z.s
 export type AgentSlotDTO = { slotId: string; localDate: string; agentLeft: number; allotLeft: number; releaseAt: string | null; requestFirst: boolean; saleBlock: string | null };
 /** agentLeft = 0 เมื่อขายไม่ได้ (หยุดขาย · บัญชีไม่ผ่าน · ปิดรับช่องทาง) ไม่งั้น allotLeft + (freeSale ? publicLeft : 0) · ไม่ส่ง publicLeft แยก · requestFirst = ป้าย */
 export async function agentAvailability(actor: unknown, input: unknown, opts?: AgentSellOpts): Promise<{ ok: true; items: AgentSlotDTO[] } | AgencyFail> {
+  return availabilityImpl(actor, input, opts);
+}
+async function availabilityImpl(actor: unknown, input: unknown, opts?: AgentSellOpts, scope?: PortalScope): Promise<{ ok: true; items: AgentSlotDTO[] } | AgencyFail> {
   return guarded("agentAvailability", undefined, async () => {
     const i = parseIn(AVAIL_INPUT, input);
     const now = nowOf(opts);
     const { seat: s, found: p } = await seatOf(actor, async (db, tenantId) =>
       (await db.$queryRaw<{ id: string; unitId: string; productType: string }[]>`SELECT "id", "unitId", "productType"::text AS "productType" FROM "TripProduct" WHERE "tenantId" = ${tenantId} AND "id" = ${i.productId} AND "status" = 'ACTIVE'`)[0] ?? null, // Q1: ไม่เปิดขาย = ไม่มีจริง
       (x) => x.unitId,
+      scope,
+      scope ? PORTAL_READ_ROLES : SELL_ROLES, // A2.1a ตาราง §3: พอร์ทัล ACCOUNTING ดูที่ว่างได้ (ทางเดิมคง OWNER ADMIN SALES)
     );
     const t = await trips();
     const db = tenantDb({ tenantId: s.tenantId });
@@ -108,10 +115,13 @@ const PLACE_INPUT = z.object({ departureId: TID, qty: z.number().int().min(1).ma
 export type PlaceAgentHoldResult = { ok: true; holdId: string; status: "HELD" | "REQUESTED" | "EXPIRED" | "RELEASED" | "CONVERTED"; requestId?: string; expiresAt: string; qtyAllot: number; qtyPublic: number };
 /** rate limit (นอก tx) → AgentSellPolicy + ค่าตั้งของรอบ (ก่อน tx) → tx: agentHoldInTx (0 → 0′ → … → 2a′) + audit · คีย์ซ้ำ ⇒ holdId เดิม */
 export async function placeAgentHold(actor: unknown, input: unknown, opts?: AgentSellOpts): Promise<PlaceAgentHoldResult | AgencyFail> {
+  return placeImpl(actor, input, opts);
+}
+async function placeImpl(actor: unknown, input: unknown, opts?: AgentSellOpts, scope?: PortalScope): Promise<PlaceAgentHoldResult | AgencyFail> {
   return guarded("placeAgentHold", undefined, async () => {
     const i = parseIn(PLACE_INPUT, input);
     const now = nowOf(opts);
-    const { seat: s, found: d } = await seatOf(actor, (db, tenantId) => departureFacts(db, tenantId, i.departureId), (x) => x.unitId);
+    const { seat: s, found: d } = await seatOf(actor, (db, tenantId) => departureFacts(db, tenantId, i.departureId), (x) => x.unitId, scope);
     const t = await trips();
     const verdict = await checkRateLimitDb(`agency:hold:${s.tenantId}:${s.agentAccountId}`, { limit: AGENT_SELL_LIMITS.holdsPerHour, windowMs: RATE_WINDOW_MS }, now.getTime());
     if (!verdict.ok) return agencyFail("RATE_LIMITED", verdict.retryAfterSec !== undefined ? { retryAfterSec: verdict.retryAfterSec } : {});
@@ -131,10 +141,13 @@ export async function placeAgentHold(actor: unknown, input: unknown, opts?: Agen
 // ═══════════════ ปล่อย · ถอน ═══════════════
 /** ปล่อย hold ของบัญชีตัวเอง (ของคนอื่น/ไม่มี ⇒ NOT_FOUND) · คำขอที่ยัง PENDING ⇒ CANCELLED ในธุรกรรมเดียว (trips) */
 export async function releaseAgentHold(actor: unknown, input: unknown, opts?: AgentSellOpts): Promise<{ ok: true; holdId: string; requestId?: string; replayed: boolean } | AgencyFail> {
+  return releaseImpl(actor, input, opts);
+}
+async function releaseImpl(actor: unknown, input: unknown, opts?: AgentSellOpts, scope?: PortalScope): Promise<{ ok: true; holdId: string; requestId?: string; replayed: boolean } | AgencyFail> {
   return guarded("releaseAgentHold", undefined, async () => {
     const i = parseIn(z.object({ holdId: TID, channel: CHANNEL }).strict(), input);
     const now = nowOf(opts);
-    const { seat: s, found: h } = await seatOf(actor, (db, tenantId, acc) => holdOfAgent(db, tenantId, acc, i.holdId));
+    const { seat: s, found: h } = await seatOf(actor, (db, tenantId, acc) => holdOfAgent(db, tenantId, acc, i.holdId), undefined, scope);
     const t = await trips();
     const v = await agencyTx(s.tenantId, async (tx) => {
       const r = unwrapTrips(await t.agentReleaseInTx(tx, agentCtx(s, h.unitId, now, i.channel ?? "AGENT_PORTAL"), { holdId: h.id }));
@@ -147,6 +160,9 @@ export async function releaseAgentHold(actor: unknown, input: unknown, opts?: Ag
 type ReqRef = { id: string; status: string; holdId: string; unitId: string };
 /** ถอนคำขอของตัวเอง (PENDING ⇒ ปล่อย hold + CANCELLED · ซ้ำ ⇒ replayed) · อนุมัติแล้ว/จบแล้ว ⇒ BAD_STATE REQUEST_NOT_PENDING (ไม่ปล่อย hold ที่อนุมัติแล้ว) */
 export async function cancelAgentRequest(actor: unknown, input: unknown, opts?: AgentSellOpts): Promise<{ ok: true; requestId: string; replayed: boolean } | AgencyFail> {
+  return cancelImpl(actor, input, opts);
+}
+async function cancelImpl(actor: unknown, input: unknown, opts?: AgentSellOpts, scope?: PortalScope): Promise<{ ok: true; requestId: string; replayed: boolean } | AgencyFail> {
   return guarded("cancelAgentRequest", undefined, async () => {
     const i = parseIn(z.object({ requestId: TID, channel: CHANNEL }).strict(), input);
     const now = nowOf(opts);
@@ -154,6 +170,8 @@ export async function cancelAgentRequest(actor: unknown, input: unknown, opts?: 
       (await db.$queryRaw<ReqRef[]>`
         SELECT r."id", r."status", r."holdId", h."unitId" FROM "AgentRequest" r JOIN "TripHold" h ON h."id" = r."holdId" AND h."tenantId" = r."tenantId"
         WHERE r."tenantId" = ${tenantId} AND r."id" = ${i.requestId} AND r."agentAccountId" = ${acc} AND r."kind" = 'BOOKING'`)[0] ?? null,
+      undefined,
+      scope,
     );
     if (r.status === "CANCELLED") return { ok: true as const, requestId: r.id, replayed: true };
     if (r.status !== "PENDING") return halt("BAD_STATE", "REQUEST_NOT_PENDING");
@@ -172,11 +190,14 @@ export async function cancelAgentRequest(actor: unknown, input: unknown, opts?: 
 export type AgentHoldDTO = { holdId: string; departureId: string; purpose: string; qtyPublic: number; qtyAllot: number; expiresAt: string; requestId: string | null; requestStatus: string | null };
 /** hold ACTIVE ของบัญชีที่ผู้ใช้ขายได้ (ทุกร้าน) · ไม่มีของเอเจนซี่อื่น/ลูกค้า · ไม่มีข้อมูลบุคคล */
 export async function listMyHolds(actor: unknown, opts?: AgentSellOpts): Promise<{ ok: true; items: AgentHoldDTO[] } | AgencyFail> {
+  return listHoldsImpl(actor, opts);
+}
+async function listHoldsImpl(actor: unknown, opts?: AgentSellOpts, scope?: PortalScope): Promise<{ ok: true; items: AgentHoldDTO[] } | AgencyFail> {
   void opts;
   return guarded("listMyHolds", undefined, async () => {
     const a = ACTOR.safeParse(actor);
     if (!a.success) return halt("NOT_FOUND");
-    const accs = await listAgentAccountsOfUser(a.data.agentUserId);
+    const accs = accountsInScope(await listAgentAccountsOfUser(a.data.agentUserId), scope);
     const mine = accs.filter((x) => SELL_ROLES.has(x.role));
     if (accs.length && !mine.length) return halt("FORBIDDEN");
     const items: AgentHoldDTO[] = [];
@@ -189,4 +210,25 @@ export async function listMyHolds(actor: unknown, opts?: AgentSellOpts): Promise
     }
     return { ok: true as const, items };
   });
+}
+
+// ═══════════════ TRIPS A2.1a ▸ ชุด …InScope ของพอร์ทัล (ใบ A2.1 §3 · มติ D2) ═══════════════
+// 🔴 scope บังคับในชนิด · แกนวนเฉพาะแถวของ listAgentAccountsOfUser ที่ตรงขอบเขต (ตัดกัน · ไม่ใช้ค่าขอบเขตแทนรายการ) ⇒ id ของร้าน/บัญชีอื่น = NOT_FOUND ข้อความเดียว
+// 🔴 ช่องทาง = AGENT_PORTAL เสมอ (ไม่รับ channel จากอินพุต) · ทางเดิมข้างบนไม่เปลี่ยน (ไม่ส่ง scope)
+const hasChannel = (input: unknown): boolean => typeof input === "object" && input !== null && Object.prototype.hasOwnProperty.call(input, "channel");
+const badInput = (): AgencyFail => agencyFail("VALIDATION", { reason: "BAD_INPUT" });
+export async function agentAvailabilityInScope(scope: PortalScope, input: unknown, opts?: AgentSellOpts): Promise<{ ok: true; items: AgentSlotDTO[] } | AgencyFail> {
+  return hasChannel(input) ? badInput() : availabilityImpl({ agentUserId: scope.agentUserId }, input, opts, scope);
+}
+export async function placeAgentHoldInScope(scope: PortalScope, input: unknown, opts?: AgentSellOpts): Promise<PlaceAgentHoldResult | AgencyFail> {
+  return hasChannel(input) ? badInput() : placeImpl({ agentUserId: scope.agentUserId }, input, opts, scope);
+}
+export async function releaseAgentHoldInScope(scope: PortalScope, input: unknown, opts?: AgentSellOpts): Promise<{ ok: true; holdId: string; requestId?: string; replayed: boolean } | AgencyFail> {
+  return hasChannel(input) ? badInput() : releaseImpl({ agentUserId: scope.agentUserId }, input, opts, scope);
+}
+export async function cancelAgentRequestInScope(scope: PortalScope, input: unknown, opts?: AgentSellOpts): Promise<{ ok: true; requestId: string; replayed: boolean } | AgencyFail> {
+  return hasChannel(input) ? badInput() : cancelImpl({ agentUserId: scope.agentUserId }, input, opts, scope);
+}
+export async function listMyHoldsInScope(scope: PortalScope, opts?: AgentSellOpts): Promise<{ ok: true; items: AgentHoldDTO[] } | AgencyFail> {
+  return listHoldsImpl({ agentUserId: scope.agentUserId }, opts, scope);
 }

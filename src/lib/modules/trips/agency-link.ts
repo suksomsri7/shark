@@ -212,9 +212,18 @@ async function loadResults(ctx: unknown, input: unknown): Promise<LinkResultsVal
         WHERE l."tenantId" = ${g.tenantId} AND l."id" = ANY(${q.linkIds ?? []}::text[]) ORDER BY l."createdAt", l."id"`;
   // TRIPS A1.8a r2 ▸ G4 (m-3): กติกาการมองเห็นเดียวกับ listAgentLinks — บัญชีที่ผู้อ่านมองไม่เห็น ⇒ ไม่คืนลิงก์/การจอง ◂
   const links = g.units === null ? all : all.filter((l) => l.unitIds.length === 0 || l.unitIds.some((u) => (g.units ?? []).includes(u)));
+  return resultsOfLinks(db, g.tenantId, g.units, links, q.from, q.to, null);
+}
+
+/**
+ * TRIPS A2.1a ▸ แกนของผลลิงก์ (แยกจาก readerOf · ใบ A2.1 §5 ง): ลิงก์ที่ผู้อ่านเห็นแล้ว → เปิดดู/การจอง/คอมฯ ช่วงวันเดินทาง [from, to]
+ * units = หน่วยที่ผู้อ่านเห็น (null = ทุกหน่วย) · bookingUserId (ไม่ null = SALES ของเอเจนซี่) ⇒ เฉพาะการจองที่ agentUserId ตรง ◂
+ */
+async function resultsOfLinks(db: Db, tenantId: string, units: string[] | null, links: { id: string; code: string; agentAccountId: string }[], from: string, to: string, bookingUserId: string | null): Promise<LinkResultsValue> {
   if (!links.length) return { ok: true, links: [], rows: [] };
+  const g = { tenantId };
+  const q = { from, to };
   const ids = links.map((l) => l.id);
-  const units = g.units;
   const views = await db.$queryRaw<{ linkId: string; v: unknown }[]>`
     SELECT "linkId", COALESCE(sum("views"), 0)::int AS "v" FROM "TripLinkStat"
     WHERE "tenantId" = ${g.tenantId} AND "linkId" = ANY(${ids}::text[]) AND "day" BETWEEN ${q.from}::date AND ${q.to}::date
@@ -231,6 +240,7 @@ async function loadResults(ctx: unknown, input: unknown): Promise<LinkResultsVal
     FROM "TripBooking" b
     WHERE b."tenantId" = ${g.tenantId} AND b."linkId" = ANY(${ids}::text[]) AND b."travelDate" BETWEEN ${q.from}::date AND ${q.to}::date
       AND (${units === null}::boolean OR b."unitId" = ANY(${units ?? []}::text[]))
+      AND (${bookingUserId === null}::boolean OR b."agentUserId" = ${bookingUserId ?? ""})
     ORDER BY b."travelDate", b."code"`;
   const rows: LinkResultRow[] = bookings.map((b) => {
     const snap = isRec(b.policySnapshot) ? b.policySnapshot : {};
@@ -281,6 +291,36 @@ async function loadResults(ctx: unknown, input: unknown): Promise<LinkResultsVal
 export async function linkResults(ctx: LinkResultsCtx, q: LinkResultsQuery, _opts?: { now?: Date }): Promise<LinkResultsValue | Fail> {
   try {
     return await loadResults(ctx, q);
+  } catch {
+    return fail("BUSY");
+  }
+}
+/**
+ * TRIPS A2.1a ▸ ผลลิงก์ "ของฉัน" ฝั่งเอเจนซี่ (ใบ A2.1 §5 ง · มติ D6) — ผู้เรียก = agency/agent-portal.ts หลังประตูพอร์ทัล (tenantId/agentAccountId จากขอบเขตเท่านั้น):
+ * ลิงก์ของบัญชีนี้เท่านั้น (ไม่มีทาง linkIds) · หน่วย = AgentAccount.unitIds (ว่าง = ทุกหน่วย) แทน unitAccess ของสมาชิกร้าน ·
+ * salesUserId (SALES) ⇒ ลิงก์ที่ salesUserId = ตัวเอง และการจองที่ agentUserId = ตัวเอง · linkId (ไม่บังคับ) = กรองหลังอ่าน · ผลชนิดเดิม LinkResultLink/LinkResultRow ◂
+ */
+export async function agentLinkResultsOf(q: { tenantId: string; agentAccountId: string; salesUserId: string | null; from: string; to: string; linkId?: string }): Promise<LinkResultsValue | Fail> {
+  try {
+    const p = z
+      .object({ tenantId: z.string().regex(ID_RE), agentAccountId: z.string().regex(ID_RE), salesUserId: z.string().regex(ID_RE).nullable(), from: YMD, to: YMD, linkId: z.string().regex(ID_RE).optional() })
+      .strict()
+      .refine((x) => x.from <= x.to)
+      .safeParse(q);
+    if (!p.success) return fail("VALIDATION", "BAD_INPUT");
+    const v = p.data;
+    const db = dbOf(v.tenantId);
+    const acc = (await db.$queryRaw<{ unitIds: string[] }[]>`SELECT "unitIds" FROM "AgentAccount" WHERE "id" = ${v.agentAccountId} AND "tenantId" = ${v.tenantId}`)[0];
+    if (!acc) return { ok: true, links: [], rows: [] };
+    const sales = v.salesUserId;
+    const all = await db.$queryRaw<{ id: string; code: string; agentAccountId: string }[]>`
+      SELECT l."id", l."code", l."agentAccountId" FROM "AgentLink" l
+      WHERE l."tenantId" = ${v.tenantId} AND l."agentAccountId" = ${v.agentAccountId} AND (${sales === null}::boolean OR l."salesUserId" = ${sales ?? ""})
+      ORDER BY l."createdAt", l."id"`;
+    const units = acc.unitIds.length === 0 ? null : acc.unitIds;
+    const r = await resultsOfLinks(db, v.tenantId, units, all, v.from, v.to, sales);
+    if (!v.linkId) return r;
+    return { ok: true, links: r.links.filter((l) => l.linkId === v.linkId), rows: r.rows.filter((x) => x.linkId === v.linkId) };
   } catch {
     return fail("BUSY");
   }

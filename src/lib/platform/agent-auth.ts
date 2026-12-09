@@ -63,6 +63,19 @@ import {
   signTeammateToken,
   teammateInviterValidInTx,
   withdrawApplication,
+  portalAvailabilityOf,
+  portalBookOf,
+  portalBookReplayOf,
+  portalCancelRequestOf,
+  portalCatalogOf,
+  portalConfirmOf,
+  portalHoldOf,
+  portalHomeOf,
+  portalLinkResultsOf,
+  portalQuoteOf,
+  portalReleaseOf,
+  type PortalOpts,
+  type PortalScope,
   type AccountWriteResult,
   type AgencyFail,
   type AgentApplication,
@@ -644,3 +657,88 @@ export async function sweepAgentAuth(opts: { now?: Date; batch?: number; signal?
     DELETE FROM "AgentSession" WHERE id IN (SELECT id FROM "AgentSession" WHERE "expiresAt" < ${now} OR "revokedAt" < ${revokedCut} ORDER BY "expiresAt" LIMIT ${batch})`;
   return { codes, sessions };
 }
+
+// ═══════════════ TRIPS A2.1a ▸ ตัวห่อพอร์ทัลมือถือของเอเจนซี่ (ใบ A2.1 §3 · มติ D2 D5 m10) ═══════════════
+// 🔴 บล็อกต่อท้ายของ A2.1a (A1.2b rebase หลังบล็อกนี้ · m10) · ทุกตัวรับ (token, { shopSlug, … }) — ร้านมาจาก URL · tenantId/agentAccountId ไม่รับจากผู้เรียกเด็ดขาด
+// 🔴 ประตู = session ที่ใช้ได้ (นาฬิกาจริง) → ร้าน ACTIVE จาก slug → บัญชีของตัวตนที่ร้านนั้น ACTIVE → สมาชิก active — กติกาเดียวกับ agentScope · อ่านใหม่ทุกคำขอ
+//    ไม่ผ่านทุกแบบ ⇒ { ok:false, code:"NOT_FOUND", message } เท่ากันทุกไบต์ (ไม่บอกว่าร้าน/บัญชีมีจริง) · PortalScope สร้างที่นี่ที่เดียว
+// 🔴 ช่องทาง AGENT_PORTAL ผูกในบริการ (ไม่รับจากคำขอ) · meta.deps ไม่มี · meta.now = นาฬิกากติกาธุรกิจของข้อสอบเท่านั้น (A1.2b สร้าง meta เองจากเซิร์ฟเวอร์)
+// 🔴 D5: portalBook เท่านั้นที่ลองทาง "ผลเดิม" เมื่อบัญชีไม่ ACTIVE แล้ว (สมาชิก active ของผู้ใช้ยังต้องมี) — ไม่มีผลเดิม ⇒ NOT_FOUND เดียวกัน
+type PortalGate = { scope: PortalScope | null; replay: PortalScope | null };
+const NO_GATE: PortalGate = { scope: null, replay: null };
+async function portalGateOf(token: unknown, input: unknown): Promise<PortalGate> {
+  const s = await liveSession(token, new Date());
+  if (!s) return NO_GATE;
+  const shop = await shopBySlug(shopFromInput(input));
+  if (!shop) return NO_GATE;
+  const a = await accountAtShop(s, shop.tenantId);
+  if (!a || !a.memberId || a.memberActive !== true || !isRole(a.memberRole)) return NO_GATE;
+  const sc: PortalScope = Object.freeze({ agentUserId: s.agentUserId, tenantId: shop.tenantId, agentAccountId: a.agentAccountId, memberId: a.memberId, role: a.memberRole });
+  if (a.status === "ACTIVE") return { scope: sc, replay: null };
+  // m10: ทางผลเดิม (D5) เฉพาะบัญชีที่ถูกระงับ/ปิดหลังเคยขาย — INVITED/PENDING/สถานะอื่น ⇒ ไม่ผ่านประตู
+  return a.status === "SUSPENDED" || a.status === "CLOSED" ? { scope: null, replay: sc } : NO_GATE;
+}
+const portalNotFound = (): AgencyFail => agencyFail("NOT_FOUND");
+/** อินพุตของบริการ = อินพุตของคำขอที่ตัด shopSlug (บริการตรวจรูปแบบ strict เอง) */
+const portalRest = (input: unknown): unknown => {
+  if (!isRec(input)) return input;
+  const { shopSlug: _slug, ...rest } = input;
+  void _slug;
+  return rest;
+};
+const portalOpts = (meta: unknown): PortalOpts => (isRec(meta) && meta.now instanceof Date && !Number.isNaN(meta.now.getTime()) ? { now: meta.now } : {});
+async function portalCall<T>(where: string, token: string, input: unknown, meta: unknown, fn: (scope: PortalScope, rest: unknown, opts: PortalOpts) => Promise<T | AgencyFail>): Promise<T | AgencyFail> {
+  return guard(where, async () => {
+    const g = await portalGateOf(token, input);
+    if (!g.scope) return portalNotFound();
+    return fn(g.scope, portalRest(input), portalOpts(meta));
+  });
+}
+type PortalPax = { paxTypeId: string; qty: number }[];
+type PortalBooker = { name: string; phone?: string; email?: string };
+/** สรุปหน้าแรก (ก) */
+export async function portalHome(token: string, input: { shopSlug: string; period?: "MONTH" | "YEAR" }, meta?: { now?: Date }) {
+  return portalCall("portalHome", token, input, meta, portalHomeOf);
+}
+/** แค็ตตาล็อกที่บัญชีขายได้ (หน้าละ ≤ 20 · ไม่มีราคา) */
+export async function portalCatalog(token: string, input: { shopSlug: string; cursor?: string }, meta?: { now?: Date }) {
+  return portalCall("portalCatalog", token, input, meta, portalCatalogOf);
+}
+/** ที่ว่าง (≤ 14 วัน) + ราคาต่อ 1 ผู้ใหญ่ของวันที่เลือก (ข) */
+export async function portalAvailability(token: string, input: { shopSlug: string; productId: string; from: string; to: string; date: string }, meta?: { now?: Date }) {
+  return portalCall("portalAvailability", token, input, meta, portalAvailabilityOf);
+}
+/** 3 ตัวเลข + วงเงินก่อน/หลังจอง (ค) — ไม่ถือ ไม่เขียนฐาน (D4) */
+export async function portalQuote(token: string, input: { shopSlug: string; departureId: string; pax: PortalPax }, meta?: { now?: Date }) {
+  return portalCall("portalQuote", token, input, meta, portalQuoteOf);
+}
+/** ถือที่อย่างเดียว (คีย์ pbh_<formKey>) */
+export async function portalHold(token: string, input: { shopSlug: string; departureId: string; qty: number; formKey: string }, meta?: { now?: Date }) {
+  return portalCall("portalHold", token, input, meta, portalHoldOf);
+}
+/** จองแทนลูกค้า = ถือ → ยืนยัน ในคำขอเดียว (คีย์ pbh_/pbc_<formKey>) · D5 ผลเดิมหลังระงับ */
+export async function portalBook(token: string, input: { shopSlug: string; departureId: string; pax: PortalPax; booker: PortalBooker; agentRef?: string; expectedRemitSatang: number; formKey: string }, meta?: { now?: Date }) {
+  return guard("portalBook", async () => {
+    const g = await portalGateOf(token, input);
+    if (g.scope) return portalBookOf(g.scope, portalRest(input), portalOpts(meta));
+    if (g.replay) return portalBookReplayOf(g.replay, portalRest(input), portalOpts(meta));
+    return portalNotFound();
+  });
+}
+/** ยืนยัน hold ที่ถือไว้แล้ว (คีย์ pbc_<formKey>) */
+export async function portalConfirm(token: string, input: { shopSlug: string; holdId: string; pax: PortalPax; booker: PortalBooker; agentRef?: string; expectedRemitSatang: number; formKey: string }, meta?: { now?: Date }) {
+  return portalCall("portalConfirm", token, input, meta, portalConfirmOf);
+}
+/** ปล่อย hold ของบัญชี */
+export async function portalRelease(token: string, input: { shopSlug: string; holdId: string }, meta?: { now?: Date }) {
+  return portalCall("portalRelease", token, input, meta, portalReleaseOf);
+}
+/** ถอนคำขอ "ต้องขอก่อน" ที่ยัง PENDING */
+export async function portalCancelRequest(token: string, input: { shopSlug: string; requestId: string }, meta?: { now?: Date }) {
+  return portalCall("portalCancelRequest", token, input, meta, portalCancelRequestOf);
+}
+/** ผลลิงก์ขายของฉัน (อ่านอย่างเดียว · ช่วงวันเดินทาง) */
+export async function portalLinkResults(token: string, input: { shopSlug: string; from: string; to: string; linkId?: string }, meta?: { now?: Date }) {
+  return portalCall("portalLinkResults", token, input, meta, portalLinkResultsOf);
+}
+// ◂ TRIPS A2.1a

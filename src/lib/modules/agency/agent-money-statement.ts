@@ -262,3 +262,49 @@ export async function agencyAging(ctx: unknown, input: unknown, opts?: Statement
     return { ok: true as const, rows: page, totals, nextCursor: rest.length > limit ? (page.at(-1)?.agentAccountId ?? null) : null };
   });
 }
+
+// ═══════════════ TRIPS A2.1a ▸ ใบแจ้งยอดที่เปิดอยู่ของบัญชี (การ์ด "ยอดต้องส่งร้าน · ครบ d/m" ของพอร์ทัล · ใบ A2.1 §6 · OQ-A21-9) ═══════════════
+// 🔴 ผู้เรียก = agency/agent-portal.ts หลังประตูพอร์ทัล (tenantId/agentAccountId จากขอบเขต · ไม่ใช่สมาชิกร้าน) — ctx SYSTEM ของชั้น trips · อ่านอย่างเดียว · ไม่มีด่านสิทธิ์ร้านในตัว
+// 🔴 ไฟล์เดียวที่ F18.4 อนุญาตให้เรียก statementsPageOf (fitness.mts F18.4)
+/** complete = false ⇒ ใบเปิดเกินเพดานที่อ่าน (ยอดค้าง/วันครบกำหนดอาจไม่ครบ · m4) */
+export type OpenStatementDue = { ok: true; dueDate: string | null; outstandingSatang: number; openStatements: number; complete: boolean };
+/** เพดานหน้าที่อ่านต่อสถานะ (หน้าละ 50 ⇒ ≤ 1,000 ใบ) — กันคำขอเดียวอ่านไม่จบ */
+const OPEN_DUE_PAGES = 20;
+/** ใบที่ออกแล้วและยังค้าง (ISSUED/PARTIAL · คงเหลือ > 0) ของบัญชี — วันครบกำหนดเร็วสุด + ยอดค้างรวม · ไม่มีใบ ⇒ dueDate null (จอใช้ยอดสมุดแทน) */
+export async function myOpenStatementDue(q: { tenantId: string; agentAccountId: string }, opts?: StatementOpts): Promise<OpenStatementDue | AgencyFail> {
+  return safely("myOpenStatementDue", q, async () => {
+    if (!isRec(q) || typeof q.tenantId !== "string" || typeof q.agentAccountId !== "string" || !AGENCY_ID_RE.test(q.tenantId) || !AGENCY_ID_RE.test(q.agentAccountId)) return stop("NOT_FOUND");
+    const db = tenantDb({ tenantId: q.tenantId });
+    const a = await db.agentAccount.findFirst({ where: { id: q.agentAccountId, tenantId: q.tenantId }, select: { unitIds: true } });
+    if (!a) return stop("NOT_FOUND");
+    // หน่วยอ้างอิง = unitIds เรียงแล้วตัวแรกที่เป็นของร้าน · ไม่มี ⇒ หน่วย TRIPS แรกของร้าน (แบบ refUnitOf ของใบแจ้งยอด) · เขตเวลาของหน่วยนั้น (m3)
+    let ref: { id: string; settings: unknown } | null = null;
+    for (const u of [...a.unitIds].sort()) {
+      ref = await db.businessUnit.findFirst({ where: { id: u, tenantId: q.tenantId }, select: { id: true, settings: true } });
+      if (ref) break;
+    }
+    ref ??= await db.businessUnit.findFirst({ where: { tenantId: q.tenantId, type: "TRIPS" }, select: { id: true, settings: true }, orderBy: { id: "asc" } });
+    if (!ref) return { ok: true as const, dueDate: null, outstandingSatang: 0, openStatements: 0, complete: true };
+    const unit = ref.id;
+    const tz = isRec(ref.settings) ? ref.settings.timezone : undefined;
+    const ctx = { tenantId: q.tenantId, unitId: unit, channel: "COUNTER", actor: { kind: "SYSTEM" as const, job: "agency.portal" }, now: nowOf(opts), locale: "th" };
+    const t = await trips();
+    const open: StatementListRow[] = [];
+    // m4: วนตาม cursor (หน้าละ 50) จนหมด · เพดาน OPEN_DUE_PAGES หน้าต่อสถานะ — เกิน ⇒ complete=false (ยอดไม่ครบ · จอแสดงธง)
+    let complete = true;
+    for (const status of ["ISSUED", "PARTIAL"] as const) {
+      let cursor: string | null = null;
+      for (let page = 0; ; page++) {
+        if (page >= OPEN_DUE_PAGES) { complete = false; break; }
+        const v: { rows: StatementListRow[]; nextCursor: string | null } = unwrap(await t.statementsPageOf(ctx, { agentAccountIds: [q.agentAccountId], status, limit: 50, ...(cursor ? { cursor } : {}) }));
+        open.push(...v.rows.filter((r) => r.outstandingSatang > 0));
+        if (!v.nextCursor) break;
+        cursor = v.nextCursor;
+      }
+    }
+    const due = open.map((r) => r.dueAt.getTime()).sort((x, y) => x - y)[0];
+    // m3: dueAt = 00:00 ท้องถิ่นของวันถัดจากวันครบกำหนด (dueOf) ⇒ วันครบกำหนด = วันท้องถิ่นของ dueAt − 1 มิลลิวิ
+    const dueDate = due === undefined ? null : t.utcToLocal(tz, new Date(due - 1)).ymd;
+    return { ok: true as const, dueDate, outstandingSatang: open.reduce((s, r) => s + r.outstandingSatang, 0), openStatements: open.length, complete };
+  });
+}
