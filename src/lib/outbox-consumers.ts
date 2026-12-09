@@ -1586,6 +1586,7 @@ const baseConsumers: Record<string, OutboxHandler> = {
   "trips.payment.overdue": withAutomation(async () => {}),
   "trips.booking.part_paid": withAutomation(async () => {}),
   "trips.booking.paid": withAutomation(async () => {}),
+  "trips.booking.travelled": withAutomation(async () => {}), // TRIPS T1.5a2 ▸ ปิดทริป/แก้ไม่มา/ปิดรายการทีหลัง — ครั้งเดียวต่อการจอง · payload id/สถานะ/ช่องทาง/สตางค์ (+ agentAccountId) · แต้มจริง = X.2 (OQ187) ◂
   "trips.refund.requested": withAutomation(async () => {}),
   "trips.refund.approved": withAutomation(async () => {}),
   "trips.refund.requoted": withAutomation(async () => {}), // TRIPS T0.7 ▸ มติ r2 W2: คำนวณใหม่หลังอนุมัติ (คีย์ …:<requestId>:g<รุ่น>) ◂
