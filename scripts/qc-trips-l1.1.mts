@@ -690,7 +690,9 @@ try {
     if (!existsSync(join(ROOT, MIG_DIR))) nb(`โฟลเดอร์ ${MIG_DIR}`);
     ok(migSql.length > 0, "ไม่มี migration.sql"); ok(downSql.length > 0, "ไม่มี down.sql");
     eq((await q<{ n: number }>(`SELECT count(*)::int AS n FROM "_prisma_migrations" WHERE migration_name = $1 AND finished_at IS NOT NULL AND rolled_back_at IS NULL`, [MIG_NAME]))[0]?.n, 1, "ลงฐานเลน");
-    eq(readdirSync(join(ROOT, "prisma/migrations")).filter((d) => /liveaboard/i.test(d)), [MIG_NAME], "โฟลเดอร์ชื่อ liveaboard");
+    // ORACLE-EDIT L1.1 (ผู้คุม · มติรอบ 3): รอบแก้เพิ่ม migration ต่อท้าย `20270210010000_liveaboard_b` ตามมติ — ตรึงชื่อทั้งสองตรงตัว และตัวที่สองต้องลงฐานแล้ว
+    eq(readdirSync(join(ROOT, "prisma/migrations")).filter((d) => /liveaboard/i.test(d)).sort(), [MIG_NAME, "20270210010000_liveaboard_b"], "โฟลเดอร์ชื่อ liveaboard");
+    eq((await q<{ n: number }>(`SELECT count(*)::int AS n FROM "_prisma_migrations" WHERE migration_name = $1 AND finished_at IS NOT NULL AND rolled_back_at IS NULL`, ["20270210010000_liveaboard_b"]))[0]?.n, 1, "ลงฐานเลน (_b)");
   });
   await st("MG-2", "migration.sql เพิ่มอย่างเดียว: ไม่มี DROP/UPDATE/DELETE/TRUNCATE/INSERT/RENAME/ALTER COLUMN/CREATE|ALTER TYPE ระดับบน · ตารางเดิมแตะได้แค่ CREATE INDEX บน TripUnit + ADD CONSTRAINT บน TripDeparture", () => {
     if (!migSql) nb("migration.sql");
