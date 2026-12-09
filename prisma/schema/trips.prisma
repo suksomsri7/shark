@@ -191,7 +191,7 @@ model TripDeparture {
   minPax            Int?
   cutoffAt          DateTime?
   vesselId          String?
-  deckPlanVersionId String?
+  deckPlanVersionId String? // TRIPS L1.1 ▸ id หลวมไป VesselDeckPlanVersion · SQL มือ CHECK "TripDeparture_deckplan_needs_vessel_check" (deckPlanVersionId IS NULL OR vesselId IS NOT NULL) ◂
   insurance         Json?
   stopSell          Json?
   version           Int       @default(0)
@@ -773,6 +773,7 @@ model TripUnit {
   @@index([departureId, status])
   @@index([allotmentId])
   @@index([holdId])
+  @@index([departureId, cabinId, sortKey]) // TRIPS L1.1 ▸ ล็อกทั้งเคบินเรียง sortKey (CC :450 :500) ◂
 }
 
 // T1.10a ▸ ชุดนำเข้า Excel/CSV (migration 20270205000000_trips_t110_import) · SQL มือ: CHECK kind/status/format/rowCount

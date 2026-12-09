@@ -115,3 +115,33 @@ export const tripDepartureInsuranceSchema = z
   })
   .nullable();
 export type TripDepartureInsurance = z.infer<typeof tripDepartureInsuranceSchema>;
+
+// TRIPS L1.1 ▸ รูป JSON ของผังเรือ Liveaboard (liveaboard.prisma · ใบ L1.1 §2 · OC-7) — ทุกตัว strict (คีย์เกิน = ไม่ผ่าน)
+//   🔴 รูปภาพ (VesselDeck.backgroundFileId · Vessel/VesselCabinType/VesselCabinProfile.photoFileIds) = id หลวมไป FileAsset — ฐานไม่ตรวจ:
+//      L1.2 ต้องตรวจทุกครั้งที่เขียนว่า FileAsset.tenantId = ร้านของแถว และ FileAsset.kind = ATTACHMENT (m11)
+//   ตำแหน่งบนจอ: โหมด GRID = เลขช่อง · โหมด IMAGE = ต่อพันของภาพ (0–1000) · LIST = ไม่ใช้ตำแหน่ง (เรียงตาม sortOrder)
+const PLAN_POS = z.number().int().min(0).max(1000);
+const PLAN_I18N = z.strictObject({ th: z.string().min(1).max(80), en: z.string().min(1).max(80) });
+export const vesselCabinLayoutSchema = z.strictObject({ x: PLAN_POS, y: PLAN_POS, w: PLAN_POS, h: PLAN_POS });
+export type VesselCabinLayout = z.infer<typeof vesselCabinLayoutSchema>;
+export const vesselDeckCanvasSchema = z.strictObject({
+  mode: z.enum(["GRID", "LIST", "IMAGE"]),
+  cols: z.number().int().min(1).max(1000),
+  rows: z.number().int().min(1).max(1000),
+});
+export type VesselDeckCanvas = z.infer<typeof vesselDeckCanvasSchema>;
+/** ป้ายพื้นที่ไม่ขายบนดาดฟ้า (ห้องอาหาร · ห้องเครื่อง ฯลฯ) */
+export const vesselDeckAreasSchema = z
+  .array(z.strictObject({ key: z.string().min(1).max(40), label: PLAN_I18N, layout: vesselCabinLayoutSchema }))
+  .max(50)
+  .superRefine((a, ctx) => {
+    if (new Set(a.map((x) => x.key)).size !== a.length) ctx.addIssue({ code: "custom", message: "รหัสพื้นที่บนดาดฟ้าซ้ำกัน" });
+  });
+export type VesselDeckAreas = z.infer<typeof vesselDeckAreasSchema>;
+/** หน้าตาเคบิน (VesselCabinProfile.features · ไม่มีเวอร์ชัน) */
+export const vesselCabinFeaturesSchema = z.strictObject({
+  windowKind: z.string().min(1).max(40).optional(),
+  sizeSqm: z.number().positive().max(1000).optional(),
+});
+export type VesselCabinFeatures = z.infer<typeof vesselCabinFeaturesSchema>;
+// ◂ TRIPS L1.1

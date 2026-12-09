@@ -1,0 +1,194 @@
+// ─────────────────────────────────────────────────────────────
+// liveaboard.prisma — เรือ · ประเภทเคบิน · เวอร์ชันผัง · ดาดฟ้า · โปรไฟล์เคบิน · เคบิน · เตียง (7 ตาราง) · RUN TRIPS L1.1
+// ใบสั่ง: ledger/trips-briefs/L1.1.md §2 §3 (+ มติผู้คุม รอบ 1–2) · migration «20270210000000_liveaboard»
+// อย่าประกาศ generator/datasource ที่นี่ (อยู่ใน core)
+// 🔴 FK ผสมในต้นไม้เท่านั้น 9 ตัว (ประกาศเป็น relation ใน Prisma · ON DELETE RESTRICT ON UPDATE NO ACTION) — ไม่มี FK ไป/จากตาราง trips
+//    (TripUnit.berthId/cabinId · TripDeparture.vesselId/deckPlanVersionId · TripProduct.vesselId · TripPrice.cabinTypeId · AgentRate.cabinTypeId = id หลวม)
+//    photoFileIds / backgroundFileId = id หลวมไป FileAsset (L1.2 ตรวจ tenantId + kind ATTACHMENT) · basedOnVersionId = id หลวม (ตัวกันตรวจเรือเดียวกัน · XH-2)
+// 🔴 ไม่มี Prisma enum (สถานะ/ชนิด = String + CHECK "<Table>_<col>_check") · ผู้เขียนทุกตาราง = service L1.2 ผ่าน tenantDb + ฟิกซ์เจอร์
+// 🔴 SQL มือท้าย migration (Prisma มองไม่เห็น ⇒ ไม่เกิด drift ยกเว้นรายการ "ห้ามรับ DROP" ด้านล่าง):
+//    CHECK ชุดค่า/ช่วง/รูปรหัส · unique บางส่วน/NULLS NOT DISTINCT 4 ตัว:
+//      "Vessel_resourceId_key"                       UNIQUE (resourceId) WHERE resourceId IS NOT NULL
+//      "VesselCabinType_unitId_vesselId_code_key"    UNIQUE NULLS NOT DISTINCT (unitId, vesselId, code)   ← migrate diff เสนอ DROP INDEX เสมอ: ห้ามรับ
+//      "VesselDeckPlanVersion_vesselId_draft_key"    UNIQUE (vesselId) WHERE status = 'DRAFT'
+//      "VesselDeckPlanVersion_vesselId_effectiveFrom_published_key"  UNIQUE (vesselId, effectiveFrom) WHERE status = 'PUBLISHED'
+//    ตัวกัน (trigger · ERRCODE 23001 · VESSEL_PLAN_LOCKED): vessel_plan_guard (Deck/Cabin/Berth) · vessel_plan_version_guard (Version) · vessel_cabin_type_guard (CabinType DELETE)
+//    ⇒ ใบที่เพิ่มคอลัมน์ "หน้าตา" ใน VesselDeck/VesselCabin/VesselBerth/VesselDeckPlanVersion ต้องแก้ allow-list ในตัวกันเอง (คอลัมน์ใหม่ = โครงโดยปริยาย)
+// ─────────────────────────────────────────────────────────────
+
+// เรือ · SQL มือ: status · code ^[A-Z0-9-]{1,12}$ · maxGuests 1–200 · licenceCapacity/grossTonnage NULL หรือ ≥ 1 · Vessel_resourceId_key (partial)
+model Vessel {
+  id              String   @id @default(cuid())
+  tenantId        String
+  unitId          String
+  code            String
+  name            Json // {th, en}
+  status          String // ACTIVE | ARCHIVED
+  maxGuests       Int
+  licenceCapacity Int? // ⚖️ ข้อมูลเตือน W28 (ไม่บล็อก)
+  grossTonnage    Int?
+  lengthM         Decimal? @db.Decimal(5, 2)
+  homePort        String?
+  photoFileIds    String[] @default([])
+  resourceId      String? // → TripResource(kind BOAT) 1:1 (id หลวม · L1.2 ตรวจ BOAT หน่วยเดียวกัน active)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  cabinTypes VesselCabinType[]
+  versions   VesselDeckPlanVersion[]
+  profiles   VesselCabinProfile[]
+
+  @@unique([unitId, code])
+  @@unique([id, tenantId, unitId])
+}
+
+// ประเภทเคบิน (ของหน่วย · vesselId null = ใช้ได้ทุกเรือของหน่วย · ไม่ผูกเวอร์ชัน) · SQL มือ: status · code ^[A-Z0-9-]{1,4}$ ·
+//   (basePriceMinor IS NULL) = (currency IS NULL) · basePriceMinor ≥ 0 · currency ^[A-Z]{3}$ · VesselCabinType_unitId_vesselId_code_key (NND · รวม ARCHIVED)
+//   ลบไม่ได้ (vessel_cabin_type_guard) — เลิกใช้ = ARCHIVED
+model VesselCabinType {
+  id             String   @id @default(cuid())
+  tenantId       String
+  unitId         String
+  vesselId       String?
+  code           String // ป้าย M/D/S
+  name           Json // {th, en}
+  description    Json? // {th, en}
+  basePriceMinor Int? // ค่าแม่แบบปุ่ม "ใช้ราคาประเภท" (L1.3) เท่านั้น
+  currency       String?
+  photoFileIds   String[] @default([])
+  sortOrder      Int
+  status         String // ACTIVE | ARCHIVED
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  vessel Vessel?       @relation(fields: [vesselId, tenantId, unitId], references: [id, tenantId, unitId], onDelete: Restrict, onUpdate: NoAction)
+  cabins VesselCabin[]
+
+  @@unique([id, tenantId, unitId])
+  @@index([tenantId, unitId])
+}
+
+// เวอร์ชันผัง · SQL มือ: status · version ≥ 1 · ไม่ใช่ร่าง ⇒ publishedAt/effectiveFrom/berthCount/sellableBerthCount ครบ · RETIRED ⇒ retiredAt ·
+//   0 ≤ sellableBerthCount ≤ berthCount · ร่าง 1 ตัวต่อเรือ (partial) · PUBLISHED วันเริ่มใช้ไม่ซ้ำต่อเรือ (partial)
+model VesselDeckPlanVersion {
+  id                 String    @id @default(cuid())
+  tenantId           String
+  unitId             String
+  vesselId           String
+  version            Int
+  status             String // DRAFT | PUBLISHED | RETIRED
+  effectiveFrom      DateTime? @db.Date
+  basedOnVersionId   String?
+  publishedAt        DateTime?
+  publishedById      String?
+  retiredAt          DateTime?
+  berthCount         Int? // เตียงทั้งหมด (ตัวกันนับจริงตอนเผยแพร่)
+  sellableBerthCount Int? // เตียง sellable=true
+  impactReport       Json?
+  note               String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  vessel Vessel        @relation(fields: [vesselId, tenantId, unitId], references: [id, tenantId, unitId], onDelete: Restrict, onUpdate: NoAction)
+  decks  VesselDeck[]
+  cabins VesselCabin[]
+
+  @@unique([vesselId, version])
+  @@unique([id, tenantId, unitId])
+  @@unique([id, vesselId, tenantId, unitId])
+}
+
+// ดาดฟ้า (ต่อเวอร์ชัน) · SQL มือ: sortOrder 0–999 · canvas/areas รูปตาม json-schemas.ts (vesselDeckCanvasSchema · vesselDeckAreasSchema)
+model VesselDeck {
+  id               String   @id @default(cuid())
+  tenantId         String
+  unitId           String
+  versionId        String
+  name             Json // {th, en}
+  sortOrder        Int
+  canvas           Json // {mode GRID|LIST|IMAGE, cols, rows}
+  backgroundFileId String?
+  areas            Json // [{key, label{th,en}, layout}] ป้ายไม่ขาย
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  version VesselDeckPlanVersion @relation(fields: [versionId, tenantId, unitId], references: [id, tenantId, unitId], onDelete: Restrict, onUpdate: NoAction)
+  cabins  VesselCabin[]
+
+  @@unique([id, versionId])
+  @@index([versionId, sortOrder])
+}
+
+// หน้าตาเคบิน (ไม่มีเวอร์ชัน · แก้มีผลทุกทริป · ไม่มีตัวกัน) — ลบได้เมื่อไม่มีเคบินอ้าง (FK RESTRICT)
+model VesselCabinProfile {
+  id           String   @id @default(cuid())
+  tenantId     String
+  unitId       String
+  vesselId     String
+  cabinKey     String
+  photoFileIds String[] @default([])
+  features     Json? // {windowKind?, sizeSqm?}
+  ensuite      Boolean
+  internalNote String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  vessel Vessel        @relation(fields: [vesselId, tenantId, unitId], references: [id, tenantId, unitId], onDelete: Restrict, onUpdate: NoAction)
+  cabins VesselCabin[]
+
+  @@unique([vesselId, cabinKey])
+}
+
+// เคบิน (ต่อเวอร์ชัน) · SQL มือ: bedType · sortOrder 0–9999 · ไม่มี CHECK DOUBLE+sellPerBerth (validatePlan)
+//   cabinKey = cuid คงที่ข้ามเวอร์ชัน (ห้ามแก้แม้ในร่าง) · vesselId ซ้ำไว้เพื่อ FK ไป profile/เวอร์ชัน (M1)
+model VesselCabin {
+  id           String   @id @default(cuid())
+  tenantId     String
+  unitId       String
+  versionId    String
+  vesselId     String
+  deckId       String
+  cabinKey     String
+  code         String // M1 D1 …
+  cabinTypeId  String
+  bedType      String // DOUBLE | TWIN | TWIN_OR_DOUBLE | BUNK | MIXED
+  sellPerBerth Boolean
+  layout       Json // {x, y, w, h}
+  sortOrder    Int
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  deck      VesselDeck            @relation(fields: [deckId, versionId], references: [id, versionId], onDelete: Restrict, onUpdate: NoAction)
+  version   VesselDeckPlanVersion @relation(fields: [versionId, vesselId, tenantId, unitId], references: [id, vesselId, tenantId, unitId], onDelete: Restrict, onUpdate: NoAction)
+  profile   VesselCabinProfile    @relation(fields: [vesselId, cabinKey], references: [vesselId, cabinKey], onDelete: Restrict, onUpdate: NoAction)
+  cabinType VesselCabinType       @relation(fields: [cabinTypeId, tenantId, unitId], references: [id, tenantId, unitId], onDelete: Restrict, onUpdate: NoAction)
+  berths    VesselBerth[]
+
+  @@unique([versionId, code])
+  @@unique([versionId, cabinKey])
+  @@unique([id, versionId, tenantId, unitId])
+}
+
+// เตียง (ต่อเวอร์ชัน) · SQL มือ: bedKind · sortOrder 0–99 · sortKey ^\d{3}\|\d{4}\|\d{2}$ (berthSortKey · คำนวณครั้งเดียวตอนสร้างเตียง แล้วคัดลอกตามกุญแจ)
+//   berthKey = cuid คงที่ข้ามเวอร์ชัน ผูก cabinKey ตลอดชีวิต (ห้ามแก้แม้ในร่าง)
+model VesselBerth {
+  id        String   @id @default(cuid())
+  tenantId  String
+  unitId    String
+  versionId String
+  cabinId   String
+  berthKey  String
+  code      String // 1 2 / บน ล่าง
+  sortOrder Int
+  sortKey   String // "DDD|CCCC|BB"
+  bedKind   String // SINGLE | DOUBLE_HALF | BUNK_UPPER | BUNK_LOWER | EXTRA
+  sellable  Boolean
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  cabin VesselCabin @relation(fields: [cabinId, versionId, tenantId, unitId], references: [id, versionId, tenantId, unitId], onDelete: Restrict, onUpdate: NoAction)
+
+  @@unique([cabinId, code])
+  @@unique([versionId, berthKey])
+  @@index([versionId, sortKey])
+}

@@ -738,3 +738,10 @@ export { agentLinkUsable, effectiveLinkCommission, linkCommissionBucket } from "
 export type { AgentLinkFacts, AgentLinkAccountFacts, LinkEffectiveIn } from "./agency-link-core";
 export { attributedAgentOf, linkResults, exportLinkResultsCsv } from "./agency-link";
 export type { LinkResultsCtx, LinkResultsQuery, LinkResultsValue, LinkResultLink, LinkResultRow } from "./agency-link";
+// TRIPS L1.1 ▸ ผังเรือ Liveaboard (ใบสั่ง ledger/trips-briefs/L1.1.md · มติรอบ 1–2): ตัวคิดบริสุทธิ์ (sortKey · ตรวจผัง · เทียบเวอร์ชันต่อ berthKey) + รูป JSON
+//   ใบนี้ไม่มีทางเขียนจากผู้ใช้ (บริการเรือ/ผัง = L1.2) ◂
+export { berthSortKey, validatePlan, diffPlans } from "./liveaboard/plan-core";
+export type { Plan as VesselPlan, PlanDeck, PlanCabin, PlanBerth, PlanCabinType, PlanIssue, PlanIssueCode, ValidatePlanOptions, PlanDiffRow, PlanDiffKind } from "./liveaboard/plan-core";
+export { vesselDeckCanvasSchema, vesselDeckAreasSchema, vesselCabinLayoutSchema, vesselCabinFeaturesSchema } from "./json-schemas";
+export type { VesselDeckCanvas, VesselDeckAreas, VesselCabinLayout, VesselCabinFeatures } from "./json-schemas";
+// ◂ TRIPS L1.1
