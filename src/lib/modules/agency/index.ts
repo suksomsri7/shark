@@ -160,3 +160,7 @@ export type { MoneyCtx, MoneyOpts, MoneyWriteResult, AgentMoneySummaryDTO } from
 // TRIPS A1.6a2 ▸ ใบแจ้งยอดรายงวดเอเจนซี่ฝั่งร้าน (ใบสั่ง A1.6 §3.2 · มติรอบ 5–6 · OB-1…OB-11) ◂
 export { generateAgentStatement, issueAgentStatement, voidAgentStatement, listAgentStatements, agentStatementDetail, agencyAging, AGENT_STATEMENT_PERMS } from "./agent-money-statement";
 export type { StatementCtx, StatementOpts, GenerateAgentStatementDTO, IssueAgentStatementDTO, VoidAgentStatementDTO, AgencyAgingTotals } from "./agent-money-statement";
+// TRIPS A1.8a ▸ ลิงก์ขายของเอเจนซี่ฝั่งร้าน (ใบสั่ง A1.8 §3.1 · OE-1 OE-2): สร้าง/เพิกถอน/รายการ + ตัวแก้รหัสของหน้าจอง (ลงทะเบียนผ่าน installAgencyPricingPort) ◂
+export { createAgentLink, revokeAgentLink, listAgentLinks, resolveAgentLinkForBook } from "./links";
+export type { AgentLinkCtx, AgentLinkOpts, AgentLinkDTO, AgentLinkFail, AgentLinkErrorCode } from "./links";
+export { newLinkCode, AGENT_LINK_CODE_RE } from "./links-core";

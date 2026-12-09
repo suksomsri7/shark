@@ -70,6 +70,7 @@ export const REASON_TH: Record<string, string> = {
   CABIN_NOT_AVAILABLE: "ราคาแยกตามเคบินยังไม่เปิดใช้ในรุ่นนี้",
   PRICE_CONFLICT: "มีแถวราคาเดียวกันนี้อยู่แล้ว — โหลดใหม่แล้วลองอีกครั้ง",
   COMMISSION_EXCEEDS_PAYABLE: "ค่าคอมมิชชันตามสัญญามากกว่ายอดที่ลูกค้าจ่าย — ตรวจสัญญาเอเจนซี่",
+  AGENT_DISCOUNT_NOT_ALLOWED: "ส่วนลดจากค่าคอมมิชชันกำหนดได้เฉพาะบนลิงก์ขายของเอเจนซี่", // TRIPS A1.8a ◂
 };
 
 /** ความยาวของเหตุผลหลังปรับรูป (NFKC · ตัดอักขระความกว้างศูนย์/ขีดอ่อน · ตัดช่องว่างหัวท้าย) — ใช้ทุกจุดที่ตรวจ "เหตุผล ≥ 10 ตัวอักษร" */
@@ -130,6 +131,8 @@ export const agencyPricingInputSchema = z.strictObject({
     clawbackOnCancel: z.boolean(),
     actualSaleSatang: NN.nullable(),
   }),
+  // TRIPS A1.8a ▸ ลิงก์ขาย (§3.5): ส่วนลดจากคอมฯ ตั้งบนลิงก์ (ค่าจาก port ไม่ใช่จากคำขอ) · ไม่มี = ทางเดิม ◂
+  link: z.strictObject({ linkId: ID, discountBp: BP }).nullable().optional(),
   policySnapshot: z.unknown(),
 });
 export type AgencyPricingInput = Omit<z.infer<typeof agencyPricingInputSchema>, "policySnapshot"> & { policySnapshot: PolicySnapshot | null };
@@ -948,11 +951,20 @@ function resolveInner(raw: unknown): PricingResult {
       mode === "COMMISSION_PCT" ? (level && level.rateBp !== null ? mulBpHalfUp(base, level.rateBp) : 0) : mode === "COMMISSION_FIXED" ? (level?.fixedSatang ?? 0) * paidSeats : 0;
     if (gross > base) return fail("VALIDATION", "COMMISSION_EXCEEDS_PAYABLE"); // A1.3a Z4: คอมฯ รวมเกินฐานคอมฯ (ก่อน gross-up)
     // ส่วนลดจากคอมฯ (A24) — ไม่เกินเพดาน · ไม่เกินยอดที่ลดได้ · ไม่ทำให้คอมฯ ติดลบ
-    const agentDisc = inp.agentDiscountSatang;
+    // TRIPS A1.8a ▸ เพดาน (L6 · OQ149) = % ของราคาขาย (ฐาน base) และไม่เกินคอมฯ ก่อนลด ◂
+    const capBp = terms.discountFromCommission.capPct * 100;
+    const capSatang = Math.min(mulBpHalfUp(base, capBp), gross);
+    // TRIPS A1.8a ▸ ทางลิงก์ (§3.5): d = min(round½↑(base × bp), เพดาน, คอมฯ ก่อนลด, room) — ตัด ไม่ปฏิเสธ · A24 ปิด/ไม่ใช่บาท ⇒ 0 ◂
+    const link = agency.link ?? null;
+    if (link && inp.agentDiscountSatang > 0) return fail("VALIDATION", "AGENT_DISCOUNT_NOT_ALLOWED");
+    const agentDisc = link
+      ? thb && terms.discountFromCommission.enabled && link.discountBp > 0
+        ? Math.min(mulBpHalfUp(base, link.discountBp), capSatang, sum(commLines.filter((w) => amountSatangOf(w) > 0 && w.thbUnitSatang === null).map(amountSatangOf)))
+        : 0
+      : inp.agentDiscountSatang;
     if (agentDisc > 0) {
-      const capBp = terms.discountFromCommission.capPct * 100;
-      if (!thb || !terms.discountFromCommission.enabled || agentDisc > mulBpHalfUp(gross, capBp)) {
-        return fail("DISCOUNT_OVER_CAP", null, "ส่วนลดจากค่าคอมมิชชันเกินเพดานที่สัญญากำหนด", { capSatang: terms.discountFromCommission.enabled ? mulBpHalfUp(gross, capBp) : 0 });
+      if (!thb || !terms.discountFromCommission.enabled || agentDisc > capSatang) {
+        return fail("DISCOUNT_OVER_CAP", null, "ส่วนลดจากค่าคอมมิชชันเกินเพดานที่สัญญากำหนด", { capSatang: terms.discountFromCommission.enabled ? capSatang : 0 });
       }
       const elig = commLines.filter((w) => amountSatangOf(w) > 0 && w.thbUnitSatang === null);
       const room = sum(elig.map(amountSatangOf));
@@ -1087,6 +1099,7 @@ function resolveInner(raw: unknown): PricingResult {
     } else {
       commission.shopCollectsSatang = payable;
       commission.payToAgentSatang = commission.commissionSatang + commission.commissionVatSatang - W;
+      if (commission.payToAgentSatang > payable) return fail("VALIDATION", "COMMISSION_EXCEEDS_PAYABLE"); // TRIPS A1.8a ▸ ปิดหนี้ A1.3 (1) · P2 ◂
     }
     if (commission.remitToShopSatang < 0 || commission.payToAgentSatang < 0 || commission.commissionSatang < 0) {
       return commission.agentDiscountSatang > 0 ? fail("DISCOUNT_OVER_CAP", "AGENT_DISCOUNT_TOO_LARGE") : fail("VALIDATION", "COMMISSION_EXCEEDS_PAYABLE");

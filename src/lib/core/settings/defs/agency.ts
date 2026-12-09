@@ -374,6 +374,9 @@ const DEFS: SettingDef[] = [
     extra: { enumLabelsTh: { VIA_AGENT: "ติดต่อผ่านเอเจนซี่", DIRECT: "ติดต่อร้านโดยตรง" } },
   }),
 
+  // ── ลิงก์ขาย ── TRIPS A1.8a ▸ A38 (ใบ A1.8 §3.1 · OQ159): อายุลิงก์ขายค่าเริ่มตอนสร้าง · 0 = ไม่หมดอายุ · ชั้น SHOP·AGENT ◂
+  row({ key: "agency.link.defaultExpiryDays", type: "days", labelTh: "อายุลิงก์ขายของเอเจนซี่ (วัน)", helpTh: "0 = ไม่หมดอายุ", chain: U_A, schema: INT(0, 3650), d: all(365) }),
+
   // ── ความเป็นส่วนตัว ──
   row({
     key: "agency.privacy.seeHealthForms", type: "bool", labelTh: "เอเจนซี่เปิดดูข้อมูลสุขภาพ/แบบแพทย์ของลูกค้าได้", chain: U_A, schema: BOOL, d: all(false),
@@ -418,6 +421,7 @@ const GROUP_LABELS_TH: Record<string, string> = {
   comm: "คอมมิชชัน",
   wht: "ภาษีหัก ณ ที่จ่าย",
   crm: "ลูกค้าของเอเจนซี่",
+  link: "ลิงก์ขาย", // TRIPS A1.8a ◂
   privacy: "ข้อมูลส่วนบุคคล",
   signup: "การสมัครเอเจนซี่",
   license: "ใบอนุญาตนำเที่ยว",

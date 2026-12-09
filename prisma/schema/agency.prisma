@@ -279,22 +279,30 @@ model AgentRequest {
 }
 
 // ลิงก์ขาย (?a=) · SQL มือ: AgentLink_productKind_check · _discountBp_check · AgentLink_product_check · AgentLink_code_check
+//   TRIPS A1.8a: AgentLink_code_check = ^[A-Za-z0-9]{22}$ (สุ่มเท่านั้น) · AgentLink_revoked_check (revokedAt ⇒ active = false)
 model AgentLink {
-  id             String   @id @default(cuid())
+  id             String    @id @default(cuid())
   tenantId       String
   agentAccountId String
   code           String
   salesUserId    String?
   productKind    String?
   productId      String?
-  showBrand      Boolean  @default(true)
+  showBrand      Boolean   @default(true)
   discountBp     Int?
-  active         Boolean  @default(true)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  active         Boolean   @default(true)
+  unitId         String? // TRIPS A1.8a ▸ null = ทุกหน่วยที่บัญชีรับ ◂
+  expiresAt      DateTime? // TRIPS A1.8a ▸ A38 «agency.link.defaultExpiryDays» · null = ไม่หมด ◂
+  revokedAt      DateTime?
+  revokedById    String?
+  createdById    String?
+  version        Int       @default(0)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
   @@unique([tenantId, code])
   @@index([agentAccountId])
+  @@index([tenantId, agentAccountId])
 }
 
 // เก็บแฮชเท่านั้น · SQL มือ: AgentApiKey_last4_check

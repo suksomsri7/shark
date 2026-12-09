@@ -220,7 +220,7 @@ export type SnapshotShape = {
   travel: { localDate: string };
   lines: readonly SnapLine[];
   totals: { grossSatang: number; discountSatang: number; agentDiscountSatang: number; passThroughSatang: number; vatSatang: number; payableSatang: number };
-  commission: { commissionSatang: number; commissionVatSatang: number; wht: { whtSatang: number | null }; remitToShopSatang: number } | null;
+  commission: { commissionSatang: number; commissionVatSatang: number; wht: { whtSatang: number | null }; remitToShopSatang: number; collectMode?: string } | null;
   paymentSchedule: readonly { seq: number; kind: string; amountSatang: number; dueAt: string; dueAtBooking?: boolean }[];
 };
 export type BookingColumns = {
@@ -276,7 +276,7 @@ export function bookingColumnsFromSnapshot(snap: SnapshotShape): { booking: Book
     commissionSatang: c ? c.commissionSatang : 0,
     commissionVatSatang: c ? c.commissionVatSatang : 0,
     whtSatang: c ? (c.wht.whtSatang ?? 0) : 0,
-    netToShopSatang: c ? c.remitToShopSatang : t.payableSatang,
+    netToShopSatang: c ? (c.collectMode === "SHOP_COLLECTS" ? t.payableSatang : c.remitToShopSatang) : t.payableSatang, // TRIPS A1.8a ▸ ร้านเก็บ ⇒ ยอดที่ร้านรับ = payable (P2) ◂
     currency: snap.currency,
     fxRateMicros: snap.fx?.rateMicros ?? null,
     travelDate: snap.travel.localDate,

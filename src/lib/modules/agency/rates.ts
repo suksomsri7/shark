@@ -18,6 +18,7 @@ import { resolveSetting, setSettings, snapshotPolicy, type PolicySnapshot } from
 import type { LineRequest, SellCtx, SellResult } from "@/lib/core/sellable";
 import type { AgencyPricingInput, AgencyPricingQuery } from "@/lib/modules/trips";
 import { AGENCY_ID_RE, agencyFail, cleanAgencyText, isPgRetryable, pgErrorCode, type AgencyErrorCode, type AgencyFail } from "./accounts-core";
+import { linkPricingOf, resolveAgentLinkForBook } from "./links"; // TRIPS A1.8a ◂
 import {
   AGENT_RATE_CARD_ACTIONS,
   AGENT_RATE_CARD_STATUSES,
@@ -821,14 +822,18 @@ async function loadFacts(
 const TRY_OVERRIDES = new WeakMap<object, AgencyPricingInput>();
 const PORT_CTX = z.object({ tenantId: ID, unitId: ID }).passthrough();
 /**
- * port ตัวจริงของชั้นเอเจนซี่ (§8) — null เมื่อ: ไม่มี agentAccountId (ลิงก์ = A1.8) · บัญชีไม่อยู่ในร้านนี้ · ไม่ ACTIVE · unitIds ไม่ว่างและไม่มีหน่วยนี้ ·
+ * port ตัวจริงของชั้นเอเจนซี่ (§8) — null เมื่อ: ไม่มี agentAccountId และไม่มีลิงก์ · บัญชีไม่อยู่ในร้านนี้ · ไม่ ACTIVE · unitIds ไม่ว่างและไม่มีหน่วยนี้ ·
  * สินค้า/รอบไม่ใช่ของหน่วยนี้ — ผลเดียวกันทุกกรณี · ค่าตั้งผิดรูป ⇒ throw (ไม่คืน null) · อ่านอย่างเดียว
+ * TRIPS A1.8a ▸ ทาง linkId (ไม่มี agentAccountId · m-5): ลิงก์ "ใช้ได้" → บัญชี → โหลดเหมือนเดิม → ร้านเก็บเสมอ + ส่วนลดของลิงก์ (§3.5 (3)) ·
+ *   ระดับที่มีผลเป็น NET/MARKUP หรือมีราคารายประเภทคน ⇒ null = การจองตรงราคาปลีก (L1 · B-1) ◂
  */
 export const agencyPricingPort: { load(ctx: SellCtx, q: AgencyPricingQuery): Promise<AgencyPricingInput | null> } = {
   async load(ctx, q) {
     const over = TRY_OVERRIDES.get(ctx);
     if (over) return over;
-    const c = PORT_CTX.safeParse(ctx);
+    const c0 = PORT_CTX.safeParse(ctx);
+    if (c0.success && !q.agentAccountId && typeof q.linkId === "string") return linkPortLoad(c0.data.tenantId, c0.data.unitId, q);
+    const c = c0;
     if (!c.success || !q.agentAccountId || !AGENCY_ID_RE.test(q.agentAccountId)) return null;
     const unitId = c.data.unitId;
     // ด่านสถานะ/หน่วยก่อนอ่านค่าตั้ง — บัญชีที่ไม่ควรเปิดได้ null เสมอ (ไม่ throw แม้ค่าตั้งผิดรูป)
@@ -844,12 +849,29 @@ export const agencyPricingPort: { load(ctx: SellCtx, q: AgencyPricingQuery): Pro
   },
 };
 
+/** TRIPS A1.8a ▸ port ทางลิงก์ (ดู agencyPricingPort) ◂ */
+async function linkPortLoad(tenantId: string, unitId: string, q: AgencyPricingQuery): Promise<AgencyPricingInput | null> {
+  const link = await linkPricingOf({ tenantId, unitId, productId: q.productId, linkId: q.linkId ?? "", at: q.at });
+  if (!link) return null;
+  const { agentAccountAdmits } = await import("@/lib/modules/trips");
+  const currency = typeof q.currency === "string" && /^[A-Z]{3}$/.test(q.currency) ? q.currency : null;
+  const loaded = await loadFacts({ tenantId, unitId, agentAccountId: link.agentAccountId, productId: q.productId, departureId: q.departureId, travelDate: q.travelDate, currency, at: q.at }, (a) => agentAccountAdmits(a, unitId));
+  if (loaded === null) return null;
+  if (loaded === "SETTINGS_INVALID") throw new Error("AGENCY_PRICING_SETTINGS_INVALID");
+  const built = buildAgencyPricingInput(loaded.facts);
+  if (!built.ok) throw new Error("AGENCY_PRICING_SETTINGS_INVALID");
+  const level = built.input.contract ?? built.input.tier;
+  if (!level || (level.mode !== "COMMISSION_PCT" && level.mode !== "COMMISSION_FIXED") || level.unitMinorByPaxCode !== null || level.minSellMinor !== null) return null;
+  return { ...built.input, terms: { ...built.input.terms, collector: "SHOP_COLLECTS", actualSaleSatang: null }, link: { linkId: link.linkId, discountBp: link.discountBp }, policySnapshot: loaded.snapshot };
+}
+
 let portInstalled = false;
-/** ลงทะเบียน port เข้า trips (ครั้งเดียวต่อโพรเซส · เรียกซ้ำได้) — จุดติดตั้ง platform/sellables.ts + เครื่องลองคิด */
+/** ลงทะเบียน port เข้า trips (ครั้งเดียวต่อโพรเซส · เรียกซ้ำได้) — จุดติดตั้ง platform/sellables.ts + เครื่องลองคิด · TRIPS A1.8a ▸ + ตัวแก้รหัสลิงก์ของหน้าจองสาธารณะ ◂ */
 export async function installAgencyPricingPort(): Promise<void> {
   if (portInstalled) return;
   const trips: TripsMod = await import("@/lib/modules/trips");
   trips.registerAgencyPricingPort(agencyPricingPort);
+  (await import("@/lib/platform/trips-public")).registerBookLinkResolver((q) => resolveAgentLinkForBook(q)); // TRIPS A1.8a ▸ (§3.1 · OE-1) ◂
   portInstalled = true;
 }
 

@@ -157,14 +157,17 @@ async function loadAll(ctx: SellCtx, line: LineRequest, opts?: QuoteLineOpts): P
   const travelDate = ymdOf(dep.localDate);
 
   // เอเจนซี่ (port)
+  // TRIPS A1.8a ▸ ส่วนลดจากคอมฯ ของผู้กระทำ PUBLIC มาจากลิงก์เท่านั้น (§3.5 (2)) · ทางลิงก์เฉพาะ PUBLIC (OQ155 · m-5: AGENT ไม่ส่ง linkId ให้ port) ◂
+  if (actor === "PUBLIC" && (o.data.agentDiscountSatang ?? 0) > 0) return fail("VALIDATION", REASON_TH.AGENT_DISCOUNT_NOT_ALLOWED, { reason: "AGENT_DISCOUNT_NOT_ALLOWED" });
   let agency: AgencyPricingInput | null = null;
   const agentAccountId = c.data.actor.kind === "AGENT" ? c.data.actor.agentAccountId : undefined;
-  if (actor === "AGENT" || (c.data.channel === "AGENT_LINK" && o.data.linkId)) {
+  const linkId = actor === "PUBLIC" && o.data.linkId ? o.data.linkId : undefined;
+  if (actor === "AGENT" || linkId) {
     const port = agencyPort;
     if (!port) {
       if (actor === "AGENT") return fail("FORBIDDEN", "ยังไม่ได้เปิดขายผ่านเอเจนซี่สำหรับร้านนี้", { reason: "AGENCY_NOT_ENABLED" });
     } else {
-      const got = await port.load(ctx, { ...(agentAccountId ? { agentAccountId } : {}), ...(o.data.linkId ? { linkId: o.data.linkId } : {}), productId: product.id, departureId: dep.id, travelDate, at: now, currency });
+      const got = await port.load(ctx, { ...(agentAccountId ? { agentAccountId } : {}), ...(linkId ? { linkId } : {}), productId: product.id, departureId: dep.id, travelDate, at: now, currency });
       if (got) {
         const v = agencyPricingInputSchema.safeParse(got);
         if (!v.success) return fail("VALIDATION", "ข้อมูลสัญญาเอเจนซี่ไม่ครบ");

@@ -928,6 +928,7 @@ const MODULE_DEFS: readonly ModuleDef[] = [
       "agency.money.refund": "คืนเงินคงเหลือให้เอเจนซี่ (ต้องมีคำอนุมัติ)",
       "agency.money.adjust": "ปรับยอดสมุดเอเจนซี่ (ต้องมีคำอนุมัติ)",
       "agency.money.statement": "สร้าง/ออก/ยกเลิกใบแจ้งยอดเอเจนซี่", // TRIPS A1.6a2 ▸ (ใบ A1.6 §3.3 · R11 · ส่วน money = อ่อนไหวอัตโนมัติ) ◂
+      "agency.link.manage": "สร้าง/เพิกถอนลิงก์ขายของเอเจนซี่", // TRIPS A1.8a ▸ (ใบ A1.8 §3.1 · อ่านรายการด้วย agency.account.view) ◂
     },
   },
 ] as const;
