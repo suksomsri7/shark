@@ -2425,7 +2425,8 @@
       "queued": "{n} waiting to send",
       "late": "Online · {n} to send after close",
       "sendNow": "Send now",
-      "offlineOff": "No signal · can't check in"
+      "offlineOff": "No signal · can't check in",
+      "error": "The shop returned an error · try again"
     },
     "count": {
       "title": "On board",
@@ -2552,7 +2553,8 @@
       "noShow": "{n} no-show",
       "expires": "Link expires {time}",
       "addMore": "Raise to {n}",
-      "wiped": "All sent · list deleted from this phone"
+      "wiped": "All sent · list deleted from this phone",
+      "doneBody": "Nothing left to check in"
     },
     "denied": {
       "expired": "This link has expired",
@@ -2566,7 +2568,11 @@
       "rate": "Too many requests",
       "rateBody": "Wait a moment and try again",
       "closePage": "Close this page",
-      "reload": "Try again"
+      "reload": "Try again",
+      "driver": "Driver links can't use this page yet",
+      "driverBody": "This is a driver link · check-in opens only from a guide link · contact the shop",
+      "multi": "Open the shop's full link",
+      "multiBody": "This phone has links for more than one trip from this shop · open the link the shop sent in chat again"
     },
     "noCache": {
       "title": "List not downloaded yet",
@@ -2595,10 +2601,25 @@
       "failed": "Couldn't send · {n} waiting",
       "failedBody": "Still saved on this phone, retrying every 30 seconds",
       "retryNow": "Send again now",
-      "ack": "OK"
+      "ack": "OK",
+      "halted": "The shop refused {n} items · stopped retrying",
+      "haltedBody": "Still saved on this phone · tell the shop, or send again once they fix it",
+      "errorBody": "The shop's system returned an error · still saved here, retrying every 30 seconds"
     },
     "loading": "Loading the list…",
-    "pageTitle": "Boarding check-in"
+    "pageTitle": "Boarding check-in",
+    "pending": {
+      "keptTitle": "{n} check-ins haven't reached the shop",
+      "keptBody": "Still saved on this phone · open the shop's full link again to send them",
+      "lostTitle": "{n} check-ins didn't reach the shop — tell the shop",
+      "lostBody": "The link no longer works, so these can't be sent · tell the shop using the list below",
+      "wipedBody": "The list on this phone has been deleted · note the items below and tell the shop",
+      "drop": "Delete from this phone"
+    },
+    "loadError": {
+      "title": "Couldn't load the list",
+      "body": "The shop's system returned an error (not a signal problem) · try again"
+    }
   },
   "close": {
     "errors": {
@@ -2856,7 +2877,8 @@
       "notes": "Guide notes",
       "notesNone": "No notes"
     },
-    "done": "Saved"
+    "done": "Saved",
+    "byScan": "counted by scan"
   },
   "crew": {
     "send": "Send to guide",

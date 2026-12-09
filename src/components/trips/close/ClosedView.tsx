@@ -2,12 +2,13 @@
 // TRIPS T1.5 รอบ b ▸ หลังปิดทริป (ภาพ 12b ฉาก 8 · E6 E8 E10): ผลที่ปิด · เช็กอินมาช้าหลังปิด (บนสุด · M7) · ไม่มา + แก้เป็นเดินทางแล้ว (X19 · trips.booking.fix)
 //   · ขายหลังปิด + ปิดรายการ (M4 · closeLateBooking) · ต้องตรวจ (ข้อมูลราคาอ่านไม่ได้ · ทางซ่อม MN-1) · ค้างชำระหลังเดินทาง + รับเงิน (M6 · D6 ไปหน้าการจอง) · สรุป (ไม่มียอดรายได้ · D7)
 //   🔴 ทุกปุ่มเรียกบริการ a2 ผ่าน server action (ตรวจสิทธิ์/ล็อก/ช่วงเวลาที่เซิร์ฟเวอร์) · จอไม่ตัดสินเงิน
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { CloseBookingFacts, CloseScreenVM } from "@/lib/modules/trips/close-screens";
 import { closeLateBookingAction, confirmNoShowFixAction } from "@/lib/modules/trips/close-actions";
 import { useMfText } from "../ManifestParts";
+import { useDialogFocus } from "../ops/use-dialog-focus";
 import { Alert, Amt, BTN, BTN_PRI, CARD, CARD_HEAD, H2, Law, Note, Pill, Row, SUB, newIdemKey, useCloseFmt } from "./CloseParts";
 
 export default function ClosedView({ unitSlug, vm, channels }: { unitSlug: string; vm: CloseScreenVM; channels: readonly string[] }) {
@@ -31,6 +32,8 @@ export default function ClosedView({ unitSlug, vm, channels }: { unitSlug: strin
   const review = vm.bookings.filter((b) => b.status === "TRAVELLED" && b.accountingState !== "RECOGNISED");
   const due = vm.bookings.filter((b) => b.status === "TRAVELLED" && b.openDue && (b.outstandingSatang ?? 0) > 0);
   const notes = vm.preview?.crewReport;
+  const fixRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(fixRef, fixFor !== null, () => setFixFor(null), busy !== null);
 
   const run = async (key: string, fn: () => Promise<{ ok: boolean; code?: string; details?: Record<string, unknown> }>, id?: string) => {
     if (busy) return;
@@ -80,8 +83,9 @@ export default function ClosedView({ unitSlug, vm, channels }: { unitSlug: strin
               {t("closed.title", { product: X.T(h.title.th, h.title.en) })}
             </h1>
             {c ? (
-              <p className="text-sm text-[color:var(--color-ink-soft)] [overflow-wrap:anywhere]">
+              <p data-testid="trips-closed-stats" data-pax={c.travelledPax} data-basis={c.paxBasis === "SCAN" ? "scan" : "seats"} className="text-sm text-[color:var(--color-ink-soft)] [overflow-wrap:anywhere]">
                 {t("closed.by", { time: at(c.closedAt), who })} · {t("closed.stats", { a: c.travelledBookings, p: c.travelledPax, n: c.noShowBookings })}
+                {c.paxBasis === "SCAN" ? ` (${t("closed.byScan")})` : ""}
               </p>
             ) : null}
           </div>
@@ -200,7 +204,7 @@ export default function ClosedView({ unitSlug, vm, channels }: { unitSlug: strin
           <section data-testid="trips-closed-summary" className={CARD}>
             <h2 className={H2}>{t("closed.summary.title")}</h2>
             <div>
-              <Row title={t("closed.summary.bookings")} sub={t("closed.summary.bookingsNote", { n: c.travelledBookings, p: c.travelledPax })} />
+              <Row title={t("closed.summary.bookings")} sub={`${t("closed.summary.bookingsNote", { n: c.travelledBookings, p: c.travelledPax })}${c.paxBasis === "SCAN" ? ` · ${t("closed.byScan")}` : ""}`} />
               <Row title={t("closed.summary.commission")} sub={t("closed.summary.commissionNote", { n: c.commissionAgents })}>
                 <Amt>{money(c.commissionEarnedSatang)}</Amt>
               </Row>
@@ -214,8 +218,8 @@ export default function ClosedView({ unitSlug, vm, channels }: { unitSlug: strin
       </div>
 
       {fixFor ? (
-        <div role="dialog" aria-modal="true" aria-label={t("closed.fixTitle")} className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4">
-          <div data-testid="trips-closed-fix-dialog" className="flex w-full max-w-md flex-col gap-3 rounded-t-2xl bg-[color:var(--color-surface)] p-5 sm:rounded-2xl">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4">
+          <div ref={fixRef} role="dialog" aria-modal="true" aria-label={t("closed.fixTitle")} tabIndex={-1} data-testid="trips-closed-fix-dialog" className="flex w-full max-w-md flex-col gap-3 rounded-t-2xl bg-[color:var(--color-surface)] p-5 sm:rounded-2xl">
             <h3 className="text-base font-bold text-[color:var(--color-ink)]">{t("closed.fixTitle")}</h3>
             <p className={SUB}>{t("closed.fixBody", { name: nameOf(fixFor), code: fixFor.code })}</p>
             {errFor(fixFor.bookingId)}

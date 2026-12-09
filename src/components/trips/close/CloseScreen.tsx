@@ -5,8 +5,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { CloseBookingFacts, CloseScreenVM } from "@/lib/modules/trips/close-screens";
-import type { ClosePreviewBooking } from "@/lib/modules/trips";
+import type { CloseBookingFacts, CloseScreenPreviewBooking as ClosePreviewBooking, CloseScreenVM } from "@/lib/modules/trips/close-screens";
 import { closeTripAction, previewCloseAction } from "@/lib/modules/trips/close-actions";
 import { useMfText } from "../ManifestParts";
 import { Alert, Amt, BTN, BTN_PRI, CARD, CARD_HEAD, Check, H2, Kpi, Law, Note, Pill, Radio, Row, SUB, newIdemKey, useCloseFmt } from "./CloseParts";
@@ -28,6 +27,14 @@ export default function CloseScreen({ unitSlug, vm: vm0, channels }: { unitSlug:
   const [incident, setIncident] = useState(vm0.preview?.crewReport?.incident ?? "");
   const [equipment, setEquipment] = useState(vm0.preview?.crewReport?.equipment ?? "");
   const [idem] = useState(() => newIdemKey("close"));
+  // มติรอบ 7 ข้อ 4: ติ๊กยืนยันผูกกับตัวอย่างที่เห็น — planHash เปลี่ยน (ดูตัวอย่างใหม่/สลับทุกคนเดินทาง) ⇒ ล้างติ๊ก
+  const [hashSeen, setHashSeen] = useState(vm0.preview?.planHash ?? null);
+  const curHash = vm.preview?.planHash ?? null;
+  if (curHash !== hashSeen) {
+    setHashSeen(curHash);
+    setConfirmNoShow(false);
+    setConfirmEarly(false);
+  }
   const h = vm.head;
   const base = `/app/u/${unitSlug}/trips`;
   const backHref = `${base}/departures?view=week&start=${h.localDate}&dep=${encodeURIComponent(h.id)}`;
@@ -115,7 +122,7 @@ export default function CloseScreen({ unitSlug, vm: vm0, channels }: { unitSlug:
   const canMoney = vm.caps.canViewMoney;
   const comms = pv.bookings.flatMap((b) => b.commissions.filter((c) => c.status === "EARN" && c.earnedSatang !== null).map((c) => ({ ...c, b })));
   const commSum = comms.reduce((s, c) => s + (c.earnedSatang ?? 0), 0);
-  const ptRows = pv.bookings.filter((b) => b.noShowPassThroughSatang > 0 && (b.outcome === "NO_SHOW" || b.checkedInPax < b.seats));
+  const ptRows = pv.bookings.filter((b) => (b.noShowPassThroughSatang ?? 0) > 0 && (b.outcome === "NO_SHOW" || b.checkedInPax < b.seats));
   const showAllChoice = !pv.hasCheckinEvents && (pv.counts.noShow > 0 || pv.allTravelled);
   const blockers = pv.beforeStart || pv.cancelled || pv.openRefunds.length > 0 || mode === "notYet" || (noShows.length > 0 && !confirmNoShow) || (pv.beforeEnd && !confirmEarly);
   const tooLong = [...incident].length > NOTE_MAX || [...equipment].length > NOTE_MAX;

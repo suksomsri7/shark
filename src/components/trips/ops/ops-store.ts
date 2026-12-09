@@ -40,6 +40,7 @@ export type OpsStore = {
   putQueue(items: QueueItem[]): Promise<void>;
   dropQueue(keys: string[]): Promise<void>;
   wipe(): Promise<void>;
+  close(): void;
 };
 
 /** เปิดฐาน (ตรวจความพร้อมจริง · D9 ไม่ดู user-agent) · ไม่ได้ ⇒ null */
@@ -87,6 +88,13 @@ export async function openOpsStore(name: string): Promise<OpsStore | null> {
       for (const k of keys) tx.objectStore("queue").delete(k);
       await done(tx);
     },
+    close() {
+      try {
+        db.close();
+      } catch {
+        /* ปิดแล้ว */
+      }
+    },
     async wipe() {
       try {
         db.close();
@@ -100,6 +108,42 @@ export async function openOpsStore(name: string): Promise<OpsStore | null> {
     },
   };
 }
+const PREFIX = "shark-trips-ops:";
+const KEEP_DAYS_MS = 7 * 86_400_000;
+/**
+ * มติรอบ 7 ข้อ 6 ▸ กวาดฐานในเครื่องของใบนี้ตอนเปิดหน้า: ลิงก์หมดอายุแล้ว (meta.expiresAt) หรือบันทึกล่าสุดเก่ากว่า 7 วัน (meta.savedAt) ⇒ ลบทั้งฐาน ·
+ * ฐานที่ไม่มี meta + คิวว่าง ⇒ ลบ · ข้ามชื่อใน keep (ฐานของหน้าที่เปิดอยู่) · เบราว์เซอร์ไม่มี indexedDB.databases() ⇒ ไม่ทำ (ไม่เดาชื่อ)
+ */
+export async function sweepOpsStores(now: Date, keep: readonly string[] = []): Promise<number> {
+  if (typeof indexedDB === "undefined" || typeof indexedDB.databases !== "function") return 0;
+  let list: IDBDatabaseInfo[];
+  try {
+    list = await indexedDB.databases();
+  } catch {
+    return 0;
+  }
+  let n = 0;
+  for (const info of list) {
+    const name = info.name;
+    if (!name || !name.startsWith(PREFIX) || keep.includes(name) || name.startsWith(`${PREFIX}sel:`)) continue;
+    const s = await openOpsStore(name);
+    if (!s) continue;
+    try {
+      const { meta, queue } = await s.load();
+      const savedAt = meta ? Date.parse(meta.savedAt) : NaN;
+      const expired = !!meta?.expiresAt && Date.parse(meta.expiresAt) <= now.getTime();
+      const stale = meta ? !Number.isFinite(savedAt) || now.getTime() - savedAt > KEEP_DAYS_MS : queue.length === 0;
+      if (expired || stale) {
+        await s.wipe();
+        n++;
+      } else s.close();
+    } catch {
+      s.close();
+    }
+  }
+  return n;
+}
+
 /** ลบฐานตามชื่อ (ใช้ตอนลิงก์ใช้ไม่ได้ก่อนเปิดฐาน) */
 export async function wipeOpsStore(name: string): Promise<void> {
   if (typeof indexedDB === "undefined") return;

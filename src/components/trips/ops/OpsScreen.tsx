@@ -8,10 +8,12 @@ import { useLocale, useTranslations } from "next-intl";
 import { useDepDates } from "../DepartureParts";
 import OpsCamera from "./OpsCamera";
 import { Center, G, ResIcon, Tag } from "./OpsParts";
-import { deviceIdOf, newEventKey, openOpsStore, opsDbName, sha256Hex, wipeOpsStore, type OpsStore, type QueueItem, type StoredMeta, type StoredRow } from "./ops-store";
+import { deviceIdOf, newEventKey, openOpsStore, opsDbName, sha256Hex, sweepOpsStores, wipeOpsStore, type OpsStore, type QueueItem, type StoredMeta, type StoredRow } from "./ops-store";
+import { useDialogFocus } from "./use-dialog-focus";
 
 export type OpsRoster = Omit<StoredMeta, "expiresAt" | "savedAt"> & { rows: StoredRow[]; canUndo?: boolean; link?: { expiresAt: string } };
-export type TFail = { ok: false; code: string; reason?: string | null; net?: boolean; details?: Record<string, unknown> };
+/** net = เครือข่ายล้ม (ไม่ได้คำตอบ) · status = รหัส HTTP ของคำตอบ (ลิงก์) หรือเทียบจากรหัสข้อผิดพลาด (พนักงาน) — มติรอบ 7 ข้อ 7 */
+export type TFail = { ok: false; code: string; reason?: string | null; net?: boolean; status?: number; details?: Record<string, unknown> };
 export type CheckinResultItem = { eventKey: string; result: string; reason?: string; bookingId?: string; checkedInPax?: number; checkinEpoch?: number; travelDate?: string };
 export type OpsTransport = {
   actor: "link" | "staff";
@@ -29,7 +31,9 @@ export type OpsTransport = {
   copyLink?: string | null;
 };
 
-type Denied = "EXPIRED" | "REVOKED" | "INVALID" | "CANCELLED" | "RATE";
+type Denied = "EXPIRED" | "REVOKED" | "INVALID" | "CANCELLED" | "RATE" | "DRIVER" | "MULTI";
+/** มติรอบ 7 ข้อ 2: คิวที่ยังไม่ถึงร้านตอนลิงก์ใช้ไม่ได้ — kept = คุกกี้หาย (เก็บคิว รอเปิดลิงก์เต็ม) · lost = ลิงก์ตายจริง (ลบแล้ว แจ้งร้าน) */
+type Pending = { kind: "kept" | "lost"; items: { key: string; name: string; pax: number }[] };
 type View = "home" | "list" | "finish";
 type Sheet =
   | { kind: "book"; row: StoredRow; from: "scan" | "tap" }
@@ -45,11 +49,13 @@ const SYNC_MS = 30_000;
 const VOUCHER_RE = /^[A-Za-z0-9-]{1,40}\.[A-Za-z0-9_-]{16}$/;
 const BLOCKED = ["BOOKING_CANCELLED", "BOOKING_NOT_CONFIRMED", "BOOKING_ENDED", "REFUND_PENDING", "DEPARTURE_CANCELLED"];
 const goneOf = (f: TFail): Denied | null => {
-  if (f.code === "UNAUTHORIZED") return "INVALID";
+  if (f.code === "UNAUTHORIZED") return f.reason === "MULTI_LINK" ? "MULTI" : "INVALID";
+  if (f.code === "FORBIDDEN" && f.reason === "DRIVER_CANNOT_CHECKIN") return "DRIVER";
   if (f.code === "LINK_GONE") return f.reason === "REVOKED" ? "REVOKED" : f.reason === "CANCELLED" ? "CANCELLED" : "EXPIRED";
-  if (f.code === "NOT_FOUND" && f.reason == null) return null;
   return null;
 };
+/** 4xx ทั้งก้อน (ไม่ใช่ 429) ⇒ ส่งซ้ำก็ไม่ผ่าน ⇒ หยุดลองเอง (มติรอบ 7 ข้อ 7) */
+const clientErrOf = (f: TFail) => !f.net && typeof f.status === "number" && f.status >= 400 && f.status < 500 && f.status !== 429;
 
 export default function OpsScreen({ transport, initial }: { transport: OpsTransport; initial?: OpsRoster | null }) {
   const t = useTranslations("trips");
@@ -83,11 +89,23 @@ export default function OpsScreen({ transport, initial }: { transport: OpsTransp
   const [busy, setBusy] = useState(false);
   const [reportErr, setReportErr] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [srvErr, setSrvErr] = useState(false);
+  const [halted, setHalted] = useState(false);
   const storeRef = useRef<OpsStore | null>(null);
   const queueRef = useRef<QueueItem[]>([]);
+  const rowsRef = useRef<StoredRow[]>([]);
+  const haltedRef = useRef(false);
   const flushing = useRef(false);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const camRef = useRef<HTMLDivElement>(null);
   const deviceId = useMemo(() => (typeof window === "undefined" ? "ssr" : deviceIdOf()), []);
   queueRef.current = queue;
+  rowsRef.current = rows;
+  haltedRef.current = halted;
+  // มติรอบ 7 ข้อ 10: แผ่นล่าง = กล่องโต้ตอบ (โฟกัสเข้า · Esc ปิด เว้นระหว่างส่ง · คืนโฟกัส)
+  useDialogFocus(sheetRef, sheet?.kind ?? null, () => setSheet(null), busy);
+  useDialogFocus(camRef, camDenied, () => setCamDenied(false));
 
   const setQueueBoth = (next: QueueItem[]) => {
     queueRef.current = next;
@@ -100,34 +118,77 @@ export default function OpsScreen({ transport, initial }: { transport: OpsTransp
     else if (depId) await wipeOpsStore(opsDbName(transport.scope, depId));
   }, [transport.scope]);
   const deny = useCallback(async (d: Denied, depId: string | null) => {
-    if (d !== "RATE") {
-      await wipeAll(depId);
-      setRows([]);
-      setQueueBoth([]);
+    if (d !== "RATE" && d !== "DRIVER") {
+      // อ่านคิว/รายชื่อในเครื่องก่อนตัดสิน (หน้าเพิ่งเปิด ⇒ ยังไม่ได้เปิดฐาน)
+      let s = storeRef.current;
+      let q0 = queueRef.current;
+      let rows0 = rowsRef.current;
+      if (!s && depId) {
+        s = await openOpsStore(opsDbName(transport.scope, depId));
+        if (s) {
+          const l = await s.load().catch(() => null);
+          if (l) {
+            q0 = mergeQueue(q0, l.queue);
+            if (!rows0.length) rows0 = l.rows;
+          }
+        }
+      }
+      const items = q0.map((i) => {
+        const row = rows0.find((r) => r.bookingId === i.bookingId);
+        return { key: i.eventKey, name: row?.bookerShort ?? row?.code ?? "", pax: i.paxCount };
+      });
+      if ((d === "INVALID" || d === "MULTI") && q0.length) {
+        // คุกกี้หาย/ไม่รู้ว่าลิงก์ไหน ⇒ เก็บคิวไว้ (เปิดลิงก์เต็มจากร้านอีกครั้งแล้วส่งได้) · ลบเองได้
+        storeRef.current = s;
+        setRows(rows0);
+        setQueueBoth(q0);
+        setPending({ kind: "kept", items });
+        haltedRef.current = true; // ไม่ส่งเองซ้ำ (จะได้ 401 เดิม) จนเปิดลิงก์เต็มใหม่
+        setHalted(true);
+      } else {
+        setPending(items.length ? { kind: "lost", items } : null);
+        storeRef.current = null;
+        if (s) await s.wipe();
+        else if (depId) await wipeOpsStore(opsDbName(transport.scope, depId));
+        setRows([]);
+        setQueueBoth([]);
+      }
     }
     setDenied(d);
     setPhase("denied");
-  }, [wipeAll]);
+  }, [transport.scope]);
+  const dropKept = async () => {
+    await wipeAll(meta?.departure.id ?? transport.departureId);
+    setRows([]);
+    setQueueBoth([]);
+    setPending(null);
+  };
 
   // ── โหลดครั้งแรก: ออนไลน์ ⇒ รายชื่อสด (+ เก็บในเครื่องเมื่อ X18 เปิด) · ไม่มีสัญญาณ ⇒ ของในเครื่อง ──
   const applyRoster = useCallback(async (vm: OpsRoster) => {
     const m = metaOf(vm);
     setMeta(m);
-    setRows(vm.rows);
     setCanUndo(vm.canUndo === true);
     transport.rememberDeparture?.(vm.departure.id);
     let s = storeRef.current;
+    let localRows: StoredRow[] = [];
     if (!s) {
       s = await openOpsStore(opsDbName(transport.scope, vm.departure.id));
       storeRef.current = s;
       setStorageOk(s !== null);
       if (s) {
         const local = await s.load();
+        localRows = local.rows;
         setQueueBoth(mergeQueue(queueRef.current, local.queue));
       }
     }
+    // มติรอบ 7 ข้อ 5: ร้านปิดแล้ว (รายชื่อจากเซิร์ฟเวอร์ว่าง) + คิวไม่ว่าง ⇒ คงรายชื่อเดิม ไม่เขียนรายชื่อว่างทับของในเครื่อง
+    const keepLocal = !!vm.departure.closedAt && vm.rows.length === 0 && queueRef.current.length > 0;
+    const nextRows = keepLocal ? (rowsRef.current.length ? rowsRef.current : localRows) : vm.rows;
+    rowsRef.current = nextRows;
+    setRows(nextRows);
     if (s) {
-      if (vm.offlineCheckin && !(vm.departure.closedAt && queueRef.current.length === 0)) await s.saveRoster(m, vm.rows).catch(() => undefined);
+      if (vm.offlineCheckin && !(vm.departure.closedAt && queueRef.current.length === 0)) await s.saveRoster(m, nextRows).catch(() => undefined);
       else if (queueRef.current.length === 0) {
         await s.wipe();
         storeRef.current = null;
@@ -145,6 +206,7 @@ export default function OpsScreen({ transport, initial }: { transport: OpsTransp
     if (r.ok) {
       await applyRoster(r.vm);
       setOnline(true);
+      setSrvErr(false);
       setPhase("ready");
       return true;
     }
@@ -157,8 +219,9 @@ export default function OpsScreen({ transport, initial }: { transport: OpsTransp
       await deny("RATE", null);
       return false;
     }
-    // ไม่มีสัญญาณ/เซิร์ฟเวอร์ไม่ตอบ ⇒ ของในเครื่อง
-    setOnline(false);
+    // มติรอบ 7 ข้อ 7: เครือข่ายล้ม = ไม่มีสัญญาณ · เซิร์ฟเวอร์ตอบผิดพลาด = ข้อความผิดพลาด (ไม่ใช่ "ไม่มีสัญญาณ") — ทั้งคู่ใช้ของในเครื่องได้
+    if (r.net) setOnline(false);
+    else setSrvErr(true);
     const dep = transport.departureId;
     if (!dep) {
       setPhase("noCache");
@@ -185,8 +248,9 @@ export default function OpsScreen({ transport, initial }: { transport: OpsTransp
   }, [transport, applyRoster, deny]);
 
   // ── ส่งคิว ──
-  const flush = useCallback(async (): Promise<{ results: CheckinResultItem[] } | null> => {
-    if (flushing.current || queueRef.current.length === 0) return null;
+  /** auto = ส่งเอง (ทุก 30 วิ/กลับมาออนไลน์) — หยุดเมื่อถูกปฏิเสธทั้งก้อน (4xx) จนผู้ใช้กดส่งเอง */
+  const flush = useCallback(async (auto = false): Promise<{ results: CheckinResultItem[] } | null> => {
+    if (flushing.current || queueRef.current.length === 0 || (auto && haltedRef.current)) return null;
     flushing.current = true;
     try {
       const batch = queueRef.current.slice(0, transport.maxBatch);
@@ -203,11 +267,18 @@ export default function OpsScreen({ transport, initial }: { transport: OpsTransp
           return null;
         }
         if (r.net) setOnline(false);
+        else if (clientErrOf(r)) {
+          haltedRef.current = true;
+          setHalted(true);
+        } else setSrvErr(true);
         setSyncErr(true);
         return null;
       }
       setOnline(true);
       setSyncErr(false);
+      setSrvErr(false);
+      haltedRef.current = false;
+      setHalted(false);
       const got = new Set(r.results.map((x) => x.eventKey));
       const byKey = new Map(batch.map((i) => [i.eventKey, i]));
       const newNotes: SyncNote[] = [];
@@ -244,18 +315,20 @@ export default function OpsScreen({ transport, initial }: { transport: OpsTransp
   }, [transport, deny, meta]);
 
   useEffect(() => {
+    // มติรอบ 7 ข้อ 6: กวาดฐานในเครื่องที่ลิงก์หมดอายุ/เก่ากว่า 7 วัน (ข้ามฐานของรอบที่เปิดอยู่)
+    void sweepOpsStores(new Date(), transport.departureId ? [opsDbName(transport.scope, transport.departureId)] : []).catch(() => 0);
     if (!initial) void load();
     else void applyRoster(initial);
     const on = () => {
       setOnline(true);
-      void flush();
+      void flush(true);
     };
     const off = () => setOnline(false);
     window.addEventListener("online", on);
     window.addEventListener("offline", off);
     if (typeof navigator !== "undefined" && navigator.onLine === false) setOnline(false);
     const iv = window.setInterval(() => {
-      if (navigator.onLine !== false) void flush();
+      if (navigator.onLine !== false) void flush(true);
     }, SYNC_MS);
     return () => {
       window.removeEventListener("online", on);
@@ -369,6 +442,12 @@ export default function OpsScreen({ transport, initial }: { transport: OpsTransp
       if (!r.ok) {
         const gone = goneOf(r);
         if (gone) return void (await deny(gone, meta?.departure.id ?? null));
+        if (!r.net) {
+          // มติรอบ 7 ข้อ 7: เซิร์ฟเวอร์ตอบผิดพลาด ≠ ไม่ใช่รอบนี้/ไม่มีสัญญาณ
+          setSheet(null);
+          return setToast({ kind: "error", title: t("ops.toast.error"), body: t("ops.net.error") });
+        }
+        setOnline(false);
         return setSheet(VOUCHER_RE.test(text) ? { kind: "notThis" } : { kind: "unreadable" });
       }
       const res = r.results[0];
@@ -427,10 +506,32 @@ export default function OpsScreen({ transport, initial }: { transport: OpsTransp
       </div>
     );
   if (phase === "denied" && denied) {
-    const key = denied === "RATE" ? "rate" : denied.toLowerCase();
+    const key = denied.toLowerCase();
+    const pendingView = pending?.items.length ? (
+      <div data-testid={pending.kind === "kept" ? "trips-ops-kept-queue" : "trips-ops-lost-queue"} data-n={pending.items.length} className="flex w-full flex-col gap-2.5 text-left">
+        <div role="alert" className={pending.kind === "kept" ? G.note : G.noteDanger}>
+          <b className="block">{pending.kind === "kept" ? t("ops.pending.keptTitle", { n: pending.items.length }) : t("ops.pending.lostTitle", { n: pending.items.length })}</b>
+          {pending.kind === "kept" ? t("ops.pending.keptBody") : t("ops.pending.lostBody")}
+        </div>
+        <ul className="flex flex-col overflow-hidden rounded-[14px] border-2 border-[color:var(--color-ink)]">
+          {pending.items.map((i) => (
+            <li key={i.key} className="flex items-center gap-2.5 border-b border-[color:var(--color-line)] px-3 py-2.5 text-base last:border-b-0">
+              <b className="min-w-0 flex-1 [overflow-wrap:anywhere]">{i.name || t("ops.noName")}</b>
+              <span>{t("ops.people", { n: i.pax })}</span>
+            </li>
+          ))}
+        </ul>
+        {pending.kind === "kept" ? (
+          <button type="button" data-testid="trips-ops-kept-drop" className={G.btnSm} onClick={() => void dropKept()}>
+            {t("ops.pending.drop")}
+          </button>
+        ) : null}
+      </div>
+    ) : null;
     return (
       <div data-testid="trips-ops" data-actor={actor} className={G.page}>
-        <Center testid="trips-ops-denied" code={denied} icon={denied === "EXPIRED" ? "◷" : denied === "INVALID" || denied === "RATE" ? "!" : "✕"} danger={denied === "REVOKED" || denied === "CANCELLED"} title={t(`ops.denied.${key}`)} body={t(`ops.denied.${key}Body`)}>
+        <Center testid="trips-ops-denied" code={denied} icon={denied === "EXPIRED" ? "◷" : denied === "INVALID" || denied === "RATE" || denied === "MULTI" || denied === "DRIVER" ? "!" : "✕"} danger={denied === "REVOKED" || denied === "CANCELLED"} title={t(`ops.denied.${key}`)} body={pending?.kind === "lost" && (denied === "REVOKED" || denied === "EXPIRED" || denied === "CANCELLED") ? t("ops.pending.wipedBody") : t(`ops.denied.${key}Body`)}>
+          {pendingView}
           {denied === "RATE" ? (
             <button type="button" className={G.btn} onClick={() => window.location.reload()}>
               {t("ops.denied.reload")}
@@ -447,8 +548,8 @@ export default function OpsScreen({ transport, initial }: { transport: OpsTransp
   if (phase === "noCache" || !meta)
     return (
       <div data-testid="trips-ops" data-actor={actor} className={G.page}>
-        <NetBar state="offline" text={t("ops.net.offline")} queued={0} />
-        <Center testid="trips-ops-no-cache" icon="↓" title={t("ops.noCache.title")} body={t("ops.noCache.body")}>
+        <NetBar state={srvErr ? "error" : "offline"} text={srvErr ? t("ops.net.error") : t("ops.net.offline")} queued={0} />
+        <Center testid={srvErr ? "trips-ops-error" : "trips-ops-no-cache"} icon={srvErr ? "!" : "↓"} title={srvErr ? t("ops.loadError.title") : t("ops.noCache.title")} body={srvErr ? t("ops.loadError.body") : t("ops.noCache.body")}>
           <button type="button" className={G.btnPri} onClick={() => void load()}>
             {t("ops.denied.reload")}
           </button>
@@ -458,8 +559,8 @@ export default function OpsScreen({ transport, initial }: { transport: OpsTransp
 
   const dep = meta.departure;
   const when = t("ops.when", { date: D.short(dep.localDate), time: dep.timeText });
-  const netState = closedAt && queue.length ? "late" : online ? "online" : "offline";
-  const netText = closedAt && queue.length ? t("ops.net.late", { n: queue.length }) : online ? (queue.length ? t("ops.net.queued", { n: queue.length }) : t("ops.net.online")) : !offlineAllowed ? t("ops.net.offlineOff") : queue.length ? t("ops.net.offlineQueued", { n: queue.length }) : t("ops.net.offline");
+  const netState = closedAt && queue.length ? "late" : online && srvErr ? "error" : online ? "online" : "offline";
+  const netText = closedAt && queue.length ? t("ops.net.late", { n: queue.length }) : online && srvErr ? t("ops.net.error") : online ? (queue.length ? t("ops.net.queued", { n: queue.length }) : t("ops.net.online")) : !offlineAllowed ? t("ops.net.offlineOff") : queue.length ? t("ops.net.offlineQueued", { n: queue.length }) : t("ops.net.offline");
   const net = <NetBar state={netState} text={netText} queued={queue.length} action={online && queue.length && !closedAt ? () => void flush() : undefined} actionText={t("ops.net.sendNow")} />;
   const head = (small: string, title: string, sub?: string) => (
     <div data-testid="trips-ops-head" className={G.hd}>
@@ -492,10 +593,10 @@ export default function OpsScreen({ transport, initial }: { transport: OpsTransp
         </div>
       ) : null}
       {syncErr && queue.length ? (
-        <div data-testid="trips-ops-sync-error" className="flex flex-col gap-2.5">
+        <div data-testid="trips-ops-sync-error" data-halt={halted ? "true" : "false"} className="flex flex-col gap-2.5">
           <div role="alert" className="rounded-[14px] bg-[color:var(--color-danger)] px-3.5 py-3 font-bold text-[color:var(--color-surface)]">
-            {t("ops.sync.failed", { n: queue.length })}
-            <small className="block font-normal">{t("ops.sync.failedBody")}</small>
+            {halted ? t("ops.sync.halted", { n: queue.length }) : t("ops.sync.failed", { n: queue.length })}
+            <small className="block font-normal">{halted ? t("ops.sync.haltedBody") : online && !srvErr ? t("ops.sync.failedBody") : srvErr ? t("ops.sync.errorBody") : t("ops.sync.failedBody")}</small>
           </div>
           <button type="button" className={G.btn} onClick={() => void flush()}>
             {t("ops.sync.retryNow")}
@@ -539,13 +640,18 @@ export default function OpsScreen({ transport, initial }: { transport: OpsTransp
                 </button>
               </>
             ) : null}
-            <div className={`${G.count} !border`}>
-              <span className="text-base font-bold">{t("ops.closed.summary")}</span>
-              <span className="text-[34px] font-bold leading-none tabular-nums">
-                {totalIn} <small className="text-[22px] text-[color:var(--color-ink-soft)]">{t("ops.count.of", { b: totalSeats })}</small>
-              </span>
+            {/* มติรอบ 7 ข้อ 5: รายชื่อจากร้านว่างหลังปิด ⇒ ไม่แสดง "0 จาก 0" */}
+            <div data-testid="trips-ops-closed-summary" data-empty={rows.length ? "false" : "true"} className={`${G.count} !border`}>
+              <span className="text-base font-bold">{rows.length ? t("ops.closed.summary") : t("ops.closed.title")}</span>
+              {rows.length ? (
+                <span className="text-[34px] font-bold leading-none tabular-nums">
+                  {totalIn} <small className="text-[22px] text-[color:var(--color-ink-soft)]">{t("ops.count.of", { b: totalSeats })}</small>
+                </span>
+              ) : (
+                <span className="text-[15px] text-[color:var(--color-ink-soft)]">{t("ops.closed.doneBody")}</span>
+              )}
               <div className="flex flex-wrap justify-between gap-2 text-[15px] text-[color:var(--color-ink-soft)]">
-                <span>{t("ops.closed.noShow", { n: Math.max(0, totalSeats - totalIn) })}</span>
+                {rows.length ? <span>{t("ops.closed.noShow", { n: Math.max(0, totalSeats - totalIn) })}</span> : null}
                 {meta.expiresAt ? <span>{t("ops.closed.expires", { time: fmtLocal(meta.expiresAt) })}</span> : null}
               </div>
             </div>
@@ -631,7 +737,7 @@ export default function OpsScreen({ transport, initial }: { transport: OpsTransp
     if (sheet.kind === "checking")
       return (
         <div className={G.sheetDim}>
-          <div className={G.sheet}>
+          <div ref={sheetRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={t("ops.res.checking")} className={G.sheet}>
             <p role="status">{t("ops.res.checking")}</p>
           </div>
         </div>
@@ -645,7 +751,7 @@ export default function OpsScreen({ transport, initial }: { transport: OpsTransp
       const four = opts.length > 4 ? [...opts.slice(0, 3), opts[opts.length - 1] as number] : opts;
       return (
         <div className={G.sheetDim} onClick={(ev) => ev.target === ev.currentTarget && setSheet(null)}>
-          <div data-testid={sheet.from === "scan" ? "trips-ops-result" : "trips-ops-booking"} data-result={sheet.from === "scan" ? "ok" : undefined} className={G.sheet} role="dialog" aria-modal="true" aria-label={nameOf(r)}>
+          <div data-testid={sheet.from === "scan" ? "trips-ops-result" : "trips-ops-booking"} data-result={sheet.from === "scan" ? "ok" : undefined} ref={sheetRef} tabIndex={-1} className={G.sheet} role="dialog" aria-modal="true" aria-label={nameOf(r)}>
             <div className="flex items-start gap-3">
               <ResIcon kind={e > 0 ? (e >= r.seats ? "ok" : "outline") : sheet.from === "scan" ? "ok" : "outline"}>{e >= r.seats || sheet.from === "scan" ? "✓" : r.seats}</ResIcon>
               <div className="min-w-0">
@@ -730,7 +836,7 @@ export default function OpsScreen({ transport, initial }: { transport: OpsTransp
     const kind = sheet.kind === "dup" ? "duplicate" : sheet.kind === "notThis" ? "not-this-trip" : sheet.kind === "unreadable" ? "unreadable" : "blocked";
     return (
       <div className={G.sheetDim} onClick={(ev) => ev.target === ev.currentTarget && setSheet(null)}>
-        <div data-testid="trips-ops-result" data-result={kind} className={G.sheet} role="dialog" aria-modal="true">
+        <div ref={sheetRef} tabIndex={-1} data-testid="trips-ops-result" data-result={kind} className={G.sheet} role="dialog" aria-modal="true" aria-label={sheet.kind === "dup" ? t("ops.res.duplicate") : sheet.kind === "notThis" ? t("ops.res.notThisTrip") : sheet.kind === "unreadable" ? t("ops.res.unreadable") : t("ops.res.blocked")}>
           <div className="flex items-start gap-3">
             {sheet.kind === "dup" ? <ResIcon kind="outline">{effOf(sheet.row)}</ResIcon> : sheet.kind === "unreadable" ? <ResIcon kind="outline">?</ResIcon> : <ResIcon kind="danger">{sheet.kind === "notThis" ? "✕" : "!"}</ResIcon>}
             <div className="min-w-0">
@@ -766,7 +872,8 @@ export default function OpsScreen({ transport, initial }: { transport: OpsTransp
   };
 
   const toastView = toast ? (
-    <div className="pointer-events-none fixed inset-x-0 bottom-24 z-[80] mx-auto w-full max-w-[480px] px-[18px]">
+    // มติรอบ 7 ข้อ 10: toast อยู่บนจอ ไม่บังแถบปุ่มสแกนที่ติดล่าง
+    <div className="pointer-events-none fixed inset-x-0 top-3 z-[80] mx-auto w-full max-w-[480px] px-[18px]">
       <div data-testid="trips-ops-toast" data-kind={toast.kind} role="status" className={`flex items-start gap-2.5 rounded-[14px] px-3.5 py-3 text-base font-bold text-[color:var(--color-surface)] ${toast.kind === "error" ? "bg-[color:var(--color-danger)]" : "bg-[color:var(--color-ink)]"}`}>
         <span aria-hidden className="text-xl">
           {toast.kind === "error" ? "!" : "✓"}
@@ -781,7 +888,7 @@ export default function OpsScreen({ transport, initial }: { transport: OpsTransp
 
   const camDeniedView = camDenied ? (
     <div className={G.sheetDim}>
-      <div className={G.sheet}>
+      <div ref={camRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={t("ops.cameraDenied.title")} className={G.sheet}>
         <Center testid="trips-ops-camera-denied" icon="◎" title={t("ops.cameraDenied.title")} body={t("ops.cameraDenied.body")}>
           <button type="button" className={G.btnPri} onClick={() => (setCamDenied(false), setView("list"))}>
             {t("ops.tapName")}
@@ -995,16 +1102,18 @@ export default function OpsScreen({ transport, initial }: { transport: OpsTransp
   }
 }
 
-function NetBar({ state, text, queued, action, actionText }: { state: "online" | "offline" | "late"; text: string; queued: number; action?: () => void; actionText?: string }) {
+function NetBar({ state, text, queued, action, actionText }: { state: "online" | "offline" | "late" | "error"; text: string; queued: number; action?: () => void; actionText?: string }) {
   const cls =
     state === "offline"
       ? "bg-[color:var(--color-ink)] text-[color:var(--color-surface)]"
+      : state === "error"
+        ? "bg-[color:var(--color-danger)] text-[color:var(--color-surface)]"
       : state === "late"
         ? "border-b-2 border-[color:var(--color-ink)] bg-[color:var(--color-surface-2)]"
         : "border-b border-[color:var(--color-line)]";
   return (
     <div data-testid="trips-ops-net" data-state={state} data-queued={queued} role="status" className={`flex min-h-11 items-center gap-2.5 px-[18px] py-2.5 text-[15px] font-bold ${cls}`}>
-      <i aria-hidden className={`h-3 w-3 flex-none rounded-full ${state === "offline" ? "bg-[color:var(--color-surface)] shadow-[0_0_0_3px_rgba(255,255,255,.35)]" : "bg-[color:var(--color-ink)]"}`} />
+      <i aria-hidden className={`h-3 w-3 flex-none rounded-full ${state === "offline" || state === "error" ? "bg-[color:var(--color-surface)] shadow-[0_0_0_3px_rgba(255,255,255,.35)]" : "bg-[color:var(--color-ink)]"}`} />
       <span className="min-w-0 flex-1">{text}</span>
       {action ? (
         <button type="button" onClick={action} className="inline-flex min-h-11 items-center rounded-[10px] border-2 border-current px-3 text-[15px]">

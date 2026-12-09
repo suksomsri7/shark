@@ -2,10 +2,11 @@
 // TRIPS T1.5 รอบ b ▸ กล่อง "ส่งลิงก์ให้ไกด์" จากใบรายชื่อ (ภาพ 12b ฉาก 9 · ปุ่ม trips-mf-send ที่ปิดไว้ใน T1.4a)
 //   สร้างลิงก์ (บทบาทไกด์ · คนขับรอบ c = กดไม่ได้) · ลิงก์เต็มแสดงครั้งเดียว (ระบบเก็บแค่แฮช) · QR · คัดลอก · รายการลิงก์ของรอบ + เพิกถอน (กล่องยืนยัน)
 //   🔴 โทเค็นอยู่หลัง # เท่านั้น (ไม่ติด log/Referer) · origin มาจาก window.location (ไม่ฝังชื่อโดเมนของแพลตฟอร์ม) · สิทธิ์ trips.ops.share ตรวจที่ action + บริการ
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import type { CrewLinkRowVM } from "@/lib/modules/trips/close-screens";
 import { issueCrewLinkAction, listCrewLinksAction, revokeCrewLinkAction } from "@/lib/modules/trips/ops-actions";
+import { useDialogFocus } from "../ops/use-dialog-focus";
 import { Alert, BTN, BTN_DANGER, BTN_DANGER_GHOST, BTN_PRI, Note, Pill, SUB, useCloseFmt, type Stamp } from "./CloseParts";
 
 type ListVM = { links: CrewLinkRowVM[]; expiresIfNew: Stamp | null; crewLinkHours: number };
@@ -35,13 +36,11 @@ export default function CrewLinkDialog({ unitSlug, departureId, onClose }: { uni
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !busy) (revokeId ? setRevokeId(null) : onClose());
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [busy, revokeId, onClose]);
+  // มติรอบ 7 ข้อ 10: โฟกัสเข้า · Esc ปิด (กล่องยืนยันเพิกถอนก่อน · เว้นระหว่างส่ง) · ปิดแล้วโฟกัสคืนปุ่มที่เปิด
+  const boxRef = useRef<HTMLDivElement>(null);
+  const revokeRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(boxRef, true, () => (revokeId ? setRevokeId(null) : onClose()), busy !== null);
+  useDialogFocus(revokeRef, revokeId, () => setRevokeId(null), busy !== null);
 
   const create = async () => {
     if (busy) return;
@@ -93,8 +92,8 @@ export default function CrewLinkDialog({ unitSlug, departureId, onClose }: { uni
   const used = (l: CrewLinkRowVM) => (l.lastUsedLocal ? at(l.lastUsedLocal) : t("crew.never"));
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={t("crew.title")} className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4">
-      <div data-testid="trips-crew-dialog" className="flex max-h-[92dvh] w-full max-w-[560px] flex-col gap-3.5 overflow-y-auto overscroll-contain rounded-t-2xl bg-[color:var(--color-surface)] p-4 sm:rounded-2xl sm:p-5">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4">
+      <div ref={boxRef} role="dialog" aria-modal="true" aria-label={t("crew.title")} tabIndex={-1} data-testid="trips-crew-dialog" className="flex max-h-[92dvh] w-full max-w-[560px] flex-col gap-3.5 overflow-y-auto overscroll-contain rounded-t-2xl bg-[color:var(--color-surface)] p-4 sm:rounded-2xl sm:p-5">
         <h3 className="text-base font-bold text-[color:var(--color-ink)]">{t("crew.title")}</h3>
         <p className={SUB}>{t("crew.intro")}</p>
         <div data-testid="trips-crew-role" role="radiogroup" aria-label={t("crew.role.aria")} className="flex flex-col gap-2">
@@ -181,7 +180,7 @@ export default function CrewLinkDialog({ unitSlug, departureId, onClose }: { uni
           </button>
         </div>
         {revokeId ? (
-          <div data-testid="trips-crew-revoke-dialog" role="alertdialog" aria-label={t("crew.revokeTitle")} className="flex flex-col gap-2.5 rounded-xl border-[1.5px] border-[color:var(--color-danger)] p-3.5">
+          <div ref={revokeRef} tabIndex={-1} data-testid="trips-crew-revoke-dialog" role="alertdialog" aria-label={t("crew.revokeTitle")} className="flex flex-col gap-2.5 rounded-xl border-[1.5px] border-[color:var(--color-danger)] p-3.5">
             <h4 className="text-[15px] font-bold">{t("crew.revokeTitle")}</h4>
             <p className={SUB}>{t("crew.revokeBody")}</p>
             {err === "revoke" ? <Alert testid="trips-crew-error" title={t("ops.toast.error")} /> : null}

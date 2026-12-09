@@ -7,14 +7,17 @@ import OpsScreen, { type OpsRoster, type OpsTransport, type TFail } from "./OpsS
 
 const STAFF_BATCH = 200;
 type R = { ok: boolean; code?: string; message?: string; details?: Record<string, unknown> };
-const failOf = (r: R): TFail => ({ ok: false, code: String(r.code ?? "BUSY"), reason: typeof r.details?.reason === "string" ? r.details.reason : null, details: r.details });
+/** รหัสข้อผิดพลาดของ action → รหัส HTTP เทียบเท่า (มติรอบ 7 ข้อ 7: 4xx ทั้งก้อน ⇒ หยุดลองซ้ำ · อื่น ๆ = ข้อผิดพลาด ไม่ใช่ "ไม่มีสัญญาณ") */
+const statusOf = (code: string) => (code === "VALIDATION" ? 400 : code === "FORBIDDEN" ? 403 : code === "NOT_FOUND" ? 404 : code === "RATE_LIMITED" ? 429 : code === "BUSY" ? 503 : 409);
+const failOf = (r: R): TFail => ({ ok: false, code: String(r.code ?? "BUSY"), reason: typeof r.details?.reason === "string" ? r.details.reason : null, status: statusOf(String(r.code ?? "BUSY")), details: r.details });
 const net = (): TFail => ({ ok: false, code: "NET", net: true });
 
-export default function OpsStaff({ unitSlug, departureId, initial }: { unitSlug: string; departureId: string; initial: OpsRoster }) {
+export default function OpsStaff({ unitSlug, userId, departureId, initial }: { unitSlug: string; userId: string; departureId: string; initial: OpsRoster }) {
   const transport = useMemo<OpsTransport>(
     () => ({
       actor: "staff",
-      scope: `u-${unitSlug}`,
+      // มติรอบ 7 ข้อ 6: คิวในเครื่องผูกผู้ใช้ (คิวของผู้ใช้ A ไม่ถูกส่งในนามผู้ใช้ B ที่เข้าเครื่องเดียวกัน)
+      scope: `u-${unitSlug}-${userId}`,
       departureId,
       maxBatch: STAFF_BATCH,
       async roster() {
@@ -50,7 +53,7 @@ export default function OpsStaff({ unitSlug, departureId, initial }: { unitSlug:
         }
       },
     }),
-    [unitSlug, departureId],
+    [unitSlug, userId, departureId],
   );
   return <OpsScreen transport={transport} initial={initial} />;
 }

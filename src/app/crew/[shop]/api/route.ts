@@ -31,15 +31,52 @@ const localeOf = (req: NextRequest): "th" | "en" => {
   return /^en\b/i.test(req.headers.get("accept-language") ?? "") ? "en" : "th";
 };
 
+/** มติรอบ 7 ข้อ 9 ▸ มีหัว Origin ⇒ ต้องตรง origin ของคำขอ (host ที่หน้าเปิด · หลัง proxy ใช้ x-forwarded-host) · ไม่มีหัว ⇒ ผ่าน (เบราว์เซอร์เก่า/ไม่ใช่เบราว์เซอร์ — ยังต้องมีคุกกี้/โทเค็น) */
+function sameOrigin(req: NextRequest): boolean {
+  const origin = req.headers.get("origin");
+  if (origin === null) return true;
+  const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? req.nextUrl.host;
+  try {
+    return new URL(origin).host === host;
+  } catch {
+    return false;
+  }
+}
+/** มติรอบ 7 ข้อ 9 ▸ อ่านตัวคำขอแบบนับไบต์ — เกินเพดานตัดทิ้งทันที (ไม่อ่านทั้งก้อนก่อนวัด · ครอบคำขอที่ไม่มี content-length) */
+async function readCapped(req: NextRequest, cap: number): Promise<string | null> {
+  if (!req.body) return "";
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    n += value.byteLength;
+    if (n > cap) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(n);
+  let o = 0;
+  for (const c of chunks) {
+    all.set(c, o);
+    o += c.byteLength;
+  }
+  return new TextDecoder("utf-8", { fatal: true }).decode(all);
+}
+
 export async function POST(req: NextRequest, ctx: { params: Promise<{ shop: string }> }) {
   const { shop } = await ctx.params;
   const cookiePath = `/crew/${encodeURIComponent(shop)}`;
+  if (!sameOrigin(req)) return json({ ok: false, code: "FORBIDDEN", reason: "CROSS_ORIGIN" }, 403);
   const len = Number(req.headers.get("content-length") ?? "0");
-  if (!/^application\/json\b/i.test(req.headers.get("content-type") ?? "") || len > BODY_MAX) return json({ ok: false, code: "VALIDATION" }, 400);
+  if (!/^application\/json\b/i.test(req.headers.get("content-type") ?? "") || !(len <= BODY_MAX)) return json({ ok: false, code: "VALIDATION" }, len > BODY_MAX ? 413 : 400);
   let body: Record<string, unknown>;
   try {
-    const text = await req.text();
-    if (text.length > BODY_MAX) return json({ ok: false, code: "VALIDATION" }, 400);
+    const text = await readCapped(req, BODY_MAX);
+    if (text === null) return json({ ok: false, code: "VALIDATION" }, 413);
     const v = JSON.parse(text) as unknown;
     body = typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
   } catch {
@@ -61,6 +98,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ shop: stri
   const sel = req.nextUrl.searchParams.get("c");
   const all = req.cookies.getAll().filter((c) => c.name.startsWith(CREW_COOKIE_PREFIX) && SEL_RE.test(c.name.slice(CREW_COOKIE_PREFIX.length)));
   const picked = sel && SEL_RE.test(sel) ? all.find((c) => c.name === `${CREW_COOKIE_PREFIX}${sel}`) : all.length === 1 ? all[0] : undefined;
+  // มติรอบ 7 ข้อ 8 ▸ ไม่มี ?c= และเครื่องถือหลายลิงก์ของร้านนี้ ⇒ ไม่เดา — บอกให้เปิดจากลิงก์เต็มของร้าน
+  if (!picked && !(sel && SEL_RE.test(sel)) && all.length > 1) return json({ ok: false, code: "UNAUTHORIZED", reason: "MULTI_LINK", message: null }, 401);
   const session = picked?.value ?? "";
   const cookieName = picked?.name ?? null;
 

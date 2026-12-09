@@ -2,7 +2,10 @@
 // ใบ: ledger/trips-briefs/T1.5.md (+ มติผู้คุม รอบ 1–6) · ภาพ ledger/design-trips/12b-* · บริการรอบ a1/a2 (ไม่แก้ตรรกะ)
 // กลุ่ม: C ซอร์ส/ทะเบียน · V ตัวอ่านของจอ (ฐาน QC · ร้านชั่วคราว) · B เซิร์ฟเวอร์จริง (--base http://127.0.0.1:3243): หน้า · สิทธิ์ · ยิง action ตรง · ลิงก์ทีมงาน · ออฟไลน์ · ปิดทริป · ล้น/คีย์ดิบ
 // 🔴 ร้านชั่วคราว slug `trips-t15b-*` (ลบใน finally + กวาดค้างตอนเริ่ม) · นาฬิกาจริง (เซิร์ฟเวอร์ใช้นาฬิกาจริง) — รอบทดสอบอยู่ช่วงชั่วโมงรอบตอนนี้
-// 🔴 --shots ⇒ ภาพคู่ MOCKUP|RENDER ลง scratchpad/t1.5b/pairs/ (ไม่ใช่ข้อสอบ)
+// R7 (มติผู้คุม รอบ 7 · รอบแก้เดียว): R7-1 เงินรั่วถึงผู้ไม่มี trips.booking.view (ฟิกซ์เจอร์มีค่าคอมฯ เอเจนซี่ + เก็บแทนของคนไม่มาจริง · VM/action/HTML+RSC · ตัวควบคุมเจ้าของ) ·
+//   R7-2 คิวที่ยังไม่ส่งเมื่อ 401/410 · R7-3 คนเดินทางหลังปิด (ที่นั่ง vs สแกน) · R7-4 ติ๊กล้างเมื่อ planHash เปลี่ยน · R7-5 หลังปิดรายชื่อว่าง · R7-7 แยกข้อผิดพลาด ·
+//   R7-8 แลกโทเค็นซ้ำได้/หลายลิงก์ · R7-9 Origin/เพดานไบต์/ชื่อย่อคำเดียว
+// 🔴 --shots ⇒ ภาพคู่ MOCKUP|RENDER ลง scratchpad/t1.5b/pairs-r2/ (ไม่ใช่ข้อสอบ)
 // รัน: bash scripts/iso.sh bash scripts/qc-trips.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-trips-t1.5b.mts --base http://127.0.0.1:3243 [--shots]
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -112,6 +115,7 @@ const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 6 })
 pool.on("error", () => undefined);
 const q = async <T extends pg.QueryResultRow = Rec>(sql: string, p: unknown[] = []) => (await pool.query<T>(sql, p)).rows;
 const SLUG = "trips-t15b-";
+const IDN_QC = "T15B-QC เอเจนซี่";
 const EMAIL = "trips-t15b-";
 type ColRow = { column_name: string; data_type: string; is_nullable: string; column_default: string | null };
 const colCache = new Map<string, ColRow[]>();
@@ -143,6 +147,7 @@ async function cleanup() {
     if (pending.length) console.log(`  ⚠️ ลบไม่หมด: ${pending.join(", ")}`);
     await pool.query(`DELETE FROM "Tenant" WHERE id = ANY($1::text[])`, [tids]);
   }
+  await pool.query(`DELETE FROM "AgentIdentity" WHERE "displayName" LIKE $1 AND id NOT IN (SELECT "identityId" FROM "AgentAccount" WHERE "identityId" IS NOT NULL)`, [`${IDN_QC}%`]).catch(() => undefined);
   const us = (await q<{ id: string }>(`SELECT id FROM "User" WHERE email LIKE $1`, [`${EMAIL}%`])).map((r) => r.id);
   if (us.length) { for (const t of ["Membership", "Session"]) await pool.query(`DELETE FROM "${t}" WHERE "userId" = ANY($1::text[])`, [us]).catch(() => undefined); await pool.query(`DELETE FROM "User" WHERE id = ANY($1::text[])`, [us]); }
 }
@@ -173,6 +178,7 @@ try {
   await mkUser(tA, "own", "OWNER");
   await mkUser(tA, "ro", "STAFF", { "trips.departure.view": true, "trips.booking.view": true, "trips.ops.checkin": true }); // ดูอย่างเดียวของปิดทริป · เช็กอินได้
   await mkUser(tA, "vw", "STAFF", { "trips.departure.view": true }); // ไม่มีสิทธิ์เงิน/เช็กอิน/แชร์
+  await mkUser(tA, "cl", "STAFF", { "trips.departure.view": true, "trips.trip.close": true }); // R7-1: ปิดทริปได้ แต่ไม่มี trips.booking.view
   await mkUser(tB, "own2", "OWNER");
   for (const t of [tA, tB]) await insertRow("PaymentProfile", { id: rid("pp"), tenantId: t, promptpayId: "0812345678", displayName: `ร้าน T15b ${STAMP}`, updatedAt: new Date() });
   const actorOf = (userId: string) => ({ role: "OWNER", unitAccess: ["*"], permissions: {}, userId });
@@ -249,6 +255,16 @@ try {
   const b5 = await book(D3, 4, 0, "สมชาย ใจดี"); const b6 = await book(D3, 2, 1, "Chen Yu"); await pay(b6, await payableOf(b6), new Date(D3.startsAt.getTime() - DAY)); const b7 = await book(D3, 1, 0, "Mia Klein");
   const bz = await book(DZ, 2, 0, "หน่วยสอง"); await pay(bz, await payableOf(bz), new Date(DZ.startsAt.getTime() - DAY));
   const bB = await book(DB, 2, 0, "ร้านอื่น"); void bB;
+  // R7-1 ฟิกซ์เจอร์เงินจริง: DM = รอบจบแล้ว · m1 จ่ายครบ มา 2 + ค่าคอมฯ เอเจนซี่ (NETTED 700 บาท · ได้สิทธิ์ตอนปิด) · m2 จ่ายครบ (รวมค่าอุทยาน = เก็บแทน) ไม่มา
+  const DM = await mkDep("A", roundMin(now0 - 10 * HOUR - 5 * MIN));
+  const m1 = await book(DM, 2, 0, "ปกรณ์ ทองดี"); await pay(m1, await payableOf(m1), new Date(DM.startsAt.getTime() - DAY));
+  const m2 = await book(DM, 1, 0, "ลลิตา ศรีสุข"); await pay(m2, await payableOf(m2), new Date(DM.startsAt.getTime() - DAY));
+  await checkin(DM, m1, 2);
+  const ACC_M = rid("acc"), IDN_M = rid("idn");
+  await insertRow("AgentIdentity", { id: IDN_M, displayName: `${IDN_QC} ${STAMP}`, publicCode: `AG-${Array.from(randomBytes(6)).map((x) => "23456789ABCDEFGHJKMNPQRSTVWXYZ"[x % 30]).join("")}`, status: "ACTIVE", updatedAt: new Date() });
+  await insertRow("AgentAccount", { id: ACC_M, tenantId: tA, identityId: IDN_M, kind: "AGENT", code: `QM${hex(3)}`.toUpperCase(), status: "ACTIVE", partyId: rid("party"), legalName: "บจก. เอเจนซี่ ทดสอบ T15b", payeeType: "TH_JURISTIC", country: "TH", approvedAt: new Date(), updatedAt: new Date() });
+  await q(`UPDATE "TripBooking" SET "agentAccountId" = $2 WHERE id = $1`, [m1, ACC_M]);
+  await insertRow("AgentCommission", { id: rid("cm"), tenantId: tA, agentAccountId: ACC_M, bookingKind: "TRIP", bookingId: m1, bookingUnitId: uA, baseSatang: 700_000, rateBp: 1_000, commissionSatang: 70_000, vatSatang: 0, whtMode: "NONE", whtRateBp: 0, whtSatang: 0, clawbackSatang: 0, currency: "THB", status: "PENDING", settleMode: "NETTED", updatedAt: new Date() });
   const ctx = (k: string, tenant = tA) => ({ tenantId: tenant, actorUserId: USR[k] as string });
   const S = (n: string) => SCR[n] as AnyFn;
 
@@ -543,10 +559,260 @@ try {
     eq(bad, [], "หน้า");
   });
 
+  // ═══ R7: มติผู้คุม รอบ 7 (รอบแก้เดียว) ═══
+  console.log("\n── R7: มติผู้คุม รอบ 7 ──");
+  const CREW = (await import("@/lib/platform/trips-crew")) as unknown as Rec;
+  const PREFIX = String(CREW.CREW_COOKIE_PREFIX);
+  const SHOP_A = SLUGS[tA] as string;
+  const codeOf = async (id: string) => String((await q<Rec>(`SELECT code FROM "TripBooking" WHERE id = $1`, [id]))[0]?.code);
+  // ลิงก์คนขับ: บริการยังออกไม่ได้ (รอบ c) ⇒ ฟิกซ์เจอร์ SQL ที่ประกาศ: ออกลิงก์ไกด์แล้วเปลี่ยน role เป็น DRIVER
+  const issue = async (d: Dep, role = "GUIDE") => {
+    const r = R(await T("issueCrewLink")(staffCtx("own", d.unit, new Date()), { departureId: d.id, role: "GUIDE" })); ok(r.ok === true, `issue ${fmt(r)}`);
+    const token = String(R(r.value).token);
+    if (role === "DRIVER") await q(`UPDATE "TripCrewLink" SET role = 'DRIVER' WHERE "tokenHash" = $1`, [createHash("sha256").update(token).digest("hex")]);
+    return { url: String(R(r.value).url), token };
+  };
+  const crewApi = async (body: Rec, o: { cookie?: string; sel?: string; origin?: string; shop?: string } = {}) => {
+    const r = await fetch(`${BASE}/crew/${o.shop ?? SHOP_A}/api${o.sel ? `?c=${o.sel}` : ""}`, { method: "POST", headers: { "content-type": "application/json", "x-real-ip": ip(), ...(o.cookie ? { cookie: o.cookie } : {}), ...(o.origin ? { origin: o.origin } : {}) }, body: JSON.stringify(body) });
+    return { s: r.status, j: R(await r.json().catch(() => ({}))), setCookie: r.headers.get("set-cookie") ?? "" };
+  };
+  /** หน้าแบบตั้งค่าก่อนเปิด (ดักคำขอ/คุกกี้) */
+  const openPrep = async (path: string, width: number, prep?: (p: Any) => Promise<void>, locale = "th") => {
+    const b = await browser(); const c = await b.createBrowserContext(); const p = await c.newPage();
+    await p.setViewport({ width, height: width < 500 ? 844 : 1000, deviceScaleFactor: 1, isMobile: width < 500, hasTouch: width < 500 });
+    await p.setExtraHTTPHeaders({ "x-real-ip": ip() });
+    await p.setCookie({ name: "LOCALE", value: locale, domain: "127.0.0.1", path: "/" });
+    if (prep) await prep(p);
+    await p.goto(`${BASE}${path}`, { waitUntil: "networkidle2", timeout: 120_000 });
+    return { p, c, close: () => c.close() };
+  };
+  const idbState = async (p: Any): Promise<{ name: string; queue: number; roster: number }[]> => p.evaluate(`(async () => { const out = []; for (const d of await indexedDB.databases()) { if (!d.name || !d.name.startsWith("shark-trips-ops:")) continue; const db = await new Promise((ok, bad) => { const r = indexedDB.open(d.name); r.onsuccess = () => ok(r.result); r.onerror = () => bad(r.error); }); const cnt = (s) => db.objectStoreNames.contains(s) ? new Promise((ok) => { const r = db.transaction(s).objectStore(s).count(); r.onsuccess = () => ok(r.result); r.onerror = () => ok(-1); }) : Promise.resolve(-1); out.push({ name: d.name, queue: await cnt("queue"), roster: await cnt("roster") }); db.close(); } return out; })()`);
+  const queueOffline = async (p: Any, bookingId: string) => {
+    await waitFor(p, tid("trips-ops-count")); await click(p, tid("trips-ops-list-open")); await waitFor(p, tid("trips-ops-row"));
+    await p.setOfflineMode(true); await p.evaluate(() => window.dispatchEvent(new Event("offline")));
+    await click(p, `${tid("trips-ops-row")}[data-booking="${await codeOf(bookingId)}"] ${tid("trips-ops-checkin")}`);
+    await waitFor(p, tid("trips-ops-booking")); await click(p, tid("trips-ops-confirm"));
+    await waitAttr(p, tid("trips-ops-toast"), "data-kind", (v) => v === "queued");
+  };
+  /** ออกจากหน้าเดิมขณะออฟไลน์ (หน้าเดิมจะไม่ส่งคิวเองตอนกลับมาออนไลน์) แล้วเปิดที่อยู่เดิมใหม่แบบออนไลน์ */
+  const reloadOnline = async (p: Any) => { const u = String(p.url()); await p.goto("about:blank"); await p.setOfflineMode(false); await p.goto(u, { waitUntil: "networkidle2", timeout: 120_000 }); };
+  const moneyKey = /(noShowPassThroughSatang|earnedSatang)\\?"\s*:\s*\d/;
+
+  await st("R7-1", "มติ 1 (MAJOR · MJ-1): ผู้มี trips.trip.close แต่ไม่มี trips.booking.view — ฟิกซ์เจอร์มีค่าคอมฯ เอเจนซี่ (NETTED 70,000) + เก็บแทนของคนไม่มาจริง ⇒ VM · ผล previewCloseAction · HTML/RSC ของหน้า ไม่มี noShowPassThroughSatang/earnedSatang (null) · openDue=false · paidAt=null · ตัวควบคุมบวก: เจ้าของเห็นตัวเลข", async () => {
+    const own = R(await S("loadCloseScreenVM")(ctx("own"), { unitId: uA, departureId: DM.id })); ok(own.ok === true, fmt(own));
+    const opv = R(R(own.vm).preview); const ob = new Map(A(opv.bookings).map((b) => [b.bookingId, b]));
+    const ptOwn = Number(ob.get(m2)?.noShowPassThroughSatang), commOwn = A(ob.get(m1)?.commissions).find((c) => c.status === "EARN");
+    ok(ptOwn > 0 && commOwn && Number(commOwn.earnedSatang) === 70_000, `ตัวควบคุมบวก (ฟิกซ์เจอร์ต้องมีเงิน): pt ${ptOwn} comm ${fmt(commOwn)}`);
+    // บริการรับเงินของพนักงานไม่ใส่ receivedAt ⇒ ฟิกซ์เจอร์ SQL ที่ประกาศ: ใส่ receivedAt ให้แถวรับเงินของ m1 เพื่อให้ paidAt มีค่าจริง (ตัวควบคุมบวก)
+    await q(`UPDATE "TripMoneyEvent" SET "receivedAt" = "createdAt" WHERE "bookingId" = ANY($1::text[]) AND kind = 'RECEIVED'`, [[m1, m2]]);
+    const own2 = R(R(await S("loadCloseScreenVM")(ctx("own"), { unitId: uA, departureId: DM.id })).vm);
+    ok(A(own2.bookings).some((b) => b.paidAt !== null), "ตัวควบคุม paidAt");
+    const cl = R(await S("loadCloseScreenVM")(ctx("cl"), { unitId: uA, departureId: DM.id })); ok(cl.ok === true, fmt(cl));
+    const vm = R(cl.vm), pv = R(vm.preview);
+    eq([R(vm.caps).canClose, R(vm.caps).canViewMoney, typeof pv.planHash], [true, false, "string"], "สิทธิ์/ได้ตัวอย่าง");
+    eq(A(pv.bookings).map((b) => b.noShowPassThroughSatang).filter((x) => x !== null), [], "noShowPassThroughSatang");
+    eq(A(pv.bookings).flatMap((b) => A(b.commissions).map((c) => c.earnedSatang)).filter((x) => x !== null), [], "earnedSatang");
+    ok(A(pv.bookings).flatMap((b) => A(b.commissions)).length >= 1, "แถวคอมฯ ยังอยู่ (สถานะ)");
+    eq([A(vm.bookings).filter((b) => b.openDue !== false).length, A(vm.bookings).filter((b) => b.paidAt !== null).length], [0, 0], "openDue/paidAt");
+    ok(!moneyKey.test(JSON.stringify(vm)), "VM มีตัวเลขเงิน");
+    if (!BASE) return;
+    const cp = page(uA, `/${DM.id}/close`);
+    const aCl = await callAction("previewCloseAction", await sess("cl"), [USLUG[uA], { departureId: DM.id }], cp);
+    const aOwn = await callAction("previewCloseAction", await sess("own"), [USLUG[uA], { departureId: DM.id }], cp);
+    ok(/"planHash":"[0-9a-f]{64}"/.test(aCl.b) && !moneyKey.test(aCl.b) && !/"paidAt":\{/.test(aCl.b), `ผล action รั่ว ${aCl.s} ${(aCl.b.match(moneyKey) ?? [""])[0]}`);
+    ok(moneyKey.test(aOwn.b) && /"earnedSatang":70000/.test(aOwn.b), "ตัวควบคุมบวก action เจ้าของ");
+    const hCl = await get(cp, await sess("cl")), hOwn = await get(cp, await sess("own"));
+    ok(hCl.s === 200 && /data-plan-hash="[0-9a-f]{64}"/.test(hCl.b) && !moneyKey.test(hCl.b) && !/trips-close-passthrough|trips-close-commission/.test(hCl.b), `HTML รั่ว ${(hCl.b.match(moneyKey) ?? [""])[0]}`);
+    ok(moneyKey.test(hOwn.b) && /trips-close-passthrough/.test(hOwn.b) && /trips-close-commission/.test(hOwn.b), "ตัวควบคุมบวก HTML เจ้าของ");
+    const rsc = async (k: string) => { const r = await fetch(`${BASE}${cp}`, { headers: { cookie: await sess(k), RSC: "1", "x-real-ip": ip() } }); return r.text(); };
+    const rCl = await rsc("cl"), rOwn = await rsc("own");
+    ok(rCl.length > 200 && !moneyKey.test(rCl), `RSC รั่ว ${(rCl.match(moneyKey) ?? [""])[0]}`);
+    ok(moneyKey.test(rOwn), "ตัวควบคุมบวก RSC เจ้าของ");
+  });
+
+  // D4: รอบจบแล้ว ไม่มีสแกน 3 คน (R7-4 ติ๊ก → R7-3 ปิดแบบทุกคนเดินทาง)
+  const D4 = await mkDep("A", roundMin(now0 - 12 * HOUR));
+  const b8 = await book(D4, 3, 0, "กิตติ พานทอง");
+  await st("R7-4", "มติ 4: ติ๊ก 'ยืนยันไม่มา' แล้วข้อมูลเปลี่ยน (รับเงิน) → ดูตัวอย่างใหม่ ⇒ planHash ใหม่ + ติ๊กถูกล้าง · ปุ่มยืนยันกดไม่ได้อีกจนติ๊กใหม่", async () => {
+    skipNoBase();
+    const { p, close } = await open("own", page(uA, `/${D4.id}/close`), 1440);
+    try {
+      await waitFor(p, tid("trips-close-confirm-noshow"));
+      await click(p, `${tid("trips-close-confirm-noshow")} input`);
+      await waitAttr(p, tid("trips-close-confirm-noshow"), "data-checked", (v) => v === "true");
+      const h0 = await attr(p, tid("trips-close"), "data-plan-hash");
+      await pay(b8, 100_000, new Date());
+      await click(p, tid("trips-close-refresh")); await waitAttr(p, tid("trips-close"), "data-plan-hash", (v) => !!v && v !== h0);
+      eq(await attr(p, tid("trips-close-confirm-noshow"), "data-checked"), "false", "ติ๊กถูกล้าง");
+      ok(await p.$eval(tid("trips-close-submit"), (e: Element) => (e as HTMLButtonElement).disabled), "ปุ่มยืนยันกดได้ทั้งที่ยังไม่ติ๊กใหม่");
+    } finally { await close(); }
+  });
+
+  await st("R7-3", "มติ 3 (MAJOR · MJ-3): ปิดแบบทุกคนเดินทาง (ไม่มีสแกน) ⇒ สรุปหลังปิดนับคนจากที่นั่ง = 3 (ตรงจอตัวอย่าง · ไม่ใช่ 0) basis SEATS · รอบที่มีสแกน (D1) ⇒ ตามสแกน basis SCAN · หน้า data-pax/data-basis", async () => {
+    const pre = R(R(R(await S("loadCloseScreenVM")(ctx("own"), { unitId: uA, departureId: D4.id, allTravelled: true })).vm).preview);
+    const pvPax = A(pre.bookings).filter((b) => b.outcome === "TRAVELLED").reduce((s2, b) => s2 + (pre.allTravelled ? Number(b.seats) : Number(b.checkedInPax)), 0);
+    eq(pvPax, 3, "จอตัวอย่าง");
+    const c = R(await T("closeTrip")(ctx("own"), { unitId: uA, departureId: D4.id, planHash: pre.planHash, idempotencyKey: `qcr73${hex(6)}`, allTravelled: true })); ok(c.ok === true, fmt(c));
+    const cs = R(R(R(await S("loadCloseScreenVM")(ctx("own"), { unitId: uA, departureId: D4.id })).vm).closed);
+    eq([cs.travelledBookings, cs.travelledPax, cs.paxBasis], [1, pvPax, "SEATS"], "หลังปิด D4");
+    const c1 = R(await S("loadCloseScreenVM")(ctx("own"), { unitId: uA, departureId: D1.id })); const v1 = R(c1.vm);
+    const scanSum = A(v1.bookings).filter((b) => b.status === "TRAVELLED").reduce((s2, b) => s2 + Number(b.checkedInPax), 0);
+    eq([R(v1.closed).paxBasis, R(v1.closed).travelledPax], ["SCAN", scanSum], "D1 ตามสแกน");
+    if (!BASE) return;
+    const h = await get(page(uA, `/${D4.id}/close`), await sess("own"));
+    ok(/data-testid="trips-closed-stats" data-pax="3" data-basis="seats"/.test(h.b), "หน้า D4");
+    const h1 = await get(page(uA, `/${D1.id}/close`), await sess("own"));
+    ok(new RegExp(`data-testid="trips-closed-stats" data-pax="${scanSum}" data-basis="scan"`).test(h1.b) && /นับตามสแกน/.test(h1.b), "หน้า D1 ระบุนับตามสแกน");
+  });
+
+  await st("R7-2", "มติ 2 (MAJOR · MJ-2): คิวยังไม่ส่ง + คุกกี้หาย (401 INVALID) ⇒ เก็บคิว (IndexedDB ยังมี 1) + ข้อความเปิดลิงก์เต็ม + รายชื่อ + ลบเองได้ · ลิงก์ถูกเพิกถอน (410) ⇒ ลบฐาน แต่จอบอก 'มีเช็กอิน 1 รายการที่ยังไม่ถึงร้าน — แจ้งร้าน' พร้อมชื่อย่อ", async () => {
+    skipNoBase();
+    const L1 = await issue(D3);
+    { const { p, close } = await open(null, L1.url, 390);
+      try {
+        await queueOffline(p, b7);
+        const sel = String(new URL(await p.evaluate(() => location.href)).searchParams.get("c"));
+        await p.deleteCookie({ name: `${PREFIX}${sel}`, domain: "127.0.0.1", path: `/crew/${SHOP_A}` });
+        await reloadOnline(p);
+        await waitFor(p, tid("trips-ops-kept-queue"));
+        eq([await attr(p, tid("trips-ops-denied"), "data-code"), await attr(p, tid("trips-ops-kept-queue"), "data-n")], ["INVALID", "1"], "เก็บคิว");
+        ok(/Mia K\./.test(await p.$eval(tid("trips-ops-kept-queue"), (e: Element) => (e as HTMLElement).innerText)), "รายชื่อย่อ");
+        eq((await idbState(p)).reduce((a, d) => a + Math.max(0, d.queue), 0), 1, "คิวในเครื่องยังอยู่");
+        await click(p, tid("trips-ops-kept-drop")); await p.waitForFunction((s2: string) => !document.querySelector(s2), { timeout: 15_000 }, tid("trips-ops-kept-queue"));
+        eq((await idbState(p)).reduce((a, d) => a + Math.max(0, d.queue), 0), 0, "ลบเองได้");
+      } finally { await close(); } }
+    const L2 = await issue(D3);
+    { const { p, close } = await open(null, L2.url, 390);
+      try {
+        await queueOffline(p, b7);
+        const lid = String((await q<Rec>(`SELECT id FROM "TripCrewLink" WHERE "tenantId" = $1 AND "revokedAt" IS NULL ORDER BY "createdAt" DESC LIMIT 1`, [tA]))[0]?.id);
+        ok(R(await T("revokeCrewLink")(staffCtx("own", uA, new Date()), { crewLinkId: lid })).ok === true, "revoke");
+        await reloadOnline(p);
+        await waitFor(p, tid("trips-ops-lost-queue"));
+        eq([await attr(p, tid("trips-ops-denied"), "data-code"), await attr(p, tid("trips-ops-lost-queue"), "data-n")], ["REVOKED", "1"], "แจ้งร้าน");
+        ok(/Mia K\./.test(await p.$eval(tid("trips-ops-lost-queue"), (e: Element) => (e as HTMLElement).innerText)), "รายชื่อย่อก่อนลบ");
+        eq((await idbState(p)).filter((d) => d.queue > 0 || d.roster > 0), [], "ฐานถูกลบ");
+      } finally { await close(); } }
+  });
+
+  // D6: รอบจบแล้ว · ไกด์เก็บคิวออฟไลน์ แล้วร้านปิด
+  const D6 = await mkDep("A", roundMin(now0 - 10 * HOUR - 10 * MIN));
+  const b9 = await book(D6, 2, 0, "ปรีดา วงศ์ดี");
+  await st("R7-5", "มติ 5: ไกด์เปิดรอบที่ร้านปิดแล้ว (รายชื่อว่าง) ⇒ 'ร้านปิดทริปแล้ว' ไม่ใช่ '0 จาก 0' · คิวไม่ว่างตอนร้านปิด ⇒ รายชื่อในเครื่องไม่ถูกทับด้วยรายชื่อว่าง (ชื่อในคิวส่งหลังปิดยังอ่านได้ · roster ในเครื่องยังมี)", async () => {
+    skipNoBase();
+    const L = await issue(D1);
+    { const { p, close } = await open(null, L.url, 390);
+      try {
+        await waitFor(p, tid("trips-ops-closed-summary"));
+        eq(await attr(p, tid("trips-ops-closed-summary"), "data-empty"), "true", "รายชื่อว่าง");
+        const txt: string = await p.evaluate(() => document.body.innerText);
+        ok(!/(^|\D)0\s*จาก\s*0(\D|$)/.test(txt) && /ร้านปิดทริปแล้ว/.test(txt), `ข้อความ ${txt.slice(0, 160)}`);
+      } finally { await close(); } }
+    const L6 = await issue(D6);
+    { const { p, close } = await open(null, L6.url, 390);
+      try {
+        await queueOffline(p, b9);
+        const pre = R(R(R(await S("loadCloseScreenVM")(ctx("own"), { unitId: uA, departureId: D6.id, allTravelled: true })).vm).preview);
+        const c = R(await T("closeTrip")(ctx("own"), { unitId: uA, departureId: D6.id, planHash: pre.planHash, idempotencyKey: `qcr75${hex(6)}`, allTravelled: true })); ok(c.ok === true, fmt(c));
+        await reloadOnline(p);
+        await waitFor(p, tid("trips-ops-late-queue"));
+        ok(/ปรีดา ว\./.test(await p.$eval(tid("trips-ops-late-queue"), (e: Element) => (e as HTMLElement).innerText)), "ชื่อในคิวหลังปิด");
+        const st0 = await idbState(p); ok(st0.some((d) => d.queue === 1 && d.roster >= 1), `ในเครื่อง ${fmt(st0)}`);
+      } finally { await close(); } }
+  });
+
+  await st("R7-7", "มติ 7: ลิงก์คนขับ ⇒ หน้าเฉพาะ (DRIVER) · เซิร์ฟเวอร์ 500 ตอนโหลด ⇒ ข้อความผิดพลาด (แถบ error) ไม่ใช่ 'ไม่มีสัญญาณ' · ส่งคิวได้ 400 ทั้งก้อน ⇒ หยุดลองซ้ำ (data-halt) + คิวคงอยู่ + ไม่ยิงซ้ำเมื่อ online", async () => {
+    skipNoBase();
+    const Ld = await issue(D3, "DRIVER");
+    { const { p, close } = await open(null, Ld.url, 390); try { await waitFor(p, tid("trips-ops-denied")); eq(await attr(p, tid("trips-ops-denied"), "data-code"), "DRIVER", "คนขับ"); } finally { await close(); } }
+    const L5 = await issue(D3);
+    { const { p, close } = await openPrep(L5.url, 390, async (pp) => {
+        await pp.setRequestInterception(true);
+        pp.on("request", (r: Any) => { if (/\/crew\/[^/]+\/api/.test(r.url()) && /"op":"roster"/.test(r.postData() ?? "")) void r.respond({ status: 500, contentType: "text/html", body: "<html>err</html>" }); else void r.continue(); });
+      });
+      try {
+        await waitFor(p, tid("trips-ops-error"));
+        eq(await attr(p, tid("trips-ops-net"), "data-state"), "error", "แถบผิดพลาด");
+        ok(!(await p.$(tid("trips-ops-no-cache"))), "ขึ้นว่าไม่มีสัญญาณ");
+      } finally { await close(); } }
+    const L6b = await issue(D3);
+    let fail400 = false, sent = 0;
+    { const { p, close } = await openPrep(L6b.url, 390, async (pp) => {
+        await pp.setRequestInterception(true);
+        pp.on("request", (r: Any) => { if (/\/crew\/[^/]+\/api/.test(r.url()) && /"op":"checkin"/.test(r.postData() ?? "")) { sent++; if (fail400) { void r.respond({ status: 400, contentType: "application/json", body: JSON.stringify({ ok: false, code: "VALIDATION", reason: null }) }); return; } } void r.continue(); });
+      });
+      try {
+        await waitFor(p, tid("trips-ops-count")); await click(p, tid("trips-ops-list-open")); await waitFor(p, tid("trips-ops-row"));
+        fail400 = true;
+        await click(p, `${tid("trips-ops-row")}[data-booking="${await codeOf(b7)}"] ${tid("trips-ops-checkin")}`);
+        await waitFor(p, tid("trips-ops-booking")); await click(p, tid("trips-ops-confirm"));
+        await waitAttr(p, tid("trips-ops-sync-error"), "data-halt", (v) => v === "true");
+        const n0 = sent;
+        await p.evaluate(() => window.dispatchEvent(new Event("online"))); await sleep(1500);
+        eq([sent, await attr(p, tid("trips-ops-net"), "data-queued")], [n0, "1"], "ไม่ลองซ้ำเอง · คิวคงอยู่");
+      } finally { await close(); } }
+  });
+
+  await st("R7-8", "มติ 8: หลายลิงก์ร้านเดียวกันไม่มี ?c= ⇒ 401 MULTI_LINK + หน้า 'เปิดจากลิงก์เต็มของร้าน' (ตัวควบคุม: มี ?c= ⇒ 200) · แลกครั้งแรกเน็ตหลุด ⇒ ไม่ยิงรายชื่อด้วยคุกกี้เดี่ยวของรอบอื่น · โทเค็นไม่อยู่ใน storage/URL · กดลองอีกครั้ง ⇒ แลกสำเร็จโดยไม่เปิดลิงก์ใหม่", async () => {
+    skipNoBase();
+    const La = await issue(D3), Lb = await issue(D3);
+    const ra = await crewApi({ op: "redeem", token: La.token }), rb = await crewApi({ op: "redeem", token: Lb.token });
+    ok(ra.s === 200 && rb.s === 200, "redeem 2 ลิงก์");
+    const cka = ra.setCookie.split(";")[0] as string, ckb = rb.setCookie.split(";")[0] as string;
+    const both = `${cka}; ${ckb}`;
+    const m = await crewApi({ op: "roster" }, { cookie: both }); eq([m.s, m.j.reason], [401, "MULTI_LINK"], "ไม่มี ?c=");
+    const pc = await crewApi({ op: "roster" }, { cookie: both, sel: String(ra.j.sel) }); eq([pc.s, pc.j.ok], [200, true], "ตัวควบคุม ?c=");
+    { const { p, close } = await openPrep(`/crew/${SHOP_A}`, 390, async (pp) => {
+        for (const kv of [cka, ckb]) { const [name, ...v] = kv.split("="); await pp.setCookie({ name, value: v.join("="), domain: "127.0.0.1", path: `/crew/${SHOP_A}`, httpOnly: true, secure: true }); }
+      });
+      try { await waitFor(p, tid("trips-ops-denied")); eq(await attr(p, tid("trips-ops-denied"), "data-code"), "MULTI", "หน้า MULTI"); } finally { await close(); } }
+    // แลกไม่สำเร็จ (เน็ตหลุด) + มีคุกกี้เดี่ยวของลิงก์อื่น
+    const Lc = await issue(D3);
+    let abortRedeem = true; const log: string[] = [];
+    { const { p, close } = await openPrep(Lc.url, 390, async (pp) => {
+        const [name, ...v] = cka.split("="); await pp.setCookie({ name, value: v.join("="), domain: "127.0.0.1", path: `/crew/${SHOP_A}`, httpOnly: true, secure: true });
+        await pp.setRequestInterception(true);
+        pp.on("request", (r: Any) => {
+          if (/\/crew\/[^/]+\/api/.test(r.url())) { const op = /"op":"(\w+)"/.exec(r.postData() ?? "")?.[1] ?? "?"; log.push(`${op}${abortRedeem && op === "redeem" ? ":abort" : ""}`); if (abortRedeem && op === "redeem") { void r.abort("internetdisconnected"); return; } }
+          void r.continue();
+        });
+      });
+      try {
+        await waitFor(p, tid("trips-ops-no-cache"));
+        eq(log.filter((x) => x.startsWith("roster")), [], "ยิงรายชื่อระหว่างยังแลกไม่สำเร็จ");
+        const leak = await p.evaluate((tk: string) => [location.href.includes(tk), JSON.stringify({ ...localStorage }).includes(tk), JSON.stringify({ ...sessionStorage }).includes(tk)], Lc.token);
+        eq(leak, [false, false, false], "โทเค็นใน URL/storage");
+        abortRedeem = false;
+        await click(p, `${tid("trips-ops-no-cache")} button`);
+        await waitFor(p, tid("trips-ops-count"));
+        ok(/\?c=[0-9a-f]{12}$/.test(await p.evaluate(() => location.href)), "แลกสำเร็จ");
+        const iRed = log.indexOf("redeem"), iRos = log.findIndex((x) => x === "roster");
+        ok(iRed >= 0 && iRos > iRed, `ลำดับ ${fmt(log)}`);
+      } finally { await close(); } }
+  });
+
+  await st("R7-9", "มติ 9: route ปฏิเสธ Origin ต่างที่ (403) · Origin ตรง ⇒ ผ่านด่าน (ตัวควบคุม 401 โทเค็นผิด) · ตัวคำขอเกินเพดาน (ไม่มี content-length · สตรีม) ⇒ 413 · ชื่อคำเดียวยาว ⇒ ≤12 ตัว + '…' (ตัวช่วย + รายชื่อจริง)", async () => {
+    const OC = (await import("@/lib/modules/trips/ops-core")) as unknown as Rec;
+    const sn = OC.shortNameOf as (x: string) => string | null;
+    eq([sn("Christopherson"), sn("สมชาย ใจดี"), sn("Mia"), sn("Supercalifragilisticexpialidocious")], ["Christophers…", "สมชาย ใ.", "Mia", "Supercalifra…"], "ชื่อย่อ");
+    const b10 = await book(D3, 1, 0, "Christopherson");
+    const ro = R(await (CREW.loadStaffCheckinRoster as AnyFn)(staffCtx("own", uA, new Date()), { departureId: D3.id })); ok(ro.ok === true, fmt(ro));
+    eq(A(R(ro.vm).rows).find((r) => r.bookingId === b10)?.bookerShort, "Christophers…", "รายชื่อจริง");
+    if (!BASE) return;
+    const bad = await crewApi({ op: "redeem", token: "x".repeat(43) }, { origin: "http://evil.invalid" }); eq([bad.s, bad.j.reason], [403, "CROSS_ORIGIN"], "Origin ต่างที่");
+    const good = await crewApi({ op: "redeem", token: "x".repeat(43) }, { origin: BASE }); eq(good.s, 401, "Origin ตรง");
+    const big = "x".repeat(70 * 1024);
+    const stream = new ReadableStream({ start(c) { const enc = new TextEncoder(); for (let i = 0; i < 10; i++) c.enqueue(enc.encode(i === 0 ? `{"op":"roster","pad":"${big.slice(0, 7 * 1024)}` : big.slice(0, 7 * 1024))); c.enqueue(enc.encode(`"}`)); c.close(); } });
+    const r1 = await fetch(`${BASE}/crew/${SHOP_A}/api`, { method: "POST", headers: { "content-type": "application/json", "x-real-ip": ip() }, body: stream, duplex: "half" } as RequestInit);
+    eq(r1.status, 413, "สตรีมเกินเพดาน");
+    const r2 = await fetch(`${BASE}/crew/${SHOP_A}/api`, { method: "POST", headers: { "content-type": "application/json", "x-real-ip": ip() }, body: JSON.stringify({ op: "roster", pad: big }) });
+    eq(r2.status, 413, "content-length เกินเพดาน");
+  });
+
   // ═══ ภาพคู่ MOCKUP | RENDER (--shots) ═══
   if (SHOTS && BASE) {
     console.log("\n── ภาพคู่ (--shots) ──");
-    const OUT = join(ROOT, "scratchpad/t1.5b/pairs"); mkdirSync(OUT, { recursive: true });
+    const OUT = join(ROOT, "scratchpad/t1.5b/pairs-r2"); mkdirSync(OUT, { recursive: true });
     const MOCK = join(ROOT, "ledger/design-trips");
     const mockShot = async (file: string, width: number, sel: string, idx: number) => {
       const b = await browser(); const c = await b.createBrowserContext(); const p = await c.newPage();
@@ -581,6 +847,21 @@ try {
         await pair(`s9-send-${w}-${loc}`, await mockShot("12b-trip-close.html", w, ".app", 3), renderShot("own", page(uA, `/${D3.id}/manifest`), w, loc, async (p) => { await click(p, tid("trips-mf-send")); await waitFor(p, tid("trips-crew-link-row")); await click(p, tid("trips-crew-create")); await waitFor(p, tid("trips-crew-url")); }));
       }
       await pair(`e9-readonly-1440-${loc}`, await mockShot("12b-states.html", 1440, ".mini", 8), renderShot("ro", page(uA, `/${D2.id}/close`), 1440, loc, async (p) => { await waitFor(p, tid("trips-close-readonly")); }));
+    }
+    // รอบ 2 (มติรอบ 7): ฉากที่เปลี่ยน — คิวค้างเมื่อคุกกี้หาย · คิวที่ลบเมื่อเพิกถอน · ลิงก์คนขับ · toast บนจอ · สรุปหลังปิดแบบนับที่นั่ง · กล่องแก้ไม่มา
+    {
+      const k1 = await issue(D3);
+      await pair("r7-kept-390-th", await mockShot("12b-states.html", 390, ".gp", 1), renderShot(null, k1.url, 390, "th", async (p) => { await queueOffline(p, b7); const sel = String(new URL(String(p.url())).searchParams.get("c")); await p.deleteCookie({ name: `${PREFIX}${sel}`, domain: "127.0.0.1", path: `/crew/${SHOP_A}` }); await reloadOnline(p); await waitFor(p, tid("trips-ops-kept-queue")); }));
+      const k2 = await issue(D3);
+      await pair("r7-lost-390-th", await mockShot("12b-states.html", 390, ".gp", 1), renderShot(null, k2.url, 390, "th", async (p) => { await queueOffline(p, b7); const lid = String((await q<Rec>(`SELECT id FROM "TripCrewLink" WHERE "tenantId" = $1 AND "revokedAt" IS NULL ORDER BY "createdAt" DESC LIMIT 1`, [tA]))[0]?.id); await T("revokeCrewLink")(staffCtx("own", uA, new Date()), { crewLinkId: lid }); await reloadOnline(p); await waitFor(p, tid("trips-ops-lost-queue")); }));
+      const kd = await issue(D3, "DRIVER");
+      await pair("r7-driver-390-th", await mockShot("12b-states.html", 390, ".gp", 1), renderShot(null, kd.url, 390, "th", async (p) => { await waitFor(p, tid("trips-ops-denied")); }));
+      const kt = await issue(D3);
+      await pair("r7-toast-390-th", await mockShot("12b-guide-mobile.html", 390, ".gp", 1), renderShot(null, kt.url, 390, "th", async (p) => { await waitFor(p, tid("trips-ops-count")); await click(p, tid("trips-ops-list-open")); await waitFor(p, tid("trips-ops-row")); const b10c = String((await q<Rec>(`SELECT b.code FROM "TripBooking" b WHERE b."departureId" = $1 AND b."checkedInPax" = 0 AND b.status IN ('CONFIRMED','PART_PAID','PAID') ORDER BY b.code LIMIT 1`, [D3.id]))[0]?.code); await click(p, `${tid("trips-ops-row")}[data-booking="${b10c}"] ${tid("trips-ops-checkin")}`); await waitFor(p, tid("trips-ops-booking")); await click(p, tid("trips-ops-confirm")); await waitFor(p, tid("trips-ops-toast")); }));
+      for (const loc of ["th", "en"]) await pair(`r7-s8-seats-1440-${loc}`, await mockShot("12b-trip-close.html", 1440, ".app", 2), renderShot("own", page(uA, `/${D4.id}/close`), 1440, loc, async (p) => { await waitFor(p, tid("trips-closed-stats")); }));
+      await pair("r7-s8-scan-390-th", await mockShot("12b-trip-close.html", 390, ".app", 2), renderShot("own", page(uA, `/${D1.id}/close`), 390, "th", async (p) => { await waitFor(p, tid("trips-closed-stats")); }));
+      await pair("r7-g5b-empty-390-th", await mockShot("12b-guide-mobile.html", 390, ".gp", 12), renderShot(null, (await issue(D1)).url, 390, "th", async (p) => { await waitFor(p, tid("trips-ops-closed-summary")); }));
+      await pair("r7-g5b-queue-390-th", await mockShot("12b-guide-mobile.html", 390, ".gp", 12), renderShot(null, (await issue(D6)).url, 390, "th", async (p) => { await waitFor(p, tid("trips-ops-closed")); }));
     }
     // ก5b หลังร้านปิด (ลิงก์ของรอบ D1 ที่ปิดแล้ว)
     const iss1 = R(await T("issueCrewLink")(staffCtx("own", uA, new Date()), { departureId: D1.id, role: "GUIDE" }));

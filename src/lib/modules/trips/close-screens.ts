@@ -14,7 +14,7 @@ import { listBriefsByIds } from "@/lib/modules/party";
 import { agentHoldsCustomerMoney } from "./agency-collect-core";
 import { typedBookerOf } from "./booking-view-core";
 import { CLOSE_OVERDUE_HOURS, snapshotTotalsOf } from "./close-core";
-import { listTripsAwaitingClose, previewTripClose, type AwaitingReason, type ClosePreviewValue } from "./close";
+import { listTripsAwaitingClose, previewTripClose, type AwaitingReason, type ClosePreviewBooking, type ClosePreviewValue } from "./close";
 import { listCrewLinks, type CrewLinkView } from "./crew";
 import { hhmm, utcToLocal } from "./departures-core";
 import { opsClient, opsStaffGate, readOpsDeparture, type OpsStaffGate } from "./ops";
@@ -92,13 +92,14 @@ export type CloseBookingFacts = {
   accountingState: string;
   /** ยอดค้าง (สตางค์ · เฉพาะ trips.booking.view · เอเจนซี่เก็บ ⇒ 0) */
   outstandingSatang: number | null;
-  /** งวดที่ยังเปิด (TRAVELLED ⇒ ลูกหนี้หลังเดินทาง) */
+  /** งวดที่ยังเปิด (TRAVELLED ⇒ ลูกหนี้หลังเดินทาง) · ไม่มี trips.booking.view ⇒ false เสมอ (มติรอบ 7 ข้อ 1) */
   openDue: boolean;
   /** ช่วงแก้ "ไม่มา" ของการจองนี้ (NO_SHOW · ปิดพร้อมรอบ = ของแถวปิด · ปิดทีหลัง = closedOutAt + ความยาวช่วง) */
   fixUntil: LocalStamp | null;
   fixUntilIso: string | null;
   /** เก็บแทนของคนไม่มาที่ร้านยังถืออยู่ (NO_SHOW เท่านั้น · สตางค์ · เฉพาะ trips.booking.view) */
   passThroughSatang: number | null;
+  /** เวลารับเงินล่าสุด · ไม่มี trips.booking.view ⇒ null (มติรอบ 7 ข้อ 1) */
   paidAt: LocalStamp | null;
 };
 export type LateCheckin = { bookingId: string; paxCount: number; deviceAt: LocalStamp | null; receivedAt: LocalStamp | null };
@@ -107,7 +108,9 @@ export type ClosedSummary = {
   closedByKind: string;
   closedBy: string | null;
   travelledBookings: number;
+  /** คนที่เดินทาง: รอบไม่มีเหตุการณ์เช็กอิน APPLIED (ทุกคนเดินทาง/ปิดเอง) ⇒ ที่นั่งของการจอง TRAVELLED · มีสแกน ⇒ ตามสแกน (มติรอบ 7 ข้อ 3 · ตรงกับจอตัวอย่าง) */
   travelledPax: number;
+  paxBasis: "SEATS" | "SCAN";
   noShowBookings: number;
   /** ค่าคอมฯ ที่ได้สิทธิ์แล้ว (ไม่รวม VAT) · ไม่มีสิทธิ์ดูการจอง ⇒ null */
   commissionEarnedSatang: number | null;
@@ -116,11 +119,22 @@ export type ClosedSummary = {
   passThroughToReturnSatang: number | null;
   noShowFixUntil: LocalStamp;
 };
+/** ตัวอย่างการปิดของจอ: ไม่มี trips.booking.view ⇒ เก็บแทนของคนไม่มา + ค่าคอมฯ ที่จะได้สิทธิ์ = null (ตัดที่ชั้นตัวอ่าน · มติรอบ 7 ข้อ 1) */
+export type CloseScreenPreviewBooking = Omit<ClosePreviewBooking, "noShowPassThroughSatang"> & { noShowPassThroughSatang: number | null };
+export type CloseScreenPreview = Omit<ClosePreviewValue, "bookings"> & { bookings: CloseScreenPreviewBooking[] };
+const maskPreview = (v: ClosePreviewValue, canViewMoney: boolean): CloseScreenPreview =>
+  canViewMoney
+    ? v
+    : {
+        ...v,
+        noShowOwing: v.noShowOwing.map((x) => ({ ...x, outstandingSatang: null })),
+        bookings: v.bookings.map((b) => ({ ...b, outstandingSatang: null, noShowPassThroughSatang: null, commissions: b.commissions.map((c) => ({ ...c, earnedSatang: null })) })),
+      };
 export type CloseScreenVM = {
   head: CloseScreenHead;
   caps: ScreenCaps;
   unit: { tz: string; now: LocalStamp; nowIso: string };
-  preview: ClosePreviewValue | null;
+  preview: CloseScreenPreview | null;
   /** ดูตัวอย่างไม่ได้ (สิทธิ์ · ข้อผิดพลาดของบริการ) — รหัส */
   previewError: { code: string; reason: string | null; message: string } | null;
   bookings: CloseBookingFacts[];
@@ -175,11 +189,11 @@ async function bookingFacts(g: OpsStaffGate, departureId: string, canViewMoney: 
         checkedInPax: Math.min(Number(r.checkedInPax), Number(r.seats)),
         accountingState: r.accountingState,
         outstandingSatang: canViewMoney ? (agentCollect || !tot ? 0 : Math.max(0, tot.payableSatang - Number(r.paidSatang))) : null,
-        openDue: Boolean(r.openDue) && !agentCollect,
+        openDue: canViewMoney && Boolean(r.openDue) && !agentCollect,
         fixUntil: fix ? stampOf(g.tz, fix) : null,
         fixUntilIso: fix ? fix.toISOString() : null,
         passThroughSatang: canViewMoney && r.status === "NO_SHOW" ? ptHeld : null,
-        paidAt: stampOf(g.tz, r.lastPaidAt),
+        paidAt: canViewMoney ? stampOf(g.tz, r.lastPaidAt) : null,
       };
     }),
   };
@@ -203,11 +217,11 @@ export async function loadCloseScreenVM(ctx: TripCtx, input: unknown, opts?: { n
     await db.$queryRaw<{ closedAt: Date; closedByKind: string; closedById: string | null; noShowFixUntil: Date }[]>`
       SELECT "closedAt", "closedByKind", "closedById", "noShowFixUntil" FROM "TripDepartureClose" WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "departureId" = ${head.id}`
   )[0];
-  let preview: ClosePreviewValue | null = null;
+  let preview: CloseScreenPreview | null = null;
   let previewError: CloseScreenVM["previewError"] = null;
   if (caps.canClose) {
     const r = await previewTripClose(ctx, { unitId: g.unitId, departureId: head.id, ...(p.data.allTravelled ? { allTravelled: true } : {}) }, { now });
-    if (r.ok) preview = r.value;
+    if (r.ok) preview = maskPreview(r.value, caps.canViewMoney);
     else previewError = { code: r.code, reason: typeof r.details?.reason === "string" ? r.details.reason : null, message: r.message };
   } else previewError = { code: "FORBIDDEN", reason: null, message: "" };
   const cr = closeRow ? { closedAt: new Date(closeRow.closedAt), noShowFixUntil: new Date(closeRow.noShowFixUntil) } : null;
@@ -231,13 +245,16 @@ export async function loadCloseScreenVM(ctx: TripCtx, input: unknown, opts?: { n
       : null;
     const who = closeRow.closedById ? (await userNames(g.tenantId, [closeRow.closedById])).get(closeRow.closedById) ?? null : null;
     const trav = facts.list.filter((b) => b.status === "TRAVELLED");
+    // นิยามเดียวกับบริการ (มติรอบ 6 MJ-2): "มีเหตุการณ์เช็กอิน" = แถว APPLIED ของรอบ
+    const scanned = (await db.$queryRaw<{ x: boolean }[]>`SELECT EXISTS (SELECT 1 FROM "TripCheckinEvent" e WHERE e."tenantId" = ${g.tenantId} AND e."departureId" = ${head.id} AND e."result" = 'APPLIED') AS "x"`)[0]?.x === true;
     const settledNs = facts.list.filter((b) => b.status === "NO_SHOW" && b.accountingState === "RECOGNISED");
     closed = {
       closedAt: stampOf(g.tz, closeRow.closedAt) as LocalStamp,
       closedByKind: closeRow.closedByKind,
       closedBy: who,
       travelledBookings: trav.length,
-      travelledPax: trav.reduce((s, b) => s + b.checkedInPax, 0),
+      travelledPax: trav.reduce((s, b) => s + (scanned ? b.checkedInPax : b.seats), 0),
+      paxBasis: scanned ? "SCAN" : "SEATS",
       noShowBookings: facts.list.filter((b) => b.status === "NO_SHOW").length,
       commissionEarnedSatang: comm ? Number(comm.s ?? 0) : null,
       commissionAgents: comm ? Number(comm.n) : 0,

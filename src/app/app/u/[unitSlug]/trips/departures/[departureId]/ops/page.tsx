@@ -25,5 +25,5 @@ export default async function TripsDepartureOpsPage({ params }: { params: Promis
     if (r.code === "FORBIDDEN") return <TripsForbidden />;
     notFound();
   }
-  return <OpsStaff unitSlug={unitSlug} departureId={departureId} initial={r.vm as unknown as OpsRoster} />;
+  return <OpsStaff unitSlug={unitSlug} userId={auth.user.id} departureId={departureId} initial={r.vm as unknown as OpsRoster} />;
 }
