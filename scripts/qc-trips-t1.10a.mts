@@ -1311,7 +1311,7 @@ try {
       const rs = [await svc("getTripImport", C("noimp"), { unitId: U.au, batchId: b.id }), await svc("listTripImports", C("noimp"), { unitId: U.au }), await svc("tripImportIssuesCsv", C("noimp"), { unitId: U.au, batchId: b.id }), await svc("getTripImport", C("owner"), { unitId: U.au, batchId: "t110qcnosuchbatch000" })];
       eq(rs.map((r) => codeOf(r)), ["NOT_FOUND", "NOT_FOUND", "NOT_FOUND", "NOT_FOUND"], "รหัส"); eq(new Set(rs.map((r) => String(r.reason))).size, 1, `ข้อความ: ${fmt(rs.map((r) => r.reason))}`);
     });
-    await st("RV-7", "[service] (ฉ) ลบตามกำหนดตอนอัปโหลด: ลบเฉพาะหน่วยของตัวเอง (ร่างเก่าของหน่วยอื่นอยู่ครบ) · ชุด APPLYING/UNDOING เก่า 60 วันไม่ถูกแตะ (purgeTripImports ตรงด้วย)", async () => {
+    await st("RV-7", "[service] (ฉ) ลบตามกำหนดตอนอัปโหลด: ลบเฉพาะหน่วยของตัวเอง (ร่างเก่าของหน่วยอื่นอยู่ครบ) · ชุด APPLYING/UNDOING เก่า 60 วัน: แถว+สถานะคงเดิม · parsed ถูกล้าง (มติรอบ 8 ข้อ 3 · purgeTripImports ตรงด้วย)", async () => {
       const mkRaw = async (unitKey: string, status: string) => insertRow("TripImportBatch", { id: rid("bt"), tenantId: tA, unitId: U[unitKey], kind: "DEPARTURES", status, mapping: "{}", createdRefs: "[]", fileName: "raw.csv", format: "CSV", fileHash: hex(16), rowCount: 1, columnCount: 1, parsed: JSON.stringify({ headers: ["x"], rows: [["y"]] }), claimUntil: status === "DRAFT" ? null : new Date("2000-01-01"), createdAt: new Date(NOW0.getTime() - 60 * DAY), updatedAt: new Date(NOW0.getTime() - 60 * DAY) });
       const draftO = await mkRaw("rvo", "DRAFT"), applying = await mkRaw("rvo2", "APPLYING"), undoing = await mkRaw("rvo", "UNDOING");
       okR(await up("imp", "rvp", "DEPARTURES", csvBytes(D7_H, depRows(1, "13/03/2570")), "ลบ-แยกหน่วย.csv"), "อัปโหลดหน่วยอื่น");
@@ -1319,7 +1319,8 @@ try {
       okR(await svc("purgeTripImports", { tenantId: tA }, { unitId: U.rvo }, { now: new Date(NOW0.getTime() + 90 * DAY), del: delRec }), "purge rvo");
       okR(await svc("purgeTripImports", { tenantId: tA }, { unitId: U.rvo2 }, { now: new Date(NOW0.getTime() + 90 * DAY), del: delRec }), "purge rvo2");
       const left = await q<Any>(`SELECT id, status, parsed IS NOT NULL AS p FROM "TripImportBatch" WHERE id = ANY($1::text[]) ORDER BY status`, [[applying, undoing, draftO]]);
-      eq(left.map((x: Any) => [x.status, x.p]), [["APPLYING", true], ["UNDOING", true]], "เหลือ (ร่างเก่าของ rvo ลบได้ · APPLYING/UNDOING คงอยู่)");
+      // ORACLE-EDIT T1.10d (ผู้คุม · มติรอบ 8 ข้อ 3 · PDPA): รายการค้างที่ claim หมดอายุและเงียบเกินกำหนดเก็บ ⇒ แถวและ status คงเดิม แต่ข้อมูลที่อ่านจากไฟล์ (parsed) ถูกล้าง
+      eq(left.map((x: Any) => [x.status, x.p]), [["APPLYING", false], ["UNDOING", false]], "เหลือ (ร่างเก่าของ rvo ลบได้ · APPLYING/UNDOING แถว+สถานะคงอยู่ · parsed ถูกล้าง)");
       await q(`DELETE FROM "TripImportBatch" WHERE id = ANY($1::text[])`, [[applying, undoing]]);
     });
     await st("RV-8", "[service] (ฉ) ลบข้อมูลก่อนพ้นกำหนดย้อนไม่ได้ทำให้ย้อนพัง: keepFileDays 0 (ลบหลัง undoDays 7 วัน) · purge ที่ committedAt + 7 วัน (ยังอยู่ในกำหนดย้อน) แล้วย้อน ⇒ ok · รอบ CANCELLED ครบ", async () => {

@@ -709,6 +709,10 @@ export {
   listTripImports,
   tripImportIssuesCsv,
   purgeTripImports,
+  loadTripImportVM, // T1.10d ▸ ส่วนอ่านของจอ ◂
+  canOpenTripImport,
+  canImportTripKind, // T1.10d r2 ▸ ปุ่มทางเข้าต่อชนิด ◂
+  tripImportTemplateCsv,
 } from "./import";
 export type {
   TripImportCtx,
@@ -728,7 +732,11 @@ export type {
   TripImportApplyResult,
   TripImportUndoResult,
   TripImportPurgeResult,
+  TripImportCaps, // T1.10d ◂
+  TripImportScreenVM,
 } from "./import";
+export { runTripImportPurge } from "./jobs"; // T1.10d ▸ งานลบตามกำหนดของการนำเข้า (รายชั่วโมง) ◂
+export type { TripImportPurgeJobResult } from "./jobs";
 export { TRIP_IMPORT_FIELDS, TRIP_IMPORT_KINDS } from "./import-fields";
 export type { TripImportKind, TripImportFieldKey, TripImportMapping, TripImportField } from "./import-fields";
 // ◂ TRIPS T1.10a
