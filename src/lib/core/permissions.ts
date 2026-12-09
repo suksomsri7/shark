@@ -866,6 +866,9 @@ const MODULE_DEFS: readonly ModuleDef[] = [
       "trips.departure.status": "เปิด/ปิดรับ ยืนยันออก และยกเลิกรอบ",
       "trips.resource.edit": "จัดการเรือ รถ ไกด์",
       // ◂ TRIPS T0.3
+      // TRIPS L1.2 ▸ เรือ Liveaboard + ผังเรือ (ใบ L1.2 §5 · ดู = vessel.edit ∨ vessel.publish ∨ product.view ∨ departure.view) ◂
+      "trips.vessel.edit": "จัดการเรือและผังเรือ",
+      "trips.vessel.publish": "เผยแพร่ผังเรือเวอร์ชันใหม่",
       // ── T0.5 pricing ── TRIPS T0.5 ▸ ราคา ฤดูกาล โปรโมชัน · ราคาแก้มือ ◂
       "trips.price.edit": "ตั้งราคา ฤดูกาล และโปรโมชันทัวร์",
       "trips.price.override": "แก้ราคามือในการจอง",

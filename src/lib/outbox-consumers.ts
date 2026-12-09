@@ -1554,6 +1554,8 @@ const baseConsumers: Record<string, OutboxHandler> = {
   "trips.booking.cancel_choice_made": withAutomation(async () => {}), // TRIPS T1.6a1 ▸ บันทึกทางเลือกแล้ว (คืนเต็ม/ปิดไม่มีเงิน) ◂
   "trips.booking.paid_after_expiry": withAutomation(async () => {}), // TRIPS W1.4b ▸ ร้านรับเงินที่โอนหลังหมดเวลา {outcome REVIVED|REFUND} · ข้อความลูกค้า = T1.8 หลัง b2 (P11) ◂
   // ◂ TRIPS T0.3
+  // TRIPS L1.2 ▸ ผังเรือเผยแพร่ — ยิงจาก trips/liveaboard/deckplan.ts ใน tx เดียวกับการเผยแพร่ · payload { vesselId, versionId, effectiveFrom, unitId } · งานหลัก no-op (กฎอัตโนมัติ/เว็บฮุค) ◂
+  "trips.deckplan.published": withAutomation(async () => {}),
   // ── T0.5 pricing ── TRIPS T0.5 ▸ ราคา/โค้ดส่วนลด — ยิงจาก trips/prices.ts · trips/promo.ts ในธุรกรรมเดียวกับงานหลัก ·
   //   payload = id/จำนวน/สตางค์ล้วน (ไม่มีตัวโค้ด/ผู้ติดต่อ) · งานหลัก no-op + กฎอัตโนมัติ/เว็บฮุค ◂
   "trips.price.changed": withAutomation(async () => {}),

@@ -1,6 +1,7 @@
 // ─────────────────────────────────────────────────────────────
 // liveaboard.prisma — เรือ · ประเภทเคบิน · เวอร์ชันผัง · ดาดฟ้า · โปรไฟล์เคบิน · เคบิน · เตียง (7 ตาราง) · RUN TRIPS L1.1
 // ใบสั่ง: ledger/trips-briefs/L1.1.md §2 §3 (+ มติผู้คุม รอบ 1–3) · migration «20270210000000_liveaboard» + «20270210010000_liveaboard_b» (มติรอบ 3)
+//   + TRIPS L1.2 a1: migration «20270211000000_liveaboard_l12» เพิ่ม VesselDeckPlanVersion.revision/lastIdemKey/lastIdemHash (ใบ L1.2 §2.0 · ตัวกันแช่แข็งหลังเผยแพร่ MJ-4)
 // อย่าประกาศ generator/datasource ที่นี่ (อยู่ใน core)
 // 🔴 FK ผสมในต้นไม้เท่านั้น 9 ตัว (ประกาศเป็น relation ใน Prisma · ON DELETE RESTRICT ON UPDATE NO ACTION) — ไม่มี FK ไป/จากตาราง trips
 //    (TripUnit.berthId/cabinId · TripDeparture.vesselId/deckPlanVersionId · TripProduct.vesselId · TripPrice.cabinTypeId · AgentRate.cabinTypeId = id หลวม)
@@ -88,6 +89,10 @@ model VesselDeckPlanVersion {
   sellableBerthCount Int? // เตียง sellable=true
   impactReport       Json?
   note               String?
+  // TRIPS L1.2 ▸ CAS ของร่าง + คีย์กันซ้ำ (แบบ TripPickupPlan) — เขียนได้เฉพาะตอนร่าง/ใน UPDATE เดียวกับ DRAFT→PUBLISHED (หลังนั้นตัวกันแช่แข็ง) ◂
+  revision           Int       @default(0)
+  lastIdemKey        String?
+  lastIdemHash       String?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
