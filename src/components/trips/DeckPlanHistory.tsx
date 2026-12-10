@@ -182,6 +182,8 @@ export default function DeckPlanHistory({ unitSlug, page, onToast }: { unitSlug:
     v.label === "inUse" ? <Tag tone="ink">{t("history.pInUse")}</Tag> : v.label === "pending" ? <Tag tone="blue">{t("history.pPending", { date: d(v.eff) })}</Tag> : v.label === "draft" ? <Tag tone="blue">{t("history.pDraft")}</Tag> : v.label === "retired" ? <Tag tone="muted">{t("history.pRetired")}</Tag> : <Tag tone="muted">{t("history.pPast")}</Tag>;
   const line = (v: VerVM) =>
     v.label === "draft" ? (v.eff ? t("history.draftLine", { date: d(v.eff) }) : t("history.draftLineNoDate")) : [v.publishedAt ? t("history.published", { date: d(v.publishedAt) }) : null, v.label === "inUse" ? t("history.since", { date: d(v.eff) }) : v.label === "pending" ? t("history.startsOn", { date: d(v.eff) }) : t("history.retiredLine", { date: d(v.eff) })].filter(Boolean).join(" · ");
+  // ทริปที่ย้ายได้แบบชุด = ทริปค้างทั้งหมด − ทริปที่ตรึงไว้ (ย้ายแบบชุดข้ามทริปตรึง) · ไม่มี ⇒ ไม่แสดงปุ่ม
+  const movable = Math.max(0, page.vessel.stale - page.pinned.length);
   const moveAll = async () => {
     const r = await a.run("move", () => repointDeparturesAction(unitSlug, { vesselId: page.vessel.id }));
     if (!isFail(r)) setMoved({ moved: r.repointed.length, skipped: r.skipped.length, remaining: r.remaining });
@@ -246,9 +248,14 @@ export default function DeckPlanHistory({ unitSlug, page, onToast }: { unitSlug:
                   {t("history.staleTitle")} · {page.vessel.stale}
                 </b>
                 <span className="text-[13px] text-[color:var(--color-ink-soft)]">{t("history.staleBody")}</span>
+                {movable === 0 && !moved ? (
+                  <span data-testid="trips-deckplan-nothing-movable" className="text-[13px] font-bold text-[color:var(--color-ink)]">
+                    {t("history.nothing")}
+                  </span>
+                ) : null}
               </span>
             </span>
-            {page.canPublish && page.vessel.stale > 0 && page.vessel.status === "ACTIVE" ? (
+            {page.canPublish && movable > 0 && page.vessel.status === "ACTIVE" && !(moved && moved.remaining === 0) ? (
               <button type="button" data-testid="trips-deckplan-move-all" className={`${BTN_PRIMARY} ${V_EDIT} shrink-0`} disabled={a.busy !== null} onClick={() => void moveAll()}>
                 {a.busy ? t("common.working") : t("history.moveAll")}
               </button>

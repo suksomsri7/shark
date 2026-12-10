@@ -161,8 +161,8 @@ function VesselCard({ unitSlug, card, canEdit, onCopy, onArchive, onRestored }: 
         </div>
         <div className="flex flex-col gap-2">
           <KV k={t("list.codeGuestsLabel")} v={t("list.codeGuests", { code: card.code, n: card.maxGuests })} />
-          <KV k={t("list.inUse")} v={cur ? t("list.inUseVal", { v: cur.version, n: cur.berths }) : t("list.noPlan")} testid="trips-vessel-inuse" />
-          {pending ? <KV k={t("list.pending")} v={t("list.pendingVal", { v: pending.version, date: d(pending.eff) })} /> : null}
+          <KV k={t("list.inUse")} v={cur ? t("list.inUseVal", { v: cur.version, n: cur.berths }) : pending ? t("list.startsVal", { v: pending.version, date: d(pending.eff) }) : t("list.noPlan")} testid="trips-vessel-inuse" />
+          {pending && cur ? <KV k={t("list.pending")} v={t("list.pendingVal", { v: pending.version, date: d(pending.eff) })} /> : null}
           <KV k={t("list.draft")} v={draft ? (draft.eff ? t("list.draftVal", { v: draft.version, date: d(draft.eff) }) : t("list.draftValNoDate", { v: draft.version })) : t("common.dash")} testid="trips-vessel-draft" />
           {card.stale > 0 ? <KV k={t("list.stale")} v={t("list.staleVal", { n: card.stale })} /> : null}
           <KV k={t("list.resource")} v={card.resourceId ? t("list.linked") : t("list.notLinked")} />

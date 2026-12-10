@@ -35,16 +35,25 @@ export function Toggle({ on, onChange, disabled, label, testid }: { on: boolean;
   );
 }
 
-function Row({ label, children, htmlFor }: { label: string; children: ReactNode; htmlFor?: string }) {
+function Row({ label, children, htmlFor, stack = false }: { label: string; children: ReactNode; htmlFor?: string; stack?: boolean }) {
+  // stack = ช่องเลือกเต็มความกว้างใต้ป้าย (แผงแคบที่ 1440 · ข้อความในช่องไม่ถูกตัด)
+  const lbl = htmlFor ? (
+    <label htmlFor={htmlFor} className={LBL}>
+      {label}
+    </label>
+  ) : (
+    <span className={LBL}>{label}</span>
+  );
+  if (stack)
+    return (
+      <div className="flex min-w-0 flex-col gap-1.5 border-t border-[color:var(--color-line)] py-2.5">
+        {lbl}
+        <div className="flex min-w-0">{children}</div>
+      </div>
+    );
   return (
     <div className={ROW}>
-      {htmlFor ? (
-        <label htmlFor={htmlFor} className={LBL}>
-          {label}
-        </label>
-      ) : (
-        <span className={LBL}>{label}</span>
-      )}
+      {lbl}
       <div className="flex min-w-0 max-w-[62%] flex-1 justify-end">{children}</div>
     </div>
   );
@@ -231,7 +240,7 @@ export function CabinPanel({
           <b className="text-sm">{cabin.code}</b>
         )}
       </Row>
-      <Row label={t("type")} htmlFor={`${id}-type`}>
+      <Row stack={editable} label={t("type")} htmlFor={`${id}-type`}>
         {editable ? (
           <select id={`${id}-type`} data-testid="trips-builder-type" value={cabin.cabinTypeId} onChange={(e) => onPatch({ cabinTypeId: e.target.value }, "type")} className={SELECT}>
             {!ty ? <option value={cabin.cabinTypeId}>{tv("plan.unknownType")}</option> : null}
@@ -246,7 +255,7 @@ export function CabinPanel({
           <span className="text-sm">{ty ? nm(ty.name, ty.code) : tv("plan.unknownType")}</span>
         )}
       </Row>
-      <Row label={t("deck")} htmlFor={`${id}-deck`}>
+      <Row stack={editable} label={t("deck")} htmlFor={`${id}-deck`}>
         {editable ? (
           <select id={`${id}-deck`} data-testid="trips-builder-cabin-deck" value={cabin.deck} onChange={(e) => onPatch({ deck: e.target.value }, "deck")} className={SELECT}>
             {doc.decks.map((d) => (
@@ -276,7 +285,7 @@ export function CabinPanel({
           <b className="text-sm">{bs.length}</b>
         )}
       </Row>
-      <Row label={t("bedType")} htmlFor={`${id}-bed`}>
+      <Row stack={editable} label={t("bedType")} htmlFor={`${id}-bed`}>
         {editable ? (
           <select id={`${id}-bed`} data-testid="trips-builder-bed" value={cabin.bedType} onChange={(e) => onPatch({ bedType: e.target.value as BedType }, "bed")} className={SELECT}>
             {BED_TYPES.map((b) => (
@@ -300,7 +309,7 @@ export function CabinPanel({
         {bs.length ? (
           <ul className="flex flex-col gap-2">
             {bs.map((b) => (
-              <li key={b.uid} data-testid="trips-builder-berth" data-code={b.code} className="flex min-w-0 flex-wrap items-center gap-2 rounded-xl border border-[color:var(--color-line)] px-2.5 py-1.5">
+              <li key={b.uid} data-testid="trips-builder-berth" data-code={b.code} className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 rounded-xl border border-[color:var(--color-line)] px-2.5 py-2">
                 <b className="min-w-6 text-sm">{b.code}</b>
                 {editable ? (
                   <select aria-label={t("berthKind", { code: b.code })} data-testid="trips-builder-berth-kind" value={b.bedKind} onChange={(e) => onBerth(b.ref, { bedKind: e.target.value as BedKind })} className="min-h-9 min-w-0 flex-1 rounded-lg border border-[color:var(--color-line)] bg-[color:var(--color-surface)] px-2 text-[13px]">
@@ -313,15 +322,17 @@ export function CabinPanel({
                 ) : (
                   <span className="flex-1 text-[13px]">{tv(`berth.${b.bedKind}`)}</span>
                 )}
-                <span className="flex items-center gap-1.5 text-[12px] text-[color:var(--color-muted)]">
-                  <Toggle testid="trips-builder-berth-sellable" on={b.sellable} disabled={!editable} onChange={(v) => onBerth(b.ref, { sellable: v })} label={t("sellable", { code: b.code })} />
-                  {b.sellable ? t("sellableOn") : t("sellableOff")}
-                </span>
                 {editable ? (
                   <button type="button" data-testid="trips-builder-berth-remove" aria-label={t("removeBerth", { code: b.code })} onClick={() => onRemoveBerth(b.ref)} className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-[color:var(--color-danger)] hover:bg-[color:var(--color-surface-2)]">
                     <Icon name="x" />
                   </button>
-                ) : null}
+                ) : (
+                  <span />
+                )}
+                <span className="col-start-2 col-end-4 flex items-center gap-1.5 text-[12px] text-[color:var(--color-muted)]">
+                  <Toggle testid="trips-builder-berth-sellable" on={b.sellable} disabled={!editable} onChange={(v) => onBerth(b.ref, { sellable: v })} label={t("sellable", { code: b.code })} />
+                  {b.sellable ? t("sellableOn") : t("sellableOff")}
+                </span>
               </li>
             ))}
           </ul>

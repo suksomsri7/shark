@@ -68,6 +68,9 @@ export default function DeckPlanScreen({ unitSlug, page }: { unitSlug: string; p
   const onLive = useCallback((x: DeckPlanVM) => setLive({ src: vmNow.current, vm: x }), []);
   const onStatus = useCallback((x: SaveState) => setSave(x), []);
   const livePage: DeckPlanPageVM = { ...page, vm: liveVm };
+  // แถวร่างในประวัติเวอร์ชันใช้จำนวนเตียงของผังล่าสุดหลังบันทึกอัตโนมัติ (ไม่ต้องโหลดหน้าใหม่)
+  const lv = liveVm.version;
+  const historyPage: DeckPlanPageVM = lv && lv.status === "DRAFT" ? { ...page, versions: page.versions.map((x) => (x.id === lv.id ? { ...x, berths: lv.berthCount, sellable: lv.sellableBerthCount, eff: lv.effectiveFrom ?? x.eff, revision: lv.revision } : x)) } : page;
   const openPublish = async () => {
     setOpening(true);
     try {
@@ -132,8 +135,8 @@ export default function DeckPlanScreen({ unitSlug, page }: { unitSlug: string; p
 
   return (
     <div data-testid="trips-deckplan" data-vessel={v.id} data-version={vm.version?.id ?? ""} data-can-edit={canEdit ? "1" : "0"} data-can-publish={canPublish ? "1" : "0"} className="flex min-w-0 flex-col gap-5">
-      <div className="flex min-w-0 flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-        <div className="flex min-w-0 flex-col gap-3 md:flex-row md:items-end md:gap-5">
+      <div className="flex min-w-0 flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
+        <div className="flex min-w-0 flex-col gap-3 lg:flex-row lg:items-end lg:gap-5">
           <div className="flex flex-col gap-1">
             <Crumbs items={[{ label: t("crumb.products"), href: `/app/u/${unitSlug}/trips/products` }, { label: t("crumb.vessels"), href: `/app/u/${unitSlug}/trips/products/vessels` }, { label: name }]} />
             <h1 className={V_H1}>{t("plan.title")}</h1>
@@ -291,7 +294,7 @@ export default function DeckPlanScreen({ unitSlug, page }: { unitSlug: string; p
         <DeckPlanCabinList vm={liveVm} />
       </div>
       <div className={V_EDIT}>
-        <DeckPlanBuilder key={vm.version?.id ?? "none"} unitSlug={unitSlug} page={page} editable={editable} mode={mode} ctl={ctl} onLive={onLive} onStatus={onStatus} onPublish={() => void openPublish()}
+        <DeckPlanBuilder key={`${vm.version?.id ?? "none"}:${vm.version?.status ?? ""}`} unitSlug={unitSlug} page={page} editable={editable} mode={mode} ctl={ctl} onLive={onLive} onStatus={onStatus} onPublish={() => void openPublish()}
           paused={publishing}
           toolbarRight={
             editable && draft ? (
@@ -302,7 +305,7 @@ export default function DeckPlanScreen({ unitSlug, page }: { unitSlug: string; p
           }
         />
       </div>
-      <DeckPlanHistory unitSlug={unitSlug} page={page} onToast={(m) => setToast({ msg: m })} />
+      <DeckPlanHistory unitSlug={unitSlug} page={historyPage} onToast={(m) => setToast({ msg: m })} />
 
       {publishing && vm.version ? (
         <DeckPlanPublish

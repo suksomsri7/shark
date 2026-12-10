@@ -889,7 +889,7 @@ export default function DeckPlanBuilder({
     <div className="@container flex min-w-0 flex-col gap-4" data-testid="trips-builder" data-mode={mode} data-editable={editable ? "1" : "0"} data-rev={rev.current} data-status={status.kind}>
       {banner}
       {mode === "draw" ? (
-        <div className="grid min-w-0 gap-5 @min-[1000px]:grid-cols-[196px_minmax(0,1fr)_280px]">
+        <div className="grid min-w-0 gap-5 @min-[1000px]:grid-cols-[176px_minmax(0,1fr)_272px]">
           <div className="flex min-w-0 flex-col gap-4">
             <Sidebar
               doc={doc}

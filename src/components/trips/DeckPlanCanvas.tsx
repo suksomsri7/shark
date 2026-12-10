@@ -1,4 +1,5 @@
 "use client";
+// 🔴 touch-action: none ถาวรบนตัวเคบิน/พื้นที่/มุมปรับขนาด (เบราว์เซอร์ตัดสินตอนนิ้วแตะ — เปลี่ยนหลัง pointerdown ไม่ทัน ⇒ ลากแนวตั้งถูกยกเลิก) · ส่วนว่างของผืนวาดยังเลื่อนหน้าได้
 // TRIPS L1.2 b2 ▸ ผืนวาดผังของดาดฟ้าหนึ่งชั้น (ภาพ 09 · 09b B10 · B8 ข้อผิดตรวจผัง) — ตาราง GRID ในรูปลำเรือ (ท้ายเรือซ้าย · หัวเรือขวา)
 //   ลากย้าย/ลากมุมปรับขนาดแบบ snap ทีละช่อง (pointer events · ไม่ใช้ไลบรารี) · แป้นพิมพ์: ลูกศร = ย้าย · Shift+ลูกศร = ปรับขนาด · Delete = ลบ · Esc = เลิกเลือก
 //   วางทับกล่องอื่น/นอกตาราง = เด้งกลับ (ขยายลงได้ทีละ 1 แถว) · อ่านอย่างเดียว = คลิกเพื่อดูรายละเอียดเท่านั้น
@@ -153,21 +154,22 @@ export default function DeckPlanCanvas({
     const bs = berthsOf(doc, c.ref);
     const ty = types.get(c.cabinTypeId);
     const isNew = newRefs.has(c.ref);
+    if (c.layout.w * cellW < 64) return <b className="block truncate text-[14px] leading-5">{c.code || "—"}</b>; // เคบินแคบ (1 ช่อง) ⇒ รหัสอย่างเดียว
     return (
       <>
         <b className="block truncate text-[15px] leading-5">{c.code || "—"}</b>
-        <span className="block truncate text-[12px] leading-4 opacity-80">
+        <span className="block truncate text-[11px] leading-4 opacity-80">
           {ty ? nm(ty.name, ty.code) : tv("plan.unknownType")}
           {isNew ? ` · ${t("new")}` : ""}
         </span>
-        <span className="block truncate text-[12px] leading-4 opacity-80">{bs.length ? `${t("berthsN", { n: bs.length })}${c.sellPerBerth ? ` · ${t("perBerthShort")}` : c.bedType === "DOUBLE" ? ` · ${tv("bed.DOUBLE")}` : ""}` : t("noBerths")}</span>
+        <span className="block truncate text-[11px] leading-4 opacity-80">{bs.length ? `${t("berthsN", { n: bs.length })}${c.sellPerBerth ? ` · ${t("perBerthShort")}` : c.bedType === "DOUBLE" ? ` · ${tv("bed.DOUBLE")}` : ""}` : t("noBerths")}</span>
       </>
     );
   };
 
   return (
     <div ref={wrap} className="min-w-0 overflow-x-auto" onPointerDown={() => editable && onSelect(null)}>
-      <div ref={inner} data-testid="trips-builder-canvas" data-deck={deck.ref} data-cols={cols} data-rows={rows} data-cell-w={cellW} className="relative select-none" style={{ width: totalW, height: totalH, touchAction: drag ? "none" : "pan-y" }}>
+      <div ref={inner} data-testid="trips-builder-canvas" data-deck={deck.ref} data-cols={cols} data-rows={rows} data-cell-w={cellW} className="relative select-none" style={{ width: totalW, height: totalH }}>
         {/* ลำเรือ: ตารางในตัวเรือ · หัวเรือโค้งด้านขวา */}
         <div
           aria-hidden="true"
@@ -206,7 +208,7 @@ export default function DeckPlanCanvas({
               onPointerCancel={() => setDrag(null)}
               onKeyDown={(e) => key(e, a.key, "area", a.layout)}
               className={`absolute flex flex-col items-center justify-center overflow-hidden rounded-lg px-2 text-center text-[12px] outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--color-accent)] ${on ? "border-2 border-[color:var(--color-accent)] text-[color:var(--color-accent)]" : "border border-dashed border-[color:var(--color-line)] text-[color:var(--color-muted)]"} ${drag?.ref === a.key && drag.moved && !dragOk ? "border-[color:var(--color-danger)]" : ""} ${editable ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"}`}
-              style={{ ...box(l), backgroundImage: "repeating-linear-gradient(135deg, var(--color-surface-2) 0 6px, var(--color-surface) 6px 12px)", zIndex: drag?.ref === a.key ? 5 : 1 }}
+              style={{ ...box(l), backgroundImage: "repeating-linear-gradient(135deg, var(--color-surface-2) 0 6px, var(--color-surface) 6px 12px)", zIndex: drag?.ref === a.key ? 5 : 1, touchAction: editable ? "none" : undefined }}
             >
               <span className={`block max-w-full truncate ${on ? "font-bold" : ""}`}>{nm(a.label, a.key)}</span>
               <span className="block">{t("notForSale")}</span>
@@ -248,8 +250,8 @@ export default function DeckPlanCanvas({
               onPointerUp={up}
               onPointerCancel={() => setDrag(null)}
               onKeyDown={(e) => key(e, c.ref, "cabin", c.layout)}
-              className={`absolute overflow-hidden rounded-lg px-2.5 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--color-accent)] ${tone} ${on ? "shadow-[0_0_0_2px_var(--color-accent)]" : ""} ${moving ? (dragOk ? "opacity-90 shadow-lg" : "shadow-[0_0_0_2px_var(--color-danger)]") : ""} ${editable ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"}`}
-              style={{ ...box(l), zIndex: dragging ? 6 : 2 }}
+              className={`absolute overflow-hidden rounded-lg px-2 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--color-accent)] ${tone} ${on ? "shadow-[0_0_0_2px_var(--color-accent)]" : ""} ${moving ? (dragOk ? "opacity-90 shadow-lg" : "shadow-[0_0_0_2px_var(--color-danger)]") : ""} ${editable ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"}`}
+              style={{ ...box(l), zIndex: dragging ? 6 : 2, touchAction: editable ? "none" : undefined }}
             >
               {cabinBody(c)}
               {nums.length ? (
@@ -286,7 +288,8 @@ function Handle({ onDown, onMove, onUp, label }: { onDown: (e: PointerEvent<HTML
         e.stopPropagation();
         onUp(e);
       }}
-      className="absolute bottom-0 right-0 h-4 w-4 cursor-se-resize rounded-tl-md border-l-2 border-t-2 border-[color:var(--color-accent)] bg-[color:var(--color-surface)]"
+      className="absolute bottom-0 right-0 h-6 w-6 cursor-se-resize rounded-tl-md border-l-2 border-t-2 border-[color:var(--color-accent)] bg-[color:var(--color-surface)]"
+      style={{ touchAction: "none" }}
     />
   );
 }

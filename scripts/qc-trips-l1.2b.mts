@@ -39,7 +39,9 @@ const hex = (n = 4) => randomBytes(n).toString("hex");
 const STAMP = `${Date.now().toString(36)}${hex(2)}`;
 const rid = (p: string) => `l12bqc${p}${hex(5)}`;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const ONLY_IDS = (() => { const i = process.argv.indexOf("--ids"); return i > 0 ? String(process.argv[i + 1] ?? "").split(",").filter(Boolean) : []; })(); // ดีบัก: รันเฉพาะข้อ (ข้ออื่น = ข้าม)
 const st = async (id: string, name: string, fn: () => unknown) => {
+  if (ONLY_IDS.length && !ONLY_IDS.includes(id)) { cks.push({ id, ok: true, skip: true }); return; }
   try { await fn(); cks.push({ id, ok: true }); console.log(`  ✅ [${id}] ${name}`); }
   catch (e) {
     if (e instanceof SkipErr) { cks.push({ id, ok: true, skip: true }); console.log(`  ⏭️  [${id}] ${name} — ข้าม: ${e.message}`); return; }
@@ -381,6 +383,7 @@ try {
   });
   const NW = await mkVessel("MV-NW", "MV เรือใหม่", "MV New Boat", { max: 16 });
   // รอบแก้ b: ลบ→undo · ออกด้วยลิงก์ในแอป · ลากค้างข้ามจังหวะบันทึก · ทิ้งร่างขณะบันทึก
+  const TC = await mkDraft8("MV-TC", "MV นิ้วลาก");
   const UN = await mkDraft8("MV-UN", "MV ย้อนลบ"), NV = await mkDraft8("MV-NV", "MV ออกหน้า"), DG = await mkDraft8("MV-DG", "MV ลากค้าง"), DC = await mkDraft8("MV-DC", "MV ทิ้งร่าง");
   const revOf = async (versionId: string) => R((await q(`SELECT revision, "lastIdemKey" k FROM "VesselDeckPlanVersion" WHERE id = $1`, [versionId]))[0]);
   const untilRev = async (versionId: string, gt: number, ms = 25_000) => { const t0 = Date.now(); for (;;) { const r = Number((await revOf(versionId)).revision); if (r > gt) return r; if (Date.now() - t0 > ms) throw new AssertFail(`รอบันทึกอัตโนมัติเกิน ${ms} ms (revision ยัง ${r})`); await sleep(250); } };
@@ -397,9 +400,9 @@ try {
   const exe = (() => { const d = join(process.env.HOME ?? "/root", ".cache/ms-playwright"); try { return readdirSync(d).filter((x) => x.startsWith("chromium-")).map((x) => join(d, x, "chrome-linux/chrome")).find((p) => existsSync(p)) ?? "/usr/bin/chromium-browser"; } catch { return "/usr/bin/chromium-browser"; } })();
   const browser = async () => (BR ??= await (createRequire(import.meta.url)("/tmp/pef/node_modules/playwright-core") as { chromium: { launch(o: object): Promise<unknown> } }).chromium.launch({ executablePath: exe, args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"] }));
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const page = async (o: { w?: number; cookie: string }): Promise<any> => {
+  const page = async (o: { w?: number; cookie: string; touch?: boolean }): Promise<any> => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const b: any = await browser(); const c = await b.newContext({ viewport: { width: o.w ?? 1440, height: 1000 }, deviceScaleFactor: 1 });
+    const b: any = await browser(); const c = await b.newContext({ viewport: { width: o.w ?? 1440, height: 1000 }, deviceScaleFactor: 1, ...(o.touch ? { hasTouch: true, isMobile: false } : {}) });
     await c.addCookies(o.cookie.split("; ").map((kv: string) => { const [name, ...v] = kv.split("="); return { name, value: v.join("="), domain: "127.0.0.1", path: "/" }; }));
     const p = await c.newPage(); p.setDefaultTimeout(60_000); return p;
   };
@@ -480,6 +483,7 @@ try {
     await shot("b2-13-deck-area", `${VP(S1)}/${SH.id}/plan`, { act: async (p) => { await p.click(tid("trips-builder-palette-area")); await p.waitForSelector(tid("trips-builder-area-panel")); await p.fill(tid("trips-builder-area-name"), "ลานดำน้ำ"); await p.fill(tid("trips-builder-area-name-en"), "Dive deck"); await sleep(400); await builderSaved(p); } });
     await shot("b2-13b-deck-panel", `${VP(S1)}/${SH.id}/plan`, { widths: [1440, 1024] });
     await shot("b2-14-stale", `${VP(S1)}/${SH.id}/plan`, { act: async (p) => { await editDraft(SH.id, SH.v2!, (x) => { x.decks[0]!.name = { th: "ดาดฟ้าหลัก (สมหญิง)", en: "Main deck" }; }); await cab(p, "C8").click(); await p.keyboard.press("ArrowDown"); await p.waitForSelector(tid("trips-builder-stale"), { timeout: 30_000 }); } });
+    await shot("b2-16-notfound", `${VP(S1)}/vsl_doesnotexist000/plan`);
     await shot("b2-15-issues", `${VP(S1)}/${IS.id}/plan`, { act: async (p) => { await cab(p, "C5").click(); await p.fill(tid("trips-builder-code"), "C1"); await p.waitForSelector(tid("trips-builder-blocked")); } });
   }
   // เรือเพิ่มสำหรับฉาก/ข้อ B (ไม่ปนกับฉากหลัก): สำเนาทะเลใต้ต่อขนาดจอ · เกิน 300 · เลิกใช้ไม่ได้
@@ -913,6 +917,55 @@ try {
       eq((await q(`SELECT 1 FROM "VesselDeckPlanVersion" WHERE "vesselId" = $1 AND status = 'DRAFT'`, [DC.id])).length, 0, "ไม่มีร่างแล้ว");
       eq(await p.locator(tid("trips-vessel-error")).count(), 0, "ไม่มีข้อความผิด");
     } finally { await p.context().close(); }
+  });
+
+  // ═══════════════ รอบแก้หลังนักล่า (H1 · M2) ═══════════════
+  await st("B-22", "แท็บเล็ตสัมผัส (hasTouch · CDP touch · 1024 · MV-TC): ลาก C8 ลง 1 แถวด้วยนิ้ว ⇒ ย้ายจริง + บันทึก (y=2) · แตะเลือกแล้วลากมุมปรับขนาดลง 1 แถว ⇒ สูง 2 + บันทึก · ไม่มี pointercancel", async () => {
+    skipNoBase();
+    const p = await page({ w: 1024, cookie: await sess("own"), touch: true });
+    try {
+      await p.goto(`${BASE}${VP(S1)}/${TC.id}/plan`, { waitUntil: "networkidle" });
+      await p.evaluate("(() => { window.__pc = 0; window.__ev = []; for (const t of ['pointerdown','pointermove','pointerup','pointercancel']) document.addEventListener(t, (e) => { if (t === 'pointercancel') window.__pc++; window.__ev.push(t[7] + (e.target.closest && e.target.closest('[data-testid=trips-builder-cabin]') ? 'c' : '')); }, true); })()");
+      const evs = async () => String((await p.evaluate("window.__ev.join('')")) ?? "").replace(/(m+)/g, (m: string) => `m${m.length}`);
+      const cdp = await p.context().newCDPSession(p);
+      const swipe = async (x: number, y: number, dx: number, dy: number) => {
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] }); await sleep(120);
+        for (let i = 1; i <= 12; i++) { await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + (dx * i) / 12, y: y + (dy * i) / 12 }] }); await sleep(20); }
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await sleep(300);
+      };
+      await cab(p, "C8").evaluate((e: HTMLElement) => e.scrollIntoView({ block: "center" })); await sleep(300);
+      const r0 = Number((await revOf(TC.v2!)).revision);
+      const b = R(await cab(p, "C8").boundingBox());
+      await swipe(Number(b.x) + 18, Number(b.y) + 18, 0, 80);
+      const r1 = await untilRev(TC.v2!, r0).catch(async (e: unknown) => { throw new AssertFail(`${errMsg(e)} · events ${await evs()}`); }); await builderSaved(p);
+      eq([R(await layOf(TC.v2!, "C8")).x, R(await layOf(TC.v2!, "C8")).y], [2, 2], "ลากลงด้วยนิ้ว");
+      await cab(p, "C8").evaluate((e: HTMLElement) => e.scrollIntoView({ block: "center" })); await sleep(300); // หลังย้ายลง เคบินเลยขอบจอ (สัมผัสนอกจอไม่ได้)
+      const b2 = R(await cab(p, "C8").boundingBox());
+      await swipe(Number(b2.x) + 18, Number(b2.y) + 18, 0, 0); // แตะเลือก
+      await p.waitForSelector(tid("trips-builder-resize"));
+      const h = R(await p.locator(tid("trips-builder-resize")).boundingBox());
+      await swipe(Number(h.x) + Number(h.width) / 2, Number(h.y) + Number(h.height) / 2, 0, 80);
+      await untilRev(TC.v2!, r1); await builderSaved(p);
+      eq(R(await layOf(TC.v2!, "C8")).h, 2, "ปรับความสูงด้วยนิ้ว");
+      eq(await p.evaluate("window.__pc"), 0, "pointercancel");
+    } finally { await p.context().close(); }
+  });
+  await st("B-23", "ไม่พบเรือ (M2): id มั่ว · เรือของหน่วยอื่น · ประเภทมั่ว ⇒ หน้า \"ไม่พบเรือนี้\" ในกรอบแอป (แถบทัวร์ยังอยู่) + ปุ่มกลับรายการเรือ · สถานะและเนื้อหาเหมือนกันทุกกรณี · อังกฤษ \"Vessel not found\"", async () => {
+    skipNoBase();
+    const ck = await sess("own");
+    const p = await page({ cookie: ck });
+    try {
+      const look = async (url: string) => { const r = await p.goto(`${BASE}${url}`, { waitUntil: "networkidle" }); await p.waitForSelector(tid("trips-vessel-notfound")); return [r?.status(), await txt(p, tid("trips-vessel-notfound")), await p.locator(tid("trips-vessel-notfound-back")).getAttribute("href")]; };
+      const a = await look(`${VP(S1)}/vsl_doesnotexist000/plan`);
+      const o = await look(`${VP(S2)}/${AE.id}/plan`);
+      const c = await look(`${VP(S1)}/cabin-types/vct_doesnotexist000`);
+      ok(/ไม่พบเรือนี้/.test(String(a[1])) && String(a[2]).endsWith(`${VP(S1)}`), fmt(a));
+      eq([o[0], o[1]], [a[0], a[1]], "ของหน่วยอื่น = ไม่มีจริง");
+      eq(c[1], a[1], "ประเภทมั่ว");
+      ok((await p.locator('a[href$="/trips/products"]').count()) > 0, "อยู่ในกรอบแอป (แถบทัวร์)");
+    } finally { await p.context().close(); }
+    const e = await page({ cookie: await sess("own", "en") });
+    try { await e.goto(`${BASE}${VP(S1)}/vsl_doesnotexist000/plan`, { waitUntil: "networkidle" }); ok(/Vessel not found/.test(await txt(e, tid("trips-vessel-notfound"))), "อังกฤษ"); } finally { await e.context().close(); }
   });
 
   exit = cks.some((c) => !c.ok) ? 1 : 0;
