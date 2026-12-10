@@ -525,6 +525,10 @@ try {
     ok(AGENT_COOKIE !== STAFF_COOKIE && /shark_agent$/.test(AGENT_COOKIE) && read("src/lib/core/session.ts").includes("shark_session"), `ชื่อ ${AGENT_COOKIE}`);
     for (const n of ["agentCookieName", "agentCookieOptions", "resolveAgentSession", "agentScope", "logoutAgentSession", "logoutAllAgentSessions", "selectAgentAccount", "agentAcceptInvite"]) AU(n);
   });
+  // ORACLE-EDIT r1 (ผู้เขียนข้อสอบ · ผู้คุมอนุญาต 10 ธ.ค.): ข้อที่ล็อกอินซ้ำ/ออกจากระบบใช้เอเจนซี่ L ของตัวเอง (ไม่ใช่ X ฟิกซ์เจอร์ร่วม) — กัน X.token ถูกเพิกถอน
+  //   และกัน X สะสม session จนชนเพดาน 20 ใบ/ผู้ใช้ (ใบเก่าสุด = X.token ถูกปิด) · ความเข้มของข้อไม่เปลี่ยน
+  let L: Who | null = null;
+  const needL = async (): Promise<Who> => (L ??= await mkAgent("l"));
   const needFx = () => { if (!X || !Y || !SA || !SB || !SC_ || !SD || !SE_) throw new AssertFail(`ฟิกซ์เจอร์ไม่พร้อม (${fxErr || "PC-3"})`); return { X: X!, Y: Y!, SA: SA!, SB: SB!, SC: SC_!, SD: SD!, SE: SE_! }; };
 
   // ═══════════════ SN. โครง/สัญญาชื่อ ═══════════════
@@ -602,7 +606,7 @@ try {
     return { ...r, res: R(r.value), codeId: c.codeId, code: c.code };
   };
   await st("CK-1", "verify สำเร็จ ⇒ { ok, next } คีย์ตรงตัว · Set-Cookie session: ชื่อ agentCookieName · Path=/ · HttpOnly · SameSite=Lax · Secure ⇔ secureCookies · ไม่มี Domain · Expires = expiresAt ในฐาน (±2 วิ) ≤ 30 วัน (H1)", async () => {
-    const { X: x } = needFx();
+    const x = await needL(); // ORACLE-EDIT r1
     const r = await webVerify(x.email);
     eq(Object.keys(r.res).sort(), ["next", "ok"], `ผล ${fmt(r.res)}`);
     const c = byName(r.set, AGENT_COOKIE);
@@ -616,7 +620,7 @@ try {
     ok(Math.abs(exp - row!.expiresAt.getTime()) <= 2000 && exp <= Date.now() + 30 * 86_400_000 + 5000, `Expires ${k.attrs.expires} vs ${row!.expiresAt.toISOString()}`);
   });
   await st("CK-2", "หมุน: มีคุกกี้ session เดิม (ใช้ได้) ⇒ verify ใหม่ ⇒ token ใหม่ ≠ เดิม · session เดิม revokedAt ไม่ว่าง · session ใหม่เป็นของผู้ใช้เดิม", async () => {
-    const { X: x } = needFx();
+    const x = await needL(); // ORACLE-EDIT r1
     const old = await moreSession(x);
     const r = await webVerify(x.email, { cookies: ag(old) });
     const nv = byName(r.set, AGENT_COOKIE)[0]?.value ?? "";
@@ -648,7 +652,7 @@ try {
     ok(again === undefined || again === good, `ถูกรูปถูกแทน ${again}`);
   });
   await st("CK-5", "ออก (agentLogoutAction): revoke session ในฐาน · Set-Cookie ลบคุกกี้ session (ค่าว่าง/หมดอายุ · Path=/ · Secure ⇔ secureCookies — ไม่งั้นเบราว์เซอร์ทิ้งการลบ __Host-) · ไม่แตะคุกกี้พนักงาน", async () => {
-    const { X: x } = needFx();
+    const x = await needL(); // ORACLE-EDIT r1
     const t = await moreSession(x);
     const s = await staffSession("ck5");
     const r = await inScope({ cookies: { ...ag(t), [STAFF_COOKIE]: s.token } }, () => A("agentLogoutAction")());
@@ -657,7 +661,7 @@ try {
     eq([R(r.value).ok, (await sessRow(t))?.revokedAt instanceof Date, !!c && isClear(c), c?.attrs.path, (c?.attrs.secure === true) === secure, byName(r.set, STAFF_COOKIE).length, staffRevoked ?? null], [true, true, true, "/", true, 0, null], "ผล");
   });
   await st("CK-6", "ออกทุกเครื่อง (agentLogoutAllAction): 2 session ของผู้ใช้ ⇒ ทั้งคู่ revoke · ลบคุกกี้ · คุกกี้ของอีกเครื่องเปิด requireAgent ⇒ redirect login (H9)", async () => {
-    const { X: x } = needFx();
+    const x = await mkAgent("ck6"); // ORACLE-EDIT r1: ออกทุกเครื่องด้วยเอเจนซี่ของข้อเอง (เดิมใช้ X ร่วม ⇒ X.token ถูกเพิกถอน)
     const t1 = await moreSession(x), t2 = await moreSession(x);
     const r = await inScope({ cookies: ag(t1) }, () => A("agentLogoutAllAction")());
     const p = await inScope({ phase: "render", cookies: ag(t2) }, () => W("requireAgent")());
@@ -668,6 +672,20 @@ try {
     const pageFn = W("agentPage")(async () => "ok", { public: true }) as unknown as (a: Rec) => Promise<unknown>;
     const q2 = await inScope({ phase: "render" }, () => pageFn({ params: Promise.resolve({}), searchParams: Promise.resolve({}) }));
     eq([!!redirOf(p.digest), p.set.length, q2.err ? errMsg(q2.err) : "ok", q2.set.length], [true, 0, "ok", 0], "ผล");
+  });
+
+  // ORACLE-ADD r1 (ข้อสอบตรวจซ้ำหลังอ่านโค้ดผู้สร้าง 803d07705)
+  await st("CK-8", "[scope] ออก (agentLogoutAction) ด้วยคุกกี้ session ที่ตายแล้ว (revoke) / ผิดรูป ⇒ { ok:true } · ยังลบคุกกี้ (ค่าว่าง/หมดอายุ · Path=/ · Secure ⇔ secureCookies) — คุกกี้ค้างต้องลบได้", async () => {
+    const z = await mkAgent("ck8");
+    const dead = await moreSession(z);
+    await AU("logoutAgentSession")(dead);
+    const outs: unknown[] = [];
+    for (const t of [dead, "garbage", `ag_${"Z".repeat(43)}`]) {
+      const r = await inScope({ cookies: ag(t) }, () => A("agentLogoutAction")());
+      const c = byName(r.set, AGENT_COOKIE)[0];
+      outs.push([R(r.value).ok, !!c && isClear(c), c?.attrs.path, (c?.attrs.secure === true) === secure]);
+    }
+    eq(outs, [[true, true, "/", true], [true, true, "/", true], [true, true, "/", true]], "ผล");
   });
 
   // ═══════════════ HO. ด่าน Host/Origin (S1 · H4 · m8) ═══════════════
@@ -729,6 +747,21 @@ try {
     eq([await v({}), await v({ host: OTHER_HOST }), await v({ xfh: OTHER_HOST }), await v({ host: null }), await v({ host: PHOST.toUpperCase() })], [true, false, false, false, true], "ผล");
   });
 
+  // ORACLE-ADD r1
+  await st("HO-5", "[scope] Origin ใกล้เคียงแต่ไม่ตรง (มี / ท้าย · สลับ http/https · พอร์ตอื่น · ต่อท้าย host · สองค่า) และ x-forwarded-host หลายค่าที่ค่าแรกเป็นร้าน ⇒ WRONG_HOST ไม่เรียก fn ไม่มี Set-Cookie", async () => {
+    let called = 0;
+    const pub = W("agentPublicAction")(async () => { called++; return { ok: true }; }) as unknown as F;
+    const u = new URL(PORIGIN);
+    const swapped = `${u.protocol === "https:" ? "http:" : "https:"}//${u.host}`;
+    const port = `${u.protocol}//${u.hostname}:${Number(u.port || (u.protocol === "https:" ? 443 : 80)) + 1}`;
+    const origins = [`${PORIGIN}/`, swapped, port, `${PORIGIN}.evil.example`, `${PORIGIN} ${PORIGIN}`, `${PORIGIN}, https://evil.example`];
+    const bad: string[] = [];
+    for (const o of origins) { const r = await inScope({ origin: o }, () => pub({})); if (R(r.value).code !== "WRONG_HOST" || r.set.length) bad.push(`origin ${o}: ${fmt(r.value)}`); }
+    const x = await inScope({ xfh: `${OTHER_HOST}, ${PHOST}` }, () => pub({}));
+    if (R(x.value).code !== "WRONG_HOST" || x.set.length) bad.push(`xfh: ${fmt(x.value)}`);
+    eq([bad, called], [[], 0], "ผล");
+  });
+
   // ═══════════════ AV. APP_URL ไม่พร้อม (S3 · H4b) ═══════════════
   console.log("\n── AV: APP_URL บน production ต้อง fail closed ──");
   const probe = (appUrl: string): Rec => {
@@ -755,6 +788,17 @@ try {
     const u = `https://qc-${STAMP}.example`;
     const o = probe(u);
     eq([o.origin, R(o.action).code === "UNAVAILABLE", o.routeStatus === 503, Number(o.called) >= 2], [u, false, false, true], "ผล");
+  });
+
+  // ORACLE-ADD r1
+  await st("AV-3", "[child] APP_ENV=production + APP_URL มี user:pass (https://u:p@qc-<stamp>.example) หรือชื่อไม่มีจุด (https://qcnodot) ⇒ agentPlatformOrigin null · action UNAVAILABLE · route 503 · ไม่เรียก fn", async () => {
+    if (!WEBM.mod) need(WEBM, WEB_FILE);
+    const bad: string[] = [];
+    for (const u of [`https://u:p@qc-${STAMP}.example`, "https://qcnodot"]) {
+      const o = probe(u);
+      if (!(o.origin === null && R(o.action).code === "UNAVAILABLE" && o.routeStatus === 503 && o.called === 0)) bad.push(`${u.replace(STAMP, "*")}: ${fmt(o)}`);
+    }
+    eq(bad, [], "ผล");
   });
 
   // ═══════════════ CL. clientKey · meta ═══════════════
@@ -846,11 +890,30 @@ try {
     eq(wrong, [], "ผิด");
   });
   await st("NX-2", "[scope] verify ส่ง next ภายนอก ⇒ ผล next = /agent · ส่ง /agent/me ⇒ /agent/me", async () => {
-    const { X: x } = needFx();
+    const x = await needL(); // ORACLE-EDIT r1
     const a = await webVerify(x.email, {}, { next: "//evil.example/x" });
     const b = await webVerify(x.email, {}, { next: "/agent/me" });
     for (const r of [a, b]) { const t = byName(r.set, AGENT_COOKIE)[0]?.value; if (t) allTokens.push(t); }
     eq([a.res.next, b.res.next], ["/agent", "/agent/me"], "next");
+  });
+
+  // ORACLE-ADD r1
+  await st("NX-3", "safeNext กับ %-encoding ซ้อน · แบ็กสแลช · // · dot-segment · ตัวพิมพ์: ผลต้องเป็น /agent หรือ path ภายในที่ resolve แล้ว origin = แพลตฟอร์ม · ขึ้นต้น /agent/ · ไม่ใช่ login/logout · ไม่มี // \\ หรืออักขระควบคุมหลังถอดรหัสหนึ่งชั้น", () => {
+    const f = W("safeNext") as unknown as (r: unknown) => string;
+    const inputs = ["/agent/%2F%2Fevil.example", "/agent/%252F%252Fevil.example", "/agent/%5C%5Cevil.example", "/agent/%5cevil", "/agent/%2e%2e/app", "/agent/..%2f..%2fapp", "/agent/./login", "/agent/%6cogin", "/agent/%4cOGIN" /* = ร้าน slug LOGIN (ตัวพิมพ์ต่าง) ผ่านได้ */, "/agent//evil.example", "/agent/x/..//evil.example", "\\\\evil.example", "/%61gent/me", "%2Fagent", "/agent/logout", "/agent/logout/x", "https:/agent", "/agent?next=//evil.example", "/agent/%00", "/agent/%E0%A4%A", "/AGENT/me", "/agent\t/me"];
+    const bad: string[] = [];
+    for (const i of inputs) {
+      const o = f(i);
+      if (o === "/agent") continue;
+      let dec = "";
+      try { dec = decodeURIComponent(o); } catch { dec = "\\"; }
+      const u = new URL(o, `${PORIGIN}/`);
+      let pd = "";
+      try { pd = decodeURIComponent(u.pathname); } catch { pd = "/agent/login"; }
+      const okk = o.startsWith("/agent/") && u.origin === PORIGIN && /^\/agent(\/|$)/.test(u.pathname) && !/^\/agent\/(login|logout)(\/|$)/.test(pd) && !dec.includes("//") && !dec.includes("\\") && !/[\u0000-\u001f]/.test(dec);
+      if (!okk) bad.push(`${i} → ${o}`);
+    }
+    eq(bad, [], "ผลที่ไม่ปลอดภัย");
   });
 
   // ═══════════════ SE. แยก session · ระงับ · ไม่แคช ═══════════════
@@ -871,7 +934,7 @@ try {
     eq([a.value, R(b.value).id, R(R(c.value).me).displayName !== undefined], [null, s.userId, true], `ผล ${errMsg(c.err)}`);
   });
   await st("SE-3", "[scope] /logout ของพนักงาน (GET เดิม) ไม่ลบคุกกี้เอเจนซี่ · session เอเจนซี่ยังใช้ได้ (ควบคุม + H8)", async () => {
-    const { X: x } = needFx();
+    const x = await needL(); // ORACLE-EDIT r1
     const t = await moreSession(x);
     const s = await staffSession("se3");
     const lo = R(await import("@/app/logout/route" as string)).GET as (r: Request) => Promise<Response>;
@@ -952,6 +1015,17 @@ try {
     eq((await q<{ v: string | null }>(`SELECT "activeAgentAccountId" AS v FROM "AgentSession" WHERE "tokenHash" = $1`, [authHash("session", t)]))[0]?.v ?? null, null, "activeAgentAccountId");
   });
 
+  // ORACLE-ADD r1
+  await st("XS-5", "[scope] agentSelectShopAction ผลล้มรูปเดียว: ร้าน D (บัญชีตัวเอง SUSPENDED) · slug ว่าง · ยาว 81 · ตัวเลข · ไม่มีคีย์ shop · อินพุตไม่ใช่อ็อบเจกต์ ⇒ JSON เดียวกับร้าน B ทุกไบต์ · activeAgentAccountId ไม่เปลี่ยน", async () => {
+    const { X: x, SB: b, SD: d } = needFx();
+    const sel = async (i: unknown) => JSON.stringify((await inScope({ cookies: ag(x.token) }, () => A("agentSelectShopAction")(i))).value);
+    const actN = () => count(`SELECT count(*)::int AS n FROM "AgentSession" WHERE "tokenHash" = $1 AND "activeAgentAccountId" IS NOT NULL`, [authHash("session", x.token)]);
+    const ref = await sel({ shop: b.slug });
+    const act0 = await actN();
+    const outs = [await sel({ shop: d.slug }), await sel({ shop: "" }), await sel({ shop: "a".repeat(81) }), await sel({ shop: 12345 }), await sel({}), await sel("x"), await sel(null)];
+    eq([R(JSON.parse(ref)).code, outs.filter((o) => o !== ref), await actN()], ["NOT_FOUND", [], act0], "ผล");
+  });
+
   // ═══════════════ IV. คำเชิญ (§2.8 · S4 · H11) ═══════════════
   console.log("\n── IV: คำเชิญ ──");
   let invTok: string | null = null;
@@ -979,6 +1053,17 @@ try {
     eq(bad, [], "ไฟล์อ่าน token จาก URL/ที่เก็บ");
   });
 
+  // ORACLE-ADD r1
+  await st("IV-3", "[scope] agentAcceptInviteAction ผลสำเร็จไม่มี id ภายใน: คีย์ ⊆ {ok, status, replayed} · ไม่มีค่า id ของบัญชี/ร้าน/ตัวตน/ผู้ใช้ในผล", async () => {
+    const z = await mkAgent("iv3");
+    const s = await mkShop("iv3");
+    const tok = await shopInvite(s, z.email);
+    const r = R((await inScope({ cookies: ag(z.token) }, () => A("agentAcceptInviteAction")({ shop: s.slug, inviteToken: tok }))).value);
+    const accId = (await q<{ id: string }>(`SELECT id FROM "AgentAccount" WHERE "tenantId" = $1 AND "identityId" = $2`, [s.id, z.identityId]))[0]?.id ?? "none";
+    const blob = JSON.stringify(r);
+    eq([r.ok, Object.keys(r).filter((k) => !["ok", "status", "replayed"].includes(k)), [accId, s.id, z.identityId, z.agentUserId].filter((v) => blob.includes(v))], [true, [], []], `ผล ${blob}`);
+  });
+
   // ═══════════════ TK. token ดิบไม่ออกนอก agent-web (S2 · H13) ═══════════════
   console.log("\n── TK: token ไม่รั่ว ──");
   await st("TK-1", "[scope] AgentReq: JSON.stringify / Object.keys / getOwnPropertyNames / util.inspect(showHidden) ไม่มี token · withAgentToken(req, fn) ได้ token ของคุกกี้", async () => {
@@ -1001,15 +1086,28 @@ try {
     eq(needles.filter((n) => blob.includes(n)).length, 0, "พบ token ในผล");
   });
 
+  // ORACLE-ADD r1
+  await st("TK-3", "[scope] withAgentToken กับ AgentReq ปลอม ({me} ธรรมดา · Object.create(AgentReq.prototype)) ⇒ ปฏิเสธ (โยน) · ไม่เรียก fn · ไม่คืน token", async () => {
+    const AR = need(WEBM, WEB_FILE).AgentReq as { prototype: object } | undefined;
+    if (typeof AR !== "function") throw new NotBuilt("ไม่มี AgentReq");
+    let called = 0;
+    const outs: string[] = [];
+    for (const fake of [{ me: { displayName: "x" } }, Object.create(AR.prototype) as object]) {
+      try { const v = await W("withAgentToken")(fake, async (t: unknown) => { called++; return t; }); outs.push(`คืน ${fmt(v)}`); } catch { outs.push("ปฏิเสธ"); }
+    }
+    eq([outs, called], [["ปฏิเสธ", "ปฏิเสธ"], 0], "ผล");
+  });
+
   // ═══════════════ RO. route handler (H3 · m8) ═══════════════
   console.log("\n── RO: route handler /agent/logout ──");
-  const routePost = async (o: { cookies?: Record<string, string>; host?: string; origin?: string | null; ct?: string | null; body?: string; method?: string }) => {
+  const routePost = async (o: { cookies?: Record<string, string>; host?: string; origin?: string | null; ct?: string | null; body?: string; method?: string; headers?: Record<string, string> }) => {
     const POST = need(ROUTEM, ROUTE_FILE).POST as (r: Request) => Promise<Response>;
     if (typeof POST !== "function") throw new NotBuilt(`${ROUTE_FILE} ไม่มี POST`);
     const h: Record<string, string> = { host: o.host ?? PHOST };
     const origin = o.origin === undefined ? PORIGIN : o.origin; if (origin) h.origin = origin;
     if (o.ct !== null) h["content-type"] = o.ct ?? "application/json";
     const ck = Object.entries(o.cookies ?? {}); if (ck.length) h.cookie = ck.map(([k, v]) => `${k}=${v}`).join("; ");
+    Object.assign(h, o.headers ?? {});
     const r = await inScope({ host: h.host, origin, cookies: o.cookies }, () => POST(new Request(`${PORIGIN}/agent/logout`, { method: o.method ?? "POST", headers: h, body: o.body ?? "{}" })));
     const res = r.value instanceof Response ? r.value : null;
     if (!res) throw new AssertFail(`route โยน ${errMsg(r.err)}`);
@@ -1017,18 +1115,18 @@ try {
     return { status: res.status, cc: res.headers.get("cache-control") ?? "", loc: res.headers.get("location"), set, reads: r.reads };
   };
   await st("RO-1", "[scope] POST ถูก (Origin แพลตฟอร์ม · JSON) ⇒ 200 · Cache-Control มี no-store · revoke session · ลบคุกกี้เอเจนซี่ (Path=/ · Secure ⇔ secureCookies) · ไม่แตะคุกกี้พนักงาน · { all:true } ⇒ revoke ทุก session", async () => {
-    const { X: x } = needFx();
+    const x = await needL(); // ORACLE-EDIT r1
     const t = await moreSession(x);
     const s = await staffSession("ro1");
     const r = await routePost({ cookies: { ...ag(t), [STAFF_COOKIE]: s.token } });
     const c = byName(r.set, AGENT_COOKIE)[0];
     eq([r.status, /no-store/.test(r.cc), (await sessRow(t))?.revokedAt instanceof Date, !!c && isClear(c), c?.attrs.path, (c?.attrs.secure === true) === secure, byName(r.set, STAFF_COOKIE).length], [200, true, true, true, "/", true, 0], "ผล");
-    const t1 = await moreSession(x), t2 = await moreSession(x);
+    const xa = await mkAgent("ro1all"); const t1 = await moreSession(xa), t2 = await moreSession(xa); // ORACLE-EDIT r1
     const r2 = await routePost({ cookies: ag(t1), body: JSON.stringify({ all: true }) });
     eq([r2.status, (await sessRow(t2))?.revokedAt instanceof Date], [200, true], "all");
   });
   await st("RO-2", "[scope] ไม่มี Origin / Origin ต่าง / host ผิด ⇒ 403 + no-store · form/text/ไม่มี content-type ⇒ 415 · ทุกแบบ: session ยังใช้ได้ ไม่มี Set-Cookie (H3 · m8)", async () => {
-    const { X: x } = needFx();
+    const x = await needL(); // ORACLE-EDIT r1
     const t = await moreSession(x);
     const cases: [string, Parameters<typeof routePost>[0], number][] = [
       ["ไม่มี Origin", { origin: null }, 403], ["Origin ต่าง", { origin: "https://evil.example" }, 403], ["host ผิด", { host: OTHER_HOST, origin: `https://${OTHER_HOST}` }, 403],
@@ -1047,6 +1145,17 @@ try {
     const b = await inScope({}, () => route(mk(PHOST, "POST")));
     const s = (x: ScopeOut<Response>) => (x.value instanceof Response ? x.value.status : -1);
     eq([s(a), a.reads.length, s(g), s(b), /no-store/.test(b.value instanceof Response ? b.value.headers.get("cache-control") ?? "" : ""), called], [403, 0, 403, 200, true, 1], "ผล");
+  });
+
+  // ORACLE-ADD r1
+  await st("RO-4", "[scope] body ผิด: content-length > 4 KB ⇒ 413 · body > 4 KB ไม่มี content-length · JSON ผิดรูป · JSON อาร์เรย์ · {all:true} ที่ใหญ่เกิน ⇒ ไม่ใช่ 200 · ทุกแบบ session ยังใช้ได้ · ไม่ลบคุกกี้เอเจนซี่ · no-store", async () => {
+    const z = await mkAgent("ro4");
+    const t = await moreSession(z);
+    const big = JSON.stringify({ all: false, pad: "x".repeat(5000) });
+    const a = await routePost({ cookies: ag(t), body: big, headers: { "content-length": String(big.length) } });
+    const cases = [await routePost({ cookies: ag(t), body: big }), await routePost({ cookies: ag(t), body: "{" }), await routePost({ cookies: ag(t), body: "[]" }), await routePost({ cookies: ag(t), body: JSON.stringify({ all: true, pad: "y".repeat(5000) }) })];
+    const bad = cases.map((r, i) => (r.status === 200 || byName(r.set, AGENT_COOKIE).length || !/no-store/.test(r.cc) ? `แบบ ${i + 1}: ${r.status} set=${r.set.map((c) => c.name)}` : "")).filter(Boolean);
+    eq([a.status, byName(a.set, AGENT_COOKIE).length, bad, (await sessRow(t))?.revokedAt ?? null], [413, 0, [], null], "ผล");
   });
 
   // ═══════════════ FT. fitness (§4.3 + มติ S1 S2 m4 m5 m9 m12) ═══════════════
@@ -1146,7 +1255,7 @@ try {
   });
   await st("HX-4", "[http] action ยืนยัน (รหัสฝัง): Set-Cookie session + คุกกี้เครื่อง แฟล็กครบ (H1) · เนื้อคำตอบไม่มี token (H13) · token ใช้เปิด /agent/login ได้ · HTML ไม่มี token", async () => {
     needBase();
-    const { X: x } = needFx();
+    const x = await needL(); // ORACLE-EDIT r1
     const c = await plantCode(x.email);
     const r = await haction("agentVerifyCodeAction", { email: x.email, codeId: c.codeId, code: c.code });
     const s = byName(r.set, AGENT_COOKIE)[0], d = byName(r.set, DEV_COOKIE_EXP)[0];
@@ -1179,7 +1288,7 @@ try {
   });
   await st("HX-7", "[http] POST /agent/logout: ไม่มี Origin ⇒ 403 · form ⇒ 415 · GET ⇒ ไม่ใช่ 2xx และไม่ออก · POST ถูก ⇒ 200 + ลบคุกกี้ + session revoke · หัว XFO/nosniff/no-store (H3)", async () => {
     needBase();
-    const { X: x } = needFx();
+    const x = await needL(); // ORACLE-EDIT r1
     const t = await moreSession(x);
     const a = await hreq("POST", "/agent/logout", { origin: null, cookies: ag(t), headers: { "content-type": "application/json" }, body: "{}" });
     const b = await hreq("POST", "/agent/logout", { cookies: ag(t), headers: { "content-type": "application/x-www-form-urlencoded" }, body: "all=1" });
