@@ -33,6 +33,10 @@ import {
   vesselFail,
   zodFail,
   VESSEL_LIST_CAP,
+  REPOINT_MAX,
+  departureImpact,
+  effectiveVersionOf,
+  pinnedEntriesOf,
   type ResourceChoice,
   type VesselErrorCode,
   type VesselFail,
@@ -366,7 +370,74 @@ export async function listVessels(ctx: VCtx, input: unknown): Promise<{ ok: true
   return { ok: true, items };
 }
 
-export async function getVessel(ctx: VCtx, input: unknown): Promise<({ ok: true; versions: VesselVersionDTO[]; staleDepartureCount: number | null } & VesselDTO) | VesselFail> {
+/** งานเสริมหลังจอ b1: ทริปที่ตรึงไว้ (อ่านไม่ล็อก · ไม่มีเลขจอง/ข้อมูลบุคคล) */
+export type PinnedDepartureDTO = {
+  departureId: string;
+  localDate: string;
+  startsAt: string;
+  status: string;
+  /** เวอร์ชันที่บันทึกการตรึง (impactReport ของเวอร์ชันนี้) */
+  versionId: string;
+  /** ผังที่ทริปถูกตรึงไว้ (ทริปยังชี้ผังนี้) */
+  fromVersionId: string;
+  reason: "IMPACT" | "INTEGRITY" | "SHOP";
+  blockedUnitCount: number;
+  /** true = ยังย้ายไปผังที่มีผลไม่ได้ (ยังกระทบ/ข้อมูลไม่สอดคล้อง) · false = กด "ย้ายไปผังใหม่" ได้ */
+  stillImpacted: boolean;
+};
+type PinDepRow = { id: string; localDate: string; startsAt: string; status: string; v: string; capacity: number; sold: number; held: number; reserved: number };
+/**
+ * รายการตรึงใน impactReport ของเวอร์ชัน PUBLISHED ที่ทริปยังชี้ fromVersionId · อนาคต · ไม่ CANCELLED · ไม่ปิดทริป · เรียง (localDate, id) ≤ REPOINT_MAX
+ * stillImpacted = departureImpact (core เดิม) จากผังที่ทริปชี้ไป E(localDate) มี integrity/affected · ทริปเดียวถูกตรึงหลายครั้ง ⇒ ใช้รายการของ E(localDate) ก่อน แล้ววันเริ่มใช้ล่าสุด
+ */
+async function pinnedDeparturesOf(tx: Q, g: Gate, vesselId: string, statusOf: Map<string, string>, now: Date): Promise<PinnedDepartureDTO[]> {
+  const pubs = await tx.$queryRaw<{ id: string; eff: string | null; report: unknown }[]>`
+    SELECT "id", to_char("effectiveFrom", 'YYYY-MM-DD') AS "eff", "impactReport" AS "report" FROM "VesselDeckPlanVersion"
+    WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "vesselId" = ${vesselId} AND "status" = 'PUBLISHED' ORDER BY "effectiveFrom" DESC`;
+  const entries = pubs.flatMap((p) => pinnedEntriesOf(p.report).filter((e) => e.fromVersionId !== null).map((e) => ({ ...e, versionId: p.id, eff: p.eff ?? "" })));
+  if (!entries.length) return [];
+  const deps = await tx.$queryRaw<PinDepRow[]>`
+    SELECT d."id", to_char(d."localDate", 'YYYY-MM-DD') AS "localDate", to_char(d."startsAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "startsAt", d."status", d."deckPlanVersionId" AS "v",
+           d."capacity", d."sold", d."held", d."reserved"
+    FROM "TripDeparture" d
+    WHERE d."tenantId" = ${g.tenantId} AND d."unitId" = ${g.unitId} AND d."vesselId" = ${vesselId} AND d."id" = ANY(${[...new Set(entries.map((e) => e.departureId))]}::text[])
+      AND d."deckPlanVersionId" IS NOT NULL AND d."startsAt" > ${now.toISOString()}::timestamp AND d."status" <> 'CANCELLED'
+      AND NOT EXISTS (SELECT 1 FROM "TripDepartureClose" c WHERE c."tenantId" = d."tenantId" AND c."departureId" = d."id")
+    ORDER BY d."localDate", d."id"`;
+  const picked: { dep: PinDepRow; e: (typeof entries)[number]; target: string | null }[] = [];
+  for (const d of deps) {
+    const mine = entries.filter((e) => e.departureId === d.id && e.fromVersionId === d.v);
+    if (!mine.length) continue;
+    const target = effectiveVersionOf(pubs, d.localDate);
+    const e = mine.find((x) => x.versionId === target) ?? [...mine].sort((a, b) => (a.eff < b.eff ? 1 : a.eff > b.eff ? -1 : 0))[0];
+    picked.push({ dep: d, e, target });
+    if (picked.length >= REPOINT_MAX) break;
+  }
+  if (!picked.length) return [];
+  const units = await tx.$queryRaw<{ id: string; departureId: string; berthId: string; cabinId: string; sortKey: string; status: string; holdId: string | null; bookingItemId: string | null; allotmentId: string | null }[]>`
+    SELECT "id", "departureId", "berthId", "cabinId", "sortKey", "status", "holdId", "bookingItemId", "allotmentId" FROM "TripUnit"
+    WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "departureId" = ANY(${picked.map((x) => x.dep.id)}::text[]) ORDER BY "departureId", "sortKey", "id"`;
+  const plans = new Map<string, PlanRows>();
+  for (const id of new Set(picked.flatMap((x) => [x.dep.v, x.target ?? ""]).filter(Boolean))) plans.set(id, await readPlanRows(tx, g, id));
+  return picked.map(({ dep, e, target }) => {
+    let stillImpacted = true;
+    if (target && target !== dep.v) {
+      const from = plans.get(dep.v);
+      const to = plans.get(target);
+      if (from && to) {
+        const imp = departureImpact({ rows: from, vesselOk: true, status: statusOf.get(dep.v) ?? "PUBLISHED" }, to, units.filter((u) => u.departureId === dep.id), dep);
+        stillImpacted = imp.integrity !== null || imp.affected.length > 0;
+      }
+    } else stillImpacted = false; // ทริปชี้ผังที่มีผลอยู่แล้ว (ไม่ต้องย้าย)
+    const reason = e.reason === "IMPACT" || e.reason === "INTEGRITY" ? e.reason : "SHOP";
+    return { departureId: dep.id, localDate: dep.localDate, startsAt: dep.startsAt, status: dep.status, versionId: e.versionId, fromVersionId: dep.v, reason, blockedUnitCount: e.blockedUnitIds.length, stillImpacted };
+  });
+}
+
+export async function getVessel(
+  ctx: VCtx,
+  input: unknown,
+): Promise<({ ok: true; versions: VesselVersionDTO[]; staleDepartureCount: number | null; pinnedDepartures: PinnedDepartureDTO[] } & VesselDTO) | VesselFail> {
   const p = getVesselInput.safeParse(input);
   if (!p.success) return zodFail(p.error);
   const g = await vesselGate(ctx, p.data.unitId, "view");
@@ -387,7 +458,9 @@ export async function getVessel(ctx: VCtx, input: unknown): Promise<({ ok: true;
   }));
   // a2 (SN-A10): รอบที่ deckPlanVersionId ≠ E(localDate) — รวมรอบที่ตรึงไว้ (อ่านไม่ล็อก)
   const stale = await db.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS "n" FROM ${staleDepartureFromSql(g, v.id, new Date())}`;
-  return { ok: true, ...vesselDTO(v), versions, staleDepartureCount: Number(stale[0]?.n ?? 0) };
+  const statusOf = new Map(versions.map((x) => [x.id, x.status] as [string, string]));
+  const pinnedDepartures = await pinnedDeparturesOf(db, g, v.id, statusOf, new Date());
+  return { ok: true, ...vesselDTO(v), versions, staleDepartureCount: Number(stale[0]?.n ?? 0), pinnedDepartures };
 }
 
 export async function createVessel(ctx: VCtx, input: unknown): Promise<{ ok: true; id: string; draftVersionId: string } | VesselFail> {
@@ -660,7 +733,8 @@ export async function createCabinType(ctx: VCtx, input: unknown): Promise<{ ok: 
     const bad = await checkFiles(tx, g, v.photoFileIds ?? []);
     if (bad) return bad;
     const dup = await tx.$queryRaw<{ id: string }[]>`
-      SELECT "id" FROM "VesselCabinType" WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "vesselId" IS NOT DISTINCT FROM ${v.vesselId} AND "code" = ${v.code} LIMIT 1`;
+      SELECT "id" FROM "VesselCabinType" WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "code" = ${v.code}
+        AND ("vesselId" IS NOT DISTINCT FROM ${v.vesselId} OR "vesselId" IS NULL OR ${v.vesselId}::text IS NULL) LIMIT 1`; // mn-8 (ตรงกับ updateCabinType): เฉพาะเรือ ↔ ใช้ร่วม ห้ามรหัสซ้ำทั้งสองทาง
     if (dup.length) return vesselFail("DUPLICATE_CODE", `รหัสประเภท ${v.code} ถูกใช้แล้ว`);
     const id = newId("vct_");
     await tx.$executeRaw`INSERT INTO "VesselCabinType" ("id", "tenantId", "unitId", "vesselId", "code", "name", "description", "basePriceMinor", "currency", "photoFileIds", "sortOrder", "status", "createdAt", "updatedAt")

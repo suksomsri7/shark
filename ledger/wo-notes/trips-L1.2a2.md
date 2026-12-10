@@ -57,3 +57,10 @@ a2 76/78 (แดง R-7 X-2 = ข้อสอบ · ดูข้างบน · 
 
 ### ผลตรวจรอบแก้ (log `/root/trips-runs/l12a2/builder-fix-*.log`)
 a2 83/83 (SKIP 0 · V-1 1034 ms · 35 คำสั่ง) · l1.2a1 126/126 · t1.6 125/125 · t1.6b 91/91 · a1.1 125/125 · fitness 61/61 · typecheck 0
+
+## งานเสริมหลังจอ b1 (กิ่ง wip/trips-l1.2b · ฐาน 661848af8)
+1. `getVessel.pinnedDepartures: PinnedDepartureDTO[]` = `{departureId, localDate, startsAt(ISO Z), status, versionId (เวอร์ชันที่บันทึกการตรึง), fromVersionId, reason IMPACT|INTEGRITY|SHOP, blockedUnitCount, stillImpacted}` — รายการตรึงใน impactReport ของเวอร์ชัน PUBLISHED ที่ทริปยังชี้ `fromVersionId` · อนาคต · ไม่ CANCELLED · ไม่ปิดทริป · เรียง (localDate, id) ≤ 300 · ทริปเดียวถูกตรึงหลายครั้ง ⇒ ใช้รายการของ E(localDate) ก่อน แล้ววันเริ่มใช้ล่าสุด · `stillImpacted` = `departureImpact` (core เดิม · อ่านไม่ล็อก) จากผังที่ทริปชี้ไป E(localDate) มี integrity/affected · ทริปชี้ E(localDate) อยู่แล้ว ⇒ false · `staleDepartureCount` ไม่เปลี่ยน (ยังรวมทริปตรึง) · `blockedUnitCount` = จำนวน id ที่บันทึกตอนตรึง (ไม่ใช่ที่ยังปิดอยู่)
+2. `previewImpact` + `details.report` ของ IMPACT_UNRESOLVED/IMPACT_CHANGED: ทุกแถวรายรอบมี `willBlock: [{tripUnitId, cabinCode, berthCode}]` จาก `pinBlockOf()` ตัวเดียวกับที่ publish ใช้ปิดจริง (INTEGRITY ⇒ []) · impactReport ที่เก็บไม่มี willBlock · RETIRE_BLOCKED ไม่ใส่ willBlock (เลิกใช้ไม่มีการตรึง)
+3. `createCabinType`: รหัสซ้ำข้ามขอบเขต (เฉพาะเรือ ↔ ใช้ร่วม ทั้งสองทาง) ⇒ `DUPLICATE_CODE` (`updateCabinType` ยังกันแค่ทางเฉพาะเรือ→ใช้ร่วม ตาม mn-8 เดิม — ไม่แก้ในงานนี้)
+- ข้อสอบที่แดงเพราะข้อสอบ: **l1.2a1 C-1** ตรึงพฤติกรรมเดิม "เฉพาะเรือ RV รหัส QS ได้ (คนละขอบเขต)" ⇒ ORACLE-EDIT · **l1.2b P-3** ตรวจว่าจอไม่แตะ vessel.ts/deckplan.ts เทียบ e688d4c40 — งานบริการนี้อยู่บนกิ่งเดียวกันตามคำสั่ง ⇒ ORACLE-EDIT/แยก commit · **a1.1 G-1 (t0.1 S-8)** แดงจากไฟล์ของจอ b1 (`vessel-actions.ts` `deckplan-actions.ts` import `"@/lib/modules/trips"` ไม่มี `/` ⇒ regex ของ S-8 นับเป็น import โมดูลอื่น) — มีตั้งแต่ 661848af8 ไม่เกี่ยวกับงานนี้
+- ผล: a2 88/88 · l1.2a1 125/126 (C-1) · l1.1 104/104 · a1.1 124/125 (G-1) · t1.6 125/125 · l1.2b 7/18 (ข้าม 10 ไม่มี --base · แดง P-3) · fitness 61/61 · typecheck 0

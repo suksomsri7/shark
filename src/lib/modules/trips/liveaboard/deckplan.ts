@@ -736,7 +736,30 @@ function affectedOut(a: AffectedUnit, refs: Map<string, BookingRef> | null): Rec
   };
 }
 type Reason = "IMPACT" | "INTEGRITY" | "SHOP";
-type EntryOut = { departureId: string; localDate: string; fromVersionId: string | null; action: "REPOINT" | "PIN"; reason: Reason | null; affected: Record<string, unknown>[]; blockedUnitIds: string[] };
+type WillBlock = { tripUnitId: string; cabinCode: string; berthCode: string };
+type EntryOut = {
+  departureId: string;
+  localDate: string;
+  fromVersionId: string | null;
+  action: "REPOINT" | "PIN";
+  reason: Reason | null;
+  affected: Record<string, unknown>[];
+  blockedUnitIds: string[];
+  /** งานเสริมหลังจอ b1: แถว FREE ที่จะถูกปิดขายถ้าตรึงรอบนี้ (เฉพาะตัวอย่าง/details · ไม่อยู่ใน impactReport ที่เก็บ) */
+  willBlock?: WillBlock[];
+};
+/** ชุดแถวที่ปิดเมื่อตรึง (B-1 · INTEGRITY ไม่ปิด · มติรอบ 4 ข้อ 4) — ตัวเดียวที่ publish ใช้ปิดจริงและตัวอย่างใช้แสดง */
+const pinBlockOf = (a: Analyzed): string[] => (a.impact.integrity ? [] : a.impact.pinBlockIds);
+function willBlockOf(a: Analyzed): WillBlock[] {
+  const rows = a.fromRows;
+  const unit = new Map(a.units.map((u) => [u.id, u] as [string, UnitDb]));
+  const berth = new Map((rows?.berths ?? []).map((b) => [b.id, b] as [string, BerthRowDb]));
+  const cabin = new Map((rows?.cabins ?? []).map((c) => [c.id, c] as [string, CabinRowDb]));
+  return pinBlockOf(a).map((id) => {
+    const b = berth.get(unit.get(id)?.berthId ?? "");
+    return { tripUnitId: id, cabinCode: (b ? cabin.get(b.cabinId)?.code : undefined) ?? "", berthCode: b?.code ?? "" };
+  });
+}
 /** แถวรายรอบ — pinned (ผลจริง) หรือ ไม่ระบุ (ตัวอย่าง: PIN เมื่อกระทบ/integrity) */
 function entryOf(a: Analyzed, refs: Map<string, BookingRef> | null, pinned?: { blocked: string[] }): EntryOut {
   const reason: Reason | null = a.impact.integrity ? "INTEGRITY" : a.impact.affected.length ? "IMPACT" : pinned ? "SHOP" : null;
@@ -748,6 +771,7 @@ function entryOf(a: Analyzed, refs: Map<string, BookingRef> | null, pinned?: { b
     reason,
     affected: a.impact.affected.map((x) => affectedOut(x, refs)),
     blockedUnitIds: pinned?.blocked ?? [],
+    ...(pinned ? {} : { willBlock: willBlockOf(a) }),
   };
 }
 function impactWarnings(analyzed: readonly Analyzed[]): Record<string, unknown>[] {
@@ -1003,14 +1027,16 @@ export async function publishVersion(
     const keptBlocked: Record<string, unknown>[] = [];
     for (const a of scan.analyzed) {
       if (pinSet.has(a.dep.id)) {
-        const ids = a.impact.integrity ? [] : a.impact.pinBlockIds;
+        const ids = pinBlockOf(a);
         blocks.push({ dep: a.dep, ids });
         entries.push(entryOf(a, null, { blocked: ids }));
         continue;
       }
       const plan = repointPlan(a.fromRows ?? EMPTY_ROWS, rows, a.units, reopenIdsFor(reopen, a.dep));
       moves.push({ dep: a.dep, to: ver.id, plan });
-      entries.push(entryOf(a, null));
+      const { willBlock: _wb, ...stored } = entryOf(a, null); // impactReport ที่เก็บคงรูปเดิม (ไม่มี willBlock)
+      void _wb;
+      entries.push(stored);
       if (plan.keptBlocked.length)
         keptBlocked.push({ code: "BLOCKED_KEPT", departureId: a.dep.id, localDate: a.dep.localDate, count: plan.keptBlocked.length, messageTh: `ทริปวันที่ ${a.dep.localDate}: เตียงที่ปิดไว้ ${plan.keptBlocked.length} เตียงยังปิดอยู่ — เปิดขายเองที่หน้าทริปถ้าต้องการ` });
     }
@@ -1177,7 +1203,8 @@ export async function retireVersion(
     const bad = analyzed.filter(needsPin);
     if (bad.length) {
       const refs = await bookingRefs(tx, g, bad);
-      return vesselFail("RETIRE_BLOCKED", undefined, { departureIds: bad.map((a) => a.dep.id), report: { departures: bad.map((a) => entryOf(a, refs)), warnings: impactWarnings(bad) } });
+      return vesselFail("RETIRE_BLOCKED", undefined, { departureIds: bad.map((a) => a.dep.id), report: { departures: bad.map((a) => ({ ...entryOf(a, refs), willBlock: undefined })), // เลิกใช้ไม่มีการตรึง ⇒ ไม่มี willBlock
+        warnings: impactWarnings(bad) } });
     }
     const metas = await versionMetas(tx, g, pinnedDeps.map((d) => d.v ?? ""));
     // MINOR-3: E'(localDate) ของรอบตรึง (เวอร์ชัน PUBLISHED ที่จะมีผลโดยไม่นับ V) — ถ้าไม่ใช่ผังที่รอบชี้ ⇒ ยังต้องตรึงกับเวอร์ชันนั้น
