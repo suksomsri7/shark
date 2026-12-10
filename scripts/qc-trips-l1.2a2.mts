@@ -1,6 +1,7 @@
 // QC — TRIPS L1.2 รอบ a2 · ผลกระทบ (previewImpact) · เผยแพร่ที่มีรอบให้ย้าย · ตรึง (B-1) · repointDepartures · retireVersion · หนี้ M4 (MJ-6) · OQ14 setResourceActive
 // oracle ของผู้เขียนข้อสอบ (รอบ 0 · เขียนก่อนมีโค้ด) — ผู้สร้างห้ามแก้ไฟล์นี้ (แย้ง = wo-notes · ORACLE-EDIT เฉพาะผู้คุม/ผู้เขียนข้อสอบ)
 // ที่มา: ledger/trips-briefs/L1.2a2-current.md (ชนะ) · L1.2.md §2.3–2.4 §4 §6 §8 + มติรอบ 1–3 · reviews/L1.2-brief-review.md (B-1 · MJ-1…MJ-8 · MN-4…MN-7 · "สิ่งที่ผู้เขียนข้อสอบต้องครอบเพิ่ม")
+// รอบ r1 (มติผู้คุม รอบ 4 · L1.2a2-current.md §9): ตัด DEFERRED (>300 ⇒ publish ปฏิเสธ REPOINT_TOO_MANY {total,max}) · repointDepartures remaining · retireVersion reopened (Z-8) · ตรึง INTEGRITY ไม่ปิดแถว + warnings
 // กลุ่ม: PC ตัวควบคุม (เขียวตั้งแต่ก่อนสร้าง) · I ผลกระทบ · R ย้ายรอบ (§4.3 ทุกแถว) · P ตรึง B-1 + IMPACT_* + เกิน 300 (ข้อ 3.7) · Z เลิกใช้ · N ข้อคงที่เสีย (MJ-5)
 //        X พร้อมกัน (สองการเชื่อมต่อจริง) · K M4 แบบ MJ-6 · T แยกร้าน/หน่วย/สิทธิ์/SYSTEM · V เวลา 300 × 24 · S ข้อมูลบุคคล/สิทธิ์ดูเลขจอง · G setResourceActive · C ค่าที่ a1 ทิ้ง null · E ปิดท้าย
 // ของที่ยังไม่มี ⇒ "ยังไม่สร้าง" (NOTBUILT): ข้อของ a2 (st2) ทุกข้อแดงแบบยังไม่สร้างจนกว่า deckplan.ts ส่งออก previewImpact (A2 = สร้างแล้ว ⇒ ของที่ขาด/ผิด = FAIL)
@@ -25,23 +26,26 @@
 // SN-A3 previewImpact(ctx, {unitId, versionId, effectiveFrom}, opts?{now}) สิทธิ์ "ดู" (SN-8 ของ a1) ⇒ {ok:true, report: ImpactReport, impactToken: string(64 hex)}
 //       อ่านไม่ล็อก (ไม่รอล็อกแถวรอบ/เตียง) ไม่เขียน · เวอร์ชันไม่ใช่ร่าง ⇒ NOT_DRAFT (OC-1)
 // SN-A4 ImpactReport = {fromVersionIds[], toVersionId, effectiveFrom, computedAt, before:{departures, bookings}, after:{departures, bookings},
-//         departures:[{departureId, localDate, action:"REPOINT"|"PIN", reason:null|"IMPACT"|"INTEGRITY"|"DEFERRED"|"SHOP", affected[], blockedUnitIds[]}], warnings[{code,…}]}
+//         departures:[{departureId, localDate, action:"REPOINT"|"PIN", reason:null|"IMPACT"|"INTEGRITY"|"SHOP", affected[], blockedUnitIds[]}], warnings[{code,…}]}
 //       affected[] = {tripUnitId, berthKey, cabinCode, status, kind, changed[], bookingId?, bookingNo?, holdId?, allotmentId?} — kind = แถว diff ของเตียงนั้น (REMOVED|STRUCT_CHANGED|UNCHANGED)
 //       MJ-1: ทุกแถวไม่ว่างของเคบินที่มีแถว diff ≠ UNCHANGED อยู่ใน affected และ changed มี "cabinBerths" (OC-2) · เปลี่ยนรหัสเคบินที่มีคนจอง ⇒ warnings[].code "CABIN_CODE_CHANGED" (OC-3)
 //       ในตัวอย่าง (preview) action = "PIN" เมื่อ affected ไม่ว่าง หรือ reason INTEGRITY · ไม่งั้น "REPOINT" · blockedUnitIds = [] จนเผยแพร่จริง
 //       before = รอบอนาคตไม่ CANCELLED ที่ localDate < effectiveFrom · after = รอบที่ต้องย้าย (§4.1 + MJ-2) · bookings = จำนวน TripBooking ต่างกันที่มี TripBookingItem active บนรอบชุดนั้น (OC-4)
 //       ไม่มีชื่อ/เบอร์ · bookingId/bookingNo (= TripBooking.code) มีเฉพาะผู้มี trips.booking.view (MN-7 · ทั้ง preview และ details ของผลพลาด)
-// SN-A5 publishVersion (ขยาย a1): {…, impactToken?, pin?:[{departureId}]} ⇒ {ok, versionId, version, effectiveFrom, repointed: string[], pinned: string[], deferred: number, replayed}
+// SN-A5 publishVersion (ขยาย a1): {…, impactToken?, pin?:[{departureId}]} ⇒ {ok, versionId, version, effectiveFrom, repointed: string[], pinned: string[], replayed}  (ไม่มีฟิลด์ deferred · มติรอบ 4 ข้อ 1)
 //       ไม่ส่ง REPOINT_NOT_READY อีก · รอบกระทบไม่อยู่ใน pin ⇒ IMPACT_UNRESOLVED {details.report} · impactToken ส่งมาแต่ไม่ตรงสถานะใต้ล็อก ⇒ IMPACT_CHANGED {details.report}
 //       pin ไม่ว่างแต่ไม่ส่ง impactToken ⇒ INVALID_INPUT · pin ที่ไม่อยู่ในชุดต้องย้ายของเรือนี้ ⇒ INVALID_INPUT (MN-6) · ไม่มีอะไรเขียนเมื่อผลพลาด
 //       ตรึง (B-1): ในธุรกรรมเดียวกัน แถว FREE ของเตียงกระทบ (REMOVED/STRUCT_CHANGED + ทุกเตียงของเคบินกระทบ) ⇒ BLOCKED · capacity −k · id จดใน impactReport.departures[].blockedUnitIds
-//       เกิน 300 (ข้อ 3.7): ย้าย 300 รอบแรกเรียง (localDate, id) · ที่เหลือ action PIN reason DEFERRED ปิดขายแบบ B-1 · deferred = จำนวน · audit trips.deckplan.repoint ต่อรอบที่ย้าย
-// SN-A6 repointDepartures(ctx, {unitId, vesselId, departureIds?}, opts?) สิทธิ์ vessel.publish ⇒ {ok, repointed: string[], skipped:[{departureId, reason:"IMPACT"|"INTEGRITY"|"OTHER_VESSEL"}]}
-//       ไม่ระบุ id = รอบค้างของเรือ (§4.1 เทียบ E(localDate)) ไม่รวมรอบตรึงเหตุ IMPACT/INTEGRITY/SHOP แต่ **รวม DEFERRED** (OC-5) · ทีละ ≤ 300 เรียง (localDate, id)
+//       ตรึงเหตุ INTEGRITY (มติรอบ 4 ข้อ 4): ไม่ปิดแถวใด · blockedUnitIds = [] · impactReport.warnings มีรายการที่อ้าง departureId ของรอบนั้น + audit
+//       รอบต้องย้าย > 300 (มติรอบ 4 ข้อ 1 · แทนข้อ 3.7): ปฏิเสธทั้งคำขอ REPOINT_TOO_MANY details {total, max:300} · ไม่เผยแพร่ ไม่แตะรอบใด · audit trips.deckplan.repoint ต่อรอบที่ย้าย
+// SN-A6 repointDepartures(ctx, {unitId, vesselId, departureIds?}, opts?) สิทธิ์ vessel.publish ⇒ {ok, repointed: string[], skipped:[{departureId, reason:"IMPACT"|"INTEGRITY"|"OTHER_VESSEL"}], remaining: number}
+//       ไม่ระบุ id = รอบค้างของเรือ (§4.1 เทียบ E(localDate)) ที่ไม่อยู่ในรายการตรึง · ทีละ ≤ 300 เรียง (localDate, id) · remaining = รอบค้างที่ยังไม่ได้ทำครั้งนี้ (มติรอบ 4 ข้อ 2)
+//       ระบุ id = ย้ายได้แม้อยู่ในรายการตรึง ถ้าไม่กระทบแล้ว
 //       ระบุ id > 300 ⇒ REPOINT_TOO_MANY {details.total} · รันซ้ำ = ไม่แตะรอบที่ชี้ถูกแล้ว · แถวที่ปิดไว้ด้วย B-1 (blockedUnitIds): REMOVED ⇒ DELETE · ยังมีและ sellable ⇒ FREE
 //       repointDeparturesSystem({tenantId, unitId}, {vesselId, departureIds?}, opts?) = ทาง SYSTEM ของ L1.3 (systemGate) ผลรูปเดียวกัน · หน่วยไม่ใช่ของร้าน ⇒ {ok:false, code NOT_FOUND} (OC-6)
-// SN-A7 retireVersion(ctx, {unitId, versionId, idempotencyKey}, opts?) สิทธิ์ vessel.publish ⇒ {ok, versionId, repointedBack: string[], replayed}
+// SN-A7 retireVersion(ctx, {unitId, versionId, idempotencyKey}, opts?) สิทธิ์ vessel.publish ⇒ {ok, versionId, repointedBack: string[], reopened: [{departureId, unitIds[]}], replayed}
 //       V = E(วันนี้) ⇒ VERSION_STILL_CURRENT · ผลกระทบตอนย้ายกลับ/ไม่มี E' ⇒ RETIRE_BLOCKED {details} · เรียกซ้ำบน RETIRED ⇒ ok replayed:true ไม่เขียน · ไม่เขียน revision/lastIdem* (MJ-4)
+//       มติรอบ 4 ข้อ 3: รอบในรายการตรึงของ V.impactReport ที่ยังชี้ผังเดิม — แถวใน blockedUnitIds ที่ยัง BLOCKED + hold/bookingItem/allotment ว่าง + เตียงขายได้ในผังที่รอบชี้ ⇒ FREE · capacity เพิ่ม (คำสั่งชุด)
 // SN-A8 §4.3: UNCHANGED/STRUCT ⇒ UPDATE แถวเดิม (id เดิม · berthId cabinId sortKey ของผังใหม่ · version+1) · FREE sellable→ไม่ ⇒ BLOCKED · BLOCKED ไม่→sellable ⇒ FREE (MN-5 รับ)
 //       REMOVED ว่าง ⇒ DELETE · ADDED ⇒ INSERT FREE/BLOCKED · capacity = ไม่ BLOCKED · สถานะด้วย departureStatusAfterCountersSql setFull:true (MN-4) · TripDeparture.version+1
 //       สถานะเปลี่ยน ⇒ outbox trips.departure.status_changed · คำสั่งแบบชุด: เผยแพร่ 300 รอบใช้ SQL ≤ 120 คำสั่ง (รวม audit/outbox · OC-7)
@@ -889,14 +893,14 @@ try {
   section("R", "ย้ายรอบ: UNCHANGED (ทุกสถานะ · id เดิม) · STRUCT FREE/BLOCKED · REMOVED ว่าง ⇒ DELETE · ADDED ⇒ INSERT · capacity + FULL↔OPEN · audit/outbox · replay");
   let RV: Ves | null = null; let RD: Dep | null = null; let RPUB: Rec | null = null; let RBEFORE = new Map<string, URowDb>(); let RSNAP: Snap | null = null; let RDEP0: Rec = {};
   let RD2: Dep | null = null;
-  await st2("R-1", "เผยแพร่ที่มีรอบให้ย้าย (ไม่กระทบ): ok · repointed = รอบนั้น (+ รอบว่าง) · pinned [] · deferred 0 · รอบชี้ v2 · TripDeparture.version +1 · ข้อคงที่ §4 ทุกรอบ", async () => {
+  await st2("R-1", "เผยแพร่ที่มีรอบให้ย้าย (ไม่กระทบ): ok · repointed = รอบนั้น (+ รอบว่าง) · pinned [] · ไม่มีฟิลด์ deferred · รอบชี้ v2 · TripDeparture.version +1 · ข้อคงที่ §4 ทุกรอบ", async () => {
     needSetup();
     RV = await mkVes("RV", { muts: [rm("S3/บน"), setB("X1/บน", { sellable: true }), setB("S2/บน", { sellable: false }), add("D3", "x", "EXTRA"), add("S1", "x2", "EXTRA", false)] });
     RD = await mkDep(RV, { date: "2027-05-10", st: { "D1/1": "SOLD:b", "D1/2": "SOLD:b", "D2/1": "HELD", "D2/2": "ALLOTTED" } });
     RD2 = await mkDep(RV, { date: "2027-05-11" });
     RBEFORE = await unitsByKey(RD.id); RSNAP = await snapOf([RD.id, RD2.id]); RDEP0 = await depRow(RD.id);
     RPUB = okR(await publish(v2of(RV).versionId, { token: await tokenOf(v2of(RV).versionId) }), "publish");
-    eq([sorted(strs(RPUB.repointed)), strs(RPUB.pinned), countOf(RPUB.deferred)], [sorted([RD.id, RD2.id]), [], 0], "ผล");
+    eq([sorted(strs(RPUB.repointed)), strs(RPUB.pinned), "deferred" in RPUB], [sorted([RD.id, RD2.id]), [], false], "ผล");
     eq(Object.values(await dpvOf([RD.id, RD2.id])), [v2of(RV).versionId, v2of(RV).versionId], "ชี้ v2");
     eq(Number((await depRow(RD.id)).version), Number(RDEP0.version) + 1, "version รอบ");
     await invOk([RD.id, RD2.id], RSNAP);
@@ -1032,6 +1036,7 @@ try {
     const fp = await fpDeps([d.imp!.id]);
     const r1 = okR(await repoint(v.vessel), "ไม่ระบุ");
     ok(!strs(r1.repointed).includes(d.imp!.id), "ย้ายรอบตรึง");
+    eq(r1.remaining, 0, "remaining (รอบตรึงไม่นับเป็นค้างที่ต้องทำ)");
     const r2 = okR(await repoint(v.vessel, [d.imp!.id]), "ระบุ");
     eq([strs(r2.repointed), asArr(r2.skipped).map((s) => [s.departureId, s.reason]), await fpDeps([d.imp!.id])], [[], [[d.imp!.id, "IMPACT"]], fp], "ผล");
   });
@@ -1054,28 +1059,29 @@ try {
     await invOk([d.id]);
   });
   let PDV: Ves | null = null; let PDIDS: string[] = [];
-  await st2("P-9", "ข้อ 3.7 เกิน 300: 302 รอบ (ไม่มีการจอง) ⇒ เผยแพร่ ok · repointed = 300 รอบแรกเรียง (localDate, id) · deferred 2 · 2 รอบท้ายชี้ v1 + แถว FREE ของเคบินที่ลบ ⇒ BLOCKED · impactReport action PIN reason DEFERRED · ข้อคงที่ทุกรอบ", async () => {
+  await st2("P-9", "มติรอบ 4 ข้อ 1: รอบต้องย้าย 301 รอบ (> 300) ⇒ publishVersion ปฏิเสธทั้งคำขอ REPOINT_TOO_MANY details {total 301, max 300} · ข้อความไทยบอกให้เลือกวันเริ่มใช้ที่ช้ากว่า · เวอร์ชันยังร่าง · ทุกรอบ/แถวเตียงไม่เปลี่ยน · ไม่มี outbox/audit เผยแพร่", async () => {
     needSetup();
     const v = await mkVes("PD", { spec: SM(["S1", "S2"]), muts: [{ op: "rmCabin", code: "S2" }] }); PDV = v;
-    const dates = Array.from({ length: 302 }, (_, i) => new Date(Date.UTC(2027, 4, 2) + Math.floor(i / 3) * 86_400_000).toISOString().slice(0, 10));
+    const dates = Array.from({ length: 301 }, (_, i) => new Date(Date.UTC(2027, 4, 2) + Math.floor(i / 3) * 86_400_000).toISOString().slice(0, 10));
     PDIDS = await mkDepsBulk(v, dates);
-    const order = (await q<{ id: string }>(`SELECT id FROM "TripDeparture" WHERE id = ANY($1::text[]) ORDER BY "localDate", id`, [PDIDS])).map((r) => r.id);
-    const r = okR(await publish(v2of(v).versionId, { token: await tokenOf(v2of(v).versionId) }), "publish");
-    eq([sorted(strs(r.repointed)), countOf(r.deferred)], [sorted(order.slice(0, 300)), 2], "300 แรก + deferred 2");
-    const late = order.slice(300); const dv = await dpvOf(late);
-    eq(late.map((id) => dv[id]), [v.v1.versionId, v.v1.versionId], "2 รอบท้ายชี้ v1");
-    eq(await n1(`SELECT count(*)::int AS n FROM "TripUnit" WHERE "departureId" = ANY($1::text[]) AND "cabinId" = $2 AND status = 'BLOCKED'`, [late, v.v1.cab.S2?.id]), 4, "S2 ปิดขาย");
-    const rep = R((await verRow(v2of(v).versionId)).rep);
-    eq(late.map((id) => [entryOf(rep, id).action, entryOf(rep, id).reason]), [["PIN", "DEFERRED"], ["PIN", "DEFERRED"]], "impactReport");
-    await invOk(PDIDS);
+    const vid = v2of(v).versionId; const fp = await fpDeps(PDIDS), v0 = fmt(await verRow(vid));
+    const r = failR(await publish(vid, { token: await tokenOf(vid) }), "REPOINT_TOO_MANY", "301 รอบ");
+    eq([R(r.details).total, R(r.details).max], [301, 300], "details");
+    ok(/วันเริ่มใช้/.test(String(r.message ?? "")), `ข้อความไม่บอกทางออก (วันเริ่มใช้ที่ช้ากว่า): ${fmt(r.message)}`);
+    eq([fmt(await verRow(vid)), await fpDeps(PDIDS)], [v0, fp], "ไม่เขียน");
+    eq([(await q(`SELECT 1 FROM "OutboxEvent" WHERE type = 'trips.deckplan.published' AND payload->>'versionId' = $1`, [vid])).length, (await audits(v.t, "trips.deckplan.publish")).filter((x) => x.targetId === vid).length], [0, 0], "outbox/audit");
   });
-  await st2("P-10", "REPOINT_TOO_MANY: repointDepartures({departureIds: 301 รอบ}) ⇒ REPOINT_TOO_MANY details.total 301 · ไม่แตะ · แล้ว repointDepartures() (ไม่ระบุ) ย้าย 2 รอบที่เลื่อน (DEFERRED รวม · OC-5): แถว S2 ⇒ DELETE · capacity 2 · ทุก 302 รอบชี้ v2 · ข้อคงที่", async () => {
-    if (!PDV || PDIDS.length !== 302) throw new AssertFail("P-9 ไม่สำเร็จ");
+  await st2("P-10", "repointDepartures: ระบุ 301 id ⇒ REPOINT_TOO_MANY (ไม่แตะ) · v2 เผยแพร่ตรงฐาน (301 รอบค้าง) ⇒ ไม่ระบุ id ครั้งแรก repointed 300 แรกเรียง (localDate, id) · remaining 1 · ครั้งที่สอง repointed 1 · remaining 0 · แถว S2 ⇒ DELETE · capacity 2 · ข้อคงที่ทุกรอบ", async () => {
+    if (!PDV || PDIDS.length !== 301) throw new AssertFail("P-9 ไม่สำเร็จ");
     const fp = await fpDeps(PDIDS);
-    const r = failR(await repoint(PDV.vessel, PDIDS.slice(0, 301)), "REPOINT_TOO_MANY", "301 id");
-    eq([R(r.details).total, await fpDeps(PDIDS)], [301, fp], "details/ไม่แตะ");
-    const r2 = okR(await repoint(PDV.vessel), "ไม่ระบุ");
-    eq(strs(r2.repointed).length, 2, "ย้าย 2");
+    failR(await repoint(PDV.vessel, PDIDS), "REPOINT_TOO_MANY", "301 id");
+    eq(await fpDeps(PDIDS), fp, "ไม่แตะ");
+    await pool.query(pubSql(v2of(PDV).versionId, EFF));
+    const order = (await q<{ id: string }>(`SELECT id FROM "TripDeparture" WHERE id = ANY($1::text[]) ORDER BY "localDate", id`, [PDIDS])).map((x) => x.id);
+    const r1 = okR(await repoint(PDV.vessel), "ครั้งแรก");
+    eq([sorted(strs(r1.repointed)), r1.remaining], [sorted(order.slice(0, 300)), 1], "ครั้งแรก");
+    const r2 = okR(await repoint(PDV.vessel), "ครั้งที่สอง");
+    eq([strs(r2.repointed), r2.remaining], [order.slice(300), 0], "ครั้งที่สอง");
     eq([...new Set(Object.values(await dpvOf(PDIDS)))], [v2of(PDV).versionId], "ทุกรอบชี้ v2");
     eq(await n1(`SELECT count(*)::int AS n FROM "TripDeparture" WHERE id = ANY($1::text[]) AND capacity <> 2`, [PDIDS]), 0, "capacity");
     await invOk(PDIDS);
@@ -1095,12 +1101,15 @@ try {
     const rep = repOf(okR(await preview(v2of(v).versionId), "previewImpact"));
     eq([ND.good, ND.count, ND.berth, ND.other].map((d) => [entryOf(rep, d.id).action, entryOf(rep, d.id).reason ?? null]), [["REPOINT", null], ["PIN", "INTEGRITY"], ["PIN", "INTEGRITY"], ["PIN", "INTEGRITY"]], "action/reason");
   });
-  await st2("N-2", "เผยแพร่ไม่ตรึงรอบ INTEGRITY ⇒ IMPACT_UNRESOLVED · ตรึงทั้ง 3 ⇒ ok (ทั้งเรือไม่ติด) · รอบปกติย้าย · 3 รอบเดิมไม่ถูกแตะ (deckPlanVersionId เดิม)", async () => {
+  await st2("N-2", "เผยแพร่ไม่ตรึงรอบ INTEGRITY ⇒ IMPACT_UNRESOLVED · ตรึงทั้ง 3 ⇒ ok (ทั้งเรือไม่ติด) · รอบปกติย้าย · 3 รอบไม่ถูกแตะเลย (ไม่ปิดแถว) · impactReport: reason INTEGRITY · blockedUnitIds [] · warnings อ้างทั้ง 3 รอบ (มติรอบ 4 ข้อ 4)", async () => {
     if (!NV) throw new AssertFail("N-1 ไม่สำเร็จ"); const vid = v2of(NV).versionId; const bad3 = [ND.count!.id, ND.berth!.id, ND.other!.id];
     failR(await publish(vid, { token: await tokenOf(vid) }), "IMPACT_UNRESOLVED", "ไม่ตรึง");
-    const fp = await fpDeps([ND.other!.id]);
+    const fp = await fpDeps(bad3);
     const r = okR(await publish(vid, { pin: bad3, token: await tokenOf(vid) }), "ตรึง 3");
-    eq([strs(r.repointed), await dpvOf(bad3), await fpDeps([ND.other!.id])], [[ND.good!.id], { [ND.count!.id]: NV.v1.versionId, [ND.berth!.id]: NV.v1.versionId, [ND.other!.id]: fx0().v1.versionId }, fp], "ผล");
+    eq([strs(r.repointed), await dpvOf(bad3), await fpDeps(bad3)], [[ND.good!.id], { [ND.count!.id]: NV.v1.versionId, [ND.berth!.id]: NV.v1.versionId, [ND.other!.id]: fx0().v1.versionId }, fp], "ผล (ไม่ปิดแถวใด)");
+    const rep = R((await verRow(vid)).rep);
+    eq(bad3.map((id) => [entryOf(rep, id).reason, strs(entryOf(rep, id).blockedUnitIds)]), bad3.map(() => ["INTEGRITY", []]), "มติรอบ 4 ข้อ 4: blockedUnitIds []");
+    const ws = JSON.stringify(rep.warnings ?? []); eq(bad3.filter((id) => !ws.includes(id)), [], "warnings ระบุรอบ INTEGRITY");
     await invOk([ND.good!.id]);
   });
   await st2("N-3", "repointDepartures: [other] ⇒ skipped OTHER_VESSEL + มี audit ที่อ้างรอบนั้น · [count] ⇒ skipped INTEGRITY · ไม่แตะทั้งคู่", async () => {
@@ -1134,7 +1143,7 @@ try {
     if (!ZV) throw new AssertFail("Z-1 ไม่สำเร็จ");
     await unsell(ZD.may12!.id, ZD.may12!.units["S9/ล่าง"] ?? ""); const ids = [ZD.may10!.id, ZD.may12!.id]; const snap = await snapOf(ids); const fpA = await fpDeps([ZD.apr!.id]);
     const r = okR(await retire(v2of(ZV).versionId), "retire");
-    eq(sorted(strs(r.repointedBack)), sorted(ids), "repointedBack");
+    eq([sorted(strs(r.repointedBack)), r.reopened], [sorted(ids), []], "repointedBack · reopened [] (ไม่มีรอบตรึง)");
     const vr = await verRow(v2of(ZV).versionId);
     eq([Object.values(await dpvOf(ids)), vr.status, vr.retiredAt !== null, await fpDeps([ZD.apr!.id])], [[ZV.v1.versionId, ZV.v1.versionId], "RETIRED", true, fpA], "ผล");
     eq(await n1(`SELECT count(*)::int AS n FROM "TripUnit" WHERE "departureId" = ANY($1::text[]) AND "cabinId" = $2`, [ids, v2of(ZV).cab.S9?.id]), 0, "แถว S9");
@@ -1163,6 +1172,23 @@ try {
     const r = await retire(v2of(v).versionId); ok(r.ok === false, `เลิกใช้ร่างได้: ${fmt(r)}`);
     failR(await dpl("retireVersion", OA(), { unitId: uA, versionId: v.v1.versionId, idempotencyKey: idem(), x: 1 }), "INVALID_INPUT", "คีย์เกิน");
     eq(fmt(await verRow(v2of(v).versionId)), v0, "ไม่เขียน");
+  });
+  await st2("Z-8", "มติรอบ 4 ข้อ 3: เผยแพร่ v2 ตรึงรอบ pin (ปิด S3/บน · S2/บน) → ภายหลัง S2/บน ไม่ว่างแล้ว (ฟิกซ์เจอร์: HELD + TripHold) → retireVersion(v2) ⇒ ok · reopened = [{pin, [S3/บน]}] · S3/บน FREE · capacity +1 · S2/บน คง HELD · รอบที่ย้ายไป v2 กลับ v1 · ข้อคงที่ทุกรอบ", async () => {
+    needSetup();
+    const v = await mkVes("Z8", { muts: [rm("S3/ล่าง"), rm("S2/ล่าง")] }); const vid = v2of(v).versionId;
+    const pin = await mkDep(v, { date: "2027-05-10", st: { "S3/ล่าง": "SOLD", "S2/ล่าง": "SOLD" } }); const mv = await mkDep(v, { date: "2027-05-12" });
+    okR(await publish(vid, { pin: [pin.id], token: await tokenOf(vid) }), "publish ตรึง");
+    eq(sorted(strs(entryOf(R((await verRow(vid)).rep), pin.id).blockedUnitIds)), sorted([pin.units["S3/บน"] ?? "", pin.units["S2/บน"] ?? ""]), "ฟิกซ์เจอร์: blockedUnitIds");
+    const s2 = pin.units["S2/บน"] ?? "", hid = rid("hd");
+    await insertRow(pool, "TripHold", { id: hid, tenantId: v.t, unitId: v.u, departureId: pin.id, channel: "COUNTER", qtyPublic: 1, unitIds: [s2], purpose: "SHOP_CONFIRM", capKeyHash: "qc", requestHash: "qc", idempotencyKey: `qc-${hex(8)}`, status: "ACTIVE", expiresAt: new Date("2027-12-31T00:00:00Z"), updatedAt: nowD() });
+    await pool.query(`UPDATE "TripUnit" SET status = 'HELD', "holdId" = $2 WHERE id = $1`, [s2, hid]); await pool.query(`UPDATE "TripDeparture" SET held = held + 1, capacity = capacity + 1 WHERE id = $1`, [pin.id]);
+    await invOk([pin.id, mv.id], undefined, "ฟิกซ์เจอร์ก่อนเลิกใช้");
+    const cap0 = Number((await depRow(pin.id)).capacity); const snap = await snapOf([pin.id, mv.id]);
+    const r = okR(await retire(vid), "retire v2");
+    eq([strs(r.repointedBack), asArr(r.reopened).map((x) => [x.departureId, strs(x.unitIds)])], [[mv.id], [[pin.id, [pin.units["S3/บน"] ?? ""]]]], "ผล");
+    const u = await unitsByKey(pin.id); const k = (p: string) => v.v1.b[p]?.berthKey ?? "";
+    eq([u.get(k("S3/บน"))?.status, u.get(k("S2/บน"))?.status, Number((await depRow(pin.id)).capacity), (await depRow(pin.id)).v, (await depRow(mv.id)).v], ["FREE", "HELD", cap0 + 1, v.v1.versionId, v.v1.versionId], "หลังเลิกใช้");
+    await invOk([pin.id, mv.id], snap);
   });
   groupLine("Z");
 
@@ -1401,7 +1427,7 @@ try {
     const rb = okR(await dpl("loadDeckPlanVM", OA(), { unitId: uA, vesselId: b.vessel, versionId: v2of(b).versionId }), "VM B");
     eq([R(ra.checklist).repointReady, R(rb.checklist).repointReady], [false, true], "repointReady");
   });
-  await st2("C-2", "getVessel.staleDepartureCount = จำนวนรอบที่ deckPlanVersionId ≠ E(localDate) (รวมรอบตรึง/เลื่อน): v2 เผยแพร่ตรงฐาน · 2 รอบหลังวันเริ่มใช้ค้าง v1 · 1 รอบก่อนวันเริ่มใช้ไม่นับ ⇒ 2", async () => {
+  await st2("C-2", "getVessel.staleDepartureCount = จำนวนรอบที่ deckPlanVersionId ≠ E(localDate) (รวมรอบตรึง): v2 เผยแพร่ตรงฐาน · 2 รอบหลังวันเริ่มใช้ค้าง v1 · 1 รอบก่อนวันเริ่มใช้ไม่นับ ⇒ 2", async () => {
     needSetup();
     const v = await mkVes("C2", { spec: SM(["S1"]), muts: [add("S1", "x", "EXTRA")], pub2: true }); await mkDep(v, { date: "2027-05-10" }); await mkDep(v, { date: "2027-05-11" }); await mkDep(v, { date: "2027-04-11" });
     const r = okR(await ves("getVessel", OA(), { unitId: uA, vesselId: v.vessel }), "getVessel");
