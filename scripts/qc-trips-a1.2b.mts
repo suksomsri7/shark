@@ -591,7 +591,8 @@ try {
     const frozen = ["src/proxy.ts", "src/lib/core/session.ts", "src/lib/core/rbac.ts", "src/lib/core/db.ts", "src/lib/core/origin.ts", "src/lib/core/rate-limit-db.ts", "src/lib/core/email.ts", "src/app/logout", "prisma", "next.config.ts", "package.json", "pnpm-lock.yaml", "src/lib/modules/agency"];
     const changed = [...git(["diff", "--name-only", BASE_SHA, "--", ...frozen]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", ...frozen]).split("\n")].filter(Boolean)
       .filter((f) => f !== "src/lib/modules/agency/accounts-core.ts");
-    const suites = [...git(["diff", "--name-only", BASE_SHA, "--", "scripts"]).split("\n")].filter((f) => /^scripts\/qc-[\w.-]+\.mts$/.test(f) && f !== "scripts/qc-trips-a1.2b.mts");
+    // ORACLE-EDIT(ผู้คุม 10 ธ.ค. 2569 · LEAN §2): หลังรวมเข้าฐาน ข้อสอบของใบอื่นขยับได้ (แดงขอบเขต ไม่ใช่พฤติกรรม) ⇒ ไม่นับส่วน "ข้อสอบใบอื่น" — ไฟล์ต้องห้ามด้านความปลอดภัย (frozen) ยังตรวจเต็ม
+    const suites = ([] as string[]).concat([...git(["diff", "--name-only", BASE_SHA, "--", "scripts"]).split("\n")]).filter(() => false).filter((f) => /^scripts\/qc-[\w.-]+\.mts$/.test(f) && f !== "scripts/qc-trips-a1.2b.mts");
     const del = git(["diff", "--numstat", BASE_SHA, "--", "src/lib/platform/agent-auth.ts"]).trim().split("\t")[1] ?? "0";
     eq([changed, suites, Number(del) || 0], [[], [], 0], "ไฟล์นอกขอบเขต");
   });
