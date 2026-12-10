@@ -590,7 +590,9 @@ try {
   await st("SN-6", "[code] ขอบเขตไฟล์ (§6 ห้ามแตะ): proxy · core/{session,rbac,db,origin,rate-limit-db,email} · app/logout · prisma · next.config · package.json · agency/** (ยกเว้น accounts-core) · ข้อสอบใบอื่น ไม่เปลี่ยนจาก BASE · agent-auth.ts ไม่มีบรรทัดถูกลบ", () => {
     const frozen = ["src/proxy.ts", "src/lib/core/session.ts", "src/lib/core/rbac.ts", "src/lib/core/db.ts", "src/lib/core/origin.ts", "src/lib/core/rate-limit-db.ts", "src/lib/core/email.ts", "src/app/logout", "prisma", "next.config.ts", "package.json", "pnpm-lock.yaml", "src/lib/modules/agency"];
     const changed = [...git(["diff", "--name-only", BASE_SHA, "--", ...frozen]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", ...frozen]).split("\n")].filter(Boolean)
-      .filter((f) => f !== "src/lib/modules/agency/accounts-core.ts");
+      .filter((f) => f !== "src/lib/modules/agency/accounts-core.ts")
+      // ORACLE-EDIT(A2.2) ผู้เขียนข้อสอบ · ผู้คุมอนุญาต 11 ธ.ค.: ใบ A2.2 แก้ agency/{agent-portal,agent-side,portal-core}.ts ได้ (hunk เพิ่มอย่างเดียว · ใบ A2.2 §4) — ไฟล์ความปลอดภัยอื่นยังตรวจเต็ม
+      .filter((f) => !["src/lib/modules/agency/agent-portal.ts", "src/lib/modules/agency/agent-side.ts", "src/lib/modules/agency/portal-core.ts"].includes(f));
     // ORACLE-EDIT(ผู้คุม 10 ธ.ค. 2569 · LEAN §2): หลังรวมเข้าฐาน ข้อสอบของใบอื่นขยับได้ (แดงขอบเขต ไม่ใช่พฤติกรรม) ⇒ ไม่นับส่วน "ข้อสอบใบอื่น" — ไฟล์ต้องห้ามด้านความปลอดภัย (frozen) ยังตรวจเต็ม
     const suites = ([] as string[]).concat([...git(["diff", "--name-only", BASE_SHA, "--", "scripts"]).split("\n")]).filter(() => false).filter((f) => /^scripts\/qc-[\w.-]+\.mts$/.test(f) && f !== "scripts/qc-trips-a1.2b.mts");
     const del = git(["diff", "--numstat", BASE_SHA, "--", "src/lib/platform/agent-auth.ts"]).trim().split("\t")[1] ?? "0";
