@@ -28,9 +28,20 @@ export function addDays(ymd: string, n: number): string {
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
 }
-/** วันนี้ตามเวลาไทย (ร้านในพอร์ทัลรุ่นนี้ใช้เวลาไทย — บริการไม่ส่งเขตเวลาร้านมาให้จอ) */
-export function todayYmd(now: Date = new Date()): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+/** เขตเวลาเริ่มต้นเมื่อบริการยังไม่ส่ง tz (หน้าแรก/ลิงก์) — หน้าที่ได้ tz ของร้าน (portalAvailability) ส่ง tz มาเสมอ */
+export const DEFAULT_TZ = "Asia/Bangkok";
+const tzOk = (tz: string | undefined): string => {
+  if (!tz) return DEFAULT_TZ;
+  try {
+    new Intl.DateTimeFormat("en-CA", { timeZone: tz });
+    return tz;
+  } catch {
+    return DEFAULT_TZ;
+  }
+};
+/** วันนี้ตามเขตเวลาของร้าน (tz จากบริการ) */
+export function todayYmd(now: Date = new Date(), tz?: string): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: tzOk(tz), year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 }
 const loc = (locale: string) => (locale === "en" ? "en-GB" : "th-TH");
 /** ชื่อวันย่อภาษาไทยแบบปฏิทิน (Intl th-TH "short" ให้ชื่อเต็มในบางรุ่นของ ICU) */
@@ -56,14 +67,27 @@ export function dayMonth(ymd: string, locale: string): string {
   const p = dayParts(ymd, locale);
   return `${p.d} ${p.mon}`;
 }
-/** เวลาไทย "18:00" ของเวลา ISO */
-export function timeOf(iso: string): string {
+/** เวลา "18:00" ของเวลา ISO ตามเขตเวลาของร้าน */
+export function timeOf(iso: string, tz?: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  return new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Bangkok", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
+  return new Intl.DateTimeFormat("en-GB", { timeZone: tzOk(tz), hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
 }
-/** วันของเวลา ISO ตามเวลาไทย */
-export function ymdOfIso(iso: string): string {
+/** วันของเวลา ISO ตามเขตเวลาของร้าน */
+export function ymdOfIso(iso: string, tz?: string): string {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "" : todayYmd(d);
+  return Number.isNaN(d.getTime()) ? "" : todayYmd(d, tz);
+}
+/** ชุดตัวเลขในการ์ดเดียวกันใช้รูปเดียว: มีตัวใดมีเศษสตางค์ ⇒ ทุกตัวแสดงทศนิยมสองตำแหน่ง (จัดรูปแบบเท่านั้น) */
+export function needsDecimals(vals: readonly (number | null | undefined)[]): boolean {
+  return vals.some((v) => typeof v === "number" && Number.isSafeInteger(v) && v % 100 !== 0);
+}
+
+/** ชื่อทริปสองภาษาจากบริการ */
+export type TripText = { th: string; en: string };
+/** "ชื่อทริป · ส. 14 พ.ย. 08:00" (ข้อมูลของรอบจากบริการ · เวลาเป็นเวลาร้าน) — ใช้ได้ทั้ง server/client */
+export function tripLine(x: { title: TripText | null; localDate: string | null; startTime: string | null }, locale: string): string {
+  const name = x.title ? (locale === "en" && x.title.en ? x.title.en : x.title.th || x.title.en) : "";
+  const when = x.localDate ? `${dateShort(x.localDate, locale)}${x.startTime ? ` ${x.startTime}` : ""}` : "";
+  return [name, when].filter(Boolean).join(" · ");
 }

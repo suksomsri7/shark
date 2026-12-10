@@ -1,7 +1,7 @@
 // ข้อความผลล้มของพอร์ทัลมือถือ (RUN TRIPS A2.1 รอบ b · ใบ A2.1 §5) — รหัส (+ เหตุ) ของบริการ ⇒ คีย์ข้อความ portal.err.* (ไทย/อังกฤษ ภาษาคนทั่วไป + ทางไปต่อ)
 // ไม่ใช้ข้อความดิบของบริการ (มีแต่ภาษาไทย/ถ้อยคำระบบ) · รหัสที่ไม่รู้จัก ⇒ ข้อความกลาง
 type T = (key: string, values?: Record<string, string | number>) => string;
-export type FailIn = { ok: boolean; code?: string; reason?: string; retryAfterSec?: number };
+export type FailIn = { ok: boolean; code?: string; reason?: string; retryAfterSec?: number; cause?: string };
 
 const CLOSED = new Set(["SLOT_CLOSED", "AGENT_STOP_SELL", "CUTOFF", "CUTOFF_PASSED", "STATUS", "STARTED", "STOP_SELL", "SETTINGS"]);
 const DIRECT = new Set([
@@ -13,6 +13,9 @@ const DIRECT = new Set([
 export function failKey(r: FailIn): string {
   const c = r.code ?? "";
   const why = r.reason ?? "";
+  // ทางถือ: บริการบอกเหตุใน cause (หมดที่ · เกินเพดานถือ · โควตาหมด · ปิดขาย) — ใช้ก่อนรหัส
+  if (r.cause === "SOLD_OUT" || r.cause === "HOLD_LIMIT" || r.cause === "QUOTA") return r.cause;
+  if (r.cause === "CLOSED") return "CLOSED";
   if (c === "WRONG_HOST" || c === "UNAVAILABLE") return "UNAVAILABLE";
   if (c === "FORBIDDEN") return why === "SHOP_COLLECTS_A18" ? "SHOP_COLLECTS" : why === "AGENCY_NOT_ENABLED" ? "NOT_ENABLED" : why === "SESSION" ? "SESSION" : "ROLE";
   if (c === "VALIDATION" && why === "NET_NOT_YET") return "NET_NOT_YET";

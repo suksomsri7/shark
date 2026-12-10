@@ -343,3 +343,4 @@
 .agp .skel { border-radius: 16px; background: linear-gradient(90deg, var(--ag-sf2), var(--ag-line), var(--ag-sf2)); background-size: 200% 100%; animation: agp-sk 1.2s ease-in-out infinite; }
 @keyframes agp-sk { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 @media (prefers-reduced-motion: reduce) { .agp .skel { animation: none; } }
+.agp .url { border: 1px solid var(--ag-line); background: var(--ag-sf2); border-radius: 10px; padding: 8px 10px; font-size: 13px; overflow-wrap: anywhere; color: var(--ag-ink2); }

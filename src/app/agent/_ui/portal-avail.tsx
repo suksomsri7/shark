@@ -4,11 +4,14 @@
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { Note } from "@/components/agent/ui";
-import { addDays, baht, dateShort, dayMonth, dayParts, hasMoney, pctOfBp, ymdOfIso } from "@/components/agent/portal-format";
+import { addDays, baht, dateShort, dayMonth, dayParts, hasMoney, needsDecimals, pctOfBp, ymdOfIso } from "@/components/agent/portal-format";
 import { titleIn, type CatalogItem } from "../_lib/portal";
 import type { PortalNumbers } from "../actions";
 
-export type SlotView = { slotId: string; localDate: string; agentLeft: number; allotLeft: number; releaseAt: string | null; requestFirst: boolean; saleBlock: string | null; perAdult: PortalNumbers | null };
+export type SlotView = {
+  slotId: string; localDate: string; agentLeft: number; allotLeft: number; releaseAt: string | null; requestFirst: boolean; saleBlock: string | null; perAdult: PortalNumbers | null;
+  startsAt: string | null; startTime: string | null;
+};
 
 export function PortalCatalog(p: { shop: string; items: CatalogItem[]; nextCursor: string | null; first: boolean; canSell: boolean }) {
   const t = useTranslations("agent.portal.book");
@@ -47,7 +50,7 @@ export function PortalCatalog(p: { shop: string; items: CatalogItem[]; nextCurso
   );
 }
 
-export function PortalAvail(p: { shop: string; product: CatalogItem; from: string; to: string; date: string; today: string; slots: SlotView[]; canSell: boolean }) {
+export function PortalAvail(p: { shop: string; product: CatalogItem; from: string; to: string; date: string; today: string; slots: SlotView[]; canSell: boolean; tz: string }) {
   const t = useTranslations("agent.portal.book");
   const locale = useLocale();
   const base = `/agent/${p.shop}/book?p=${encodeURIComponent(p.product.productId)}`;
@@ -98,13 +101,13 @@ export function PortalAvail(p: { shop: string; product: CatalogItem; from: strin
           <span>{t("noSlotBody")}</span>
         </div>
       ) : (
-        onDay.map((s, i) => <SlotCard key={s.slotId} s={s} k={onDay.length > 1 ? i + 1 : 0} href={`/agent/${p.shop}/book/${encodeURIComponent(s.slotId)}?p=${encodeURIComponent(p.product.productId)}&d=${p.date}`} title={titleIn(p.product.title, locale)} />)
+        onDay.map((s, i) => <SlotCard key={s.slotId} s={s} k={onDay.length > 1 ? i + 1 : 0} tz={p.tz} href={`/agent/${p.shop}/book/${encodeURIComponent(s.slotId)}?p=${encodeURIComponent(p.product.productId)}&d=${p.date}`} title={titleIn(p.product.title, locale)} />)
       )}
     </>
   );
 }
 
-function SlotCard(p: { s: SlotView; k: number; href: string; title: string }) {
+function SlotCard(p: { s: SlotView; k: number; href: string; title: string; tz: string }) {
   const t = useTranslations("agent.portal.book");
   const locale = useLocale();
   const s = p.s;
@@ -113,13 +116,18 @@ function SlotCard(p: { s: SlotView; k: number; href: string; title: string }) {
   const full = !closed && s.agentLeft <= 0;
   const blocked = n !== null && !n.bookable;
   const go = !closed && !full && !blocked;
+  const dec = n !== null && needsDecimals([n.collectFromCustomerSatang, n.remitToShopSatang, n.agentEarnsSatang]);
   const chip = closed ? <span className="chip mu">{t("closed")}</span> : full ? <span className="chip dg">{t("full")}</span> : s.agentLeft <= 3 ? <span className="chip dg">{t("left", { n: s.agentLeft })}</span> : <span className="chip ink">{t("free", { n: s.agentLeft })}</span>;
   const body = (
     <>
       <div className="r" style={{ alignItems: "flex-start" }}>
         <span className="pt">
           {p.title}
-          {p.k ? <small className="mu2" style={{ display: "block", fontWeight: 400 }}>{t("round", { n: p.k })}</small> : null}
+          {s.startTime ? (
+            <small className="mu2" style={{ display: "block", fontWeight: 400 }}>{t("departs", { time: s.startTime })}</small>
+          ) : p.k ? (
+            <small className="mu2" style={{ display: "block", fontWeight: 400 }}>{t("round", { n: p.k })}</small>
+          ) : null}
         </span>
         {s.requestFirst ? <span className="chip">{t("requestFirst")}</span> : null}
         {chip}
@@ -135,21 +143,21 @@ function SlotCard(p: { s: SlotView; k: number; href: string; title: string }) {
           <div className="np">
             <div>
               <span>{t("collect")}</span>
-              <b>{baht(n.collectFromCustomerSatang)}</b>
+              <b>{baht(n.collectFromCustomerSatang, dec)}</b>
             </div>
             <div>
               <span>{t("remit")}</span>
-              <b>{baht(n.remitToShopSatang)}</b>
+              <b>{baht(n.remitToShopSatang, dec)}</b>
             </div>
             <div className="me">
               <span>{n.mode === "COMMISSION_PCT" && n.rateBp !== null ? t("earnPct", { pct: pctOfBp(n.rateBp, locale) }) : t("earn")}</span>
-              <b>{baht(n.agentEarnsSatang)}</b>
+              <b>{baht(n.agentEarnsSatang, dec)}</b>
             </div>
           </div>
           <span className="mu2">
             {t("perAdult")}
-            {hasMoney(n.passThroughSatang) && n.passThroughSatang > 0 ? ` · ${t("passThrough", { amount: baht(n.passThroughSatang) })}` : ""}
-            {s.allotLeft > 0 ? ` · ${s.releaseAt ? t("allotRelease", { n: s.allotLeft, date: dayMonth(ymdOfIso(s.releaseAt), locale) }) : t("allot", { n: s.allotLeft })}` : ""}
+            {hasMoney(n.passThroughSatang) && n.passThroughSatang > 0 ? ` · ${t("passThrough", { amount: baht(n.passThroughSatang, dec) })}` : ""}
+            {s.allotLeft > 0 ? ` · ${s.releaseAt ? t("allotRelease", { n: s.allotLeft, date: dayMonth(ymdOfIso(s.releaseAt, p.tz), locale) }) : t("allot", { n: s.allotLeft })}` : ""}
           </span>
         </>
       )}

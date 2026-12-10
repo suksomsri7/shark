@@ -48,7 +48,8 @@ export default agentPage(
       );
     }
 
-    const today = todayYmd();
+    // วันนี้: ก่อนรู้เขตเวลาร้านใช้ค่าเริ่ม แล้วคิดใหม่ด้วย tz ที่บริการส่งมา (ใช้กับปุ่มก่อนหน้า/ป้ายวัน)
+    let today = todayYmd();
     const w0 = one(sp.w);
     const from = isYmd(w0) && w0 >= today ? w0 : today;
     const to = addDays(from, 13);
@@ -66,6 +67,7 @@ export default agentPage(
       }
     }
     if (av && !av.ok && av.code === "NOT_FOUND") notFound();
+    if (av?.ok) today = todayYmd(new Date(), av.tz);
     const fail = !prod.ok ? prod : av && !av.ok ? av : null;
     return (
       <>
@@ -82,6 +84,7 @@ export default agentPage(
               date={date}
               today={today}
               slots={av.items as SlotView[]}
+              tz={av.tz}
               canSell={g.scope.role !== "ACCOUNTING"}
             />
           )}

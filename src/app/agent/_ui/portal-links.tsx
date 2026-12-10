@@ -9,7 +9,7 @@ import { CopyButton } from "./kit";
 export type LinkView = { linkId: string; code: string; views: number; bookings: number; pax: number; dueSatang: number; awaitingSatang: number; discountGivenSatang: number };
 export type LinkRowView = { bookingId: string; code: string; linkId: string; travelDate: string; status: string; saleSatang: number; discountSatang: number; effectiveCommissionSatang: number; pax: number; bucket: "DUE" | "AWAITING" | null };
 
-export function PortalLinks(p: { shop: string; next: boolean; from: string; to: string; links: LinkView[]; rows: LinkRowView[]; sales: boolean }) {
+export function PortalLinks(p: { shop: string; next: boolean; from: string; to: string; links: LinkView[]; rows: LinkRowView[]; urls: Record<string, string | null>; sales: boolean }) {
   const t = useTranslations("agent.portal.links");
   const locale = useLocale();
   return (
@@ -36,15 +36,26 @@ export function PortalLinks(p: { shop: string; next: boolean; from: string; to: 
           const rows = p.rows.filter((x) => x.linkId === l.linkId);
           return (
             <section className="mcd" key={l.linkId} style={{ gap: 6 }} aria-label={t("linkLabel", { code: l.code })}>
-              <div className="r">
-                <span style={{ flex: 1, minWidth: 0 }}>
-                  <small className="mu2" style={{ display: "block" }}>
-                    {t("code")}
-                  </small>
-                  <span className="lkc">{l.code}</span>
-                </span>
-                <CopyButton text={l.code} />
-              </div>
+              {p.urls[l.linkId] ? (
+                <div className="stack" style={{ gap: 6 }}>
+                  <small className="mu2">{t("url")}</small>
+                  <div className="url mono">{p.urls[l.linkId]}</div>
+                  <CopyButton text={String(p.urls[l.linkId])} className="btn" />
+                </div>
+              ) : (
+                <div className="r">
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <small className="mu2" style={{ display: "block" }}>
+                      {t("code")}
+                    </small>
+                    <span className="lkc">{l.code}</span>
+                    <small className="mu2" style={{ display: "block" }}>
+                      {t("noUrl")}
+                    </small>
+                  </span>
+                  <CopyButton text={l.code} />
+                </div>
+              )}
               <div className="ln">
                 <span className="k">{t("views")}</span>
                 <span className="sp" />

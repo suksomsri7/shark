@@ -11,7 +11,7 @@ import { AGENT_METADATA } from "../../../_lib/meta";
 import { needAgent, shopSlugOf } from "../../../_lib/need";
 import { catalogItemOf, idOf, newFormKey, one, titleIn } from "../../../_lib/portal";
 import type { SlotView } from "../../../_ui/portal-avail";
-import { PortalBook } from "../../../_ui/portal-book";
+import { PortalBook, type PaxTypeView } from "../../../_ui/portal-book";
 import { PortalHead } from "../../../_ui/portal-nav";
 import { PortalLoadFail } from "../../../_ui/portal-states";
 
@@ -39,7 +39,8 @@ export default agentPage(
     const slot = av && av.ok ? (av.items as SlotView[]).find((x) => x.slotId === departureId) : undefined;
     if (av && av.ok && !slot) notFound();
     const title = prod.ok && prod.item ? titleIn(prod.item.title, locale) : "";
-    const head = <PortalHead back={back} backLabel={tr("common.back")} title={`${dateShort(day, locale)} · ${title}`} sub={g.shop.name} />;
+    const when = slot?.startTime ? `${dateShort(day, locale)} ${slot.startTime}` : dateShort(day, locale);
+    const head = <PortalHead back={back} backLabel={tr("common.back")} title={`${when} · ${title}`} sub={g.shop.name} />;
     if (!prod.ok || !av || !av.ok || !slot) {
       const f = !prod.ok ? prod : av && !av.ok ? av : { code: "OTHER" as const };
       return (
@@ -52,6 +53,8 @@ export default agentPage(
       );
     }
     const formKey = newFormKey();
+    // ประเภทผู้เดินทางจากบริการ (portalAvailability.paxTypes · id ชุดเดียวกับ quote/book/confirm) — ป้ายตามภาษา · ช่วงอายุถ้าร้านตั้ง
+    const paxTypes: PaxTypeView[] = av.paxTypes.map((x) => ({ paxTypeId: x.paxTypeId, label: titleIn(x.label, locale), seats: x.countsCapacity, minAge: x.minAge, maxAge: x.maxAge }));
     return (
       <>
         {head}
@@ -68,7 +71,8 @@ export default agentPage(
               agentLeft={slot.agentLeft}
               requestFirst={slot.requestFirst}
               perAdult={slot.perAdult}
-              paxTypes={null}
+              paxTypes={paxTypes.length ? paxTypes : null}
+              tz={av.tz}
               backHref={back}
             />
           )}

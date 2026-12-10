@@ -4,8 +4,7 @@
 //   ถือที่ไว้ก่อน / ส่งคำขอ (สินค้าต้องขอก่อน): portalHold → ผล (ไปต่อที่ "ต้องทำ" หน้าสรุป)
 // 🔴 ตัวเลขทุกตัวจากบริการ · กดซ้ำ/ดับเบิลคลิก/ย้อนกลับแล้วกดใหม่ = คีย์ฟอร์มเดิม ⇒ ผลเดิม (บริการ) + ปุ่มล็อกระหว่างส่ง ·
 //    ราคาเปลี่ยนตอนยืนยัน ⇒ แสดงราคาใหม่ให้ยืนยันอีกครั้ง (hold เดิมยังถือ) · ยืนยันไม่ผ่าน ⇒ hold คงอยู่ + ปุ่มปล่อยที่
-// ⚠️ ประเภทผู้เดินทาง (paxTypes) — บริการพอร์ทัลยังไม่ส่งให้จอ (ช่องว่างบริการ · wo-notes A2.1b) ⇒ paxTypes = null: จองได้แบบ "ถือที่/ส่งคำขอ" ตามจำนวนที่นั่ง ·
-//    "ยืนยันเลย" + ใบสรุปราคารวมเปิดเมื่อบริการส่ง paxTypes (โค้ดทางนี้พร้อมแล้ว)
+// ประเภทผู้เดินทาง = portalAvailability.paxTypes (ป้ายตามภาษา · ช่วงอายุ) · สินค้าไม่มีประเภท (paxTypes = null) ⇒ ถือที่/ส่งคำขอตามจำนวนที่นั่งเท่านั้น
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -17,7 +16,7 @@ import { useGate, type Res } from "./kit";
 import { failKey, failText } from "./portal-fail";
 import { PriceBox } from "./portal-price";
 
-export type PaxTypeView = { paxTypeId: string; label: string; seats: boolean };
+export type PaxTypeView = { paxTypeId: string; label: string; seats: boolean; minAge: number | null; maxAge: number | null };
 type Props = {
   shop: string;
   departureId: string;
@@ -28,6 +27,8 @@ type Props = {
   perAdult: PortalNumbers | null;
   paxTypes: PaxTypeView[] | null;
   backHref: string;
+  /** เขตเวลาของร้าน (portalAvailability.tz) — เวลาหมดของที่ถือ/รอรับยอด */
+  tz: string;
 };
 type Fail = Res & { holdId?: string; quote?: PortalQuoteOut };
 type Done =
@@ -153,7 +154,7 @@ export function PortalBook(p: Props) {
   }
 
   // ═══════════ ผลสำเร็จ ═══════════
-  if (done) return <BookDone done={done} shop={p.shop} onAgain={() => router.refresh()} />;
+  if (done) return <BookDone done={done} shop={p.shop} tz={p.tz} onAgain={() => router.refresh()} />;
 
   const q = changed?.to ?? quote.q;
   const k = fail ? failKey(fail) : null;
@@ -175,7 +176,7 @@ export function PortalBook(p: Props) {
       <section className="mcd" style={{ gap: 0, paddingTop: 4, paddingBottom: 4 }} aria-label={t("bookf.paxLabel")}>
         {full && p.paxTypes ? (
           p.paxTypes.map((x) => (
-            <Stepper key={x.paxTypeId} name={x.label} sub={x.seats ? undefined : t("bookf.noSeat")} value={pax[x.paxTypeId] ?? 0} min={0} max={x.seats ? Math.max(0, maxSeats - seats + (pax[x.paxTypeId] ?? 0)) : 20} disabled={!!held || busy} onChange={(v) => setPax((s) => ({ ...s, [x.paxTypeId]: v }))} />
+            <Stepper key={x.paxTypeId} name={x.label} sub={ageText(t, x, !x.seats)} value={pax[x.paxTypeId] ?? 0} min={0} max={x.seats ? Math.max(0, maxSeats - seats + (pax[x.paxTypeId] ?? 0)) : 20} disabled={!!held || busy} onChange={(v) => setPax((s) => ({ ...s, [x.paxTypeId]: v }))} />
           ))
         ) : (
           <Stepper name={t("bookf.seats")} sub={t("bookf.seatsSub", { n: p.agentLeft })} value={qty} min={1} max={maxSeats} disabled={!!held || busy} onChange={setQty} />
@@ -308,6 +309,12 @@ export function PortalBook(p: Props) {
   );
 }
 
+/** ป้ายรองของประเภทผู้เดินทาง: ช่วงอายุ (ถ้าร้านตั้ง) · ไม่ใช้ที่นั่ง */
+function ageText(t: ReturnType<typeof useTranslations>, x: PaxTypeView, noSeat: boolean): string | undefined {
+  const age = x.minAge !== null && x.maxAge !== null ? t("bookf.ageRange", { min: x.minAge, max: x.maxAge }) : x.minAge !== null ? t("bookf.ageMin", { min: x.minAge }) : x.maxAge !== null ? t("bookf.ageMax", { max: x.maxAge }) : "";
+  const parts = [age, noSeat ? t("bookf.noSeat") : ""].filter(Boolean);
+  return parts.length ? parts.join(" · ") : undefined;
+}
 const hasCredit = (n: PortalNumbers) => n.payMethod !== "PAY_NOW" && n.creditLeftSatang !== null;
 const blockKeyOf = (r: string | null) => (r === "NET_NOT_YET" || r === "SHOP_COLLECTS_A18" || r === "AGENCY_NOT_ENABLED" || r === "PRICE_INVALID" ? r : "OTHER");
 
@@ -368,11 +375,11 @@ function PriceChanged(p: { from: PortalNumbers; to: PortalNumbers }) {
   );
 }
 
-function BookDone(p: { done: Done; shop: string; onAgain: () => void }) {
+function BookDone(p: { done: Done; shop: string; tz: string; onAgain: () => void }) {
   const t = useTranslations("agent.portal.done");
   const locale = useLocale();
   const d = p.done;
-  const when = (iso: string) => (ymdOfIso(iso) === todayYmd() ? t("today", { time: timeOf(iso) }) : t("onDay", { date: dayMonth(ymdOfIso(iso), locale), time: timeOf(iso) }));
+  const when = (iso: string) => (ymdOfIso(iso, p.tz) === todayYmd(new Date(), p.tz) ? t("today", { time: timeOf(iso, p.tz) }) : t("onDay", { date: dayMonth(ymdOfIso(iso, p.tz), locale), time: timeOf(iso, p.tz) }));
   return (
     <>
       {d.kind === "BOOKED" && d.r.status === "CONFIRMED" ? (

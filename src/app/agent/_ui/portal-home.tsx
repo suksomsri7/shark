@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { Note } from "@/components/agent/ui";
 import { addDays, baht, dateShort, dayMonth, hasMoney } from "@/components/agent/portal-format";
+import { tripLine, type TripText } from "@/components/agent/portal-format";
 import { PortalTodo, type TodoItem } from "./portal-todo";
 
 export type HomeMoney = {
@@ -23,7 +24,7 @@ export type HomeData = {
   commission: { nettedSatang: number; linkSatang: number; travelledSatang: number };
   money: HomeMoney | null;
   todo: TodoItem[] | null;
-  upcoming: { code: string; travelDate: string; pax: number; status: string }[] | null;
+  upcoming: { code: string; travelDate: string; pax: number; status: string; title: TripText | null; localDate: string | null; startTime: string | null }[] | null;
 };
 
 const STATUS_CHIP: Record<string, string> = { CONFIRMED: "ink", PAID: "ink", PART_PAID: "ink", HOLD: "", TRAVELLED: "mu", NO_SHOW: "dg" };
@@ -137,7 +138,12 @@ export function PortalHome(p: { shop: string; shopName: string; role: string; da
             d.upcoming.map((u) => (
               <div className="todo" key={u.code}>
                 <span className="tx">
-                  <b>{dateShort(u.travelDate, locale)}</b> {t("upcomingRow", { code: u.code, pax: u.pax })}
+                  <b>
+                    {dateShort(u.localDate ?? u.travelDate, locale)}
+                    {u.startTime ? ` ${u.startTime}` : ""}
+                  </b>{" "}
+                  {u.title ? tripLine({ title: u.title, localDate: null, startTime: null }, locale) : null}
+                  <small>{t("upcomingRow", { code: u.code, pax: u.pax })}</small>
                 </span>
                 <span className={`chip ${STATUS_CHIP[u.status] ?? ""}`}>{statusLabel(t, u.status)}</span>
               </div>

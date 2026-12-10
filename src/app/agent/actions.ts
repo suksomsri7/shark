@@ -279,6 +279,9 @@ function bookerIn(v: unknown): BookerIn | null {
 }
 const remitIn = (v: unknown): number | null => (typeof v === "number" && Number.isSafeInteger(v) && v >= 0 && v <= 2_147_483_647 ? v : null);
 const BAD = { ok: false as const, code: "VALIDATION" as const, reason: "BAD_INPUT" };
+/** ผลล้มของพอร์ทัล: pass() + cause ของทางถือ (SOLD_OUT · HOLD_LIMIT · QUOTA · CLOSED) ถ้าบริการส่งมา */
+type PFail = Fail & { cause?: string };
+const pfail = (r: Fail & { cause?: unknown }): PFail => ({ ...pass(r), ...(typeof r.cause === "string" ? { cause: r.cause } : {}) });
 
 type Num = number | null;
 /** "3 ตัวเลข" + บรรทัดย่อย — คัดช่องจากผล portalQuote (รายการช่องอนุญาต · ไม่ส่งทั้งก้อน) */
@@ -314,7 +317,7 @@ export const agentPortalQuoteAction = agentAction(async (req, input) => {
   const shop = shopIn(i.shop), departureId = idIn(i.departureId), pax = paxIn(i.pax);
   if (!shop || !departureId || !pax) return { ...BAD };
   const r = await withAgentToken(req, (t) => portalQuote(t, { shopSlug: shop, departureId, pax }));
-  return r.ok ? quoteOut(r as unknown as Rec) : pass(r);
+  return r.ok ? quoteOut(r as unknown as Rec) : pfail(r);
 });
 
 /**
@@ -331,8 +334,8 @@ export const agentPortalBookAction = agentAction(async (req, input) => {
   if (r.ok) return bookOut(r as unknown as Rec);
   const f = r as unknown as Rec;
   const holdId = typeof f.holdId === "string" ? f.holdId : undefined;
-  const out: Fail & { holdId?: string; quote?: PortalQuoteOut } = { ...pass(r), ...(holdId ? { holdId } : {}) };
-  if ((r.code as string) === "PRICE_CHANGED") { // รหัสของ trips ที่ส่งผ่าน failOfTrips (ชนิดของ AgencyFail ไม่ได้ระบุ)
+  const out: PFail & { holdId?: string; quote?: PortalQuoteOut } = { ...pfail(r), ...(holdId ? { holdId } : {}) };
+  if (r.code === "PRICE_CHANGED") {
     const q = await withAgentToken(req, (t) => portalQuote(t, { shopSlug: shop, departureId, pax }));
     if (q.ok) out.quote = quoteOut(q as unknown as Rec);
   }
@@ -347,7 +350,7 @@ export const agentPortalConfirmAction = agentAction(async (req, input) => {
   if (!shop || !holdId || !pax || !booker || remit === null || !formKey) return { ...BAD };
   const agentRef = opt(i.agentRef, 64);
   const r = await withAgentToken(req, (t) => portalConfirm(t, { shopSlug: shop, holdId, pax, booker, ...(agentRef ? { agentRef } : {}), expectedRemitSatang: remit, formKey }));
-  return r.ok ? bookOut(r as unknown as Rec) : pass(r);
+  return r.ok ? bookOut(r as unknown as Rec) : pfail(r);
 });
 
 /** ถือที่ไว้ก่อน (ยังไม่ตัดวงเงิน) / ส่งคำขอ (สินค้าต้องขอก่อน) — จำนวนที่นั่ง · คีย์ฟอร์มเดิม ⇒ hold เดิม */
@@ -358,7 +361,7 @@ export const agentPortalHoldAction = agentAction(async (req, input) => {
   const formKey = typeof i.formKey === "string" && FORM_KEY_RE.test(i.formKey) ? i.formKey : "";
   if (!shop || !departureId || !qty || !formKey) return { ...BAD };
   const r = await withAgentToken(req, (t) => portalHold(t, { shopSlug: shop, departureId, qty, formKey }));
-  if (!r.ok) return pass(r);
+  if (!r.ok) return pfail(r);
   return { ok: true as const, status: r.status, holdId: r.holdId, expiresAt: r.expiresAt, requested: r.status === "REQUESTED" };
 });
 
@@ -368,7 +371,7 @@ export const agentPortalReleaseAction = agentAction(async (req, input) => {
   const shop = shopIn(i.shop), holdId = idIn(i.holdId);
   if (!shop || !holdId) return { ...BAD };
   const r = await withAgentToken(req, (t) => portalRelease(t, { shopSlug: shop, holdId }));
-  return r.ok ? { ok: true as const } : pass(r as Fail);
+  return r.ok ? { ok: true as const } : pfail(r as Fail);
 });
 
 /** ถอนคำขอ "ต้องขอก่อน" ที่ร้านยังไม่ตอบ */
@@ -377,7 +380,7 @@ export const agentPortalCancelRequestAction = agentAction(async (req, input) => 
   const shop = shopIn(i.shop), requestId = idIn(i.requestId);
   if (!shop || !requestId) return { ...BAD };
   const r = await withAgentToken(req, (t) => portalCancelRequest(t, { shopSlug: shop, requestId }));
-  return r.ok ? { ok: true as const } : pass(r as Fail);
+  return r.ok ? { ok: true as const } : pfail(r as Fail);
 });
 
 function bookOut(r: Rec): PortalBookOut {

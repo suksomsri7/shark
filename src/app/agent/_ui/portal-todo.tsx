@@ -4,12 +4,15 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { timeOf, todayYmd, ymdOfIso, dayMonth } from "@/components/agent/portal-format";
+import { dayMonth, timeOf, todayYmd, tripLine, ymdOfIso, type TripText } from "@/components/agent/portal-format";
 import { agentPortalCancelRequestAction, agentPortalReleaseAction } from "../actions";
 import { Dialog, useGate, type Res } from "./kit";
 import { failText } from "./portal-fail";
 
-export type TodoItem = { holdId: string; requestId: string | null; requestStatus: string | null; departureId: string; purpose: string; qty: number; expiresAt: string };
+export type TodoItem = {
+  holdId: string; requestId: string | null; requestStatus: string | null; departureId: string; purpose: string; qty: number; expiresAt: string;
+  title: TripText | null; localDate: string | null; startsAt: string | null; startTime: string | null;
+};
 
 export function PortalTodo(p: { shop: string; items: TodoItem[] }) {
   const t = useTranslations("agent.portal");
@@ -66,6 +69,7 @@ export function PortalTodo(p: { shop: string; items: TodoItem[] }) {
             </span>
             <span className="tx">
               {pending ? t("home.reqPending", { n: it.qty }) : approved ? t("home.reqApproved", { n: it.qty }) : t("home.held", { n: it.qty })}
+              {tripLine(it, locale) ? <small>{tripLine(it, locale)}</small> : null}
               <small>{pending ? t("home.reqPendingSub") : t("home.expires", { when: when(it.expiresAt) })}</small>
             </span>
             <button type="button" className="btn sm chipb" onClick={() => setAsk({ item: it, op: pending ? "cancel" : "release" })}>

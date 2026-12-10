@@ -35,7 +35,7 @@ export default agentPage(
         <PortalHead back={`/agent/${slug}`} backLabel={tr("common.back")} title={tr("links.title")} sub={g.shop.name} />
         <main className="pg pp">
           {r.ok ? (
-            <PortalLinks shop={slug} next={next} from={from} to={to} links={r.links as LinkView[]} rows={r.rows as LinkRowView[]} sales={g.scope.role === "SALES"} />
+            <PortalLinks shop={slug} next={next} from={from} to={to} links={r.links as LinkView[]} rows={r.rows as LinkRowView[]} urls={r.urls} sales={g.scope.role === "SALES"} />
           ) : (
             <PortalLoadFail code={r.code} retryAfterSec={r.retryAfterSec} href={here} backHref={`/agent/${slug}`} backLabel={tr("links.backHome")} />
           )}

@@ -84,7 +84,7 @@ async function cleanupUsers() {
   } catch (e) { console.log(`  ⚠️ ลบตัวตนเอเจนซี่: ${errMsg(e)}`); }
 }
 
-// ═══════════════ ฟิกซ์เจอร์ (ร้าน A + B · ราชา/พีพี/ต้องขอก่อน/ราคาเน็ต · เอเจนซี่ PTD ระดับ B 15% · CREDIT 15,000,000 ใช้ 8,630,000) ═══════════════
+// ═══════════════ ฟิกซ์เจอร์ (ร้าน A + B · ราชา/พีพี/ต้องขอก่อน/ราคาเน็ต · เอเจนซี่ PTD ระดับ B 15% · CREDIT 30,000,000 ใช้ 8,630,000) ═══════════════
 export type PortalFixture = {
   SA: string; SB: string; tA: string; tB: string; uA: string;
   prod: Record<string, { id: string; pt: Record<string, string>; title: string }>;
@@ -93,6 +93,12 @@ export type PortalFixture = {
   cookieName: string; appOrigin: string; appHost: string;
   holdId: string; bookings: string[];
 };
+/** ค่าตั้งเอเจนซี่ของบัญชีร้าน A (วงเงิน/วิธีจ่าย) — ให้ข้อสอบเบราว์เซอร์และเครื่องมือถ่ายภาพสลับสถานะได้ (ผ่าน setSettings ของเจ้าของร้าน) */
+let setAgentA: ((key: string, value: unknown) => Promise<void>) | null = null;
+export async function setAgencyA(key: "agency.money.creditLimit" | "agency.money.paymentMethod", value: unknown): Promise<void> {
+  if (!setAgentA) throw new Error("ยังไม่มีฟิกซ์เจอร์");
+  await setAgentA(key, value);
+}
 let FX_TENANTS: string[] = [];
 export async function buildPortalFixture(): Promise<PortalFixture> {
   loadTripsQcEnv(LABEL);
@@ -136,7 +142,8 @@ export async function buildPortalFixture(): Promise<PortalFixture> {
     await ins("TripProduct", { id, tenantId: t, unitId: u, slug: `a21bqc-${k}-${STAMP}`.toLowerCase(), productType: "TOUR", sourceKind: "OWN", status: "ACTIVE", title, body: {}, currency: "THB", deepDive: false, crossBorder: false, publishedAt: new Date("2026-10-01T00:00:00Z") });
     await ins("TripOption", { id: opt, tenantId: t, unitId: u, productId: id, name: { th: "ร่วมกลุ่ม", en: "Join-in" }, durationMin: 480, sortOrder: 1, active: true });
     const pt: Record<string, string> = {};
-    for (const [i, code] of ["ADULT", "CHILD", "INFANT"].entries()) pt[code] = await ins("TripPaxType", { id: rid(`pt${code}`), tenantId: t, unitId: u, productId: id, code, label: { th: code === "ADULT" ? "ผู้ใหญ่" : code === "CHILD" ? "เด็ก" : "ทารก", en: code }, countsCapacity: code !== "INFANT", active: true, sortOrder: i });
+    const LBL: Record<string, [string, string, number | null, number | null]> = { ADULT: ["ผู้ใหญ่", "Adult", 12, null], CHILD: ["เด็ก", "Child", 4, 11], INFANT: ["ทารก", "Infant", 0, 3] };
+    for (const [i, code] of ["ADULT", "CHILD", "INFANT"].entries()) pt[code] = await ins("TripPaxType", { id: rid(`pt${code}`), tenantId: t, unitId: u, productId: id, code, label: { th: LBL[code][0], en: LBL[code][1] }, ageMin: LBL[code][2], ageMax: LBL[code][3], countsCapacity: code !== "INFANT", active: true, sortOrder: i });
     if (park) await ins("TripExtra", { id: rid("xpark"), tenantId: t, unitId: u, productId: id, kind: "PARK_FEE", basis: "PER_PAX", mandatory: true, priceMinor: 60_000, currency: "THB", commissionable: false, discountable: false, passThrough: true, taxKind: "NONE", name: { th: "ค่าอุทยาน", en: "Park fee" }, paxPrices: { ADULT: 60_000, CHILD: 30_000 }, active: true, sortOrder: 0 });
     for (const [code, amt] of [["ADULT", adult], ["CHILD", Math.round(adult * 0.7)], ["INFANT", 0]] as const) await ins("TripPrice", { id: rid("pr"), tenantId: t, unitId: u, productId: id, optionId: null, paxTypeId: pt[code], cabinTypeId: null, seasonId: null, departureId: null, currency: "THB", amountMinor: amt, weekdayMask: null, priority: 0 });
     fx.prod[k] = { id, pt, title: title.th };
@@ -187,7 +194,8 @@ export async function buildPortalFixture(): Promise<PortalFixture> {
   await mkAcc("A", fx.tA, 8_630_000);
   await mkAcc("B", fx.tB, 0);
   const credit = (acc: string, lim: number) => [{ key: "agency.money.paymentMethod", scope: "AGENT", scopeId: acc, value: "CREDIT" }, { key: "agency.money.creditLimit", scope: "AGENT", scopeId: acc, value: lim }, { key: "agency.money.overLimitAction", scope: "AGENT", scopeId: acc, value: "BLOCK_NEW" }];
-  await setV(fx.tA, credit(fx.acc.A, 15_000_000));
+  await setV(fx.tA, credit(fx.acc.A, 30_000_000));
+  setAgentA = async (key, value) => setV(fx.tA, [{ key, scope: "AGENT", scopeId: fx.acc.A, value }]);
   await setV(fx.tB, credit(fx.acc.B, 15_000_000));
   // บัตรราคาเน็ตของสินค้า N (จองผ่านพอร์ทัลไม่ได้ · D1)
   const card = await ins("AgentRateCard", { id: rid("card"), tenantId: fx.tA, ownerKind: "AGENT", tierId: null, agentAccountId: fx.acc.A, name: `qc ${hex(2)}`, status: "ACTIVE", validFrom: "2026-01-01", validTo: null, version: 1, priority: 0 });
@@ -410,7 +418,16 @@ async function main() {
     const formatBaht = R(await import("@/lib/ui/money" as string)).formatBaht as (s: number, o?: { decimals?: boolean }) => string;
     const text = (html: string) => html.replace(/<script[\s\S]*?<\/script>/g, " ").replace(/<!--.*?-->/g, "").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/\s+/g, " ");
     const fk = () => randomBytes(24).toString("base64url").replace(/[^A-Za-z0-9]/g, "x").slice(0, 22);
-    const adult = (qty: number) => [{ paxTypeId: fx!.prod.R.pt.ADULT, qty }];
+    // ประเภทผู้เดินทางจากบริการ (portalAvailability.paxTypes — ทางเดียวกับจอ) · ไม่อ่าน id จากฐาน
+    const PT: Record<string, { adult: string; child: string; infant: string }> = {};
+    if (fx) {
+      for (const [k, slug] of [["R", fx.SA], ["P", fx.SA], ["B", fx.SB]] as const) {
+        const av = R(await (AU.portalAvailability as AnyFn)(fx.tok.own, { shopSlug: slug, productId: fx.prod[k].id, from: fx.dates.d2, to: fx.dates.d2, date: fx.dates.d2 }));
+        const by = (th: string) => String(A(av.paxTypes).find((x) => R(x.label).th === th)?.paxTypeId ?? "");
+        PT[k] = { adult: by("ผู้ใหญ่"), child: by("เด็ก"), infant: by("ทารก") };
+      }
+    }
+    const adult = (qty: number, k = "R") => [{ paxTypeId: PT[k]?.adult ?? "", qty }];
     const BOOKER = { name: "Jonas Weber", phone: "+49151000220" };
     const svc = async (fn: string, tag: string, input: Rec) => R(await (AU[fn] as AnyFn)(fx!.tok[tag], { shopSlug: fx!.SA, ...input }));
     const bookingsOf = async (acc: string) => num((await q<{ n: number }>(`SELECT count(*)::int AS n FROM "TripBooking" WHERE "agentAccountId" = $1`, [acc]))[0]?.n);
@@ -444,7 +461,10 @@ async function main() {
       const s = A(av.items).find((x) => x.slotId === f.dep.R2); const n = R(s?.perAdult); ok(n.bookable === true, `perAdult ${fmt(n)}`);
       const r = text((await page(`/agent/${f.SA}/book?p=${f.prod.R.id}&d=${f.dates.d2}`)).body);
       for (const v of [n.collectFromCustomerSatang, n.remitToShopSatang, n.agentEarnsSatang]) ok(r.includes(formatBaht(num(v))), `ไม่พบ ${formatBaht(num(v))}`);
-      ok(/ฉันได้ 15%/.test(r) && /ต่อผู้ใหญ่ 1 คน/.test(r) && /รอบที่ 2/.test(r), "ป้าย");
+      ok(/ฉันได้ 15%/.test(r) && /ต่อผู้ใหญ่ 1 คน/.test(r), "ป้าย");
+      const times = [...new Set([...r.matchAll(/ออก (\d\d:\d\d)/g)].map((m) => m[1]))];
+      ok(times.length >= 2, `หลายรอบในวันเดียวต้องแยกด้วยเวลาออก: ${fmt(times)}`);
+      eq(A(av.items).filter((x) => x.localDate === f.dates.d2).map((x) => x.startTime).sort(), [...times].sort(), "เวลาออกบนจอ = startTime ของบริการ");
       ok(/เต็ม/.test(text((await page(`/agent/${f.SA}/book?p=${f.prod.R.id}&d=${f.dates.d3}`)).body)), "รอบเต็ม");
       ok(/ต้องขอก่อน/.test(text((await page(`/agent/${f.SA}/book?p=${f.prod.Q.id}&d=${f.dates.d4}`)).body)), "ต้องขอก่อน");
       const rn = text((await page(`/agent/${f.SA}/book?p=${f.prod.N.id}&d=${f.dates.d2}`)).body);
@@ -456,7 +476,8 @@ async function main() {
       const k = (b: string) => [...b.matchAll(/formKey\\?":\\?"([A-Za-z0-9_-]{22})/g)].map((m) => m[1])[0];
       const a = await page(p), b = await page(p); eq([a.status, b.status], [200, 200], "สถานะ");
       const ka = k(a.body), kb = k(b.body); ok(ka && kb && ka !== kb, `คีย์ฟอร์ม ${ka} ${kb}`);
-      ok(/ถือที่ 1 ที่/.test(text(a.body)) && text(a.body).includes("ราคาต่อผู้ใหญ่ 1 คน"), "ฟอร์ม");
+      const ta = text(a.body);
+      ok(/ผู้ใหญ่/.test(ta) && /เด็ก/.test(ta) && /อายุ 4–11 ปี/.test(ta) && /ยืนยันเลย/.test(ta) && /ยืนยันการจอง/.test(ta), "ฟอร์มใช้ประเภทผู้เดินทางของบริการ");
       const full = text((await page(`/agent/${f.SA}/book/${f.dep.R3}?p=${f.prod.R.id}&d=${f.dates.d3}`)).body);
       ok(/จองรอบนี้ไม่ได้แล้ว/.test(full) && /เลือกวันหรือรอบอื่น/.test(full), "รอบเต็ม");
       eq((await page(`/agent/${f.SA}/book/${f.dep.R2}?p=${f.prod.R.id}&d=${f.dates.d3}`)).status, 404, "วันไม่ตรงรอบ");
@@ -498,7 +519,7 @@ async function main() {
       const before = await bookingsOf(f.acc.A);
       const path = `/agent/${f.SA}/book/${f.dep.R8}`;
       const old = await act("agentPortalQuoteAction", "own", { shop: f.SA, departureId: f.dep.R8, pax: adult(2) }, path);
-      await ins("TripPrice", { id: rid("prd"), tenantId: f.tA, unitId: f.uA, productId: f.prod.R.id, optionId: null, paxTypeId: f.prod.R.pt.ADULT, cabinTypeId: null, seasonId: null, departureId: f.dep.R8, currency: "THB", amountMinor: 385_000, weekdayMask: null, priority: 0 });
+      await ins("TripPrice", { id: rid("prd"), tenantId: f.tA, unitId: f.uA, productId: f.prod.R.id, optionId: null, paxTypeId: PT.R.adult, cabinTypeId: null, seasonId: null, departureId: f.dep.R8, currency: "THB", amountMinor: 385_000, weekdayMask: null, priority: 0 });
       const key = fk();
       const inp = { shop: f.SA, departureId: f.dep.R8, pax: adult(2), booker: BOOKER, expectedRemitSatang: old.expectedRemitSatang, formKey: key };
       const r1 = await act("agentPortalBookAction", "own", inp, path);
@@ -542,7 +563,7 @@ async function main() {
       const f = need();
       eq((await page(`/agent/${f.SA}/book/${f.dep.B2}?p=${f.prod.B.id}&d=${f.dates.d2}`)).status, 404, "หน้า ค ข้ามร้าน");
       eq((await page(`/agent/${f.SA}/book?p=${f.prod.B.id}`)).status, 404, "หน้า ข ข้ามร้าน");
-      const pb = [{ paxTypeId: f.prod.B.pt.ADULT, qty: 1 }];
+      const pb = adult(1, "B");
       const x1 = await act("agentPortalQuoteAction", "own", { shop: f.SA, departureId: f.dep.B2, pax: pb });
       const x2 = await act("agentPortalHoldAction", "own", { shop: f.SA, departureId: f.dep.B2, qty: 1, formKey: fk() });
       const hB = await act("agentPortalHoldAction", "own", { shop: f.SB, departureId: f.dep.B2, qty: 1, formKey: fk() });
@@ -558,12 +579,12 @@ async function main() {
       const f = need();
       const holds0 = num((await q<{ n: number }>(`SELECT count(*)::int AS n FROM "TripHold" WHERE "agentAccountId" = $1`, [f.acc.A]))[0]?.n);
       for (const bad of [{ formKey: "short" }, { expectedRemitSatang: -1 }, { booker: { name: " " } }]) {
-        const r = await act("agentPortalBookAction", "own", { shop: f.SA, departureId: f.dep.P6, pax: [{ paxTypeId: f.prod.P.pt.ADULT, qty: 1 }], booker: BOOKER, expectedRemitSatang: 1, formKey: fk(), ...bad });
+        const r = await act("agentPortalBookAction", "own", { shop: f.SA, departureId: f.dep.P6, pax: adult(1, "P"), booker: BOOKER, expectedRemitSatang: 1, formKey: fk(), ...bad });
         eq(r.code, "VALIDATION", `อินพุตเสีย ${fmt(bad)}`);
       }
       eq(num((await q<{ n: number }>(`SELECT count(*)::int AS n FROM "TripHold" WHERE "agentAccountId" = $1`, [f.acc.A]))[0]?.n), holds0, "มี hold จากอินพุตเสีย");
-      const aq = await act("agentPortalQuoteAction", "own", { shop: f.SA, departureId: f.dep.P6, pax: [{ paxTypeId: f.prod.P.pt.ADULT, qty: 1 }] });
-      const b = await act("agentPortalBookAction", "own", { shop: f.SA, departureId: f.dep.P6, pax: [{ paxTypeId: f.prod.P.pt.ADULT, qty: 1 }], booker: BOOKER, expectedRemitSatang: aq.expectedRemitSatang, formKey: fk(), now: "2020-01-01T00:00:00Z", deps: {}, scope: { tenantId: f.tB }, channel: "WEB", agentAccountId: f.acc.B });
+      const aq = await act("agentPortalQuoteAction", "own", { shop: f.SA, departureId: f.dep.P6, pax: adult(1, "P") });
+      const b = await act("agentPortalBookAction", "own", { shop: f.SA, departureId: f.dep.P6, pax: adult(1, "P"), booker: BOOKER, expectedRemitSatang: aq.expectedRemitSatang, formKey: fk(), now: "2020-01-01T00:00:00Z", deps: {}, scope: { tenantId: f.tB }, channel: "WEB", agentAccountId: f.acc.B });
       ok(b.ok === true, `จอง ${fmt(b)}`);
       const row = (await q<Rec>(`SELECT channel, "agentAccountId" FROM "TripBooking" WHERE code = $1 AND "tenantId" = $2`, [b.code, f.tA]))[0];
       eq([row?.channel, row?.agentAccountId], ["AGENT_PORTAL", f.acc.A], "ช่องทาง/บัญชี");
@@ -571,8 +592,8 @@ async function main() {
     await st("H-12", "[http] บัญชีถูกระงับระหว่างใช้งาน: หน้าถัดไป (สรุป/จอง/ค) = 404 'เปิดหน้านี้ไม่ได้' · action จอง ⇒ NOT_FOUND · ส่งคำขอเดิมที่สำเร็จแล้วซ้ำ ⇒ ผลเดิม (D5) · คืนสถานะแล้วกลับมาใช้ได้", async () => {
       const f = need();
       const path = `/agent/${f.SA}/book/${f.dep.P8}`;
-      const aq = await act("agentPortalQuoteAction", "own", { shop: f.SA, departureId: f.dep.P8, pax: [{ paxTypeId: f.prod.P.pt.ADULT, qty: 1 }] }, path);
-      const inp = { shop: f.SA, departureId: f.dep.P8, pax: [{ paxTypeId: f.prod.P.pt.ADULT, qty: 1 }], booker: BOOKER, expectedRemitSatang: aq.expectedRemitSatang, formKey: fk() };
+      const aq = await act("agentPortalQuoteAction", "own", { shop: f.SA, departureId: f.dep.P8, pax: adult(1, "P") }, path);
+      const inp = { shop: f.SA, departureId: f.dep.P8, pax: adult(1, "P"), booker: BOOKER, expectedRemitSatang: aq.expectedRemitSatang, formKey: fk() };
       const b0 = await act("agentPortalBookAction", "own", inp, path); ok(b0.ok === true, `ก่อนระงับ ${fmt(b0)}`);
       await q(`UPDATE "AgentAccount" SET status = 'SUSPENDED' WHERE id = $1`, [f.acc.A]);
       try {
@@ -598,7 +619,7 @@ async function main() {
     await st("H-14", "[http] อังกฤษครบ: คุกกี้ LOCALE=en ⇒ ก/ข/ค/ง เป็นอังกฤษ (ไม่มีข้อความไทยของพอร์ทัล) · ไม่มีลิงก์ไป /app ในทุกหน้า", async () => {
       const f = need();
       const paths = [`/agent/${f.SA}`, `/agent/${f.SA}/book`, `/agent/${f.SA}/book?p=${f.prod.R.id}&d=${f.dates.d2}`, `/agent/${f.SA}/book/${f.dep.R2}?p=${f.prod.R.id}&d=${f.dates.d2}`, `/agent/${f.SA}/links`];
-      const expect = ["Summary", "Book for a customer", "I earn 15%", "Hold seats · 1", "My sales links"];
+      const expect = ["Summary", "Book for a customer", "I earn 15%", "Confirm booking", "My sales links"];
       const thaiPortal = Object.entries(TH).filter(([k]) => k.startsWith("portal.") && !/\{/.test(TH[k]) && TH[k].length >= 12).map(([, v]) => v);
       for (const [i, p] of paths.entries()) {
         const r = await page(p, "own", "en"); eq(r.status, 200, `สถานะ ${p}`);
@@ -608,6 +629,163 @@ async function main() {
         ok(!/href="\/app(\/|")/.test(r.body), `${p}: ลิงก์ /app`);
       }
     });
+
+    // ═══════════════ W. เดินผ่านจอจริงบนเบราว์เซอร์ ═══════════════
+    console.log("\n── W: เบราว์เซอร์ (จอจริง) ──");
+    const PW = "/root/smilewatchshop-ops/tools/node_modules/playwright-core/index.js", CHROME = "/root/.cache/ms-playwright/chromium-1140/chrome-linux/chrome";
+    type PPage = {
+      goto: (u: string, o?: unknown) => Promise<unknown>; goBack: (o?: unknown) => Promise<unknown>; goForward: (o?: unknown) => Promise<unknown>;
+      waitForSelector: (s: string, o?: unknown) => Promise<unknown>; waitForTimeout: (n: number) => Promise<void>; waitForFunction: (f: string, a?: unknown, o?: unknown) => Promise<unknown>;
+      locator: (s: string) => { nth: (i: number) => { click: () => Promise<void>; fill: (v: string) => Promise<void>; dblclick: () => Promise<void>; isDisabled: () => Promise<boolean>; textContent: () => Promise<string | null> }; first: () => { click: () => Promise<void>; fill: (v: string) => Promise<void>; dblclick: () => Promise<void>; isDisabled: () => Promise<boolean>; textContent: () => Promise<string | null> }; count: () => Promise<number> };
+      evaluate: (f: string) => Promise<unknown>; close: () => Promise<void>;
+    };
+    let browser: Rec | null = null, proxy: import("node:http").Server | null = null;
+    const PROXY_PORT = 3296;
+    const openPage = async (tag: string, locale = "th"): Promise<PPage> => {
+      const f = need();
+      if (!existsSync(PW) || !existsSync(CHROME)) throw new Skip("ไม่มี playwright-core/chromium ในเครื่อง");
+      if (!browser) {
+        const http = await import("node:http");
+        const b = new URL(BASE_URL);
+        proxy = http.createServer((ri, ro) => {
+          const h: Record<string, unknown> = { ...ri.headers, host: HTTP_HOST(), "x-real-ip": `2001:db8:${hex(2)}::${(randomBytes(1)[0] % 250) + 1}` };
+          delete h["accept-encoding"];
+          if (h.origin) h.origin = HTTP_ORIGIN();
+          const o = http.request({ host: b.hostname, port: b.port || 80, path: ri.url, method: ri.method, headers: h as Record<string, string> }, (rs) => {
+            const hh = { ...rs.headers };
+            if (typeof hh.location === "string") hh.location = hh.location.replace(HTTP_ORIGIN(), `http://127.0.0.1:${PROXY_PORT}`);
+            ro.writeHead(rs.statusCode ?? 502, hh); rs.pipe(ro);
+          });
+          o.on("error", () => { ro.writeHead(502); ro.end(); });
+          ri.pipe(o);
+        });
+        await new Promise<void>((r) => proxy!.listen(PROXY_PORT, "127.0.0.1", r));
+        const pw = R(await import(PW));
+        browser = R(await (R(pw.chromium ?? R(pw.default).chromium).launch as (o: unknown) => Promise<unknown>)({ executablePath: CHROME }));
+      }
+      const ctx = R(await (browser.newContext as (o: unknown) => Promise<unknown>)({ viewport: { width: 390, height: 844 }, locale: "th-TH" }));
+      const url = `http://127.0.0.1:${PROXY_PORT}`;
+      await (ctx.addCookies as (c: unknown) => Promise<void>)([{ name: "LOCALE", value: locale, url }, { name: f.cookieName, value: f.tok[tag], url }]);
+      return (await (ctx.newPage as () => Promise<unknown>)()) as PPage;
+    };
+    const browse = (p: PPage, path: string) => p.goto(`http://127.0.0.1:${PROXY_PORT}${path}`, { waitUntil: "networkidle" });
+    const formPath = (k: string, dep: string, d: string) => `/agent/${fx!.SA}/book/${fx!.dep[dep]}?p=${fx!.prod[k].id}&d=${d}`;
+    /** รอให้ใบสรุปราคาบนจอแสดงยอดส่งร้านตามที่คาด (ราคาสดคิดใหม่หลังเปลี่ยนจำนวนคน) */
+    const waitRemit = (p: PPage, txt: string) => p.waitForFunction(`[...document.querySelectorAll(".ln.tt .v")].some((e) => e.textContent.trim() === ${JSON.stringify(txt)})`, undefined, { timeout: 30_000 });
+    const lineVal = async (p: PPage, label: string) => String(await p.evaluate(`[...document.querySelectorAll(".ln")].find((e) => e.querySelector(".k")?.textContent.trim() === ${JSON.stringify(label)})?.querySelector(".v")?.textContent.trim() ?? ""`));
+    const money2 = (v: unknown) => formatBaht(num(v), { decimals: true });
+    const countB = async () => bookingsOf(fx!.acc.A);
+    /** รอผลของการกดยืนยัน: สำเร็จ (.stbox) — ผลล้มบนจอ ⇒ โยนพร้อมข้อความที่จอแสดง */
+    const waitDone = async (p: PPage) => {
+      await p.waitForSelector(".stbox h1, .note.dg, section.chg", { timeout: 60_000 });
+      const okd = await p.evaluate(`!!document.querySelector(".stbox h1")`);
+      if (!okd) throw new AssertFail(`จอแสดงผลล้ม: ${String(await p.evaluate(`[...document.querySelectorAll(".note.dg, section.chg, .errl")].map((e) => e.textContent).join(" | ")`)).slice(0, 200)}`);
+    };
+
+    await st("W-1", "[browser] จองครบวงบนจอ: เลือกผู้ใหญ่ 2 + เด็ก 1 (ประเภทจากบริการ) → ใบสรุปราคาบนจอ (เก็บลูกค้า/ส่งร้าน/ฉันได้/หลังจองเหลือ) = portalQuote → กรอกชื่อ → ดับเบิลคลิกยืนยัน ⇒ จองสำเร็จ 1 รายการ · ส่งร้าน = TripBooking.netToShop = Σ สมุด · ย้อนกลับ-ไปหน้าเดิมแล้วกดใหม่ ⇒ ผลเดิม ไม่จองซ้ำ", async () => {
+      const f = need();
+      const pax = [{ paxTypeId: PT.R.adult, qty: 2 }, { paxTypeId: PT.R.child, qty: 1 }];
+      const sq = await svc("portalQuote", "own", { departureId: f.dep.R6, pax }); ok(sq.ok === true, `portalQuote ${fmt(sq)}`);
+      const n = R(sq.numbers);
+      const p = await openPage("own");
+      try {
+        // เข้าทางจริง: หน้าที่ว่าง → แตะการ์ดรอบ (ประวัติของ router มีหน้าก่อนหน้าให้ย้อนกลับ)
+        await browse(p, `/agent/${f.SA}/book?p=${f.prod.R.id}&d=${f.dates.d6}`);
+        await p.evaluate(`document.querySelector('a.mcd[href*="${f.dep.R6}"]').click()`);
+        await p.waitForSelector(".ln.tt", { timeout: 30_000 });
+        await p.evaluate(`document.querySelectorAll(".stp")[0].querySelectorAll(".cnt button")[1].click()`);
+        await p.waitForTimeout(150);
+        await p.evaluate(`document.querySelectorAll(".stp")[1].querySelectorAll(".cnt button")[1].click()`);
+        await waitRemit(p, money2(n.remitToShopSatang));
+        eq([await lineVal(p, "เก็บจากลูกค้า"), await lineVal(p, "ส่งร้าน"), await lineVal(p, "ฉันได้"), await lineVal(p, "หลังจองเหลือ")],
+          [money2(n.collectFromCustomerSatang), money2(n.remitToShopSatang), money2(n.agentEarnsSatang), money2(n.creditLeftAfterSatang)], "ตัวเลขบนจอ = portalQuote");
+        await p.locator(".fld2 input").first().fill("Jonas Weber");
+        const before = await countB();
+        await p.locator(".bb .inbtn").first().dblclick();
+        await waitDone(p);
+        const code = String(await p.evaluate(`[...document.querySelectorAll(".ln")].find((e) => e.querySelector(".k")?.textContent.trim() === "รหัสการจอง")?.querySelector(".v")?.textContent.trim() ?? ""`));
+        ok(/จองสำเร็จ/.test(String(await p.evaluate("document.querySelector('.stbox h1').textContent"))) && code, `ผล ${code}`);
+        const row = (await q<Rec>(`SELECT id, "netToShopSatang" FROM "TripBooking" WHERE code = $1 AND "tenantId" = $2`, [code, f.tA]))[0];
+        const led = num((await q<{ s: number }>(`SELECT COALESCE(sum("amountSatang"),0)::bigint AS s FROM "AgentLedgerEntry" WHERE "bookingId" = $1`, [row?.id]))[0]?.s);
+        eq([num(row?.netToShopSatang), led, await lineVal(p, "ส่งร้าน")], [num(n.remitToShopSatang), num(n.remitToShopSatang), money2(n.remitToShopSatang)], "ส่งร้าน = ฐาน = สมุด = จอ");
+        eq(await countB(), before + 1, "ดับเบิลคลิกจองซ้ำ");
+        // ย้อนกลับแล้วกลับมาฟอร์มเดิม (router คืนหน้าเดิม = คีย์ฟอร์มเดิม) แล้วกดยืนยันอีกครั้งด้วยข้อมูลเดิม
+        await p.goBack({ waitUntil: "networkidle" }); await p.goForward({ waitUntil: "networkidle" });
+        await p.waitForSelector(".ln.tt", { timeout: 30_000 });
+        await p.evaluate(`document.querySelectorAll(".stp")[0].querySelectorAll(".cnt button")[1].click()`);
+        await p.waitForTimeout(150);
+        await p.evaluate(`document.querySelectorAll(".stp")[1].querySelectorAll(".cnt button")[1].click()`);
+        await waitRemit(p, money2(n.remitToShopSatang));
+        await p.locator(".fld2 input").first().fill("Jonas Weber");
+        await p.locator(".bb .inbtn").first().click();
+        await waitDone(p);
+        const again = String(await p.evaluate("document.body.innerText"));
+        ok(again.includes(code) && /ไม่ได้จองซ้ำ/.test(again), `กดใหม่หลังย้อนกลับต้องได้ผลเดิม: ${again.slice(0, 200)}`);
+        eq(await countB(), before + 1, "ย้อนกลับแล้วจองซ้ำ");
+      } finally { await p.close(); }
+    });
+    await st("W-2", "[browser] ราคาเปลี่ยนระหว่างกรอก: เปิดฟอร์ม (ใบสรุปราคาเดิม) → ร้านตั้งราคาใหม่ → กดยืนยัน ⇒ กล่อง 'ราคาเปลี่ยน' แสดงราคาใหม่ = portalQuote ใหม่ · ไม่มีการจอง → 'ยืนยันด้วยราคาใหม่' ⇒ สำเร็จ ยอดส่งร้าน = ราคาใหม่ · การจองเดียว", async () => {
+      const f = need();
+      const pax = adult(1, "P");
+      const p = await openPage("own");
+      try {
+        await browse(p, formPath("P", "P5", f.dates.d5));
+        const old = await svc("portalQuote", "own", { departureId: f.dep.P5, pax });
+        await waitRemit(p, money2(R(old.numbers).remitToShopSatang));
+        await ins("TripPrice", { id: rid("prd"), tenantId: f.tA, unitId: f.uA, productId: f.prod.P.id, optionId: null, paxTypeId: PT.P.adult, cabinTypeId: null, seasonId: null, departureId: f.dep.P5, currency: "THB", amountMinor: 320_000, weekdayMask: null, priority: 0 });
+        const nq = await svc("portalQuote", "own", { departureId: f.dep.P5, pax }); const nn = R(nq.numbers);
+        ok(nn.remitToShopSatang !== R(old.numbers).remitToShopSatang, "ราคาไม่เปลี่ยน");
+        await p.locator(".fld2 input").first().fill("Jonas Weber");
+        const before = await countB();
+        await p.locator(".bb .inbtn").first().click();
+        await p.waitForSelector("section.chg", { timeout: 60_000 });
+        eq(await countB(), before, "จองไปทั้งที่ราคาเปลี่ยน");
+        await waitRemit(p, money2(nn.remitToShopSatang));
+        eq(String(await p.evaluate(`document.querySelector(".bb .inbtn").textContent.trim()`)), "ยืนยันด้วยราคาใหม่", "ปุ่ม");
+        await p.locator(".bb .inbtn").first().click();
+        await p.waitForSelector(".stbox h1", { timeout: 60_000 });
+        eq(await lineVal(p, "ส่งร้าน"), money2(nn.remitToShopSatang), "ยอดส่งร้านของผล = ราคาใหม่");
+        eq(await countB(), before + 1, "การจองเดียว");
+      } finally { await p.close(); }
+    });
+    await st("W-3", "[browser] วงเงินไม่พอ: ร้านลดวงเงินจนเหลือ ฿1,000 → ใบสรุปราคาบนจอเตือน 'วงเงินไม่พอ' · กดยืนยัน ⇒ ข้อความวงเงินไม่พอ + ที่ยังถือ + ปุ่มปล่อยที่ · ไม่มีการจอง · กดปล่อยที่ ⇒ ไม่มีที่ค้าง", async () => {
+      const f = need();
+      const home = R(R(await svc("portalHome", "own", {})).money);
+      const lim = num(home.creditLimitSatang), left = num(home.creditLeftSatang);
+      await setAgencyA("agency.money.creditLimit", lim - left + 100_000);
+      const holds = async () => num((await q<{ n: number }>(`SELECT count(*)::int AS n FROM "TripHold" WHERE "agentAccountId" = $1 AND status = 'ACTIVE'`, [f.acc.A]))[0]?.n);
+      const p = await openPage("own");
+      try {
+        await browse(p, formPath("P", "P6", f.dates.d6));
+        await p.waitForSelector(".ln.tt", { timeout: 30_000 });
+        await p.waitForFunction(`document.body.innerText.includes("วงเงินไม่พอสำหรับการจองนี้")`, undefined, { timeout: 30_000 });
+        await p.locator(".fld2 input").first().fill("Jonas Weber");
+        const b0 = await countB(), h0 = await holds();
+        await p.locator(".bb .inbtn").first().click();
+        await p.waitForFunction(`document.body.innerText.includes("วงเงินไม่พอสำหรับการจองนี้ — ชำระยอดค้าง")`, undefined, { timeout: 60_000 });
+        ok(/ปล่อยที่แล้วเริ่มใหม่/.test(String(await p.evaluate("document.body.innerText"))), "ไม่มีปุ่มปล่อยที่");
+        eq([await countB(), await holds()], [b0, h0 + 1], "ไม่จอง · ที่ยังถือ");
+        await p.evaluate(`[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "ปล่อยที่แล้วเริ่มใหม่").click()`);
+        await p.waitForFunction(`!document.body.innerText.includes("ปล่อยที่แล้วเริ่มใหม่")`, undefined, { timeout: 60_000 });
+        eq(await holds(), h0, "ปล่อยที่");
+      } finally { await p.close(); await setAgencyA("agency.money.creditLimit", lim); }
+    });
+    await st("W-4", "[browser] ฝ่ายบัญชีบนจอ: ฟอร์มแสดงราคาได้ แต่ปุ่มยืนยันกดไม่ได้ + เหตุ · ไม่มีการจอง", async () => {
+      const f = need();
+      const p = await openPage("acct");
+      try {
+        await browse(p, formPath("R", "R5", f.dates.d5));
+        await p.waitForSelector(".ln.tt", { timeout: 30_000 });
+        ok(await p.locator(".bb .inbtn").first().isDisabled(), "ปุ่มกดได้");
+        const tx = String(await p.evaluate("document.body.innerText"));
+        ok(/บทบาทของคุณจองไม่ได้/.test(tx) && /บทบาทฝ่ายบัญชีดูราคาได้/.test(tx), "เหตุ");
+      } finally { await p.close(); }
+    });
+    // ตัวแปรถูกตั้งในฟังก์ชันซ้อน — TS แคบชนิดเป็น null ที่นี่ จึงอ่านผ่านชนิดเต็ม
+    const bw = browser as Rec | null, px = proxy as import("node:http").Server | null;
+    if (bw) await (bw.close as () => Promise<void>)().catch(() => undefined);
+    px?.close();
+
     exitCode = cks.some((c) => c.res === "FAIL") ? 1 : 0;
   } catch (e) {
     cks.push({ id: "FATAL", res: "FAIL", why: errMsg(e) }); console.log(`  ❌ [FATAL] ${errMsg(e)}`); exitCode = 1;
