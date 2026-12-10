@@ -421,19 +421,72 @@ export function agentLoginCodeMail(code: string): { subject: string; text: strin
 }
 
 const escHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-/** จดหมายคำเชิญของร้าน (ร่างของ A1.2a — แม่แบบจริง = A1.2b §5.6) · ลิงก์ต้องมาจาก origin แพลตฟอร์มคงที่ (ผู้เรียกสร้าง) */
+/**
+ * จดหมายคำเชิญของร้าน (ฉบับจริง A1.2b รอบ b · ไทย + อังกฤษ) · ลิงก์ต้องมาจาก origin แพลตฟอร์มคงที่ (ผู้เรียกสร้าง · กุญแจอยู่ใน fragment)
+ * ไม่ฝังชื่อแบรนด์/โดเมนแพลตฟอร์ม · บอกขั้นตอน (เข้าระบบด้วยรหัสจากอีเมล → กดตอบรับเอง) · เตือนว่าลิงก์มีกุญแจ ห้ามส่งต่อ
+ */
 export function agentShopInviteMail(shopName: string, url: string, expiresYmd: string): { subject: string; text: string; html: string } {
   const name = cleanAgencyText(shopName, 200) ?? "ร้านค้า";
-  const subject = `${name} เชิญคุณเป็นเอเจนซี่บน SHARK`;
-  const text = [`${name} เชิญบริษัทของคุณเป็นเอเจนซี่`, `เปิดลิงก์นี้เพื่อตอบรับ (ใช้ได้ถึง ${expiresYmd}): ${url}`, "ถ้าคุณไม่รู้จักร้านนี้ ไม่ต้องทำอะไร"].join("\n");
-  const html = `<p>${escHtml(name)} เชิญบริษัทของคุณเป็นเอเจนซี่</p><p><a href="${escHtml(url)}">ตอบรับคำเชิญ</a> (ใช้ได้ถึง ${escHtml(expiresYmd)})</p><p>ถ้าคุณไม่รู้จักร้านนี้ ไม่ต้องทำอะไร</p>`;
+  const subject = `${name} เชิญคุณเป็นเอเจนซี่ · ${name} invited you to be an agent`;
+  const text = [
+    `${name} เชิญเอเจนซี่ของคุณขายทัวร์ของร้านผ่านพอร์ทัลเอเจนซี่`,
+    `ตอบรับได้ที่ลิงก์นี้ (ใช้ได้ถึง ${expiresYmd} · ใช้ได้ครั้งเดียว):`,
+    url,
+    "1. เปิดลิงก์ แล้วเข้าระบบด้วยอีเมล — เราจะส่งรหัส 6 หลักให้ ไม่ต้องมีรหัสผ่าน (ใช้อีเมลนี้จะเร็วที่สุด)",
+    "2. กด \"ตอบรับคำเชิญ\" — ถ้ายังไม่มีบัญชีเอเจนซี่ สมัครได้ระหว่างทาง",
+    "ลิงก์นี้มีกุญแจเชิญของเอเจนซี่คุณ อย่าส่งต่อให้คนอื่น · ถ้าคุณไม่รู้จักร้านนี้ ไม่ต้องทำอะไร",
+    "",
+    `${name} invited your agency to sell its tours through the agency portal.`,
+    `Accept with this link (valid until ${expiresYmd}, once): ${url}`,
+    "1. Open the link and sign in with your email — we'll send a 6-digit code, no password needed (this email is fastest).",
+    "2. Press \"Accept invitation\" — if you don't have an agency account yet, you can create one on the way.",
+    "The link holds your invitation key — don't forward it. If you don't know this shop, you can ignore this email.",
+  ].join("\n");
+  const u = escHtml(url), n = escHtml(name), d = escHtml(expiresYmd);
+  const html = [
+    `<p>${n} เชิญเอเจนซี่ของคุณขายทัวร์ของร้านผ่านพอร์ทัลเอเจนซี่</p>`,
+    `<p><a href="${u}">ตอบรับคำเชิญ</a> (ใช้ได้ถึง ${d} · ใช้ได้ครั้งเดียว)</p>`,
+    `<ol><li>เปิดลิงก์ แล้วเข้าระบบด้วยอีเมล — เราจะส่งรหัส 6 หลักให้ ไม่ต้องมีรหัสผ่าน (ใช้อีเมลนี้จะเร็วที่สุด)</li><li>กด "ตอบรับคำเชิญ" — ถ้ายังไม่มีบัญชีเอเจนซี่ สมัครได้ระหว่างทาง</li></ol>`,
+    `<p>ลิงก์นี้มีกุญแจเชิญของเอเจนซี่คุณ อย่าส่งต่อให้คนอื่น · ถ้าคุณไม่รู้จักร้านนี้ ไม่ต้องทำอะไร</p>`,
+    `<hr>`,
+    `<p>${n} invited your agency to sell its tours through the agency portal.</p>`,
+    `<p><a href="${u}">Accept invitation</a> (valid until ${d}, once)</p>`,
+    `<ol><li>Open the link and sign in with your email — we'll send a 6-digit code, no password needed (this email is fastest).</li><li>Press "Accept invitation" — if you don't have an agency account yet, you can create one on the way.</li></ol>`,
+    `<p>The link holds your invitation key — don't forward it. If you don't know this shop, you can ignore this email.</p>`,
+  ].join("");
   return { subject, text, html };
 }
-/** จดหมายเชิญเพื่อนร่วมทีม (ร่างของ A1.2a) — ไม่มีชื่อผู้เชิญ/ชื่อเอเจนซี่ (ผู้รับเห็นหลังเข้าระบบเท่านั้น) */
+/**
+ * จดหมายเชิญเพื่อนร่วมทีม (ฉบับจริง A1.2b รอบ b · ไทย + อังกฤษ) — ไม่มีชื่อผู้เชิญ/ชื่อเอเจนซี่ (ผู้รับเห็นหลังเข้าระบบเท่านั้น) · ไม่ฝังชื่อแบรนด์แพลตฟอร์ม
+ * ต้องเข้าระบบด้วยอีเมลที่ได้รับเชิญ (กุญแจผูกอีเมล) · ใช้ได้ครั้งเดียว
+ */
 export function agentTeammateInviteMail(url: string): { subject: string; text: string; html: string } {
-  const subject = "คำเชิญเข้าทีมเอเจนซี่บน SHARK";
-  const text = ["มีผู้เชิญคุณเข้าทีมเอเจนซี่บน SHARK", `เปิดลิงก์นี้แล้วเข้าระบบด้วยอีเมลนี้เพื่อตอบรับ (ใช้ได้ ${Math.round(AGENT_AUTH_LIMITS.teammateInviteTtlMin / 60)} ชั่วโมง): ${url}`, "ถ้าคุณไม่ได้คาดว่าจะได้คำเชิญนี้ ไม่ต้องทำอะไร"].join("\n");
-  const html = `<p>มีผู้เชิญคุณเข้าทีมเอเจนซี่บน SHARK</p><p><a href="${escHtml(url)}">ตอบรับคำเชิญ</a> (เข้าระบบด้วยอีเมลนี้)</p><p>ถ้าคุณไม่ได้คาดว่าจะได้คำเชิญนี้ ไม่ต้องทำอะไร</p>`;
+  const hours = Math.round(AGENT_AUTH_LIMITS.teammateInviteTtlMin / 60);
+  const subject = "คำเชิญเข้าทีมเอเจนซี่ · Agency team invitation";
+  const text = [
+    "มีผู้เชิญคุณเข้าทีมเอเจนซี่ในพอร์ทัลเอเจนซี่",
+    `เข้าร่วมได้ที่ลิงก์นี้ (ใช้ได้ ${hours} ชั่วโมง · ใช้ได้ครั้งเดียว):`,
+    url,
+    "เปิดลิงก์ แล้วใส่อีเมลนี้ (ต้องเป็นอีเมลที่ได้รับคำเชิญ) — เราจะส่งรหัส 6 หลักให้ จากนั้นตั้งชื่อของคุณแล้วกด \"เข้าร่วมทีม\"",
+    "ลิงก์นี้มีกุญแจเชิญ อย่าส่งต่อให้คนอื่น · ถ้าคุณไม่ได้คาดว่าจะได้คำเชิญนี้ ไม่ต้องทำอะไร",
+    "",
+    "You've been invited to join an agency team on the agency portal.",
+    `Join with this link (valid ${hours} hours, once): ${url}`,
+    "Open the link and enter this email (it must be the invited email) — we'll send a 6-digit code, then set your name and press \"Join team\".",
+    "The link holds your invitation key — don't forward it. If you weren't expecting this, you can ignore this email.",
+  ].join("\n");
+  const u = escHtml(url);
+  const html = [
+    `<p>มีผู้เชิญคุณเข้าทีมเอเจนซี่ในพอร์ทัลเอเจนซี่</p>`,
+    `<p><a href="${u}">เข้าร่วมทีม</a> (ใช้ได้ ${hours} ชั่วโมง · ใช้ได้ครั้งเดียว)</p>`,
+    `<p>เปิดลิงก์ แล้วใส่อีเมลนี้ (ต้องเป็นอีเมลที่ได้รับคำเชิญ) — เราจะส่งรหัส 6 หลักให้ จากนั้นตั้งชื่อของคุณแล้วกด "เข้าร่วมทีม"</p>`,
+    `<p>ลิงก์นี้มีกุญแจเชิญ อย่าส่งต่อให้คนอื่น · ถ้าคุณไม่ได้คาดว่าจะได้คำเชิญนี้ ไม่ต้องทำอะไร</p>`,
+    `<hr>`,
+    `<p>You've been invited to join an agency team on the agency portal.</p>`,
+    `<p><a href="${u}">Join team</a> (valid ${hours} hours, once)</p>`,
+    `<p>Open the link and enter this email (it must be the invited email) — we'll send a 6-digit code, then set your name and press "Join team".</p>`,
+    `<p>The link holds your invitation key — don't forward it. If you weren't expecting this, you can ignore this email.</p>`,
+  ].join("");
   return { subject, text, html };
 }
 

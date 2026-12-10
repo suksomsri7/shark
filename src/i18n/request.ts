@@ -13,5 +13,7 @@ export default getRequestConfig(async () => {
   const pos = (await import(`../messages/${locale}/pos.json`)).default;
   // ── T1.1 screens ── TRIPS T1.1 ▸ messages/<locale>/trips.json under the "trips" namespace (ไทย + อังกฤษเท่านั้น) ◂
   const trips = (await import(`../messages/${locale}/trips.json`)).default;
-  return { locale, messages: { ...messages, pos, trips } };
+  // TRIPS A1.2b ▸ พอร์ทัลเอเจนซี่ (/agent/**) — messages/<locale>/agent.json ใต้ namespace "agent" ◂
+  const agent = (await import(`../messages/${locale}/agent.json`)).default;
+  return { locale, messages: { ...messages, pos, trips, agent } };
 });

@@ -10,25 +10,11 @@ import type { AgentLinkRowVM, AgentLinksVM } from "@/lib/modules/agency/links-vm
 import type { AgentLinkActionResult } from "@/lib/modules/agency/link-actions";
 import AgentLinksForm from "./AgentLinksForm";
 import AgentLinksResults from "./AgentLinksResults";
+import AgentsSubNav from "./AgentsSubNav"; // TRIPS A1.2b รอบ c ▸ แถบย่อยร่วม (บัญชีและสัญญาเปิดแล้ว) ◂
 import { AL_BTN, AL_BTN_DANGER, AL_BTN_PRIMARY, AL_CARD, AL_H2, AL_MONO, AL_SEG, AL_SEG_OFF, AL_SEG_ON, AL_SELECT, AL_SUB, AL_TD, AL_TH, AlError, AlNote, StatusPill, UrlText, useAlDates, useCopy, useDialogFocus, useScopeText } from "./AgentLinksParts";
 
 export type AgentLinkActions = { create: (input: unknown) => Promise<AgentLinkActionResult>; revoke: (input: unknown) => Promise<AgentLinkActionResult> } | null;
 export type AgentLinkCsv = (input: unknown) => Promise<{ ok: true; csv: string; filename: string } | { ok: false; code: string }>;
-
-function SubNav() {
-  const t = useTranslations("trips");
-  return (
-    <nav data-testid="trips-agent-links-subnav" aria-label={t("nav.agents")} className="flex min-w-0 flex-wrap items-center gap-2">
-      <span aria-current="page" className="inline-flex min-h-11 items-center rounded-full bg-[color:var(--color-ink)] px-4 text-sm font-bold text-[color:var(--color-surface)]">
-        {t("agentLinks.nav.links")}
-      </span>
-      <span aria-disabled="true" className="inline-flex min-h-11 items-center gap-2 rounded-full border border-[color:var(--color-line)] py-1 pl-4 pr-1.5 text-sm text-[color:var(--color-ink-soft)]">
-        {t("agentLinks.nav.accounts")}
-        <span className="inline-flex min-h-8 items-center rounded-full border border-[color:var(--color-line)] px-3 text-sm text-[color:var(--color-muted)]">{t("nav.soon")}</span>
-      </span>
-    </nav>
-  );
-}
 
 /** TRIPS A1.8b รอบแก้ ▸ มติรอบ 6 ข้อ 7: กล่องยืนยันเพิกถอน — กักโฟกัส · Esc/คลิกฉากหลังไม่ทำงานระหว่างส่ง · ปิดแล้วโฟกัสกลับปุ่มที่เปิด ◂ */
 function RevokeDialog({ busy, onClose, children }: { busy: boolean; onClose: () => void; children: ReactNode }) {
@@ -152,7 +138,7 @@ export default function AgentLinks({ vm, unitSlug, actions, csv }: { vm: AgentLi
 
   return (
     <div data-testid="trips-agent-links" data-can-manage={canManage ? "1" : "0"} className="flex min-w-0 flex-col gap-5">
-      <SubNav />
+      <AgentsSubNav unitSlug={unitSlug} active="links" />
       <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex min-w-0 flex-col gap-0.5">
           <h1 className="text-xl font-bold text-[color:var(--color-ink)]">{t("agentLinks.title")}</h1>
