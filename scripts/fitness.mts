@@ -19,6 +19,7 @@ import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
 import { join, dirname, resolve, relative } from "node:path";
 import { TESTID_RE, ANY_TESTID_RE, normId, globRe, tagAround, isInteractive, lineOf } from "./lib/crm-testid-scan.mjs";
 import { runPosFitness } from "./fitness-pos.mjs"; // POS P0.1 ▸ ด่าน F15.1–F15.4 ของ RUN POS ◂
+import { runAgentFitness } from "./fitness-agent.mjs"; // TRIPS A1.2b ▸ ด่าน F-AG1–F-AG10 ของพื้นที่เอเจนซี่ ◂
 
 const ROOT = resolve(import.meta.dirname, "..");
 
@@ -1639,6 +1640,9 @@ console.log("\n── F14: ทะเบียนปุ่ม CRM (ปุ่ม�
 
 // POS P0.1 ▸ F15 — ด่านของ RUN POS (แคตตาล็อกผู้เขียนเดียว · สัญญา createSale · ทะเบียนปุ่ม POS · ข้อความ pos.*) อยู่ใน scripts/fitness-pos.mts ◂
 runPosFitness(chk, ROOT);
+
+// TRIPS A1.2b ▸ F-AG — พื้นที่เอเจนซี่ (ด่าน Host/Origin ด้วยโครง · คุกกี้ที่เดียว · ไม่แคช) อยู่ใน scripts/fitness-agent.mts ◂
+runAgentFitness(chk, ROOT);
 
 // ─────────────────── สรุป ───────────────────
 const failed = checks.filter((c) => !c.ok);
