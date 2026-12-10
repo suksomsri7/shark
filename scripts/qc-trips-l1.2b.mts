@@ -380,6 +380,8 @@ try {
     by("C4").cabinTypeId = DRM;
   });
   const NW = await mkVessel("MV-NW", "MV เรือใหม่", "MV New Boat", { max: 16 });
+  // รอบแก้ b: ลบ→undo · ออกด้วยลิงก์ในแอป · ลากค้างข้ามจังหวะบันทึก · ทิ้งร่างขณะบันทึก
+  const UN = await mkDraft8("MV-UN", "MV ย้อนลบ"), NV = await mkDraft8("MV-NV", "MV ออกหน้า"), DG = await mkDraft8("MV-DG", "MV ลากค้าง"), DC = await mkDraft8("MV-DC", "MV ทิ้งร่าง");
   const revOf = async (versionId: string) => R((await q(`SELECT revision, "lastIdemKey" k FROM "VesselDeckPlanVersion" WHERE id = $1`, [versionId]))[0]);
   const untilRev = async (versionId: string, gt: number, ms = 25_000) => { const t0 = Date.now(); for (;;) { const r = Number((await revOf(versionId)).revision); if (r > gt) return r; if (Date.now() - t0 > ms) throw new AssertFail(`รอบันทึกอัตโนมัติเกิน ${ms} ms (revision ยัง ${r})`); await sleep(250); } };
   const layOf = async (versionId: string, code: string) => R(R((await q(`SELECT layout FROM "VesselCabin" WHERE "versionId" = $1 AND code = $2`, [versionId, code]))[0]).layout);
@@ -839,6 +841,78 @@ try {
       ok(Number(sc.sw) <= Number(sc.cw) + 1, `ตารางล้น ${fmt(sc)}`);
       ok(await w.locator(tid("trips-cabintype-retire")).first().isVisible(), "ปุ่มเลิกใช้เห็นที่ 1024");
     } finally { await w.context().close(); }
+  });
+
+  // ═══════════════ รอบแก้ b (ผู้ตรวจโค้ด: B1 · M1 · m1 · m4) ═══════════════
+  await st("B-18", "ลบเคบิน → บันทึกแล้ว → Ctrl+Z (MV-UN): ย้อนข้ามการลบที่บันทึกแล้วไม่ได้ (ปุ่มย้อนปิด + คำอธิบาย) · ไม่ติด \"บันทึกไม่สำเร็จ\" · แก้ต่อ (C7 ไปขวา 1) บันทึกได้ · โหลดใหม่ตรงกับฐาน", async () => {
+    skipNoBase();
+    const p = await page({ cookie: await sess("own") });
+    try {
+      await p.goto(`${BASE}${VP(S1)}/${UN.id}/plan`, { waitUntil: "networkidle" });
+      const r0 = Number((await revOf(UN.v2!)).revision);
+      await cab(p, "C8").click(); await p.click(tid("trips-builder-delete"));
+      const r1 = await untilRev(UN.v2!, r0); await builderSaved(p);
+      await p.keyboard.press("Control+z"); await sleep(2500);
+      const st0 = await p.locator(tid("trips-builder")).getAttribute("data-status");
+      ok(st0 !== "failed" && st0 !== "stale" && (await p.locator(tid("trips-builder-stale")).count()) === 0 && (await p.locator(tid("trips-builder-error")).count()) === 0, `สถานะหลัง Ctrl+Z: ${st0}`);
+      ok((await p.locator(tid("trips-builder-undo")).isDisabled()) && (await p.locator(tid("trips-builder-undo-cut")).count()) === 1, "ย้อนปิด + คำอธิบาย");
+      eq([Number((await revOf(UN.v2!)).revision), (await q(`SELECT 1 FROM "VesselCabin" WHERE "versionId" = $1 AND code = 'C8'`, [UN.v2!])).length], [r1, 0], "ฐานไม่เปลี่ยน · C8 ถูกลบ");
+      await cab(p, "C7").click(); await p.keyboard.press("ArrowRight");
+      await untilRev(UN.v2!, r1); await builderSaved(p);
+      eq(R(await layOf(UN.v2!, "C7")).x, 1, "แก้ต่อบันทึกได้");
+      await p.reload({ waitUntil: "networkidle" });
+      eq([await cab(p, "C7").getAttribute("data-x"), await p.locator(`${tid("trips-builder-cabin")}[data-cabin="C8"]`).count()], ["1", 0], "โหลดใหม่ตรง");
+    } finally { await p.context().close(); }
+  });
+  await st("B-19", "ออกจากหน้าด้วยเมนูข้างทันทีหลังแก้ (MV-NV): ลาก C8 แล้วคลิก \"หน้าหลัก\" ในเมนูข้างก่อนพ้นช่วงหน่วง ⇒ บันทึกก่อนออก · กลับมาที่ผัง งานอยู่ (C8 x=6)", async () => {
+    skipNoBase();
+    const p = await page({ cookie: await sess("own") });
+    try {
+      await p.goto(`${BASE}${VP(S1)}/${NV.id}/plan`, { waitUntil: "networkidle" });
+      const r0 = Number((await revOf(NV.v2!)).revision);
+      const home = p.getByRole("link", { name: "หน้าหลัก", exact: true }).first();
+      ok(await home.isVisible(), "เมนูข้างแสดงบนหน้านี้");
+      await dragCabin(p, "C8", 4, 0);
+      await home.click();
+      await p.waitForURL((u: URL) => !u.pathname.endsWith("/plan"), { timeout: 30_000 });
+      await untilRev(NV.v2!, r0, 5_000);
+      eq(R(await layOf(NV.v2!, "C8")).x, 6, "บันทึกก่อนออก");
+      await p.goto(`${BASE}${VP(S1)}/${NV.id}/plan`, { waitUntil: "networkidle" });
+      eq(await cab(p, "C8").getAttribute("data-x"), "6", "กลับมางานอยู่");
+    } finally { await p.context().close(); }
+  });
+  await st("B-20", "ลากเคบินใหม่ค้างข้ามจังหวะบันทึก (MV-DG): เพิ่มเคบินจากแถบซ้าย (C9 · ยังเป็นแถวชั่วคราว) แล้วจับลากค้างไว้จนบันทึกเสร็จ (แถวได้ id จริง) แล้วปล่อยไปขวา 2 ช่อง ⇒ วางได้ + บันทึก (ฐาน C9 x=6)", async () => {
+    skipNoBase();
+    const p = await page({ cookie: await sess("own") });
+    try {
+      await p.goto(`${BASE}${VP(S1)}/${DG.id}/plan`, { waitUntil: "networkidle" });
+      const r0 = Number((await revOf(DG.v2!)).revision);
+      await p.locator(tid("trips-builder-palette-cabin")).filter({ hasText: "STD" }).first().click();
+      await p.waitForSelector(`${tid("trips-builder-cabin")}[data-cabin="C9"]`);
+      eq(await cab(p, "C9").getAttribute("data-x"), "4", "C9 ช่องว่างแรก");
+      const b = R(await cab(p, "C9").boundingBox()); const cw = Number(await p.locator(tid("trips-builder-canvas")).getAttribute("data-cell-w"));
+      const x0 = Number(b.x) + 18, y0 = Number(b.y) + 18;
+      await p.mouse.move(x0, y0); await p.mouse.down(); await p.mouse.move(x0 + cw / 2, y0, { steps: 3 });
+      const r1 = await untilRev(DG.v2!, r0); // บันทึกการเพิ่ม C9 เสร็จระหว่างลากค้าง
+      await sleep(1200);
+      await p.mouse.move(x0 + 2 * cw, y0, { steps: 5 }); await p.mouse.up();
+      await untilRev(DG.v2!, r1); await builderSaved(p);
+      eq(R(await layOf(DG.v2!, "C9")).x, 6, "วางได้หลังได้ id จริง");
+    } finally { await p.context().close(); }
+  });
+  await st("B-21", "ทิ้งร่างขณะบันทึก (MV-DC): ลาก C8 แล้วกดทิ้งร่าง + ยืนยันระหว่างบันทึก ⇒ รอคำขอบันทึกให้จบแล้วทิ้งด้วย revision ล่าสุด ⇒ สำเร็จ (ไม่ STALE) · ฐานไม่มีร่าง · หน้าแสดง \"เปิดร่างใหม่\"", async () => {
+    skipNoBase();
+    const p = await page({ cookie: await sess("own") });
+    try {
+      await p.goto(`${BASE}${VP(S1)}/${DC.id}/plan`, { waitUntil: "networkidle" });
+      await dragCabin(p, "C8", 4, 0);
+      await p.click(tid("trips-deckplan-discard"));
+      await p.waitForSelector(`${tid("trips-builder")}[data-status="saving"]`, { timeout: 5_000 }).catch(() => undefined);
+      await p.click(tid("trips-deckplan-discard-confirm"));
+      await p.waitForSelector(tid("trips-deckplan-open-draft"), { timeout: 30_000 });
+      eq((await q(`SELECT 1 FROM "VesselDeckPlanVersion" WHERE "vesselId" = $1 AND status = 'DRAFT'`, [DC.id])).length, 0, "ไม่มีร่างแล้ว");
+      eq(await p.locator(tid("trips-vessel-error")).count(), 0, "ไม่มีข้อความผิด");
+    } finally { await p.context().close(); }
   });
 
   exit = cks.some((c) => !c.ok) ? 1 : 0;

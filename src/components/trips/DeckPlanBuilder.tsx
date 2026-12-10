@@ -19,6 +19,8 @@ import {
   docOf,
   fits,
   freeSpot,
+  idsOf,
+  snapValid,
   localBlocks,
   mapRef,
   moveDeck,
@@ -50,8 +52,10 @@ export type BuilderCtl = {
   flush: () => Promise<boolean>;
   revision: () => number;
   setRevision: (r: number) => void;
-  /** หยุดบันทึกอัตโนมัติ (ก่อนทิ้งร่าง) */
-  stop: () => void;
+  /** หยุดบันทึกอัตโนมัติ + รอคำขอที่ค้างให้จบ (ก่อนทิ้งร่าง · revision ล่าสุด) */
+  stop: () => Promise<void>;
+  /** ปลดการหยุดจาก stop() (ทิ้งร่างไม่สำเร็จ ⇒ แก้ต่อได้) */
+  resume: () => void;
 };
 
 const SAVE_DELAY = 1100;
@@ -71,6 +75,7 @@ export default function DeckPlanBuilder({
   onStatus,
   onPublish,
   toolbarRight,
+  paused = false,
 }: {
   unitSlug: string;
   page: DeckPlanPageVM;
@@ -82,6 +87,8 @@ export default function DeckPlanBuilder({
   onPublish: () => void;
   /** ปุ่มของหน้าผังที่วางท้ายแถบเครื่องมือ (ทิ้งร่าง) */
   toolbarRight?: ReactNode;
+  /** กล่องเผยแพร่เปิดอยู่ ⇒ ปิดแป้นลัด + บันทึกอัตโนมัติ */
+  paused?: boolean;
 }) {
   const t = useTranslations("trips.vessels.builder");
   const tv = useTranslations("trips.vessels");
@@ -102,7 +109,12 @@ export default function DeckPlanBuilder({
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inflight = useRef<Promise<void> | null>(null);
   const attempt = useRef<Attempt | null>(null);
-  const halted = useRef<"stale" | "stopped" | null>(null);
+  /** stale = มีคนบันทึกก่อน · reload = ผังบนเซิร์ฟเวอร์ไม่ตรงกับจอ (INVALID_INPUT / อ่านผังหลังบันทึกไม่ได้) ⇒ ต้องโหลดฉบับล่าสุด · stopped = หยุดถาวร/ระหว่างทิ้งร่าง */
+  const halted = useRef<"stale" | "reload" | "stopped" | null>(null);
+  const pausedRef = useRef(paused);
+  const leaving = useRef(false);
+  const [haltWhy, setHaltWhy] = useState<"stale" | "reload">("stale");
+  const [cut, setCut] = useState(false);
   const lastAt = useRef<number | null>(null);
   const [, setTick] = useState(0);
   const [status, setStatusS] = useState<SaveState>({ kind: "idle" });
@@ -129,34 +141,53 @@ export default function DeckPlanBuilder({
   const dirty = () => docKey(docRef.current) !== savedKey.current;
 
   // ═══════════════ บันทึก (คิวเดียว) ═══════════════
+  /** บันทึกสำเร็จ ⇒ อ่านผังใหม่ (ลองซ้ำ 1 ครั้ง) แล้วจับคู่แถวใหม่ + ตัดภาพ undo/redo ที่อ้างแถวซึ่งเซิร์ฟเวอร์ไม่มีแล้ว · อ่านไม่ได้ ⇒ false (ต้องโหลดฉบับล่าสุด · ห้ามส่ง tempId ซ้ำ) */
   const afterSaved = useCallback(
-    async (sent: Doc, revision: number) => {
+    async (sent: Doc, revision: number): Promise<boolean> => {
       rev.current = revision;
       attempt.current = null;
       setServerIssues([]);
       setFail(null);
-      const v = await loadDeckPlanAction(unitSlug, { vesselId, versionId }).catch(() => null);
-      if (v && !isFail(v)) {
-        const { ok: _ok, ...plain } = v;
-        void _ok;
-        const m = refMapOf(sent, plain);
-        const sentMapped = applyRefMap(sent, m);
-        docRef.current = applyRefMap(docRef.current, m);
-        past.current = past.current.map((s) => ({ ...s, doc: applyRefMap(s.doc, m) }));
-        future.current = future.current.map((s) => ({ ...s, doc: applyRefMap(s.doc, m) }));
-        setDoc(docRef.current);
-        setSel((s) => (s && s.kind === "cabin" ? { ...s, ref: mapRef(s.ref, m) ?? s.ref } : s));
-        setDeckRef((d) => mapRef(d, m));
-        savedKey.current = docKey(sentMapped);
-        setVm(plain);
-        onLive(plain);
-      } else savedKey.current = docKey(sent);
+      let v: Awaited<ReturnType<typeof loadDeckPlanAction>> | null = null;
+      for (let i = 0; i < 2 && (!v || isFail(v)); i++) v = await loadDeckPlanAction(unitSlug, { vesselId, versionId }).catch(() => null);
+      if (!v || isFail(v)) return false;
+      const { ok: _ok, ...plain } = v;
+      void _ok;
+      const m = refMapOf(sent, plain);
+      const sentMapped = applyRefMap(sent, m);
+      docRef.current = applyRefMap(docRef.current, m);
+      const ids = idsOf(plain);
+      const prune = (xs: Snap[]) => {
+        const mapped = xs.map((x) => ({ ...x, doc: applyRefMap(x.doc, m) }));
+        let k = -1;
+        mapped.forEach((x, i) => {
+          if (!snapValid(x.doc, ids)) k = i;
+        });
+        return { list: mapped.slice(k + 1), cut: k >= 0 };
+      };
+      const pp = prune(past.current);
+      const ff = prune(future.current);
+      past.current = pp.list;
+      future.current = ff.list;
+      if (pp.cut || ff.cut) setCut(true);
+      setDoc(docRef.current);
+      setSel((x) => (x && x.kind === "cabin" ? { ...x, ref: mapRef(x.ref, m) ?? x.ref } : x));
+      setDeckRef((d) => mapRef(d, m));
+      savedKey.current = docKey(sentMapped);
+      setVm(plain);
+      onLive(plain);
+      return true;
     },
     [unitSlug, vesselId, versionId, onLive],
   );
+  const haltReload = useCallback(() => {
+    halted.current = "reload";
+    setHaltWhy("reload");
+    setStaleList([...unsaved.current]);
+  }, []);
 
   const runSave = useCallback(async (): Promise<void> => {
-    if (halted.current || !editable) return;
+    if (halted.current || !editable || pausedRef.current) return;
     if (inflight.current) {
       await inflight.current;
       return runSave();
@@ -189,7 +220,14 @@ export default function DeckPlanBuilder({
         attempt.current = null;
         if (r.code === "STALE") {
           halted.current = "stale";
+          setHaltWhy("stale");
           setStaleList([...unsaved.current]);
+          setStatus({ kind: "stale" });
+          return;
+        }
+        if (r.code === "INVALID_INPUT") {
+          // ผังที่ส่งไม่ตรงกับร่างบนเซิร์ฟเวอร์ (แถว/กุญแจ) — ลองซ้ำไม่ช่วย ⇒ หยุด + โหลดฉบับล่าสุด
+          haltReload();
           setStatus({ kind: "stale" });
           return;
         }
@@ -206,8 +244,13 @@ export default function DeckPlanBuilder({
         } else setStatus({ kind: "failed" });
         return;
       }
-      await afterSaved(d, r.revision);
+      const synced = await afterSaved(d, r.revision);
       unsaved.current = retry ? unsaved.current : unsaved.current.slice(nLabels);
+      if (!synced) {
+        haltReload();
+        setStatus({ kind: "stale" });
+        return;
+      }
       lastAt.current = Date.now();
       setStatus({ kind: "saved", at: lastAt.current });
     })();
@@ -225,7 +268,7 @@ export default function DeckPlanBuilder({
   const schedule = useCallback(
     (ms = SAVE_DELAY) => {
       if (timer.current) clearTimeout(timer.current);
-      if (halted.current || !editable) return;
+      if (halted.current || !editable || pausedRef.current) return;
       timer.current = setTimeout(() => {
         timer.current = null;
         void runSave();
@@ -253,7 +296,8 @@ export default function DeckPlanBuilder({
     },
     [editable, schedule, setStatus],
   );
-  const undo = useCallback(() => {
+  const undo = useCallback(async () => {
+    if (inflight.current) await inflight.current; // ให้รู้ผลบันทึกก่อน (ภาพที่ใช้ไม่ได้แล้วถูกตัด)
     const s = past.current.pop();
     if (!s || halted.current === "stopped") return;
     future.current.push({ doc: docRef.current, label: s.label });
@@ -267,7 +311,8 @@ export default function DeckPlanBuilder({
       schedule();
     }
   }, [schedule, setStatus, t]);
-  const redo = useCallback(() => {
+  const redo = useCallback(async () => {
+    if (inflight.current) await inflight.current;
     const s = future.current.pop();
     if (!s || halted.current === "stopped") return;
     past.current.push({ doc: docRef.current, label: s.label });
@@ -300,31 +345,39 @@ export default function DeckPlanBuilder({
       setRevision: (r) => {
         rev.current = r;
       },
-      stop: () => {
+      stop: async () => {
         if (timer.current) clearTimeout(timer.current);
-        halted.current = "stopped";
+        timer.current = null;
+        if (!halted.current) halted.current = "stopped";
+        if (inflight.current) await inflight.current;
+      },
+      resume: () => {
+        if (halted.current !== "stopped") return;
+        halted.current = null;
+        if (dirty()) schedule(300);
       },
     };
     return () => {
       ctl.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ctl, editable, runSave]);
+  }, [ctl, editable, runSave, schedule]);
 
   // แป้นพิมพ์: undo/redo (ไม่แย่งช่องพิมพ์)
   useEffect(() => {
     if (!editable) return;
     const h = (e: KeyboardEvent) => {
+      if (pausedRef.current) return;
       const el = e.target as HTMLElement | null;
       if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
       if (!(e.ctrlKey || e.metaKey)) return;
       const k = e.key.toLowerCase();
       if (k === "z" && !e.shiftKey) {
         e.preventDefault();
-        undo();
+        void undo();
       } else if ((k === "z" && e.shiftKey) || k === "y") {
         e.preventDefault();
-        redo();
+        void redo();
       }
     };
     window.addEventListener("keydown", h);
@@ -335,7 +388,7 @@ export default function DeckPlanBuilder({
   useEffect(() => {
     if (!editable) return;
     const h = (e: BeforeUnloadEvent) => {
-      if (halted.current === "stopped") return;
+      if (halted.current === "stopped" || leaving.current) return;
       if (dirty() || inflight.current || attempt.current) {
         e.preventDefault();
         e.returnValue = "";
@@ -345,10 +398,65 @@ export default function DeckPlanBuilder({
     return () => window.removeEventListener("beforeunload", h);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editable]);
+  // ออกจากหน้าด้วยลิงก์ในแอป (next/link ไม่เกิด beforeunload): มีงานที่ส่งได้ ⇒ บันทึกก่อนแล้วค่อยไป · บันทึกไม่ได้ (ข้อผิด/ล้ม/หยุด) ⇒ ถามยืนยัน
+  const exitRef = useRef<(href: string) => Promise<void>>(async () => undefined);
+  exitRef.current = async (href: string) => {
+    const savable = !halted.current && !localBlocks(docRef.current).length && !serverIssues.length;
+    if (savable && (dirty() || inflight.current || attempt.current)) {
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = null;
+      setStatus({ kind: "saving" });
+      if (inflight.current) await inflight.current;
+      if (!halted.current && (dirty() || attempt.current)) await runSave();
+      if (inflight.current) await inflight.current;
+    }
+    const left = halted.current !== "stopped" && (dirty() || !!attempt.current);
+    if (left && !window.confirm(t("leaveConfirm"))) return;
+    leaving.current = true;
+    window.location.assign(href);
+  };
+  useEffect(() => {
+    if (!editable) return;
+    const h = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!a || (a.target && a.target !== "_self") || a.hasAttribute("download")) return;
+      const url = new URL(a.href, window.location.href);
+      if (url.origin !== window.location.origin || (url.pathname === window.location.pathname && url.search === window.location.search)) return;
+      const pending = halted.current !== "stopped" && (dirty() || !!inflight.current || !!attempt.current || !!timer.current);
+      if (!pending) return;
+      e.preventDefault();
+      e.stopPropagation();
+      void exitRef.current(url.href);
+    };
+    document.addEventListener("click", h, true);
+    return () => document.removeEventListener("click", h, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editable]);
+  useEffect(() => {
+    pausedRef.current = paused;
+    if (!paused && dirty() && !halted.current) schedule(300);
+    if (paused && timer.current) {
+      clearTimeout(timer.current);
+      timer.current = null;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paused]);
+  // หลุดจากหน้า (unmount) ขณะมีงานค้างที่ส่งได้ ⇒ ยิงบันทึกทันที (ไม่รอหน่วง · ไม่รอผล)
   useEffect(
     () => () => {
       if (timer.current) clearTimeout(timer.current);
+      timer.current = null;
+      if (!editable || halted.current || leaving.current) return;
+      const fire = () => {
+        const d = docRef.current;
+        if (halted.current || docKey(d) === savedKey.current || localBlocks(d).length) return;
+        void saveDraftAction(unitSlug, { versionId, expectedRevision: rev.current, idempotencyKey: newIdemKey("dpsave"), plan: payloadOf(d) }).catch(() => undefined);
+      };
+      if (inflight.current) void inflight.current.then(fire);
+      else fire();
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
 
@@ -363,6 +471,7 @@ export default function DeckPlanBuilder({
       if (isFail(r)) {
         if (r.code === "STALE") {
           halted.current = "stale";
+          setHaltWhy("stale");
           setStaleList([]);
           setStatus({ kind: "stale" });
         }
@@ -594,14 +703,14 @@ export default function DeckPlanBuilder({
   const publishLabel = isDraft && verNo ? tv("plan.publish", { v: verNo }) : null;
 
   const banner = staleList ? (
-    <div data-testid="trips-builder-stale" role="alert" className="flex min-w-0 flex-col gap-3 rounded-2xl border border-[color:var(--color-danger)] bg-[color:var(--color-surface)] px-5 py-4 md:flex-row md:items-start md:justify-between">
+    <div data-testid="trips-builder-stale" data-why={haltWhy} role="alert" className="flex min-w-0 flex-col gap-3 rounded-2xl border border-[color:var(--color-danger)] bg-[color:var(--color-surface)] px-5 py-4 md:flex-row md:items-start md:justify-between">
       <div className="flex min-w-0 items-start gap-2.5">
         <span className="mt-0.5 text-[color:var(--color-danger)]">
           <Icon name="warn" />
         </span>
         <div className="flex min-w-0 flex-col gap-1">
-          <b className="text-sm text-[color:var(--color-danger)]">{t("staleTitle")}</b>
-          <span className="text-[13px] text-[color:var(--color-ink-soft)]">{staleList.length ? t("staleBody") : t("staleBodyNone")}</span>
+          <b className="text-sm text-[color:var(--color-danger)]">{haltWhy === "reload" ? t("reloadTitle") : t("staleTitle")}</b>
+          <span className="text-[13px] text-[color:var(--color-ink-soft)]">{haltWhy === "reload" ? (staleList.length ? t("reloadBody") : t("reloadBodyNone")) : staleList.length ? t("staleBody") : t("staleBodyNone")}</span>
           {staleList.length ? (
             <ul data-testid="trips-builder-stale-list" className="list-disc pl-5 text-[13px] text-[color:var(--color-ink)]">
               {staleList.slice(0, 8).map((s, i) => (
@@ -739,6 +848,7 @@ export default function DeckPlanBuilder({
             commit(setLayout(docRef.current, ref, l), how === "resize" ? t("lResize", { what: c?.code ?? t("area") }) : t("lMove", { what: c?.code ?? t("area") }));
           }}
           onDelete={delSel}
+          keysOff={paused}
         />
       ) : (
         <p data-testid="trips-builder-nongrid" className="rounded-xl bg-[color:var(--color-surface)] px-4 py-6 text-center text-[13px] text-[color:var(--color-ink-soft)]">
@@ -760,12 +870,17 @@ export default function DeckPlanBuilder({
 
   const toolbar = live ? (
     <div className="flex flex-wrap items-center gap-2">
-      <button type="button" data-testid="trips-builder-undo" disabled={!past.current.length} onClick={undo} className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[color:var(--color-line)] px-3 text-[13px] disabled:text-[color:var(--color-muted)]" title="Ctrl+Z">
+      <button type="button" data-testid="trips-builder-undo" disabled={!past.current.length} onClick={() => void undo()} className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[color:var(--color-line)] px-3 text-[13px] disabled:text-[color:var(--color-muted)]" title="Ctrl+Z">
         ↶ {t("undo")}
       </button>
-      <button type="button" data-testid="trips-builder-redo" disabled={!future.current.length} onClick={redo} className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[color:var(--color-line)] px-3 text-[13px] disabled:text-[color:var(--color-muted)]" title="Ctrl+Shift+Z">
+      <button type="button" data-testid="trips-builder-redo" disabled={!future.current.length} onClick={() => void redo()} className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[color:var(--color-line)] px-3 text-[13px] disabled:text-[color:var(--color-muted)]" title="Ctrl+Shift+Z">
         ↷ {t("redo")}
       </button>
+      {cut ? (
+        <span data-testid="trips-builder-undo-cut" className="text-[12px] text-[color:var(--color-muted)]">
+          {t("undoCut")}
+        </span>
+      ) : null}
       {toolbarRight ? <span className="ml-auto">{toolbarRight}</span> : null}
     </div>
   ) : null;

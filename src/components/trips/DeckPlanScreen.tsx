@@ -4,7 +4,7 @@
 //   สถานะ: ดูได้อย่างเดียว (ไม่มีสิทธิ์) · แก้ได้แต่เผยแพร่ไม่ได้ · กำลังดูเวอร์ชันที่เผยแพร่ (ล็อก → ไปที่ร่าง) · เรือถูกเก็บ (นำกลับ/ทิ้งร่าง) · เผยแพร่สำเร็จ (แถบผล + ทำต่อ + toast)
 //   ทุกปุ่มตามสิทธิ์จาก VM (canEdit/canPublish ของ loadDeckPlanVM) · 390 = ดูอย่างเดียว (รายการเคบิน + ประวัติ)
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { discardDraftAction, openDraftAction } from "@/lib/modules/trips/liveaboard/deckplan-actions";
 import { setVesselStatusAction } from "@/lib/modules/trips/liveaboard/vessel-actions";
 import DeckPlanBuilder, { type BuilderCtl, type BuilderMode, type SaveState } from "./DeckPlanBuilder";
@@ -20,7 +20,8 @@ import { BTN, BTN_DANGER, BTN_PRIMARY, Crumbs, ErrBox, Icon, MobileNote, Note, V
 function SaveLine({ s }: { s: SaveState }) {
   const t = useTranslations("trips.vessels.builder");
   if (s.kind === "idle") return null;
-  const hm = s.at ? new Date(s.at).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit", hour12: false }) : "";
+  const loc = useLocale();
+  const hm = s.at ? new Date(s.at).toLocaleTimeString(loc === "en" ? "en-GB" : loc, { hour: "2-digit", minute: "2-digit", hour12: false }) : "";
   const red = s.kind === "blocked" || s.kind === "failed" || s.kind === "stale" || s.kind === "stopped";
   return (
     <span data-testid="trips-builder-save-state" data-state={s.kind} role="status" className={`text-[13px] ${red ? "font-bold text-[color:var(--color-danger)]" : "text-[color:var(--color-muted)]"}`}>
@@ -88,9 +89,11 @@ export default function DeckPlanScreen({ unitSlug, page }: { unitSlug: string; p
   };
   const discard = async () => {
     if (!draft) return;
-    ctl.current?.stop();
+    // รอคำขอบันทึกที่ค้างให้จบก่อน (revision ล่าสุด) · ทิ้งไม่สำเร็จ ⇒ ปลดการหยุด แก้ต่อได้
+    await ctl.current?.stop();
     const r = await a.run("discard", () => discardDraftAction(unitSlug, { versionId: draft.id, expectedRevision: ctl.current?.revision() ?? draft.revision }), { refresh: false });
-    if (!isFail(r)) {
+    if (isFail(r)) ctl.current?.resume();
+    else {
       setConfirmDiscard(false);
       setToast({ msg: t("plan.discarded", { v: draft.version }) });
       a.router.push(base);
@@ -289,6 +292,7 @@ export default function DeckPlanScreen({ unitSlug, page }: { unitSlug: string; p
       </div>
       <div className={V_EDIT}>
         <DeckPlanBuilder key={vm.version?.id ?? "none"} unitSlug={unitSlug} page={page} editable={editable} mode={mode} ctl={ctl} onLive={onLive} onStatus={onStatus} onPublish={() => void openPublish()}
+          paused={publishing}
           toolbarRight={
             editable && draft ? (
               <button type="button" data-testid="trips-deckplan-discard" className="inline-flex min-h-10 items-center rounded-lg border border-[color:var(--color-danger)] px-3 text-[13px] text-[color:var(--color-danger)]" disabled={a.busy !== null} onClick={() => setConfirmDiscard(true)}>

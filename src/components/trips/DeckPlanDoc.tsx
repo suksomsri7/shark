@@ -12,9 +12,9 @@ export type I18n = { th: string; en: string };
 export type Lay = { x: number; y: number; w: number; h: number };
 export type Area = { key: string; label: I18n; layout: Lay };
 export type CanvasMode = "GRID" | "LIST" | "IMAGE";
-export type DDeck = { ref: string; id?: string; name: I18n; canvas: { mode: CanvasMode; cols: number; rows: number }; areas: Area[]; backgroundFileId: string | null };
-export type DCabin = { ref: string; id?: string; cabinKey?: string; deck: string; code: string; cabinTypeId: string; bedType: BedType; sellPerBerth: boolean; sortOrder: number; layout: Lay };
-export type DBerth = { ref: string; id?: string; berthKey?: string; sortKey?: string; cabin: string; code: string; sortOrder: number; bedKind: BedKind; sellable: boolean };
+export type DDeck = { ref: string; uid: string; id?: string; name: I18n; canvas: { mode: CanvasMode; cols: number; rows: number }; areas: Area[]; backgroundFileId: string | null };
+export type DCabin = { ref: string; uid: string; id?: string; cabinKey?: string; deck: string; code: string; cabinTypeId: string; bedType: BedType; sellPerBerth: boolean; sortOrder: number; layout: Lay };
+export type DBerth = { ref: string; uid: string; id?: string; berthKey?: string; sortKey?: string; cabin: string; code: string; sortOrder: number; bedKind: BedKind; sellable: boolean };
 /** ดาดฟ้าเรียงตามลำดับในอาร์เรย์ (sortOrder = ตำแหน่ง) */
 export type Doc = { decks: DDeck[]; cabins: DCabin[]; berths: DBerth[] };
 
@@ -50,10 +50,10 @@ export function docOf(vm: Pick<DeckPlanVM, "decks" | "cabins" | "berths">): Doc 
       const c = isRec(d.canvas) ? d.canvas : {};
       const mode: CanvasMode = c.mode === "LIST" || c.mode === "IMAGE" ? c.mode : "GRID";
       const areas = Array.isArray(d.areas) ? d.areas.filter(isRec).map((a) => ({ key: String(a.key ?? newRef("a")), label: i18n(a.label, "—"), layout: lay(a.layout) })) : [];
-      return { ref: d.id, id: d.id, name: i18n(d.name, "—"), canvas: { mode, cols: int(c.cols, 12, 1), rows: int(c.rows, 2, 1) }, areas, backgroundFileId: d.backgroundFileId ?? null };
+      return { ref: d.id, uid: d.id, id: d.id, name: i18n(d.name, "—"), canvas: { mode, cols: int(c.cols, 12, 1), rows: int(c.rows, 2, 1) }, areas, backgroundFileId: d.backgroundFileId ?? null };
     }),
-    cabins: vm.cabins.map((c) => ({ ref: c.id, id: c.id, cabinKey: c.cabinKey, deck: c.deckId, code: c.code, cabinTypeId: c.cabinTypeId, bedType: asBed(c.bedType), sellPerBerth: c.sellPerBerth, sortOrder: c.sortOrder, layout: lay(c.layout) })),
-    berths: vm.berths.map((b) => ({ ref: b.id, id: b.id, berthKey: b.berthKey, sortKey: b.sortKey, cabin: b.cabinId, code: b.code, sortOrder: b.sortOrder, bedKind: asKind(b.bedKind), sellable: b.sellable })),
+    cabins: vm.cabins.map((c) => ({ ref: c.id, uid: c.id, id: c.id, cabinKey: c.cabinKey, deck: c.deckId, code: c.code, cabinTypeId: c.cabinTypeId, bedType: asBed(c.bedType), sellPerBerth: c.sellPerBerth, sortOrder: c.sortOrder, layout: lay(c.layout) })),
+    berths: vm.berths.map((b) => ({ ref: b.id, uid: b.id, id: b.id, berthKey: b.berthKey, sortKey: b.sortKey, cabin: b.cabinId, code: b.code, sortOrder: b.sortOrder, bedKind: asKind(b.bedKind), sellable: b.sellable })),
   };
 }
 
@@ -143,6 +143,14 @@ export function applyRefMap(doc: Doc, m: RefMap): Doc {
     }),
   };
 }
+/** id ของแถวทั้งหมดในผังล่าสุดของเซิร์ฟเวอร์ */
+export function idsOf(vm: Pick<DeckPlanVM, "decks" | "cabins" | "berths">): Set<string> {
+  return new Set([...vm.decks.map((d) => d.id), ...vm.cabins.map((c) => c.id), ...vm.berths.map((b) => b.id)]);
+}
+/** ภาพ undo/redo ใช้ได้เมื่อทุกแถวที่ถือ id ยังอยู่บนเซิร์ฟเวอร์ (แถวที่ลบและบันทึกไปแล้วเอากลับด้วย id เดิมไม่ได้ — INVALID_INPUT) */
+export function snapValid(doc: Doc, ids: ReadonlySet<string>): boolean {
+  return [...doc.decks, ...doc.cabins, ...doc.berths].every((r) => r.id === undefined || ids.has(r.id));
+}
 export const mapRef = (ref: string | null, m: RefMap) => (ref ? (m.get(ref)?.id ?? ref) : ref);
 
 // ═══════════════ ตำแหน่งบนตาราง ═══════════════
@@ -214,8 +222,8 @@ export function addCabin(doc: Doc, deckRef: string, cabinTypeId: string, at?: La
   const bed = from?.bedType ?? "TWIN_OR_DOUBLE";
   const src = from ? berthsOf(doc, from.ref) : null;
   const n = src ? src.length : 2;
-  const cabin: DCabin = { ref, deck: deckRef, code, cabinTypeId: from?.cabinTypeId ?? cabinTypeId, bedType: bed, sellPerBerth: from?.sellPerBerth ?? false, sortOrder: doc.cabins.filter((c) => c.deck === deckRef).length, layout: l };
-  const berths: DBerth[] = Array.from({ length: n }, (_, i) => ({ ref: newRef("b"), cabin: ref, code: src?.[i]?.code ?? String(i + 1), sortOrder: i, bedKind: src?.[i]?.bedKind ?? kindFor(bed, i), sellable: src?.[i]?.sellable ?? true }));
+  const cabin: DCabin = { ref, uid: ref, deck: deckRef, code, cabinTypeId: from?.cabinTypeId ?? cabinTypeId, bedType: bed, sellPerBerth: from?.sellPerBerth ?? false, sortOrder: doc.cabins.filter((c) => c.deck === deckRef).length, layout: l };
+  const berths: DBerth[] = Array.from({ length: n }, (_, i) => { const br = newRef("b"); return { ref: br, uid: br, cabin: ref, code: src?.[i]?.code ?? String(i + 1), sortOrder: i, bedKind: src?.[i]?.bedKind ?? kindFor(bed, i), sellable: src?.[i]?.sellable ?? true }; });
   return { doc: fitCanvas({ ...doc, cabins: [...doc.cabins, cabin], berths: [...doc.berths, ...berths] }, deckRef), ref };
 }
 export function removeCabin(doc: Doc, ref: string): Doc {
@@ -252,7 +260,8 @@ export function setBerthCount(doc: Doc, cabinRef: string, n: number): Doc {
   const add: DBerth[] = [];
   const all = [...bs];
   for (let i = bs.length; i < want; i++) {
-    const b: DBerth = { ref: newRef("b"), cabin: cabinRef, code: nextBerthCode(all), sortOrder: (all[all.length - 1]?.sortOrder ?? -1) + 1, bedKind: kindFor(c.bedType, i), sellable: true };
+    const r = newRef("b");
+    const b: DBerth = { ref: r, uid: r, cabin: cabinRef, code: nextBerthCode(all), sortOrder: (all[all.length - 1]?.sortOrder ?? -1) + 1, bedKind: kindFor(c.bedType, i), sellable: true };
     all.push(b);
     add.push(b);
   }
@@ -262,7 +271,8 @@ export function addBerth(doc: Doc, cabinRef: string, kind?: BedKind): Doc {
   const c = doc.cabins.find((x) => x.ref === cabinRef);
   if (!c) return doc;
   const bs = berthsOf(doc, cabinRef);
-  const b: DBerth = { ref: newRef("b"), cabin: cabinRef, code: nextBerthCode(bs), sortOrder: (bs[bs.length - 1]?.sortOrder ?? -1) + 1, bedKind: kind ?? kindFor(c.bedType, bs.length), sellable: true };
+  const r = newRef("b");
+  const b: DBerth = { ref: r, uid: r, cabin: cabinRef, code: nextBerthCode(bs), sortOrder: (bs[bs.length - 1]?.sortOrder ?? -1) + 1, bedKind: kind ?? kindFor(c.bedType, bs.length), sellable: true };
   return { ...doc, berths: [...doc.berths, b] };
 }
 export const patchBerth = (doc: Doc, ref: string, p: Partial<DBerth>): Doc => ({ ...doc, berths: doc.berths.map((b) => (b.ref === ref ? { ...b, ...p } : b)) });
@@ -278,7 +288,7 @@ export const setLayout = (doc: Doc, ref: string, l: Lay): Doc => {
 // ═══════════════ ดาดฟ้า/พื้นที่ ═══════════════
 export function addDeck(doc: Doc, name: I18n): { doc: Doc; ref: string } {
   const ref = newRef("d");
-  return { doc: { ...doc, decks: [...doc.decks, { ref, name, canvas: { mode: "GRID", cols: 12, rows: 2 }, areas: [], backgroundFileId: null }] }, ref };
+  return { doc: { ...doc, decks: [...doc.decks, { ref, uid: ref, name, canvas: { mode: "GRID", cols: 12, rows: 2 }, areas: [], backgroundFileId: null }] }, ref };
 }
 export const patchDeck = (doc: Doc, ref: string, p: Partial<DDeck>): Doc => ({ ...doc, decks: doc.decks.map((d) => (d.ref === ref ? { ...d, ...p } : d)) });
 /** ลบดาดฟ้าได้เมื่อไม่มีเคบิน (พื้นที่ถูกลบตามไปด้วย) */

@@ -17,6 +17,7 @@ const PAD_T = 14;
 const MIN_CELL = 36;
 const MAX_CELL = 96;
 
+/** ref = uid ของแถว (คงที่ตลอดอายุ แม้ tempId → id หลังบันทึก) */
 type Drag = { ref: string; kind: "cabin" | "area"; mode: "move" | "resize"; sx: number; sy: number; orig: Lay; cur: Lay; moved: boolean; pid: number };
 
 export default function DeckPlanCanvas({
@@ -32,6 +33,7 @@ export default function DeckPlanCanvas({
   onSelect,
   onLayout,
   onDelete,
+  keysOff = false,
 }: {
   doc: Doc;
   deck: DDeck;
@@ -45,6 +47,8 @@ export default function DeckPlanCanvas({
   onSelect: (s: Sel) => void;
   onLayout: (ref: string, kind: "cabin" | "area", l: Lay, how: "move" | "resize") => void;
   onDelete: (s: NonNullable<Sel>) => void;
+  /** กล่องเผยแพร่เปิด ⇒ ไม่รับแป้นลัด */
+  keysOff?: boolean;
 }) {
   const t = useTranslations("trips.vessels.builder");
   const tv = useTranslations("trips.vessels");
@@ -73,14 +77,17 @@ export default function DeckPlanCanvas({
   });
 
   const box = (l: Lay) => ({ left: PAD_L + l.x * cellW + 3, top: PAD_T + l.y * CELL_H + 3, width: l.w * cellW - 6, height: l.h * CELL_H - 6 });
-  const down = (e: PointerEvent<HTMLElement>, ref: string, kind: "cabin" | "area", orig: Lay, mode: "move" | "resize") => {
+  /** uid → ref ปัจจุบัน (แถวใหม่ได้ id จริงระหว่างลากค้างได้) */
+  const refOf = (uid: string, kind: "cabin" | "area") => (kind === "cabin" ? (doc.cabins.find((c) => c.uid === uid)?.ref ?? null) : uid);
+  const down = (e: PointerEvent<HTMLElement>, uid: string, kind: "cabin" | "area", orig: Lay, mode: "move" | "resize") => {
     e.stopPropagation();
+    const ref = refOf(uid, kind) ?? uid;
     if (!editable || e.button !== 0) {
       onSelect({ kind, ref });
       return;
     }
     e.currentTarget.setPointerCapture(e.pointerId);
-    setDrag({ ref, kind, mode, sx: e.clientX, sy: e.clientY, orig, cur: orig, moved: false, pid: e.pointerId });
+    setDrag({ ref: uid, kind, mode, sx: e.clientX, sy: e.clientY, orig, cur: orig, moved: false, pid: e.pointerId });
   };
   const move = (e: PointerEvent<HTMLElement>) => {
     if (!drag || e.pointerId !== drag.pid) return;
@@ -104,15 +111,18 @@ export default function DeckPlanCanvas({
     if (!drag || e.pointerId !== drag.pid) return;
     const d = drag;
     setDrag(null);
+    const ref = refOf(d.ref, d.kind);
+    if (!ref) return;
     if (!d.moved) {
-      onSelect({ kind: d.kind, ref: d.ref });
+      onSelect({ kind: d.kind, ref });
       return;
     }
     const same = d.cur.x === d.orig.x && d.cur.y === d.orig.y && d.cur.w === d.orig.w && d.cur.h === d.orig.h;
-    if (!same && fits(doc, deck.ref, d.cur, d.ref)) onLayout(d.ref, d.kind, d.cur, d.mode);
-    onSelect({ kind: d.kind, ref: d.ref });
+    if (!same && fits(doc, deck.ref, d.cur, ref)) onLayout(ref, d.kind, d.cur, d.mode);
+    onSelect({ kind: d.kind, ref });
   };
   const key = (e: KeyboardEvent<HTMLElement>, ref: string, kind: "cabin" | "area", l: Lay) => {
+    if (keysOff) return;
     if (e.key === "Escape") {
       onSelect(null);
       return;
@@ -138,7 +148,7 @@ export default function DeckPlanCanvas({
   };
 
   const cabins = doc.cabins.filter((c) => c.deck === deck.ref);
-  const dragOk = drag?.moved ? fits(doc, deck.ref, drag.cur, drag.ref) : true;
+  const dragOk = drag?.moved ? fits(doc, deck.ref, drag.cur, refOf(drag.ref, drag.kind) ?? drag.ref) : true;
   const cabinBody = (c: DCabin) => {
     const bs = berthsOf(doc, c.ref);
     const ty = types.get(c.cabinTypeId);
@@ -209,7 +219,9 @@ export default function DeckPlanCanvas({
           const isNew = newRefs.has(c.ref);
           const nums = badges.get(c.ref) ?? [];
           const bad = nums.length > 0;
-          const l = drag?.ref === c.ref && drag.moved ? drag.cur : c.layout;
+          const dragging = drag?.ref === c.uid;
+          const moving = dragging && !!drag?.moved;
+          const l = moving && drag ? drag.cur : c.layout;
           const tone = bad
             ? "border-[1.5px] border-[color:var(--color-danger)] bg-[color:var(--color-surface)] text-[color:var(--color-danger)]"
             : isNew
@@ -217,7 +229,7 @@ export default function DeckPlanCanvas({
               : "border border-[color:var(--color-ink)] bg-[color:var(--color-surface)] text-[color:var(--color-ink)]";
           return (
             <div
-              key={c.ref}
+              key={c.uid}
               role="button"
               tabIndex={0}
               data-testid="trips-builder-cabin"
@@ -231,13 +243,13 @@ export default function DeckPlanCanvas({
               data-issues={nums.join(",")}
               aria-pressed={on}
               aria-label={c.code}
-              onPointerDown={(e) => down(e, c.ref, "cabin", c.layout, "move")}
+              onPointerDown={(e) => down(e, c.uid, "cabin", c.layout, "move")}
               onPointerMove={move}
               onPointerUp={up}
               onPointerCancel={() => setDrag(null)}
               onKeyDown={(e) => key(e, c.ref, "cabin", c.layout)}
-              className={`absolute overflow-hidden rounded-lg px-2.5 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--color-accent)] ${tone} ${on ? "shadow-[0_0_0_2px_var(--color-accent)]" : ""} ${drag?.ref === c.ref && drag.moved ? (dragOk ? "opacity-90 shadow-lg" : "shadow-[0_0_0_2px_var(--color-danger)]") : ""} ${editable ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"}`}
-              style={{ ...box(l), zIndex: drag?.ref === c.ref ? 6 : 2 }}
+              className={`absolute overflow-hidden rounded-lg px-2.5 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--color-accent)] ${tone} ${on ? "shadow-[0_0_0_2px_var(--color-accent)]" : ""} ${moving ? (dragOk ? "opacity-90 shadow-lg" : "shadow-[0_0_0_2px_var(--color-danger)]") : ""} ${editable ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"}`}
+              style={{ ...box(l), zIndex: dragging ? 6 : 2 }}
             >
               {cabinBody(c)}
               {nums.length ? (
@@ -249,7 +261,7 @@ export default function DeckPlanCanvas({
                   ))}
                 </span>
               ) : null}
-              {editable && on ? <Handle onDown={(e) => down(e, c.ref, "cabin", c.layout, "resize")} onMove={move} onUp={up} label={t("resize")} /> : null}
+              {editable && on ? <Handle onDown={(e) => down(e, c.uid, "cabin", c.layout, "resize")} onMove={move} onUp={up} label={t("resize")} /> : null}
             </div>
           );
         })}

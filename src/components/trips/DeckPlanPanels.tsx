@@ -151,7 +151,7 @@ export function Sidebar({
             const n = doc.cabins.filter((c) => c.deck === d.ref).length;
             return (
               <button
-                key={d.ref}
+                key={d.uid}
                 type="button"
                 data-testid="trips-builder-deck"
                 data-deck={d.ref}
@@ -300,7 +300,7 @@ export function CabinPanel({
         {bs.length ? (
           <ul className="flex flex-col gap-2">
             {bs.map((b) => (
-              <li key={b.ref} data-testid="trips-builder-berth" data-code={b.code} className="flex min-w-0 flex-wrap items-center gap-2 rounded-xl border border-[color:var(--color-line)] px-2.5 py-1.5">
+              <li key={b.uid} data-testid="trips-builder-berth" data-code={b.code} className="flex min-w-0 flex-wrap items-center gap-2 rounded-xl border border-[color:var(--color-line)] px-2.5 py-1.5">
                 <b className="min-w-6 text-sm">{b.code}</b>
                 {editable ? (
                   <select aria-label={t("berthKind", { code: b.code })} data-testid="trips-builder-berth-kind" value={b.bedKind} onChange={(e) => onBerth(b.ref, { bedKind: e.target.value as BedKind })} className="min-h-9 min-w-0 flex-1 rounded-lg border border-[color:var(--color-line)] bg-[color:var(--color-surface)] px-2 text-[13px]">
@@ -734,7 +734,7 @@ export function ListMode({
                   const nums = badges.get(c.ref) ?? [];
                   return [
                     <tr
-                      key={c.ref}
+                      key={c.uid}
                       data-testid="trips-builder-list-row"
                       data-cabin={c.code}
                       aria-selected={on}
@@ -787,12 +787,12 @@ export function ListMode({
                       </td>
                     </tr>,
                     on ? (
-                      <tr key={`${c.ref}-b`} className="bg-[color:var(--color-accent-soft)] shadow-[inset_4px_0_0_var(--color-accent)]">
+                      <tr key={`${c.uid}-b`} className="bg-[color:var(--color-accent-soft)] shadow-[inset_4px_0_0_var(--color-accent)]">
                         <td colSpan={6} className="px-3 pb-3">
                           <span className="flex flex-wrap items-center gap-2">
                             <span className="text-[12px] text-[color:var(--color-muted)]">{t("berthsOf", { code: c.code })}</span>
                             {bs.map((b) => (
-                              <span key={b.ref} className="inline-flex items-center gap-2 rounded-xl border border-[color:var(--color-line)] bg-[color:var(--color-surface)] px-2.5 py-1 text-[13px]">
+                              <span key={b.uid} className="inline-flex items-center gap-2 rounded-xl border border-[color:var(--color-line)] bg-[color:var(--color-surface)] px-2.5 py-1 text-[13px]">
                                 <b>{b.code}</b> {tv(`berth.${b.bedKind}`)} · {b.sellable ? t("sellableOn") : t("sellableOff")}
                                 <Toggle on={b.sellable} disabled={!editable} onChange={(v) => onBerth(b.ref, { sellable: v })} label={t("sellable", { code: b.code })} />
                               </span>

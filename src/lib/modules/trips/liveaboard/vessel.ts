@@ -420,7 +420,7 @@ async function pinnedDeparturesOf(tx: Q, g: Gate, vesselId: string, statusOf: Ma
   const plans = new Map<string, PlanRows>();
   for (const id of new Set(picked.flatMap((x) => [x.dep.v, x.target ?? ""]).filter(Boolean))) plans.set(id, await readPlanRows(tx, g, id));
   return picked.map(({ dep, e, target }) => {
-    let stillImpacted = true;
+    let stillImpacted = true; // รอบแก้ b (m7): ไม่มีเวอร์ชันเป้าหมายของวันนั้น (target null) ⇒ ย้ายไม่ได้ = ยังกระทบ
     if (target && target !== dep.v) {
       const from = plans.get(dep.v);
       const to = plans.get(target);
@@ -428,7 +428,7 @@ async function pinnedDeparturesOf(tx: Q, g: Gate, vesselId: string, statusOf: Ma
         const imp = departureImpact({ rows: from, vesselOk: true, status: statusOf.get(dep.v) ?? "PUBLISHED" }, to, units.filter((u) => u.departureId === dep.id), dep);
         stillImpacted = imp.integrity !== null || imp.affected.length > 0;
       }
-    } else stillImpacted = false; // ทริปชี้ผังที่มีผลอยู่แล้ว (ไม่ต้องย้าย)
+    } else if (target) stillImpacted = false; // ทริปชี้ผังที่มีผลอยู่แล้ว (ไม่ต้องย้าย)
     const reason = e.reason === "IMPACT" || e.reason === "INTEGRITY" ? e.reason : "SHOP";
     return { departureId: dep.id, localDate: dep.localDate, startsAt: dep.startsAt, status: dep.status, versionId: e.versionId, fromVersionId: dep.v, reason, blockedUnitCount: e.blockedUnitIds.length, stillImpacted };
   });
@@ -775,10 +775,10 @@ export async function updateCabinType(ctx: VCtx, input: unknown): Promise<{ ok: 
       if (used.length) return vesselFail("CABIN_TYPE_IN_USE");
     }
     if (nextVessel !== cur.vesselId || nextCode !== cur.code) {
-      // mn-8: ประเภทเฉพาะเรือห้ามซ้ำรหัสกับประเภทใช้ร่วมของหน่วยด้วย (ไม่งั้นผังเห็นสองประเภทรหัสเดียวกัน)
+      // mn-8 + รอบแก้ b (M2): เงื่อนไขเดียวกับ createCabinType — เฉพาะเรือ ↔ ใช้ร่วม ห้ามรหัสซ้ำทั้งสองทาง (เปลี่ยนเป็นใช้ร่วมแล้วชนประเภทเฉพาะเรือใด ⇒ ซ้ำ) · ไม่นับแถวตัวเอง
       const dup = await tx.$queryRaw<{ id: string }[]>`
         SELECT "id" FROM "VesselCabinType" WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "code" = ${nextCode} AND "id" <> ${cur.id}
-          AND ("vesselId" IS NOT DISTINCT FROM ${nextVessel} OR (${nextVessel}::text IS NOT NULL AND "vesselId" IS NULL)) LIMIT 1`;
+          AND ("vesselId" IS NOT DISTINCT FROM ${nextVessel} OR "vesselId" IS NULL OR ${nextVessel}::text IS NULL) LIMIT 1`;
       if (dup.length) return vesselFail("DUPLICATE_CODE", `รหัสประเภท ${nextCode} ถูกใช้แล้ว`);
     }
     const sets: Prisma.Sql[] = [];

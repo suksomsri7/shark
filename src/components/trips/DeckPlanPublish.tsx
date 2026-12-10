@@ -158,7 +158,7 @@ export default function DeckPlanPublish({ unitSlug, page, onClose, onPublished, 
     if (isFail(r)) {
       if (r.code === "IMPACT_CHANGED" || r.code === "IMPACT_UNRESOLVED") {
         setReloaded(true);
-        await load(eff, pins);
+        await load(eff, r.code === "IMPACT_CHANGED" ? new Set() : pins); // มีการจองใหม่ ⇒ ล้างติ๊กตรึงทั้งหมด (บังคับดูใหม่)
       } else if (r.code === "REPOINT_TOO_MANY" && imp) setImp({ ...imp, tooMany: num(r.details?.total) || imp.after.departures });
       return;
     }
