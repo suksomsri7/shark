@@ -4,8 +4,8 @@
 import { agentRoute, agentRouteJson, clearAgentSession } from "@/lib/platform/agent-web";
 
 export const POST = agentRoute(async (req) => {
-  const body = await agentRouteJson(req);
-  if (!body) return Response.json({ ok: false, code: "VALIDATION" }, { status: 400 });
-  const r = await clearAgentSession(body.all === true ? "all" : "this");
+  const b = await agentRouteJson(req);
+  if (!b.ok) return Response.json({ ok: false, code: b.status === 413 ? "TOO_LARGE" : "VALIDATION" }, { status: b.status });
+  const r = await clearAgentSession(b.body.all === true ? "all" : "this");
   return r.ok ? Response.json({ ok: true }) : Response.json(r, { status: 401 });
 });

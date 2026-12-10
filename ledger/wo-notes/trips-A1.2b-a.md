@@ -34,3 +34,16 @@
 - ด่าน Origin ของ Next เองกับ `x-forwarded-host` บน Vercel (OQ28) · ค่า `APP_URL` ของ production (OQ237) — ตัวห่อ fail closed ถ้าค่าไม่เข้าเกณฑ์ S3 แต่ถ้าค่าเป็นโดเมนเก่าที่ https ถูกรูป จะทำงานบนโดเมนเก่า
 - `agentWebMeta` เชื่อหัว `x-real-ip`/`x-vercel-forwarded-for`/`x-forwarded-for` ตามลำดับใบ — นอก Vercel ลูกข่ายปลอมได้ (ถังต่อ IP อ่อน · พึ่งถังต่ออีเมล) · ถังต่อเครื่องเลี่ยงได้ด้วยการทิ้งคุกกี้ (หนี้ที่ผู้คุมรับแล้ว)
 - `resolveAgentSession` ในหน้า GET เลื่อน idle ในฐาน (พฤติกรรมบริการเดิม) — ไม่ใช่การเขียนจากชั้นเว็บ
+
+## รอบแก้เดียว r1 (10 ธ.ค. · ผู้ตรวจความปลอดภัย MERGE WITH DEBTS · ข้อสอบ r1 `48efedefa` — CK-6 แก้แล้วฝั่งข้อสอบ)
+1. `safeNext`: ถอด % ซ้ำจนนิ่ง (≤4 ชั้น · ลึกกว่านั้น ⇒ /agent) และตรวจทุกชั้น: อักขระควบคุม · `\` · `//` · dot-segment · pathname ที่ถอดแล้วชน `/agent/(login|logout)` (ตัวพิมพ์เล็กตรงตัว — `/agent/%4cOGIN` = slug LOGIN ผ่านได้ตามข้อสอบ NX-3)
+2. `requireAgent` (และ `requireAgentShop` ผ่านมัน) ตรวจ Host เองด้วย `pageHostGate()` ตัวเดียวกับ `agentPage`: ไม่พร้อม ⇒ โยน · host ผิด ⇒ 307 ไป `<origin>/agent` ก่อนอ่านคุกกี้
+3. fitness: **ทางที่เลือก = ไฟล์พิเศษเป็น "เปลือกคงที่" (F-AG11) ไม่ใช่ตัวห่อ `agentLayout`** — layout/template/not-found/default/error/loading/opengraph-image … ใต้ /agent ห้าม import agent-web/agent-auth · ห้าม requireAgent*/withAgentToken · ห้าม async/await · ห้าม cookies()/headers() ⇒ รอบ b ทำ layout ของพอร์ทัล (โครง/เมนูคงที่ + children · client component เรียก action ได้) โดยข้อมูลผู้ใช้อยู่ในหน้าที่ผ่าน agentPage · page.* ส่งออกได้แค่ default + metadata (F-AG6) · next/headers อยู่นอก allowlist ของ F-AG1 · ตัวควบคุม F-AG0 (`agentFitnessControl`) 9 ตัวอย่างผิด + ชุดดี
+4. F-AG1 = allowlist: ไฟล์ใต้ src/app/agent · platform/agent-web · platform/agent-auth · components/agent/** · next / next/* (ยกเว้น next/headers) · react · react-dom · next-intl(/*) · src/messages/** · src/i18n/**
+5. `agentRouteJson` อ่าน body แบบ stream นับไบต์ · เกิน 4 KB ⇒ cancel reader + 413 (ไม่พึ่ง content-length) · UTF-8 ผิด/JSON ผิด ⇒ 400 · route logout แปลผลเป็น 413/400
+6. `agentLogoutAllAction` เปลี่ยนเป็น `agentPublicAction`: ไม่มี session ที่ใช้ได้ ⇒ เพิกถอนใบของคุกกี้ (ถ้ามี) + ลบคุกกี้ค้าง แล้วตอบ `{ ok:false, code:"FORBIDDEN", reason:"SESSION" }` · มี session ⇒ ออกทุกเครื่องตามเดิม
+
+### หนี้ (ผู้คุมสั่งไม่แก้รอบนี้)
+- F-AG6/F-AG11 ใช้ regex ไม่ใช่ AST (เลี่ยงได้ด้วยรูปเขียนแปลก เช่น export หลายบรรทัด) — ควรย้ายเป็น TypeScript AST แบบ fitness-pos
+- `withAgentToken` ยัง export ให้ src/app/agent (รอบ b ผู้ตรวจดูเจาะจงว่าโทเค็นไม่หลุดจาก callback)
+- ถังจำกัดอัตราต่อเครื่องเลี่ยงได้ด้วยการทิ้งคุกกี้เครื่อง ⇒ พึ่งถังต่อ IP/ต่ออีเมล (ผูก OQ28)

@@ -1,7 +1,7 @@
 // fitness-agent.mts — ด่าน fitness ของพื้นที่เอเจนซี่ (F-AG1…F-AG10 · RUN TRIPS A1.2b รอบ a · SN-5)
 //
 // เรียกจาก `scripts/fitness.mts` (ท้ายไฟล์ ถัดจาก runPosFitness) ผ่าน `runAgentFitness(chk, ROOT)` · หรือรันเดี่ยว: `pnpm exec tsx scripts/fitness-agent.mts`
-//   F-AG1  src/app/agent/** ห้าม import @/lib/core/{session,rbac,db} · @/lib/modules/** · @prisma/client (รวม relative/import()/require ที่ชี้ไปที่เดียวกัน)
+//   F-AG1  src/app/agent/** import ได้เฉพาะ allowlist §4.3 (r1) — ห้าม next/headers · core/** · modules/** · @prisma/client และอื่นทั้งหมด (รวม relative/import()/require)
 //   F-AG2  นอก scripts/** มีเพียง src/app/agent/** · platform/agent-web.ts · platform/minute-jobs.ts ที่ import platform/agent-auth ·
 //          platform/agent-web import ได้จาก src/app/agent/** เท่านั้น · agent-web ห้าม import core/session (m4 · OC-6 แทน server-only)
 //   F-AG3  src/app/agent/** + agent-web.ts ห้าม `now:` / `deps:` (meta มาจาก agentWebMeta เท่านั้น · §2.4)
@@ -14,6 +14,8 @@
 //   F-AG8  src/app/agent/** + agent-web.ts ห้าม "use cache" · unstable_cache · cacheLife · cacheTag · export const dynamic|revalidate|fetchCache · generateStaticParams
 //   F-AG9  src/app/agent/** + src/components/agent/** ห้าม dangerouslySetInnerHTML · <Script · <script src · next/script (ยังไม่มี CSP · OQ-B3)
 //   F-AG10 โฟลเดอร์คงที่ใต้ src/app/agent/ ⊆ AGENT_RESERVED_SEGMENTS (อ่านจากข้อความ agent-web.ts · m12)
+//   F-AG11 (r1) ไฟล์พิเศษ layout/template/not-found/default/error/loading/opengraph-image … = เปลือกคงที่ (ไม่ import agent-web/agent-auth · ไม่มี requireAgent*/withAgentToken · ไม่มี async/await/cookies()/headers())
+//   F-AG6 (r1) page.* ส่งออกได้แค่ default (agentPage) + metadata · F-AG0 ตัวควบคุมของกฎ r1 (agentFitnessControl)
 //
 // 🔴 static ล้วน: อ่านไฟล์อย่างเดียว · ไม่ import `@/…` · agentFitnessCheck บริสุทธิ์ (รับรายการไฟล์ · คืนผล) — ข้อสอบป้อนตัวอย่างผิดได้
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
@@ -32,7 +34,7 @@ const APP_AGENT = "src/app/agent/";
 const COMP_AGENT = "src/components/agent/";
 
 export const AGENT_FIT_NAMES: Record<string, string> = {
-  "F-AG1": "src/app/agent/** ไม่ import core/{session,rbac,db} · modules/** · @prisma/client",
+  "F-AG1": "src/app/agent/** import ได้เฉพาะ allowlist (agent-web · agent-auth · components/agent · next/* ยกเว้น next/headers · react · next-intl · messages/i18n · ไฟล์ใต้ src/app/agent)",
   "F-AG2": "platform/agent-auth import ได้เฉพาะ src/app/agent/** · agent-web · minute-jobs · agent-web import ได้จาก src/app/agent/** เท่านั้น และไม่ import core/session",
   "F-AG3": "src/app/agent/** + agent-web.ts ไม่มี now: / deps: (meta จาก agentWebMeta เท่านั้น)",
   "F-AG4": "agency/agent-side import ได้จาก platform/agent-auth.ts เท่านั้น",
@@ -42,6 +44,8 @@ export const AGENT_FIT_NAMES: Record<string, string> = {
   "F-AG8": "src/app/agent/** + agent-web.ts ไม่แคช/ไม่สแตติก",
   "F-AG9": "src/app/agent/** + components/agent/** ไม่มี dangerouslySetInnerHTML / สคริปต์ภายนอก",
   "F-AG10": "โฟลเดอร์คงที่ใต้ src/app/agent/ อยู่ใน AGENT_RESERVED_SEGMENTS",
+  "F-AG11": "ไฟล์พิเศษ (layout/template/not-found/…) ใต้ /agent เป็นเปลือกคงที่ — ไม่มีเซสชัน/async/agent-web",
+  "F-AG0": "ตัวควบคุมของกฎ r1: ชุดดีเขียว · ตัวอย่างผิดแต่ละแบบทำให้ข้อเป้าหมายแดง",
 };
 
 // ─────────────────── helpers (บริสุทธิ์) ───────────────────
@@ -73,6 +77,18 @@ function reservedFrom(text: string | undefined): string[] | null {
   return [...m[1].matchAll(/["'`]([^"'`]+)["'`]/g)].map((x) => x[1]);
 }
 
+/** F-AG1 allowlist (path ที่ resolve แล้ว) */
+function agentImportAllowed(r: string): boolean {
+  if (r === "next/headers" || r.startsWith("next/headers/")) return false;
+  if (r.startsWith(APP_AGENT)) return true;
+  if (sameMod(r, "src/lib/platform/agent-web") || sameMod(r, "src/lib/platform/agent-auth")) return true;
+  if (r.startsWith(COMP_AGENT)) return true;
+  if (r.startsWith("src/messages/") || r.startsWith("src/i18n/")) return true;
+  return /^(next|react|react-dom|next-intl)(\/[\w./-]+)?$/.test(r);
+}
+/** ไฟล์พิเศษของ App Router ที่ไม่ผ่าน agentPage (r1 ข้อ 3ค) */
+const SPECIAL_RE = /^(layout|template|not-found|default|error|global-error|loading|forbidden|unauthorized|opengraph-image|twitter-image|icon|apple-icon|sitemap|robots|manifest)\.(tsx?|jsx?|mts|mjs)$/;
+
 // ─────────────────── ด่าน ───────────────────
 export function agentFitnessCheck(input: AgentFitFile[]): AgentFitRow[] {
   const files = input.map((f) => ({ path: norm(f.path), text: f.text })).filter((f) => isCode(f.path));
@@ -81,13 +97,12 @@ export function agentFitnessCheck(input: AgentFitFile[]): AgentFitRow[] {
   const appAgent = files.filter((f) => inAppAgent(f.path));
   const web = files.find((f) => f.path === WEB);
 
-  // F-AG1
+  // F-AG1 (r1: allowlist ตามใบ §4.3) — import ได้เฉพาะ: ไฟล์ใต้ src/app/agent/** · platform/agent-web · platform/agent-auth · components/agent/** ·
+  //   next / next/* (ยกเว้น next/headers — cookies()/headers() อยู่ใน agent-web ที่เดียว) · react · react-dom · next-intl(/*) · src/messages/** · src/i18n/**
   {
     const bad: string[] = [];
     for (const f of appAgent)
-      for (const r of importsOf(f))
-        if (/^src\/lib\/core\/(session|rbac|db)(\.tsx?)?$/.test(r) || r.startsWith("src/lib/modules/") || r === "src/lib/modules" || r === "@prisma/client" || r.startsWith("@prisma/client/"))
-          bad.push(`${f.path} → ${r}`);
+      for (const r of importsOf(f)) if (!agentImportAllowed(r)) bad.push(`${f.path} → ${r}`);
     add("F-AG1", bad);
   }
   // F-AG2
@@ -139,6 +154,11 @@ export function agentFitnessCheck(input: AgentFitFile[]): AgentFitRow[] {
       }
       const base = posix.basename(f.path);
       if (/^page\.(tsx?|jsx?)$/.test(base) && !/export\s+default\s+agentPage\(/.test(s)) bad.push(`${f.path}: page ไม่ใช่ agentPage`);
+      if (/^page\.(tsx?|jsx?)$/.test(base))
+        for (const m of s.matchAll(/^[ \t]*export\b[^\n]*/gm)) {
+          const line = m[0].trim();
+          if (!/^export\s+default\s+agentPage\(/.test(line) && !/^export\s+const\s+metadata\s*(?::[^=]+)?=/.test(line)) bad.push(`${f.path}: page ส่งออกได้แค่ default + metadata (${line.slice(0, 50)})`);
+        }
       if (/^route\.(tsx?|jsx?)$/.test(base)) {
         for (const m of s.matchAll(/^[ \t]*export\b[^\n]*/gm)) {
           const line = m[0].trim();
@@ -208,6 +228,22 @@ export function agentFitnessCheck(input: AgentFitFile[]): AgentFitRow[] {
     }
     add("F-AG10", bad);
   }
+  // F-AG11 (r1 ข้อ 3ค) — ไฟล์พิเศษ (layout/template/not-found/default/error/loading/opengraph-image …) ใต้ /agent เป็นเปลือกคงที่:
+  //   ไม่ import agent-web/agent-auth · ไม่เรียก requireAgent*/withAgentToken · ไม่มี async/await · ไม่อ่าน cookies()/headers()
+  //   (ข้อมูลของผู้ใช้อยู่ในหน้าที่ผ่าน agentPage เท่านั้น · layout ของพอร์ทัลรอบ b = โครง/เมนูคงที่ + children ได้)
+  {
+    const bad: string[] = [];
+    for (const f of appAgent) {
+      if (!SPECIAL_RE.test(posix.basename(f.path))) continue;
+      const s = strip(f.text);
+      const imps = importsOf(f);
+      if (imps.some((r) => sameMod(r, "src/lib/platform/agent-web") || sameMod(r, "src/lib/platform/agent-auth"))) bad.push(`${f.path}: import agent-web/agent-auth`);
+      if (/\b(requireAgent\w*|withAgentToken)\b/.test(s)) bad.push(`${f.path}: requireAgent*/withAgentToken`);
+      if (/\basync\b|\bawait\b/.test(s)) bad.push(`${f.path}: async/await`);
+      if (/\b(cookies|headers)\s*\(/.test(s)) bad.push(`${f.path}: cookies()/headers()`);
+    }
+    add("F-AG11", bad);
+  }
   return rows;
 }
 
@@ -239,6 +275,39 @@ export function runAgentFitness(chk: Chk, root: string): void {
     rows = Object.keys(AGENT_FIT_NAMES).map((id) => ({ id, ok: false, detail: `สแกนล้ม: ${e instanceof Error ? e.message : String(e)}` }));
   }
   for (const r of rows) chk(r.id, AGENT_FIT_NAMES[r.id] ?? r.id, r.ok, r.detail, "CRITICAL");
+  const c = agentFitnessControl();
+  chk("F-AG0", AGENT_FIT_NAMES["F-AG0"], c.length === 0, c.join(" · ") || "ครบ", "CRITICAL");
+}
+
+/** ตัวควบคุมของกฎที่เพิ่มรอบแก้ r1 (F-AG1 allowlist · next/headers · page exports · F-AG11) — คืนรายการที่ผิดคาด (ว่าง = ดี) */
+export function agentFitnessControl(): string[] {
+  const P = "src/app/agent";
+  const base: AgentFitFile[] = [
+    { path: WEB, text: `import { agentCookieName } from "@/lib/platform/agent-auth";\nexport const AGENT_RESERVED_SEGMENTS = ["join", "login", "logout", "me"];\n` },
+    { path: `${P}/actions.ts`, text: `"use server";\nimport { agentAction } from "@/lib/platform/agent-web";\nexport const a = agentAction(async () => ({ ok: true }));\n` },
+    { path: `${P}/login/page.tsx`, text: `import type { Metadata } from "next";\nimport { useTranslations } from "next-intl";\nimport { agentPage } from "@/lib/platform/agent-web";\nimport { Shell } from "./shell";\nimport { Badge } from "@/components/agent/Badge";\nexport const metadata: Metadata = {};\nexport default agentPage(async () => <Shell />, { public: true });\n` },
+    { path: `${P}/login/shell.tsx`, text: `"use client";\nimport { useState } from "react";\nimport { a } from "../actions";\nexport function Shell() { return null; }\n` },
+    { path: `${P}/layout.tsx`, text: `import Link from "next/link";\nexport default function L({ children }: { children: React.ReactNode }) { return <div><Link href="/agent">x</Link>{children}</div>; }\n` },
+  ];
+  const mutants: [string, string, AgentFitFile][] = [
+    ["F-AG1", "page import next/headers", { path: `${P}/me/page.tsx`, text: `import { cookies } from "next/headers";\nimport { agentPage } from "@/lib/platform/agent-web";\nexport default agentPage(async () => null);\n` }],
+    ["F-AG1", "page import @/lib/platform/billing (นอก allowlist)", { path: `${P}/me/page.tsx`, text: `import { x } from "@/lib/platform/billing";\nimport { agentPage } from "@/lib/platform/agent-web";\nexport default agentPage(async () => null);\n` }],
+    ["F-AG1", "client import @/lib/env", { path: `${P}/login/shell.tsx`, text: `"use client";\nimport { env } from "@/lib/env";\nexport function Shell() { return null; }\n` }],
+    ["F-AG6", "page export generateMetadata", { path: `${P}/me/page.tsx`, text: `import { agentPage } from "@/lib/platform/agent-web";\nexport async function generateMetadata() { return {}; }\nexport default agentPage(async () => null);\n` }],
+    ["F-AG6", "page export อื่น", { path: `${P}/me/page.tsx`, text: `import { agentPage } from "@/lib/platform/agent-web";\nexport const viewport = {};\nexport default agentPage(async () => null);\n` }],
+    ["F-AG11", "layout เรียก requireAgent", { path: `${P}/layout.tsx`, text: `import { requireAgent } from "@/lib/platform/agent-web";\nexport default function L({ children }: { children: React.ReactNode }) { void requireAgent; return children; }\n` }],
+    ["F-AG11", "layout async", { path: `${P}/layout.tsx`, text: `export default async function L({ children }: { children: React.ReactNode }) { await Promise.resolve(); return children; }\n` }],
+    ["F-AG11", "not-found import agent-auth", { path: `${P}/not-found.tsx`, text: `import { agentScope } from "@/lib/platform/agent-auth";\nexport default function N() { void agentScope; return null; }\n` }],
+    ["F-AG11", "template อ่าน headers()", { path: `${P}/me/template.tsx`, text: `import { x } from "./x";\nexport default function T({ children }: { children: React.ReactNode }) { void headers(); return children; }\n` }],
+  ];
+  const out: string[] = [];
+  const good = agentFitnessCheck(base).filter((r) => !r.ok);
+  if (good.length) out.push(`ชุดดีแดง: ${good.map((r) => `${r.id} ${r.detail}`).join(" · ")}`);
+  for (const [id, name, f] of mutants) {
+    const files = [...base.filter((b) => b.path !== f.path), f];
+    if (agentFitnessCheck(files).find((r) => r.id === id)?.ok !== false) out.push(`ไม่จับ ${id}: ${name}`);
+  }
+  return out;
 }
 
 // รันเดี่ยว

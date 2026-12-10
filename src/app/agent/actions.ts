@@ -55,8 +55,12 @@ export const agentLogoutAction = agentPublicAction(async () => {
   return { ok: true as const };
 });
 
-/** ออกจากระบบทุกเครื่องของผู้ใช้ + ลบคุกกี้ */
-export const agentLogoutAllAction = agentAction(async () => {
+/** ออกจากระบบทุกเครื่องของผู้ใช้ + ลบคุกกี้ · session ตายแล้ว ⇒ เพิกถอนใบของคุกกี้ (ถ้ามี) + ลบคุกกี้ค้าง แล้วตอบ FORBIDDEN SESSION (r1 ข้อ 6) */
+export const agentLogoutAllAction = agentPublicAction(async ({ req }) => {
+  if (!req) {
+    await clearAgentSession("this");
+    return { ok: false as const, code: "FORBIDDEN" as const, reason: "SESSION" };
+  }
   const r = await clearAgentSession("all");
   return r.ok ? { ok: true as const } : r;
 });

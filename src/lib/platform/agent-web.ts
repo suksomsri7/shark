@@ -141,16 +141,25 @@ export function safeNext(raw: unknown): string {
   }
   if (u.origin !== origin) return FALLBACK;
   const out = `${u.pathname}${u.search}`;
-  let decoded: string;
-  try {
-    decoded = decodeURIComponent(out);
-  } catch {
-    return FALLBACK;
+  if (out.length > NEXT_MAX || !/^\/agent(\/|$)/.test(u.pathname)) return FALLBACK;
+  // ถอด % ซ้ำจนนิ่ง (กัน %25 ซ้อน) แล้วตรวจทุกชั้น: อักขระควบคุม · "\" · "//" · dot-segment · กลับไป login/logout (r1 · NX-3)
+  let layer = out;
+  let path = u.pathname;
+  for (let i = 0; i < 4; i++) {
+    if (BAD_CHARS.test(layer) || layer.includes("//") || /(^|\/)\.\.?(\/|\?|$)/.test(path)) return FALLBACK;
+    if (/^\/agent\/(login|logout)(\/|\?|$)/.test(path) || !/^\/agent(\/|\?|$)/.test(path)) return FALLBACK;
+    let next: string, nextPath: string;
+    try {
+      next = decodeURIComponent(layer);
+      nextPath = decodeURIComponent(path);
+    } catch {
+      return FALLBACK;
+    }
+    if (next === layer && nextPath === path) break;
+    if (i === 3) return FALLBACK; // ซ้อนลึกเกิน ⇒ ไม่เสี่ยง
+    layer = next;
+    path = nextPath;
   }
-  if (BAD_CHARS.test(decoded) || decoded.includes("//") || out.length > NEXT_MAX) return FALLBACK;
-  const p = u.pathname;
-  if (!/^\/agent(\/|$)/.test(p)) return FALLBACK;
-  if (/^\/agent\/(login|logout)(\/|$)/.test(p)) return FALLBACK;
   return out;
 }
 
@@ -194,8 +203,15 @@ async function loadReq(): Promise<AgentReq | null> {
   return new AgentReq(token, { displayName: s.displayName, role: s.role, identity: { publicCode: s.identity.publicCode, displayName: s.identity.displayName } });
 }
 
+/** ด่าน Host ของหน้า (ซ้ำกับ agentPage โดยตั้งใจ — r1 ข้อ 2): ไม่พร้อม ⇒ โยน (OC-2) · host ผิด ⇒ 307 ไป <origin>/agent ก่อนอ่านคุกกี้ (OC-3) */
+async function pageHostGate(): Promise<void> {
+  const origin = agentPlatformOrigin();
+  if (!origin) throw new Error("AGENT_PLATFORM_UNAVAILABLE");
+  if (!(await hostMatches(origin))) redirect(`${origin}/agent`);
+}
 /** ต้องมีเซสชัน — ไม่มี/ไม่ผ่าน ⇒ redirect /agent/login (307 ในหน้า) · ไม่ตั้ง/ลบคุกกี้ (หน้า GET ทำไม่ได้) */
 export async function requireAgent(opts?: { next?: string }): Promise<AgentReq> {
+  await pageHostGate();
   const req = await loadReq();
   if (!req) {
     const n = opts?.next === undefined ? "/agent" : safeNext(opts.next);
@@ -274,9 +290,7 @@ export function agentPage(fn: (a: PageArgs<AgentReq>) => ReactNode | Promise<Rea
   // ไม่ public ⇒ req ไม่เคยเป็น null (requireAgent redirect ก่อน) · public ⇒ ลายเซ็นที่สองรับ null อยู่แล้ว
   const render = fn as (a: PageArgs<AgentReq | null>) => ReactNode | Promise<ReactNode>;
   return async function AgentPage(props: PageProps): Promise<ReactNode> {
-    const origin = agentPlatformOrigin();
-    if (!origin) throw new Error("AGENT_PLATFORM_UNAVAILABLE");
-    if (!(await hostMatches(origin))) redirect(`${origin}/agent`);
+    await pageHostGate();
     const req = isPublic ? await loadReq() : await requireAgent();
     return render({ req, params: props.params, searchParams: props.searchParams });
   };
@@ -338,14 +352,35 @@ export function agentRoute(fn: (req: Request, ctx: { agent: AgentReq | null; met
   };
 }
 
-/** อ่าน body JSON ของ route (≤ 4 KB) — ผิดรูป/ใหญ่เกิน ⇒ null */
-export async function agentRouteJson(req: Request): Promise<Record<string, unknown> | null> {
+/**
+ * อ่าน body JSON ของ route แบบ stream (r1 ข้อ 5): เกิน 4 KB ⇒ หยุดอ่านทันที + { status: 413 } (ไม่พึ่ง content-length · chunked ก็หยุด) ·
+ * ผิดรูป/ไม่ใช่ object ⇒ { status: 400 } · body ว่าง ⇒ {}
+ */
+export async function agentRouteJson(req: Request): Promise<{ ok: true; body: Record<string, unknown> } | { ok: false; status: 400 | 413 }> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  if (req.body) {
+    const reader = req.body.getReader();
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > ROUTE_BODY_MAX) {
+          await reader.cancel().catch(() => undefined);
+          return { ok: false, status: 413 };
+        }
+        chunks.push(value);
+      }
+    } catch {
+      return { ok: false, status: 400 };
+    }
+  }
   try {
-    const text = await req.text();
-    if (text.length > ROUTE_BODY_MAX) return null;
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks.map((c) => Buffer.from(c))));
     const v: unknown = text.trim() === "" ? {} : JSON.parse(text);
-    return v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+    return v !== null && typeof v === "object" && !Array.isArray(v) ? { ok: true, body: v as Record<string, unknown> } : { ok: false, status: 400 };
   } catch {
-    return null;
+    return { ok: false, status: 400 };
   }
 }
