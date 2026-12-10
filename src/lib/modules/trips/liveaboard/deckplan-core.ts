@@ -712,14 +712,33 @@ export function effectiveVersionOf(pubs: readonly { id: string; eff: string | nu
 }
 
 /** รายการตรึงใน impactReport ของเวอร์ชัน (อ่านแบบทน — report ของ a1 ไม่มีรายรอบ) */
-export function pinnedEntriesOf(report: unknown): { departureId: string; reason: string | null; blockedUnitIds: string[] }[] {
+export type PinnedEntry = { departureId: string; fromVersionId: string | null; reason: string | null; blockedUnitIds: string[] };
+/** รอบแก้เดียว MINOR-2: คืน fromVersionId (ผังที่รอบถูกตรึงไว้) — blockedUnitIds มีความหมายเฉพาะเมื่อรอบยังชี้ผังนั้น */
+export function pinnedEntriesOf(report: unknown): PinnedEntry[] {
   const deps = typeof report === "object" && report !== null && Array.isArray((report as { departures?: unknown }).departures) ? (report as { departures: unknown[] }).departures : [];
-  const out: { departureId: string; reason: string | null; blockedUnitIds: string[] }[] = [];
+  const out: PinnedEntry[] = [];
   for (const d of deps) {
     if (typeof d !== "object" || d === null) continue;
     const o = d as Record<string, unknown>;
     if (o.action !== "PIN" || typeof o.departureId !== "string") continue;
-    out.push({ departureId: o.departureId, reason: typeof o.reason === "string" ? o.reason : null, blockedUnitIds: Array.isArray(o.blockedUnitIds) ? o.blockedUnitIds.filter((x): x is string => typeof x === "string") : [] });
+    out.push({ departureId: o.departureId, fromVersionId: typeof o.fromVersionId === "string" ? o.fromVersionId : null, reason: typeof o.reason === "string" ? o.reason : null, blockedUnitIds: Array.isArray(o.blockedUnitIds) ? o.blockedUnitIds.filter((x): x is string => typeof x === "string") : [] });
+  }
+  return out;
+}
+
+/**
+ * รอบแก้เดียว MINOR-3: id แถว (ทุกสถานะ) บน "เตียงที่กระทบ" เมื่อย้ายจาก from ไป to — เกณฑ์เดียวกับ departureImpact/pinBlockIds
+ * (เตียง REMOVED/STRUCT_CHANGED หรืออยู่ในเคบินที่มีแถว diff ≠ UNCHANGED) · ใช้ตัดชุดเปิดคืนของ retireVersion
+ */
+export function impactedUnitIds(from: CorePlanRows, to: CorePlanRows, units: readonly ImpactUnit[]): Set<string> {
+  const x = diffCtx(from, to);
+  const out = new Set<string>();
+  for (const u of units) {
+    const b = x.fromBerth.get(u.berthId);
+    if (!b) continue;
+    const cab = x.fromCabin.get(b.cabinId);
+    const kind = x.diff.get(b.berthKey)?.kind ?? "UNCHANGED";
+    if (kind === "REMOVED" || kind === "STRUCT_CHANGED" || (cab ? x.changedCabins.has(cab.cabinKey) : false)) out.add(u.id);
   }
   return out;
 }

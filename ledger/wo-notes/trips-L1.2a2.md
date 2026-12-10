@@ -41,3 +41,19 @@
 
 ## ผลตรวจเอง (10 ธ.ค. · log `/root/trips-runs/l12a2/builder-*.log`)
 a2 76/78 (แดง R-7 X-2 = ข้อสอบ · ดูข้างบน · SKIP 0 · V-1 774 ms · 35 คำสั่ง) · l1.2a1 124/126 (P-8 PB-3 = ข้อสอบคาด REPOINT_NOT_READY) · l1.1 104/104 · t0.4 107/107 · t1.6 125/125 · t1.6b 91/91 · t0.3 116/116 · a1.1 125/125 · fitness 61/61 · typecheck 0
+
+## รอบแก้เดียว (มติผู้คุม หลังผู้ตรวจโค้ดอิสระ = MERGE WITH DEBTS · ข้อสอบ r2 5f93a99ad)
+1. **MINOR-1 ล็อกชุดรอบ**: `lockDepartureSet` ล็อก 1a ครั้งเดียว (เรียง id) → อ่านซ้ำ · มีรอบใหม่ที่ไม่ได้ล็อก ⇒ ไม่ล็อกต่อท้าย คืนผลพลาด `BUSY` ที่ติดธง `lockRetry` ⇒ `vtx` ย้อนทั้งธุรกรรม → `vtxLockRetry` เริ่มธุรกรรมใหม่ทั้งชุด (Vessel → เวอร์ชัน → 1a เรียง id ใหม่หมด) สูงสุด 3 ครั้ง แล้ว `BUSY` (ไม่มีธง) · ใช้กับ publish · retire · repoint (+ SYSTEM)
+2. **MINOR-2 เปิดคืนตามรายการตรึง**: `pinnedEntriesOf` คืน `fromVersionId` · `reopenIdsFor` ใช้ `blockedUnitIds` เฉพาะรายการที่ `fromVersionId` = `deckPlanVersionId` ปัจจุบันของรอบ (publish · repoint · retire ทั้งย้ายและเปิดคืน) · รายการที่ไม่มี `fromVersionId` ⇒ ไม่ใช้
+3. **MINOR-3 retire คงปิดแถวที่เวอร์ชันรออยู่ยังต้องการ**: ต่อรอบตรึง E'(localDate) = `effectiveVersionOf(pubs, localDate, ไม่นับ V)` · ถ้า E' มีและ ≠ ผังที่รอบชี้ ⇒ ตัดแถวใน `impactedUnitIds(ผังของรอบ, ผัง E', แถว)` (core ใหม่ · เกณฑ์เดียวกับ B-1: เตียง REMOVED/STRUCT หรือในเคบินที่มีแถว diff ≠ UNCHANGED · ทุกสถานะ) ออกจากชุดเปิดคืน · E' = ผังของรอบเอง/ไม่มี ⇒ ไม่ตัด
+4. **MINOR-6**: `previewCore(…, withRefs=false)` ในเส้น `loadDeckPlanVM.repointReady` (ไม่ดึงเลขจอง)
+
+### หนี้ที่ผู้คุมจด (ไม่แก้ในใบนี้)
+- เพดานรอบของ `retireVersion` (ยังไม่มี REPOINT_MAX)
+- `repointDepartures().remaining` ไม่ลดเมื่อ 300 รอบแรกถูกข้ามทั้งหมด (skipped วนกลับมาทุกครั้ง)
+- เหตุผล `noWindow` ในลิ้นชักย้ายวันของการจองที่ถือเตียง (MJ-6 ใช้ x16 = null ⇒ ลิ้นชักบอกว่าไม่มีช่วงย้าย ไม่ใช่ "ถือเตียง")
+- `booking.ts moveSoldInTx` (ทางย้ายตัวนับเดิมยังไม่รู้จัก TripUnit)
+- `impactToken` ไม่รวม `revision` ของร่าง
+
+### ผลตรวจรอบแก้ (log `/root/trips-runs/l12a2/builder-fix-*.log`)
+a2 83/83 (SKIP 0 · V-1 1034 ms · 35 คำสั่ง) · l1.2a1 126/126 · t1.6 125/125 · t1.6b 91/91 · a1.1 125/125 · fitness 61/61 · typecheck 0

@@ -19,6 +19,7 @@ import {
   departureImpact,
   effectiveVersionOf,
   impactTokenCanon,
+  impactedUnitIds,
   pinnedEntriesOf,
   previewImpactInput,
   repointDeparturesInput,
@@ -29,6 +30,7 @@ import {
   type DepImpact,
   type FromPlan,
   type ImpactUnit,
+  type PinnedEntry,
   type RepointPlan,
   applyTemplateInput,
   canonicalJson,
@@ -393,7 +395,7 @@ export async function loadDeckPlanVM(ctx: VCtx, input: unknown): Promise<({ ok: 
       withinMaxGuests: !issues.some((i) => i.code === "OVER_MAX_GUESTS"),
       w28: issues.some((i) => i.code === "W28"),
       // a2 (SN-A10 · OC-8): ร่างที่ตั้งวันเริ่มใช้ ⇒ true = ไม่มีรอบต้องตรึง · false = มี (หรือเกิน 300) · null = ร่างยังไม่ตั้งวัน/ไม่ใช่ร่าง (อ่านไม่ล็อก)
-      repointReady: ver.status === "DRAFT" && ver.eff ? (await previewCore(db, g, vessel.id, ver.id, ver.eff, new Date())).ready : null,
+      repointReady: ver.status === "DRAFT" && ver.eff ? (await previewCore(db, g, vessel.id, ver.id, ver.eff, new Date(), false)).ready : null,
     },
     canEdit,
     canPublish,
@@ -609,21 +611,28 @@ async function staleRows(tx: Q, g: Gate, vesselId: string, now: Date, onlyIds?: 
       ${onlyIds ? Prisma.sql`AND d."id" = ANY(${[...onlyIds]}::text[])` : Prisma.empty}
     ORDER BY d."localDate", d."id" LIMIT 10000`;
 }
-/** ล็อก 1a ชุดรอบ (เรียง id) → อ่านซ้ำ · มีรอบใหม่ที่ยังไม่ล็อก ⇒ ล็อกเพิ่มแล้วอ่านซ้ำ ≤ 3 ครั้ง แล้ว BUSY (CC :481) */
+const LOCK_RETRY = "lockRetry";
+const BUSY_DEPS = "ทริปของเรือลำนี้เปลี่ยนระหว่างทำรายการ — ลองใหม่อีกครั้ง";
+/**
+ * ล็อก 1a ชุดรอบครั้งเดียว (เรียง id) → อ่านซ้ำ · ชุดใหม่มีรอบที่ไม่ได้ล็อก ⇒ ไม่ล็อกต่อท้าย (ลำดับ id จะเสีย)
+ * คืนผลพลาดชนิด "ลองใหม่" ⇒ vtx ย้อนทั้งธุรกรรม แล้ว vtxLockRetry เริ่มใหม่ทั้งชุด (รอบแก้เดียว MINOR-1 · CC §D.5)
+ */
 async function lockDepartureSet<T extends { id: string }>(tx: Q, g: Gate, first: readonly T[], reread: () => Promise<T[]>): Promise<T[] | VesselFail> {
-  const locked = new Set<string>();
-  let cur: readonly T[] = first;
+  const ids = first.map((d) => d.id);
+  if (ids.length) await tx.$queryRaw`SELECT "id" FROM "TripDeparture" WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "id" = ANY(${ids}::text[]) ORDER BY "id" FOR UPDATE`;
+  const locked = new Set(ids);
+  const again = await reread();
+  if (again.every((d) => locked.has(d.id))) return again;
+  return vesselFail("BUSY", BUSY_DEPS, { [LOCK_RETRY]: true });
+}
+/** ธุรกรรมที่ล็อกชุดรอบ: ชุดเปลี่ยนหลังล็อก ⇒ ย้อนแล้วเริ่มใหม่ทั้งธุรกรรม สูงสุด 3 ครั้ง แล้ว BUSY */
+async function vtxLockRetry<T>(g: Gate, fn: (tx: Tx) => Promise<T | VesselFail>): Promise<T | VesselFail> {
   for (let i = 0; i < 3; i++) {
-    const need = cur.map((d) => d.id).filter((id) => !locked.has(id));
-    if (need.length) {
-      await tx.$queryRaw`SELECT "id" FROM "TripDeparture" WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "id" = ANY(${need}::text[]) ORDER BY "id" FOR UPDATE`;
-      for (const id of need) locked.add(id);
-    }
-    const again = await reread();
-    if (again.every((d) => locked.has(d.id))) return again;
-    cur = again;
+    const r = await vtx(g, fn);
+    if (isVesselFail(r) && r.details?.[LOCK_RETRY] === true) continue;
+    return r;
   }
-  return vesselFail("BUSY", "ทริปของเรือลำนี้เปลี่ยนระหว่างทำรายการ — ลองใหม่อีกครั้ง");
+  return vesselFail("BUSY", BUSY_DEPS);
 }
 /** 1c: แถวเตียงของรอบ เรียง (departureId, sortKey, id) */
 async function unitsOf(tx: Q, g: Gate, depIds: readonly string[], lock: boolean): Promise<UnitDb[]> {
@@ -665,10 +674,14 @@ async function readPlansMany(tx: Q, g: Gate, ids: readonly string[]): Promise<Ma
   return out;
 }
 /** blockedUnitIds ของรอบจากรายการตรึงของทุกเวอร์ชัน PUBLISHED (B-1 = บันทึกเหตุผลการปิด) */
-function reopenMapOf(pubs: readonly PubRow[]): Map<string, Set<string>> {
-  const m = new Map<string, Set<string>>();
-  for (const p of pubs) for (const e of pinnedEntriesOf(p.report)) for (const id of e.blockedUnitIds) (m.get(e.departureId) ?? m.set(e.departureId, new Set()).get(e.departureId)!).add(id);
+function reopenMapOf(pubs: readonly PubRow[]): Map<string, PinnedEntry[]> {
+  const m = new Map<string, PinnedEntry[]>();
+  for (const p of pubs) for (const e of pinnedEntriesOf(p.report)) (m.get(e.departureId) ?? m.set(e.departureId, []).get(e.departureId)!).push(e);
   return m;
+}
+/** รอบแก้เดียว MINOR-2: ใช้ blockedUnitIds เฉพาะรายการตรึงที่ fromVersionId = ผังที่รอบชี้อยู่ตอนนี้ (รอบที่ย้ายไปแล้ว id ในรายการเก่าหมดความหมาย) */
+function reopenIdsFor(m: Map<string, PinnedEntry[]>, dep: DepRow): Set<string> {
+  return new Set((m.get(dep.id) ?? []).filter((e) => e.fromVersionId !== null && e.fromVersionId === dep.v).flatMap((e) => e.blockedUnitIds));
 }
 
 const EMPTY_ROWS: PlanRows = { decks: [], cabins: [], berths: [] };
@@ -892,7 +905,7 @@ export async function previewImpact(ctx: VCtx, input: unknown, opts?: VOpts): Pr
   const r = await previewCore(db, g, ver.vesselId, ver.id, v.effectiveFrom, now);
   return { ok: true, report: r.report, impactToken: r.token };
 }
-async function previewCore(db: Q, g: VGate, vesselId: string, verId: string, eff: string, now: Date): Promise<{ report: Record<string, unknown>; token: string; ready: boolean }> {
+async function previewCore(db: Q, g: VGate, vesselId: string, verId: string, eff: string, now: Date, withRefs = true): Promise<{ report: Record<string, unknown>; token: string; ready: boolean }> {
   const found = await departuresToRepoint(db, g, vesselId, verId, eff, now);
   const toRows = await readPlanRows(db, g, verId);
   if (found.total > REPOINT_MAX) {
@@ -901,7 +914,7 @@ async function previewCore(db: Q, g: VGate, vesselId: string, verId: string, eff
     return { report: await reportOf(db, g, vesselId, verId, eff, now, scan, [], [w]), token: scan.token, ready: false };
   }
   const scan = await scanPublish(db, g, vesselId, verId, toRows, eff, found.rows, found.total, false);
-  const refs = await bookingRefs(db, g, scan.analyzed);
+  const refs = withRefs ? await bookingRefs(db, g, scan.analyzed) : null; // MINOR-6: เส้น VM ไม่ใช้เลขจอง
   const entries = scan.analyzed.map((a) => entryOf(a, refs));
   return { report: await reportOf(db, g, vesselId, verId, eff, now, scan, entries), token: scan.token, ready: !scan.analyzed.some(needsPin) };
 }
@@ -925,7 +938,7 @@ export async function publishVersion(
   const g: VGate | VesselFail = await vesselGate(ctx, v.unitId, "publish");
   if (isVesselFail(g)) return g;
   const hash = sha256(requestCanon("publish", { ...v, pin: v.pin ?? [] }));
-  return vtx(g, async (tx) => {
+  return vtxLockRetry(g, async (tx) => {
     const ch = await lockVersionChain(tx, g, v.versionId, "UPDATE");
     if (isVesselFail(ch)) return ch;
     const { vessel, ver } = ch;
@@ -995,7 +1008,7 @@ export async function publishVersion(
         entries.push(entryOf(a, null, { blocked: ids }));
         continue;
       }
-      const plan = repointPlan(a.fromRows ?? EMPTY_ROWS, rows, a.units, reopen.get(a.dep.id) ?? new Set());
+      const plan = repointPlan(a.fromRows ?? EMPTY_ROWS, rows, a.units, reopenIdsFor(reopen, a.dep));
       moves.push({ dep: a.dep, to: ver.id, plan });
       entries.push(entryOf(a, null));
       if (plan.keptBlocked.length)
@@ -1074,7 +1087,7 @@ async function repointCore(tx: Tx, g: VGate, vesselId: string, ids: readonly str
   for (const a of analyzed) {
     if (a.impact.integrity) skipped.push({ departureId: a.dep.id, reason: a.impact.integrity.reason });
     else if (a.impact.affected.length) skipped.push({ departureId: a.dep.id, reason: "IMPACT" });
-    else moves.push({ dep: a.dep, to: a.to, plan: repointPlan(a.fromRows ?? EMPTY_ROWS, a.toRows, a.units, reopen.get(a.dep.id) ?? new Set()) });
+    else moves.push({ dep: a.dep, to: a.to, plan: repointPlan(a.fromRows ?? EMPTY_ROWS, a.toRows, a.units, reopenIdsFor(reopen, a.dep)) });
   }
   await applyChanges(tx, g, moves, [], [], now);
   await auditMany(tx, g, [
@@ -1093,7 +1106,7 @@ export async function repointDepartures(ctx: VCtx, input: unknown, opts?: VOpts)
   if (isVesselFail(g)) return g;
   const ids = v.departureIds ? [...new Set(v.departureIds)] : undefined;
   if (ids && ids.length > REPOINT_MAX) return tooManyIds(ids.length);
-  return vtx(g, (tx) => repointCore(tx, g, v.vesselId, ids, now));
+  return vtxLockRetry(g, (tx) => repointCore(tx, g, v.vesselId, ids, now));
 }
 /** ทาง SYSTEM ของ L1.3 (เรียกหลังสร้างรอบ · ธุรกรรมใหม่ · systemGate) — ผลรูปเดียวกัน · หน่วยไม่ใช่ของร้าน ⇒ NOT_FOUND (OC-6) */
 export async function repointDeparturesSystem(scope: { tenantId: string; unitId: string }, input: unknown, opts?: VOpts): Promise<RepointOk | VesselFail> {
@@ -1108,7 +1121,7 @@ export async function repointDeparturesSystem(scope: { tenantId: string; unitId:
   const g: VGate = { ...sg, can: () => false };
   const ids = v.departureIds ? [...new Set(v.departureIds)] : undefined;
   if (ids && ids.length > REPOINT_MAX) return tooManyIds(ids.length);
-  return vtx(g, (tx) => repointCore(tx, g, v.vesselId, ids, now));
+  return vtxLockRetry(g, (tx) => repointCore(tx, g, v.vesselId, ids, now));
 }
 
 // ═══════════════════════ retireVersion (SN-A7 · ใบ §4.4 · MJ-4 · มติรอบ 4 ข้อ 3) ═══════════════════════
@@ -1129,7 +1142,7 @@ export async function retireVersion(
   if (!now) return vesselFail("INVALID_INPUT", "เวลาไม่ถูกต้อง");
   const g = await vesselGate(ctx, v.unitId, "publish");
   if (isVesselFail(g)) return g;
-  return vtx(g, async (tx) => {
+  return vtxLockRetry(g, async (tx) => {
     const ch = await lockVersionChain(tx, g, v.versionId, "UPDATE");
     if (isVesselFail(ch)) return ch;
     const { vessel, ver } = ch;
@@ -1167,12 +1180,15 @@ export async function retireVersion(
       return vesselFail("RETIRE_BLOCKED", undefined, { departureIds: bad.map((a) => a.dep.id), report: { departures: bad.map((a) => entryOf(a, refs)), warnings: impactWarnings(bad) } });
     }
     const metas = await versionMetas(tx, g, pinnedDeps.map((d) => d.v ?? ""));
-    const plans = await readPlansMany(tx, g, [...metas.values()].filter((m) => m.vesselId === vessel.id).map((m) => m.id));
+    // MINOR-3: E'(localDate) ของรอบตรึง (เวอร์ชัน PUBLISHED ที่จะมีผลโดยไม่นับ V) — ถ้าไม่ใช่ผังที่รอบชี้ ⇒ ยังต้องตรึงกับเวอร์ชันนั้น
+    const pendingOf = new Map(pinnedDeps.map((d) => [d.id, effectiveVersionOf(pubs, d.localDate, ver.id)] as [string, string | null]));
+    const pendingIds = pinnedDeps.map((d) => pendingOf.get(d.id)).filter((x): x is string => !!x && x !== ver.id);
+    const plans = await readPlansMany(tx, g, [...[...metas.values()].filter((m) => m.vesselId === vessel.id).map((m) => m.id), ...pendingIds]);
     const reopenAll = reopenMapOf(pubs);
     const moves: Move[] = analyzed.map((a) => ({
       dep: a.dep,
       to: a.to,
-      plan: repointPlan(a.fromRows ?? EMPTY_ROWS, a.toRows, a.units, reopenAll.get(a.dep.id) ?? new Set()),
+      plan: repointPlan(a.fromRows ?? EMPTY_ROWS, a.toRows, a.units, reopenIdsFor(reopenAll, a.dep)),
     }));
     // มติรอบ 4 ข้อ 3: เปิดคืนแถวที่ B-1 ของ V ปิดไว้ (ยัง BLOCKED · ว่าง · เตียงขายได้ในผังที่รอบชี้)
     const reopens: CapChange[] = [];
@@ -1181,9 +1197,14 @@ export async function retireVersion(
       const rowsOfDep = meta && meta.vesselId === vessel.id ? plans.get(meta.id) : undefined;
       if (!rowsOfDep) continue;
       const sellable = new Set(rowsOfDep.berths.filter((b) => b.sellable).map((b) => b.id));
-      const want = new Set(pins.filter((e) => e.departureId === d.id).flatMap((e) => e.blockedUnitIds));
-      const ids = units
-        .filter((u) => u.departureId === d.id && want.has(u.id) && u.status === "BLOCKED" && u.holdId === null && u.bookingItemId === null && u.allotmentId === null && sellable.has(u.berthId))
+      const want = new Set(pins.filter((e) => e.departureId === d.id && e.fromVersionId !== null && e.fromVersionId === d.v).flatMap((e) => e.blockedUnitIds)); // MINOR-2
+      const depUnits = units.filter((u) => u.departureId === d.id);
+      // MINOR-3: แถวที่ยังเป็นเตียงกระทบเมื่อเทียบ E' (เวอร์ชันรอใช้ที่ไม่ใช่ผังของรอบ) คงปิด — เกณฑ์เดียวกับ B-1 (impactedUnitIds ของ core)
+      const pending = pendingOf.get(d.id);
+      const pendingRows = pending && pending !== d.v ? plans.get(pending) : undefined;
+      const keep = pendingRows ? impactedUnitIds(rowsOfDep, pendingRows, depUnits) : new Set<string>();
+      const ids = depUnits
+        .filter((u) => want.has(u.id) && !keep.has(u.id) && u.status === "BLOCKED" && u.holdId === null && u.bookingItemId === null && u.allotmentId === null && sellable.has(u.berthId))
         .map((u) => u.id);
       if (ids.length) reopens.push({ dep: d, ids });
     }
