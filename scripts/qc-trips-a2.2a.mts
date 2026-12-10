@@ -118,6 +118,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const key = (p = "k") => `qcA22a${p}${hex(6)}`;
 const num = (v: unknown): number => (typeof v === "bigint" ? Number(v) : typeof v === "number" ? v : typeof v === "string" && /^-?\d+$/.test(v) ? Number(v) : NaN);
 const BKK = (ymd: string, hm: string) => new Date(`${ymd}T${hm}:00+07:00`);
+const ymdOf = (v: unknown): string => (v instanceof Date ? `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, "0")}-${String(v.getDate()).padStart(2, "0")}` : String(v ?? "").slice(0, 10));
 const ymdBkk = (ms: number) => new Date(ms + 7 * HOUR).toISOString().slice(0, 10);
 const ADULT = PRODUCT_RACHA.adultSatang, PARK = PRODUCT_RACHA.parkAdultSatang;
 const DEP_DATE = "2027-03-10", DEP2_DATE = "2027-03-11", DEP3_DATE = "2027-03-12";
@@ -249,7 +250,7 @@ try {
   const deepKeys = (v: unknown, out: string[] = []): string[] => { if (Array.isArray(v)) v.forEach((x) => deepKeys(x, out)); else { const o = asRec(v); if (o) for (const [k0, x] of Object.entries(o)) { out.push(k0); deepKeys(x, out); } } return out; };
   const deepLeaves = (v: unknown, out: (string | number)[] = []): (string | number)[] => { if (typeof v === "string" || typeof v === "number") out.push(v); else if (Array.isArray(v)) v.forEach((x) => deepLeaves(x, out)); else { const o = asRec(v); if (o) for (const x of Object.values(o)) deepLeaves(x, out); } return out; };
   const forbiddenIn = (v: unknown) => [...new Set(deepKeys(v).filter((k0) => FORBIDDEN_KEYS.includes(k0)))];
-  const OUT: { fn: NewFn; r: Rec }[] = [];
+  const OUT: { fn: NewFn; r: Rec; who: string }[] = [];
 
   // ═══════════════ PC-1 ═══════════════
   section("PC", "ตัวควบคุมของเครื่องมือข้อสอบ (เขียวก่อนมีงาน)");
@@ -379,18 +380,18 @@ try {
     AGY.KAB.u.own.token = AGY.KA.u.own.token;
     await AG("installAgencyPricingPort")();
     D.D1 = await mkDep("A"); D.D2 = await mkDep("A", { date: DEP2_DATE }); D.D3 = await mkDep("A", { date: DEP3_DATE }); D.SOON = await mkDep("A", { date: TODAY2 }); D.DN = await mkDep("AN"); D.DB = await mkDep("B");
-    D.PAST = await mkDep("A", { date: DEP3_DATE }); D.RACE = await mkDep("A"); D.HV = await mkDep("A");
+    D.PAST = await mkDep("A", { date: DEP3_DATE }); D.DB2 = await mkDep("B", { date: "2027-04-15" }); D.RACE = await mkDep("A"); D.HV = await mkDep("A");
     const plan: [string, string, string, string, string, number][] = [
       ["main", "KA", "own", "D1", "A", 2], ["twin", "KA", "own", "D1", "A", 2], ["s1", "KA", "sal", "D1", "A", 1], ["s2", "KA", "sal2", "D1", "A", 1], ["adm", "KA", "adm", "D1", "A", 2],
       ["y", "KY", "own", "D1", "A", 2], ["b", "KAB", "own", "DB", "B", 2], ["can", "KA", "own", "D1", "A", 2], ["exp", "KA", "own", "D1", "A", 1], ["trv", "KA", "own", "D1", "A", 1],
       ["hold", "KA", "own", "D1", "A", 1], ["dc", "KA", "own", "D2", "A", 2], ["mv", "KA", "own", "D3", "A", 2], ["purge", "KA", "own", "D1", "A", 1], ["past", "KA", "own", "PAST", "A", 1],
       ["race", "KA", "own", "RACE", "A", 1], ["prep", "KA", "own", "D1", "A", 2], ["soon", "KA", "own", "SOON", "A", 1], ["lr", "KA", "own", "D1", "A", 2], ["med", "KA", "own", "D1", "A", 1],
-      ["hv", "KA", "own", "HV", "A", 6], ["nh", "KA", "own", "DN", "AN", 1], ["ks", "KS", "own", "D1", "A", 1], ["kr", "KR", "own", "D1", "A", 1], ["kq", "KQ", "own", "D1", "A", 1],
+      ["hv", "KA", "own", "HV", "A", 6], ["nh", "KA", "own", "DN", "AN", 1], ["ks", "KS", "own", "D1", "A", 1], ["kr", "KR", "own", "D1", "A", 1], ["kq", "KQ", "own", "D1", "A", 1], ["b2", "KAB", "own", "DB2", "B", 1],
     ];
     for (const [k0, ag, tag, dep, prod, qty] of plan) { B[k0] = await agBook(ag, tag, D[dep], prod, qty); BC[k0] = await codeOf(B[k0]); }
     // ช่องผู้เดินทาง (ทางร้าน) — ไม่สร้างของ prep (M4) และ soon (ขาดรายชื่อ = ช่องยังไม่สร้าง)
-    for (const k0 of Object.keys(B)) if (!["prep", "soon", "b"].includes(k0)) PAX[k0] = await slots(B[k0]);
-    PAX.b = await slots(B.b, tB, uB, "ob");
+    for (const k0 of Object.keys(B)) if (!["prep", "soon", "b", "b2"].includes(k0)) PAX[k0] = await slots(B[k0]);
+    PAX.b = await slots(B.b, tB, uB, "ob"); PAX.b2 = await slots(B.b2, tB, uB, "ob");
     // ข้อมูลผู้เดินทางของฟิกซ์เจอร์ (ทางร้าน STAFF เดิม — เลขเอกสารปิดผนึก)
     const staffSave = async (pid: string, fields: Rec, tenant = tA, unit = uA, u = "oa") => { const p = await paxRow(pid); const rev = num(R(p.answers).rev ?? 0) || 0; const r = R(await PX("updateTripPassenger")(staffCtx(tenant, unit, u), { passengerId: pid, idempotencyKey: key("st"), expectedRev: rev, fields })); ok(r.ok === true, `updateTripPassenger: ${fmt(r)}`); };
     await staffSave(PAX.main[0], { fullName: "Somchai Leadname", phone: "+66899990001" });
@@ -426,19 +427,21 @@ try {
     BC.link = await codeOf(LINK_BOOKING); PAX.link = await slots(LINK_BOOKING);
   } catch (e) { setupErr = errMsg(e); console.log(`  ⚠️ ตั้งฟิกซ์เจอร์ไม่สำเร็จ: ${setupErr}`); }
   const needFx = () => ok(!setupErr && AGY.KA?.u.own?.token && B.main, `ไม่มีฟิกซ์เจอร์ (${setupErr || "ยังไม่ตั้ง"})`);
-  const pcall = async (fn: NewFn, token: string, input: Rec, slug = SA, meta?: Rec): Promise<Rec> => { const r = await call(PF(fn), token, { shopSlug: slug, ...input }, ...(meta ? [meta] : [])); OUT.push({ fn, r }); return r; };
-  const pin = (fn: NewFn, k0: string, input: Rec, tag = "own", slug = SA, meta?: Rec) => pcall(fn, tok(k0, tag), input, slug, meta);
+  const pcall = async (fn: NewFn, token: string, input: Rec, slug = SA, meta?: Rec, who = ""): Promise<Rec> => { const r = await call(PF(fn), token, { shopSlug: slug, ...input }, ...(meta ? [meta] : [])); OUT.push({ fn, r, who }); return r; };
+  const pin = (fn: NewFn, k0: string, input: Rec, tag = "own", slug = SA, meta?: Rec) => pcall(fn, tok(k0, tag), input, slug, meta, k0);
   const gateFail = async (fn: NewFn, input: Rec) => JSON.stringify(await pcall(fn, "ag_garbagegarbagegarbagegarbagegarbagegarbagega", input));
   const PUT: string[] = [], DEL: string[] = [];
   const STORE_META = (): Rec => ({ storage: { put: async (path: string) => { PUT.push(path); }, del: async (path: string) => { DEL.push(path); return 200; } } });
-  const PNG = (n: number) => { const b = new Uint8Array(Math.max(n, 16)); b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]); return b; };
+  const PNG_1PX = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+  /** png จริง 1×1 (มี IHDR) เติมศูนย์ท้าย IEND ให้ได้ขนาด n */
+  const PNG = (n: number) => { const b = new Uint8Array(Math.max(n, PNG_1PX.length)); b.set(PNG_1PX); return b; };
   const JPG = (n: number) => { const b = new Uint8Array(Math.max(n, 16)); b.set([0xff, 0xd8, 0xff, 0xe0]); return b; };
   const WEBP = (n: number) => { const b = new Uint8Array(Math.max(n, 16)); b.set([...Buffer.from("RIFF"), 0, 0, 0, 0, ...Buffer.from("WEBP")]); return b; };
   const withTimer = async <X,>(p: Promise<X>, ms: number, what: string): Promise<X> => { let t: NodeJS.Timeout | undefined; try { return await Promise.race([p, new Promise<never>((_, rej) => { t = setTimeout(() => rej(new AssertFail(`${what}: ค้างเกิน ${ms / 1000} วินาที`)), ms); })]); } finally { if (t) clearTimeout(t); } };
 
   await st("PC-2", "[db] ฟิกซ์เจอร์: ร้าน A/B · บัญชี KA (OWNER/ADMIN/SALES×2/ACCOUNTING) · KY (บัญชีที่สองร้าน A) · KAB (ตัวตนเดียวกับ KA ร้าน B) · การจองเอเจนซี่ 25 ใบผ่านทางเดิม · การจองผ่านลิงก์ของ KA · ทุกคนมี token", () => {
     needFx(); for (const a of Object.values(AGY)) for (const [tag, u] of Object.entries(a.u)) ok(u.token, `${a.k}:${tag} ไม่มี token`);
-    eq([Object.keys(B).length, !!LINK_BOOKING, PAX.main.length, PAX.hv.length], [25, true, 2, 6], "จำนวน");
+    eq([Object.keys(B).length, !!LINK_BOOKING, PAX.main.length, PAX.hv.length], [26, true, 2, 6], "จำนวน");
   });
   await st("PC-3", "[service] ตัวควบคุมของเดิม: agentScope(KA, ร้าน A) = KA · การจองผ่านลิงก์เป็นของร้าน (linkId ตั้ง) · STAFF อ่านผู้เดินทางได้ (getTripPassengers) · ส่งร้านของการจอง 2 ผู้ใหญ่ = 718,150", async () => {
     needFx(); const sc = R(await AUo("agentScope")(tok("KA"), { shopSlug: SA })); eq(sc.agentAccountId, AGY.KA.acc, "agentScope");
@@ -462,7 +465,9 @@ try {
       ...["entry", "tokens", "requests", "agent-sell", "agent-book"].map((f) => `${AM}${f}.ts`)];
     const globs = [`${TM}pricing*`, `${TM}money*`, `${TM}capacity*`, `${AM}rates*`, `${AM}links*`, `${AM}accounts*`, `${AM}allotment*`];
     const changed = [...git(["diff", "--name-only", BASE_SHA, "--", ...frozen, ...globs.map((g) => `:(glob)${g}`)]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", ...frozen]).split("\n")].filter(Boolean);
-    const suites = git(["diff", "--name-only", BASE_SHA, "--", "scripts"]).split("\n").filter((f) => /^scripts\/qc-[\w.-]+\.mts$/.test(f) && f !== "scripts/qc-trips-a2.2a.mts");
+    // ORACLE-EDIT r1: ข้อสอบใบอื่นที่ผู้คุมอนุญาตให้แก้ในใบนี้ (บรรทัดเพิ่มมีป้าย ORACLE-EDIT(A2.2) · ลบ ≤ 1 บรรทัด) ไม่นับ
+    const allowedEdit = (f: string) => { const d = git(["diff", "-U0", BASE_SHA, "--", f]).split("\n"); const add = d.filter((l) => l.startsWith("+") && !l.startsWith("+++")), del = d.filter((l) => l.startsWith("-") && !l.startsWith("---")); return f === "scripts/qc-trips-a1.2b.mts" && add.some((l) => l.includes("ORACLE-EDIT(A2.2)")) && add.length <= 4 && del.length <= 1; };
+    const suites = git(["diff", "--name-only", BASE_SHA, "--", "scripts"]).split("\n").filter((f) => /^scripts\/qc-[\w.-]+\.mts$/.test(f) && f !== "scripts/qc-trips-a2.2a.mts" && !allowedEdit(f));
     eq([changed, suites], [[], []], "ไฟล์นอกขอบเขต");
   });
   await st("F-4", "[code] ไม่มี migration ใหม่ (§1 ข้อ 5) · passengers-core เพิ่มค่า submittedVia \"AGENT\" (M2 · เพิ่มอย่างเดียว: ไม่มีบรรทัดถูกลบใน passengers.ts / passengers-core.ts / agent-auth.ts)", () => {
@@ -481,14 +486,26 @@ try {
     for (const [fn, inp] of CODE_FNS) { const r = await pin(fn, "KA", inp(BC.main)); ok(r.ok === true, `${fn}: ${fmt(r)}`); }
     const l = await pin("portalBookings", "KA", MARCH); ok(asArr(l.items).some((x) => x.code === BC.main) || l.nextCursor, `รายการไม่มี ${BC.main}: ${fmt(l).slice(0, 120)}`);
   });
-  await st("G-2", "[service] S1 ผู้ใช้สมาชิกสองร้าน: code/passengerId ของร้าน B ผ่าน shopSlug A ⇒ ผลเท่าประตูล้มทุกไบต์ทุกตัวห่อ · แถวร้าน B ไม่เปลี่ยน", async () => {
+  await st("G-2", "[service] S1 ผู้ใช้สมาชิกสองร้าน: code/passengerId ที่มีเฉพาะร้าน B (b2 · ยืนยันจากฐานว่าไม่มีรหัสนี้ในร้าน A) ผ่าน shopSlug A ⇒ ผลเท่าประตูล้มทุกไบต์ทุกตัวห่อ · แถวร้าน B ไม่เปลี่ยน (ORACLE-EDIT r1: รหัสการจองไม่ซ้ำเฉพาะในร้าน)", async () => {
     needP("portalBooking", "portalVoucher", "portalPaxPrepare", "portalPaxSave"); needFx();
-    const before = JSON.stringify(await paxRow(PAX.b[0])); const bad: string[] = [];
-    for (const [fn, inp] of CODE_FNS) { const g = await gateFail(fn, inp(BC.b)); const r = JSON.stringify(await pin(fn, "KA", inp(BC.b))); if (r !== g) bad.push(`${fn}: ${r.slice(0, 100)}`); }
-    const save = { code: BC.b, passengerId: PAX.b[0], expectedRev: 1, idempotencyKey: key("g2"), fields: { fullName: "Hacked" } };
+    eq(await countOf(`SELECT count(*)::int AS n FROM "TripBooking" WHERE "tenantId" = $1 AND code = $2`, [tA, BC.b2]), 0, "รหัส b2 มีในร้าน A (ฟิกซ์เจอร์)");
+    const before = JSON.stringify(await paxRow(PAX.b2[0])); const bad: string[] = [];
+    for (const [fn, inp] of CODE_FNS) { const g = await gateFail(fn, inp(BC.b2)); const r = JSON.stringify(await pin(fn, "KA", inp(BC.b2))); if (r !== g) bad.push(`${fn}: ${r.slice(0, 100)}`); }
+    const save = { code: BC.b2, passengerId: PAX.b2[0], expectedRev: 0, idempotencyKey: key("g2"), fields: { fullName: "Hacked" } };
     const sv = JSON.stringify(await pin("portalPaxSave", "KA", save)); if (sv !== (await gateFail("portalPaxSave", save))) bad.push(`save: ${sv.slice(0, 100)}`);
     const sv2 = JSON.stringify(await pin("portalPaxSave", "KA", { ...save, code: BC.main })); if (sv2 !== (await gateFail("portalPaxSave", save))) bad.push(`save passengerId B ใต้ code A: ${sv2.slice(0, 100)}`);
-    eq([bad, JSON.stringify(await paxRow(PAX.b[0])) === before], [[], true], "S1");
+    eq([bad, JSON.stringify(await paxRow(PAX.b2[0])) === before, await countOf(`SELECT count(*)::int AS n FROM "TripPassenger" WHERE "bookingId" = $1`, [B.b2])], [[], true, 1], "S1");
+  });
+  await st("G-10", "[service] ORACLE-ADD r1 รหัสซ้ำข้ามร้าน (รหัสของ b ในร้าน B มีอยู่ในร้าน A ด้วย): slug A ⇒ ได้การจองของร้าน A เท่านั้น (ไม่มีชื่อทริป/ผู้เดินทาง/ร้านของ B) · slug B ⇒ ได้ของร้าน B", async () => {
+    needP("portalBooking", "portalVoucher"); needFx();
+    const aId = (await q<{ id: string }>(`SELECT id FROM "TripBooking" WHERE "tenantId" = $1 AND code = $2`, [tA, BC.b]))[0]?.id;
+    if (!aId) { const r = JSON.stringify(await pin("portalBooking", "KA", { code: BC.b })); eq(r, await gateFail("portalBooking", { code: BC.b }), "ไม่มีรหัสซ้ำ ⇒ ไม่พบ"); return; }
+    const a = await pin("portalBooking", "KA", { code: BC.b }), av = await pin("portalVoucher", "KA", { code: BC.b });
+    const b = await pin("portalBooking", "KAB", { code: BC.b }, "own", SB);
+    const sa = JSON.stringify([a, av]);
+    const mine = (await bk(aId)).agentAccountId === AGY.KA.acc;
+    eq([/Bshop Traveller|ทริปทดสอบ B|Test trip B|ร้านทดสอบ A22 b/.test(sa), R(b.product).title, String(asArr(b.passengers)[0]?.fullName ?? "")], [false, "ทริปทดสอบ B", "Bshop Traveller"], "แยกร้าน");
+    if (mine) eq([a.ok, R(a.product).title], [true, "ทริปทดสอบ A"], "ร้าน A");
   });
   await st("G-3", "[service] S2 สองบัญชีร้านเดียว: KA ขอ code ของ KY / passengerId ของ KY ใต้ code ของ KA / code ที่ไม่มีจริง ⇒ ผลเท่าประตูล้มทุกไบต์", async () => {
     needP("portalBooking", "portalVoucher", "portalPaxPrepare", "portalPaxSave"); needFx(); const bad: string[] = [];
@@ -651,7 +668,7 @@ try {
     needP("portalPaxSave"); needFx(); const pa = PAX.twin[0], ps = PAX.twin[1];
     const r = R(await PX("updateTripPassenger")(staffCtx(), { passengerId: ps, idempotencyKey: key("p4"), expectedRev: await revOf(ps), fields: { fullName: "Complete Person", nationality: "TH", dob: "1985-01-02", docType: "PASSPORT", docNumber: "AB9876543", docExpiry: "2031-01-01" } }));
     ok(r.ok === true, fmt(r)); const A0 = await paxRow(pa), S0 = await paxRow(ps);
-    const pick = (x: Rec) => [x.formStatus, R(x.answers).rev, x.fullName, x.nationality, String(x.dob), x.docType, x.docLast4, String(x.docExpiry)];
+    const pick = (x: Rec) => [x.formStatus, R(x.answers).rev, x.fullName, x.nationality, ymdOf(x.dob), x.docType, x.docLast4, ymdOf(x.docExpiry)];
     eq(pick(A0), pick(S0), "AGENT vs STAFF");
     eq([(await auditsOf(pa)).some((x) => x.action === "trips.passenger.updated"), (await auditsOf(ps)).some((x) => x.action === "trips.passenger.updated")], [true, true], "audit");
   });
@@ -679,7 +696,7 @@ try {
     const r2 = await save(BC.med, pid, await revOf(pid), { dob: "1991-05-17" }); codeR(r2, "STATE_CONFLICT", "dob ผู้ใหญ่ก็ไม่ได้", "CONTACT_SHOP");
     const med = await countOf(`SELECT count(*)::int AS n FROM "TripDocument" WHERE "passengerId" = $1 AND kind = 'MEDICAL' AND "deletedAt" IS NULL`, [pid]);
     const wd = (await auditsOf(pid)).filter((x) => /consent_withdrawn|withdraw/i.test(String(x.action))).length;
-    eq([JSON.stringify(R((await paxRow(pid)).answers).health), med, wd, String((await paxRow(pid)).dob).slice(0, 4)], [h0, 1, 0, "1990"], "สุขภาพ/ไฟล์/วันเกิด");
+    eq([JSON.stringify(R((await paxRow(pid)).answers).health), med, wd, ymdOf((await paxRow(pid)).dob).slice(0, 4)], [h0, 1, 0, "1990"], "สุขภาพ/ไฟล์/วันเกิด");
     const ok2 = await save(BC.main, PAX.main[1], await revOf(PAX.main[1]), { dob: "1992-03-04" }); ok(ok2.ok === true, `ตัวบวก dob: ${fmt(ok2)}`);
   });
   await st("P-8", "[service] M1 แถว VERIFIED: แก้ fullName ⇒ STATE_CONFLICT CONTACT_SHOP · แก้ pickupHotel ✓ · แถวที่ลูกค้าส่งเองผ่าน LINK (SUBMITTED): fullName ✗ CONTACT_SHOP · pickupHotel ✓", async () => {
@@ -703,10 +720,27 @@ try {
     const pm = asArr((await pin("portalBooking", "KA", { code: BC.main })).passengers).find((x) => x.passengerId === PAX.main[0]) ?? {};
     eq([Object.keys(pl).sort(), pl.view, pl.editable, pv.view, pv.editable, pm.editable], [PAX_LIMITED, "LIMITED", "PICKUP_ONLY", "FULL", "PICKUP_ONLY", "ALL"], "มุมมอง");
   });
-  await st("P-10", "[service] OC-4 แถว SUBMITTED ที่ AGENT ส่งเอง (twin[0]) แก้ fullName ⇒ STATE_CONFLICT CONTACT_SHOP · pickupHotel ✓", async () => {
-    needP("portalPaxSave"); needFx(); const pid = PAX.twin[0];
-    codeR(await save(BC.twin, pid, await revOf(pid), { fullName: "Again" }), "STATE_CONFLICT", "SUBMITTED fullName", "CONTACT_SHOP");
-    ok((await save(BC.twin, pid, await revOf(pid), { pickupHotel: "Hotel Twin" })).ok === true, "pickup");
+  // ORACLE-EDIT r1 (มติผู้คุม รอบ 2 ข้อ 1 · OC-4 เปลี่ยน): SUBMITTED ที่ AGENT บัญชีเดียวกันส่ง = editable ALL (กติกา B1 ยังบังคับ) · SUBMITTED ของ STAFF = PICKUP_ONLY · LINK = LIMITED + PICKUP_ONLY · VERIFIED = PICKUP_ONLY
+  await st("P-10", "[service] มติรอบ 2 ข้อ 1: แถว SUBMITTED ที่ AGENT บัญชีเดียวกันส่ง (twin[0]) ⇒ editable ALL · แก้ fullName ✓ · B1 ยังบังคับ: docNumber:null ⇒ FORBIDDEN · isMinorDeclared ⇒ FORBIDDEN", async () => {
+    needP("portalPaxSave", "portalBooking"); needFx(); const pid = PAX.twin[0];
+    const v = asArr((await pin("portalBooking", "KA", { code: BC.twin })).passengers).find((x) => x.passengerId === pid) ?? {};
+    eq([v.editable, v.view], ["ALL", "FULL"], "มุมมอง");
+    const r = await save(BC.twin, pid, await revOf(pid), { fullName: "Again Fixed" }); ok(r.ok === true, `แก้คำผิด: ${fmt(r)}`);
+    codeR(await save(BC.twin, pid, await revOf(pid), { docNumber: null }), "FORBIDDEN", "docNumber null");
+    codeR(await save(BC.twin, pid, await revOf(pid), undefined, { isMinorDeclared: false }), "FORBIDDEN", "isMinorDeclared");
+    eq([String((await paxRow(pid)).fullName), R((await paxRow(pid)).answers).submittedVia], ["Again Fixed", "AGENT"], "แถว");
+  });
+  await st("P-17", "[service] มติรอบ 2: แถว SUBMITTED ที่ STAFF กรอก (twin[1]) ⇒ editable PICKUP_ONLY · fullName ⇒ STATE_CONFLICT CONTACT_SHOP · pickupHotel ✓ แล้วคง formStatus SUBMITTED + submittedVia STAFF", async () => {
+    needP("portalPaxSave", "portalBooking"); needFx(); const pid = PAX.twin[1];
+    const v = asArr((await pin("portalBooking", "KA", { code: BC.twin })).passengers).find((x) => x.passengerId === pid) ?? {}; eq(v.editable, "PICKUP_ONLY", "editable");
+    codeR(await save(BC.twin, pid, await revOf(pid), { fullName: "Staff Row Edit" }), "STATE_CONFLICT", "fullName", "CONTACT_SHOP");
+    ok((await save(BC.twin, pid, await revOf(pid), { pickupHotel: "Hotel Staffrow" })).ok === true, "pickup");
+    const p = await paxRow(pid); eq([String(p.formStatus), R(p.answers).submittedVia, R(R(p.answers).fields).pickupHotel], ["SUBMITTED", "STAFF", "Hotel Staffrow"], "คงสถานะ/ผู้ส่ง");
+  });
+  await st("P-18", "[service] มติรอบ 2: หลังแก้โรงแรม (P-8) แถว LINK ยัง submittedVia LINK + มุมมอง LIMITED (ไม่กลายเป็น AGENT) · แถว VERIFIED ยัง VERIFIED + submittedVia เดิม (ไม่ถูกลดขั้น)", async () => {
+    needP("portalBooking"); needFx(); const [pv, pl] = PAX.lr; const P0 = await paxRow(pv), P1 = await paxRow(pl);
+    const ps = asArr((await pin("portalBooking", "KA", { code: BC.lr })).passengers);
+    eq([String(P1.formStatus), R(P1.answers).submittedVia, ps.find((x) => x.passengerId === pl)?.view, String(P0.formStatus), R(P0.answers).submittedVia, R(R(P0.answers).fields).pickupHotel], ["SUBMITTED", "LINK", "LIMITED", "VERIFIED", "STAFF", "Hotel Verified"], "คงสถานะ");
   });
   await st("P-11", "[service] T30 ใช้กับ AGENT: การจองเดินทางอีก 2 วัน (ปิดรับ 3 วัน) — เลขเอกสารค่าใหม่ ⇒ VALIDATION PASSPORT_CUTOFF_PASSED · ค่าเดิมซ้ำ ✓ · ชื่อ ✓", async () => {
     needP("portalPaxSave", "portalPaxPrepare"); needFx();
@@ -868,14 +902,26 @@ try {
 
   // ═══════════════ L. ปิดบัง (S11 · สแกนรวม) ═══════════════
   section("L", "ปิดบัง: คีย์ต้องห้าม §2.1 ทุกชั้นในผลทุกครั้งที่เรียก · id ภายใน · ข้อความภายในร้าน · ข้อมูลบัญชีอื่น");
-  await st("L-1", "[service] สแกนผลทุกครั้งที่เรียกตัวห่อใหม่ในรัน: ไม่มีคีย์ต้องห้าม · ไม่มี tenantId/agentAccountId/agentUserId/bookingId จริง · ไม่มี QCSECRET · ไม่มีชื่อผู้จอง Jonas · ไม่มีชื่อผู้เดินทางของ KY/ร้าน B", () => {
+  // ORACLE-EDIT r1: url ของโลโก้ (SN-1) และ URL บน CDN ที่มี tenantId ใน path (มติ M6 ยกเว้น) ไม่นับ · ชื่อผู้เดินทางห้ามเฉพาะเมื่อเป็นของบัญชีอื่นจากผู้เรียก
+  await st("L-1", "[service] สแกนผลทุกครั้งที่เรียกตัวห่อใหม่ในรัน (ตัด url ของโลโก้/logoUrl ตามมติ M6): ไม่มีคีย์ต้องห้าม · ไม่มี id ภายใน (tenant/บัญชี/ผู้ใช้/การจอง) · ไม่มี QCSECRET/ชื่อผู้จอง · ชื่อผู้เดินทางของบัญชีอื่นไม่โผล่ในผลของผู้เรียก", () => {
     needFx(); if (!OUT.length) throw new NotBuilt("ยังไม่มีผลของตัวห่อให้สแกน");
-    const ids = [tA, tB, AGY.KA.acc, AGY.KY.acc, AGY.KAB.acc, ...Object.values(AGY.KA.u).map((u) => u.userId), ...Object.values(B)];
+    const ids = [tA, tB, AGY.KA.acc, AGY.KY.acc, AGY.KAB.acc, AGY.KQ.acc, AGY.KR.acc, AGY.KS.acc, ...Object.values(AGY).flatMap((a) => Object.values(a.u).map((u) => u.userId)), ...Object.values(B)];
+    const OWNER_OF: Record<string, string> = { "Yother Traveller": "KY", "Bshop Traveller": "KAB", "Somchai Leadname": "KA", "Mali Medical": "KA" };
+    const strip = (v: unknown, top: boolean, logo: boolean): unknown => {
+      if (Array.isArray(v)) return v.map((x) => strip(x, false, logo));
+      const o = asRec(v); if (!o) return v;
+      return Object.fromEntries(Object.entries(o).filter(([k0]) => !(k0 === "logoUrl" || (logo && top && k0 === "url"))).map(([k0, x]) => [k0, strip(x, false, logo)]));
+    };
     const bad: string[] = [];
-    for (const { fn, r } of OUT) { const s = JSON.stringify(r); const fk = forbiddenIn(r); if (fk.length) bad.push(`${fn}: คีย์ ${fk.join(",")}`); const hit = ids.filter((x) => s.includes(x)); if (hit.length) bad.push(`${fn}: id ${hit[0]}`); if (/QCSECRET|Jonas|Weber|Yother|Bshop/.test(s)) bad.push(`${fn}: ข้อความต้องห้าม`); }
+    for (const { fn, r, who } of OUT) {
+      const v = strip(r, true, fn === "portalLogo" || fn === "portalSetLogo"); const s0 = JSON.stringify(v);
+      const fk = forbiddenIn(v); if (fk.length) bad.push(`${fn}: คีย์ ${fk.join(",")}`);
+      const hit = ids.filter((x) => s0.includes(x)); if (hit.length) bad.push(`${fn}: id ${hit[0]}`);
+      if (/QCSECRET|Jonas|Weber/.test(s0)) bad.push(`${fn}: ข้อความต้องห้าม`);
+      for (const [nm, own] of Object.entries(OWNER_OF)) if (s0.includes(nm) && own !== who) bad.push(`${fn} (ผู้เรียก ${who || "-"}): ชื่อของ ${own}`);
+    }
     eq([...new Set(bad)].slice(0, 6), [], "รั่ว");
   });
-
   await st("L-2", "[service] ตัวควบคุมการปิดบัง: ปิด maskOnScreen ที่หน่วย ⇒ dob เต็ม 1990-05-17 แสดง (ตัวบวก) แต่เลขเอกสารเต็มยังไม่มี · เปิดคืน ⇒ ปิดบังอีกครั้ง", async () => {
     needP("portalBooking"); needFx();
     try {
@@ -911,6 +957,85 @@ try {
     ok(asArr(full.r.items).length === 20, `หน้าเต็มไม่ใช่ 20 แถว (${asArr(full.r.items).length})`);
     ok(full.n - base.n <= 6, `คิวรีเกิน: เต็ม ${full.n} − ฐาน ${base.n} = ${full.n - base.n}`); eq(full.n, small.n, "20 แถว vs แถวน้อย");
   });
+
+  // ═══════════════ W. ตรวจซ้ำ (ORACLE-ADD r1 · หลังอ่านโค้ด cc7507d7f) ═══════════════
+  section("W", "ตรวจซ้ำ: ทาง STAFF/LINK เดิมใน writeCore · PICKUP_ONLY · ล็อก dob เมื่อมีลายเซ็น · แถว hold · cursor · ACCOUNTING · ช่องติดต่อ · CAS · โลโก้");
+  const INFO: string[] = [];
+  await st("W-1", "[service] ทาง STAFF เดิมไม่เปลี่ยนหลังแทรกโค้ด AGENT: keyHash = mac(st:<userId>, key) · audit via STAFF · กรอกครบ ⇒ SUBMITTED + submittedVia STAFF", async () => {
+    needFx(); const pid = PAX.adm[1]; const k1 = key("w1"); const mac = PX("mac") as (x: unknown) => string;
+    const r = R(await PX("updateTripPassenger")(staffCtx(), { passengerId: pid, idempotencyKey: k1, expectedRev: await revOf(pid), fields: { fullName: "Staff Path", nationality: "TH", dob: "1970-01-02", docType: "PASSPORT", docNumber: "ST7777777", docExpiry: "2033-01-01" } }));
+    ok(r.ok === true, fmt(r)); const p = await paxRow(pid); const au = (await auditsOf(pid)).filter((x) => x.action === "trips.passenger.updated"); const last = R(au[au.length - 1]?.after);
+    eq([last.keyHash, last.via, String(p.formStatus), R(p.answers).submittedVia], [mac(["trips.t08.key", `st:${USR.oa}`, k1]), "STAFF", "SUBMITTED", "STAFF"], "ทาง STAFF");
+  });
+  await st("W-2", "[service] ทาง LINK เดิมไม่เปลี่ยน: ออกลิงก์ (STAFF) → ส่งแบบฟอร์มสาธารณะ ⇒ keyHash = mac(pubform:<sha256(token)>, key) · audit via LINK · SUBMITTED + submittedVia LINK", async () => {
+    needFx(); const pid = PAX.s2[0]; const mac = PX("mac") as (x: unknown) => string; const sha = PX("sha256hex") as unknown as (x: string) => string;
+    const li = R(await PX("issuePassengerFormLink")(staffCtx(), { passengerId: pid })); ok(li.ok === true, `ออกลิงก์: ${fmt(li)}`); const token = String(R(li.value).token ?? li.token);
+    const k1 = key("w2");
+    const r = R(await PX("submitPassengerForm")({ clientKey: `qc:a22a:${hex(6)}` }, { token, idempotencyKey: k1, expectedRev: await revOf(pid), fields: { fullName: "Link Customer", nationality: "TH", dob: "1988-08-08", docType: "PASSPORT", docNumber: "LK8888888", docExpiry: "2034-01-01" } }));
+    ok(r.ok === true, `ส่งแบบฟอร์ม: ${fmt(r)}`); const p = await paxRow(pid); const au = (await auditsOf(pid)).filter((x) => x.action === "trips.passenger.updated"); const last = R(au[au.length - 1]?.after);
+    eq([last.keyHash, last.via, String(p.formStatus), R(p.answers).submittedVia], [mac(["trips.t08.key", `pubform:${sha(token)}`, k1]), "LINK", "SUBMITTED", "LINK"], "ทาง LINK");
+  });
+  await st("W-3", "[service] แถว LINK ที่ร้านตั้ง NEEDS_FIX → เอเจนซี่ (SALES ผู้ขาย) แก้โรงแรม ⇒ คง NEEDS_FIX + submittedVia LINK + มุมมอง LIMITED · (ข้อมูล: นับอีเวนต์ form_completed ที่เกิดจากการแก้นี้)", async () => {
+    needP("portalPaxSave", "portalBooking"); needFx(); const pid = PAX.s2[0];
+    if (String((await paxRow(pid)).formStatus) !== "NEEDS_FIX") ok(R(await PX("setPassengerFormStatus")(staffCtx(), { passengerId: pid, expectedRev: await revOf(pid), status: "NEEDS_FIX", fixReason: "MISSING_INFO" })).ok === true, "NEEDS_FIX");
+    const t0 = new Date();
+    const r = await save(BC.s2, pid, await revOf(pid), { pickupHotel: "Hotel Fix" }, {}, "sal2"); ok(r.ok === true, `แก้โรงแรม: ${fmt(r)}`);
+    const p = await paxRow(pid); const v = asArr((await pin("portalBooking", "KA", { code: BC.s2 }, "sal2")).passengers).find((x) => x.passengerId === pid) ?? {};
+    const evts = await countOf(`SELECT count(*)::int AS n FROM "OutboxEvent" WHERE "tenantId" = $1 AND type = 'trips.passenger.form_completed' AND "createdAt" >= $2 AND payload->>'passengerId' = $3`, [tA, t0, pid]).catch(() => -1);
+    INFO.push(`W-3: form_completed ที่เกิดจากการแก้โรงแรมของเอเจนซี่บนแถว LINK NEEDS_FIX = ${evts} (ผลจากเครื่องจริง · หนี้ของผู้สร้าง)`);
+    eq([String(p.formStatus), R(p.answers).submittedVia, v.view], ["NEEDS_FIX", "LINK", "LIMITED"], "คงสถานะ");
+  });
+  await st("W-4", "[service] B1 ล็อก dob เมื่อมีหลักฐานลงนามจริง (waiverEvidence รูป FULL ตรงฐาน) บนแถวสุขภาพ NOT_COLLECTED (nh): ก่อนลงนาม dob เปลี่ยนได้ (ตัวบวก) · หลังลงนาม ⇒ STATE_CONFLICT CONTACT_SHOP · หลักฐานไม่เปลี่ยน", async () => {
+    needP("portalPaxSave"); needFx(); const pid = PAX.nh[0];
+    const pos = await save(BC.nh, pid, await revOf(pid), { dob: "1979-09-09" }); ok(pos.ok === true, `ตัวบวก dob: ${fmt(pos)}`);
+    const ev = { v: 1, templateHash: "qc-tpl", locale: "th", text: "รับทราบความเสี่ยง (ทดสอบ)", textHash: "qc-text", signedAt: new Date().toISOString(), method: "STAFF_WITNESSED", identityProof: { required: "OTP_PHONE", used: "STAFF_WITNESSED", verified: true }, signer: { role: "SELF", name: "Nh Signer" }, minor: { isMinor: false, age: 47, ageBasis: "DOB" } };
+    await setPax(pid, { waiverEvidence: ev, waiverSignedAt: new Date() });
+    codeR(await save(BC.nh, pid, await revOf(pid), { dob: "1979-10-10" }), "STATE_CONFLICT", "dob หลังลงนาม", "CONTACT_SHOP");
+    eq([ymdOf((await paxRow(pid)).dob), R((await paxRow(pid)).waiverEvidence).templateHash], ["1979-09-09", "qc-tpl"], "แถว");
+  });
+  const holdRows = (xs: Rec[]) => xs.filter((x) => !x.code);
+  await st("W-5", "[service] รายการ ALL รวม hold ที่ยังถือ: จำนวนแถว hold = hold ACTIVE ไม่มีการจองของ KA ในช่วง (นับจากฐาน) · hold ของ KY (ร้านเดียวกัน) และ KAB (ร้าน B) ไม่โผล่", async () => {
+    needP("portalBookings"); needFx(); await fxHold(D.D1, AGY.KY.acc, 1); await fxHold(D.DB, AGY.KAB.acc, 1);
+    const xs = await walk("KA", "own", MARCH);
+    const want = await countOf(`SELECT count(*)::int AS n FROM "TripHold" h JOIN "TripDeparture" d ON d.id = h."departureId" WHERE h."tenantId" = $1 AND h."agentAccountId" = $2 AND h.status = 'ACTIVE' AND h."bookingId" IS NULL AND h."expiresAt" > now() AND d."localDate" BETWEEN $3 AND $4`, [tA, AGY.KA.acc, MARCH.from, MARCH.to]);
+    eq(holdRows(xs).length, want, "แถว hold");
+  });
+  await st("W-6", "[service] cursor ปลอมชี้ hold ของบัญชีอื่น (KY) ⇒ VALIDATION หรือหน้าที่มีแต่ของ KA (รหัส ⊆ ของ KA · แถว hold ≤ ของ KA) · ไม่มี id/ข้อมูลของ KY", async () => {
+    needP("portalBookings"); needFx(); const kyHold = (await q<{ id: string }>(`SELECT id FROM "TripHold" WHERE "agentAccountId" = $1 AND status = 'ACTIVE' LIMIT 1`, [AGY.KY.acc]))[0]?.id ?? (await fxHold(D.D1, AGY.KY.acc, 1));
+    const cursor = Buffer.from(`${DEP_DATE}|0|${kyHold}`).toString("base64url");
+    const r = await pin("portalBookings", "KA", { ...MARCH, cursor });
+    if (r.ok === false) { codeR(r, "VALIDATION", "cursor ปลอม"); return; }
+    const mine = new Set((await q<{ code: string }>(`SELECT code FROM "TripBooking" WHERE "tenantId" = $1 AND "agentAccountId" = $2`, [tA, AGY.KA.acc])).map((x) => x.code));
+    const kaHolds = await countOf(`SELECT count(*)::int AS n FROM "TripHold" WHERE "agentAccountId" = $1 AND status = 'ACTIVE' AND "bookingId" IS NULL`, [AGY.KA.acc]);
+    const xs = asArr(r.items); const s0 = JSON.stringify(r);
+    eq([xs.filter((x) => x.code && !mine.has(String(x.code))).length, holdRows(xs).length <= kaHolds, s0.includes(kyHold) || s0.includes(AGY.KY.acc)], [0, true, false], "cursor ปลอม");
+  });
+  await st("W-7", "[service] ACCOUNTING ไม่เห็นเบอร์โทรผู้เดินทาง (+66899990001 ของ main[0]) ในรายละเอียด/วอเชอร์/รายการ/ฟีด · ตัวบวก: OWNER เห็นในมุมมองเต็ม", async () => {
+    needP("portalBooking", "portalVoucher", "portalBookings", "portalAlerts"); needFx(); const PH = "+66899990001";
+    const acct = JSON.stringify([await pin("portalBooking", "KA", { code: BC.main }, "acct"), await pin("portalVoucher", "KA", { code: BC.main }, "acct"), await walk("KA", "acct", MARCH), await pin("portalAlerts", "KA", {}, "acct")]);
+    const own = JSON.stringify(await pin("portalBooking", "KA", { code: BC.main }));
+    eq([acct.includes(PH), own.includes(PH)], [false, true], "เบอร์");
+  });
+  await st("W-8", "[service] ช่องติดต่อในวอเชอร์ (A33 ค่าเริ่ม VIA_AGENT) มาจากข้อมูลเอเจนซี่: ตั้งเบอร์ของ KA ⇒ ปรากฏใน contact ของ KA · ไม่มีพร้อมเพย์/เบอร์ร้าน 0812345678 · ไม่โผล่ในวอเชอร์ของ KY", async () => {
+    needP("portalVoucher"); needFx(); const prev = (await q<Rec>(`SELECT contact FROM "AgentAccount" WHERE id = $1`, [AGY.KA.acc]))[0]?.contact ?? null;
+    try {
+      await q(`UPDATE "AgentAccount" SET contact = $2::jsonb WHERE id = $1`, [AGY.KA.acc, JSON.stringify({ ...R(prev), phone: "+66820000999" })]);
+      const ka = JSON.stringify(R((await pin("portalVoucher", "KA", { code: BC.main })).voucher).contact), ky = JSON.stringify(await pin("portalVoucher", "KY", { code: BC.y }));
+      eq([ka.includes("820000999"), ka.includes("812345678"), ky.includes("820000999")], [true, false, false], "contact");
+    } finally { await q(`UPDATE "AgentAccount" SET contact = $2::jsonb WHERE id = $1`, [AGY.KA.acc, prev === null ? null : JSON.stringify(prev)]); }
+  });
+  await st("W-9", "[service] สองสมาชิกบัญชีเดียวกัน (OWNER + ADMIN) บันทึกแถวเดียวกัน rev เดียวกันพร้อมกัน ⇒ สำเร็จ 1 · STATE_CONFLICT 1 · rev เพิ่ม 1", async () => {
+    needP("portalPaxSave"); needFx(); const pid = PAX.main[1]; const r0 = await revOf(pid);
+    const [a, b] = await Promise.all([save(BC.main, pid, r0, { pickupHotel: "Hotel Own" }), save(BC.main, pid, r0, { pickupHotel: "Hotel Adm" }, {}, "adm")]);
+    eq([[a, b].filter((x) => x.ok === true).length, [a, b].filter((x) => x.code === "STATE_CONFLICT").length, await revOf(pid)], [1, 1, r0 + 1], `CAS ${fmt([a, b])}`);
+  });
+  await st("W-10", "[service] โลโก้: ไฟล์ 0 ไบต์ · png หัวลายเซ็นถูกแต่ไม่มี IHDR (เนื้อเป็น html) · jpeg หัว 2 ไบต์ ⇒ VALIDATION · ไม่มี FileAsset ใหม่", async () => {
+    needP("portalSetLogo"); needFx(); const n0 = await countOf(`SELECT count(*)::int AS n FROM "FileAsset" WHERE "tenantId" = $1`, [tA]); const bad: string[] = [];
+    const html = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...new TextEncoder().encode("<html><script>alert(1)</script></html>")]);
+    for (const [ct, data] of [["image/png", new Uint8Array(0)], ["image/png", html], ["image/jpeg", new Uint8Array([0xff, 0xd8])]] as [string, Uint8Array][]) { const r = await pin("portalSetLogo", "KA", { file: { contentType: ct, data } }, "own", SA, STORE_META()); if (r.ok !== false || r.code !== "VALIDATION") bad.push(`${ct}/${data.length}: ${fmt(r).slice(0, 70)}`); }
+    eq([bad, await countOf(`SELECT count(*)::int AS n FROM "FileAsset" WHERE "tenantId" = $1`, [tA])], [[], n0], "โลโก้");
+  });
+  if (INFO.length) for (const x of INFO) console.log(`  ℹ️ ${x}`);
 
   // ═══════════════ X. fitness ═══════════════
   section("X", "fitness (F18.5/F18.6 ครอบตัวห่อใหม่ · F-AG ยังเขียว) · ไม่มี ❌");
