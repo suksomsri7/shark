@@ -1,0 +1,594 @@
+<!doctype html>
+<html lang="th"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>04c · ประตูเข้าพอร์ทัลเอเจนซี่ (ฉากหลัก)</title>
+<style>
+/* 04c · ประตูเข้าพอร์ทัลเอเจนซี่ + ทะเบียนเอเจนซี่ฝั่งร้าน (A1.2b รอบ b/c) — ภาพร่างนิ่ง
+   โทเคนสีชุด design-trips (_base.part / 04b / 06b) · ไม่เพิ่มสี · ฟอนต์ IBM Plex Sans Thai ในเครื่อง (ไม่โหลดจากเน็ต) */
+:root{
+  --ink:#0a0a0a; --ink2:#404040; --mut:#737373; --mut2:#a3a3a3;
+  --line:#e5e5e5; --line2:#d4d4d4; --sf:#fff; --sf2:#fafafa; --stage:#f4f5f7;
+  --acc:#1d4ed8; --acc-bg:#e9eefc; --dg:#b91c1c;
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-font-smoothing:antialiased}
+body{font-family:'IBM Plex Sans Thai','Noto Sans Thai',system-ui,sans-serif;color:var(--ink);background:var(--stage);font-size:14px;line-height:1.5}
+code,.mono{font-family:ui-monospace,'DejaVu Sans Mono',Menlo,monospace;font-size:.92em}
+.cap{max-width:1440px;margin:0 auto;padding:18px 24px 10px;font-size:12.5px;font-weight:700;color:var(--ink2);line-height:1.6}
+.cap span{font-weight:400;color:var(--mut)}
+.tid{font:500 10.5px/1.3 ui-monospace,'DejaVu Sans Mono',monospace;color:var(--acc);background:var(--acc-bg);border-radius:4px;padding:1px 5px;white-space:nowrap;vertical-align:middle}
+.sp{flex:1}
+.mut{color:var(--mut)}.ink2{color:var(--ink2)}.dg{color:var(--dg)}
+small{font-size:12.5px}
+.nw{white-space:nowrap}
+b,strong{font-weight:700}
+
+/* ── ป้ายรหัสฉาก ── */
+.cid{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:22px;padding:0 7px;border-radius:6px;background:var(--ink);color:var(--sf);font:700 12px/1 ui-monospace,'DejaVu Sans Mono',monospace;flex:none}
+.slbl{display:flex;align-items:flex-start;gap:8px;margin:0 0 8px;font-size:13px;font-weight:700;color:var(--ink2);min-width:0}
+.slbl .t{min-width:0}
+.slbl small{display:block;font-weight:400;color:var(--mut);font-size:12px;overflow-wrap:anywhere}
+
+/* ── ตารางฉาก ── */
+.board{max-width:1440px;margin:0 auto 28px;padding:0 24px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px 24px;align-items:start}
+.board.c2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.board .wide{grid-column:1/-1}
+.sec{max-width:1440px;margin:8px auto 12px;padding:0 24px;font-size:15px;font-weight:700;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.sec span{font-size:12.5px;font-weight:400;color:var(--mut)}
+
+/* ── เฟรมจอเอเจนซี่ ── */
+.scr{background:var(--sf);border:1px solid var(--line2);border-radius:16px;overflow:hidden;display:flex;flex-direction:column;min-width:0}
+.agtop{display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--line);min-height:56px}
+.agtop .mk{width:32px;height:32px;border-radius:9px;background:var(--ink);color:var(--sf);display:grid;place-items:center;font-size:11.5px;font-weight:700;flex:none}
+.agtop .mk.o{background:var(--sf);color:var(--ink);border:1.5px solid var(--ink)}
+.agtop b{font-size:14.5px;line-height:1.3}
+.agtop small{display:block;font-size:12px;color:var(--mut);font-weight:400}
+.agtop .nm{min-width:0;flex:1}
+.lang{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;font-size:12px;flex:none}
+.lang span{padding:4px 9px;color:var(--mut)}.lang span.on{background:var(--ink);color:var(--sf);font-weight:700}
+.av{width:34px;height:34px;border-radius:50%;background:var(--sf2);border:1px solid var(--line2);display:grid;place-items:center;font-size:12px;font-weight:700;color:var(--ink2);flex:none}
+.pg{padding:20px 16px 24px;display:flex;flex-direction:column;gap:14px;min-width:0}
+.pg.c{max-width:420px;width:100%;margin:0 auto}
+.pg h1{font-size:20px;line-height:1.35}
+.pg h2{font-size:16px;line-height:1.4}
+.lead{color:var(--ink2);font-size:14px}
+.foot{border-top:1px solid var(--line);padding:12px 16px;font-size:12.5px;color:var(--mut);display:flex;gap:6px 14px;flex-wrap:wrap}
+.back{display:inline-flex;align-items:center;gap:6px;color:var(--ink2);font-size:13.5px}
+.back::before{content:"‹";font-size:20px;line-height:1}
+
+/* ── ช่องกรอก / ปุ่ม ── */
+.fld{display:flex;flex-direction:column;gap:4px;min-width:0}
+.lbl{font-size:13px;color:var(--ink2);font-weight:600}
+.lbl i{font-style:normal;font-weight:400;color:var(--mut)}
+.inp{min-height:48px;border:1px solid var(--line2);border-radius:12px;padding:0 14px;display:flex;align-items:center;font-size:15px;background:var(--sf);min-width:0;overflow-wrap:anywhere}
+.inp.fo{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.inp.err{border-color:var(--dg);box-shadow:inset 0 0 0 1px var(--dg)}
+.inp.ro{background:var(--sf2);color:var(--ink2)}
+.inp.dis{background:var(--sf2);color:var(--mut2);border-style:dashed}
+.inp .ph2{color:var(--mut2)}
+.sel{min-height:48px;border:1px solid var(--line2);border-radius:12px;padding:0 14px;display:flex;align-items:center;gap:8px;font-size:15px;background:var(--sf);min-width:0}
+.sel::after{content:"▾";margin-left:auto;color:var(--mut)}
+.help{font-size:12.5px;color:var(--mut)}
+.inbtn{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;border-radius:12px;background:var(--ink);color:var(--sf);font-weight:700;font-size:15px;padding:0 18px;text-align:center}
+.inbtn.off{background:var(--line);color:var(--mut)}
+.inbtn.gh{background:var(--sf);color:var(--ink);border:1px solid var(--line2);font-weight:600}
+.inbtn.dgr{background:var(--sf);color:var(--dg);border:1.5px solid var(--dg)}
+.inbtn.dgf{background:var(--dg);color:#fff}
+.lnk{color:var(--ink2);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line2)}
+.lnk.acc{color:var(--acc);text-decoration-color:currentColor}
+.lnk.dg{color:var(--dg);text-decoration-color:currentColor}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;min-width:0}
+.row.j{justify-content:space-between}
+.g2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.errl{color:var(--dg);font-size:13.5px;display:flex;gap:6px;align-items:flex-start}
+.errl::before{content:"!";flex:none;width:16px;height:16px;border-radius:50%;background:var(--dg);color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center;margin-top:2px}
+
+/* รหัส 6 หลัก */
+.otp{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;max-width:340px}
+.otp span{height:54px;border:1px solid var(--line2);border-radius:12px;display:grid;place-items:center;font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;background:var(--sf)}
+.otp span.cur{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.otp.err span{border-color:var(--dg);box-shadow:inset 0 0 0 1px var(--dg)}
+.otp.dis span{background:var(--sf2);color:var(--mut2);border-style:dashed}
+.sentto{border:1px solid var(--line);background:var(--sf2);border-radius:12px;padding:12px 14px;font-size:14px;color:var(--ink2)}
+.sentto b{color:var(--ink);font-family:ui-monospace,'DejaVu Sans Mono',monospace;font-size:13.5px;white-space:nowrap}
+.cd{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13.5px;color:var(--ink2)}
+.cd .t{font-variant-numeric:tabular-nums;font-weight:700;color:var(--ink)}
+
+/* กล่องข้อความ */
+.note{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);background:var(--sf2);border-radius:12px;padding:10px 12px;font-size:13.5px;color:var(--ink2);min-width:0}
+.note>span:last-child{min-width:0}
+.note.acc{border-color:var(--acc-bg);background:var(--acc-bg);color:var(--ink)}
+.note.dg{border-color:var(--dg);background:var(--sf);color:var(--ink)}
+.note.ink{border:2px solid var(--ink);background:var(--sf);color:var(--ink)}
+.note .ic{flex:none;width:18px;height:18px;border-radius:50%;border:1.5px solid currentColor;display:grid;place-items:center;font-size:11px;font-weight:700;margin-top:1px}
+.note.dg .ic{color:var(--dg)}.note.acc .ic{color:var(--acc)}
+.note b{display:block}
+.stbox{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:8px 4px}
+.okc{width:56px;height:56px;border-radius:50%;background:var(--ink);color:var(--sf);display:grid;place-items:center;font-size:24px;font-weight:700}
+.okc.wn{background:var(--sf);color:var(--dg);border:2px solid var(--dg)}
+.okc.wt{font-size:15px;background:var(--acc-bg);color:var(--acc);border:2px dashed var(--acc)}
+.okc.nu{background:var(--sf2);color:var(--mut);border:2px solid var(--line2)}
+
+/* ประกาศความเป็นส่วนตัว */
+.pn{border:1px solid var(--line2);border-radius:12px;background:var(--sf2);padding:12px 14px;display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--ink2)}
+.pn h4{font-size:13.5px;color:var(--ink);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pn ul{padding-left:18px;display:flex;flex-direction:column;gap:3px}
+.draft{display:inline-flex;align-items:center;border:1.5px dashed var(--dg);color:var(--dg);border-radius:6px;padding:0 7px;font-size:11.5px;font-weight:700;white-space:nowrap}
+.chk{display:flex;gap:10px;align-items:flex-start;font-size:14px;min-width:0}
+.chk i{flex:none;width:22px;height:22px;border:1.5px solid var(--ink);border-radius:6px;display:grid;place-items:center;font-style:normal;font-size:13px;margin-top:1px}
+.chk i.on{background:var(--ink);color:var(--sf)}
+.chk i.err{border-color:var(--dg);box-shadow:inset 0 0 0 1px var(--dg)}
+
+/* การ์ดเล็ก / รายการร้าน */
+.mcd{border:1px solid var(--line);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:10px;min-width:0;background:var(--sf)}
+.mcd.hi{border:2px solid var(--ink)}
+.shop{display:flex;gap:12px;align-items:flex-start;min-width:0}
+.shop .lg{width:40px;height:40px;border-radius:10px;background:#0b132b;color:#fff;display:grid;place-items:center;font-weight:700;font-size:13px;flex:none}
+.shop .lg.g{background:var(--sf2);color:var(--mut);border:1px solid var(--line2)}
+.shop .i{flex:1;min-width:0}
+.shop .i b{display:block;font-size:15px;line-height:1.35}
+.shop .i small{display:block;color:var(--mut);font-size:12.5px}
+.st{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:2px 10px;font-size:12.5px;font-weight:700;white-space:nowrap;border:1.5px solid transparent;flex:none}
+.st.ok{background:var(--ink);color:var(--sf)}
+.st.wait{background:var(--acc-bg);color:var(--acc);border-color:var(--acc);border-style:dashed}
+.st.inv{color:var(--ink);border-color:var(--ink);background:var(--sf)}
+.st.sus{background:var(--dg);color:#fff}
+.st.cl{color:var(--mut);border-color:var(--line2);background:var(--sf2)}
+.st.exp{color:var(--mut);border-color:var(--line2);border-style:dashed;background:var(--sf2)}
+.why{font-size:13px;color:var(--ink2)}
+.why.dg{color:var(--dg)}
+.kv{display:grid;grid-template-columns:118px minmax(0,1fr);gap:6px 10px;font-size:14px;min-width:0}
+.kv .k{color:var(--mut)}
+.kv .v{min-width:0;overflow-wrap:anywhere}
+.code{display:flex;align-items:center;gap:8px;border:1px dashed var(--line2);border-radius:12px;padding:8px 8px 8px 14px;background:var(--sf2);min-width:0}
+.code b{flex:1;font:700 17px/1.3 ui-monospace,'DejaVu Sans Mono',monospace;letter-spacing:.04em;min-width:0}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;padding:0 12px;border:1px solid var(--line2);border-radius:10px;background:var(--sf);font-size:13.5px;color:var(--ink);white-space:nowrap}
+.btn.sm{min-height:34px;padding:0 10px;font-size:13px;border-radius:8px}
+.btn.pri{background:var(--ink);color:var(--sf);border-color:var(--ink);font-weight:700}
+.btn.dgr{color:var(--dg)}
+.btn.off{color:var(--mut2);background:var(--sf2);border-style:dashed}
+.lst{display:flex;flex-direction:column}
+.li{display:flex;align-items:center;gap:10px;padding:11px 0;border-top:1px solid var(--line);font-size:14px;min-width:0}
+.li:first-child{border-top:0}
+.li .i{flex:1;min-width:0}
+.li .i b{display:block;font-weight:600}
+.li .i small{display:block;color:var(--mut)}
+.role{display:inline-flex;border:1px solid var(--line2);border-radius:6px;padding:0 7px;font-size:12px;color:var(--ink2);white-space:nowrap}
+.dz{border:1.5px solid var(--dg);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.dz h3{font-size:14.5px;color:var(--dg)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;padding:3px;gap:2px;background:var(--sf2);flex-wrap:wrap}
+.seg span{padding:7px 14px;border-radius:8px;font-size:13.5px;color:var(--ink2);white-space:nowrap}
+.seg span.on{background:var(--sf);color:var(--ink);font-weight:700;box-shadow:0 0 0 1px var(--line2)}
+.radio{display:flex;flex-direction:column;gap:8px}
+.radio label{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:14px;min-width:0}
+.radio label.on{border:2px solid var(--ink)}
+.radio i{flex:none;width:18px;height:18px;border-radius:50%;border:1.5px solid var(--ink2);margin-top:2px;position:relative}
+.radio label.on i::after{content:"";position:absolute;inset:3px;border-radius:50%;background:var(--ink)}
+.radio small{display:block;color:var(--mut);font-size:12.5px}
+.radio.g2{display:grid}
+
+/* กล่องยืนยัน (ซ้อนบนจอ) */
+.dim{background:rgba(10,10,10,.38);padding:28px 16px;display:grid;place-items:center;flex:1}
+.dlg{border-radius:16px;background:var(--sf);padding:18px;width:100%;max-width:400px;box-shadow:0 12px 32px rgba(0,0,0,.16);display:flex;flex-direction:column;gap:12px}
+.dlg h3{font-size:16.5px;line-height:1.4}
+.dlg ul{padding-left:18px;font-size:13.5px;color:var(--ink2);display:flex;flex-direction:column;gap:3px}
+.dlg .acts{display:flex;gap:8px;flex-wrap:wrap}
+.dlg .acts>*{flex:1 1 140px}
+.steps2{display:flex;gap:6px;font-size:12px;color:var(--mut)}
+.steps2 span{flex:1;display:flex;flex-direction:column;gap:4px}
+.steps2 span::before{content:"";height:4px;border-radius:4px;background:var(--line)}
+.steps2 span.dn::before{background:var(--ink)}
+.steps2 span.on{color:var(--ink);font-weight:700}
+.toast{display:flex;gap:10px;align-items:center;background:var(--ink);color:var(--sf);border-radius:12px;padding:10px 14px;font-size:13.5px}
+
+/* ── ฝั่งร้าน (เปลือกจอจริง · ตาม 04b/06b) ── */
+.app{max-width:1440px;margin:0 auto;background:var(--sf);border:1px solid var(--line2);border-radius:8px;overflow:hidden}
+.topbar{height:56px;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--line)}
+.topbar .lg{width:32px;height:32px;border-radius:8px;background:var(--acc);color:#fff;display:grid;place-items:center;font-size:11px;font-weight:700}
+.topbar b{font-size:14.5px}
+.topbar .rep{border:1px solid var(--ink);border-radius:999px;padding:6px 14px;font-size:13px;white-space:nowrap}
+.topbar .av2{width:34px;height:34px;border-radius:50%;background:radial-gradient(circle at 40% 40%,#fff 0 30%,var(--acc) 31% 60%,var(--acc-bg) 61%)}
+.topbar .hb{display:none;font-size:22px;line-height:1;width:28px}
+.body{display:flex}
+.side{width:260px;flex:none;border-right:1px solid var(--line);padding:16px;display:flex;flex-direction:column;gap:6px}
+.side .biz{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:10px}
+.side .biz i{width:34px;height:34px;border-radius:8px;background:var(--acc);color:#fff;display:grid;place-items:center;font-style:normal;font-size:11px;font-weight:700}
+.side .biz small{display:block;color:var(--mut);font-size:11px}
+.side .it{padding:9px 10px;border-radius:8px;color:var(--ink2)}
+.side .it.on{border:1px solid var(--line);color:var(--acc);font-weight:700}
+.side .grp{font-size:12px;color:var(--mut);margin-top:10px}
+.main{flex:1;min-width:0;padding:0 24px 28px}
+.unav{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-height:64px;border-bottom:1px solid var(--line);padding:8px 0}
+.unav .u{display:flex;align-items:center;gap:8px;font-weight:700;margin-right:10px}
+.unav .u i{width:32px;height:32px;border-radius:8px;background:var(--ink);color:#fff;display:grid;place-items:center;font-style:normal;font-size:13px}
+.unav a{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:8px;color:var(--ink2);white-space:nowrap}
+.unav a.on{background:var(--sf2);font-weight:700;color:var(--ink);border:1px solid var(--line)}
+.subnav{display:flex;gap:6px;flex-wrap:wrap;margin-top:14px}
+.subnav span{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--line);color:var(--ink2);font-size:13.5px;white-space:nowrap}
+.subnav span.on{background:var(--ink);color:var(--sf);border-color:var(--ink);font-weight:700}
+.ph{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin:20px 0 16px}
+.ph h1{font-size:22px;line-height:1.3}
+.ph p{color:var(--mut);font-size:13.5px}
+.ph .act{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.card{display:flex;flex-direction:column;gap:12px;min-width:0;border:1px solid var(--line);border-radius:16px;background:var(--sf);padding:20px}
+.ch{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ch h2{font-size:16px;line-height:1.35}
+.filters{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.filters .inp{min-height:44px;border-radius:8px;min-width:260px;font-size:14px}
+.ltab{width:100%;border-collapse:collapse;font-size:13.5px;table-layout:fixed}
+.ltab th{text-align:left;font-size:12px;color:var(--mut);font-weight:600;padding:10px;border-bottom:1px solid var(--line);white-space:nowrap}
+.ltab td{padding:12px 10px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:break-word}
+.ltab tr.dimrow td{color:var(--mut)}
+.ltab tr.sel td{background:var(--sf2)}
+.ltab b.ag{display:block;font-size:14px;color:var(--ink)}
+.ltab small{display:block;color:var(--mut)}
+.ltab .acts{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
+.llist{display:none}
+.shopgrid{display:grid;grid-template-columns:minmax(0,1fr) 440px;gap:20px;align-items:start}
+.panel{border:1px solid var(--line2);border-radius:16px;background:var(--sf);padding:20px;display:flex;flex-direction:column;gap:14px;box-shadow:-8px 0 24px rgba(10,10,10,.06);min-width:0}
+.panel h2{font-size:17px}
+.panel .x{margin-left:auto;font-size:20px;color:var(--mut);line-height:1}
+.sx .inp,.sx .sel{min-height:44px;border-radius:8px;font-size:14px}
+.sx .inbtn{min-height:44px;border-radius:8px;font-size:14px}
+.form{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px 16px}
+.form .full{grid-column:1/-1}
+.grp2{font-size:12.5px;font-weight:700;color:var(--mut);border-top:1px solid var(--line);padding-top:12px;margin-top:2px}
+.ro-badge{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line2);border-radius:999px;padding:3px 12px;font-size:12.5px;color:var(--ink2);white-space:nowrap}
+.cnt{display:inline-flex;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--sf2);border:1px solid var(--line2);font-size:11.5px;font-weight:700;align-items:center;justify-content:center;margin-left:2px}
+.seg span.on .cnt{background:var(--ink);color:var(--sf);border-color:var(--ink)}
+.lock{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--mut)}
+.lock{border:1px dashed var(--line2);border-radius:6px;padding:0 6px;font-weight:400}
+.empty{border:1px dashed var(--line2);border-radius:14px;padding:28px 20px;text-align:center;color:var(--mut);display:flex;flex-direction:column;gap:8px;align-items:center}
+.empty b{color:var(--ink);font-size:16px}
+.ways{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;width:100%;max-width:960px;text-align:left}
+.way{border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:8px;background:var(--sf);color:var(--ink2);font-size:13.5px;min-width:0}
+.way b{font-size:14.5px;color:var(--ink)}
+.url{font:12.5px/1.45 ui-monospace,'DejaVu Sans Mono',monospace;background:var(--sf2);border:1px solid var(--line);border-radius:8px;padding:7px 9px;overflow-wrap:anywhere;display:block;color:var(--ink2)}
+.sstage{max-width:1440px;margin:0 auto 28px;padding:0 24px}
+.dlgrow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;align-items:start}
+.dlgrow .dlg{max-width:none;box-shadow:0 6px 20px rgba(0,0,0,.10);border:1px solid var(--line2)}
+
+/* ── จอกลาง 761–1199 ── */
+@media (max-width:1199px){
+  .board{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .side{display:none}
+  .topbar .hb{display:block}
+  .shopgrid{grid-template-columns:minmax(0,1fr)}
+  .panel{box-shadow:none}
+  .dlgrow{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ways{grid-template-columns:minmax(0,1fr)}
+  .ltab col.hm,.ltab .hm{display:none}
+}
+/* ── มือถือ ≤760 ── */
+@media (max-width:760px){
+  .cap{padding:12px 16px 8px}
+  .tid{display:none}
+  .board,.board.c2{grid-template-columns:minmax(0,1fr);padding:0 12px;gap:24px}
+  .sec{padding:0 16px}
+  .app{border:0;border-radius:0}
+  .topbar .rep{display:none}
+  .main{padding:0 16px 24px}
+  .unav{padding:10px 0}
+  .ph h1{font-size:20px}
+  .ph .act{margin-left:0;width:100%}
+  .ph .act .btn{flex:1}
+  .filters .inp{min-width:0;flex:1 1 100%}
+  .card{padding:16px}
+  .ltab{display:none}
+  .llist{display:flex;flex-direction:column;gap:10px}
+  .litem{border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px;min-width:0}
+  .litem .hd2{display:flex;align-items:flex-start;gap:8px}
+  .litem .hd2 b{flex:1;min-width:0;font-size:14.5px}
+  .litem .mt{font-size:13px;color:var(--ink2);display:grid;grid-template-columns:92px minmax(0,1fr);gap:2px 8px}
+  .litem .mt .k{color:var(--mut)}
+  .litem .acts{display:flex;gap:8px;flex-wrap:wrap}
+  .litem .acts .btn{flex:1}
+  .form{grid-template-columns:minmax(0,1fr)}
+  .sstage{padding:0 12px}
+  .dlgrow{grid-template-columns:minmax(0,1fr)}
+  .kv{grid-template-columns:104px minmax(0,1fr)}
+  .seg{display:flex}
+  .seg span{flex:1 1 auto;text-align:center;padding:7px 10px}
+  .panel{padding:16px;border-radius:14px}
+}
+@media (min-width:761px){.only-m{display:none}}
+@media (max-width:760px){.hide-m{display:none}}
+/* แก้ซ้อน: ป้ายฉากในหัวส่วน · ตัวนับในแถบแบ่ง */
+.sec .cid{color:var(--sf);font-size:12px;font-weight:700}
+.seg span.cnt{padding:0 6px;border-radius:999px;font-size:11.5px;box-shadow:none}
+.seg span.on .cnt{background:var(--ink);color:var(--sf)}
+</style></head><body>
+<p class="cap">04c · ประตูเข้าพอร์ทัลเอเจนซี่ (A1.2b รอบ b) — ฉากหลัก C1–C14 · มือถือเป็นหลัก <span>— ทุกฉากเป็นจอเดียวกันที่ 390 / 1024 / 1440 (จอใหญ่ = คอลัมน์กลางกว้างไม่เกิน 420 px บนพื้นขาว) · เส้นทาง <code>/agent/login</code> <code>/agent/join</code> <code>/agent</code> <code>/agent/me</code> <code>/agent/me/team</code> <code>/agent/[ร้าน]/apply</code> <code>/agent/[ร้าน]/invite</code> · ตัวอย่าง: นภัสรา วงศ์ทอง เจ้าของเอเจนซี่ "ภูเก็ตทราเวลเดสก์" รหัสสาธารณะ AG-7KQ2MX · อีเมล napat@ptdesk.example (แสดงแบบซ่อน n•••@p•••.example) · ร้าน อันดามันไดฟ์ · วันนี้ 10 ธ.ค. 2569 · ไม่มีรหัสผ่าน · ไม่มีปุ่ม LINE (ใบ A1.2c) · ไม่มีชื่อโดเมนแพลตฟอร์ม (ใช้ app.example) · ฉากสถานะ = ไฟล์ 04c-agent-auth-states</span></p>
+
+<p class="sec">เข้าสู่ระบบ <span>อีเมล → รหัส 6 หลัก · ข้อความหลังขอรหัสเหมือนกันทุกกรณี ไม่บอกว่าอีเมลมีบัญชีหรือไม่</span></p>
+<div class="board">
+
+ <!-- C1 -->
+ <div>
+  <div class="slbl"><span class="cid">C1</span><span class="t">ใส่อีเมล<small>/agent/login · ช่องว่าง → กด "ส่งรหัส"</small></span></div>
+  <div class="scr" data-testid="agent-login">
+   <div class="agtop"><span class="mk o">AG</span><span class="nm"><b>พอร์ทัลเอเจนซี่</b><small>สำหรับเอเจนซี่และตัวแทนขายทัวร์</small></span><span class="lang"><span class="on">ไทย</span><span>EN</span></span></div>
+   <div class="pg c">
+    <h1>เข้าสู่ระบบเอเจนซี่</h1>
+    <p class="lead">ใส่อีเมลของคุณ เราจะส่งรหัส 6 หลักไปให้ ใช้รหัสนั้นเข้าระบบได้เลย ไม่ต้องมีรหัสผ่าน</p>
+    <div class="fld"><span class="lbl">อีเมล</span><div class="inp fo" data-testid="agent-login-email">napat@ptdesk.example</div></div>
+    <div class="inbtn" data-testid="agent-login-send">ส่งรหัส</div>
+    <div class="note"><span class="ic">i</span><span><b>ยังไม่มีบัญชี?</b>ใส่อีเมลแล้วกดส่งรหัสได้เหมือนกัน — ยืนยันรหัสแล้วเราจะพาไปสมัคร</span></div>
+   </div>
+   <div class="foot"><span class="lnk">ประกาศความเป็นส่วนตัว</span><span>พนักงานร้านเข้าระบบที่หน้าเข้าสู่ระบบของร้าน ไม่ใช่หน้านี้</span></div>
+  </div>
+ </div>
+
+ <!-- C2 -->
+ <div>
+  <div class="slbl"><span class="cid">C2</span><span class="t">ใส่รหัส 6 หลัก · นับถอยหลังส่งใหม่<small>/agent/login ขั้นที่ 2 · ข้อความเดียวกันไม่ว่าอีเมลนี้มีบัญชีหรือไม่</small></span></div>
+  <div class="scr" data-testid="agent-login-code">
+   <div class="agtop"><span class="mk o">AG</span><span class="nm"><b>พอร์ทัลเอเจนซี่</b><small>สำหรับเอเจนซี่และตัวแทนขายทัวร์</small></span><span class="lang"><span class="on">ไทย</span><span>EN</span></span></div>
+   <div class="pg c">
+    <span class="back" data-testid="agent-login-change-email">เปลี่ยนอีเมล</span>
+    <h1>ใส่รหัสจากอีเมล</h1>
+    <div class="sentto" data-testid="agent-login-sent">ถ้าอีเมลนี้ใช้ได้ เราส่งรหัสไปที่ <b>n•••@p•••.example</b> แล้ว</div>
+    <div class="fld"><span class="lbl">รหัส 6 หลัก</span>
+     <div class="otp" data-testid="agent-login-otp"><span>4</span><span>8</span><span>1</span><span class="cur"></span><span></span><span></span></div>
+     <span class="help">รหัสใช้ได้ 10 นาที และใช้ได้ครั้งเดียว</span></div>
+    <div class="inbtn off" data-testid="agent-login-verify">ยืนยันรหัส</div>
+    <div class="cd" data-testid="agent-login-resend"><span>ไม่ได้รับอีเมล?</span><span class="btn sm off">ส่งรหัสใหม่ได้ในอีก <span class="t">0:42</span></span></div>
+    <p class="help">ดูในกล่องจดหมายขยะหรือแท็บโปรโมชันด้วย · หัวเรื่องอีเมล "รหัสเข้าระบบเอเจนซี่" · อย่าบอกรหัสนี้กับใคร ร้านค้าจะไม่ขอรหัสนี้จากคุณ</p>
+   </div>
+  </div>
+ </div>
+
+ <!-- C3 -->
+ <div>
+  <div class="slbl"><span class="cid">C3</span><span class="t">ส่งรหัสใหม่แล้ว<small>หลังนับถอยหลังครบ 60 วิ แล้วกด "ส่งรหัสใหม่" · ข้อความยังเหมือนกันทุกกรณี</small></span></div>
+  <div class="scr">
+   <div class="agtop"><span class="mk o">AG</span><span class="nm"><b>พอร์ทัลเอเจนซี่</b><small>สำหรับเอเจนซี่และตัวแทนขายทัวร์</small></span><span class="lang"><span class="on">ไทย</span><span>EN</span></span></div>
+   <div class="pg c">
+    <span class="back">เปลี่ยนอีเมล</span>
+    <h1>ใส่รหัสจากอีเมล</h1>
+    <div class="note acc" role="status"><span class="ic">✓</span><span><b>ส่งรหัสใหม่แล้ว</b>ใช้รหัสจากอีเมลฉบับล่าสุด</span></div>
+    <div class="sentto">ถ้าอีเมลนี้ใช้ได้ เราส่งรหัสไปที่ <b>n•••@p•••.example</b> แล้ว</div>
+    <div class="fld"><span class="lbl">รหัส 6 หลัก</span>
+     <div class="otp"><span>2</span><span>0</span><span>7</span><span>5</span><span>3</span><span>9</span></div>
+     <span class="help">รหัสใช้ได้ 10 นาที และใช้ได้ครั้งเดียว</span></div>
+    <div class="inbtn">ยืนยันรหัส</div>
+    <div class="cd"><span>ไม่ได้รับอีเมล?</span><span class="btn sm off">ส่งรหัสใหม่ได้ในอีก <span class="t">0:58</span></span></div>
+   </div>
+  </div>
+ </div>
+
+ <!-- C4 -->
+ <div>
+  <div class="slbl"><span class="cid">C4</span><span class="t">ยังไม่มีบัญชี → สมัครตัวตนเอเจนซี่<small>หลังยืนยันรหัสแล้วเท่านั้น (LOGIN_UNAVAILABLE) · ใช้รหัสเดิมส่ง signup</small></span></div>
+  <div class="scr" data-testid="agent-signup">
+   <div class="agtop"><span class="mk o">AG</span><span class="nm"><b>พอร์ทัลเอเจนซี่</b><small>สำหรับเอเจนซี่และตัวแทนขายทัวร์</small></span><span class="lang"><span class="on">ไทย</span><span>EN</span></span></div>
+   <div class="pg c">
+    <h1>ยังไม่มีบัญชีเอเจนซี่กับอีเมลนี้</h1>
+    <p class="lead">สมัครใหม่ได้เลย ใช้เวลาไม่ถึงนาที — คุณจะเป็นเจ้าของบัญชี และเชิญเพื่อนร่วมทีมได้ภายหลัง</p>
+    <div class="fld"><span class="lbl">อีเมลที่ยืนยันแล้ว</span><div class="inp ro">napat@ptdesk.example</div></div>
+    <div class="fld"><span class="lbl">ชื่อเอเจนซี่ <i>(ร้านค้าจะเห็นชื่อนี้)</i></span><div class="inp fo" data-testid="agent-signup-agency">ภูเก็ตทราเวลเดสก์</div></div>
+    <div class="fld"><span class="lbl">ชื่อของคุณ</span><div class="inp" data-testid="agent-signup-name">นภัสรา วงศ์ทอง</div></div>
+    <div class="pn" data-testid="agent-signup-privacy">
+     <h4>ประกาศความเป็นส่วนตัว (บัญชีเอเจนซี่) <span class="draft">ร่าง · ยังไม่ยืนยันกับทนาย</span></h4>
+     <ul><li>เราเก็บอีเมล ชื่อของคุณ ชื่อเอเจนซี่ และประวัติการเข้าระบบ เพื่อเปิดและดูแลบัญชีของคุณ</li><li>ร้านที่คุณสมัครหรือตอบรับคำเชิญจะเห็นชื่อเอเจนซี่และรหัส AG-…</li><li>ลบบัญชีได้เองที่ "บัญชีของฉัน"</li></ul>
+     <span class="lnk">อ่านทั้งหมด</span>
+    </div>
+    <div class="chk" data-testid="agent-signup-ack"><i class="on">✓</i><span>ฉันอ่านและรับทราบประกาศความเป็นส่วนตัวแล้ว</span></div>
+    <div class="inbtn" data-testid="agent-signup-submit">สร้างบัญชีเอเจนซี่</div>
+    <span class="lnk" style="align-self:center">ใช้อีเมลอื่น</span>
+   </div>
+  </div>
+ </div>
+
+ <!-- C5 -->
+ <div>
+  <div class="slbl"><span class="cid">C5</span><span class="t">สมัครเป็นเอเจนซี่ของร้าน<small>/agent/[ร้าน]/apply · เจ้าของ/ผู้ดูแลเท่านั้น · ฟิลด์ตาม AgentApplication · ผิดแสดงใต้ช่อง</small></span></div>
+  <div class="scr" data-testid="agent-apply">
+   <div class="agtop"><span class="mk">PT</span><span class="nm"><b>ภูเก็ตทราเวลเดสก์</b><small>นภัสรา · เจ้าของ</small></span><span class="av">นภ</span></div>
+   <div class="pg c">
+    <span class="back">ร้านของฉัน</span>
+    <div class="shop"><span class="lg">อด</span><span class="i"><b>สมัครเป็นเอเจนซี่ของ อันดามันไดฟ์</b><small>ร้านจะตรวจและอนุมัติก่อนคุณเริ่มขาย</small></span></div>
+    <div class="fld"><span class="lbl">ชื่อตามทะเบียน / ชื่อผู้รับเงิน</span><div class="inp">บริษัท ภูเก็ต ทราเวล เดสก์ จำกัด</div></div>
+    <div class="fld"><span class="lbl">ประเภทผู้รับเงิน</span>
+     <div class="radio g2" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)"><label class="on"><i></i><span>นิติบุคคลไทย</span></label><label><i></i><span>บุคคลธรรมดาไทย</span></label><label><i></i><span>มูลนิธิ/สมาคม</span></label><label><i></i><span>ต่างประเทศ</span></label></div></div>
+    <div class="g2">
+     <div class="fld"><span class="lbl">เลขผู้เสียภาษี</span><div class="inp err">0835561004521</div><span class="errl">เลขไม่ถูกต้อง ตรวจอีกครั้ง</span></div>
+     <div class="fld"><span class="lbl">สาขา <i>(5 หลัก)</i></span><div class="inp">00000</div></div>
+    </div>
+    <div class="chk"><i class="on">✓</i><span>จดทะเบียนภาษีมูลค่าเพิ่ม (VAT)</span></div>
+    <div class="fld"><span class="lbl">ผู้ติดต่อ</span><div class="inp">นภัสรา วงศ์ทอง</div></div>
+    <div class="g2">
+     <div class="fld"><span class="lbl">โทรศัพท์ <i>(ไม่บังคับ)</i></span><div class="inp">081 234 5678</div></div>
+     <div class="fld"><span class="lbl">LINE ID <i>(ไม่บังคับ)</i></span><div class="inp">ptdesk</div></div>
+    </div>
+    <div class="fld"><span class="lbl">อีเมลติดต่อ <i>(ไม่บังคับ)</i></span><div class="inp">booking@ptdesk.example</div></div>
+    <div class="g2">
+     <div class="fld"><span class="lbl">เลขใบอนุญาตนำเที่ยว <i>(ถ้ามี)</i></span><div class="inp">34/01234</div></div>
+     <div class="fld"><span class="lbl">วันหมดอายุ</span><div class="inp">12 มี.ค. 2570</div></div>
+    </div>
+    <div class="pn" data-testid="agent-apply-privacy">
+     <h4>ประกาศความเป็นส่วนตัวของ อันดามันไดฟ์ <span class="draft">ร่าง · ยังไม่ยืนยันกับทนาย</span></h4>
+     <ul><li>ร้านใช้ข้อมูลนี้เพื่อพิจารณาใบสมัคร ทำสัญญาเอเจนซี่ จ่ายค่าคอมฯ และออกเอกสารภาษี</li><li>ถ้าคุณลบบัญชีเอเจนซี่ภายหลัง ร้านยังเก็บสำเนาข้อมูลนี้ไว้ตามที่กฎหมายบัญชีและภาษีกำหนด</li></ul>
+     <span class="lnk">อ่านทั้งหมด</span>
+    </div>
+    <div class="chk"><i class="on">✓</i><span>ฉันอ่านและรับทราบประกาศของร้านแล้ว</span></div>
+    <div class="inbtn" data-testid="agent-apply-submit">ส่งใบสมัคร</div>
+   </div>
+  </div>
+ </div>
+
+ <!-- C6 -->
+ <div>
+  <div class="slbl"><span class="cid">C6</span><span class="t">รับคำเชิญจากร้าน — ยังไม่เข้าระบบ<small>/agent/[ร้าน]/invite#… · เปลือกสาธารณะ · ล้าง # ทันที · เข้าระบบในหน้าเดียวกัน (S4)</small></span></div>
+  <div class="scr" data-testid="agent-invite">
+   <div class="agtop"><span class="mk o">AG</span><span class="nm"><b>พอร์ทัลเอเจนซี่</b><small>สำหรับเอเจนซี่และตัวแทนขายทัวร์</small></span><span class="lang"><span class="on">ไทย</span><span>EN</span></span></div>
+   <div class="pg c">
+    <div class="shop"><span class="lg">อด</span><span class="i"><b>อันดามันไดฟ์เชิญคุณเป็นเอเจนซี่</b><small>เข้าระบบก่อน แล้วกดตอบรับ</small></span></div>
+    <div class="steps2"><span class="on">1 เข้าระบบ</span><span>2 ตอบรับ</span></div>
+    <div class="fld"><span class="lbl">อีเมล</span><div class="inp fo">napat@ptdesk.example</div><span class="help">ใช้อีเมลที่ได้รับคำเชิญจะเร็วที่สุด — ถ้าใช้อีเมลอื่น ร้านต้องอนุมัติอีกครั้ง</span></div>
+    <div class="inbtn">ส่งรหัส</div>
+    <div class="note"><span class="ic">i</span><span>อย่ารีเฟรชหน้านี้ระหว่างเข้าระบบ — ถ้ารีเฟรช ให้เปิดลิงก์จากอีเมลของร้านใหม่อีกครั้ง</span></div>
+   </div>
+  </div>
+ </div>
+
+ <!-- C7 -->
+ <div>
+  <div class="slbl"><span class="cid">C7</span><span class="t">รับคำเชิญจากร้าน — กดตอบรับเอง<small>เข้าระบบแล้ว · ไม่ส่งอัตโนมัติตอนโหลด · ร้านถูกตัดสินที่บริการตอนกด</small></span></div>
+  <div class="scr">
+   <div class="agtop"><span class="mk">PT</span><span class="nm"><b>ภูเก็ตทราเวลเดสก์</b><small>นภัสรา · เจ้าของ</small></span><span class="av">นภ</span></div>
+   <div class="pg c">
+    <div class="shop"><span class="lg">อด</span><span class="i"><b>อันดามันไดฟ์เชิญคุณเป็นเอเจนซี่</b><small>ทัวร์ภูเก็ต · Liveaboard</small></span></div>
+    <div class="steps2"><span class="dn">1 เข้าระบบ</span><span class="on">2 ตอบรับ</span></div>
+    <div class="mcd"><div class="kv"><span class="k">ตอบรับในนาม</span><span class="v"><b>ภูเก็ตทราเวลเดสก์</b></span><span class="k">รหัสเอเจนซี่</span><span class="v mono">AG-7KQ2MX</span><span class="k">เข้าระบบด้วย</span><span class="v">n•••@p•••.example</span></div></div>
+    <p class="lead">ตอบรับแล้ว ร้านจะเห็นชื่อเอเจนซี่ รหัส และรายชื่อทีมของคุณที่ใช้ร้านนี้ — ราคาและค่าคอมฯ ร้านเป็นผู้ตั้ง</p>
+    <div class="inbtn" data-testid="agent-invite-accept">ตอบรับคำเชิญ</div>
+    <span class="lnk" style="align-self:center">ไม่ใช่ตอนนี้</span>
+   </div>
+  </div>
+ </div>
+
+ <!-- C8 -->
+ <div>
+  <div class="slbl"><span class="cid">C8</span><span class="t">ตอบรับสำเร็จ (2 ผล)<small>อีเมลตรงคำเชิญ ⇒ ใช้งานได้ทันที · ไม่ตรง ⇒ รอร้านอนุมัติ</small></span></div>
+  <div class="scr">
+   <div class="agtop"><span class="mk">PT</span><span class="nm"><b>ภูเก็ตทราเวลเดสก์</b><small>นภัสรา · เจ้าของ</small></span><span class="av">นภ</span></div>
+   <div class="pg c">
+    <div class="mcd hi"><div class="stbox"><span class="okc">✓</span><h2>เป็นเอเจนซี่ของ อันดามันไดฟ์ แล้ว</h2><p class="lead">เริ่มดูที่ว่างและราคาของคุณได้เลย</p></div><div class="inbtn">เข้าพอร์ทัล อันดามันไดฟ์</div></div>
+    <div class="mcd"><div class="stbox"><span class="okc wt">รอ</span><h2>ส่งคำตอบรับแล้ว รอร้านอนุมัติ</h2><p class="lead">อีเมลที่คุณใช้เข้าระบบไม่ใช่อีเมลที่ร้านเชิญ ร้านจึงต้องยืนยันอีกครั้ง — เราจะส่งอีเมลแจ้งเมื่อร้านอนุมัติ</p></div><div class="inbtn gh">กลับไปที่ร้านของฉัน</div></div>
+   </div>
+  </div>
+ </div>
+
+ <!-- C9 -->
+ <div>
+  <div class="slbl"><span class="cid">C9</span><span class="t">รับคำเชิญเพื่อนร่วมทีม — เข้าระบบ<small>/agent/join#… · เปลือกสาธารณะ · ไม่แสดงชื่อทีมก่อนพิสูจน์รหัส</small></span></div>
+  <div class="scr" data-testid="agent-join">
+   <div class="agtop"><span class="mk o">AG</span><span class="nm"><b>พอร์ทัลเอเจนซี่</b><small>สำหรับเอเจนซี่และตัวแทนขายทัวร์</small></span><span class="lang"><span class="on">ไทย</span><span>EN</span></span></div>
+   <div class="pg c">
+    <h1>เข้าร่วมทีมเอเจนซี่</h1>
+    <p class="lead">ใส่อีเมลที่ได้รับคำเชิญ เราจะส่งรหัส 6 หลักไปให้</p>
+    <div class="steps2"><span class="on">1 อีเมล</span><span>2 รหัส</span><span>3 ชื่อของคุณ</span></div>
+    <div class="fld"><span class="lbl">อีเมลที่ได้รับคำเชิญ</span><div class="inp fo">nan@ptdesk.example</div></div>
+    <div class="inbtn">ส่งรหัส</div>
+    <p class="help">ลิงก์เชิญใช้ได้ 48 ชั่วโมงและใช้ได้ครั้งเดียว · อย่ารีเฟรชหน้านี้ระหว่างเข้าระบบ</p>
+   </div>
+  </div>
+ </div>
+
+ <!-- C10 -->
+ <div>
+  <div class="slbl"><span class="cid">C10</span><span class="t">รับคำเชิญเพื่อนร่วมทีม — ใส่ชื่อแล้วเข้าร่วม<small>หลังยืนยันรหัส (teammateInvite) · ชื่อทีม/บทบาทแสดงตอนนี้</small></span></div>
+  <div class="scr">
+   <div class="agtop"><span class="mk o">AG</span><span class="nm"><b>พอร์ทัลเอเจนซี่</b><small>สำหรับเอเจนซี่และตัวแทนขายทัวร์</small></span><span class="lang"><span class="on">ไทย</span><span>EN</span></span></div>
+   <div class="pg c">
+    <div class="steps2"><span class="dn">1 อีเมล</span><span class="dn">2 รหัส</span><span class="on">3 ชื่อของคุณ</span></div>
+    <h1>เข้าร่วมทีม ภูเก็ตทราเวลเดสก์</h1>
+    <div class="mcd"><div class="kv"><span class="k">บทบาท</span><span class="v">ฝ่ายขาย <span class="mut">— จองและส่งลิงก์ขายได้ ไม่เห็นใบแจ้งยอด</span></span><span class="k">เชิญโดย</span><span class="v">นภัสรา วงศ์ทอง</span></div></div>
+    <div class="fld"><span class="lbl">ชื่อของคุณ <i>(ทีมและร้านจะเห็น)</i></span><div class="inp fo">แนน</div></div>
+    <div class="pn"><h4>ประกาศความเป็นส่วนตัว (บัญชีเอเจนซี่) <span class="draft">ร่าง · ยังไม่ยืนยันกับทนาย</span></h4><span>เก็บอีเมล ชื่อ และประวัติการเข้าระบบของคุณเพื่อใช้งานบัญชีทีมนี้ · <span class="lnk">อ่านทั้งหมด</span></span></div>
+    <div class="chk"><i class="on">✓</i><span>ฉันอ่านและรับทราบประกาศความเป็นส่วนตัวแล้ว</span></div>
+    <div class="inbtn" data-testid="agent-join-submit">เข้าร่วมทีม</div>
+   </div>
+  </div>
+ </div>
+</div>
+
+<p class="sec">หลังเข้าระบบ <span>เลือกร้าน · บัญชีของฉัน · ทีม</span></p>
+<div class="board">
+
+ <!-- C11 -->
+ <div>
+  <div class="slbl"><span class="cid">C11</span><span class="t">เลือกร้าน (หลายร้าน)<small>/agent · ใช้งานได้ / รอร้านอนุมัติ / ร้านเชิญ / ร้านระงับ · เลือก = action (ไม่ใช่ GET)</small></span></div>
+  <div class="scr" data-testid="agent-shops">
+   <div class="agtop"><span class="mk">PT</span><span class="nm"><b>ภูเก็ตทราเวลเดสก์</b><small>นภัสรา · เจ้าของ</small></span><span class="av">นภ</span></div>
+   <div class="pg c">
+    <h1>ร้านของฉัน</h1>
+    <div class="mcd" data-status="ACTIVE"><div class="shop"><span class="lg">อด</span><span class="i"><b>อันดามันไดฟ์</b><small>ทัวร์ภูเก็ต · Liveaboard</small></span><span class="st ok">ใช้งานได้</span></div><div class="inbtn">เข้าพอร์ทัล</div></div>
+    <div class="mcd" data-status="INVITED"><div class="shop"><span class="lg">SL</span><span class="i"><b>Similan Liveaboard Co.</b><small>ร้านเชิญคุณเมื่อ 9 ธ.ค. · ตอบรับได้ถึง 23 ธ.ค.</small></span><span class="st inv">ร้านเชิญ</span></div><div class="inbtn gh">ดูคำเชิญและตอบรับ</div></div>
+    <div class="mcd" data-status="PENDING"><div class="shop"><span class="lg">อค</span><span class="i"><b>อควาเรียมอันดามัน</b><small>ส่งใบสมัคร 8 ธ.ค. 2569</small></span><span class="st wait">รอร้านอนุมัติ</span></div><p class="why">ร้านกำลังตรวจใบสมัคร เราจะแจ้งทางอีเมลเมื่อร้านตอบ</p><span class="lnk dg">ถอนใบสมัคร</span></div>
+    <div class="mcd" data-status="SUSPENDED"><div class="shop"><span class="lg g">KL</span><span class="i"><b>เกาะลันตา ซีทัวร์</b><small>ระงับเมื่อ 2 ธ.ค. 2569</small></span><span class="st sus">ร้านระงับ</span></div><p class="why dg">ร้านระงับการขายของคุณชั่วคราว ใช้พอร์ทัลของร้านนี้ไม่ได้ — ติดต่อร้านโดยตรงเพื่อสอบถาม</p></div>
+    <div class="mcd"><h2>สมัครกับร้านอื่น</h2>
+     <div class="fld"><span class="lbl">ลิงก์หรือชื่อย่อของร้าน</span><div class="inp"><span class="ph2">เช่น app.example/agent/andaman-dive</span></div></div>
+     <div class="inbtn gh">ไปหน้าสมัคร</div>
+     <span class="help">หรือส่งรหัสเอเจนซี่ของคุณให้ร้านเชิญ</span>
+     <div class="code"><b>AG-7KQ2MX</b><span class="btn sm">คัดลอก</span></div>
+    </div>
+   </div>
+  </div>
+ </div>
+
+ <!-- C12 -->
+ <div>
+  <div class="slbl"><span class="cid">C12</span><span class="t">บัญชีของฉัน<small>/agent/me · ออกจากระบบเครื่องนี้ / ทุกเครื่อง (POST) · ลบ/ปิดต้องยืนยัน 2 ชั้น (C14)</small></span></div>
+  <div class="scr" data-testid="agent-me">
+   <div class="agtop"><span class="mk">PT</span><span class="nm"><b>ภูเก็ตทราเวลเดสก์</b><small>นภัสรา · เจ้าของ</small></span><span class="av">นภ</span></div>
+   <div class="pg c">
+    <span class="back">ร้านของฉัน</span>
+    <h1>บัญชีของฉัน</h1>
+    <div class="mcd"><div class="kv">
+     <span class="k">ชื่อ</span><span class="v"><b>นภัสรา วงศ์ทอง</b> <span class="lnk">แก้</span></span>
+     <span class="k">อีเมลเข้าระบบ</span><span class="v">napat@ptdesk.example</span>
+     <span class="k">บทบาท</span><span class="v">เจ้าของ</span>
+     <span class="k">เอเจนซี่</span><span class="v">ภูเก็ตทราเวลเดสก์</span>
+     <span class="k">รหัสเอเจนซี่</span><span class="v"><span class="mono">AG-7KQ2MX</span> <span class="lnk">คัดลอก</span></span>
+    </div></div>
+    <div class="mcd"><h2>ทีมของฉัน</h2><p class="why">4 คน · เชิญเพื่อนร่วมทีมให้ช่วยจองและดูยอด</p><div class="inbtn gh">จัดการทีม และเชิญเพื่อนร่วมทีม</div></div>
+    <div class="mcd"><h2>การเข้าระบบ</h2>
+     <p class="why">เข้าระบบค้างไว้ได้ถึง 30 วัน · ออกเองอัตโนมัติถ้าไม่ได้ใช้ 3 วัน</p>
+     <div class="inbtn gh" data-testid="agent-logout">ออกจากระบบเครื่องนี้</div>
+     <div class="inbtn dgr" data-testid="agent-logout-all">ออกจากระบบทุกเครื่อง</div>
+     <span class="help">ใช้เมื่อทำโทรศัพท์หาย หรือเคยเข้าระบบในเครื่องคนอื่น</span>
+    </div>
+    <div class="dz"><h3>ลบหรือปิด</h3>
+     <div class="li" style="border:0;padding:0"><span class="i"><b>ลบบัญชีผู้ใช้ของฉัน</b><small>เอเจนซี่และทีมยังอยู่</small></span><span class="btn sm dgr">ลบบัญชี</span></div>
+     <div class="li"><span class="i"><b>ปิดเอเจนซี่ ภูเก็ตทราเวลเดสก์</b><small>ทุกคนในทีมใช้งานไม่ได้ ทุกร้าน</small></span><span class="btn sm dgr">ปิดเอเจนซี่</span></div>
+    </div>
+   </div>
+  </div>
+ </div>
+
+ <!-- C13 -->
+ <div>
+  <div class="slbl"><span class="cid">C13</span><span class="t">ทีม + เชิญเพื่อนร่วมทีม<small>/agent/me/team · เจ้าของ/ผู้ดูแล · ผู้ดูแลเชิญเจ้าของไม่ได้ · ส่งแล้วแสดงผลใต้ฟอร์ม</small></span></div>
+  <div class="scr" data-testid="agent-team">
+   <div class="agtop"><span class="mk">PT</span><span class="nm"><b>ภูเก็ตทราเวลเดสก์</b><small>นภัสรา · เจ้าของ</small></span><span class="av">นภ</span></div>
+   <div class="pg c">
+    <span class="back">บัญชีของฉัน</span>
+    <h1>ทีม ภูเก็ตทราเวลเดสก์</h1>
+    <div class="mcd"><h2>เชิญเพื่อนร่วมทีม</h2>
+     <div class="fld"><span class="lbl">อีเมล</span><div class="inp">boy@ptdesk.example</div></div>
+     <div class="fld"><span class="lbl">บทบาท</span>
+      <div class="radio">
+       <label><i></i><span>ผู้ดูแล<small>ทำได้ทุกอย่าง ยกเว้นปิดเอเจนซี่และเชิญเจ้าของ</small></span></label>
+       <label class="on"><i></i><span>ฝ่ายขาย<small>จองและส่งลิงก์ขาย ไม่เห็นใบแจ้งยอด</small></span></label>
+       <label><i></i><span>ฝ่ายบัญชี<small>ดูใบแจ้งยอดและจ่ายเงิน ไม่จอง</small></span></label>
+       <label><i></i><span>เจ้าของ<small>เฉพาะเจ้าของเชิญได้</small></span></label>
+      </div></div>
+     <div class="inbtn" data-testid="agent-team-invite">ส่งคำเชิญ</div>
+     <div class="note acc" role="status"><span class="ic">✓</span><span><b>ส่งคำเชิญไปที่ b•••@p•••.example แล้ว</b>ลิงก์ใช้ได้ 48 ชั่วโมง ใช้ได้ครั้งเดียว</span></div>
+    </div>
+    <div class="mcd"><h2>สมาชิก 4 คน</h2>
+     <div class="lst">
+      <div class="li"><span class="i"><b>นภัสรา วงศ์ทอง (คุณ)</b><small>napat@… · เข้าระบบล่าสุดวันนี้</small></span><span class="role">เจ้าของ</span></div>
+      <div class="li"><span class="i"><b>สุรชัย มณีรัตน์</b><small>เข้าระบบล่าสุด 8 ธ.ค.</small></span><span class="role">ผู้ดูแล</span><span class="btn sm">⋯</span></div>
+      <div class="li"><span class="i"><b>แนน</b><small>เข้าร่วม 10 ธ.ค.</small></span><span class="role">ฝ่ายขาย</span><span class="btn sm">⋯</span></div>
+      <div class="li"><span class="i"><b>พิมพ์ชนก</b><small>ปิดการใช้งานแล้ว</small></span><span class="role">ฝ่ายบัญชี</span><span class="btn sm">⋯</span></div>
+     </div>
+     <span class="help">⋯ = เปลี่ยนบทบาท · ปิดการใช้งาน · ลบ (ลดบทบาทมีผลทุกร้าน)</span>
+    </div>
+   </div>
+  </div>
+ </div>
+
+ <!-- C14 -->
+ <div class="wide">
+  <div class="slbl"><span class="cid">C14</span><span class="t">กล่องยืนยัน: ออกทุกเครื่อง · ลบบัญชีผู้ใช้ · ปิดเอเจนซี่ (2 ชั้น)<small>ชั้น 1 = อธิบายผล + สิ่งที่ร้านยังเก็บ · ชั้น 2 = พิมพ์ชื่อเอเจนซี่ (เฉพาะปิดเอเจนซี่) · ปุ่มยืนยันอยู่ขวา/ล่าง</small></span></div>
+  <div class="dlgrow">
+   <div class="dlg" data-testid="agent-logout-all-dialog"><h3>ออกจากระบบทุกเครื่อง?</h3><ul><li>ทุกเครื่องที่เข้าระบบด้วยบัญชีนี้ (รวมเครื่องนี้) จะออกทันที</li><li>เข้าระบบใหม่ได้ด้วยรหัสจากอีเมลตามปกติ</li></ul><div class="acts"><span class="inbtn gh">ยกเลิก</span><span class="inbtn dgf">ออกทุกเครื่อง</span></div></div>
+   <div class="dlg" data-testid="agent-erase-dialog"><h3>ลบบัญชีผู้ใช้ของคุณ?</h3><ul><li>คุณจะเข้าระบบด้วย napat@… ไม่ได้อีก</li><li>เอเจนซี่ ภูเก็ตทราเวลเดสก์ และทีมยังใช้งานต่อได้</li><li><b>ร้านที่คุณทำงานด้วยยังเก็บสำเนาข้อมูลที่เคยให้ร้านไว้</b> (ชื่อ ข้อมูลติดต่อ เอกสารภาษี) ตามกฎหมาย</li><li>ถ้าคุณเป็นเจ้าของคนเดียว ต้องตั้งเจ้าของคนใหม่ก่อน</li></ul><div class="acts"><span class="inbtn gh">ยกเลิก</span><span class="inbtn dgf">ลบบัญชีของฉัน</span></div></div>
+   <div class="dlg" data-testid="agent-close-dialog"><div class="steps2"><span class="dn">ผลที่เกิด</span><span class="on">ยืนยัน</span></div><h3>ปิดเอเจนซี่ ภูเก็ตทราเวลเดสก์ ถาวร</h3><ul><li>ทุกคนในทีม 4 คนใช้งานไม่ได้ ทุกร้าน (3 ร้าน)</li><li>ลิงก์ขายทั้งหมดหยุด · การจองที่ทำไปแล้วไม่ถูกยกเลิก</li><li>ร้านยังเก็บข้อมูลและเอกสารที่เคยได้รับ</li></ul><div class="fld"><span class="lbl">พิมพ์ชื่อเอเจนซี่เพื่อยืนยัน</span><div class="inp">ภูเก็ตทราเวลเดสก์</div></div><div class="acts"><span class="inbtn gh">ยกเลิก</span><span class="inbtn dgf">ปิดเอเจนซี่</span></div></div>
+  </div>
+ </div>
+</div>
+
+</body></html>
