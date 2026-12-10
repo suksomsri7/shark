@@ -8,6 +8,8 @@
 // 🔴 ไม่แตะเรือ seed ร่วม (MV-AE · ร้าน tripsqc-tenant-dive · MJ-9) — ทุกอย่างบนร้าน/เรือชั่วคราว slug `trips-l13a1-*` ลบใน finally (Vessel* ผ่านทางหนี GUC)
 // 🔴 ข้อคงที่ของรอบที่สร้าง (§2.2) ตรวจด้วยตัวช่วยเดียว `bInv()` (+ departureIntegrity ของ L1.2) · ตัวขวาง = การเชื่อมต่อจริงถือ FOR UPDATE/SHARE แล้วปล่อย (คิวล็อก PG เป็น FIFO)
 // 🔴 ไม่ยิงเครือข่ายออก · ไม่อ่าน .env (loadTripsQcEnv ผ่าน qc-trips.sh) · ไม่แตะ _prisma_migrations
+// รอบ r1 (ตรวจซ้ำหลังโค้ด e6c4666f1): ตัวขวางทุกข้อ X ต้องมีผู้รอจริง (mustWait) · X-12 ทำแบบมีลำดับ · +N-5 จำนวน SQL ทางสำเร็จของรอบนับที่นั่ง (ตรึงค่าปัจจุบัน) · +N-6 รหัสล้มเดิม
+//        +V-9 ด่านเผยแพร่ก่อนด่านครบเนื้อหา · +K-11 join บนรอบเตียง CLOSED · +K-12 ปิด/เปิดรอบเตียง · +K-13 งานเสนอที่ประมวลรอบอื่นต่อ · +C-9 เรือนอกร้าน · +C-10 ผังไม่มีเตียงขายได้ · R-5 MIN_OVER_CAPACITY · +L-2 กฎซ้ำแล้วเผยแพร่ · +Q-1 โควตาแม่แบบ (ข้อมูล)
 // รัน: bash scripts/iso.sh bash scripts/qc-trips.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-trips-l1.3a1.mts
 //
 // ═══════════════ สัญญาชื่อ (SN) — ผู้สร้างทำตาม · OC-n = ใบไม่ชัด ผู้เขียนข้อสอบเลือกค่าที่ปลอดภัยที่สุด ═══════════════
@@ -41,6 +43,8 @@ import { isDeepStrictEqual } from "node:util";
 import { AsyncLocalStorage } from "node:async_hooks";
 import dnsDefault from "node:dns";
 import pg from "pg";
+import { PrismaClient } from "@prisma/client";
+import { PrismaPg } from "@prisma/adapter-pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 import { scopeInfo } from "./trips-scope-info.mjs";
 
@@ -54,6 +58,12 @@ pg.defaults.parseInputDatesAsUTC = true;
 
 type Rec = Record<string, unknown>;
 type AnyFn = (...a: unknown[]) => unknown;
+
+// ═══════════════ r1: ตัวนับ SQL จริง (ก่อน import @/lib/core/db · แบบ qc-trips-l1.2a2) ═══════════════
+let logging = false; const sqlLog: string[] = [];
+const qcPrisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }), log: [{ emit: "event", level: "query" }] });
+(qcPrisma as unknown as { $on: (e: string, cb: (ev: { query: string }) => void) => void }).$on("query", (ev) => { if (logging && !/^\s*(BEGIN|COMMIT|ROLLBACK|DEALLOCATE|SET|SAVEPOINT|RELEASE)\b/i.test(ev.query)) sqlLog.push(ev.query); });
+(globalThis as unknown as { prisma?: unknown }).prisma = qcPrisma;
 
 // ═══════════════ harness ═══════════════
 type Res = "PASS" | "FAIL" | "SKIP" | "NOTBUILT";
@@ -193,6 +203,8 @@ const waitersOf = async (pid: number) => n1(`WITH RECURSIVE w(p) AS (SELECT $1::
 const waitBlocked = async (pid: number, want = 1, ms = 8000): Promise<number> => { let b = 0; for (let i = 0; i < ms / 100 && b < want; i++) { await sleep(100); b = await waitersOf(pid); } return b; };
 /** ตัวขวาง: BEGIN + คำสั่งล็อก (การเชื่อมต่อจริง) */
 const blocker = async (sql: string, params: unknown[]) => { const c = await newClient(); await c.query("BEGIN"); await c.query(sql, params); return c; };
+/** r1: ตัวขวางต้องมีผู้รอจริง (ผู้รอทั้งสาย ≥ n) — ไม่งั้นข้อ X เขียวเพราะสองคำสั่งวิ่งเรียงกันเฉย ๆ */
+const mustWait = async (c: pg.Client, n: number) => { const w = await waitBlocked(await pidOf(c), n); if (w < n) throw new AssertFail(`ตัวขวางมีผู้รอ ${w} < ${n} (คำสั่งไม่ได้รอล็อกจริง)`); };
 const release = async (c: pg.Client) => { await c.query("COMMIT").catch(() => undefined); await c.end().catch(() => undefined); };
 
 // ═══════════════ ล้าง ═══════════════
@@ -597,6 +609,10 @@ try {
     failR(r, "BAD_STATE", "เผยแพร่"); eq((await prodRow(p.id)).status, "DRAFT", "ยัง DRAFT");
     INFO.push(`V-8: publishProduct ผล ${fmt(r).slice(0, 160)}`);
   });
+  await st2("V-9", "r1 มติรอบ 2 ข้อ 1: สินค้าที่ผูกเรือและยังไม่ครบเนื้อหา (ไม่มีประเภทผู้เดินทาง) ⇒ BAD_STATE (ด่านผูกเรือมาก่อน · ไม่ใช่ PUBLISH_INCOMPLETE) · ข้อความไทยบอกเหตุ", async () => {
+    needSetup(); const v = await mkVes("V9"); const p = await mkProd({ vesselId: v.vessel });
+    const r = failR(await tcall("publishProduct", OA(), { unitId: uA, productId: p.id }), "BAD_STATE", "ไม่ครบเนื้อหา"); ok(/Liveaboard|เตียง/.test(String(r.message ?? "")), `ข้อความ: ${fmt(r.message)}`);
+  });
   groupLine("V");
 
   // ═══════════════ C สร้างรอบเดี่ยว (โหมดเตียง) ═══════════════
@@ -684,11 +700,24 @@ try {
       ok(JSON.stringify(r).includes(code), `${n}: ไม่พบ ${code} ใน ${fmt(r)}`); eq((await depsOf(p.id)).length, 0, `${n}: ไม่มีรอบ`);
     }
   });
-  await st2("R-5", "กฎซ้ำ minPax 20 > ความจุจากผัง (13) ⇒ ไม่มีรอบถูกสร้าง (ข้ามวัน) · ไม่ throw", async () => {
+  await st2("R-5", "กฎซ้ำ minPax 20 > ความจุจากผัง (13) ⇒ ไม่มีรอบถูกสร้าง · conflicts ต่อวัน reason MIN_OVER_CAPACITY (มติรอบ 2 ข้อ 4)", async () => {
     needSetup(); const v = await mkVes("R5"); const p = await mkProd({ vesselId: v.vessel });
-    const s = await mkSched(p, ["2027-05-10"], { capacity: 30, minPax: 20 });
-    if (s.ok === true) { await mat(p, String(s.id)); }
-    eq((await depsOf(p.id)).length, 0, "ไม่มีรอบ");
+    const s2 = okR(await mkSched(p, ["2027-05-10", "2027-05-17"], { capacity: 30, minPax: 20 }), "createSchedule");
+    const r = okR(await mat(p, String(s2.id)), "materialize");
+    eq([strs(r.created), asArr(r.conflicts).map((c) => [c.localDate, c.reason]), (await depsOf(p.id)).length], [[], [["2027-05-10", "MIN_OVER_CAPACITY"], ["2027-05-17", "MIN_OVER_CAPACITY"]], 0], "ผล");
+  });
+  await st2("R-6", "r1 ผังที่มีผลแต่ไม่มีเตียงขายได้: รอบเดียว ⇒ NO_DECKPLAN · กฎซ้ำ ⇒ conflict NO_DECKPLAN · ไม่มีรอบความจุ 0", async () => {
+    needSetup(); const v = await mkVes("R6", { spec: [cS("S1", [["ล่าง", "BUNK_LOWER", false], ["บน", "BUNK_UPPER", false]])] }); const p = await mkProd({ vesselId: v.vessel });
+    failR(await create(p, "2027-05-10"), "NO_DECKPLAN", "รอบเดียว");
+    const r = okR(await mat(p, String(okR(await mkSched(p, ["2027-05-12"]), "sched").id)), "materialize");
+    eq([strs(r.created), asArr(r.conflicts).map((c) => c.reason), (await depsOf(p.id)).length], [[], ["NO_DECKPLAN"], 0], "ผล");
+  });
+  await st2("R-7", "r1 เรือของสินค้าอยู่นอกร้าน (ข้อมูลผิด · มติรอบ 2 ข้อ 3): รอบเดียว ⇒ NOT_FOUND + audit trips.departure.create_blocked · กฎซ้ำ ⇒ conflict ต่อวัน VESSEL_NOT_FOUND · ไม่มีรอบ/แถว", async () => {
+    needSetup(); const vb = await mkVes("R7", { t: tB, u: uB }); const p = await mkProd({ vesselId: vb.vessel });
+    failR(await create(p, "2027-05-10"), "NOT_FOUND", "รอบเดียว");
+    ok((await auditsOf(tA, "trips.departure.create_blocked")).some((a) => JSON.stringify(a).includes("VESSEL_NOT_FOUND")), "ไม่มี audit create_blocked");
+    const r = await mat(p, String(okR(await mkSched(p, ["2027-05-12", "2027-05-19"]), "sched").id));
+    eq([asArr(r.conflicts).map((c) => c.reason), (await depsOf(p.id)).length, await unitCount(p.id)], [["VESSEL_NOT_FOUND", "VESSEL_NOT_FOUND"], 0, 0], `ผล ${fmt(r).slice(0, 120)}`);
   });
   groupLine("R");
 
@@ -765,6 +794,38 @@ try {
     const r = await wrap(pub as AnyFn, "publishVersion", [OA(), { unitId: uA, versionId: v2of(v).versionId, expectedRevision: Number((await q<{ r: number }>(`SELECT revision AS r FROM "VesselDeckPlanVersion" WHERE id = $1`, [v2of(v).versionId]))[0]?.r ?? 0), idempotencyKey: `qc-${hex(8)}`, effectiveFrom: EFF2, pin: [] }]);
     okR(r, "เผยแพร่"); eq([strs(r.repointed).includes(id), (await depRow(id)).v], [false, v.v1.versionId], "ไม่ย้าย");
   });
+  await st2("K-11", "r1 joinWaitlist บนรอบเตียงสถานะ CLOSED (ไม่ใช่เต็ม) ⇒ SLOT_CLOSED reason BERTH_MODE (ด่านเตียงมาก่อนด่านสถานะ · มติรอบ 2 ข้อ 2)", async () => {
+    needSetup(); const d = await kDep("2027-05-19"); await pool.query(`UPDATE "TripDeparture" SET status = 'CLOSED' WHERE id = $1`, [d]);
+    berthClosed(await tsoft("joinWaitlist", PUB(), { departureId: d, qty: 1, partyId: await mkParty(), idempotencyKey: key() }), "join CLOSED");
+  });
+  await st2("K-12", "r1 ปิด/เปิดรอบเตียง (setDepartureStatus CLOSED → OPEN) และยกเลิก ⇒ แถว TripUnit ไม่เปลี่ยน (ลายนิ้วมือเดิม) · ข้อคงที่ผ่าน · ยกเลิกแล้ว TripResourceUse ไม่ active", async () => {
+    needSetup(); const v = await mkVes("K12"); const p = await mkProd({ vesselId: v.vessel });
+    const id = String(okR(await create(p, "2027-05-10"), "create").id);
+    const fp = async () => (await q<{ h: string }>(`SELECT md5(string_agg(row_to_json(u)::text, '|' ORDER BY u.id)) AS h FROM "TripUnit" u WHERE u."departureId" = $1`, [id]))[0]?.h ?? "";
+    const f0 = await fp();
+    okR(await tcall("setDepartureStatus", OA(), { unitId: uA, departureId: id, status: "CLOSED" }, { now: NOW }), "ปิด");
+    okR(await tcall("setDepartureStatus", OA(), { unitId: uA, departureId: id, status: "OPEN" }, { now: NOW }), "เปิด");
+    eq(await fp(), f0, "แถวเตียงหลังปิด/เปิด"); await bInv(id, v.v1.versionId, v.vessel);
+    okR(await tcall("cancelDeparture", OA(), { unitId: uA, departureId: id, reason: "ทดสอบยกเลิก r1" }, { now: NOW }), "ยกเลิก");
+    eq([await fp(), await n1(`SELECT count(*)::int AS n FROM "TripResourceUse" WHERE "departureId" = $1 AND active`, [id])], [f0, 0], "หลังยกเลิก");
+  });
+  await st2("K-13", "r1 runWaitlistOffers รอบงานเดียว: แถว WAITING บนรอบเตียง + แถว WAITING บนรอบนับที่นั่งที่ว่าง ⇒ รอบนับที่นั่งยังถูกเสนอ (OFFERED) · รอบเตียงคง WAITING", async () => {
+    needSetup(); const d = await kDep("2027-05-20"); const s1 = await mkSeatDep(KP as Prod, "2027-05-20", { hm: "07:00" });
+    const wb = rid("wl"), ws = rid("wl");
+    await insertRow(pool, "TripWaitlist", { id: wb, tenantId: tA, unitId: uA, departureId: d, partyId: await mkParty(), channel: "WEB", qty: 1, status: "WAITING", updatedAt: nowD() });
+    await insertRow(pool, "TripWaitlist", { id: ws, tenantId: tA, unitId: uA, departureId: s1, partyId: await mkParty(), channel: "WEB", qty: 1, status: "WAITING", updatedAt: nowD() });
+    const r = await trf("runWaitlistOffers")(NOW, { tenantIds: [tA] });
+    const st = async (w: string) => (await q<{ s: string }>(`SELECT status AS s FROM "TripWaitlist" WHERE id = $1`, [w]))[0]?.s;
+    eq([await st(wb), await st(ws)], ["WAITING", "OFFERED"], "สถานะ"); INFO.push(`K-13: runWaitlistOffers ${fmt(r).slice(0, 160)}`);
+  });
+  await st("Q-1", "ℹ️ ข้อมูล r1: grantFromBlockInTx (แม่แบบโควตา) ทีละรอบใน tx เดียว [รอบนับที่นั่ง, รอบเตียง] — บันทึกผลจริง · ต้องไม่มีโควตาค้างครึ่งเดียว (ทั้ง tx สำเร็จหรือย้อนทั้งหมด)", async () => {
+    needSetup(); const d = await kDep("2027-05-21"); const s1 = await mkSeatDep(KP as Prod, "2027-05-21", { hm: "07:00" }); const acc = ACC || (await mkAcc());
+    const r = await inTx(async (tx) => { const out: unknown[] = []; for (const dep of [s1, d]) out.push(await trf("grantFromBlockInTx")(tx, SC(), { departureId: dep, agentAccountId: acc, qtyWanted: 2, releaseAt: "2027-05-15T00:00:00.000Z", blockId: rid("blk") })); return { ok: true, out }; });
+    const rows = await n1(`SELECT count(*)::int AS n FROM "AgentAllotment" WHERE "slotId" = ANY($1::text[])`, [[s1, d]]);
+    INFO.push(`Q-1: grantFromBlockInTx [ที่นั่ง, เตียง] ⇒ ${fmt(r).slice(0, 220)} · แถวโควตา ${rows} · reserved ที่นั่ง ${String((await depRow(s1)).reserved)} เตียง ${String((await depRow(d)).reserved)}`);
+    eq((await depRow(d)).reserved, 0, "รอบเตียงไม่ถูกกันที่");
+    ok(r.ok === true ? rows >= 1 : rows === 0 && (await depRow(s1)).reserved === 0, "โควตาค้างครึ่งเดียว");
+  });
   groupLine("K");
 
   // ═══════════════ L L1.2 เห็นรอบที่ L1.3 สร้าง ═══════════════
@@ -776,6 +837,14 @@ try {
     const e = asArr(R(pv.report).departures).find((x) => x.departureId === id) ?? {}; eq([e.action, e.reason ?? null], ["REPOINT", null], "preview");
     const r = await wrap(DPL?.publishVersion as AnyFn, "publishVersion", [OA(), { unitId: uA, versionId: v2of(v).versionId, expectedRevision: Number((await q<{ r: number }>(`SELECT revision AS r FROM "VesselDeckPlanVersion" WHERE id = $1`, [v2of(v).versionId]))[0]?.r ?? 0), idempotencyKey: `qc-${hex(8)}`, effectiveFrom: EFF2, pin: [] }]);
     okR(r, "publish"); eq(strs(r.repointed), [id], "repointed"); await bInv(id, v2of(v).versionId, v.vessel);
+  });
+  await st2("L-2", "r1 OQ1 กับกฎซ้ำ: กฎซ้ำสร้าง 4 รอบ (20 · 27 เม.ย. · 4 · 11 พ.ค.) บน v1 (ร่าง v2 เริ่ม 1 พ.ค.) → เผยแพร่ v2 ⇒ repointed = 2 รอบ พ.ค. ครบ · เม.ย. คง v1 · ข้อคงที่ทุกรอบ", async () => {
+    needSetup(); const v = await mkVes("L2", { muts: [{ op: "addCabin", code: "S9", berths: BUNK }] }); const p = await mkProd({ vesselId: v.vessel });
+    const r = okR(await mat(p, String(okR(await mkSched(p, ["2027-04-20", "2027-04-27", "2027-05-04", "2027-05-11"]), "sched").id)), "materialize"); eq(strs(r.created).length, 4, "created");
+    const ds = await depsOf(p.id); const may = ds.filter((d) => String(d.d) >= EFF2).map((d) => String(d.id));
+    const pub = await wrap(DPL?.publishVersion as AnyFn, "publishVersion", [OA(), { unitId: uA, versionId: v2of(v).versionId, expectedRevision: Number((await q<{ r: number }>(`SELECT revision AS r FROM "VesselDeckPlanVersion" WHERE id = $1`, [v2of(v).versionId]))[0]?.r ?? 0), idempotencyKey: `qc-${hex(8)}`, effectiveFrom: EFF2, pin: [] }]);
+    okR(pub, "publish"); eq(sorted(strs(pub.repointed)), sorted(may), "repointed");
+    for (const d of ds) await bInv(String(d.id), String(d.d) >= EFF2 ? v2of(v).versionId : v.v1.versionId, v.vessel);
   });
   groupLine("L");
 
@@ -812,11 +881,11 @@ try {
     needSetup();
     const v = await mkVes("X3A", { muts: [{ op: "addCabin", code: "S9", berths: BUNK }], pub2: true }); const p = await mkProd({ vesselId: v.vessel });
     let b = await blocker(`SELECT id FROM "Vessel" WHERE id = $1 FOR UPDATE`, [v.vessel]); let rr: Rec = {}, rc: Rec = {};
-    try { const pr = retireV(v2of(v).versionId); await waitBlocked(await pidOf(b), 1); const pc = create(p, "2027-05-10"); await waitBlocked(await pidOf(b), 2); await release(b); rr = await withTimeout(pr, 30_000, "retire"); rc = await withTimeout(pc, 30_000, "create"); } finally { await release(b); }
+    try { const pr = retireV(v2of(v).versionId); await mustWait(b, 1); const pc = create(p, "2027-05-10"); await mustWait(b, 2); await release(b); rr = await withTimeout(pr, 30_000, "retire"); rc = await withTimeout(pc, 30_000, "create"); } finally { await release(b); }
     okR(rr, "retire"); await bInv(String(okR(rc, "create").id), v.v1.versionId, v.vessel);
     const w = await mkVes("X3B"); const pw = await mkProd({ vesselId: w.vessel });
     b = await blocker(`SELECT id FROM "Vessel" WHERE id = $1 FOR UPDATE`, [w.vessel]);
-    try { const pr = retireV(w.v1.versionId); await waitBlocked(await pidOf(b), 1); const pc = create(pw, "2027-05-10"); await waitBlocked(await pidOf(b), 2); await release(b); rr = await withTimeout(pr, 30_000, "retire"); rc = await withTimeout(pc, 30_000, "create"); } finally { await release(b); }
+    try { const pr = retireV(w.v1.versionId); await mustWait(b, 1); const pc = create(pw, "2027-05-10"); await mustWait(b, 2); await release(b); rr = await withTimeout(pr, 30_000, "retire"); rc = await withTimeout(pc, 30_000, "create"); } finally { await release(b); }
     okR(rr, "retire v1"); failR(rc, "NO_DECKPLAN", "ไม่มีผังเหลือ"); eq((await depsOf(pw.id)).length, 0, "ไม่มีรอบ");
   });
   await st2("X-4", "สร้างรอบ ∥ เก็บเรือ: (ก) เก็บก่อน ⇒ สร้างรอบ VESSEL_ARCHIVED · (ข) สร้างก่อน ⇒ เก็บไม่ได้ VESSEL_IN_USE (m) · ไม่มี 40P01", async () => {
@@ -825,11 +894,11 @@ try {
     const arch = async (vid: string) => wrap(VES?.setVesselStatus as AnyFn, "setVesselStatus", [OA(), { unitId: uA, vesselId: vid, status: "ARCHIVED", expectedUpdatedAt: await ua(vid) }]);
     const a = await mkVes("X4A"); const pa = await mkProd({ vesselId: a.vessel });
     let b = await blocker(`SELECT id FROM "Vessel" WHERE id = $1 FOR UPDATE`, [a.vessel]); let r1: Rec = {}, r2: Rec = {};
-    try { const ps = arch(a.vessel); await waitBlocked(await pidOf(b), 1); const pc = create(pa, "2027-05-10"); await waitBlocked(await pidOf(b), 2); await release(b); r1 = await withTimeout(ps, 30_000, "archive"); r2 = await withTimeout(pc, 30_000, "create"); } finally { await release(b); }
+    try { const ps = arch(a.vessel); await mustWait(b, 1); const pc = create(pa, "2027-05-10"); await mustWait(b, 2); await release(b); r1 = await withTimeout(ps, 30_000, "archive"); r2 = await withTimeout(pc, 30_000, "create"); } finally { await release(b); }
     okR(r1, "เก็บ"); failR(r2, "VESSEL_ARCHIVED", "สร้างหลังเก็บ");
     const c = await mkVes("X4B"); const pc2 = await mkProd({ vesselId: c.vessel });
     b = await blocker(`SELECT id FROM "Vessel" WHERE id = $1 FOR UPDATE`, [c.vessel]);
-    try { const pc = create(pc2, "2027-05-10"); await waitBlocked(await pidOf(b), 1); const ps = arch(c.vessel); await waitBlocked(await pidOf(b), 2); await release(b); r2 = await withTimeout(pc, 30_000, "create"); r1 = await withTimeout(ps, 30_000, "archive"); } finally { await release(b); }
+    try { const pc = create(pc2, "2027-05-10"); await mustWait(b, 1); const ps = arch(c.vessel); await mustWait(b, 2); await release(b); r2 = await withTimeout(pc, 30_000, "create"); r1 = await withTimeout(ps, 30_000, "archive"); } finally { await release(b); }
     okR(r2, "สร้างก่อน"); failR(r1, "VESSEL_IN_USE", "เก็บหลังสร้าง");
   });
   await st2("X-5", "สร้างรอบ ∥ บันทึกร่างผัง (ตัวขวางถือ Vessel FOR SHARE + แถวร่าง FOR UPDATE แบบ saveDraft) ⇒ สร้างรอบไม่รอ (จบใน 5 วิ) · รอบไม่ชี้ร่าง", async () => {
@@ -844,9 +913,9 @@ try {
       let rs: Rec = {}, rc: Rec = {};
       try {
         const f1 = first === "spv" ? spv(OA(), { unitId: uA, productId: p.id, vesselId: w.vessel }) : create(p, "2027-05-10");
-        await waitBlocked(await pidOf(b), 1);
+        await mustWait(b, 1);
         const f2 = first === "spv" ? create(p, "2027-05-10") : spv(OA(), { unitId: uA, productId: p.id, vesselId: w.vessel });
-        await waitBlocked(await pidOf(b), 2); await release(b);
+        await mustWait(b, 2); await release(b);
         const [x, y] = await withTimeout(Promise.all([f1, f2]), 30_000, "แข่ง"); if (first === "spv") { rs = x; rc = y; } else { rc = x; rs = y; }
       } finally { await release(b); }
       noBusyDead(rc, "create"); noBusyDead(rs, "spv"); await noNullOnBound(p.id); return { p, rs, rc };
@@ -860,8 +929,8 @@ try {
     const run = async (first: "spv" | "create", seat: (p: Prod) => Promise<Rec>) => {
       const p = await mkProd(); const b = await blocker(`SELECT id FROM "TripProduct" WHERE id = $1 FOR UPDATE`, [p.id]); let rs: Rec = {}, rc: Rec = {};
       try {
-        const f1 = first === "spv" ? spv(OA(), { unitId: uA, productId: p.id, vesselId: v.vessel }) : seat(p); await waitBlocked(await pidOf(b), 1);
-        const f2 = first === "spv" ? seat(p) : spv(OA(), { unitId: uA, productId: p.id, vesselId: v.vessel }); await waitBlocked(await pidOf(b), 2); await release(b);
+        const f1 = first === "spv" ? spv(OA(), { unitId: uA, productId: p.id, vesselId: v.vessel }) : seat(p); await mustWait(b, 1);
+        const f2 = first === "spv" ? seat(p) : spv(OA(), { unitId: uA, productId: p.id, vesselId: v.vessel }); await mustWait(b, 2); await release(b);
         const [x, y] = await withTimeout(Promise.all([f1, f2]), 30_000, "แข่ง"); if (first === "spv") { rs = x; rc = y; } else { rc = x; rs = y; }
       } finally { await release(b); }
       await noNullOnBound(p.id); return { rs, rc };
@@ -895,16 +964,28 @@ try {
     needSetup(); const v = await mkVes("X11"); const a = await mkProd({ vesselId: v.vessel }), b = await mkProd({ vesselId: v.vessel }), c = await mkProd({ vesselId: v.vessel });
     okR(await create(a, "2027-05-10"), "A"); okR(await create(b, "2027-05-13"), "B ต่อพอดี"); failR(await create(c, "2027-05-13", { hm: 479 }), "RESOURCE_CLASH", "C ซ้อน 1 นาที");
   });
-  await st2("X-12", "สร้างรอบ ∥ setResourceActive(false) ของทรัพยากรเรือ / ∥ updateVessel เปลี่ยนทรัพยากร ⇒ ไม่มี 40P01 · ผลแต่ละฝั่งเป็นรหัสธุรกิจ · รอบที่สร้าง (ถ้ามี) จองทรัพยากรที่เรือผูกตอนนั้น", async () => {
-    needSetup(); const v = await mkVes("X12"); const p = await mkProd({ vesselId: v.vessel }), p2 = await mkProd({ vesselId: v.vessel });
-    const sra = RESI.mod?.setResourceActive; if (typeof sra !== "function") throw new AssertFail("ไม่มี setResourceActive");
-    const [rc, rr] = await withTimeout(Promise.all([create(p, "2027-05-10"), wrap(sra as AnyFn, "setResourceActive", [OA(), { unitId: uA, resourceId: v.resourceId, active: false }])]), 30_000, "แข่ง 1");
-    noBusyDead(rc, "create"); noBusyDead(rr, "setResourceActive"); ok(rc.ok === true || typeof rc.code === "string", "create"); ok(rr.ok === true || typeof rr.code === "string", "setResourceActive");
+  await st2("X-12", "r1 มีลำดับ: (ก) สร้างรอบค้างที่สินค้า (ถือ Vessel SHARE) → setResourceActive(false) ของทรัพยากรเรือ (ไม่ต้องรอ · จบเอง RESOURCE_IN_USE) → ปล่อย ⇒ สร้างรอบ ok + จองทรัพยากรเรือ · (ข) เช่นเดียวกันกับ updateVessel เปลี่ยนทรัพยากร (รอ Vessel FOR UPDATE) ⇒ VESSEL_IN_USE · ไม่มี 40P01", async () => {
+    needSetup(); const sra = RESI.mod?.setResourceActive; if (typeof sra !== "function") throw new AssertFail("ไม่มี setResourceActive");
+    const v = await mkVes("X12"); const p = await mkProd({ vesselId: v.vessel }), p2 = await mkProd({ vesselId: v.vessel });
+    let b = await blocker(`SELECT id FROM "TripProduct" WHERE id = $1 FOR UPDATE`, [p.id]); let rc: Rec = {}, rr: Rec = {};
+    try {
+      const pc = create(p, "2027-05-10"); await mustWait(b, 1);
+      // setResourceActive ล็อก TripResource FOR UPDATE · สร้างรอบยังไม่ถึงชั้นทรัพยากร (ค้างที่สินค้า) ⇒ ไม่ต้องรอ — ต้องจบเองทันทีด้วย RESOURCE_IN_USE (เรือ ACTIVE ผูกอยู่) ไม่ค้าง/ไม่ deadlock
+      rr = await withTimeout(wrap(sra as AnyFn, "setResourceActive", [OA(), { unitId: uA, resourceId: v.resourceId, active: false }]), 10_000, "setResourceActive ขณะสร้างรอบค้าง");
+      await release(b); rc = await withTimeout(pc, 30_000, "create");
+    } finally { await release(b); }
+    noBusyDead(rc, "create"); noBusyDead(rr, "setResourceActive");
+    const id = String(okR(rc, "create").id); eq(await resUses(id), [v.resourceId], "ทรัพยากรเรือ"); failR(rr, "RESOURCE_IN_USE", "ปิดใช้ทรัพยากรเรือ");
     const r2 = await mkRes(); const ua = (await q<{ u: string }>(`SELECT to_char("updatedAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS u FROM "Vessel" WHERE id = $1`, [v.vessel]))[0]?.u ?? "";
-    const [c2, u2] = await withTimeout(Promise.all([create(p2, "2027-05-20"), wrap(VES?.updateVessel as AnyFn, "updateVessel", [OA(), { unitId: uA, vesselId: v.vessel, expectedUpdatedAt: ua, resource: { mode: "LINK", resourceId: r2 } }])]), 30_000, "แข่ง 2");
+    b = await blocker(`SELECT id FROM "TripProduct" WHERE id = $1 FOR UPDATE`, [p2.id]); let c2: Rec = {}, u2: Rec = {};
+    try {
+      const pc = create(p2, "2027-05-20"); await mustWait(b, 1);
+      const pu = wrap(VES?.updateVessel as AnyFn, "updateVessel", [OA(), { unitId: uA, vesselId: v.vessel, expectedUpdatedAt: ua, resource: { mode: "LINK", resourceId: r2 } }]); await mustWait(b, 2);
+      await release(b); c2 = await withTimeout(pc, 30_000, "create 2"); u2 = await withTimeout(pu, 30_000, "updateVessel");
+    } finally { await release(b); }
     noBusyDead(c2, "create 2"); noBusyDead(u2, "updateVessel");
-    if (c2.ok === true) ok([v.resourceId, r2].includes((await resUses(String(c2.id)))[0] ?? ""), "ทรัพยากรของรอบ");
-    INFO.push(`X-12: create ${c2.ok === true ? "ok" : String(c2.code)} · updateVessel ${u2.ok === true ? "ok" : String(u2.code)} · setResourceActive ${rr.ok === true ? "ok" : String(rr.code)}`);
+    eq(await resUses(String(okR(c2, "create 2").id)), [v.resourceId], "ทรัพยากรของรอบ 2"); ok(u2.ok === false, `updateVessel ควรถูกปฏิเสธเพราะมีรอบอนาคต: ${fmt(u2)}`);
+    INFO.push(`X-12: updateVessel ${String(u2.code)} · setResourceActive ${String(rr.code)}`);
   });
   groupLine("X");
 
@@ -955,6 +1036,29 @@ try {
     const pat = git(["diff", "--name-only", base, "--", TM]).split("\n").filter((f) => /\/(cancel-departure|booking|import|public|onboarding)[^/]*\.ts$/.test(f));
     if ([...ch, ...pat].length) throw new Error([...ch, ...pat].join(", "));
   }));
+  const PIN_SQL: Record<string, number> = { placeHold: 17, convertHold: 7, moveSold: 17 }; // r1: ตรึงค่าที่วัดบน e6c4666f1 (2 รอบเท่ากัน) — ไม่ได้วัดบน session/trips (ทรีอื่นห้ามแตะ) · เปลี่ยน = ทางเดิมของรอบนับที่นั่งเปลี่ยน ต้องมีเหตุ
+  await st2("N-5", "r1 สินค้าไม่ผูกเรือ = ทางเดิมจริง: ทางสำเร็จ placeHold · convertHold · moveSold บนรอบนับที่นั่ง — ไม่มีคำสั่งอ่าน deckPlanVersionId เพิ่ม (มีได้เฉพาะในคำสั่ง UPDATE ตัวนับ) · จำนวนคำสั่ง SQL ตรึงค่าปัจจุบัน (ใบนี้: ทางสำเร็จไม่มีคำสั่งเพิ่ม)", async () => {
+    needSetup(); const p = await SEATP(); const d = await mkSeatDep(p, "2027-05-22", { hm: "03:00" }), src = await mkSeatDep(p, "2027-05-23", { sold: 4, hm: "03:00" });
+    await tsoft("placeHold", SC(), { departureId: d, qty: 1, idempotencyKey: key() }); // อุ่นแคชค่าตั้ง
+    const measure = async (name: string, f: () => Promise<Rec>): Promise<{ n: number; extra: number; r: Rec }> => { sqlLog.length = 0; logging = true; let r: Rec; try { r = await f(); } finally { logging = false; } return { n: sqlLog.length, extra: sqlLog.filter((x) => /deckPlanVersionId/.test(x) && !/^\s*UPDATE/i.test(x)).length, r }; };
+    const h = await measure("placeHold", () => tsoft("placeHold", SC(), { departureId: d, qty: 1, idempotencyKey: key() }));
+    const c = await measure("convertHold", () => tsoft("convertHold", SC(), { holdId: String(R(h.r.value).holdId) }));
+    const m = await measure("moveSold", () => tsoft("moveSold", SC(), { fromDepartureId: src, toDepartureId: d, qty: 1 }));
+    for (const [n, x] of [["placeHold", h], ["convertHold", c], ["moveSold", m]] as const) eq([x.r.ok, x.extra], [true, 0], `${n}: ผล/คำสั่งอ่าน deckPlanVersionId`);
+    INFO.push(`N-5: SQL ทางสำเร็จ placeHold ${h.n} · convertHold ${c.n} · moveSold ${m.n}`);
+    for (const [n, x] of [["placeHold", h], ["convertHold", c], ["moveSold", m]] as const) if ((PIN_SQL[n] ?? -1) >= 0) eq(x.n, PIN_SQL[n], `${n}: จำนวน SQL`);
+  });
+  await st2("N-6", "r1 รหัสล้มเดิมบนรอบนับที่นั่งไม่เปลี่ยน: ที่ไม่พอ ⇒ SOLD_OUT · รอบ CLOSED ⇒ SLOT_CLOSED (reason ไม่ใช่ BERTH_MODE) · ย้ายเข้ารอบเต็ม ⇒ SOLD_OUT · เอเจนซี่เกินเพดาน ⇒ ไม่ใช่ BERTH_MODE · join รอบที่ยังว่าง ⇒ รหัสเดิม (ไม่ใช่ BERTH_MODE)", async () => {
+    needSetup(); const p = await SEATP(); const acc = ACC || (await mkAcc());
+    const small = await mkSeatDep(p, "2027-05-24", { capacity: 2, hm: "03:00" }), cl = await mkSeatDep(p, "2027-05-25", { status: "CLOSED", hm: "03:00" }), full = await mkSeatDep(p, "2027-05-26", { capacity: 2, sold: 2, status: "FULL", hm: "03:00" }), src = await mkSeatDep(p, "2027-05-27", { sold: 2, hm: "03:00" }), open = await mkSeatDep(p, "2027-05-28", { hm: "03:00" });
+    const a = await tsoft("placeHold", SC(), { departureId: small, qty: 3, idempotencyKey: key() }); failR(a, "SOLD_OUT", "ที่ไม่พอ");
+    const b = await tsoft("placeHold", SC(), { departureId: cl, qty: 1, idempotencyKey: key() }); failR(b, "SLOT_CLOSED", "CLOSED"); ok(reasonOf(b) !== "BERTH_MODE", "CLOSED ได้ BERTH_MODE");
+    failR(await tsoft("moveSold", SC(), { fromDepartureId: src, toDepartureId: full, qty: 1 }), "SOLD_OUT", "ย้ายเข้ารอบเต็ม");
+    const ag = await inTx(async (tx) => trf("agentHoldInTx")(tx, AGX(acc), { departureId: open, qty: 3, idempotencyKey: key(), policy: { ...POL(acc), maxSeats: 1 } }, await pols([open])) as Promise<unknown>);
+    ok(ag.ok === false && reasonOf(ag) !== "BERTH_MODE", `เอเจนซี่เกินเพดาน: ${fmt(ag)}`);
+    const j = await tsoft("joinWaitlist", PUB(), { departureId: open, qty: 1, partyId: await mkParty(), idempotencyKey: key() }); ok(j.ok === false && reasonOf(j) !== "BERTH_MODE", `join ว่าง: ${fmt(j)}`);
+    INFO.push(`N-6: เอเจนซี่เกินเพดาน ${String(ag.code)} · join รอบว่าง ${String(j.code)}`);
+  });
   groupLine("N");
 
   // ═══════════════ E ปิดท้าย ═══════════════
@@ -984,6 +1088,7 @@ try {
 } finally {
   try { if (tenantIds.length) await cleanupTenants(tenantIds); await cleanupGlobal(); } catch (e) { console.log(`  ⚠️ ลบร้านชั่วคราว: ${errMsg(e)}`); }
   try { for (const m of appMods) { const p = asRec(m.prisma); const dc = p?.$disconnect; if (typeof dc === "function") await (dc as AnyFn).call(p); } } catch { /* */ }
+  await qcPrisma.$disconnect().catch(() => undefined);
   await pool.end().catch(() => undefined);
 }
 const by = (r: Res) => cks.filter((c) => c.res === r).map((c) => c.id);
