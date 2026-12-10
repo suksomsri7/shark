@@ -8,6 +8,7 @@ import { createProductAction } from "@/lib/modules/trips/product-actions";
 import { BTN, CARD, Dialog, ErrorLine, Field, INPUT, BTN_PRIMARY, Pill, statusShape, useRunner } from "./ProductsScreenParts";
 import ProductsScreenEditor from "./ProductsScreenEditor";
 import ProductsScreenPanels from "./ProductsScreenPanels";
+import { ProductsSubNav } from "./VesselParts"; // TRIPS L1.2 b1 ▸ แถบย่อย สินค้า · เรือ · ประเภทเคบิน ◂
 
 export type ProductsFilters = { type: "TOUR" | "LIVEABOARD" | null; q: string; archived: boolean; productId: string | null };
 
@@ -32,6 +33,8 @@ export default function ProductsScreen({ unitSlug, list, editor, filters, import
   const canSetup = "canSetup" in list && list.canSetup === true && list.counts.all + list.counts.archived === 0 && !filters.q && !filters.type && !filters.archived; // TRIPS T1.9b M-1 ◂
 
   return (
+    <>
+    <ProductsSubNav unitSlug={unitSlug} active="products" />
     <div data-trips-products="" className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-[220px_minmax(0,1fr)] xl:grid-cols-[220px_minmax(0,1fr)_280px]">
       {/* ── ซ้าย: รายการสินค้า ── */}
       <aside data-testid="trips-product-list" className={`${CARD} p-0`}>
@@ -131,6 +134,7 @@ export default function ProductsScreen({ unitSlug, list, editor, filters, import
 
       {creating ? <CreateDialog unitSlug={unitSlug} onClose={() => setCreating(false)} base={base} /> : null}
     </div>
+    </>
   );
 }
 

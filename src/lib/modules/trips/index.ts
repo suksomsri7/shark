@@ -792,7 +792,7 @@ export {
   updateCabinProfile,
   VESSEL_PERM,
 } from "./liveaboard/vessel";
-export type { VesselDTO, VesselListItem, VesselVersionDTO, CabinTypeDTO } from "./liveaboard/vessel";
+export type { VesselDTO, VesselListItem, VesselVersionDTO, CabinTypeDTO, PinnedDepartureDTO } from "./liveaboard/vessel";
 export { loadDeckPlanVM, openDraft, saveDraft, applyTemplate, discardDraft, publishVersion, previewImpact, repointDepartures, repointDeparturesSystem, retireVersion } from "./liveaboard/deckplan"; // a2 ▸ ผลกระทบ · ย้ายรอบ · เลิกใช้ ◂
 export type { DeckPlanVM } from "./liveaboard/deckplan";
 export { VESSEL_ERROR_CODES, VESSEL_MESSAGES, TEMPLATE_SIZES, mapDbError as mapVesselDbError, REPOINT_MAX, unitsForVersion } from "./liveaboard/deckplan-core"; // a2 ▸ unitsForVersion = ตัวสร้างแถวเตียงของ L1.3 (MJ-8) ◂

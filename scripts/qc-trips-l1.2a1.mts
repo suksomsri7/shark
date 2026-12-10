@@ -971,14 +971,17 @@ try {
   section("C", "ประเภทเคบิน (เพิ่ม/แก้/เลิกใช้ · ไม่มีลบ) · หน้าตาเคบิน · m11/MN-8 รูป · MN-7");
   const typeId = async (code: string, vesselId: string | null) => (await q<{ id: string }>(`SELECT id FROM "VesselCabinType" WHERE "tenantId" = $1 AND "unitId" = $2 AND code = $3 AND "vesselId" IS NOT DISTINCT FROM $4`, [tA, uA, code, vesselId]))[0]?.id ?? "";
   const newType = (code: string, vesselId: string | null): Rec => ({ unitId: uA, vesselId, code, name: { th: `ประเภท ${code}`, en: `Type ${code}` }, photoFileIds: [], sortOrder: 1 });
-  await st("C-1", "createCabinType: ใช้ร่วม QS ได้ · ซ้ำ ⇒ DUPLICATE_CODE · เฉพาะเรือ RV รหัส QS ได้ (คนละขอบเขต) · ซ้ำ ⇒ DUPLICATE_CODE · listCabinTypes เห็นทั้งสอง", async () => {
+  await st("C-1", "createCabinType: ใช้ร่วม QS ได้ · ซ้ำ ⇒ DUPLICATE_CODE · (ORACLE-EDIT L1.2b) เฉพาะเรือ RV รหัส QS ⇒ DUPLICATE_CODE · เฉพาะเรือ QV ได้ · ซ้ำ ⇒ DUPLICATE_CODE · ใช้ร่วม QV ⇒ DUPLICATE_CODE · listCabinTypes เห็นทั้งสอง", async () => {
     needFx(); const rv = fx(RV);
     okR(await svc("v", "createCabinType", OA(), newType("QS", null)), "ร่วม");
     failR(await svc("v", "createCabinType", OA(), newType("QS", null)), "DUPLICATE_CODE", "ร่วมซ้ำ");
-    okR(await svc("v", "createCabinType", OA(), newType("QS", rv.vessel)), "เฉพาะเรือ");
-    failR(await svc("v", "createCabinType", OA(), newType("QS", rv.vessel)), "DUPLICATE_CODE", "เฉพาะเรือซ้ำ");
+    // ORACLE-EDIT(L1.2b · ผู้คุมสั่ง r4): มติใหม่ — createCabinType รหัสซ้ำข้ามขอบเขต (ใช้ร่วม ↔ เฉพาะเรือ) ⇒ DUPLICATE_CODE ทั้งสองทิศ (เดิม: เฉพาะเรือใช้ QS ซ้ำใช้ร่วมได้)
+    failR(await svc("v", "createCabinType", OA(), newType("QS", rv.vessel)), "DUPLICATE_CODE", "เฉพาะเรือซ้ำรหัสใช้ร่วม"); // ORACLE-EDIT(L1.2b)
+    okR(await svc("v", "createCabinType", OA(), newType("QV", rv.vessel)), "เฉพาะเรือ"); // ORACLE-EDIT(L1.2b)
+    failR(await svc("v", "createCabinType", OA(), newType("QV", rv.vessel)), "DUPLICATE_CODE", "เฉพาะเรือซ้ำ");
+    failR(await svc("v", "createCabinType", OA(), newType("QV", null)), "DUPLICATE_CODE", "ใช้ร่วมซ้ำรหัสเฉพาะเรือ"); // ORACLE-EDIT(L1.2b)
     const ids = asArr(okR(await svc("v", "listCabinTypes", OA(), { unitId: uA }), "list").items).map((i) => String(i.id));
-    eq([ids.includes(await typeId("QS", null)), ids.includes(await typeId("QS", rv.vessel))], [true, true], "list");
+    eq([ids.includes(await typeId("QS", null)), ids.includes(await typeId("QV", rv.vessel))], [true, true], "list"); // ORACLE-EDIT(L1.2b)
   });
   await st("C-2", "updateCabinType เปลี่ยน vesselId ของประเภทที่มีเคบินอ้าง (S ใช้ร่วม → OV) ⇒ CABIN_TYPE_IN_USE (ไม่เปลี่ยน) · ตัวควบคุม: ประเภทใหม่ไม่มีใครใช้ (QZ) ย้ายไปผูก RV ได้", async () => {
     needFx(); const ov = fx(OV), rv = fx(RV);
