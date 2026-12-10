@@ -1275,15 +1275,17 @@ try {
     failR(await svc("d", "publishVersion", OA(), pubIn(vid, await curRev(vid), idem(), "2027-03-01")), "VESSEL_ARCHIVED", "archived");
     await noWrite(vid, fp, "PV3");
   });
-  await st("P-8", "a1 มีรอบให้ย้าย ⇒ REPOINT_NOT_READY ไม่เขียนอะไร: รอบอนาคต OPEN ชี้ v1 วัน ≥ effectiveFrom · และ CLOSED (MJ-2) · รอบก่อนวันเริ่มใช้/ไม่มีผัง ไม่นับ · ตัวควบคุม: ตั้งรอบนั้น CANCELLED ⇒ เผยแพร่ได้", async () => {
+  // ORACLE-EDIT(L1.2a2 · ผู้คุมอนุญาต · ผู้เขียนข้อสอบ r2): a2 เลิกส่ง REPOINT_NOT_READY (SN-A5 ของ qc-trips-l1.2a2) — ฟิกซ์เจอร์รอบของชุดนี้ไม่มีแถว TripUnit ⇒ ข้อคงที่เสีย ⇒ IMPACT_UNRESOLVED เหตุ INTEGRITY (MJ-5) · details.report.departures = รอบที่ต้องย้ายเท่านั้น
+  const integOnly = (r: Rec, ids: unknown[], what: string) => eq(asArr(R(R(r.details).report).departures).map((d) => `${String(d.departureId)}:${String(d.reason)}`).sort(), ids.map((i) => `${String(i)}:INTEGRITY`).sort(), `${what}: report.departures`);
+  await st("P-8", "a1 มีรอบให้ย้าย ⇒ (ORACLE-EDIT L1.2a2) IMPACT_UNRESOLVED เหตุ INTEGRITY ไม่เขียนอะไร: รอบอนาคต OPEN ชี้ v1 วัน ≥ effectiveFrom · และ CLOSED (MJ-2) · รอบก่อนวันเริ่มใช้/ไม่มีผัง ไม่นับ · ตัวควบคุม: ตั้งรอบนั้น CANCELLED ⇒ เผยแพร่ได้", async () => {
     needFx(); const pv = fx(PV2); const vid = v2Of(pv).versionId; const r0 = await curRev(vid); const fp = await fpVer(vid);
     const dMove = depRow(tA, uA, { vesselId: pv.vessel, deckPlanVersionId: pv.v1.versionId });
     const dBefore = depRow(tA, uA, { vesselId: pv.vessel, deckPlanVersionId: pv.v1.versionId, localDate: "2027-02-10", startsAt: new Date("2027-02-10T01:00:00Z"), endsAt: new Date("2027-02-12T01:00:00Z") });
     const dNoPlan = depRow(tA, uA, { vesselId: pv.vessel });
     for (const d of [dMove, dBefore, dNoPlan]) await insertRow(pool, "TripDeparture", d);
-    failR(await svc("d", "publishVersion", OA(), pubIn(vid, r0, idem(), "2027-03-01")), "REPOINT_NOT_READY", "OPEN");
+    integOnly(failR(await svc("d", "publishVersion", OA(), pubIn(vid, r0, idem(), "2027-03-01")), "IMPACT_UNRESOLVED", "OPEN"), [dMove.id], "OPEN"); // ORACLE-EDIT(L1.2a2)
     await pool.query(`UPDATE "TripDeparture" SET status = 'CLOSED' WHERE id = $1`, [dMove.id]);
-    failR(await svc("d", "publishVersion", OA(), pubIn(vid, r0, idem(), "2027-03-01")), "REPOINT_NOT_READY", "CLOSED (MJ-2)");
+    integOnly(failR(await svc("d", "publishVersion", OA(), pubIn(vid, r0, idem(), "2027-03-01")), "IMPACT_UNRESOLVED", "CLOSED (MJ-2)"), [dMove.id], "CLOSED"); // ORACLE-EDIT(L1.2a2)
     await noWrite(vid, fp, "PV2");
     eq((await q<{ v: string | null }>(`SELECT "deckPlanVersionId" AS v FROM "TripDeparture" WHERE id = $1`, [dMove.id]))[0]?.v, pv.v1.versionId, "รอบไม่ถูกแตะ");
     await pool.query(`UPDATE "TripDeparture" SET status = 'CANCELLED' WHERE id = $1`, [dMove.id]);
@@ -1740,7 +1742,7 @@ try {
     okR(await svcO("d", "publishVersion", cx("u2"), i1, { now: new Date("2027-03-02T05:00:00Z") }), "LA ก่อนเที่ยงคืน (BKK เลยแล้ว)");
     eq([(await ver(v2Of(f1).versionId))?.status, (await ver(v2Of(f2).versionId))?.status], ["PUBLISHED", "DRAFT"], "สถานะ");
   });
-  await st("PB-3", "รอบที่ไม่นับเป็น \"ต้องย้าย\": deckPlanVersionId null · เริ่มแล้ว (startsAt ≤ now วันเดียวกับวันเริ่มใช้) · CANCELLED · ปิดทริปแล้ว (แถว TripDepartureClose · สถานะ CLOSED) — มีรอบควบคุม OPEN ชี้ v1 ⇒ REPOINT_NOT_READY details.departureIds = [รอบควบคุม] เท่านั้น · ยกเลิกรอบควบคุม ⇒ เผยแพร่ได้ · รอบอื่นไม่ถูกแตะ", async () => {
+  await st("PB-3", "รอบที่ไม่นับเป็น \"ต้องย้าย\": deckPlanVersionId null · เริ่มแล้ว (startsAt ≤ now วันเดียวกับวันเริ่มใช้) · CANCELLED · ปิดทริปแล้ว (แถว TripDepartureClose · สถานะ CLOSED) — มีรอบควบคุม OPEN ชี้ v1 ⇒ (ORACLE-EDIT L1.2a2) IMPACT_UNRESOLVED report.departures = [รอบควบคุม เหตุ INTEGRITY] เท่านั้น · ยกเลิกรอบควบคุม ⇒ เผยแพร่ได้ · รอบอื่นไม่ถูกแตะ", async () => {
     needFx(); const f = await fresh("QPB3", SMALL(), { pub1: "2027-01-01", s2: SMALL() }); const vid = v2Of(f).versionId; const now = new Date("2027-03-10T05:00:00Z");
     const base = { vesselId: f.vessel, deckPlanVersionId: f.v1.versionId };
     const dNull = depRow(tA, uA, { vesselId: f.vessel, localDate: "2027-04-10" });
@@ -1751,9 +1753,9 @@ try {
     for (const d of [dNull, dStarted, dCancel, dClosed, dCtl]) await insertRow(pool, "TripDeparture", d);
     await insertRow(pool, "TripDepartureClose", { id: rid("dcl"), tenantId: tA, unitId: uA, departureId: dClosed.id, closedAt: nowD(), closedByKind: "STAFF", planHash: `qc${hex(4)}`, noShowFixUntil: new Date("2027-05-01T00:00:00Z") });
     const fp = await fpVer(vid);
-    const r = failR(await svcO("d", "publishVersion", OA(), pubIn(vid, await curRev(vid), idem(), "2027-03-10"), { now }), "REPOINT_NOT_READY", "มีรอบควบคุม");
-    eq(R(r.details).departureIds, [dCtl.id], "departureIds");
-    await noWrite(vid, fp, "REPOINT_NOT_READY");
+    const r = failR(await svcO("d", "publishVersion", OA(), pubIn(vid, await curRev(vid), idem(), "2027-03-10"), { now }), "IMPACT_UNRESOLVED", "มีรอบควบคุม"); // ORACLE-EDIT(L1.2a2)
+    integOnly(r, [dCtl.id], "PB-3"); // ORACLE-EDIT(L1.2a2)
+    await noWrite(vid, fp, "IMPACT_UNRESOLVED");
     await pool.query(`UPDATE "TripDeparture" SET status = 'CANCELLED' WHERE id = $1`, [dCtl.id]);
     okR(await svcO("d", "publishVersion", OA(), pubIn(vid, await curRev(vid), idem(), "2027-03-10"), { now }), "หลังยกเลิกรอบควบคุม");
     eq((await q<{ v: string | null }>(`SELECT "deckPlanVersionId" AS v FROM "TripDeparture" WHERE id = ANY($1::text[]) ORDER BY id`, [[dStarted.id, dCancel.id, dClosed.id]])).map((x) => x.v), [f.v1.versionId, f.v1.versionId, f.v1.versionId], "รอบไม่ถูกแตะ");

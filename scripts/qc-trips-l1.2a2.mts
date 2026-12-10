@@ -2,6 +2,7 @@
 // oracle ของผู้เขียนข้อสอบ (รอบ 0 · เขียนก่อนมีโค้ด) — ผู้สร้างห้ามแก้ไฟล์นี้ (แย้ง = wo-notes · ORACLE-EDIT เฉพาะผู้คุม/ผู้เขียนข้อสอบ)
 // ที่มา: ledger/trips-briefs/L1.2a2-current.md (ชนะ) · L1.2.md §2.3–2.4 §4 §6 §8 + มติรอบ 1–3 · reviews/L1.2-brief-review.md (B-1 · MJ-1…MJ-8 · MN-4…MN-7 · "สิ่งที่ผู้เขียนข้อสอบต้องครอบเพิ่ม")
 // รอบ r1 (มติผู้คุม รอบ 4 · L1.2a2-current.md §9): ตัด DEFERRED (>300 ⇒ publish ปฏิเสธ REPOINT_TOO_MANY {total,max}) · repointDepartures remaining · retireVersion reopened (Z-8) · ตรึง INTEGRITY ไม่ปิดแถว + warnings
+// รอบ r2 (ตรวจซ้ำหลังโค้ด ac2443ef2): R-7 payload departureId · X-2 นับผู้รอทั้งสาย · Z-7 รหัสชัด · +R-10 BLOCKED_KEPT · +P-11 preview > 300 · +X-9 อ่านซ้ำหลังรอล็อก · +S-4 รายงานที่เก็บไม่มีเลขจอง · +K-6 ลิ้นชักไม่เสนอปลายทาง
 // กลุ่ม: PC ตัวควบคุม (เขียวตั้งแต่ก่อนสร้าง) · I ผลกระทบ · R ย้ายรอบ (§4.3 ทุกแถว) · P ตรึง B-1 + IMPACT_* + เกิน 300 (ข้อ 3.7) · Z เลิกใช้ · N ข้อคงที่เสีย (MJ-5)
 //        X พร้อมกัน (สองการเชื่อมต่อจริง) · K M4 แบบ MJ-6 · T แยกร้าน/หน่วย/สิทธิ์/SYSTEM · V เวลา 300 × 24 · S ข้อมูลบุคคล/สิทธิ์ดูเลขจอง · G setResourceActive · C ค่าที่ a1 ทิ้ง null · E ปิดท้าย
 // ของที่ยังไม่มี ⇒ "ยังไม่สร้าง" (NOTBUILT): ข้อของ a2 (st2) ทุกข้อแดงแบบยังไม่สร้างจนกว่า deckplan.ts ส่งออก previewImpact (A2 = สร้างแล้ว ⇒ ของที่ขาด/ผิด = FAIL)
@@ -230,7 +231,9 @@ const pubSql = (versionId: string, eff: string) => `UPDATE "VesselDeckPlanVersio
 const newClient = async (): Promise<pg.Client> => { const c = new pg.Client({ connectionString: process.env.DATABASE_URL }); await c.connect(); await c.query("SET lock_timeout = '20s'"); await c.query("SET statement_timeout = '60s'"); return c; };
 const pidOf = async (c: pg.ClientBase) => Number((await c.query("SELECT pg_backend_pid() AS p")).rows[0]?.p);
 const blockedBy = async (pid: number) => n1(`SELECT count(*)::int AS n FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))`, [pid]);
-const waitBlocked = async (pid: number, want = 1, ms = 8000): Promise<number> => { let b = 0; for (let i = 0; i < ms / 100 && b < want; i++) { await sleep(100); b = await blockedBy(pid); } return b; };
+/** ผู้รอล็อกทั้งสาย (ปิดทรานซิทีฟ): ผู้รอแถวรายที่ 2+ ถูกขวางโดย "ผู้รอคนแรก" (tuple lock) ไม่ใช่ตัวขวาง — r2: ตามคำอ้างผู้สร้าง X-2 (จริง) */
+const waitersOf = async (pid: number) => n1(`WITH RECURSIVE w(p) AS (SELECT $1::int UNION SELECT a.pid FROM pg_stat_activity a JOIN w ON w.p = ANY(pg_blocking_pids(a.pid)) WHERE a.wait_event_type = 'Lock') SELECT (count(*) - 1)::int AS n FROM w`, [pid]);
+const waitBlocked = async (pid: number, want = 1, ms = 8000): Promise<number> => { let b = 0; for (let i = 0; i < ms / 100 && b < want; i++) { await sleep(100); b = await waitersOf(pid); } return b; };
 
 // ═══════════════ ร้านชั่วคราว · ล้าง ═══════════════
 const tenantIds: string[] = [];
@@ -950,7 +953,7 @@ try {
     const r2 = okR(await dpl("publishVersion", OA(), body), "ครั้งที่สอง");
     eq([r2.replayed, await fpDeps([d.id])], [true, fp], "replay");
   });
-  await st2("R-7", "สถานะ FULL ↔ OPEN (MN-4 · ตัวช่วยเดิม setFull:true): รอบ FULL (ขาย 4/4) + v2 เพิ่มเคบิน ⇒ capacity 6 OPEN + outbox trips.departure.status_changed · รอบ OPEN (ขาย 4 · ว่าง 1) + v2 ลบเคบินว่าง ⇒ capacity 4 FULL", async () => {
+  await st2("R-7", "สถานะ FULL ↔ OPEN (MN-4 · ตัวช่วยเดิม setFull:true): รอบ FULL (ขาย 4/4) + v2 เพิ่มเคบิน ⇒ capacity 6 OPEN + outbox trips.departure.status_changed (payload.departureId · รูปเดิม emitDeparture) · รอบ OPEN (ขาย 4 · ว่าง 1) + v2 ลบเคบินว่าง ⇒ capacity 4 FULL", async () => {
     needSetup();
     const a = await mkVes("R7A", { spec: SM(["S1", "S2"]), muts: [{ op: "addCabin", code: "S3", berths: BUNK }] });
     const da = await mkDep(a, { date: "2027-05-10", status: "FULL", st: { "S1/ล่าง": "SOLD:x", "S1/บน": "SOLD:x", "S2/ล่าง": "SOLD:y", "S2/บน": "SOLD:y" } });
@@ -959,7 +962,7 @@ try {
     okR(await publish(v2of(a).versionId), "publish A"); okR(await publish(v2of(b).versionId), "publish B");
     const ra = await depRow(da.id), rb = await depRow(db.id);
     eq([ra.capacity, ra.status, rb.capacity, rb.status], [6, "OPEN", 4, "FULL"], "capacity/สถานะ");
-    ok((await q(`SELECT 1 FROM "OutboxEvent" WHERE type = 'trips.departure.status_changed' AND payload->>'id' = ANY($1::text[])`, [[da.id, db.id]])).length >= 2, "ไม่มี status_changed");
+    ok((await q(`SELECT 1 FROM "OutboxEvent" WHERE type = 'trips.departure.status_changed' AND payload->>'departureId' = ANY($1::text[])`, [[da.id, db.id]])).length >= 2, "ไม่มี status_changed");
     await invOk([da.id, db.id]);
   });
   await st2("R-8", "repointDepartures รันซ้ำได้: รอบที่ชี้ถูกแล้ว ⇒ repointed [] · ไม่แตะ (TripDeparture.version/แถวเตียงไม่เปลี่ยน)", async () => {
@@ -976,6 +979,16 @@ try {
     const r = okR(await repoint(v.vessel), "repoint");
     eq([strs(r.repointed), await dpvOf([before.id, after.id])], [[after.id], { [before.id]: v.v1.versionId, [after.id]: v2of(v).versionId }], "ผล");
     await invOk([before.id, after.id], snap);
+  });
+  await st2("R-10", "r2 กติกา BLOCKED ตอนย้าย (wo-notes ข้อ 6): X1/บน BLOCKED (เตียงเดิมขายไม่ได้ → ขายได้) ⇒ FREE · S1/ล่าง ร้านปิดเอง (เตียงเดิมขายได้ · STRUCT bedKind) ⇒ คง BLOCKED + impactReport.warnings BLOCKED_KEPT · D1/1 ร้านปิดเอง (UNCHANGED) ⇒ คง BLOCKED · capacity ตาม · ข้อคงที่", async () => {
+    needSetup();
+    const v = await mkVes("R10", { muts: [setB("X1/บน", { sellable: true }), setB("S1/ล่าง", { bedKind: "BUNK_UPPER" })] });
+    const d = await mkDep(v, { date: "2027-05-10", st: { "S1/ล่าง": "BLOCKED", "D1/1": "BLOCKED" } });
+    okR(await publish(v2of(v).versionId), "publish");
+    const u = await unitsByKey(d.id); const k = (p: string) => v.v1.b[p]?.berthKey ?? "";
+    eq([u.get(k("X1/บน"))?.status, u.get(k("S1/ล่าง"))?.status, u.get(k("D1/1"))?.status, Number((await depRow(d.id)).capacity)], ["FREE", "BLOCKED", "BLOCKED", 12], "สถานะ/capacity (14 − 2 ร้านปิด)");
+    ok(JSON.stringify(R((await verRow(v2of(v).versionId)).rep).warnings ?? []).includes("BLOCKED_KEPT"), "ไม่มีคำเตือน BLOCKED_KEPT");
+    await invOk([d.id]);
   });
   groupLine("R");
 
@@ -1070,6 +1083,13 @@ try {
     ok(/วันเริ่มใช้/.test(String(r.message ?? "")), `ข้อความไม่บอกทางออก (วันเริ่มใช้ที่ช้ากว่า): ${fmt(r.message)}`);
     eq([fmt(await verRow(vid)), await fpDeps(PDIDS)], [v0, fp], "ไม่เขียน");
     eq([(await q(`SELECT 1 FROM "OutboxEvent" WHERE type = 'trips.deckplan.published' AND payload->>'versionId' = $1`, [vid])).length, (await audits(v.t, "trips.deckplan.publish")).filter((x) => x.targetId === vid).length], [0, 0], "outbox/audit");
+  });
+  await st2("P-11", "r2: previewImpact เมื่อรอบต้องย้าย 301 รอบ ⇒ ok (ดูได้) + report.warnings REPOINT_TOO_MANY {total 301, max 300} · ไม่เขียน — ส่วน publish ปฏิเสธ (P-9)", async () => {
+    if (!PDV || PDIDS.length !== 301) throw new AssertFail("P-9 ไม่สำเร็จ");
+    const fp = await fpDeps(PDIDS);
+    const rep = repOf(okR(await preview(v2of(PDV).versionId), "preview"));
+    const w = asArr(rep.warnings).find((x) => x.code === "REPOINT_TOO_MANY") ?? {};
+    eq([w.total ?? R(w.details).total, w.max ?? R(w.details).max, await fpDeps(PDIDS)], [301, 300, fp], "คำเตือน/ไม่เขียน");
   });
   await st2("P-10", "repointDepartures: ระบุ 301 id ⇒ REPOINT_TOO_MANY (ไม่แตะ) · v2 เผยแพร่ตรงฐาน (301 รอบค้าง) ⇒ ไม่ระบุ id ครั้งแรก repointed 300 แรกเรียง (localDate, id) · remaining 1 · ครั้งที่สอง repointed 1 · remaining 0 · แถว S2 ⇒ DELETE · capacity 2 · ข้อคงที่ทุกรอบ", async () => {
     if (!PDV || PDIDS.length !== 301) throw new AssertFail("P-9 ไม่สำเร็จ");
@@ -1167,9 +1187,9 @@ try {
     const r = okR(await retire(v.v1.versionId, OA(), { now: new Date("2027-03-01T05:00:00Z") }), "retire v1");
     eq([strs(r.repointedBack), (await verRow(v.v1.versionId)).status], [[], "RETIRED"], "ผล");
   });
-  await st2("Z-7", "เลิกใช้ร่าง ⇒ ปฏิเสธ (ok:false) ไม่เขียน · ด่าน zod strict ⇒ INVALID_INPUT", async () => {
+  await st2("Z-7", "เลิกใช้ร่าง ⇒ INVALID_INPUT|NOT_DRAFT ไม่เขียน · ด่าน zod strict ⇒ INVALID_INPUT", async () => {
     needSetup(); const v = await mkVes("Z7", { spec: SM(["S1"]), muts: [] }); const v0 = fmt(await verRow(v2of(v).versionId));
-    const r = await retire(v2of(v).versionId); ok(r.ok === false, `เลิกใช้ร่างได้: ${fmt(r)}`);
+    failR(await retire(v2of(v).versionId), ["INVALID_INPUT", "NOT_DRAFT"], "เลิกใช้ร่าง (r2: รหัสต้องชัด · ผู้สร้างใช้ INVALID_INPUT)");
     failR(await dpl("retireVersion", OA(), { unitId: uA, versionId: v.v1.versionId, idempotencyKey: idem(), x: 1 }), "INVALID_INPUT", "คีย์เกิน");
     eq(fmt(await verRow(v2of(v).versionId)), v0, "ไม่เขียน");
   });
@@ -1220,7 +1240,7 @@ try {
       const pP = publish(vid);
       ok((await waitBlocked(bp, 1)) >= 1, "เผยแพร่ไม่เข้าคิว");
       const pH = Promise.all([standInHold(d.id, v2of(v).b["S1/x"]?.berthKey ?? ""), standInHold(d.id, v.v1.b["S3/ล่าง"]?.berthKey ?? "")]);
-      ok((await waitBlocked(bp, 3)) >= 3, "ถือไม่เข้าคิว");
+      ok((await waitBlocked(bp, 3)) >= 3, "ถือไม่เข้าคิว (นับผู้รอทั้งสาย)");
       await blk.query("COMMIT");
       r = await withTimeout(pP, 30_000, "publish"); res = await withTimeout(pH, 30_000, "ถือ");
     } finally { await blk.query("ROLLBACK").catch(() => undefined); await blk.end().catch(() => undefined); }
@@ -1305,6 +1325,28 @@ try {
     } finally { await c.query("ROLLBACK").catch(() => undefined); await c.end().catch(() => undefined); }
     eq((await depRow(depId)).v, vid, "รอบใหม่ชี้ v2");
     await invOk([depId]);
+  });
+  await st2("X-9", "r2 อ่านซ้ำหลังรอล็อก: ตัวขวางถือรอบ C (1a) → เผยแพร่เข้าคิว → ระหว่างรอ: มีรอบใหม่ N (INSERT ตรงฐาน) + C ถูกยกเลิก → ปล่อย ⇒ ไม่มี 40P01 · ผล ok (A,N ชี้ v2 · C CANCELLED ไม่ถูกย้าย) หรือ BUSY (ไม่เขียนอะไร) · ข้อคงที่", async () => {
+    needSetup();
+    const v = await mkVes("X9", { muts: [add("X1", "x", "EXTRA")] }); const vid = v2of(v).versionId;
+    const a = await mkDep(v, { date: "2027-05-10" }), c = await mkDep(v, { date: "2027-05-12" });
+    const blk = await newClient(); let r: Rec = {}; let n: Dep | null = null;
+    try {
+      await blk.query("BEGIN"); await blk.query(`SELECT id FROM "TripDeparture" WHERE id = $1 FOR UPDATE`, [c.id]);
+      const pP = publish(vid);
+      ok((await waitBlocked(await pidOf(blk), 1)) >= 1, "เผยแพร่ไม่รอ 1a");
+      n = await mkDep(v, { date: "2027-05-14" });
+      await blk.query(`UPDATE "TripDeparture" SET status = 'CANCELLED', "cancelledAt" = now(), version = version + 1 WHERE id = $1`, [c.id]);
+      await blk.query("COMMIT");
+      r = await withTimeout(pP, 30_000, "publish");
+    } catch (e) { await blk.query("ROLLBACK").catch(() => undefined); throw e; } finally { await blk.end().catch(() => undefined); }
+    if (!n) throw new AssertFail("ฟิกซ์เจอร์ N");
+    ok(!(r.ok === false && String(r.code) !== "BUSY"), `publish: ${fmt(r)}`);
+    const dv = await dpvOf([a.id, c.id, n.id]);
+    if (r.ok === true) eq([dv[a.id], dv[n.id], dv[c.id], (await depRow(c.id)).status], [vid, vid, v.v1.versionId, "CANCELLED"], "ผลหลังอ่านซ้ำ");
+    else eq([dv[a.id], dv[n.id], (await verRow(vid)).status], [v.v1.versionId, v.v1.versionId, "DRAFT"], "BUSY ไม่เขียน");
+    INFO.push(`X-9: publish ${r.ok === true ? "ok" : String(r.code)}`);
+    await invOk([a.id, c.id, n.id]);
   });
   await st2("X-8", "รวมกลุ่ม X: ไม่มี 40P01 จาก STAND-IN ทุกตัว · ℹ️ ตัวนับ deadlocks ของฐาน (ข้อมูล)", async () => {
     eq(DEAD, [], "40P01");
@@ -1406,6 +1448,12 @@ try {
     const bk = repOf(okR(await preview(vid, EFF, cx("pubbk")), "pubbk preview"));
     const has = (rep: Rec) => affOf(rep, d.id).map((a) => [a.bookingId ?? null, a.bookingNo ?? null]);
     eq([has(pub), has(pubErr), has(bk)], [[[null, null]], [[null, null]], [[d.bookings["S3/ล่าง"]?.id, d.bookings["S3/ล่าง"]?.code]]], "ตัดตามสิทธิ์");
+  });
+  await st2("S-4", "r2: impactReport ที่เก็บบนเวอร์ชัน (หลังตรึงรอบที่มีการจอง) ไม่มี bookingId/bookingNo เลย (ผู้ดูภายหลังไม่ผ่านด่านสิทธิ์จอง) · ไม่มีเลขจองของฟิกซ์เจอร์", async () => {
+    if (!SV || !SD) throw new AssertFail("S-1 ไม่สำเร็จ");
+    const s = JSON.stringify((await verRow(v2of(SV).versionId)).rep ?? null);
+    ok(s !== "null" && s.includes(SD.id), "ไม่มี impactReport ของรอบตรึง");
+    eq([/"bookingId"|"bookingNo"/.test(s), s.includes(SD.bookings["S3/ล่าง"]?.code ?? "§"), s.includes(SD.bookings["S3/ล่าง"]?.id ?? "§")], [false, false, false], "เลขจองในรายงานที่เก็บ");
   });
   await st2("S-3", "ผลของทุกฟังก์ชัน a2 ที่ชุดนี้เรียก (ok และไม่ ok) ไม่มี tenantId · ข้อความดิบของฐาน/ชื่อ constraint · ข้อความตัวกัน VESSEL_*", () => {
     const names = new Set(["previewImpact", "publishVersion", "repointDepartures", "repointDeparturesSystem", "retireVersion"]);
@@ -1537,6 +1585,19 @@ try {
     const r = await kMove(s, b, d2);
     ok(r.ok !== true && tags(r).includes("MOVE_TARGET_INVALID"), `ได้ ${fmt(r)}`);
     eq((await q<{ v: string }>(`SELECT "policySnapshot"->>'deckPlanVersionId' AS v FROM "TripBooking" WHERE id = $1`, [b]))[0]?.v, v.v1.versionId, "snapshot");
+  });
+  await st2("K-6", "r2 MJ-6 ทางเสนอ: bookingCancelChoiceOf (ลิ้นชัก) — การจองที่ถือเตียง ⇒ move.targets [] + noWindow true · การจองทัวร์ธรรมดาบนรอบที่ร้านยกเลิก ⇒ targets มีรอบปลายทาง (เหมือนเดิม) · ไม่เขียน", async () => {
+    const v = await kVes();
+    const plain = await kSetup({ dates: ["2027-04-26", "2027-04-27"] }), berth = await kSetup({ berth: "BERTH", ves: v, dates: ["2027-04-28", "2027-04-29"] });
+    const f = (await tryImport("@/lib/modules/trips/cancel-departure")).mod?.bookingCancelChoiceOf; if (typeof f !== "function") throw new AssertFail("cancel-departure ไม่มี bookingCancelChoiceOf");
+    const db = R(DBI.mod).prisma; if (!db) throw new AssertFail("ไม่มี prisma");
+    const vm = async (x: { s: KShop; b: string }) => { const b = (await q<Rec>(`SELECT id, "departureId", version, "paidSatang", "refundedSatang", "collectMode", "agentAccountId" FROM "TripBooking" WHERE id = $1`, [x.b]))[0] ?? {};
+      return R(R(await (f as AnyFn)(db, { tenantId: x.s.t, unitId: x.s.u, actorUserId: U[x.s.owner], can: () => true }, b, NOW_M, { refund: true, close: true, approve: true, execute: true })).move); };
+    const fp = await bookingFp(berth.b);
+    const mp = await vm(plain), mb = await vm(berth);
+    ok(asArr(mp.targets).some((t) => t.id === plain.d2), `ทัวร์ธรรมดาไม่เห็นปลายทาง: ${fmt(mp)}`);
+    eq([asArr(mb.targets).length, mb.noWindow], [0, true], "การจองที่ถือเตียง");
+    eq(await bookingFp(berth.b), fp, "ไม่เขียน");
   });
   await st("K-5", "ℹ️ scope: snapshot.ts / cancel-departure-core.ts ไม่ต่างจาก merge-base · cancel-departure.ts แตะเฉพาะช่วง MJ-6", () => scopeInfo("K-5", () => {
     const base = git(["merge-base", "HEAD", "session/trips"]).trim();
