@@ -395,16 +395,25 @@ async function isBerthModeTx(tx: Tx, g: Gate, id: string): Promise<boolean> {
   return rows[0]?.b === true;
 }
 const berthModeAbort = () => new CapacityAbort("SLOT_CLOSED", { reason: "BERTH_MODE" });
+/** แถวรอบ + ผังเรือ — ล็อก 1a แทน lockDeparture เฉพาะทางที่ต้องรู้โหมด (ทางล้มของ D.1(1) · รายการรอ) · ไม่มีคำสั่งเพิ่ม (แทนคำสั่งล็อกเดิม) */
+type BerthDepRow = DepRow & { deckPlanVersionId: string | null };
+async function lockDepartureWithPlan(tx: Tx, g: Gate, id: string): Promise<BerthDepRow | null> {
+  const rows = await tx.$queryRaw<BerthDepRow[]>`
+    SELECT ${DEP_COLS}, d."deckPlanVersionId"
+    FROM "TripDeparture" d WHERE d."id" = ${id} AND d."tenantId" = ${g.tenantId} AND d."unitId" = ${g.unitId} FOR UPDATE`;
+  return rows[0] ?? null;
+}
 /** ผลพลาด "ที่ไม่พอ" ของทางเพิ่มที่นั่ง — รอบโหมดเตียง ⇒ SLOT_CLOSED BERTH_MODE (ไม่ใช่ SOLD_OUT) · อ่านเฉพาะทางล้ม */
 async function soldOutOrBerth(tx: Tx, g: Gate, d: DepRow): Promise<CapacityAbort> {
   return (await isBerthModeTx(tx, g, d.id)) ? berthModeAbort() : new CapacityAbort("SOLD_OUT", { publicLeft: Math.max(0, publicLeftOf(d)) });
 }
+const isBerthAbort = (e: unknown): boolean => e instanceof CapacityAbort && e.code === "SLOT_CLOSED" && e.details?.reason === "BERTH_MODE";
 
 /** 0 แถวของ D.1(1) (tx ยังดี — UPDATE 0 แถวไม่ยกเลิก tx) ⇒ แยกเหตุจากแถว */
 async function holdFailure(tx: Tx, g: Gate, id: string, clock: Clock): Promise<CapacityAbort> {
-  const d = await lockDeparture(tx, g, id);
+  const d = await lockDepartureWithPlan(tx, g, id);
   if (!d) return new CapacityAbort("NOT_FOUND");
-  if (await isBerthModeTx(tx, g, id)) return berthModeAbort(); // L1.3a1 M5: ก่อนเหตุอื่น
+  if (d.deckPlanVersionId) return berthModeAbort(); // L1.3a1 M5: ก่อนเหตุอื่น
   if (d.status === "FULL") return new CapacityAbort("SOLD_OUT", { publicLeft: 0 });
   if (d.status !== "OPEN" && d.status !== "GUARANTEED") return new CapacityAbort("SLOT_CLOSED");
   if (d.cutoffAt && d.cutoffAt.getTime() <= clock.now.getTime()) return new CapacityAbort("CUTOFF_PASSED");
@@ -957,7 +966,6 @@ export async function offerNextInTx(tx: Tx, g: Gate, d: DepRow, pol: DeparturePo
     SELECT "id", "qty" FROM "TripWaitlist"
     WHERE "departureId" = ${d.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "status" = 'WAITING'
     ORDER BY "createdAt", "id"`;
-  if (waiting.length && (await isBerthModeTx(tx, g, d.id))) return { offered, dep: d }; // L1.3a1 M5: รอบโหมดเตียงไม่เสนอที่ (ไม่ล้มธุรกรรมที่ปล่อยที่)
   let cur = d;
   for (const w of waiting) {
     if (w.qty > publicLeftOf(cur)) break; // FIFO เคร่ง
@@ -994,6 +1002,8 @@ export async function offerNextInTx(tx: Tx, g: Gate, d: DepRow, pol: DeparturePo
     } catch (e) {
       await tx.$executeRaw`ROLLBACK TO SAVEPOINT trips_t04_offer`;
       await tx.$executeRaw`RELEASE SAVEPOINT trips_t04_offer`;
+      // L1.3a1 M5: รอบโหมดเตียง ⇒ D.1(1) มีเงื่อนไข deckPlanVersionId IS NULL ⇒ ไม่เสนอเงียบ ๆ (ไม่ใช่เหตุผิดปกติ · ไม่มีคำสั่งอ่านเพิ่มบนรอบนับที่นั่ง)
+      if (isBerthAbort(e)) break;
       // r3 N4: ไม่กลืนเงียบ — จดรหัส (CapacityAbort / SQLSTATE เช่น 40P01 23514) ให้ตัวห่อบันทึก ops หลังธุรกรรม · การปล่อยที่ยัง commit
       sink.push({ departureId: d.id, waitlistId: w.id, code: e instanceof CapacityAbort ? e.code : (sqlStateOf(e) ?? "ERROR"), ...(e instanceof CapacityAbort && e.incident ? { incident: e.incident } : {}) });
       break;
@@ -1500,9 +1510,9 @@ function isUniqueViolation(e: unknown): boolean {
 
 /** ฝากชื่อใต้ล็อกรอบ · createdAt เพิ่มขึ้นเคร่งต่อรอบ (GREATEST(clock_timestamp(), ล่าสุด + 1 ms) · r2 ข้อ 12: FIFO ไม่พึ่ง id สุ่ม) */
 export async function joinWaitlistTx(tx: Tx, g: Gate, c: Ctx, v: { departureId: string; qty: number; partyId: string }, pol: DeparturePolicy): Promise<{ id: string; duplicated: boolean }> {
-  const d = await lockDeparture(tx, g, v.departureId); // 1a
+  const d = await lockDepartureWithPlan(tx, g, v.departureId); // 1a (+ ผังเรือ ในคำสั่งเดียว)
   if (!d) throw new CapacityAbort("NOT_FOUND");
-  if (await isBerthModeTx(tx, g, d.id)) throw berthModeAbort(); // L1.3a1 M5 · รอบ 2 ข้อ 2: ก่อนด่านสถานะอื่น
+  if (d.deckPlanVersionId) throw berthModeAbort(); // L1.3a1 M5 · รอบ 2 ข้อ 2: ก่อนด่านสถานะอื่น
   const mine = async () =>
     (
       await tx.$queryRaw<{ id: string }[]>`
@@ -1573,9 +1583,9 @@ export async function exitWaitlistTx(tx: Tx, g: Gate, c: Ctx, waitlistId: string
 export type OfferResult = { offered: string[]; expired: number };
 /** ใต้ล็อกรอบ: รอบยกเลิก/เริ่มแล้ว (ทุกสถานะ)/ปิดรับ WEB ⇒ WAITING → EXPIRED · ไม่งั้นเสนอ FIFO เคร่ง */
 export async function offerWaitlistTx(tx: Tx, g: Gate, c: Ctx, departureId: string, pol: DeparturePolicy | null): Promise<OfferResult> {
-  const d = await lockDeparture(tx, g, departureId);
+  const d = await lockDepartureWithPlan(tx, g, departureId); // 1a (+ ผังเรือ ในคำสั่งเดียว)
   if (!d) throw new CapacityAbort("NOT_FOUND");
-  if (await isBerthModeTx(tx, g, d.id)) throw berthModeAbort(); // L1.3a1 M5 · รอบ 2 ข้อ 2: ก่อนด่านสถานะอื่น
+  if (d.deckPlanVersionId) throw berthModeAbort(); // L1.3a1 M5 · รอบ 2 ข้อ 2: ก่อนด่านสถานะอื่น
   const started = d.startsAt.getTime() <= c.clock.now.getTime();
   const b = pol ? blockOf(d, pol, g.tz, WAITLIST_CHANNEL, c.clock.now, true) : null;
   if (d.status === "CANCELLED" || started || b === "STARTED" || b === "CUTOFF") {

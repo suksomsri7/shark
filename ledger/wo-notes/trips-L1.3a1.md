@@ -49,3 +49,16 @@
 ## ผลตรวจเอง (10 ธ.ค. · log `/root/trips-runs/l13a1/builder-*.log` · ทุกชุดผ่าน iso.sh + qc-trips.sh + with-gate-lock)
 l1.3a1 **63/63** (SKIP 0 · ครั้งแรก) · l1.2a2 97/97 · l1.2a1 126/126 · l1.1 104/104 · t0.3 116/116 · t0.4 107/107 · t0.6 126/126 · t1.6 125/125 · a1.1 125/125 · t1.6b 91/91 · a2.1a 114/114 · t1.10a 114/114 · fitness 73/73 · typecheck 0
 - ข้อสอบที่เห็นว่าผิด: ไม่มี (กลุ่ม X 12/12 เดินผ่านจุดหลังสร้างรอบจริง · X-12 ได้ create ok · updateVessel VESSEL_IN_USE · setResourceActive RESOURCE_IN_USE)
+
+## รอบแก้เดียว (มติผู้คุม หลังผู้ตรวจโค้ดอิสระ = MERGE WITH DEBTS · ข้อสอบตรวจซ้ำ 1453cfe66 73 ข้อ)
+1. **ถอนทรัพยากรเรือออกจากรอบเตียงไม่ได้** (`resources.ts` `unassignResource` เท่านั้น): คำสั่ง SELECT…FOR UPDATE ของแถวใช้เดิมเพิ่ม `NOT EXISTS (รอบมี deckPlanVersionId และ Vessel.resourceId ของเรือของรอบ = resourceId)` · 0 แถว ⇒ แยกเหตุ: ตรงกรณีเรือ ⇒ `RESOURCE_IN_USE` "เรือของทริป Liveaboard ถอนออกจากรอบไม่ได้" · ไม่งั้น `NOT_FOUND` เดิม · ไกด์/รถของรอบเตียงถอนได้ · รอบนับที่นั่ง: จำนวนคำสั่งเท่าเดิม (คำสั่งแยกเหตุมีเฉพาะทางล้ม)
+2. **ไม่มีคำสั่งอ่านแยกบนทางรายการรอ**: **ไม่ได้ใส่ `deckPlanVersionId` ใน `DEP_COLS` ตามข้อความผู้คุม** — ข้อสอบ N-5 (1453cfe66) นับทุกคำสั่งที่ไม่ใช่ UPDATE ซึ่งมีคำ `deckPlanVersionId` บนทางสำเร็จ placeHold/convertHold/moveSold ⇒ DEP_COLS (อยู่ใน SELECT/ล็อก 1a ของทางเหล่านั้น) ทำให้ N-5 แดง `[true,3]` (ลองแล้ว · log `builder-r1-l1.3a1.log` รอบแรก) · ทำแทน: `lockDepartureWithPlan` (= `SELECT DEP_COLS, d."deckPlanVersionId" … FOR UPDATE`) **แทน** คำสั่งล็อกเดิมใน `joinWaitlistTx` `offerWaitlistTx` `holdFailure` (จำนวนคำสั่งเท่าเดิม) · `offerNextInTx` ตัดการตรวจแยกออก — อาศัยเงื่อนไขใน `holdSeatsSql` (0 แถว ⇒ `holdFailure` ⇒ BERTH_MODE) แล้ว `break` เงียบ ๆ ไม่ลง sink · ผล: N-5 placeHold 17 · convertHold 7 · moveSold 17 (เท่าที่ตรึง) · ทางรายการรอของทัวร์ไม่มีคำสั่งเพิ่มจากก่อนใบ · ที่เหลืออ่านแยก (`isBerthModeTx`) = ทางล้มเท่านั้น (0 แถวของ holdFromReserved/moveIn/reserveSeats · ที่ไม่พอก่อน SQL ใน phase1/agentHold)
+3. **แม่แบบโควตาเอเจนซี่ข้ามรอบเตียง** (`agency/allotment.ts` `materializeBlockById` ช่วงเลือกรอบเท่านั้น): สินค้า LIVEABOARD ⇒ อ่าน id รอบที่ `deckPlanVersionId IS NOT NULL` ในชุด (คำสั่งเดียว · tenantId+unitId) แล้วตัดออกจาก `todo` · สินค้าอื่นไม่มีคำสั่งเพิ่ม · ไม่มี `SLOT_CLOSED` ซ้ำรายวัน/ไม่มีแถว qty 0 บนรอบเตียง (`departuresForBlock` อยู่ quota.ts ต้องห้าม จึงไม่เพิ่มคอลัมน์ที่นั่น)
+
+### หนี้เพิ่ม (จดตามมติ · ไม่แก้)
+- ลำดับเหตุบนรอบเตียงยังไม่เป็น BERTH_MODE ก่อนทุกทาง: HOLD_LIMIT · CUTOFF_PASSED · INSUFFICIENT_ALLOTMENT · `growReservedTx` SOLD_OUT (quota.ts) ออกก่อนได้ — กระทบเฉพาะรอบเตียงที่ยังขายไม่ได้
+- `grantFromBlockInTx` ทีละคำขอที่มีรอบเตียงปน ⇒ ย้อนทั้ง tx (quota.ts ต้องห้าม) — ทางแม่แบบข้ามรอบเตียงแล้ว (ข้อ 3) เหลือผู้เรียกอื่น
+- งานรายวันกับเรือ ARCHIVED (m4) · งาน waitlist รายงานล้มกับแถว WAITING ค้างบนรอบเตียง (เกิดใหม่ไม่ได้แล้ว)
+
+### ผลตรวจเอง รอบแก้ (log `/root/trips-runs/l13a1/builder-r1-*.log`)
+l1.3a1 73/73 (N-5 SQL 17/7/17 ไม่เปลี่ยน) · t0.3 116/116 · t0.4 107/107 · a1.4a1 120/120 · a1.4a2 133/133 · t1.6 125/125 · a1.1 125/125 · l1.2a2 97/97 · fitness 73/73 · typecheck 0
