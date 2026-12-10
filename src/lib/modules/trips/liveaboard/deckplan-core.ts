@@ -6,7 +6,7 @@
 // ─────────────────────────────────────────────────────────────
 import { z } from "zod";
 import { vesselCabinFeaturesSchema, vesselCabinLayoutSchema, vesselDeckAreasSchema, vesselDeckCanvasSchema } from "../json-schemas";
-import { berthSortKey, type PlanIssue, type PlanIssueCode } from "./plan-core";
+import { berthSortKey, diffPlans, type Plan, type PlanDiffRow, type PlanIssue, type PlanIssueCode } from "./plan-core";
 
 // ═══════════════════════ รหัสผิดพลาด (ใบ §2.3 รหัสรวม · SN-6) ═══════════════════════
 export const VESSEL_ERROR_CODES = [
@@ -34,6 +34,12 @@ export const VESSEL_ERROR_CODES = [
   "CABIN_TYPE_IN_USE",
   "CABIN_TYPE_OTHER_VESSEL",
   "IN_USE",
+  // a2 (ใบ §2.3 รหัสรวม · SN-A1)
+  "IMPACT_UNRESOLVED",
+  "IMPACT_CHANGED",
+  "REPOINT_TOO_MANY",
+  "VERSION_STILL_CURRENT",
+  "RETIRE_BLOCKED",
 ] as const;
 export type VesselErrorCode = (typeof VESSEL_ERROR_CODES)[number];
 export type VesselFail = { ok: false; code: VesselErrorCode; message: string; details?: Record<string, unknown> };
@@ -63,6 +69,11 @@ export const VESSEL_MESSAGES: Record<VesselErrorCode, string> = {
   CABIN_TYPE_IN_USE: "มีเคบินใช้ประเภทนี้อยู่ — เปลี่ยนเรือของประเภทไม่ได้ (สร้างประเภทใหม่แทน)",
   CABIN_TYPE_OTHER_VESSEL: "ประเภทเคบินนี้เป็นของเรือลำอื่น",
   IN_USE: "รายการนี้ยังถูกใช้อยู่ ลบไม่ได้",
+  IMPACT_UNRESOLVED: "มีทริปที่การจอง/ที่ถือไว้อยู่บนเตียงที่ผังใหม่เปลี่ยนหรือลบ — ตรึงทริปเหล่านั้นไว้กับผังเดิม (หรือย้ายแขกก่อน) แล้วเผยแพร่อีกครั้ง",
+  IMPACT_CHANGED: "มีการจอง/ถือที่เปลี่ยนไประหว่างที่คุณตรวจผลกระทบ — ดูรายการผลกระทบล่าสุดแล้วยืนยันอีกครั้ง",
+  REPOINT_TOO_MANY: "มีทริปที่ต้องย้ายไปผังใหม่มากเกินกว่าที่ทำได้ในครั้งเดียว — เลือกวันเริ่มใช้ที่ช้ากว่านี้ (ให้มีทริปที่ต้องย้ายน้อยลง)",
+  VERSION_STILL_CURRENT: "ผังเวอร์ชันนี้เป็นผังที่ใช้อยู่วันนี้ เลิกใช้ไม่ได้",
+  RETIRE_BLOCKED: "เลิกใช้ผังนี้ไม่ได้ — ยังมีทริปที่ย้ายกลับไปผังก่อนหน้าไม่ได้ (มีการจองบนเตียงที่ผังก่อนหน้าไม่มี หรือไม่มีผังก่อนหน้าให้ใช้)",
 };
 
 export function vesselFail(code: VesselErrorCode, message?: string, details?: Record<string, unknown>): VesselFail {
@@ -264,6 +275,12 @@ export const publishVersionInput = z.strictObject({
   impactToken: z.string().trim().min(1).max(128).optional(),
   pin: z.array(z.strictObject({ departureId: ID })).max(300).optional(),
 });
+// a2 (SN-A3 SN-A6 SN-A7) — departureIds รับเกิน REPOINT_MAX ได้ที่ zod (บริการตอบ REPOINT_TOO_MANY {total} เอง)
+export const previewImpactInput = z.strictObject({ unitId: ID, versionId: ID, effectiveFrom: YMD });
+const DEP_IDS = z.array(ID).min(1).max(5000);
+export const repointDeparturesInput = z.strictObject({ unitId: ID, vesselId: ID, departureIds: DEP_IDS.optional() });
+export const repointDeparturesSystemInput = z.strictObject({ vesselId: ID, departureIds: DEP_IDS.optional() });
+export const retireVersionInput = z.strictObject({ unitId: ID, versionId: ID, idempotencyKey: IDEM });
 
 // ═══════════════════════ ผังที่ส่งมา → แถวจริง (ตรวจรูปที่ zod ทำไม่ได้) ═══════════════════════
 /** แถวต้องมี id (แถวเดิม) หรือ tempId (แถวใหม่) อย่างใดอย่างหนึ่ง · แถวใหม่ห้ามถือกุญแจ/sortKey · id/tempId ไม่ซ้ำ — ผิด ⇒ ข้อความ (ผู้เรียกคืน INVALID_INPUT) */
@@ -473,4 +490,255 @@ export function mapDbError(e: unknown): string | null {
     return null;
   }
   return null;
+}
+
+// ═══════════════════════ a2: ผลกระทบ · แผนย้ายรอบ · แถวเตียงของรอบ (ใบ §4 · B-1 · MJ-1 · MJ-5 · MJ-8 · มติรอบ 4) ═══════════════════════
+// 🔴 คิดล้วน (ไม่แตะฐาน) · จับคู่เตียงข้ามเวอร์ชันด้วย berthKey เท่านั้น (sortKey ซ้ำได้ในเวอร์ชันเดียวกัน)
+/** เพดานรอบต่อคำขอ (ใบ §5 เพดานทางเทคนิค · ไม่ใช่ค่าธุรกิจ) — publish ที่ต้องย้ายเกินนี้ ⇒ REPOINT_TOO_MANY (มติรอบ 4 ข้อ 1) */
+export const REPOINT_MAX = 300;
+
+export type CoreDeck = { id: string; sortOrder: number };
+export type CoreCabin = { id: string; deckId: string; cabinKey: string; code: string; cabinTypeId: string; bedType: string; sellPerBerth: boolean; sortOrder: number; layout?: unknown };
+export type CoreBerth = { id: string; cabinId: string; berthKey: string; code: string; sortOrder: number; sortKey: string; bedKind: string; sellable: boolean };
+/** รูปเดียวกับ readPlanRows (vessel.ts) */
+export type CorePlanRows = { decks: readonly CoreDeck[]; cabins: readonly CoreCabin[]; berths: readonly CoreBerth[] };
+export type UnitStatus = "FREE" | "HELD" | "SOLD" | "BLOCKED" | "ALLOTTED";
+export type NewUnitRow = { id: string; berthId: string; cabinId: string; sortKey: string; status: "FREE" | "BLOCKED" };
+
+/** id ของแถว TripUnit ใหม่ (สุ่ม · ไม่ใช้ฐาน) */
+export function newUnitId(): string {
+  const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
+  const raw = c?.randomUUID ? c.randomUUID().replace(/-/g, "") : `${Date.now().toString(16)}${Math.random().toString(16).slice(2)}${Math.random().toString(16).slice(2)}`;
+  return `tu${raw.slice(0, 30)}`;
+}
+
+/**
+ * MJ-8: แถว TripUnit ชุดแรกของรอบจากผังหนึ่งเวอร์ชัน (ตัวเดียวกับที่ L1.3 ใช้) — หนึ่งแถวต่อเตียง · sellable ⇒ FREE · ไม่ ⇒ BLOCKED
+ * ผู้เรียกเติม tenantId/unitId/departureId · capacity = จำนวน FREE · ไม่แก้อินพุต
+ */
+export function unitsForVersion(rows: CorePlanRows, newId: () => string = newUnitId): NewUnitRow[] {
+  return rows.berths.map((b) => ({ id: newId(), berthId: b.id, cabinId: b.cabinId, sortKey: b.sortKey, status: b.sellable ? "FREE" : "BLOCKED" }));
+}
+
+export type ImpactUnit = { id: string; berthId: string; cabinId: string; sortKey: string; status: string; holdId: string | null; bookingItemId: string | null; allotmentId: string | null };
+export type DepCounters = { sold: number; held: number; reserved: number; capacity: number };
+export type AffectedUnit = {
+  tripUnitId: string;
+  berthKey: string;
+  cabinCode: string;
+  status: string;
+  kind: "REMOVED" | "STRUCT_CHANGED" | "UNCHANGED";
+  changed: string[];
+  holdId: string | null;
+  bookingItemId: string | null;
+  allotmentId: string | null;
+};
+export type CabinCodeChange = { cabinKey: string; from: string; to: string };
+export type DepImpact = {
+  /** MJ-5: ข้อคงที่ของรอบเสีย ⇒ ต้องตรึง (publish) / skipped (repoint) · OTHER_VESSEL = รอบชี้ผังของเรือลำอื่น */
+  integrity: { reason: "INTEGRITY" | "OTHER_VESSEL"; why: string } | null;
+  affected: AffectedUnit[];
+  /** B-1: แถว FREE ของเตียงกระทบ (REMOVED/STRUCT_CHANGED + ทุกเตียงของเคบินที่มีแถว diff ≠ UNCHANGED) — ปิดเมื่อรอบถูกตรึง */
+  pinBlockIds: string[];
+  cabinCodeChanges: CabinCodeChange[];
+};
+export type FromPlan = { rows: CorePlanRows; vesselOk: boolean; status: string } | null;
+
+const NON_FREE = new Set(["HELD", "SOLD", "ALLOTTED"]);
+const KNOWN_STATUS = new Set(["FREE", "HELD", "SOLD", "BLOCKED", "ALLOTTED"]);
+const asPlan = (r: CorePlanRows): Plan => ({ vesselId: "", decks: r.decks, cabins: r.cabins, berths: r.berths });
+
+/** ตรวจข้อคงที่ของรอบเทียบผังที่รอบชี้ (MJ-5) — null = ผ่าน */
+export function departureIntegrity(from: FromPlan, units: readonly ImpactUnit[], c: DepCounters): DepImpact["integrity"] {
+  if (!from) return { reason: "INTEGRITY", why: "ไม่พบผังที่ทริปชี้อยู่" };
+  if (!from.vesselOk) return { reason: "OTHER_VESSEL", why: "ทริปชี้ผังของเรือลำอื่น" };
+  if (from.status === "DRAFT") return { reason: "INTEGRITY", why: "ทริปชี้ผังที่ยังเป็นร่าง" };
+  const byId = new Map(from.rows.berths.map((b) => [b.id, b] as [string, CoreBerth]));
+  const seen = new Set<string>();
+  let sold = 0, held = 0, allot = 0, open = 0;
+  for (const u of units) {
+    if (!KNOWN_STATUS.has(u.status)) return { reason: "INTEGRITY", why: "สถานะเตียงไม่รู้จัก" };
+    const b = byId.get(u.berthId);
+    if (!b) return { reason: "INTEGRITY", why: "มีเตียงของทริปที่ไม่อยู่ในผังที่ทริปชี้" };
+    if (seen.has(u.berthId)) return { reason: "INTEGRITY", why: "เตียงซ้ำในทริป" };
+    seen.add(u.berthId);
+    if (b.cabinId !== u.cabinId || b.sortKey !== u.sortKey) return { reason: "INTEGRITY", why: "เคบิน/ลำดับของเตียงไม่ตรงผัง" };
+    if (!NON_FREE.has(u.status) && (u.holdId !== null || u.bookingItemId !== null || u.allotmentId !== null)) return { reason: "INTEGRITY", why: "เตียงว่างแต่ยังผูกการจอง/การถือ/โควตา" };
+    if (u.status === "SOLD") sold++;
+    else if (u.status === "HELD") held++;
+    else if (u.status === "ALLOTTED") allot++;
+    if (u.status !== "BLOCKED") open++;
+  }
+  if (seen.size !== byId.size) return { reason: "INTEGRITY", why: "จำนวนเตียงของทริปไม่ตรงผัง" };
+  if (sold !== c.sold || held !== c.held || allot !== c.reserved) return { reason: "INTEGRITY", why: "ตัวนับขาย/ถือ/โควตาของทริปไม่ตรงเตียง" };
+  if (open !== c.capacity) return { reason: "INTEGRITY", why: "ความจุของทริปไม่ตรงจำนวนเตียงที่เปิด" };
+  return null;
+}
+
+type DiffCtx = { diff: Map<string, PlanDiffRow>; changedCabins: Set<string>; fromBerth: Map<string, CoreBerth>; fromCabin: Map<string, CoreCabin>; toBerth: Map<string, CoreBerth>; toCabinByKey: Map<string, CoreCabin> };
+function diffCtx(from: CorePlanRows, to: CorePlanRows): DiffCtx {
+  const rows = diffPlans(asPlan(from), asPlan(to));
+  const diff = new Map(rows.map((r) => [r.berthKey, r] as [string, PlanDiffRow]));
+  const fromBerth = new Map(from.berths.map((b) => [b.id, b] as [string, CoreBerth]));
+  const fromCabin = new Map(from.cabins.map((c) => [c.id, c] as [string, CoreCabin]));
+  const fromByKey = new Map(from.berths.map((b) => [b.berthKey, b] as [string, CoreBerth]));
+  const changedCabins = new Set<string>();
+  for (const r of rows) {
+    if (r.kind === "UNCHANGED") continue;
+    if (r.cabinKey) changedCabins.add(r.cabinKey);
+    const fb = fromByKey.get(r.berthKey);
+    const fc = fb ? fromCabin.get(fb.cabinId) : undefined;
+    if (fc) changedCabins.add(fc.cabinKey);
+  }
+  return {
+    diff,
+    changedCabins,
+    fromBerth,
+    fromCabin,
+    toBerth: new Map(to.berths.map((b) => [b.berthKey, b] as [string, CoreBerth])),
+    toCabinByKey: new Map(to.cabins.map((c) => [c.cabinKey, c] as [string, CoreCabin])),
+  };
+}
+
+/**
+ * ผลกระทบของรอบหนึ่งเมื่อย้ายจากผังที่ชี้อยู่ไปผัง to (ใบ §4.1 + MJ-1 + MJ-5):
+ *   เตียงกระทบ = แถวไม่ว่าง (HELD/SOLD/ALLOTTED) ที่ (ก) เตียงเป็น REMOVED/STRUCT_CHANGED หรือ (ข) อยู่ในเคบินที่มีแถว diff ≠ UNCHANGED ("cabinBerths")
+ *   ข้อคงที่เสีย ⇒ integrity (ไม่คิด affected / ไม่ปิดแถว — มติรอบ 4 ข้อ 4)
+ */
+export function departureImpact(from: FromPlan, to: CorePlanRows, units: readonly ImpactUnit[], c: DepCounters): DepImpact {
+  const integrity = departureIntegrity(from, units, c);
+  if (integrity || !from) return { integrity, affected: [], pinBlockIds: [], cabinCodeChanges: [] };
+  const x = diffCtx(from.rows, to);
+  const affected: AffectedUnit[] = [];
+  const pinBlockIds: string[] = [];
+  const busyCabins = new Set<string>();
+  for (const u of units) {
+    const b = x.fromBerth.get(u.berthId);
+    if (!b) continue;
+    const cab = x.fromCabin.get(b.cabinId);
+    const d = x.diff.get(b.berthKey);
+    const kind = d?.kind ?? "UNCHANGED";
+    const direct = kind === "REMOVED" || kind === "STRUCT_CHANGED";
+    const inCabin = cab ? x.changedCabins.has(cab.cabinKey) : false;
+    if (NON_FREE.has(u.status) && cab) busyCabins.add(cab.cabinKey);
+    if (!direct && !inCabin) continue;
+    if (u.status === "FREE") pinBlockIds.push(u.id);
+    if (!NON_FREE.has(u.status)) continue;
+    affected.push({
+      tripUnitId: u.id,
+      berthKey: b.berthKey,
+      cabinCode: cab?.code ?? "",
+      status: u.status,
+      kind: kind === "ADDED" ? "UNCHANGED" : kind,
+      changed: [...(d?.changed ?? []), ...(inCabin ? ["cabinBerths"] : [])],
+      holdId: u.holdId,
+      bookingItemId: u.bookingItemId,
+      allotmentId: u.allotmentId,
+    });
+  }
+  // OC-3: รหัสเคบินที่มีคนจอง/ถือเปลี่ยน ⇒ เตือน (ไม่ใช่ผลกระทบ)
+  const cabinCodeChanges: CabinCodeChange[] = [];
+  for (const fc of from.rows.cabins) {
+    const tc = x.toCabinByKey.get(fc.cabinKey);
+    if (tc && tc.code !== fc.code && busyCabins.has(fc.cabinKey)) cabinCodeChanges.push({ cabinKey: fc.cabinKey, from: fc.code, to: tc.code });
+  }
+  return { integrity: null, affected, pinBlockIds, cabinCodeChanges };
+}
+
+export type RepointPlan = {
+  updates: { id: string; berthId: string; cabinId: string; sortKey: string; status: string }[];
+  deletes: string[];
+  inserts: NewUnitRow[];
+  capacity: number;
+  /** แถว BLOCKED ที่เตียงผังใหม่ขายได้แต่คงปิด (ไม่รู้เหตุผลการปิด — ร้านเปิดขายเองที่หน้าทริป · OQ3) */
+  keptBlocked: string[];
+};
+/**
+ * แผนย้ายหนึ่งรอบ (ใบ §4.3 · ผู้เรียกต้องตรวจแล้วว่าไม่มี integrity/affected):
+ *   UNCHANGED/STRUCT ⇒ UPDATE แถวเดิม (berthId cabinId sortKey ของผังใหม่) · FREE + ไม่ขาย ⇒ BLOCKED · BLOCKED: ปิดด้วย B-1 (reopen) หรือเตียงเดิมไม่ขาย (MN-5) + ผังใหม่ขายได้ ⇒ FREE · อื่นคง BLOCKED
+ *   REMOVED (ว่าง) ⇒ DELETE · ADDED ⇒ INSERT FREE/BLOCKED · capacity = แถวไม่ BLOCKED
+ */
+export function repointPlan(from: CorePlanRows, to: CorePlanRows, units: readonly ImpactUnit[], reopen: ReadonlySet<string>, newId: () => string = newUnitId): RepointPlan {
+  const x = diffCtx(from, to);
+  const out: RepointPlan = { updates: [], deletes: [], inserts: [], capacity: 0, keptBlocked: [] };
+  for (const u of units) {
+    const b = x.fromBerth.get(u.berthId);
+    const nb = b ? x.toBerth.get(b.berthKey) : undefined;
+    if (!b || !nb) {
+      out.deletes.push(u.id);
+      continue;
+    }
+    let status = u.status;
+    if (u.status === "FREE" && !nb.sellable) status = "BLOCKED";
+    else if (u.status === "BLOCKED" && nb.sellable) {
+      if (reopen.has(u.id) || !b.sellable) status = "FREE";
+      else out.keptBlocked.push(u.id);
+    }
+    out.updates.push({ id: u.id, berthId: nb.id, cabinId: nb.cabinId, sortKey: nb.sortKey, status });
+  }
+  const fromKeys = new Set(from.berths.map((b) => b.berthKey));
+  for (const nb of to.berths) if (!fromKeys.has(nb.berthKey)) out.inserts.push({ id: newId(), berthId: nb.id, cabinId: nb.cabinId, sortKey: nb.sortKey, status: nb.sellable ? "FREE" : "BLOCKED" });
+  out.capacity = out.updates.filter((r) => r.status !== "BLOCKED").length + out.inserts.filter((r) => r.status !== "BLOCKED").length;
+  return out;
+}
+
+/** เนื้อของ impactToken (ผู้เรียก sha256) — ชุดรอบที่ต้องย้าย + แถวที่กระทบ + สถานะ (MN-6) · ไม่ขึ้นกับสิทธิ์ผู้ดู (ไม่มีเลขจอง) */
+export function impactTokenCanon(
+  toVersionId: string,
+  effectiveFrom: string,
+  deps: readonly { departureId: string; fromVersionId: string | null; impact: DepImpact }[],
+): string {
+  const rows = [...deps]
+    .sort((a, b) => (a.departureId < b.departureId ? -1 : a.departureId > b.departureId ? 1 : 0))
+    .map((d) => [
+      d.departureId,
+      d.fromVersionId,
+      d.impact.integrity?.reason ?? null,
+      [...d.impact.affected]
+        .sort((a, b) => (a.tripUnitId < b.tripUnitId ? -1 : 1))
+        .map((a) => [a.tripUnitId, a.status, a.kind, [...a.changed].sort(), a.holdId, a.bookingItemId, a.allotmentId]),
+    ]);
+  return `impact|${canonicalJson({ toVersionId, effectiveFrom, rows })}`;
+}
+
+/** E(d) = เวอร์ชัน PUBLISHED ที่ effectiveFrom ≤ d ล่าสุด (ใบ §4.1) · exclude = ไม่นับเวอร์ชันนี้ (E' ของ retire) */
+export function effectiveVersionOf(pubs: readonly { id: string; eff: string | null }[], ymd: string, exclude?: string): string | null {
+  let best: { id: string; eff: string } | null = null;
+  for (const p of pubs) {
+    if (!p.eff || p.id === exclude || p.eff > ymd) continue;
+    if (!best || p.eff > best.eff) best = { id: p.id, eff: p.eff };
+  }
+  return best?.id ?? null;
+}
+
+/** รายการตรึงใน impactReport ของเวอร์ชัน (อ่านแบบทน — report ของ a1 ไม่มีรายรอบ) */
+export type PinnedEntry = { departureId: string; fromVersionId: string | null; reason: string | null; blockedUnitIds: string[] };
+/** รอบแก้เดียว MINOR-2: คืน fromVersionId (ผังที่รอบถูกตรึงไว้) — blockedUnitIds มีความหมายเฉพาะเมื่อรอบยังชี้ผังนั้น */
+export function pinnedEntriesOf(report: unknown): PinnedEntry[] {
+  const deps = typeof report === "object" && report !== null && Array.isArray((report as { departures?: unknown }).departures) ? (report as { departures: unknown[] }).departures : [];
+  const out: PinnedEntry[] = [];
+  for (const d of deps) {
+    if (typeof d !== "object" || d === null) continue;
+    const o = d as Record<string, unknown>;
+    if (o.action !== "PIN" || typeof o.departureId !== "string") continue;
+    out.push({ departureId: o.departureId, fromVersionId: typeof o.fromVersionId === "string" ? o.fromVersionId : null, reason: typeof o.reason === "string" ? o.reason : null, blockedUnitIds: Array.isArray(o.blockedUnitIds) ? o.blockedUnitIds.filter((x): x is string => typeof x === "string") : [] });
+  }
+  return out;
+}
+
+/**
+ * รอบแก้เดียว MINOR-3: id แถว (ทุกสถานะ) บน "เตียงที่กระทบ" เมื่อย้ายจาก from ไป to — เกณฑ์เดียวกับ departureImpact/pinBlockIds
+ * (เตียง REMOVED/STRUCT_CHANGED หรืออยู่ในเคบินที่มีแถว diff ≠ UNCHANGED) · ใช้ตัดชุดเปิดคืนของ retireVersion
+ */
+export function impactedUnitIds(from: CorePlanRows, to: CorePlanRows, units: readonly ImpactUnit[]): Set<string> {
+  const x = diffCtx(from, to);
+  const out = new Set<string>();
+  for (const u of units) {
+    const b = x.fromBerth.get(u.berthId);
+    if (!b) continue;
+    const cab = x.fromCabin.get(b.cabinId);
+    const kind = x.diff.get(b.berthKey)?.kind ?? "UNCHANGED";
+    if (kind === "REMOVED" || kind === "STRUCT_CHANGED" || (cab ? x.changedCabins.has(cab.cabinKey) : false)) out.add(u.id);
+  }
+  return out;
 }

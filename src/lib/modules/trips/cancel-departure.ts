@@ -470,9 +470,12 @@ async function moveTargetsOf(db: Tx, g: CGate, s: MoveSource, x16: number | null
 /** F4 ▸ ต้นนาทีของเวลา (ช่อง datetime-local ละเอียดระดับนาที ⇒ ยินยอมในนาทีเดียวกับที่ร้านยกเลิกผ่าน) ◂ */
 const minuteOf = (d: Date): number => Math.floor(d.getTime() / 60_000) * 60_000;
 /** ต้นทางของการย้าย: รอบที่ร้านยกเลิก (ตัวเลือก · วัน · ทางเลือกของรอบ) + snapshot ของการจอง (ที่นั่ง · ผัง · X16) */
-async function moveSourceOf(db: Tx, g: CGate, b: MoneyBooking): Promise<{ s: MoveSource; x16: number | null; options: unknown; cancelledAt: Date | null } | null> {
-  const d = (await db.$queryRaw<{ options: unknown; optionId: string | null; localDate: string; cancelledAt: Date | null }[]>`
-    SELECT "cancelOptions" AS "options", "optionId", to_char("localDate", 'YYYY-MM-DD') AS "localDate", "cancelledAt" FROM "TripDeparture" WHERE "id" = ${b.departureId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}`)[0];
+async function moveSourceOf(db: Tx, g: CGate, b: MoneyBooking): Promise<{ s: MoveSource; x16: number | null; options: unknown; cancelledAt: Date | null; berth: boolean } | null> {
+  // TRIPS L1.2 a2 ▸ MJ-6 (แทน §4.5 · ไม่แตะ snapshot.ts): การจองที่ถือเตียง (บรรทัด tripUnitId ไม่ว่าง หรือ BERTH/CABIN แบบ :878) ย้ายวันไม่ได้จนกว่า L1.11 ◂
+  const d = (await db.$queryRaw<{ options: unknown; optionId: string | null; localDate: string; cancelledAt: Date | null; berth: boolean }[]>`
+    SELECT "cancelOptions" AS "options", "optionId", to_char("localDate", 'YYYY-MM-DD') AS "localDate", "cancelledAt",
+      EXISTS (SELECT 1 FROM "TripBookingItem" i WHERE i."bookingId" = ${b.id} AND i."tenantId" = ${g.tenantId} AND i."unitId" = ${g.unitId} AND i."active" AND (i."tripUnitId" IS NOT NULL OR i."kind" IN ('BERTH', 'CABIN'))) AS "berth"
+    FROM "TripDeparture" WHERE "id" = ${b.departureId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}`)[0];
   if (!d) return null;
   const snap = b.policySnapshot;
   let x16: number | null = null;
@@ -483,7 +486,8 @@ async function moveSourceOf(db: Tx, g: CGate, b: MoneyBooking): Promise<{ s: Mov
     x16 = null; // ไม่ได้จด ⇒ ย้ายไม่ได้ (ไม่ตกไปอ่านค่าตั้งสด)
   }
   const deck = isRec(snap) && typeof snap.deckPlanVersionId === "string" ? snap.deckPlanVersionId : null;
-  return { s: { departureId: b.departureId, productId: b.productId, optionId: d.optionId, deckPlanVersionId: deck, localDate: d.localDate, seats: seatsOfSnapshot(snap as SnapshotShape) }, x16, options: d.options, cancelledAt: d.cancelledAt ? new Date(d.cancelledAt) : null };
+  if (d.berth) x16 = null; // MJ-6: ไม่มีช่วงย้าย ⇒ ไม่เสนอปลายทาง และทุกปลายทาง = MOVE_TARGET_INVALID (moveTargetProblemOf)
+  return { berth: d.berth, s: { departureId: b.departureId, productId: b.productId, optionId: d.optionId, deckPlanVersionId: deck, localDate: d.localDate, seats: seatsOfSnapshot(snap as SnapshotShape) }, x16, options: d.options, cancelledAt: d.cancelledAt ? new Date(d.cancelledAt) : null };
 }
 /**
  * MOVE หลังด่านร่วม (แถวผล PENDING · เอเจนซี่ · รุ่น): MOVE_DATE ∈ cancelOptions → ไม่มีคำขอคืนเปิด (A4) → ปลายทาง → วันครบ (ตรวจก่อน) →
@@ -500,6 +504,7 @@ async function moveChosen(g: Gate, c: Ctx, db: Tx, b: MoneyBooking, mv: MoveIn, 
   if (!t || problem) return problem === "SOLD_OUT" ? fail("SOLD_OUT", "SOLD_OUT") : fail("VALIDATION", "MOVE_TARGET_INVALID");
   const policies = t.policies;
   if (!policies) return fail("VALIDATION", "SETTINGS_INVALID");
+  if (src.berth) return fail("VALIDATION", "MOVE_TARGET_INVALID"); // TRIPS L1.2 a2 ▸ MJ-6 กันซ้ำชั้นที่สอง (การจองที่ถือเตียง ย้ายวันไม่ได้จนกว่า L1.11) ◂
   const to = { id: t.facts.id, localDate: t.facts.localDate, startsAt: t.facts.startsAt.toISOString(), deckPlanVersionId: t.facts.deckPlanVersionId };
   const pre = rebaseSnapshotTravel(b.policySnapshot, to, now, mv.balanceDueAt);
   if (!pre.ok) return fail("VALIDATION", pre.reason, pre.reason === "BALANCE_DUE_AT_INVALID" ? { fields: ["balanceDueAt"] } : undefined); // K2 ▸ ชี้ช่องวันครบ ◂

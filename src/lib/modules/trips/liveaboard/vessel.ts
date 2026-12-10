@@ -169,6 +169,21 @@ async function futureDepartureIds(tx: Q, g: Gate, vesselId: string, now: Date): 
   return rows.map((r) => r.id);
 }
 
+/**
+ * a2 ตัวช่วยร่วม: เงื่อนไข "รอบค้าง" ของเรือ (ใบ §4.1 + MJ-2) — นิพจน์ WHERE บนตาราง "TripDeparture" d + ข้อต่อ LATERAL e (= E(localDate) ไม่นับ exclude)
+ * มีผัง · ยังไม่เริ่ม · ไม่ CANCELLED (รวม CLOSED) · ยังไม่ปิดทริป · deckPlanVersionId ≠ E(localDate) (E ต้องมี) · ใช้ร่วม getVessel.staleDepartureCount / repointDepartures
+ */
+export function staleDepartureFromSql(g: Gate, vesselId: string, now: Date): Prisma.Sql {
+  return Prisma.sql`"TripDeparture" d
+    JOIN LATERAL (SELECT v."id" FROM "VesselDeckPlanVersion" v
+      WHERE v."tenantId" = d."tenantId" AND v."unitId" = d."unitId" AND v."vesselId" = d."vesselId" AND v."status" = 'PUBLISHED' AND v."effectiveFrom" <= d."localDate"
+      ORDER BY v."effectiveFrom" DESC LIMIT 1) e ON true
+    WHERE d."tenantId" = ${g.tenantId} AND d."unitId" = ${g.unitId} AND d."vesselId" = ${vesselId}
+      AND d."deckPlanVersionId" IS NOT NULL AND d."deckPlanVersionId" <> e."id"
+      AND d."startsAt" > ${now.toISOString()}::timestamp AND d."status" <> 'CANCELLED'
+      AND NOT EXISTS (SELECT 1 FROM "TripDepartureClose" c WHERE c."tenantId" = d."tenantId" AND c."departureId" = d."id")`;
+}
+
 // ═══════════════════════ รูป (m11 · MN-8) ═══════════════════════
 /** ไฟล์ที่ใช้ไม่ได้: ไม่ใช่ของร้าน · ไม่ใช่ ATTACHMENT · ไฟล์ส่วนตัว (path/URL) · ไม่ใช่ image/* — คืน id ที่ผิด (เรียงตามที่ส่ง) */
 export async function badFileIds(tx: Q, g: Gate, ids: readonly string[]): Promise<string[]> {
@@ -370,8 +385,9 @@ export async function getVessel(ctx: VCtx, input: unknown): Promise<({ ok: true;
     publishedAt: x.publishedAt,
     revision: x.revision,
   }));
-  // staleDepartureCount = รอบที่ยังไม่ย้าย/ตรึง (a2 · ตัวตรวจผลกระทบ) — a1 ยังไม่คำนวณ
-  return { ok: true, ...vesselDTO(v), versions, staleDepartureCount: null };
+  // a2 (SN-A10): รอบที่ deckPlanVersionId ≠ E(localDate) — รวมรอบที่ตรึงไว้ (อ่านไม่ล็อก)
+  const stale = await db.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS "n" FROM ${staleDepartureFromSql(g, v.id, new Date())}`;
+  return { ok: true, ...vesselDTO(v), versions, staleDepartureCount: Number(stale[0]?.n ?? 0) };
 }
 
 export async function createVessel(ctx: VCtx, input: unknown): Promise<{ ok: true; id: string; draftVersionId: string } | VesselFail> {
