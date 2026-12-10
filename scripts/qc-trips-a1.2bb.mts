@@ -120,6 +120,19 @@ const actionId = (name: string): string => {
   if (!id) throw new AssertFail(`ไม่มี action ${name} ใน server-reference-manifest (build ก่อน)`);
   return id;
 };
+let allIds: Map<string, string> | null = null;
+const actionIdOf = (name: string): string => {
+  if (!allIds) {
+    allIds = new Map();
+    try {
+      const m = JSON.parse(readFileSync(join(ROOT, ".next/server/server-reference-manifest.json"), "utf8")) as { node?: Record<string, { filename?: string; exportedName?: string }> };
+      for (const [id, v] of Object.entries(m.node ?? {})) if (/actions\/agent-accounts/.test(String(v.filename ?? ""))) allIds.set(String(v.exportedName), id);
+    } catch { /* ไม่มี build */ }
+  }
+  const id = allIds.get(name);
+  if (!id) throw new AssertFail(`ไม่มี action ${name} ใน manifest`);
+  return id;
+};
 const actionJson = (body: string): Rec => {
   for (const line of body.split("\n")) { const m = /^1:(\{.*\})\s*$/.exec(line); if (m) { try { return JSON.parse(m[1]) as Rec; } catch { /* next */ } } }
   return {};
@@ -133,6 +146,33 @@ const hasExternal = (html: string) => [...html.matchAll(/<(?:script|link|img|ifr
 // ═══════════════ ฐาน ═══════════════
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 4 });
 const q = async <T extends pg.QueryResultRow = pg.QueryResultRow>(sql: string, params: unknown[] = []) => (await pool.query<T>(sql, params)).rows;
+type Col = { column_name: string; data_type: string; is_nullable: string; column_default: string | null };
+const colCache = new Map<string, Col[]>();
+const rid = (p: string) => `a12bbqc_${p}_${Date.now().toString(36)}${randomBytes(3).toString("hex")}`;
+async function ins(table: string, vals: Rec): Promise<void> {
+  let cs = colCache.get(table);
+  if (!cs) { cs = await q<Col>(`SELECT column_name, data_type, is_nullable, column_default FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1`, [table]); colCache.set(table, cs); }
+  const v: Rec = { ...vals };
+  for (const c of cs) {
+    if (c.column_name in v || c.is_nullable === "YES" || c.column_default !== null) continue;
+    const t = c.data_type;
+    if (c.column_name === "id") { v.id = rid("id"); continue; }
+    v[c.column_name] = t === "text" || t.startsWith("character") ? `qc${randomBytes(3).toString("hex")}` : ["integer", "bigint"].includes(t) ? 0 : t === "boolean" ? false : t === "jsonb" ? "{}" : t.startsWith("timestamp") ? new Date() : t === "ARRAY" ? [] : null;
+  }
+  const keys = Object.keys(v);
+  await pool.query(`INSERT INTO "${table}" (${keys.map((k) => `"${k}"`).join(", ")}) VALUES (${keys.map((_, i) => `$${i + 1}`).join(", ")})`, keys.map((k) => { const x = v[k]; return x !== null && typeof x === "object" && !(x instanceof Date) && !Array.isArray(x) ? JSON.stringify(x) : x; }));
+}
+const tenantIds: string[] = [];
+const staffIds: string[] = [];
+async function cleanupTenants() {
+  if (!tenantIds.length) return;
+  try { const c = await pool.connect(); try { await c.query("BEGIN"); await c.query(`SET LOCAL shark.ledger_purge = 'on'`); await c.query(`DELETE FROM "AgentLedgerEntry" WHERE "tenantId" = ANY($1::text[])`, [tenantIds]); await c.query("COMMIT"); } catch { await c.query("ROLLBACK").catch(() => undefined); } finally { c.release(); } } catch { /* ignore */ }
+  let pending = (await q<{ t: string }>(`SELECT c.table_name AS t FROM information_schema.columns c JOIN information_schema.tables t ON t.table_name = c.table_name AND t.table_schema = c.table_schema WHERE c.table_schema = current_schema() AND c.column_name = 'tenantId' AND t.table_type = 'BASE TABLE'`)).map((r) => r.t).filter((t) => t !== "Tenant");
+  for (let pass = 0; pass < 14 && pending.length; pass++) { const next: string[] = []; for (const t of pending) { try { await pool.query(`DELETE FROM "${t}" WHERE "tenantId" = ANY($1::text[])`, [tenantIds]); } catch { next.push(t); } } pending = next; }
+  try { await pool.query(`DELETE FROM "Tenant" WHERE id = ANY($1::text[])`, [tenantIds]); } catch (e) { console.log(`  ⚠️ cleanup tenant: ${errMsg(e)}`); }
+  for (const t of ["Session", "Membership"]) await pool.query(`DELETE FROM "${t}" WHERE "userId" = ANY($1::text[])`, [staffIds]).catch(() => undefined);
+  await pool.query(`DELETE FROM "User" WHERE id = ANY($1::text[])`, [staffIds]).catch(() => undefined);
+}
 const usedEmails: string[] = [];
 const createdIdentityIds: string[] = [];
 let hashOf: ((l: string, d: string) => string) | null = null;
@@ -184,6 +224,15 @@ try {
     const row = (await q<{ u: string; i: string }>(`SELECT u.id AS u, u."identityId" AS i FROM "AgentUser" u JOIN "AgentLogin" l ON l."agentUserId" = u.id WHERE l.subject = $1`, [email]))[0];
     if (row) { w.u = row.u; w.i = row.i; createdIdentityIds.push(row.i); }
     return w;
+  };
+  const mkTeammate = async (owner: Who, tag: string, name: string, role: string) => {
+    const email = mail(tag); usedEmails.push(email);
+    const inv = R(await (AU.createTeammateInvite as (t: string, i: unknown, m: unknown) => Promise<unknown>)(owner.token, { email, role }, svcMeta()));
+    ok(inv.ok === true, `เชิญทีม ${fmt(inv)}`);
+    const c = R(await (AU.requestAgentLoginCode as (i: unknown, m: unknown) => Promise<unknown>)({ email }, svcMeta()));
+    const code = [...mails].reverse().find((m) => m.to === email && m.kind === "LOGIN_CODE")?.code;
+    const v = R(await (AU.verifyAgentLoginCode as (i: unknown, m: unknown) => Promise<unknown>)({ email, codeId: c.codeId, code, teammateInvite: inv.teammateToken, teammateName: name }, svcMeta()));
+    ok(v.ok === true, `เข้าร่วมทีม ${fmt(v)}`);
   };
   const ck = (w: Who) => ({ [AGENT_COOKIE]: w.token });
   const idsOf = async (w: Who) => ({ u: w.u, i: w.i });
@@ -313,12 +362,12 @@ try {
     }
     eq(out, [["/agent/join", 200, true, true, [], 0], ["/agent/andaman-dive/invite", 200, true, true, [], 0]], "หน้า");
   });
-  await st("H-4", "[http] ไม่มีเซสชัน: /agent ⇒ 307 /agent/login · /agent/me ⇒ 307 /agent/login?next=%2Fagent%2Fme · หน้า login ที่มี next แสดง 'กรุณาเข้าสู่ระบบอีกครั้ง' (C25)", async () => {
+  await st("H-4", "[http] ไม่มีเซสชัน: /agent ⇒ 307 /agent/login · /agent/me ⇒ 307 /agent/login?next=%2Fagent%2Fme · หน้า login ที่มี next แสดงถ้อยคำกลาง 'เข้าสู่ระบบเพื่อไปต่อ' (C25 · ไม่บอกว่าเคยมีเซสชัน)", async () => {
     needBase();
     const a = await hreq("GET", "/agent");
     const b = await hreq("GET", "/agent/me");
     const c = await hreq("GET", "/agent/login?next=%2Fagent%2Fme", { cookies: { LOCALE: "th" } });
-    eq([a.status, hh(a, "location").replace(HTTP_ORIGIN, ""), b.status, hh(b, "location").replace(HTTP_ORIGIN, ""), c.status, c.body.includes("กรุณาเข้าสู่ระบบอีกครั้ง")], [307, "/agent/login", 307, "/agent/login?next=%2Fagent%2Fme", 200, true], "ผล");
+    eq([a.status, hh(a, "location").replace(HTTP_ORIGIN, ""), b.status, hh(b, "location").replace(HTTP_ORIGIN, ""), c.status, c.body.includes("เข้าสู่ระบบเพื่อไปต่อ"), c.body.includes("กรุณาเข้าสู่ระบบอีกครั้ง")], [307, "/agent/login", 307, "/agent/login?next=%2Fagent%2Fme", 200, true, false], "ผล");
   });
   await st("H-5", "[http] เข้าระบบแล้ว (เจ้าของ ไม่มีร้าน): /agent 200 · ชื่อเอเจนซี่ + รหัส AG- + C24 'ยังไม่มีร้านที่คุณเป็นเอเจนซี่' · HTML ไม่มี token/ id ผู้ใช้/ตัวตน · /agent/login ⇒ 307 /agent", async () => {
     needBase();
@@ -369,18 +418,31 @@ try {
     const lc = l.set.find((s) => s.name === "LOCALE");
     eq([a.json.code, a.json.reason, b.json.code, rows, lc?.value ?? null], ["VALIDATION", "ACK", "NOT_FOUND", 0, "en"], "ผล");
   });
-  await st("H-10", "[http] ปิดเอเจนซี่ 2 ชั้น: ชื่อไม่ตรง ⇒ VALIDATION CONFIRM_NAME ตัวตนยัง ACTIVE · ลบบัญชีไม่มี confirm ⇒ VALIDATION · ชื่อตรง ⇒ ok + ลบคุกกี้ + ตัวตน CLOSED + /agent ถัดไป ⇒ 307 login", async () => {
+  await st("H-10", "[http] ปิดเอเจนซี่ 2 ชั้น: ชื่อไม่ตรง ⇒ VALIDATION CONFIRM_NAME ตัวตนยัง ACTIVE · ลบบัญชีพิมพ์คำยืนยันผิด ⇒ VALIDATION (เซิร์ฟเวอร์เทียบคำ) · ชื่อตรง ⇒ ok + ลบคุกกี้ + ตัวตน CLOSED + /agent ถัดไป ⇒ 307 login", async () => {
     needBase();
     const w = (fx.closer ??= await mkAgent("cls"));
     const ids = await idsOf(w);
     const a = await act("agentCloseAgencyAction", { name: `${w.agency} x` }, { cookies: ck(w), path: "/agent/me" });
     const st1 = (await q<{ s: string }>(`SELECT status AS s FROM "AgentIdentity" WHERE id = $1`, [ids.i]))[0]?.s;
-    const e = await act("agentEraseMeAction", {}, { cookies: ck(w), path: "/agent/me" });
+    const e = await act("agentEraseMeAction", { confirm: true, word: "ใช่" }, { cookies: ck(w), path: "/agent/me" });
     const b = await act("agentCloseAgencyAction", { name: w.agency }, { cookies: ck(w), path: "/agent/me" });
     const cleared = b.set.find((s) => s.name === AGENT_COOKIE);
     const st2 = (await q<{ s: string }>(`SELECT status AS s FROM "AgentIdentity" WHERE id = $1`, [ids.i]))[0]?.s;
     const after = await hreq("GET", "/agent", { cookies: ck(w) });
     eq([a.json.code, a.json.reason, st1, e.json.code, b.json.ok, cleared?.value ?? "none", st2, after.status], ["VALIDATION", "CONFIRM_NAME", "ACTIVE", "VALIDATION", true, "", "CLOSED", 307], "ผล");
+  });
+  await st("H-12", "[http] จัดการทีมกันผิดคน (รอบแก้ r1): สมาชิก 2 คนชื่อ/บทบาท/สถานะเหมือนกัน ⇒ agentTeamMemberAction ตอบ STALE AMBIGUOUS · ทั้งสองยัง ACTIVE · ตัวบวก: สมาชิกที่ไม่ซ้ำปิดได้ ok", async () => {
+    needBase();
+    const w = await mkAgent("dup");
+    await mkTeammate(w, "dup1", "แนน", "SALES");
+    await mkTeammate(w, "dup2", "แนน", "SALES");
+    await mkTeammate(w, "uniq", "บอย", "ACCOUNTING");
+    const team = await q<{ displayName: string; status: string }>(`SELECT "displayName", status FROM "AgentUser" WHERE "identityId" = $1 AND status <> 'ERASED' ORDER BY "createdAt", id`, [w.i]);
+    const at = team.findIndex((x) => x.displayName === "แนน"), atU = team.findIndex((x) => x.displayName === "บอย");
+    const a = await act("agentTeamMemberAction", { at, name: "แนน", role: "SALES", status: "ACTIVE", op: "disable" }, { cookies: ck(w), path: "/agent/me/team" });
+    const after = await q<{ status: string }>(`SELECT status FROM "AgentUser" WHERE "identityId" = $1 AND "displayName" = 'แนน'`, [w.i]);
+    const b = await act("agentTeamMemberAction", { at: atU, name: "บอย", role: "ACCOUNTING", status: "ACTIVE", op: "disable" }, { cookies: ck(w), path: "/agent/me/team" });
+    eq([a.json.code, a.json.reason, after.map((x) => x.status), b.json.ok], ["STALE", "AMBIGUOUS", ["ACTIVE", "ACTIVE"], true], "ผล");
   });
   await st("H-11", "[http] action ใหม่ของรอบ b ทุกตัว × (Host โดเมนร้าน · ไม่มี Origin) ⇒ WRONG_HOST · ไม่มี Set-Cookie", async () => {
     needBase();
@@ -392,6 +454,101 @@ try {
     }
     eq(bad, [], "ผล");
   });
+
+  // ═══════════════ C. รอบ c — ทะเบียนเอเจนซี่ฝั่งร้าน ═══════════════
+  console.log("\n── C: ทะเบียนเอเจนซี่ฝั่งร้าน (รอบ c) ──");
+  const ACT_C = "src/lib/actions/agent-accounts.ts";
+  const PAGE_C = "src/app/app/u/[unitSlug]/trips/agents/accounts/page.tsx";
+  await st("C-1", "[code] action ฝั่งร้าน: \"use server\" · ทุก export = async function(unitSlug, input) ที่ผ่าน ctxOf/assertCan ก่อนเรียกบริการ · ไม่อ่าน now/opts/deps/tenantId/unitId จากอินพุต · หน้าใช้ .bind(null, unitSlug)", () => {
+    const a = strip(read(ACT_C));
+    ok(a.startsWith('"use server"'), "ไม่ใช่ use server");
+    ok(/assertCan\(/.test(a), "ไม่มี assertCan");
+    const ex = [...a.matchAll(/^export\s+(async\s+function|function|const|let|class)\s+(\w+)/gm)];
+    ok(ex.length >= 5 && ex.every((m) => m[1] === "async function"), `export ${ex.map((m) => m[2]).join(",")}`);
+    for (const m of ex) {
+      const body = a.slice(a.indexOf(`function ${m[2]}`), a.indexOf("\n}\n", a.indexOf(`function ${m[2]}`)));
+      const gate = body.indexOf("ctxOf("), svc = body.search(/await (invite|lookup|approve|reject|suspend|reinstate|close|revoke|reissue|update|remove)Agent/);
+      ok(gate > 0 && (svc < 0 || gate < svc), `${m[2]}: ด่านไม่มาก่อนบริการ`);
+    }
+    ok(!/["'](now|opts|deps|tenantId|unitId|actorUserId)["']/.test(a) && !/\.(now|deps|opts)\b/.test(a.replace(/Date\.now/g, "")), "อ่านคีย์ต้องห้ามจากอินพุต");
+    const pg = strip(read(PAGE_C));
+    ok((pg.match(/\.bind\(null, unitSlug\)/g) ?? []).length === 5, "หน้าไม่ได้ bind ครบ 5");
+  });
+  await st("C-2", "[code] ข้อความ trips.agentAccounts th/en ครบคู่ (คีย์ · ตัวแปร) · แถบย่อยลิงก์ขาย↔บัญชีและสัญญาใช้คอมโพเนนต์ร่วม · หน้า /agents เดิมยังพาไปลิงก์ขาย", () => {
+    const th = flat(R(JSON.parse(read("src/messages/th/trips.json"))).agentAccounts), en = flat(R(JSON.parse(read("src/messages/en/trips.json"))).agentAccounts);
+    eq([Object.keys(th).filter((k) => !(k in en)), Object.keys(en).filter((k) => !(k in th))], [[], []], "คีย์ไม่คู่");
+    eq(Object.keys(th).filter((k) => !isDeepStrictEqual(placeholders(th[k]), placeholders(en[k]))), [], "ตัวแปรไม่ตรง");
+    ok(/AgentsSubNav unitSlug=\{unitSlug\} active="links"/.test(read("src/components/trips/AgentLinks.tsx")), "AgentLinks ไม่ใช้แถบร่วม");
+    ok(/redirect\(`\/app\/u\/\$\{encodeURIComponent\(unitSlug\)\}\/trips\/agents\/links`\)/.test(read("src/app/app/u/[unitSlug]/trips/agents/page.tsx")), "หน้า /agents เปลี่ยน");
+  });
+  const SECURE_C = ENVM.secureCookies === true;
+  const STAFF_C = SECURE_C ? "__Host-shark_session" : "shark_session";
+  const HASH = R(await import("@/lib/core/hash" as string)).sha256 as (v: string) => string;
+  type ShopC = { id: string; slug: string; unitSlug: string; unitId: string; owner: string; viewer: string };
+  let shopC: ShopC | null = null;
+  const staff = async (tenantId: string, tag: string, role: string, permissions: Rec, unitAccess: string[]) => {
+    const userId = rid(`su${tag}`); staffIds.push(userId);
+    await ins("User", { id: userId, email: `trips-a12bb-${tag}-${STAMP}@shark.local`, name: `พนักงาน ${tag}` });
+    await ins("Membership", { id: rid(`mb${tag}`), userId, tenantId, role, unitAccess: JSON.stringify(unitAccess), permissions: JSON.stringify(permissions), acceptedAt: new Date() });
+    const token = `qcstaff${randomBytes(24).toString("hex")}`;
+    await ins("Session", { id: rid("ss"), userId, tokenHash: HASH(token), expiresAt: new Date(Date.now() + 86_400_000), idleExpiresAt: new Date(Date.now() + 86_400_000) });
+    return token;
+  };
+  const needShop = async (): Promise<ShopC> => {
+    if (shopC) return shopC;
+    const id = rid("t"), unitId = rid("u"), slug = `trips-a12bb-${STAMP}`, unitSlug = `tour-${STAMP}`;
+    await ins("Tenant", { id, name: `${MARK} ร้านทดสอบ`, slug }); tenantIds.push(id);
+    await ins("BusinessUnit", { id: unitId, tenantId: id, type: "TRIPS", name: "ทัวร์ทดสอบ", slug: unitSlug });
+    const owner = await staff(id, "own", "OWNER", {}, ["*"]);
+    const viewer = await staff(id, "view", "STAFF", { "agency.account.view": true, "trips.*": true }, [unitId]);
+    return (shopC = { id, slug, unitSlug, unitId, owner, viewer });
+  };
+  const staffCk = (s: ShopC, tok: string) => ({ [STAFF_C]: tok, shark_tenant: s.id, LOCALE: "th" });
+  const accPath = (s: ShopC, qs = "") => `/app/u/${s.unitSlug}/trips/agents/accounts${qs}`;
+  const actC = async (name: string, s: ShopC, tok: string, input: unknown) => {
+    const r = await hreq("POST", accPath(s), { cookies: staffCk(s, tok), body: JSON.stringify([s.unitSlug, input]), headers: { "next-action": actionIdOf(name), "content-type": "text/plain;charset=UTF-8", accept: "text/x-component" } });
+    return { ...r, json: actionJson(r.body) };
+  };
+  await st("C-3", "[http] ว่าง (C29): เจ้าของร้านเปิด /trips/agents/accounts ⇒ 200 · 'ยังไม่มีเอเจนซี่' · ลิงก์สมัครของร้าน /agent/<slug>/apply · แถบย่อยมีลิงก์ขาย · ปุ่มเชิญ", async () => {
+    needBase();
+    const s = await needShop();
+    const r = await hreq("GET", accPath(s), { cookies: staffCk(s, s.owner) });
+    eq([r.status, r.body.includes("ยังไม่มีเอเจนซี่"), r.body.includes(`/agent/${s.slug}/apply`), r.body.includes("trips/agents/links"), r.body.includes("trips-agent-account-invite")], [200, true, true, true, true], `หน้า ${r.status}`);
+  });
+  await st("C-4", "[http] เชิญทางอีเมล (C30): ok · ลิงก์เชิญ = <APP_URL>/agent/<slug>/invite#<กุญแจ> · ไม่มีคีย์ภายในอื่น · ผู้ดูอย่างเดียว ⇒ FORBIDDEN ไม่มีแถวใหม่ · ค้นรหัสไม่มีจริง ⇒ identity null", async () => {
+    needBase();
+    const s = await needShop();
+    const em = mail("shopinv"); usedEmails.push(em);
+    const input = { mode: "EMAIL", email: em, legalName: "บริษัท ทดสอบเชิญ จำกัด", payeeType: "TH_JURISTIC", units: "ALL", idempotencyKey: `qcbb-${STAMP}-inv1` };
+    const a = await actC("inviteAgentAction", s, s.owner, input);
+    const v = await actC("inviteAgentAction", s, s.viewer, { ...input, idempotencyKey: `qcbb-${STAMP}-inv2` });
+    const lk = await actC("lookupAgentCodeAction", s, s.owner, { publicCode: "AG-ZZZZZZ" });
+    const rows = Number((await q<{ n: number }>(`SELECT count(*)::int AS n FROM "AgentAccount" WHERE "tenantId" = $1`, [s.id]))[0]?.n ?? -1);
+    const url = String(a.json.inviteUrl ?? "");
+    eq([a.json.ok, url.startsWith(`${new URL(String(env.APP_URL)).origin}/agent/${s.slug}/invite#`), url.split("#")[1]?.length >= 20, Object.keys(a.json).filter((k) => !["ok", "status", "inviteUrl", "inviteExpiresAt", "maskedTo"].includes(k)), v.json.code, lk.json.ok, lk.json.identity ?? null, rows], [true, true, true, [], "FORBIDDEN", true, null, 1], `ผล ${a.body.slice(0, 160)}`);
+  });
+  await st("C-5", "[http] รายการ + ตรวจใบสมัคร (C28/C31): ใบสมัคร PENDING ขึ้นในตาราง · ?a=<id> มีฟอร์มอนุมัติ · HTML ไม่มีเลขภาษีเต็ม · อนุมัติด้วย expectedUpdatedAt เก่า ⇒ STALE ไม่เปลี่ยน · บล็อก (suspend จาก PENDING) ⇒ SUSPENDED", async () => {
+    needBase();
+    const s = await needShop();
+    const w = await mkAgent("shopapply");
+    const accId = rid("acc");
+    await ins("AgentAccount", { id: accId, tenantId: s.id, identityId: w.i, code: "KSR", status: "PENDING", partyId: "qcparty", unitIds: [], legalName: "บริษัท กระบี่ ซันไรส์ ทราเวล จำกัด", payeeType: "TH_JURISTIC", taxIdLast4: "4521", contact: JSON.stringify({ name: "ธนพล", consentVersion: "agency-apply-v1", consentAt: new Date().toISOString(), source: "APPLY" }), updatedAt: new Date() });
+    const list = await hreq("GET", accPath(s), { cookies: staffCk(s, s.owner) });
+    const det = await hreq("GET", accPath(s, `?a=${accId}`), { cookies: staffCk(s, s.owner) });
+    const st0 = await actC("agentAccountTransitionAction", s, s.owner, { op: "approve", agentAccountId: accId, expectedUpdatedAt: "2020-01-01T00:00:00.000Z" });
+    const after0 = (await q<{ status: string }>(`SELECT status FROM "AgentAccount" WHERE id = $1`, [accId]))[0]?.status;
+    const bl = await actC("agentAccountTransitionAction", s, s.owner, { op: "block", agentAccountId: accId });
+    const after1 = (await q<{ status: string }>(`SELECT status FROM "AgentAccount" WHERE id = $1`, [accId]))[0]?.status;
+    eq([list.status, list.body.includes("กระบี่ ซันไรส์"), list.body.includes("trips-agent-accounts-pending"), det.body.includes("trips-agent-account-approve"), /\d{9}4521/.test(det.body), st0.json.code, after0, bl.json.ok, after1], [200, true, true, true, false, "STALE", "PENDING", true, "SUSPENDED"], "ผล");
+  });
+  await st("C-6", "[http] ดูได้อย่างเดียว (C34): พนักงานมีแค่ agency.account.view + จำกัดหน่วย ⇒ 200 · data-readonly=1 · ป้าย 'ดูได้อย่างเดียว' · ไม่มีปุ่มเชิญ/ฟอร์มอนุมัติ · action ระงับ ⇒ FORBIDDEN", async () => {
+    needBase();
+    const s = await needShop();
+    const r = await hreq("GET", accPath(s), { cookies: staffCk(s, s.viewer) });
+    const acc = (await q<{ id: string }>(`SELECT id FROM "AgentAccount" WHERE "tenantId" = $1 LIMIT 1`, [s.id]))[0]?.id ?? "none";
+    const x = await actC("agentAccountTransitionAction", s, s.viewer, { op: "suspend", agentAccountId: acc });
+    eq([r.status, r.body.includes('data-readonly="1"'), r.body.includes("ดูได้อย่างเดียว"), r.body.includes("trips-agent-account-invite"), x.json.code], [200, true, true, false, "FORBIDDEN"], `หน้า ${r.status}`);
+  });
   void secure;
   exitCode = cks.some((c) => c.res === "FAIL") ? 1 : 0;
 } catch (e) {
@@ -399,6 +556,7 @@ try {
   console.log(`  ❌ [FATAL] ${errMsg(e)}`);
   exitCode = 1;
 } finally {
+  await cleanupTenants().catch((e) => console.log(`  ⚠️ cleanup: ${errMsg(e)}`));
   await cleanup();
   try { const dbm = R(await import("@/lib/core/db" as string)); const p = R(dbm.prisma); if (typeof p.$disconnect === "function") await (p.$disconnect as () => Promise<void>)(); } catch { /* ignore */ }
   await pool.end().catch(() => undefined);
