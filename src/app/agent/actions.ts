@@ -35,7 +35,9 @@ const str = (v: unknown, max: number): string => (typeof v === "string" && v.len
 const NOT_FOUND = { ok: false as const, code: "NOT_FOUND" as const };
 /** ผลล้มที่ส่งให้จอ: เฉพาะ code · reason · retryAfterSec (ไม่มีข้อความ/ค่าอื่นของบริการ) */
 type Fail = { ok: false; code: string; reason?: string; retryAfterSec?: number };
-const pass = (r: Fail): Fail => ({ ok: false, code: r.code, ...(r.reason !== undefined ? { reason: r.reason } : {}), ...(typeof r.retryAfterSec === "number" ? { retryAfterSec: r.retryAfterSec } : {}) });
+/** INVITE_INVALID รูปเดียวเสมอ (ไม่มี reason — ไม่บอกว่าหมดอายุ/ใช้แล้ว/ร้านอื่น) */
+const pass = (r: Fail): Fail =>
+  r.code === "INVITE_INVALID" ? { ok: false, code: r.code } : { ok: false, code: r.code, ...(r.reason !== undefined ? { reason: r.reason } : {}), ...(typeof r.retryAfterSec === "number" ? { retryAfterSec: r.retryAfterSec } : {}) };
 const ROLES = ["OWNER", "ADMIN", "SALES", "ACCOUNTING"] as const;
 type Role = (typeof ROLES)[number];
 const roleOf = (v: unknown): Role | null => (typeof v === "string" && (ROLES as readonly string[]).includes(v) ? (v as Role) : null);
@@ -69,7 +71,7 @@ export const agentVerifyCodeAction = agentPublicAction(async ({ meta }, input) =
   if (i.teammateInvite !== undefined) v.teammateInvite = str(i.teammateInvite, 1024);
   if (i.teammateName !== undefined) v.teammateName = str(i.teammateName, 200);
   const r = await verifyAgentLoginCode(v, meta);
-  if (!r.ok) return r;
+  if (!r.ok) return pass(r);
   await setAgentSession(r.token, r.expiresAt);
   return { ok: true as const, next: safeNext(i.next) };
 });
@@ -108,7 +110,7 @@ export const agentAcceptInviteAction = agentAction(async (req, input) => {
   const inviteToken = i.inviteToken === undefined ? undefined : str(i.inviteToken, 1024);
   const meta = await agentWebMeta();
   const r = await withAgentToken(req, (t) => agentAcceptInvite(t, inviteToken === undefined ? { shopSlug: shop } : { shopSlug: shop, inviteToken }, meta));
-  if (!r.ok) return r;
+  if (!r.ok) return pass(r);
   return { ok: true as const, status: r.status, replayed: r.replayed };
 });
 
@@ -188,6 +190,8 @@ export const agentTeamMemberAction = agentAction(async (req, input) => {
   if (!team.ok) return pass(team);
   const m = team.items[at];
   if (!m || m.me || m.displayName !== str(i.name, 200) || m.role !== i.role || m.status !== i.status) return { ok: false as const, code: "STALE" };
+  // r1 (ผู้ตรวจ): ลายนิ้วมือซ้ำกับแถวอื่นในรายชื่อสด ⇒ ไม่รู้แน่ว่าเป็นคนไหน ⇒ STALE ไม่ทำอะไร
+  if (team.items.filter((x) => x.displayName === m.displayName && x.role === m.role && x.status === m.status).length > 1) return { ok: false as const, code: "STALE", reason: "AMBIGUOUS" };
   const target = { targetUserId: m.agentUserId };
   const r =
     op === "role" && to
@@ -198,9 +202,12 @@ export const agentTeamMemberAction = agentAction(async (req, input) => {
   return r.ok ? { ok: true as const } : pass(r);
 });
 
-/** ลบบัญชีผู้ใช้ของตัวเอง (ยืนยัน 2 ชั้นที่จอ · confirm ต้องเป็น true) — สำเร็จ ⇒ ลบคุกกี้ (session ถูกลบในบริการแล้ว) */
+/** คำยืนยันการลบที่จอให้พิมพ์ (ไทย/อังกฤษ — ตรงกับ agent.json dlg.eraseWord) */
+const ERASE_WORDS = new Set(["ลบ", "DELETE"]);
+/** ลบบัญชีผู้ใช้ของตัวเอง (ยืนยัน 2 ชั้น · confirm ต้องเป็น true + คำที่พิมพ์ต้องตรง ตรวจที่เซิร์ฟเวอร์) — สำเร็จ ⇒ ลบคุกกี้ (session ถูกลบในบริการแล้ว) */
 export const agentEraseMeAction = agentAction(async (req, input) => {
-  if (rec(input).confirm !== true) return { ok: false as const, code: "VALIDATION" };
+  const i = rec(input);
+  if (i.confirm !== true || !ERASE_WORDS.has(str(i.word, 20).trim())) return { ok: false as const, code: "VALIDATION", reason: "CONFIRM_WORD" };
   const team = await withAgentToken(req, (t) => agentTeam(t));
   if (!team.ok) return pass(team);
   const me = team.items.find((x) => x.me);

@@ -35,7 +35,7 @@ export function MeScreen(p: Props) {
       const r = (await fn()) as Res;
       if (r.ok) return toLogin();
       if (handled(r)) return;
-      setErr(r.code === "LAST_OWNER" ? t("err.lastOwner") : r.code === "FORBIDDEN" ? t("err.forbidden") : r.reason === "CONFIRM_NAME" ? t("err.confirmName") : r.code === "BUSY" ? t("err.busyShort") : t("common.unknownError"));
+      setErr(r.code === "LAST_OWNER" ? t("err.lastOwner") : r.code === "FORBIDDEN" ? t("err.forbidden") : r.reason === "CONFIRM_NAME" ? t("err.confirmName") : r.reason === "CONFIRM_WORD" ? t("err.validation") : r.code === "BUSY" ? t("err.busyShort") : t("common.unknownError"));
     } finally {
       setBusy(false);
     }
@@ -164,7 +164,7 @@ export function MeScreen(p: Props) {
                 {t("dlg.next")}
               </button>
             ) : (
-              <button type="button" className="inbtn dgf" disabled={busy || typed.trim() !== eraseWord} onClick={() => void run(() => agentEraseMeAction({ confirm: true }))}>
+              <button type="button" className="inbtn dgf" disabled={busy || typed.trim() !== eraseWord} onClick={() => void run(() => agentEraseMeAction({ confirm: true, word: typed.trim() }))}>
                 {busy ? t("common.working") : t("dlg.eraseBtn")}
               </button>
             )}

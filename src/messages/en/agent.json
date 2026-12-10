@@ -50,8 +50,8 @@
     "noAccount": "Enter your email and send a code anyway — after you confirm it we’ll take you to sign-up.",
     "staffHint": "Shop staff sign in on the shop sign-in page, not here.",
     "privacyLink": "Privacy notice",
-    "againTitle": "Please sign in again",
-    "againBody": "You were signed out after a period of inactivity or a sign-out everywhere — we’ll bring you back afterwards.",
+    "againTitle": "Sign in to continue",
+    "againBody": "Sign in with a code from your email and we’ll take you back to the page you opened.",
     "signedOut": "You’re signed out"
   },
   "code": {
@@ -101,7 +101,7 @@
     "badState": "You can’t apply to this shop right now — contact the shop directly.",
     "lastOwner": "There must always be at least one owner — appoint another owner first.",
     "forbidden": "You don’t have permission to do this.",
-    "stale": "The list has changed — reload the page and try again.",
+    "stale": "The list changed or has duplicate names — reload the page and try again.",
     "confirmName": "The name you typed doesn’t match the agency name."
   },
   "apply": {
