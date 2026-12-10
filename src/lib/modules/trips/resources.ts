@@ -410,6 +410,10 @@ export async function setResourceActive(ctx: TripCtx, input: unknown, opts?: Tri
     if (!r[0]) return failOf("NOT_FOUND");
     if (r[0].active === v.active) return { ok: true as const, id: v.resourceId };
     if (!v.active) {
+      // TRIPS L1.2 a2 ▸ OQ14: BOAT ที่ผูกเรือ Liveaboard ที่ยังใช้งาน (ACTIVE) ปิดใช้ไม่ได้ — เก็บเรือก่อน (อ่านเฉย ๆ · ไม่ล็อกตารางเรือ) ◂
+      const vessels = await tx.$queryRaw<{ id: string }[]>`
+        SELECT "id" FROM "Vessel" WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "resourceId" = ${v.resourceId} AND "status" = 'ACTIVE' LIMIT 1`;
+      if (vessels.length) return failOf("RESOURCE_IN_USE", "ทรัพยากรนี้ผูกกับเรือ Liveaboard ที่ยังใช้งานอยู่ — เปลี่ยนทรัพยากรของเรือหรือเก็บเรือก่อน");
       const busy = await tx.$queryRaw<{ departureId: string }[]>`
         SELECT DISTINCT u."departureId" FROM "TripResourceUse" u
         JOIN "TripDeparture" d ON d."id" = u."departureId" AND d."tenantId" = u."tenantId" AND d."unitId" = u."unitId"
