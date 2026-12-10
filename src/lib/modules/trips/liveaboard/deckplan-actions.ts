@@ -2,12 +2,12 @@
 // ─────────────────────────────────────────────────────────────
 // trips/liveaboard/deckplan-actions.ts — server action ของผังเรือ (RUN TRIPS L1.2 b1 · ใบ L1.2b-current §2 ข้อ 6 · b2 ใช้ต่อ)
 // 🔴 "use server" ⇒ ส่งออกเฉพาะ async function · requireUnit (ร้าน/ผู้ใช้/หน่วยจาก session + slug ของหน้า) — ไม่รับ tenantId/unitId/actor จากฟอร์ม
-// 🔴 ด่านชั้นแรก assertCan จากสมาชิกภาพของ session (แบบ product-actions/link-actions) · บาง ๆ: คัดเฉพาะฟิลด์ที่บริการรับ — ไม่มี now/opts จากลูกข่าย (mn-9) · idempotencyKey มาจากจอ (สร้างใหม่ทุกคำขอ) · สิทธิ์ตรวจในบริการ
+// 🔴 ด่านชั้นแรก assertCan จากสมาชิกภาพของ session (แบบ product-actions/link-actions) · บาง ๆ: คัดเฉพาะฟิลด์ที่บริการรับ · import บริการแบบสัมพัทธ์ในโมดูล (แบบ product-actions · ข้อ S-8) — ไม่มี now/opts จากลูกข่าย (mn-9) · idempotencyKey มาจากจอ (สร้างใหม่ทุกคำขอ) · สิทธิ์ตรวจในบริการ
 // ─────────────────────────────────────────────────────────────
 import { requireUnit } from "@/lib/core/context";
 import { assertCan, ForbiddenError, type MembershipCtx } from "@/lib/core/rbac";
-import { discardDraft, openDraft, previewImpact, publishVersion, repointDepartures, retireVersion, saveDraft } from "@/lib/modules/trips";
-import type { VesselFail } from "@/lib/modules/trips";
+import { applyTemplate, discardDraft, loadDeckPlanVM, openDraft, previewImpact, publishVersion, repointDepartures, retireVersion, saveDraft } from "./deckplan";
+import type { VesselFail } from "./deckplan-core";
 
 type Rec = Record<string, unknown>;
 const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -55,6 +55,18 @@ export async function saveDraftAction(unitSlug: string, input: unknown) {
   const { ctx, unitId, allowed } = await ctxOf(unitSlug, "edit");
   if (!allowed) return FORBIDDEN;
   return saveDraft(ctx, { ...pick(input, ["versionId", "expectedRevision", "idempotencyKey", "plan", "effectiveFrom", "note"]), unitId });
+}
+/** อ่านผังของเวอร์ชัน (ตัวสร้างผัง b2 อ่านซ้ำหลังบันทึก: id/กุญแจของแถวใหม่ · ข้อผิด · checklist) — { vesselId, versionId? } */
+export async function loadDeckPlanAction(unitSlug: string, input: unknown) {
+  const { ctx, unitId, allowed } = await ctxOf(unitSlug, "view");
+  if (!allowed) return FORBIDDEN;
+  return loadDeckPlanVM(ctx, { ...pick(input, ["vesselId", "versionId"]), unitId });
+}
+/** แม่แบบ 6/8/10/12 บนร่างว่าง (b2 · B5) — { versionId, expectedRevision, idempotencyKey, template, cabinTypeId? } */
+export async function applyTemplateAction(unitSlug: string, input: unknown) {
+  const { ctx, unitId, allowed } = await ctxOf(unitSlug, "edit");
+  if (!allowed) return FORBIDDEN;
+  return applyTemplate(ctx, { ...pick(input, ["versionId", "expectedRevision", "idempotencyKey", "template", "cabinTypeId"]), unitId });
 }
 /** ตัวอย่างผลกระทบ (ไม่เขียน) — { versionId, effectiveFrom } */
 export async function previewImpactAction(unitSlug: string, input: unknown) {

@@ -103,16 +103,19 @@ function RetireDialog({ unitSlug, page, ver, onClose, onDone }: { unitSlug: stri
   );
 }
 
-/** ทริปที่ตรึงไว้จากการเผยแพร่ในหน้านี้ — ย้ายทีละทริป (repointDepartures {departureIds:[id]}) */
-export function PinnedTrips({ unitSlug, page, toVersion, entries }: { unitSlug: string; page: DeckPlanPageVM; toVersion: number; entries: ImpactEntry[] }) {
+/** ทริปที่ตรึงไว้ผังเดิม (ถาวร · getVessel().pinnedDepartures) — ย้ายทีละทริปเมื่อไม่มีคนในเตียงที่เปลี่ยนแล้ว (stillImpacted=false) · ปิด = บอกเหตุผล */
+export function PinnedTrips({ unitSlug, page }: { unitSlug: string; page: DeckPlanPageVM }) {
   const t = useTranslations("trips.vessels");
   const d = useDate();
   const a = useAct();
-  const affRows = useAffRows(page.berthCodes);
   const [st, setSt] = useState<Record<string, "moved" | "IMPACT" | "INTEGRITY" | "OTHER_VESSEL">>({});
+  const entries = page.pinned;
   if (!entries.length) return null;
+  const verNo = new Map(page.versions.map((v) => [v.id, v.version]));
+  const pubs = page.versions.filter((v) => v.status === "PUBLISHED" && v.eff);
+  const targetOf = (localDate: string) => pubs.filter((v) => String(v.eff) <= localDate).sort((x, y) => String(y.eff).localeCompare(String(x.eff)))[0] ?? null;
   const move = async (id: string) => {
-    const r = await a.run(id, () => repointDeparturesAction(unitSlug, { vesselId: page.vessel.id, departureIds: [id] }));
+    const r = await a.run(id, () => repointDeparturesAction(unitSlug, { vesselId: page.vessel.id, departureIds: [id] }), { refresh: false });
     if (isFail(r)) return;
     const sk = r.skipped.find((x) => x.departureId === id);
     setSt((s) => ({ ...s, [id]: r.repointed.includes(id) ? "moved" : (sk?.reason ?? "IMPACT") }));
@@ -126,23 +129,32 @@ export function PinnedTrips({ unitSlug, page, toVersion, entries }: { unitSlug: 
       <ul className="flex flex-col">
         {entries.map((e) => {
           const s = st[e.departureId];
+          const to = targetOf(e.localDate);
+          const blocked = e.stillImpacted && s !== "moved";
+          const why = s === "IMPACT" || (blocked && e.reason !== "INTEGRITY") ? t("done.moveSkipped") : s === "INTEGRITY" || (blocked && e.reason === "INTEGRITY") ? t("done.moveIntegrity") : s === "OTHER_VESSEL" ? t("done.moveOther") : null;
           return (
-            <li key={e.departureId} data-testid="trips-deckplan-pinned-row" className="flex flex-col gap-2 border-t border-[color:var(--color-line)] px-6 py-4 lg:flex-row lg:items-center">
+            <li key={e.departureId} data-testid="trips-deckplan-pinned-row" data-dep={e.departureId} data-still={e.stillImpacted ? "1" : "0"} className="flex flex-col gap-2 border-t border-[color:var(--color-line)] px-6 py-4 lg:flex-row lg:items-center">
               <span className="flex min-w-[180px] flex-col">
                 <a href={`/app/u/${unitSlug}/trips/departures?dep=${encodeURIComponent(e.departureId)}`} className="text-sm font-bold text-[color:var(--color-ink)] hover:underline">
                   {d(e.localDate, true)}
                 </a>
               </span>
               <span className="min-w-[130px]">{s === "moved" ? <Tag tone="ink">{t("done.moved")}</Tag> : <Tag tone="ink">{t("publish.pinned")}</Tag>}</span>
-              <span className="min-w-0 flex-1 text-[13px] text-[color:var(--color-ink-soft)]">{e.reason === "INTEGRITY" ? t("publish.integrity") : affRows(e.affected).map((r) => `${r.where} · ${r.what}`).join(" · ")}</span>
+              <span className="min-w-0 flex-1 text-[13px] text-[color:var(--color-ink-soft)]">
+                {e.reason === "INTEGRITY" ? t("publish.integrity") : t("done.pinnedLine", { v: verNo.get(e.fromVersionId) ?? "—", n: e.blockedUnitCount })}
+              </span>
               {s !== "moved" ? (
                 <span className={`flex flex-col items-end gap-1 ${V_EDIT}`}>
-                  {page.canPublish ? (
-                    <button type="button" data-testid="trips-deckplan-pinned-move" className={BTN} disabled={a.busy !== null} onClick={() => void move(e.departureId)}>
-                      <Icon name="arrow" /> {t("done.move", { v: toVersion })}
+                  {page.canPublish && page.vessel.status === "ACTIVE" ? (
+                    <button type="button" data-testid="trips-deckplan-pinned-move" className={BTN} disabled={a.busy !== null || blocked} onClick={() => void move(e.departureId)}>
+                      <Icon name="arrow" /> {to ? t("done.move", { v: to.version }) : t("done.moveNew")}
                     </button>
                   ) : null}
-                  {s ? <span className="max-w-[320px] text-right text-[13px] text-[color:var(--color-danger)]">{s === "IMPACT" ? t("done.moveSkipped") : t("done.moveIntegrity")}</span> : null}
+                  {why ? (
+                    <span data-testid="trips-deckplan-pinned-why" className="max-w-[340px] text-right text-[13px] text-[color:var(--color-danger)]">
+                      {why}
+                    </span>
+                  ) : null}
                 </span>
               ) : null}
             </li>
@@ -193,7 +205,7 @@ export default function DeckPlanHistory({ unitSlug, page, onToast }: { unitSlug:
                 <span className="flex min-w-0 flex-1 flex-col gap-1">
                   {pill(v)}
                   <span className="text-[13px] text-[color:var(--color-ink-soft)]">{line(v)}</span>
-                  {v.label === "inUse" && page.canPublish ? <span className={`text-[13px] text-[color:var(--color-muted)] ${V_EDIT}`}>{t("history.retireCurrent")}</span> : null}
+                  {v.label === "inUse" && page.canPublish && page.vessel.status === "ACTIVE" ? <span className={`text-[13px] text-[color:var(--color-muted)] ${V_EDIT}`}>{t("history.retireCurrent")}</span> : null}
                 </span>
                 <span className="flex shrink-0 flex-wrap gap-2">
                   {!viewing ? (
@@ -201,7 +213,7 @@ export default function DeckPlanHistory({ unitSlug, page, onToast }: { unitSlug:
                       {t("history.view")}
                     </a>
                   ) : null}
-                  {v.status === "PUBLISHED" && page.canPublish ? (
+                  {v.status === "PUBLISHED" && page.canPublish && page.vessel.status === "ACTIVE" ? (
                     <button
                       type="button"
                       data-testid="trips-deckplan-retire"
@@ -220,6 +232,8 @@ export default function DeckPlanHistory({ unitSlug, page, onToast }: { unitSlug:
         </ul>
       </section>
 
+      <PinnedTrips unitSlug={unitSlug} page={page} />
+
       {page.vessel.stale > 0 || moved ? (
         <section data-testid="trips-deckplan-stale" className="flex min-w-0 flex-col gap-3 rounded-2xl border border-[color:var(--color-accent)] bg-[color:var(--color-accent-soft)] px-6 py-4">
           <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -234,7 +248,7 @@ export default function DeckPlanHistory({ unitSlug, page, onToast }: { unitSlug:
                 <span className="text-[13px] text-[color:var(--color-ink-soft)]">{t("history.staleBody")}</span>
               </span>
             </span>
-            {page.canPublish && page.vessel.stale > 0 ? (
+            {page.canPublish && page.vessel.stale > 0 && page.vessel.status === "ACTIVE" ? (
               <button type="button" data-testid="trips-deckplan-move-all" className={`${BTN_PRIMARY} ${V_EDIT} shrink-0`} disabled={a.busy !== null} onClick={() => void moveAll()}>
                 {a.busy ? t("common.working") : t("history.moveAll")}
               </button>

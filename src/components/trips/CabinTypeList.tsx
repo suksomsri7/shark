@@ -104,7 +104,7 @@ export default function CabinTypeList({ unitSlug, types, cards, usage, vesselFil
   };
   const actions = (x: CabinTypeDTO): ReactNode =>
     canEdit ? (
-      <span className={`flex flex-nowrap justify-end gap-2 ${V_EDIT}`}>
+      <span className={`flex flex-col items-stretch justify-end gap-2 @min-[900px]:flex-row @min-[900px]:items-center ${V_EDIT}`}>
         <a href={`${base}/cabin-types/${x.id}`} data-testid="trips-cabintype-edit" className={BTN}>
           {t("types.edit")}
         </a>
@@ -160,7 +160,7 @@ export default function CabinTypeList({ unitSlug, types, cards, usage, vesselFil
       <MobileNote what={t("mobile.types")} />
       <ErrBox fail={restoreAct.fail} />
 
-      <section className="hidden min-w-0 overflow-hidden rounded-2xl border border-[color:var(--color-line)] bg-[color:var(--color-surface)] sm:block">
+      <section className="@container hidden min-w-0 overflow-hidden rounded-2xl border border-[color:var(--color-line)] bg-[color:var(--color-surface)] sm:block">
         <div className="flex flex-wrap items-baseline justify-between gap-2 px-6 py-5">
           <h2 className={V_H2}>{t("types.tableTitle")}</h2>
           <span className="text-[13px] text-[color:var(--color-muted)]">{t("types.tableHint")}</span>
@@ -171,16 +171,16 @@ export default function CabinTypeList({ unitSlug, types, cards, usage, vesselFil
           </p>
         ) : (
           <div className="overflow-x-auto">
-            <table data-testid="trips-cabintypes-table" className="w-full min-w-[880px] border-collapse">
+            <table data-testid="trips-cabintypes-table" className="w-full border-collapse @min-[900px]:min-w-[880px]">
               <thead className="bg-[color:var(--color-surface-2)]">
                 <tr>
                   <th className={TH}>{t("types.thCode")}</th>
                   <th className={TH}>{t("types.thType")}</th>
                   <th className={TH}>{t("types.thVessel")}</th>
                   <th className={`${TH} text-right`}>{t("types.thPrice")}</th>
-                  <th className={TH}>{t("types.thPhotos")}</th>
+                  <th className={`${TH} @max-[899px]:hidden`}>{t("types.thPhotos")}</th>
                   <th className={TH}>{t("types.thPlans")}</th>
-                  <th className={TH}>{t("types.thStatus")}</th>
+                  <th className={`${TH} @max-[899px]:hidden`}>{t("types.thStatus")}</th>
                   <th className={TH} />
                 </tr>
               </thead>
@@ -200,12 +200,13 @@ export default function CabinTypeList({ unitSlug, types, cards, usage, vesselFil
                           <td className={TD}>
                             <b className={off ? "text-[color:var(--color-muted)]" : ""}>{nm(x.name, x.code)}</b>
                             <span className="block text-[13px] text-[color:var(--color-muted)]">{off ? `${t("types.ARCHIVED")} · ${d(x.updatedAt)}` : desc(x)}</span>
+                            <span className="block text-[13px] text-[color:var(--color-muted)] @min-[900px]:hidden">{t("types.photosN", { n: x.photoFileIds.length })}</span>
                           </td>
                           <td className={`${TD} ${off ? "text-[color:var(--color-muted)]" : ""}`}>{vesselName(x.vesselId)}</td>
                           <td className={`${TD} whitespace-nowrap text-right ${off ? "text-[color:var(--color-muted)]" : ""}`}>{x.basePriceMinor === null ? t("common.dash") : baht(x.basePriceMinor)}</td>
-                          <td className={`${TD} whitespace-nowrap ${off ? "text-[color:var(--color-muted)]" : ""}`}>{t("types.photosN", { n: x.photoFileIds.length })}</td>
+                          <td className={`${TD} whitespace-nowrap @max-[899px]:hidden ${off ? "text-[color:var(--color-muted)]" : ""}`}>{t("types.photosN", { n: x.photoFileIds.length })}</td>
                           <td className={`${TD} ${off ? "text-[color:var(--color-muted)]" : ""}`}>{inPlans(x.id)}</td>
-                          <td className={TD}>
+                          <td className={`${TD} @max-[899px]:hidden`}>
                             <Tag tone={off ? "muted" : "ink"}>{t(`types.${off ? "ARCHIVED" : "ACTIVE"}`)}</Tag>
                           </td>
                           <td className={`${TD} w-px whitespace-nowrap text-right`}>{actions(x)}</td>

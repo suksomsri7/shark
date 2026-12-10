@@ -2,12 +2,12 @@
 // ─────────────────────────────────────────────────────────────
 // trips/liveaboard/vessel-actions.ts — server action ของจอเรือ/ประเภทเคบิน (RUN TRIPS L1.2 b1 · ใบ L1.2b-current §2 ข้อ 6)
 // 🔴 "use server" ⇒ ส่งออกเฉพาะ async function · requireUnit (ร้าน/ผู้ใช้/หน่วยจาก session + slug ของหน้า) — ไม่รับ tenantId/unitId/actor จากฟอร์ม
-// 🔴 ด่านชั้นแรก assertCan จากสมาชิกภาพของ session (แบบ product-actions/link-actions) · บาง ๆ: คัดเฉพาะฟิลด์ที่บริการรับ (ไม่มี now/opts · mn-9) แล้วเรียก facade `@/lib/modules/trips` · สิทธิ์/การมองเห็น/สถานะตรวจในบริการทั้งหมด
+// 🔴 ด่านชั้นแรก assertCan จากสมาชิกภาพของ session (แบบ product-actions/link-actions) · บาง ๆ: คัดเฉพาะฟิลด์ที่บริการรับ (ไม่มี now/opts · mn-9) แล้วเรียกบริการแบบ import สัมพัทธ์ในโมดูล (แบบ product-actions · ข้อ S-8 ห้าม import facade ของ trips จากในโมดูลเอง) · สิทธิ์/การมองเห็น/สถานะตรวจในบริการทั้งหมด
 // ─────────────────────────────────────────────────────────────
 import { requireUnit } from "@/lib/core/context";
 import { assertCan, ForbiddenError, type MembershipCtx } from "@/lib/core/rbac";
-import { copyVessel, createCabinType, createVessel, setCabinTypeStatus, setVesselStatus, updateCabinType, updateVessel } from "@/lib/modules/trips";
-import type { VesselFail } from "@/lib/modules/trips";
+import { copyVessel, createCabinType, createVessel, setCabinTypeStatus, setVesselStatus, updateCabinType, updateVessel } from "./vessel";
+import type { VesselFail } from "./deckplan-core";
 
 type Rec = Record<string, unknown>;
 const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && !Array.isArray(v);

@@ -3,17 +3,31 @@
 //   หัว: เส้นทาง · สลับเวอร์ชัน (ใช้อยู่ / รอเริ่ม / ร่าง) · คัดลอกเป็นเรือลำใหม่ · เผยแพร่ (ร่าง + สิทธิ์เผยแพร่) / เปิดร่างใหม่ (ไม่มีร่าง + สิทธิ์แก้)
 //   สถานะ: ดูได้อย่างเดียว (ไม่มีสิทธิ์) · แก้ได้แต่เผยแพร่ไม่ได้ · กำลังดูเวอร์ชันที่เผยแพร่ (ล็อก → ไปที่ร่าง) · เรือถูกเก็บ (นำกลับ/ทิ้งร่าง) · เผยแพร่สำเร็จ (แถบผล + ทำต่อ + toast)
 //   ทุกปุ่มตามสิทธิ์จาก VM (canEdit/canPublish ของ loadDeckPlanVM) · 390 = ดูอย่างเดียว (รายการเคบิน + ประวัติ)
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { discardDraftAction, openDraftAction } from "@/lib/modules/trips/liveaboard/deckplan-actions";
 import { setVesselStatusAction } from "@/lib/modules/trips/liveaboard/vessel-actions";
+import DeckPlanBuilder, { type BuilderCtl, type BuilderMode, type SaveState } from "./DeckPlanBuilder";
 import DeckPlanCabinList from "./DeckPlanCabinList";
-import DeckPlanHistory, { PinnedTrips } from "./DeckPlanHistory";
+import DeckPlanHistory from "./DeckPlanHistory";
 import DeckPlanPublish, { type PublishedInfo } from "./DeckPlanPublish";
-import { useVerLabel, type DeckPlanPageVM } from "./DeckPlanParts";
+import { useVerLabel, type DeckPlanPageVM, type DeckPlanVM } from "./DeckPlanParts";
 import VesselCopyDialog from "./VesselCopyDialog";
 import { Toast } from "./VesselList";
-import { BTN, BTN_DANGER, BTN_PRIMARY, Crumbs, ErrBox, Icon, MobileNote, Note, V_EDIT, V_H1, isFail, useAct, useDate, useName } from "./VesselParts";
+import { BTN, BTN_DANGER, BTN_PRIMARY, Crumbs, ErrBox, Icon, MobileNote, Note, V_EDIT, V_H1, V_MOBILE, isFail, useAct, useDate, useName } from "./VesselParts";
+
+/** สถานะบันทึกร่างอัตโนมัติ (ข้างปุ่มเผยแพร่ · ภาพ 09 "บันทึกร่างอัตโนมัติ 22:41") */
+function SaveLine({ s }: { s: SaveState }) {
+  const t = useTranslations("trips.vessels.builder");
+  if (s.kind === "idle") return null;
+  const hm = s.at ? new Date(s.at).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit", hour12: false }) : "";
+  const red = s.kind === "blocked" || s.kind === "failed" || s.kind === "stale" || s.kind === "stopped";
+  return (
+    <span data-testid="trips-builder-save-state" data-state={s.kind} role="status" className={`text-[13px] ${red ? "font-bold text-[color:var(--color-danger)]" : "text-[color:var(--color-muted)]"}`}>
+      {s.kind === "saved" ? (hm ? t("st.saved", { at: hm }) : t("st.savedNoTime")) : t(`st.${s.kind}`)}
+    </span>
+  );
+}
 
 export default function DeckPlanScreen({ unitSlug, page }: { unitSlug: string; page: DeckPlanPageVM }) {
   const t = useTranslations("trips.vessels");
@@ -37,6 +51,32 @@ export default function DeckPlanScreen({ unitSlug, page }: { unitSlug: string; p
   const [toast, setToast] = useState<{ msg: string; extra?: string } | null>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const isDraftView = viewing?.label === "draft";
+  // b2: ตัวสร้างผัง (≥ 641) — แก้ได้เมื่อเป็นร่าง + สิทธิ์แก้ + เรือใช้งาน · ผังล่าสุดหลังบันทึกอัตโนมัติ (liveVm) ใช้กับกล่องเผยแพร่/รายการมือถือ
+  const editable = isDraftView && canEdit && !archived;
+  const [mode, setMode] = useState<BuilderMode>("draw");
+  // ผังล่าสุดผูกกับ VM ของหน้า (เปลี่ยนเวอร์ชัน/โหลดใหม่ ⇒ ใช้ VM ใหม่ของหน้า ไม่ค้างของเดิม)
+  const vmNow = useRef(vm);
+  useEffect(() => {
+    vmNow.current = vm;
+  }, [vm]);
+  const [live, setLive] = useState<{ src: DeckPlanVM; vm: DeckPlanVM }>({ src: vm, vm });
+  const liveVm = live.src === vm ? live.vm : vm;
+  const [save, setSave] = useState<SaveState>({ kind: "idle" });
+  const [opening, setOpening] = useState(false);
+  const ctl = useRef<BuilderCtl | null>(null);
+  const onLive = useCallback((x: DeckPlanVM) => setLive({ src: vmNow.current, vm: x }), []);
+  const onStatus = useCallback((x: SaveState) => setSave(x), []);
+  const livePage: DeckPlanPageVM = { ...page, vm: liveVm };
+  const openPublish = async () => {
+    setOpening(true);
+    try {
+      const okSaved = ctl.current ? await ctl.current.flush() : true;
+      if (okSaved) setPublishing(true);
+    } finally {
+      setOpening(false);
+    }
+  };
+  const halted = save.kind === "stale" || save.kind === "stopped";
   const card = { id: v.id, code: v.code, name: v.name, status: v.status, maxGuests: v.maxGuests, licenceCapacity: v.licenceCapacity, grossTonnage: null, lengthM: null, homePort: null, photos: v.photos, updatedAt: v.updatedAt, resourceId: v.resourceId, stale: v.stale, versions: page.versions };
 
   const openDraft = async () => {
@@ -48,7 +88,8 @@ export default function DeckPlanScreen({ unitSlug, page }: { unitSlug: string; p
   };
   const discard = async () => {
     if (!draft) return;
-    const r = await a.run("discard", () => discardDraftAction(unitSlug, { versionId: draft.id, expectedRevision: draft.revision }), { refresh: false });
+    ctl.current?.stop();
+    const r = await a.run("discard", () => discardDraftAction(unitSlug, { versionId: draft.id, expectedRevision: ctl.current?.revision() ?? draft.revision }), { refresh: false });
     if (!isFail(r)) {
       setConfirmDiscard(false);
       setToast({ msg: t("plan.discarded", { v: draft.version }) });
@@ -58,11 +99,15 @@ export default function DeckPlanScreen({ unitSlug, page }: { unitSlug: string; p
 
   const headRight = archived ? null : isDraftView && draft ? (
     canPublish ? (
-      <button type="button" data-testid="trips-deckplan-publish" className={`${BTN_PRIMARY} ${V_EDIT} min-h-12 px-5`} onClick={() => setPublishing(true)}>
-        {t("plan.publish", { v: draft.version })}
-      </button>
+      <span className={`flex items-center gap-3 ${V_EDIT}`}>
+        <SaveLine s={save} />
+        <button type="button" data-testid="trips-deckplan-publish" className={`${BTN_PRIMARY} min-h-12 px-5`} disabled={opening || halted} onClick={() => void openPublish()}>
+          {opening ? t("builder.saving") : t("plan.publish", { v: draft.version })}
+        </button>
+      </span>
     ) : canEdit ? (
       <span className={`flex flex-col items-end gap-1 ${V_EDIT}`}>
+        <SaveLine s={save} />
         <button type="button" disabled className={`${BTN_PRIMARY} min-h-12 px-5`}>
           {t("plan.publish", { v: draft.version })}
         </button>
@@ -91,7 +136,7 @@ export default function DeckPlanScreen({ unitSlug, page }: { unitSlug: string; p
             <h1 className={V_H1}>{t("plan.title")}</h1>
           </div>
           {segs.length ? (
-            <nav aria-label={t("plan.verAria")} className="inline-flex max-w-full flex-wrap items-center gap-0.5 self-start rounded-xl border border-[color:var(--color-line)] bg-[color:var(--color-surface-2)] p-1 md:self-auto">
+            <nav aria-label={t("plan.verAria")} className="inline-flex max-w-full shrink-0 items-center whitespace-nowrap max-md:flex-wrap gap-0.5 self-start rounded-xl border border-[color:var(--color-line)] bg-[color:var(--color-surface-2)] p-1 md:self-auto">
               {segs.map((x) => {
                 const on = x.id === viewing?.id;
                 return (
@@ -110,6 +155,22 @@ export default function DeckPlanScreen({ unitSlug, page }: { unitSlug: string; p
           ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-3">
+          {vm.version ? (
+            <nav aria-label={t("builder.modeAria")} className={`inline-flex items-center gap-0.5 rounded-xl border border-[color:var(--color-line)] bg-[color:var(--color-surface-2)] p-1 ${V_EDIT}`}>
+              {(["draw", "list"] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  data-testid={`trips-builder-mode-${m}`}
+                  aria-pressed={mode === m}
+                  onClick={() => setMode(m)}
+                  className={mode === m ? "inline-flex min-h-10 items-center whitespace-nowrap rounded-lg bg-[color:var(--color-surface)] px-4 text-sm font-bold text-[color:var(--color-ink)] shadow-[0_0_0_1px_var(--color-line)]" : "inline-flex min-h-10 items-center whitespace-nowrap rounded-lg px-4 text-sm text-[color:var(--color-ink-soft)] hover:text-[color:var(--color-ink)]"}
+                >
+                  {t(`builder.mode.${m}`)}
+                </button>
+              ))}
+            </nav>
+          ) : null}
           {canEdit && !archived ? (
             <button type="button" data-testid="trips-deckplan-copy" className={`${BTN} ${V_EDIT}`} onClick={() => setCopying(true)}>
               <Icon name="copy" /> {t("plan.copy")}
@@ -192,7 +253,6 @@ export default function DeckPlanScreen({ unitSlug, page }: { unitSlug: string; p
               <Icon name="lock" /> {t("done.nextLocked", { v: done.version })}
             </p>
           </section>
-          <PinnedTrips unitSlug={unitSlug} page={page} toVersion={done.version} entries={done.pinned} />
         </>
       ) : null}
 
@@ -205,15 +265,46 @@ export default function DeckPlanScreen({ unitSlug, page }: { unitSlug: string; p
           {draft ? t("plan.viewingBody", { d: draft.version }) : t("plan.viewingBodyNoDraft")}
         </Note>
       ) : null}
-      {isDraftView && vm.version ? <p className="text-[13px] text-[color:var(--color-muted)]">{vm.version.effectiveFrom ? t("plan.draftMeta", { date: d(vm.version.effectiveFrom) }) : t("plan.draftMetaNoDate")}</p> : null}
+      {isDraftView && liveVm.version && !archived ? (
+        <div data-testid="trips-deckplan-draft-meta">
+          <Note
+            tone="blue"
+            icon="cal"
+            title={liveVm.version.effectiveFrom ? t("builder.effTitle", { v: liveVm.version.version, date: d(liveVm.version.effectiveFrom) }) : t("builder.effNone", { v: liveVm.version.version })}
+            action={
+              canPublish ? (
+                <button type="button" data-testid="trips-builder-change-eff" className={`${BTN} ${V_EDIT}`} disabled={opening || halted} onClick={() => void openPublish()}>
+                  {liveVm.version.effectiveFrom ? t("builder.effChange") : t("builder.effSet")}
+                </button>
+              ) : undefined
+            }
+          >
+            {t("builder.effBody")}
+          </Note>
+        </div>
+      ) : null}
 
-      <DeckPlanCabinList vm={vm} />
+      <div className={V_MOBILE}>
+        <DeckPlanCabinList vm={liveVm} />
+      </div>
+      <div className={V_EDIT}>
+        <DeckPlanBuilder key={vm.version?.id ?? "none"} unitSlug={unitSlug} page={page} editable={editable} mode={mode} ctl={ctl} onLive={onLive} onStatus={onStatus} onPublish={() => void openPublish()}
+          toolbarRight={
+            editable && draft ? (
+              <button type="button" data-testid="trips-deckplan-discard" className="inline-flex min-h-10 items-center rounded-lg border border-[color:var(--color-danger)] px-3 text-[13px] text-[color:var(--color-danger)]" disabled={a.busy !== null} onClick={() => setConfirmDiscard(true)}>
+                {t("builder.discard")}
+              </button>
+            ) : null
+          }
+        />
+      </div>
       <DeckPlanHistory unitSlug={unitSlug} page={page} onToast={(m) => setToast({ msg: m })} />
 
       {publishing && vm.version ? (
         <DeckPlanPublish
           unitSlug={unitSlug}
-          page={page}
+          page={livePage}
+          onRevision={(r) => ctl.current?.setRevision(r)}
           onClose={() => setPublishing(false)}
           onPublished={(x) => {
             setPublishing(false);

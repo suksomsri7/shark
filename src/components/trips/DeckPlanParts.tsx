@@ -2,7 +2,7 @@
 // TRIPS L1.2 b1 ▸ ชิ้นส่วนร่วมของผังเรือ (ใช้ต่อใน b2 ตัวสร้างผัง) — รูป VM ของหน้า · ผังส่งให้ saveDraft จาก VM (แถวเดิมถือ id + กุญแจ · OC-2) · ป้ายเวอร์ชัน · รหัสเตียงตามกุญแจ
 //   🔴 pure/แสดงผลเท่านั้น · ไม่คิดกติกาผัง (validatePlan อยู่ที่บริการ) · b2: แก้แถวใน VM แล้วส่ง planPayloadOf(vm ที่แก้) + แถวใหม่ (tempId) ผ่าน saveDraftAction
 import { useTranslations } from "next-intl";
-import type { DeckPlanVM } from "@/lib/modules/trips";
+import type { DeckPlanVM, PinnedDepartureDTO } from "@/lib/modules/trips";
 import type { VerLabel, VerVM } from "@/app/app/u/[unitSlug]/trips/products/vessels/_vm";
 
 export type { DeckPlanVM, VerVM, VerLabel };
@@ -13,6 +13,8 @@ export type DeckPlanPageVM = {
   vessel: { id: string; code: string; name: unknown; status: string; updatedAt: string; maxGuests: number; licenceCapacity: number | null; photos: number; resourceId: string | null; stale: number };
   /** berthKey → "C8 เตียง 1" ของทุกเวอร์ชันที่เผยแพร่ (ใช้แสดงเตียงที่กระทบในกล่องเผยแพร่/เลิกใช้) */
   berthCodes: Record<string, { cabin: string; berth: string }>;
+  /** ทริปที่ตรึงไว้ผังเดิม (getVessel · ถาวร) */
+  pinned: PinnedDepartureDTO[];
   today: string;
   canEdit: boolean;
   canPublish: boolean;

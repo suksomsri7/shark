@@ -11,7 +11,13 @@ import { BTN, BTN_PRIMARY, ErrBox, FieldErr, FieldLabel, Icon, Tag, VDialog, isF
 
 type Rec = Record<string, unknown>;
 export type ImpactAff = { berthKey: string; cabinCode: string; status: string; kind: string; changed: string[]; bookingNo?: string; bookingId?: string };
-export type ImpactEntry = { departureId: string; localDate: string; fromVersionId: string | null; action: string; reason: string | null; affected: ImpactAff[] };
+export type ImpactEntry = { departureId: string; localDate: string; fromVersionId: string | null; action: string; reason: string | null; affected: ImpactAff[]; willBlock: { cabinCode: string; berthCode: string }[] };
+/** เตียงที่จะปิดขายถ้าตรึง (willBlock ของ previewImpact) → "C3 เตียง 1–2 · C5 เตียง 1" */
+export function blockText(wb: ImpactEntry["willBlock"], berthRow: (cabin: string, codes: string) => string): string {
+  const by = new Map<string, string[]>();
+  for (const x of wb) by.set(x.cabinCode, [...(by.get(x.cabinCode) ?? []), x.berthCode]);
+  return [...by].map(([c, bs]) => berthRow(c, codeRange(bs))).join(" · ");
+}
 export type ImpactView = { before: { departures: number; bookings: number }; after: { departures: number; bookings: number }; entries: ImpactEntry[]; tooMany: number | null; warnings: Rec[]; token: string | null };
 const num = (v: unknown) => (typeof v === "number" ? v : Number(v ?? 0) || 0);
 const arr = (v: unknown): Rec[] => (Array.isArray(v) ? v.filter(isRec) : []);
@@ -37,6 +43,7 @@ export function impactOf(report: unknown, token: string | null): ImpactView {
         ...(typeof x.bookingNo === "string" ? { bookingNo: x.bookingNo } : {}),
         ...(typeof x.bookingId === "string" ? { bookingId: x.bookingId } : {}),
       })),
+      willBlock: arr(e.willBlock).map((w) => ({ cabinCode: String(w.cabinCode ?? ""), berthCode: String(w.berthCode ?? "") })),
     })),
     tooMany: tm ? num(tm.total) : null,
     warnings,
@@ -67,7 +74,7 @@ export function useAffRows(berthCodes: DeckPlanPageVM["berthCodes"], ctx: "publi
 
 export type PublishedInfo = { version: number; eff: string; moved: number; pinned: ImpactEntry[]; newVersionId: string };
 
-export default function DeckPlanPublish({ unitSlug, page, onClose, onPublished }: { unitSlug: string; page: DeckPlanPageVM; onClose: () => void; onPublished: (x: PublishedInfo) => void }) {
+export default function DeckPlanPublish({ unitSlug, page, onClose, onPublished, onRevision }: { unitSlug: string; page: DeckPlanPageVM; onClose: () => void; onPublished: (x: PublishedInfo) => void; onRevision?: (r: number) => void }) {
   const t = useTranslations("trips.vessels");
   const nm = useName();
   const d = useDate();
@@ -140,6 +147,7 @@ export default function DeckPlanPublish({ unitSlug, page, onClose, onPublished }
       if (isFail(s)) return;
       rev = s.revision;
       setRevision(rev);
+      onRevision?.(rev); // b2: ตัวสร้างผังใช้ revision ใหม่ต่อ (ไม่ STALE ตัวเองเมื่อปิดกล่อง)
     }
     const pinList = need.filter((e) => pins.has(e.departureId)).map((e) => ({ departureId: e.departureId }));
     const r = await a.run(
@@ -193,11 +201,32 @@ export default function DeckPlanPublish({ unitSlug, page, onClose, onPublished }
       <div className="grid min-w-0 gap-4 sm:grid-cols-2">
         <div>
           <FieldLabel label={t("publish.eff")} htmlFor="dp-eff" />
-          <span className={`flex min-h-12 items-center gap-2 rounded-xl border px-4 ${effErr ? "border-[1.5px] border-[color:var(--color-danger)]" : "border-[color:var(--color-line)]"}`}>
+          {/* b2 เก็บตก: แสดงวันแบบไทยเต็มในช่อง (ไม่ใช่ 05/01/2027 ของเบราว์เซอร์) · ช่อง date จริงซ้อนโปร่งใสทั้งกล่อง (คลิก = เปิดปฏิทิน · พิมพ์ได้) */}
+          <span className={`relative flex min-h-12 items-center gap-2.5 rounded-xl border px-4 focus-within:outline focus-within:outline-2 focus-within:outline-[color:var(--color-accent)] ${effErr ? "border-[1.5px] border-[color:var(--color-danger)]" : "border-[color:var(--color-line)]"}`}>
             <Icon name="cal" />
-            <input id="dp-eff" data-testid="trips-deckplan-publish-eff" type="date" min={page.today} value={eff} onChange={(e) => setEff(e.target.value)} className="min-w-0 flex-1 bg-transparent py-2 text-sm text-[color:var(--color-ink)] outline-none" />
+            <span data-testid="trips-deckplan-publish-eff-text" className={`min-w-0 flex-1 truncate text-sm ${eff ? "font-bold text-[color:var(--color-ink)]" : "text-[color:var(--color-muted)]"}`}>
+              {eff && /^\d{4}-\d{2}-\d{2}$/.test(eff) ? d(eff, true) : t("publish.effPick")}
+            </span>
+            <span aria-hidden="true" className="shrink-0 text-[13px] text-[color:var(--color-accent)]">
+              {t("publish.effChange")}
+            </span>
+            <input
+              id="dp-eff"
+              data-testid="trips-deckplan-publish-eff"
+              type="date"
+              min={page.today}
+              value={eff}
+              onChange={(e) => setEff(e.target.value)}
+              onClick={(e) => {
+                try {
+                  e.currentTarget.showPicker?.();
+                } catch {
+                  /* บางเบราว์เซอร์ไม่ให้เปิดเอง */
+                }
+              }}
+              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+            />
           </span>
-          {eff && !effErr ? <span className="mt-1 block text-[13px] font-bold text-[color:var(--color-ink)]">{d(eff, true)}</span> : null}
           <FieldErr testid="trips-deckplan-publish-eff-error" text={effErr} />
           <p className="mt-1 text-[13px] text-[color:var(--color-muted)]">{firstVer ? t("publish.effHintFirst", { today: d(page.today) }) : t("publish.effHint", { today: d(page.today), v: latest!.version, date: d(latest!.eff) })}</p>
         </div>
@@ -299,6 +328,15 @@ export default function DeckPlanPublish({ unitSlug, page, onClose, onPublished }
                         <span className="flex flex-col gap-0.5">
                           <b className="text-sm text-[color:var(--color-ink)]">{t("publish.pinLabel", { v: fv ?? t("publish.oldVer") })}</b>
                           <span className="text-[13px] text-[color:var(--color-ink-soft)]">{integrity ? t("publish.integrityBody") : t("publish.pinBody", { v: fv ?? t("publish.oldVer") })}</span>
+                          {e.willBlock.length ? (
+                            <span data-testid="trips-deckplan-willblock" className="text-[13px] font-bold text-[color:var(--color-ink)]">
+                              {t("publish.willBlock", { list: blockText(e.willBlock, (cabin, codes) => t("publish.berthRow", { cabin, codes })) })}
+                            </span>
+                          ) : !integrity ? (
+                            <span data-testid="trips-deckplan-willblock" className="text-[13px] text-[color:var(--color-muted)]">
+                              {t("publish.willBlockNone")}
+                            </span>
+                          ) : null}
                         </span>
                       </label>
                     </div>

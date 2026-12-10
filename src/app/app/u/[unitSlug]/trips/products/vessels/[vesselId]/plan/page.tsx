@@ -39,6 +39,7 @@ export default async function TripsDeckPlanPage({ params, searchParams }: { para
     versions,
     vessel: { id: g.id, code: g.code, name: g.name, status: g.status, updatedAt: g.updatedAt, maxGuests: g.maxGuests, licenceCapacity: g.licenceCapacity, photos: g.photoFileIds.length, resourceId: g.resourceId, stale: Number(g.staleDepartureCount ?? 0) },
     berthCodes,
+    pinned: g.pinnedDepartures,
     today: p.today,
     canEdit: vm.canEdit,
     canPublish: vm.canPublish,

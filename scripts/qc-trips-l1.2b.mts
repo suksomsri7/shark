@@ -1,15 +1,16 @@
-// QC — TRIPS L1.2 รอบ b ส่วน b1 · จอเรือ · ประเภทเคบิน · กล่องเผยแพร่ · ประวัติเวอร์ชัน (ภาพ 09b · ใบ ledger/trips-briefs/L1.2b-current.md) — ชุดสั้นของผู้สร้าง (ระดับเบา · ≤ 25 ข้อ)
+// QC — TRIPS L1.2 รอบ b (b1 จอเรือ · ประเภทเคบิน · กล่องเผยแพร่ · ประวัติเวอร์ชัน + b2 ตัวสร้างผัง) (ภาพ 09 · 09b · ใบ ledger/trips-briefs/L1.2b-current.md) — ชุดสั้นของผู้สร้าง (ระดับเบา · ≤ 30 ข้อ)
 // กลุ่ม: P ซอร์ส/บริสุทธิ์ · S ตัวประกอบ VM + บริการ (ฐาน QC · ร้านชั่วคราว) · B เซิร์ฟเวอร์จริง (--base) บนหน้าเว็บจริง
 // 🔴 ร้านชั่วคราว slug `trips-l12b-*` ลบใน finally (รวมกรณีล้มกลางทาง) + กวาดค้างตอนเริ่ม · ไม่แตะร้าน seed · ไม่ยิงเครือข่ายออก
 // 🔴 ฟิกซ์เจอร์ SQL ตรง (ประกาศ): ร้าน/หน่วย/ผู้ใช้/สมาชิกภาพ/Session · ทริป + แถวเตียง (unitsForVersion ของบริการ) + การจอง/ถือ/โควตา (แบบชุด a2) — เรือ/ประเภท/ผังทำผ่านบริการทั้งหมด
-// --shots <dir>: ถ่ายภาพจริงทุกฉากของ b1 (390/1024/1440 · ไทย + อังกฤษบางฉาก) ก่อนข้อ B ที่แก้ข้อมูล
+// --shots <dir>: ถ่ายภาพจริงทุกฉากของ b1 + b2 (390/1024/1440 · ไทย + อังกฤษบางฉาก) ก่อนข้อ B ที่แก้ข้อมูล
+// b2: ข้อ P-5 (ผังฝั่งเครื่อง) · B-11…B-17 (ลากเคบิน → บันทึกอัตโนมัติ → โหลดใหม่ · STALE สองแท็บ · แม่แบบ · ข้อผิดตรวจผัง · undo/redo · โหมดรายการ/อ่านอย่างเดียว · เก็บตก b1)
+// LEAN §2: ไม่มีข้อตรวจขอบเขตไฟล์ฝังในชุด (P-3 เดิมลบแล้ว · ผู้คุมตรวจขอบเขตเอง)
 // รัน: bash scripts/iso.sh bash scripts/qc-trips.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-trips-l1.2b.mts [--base http://127.0.0.1:3242] [--shots <dir>]
 import { readFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash, randomBytes } from "node:crypto";
 import { createRequire } from "node:module";
-import { execFileSync } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
 import { AsyncLocalStorage } from "node:async_hooks";
 import pg from "pg";
@@ -74,7 +75,7 @@ await st("P-1", "i18n: trips.vessels ไทย/อังกฤษคีย์ต
   ok(!/PUBLISHED|DRAFT|RETIRED/.test(thText), "ข้อความไทยมีคำ PUBLISHED/DRAFT/RETIRED");
   ok(/เกิน 300/.test(String(R(th.publish).tooMany)) && /เตียงที่เปลี่ยนของทริปนี้จะถูกปิดขายจนกว่าจะย้ายทริป/.test(String(R(th.publish).pinBody)) && /ข้อมูลทริปนี้ไม่ตรงกับผัง — ติดต่อผู้ดูแล/.test(String(R(th.publish).integrity)), "ถ้อยคำตามมติข้อ 2–3");
 });
-await st("P-2", "server action: \"use server\" · ส่งออกเฉพาะ async function · ทุกตัวผ่าน requireUnit + assertCan ชั้นแรก (ctxOf · แก้ = trips.vessel.edit · เผยแพร่/ย้าย/เลิกใช้ = trips.vessel.publish) และใส่ unitId ของหน้า · ไม่รับ now/opts/tenantId/actorUserId/unitId จากลูกข่าย (mn-9) · เรียก facade @/lib/modules/trips", () => {
+await st("P-2", "server action: \"use server\" · ส่งออกเฉพาะ async function · ทุกตัวผ่าน requireUnit + assertCan ชั้นแรก (ctxOf · แก้ = trips.vessel.edit · เผยแพร่/ย้าย/เลิกใช้ = trips.vessel.publish) และใส่ unitId ของหน้า · ไม่รับ now/opts/tenantId/actorUserId/unitId จากลูกข่าย (mn-9) · import บริการแบบสัมพัทธ์ (ไม่ผ่าน facade · S-8)", () => {
   for (const f of [FILES.va, FILES.da]) {
     const s = read(f);
     ok(/^"use server";/.test(s), `${f} ไม่มี use server`);
@@ -87,16 +88,9 @@ await st("P-2", "server action: \"use server\" · ส่งออกเฉพา
     eq((s.match(/, unitId \}\);/g) ?? []).length, n, `${f} ทุกตัวใส่ unitId ของหน้า (ทับท้าย)`);
     const picked = [...s.matchAll(/pick\(input, \[([^\]]*)\]/g)].map((m) => m[1]).join(",") + [...s.matchAll(/const \w+_FIELDS = \[([^\]]*)\]/g)].map((m) => m[1]).join(",");
     ok(!/"(now|opts|tenantId|actorUserId|unitId)"/.test(picked), `${f} รับคีย์ต้องห้าม: ${picked}`);
-    ok(/from "@\/lib\/modules\/trips";/.test(s) && !/liveaboard\/(vessel|deckplan)"/.test(s), `${f} ไม่ได้เรียกผ่าน facade`);
+    // b2 เก็บตก (6): ไฟล์ในโมดูล trips import บริการแบบสัมพัทธ์ (แบบ product-actions) — ห้าม "@/lib/modules/trips" (ข้อ S-8 ของ t0.1 / G-1 ของ a1.1)
+    ok(/from "\.\/(vessel|deckplan)";/.test(s) && !/@\/lib\/modules\/trips["/]/.test(s), `${f} ต้อง import บริการแบบสัมพัทธ์ ไม่ผ่าน facade`);
   }
-});
-await st("P-3", "ไม่แตะไฟล์ต้องห้าม (บริการ vessel/deckplan/deckplan-core/plan-core · prisma · src/lib/core · proxy · next.config · package.json · .env) และไฟล์ที่แตะอยู่ในรายการของใบ §3", () => {
-  const base = execFileSync("git", ["merge-base", "HEAD", "e688d4c40"], { cwd: ROOT }).toString().trim();
-  const changed = [...new Set([...execFileSync("git", ["diff", "--name-only", base], { cwd: ROOT }).toString().split("\n"), ...execFileSync("git", ["ls-files", "--others", "--exclude-standard"], { cwd: ROOT }).toString().split("\n")].filter(Boolean))];
-  const bad = changed.filter((f) => /liveaboard\/(vessel|deckplan|deckplan-core|plan-core)\.ts$|^prisma\/|^src\/lib\/core\/|^src\/proxy\.ts$|^next\.config\.ts$|^package\.json$|^\.env/.test(f));
-  eq(bad, [], "ไฟล์ต้องห้ามที่ถูกแตะ");
-  const allowed = (f: string) => /^src\/app\/app\/u\/\[unitSlug\]\/trips\/products\/vessels\//.test(f) || /^src\/components\/trips\/(Vessel|DeckPlan|CabinType)[A-Za-z]*\.tsx$/.test(f) || /^src\/components\/trips\/(ProductsScreen[A-Za-z]*|TripsNav)\.tsx$/.test(f) || f === FILES.va || f === FILES.da || /^src\/messages\/(th|en)\/trips\.json$/.test(f) || f === "scripts/qc-trips-l1.2b.mts" || /^ledger\/wo-notes\/trips-L1\.2b\.md$/.test(f) || /^scratchpad\//.test(f);
-  eq(changed.filter((f) => !allowed(f)), [], "ไฟล์นอกรายการของใบ");
 });
 const DPP = (await import("@/components/trips/DeckPlanParts")) as unknown as Rec;
 const DPUB = (await import("@/components/trips/DeckPlanPublish")) as unknown as Rec;
@@ -110,6 +104,32 @@ await st("P-4", "บริสุทธิ์: ป้ายเวอร์ชั�
   eq([R(im.before).bookings, A(im.entries).length, R(A(im.entries)[0]).action, A(R(A(im.entries)[0]).affected)[0]?.bookingNo, im.tooMany, im.token], [41, 1, "PIN", "TR-1", 348, "tok"], "รายงาน");
   const cr = DPP.codeRange as AnyFn;
   eq([cr(["1", "2"]), cr(["2", "1", "3"]), cr(["1", "3"]), cr(["1"])], ["1–2", "1–3", "1 3", "1"], "ช่วงรหัส");
+});
+
+const DOC = (await import("@/components/trips/DeckPlanDoc")) as unknown as Rec;
+await st("P-5", "ผังฝั่งเครื่อง (b2): VM → เอกสาร → อินพุต saveDraft (แถวเดิม id+กุญแจ · แถวใหม่ tempId ไม่มีกุญแจ · ลำดับ GRID ตามตำแหน่ง) · จับคู่แถวใหม่หลังบันทึก (ดาดฟ้า/รหัสเคบิน/รหัสเตียง) · วางทับ/นอกตาราง = ไม่ได้ · รหัสซ้ำ = ไม่ยิงคำขอ", () => {
+  const vm = {
+    decks: [{ id: "d1", name: { th: "หลัก", en: "Main" }, sortOrder: 0, canvas: { mode: "GRID", cols: 4, rows: 1 }, areas: [], backgroundFileId: null }],
+    cabins: [{ id: "c1", deckId: "d1", cabinKey: "k1", code: "C1", cabinTypeId: "t", bedType: "TWIN", sellPerBerth: false, sortOrder: 0, layout: { x: 2, y: 0, w: 2, h: 1 } }],
+    berths: [{ id: "b1", cabinId: "c1", berthKey: "bk1", sortKey: "000|0000|00", code: "1", sortOrder: 0, bedKind: "SINGLE", sellable: true }],
+  };
+  const doc0 = R((DOC.docOf as AnyFn)(vm));
+  const add = R((DOC.addCabin as AnyFn)(doc0, "d1", "t"));
+  const doc1 = R(add.doc);
+  const nc = A(doc1.cabins).find((c) => c.ref === add.ref)!;
+  eq([nc.code, R(nc.layout).x, R(nc.layout).y, A(doc1.berths).filter((b) => b.cabin === add.ref).length], ["C2", 0, 0, 2], "เคบินใหม่ในช่องว่างแรก");
+  const pl = R((DOC.payloadOf as AnyFn)(doc1));
+  const pc = A(pl.cabins);
+  eq(pc.map((c) => [c.code, c.sortOrder, "id" in c, "cabinKey" in c, "tempId" in c]), [["C2", 0, false, false, true], ["C1", 1, true, true, false]], "อินพุต saveDraft");
+  ok(A(pl.berths).filter((b) => "tempId" in b).every((b) => !("berthKey" in b) && !("sortKey" in b)), "เตียงใหม่ต้องไม่มีกุญแจ");
+  const after = { ...vm, cabins: [...vm.cabins, { id: "c2", deckId: "d1", cabinKey: "k2", code: "C2", cabinTypeId: "t", bedType: "TWIN_OR_DOUBLE", sellPerBerth: false, sortOrder: 0, layout: { x: 0, y: 0, w: 2, h: 1 } }], berths: [...vm.berths, { id: "b2", cabinId: "c2", berthKey: "bk2", sortKey: "s", code: "1", sortOrder: 0, bedKind: "SINGLE", sellable: true }, { id: "b3", cabinId: "c2", berthKey: "bk3", sortKey: "s", code: "2", sortOrder: 1, bedKind: "SINGLE", sellable: true }] };
+  const m = (DOC.refMapOf as AnyFn)(doc1, after) as Map<string, Rec>;
+  const mapped = R((DOC.applyRefMap as AnyFn)(doc1, m));
+  eq([A(mapped.cabins).map((c) => [c.ref, c.cabinKey]).sort(), A(mapped.berths).map((b) => b.berthKey).sort()], [[["c1", "k1"], ["c2", "k2"]], ["bk1", "bk2", "bk3"]], "จับคู่แถวใหม่");
+  const fitsF = DOC.fits as AnyFn;
+  eq([fitsF(mapped, "d1", { x: 1, y: 0, w: 2, h: 1 }, "c1"), fitsF(mapped, "d1", { x: 3, y: 0, w: 2, h: 1 }, "c1"), fitsF(mapped, "d1", { x: 0, y: 1, w: 2, h: 1 }, "c1")], [false, false, true], "วางทับ/นอกตาราง/แถวถัดไป");
+  const dup = R((DOC.patchCabin as AnyFn)(mapped, "c2", { code: "C1" }));
+  eq(A((DOC.localBlocks as AnyFn)(dup)).map((b) => [b.kind, b.code]), [["codeDup", "C1"]], "รหัสซ้ำ");
 });
 
 // ═══════════════ ฟิกซ์เจอร์ ═══════════════
@@ -350,6 +370,20 @@ try {
     eq(rs.map((r) => r.code), ["FORBIDDEN", "FORBIDDEN", "FORBIDDEN", "FORBIDDEN"], "ผลผู้ดู");
   });
 
+  // ── b2: เรือสำหรับตัวสร้างผัง (ไม่ปนกับฉาก/ข้อ b1) — ทุกลำแม่แบบ 8 เคบิน (STD) เผยแพร่ v1 + ร่าง v2 (คัดลอก) · NW = เรือใหม่ผังว่าง ──
+  const mkDraft8 = async (code: string, th: string) => { const v = await mkVessel(code, th, `${code} QC`, { max: 16, cabins: 8 }); await openDraft(v); return v; };
+  const DR = await mkDraft8("MV-DR", "MV ลากวาง"), ST = await mkDraft8("MV-ST", "MV สองแท็บ"), SH = await mkDraft8("MV-SH", "MV ภาพฉาก"), IS = await mkDraft8("MV-IS", "MV ข้อผิด");
+  await editDraft(IS.id, IS.v2!, (p) => {
+    const by = (c: string) => p.cabins.find((x) => x.code === c)!;
+    p.berths = p.berths.filter((b) => b.cabinId !== by("C2").id);
+    const c3 = by("C3"); c3.bedType = "DOUBLE"; c3.sellPerBerth = true; for (const b of p.berths.filter((x) => x.cabinId === c3.id)) b.bedKind = "DOUBLE_HALF";
+    by("C4").cabinTypeId = DRM;
+  });
+  const NW = await mkVessel("MV-NW", "MV เรือใหม่", "MV New Boat", { max: 16 });
+  const revOf = async (versionId: string) => R((await q(`SELECT revision, "lastIdemKey" k FROM "VesselDeckPlanVersion" WHERE id = $1`, [versionId]))[0]);
+  const untilRev = async (versionId: string, gt: number, ms = 25_000) => { const t0 = Date.now(); for (;;) { const r = Number((await revOf(versionId)).revision); if (r > gt) return r; if (Date.now() - t0 > ms) throw new AssertFail(`รอบันทึกอัตโนมัติเกิน ${ms} ms (revision ยัง ${r})`); await sleep(250); } };
+  const layOf = async (versionId: string, code: string) => R(R((await q(`SELECT layout FROM "VesselCabin" WHERE "versionId" = $1 AND code = $2`, [versionId, code]))[0]).layout);
+
   // ═══════════════ B · เซิร์ฟเวอร์จริง ═══════════════
   console.log("\n── B: เซิร์ฟเวอร์จริง (--base) ──");
   const skipNoBase = () => { if (!BASE) throw new SkipErr("ไม่มี --base"); };
@@ -373,6 +407,16 @@ try {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const overflowOf = async (p: any) => p.evaluate(() => { const W = document.documentElement.clientWidth; return [...document.querySelectorAll("body *")].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > W + 1 && getComputedStyle(e).position !== "fixed" && !e.closest("[class*='overflow-x-auto'],[class*='overflow-auto']"); }).length; });
   const VP = (s: string) => `/app/u/${s}/trips/products/vessels`;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const cab = (p: any, code: string) => p.locator(`${tid("trips-builder-cabin")}[data-cabin="${code}"]`).first();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const dragCabin = async (p: any, code: string, dx: number, dy: number) => {
+    const b = R(await cab(p, code).boundingBox()); const cw = Number(await p.locator(tid("trips-builder-canvas")).first().getAttribute("data-cell-w"));
+    const x0 = Number(b.x) + 18, y0 = Number(b.y) + 18;
+    await p.mouse.move(x0, y0); await p.mouse.down(); await p.mouse.move(x0 + (dx * cw) / 2, y0 + dy * 40, { steps: 4 }); await p.mouse.move(x0 + dx * cw, y0 + dy * 80, { steps: 6 }); await p.mouse.up();
+  };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const builderSaved = async (p: any) => p.waitForSelector(`${tid("trips-builder")}[data-status="saved"]`, { timeout: 30_000 });
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const card = (p: any, code: string) => p.locator(`${tid("trips-vessel-card")}:has-text("${code}")`).first();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -426,6 +470,15 @@ try {
     await shot("b8-05-viewing", `${VP(S1)}/${AE.id}/plan?v=${AE.v1}`);
     await shot("b8-06-archived", `${VP(S1)}/${SS.id}/plan`);
     await shot("b8-00-empty-plan", `${VP(S1)}/${LQ.id}/plan`, { widths: [1440, 390] });
+    // ── b2 ตัวสร้างผัง ──
+    await shot("b2-10-draw", `${VP(S1)}/${AE.id}/plan`, { act: async (p) => { await cab(p, "M1").click(); } });
+    await shot("b2-10-draw-en", `${VP(S1)}/${AE.id}/plan`, { cookie: co.en, widths: [1440], act: async (p) => { await cab(p, "M1").click(); } });
+    await shot("b2-11-list", `${VP(S1)}/${AE.id}/plan`, { act: async (p) => { await p.click(tid("trips-builder-mode-list")); await p.locator(`${tid("trips-builder-list-row")}[data-cabin="M1"]`).click(); } });
+    await shot("b2-12-template", `${VP(S1)}/${LQ.id}/plan`);
+    await shot("b2-13-deck-area", `${VP(S1)}/${SH.id}/plan`, { act: async (p) => { await p.click(tid("trips-builder-palette-area")); await p.waitForSelector(tid("trips-builder-area-panel")); await p.fill(tid("trips-builder-area-name"), "ลานดำน้ำ"); await p.fill(tid("trips-builder-area-name-en"), "Dive deck"); await sleep(400); await builderSaved(p); } });
+    await shot("b2-13b-deck-panel", `${VP(S1)}/${SH.id}/plan`, { widths: [1440, 1024] });
+    await shot("b2-14-stale", `${VP(S1)}/${SH.id}/plan`, { act: async (p) => { await editDraft(SH.id, SH.v2!, (x) => { x.decks[0]!.name = { th: "ดาดฟ้าหลัก (สมหญิง)", en: "Main deck" }; }); await cab(p, "C8").click(); await p.keyboard.press("ArrowDown"); await p.waitForSelector(tid("trips-builder-stale"), { timeout: 30_000 }); } });
+    await shot("b2-15-issues", `${VP(S1)}/${IS.id}/plan`, { act: async (p) => { await cab(p, "C5").click(); await p.fill(tid("trips-builder-code"), "C1"); await p.waitForSelector(tid("trips-builder-blocked")); } });
   }
   // เรือเพิ่มสำหรับฉาก/ข้อ B (ไม่ปนกับฉากหลัก): สำเนาทะเลใต้ต่อขนาดจอ · เกิน 300 · เลิกใช้ไม่ได้
   const TTX: Record<string, Awaited<ReturnType<typeof mkTT>>> = {};
@@ -539,7 +592,7 @@ try {
       eq(DEP.ae.map((d) => m.get(d.id) === AE.v2), [false, false, false, true, true], "ทริปชี้เวอร์ชัน");
     } finally { await p.context().close(); }
   });
-  await st("B-6", "เผยแพร่มีการจองกระทบ (ทะเลใต้ ข): 3 ทริปต้องเลือก · เลขจองแสดง · ติ๊ก 2/3 ปุ่มปิด \"ติ๊กแล้ว 2 จาก 3 ทริป\" · ครบ 3 ⇒ เผยแพร่ ⇒ รายการ \"ทริปที่ตรึงไว้ผังเดิม\" 3 แถว · ฐาน: 3 ทริปตรึงยังชี้ v1 · แถว FREE ของเตียงกระทบปิด (BLOCKED) · 3 ทริปที่เหลือย้ายไป v2 · กด \"ย้ายไปเวอร์ชัน 2\" ทริปขาย C8 ⇒ ข้อความยังย้ายไม่ได้", async () => {
+  await st("B-6", "เผยแพร่มีการจองกระทบ (ทะเลใต้ ข): 3 ทริปต้องเลือก · เลขจองแสดง · เตียงที่จะปิดขายต่อทริป (willBlock) · ติ๊ก 2/3 ปุ่มปิด \"ติ๊กแล้ว 2 จาก 3 ทริป\" · ครบ 3 ⇒ เผยแพร่ ⇒ รายการ \"ทริปที่ตรึงไว้ผังเดิม\" 3 แถว (ถาวร · โหลดใหม่ยังอยู่) · ฐาน: 3 ทริปตรึงยังชี้ v1 · แถว FREE ของเตียงกระทบปิด (BLOCKED) · 3 ทริปที่เหลือย้ายไป v2 · ทริปขาย C8 ปุ่มย้ายปิด + เหตุผล", async () => {
     skipNoBase();
     const X = TTX.B!;
     const p = await page({ cookie: await sess("own") });
@@ -549,6 +602,8 @@ try {
       const trips = p.locator(tid("trips-deckplan-impact-trip"));
       eq(await trips.count(), 3, "ทริปต้องเลือก");
       ok(String(await p.locator(tid("trips-deckplan-publish-dialog")).innerText()).includes(String(X.deps.sold!.bookingNo)), "เลขจอง");
+      const wb = (await p.locator(tid("trips-deckplan-willblock")).allInnerTexts()).join(" | ");
+      ok(/เตียงที่จะปิดขาย: C3 เตียง 1–2/.test(wb), `เตียงที่จะปิดขายต่อทริป (willBlock): ${wb}`);
       const pins = p.locator(tid("trips-deckplan-pin"));
       await pins.nth(0).check(); await pins.nth(1).check();
       ok(await p.locator(tid("trips-deckplan-publish-submit")).isDisabled(), "ปุ่มต้องปิด 2/3");
@@ -561,8 +616,11 @@ try {
       eq([pinned.map((id) => dv.get(id) === X.v.v1), free.map((id) => dv.get(id) === X.v.v2)], [[true, true, true], [true, true, true]], "ชี้เวอร์ชัน");
       const blk = Number(R((await q(`SELECT count(*)::int n FROM "TripUnit" u JOIN "VesselBerth" b ON b.id = u."berthId" JOIN "VesselCabin" c ON c.id = b."cabinId" WHERE u."departureId" = $1 AND c.code = 'C3' AND u.status = 'BLOCKED'`, [X.deps.sold!.id]))[0]).n);
       eq(blk, 2, "ทริปขาย C8: เตียงว่าง C3 ถูกปิด");
-      await p.locator(tid("trips-deckplan-pinned-row")).first().locator(tid("trips-deckplan-pinned-move")).click();
-      await p.waitForFunction(() => /ยังย้ายไม่ได้/.test(document.querySelector('[data-testid="trips-deckplan-pinned"]')?.textContent ?? ""));
+      // b2 เก็บตก (1): รายการตรึงถาวรจาก getVessel().pinnedDepartures — โหลดหน้าใหม่ยังอยู่ · ยังกระทบ ⇒ ปุ่มย้ายปิด + เหตุผล
+      await p.reload({ waitUntil: "networkidle" });
+      eq(await p.locator(tid("trips-deckplan-pinned-row")).count(), 3, "รายการตรึงหลังโหลดใหม่");
+      const soldRow = p.locator(`${tid("trips-deckplan-pinned-row")}[data-dep="${X.deps.sold!.id}"]`);
+      ok((await soldRow.locator(tid("trips-deckplan-pinned-move")).isDisabled()) && /ยังย้ายไม่ได้/.test(await soldRow.innerText()), "ทริปขาย C8: ปุ่มย้ายปิด + เหตุผล");
     } finally { await p.context().close(); }
   });
   await st("B-7", "เกิน 300 ทริป (มติข้อ 2): กล่องเผยแพร่ MV-BIG แสดง \"ทริปที่ต้องย้ายมี 348 ทริป เกิน 300\" + ทางไปต่อ · ปุ่มเผยแพร่ปิด · ไม่มีคำ \"รอย้าย\"", async () => {
@@ -626,6 +684,161 @@ try {
       ok(/ดูได้อย่างเดียว/.test(await txt(v, tid("trips-deckplan-readonly"))), "แถบดูอย่างเดียว");
       eq([await v.locator(tid("trips-deckplan-publish")).count(), await v.locator(tid("trips-deckplan-copy")).count(), await v.locator(tid("trips-deckplan-retire")).count()], [0, 0, 0], "ปุ่ม");
     } finally { await v.context().close(); }
+  });
+
+  // ═══════════════ b2 · ตัวสร้างผัง (เบราว์เซอร์) ═══════════════
+  await st("B-11", "ลากเคบินบนผัง (MV-DR ร่าง · 1440): C8 ลากไปขวา 4 ช่อง ⇒ บันทึกร่างอัตโนมัติ (revision +1 · คีย์กันซ้ำใหม่) ⇒ ฐาน layout x=6 · โหลดหน้าใหม่ยังอยู่ · ลากทับเคบินอื่น ⇒ เด้งกลับ ไม่บันทึก", async () => {
+    skipNoBase();
+    const p = await page({ cookie: await sess("own") });
+    try {
+      await p.goto(`${BASE}${VP(S1)}/${DR.id}/plan`, { waitUntil: "networkidle" });
+      eq(await p.locator(`${tid("trips-builder")}[data-editable="1"][data-mode="draw"]`).count(), 1, "ตัวสร้างผังแก้ได้");
+      eq(await p.locator(tid("trips-builder-cabin")).count(), 8, "เคบินบนผัง");
+      const r0 = await revOf(DR.v2!);
+      eq([R(await layOf(DR.v2!, "C8")).x, R(await layOf(DR.v2!, "C8")).y], [2, 1], "ตำแหน่งเดิม");
+      await dragCabin(p, "C8", 4, 0);
+      const r1 = await untilRev(DR.v2!, Number(r0.revision));
+      await builderSaved(p);
+      const lay = await layOf(DR.v2!, "C8");
+      const k1 = (await revOf(DR.v2!)).k;
+      eq([lay.x, lay.y, r1, k1 !== r0.k], [6, 1, Number(r0.revision) + 1, true], "ฐานหลังลาก");
+      ok(/บันทึกร่างอัตโนมัติ/.test(await txt(p, tid("trips-builder-save-state"))), "สถานะบันทึก");
+      await dragCabin(p, "C7", 0, -1); // ทับ C1
+      await sleep(2000);
+      eq([Number((await revOf(DR.v2!)).revision), R(await layOf(DR.v2!, "C7")).y], [r1, 1], "ลากทับ = ไม่บันทึก");
+      await p.reload({ waitUntil: "networkidle" });
+      eq(await cab(p, "C8").getAttribute("data-x"), "6", "โหลดใหม่ยังอยู่");
+    } finally { await p.context().close(); }
+  });
+  await st("B-15", "แป้นพิมพ์ + undo/redo ฝั่งเครื่อง (MV-DR): ลูกศรซ้ายย้าย C8 (x 6→5) บันทึกอัตโนมัติ · Ctrl+Z ⇒ x=6 และบันทึก · Ctrl+Shift+Z ⇒ x=5 อีกครั้ง · ปุ่มย้อน/ทำซ้ำเปิดปิดตามประวัติ", async () => {
+    skipNoBase();
+    const p = await page({ cookie: await sess("own") });
+    try {
+      await p.goto(`${BASE}${VP(S1)}/${DR.id}/plan`, { waitUntil: "networkidle" });
+      ok(await p.locator(tid("trips-builder-undo")).isDisabled(), "เริ่มต้นย้อนไม่ได้");
+      const rb = Number((await revOf(DR.v2!)).revision);
+      await cab(p, "C8").click(); await p.keyboard.press("ArrowLeft"); // x 6 → 5 (แป้นพิมพ์)
+      const r0 = await untilRev(DR.v2!, rb);
+      await builderSaved(p);
+      eq(R(await layOf(DR.v2!, "C8")).x, 5, "ลูกศรซ้าย x=5");
+      let r = r0;
+      await p.keyboard.press("Control+z");
+      r = await untilRev(DR.v2!, r0);
+      eq(R(await layOf(DR.v2!, "C8")).x, 6, "ย้อนแล้ว x=6");
+      await p.keyboard.press("Control+Shift+z");
+      await untilRev(DR.v2!, r);
+      eq(R(await layOf(DR.v2!, "C8")).x, 5, "ทำซ้ำ x=5");
+      ok(await p.locator(tid("trips-builder-redo")).isDisabled(), "ทำซ้ำหมดแล้ว");
+      await p.keyboard.press("Control+z"); await untilRev(DR.v2!, r + 1);
+      await builderSaved(p);
+      eq(R(await layOf(DR.v2!, "C8")).x, 6, "กลับ x=6");
+    } finally { await p.context().close(); }
+  });
+  await st("B-12", "STALE สองแท็บ (MV-ST): แท็บ ก ลาก C8 (บันทึก) · แท็บ ข (เปิดค้างไว้ revision เก่า) ลาก C7 ⇒ แถบ \"มีคนบันทึกร่างนี้…ก่อนคุณ\" + รายการที่ยังไม่บันทึก + \"โหลดฉบับล่าสุด\" · หยุดบันทึก (ไม่มีบันทึกทับ: C7 ในฐานไม่เปลี่ยน · C8 ของ ก อยู่) · ปุ่มเผยแพร่ปิด · โหลดฉบับล่าสุด ⇒ เห็นงานของ ก", async () => {
+    skipNoBase();
+    const ck = await sess("own");
+    const a = await page({ cookie: ck }), b = await page({ cookie: ck });
+    try {
+      await a.goto(`${BASE}${VP(S1)}/${ST.id}/plan`, { waitUntil: "networkidle" });
+      await b.goto(`${BASE}${VP(S1)}/${ST.id}/plan`, { waitUntil: "networkidle" });
+      const r0 = Number((await revOf(ST.v2!)).revision);
+      await dragCabin(a, "C8", 4, 0);
+      const r1 = await untilRev(ST.v2!, r0);
+      await dragCabin(b, "C7", 6, 0);
+      await b.waitForSelector(tid("trips-builder-stale"), { timeout: 30_000 });
+      const t0 = await txt(b, tid("trips-builder-stale"));
+      ok(/มีคนบันทึกร่างนี้จากอีกเครื่องก่อนคุณ/.test(t0) && /ย้าย C7/.test(t0) && /โหลดฉบับล่าสุด/.test(t0), t0);
+      await sleep(1500);
+      eq([Number((await revOf(ST.v2!)).revision), R(await layOf(ST.v2!, "C7")).x, R(await layOf(ST.v2!, "C8")).x], [r1, 0, 6], "ไม่มีบันทึกทับ");
+      ok(await b.locator(tid("trips-deckplan-publish")).isDisabled(), "เผยแพร่ต้องปิดระหว่าง STALE");
+      await b.click(tid("trips-builder-reload")); await b.waitForLoadState("networkidle");
+      eq([await b.locator(tid("trips-builder-stale")).count(), await cab(b, "C8").getAttribute("data-x")], [0, "6"], "หลังโหลดฉบับล่าสุด");
+    } finally { await a.context().close(); await b.context().close(); }
+  });
+  await st("B-13", "เรือใหม่ผังว่าง (MV-NW แขกสูงสุด 16): แม่แบบ 6/8/10/12 · 10 และ 12 บอก \"เกินแขกสูงสุด 16 คน\" ล่วงหน้า · ใช้แม่แบบ 8 ⇒ applyTemplate · ผังมี 8 เคบิน C1–C8 · ฐาน 8 เคบิน 16 เตียง revision 1", async () => {
+    skipNoBase();
+    const p = await page({ cookie: await sess("own") });
+    try {
+      await p.goto(`${BASE}${VP(S1)}/${NW.id}/plan`, { waitUntil: "networkidle" });
+      eq(await p.locator(tid("trips-builder-tpl")).count(), 4, "แม่แบบ");
+      const over = async (n: number) => /เกินแขกสูงสุด 16 คน — ใช้ได้/.test(await txt(p, `${tid("trips-builder-tpl")}[data-n="${n}"]`));
+      eq([await over(6), await over(8), await over(10), await over(12)], [false, false, true, true], "เตือนเกินแขกสูงสุด");
+      await p.click(`${tid("trips-builder-tpl")}[data-n="8"]`);
+      await p.click(tid("trips-builder-tpl-apply"));
+      await p.waitForSelector(tid("trips-builder-canvas"));
+      eq(await p.locator(tid("trips-builder-cabin")).count(), 8, "เคบินบนผัง");
+      const row = R((await q(`SELECT v.revision, (SELECT count(*)::int FROM "VesselCabin" c WHERE c."versionId" = v.id) nc, (SELECT count(*)::int FROM "VesselBerth" b WHERE b."versionId" = v.id) nb FROM "VesselDeckPlanVersion" v WHERE v."vesselId" = $1 AND v.status = 'DRAFT'`, [NW.id]))[0]);
+      eq([row.revision, row.nc, row.nb], [1, 8, 16], "ฐาน");
+    } finally { await p.context().close(); }
+  });
+  await st("B-14", "ข้อผิดตรวจผัง (MV-IS): ข้อที่บริการตอบ (เคบินไม่มีเตียง · เตียงคู่ขายแยกเตียง · ประเภทเลิกใช้แล้ว) = \"เผยแพร่ไม่ได้\" + เลขบนเคบิน · ตั้งรหัสซ้ำ (C5 → C1) = \"บันทึกไม่ได้\" + แถบแดง · ไม่ยิงบันทึก (revision เดิม) · แก้กลับ ⇒ บันทึกต่อเอง", async () => {
+    skipNoBase();
+    const p = await page({ cookie: await sess("own") });
+    try {
+      await p.goto(`${BASE}${VP(S1)}/${IS.id}/plan`, { waitUntil: "networkidle" });
+      const lv = async () => Object.fromEntries(await p.locator(tid("trips-builder-issue")).evaluateAll((es: Element[]) => es.map((e) => [e.getAttribute("data-code"), e.getAttribute("data-level")])));
+      const l0 = R(await lv());
+      eq([l0.CABIN_NO_BERTHS, l0.DOUBLE_SELL_PER_BERTH, l0.CABIN_TYPE_ARCHIVED], ["publish", "publish", "publish"], `ข้อเผยแพร่ไม่ได้ ${fmt(l0)}`);
+      ok((await cab(p, "C2").getAttribute("data-issues")) !== "" && (await cab(p, "C4").getAttribute("data-issues")) !== "", "เลขบนเคบิน");
+      const r0 = Number((await revOf(IS.v2!)).revision);
+      await cab(p, "C5").click(); await p.fill(tid("trips-builder-code"), "C1");
+      await p.waitForSelector(tid("trips-builder-blocked"));
+      ok(/ร่างยังไม่ได้บันทึก — รหัสเคบินซ้ำ/.test(await txt(p, tid("trips-builder-blocked"))), "แถบบันทึกไม่ได้");
+      eq(R(await lv()).DUP_CABIN_CODE, "save", "รหัสซ้ำ = บันทึกไม่ได้");
+      await sleep(2500);
+      eq(Number((await revOf(IS.v2!)).revision), r0, "ไม่ยิงบันทึกระหว่างรหัสซ้ำ");
+      await p.fill(tid("trips-builder-code"), "C5");
+      await builderSaved(p);
+      eq(await p.locator(tid("trips-builder-blocked")).count(), 0, "แถบหาย");
+    } finally { await p.context().close(); }
+  });
+  await st("B-16", "โหมดรายการเคบิน + แผง (MV-DR): สลับ \"รายการเคบิน\" · เพิ่มเคบินในดาดฟ้าหลัก ⇒ C9 (2 เตียง) บันทึกอัตโนมัติ · แผงเคบินเพิ่มเตียงเป็น 3 + ปิดขายเตียง 3 ⇒ ฐาน · ดูเวอร์ชันที่ใช้อยู่ ⇒ ผังล็อกทั้งหมด (ไม่มีแถบลากวาง/ที่จับ) + \"ไปที่ร่าง\"", async () => {
+    skipNoBase();
+    const p = await page({ cookie: await sess("own") });
+    try {
+      await p.goto(`${BASE}${VP(S1)}/${DR.id}/plan`, { waitUntil: "networkidle" });
+      await p.click(tid("trips-builder-mode-list"));
+      eq(await p.locator(tid("trips-builder-list-row")).count(), 8, "แถวเคบิน");
+      const r0 = Number((await revOf(DR.v2!)).revision);
+      await p.click(tid("trips-builder-list-add-deck"));
+      await untilRev(DR.v2!, r0);
+      await p.waitForSelector(`${tid("trips-builder-list-row")}[data-cabin="C9"]`);
+      await p.waitForSelector(tid("trips-builder-cabin-panel"));
+      const r1 = Number((await revOf(DR.v2!)).revision);
+      await p.click(tid("trips-builder-berth-plus"));
+      await untilRev(DR.v2!, r1);
+      await builderSaved(p);
+      await p.locator(tid("trips-builder-berth-sellable")).nth(2).click();
+      await untilRev(DR.v2!, r1 + 1);
+      await builderSaved(p);
+      const bs = await q(`SELECT b.code, b.sellable FROM "VesselBerth" b JOIN "VesselCabin" c ON c.id = b."cabinId" WHERE c."versionId" = $1 AND c.code = 'C9' ORDER BY b."sortOrder"`, [DR.v2!]);
+      eq(bs.map((b) => [b.code, b.sellable]), [["1", true], ["2", true], ["3", false]], "เตียง C9");
+      await p.goto(`${BASE}${VP(S1)}/${DR.id}/plan?v=${DR.v1}`, { waitUntil: "networkidle" });
+      eq([await p.locator(`${tid("trips-builder")}[data-editable="0"]`).count(), await p.locator(tid("trips-builder-palette-cabin")).count(), await p.locator(tid("trips-builder-resize")).count()], [1, 0, 0], "ดูเวอร์ชันที่ใช้อยู่ = ล็อก");
+      await cab(p, "C1").click();
+      eq([await p.locator(tid("trips-builder-code")).count(), await p.locator(tid("trips-deckplan-go-draft")).count()], [0, 1], "แผงอ่านอย่างเดียว + ไปที่ร่าง");
+    } finally { await p.context().close(); }
+  });
+  await st("B-17", "เก็บตก b1: เรือที่เก็บแล้ว (MV-SS) ไม่มีปุ่ม \"เลิกใช้\"/ย้ายทริป · ตารางประเภทเคบินที่ 1024 ไม่ล้น (ไม่ต้องเลื่อนแนวนอน) · ช่องวันเริ่มใช้แสดงวันแบบไทยเต็ม (พ.ศ.) ในช่อง", async () => {
+    skipNoBase();
+    const ck = await sess("own");
+    const p = await page({ cookie: ck });
+    try {
+      await p.goto(`${BASE}${VP(S1)}/${SS.id}/plan`, { waitUntil: "networkidle" });
+      eq([await p.locator(tid("trips-deckplan-retire")).count(), await p.locator(tid("trips-deckplan-move-all")).count()], [0, 0], "เรือเก็บแล้ว");
+      await p.goto(`${BASE}${VP(S1)}/${ST.id}/plan`, { waitUntil: "networkidle" });
+      await p.click(tid("trips-deckplan-publish")); await p.waitForSelector(tid("trips-deckplan-publish-dialog"));
+      await p.fill(tid("trips-deckplan-publish-eff"), addD(today, 40));
+      const et = await txt(p, tid("trips-deckplan-publish-eff-text"));
+      ok(/25\d\d/.test(et) && /[ก-๙]/.test(et), `วันไทย: ${et}`);
+    } finally { await p.context().close(); }
+    const w = await page({ w: 1024, cookie: ck });
+    try {
+      await w.goto(`${BASE}${VP(S1)}/cabin-types`, { waitUntil: "networkidle" });
+      const sc = R(await w.locator(tid("trips-cabintypes-table")).evaluate((e: Element) => ({ sw: e.parentElement!.scrollWidth, cw: e.parentElement!.clientWidth })));
+      ok(Number(sc.sw) <= Number(sc.cw) + 1, `ตารางล้น ${fmt(sc)}`);
+      ok(await w.locator(tid("trips-cabintype-retire")).first().isVisible(), "ปุ่มเลิกใช้เห็นที่ 1024");
+    } finally { await w.context().close(); }
   });
 
   exit = cks.some((c) => !c.ok) ? 1 : 0;
