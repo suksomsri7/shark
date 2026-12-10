@@ -1088,11 +1088,11 @@ try {
 
   // ORACLE-ADD r1
   await st("TK-3", "[scope] withAgentToken กับ AgentReq ปลอม ({me} ธรรมดา · Object.create(AgentReq.prototype)) ⇒ ปฏิเสธ (โยน) · ไม่เรียก fn · ไม่คืน token", async () => {
-    const AR = need(WEBM, WEB_FILE).AgentReq as { prototype: object } | undefined;
+    const AR: unknown = need(WEBM, WEB_FILE).AgentReq;
     if (typeof AR !== "function") throw new NotBuilt("ไม่มี AgentReq");
     let called = 0;
     const outs: string[] = [];
-    for (const fake of [{ me: { displayName: "x" } }, Object.create(AR.prototype) as object]) {
+    for (const fake of [{ me: { displayName: "x" } }, Object.create((AR as { prototype: object }).prototype) as object]) {
       try { const v = await W("withAgentToken")(fake, async (t: unknown) => { called++; return t; }); outs.push(`คืน ${fmt(v)}`); } catch { outs.push("ปฏิเสธ"); }
     }
     eq([outs, called], [["ปฏิเสธ", "ปฏิเสธ"], 0], "ผล");
