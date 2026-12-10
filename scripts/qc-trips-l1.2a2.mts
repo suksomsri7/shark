@@ -2,6 +2,7 @@
 // oracle ของผู้เขียนข้อสอบ (รอบ 0 · เขียนก่อนมีโค้ด) — ผู้สร้างห้ามแก้ไฟล์นี้ (แย้ง = wo-notes · ORACLE-EDIT เฉพาะผู้คุม/ผู้เขียนข้อสอบ)
 // ที่มา: ledger/trips-briefs/L1.2a2-current.md (ชนะ) · L1.2.md §2.3–2.4 §4 §6 §8 + มติรอบ 1–3 · reviews/L1.2-brief-review.md (B-1 · MJ-1…MJ-8 · MN-4…MN-7 · "สิ่งที่ผู้เขียนข้อสอบต้องครอบเพิ่ม")
 // รอบ r1 (มติผู้คุม รอบ 4 · L1.2a2-current.md §9): ตัด DEFERRED (>300 ⇒ publish ปฏิเสธ REPOINT_TOO_MANY {total,max}) · repointDepartures remaining · retireVersion reopened (Z-8) · ตรึง INTEGRITY ไม่ปิดแถว + warnings
+// รอบ r5 (รอบแก้จอ b7b2e0b1f · vessel.ts 2 จุด): +CT-2 updateCabinType รหัสซ้ำสองทิศ · +PD-5 pinnedDepartures.stillImpacted = true เมื่อไม่มีเวอร์ชันเป้าหมายของวันนั้น
 // รอบ r4 (บริการเสริม 4c3cdbe0f · wip/trips-l1.2b): +PD-1…4 getVessel.pinnedDepartures · +WB-1…2 willBlock = แถวที่ตรึงปิดจริง · INTEGRITY [] · +CT-1 createCabinType รหัสซ้ำข้ามขอบเขต
 //       SN-A11 getVessel.pinnedDepartures[{departureId localDate startsAt status versionId fromVersionId reason blockedUnitCount stillImpacted}] · SN-A12 previewImpact/details.report departures[].willBlock[{tripUnitId cabinCode berthCode}] (ไม่เก็บใน impactReport)
 // รอบ r3 (หลังรอบแก้เดียว ca24a8002): +X-10 ล็อกชุดรอบเริ่มใหม่ 1 ครั้งแล้วสำเร็จ · +X-11 ชุดโตทุกครั้ง ⇒ BUSY ไม่เขียน · +X-12 retire เริ่มใหม่ · +Z-9 เปิดคืนเฉพาะรอบที่ยังอยู่ผังเดิม (MINOR-2) · +Z-10 retire ขณะมีเวอร์ชันรอใช้ซ้อน (MINOR-3)
@@ -1666,6 +1667,33 @@ try {
     failR(await ves("createCabinType", OA(), nt(qb, null)), "DUPLICATE_CODE", "ใช้ร่วมซ้ำรหัสเฉพาะเรือ");
     eq(await n1(`SELECT count(*)::int AS n FROM "VesselCabinType" WHERE "unitId" = $1 AND code = ANY($2::text[])`, [uA, [qa, qb]]), n0, "ไม่มีแถวใหม่");
     okR(await ves("createCabinType", OA(), nt("QCC", v.vessel)), "ตัวควบคุม");
+  });
+  await st2("CT-2", "r5 updateCabinType รหัสซ้ำสองทิศ: เฉพาะเรือ A (รหัส X) เปลี่ยนเป็นใช้ร่วม (vesselId null) ขณะเรือ B มีเฉพาะเรือรหัส X ⇒ DUPLICATE_CODE ไม่เขียน · แก้ชื่อ/ราคาแถวเดิมโดยไม่เปลี่ยนรหัส ⇒ ok (ไม่ชนตัวเอง) · ทิศเดิม: เฉพาะเรือเปลี่ยนรหัสไปชนใช้ร่วม ⇒ DUPLICATE_CODE", async () => {
+    needSetup(); const a = await mkVes("CT2A", { spec: SM(["S1"]) }), b = await mkVes("CT2B", { spec: SM(["S1"]) });
+    const nt = (code: string, vesselId: string | null): Rec => ({ unitId: uA, vesselId, code, name: { th: `ประเภท ${code}`, en: `Type ${code}` }, photoFileIds: [], sortOrder: 1 });
+    const x = `X${hex(1).toUpperCase()}`, sh = `Y${hex(1).toUpperCase()}`;
+    const ia = String(okR(await ves("createCabinType", OA(), nt(x, a.vessel)), "A").id); okR(await ves("createCabinType", OA(), nt(x, b.vessel)), "B (เฉพาะเรือคนละลำ รหัสเดียวกัน)");
+    okR(await ves("createCabinType", OA(), nt(sh, null)), "ใช้ร่วม");
+    const ua = async (id: string) => (await q<{ u: string }>(`SELECT to_char("updatedAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS u FROM "VesselCabinType" WHERE id = $1`, [id]))[0]?.u ?? "";
+    const row = async (id: string) => fmt((await q(`SELECT "vesselId", code, name, "basePriceMinor" FROM "VesselCabinType" WHERE id = $1`, [id]))[0]);
+    const r0 = await row(ia);
+    failR(await ves("updateCabinType", OA(), { unitId: uA, cabinTypeId: ia, expectedUpdatedAt: await ua(ia), vesselId: null }), "DUPLICATE_CODE", "เป็นใช้ร่วมชนเฉพาะเรือ B");
+    eq(await row(ia), r0, "ไม่เขียน");
+    okR(await ves("updateCabinType", OA(), { unitId: uA, cabinTypeId: ia, expectedUpdatedAt: await ua(ia), name: { th: "ชื่อใหม่", en: "New" }, basePriceMinor: 123_400 }), "แก้ชื่อ/ราคา (ไม่ชนตัวเอง)");
+    const r1 = await row(ia);
+    failR(await ves("updateCabinType", OA(), { unitId: uA, cabinTypeId: ia, expectedUpdatedAt: await ua(ia), code: sh }), "DUPLICATE_CODE", "ทิศเดิม: เฉพาะเรือชนใช้ร่วม");
+    eq(await row(ia), r1, "ไม่เขียน (ทิศเดิม)");
+  });
+  await st2("PD-5", "r5 stillImpacted เมื่อไม่มีเวอร์ชันเป้าหมายของวันนั้น: v1 PUBLISHED เริ่ม 06-01 · D (05-10) ชี้ v1 · v2 (เริ่ม 06-10) บันทึกตรึง D ใน impactReport (ฟิกซ์เจอร์ · E(05-10) ไม่มี) ⇒ D อยู่ใน pinnedDepartures stillImpacted true · ตัวควบคุม: D2 (06-20 · ตรึงเหมือนกัน · v2 = สำเนา v1 ไม่กระทบ) ⇒ false", async () => {
+    needSetup();
+    const v = await mkVes("PD5", { spec: SM(["S1"]), eff1: "2027-06-01" });
+    const d = await mkDep(v, { date: "2027-05-10" }), d2 = await mkDep(v, { date: "2027-06-20" });
+    const entry = (id: string, date: string) => ({ departureId: id, localDate: date, fromVersionId: v.v1.versionId, action: "PIN", reason: "SHOP", affected: [], blockedUnitIds: [] });
+    const v2 = await mkDraft(v, v.v1.versionId, 2, "2027-06-10", []);
+    await pool.query(`UPDATE "VesselDeckPlanVersion" SET "impactReport" = $2::jsonb WHERE id = $1`, [v2.versionId, JSON.stringify({ departures: [entry(d.id, d.date), entry(d2.id, d2.date)], warnings: [] })]);
+    await pool.query(pubSql(v2.versionId, "2027-06-10"));
+    const r = okR(await pinnedOf(v.vessel), "getVessel");
+    eq([pdOne(r, d.id).stillImpacted, pdOne(r, d2.id).stillImpacted], [true, false], "stillImpacted (ไม่มีเป้าหมาย · ตัวควบคุม)");
   });
   groupLine("PD");
 
