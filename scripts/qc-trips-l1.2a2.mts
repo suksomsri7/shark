@@ -2,6 +2,8 @@
 // oracle ของผู้เขียนข้อสอบ (รอบ 0 · เขียนก่อนมีโค้ด) — ผู้สร้างห้ามแก้ไฟล์นี้ (แย้ง = wo-notes · ORACLE-EDIT เฉพาะผู้คุม/ผู้เขียนข้อสอบ)
 // ที่มา: ledger/trips-briefs/L1.2a2-current.md (ชนะ) · L1.2.md §2.3–2.4 §4 §6 §8 + มติรอบ 1–3 · reviews/L1.2-brief-review.md (B-1 · MJ-1…MJ-8 · MN-4…MN-7 · "สิ่งที่ผู้เขียนข้อสอบต้องครอบเพิ่ม")
 // รอบ r1 (มติผู้คุม รอบ 4 · L1.2a2-current.md §9): ตัด DEFERRED (>300 ⇒ publish ปฏิเสธ REPOINT_TOO_MANY {total,max}) · repointDepartures remaining · retireVersion reopened (Z-8) · ตรึง INTEGRITY ไม่ปิดแถว + warnings
+// รอบ r4 (บริการเสริม 4c3cdbe0f · wip/trips-l1.2b): +PD-1…4 getVessel.pinnedDepartures · +WB-1…2 willBlock = แถวที่ตรึงปิดจริง · INTEGRITY [] · +CT-1 createCabinType รหัสซ้ำข้ามขอบเขต
+//       SN-A11 getVessel.pinnedDepartures[{departureId localDate startsAt status versionId fromVersionId reason blockedUnitCount stillImpacted}] · SN-A12 previewImpact/details.report departures[].willBlock[{tripUnitId cabinCode berthCode}] (ไม่เก็บใน impactReport)
 // รอบ r3 (หลังรอบแก้เดียว ca24a8002): +X-10 ล็อกชุดรอบเริ่มใหม่ 1 ครั้งแล้วสำเร็จ · +X-11 ชุดโตทุกครั้ง ⇒ BUSY ไม่เขียน · +X-12 retire เริ่มใหม่ · +Z-9 เปิดคืนเฉพาะรอบที่ยังอยู่ผังเดิม (MINOR-2) · +Z-10 retire ขณะมีเวอร์ชันรอใช้ซ้อน (MINOR-3)
 // รอบ r2 (ตรวจซ้ำหลังโค้ด ac2443ef2): R-7 payload departureId · X-2 นับผู้รอทั้งสาย · Z-7 รหัสชัด · +R-10 BLOCKED_KEPT · +P-11 preview > 300 · +X-9 อ่านซ้ำหลังรอล็อก · +S-4 รายงานที่เก็บไม่มีเลขจอง · +K-6 ลิ้นชักไม่เสนอปลายทาง
 // กลุ่ม: PC ตัวควบคุม (เขียวตั้งแต่ก่อนสร้าง) · I ผลกระทบ · R ย้ายรอบ (§4.3 ทุกแถว) · P ตรึง B-1 + IMPACT_* + เกิน 300 (ข้อ 3.7) · Z เลิกใช้ · N ข้อคงที่เสีย (MJ-5)
@@ -1584,6 +1586,88 @@ try {
     eq(r.staleDepartureCount, 2, "staleDepartureCount");
   });
   groupLine("C");
+
+  // ═══════════════ r4: pinnedDepartures · willBlock · createCabinType ═══════════════
+  section("PD", "r4 getVessel.pinnedDepartures · previewImpact willBlock · createCabinType ซ้ำข้ามขอบเขต");
+  let PDX: { v: Ves; d: Record<string, Dep> } | null = null;
+  const pinnedOf = async (vesselId: string, ctx = OA(), unitId = uA) => ves("getVessel", ctx, { unitId, vesselId });
+  const pdIds = (r: Rec) => sorted(asArr(r.pinnedDepartures).map((x) => String(x.departureId)));
+  const pdOne = (r: Rec, id: string) => asArr(r.pinnedDepartures).find((x) => x.departureId === id) ?? {};
+  await st2("PD-1", "หลังเผยแพร่ v2 ตรึง D1 (กระทบ) D2 (ร้านเลือก) D3 D4 · D5 ย้ายปกติ ⇒ pinnedDepartures = D1–D4 · D1 {reason IMPACT · versionId v2 · fromVersionId v1 · blockedUnitCount 1 · stillImpacted true} · D2 {SHOP · stillImpacted false} · D3 ยกเลิก / D4 ปิดทริป ⇒ หายจากรายการ", async () => {
+    needSetup();
+    const v = await mkVes("PDX", { muts: [rm("S3/ล่าง")] }); const vid = v2of(v).versionId;
+    const d: Record<string, Dep> = {};
+    d.d1 = await mkDep(v, { date: "2027-05-10", st: { "S3/ล่าง": "SOLD" } });
+    for (const [k, day] of [["d2", 11], ["d3", 12], ["d4", 13], ["d5", 14]] as const) d[k] = await mkDep(v, { date: `2027-05-${day}` });
+    PDX = { v, d };
+    okR(await publish(vid, { pin: [d.d1!.id, d.d2!.id, d.d3!.id, d.d4!.id], token: await tokenOf(vid) }), "publish ตรึง 4");
+    const r = okR(await pinnedOf(v.vessel), "getVessel");
+    eq(pdIds(r), sorted([d.d1!.id, d.d2!.id, d.d3!.id, d.d4!.id]), "รายการตรึง");
+    const a = pdOne(r, d.d1!.id), b = pdOne(r, d.d2!.id);
+    eq([a.reason, a.versionId, a.fromVersionId, a.blockedUnitCount, a.stillImpacted, b.reason, b.stillImpacted], ["IMPACT", vid, v.v1.versionId, 1, true, "SHOP", false], "ฟิลด์");
+    await pool.query(`UPDATE "TripDeparture" SET status = 'CANCELLED', "cancelledAt" = now() WHERE id = $1`, [d.d3!.id]);
+    await insertRow(pool, "TripDepartureClose", { id: rid("dcl"), tenantId: v.t, unitId: v.u, departureId: d.d4!.id, closedAt: nowD(), closedByKind: "STAFF", planHash: `qc${hex(4)}`, noShowFixUntil: new Date("2027-06-01T00:00:00Z") });
+    eq(pdIds(okR(await pinnedOf(v.vessel), "getVessel 2")), sorted([d.d1!.id, d.d2!.id]), "ยกเลิก/ปิดทริปหาย");
+  });
+  await st2("PD-2", "แขกออกจาก D1 ⇒ stillImpacted false · repointDepartures([D1, D2]) สำเร็จจริง ⇒ ทั้งคู่ชี้ v2 และหายจาก pinnedDepartures · ข้อคงที่", async () => {
+    if (!PDX) throw new AssertFail("PD-1 ไม่สำเร็จ"); const { v, d } = PDX;
+    await unsell(d.d1!.id, d.d1!.units["S3/ล่าง"] ?? "");
+    eq(pdOne(okR(await pinnedOf(v.vessel), "getVessel"), d.d1!.id).stillImpacted, false, "stillImpacted หลังปลด");
+    eq(sorted(strs(okR(await repoint(v.vessel, [d.d1!.id, d.d2!.id]), "repoint").repointed)), sorted([d.d1!.id, d.d2!.id]), "ย้ายจริง");
+    eq([pdIds(okR(await pinnedOf(v.vessel), "getVessel 2")), Object.values(await dpvOf([d.d1!.id, d.d2!.id]))], [[], [v2of(v).versionId, v2of(v).versionId]], "หายจากรายการ");
+    await invOk([d.d1!.id, d.d2!.id]);
+  });
+  await st2("PD-3", "pinnedDepartures ไม่มีเลขจอง/bookingId/ชื่อ/เบอร์ (รอบตรึงที่มีการจองจริง) · ไม่มี tenantId", async () => {
+    needSetup();
+    const v = await mkVes("PD3", { muts: [rm("S3/ล่าง")] }); const vid = v2of(v).versionId; const d = await mkDep(v, { date: "2027-05-10", st: { "S3/ล่าง": "SOLD" } });
+    okR(await publish(vid, { pin: [d.id], token: await tokenOf(vid) }), "publish");
+    const sj = JSON.stringify(okR(await pinnedOf(v.vessel), "getVessel").pinnedDepartures ?? null); const bk = d.bookings["S3/ล่าง"];
+    ok(sj.includes(d.id), "ไม่มีรอบตรึงในรายการ");
+    eq([/bookingNo|bookingId/.test(sj), sj.includes(bk?.code ?? "§"), sj.includes(bk?.id ?? "§"), sj.includes(PII_NAME), sj.includes(PII_PHONE), sj.includes(tA)], [false, false, false, false, false, false], "รั่ว");
+  });
+  await st2("PD-4", "แยกร้าน/หน่วย/สิทธิ์: เจ้าของร้าน B (uB) · เจ้าของ A ผ่าน uA2 ⇒ NOT_FOUND · STAFF ไม่มีสิทธิ์ ⇒ FORBIDDEN · product.view (สิทธิ์ดู) ⇒ เห็นรายการเดียวกับเจ้าของ", async () => {
+    if (!PDX) throw new AssertFail("PD-1 ไม่สำเร็จ"); const { v } = PDX;
+    const v2 = await mkVes("PD4", { muts: [rm("S3/ล่าง")] }); const d = await mkDep(v2, { date: "2027-05-10", st: { "S3/ล่าง": "SOLD" } });
+    okR(await publish(v2of(v2).versionId, { pin: [d.id], token: await tokenOf(v2of(v2).versionId) }), "publish");
+    eq([String((await pinnedOf(v2.vessel, cx("ob"), uB)).code), String((await pinnedOf(v2.vessel, OA(), uA2)).code), String((await pinnedOf(v2.vessel, cx("none"))).code)], ["NOT_FOUND", "NOT_FOUND", "FORBIDDEN"], "ด่าน");
+    eq(pdIds(okR(await pinnedOf(v2.vessel, cx("prod")), "prod")), [d.id], "สิทธิ์ดู");
+    void v;
+  });
+  await st2("WB-1", "willBlock = แถวที่ publish ปิดจริง: D (SOLD S3/ล่าง + S2/ล่าง · v2 ลบสองเตียงนั้น) และ E (ว่าง · ร้านเลือกตรึง) ⇒ preview willBlock (tripUnitId + cabinCode + berthCode) ต่อรอบ = blockedUnitIds หลังเผยแพร่ด้วย pin · impactReport ที่เก็บไม่มี willBlock", async () => {
+    needSetup();
+    const v = await mkVes("WB1", { muts: [rm("S3/ล่าง"), rm("S2/ล่าง")] }); const vid = v2of(v).versionId;
+    const d = await mkDep(v, { date: "2027-05-10", st: { "S3/ล่าง": "SOLD", "S2/ล่าง": "SOLD" } }), e = await mkDep(v, { date: "2027-05-11" });
+    const pr = okR(await preview(vid), "preview"); const rep = repOf(pr);
+    const wb = (id: string) => asArr(entryOf(rep, id).willBlock);
+    ok(wb(d.id).every((x) => typeof x.cabinCode === "string" && typeof x.berthCode === "string"), `willBlock ไม่มี cabinCode/berthCode: ${fmt(wb(d.id))}`);
+    eq(sorted(wb(d.id).map((x) => String(x.tripUnitId))), sorted([d.units["S3/บน"] ?? "", d.units["S2/บน"] ?? ""]), "willBlock D (ตามกติกา B-1)");
+    okR(await publish(vid, { pin: [d.id, e.id], token: String(pr.impactToken) }), "publish");
+    const st = R((await verRow(vid)).rep);
+    for (const id of [d.id, e.id]) eq(sorted(strs(entryOf(st, id).blockedUnitIds)), sorted(wb(id).map((x) => String(x.tripUnitId))), `willBlock = blockedUnitIds (${id === d.id ? "D" : "E"})`);
+    ok(!JSON.stringify(st).includes("willBlock"), "impactReport ที่เก็บมี willBlock");
+    await invOk([d.id, e.id]);
+  });
+  await st2("WB-2", "รอบ INTEGRITY (sold ≠ count SOLD) ⇒ willBlock [] ทั้งใน preview และ IMPACT_UNRESOLVED.details.report · รอบกระทบปกติใน details.report มี willBlock ไม่ว่าง", async () => {
+    needSetup();
+    const v = await mkVes("WB2", { muts: [rm("S3/ล่าง")] }); const vid = v2of(v).versionId;
+    const bad = await mkDep(v, { date: "2027-05-10" }), imp = await mkDep(v, { date: "2027-05-11", st: { "S3/ล่าง": "SOLD" } });
+    await pool.query(`UPDATE "TripDeparture" SET sold = 1 WHERE id = $1`, [bad.id]);
+    const p = repOf(okR(await preview(vid), "preview")); const dr = repOf(failR(await publish(vid, { token: await tokenOf(vid) }), "IMPACT_UNRESOLVED", "ไม่ตรึง"));
+    eq([entryOf(p, bad.id).reason, asArr(entryOf(p, bad.id).willBlock).length, asArr(entryOf(dr, bad.id).willBlock).length, asArr(entryOf(dr, imp.id).willBlock).map((x) => x.tripUnitId)], ["INTEGRITY", 0, 0, [imp.units["S3/บน"]]], "willBlock");
+  });
+  await st2("CT-1", "createCabinType รหัสซ้ำข้ามขอบเขตทั้งสองทิศ: ใช้ร่วม QA → เฉพาะเรือ QA ⇒ DUPLICATE_CODE · เฉพาะเรือ QB → ใช้ร่วม QB ⇒ DUPLICATE_CODE · ไม่มีแถวใหม่ · ตัวควบคุม: เฉพาะเรือ QC ได้", async () => {
+    needSetup(); const v = await mkVes("CT1", { spec: SM(["S1"]) });
+    const nt = (code: string, vesselId: string | null): Rec => ({ unitId: uA, vesselId, code, name: { th: `ประเภท ${code}`, en: `Type ${code}` }, photoFileIds: [], sortOrder: 1 });
+    const qa = `Q${hex(1).toUpperCase()}`.slice(0, 3), qb = `R${hex(1).toUpperCase()}`.slice(0, 3);
+    okR(await ves("createCabinType", OA(), nt(qa, null)), "ใช้ร่วม");
+    okR(await ves("createCabinType", OA(), nt(qb, v.vessel)), "เฉพาะเรือ");
+    const n0 = await n1(`SELECT count(*)::int AS n FROM "VesselCabinType" WHERE "unitId" = $1 AND code = ANY($2::text[])`, [uA, [qa, qb]]);
+    failR(await ves("createCabinType", OA(), nt(qa, v.vessel)), "DUPLICATE_CODE", "เฉพาะเรือซ้ำรหัสใช้ร่วม");
+    failR(await ves("createCabinType", OA(), nt(qb, null)), "DUPLICATE_CODE", "ใช้ร่วมซ้ำรหัสเฉพาะเรือ");
+    eq(await n1(`SELECT count(*)::int AS n FROM "VesselCabinType" WHERE "unitId" = $1 AND code = ANY($2::text[])`, [uA, [qa, qb]]), n0, "ไม่มีแถวใหม่");
+    okR(await ves("createCabinType", OA(), nt("QCC", v.vessel)), "ตัวควบคุม");
+  });
+  groupLine("PD");
 
   // ═══════════════ G setResourceActive (OQ14) ═══════════════
   section("G", "setResourceActive(false) บน BOAT ที่ผูกเรือ ACTIVE ⇒ RESOURCE_IN_USE");
