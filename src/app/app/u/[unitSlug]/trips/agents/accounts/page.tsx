@@ -34,19 +34,29 @@ export default async function TripsAgentAccountsPage({ params, searchParams }: {
   const unrestricted = m.role === "OWNER" || m.unitAccess.includes("*");
   const can = (a: string) => evaluate(m, { module: "agency", action: a });
   const w = (a: string) => unrestricted && can(a);
-  const perms: AgentsPerms = { invite: w("agency.account.invite"), approve: w("agency.account.approve"), suspend: w("agency.account.suspend"), edit: w("agency.account.edit"), money: w("agency.account.money"), unitLimited: !unrestricted };
-  const items: ShopAgentListItem[] = [];
-  let cursor: string | undefined;
-  for (let i = 0; i < 5; i++) {
-    const r = await listAgentAccounts(ctx, { limit: 100, ...(cursor ? { cursor } : {}) });
-    if (!r.ok) {
-      if (r.code === "FORBIDDEN") return <TripsForbidden />;
-      throw new Error("AGENT_ACCOUNTS_UNAVAILABLE");
+  const perms: AgentsPerms = { invite: w("agency.account.invite"), approve: w("agency.account.approve"), suspend: w("agency.account.suspend"), edit: w("agency.account.edit"), money: w("agency.account.money"), tier: unrestricted && evaluate(m, { module: "agency", action: "agency.rate.edit" }), unitLimited: !unrestricted };
+  // r1 (ผู้ตรวจรอบ c ข้อ 2): ใบสมัครรออนุมัติโหลดครบเสมอ (ตัวกรองสถานะแยก) · สถานะอื่นโหลดถึงเพดาน 500 — เหลือ ⇒ truncated (จอบอก + ไม่แสดงตัวนับที่ไม่ครบ)
+  const loadAll = async (status: "PENDING" | undefined, pages: number): Promise<{ items: ShopAgentListItem[]; more: boolean } | "FORBIDDEN"> => {
+    const out: ShopAgentListItem[] = [];
+    let cursor: string | undefined;
+    for (let i = 0; i < pages; i++) {
+      const r = await listAgentAccounts(ctx, { limit: 100, ...(status ? { status } : {}), ...(cursor ? { cursor } : {}) });
+      if (!r.ok) {
+        if (r.code === "FORBIDDEN") return "FORBIDDEN";
+        throw new Error("AGENT_ACCOUNTS_UNAVAILABLE");
+      }
+      out.push(...r.items);
+      if (!r.nextCursor) return { items: out, more: false };
+      cursor = r.nextCursor;
     }
-    items.push(...r.items);
-    if (!r.nextCursor) break;
-    cursor = r.nextCursor;
-  }
+    return { items: out, more: true };
+  };
+  const pending = await loadAll("PENDING", 50);
+  const rest = pending === "FORBIDDEN" ? "FORBIDDEN" : await loadAll(undefined, 5);
+  if (pending === "FORBIDDEN" || rest === "FORBIDDEN") return <TripsForbidden />;
+  const seen = new Set(pending.items.map((i) => i.id));
+  const items: ShopAgentListItem[] = [...pending.items, ...rest.items.filter((i) => !seen.has(i.id))];
+  const truncated = rest.more;
   const selId = one(sp.a);
   let selected: ShopAgentAccountDTO | null = null;
   if (selId) {
@@ -66,6 +76,7 @@ export default async function TripsAgentAccountsPage({ params, searchParams }: {
       unitSlug={unitSlug}
       unitName={unit.name}
       items={items}
+      truncated={truncated}
       selected={selected}
       selectedMissing={!!selId && !selected}
       perms={perms}

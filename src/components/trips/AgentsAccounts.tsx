@@ -11,7 +11,7 @@ import type { AgentAccountActionResult } from "@/lib/actions/agent-accounts";
 import AgentsSubNav from "./AgentsSubNav";
 import { AL_BTN, AL_BTN_DANGER, AL_BTN_PRIMARY, AL_CARD, AL_H2, AL_LBL, AL_MONO, AL_SEG, AL_SEG_OFF, AL_SEG_ON, AL_SELECT, AL_SUB, AL_TD, AL_TH, AlError, AlNote, useAlDates, useCopy, useDialogFocus } from "./AgentLinksParts";
 
-export type AgentsPerms = { invite: boolean; approve: boolean; suspend: boolean; edit: boolean; money: boolean; unitLimited: boolean };
+export type AgentsPerms = { invite: boolean; approve: boolean; suspend: boolean; edit: boolean; money: boolean; tier: boolean; unitLimited: boolean };
 type Act = (input: unknown) => Promise<AgentAccountActionResult>;
 export type AgentsActions = { invite: Act; lookup: Act; transition: Act; update: Act; removeMember: Act };
 type Status = ShopAgentListItem["status"];
@@ -57,6 +57,8 @@ export default function AgentsAccounts(p: {
   unitSlug: string;
   unitName: string;
   items: ShopAgentListItem[];
+  /** มีแถวเกินเพดานที่โหลด (ใบสมัคร PENDING โหลดครบเสมอ) — ตัวนับสถานะอื่นไม่แสดงเลข */
+  truncated: boolean;
   selected: ShopAgentAccountDTO | null;
   selectedMissing: boolean;
   perms: AgentsPerms;
@@ -238,12 +240,19 @@ export default function AgentsAccounts(p: {
                   {FILTERS.map((f) => (
                     <button key={f} type="button" aria-pressed={filter === f} className={filter === f ? AL_SEG_ON : AL_SEG_OFF} onClick={() => setFilter(f)}>
                       {t(`agentAccounts.filter.${f}`)}
-                      <span className={`ml-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full border px-1.5 text-[11.5px] font-bold ${filter === f ? "border-[color:var(--color-ink)] bg-[color:var(--color-ink)] text-[color:var(--color-surface)]" : "border-[color:var(--color-line)] bg-[color:var(--color-surface-2)]"}`}>{counts[f] ?? 0}</span>
+                      {!p.truncated || f === "PENDING" || f === "ALL" ? (
+                        <span className={`ml-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full border px-1.5 text-[11.5px] font-bold ${filter === f ? "border-[color:var(--color-ink)] bg-[color:var(--color-ink)] text-[color:var(--color-surface)]" : "border-[color:var(--color-line)] bg-[color:var(--color-surface-2)]"}`}>{p.truncated && f === "ALL" ? `${counts.ALL}+` : (counts[f] ?? 0)}</span>
+                      ) : null}
                     </button>
                   ))}
                 </div>
                 <input type="search" aria-label={t("agentAccounts.filter.search")} placeholder={t("agentAccounts.filter.search")} className={`${INPUT} min-w-0 flex-[1_1_100%] sm:min-w-[260px] sm:flex-[0_1_260px]`} value={q} onChange={(e) => setQ(e.target.value)} />
               </div>
+            ) : null}
+            {p.truncated ? (
+              <AlNote testid="trips-agent-accounts-truncated">
+                <span>{t("agentAccounts.filter.truncated", { n: p.items.length })}</span>
+              </AlNote>
             ) : null}
             {shown.length === 0 ? <p className={AL_SUB}>{t("agentAccounts.filter.noMatch")}</p> : null}
             {/* ตาราง (≥ 761 px) */}
@@ -646,7 +655,7 @@ function DetailPanel({
     setBusy(true);
     setErr(null);
     try {
-      const r = await actions.transition({ op: "approve", agentAccountId: a.id, expectedUpdatedAt: a.updatedAt, code: apCode.trim().toUpperCase(), units: apUnits, ...(apTier ? { tierCode: apTier } : {}) });
+      const r = await actions.transition({ op: "approve", agentAccountId: a.id, expectedUpdatedAt: a.updatedAt, code: apCode.trim().toUpperCase(), units: apUnits, ...(apTier && perms.tier ? { tierCode: apTier } : {}) });
       if (!r.ok) {
         setErr(r.code === "STALE" || r.code === "BAD_STATE" ? t("agentAccounts.dlg.badState") : errText(r.code));
         return;
@@ -711,6 +720,7 @@ function DetailPanel({
               <span className={AL_LBL}>{t("agentAccounts.ap.code")}</span>
               <input className={`${INPUT} uppercase`} value={apCode} maxLength={16} onChange={(e) => setApCode(e.target.value.toUpperCase())} />
             </label>
+            {perms.tier ? (
             <label className="block">
               <span className={AL_LBL}>{t("agentAccounts.ap.tier")}</span>
               <select className={AL_SELECT} value={apTier} onChange={(e) => setApTier(e.target.value)}>
@@ -722,6 +732,12 @@ function DetailPanel({
                 ))}
               </select>
             </label>
+            ) : (
+              <div className="block">
+                <span className={AL_LBL}>{t("agentAccounts.ap.tier")}</span>
+                <p className={`${AL_SUB} text-[12.5px]`} data-testid="trips-agent-account-tier-locked">{t("agentAccounts.ap.tierNoPerm")}</p>
+              </div>
+            )}
           </div>
           <label className="block">
             <span className={AL_LBL}>{t("agentAccounts.ap.units")}</span>
@@ -740,7 +756,7 @@ function DetailPanel({
               {t("agentAccounts.ap.reject")}
             </button>
             {perms.suspend ? (
-              <button type="button" className={AL_BTN_DANGER} onClick={() => onAsk({ op: "block", id: a.id, name })}>
+              <button type="button" className={AL_BTN_DANGER} onClick={() => onAsk({ op: "block", id: a.id, name, expectedUpdatedAt: a.updatedAt })}>
                 {t("agentAccounts.ap.block")}
               </button>
             ) : null}
@@ -835,7 +851,7 @@ function EditForm({ a, canMoney, actions, onSaved }: { a: ShopAgentAccountDTO; c
   };
   const [v, setV] = useState(init);
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<{ form?: string; code?: string; stale?: boolean }>({});
+  const [err, setErr] = useState<{ form?: string; code?: string; stale?: boolean; field?: string }>({});
   const set = (k: keyof typeof init) => (e: { target: { value: string } }) => setV((o) => ({ ...o, [k]: e.target.value }));
 
   async function save() {
@@ -861,6 +877,7 @@ function EditForm({ a, canMoney, actions, onSaved }: { a: ShopAgentAccountDTO; c
         router.refresh();
       } else if (r.code === "STALE") setErr({ stale: true });
       else if (r.code === "CODE_TAKEN") setErr({ code: t("agentAccounts.ed.CODE_TAKEN") });
+      else if (r.code === "VALIDATION" && r.reason?.startsWith("FIELD:")) setErr({ field: r.reason.slice(6), form: t("agentAccounts.ed.tooLong") });
       else setErr({ form: t(`agentAccounts.err.${BUSY_CODES.includes(r.code) ? r.code : "BUSY"}`) });
     } catch {
       setErr({ form: t("agentAccounts.err.BUSY") });
@@ -868,10 +885,11 @@ function EditForm({ a, canMoney, actions, onSaved }: { a: ShopAgentAccountDTO; c
       setBusy(false);
     }
   }
+  const MAX: Partial<Record<keyof typeof init, number>> = { legalName: 200, code: 16, name: 120, phone: 40, email: 320, lineId: 64, licenceNo: 40, taxId: 40, bank: 40 };
   const field = (k: keyof typeof init, label: string, o: { type?: string; invalid?: string; disabled?: boolean; ph?: string } = {}) => (
     <label className="block min-w-0">
       <span className={AL_LBL}>{label}</span>
-      <input className={INPUT} type={o.type ?? "text"} value={v[k]} disabled={o.disabled} placeholder={o.ph} aria-invalid={!!o.invalid} autoComplete="off" onChange={set(k)} />
+      <input className={INPUT} type={o.type ?? "text"} value={v[k]} disabled={o.disabled} placeholder={o.ph} maxLength={MAX[k]} aria-invalid={!!o.invalid || err.field === k} autoComplete="off" onChange={set(k)} />
       <AlError text={o.invalid ?? null} />
     </label>
   );
@@ -908,7 +926,7 @@ function EditForm({ a, canMoney, actions, onSaved }: { a: ShopAgentAccountDTO; c
       <div className="grid grid-cols-2 gap-3">
         <label className="block min-w-0">
           <span className={AL_LBL}>{t("agentAccounts.ed.payeeType")}</span>
-          <select className={AL_SELECT} value={v.payeeType} disabled={!canMoney} onChange={set("payeeType")}>
+          <select className={`${AL_SELECT} disabled:border-dashed disabled:bg-[color:var(--color-surface-2)] disabled:text-[color:var(--color-muted)]`} value={v.payeeType} disabled={!canMoney} onChange={set("payeeType")}>
             {PAYEES.map((x) => (
               <option key={x} value={x}>
                 {t(`agentAccounts.payee.${x}`)}

@@ -515,7 +515,7 @@ try {
     const r = await hreq("GET", accPath(s), { cookies: staffCk(s, s.owner) });
     eq([r.status, r.body.includes("ยังไม่มีเอเจนซี่"), r.body.includes(`/agent/${s.slug}/apply`), r.body.includes("trips/agents/links"), r.body.includes("trips-agent-account-invite")], [200, true, true, true, true], `หน้า ${r.status}`);
   });
-  await st("C-4", "[http] เชิญทางอีเมล (C30): ok · ลิงก์เชิญ = <APP_URL>/agent/<slug>/invite#<กุญแจ> · ไม่มีคีย์ภายในอื่น · ผู้ดูอย่างเดียว ⇒ FORBIDDEN ไม่มีแถวใหม่ · ค้นรหัสไม่มีจริง ⇒ identity null", async () => {
+  await st("C-4", "[http] เชิญทางอีเมล (C30): ok · ลิงก์เชิญ = <APP_URL>/agent/<slug>/invite#<กุญแจ> · ไม่มีคีย์ภายในอื่น · ผู้ดูอย่างเดียว ⇒ FORBIDDEN ไม่มีแถวใหม่ · ค้นรหัสไม่มีจริง ⇒ identity null · ตัวตน ACTIVE ⇒ พบ · ตัวตนที่ปิดแล้ว ⇒ เหมือนไม่พบ (รอบแก้ c ข้อ 5)", async () => {
     needBase();
     const s = await needShop();
     const em = mail("shopinv"); usedEmails.push(em);
@@ -523,11 +523,16 @@ try {
     const a = await actC("inviteAgentAction", s, s.owner, input);
     const v = await actC("inviteAgentAction", s, s.viewer, { ...input, idempotencyKey: `qcbb-${STAMP}-inv2` });
     const lk = await actC("lookupAgentCodeAction", s, s.owner, { publicCode: "AG-ZZZZZZ" });
+    const cl = await mkAgent("closedident");
+    const clCode = (await q<{ c: string }>(`SELECT "publicCode" AS c FROM "AgentIdentity" WHERE id = $1`, [cl.i]))[0]?.c ?? "";
+    const lkA = await actC("lookupAgentCodeAction", s, s.owner, { publicCode: clCode });
+    await pool.query(`UPDATE "AgentIdentity" SET status = 'CLOSED' WHERE id = $1`, [cl.i]);
+    const lkC = await actC("lookupAgentCodeAction", s, s.owner, { publicCode: clCode });
     const rows = Number((await q<{ n: number }>(`SELECT count(*)::int AS n FROM "AgentAccount" WHERE "tenantId" = $1`, [s.id]))[0]?.n ?? -1);
     const url = String(a.json.inviteUrl ?? "");
-    eq([a.json.ok, url.startsWith(`${new URL(String(env.APP_URL)).origin}/agent/${s.slug}/invite#`), url.split("#")[1]?.length >= 20, Object.keys(a.json).filter((k) => !["ok", "status", "inviteUrl", "inviteExpiresAt", "maskedTo"].includes(k)), v.json.code, lk.json.ok, lk.json.identity ?? null, rows], [true, true, true, [], "FORBIDDEN", true, null, 1], `ผล ${a.body.slice(0, 160)}`);
+    eq([a.json.ok, url.startsWith(`${new URL(String(env.APP_URL)).origin}/agent/${s.slug}/invite#`), url.split("#")[1]?.length >= 20, Object.keys(a.json).filter((k) => !["ok", "status", "inviteUrl", "inviteExpiresAt", "maskedTo"].includes(k)), v.json.code, lk.json.ok, lk.json.identity ?? null, R(lkA.json.identity).publicCode ?? null, lkC.json.identity ?? null, rows], [true, true, true, [], "FORBIDDEN", true, null, clCode, null, 1], `ผล ${a.body.slice(0, 160)}`);
   });
-  await st("C-5", "[http] รายการ + ตรวจใบสมัคร (C28/C31): ใบสมัคร PENDING ขึ้นในตาราง · ?a=<id> มีฟอร์มอนุมัติ · HTML ไม่มีเลขภาษีเต็ม · อนุมัติด้วย expectedUpdatedAt เก่า ⇒ STALE ไม่เปลี่ยน · บล็อก (suspend จาก PENDING) ⇒ SUSPENDED", async () => {
+  await st("C-5", "[http] รายการ + ตรวจใบสมัคร (C28/C31): ใบสมัคร PENDING ขึ้นในตาราง · ?a=<id> มีฟอร์มอนุมัติ · HTML ไม่มีเลขภาษีเต็ม · อนุมัติด้วย expectedUpdatedAt เก่า ⇒ STALE ไม่เปลี่ยน · บล็อกด้วย expectedUpdatedAt เก่า ⇒ STALE (รอบแก้ c ข้อ 1) · บล็อกฉบับที่เปิดดู ⇒ SUSPENDED", async () => {
     needBase();
     const s = await needShop();
     const w = await mkAgent("shopapply");
@@ -537,9 +542,40 @@ try {
     const det = await hreq("GET", accPath(s, `?a=${accId}`), { cookies: staffCk(s, s.owner) });
     const st0 = await actC("agentAccountTransitionAction", s, s.owner, { op: "approve", agentAccountId: accId, expectedUpdatedAt: "2020-01-01T00:00:00.000Z" });
     const after0 = (await q<{ status: string }>(`SELECT status FROM "AgentAccount" WHERE id = $1`, [accId]))[0]?.status;
-    const bl = await actC("agentAccountTransitionAction", s, s.owner, { op: "block", agentAccountId: accId });
+    const blStale = await actC("agentAccountTransitionAction", s, s.owner, { op: "block", agentAccountId: accId, expectedUpdatedAt: "2020-01-01T00:00:00.000Z" });
+    const upd = (await q<{ u: Date }>(`SELECT "updatedAt" AS u FROM "AgentAccount" WHERE id = $1`, [accId]))[0]?.u;
+    const bl = await actC("agentAccountTransitionAction", s, s.owner, { op: "block", agentAccountId: accId, expectedUpdatedAt: upd instanceof Date ? upd.toISOString() : "" });
     const after1 = (await q<{ status: string }>(`SELECT status FROM "AgentAccount" WHERE id = $1`, [accId]))[0]?.status;
-    eq([list.status, list.body.includes("กระบี่ ซันไรส์"), list.body.includes("trips-agent-accounts-pending"), det.body.includes("trips-agent-account-approve"), /\d{9}4521/.test(det.body), st0.json.code, after0, bl.json.ok, after1], [200, true, true, true, false, "STALE", "PENDING", true, "SUSPENDED"], "ผล");
+    eq([list.status, list.body.includes("กระบี่ ซันไรส์"), list.body.includes("trips-agent-accounts-pending"), det.body.includes("trips-agent-account-approve"), /\d{9}4521/.test(det.body), st0.json.code, after0, blStale.json.code, bl.json.ok, after1], [200, true, true, true, false, "STALE", "PENDING", "STALE", true, "SUSPENDED"], "ผล");
+  });
+  await st("C-7", "[http] อนุมัติด้วย 'ทุกหน่วย' ⇒ unitIds = [] (ล้างการจำกัดหน่วยเดิม · รอบแก้ c ข้อ 4) · ตัวบวก: 'หน่วยนี้' ⇒ [unitId]", async () => {
+    needBase();
+    const s = await needShop();
+    const mk = async (tag: string) => {
+      const w = await mkAgent(tag);
+      const id = rid("acc");
+      await ins("AgentAccount", { id, tenantId: s.id, identityId: w.i, code: `U${randomBytes(2).toString("hex").toUpperCase()}`, status: "PENDING", partyId: "qcparty", unitIds: [s.unitId], legalName: `${MARK} ${tag}`, payeeType: "TH_JURISTIC", updatedAt: new Date() });
+      const u = (await q<{ u: Date }>(`SELECT "updatedAt" AS u FROM "AgentAccount" WHERE id = $1`, [id]))[0]?.u as Date;
+      return { id, u: u.toISOString() };
+    };
+    const a = await mk("unitall"), b = await mk("unitone");
+    const ra = await actC("agentAccountTransitionAction", s, s.owner, { op: "approve", agentAccountId: a.id, expectedUpdatedAt: a.u, units: "ALL" });
+    const rb = await actC("agentAccountTransitionAction", s, s.owner, { op: "approve", agentAccountId: b.id, expectedUpdatedAt: b.u, units: "UNIT" });
+    const ua = (await q<{ x: string[] }>(`SELECT "unitIds" AS x FROM "AgentAccount" WHERE id = $1`, [a.id]))[0]?.x, ub = (await q<{ x: string[] }>(`SELECT "unitIds" AS x FROM "AgentAccount" WHERE id = $1`, [b.id]))[0]?.x;
+    eq([ra.json.ok, rb.json.ok, ua, ub], [true, true, [], [s.unitId]], "ผล");
+  });
+  await st("C-8", "[http] แก้ข้อมูล: ผู้ติดต่อยาวเกิน (121 ตัว) ⇒ VALIDATION FIELD:name · ค่าเดิมไม่ถูกล้าง · ตัวบวก: ชื่อปกติบันทึกได้ (รอบแก้ c ข้อ 6)", async () => {
+    needBase();
+    const s = await needShop();
+    const w = await mkAgent("edlong");
+    const id = rid("acc");
+    await ins("AgentAccount", { id, tenantId: s.id, identityId: w.i, code: "EDL", status: "ACTIVE", partyId: "qcparty", unitIds: [], legalName: `${MARK} edlong`, payeeType: "TH_JURISTIC", contact: JSON.stringify({ name: "ชื่อเดิม", phone: "0811111111" }), approvedAt: new Date(), updatedAt: new Date() });
+    const u0 = ((await q<{ u: Date }>(`SELECT "updatedAt" AS u FROM "AgentAccount" WHERE id = $1`, [id]))[0]?.u as Date).toISOString();
+    const bad = await actC("updateAgentProfileAction", s, s.owner, { agentAccountId: id, expectedUpdatedAt: u0, patch: { contact: { name: "ก".repeat(121), phone: "0811111111" } } });
+    const c1 = R((await q<{ c: unknown }>(`SELECT contact AS c FROM "AgentAccount" WHERE id = $1`, [id]))[0]?.c);
+    const good = await actC("updateAgentProfileAction", s, s.owner, { agentAccountId: id, expectedUpdatedAt: u0, patch: { contact: { name: "ชื่อใหม่", phone: "0811111111" } } });
+    const c2 = R((await q<{ c: unknown }>(`SELECT contact AS c FROM "AgentAccount" WHERE id = $1`, [id]))[0]?.c);
+    eq([bad.json.code, bad.json.reason, c1.name, good.json.ok, c2.name], ["VALIDATION", "FIELD:name", "ชื่อเดิม", true, "ชื่อใหม่"], `ผล ${good.body.slice(0, 120)}`);
   });
   await st("C-6", "[http] ดูได้อย่างเดียว (C34): พนักงานมีแค่ agency.account.view + จำกัดหน่วย ⇒ 200 · data-readonly=1 · ป้าย 'ดูได้อย่างเดียว' · ไม่มีปุ่มเชิญ/ฟอร์มอนุมัติ · action ระงับ ⇒ FORBIDDEN", async () => {
     needBase();

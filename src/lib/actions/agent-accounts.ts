@@ -93,7 +93,8 @@ export async function lookupAgentCodeAction(unitSlug: string, input: unknown): P
   if (!allowed) return { ok: false, code: "FORBIDDEN" };
   const r = await lookupAgentIdentityByCode(ctx, { publicCode: (str(rec(input), "publicCode", 32) ?? "").trim() });
   if (!r.ok) return fail(r);
-  return { ok: true, identity: r.identity ? { publicCode: r.identity.publicCode, displayName: r.identity.displayName } : null };
+  // r1 (ผู้ตรวจรอบ c ข้อ 5): ตัวตนที่ไม่ ACTIVE (ปิดแล้ว) = เหมือนไม่พบ
+  return { ok: true, identity: r.identity && r.identity.status === "ACTIVE" ? { publicCode: r.identity.publicCode, displayName: r.identity.displayName } : null };
 }
 
 const OPS = {
@@ -122,8 +123,9 @@ export async function agentAccountTransitionAction(unitSlug: string, input: unkn
   const expectedUpdatedAt = str(i, "expectedUpdatedAt", 40) ?? "";
   if (op === "approve") {
     const code = (str(i, "code", 32) ?? "").trim().toUpperCase();
-    const unitIds = unitsOf(i.units, unitId);
-    const r = await approveAgentAccount(ctx, { agentAccountId, expectedUpdatedAt, ...(code ? { code } : {}), ...(unitIds ? { unitIds } : {}) });
+    // r1 (ผู้ตรวจรอบ c ข้อ 4): "ทุกหน่วย" ⇒ unitIds [] (ล้างการจำกัดหน่วยเดิม · บริการถือ [] = ไม่จำกัด: visible/links-vm/allotment ใช้ unitIds.length === 0)
+    const unitIds = i.units === "UNIT" ? [unitId] : [];
+    const r = await approveAgentAccount(ctx, { agentAccountId, expectedUpdatedAt, ...(code ? { code } : {}), unitIds });
     if (!r.ok) return fail(r);
     const tierCode = TIERS.find((x) => x === i.tierCode);
     if (tierCode) {
@@ -137,6 +139,12 @@ export async function agentAccountTransitionAction(unitSlug: string, input: unkn
     const r = await reissueAgentInvite(ctx, { agentAccountId });
     if (!r.ok) return fail(r);
     return { ok: true, status: r.status, inviteUrl: inviteUrlOf(tenantSlug, r.inviteToken), inviteExpiresAt: r.inviteExpiresAt };
+  }
+  if (op === "block") {
+    // r1 (ผู้ตรวจรอบ c ข้อ 1): บล็อกได้เฉพาะใบสมัคร PENDING ฉบับที่ร้านเปิดดู — สถานะ/เวลาไม่ตรง ⇒ STALE (ไม่ระงับบัญชีที่เพิ่งถูกอนุมัติ)
+    const cur = await getAgentAccount(ctx, { agentAccountId });
+    if (!cur.ok) return fail(cur);
+    if (cur.account.status !== "PENDING" || cur.account.updatedAt !== expectedUpdatedAt) return { ok: false, code: "STALE", reason: "STATE_CONFLICT" };
   }
   const r =
     op === "reject"
@@ -169,6 +177,16 @@ export async function updateAgentProfileAction(unitSlug: string, input: unknown)
   const money = "payeeType" in p || "taxId" in p || "bankAccount" in p;
   const { ctx, allowed } = await ctxOf(unitSlug, money ? ["agency.account.money"] : ["agency.account.edit"]);
   if (!allowed) return { ok: false, code: "FORBIDDEN" };
+  // r1 (ผู้ตรวจรอบ c ข้อ 6): ช่องข้อความยาวเกินเพดานของบริการ ⇒ VALIDATION ชี้ช่อง (ไม่ตัด/ไม่ล้างค่าเดิม)
+  const c0 = rec(p.contact);
+  const LIMITS: [Rec, string, number, string][] = [
+    [p, "legalName", 200, "legalName"], [p, "code", 16, "code"], [p, "licenceNo", 40, "licenceNo"], [p, "licenceExpiry", 10, "licenceExpiry"], [p, "taxId", 40, "taxId"], [p, "bankAccount", 40, "bank"],
+    [c0, "name", 120, "name"], [c0, "phone", 40, "phone"], [c0, "email", 320, "email"], [c0, "lineId", 64, "lineId"],
+  ];
+  for (const [o, k, max, field] of LIMITS) {
+    const v = o[k];
+    if (v !== undefined && v !== null && (typeof v !== "string" || v.trim().length > max)) return { ok: false, code: "VALIDATION", reason: `FIELD:${field}` };
+  }
   const patch: AgentProfilePatch = {};
   const legalName = str(p, "legalName", 400);
   if (legalName !== undefined && legalName.trim()) patch.legalName = legalName.trim();

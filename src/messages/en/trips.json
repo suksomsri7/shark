@@ -3750,6 +3750,7 @@
       "ALL": "All",
       "aria": "Filter by status",
       "search": "Search name, short code or AG- code",
+      "truncated": "Showing the latest {n} — use the filters or search to see the rest",
       "noMatch": "No agencies match this filter"
     },
     "status": {
@@ -3883,6 +3884,7 @@
       "block": "Block applicant",
       "foot": "Reject = can reapply after 7 days · Block = can’t reapply until you close this account",
       "done": "{name} approved",
+      "tierNoPerm": "Tiers are set on the agency prices page by someone with permission",
       "tierFail": "Approved, but the tier wasn’t set — set it on the agency prices page"
     },
     "dlg": {
@@ -3941,6 +3943,7 @@
       "save": "Save",
       "reload": "Reload",
       "saved": "Saved",
+      "tooLong": "The marked field is too long — shorten it and save again (nothing was changed)",
       "nothing": "Nothing changed yet",
       "STALE": "Someone else changed this first — reload and edit again (your changes weren’t saved)",
       "CODE_TAKEN": "Another agency already uses this code"
