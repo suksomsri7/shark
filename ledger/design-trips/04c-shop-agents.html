@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="th"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>04c · ทะเบียนเอเจนซี่ฝั่งร้าน</title>
+<style>
+/* 04c · ประตูเข้าพอร์ทัลเอเจนซี่ + ทะเบียนเอเจนซี่ฝั่งร้าน (A1.2b รอบ b/c) — ภาพร่างนิ่ง
+   โทเคนสีชุด design-trips (_base.part / 04b / 06b) · ไม่เพิ่มสี · ฟอนต์ IBM Plex Sans Thai ในเครื่อง (ไม่โหลดจากเน็ต) */
+:root{
+  --ink:#0a0a0a; --ink2:#404040; --mut:#737373; --mut2:#a3a3a3;
+  --line:#e5e5e5; --line2:#d4d4d4; --sf:#fff; --sf2:#fafafa; --stage:#f4f5f7;
+  --acc:#1d4ed8; --acc-bg:#e9eefc; --dg:#b91c1c;
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-font-smoothing:antialiased}
+body{font-family:'IBM Plex Sans Thai','Noto Sans Thai',system-ui,sans-serif;color:var(--ink);background:var(--stage);font-size:14px;line-height:1.5}
+code,.mono{font-family:ui-monospace,'DejaVu Sans Mono',Menlo,monospace;font-size:.92em}
+.cap{max-width:1440px;margin:0 auto;padding:18px 24px 10px;font-size:12.5px;font-weight:700;color:var(--ink2);line-height:1.6}
+.cap span{font-weight:400;color:var(--mut)}
+.tid{font:500 10.5px/1.3 ui-monospace,'DejaVu Sans Mono',monospace;color:var(--acc);background:var(--acc-bg);border-radius:4px;padding:1px 5px;white-space:nowrap;vertical-align:middle}
+.sp{flex:1}
+.mut{color:var(--mut)}.ink2{color:var(--ink2)}.dg{color:var(--dg)}
+small{font-size:12.5px}
+.nw{white-space:nowrap}
+b,strong{font-weight:700}
+
+/* ── ป้ายรหัสฉาก ── */
+.cid{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:22px;padding:0 7px;border-radius:6px;background:var(--ink);color:var(--sf);font:700 12px/1 ui-monospace,'DejaVu Sans Mono',monospace;flex:none}
+.slbl{display:flex;align-items:flex-start;gap:8px;margin:0 0 8px;font-size:13px;font-weight:700;color:var(--ink2);min-width:0}
+.slbl .t{min-width:0}
+.slbl small{display:block;font-weight:400;color:var(--mut);font-size:12px;overflow-wrap:anywhere}
+
+/* ── ตารางฉาก ── */
+.board{max-width:1440px;margin:0 auto 28px;padding:0 24px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px 24px;align-items:start}
+.board.c2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.board .wide{grid-column:1/-1}
+.sec{max-width:1440px;margin:8px auto 12px;padding:0 24px;font-size:15px;font-weight:700;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.sec span{font-size:12.5px;font-weight:400;color:var(--mut)}
+
+/* ── เฟรมจอเอเจนซี่ ── */
+.scr{background:var(--sf);border:1px solid var(--line2);border-radius:16px;overflow:hidden;display:flex;flex-direction:column;min-width:0}
+.agtop{display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--line);min-height:56px}
+.agtop .mk{width:32px;height:32px;border-radius:9px;background:var(--ink);color:var(--sf);display:grid;place-items:center;font-size:11.5px;font-weight:700;flex:none}
+.agtop .mk.o{background:var(--sf);color:var(--ink);border:1.5px solid var(--ink)}
+.agtop b{font-size:14.5px;line-height:1.3}
+.agtop small{display:block;font-size:12px;color:var(--mut);font-weight:400}
+.agtop .nm{min-width:0;flex:1}
+.lang{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;font-size:12px;flex:none}
+.lang span{padding:4px 9px;color:var(--mut)}.lang span.on{background:var(--ink);color:var(--sf);font-weight:700}
+.av{width:34px;height:34px;border-radius:50%;background:var(--sf2);border:1px solid var(--line2);display:grid;place-items:center;font-size:12px;font-weight:700;color:var(--ink2);flex:none}
+.pg{padding:20px 16px 24px;display:flex;flex-direction:column;gap:14px;min-width:0}
+.pg.c{max-width:420px;width:100%;margin:0 auto}
+.pg h1{font-size:20px;line-height:1.35}
+.pg h2{font-size:16px;line-height:1.4}
+.lead{color:var(--ink2);font-size:14px}
+.foot{border-top:1px solid var(--line);padding:12px 16px;font-size:12.5px;color:var(--mut);display:flex;gap:6px 14px;flex-wrap:wrap}
+.back{display:inline-flex;align-items:center;gap:6px;color:var(--ink2);font-size:13.5px}
+.back::before{content:"‹";font-size:20px;line-height:1}
+
+/* ── ช่องกรอก / ปุ่ม ── */
+.fld{display:flex;flex-direction:column;gap:4px;min-width:0}
+.lbl{font-size:13px;color:var(--ink2);font-weight:600}
+.lbl i{font-style:normal;font-weight:400;color:var(--mut)}
+.inp{min-height:48px;border:1px solid var(--line2);border-radius:12px;padding:0 14px;display:flex;align-items:center;font-size:15px;background:var(--sf);min-width:0;overflow-wrap:anywhere}
+.inp.fo{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.inp.err{border-color:var(--dg);box-shadow:inset 0 0 0 1px var(--dg)}
+.inp.ro{background:var(--sf2);color:var(--ink2)}
+.inp.dis{background:var(--sf2);color:var(--mut2);border-style:dashed}
+.inp .ph2{color:var(--mut2)}
+.sel{min-height:48px;border:1px solid var(--line2);border-radius:12px;padding:0 14px;display:flex;align-items:center;gap:8px;font-size:15px;background:var(--sf);min-width:0}
+.sel::after{content:"▾";margin-left:auto;color:var(--mut)}
+.help{font-size:12.5px;color:var(--mut)}
+.inbtn{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;border-radius:12px;background:var(--ink);color:var(--sf);font-weight:700;font-size:15px;padding:0 18px;text-align:center}
+.inbtn.off{background:var(--line);color:var(--mut)}
+.inbtn.gh{background:var(--sf);color:var(--ink);border:1px solid var(--line2);font-weight:600}
+.inbtn.dgr{background:var(--sf);color:var(--dg);border:1.5px solid var(--dg)}
+.inbtn.dgf{background:var(--dg);color:#fff}
+.lnk{color:var(--ink2);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line2)}
+.lnk.acc{color:var(--acc);text-decoration-color:currentColor}
+.lnk.dg{color:var(--dg);text-decoration-color:currentColor}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;min-width:0}
+.row.j{justify-content:space-between}
+.g2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.errl{color:var(--dg);font-size:13.5px;display:flex;gap:6px;align-items:flex-start}
+.errl::before{content:"!";flex:none;width:16px;height:16px;border-radius:50%;background:var(--dg);color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center;margin-top:2px}
+
+/* รหัส 6 หลัก */
+.otp{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;max-width:340px}
+.otp span{height:54px;border:1px solid var(--line2);border-radius:12px;display:grid;place-items:center;font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;background:var(--sf)}
+.otp span.cur{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.otp.err span{border-color:var(--dg);box-shadow:inset 0 0 0 1px var(--dg)}
+.otp.dis span{background:var(--sf2);color:var(--mut2);border-style:dashed}
+.sentto{border:1px solid var(--line);background:var(--sf2);border-radius:12px;padding:12px 14px;font-size:14px;color:var(--ink2)}
+.sentto b{color:var(--ink);font-family:ui-monospace,'DejaVu Sans Mono',monospace;font-size:13.5px;white-space:nowrap}
+.cd{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13.5px;color:var(--ink2)}
+.cd .t{font-variant-numeric:tabular-nums;font-weight:700;color:var(--ink)}
+
+/* กล่องข้อความ */
+.note{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);background:var(--sf2);border-radius:12px;padding:10px 12px;font-size:13.5px;color:var(--ink2);min-width:0}
+.note>span:last-child{min-width:0}
+.note.acc{border-color:var(--acc-bg);background:var(--acc-bg);color:var(--ink)}
+.note.dg{border-color:var(--dg);background:var(--sf);color:var(--ink)}
+.note.ink{border:2px solid var(--ink);background:var(--sf);color:var(--ink)}
+.note .ic{flex:none;width:18px;height:18px;border-radius:50%;border:1.5px solid currentColor;display:grid;place-items:center;font-size:11px;font-weight:700;margin-top:1px}
+.note.dg .ic{color:var(--dg)}.note.acc .ic{color:var(--acc)}
+.note b{display:block}
+.stbox{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:8px 4px}
+.okc{width:56px;height:56px;border-radius:50%;background:var(--ink);color:var(--sf);display:grid;place-items:center;font-size:24px;font-weight:700}
+.okc.wn{background:var(--sf);color:var(--dg);border:2px solid var(--dg)}
+.okc.wt{font-size:15px;background:var(--acc-bg);color:var(--acc);border:2px dashed var(--acc)}
+.okc.nu{background:var(--sf2);color:var(--mut);border:2px solid var(--line2)}
+
+/* ประกาศความเป็นส่วนตัว */
+.pn{border:1px solid var(--line2);border-radius:12px;background:var(--sf2);padding:12px 14px;display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--ink2)}
+.pn h4{font-size:13.5px;color:var(--ink);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pn ul{padding-left:18px;display:flex;flex-direction:column;gap:3px}
+.draft{display:inline-flex;align-items:center;border:1.5px dashed var(--dg);color:var(--dg);border-radius:6px;padding:0 7px;font-size:11.5px;font-weight:700;white-space:nowrap}
+.chk{display:flex;gap:10px;align-items:flex-start;font-size:14px;min-width:0}
+.chk i{flex:none;width:22px;height:22px;border:1.5px solid var(--ink);border-radius:6px;display:grid;place-items:center;font-style:normal;font-size:13px;margin-top:1px}
+.chk i.on{background:var(--ink);color:var(--sf)}
+.chk i.err{border-color:var(--dg);box-shadow:inset 0 0 0 1px var(--dg)}
+
+/* การ์ดเล็ก / รายการร้าน */
+.mcd{border:1px solid var(--line);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:10px;min-width:0;background:var(--sf)}
+.mcd.hi{border:2px solid var(--ink)}
+.shop{display:flex;gap:12px;align-items:flex-start;min-width:0}
+.shop .lg{width:40px;height:40px;border-radius:10px;background:#0b132b;color:#fff;display:grid;place-items:center;font-weight:700;font-size:13px;flex:none}
+.shop .lg.g{background:var(--sf2);color:var(--mut);border:1px solid var(--line2)}
+.shop .i{flex:1;min-width:0}
+.shop .i b{display:block;font-size:15px;line-height:1.35}
+.shop .i small{display:block;color:var(--mut);font-size:12.5px}
+.st{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:2px 10px;font-size:12.5px;font-weight:700;white-space:nowrap;border:1.5px solid transparent;flex:none}
+.st.ok{background:var(--ink);color:var(--sf)}
+.st.wait{background:var(--acc-bg);color:var(--acc);border-color:var(--acc);border-style:dashed}
+.st.inv{color:var(--ink);border-color:var(--ink);background:var(--sf)}
+.st.sus{background:var(--dg);color:#fff}
+.st.cl{color:var(--mut);border-color:var(--line2);background:var(--sf2)}
+.st.exp{color:var(--mut);border-color:var(--line2);border-style:dashed;background:var(--sf2)}
+.why{font-size:13px;color:var(--ink2)}
+.why.dg{color:var(--dg)}
+.kv{display:grid;grid-template-columns:118px minmax(0,1fr);gap:6px 10px;font-size:14px;min-width:0}
+.kv .k{color:var(--mut)}
+.kv .v{min-width:0;overflow-wrap:anywhere}
+.code{display:flex;align-items:center;gap:8px;border:1px dashed var(--line2);border-radius:12px;padding:8px 8px 8px 14px;background:var(--sf2);min-width:0}
+.code b{flex:1;font:700 17px/1.3 ui-monospace,'DejaVu Sans Mono',monospace;letter-spacing:.04em;min-width:0}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;padding:0 12px;border:1px solid var(--line2);border-radius:10px;background:var(--sf);font-size:13.5px;color:var(--ink);white-space:nowrap}
+.btn.sm{min-height:34px;padding:0 10px;font-size:13px;border-radius:8px}
+.btn.pri{background:var(--ink);color:var(--sf);border-color:var(--ink);font-weight:700}
+.btn.dgr{color:var(--dg)}
+.btn.off{color:var(--mut2);background:var(--sf2);border-style:dashed}
+.lst{display:flex;flex-direction:column}
+.li{display:flex;align-items:center;gap:10px;padding:11px 0;border-top:1px solid var(--line);font-size:14px;min-width:0}
+.li:first-child{border-top:0}
+.li .i{flex:1;min-width:0}
+.li .i b{display:block;font-weight:600}
+.li .i small{display:block;color:var(--mut)}
+.role{display:inline-flex;border:1px solid var(--line2);border-radius:6px;padding:0 7px;font-size:12px;color:var(--ink2);white-space:nowrap}
+.dz{border:1.5px solid var(--dg);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.dz h3{font-size:14.5px;color:var(--dg)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;padding:3px;gap:2px;background:var(--sf2);flex-wrap:wrap}
+.seg span{padding:7px 14px;border-radius:8px;font-size:13.5px;color:var(--ink2);white-space:nowrap}
+.seg span.on{background:var(--sf);color:var(--ink);font-weight:700;box-shadow:0 0 0 1px var(--line2)}
+.radio{display:flex;flex-direction:column;gap:8px}
+.radio label{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:14px;min-width:0}
+.radio label.on{border:2px solid var(--ink)}
+.radio i{flex:none;width:18px;height:18px;border-radius:50%;border:1.5px solid var(--ink2);margin-top:2px;position:relative}
+.radio label.on i::after{content:"";position:absolute;inset:3px;border-radius:50%;background:var(--ink)}
+.radio small{display:block;color:var(--mut);font-size:12.5px}
+.radio.g2{display:grid}
+
+/* กล่องยืนยัน (ซ้อนบนจอ) */
+.dim{background:rgba(10,10,10,.38);padding:28px 16px;display:grid;place-items:center;flex:1}
+.dlg{border-radius:16px;background:var(--sf);padding:18px;width:100%;max-width:400px;box-shadow:0 12px 32px rgba(0,0,0,.16);display:flex;flex-direction:column;gap:12px}
+.dlg h3{font-size:16.5px;line-height:1.4}
+.dlg ul{padding-left:18px;font-size:13.5px;color:var(--ink2);display:flex;flex-direction:column;gap:3px}
+.dlg .acts{display:flex;gap:8px;flex-wrap:wrap}
+.dlg .acts>*{flex:1 1 140px}
+.steps2{display:flex;gap:6px;font-size:12px;color:var(--mut)}
+.steps2 span{flex:1;display:flex;flex-direction:column;gap:4px}
+.steps2 span::before{content:"";height:4px;border-radius:4px;background:var(--line)}
+.steps2 span.dn::before{background:var(--ink)}
+.steps2 span.on{color:var(--ink);font-weight:700}
+.toast{display:flex;gap:10px;align-items:center;background:var(--ink);color:var(--sf);border-radius:12px;padding:10px 14px;font-size:13.5px}
+
+/* ── ฝั่งร้าน (เปลือกจอจริง · ตาม 04b/06b) ── */
+.app{max-width:1440px;margin:0 auto;background:var(--sf);border:1px solid var(--line2);border-radius:8px;overflow:hidden}
+.topbar{height:56px;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--line)}
+.topbar .lg{width:32px;height:32px;border-radius:8px;background:var(--acc);color:#fff;display:grid;place-items:center;font-size:11px;font-weight:700}
+.topbar b{font-size:14.5px}
+.topbar .rep{border:1px solid var(--ink);border-radius:999px;padding:6px 14px;font-size:13px;white-space:nowrap}
+.topbar .av2{width:34px;height:34px;border-radius:50%;background:radial-gradient(circle at 40% 40%,#fff 0 30%,var(--acc) 31% 60%,var(--acc-bg) 61%)}
+.topbar .hb{display:none;font-size:22px;line-height:1;width:28px}
+.body{display:flex}
+.side{width:260px;flex:none;border-right:1px solid var(--line);padding:16px;display:flex;flex-direction:column;gap:6px}
+.side .biz{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:10px}
+.side .biz i{width:34px;height:34px;border-radius:8px;background:var(--acc);color:#fff;display:grid;place-items:center;font-style:normal;font-size:11px;font-weight:700}
+.side .biz small{display:block;color:var(--mut);font-size:11px}
+.side .it{padding:9px 10px;border-radius:8px;color:var(--ink2)}
+.side .it.on{border:1px solid var(--line);color:var(--acc);font-weight:700}
+.side .grp{font-size:12px;color:var(--mut);margin-top:10px}
+.main{flex:1;min-width:0;padding:0 24px 28px}
+.unav{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-height:64px;border-bottom:1px solid var(--line);padding:8px 0}
+.unav .u{display:flex;align-items:center;gap:8px;font-weight:700;margin-right:10px}
+.unav .u i{width:32px;height:32px;border-radius:8px;background:var(--ink);color:#fff;display:grid;place-items:center;font-style:normal;font-size:13px}
+.unav a{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:8px;color:var(--ink2);white-space:nowrap}
+.unav a.on{background:var(--sf2);font-weight:700;color:var(--ink);border:1px solid var(--line)}
+.subnav{display:flex;gap:6px;flex-wrap:wrap;margin-top:14px}
+.subnav span{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--line);color:var(--ink2);font-size:13.5px;white-space:nowrap}
+.subnav span.on{background:var(--ink);color:var(--sf);border-color:var(--ink);font-weight:700}
+.ph{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin:20px 0 16px}
+.ph h1{font-size:22px;line-height:1.3}
+.ph p{color:var(--mut);font-size:13.5px}
+.ph .act{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.card{display:flex;flex-direction:column;gap:12px;min-width:0;border:1px solid var(--line);border-radius:16px;background:var(--sf);padding:20px}
+.ch{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ch h2{font-size:16px;line-height:1.35}
+.filters{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.filters .inp{min-height:44px;border-radius:8px;min-width:260px;font-size:14px}
+.ltab{width:100%;border-collapse:collapse;font-size:13.5px;table-layout:fixed}
+.ltab th{text-align:left;font-size:12px;color:var(--mut);font-weight:600;padding:10px;border-bottom:1px solid var(--line);white-space:nowrap}
+.ltab td{padding:12px 10px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:break-word}
+.ltab tr.dimrow td{color:var(--mut)}
+.ltab tr.sel td{background:var(--sf2)}
+.ltab b.ag{display:block;font-size:14px;color:var(--ink)}
+.ltab small{display:block;color:var(--mut)}
+.ltab .acts{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
+.llist{display:none}
+.shopgrid{display:grid;grid-template-columns:minmax(0,1fr) 440px;gap:20px;align-items:start}
+.panel{border:1px solid var(--line2);border-radius:16px;background:var(--sf);padding:20px;display:flex;flex-direction:column;gap:14px;box-shadow:-8px 0 24px rgba(10,10,10,.06);min-width:0}
+.panel h2{font-size:17px}
+.panel .x{margin-left:auto;font-size:20px;color:var(--mut);line-height:1}
+.sx .inp,.sx .sel{min-height:44px;border-radius:8px;font-size:14px}
+.sx .inbtn{min-height:44px;border-radius:8px;font-size:14px}
+.form{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px 16px}
+.form .full{grid-column:1/-1}
+.grp2{font-size:12.5px;font-weight:700;color:var(--mut);border-top:1px solid var(--line);padding-top:12px;margin-top:2px}
+.ro-badge{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line2);border-radius:999px;padding:3px 12px;font-size:12.5px;color:var(--ink2);white-space:nowrap}
+.cnt{display:inline-flex;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--sf2);border:1px solid var(--line2);font-size:11.5px;font-weight:700;align-items:center;justify-content:center;margin-left:2px}
+.seg span.on .cnt{background:var(--ink);color:var(--sf);border-color:var(--ink)}
+.lock{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--mut)}
+.lock{border:1px dashed var(--line2);border-radius:6px;padding:0 6px;font-weight:400}
+.empty{border:1px dashed var(--line2);border-radius:14px;padding:28px 20px;text-align:center;color:var(--mut);display:flex;flex-direction:column;gap:8px;align-items:center}
+.empty b{color:var(--ink);font-size:16px}
+.ways{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;width:100%;max-width:960px;text-align:left}
+.way{border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:8px;background:var(--sf);color:var(--ink2);font-size:13.5px;min-width:0}
+.way b{font-size:14.5px;color:var(--ink)}
+.url{font:12.5px/1.45 ui-monospace,'DejaVu Sans Mono',monospace;background:var(--sf2);border:1px solid var(--line);border-radius:8px;padding:7px 9px;overflow-wrap:anywhere;display:block;color:var(--ink2)}
+.sstage{max-width:1440px;margin:0 auto 28px;padding:0 24px}
+.dlgrow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;align-items:start}
+.dlgrow .dlg{max-width:none;box-shadow:0 6px 20px rgba(0,0,0,.10);border:1px solid var(--line2)}
+
+/* ── จอกลาง 761–1199 ── */
+@media (max-width:1199px){
+  .board{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .side{display:none}
+  .topbar .hb{display:block}
+  .shopgrid{grid-template-columns:minmax(0,1fr)}
+  .panel{box-shadow:none}
+  .dlgrow{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ways{grid-template-columns:minmax(0,1fr)}
+  .ltab col.hm,.ltab .hm{display:none}
+}
+/* ── มือถือ ≤760 ── */
+@media (max-width:760px){
+  .cap{padding:12px 16px 8px}
+  .tid{display:none}
+  .board,.board.c2{grid-template-columns:minmax(0,1fr);padding:0 12px;gap:24px}
+  .sec{padding:0 16px}
+  .app{border:0;border-radius:0}
+  .topbar .rep{display:none}
+  .main{padding:0 16px 24px}
+  .unav{padding:10px 0}
+  .ph h1{font-size:20px}
+  .ph .act{margin-left:0;width:100%}
+  .ph .act .btn{flex:1}
+  .filters .inp{min-width:0;flex:1 1 100%}
+  .card{padding:16px}
+  .ltab{display:none}
+  .llist{display:flex;flex-direction:column;gap:10px}
+  .litem{border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px;min-width:0}
+  .litem .hd2{display:flex;align-items:flex-start;gap:8px}
+  .litem .hd2 b{flex:1;min-width:0;font-size:14.5px}
+  .litem .mt{font-size:13px;color:var(--ink2);display:grid;grid-template-columns:92px minmax(0,1fr);gap:2px 8px}
+  .litem .mt .k{color:var(--mut)}
+  .litem .acts{display:flex;gap:8px;flex-wrap:wrap}
+  .litem .acts .btn{flex:1}
+  .form{grid-template-columns:minmax(0,1fr)}
+  .sstage{padding:0 12px}
+  .dlgrow{grid-template-columns:minmax(0,1fr)}
+  .kv{grid-template-columns:104px minmax(0,1fr)}
+  .seg{display:flex}
+  .seg span{flex:1 1 auto;text-align:center;padding:7px 10px}
+  .panel{padding:16px;border-radius:14px}
+}
+@media (min-width:761px){.only-m{display:none}}
+@media (max-width:760px){.hide-m{display:none}}
+/* แก้ซ้อน: ป้ายฉากในหัวส่วน · ตัวนับในแถบแบ่ง */
+.sec .cid{color:var(--sf);font-size:12px;font-weight:700}
+.seg span.cnt{padding:0 6px;border-radius:999px;font-size:11.5px;box-shadow:none}
+.seg span.on .cnt{background:var(--ink);color:var(--sf)}
+</style></head><body>
+<p class="cap">04c · ทะเบียนเอเจนซี่ฝั่งร้าน (A1.2b รอบ c) — ฉาก C28–C34 · จอใหญ่เป็นหลัก <span>— เส้นทาง <code>/app/u/&lt;หน่วย&gt;/trips/agents/accounts</code> (แถบย่อย "บัญชีและสัญญา" ข้าง "ลิงก์ขาย" ของภาพ 04b · วันนี้ป้าย "เร็ว ๆ นี้") · เรียก facade ฝั่งร้านของ modules/agency ด้วย session พนักงานเท่านั้น · สิทธิ์ agency.account.view / .invite / .approve / .suspend / .edit / .money · ร้าน อันดามันไดฟ์ ตั้ง "อนุมัติเอเจนซี่ก่อนขาย" (A36 ค่าเริ่ม) · ไม่มีเลขภาษีเต็มใน HTML (4 ตัวท้ายเท่านั้น · ป้าย "เอเจนซี่แจ้งเอง") · ดู ณ 10 ธ.ค. 2569 · ป้ายฟ้า = data-testid ที่เสนอ</span></p>
+
+<div class="sec"><span class="cid">C28</span> รายการ (มีรายการ · ตัวกรองสถานะ · ผู้มีสิทธิ์ครบ) <span>ตาราง 7 คอลัมน์ที่ 1440 · 1024 ซ่อนคอลัมน์ประเภท/ใบอนุญาต/สมาชิก · 390 การ์ดรายบัญชี · ปุ่มตามสถานะ (ผังสถานะ A1.2 §3.1)</span></div>
+<div class="sstage">
+<div class="app" data-testid="trips-agent-accounts">
+ <div class="topbar"><span class="hb">☰</span><span class="lg">อด</span><b>อันดามันไดฟ์</b><span class="sp"></span><span class="rep">แจ้งปัญหาการใช้งาน</span><span class="av2"></span></div>
+ <div class="body">
+  <aside class="side">
+   <div class="biz"><i>อด</i><span><small>กิจการ</small><b>อันดามันไดฟ์</b></span></div>
+   <span class="it">หน้าหลัก</span><span class="grp">ระบบทั้งหมด</span><span class="it on">ทัวร์ภูเก็ต</span><span class="it">คลังความรู้ (KB)</span><span class="it">การจัดการ (Page)</span>
+  </aside>
+  <main class="main">
+   <nav class="unav"><span class="u"><i>ท</i>ทัวร์ภูเก็ต</span><a>สินค้า</a><a>รอบและที่ว่าง</a><a>การจอง</a><a class="on">เอเจนซี่</a><a>หน้าจองและช่องทาง</a><a>ตั้งค่า</a></nav>
+   <div class="subnav" data-testid="trips-agent-accounts-subnav"><span>ลิงก์ขาย</span><span class="on">บัญชีและสัญญา</span></div>
+   <div class="ph">
+    <div><h1>บัญชีเอเจนซี่</h1><p>เอเจนซี่ที่ขายทัวร์ของร้าน — เชิญ อนุมัติใบสมัคร ระงับ หรือแก้ข้อมูล</p></div>
+    <div class="act"><span class="btn pri" data-testid="trips-agent-accounts-invite">+ เชิญเอเจนซี่</span></div>
+   </div>
+   <div class="note acc" style="margin-bottom:16px" data-testid="trips-agent-accounts-pending-note"><span class="ic">i</span><span><b>มีใบสมัครรอคุณ 2 ใบ</b>ร้านตั้งให้อนุมัติเอเจนซี่ก่อนเริ่มขาย (ตั้งค่า › เอเจนซี่) — ใบสมัครที่ยังไม่อนุมัติยังขายไม่ได้</span></div>
+   <section class="card" data-testid="trips-agent-accounts-list">
+    <div class="filters">
+     <span class="seg" data-testid="trips-agent-accounts-filter-status"><span>รออนุมัติ <span class="cnt">2</span></span><span>ใช้งาน <span class="cnt">3</span></span><span>เชิญแล้ว <span class="cnt">1</span></span><span>ระงับ <span class="cnt">1</span></span><span>ปิดแล้ว <span class="cnt">1</span></span><span class="on">ทั้งหมด <span class="cnt">8</span></span></span>
+     <div class="inp" data-testid="trips-agent-accounts-search"><span class="ph2">ค้นชื่อ รหัสย่อ หรือรหัส AG-</span></div>
+    </div>
+    <table class="ltab" data-testid="trips-agent-accounts-table">
+     <colgroup><col style="width:22%"><col class="hm" style="width:12%"><col style="width:20%"><col class="hm" style="width:13%"><col class="hm" style="width:7%"><col style="width:10%"><col style="width:16%"></colgroup>
+     <thead><tr><th>เอเจนซี่</th><th class="hm">ผู้รับเงิน</th><th>สถานะ</th><th class="hm">ใบอนุญาตนำเที่ยว</th><th class="hm">ทีม</th><th>อัปเดต</th><th style="text-align:right">จัดการ</th></tr></thead>
+     <tbody>
+      <tr data-testid="trips-agent-account-row" data-status="PENDING"><td><b class="ag">Krabi Sunrise Travel</b><small class="mono">AG-4HN8PV</small></td><td class="hm">นิติบุคคลไทย</td><td><span class="st wait">รออนุมัติ</span><div class="why">สมัครเอง 8 ธ.ค.</div></td><td class="hm"><span class="dg">หมดอายุแล้ว</span><small>30 ก.ย. 2569</small></td><td class="hm">1</td><td>8 ธ.ค.</td><td><div class="acts"><span class="btn sm pri" data-testid="trips-agent-account-review">ตรวจใบสมัคร</span></div></td></tr>
+      <tr data-testid="trips-agent-account-row" data-status="PENDING"><td><b class="ag">บ้านทัวร์ราไวย์</b><small class="mono">AG-9TQ3RE</small></td><td class="hm">บุคคลธรรมดาไทย</td><td><span class="st wait">รออนุมัติ</span><div class="why">ตอบรับคำเชิญด้วยอีเมลอื่น</div></td><td class="hm"><span class="mut">ไม่ได้แจ้ง</span></td><td class="hm">2</td><td>9 ธ.ค.</td><td><div class="acts"><span class="btn sm pri">ตรวจใบสมัคร</span></div></td></tr>
+      <tr data-testid="trips-agent-account-row" data-status="ACTIVE"><td><b class="ag">ภูเก็ตทราเวลเดสก์</b><small><span class="mono">PTD</span> · <span class="mono">AG-7KQ2MX</span></small></td><td class="hm">นิติบุคคลไทย</td><td><span class="st ok">ใช้งาน</span><div class="why">ระดับ B · คอมฯ 15%</div></td><td class="hm">ถึง 12 มี.ค. 2570</td><td class="hm">4</td><td>1 ธ.ค.</td><td><div class="acts"><span class="btn sm">ดู/แก้</span><span class="btn sm dgr">ระงับ</span></div></td></tr>
+      <tr data-testid="trips-agent-account-row" data-status="ACTIVE"><td><b class="ag">Blue Planet Tours</b><small><span class="mono">BPT</span> · <span class="mono">AG-R2W6KD</span></small></td><td class="hm">ต่างประเทศ</td><td><span class="st ok">ใช้งาน</span><div class="why">ระดับ C · คอมฯ 10%</div></td><td class="hm"><span class="mut">ไม่ได้แจ้ง</span></td><td class="hm">2</td><td>20 พ.ย.</td><td><div class="acts"><span class="btn sm">ดู/แก้</span><span class="btn sm dgr">ระงับ</span></div></td></tr>
+      <tr data-testid="trips-agent-account-row" data-status="ACTIVE"><td><b class="ag">กะตะ ฮอลิเดย์</b><small><span class="mono">KTH</span> · <span class="mono">AG-M5PZ8A</span></small></td><td class="hm">นิติบุคคลไทย</td><td><span class="st ok">ใช้งาน</span><div class="why">ราคาเน็ต</div></td><td class="hm">ถึง 4 ม.ค. 2571</td><td class="hm">1</td><td>4 ธ.ค.</td><td><div class="acts"><span class="btn sm">ดู/แก้</span><span class="btn sm dgr">ระงับ</span></div></td></tr>
+      <tr data-testid="trips-agent-account-row" data-status="INVITED"><td><b class="ag">Similan Explorer Co.</b><small>เชิญทางอีเมล s•••@s•••.example</small></td><td class="hm">นิติบุคคลไทย</td><td><span class="st inv">เชิญแล้ว</span><div class="why">ลิงก์ใช้ได้ถึง 22 ธ.ค.</div></td><td class="hm"><span class="mut">—</span></td><td class="hm">—</td><td>8 ธ.ค.</td><td><div class="acts"><span class="btn sm">ส่งใหม่</span><span class="btn sm dgr">ยกเลิกคำเชิญ</span></div></td></tr>
+      <tr class="dimrow" data-testid="trips-agent-account-row" data-status="SUSPENDED"><td><b class="ag">Sea Star Travel</b><small><span class="mono">SST</span> · <span class="mono">AG-3XJ7NB</span></small></td><td class="hm">นิติบุคคลไทย</td><td><span class="st sus">ระงับ</span><div class="why dg">2 ธ.ค. · นภา ศรีสุข · ขายและเข้าพอร์ทัลร้านนี้ไม่ได้</div></td><td class="hm">ถึง 1 ต.ค. 2570</td><td class="hm">3</td><td>2 ธ.ค.</td><td><div class="acts"><span class="btn sm">เปิดใช้อีกครั้ง</span><span class="btn sm dgr">ปิดบัญชี</span></div></td></tr>
+      <tr class="dimrow" data-testid="trips-agent-account-row" data-status="CLOSED"><td><b class="ag">Coral Coast Agency</b><small class="mono">AG-8DFH2Q</small></td><td class="hm">บุคคลธรรมดาไทย</td><td><span class="st cl">ปิดแล้ว</span><div class="why">ร้านปฏิเสธใบสมัคร 1 ธ.ค. · สมัครใหม่ได้ตั้งแต่ 8 ธ.ค.</div></td><td class="hm"><span class="mut">—</span></td><td class="hm">—</td><td>1 ธ.ค.</td><td><div class="acts"><span class="btn sm">ดู</span></div></td></tr>
+     </tbody>
+    </table>
+    <div class="llist" data-testid="trips-agent-accounts-cards">
+     <div class="litem"><div class="hd2"><b>Krabi Sunrise Travel</b><span class="st wait">รออนุมัติ</span></div><div class="mt"><span class="k">รหัส</span><span class="mono">AG-4HN8PV</span><span class="k">ที่มา</span><span>สมัครเอง 8 ธ.ค.</span><span class="k">ใบอนุญาต</span><span class="dg">หมดอายุแล้ว 30 ก.ย. 2569</span></div><div class="acts"><span class="btn sm pri">ตรวจใบสมัคร</span></div></div>
+     <div class="litem"><div class="hd2"><b>บ้านทัวร์ราไวย์</b><span class="st wait">รออนุมัติ</span></div><div class="mt"><span class="k">รหัส</span><span class="mono">AG-9TQ3RE</span><span class="k">ที่มา</span><span>ตอบรับคำเชิญด้วยอีเมลอื่น</span></div><div class="acts"><span class="btn sm pri">ตรวจใบสมัคร</span></div></div>
+     <div class="litem"><div class="hd2"><b>ภูเก็ตทราเวลเดสก์</b><span class="st ok">ใช้งาน</span></div><div class="mt"><span class="k">รหัส</span><span><span class="mono">PTD</span> · <span class="mono">AG-7KQ2MX</span></span><span class="k">เงื่อนไข</span><span>ระดับ B · คอมฯ 15%</span><span class="k">ทีม</span><span>4 คน</span></div><div class="acts"><span class="btn sm">ดู/แก้</span><span class="btn sm dgr">ระงับ</span></div></div>
+     <div class="litem"><div class="hd2"><b>Similan Explorer Co.</b><span class="st inv">เชิญแล้ว</span></div><div class="mt"><span class="k">เชิญทาง</span><span>อีเมล s•••@s•••.example</span><span class="k">ลิงก์ใช้ได้</span><span>ถึง 22 ธ.ค.</span></div><div class="acts"><span class="btn sm">ส่งใหม่</span><span class="btn sm dgr">ยกเลิกคำเชิญ</span></div></div>
+     <div class="litem"><div class="hd2"><b>Sea Star Travel</b><span class="st sus">ระงับ</span></div><div class="mt"><span class="k">รหัส</span><span><span class="mono">SST</span> · <span class="mono">AG-3XJ7NB</span></span><span class="k">ระงับ</span><span>2 ธ.ค. · นภา ศรีสุข</span></div><div class="acts"><span class="btn sm">เปิดใช้อีกครั้ง</span><span class="btn sm dgr">ปิดบัญชี</span></div></div>
+     <div class="litem"><div class="hd2"><b>Coral Coast Agency</b><span class="st cl">ปิดแล้ว</span></div><div class="mt"><span class="k">เหตุ</span><span>ร้านปฏิเสธใบสมัคร 1 ธ.ค.</span></div><div class="acts"><span class="btn sm">ดู</span></div></div>
+     <p class="help">390: แสดง 6 จาก 8 ในภาพ (Blue Planet Tours · กะตะ ฮอลิเดย์ รูปเดียวกับภูเก็ตทราเวลเดสก์)</p>
+    </div>
+   </section>
+  </main>
+ </div>
+</div>
+</div>
+
+<div class="sec"><span class="cid">C29</span> ว่าง (ยังไม่มีเอเจนซี่) <span>บอกว่าเอเจนซี่มาจาก 3 ทาง · ลิงก์สมัครของร้านคัดลอกได้</span></div>
+<div class="sstage">
+ <section class="card" data-testid="trips-agent-accounts-empty">
+  <div class="empty"><b>ยังไม่มีเอเจนซี่</b><span>เอเจนซี่เข้ามาขายทัวร์ของร้านได้ 3 ทาง</span>
+   <div class="ways">
+    <div class="way"><b>1. เชิญทางอีเมล</b><span>ใส่อีเมลเอเจนซี่ ระบบส่งลิงก์เชิญให้ (ใช้ได้ 14 วัน)</span><span class="btn pri" style="align-self:flex-start">+ เชิญเอเจนซี่</span></div>
+    <div class="way"><b>2. เชิญด้วยรหัส AG-</b><span>เอเจนซี่ที่มีบัญชีอยู่แล้วส่งรหัส 6 ตัว เช่น AG-7KQ2MX ให้คุณ</span></div>
+    <div class="way"><b>3. ให้เอเจนซี่สมัครเอง</b><span>ส่งลิงก์นี้ให้เอเจนซี่ แล้วอนุมัติที่หน้านี้</span><span class="url">app.example/agent/andaman-dive/apply</span><span class="btn sm" style="align-self:flex-start">คัดลอกลิงก์สมัคร</span></div>
+   </div>
+  </div>
+ </section>
+</div>
+
+<div class="sec"><span class="cid">C30</span> เชิญเอเจนซี่ <span>แผงขวา (1440) / เต็มกว้าง (1024, 390) · 2 แบบ อีเมล / รหัส AG- · ผลหลังส่ง: คัดลอกลิงก์เชิญได้ (ใช้ได้ 14 วัน)</span></div>
+<div class="sstage">
+ <div class="shopgrid">
+  <div class="panel sx" data-testid="trips-agent-invite-form">
+   <div class="row"><h2>เชิญเอเจนซี่</h2><span class="x">×</span></div>
+   <span class="seg"><span class="on">ทางอีเมล</span><span>ด้วยรหัส AG-</span></span>
+   <div class="form">
+    <div class="fld full"><span class="lbl">อีเมลของเอเจนซี่</span><div class="inp">contact@similan-explorer.example</div><span class="help">ถ้าเอเจนซี่ตอบรับด้วยอีเมลอื่น คุณต้องอนุมัติอีกครั้ง</span></div>
+    <div class="fld full"><span class="lbl">ชื่อตามทะเบียน</span><div class="inp">บริษัท ซิมิลัน เอ็กซ์พลอเรอร์ จำกัด</div></div>
+    <div class="fld"><span class="lbl">ประเภทผู้รับเงิน</span><div class="sel">นิติบุคคลไทย</div></div>
+    <div class="fld"><span class="lbl">รหัสย่อในร้าน <i>(ไม่บังคับ)</i></span><div class="inp">SEC</div></div>
+    <div class="fld full"><span class="lbl">ขายได้ในหน่วย</span><div class="sel">ทุกหน่วย</div></div>
+   </div>
+   <div class="row" style="justify-content:flex-end"><span class="btn">ยกเลิก</span><span class="btn pri" data-testid="trips-agent-invite-submit">ส่งคำเชิญ</span></div>
+  </div>
+  <div style="display:flex;flex-direction:column;gap:16px;min-width:0">
+   <div class="panel sx" data-testid="trips-agent-invite-code">
+    <div class="row"><h2>เชิญด้วยรหัส AG-</h2><span class="x">×</span></div>
+    <span class="seg"><span>ทางอีเมล</span><span class="on">ด้วยรหัส AG-</span></span>
+    <div class="fld"><span class="lbl">รหัสเอเจนซี่</span><div class="inp mono">AG-7KQ2MX</div></div>
+    <div class="note"><span class="ic">✓</span><span><b>พบเอเจนซี่: ภูเก็ตทราเวลเดสก์</b>คำเชิญจะขึ้นใน "ร้านของฉัน" ของเอเจนซี่ ไม่มีอีเมลส่งออก</span></div>
+    <div class="row" style="justify-content:flex-end"><span class="btn pri">ส่งคำเชิญ</span></div>
+   </div>
+   <div class="panel sx" data-testid="trips-agent-invite-done">
+    <div class="row"><h2>ส่งคำเชิญแล้ว</h2><span class="x">×</span></div>
+    <p class="why">ส่งอีเมลถึง c•••@s•••.example แล้ว · ส่งลิงก์นี้ทาง LINE หรือแชตได้ด้วย — ใช้ได้ถึง 24 ธ.ค. 2569 ครั้งเดียว</p>
+    <span class="url">app.example/agent/andaman-dive/invite#••••••••••••••</span>
+    <div class="row"><span class="btn pri">คัดลอกลิงก์เชิญ</span><span class="btn">เสร็จ</span></div>
+    <span class="help">ลิงก์มีกุญแจเชิญ — ส่งให้เอเจนซี่คนนี้เท่านั้น</span>
+   </div>
+  </div>
+ </div>
+</div>
+
+<div class="sec"><span class="cid">C31</span> ตรวจใบสมัคร → อนุมัติ / ปฏิเสธ / บล็อกผู้สมัคร <span>แผงขวา · ข้อมูลที่เอเจนซี่แจ้ง (เลขภาษี 4 ตัวท้าย) · ร้านตั้งรหัสย่อ ระดับ หน่วย ตอนอนุมัติ · ใบอนุญาตหมดอายุ = เตือน ไม่บล็อก</span></div>
+<div class="sstage">
+ <div class="shopgrid">
+  <section class="card" style="gap:10px">
+   <div class="ch"><h2>Krabi Sunrise Travel</h2><span class="st wait">รออนุมัติ</span><span class="tid">trips-agent-account-detail</span></div>
+   <div class="kv">
+    <span class="k">ที่มา</span><span class="v">สมัครเองทางลิงก์สมัคร · 8 ธ.ค. 2569 14:20</span>
+    <span class="k">ชื่อตามทะเบียน</span><span class="v">บริษัท กระบี่ ซันไรส์ ทราเวล จำกัด</span>
+    <span class="k">รหัสเอเจนซี่</span><span class="v mono">AG-4HN8PV</span>
+    <span class="k">ผู้รับเงิน</span><span class="v">นิติบุคคลไทย · จด VAT</span>
+    <span class="k">เลขผู้เสียภาษี</span><span class="v"><span class="mono">•••••••••0187</span> · สาขา 00000 <span class="ro-badge">เอเจนซี่แจ้งเอง ยังไม่ได้ตรวจ</span></span>
+    <span class="k">ผู้ติดต่อ</span><span class="v">ธนพล ศรีกระบี่ · 089 555 0187 · LINE krabisunrise</span>
+    <span class="k">อีเมลติดต่อ</span><span class="v">ops@krabisunrise.example</span>
+    <span class="k">ใบอนุญาต</span><span class="v">31/00456 · <span class="dg">หมดอายุแล้ว 30 ก.ย. 2569</span></span>
+    <span class="k">ประกาศ</span><span class="v">รับทราบ agency-apply-v1 · 8 ธ.ค. 2569 14:20</span>
+    <span class="k">ทีม</span><span class="v">ธนพล ศรีกระบี่ (เจ้าของ)</span>
+   </div>
+   <div class="note dg"><span class="ic">!</span><span><b>ใบอนุญาตนำเที่ยวที่แจ้งหมดอายุแล้ว</b>อนุมัติได้ — ระบบเตือนเท่านั้น ควรขอสำเนาใบใหม่จากเอเจนซี่</span></div>
+  </section>
+  <div class="panel sx" data-testid="trips-agent-approve-form">
+   <h2>อนุมัติใบสมัคร</h2>
+   <div class="form">
+    <div class="fld"><span class="lbl">รหัสย่อในร้าน</span><div class="inp">KSR</div></div>
+    <div class="fld"><span class="lbl">ระดับ</span><div class="sel">C · คอมฯ 10%</div></div>
+    <div class="fld full"><span class="lbl">ขายได้ในหน่วย</span><div class="sel">ทุกหน่วย</div></div>
+   </div>
+   <p class="help">อนุมัติแล้ว เอเจนซี่เข้าพอร์ทัลของร้านและเริ่มขายได้ทันที — การอนุมัติคือการที่ร้านยืนยันตัวตนเอเจนซี่เอง ระบบไม่ได้ตรวจเลขภาษีกับหน่วยงานใด</p>
+   <span class="btn pri" data-testid="trips-agent-approve">อนุมัติ</span>
+   <div class="row"><span class="btn dgr" style="flex:1" data-testid="trips-agent-reject">ปฏิเสธ</span><span class="btn dgr" style="flex:1" data-testid="trips-agent-block">บล็อกผู้สมัคร</span></div>
+   <span class="help">ปฏิเสธ = สมัครใหม่ได้หลัง 7 วัน · บล็อก = สมัครใหม่ไม่ได้จนกว่าคุณจะปิดบัญชีนี้</span>
+  </div>
+ </div>
+</div>
+
+<div class="sec"><span class="cid">C32</span> กล่องยืนยัน: ปฏิเสธ · ระงับ · เปิดใช้อีกครั้ง · ปิดบัญชี · ยกเลิกคำเชิญ · บล็อกผู้สมัคร <span>ทุกกล่องบอกผลต่อเอเจนซี่ ลิงก์ขาย และการจองเดิม · ปุ่มยืนยันขวา · ผลแข่งกัน (BAD_STATE) ⇒ บรรทัดแดงในกล่อง + "โหลดใหม่"</span></div>
+<div class="sstage">
+ <div class="dlgrow">
+  <div class="dlg" data-testid="trips-agent-reject-dialog"><h3>ปฏิเสธใบสมัคร Krabi Sunrise Travel?</h3><ul><li>เอเจนซี่จะเห็นว่าใบสมัครไม่ผ่าน</li><li>สมัครใหม่ได้หลัง 17 ธ.ค. 2569 และต้องอนุมัติใหม่เสมอ</li><li>ชื่อเอเจนซี่ยังอยู่ในสมุดรายชื่อของร้าน</li></ul><div class="acts"><span class="inbtn gh">ยกเลิก</span><span class="inbtn dgf">ปฏิเสธ</span></div></div>
+  <div class="dlg" data-testid="trips-agent-suspend-dialog"><h3>ระงับ ภูเก็ตทราเวลเดสก์?</h3><ul><li>ทีมเอเจนซี่ 4 คนเข้าพอร์ทัลของร้านนี้ไม่ได้ทันที</li><li>ลิงก์ขาย 2 ลิงก์หยุดให้ส่วนลดและไม่นับค่าคอมฯ</li><li>การจองที่ทำไปแล้วไม่ถูกยกเลิก · ยอดค้างยังต้องชำระ</li><li>เปิดใช้อีกครั้งได้ภายหลัง</li></ul><div class="acts"><span class="inbtn gh">ยกเลิก</span><span class="inbtn dgf">ระงับ</span></div></div>
+  <div class="dlg" data-testid="trips-agent-reinstate-dialog"><h3>เปิดใช้ Sea Star Travel อีกครั้ง?</h3><ul><li>ทีมเอเจนซี่กลับมาเข้าพอร์ทัลและขายได้ทันที</li><li>ลิงก์ขายเดิมที่ยังไม่หมดอายุกลับมาใช้ได้</li><li>ระดับและค่าคอมฯ เหมือนก่อนระงับ</li></ul><div class="acts"><span class="inbtn gh">ยกเลิก</span><span class="inbtn">เปิดใช้อีกครั้ง</span></div></div>
+  <div class="dlg" data-testid="trips-agent-close-dialog"><h3>ปิดบัญชี Sea Star Travel ถาวร?</h3><ul><li>เอเจนซี่ใช้ร้านนี้ไม่ได้อีก ลิงก์ขายทั้งหมดหยุด</li><li>สมัครใหม่ได้หลัง 7 วัน และต้องอนุมัติใหม่เสมอ</li><li>ประวัติการจองและเอกสารยังอยู่ครบ</li></ul><div class="acts"><span class="inbtn gh">ยกเลิก</span><span class="inbtn dgf">ปิดบัญชี</span></div></div>
+  <div class="dlg" data-testid="trips-agent-revoke-invite-dialog"><h3>ยกเลิกคำเชิญ Similan Explorer Co.?</h3><ul><li>ลิงก์เชิญที่ส่งไปใช้ไม่ได้ทันที</li><li>เชิญใหม่ได้ภายหลัง (ได้ลิงก์ใหม่)</li></ul><div class="errl" role="alert">เอเจนซี่เพิ่งตอบรับคำเชิญนี้ก่อนคุณกด — โหลดหน้าใหม่เพื่อดูสถานะล่าสุด</div><div class="acts"><span class="inbtn gh">โหลดใหม่</span><span class="inbtn off">ยกเลิกคำเชิญ</span></div></div>
+  <div class="dlg" data-testid="trips-agent-block-dialog"><h3>บล็อกผู้สมัคร บ้านทัวร์ราไวย์?</h3><ul><li>เอเจนซี่สมัครกับร้านนี้ใหม่ไม่ได้</li><li>ใบนี้จะเปิดใช้ภายหลังไม่ได้ (ยังไม่เคยอนุมัติ) — ถ้าเปลี่ยนใจ ให้ปิดบัญชีแล้วให้สมัครใหม่</li></ul><div class="acts"><span class="inbtn gh">ยกเลิก</span><span class="inbtn dgf">บล็อก</span></div></div>
+ </div>
+</div>
+
+<div class="sec"><span class="cid">C33</span> ดู/แก้ข้อมูลบัญชี <span>แผงขวา · ช่องภาษี/ธนาคาร/ประเภทผู้รับเงิน ต้องมีสิทธิ์ .money (ไม่มี ⇒ ล็อก) · บันทึกชนกัน (STALE) ⇒ บอก + โหลดใหม่ · ทีมของเอเจนซี่ดูได้อย่างเดียว</span></div>
+<div class="sstage">
+ <div class="shopgrid">
+  <section class="card" style="gap:10px">
+   <div class="ch"><h2>ภูเก็ตทราเวลเดสก์</h2><span class="st ok">ใช้งาน</span><span class="sp"></span><span class="btn sm dgr">ระงับ</span><span class="btn sm dgr">ปิดบัญชี</span></div>
+   <div class="kv">
+    <span class="k">รหัส</span><span class="v"><span class="mono">PTD</span> · <span class="mono">AG-7KQ2MX</span></span>
+    <span class="k">อนุมัติ</span><span class="v">10 พ.ย. 2569 · นภา ศรีสุข</span>
+    <span class="k">เงื่อนไข</span><span class="v">ระดับ B · คอมฯ 15% · ทุกหน่วย</span>
+    <span class="k">CRM</span><span class="v">ผูกกับบริษัท "ภูเก็ตทราเวลเดสก์" <span class="lnk">เปลี่ยน</span></span>
+   </div>
+   <div class="grp2">ทีมของเอเจนซี่ที่ใช้ร้านนี้ (เอเจนซี่จัดการเอง)</div>
+   <div class="lst">
+    <div class="li"><span class="i"><b>นภัสรา วงศ์ทอง</b></span><span class="role">เจ้าของ</span></div>
+    <div class="li"><span class="i"><b>สุรชัย มณีรัตน์</b></span><span class="role">ผู้ดูแล</span></div>
+    <div class="li"><span class="i"><b>แนน</b></span><span class="role">ฝ่ายขาย</span></div>
+    <div class="li"><span class="i"><b>พิมพ์ชนก</b><small>เอเจนซี่ปิดการใช้งานแล้ว</small></span><span class="role">ฝ่ายบัญชี</span><span class="btn sm">ถอดออก</span></div>
+   </div>
+  </section>
+  <div class="panel sx" data-testid="trips-agent-edit-form">
+   <div class="row"><h2>แก้ข้อมูลเอเจนซี่</h2><span class="x">×</span></div>
+   <div class="errl" role="alert">มีคนแก้ข้อมูลนี้ก่อนคุณ — โหลดใหม่แล้วแก้อีกครั้ง (สิ่งที่คุณพิมพ์ยังไม่ถูกบันทึก)</div>
+   <div class="form">
+    <div class="fld full"><span class="lbl">ชื่อตามทะเบียน</span><div class="inp">บริษัท ภูเก็ต ทราเวล เดสก์ จำกัด</div></div>
+    <div class="fld"><span class="lbl">รหัสย่อในร้าน</span><div class="inp err">BPT</div><span class="errl">รหัสนี้มีเอเจนซี่อื่นใช้แล้ว</span></div>
+    <div class="fld"><span class="lbl">ผู้ติดต่อ</span><div class="inp">นภัสรา วงศ์ทอง</div></div>
+    <div class="fld"><span class="lbl">โทรศัพท์</span><div class="inp">081 234 5678</div></div>
+    <div class="fld full"><span class="lbl">อีเมลติดต่อ</span><div class="inp">booking@ptdesk.example</div></div>
+    <div class="fld"><span class="lbl">ใบอนุญาตนำเที่ยว</span><div class="inp">34/01234</div></div>
+    <div class="fld"><span class="lbl">หมดอายุ</span><div class="inp">12 มี.ค. 2570</div></div>
+    <div class="grp2 full">ภาษีและการรับเงิน <span class="lock">ต้องมีสิทธิ์ "แก้ข้อมูลภาษี/บัญชีธนาคารของเอเจนซี่"</span></div>
+    <div class="fld"><span class="lbl">ประเภทผู้รับเงิน</span><div class="inp dis">นิติบุคคลไทย</div></div>
+    <div class="fld"><span class="lbl">เลขผู้เสียภาษี</span><div class="inp dis">•••••••••4521</div></div>
+    <div class="fld full"><span class="lbl">บัญชีธนาคาร</span><div class="inp dis">•••• 8812</div></div>
+   </div>
+   <div class="row" style="justify-content:flex-end"><span class="btn">โหลดใหม่</span><span class="btn pri">บันทึก</span></div>
+  </div>
+ </div>
+</div>
+
+<div class="sec"><span class="cid">C34</span> ดูได้อย่างเดียว (มีแค่ agency.account.view) <span>ไม่มีปุ่มเชิญ/อนุมัติ/ระงับ/แก้ · บอกว่าขอสิทธิ์จากใคร · ถูกจำกัดหน่วย ⇒ เห็นเฉพาะเอเจนซี่ในหน่วยของตน</span></div>
+<div class="sstage">
+ <section class="card" data-testid="trips-agent-accounts-readonly">
+  <div class="ch"><h2>บัญชีเอเจนซี่</h2><span class="ro-badge" data-testid="trips-agent-accounts-readonly-badge">ดูได้อย่างเดียว</span></div>
+  <div class="note"><span class="ic">i</span><span>คุณดูรายชื่อเอเจนซี่ได้ แต่เชิญ อนุมัติ ระงับ หรือแก้ข้อมูลไม่ได้ — ขอสิทธิ์ "อนุมัติ/ปฏิเสธใบสมัครเอเจนซี่" หรือสิทธิ์อื่นที่ต้องใช้จากเจ้าของร้าน · แสดงเฉพาะเอเจนซี่ในหน่วยที่คุณดูแล</span></div>
+  <table class="ltab">
+   <colgroup><col style="width:26%"><col class="hm" style="width:16%"><col style="width:30%"><col class="hm" style="width:14%"><col style="width:14%"></colgroup>
+   <thead><tr><th>เอเจนซี่</th><th class="hm">ผู้รับเงิน</th><th>สถานะ</th><th class="hm">ทีม</th><th>อัปเดต</th></tr></thead>
+   <tbody>
+    <tr><td><b class="ag">Krabi Sunrise Travel</b><small class="mono">AG-4HN8PV</small></td><td class="hm">นิติบุคคลไทย</td><td><span class="st wait">รออนุมัติ</span><div class="why">รอผู้มีสิทธิ์อนุมัติ</div></td><td class="hm">1</td><td>8 ธ.ค.</td></tr>
+    <tr><td><b class="ag">ภูเก็ตทราเวลเดสก์</b><small><span class="mono">PTD</span> · <span class="mono">AG-7KQ2MX</span></small></td><td class="hm">นิติบุคคลไทย</td><td><span class="st ok">ใช้งาน</span></td><td class="hm">4</td><td>1 ธ.ค.</td></tr>
+    <tr class="dimrow"><td><b class="ag">Sea Star Travel</b><small><span class="mono">SST</span> · <span class="mono">AG-3XJ7NB</span></small></td><td class="hm">นิติบุคคลไทย</td><td><span class="st sus">ระงับ</span></td><td class="hm">3</td><td>2 ธ.ค.</td></tr>
+   </tbody>
+  </table>
+  <div class="llist">
+   <div class="litem"><div class="hd2"><b>Krabi Sunrise Travel</b><span class="st wait">รออนุมัติ</span></div><div class="mt"><span class="k">รหัส</span><span class="mono">AG-4HN8PV</span></div></div>
+   <div class="litem"><div class="hd2"><b>ภูเก็ตทราเวลเดสก์</b><span class="st ok">ใช้งาน</span></div><div class="mt"><span class="k">รหัส</span><span><span class="mono">PTD</span> · <span class="mono">AG-7KQ2MX</span></span></div></div>
+   <div class="litem"><div class="hd2"><b>Sea Star Travel</b><span class="st sus">ระงับ</span></div><div class="mt"><span class="k">รหัส</span><span><span class="mono">SST</span> · <span class="mono">AG-3XJ7NB</span></span></div></div>
+  </div>
+ </section>
+</div>
+
+</body></html>
