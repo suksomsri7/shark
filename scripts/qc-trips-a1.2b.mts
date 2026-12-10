@@ -1268,13 +1268,18 @@ try {
     needBase();
     const known: string[] = [];
     for (let i = 0; i < 10; i++) { const r = R(await AG("createAgentIdentity")({ displayName: `${QC_MARK} hx5-${i} ${STAMP}`, owner: { displayName: `${QC_MARK} hx5`, login: { kind: "EMAIL", providerId: "email", subject: mail(`hx5k${i}`) } } })); createdIdentityIds.push(String(R(r.identity).id)); createdUserIds.push(String(r.agentUserId)); known.push(mail(`hx5k${i}`)); usedEmails.push(mail(`hx5k${i}`)); }
-    const norm = (b: string) => b.replace(/alc_[0-9a-f]{24}/g, "ID").replace(/"expiresAt":"[^"]*"/g, '"expiresAt":"T"').replace(/"maskedTo":"[^"]*"/g, '"maskedTo":"M"');
+    // ORACLE-EDIT r2 (ด่านเลน 4): คำตอบ action ของ Next 16 เป็น flight ทั้งต้นไม้หน้า (คุกกี้เครื่องถูกตั้ง ⇒ เรนเดอร์ใหม่) ซึ่งมีคีย์สุ่มต่อคำขอของ
+    //   Viewport/Metadata boundary (`"<21 ตัว>v"` / `"<21 ตัว>m"`) — ตัดเฉพาะคีย์นั้น · เนื้อที่เหลือทั้งก้อนยังต้องเท่ากันทุกไบต์ + ผล action (แถว 1:) ต้อง ok คีย์เดียวกัน
+    const norm = (b: string) => b.replace(/alc_[0-9a-f]{24}/g, "ID").replace(/"expiresAt":"[^"]*"/g, '"expiresAt":"T"').replace(/"maskedTo":"[^"]*"/g, '"maskedTo":"M"')
+      .replace(/(\["\$","[^"]{1,16}",)"[A-Za-z0-9_-]{21}([vm])"/g, '$1"KEY$2"');
     const tk: number[] = [], tu: number[] = [];
     const shapes = new Set<string>();
     for (let i = 0; i < 10; i++) for (const [em, arr] of [[known[i], tk], [mail(`hx5u${i}`), tu]] as const) {
       usedEmails.push(em);
       const r = await haction("agentRequestCodeAction", { email: em });
       arr.push(r.ms);
+      const j = R(r.json);
+      if (j.ok !== true || Object.keys(j).sort().join(",") !== "codeId,expiresAt,maskedTo,ok") throw new AssertFail(`ผล action ${fmt(r.json)} (${r.status})`);
       shapes.add(`${r.status}|${norm(r.body)}`);
     }
     eq(shapes.size, 1, `รูปคำตอบ ${[...shapes].map((s) => s.slice(0, 80)).join(" ‖ ")}`);
