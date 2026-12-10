@@ -47,3 +47,13 @@
 | portalBook (จองสำเร็จ) | 13 | 176 | 211 | (B-1 ยิงพร้อมกัน 20 ครั้งรวมช่วงเดียว) |
 - Q-2 ของข้อสอบ: portalHome p95 ≈ 335 มิลลิวิ / 31 คิวรี · portalCatalog ≈ 101 มิลลิวิ / 10 · portalAvailability ≈ 1,680 มิลลิวิ / 227
 - รอบ 4 (M-6c · มติผู้คุม): `priorBookOf` ไม่ตรวจ `agentAccountAdmits` หน่วยปัจจุบันแล้ว — ลองซ้ำหลังจองสำเร็จได้ผลเดิมแม้ร้านเอาหน่วยออกจากบัญชีภายหลัง · เงื่อนไขที่คง: hold `pbh_` ของ tenant+บัญชี · departureId ตรง · ตะกร้า `pbc_` แฮชคำขอตรงทุกช่อง (`agencyConfirmReplayOf` ไม่มีด่านหน่วย จึงไม่ต้องผ่อน) · คำขอใหม่/ต่างยังผ่าน `slotIn` ด่านหน่วยตามเดิม
+
+## งานเสริมหลังจอ b (10 ธ.ค. 2569 · ผู้สร้างบริการ · กิ่ง wip/trips-a2.1b · อ่านอย่างเดียว · ไม่มีสูตรเงิน/migration)
+ปิดช่องว่างบริการข้อ 1–5 + 7 ของ `trips-A2.1b.md` — เพิ่มฟิลด์อย่างเดียว (ช่องเดิมทุกช่องค่าเดิม · ข้อสอบ a2.1a 114/114 ไม่แก้ข้อสอบ)
+- `portalAvailability` ระดับบน: `tz` (เขตเวลาของหน่วยของสินค้า) · `paxTypes: [{paxTypeId, label{th,en}, countsCapacity, minAge|null, maxAge|null}]` (TripPaxType active ของสินค้า เรียง sortOrder,id — id ชุดเดียวกับ quote/book/confirm) · ต่อรอบ: `startsAt` (ISO) · `startTime` ("HH:mm" เวลาของหน่วย)
+  - คิวรี: +1 (`productMetaOf` = หน่วย+ประเภท) แต่ตัดคิวรีหาผู้ใหญ่เดิม (ผู้ใหญ่ = ตัวแรกที่ countsCapacity ในรายการเดียวกัน ลำดับเดียวกัน) · คิวรีรอบเดิมขยายจาก "รอบที่เลือก" เป็น "ทุกรอบของช่วง" (เพื่อ startsAt · ราคายังคิดเฉพาะรอบที่เลือก) ⇒ เมื่อมีรอบในวันที่เลือก จำนวนคิวรีเท่าเดิม (Q-2 227 → 227) · วันที่เลือกไม่มีรอบ = +2
+- `portalHome`: `todo[]` + `title` `localDate` `startsAt` `startTime` (คิวรีเดียวต่อคำขอเมื่อมีรายการ · Q-2 31 → 32) · `upcoming[]` + ช่องเดียวกัน (LEFT JOIN ในคิวรีเดิมของ `agentUpcomingOf` · ไม่เพิ่มคิวรี · เวลาตามหน่วยของการจอง)
+- `portalLinkResults`: ระดับบน `urls: {[linkId]: url|null}` (agentLinkUrlOf ของ A1.8b · ต้นทาง APP_URL→NEXT_PUBLIC_APP_URL กติกาเดียวกับ links-vm · ไม่ฝังโดเมน · ใบ §5 ง อนุญาต URL) · +1 คิวรีเมื่อมีลิงก์ · ไม่ใส่ในแต่ละลิงก์เพราะ L-1 ตรึง links ทุกไบต์ (ลองแล้วแดง ⇒ ย้ายเป็นระดับบน)
+- ผลล้ม: ชนิด `PortalFail` (`code: AgencyErrorCode | PortalTripsFailCode` รวม PRICE_CHANGED ฯลฯ · `holdId?` · `cause?`) ใช้กับ portalHold/portalBook/portalConfirm · ทางถือ (hold/book) ล้มแบบ BAD_STATE + reason รหัส trips ⇒ เติม `cause: SOLD_OUT | HOLD_LIMIT | QUOTA | CLOSED` (code/reason/message เดิม)
+- ชนิดส่งออกผ่าน agent-side + agent-auth: PortalAvailability PortalSlot PortalPaxType PortalText PortalTodo PortalUpcoming PortalLink PortalLinkUrls PortalFail PortalFailCode PortalTripsFailCode PortalHoldCause
+- ไม่ทำ: `tz` ระดับบนของ portalHome (ไม่ได้สั่ง · เวลาในแถวคิดเป็นเวลาหน่วยแล้ว) · ระดับบัญชี/ชั่วโมงถือ A16 (ช่องว่างข้อ 6)
