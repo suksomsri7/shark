@@ -2,6 +2,7 @@
 // oracle ของผู้เขียนข้อสอบ (รอบ 0 · เขียนก่อนมีโค้ด) — ผู้สร้างห้ามแก้ไฟล์นี้ (แย้ง = wo-notes · ORACLE-EDIT เฉพาะผู้คุม/ผู้เขียนข้อสอบ)
 // ที่มา: ledger/trips-briefs/L1.2a2-current.md (ชนะ) · L1.2.md §2.3–2.4 §4 §6 §8 + มติรอบ 1–3 · reviews/L1.2-brief-review.md (B-1 · MJ-1…MJ-8 · MN-4…MN-7 · "สิ่งที่ผู้เขียนข้อสอบต้องครอบเพิ่ม")
 // รอบ r1 (มติผู้คุม รอบ 4 · L1.2a2-current.md §9): ตัด DEFERRED (>300 ⇒ publish ปฏิเสธ REPOINT_TOO_MANY {total,max}) · repointDepartures remaining · retireVersion reopened (Z-8) · ตรึง INTEGRITY ไม่ปิดแถว + warnings
+// รอบ r3 (หลังรอบแก้เดียว ca24a8002): +X-10 ล็อกชุดรอบเริ่มใหม่ 1 ครั้งแล้วสำเร็จ · +X-11 ชุดโตทุกครั้ง ⇒ BUSY ไม่เขียน · +X-12 retire เริ่มใหม่ · +Z-9 เปิดคืนเฉพาะรอบที่ยังอยู่ผังเดิม (MINOR-2) · +Z-10 retire ขณะมีเวอร์ชันรอใช้ซ้อน (MINOR-3)
 // รอบ r2 (ตรวจซ้ำหลังโค้ด ac2443ef2): R-7 payload departureId · X-2 นับผู้รอทั้งสาย · Z-7 รหัสชัด · +R-10 BLOCKED_KEPT · +P-11 preview > 300 · +X-9 อ่านซ้ำหลังรอล็อก · +S-4 รายงานที่เก็บไม่มีเลขจอง · +K-6 ลิ้นชักไม่เสนอปลายทาง
 // กลุ่ม: PC ตัวควบคุม (เขียวตั้งแต่ก่อนสร้าง) · I ผลกระทบ · R ย้ายรอบ (§4.3 ทุกแถว) · P ตรึง B-1 + IMPACT_* + เกิน 300 (ข้อ 3.7) · Z เลิกใช้ · N ข้อคงที่เสีย (MJ-5)
 //        X พร้อมกัน (สองการเชื่อมต่อจริง) · K M4 แบบ MJ-6 · T แยกร้าน/หน่วย/สิทธิ์/SYSTEM · V เวลา 300 × 24 · S ข้อมูลบุคคล/สิทธิ์ดูเลขจอง · G setResourceActive · C ค่าที่ a1 ทิ้ง null · E ปิดท้าย
@@ -80,9 +81,9 @@ type Rec = Record<string, unknown>;
 type AnyFn = (...a: unknown[]) => unknown;
 
 // ═══════════════ ตัวนับ SQL จริง (ก่อน import @/lib/core/db · แบบ qc-trips-t1.6b) ═══════════════
-let sqlCount = 0, counting = false;
+let sqlCount = 0, counting = false, logging = false; const sqlLog: string[] = [];
 const qcPrisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }), log: [{ emit: "event", level: "query" }] });
-(qcPrisma as unknown as { $on: (e: string, cb: (ev: { query: string }) => void) => void }).$on("query", (ev) => { if (counting && !/^\s*(BEGIN|COMMIT|ROLLBACK|DEALLOCATE|SET|SAVEPOINT|RELEASE)\b/i.test(ev.query)) sqlCount++; });
+(qcPrisma as unknown as { $on: (e: string, cb: (ev: { query: string }) => void) => void }).$on("query", (ev) => { if (logging) sqlLog.push(ev.query); if (counting && !/^\s*(BEGIN|COMMIT|ROLLBACK|DEALLOCATE|SET|SAVEPOINT|RELEASE)\b/i.test(ev.query)) sqlCount++; });
 (globalThis as unknown as { prisma?: unknown }).prisma = qcPrisma;
 
 // ═══════════════ harness ═══════════════
@@ -1210,6 +1211,37 @@ try {
     eq([u.get(k("S3/บน"))?.status, u.get(k("S2/บน"))?.status, Number((await depRow(pin.id)).capacity), (await depRow(pin.id)).v, (await depRow(mv.id)).v], ["FREE", "HELD", cap0 + 1, v.v1.versionId, v.v1.versionId], "หลังเลิกใช้");
     await invOk([pin.id, mv.id], snap);
   });
+  await st2("Z-9", "r3 MINOR-2 เปิดคืนเฉพาะรอบที่ยังอยู่ผังเดิม: W ตรึง D (ปิด R = S3/บน) → แขกออก → repointDepartures([D]) ย้ายไป W (R เปิดคืน FREE) → ร้านปิด R เอง (STAND-IN · BLOCKED + capacity −1) → เผยแพร่ X (เริ่ม 05-05 · S3/บน เปลี่ยน bedKind · ไม่กระทบ) ⇒ D ชี้ X · R คง BLOCKED + impactReport ของ X มี BLOCKED_KEPT · ข้อคงที่", async () => {
+    needSetup();
+    const v = await mkVes("Z9", { muts: [rm("S3/ล่าง")] }); const w = v2of(v);
+    const d = await mkDep(v, { date: "2027-05-10", st: { "S3/ล่าง": "SOLD" } }); const R0 = d.units["S3/บน"] ?? "";
+    okR(await publish(w.versionId, { pin: [d.id], token: await tokenOf(w.versionId) }), "publish W ตรึง D");
+    eq(strs(entryOf(R((await verRow(w.versionId)).rep), d.id).blockedUnitIds), [R0], "ฟิกซ์เจอร์: W ปิด R");
+    await unsell(d.id, d.units["S3/ล่าง"] ?? "");
+    eq(strs(okR(await repoint(v.vessel, [d.id]), "repoint D").repointed), [d.id], "D ย้ายไป W");
+    eq([(await depRow(d.id)).v, (await q<{ s: string }>(`SELECT status AS s FROM "TripUnit" WHERE id = $1`, [R0]))[0]?.s], [w.versionId, "FREE"], "R เปิดคืนตอนย้าย");
+    await pool.query(`UPDATE "TripUnit" SET status = 'BLOCKED' WHERE id = $1`, [R0]); await pool.query(`UPDATE "TripDeparture" SET capacity = capacity - 1 WHERE id = $1`, [d.id]);
+    await invOk([d.id], undefined, "ฟิกซ์เจอร์ร้านปิด R");
+    const x = await mkDraft(v, w.versionId, 3, "2027-05-05", [setB("S3/บน", { bedKind: "BUNK_LOWER" })]);
+    const r = okR(await publish(x.versionId, { eff: "2027-05-05" }), "publish X");
+    eq([strs(r.repointed), (await depRow(d.id)).v, (await q<{ s: string }>(`SELECT status AS s FROM "TripUnit" WHERE id = $1`, [R0]))[0]?.s], [[d.id], x.versionId, "BLOCKED"], "R คง BLOCKED (ไม่เปิดขายเงียบ)");
+    ok(JSON.stringify(R((await verRow(x.versionId)).rep).warnings ?? []).includes("BLOCKED_KEPT"), "ไม่มีคำเตือน BLOCKED_KEPT");
+    await invOk([d.id]);
+  });
+  await st2("Z-10", "r3 MINOR-3 เลิกใช้ขณะมีเวอร์ชันรอใช้ซ้อน: V (เริ่ม 05-01 · ลบ S3/ล่าง + S2/ล่าง) ตรึง D (ปิด R = S3/บน · R2 = S2/บน) → W (เริ่ม 05-05 · จาก v1 ลบ S3/ล่าง เท่านั้น) กระทบเคบิน S3 ของ D ⇒ ตรึง D → retireVersion(V) ⇒ ok · reopened = [{D, [R2]}] · R คง BLOCKED (E' = W ยังกระทบ) · R2 FREE · capacity +1 · D ยังชี้ v1 · ข้อคงที่", async () => {
+    needSetup();
+    const v = await mkVes("Z10", { muts: [rm("S3/ล่าง"), rm("S2/ล่าง")] }); const vv = v2of(v);
+    const d = await mkDep(v, { date: "2027-05-10", st: { "S3/ล่าง": "SOLD", "S2/ล่าง": "SOLD" } }); const R1 = d.units["S3/บน"] ?? "", R2 = d.units["S2/บน"] ?? "";
+    okR(await publish(vv.versionId, { pin: [d.id], token: await tokenOf(vv.versionId) }), "publish V ตรึง D");
+    eq(sorted(strs(entryOf(R((await verRow(vv.versionId)).rep), d.id).blockedUnitIds)), sorted([R1, R2]), "ฟิกซ์เจอร์: V ปิด R R2");
+    const w = await mkDraft(v, v.v1.versionId, 3, "2027-05-05", [rm("S3/ล่าง")]);
+    okR(await publish(w.versionId, { eff: "2027-05-05", pin: [d.id], token: await tokenOf(w.versionId, "2027-05-05") }), "publish W ตรึง D");
+    const cap0 = Number((await depRow(d.id)).capacity); const snap = await snapOf([d.id]);
+    const r = okR(await retire(vv.versionId), "retire V");
+    const st = async (id: string) => (await q<{ s: string }>(`SELECT status AS s FROM "TripUnit" WHERE id = $1`, [id]))[0]?.s;
+    eq([asArr(r.reopened).map((x) => [x.departureId, sorted(strs(x.unitIds))]), await st(R1), await st(R2), Number((await depRow(d.id)).capacity), (await depRow(d.id)).v], [[[d.id, [R2]]], "BLOCKED", "FREE", cap0 + 1, v.v1.versionId], "ผล");
+    await invOk([d.id], snap);
+  });
   groupLine("Z");
 
   // ═══════════════ X พร้อมกัน (สองการเชื่อมต่อจริง) ═══════════════
@@ -1346,6 +1378,76 @@ try {
     if (r.ok === true) eq([dv[a.id], dv[n.id], dv[c.id], (await depRow(c.id)).status], [vid, vid, v.v1.versionId, "CANCELLED"], "ผลหลังอ่านซ้ำ");
     else eq([dv[a.id], dv[n.id], (await verRow(vid)).status], [v.v1.versionId, v.v1.versionId, "DRAFT"], "BUSY ไม่เขียน");
     INFO.push(`X-9: publish ${r.ok === true ? "ok" : String(r.code)}`);
+    await invOk([a.id, c.id, n.id]);
+  });
+  // ── r3: ทางลองใหม่ของการล็อกชุดรอบ (lockDepartureSet + vtxLockRetry) — นับการล็อก 1a ชุดรอบจาก Prisma query log ──
+  const lockSetCount = () => sqlLog.filter((x) => /FROM "TripDeparture"[\s\S]*ORDER BY "id" FOR UPDATE/.test(x)).length;
+  /** ตัวขวาง: BEGIN + ล็อกรอบ FOR UPDATE (การเชื่อมต่อจริง) */
+  const holdDep = async (depId: string) => { const c = await newClient(); await c.query("BEGIN"); await c.query(`SELECT id FROM "TripDeparture" WHERE id = $1 FOR UPDATE`, [depId]); return c; };
+  await st2("X-10", "r3 ชุดรอบโตระหว่างรอล็อก 1a (เริ่มใหม่ 1 ครั้งแล้วสำเร็จ): ตัวขวางถือรอบ C → publish รอ → commit รอบใหม่ N (เข้าเกณฑ์) → ปล่อย ⇒ ok · ล็อกชุดรอบ ≥ 2 ครั้ง (เริ่มใหม่จริง) · A C N ชี้ v2 ครบ (ไม่มีรอบย้ายครึ่งเดียว) · ไม่มี 40P01/BUSY · ข้อคงที่", async () => {
+    needSetup();
+    const v = await mkVes("X10", { muts: [add("X1", "x", "EXTRA")] }); const vid = v2of(v).versionId;
+    const a = await mkDep(v, { date: "2027-05-10" }), c = await mkDep(v, { date: "2027-05-12" });
+    const b1 = await holdDep(c.id); let r: Rec = {}; let n: Dep | null = null;
+    sqlLog.length = 0; logging = true;
+    try {
+      const pP = publish(vid);
+      ok((await waitBlocked(await pidOf(b1), 1)) >= 1, "publish ไม่รอล็อก C");
+      n = await mkDep(v, { date: "2027-05-14" });
+      await b1.query("COMMIT");
+      r = await withTimeout(pP, 30_000, "publish");
+    } finally { logging = false; await b1.query("ROLLBACK").catch(() => undefined); await b1.end().catch(() => undefined); }
+    if (!n) throw new AssertFail("ฟิกซ์เจอร์ N");
+    INFO.push(`X-10: publish ${r.ok === true ? "ok" : String(r.code)} · ล็อกชุดรอบ ${lockSetCount()} ครั้ง`);
+    okR(r, "publish");
+    ok(lockSetCount() >= 2, `ไม่เกิดการเริ่มใหม่ (ล็อกชุดรอบ ${lockSetCount()} ครั้ง)`);
+    eq([sorted(strs(r.repointed)), Object.values(await dpvOf([a.id, c.id, n.id]))], [sorted([a.id, c.id, n.id]), [vid, vid, vid]], "ทุกรอบชี้ v2");
+    await invOk([a.id, c.id, n.id]);
+  });
+  await st2("X-11", "r3 ชุดรอบโตทุกครั้ง (3 ครั้ง): ตัวขวางต่อทอด b1(C) → b2(N1) → b3(N2) → b4(N3) — ทุกครั้งที่ publish ล็อกครบแล้วอ่านซ้ำจะเจอรอบใหม่ที่ยังไม่ได้ล็อก ⇒ BUSY · ไม่เขียนอะไร (เวอร์ชันยังร่าง · ทุกรอบ/แถวเดิม · ไม่มี audit/outbox) · ไม่มี 40P01", async () => {
+    needSetup();
+    const v = await mkVes("X11", { muts: [add("X1", "x", "EXTRA")] }); const vid = v2of(v).versionId;
+    const a = await mkDep(v, { date: "2027-05-10" }), c = await mkDep(v, { date: "2027-05-12" });
+    const cs: pg.Client[] = []; const ns: Dep[] = []; let r: Rec = {};
+    sqlLog.length = 0; logging = true;
+    try {
+      cs.push(await holdDep(c.id));
+      const pP = publish(vid);
+      for (let i = 0; i < 3; i++) {
+        const cur = cs[cs.length - 1] as pg.Client;
+        ok((await waitBlocked(await pidOf(cur), 1)) >= 1, `ครั้งที่ ${i + 1}: publish ไม่รอล็อก`);
+        const nd = await mkDep(v, { date: `2027-05-${pad(14 + i, 2)}` }); ns.push(nd);
+        cs.push(await holdDep(nd.id));
+        await cur.query("COMMIT");
+      }
+      const last = cs[cs.length - 1] as pg.Client;
+      r = await withTimeout(Promise.race([pP, (async () => { await waitBlocked(await pidOf(last), 1, 4000); return null; })()]).then(async (x) => { await last.query("COMMIT"); return x ?? pP; }), 30_000, "publish");
+    } finally { logging = false; for (const c2 of cs) { await c2.query("ROLLBACK").catch(() => undefined); await c2.end().catch(() => undefined); } }
+    const all = [a.id, c.id, ...ns.map((x) => x.id)];
+    INFO.push(`X-11: publish ${r.ok === true ? "ok" : String(r.code)} · ล็อกชุดรอบ ${lockSetCount()} ครั้ง`);
+    failR(r, "BUSY", "ชุดโตทุกครั้ง");
+    eq([(await verRow(vid)).status, [...new Set(Object.values(await dpvOf(all)))], (await audits(v.t, "trips.deckplan.repoint")).filter((x) => all.includes(String(x.targetId))).length], ["DRAFT", [v.v1.versionId], 0], "ไม่เขียน");
+    eq(await q(`SELECT 1 FROM "OutboxEvent" WHERE type = 'trips.deckplan.published' AND payload->>'versionId' = $1`, [vid]), [], "outbox");
+    await invOk(all);
+  });
+  await st2("X-12", "r3 retireVersion ชุดโตระหว่างรอล็อก: v2 เผยแพร่ (A C ชี้ v2) · ตัวขวางถือ C → retire(v2) รอ → commit รอบใหม่ N ชี้ v2 → ปล่อย ⇒ ok · repointedBack = A C N · ล็อกชุดรอบ ≥ 2 ครั้ง · v2 RETIRED · ไม่มีรอบชี้ v2 · ข้อคงที่", async () => {
+    needSetup();
+    const v = await mkVes("X12", { muts: [add("X1", "x", "EXTRA")], pub2: true }); const vid = v2of(v).versionId;
+    const a = await mkDep(v, { date: "2027-05-10", ver: v2of(v) }), c = await mkDep(v, { date: "2027-05-12", ver: v2of(v) });
+    const b1 = await holdDep(c.id); let r: Rec = {}; let n: Dep | null = null;
+    sqlLog.length = 0; logging = true;
+    try {
+      const pR = retire(vid);
+      ok((await waitBlocked(await pidOf(b1), 1)) >= 1, "retire ไม่รอล็อก C");
+      n = await mkDep(v, { date: "2027-05-14", ver: v2of(v) });
+      await b1.query("COMMIT");
+      r = await withTimeout(pR, 30_000, "retire");
+    } finally { logging = false; await b1.query("ROLLBACK").catch(() => undefined); await b1.end().catch(() => undefined); }
+    if (!n) throw new AssertFail("ฟิกซ์เจอร์ N");
+    INFO.push(`X-12: retire ${r.ok === true ? "ok" : String(r.code)} · ล็อกชุดรอบ ${lockSetCount()} ครั้ง`);
+    okR(r, "retire");
+    ok(lockSetCount() >= 2, `ไม่เกิดการเริ่มใหม่ (ล็อกชุดรอบ ${lockSetCount()} ครั้ง)`);
+    eq([sorted(strs(r.repointedBack)), Object.values(await dpvOf([a.id, c.id, n.id])), (await verRow(vid)).status], [sorted([a.id, c.id, n.id]), [v.v1.versionId, v.v1.versionId, v.v1.versionId], "RETIRED"], "ผล");
     await invOk([a.id, c.id, n.id]);
   });
   await st2("X-8", "รวมกลุ่ม X: ไม่มี 40P01 จาก STAND-IN ทุกตัว · ℹ️ ตัวนับ deadlocks ของฐาน (ข้อมูล)", async () => {
