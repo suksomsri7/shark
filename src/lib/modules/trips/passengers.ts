@@ -29,6 +29,8 @@ import { CapacityAbort, parseCtx, sellFail, type Failure, type Tx } from "./capa
 import { runTx } from "./capacity-service";
 import { localToUtc, normalizeTimezone, utcToLocal } from "./departures-core";
 import {
+  AGENT_HEALTH_VIEW,
+  submittedViaOf,
   CERT_LEVELS,
   DOC_KINDS,
   DOC_LIMIT_PER_KIND,
@@ -890,6 +892,45 @@ type Writer = { via: "LINK"; tokenHash: string } | { via: "STAFF"; userId: strin
 const whoOf = (w: Writer): Who => (w.via === "STAFF" ? { kind: "USER", userId: w.userId } : { kind: "SYSTEM" });
 const keyHashOf = (w: Writer, key: string) => mac(["trips.t08.key", w.via === "LINK" ? `pubform:${w.tokenHash}` : `st:${w.userId}`, key]);
 const consentVia = (w: Writer): "LINK" | "STAFF_RECORDED" => (w.via === "LINK" ? "LINK" : "STAFF_RECORDED");
+// TRIPS A2.2a ▸ ผู้เขียนชนิดที่สาม: เอเจนซี่ผ่านพอร์ทัล (ใบ A2.2 §2.2 · มติรอบ 1 B1 M1 M2 · รอบ 2 ข้อ 1–2) — เพิ่มอย่างเดียว (F-4: ไม่ลบบรรทัดของ T0.8)
+//   เรียก writeCore ตัวเดิม (กันซ้ำ · CAS rev · ช่อง OFF · ปิดผนึกเลขเอกสาร · audit) · ผู้กระทำ SYSTEM (ไม่มี agentUserId ในแถวร้าน) · keyHash = ag:<บัญชี>:<สมาชิก>
+//   ทาง AGENT ไม่มีทางไปถึง: สุขภาพ · ผู้ปกครอง · ประกาศผู้เยาว์ · ล้างเลขเอกสาร · ทำเครื่องหมายลบไฟล์ MEDICAL · consent_withdrawn (ด่านในแกนตรวจซ้ำ — ชนิดนี้ไม่มีทางผ่าน)
+/** keep = แถวแก้ได้แค่โรงแรมรับ (M1 PICKUP_ONLY): คงสถานะแบบฟอร์ม + ผู้ส่ง/เวลาส่งเดิม (แถวที่ลูกค้าส่งเองยังเป็นของลูกค้า · VERIFIED ไม่ถูกลดขั้น) */
+type AgentWriter = { via: "AGENT"; agentAccountId: string; memberId: string; keep: boolean };
+const agentWriterOf = (w: unknown): AgentWriter | null =>
+  isRec(w) && w.via === "AGENT" && typeof w.agentAccountId === "string" && typeof w.memberId === "string"
+    ? { via: "AGENT", agentAccountId: w.agentAccountId, memberId: w.memberId, keep: w.keep === true }
+    : null;
+const keyHashOfT08 = keyHashOf;
+const nextFormStatusT08 = nextFormStatus;
+const agentSubmittedOf = (aw: AgentWriter, a: Answers): Partial<Answers> =>
+  aw.keep ? { submittedAt: a.submittedAt, submittedVia: (submittedViaOf(a) ?? undefined) as Answers["submittedVia"] } : ({ submittedVia: "AGENT" } as unknown as Partial<Answers>);
+const agentKeyHashOf = (w: AgentWriter, key: string) => mac(["trips.t08.key", `ag:${w.agentAccountId}:${w.memberId}`, key]);
+export const A_AGENT_WROTE = "trips.passenger.agent_wrote";
+/** T30 ของผู้เขียน AGENT — กติกาเดียวกับลูกค้า (แก้ค่าเดิมซ้ำได้) */
+function agentCutoffChanged(u: Unit, P: PaxRow, cfg: Cfg, vals: FieldValues, cur: PaxValues, now: Date): boolean {
+  const days = P.crossBorder ? cfg.cutoff.crossBorder : cfg.cutoff.domestic;
+  if (localYmdOf(now, u.tz) <= addDaysYmd(travelYmdOf(P), -days)) return false;
+  return PASSPORT_CUTOFF_KEYS.some((k) => {
+    if (k === "docNumber") {
+      if (vals.docNumber === undefined) return false;
+      const curDoc = openDocNumber(u, P.id, P.docNumberEnc);
+      return curDoc === "LOCKED" || curDoc !== vals.docNumber;
+    }
+    const nv = vals[k as keyof FieldValues];
+    return nv !== undefined && nv !== cur[k as keyof PaxValues];
+  });
+}
+/** MINOR 1: อ่านการจองซ้ำ FOR SHARE ในธุรกรรมของการเขียน — ถูกยกเลิก/หมดอายุ/เดินทางแล้ว/ลบ PII แทรก ⇒ BOOKING_CLOSED (rollback) */
+async function agentBookingOpenInTx(tx: Tx, u: Unit, P: PaxRow, aw: AgentWriter): Promise<void> {
+  const rows = await tx.$queryRaw<{ status: string; piiPurgedAt: Date | null }[]>`
+    SELECT "status", "piiPurgedAt" FROM "TripBooking" WHERE "id" = ${P.bookingId} AND "tenantId" = ${u.tenantId} AND "unitId" = ${u.unitId} AND "agentAccountId" = ${aw.agentAccountId} FOR SHARE`;
+  const b = rows[0];
+  if (!b || !AGENT_OPEN_STATUSES.has(b.status) || b.piiPurgedAt !== null) abort("STATE_CONFLICT", { reason: "BOOKING_CLOSED" });
+}
+/** สถานะการจองที่เอเจนซี่ยังแก้รายชื่อได้ (นอกนี้ = ปิดรับ: CANCELLED EXPIRED TRAVELLED NO_SHOW) */
+export const AGENT_OPEN_STATUSES: ReadonlySet<string> = new Set(["HOLD", "PENDING", "CONFIRMED", "PART_PAID", "PAID"]);
+// ◂ TRIPS A2.2a
 /** อ้างอิงผู้ปกครองแบบมีกุญแจ (audit ไม่มีชื่อ · r1 P3) */
 const guardianRef = (u: Unit, pid: string, g: { name: string; relation: string }) => mac(["trips.t08.guardian", u.tenantId, pid, g.name, g.relation]);
 const healthAad = (u: Unit, pid: string) => `trips.pax.health.v1:${u.tenantId}:${pid}`;
@@ -918,6 +959,8 @@ async function writeCore(u: Unit, P: PaxRow, cfg: Cfg, w: Writer, req: WriteRequ
   const a = parseAnswers(P.answers);
   if (isPurgedAll(a)) return fail("NOT_FOUND", { reason: "PURGED" });
   const spec = cfg.spec;
+  const aw = agentWriterOf(w); // TRIPS A2.2a ▸ ผู้เขียน AGENT (null = LINK/STAFF เดิมทุกไบต์) ◂
+  const keyHashOf = (w0: Writer, k: string): string => (aw ? agentKeyHashOf(aw, k) : keyHashOfT08(w0, k)); // TRIPS A2.2a ▸ M2 ◂
   const keyHash = keyHashOf(w, req.idempotencyKey);
   const bodyHash = mac({ op: "trips.pax.write.v1", expectedRev: req.expectedRev, fields: req.fields ?? null, health: req.health ?? null, isMinorDeclared: req.isMinorDeclared ?? null, guardian: req.guardian ?? null });
   const replay = (x: Record<string, unknown>): SellResult<WriteOut> =>
@@ -937,6 +980,7 @@ async function writeCore(u: Unit, P: PaxRow, cfg: Cfg, w: Writer, req: WriteRequ
     vals = cv.values;
   }
   const cur = valuesOf(P, a);
+  if (aw && agentCutoffChanged(u, P, cfg, vals, cur, now)) return fail("VALIDATION", { reason: "PASSPORT_CUTOFF_PASSED" }); // TRIPS A2.2a ▸ T30 ใช้กับ AGENT ◂
   // ── วันปิดรับข้อมูลเอกสาร (T30 · ลูกค้าเท่านั้น · แก้ค่าเดิมซ้ำได้) ──
   if (w.via === "LINK") {
     const days = P.crossBorder ? cfg.cutoff.crossBorder : cfg.cutoff.domestic;
@@ -1031,6 +1075,9 @@ async function writeCore(u: Unit, P: PaxRow, cfg: Cfg, w: Writer, req: WriteRequ
   const needResign = minor.known && minor.isMinor && wv.kind === "FULL" && wv.e.signer.role === "SELF" && !a.waiverResign;
   const eraseHealth = eraseCause !== null && a.health?.status === "PROVIDED";
   const guardian = guardianFromGrants(grants);
+  // TRIPS A2.2a ▸ B1 (ด่านซ้ำในแกน): ทาง AGENT ห้ามมีผลต่อสุขภาพ/ผู้ปกครอง/ผู้เยาว์/เอกสารลงนาม/ล้างเลขเอกสาร — ไม่ถึง markMedicalInTx · consent_withdrawn ◂
+  if (aw && (req.health !== undefined || req.guardian !== undefined || req.isMinorDeclared !== undefined || vals.docNumber === null || eraseCause !== null || needResign || healthGivenNow))
+    return fail("STATE_CONFLICT", { reason: "CONTACT_SHOP" });
 
   // ── เลขเอกสาร (กล่องปิดผนึก) ──
   let docEnc = P.docNumberEnc;
@@ -1057,10 +1104,12 @@ async function writeCore(u: Unit, P: PaxRow, cfg: Cfg, w: Writer, req: WriteRequ
   if (a.waiverResign && !(adultNow && resignClearable)) next.waiverResign = a.waiverResign;
   if (needResign) next.waiverResign = { reason: "MINOR", at: iso(now) };
   const complete = missingFields(spec, nv, next).length === 0;
+  const nextFormStatus = (prev: string, c: boolean): string => (aw?.keep ? prev : nextFormStatusT08(prev, c)); // TRIPS A2.2a ▸ M1 PICKUP_ONLY คงสถานะ ◂
   const status = nextFormStatus(P.formStatus, complete);
   if (complete) {
     next.submittedAt = iso(now);
     next.submittedVia = w.via === "LINK" ? "LINK" : "STAFF";
+    if (aw) Object.assign(next, agentSubmittedOf(aw, a)); // TRIPS A2.2a ▸ M2 (keep ⇒ ผู้ส่งเดิม) ◂
   } else {
     if (a.submittedAt) next.submittedAt = a.submittedAt;
     if (a.submittedVia) next.submittedVia = a.submittedVia;
@@ -1078,6 +1127,7 @@ async function writeCore(u: Unit, P: PaxRow, cfg: Cfg, w: Writer, req: WriteRequ
   const who = whoOf(w);
 
   const r = await inTx(u, async (tx): Promise<{ out: WriteOut; docs: { id: string; fileId: string }[] }> => {
+    if (aw) await agentBookingOpenInTx(tx, u, P, aw); // TRIPS A2.2a ▸ MINOR 1 ◂
     await lockKey(tx, `t08.doc:${P.id}`);
     const done = await tx.$queryRaw<{ id: string }[]>`
       UPDATE "TripPassenger" SET "fullName" = ${nv.fullName}, "nationality" = ${nv.nationality}, "dob" = ${nv.dob}::date, "sex" = ${nv.sex}, "docType" = ${nv.docType},
@@ -1097,6 +1147,7 @@ async function writeCore(u: Unit, P: PaxRow, cfg: Cfg, w: Writer, req: WriteRequ
       return abort("STATE_CONFLICT", { rev: curRows[0]?.rev ?? null });
     }
     await auditTx(tx, u, who, A.updated, "TripPassenger", P.id, { bookingId: P.bookingId, rev: next.rev, formStatus: status, fieldsChanged: changedNames.join(","), healthErased: eraseHealth, keyHash, bodyHash, via: w.via });
+    if (aw) await auditTx(tx, u, who, A_AGENT_WROTE, "TripPassenger", P.id, { bookingId: P.bookingId, rev: next.rev, via: "AGENT", agentAccountId: aw.agentAccountId, memberId: aw.memberId }); // TRIPS A2.2a ▸ ผู้แก้ = เอเจนซี่ (ไม่มี agentUserId) ◂
     if (consentAudit) await auditTx(tx, u, who, A.consentGiven, "TripPassenger", P.id, consentAudit);
     // ไฟล์ MEDICAL: ทำเครื่องหมายหลังชนะ CAS (ใต้ t08.doc · อัปโหลดที่มาทีหลังเห็นสุขภาพใหม่แล้วถูกปฏิเสธ)
     const marked = eraseCause ? await markMedicalInTx(tx, u, who, P.id, P.bookingId, now, eraseCause) : [];
@@ -1979,3 +2030,197 @@ export async function withdrawHealthConsentStaff(ctx: unknown, input: unknown, d
   });
 }
 // ── /T0.8 passengers ──
+
+// ═══════════════ TRIPS A2.2a ▸ ทางของเอเจนซี่ (ใบ A2.2 §2.2 · มติรอบ 1 B1 M1–M4 MINOR 1 · รอบ 2 ข้อ 1–2) ═══════════════
+// 🔴 ผู้เรียก = agency/agent-portal.ts หลังประตูพอร์ทัล + ตรวจบทบาท/ถัง/ขอบเขตการจองแล้ว (fitness F18.5) — ไม่ผ่าน staffGate (มติรอบ 2 ข้อ 2)
+// 🔴 ทุกคิวรีผูก tenantId + agentAccountId + linkId IS NULL (การจองของบัญชีนี้ที่ไม่ผ่านลิงก์) · ไม่พบ ⇒ NOT_FOUND (ผู้เรียกแปลงเป็นรูปเดียวกับประตู)
+// 🔴 ผลอ่าน = อ็อบเจ็กต์ใหม่จากรายการช่องอนุญาต (SN-2) — ไม่มีเลขเอกสารเต็ม · URL/id ไฟล์ · ผู้ปกครอง · identityVerified · คำตอบสุขภาพ · ไฟล์ MEDICAL
+export type AgentPaxQuery = { tenantId: string; agentAccountId: string; bookingId: string; now: Date };
+export type AgentPaxEditable = "ALL" | "PICKUP_ONLY" | "NONE";
+export type AgentPaxFull = {
+  passengerId: string;
+  rev: number;
+  view: "FULL";
+  editable: AgentPaxEditable;
+  fullName: string;
+  nationality: string | null;
+  sex: string | null;
+  dob: string | null;
+  docType: string | null;
+  docMasked: string | null;
+  docExpiry: string | null;
+  phone: string | null;
+  pickupHotel: string | null;
+  finSize: string | null;
+  certLevel: string | null;
+  diveCount: number | null;
+  isMinor: boolean;
+  formStatus: string;
+  missing: PaxFieldKey[];
+  fixReason: string | null;
+  health: "NOT_REQUIRED" | "MISSING" | "PROVIDED";
+  waiver: { status: "NOT_REQUIRED" | "MISSING" | "SIGNED" | "NEEDS_RESIGN" };
+  documents: { kind: string; uploadedAt: string; deleted: boolean }[];
+};
+/** M1 ⚖️: แถวที่ลูกค้าส่งเองผ่านลิงก์ของร้าน — เอเจนซี่เห็นแค่ชื่อ · สถานะ · ช่องที่ขาด · โรงแรมรับ */
+export type AgentPaxLimited = { passengerId: string; rev: number; view: "LIMITED"; editable: AgentPaxEditable; fullName: string; formStatus: string; missing: PaxFieldKey[]; pickupHotel: string | null };
+export type AgentPax = AgentPaxFull | AgentPaxLimited;
+type AgentBk = { id: string; unitId: string; status: string; piiPurgedAt: Date | null; productId: string; crossBorder: boolean; deepDive: boolean; endsAt: Date; settings: unknown; seats: number };
+const okAgentQuery = (q: unknown): q is AgentPaxQuery =>
+  isRec(q) && typeof q.tenantId === "string" && !!q.tenantId && typeof q.agentAccountId === "string" && !!q.agentAccountId && typeof q.bookingId === "string" && !!q.bookingId && q.now instanceof Date && Number.isFinite(q.now.getTime());
+async function agentBookingFacts(db: Tx, q: AgentPaxQuery): Promise<AgentBk | null> {
+  const rows = await db.$queryRaw<AgentBk[]>`
+    SELECT b."id", b."unitId", b."status", b."piiPurgedAt", b."productId", pr."crossBorder", pr."deepDive", d."endsAt", bu."settings",
+      (SELECT COALESCE(sum(i."qty"), 0)::int FROM "TripBookingItem" i WHERE i."bookingId" = b."id" AND i."tenantId" = b."tenantId" AND i."unitId" = b."unitId" AND i."kind" = 'SEAT' AND i."active") AS "seats"
+    FROM "TripBooking" b
+      JOIN "TripProduct" pr ON pr."id" = b."productId" AND pr."tenantId" = b."tenantId"
+      JOIN "TripDeparture" d ON d."id" = b."departureId" AND d."tenantId" = b."tenantId"
+      JOIN "BusinessUnit" bu ON bu."id" = b."unitId" AND bu."tenantId" = b."tenantId" AND bu."type" = 'TRIPS'
+    WHERE b."id" = ${q.bookingId} AND b."tenantId" = ${q.tenantId} AND b."agentAccountId" = ${q.agentAccountId} AND b."linkId" IS NULL`;
+  return rows[0] ?? null;
+}
+const agentUnitOf = (q: AgentPaxQuery, b: AgentBk): Unit => ({ tenantId: q.tenantId, unitId: b.unitId, tz: normalizeTimezone(isRec(b.settings) ? b.settings.timezone : null) });
+/** การจองปิดรับรายชื่อ (หลังเดินทาง/ยกเลิก/หมดอายุ/ลบ PII) */
+const agentClosed = (b: { status: string; piiPurgedAt: Date | null; endsAt: Date }, now: Date): boolean =>
+  !AGENT_OPEN_STATUSES.has(b.status) || b.piiPurgedAt !== null || now.getTime() >= new Date(b.endsAt).getTime();
+/** M1 + มติรอบ 2 ข้อ 1 (OC-4 เปลี่ยน): LINK ⇒ แก้ได้แค่โรงแรม · VERIFIED ⇒ แค่โรงแรม · SUBMITTED โดย AGENT (บัญชีเดียวกัน = ขอบเขตการจอง) ⇒ ทั้งหมด · SUBMITTED อื่น ⇒ แค่โรงแรม · PENDING/NEEDS_FIX ⇒ ทั้งหมด */
+function agentEditableOf(formStatus: string, a: Answers, closed: boolean): AgentPaxEditable {
+  if (closed) return "NONE";
+  const via = submittedViaOf(a);
+  if (via === "LINK") return "PICKUP_ONLY";
+  if (formStatus === "PENDING" || formStatus === "NEEDS_FIX") return "ALL";
+  if (formStatus === "SUBMITTED" && via === "AGENT") return "ALL";
+  return "PICKUP_ONLY";
+}
+const agentLimited = (a: Answers) => submittedViaOf(a) === "LINK";
+
+/** รายชื่อผู้เดินทางของการจองเอเจนซี่ (อ่านอย่างเดียว · ไม่สร้างช่อง · ช่องที่ยังไม่มี = slotsMissing) */
+export async function agentPassengersOf(q: AgentPaxQuery): Promise<SellResult<{ passengers: AgentPax[]; slotsMissing: number }>> {
+  return safely("agentPassengersOf", q, async () => {
+    if (!okAgentQuery(q)) return fail("VALIDATION", { fields: ["query"] });
+    const db = ro(q.tenantId);
+    const b = await agentBookingFacts(db, q);
+    if (!b) return NF();
+    const u = agentUnitOf(q, b);
+    const cfg = await loadCfg(u, b, q.now);
+    if (isFailure(cfg)) return cfg;
+    const rows = await loadBookingPax(db, u, b.id);
+    const ids = rows.map((r) => r.id);
+    const docs = ids.length
+      ? await db.$queryRaw<{ passengerId: string; kind: string; createdAt: Date; deletedAt: Date | null }[]>`
+          SELECT "passengerId", "kind", "createdAt", "deletedAt" FROM "TripDocument"
+          WHERE "tenantId" = ${u.tenantId} AND "unitId" = ${u.unitId} AND "passengerId" = ANY(${ids}::text[]) AND "kind" <> 'MEDICAL' ORDER BY "createdAt", "id"`
+      : [];
+    const closed = agentClosed(b, q.now);
+    const passengers: AgentPax[] = rows.map((r): AgentPax => {
+      const a = parseAnswers(r.answers);
+      const v = valuesOf(r, a);
+      const editable = agentEditableOf(r.formStatus, a, closed);
+      const missing = missingFields(cfg.spec, v, a);
+      if (agentLimited(a)) return { passengerId: r.id, rev: a.rev, view: "LIMITED", editable, fullName: v.fullName, formStatus: r.formStatus, missing, pickupHotel: v.pickupHotel };
+      return {
+        passengerId: r.id,
+        rev: a.rev,
+        view: "FULL",
+        editable,
+        fullName: v.fullName,
+        nationality: v.nationality,
+        sex: v.sex,
+        dob: cfg.mask ? maskDob(v.dob) : v.dob,
+        docType: v.docType,
+        docMasked: maskDoc(v.docLast4),
+        docExpiry: v.docExpiry,
+        phone: v.phone,
+        pickupHotel: v.pickupHotel,
+        finSize: v.finSize,
+        certLevel: v.certLevel,
+        diveCount: v.diveCount,
+        isMinor: r.isMinor,
+        formStatus: r.formStatus,
+        missing,
+        fixReason: a.fixReason ?? null,
+        health: AGENT_HEALTH_VIEW[healthViewOf(cfg.spec, a)],
+        waiver: { status: waiverStatusOf(cfg.spec, r.waiverEvidence, q.now.getTime(), new Date(r.startsAt).getTime(), { knownMinor: r.isMinor, answers: a }) },
+        documents: docs.filter((d) => d.passengerId === r.id).map((d) => ({ kind: d.kind, uploadedAt: iso(new Date(d.createdAt)), deleted: d.deletedAt !== null })),
+      };
+    });
+    return { ok: true, value: { passengers, slotsMissing: Math.max(0, b.seats - rows.length) } };
+  });
+}
+
+/** M4: เตรียมช่องผู้เดินทางให้ครบตามที่นั่ง (ทางของ AGENT · ล็อกแถวการจองก่อนนับ · ซ้ำ = created 0 · audit slots_created via AGENT) */
+export async function agentEnsurePassengerSlots(q: AgentPaxQuery & { memberId: string }): Promise<SellResult<{ passengerIds: string[]; created: number }>> {
+  return safely("agentEnsurePassengerSlots", q, async () => {
+    if (!okAgentQuery(q) || typeof q.memberId !== "string" || !q.memberId) return fail("VALIDATION", { fields: ["query"] });
+    const b0 = await agentBookingFacts(ro(q.tenantId), q);
+    if (!b0) return NF();
+    const u = agentUnitOf(q, b0);
+    return inTx(u, async (tx) => {
+      const bk = await tx.$queryRaw<{ id: string; status: string; piiPurgedAt: Date | null }[]>`
+        SELECT "id", "status", "piiPurgedAt" FROM "TripBooking"
+        WHERE "id" = ${b0.id} AND "tenantId" = ${u.tenantId} AND "unitId" = ${u.unitId} AND "agentAccountId" = ${q.agentAccountId} AND "linkId" IS NULL FOR UPDATE`;
+      const b = bk[0];
+      if (!b) return abort("NOT_FOUND");
+      if (agentClosed({ status: b.status, piiPurgedAt: b.piiPurgedAt, endsAt: b0.endsAt }, q.now)) return abort("STATE_CONFLICT", { reason: "BOOKING_CLOSED" });
+      const items = await tx.$queryRaw<{ id: string; qty: number }[]>`
+        SELECT "id", "qty" FROM "TripBookingItem" WHERE "bookingId" = ${b.id} AND "tenantId" = ${u.tenantId} AND "unitId" = ${u.unitId} AND "kind" = 'SEAT' AND "active" = true ORDER BY "createdAt", "id"`;
+      const have = await tx.$queryRaw<{ itemId: string | null }[]>`
+        SELECT "itemId" FROM "TripPassenger" WHERE "bookingId" = ${b.id} AND "tenantId" = ${u.tenantId} AND "unitId" = ${u.unitId}`;
+      const seats = items.reduce((t, x) => t + x.qty, 0);
+      const need = Math.max(0, Math.min(seats, 1000) - have.length);
+      const used = new Map<string, number>();
+      for (const h of have) if (h.itemId) used.set(h.itemId, (used.get(h.itemId) ?? 0) + 1);
+      const rows: { tenantId: string; unitId: string; bookingId: string; itemId: string | null; fullName: string; answers: { v: 1; rev: number; fields: Record<string, never> }; formStatus: string }[] = [];
+      for (let i = 0; i < need; i++) {
+        const it = items.find((x) => (used.get(x.id) ?? 0) < x.qty);
+        if (it) used.set(it.id, (used.get(it.id) ?? 0) + 1);
+        rows.push({ tenantId: u.tenantId, unitId: u.unitId, bookingId: b.id, itemId: it?.id ?? null, fullName: "", answers: { v: 1, rev: 0, fields: {} }, formStatus: "PENDING" });
+      }
+      if (rows.length) {
+        await tx.tripPassenger.createMany({ data: rows });
+        await auditTx(tx, u, { kind: "SYSTEM" }, A.slots, "TripBooking", b.id, { bookingId: b.id, created: rows.length, total: have.length + rows.length, via: "AGENT", agentAccountId: q.agentAccountId, memberId: q.memberId });
+      }
+      const all = await tx.$queryRaw<{ id: string }[]>`
+        SELECT "id" FROM "TripPassenger" WHERE "bookingId" = ${b.id} AND "tenantId" = ${u.tenantId} AND "unitId" = ${u.unitId} ORDER BY "createdAt", "id"`;
+      return { passengerIds: all.map((x) => x.id), created: rows.length };
+    });
+  });
+}
+
+const agentSaveSchema = z.strictObject({ passengerId: ID, idempotencyKey: IDEM_KEY, expectedRev: NN, fields: fieldsInputSchema.optional() });
+/**
+ * บันทึกผู้เดินทางในฐานะเอเจนซี่ (S6 S7 · B1 · M1) — ผู้เรียกตัดอินพุตสุขภาพ/ผู้ปกครอง/ประกาศผู้เยาว์/docNumber:null ออกแล้ว (FORBIDDEN ก่อนแตะ id) ·
+ * ที่นี่: แถวของการจองนี้ → ปิดรับ ⇒ BOOKING_CLOSED → PICKUP_ONLY + ช่องอื่น ⇒ CONTACT_SHOP → dob เปลี่ยนขณะสุขภาพมีสถานะ/มีเอกสารลงนาม ⇒ CONTACT_SHOP → writeCore (ผู้เขียน AGENT)
+ */
+export async function agentSavePassenger(q: AgentPaxQuery & { memberId: string }, input: unknown): Promise<SellResult<WriteOut>> {
+  return safely("agentSavePassenger", q, async () => {
+    if (!okAgentQuery(q) || typeof q.memberId !== "string" || !q.memberId) return fail("VALIDATION", { fields: ["query"] });
+    const p = agentSaveSchema.safeParse(input);
+    if (!p.success) return invalid(p.error);
+    if (!serverKeyOk()) return KEY_MISSING();
+    const db = ro(q.tenantId);
+    const b = await agentBookingFacts(db, q);
+    if (!b) return NF();
+    const u = agentUnitOf(q, b);
+    const P = await loadPax(db, u.tenantId, u.unitId, p.data.passengerId);
+    if (!P || P.bookingId !== b.id) return NF();
+    const a = parseAnswers(P.answers);
+    if (agentClosed({ status: P.bookingStatus, piiPurgedAt: P.piiPurgedAt, endsAt: P.endsAt }, q.now) || isPurgedAll(a)) return fail("STATE_CONFLICT", { reason: "BOOKING_CLOSED" });
+    const cfg = await loadCfg(u, P, q.now);
+    if (isFailure(cfg)) return cfg;
+    const editable = agentEditableOf(P.formStatus, a, false);
+    const f = p.data.fields ?? {};
+    const sent = (Object.keys(f) as PaxFieldKey[]).filter((k) => f[k] !== undefined);
+    if (f.docNumber === null) return fail("FORBIDDEN"); // B1 (ด่านซ้ำ)
+    if (editable === "PICKUP_ONLY" && sent.some((k) => k !== "pickupHotel")) return fail("STATE_CONFLICT", { reason: "CONTACT_SHOP" });
+    if (f.dob !== undefined) {
+      const want = typeof f.dob === "string" ? f.dob.trim() || null : f.dob === null ? null : "?";
+      const hv = healthViewOf(cfg.spec, a);
+      const locked = (hv !== "MISSING" && hv !== "NOT_COLLECTED") || parseWaiver(P.waiverEvidence).kind !== "NONE";
+      if (want !== ymdOf(P.dob) && locked) return fail("STATE_CONFLICT", { reason: "CONTACT_SHOP" });
+    }
+    const w = { via: "AGENT", agentAccountId: q.agentAccountId, memberId: q.memberId, keep: editable === "PICKUP_ONLY" } as const;
+    return writeCore(u, P, cfg, w as unknown as Writer, { idempotencyKey: p.data.idempotencyKey, expectedRev: p.data.expectedRev, ...(p.data.fields ? { fields: p.data.fields } : {}) }, q.now);
+  });
+}
+// ◂ TRIPS A2.2a

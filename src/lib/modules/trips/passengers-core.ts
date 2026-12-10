@@ -219,6 +219,7 @@ export function parseAnswers(raw: unknown): Answers {
   if (typeof o.isMinorDeclared === "boolean") out.isMinorDeclared = o.isMinorDeclared;
   if (typeof o.submittedAt === "string") out.submittedAt = o.submittedAt;
   if (o.submittedVia === "LINK" || o.submittedVia === "STAFF") out.submittedVia = o.submittedVia;
+  if (o.submittedVia === "AGENT") Object.assign(out, { submittedVia: "AGENT" as SubmittedVia }); // TRIPS A2.2a M2 ▸ ค่าที่สาม (เพิ่มอย่างเดียว · แถวเดิมไม่มีค่านี้ ⇒ LINK/STAFF เดิมทุกไบต์) ◂
   if (typeof o.fixReason === "string" && (FIX_REASONS as readonly string[]).includes(o.fixReason)) out.fixReason = o.fixReason as FixReason;
   if (isRec(o.purged) && typeof o.purged.at === "string" && Array.isArray(o.purged.stages)) out.purged = { at: o.purged.at, stages: o.purged.stages.filter((x): x is string => typeof x === "string") };
   if (typeof o.retE === "string" && isRealYmd(o.retE)) out.retE = o.retE;
@@ -226,6 +227,23 @@ export function parseAnswers(raw: unknown): Answers {
   return out;
 }
 export const isPurgedAll = (a: Answers) => a.purged?.stages.includes("ALL") === true;
+// TRIPS A2.2a ▸ M2: ผู้ส่งแบบฟอร์มชนิดที่สาม (เอเจนซี่ผ่านพอร์ทัล) — Answers.submittedVia เดิมคง "LINK" | "STAFF" (ไม่ลบบรรทัด · F-4) · ค่าที่อ่านได้จริงใช้ submittedViaOf ◂
+export type SubmittedVia = "LINK" | "STAFF" | "AGENT";
+export const submittedViaOf = (a: Answers): SubmittedVia | null => {
+  const v = (a as { submittedVia?: unknown }).submittedVia;
+  return v === "LINK" || v === "STAFF" || v === "AGENT" ? v : null;
+};
+/** SN-3 · M3 · OC-5: HealthView 7 ค่า → ค่าที่เอเจนซี่เห็น (ไม่เผยเหตุ ปฏิเสธ/ถอน/รอผู้ปกครอง/ลบแล้ว) */
+export const AGENT_HEALTH_VIEW: Readonly<Record<HealthView, "NOT_REQUIRED" | "MISSING" | "PROVIDED">> = Object.freeze({
+  NOT_COLLECTED: "NOT_REQUIRED",
+  MISSING: "MISSING",
+  PROVIDED: "PROVIDED",
+  DECLINED: "PROVIDED",
+  WITHDRAWN: "MISSING",
+  GUARDIAN_REQUIRED: "MISSING",
+  PURGED: "NOT_REQUIRED",
+});
+// ◂ TRIPS A2.2a
 
 // ── ผู้ปกครอง: บันทึกต่อขอบเขต (r1 P3) — ช่องบนสุด (name/relation/at/via/scopes) = ผู้ให้ความยินยอมหลัก (HEALTH ก่อน ไม่งั้น WAIVER) เพื่อความเข้ากันได้ ──
 export type GuardianScope = "HEALTH" | "WAIVER";

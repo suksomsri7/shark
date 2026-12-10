@@ -121,3 +121,148 @@ export function threeNumbersOf(quote: PricedQuote, money: PortalMoneyIn): Number
 export function seatsOf(quote: PricedQuote): number {
   return quote.items.filter((i) => i.kind === "SEAT" && i.usesCapacity).reduce((s, i) => s + int(i.qty), 0);
 }
+
+// ═══════════════ TRIPS A2.2a ▸ VM บริสุทธิ์ของ "การจองของฉัน" · วอเชอร์ฉบับเอเจนซี่ · ฟีด (ใบ A2.2 §2.1 §2.3 §2.4 · SN-1 SN-5 SN-6) ═══════════════
+// 🔴 อ็อบเจ็กต์ใหม่จากรายการช่องอนุญาตเท่านั้น (ห้าม spread แถวฐาน) · วอเชอร์ไม่มีช่อง/ค่าเงินใด ๆ (ไม่ใช่ซ่อนด้วย CSS · OQ-A22-1)
+// 🔴 ไม่มี id ภายใน (ใช้ code + passengerId) · ไม่มีชื่อ/เบอร์ผู้จอง (OQ-A22-9) · ไม่มี cancelReason
+export const PORTAL_BOOKINGS_PAGE = 20;
+export const PORTAL_RANGE_MAX_DAYS = 92;
+export const PORTAL_ALERTS_MAX = 20;
+export const PORTAL_LOGO_MAX_BYTES = 512 * 1024;
+export const PORTAL_LOGO_TYPES: ReadonlySet<string> = new Set(["image/png", "image/jpeg", "image/webp"]);
+/** บทบาทที่ตั้งโลโก้ได้ (M6) */
+export const PORTAL_LOGO_ROLES: ReadonlySet<string> = new Set(["OWNER", "ADMIN"]);
+export type PortalLang = "th" | "en";
+const YMD_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+export const portalYmdOk = (v: unknown): v is string => {
+  if (typeof v !== "string") return false;
+  const m = YMD_RE.exec(v);
+  if (!m) return false;
+  const t = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === v;
+};
+export const portalAddDays = (ymd: string, n: number): string => {
+  const m = YMD_RE.exec(ymd);
+  return m ? new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + n)).toISOString().slice(0, 10) : ymd;
+};
+/** ช่วงวันเดินทาง: วันจริง · from ≤ to · ห่างกัน ≤ 92 วัน */
+export const portalRangeOk = (from: string, to: string): boolean =>
+  portalYmdOk(from) && portalYmdOk(to) && from <= to && (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000 <= PORTAL_RANGE_MAX_DAYS;
+
+/** cursor ทึบ (OC-3): base64url ของ "<travelDate>|<0 hold · 1 การจอง>|<คีย์>" · รูปผิด ⇒ null */
+export type PortalCursor = { td: string; k: 0 | 1; key: string };
+const CURSOR_RE = /^(\d{4}-\d{2}-\d{2})\|([01])\|([A-Za-z0-9_-]{1,128})$/;
+export const encodePortalCursor = (c: PortalCursor): string => Buffer.from(`${c.td}|${c.k}|${c.key}`, "utf8").toString("base64url");
+export function decodePortalCursor(raw: unknown): PortalCursor | null {
+  if (typeof raw !== "string" || !/^[A-Za-z0-9_-]{1,400}$/.test(raw)) return null;
+  const m = CURSOR_RE.exec(Buffer.from(raw, "base64url").toString("utf8"));
+  if (!m || !portalYmdOk(m[1])) return null;
+  return { td: m[1] as string, k: m[2] === "0" ? 0 : 1, key: m[3] as string };
+}
+
+/** ชื่อทริปตามภาษา (ไม่มีภาษาที่ขอ ⇒ ไทย) */
+export function portalTitleOf(t: unknown, lang: PortalLang): string {
+  if (typeof t !== "object" || t === null || Array.isArray(t)) return "";
+  const o = t as Record<string, unknown>;
+  const v = lang === "en" && typeof o.en === "string" && o.en ? o.en : o.th;
+  return typeof v === "string" ? v : "";
+}
+
+/** แถวรายการ (SN-1 BookingRow) */
+export type PortalBookingRow = {
+  code: string | null;
+  agentRef: string | null;
+  product: { title: string };
+  travelDate: string;
+  timeText: string | null;
+  pax: number;
+  status: string;
+  namesMissing: boolean;
+  holdExpiresAt: string | null;
+  leadName: string | null;
+};
+const OPEN_FOR_NAMES: ReadonlySet<string> = new Set(["HOLD", "PENDING", "CONFIRMED", "PART_PAID", "PAID"]);
+export function portalBookingRowOf(r: { code: string | null; agentRef: string | null; title: unknown; travelDate: string; timeText: string | null; pax: number; slots: number; pending: number; status: string; holdExpiresAt: Date | null; lead: string | null }): PortalBookingRow {
+  return {
+    code: r.code,
+    agentRef: r.agentRef,
+    product: { title: portalTitleOf(r.title, "th") },
+    travelDate: r.travelDate,
+    timeText: r.timeText,
+    pax: r.pax,
+    status: r.status,
+    namesMissing: r.code !== null && OPEN_FOR_NAMES.has(r.status) && (r.slots < r.pax || r.pending > 0),
+    holdExpiresAt: r.holdExpiresAt ? r.holdExpiresAt.toISOString() : null,
+    leadName: r.lead,
+  };
+}
+
+/** สถานะวอเชอร์ (SN-5 · MINOR 2: แถวผลการยกเลิกของ "รอบปัจจุบัน" ของการจองเท่านั้น) */
+export type PortalVoucherState = "VALID" | "NOT_YET" | "CANCELLED" | "EXPIRED" | "DEPARTURE_CANCELLED" | "TRAVELLED";
+export function portalVoucherStateOf(b: { status: string; depCancelled: boolean }): PortalVoucherState {
+  if (b.status === "CANCELLED") return "CANCELLED";
+  if (b.status === "EXPIRED") return "EXPIRED";
+  if (b.depCancelled) return "DEPARTURE_CANCELLED";
+  if (b.status === "TRAVELLED" || b.status === "NO_SHOW") return "TRAVELLED";
+  if (b.status === "CONFIRMED" || b.status === "PART_PAID" || b.status === "PAID") return "VALID";
+  return "NOT_YET";
+}
+export type PortalVoucherContact = { kind: "AGENT" | "SHOP"; name: string; phone: string | null };
+export type PortalVoucherVM = {
+  brand: { agentName: string; logoUrl: string | null };
+  agentRef: string | null;
+  code: string;
+  product: { title: string };
+  date: string;
+  timeText: string | null;
+  guests: { paxType: string; qty: number }[];
+  leadName: string | null;
+  pickup: { zone: string | null; hotel: string | null; timeWindow: string | null } | null;
+  included: string[];
+  operatedBy: string;
+  contact: PortalVoucherContact;
+  qr: string | null;
+  state: PortalVoucherState;
+};
+/** VM วอเชอร์ (ไม่มีเงินโดยโครงสร้าง: ไม่มีช่องรับยอดใดเลย) — qr เฉพาะ VALID */
+export function portalVoucherVMOf(v: {
+  agentName: string;
+  logoUrl: string | null;
+  agentRef: string | null;
+  code: string;
+  title: unknown;
+  lang: PortalLang;
+  date: string;
+  timeText: string | null;
+  lines: { paxType: string; qty: number }[];
+  leadName: string | null;
+  pickup: { zone: string | null; hotel: string | null; timeWindow: string | null } | null;
+  operatedBy: string;
+  contact: PortalVoucherContact;
+  qr: string | null;
+  state: PortalVoucherState;
+}): PortalVoucherVM {
+  return {
+    brand: { agentName: v.agentName, logoUrl: v.logoUrl },
+    agentRef: v.agentRef,
+    code: v.code,
+    product: { title: portalTitleOf(v.title, v.lang) },
+    date: v.date,
+    timeText: v.timeText,
+    guests: v.lines.map((l) => ({ paxType: l.paxType, qty: l.qty })),
+    leadName: v.leadName,
+    pickup: v.pickup ? { zone: v.pickup.zone, hotel: v.pickup.hotel, timeWindow: v.pickup.timeWindow } : null,
+    included: [],
+    operatedBy: v.operatedBy,
+    contact: { kind: v.contact.kind, name: v.contact.name, phone: v.contact.phone },
+    qr: v.state === "VALID" ? v.qr : null,
+    state: v.state,
+  };
+}
+
+/** แถวฟีด (SN-6 · OC-7): kind · code · at · ชื่อทริป · วันเดินทาง — ไม่มีชื่อ/เบอร์ผู้เดินทางหรือผู้จอง */
+export type PortalAlert = { kind: string; code?: string; at: string; title: string; travelDate: string };
+export function portalAlertOf(a: { kind: string; code: string | null; at: Date; title: unknown; travelDate: string }): PortalAlert {
+  return { kind: a.kind, ...(a.code ? { code: a.code } : {}), at: a.at.toISOString(), title: portalTitleOf(a.title, "th"), travelDate: a.travelDate };
+}
+// ◂ TRIPS A2.2a

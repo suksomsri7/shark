@@ -1,0 +1,32 @@
+# A2.2 รอบ a — พอร์ทัลเอเจนซี่: การจองของฉัน · ผู้เดินทาง (AGENT) · วอเชอร์ไม่มีราคา · โลโก้ · ฟีด (ผู้สร้าง · 11 ธ.ค. 2569)
+
+ฐาน `wip/trips-a2.2` `79b763641` · ระดับเต็ม · ไม่มี migration · ไม่มีจอ/อีเมล/portalPaxLink · ไม่แตะไฟล์ต้องห้าม (F-3)
+
+## ทำอะไร
+- `platform/agent-auth.ts` (ต่อท้าย · เพิ่มอย่างเดียว): ตัวห่อ 8 ตัว `portalBookings portalBooking portalPaxPrepare portalPaxSave portalVoucher portalLogo portalSetLogo portalAlerts` → `portalCall` เดิม · `portalVoucher` ฉีด `bookVoucherQrPayload` (platform/trips-book) · `portalSetLogo` ส่ง `meta.storage` (OC-6)
+- `agency/agent-portal.ts`: บริการ 8 ตัว · ลำดับ: บทบาท → ถัง (อ่าน/เขียน A2.1) → zod strict → (สุขภาพ/ผู้ปกครอง/isMinorDeclared/docNumber:null ⇒ FORBIDDEN ก่อนแตะ id) → การจองตามรหัสในขอบเขต (`agentBookingOf`) → trips · ไม่พบ ⇒ `agencyFail("NOT_FOUND")` ตัวเดียวกับประตู · ผลพลาดผู้เดินทาง `{code,message,reason?,rev?,fields?}` (STATE_CONFLICT ไม่อยู่ใน AGENCY_ERROR_CODES จึงไม่ผ่าน tripsFailOf)
+- `agency/portal-core.ts`: VM บริสุทธิ์ (แถวรายการ · วอเชอร์ไม่มีช่องเงิน · ฟีด) · cursor ทึบ · ช่วงวัน ≤ 92
+- `trips/agency-portal-read.ts`: `agentBookingsOf` (SQL เดียวต่อหน้า) · `agentBookingOf` · `agentAlertsOf` · ทุกคิวรี tenantId + agentAccountId + `linkId IS NULL` + หน่วยของบัญชี + SALES ⇒ agentUserId
+- `trips/passengers.ts` (เพิ่มอย่างเดียว · numstat ลบ 0): ผู้เขียน AGENT เข้า `writeCore` เดิม (keyHash `ag:<acc>:<member>` · T30 · อ่านการจองซ้ำ FOR SHARE ใน tx · ด่าน B1 ซ้ำในแกน · audit `trips.passenger.agent_wrote` {agentAccountId, memberId}) · `agentPassengersOf` (FULL/LIMITED · HealthView SN-3 · ไม่มี MEDICAL) · `agentEnsurePassengerSlots` (ทางของ AGENT · FOR UPDATE · audit via AGENT) · `agentSavePassenger`
+- `trips/passengers-core.ts` (เพิ่มอย่างเดียว): ค่า `submittedVia: "AGENT"` (อ่านผ่าน `submittedViaOf`) · `AGENT_HEALTH_VIEW`
+- `scripts/fitness.mts`: F18.5 เพิ่มชื่อตัวอ่าน/ทางผู้เดินทางใหม่ 6 ชื่อ
+
+## การตัดสินใจนอกใบ
+1. **F-4 (ห้ามลบบรรทัด) บังคับวิธีเขียน**: `Writer`/`keyHashOf`/`nextFormStatus`/T30 ของ T0.8 แก้บรรทัดไม่ได้ ⇒ ใน `writeCore` ใช้ตัวแปรเงา (`keyHashOf`, `nextFormStatus` ในฟังก์ชัน) + บล็อกแทรก · ผู้เขียน AGENT ส่งเป็น `as unknown as Writer` · ทาง LINK/STAFF ไม่เปลี่ยน (ตัวเงาคืนค่าเดิมเมื่อไม่ใช่ AGENT)
+2. แถว PICKUP_ONLY (VERIFIED · SUBMITTED ของ STAFF · ส่งผ่าน LINK) แก้โรงแรมแล้ว **คงสถานะแบบฟอร์มและผู้ส่งเดิม** (VERIFIED ไม่ถูกลดขั้น · แถวของลูกค้ายังเป็น LINK/มุมมอง LIMITED) — ไม่งั้นแถว LINK กลายเป็น AGENT แล้วเปิดมุมมองเต็ม
+3. "แก้ dob ไม่ได้": ล็อกเมื่อสุขภาพ ∉ {MISSING, NOT_COLLECTED} **หรือมีหลักฐานลงนามใด ๆ** (รวม NEEDS_RESIGN · ปลอดภัยกว่า "SIGNED")
+4. **รายการรวม hold ที่ยังถือ** (ACTIVE · ยังไม่มีการจอง · ไม่มีรหัส) เป็นแถว "ถือที่" ในมุมมอง ALL/HOLD (ใบ §1 ตัวกรอง "ถือที่" · `holdExpiresAt`) · เรียง (travelDate, hold ก่อน, รหัส) · cursor มี id ของ hold (A2.1 คืน holdId อยู่แล้ว) — R-3 นับ 20 แถว = 18 การจอง + 2 hold ของ N-1
+5. ACTIVE = CONFIRMED/PART_PAID/PAID · ปิดรับรายชื่อ = CANCELLED EXPIRED TRAVELLED NO_SHOW · piiPurgedAt · หลัง endsAt
+6. ช่วงค่าเริ่มคิดด้วย Asia/Bangkok (SN-1) · timeText ตามเขตเวลาหน่วย · ชื่อทริปในรายการ/ฟีดเป็นไทย (ไม่มี lang ในสัญญา)
+7. วอเชอร์: `included = []` (แหล่งยังไม่ตัดสิน · ข้อความอิสระของสินค้าอาจมีราคา ⇒ ไม่ใส่) · `contact` ตาม A33 (VIA_AGENT = ชื่อตัวตน + `AgentAccount.contact.phone` · DIRECT = ชื่อร้าน + `trips.public.shopContact.phone`) · pickup = โซนของการจอง + โรงแรมของผู้เดินทางคนแรก · `shopContact.phone` จากค่าตั้ง shopContact (ไม่ใช้ promptpay)
+8. ชื่อเอเจนซี่จาก `entry.identityPublicByIds` (F17.1) · A34 ไม่อ่านเลย — ปฏิบัติเหมือนปิดเสมอ (OQ-A22-5)
+9. ฟีด: REQUEST_DECIDED = REJECTED หรือ APPROVED ที่ยังไม่มีการจอง ใน 72 ชม. (SALES = ที่ตัวเองขอ) · BOOKING_CANCELLED_BY_SHOP = การจองของฉันที่ CANCELLED ใน 7 วัน (เอเจนซี่ยกเลิกเองไม่ได้)
+
+## ข้อสอบที่แดงโดยตั้งใจ/ขัดกันเอง (ไม่แก้ข้อสอบ)
+- **P-10**: มติรอบ 2 ข้อ 1 — แถว SUBMITTED ที่ AGENT ส่งเอง ⇒ `editable ALL` (ข้อสอบยังคาด CONTACT_SHOP ตาม OC-4 เดิม)
+- **L-1**: `FORBIDDEN_KEYS` มี `url` แต่ SN-1 กำหนด `portalLogo/portalSetLogo → { url }` · และ URL โลโก้มี tenantId ใน path (มติรอบ 1 ข้อ 8 รับเป็นข้อยกเว้น) ⇒ แดงจากผลของสองตัวห่อนี้เท่านั้น
+
+## หนี้ / ยังไม่มั่นใจ
+- แถว LINK ที่ NEEDS_FIX แล้วเอเจนซี่แก้โรงแรมจนครบ ⇒ สถานะคงเดิม แต่ `writeCore` ยังยิงอีเวนต์ form_completed (ตัวแปร `transitioned` แก้ไม่ได้โดยไม่ลบบรรทัด)
+- ช่วงเวลาฟีดเป็นค่าคงที่ (OQ-A22-6) · `included[]` ว่าง
+- มุมมองเต็มส่ง `phone` ของผู้เดินทางที่ร้าน/เอเจนซี่กรอก (ตามใบ §2.2) · แถว LINK ส่งชื่อ+โรงแรม (OQ251 ประกาศความเป็นส่วนตัว)

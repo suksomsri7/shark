@@ -750,6 +750,11 @@ export type { LinkResultsCtx, LinkResultsQuery, LinkResultsValue, LinkResultLink
 export { agentLinkResultsOf } from "./agency-link";
 export { agentSalesOf, agentUpcomingOf } from "./agency-portal-read";
 export type { AgentPortalReadQuery, AgentSalesValue, AgentUpcomingRow } from "./agency-portal-read";
+// TRIPS A2.2a ▸ การจองของฉัน · รายละเอียด · ฟีด · ผู้เดินทางทาง AGENT (ผู้เรียก = agency/agent-portal.ts เท่านั้น · fitness F18.5) ◂
+export { agentBookingsOf, agentBookingOf, agentAlertsOf, agentPortalTzOf, agentTodayYmd, agentTimeText, AGENT_ALERT_WINDOWS } from "./agency-portal-read";
+export type { AgentBookingsStatus, AgentBookingsCursor, AgentBookingsQuery, AgentBookingRaw, AgentBookingFacts, AgentAlertKind, AgentAlertRaw } from "./agency-portal-read";
+export { agentPassengersOf, agentEnsurePassengerSlots, agentSavePassenger } from "./passengers";
+export type { AgentPax, AgentPaxFull, AgentPaxLimited, AgentPaxEditable, AgentPaxQuery } from "./passengers";
 // TRIPS T1.5a1 ▸ เช็กอินหน้างาน + ลิงก์ทีมงาน + บันทึกไกด์ (ใบ ledger/trips-briefs/T1.5.md §2 §4 §5 · มติผู้คุม รอบ 1–3 · SN-3 SN-5):
 //   ไม่มีเงิน · ไม่เปลี่ยนสถานะการจอง · ฝั่งลิงก์ (crew*) เรียกจาก platform/trips-crew.ts เท่านั้นหลังตรวจคุกกี้/จำกัดอัตรา ◂
 export { recordCheckinEvents, undoCheckin, loadCheckinRoster, latestCrewReport } from "./ops";
