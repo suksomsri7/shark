@@ -243,9 +243,9 @@
 | «TripFolioItem» (L1.9) | รูปเดียวกับ `HotelFolioItem` (`hotel.prisma:412`): `folioId` · `type` · `description` · `qty` · `unitAmountSatang` · `amountSatang` · `businessDate` · `refType?` `refId?` (เช่น `PosSale`) · `voidedAt?` · `reversalOfId?` | `@@index([folioId, businessDate])` · `@@index([tenantId, unitId, refType, refId])` |
 | «TripSupplierPeerLink» (S1.5 · มติ 5 · ย้ายจาก §B.2 ตามมติ R2 ของ A1.1 · ต้องผู้ตรวจความปลอดภัย) | **global** · `supplierTenantId` · `buyerTenantId` · `status` (`PROPOSED` `ACTIVE` `REVOKED`) · `proposedByTenantId` · `supplierAcceptedAt?` `supplierAcceptedById?` · `buyerAcceptedAt?` `buyerAcceptedById?` · `revokedAt?` `revokedByTenantId?` · `productIds String[]` (ที่ผู้ให้บริการเปิดให้เห็น) · `agentAccountId` (บัญชีเอเจนซี่ที่ฝั่งผู้ให้บริการสร้างให้ร้านผู้ซื้อ) | `@@unique([supplierTenantId, buyerTenantId])` · ทั้งสองร้านอ่านแถวได้ เฉพาะแถวที่ตนเป็นฝ่าย · เพิกถอนได้ทั้งสองฝ่าย |
 | «TripGroupQuoteRequest» (S1.6 · ย้ายจาก §B.2 ตามมติ R2 ของ A1.1 · `requester` = PII ต้องมีกติกาลบก่อน) | unit · (S1.6) `productId` · `requester Json` · `status` · `crmDealId?` · `quotationDocId?` · `bookingId?` · `contractFileId?` | `@@index([tenantId, status])` |
-- รอบ Liveaboard จด `TripDeparture.deckPlanVersionId` ตอนสร้าง · `TripUnit` ของรอบสร้างจากเตียง `sellable` ของเวอร์ชันนั้น · ชื่อ/รูป/คำบรรยายเปลี่ยนได้ทันที (TA §11) · เผยแพร่เวอร์ชันใหม่ = ตัวตรวจผลกระทบคืนรายการจองที่ทับเตียงที่ถูกลบ/ลด → บันทึกไม่ได้จนย้ายเคบิน (นี่ไม่ใช่การบล็อกกฎหมาย — เป็นความถูกต้องของข้อมูล)
+- รอบ Liveaboard จด `TripDeparture.deckPlanVersionId` ตอนสร้าง · `TripUnit` ของรอบสร้างจากเตียง `sellable` ของเวอร์ชันนั้น · ชื่อ/รูป/คำบรรยายเปลี่ยนได้ทันที (TA §11) · เผยแพร่เวอร์ชันใหม่ = ตัวตรวจผลกระทบคืนรายการจองที่ทับเตียงที่ถูกลบ/ลด → บันทึกไม่ได้จนย้ายเคบิน (นี่ไม่ใช่การบล็อกกฎหมาย — เป็นความถูกต้องของข้อมูล) · **(ORACLE-EDIT L1.2 a2 · 10 ธ.ค. 2569) จนกว่า L1.7 มีตัวย้ายแขก: ร้าน "ตรึง" รอบที่กระทบไว้ผังเดิมได้ — ระบบปิดขายเตียงที่กระทบของรอบนั้นในธุรกรรมเดียวกับการเผยแพร่ แล้วย้ายรอบภายหลังด้วย `repointDepartures`**
 - **ทำไมไม่ใช้ `HotelFolio`**: `HotelFolio.reservationId String @unique` + relation บังคับไป `HotelReservation` (`hotel.prisma:396–397`) — การจองทริปไม่มีแถวโรงแรม · ทำให้ nullable = แตะตารางและชนิดของโรงแรม (ไม่ add-only) ⇒ **เบี่ยงจากถ้อยคำในแบบ (TA §1 · §4.3 "ใช้ `HotelFolio`")** ผู้คุมบันทึกใน TRIPS-OWNER-QUESTIONS (OQ11) · หน้าจอ/การลงบิลจาก POS ใช้แบบแผนเดียวกับโรงแรม (§H.6)
-- (L1.2 · M-15) เผยแพร่ผังเวอร์ชันใหม่ที่มีผลกับรอบที่มีอยู่: ฟังก์ชัน «repointDepartures(versionId, fromDate)» ใน tx ต่อรอบ: ล็อกรอบ → สร้าง/ปิด `TripUnit` ตามเวอร์ชันใหม่ (เตียงที่มีคนจองต้องย้ายก่อน — ตัวตรวจผลกระทบ) → ปรับ `capacity` ด้วยคำสั่ง (8) §D.1
+- (L1.2 · M-15) เผยแพร่ผังเวอร์ชันใหม่ที่มีผลกับรอบที่มีอยู่: ฟังก์ชัน «repointDepartures(versionId, fromDate)» ใน tx ต่อรอบ: ล็อกรอบ → สร้าง/ปิด `TripUnit` ตามเวอร์ชันใหม่ (เตียงที่มีคนจองต้องย้ายก่อน — ตัวตรวจผลกระทบ) → ปรับ `capacity` ด้วยคำสั่ง (8) §D.1 · **(ORACLE-EDIT L1.2 a2 · 10 ธ.ค. 2569) รูปจริง: `repointDepartures(vesselId, departureIds?)` · เผยแพร่ + ย้ายทุกรอบในธุรกรรมเดียว (ไม่ใช่ tx ต่อรอบ) · L1.2 แก้/ลบ/เพิ่มแถว `TripUnit` ตามผลต่างผัง (ชุดแรกสร้างโดย L1.3 ด้วย `unitsForVersion`) · ไม่ย้ายแขก**
 
 ---
 
@@ -465,6 +465,7 @@ RETURNING "id";                                                                 
 **กฎ:** ในธุรกรรมเดียว ล็อกทุกแถวที่ต้องใช้ตามลำดับชั้นข้างล่าง · **ห้ามขอล็อกแถวชั้น k หลังจากถือแถวชั้นที่มากกว่า k แล้ว** (ทั้งธุรกรรม ไม่ใช่ต่อบรรทัด) · ภายในชั้นเรียงตามคีย์ที่ระบุ · ตะกร้าทำเฟส 1 ของ **ทุกบรรทัดทุกชนิด** ให้เสร็จก่อนเริ่มเฟส 2 ของบรรทัดใด
 | ชั้น | แถว | เรียงภายในด้วย |
 |---|---|---|
+| V (ORACLE-EDIT L1.2 a2 · 10 ธ.ค. 2569) | `Vessel` (FOR UPDATE: แก้เรือ/เผยแพร่/เลิกใช้/ย้ายรอบ/ทิ้งร่าง · FOR SHARE: บันทึกร่าง และ **ใบที่สร้างรอบ Liveaboard (L1.3) ก่อนคำนวณผังและ INSERT รอบ**) → `VesselDeckPlanVersion` (FOR UPDATE) · **เส้นใดถือชั้น 1a ขึ้นไปแล้ว ห้ามล็อก/เขียนตาราง `Vessel*`** · `TripResource` ไม่อยู่ในชั้นนี้ | vesselId · แล้ว version |
 | 0 | `SellBasket` (FOR UPDATE) · `pg_advisory_xact_lock(hashtext('trips-holdcap:'||<capKey>))` สำหรับนับเพดานถือ (G26 · A17 · X10 · m-7) — capKey ดู §D.6 (แก้รอบ 3) | basketId · แล้ว capKey (ข้อความเรียง) |
 | **เฟส 1** 1a | แถวรอบ: `TripDeparture` แล้ว `TicketSession` | (ลำดับชนิดใน `PRODUCT_KINDS`, id) |
 | 1b | ตัวนับย่อย: `AgentAllotment` แล้ว `TicketChannelQuota` | (ตาราง, id) |
@@ -497,6 +498,7 @@ RETURNING "id";                                                                 
 | ใบแจ้งยอด (job/A1.6) | 2f(AgentBalance ของเอเจนซี่นั้น) → (UPDATE `statementId` ของรายการในสมุด — ลูกของหัวสมุด) → 2h · ไม่แตะเฟส 1/2b |
 | รอบจ่ายคอมฯ | 2e(คอมฯ ที่เลือก เรียง id) → 2f(เรียง) → 2h |
 | ผู้ให้บริการยืนยัน (S1.2) | 1a → 1b → 1c → 2a(CAS) → 2b → 2d → 2e → 2f → 2g → 2h |
+| เผยแพร่ผัง / เลิกใช้เวอร์ชัน / ย้ายรอบไปผังใหม่ (L1.2 · ORACLE-EDIT 10 ธ.ค. 2569) | V → 1a(ทุกรอบที่ต้องย้าย/ตรึง เรียง id · อ่านซ้ำแล้วชุดเปลี่ยน ⇒ ย้อนทั้งธุรกรรมเริ่มใหม่ ≤ 3 ครั้ง แล้ว BUSY) → 1c → 2h · ธุรกรรมเดียว · เพดาน 300 รอบ |
 | จัดเคบิน/แชร์ห้อง | 1c(ทุกเตียงของเคบิน) → 2b(CabinAssignment = ลูกการจอง) |
 - ข้อสอบ X (บังคับ): ลำดับสลับของผลตรวจ B-2 ทุกตัว — ตะกร้า [TRIP(D)+TICKET(S)] ของเอเจนซี่ X ∥ ออเดอร์ตั๋วเอเจนซี่ X บน S · ตะกร้า [D1, D2] ∥ จองเดี่ยว D2 ของเอเจนซี่เดียวกัน · ยกเลิก ∥ ตัวกวาด ∥ คืนโควตา ∥ ยืนยัน บนรอบเดียว 50 รอบ ⇒ ไม่มี `40P01` + ค่าคงที่ D.2/D.3 ถูก
 
