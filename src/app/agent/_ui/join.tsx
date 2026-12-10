@@ -9,6 +9,7 @@ import { useTranslations } from "next-intl";
 import { Note, StateBox, Steps } from "@/components/agent/ui";
 import { CodeStep, EmailStep, PlatformNotice, useEmailCode } from "./sign-in";
 import { GateBody, useGate } from "./kit";
+import { dropHash } from "./invite";
 
 const ROLES = ["OWNER", "ADMIN", "SALES", "ACCOUNTING"] as const;
 /** บทบาทจากส่วนข้อมูลของกุญแจ (แสดงผลเท่านั้น · อ่านไม่ได้ ⇒ null) */
@@ -39,7 +40,7 @@ export function JoinScreen(p: { ttlMin: number; portalHref: string }) {
 
   useEffect(() => {
     const raw = window.location.hash.replace(/^#/, "");
-    if (raw) window.history.replaceState(window.history.state, "", window.location.pathname);
+    if (raw) dropHash(); // ลบจากแถบที่อยู่และจาก router ของ Next (นักล่า H2)
     const ok = raw.length > 0 && raw.length <= 1024 && /^[A-Za-z0-9._-]+$/.test(raw);
     key.current = ok ? raw : "";
     setRole(ok ? roleHint(raw) : null);

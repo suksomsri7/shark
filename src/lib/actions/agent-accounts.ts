@@ -187,6 +187,9 @@ export async function updateAgentProfileAction(unitSlug: string, input: unknown)
     const v = o[k];
     if (v !== undefined && v !== null && (typeof v !== "string" || v.trim().length > max)) return { ok: false, code: "VALIDATION", reason: `FIELD:${field}` };
   }
+  // นักล่า H6: ผู้ติดต่อบังคับตอนสมัคร ⇒ เว้นว่าง/ช่องว่างล้วน = VALIDATION (ไม่บันทึกเป็นช่องว่าง)
+  if ("contact" in p && (typeof c0.name !== "string" || c0.name.trim() === "")) return { ok: false, code: "VALIDATION", reason: "FIELD:name" };
+  if ("legalName" in p && (typeof p.legalName !== "string" || p.legalName.trim() === "")) return { ok: false, code: "VALIDATION", reason: "FIELD:legalName" };
   const patch: AgentProfilePatch = {};
   const legalName = str(p, "legalName", 400);
   if (legalName !== undefined && legalName.trim()) patch.legalName = legalName.trim();

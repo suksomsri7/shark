@@ -294,9 +294,10 @@ try {
   await st("B-6", "[code] คำเชิญใน fragment (S4): invite/join อ่าน location.hash แล้ว history.replaceState ทันที · หน้า invite/join ไม่อ่าน searchParams · ไม่มี storage ของเบราว์เซอร์ · ไม่มี URL ภายนอก (http/https) ใน src/app/agent + components/agent", () => {
     for (const f of [`${APP}/_ui/invite.tsx`, `${APP}/_ui/join.tsx`]) {
       const s = strip(read(f));
-      ok(/location\.hash/.test(s) && /history\.replaceState/.test(s), `${f}: ไม่ลบ fragment`);
-      ok(s.indexOf("replaceState") - s.indexOf("location.hash") < 260 && s.indexOf("replaceState") > s.indexOf("location.hash"), `${f}: ลบช้า`);
+      const h = s.indexOf("location.hash"), d = s.indexOf("dropHash()", h);
+      ok(h > 0 && d > h && d - h < 260, `${f}: ไม่ลบ fragment ทันทีหลังอ่าน`);
     }
+    ok(/function dropHash[\s\S]{0,200}replaceState\(null, "", window\.location\.pathname\)[\s\S]{0,80}setTimeout/.test(strip(read(`${APP}/_ui/invite.tsx`))), "dropHash ไม่ซิงก์ router ของ Next (state null + หลัง patch)");
     for (const f of [`${APP}/[shop]/invite/page.tsx`, `${APP}/join/page.tsx`]) ok(!/searchParams/.test(strip(read(f))), `${f}: searchParams`);
     const all = [...walk(APP), ...walk("src/components/agent")].filter((x) => /\.(tsx?|css)$/.test(x));
     eq(all.filter((f) => /\b(sessionStorage|localStorage|indexedDB)\b|location\.search/.test(strip(read(f)))), [], "storage/search");
@@ -444,6 +445,7 @@ try {
     const b = await act("agentTeamMemberAction", { at: atU, name: "บอย", role: "ACCOUNTING", status: "ACTIVE", op: "disable" }, { cookies: ck(w), path: "/agent/me/team" });
     eq([a.json.code, a.json.reason, after.map((x) => x.status), b.json.ok], ["STALE", "AMBIGUOUS", ["ACTIVE", "ACTIVE"], true], "ผล");
   });
+
   await st("H-11", "[http] action ใหม่ของรอบ b ทุกตัว × (Host โดเมนร้าน · ไม่มี Origin) ⇒ WRONG_HOST · ไม่มี Set-Cookie", async () => {
     needBase();
     const w = await needOwner();
@@ -484,10 +486,11 @@ try {
   const SECURE_C = ENVM.secureCookies === true;
   const STAFF_C = SECURE_C ? "__Host-shark_session" : "shark_session";
   const HASH = R(await import("@/lib/core/hash" as string)).sha256 as (v: string) => string;
-  type ShopC = { id: string; slug: string; unitSlug: string; unitId: string; owner: string; viewer: string };
+  type ShopC = { id: string; slug: string; unitSlug: string; unitId: string; owner: string; viewer: string; ownerUserId: string };
   let shopC: ShopC | null = null;
+  let lastStaffId = "";
   const staff = async (tenantId: string, tag: string, role: string, permissions: Rec, unitAccess: string[]) => {
-    const userId = rid(`su${tag}`); staffIds.push(userId);
+    const userId = rid(`su${tag}`); staffIds.push(userId); lastStaffId = userId;
     await ins("User", { id: userId, email: `trips-a12bb-${tag}-${STAMP}@shark.local`, name: `พนักงาน ${tag}` });
     await ins("Membership", { id: rid(`mb${tag}`), userId, tenantId, role, unitAccess: JSON.stringify(unitAccess), permissions: JSON.stringify(permissions), acceptedAt: new Date() });
     const token = `qcstaff${randomBytes(24).toString("hex")}`;
@@ -500,8 +503,9 @@ try {
     await ins("Tenant", { id, name: `${MARK} ร้านทดสอบ`, slug }); tenantIds.push(id);
     await ins("BusinessUnit", { id: unitId, tenantId: id, type: "TRIPS", name: "ทัวร์ทดสอบ", slug: unitSlug });
     const owner = await staff(id, "own", "OWNER", {}, ["*"]);
+    const ownerUserId = lastStaffId;
     const viewer = await staff(id, "view", "STAFF", { "agency.account.view": true, "trips.*": true }, [unitId]);
-    return (shopC = { id, slug, unitSlug, unitId, owner, viewer });
+    return (shopC = { id, slug, unitSlug, unitId, owner, viewer, ownerUserId });
   };
   const staffCk = (s: ShopC, tok: string) => ({ [STAFF_C]: tok, shark_tenant: s.id, LOCALE: "th" });
   const accPath = (s: ShopC, qs = "") => `/app/u/${s.unitSlug}/trips/agents/accounts${qs}`;
@@ -584,6 +588,70 @@ try {
     const acc = (await q<{ id: string }>(`SELECT id FROM "AgentAccount" WHERE "tenantId" = $1 LIMIT 1`, [s.id]))[0]?.id ?? "none";
     const x = await actC("agentAccountTransitionAction", s, s.viewer, { op: "suspend", agentAccountId: acc });
     eq([r.status, r.body.includes('data-readonly="1"'), r.body.includes("ดูได้อย่างเดียว"), r.body.includes("trips-agent-account-invite"), x.json.code], [200, true, true, false, "FORBIDDEN"], `หน้า ${r.status}`);
+  });
+  await st("H-13", "[browser] กุญแจเชิญไม่กลับมาในแถบที่อยู่ (นักล่า H2): เปิด /agent/<ร้าน>/invite#<กุญแจ> → หลังโหลด · ส่งรหัส · ยืนยันรหัส · สมัครตัวตน · ตอบรับ ⇒ location.href ไม่มี # และไม่มีกุญแจ · ตอบรับสำเร็จ", async () => {
+    needBase();
+    const PW = "/root/smilewatchshop-ops/tools/node_modules/playwright-core/index.js", CHROME = "/root/.cache/ms-playwright/chromium-1140/chrome-linux/chrome";
+    if (!existsSync(PW) || !existsSync(CHROME)) throw new Skip("ไม่มี playwright-core/chromium ในเครื่อง");
+    const s = await needShop();
+    const em = mail("h13"); usedEmails.push(em);
+    const AGF = R(await import("@/lib/modules/agency" as string));
+    const inv = R(await (AGF.inviteAgent as (c: unknown, i: unknown, o: unknown) => Promise<unknown>)({ tenantId: s.id, actorUserId: s.ownerUserId }, { mode: "EMAIL", email: em, legalName: `${MARK} h13`, payeeType: "TH_JURISTIC", idempotencyKey: `qcbb-${STAMP}-h13` }, { deps: R(svcMeta()).deps }));
+    ok(inv.ok === true && typeof inv.inviteToken === "string", `inviteAgent ${fmt(inv)}`);
+    const key = String(inv.inviteToken);
+    const http = await import("node:http");
+    const b = new URL(BASE_URL);
+    const proxy = http.createServer((ri, ro) => {
+      const h: Record<string, unknown> = { ...ri.headers, host: HTTP_HOST, "x-real-ip": pubIp() };
+      delete h["accept-encoding"];
+      if (h.origin) h.origin = HTTP_ORIGIN;
+      const o = http.request({ host: b.hostname, port: b.port || 80, path: ri.url, method: ri.method, headers: h as Record<string, string> }, (rs) => {
+        const hh2 = { ...rs.headers };
+        if (typeof hh2.location === "string") hh2.location = hh2.location.replace(HTTP_ORIGIN, "http://127.0.0.1:3298");
+        ro.writeHead(rs.statusCode ?? 502, hh2);
+        rs.pipe(ro);
+      });
+      o.on("error", () => { ro.writeHead(502); ro.end(); });
+      ri.pipe(o);
+    });
+    await new Promise<void>((r) => proxy.listen(3298, "127.0.0.1", r));
+    const pw = R(await import(PW));
+    const chromium = R(pw.chromium ?? R(pw.default).chromium);
+    const browser = R(await (chromium.launch as (o: unknown) => Promise<unknown>)({ executablePath: CHROME }));
+    const seen: string[] = [];
+    try {
+      const page = R(await (browser.newPage as () => Promise<unknown>)());
+      const P = page as unknown as { goto: (u: string, o?: unknown) => Promise<unknown>; url: () => string; fill: (sel: string, v: string) => Promise<void>; click: (sel: string) => Promise<void>; waitForSelector: (sel: string, o?: unknown) => Promise<unknown>; waitForTimeout: (n: number) => Promise<void>; locator: (s: string) => { nth: (i: number) => { fill: (v: string) => Promise<void> } }; check: (s: string) => Promise<void>; getByText: (t: string) => { waitFor: (o?: unknown) => Promise<void> }; evaluate: (f: string) => Promise<unknown> };
+      const href = async (tag: string) => { await P.waitForTimeout(400); seen.push(`${tag}:${String(await P.evaluate("location.href"))}`); };
+      await P.goto(`http://127.0.0.1:3298/agent/${s.slug}/invite#${key}`, { waitUntil: "networkidle" });
+      await href("load");
+      await P.fill('input[type="email"]', em);
+      await P.click('button[type="submit"]');
+      await P.waitForSelector('input[autocomplete="one-time-code"]');
+      await href("sent");
+      const row = (await q<{ id: string }>(`SELECT id FROM "AgentLoginCode" WHERE target = $1 ORDER BY "createdAt" DESC LIMIT 1`, [hashOf!("login-target", em)]))[0];
+      ok(row, "ไม่มีแถวรหัส");
+      await pool.query(`UPDATE "AgentLoginCode" SET "codeHash" = $1 WHERE id = $2`, [hashOf!("login-code", `${row.id}:481207`), row.id]);
+      await P.fill('input[autocomplete="one-time-code"]', "481207");
+      await P.waitForSelector('input[autocomplete="organization"]');
+      await href("verified");
+      await P.locator("input.inp").nth(1).fill(`${MARK} h13 agency`);
+      await P.locator("input.inp").nth(2).fill(`${MARK} h13 owner`);
+      await P.check('input[type="checkbox"]');
+      await P.click('button[type="submit"]');
+      await P.waitForSelector('button.inbtn:text-is("ตอบรับคำเชิญ")', { timeout: 30_000 });
+      await href("signedup");
+      await P.click('button.inbtn:text-is("ตอบรับคำเชิญ")');
+      await P.waitForSelector(".okc", { timeout: 30_000 });
+      await href("accepted");
+    } finally {
+      await (browser.close as () => Promise<void>)().catch(() => undefined);
+      proxy.close();
+      const ids = (await q<{ i: string }>(`SELECT u."identityId" AS i FROM "AgentUser" u JOIN "AgentLogin" l ON l."agentUserId" = u.id WHERE l.subject = $1`, [em]))[0];
+      if (ids?.i) createdIdentityIds.push(ids.i);
+    }
+    const st2 = (await q<{ status: string }>(`SELECT status FROM "AgentAccount" WHERE "tenantId" = $1 AND legalName = $2`.replace("legalName", '"legalName"'), [s.id, `${MARK} h13`]))[0]?.status;
+    eq([seen.filter((x) => x.includes("#") || x.includes(key)), seen.length, st2], [[], 5, "ACTIVE"], `URL ${seen.join(" ‖ ").slice(0, 300)}`);
   });
   void secure;
   exitCode = cks.some((c) => c.res === "FAIL") ? 1 : 0;

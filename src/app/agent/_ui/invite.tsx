@@ -16,10 +16,20 @@ import { CopyButton, GateBody, useGate, type Res } from "./kit";
 export type InviteMe = { agency: string; code: string; role: string };
 type Outcome = null | "ACTIVE" | "PENDING" | "INVALID" | "LINKED" | "ROLE";
 
+/**
+ * ลบ fragment ออกจากแถบที่อยู่ "และ" จาก URL ที่ router ของ Next จำไว้ (นักล่า H2)
+ * 🔴 effect ของคอมโพเนนต์ลูกทำงานก่อน effect ของ AppRouter ที่ติดตั้งตัว patch ของ history ⇒ เรียกครั้งแรกเป็น replaceState ดิบ (router ไม่รู้ แล้วเขียน URL เดิมที่มีกุญแจกลับหลังคำตอบ action)
+ *    ⇒ ลบทันทีครั้งหนึ่ง แล้วเรียกซ้ำหลัง patch ติดตั้ง (setTimeout 0) ด้วย state null ตามคู่มือ Next — router ซิงก์ URL ใหม่ (ACTION_RESTORE)
+ */
+export function dropHash(): void {
+  const clean = () => window.history.replaceState(null, "", window.location.pathname);
+  clean();
+  window.setTimeout(clean, 0);
+}
 /** อ่าน fragment ครั้งเดียวแล้วลบออกจาก URL (คืนค่าว่างถ้าไม่มี) */
 function takeFragment(): string {
   const raw = window.location.hash.replace(/^#/, "");
-  if (raw) window.history.replaceState(window.history.state, "", window.location.pathname);
+  if (raw) dropHash();
   return raw.length > 0 && raw.length <= 1024 && /^[A-Za-z0-9._~-]+$/.test(raw) ? raw : "";
 }
 
@@ -66,10 +76,21 @@ export function InviteScreen(p: { slug: string; shopName: string; me: InviteMe |
     setErr(null);
     try {
       const input = p.viaLink ? { shop: p.slug, inviteToken: key.current } : { shop: p.slug };
-      const r = (await agentAcceptInviteAction(input)) as Res & { status?: string };
+      let r: Res & { status?: string };
+      try {
+        r = (await agentAcceptInviteAction(input)) as Res & { status?: string };
+      } catch {
+        setErr(t("err.busyShort")); // เครือข่ายล้ม ⇒ เก็บกุญแจไว้ลองใหม่
+        return;
+      }
       if (handled(r)) return;
-      key.current = ""; // ใช้แล้ว/ล้ม ⇒ ทิ้ง (ใบใหม่ต้องเปิดลิงก์จากอีเมลอีกครั้ง)
-      if (r.ok) setOutcome(r.status === "ACTIVE" ? "ACTIVE" : "PENDING");
+      // r2 (นักล่า H1): ทิ้งกุญแจเฉพาะเมื่อสำเร็จหรือผลล้มแบบสิ้นสุด · ลองใหม่ได้ (RATE_LIMITED/BUSY/อื่น) ⇒ เก็บไว้
+      const final = r.ok || ["INVITE_INVALID", "NOT_FOUND", "BAD_STATE", "ALREADY_LINKED", "ALREADY_REGISTERED", "FORBIDDEN"].includes(r.code ?? "");
+      if (final) key.current = "";
+      if (r.ok) {
+        setOutcome(r.status === "ACTIVE" ? "ACTIVE" : "PENDING");
+        router.refresh(); // ชื่อร้านจริงจาก myAgentAccounts (นักล่า H10)
+      }
       else if (r.code === "INVITE_INVALID" || r.code === "NOT_FOUND" || r.code === "BAD_STATE") setOutcome("INVALID");
       else if (r.code === "ALREADY_LINKED" || r.code === "ALREADY_REGISTERED") setOutcome("LINKED");
       else if (r.code === "FORBIDDEN") setOutcome("ROLE");

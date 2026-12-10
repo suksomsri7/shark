@@ -4,7 +4,7 @@
 //   🔴 แสดงผลจาก DTO ของบริการเท่านั้น (เลขภาษี/บัญชี 4 ตัวท้าย) · ปุ่มตามสิทธิ์ของหน้า (บริการตรวจซ้ำ) · ลิงก์เชิญแสดงย่อ + ปุ่มคัดลอก ◂
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import type { ShopAgentAccountDTO, ShopAgentListItem } from "@/lib/modules/agency";
 import type { AgentAccountActionResult } from "@/lib/actions/agent-accounts";
@@ -93,6 +93,14 @@ export default function AgentsAccounts(p: {
   }, [p.items, filter, q]);
   const errText = (code: string) => t(`agentAccounts.err.${BUSY_CODES.includes(code) ? code : "BUSY"}`);
   const panelOpen = inviting || !!p.selected || p.selectedMissing;
+  const panelRef = useRef<HTMLElement | null>(null);
+  const panelKey = inviting ? "invite" : (p.selected?.id ?? (p.selectedMissing ? "missing" : ""));
+  useEffect(() => {
+    // นักล่า H3: จอ < 1200 แผงอยู่ใต้รายการ ⇒ เลื่อนไปและโฟกัสแผงเมื่อเปิด/เปลี่ยน
+    if (!panelKey || window.innerWidth >= 1200) return;
+    panelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    panelRef.current?.focus({ preventScroll: true });
+  }, [panelKey]);
   /** แผงขวาเปิด ⇒ ตารางแคบลง: ซ่อนคอลัมน์ผู้รับเงิน/ใบอนุญาต/ทีมทุกขนาด (แบบ 1024) */
   const HIDE = panelOpen ? "hidden" : TBL_HIDE;
   const why = (i: ShopAgentListItem) =>
@@ -317,7 +325,7 @@ export default function AgentsAccounts(p: {
         )}
 
         {panelOpen ? (
-          <aside className={`${AL_CARD} min-[1200px]:shadow-[-8px_0_24px_rgba(10,10,10,0.06)]`} data-testid="trips-agent-account-panel">
+          <aside ref={panelRef} tabIndex={-1} className={`${AL_CARD} outline-none min-[1200px]:shadow-[-8px_0_24px_rgba(10,10,10,0.06)]`} data-testid="trips-agent-account-panel">
             {inviting ? (
               <InvitePanel unitName={p.unitName} actions={p.actions} copier={copier} onClose={() => setInviting(false)} onDone={() => router.refresh()} />
             ) : p.selected ? (
@@ -450,7 +458,7 @@ function InvitePanel({ unitName, actions, copier, onClose, onDone }: { unitName:
     if (Object.keys(e).length) return;
     setBusy(true);
     try {
-      const r = await actions.invite({ mode, email: email.trim(), publicCode: pub.trim(), legalName: legalName.trim(), payeeType: payee, code: code.trim().toUpperCase(), units, idempotencyKey: key.current });
+      const r = await actions.invite({ mode, email: email.trim().toLowerCase(), publicCode: pub.trim(), legalName: legalName.trim(), payeeType: payee, code: code.trim().toUpperCase(), units, idempotencyKey: key.current });
       if (!r.ok) {
         if (r.code === "CODE_TAKEN") setErr({ code: errText(r.code) });
         else setErr({ form: errText(r.code) });
@@ -877,7 +885,7 @@ function EditForm({ a, canMoney, actions, onSaved }: { a: ShopAgentAccountDTO; c
         router.refresh();
       } else if (r.code === "STALE") setErr({ stale: true });
       else if (r.code === "CODE_TAKEN") setErr({ code: t("agentAccounts.ed.CODE_TAKEN") });
-      else if (r.code === "VALIDATION" && r.reason?.startsWith("FIELD:")) setErr({ field: r.reason.slice(6), form: t("agentAccounts.ed.tooLong") });
+      else if (r.code === "VALIDATION" && r.reason?.startsWith("FIELD:")) setErr({ field: r.reason.slice(6), form: t("agentAccounts.ed.fieldBad") });
       else setErr({ form: t(`agentAccounts.err.${BUSY_CODES.includes(r.code) ? r.code : "BUSY"}`) });
     } catch {
       setErr({ form: t("agentAccounts.err.BUSY") });

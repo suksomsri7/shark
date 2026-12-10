@@ -3,7 +3,7 @@
 // 🔴 ข้อความหลังขอรหัสรูปเดียวเสมอ ("ถ้าอีเมลนี้ใช้ได้…") — ไม่มีลำดับจอที่ต่างกันก่อนพิสูจน์รหัส (C4 ออกได้หลัง LOGIN_UNAVAILABLE เท่านั้น)
 // 🔴 "รหัสหมดอายุ" (C16) ตัดสินจากนาฬิกาในหน้า (นับจากกดส่ง) ไม่ใช่จากเซิร์ฟเวอร์ · ไม่แสดงจำนวนครั้งที่เหลือ
 // 🔴 คุกกี้เซสชันตั้งฝั่งเซิร์ฟเวอร์ (HttpOnly) — ผลของ action ไม่มีโทเค็น
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Note, PrivacyNotice } from "@/components/agent/ui";
 import { emailLooksOk, minutesOf, mmss } from "@/components/agent/format";
@@ -62,7 +62,13 @@ export function useEmailCode(o: { ttlMin: number; handled: (r: Res) => boolean }
     setBusy(true);
     setEmailErr(false);
     try {
-      const r = (await agentRequestCodeAction({ email: e })) as Res & { codeId?: string; maskedTo?: string };
+      let r: Res & { codeId?: string; maskedTo?: string };
+      try {
+        r = (await agentRequestCodeAction({ email: e })) as Res & { codeId?: string; maskedTo?: string };
+      } catch {
+        setBanner({ kind: "busy" });
+        return;
+      }
       if (o.handled(r)) return;
       if (r.ok && r.codeId) {
         const again = phase === "code";
@@ -94,7 +100,13 @@ export function useEmailCode(o: { ttlMin: number; handled: (r: Res) => boolean }
     if (c.length !== 6 || busy) return null;
     setBusy(true);
     try {
-      const r = (await agentVerifyCodeAction({ email: email.trim(), codeId, code: c, ...extra })) as VerifyRes;
+      let r: VerifyRes;
+      try {
+        r = (await agentVerifyCodeAction({ email: email.trim(), codeId, code: c, ...extra })) as VerifyRes;
+      } catch {
+        setBanner({ kind: "busy" });
+        return { ok: false, code: "BUSY" };
+      }
       if (o.handled(r)) return null;
       if (!r.ok && r.code === "INVALID_CODE") {
         setPhase("code");
@@ -288,6 +300,10 @@ export function SignupStep(p: { f: EmailCode; onSubmit: (v: { agencyName: string
   const [ownerName, setOwnerName] = useState("");
   const [ack, setAck] = useState(false);
   const [tried, setTried] = useState(false);
+  const first = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    first.current?.focus(); // นักล่า H8: ฟอร์มสมัครขึ้น ⇒ โฟกัสช่องแรก
+  }, []);
   const badA = tried && !agencyName.trim();
   const badO = tried && !ownerName.trim();
   const badAck = tried && !ack;
@@ -314,7 +330,7 @@ export function SignupStep(p: { f: EmailCode; onSubmit: (v: { agencyName: string
         <label className="lbl" htmlFor={`${id}-a`}>
           {t("signup.agencyName")} <i>({t("signup.agencyNameHint")})</i>
         </label>
-        <input id={`${id}-a`} className="inp" autoComplete="organization" maxLength={120} value={agencyName} aria-invalid={badA || p.nameErr ? true : undefined} onChange={(e) => setAgencyName(e.target.value)} />
+        <input ref={first} id={`${id}-a`} className="inp" autoComplete="organization" maxLength={120} value={agencyName} aria-invalid={badA || p.nameErr ? true : undefined} onChange={(e) => setAgencyName(e.target.value)} />
         {badA ? <p className="errl">{t("signup.needName")}</p> : null}
       </div>
       <div className="fld">

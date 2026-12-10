@@ -3944,6 +3944,7 @@
       "reload": "Reload",
       "saved": "Saved",
       "tooLong": "The marked field is too long — shorten it and save again (nothing was changed)",
+      "fieldBad": "The marked field is empty or too long — fix it and save again (nothing was changed)",
       "nothing": "Nothing changed yet",
       "STALE": "Someone else changed this first — reload and edit again (your changes weren’t saved)",
       "CODE_TAKEN": "Another agency already uses this code"

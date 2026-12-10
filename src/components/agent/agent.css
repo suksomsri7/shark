@@ -58,6 +58,7 @@
 .agp .back { display: inline-flex; align-items: center; gap: 6px; color: var(--ag-ink2); font-size: 13.5px; align-self: flex-start; background: none; border: 0; padding: 0; min-height: 28px; }
 .agp .back::before { content: "‹"; font-size: 20px; line-height: 1; }
 .agp .grow { flex: 1; }
+.agp h1, .agp h2, .agp h3, .agp p, .agp li, .agp .why, .agp .note, .agp .lead { overflow-wrap: anywhere; }
 .agp .stack { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 
 /* ── ช่องกรอก / ปุ่ม ── */
