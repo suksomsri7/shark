@@ -427,19 +427,16 @@ function splitImpactsOf(rows: readonly PricedLine[]): SplitImpacts | null {
     const groupRules = ls[0].input.rules.filter((r) => GROUP_KINDS.has(r.kind) && r.active);
     for (const rule of groupRules) {
       const others = (inp: TripPricingInput) => inp.rules.filter((r) => !GROUP_KINDS.has(r.kind));
-      // บรรทัดใดถึงกฎนี้เองแล้ว ⇒ ไม่นับว่าหาย
-      const reached = ls.some((l) => {
-        const without = priceSeats({ ...l.input, rules: others(l.input) });
-        const withR = priceSeats({ ...l.input, rules: [...others(l.input), rule] });
-        return without !== null && withR !== null && withR < without;
-      });
-      if (reached) continue;
+      // MJ-1 (รอบแก้): คิดต่อบรรทัด = max(0, ส่วนลดถ้ารวมทั้งรอบ (ปันตามจำนวนคนของบรรทัด) − ส่วนลดจริงของบรรทัด) — resolveTripPrice เดิมบนอินพุตสมมติ
       let est = 0;
       for (const l of ls) {
         const base = priceSeats({ ...l.input, pax: mergedPax, rules: others(l.input) });
         const hyp = priceSeats({ ...l.input, pax: mergedPax, rules: [...others(l.input), rule] });
-        if (base === null || hyp === null || total <= 0) continue;
-        est += Math.round(((base - hyp) * paxSum(l.input.pax)) / total);
+        const without = priceSeats({ ...l.input, rules: others(l.input) });
+        const withR = priceSeats({ ...l.input, rules: [...others(l.input), rule] });
+        if (base === null || hyp === null || without === null || withR === null || total <= 0) continue;
+        const hypLine = Math.round(((base - hyp) * paxSum(l.input.pax)) / total);
+        est += Math.max(0, hypLine - (without - withR));
       }
       if (est <= 0) continue;
       const cur = lost.get(rule.id);

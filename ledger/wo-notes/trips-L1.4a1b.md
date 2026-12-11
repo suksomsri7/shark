@@ -67,3 +67,19 @@
 ## ผลตรวจเอง (log `/root/trips-runs/l14a1c/`)
 - `qc-trips-l1.4a1c` **21/21 สองรอบ** (`builder-1.log` `builder-2.log` · SKIP 0) · A-12 คำสั่ง VM = 7 ทั้งเรือ 10 และ 30 เคบิน
 - typecheck 0 (รันพร้อม a1b ด้วยตัวสำรองในเครื่อง · `l14a1b/builder-tc-final.log`)
+
+## รอบแก้เดียว a1b (มติผู้คุม หลังผู้ตรวจโค้ด `reviews/L1.4a1b-code-review.md` @0b289078c · ข้อสอบ @834e5c90c)
+1. **MJ-1** (`pricing.ts` `splitImpactsOf` ช่วงกฎกลุ่ม): เลิกตัดทั้งกฎด้วย `reached` · คิดต่อบรรทัด `lost_l = max(0, round((ส่วนลดถ้ารวมทั้งรอบ ณ ราคาของบรรทัด) × คนของบรรทัด / คนรวม) − (ส่วนลดจริงของบรรทัด))` ทุกค่าจาก `resolveTripPrice` เดิม (`priceSeats`) บนอินพุตสมมติ · รวมเป็น `groupRulesLost[].estimatedLostMinor` (ยัง `estimated:true`) · > 0 ⇒ `splitNeedsAck` จริง ⇒ ต้อง `acceptSplit` (ไม่ส่ง ⇒ `MULTI_CABIN_SPLIT_REQUIRED`) แม้ไม่มีค่าเสริม/โค้ด · ทุกบรรทัดได้เท่าตอนรวม ⇒ 0 ⇒ ไม่รายงาน · ไม่แตะ `pricing-core.ts` · ไม่มีสูตรเงินใหม่
+2. **m-4** (`capacity.ts` `reserveBerthRowsTx` ท้ายฟังก์ชัน): **ทำไม่ได้ตามที่สั่ง (ปฏิเสธด้วย `KIND_NOT_SUPPORTED`)** — ข้อสอบ `R-2` (`qc-trips-l1.4a1b.mts:1095–:1104` · `okR(r, "reserveInTx")`) และ `R-4` (`:1109–:1114` · "1a + 49 ⇒ ok") ตรึงทางนี้ให้ ok ⇒ หยุดตามคำสั่งแล้วรายงาน · ทำแทนตามทางเลือกของผู้ตรวจที่ไม่ชนข้อสอบ: คืน `Reservation.qtyPublic = 0` (= "ไม่ได้ปรับตัวนับ") แทน `intent.qtyPublic` ⇒ ผู้เรียกในอนาคตจะไม่เข้าใจผิดว่าปรับตัวนับแล้ว · grep ผู้เรียก `reserveInTx` จริง: `booking.ts:468` (1a CONVERT) · `booking.ts:481` (1a HOLD ทัวร์) · `late-payment.ts:289` (1a HOLD) — ไม่มีผู้เรียกที่ส่งแถว 1c/`unitIds` (มีแต่ข้อสอบ R) · ถ้าผู้คุมต้องการปฏิเสธทั้งทาง ⇒ ORACLE-EDIT R-2 R-4
+3. MINOR อื่น: ผู้ตรวจจัดทุกข้อเป็นหนี้ (ไม่มีกอง "แก้ได้เลย") ⇒ ไม่แก้
+
+### หนี้จากผู้ตรวจ a1b/a1c
+- **a2**: m-1 (`holdValueOf` เอา min จาก hold ทุกสถานะ ⇒ หลัง REHOLD + ส่งซ้ำคีย์เดิมได้เวลาในอดีต · กรอง ACTIVE)
+- **b**: m-2 (`PRICE_CHANGED.previous` ตัดเงียบเมื่อไม่พบ audit · REHOLD ไม่ส่ง pax/payable เข้า audit) · m-3 (`CABIN_CHANGED` ไม่มีใบเสนอใหม่ — จอขอเอง) · m-5 (สองบรรทัดประเภทเดียวกันบนรอบเดียวแยกการจองโดยไม่มีคำเตือน) · **c-1 (ค้น `heldBy` ใน AuditLog ด้วย `targetId` ไม่มีดัชนี ⇒ ต้องวัด EXPLAIN บนฐานจริงก่อนเปิดจอ · ทางแก้: ดัชนี `("action","targetId")` หรือเก็บ heldBy กับ hold)** · c-2 (`loadBerthMapVM` ตรวจแค่ STAFF · สิทธิ์อยู่ใน action) · c-4 (แถวเตียงที่ berthId ไม่อยู่ในผังถูก JOIN ตัดเงียบ)
+- **a3/K1.x**: m-4 (ปฏิเสธทาง `reserveInTx` เตียงทั้งทางเมื่อมีผู้เรียกจริง + ข้อสอบทางจริง) · m-9 (ไม่มีข้อสอบพนักงาน POS ยืนยันตะกร้าเตียงผ่าน `confirmTrips` ⇒ `BERTH_CHANNEL_CLOSED`)
+- **ใบสายราคา**: m-8 (`resolveTripPrice` ล้มบนอินพุตสมมติ ⇒ กฎหายจากรายการเงียบ)
+- **L1.5**: c-3 (`berthAvailability` ไม่ผ่าน `parseCtx` · `available` รายเตียงทั้งที่ขายเหมาเคบิน)
+- **ผู้คุม**: m-6 (CC §D.5 "1a ครอบ") · m-7 (CC §C `Hold.expiresAt` = min)
+
+### ผลตรวจเอง รอบแก้ (log `/root/trips-runs/l14a1b-r1/`)
+สองรอบ ไม่ตั้งตัวกรอง: `qc-trips-l1.4a1b` **77/77 · 77/77** · `qc-trips-l1.4a1c` **22/22 · 22/22** · `qc-trips-l1.4a1a` **86/86 · 86/86** · SKIP 0 · typecheck ในเครื่อง (iso.sh ISO_MEM=14000M · NODE_OPTIONS 12288) 0 error (`tc.log`)

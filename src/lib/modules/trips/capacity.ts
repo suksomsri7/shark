@@ -1743,7 +1743,9 @@ async function reserveBerthRowsTx(t: Tx, g: Gate, c: Ctx, rows: readonly { layer
       if (!slotId) slotId = dep;
     }
   }
-  return { ok: true, value: { kind: "TRIP", slotId, qtyPublic: it.qtyPublic, qtyAllot: 0, unitIds: it.unitIds ?? [] } };
+  // รอบแก้ m-4: ทางนี้ไม่แตะตัวนับ ⇒ คืน qtyPublic 0 (ไม่ให้ผู้เรียกในอนาคตเชื่อว่า "ปรับตัวนับแล้ว" แล้ว INSERT hold ที่ไม่มีตัวนับ/เตียง HELD · ขายซ้อนเงียบ)
+  //   การปฏิเสธทั้งทาง (KIND_NOT_SUPPORTED) ชนข้อสอบ R-2 R-4 ที่ตรึง ok ⇒ ไม่ทำ (รายงานผู้คุม)
+  return { ok: true, value: { kind: "TRIP", slotId, qtyPublic: 0, qtyAllot: 0, unitIds: it.unitIds ?? [] } };
 }
 
 const capInput = z.strictObject({ capKey: CAP_KEY, mode: z.enum(["HOLDS", "SEATS"]), add: z.number().int().min(0).max(2_147_483_647), limit: z.number().int().min(0).max(2_147_483_647) });
