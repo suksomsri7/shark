@@ -13,6 +13,11 @@
 //    (quoteTrips → bookTripsNow/holdTrips → recordTripPayment) แล้ว "แปลงรอบเป็นรอบเตียงตรงฐาน" ให้ข้อคงที่ I-1…I-5 ผ่าน (แถวเตียงทั้งผัง · เตียงของการจอง HELD/SOLD
 //    ผูก holdId · SOLD ผูก bookingItemId · TripHold.unitIds · ตัวนับนับจากแถว) — ทุกจุดที่ใช้ติดป้าย STAND-IN(L1.4a1b) · สินค้าที่ต้อง ACTIVE (สาธารณะ/รับเงินหลังหมดเวลา) ตั้งตรงฐานด้วยป้ายเดียวกัน
 // 🔴 ไม่แตะ seed ร่วม · ทุกอย่างบนร้าน/เรือชั่วคราว slug `trips-l14a1a-*` ลบใน finally (Vessel* ผ่านทางหนี GUC shark.ledger_purge) · ไม่ยิงเครือข่ายออก · ไม่อ่าน .env (loadTripsQcEnv ผ่าน qc-trips.sh)
+// r1 (ตรวจซ้ำหลังโค้ด 571a5eef9 · ผู้เขียนข้อสอบ): ORACLE-EDIT confirmBookingsOf (C-3 ข้อสอบผิด — นับเฉพาะการจองที่ขายแล้วตามบริการ) · H-2 cabinTypeId ตรงเคบิน
+//        +H-12 เตียงเกินคนผูกบรรทัดสุดท้าย · +W-11 เคบินมีเตียงปิด · +C-17 toReserved บนรอบเตียง · X-9 ลำดับกำหนดได้ · +X-13 REHOLD ก่อน (ตัวขวาง 1c) · +X-14 REHOLD ตะกร้าไขว้รอบ
+//        +X-15 เผยแพร่ ∥ ถือ สองลำดับ · +X-16 ลำดับล็อก 1a ก่อน 1c (NOWAIT probe) · lazy expiry quota.ts:542 ไปไม่ถึงรอบเตียงใน a1a (ต้องมี hold AGENT_REQUEST · agentHoldInTx ปิด G-4)
+// r2 (มติผู้คุมหลังผู้ตรวจโค้ด ac0d89ef8 MJ-1 MJ-2 MJ-3(ก)): ORACLE-EDIT H-3 (ยืนยัน hold เตียงลอย ⇒ ปฏิเสธ) · I-4 เคร่งตามใบ (SOLD ⇒ hold ผูกการจอง active)
+//        · W-8 X-4 X-11 X-12 ยืนยันผ่านการจอง · C-17 ตรึง VALIDATION · +C-18 toReserved ทางคืนมือ · +C-19 คืนมือด้วย bookingId ของการจอง active ⇒ ไม่คืนเตียง
 // รัน: bash scripts/iso.sh bash scripts/qc-trips.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-trips-l1.4a1a.mts
 //
 // ═══════════════ สัญญาที่ข้อสอบอ่าน (จากใบ §2 · OC-n = ใบไม่ชัด ผู้เขียนข้อสอบเลือกค่าที่ปลอดภัยที่สุด) ═══════════════
@@ -85,7 +90,10 @@ const UNHANDLED: string[] = [];
 process.on("unhandledRejection", (e) => { UNHANDLED.push(`unhandledRejection: ${errMsg(e)}`); });
 process.on("uncaughtException", (e) => { UNHANDLED.push(`uncaughtException: ${errMsg(e)}`); });
 let BUILT = false;
+/** QC_ONLY=กลุ่ม/ข้อคั่นจุลภาค (เช่น "C-1,P,X") — ใช้เฉพาะตอนพิสูจน์ด้วย patch ชั่วคราว · ข้อที่ไม่อยู่ในรายการ = SKIP (ด่านจริงห้ามตั้ง · ผ่านเมื่อ SKIP 0) · E รันเสมอ */
+const ONLY = (process.env.QC_ONLY ?? "").split(",").map((x) => x.trim()).filter(Boolean);
 const runCk = async (id: string, name: string, fn: () => unknown | Promise<unknown>, a: boolean) => {
+  if (ONLY.length && !id.startsWith("E-") && !ONLY.some((o) => id === o || id.replace(/-\d+$/, "") === o)) { record(id, name, "SKIP", "QC_ONLY"); return; }
   const u0 = UNHANDLED.length;
   try {
     await fn();
@@ -441,7 +449,7 @@ try {
       }
       if (u.status === "SOLD") {
         const h = holds.get(String(u.holdId));
-        if (!h || h.status !== "CONVERTED" || (h.bookingId !== null && !ACTIVE_BK.includes(String(h.bst)))) { bad.push(`I-4 เตียง SOLD ${String(u.id).slice(-6)} ไม่ชี้ hold CONVERTED ของการจอง active (${fmt(h ? [h.status, h.bst] : null)})`); break; }
+        if (!h || h.status !== "CONVERTED" || h.bookingId === null || !ACTIVE_BK.includes(String(h.bst))) { bad.push(`I-4 เตียง SOLD ${String(u.id).slice(-6)} ไม่ชี้ hold CONVERTED ของการจอง active (${fmt(h ? [h.status, h.bst] : null)})`); break; }
         if (u.bookingItemId !== null) { const it = items.get(String(u.bookingItemId)); if (!it || it.active !== true || it.bookingId !== h.bookingId) { bad.push(`I-4 เตียง SOLD ชี้บรรทัดที่ไม่ active/ไม่ใช่ของการจอง`); break; } }
       }
     }
@@ -477,6 +485,8 @@ try {
     try { return R(await tr.call(db, body, { timeout: 60_000, maxWait: 60_000 })); }
     catch (e) { const c = (e as { code?: unknown; details?: unknown }).code; return typeof c === "string" ? { ok: false, code: c, details: (e as { details?: unknown }).details ?? null, thrown: true } : { ok: "THROW", e: errMsg(e) }; }
   };
+  /** ยืนยัน hold เตียงผ่านการจอง (ทางเดียวที่ถูกตาม MJ-3(ก)) */
+  const convertFor = (holdId: string, bookingId: string, now = NOW) => inTx((tx) => (CAP?.convertHoldForBookingInTx as AnyFn)(tx, SC({ now }), { holdId }, bookingId) as Promise<unknown>);
   const returnInTx = (dep: string, qty: number, bookingId?: string, now = NOW) => inTx((tx) => trf("returnSoldInTx")(tx, SC({ now }), { departureId: dep, qty, ...(bookingId ? { bookingId } : {}) }) as Promise<unknown>);
 
   // ── การจองด้วยบริการจริง + STAND-IN(L1.4a1b) แปลงรอบเป็นรอบเตียง ──
@@ -542,7 +552,9 @@ try {
     if (r.status === "QUOTED") V(await tsoft("decideTripRefund", ctx, { requestId: r.requestId, decision: "APPROVE", idempotencyKey: `d${hex(6)}` }), "decideTripRefund");
     return tsoft("executeTripRefund", ctx, { requestId: r.requestId, idempotencyKey: `x${hex(6)}` });
   };
-  const confirmBookingsOf = (dep: string) => n1(`SELECT count(*)::int AS n FROM "TripBooking" WHERE "departureId" = $1 AND status = ANY($2::text[])`, [dep, ACTIVE_BK]);
+  // ORACLE-EDIT L1.4a1a r1 (ผู้เขียนข้อสอบ · ตรวจกับโค้ดแล้ว): บริการยกเลิกรอบนับ confirmBookings เฉพาะการจองที่ขายแล้ว (cancel-departure.ts:53 SOLD · :231–232)
+  //   เดิมนับ HOLD/PENDING ด้วย ⇒ C-3 ได้ BOOKINGS_CHANGED ก่อนถึงทางปล่อยเตียง (ข้อสอบผิด · ผู้สร้างรายงานถูก)
+  const confirmBookingsOf = (dep: string) => n1(`SELECT count(*)::int AS n FROM "TripBooking" WHERE "departureId" = $1 AND status = ANY($2::text[])`, [dep, ["CONFIRMED", "PART_PAID", "PAID"]]);
   const cancelDep = async (dep: string, now = at(HOUR)) => fsoft(TR?.cancelDepartureWithBookings, "cancelDepartureWithBookings", OA(), { unitId: uA, departureId: dep, expectedVersion: num((await depRow(dep)).version), kind: "EXTERNAL", reason: "พายุเข้า ทดสอบยกเลิกรอบ", confirmBookings: await confirmBookingsOf(dep), idempotencyKey: `cd${hex(6)}` }, { now });
   const revOf = async (vid: string) => Number((await q<{ r: number }>(`SELECT revision AS r FROM "VesselDeckPlanVersion" WHERE id = $1`, [vid]))[0]?.r ?? 0);
   const preview = (vid: string) => fsoft(DPL?.previewImpact, "previewImpact", OA(), { unitId: uA, versionId: vid, effectiveFrom: EFF2 });
@@ -630,14 +642,20 @@ try {
     const a = R((await q<Rec>(`SELECT after FROM "AuditLog" WHERE "tenantId" = $1 AND action = 'trips.hold.place' AND "targetId" = $2`, [tA, h]))[0]?.after);
     const s = JSON.stringify(a.unitIds ?? "");
     ok(want.every((x) => s.includes(x)) && typeof a.cabinTypeId === "string" && a.cabinTypeId !== "", `audit ${fmt(a)}`);
+    // r1: cabinTypeId = ประเภทของเคบิน D2 ในผังที่รอบชี้ (ไม่ใช่แค่ไม่ว่าง)
+    const ct = (await q<{ t: string }>(`SELECT DISTINCT c."cabinTypeId" AS t FROM "TripUnit" u JOIN "VesselCabin" c ON c.id = u."cabinId" WHERE u.id = ANY($1::text[])`, [want])).map((r) => r.t);
+    eq([ct.length, a.cabinTypeId], [1, ct[0]], "cabinTypeId ตรงเคบิน");
+    ok(!/ลูกค้า|08\d{8}/.test(JSON.stringify(a)), `audit มีข้อมูลบุคคล ${fmt(a)}`);
     eq(await n1(`SELECT count(*)::int AS n FROM "OutboxEvent" WHERE type = 'trips.hold.created' AND payload->>'holdId' = $1`, [h]), 1, "event");
   });
-  await st2("H-3", "ยืนยัน convertHold ⇒ เตียง SOLD (holdId เดิม · bookingItemId ว่าง เพราะไม่มีการจอง) · held −2 sold +2 · ข้อคงที่", async () => {
+  // ORACLE-EDIT L1.4a1a r2 (มติผู้คุม MJ-3 (ก)): ยืนยัน hold เตียงที่ไม่ผูกการจองต้องถูกปฏิเสธ (เตียง SOLD ไร้การจอง = คืนไม่ได้) — เดิมตรึงว่ายืนยันได้
+  await st2("H-3", "r2 MJ-3(ก) convertHold ของ hold เตียงที่ไม่ผูกการจอง ⇒ ปฏิเสธ (VALIDATION หรือรหัส BERTH_* · STATE_CONFLICT BERTH_BOOKING_REQUIRED) · เตียงคง HELD holdId เดิม · ตัวนับไม่ขยับ · hold คง ACTIVE · ข้อคงที่", async () => {
     const { v, p } = await fx(); const d = await mkBerthDep(v, p, nextDate()); const want = await ids(d, ["D3"]);
-    const h = await holdOk(SC(), d, want);
-    V(await tsoft("convertHold", SC(), { holdId: h }), "convertHold");
-    eq((await unitsOf(d)).filter((u) => want.includes(u.id)).map((u) => [u.status, u.holdId, u.bookingItemId]), want.map(() => ["SOLD", h, null]), "เตียง");
-    eq(await counters(d), [21, 2, 0, 0], "ตัวนับ"); await binv(d);
+    const h = await holdOk(SC(), d, want); const c0 = await counters(d);
+    const r = await tsoft("convertHold", SC(), { holdId: h });
+    ok(r.ok === false && (r.code === "VALIDATION" || /^BERTH_/.test(String(r.code)) || /^BERTH_/.test(reasonOf(r))), `ยืนยัน hold ลอย: ${fmt(r)}`);
+    eq((await unitsOf(d)).filter((u) => want.includes(u.id)).map((u) => [u.status, u.holdId]), want.map(() => ["HELD", h]), "เตียงคง HELD");
+    eq([await counters(d), (await holdRow(h)).status], [c0, "ACTIVE"], "ตัวนับ/hold"); await binv(d);
   });
   await st2("H-4", "ปล่อย releaseHold ⇒ เตียง FREE · holdId/bookingItemId ว่าง (B-1) · held 0 · hold RELEASED · ปล่อยซ้ำ ⇒ duplicated · ข้อคงที่", async () => {
     const { v, p } = await fx(); const d = await mkBerthDep(v, p, nextDate()); const want = await ids(d, ["S1"]);
@@ -698,6 +716,27 @@ try {
     const h2 = await holdOk(SC(), d2, await ids(d2, ["F1"])); eq(num((await holdRow(h2)).qtyPublic), 2, "ไม่รวมเสริม");
     eq((await unitsOf(d2)).find((u) => u.kind === "EXTRA")?.status, "FREE", "เสริมยังว่าง"); await binv(d); await binv(d2);
   });
+  await st2("H-12", "r1 (ค) เตียงเกินจำนวนคนผูกบรรทัด SEAT สุดท้าย (linkBerthItemsTx ของผู้สร้าง): การจอง ADULT 1 + CHILD 1 (D1 · STAND-IN) ถือ F1+x (3 เตียง) ด้วย bookingId แล้วยืนยัน ⇒ ADULT 1 เตียง · CHILD 2 เตียง (บรรทัดสุดท้ายตาม paxTypeCode) · ข้อคงที่ · คืนทั้งการจอง (qty ผู้เรียก 1) ⇒ คืน 5 เตียง sold 0 · ข้อคงที่", async () => {
+    const { v, p } = await fx(); const child = rid("pt");
+    await insertRow(pool, "TripPaxType", { id: child, tenantId: tA, unitId: uA, productId: p.id, code: "CHILD", label: JSON.stringify({ th: "เด็ก", en: "Child" }), countsCapacity: true, active: true, sortOrder: 1, updatedAt: nowD() });
+    await insertRow(pool, "TripPrice", { id: rid("pr"), tenantId: tA, unitId: uA, productId: p.id, optionId: null, paxTypeId: child, cabinTypeId: null, seasonId: null, departureId: null, currency: "THB", amountMinor: 50_000, weekdayMask: null, priority: 0, updatedAt: nowD() });
+    try {
+      const dep = await mkSeatDep(p, nextDate()); const lines = [{ ...lineOf(p, dep, 1), pax: [{ paxTypeId: p.adult, qty: 1 }, { paxTypeId: child, qty: 1 }] }];
+      const qv = await quote(SC(), lines);
+      const ref = asArr(okR(await tsoft("bookTripsNow", SC(), { quote: { lines }, quoteId: qv.quoteId, quoteExpiresAt: qv.expiresAt, idempotencyKey: `n${hex(6)}`, booker: booker(), pay: { method: "PAY_LATER" } }, {}), "bookTripsNow").value)[0] ?? {};
+      const bid = String(ref.bookingId); const h0 = (await q<{ id: string }>(`SELECT id FROM "TripHold" WHERE "bookingId" = $1`, [bid]))[0]?.id ?? "";
+      await standIn(dep, v, [{ holdId: h0, cabins: ["D1"], status: "SOLD", bookingId: bid }]); await binv(dep, "STAND-IN");
+      const f1 = await ids(dep, ["F1"], { extra: true });
+      const h = await holdOk(SC(), dep, f1, { bookingId: bid });
+      okR(await inTx((tx) => (CAP?.convertHoldForBookingInTx as AnyFn)(tx, SC(), { holdId: h }, bid) as Promise<unknown>), "convertHoldForBookingInTx");
+      const it = await q<{ id: string; code: string }>(`SELECT i.id, p.code FROM "TripBookingItem" i JOIN "TripPaxType" p ON p.id = i."paxTypeId" WHERE i."bookingId" = $1 AND i.active AND i.kind = 'SEAT'`, [bid]);
+      const us = (await unitsOf(dep)).filter((u) => f1.includes(u.id));
+      const cnt = (code: string) => us.filter((u) => u.bookingItemId === it.find((x) => x.code === code)?.id).length;
+      eq([us.every((u) => u.status === "SOLD"), cnt("ADULT"), cnt("CHILD")], [true, 1, 2], "การผูกบรรทัด"); await binv(dep, "หลังยืนยัน");
+      okR(await returnInTx(dep, 1, bid), "คืนทั้งการจอง");
+      eq([(await counters(dep))[1], (await unitsOf(dep)).filter((u) => u.status === "SOLD").length], [0, 0], "คืน 5 เตียง"); await binv(dep, "หลังคืน");
+    } finally { await pool.query(`UPDATE "TripPaxType" SET active = false WHERE id = $1`, [child]); }
+  });
   groupLine("H");
 
   // ═══════════════ W รูปคำขอ §2.1 ═══════════════
@@ -751,9 +790,8 @@ try {
     } finally { await setProdStatus(p, "DRAFT"); }
   });
   await st2("W-8", "เตียง BLOCKED (ปิดขาย) ⇒ BERTH_TAKEN · เตียง SOLD ⇒ BERTH_TAKEN · ไม่เขียน", async () => {
-    const { v, p } = await fx(); const d = await mkBerthDep(v, p, nextDate()); const s2 = await ids(d, ["S2"]);
+    const { v, p } = await fx(); const d = (await berthBooking(v, p, nextDate(), { cabins: ["S3"] })).dep; const s2 = await ids(d, ["S2"]); // r2: S3 SOLD ผ่านการจอง
     await pool.query(`UPDATE "TripUnit" SET status = 'BLOCKED' WHERE id = ANY($1::text[])`, [s2]); await pool.query(`UPDATE "TripDeparture" SET capacity = capacity - 2 WHERE id = $1`, [d]);
-    const h = await holdOk(SC(), d, await ids(d, ["S3"])); V(await tsoft("convertHold", SC(), { holdId: h }), "convert");
     const fp = await fpUnits(d), c0 = await counters(d);
     taken(await hold(SC(), d, s2), "BLOCKED"); taken(await hold(SC(), d, await ids(d, ["S3"])), "SOLD");
     eq([await fpUnits(d), await counters(d)], [fp, c0], "ไม่เขียน"); await binv(d);
@@ -771,6 +809,21 @@ try {
     failR(await hold(SC({ ch: "AGENT_PORTAL", actor: { kind: "AGENT", agentAccountId: rid("acc"), agentUserId: "agu_qc" } }), d, await ids(d, ["D1"])), "FORBIDDEN", "AGENT");
     const th = R(CAP?.REASON_TH); const miss = ["BERTH_QTY_MISMATCH", "NOT_BERTH_MODE", "CABIN_WHOLE_ONLY", "BERTH_CHANGE_NOT_READY", "BERTH_BOOKING_REQUIRED", "BERTH_NONE_SOLD", "BERTH_HELD_MISMATCH"].filter((k) => !/[฀-๿]/.test(String(th[k] ?? "")));
     eq(miss, [], "ข้อความไทยขาด");
+  });
+  await st2("W-11", "r1 (ข) ตรวจเหมาเคบินบนเคบินที่มีเตียงปิด: S5/บน ขายไม่ได้ในผัง (BLOCKED) ⇒ ขอ S5/ล่าง อย่างเดียว ok · ขอรวมเตียงปิด ⇒ BERTH_TAKEN · S4/บน ขายได้ในผังแต่แถวถูกปิด (แบบตรึง) ⇒ ขอ S4/ล่าง ⇒ CABIN_WHOLE_ONLY · ขอทั้งคู่ ⇒ BERTH_TAKEN · D1 เต็ม + F1/x เดี่ยว ⇒ CABIN_WHOLE_ONLY · ข้อคงที่", async () => {
+    needSetup(); const spec = SPEC08.map((c) => (c.code === "S5" ? { ...c, berths: [["ล่าง", "BUNK_LOWER"], ["บน", "BUNK_UPPER", false]] as BS[] } : c));
+    const v = await mkVes("W11", { spec }); const p = await mkProd(v); const d = await mkBerthDep(v, p, nextDate());
+    const us = await unitsOf(d); const u = (cab: string, bc: string) => us.find((x) => x.cab === cab && x.bc === bc)?.id ?? "";
+    eq(us.find((x) => x.cab === "S5" && x.bc === "บน")?.status, "BLOCKED", "ฟิกซ์เจอร์ S5/บน");
+    taken(await hold(SC(), d, [u("S5", "ล่าง"), u("S5", "บน")]), "รวมเตียงปิดในผัง");
+    const h = await holdOk(SC(), d, [u("S5", "ล่าง")]); V(await tsoft("releaseHold", SC(), { holdId: h, reason: "W-11" }), "ปล่อย");
+    await pool.query(`UPDATE "TripUnit" SET status = 'BLOCKED' WHERE id = $1`, [u("S4", "บน")]); await pool.query(`UPDATE "TripDeparture" SET capacity = capacity - 1 WHERE id = $1`, [d]);
+    await binv(d, "หลังปิด S4/บน");
+    const fp = await fpUnits(d), c0 = await counters(d);
+    failR(await hold(SC(), d, [u("S4", "ล่าง")]), "VALIDATION", "S4/ล่าง เดี่ยว", "CABIN_WHOLE_ONLY");
+    taken(await hold(SC(), d, [u("S4", "ล่าง"), u("S4", "บน")]), "S4 ทั้งคู่ (บนถูกปิด)");
+    failR(await hold(SC(), d, [u("D1", "1"), u("D1", "2"), u("F1", "x")]), "VALIDATION", "D1 + F1/x", "CABIN_WHOLE_ONLY");
+    eq([await fpUnits(d), await counters(d)], [fp, c0], "ไม่เขียน"); await binv(d);
   });
   groupLine("W");
 
@@ -879,6 +932,31 @@ try {
     const items = (await q<{ id: string }>(`SELECT id FROM "TripBookingItem" WHERE "bookingId" = $1 AND active AND kind = 'SEAT'`, [b.id])).map((r) => r.id);
     eq([(await holdRow(b.holdId)).status, (await counters(b.dep)).slice(1, 3)], ["CONVERTED", [2, 0]], "แปลง");
     ok((await unitsOf(b.dep)).filter((u) => u.cab === "S1").every((u) => u.status === "SOLD" && items.includes(String(u.bookingItemId))), "bookingItemId"); await binv(b.dep);
+  });
+  await st2("C-17", "r1 (ง)/r2 MJ-1 toReserved บนรอบเตียงผ่าน returnSoldInTx ⇒ VALIDATION · reserved/sold/เตียงไม่เปลี่ยน · ข้อคงที่ (departureIntegrity)", async () => {
+    const { v, p } = await fx(); const b = await berthBooking(v, p, nextDate(), { cabins: ["D1"] }); const fp = await fpUnits(b.dep), c0 = await counters(b.dep);
+    const r = await inTx((tx) => trf("returnSoldInTx")(tx, SC(), { departureId: b.dep, qty: 2, toReserved: true, bookingId: b.id }) as Promise<unknown>);
+    failR(r, "VALIDATION", `toReserved (ตัวนับหลัง ${fmt(await counters(b.dep))})`);
+    eq([await fpUnits(b.dep), await counters(b.dep)], [fp, c0], "ไม่เปลี่ยน"); await binv(b.dep);
+  });
+  await st2("C-18", "r2 MJ-1 คืนมือ (returnSold = ทางของ returnSoldAction) toReserved:true บนรอบเตียง ทั้งไม่มี/มี bookingId ⇒ VALIDATION · ตัวนับ/เตียงไม่เปลี่ยน · departureIntegrity ผ่าน", async () => {
+    const { v, p } = await fx(); const b = await berthBooking(v, p, nextDate(), { cabins: ["D2"] }); const fp = await fpUnits(b.dep), c0 = await counters(b.dep);
+    failR(await tsoft("returnSold", SC(), { departureId: b.dep, qty: 1, toReserved: true }), "VALIDATION", "toReserved ไม่มี bookingId");
+    failR(await tsoft("returnSold", SC(), { departureId: b.dep, qty: 2, toReserved: true, bookingId: b.id }), "VALIDATION", "toReserved มี bookingId");
+    eq([await fpUnits(b.dep), await counters(b.dep)], [fp, c0], "ไม่เปลี่ยน"); await binv(b.dep);
+  });
+  await st2("C-19", "r2 MJ-2 คืนมือของพนักงาน (returnSold service) ส่ง bookingId ของการจอง PAID / CONFIRMED ⇒ ไม่คืนเตียง (ปฏิเสธหรือเมิน bookingId ⇒ ok:false) · เตียงคง SOLD ผูกการจองเดิม · sold ไม่ลด · ถือเตียงเดิมไม่ได้ (BERTH_TAKEN) · ข้อคงที่", async () => {
+    const { v, p } = await fx(); const paid = await berthBooking(v, p, nextDate(), { cabins: ["D3"], paid: true });
+    for (const [tag, b, cab] of [["PAID", paid, "D3"]] as const) {
+      const fp = await fpUnits(b.dep), c0 = await counters(b.dep);
+      const r = await tsoft("returnSold", SC(), { departureId: b.dep, qty: 2, bookingId: b.id });
+      ok(r.ok === false, `${tag}: คืนมือด้วย bookingId ${fmt(r)}`);
+      eq([await fpUnits(b.dep), await counters(b.dep)], [fp, c0], `${tag}: ไม่เปลี่ยน`);
+      taken(await hold(SC(), b.dep, await ids(b.dep, [cab])), `${tag}: ถือเตียงที่ขายแล้ว`); await binv(b.dep, tag);
+    }
+    const conf = await berthBooking(v, p, nextDate(), { cabins: ["D4"] }); const f2 = await fpUnits(conf.dep);
+    ok((await tsoft("returnSold", SC(), { departureId: conf.dep, qty: 2, bookingId: conf.id })).ok === false, "CONFIRMED: คืนมือด้วย bookingId");
+    eq(await fpUnits(conf.dep), f2, "CONFIRMED: ไม่เปลี่ยน"); await binv(conf.dep, "CONFIRMED");
   });
   groupLine("C");
 
@@ -1005,11 +1083,11 @@ try {
     eq([caught([{ ok: true }, { ok: true }, { ok: false, code: "BERTH_TAKEN" }]), caught([{ ok: true }, { ok: false, code: "BUSY" }]), caught([{ ok: true }, { ok: false, code: "BERTH_TAKEN" }])], [true, true, false], "ตัวตัดสิน");
   });
   await st2("X-4", "#5 ยืนยัน ∥ ตัวกวาด hold เดียวกัน (ตัวกวาดเข้าคิวก่อน · ผู้รอ 2): CAS ฝ่ายเดียว — hold EXPIRED + เตียง FREE + convert HOLD_EXPIRED · ไม่มีเตียง HELD ค้าง · ข้อคงที่", async () => {
-    const { v, p } = await fx(); const d = await mkBerthDep(v, p, nextDate()); const h = await holdOk(SC(), d, await ids(d, ["D1"]));
+    const { v, p } = await fx(); const bk0 = await berthBooking(v, p, nextDate(), { cabins: ["D2"] }); const d = bk0.dep; const h = await holdOk(SC(), d, await ids(d, ["D1"]), { bookingId: bk0.id }); // r2: ยืนยันผ่านการจอง
     const b = await lockDep(d); let rc: Rec = {}, rw: Rec = {};
     try {
       const pw = sweep(at(16 * MIN)); await mustWait(b, 1);
-      const pc = tsoft("convertHold", SC({ now: at(14 * MIN) }), { holdId: h }); await mustWait(b, 2);
+      const pc = convertFor(h, bk0.id, at(14 * MIN)); await mustWait(b, 2);
       await release(b); rw = await withTimeout(pw, 60_000, "กวาด"); rc = await withTimeout(pc, 60_000, "convert");
     } finally { await release(b); }
     noDead(rc, "convert"); noDead(rw, "sweep");
@@ -1069,14 +1147,60 @@ try {
     eq((await bkRow(b.id)).status, "EXPIRED", "การจอง"); okR(rp, "publish"); ok(strs(rp.repointed).includes(b.dep), `repointed ${fmt(rp)}`);
     eq((await depRow(b.dep)).v, v2of(v), "ชี้ v2"); await binv(b.dep);
   });
-  await st2("X-9", "#9 REHOLD ∥ อีกคนถือเตียงชุดเดิม (D4 · hold ตะกร้าหมดเวลาและถูกกวาดแล้ว · ผู้รอ 2) ⇒ ได้ฝ่ายเดียว · ฝ่าย REHOLD แพ้ ⇒ BERTH_TAKEN ไม่ได้เตียงอื่น · held 2 · ข้อคงที่", async () => {
+  await st2("X-9", "#9 r1 REHOLD ∥ อีกคนถือ D4 — ลำดับ 'อีกคนก่อน' (กำหนดได้: ธุรกรรม FAIL ของ confirm รอ 1a ก่อน · อีกคนรอถัดไป · ผู้รอ 2) ⇒ อีกคนได้ D4 · REHOLD ⇒ BERTH_TAKEN ไม่ได้เตียงอื่น · ไม่มีการจองใหม่ · held 2 · ข้อคงที่", async () => {
     const { v, p } = await fx(); const bs = await basketOn(v, p, ["D4"]); sweepOk(await sweep(at(16 * MIN)), "กวาด"); const d4 = await ids(bs.dep, ["D4"]);
+    const nb = await n1(`SELECT count(*)::int AS n FROM "TripBooking" WHERE "tenantId" = $1`, [tA]);
     const bl = await lockDep(bs.dep); let rr: Rec = {}, ro: Rec = {};
-    try { const pr = rehold(bs, at(20 * MIN)); await sleep(0); const po = hold(SC({ now: at(20 * MIN) }), bs.dep, d4); await mustWait(bl, 2); await release(bl); rr = await withTimeout(pr, 60_000, "rehold"); ro = await withTimeout(po, 60_000, "hold"); } finally { await release(bl); }
+    try { const pr = rehold(bs, at(20 * MIN)); await mustWait(bl, 1); const po = hold(SC({ now: at(20 * MIN) }), bs.dep, d4); await mustWait(bl, 2); await release(bl); rr = await withTimeout(pr, 60_000, "rehold"); ro = await withTimeout(po, 60_000, "hold"); } finally { await release(bl); }
+    noDead(rr, "rehold"); noDead(ro, "hold"); okR(ro, "อีกคน"); taken(rr, "REHOLD แพ้");
+    eq([await n1(`SELECT count(*)::int AS n FROM "TripBooking" WHERE "tenantId" = $1`, [tA]), (await counters(bs.dep)).slice(1, 3), (await unitsOf(bs.dep)).filter((u) => u.status !== "FREE").map((u) => u.cab)], [nb, [0, 2], ["D4", "D4"]], "เตียงเดิมเท่านั้น"); await binv(bs.dep);
+  });
+  await st2("X-13", "#9 r1 (ก) REHOLD ∥ อีกคนถือ D4 — ลำดับ 'REHOLD ก่อน' (ตัวขวางถือแถวเตียง D4 · REHOLD ถือ 1a แล้วรอ 1c · อีกคนรอ 1a ต่อ REHOLD · ผู้รอทั้งสาย 2) ⇒ REHOLD CONFIRMED ด้วยเตียงเดิม · อีกคน BERTH_TAKEN · ไม่ขายซ้อน · ไม่มีเตียงค้าง · ข้อคงที่", async () => {
+    const { v, p } = await fx(); const bs = await basketOn(v, p, ["D4"]); sweepOk(await sweep(at(16 * MIN)), "กวาด"); const d4 = await ids(bs.dep, ["D4"]);
+    const bl = await blocker(`SELECT id FROM "TripUnit" WHERE id = ANY($1::text[]) ORDER BY "sortKey", id FOR UPDATE`, [d4]); let rr: Rec = {}, ro: Rec = {};
+    try { const pr = rehold(bs, at(20 * MIN)); await mustWait(bl, 1); const po = hold(SC({ now: at(20 * MIN) }), bs.dep, d4); await mustWait(bl, 2); await release(bl); rr = await withTimeout(pr, 60_000, "rehold"); ro = await withTimeout(po, 60_000, "hold"); } finally { await release(bl); }
     noDead(rr, "rehold"); noDead(ro, "hold");
-    eq([rr.ok === true, ro.ok === true].filter(Boolean).length, 1, `ได้ฝ่ายเดียว rehold ${fmt(rr)} · hold ${fmt(ro)}`);
-    if (rr.ok !== true) taken(rr, "REHOLD แพ้"); else taken(ro, "อีกคนแพ้");
-    eq([(await counters(bs.dep)).slice(1, 3).reduce((s, x) => s + x, 0), (await unitsOf(bs.dep)).filter((u) => u.status !== "FREE").map((u) => u.cab)], [2, ["D4", "D4"]], "เตียงเดิมเท่านั้น"); await binv(bs.dep);
+    const ref = asArr(okR(rr, "REHOLD").value)[0] ?? {}; taken(ro, "อีกคนแพ้");
+    eq([ref.status, (await counters(bs.dep)).slice(1, 3), sorted((await unitsOf(bs.dep)).filter((u) => u.status === "SOLD").map((u) => u.id))], ["CONFIRMED", [2, 0], sorted(d4)], "REHOLD ได้เตียงเดิม"); await binv(bs.dep);
+  });
+  await st2("X-14", "#9 r1 (ก) REHOLD ตะกร้าหลายรอบไขว้กัน: ตะกร้า A [รอบ1 S1, รอบ2 S1] ∥ ตะกร้า B [รอบ2 S2, รอบ1 S2] (hold หมดเวลายังไม่กวาด · ตัวขวางถือ 1a ของรอบ id น้อย · ผู้รอ 2) ⇒ ทั้งสอง CONFIRMED · ไม่มี 40P01 · ข้อคงที่ทั้งสองรอบ", async () => {
+    const { v, p } = await fx(); const s1 = await mkSeatDep(p, nextDate()), s2 = await mkSeatDep(p, nextDate()); const ctx = SC();
+    const mk = async (deps: string[]) => { const lines = deps.map((d) => lineOf(p, d, 2)); const qv = await quote(ctx, lines); const h = V(await tsoft("holdTrips", ctx, { quote: { lines }, quoteId: qv.quoteId, quoteExpiresAt: qv.expiresAt, idempotencyKey: `h${hex(6)}` }, {}), "holdTrips"); return { basketId: String(h.basketId), holdIds: strs(h.holdIds), dep: deps[0] ?? "", lines }; };
+    const A = await mk([s1, s2]), B = await mk([s2, s1]);
+    await standIn(s1, v, [{ holdId: A.holdIds[0] ?? "", cabins: ["S1"], status: "HELD" }, { holdId: B.holdIds[1] ?? "", cabins: ["S2"], status: "HELD" }]);
+    await standIn(s2, v, [{ holdId: A.holdIds[1] ?? "", cabins: ["S1"], status: "HELD" }, { holdId: B.holdIds[0] ?? "", cabins: ["S2"], status: "HELD" }]);
+    await binv(s1, "ก่อน"); await binv(s2, "ก่อน");
+    const first = [s1, s2].sort()[0] ?? s1;
+    const bl = await lockDep(first); let ra: Rec = {}, rb: Rec = {};
+    try { const pa = rehold(A, at(20 * MIN)); await mustWait(bl, 1); const pb = rehold(B, at(20 * MIN)); await mustWait(bl, 2); await release(bl); ra = await withTimeout(pa, 90_000, "A"); rb = await withTimeout(pb, 90_000, "B"); } finally { await release(bl); }
+    noDead(ra, "A"); noDead(rb, "B"); okR(ra, "A"); okR(rb, "B");
+    for (const d of [s1, s2]) { eq((await counters(d)).slice(1, 3), [4, 0], `ตัวนับ ${d.slice(-6)}`); await binv(d); }
+  });
+  await st2("X-15", "r1 ตรึง/เผยแพร่ผังระหว่างถือแบบแข่งจริง (v2 เพิ่มเตียงเสริมใน S1 · ผู้รอ 2) · (ก) เผยแพร่ก่อน ⇒ รอบย้ายไป v2 แล้วถือ S1 (id เดิม) สำเร็จ · (ข) ถือก่อน ⇒ เผยแพร่ด้วยรหัสผลกระทบเก่า ⇒ ok:false (IMPACT_CHANGED/UNRESOLVED) รอบคง v1 · ทุกลำดับข้อคงที่", async () => {
+    for (const order of ["publishFirst", "holdFirst"] as const) {
+      const v = await mkVes(`X15${order === "publishFirst" ? "P" : "H"}`, { muts: [{ op: "add", cabin: "S1", code: "x", kind: "EXTRA" }] }); const p = await mkProd(v); const d = await mkBerthDep(v, p, nextDate()); const s1 = await ids(d, ["S1"]);
+      const tok = String(okR(await preview(v2of(v)), "previewImpact").impactToken);
+      const bl = await lockDep(d); let rp: Rec = {}, rh: Rec = {};
+      try {
+        if (order === "publishFirst") { const pp = publishV(v2of(v)); await mustWait(bl, 1); const ph = hold(SC(), d, s1); await mustWait(bl, 2); await release(bl); rp = await withTimeout(pp, 60_000, "publish"); rh = await withTimeout(ph, 60_000, "hold"); }
+        else { const ph = hold(SC(), d, s1); await mustWait(bl, 1); const pp = publishV(v2of(v), { pin: [d], token: tok }); await mustWait(bl, 2); await release(bl); rh = await withTimeout(ph, 60_000, "hold"); rp = await withTimeout(pp, 60_000, "publish"); }
+      } finally { await release(bl); }
+      noDead(rp, "publish"); noDead(rh, "hold"); okR(rh, `${order}: ถือ`);
+      if (order === "publishFirst") { okR(rp, "เผยแพร่"); eq((await depRow(d)).v, v2of(v), "ชี้ v2"); }
+      else { failR(rp, ["IMPACT_CHANGED", "IMPACT_UNRESOLVED"], "เผยแพร่ด้วยรหัสเก่า"); eq((await depRow(d)).v, v.v1.versionId, "คง v1"); }
+      eq(sorted((await unitsOf(d)).filter((u) => u.status === "HELD").map((u) => u.id)), sorted(s1), `${order}: เตียง HELD = id เดิม`); await binv(d, order);
+    }
+  });
+  await st2("X-16", "r1 ลำดับล็อกหลัก 1.4: ขณะ placeHold เตียงรอ 1a (ตัวขวางถือแถวรอบ · ผู้รอ 1) แถวเตียงของเคบินที่ขอยังไม่ถูกล็อก (FOR UPDATE NOWAIT จากอีกการเชื่อมต่อได้) — 1c หลัง 1a เสมอ · ปล่อยแล้วถือสำเร็จ · ข้อคงที่", async () => {
+    const { v, p } = await fx(); const d = await mkBerthDep(v, p, nextDate()); const s1 = await ids(d, ["S1"]);
+    const bl = await lockDep(d); let rh: Rec = {}; let probe = "";
+    try {
+      const ph = hold(SC(), d, s1); await mustWait(bl, 1);
+      const c = await newClient();
+      try { await c.query("BEGIN"); await c.query(`SELECT id FROM "TripUnit" WHERE id = ANY($1::text[]) FOR UPDATE NOWAIT`, [s1]); probe = "FREE"; } catch (e) { probe = pgCode(e) === "55P03" ? "LOCKED" : `ERR ${errMsg(e).slice(0, 60)}`; } finally { await c.query("ROLLBACK").catch(() => undefined); await c.end().catch(() => undefined); }
+      await release(bl); rh = await withTimeout(ph, 60_000, "hold");
+    } finally { await release(bl); }
+    eq(probe, "FREE", "แถวเตียงถูกล็อกก่อน 1a"); okR(rh, "ถือ"); await binv(d);
   });
   await st2("X-10", "#10 ต่ออายุ SHOP_CONFIRM ∥ ตัวกวาด ชิดเวลาหมด (สองลำดับ · ผู้รอ 2): ตัวกวาดก่อน ⇒ EXPIRED + ต่ออายุ HOLD_EXPIRED + เตียง FREE · ต่ออายุก่อน ⇒ ตัวกวาดไม่แตะ + เตียง HELD · ข้อคงที่", async () => {
     const { v, p } = await fx();
@@ -1098,22 +1222,22 @@ try {
   });
   await st2("X-11", "#11 ยืนยัน ∥ repointDepartures ที่ย้ายแถว HELD (รอบชี้ v1 ทั้งที่ v2 มีผลแล้ว · v2 เพิ่มเคบิน S9 ไม่แตะ S1 · ผู้รอ 2) ⇒ ยืนยันสำเร็จด้วยเตียง id เดิม · รอบชี้ v2 · ข้อคงที่บนผังใหม่", async () => {
     const v = await mkVes("X11", { muts: [{ op: "addCabin", code: "S9", berths: BUNK }], pub2: true }); const p = await mkProd(v);
-    const d = await mkBerthDep(v, p, nextDate(), { version: v.v1.versionId }); const want = await ids(d, ["S1"]); const h = await holdOk(SC(), d, want);
+    const bk0 = await berthBooking(v, p, nextDate(), { cabins: ["D1"] }); const d = bk0.dep; const want = await ids(d, ["S1"]); const h = await holdOk(SC(), d, want, { bookingId: bk0.id }); // r2: รอบชี้ v1 (STAND-IN) · ยืนยันผ่านการจอง
     const bl = await lockDep(d); let rc: Rec = {}, rp: Rec = {};
     try {
-      const pc = tsoft("convertHold", SC(), { holdId: h }); await mustWait(bl, 1);
+      const pc = convertFor(h, bk0.id); await mustWait(bl, 1);
       const pp = fsoft(DPL?.repointDepartures, "repointDepartures", OA(), { unitId: uA, vesselId: v.vessel, departureIds: [d] }); await mustWait(bl, 2);
       await release(bl); rc = await withTimeout(pc, 60_000, "convert"); rp = await withTimeout(pp, 60_000, "repoint");
     } finally { await release(bl); }
     noDead(rc, "convert"); noDead(rp, "repoint"); okR(rc, "convert"); okR(rp, "repoint");
-    eq([(await depRow(d)).v, (await unitsOf(d)).filter((u) => u.status === "SOLD").map((u) => u.id).sort()], [v2of(v), sorted(want)], "ผล"); await binv(d);
+    eq([(await depRow(d)).v, (await unitsOf(d)).filter((u) => want.includes(u.id)).map((u) => u.status)], [v2of(v), want.map(() => "SOLD")], "ผล"); await binv(d);
   });
   await st2("X-12", "X5 ตรึงรอบระหว่างถือ (ลำดับ): ถือ S1 → เผยแพร่ v2 ที่เพิ่มเตียงใน S1 พร้อมตรึงรอบ ⇒ เตียง HELD ไม่ถูกแตะ (id/holdId เดิม) · รอบคง v1 · ยืนยันได้ · ข้อคงที่", async () => {
-    const v = await mkVes("X12", { muts: [{ op: "add", cabin: "S1", code: "x", kind: "EXTRA" }] }); const p = await mkProd(v); const d = await mkBerthDep(v, p, nextDate());
-    const want = await ids(d, ["S1"]); const h = await holdOk(SC(), d, want);
+    const v = await mkVes("X12", { muts: [{ op: "add", cabin: "S1", code: "x", kind: "EXTRA" }] }); const p = await mkProd(v); const bk0 = await berthBooking(v, p, nextDate(), { cabins: ["D1"] }); const d = bk0.dep;
+    const want = await ids(d, ["S1"]); const h = await holdOk(SC(), d, want, { bookingId: bk0.id }); // r2: ยืนยันผ่านการจอง
     const pv = okR(await preview(v2of(v)), "previewImpact"); okR(await publishV(v2of(v), { pin: [d], token: String(pv.impactToken) }), "เผยแพร่+ตรึง");
     eq([(await depRow(d)).v, (await unitsOf(d)).filter((u) => want.includes(u.id)).map((u) => [u.status, u.holdId])], [v.v1.versionId, want.map(() => ["HELD", h])], "HELD ไม่ถูกแตะ"); await binv(d, "หลังตรึง");
-    V(await tsoft("convertHold", SC(), { holdId: h }), "ยืนยัน"); await binv(d, "หลังยืนยัน");
+    okR(await convertFor(h, bk0.id), "ยืนยันผ่านการจอง"); await binv(d, "หลังยืนยัน");
   });
   groupLine("X");
 
