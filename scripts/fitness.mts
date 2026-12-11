@@ -785,7 +785,7 @@ chk(
 //   F18.5 ตัวอ่านพอร์ทัลของ trips (agentSalesOf · agentUpcomingOf · agentLinkResultsOf — ไม่มีด่านสิทธิ์ในตัว รับ tenantId/agentAccountId จากผู้เรียก) อ้างได้เฉพาะ src/lib/modules/trips/** และ agency/agent-portal.ts
 //   F18.6 platform/agent-auth.ts ไม่เรียกชื่อเดิม 7 ตัวของฝั่งเอเจนซี่ที่วนทุกร้านของผู้ใช้ (ต้องใช้ชุด …InScope ผ่านบริการพอร์ทัล) และ import บริการเอเจนซี่ทาง agent-side เท่านั้น
 {
-  const F185_NAMES = /\b(agentSalesOf|agentUpcomingOf|agentLinkResultsOf)\b/;
+  const F185_NAMES = /\b(agentSalesOf|agentUpcomingOf|agentLinkResultsOf|agentBookingsOf|agentBookingOf|agentAlertsOf|agentPassengersOf|agentEnsurePassengerSlots|agentSavePassenger)\b/; // TRIPS A2.2a ▸ + ตัวอ่าน/ทางผู้เดินทางของพอร์ทัล (ไม่มีด่านในตัว) ◂
   const F185_OK = (r: string) => (r.startsWith("src/lib/modules/trips/") && !/-actions\.tsx?$/.test(r)) || r === "src/lib/modules/agency/agent-portal.ts";
   const strip = (s0: string) => s0.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/[^\n]*/g, "$1");
   const ctl = F185_NAMES.test("await t.agentSalesOf(q)") && !F185_NAMES.test("agentSalesOfX") && F185_OK("src/lib/modules/agency/agent-portal.ts") && !F185_OK("src/lib/modules/agency/agent-book.ts") && !F185_OK("src/app/agent/x.ts");

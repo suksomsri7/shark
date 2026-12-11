@@ -71,6 +71,12 @@ export const TRIP_DEPARTURE_ERROR_CODES = [
   "AGENT_STOP_SELL_NOT_SUPPORTED",
   "BUSY",
   "OPTION_INACTIVE", // r2 ▸ ตัวเลือกปิดใช้ (จาก assertProductSellableInTx ของ T0.2) ◂
+  // TRIPS L1.3a1 ▸ ทริป Liveaboard ที่ผูกเรือ (ใบ L1.3 §2.5) ◂
+  "NO_DECKPLAN",
+  "BERTH_MODE",
+  "VESSEL_ARCHIVED",
+  "VESSEL_NO_RESOURCE",
+  "PRODUCT_HAS_DEPARTURES",
 ] as const;
 export type TripDepartureErrorCode = (typeof TRIP_DEPARTURE_ERROR_CODES)[number];
 
@@ -111,6 +117,11 @@ export const DEPARTURE_MESSAGES: Record<TripDepartureErrorCode, string> = {
   AGENT_STOP_SELL_NOT_SUPPORTED: "หยุดขายรายเอเจนซี่ยังไม่เปิดใช้",
   BUSY: "ระบบกำลังทำรายการเดียวกันอยู่ ลองใหม่อีกครั้ง",
   OPTION_INACTIVE: "ตัวเลือกนี้ปิดใช้อยู่ สร้างรอบไม่ได้",
+  NO_DECKPLAN: "เรือลำนี้ยังไม่มีผังเรือที่ใช้ได้ในวันเดินทางนี้ — เผยแพร่ผังเรือที่เริ่มใช้ไม่หลังวันเดินทางก่อน",
+  BERTH_MODE: "ความจุของทริปนี้มาจากผังเรือ แก้ตัวเลขเองไม่ได้",
+  VESSEL_ARCHIVED: "เรือลำนี้ถูกเก็บแล้ว ใช้กับทริปไม่ได้",
+  VESSEL_NO_RESOURCE: "เรือลำนี้ยังไม่ได้ผูกกับทรัพยากรเรือ — ผูกในหน้าเรือก่อน เพื่อกันเรือลำเดียวออกสองทริปเวลาซ้อนกัน",
+  PRODUCT_HAS_DEPARTURES: "สินค้านี้มีทริปที่ยังไม่ถึงอยู่ — ยกเลิกทริปเหล่านั้นก่อนเปลี่ยนหรือปลดเรือ",
 };
 
 export function failOf(code: TripDepartureErrorCode, message?: string, extra?: Omit<DepartureFail, "ok" | "code" | "message">): DepartureFail {

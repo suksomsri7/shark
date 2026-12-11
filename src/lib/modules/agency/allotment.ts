@@ -262,7 +262,11 @@ export async function materializeBlockById(tenantId: string, blockId: string, no
   const ctx = tctx(tenantId, prod.unitId, now, opts.actor);
   const rows = await t.departuresForBlock(ctx, { unitId: prod.unitId, productId: prod.id, ...(b.optionId ? { optionId: b.optionId } : {}), from: win.from, to: win.to });
   if (!Array.isArray(rows)) return { ...out, failed: [rows.code] };
-  const todo = rows.filter((d) => (d.status === "OPEN" || d.status === "GUARANTEED") && !d.hasAllotmentFor.includes(acc.id));
+  // TRIPS L1.3a1 ▸ รอบแก้: รอบ Liveaboard โหมดเตียง (deckPlanVersionId ไม่ว่าง) ไม่ได้โควตาจากแม่แบบ (โควตาเคบิน = L1.12) — อ่านเฉพาะสินค้า LIVEABOARD (ทัวร์ไม่มีคำสั่งเพิ่ม) ◂
+  const berth = prod.productType === "LIVEABOARD" && rows.length
+    ? new Set((await db.$queryRaw<{ id: string }[]>`SELECT "id" FROM "TripDeparture" WHERE "tenantId" = ${tenantId} AND "unitId" = ${prod.unitId} AND "id" = ANY(${rows.map((d) => d.departureId)}::text[]) AND "deckPlanVersionId" IS NOT NULL`).map((x) => x.id))
+    : null;
+  const todo = rows.filter((d) => (d.status === "OPEN" || d.status === "GUARANTEED") && !d.hasAllotmentFor.includes(acc.id) && !berth?.has(d.departureId));
   let last: string | null = null;
   for (const d of todo) {
     if (d.localDate > applyTo || opts.stop?.()) break;
