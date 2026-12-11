@@ -16,6 +16,7 @@
 // r1 (ตรวจซ้ำหลังโค้ด 571a5eef9 · ผู้เขียนข้อสอบ): ORACLE-EDIT confirmBookingsOf (C-3 ข้อสอบผิด — นับเฉพาะการจองที่ขายแล้วตามบริการ) · H-2 cabinTypeId ตรงเคบิน
 //        +H-12 เตียงเกินคนผูกบรรทัดสุดท้าย · +W-11 เคบินมีเตียงปิด · +C-17 toReserved บนรอบเตียง · X-9 ลำดับกำหนดได้ · +X-13 REHOLD ก่อน (ตัวขวาง 1c) · +X-14 REHOLD ตะกร้าไขว้รอบ
 //        +X-15 เผยแพร่ ∥ ถือ สองลำดับ · +X-16 ลำดับล็อก 1a ก่อน 1c (NOWAIT probe) · lazy expiry quota.ts:542 ไปไม่ถึงรอบเตียงใน a1a (ต้องมี hold AGENT_REQUEST · agentHoldInTx ปิด G-4)
+// ORACLE-EDIT L1.4 §3.12 (a1b · ผู้เขียนข้อสอบ): W-7 PUBLIC ⇒ BERTH_CHANNEL_CLOSED · X-1 STAFF ทั้ง 50 · G-3 เหตุ BERTH_REQUIRED — W-7/G-3 แบบมีเงื่อนไข (มี liveaboard/berths.ts) · STAND-IN คงเป็นตัวควบคุม · C-3 แก้แล้วที่ r1
 // r2 (มติผู้คุมหลังผู้ตรวจโค้ด ac0d89ef8 MJ-1 MJ-2 MJ-3(ก)): ORACLE-EDIT H-3 (ยืนยัน hold เตียงลอย ⇒ ปฏิเสธ) · I-4 เคร่งตามใบ (SOLD ⇒ hold ผูกการจอง active)
 //        · W-8 X-4 X-11 X-12 ยืนยันผ่านการจอง · C-17 ตรึง VALIDATION · +C-18 toReserved ทางคืนมือ · +C-19 คืนมือด้วย bookingId ของการจอง active ⇒ ไม่คืนเตียง
 // รัน: bash scripts/iso.sh bash scripts/qc-trips.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-trips-l1.4a1a.mts
@@ -259,6 +260,8 @@ try {
   const reasonTh = R(CAP?.REASON_TH);
   BUILT = "unitIds" in holdShape || "CABIN_WHOLE_ONLY" in reasonTh;
   console.log(`  ℹ️ สถานะ a1a: holdInput.unitIds ${"unitIds" in holdShape ? "มี" : "ไม่มี"} · REASON_TH.CABIN_WHOLE_ONLY ${"CABIN_WHOLE_ONLY" in reasonTh ? "มี" : "ไม่มี"} · ตาราง ${DBOK ? "มี" : "ไม่มี"}`);
+  // ORACLE-EDIT L1.4 §3.12 (a1b · ผู้เขียนข้อสอบ): ข้อที่ผลเปลี่ยนเมื่อ a1b ปิดช่องทาง/ใส่ BERTH_REQUIRED ตัดสินตามการมี liveaboard/berths.ts — ไม่แดงย้อนหลังบนฐานก่อน a1b
+  const A1B = existsSync(join(ROOT, "src/lib/modules/trips/liveaboard/berths.ts"));
   const needDb = () => { if (!DBOK) throw new AssertFail("ไม่มีตาราง Vessel/TripUnit"); };
 
   type Ctx = { tenantId: string; actorUserId: string };
@@ -784,7 +787,7 @@ try {
       const d = await mkBerthDep(v, p, nextDate()); const want = await ids(d, ["S1"]); await holdOk(SC(), d, want); const c0 = await counters(d);
       const rs = taken(await hold(SC(), d, want), "STAFF");
       ok(want.some((x) => JSON.stringify(R(rs.details).unitIds ?? "").includes(x)) && R(rs.details).status !== undefined, `STAFF details ${fmt(rs.details)}`);
-      const rp = taken(await hold(PUB(), d, want, { capKey: `basket:${hex(16)}` }), "PUBLIC");
+      const rp = A1B ? failR(await hold(PUB(), d, want, { capKey: `basket:${hex(16)}` }), "SLOT_CLOSED", "PUBLIC (a1b ปิดช่องทาง)", "BERTH_CHANNEL_CLOSED") : taken(await hold(PUB(), d, want, { capKey: `basket:${hex(16)}` }), "PUBLIC");
       ok(!want.some((x) => JSON.stringify(rp).includes(x)), `PUBLIC รั่ว id ${fmt(rp)}`);
       eq(await counters(d), c0, "ไม่ถือเพิ่ม"); await binv(d);
     } finally { await setProdStatus(p, "DRAFT"); }
@@ -1044,7 +1047,7 @@ try {
     let r: Rec;
     try { const qv = await quote(SC(), lines); r = await tsoft("bookTripsNow", SC(), { quote: { lines }, quoteId: qv.quoteId, quoteExpiresAt: qv.expiresAt, idempotencyKey: `n${hex(6)}`, booker: booker(), pay: { method: "PAY_LATER" } }, {}); }
     catch (e) { r = { ok: false, code: "QUOTE", e: errMsg(e) }; }
-    ok(r.ok === false, `bookTripsNow ${fmt(r)}`);
+    ok(r.ok === false && (!A1B || reasonOf(r) === "BERTH_REQUIRED"), `bookTripsNow ${fmt(r)}`); // ORACLE-EDIT §3.12 (3): a1b ⇒ เหตุ BERTH_REQUIRED
     eq([await counters(d), await n1(`SELECT count(*)::int AS n FROM "TripBooking" WHERE "departureId" = $1`, [d])], [c0, 0], "ไม่เขียน");
   });
   await st("G-4", "เอเจนซี่ agentHoldInTx บนรอบเตียง ⇒ ok:false (SLOT_CLOSED · AGENT ไม่ผ่านทางเตียงใน a1a) · ตัวนับไม่เปลี่ยน", async () => {
@@ -1063,11 +1066,11 @@ try {
     const oks = rs.filter((r) => r.ok === true).length, bad = rs.filter((r) => r.ok !== true && r.code !== "BERTH_TAKEN");
     if (oks !== 1 || bad.length) throw new AssertFail(`${what}: สำเร็จ ${oks} (ต้อง 1) · ผลอื่น ${fmt(bad.slice(0, 2))}`);
   };
-  await st2("X-1", "#1 50 คำขอ placeHold เหมาเคบิน S1 เดียวกัน (STAFF 25 + PUBLIC 25 · สินค้า ACTIVE = STAND-IN) ระหว่างตัวขวางถือ 1a (ผู้รอจริง ≥ 5) ⇒ สำเร็จ 1 · ที่เหลือ BERTH_TAKEN · ไม่มี 40P01 · held 2 · ข้อคงที่", async () => {
+  await st2("X-1", "#1 50 คำขอ placeHold เหมาเคบิน S1 เดียวกัน (STAFF ทั้ง 50 · ORACLE-EDIT §3.12) ระหว่างตัวขวางถือ 1a (ผู้รอจริง ≥ 5) ⇒ สำเร็จ 1 · ที่เหลือ BERTH_TAKEN · ไม่มี 40P01 · held 2 · ข้อคงที่", async () => {
     const { v } = await fx(); const p = await mkProd(v, { status: "ACTIVE" }); const d = await mkBerthDep(v, p, nextDate()); const want = await ids(d, ["S1"]);
     const b = await lockDep(d); let rs: Rec[] = [];
     try {
-      const ps = Array.from({ length: 50 }, (_, i) => (i % 2 ? hold(PUB(), d, want, { capKey: `basket:${hex(16)}` }) : hold(SC(), d, want)));
+      const ps = Array.from({ length: 50 }, () => hold(SC(), d, want)); // ORACLE-EDIT §3.12 (2): STAFF ทั้ง 50 (PUBLIC ถูกปิดช่องทางใน a1b · ตรวจที่ W-7 / l1.4a1b C)
       await mustWait(b, 5); await release(b); rs = await withTimeout(Promise.all(ps), 120_000, "50 คำขอ");
     } finally { await release(b); }
     judgeOne(rs, "X-1"); eq((await counters(d))[2], 2, "held"); await binv(d);
