@@ -108,6 +108,17 @@ export const REASON_TH: Record<string, string> = {
   EXTEND_STAFF_ONLY: "ต่ออายุที่ถือได้เฉพาะร้าน",
   // TRIPS L1.3a1 ▸ ด่านโหมดเตียง (มติ M5) ◂
   BERTH_MODE: "ทริปนี้ขายเป็นเตียงตามผังเรือ ยังจองแบบนับที่นั่งไม่ได้",
+  // TRIPS L1.4a1a ▸ แกนตัวนับเตียง (ใบ L1.4 §2.5) ◂
+  BERTH_QTY_MISMATCH: "จำนวนที่ขอต้องเท่ากับจำนวนเตียงที่เลือก",
+  BERTH_DUPLICATE_ID: "เลือกเตียงเดียวกันซ้ำ",
+  NOT_BERTH_MODE: "ทริปนี้ขายแบบนับที่นั่ง เลือกเตียงไม่ได้",
+  CABIN_WHOLE_ONLY: "ตอนนี้ขายได้เฉพาะทั้งห้อง — เลือกเตียงหลักให้ครบทุกเตียงของห้องที่เลือก",
+  BERTH_CHANGE_NOT_READY: "การจองทริปที่ขายเป็นเตียงยังแก้ไขรายการไม่ได้ — ยกเลิกแล้วจองใหม่แทน",
+  BERTH_BOOKING_REQUIRED: "ทริปที่ขายเป็นเตียงต้องคืนผ่านการจองที่ระบุเท่านั้น",
+  BERTH_NONE_SOLD: "การจองนี้ไม่มีเตียงที่ขายแล้วบนทริปนี้ให้คืน",
+  BERTH_HELD_MISMATCH: "ข้อมูลเตียงที่ถือไว้ไม่ตรงกับรายการถือ — แจ้งผู้ดูแลระบบ",
+  BERTH_TO_RESERVED: "ทริปที่ขายเป็นเตียงคืนเข้าโควตาเอเจนซี่ไม่ได้",
+  INTEGRITY: "ข้อมูลเตียงของทริปไม่ตรงกับผังเรือ — แจ้งผู้ดูแลระบบ",
 };
 
 export type Failure = { ok: false; code: SellErrorCode; messageTh: string; retryable: boolean; details?: Record<string, unknown> };
@@ -396,8 +407,13 @@ async function isBerthModeTx(tx: Tx, g: Gate, id: string): Promise<boolean> {
 }
 const berthModeAbort = () => new CapacityAbort("SLOT_CLOSED", { reason: "BERTH_MODE" });
 /** แถวรอบ + ผังเรือ — ล็อก 1a แทน lockDeparture เฉพาะทางที่ต้องรู้โหมด (ทางล้มของ D.1(1) · รายการรอ) · ไม่มีคำสั่งเพิ่ม (แทนคำสั่งล็อกเดิม) */
-type BerthDepRow = DepRow & { deckPlanVersionId: string | null };
-async function lockDepartureWithPlan(tx: Tx, g: Gate, id: string): Promise<BerthDepRow | null> {
+export type BerthDepRow = DepRow & { deckPlanVersionId: string | null };
+/** TRIPS L1.4a1a ▸ อ่านแถวรอบ + ผัง (ไม่ล็อก · ทาง preview ที่ต้องรู้โหมดในคำสั่งเดิม) ◂ */
+export async function readDepartureWithPlanTx(tx: Tx, g: Gate, id: string): Promise<BerthDepRow | null> {
+  const rows = await tx.$queryRaw<BerthDepRow[]>`SELECT ${DEP_COLS}, d."deckPlanVersionId" FROM "TripDeparture" d WHERE d."id" = ${id} AND d."tenantId" = ${g.tenantId} AND d."unitId" = ${g.unitId}`;
+  return rows[0] ?? null;
+}
+export async function lockDepartureWithPlan(tx: Tx, g: Gate, id: string): Promise<BerthDepRow | null> {
   const rows = await tx.$queryRaw<BerthDepRow[]>`
     SELECT ${DEP_COLS}, d."deckPlanVersionId"
     FROM "TripDeparture" d WHERE d."id" = ${id} AND d."tenantId" = ${g.tenantId} AND d."unitId" = ${g.unitId} FOR UPDATE`;
@@ -418,6 +434,170 @@ async function holdFailure(tx: Tx, g: Gate, id: string, clock: Clock): Promise<C
   if (d.status !== "OPEN" && d.status !== "GUARANTEED") return new CapacityAbort("SLOT_CLOSED");
   if (d.cutoffAt && d.cutoffAt.getTime() <= clock.now.getTime()) return new CapacityAbort("CUTOFF_PASSED");
   return new CapacityAbort("SOLD_OUT", { publicLeft: Math.max(0, publicLeftOf(d)) });
+}
+
+// ═══════════════════════ TRIPS L1.4a1a ▸ แกนตัวนับเตียง (ใบ L1.4-current §2.2 · ทุกเส้นถือ 1a ของรอบก่อน 1c เสมอ · หลัก 1.4) ◂ ═══════════════════════
+export type BerthRow = { id: string; cabinId: string; berthId: string; status: string; holdId: string | null; bookingItemId: string | null };
+/** 1c: ล็อกแถวเตียงของรอบ (ผู้เรียกถือ 1a ของรอบนี้แล้ว) เรียง sortKey,id ใน SQL · ชุด = ทุกเตียงของเคบิน (ถือ) หรือเตียงของ hold (แปลง/ปล่อย/คืน) */
+export async function lockBerthsTx(tx: Tx, g: Gate, departureId: string, by: { cabins: readonly string[] } | { holds: readonly string[] }): Promise<BerthRow[]> {
+  const set = "cabins" in by ? Prisma.sql`"cabinId" = ANY(${[...by.cabins]}::text[])` : Prisma.sql`"holdId" = ANY(${[...by.holds]}::text[])`;
+  if (("cabins" in by ? by.cabins : by.holds).length === 0) return [];
+  return tx.$queryRaw<BerthRow[]>`
+    SELECT "id", "cabinId", "berthId", "status", "holdId", "bookingItemId" FROM "TripUnit"
+    WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "departureId" = ${departureId} AND ${set}
+    ORDER BY "sortKey", "id" FOR UPDATE`;
+}
+/** FREE → HELD ผูก hold · ไม่ครบ ⇒ BERTH_TAKEN */
+async function holdBerthsSql(tx: Tx, g: Gate, departureId: string, unitIds: readonly string[], holdId: string): Promise<void> {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    UPDATE "TripUnit" SET "status" = 'HELD', "holdId" = ${holdId}, "version" = "version" + 1, "updatedAt" = now()
+    WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "departureId" = ${departureId} AND "id" = ANY(${[...unitIds]}::text[]) AND "status" = 'FREE'
+    RETURNING "id"`;
+  if (rows.length !== unitIds.length) throw new CapacityAbort("BERTH_TAKEN");
+}
+/** ตัวนับของการถือเตียง: held + n (รอบเตียงเท่านั้น) · 0 แถว ⇒ แยกเหตุแบบ holdFailure โดยไม่มีสาขา BERTH_MODE */
+async function holdBerthCountersSql(tx: Tx, g: Gate, id: string, n: number, clock: Clock): Promise<Counters> {
+  const set = statusAfter(Prisma.sql`("sold" + "held" + ${n})`, Prisma.sql`"sold"`, clock);
+  const rows = await counterSql(tx, Prisma.sql`UPDATE "TripDeparture" SET "held" = "held" + ${n}, ${set}
+    WHERE "id" = ${id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "status" IN ('OPEN', 'GUARANTEED')
+      AND ("cutoffAt" IS NULL OR "cutoffAt" > ${clock.iso}::timestamp) AND "sold" + "held" + "reserved" + ${n} <= "capacity" AND "deckPlanVersionId" IS NOT NULL
+    RETURNING ${CNT}`, "SOLD_OUT");
+  if (rows.length) return expectRows(rows, "SOLD_OUT");
+  const d = await lockDepartureWithPlan(tx, g, id);
+  if (!d) throw new CapacityAbort("NOT_FOUND");
+  if (!d.deckPlanVersionId) throw new CapacityAbort("VALIDATION", { reason: "NOT_BERTH_MODE" });
+  if (d.status === "FULL") throw new CapacityAbort("SOLD_OUT", { publicLeft: 0 });
+  if (d.status !== "OPEN" && d.status !== "GUARANTEED") throw new CapacityAbort("SLOT_CLOSED");
+  if (d.cutoffAt && d.cutoffAt.getTime() <= clock.now.getTime()) throw new CapacityAbort("CUTOFF_PASSED");
+  throw new CapacityAbort("SOLD_OUT", { publicLeft: Math.max(0, publicLeftOf(d)) });
+}
+/** HELD → SOLD ของ hold · ≠ q ⇒ STATE_CONFLICT incident */
+async function convertBerthsSql(tx: Tx, g: Gate, departureId: string, holdId: string, q: number): Promise<void> {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    UPDATE "TripUnit" SET "status" = 'SOLD', "version" = "version" + 1, "updatedAt" = now()
+    WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "departureId" = ${departureId} AND "holdId" = ${holdId} AND "status" = 'HELD'
+    RETURNING "id"`;
+  if (rows.length !== q) throw new CapacityAbort("STATE_CONFLICT", { reason: "BERTH_HELD_MISMATCH" }, "BERTH_HELD_MISMATCH");
+}
+/** HELD → FREE ของหลาย hold (ล้าง holdId และ bookingItemId · B-1) · ≠ Σq ⇒ STATE_CONFLICT incident */
+async function releaseBerthsSql(tx: Tx, g: Gate, departureId: string, holdIds: readonly string[], q: number): Promise<void> {
+  if (!holdIds.length) return;
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    UPDATE "TripUnit" SET "status" = 'FREE', "holdId" = NULL, "bookingItemId" = NULL, "version" = "version" + 1, "updatedAt" = now()
+    WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "departureId" = ${departureId} AND "holdId" = ANY(${[...holdIds]}::text[]) AND "status" = 'HELD'
+    RETURNING "id"`;
+  if (rows.length !== q) throw new CapacityAbort("STATE_CONFLICT", { reason: "BERTH_HELD_MISMATCH" }, "BERTH_HELD_MISMATCH");
+}
+/** SOLD → FREE ของแถวที่ล็อกแล้ว (คืนหลังขาย · ล้าง holdId/bookingItemId) · ≠ n ⇒ STATE_CONFLICT */
+async function returnBerthsSql(tx: Tx, g: Gate, departureId: string, unitIds: readonly string[]): Promise<void> {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    UPDATE "TripUnit" SET "status" = 'FREE', "holdId" = NULL, "bookingItemId" = NULL, "version" = "version" + 1, "updatedAt" = now()
+    WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "departureId" = ${departureId} AND "id" = ANY(${[...unitIds]}::text[]) AND "status" = 'SOLD'
+    RETURNING "id"`;
+  if (rows.length !== unitIds.length) throw new CapacityAbort("STATE_CONFLICT", { reason: "BERTH_HELD_MISMATCH" }, "BERTH_HELD_MISMATCH");
+}
+/**
+ * ผูกเตียง SOLD ของ hold กับบรรทัด SEAT ของการจอง (usesCapacity) — เตียงเรียง sortKey,id · บรรทัดเรียง (paxTypeCode, id) ตาม qty ·
+ * เตียงเกินจำนวนคน (เตียงเสริม) ⇒ บรรทัดสุดท้าย · ไม่มีบรรทัด ⇒ ไม่ผูก (ผูกตอนแปลงภายหลัง) · ไม่ขอล็อกใหม่ (1c ถือแล้วในการแปลง)
+ */
+export async function linkBerthItemsTx(tx: Tx, g: Gate, departureId: string, holdId: string, bookingId: string): Promise<number> {
+  const units = await tx.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "TripUnit" WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "departureId" = ${departureId} AND "holdId" = ${holdId} AND "status" = 'SOLD'
+    ORDER BY "sortKey", "id"`;
+  if (!units.length) return 0;
+  const items = await tx.$queryRaw<{ id: string; qty: number }[]>`
+    SELECT i."id", i."qty" FROM "TripBookingItem" i
+    LEFT JOIN "TripPaxType" p ON p."id" = i."paxTypeId" AND p."tenantId" = i."tenantId"
+    WHERE i."tenantId" = ${g.tenantId} AND i."bookingId" = ${bookingId} AND i."active" AND i."kind" = 'SEAT' AND COALESCE(p."countsCapacity", true)
+    ORDER BY p."code" NULLS LAST, i."id"`;
+  if (!items.length) return 0;
+  const itemOf: string[] = [];
+  for (const it of items) for (let j = 0; j < it.qty && itemOf.length < units.length; j++) itemOf.push(it.id);
+  while (itemOf.length < units.length) itemOf.push(items[items.length - 1].id);
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    UPDATE "TripUnit" AS u SET "bookingItemId" = x."i", "version" = u."version" + 1, "updatedAt" = now()
+    FROM unnest(${units.map((u) => u.id)}::text[], ${itemOf}::text[]) AS x("uid", "i")
+    WHERE u."id" = x."uid" AND u."tenantId" = ${g.tenantId} AND u."unitId" = ${g.unitId} AND u."holdId" = ${holdId} AND u."status" = 'SOLD'
+    RETURNING u."id"`;
+  if (rows.length !== units.length) throw new CapacityAbort("STATE_CONFLICT", { reason: "BERTH_HELD_MISMATCH" }, "BERTH_HELD_MISMATCH");
+  return rows.length;
+}
+/** คืนที่ขายแล้วของรอบนับที่นั่ง (ทางคืน/ย้าย) — สำเนา returnSoldSql + ด่านโหมดเตียง · 0 แถว + รอบเตียง ⇒ SLOT_CLOSED BERTH_MODE (ผู้เรียกจับได้) */
+async function returnSoldSeatSql(tx: Tx, g: Gate, id: string, n: number, clock: Clock): Promise<Counters> {
+  const set = statusAfter(Prisma.sql`("sold" - ${n} + "held")`, Prisma.sql`("sold" - ${n})`, clock);
+  const rows = await counterSql(tx, Prisma.sql`UPDATE "TripDeparture" SET "sold" = "sold" - ${n}, ${set}
+    WHERE "id" = ${id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "sold" >= ${n} AND "deckPlanVersionId" IS NULL
+    RETURNING ${CNT}`, "STATE_CONFLICT");
+  if (!rows.length && (await isBerthModeTx(tx, g, id))) throw berthModeAbort();
+  return expectRows(rows, "STATE_CONFLICT");
+}
+const sameIds = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && [...a].sort().join("|") === [...b].sort().join("|");
+/** TRIPS L1.4a1a ▸ MJ-1: คืนเข้าโควตาของรอบนับที่นั่ง — สำเนา returnSoldToReservedSql + ด่านโหมดเตียง · 0 แถว + รอบเตียง ⇒ VALIDATION BERTH_TO_RESERVED (อ่านเฉพาะทางล้ม) ◂ */
+async function returnSoldToReservedSeatSql(tx: Tx, g: Gate, id: string, n: number, clock: Clock): Promise<Counters> {
+  const set = statusAfter(Prisma.sql`("sold" - ${n} + "held")`, Prisma.sql`("sold" - ${n})`, clock);
+  const rows = await counterSql(tx, Prisma.sql`UPDATE "TripDeparture" SET "sold" = "sold" - ${n}, "reserved" = "reserved" + ${n}, ${set}
+    WHERE "id" = ${id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "sold" >= ${n} AND "deckPlanVersionId" IS NULL
+    RETURNING ${CNT}`, "STATE_CONFLICT");
+  if (!rows.length && (await isBerthModeTx(tx, g, id))) throw new CapacityAbort("VALIDATION", { reason: "BERTH_TO_RESERVED" });
+  return expectRows(rows, "STATE_CONFLICT");
+}
+type PlanBerth = { berthId: string; cabinId: string; bedKind: string; sellable: boolean; cabinTypeId: string };
+/** เตียงของผังที่รอบชี้ (ไม่ล็อก · ผู้เรียกถือ 1a) เฉพาะเคบินที่แตะ */
+async function planBerthsOf(tx: Tx, g: Gate, versionId: string, cabins: readonly string[]): Promise<PlanBerth[]> {
+  return tx.$queryRaw<PlanBerth[]>`
+    SELECT b."id" AS "berthId", b."cabinId", b."bedKind", b."sellable", c."cabinTypeId" FROM "VesselBerth" b
+    JOIN "VesselCabin" c ON c."id" = b."cabinId" AND c."tenantId" = b."tenantId" AND c."unitId" = b."unitId"
+    WHERE b."tenantId" = ${g.tenantId} AND b."unitId" = ${g.unitId} AND b."versionId" = ${versionId} AND b."cabinId" = ANY(${[...cabins]}::text[])`;
+}
+/**
+ * ใต้ 1a ของรอบเตียง: 1c ทุกเตียงของเคบินที่แตะ → ตรวจ §2.1 (ของรอบ · FREE · เหมาเคบินเท่านั้น MJ-6 · เตียงเสริมเลือกเพิ่มได้) → FREE→HELD → held + n
+ * คืน cabinTypeId (เดียว ⇒ id · หลายประเภท ⇒ เรียงคั่นจุลภาค) · ไม่เขียน TripHold (ผู้เรียก INSERT ด้วย holdId เดียวกัน)
+ */
+async function holdBerthsCoreTx(tx: Tx, g: Gate, c: Ctx, d: BerthDepRow, unitIds: readonly string[], holdId: string, sharePolicy: DeparturePolicy | null): Promise<{ counters: Counters; cabinTypeId: string | null }> {
+  if (!d.deckPlanVersionId) throw new CapacityAbort("VALIDATION", { reason: "NOT_BERTH_MODE" });
+  const want = new Set(unitIds);
+  const req = await tx.$queryRaw<{ id: string; cabinId: string }[]>`
+    SELECT "id", "cabinId" FROM "TripUnit" WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "departureId" = ${d.id} AND "id" = ANY(${[...unitIds]}::text[])`;
+  if (req.length !== want.size) throw new CapacityAbort("NOT_FOUND");
+  const cabins = [...new Set(req.map((r) => r.cabinId))].sort();
+  const locked = await lockBerthsTx(tx, g, d.id, { cabins }); // 1c
+  const mine = locked.filter((u) => want.has(u.id));
+  if (mine.length !== want.size) throw new CapacityAbort("BERTH_TAKEN");
+  const busy = mine.filter((u) => u.status !== "FREE");
+  if (busy.length) throw new CapacityAbort("BERTH_TAKEN", isPublic(c) ? undefined : { unitIds: busy.map((u) => u.id), status: busy.map((u) => u.status) });
+  const plan = await planBerthsOf(tx, g, d.deckPlanVersionId, cabins);
+  // m-3: แถวเตียงของรอบต้องตรงผังที่รอบชี้ (ทุกเคบินที่แตะมีเตียงในผัง · ทุกแถวที่ล็อกมี berthId ในผัง) — ไม่ตรง ⇒ ปฏิเสธ ไม่ผ่านเงียบ
+  const planIds = new Set(plan.map((b) => b.berthId));
+  if (cabins.some((cb) => !plan.some((b) => b.cabinId === cb)) || locked.some((u) => !planIds.has(u.berthId))) {
+    throw new CapacityAbort("STATE_CONFLICT", { reason: "INTEGRITY" }, "BERTH_PLAN_MISMATCH");
+  }
+  const unitOfBerth = new Map(locked.map((u) => [u.berthId, u.id] as [string, string]));
+  for (const b of plan) {
+    if (!b.sellable || b.bedKind === "EXTRA") continue;
+    const u = unitOfBerth.get(b.berthId);
+    if (!u || !want.has(u)) throw new CapacityAbort("VALIDATION", { reason: "CABIN_WHOLE_ONLY" });
+  }
+  if (isPublic(c) && sharePolicy) await assertPublicShareInTx(tx, g, c, d, unitIds.length, sharePolicy, 0);
+  await holdBerthsSql(tx, g, d.id, unitIds, holdId);
+  const counters = await holdBerthCountersSql(tx, g, d.id, unitIds.length, c.clock);
+  const types = [...new Set(plan.filter((b) => cabins.includes(b.cabinId)).map((b) => b.cabinTypeId))].sort();
+  return { counters, cabinTypeId: types.length ? types.join(",") : null };
+}
+async function berthAudit(tx: Tx, g: Gate, c: Ctx, action: string, holdId: string, after: Record<string, unknown>, targetType = "TripHold"): Promise<void> {
+  if (c.actor.kind !== "STAFF" && c.actor.kind !== "SYSTEM") return;
+  await tx.auditLog.create({
+    data: {
+      tenantId: g.tenantId,
+      unitId: g.unitId,
+      actorType: c.actor.kind === "STAFF" ? "USER" : "SYSTEM",
+      actorId: c.actor.kind === "STAFF" ? c.actor.userId : null,
+      action,
+      targetType,
+      targetId: holdId,
+      after: after as Prisma.InputJsonValue,
+      ...(c.actor.kind === "SYSTEM" && c.actor.job === "trips.public.self" ? { actorId: c.actor.job, after: { ...after, by: "PUBLIC" } as Prisma.InputJsonValue } : {}), // m-1: เหมือน audit() ของเส้นลูกค้า W1.3
+    },
+  });
 }
 
 /** D.1(1) ถือที่สาธารณะ: held + n */
@@ -523,8 +703,10 @@ export type HoldRow = {
   bookingId: string | null;
   allotmentId: string | null;
   agentAccountId: string | null;
+  /** TRIPS L1.4a1a ▸ เตียงที่ hold ถือ (ว่าง = hold แบบนับที่นั่ง) ◂ */
+  unitIds: string[];
 };
-const HOLD_COLS = Prisma.raw(`"id", "departureId", "status", "purpose", "channel", "qtyPublic", "qtyAllot", "expiresAt", "requestHash", "capKeyHash", "bookingId", "allotmentId", "agentAccountId"`);
+const HOLD_COLS = Prisma.raw(`"id", "departureId", "status", "purpose", "channel", "qtyPublic", "qtyAllot", "expiresAt", "requestHash", "capKeyHash", "bookingId", "allotmentId", "agentAccountId", "unitIds"`);
 export async function readHold(db: Tx, g: Gate, id: string): Promise<HoldRow | null> {
   const rows = await db.$queryRaw<HoldRow[]>`SELECT ${HOLD_COLS} FROM "TripHold" WHERE "id" = ${id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}`;
   return rows[0] ?? null;
@@ -556,6 +738,8 @@ type NewHold = {
   basketId: string | null;
   /** A1.4a2: hold ของผู้กระทำ AGENT (qty = ส่วนสาธารณะ · I7) */
   agent?: { agentAccountId: string; allotmentId: string | null; qtyAllot: number };
+  /** TRIPS L1.4a1a ▸ เตียงที่ถือ (ทางเตียง) ◂ */
+  unitIds?: readonly string[];
 };
 /** INSERT hold (ชั้น 2a) · ชนคีย์กันซ้ำ ⇒ false (ผู้เรียกตัดสิน) */
 async function insertHoldRow(tx: Tx, g: Gate, h: NewHold): Promise<boolean> {
@@ -563,7 +747,7 @@ async function insertHoldRow(tx: Tx, g: Gate, h: NewHold): Promise<boolean> {
     INSERT INTO "TripHold" ("id", "tenantId", "unitId", "departureId", "basketId", "bookingId", "channel", "qtyPublic", "qtyAllot", "agentAccountId", "allotmentId", "unitIds", "purpose",
       "capKeyHash", "requestHash", "idempotencyKey", "status", "expiresAt", "createdAt", "updatedAt")
     VALUES (${h.id}, ${g.tenantId}, ${g.unitId}, ${h.departureId}, ${h.basketId}, ${h.bookingId}, ${h.channel}, ${h.qty}, ${h.agent?.qtyAllot ?? 0},
-      ${h.agent?.agentAccountId ?? null}, ${h.agent?.allotmentId ?? null}, ARRAY[]::text[], ${h.purpose},
+      ${h.agent?.agentAccountId ?? null}, ${h.agent?.allotmentId ?? null}, ${[...(h.unitIds ?? [])]}::text[], ${h.purpose},
       ${h.capKeyHash}, ${h.requestHash}, ${h.idempotencyKey}, 'ACTIVE', ${h.expiresAt.toISOString()}::timestamp, clock_timestamp(), clock_timestamp())
     ON CONFLICT ("tenantId", "idempotencyKey") DO NOTHING
     RETURNING "id"`;
@@ -733,6 +917,7 @@ export const holdInput = z.strictObject({
   capKey: CAP_KEY.optional(),
   bookingId: ID.optional(),
   basketId: ID.optional(),
+  unitIds: z.array(ID).min(1).max(QTY_MAX).optional(), // TRIPS L1.4a1a ▸ มี ⇒ ทางเตียง (เหมาเคบิน) · ไม่มี ⇒ ทางนับที่นั่งเดิมทุกบิต ◂
 });
 export type HoldInput = z.infer<typeof holdInput>;
 /** ข้อมูลแถว hold ที่ตรวจแล้ว (purpose ตามผู้กระทำ · capKey · คีย์กันซ้ำ · แฮชคำขอ · เวลาหมดจากค่าตั้งของรอบ — แหล่งเดียว M-3) */
@@ -743,6 +928,10 @@ export function holdShapeError(c: Ctx, v: HoldInput, opts: { trustRefs: boolean 
   const kind = c.actor.kind;
   if (kind === "AGENT") return sellFail("FORBIDDEN", { reason: "AGENCY_NOT_ENABLED" });
   if (!PURPOSES_BY_ACTOR[kind].includes(purpose)) return sellFail("VALIDATION", { fields: ["purpose"] });
+  if (v.unitIds) {
+    if (new Set(v.unitIds).size !== v.unitIds.length) return sellFail("VALIDATION", { reason: "BERTH_DUPLICATE_ID" });
+    if (v.qty !== v.unitIds.length) return sellFail("VALIDATION", { reason: "BERTH_QTY_MISMATCH" });
+  }
   if (kind === "PUBLIC") {
     if (!BASKET_CAP.test(v.capKey ?? "")) return sellFail("VALIDATION", { fields: ["capKey"] });
     // r2 ข้อ 9: bookingId/basketId จากผู้เรียกสาธารณะไม่เชื่อ (ตัวกวาดจะไปหมดอายุการจองที่อ้าง) · ตะกร้าของระบบ (T0.6) ส่งผ่าน insertHoldInTx (trustRefs)
@@ -765,7 +954,7 @@ export function planHold(g: Gate, c: Ctx, v: HoldInput, policy: DeparturePolicy,
     capKeyHash: holdCapKeyHash(capKey),
     counted: c.actor.kind === "PUBLIC",
     idemKey: storedIdemKey(g, c.actor, v.idempotencyKey, basketHash),
-    requestHash: holdRequestHash({ departureId: v.departureId, qty: v.qty, purpose, bookingId, basketId }),
+    requestHash: holdRequestHash({ departureId: v.departureId, qty: v.qty, purpose, bookingId, basketId, ...(v.unitIds ? { unitIds: [...v.unitIds].sort() } : {}) }), // L1.4a1a: unitIds เฉพาะเมื่อมี (MJ-3(6))
     expiresAt,
     bookingId,
     basketId,
@@ -773,8 +962,8 @@ export function planHold(g: Gate, c: Ctx, v: HoldInput, policy: DeparturePolicy,
 }
 export type PlaceHoldValue = { holdId: string; departureId: string; qty: number; purpose: string; status: string; expiresAt: string; publicLeft: number; duplicated: boolean };
 /** INSERT hold + event + audit (2a · 2h) — คีย์ชน ⇒ CapacityAbort IDEMPOTENCY_CONFLICT (details.holdId · sameRequest) ⇒ ผู้เรียก rollback ตัวนับเฟส 1 */
-async function writeHoldTx(tx: Tx, g: Gate, c: Ctx, departureId: string, qty: number, plan: HoldPlan): Promise<string> {
-  const holdId = newId("th_");
+async function writeHoldTx(tx: Tx, g: Gate, c: Ctx, departureId: string, qty: number, plan: HoldPlan, pre?: { holdId: string; unitIds: readonly string[]; cabinTypeId?: string | null }): Promise<string> {
+  const holdId = pre?.holdId ?? newId("th_"); // L1.4a1a: REHOLD ใช้ id ที่ holdBerthsForBasketInTx ผูกเตียงไว้แล้ว
   const ok = await insertHoldRow(tx, g, {
     id: holdId,
     departureId,
@@ -787,18 +976,21 @@ async function writeHoldTx(tx: Tx, g: Gate, c: Ctx, departureId: string, qty: nu
     expiresAt: plan.expiresAt,
     bookingId: plan.bookingId,
     basketId: plan.basketId,
+    ...(pre ? { unitIds: pre.unitIds } : {}),
   });
   if (!ok) {
     const h = await readHoldByKey(tx, g, plan.idemKey);
     throw new CapacityAbort("IDEMPOTENCY_CONFLICT", { holdId: h?.id ?? null, sameRequest: h?.requestHash === plan.requestHash });
   }
   await emit(tx, g, [holdEvt("trips.hold.created", { id: holdId, departureId, qty, channel: c.channel })]);
-  await audit(tx, g, c, "trips.hold.place", "TripHold", holdId, { departureId, qty, purpose: plan.purpose });
+  if (pre) await berthAudit(tx, g, c, "trips.hold.place", holdId, { departureId, qty, purpose: plan.purpose, unitIds: [...pre.unitIds], cabinTypeId: pre.cabinTypeId ?? null }); // m-2
+  else await audit(tx, g, c, "trips.hold.place", "TripHold", holdId, { departureId, qty, purpose: plan.purpose });
   return holdId;
 }
 
 /** placeHold ทั้งก้อนในธุรกรรมของตัวห่อ (capacity-service) — คืน dup เมื่อคำขอซ้อน */
 export async function placeHoldTx(tx: Tx, g: Gate, c: Ctx, v: HoldInput, policy: DeparturePolicy, holdCap: number, plan: HoldPlan): Promise<{ dup: HoldRow } | { value: PlaceHoldValue }> {
+  if (v.unitIds) return placeBerthHoldTx(tx, g, c, v, v.unitIds, policy, holdCap, plan); // TRIPS L1.4a1a ▸ ทางเตียง (ไม่ผ่าน phase1HoldInTx) ◂
   const r = await phase1HoldInTx(tx, g, c, {
     departureId: v.departureId,
     qty: v.qty,
@@ -814,11 +1006,64 @@ export async function placeHoldTx(tx: Tx, g: Gate, c: Ctx, v: HoldInput, policy:
 }
 
 /**
+ * TRIPS L1.4a1a ▸ ถือเตียง (§2.3 แถว "ถือเตียง"): 0 เพดาน → สินค้า SHARE → [นับเพดาน] → 1a (รอบ+ผัง) → blockOf → 1c ทุกเตียงของเคบิน →
+ * ตรวจ §2.1 → [ส่วนแบ่งสาธารณะ] → FREE→HELD → held + n → 2a INSERT hold (id สร้างก่อน · unitIds) → audit (unitIds · cabinTypeId) → event ◂
+ */
+async function placeBerthHoldTx(tx: Tx, g: Gate, c: Ctx, v: HoldInput, unitIds: readonly string[], policy: DeparturePolicy, holdCap: number, plan: HoldPlan): Promise<{ dup: HoldRow } | { value: PlaceHoldValue }> {
+  if (plan.counted) await lockCap(tx, plan.capKeyHash);
+  const dup0 = await readHoldByKey(tx, g, plan.idemKey);
+  if (dup0) return { dup: dup0 };
+  const d0 = await readDepartureTx(tx, g, v.departureId);
+  if (!d0) throw new CapacityAbort("NOT_FOUND");
+  await productGateInTx(tx, g, c, d0);
+  if (plan.counted) {
+    const n = await countCap(tx, g.tenantId, plan.capKeyHash, c.clock);
+    if (n.holds + 1 > holdCap) throw new CapacityAbort("HOLD_LIMIT", { limit: holdCap });
+  }
+  const d = await lockDepartureWithPlan(tx, g, v.departureId); // 1a
+  if (!d) throw new CapacityAbort("NOT_FOUND");
+  const dup1 = await readHoldByKey(tx, g, plan.idemKey);
+  if (dup1) return { dup: dup1 };
+  if (!d.deckPlanVersionId) throw new CapacityAbort("VALIDATION", { reason: "NOT_BERTH_MODE" });
+  const b = blockOf(d, policy, g.tz, c.channel, c.clock.now, false);
+  if (b) throw blockAbort(d, b);
+  const holdId = newId("th_");
+  const r = await holdBerthsCoreTx(tx, g, c, d, unitIds, holdId, policy);
+  const ids = [...unitIds];
+  const ok = await insertHoldRow(tx, g, {
+    id: holdId, departureId: d.id, channel: c.channel, qty: ids.length, purpose: plan.purpose, capKeyHash: plan.capKeyHash, requestHash: plan.requestHash,
+    idempotencyKey: plan.idemKey, expiresAt: plan.expiresAt, bookingId: plan.bookingId, basketId: plan.basketId, unitIds: ids,
+  });
+  if (!ok) {
+    const h = await readHoldByKey(tx, g, plan.idemKey);
+    throw new CapacityAbort("IDEMPOTENCY_CONFLICT", { holdId: h?.id ?? null, sameRequest: h?.requestHash === plan.requestHash });
+  }
+  await emit(tx, g, [holdEvt("trips.hold.created", { id: holdId, departureId: d.id, qty: ids.length, channel: c.channel })]);
+  await berthAudit(tx, g, c, "trips.hold.place", holdId, { departureId: d.id, qty: ids.length, purpose: plan.purpose, unitIds: ids, cabinTypeId: r.cabinTypeId });
+  return { value: { holdId, departureId: d.id, qty: ids.length, purpose: plan.purpose, status: "ACTIVE", expiresAt: plan.expiresAt.toISOString(), publicLeft: publicLeftOf(r.counters), duplicated: false } };
+}
+/**
+ * TRIPS L1.4a1a ▸ REHOLD ของตะกร้า (MJ-2 · booking.ts confirmTx): ถือ "ชุดเตียงเดิม" ใต้ 1a ที่ผู้เรียกถือแล้ว — ไม่ครบ ⇒ BERTH_TAKEN (ไม่เลือกเตียงใหม่)
+ * ไม่เขียน TripHold (ผู้เรียก INSERT ภายหลังด้วย holdId นี้ผ่าน insertHoldInTx + unitIds) · ไม่นับเพดาน/ส่วนแบ่ง (ชั้น 0 ของตะกร้า)
+ */
+export async function holdBerthsForBasketInTx(tx: unknown, ctx: unknown, input: { departureId: string; unitIds: readonly string[]; holdId: string }): Promise<SellResult<{ holdId: string; qty: number; cabinTypeId: string | null }>> {
+  const t = asTx(tx);
+  const pc = parseCtx(ctx);
+  if (!pc.ok) abortOf(pc);
+  const g = await gateOfTx(t, pc.c);
+  if (!g) throw new CapacityAbort("NOT_FOUND");
+  const d = await lockDepartureWithPlan(t, g, input.departureId); // 1a (ผู้เรียกถือแล้ว · ไม่รอ)
+  if (!d) throw new CapacityAbort("NOT_FOUND");
+  const r = await holdBerthsCoreTx(t, g, pc.c, d, input.unitIds, input.holdId, null);
+  return { ok: true, value: { holdId: input.holdId, qty: input.unitIds.length, cabinTypeId: r.cabinTypeId } };
+}
+
+/**
  * เฟส 2a ของตะกร้า (T0.6 finalizeInTx): INSERT แถว hold ของบรรทัดที่ reserveInTx ปรับตัวนับไว้แล้ว — ไม่แตะตัวนับ · ไม่นับเพดาน (ชั้น 0 ทำแล้ว)
  * 🔴 เรียกได้เฉพาะหลัง reserveInTx(HOLD) สำเร็จ สำหรับรอบและจำนวนเดียวกันในธุรกรรมเดียวกัน — ไม่งั้น held ≠ Σ hold ACTIVE
  * ต้องมี `policies` (loadCapacityPolicies ก่อน tx) · คีย์ชน ⇒ โยน IDEMPOTENCY_CONFLICT (details.sameRequest) ให้ผู้เรียก rollback แล้วอ่านผลเดิม
  */
-export async function insertHoldInTx(tx: unknown, ctx: unknown, input: unknown, policies: CapacityPolicies): Promise<SellResult<{ holdId: string; departureId: string; qty: number; purpose: string; expiresAt: string }>> {
+export async function insertHoldInTx(tx: unknown, ctx: unknown, input: unknown, policies: CapacityPolicies, pre?: { holdId: string; unitIds: readonly string[]; cabinTypeId?: string | null }): Promise<SellResult<{ holdId: string; departureId: string; qty: number; purpose: string; expiresAt: string }>> {
   const t = asTx(tx);
   const pc = parseCtx(ctx);
   if (!pc.ok) abortOf(pc);
@@ -829,7 +1074,7 @@ export async function insertHoldInTx(tx: unknown, ctx: unknown, input: unknown, 
   const policy = requirePolicy(policies, g, p.data.departureId);
   const plan = planHold(g, pc.c, p.data, policy, { trustRefs: true });
   if ("ok" in plan) abortOf(plan);
-  const holdId = await writeHoldTx(t, g, pc.c, p.data.departureId, p.data.qty, plan);
+  const holdId = await writeHoldTx(t, g, pc.c, p.data.departureId, p.data.qty, plan, pre);
   return { ok: true, value: { holdId, departureId: p.data.departureId, qty: p.data.qty, purpose: plan.purpose, expiresAt: plan.expiresAt.toISOString() } };
 }
 
@@ -1026,7 +1271,7 @@ const withOfferFailures = <T extends object>(v: T, c: Ctx): T & { offerFailures?
 
 // ═══════════════════════ แปลง (D.1(3) · M-3) ═══════════════════════
 export const holdRefInput = z.strictObject({ holdId: ID, capKey: CAP_KEY.optional() });
-export type ConvertValue = { holdId: string; departureId: string; qty: number; sold: number };
+export type ConvertValue = { holdId: string; departureId: string; qty: number; sold: number; unitIds?: string[] }; // L1.4a1a: unitIds เฉพาะ hold เตียง
 /** อ่าน hold ไม่ล็อก → 1a ล็อกรอบ → CAS hold ACTIVE → CONVERTED (expiresAt > now) → held − q, sold + q ด้วย q ของแถว → ข้อเสนอ ⇒ ACCEPTED */
 export async function convertCoreTx(tx: Tx, g: Gate, c: Ctx, holdId: string, capKey: string | undefined, forBookingId?: string, allowAllot = false): Promise<ConvertValue> {
   const h0 = await readHold(tx, g, holdId);
@@ -1036,27 +1281,38 @@ export async function convertCoreTx(tx: Tx, g: Gate, c: Ctx, holdId: string, cap
   if (h0.bookingId !== null && h0.bookingId !== forBookingId) throw new CapacityAbort("STATE_CONFLICT", { reason: "HOLD_HAS_BOOKING" });
   if (h0.qtyAllot > 0 && !allowAllot) throw new CapacityAbort("STATE_CONFLICT", { reason: "AGENCY_NOT_ENABLED" }); // A1.4a1: allowAllot = primitive ภายใน (ทางที่ส่งออกคงด่านจน A1.5 · MAJOR-4)
   if (h0.agentAccountId !== null && !allowAllot) throw new CapacityAbort("STATE_CONFLICT", { reason: "AGENCY_NOT_ENABLED" }); // A1.4a2 P1: hold เอเจนซี่ qtyAllot 0 ด้วย
+  // TRIPS L1.4a1a ▸ MJ-3 (ผู้คุมเลือก ก): hold เตียงยืนยันได้ผ่านการจองเท่านั้น — ไม่งั้นเตียง SOLD ไม่มีการจองและไม่มีทางคืน ◂
+  if (h0.unitIds.length && forBookingId === undefined) throw new CapacityAbort("STATE_CONFLICT", { reason: "BERTH_BOOKING_REQUIRED" });
   const d = await lockDeparture(tx, g, h0.departureId); // 1a
   if (!d) throw new CapacityAbort("HOLD_NOT_FOUND");
   if (h0.qtyAllot > 0) await lockAllotsOfHoldsTx(tx, g, [d.id], [h0.id]); // 1b
   const h1 = await readHold(tx, g, holdId);
   if (h1 && h1.bookingId !== null && h1.bookingId !== forBookingId) throw new CapacityAbort("STATE_CONFLICT", { reason: "HOLD_HAS_BOOKING" });
   if (d.status === "CANCELLED") throw new CapacityAbort("SLOT_CLOSED");
-  const cas = await tx.$queryRaw<{ qtyPublic: number; qtyAllot: number; purpose: string }[]>`
+  const berth = h0.unitIds.length ? await lockBerthsTx(tx, g, d.id, { holds: [h0.id] }) : null; // L1.4a1a 1c (หลัง 1a)
+  const cas = await tx.$queryRaw<{ qtyPublic: number; qtyAllot: number; purpose: string; unitIds: string[] }[]>`
     UPDATE "TripHold" SET "status" = 'CONVERTED', "updatedAt" = now()
     WHERE "id" = ${h0.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "departureId" = ${d.id} AND "status" = 'ACTIVE' AND "expiresAt" > ${c.clock.iso}::timestamp
-    RETURNING "qtyPublic", "qtyAllot", "purpose"`;
+    RETURNING "qtyPublic", "qtyAllot", "purpose", "unitIds"`;
   if (!cas.length) {
     const cur = await readHold(tx, g, h0.id);
     throw new CapacityAbort(!cur ? "HOLD_NOT_FOUND" : cur.status === "CONVERTED" ? "STATE_CONFLICT" : "HOLD_EXPIRED");
   }
   const h = expectRows(cas, "HOLD_EXPIRED");
   const q = h.qtyPublic + h.qtyAllot;
+  if (h.unitIds.length && !sameIds(h.unitIds, (berth ?? []).filter((u) => u.status === "HELD").map((u) => u.id))) {
+    throw new CapacityAbort("STATE_CONFLICT", { reason: "BERTH_HELD_MISMATCH" }, "BERTH_HELD_MISMATCH");
+  }
   const counters = await convertSeatsSql(tx, g, d.id, q, c.clock);
+  if (h.unitIds.length) {
+    await convertBerthsSql(tx, g, d.id, h0.id, h.unitIds.length); // L1.4a1a HELD → SOLD
+    if (forBookingId) await linkBerthItemsTx(tx, g, d.id, h0.id, forBookingId); // บรรทัดมีแล้ว ⇒ ผูก (ไม่มี ⇒ finalize ผูกหลัง insertItems)
+  }
   if (h.qtyAllot > 0 && h0.allotmentId) await convertAllotTx(tx, g, d.id, h0.allotmentId, h.qtyAllot); // (3e′)
   if (h.purpose === "WAITLIST_OFFER") await settleOfferRows(tx, g, [h0.id], "ACCEPTED");
-  await audit(tx, g, c, "trips.hold.convert", "TripHold", h0.id, { departureId: d.id, qty: q });
-  return { holdId: h0.id, departureId: d.id, qty: q, sold: counters.sold };
+  if (h.unitIds.length) await berthAudit(tx, g, c, "trips.hold.convert", h0.id, { departureId: d.id, qty: q, unitIds: h.unitIds });
+  else await audit(tx, g, c, "trips.hold.convert", "TripHold", h0.id, { departureId: d.id, qty: q });
+  return { holdId: h0.id, departureId: d.id, qty: q, sold: counters.sold, ...(h.unitIds.length ? { unitIds: h.unitIds } : {}) };
 }
 /**
  * แปลงในธุรกรรมของผู้เรียก (T0.6 confirm) — ไม่ใช้ค่าตั้ง · ปฏิเสธ ⇒ โยน CapacityAbort
@@ -1090,18 +1346,21 @@ export type ReleaseValue = { holdId: string; status: "RELEASED"; duplicated: boo
 export const releaseInput = z.strictObject({ holdId: ID, reason: z.string().trim().min(1).max(200), capKey: CAP_KEY.optional() });
 
 /** ปล่อย hold ที่ CAS ได้ใต้ล็อกรอบ (ผู้เรียกล็อกรอบแล้ว) — คืนตัวนับ · ข้อเสนอที่ถืออยู่ ⇒ แถวรายการรอ (offerTo) · คืนแถวรอบล่าสุด */
-export async function releaseLockedHold(tx: Tx, g: Gate, c: Ctx, d: DepRow, holdId: string, reason: string, offerTo: "CANCELLED" | "DECLINED", requestTo: "CANCELLED" | "REJECTED" = "CANCELLED"): Promise<{ dep: DepRow; released: boolean; current: string | null }> {
+export async function releaseLockedHold(tx: Tx, g: Gate, c: Ctx, d: DepRow, holdId: string, reason: string, offerTo: "CANCELLED" | "DECLINED", requestTo: "CANCELLED" | "REJECTED" = "CANCELLED", berthUnitIds?: readonly string[]): Promise<{ dep: DepRow; released: boolean; current: string | null }> {
   const allots = await lockAllotsOfHoldsTx(tx, g, [d.id], [holdId]); // TRIPS A1.4a1 ▸ 1b ของ hold โควตา ก่อน CAS (§4.1) ◂
-  const cas = await tx.$queryRaw<{ qtyPublic: number; qtyAllot: number; purpose: string; allotmentId: string | null }[]>`
+  if (berthUnitIds?.length) await lockBerthsTx(tx, g, d.id, { holds: [holdId] }); // L1.4a1a 1c (หลัง 1a ของผู้เรียก)
+  const cas = await tx.$queryRaw<{ qtyPublic: number; qtyAllot: number; purpose: string; allotmentId: string | null; unitIds: string[] }[]>`
     UPDATE "TripHold" SET "status" = 'RELEASED', "releasedReason" = ${reason}, "updatedAt" = now()
     WHERE "id" = ${holdId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "departureId" = ${d.id} AND "status" = 'ACTIVE'
-    RETURNING "qtyPublic", "qtyAllot", "purpose", "allotmentId"`;
+    RETURNING "qtyPublic", "qtyAllot", "purpose", "allotmentId", "unitIds"`;
   if (!cas.length) {
     const cur = await readHold(tx, g, holdId);
     return { dep: d, released: false, current: cur?.status ?? null };
   }
   const h = expectRows(cas, "HOLD_EXPIRED");
+  if (h.unitIds.length && !berthUnitIds?.length) throw new CapacityAbort("STATE_CONFLICT", { reason: "BERTH_HELD_MISMATCH" }, "BERTH_HELD_MISMATCH"); // ผู้เรียกที่ไม่รู้เตียง (quota.ts) ไปไม่ถึงใน a1a
   const counters = await releaseHeldSeatsTx(tx, g, d.id, [h], allots, c.clock); // D.1(4) สองสาขาตาม releasedAt
+  if (h.unitIds.length) await releaseBerthsSql(tx, g, d.id, [holdId], h.unitIds.length); // L1.4a1a HELD → FREE (B-1)
   if (h.purpose === "WAITLIST_OFFER") await settleOfferRows(tx, g, [holdId], offerTo);
   if (h.purpose === "AGENT_REQUEST") await settleRequestsTx(tx, g, [holdId], requestTo); // 2a′ (Q-3 · I9 · ปฏิเสธ = REJECTED a2)
   return { dep: withCounters(d, counters), released: true, current: "RELEASED" };
@@ -1121,7 +1380,7 @@ export async function releaseCoreTx(tx: Tx, g: Gate, c: Ctx, v: z.infer<typeof r
   if (!d) throw new CapacityAbort("HOLD_NOT_FOUND");
   const h1 = await readHold(tx, g, v.holdId); // T0.6 R9 ▸ อ่านซ้ำใต้ล็อกรอบ (การผูกการจองทำใต้ล็อกรอบเดียวกัน) ◂
   if (h1 && h1.bookingId !== null && h1.bookingId !== forBookingId) throw new CapacityAbort("STATE_CONFLICT", { reason: "HOLD_HAS_BOOKING" });
-  const r = await releaseLockedHold(tx, g, c, d, v.holdId, v.reason, "CANCELLED"); // 2a (+2a′)
+  const r = await releaseLockedHold(tx, g, c, d, v.holdId, v.reason, "CANCELLED", "CANCELLED", h0.unitIds); // 2a (+2a′) · L1.4a1a เตียงของ hold
   if (!r.released) {
     if (r.current === "RELEASED") return { holdId: v.holdId, status: "RELEASED", duplicated: true };
     throw new CapacityAbort(r.current === "CONVERTED" ? "STATE_CONFLICT" : r.current === null ? "HOLD_NOT_FOUND" : "HOLD_EXPIRED");
@@ -1181,15 +1440,41 @@ export async function extendCoreTx(tx: Tx, g: Gate, c: Ctx, holdId: string, capK
 // ═══════════════════════ คืน · ย้าย (ใบสั่ง §3.4) ═══════════════════════
 export type CountersValue = { departureId: string; capacity: number; sold: number; held: number; reserved: number; status: string; offerFailures?: OfferFailure[] };
 const cv = (id: string, k: Counters): CountersValue => ({ departureId: id, capacity: k.capacity, sold: k.sold, held: k.held, reserved: k.reserved, status: k.status });
-export const returnInput = z.strictObject({ departureId: ID, qty: QTY, toReserved: z.boolean().optional() });
+export const returnInput = z.strictObject({ departureId: ID, qty: QTY, toReserved: z.boolean().optional() }); // คืนมือของพนักงาน (capacity-service) — ไม่รับ bookingId (L1.4a1a MJ-2)
+/** TRIPS L1.4a1a ▸ MJ-2: สคีมาของ returnSoldInTx เท่านั้น (ผู้เรียกในโมดูลที่ CAS การจองเป็นยกเลิกแล้ว: refund · cancel-departure · agency-cancel) · bookingId = ทางเตียง (n จากเตียง SOLD) ◂ */
+const returnInTxInput = z.strictObject({ departureId: ID, qty: QTY, toReserved: z.boolean().optional(), bookingId: ID.optional() });
 
-export async function returnCoreTx(tx: Tx, g: Gate, c: Ctx, v: z.infer<typeof returnInput>, policies: CapacityPolicies | undefined): Promise<CountersValue> {
+export async function returnCoreTx(tx: Tx, g: Gate, c: Ctx, v: z.infer<typeof returnInTxInput>, policies: CapacityPolicies | undefined): Promise<CountersValue> {
   const pol = v.toReserved ? null : departurePolicyOf(policies, g, v.departureId);
   const d = await lockDeparture(tx, g, v.departureId);
   if (!d) throw new CapacityAbort("NOT_FOUND");
-  const k = v.toReserved ? await returnSoldToReservedSql(tx, g, d.id, v.qty, c.clock) : await returnSoldSql(tx, g, d.id, v.qty, c.clock);
+  let k: Counters;
+  if (v.toReserved) k = await returnSoldToReservedSeatSql(tx, g, d.id, v.qty, c.clock); // L1.4a1a MJ-1: รอบเตียง ⇒ VALIDATION (ด่านในคำสั่ง · ทัวร์ไม่มีคำสั่งเพิ่ม)
+  else {
+    try {
+      k = await returnSoldSeatSql(tx, g, d.id, v.qty, c.clock);
+    } catch (e) {
+      if (!isBerthAbort(e)) throw e;
+      return returnBerthsCoreTx(tx, g, c, d, v.bookingId, pol); // TRIPS L1.4a1a ▸ รอบเตียง: n = เตียง SOLD ของการจอง (B-3) ◂
+    }
+  }
   const o = await offerNextInTx(tx, g, withCounters(d, k), pol, c.clock, c.offerFailures);
   await audit(tx, g, c, "trips.seat.return", "TripDeparture", d.id, { qty: v.qty, toReserved: v.toReserved === true });
+  return cv(d.id, o.dep);
+}
+/** TRIPS L1.4a1a ▸ คืนหลังขายบนรอบเตียง (ใต้ 1a ของ returnCoreTx): 1c เตียงของ hold CONVERTED ของการจอง → n = count(SOLD) → sold − n → SOLD→FREE ◂ */
+async function returnBerthsCoreTx(tx: Tx, g: Gate, c: Ctx, d: DepRow, bookingId: string | undefined, pol: DeparturePolicy | null): Promise<CountersValue> {
+  if (!bookingId) throw new CapacityAbort("STATE_CONFLICT", { reason: "BERTH_BOOKING_REQUIRED" });
+  const holds = await tx.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "TripHold" WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "departureId" = ${d.id} AND "bookingId" = ${bookingId} AND "status" = 'CONVERTED'
+    ORDER BY "id"`;
+  const sold = (await lockBerthsTx(tx, g, d.id, { holds: holds.map((h) => h.id) })).filter((u) => u.status === "SOLD"); // 1c
+  if (!sold.length) throw new CapacityAbort("STATE_CONFLICT", { reason: "BERTH_NONE_SOLD" });
+  const ids = sold.map((u) => u.id);
+  const k = await returnSoldSql(tx, g, d.id, ids.length, c.clock);
+  await returnBerthsSql(tx, g, d.id, ids);
+  const o = await offerNextInTx(tx, g, withCounters(d, k), pol, c.clock, c.offerFailures);
+  await berthAudit(tx, g, c, "trips.seat.return", d.id, { qty: ids.length, toReserved: false, bookingId, n: ids.length, unitIds: ids }, "TripDeparture");
   return cv(d.id, o.dep);
 }
 /** คืนที่ขายแล้วในธุรกรรมของผู้เรียก (T0.6/T0.7 ยกเลิก · A1.4 ส่ง toReserved) · `policies` ไม่บังคับ: ใช้เสนอรายการรอ (ไม่มี ⇒ ไม่เสนอ) */
@@ -1199,7 +1484,7 @@ export async function returnSoldInTx(tx: unknown, ctx: unknown, input: unknown, 
   if (!pc.ok) abortOf(pc);
   const so = staffOnly(pc.c);
   if (so) abortOf(so);
-  const p = returnInput.safeParse(input);
+  const p = returnInTxInput.safeParse(input);
   if (!p.success) abortOf(invalidInput(p.error));
   const g = await gateOfTx(t, pc.c);
   if (!g) throw new CapacityAbort("NOT_FOUND");
@@ -1229,7 +1514,7 @@ export async function moveCoreTx(tx: Tx, g: Gate, c: Ctx, v: z.infer<typeof move
   if (!from || !to) throw new CapacityAbort("NOT_FOUND");
   const b = blockOf(to, polTo, g.tz, c.channel, c.clock.now, false);
   if (b) throw blockAbort(to, b);
-  const kFrom = await returnSoldSql(tx, g, from.id, v.qty, c.clock);
+  const kFrom = await returnSoldSeatSql(tx, g, from.id, v.qty, c.clock); // L1.4a1a m-4: ต้นทางเป็นรอบเตียง ⇒ SLOT_CLOSED BERTH_MODE
   const kTo = await moveInSql(tx, g, to.id, v.qty, c.clock);
   const o = await offerNextInTx(tx, g, withCounters(from, kFrom), polFrom, c.clock, c.offerFailures);
   await audit(tx, g, c, "trips.seat.move", "TripDeparture", from.id, { toDepartureId: to.id, qty: v.qty });
@@ -1408,7 +1693,7 @@ export async function rekeyHoldsToContactInTx(tx: unknown, ctx: unknown, input: 
 }
 
 // ═══════════════════════ ตัวกวาด (CC §D.4 · ตัวห่อใน capacity-service · งานใน jobs.ts) ═══════════════════════
-type ExpiredHold = { id: string; departureId: string; qtyPublic: number; qtyAllot: number; bookingId: string | null; channel: string; purpose: string; allotmentId: string | null; agentAccountId: string | null };
+type ExpiredHold = { id: string; departureId: string; qtyPublic: number; qtyAllot: number; bookingId: string | null; channel: string; purpose: string; allotmentId: string | null; agentAccountId: string | null; unitIds: string[] };
 export type SweepGroup = { departureId: string; holdIds: readonly string[] };
 /**
  * หลายรอบของหน่วยเดียวในธุรกรรมเดียว (r2 ข้อ 12 · throughput): 1a ล็อกทุกรอบเรียง id (คำสั่งเดียว) → 2a CAS hold ที่ครบกำหนดจริงทั้งหมด
@@ -1419,19 +1704,24 @@ export type SweepGroup = { departureId: string; holdIds: readonly string[] };
 export async function sweepDeparturesTx(tx: Tx, g: Gate, groups: readonly SweepGroup[], policies: CapacityPolicies | undefined, clock: Clock): Promise<{ expired: number; offered: number; departures: number; missing: string[]; offerFailures: OfferFailure[] }> {
   const offerFailures: OfferFailure[] = [];
   const depIds = [...new Set(groups.map((x) => x.departureId))].sort();
-  const locked = await tx.$queryRaw<DepRow[]>`
-    SELECT ${DEP_COLS}
+  const locked = await tx.$queryRaw<BerthDepRow[]>`
+    SELECT ${DEP_COLS}, d."deckPlanVersionId"
     FROM "TripDeparture" d WHERE d."id" = ANY(${depIds}::text[]) AND d."tenantId" = ${g.tenantId} AND d."unitId" = ${g.unitId} ORDER BY d."id" FOR UPDATE`;
-  const byId = new Map(locked.map((d) => [d.id, d]));
+  const byId = new Map<string, DepRow>(locked.map((d) => [d.id, d]));
+  const berthDeps = new Set(locked.filter((d) => d.deckPlanVersionId).map((d) => d.id)); // L1.4a1a รอบเตียงในชุด
   const missing = depIds.filter((id) => !byId.has(id));
   const ids = [...new Set(groups.filter((x) => byId.has(x.departureId)).flatMap((x) => x.holdIds))].sort();
   if (!ids.length) return { expired: 0, offered: 0, departures: 0, missing, offerFailures };
   const allots = await lockAllotsOfHoldsTx(tx, g, [...byId.keys()], ids); // TRIPS A1.4a1 ▸ 1b โควตาที่ hold ในชุดอ้าง เรียง id (§4.1) ◂
+  for (const id of [...berthDeps].sort()) {
+    const hs = [...new Set(groups.filter((x) => x.departureId === id).flatMap((x) => x.holdIds))].sort();
+    if (hs.length) await lockBerthsTx(tx, g, id, { holds: hs }); // L1.4a1a 1c ก่อน CAS
+  }
   const cas = await tx.$queryRaw<ExpiredHold[]>`
     UPDATE "TripHold" SET "status" = 'EXPIRED', "updatedAt" = now()
     WHERE "id" = ANY(${ids}::text[]) AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "departureId" = ANY(${[...byId.keys()]}::text[])
       AND "status" = 'ACTIVE' AND "expiresAt" <= ${clock.iso}::timestamp
-    RETURNING "id", "departureId", "qtyPublic", "qtyAllot", "bookingId", "channel", "purpose", "allotmentId", "agentAccountId"`;
+    RETURNING "id", "departureId", "qtyPublic", "qtyAllot", "bookingId", "channel", "purpose", "allotmentId", "agentAccountId", "unitIds"`;
   if (!cas.length) return { expired: 0, offered: 0, departures: 0, missing, offerFailures };
   const totals = new Map<string, number>();
   for (const h of cas) totals.set(h.departureId, (totals.get(h.departureId) ?? 0) + h.qtyPublic + h.qtyAllot);
@@ -1440,6 +1730,11 @@ export async function sweepDeparturesTx(tx: Tx, g: Gate, groups: readonly SweepG
     const d = byId.get(id);
     if (!d) continue;
     after.set(id, withCounters(d, await releaseHeldSeatsTx(tx, g, id, cas.filter((h) => h.departureId === id), allots, clock)));
+    const bh = cas.filter((h) => h.departureId === id && h.unitIds.length);
+    if (bh.length) {
+      if (!berthDeps.has(id)) throw new CapacityAbort("STATE_CONFLICT", { reason: "BERTH_HELD_MISMATCH" }, "BERTH_HELD_MISMATCH");
+      await releaseBerthsSql(tx, g, id, bh.map((h) => h.id), bh.reduce((n, h) => n + h.unitIds.length, 0)); // L1.4a1a HELD → FREE (B-1)
+    }
   }
   await settleOfferRows(tx, g, cas.filter((h) => h.purpose === "WAITLIST_OFFER").map((h) => h.id), "EXPIRED");
   await settleRequestsTx(tx, g, cas.filter((h) => h.purpose === "AGENT_REQUEST").map((h) => h.id), "EXPIRED"); // 2a′ (Q-3)

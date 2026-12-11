@@ -2058,6 +2058,9 @@ export type AgentPaxFull = {
   finSize: string | null;
   certLevel: string | null;
   diveCount: number | null;
+  /** A2.2b D5: เฉพาะมุมมอง FULL */
+  birthPlace: string | null;
+  lastDiveAt: string | null;
   isMinor: boolean;
   formStatus: string;
   missing: PaxFieldKey[];
@@ -2110,7 +2113,19 @@ function agentOwnsRow(r: AgentProvRow, agentAccountId: string, docCount: number)
 const agentEditableOf = (owned: boolean, closed: boolean): AgentPaxEditable => (closed ? "NONE" : owned ? "ALL" : "PICKUP_ONLY");
 
 /** รายชื่อผู้เดินทางของการจองเอเจนซี่ (อ่านอย่างเดียว · ไม่สร้างช่อง · ช่องที่ยังไม่มี = slotsMissing) */
-export async function agentPassengersOf(q: AgentPaxQuery): Promise<SellResult<{ passengers: AgentPax[]; slotsMissing: number }>> {
+/** A2.2b D5: สเปกช่องที่เอเจนซี่กรอกได้ — ไม่มีช่อง OFF · ไม่มีช่องสุขภาพ (allergies) */
+export type AgentPaxFieldSpec = Partial<Record<PaxFieldKey, "OPTIONAL" | "REQUIRED">>;
+const AGENT_NO_FIELD: ReadonlySet<PaxFieldKey> = new Set<PaxFieldKey>(["allergies"]);
+function agentFieldSpecOf(spec: FormSpec): AgentPaxFieldSpec {
+  const out: AgentPaxFieldSpec = {};
+  for (const k of PAX_FIELD_KEYS) {
+    const r = spec.fields[k];
+    if (r === "OFF" || AGENT_NO_FIELD.has(k)) continue;
+    out[k] = r;
+  }
+  return out;
+}
+export async function agentPassengersOf(q: AgentPaxQuery): Promise<SellResult<{ passengers: AgentPax[]; slotsMissing: number; fields: AgentPaxFieldSpec }>> {
   return safely("agentPassengersOf", q, async () => {
     if (!okAgentQuery(q)) return fail("VALIDATION", { fields: ["query"] });
     const db = ro(q.tenantId);
@@ -2151,6 +2166,8 @@ export async function agentPassengersOf(q: AgentPaxQuery): Promise<SellResult<{ 
         finSize: v.finSize,
         certLevel: v.certLevel,
         diveCount: v.diveCount,
+        birthPlace: v.birthPlace,
+        lastDiveAt: v.lastDiveAt,
         isMinor: r.isMinor,
         formStatus: r.formStatus,
         missing,
@@ -2160,7 +2177,7 @@ export async function agentPassengersOf(q: AgentPaxQuery): Promise<SellResult<{ 
         documents: docs.filter((d) => d.passengerId === r.id && d.kind !== "MEDICAL").map((d) => ({ kind: d.kind, uploadedAt: iso(new Date(d.createdAt)), deleted: d.deletedAt !== null })),
       };
     });
-    return { ok: true, value: { passengers, slotsMissing: Math.max(0, b.seats - rows.length) } };
+    return { ok: true, value: { passengers, slotsMissing: Math.max(0, b.seats - rows.length), fields: agentFieldSpecOf(cfg.spec) } };
   });
 }
 

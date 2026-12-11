@@ -734,7 +734,7 @@ export type ExecuteValue = { requestId: string; status: "DONE"; bookingId: strin
 async function returnSeatsForRefundInTx(tx: Tx, c: Ctx, b: MoneyBooking, policies: CapacityPolicies | undefined): Promise<number> {
   const seats = seatsOfSnapshot(b.policySnapshot as SnapshotShape);
   if (seats <= 0) return 0;
-  const rr = await returnSoldInTx(tx, moneySellCtx(c), { departureId: b.departureId, qty: seats }, policies);
+  const rr = await returnSoldInTx(tx, moneySellCtx(c), { departureId: b.departureId, qty: seats, bookingId: b.id }, policies); // L1.4a1a ▸ รอบเตียงคืนตามเตียง SOLD ของการจอง (B-3) ◂
   if (!rr.ok) throw new BookingAbort(rr.code, rr.details);
   return seats;
 }

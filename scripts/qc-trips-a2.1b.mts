@@ -373,7 +373,9 @@ async function main() {
     });
     await st("C-5", "[code] มือถือใช้นิ้วโป้ง: แถบล่าง 4 ปุ่ม (สรุป · จอง · การจอง[ปิด] · บัญชี → /agent/me) ยึดขอบล่าง · ปุ่มหลักของฟอร์มจองอยู่ในแถบล่าง .bb · เป้ากด ≥ 44 px (ตัวนับ/ปุ่มย้อนกลับ/แถบล่าง)", () => {
       const nav = strip(read(`${APP}/_ui/portal-nav.tsx`));
-      ok((nav.match(/<li>/g) ?? []).length === 4 && /href="\/agent\/me"/.test(nav) && /className="dis" aria-disabled="true"/.test(nav), "แถบล่าง");
+      // ORACLE-EDIT A2.2b (มติ Q2 · แท็บการจองเปิดแล้ว): เมื่อมีจอการจองของ A2.2 b ⇒ แท็บ "การจอง" ต้องเป็นลิงก์ /bookings (ไม่ใช่ปุ่มปิด) · ก่อนนั้นคงตรึงเดิม
+      const a22b = existsSync(join(ROOT, `${APP}/[shop]/bookings/[code]/page.tsx`));
+      ok((nav.match(/<li>/g) ?? []).length === 4 && /href="\/agent\/me"/.test(nav) && (a22b ? /href=\{`\/agent\/\$\{p\.shop\}\/bookings`\}/.test(nav) && !/aria-disabled="true"/.test(nav) : /className="dis" aria-disabled="true"/.test(nav)), "แถบล่าง");
       ok(/className="bb"/.test(read(`${APP}/_ui/portal-book.tsx`)), "ปุ่มหลักไม่อยู่ล่าง");
       const css = read("src/components/agent/agent.css");
       ok(/\.agp \.tabs \{ position: fixed;[^}]*bottom: 0/.test(css) && /\.agp \.bb \{ position: fixed;[^}]*bottom: 0/.test(css), "ไม่ยึดขอบล่าง");
@@ -686,6 +688,28 @@ async function main() {
       const okd = await p.evaluate(`!!document.querySelector(".stbox h1")`);
       if (!okd) throw new AssertFail(`จอแสดงผลล้ม: ${String(await p.evaluate(`[...document.querySelectorAll(".note.dg, section.chg, .errl")].map((e) => e.textContent).join(" | ")`)).slice(0, 200)}`);
     };
+    // ORACLE-EDIT A2.2b (มติ Q2): จองสำเร็จแบบไม่มีคำเตือน/ไม่ซ้ำ ⇒ หน้าผลพาไป /bookings/<รหัส> (router.replace) · มีคำเตือนหรือซ้ำ ⇒ คงหน้าผล
+    //   waitBooked รอปลายทางใดก็ได้โดยไม่พึ่งจังหวะจับหน้าผล · คืนรหัส + ทางที่ไป · ผลล้ม ⇒ โยนแบบ waitDone
+    const A22B = existsSync(join(ROOT, `${APP}/[shop]/bookings/[code]/page.tsx`));
+    const waitBooked = async (p: PPage): Promise<{ code: string; via: "detail" | "result" }> => {
+      for (let i = 0; i < 400; i++) {
+        const path = String(await p.evaluate("location.pathname"));
+        const m = /\/bookings\/([^/?#]+)$/.exec(path);
+        if (m) {
+          const code = decodeURIComponent(m[1]);
+          for (let j = 0; j < 100 && !String(await p.evaluate("document.body.innerText")).includes(code); j++) await p.waitForTimeout(200);
+          return { code, via: "detail" };
+        }
+        if (await p.evaluate(`!!document.querySelector(".stbox h1")`)) {
+          const code = String(await p.evaluate(`[...document.querySelectorAll(".ln")].find((e) => e.querySelector(".k")?.textContent.trim() === "รหัสการจอง")?.querySelector(".v")?.textContent.trim() ?? ""`));
+          return { code, via: "result" };
+        }
+        await p.waitForTimeout(150); // กล่องราคาเปลี่ยนรอบก่อนอาจค้างระหว่างรอ ⇒ ไม่ตัดสินผลล้มกลางทาง
+      }
+      throw new AssertFail(`รอผลการจองเกิน 60 วินาที (ไม่ไปรายละเอียด/ไม่มีหน้าผล): ${String(await p.evaluate(`[...document.querySelectorAll(".note.dg, section.chg, .errl")].map((e) => e.textContent).join(" | ")`)).slice(0, 200)}`);
+    };
+    /** ยอดเงินบนจอปัจจุบัน (หน้าผลหรือรายละเอียด) ตรงจำนวนสตางค์ (มี/ไม่มีทศนิยม) */
+    const shownMoney = async (p: PPage, satang: unknown) => { const tx = String(await p.evaluate("document.body.innerText")); return tx.includes(money2(satang)) || tx.includes(formatBaht(num(satang))); };
 
     await st("W-1", "[browser] จองครบวงบนจอ: เลือกผู้ใหญ่ 2 + เด็ก 1 (ประเภทจากบริการ) → ใบสรุปราคาบนจอ (เก็บลูกค้า/ส่งร้าน/ฉันได้/หลังจองเหลือ) = portalQuote → กรอกชื่อ → ดับเบิลคลิกยืนยัน ⇒ จองสำเร็จ 1 รายการ · ส่งร้าน = TripBooking.netToShop = Σ สมุด · ย้อนกลับ-ไปหน้าเดิมแล้วกดใหม่ ⇒ ผลเดิม ไม่จองซ้ำ", async () => {
       const f = need();
@@ -706,16 +730,17 @@ async function main() {
           [money2(n.collectFromCustomerSatang), money2(n.remitToShopSatang), money2(n.agentEarnsSatang), money2(n.creditLeftAfterSatang)], "ตัวเลขบนจอ = portalQuote");
         await p.locator(".fld2 input").first().fill("Jonas Weber");
         const before = await countB();
+        const formUrl = String(await p.evaluate("location.href")); // ORACLE-EDIT A2.2b: ฟอร์มเดิม (คีย์ ?k= เดิม) สำหรับส่งซ้ำ
         await p.locator(".bb .inbtn").first().dblclick();
-        await waitDone(p);
-        const code = String(await p.evaluate(`[...document.querySelectorAll(".ln")].find((e) => e.querySelector(".k")?.textContent.trim() === "รหัสการจอง")?.querySelector(".v")?.textContent.trim() ?? ""`));
-        ok(/จองสำเร็จ/.test(String(await p.evaluate("document.querySelector('.stbox h1').textContent"))) && code, `ผล ${code}`);
+        const r1 = await waitBooked(p); const code = r1.code;
+        // ดับเบิลคลิก: คำขอที่สองได้ "ผลเดิม" ⇒ คงหน้าผลได้ (มติ: ซ้ำ ⇒ คงหน้าผล) — ปลายทางไหนก็ได้ แต่ต้องเป็นการจองเดียว (ตรวจล่าง)
+        ok(code, `ผล ${fmt(r1)}`);
         const row = (await q<Rec>(`SELECT id, "netToShopSatang" FROM "TripBooking" WHERE code = $1 AND "tenantId" = $2`, [code, f.tA]))[0];
         const led = num((await q<{ s: number }>(`SELECT COALESCE(sum("amountSatang"),0)::bigint AS s FROM "AgentLedgerEntry" WHERE "bookingId" = $1`, [row?.id]))[0]?.s);
-        eq([num(row?.netToShopSatang), led, await lineVal(p, "ส่งร้าน")], [num(n.remitToShopSatang), num(n.remitToShopSatang), money2(n.remitToShopSatang)], "ส่งร้าน = ฐาน = สมุด = จอ");
+        eq([num(row?.netToShopSatang), led, await shownMoney(p, n.remitToShopSatang)], [num(n.remitToShopSatang), num(n.remitToShopSatang), true], "ส่งร้าน = ฐาน = สมุด = จอ");
         eq(await countB(), before + 1, "ดับเบิลคลิกจองซ้ำ");
-        // ย้อนกลับแล้วกลับมาฟอร์มเดิม (router คืนหน้าเดิม = คีย์ฟอร์มเดิม) แล้วกดยืนยันอีกครั้งด้วยข้อมูลเดิม
-        await p.goBack({ waitUntil: "networkidle" }); await p.goForward({ waitUntil: "networkidle" });
+        // ORACLE-EDIT A2.2b: หน้าผลถูกแทนด้วยรายละเอียด (router.replace) ⇒ ย้อนกลับไปไม่ถึงฟอร์มเดิม · เปิดฟอร์มเดิมด้วย URL ที่มีคีย์เดิม แล้วส่งข้อมูลเดิมซ้ำ ⇒ ต้องได้ผลเดิม ไม่จองซ้ำ
+        await p.goto(formUrl, { waitUntil: "networkidle" });
         await p.waitForSelector(".ln.tt", { timeout: 30_000 });
         await p.evaluate(`document.querySelectorAll(".stp")[0].querySelectorAll(".cnt button")[1].click()`);
         await p.waitForTimeout(150);
@@ -723,9 +748,9 @@ async function main() {
         await waitRemit(p, money2(n.remitToShopSatang));
         await p.locator(".fld2 input").first().fill("Jonas Weber");
         await p.locator(".bb .inbtn").first().click();
-        await waitDone(p);
+        const r2 = await waitBooked(p);
         const again = String(await p.evaluate("document.querySelector('.agp').textContent"));
-        ok(again.includes(code) && /ไม่ได้จองซ้ำ/.test(again), `กดใหม่หลังย้อนกลับต้องได้ผลเดิม: ${again.slice(0, 200)}`);
+        ok(r2.via === "result" && r2.code === code && again.includes(code) && /ไม่ได้จองซ้ำ/.test(again), `ส่งซ้ำด้วยคีย์เดิมต้องได้ผลเดิม (คงหน้าผล): ${fmt(r2)} ${again.slice(0, 200)}`);
         eq(await countB(), before + 1, "ย้อนกลับแล้วจองซ้ำ");
       } finally { await p.close(); }
     });
@@ -748,8 +773,9 @@ async function main() {
         await waitRemit(p, money2(nn.remitToShopSatang));
         eq(String(await p.evaluate(`document.querySelector(".bb .inbtn").textContent.trim()`)), "ยืนยันด้วยราคาใหม่", "ปุ่ม");
         await p.locator(".bb .inbtn").first().click();
-        await p.waitForSelector(".stbox h1", { timeout: 60_000 });
-        eq(await lineVal(p, "ส่งร้าน"), money2(nn.remitToShopSatang), "ยอดส่งร้านของผล = ราคาใหม่");
+        const rb = await waitBooked(p); // ORACLE-EDIT A2.2b: ไปหน้ารายละเอียด (หรือคงหน้าผลถ้ามีคำเตือน)
+        const row = (await q<Rec>(`SELECT "netToShopSatang" FROM "TripBooking" WHERE code = $1 AND "tenantId" = $2`, [rb.code, f.tA]))[0];
+        eq([await shownMoney(p, nn.remitToShopSatang), num(row?.netToShopSatang)], [true, num(nn.remitToShopSatang)], "ยอดส่งร้าน (จอ · ฐาน) = ราคาใหม่");
         eq(await countB(), before + 1, "การจองเดียว");
       } finally { await p.close(); }
     });
@@ -837,8 +863,10 @@ async function main() {
         await waitRemit(p, money2(q2.remitToShopSatang));
         await p.waitForSelector("section.chg", { timeout: 60_000 });
         await clickBtn(p, "ยืนยันด้วยราคาใหม่");
-        await p.waitForSelector(".stbox h1", { timeout: 60_000 }); // กล่องราคาเปลี่ยนรอบก่อนยังอยู่ระหว่างรอ ⇒ รอหน้าผลโดยตรง
-        const code = String(await p.evaluate(`[...document.querySelectorAll(".ln")].find((e) => e.querySelector(".k")?.textContent.trim() === "รหัสการจอง")?.querySelector(".v")?.textContent.trim() ?? ""`));
+        // ORACLE-EDIT A2.2b: รอปลายทาง (รายละเอียด/หน้าผล) แทนการรอ .stbox — กล่องราคาเปลี่ยนรอบก่อนอาจยังค้างระหว่างรอ จึงไม่ใช้ waitDone
+        let code = "";
+        for (let i = 0; i < 400 && !code; i++) { const m = /\/bookings\/([^/?#]+)$/.exec(String(await p.evaluate("location.pathname"))); if (m) code = decodeURIComponent(m[1]); else if (await p.evaluate(`!!document.querySelector(".stbox h1")`)) code = String(await p.evaluate(`[...document.querySelectorAll(".ln")].find((e) => e.querySelector(".k")?.textContent.trim() === "รหัสการจอง")?.querySelector(".v")?.textContent.trim() ?? ""`)); else await p.waitForTimeout(150); }
+        ok(code, "ไม่มีผลการจอง");
         const row = (await q<Rec>(`SELECT "netToShopSatang" FROM "TripBooking" WHERE code = $1 AND "tenantId" = $2`, [code, f.tA]))[0];
         eq([num(row?.netToShopSatang), await countB()], [num(q2.remitToShopSatang), b0 + 1], "ราคาล่าสุด · การจองเดียว");
       } finally { await p.close(); }
@@ -863,7 +891,7 @@ async function main() {
         await p.locator(".fld2 input").first().fill("Jonas Weber");
         await p.waitForTimeout(800);
         await p.locator(".bb .inbtn").first().click();
-        await waitDone(p);
+        await waitBooked(p); // ORACLE-EDIT A2.2b
         const tx = await bodyText(p);
         eq(await countB(), b0 + 1, "การจองเดียว");
         const firstWent = (await countB()) === b0 + 1 && /ไม่ได้จองซ้ำ/.test(tx);
@@ -880,8 +908,9 @@ async function main() {
         await p.locator(".fld2 input").first().fill("Jonas Weber");
         await p.waitForTimeout(800);
         await p.locator(".bb .inbtn").first().click();
-        await waitDone(p);
-        await clickBtn(p, "จองรายการใหม่");
+        const rb = await waitBooked(p);
+        // ORACLE-EDIT A2.2b: สำเร็จไม่มีคำเตือน ⇒ อยู่หน้ารายละเอียด (ไม่มีปุ่ม "จองรายการใหม่") ⇒ เปิดฟอร์มรอบเดิมใหม่จากลิงก์ ⇒ ต้องได้คีย์ใหม่
+        if (rb.via === "result") await clickBtn(p, "จองรายการใหม่"); else await browse(p, formPath("P", "P4", f.dates.d4));
         await p.waitForSelector(".ln.tt", { timeout: 30_000 });
         const url1 = String(await p.evaluate("location.href"));
         await browse(p, `/agent/${f.SA}/book?p=${f.prod.P.id}&d=${f.dates.d4}`);
@@ -922,8 +951,9 @@ async function main() {
         ok(!/วงเงิน/.test(await bodyText(p)), "ฟอร์มยังใช้คำว่าวงเงิน");
         await p.locator(".fld2 input").first().fill("Jonas Weber");
         await p.locator(".bb .inbtn").first().click();
-        await waitDone(p);
-        ok(/รอร้านรับยอดส่ง/.test(await bodyText(p)), "ผล PAY_NOW");
+        const rb = await waitBooked(p); // ORACLE-EDIT A2.2b: HOLD มีรหัส ⇒ ไปรายละเอียด
+        const brow = (await q<Rec>(`SELECT status, "payMethod" FROM "TripBooking" WHERE code = $1 AND "tenantId" = $2`, [rb.code, f.tA]))[0];
+        ok(/รอร้านรับยอดส่ง/.test(String(await p.evaluate("document.body.innerText"))) && brow?.status === "HOLD" && brow?.payMethod === "PAY_NOW", `ผล PAY_NOW ${fmt(brow)}`);
         await browse(p, `/agent/${f.SA}`);
         const rows = JSON.parse(String(await p.evaluate(`JSON.stringify([...document.querySelectorAll(".todo")].map((e) => ({ t: e.textContent, b: e.querySelectorAll("button").length })))`))) as { t: string; b: number }[];
         const pay = rows.filter((r) => /รอร้านรับยอดส่ง/.test(r.t));
@@ -945,9 +975,34 @@ async function main() {
         await p.waitForTimeout(500);
         ok(disabledNow === true && !(await p.evaluate(`!!document.querySelector("section.chg")`)) && !/ร้านเปลี่ยนราคา/.test(await bodyText(p)), "ปุ่มไม่ล็อก/มีกล่องราคาเปลี่ยนปลอม");
         await p.locator(".bb .inbtn").first().click();
-        await waitDone(p);
-        eq(await lineVal(p, "ส่งร้าน"), money2(q2.remitToShopSatang), "ยอดของจำนวนใหม่");
+        const rb = await waitBooked(p); // ORACLE-EDIT A2.2b
+        const row = (await q<Rec>(`SELECT "netToShopSatang" FROM "TripBooking" WHERE code = $1 AND "tenantId" = $2`, [rb.code, f.tA]))[0];
+        eq([await shownMoney(p, q2.remitToShopSatang), num(row?.netToShopSatang)], [true, num(q2.remitToShopSatang)], "ยอดของจำนวนใหม่ (จอ · ฐาน)");
       } finally { await p.close(); }
+    });
+    await st("W-12", "[browser] ORACLE-ADD A2.2b: จองสำเร็จแบบมีคำเตือนวงเงิน (WARN_ONLY · วงเงินเหลือน้อย) ⇒ คงหน้าผล · เห็นคำเตือน + วงเงินเหลือ (ติดลบ ตรงบริการ) + ปุ่ม 'ดูการจอง' ไปรายละเอียดของรหัสนั้น · ส่งซ้ำด้วยคีย์เดิม ⇒ คงหน้าผล ข้อความผลเดิม ไม่จองซ้ำ + 'ดูการจอง' รหัสเดิม", async () => {
+      const f = need(); const setA = setAgencyA as unknown as (k: string, v: unknown) => Promise<void>;
+      const home = R(R(await svc("portalHome", "own", {})).money); const lim = num(home.creditLimitSatang), left = num(home.creditLeftSatang);
+      await setA("agency.money.overLimitAction", "WARN_ONLY"); await setAgencyA("agency.money.creditLimit", lim - left + 100_000);
+      const p = await openPage("own");
+      try {
+        await browse(p, formPath("P", "P8", f.dates.d8)); await p.waitForSelector(".ln.tt", { timeout: 30_000 });
+        await p.locator(".fld2 input").first().fill("Jonas Weber"); await p.waitForTimeout(800);
+        const formUrl = String(await p.evaluate("location.href")); const b0 = await countB();
+        await p.locator(".bb .inbtn").first().click();
+        const r1 = await waitBooked(p); const tx = String(await p.evaluate("document.querySelector('.agp').textContent"));
+        const row = (await q<Rec>(`SELECT id, "netToShopSatang" FROM "TripBooking" WHERE code = $1 AND "tenantId" = $2`, [r1.code, f.tA]))[0];
+        const after = R(R(await svc("portalHome", "own", {})).money).creditLeftSatang;
+        const href = String(await p.evaluate(`[...document.querySelectorAll("a")].find((a) => a.textContent.trim() === "ดูการจอง")?.getAttribute("href") ?? ""`));
+        eq([r1.via, /ใช้วงเงินเกินกำหนด/.test(tx), await shownMoney(p, after), num(after) < 0, decodeURIComponent(href.split("/bookings/")[1] ?? ""), !!row, await countB()], ["result", true, true, true, r1.code, true, b0 + 1], "คำเตือนวงเงิน");
+        await p.goto(formUrl, { waitUntil: "networkidle" }); await p.waitForSelector(".ln.tt", { timeout: 30_000 });
+        await p.locator(".fld2 input").first().fill("Jonas Weber"); await p.waitForTimeout(800);
+        await p.locator(".bb .inbtn").first().click();
+        const r2 = await waitBooked(p); const tx2 = String(await p.evaluate("document.querySelector('.agp').textContent"));
+        const href2 = String(await p.evaluate(`[...document.querySelectorAll("a")].find((a) => a.textContent.trim() === "ดูการจอง")?.getAttribute("href") ?? ""`));
+        eq([r2.via, r2.code, /ไม่ได้จองซ้ำ/.test(tx2), decodeURIComponent(href2.split("/bookings/")[1] ?? ""), await countB()], ["result", r1.code, true, r1.code, b0 + 1], "ส่งซ้ำ");
+        await browse(p, href); ok(String(await p.evaluate("document.body.innerText")).includes(r1.code), "ปุ่มดูการจองไม่ไปรายละเอียดของรหัสนั้น");
+      } finally { await p.close(); await setA("agency.money.overLimitAction", "BLOCK_NEW"); await setAgencyA("agency.money.creditLimit", 30_000_000); }
     });
     if (INFO_W7) console.log(`  ℹ️ W-7: ${INFO_W7}`);
     // ตัวแปรถูกตั้งในฟังก์ชันซ้อน — TS แคบชนิดเป็น null ที่นี่ จึงอ่านผ่านชนิดเต็ม

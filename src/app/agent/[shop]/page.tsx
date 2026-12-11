@@ -4,13 +4,15 @@
 // 🔴 สถานะมาจาก myAgentAccounts ของตัวเองเท่านั้น (ไม่บอกอะไรเกี่ยวกับร้านที่ไม่มีบัญชี) · หน้า GET ไม่เขียน
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
-import { AGENT_AUTH_LIMITS, myAgentAccounts, portalHome } from "@/lib/platform/agent-auth";
+import { AGENT_AUTH_LIMITS, myAgentAccounts, portalAlerts, portalHome } from "@/lib/platform/agent-auth";
 import { agentPage, requireAgentShop, withAgentToken } from "@/lib/platform/agent-web";
 import { AGENT_METADATA } from "../_lib/meta";
 import { needAgent, portalLoginHref, shopSlugOf } from "../_lib/need";
 import { AgentTop } from "../_ui/agent-top";
 import { PortalHome, type HomeData } from "../_ui/portal-home";
-import { PortalTabs } from "../_ui/portal-nav";
+import { PortalHead, PortalTabs } from "../_ui/portal-nav";
+import { AlertRows, AlertsCard, type AlertView } from "../_ui/portal-alerts";
+import { getTranslations } from "next-intl/server";
 import { PortalLoadFail } from "../_ui/portal-states";
 import { one } from "../_lib/portal";
 import { InviteScreen } from "../_ui/invite";
@@ -22,7 +24,9 @@ export default agentPage(
   async ({ req: maybe, params, searchParams }) => {
     const slug = shopSlugOf((await params).shop);
     if (!slug) notFound();
-    const period = one((await searchParams).period) === "YEAR" ? "YEAR" : "MONTH";
+    const sp = await searchParams;
+    const period = one(sp.period) === "YEAR" ? "YEAR" : "MONTH";
+    const allAlerts = one(sp.alerts) === "all";
     const req = await needAgent(maybe, `/agent/${slug}`);
     const mine = await withAgentToken(req, (t) => myAgentAccounts(t));
     if (!mine.ok && mine.code === "FORBIDDEN") redirect("/agent/login");
@@ -33,14 +37,45 @@ export default agentPage(
     let body;
     if (item.status === "ACTIVE") {
       const g = await requireAgentShop(slug);
-      const home = await withAgentToken(req, (t) => portalHome(t, { shopSlug: slug, period }));
+      // A2.2b H1–H3: ฟีดแจ้งเตือนอ่านคู่กับสรุป · ล้ม ⇒ ไม่บล็อกหน้า (บรรทัดเล็ก) · ฝ่ายบัญชีได้รายการว่าง ⇒ ไม่มีการ์ด
+      const [home, al] = await Promise.all([
+        allAlerts ? Promise.resolve(null) : withAgentToken(req, (t) => portalHome(t, { shopSlug: slug, period })),
+        withAgentToken(req, (t) => portalAlerts(t, { shopSlug: slug })),
+      ]);
+      const tr = await getTranslations("agent.portal");
+      if (al.ok === false && al.code === "NOT_FOUND") notFound();
+      const alerts = al.ok ? { items: al.items as AlertView[], tz: al.tz } : null;
+      if (allAlerts) {
+        return (
+          <>
+            <PortalHead back={`/agent/${slug}`} backLabel={tr("common.back")} title={tr("al.title")} sub={`${g.shop.name} · ${tr("bk.shopTime")}`} />
+            <main className="pg pp">
+              {alerts ? (
+                alerts.items.length ? (
+                  <section className="mcd" style={{ gap: 0 }}>
+                    <AlertRows shop={slug} items={alerts.items} tz={alerts.tz} />
+                  </section>
+                ) : (
+                  <p className="mu2">{tr("home.todoNone")}</p>
+                )
+              ) : (
+                <p className="mu2">{tr("al.fail")}</p>
+              )}
+              <p className="mu2">{tr("al.foot")}</p>
+            </main>
+            <PortalTabs shop={slug} on="home" />
+          </>
+        );
+      }
+      if (!home) notFound();
       if (!home.ok && home.code === "NOT_FOUND") notFound();
+      const card = alerts ? <AlertsCard shop={slug} items={alerts.items} tz={alerts.tz} /> : <p className="mu2">{tr("al.fail")}</p>;
       return (
         <>
           <AgentTop me={req.me} />
           <main className="pg pp">
             {home.ok ? (
-              <PortalHome shop={slug} shopName={g.shop.name} role={g.scope.role} data={home as unknown as HomeData} />
+              <PortalHome shop={slug} shopName={g.shop.name} role={g.scope.role} data={home as unknown as HomeData} alerts={card} />
             ) : (
               <PortalLoadFail code={home.code} retryAfterSec={home.retryAfterSec} href={`/agent/${slug}`} />
             )}

@@ -360,7 +360,7 @@ async function settleNoMoneyInTx(
   const sc = moneySellCtx(c);
   const seats = seatsOfSnapshot(b0.policySnapshot as SnapshotShape);
   if (seats > 0) {
-    const rr = await returnSoldInTx(tx, sc, { departureId: b0.departureId, qty: seats });
+    const rr = await returnSoldInTx(tx, sc, { departureId: b0.departureId, qty: seats, bookingId: b0.id }); // L1.4a1a ▸ B-3 ◂
     if (!rr.ok) abort(rr.code);
   }
   const b = await lockMoneyBookingInTx(tx, g, b0.id);
@@ -474,7 +474,7 @@ async function moveSourceOf(db: Tx, g: CGate, b: MoneyBooking): Promise<{ s: Mov
   // TRIPS L1.2 a2 ▸ MJ-6 (แทน §4.5 · ไม่แตะ snapshot.ts): การจองที่ถือเตียง (บรรทัด tripUnitId ไม่ว่าง หรือ BERTH/CABIN แบบ :878) ย้ายวันไม่ได้จนกว่า L1.11 ◂
   const d = (await db.$queryRaw<{ options: unknown; optionId: string | null; localDate: string; cancelledAt: Date | null; berth: boolean }[]>`
     SELECT "cancelOptions" AS "options", "optionId", to_char("localDate", 'YYYY-MM-DD') AS "localDate", "cancelledAt",
-      EXISTS (SELECT 1 FROM "TripBookingItem" i WHERE i."bookingId" = ${b.id} AND i."tenantId" = ${g.tenantId} AND i."unitId" = ${g.unitId} AND i."active" AND (i."tripUnitId" IS NOT NULL OR i."kind" IN ('BERTH', 'CABIN'))) AS "berth"
+      (EXISTS (SELECT 1 FROM "TripBookingItem" i WHERE i."bookingId" = ${b.id} AND i."tenantId" = ${g.tenantId} AND i."unitId" = ${g.unitId} AND i."active" AND (i."tripUnitId" IS NOT NULL OR i."kind" IN ('BERTH', 'CABIN'))) OR "deckPlanVersionId" IS NOT NULL) AS "berth" -- L1.4a1a: รอบเตียง (บรรทัดคง SEAT)
     FROM "TripDeparture" WHERE "id" = ${b.departureId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}`)[0];
   if (!d) return null;
   const snap = b.policySnapshot;

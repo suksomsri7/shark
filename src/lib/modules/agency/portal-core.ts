@@ -235,7 +235,8 @@ export function portalTitleOf(t: unknown, lang: PortalLang): string {
 export type PortalBookingRow = {
   code: string | null;
   agentRef: string | null;
-  product: { title: string };
+  /** title = ไทยเดิม (ทุกไบต์ · OC-B1) · titles = สองภาษา (A2.2b D4) */
+  product: { title: string; titles: PortalText };
   travelDate: string;
   timeText: string | null;
   pax: number;
@@ -243,13 +244,20 @@ export type PortalBookingRow = {
   namesMissing: boolean;
   holdExpiresAt: string | null;
   leadName: string | null;
+  /** A2.2b D2: เวลาที่จอง (ISO) · แถวถือที่ = null */
+  bookedAt: string | null;
+  /** A2.2b D12: วิธีจ่าย (ไม่ใช่เงิน) · แถวถือที่ = null */
+  payMethod: string | null;
 };
 const OPEN_FOR_NAMES: ReadonlySet<string> = new Set(["HOLD", "PENDING", "CONFIRMED", "PART_PAID", "PAID"]);
-export function portalBookingRowOf(r: { code: string | null; agentRef: string | null; title: unknown; travelDate: string; timeText: string | null; pax: number; slots: number; pending: number; status: string; holdExpiresAt: Date | null; lead: string | null }): PortalBookingRow {
+export function portalBookingRowOf(r: {
+  code: string | null; agentRef: string | null; title: unknown; travelDate: string; timeText: string | null; pax: number; slots: number; pending: number; status: string; holdExpiresAt: Date | null; lead: string | null;
+  bookedAt: Date | null; payMethod: string | null;
+}): PortalBookingRow {
   return {
     code: r.code,
     agentRef: r.agentRef,
-    product: { title: portalTitleOf(r.title, "th") },
+    product: { title: portalTitleOf(r.title, "th"), titles: portalTextOf(r.title) },
     travelDate: r.travelDate,
     timeText: r.timeText,
     pax: r.pax,
@@ -257,6 +265,8 @@ export function portalBookingRowOf(r: { code: string | null; agentRef: string | 
     namesMissing: r.code !== null && OPEN_FOR_NAMES.has(r.status) && (r.slots < r.pax || r.pending > 0),
     holdExpiresAt: r.holdExpiresAt ? r.holdExpiresAt.toISOString() : null,
     leadName: r.lead,
+    bookedAt: r.code !== null && r.bookedAt ? r.bookedAt.toISOString() : null,
+    payMethod: r.code !== null && r.payMethod ? r.payMethod : null,
   };
 }
 
@@ -278,7 +288,8 @@ export type PortalVoucherVM = {
   product: { title: string };
   date: string;
   timeText: string | null;
-  guests: { paxType: string; qty: number }[];
+  /** label = ป้ายประเภทผู้เดินทางสองภาษา (A2.2b D3) */
+  guests: { paxType: string; qty: number; label: PortalText }[];
   leadName: string | null;
   pickup: { zone: string | null; hotel: string | null; timeWindow: string | null } | null;
   included: string[];
@@ -297,7 +308,7 @@ export function portalVoucherVMOf(v: {
   lang: PortalLang;
   date: string;
   timeText: string | null;
-  lines: { paxType: string; qty: number }[];
+  lines: { paxType: string; qty: number; label: unknown }[];
   leadName: string | null;
   pickup: { zone: string | null; hotel: string | null; timeWindow: string | null } | null;
   operatedBy: string;
@@ -312,7 +323,7 @@ export function portalVoucherVMOf(v: {
     product: { title: portalTitleOf(v.title, v.lang) },
     date: v.date,
     timeText: v.timeText,
-    guests: v.lines.map((l) => ({ paxType: l.paxType, qty: l.qty })),
+    guests: v.lines.map((l) => ({ paxType: l.paxType, qty: l.qty, label: paxLabelOf(l.label, l.paxType) })),
     leadName: v.leadName,
     pickup: v.pickup ? { zone: v.pickup.zone, hotel: v.pickup.hotel, timeWindow: v.pickup.timeWindow } : null,
     included: [],
@@ -324,8 +335,13 @@ export function portalVoucherVMOf(v: {
 }
 
 /** แถวฟีด (SN-6 · OC-7): kind · code · at · ชื่อทริป · วันเดินทาง — ไม่มีชื่อ/เบอร์ผู้เดินทางหรือผู้จอง */
-export type PortalAlert = { kind: string; code?: string; at: string; title: string; travelDate: string };
+export type PortalAlert = { kind: string; code?: string; at: string; title: string; titles: PortalText; travelDate: string };
 export function portalAlertOf(a: { kind: string; code: string | null; at: Date; title: unknown; travelDate: string }): PortalAlert {
-  return { kind: a.kind, ...(a.code ? { code: a.code } : {}), at: a.at.toISOString(), title: portalTitleOf(a.title, "th"), travelDate: a.travelDate };
+  return { kind: a.kind, ...(a.code ? { code: a.code } : {}), at: a.at.toISOString(), title: portalTitleOf(a.title, "th"), titles: portalTextOf(a.title), travelDate: a.travelDate };
+}
+/** A2.2b D3: ป้ายประเภทผู้เดินทาง (TripPaxType.label) — ไม่มี/เสีย ⇒ รหัสประเภทเป็นป้ายทั้งสองภาษา */
+export function paxLabelOf(label: unknown, code: string): PortalText {
+  const t = portalTextOf(label);
+  return t.th ? t : { th: code, en: code };
 }
 // ◂ TRIPS A2.2a

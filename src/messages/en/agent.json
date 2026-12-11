@@ -359,8 +359,7 @@
       "home": "Summary",
       "book": "Book",
       "bookings": "Bookings",
-      "account": "Account",
-      "soon": "Coming soon"
+      "account": "Account"
     },
     "common": {
       "back": "Back",
@@ -406,7 +405,6 @@
       "upcoming": "Travelling soon",
       "upcomingRow": "{code} · {pax, plural, one {# guest} other {# guests}}",
       "upcomingNone": "No trips in the next 7 days",
-      "upcomingSoon": "Booking details are coming soon under \"Bookings\"",
       "links": "My sales links",
       "linksSub": "Customers book through links the shop made for you — see results and commission",
       "st": {
@@ -624,7 +622,8 @@
       "toHome": "Go to summary",
       "again": "Make another booking",
       "walletLeft": "Wallet left",
-      "payBySummary": "See the payment deadline under \"To do\" on the summary"
+      "payBySummary": "See the payment deadline under \"To do\" on the summary",
+      "viewBooking": "View booking"
     },
     "links": {
       "title": "My sales links",
@@ -666,6 +665,296 @@
       },
       "url": "Link to send to customers",
       "noUrl": "No full link yet — ask the shop"
+    },
+    "bk": {
+      "title": "My bookings",
+      "shopOf": "Agent of {shop}",
+      "search": "Search booking code or your reference",
+      "searchGo": "Search",
+      "clear": "Clear search",
+      "filterLabel": "Filter",
+      "f": {
+        "ALL": "All",
+        "HOLD": "Held",
+        "NAMES_MISSING": "Names missing",
+        "ACTIVE": "Confirmed",
+        "CANCELLED": "Cancelled"
+      },
+      "range": "{from} – {to}",
+      "shopTime": "shop's local time",
+      "change": "Change dates",
+      "rangeNow": "Current",
+      "rangePast": "Past",
+      "rangeFrom": "From",
+      "rangeTo": "To",
+      "rangeApply": "Show these dates",
+      "rangeMax": "Up to 92 days at a time",
+      "results": "Results for \"{q}\"",
+      "past": "past",
+      "today": "today",
+      "inDays": "in {n, plural, one {# day} other {# days}}",
+      "noCode": "No booking code yet",
+      "seats": "{n, plural, one {# seat} other {# seats}}",
+      "pax": "{n, plural, one {# guest} other {# guests}}",
+      "ref": "Ref. {ref}",
+      "noLead": "No guest names yet",
+      "st": {
+        "HELD": "Held",
+        "CANCELLED": "Cancelled",
+        "EXPIRED": "Expired"
+      },
+      "namesMissing": "Names missing",
+      "new": "Just booked",
+      "holdUntil": "Expires {when}",
+      "payBy": "Pay the shop by {when}",
+      "inTodo": "Manage under \"To do\"",
+      "more": "Show more",
+      "first": "Back to the start of the list",
+      "linkNote": "Bookings made through sales links belong to the shop's customers — see them under \"My sales links\"",
+      "namesNote": "Complete the guest names before the trip — the shop uses this list on the day · health details and the risk acknowledgement are done by the customer with the shop",
+      "empty": {
+        "ALL": "No bookings in these dates yet",
+        "HOLD": "No held seats in these dates",
+        "NAMES_MISSING": "Every booking in these dates has its guest names",
+        "ACTIVE": "No confirmed bookings in these dates",
+        "CANCELLED": "No cancelled bookings in these dates",
+        "q": "No bookings match your search in these dates"
+      },
+      "emptyLead": "Try other dates — up to 92 days at a time",
+      "bookNow": "Book something new",
+      "seePast": "See past bookings",
+      "seeAll": "See all",
+      "notFound": "We can't find this booking — it may not be yours, or the shop stopped selling to this account",
+      "toList": "Back to my bookings"
+    },
+    "bd": {
+      "ref": "Your ref. {ref}",
+      "guests": "Guests",
+      "payLabel": "Payment",
+      "pay": {
+        "CREDIT": "From credit",
+        "WALLET": "From wallet",
+        "PAY_NOW": "Pay before each booking",
+        "OTHER": "As agreed with the shop"
+      },
+      "remit": "To shop",
+      "comm": "Your commission",
+      "onlyYou": "Only you see these numbers — they're not on the voucher",
+      "payNowTitle": "Pay the shop {amount} by {when}",
+      "payNowLead": "Shop's local time · the booking confirms once the shop receives it — after that the seats are released",
+      "pax": "Guest list",
+      "paxCount": "{done} of {all}",
+      "start": "Start the guest list ({n})",
+      "starting": "Opening the guest list…",
+      "startLead": "The shop needs every guest's name as on their ID or passport before the trip",
+      "startPayNow": "You can fill this in while the shop waits for your payment",
+      "selfNote": "Health details, attachments and the risk acknowledgement are done by the customer with the shop",
+      "fs": {
+        "PENDING": "Incomplete",
+        "SUBMITTED": "Complete — waiting for the shop",
+        "NEEDS_FIX": "The shop asked for a fix",
+        "VERIFIED": "Checked by the shop"
+      },
+      "empty": "Not filled in",
+      "missing": "Missing: {list}",
+      "voucher": "Open voucher (no prices)",
+      "voucherWait": "The voucher works once the shop receives your payment",
+      "cancelTitle": "Cancel or change date",
+      "cancelLead": "Not possible in the portal — contact the shop directly",
+      "call": "Call {shop} · {phone}",
+      "closed": "The guest list is closed — this booking is view-only. Contact the shop to change guest details",
+      "cancelled": "The shop cancelled this booking — ask the shop for details",
+      "depCancelled": "The shop cancelled this departure — contact the shop to move the date or get a refund",
+      "acctNoPax": "Accounting can't see guest names — an owner, admin or sales member fills them in",
+      "toHome": "Go to summary",
+      "again": "Book something new"
+    },
+    "px": {
+      "title": "Guest {n} of {all}",
+      "g": {
+        "id": "As shown on ID or passport",
+        "contact": "Contact and pickup",
+        "dive": "Diving",
+        "self": "Handled by the customer with the shop"
+      },
+      "f": {
+        "fullName": "Full name as in passport",
+        "nationality": "Nationality",
+        "sex": "Sex",
+        "dob": "Date of birth",
+        "docType": "Document type",
+        "docExpiry": "Passport expiry date",
+        "docNumber": "Passport number",
+        "phone": "Phone / WhatsApp",
+        "birthPlace": "Place of birth",
+        "pickupHotel": "Hotel for pickup",
+        "finSize": "Fin size",
+        "diveCount": "Number of dives",
+        "certLevel": "Certification level",
+        "lastDiveAt": "Last dive",
+        "allergies": "Health details (the customer fills these in with the shop)"
+      },
+      "ph": {
+        "fullName": "e.g. LENA WEBER",
+        "nationality": "2-letter code, e.g. DE",
+        "docNumber": "As on the passport page",
+        "phone": "+49 …",
+        "pickupHotel": "Hotel name",
+        "finSize": "e.g. M",
+        "diveCount": "0",
+        "birthPlace": "e.g. Berlin"
+      },
+      "pick": "Choose",
+      "sex": {
+        "M": "Male",
+        "F": "Female",
+        "X": "Not stated"
+      },
+      "doc": {
+        "PASSPORT": "Passport",
+        "ID_CARD": "ID card",
+        "OTHER": "Other"
+      },
+      "cert": {
+        "NONE": "None",
+        "OW": "Open Water",
+        "AOW": "Advanced Open Water",
+        "RESCUE": "Rescue",
+        "DIVEMASTER": "Divemaster",
+        "INSTRUCTOR": "Instructor",
+        "OTHER": "Other"
+      },
+      "docHelp": "Stored encrypted — after saving you'll only see the last 4 characters",
+      "docChange": "Change number",
+      "dobMasked": "Partly hidden by shop setting — enter it again only to change it",
+      "dobSaved": "Saved: {dob}",
+      "health": {
+        "label": "Health details",
+        "NOT_REQUIRED": "Not required",
+        "MISSING": "Not sent",
+        "PROVIDED": "Sent"
+      },
+      "waiver": {
+        "label": "Risk acknowledgement",
+        "NOT_REQUIRED": "Not required",
+        "MISSING": "Not signed yet",
+        "SIGNED": "Signed",
+        "NEEDS_RESIGN": "Needs re-signing"
+      },
+      "files": "Attachments",
+      "filesNo": "None",
+      "filesN": "{n, plural, one {# file} other {# files}} · opened at the shop",
+      "selfLead": "The customer does this with the shop directly — you only see the status",
+      "save": "Save",
+      "saveHotel": "Save hotel",
+      "saving": "Saving…",
+      "saveHint": "You can save even if it's incomplete — come back and finish it any time before the trip",
+      "saved": "Saved · {status}",
+      "savedHotel": "Hotel saved",
+      "noChange": "Nothing has changed yet",
+      "limited": "Filled in by the customer with the shop",
+      "limitedLead": "You only see the name and status, and can change only the pickup hotel — contact the shop for anything else",
+      "name": "Full name",
+      "status": "Status",
+      "stillMissing": "Still missing",
+      "none": "Nothing",
+      "hotelNoClear": "This can't be removed — change it to another hotel, or tell the shop",
+      "readOnly": "View only",
+      "fix": {
+        "title": "The shop asked for a fix",
+        "DOC_UNREADABLE": "The shop couldn't read the document — check the number and details against it again",
+        "NAME_MISMATCH": "The name doesn't match the document — type it exactly as on the passport or ID",
+        "DOC_EXPIRED": "The document has expired — use one that is still valid",
+        "MISSING_INFO": "Some details are missing — fill in the empty fields",
+        "OTHER": "The shop asked you to check the details again — contact the shop if unsure"
+      },
+      "err": {
+        "CUTOFF": "It's too late to change document details — contact the shop to change the passport number or details",
+        "CLOSED": "The guest list is closed — nothing was saved. Contact the shop to change it",
+        "CONTACT_SHOP": "This can't be changed in the portal any more — contact the shop",
+        "REV": "Someone changed this guest before you — reload to see the latest details, then edit again",
+        "FIELD_OFF": "The shop no longer collects this field — reload and try again",
+        "fields": "Check the fields marked in red",
+        "date": "Enter a valid date",
+        "bad": "This format isn't right"
+      },
+      "reload": "Reload"
+    },
+    "vc": {
+      "title": "Voucher {code}",
+      "noPrice": "No prices · safe to send to your customer",
+      "print": "Print / Save as PDF",
+      "printHint": "In the print dialog choose \"Save as PDF\", then send the file to your customer in chat",
+      "logoLink": "Voucher logo",
+      "logoChange": "Change",
+      "langLabel": "Voucher language",
+      "back": "Back to booking",
+      "k": {
+        "code": "Booking code",
+        "trip": "Trip",
+        "date": "Date",
+        "departs": "departs {time}",
+        "guests": "Guests",
+        "lead": "Guest name",
+        "pickup": "Pickup",
+        "zone": "{zone} zone",
+        "window": "Pickup time {time}",
+        "operator": "Operated by",
+        "contact": "Changes / contact",
+        "ref": "Reference",
+        "noRef": "No agency reference",
+        "scan": "Show this to the crew at check-in",
+        "foot": "Times are the operator's local time · show this voucher at boarding"
+      },
+      "st": {
+        "NOT_YET": "Not valid yet",
+        "CANCELLED": "Cancelled",
+        "EXPIRED": "Expired",
+        "DEPARTURE_CANCELLED": "Departure cancelled",
+        "TRAVELLED": "Travelled"
+      },
+      "stSub": {
+        "NOT_YET": "It becomes valid once the shop receives the payment",
+        "CANCELLED": "Not valid for travel",
+        "EXPIRED": "Not valid for travel",
+        "DEPARTURE_CANCELLED": "Contact the person below",
+        "TRAVELLED": "Already used"
+      }
+    },
+    "logo": {
+      "title": "Voucher logo",
+      "shopOnly": "Used for {shop} only",
+      "current": "Current logo",
+      "none": "No logo set yet",
+      "pick": "Choose a new file",
+      "hint": "PNG, JPEG or WEBP up to 512 KB · square images look best",
+      "upload": "Use as logo",
+      "uploading": "Uploading…",
+      "saved": "Logo set — new vouchers use this logo",
+      "viewOnly": "The agency's owner or admin sets the logo",
+      "pickFirst": "Choose a file first",
+      "noLogoLead": "Vouchers show the agency's initials instead",
+      "toVoucher": "Back to voucher",
+      "err": {
+        "LOGO_TYPE": "This file isn't a PNG, JPEG or WEBP image — choose another image",
+        "LOGO_SIZE": "The file is larger than 512 KB — make it smaller and try again",
+        "UPLOAD": "Upload failed — try again"
+      }
+    },
+    "al": {
+      "title": "Alerts",
+      "all": "See all {n}",
+      "less": "Show less",
+      "foot": "Alerts disappear on their own once they're dealt with",
+      "fail": "Couldn't load alerts",
+      "k": {
+        "DEPARTURE_CANCELLED": "The shop cancelled the departure on {date}",
+        "BOOKING_CANCELLED_BY_SHOP": "The shop cancelled booking {code}",
+        "HOLD_EXPIRING": "Held seats expire {when}",
+        "NAMES_MISSING": "Guest names missing · departs {when}",
+        "REQUEST_DECIDED": "The shop answered your seat request",
+        "OTHER": "There's an update on a booking"
+      }
     }
   }
 }
