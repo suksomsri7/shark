@@ -269,6 +269,12 @@ export async function setPrice(ctx: SellCtx, input: unknown): Promise<SellResult
   return await run(g, async (t) => {
     const prod = await assertProductSellableInTx(t, { tenantId: g.tenantId, unitId: g.unitId, productId: p.productId, optionId: p.optionId ?? null });
     if (p.cabinTypeId) await assertCabinTypeForProductTx(t, g, prod.id, p.cabinTypeId);
+    // TRIPS L1.3 b ▸ Q5 ฝั่งเซิร์ฟเวอร์: ราคาเฉพาะรอบบนรอบที่ผูกผังเรือต้องระบุเคบิน (แถวไม่ระบุเคบินไม่ถูกใช้กับรอบเตียง · M3) ◂
+    else if (p.departureId) {
+      const dep = await t.$queryRaw<{ deckPlanVersionId: string | null }[]>`
+        SELECT "deckPlanVersionId" FROM "TripDeparture" WHERE "id" = ${p.departureId} AND "productId" = ${prod.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}`;
+      if (dep[0]?.deckPlanVersionId) throw new PricingAbort("VALIDATION", "CABIN_REQUIRED", "ทริปนี้ขายเป็นเตียงตามผังเรือ — ราคาเฉพาะรอบต้องเลือกประเภทเคบินทุกครั้ง");
+    }
     if (p.currency !== prod.currency || (p.currency !== "THB" && prod.productType !== "LIVEABOARD") || !allowed.includes(p.currency)) {
       throw new PricingAbort("CURRENCY_NOT_ALLOWED", "CURRENCY", "ราคาต้องใช้สกุลเงินเดียวกับสินค้า (ทัวร์และสถานที่ใช้บาท)");
     }

@@ -14,8 +14,9 @@ import { BTN_DANGER, CANCEL_STRIPES, UsedBar, calHref, useDepDates, useReasonTex
 import { CancelDialog, CapacityDialog, DecideDialog, PriceDialog, ResourceDialog, StopSellDialog, UnguaranteeDialog } from "./DepartureDialogs";
 import { CostMoneyCard } from "./CostParts";
 import { DepartureCancelDialog, DepartureCancelStatus } from "./DepartureCancel"; // TRIPS T1.6a1 ◂
+import { CabinPriceDialog, LvbPanelBlock, useLvbDeparture } from "./LiveaboardDeparture"; // TRIPS L1.3 b ◂
 
-type Open = "decide" | "cancel" | "cancelBookings" | "capacity" | "resources" | "price" | "stopsell" | "unguarantee" | null;
+type Open = "decide" | "cancel" | "cancelBookings" | "capacity" | "resources" | "price" | "cabinPrice" | "stopsell" | "unguarantee" | null;
 /**
  * ป้ายสถานะ — รูปทรงตรงกับช่องและคำอธิบายสัญลักษณ์ 1:1: เส้นประแดง = ต่ำกว่าขั้นต่ำ · กรอบหนา = เต็ม · ลายขีด = ยกเลิก · พื้นเทา = ผ่านแล้ว
  * สถานะอื่น (เปิดขาย · เหลือน้อย · ยืนยันออก · ปิดรับ) = กรอบบางปกติ แยกด้วยคำ (ไม่ใช้รูปทรงของคำอธิบายสัญลักษณ์)
@@ -42,6 +43,13 @@ export function DeparturePanel({ unitSlug, vm, base, q, resources, openDecide }:
   const T = useTitle();
   const reasonText = useReasonText(vm.reasonTitles);
   const title = T(d.productTitle, d.productTitleEn);
+  // TRIPS L1.3 b ▸ รอบของสินค้า Liveaboard: อ่านผัง/เตียง/ราคาเคบินของรอบ · รอบที่ผูกผัง (berth) ⇒ ความจุปิด + ราคาเฉพาะรอบแบบเลือกเคบิน (Q5) · ระหว่างโหลดปิดปุ่มที่ต่างกันสองโหมด ◂
+  const isLvb = d.productType === "LIVEABOARD";
+  const lv = useLvbDeparture(unitSlug, d.departureId, isLvb);
+  const berthMode = isLvb && !!lv.berth;
+  const lvPending = isLvb && (lv.loading || lv.failed); // โหลดล้ม = ยังไม่รู้โหมด ⇒ ปุ่มที่ต่างกันสองโหมดปิดไว้ (mn-8)
+  // ข้อ 4: รอบเตียงไม่ขึ้น "เปิดขาย" — ป้ายสถานะขาย (เปิดขาย/ยืนยันออก/เหลือน้อย) แทนด้วย "ยังเปิดขายไม่ได้ · รอระบบจองเตียง" · ระหว่างโหลดไม่แสดงป้ายขาย
+  const saleState = d.state === "OPEN" || d.state === "GUARANTEED" || d.state === "LOW";
 
   // กดรายการ "ต้องตัดสินใจ" ของรอบที่เปิดแผงอยู่แล้ว (URL ไม่เปลี่ยน) ⇒ เปิดกล่องตัดสิน
   useEffect(() => {
@@ -99,14 +107,22 @@ export function DeparturePanel({ unitSlug, vm, base, q, resources, openDecide }:
           {D.short(d.localDate)} · {title}
         </h2>
         <div className="flex shrink-0 items-center gap-2">
-          <span data-testid="trips-dep-status" data-status={d.state} data-shape={pillShape} className={`inline-flex items-center whitespace-nowrap rounded-md px-2 py-0.5 text-sm ${PILL[pillShape]}`} style={pillShape === "stripes" ? CANCEL_STRIPES : undefined}>
-            {t(`departures.state.${d.state}`)}
-          </span>
+          {(berthMode || (isLvb && lvPending)) && saleState ? null : (
+            <span data-testid="trips-dep-status" data-status={d.state} data-shape={pillShape} className={`inline-flex items-center whitespace-nowrap rounded-md px-2 py-0.5 text-sm ${PILL[pillShape]}`} style={pillShape === "stripes" ? CANCEL_STRIPES : undefined}>
+              {t(`departures.state.${d.state}`)}
+            </span>
+          )}
           <Link data-testid="trips-dep-panel-close" href={closeHref} scroll={false} aria-label={t("common.close")} className={`${BTN} px-2.5`}>
             ✕
           </Link>
         </div>
       </div>
+      {/* รอบเตียง: ป้ายยังเปิดขายไม่ได้อยู่บรรทัดของตัวเองใต้ชื่อ (ไม่บีบชื่อรอบ) */}
+      {berthMode && saleState ? (
+        <span data-testid="trips-dep-status" data-status={d.state} data-berth="1" className="inline-flex w-fit max-w-full items-center rounded-md border-2 border-[color:var(--color-ink)] px-2 py-0.5 text-sm font-bold text-[color:var(--color-ink)] [overflow-wrap:anywhere]">
+          <span data-testid="trips-dep-notonsale">{t("lvb.notOnSale")}</span>
+        </span>
+      ) : null}
       <p className="text-sm text-[color:var(--color-ink-soft)] [overflow-wrap:anywhere]">
         {resLine}
         {d.optionName ? ` · ${d.optionName}` : ""}
@@ -114,6 +130,13 @@ export function DeparturePanel({ unitSlug, vm, base, q, resources, openDecide }:
       {d.state === "CANCELLED" ? (
         <p className="rounded-lg border border-dashed border-[color:var(--color-danger)] px-3 py-2 text-sm text-[color:var(--color-danger)] [overflow-wrap:anywhere]">
           {t("departures.panel.cancelledReason", { text: reasonText(d.cancelReason) ?? "—" })}
+        </p>
+      ) : null}
+
+      {berthMode ? <LvbPanelBlock lv={lv} /> : null}
+      {isLvb && lv.failed ? (
+        <p role="alert" className="rounded-lg border border-[color:var(--color-danger)] px-3 py-2 text-sm text-[color:var(--color-danger)] [overflow-wrap:anywhere]">
+          {t("lvb.dep.loadFailed")}
         </p>
       ) : null}
 
@@ -145,7 +168,7 @@ export function DeparturePanel({ unitSlug, vm, base, q, resources, openDecide }:
         ) : null}
       </div>
 
-      {d.cutoffGroups.length && d.state !== "CANCELLED" && d.state !== "PAST" ? (
+      {d.cutoffGroups.length && d.state !== "CANCELLED" && d.state !== "PAST" && !(isLvb && (berthMode || lvPending)) ? (
         <div className="flex min-w-0 flex-col gap-1 border-t border-[color:var(--color-line)] pt-2 text-sm">
           <span className="font-medium text-[color:var(--color-ink)]">{t("departures.panel.cutoff")}</span>
           {d.cutoffGroups.map((g) => (
@@ -227,7 +250,7 @@ export function DeparturePanel({ unitSlug, vm, base, q, resources, openDecide }:
           </button>
         ) : null}
         {a.capacity ? (
-          <button type="button" data-testid="trips-dep-capacity" className={`${BTN} w-full`} onClick={() => setOpen("capacity")}>
+          <button type="button" data-testid="trips-dep-capacity" className={`${BTN} w-full`} disabled={berthMode || lvPending} aria-describedby={berthMode ? "trips-dep-capacity-why" : undefined} onClick={() => setOpen("capacity")}>
             {t("departures.actions.capacity")}
           </button>
         ) : null}
@@ -236,7 +259,13 @@ export function DeparturePanel({ unitSlug, vm, base, q, resources, openDecide }:
             {t("departures.actions.resources")}
           </button>
         ) : null}
-        {a.price && vm.price ? (
+        {berthMode ? (
+          lv.preview?.canEditPrice ? (
+            <button type="button" data-testid="trips-dep-price" className={`${BTN} w-full`} onClick={() => setOpen("cabinPrice")}>
+              {t("departures.actions.price")}
+            </button>
+          ) : null
+        ) : a.price && vm.price && !lvPending ? (
           <button type="button" data-testid="trips-dep-price" className={`${BTN} w-full`} onClick={() => setOpen("price")}>
             {t("departures.actions.price")}
           </button>
@@ -252,6 +281,14 @@ export function DeparturePanel({ unitSlug, vm, base, q, resources, openDecide }:
           </button>
         ) : null}
       </div>
+      {berthMode ? (
+        <div className="flex min-w-0 flex-col gap-1 text-sm text-[color:var(--color-ink-soft)]">
+          <p id="trips-dep-capacity-why" data-testid="trips-dep-capacity-why" className="[overflow-wrap:anywhere]">
+            {t("lvb.dep.capacityWhy")}
+          </p>
+          {a.resources ? <p className="[overflow-wrap:anywhere]">{t("lvb.dep.boatWhy")}</p> : null}
+        </div>
+      ) : null}
       <ErrorLine text={error} />
       <DepartureCancelStatus unitSlug={unitSlug} vm={vm} />
 
@@ -261,6 +298,7 @@ export function DeparturePanel({ unitSlug, vm, base, q, resources, openDecide }:
       {open === "capacity" ? <CapacityDialog unitSlug={unitSlug} vm={vm} onClose={() => setOpen(null)} /> : null}
       {open === "resources" && resources ? <ResourceDialog unitSlug={unitSlug} vm={vm} resources={resources} onClose={() => setOpen(null)} /> : null}
       {open === "price" ? <PriceDialog unitSlug={unitSlug} vm={vm} onClose={() => setOpen(null)} /> : null}
+      {open === "cabinPrice" && lv.preview ? <CabinPriceDialog unitSlug={unitSlug} productId={d.productId} preview={lv.preview} onClose={() => setOpen(null)} onSaved={() => void lv.reload()} /> : null}
       {open === "stopsell" ? <StopSellDialog unitSlug={unitSlug} vm={vm} onClose={() => setOpen(null)} /> : null}
       {open === "unguarantee" ? <UnguaranteeDialog unitSlug={unitSlug} vm={vm} onClose={() => setOpen(null)} /> : null}
     </aside>

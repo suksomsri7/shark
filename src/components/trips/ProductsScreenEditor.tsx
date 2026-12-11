@@ -21,6 +21,8 @@ import { saveSeasonAction, setPriceAction } from "@/lib/modules/trips/pricing-ac
 import { createPickupZoneAction, listPickupZonesAction, reorderPickupZonesAction, setPickupZoneActiveAction, updatePickupZoneAction } from "@/lib/modules/trips/pickup-actions";
 import { EXTRA_BASIS_CODES, EXTRA_KIND_CODES, formatBahtShort } from "./trips-shared";
 import { BTN, BTN_PRIMARY, CARD, Dialog, ErrorLine, Field, INPUT, Pill, TD, TH, bahtToSatang, intOrNull, statusShape, useRunner, useYmd } from "./ProductsScreenParts";
+import LiveaboardTab, { type LvbState } from "./LiveaboardTab"; // TRIPS L1.3 b ◂
+import { NotOnSalePill } from "./LiveaboardParts"; // TRIPS L1.3 b ◂
 
 type VM = ProductEditorVM;
 /** หัวคอลัมน์ธง (คิดคอมฯ · ลดได้ · เก็บแทน) — แคบ ตัดบรรทัดได้ ให้คอลัมน์ชื่อรายการได้ที่ที่เหลือ */
@@ -50,6 +52,11 @@ export default function ProductsScreenEditor({ unitSlug, vm }: { unitSlug: strin
   const statusTh = p.status === "ACTIVE" ? t("products.statusActive") : p.status === "DRAFT" ? t("products.statusDraft") : t("products.statusArchived");
   const adult = vm.paxRows.find((r) => r.code === "ADULT") ?? vm.paxRows.find((r) => r.countsCapacity) ?? null;
   const settingsHref = `/app/u/${unitSlug}/trips/settings?scope=PRODUCT&id=${encodeURIComponent(p.id)}`;
+  // TRIPS L1.3 b ▸ สินค้า Liveaboard: แท็บ "เรือและเคบิน" แรกสุด · ผูกเรือแล้ว (หรือยังโหลดไม่เสร็จ) ⇒ ป้ายยังเปิดขายไม่ได้ + ปุ่มเผยแพร่ปิด (บริการปฏิเสธ BAD_STATE อยู่แล้ว) ◂
+  const isLvb = p.productType === "LIVEABOARD";
+  const [lvb, setLvb] = useState<LvbState>(null);
+  const lvbLocked = isLvb && (lvb === null || lvb.linked); // mn-11: ปิดเฉพาะระหว่างโหลดและเมื่อผูกเรือ (โหลดล้ม ⇒ แท็บแสดงข้อความ · บริการยังกันเอง)
+  const lvbPrices = isLvb && !!lvb?.linked; // B-31/Q5: สินค้าผูกเรือตั้งราคาเป็นราคาเคบินเท่านั้น
 
   // ── ช่วงอายุที่แก้ค้าง (บันทึกด้วยปุ่มบน) ──
   const dirtyAges = useMemo(
@@ -86,13 +93,14 @@ export default function ProductsScreenEditor({ unitSlug, vm }: { unitSlug: strin
                 {statusTh}
               </Pill>
             </span>
+            {isLvb && lvb?.linked ? <NotOnSalePill testid="trips-lvb-notonsale" text={t("lvb.notOnSale")} /> : null}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" data-testid="trips-product-preview" className={BTN} disabled aria-disabled="true" title={t("editor.previewSoon")}>
               {t("editor.preview")}
             </button>
             {f.canPublish && p.status === "DRAFT" ? (
-              <button type="button" data-testid="trips-product-publish" className={BTN} disabled={busy} onClick={() => void run(() => publishProductAction(unitSlug, { productId: p.id }))}>
+              <button type="button" data-testid="trips-product-publish" className={BTN} disabled={busy || lvbLocked} title={lvbLocked ? t("lvb.notOnSaleLong") : undefined} onClick={() => void run(() => publishProductAction(unitSlug, { productId: p.id }))}>
                 {t("editor.publish")}
               </button>
             ) : null}
@@ -123,6 +131,11 @@ export default function ProductsScreenEditor({ unitSlug, vm }: { unitSlug: strin
         {f.showCurrency ? <p className="text-sm text-[color:var(--color-ink-soft)]">{t(f.currencyLocked ? "editor.currencyLocked" : "editor.currency", { c: p.currency })}</p> : null}
         <ErrorLine text={error} />
         <nav aria-label={t("editor.tabsAria")} className="-mx-1 flex min-w-0 flex-nowrap gap-1.5 overflow-x-auto px-1 pb-1">
+          {isLvb ? (
+            <a href="#vessel" data-testid="trips-editor-tab-vessel" className={`${tabCls} border-2 border-[color:var(--color-ink)] font-bold`}>
+              {t("editor.tabs.vessel")}
+            </a>
+          ) : null}
           {(["options", "extras", "pickup", "content"] as const).map((k) => (
             <a key={k} href={`#${k}`} data-testid={`trips-editor-tab-${k}`} className={tabCls}>
               {t(`editor.tabs.${k}`)}
@@ -140,6 +153,9 @@ export default function ProductsScreenEditor({ unitSlug, vm }: { unitSlug: strin
           ) : null}
         </nav>
       </header>
+
+      {/* ── เรือและเคบิน (TRIPS L1.3 b · เฉพาะ Liveaboard) ── */}
+      {isLvb ? <LiveaboardTab unitSlug={unitSlug} productId={p.id} onState={setLvb} /> : null}
 
       {/* ── ตัวเลือก ── */}
       <section id="options" className={CARD}>
@@ -237,6 +253,14 @@ export default function ProductsScreenEditor({ unitSlug, vm }: { unitSlug: strin
                     </span>
                   </td>
                   <td className={TD}>{r.countsCapacity ? t("pax.yes") : t("pax.no")}</td>
+                  {lvbPrices ? (
+                    <td className={TD} colSpan={2}>
+                      <a href="#vessel" className="text-sm text-[color:var(--color-accent)] underline">
+                        {t("lvb.editor.paxPriceInTab")}
+                      </a>
+                    </td>
+                  ) : (
+                  <>
                   <td className={`${TD} text-right font-bold`}>{r.priceBasis === "FREE" ? t("pax.free") : r.priceSatang === null ? "—" : `฿${money(r.priceSatang)}`}</td>
                   <td className={TD}>
                     {r.priceBasis === "DERIVED_PCT" ? (
@@ -257,6 +281,8 @@ export default function ProductsScreenEditor({ unitSlug, vm }: { unitSlug: strin
                       t("pax.basisSet")
                     )}
                   </td>
+                  </>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -265,7 +291,18 @@ export default function ProductsScreenEditor({ unitSlug, vm }: { unitSlug: strin
         <p className="text-sm text-[color:var(--color-muted)]">{t("pax.note")}</p>
       </section>
 
-      {/* ── ราคาตามฤดูกาลและรายรอบ ── */}
+      {/* ── ราคาตามฤดูกาลและรายรอบ (สินค้าผูกเรือ ⇒ ราคาเคบินในแท็บเรือแทน · B-31/Q5) ── */}
+      {lvbPrices ? (
+        <section data-testid="trips-lvb-prices-moved" className={CARD}>
+          <h3 className="text-base font-bold">{t("seasons.title")}</h3>
+          <p className="text-sm text-[color:var(--color-ink-soft)]">
+            {t("lvb.editor.pricesInTab")}{" "}
+            <a href="#vessel" className="text-[color:var(--color-accent)] underline">
+              {t("lvb.editor.paxPriceInTab")}
+            </a>
+          </p>
+        </section>
+      ) : (
       <section className={CARD}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-base font-bold">{t("seasons.title")}</h3>
@@ -354,13 +391,14 @@ export default function ProductsScreenEditor({ unitSlug, vm }: { unitSlug: strin
         </div>
         {vm.departuresTruncated ? <p role="status" className="text-sm text-[color:var(--color-ink-soft)]">{t("seasons.depTruncated", { n: vm.pricedShown, total: vm.pricedTotal })}</p> : null}
       </section>
+      )}
 
       {/* ── รายการเสริม ── */}
       <section id="extras" className={CARD}>
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-base font-bold">{t("extras.title")}</h3>
           {!f.readOnly ? (
-            <button type="button" data-testid="trips-extra-add" className={BTN} onClick={() => setDialog({ kind: "extra" })}>
+            <button type="button" data-testid="trips-extra-add" className={`${BTN} ${isLvb ? "max-sm:hidden" : ""}`} onClick={() => setDialog({ kind: "extra" })}>
               {t("extras.add")}
             </button>
           ) : null}
@@ -456,7 +494,7 @@ export default function ProductsScreenEditor({ unitSlug, vm }: { unitSlug: strin
       {dialog?.kind === "option" ? <OptionDialog unitSlug={unitSlug} productId={p.id} onClose={close} /> : null}
       {dialog?.kind === "season" && adult ? <SeasonDialog unitSlug={unitSlug} productId={p.id} currency={p.currency} adultPaxTypeId={adult.paxTypeId} onClose={close} /> : null}
       {dialog?.kind === "depPrice" && adult ? <DepPriceDialog unitSlug={unitSlug} vm={vm} adultPaxTypeId={adult.paxTypeId} onClose={close} /> : null}
-      {dialog?.kind === "extra" ? <ExtraDialog unitSlug={unitSlug} productId={p.id} onClose={close} /> : null}
+      {dialog?.kind === "extra" ? <ExtraDialog unitSlug={unitSlug} productId={p.id} productType={p.productType} onClose={close} /> : null}
       {dialog?.kind === "pickup" ? <PickupDialog unitSlug={unitSlug} zone={dialog.zone} canPrice={f.canEditPrices} onClose={close} /> : null}
       {dialog?.kind === "content" ? <ContentDialog unitSlug={unitSlug} productId={p.id} section={dialog.section} cur={vm.content.texts[dialog.section] ?? { th: "", en: "" }} onClose={close} /> : null}
     </div>
@@ -776,7 +814,7 @@ function DepPriceDialog({ unitSlug, vm, adultPaxTypeId, onClose }: { unitSlug: s
   );
 }
 
-function ExtraDialog({ unitSlug, productId, onClose }: { unitSlug: string; productId: string; onClose: () => void }) {
+function ExtraDialog({ unitSlug, productId, productType, onClose }: { unitSlug: string; productId: string; productType: string; onClose: () => void }) {
   const t = useTranslations("trips");
   const { busy, error, run } = useRunner(t("common.failed"));
   const [kind, setKind] = useState<string>("EQUIPMENT");
@@ -785,6 +823,7 @@ function ExtraDialog({ unitSlug, productId, onClose }: { unitSlug: string; produ
   const [th, setTh] = useState("");
   const [price, setPrice] = useState("");
   const amount = bahtToSatang(price);
+  const boatNightBlocked = mandatory && productType === "LIVEABOARD";
   return (
     <Dialog title={t("extras.add")} onClose={onClose} closeLabel={t("common.close")} busy={busy}>
       <Field label={t("create.nameTh")}>
@@ -801,8 +840,8 @@ function ExtraDialog({ unitSlug, productId, onClose }: { unitSlug: string; produ
           </select>
         </Field>
         <Field label={t("extras.colBasis")}>
-          <select className={INPUT} value={basis} onChange={(e) => setBasis(e.target.value)}>
-            {EXTRA_BASIS_CODES.map((k) => (
+          <select data-testid="trips-extra-basis" className={INPUT} value={basis} onChange={(e) => setBasis(e.target.value)}>
+            {EXTRA_BASIS_CODES.filter((k) => !(boatNightBlocked && k === "PER_BOAT_NIGHT")).map((k) => (
               <option key={k} value={k}>
                 {t(`extras.basis.${k}`)}
               </option>
@@ -814,7 +853,17 @@ function ExtraDialog({ unitSlug, productId, onClose }: { unitSlug: string; produ
         <input className={INPUT} inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} />
       </Field>
       <label className="flex min-h-11 items-center gap-2 text-sm">
-        <input type="checkbox" className="h-5 w-5" checked={mandatory} onChange={(e) => setMandatory(e.target.checked)} />
+        <input
+          type="checkbox"
+          data-testid="trips-extra-mandatory"
+          className="h-5 w-5"
+          checked={mandatory}
+          onChange={(e) => {
+            setMandatory(e.target.checked);
+            // TRIPS L1.3 b ▸ Q8: บังคับบน Liveaboard ⇒ ไม่มีตัวเลือก "ลำ·คืน" (ค่าจอดเรือต่อลำ = ต้นทุนรอบ · บริการปฏิเสธเหมือนเดิม) ◂
+            if (e.target.checked && productType === "LIVEABOARD" && basis === "PER_BOAT_NIGHT") setBasis("PER_PAX");
+          }}
+        />
         {t("extras.required")}
       </label>
       <p className="text-sm text-[color:var(--color-muted)]">{t("extras.flagsHint")}</p>

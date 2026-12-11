@@ -1,0 +1,674 @@
+<!doctype html>
+<html lang="th"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>09c-cabin-prices — ราคาเคบินและค่าบังคับ (B2 · B3)</title>
+<style>
+/* ══ 09b · ตัวสร้างผังเรือ รอบ b — ภาษาภาพยกจาก 09-deckplan-builder.html (ค่าสุดท้ายหลัง "รอบ 3 โปร่งขึ้น")
+   จานสีเดียวกับ 09 ทุกประการ — ห้ามเพิ่มสีอื่น:
+   ขาว #fff · พื้นรอง #fafafa · พื้นเวที #f4f5f7 · ตัวอักษร #0a0a0a/#404040/#737373/#a3a3a3
+   เส้น #e5e5e5/#d4d4d4 · accent #1d4ed8 (+#e9eefc) · danger #b91c1c
+   จอ: ≥1201 = คอม (1440) · 641–1200 = แท็บเล็ต (1024) · ≤640 = มือถือ (390 · ดูอย่างเดียว OQ8) */
+:root{
+  --ink:#0a0a0a; --ink2:#404040; --mut:#737373; --mut2:#a3a3a3;
+  --line:#e5e5e5; --line2:#d4d4d4; --sf:#fff; --sf2:#fafafa; --stage:#f4f5f7;
+  --acc:#1d4ed8; --acc-bg:#e9eefc; --dg:#b91c1c;
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-font-smoothing:antialiased}
+body{font-family:'Noto Sans Thai','Sarabun',system-ui,sans-serif;color:var(--ink);background:var(--stage);font-size:15px;line-height:1.5}
+b{font-weight:700}
+svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+svg.i.sm{width:15px;height:15px;stroke-width:1.9}
+svg.i.lg{width:24px;height:24px}
+svg.i.xs{width:12px;height:12px;stroke-width:2.2}
+
+/* ── เอกสาร ── */
+.doc{padding:36px;display:flex;flex-direction:column;gap:56px}
+.doc-h h1{font-size:20px;letter-spacing:-.01em}
+.doc-h p{font-size:13.5px;color:var(--ink2);margin-top:6px;max-width:1100px}
+.cap{font-size:13px;font-weight:700;color:var(--ink2);margin:0 0 10px 3px;display:flex;gap:10px;align-items:baseline}
+.cap{flex-wrap:wrap;row-gap:4px}
+.cap .ct{white-space:nowrap}
+.cap .cn{font-weight:400;color:var(--mut);flex:1 1 320px;min-width:0}
+.sid{flex:none;display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:6px;background:var(--ink);color:var(--sf)!important;font-size:12px!important;font-weight:700!important;letter-spacing:.02em;transform:translateY(-1px)}
+.frame{background:var(--sf);border:1px solid var(--line);border-radius:22px;overflow:hidden;position:relative;display:flex;flex-direction:column}
+
+/* ── หัวแอป (แบบ 09) ── */
+.dh{display:flex;align-items:center;gap:14px;padding:16px 32px;border-bottom:1px solid var(--line);min-width:0}
+.dh .lg{width:34px;height:34px;border-radius:9px;background:var(--ink);color:var(--sf);display:grid;place-items:center;font-weight:700;font-size:13px;flex:none}
+.dh>b{font-size:16px;white-space:nowrap}
+.dh .sp{flex:1}
+.dh nav{display:flex;gap:4px;margin-left:18px}
+.dh nav span{padding:8px 14px;border-radius:10px;font-size:14.5px;color:var(--mut);white-space:nowrap}
+.dh nav span.on{background:var(--sf2);color:var(--ink);font-weight:700;border:1px solid var(--line)}
+.dh .burger{display:none;color:var(--ink2)}
+.dh .act{display:flex;gap:10px;align-items:center}
+.mu2{color:var(--mut);font-size:13px}
+.pg{padding:26px 36px 40px;display:flex;flex-direction:column;gap:28px;min-width:0}
+.crumb{font-size:13px;color:var(--mut)}
+.ttl{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.ttl h2{font-size:22px;letter-spacing:-.01em;line-height:1.3}
+.ttl .sp{flex:1}
+.subnav{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-top:-6px}
+.subnav span{padding:10px 16px;font-size:14.5px;color:var(--mut);border-bottom:2px solid transparent;white-space:nowrap}
+.subnav span.on{color:var(--ink);font-weight:700;border-bottom-color:var(--acc)}
+
+/* ── ปุ่ม ── */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;height:46px;padding:0 20px;border-radius:13px;font-size:15px;font-weight:500;border:1px solid transparent;white-space:nowrap;background:var(--sf);color:var(--ink);font-family:inherit}
+.btn.pri{background:var(--ink);color:var(--sf)}
+.btn.gh{border-color:var(--line)}
+.btn.sm{height:40px;padding:0 14px;font-size:14px;border-radius:11px}
+.btn.dgt{border-color:var(--line);color:var(--dg)}
+.btn.dgs{border-color:var(--dg);color:var(--dg);font-weight:700}
+.btn.off{color:var(--mut2);border-color:var(--line);background:var(--sf2);font-weight:500}
+.btn.pri.off{background:var(--line);color:var(--mut);border-color:var(--line)}
+.btn.blk{width:100%}
+.btns{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.lnk{color:var(--acc);font-weight:700}
+
+/* ── การ์ด/ตาราง ── */
+.card{border:1px solid var(--line);border-radius:18px;background:var(--sf);padding:28px;min-width:0}
+.card.p0{padding:0;overflow:hidden}
+.ch{font-size:16px;font-weight:700;display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap}
+.ch .sp{flex:1}
+.card.p0 .ch{padding:22px 24px 0}
+.xt{width:100%;border-collapse:collapse;font-size:14px}
+.xt th{text-align:left;font-size:12.5px;color:var(--mut);font-weight:600;padding:12px 14px;border-bottom:1px solid var(--line);white-space:nowrap;background:var(--sf2)}
+.xt td{padding:14px;border-bottom:1px solid var(--line);vertical-align:middle}
+.xt tr:last-child td{border-bottom:0}
+.xt .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.xt small{display:block;color:var(--mut);font-size:12.5px}
+.xt tr.dim td{color:var(--mut)}
+.xt tr.sel td{background:var(--acc-bg)}
+.xt tr.sel td:first-child{box-shadow:inset 3px 0 0 var(--acc)}
+.xt tr.err td:first-child{box-shadow:inset 3px 0 0 var(--dg)}
+.xt tr.grp td{background:var(--sf2);font-size:13px;font-weight:700;color:var(--ink2);padding:10px 14px}
+.xt td .ac{display:flex;gap:8px;justify-content:flex-end}
+.nw{white-space:nowrap}
+
+/* ── ป้าย ── */
+.chip{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 11px;border-radius:8px;border:1px solid var(--line);font-size:13px;color:var(--mut);background:var(--sf);white-space:nowrap}
+.chip.ink{border-color:var(--ink);color:var(--ink);font-weight:700}
+.chip.dg{border-color:var(--dg);color:var(--dg);font-weight:700}
+.chip.acc{border-color:var(--acc);color:var(--acc);font-weight:700;background:var(--acc-bg)}
+.chip.dash{border-style:dashed}
+.dft{font-size:11.5px;color:var(--mut);border:1px solid var(--line);border-radius:5px;padding:0 6px;white-space:nowrap;display:inline-block;line-height:18px}
+.dft.ac{color:var(--acc);border-color:var(--acc);background:var(--acc-bg);font-weight:700}
+.dft.dg{color:var(--dg);border-color:var(--dg);font-weight:700}
+
+/* ── กล่องข้อความ (แบบ 09: nt / info / alrt) ── */
+.nt{display:flex;align-items:flex-start;gap:10px;padding:14px 16px;border-radius:14px;background:var(--acc-bg);color:var(--acc);font-size:14px;line-height:1.55}
+.nt.gh{background:var(--sf2);color:var(--ink2)}
+.nt svg{margin-top:3px}
+.nt small{display:block;color:var(--mut);font-size:13px}
+.nt .sp{flex:1}
+.nt .tx{flex:1;min-width:0}
+.alrt{display:flex;align-items:flex-start;gap:12px;border:1.5px solid var(--dg);border-radius:14px;padding:14px 18px;font-size:14.5px;color:var(--ink2);background:var(--sf)}
+.alrt>svg{color:var(--dg);margin-top:3px}
+.alrt b{color:var(--dg)}
+.alrt .tx{flex:1;min-width:0}
+.alrt small{display:block;color:var(--mut);font-size:13px;margin-top:2px}
+.alrt.ink{border-color:var(--ink)}.alrt.ink>svg,.alrt.ink b{color:var(--ink)}
+.alrt.acc{border-color:var(--acc);background:var(--acc-bg)}.alrt.acc>svg,.alrt.acc b{color:var(--acc)}
+
+/* ── แบบฟอร์ม ── */
+.fr{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line);font-size:14px;min-width:0}
+.fr:first-child{border-top:0}
+.fr .k{color:var(--mut);flex:none;width:130px}
+.fr .sp{flex:1}
+.fr .inp{border:1px solid var(--line);border-radius:11px;padding:7px 12px;font-weight:600;background:var(--sf);min-width:0}
+.fld{display:flex;flex-direction:column;gap:6px;min-width:0}
+.fld>label{font-size:13.5px;font-weight:700;color:var(--ink2)}
+.fld>label small{font-weight:400;color:var(--mut);font-size:12.5px;margin-left:4px}
+.in{min-height:48px;border:1px solid var(--line);border-radius:13px;padding:0 16px;display:flex;align-items:center;gap:8px;font-size:15px;background:var(--sf);color:var(--ink);min-width:0}
+.in.ph{color:var(--mut2)}
+.in.sel::after{content:"▾";margin-left:auto;color:var(--mut)}
+.in.lock{background:var(--sf2);color:var(--mut)}
+.in.er{border-color:var(--dg);box-shadow:inset 0 0 0 1px var(--dg)}
+.in .u{margin-left:auto;color:var(--mut);font-size:13.5px}
+.help{font-size:12.5px;color:var(--mut)}
+.help.er{color:var(--dg);font-weight:600}
+.fg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 20px}
+.fg .w2{grid-column:1/-1}
+.fg3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 20px}
+.opt{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--sf)}
+.opt.on{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.opt.off{background:var(--sf2);color:var(--mut)}
+.opt .tx{flex:1;min-width:0}
+.opt .tx small{display:block;color:var(--mut);font-size:13px;margin-top:2px}
+.rd{width:20px;height:20px;border-radius:50%;border:1.5px solid var(--line2);flex:none;margin-top:2px;background:var(--sf)}
+.rd.on{border:6px solid var(--ink)}
+.bx{width:20px;height:20px;border-radius:6px;border:1.5px solid var(--line2);display:grid;place-items:center;flex:none;color:var(--sf);background:var(--sf)}
+.bx.on{background:var(--ink);border-color:var(--ink)}
+.tg{width:38px;height:22px;border-radius:11px;background:var(--line2);position:relative;flex:none;display:inline-block}
+.tg::after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:var(--sf)}
+.tg.on{background:var(--ink)}.tg.on::after{left:18px}
+.cnt{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:11px;height:36px}
+.cnt span{width:34px;text-align:center;font-size:17px;color:var(--ink2)}.cnt b{width:22px;text-align:center;font-size:15px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:13px;padding:4px;gap:4px;background:var(--sf2);flex-wrap:wrap;max-width:100%}
+.seg span{display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 16px;border-radius:10px;font-size:14.5px;color:var(--mut);white-space:nowrap}
+.seg span.on{background:var(--sf);color:var(--ink);font-weight:700;box-shadow:0 1px 3px rgba(10,10,10,.1)}
+.seg span.off{color:var(--mut2)}
+
+/* ── รายการตรวจ (แบบ 09 todo) ── */
+.todo{display:flex;align-items:center;gap:10px;padding:11px 0;border-top:1px solid var(--line);font-size:14px}
+.todo:first-of-type{border-top:0}.todo .sp{flex:1}
+.todo .tbx{width:20px;height:20px;border-radius:6px;border:1.5px solid var(--line2);display:grid;place-items:center;flex:none;color:var(--sf)}
+.todo.dn .tbx{background:var(--ink);border-color:var(--ink)}.todo.dn{color:var(--mut)}
+.todo.er .tbx{background:var(--dg);border-color:var(--dg)}
+.todo.er>.tx b{color:var(--dg)}
+.todo .tx{flex:1;min-width:0}
+.todo .tx small{display:block;color:var(--mut);font-size:12.5px}
+
+/* ── ผัง (แบบ 09) ── */
+.cnv{border:1px solid var(--line);border-radius:16px;padding:22px;background-image:radial-gradient(var(--line2) 1px,transparent 1px);background-size:20px 20px;background-color:var(--sf2);min-width:0}
+.hul2{border:1.5px solid var(--ink2);border-radius:26px 140px 140px 26px;background:var(--sf);padding:14px 90px 14px 14px;display:grid;gap:8px;position:relative}
+.crow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.cb2{border:1.5px solid var(--ink2);border-radius:11px;background:var(--sf);padding:8px 10px;min-height:78px;font-size:12px;line-height:1.35;position:relative;color:var(--mut);min-width:0}
+.cb2 b{display:block;font-size:14.5px;color:var(--ink)}
+.cb2.new{border-style:dashed;border-color:var(--acc);background:var(--acc-bg);color:var(--acc)}.cb2.new b{color:var(--acc)}
+.cb2.sel{box-shadow:0 0 0 3px var(--acc-bg),0 0 0 4.5px var(--acc)}
+.cb2.er{border-color:var(--dg);box-shadow:inset 0 0 0 1px var(--dg);color:var(--dg)}.cb2.er b{color:var(--dg)}
+.cb2 .bd{position:absolute;top:8px;right:8px;width:18px;height:18px;border-radius:50%;background:var(--dg);color:var(--sf);display:grid;place-items:center;font-size:11px;font-weight:700}
+.zn2{border:1px dashed var(--line2);border-radius:11px;display:grid;place-items:center;font-size:12px;color:var(--mut);min-height:78px;text-align:center;padding:6px;background:repeating-linear-gradient(135deg,var(--sf) 0 7px,var(--sf2) 7px 14px)}
+.zn2.sel{box-shadow:0 0 0 3px var(--acc-bg),0 0 0 4.5px var(--acc);color:var(--acc)}
+.cor{height:18px;border-top:1px dashed var(--line2);border-bottom:1px dashed var(--line2);font-size:11px;color:var(--mut2);display:grid;place-items:center}
+.pal{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;font-size:13.5px;background:var(--sf);min-width:0}
+.pal .pw{width:34px;height:24px;border:1.5px solid var(--ink2);border-radius:6px;flex:none;display:grid;place-items:center;font-size:10px;font-weight:700}
+.pal small{display:block;color:var(--mut);font-size:12px}
+.pal.on{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.fl{font-size:13.5px;font-weight:700;color:var(--ink2);margin-bottom:8px}
+
+/* ── โครงหลายคอลัมน์ ── */
+.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;align-items:start}
+.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.g4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.gside{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:22px;align-items:start}
+.g3c{display:grid;grid-template-columns:250px minmax(0,1fr) 340px;gap:22px;align-items:start}
+.col{display:flex;flex-direction:column;gap:12px;min-width:0}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.sp{flex:1}
+.mu{color:var(--mut)}
+.ink2{color:var(--ink2)}
+.small{font-size:13px}
+.hr{height:1px;background:var(--line)}
+
+/* ── การ์ดเรือ ── */
+.vc{border:1px solid var(--line);border-radius:18px;background:var(--sf);overflow:hidden;display:flex;flex-direction:column;min-width:0}
+.vc .ph{height:120px;background:linear-gradient(160deg,var(--stage),var(--sf2));border-bottom:1px solid var(--line);display:grid;place-items:center;color:var(--mut2)}
+.vc .bd2{padding:18px 20px 20px;display:flex;flex-direction:column;gap:10px}
+.vc .nm{font-size:16px;font-weight:700;line-height:1.35}
+.vc .ln{display:flex;justify-content:space-between;gap:10px;font-size:13.5px;color:var(--ink2)}
+.vc .ln span:first-child{color:var(--mut)}
+.vc.arch{background:var(--sf2)}
+.vc.arch .ph{background:repeating-linear-gradient(135deg,var(--sf) 0 7px,var(--sf2) 7px 14px)}
+.empty{border:1.5px dashed var(--line2);border-radius:18px;padding:44px 24px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px;background:var(--sf2)}
+.empty .big{font-size:18px;font-weight:700}
+.empty p{color:var(--ink2);font-size:14px;max-width:560px}
+.steps3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;width:100%;max-width:820px;margin-top:8px;text-align:left}
+.steps3 div{border:1px solid var(--line);border-radius:14px;padding:12px 14px;background:var(--sf);font-size:13.5px}
+.steps3 b{display:block;font-size:14px}
+.photo{border-radius:12px;border:1px solid var(--line);background:linear-gradient(160deg,var(--stage),var(--sf2));display:grid;place-items:center;color:var(--mut);min-height:84px}
+
+/* ── กล่องโต้ตอบบนพื้นมืด ── */
+.dlgw{background:rgba(10,10,10,.28);padding:36px;display:flex;justify-content:center;align-items:flex-start;min-width:0}
+.dlg{background:var(--sf);border-radius:22px;width:100%;max-width:760px;padding:28px;display:flex;flex-direction:column;gap:18px;box-shadow:0 14px 40px rgba(10,10,10,.2);min-width:0}
+.dlg.w9{max-width:980px}
+.dlg h3{font-size:20px;letter-spacing:-.01em;line-height:1.35}
+.dlg .ft{display:flex;gap:10px;justify-content:flex-end;align-items:center;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:18px}
+.dlg .ft .sp{flex:1}
+ul.ls{padding-left:20px;font-size:14px;display:flex;flex-direction:column;gap:4px}
+.kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 16px;font-size:14px}
+.kv dt{color:var(--mut)}
+.kv dd{min-width:0}
+
+/* ── สรุปก่อน/หลัง ── */
+.ba{display:grid;grid-template-columns:minmax(0,1fr) 40px minmax(0,1fr);align-items:stretch;gap:0}
+.ba .b{border:1px solid var(--line);border-radius:14px;padding:14px 16px;background:var(--sf2)}
+.ba .b.af{background:var(--acc-bg);border-color:var(--acc)}
+.ba .b .k{font-size:12.5px;color:var(--mut)}
+.ba .b .v{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.01em;margin-top:2px}
+.ba .b .d{font-size:13px;color:var(--ink2);margin-top:2px}
+.ba .ar{display:grid;place-items:center;color:var(--mut)}
+
+/* ── รอบที่กระทบ ── */
+.dep{border:1px solid var(--line);border-radius:16px;padding:16px 18px;display:flex;flex-direction:column;gap:10px;background:var(--sf)}
+.dep.need{border-color:var(--dg);box-shadow:inset 3px 0 0 var(--dg)}
+.dep.ok{border-color:var(--ink);box-shadow:inset 3px 0 0 var(--ink)}
+.dep .hd{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.dep .hd b{font-size:15px}
+.dep .af{display:flex;flex-direction:column;gap:6px;font-size:13.5px;color:var(--ink2)}
+.dep .af div{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.dep .af .cd{font-weight:700;color:var(--ink);min-width:110px}
+.pin{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border:1.5px solid var(--line2);border-radius:12px;font-size:14px;background:var(--sf)}
+.pin.on{border-color:var(--ink)}
+.pin small{display:block;color:var(--mut);font-size:13px;margin-top:2px}
+.prog{height:8px;border-radius:4px;background:var(--line);overflow:hidden}
+.prog i{display:block;height:100%;background:var(--ink)}
+
+/* ── เวอร์ชัน ── */
+.ver{display:grid;grid-template-columns:150px minmax(0,1fr) auto;gap:18px;align-items:center;padding:18px 24px;border-top:1px solid var(--line)}
+.ver:first-of-type{border-top:0}
+.ver .vn{font-size:16px;font-weight:700}
+.ver .vn small{display:block;font-weight:400;font-size:13px;color:var(--mut)}
+.ver .md{font-size:13.5px;color:var(--ink2);display:flex;flex-direction:column;gap:3px;min-width:0}
+.ver.cur{background:var(--sf2)}
+.ver.ret .vn,.ver.ret .md{color:var(--mut)}
+
+/* ── รูปผัง (โหมดวางบนรูป) ── */
+.img{position:relative;border:1px solid var(--line);border-radius:16px;overflow:hidden;background:var(--sf2);aspect-ratio:2.4/1}
+.img .bp{position:absolute;inset:16px;border:2px solid var(--mut2);border-radius:30px 46% 46% 30px / 30px 50% 50% 30px;background:
+  repeating-linear-gradient(0deg,transparent 0 23px,var(--line) 23px 24px),repeating-linear-gradient(90deg,transparent 0 23px,var(--line) 23px 24px),var(--sf)}
+.img .rm{position:absolute;border:1.5px solid var(--mut2);background:rgba(255,255,255,.6);font-size:10.5px;color:var(--mut2);display:grid;place-items:center;border-radius:4px}
+.pinp{position:absolute;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center}
+.pinp b{background:var(--ink);color:var(--sf);font-size:12px;border-radius:8px;padding:2px 7px;white-space:nowrap}
+.pinp i{width:2px;height:10px;background:var(--ink)}
+.pinp.new b{background:var(--acc)}.pinp.new i{background:var(--acc)}
+.pinp.sel b{box-shadow:0 0 0 3px var(--acc-bg),0 0 0 4.5px var(--acc)}
+.pinp.drag{opacity:.55}
+.drop{border:2px dashed var(--line2);border-radius:16px;padding:26px 16px;text-align:center;background:var(--sf2);display:flex;flex-direction:column;align-items:center;gap:6px}
+
+/* ── แม่แบบ ── */
+.tpl{border:1.5px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:10px;background:var(--sf);min-width:0}
+.tpl.on{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.tpl .mini{display:grid;gap:4px;border:1.5px solid var(--mut2);border-radius:10px 40px 40px 10px;padding:6px 22px 6px 6px}
+.tpl .mini i{display:block;height:16px;border:1.2px solid var(--ink2);border-radius:3px}
+.tpl .nm{font-size:16px;font-weight:700}
+
+/* ── รายการแบบการ์ด (มือถือ) ── */
+.mli{border:1px solid var(--line);border-radius:16px;padding:14px 16px;display:flex;flex-direction:column;gap:6px;background:var(--sf)}
+.mli .r{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.mli .r .sp{flex:1}
+.mli .s{font-size:13px;color:var(--mut)}
+.mdeck{font-size:13.5px;font-weight:700;color:var(--ink2);margin-top:4px}
+
+/* ── ข้อความผิด (แคตตาล็อก) ── */
+.toast{display:flex;gap:12px;align-items:flex-start;border-radius:14px;padding:14px 16px;background:var(--ink);color:var(--sf);font-size:14px;box-shadow:0 10px 28px rgba(10,10,10,.2);max-width:560px}
+.toast small{display:block;color:var(--line2);font-size:13px}
+.ec{border:1px solid var(--line);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:4px;background:var(--sf);min-width:0}
+.ec .cd{font-family:ui-monospace,Menlo,monospace;font-size:11.5px;color:var(--mut)}
+.ec b{font-size:14.5px}
+.ec .nx{font-size:13px;color:var(--ink2)}
+.ec .nx::before{content:"ทางไปต่อ · ";color:var(--acc);font-weight:700}
+
+.berths{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.bt{display:inline-flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:5px 10px;font-size:13px;background:var(--sf)}
+.inp-l{border:1px solid var(--line);border-radius:9px;padding:4px 10px;font-weight:600;white-space:nowrap;font-size:13.5px;background:var(--sf)}
+.m-only{display:none}
+
+/* ══ แท็บเล็ต (1024) ══ */
+@media (max-width:1200px){
+  .doc{padding:24px;gap:44px}
+  .dh{flex-wrap:wrap;padding:14px 24px;row-gap:10px}
+  .dh nav{order:9;width:100%;margin-left:0;overflow:hidden}
+  .dh nav span{padding:6px 12px;font-size:14px}
+  .pg{padding:22px 24px 32px;gap:24px}
+  .g3c{grid-template-columns:minmax(0,1fr) 320px}
+  .g3c>.palc{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+  .g3c>.palc .fl{grid-column:1/-1;margin:0}
+  .gside{grid-template-columns:minmax(0,1fr) 300px}
+  .g4{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .hul2{padding-right:56px}
+  .card{padding:22px}
+  .t-hide{display:none}
+  .fr .k{width:96px}
+}
+/* ══ มือถือ (390) — ดูอย่างเดียว ══ */
+@media (max-width:640px){
+  body{font-size:15px}
+  .doc{padding:12px;gap:32px}
+  .doc-h h1{font-size:18px}
+  .cap{flex-wrap:wrap;gap:6px 8px}
+  .frame{border-radius:18px}
+  .dh{padding:12px 14px;gap:10px;flex-wrap:nowrap}
+  .dh nav,.dh .act{display:none}
+  .dh .burger{display:block}
+  .pg{padding:16px 14px 22px;gap:16px}
+  .ttl h2{font-size:19px}
+  .ttl .btns{width:100%}
+  .subnav{overflow:hidden}
+  .subnav span{padding:9px 10px;font-size:14px}
+  .g2,.g3,.g4,.gside,.g3c,.fg,.fg3,.steps3{grid-template-columns:minmax(0,1fr)}
+  .card{padding:18px}
+  .card.p0 .ch{padding:16px 16px 0}
+  .d-only{display:none!important}
+  .m-only{display:flex;flex-direction:column;gap:10px}
+  .m-only.blk{display:block}
+  .m-only.nt,.m-only.alrt{flex-direction:row}
+  .nt,.alrt{font-size:14px;padding:12px 14px}
+  .btn{white-space:normal;text-align:center;line-height:1.3}
+  .dlgw{padding:12px}
+  .dlg{padding:18px}
+  .ba{grid-template-columns:minmax(0,1fr)}
+  .ba .ar{transform:rotate(90deg);height:30px}
+  .ver{grid-template-columns:minmax(0,1fr);gap:8px;padding:14px 16px}
+  .empty{padding:28px 16px}
+  .hul2{border-radius:18px 60px 60px 18px;padding:10px 30px 10px 10px}
+  .crow{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .img{aspect-ratio:1.6/1}
+  .fr .k{width:110px}
+  .toast{max-width:none}
+  .xt.rsp thead{display:none}
+  .xt.rsp,.xt.rsp tbody,.xt.rsp tr,.xt.rsp td{display:block;width:100%}
+  .xt.rsp tr{border-bottom:1px solid var(--line);padding:10px 16px}
+  .xt.rsp tr:last-child{border-bottom:0}
+  .xt.rsp td{border:0;padding:2px 0;text-align:left!important}
+  .xt.rsp td[data-l]::before{content:attr(data-l) " · ";color:var(--mut);font-size:12.5px}
+  .xt.rsp tr.grp td{padding:6px 0}
+  .xt.rsp td .ac{justify-content:flex-start}
+  .xt.rsp tr.sel{background:var(--acc-bg);box-shadow:inset 3px 0 0 var(--acc)}
+  .xt.rsp tr.sel td{background:transparent;box-shadow:none}
+}
+
+/* ══ 09c · ทริป Liveaboard บนเรือ (L1.3 รอบ b) — ส่วนเพิ่มเท่านั้น · สีเดิมของ 09/09b ห้ามเพิ่ม ══ */
+.xt td .dft.ac{display:inline-block}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}
+.tabs span{display:inline-flex;align-items:center;gap:6px;height:38px;padding:0 14px;border-radius:11px;border:1px solid var(--line);font-size:14px;color:var(--ink2);white-space:nowrap;background:var(--sf)}
+.tabs span.on{border-color:var(--ink);color:var(--ink);font-weight:700;box-shadow:inset 0 0 0 1px var(--ink)}
+.tabs span.off{color:var(--mut2);background:var(--sf2)}
+.pm td{padding:10px 12px}
+.pm th{padding:12px}
+.pc{display:inline-flex;align-items:center;gap:6px;min-height:38px;padding:0 12px;border:1px solid var(--line);border-radius:10px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;background:var(--sf);font-size:14px}
+.pc.inh{font-weight:400;color:var(--mut);border-style:dashed;background:var(--sf2);font-size:13px}
+.pc.gap{color:var(--dg);border:1.5px dashed var(--dg);font-size:13px}
+.pc.edit{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc);min-width:120px}
+.pc.ro{border-color:transparent;background:transparent;padding:0;min-height:0}
+.pc.none{font-weight:400;color:var(--mut2);border-color:transparent;background:transparent}
+.tyn{font-weight:700;font-size:14.5px}
+.tyn small{display:block;font-weight:400}
+.sum3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.sum3 .b{border:1px solid var(--line);border-radius:14px;padding:12px 14px;background:var(--sf2);min-width:0}
+.sum3 .b .k{font-size:12.5px;color:var(--mut)}
+.sum3 .b .v{font-size:18px;font-weight:700;font-variant-numeric:tabular-nums}
+.sum3 .b .d{font-size:12.5px;color:var(--ink2)}
+.sum3 .b.af{background:var(--acc-bg);border-color:var(--acc)}
+.sum3 .b.er{border-color:var(--dg);background:var(--sf)}
+.sum3 .b.er .v{color:var(--dg)}
+.pnl{border:1px solid var(--line);border-radius:18px;background:var(--sf);display:flex;flex-direction:column;min-width:0}
+.pnl .hd{padding:18px 20px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:6px}
+.pnl .hd>.row{flex-wrap:nowrap;align-items:flex-start}
+.pnl .chip{white-space:normal;height:auto;min-height:28px;padding:3px 10px;line-height:1.35}
+.pnl .hd .t{font-size:16px;font-weight:700;line-height:1.35}
+.pnl .bd{padding:16px 20px;display:flex;flex-direction:column;gap:12px}
+.pnl .big{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.pnl .acts{display:flex;flex-direction:column;gap:8px}
+.pnl .acts .why{font-size:12.5px;color:var(--mut);margin:-4px 0 2px 4px}
+.res{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:14px;background:var(--sf)}
+.res.lock{background:var(--sf2)}
+.res small{display:block;color:var(--mut);font-size:12.5px}
+.res .tx{flex:1;min-width:0}
+.mrow{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:14px;flex-wrap:wrap}
+.mrow:first-of-type{border-top:0}
+.mrow .k{color:var(--ink2);flex:1;min-width:0}
+.skip{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line);font-size:14px}
+.skip:first-child{border-top:0}
+.skip .tx{flex:1;min-width:0}
+.skip small{display:block;color:var(--mut);font-size:12.5px}
+.vpick{display:flex;flex-direction:column;gap:10px}
+.code{font-family:ui-monospace,Menlo,monospace;font-size:11.5px;color:var(--mut)}
+@media (max-width:1200px){
+  .sum3{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media (max-width:640px){
+  .sum3{grid-template-columns:minmax(0,1fr)}
+  .cap .ct{white-space:normal}
+  .chip{white-space:normal;height:auto;min-height:28px;padding:3px 10px;line-height:1.35}
+  .tabs{gap:6px}
+  .tabs span{padding:0 10px;font-size:13.5px}
+  .pc{white-space:normal}
+  .pnl .hd,.pnl .bd{padding:14px 16px}
+  .dlg .ft .btn{flex:1 1 auto}
+}
+</style></head>
+<body>
+<svg style="display:none" aria-hidden="true">
+ <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+ <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></symbol>
+ <symbol id="i-cv" viewBox="0 0 24 24"><path d="m6 9.5 6 6 6-6"/></symbol>
+ <symbol id="i-ar" viewBox="0 0 24 24"><path d="m9.5 5 7 7-7 7"/></symbol>
+ <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+ <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+ <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+ <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></symbol>
+ <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7"/></symbol>
+ <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1Z"/><path d="M9.5 21v-6h5v6"/></symbol>
+ <symbol id="i-in" viewBox="0 0 24 24"><path d="M12 4v13"/><path d="m6.5 11.5 5.5 5.5 5.5-5.5"/><path d="M4 21h16"/></symbol>
+ <symbol id="i-out" viewBox="0 0 24 24"><path d="M12 20V7"/><path d="m6.5 12.5 5.5-5.5 5.5 5.5"/><path d="M4 3h16"/></symbol>
+ <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.4"/><path d="M2.5 20c0-3.6 2.9-5.5 6.5-5.5s6.5 1.9 6.5 5.5M16 5.4a3.4 3.4 0 0 1 0 6.4M18 14.8c2.2.6 3.5 2.3 3.5 5.2"/></symbol>
+ <symbol id="i-box" viewBox="0 0 24 24"><path d="M12 3 4 7v10l8 4 8-4V7Z"/><path d="m4 7 8 4 8-4M12 11v10"/></symbol>
+ <symbol id="i-wallet" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18"/><circle cx="17" cy="14.5" r="1.2" fill="currentColor" stroke="none"/></symbol>
+ <symbol id="i-book" viewBox="0 0 24 24"><path d="M5 4h13a1 1 0 0 1 1 1v15a1 1 0 0 1-1 1H5Z"/><path d="M8.5 4v17M11.5 9h4M11.5 13h4"/></symbol>
+ <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 6.5A1 1 0 0 1 4.5 5.5h4.2l1.8 2.2h9a1 1 0 0 1 1 1v9.8a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1Z"/></symbol>
+ <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 14a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V20a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H4a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H10a1.6 1.6 0 0 0 1-1.5V4a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V10a1.6 1.6 0 0 0 1.5 1H20a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1Z"/></symbol>
+ <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6Z"/><path d="M14 3v4h4M9 12h6M9 16h4"/></symbol>
+ <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6Z"/><path d="M14 3v4h4"/></symbol>
+ <symbol id="i-import" viewBox="0 0 24 24"><path d="M12 3v11"/><path d="m7.5 9.5 4.5 4.5 4.5-4.5"/><path d="M4 17v3h16v-3"/></symbol>
+ <symbol id="i-print" viewBox="0 0 24 24"><path d="M7 9V3h10v6"/><rect x="3.5" y="9" width="17" height="8" rx="2"/><path d="M7 14h10v7H7Z"/></symbol>
+ <symbol id="i-qr" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1"/><path d="M14 14h3v3h-3ZM20.5 14v3M14 20.5h6.5"/></symbol>
+ <symbol id="i-cam" viewBox="0 0 24 24"><path d="M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="3.2"/></symbol>
+ <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3.5 13.7 9 19 10.5 13.7 12 12 17.5 10.3 12 5 10.5 10.3 9 12 3.5ZM18.5 16l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2Z"/></symbol>
+ <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4h11l-1.5 3.5L16 11H5"/></symbol>
+ <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+ <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></symbol>
+ <symbol id="i-swap" viewBox="0 0 24 24"><path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5"/></symbol>
+ <symbol id="i-bank" viewBox="0 0 24 24"><path d="M3.5 9.5 12 4l8.5 5.5"/><path d="M5.5 9.5v9M10 9.5v9M14 9.5v9M18.5 9.5v9M3 20h18"/></symbol>
+ <symbol id="i-cash" viewBox="0 0 24 24"><rect x="3" y="6.5" width="18" height="11" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M6.5 12h.01M17.5 12h.01"/></symbol>
+ <symbol id="i-pig" viewBox="0 0 24 24"><path d="M3.5 12.5A6.5 6.5 0 0 1 10 8h4a6 6 0 0 1 5.4 3.4l1.6.6v3l-1.8.4A6.2 6.2 0 0 1 16 18.5V20h-3v-1.2h-2V20H8v-1.9a6.4 6.4 0 0 1-4.5-5.6Z"/><path d="M8.5 5.5 10 8M15.5 11.5h.01"/></symbol>
+ <symbol id="i-cheque" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10.5h6M6 14h3.5M15 13.5l1.6 1.6L20 11.5"/></symbol>
+ <symbol id="i-pct" viewBox="0 0 24 24"><circle cx="7.5" cy="7.5" r="2.6"/><circle cx="16.5" cy="16.5" r="2.6"/><path d="m5 19 14-14"/></symbol>
+ <symbol id="i-tree" viewBox="0 0 24 24"><path d="M5 4v15h5M5 11h5"/><rect x="10" y="2.5" width="9" height="4" rx="1.2"/><rect x="10" y="9" width="9" height="4" rx="1.2"/><rect x="10" y="16" width="9" height="4" rx="1.2"/></symbol>
+ <symbol id="i-list" viewBox="0 0 24 24"><path d="M4.5 6.5h.01M9 6.5h10.5M4.5 12h.01M9 12h10.5M4.5 17.5h.01M9 17.5h10.5"/></symbol>
+ <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></symbol>
+ <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol>
+ <symbol id="i-report" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></symbol>
+ <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="9.5" rx="2.2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></symbol>
+ <symbol id="i-asset" viewBox="0 0 24 24"><path d="M3.5 20V9l8.5-5 8.5 5v11"/><rect x="8" y="12" width="8" height="8" rx="1"/></symbol>
+ <symbol id="i-shop" viewBox="0 0 24 24"><path d="M4 9V4h16v5"/><path d="M3 9h18l-1.4 11a1 1 0 0 1-1 .9H5.4a1 1 0 0 1-1-.9Z"/><path d="M9.5 13h5"/></symbol>
+ <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13.5a3.6 3.6 0 0 0 5.2.3l2.6-2.6a3.6 3.6 0 0 0-5.1-5.1l-1.5 1.5"/><path d="M14 10.5a3.6 3.6 0 0 0-5.2-.3l-2.6 2.6a3.6 3.6 0 0 0 5.1 5.1l1.5-1.5"/></symbol>
+ <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5.5" width="18" height="13" rx="2.2"/><path d="m3.6 7 8.4 6 8.4-6"/></symbol>
+ <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="12" height="12" rx="2"/><path d="M15.5 8.5v-3a2 2 0 0 0-2-2h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h3"/></symbol>
+ <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9a2.1 2.1 0 0 0-3-3L5 17Z"/><path d="m14.5 7.5 2 2"/></symbol>
+ <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3.2"/></symbol>
+ <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/></symbol>
+ <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 6h16l-6 7v6l-4-2v-4L4 6Z"/></symbol>
+ <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 17V5"/><path d="m7.5 9.5 4.5-4.5 4.5 4.5"/><path d="M4 17v3h16v-3"/></symbol>
+ <symbol id="i-truck" viewBox="0 0 24 24"><rect x="2.5" y="7" width="11" height="9" rx="1.4"/><path d="M13.5 10h4l3 3.2V16h-7Z"/><circle cx="7" cy="18.5" r="1.8"/><circle cx="17" cy="18.5" r="1.8"/></symbol>
+ <symbol id="i-tag" viewBox="0 0 24 24"><path d="M4 11V5a1 1 0 0 1 1-1h6l9 9-7 7-9-9Z"/><circle cx="8" cy="8" r="1.3"/></symbol>
+ <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4 2.5 20h19Z"/><path d="M12 10v4M12 17h.01"/></symbol>
+ <symbol id="i-drag" viewBox="0 0 24 24"><path d="M12 16V6"/><path d="m7.5 10.5 4.5-4.5 4.5 4.5"/><rect x="3.5" y="16" width="17" height="4.5" rx="1.5"/></symbol>
+
+ <symbol id="i-ship" viewBox="0 0 24 24"><path d="M3 15.5h18l-2.2 4.2a1 1 0 0 1-.9.5H6.1a1 1 0 0 1-.9-.5Z"/><path d="M6 15.5V10h12v5.5M9 10V6.5h6V10M12 6.5V3.5"/></symbol>
+ <symbol id="i-archive" viewBox="0 0 24 24"><rect x="3.5" y="4" width="17" height="4.5" rx="1.2"/><path d="M5 8.5V19a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8.5M10 12.5h4"/></symbol>
+ <symbol id="i-pin" viewBox="0 0 24 24"><path d="M9 3.5h6l-1 5 3.5 3.5h-11L10 8.5Z"/><path d="M12 12v8.5"/></symbol>
+ <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.2"/><circle cx="9" cy="10" r="1.8"/><path d="m4 18 5.5-5 4 3.5 2.5-2 4 3.5"/></symbol>
+ <symbol id="i-hist" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.5"/><path d="M4 4v4.5h4.5M12 8v4.5l3 2"/></symbol>
+ <symbol id="i-move" viewBox="0 0 24 24"><path d="M4 12h15M14.5 7.5 19 12l-4.5 4.5"/></symbol>
+ <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4.5 9.5 9 5"/><path d="M4.5 9.5H15a4.5 4.5 0 0 1 0 9h-3"/></symbol>
+ <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3L19.5 9"/><path d="M19.5 4v5h-5"/></symbol>
+
+ <symbol id="i-scale" viewBox="0 0 24 24"><path d="M12 3.5v17M6 20.5h12M4.5 7h15M12 5.5 12 7"/><path d="m6.5 7-3 6.5a3 3 0 0 0 6 0Z"/><path d="m17.5 7-3 6.5a3 3 0 0 0 6 0Z"/></symbol>
+ <symbol id="i-bed" viewBox="0 0 24 24"><path d="M3 18.5V6M3 14h18v4.5M21 14v-2.5a2.5 2.5 0 0 0-2.5-2.5H11v5"/><circle cx="7" cy="11" r="1.8"/></symbol>
+</svg>
+<div class="doc">
+<div class="doc-h"><h1>09c · ทริป Liveaboard บนเรือ — B2 ตารางราคาเคบิน · B3 ค่าบังคับ</h1><p>ภาพร่างจอ L1.3 รอบ b · ดู ณ ศ. 11 ธ.ค. 2569 · อยู่ในแท็บ "เรือและเคบิน" ใต้กล่องเรือ (B1) · แถว = ประเภทเคบินที่อยู่ในผังของเรือ (ใช้อยู่ + รอเริ่ม) · คอลัมน์ = "ทุกคน" + ประเภทผู้เดินทางของสินค้า (นักดำน้ำ/ไม่ดำน้ำ = ชื่อที่ร้านตั้ง) · ตาราง = แถว <code>TripPrice</code> ที่มี <code>cabinTypeId</code> (<code>listPrices</code>) · แก้ช่อง = <code>setPrice {cabinTypeId, paxTypeId?, seasonId?}</code> · ปุ่ม = <code>applyCabinBasePrices</code> · มือถือ: ตั้งราคาได้ แสดงเป็นรายการซ้อน (ไม่มีตาราง)</p></div>
+<section>
+<p class="cap"><span class="sid">B2</span><b class="ct">ยังไม่มีราคาเลย · ช่องโหว่ 3 ประเภท</b> <span class="cn">— แถบแดงจาก <code>priceGaps</code> (ยังไม่มีในบริการ — ช่องว่างข้อมูล D3) · ปุ่ม "ใช้ราคาประเภท" แสดงราคาที่จะเติมจาก <code>VesselCabinType.basePriceMinor</code></span></p>
+<div class="frame">
+<div class="dh"><span class="lg">AD</span><b>อันดามันไดฟ์</b><nav><span class="on">สินค้า</span><span>รอบและที่ว่าง</span><span>การจอง</span><span>เอเจนซี่</span><span>หน้าจองและช่องทาง</span><span>ตั้งค่า</span></nav><span class="sp"></span><div class="act"><div class="btn gh off d-only" title="ทริป Liveaboard ยังเปิดขายไม่ได้">เผยแพร่</div><div class="btn pri off d-only">บันทึก</div></div><span class="burger"><svg class="i "><use href="#i-menu"/></svg></span></div>
+<div class="pg">
+ <div class="ttl">
+   <div><div class="crumb">สินค้า › สิมิลัน 4 วัน 3 คืน</div><h2>สิมิลัน 4 วัน 3 คืน</h2></div>
+   <span class="chip dash">ฉบับร่าง</span><span class="chip ink">ยังเปิดขายไม่ได้ · รอระบบจองเตียง</span>
+   <span class="sp"></span>
+   <div class="btns"></div>
+ </div>
+ <div class="tabs"><span class="on">เรือและเคบิน</span><span>ตัวเลือกและราคา</span><span>รายการเสริม</span><span>รับส่ง</span><span>เนื้อหา ไทย/อังกฤษ</span><span>เงื่อนไข</span></div>
+ <div class="card p0">
+  <div class="ch"><svg class="i "><use href="#i-tag"/></svg> ราคาเคบิน <span class="mu2" style="font-weight:400">ราคาต่อคน รวม VAT · บาท</span><span class="sp"></span><div class="btn gh sm"><svg class="i sm"><use href="#i-copy"/></svg>ใช้ราคาประเภท</div></div>
+  <div style="padding:0 24px 16px" class="col"><span class="seg"><span class="on">ราคาฐาน</span><span>ไฮซีซั่น · 20 ธ.ค.–10 ม.ค.</span><span class="off">+ ราคาเฉพาะรอบ (ตั้งที่รอบ)</span></span><div class="alrt  "><svg class="i sm"><use href="#i-warn"/></svg><div class="tx"><b>3 ประเภทเคบินยังไม่มีราคา</b><small>13 ทริปที่จะออก (17 ธ.ค. 2569 – 27 พ.ค. 2570) ขายเคบินเหล่านี้ไม่ได้ · กด "ใช้ราคาประเภท" เพื่อเติมราคาจากหน้าประเภทเคบิน (มาสเตอร์ ฿38,900 · ดีลักซ์ ฿32,900 · สแตนดาร์ด ฿27,900) แล้วแก้ต่อได้</small></div></div></div>
+  <div class="d-only" style="display:block;overflow:hidden"><table class="xt pm"><thead><tr><th>ประเภทเคบิน</th><th>อยู่ในผัง</th><th>ทุกคน (ไม่แยกประเภท)</th><th>นักดำน้ำ</th><th>ไม่ดำน้ำ</th></tr></thead><tbody><tr><td><div class="tyn">มาสเตอร์ <span class="code">MST</span><small class="mu">เฉพาะเรือนี้</small></div></td><td class="small ink2">M1 M2 · 2 เคบิน · 4 เตียง</td><td><span class="pc gap">ไม่มีราคา</span></td><td><span class="pc none">—</span></td><td><span class="pc none">—</span></td></tr><tr><td><div class="tyn">ดีลักซ์ <span class="code">DLX</span><small class="mu">ใช้ร่วมทุกเรือ</small></div></td><td class="small ink2">D1–D4 · 4 เคบิน · 8 เตียง</td><td><span class="pc gap">ไม่มีราคา</span></td><td><span class="pc none">—</span></td><td><span class="pc none">—</span></td></tr><tr><td><div class="tyn">สแตนดาร์ด <span class="code">STD</span><small class="mu">ใช้ร่วมทุกเรือ</small></div></td><td class="small ink2">S1–S4 · 4 เคบิน · 8 เตียง <span class="dft ac">+S5 S6 ตั้งแต่ 1 พ.ค.</span></td><td><span class="pc gap">ไม่มีราคา</span></td><td><span class="pc none">—</span></td><td><span class="pc none">—</span></td></tr></tbody></table></div>
+  <div class="m-only" style="padding:0 16px 16px"><div class="mli"><div class="r"><b>มาสเตอร์</b><span class="code">MST</span><span class="sp"></span></div><div class="s">M1 M2 · 2 เคบิน · 4 เตียง</div><div class="mrow"><span class="k">ทุกคน (ไม่แยกประเภท)</span><span class="pc gap">ไม่มีราคา</span></div><div class="mrow"><span class="k">นักดำน้ำ</span><span class="pc none">—</span></div><div class="mrow"><span class="k">ไม่ดำน้ำ</span><span class="pc none">—</span></div></div><div class="mli"><div class="r"><b>ดีลักซ์</b><span class="code">DLX</span><span class="sp"></span></div><div class="s">D1–D4 · 4 เคบิน · 8 เตียง</div><div class="mrow"><span class="k">ทุกคน (ไม่แยกประเภท)</span><span class="pc gap">ไม่มีราคา</span></div><div class="mrow"><span class="k">นักดำน้ำ</span><span class="pc none">—</span></div><div class="mrow"><span class="k">ไม่ดำน้ำ</span><span class="pc none">—</span></div></div><div class="mli"><div class="r"><b>สแตนดาร์ด</b><span class="code">STD</span><span class="sp"></span></div><div class="s">S1–S4 · 4 เคบิน · 8 เตียง <span class="dft ac">+S5 S6 ตั้งแต่ 1 พ.ค.</span></div><div class="mrow"><span class="k">ทุกคน (ไม่แยกประเภท)</span><span class="pc gap">ไม่มีราคา</span></div><div class="mrow"><span class="k">นักดำน้ำ</span><span class="pc none">—</span></div><div class="mrow"><span class="k">ไม่ดำน้ำ</span><span class="pc none">—</span></div></div></div>
+  <div style="padding:14px 24px;border-top:1px solid var(--line)" class="help">ช่องว่าง = เคบินนี้ไม่มีราคา ขายไม่ได้ (ไม่ใช้ราคาที่ไม่ระบุเคบินแทน) · ช่อง "ทุกคน" ใช้กับทุกประเภทผู้เดินทางที่ไม่ได้ตั้งราคาแยก</div>
+ </div>
+</div>
+</div>
+</section>
+<section>
+<p class="cap"><span class="sid">B2</span><b class="ct">ผล "ใช้ราคาประเภท"</b> <span class="cn">— <code>{created[], skipped[{cabinTypeId, reason}]}</code> · เหตุข้าม 4 ชนิด: <code>EXISTS</code> (แสดงในภาพ) · <code>NO_BASE_PRICE</code> · <code>CURRENCY_MISMATCH</code> · <code>NOT_ON_VESSEL</code> (ข้อความใน 09c-states) · มือถือ = กล่องเดียวกันเต็มจอ</span></p>
+<div class="frame">
+<div class="dh"><span class="lg">AD</span><b>อันดามันไดฟ์</b><nav><span class="on">สินค้า</span><span>รอบและที่ว่าง</span><span>การจอง</span><span>เอเจนซี่</span><span>หน้าจองและช่องทาง</span><span>ตั้งค่า</span></nav><span class="sp"></span><div class="act"><div class="btn gh off d-only" title="ทริป Liveaboard ยังเปิดขายไม่ได้">เผยแพร่</div><div class="btn pri off d-only">บันทึก</div></div><span class="burger"><svg class="i "><use href="#i-menu"/></svg></span></div>
+<div class="dlgw">
+ <div class="dlg">
+  <div class="row"><h3>ใช้ราคาประเภท · ราคาฐาน</h3><span class="sp"></span><svg class="i "><use href="#i-x"/></svg></div>
+  <div class="sum3"><div class="b af"><div class="k">เติมราคาแล้ว</div><div class="v">2 ประเภท</div><div class="d">ช่อง "ทุกคน" ของราคาฐาน</div></div><div class="b"><div class="k">ข้าม</div><div class="v">1 ประเภท</div><div class="d">ไม่ทับราคาที่ร้านตั้งไว้</div></div><div class="b"><div class="k">ยังไม่มีราคา</div><div class="v">0</div><div class="d">ทุกเคบินของเรือนี้มีราคาแล้ว</div></div></div>
+  <div>
+   <div class="skip"><svg class="i sm"><use href="#i-check"/></svg><span class="tx"><b>มาสเตอร์ · ฿38,900</b><small>เติมใหม่ (ราคาจากหน้าประเภทเคบิน)</small></span></div>
+   <div class="skip"><svg class="i sm"><use href="#i-check"/></svg><span class="tx"><b>ดีลักซ์ · ฿32,900</b><small>เติมใหม่</small></span></div>
+   <div class="skip" style="color:var(--mut)"><svg class="i sm"><use href="#i-x"/></svg><span class="tx"><b>สแตนดาร์ด · ข้าม</b><small>มีราคาของเคบินนี้ในราคาฐานแล้ว (นักดำน้ำ ฿27,900 ที่คุณตั้งเอง) — ไม่ทับ</small></span></div>
+  </div>
+  <div class="nt gh"><svg class="i sm"><use href="#i-spark"/></svg><span class="tx"><b>กดซ้ำได้ ไม่ทับของเดิม</b><small>เลือกฤดูกาลด้านบนตาราง แล้วกดอีกครั้งเพื่อเติมราคาของฤดูนั้นจากราคาประเภทเดียวกัน</small></span></div>
+  <div class="ft"><div class="btn pri">เสร็จ</div></div>
+ </div>
+</div>
+</div>
+</section>
+<section>
+<p class="cap"><span class="sid">B2</span><b class="ct">ตารางราคาฐาน · กำลังแก้ช่อง</b> <span class="cn">— ช่องเทา "= ทุกคน" = ไม่มีแถวของประเภทผู้เดินทางนั้น ระบบใช้ช่องทุกคน (คิดฝั่งจอจากแถวที่มี — ตรงลำดับของตัวคิดราคา) · ช่องน้ำเงิน = กำลังพิมพ์</span></p>
+<div class="frame">
+<div class="dh"><span class="lg">AD</span><b>อันดามันไดฟ์</b><nav><span class="on">สินค้า</span><span>รอบและที่ว่าง</span><span>การจอง</span><span>เอเจนซี่</span><span>หน้าจองและช่องทาง</span><span>ตั้งค่า</span></nav><span class="sp"></span><div class="act"><div class="btn gh off d-only" title="ทริป Liveaboard ยังเปิดขายไม่ได้">เผยแพร่</div><div class="btn pri off d-only">บันทึก</div></div><span class="burger"><svg class="i "><use href="#i-menu"/></svg></span></div>
+<div class="pg">
+ <div class="ttl">
+   <div><div class="crumb">สินค้า › สิมิลัน 4 วัน 3 คืน</div><h2>สิมิลัน 4 วัน 3 คืน</h2></div>
+   <span class="chip dash">ฉบับร่าง</span><span class="chip ink">ยังเปิดขายไม่ได้ · รอระบบจองเตียง</span>
+   <span class="sp"></span>
+   <div class="btns"></div>
+ </div>
+ <div class="tabs"><span class="on">เรือและเคบิน</span><span>ตัวเลือกและราคา</span><span>รายการเสริม</span><span>รับส่ง</span><span>เนื้อหา ไทย/อังกฤษ</span><span>เงื่อนไข</span></div>
+ <div class="card p0">
+  <div class="ch"><svg class="i "><use href="#i-tag"/></svg> ราคาเคบิน <span class="mu2" style="font-weight:400">ราคาต่อคน รวม VAT · บาท</span><span class="sp"></span><div class="btn gh sm"><svg class="i sm"><use href="#i-copy"/></svg>ใช้ราคาประเภท</div></div>
+  <div style="padding:0 24px 16px" class="col"><span class="seg"><span class="on">ราคาฐาน</span><span>ไฮซีซั่น · 20 ธ.ค.–10 ม.ค.</span><span class="off">+ ราคาเฉพาะรอบ (ตั้งที่รอบ)</span></span><div class="nt gh "><svg class="i sm"><use href="#i-check"/></svg><span class="tx"><b>ทุกเคบินของเรือนี้มีราคาแล้ว</b><small>รวมผังเวอร์ชัน 3 (S5 S6 เป็นสแตนดาร์ด ใช้ราคาเดียวกัน)</small></span></div></div>
+  <div class="d-only" style="display:block;overflow:hidden"><table class="xt pm"><thead><tr><th>ประเภทเคบิน</th><th>อยู่ในผัง</th><th>ทุกคน (ไม่แยกประเภท)</th><th>นักดำน้ำ</th><th>ไม่ดำน้ำ</th></tr></thead><tbody><tr><td><div class="tyn">มาสเตอร์ <span class="code">MST</span><small class="mu">เฉพาะเรือนี้</small></div></td><td class="small ink2">M1 M2 · 2 เคบิน · 4 เตียง</td><td><span class="pc">฿38,900</span></td><td><span class="pc none">—</span></td><td><span class="pc inh">= ทุกคน ฿38,900</span></td></tr><tr><td><div class="tyn">ดีลักซ์ <span class="code">DLX</span><small class="mu">ใช้ร่วมทุกเรือ</small></div></td><td class="small ink2">D1–D4 · 4 เคบิน · 8 เตียง</td><td><span class="pc">฿32,900</span></td><td><span class="pc none">—</span></td><td><span class="pc edit">฿28,900<svg class="i xs" style="color:var(--acc)"><use href="#i-check"/></svg></span></td></tr><tr><td><div class="tyn">สแตนดาร์ด <span class="code">STD</span><small class="mu">ใช้ร่วมทุกเรือ</small></div></td><td class="small ink2">S1–S4 · 4 เคบิน · 8 เตียง <span class="dft ac">+S5 S6 ตั้งแต่ 1 พ.ค.</span></td><td><span class="pc none">—</span></td><td><span class="pc">฿27,900</span></td><td><span class="pc">฿23,900</span></td></tr></tbody></table></div>
+  <div class="m-only" style="padding:0 16px 16px"><div class="mli"><div class="r"><b>มาสเตอร์</b><span class="code">MST</span><span class="sp"></span></div><div class="s">M1 M2 · 2 เคบิน · 4 เตียง</div><div class="mrow"><span class="k">ทุกคน (ไม่แยกประเภท)</span><span class="pc">฿38,900</span></div><div class="mrow"><span class="k">นักดำน้ำ</span><span class="pc none">—</span></div><div class="mrow"><span class="k">ไม่ดำน้ำ</span><span class="pc inh">= ทุกคน ฿38,900</span></div></div><div class="mli"><div class="r"><b>ดีลักซ์</b><span class="code">DLX</span><span class="sp"></span></div><div class="s">D1–D4 · 4 เคบิน · 8 เตียง</div><div class="mrow"><span class="k">ทุกคน (ไม่แยกประเภท)</span><span class="pc">฿32,900</span></div><div class="mrow"><span class="k">นักดำน้ำ</span><span class="pc none">—</span></div><div class="mrow"><span class="k">ไม่ดำน้ำ</span><span class="pc edit">฿28,900<svg class="i xs" style="color:var(--acc)"><use href="#i-check"/></svg></span></div></div><div class="mli"><div class="r"><b>สแตนดาร์ด</b><span class="code">STD</span><span class="sp"></span></div><div class="s">S1–S4 · 4 เคบิน · 8 เตียง <span class="dft ac">+S5 S6 ตั้งแต่ 1 พ.ค.</span></div><div class="mrow"><span class="k">ทุกคน (ไม่แยกประเภท)</span><span class="pc none">—</span></div><div class="mrow"><span class="k">นักดำน้ำ</span><span class="pc">฿27,900</span></div><div class="mrow"><span class="k">ไม่ดำน้ำ</span><span class="pc">฿23,900</span></div></div></div>
+  <div style="padding:14px 24px;border-top:1px solid var(--line)" class="help">สแตนดาร์ดไม่มีช่อง "ทุกคน" แต่ตั้งครบทุกประเภทผู้เดินทางแล้ว ⇒ ไม่นับเป็นช่องโหว่ · กด Enter หรือออกจากช่องเพื่อบันทึก · ลบราคาได้จากเมนู ⋯ ของช่อง</div>
+ </div>
+</div>
+</div>
+</section>
+<section>
+<p class="cap"><span class="sid">B2</span><b class="ct">สลับฤดูกาล</b> <span class="cn">— <code>listSeasons</code> (ACTIVE) → ปุ่มแบ่ง · ช่องว่างของฤดู = ใช้ราคาฐาน (ไม่ใช่ช่องโหว่) · คำเตือนฟ้า = คิดฝั่งจอ ไม่ใช่ผลบริการ</span></p>
+<div class="frame">
+<div class="dh"><span class="lg">AD</span><b>อันดามันไดฟ์</b><nav><span class="on">สินค้า</span><span>รอบและที่ว่าง</span><span>การจอง</span><span>เอเจนซี่</span><span>หน้าจองและช่องทาง</span><span>ตั้งค่า</span></nav><span class="sp"></span><div class="act"><div class="btn gh off d-only" title="ทริป Liveaboard ยังเปิดขายไม่ได้">เผยแพร่</div><div class="btn pri off d-only">บันทึก</div></div><span class="burger"><svg class="i "><use href="#i-menu"/></svg></span></div>
+<div class="pg">
+ <div class="ttl">
+   <div><div class="crumb">สินค้า › สิมิลัน 4 วัน 3 คืน</div><h2>สิมิลัน 4 วัน 3 คืน</h2></div>
+   <span class="chip dash">ฉบับร่าง</span><span class="chip ink">ยังเปิดขายไม่ได้ · รอระบบจองเตียง</span>
+   <span class="sp"></span>
+   <div class="btns"></div>
+ </div>
+ <div class="tabs"><span class="on">เรือและเคบิน</span><span>ตัวเลือกและราคา</span><span>รายการเสริม</span><span>รับส่ง</span><span>เนื้อหา ไทย/อังกฤษ</span><span>เงื่อนไข</span></div>
+ <div class="card p0">
+  <div class="ch"><svg class="i "><use href="#i-tag"/></svg> ราคาเคบิน <span class="mu2" style="font-weight:400">ราคาต่อคน รวม VAT · บาท</span><span class="sp"></span><div class="btn gh sm"><svg class="i sm"><use href="#i-copy"/></svg>ใช้ราคาประเภท</div></div>
+  <div style="padding:0 24px 16px" class="col"><span class="seg"><span>ราคาฐาน</span><span class="on">ไฮซีซั่น · 20 ธ.ค.–10 ม.ค.</span><span class="off">+ ราคาเฉพาะรอบ (ตั้งที่รอบ)</span></span><div class="nt "><svg class="i sm"><use href="#i-spark"/></svg><span class="tx"><b>ฤดูนี้ตั้งเฉพาะช่อง "ทุกคน" ⇒ ผู้ไม่ดำน้ำของมาสเตอร์/ดีลักซ์จ่ายเท่านักดำน้ำในช่วงนี้</b><small>ถ้าต้องการราคาไม่ดำน้ำในฤดูนี้ ใส่ในคอลัมน์ "ไม่ดำน้ำ" · สแตนดาร์ดไม่มีราคาฤดูนี้ ⇒ ใช้ราคาฐาน</small></span></div></div>
+  <div class="d-only" style="display:block;overflow:hidden"><table class="xt pm"><thead><tr><th>ประเภทเคบิน</th><th>อยู่ในผัง</th><th>ทุกคน (ไม่แยกประเภท)</th><th>นักดำน้ำ</th><th>ไม่ดำน้ำ</th></tr></thead><tbody><tr><td><div class="tyn">มาสเตอร์ <span class="code">MST</span><small class="mu">เฉพาะเรือนี้</small></div></td><td class="small ink2">M1 M2 · 2 เคบิน · 4 เตียง</td><td><span class="pc">฿42,900</span></td><td><span class="pc none">—</span></td><td><span class="pc inh">= ทุกคนฤดูนี้ ฿42,900</span></td></tr><tr><td><div class="tyn">ดีลักซ์ <span class="code">DLX</span><small class="mu">ใช้ร่วมทุกเรือ</small></div></td><td class="small ink2">D1–D4 · 4 เคบิน · 8 เตียง</td><td><span class="pc">฿35,900</span></td><td><span class="pc none">—</span></td><td><span class="pc inh">= ทุกคนฤดูนี้ ฿35,900</span></td></tr><tr><td><div class="tyn">สแตนดาร์ด <span class="code">STD</span><small class="mu">ใช้ร่วมทุกเรือ</small></div></td><td class="small ink2">S1–S4 · 4 เคบิน · 8 เตียง <span class="dft ac">+S5 S6 ตั้งแต่ 1 พ.ค.</span></td><td><span class="pc none">—</span></td><td><span class="pc inh">ใช้ราคาฐาน ฿27,900</span></td><td><span class="pc inh">ใช้ราคาฐาน ฿23,900</span></td></tr></tbody></table></div>
+  <div class="m-only" style="padding:0 16px 16px"><div class="mli"><div class="r"><b>มาสเตอร์</b><span class="code">MST</span><span class="sp"></span></div><div class="s">M1 M2 · 2 เคบิน · 4 เตียง</div><div class="mrow"><span class="k">ทุกคน (ไม่แยกประเภท)</span><span class="pc">฿42,900</span></div><div class="mrow"><span class="k">นักดำน้ำ</span><span class="pc none">—</span></div><div class="mrow"><span class="k">ไม่ดำน้ำ</span><span class="pc inh">= ทุกคนฤดูนี้ ฿42,900</span></div></div><div class="mli"><div class="r"><b>ดีลักซ์</b><span class="code">DLX</span><span class="sp"></span></div><div class="s">D1–D4 · 4 เคบิน · 8 เตียง</div><div class="mrow"><span class="k">ทุกคน (ไม่แยกประเภท)</span><span class="pc">฿35,900</span></div><div class="mrow"><span class="k">นักดำน้ำ</span><span class="pc none">—</span></div><div class="mrow"><span class="k">ไม่ดำน้ำ</span><span class="pc inh">= ทุกคนฤดูนี้ ฿35,900</span></div></div><div class="mli"><div class="r"><b>สแตนดาร์ด</b><span class="code">STD</span><span class="sp"></span></div><div class="s">S1–S4 · 4 เคบิน · 8 เตียง <span class="dft ac">+S5 S6 ตั้งแต่ 1 พ.ค.</span></div><div class="mrow"><span class="k">ทุกคน (ไม่แยกประเภท)</span><span class="pc none">—</span></div><div class="mrow"><span class="k">นักดำน้ำ</span><span class="pc inh">ใช้ราคาฐาน ฿27,900</span></div><div class="mrow"><span class="k">ไม่ดำน้ำ</span><span class="pc inh">ใช้ราคาฐาน ฿23,900</span></div></div></div>
+  <div style="padding:14px 24px;border-top:1px solid var(--line)" class="help">ลำดับที่ระบบใช้: ราคาเฉพาะรอบ › ฤดูกาล › ราคาฐาน — ในแต่ละชั้น: ประเภทผู้เดินทางตรง › ทุกคน · ไม่มีเลยทุกชั้น = ขายเคบินนั้นไม่ได้</div>
+ </div>
+</div>
+</div>
+</section>
+<section>
+<p class="cap"><span class="sid">B2</span><b class="ct">สินค้า USD · ไม่มีอัตรา · ใช้ราคาประเภทข้ามทั้งหมด · ช่องโหว่ 1 ประเภท</b> <span class="cn">— สินค้าละสกุล (OQ7) · แถบอัตรา = <code>fxMissing</code> (ยังไม่มี — D4) · ผลปุ่ม = <code>CURRENCY_MISMATCH ×3</code></span></p>
+<div class="frame">
+<div class="dh"><span class="lg">AD</span><b>อันดามันไดฟ์</b><nav><span class="on">สินค้า</span><span>รอบและที่ว่าง</span><span>การจอง</span><span>เอเจนซี่</span><span>หน้าจองและช่องทาง</span><span>ตั้งค่า</span></nav><span class="sp"></span><div class="act"><div class="btn gh off d-only" title="ทริป Liveaboard ยังเปิดขายไม่ได้">เผยแพร่</div><div class="btn pri off d-only">บันทึก</div></div><span class="burger"><svg class="i "><use href="#i-menu"/></svg></span></div>
+<div class="pg">
+ <div class="ttl">
+   <div><div class="crumb">สินค้า › Similan &amp; Richelieu 5D4N</div><h2>Similan &amp; Richelieu 5D4N</h2><div class="mu2">Liveaboard · 4 คืน · ราคาเป็นดอลลาร์สหรัฐ (USD) · เรือ MV อันดามัน เอ็กซ์พลอเรอร์</div></div>
+   <span class="chip dash">ฉบับร่าง</span><span class="chip ink">ยังเปิดขายไม่ได้ · รอระบบจองเตียง</span>
+   <span class="sp"></span>
+   <div class="btns"></div>
+ </div>
+ <div class="tabs"><span class="on">เรือและเคบิน</span><span>ตัวเลือกและราคา</span><span>รายการเสริม</span><span>รับส่ง</span><span>เนื้อหา ไทย/อังกฤษ</span><span>เงื่อนไข</span></div>
+ <div class="card p0">
+  <div class="ch"><svg class="i "><use href="#i-tag"/></svg> ราคาเคบิน <span class="mu2" style="font-weight:400">ราคาต่อคน · USD</span><span class="sp"></span><div class="btn gh sm"><svg class="i sm"><use href="#i-copy"/></svg>ใช้ราคาประเภท</div></div>
+  <div style="padding:0 24px 16px" class="col"><span class="seg"><span class="on">ราคาฐาน</span><span>ไฮซีซั่น · 20 ธ.ค.–10 ม.ค.</span><span class="off">+ ราคาเฉพาะรอบ (ตั้งที่รอบ)</span></span><div class="alrt  "><svg class="i sm"><use href="#i-warn"/></svg><div class="tx"><b>ยังไม่มีอัตราแลกเปลี่ยน USD ในค่าตั้งของร้าน</b><small>ตั้งราคาได้ตามปกติ แต่คิดราคาให้ลูกค้าและบันทึกบัญชีเป็นบาทไม่ได้จนกว่าจะเพิ่มอัตรา · <span class="lnk">ตั้งค่า › สกุลเงิน</span></small></div></div><div class="alrt  "><svg class="i sm"><use href="#i-warn"/></svg><div class="tx"><b>สแตนดาร์ดยังไม่มีราคา</b><small>11 ทริปที่จะออก ขาย S1–S4 (8 เตียง) ไม่ได้ · ราคาประเภทเคบินเป็นบาท เติมอัตโนมัติให้สินค้า USD ไม่ได้ — พิมพ์ราคาเอง</small></div></div>
+   <div class="nt gh"><svg class="i sm"><use href="#i-x"/></svg><span class="tx"><b>ใช้ราคาประเภท: เติม 0 · ข้าม 3</b><small>มาสเตอร์ ดีลักซ์ สแตนดาร์ด — ราคาประเภทเป็นบาท แต่สินค้านี้ขายเป็น USD (สกุลไม่ตรง)</small></span></div>
+  </div>
+  <div class="d-only" style="display:block"><table class="xt pm"><thead><tr><th>ประเภทเคบิน</th><th>อยู่ในผัง</th><th>ทุกคน (ไม่แยกประเภท)</th><th>นักดำน้ำ</th><th>ไม่ดำน้ำ</th></tr></thead><tbody><tr><td><div class="tyn">มาสเตอร์ <span class="code">MST</span><small class="mu">เฉพาะเรือนี้</small></div></td><td class="small ink2">M1 M2 · 2 เคบิน · 4 เตียง</td><td><span class="pc">US$1,290</span></td><td><span class="pc none">—</span></td><td><span class="pc none">—</span></td></tr><tr><td><div class="tyn">ดีลักซ์ <span class="code">DLX</span><small class="mu">ใช้ร่วมทุกเรือ</small></div></td><td class="small ink2">D1–D4 · 4 เคบิน · 8 เตียง</td><td><span class="pc">US$1,090</span></td><td><span class="pc none">—</span></td><td><span class="pc none">—</span></td></tr><tr><td><div class="tyn">สแตนดาร์ด <span class="code">STD</span><small class="mu">ใช้ร่วมทุกเรือ</small></div></td><td class="small ink2">S1–S4 · 4 เคบิน · 8 เตียง <span class="dft ac">+S5 S6 ตั้งแต่ 1 พ.ค.</span></td><td><span class="pc gap">ไม่มีราคา</span></td><td><span class="pc none">—</span></td><td><span class="pc none">—</span></td></tr></tbody></table></div>
+  <div class="m-only" style="padding:0 16px 16px"><div class="mli"><div class="r"><b>มาสเตอร์</b><span class="code">MST</span><span class="sp"></span></div><div class="s">M1 M2 · 2 เคบิน · 4 เตียง</div><div class="mrow"><span class="k">ทุกคน (ไม่แยกประเภท)</span><span class="pc">US$1,290</span></div><div class="mrow"><span class="k">นักดำน้ำ</span><span class="pc none">—</span></div><div class="mrow"><span class="k">ไม่ดำน้ำ</span><span class="pc none">—</span></div></div><div class="mli"><div class="r"><b>ดีลักซ์</b><span class="code">DLX</span><span class="sp"></span></div><div class="s">D1–D4 · 4 เคบิน · 8 เตียง</div><div class="mrow"><span class="k">ทุกคน (ไม่แยกประเภท)</span><span class="pc">US$1,090</span></div><div class="mrow"><span class="k">นักดำน้ำ</span><span class="pc none">—</span></div><div class="mrow"><span class="k">ไม่ดำน้ำ</span><span class="pc none">—</span></div></div><div class="mli"><div class="r"><b>สแตนดาร์ด</b><span class="code">STD</span><span class="sp"></span></div><div class="s">S1–S4 · 4 เคบิน · 8 เตียง <span class="dft ac">+S5 S6 ตั้งแต่ 1 พ.ค.</span></div><div class="mrow"><span class="k">ทุกคน (ไม่แยกประเภท)</span><span class="pc gap">ไม่มีราคา</span></div><div class="mrow"><span class="k">นักดำน้ำ</span><span class="pc none">—</span></div><div class="mrow"><span class="k">ไม่ดำน้ำ</span><span class="pc none">—</span></div></div></div>
+ </div>
+</div>
+</div>
+</section>
+<section>
+<p class="cap"><span class="sid">B3</span><b class="ct">ค่าบังคับบนสินค้า USD</b> <span class="cn">— ค่าอุทยาน (บาท · <code>passThrough</code>) บนสินค้า USD = ทาง <code>FX_FROM_THB</code> (มติ OQ10) · ค่าท่าเรือ/น้ำมันสกุลสินค้า · ⚖️ 4 เงื่อนไขข้อความเดิม <code>extras.passNote</code> · ข้อผิด 2 ชนิดจาก <code>createExtra</code>: <code>INVALID_INPUT</code> (BOAT_NIGHT_PER_BOOKING · M4) และ <code>CURRENCY_MISMATCH</code> · คอลัมน์ "ตัวอย่าง 2 คน" คิดฝั่งจอ (ซ่อนบนแท็บเล็ต)</span></p>
+<div class="frame">
+<div class="dh"><span class="lg">AD</span><b>อันดามันไดฟ์</b><nav><span class="on">สินค้า</span><span>รอบและที่ว่าง</span><span>การจอง</span><span>เอเจนซี่</span><span>หน้าจองและช่องทาง</span><span>ตั้งค่า</span></nav><span class="sp"></span><div class="act"><div class="btn gh off d-only" title="ทริป Liveaboard ยังเปิดขายไม่ได้">เผยแพร่</div><div class="btn pri off d-only">บันทึก</div></div><span class="burger"><svg class="i "><use href="#i-menu"/></svg></span></div>
+<div class="pg">
+ <div class="ttl">
+   <div><div class="crumb">สินค้า › Similan &amp; Richelieu 5D4N</div><h2>Similan &amp; Richelieu 5D4N</h2><div class="mu2">Liveaboard · 4 คืน (5 วัน) · ราคาเป็นดอลลาร์สหรัฐ (USD)</div></div>
+   <span class="chip dash">ฉบับร่าง</span><span class="chip ink">ยังเปิดขายไม่ได้ · รอระบบจองเตียง</span>
+   <span class="sp"></span>
+   <div class="btns"></div>
+ </div>
+ <div class="tabs"><span>เรือและเคบิน</span><span>ตัวเลือกและราคา</span><span class="on">รายการเสริม</span><span>รับส่ง</span><span>เนื้อหา ไทย/อังกฤษ</span><span>เงื่อนไข</span></div>
+ <div class="card p0">
+  <div class="ch"><svg class="i "><use href="#i-wallet"/></svg> รายการเสริมและค่าบังคับ<span class="sp"></span><div class="btn gh sm d-only"><svg class="i sm"><use href="#i-plus"/></svg>เพิ่มรายการ</div></div>
+  <div class="d-only" style="display:block">
+  <table class="xt"><thead><tr><th>รายการ</th><th>คิดต่อ</th><th>บังคับ</th><th class="n">ราคา</th><th>เก็บแทน นอก VAT</th><th class="t-hide">ตัวอย่าง 2 คน</th></tr></thead><tbody>
+   <tr><td><b>ค่าอุทยานแห่งชาติ</b><small>ค่าอุทยาน · สกุลบาท</small></td><td>คน</td><td>บังคับ</td><td class="n">฿1,800</td><td><span class="chip ink"><svg class="i xs"><use href="#i-scale"/></svg>เก็บแทน</span></td><td class="t-hide">฿3,600 <small>เก็บเป็นบาทตรงตัว</small></td></tr>
+   <tr><td><b>ค่าดำน้ำในเขตอุทยานรายวัน</b><small>ค่าอุทยาน · สกุลบาท</small></td><td>คน·วัน</td><td>บังคับ</td><td class="n">฿200</td><td><span class="chip ink"><svg class="i xs"><use href="#i-scale"/></svg>เก็บแทน</span></td><td class="t-hide">฿2,000 <small>2 คน × 5 วัน</small></td></tr>
+   <tr><td><b>ค่าท่าเรือ</b><small>ค่าท่าเรือ · USD</small></td><td>คน</td><td>บังคับ</td><td class="n">US$15</td><td class="mu">ไม่ — รวมใน VAT</td><td class="t-hide">US$30</td></tr>
+   <tr><td><b>ค่าน้ำมัน</b><small>ค่าน้ำมัน · USD</small></td><td>คน</td><td>บังคับ</td><td class="n">US$40</td><td class="mu">ไม่ — รวมใน VAT</td><td class="t-hide">US$80</td></tr>
+   <tr><td><b>ไนตรอกซ์</b><small>ไนตรอกซ์ · USD</small></td><td>คน</td><td>เลือกได้</td><td class="n">US$90</td><td class="mu">ไม่</td><td class="t-hide">—</td></tr>
+  </tbody></table></div>
+  <div class="m-only" style="padding:0 16px 16px">
+   <div class="mli"><div class="r"><b>ค่าอุทยานแห่งชาติ</b><span class="sp"></span><b>฿1,800</b></div><div class="s">ต่อคน · บังคับ · สกุลบาท</div><span class="chip ink" style="align-self:flex-start"><svg class="i xs"><use href="#i-scale"/></svg>เก็บแทน</span></div>
+   <div class="mli"><div class="r"><b>ค่าดำน้ำในเขตอุทยานรายวัน</b><span class="sp"></span><b>฿200</b></div><div class="s">ต่อคนต่อวัน · บังคับ · สกุลบาท</div><span class="chip ink" style="align-self:flex-start"><svg class="i xs"><use href="#i-scale"/></svg>เก็บแทน</span></div>
+   <div class="mli"><div class="r"><b>ค่าท่าเรือ</b><span class="sp"></span><b>US$15</b></div><div class="s">ต่อคน · บังคับ · รวมใน VAT</div></div>
+   <div class="mli"><div class="r"><b>ค่าน้ำมัน</b><span class="sp"></span><b>US$40</b></div><div class="s">ต่อคน · บังคับ · รวมใน VAT</div></div>
+   <div class="mli"><div class="r"><b>ไนตรอกซ์</b><span class="sp"></span><b>US$90</b></div><div class="s">ต่อคน · เลือกได้</div></div>
+  </div>
+ </div>
+ <div class="g2">
+  <div class="card col">
+   <div class="ch"><svg class="i "><use href="#i-scale"/></svg> ค่าอุทยานเป็นบาท บนทริป USD</div>
+   <p class="small ink2">ลูกค้าจ่ายค่าอุทยานเป็นบาทเท่าที่ร้านจ่ายจริง — ใบเสนอราคา USD แสดงยอดเทียบเป็น USD ตามอัตรา ณ วันจอง แต่ยอดบาทไม่เปลี่ยน · ใช้ได้เฉพาะรายการที่ติ๊ก "เก็บแทน"</p>
+   <div class="todo"><span class="tbx"></span><span class="tx">① แยกบรรทัดบนเอกสาร</span></div>
+   <div class="todo"><span class="tbx"></span><span class="tx">② เก็บเท่าที่จ่ายจริง</span></div>
+   <div class="todo"><span class="tbx"></span><span class="tx">③ มีหลักฐานจ่ายในนามลูกค้า</span></div>
+   <div class="todo"><span class="tbx"></span><span class="tx">④ ส่วนลดที่ได้ต้องคืนลูกค้า</span></div>
+   <div class="help">เงินเก็บแทนอยู่นอกฐาน VAT ได้เมื่อครบ 4 ข้อ — ไม่ครบ = คำเตือน ไม่ปิดการขาย · <b>ตรวจกับนักบัญชีของร้าน</b></div>
+  </div>
+  <div class="card col">
+   <div class="ch"><svg class="i "><use href="#i-plus"/></svg> เพิ่มรายการ · ค่าจอดเรือ</div>
+   <div class="fg"><div class="fld"><label>คิดต่อ</label><div class="in sel er">ลำ·คืน</div></div><div class="fld"><label>บังคับ</label><div class="in sel">บังคับ</div></div></div>
+   <div class="alrt"><svg class="i sm"><use href="#i-warn"/></svg><div class="tx"><b>ค่าต่อลำต่อคืนตั้งเป็นค่าบังคับไม่ได้</b><small>ระบบจะเก็บเต็มจำนวนจากทุกการจอง — ลงเป็นต้นทุนของรอบแทน (แท็บ "ต้นทุนรอบ") หรือเปลี่ยนเป็น "เลือกได้"</small></div></div>
+   <div class="alrt"><svg class="i sm"><use href="#i-warn"/></svg><div class="tx"><b>รายการสกุลบาทบนทริป USD ต้องเป็น "เก็บแทน"</b><small>(เมื่อเลือกสกุลบาทแต่ไม่ติ๊กเก็บแทน) — ตั้งเป็น USD หรือติ๊ก "เก็บแทน"</small></div></div>
+  </div>
+ </div>
+</div>
+</div>
+</section>
+<section>
+<p class="cap"><span class="sid">B2</span><b class="ct">ไม่มีสิทธิ์แก้ราคา</b> <span class="cn">— ไม่มี <code>trips.price.edit</code> ⇒ ตัวเลขเปล่า ไม่มีกรอบ/ปุ่ม</span></p>
+<div class="frame">
+<div class="dh"><span class="lg">AD</span><b>อันดามันไดฟ์</b><nav><span class="on">สินค้า</span><span>รอบและที่ว่าง</span><span>การจอง</span><span>เอเจนซี่</span><span>หน้าจองและช่องทาง</span><span>ตั้งค่า</span></nav><span class="sp"></span><div class="act"></div><span class="burger"><svg class="i "><use href="#i-menu"/></svg></span></div>
+<div class="pg">
+ <div class="ttl">
+   <div><div class="crumb">สินค้า › สิมิลัน 4 วัน 3 คืน</div><h2>สิมิลัน 4 วัน 3 คืน</h2></div>
+   <span class="chip dash">ฉบับร่าง</span><span class="chip ink">ยังเปิดขายไม่ได้ · รอระบบจองเตียง</span>
+   <span class="sp"></span>
+   <div class="btns"></div>
+ </div>
+ <div class="tabs"><span class="on">เรือและเคบิน</span><span>ตัวเลือกและราคา</span><span>รายการเสริม</span><span>รับส่ง</span><span>เนื้อหา ไทย/อังกฤษ</span><span>เงื่อนไข</span></div>
+ <div class="card p0">
+  <div class="ch"><svg class="i "><use href="#i-tag"/></svg> ราคาเคบิน <span class="mu2" style="font-weight:400">ราคาต่อคน รวม VAT · บาท</span><span class="sp"></span></div>
+  <div style="padding:0 24px 16px" class="col"><span class="seg"><span class="on">ราคาฐาน</span><span>ไฮซีซั่น · 20 ธ.ค.–10 ม.ค.</span><span class="off">+ ราคาเฉพาะรอบ (ตั้งที่รอบ)</span></span><div class="nt gh "><svg class="i sm"><use href="#i-eye"/></svg><span class="tx"><b>ดูได้อย่างเดียว — แก้ราคาต้องมีสิทธิ์แก้ราคา</b><small>ขอสิทธิ์จากเจ้าของร้านหรือผู้จัดการ</small></span></div></div>
+  <div class="d-only" style="display:block;overflow:hidden"><table class="xt pm"><thead><tr><th>ประเภทเคบิน</th><th>อยู่ในผัง</th><th>ทุกคน (ไม่แยกประเภท)</th><th>นักดำน้ำ</th><th>ไม่ดำน้ำ</th></tr></thead><tbody><tr><td><div class="tyn">มาสเตอร์ <span class="code">MST</span><small class="mu">เฉพาะเรือนี้</small></div></td><td class="small ink2">M1 M2 · 2 เคบิน · 4 เตียง</td><td><span class="pc ro">฿38,900</span></td><td><span class="pc none">—</span></td><td><span class="pc inh">= ทุกคน ฿38,900</span></td></tr><tr><td><div class="tyn">ดีลักซ์ <span class="code">DLX</span><small class="mu">ใช้ร่วมทุกเรือ</small></div></td><td class="small ink2">D1–D4 · 4 เคบิน · 8 เตียง</td><td><span class="pc ro">฿32,900</span></td><td><span class="pc none">—</span></td><td><span class="pc ro">฿28,900</span></td></tr><tr><td><div class="tyn">สแตนดาร์ด <span class="code">STD</span><small class="mu">ใช้ร่วมทุกเรือ</small></div></td><td class="small ink2">S1–S4 · 4 เคบิน · 8 เตียง <span class="dft ac">+S5 S6 ตั้งแต่ 1 พ.ค.</span></td><td><span class="pc none">—</span></td><td><span class="pc ro">฿27,900</span></td><td><span class="pc ro">฿23,900</span></td></tr></tbody></table></div>
+  <div class="m-only" style="padding:0 16px 16px"><div class="mli"><div class="r"><b>มาสเตอร์</b><span class="code">MST</span><span class="sp"></span></div><div class="s">M1 M2 · 2 เคบิน · 4 เตียง</div><div class="mrow"><span class="k">ทุกคน (ไม่แยกประเภท)</span><span class="pc ro">฿38,900</span></div><div class="mrow"><span class="k">นักดำน้ำ</span><span class="pc none">—</span></div><div class="mrow"><span class="k">ไม่ดำน้ำ</span><span class="pc inh">= ทุกคน ฿38,900</span></div></div><div class="mli"><div class="r"><b>ดีลักซ์</b><span class="code">DLX</span><span class="sp"></span></div><div class="s">D1–D4 · 4 เคบิน · 8 เตียง</div><div class="mrow"><span class="k">ทุกคน (ไม่แยกประเภท)</span><span class="pc ro">฿32,900</span></div><div class="mrow"><span class="k">นักดำน้ำ</span><span class="pc none">—</span></div><div class="mrow"><span class="k">ไม่ดำน้ำ</span><span class="pc ro">฿28,900</span></div></div><div class="mli"><div class="r"><b>สแตนดาร์ด</b><span class="code">STD</span><span class="sp"></span></div><div class="s">S1–S4 · 4 เคบิน · 8 เตียง <span class="dft ac">+S5 S6 ตั้งแต่ 1 พ.ค.</span></div><div class="mrow"><span class="k">ทุกคน (ไม่แยกประเภท)</span><span class="pc none">—</span></div><div class="mrow"><span class="k">นักดำน้ำ</span><span class="pc ro">฿27,900</span></div><div class="mrow"><span class="k">ไม่ดำน้ำ</span><span class="pc ro">฿23,900</span></div></div></div>
+  
+ </div>
+</div>
+</div>
+</section>
+</div>
+</body></html>
