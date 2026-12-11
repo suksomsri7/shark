@@ -218,7 +218,7 @@ try {
     await pool.query(`INSERT INTO "TicketSession" (id, "tenantId", "unitId", "eventId", "startsAt", "localDate", status, sold, held, reserved, version, "updatedAt")
       SELECT x.id, $1, $2, $3, x.at, ((x.at AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Bangkok')::date, $6, 0, 0, 0, 0, now() FROM unnest($4::text[], $5::timestamp[]) AS x(id, at)`, [tA, unitId, ev.id, ids, ats, status]);
     for (const t of ev.types) await pool.query(`INSERT INTO "TicketChannelQuota" (id, "tenantId", "unitId", "sessionId", "ticketTypeId", channel, quota, sold, held, "updatedAt")
-      SELECT 'q' || x, $1, $2, x, $3, '*', (SELECT quota FROM "TicketType" WHERE id = $3), 0, 0, now() FROM unnest($4::text[]) x`, [tA, unitId, t, ids]);
+      SELECT 'q' || x || substr(md5($3), 1, 10), $1, $2, x, $3, '*', (SELECT quota FROM "TicketType" WHERE id = $3), 0, 0, now() FROM unnest($4::text[]) x`, [tA, unitId, t, ids]);
     return ids;
   };
   const order = (ctx: Rec, eventId: string, lines: [string, number][], extra: Rec = {}) => svc("createOrder", ctx, { eventId, buyerName: "ผู้ซื้อลับ K12A2", lines: lines.map(([ticketTypeId, qty]) => ({ ticketTypeId, qty })), ...extra });
