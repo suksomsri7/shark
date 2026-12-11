@@ -10,7 +10,7 @@ import { z } from "zod";
 import { tenantDb } from "@/lib/core/db";
 import { BookingAbort, runTripsTx, transitionBookingInTx } from "./booking";
 import { contactKeyOf, seatsOfSnapshot, type SnapshotShape } from "./booking-core";
-import { blockOf, CapacityAbort, convertHoldForBookingInTx, departurePolicyOf, insertHoldInTx, lockDeparture, parseCtx, readDepartureTx, reserveInTx, type CapacityPolicies, type Ctx, type DeparturePolicy, type DepRow, type Gate as CGate, type Tx } from "./capacity";
+import { blockOf, CapacityAbort, convertHoldForBookingInTx, departurePolicyOf, insertHoldInTx, lockDepartureWithPlan, parseCtx, readDepartureTx, readDepartureWithPlanTx, reserveInTx, type CapacityPolicies, type Ctx, type DeparturePolicy, type DepRow, type Gate as CGate, type Tx } from "./capacity";
 import { publicLeftOf } from "./capacity-core";
 import { loadCapacityPolicies } from "./capacity-service";
 import { gateAll, type CancelFail } from "./cancel-departure";
@@ -276,9 +276,10 @@ export async function acceptLatePayment(ctx: TripCtx, input: unknown, opts?: Tri
     const d0 = await readDepartureTx(tx, cg, pre.departureId);
     if (!d0) return abort("NOT_FOUND");
     const sellable = await sellableOf(tx, cg, d0); // สินค้า FOR SHARE (ก่อนรอบ · D.5)
-    const d = await lockDeparture(tx, cg, d0.id); // 1a
+    const d = await lockDepartureWithPlan(tx, cg, d0.id); // 1a (+ ผังเรือ ในคำสั่งเดิม)
     if (!d) return abort("NOT_FOUND");
-    const dec = await decideOf(tx, cg, pre, d, sellable, pol.policy, s, v.amountSatang, now);
+    // TRIPS L1.4a1a ▸ MJ-4: รอบเตียงถือคืนแบบนับที่นั่งไม่ได้ ⇒ ขายไม่ได้ (NOT_SELLABLE ⇒ คืนเงินอัตโนมัติ) · ถือเตียงเดิม = a3 ◂
+    const dec = await decideOf(tx, cg, pre, d, sellable && !d.deckPlanVersionId, pol.policy, s, v.amountSatang, now);
     if (!dec.decision.ok) return abort("VALIDATION", "SNAPSHOT_INVALID");
     const { outcome, reason } = dec.decision as Extract<typeof dec.decision, { ok: true }>;
     let holdId: string | null = null;
@@ -389,9 +390,9 @@ export async function quoteLatePayment(ctx: TripCtx, input: unknown, opts?: Trip
   if (!s) return fail("VALIDATION", "SNAPSHOT_INVALID");
   const pol = await policyOf(staff, cg, b.departureId);
   if (isFail(pol)) return pol;
-  const d = await readDepartureTx(db, cg, b.departureId);
+  const d = await readDepartureWithPlanTx(db, cg, b.departureId); // L1.4a1a: อ่านผังในคำสั่งเดิม
   if (!d) return fail("NOT_FOUND");
-  const sellable = await sellableOf(db, cg, d);
+  const sellable = (await sellableOf(db, cg, d)) && !d.deckPlanVersionId; // L1.4a1a MJ-4
   const probe = await decideOf(db, cg, b, d, sellable, pol.policy, s, 1, now);
   const amount = p.data.amountSatang ?? Math.max(1, Math.min(probe.dueNow, INT4));
   const dec = p.data.amountSatang === undefined && amount === 1 ? probe : await decideOf(db, cg, b, d, sellable, pol.policy, s, amount, now);

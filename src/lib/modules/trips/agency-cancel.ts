@@ -246,7 +246,7 @@ async function executeTx(t: Tx, g: Gate, c: Ctx, v: In, keyHash: string | null, 
   }
   const nPublic = plan.seats - plan.allot.reduce((n, a) => n + a.qty, 0);
   if (nPublic > 0) {
-    const rr = await returnSoldInTx(t, sc, { departureId: b.departureId, qty: nPublic }, policies); // r2 m-2: เสนอรายการรอ (returnCoreTx → offerNextInTx · ทางเดียวกับ refund.ts) · ที่คืนเข้าโควตาไม่เสนอ
+    const rr = await returnSoldInTx(t, sc, { departureId: b.departureId, qty: nPublic, bookingId: b.id }, policies); // r2 m-2: เสนอรายการรอ (returnCoreTx → offerNextInTx · ทางเดียวกับ refund.ts) · ที่คืนเข้าโควตาไม่เสนอ
     if (!rr.ok) throw new BookingAbort(rr.code, rr.details);
     if (rr.value.offerFailures?.length) c.offerFailures.push(...rr.value.offerFailures);
   }
