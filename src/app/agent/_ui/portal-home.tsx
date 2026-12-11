@@ -1,0 +1,199 @@
+// ก · สรุปของฉัน (RUN TRIPS A2.1 รอบ b · ภาพ 04 ก) — server component (ไม่ async) · ตัวเลขทุกตัวมาจาก portalHome (จอไม่คำนวณเงิน)
+// ยอดขาย · คอมฯ สองบรรทัด (หักแล้วในยอดส่งร้าน / ร้านจะจ่ายผ่านลิงก์ — ไม่รวมกัน) · ยอดต้องส่งร้าน + วงเงิน (แถบใช้ <meter> ให้เบราว์เซอร์คิดสัดส่วน) · ต้องทำ · เดินทางเร็ว ๆ นี้
+import Link from "next/link";
+import { useLocale, useTranslations } from "next-intl";
+import { Note } from "@/components/agent/ui";
+import { addDays, baht, dateShort, dayMonth, hasMoney } from "@/components/agent/portal-format";
+import { tripLine, type TripText } from "@/components/agent/portal-format";
+import { PortalTodo, type TodoItem } from "./portal-todo";
+
+export type HomeMoney = {
+  method: string;
+  creditLimitSatang?: number | null;
+  creditLeftSatang: number | null;
+  balanceSatang?: number | null;
+  overdue?: boolean;
+  dueDate?: string | null;
+  statementOutstandingSatang?: number | null;
+  statementComplete?: boolean | null;
+};
+export type HomeData = {
+  /** toYmd = วันแรกหลังช่วง (ไม่รวม) ตามบริการ ⇒ จอแสดงวันก่อนหน้า */
+  period: { kind: "MONTH" | "YEAR"; fromYmd: string; toYmd: string };
+  sales: { bookings: number; pax: number; saleSatang: number };
+  commission: { nettedSatang: number; linkSatang: number; travelledSatang: number };
+  money: HomeMoney | null;
+  todo: TodoItem[] | null;
+  upcoming: { code: string; travelDate: string; pax: number; status: string; title: TripText | null; localDate: string | null; startTime: string | null }[] | null;
+};
+
+const STATUS_CHIP: Record<string, string> = { CONFIRMED: "ink", PAID: "ink", PART_PAID: "ink", HOLD: "", TRAVELLED: "mu", NO_SHOW: "dg" };
+
+export function PortalHome(p: { shop: string; shopName: string; role: string; data: HomeData }) {
+  const t = useTranslations("agent.portal.home");
+  const locale = useLocale();
+  const d = p.data;
+  const m = d.money;
+  const sales = p.role === "SALES";
+  const periodHref = (k: "MONTH" | "YEAR") => (k === "MONTH" ? `/agent/${p.shop}` : `/agent/${p.shop}?period=YEAR`);
+  const owe = m && hasMoney(m.statementOutstandingSatang) && m.dueDate ? m.statementOutstandingSatang : m?.balanceSatang;
+  return (
+    <>
+      <div className="r">
+        <span className="t" style={{ flex: 1, minWidth: 0 }}>
+          <b style={{ display: "block", fontSize: 15 }}>{t("shopOf", { shop: p.shopName })}</b>
+          <small className="mu2">{t("range", { from: dayMonth(d.period.fromYmd, locale), to: dayMonth(addDays(d.period.toYmd, -1), locale) })}</small>
+        </span>
+        <span className="seg" role="group" aria-label={t("periodLabel")}>
+          <Link href={periodHref("MONTH")} aria-current={d.period.kind === "MONTH" ? "page" : undefined}>
+            {t("month")}
+          </Link>
+          <Link href={periodHref("YEAR")} aria-current={d.period.kind === "YEAR" ? "page" : undefined}>
+            {t("year")}
+          </Link>
+        </span>
+      </div>
+
+      <div className="k2">
+        <div className="kc">
+          <span>{t("sales")}</span>
+          <b>{baht(d.sales.saleSatang)}</b>
+          <small>{t("salesSub", { bookings: d.sales.bookings, pax: d.sales.pax })}</small>
+        </div>
+        <div className="kc">
+          <span>{t("comm")}</span>
+          <div className="kl">
+            <span>{t("commNetted")}</span>
+            <b>{baht(d.commission.nettedSatang)}</b>
+          </div>
+          <div className="kl">
+            <span>{t("commLink")}</span>
+            <b>{baht(d.commission.linkSatang)}</b>
+          </div>
+          <small>{t("commTravelled", { amount: baht(d.commission.travelledSatang) })}</small>
+        </div>
+      </div>
+      {sales ? <p className="mu2">{t("mineOnly")}</p> : null}
+
+      {m ? (
+        <section className="mcd" style={{ gap: 8 }} aria-label={t("moneyLabel")}>
+          {m.method === "PAY_NOW" ? (
+            <>
+              <div className="fl">{t("payNow")}</div>
+              <span className="mu2">{t("payNowSub")}</span>
+            </>
+          ) : m.method === "WALLET" ? (
+            <>
+              <div className="r">
+                <span className="hi">{t("wallet")}</span>
+                <span className="sp" />
+                <b className="big">{baht(m.creditLeftSatang)}</b>
+              </div>
+              <span className={hasMoney(m.creditLeftSatang) && m.creditLeftSatang < 0 ? "mu2 dg" : "mu2"}>{hasMoney(m.creditLeftSatang) && m.creditLeftSatang < 0 ? t("walletNeg") : t("walletSub")}</span>
+            </>
+          ) : sales || !hasMoney(m.creditLimitSatang) ? (
+            <div className="r">
+              <span className="hi">{t("left")}</span>
+              <span className="sp" />
+              <b className="big">{baht(m.creditLeftSatang)}</b>
+            </div>
+          ) : (
+            <>
+              <div className="r" style={{ flexWrap: "wrap" }}>
+                <span>{m.dueDate ? t("oweDue", { date: dayMonth(m.dueDate, locale) }) : t("owe")}</span>
+                {m.overdue ? <span className="tagdg">{t("overdue")}</span> : null}
+                <span className="sp" />
+                <b className="big">{baht(owe)}</b>
+              </div>
+              {hasMoney(m.balanceSatang) && hasMoney(m.creditLimitSatang) ? (
+                <meter className="pbar" min={0} max={Math.max(1, m.creditLimitSatang)} value={Math.max(0, m.balanceSatang)} aria-label={t("used", { used: baht(m.balanceSatang), limit: baht(m.creditLimitSatang) })} />
+              ) : null}
+              <div className="r mu2" style={{ flexWrap: "wrap" }}>
+                <span>{t("used", { used: baht(m.balanceSatang), limit: baht(m.creditLimitSatang) })}</span>
+                <span className="sp" />
+                <span>{t("leftShort", { amount: baht(m.creditLeftSatang) })}</span>
+              </div>
+              {m.statementComplete === false ? <span className="mu2 dg">{t("partial")}</span> : null}
+              <button type="button" className="inbtn off" disabled aria-describedby="pay-soon">
+                {t("pay")}
+              </button>
+              <span className="mu2" id="pay-soon" style={{ textAlign: "center" }}>
+                {t("paySoon")}
+              </span>
+            </>
+          )}
+        </section>
+      ) : (
+        <Note>{t("moneyNone")}</Note>
+      )}
+
+      {d.todo === null ? (
+        <Note>{t("acctOnly")}</Note>
+      ) : (
+        <section className="mcd" style={{ gap: 0 }} aria-labelledby="todo-h">
+          <div className="fl" id="todo-h" style={{ marginBottom: 4 }}>
+            {t("todo")}
+          </div>
+          {d.todo.length ? <PortalTodo shop={p.shop} items={d.todo} /> : <p className="mu2" style={{ padding: "6px 0" }}>{t("todoNone")}</p>}
+        </section>
+      )}
+
+      {d.upcoming === null ? null : (
+        <section className="mcd" style={{ gap: 0 }} aria-labelledby="up-h">
+          <div className="fl" id="up-h" style={{ marginBottom: 4 }}>
+            {t("upcoming")}
+          </div>
+          {d.upcoming.length ? (
+            d.upcoming.map((u) => (
+              <div className="todo" key={u.code}>
+                <span className="tx">
+                  <b>
+                    {dateShort(u.localDate ?? u.travelDate, locale)}
+                    {u.startTime ? ` ${u.startTime}` : ""}
+                  </b>{" "}
+                  {u.title ? tripLine({ title: u.title, localDate: null, startTime: null }, locale) : null}
+                  <small>{t("upcomingRow", { code: u.code, pax: u.pax })}</small>
+                </span>
+                <span className={`chip ${STATUS_CHIP[u.status] ?? ""}`}>{statusLabel(t, u.status)}</span>
+              </div>
+            ))
+          ) : (
+            <p className="mu2" style={{ padding: "6px 0" }}>
+              {t("upcomingNone")}
+            </p>
+          )}
+          {d.upcoming.length ? <span className="mu2">{t("upcomingSoon")}</span> : null}
+        </section>
+      )}
+
+      <Link className="mcd" href={`/agent/${p.shop}/links`} style={{ flexDirection: "row", alignItems: "center", minHeight: 56 }}>
+        <span className="tx" style={{ flex: 1, minWidth: 0 }}>
+          <b style={{ display: "block" }}>{t("links")}</b>
+          <small className="mu2">{t("linksSub")}</small>
+        </span>
+        <span className="ar" aria-hidden="true">
+          ›
+        </span>
+      </Link>
+    </>
+  );
+}
+
+function statusLabel(t: ReturnType<typeof useTranslations>, s: string): string {
+  switch (s) {
+    case "CONFIRMED":
+      return t("st.CONFIRMED");
+    case "PAID":
+      return t("st.PAID");
+    case "PART_PAID":
+      return t("st.PART_PAID");
+    case "HOLD":
+      return t("st.HOLD");
+    case "TRAVELLED":
+      return t("st.TRAVELLED");
+    case "NO_SHOW":
+      return t("st.NO_SHOW");
+    default:
+      return t("st.OTHER");
+  }
+}
