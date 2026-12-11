@@ -371,6 +371,8 @@ const MODULE_DEFS: readonly ModuleDef[] = [
       "ticket.checkin.scan": "สแกนบัตรหน้างาน",
       "ticket.settings.edit": "แก้ค่าตั้งการขายตั๋ว", // TRIPS K1.1 ▸ ค่าตั้งโดเมน ticket (จอ = K1.2) ◂
       "ticket.settings.money": "แก้ค่าตั้งตั๋วที่เกี่ยวกับเงิน (ถือที่ · คืนเงิน · ภาษี · เลขออเดอร์)", // TRIPS K1.1 ◂
+      "ticket.session.edit": "สร้าง/แก้/ปิดรอบ", // TRIPS K1.2 ◂
+      "ticket.quota.edit": "แก้ความจุและโควตาตั๋ว", // TRIPS K1.2 ◂
     },
   },
   {

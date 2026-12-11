@@ -219,6 +219,16 @@
 | `TicketAdmission` + | `sessionId?` · `validFrom?` `validTo?` (ตั๋วไม่ระบุวัน) · `maxEntries Int @default(1)` · `entries Int @default(0)` · `holderName?` · `transferredFromId?` · `batchId?` | `@@index([sessionId, status])` |
 | `TicketEvent` + · `TicketType` + | `nameEn?` (M-15 ชื่ออังกฤษ) | — |
 
+> **ORACLE-EDIT ผู้คุม 11 ธ.ค. 2569 — K1.1 รวมแล้ว (merge 0b78ba4b8 · migration `20270211010000_ticket_v2` · ใบ `ledger/trips-briefs/K1.1-current.md` + `ledger/wo-notes/trips-K1.1.md` เป็นข้อเท็จจริงล่าสุด) · ข้อความเดิมในสัญญานี้ที่ขัดกับรายการข้างล่างถือว่าถูกแทน:**
+> 1. "ลำดับขึ้นระบบ 4 ขั้น · reconcile · `TicketSession.reconciledAt` · BUSY ระหว่าง reconcile" ข้างล่าง **ตายแล้ว** — ฐานจริงไม่มีข้อมูลตั๋ว (OQ253) ⇒ migration เดียว + backfill ขั้นเดียว · ไม่มี `reconciledAt`
+> 2. L-12 / L-46: `TicketType.sold` **ไม่หยุดเดิน** — เป็นสำเนาที่เขียนในธุรกรรมเดียวกับตัวนับจริง (ไม่ใช้ตัดสิน) จนกว่า K1.2 ย้ายจอ · การตัดสินใช้ `TicketSession` + `TicketChannelQuota` เท่านั้น (สูตร I-1: session = Σ แถว)
+> 3. §D "แถวที่ไม่มี = ไม่จำกัด" ใช้ไม่ได้กับชั้น (type,"*") — แถวนี้ต้องมีเสมอ (สร้างตอนขายถ้ายังไม่มี และบวกยอดเข้า `TicketSession` ในคำสั่งเดียว)
+> 4. «ticket/jobs.ts» F5 = +0 (รับ client ที่ส่งเข้า) ไม่ใช่ +1
+> 5. §D.5 เติมชั้น **1b′ `TicketType`** ระหว่าง 1b กับ 2a: 1a `TicketSession` → 1b `TicketChannelQuota` → 1b′ `TicketType` → 2a hold → 2b ออเดอร์ · เส้นยกเลิกอ่านสถานะออเดอร์ `FOR UPDATE` ที่ชั้น 2b (หลัง 2a) แล้วจึงตัดสิน wasPaid · เส้น sellable/ตัวกวาดตั้ง `lock_timeout 5s` (เกิน ⇒ `BUSY`)
+> 6. §E.5 ข้อ 8 อ่านว่า "ไม่มีถือหมดเวลาใน**เส้นเดิม** createOrder" (เส้น sellable มี hold + ตัวกวาด) · §J.1 event ฝั่ง ticket ย้ายไปลงทะเบียนใน K1.3 · ค่าตั้ง ticket 15 คีย์ลงทะเบียนใน K1.1 แล้ว (K1.2 ทำจอ)
+> 8. **(ORACLE-EDIT ผู้คุม 11 ธ.ค. · K1.2 a1 รวมแล้ว · migration `20270212000000_ticket_k12`)** แถวช่องทางเก็บเป็น **กลุ่ม 4 ค่า** (WEB / COUNTER / AGENT_PORTAL / OTA · `ticket_v2_qgroup` = `quotaChannelOf`) ทุกเส้นหาแถวจากกลุ่ม ไม่ใช้ชื่อช่องทางดิบหรือ `rowIds` ตัดสิน · ยอดแถวช่องทาง = `ticket_v2_i1c` · ข้อ 3 อ่านใหม่: สร้างแถว (type,"*") แล้ว **ตั้ง** `TicketSession.sold/held` = Σ แถว (type,"*") (เขียนเมื่อค่าต่าง · ถ้าต้องซ่อมให้ `logOps WARN ticket.counters`) · ลำดับล็อกเต็ม: **E `TicketEvent` (`FOR NO KEY UPDATE` · เฉพาะเส้นแก้อีเวนต์/ประเภท/รอบ — เส้นขายไม่ขอ E แต่อ่านสถานะอีเวนต์ซ้ำด้วย SELECT ธรรมดาหลังได้ 1a)** → 1a → 1b → 1b′ → 2a → **2c `SellCounter` (เลข TO เส้นเดิม · ชนแล้วตั้งใหม่ = max ของวัน + 1)** → 2b · `dueAt = hold.expiresAt` (ปิด OQ257) · ยังเขียนสำเนา `TicketType.sold` และ 1b′ คง FOR UPDATE จนถึง K1.2 a4 · หนี้: อีเวนต์ถอยเป็น DRAFT ยังขายผ่าน sellable ได้ (ปิดก่อน K1.3) · markPaid บนอีเวนต์ยกเลิก · `archivedAt`
+> 7. หนี้ส่งต่อ K1.2: วันครบจ่ายที่บอกลูกค้า (`dueAt` = เวลา confirm + K1) อาจเลยเวลาที่ hold หมด — ต้องชี้ขาดก่อนมีจอขาย (OQ257) · แถวช่องทางที่สร้างทีหลังไม่นับออเดอร์เก่า (R2-8) · orderNo max+1 ของเส้นเดิม (R2-9)
+
 **ลำดับขึ้นระบบที่ปลอดภัยกับโค้ดที่กำลังรัน:**
 1. migration A (เพิ่มอย่างเดียว): ตาราง/คอลัมน์ใหม่ + backfill เริ่มต้น — ทุก `TicketEvent` → `TicketSession` 1 แถว (`capacity = Σ type.quota` · **`sold = Σ type.sold` ซึ่งรวมออเดอร์ `PENDING` เดิม** · `held = 0`) + `TicketChannelQuota(type,"*")` ต่อประเภท · `sessionId` ของออเดอร์/ตั๋วเดิม · idempotent (`ON CONFLICT DO NOTHING`)
 2. ดีพลอยโค้ด K1.1 (ตัดที่ผ่านรอบ · `TicketType.sold` หยุดเดิน)
