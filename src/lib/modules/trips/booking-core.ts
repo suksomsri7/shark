@@ -94,6 +94,9 @@ export const holdRequestSchema = z.strictObject({
   basketToken: BASKET_TOKEN.optional(),
   priceOverrides: z.array(overrideSchema).max(200).optional(),
   overrideApprovals: z.array(approvalSchema).max(200).optional(),
+  // TRIPS L1.4a1b ▸ ถือหลายวันหน้าร้าน (STAFF · §3.6) · รับทราบการแยกการจองต่อประเภทเคบิน (§3.8) — ฟิลด์ของ trips ไม่ใช่แกน ◂
+  holdPurpose: z.literal("SHOP_CONFIRM").optional(),
+  acceptSplit: z.literal(true).optional(),
 });
 export type TripHoldRequest = z.infer<typeof holdRequestSchema>;
 
@@ -110,6 +113,7 @@ const confirmBase = {
   onExpired: z.enum(["FAIL", "REHOLD"]).optional(),
   priceOverrides: z.array(overrideSchema).max(200).optional(),
   overrideApprovals: z.array(approvalSchema).max(200).optional(),
+  acceptSplit: z.literal(true).optional(), // TRIPS L1.4a1b ▸ §3.8 ◂
 };
 export const confirmRequestSchema = z.strictObject(confirmBase);
 export type TripConfirmRequest = z.infer<typeof confirmRequestSchema>;
@@ -124,6 +128,7 @@ export const bookNowRequestSchema = z.strictObject({
   quote: quoteRequestSchema,
   priceOverrides: z.array(overrideSchema).max(200).optional(),
   overrideApprovals: z.array(approvalSchema).max(200).optional(),
+  acceptSplit: z.literal(true).optional(), // TRIPS L1.4a1b ▸ §3.8 ◂
 });
 export type TripBookNowRequest = z.infer<typeof bookNowRequestSchema>;
 

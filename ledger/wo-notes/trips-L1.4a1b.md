@@ -1,0 +1,53 @@
+# wo-notes · TRIPS L1.4 รอบ a1b (ผู้สร้าง) — ขายเหมาเคบินที่หน้าร้านผ่านตะกร้า + ราคาเคบินจากเตียง + ถือเคบินหลายวัน
+
+ใบ `ledger/trips-briefs/L1.4-current.md` §1 · §3.0–§3.10 + มติผู้คุมรอบ 3–4 · `reviews/L1.4-brief-review.md` รอบ a1b (A1B-B1 · M1–M4 · a1b-m1…m8) + มติเพิ่มของผู้คุม (สั่งงาน 11 ธ.ค.) · ข้อสอบ `scripts/qc-trips-l1.4a1b.mts` @adbeffa70 (68 ข้อ) · กิ่ง `wip/trips-l1.4a1b` · ไม่มี migration · ไม่แตะไฟล์ต้องห้าม §3.9
+
+## ไฟล์ต่อหัวข้อ
+| หัวข้อ | ไฟล์ · ที่ |
+|---|---|
+| ตัวแก้เตียง `resolveLineBerths` (+ `hasBerthFields` `berthChannelOpen`) — อ่านไม่ล็อก · NOT_BERTH_MODE · BERTH_DUPLICATE_ID · NOT_FOUND · MIXED_CABIN_TYPES · BERTH_LINE_SHAPE · EXTRA_WITHOUT_CABIN · คืน `{tripUnitIds, cabinIds, cabinTypeId, nBeds}` | «liveaboard/berths.ts» (ใหม่) |
+| ด่านราคา (a1b-m1): `loadAll` ด่านสินค้าเดิม → อ่านรอบ → ช่องทาง STAFF+COUNTER (`SLOT_CLOSED BERTH_CHANNEL_CLOSED`) → ตัวแก้เตียง → `BERTH_PAX_MISMATCH {nBeds, nPax}` → `cabinTypeId` ในอินพุตแกน · `priceOf`: รอบเตียง + ไม่มีเตียง ⇒ `BERTH_REQUIRED` (ไม่อยู่ใน `loadPricingInput`) | `pricing.ts` |
+| `quoteTripsDetailed` (ทางเดียวกับ `quoteTrips` · คืนผลตัวแก้เตียง + ยอดต่อบรรทัด) · `splitImpacts` + คำเตือน `MULTI_CABIN_SEPARATE_BOOKINGS` · `splitNeedsAck` | `pricing.ts` |
+| สคีมา `holdPurpose` (holdTrips) · `acceptSplit` (hold/confirm/bookNow) | `booking-core.ts` |
+| ตะกร้า: `reserveBasketInTx` (1a ทุกรอบเรียง id · ทัวร์ = `reserveHoldsInTx` เดิมต่อรอบ · ไม่มีบรรทัดเตียง ⇒ เรียก `reserveHoldsInTx` เดิมทั้งก้อน) → `holdBerthsForBasketInTx` ต่อบรรทัดเรียง (departureId, index) + `expectCabinTypeId` → `insertHoldsInTx` (pre + unitIds + purpose) · `berthPickOf` `berthOverlap` | `booking.ts` |
+| `holdTrips`: `HOLD_PURPOSE_STAFF_ONLY` · แฮชคำขอ + `holdPurpose`/`acceptSplit` (เฉพาะเมื่อส่ง) · `MULTI_CABIN_SPLIT_REQUIRED {impacts}` · `expiresAt` = min ของ hold (ทางสร้าง + `holdValueOf` ทางซ้ำ) | `booking.ts` |
+| `prepareCore`: ใบเสนอ detailed (bookNow เตียงส่งเข้ามา) · ด่าน acceptSplit · `PreparedLine.berth` | `booking.ts` |
+| `prepareTripConfirm` (A1B-B1 ตอนเตรียม): อ่าน `unitIds` ในคำสั่งเดิม · ตัวแก้เตียง = `TripHold.unitIds` ⇒ ไม่งั้น `HOLD_MISMATCH field berths` · หลัง prepareCore: ชุดเตียง/ประเภทที่คิดราคาจริง = ของ hold (`PRICE_CHANGED CABIN_CHANGED`) · `PRICE_CHANGED.previous` จาก audit (A1B-M3) | `booking.ts` |
+| `finalizeCoreInTx` (ใต้ล็อก): คำสั่งผูก hold `RETURNING "id","unitIds","purpose"` (คำสั่งเดิม) ⇒ `HOLD_MISMATCH` · holdMode `KEEP` + hold `SHOP_CONFIRM` ⇒ `PAYMENT` + เวลาจ่ายใหม่ (A1B-M4) | `booking.ts` |
+| REHOLD ส่ง `expectCabinTypeId` | `booking.ts` confirmTx |
+| `bookTripsNow`: ตะกร้าที่มีบรรทัดเตียง ⇒ ใบเสนอก่อนแถวเฟส 1 (ช่องทาง/BERTH_REQUIRED ก่อน NOT_FOUND ของ capacityRowsOf) · ทัวร์ทางเดิม | `booking.ts` |
+| `REASON_TH` เหตุใหม่ · `LOCK_ORDER` WeakMap (`lockDepartureWithPlan` เติม) · `assertBerthChannel` (เข็มขัด `placeBerthHoldTx` `holdBerthsForBasketInTx` `lockBerthDeparturesInTx` `reserveInTx`) · `HoldPre` + audit `pax` `payableSatang` · `lockBerthDeparturesInTx` (ใหม่) · `holdBerthsForBasketInTx.expectCabinTypeId` | `capacity.ts` |
+| `reserveInTx` ทางเตียง (`reserveBerthRowsTx`): intent มี unitIds หรือมีแถว 1c · 1a = ล็อก+NOT_BERTH_MODE+blockOf · 1c = อ่าน departureId → ตรวจ LOCK_ORDER → ล็อกคำสั่งเดียวต่อรอบ ORDER BY sortKey,id · ไม่แตะตัวนับ · ROW รับ `TripUnit` | `capacity.ts` |
+| ตัวกวาด m-7: CAS เพิ่ม `("id","departureId") IN unnest(คู่ของกลุ่ม)` ในคำสั่งเดิม | `capacity.ts` sweepDeparturesTx |
+| `capacityRowsOf` บรรทัดเตียง: ไม่ใช่ STAFF+COUNTER ⇒ [] · [1a] + [1c ทุก TripUnit ของเคบินที่เหมา + เคบินของเตียงเสริม] | `capacity-service.ts` |
+
+## ตัดสินใจนอกใบ / เบี่ยงจากใบ (ผู้คุมโปรดยืนยัน)
+1. **ด่าน `MULTI_CABIN_SPLIT_REQUIRED` ปฏิเสธเฉพาะเมื่อมีผลกระทบจริง** (`repeatedFees` หรือ `groupRulesLost` ไม่ว่าง หรือ `promoSingleBooking`) — ใบ §3.8 เขียนแบบไม่มีเงื่อนไข แต่ข้อสอบ **B-6** (`qc:842–:846`) ส่งตะกร้า [D1 · S1 · S2] รอบเดียว ไม่ส่ง `acceptSplit` และคาด `BERTH_TAKEN` (ฟิกซ์เจอร์ไม่มีเสริมบังคับต่อการจอง/กฎกลุ่ม/โค้ด) · ถ้อยคำผู้ตรวจ A1B-M1 ("ปฏิเสธ…เมื่อมี (ข) หรือยอดซ้ำของ (ก) > 0") ตรงกับแบบมีเงื่อนไข · `splitImpacts` + คำเตือนยังขึ้นในใบเสนอทุกครั้งที่ > 1 ประเภท · ทางเลือกอื่น: บังคับทุกครั้ง ⇒ ต้อง ORACLE-EDIT B-6
+2. **1c ของตะกร้าไม่ได้ล็อกล่วงหน้าทั้งตะกร้าในก้อน ≤ 50** (§3.5 "1c ทุกเตียงของทุกเคบินที่แตะ" ก่อนถือต่อบรรทัด): ล็อก 1c อยู่ใน `holdBerthsForBasketInTx` ต่อบรรทัด (เคบินทั้งห้อง · ORDER BY sortKey,id) หลัง 1a ของทุกรอบในตะกร้า — ตามหลัก 1.4 ไม่ก่อวง (X-1 X-2 X-3 X-6 X-7 เขียว ไม่มี 40P01) · `reserveInTx` ทาง 1c มีให้ตามใบ (R-2…R-4) แต่ตะกร้าของ trips ไม่ใช้ (intent unitIds จำกัด 50 ต่อการเรียก)
+3. A1B-B1 ตรวจสองชั้นตอนเตรียม: ก่อน prepareCore (ตัวแก้เตียงของบรรทัด ↔ `TripHold.unitIds` ⇒ HOLD_MISMATCH มาก่อน) และหลัง prepareCore (ชุดเตียง/ประเภทที่ใบเสนอคิดราคาจริง) — ผู้ที่ไม่ใช่ STAFF+COUNTER ข้ามชั้นแรก (ให้ใบเสนอคืนเหตุตามลำดับด่านสินค้า → ช่องทาง) · บรรทัดทัวร์ ↔ hold เตียง (หรือกลับกัน) ⇒ HOLD_MISMATCH
+4. `PRICE_CHANGED CABIN_CHANGED` ตอนเตรียมยืนยันไม่แนบใบเสนอใหม่ (ไม่มีอยู่ในมือหลัง prepareCore) · `PRICE_CHANGED` อื่นบนตะกร้าเตียงแนบ `previous` ตาม SN-3
+5. เตียงซ้ำระหว่างบรรทัดของตะกร้า (B-5) ⇒ `VALIDATION BERTH_DUPLICATE_ID` ก่อนเปิด tx
+6. ยืนยันแบบยังไม่จ่าย = `holdMode` `KEEP` (ชื่อจริงใน `state.ts`) — ใบเรียก "HOLD"
+7. `holdTrips` value.expiresAt = min ของเวลาหมดของ hold ในตะกร้า ทั้งทัวร์และเตียง (ตะกร้าทัวร์หลายรอบที่เวลาต่างกันจะเห็นค่าเล็กสุด — เดิมเห็นค่ามากสุดของตะกร้า) · `SellBasket.expiresAt` คงเดิม
+8. ป้าย "ยังเปิดขายไม่ได้" บนจอยังไม่ปลด (รอบ b)
+
+## ข้อสอบที่เห็นว่าผิด (ไม่แก้โค้ดให้ผ่าน · รายงานผู้คุมเพื่อ ORACLE-EDIT)
+`scripts/qc-trips-l1.4a1a.mts` หลัง a1b: **78/86** (จำนวนข้อหลัง ORACLE-EDIT §3.12 = 86 เท่าเดิม) · แดง 8 ข้อ ทุกข้อเป็นฟิกซ์เจอร์ที่ **เรียก `quoteTrips` ด้วยบรรทัดทัวร์บนรอบที่ STAND-IN แปลงเป็นรอบเตียงแล้ว** ซึ่ง a1b ต้องคืน `VALIDATION BERTH_REQUIRED` ตามใบ §3.2 (ข้อสอบ a1b S-2 S-9 ตรึง) — ข้อ §3.12(4) เขียนว่า STAND-IN "ไม่เรียก quoteTrips บนรอบเตียง" แต่ตัวช่วยเหล่านี้เรียก:
+- **R-1 R-2 X-9 X-13 X-14**: ตัวช่วย `rehold` (`qc:977–:980`) เรียก `quote(ctx, bs.lines)` หลัง `basketOn` แปลงรอบเป็นเตียง (`qc:974`) ⇒ `quote` โยน AssertFail ⇒ X-9/X-13/X-14 ไม่มีผู้รอล็อก ("ผู้รอ 0") · แม้ใบเสนอผ่าน การยืนยันด้วยบรรทัดทัวร์บน hold ที่มี `unitIds` ก็ต้องได้ `HOLD_MISMATCH field berths` ตาม A1B-B1 · ทางจริงแทนอยู่ใน a1b B-8 (REHOLD) · X-6 (ยืนยัน ∥ REHOLD) · X-7 (REHOLD ∥ ตัวกวาด) ซึ่งเขียว
+- **C-5 C-6**: ตัวช่วย `chg` (`qc:860–:863`) เรียก `quote` ก่อน `changeTripBooking` ⇒ ไม่ถึงด่าน MJ-1 (`BERTH_CHANGE_NOT_READY` ในบริการยังอยู่ · ถึงได้เมื่อเรียกด้วยใบเสนอที่ได้มาก่อนแปลงรอบ)
+- **G-3** (`qc:1045–:1051`): คาด `reasonOf(r) === "BERTH_REQUIRED"` แต่ `catch` แทนผลด้วย `{ok:false, code:"QUOTE", e}` ⇒ เหตุหาย · ข้อความใน `e` คือ `BERTH_REQUIRED` จริง (log builder-a1a-1)
+ข้อเสนอ ORACLE-EDIT: ข้อ R/X/C ข้างต้นใช้ใบเสนอที่ได้ **ก่อน** standIn (หรือย้ายไปหมวด STAND-IN ที่ตรวจเฉพาะทางบริการหลังใบเสนอ) · G-3 ให้ `catch` เก็บ `details.reason`
+
+## หนี้ / สิ่งที่ a2 · a3 · b ต้องรู้
+- a2: แยกเตียง/แชร์ต้องผ่าน `resolveLineBerths` (ตอนนี้ unitIds เตียงหลักเดี่ยว ⇒ `BERTH_LINE_SHAPE`) · `extraBerthPaxTypeId` ยังไม่มี (เตียงเสริมผูกบรรทัด SEAT สุดท้ายเสมอ)
+- a3: `holdBerthsForBasketInTx` / `lockBerthDeparturesInTx` / `placeBerthHoldTx` ปิดทุกช่องทางยกเว้น STAFF+COUNTER (เข็มขัด) — เปิดเอเจนซี่ต้องแก้ `assertBerthChannel` · `quota.ts:570` ยังไม่ส่ง `berthUnitIds`
+- b (จอ): ใช้ `quoteTrips` ด้วย `wholeCabinIds` · อ่าน `splitImpacts` + ส่ง `acceptSplit` · `holdPurpose:"SHOP_CONFIRM"` · `PRICE_CHANGED.details.previous` · ป้าย OQ259 ปลดในรอบ b
+- ใบสายราคา (หนี้เดิม): รวมการจองหลายประเภทเคบิน · พักเดี่ยว · `groupRulesLost` เป็นยอดประมาณ (`estimated:true`)
+- ORACLE-EDIT ผู้คุม (§3.12): CC N-8 ข้อยกเว้นแถว 1c + `Reservation.unitIds` · §C `acceptSplit`/`holdPurpose` เป็นฟิลด์ trips · §D.5 แถวตะกร้าเตียง
+
+## ผลตรวจเอง (log `/root/trips-runs/l14a1b/`)
+- `qc-trips-l1.4a1b` **68/68 สองรอบ** (`builder-1.log` `builder-2.log` · SKIP 0 · NOTBUILT 0) · รอบลองก่อนแก้ `KEEP` 67/68 (`builder-try1.log` · K-5)
+- N-1 จำนวน SQL ทัวร์: placeHold 17 · convertHold 7 · moveSold 17 · releaseHold 15 · returnSold 11 · extendHold 11 · holdTrips 43 · bookTripsNow 84 (เท่าก่อน a1b)
+- `qc-trips-l1.4a1a` 78/86 (`builder-a1a-1.log`) — แดง 8 ข้อตามหัวข้อ "ข้อสอบที่เห็นว่าผิด"
+- typecheck: เครื่อง LimitRACK ถูกพัก (`/root/trips-runs/STUDIO_PAUSED` · สคริปต์ exit 75) ⇒ ใช้ตัวสำรองที่สคริปต์ระบุ `ISO_MEM=14000M bash scripts/iso.sh bash scripts/with-gate-lock.sh pnpm typecheck` (+ `NODE_OPTIONS=--max-old-space-size=12288` · ครั้งแรก heap 3.5G OOM) ⇒ 0 error (`builder-tc-final.log`)
+- คิวรีก่อนขึ้นฐานจริง = §2.8 ซ้ำ (ผู้คุมรัน)
