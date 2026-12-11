@@ -810,4 +810,7 @@ export type { ProductVesselResult, ProductVesselWarning } from "./liveaboard/tri
 // a2 ▸ ราคาเคบิน: ปุ่ม "ใช้ราคาประเภท" (setPrice เคบิน + ตัวเลือกราคารับ cabinTypeId อยู่ใน prices.ts/pricing-core.ts เดิม) ◂
 export { applyCabinBasePrices } from "./liveaboard/trip-prices";
 export type { ApplyCabinBasePricesResult, CabinBaseSkipReason } from "./liveaboard/trip-prices";
+// b ▸ ตัวอ่านจอ Liveaboard (09c D1 D3–D8 · มติรอบ 4 Q2) ◂
+export { loadLiveaboardProductVM, previewCabinPrices, loadDepartureBerthVM } from "./liveaboard/trip-views";
+export type { LiveaboardProductVM, LiveaboardProductVMResult, LvbVessel, LvbVersion, LvbCabinType, LvbPrice, LvbWarning, CabinPriceCell, CabinPricePreview, CabinPricePreviewResult, DepartureBerthItem, DepartureBerthVMResult } from "./liveaboard/trip-views";
 // ◂ TRIPS L1.3
