@@ -9,6 +9,9 @@
 // ข้อเงิน: เทียบผลแกนจริง (pricing-core.resolveTripPrice บนอินพุตของ loadPricingInput + cabinTypeId) ไม่คิดสูตรซ้ำ · ตัวควบคุมบวก P-1 (D ≠ S) · ตัวกลายพันธุ์ของตัวเทียบ PC-6
 // "ยังไม่สร้าง" (NOTBUILT): st2 แดงแบบยังไม่สร้างจนกว่ามี liveaboard/berths.ts (resolveLineBerths) หรือ holdRequestSchema.acceptSplit — หลังนั้นของที่ขาด/ผิด = FAIL
 // 🔴 ตะกร้าทางจริงแทน STAND-IN ของ l1.4a1a (ฟิกซ์เจอร์ STAND-IN ยังมีให้ใช้เป็นตัวควบคุมเท่านั้น) · ร้าน/เรือชั่วคราว slug `trips-l14a1b-*` ลบใน finally (GUC) · ไม่ยิงเครือข่าย · ไม่อ่าน .env
+// r1 (ตรวจซ้ำหลังโค้ด a1b ef0752f2a · a1c 31bedd93e): +B-9 ตะกร้าผสมเงิน/ตัวนับ · +M-5 ไม่มีผลกระทบ ⇒ ผ่าน · +M-6 ผลกระทบทีละชนิด (มติ 1) · +X-8 X-9 สลับลำดับบรรทัด (มติ 2)
+//        · +X-10 ลำดับล็อก 1a ก่อน 1c ของตะกร้า
+// r2 (มติผู้คุมหลังผู้ตรวจโค้ด 0b289078c): N-3 ตรึงพฤติกรรมใหม่ (รอบเดียวเท่าเดิม · หลายรอบ = หมดก่อน) · +M-7 M-8 กฎกลุ่มที่หายตาม MJ-1 (ตัวควบคุมขั้นเดียว)
 // รัน: bash scripts/iso.sh bash scripts/qc-trips.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-trips-l1.4a1b.mts
 //
 // ═══════════════ สัญญาที่ข้อสอบอ่าน (OC-n = ใบไม่ชัด ผู้เขียนข้อสอบเลือกค่าที่ปลอดภัยที่สุด) ═══════════════
@@ -857,6 +860,16 @@ try {
     const nh = (await q<Rec>(`SELECT "unitIds" FROM "TripHold" WHERE "bookingId" = $1 AND status = 'CONVERTED'`, [ref.bookingId]))[0];
     eq(sorted(strs(nh?.unitIds)), sorted(want), "ชุดเดิม"); await binv(d);
   });
+  await st2("B-9", "r1 ตะกร้าผสม [รอบเตียง D3 · รอบนับที่นั่ง 2 คน] ยืนยัน PAY_LATER ⇒ 2 การจอง · ยอดแต่ละการจอง = ยอดบรรทัดในใบเสนอ (snapshot payable) · Σ = ใบเสนอ · ฝั่งเตียง sold +2 เตียง SOLD ผูกบรรทัด · ฝั่งทัวร์ sold +2 held 0 · ข้อคงที่", async () => {
+    const { v, p } = await fx(); const d = await mkBerthDep(v, p, nextDate()), s = await mkSeatDep(p, nextDate());
+    const h = await holdBOk(SC(), [bl(p, d, [await cab(d, "D3")]), tl(p, s)]); const qv = V(await qt(SC(), h.lines), "ใบเสนอ");
+    const rs = refs(okR(await confirmB(h, { q: qv }), "ยืนยัน")); eq(rs.length, 2, "2 การจอง");
+    const per = await q<Rec>(`SELECT "departureId", ("policySnapshot"->'totals'->>'payableSatang')::int AS pay FROM "TripBooking" WHERE "basketId" = $1`, [h.v.basketId]);
+    eq([num(per.find((x) => x.departureId === d)?.pay), num(per.find((x) => x.departureId === s)?.pay)], [quoteLinePayable(qv, 0), quoteLinePayable(qv, 1)], "ยอดต่อการจอง = บรรทัดใบเสนอ");
+    eq(per.reduce((a, x) => a + num(x.pay), 0), num(R(R(qv.totals).payable).satang), "Σ = ใบเสนอ");
+    eq([(await counters(d)).slice(1, 3), (await counters(s)).slice(1, 3)], [[2, 0], [2, 0]], "ตัวนับสองฝั่ง");
+    ok((await unitsOf(d)).filter((u) => u.cab === "D3").every((u) => u.status === "SOLD" && u.bookingItemId !== null), "เตียง SOLD ผูกบรรทัด"); await binv(d);
+  });
   groupLine("B");
 
   // ═══════════════ H A1B-B1 ═══════════════
@@ -956,6 +969,46 @@ try {
   await st2("M-4", "ประเภทเดียวหลายบรรทัด (D3 · D4 คนละบรรทัด) ⇒ ไม่ต้อง acceptSplit (ด่านเฉพาะประเภทเคบิน > 1) · ตัวควบคุมของ M-2", async () => {
     const m = await mfx(); const h = await holdB(SC(), [bl(m.p, m.d, [await cab(m.d, "D3")]), bl(m.p, m.d, [await cab(m.d, "D4")])]); okR(h.r, "ประเภทเดียว");
     V(await tsoft("releaseHold", SC(), { holdId: strs(h.v.holdIds)[0], reason: "M-4" }), "ปล่อย"); V(await tsoft("releaseHold", SC(), { holdId: strs(h.v.holdIds)[1], reason: "M-4" }), "ปล่อย"); await binv(m.d);
+  });
+  const splitProd = async (o: { perBooking?: boolean; group?: boolean }) => {
+    const { v } = await fx(); const p = await mkProd(v); const d = await mkBerthDep(v, p, nextDate());
+    if (o.perBooking) await insertRow(pool, "TripExtra", { id: rid("x"), tenantId: tA, unitId: uA, productId: p.id, kind: "OTHER", basis: "PER_BOOKING", mandatory: true, priceMinor: 50_000, currency: "THB", commissionable: false, discountable: false, passThrough: false, taxKind: "VAT7", name: JSON.stringify({ th: "ค่าเรือเล็กรับส่ง", en: "PB" }), active: true, updatedAt: nowD() });
+    if (o.group) await insertRow(pool, "TripPriceRule", { id: rid("ru"), tenantId: tA, unitId: uA, productId: p.id, kind: "GROUP_TIER", code: null, params: JSON.stringify({ kind: "GROUP_TIER", tiers: [{ minPax: 6, discountBp: 1_000 }] }), priority: 0, active: true, usedCount: 0, updatedAt: nowD() });
+    return { v, p, d };
+  };
+  const twoTypes = async (p: Prod, d: string, promo?: string) => [bl(p, d, await cabs(d, ["D1", "D2"]), { a: 4 }, promo ? { promo } : {}), bl(p, d, await cabs(d, ["S1", "S2"]), { a: 4 })];
+  await st2("M-5", "r1 มติผู้คุม (1): หลายประเภทเคบินที่ไม่มีผลกระทบ (ไม่มีเสริมต่อการจอง/กฎกลุ่ม/โค้ด) ⇒ holdTrips ผ่านโดยไม่ต้อง acceptSplit · ใบเสนอ splitImpacts รายการว่าง (repeatedFees [] · groupRulesLost [] · promoSingleBooking false · bookings 2) · ข้อคงที่", async () => {
+    const { p, d } = await splitProd({}); const lines = await twoTypes(p, d); const qv = V(await qt(SC(), lines), "ใบเสนอ"); const imp = R(qv.splitImpacts);
+    eq([num(imp.bookings), asArr(imp.repeatedFees).length, asArr(imp.groupRulesLost).length, imp.promoSingleBooking === true], [2, 0, 0, false], `splitImpacts ${fmt(imp)}`);
+    okR((await holdB(SC(), lines, { q: qv })).r, "ไม่มีผลกระทบ ⇒ ไม่ต้องรับทราบ"); await binv(d);
+  });
+  await st2("M-6", "r1 มติผู้คุม (1): ผลกระทบทีละชนิด ⇒ ปฏิเสธ MULTI_CABIN_SPLIT_REQUIRED พร้อมชนิดนั้นเท่านั้น — (ก) เสริม PER_BOOKING อย่างเดียว ⇒ repeatedFees 1 ตัว · (ข) GROUP_TIER อย่างเดียว ⇒ groupRulesLost 1 ตัว · (ค) โค้ดส่วนลดอย่างเดียว ⇒ promoSingleBooking true · ไม่มีการเขียน", async () => {
+    const shape = (imp: Rec) => [asArr(imp.repeatedFees).length, asArr(imp.groupRulesLost).length, imp.promoSingleBooking === true];
+    const a = await splitProd({ perBooking: true }); const ra = failR((await holdB(SC(), await twoTypes(a.p, a.d))).r, "VALIDATION", "PER_BOOKING", "MULTI_CABIN_SPLIT_REQUIRED"); eq(shape(R(R(ra.details).impacts)), [1, 0, false], "ก");
+    const b = await splitProd({ group: true }); const rb = failR((await holdB(SC(), await twoTypes(b.p, b.d))).r, "VALIDATION", "GROUP_TIER", "MULTI_CABIN_SPLIT_REQUIRED"); eq(shape(R(R(rb.details).impacts)), [0, 1, false], "ข");
+    const c = await splitProd({}); const promo = `L14P${hex(2)}`.toUpperCase();
+    await insertRow(pool, "TripPriceRule", { id: rid("ru"), tenantId: tA, unitId: uA, productId: c.p.id, kind: "PROMO_CODE", code: promo, params: JSON.stringify({ kind: "PROMO_CODE", code: promo, discountBp: 500 }), priority: 0, active: true, usedCount: 0, updatedAt: nowD() });
+    const s0 = await snap([c.d]); const rc = failR((await holdB(SC(), await twoTypes(c.p, c.d, promo))).r, "VALIDATION", "โค้ด", "MULTI_CABIN_SPLIT_REQUIRED"); eq(shape(R(R(rc.details).impacts)), [0, 0, true], "ค"); await sameSnap(s0, [c.d], "ปฏิเสธ");
+  });
+  const tierProd = async (tiers: Rec[]) => { const f = await splitProd({}); await insertRow(pool, "TripPriceRule", { id: rid("ru"), tenantId: tA, unitId: uA, productId: f.p.id, kind: "GROUP_TIER", code: null, params: JSON.stringify({ kind: "GROUP_TIER", tiers }), priority: 0, active: true, usedCount: 0, updatedAt: nowD() }); return f; };
+  const lostOf = (imp: Rec) => asArr(imp.groupRulesLost);
+  await st2("M-7", "r2 MJ-1 (ก): กฎลด ≥ 8 คน · ห้อง D 8 คน (D1–D4) + ห้อง S 4 คน (S1 S2) ⇒ บรรทัด D ได้ส่วนลดเอง แต่ S เสีย ⇒ groupRulesLost รายงาน > 0 estimated · ด่าน acceptSplit ขึ้นแม้ไม่มีค่าเสริม/โค้ด · ไม่มีการเขียน", async () => {
+    const { p, d } = await tierProd([{ minPax: 8, discountBp: 1_000 }]);
+    const lines = [bl(p, d, await cabs(d, ["D1", "D2", "D3", "D4"]), { a: 8 }), bl(p, d, await cabs(d, ["S1", "S2"]), { a: 4 })];
+    const qv = V(await qt(SC(), lines), "ใบเสนอ"); const g = lostOf(R(qv.splitImpacts));
+    ok(g.length === 1 && g[0]?.kind === "GROUP_TIER" && g[0]?.estimated === true && num(g[0]?.estimatedLostMinor) > 0, `groupRulesLost ${fmt(g)}`);
+    const s0 = await snap([d]); failR((await holdB(SC(), lines, { q: qv })).r, "VALIDATION", "ไม่รับทราบ", "MULTI_CABIN_SPLIT_REQUIRED"); await sameSnap(s0, [d], "ปฏิเสธ");
+  });
+  await st2("M-8", "r2 MJ-1 (ข): กฎหลายขั้น (≥4 ลด 5% · ≥8 ลด 10%) · D 4 + S 4 แต่ละบรรทัดได้ขั้นต่ำ รวมกันได้ขั้นสูง ⇒ รายงานส่วนต่าง > 0 + ต้อง acceptSplit · ตัวควบคุม: กฎขั้นเดียว (≥4 ลด 5%) ทุกบรรทัดได้เท่าตอนรวม ⇒ groupRulesLost [] และผ่านโดยไม่ต้อง acceptSplit", async () => {
+    const a = await tierProd([{ minPax: 4, discountBp: 500 }, { minPax: 8, discountBp: 1_000 }]);
+    const la = [bl(a.p, a.d, await cabs(a.d, ["D1", "D2"]), { a: 4 }), bl(a.p, a.d, await cabs(a.d, ["S1", "S2"]), { a: 4 })];
+    const qa = V(await qt(SC(), la), "หลายขั้น"); const ga = lostOf(R(qa.splitImpacts));
+    ok(ga.length >= 1 && ga.every((x) => x.estimated === true) && ga.reduce((n, x) => n + num(x.estimatedLostMinor), 0) > 0, `หลายขั้น ${fmt(ga)}`);
+    failR((await holdB(SC(), la, { q: qa })).r, "VALIDATION", "หลายขั้น", "MULTI_CABIN_SPLIT_REQUIRED");
+    const b = await tierProd([{ minPax: 4, discountBp: 500 }]);
+    const lb = [bl(b.p, b.d, await cabs(b.d, ["D1", "D2"]), { a: 4 }), bl(b.p, b.d, await cabs(b.d, ["S1", "S2"]), { a: 4 })];
+    const qb = V(await qt(SC(), lb), "ขั้นเดียว"); eq(lostOf(R(qb.splitImpacts)), [], "ตัวควบคุมไม่รายงาน");
+    okR((await holdB(SC(), lb, { q: qb })).r, "ตัวควบคุมไม่ต้องรับทราบ"); await binv(b.d);
   });
   groupLine("M");
 
@@ -1154,6 +1207,30 @@ try {
     noDead(rc, "confirm"); noDead(rw, "sweep"); INFO.push(`X-7: confirm ${String(rc.ok)}/${String(rc.code ?? "")}`);
     await binv(d); eq((await counters(s))[2], await n1(`SELECT COALESCE(sum("qtyPublic" + "qtyAllot"), 0)::int AS n FROM "TripHold" WHERE "departureId" = $1 AND status = 'ACTIVE'`, [s]), "ทัวร์ held");
   });
+  await st2("X-8", "r1 มติ (2) 1c ทีละบรรทัดหลัง 1a ครบ: ตะกร้า [S1, S2] ∥ [S2, S1] บนรอบเดียว (ผู้รอ 2) ⇒ สำเร็จหนึ่ง อีกฝ่าย BERTH_TAKEN · ไม่มี 40P01 · ข้อคงที่", async () => {
+    const { v, p } = await fx(); const d = await mkBerthDep(v, p, nextDate()); const a = bl(p, d, [await cab(d, "S1")]), b2 = bl(p, d, [await cab(d, "S2")]);
+    const la = [a, b2], lb = [b2, a]; const qa = V(await qt(SC(), la), "qa"), qb = V(await qt(SC(), lb), "qb");
+    const b = await lockDep(d); let rs: Rec[] = [];
+    try { const pa = holdB(SC(), la, { q: qa }).then((h) => h.r); await mustWait(b, 1); const pb = holdB(SC(), lb, { q: qb }).then((h) => h.r); await mustWait(b, 2); await release(b); rs = await withTimeout(Promise.all([pa, pb]), 60_000, "X-8"); } finally { await release(b); }
+    judgeOne(rs, "X-8"); await binv(d);
+  });
+  await st2("X-9", "r1 มติ (2) ข้ามสองรอบ: ตะกร้า [รอบ1 S1, รอบ2 S2] ∥ [รอบ2 S2, รอบ1 S1] (ตัวขวางถือ 1a ทั้งสองรอบ · ผู้รอ 2) ⇒ สำเร็จหนึ่ง อีกฝ่าย BERTH_TAKEN · ไม่มี 40P01 · ข้อคงที่ทั้งสองรอบ", async () => {
+    const { v, p } = await fx(); const d1 = await mkBerthDep(v, p, nextDate()), d2 = await mkBerthDep(v, p, nextDate());
+    const x = bl(p, d1, [await cab(d1, "S1")]), y = bl(p, d2, [await cab(d2, "S2")]); const qa = V(await qt(SC(), [x, y]), "qa"), qb = V(await qt(SC(), [y, x]), "qb");
+    const b = await blocker(`SELECT id FROM "TripDeparture" WHERE id = ANY($1::text[]) ORDER BY id FOR UPDATE`, [[d1, d2]]); let rs: Rec[] = [];
+    try { const pa = holdB(SC(), [x, y], { q: qa }).then((h) => h.r); await mustWait(b, 1); const pb = holdB(SC(), [y, x], { q: qb }).then((h) => h.r); await mustWait(b, 2); await release(b); rs = await withTimeout(Promise.all([pa, pb]), 60_000, "X-9"); } finally { await release(b); }
+    judgeOne(rs, "X-9"); await binv(d1); await binv(d2);
+  });
+  await st2("X-10", "r1 ลำดับล็อกหลัก 1.4 ของตะกร้า: ขณะ holdTrips รอ 1a (ตัวขวางถือแถวรอบ · ผู้รอ 1) แถวเตียงของเคบินที่ขอยังไม่ถูกล็อก (FOR UPDATE NOWAIT ได้) — 1c หลัง 1a · ปล่อยแล้วถือสำเร็จ · ข้อคงที่", async () => {
+    const { v, p } = await fx(); const d = await mkBerthDep(v, p, nextDate()); const lines = [bl(p, d, [await cab(d, "D4")])]; const qv = V(await qt(SC(), lines), "quote"); const u = await ids(d, ["D4"]);
+    const b = await lockDep(d); let probe = "", r: Rec = {};
+    try {
+      const pr = holdB(SC(), lines, { q: qv }).then((h) => h.r); await mustWait(b, 1);
+      const c = await newClient(); try { await c.query("BEGIN"); await c.query(`SELECT id FROM "TripUnit" WHERE id = ANY($1::text[]) FOR UPDATE NOWAIT`, [u]); probe = "FREE"; } catch (e) { probe = pgCode(e) === "55P03" ? "LOCKED" : `ERR ${errMsg(e).slice(0, 60)}`; } finally { await c.query("ROLLBACK").catch(() => undefined); await c.end().catch(() => undefined); }
+      await release(b); r = await withTimeout(pr, 60_000, "hold");
+    } finally { await release(b); }
+    eq(probe, "FREE", "แถวเตียงถูกล็อกก่อน 1a"); okR(r, "ถือ"); await binv(d);
+  });
   groupLine("X");
 
   // ═══════════════ T แยกร้าน ═══════════════
@@ -1192,6 +1269,17 @@ try {
     const { p } = await fx(); const s = await mkSeatDep(p, nextDate()); const h = await holdBOk(SC(), [tl(p, s)]); const hr = (await holdsOfBasket(h.v.basketId))[0] ?? {};
     eq((await holdRow(String(hr.id))).requestHash, (CAP?.holdRequestHash as AnyFn)({ departureId: s, qty: 2, purpose: "PAYMENT", bookingId: null, basketId: h.v.basketId }), "requestHash");
     ok(!("splitImpacts" in h.q) || h.q.splitImpacts == null, "splitImpacts บนทัวร์");
+  });
+  // ORACLE-EDIT L1.4a1b r2 (มติผู้คุมหลังผู้ตรวจโค้ด 0b289078c · จุดเบี่ยง 5 รับแล้ว): ตะกร้าหลายรอบ = เวลาหมดของ hold ที่หมดก่อน · ตะกร้ารอบเดียว = เท่าเดิม
+  await st2("N-3", "r2 holdTrips value.expiresAt: ตะกร้าทัวร์รอบเดียว = holdExpiry ของรอบ (เท่าเดิม · 15 นาที) · ตะกร้าทัวร์สองรอบ (holdMinutes รายสินค้า 15 / 60) = เวลาของ hold ที่หมดก่อน (15 นาที) ทั้งทางสร้างและทางซ้ำคีย์ · เวลาของ hold แต่ละตัวถูกต้อง", async () => {
+    const { v } = await fx(); const pA = await mkProd(v), pB = await mkProd(v); // holdMinutes ตั้งได้ระดับ UNIT/PRODUCT ⇒ สองสินค้า
+    const s1 = await mkSeatDep(pA, nextDate()), s2 = await mkSeatDep(pB, nextDate()), s3 = await mkSeatDep(pA, nextDate());
+    await setS(tA, "oa", [{ key: "trips.sell.holdMinutes", scope: "PRODUCT", scopeId: pA.id, value: 15 }, { key: "trips.sell.holdMinutes", scope: "PRODUCT", scopeId: pB.id, value: 60 }]);
+    eq(new Date(String((await holdBOk(SC(), [tl(pA, s3)])).v.expiresAt)).getTime(), at(15 * MIN).getTime(), "รอบเดียว = เท่าเดิม");
+    const lines = [tl(pB, s2), tl(pA, s1)]; const h = await holdBOk(SC(), lines);
+    const hs = await holdsOfBasket(h.v.basketId); eq(hs.map((x) => new Date(String(x.expiresAt)).getTime()).sort(), [at(15 * MIN).getTime(), at(60 * MIN).getTime()], "เวลาของ hold");
+    eq(new Date(String(h.v.expiresAt)).getTime(), at(15 * MIN).getTime(), "ทางสร้าง = หมดก่อน");
+    eq(new Date(String(R((await holdB(SC(), lines, { key: h.key, q: h.q })).r.value).expiresAt)).getTime(), at(15 * MIN).getTime(), "ทางซ้ำ = หมดก่อน");
   });
   groupLine("N");
 

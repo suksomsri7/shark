@@ -4,6 +4,7 @@
 // กลุ่ม: PC ตัวควบคุม · A ตัวอ่าน (ครบฟิลด์ · สถานะตรงฐานทุกเตียง · hold/heldBy/quoted · สิทธิ์เลขจอง · ไม่มีข้อมูลบุคคล · เหตุขายไม่ได้ต่อเคบิน · งบคิวรี · แยกร้าน · ไม่เขียน · รูปสาธารณะ) · E ปิดท้าย
 // ไม่มีผู้รอล็อกจริง (อ่านอย่างเดียว · ใบ §3.11) · ฟิกซ์เจอร์ขาย/ถือใช้ทาง a1a (placeHold · STAND-IN การจอง) — ข้อ quoted ต้องมี a1b ⇒ ตัดสินตามการมี resolveLineBerths (ไม่แดงย้อนหลัง)
 // "ยังไม่สร้าง" (NOTBUILT): st2 แดงแบบยังไม่สร้างจนกว่ามี loadBerthMapVM ใน liveaboard/berths.ts หรือ berth-map.ts
+// r1 (หลังโค้ด a1c 31bedd93e): +A-17 heldBy/quoted/expiresAt ผ่านตะกร้าจริงของ a1b
 // รัน: bash scripts/iso.sh bash scripts/qc-trips.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-trips-l1.4a1c.mts
 //
 // ═══════════════ สัญญาที่ข้อสอบอ่าน (OC-n = ใบไม่ชัด ผู้เขียนข้อสอบเลือก) ═══════════════
@@ -715,6 +716,18 @@ try {
   await st2("A-16", "can {hold, release, extend, confirm, viewBookings}: action berths-actions.ts เป็น \"use server\" · ใช้ requireUnit + สิทธิ์ดูชุด VIEW · เลขจองผูก trips.booking.view · ไม่รับ now จากผู้ใช้ (ตรวจระดับโค้ด — action เรียกได้เฉพาะในคำขอของ Next)", () => {
     const f = ["src/lib/modules/trips/liveaboard/berths-actions.ts"].map((x) => (existsSync(join(ROOT, x)) ? readFileSync(join(ROOT, x), "utf8") : ""))[0] ?? "";
     ok(/^["']use server["']/m.test(f) && /requireUnit/.test(f) && /trips\.booking\.view/.test(f) && /trips\.departure\.view/.test(f) && !/\bnow\s*:/.test(f.replace(/\/\/.*$/gm, "")), "action ไม่ครบสัญญา");
+  });
+  await st2("A-17", "r1 heldBy + quoted ผ่านทางจริงของ a1b: พนักงานคนที่สองถือ D4 ด้วย holdTrips (ตะกร้า · SHOP_CONFIRM) ⇒ heldBy = พนักงานคนนั้น · quoted = audit (pax/payable) · basketId = ตะกร้า · expiresAt = ของ hold (48 ชม.) ไม่ใช่ของตะกร้า", async () => {
+    if (!A1B) throw new AssertFail("ต้องมี a1b (resolveLineBerths)");
+    const { v, p } = await fx(); await setS(tA, "oa", [unitSet(uA, "trips.sell.shopConfirmHours", 48)]); const d = await mkBerthDep(v, p, nextDate());
+    const cid = (await q<{ id: string }>(`SELECT id FROM "VesselCabin" WHERE "versionId" = $1 AND code = 'D4'`, [v.v1.versionId]))[0]?.id;
+    const ctx = SC({ actor: { kind: "STAFF", userId: U.st2 ?? "x" } });
+    const lines = [{ productKind: "TRIP", unitId: uA, productId: p.id, slotId: d, optionId: p.opt, pax: [{ paxTypeId: p.adult, qty: 2 }], wholeCabinIds: [cid], extras: [] }];
+    const qv = V(await tsoft("quoteTrips", ctx, { lines }, {}), "quote"); const hv = V(await tsoft("holdTrips", ctx, { quote: { lines }, quoteId: qv.quoteId, quoteExpiresAt: qv.expiresAt, idempotencyKey: `h${hex(6)}`, holdPurpose: "SHOP_CONFIRM" }, {}), "holdTrips");
+    const hid = strs(hv.holdIds)[0] ?? ""; const hr = await holdRow(hid);
+    const a = R((await q<Rec>(`SELECT after FROM "AuditLog" WHERE "tenantId" = $1 AND action = 'trips.hold.place' AND "targetId" = $2`, [tA, hid]))[0]?.after);
+    const h = R((asArr(cabinByCode(await vmOk(d), "D4").berths)[0] ?? {}).hold); const nm = (await q<{ n: string }>(`SELECT name AS n FROM "User" WHERE id = $1`, [U.st2]))[0]?.n;
+    eq([R(h.heldBy).userId, R(h.heldBy).displayName, h.basketId, new Date(String(h.expiresAt)).getTime(), R(h.quoted).pax, num(R(h.quoted).payableSatang)], [U.st2, nm, hv.basketId, new Date(String(hr.expiresAt)).getTime(), a.pax, num(a.payableSatang)], "ทางจริง");
   });
   groupLine("A");
 
