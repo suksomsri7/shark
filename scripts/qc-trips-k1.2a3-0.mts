@@ -30,10 +30,18 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import pg from "pg";
+import { spawn } from "node:child_process";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
 
 const LABEL = "qc-trips-k1.2a3-0";
 loadTripsQcEnv(LABEL);
+// ── โหมดโปรเซสลูก (W-3 จำลองโปรเซสตาย): เรียก sellAtCounterAs หนึ่งครั้งแล้วจบ · ไม่รันข้อสอบ ──
+if (process.env.K12A30_CHILD) {
+  const { ctx, input } = JSON.parse(process.env.K12A30_CHILD) as { ctx: unknown; input: unknown };
+  const S = (await import("@/lib/modules/ticket/service")) as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+  try { console.log(`CHILD_RESULT ${JSON.stringify(await S.sellAtCounterAs(ctx, input))}`); } catch (e) { console.log(`CHILD_THROW ${e instanceof Error ? e.message : String(e)}`); }
+  process.exit(0);
+}
 if (process.env.CI) { console.error(`🔴 ${LABEL}: ห้าม export CI`); process.exit(4); }
 pg.defaults.parseInputDatesAsUTC = true;
 pg.types.setTypeParser(1114, (s: string) => new Date(`${s.replace(" ", "T")}Z`));
@@ -189,11 +197,11 @@ try {
 
   // ── ร้าน/หน่วย/ผู้ใช้/POS ──
   const tA = rid("tA"), tB = rid("tB");
-  const uA = rid("uA"), uO = rid("uO"), uBk = rid("uBk"), uPos = rid("uPos"), uSh = rid("uSh"), uPf = rid("uPf"), uU = rid("uU"), uX = rid("uX"), uV = rid("uV"), uB = rid("uB");
+  const uA = rid("uA"), uO = rid("uO"), uBk = rid("uBk"), uPos = rid("uPos"), uSh = rid("uSh"), uPf = rid("uPf"), uU = rid("uU"), uX = rid("uX"), uV = rid("uV"), uB = rid("uB"), uW = rid("uW");
   let setupErr = ""; const U: Record<string, string> = {}; let posA = "", posS = "";
   try {
     for (const [id, tag] of [[tA, "a"], [tB, "b"]] as const) { await insertRow("Tenant", { id, name: `ทดสอบ K1.2a3-0 ${tag}`, slug: `${SLUG}${STAMP}-${tag}`, updatedAt: new Date() }); tenantIds.push(id); }
-    for (const [id, t, type, tag] of [[uA, tA, "TICKET", "a"], [uO, tA, "TICKET", "o"], [uBk, tA, "BOOKING", "bk"], [uPos, tA, "TICKET", "pos"], [uSh, tA, "TICKET", "sh"], [uPf, tA, "TICKET", "pf"], [uU, tA, "TICKET", "u"], [uX, tA, "TICKET", "x"], [uV, tA, "TICKET", "v"], [uB, tB, "TICKET", "b"]] as const)
+    for (const [id, t, type, tag] of [[uA, tA, "TICKET", "a"], [uO, tA, "TICKET", "o"], [uBk, tA, "BOOKING", "bk"], [uPos, tA, "TICKET", "pos"], [uSh, tA, "TICKET", "sh"], [uPf, tA, "TICKET", "pf"], [uU, tA, "TICKET", "u"], [uX, tA, "TICKET", "x"], [uV, tA, "TICKET", "v"], [uB, tB, "TICKET", "b"], [uW, tA, "TICKET", "w"]] as const)
       await insertRow("BusinessUnit", { id, tenantId: t, type, name: `หน่วย ${tag}`, slug: `${SLUG}${tag}-${STAMP}`, settings: "{}", updatedAt: new Date() });
     const P = (...k: string[]) => Object.fromEntries(k.map((x) => [x, true]));
     const ALL = P("ticket.event.create", "ticket.event.setStatus", "ticket.event.archive", "ticket.type.create", "ticket.type.delete", "ticket.order.create", "ticket.order.markPaid", "ticket.order.cancel", "ticket.checkin.scan", "ticket.session.edit", "ticket.quota.edit");
@@ -209,7 +217,7 @@ try {
     }
     const sys = SYS.mod ?? {};
     posA = String(asRec(await (sys.createSystem as AnyFn)(tA, "POS", "POS ตั๋ว K12A30"))?.id ?? "");
-    for (const u of [uPos, uPf, uU, uX]) await (sys.linkUnit as AnyFn)(tA, posA, u);
+    for (const u of [uPos, uPf, uU, uX, uW]) await (sys.linkUnit as AnyFn)(tA, posA, u);
     posS = String(asRec(await (sys.createSystem as AnyFn)(tA, "POS", "POS บังคับกะ K12A30"))?.id ?? "");
     await pool.query(`UPDATE "AppSystem" SET settings = $2::jsonb WHERE id = $1`, [posS, JSON.stringify({ pos: { shift: { required: { otherSources: true } } } })]);
     await (sys.linkUnit as AnyFn)(tA, posS, uSh);
@@ -233,6 +241,10 @@ try {
   const order = (ctx: Rec, eventId: string, lines: [string, number][], extra: Rec = {}) => svc("createOrder", ctx, { eventId, buyerName: BUYER, lines: lines.map(([ticketTypeId, qty]) => ({ ticketTypeId, qty })), ...extra });
   const sellIn = (unitId: string, ev: Ev, qty: number, extra: Rec = {}): Rec => ({ unitId, eventId: ev.id, requestId: randomUUID(), buyerName: BUYER, lines: [{ ticketTypeId: ev.types[0], qty }], paid: true, ...extra });
   const sell = (u: string, input: Rec) => a3("sellAtCounterAs", as(u), input);
+  /** OC-7 (มติผู้คุม MAJOR-1 ทาง ค′): คำขอ requestId เดิมที่ "ยังไม่จบ" อายุ ≤ 90 วิ ⇒ BUSY · ข้อที่จำลองคำขอค้าง/ตายแล้วส่งซ้ำ ทำให้คำขอเก่าด้วยการเลื่อน createdAt ของแถว AuditLog ทุกแถวของ requestId นี้ย้อน 100 วิ (ไม่มี migration ⇒ อายุมาจาก AuditLog) */
+  const ageRequest = async (requestId: unknown) => { await pool.query(`UPDATE "AuditLog" SET "createdAt" = "createdAt" - interval '100 seconds' WHERE "tenantId" = $1 AND after->>'requestId' = $2`, [tA, String(requestId)]); };
+  /** ส่งซ้ำจนไม่ได้ BUSY (BUSY = ลองใหม่ได้ · ไม่เขียน) · เพดาน 100 วิ */
+  const replayUntil = async (u: string, input: Rec, ms = 100_000): Promise<Rec> => { const t0 = Date.now(); let r = await sell(u, input); while (r.code === "BUSY" && Date.now() - t0 < ms) { await sleep(2000); r = await sell(u, input); } return r; };
   const sess = async (id: string) => (await q<Rec & { sold: number; held: number; status: string; startsAt: Date }>(`SELECT * FROM "TicketSession" WHERE id = $1`, [id]))[0];
   const ord = async (id: unknown) => (await q<{ status: string; paid: boolean; totalSatang: number; orderNo: string; sessionId: string | null }>(`SELECT status::text AS status, "paidAt" IS NOT NULL AS paid, "totalSatang", "orderNo", "sessionId" FROM "TicketOrder" WHERE id = $1`, [id]))[0];
   const admSt = async (id: unknown) => (await q<{ s: string }>(`SELECT status::text s FROM "TicketAdmission" WHERE "orderId" = $1 ORDER BY id`, [id])).map((r) => r.s);
@@ -591,14 +603,19 @@ try {
 
   // ═══════════════ D. กันซ้ำด้วย requestId ═══════════════
   console.log("\n── D: กันซ้ำ requestId (พร้อมกัน 5 · ส่งซ้ำหลังจบ · กู้คำขอค้าง · requestId ใหม่) ──");
-  await st("D-1", "requestId เดิม 5 คำขอพร้อมกัน (ตัวขวางถือ advisory ของคีย์ใบ §8.2.2 · ผู้รอจริง ≥ 5 ที่ pg_locks advisory granted=false) ⇒ ออเดอร์ 1 · บิล 1 · outbox 1 · audit create 1 · ผลทั้ง 5 เท่ากันทุกไบต์ · ไม่มี 40P01", async () => {
+  await st("D-1", "requestId เดิม 5 คำขอพร้อมกัน (ตัวขวางถือ advisory ของคีย์ใบ §8.2.2 · ผู้รอจริง ≥ 5 ที่ pg_locks advisory granted=false) ⇒ ออเดอร์ 1 · บิล 1 · outbox 1 · audit create 1 · ผลจริงอย่างน้อย 1 ที่เหลือผลเดียวกันหรือ BUSY (ORACLE-EDIT ค′) · ส่งซ้ำหลังจบเท่ากันทุกไบต์ · ไม่มี 40P01", async () => {
     needSetup(); needA3(); const ev = await fx(uPos, "D1", 50, 7_000); const inp = sellIn(uPos, ev, 2);
     const key = Number((await q<{ k: number }>(`SELECT hashtext('ticket-sell:' || $1 || ':' || $2)::bigint AS k`, [tA, inp.requestId]))[0].k);
     const b = await advBlocker(key); let rs: Rec[] = []; let w: number[] = [];
     try { const ps = Array.from({ length: 5 }, () => sell("op", inp)); w = await advWaiters(5, 8000); await b.release(); rs = await withTimer(Promise.all(ps), 60_000, "D-1"); } finally { await b.release(); }
-    ok(w.length >= 5, `ผู้รอ advisory ${w.length}/5 (คีย์ hashtext ตามใบ)`); ok(!rs.some((r) => isDeadlock(r)), "40P01");
-    ok(rs[0].ok === true && rs[0].outcome === "PAID", fmt(rs[0])); for (const r of rs) eq(r, rs[0], "ผลเท่ากัน");
-    eq([await ordersOf(ev.id), (await q<{ n: number }>(`SELECT count(*)::int n FROM "PosSale" WHERE "tenantId" = $1 AND "sourceId" = $2`, [tA, rs[0].orderId]))[0].n, await outboxN(rs[0].orderId), (await auditBy("ticket.order.create", String(inp.requestId))).length], [1, 1, 1, 1], "หนึ่งเดียว");
+    ok(!rs.some((r) => isDeadlock(r)), "40P01");
+    eq([await ordersOf(ev.id), (await q<{ n: number }>(`SELECT count(*)::int n FROM "PosSale" WHERE "tenantId" = $1 AND "sourceModule" = 'TICKET' AND "sourceId" IN (SELECT id FROM "TicketOrder" WHERE "eventId" = $2)`, [tA, ev.id]))[0].n], [1, 1], "ออเดอร์/บิลของอีเวนต์");
+    ok(w.length >= 5, `ผู้รอ advisory ${w.length}/5 (คีย์ hashtext ตามใบ)`);
+    // ORACLE-EDIT (มติผู้คุมหลังผลตรวจโค้ด a3-0 · MAJOR-1 ทาง ค′): ระหว่างคำขอแรกยังไม่จบ คำขอซ้ำได้ BUSY (ลองใหม่ได้) หรือผลเดียวกัน · อย่างน้อยหนึ่งคำขอได้ผลจริง · ส่งซ้ำหลังจบทุกตัวได้ผลเท่ากันทุกไบต์
+    const real = rs.filter((r) => r.ok === true); ok(real.length >= 1 && real[0].outcome === "PAID", `ต้องมีผลจริง PAID ${fmt(rs).slice(0, 300)}`);
+    for (const r of rs) if (!(isDeepStrictEqual(r, real[0]) || r.code === "BUSY")) throw new AssertFail(`ผลต้องเท่ากันหรือ BUSY: ${fmt(r)}`);
+    for (let i = 0; i < 5; i++) eq(await sell("op", inp), real[0], "ส่งซ้ำหลังจบ");
+    eq([await ordersOf(ev.id), (await q<{ n: number }>(`SELECT count(*)::int n FROM "PosSale" WHERE "tenantId" = $1 AND "sourceId" = $2`, [tA, real[0].orderId]))[0].n, await outboxN(real[0].orderId), (await auditBy("ticket.order.create", String(inp.requestId))).length], [1, 1, 1, 1], "หนึ่งเดียว");
     eq([await balance(ev.id), (await sess(ev.s)).sold], [[], 2], "สมดุล");
   });
   await st("D-2", "ส่งซ้ำหลังจบ (requestId เดิม) ⇒ ผลเดิมทุกไบต์ ไม่สร้างใหม่: PAID (ไม่มีบิลที่สอง) · ยกเลิกชดเชยแล้ว (PAYMENT_FAILED orderCancelled:true เดิม · ไม่ขายใหม่แม้กะเปิดแล้ว) · ค้างจ่าย keepOnPayFail (PAYMENT_FAILED เดิม · ยัง PENDING) · RESERVED (paid:false · ยัง PENDING ไม่ถูกยกเลิก)", async () => {
@@ -620,9 +637,9 @@ try {
   await st("D-3", "กู้คำขอค้าง (§8.2.2 ข้อ 7): ออเดอร์ PENDING + paidRequested + ไม่มีแถว payFailed (จำลองโปรเซสตายก่อนบันทึก) + กะเปิดแล้ว ⇒ ส่งซ้ำ requestId เดิม ⇒ รับเงินต่อบนออเดอร์เดิม = PAID บิล 1 ใบ · ไม่สร้างออเดอร์ใหม่ · requestId ใหม่ ⇒ ออเดอร์ใหม่ (ตั้งใจ)", async () => {
     needSetup(); needA3(); const ev = await fx(uSh, "D3"); const inp = sellIn(uSh, ev, 1, { keepOnPayFail: true }); const r1 = await sell("op", inp); const oid = failed(r1, "SHIFT_REQUIRED", false, "ค้าง");
     await pool.query(`DELETE FROM "AuditLog" WHERE "tenantId" = $1 AND action = 'ticket.order.payFailed' AND after->>'requestId' = $2`, [tA, inp.requestId]);
-    const sh = await openShift(uSh, posS);
+    const sh = await openShift(uSh, posS); await ageRequest(inp.requestId);
     try {
-      const r2 = await sell("op", inp); ok(r2.ok === true && r2.outcome === "PAID" && r2.orderId === oid, `กู้ ${fmt(r2)}`);
+      const r2 = await replayUntil("op", inp); ok(r2.ok === true && r2.outcome === "PAID" && r2.orderId === oid, `กู้ ${fmt(r2)}`);
       eq([await ordersOf(ev.id), (await ord(oid)).status, (await saleOf(oid))?.status], [1, "PAID", "PAID"], "ออเดอร์เดิม");
       const r3 = await sell("op", { ...inp, requestId: randomUUID() }); ok(r3.ok === true && r3.orderId !== oid, fmt(r3)); eq(await ordersOf(ev.id), 2, "requestId ใหม่");
     } finally { await pool.query(`UPDATE "PosShift" SET status = 'CLOSED', "closedAt" = now() WHERE id = $1`, [sh]); }
@@ -635,7 +652,7 @@ try {
   await st("X-1", "ยกเลิกถือแถวออเดอร์ก่อน ∥ รับเงินรอ claim: cancelOrderAs ค้างหลังล็อกแถวออเดอร์ (ตัวกระตุ้น+advisory · ผู้รอจริง) · sellAtCounterAs (requestId เดิมของออเดอร์ PENDING paidRequested ⇒ รับเงินต่อ §8.2.2 ข้อ 7) claim รอแถวที่ผู้ยกเลิกถือ (pg_stat_activity Lock · pg_blocking_pids) ⇒ STATE_CONFLICT {status:CANCELLED} · ไม่รายงาน paid · ไม่มีบิล PAID · ตั๋ว VOID · สมดุล", async () => {
     needSetup(); needA3(); const ev = await fx(uSh, "X1"); const inp = sellIn(uSh, ev, 1, { keepOnPayFail: true }); const oid = failed(await sell("op", inp), "SHIFT_REQUIRED", false, "ค้าง");
     await pool.query(`DELETE FROM "AuditLog" WHERE "tenantId" = $1 AND action = 'ticket.order.payFailed' AND after->>'requestId' = $2`, [tA, inp.requestId]);
-    const sh = await openShift(uSh, posS); const K = advKey(); const b = await advBlocker(K);
+    const sh = await openShift(uSh, posS); await ageRequest(inp.requestId); const K = advKey(); const b = await advBlocker(K);
     const drop = await trig("x1", "TicketOrder", "BEFORE UPDATE", `NEW.id = ${lit(oid)} AND NEW.status::text = 'CANCELLED'`, `PERFORM pg_advisory_xact_lock(${K}::bigint)`);
     let rc: Rec = {}, rs: Rec = {}; let cw: number[] = [], bw: number[] = [];
     try {
@@ -721,6 +738,199 @@ try {
     eq(r.n, BASE_EVENT_VM_QUERIES, "จำนวนคำสั่ง"); ok(asArr(r.vm.sessions).length > 0 && asArr(r.vm.sessions).every((s) => Number.isInteger(s.pendingOrders)), "pendingOrders");
   });
   groupLine("V");
+
+  // ═══════════════ W. ตรวจซ้ำรอบผู้สร้าง @f42bef5c6 — จุดเบี่ยง (ชั้น 0 ถือตลอดคำขอ · audit นอกธุรกรรม) · แข่ง markPaidAs · ส่งซ้ำต่าง payload/ข้ามขอบเขต · outbox ═══════════════
+  console.log("\n── W: ตรวจซ้ำ (ธุรกรรมกำกับถือการเชื่อมต่อ · BUSY · โปรเซสตาย · audit ล้ม · cancel∥markPaidAs · ส่งซ้ำต่าง payload · ข้ามร้าน/หน่วย · outbox) ──");
+  const sellKey = async (requestId: string) => Number((await q<{ k: string }>(`SELECT hashtext('ticket-sell:' || $1 || ':' || $2)::bigint::text AS k`, [tA, requestId]))[0].k);
+  /** pid ที่ถือ advisory ของคีย์นี้ (granted) · [] = ไม่มีใครถือ */
+  const advHolders = async (key: number) => (await q<{ pid: number }>(`SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND granted AND objid::bigint = ($1::bigint & 4294967295) AND classid::bigint = (($1::bigint >> 32) & 4294967295) AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`, [key])).map((r) => r.pid);
+  const waitUntil = async (f: () => Promise<boolean>, ms: number) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await f()) return true; await sleep(25); } return false; };
+  const billsOf = async (orderId: unknown) => (await q<{ n: number }>(`SELECT count(*)::int n FROM "PosSale" WHERE "tenantId" = $1 AND "sourceId" = $2`, [tA, orderId]))[0].n;
+  /** โปรเซสลูก (ไฟล์นี้ในโหมด K12A30_CHILD) เรียก sellAtCounterAs — ใช้จำลองโปรเซสตายด้วย SIGKILL */
+  const childSell = (ctx: Rec, input: Rec) => {
+    const ch = spawn(process.execPath, [...process.execArgv, process.argv[1] ?? ""], { env: { ...process.env, K12A30_CHILD: JSON.stringify({ ctx, input }) }, stdio: ["ignore", "pipe", "pipe"] });
+    let out = ""; ch.stdout?.on("data", (b: Buffer) => { out += b.toString(); }); ch.stderr?.on("data", (b: Buffer) => { out += b.toString(); });
+    const done = new Promise<number | null>((res) => ch.on("exit", (code) => res(code)));
+    return { kill: () => ch.kill("SIGKILL"), done, out: () => out };
+  };
+
+  await st("W-1", "MAJOR-1 (มติ ค′): ขายพร้อมกัน 12 คำขอ requestId ต่างกัน บนหน่วยผูก POS ที่ POS จำลองช้า (บิลหน่วง 1 วิ/ใบ ที่ฐานข้อมูล) ⇒ ระหว่างนั้นตัวอ่าน VM ของแอปตอบใน 15 วิ (ไม่รอ pool) · ทุกคำขอ PAID (บิล 1) หรือ BUSY แบบมีรหัส · ไม่มี error ดิบ · BUSY ไม่ทิ้งออเดอร์ค้าง · รายงานการเชื่อมต่อที่ถือค้าง", async () => {
+    needSetup(); needA3(); const ev = await fx(uW, "W1", 100, 3_000);
+    const drop = await trig("w1", "PosSale", "BEFORE INSERT", `NEW."unitId" = ${lit(uW)}`, `PERFORM pg_sleep(1)`);
+    const reqs = Array.from({ length: 12 }, () => sellIn(uW, ev, 1)); const keys = await Promise.all(reqs.map((r) => sellKey(String(r.requestId))));
+    let rs: Rec[] = []; let info: Rec = {}; let vmOk: unknown = "ไม่ได้รัน";
+    try {
+      const ps = reqs.map((r) => sell("op", r));
+      const sleeping = await waitUntil(async () => (await q<{ n: number }>(`SELECT count(*)::int n FROM pg_stat_activity WHERE datname = current_database() AND wait_event = 'PgSleep'`))[0].n >= 1, 25_000);
+      const guards = (await Promise.all(keys.map((k) => advHolders(k)))).filter((x) => x.length > 0).length;
+      const idleTx = (await q<{ n: number }>(`SELECT count(*)::int n FROM pg_stat_activity WHERE datname = current_database() AND state = 'idle in transaction'`))[0].n;
+      const t0 = Date.now(); try { const vm = await withTimer(call(A3("loadTicketEventVM"), as(), { unitId: uW, eventId: ev.id, from: thaiDate(START), to: thaiDate(START) }, { now: T0 }), 15_000, "ตัวอ่าน VM ระหว่างขาย"); vmOk = vm.ok === true ? `ok ${Date.now() - t0} ms` : fmt(vm).slice(0, 120); } catch (e) { vmOk = errMsg(e); }
+      info = { posReached: sleeping, guardsHoldingAdvisory: guards, idleInTx: idleTx, vm: vmOk };
+      rs = await withTimer(Promise.all(ps), 200_000, "W-1");
+    } finally { await drop(); }
+    const kinds = rs.map((r) => (r.ok === true ? String(r.outcome) : String(r.code ?? r.ok)));
+    console.log(`     ℹ️ W-1 ระหว่างขาย ${fmt(info)} · ผล ${fmt(kinds)}`);
+    const busyState: string[] = []; const orphans: string[] = [];
+    for (const [i, r] of rs.entries()) { if (r.code !== "BUSY") continue; const a = await auditBy("ticket.order.create", String(reqs[i].requestId)); const oid = asRec(a[0]?.after)?.orderId; const stt = oid ? (await ord(oid))?.status : "ไม่มีออเดอร์"; busyState.push(String(stt)); if (stt === "PENDING" || stt === "PAID") orphans.push(`${String(oid)}:${stt}`); }
+    if (busyState.length) console.log(`     ℹ️ W-1 สถานะของคำขอ BUSY: ${fmt(busyState)}`);
+    ok(String(vmOk).startsWith("ok"), `ตัวอ่าน VM รอ pool ระหว่างขาย: ${vmOk}`);
+    eq(rs.filter((r) => !(r.ok === true && r.outcome === "PAID") && r.code !== "BUSY").map((r) => fmt(r).slice(0, 140)), [], "ทุกคำขอ PAID หรือ BUSY");
+    const bad: string[] = []; for (const r of rs.filter((x) => x.ok === true)) { if ((await billsOf(r.orderId)) !== 1 || (await saleOf(r.orderId))?.status !== "PAID") bad.push(String(r.orderId)); }
+    eq([bad, orphans], [[], []], "บิล 1 ใบ/ออเดอร์ PAID · BUSY ไม่ทิ้งออเดอร์ค้าง"); eq(await balance(ev.id), [], "สมดุล");
+  });
+  await st("W-9", "MAJOR-1 (มติ ค′): ระหว่าง POS จำลองค้าง (บิลรอ advisory ของข้อสอบ) คำขอนั้นต้องไม่ถือการเชื่อมต่อค้าง: ไม่มีแบ็กเอนด์ `idle in transaction` ที่ถือ advisory (ยกเว้นตัวขวางของข้อสอบ) · ไม่มีผู้ถือ advisory ของ requestId นี้ · ปล่อยแล้ว PAID บิล 1", async () => {
+    needSetup(); needA3(); const ev = await fx(uW, "W9"); const inp = sellIn(uW, ev, 1); const key = await sellKey(String(inp.requestId)); const K = advKey(); const b = await advBlocker(K);
+    const drop = await trig("w9", "PosSale", "BEFORE INSERT", `NEW."unitId" = ${lit(uW)}`, `PERFORM pg_advisory_xact_lock(${K}::bigint)`);
+    let r: Rec = {}; let idle: number[] = [], holders: number[] = [];
+    try {
+      const p = sell("op", inp); ok((await advWaiters(1, 15_000, K)).length >= 1, "บิลไม่ค้าง");
+      idle = (await q<{ pid: number }>(`SELECT DISTINCT a.pid FROM pg_stat_activity a JOIN pg_locks l ON l.pid = a.pid AND l.locktype = 'advisory' AND l.granted WHERE a.datname = current_database() AND a.state = 'idle in transaction' AND a.pid <> $1`, [b.pid])).map((x) => x.pid);
+      holders = await advHolders(key); await b.release(); r = await withTimer(p, 60_000, "W-9");
+    } finally { await b.release(); await drop(); }
+    eq([idle.length, holders.length], [0, 0], `การเชื่อมต่อที่คำขอถือค้างระหว่างรอ POS (idle in tx ${fmt(idle)} · ผู้ถือ advisory ${fmt(holders)})`);
+    ok(r.ok === true && r.outcome === "PAID", fmt(r)); eq(await billsOf(r.orderId), 1, "บิล");
+  });
+  await st("W-2", "คำขอซ้ำ (requestId เดิม) ระหว่างคำขอแรกค้างรับเงิน ⇒ BUSY (ลองใหม่ได้) ขณะคำขอแรกยังค้าง · ไม่สร้างออเดอร์ซ้อน · ไม่รับเงิน/ไม่ยกเลิก · ปล่อย ⇒ คำขอแรก PAID · ส่งซ้ำ ⇒ ผลเดิม · บิล 1 (ใช้ได้ทั้งแบบ ถือ advisory ⇒ lock_timeout และแบบ ค′ ⇒ BUSY ทันที)", async () => {
+    needSetup(); needA3(); const ev = await fx(uW, "W2"); const inp = sellIn(uW, ev, 1); const K = advKey(); const b = await advBlocker(K); const key = await sellKey(String(inp.requestId));
+    const drop = await trig("w2", "PosSale", "BEFORE INSERT", `NEW."unitId" = ${lit(uW)}`, `PERFORM pg_advisory_xact_lock(${K}::bigint)`);
+    let r1: Rec = {}, r2: Rec = {}; let stillStuck = false, midOrders = -1, midStatus = ""; void key;
+    try {
+      const p1 = sell("op", inp); ok((await advWaiters(1, 15_000, K)).length >= 1, "คำขอแรกไม่ค้างที่บิล");
+      r2 = await withTimer(sell("op", inp), 30_000, "คำขอซ้ำ"); stillStuck = (await advWaiters(1, 500, K)).length >= 1;
+      midOrders = await ordersOf(ev.id); midStatus = (await q<{ s: string }>(`SELECT status::text s FROM "TicketOrder" WHERE "eventId" = $1`, [ev.id]))[0]?.s ?? "";
+      await b.release(); r1 = await withTimer(p1, 60_000, "คำขอแรก");
+    } finally { await b.release(); await drop(); }
+    eq([r2.code, stillStuck, midOrders, midStatus], ["BUSY", true, 1, "PAID"], `คำขอซ้ำ ${fmt(r2)}`);
+    ok(r1.ok === true && r1.outcome === "PAID", fmt(r1)); eq(await sell("op", inp), r1, "ส่งซ้ำผลเดิม"); eq([await ordersOf(ev.id), await billsOf(r1.orderId)], [1, 1], "หนึ่งเดียว");
+  });
+  await st("W-3", "โปรเซสตายกลางทาง (โปรเซสลูก SIGKILL): (ก) ตายหลัง claim ขณะบิลค้าง ⇒ advisory ของ requestId ปล่อย · ส่งซ้ำ ⇒ ตามสถานะจริง (PAID ไม่มีบิล = PAYMENT_UNCERTAIN · ไม่ยกเลิก) · ไม่มีบิลที่สอง (ข) ตายก่อน claim (claim ค้าง) ⇒ ล็อกปล่อย · ออเดอร์ยัง PENDING · ส่งซ้ำ ⇒ กู้รับเงินบนออเดอร์เดิม = PAID บิล 1", async () => {
+    needSetup(); needA3(); const got: unknown[] = [];
+    for (const stage of ["afterClaim", "beforeClaim"] as const) {
+      const ev = await fx(uW, `W3${stage}`); const inp = sellIn(uW, ev, 1); const key = await sellKey(String(inp.requestId)); const K = advKey(); const b = await advBlocker(K);
+      const drop = stage === "afterClaim"
+        ? await trig("w3a", "PosSale", "BEFORE INSERT", `NEW."unitId" = ${lit(uW)}`, `PERFORM pg_advisory_xact_lock(${K}::bigint)`)
+        : await trig("w3b", "TicketOrder", "BEFORE UPDATE", `NEW."unitId" = ${lit(uW)} AND NEW.status::text = 'PAID'`, `PERFORM pg_advisory_xact_lock(${K}::bigint)`);
+      const ch = childSell(as("op"), inp); let released = false; let held = false; let stuckPids: number[] = [];
+      try {
+        stuckPids = await advWaiters(1, 60_000, K); held = (await advHolders(key)).length > 0;
+        ch.kill(); await withTimer(ch.done, 15_000, "โปรเซสลูกไม่ตาย");
+        released = await waitUntil(async () => (await advHolders(key)).length === 0, 15_000);
+      } finally { await b.release(); await drop(); }
+      await waitUntil(async () => (await q<{ n: number }>(`SELECT count(*)::int n FROM pg_stat_activity WHERE pid = ANY($1::int[])`, [stuckPids]))[0].n === 0, 15_000); // แบ็กเอนด์ของลูกจบ (ย้อน)
+      const oid = (await q<{ id: string }>(`SELECT id FROM "TicketOrder" WHERE "eventId" = $1`, [ev.id]))[0]?.id; const st0 = (await ord(oid))?.status;
+      await ageRequest(inp.requestId); const r = await replayUntil("op", inp); void held;
+      got.push([stage, stuckPids.length >= 1, released, st0, r.ok === true ? r.outcome : r.code, (await ord(oid))?.status, await billsOf(oid), await ordersOf(ev.id)]);
+    }
+    eq(got, [["afterClaim", true, true, "PAID", "PAYMENT_UNCERTAIN", "PAID", 0, 1], ["beforeClaim", true, true, "PENDING", "PAID", "PAID", 1, 1]], "ตายกลางทาง");
+  });
+  await st("W-4", "จุดเบี่ยง 2 (audit หลังรับเงินอยู่นอกธุรกรรม): ธุรกรรม audit ล้ม (ตัวกระตุ้น) ⇒ markPaidAs ยังคืน PAID (ไม่ throw ทับเงินที่รับแล้ว) · sellAtCounterAs ล้มรับเงิน+ยกเลิกชดเชยแล้ว ⇒ ยังคืน PAYMENT_FAILED orderCancelled:true (ไม่ throw) · สถานะเงินถูก", async () => {
+    needSetup(); needA3(); const got: unknown[] = [];
+    const ev = await fx(uPos, "W4a"); const o = await order(C(uPos), ev.id, [[ev.types[0], 1]]);
+    const d1 = await trig("w4a", "AuditLog", "BEFORE INSERT", `NEW."tenantId" = ${lit(tA)} AND NEW.action = 'ticket.order.markPaid'`, `RAISE EXCEPTION 'QC_AUDIT_FAIL'`);
+    let r1: Rec = {}; try { r1 = await a3("markPaidAs", as("mp"), { unitId: uPos, orderId: o.orderId }); } finally { await d1(); }
+    got.push(["markPaidAs", r1.ok === true ? r1.outcome : r1.ok === "THROW" ? `THROW ${String(r1.e).slice(0, 30)}` : r1.code, (await ord(o.orderId)).status, (await saleOf(o.orderId))?.status]);
+    const e2 = await fx(uSh, "W4b"); const inp = sellIn(uSh, e2, 1);
+    const d2 = await trig("w4b", "AuditLog", "BEFORE INSERT", `NEW."tenantId" = ${lit(tA)} AND NEW.action = 'ticket.order.payFailed'`, `RAISE EXCEPTION 'QC_AUDIT_FAIL'`);
+    let r2: Rec = {}; try { r2 = await sell("op", inp); } finally { await d2(); }
+    const oid2 = (await q<{ id: string }>(`SELECT id FROM "TicketOrder" WHERE "eventId" = $1`, [e2.id]))[0]?.id;
+    got.push(["sellAtCounterAs", r2.ok === "THROW" ? `THROW ${String(r2.e).slice(0, 30)}` : `${r2.code}/${asRec(r2.details)?.orderCancelled}`, (await ord(oid2)).status, await saleOf(oid2)]);
+    const r3 = await sell("op", inp); console.log(`     ℹ️ W-4 ส่งซ้ำหลัง audit payFailed หาย: ${fmt(r3).slice(0, 160)}`);
+    eq(got, [["markPaidAs", "PAID", "PAID", "PAID"], ["sellAtCounterAs", "PAYMENT_FAILED/true", "CANCELLED", null]], "audit ล้มไม่ทับผลเงิน");
+  });
+  await st("W-5", "cancelOrderAs ∥ markPaidAs ทั้งสองลำดับ (ผู้รอจริง): ยกเลิกถือแถวก่อน ⇒ claim รอแถว ⇒ markPaidAs STATE_CONFLICT CANCELLED ไม่มีบิล · markPaidAs claim ก่อน + บิลค้าง ⇒ ยกเลิกจบระหว่างนั้น {wasPaid:true} ⇒ markPaidAs STATE_CONFLICT {CANCELLED, VOIDED} · ไม่มี 40P01 · สมดุล", async () => {
+    needSetup(); needA3(); const got: unknown[] = [];
+    { const ev = await fx(uW, "W5a"); const o = await order(C(uW), ev.id, [[ev.types[0], 1]]); const K = advKey(); const b = await advBlocker(K);
+      const drop = await trig("w5a", "TicketOrder", "BEFORE UPDATE", `NEW.id = ${lit(String(o.orderId))} AND NEW.status::text = 'CANCELLED'`, `PERFORM pg_advisory_xact_lock(${K}::bigint)`);
+      let rc: Rec = {}, rm: Rec = {}; let cw: number[] = [], bw: number[] = [];
+      try { const pc = a3("cancelOrderAs", as("cn"), { unitId: uW, orderId: o.orderId }); cw = await advWaiters(1, 4000, K); const pm = a3("markPaidAs", as("mp"), { unitId: uW, orderId: o.orderId }); bw = cw.length ? await blockedBy(cw[0], 3000) : [];
+        await b.release(); [rc, rm] = await withTimer(Promise.all([pc, pm]), 60_000, "W-5a"); } finally { await b.release(); await drop(); }
+      got.push(["cancelFirst", cw.length >= 1, bw.length >= 1, rc.ok, rm.code, asRec(rm.details)?.status, (await ord(o.orderId)).status, await billsOf(o.orderId), isDeadlock(rc) || isDeadlock(rm), await balance(ev.id)]); }
+    { const ev = await fx(uW, "W5b"); const o = await order(C(uW), ev.id, [[ev.types[0], 1]]); const K = advKey(); const b = await advBlocker(K);
+      const drop = await trig("w5b", "PosSale", "BEFORE INSERT", `NEW."unitId" = ${lit(uW)}`, `PERFORM pg_advisory_xact_lock(${K}::bigint)`);
+      let rc: Rec = {}, rm: Rec = {}; let w: number[] = [];
+      try { const pm = a3("markPaidAs", as("mp"), { unitId: uW, orderId: o.orderId }); w = await advWaiters(1, 15_000, K); rc = await withTimer(a3("cancelOrderAs", as("cn"), { unitId: uW, orderId: o.orderId }), 30_000, "ยกเลิก");
+        await b.release(); rm = await withTimer(pm, 60_000, "W-5b"); } finally { await b.release(); await drop(); }
+      got.push(["paidFirst", w.length >= 1, true, rc.ok === true && rc.wasPaid === true, rm.code, `${asRec(rm.details)?.status}/${asRec(rm.details)?.saleStatus}`, (await ord(o.orderId)).status, (await saleOf(o.orderId))?.status, isDeadlock(rc) || isDeadlock(rm), await balance(ev.id)]); }
+    eq(got, [["cancelFirst", true, true, true, "STATE_CONFLICT", "CANCELLED", "CANCELLED", 0, false, []], ["paidFirst", true, true, true, "STATE_CONFLICT", "CANCELLED/VOIDED", "CANCELLED", "VOIDED", false, []]], "ทั้งสองลำดับ");
+  });
+  await st("W-6", "MINOR (มติผู้คุม): ส่งซ้ำ requestId เดิมด้วย payload ต่าง (จำนวน · ประเภท · paid · ชื่อผู้ซื้อ) ⇒ ปฏิเสธ REQUEST_MISMATCH ไม่คืนผลออเดอร์เดิมเงียบ ๆ · ไม่เขียน · payload เดิม ⇒ ผลเดิม · requestId เดียวกันข้ามร้าน ⇒ ไม่ชนกัน (ขายได้ทั้งสองร้าน) · ข้ามหน่วยในร้านเดียวกัน ⇒ ไม่รั่วข้อมูลหน่วยอื่น (ขายได้ หรือปฏิเสธด้วยรหัส · ไม่เขียนในหน่วยอื่น)", async () => {
+    needSetup(); needA3(); const ev = await mkEvent(C(uPos), "W6", [{ name: "W6a", quota: 20 }, { name: "W6b", quota: 20 }]); const inp = sellIn(uPos, ev, 1); const r1 = await sell("op", inp); ok(r1.ok === true, fmt(r1));
+    const snap = await snapT(); const got: string[] = [];
+    for (const x of [{ lines: [{ ticketTypeId: ev.types[0], qty: 5 }] }, { lines: [{ ticketTypeId: ev.types[1], qty: 1 }] }, { paid: false }, { buyerName: "คนอื่น" }]) {
+      const r = await sell("op", { ...inp, ...x }); got.push(String(r.ok === true ? "ผลเดิม/ok" : r.code));
+    }
+    eq([got, await snapT() === snap, await ordersOf(ev.id)], [["REQUEST_MISMATCH", "REQUEST_MISMATCH", "REQUEST_MISMATCH", "REQUEST_MISMATCH"], true, 1], "payload ต่าง");
+    eq(await sell("op", inp), r1, "payload เดิม ⇒ ผลเดิม");
+    const rid0 = randomUUID(); const eA = await fx(uA, "W6x"), eO = await fx(uO, "W6y"), eB = await mkEvent({ tenantId: tB, unitId: uB }, "W6z", [{ name: "W6z", quota: 9 }]);
+    const ra = await sell("op", { ...sellIn(uA, eA, 1), requestId: rid0 }); const rb = await a3("sellAtCounterAs", as("ob", tB), { ...sellIn(uB, eB, 1), requestId: rid0 });
+    eq([ra.ok, rb.ok === true ? "ok" : fmt(rb).slice(0, 100), await ordersOf(eA.id), await ordersOf(eB.id)], [true, "ok", 1, 1], "ข้ามร้าน");
+    const sA = await snapT(); const ro = await sell("oa", { ...sellIn(uO, eO, 1), requestId: rid0 });
+    console.log(`     ℹ️ W-6 requestId เดิมข้ามหน่วยในร้านเดียว: ${fmt(ro).slice(0, 160)}`);
+    if (ro.ok === true) { ok(ro.orderId !== ra.orderId && (await ordersOf(eO.id)) === 1, "ข้ามหน่วยต้องเป็นออเดอร์ของหน่วยตัวเอง"); }
+    else { ok(typeof ro.code === "string" && !("orderId" in (asRec(ro.details) ?? {})) && (await snapT()) === sA, `ข้ามหน่วย: ปฏิเสธต้องไม่รั่ว/ไม่เขียน ${fmt(ro)}`); }
+  });
+  await st("W-7", "outbox ticket.order.paid: ขายสำเร็จ = 1 ต่อออเดอร์ (ไม่ผูก POS / ผูก POS) · บันทึก (ไม่ใช่ข้อแดง · OQ267): POS ล้มแล้วยกเลิกชดเชย ⇒ outbox ที่ยิงไปแล้วยังอยู่กี่แถว", async () => {
+    needSetup(); needA3(); const e1 = await fx(uA, "W7a"), e2 = await fx(uPos, "W7b"), e3 = await fx(uPf, "W7c");
+    const r1 = await sell("op", sellIn(uA, e1, 1)), r2 = await sell("op", sellIn(uPos, e2, 1));
+    const drop = await trig("w7", "PosSale", "BEFORE INSERT", `NEW."unitId" = ${lit(uPf)}`, `RAISE EXCEPTION 'QC_POS_FAIL'`); let r3: Rec = {}; try { r3 = await sell("op", sellIn(uPf, e3, 1)); } finally { await drop(); }
+    const oid3 = String(asRec(r3.details)?.orderId ?? "");
+    console.log(`     ℹ️ W-7 OQ267: POS ล้ม + ยกเลิกชดเชย (${r3.code}/${asRec(r3.details)?.orderCancelled}) ⇒ outbox ticket.order.paid ของออเดอร์ที่ยกเลิก = ${await outboxN(oid3)} แถว (ยิงไปแล้ว · ไม่มีเหตุการณ์ยกเลิกตามหลังในใบนี้)`);
+    eq([await outboxN(r1.orderId), await outboxN(r2.orderId)], [1, 1], "outbox ต่อการขายสำเร็จ");
+  });
+  await st("W-8", "MAJOR-2: รับเงินสำเร็จ (PAID + บิล) แล้วขั้นท้ายคำขอล้ม (ตัดการเชื่อมต่อที่ถือ advisory ของ requestId ระหว่างบิลค้าง · ถ้ามี) ⇒ ผู้เรียกได้ PAID หรือ BUSY (ลองใหม่ได้) ไม่ใช่ error ดิบ/ผลล้ม · ส่งซ้ำ requestId เดิม ⇒ PAID · บิล 1 ไม่มีบิลที่สอง", async () => {
+    needSetup(); needA3(); const ev = await fx(uW, "W8"); const inp = sellIn(uW, ev, 1); const key = await sellKey(String(inp.requestId)); const K = advKey(); const b = await advBlocker(K);
+    const drop = await trig("w8", "PosSale", "BEFORE INSERT", `NEW."unitId" = ${lit(uW)}`, `PERFORM pg_advisory_xact_lock(${K}::bigint)`);
+    let r1: Rec = {}; let killed: number[] = [];
+    try {
+      const p = sell("op", inp); ok((await advWaiters(1, 15_000, K)).length >= 1, "บิลไม่ค้าง");
+      killed = await advHolders(key); for (const pid of killed) await pool.query(`SELECT pg_terminate_backend($1)`, [pid]);
+      await b.release(); r1 = await withTimer(p, 60_000, "W-8");
+    } finally { await b.release(); await drop(); }
+    console.log(`     ℹ️ W-8 ตัดการเชื่อมต่อที่ถือ advisory ระหว่างรับเงิน ${killed.length} เส้น · ผลคำขอแรก ${fmt(r1).slice(0, 160)}`);
+    const oid = (await q<{ id: string }>(`SELECT id FROM "TicketOrder" WHERE "eventId" = $1`, [ev.id]))[0]?.id;
+    eq([(await ord(oid))?.status, (await saleOf(oid))?.status], ["PAID", "PAID"], "เงินเข้าจริง");
+    ok((r1.ok === true && r1.outcome === "PAID") || r1.code === "BUSY", `ผลคำขอแรกต้อง PAID หรือ BUSY (ไม่ทับด้วย error/ผลล้ม): ${fmt(r1).slice(0, 200)}`);
+    await ageRequest(inp.requestId); const r2 = await replayUntil("op", inp); ok(r2.ok === true && r2.outcome === "PAID" && r2.orderId === oid, `ส่งซ้ำ ${fmt(r2)}`);
+    eq([await ordersOf(ev.id), await billsOf(oid)], [1, 1], "บิลเดียว");
+  });
+  await st("W-10", "MAJOR-3: ยกเลิกชดเชยต้อง onlyPending — sellAtCounterAs POS ล้ม (ไม่มีกะ) แล้วแคชเชียร์อีกคน markPaidAs (เปิดกะแล้ว) ทั้งสองลำดับ (ผู้รอจริง): (ก) markPaidAs สำเร็จก่อนขั้นยกเลิกชดเชย (ยกเลิกชดเชยรอ 1a ที่ตัวขวาง) ⇒ ออเดอร์ PAID · บิล PAID ไม่ถูก void · ตั๋ว VALID · ผลคำขอแรก = PAID (สถานะจริง) (ข) ยกเลิกชดเชยถือแถวก่อน ⇒ markPaidAs รอแล้วได้ STATE_CONFLICT · ออเดอร์ CANCELLED ไม่มีบิล · คำขอแรก PAYMENT_FAILED orderCancelled:true", async () => {
+    needSetup(); needA3(); const got: unknown[] = [];
+    { // (ก) markPaidAs แทรกก่อนยกเลิกชดเชย
+      const ev = await fx(uSh, "W10a"); const K = advKey(); const b = await advBlocker(K); let bs: Blocker | null = null; let sh = "";
+      const drop = await trig("w10a", "TicketOrder", "AFTER UPDATE", `NEW."unitId" = ${lit(uSh)} AND OLD.status::text = 'PAID' AND NEW.status::text = 'PENDING'`, `PERFORM pg_advisory_xact_lock(${K}::bigint)`);
+      let rs: Rec = {}, rm: Rec = {}; let w1: number[] = []; let w2 = { max: 0, direct: 0 }; let oid = "";
+      try {
+        const ps = sell("op", sellIn(uSh, ev, 1)); w1 = await advWaiters(1, 15_000, K); // markPaid คืน PAID→PENDING ค้างที่ตัวกระตุ้น
+        oid = (await q<{ id: string }>(`SELECT id FROM "TicketOrder" WHERE "eventId" = $1`, [ev.id]))[0]?.id ?? "";
+        bs = await blocker(`SELECT 1 FROM "TicketSession" WHERE id = $1 FOR UPDATE`, [ev.s]); await b.release();
+        w2 = await waitWaiters(bs.pid, 1, 15_000); // ยกเลิกชดเชยรอ 1a
+        sh = await openShift(uSh, posS); rm = await withTimer(a3("markPaidAs", as("mp"), { unitId: uSh, orderId: oid }), 30_000, "markPaidAs");
+        await bs.release(); rs = await withTimer(ps, 60_000, "W-10a");
+      } finally { await b.release(); if (bs) await bs.release(); await drop(); if (sh) await pool.query(`UPDATE "PosShift" SET status = 'CLOSED', "closedAt" = now() WHERE id = $1`, [sh]); }
+      got.push(["markPaidFirst", w1.length >= 1, w2.direct >= 1, rm.ok === true ? rm.outcome : rm.code, rs.ok === true ? rs.outcome : `${rs.code}/${asRec(rs.details)?.orderCancelled}`, (await ord(oid))?.status, (await saleOf(oid))?.status, await admSt(oid), await balance(ev.id)]);
+    }
+    { // (ข) ยกเลิกชดเชยถือแถวก่อน ⇒ markPaidAs รอ
+      const ev = await fx(uSh, "W10b"); const K = advKey(); const b = await advBlocker(K); let sh = "";
+      const drop = await trig("w10b", "TicketOrder", "BEFORE UPDATE", `NEW."unitId" = ${lit(uSh)} AND NEW.status::text = 'CANCELLED'`, `PERFORM pg_advisory_xact_lock(${K}::bigint)`);
+      let rs: Rec = {}, rm: Rec = {}; let cw: number[] = [], bw: number[] = []; let oid = "";
+      try {
+        const ps = sell("op", sellIn(uSh, ev, 1)); cw = await advWaiters(1, 15_000, K);
+        oid = (await q<{ id: string }>(`SELECT id FROM "TicketOrder" WHERE "eventId" = $1`, [ev.id]))[0]?.id ?? "";
+        sh = await openShift(uSh, posS); const pm = a3("markPaidAs", as("mp"), { unitId: uSh, orderId: oid }); bw = cw.length ? await blockedBy(cw[0], 3000) : [];
+        await b.release(); [rs, rm] = await withTimer(Promise.all([ps, pm]), 60_000, "W-10b");
+      } finally { await b.release(); await drop(); if (sh) await pool.query(`UPDATE "PosShift" SET status = 'CLOSED', "closedAt" = now() WHERE id = $1`, [sh]); }
+      got.push(["cancelFirst", cw.length >= 1, bw.length >= 1, rm.ok === true ? rm.outcome : rm.code, rs.ok === true ? rs.outcome : `${rs.code}/${asRec(rs.details)?.orderCancelled}`, (await ord(oid))?.status, (await saleOf(oid))?.status ?? null, await admSt(oid), await balance(ev.id)]);
+    }
+    eq(got, [["markPaidFirst", true, true, "PAID", "PAID", "PAID", "PAID", ["VALID"], []], ["cancelFirst", true, true, "STATE_CONFLICT", "PAYMENT_FAILED/true", "CANCELLED", null, ["VOID"], []]], "ทั้งสองลำดับ");
+  });
+  await st("W-11", "MINOR (มติผู้คุม): updateEventAs endAt ≤ startAt (ส่งคู่ · ส่ง endAt อย่างเดียวที่ ≤ startAt เดิม · เท่ากัน) ⇒ VALIDATION ไม่เขียน · endAt > startAt ⇒ สำเร็จ", async () => {
+    needSetup(); needA3(); const ev = await fx(uA, "W11"); const before = await snapT(); const got: unknown[] = [];
+    for (const x of [{ startAt: addMin(START, 60).toISOString(), endAt: addMin(START, 30).toISOString() }, { endAt: addMin(START, -10).toISOString() }, { startAt: addMin(START, 60).toISOString(), endAt: addMin(START, 60).toISOString() }])
+      got.push((await a3("updateEventAs", as("evc"), { unitId: uA, eventId: ev.id, ...x })).code);
+    eq([got, await snapT() === before], [["VALIDATION", "VALIDATION", "VALIDATION"], true], "endAt ≤ startAt");
+    ok((await a3("updateEventAs", as("evc"), { unitId: uA, eventId: ev.id, endAt: addMin(START, 200).toISOString() })).ok === true, "endAt ถูก");
+  });
+  groupLine("W");
 
   exitCode = cks.some((c) => c.res === "FAIL") ? 1 : cks.some((c) => c.res === "NOTBUILT") ? 2 : 0;
 } catch (e) { record("FATAL", "ชุดตรวจล้มกลางทาง", "FAIL", errMsg(e)); exitCode = 1; }
