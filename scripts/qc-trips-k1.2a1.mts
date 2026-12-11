@@ -860,7 +860,7 @@ try {
       await insertRow("TicketOrder", { id: rid("o"), tenantId: tA, unitId: u, eventId: ev.id, orderNo: `${pre}0003`, buyerName: "โค้ดเก่า", status: "CANCELLED", totalSatang: 0, channel: "STAFF", sessionId: ev.s, updatedAt: new Date() });
       logs.length = 0; const r2 = await call("createOrder", c, { eventId: ev.id, buyerName: "ชน", lines: [{ ticketTypeId: ev.types[0], qty: 1 }] }, cl); ok(r2.ok === true, fmt(r2));
       ok(scan([...logs]).length >= 1, "ตัวควบคุม: ทางที่ชนต้องเห็นคิวรี max บน TicketOrder (ตัวดักใช้ได้จริง)");
-    } finally { await (cl.$disconnect as AnyFn).call(cl).catch(() => undefined); }
+    } finally { try { await (cl.$disconnect as AnyFn).call(cl); } catch { /* */ } }
   });
   groupLine("N");
 
