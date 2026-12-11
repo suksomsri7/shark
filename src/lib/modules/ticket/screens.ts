@@ -264,10 +264,13 @@ export async function loadTicketEventVM(ctx: TicketScreenCtx, input: unknown, op
     // 3) รอบทั้งอีเวนต์ + ที่ว่างรวม/4 กลุ่ม (คำสั่งเดียว · สรุป "ยังขายได้" ต้องใช้ทุกรอบ)
     sessionsWithLeft(db, g, Prisma.sql`s."eventId" = ${ev.id}`, ["*", ...QUOTA_GROUPS]),
     // 4) ออเดอร์ต่อรอบ (ไม่นับยกเลิก)
-    db.$queryRaw<{ sessionId: string; n: number }[]>(Prisma.sql`
-      SELECT "sessionId", count(*)::int AS "n" FROM "TicketOrder"
-       WHERE "eventId" = ${ev.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "sessionId" IS NOT NULL AND "status" <> 'CANCELLED'
-       GROUP BY "sessionId"`),
+    // K1.2 a3-0 (A3-M1) ▸ ค้างจ่าย = PENDING ที่ไม่มี hold ACTIVE · ต่อในคำสั่งเดียวกัน (งบคิวรีไม่เพิ่ม) ◂
+    db.$queryRaw<{ sessionId: string; n: number; pending: number }[]>(Prisma.sql`
+      SELECT o."sessionId", count(*)::int AS "n",
+             (count(*) FILTER (WHERE o."status" = 'PENDING' AND (h."id" IS NULL OR h."status" <> 'ACTIVE')))::int AS "pending"
+        FROM "TicketOrder" o LEFT JOIN "TicketHold" h ON h."id" = o."holdId" AND h."tenantId" = o."tenantId"
+       WHERE o."eventId" = ${ev.id} AND o."tenantId" = ${g.tenantId} AND o."unitId" = ${g.unitId} AND o."sessionId" IS NOT NULL AND o."status" <> 'CANCELLED'
+       GROUP BY o."sessionId"`),
     // 5) สรุปเงิน/เช็กอิน (คำสั่งเดียว · scalar subquery)
     db.$queryRaw<{ paidOrders: number; paidRevenueSatang: number; checkedIn: number; admissionsTotal: number }[]>(Prisma.sql`
       SELECT (SELECT count(*)::int FROM "TicketOrder" WHERE "eventId" = ${ev.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "status" = 'PAID') AS "paidOrders",
@@ -281,6 +284,7 @@ export async function loadTicketEventVM(ctx: TicketScreenCtx, input: unknown, op
   const k2 = num(settings[K2]?.value);
   const k11 = pctOf(settings[K11]?.value);
   const ordersBy = new Map(orderCounts.map((r) => [r.sessionId, num(r.n)]));
+  const pendingBy = new Map(orderCounts.map((r) => [r.sessionId, num(r.pending)]));
   const evOpen = eventOpen(ev.status);
 
   // ── สรุปทั้งอีเวนต์ (รอบไม่ยกเลิก) ──
@@ -317,10 +321,12 @@ export async function loadTicketEventVM(ctx: TicketScreenCtx, input: unknown, op
     left: leftOf(s),
     leftByGroup: Object.fromEntries(QUOTA_GROUPS.map((x) => [x, leftOf(s, x)])),
     orderCount: ordersBy.get(s.id) ?? 0,
+    pendingOrders: pendingBy.get(s.id) ?? 0,
   }));
-  const dayMap = new Map<string, { localDate: string; n: number; sold: number; held: number; cap: number; closedByShop: number; cancelled: number }>();
+  const dayMap = new Map<string, { localDate: string; n: number; sold: number; held: number; cap: number; closedByShop: number; cancelled: number; pendingOrders: number }>();
   for (const s of inRange) {
-    const d = dayMap.get(s.localDate) ?? { localDate: s.localDate, n: 0, sold: 0, held: 0, cap: 0, closedByShop: 0, cancelled: 0 };
+    const d = dayMap.get(s.localDate) ?? { localDate: s.localDate, n: 0, sold: 0, held: 0, cap: 0, closedByShop: 0, cancelled: 0, pendingOrders: 0 };
+    d.pendingOrders += pendingBy.get(s.id) ?? 0;
     if (s.status === "CANCELLED") d.cancelled++;
     else {
       d.n++;
