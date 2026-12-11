@@ -53,3 +53,6 @@
 - `setPassengerFormStatus` (แทรก 3 บรรทัด): เปลี่ยนเป็น **NEEDS_FIX** (สถานะอย่างเดียว ไม่แก้ค่าช่อง) บนแถวที่ origin ยังมีผล (via AGENT · `origin.rev` = rev ก่อนเปลี่ยน) ⇒ คง origin และเลื่อน `origin.rev` = rev ใหม่ · VERIFIED/ทางอื่นทั้งหมด ⇒ origin หลุดเหมือนเดิม · ผล/audit/อีเวนต์ของทางพนักงานไม่เปลี่ยน (t0.8 160/160)
 - ทดสอบเอง (สำเนาชุด a2.2a + 2 ข้อ วางชั่วคราวใน scripts แล้วลบ · log `/root/trips-runs/a22a/builder-r2-selftest.log`): เอเจนซี่กรอกครบ → ร้าน NEEDS_FIX ⇒ FULL · ALL · fixReason → แก้ ⇒ SUBMITTED + origin ตรง rev ✓ · พนักงานแก้ช่องแล้ว NEEDS_FIX ⇒ LIMITED ✓ · VERIFIED ⇒ LIMITED ✓ · ชุดเดิมยังแดง 7 ข้อเดิม (ไม่เพิ่ม)
 - ปิดหนี้ "พนักงานส่ง NEEDS_FIX ⇒ เอเจนซี่แก้ได้แค่โรงแรม" (ข้างบน)
+
+## O-12 (ข้อสอบ r2 de3e1ba7e)
+- `agentBookingOpenInTx`: ล็อกการจอง FOR SHARE (ตารางเดียว) แล้วอ่าน `TripDeparture.endsAt` ด้วยคำสั่งแยก (snapshot ใหม่หลังรอล็อก · ไม่ล็อกแถวรอบ) — ใช้ทั้งทางเต็ม (writeCore) และทางโรงแรม · a2.2a 88/88 · t0.8 160/160

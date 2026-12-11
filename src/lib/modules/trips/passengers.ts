@@ -918,11 +918,16 @@ function agentCutoffChanged(u: Unit, P: PaxRow, cfg: Cfg, vals: FieldValues, cur
 }
 /** MINOR 1: อ่านการจองซ้ำ FOR SHARE ในธุรกรรมของการเขียน — ถูกยกเลิก/หมดอายุ/เดินทางแล้ว/ลบ PII แทรก ⇒ BOOKING_CLOSED (rollback) */
 async function agentBookingOpenInTx(tx: Tx, u: Unit, P: PaxRow, aw: AgentWriter, now: Date): Promise<void> {
-  const rows = await tx.$queryRaw<{ status: string; piiPurgedAt: Date | null; endsAt: Date }[]>`
-    SELECT b."status", b."piiPurgedAt", d."endsAt" FROM "TripBooking" b JOIN "TripDeparture" d ON d."id" = b."departureId" AND d."tenantId" = b."tenantId"
-    WHERE b."id" = ${P.bookingId} AND b."tenantId" = ${u.tenantId} AND b."unitId" = ${u.unitId} AND b."agentAccountId" = ${aw.agentAccountId} AND b."linkId" IS NULL FOR SHARE OF b`;
+  const rows = await tx.$queryRaw<{ status: string; piiPurgedAt: Date | null; departureId: string }[]>`
+    SELECT "status", "piiPurgedAt", "departureId" FROM "TripBooking"
+    WHERE "id" = ${P.bookingId} AND "tenantId" = ${u.tenantId} AND "unitId" = ${u.unitId} AND "agentAccountId" = ${aw.agentAccountId} AND "linkId" IS NULL FOR SHARE`;
   const b = rows[0];
-  if (!b || !AGENT_OPEN_STATUSES.has(b.status) || b.piiPurgedAt !== null || now.getTime() >= new Date(b.endsAt).getTime()) abort("STATE_CONFLICT", { reason: "BOOKING_CLOSED" });
+  if (!b || !AGENT_OPEN_STATUSES.has(b.status) || b.piiPurgedAt !== null) abort("STATE_CONFLICT", { reason: "BOOKING_CLOSED" });
+  // O-12: อ่านรอบด้วยคำสั่งแยกหลังได้ล็อกการจอง (snapshot ใหม่ใน READ COMMITTED) · ไม่ล็อกแถวรอบ (ไม่ยุ่งลำดับล็อกของทางขาย)
+  const deps = await tx.$queryRaw<{ endsAt: Date }[]>`
+    SELECT "endsAt" FROM "TripDeparture" WHERE "id" = ${b?.departureId ?? ""} AND "tenantId" = ${u.tenantId}`;
+  const d = deps[0];
+  if (!d || now.getTime() >= new Date(d.endsAt).getTime()) abort("STATE_CONFLICT", { reason: "BOOKING_CLOSED" });
 }
 /** สถานะการจองที่เอเจนซี่ยังแก้รายชื่อได้ (นอกนี้ = ปิดรับ: CANCELLED EXPIRED TRAVELLED NO_SHOW) */
 export const AGENT_OPEN_STATUSES: ReadonlySet<string> = new Set(["HOLD", "PENDING", "CONFIRMED", "PART_PAID", "PAID"]);
