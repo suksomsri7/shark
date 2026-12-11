@@ -46,3 +46,31 @@
 - a3-1: createEventAs OPEN_DATED · addTicketTypeAs validDays/maxEntries · a3-2: checkInAs ขยายรูปผล
 - K6: AI `ai/proposals.ts:1377` รับเงินบนอีเวนต์ยกเลิกได้
 - a4: สำเนา TicketType.sold / 1b′
+
+---
+
+## รอบแก้เดียว (มติผู้คุม · ผลตรวจโค้ด REVISE MAJOR 3 · ข้อสอบ @7132189eb W-1..W-11)
+| ข้อ | ไฟล์:บรรทัด (service.ts) | สิ่งที่ทำ |
+|---|---|---|
+| 1 MAJOR-1 (ค′) | :1001 · :1009–1050 · :1061–1098 | ถอดธุรกรรมกำกับ · ธุรกรรม A/R สั้นถือ advisory (ชั้น 0) → อ่านแถว create → [สร้าง + audit] → commit · ระหว่าง markPaid/POS/ยกเลิกชดเชย ไม่ถือธุรกรรม/การเชื่อมต่อ · เล่นซ้ำ: ผลสิ้นสุด (RESERVED · payFailed/compensated · PAID · CANCELLED) ⇒ ผลเดิม · ยังไม่สิ้นสุด (PENDING ไม่มีแถวผล / PAID ผูก POS ไม่มีบิล PAID) + แถว create อายุ ≤ 90 วิ ⇒ BUSY (ไม่รับเงิน ไม่ยกเลิก ไม่สร้าง) · เกิน ⇒ กู้ตามสถานะจริง (UNCERTAIN / รับเงินต่อ) |
+| 2 MAJOR-2 | :1100–1140 · :1160–1170 | หลังตัดสินผล การบันทึก payFailed / audit markPaid ล้ม ⇒ logOps ERROR แล้วคืนผลจริง · ยกเลิกชดเชยเขียนแถว `ticket.order.compensated {requestId, orderId, reason}` **ในธุรกรรมเดียวกับการยกเลิก** ⇒ แถว payFailed หาย ส่งซ้ำยังได้ PAYMENT_FAILED orderCancelled:true รหัสเดิม (W-4 log) · ยกเลิกชดเชยล้มด้วยข้อผิดพลาดอื่น ⇒ logOps แล้วตัดสินจากสถานะจริง |
+| 3 MAJOR-3 | :1354–1367 · payAndSettle | `cancelOrderCore(opts.onlyPending)` → `cancelOrderInTx({onlyPending})` (ตัดสินจากแถวที่ล็อก) · ยกเลิกชดเชยส่ง onlyPending:true ⇒ จ่ายแทรกแล้วไม่ยกเลิก/ไม่ void ⇒ ตัดสินใหม่ = PAID (W-10 ก) · `cancelOrder` เดิมไม่ส่ง = เดิม |
+| 4 W-6 | :1053–1058 · :1085 | แถว create เก็บ `payloadHash` (sha256 ของ unitId·eventId·sessionId·ชื่อ·เบอร์·หมายเหตุ·paid·keepOnPayFail·lines) · requestId เดิม payload ต่าง ⇒ `REQUEST_MISMATCH` ไม่เขียน |
+| 4 W-11 | :833–850 | updateEventAs: ส่งคู่ endAt ≤ startAt ⇒ VALIDATION ก่อนธุรกรรม · ส่ง endAt (≤ startAt ใหม่/เดิมใต้ E) ⇒ VALIDATION ย้อน (ส่ง startAt อย่างเดียวไม่เทียบ endAt เดิม — G-10 ต้องได้ SESSION_DUPLICATE ตามพฤติกรรม updateEvent เดิม) |
+| 5 MINOR-2 | :1061–1082 | ค้นแถว audit แคบลง: tenantId + createdAt 24 ชม. (ดัชนี) + action + **unitId + targetType** + requestId ⇒ requestId เดิมข้ามหน่วยในร้านเดียว = คำขอใหม่ของหน่วยนั้น (W-6 ทาง ok) |
+
+### ผลตรวจรอบแก้ (รันทุกชุดหลังแก้ครั้งสุดท้าย)
+- `qc-trips-k1.2a3-0` **48/48 สองรอบ** · a2 57/57 · a2v 20/20 · a1 58/58 · k1.1 129/129 · money 6/6 · cancel 10/10 · public 24/24 (log `/root/trips-runs/k11/builder-fx2-*.log`) · typecheck ในเครื่อง 0 error
+- W-1: ขาย 12 คำขอพร้อมกัน POS หน่วง 1 วิ/ใบ ⇒ ทั้ง 12 PAID · ตัวอ่าน VM 528/459 ms
+
+### จุดเบี่ยง/ตัดสินเอง (รอบแก้)
+1. แถวผลเพิ่ม `ticket.order.compensated` (ในธุรกรรมยกเลิกชดเชย) — เพื่อให้ "ส่งซ้ำหลังแถวผลหาย ⇒ รหัสเดียวกับผลเดิม" ทำได้โดยไม่มี migration
+2. ยกเลิกชดเชยยังไม่ตั้ง lock_timeout (MINOR-7) — W-10 (ก) ให้ยกเลิกชดเชยรอ 1a ระหว่างอีกคนรับเงินผ่าน POS (อาจเกิน 5 วิ) · ตอนนี้ไม่ถือการเชื่อมต่อค้างอื่นแล้ว (ค′) ⇒ รอใน 1 เส้นที่ active
+3. ทางกู้หลัง 90 วิ สองคำขอกู้พร้อมกันอาจเรียก markPaid ซ้อน (claim อะตอม + บิลคีย์เดียว ⇒ ไม่ซ้ำเงิน · ผู้แพ้อาจได้ UNCERTAIN/BUSY ชั่วคราว) — ยอมรับ
+
+### หนี้เพิ่ม
+- K6: ออเดอร์ PAID ไม่มีบิล (PAYMENT_UNCERTAIN) ยังไม่มีทางสร้างบิลภายหลัง · markPaidAs audit ซ้ำเมื่อกดพร้อมกัน (MINOR-5) · markPaidAs ด่านอีเวนต์อ่านไม่ล็อก (MINOR-6)
+- OQ267: outbox `ticket.order.paid` ยิงก่อน POS และค้างหลังยกเลิกชดเชย (W-7: 1 แถวต่อออเดอร์ที่ยกเลิก)
+- K1.7: คอลัมน์/ดัชนี requestId (MINOR-2 ระยะยาว)
+- b1: MINOR-8 (เล่นซ้ำ PAYMENT_FAILED เดิมแม้รับเงินภายหลัง — จออ่านสถานะล่าสุด) · MINOR-9 (pendingOrders รวมออเดอร์เว็บรอ PromptPay) · MINOR-10 (actions เดิม)
+- MINOR-7: lock_timeout ของยกเลิกชดเชย

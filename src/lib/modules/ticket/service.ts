@@ -1,5 +1,5 @@
 import { prisma, tenantDb } from "@/lib/core/db";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { randomCode } from "@/lib/core/hash";
 import type {
@@ -8,6 +8,7 @@ import type {
   TicketEventStatus,
   TicketOrderStatus,
 } from "@prisma/client";
+import { logOps } from "@/lib/core/ops"; // K1.2 a3-0 รอบแก้ ▸ บันทึกท้ายคำขอล้มไม่ทับผลเงิน ◂
 import { emitOutbox } from "@/lib/core/outbox"; // CRM C2.9 ▸ เหตุการณ์ "ออเดอร์บัตรชำระแล้ว" ใน tx เดียวกับสถานะ ◂
 import * as pos from "@/lib/modules/pos/service";
 import { normalizePartyPhone, safeFindOrCreate } from "@/lib/modules/party";
@@ -838,11 +839,15 @@ export async function updateEventAs(ctx: TicketScreenCtx, input: unknown): Promi
   const data: { name?: string; nameEn?: string | null; venue?: string | null; description?: string | null; startAt?: Date; endAt?: Date | null } = { ...rest };
   if (startAt !== undefined) data.startAt = new Date(startAt);
   if (endAt !== undefined) data.endAt = endAt === null ? null : new Date(endAt);
+  if (data.startAt && data.endAt && data.endAt.getTime() <= data.startAt.getTime()) return { ok: false, code: "VALIDATION", reason: "END_BEFORE_START" };
   return asRun(() =>
     withEventLock(g.c, eventId, async (tx) => {
       const keys = Object.keys(data) as (keyof typeof data)[];
       const before = await tx.ticketEvent.findFirst({ where: { id: eventId, tenantId: g.c.tenantId, unitId: g.c.unitId }, select: { name: true, nameEn: true, venue: true, description: true, startAt: true, endAt: true } });
       if (!before) throw new Error("EVENT_NOT_FOUND");
+      // W-11: ส่ง endAt มา ⇒ ต้องหลัง startAt (ค่าใหม่หรือค่าเดิมใต้ E) ไม่งั้น VALIDATION ไม่เขียน · ส่ง startAt อย่างเดียวไม่เทียบ endAt เดิม (พฤติกรรม updateEvent เดิม)
+      const effStart = data.startAt ?? before.startAt;
+      if (data.endAt && data.endAt.getTime() <= effStart.getTime()) asStop("VALIDATION", "END_BEFORE_START");
       if (data.startAt !== undefined || data.endAt !== undefined) await updateEventTimeInTx(tx, g.c, eventId, data, g.actorUserId);
       else if (keys.length) await tx.ticketEvent.updateMany({ where: { id: eventId, tenantId: g.c.tenantId, unitId: g.c.unitId }, data });
       const val = (v: unknown) => (v instanceof Date ? v.toISOString() : (v ?? null));
@@ -992,13 +997,14 @@ type SellResult =
   | AsFail
   | CreateOrderAsResult;
 const reservedResult = (v: OrderView) => ({ ok: true as const, orderId: v.id, orderNo: v.orderNo, admissionCount: v.admissionCount, totalSatang: v.totalSatang, paid: false as const, outcome: "RESERVED" as const });
-const SELL_GUARD_OPTS = { maxWait: 20_000, timeout: 120_000 } as const;
+/** มติผู้คุม MAJOR-1 (ค′): คำขอซ้ำที่มาระหว่างคำขอแรกยังไม่จบ (แถว create อายุ ≤ 90 วิ · ผลยังไม่สิ้นสุด) ⇒ BUSY · เกิน ⇒ ทางกู้ตามสถานะจริง */
+const SELL_INFLIGHT_SECONDS = 90;
 
 /**
- * ขายหน้าร้าน + รับเงินทางเดิม (ticket.order.create · paid:true ⇒ + ticket.order.markPaid):
- *   ชั้น 0 = advisory ของ requestId ถือด้วยธุรกรรมกำกับ (guard) ตลอดคำขอ — คำขอซ้ำ (คลิกสองครั้ง/ส่งซ้ำ) รอจนคำขอแรกจบทั้งการรับเงิน แล้วเล่นซ้ำผลเดิม
- *   ธุรกรรม A (สร้าง · commit ก่อนรับเงิน): แถว audit ticket.order.create ของ requestId ใน 24 ชม. ⇒ เล่นซ้ำ · ไม่พบ ⇒ แกนขาย (ตรวจ cutoff) + audit
- *   รับเงิน = markPaid เดิม (นอกธุรกรรม) → resolvePaymentOutcome · ล้ม ⇒ ยกเลิกชดเชยด้วย cancelOrder เดิม (เว้น keepOnPayFail) + audit ticket.order.payFailed
+ * ขายหน้าร้าน + รับเงินทางเดิม (ticket.order.create · paid:true ⇒ + ticket.order.markPaid) — ใบ §8.2.2 + มติผู้คุมรอบแก้ a3-0 (MAJOR-1 ค′ · MAJOR-2 · MAJOR-3):
+ *   ธุรกรรม A/R สั้น: ชั้น 0 advisory ของ requestId → อ่านแถว audit create (หน่วยนี้ · 24 ชม.) → [ไม่พบ ⇒ แกนขาย + audit {requestId, orderId, paidRequested, payloadHash}] → commit
+ *   ระหว่างรับเงิน/ยกเลิกชดเชย คำขอนี้ไม่ถือการเชื่อมต่อหรือธุรกรรมค้าง · คำขอซ้ำระหว่างนั้น ⇒ BUSY (ลองใหม่ได้ · ไม่รับเงิน ไม่ยกเลิก ไม่สร้าง)
+ *   รับเงิน = markPaid เดิม → resolvePaymentOutcome · ล้ม ⇒ ยกเลิกชดเชย onlyPending (เว้น keepOnPayFail) · บันทึกท้ายคำขอล้ม ⇒ logOps แล้วคืนผลจริง
  */
 export async function sellAtCounterAs(ctx: TicketScreenCtx, input: unknown): Promise<SellResult> {
   const paidRaw = input && typeof input === "object" ? (input as { paid?: unknown }).paid === true : false;
@@ -1011,76 +1017,87 @@ export async function sellAtCounterAs(ctx: TicketScreenCtx, input: unknown): Pro
   // ข้อ 1: ค่าตั้ง/ตัวอ่านก่อนเปิดธุรกรรม
   const cutoffMinutes = await cutoffMinutesOf(c, d.eventId);
   const posBound = (await systemForUnit(c.tenantId, c.unitId, "POS")) !== null;
+  const payloadHash = payloadHashOf(d);
+  // ข้อ 2: ธุรกรรม A/R สั้น (ชั้น 0 ก่อน 1a)
+  let step: { kind: "new"; created: Extract<CreateOrderAsResult, { ok: true }> } | { kind: "replay"; prior: CreateAudit };
   try {
-    return await prisma.$transaction(async (guardRaw) => {
-      const guard = guardRaw as unknown as QuotaTx;
-      await guard.$executeRaw`SET LOCAL lock_timeout = '5s'`;
-      await guard.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('ticket-sell:' || ${c.tenantId} || ':' || ${d.requestId}))`; // ชั้น 0 (ก่อน 1a)
-      return sellUnderGuard(c, g.actorUserId, d, cutoffMinutes, posBound);
-    }, SELL_GUARD_OPTS);
+    step = await prisma.$transaction(async (raw) => {
+      const tx = raw as unknown as QuotaTx;
+      await tx.$executeRaw`SET LOCAL lock_timeout = '5s'`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('ticket-sell:' || ${c.tenantId} || ':' || ${d.requestId}))`;
+      const prior = await findCreateAudit(tx, c, d.requestId);
+      if (prior) return { kind: "replay" as const, prior };
+      const r = await createOrderCore(
+        c,
+        { eventId: d.eventId, sessionId: d.sessionId, buyerName: d.buyerName, buyerPhone: d.buyerPhone, lines: d.lines, note: d.note, channel: "STAFF", markPaid: false },
+        raw,
+        { cutoffMinutes },
+      );
+      if (!r.ok) throw new OrderAsRollback(r.code === "EVENT_NOT_FOUND" ? { ...r, code: "NOT_FOUND" } : r);
+      await auditTx(tx, c, g.actorUserId, "ticket.order.create", "TicketOrder", r.orderId, { requestId: d.requestId, orderId: r.orderId, paidRequested: d.paid, payloadHash });
+      return { kind: "new" as const, created: r };
+    }, E_TX_OPTS);
   } catch (e) {
     if (e instanceof OrderAsRollback) return e.result;
     if (isLockTimeoutError(e) || isTxTimeout(e)) return BUSY_RESULT;
     throw e;
   }
-}
-
-type CreateAudit = { orderId: string; paidRequested: boolean };
-async function findCreateAudit(c: Ctx, requestId: string): Promise<CreateAudit | null> {
-  const [a] = await prisma.$queryRaw<{ orderId: string | null; paidRequested: boolean | null }[]>`
-    SELECT "after"->>'orderId' AS "orderId", ("after"->>'paidRequested')::boolean AS "paidRequested" FROM "AuditLog"
-     WHERE "tenantId" = ${c.tenantId} AND "action" = 'ticket.order.create' AND "createdAt" > now() - interval '24 hours' AND "after"->>'requestId' = ${requestId}
-     ORDER BY "createdAt" DESC LIMIT 1`;
-  return a?.orderId ? { orderId: a.orderId, paidRequested: a.paidRequested === true } : null;
-}
-async function findPayFailedAudit(c: Ctx, requestId: string): Promise<{ orderId: string; reason: string; orderCancelled: boolean } | null> {
-  const [a] = await prisma.$queryRaw<{ orderId: string | null; reason: string | null; orderCancelled: boolean | null }[]>`
-    SELECT "after"->>'orderId' AS "orderId", "after"->>'reason' AS "reason", ("after"->>'orderCancelled')::boolean AS "orderCancelled" FROM "AuditLog"
-     WHERE "tenantId" = ${c.tenantId} AND "action" = 'ticket.order.payFailed' AND "createdAt" > now() - interval '24 hours' AND "after"->>'requestId' = ${requestId}
-     ORDER BY "createdAt" DESC LIMIT 1`;
-  return a?.orderId ? { orderId: a.orderId, reason: a.reason ?? "ERROR", orderCancelled: a.orderCancelled === true } : null;
-}
-
-async function sellUnderGuard(c: Ctx, actorUserId: string, d: z.infer<typeof SELL_IN>, cutoffMinutes: number, posBound: boolean): Promise<SellResult> {
-  // ข้อ 2/7: คำขอเดิม? (อ่านหลังได้ชั้น 0 · คำขอแรกจบทั้งหมดแล้ว)
-  const prior = await findCreateAudit(c, d.requestId);
-  if (prior) return replaySell(c, actorUserId, d, prior, posBound);
-  // ข้อ 2: ธุรกรรม A — แกนขายเดิม (markPaid:false · ตรวจ cutoff) + audit ในธุรกรรมเดียว · ล้ม ⇒ ย้อน
-  const created = await prisma.$transaction(async (raw) => {
-    const tx = raw as unknown as QuotaTx;
-    await tx.$executeRaw`SET LOCAL lock_timeout = '5s'`;
-    const r = await createOrderCore(
-      c,
-      { eventId: d.eventId, sessionId: d.sessionId, buyerName: d.buyerName, buyerPhone: d.buyerPhone, lines: d.lines, note: d.note, channel: "STAFF", markPaid: false },
-      raw,
-      { cutoffMinutes },
-    );
-    if (!r.ok) throw new OrderAsRollback(r.code === "EVENT_NOT_FOUND" ? { ...r, code: "NOT_FOUND" } : r);
-    await auditTx(tx, c, actorUserId, "ticket.order.create", "TicketOrder", r.orderId, { requestId: d.requestId, orderId: r.orderId, paidRequested: d.paid });
-    return r;
-  }, E_TX_OPTS);
+  if (step.kind === "replay") return replaySell(c, g.actorUserId, d, step.prior, posBound, payloadHash);
+  const created = step.created;
   // ข้อ 3
   if (!d.paid) return { ok: true, orderId: created.orderId, orderNo: created.orderNo, admissionCount: created.admissionCount, totalSatang: created.totalSatang, paid: false, outcome: "RESERVED" };
-  // ข้อ 4–8
-  return payAndSettle(c, actorUserId, d, created.orderId, posBound);
+  // ข้อ 4–8 (ไม่ถือธุรกรรม/การเชื่อมต่อ)
+  return payAndSettle(c, g.actorUserId, d, created.orderId, posBound);
+}
+/** hash ของ payload คำขอ (ไม่เก็บข้อมูลบุคคลตรง ๆ) — requestId เดิม payload ต่าง ⇒ REQUEST_MISMATCH */
+function payloadHashOf(d: z.infer<typeof SELL_IN>): string {
+  const canon = JSON.stringify([d.unitId, d.eventId, d.sessionId ?? null, d.buyerName, d.buyerPhone ?? null, d.note ?? null, d.paid, d.keepOnPayFail ?? false, d.lines.map((l) => [l.ticketTypeId, l.qty])]);
+  return createHash("sha256").update(canon).digest("hex");
 }
 
-/** ข้อ 7: เล่นซ้ำ requestId เดิม (ไม่เขียนฐาน เว้นกู้คำขอค้างที่ต้องรับเงินต่อ) */
-async function replaySell(c: Ctx, actorUserId: string, d: z.infer<typeof SELL_IN>, prior: CreateAudit, posBound: boolean): Promise<SellResult> {
+type CreateAudit = { orderId: string; paidRequested: boolean; payloadHash: string | null; ageSeconds: number };
+type AuditReader = { $queryRaw: QuotaTx["$queryRaw"] };
+/** แถว audit create ของ requestId (ร้าน + หน่วย + targetType + 24 ชม. · ดัชนี (tenantId, createdAt)) */
+async function findCreateAudit(db: AuditReader, c: Ctx, requestId: string): Promise<CreateAudit | null> {
+  const [a] = await db.$queryRaw<{ orderId: string | null; paidRequested: boolean | null; payloadHash: string | null; age: number }[]>`
+    SELECT "after"->>'orderId' AS "orderId", ("after"->>'paidRequested')::boolean AS "paidRequested", "after"->>'payloadHash' AS "payloadHash",
+           EXTRACT(EPOCH FROM (now() - "createdAt"))::float8 AS "age"
+      FROM "AuditLog"
+     WHERE "tenantId" = ${c.tenantId} AND "createdAt" > now() - interval '24 hours' AND "action" = 'ticket.order.create'
+       AND "unitId" = ${c.unitId} AND "targetType" = 'TicketOrder' AND "after"->>'requestId' = ${requestId}
+     ORDER BY "createdAt" DESC LIMIT 1`;
+  return a?.orderId ? { orderId: a.orderId, paidRequested: a.paidRequested === true, payloadHash: a.payloadHash, ageSeconds: Number(a.age) } : null;
+}
+/** แถวผลล้มของ requestId: payFailed (ท้ายคำขอ) หรือ compensated (เขียนในธุรกรรมเดียวกับการยกเลิกชดเชย) */
+async function findFailAudit(c: Ctx, requestId: string): Promise<{ orderId: string; reason: string; orderCancelled: boolean } | null> {
+  const rows = await prisma.$queryRaw<{ action: string; orderId: string | null; reason: string | null; orderCancelled: boolean | null }[]>`
+    SELECT "action", "after"->>'orderId' AS "orderId", "after"->>'reason' AS "reason", ("after"->>'orderCancelled')::boolean AS "orderCancelled" FROM "AuditLog"
+     WHERE "tenantId" = ${c.tenantId} AND "createdAt" > now() - interval '24 hours' AND "action" IN ('ticket.order.payFailed', 'ticket.order.compensated')
+       AND "unitId" = ${c.unitId} AND "targetType" = 'TicketOrder' AND "after"->>'requestId' = ${requestId}
+     ORDER BY CASE WHEN "action" = 'ticket.order.payFailed' THEN 0 ELSE 1 END, "createdAt" DESC LIMIT 1`;
+  const a = rows[0];
+  if (!a?.orderId) return null;
+  return { orderId: a.orderId, reason: a.reason ?? "ERROR", orderCancelled: a.action === "ticket.order.compensated" ? true : a.orderCancelled === true };
+}
+
+/** ข้อ 7: เล่นซ้ำ requestId เดิม — ผลสิ้นสุด ⇒ ผลเดิม (ไม่เขียนฐาน) · ยังไม่สิ้นสุดและอายุ ≤ 90 วิ ⇒ BUSY · เกิน ⇒ กู้ตามสถานะจริง */
+async function replaySell(c: Ctx, actor: string, d: z.infer<typeof SELL_IN>, prior: CreateAudit, posBound: boolean, payloadHash: string): Promise<SellResult> {
+  if (prior.payloadHash !== null && prior.payloadHash !== payloadHash) return { ok: false, code: "REQUEST_MISMATCH", reason: "REQUEST_MISMATCH" };
   const view = await orderViewOf(c, prior.orderId);
   if (!view) return NOT_FOUND_FAIL;
   if (!prior.paidRequested) return reservedResult(view); // มติเพิ่ม 1: ผล RESERVED เดิม ไม่ยกเลิกชดเชย
-  const failed = await findPayFailedAudit(c, d.requestId);
+  const failed = await findFailAudit(c, d.requestId);
   if (failed && failed.orderId === prior.orderId) return payFailedResult(failed.reason, view.id, view.orderNo, failed.orderCancelled);
   const o = await resolvePaymentOutcome(c, prior.orderId, posBound);
   if (o.kind === "PAID") return paidResult(o);
-  if (o.kind === "UNCERTAIN") return uncertainResult(o);
   if (o.kind === "CANCELLED") return conflictResult(o);
-  return payAndSettle(c, actorUserId, d, prior.orderId, posBound); // PENDING + paidRequested + ไม่มี payFailed ⇒ กู้: รับเงินต่อบนออเดอร์เดิม
+  if (prior.ageSeconds <= SELL_INFLIGHT_SECONDS) return BUSY_RESULT; // คำขอแรกอาจยังรับเงิน/ลงบิลอยู่ — ห้ามรับเงินซ้อน/ยกเลิก
+  if (o.kind === "UNCERTAIN") return uncertainResult(o);
+  return payAndSettle(c, actor, d, prior.orderId, posBound); // PENDING ค้างเกิน 90 วิ ⇒ กู้: รับเงินต่อบนออเดอร์เดิม
 }
 
-/** ข้อ 4–8: รับเงิน → อ่านซ้ำ → ตัดสิน · ล้ม ⇒ (ค่าเริ่ม) ยกเลิกชดเชย / keepOnPayFail คง PENDING · audit payFailed */
-async function payAndSettle(c: Ctx, actorUserId: string, d: z.infer<typeof SELL_IN>, orderId: string, posBound: boolean): Promise<SellResult> {
+/** ข้อ 4–8: รับเงิน → อ่านซ้ำ → ตัดสิน · ล้ม ⇒ ยกเลิกชดเชย (onlyPending · ค่าเริ่ม) / keepOnPayFail คง PENDING · ผลที่ตัดสินแล้วไม่ถูกทับด้วยการบันทึกที่ล้ม */
+async function payAndSettle(c: Ctx, actor: string, d: z.infer<typeof SELL_IN>, orderId: string, posBound: boolean): Promise<SellResult> {
   const posCode = await payViaMarkPaid(c, orderId);
   let o = await resolvePaymentOutcome(c, orderId, posBound);
   if (o.kind === "PAID") return paidResult(o);
@@ -1090,22 +1107,34 @@ async function payAndSettle(c: Ctx, actorUserId: string, d: z.infer<typeof SELL_
   let orderCancelled = false;
   if (!d.keepOnPayFail) {
     try {
-      orderCancelled = (await cancelOrderCore(c, orderId)).cancelled;
+      // MAJOR-3: onlyPending — ออเดอร์ที่ถูกรับเงินแทรกแล้วห้ามยกเลิก/void · แถว compensated อยู่ในธุรกรรมเดียวกับการยกเลิก
+      orderCancelled = (
+        await cancelOrderCore(c, orderId, prisma, {
+          onlyPending: true,
+          inTx: async (tx) => auditTx(tx, c, actor, "ticket.order.compensated", "TicketOrder", orderId, { requestId: d.requestId, orderId, reason }),
+        })
+      ).cancelled;
     } catch (e) {
-      if (!(e instanceof CapacityAbort && e.code === "STATE_CONFLICT")) throw e;
+      await logOps("ERROR", "ticket.sell", "ยกเลิกชดเชยหลังรับเงินไม่สำเร็จล้ม — ตัดสินจากสถานะจริง", { tenantId: c.tenantId, detail: `${orderId} ${e instanceof Error ? e.message : String(e)}` });
     }
     if (!orderCancelled) {
-      // ยกเลิกชดเชยไม่สำเร็จ (PAID/ยกเลิกแทรก) ⇒ กลับไปตัดสินจากสถานะจริง
+      // ไม่ได้ยกเลิก (รับเงินแทรก/ยกเลิกแทรก/ล้ม) ⇒ ตัดสินใหม่จากสถานะจริง
       o = await resolvePaymentOutcome(c, orderId, posBound);
       if (o.kind === "PAID") return paidResult(o);
       if (o.kind === "UNCERTAIN") return uncertainResult(o);
       if (o.kind === "CANCELLED") return conflictResult(o);
     }
   }
-  await asTx(async (tx) => {
-    await auditTx(tx, c, actorUserId, "ticket.order.payFailed", "TicketOrder", orderId, { requestId: d.requestId, orderId, reason, orderCancelled });
-  });
-  return payFailedResult(reason, orderId, o.view.orderNo, orderCancelled);
+  const result = payFailedResult(reason, orderId, o.view.orderNo, orderCancelled);
+  try {
+    await asTx(async (tx) => {
+      await auditTx(tx, c, actor, "ticket.order.payFailed", "TicketOrder", orderId, { requestId: d.requestId, orderId, reason, orderCancelled });
+    });
+  } catch (e) {
+    // MAJOR-2: บันทึกท้ายคำขอล้ม ⇒ ไม่ทับผลที่ตัดสินแล้ว
+    await logOps("ERROR", "ticket.sell", "บันทึกผลรับเงินไม่สำเร็จ (payFailed) — คืนผลจริง", { tenantId: c.tenantId, detail: `${orderId} ${e instanceof Error ? e.message : String(e)}` });
+  }
+  return result;
 }
 
 // ── markPaidAs ──
@@ -1130,9 +1159,14 @@ export async function markPaidAs(ctx: TicketScreenCtx, input: unknown) {
   if (o.kind === "UNCERTAIN") return uncertainResult(o);
   if (o.kind === "CANCELLED") return conflictResult(o);
   if (o.kind === "PENDING") return payFailedResult(posCode ?? "ERROR", orderId, o.view.orderNo, false);
-  await asTx(async (tx) => {
-    await auditTx(tx, c, g.actorUserId, "ticket.order.markPaid", "TicketOrder", orderId, { orderId, saleStatus: o.saleStatus });
-  });
+  try {
+    await asTx(async (tx) => {
+      await auditTx(tx, c, g.actorUserId, "ticket.order.markPaid", "TicketOrder", orderId, { orderId, saleStatus: o.saleStatus });
+    });
+  } catch (e) {
+    // MAJOR-2: เงินเข้าแล้ว — บันทึกล้มไม่ทับผล
+    await logOps("ERROR", "ticket.markPaid", "บันทึก audit รับเงินไม่สำเร็จ — คืนผลจริง", { tenantId: c.tenantId, detail: `${orderId} ${e instanceof Error ? e.message : String(e)}` });
+  }
   return paidResult(o);
 }
 
@@ -1321,7 +1355,7 @@ async function cancelOrderCore(
   ctx: Ctx,
   orderId: string,
   client: Client = prisma,
-  opts: { inTx?: (tx: QuotaTx, r: { wasPaid: boolean }) => Promise<void>; lockTimeout?: boolean } = {},
+  opts: { inTx?: (tx: QuotaTx, r: { wasPaid: boolean }) => Promise<void>; lockTimeout?: boolean; onlyPending?: boolean } = {},
 ): Promise<{ cancelled: boolean; wasPaid: boolean }> {
   const ownsTx = "$transaction" in client && typeof (client as PrismaClient).$transaction === "function";
 
@@ -1330,7 +1364,7 @@ async function cancelOrderCore(
   //   2a hold ACTIVE ⇒ RELEASED + คืน held · ไม่งั้นคืน sold ตามตั๋วไม่ VOID ต่อประเภท → 2b claim (CAS) → void ตั๋ว · สำเนา −n ◂
   const outcome = await withTx(client, async (tx): Promise<{ cancelled: boolean; wasPaid: boolean }> => {
     if (opts.lockTimeout) await (tx as unknown as QuotaTx).$executeRaw`SET LOCAL lock_timeout = '5s'`;
-    const r = await cancelOrderInTx(tx as unknown as QuotaTx, ctx, orderId, { now: new Date(), onlyPending: false, reason: "CANCELLED" });
+    const r = await cancelOrderInTx(tx as unknown as QuotaTx, ctx, orderId, { now: new Date(), onlyPending: opts.onlyPending === true, reason: "CANCELLED" });
     if (r.cancelled && opts.inTx) await opts.inTx(tx as unknown as QuotaTx, { wasPaid: r.wasPaid });
     return { cancelled: r.cancelled, wasPaid: r.wasPaid };
   });
