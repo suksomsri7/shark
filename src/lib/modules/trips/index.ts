@@ -798,3 +798,8 @@ export type { DeckPlanVM } from "./liveaboard/deckplan";
 export { VESSEL_ERROR_CODES, VESSEL_MESSAGES, TEMPLATE_SIZES, mapDbError as mapVesselDbError, REPOINT_MAX, unitsForVersion } from "./liveaboard/deckplan-core"; // a2 ▸ unitsForVersion = ตัวสร้างแถวเตียงของ L1.3 (MJ-8) ◂
 export type { VesselErrorCode, VesselFail, PlanPayload as VesselPlanPayload } from "./liveaboard/deckplan-core";
 // ◂ TRIPS L1.2
+// TRIPS L1.3 ▸ ทริป Liveaboard รอบ a1 (ใบสั่ง ledger/trips-briefs/L1.3.md · มติรอบ 1–2 · สัญญาชื่อ qc-trips-l1.3a1 SN-1): ผูกสินค้ากับเรือ
+//   (สร้างรอบโหมดเตียงอยู่ใน createDeparture/materializeSchedule เดิม · ตัดสินด้วย TripProduct.vesselId) ◂
+export { setProductVessel } from "./liveaboard/trips";
+export type { ProductVesselResult, ProductVesselWarning } from "./liveaboard/trips";
+// ◂ TRIPS L1.3

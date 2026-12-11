@@ -106,6 +106,8 @@ export const REASON_TH: Record<string, string> = {
   BELOW_USED: "ลดโควตาต่ำกว่าที่ขาย/ถืออยู่ไม่ได้",
   QUOTA_ONLY: "รอบนี้มีโควตาของเอเจนซี่ค้างอยู่ ต้องคืนโควตาก่อน",
   EXTEND_STAFF_ONLY: "ต่ออายุที่ถือได้เฉพาะร้าน",
+  // TRIPS L1.3a1 ▸ ด่านโหมดเตียง (มติ M5) ◂
+  BERTH_MODE: "ทริปนี้ขายเป็นเตียงตามผังเรือ ยังจองแบบนับที่นั่งไม่ได้",
 };
 
 export type Failure = { ok: false; code: SellErrorCode; messageTh: string; retryable: boolean; details?: Record<string, unknown> };
@@ -385,10 +387,33 @@ function statusAfter(used: Prisma.Sql, sold: Prisma.Sql, clock: Clock): Prisma.S
   return Prisma.sql`"status" = ${departureStatusAfterCountersSql(c, { setFull: true })}, "guaranteedAt" = ${departureGuaranteedAtAfterCountersSql(c, { setFull: true, nowIso: clock.iso })}, "version" = "version" + 1, "updatedAt" = now()`;
 }
 
+// TRIPS L1.3a1 ▸ ด่านโหมดเตียง (ใบ L1.3 §2.4 · มติ M5): รอบที่มีผังเรือ (deckPlanVersionId ไม่ว่าง) ปิดทางเพิ่มที่นั่ง/รายการรอ/โควตา จน L1.4 ต่อทางเตียง
+//   4 คำสั่งเพิ่มตัวนับมีเงื่อนไข "deckPlanVersionId" IS NULL ในตัว · 0 แถว ⇒ ตัวแยกเหตุอ่านคอลัมน์นี้ก่อนเหตุอื่น (อ่านใต้ล็อก 1a ของผู้เรียกเท่านั้น · CC :369) ◂
+async function isBerthModeTx(tx: Tx, g: Gate, id: string): Promise<boolean> {
+  const rows = await tx.$queryRaw<{ b: boolean }[]>`
+    SELECT ("deckPlanVersionId" IS NOT NULL) AS "b" FROM "TripDeparture" WHERE "id" = ${id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}`;
+  return rows[0]?.b === true;
+}
+const berthModeAbort = () => new CapacityAbort("SLOT_CLOSED", { reason: "BERTH_MODE" });
+/** แถวรอบ + ผังเรือ — ล็อก 1a แทน lockDeparture เฉพาะทางที่ต้องรู้โหมด (ทางล้มของ D.1(1) · รายการรอ) · ไม่มีคำสั่งเพิ่ม (แทนคำสั่งล็อกเดิม) */
+type BerthDepRow = DepRow & { deckPlanVersionId: string | null };
+async function lockDepartureWithPlan(tx: Tx, g: Gate, id: string): Promise<BerthDepRow | null> {
+  const rows = await tx.$queryRaw<BerthDepRow[]>`
+    SELECT ${DEP_COLS}, d."deckPlanVersionId"
+    FROM "TripDeparture" d WHERE d."id" = ${id} AND d."tenantId" = ${g.tenantId} AND d."unitId" = ${g.unitId} FOR UPDATE`;
+  return rows[0] ?? null;
+}
+/** ผลพลาด "ที่ไม่พอ" ของทางเพิ่มที่นั่ง — รอบโหมดเตียง ⇒ SLOT_CLOSED BERTH_MODE (ไม่ใช่ SOLD_OUT) · อ่านเฉพาะทางล้ม */
+async function soldOutOrBerth(tx: Tx, g: Gate, d: DepRow): Promise<CapacityAbort> {
+  return (await isBerthModeTx(tx, g, d.id)) ? berthModeAbort() : new CapacityAbort("SOLD_OUT", { publicLeft: Math.max(0, publicLeftOf(d)) });
+}
+const isBerthAbort = (e: unknown): boolean => e instanceof CapacityAbort && e.code === "SLOT_CLOSED" && e.details?.reason === "BERTH_MODE";
+
 /** 0 แถวของ D.1(1) (tx ยังดี — UPDATE 0 แถวไม่ยกเลิก tx) ⇒ แยกเหตุจากแถว */
 async function holdFailure(tx: Tx, g: Gate, id: string, clock: Clock): Promise<CapacityAbort> {
-  const d = await lockDeparture(tx, g, id);
+  const d = await lockDepartureWithPlan(tx, g, id);
   if (!d) return new CapacityAbort("NOT_FOUND");
+  if (d.deckPlanVersionId) return berthModeAbort(); // L1.3a1 M5: ก่อนเหตุอื่น
   if (d.status === "FULL") return new CapacityAbort("SOLD_OUT", { publicLeft: 0 });
   if (d.status !== "OPEN" && d.status !== "GUARANTEED") return new CapacityAbort("SLOT_CLOSED");
   if (d.cutoffAt && d.cutoffAt.getTime() <= clock.now.getTime()) return new CapacityAbort("CUTOFF_PASSED");
@@ -400,7 +425,7 @@ async function holdSeatsSql(tx: Tx, g: Gate, id: string, n: number, clock: Clock
   const set = statusAfter(Prisma.sql`("sold" + "held" + ${n})`, Prisma.sql`"sold"`, clock);
   const rows = await counterSql(tx, Prisma.sql`UPDATE "TripDeparture" SET "held" = "held" + ${n}, ${set}
     WHERE "id" = ${id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "status" IN ('OPEN', 'GUARANTEED')
-      AND ("cutoffAt" IS NULL OR "cutoffAt" > ${clock.iso}::timestamp) AND "sold" + "held" + "reserved" + ${n} <= "capacity"
+      AND ("cutoffAt" IS NULL OR "cutoffAt" > ${clock.iso}::timestamp) AND "sold" + "held" + "reserved" + ${n} <= "capacity" AND "deckPlanVersionId" IS NULL
     RETURNING ${CNT}`, "SOLD_OUT");
   if (!rows.length) throw await holdFailure(tx, g, id, clock);
   return expectRows(rows, "SOLD_OUT");
@@ -410,8 +435,9 @@ async function holdFromReservedSql(tx: Tx, g: Gate, id: string, n: number, clock
   const set = statusAfter(Prisma.sql`("sold" + "held" + ${n})`, Prisma.sql`"sold"`, clock);
   const rows = await counterSql(tx, Prisma.sql`UPDATE "TripDeparture" SET "held" = "held" + ${n}, "reserved" = "reserved" - ${n}, ${set}
     WHERE "id" = ${id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "status" IN ('OPEN', 'GUARANTEED') AND "reserved" >= ${n}
-      AND ("cutoffAt" IS NULL OR "cutoffAt" > ${clock.iso}::timestamp)
+      AND ("cutoffAt" IS NULL OR "cutoffAt" > ${clock.iso}::timestamp) AND "deckPlanVersionId" IS NULL
     RETURNING ${CNT}`, "INSUFFICIENT_ALLOTMENT");
+  if (!rows.length && (await isBerthModeTx(tx, g, id))) throw berthModeAbort();
   return expectRows(rows, "INSUFFICIENT_ALLOTMENT");
 }
 /** D.1(3e) ถือ → ขาย: held − q, sold + q (q จากแถว hold ที่ CAS ได้ · 0 แถว = ตัวนับไม่ตรงแถว hold ⇒ incident) */
@@ -459,16 +485,18 @@ async function moveInSql(tx: Tx, g: Gate, id: string, n: number, clock: Clock): 
   const set = statusAfter(Prisma.sql`("sold" + ${n} + "held")`, Prisma.sql`("sold" + ${n})`, clock);
   const rows = await counterSql(tx, Prisma.sql`UPDATE "TripDeparture" SET "sold" = "sold" + ${n}, ${set}
     WHERE "id" = ${id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "status" IN ('OPEN', 'GUARANTEED')
-      AND "sold" + "held" + "reserved" + ${n} <= "capacity"
+      AND "sold" + "held" + "reserved" + ${n} <= "capacity" AND "deckPlanVersionId" IS NULL
     RETURNING ${CNT}`, "SOLD_OUT");
+  if (!rows.length && (await isBerthModeTx(tx, g, id))) throw berthModeAbort();
   return expectRows(rows, "SOLD_OUT");
 }
 /** D.1(7) ครึ่งรอบ: สร้าง/เพิ่มโควตา reserved + q */
 async function reserveSeatsSql(tx: Tx, g: Gate, id: string, q: number, clock: Clock): Promise<Counters> {
   const set = statusAfter(Prisma.sql`("sold" + "held")`, Prisma.sql`"sold"`, clock);
   const rows = await counterSql(tx, Prisma.sql`UPDATE "TripDeparture" SET "reserved" = "reserved" + ${q}, ${set}
-    WHERE "id" = ${id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "sold" + "held" + "reserved" + ${q} <= "capacity"
+    WHERE "id" = ${id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "sold" + "held" + "reserved" + ${q} <= "capacity" AND "deckPlanVersionId" IS NULL
     RETURNING ${CNT}`, "SOLD_OUT");
+  if (!rows.length && (await isBerthModeTx(tx, g, id))) throw berthModeAbort();
   return expectRows(rows, "SOLD_OUT");
 }
 /** D.1(6) ครึ่งรอบ: คืนโควตา reserved − q (M-1: 0 แถว ⇒ STATE_CONFLICT ไม่ปล่อยผ่าน) */
@@ -648,7 +676,7 @@ async function phase1HoldInTx(tx: Tx, g: Gate, c: Ctx, a: Phase1): Promise<{ dep
   }
   const b = blockOf(d, a.policy, g.tz, c.channel, c.clock.now, false);
   if (b) throw blockAbort(d, b);
-  if (publicLeftOf(d) < a.qty) throw new CapacityAbort("SOLD_OUT", { publicLeft: Math.max(0, publicLeftOf(d)) });
+  if (publicLeftOf(d) < a.qty) throw await soldOutOrBerth(tx, g, d); // L1.3a1 M5
   if (isPublic(c)) await assertPublicShareInTx(tx, g, c, d, a.qty, a.policy, a.prior ?? 0);
   return { dep: d, counters: await holdSeatsSql(tx, g, d.id, a.qty, c.clock) };
 }
@@ -885,7 +913,7 @@ export async function agentHoldInTx(tx: unknown, ctx: unknown, input: unknown, p
   const allotLeft = a ? allotLeftOf(a, c.clock.now) : 0;
   const split = splitAgentQty(v.qty, allotLeft, pol.freeSale);
   if (!split) throw new CapacityAbort("INSUFFICIENT_ALLOTMENT", { allotLeft }); // ไม่บอกที่ว่างสาธารณะ
-  if (publicLeftOf(d) < split.nPublic) throw new CapacityAbort("SOLD_OUT", { publicLeft: Math.max(0, publicLeftOf(d)) });
+  if (publicLeftOf(d) < split.nPublic) throw await soldOutOrBerth(t, g, d); // L1.3a1 M5
   let k: Counters = d;
   if (split.nAllot > 0) k = await holdFromReservedSql(t, g, d.id, split.nAllot, c.clock); // (2)
   if (split.nPublic > 0) k = await holdSeatsSql(t, g, d.id, split.nPublic, c.clock); // (1)
@@ -974,6 +1002,8 @@ export async function offerNextInTx(tx: Tx, g: Gate, d: DepRow, pol: DeparturePo
     } catch (e) {
       await tx.$executeRaw`ROLLBACK TO SAVEPOINT trips_t04_offer`;
       await tx.$executeRaw`RELEASE SAVEPOINT trips_t04_offer`;
+      // L1.3a1 M5: รอบโหมดเตียง ⇒ D.1(1) มีเงื่อนไข deckPlanVersionId IS NULL ⇒ ไม่เสนอเงียบ ๆ (ไม่ใช่เหตุผิดปกติ · ไม่มีคำสั่งอ่านเพิ่มบนรอบนับที่นั่ง)
+      if (isBerthAbort(e)) break;
       // r3 N4: ไม่กลืนเงียบ — จดรหัส (CapacityAbort / SQLSTATE เช่น 40P01 23514) ให้ตัวห่อบันทึก ops หลังธุรกรรม · การปล่อยที่ยัง commit
       sink.push({ departureId: d.id, waitlistId: w.id, code: e instanceof CapacityAbort ? e.code : (sqlStateOf(e) ?? "ERROR"), ...(e instanceof CapacityAbort && e.incident ? { incident: e.incident } : {}) });
       break;
@@ -1480,8 +1510,9 @@ function isUniqueViolation(e: unknown): boolean {
 
 /** ฝากชื่อใต้ล็อกรอบ · createdAt เพิ่มขึ้นเคร่งต่อรอบ (GREATEST(clock_timestamp(), ล่าสุด + 1 ms) · r2 ข้อ 12: FIFO ไม่พึ่ง id สุ่ม) */
 export async function joinWaitlistTx(tx: Tx, g: Gate, c: Ctx, v: { departureId: string; qty: number; partyId: string }, pol: DeparturePolicy): Promise<{ id: string; duplicated: boolean }> {
-  const d = await lockDeparture(tx, g, v.departureId); // 1a
+  const d = await lockDepartureWithPlan(tx, g, v.departureId); // 1a (+ ผังเรือ ในคำสั่งเดียว)
   if (!d) throw new CapacityAbort("NOT_FOUND");
+  if (d.deckPlanVersionId) throw berthModeAbort(); // L1.3a1 M5 · รอบ 2 ข้อ 2: ก่อนด่านสถานะอื่น
   const mine = async () =>
     (
       await tx.$queryRaw<{ id: string }[]>`
@@ -1552,8 +1583,9 @@ export async function exitWaitlistTx(tx: Tx, g: Gate, c: Ctx, waitlistId: string
 export type OfferResult = { offered: string[]; expired: number };
 /** ใต้ล็อกรอบ: รอบยกเลิก/เริ่มแล้ว (ทุกสถานะ)/ปิดรับ WEB ⇒ WAITING → EXPIRED · ไม่งั้นเสนอ FIFO เคร่ง */
 export async function offerWaitlistTx(tx: Tx, g: Gate, c: Ctx, departureId: string, pol: DeparturePolicy | null): Promise<OfferResult> {
-  const d = await lockDeparture(tx, g, departureId);
+  const d = await lockDepartureWithPlan(tx, g, departureId); // 1a (+ ผังเรือ ในคำสั่งเดียว)
   if (!d) throw new CapacityAbort("NOT_FOUND");
+  if (d.deckPlanVersionId) throw berthModeAbort(); // L1.3a1 M5 · รอบ 2 ข้อ 2: ก่อนด่านสถานะอื่น
   const started = d.startsAt.getTime() <= c.clock.now.getTime();
   const b = pol ? blockOf(d, pol, g.tz, WAITLIST_CHANNEL, c.clock.now, true) : null;
   if (d.status === "CANCELLED" || started || b === "STARTED" || b === "CUTOFF") {

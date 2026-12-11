@@ -648,7 +648,8 @@ async function versionMetas(tx: Q, g: Gate, ids: readonly string[]): Promise<Map
     SELECT "id", "vesselId", "status" FROM "VesselDeckPlanVersion" WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "id" = ANY(${[...ids]}::text[])`;
   return new Map(rows.map((r) => [r.id, r] as [string, VerMeta]));
 }
-async function publishedOf(tx: Q, g: Gate, vesselId: string): Promise<PubRow[]> {
+/** TRIPS L1.3a1 ▸ ส่งออกให้ทางสร้างรอบ Liveaboard (ใบ L1.3 §2.2 · SN-8) — ผู้เรียกถือ Vessel FOR SHARE ก่อนอ่าน ◂ */
+export async function publishedOf(tx: Q, g: Gate, vesselId: string): Promise<PubRow[]> {
   return tx.$queryRaw<PubRow[]>`
     SELECT "id", to_char("effectiveFrom", 'YYYY-MM-DD') AS "eff", "impactReport" AS "report" FROM "VesselDeckPlanVersion"
     WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "vesselId" = ${vesselId} AND "status" = 'PUBLISHED' ORDER BY "effectiveFrom" DESC`;
