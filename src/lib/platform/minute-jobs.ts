@@ -793,6 +793,14 @@ registerMinuteJob({
   run: async (now, _budgetMs, ctrl) => (await import("@/lib/modules/trips")).runWaitlistOffers(now, { signal: ctrl.signal, deadline: ctrl.deadline }),
 });
 // ── /T0.4 capacity ──
+// TRIPS K1.1 ▸ ตั๋ว V2: ที่ถือหมดเวลา ⇒ EXPIRED (CAS) + คืนตัวนับรอบ/โควตา + ออเดอร์ PENDING ที่ผูก ⇒ CANCELLED + ตั๋ว VOID ·
+//   รับเงินแล้วก่อนตัวกวาด ⇒ CONVERTED (ไม่คืนที่) · ข้ามร้าน · ส่ง client (ticket/jobs.ts ไม่ import prisma ดิบ) · ซ้อนกัน = ผลเดียว (CAS) ◂
+registerMinuteJob({
+  name: "ticket.expireHolds",
+  everyMinutes: 1,
+  cadence: "minute",
+  run: async (now, _budgetMs, ctrl) => (await import("@/lib/modules/ticket")).expireHolds(prisma, now, { signal: ctrl.signal, deadline: ctrl.deadline }),
+});
 // ── T0.7 money ── TRIPS T0.7 ▸ งวดจ่ายทัวร์ (ใบสั่ง T0.7 §13): เตือนงวด · เลยกำหนด ⇒ OVERDUE · AUTO_RELEASE ⇒ ยื่นคำขอคืนเงิน SYSTEM · ข้ามร้าน (ทางเข้า `trips/jobs.ts`) ◂
 registerMinuteJob({
   name: "trips.paymentDue",

@@ -290,6 +290,19 @@ async function locateMany(db: Tx, tenantId: string, pairs: readonly { scope: str
         for (const r of rs) out.set(`PRODUCT|${r.id}`, { unitId: r.unitId, known: { TENANT: T, UNIT: r.unitId, VESSEL: r.vesselId ?? null, PRODUCT: r.id } });
       }),
     );
+  // TRIPS K1.1 ▸ ชั้น PRODUCT ของตั๋ว = TicketEvent (รู้ UNIT) · DEPARTURE ของตั๋ว = TicketSession (รู้ UNIT · PRODUCT = eventId) — id ไม่ชนกับของทัวร์ (cuid คนละแถว) ◂
+  if (by.has("PRODUCT"))
+    jobs.push(
+      db.ticketEvent.findMany({ where: { tenantId: T, id: { in: ids("PRODUCT") } }, select: { id: true, unitId: true } }).then((rs) => {
+        for (const r of rs) out.set(`PRODUCT|${r.id}`, { unitId: r.unitId, known: { TENANT: T, UNIT: r.unitId, PRODUCT: r.id } });
+      }),
+    );
+  if (by.has("DEPARTURE"))
+    jobs.push(
+      db.ticketSession.findMany({ where: { tenantId: T, id: { in: ids("DEPARTURE") } }, select: { id: true, unitId: true, eventId: true } }).then((rs) => {
+        for (const r of rs) out.set(`DEPARTURE|${r.id}`, { unitId: r.unitId, known: { TENANT: T, UNIT: r.unitId, PRODUCT: r.eventId, DEPARTURE: r.id } });
+      }),
+    );
   if (by.has("DEPARTURE"))
     jobs.push(
       db.tripDeparture
@@ -375,6 +388,11 @@ export async function tripEntitiesWithRows(
     for (const part of chunks(ids("PRODUCT"), ID_BATCH)) {
       const ok = await db.tripProduct.findMany({ where: { tenantId, unitId, id: { in: part }, ...(opts.vesselId ? { vesselId: opts.vesselId } : {}) }, select: { id: true } });
       for (const r of ok) out.push({ scope: "PRODUCT", scopeId: r.id });
+      // TRIPS K1.1 ▸ อีเวนต์ตั๋วของหน่วย (ตั๋วไม่มีเรือ ⇒ ข้ามเมื่อกรองตามเรือ) ◂
+      if (!opts.vesselId) {
+        const tk = await db.ticketEvent.findMany({ where: { tenantId, unitId, id: { in: part } }, select: { id: true } });
+        for (const r of tk) out.push({ scope: "PRODUCT", scopeId: r.id });
+      }
     }
   }
   if (scopes.includes("DEPARTURE")) {
@@ -390,6 +408,11 @@ export async function tripEntitiesWithRows(
         select: { id: true },
       });
       for (const r of ok) out.push({ scope: "DEPARTURE", scopeId: r.id });
+      // TRIPS K1.1 ▸ รอบตั๋วของหน่วย (productId = eventId · ตั๋วไม่มีเรือ) ◂
+      if (!opts.vesselId) {
+        const tk = await db.ticketSession.findMany({ where: { tenantId, unitId, id: { in: part }, ...(opts.productId ? { eventId: opts.productId } : {}) }, select: { id: true } });
+        for (const r of tk) out.push({ scope: "DEPARTURE", scopeId: r.id });
+      }
     }
   }
   return out;

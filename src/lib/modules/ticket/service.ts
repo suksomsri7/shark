@@ -12,6 +12,22 @@ import { normalizePartyPhone, safeFindOrCreate } from "@/lib/modules/party";
 import { systemForUnit } from "@/lib/modules/system/service";
 import { promptpayPayload } from "@/lib/payment/promptpay";
 import { resolvePublicUnit } from "@/lib/core/storefront";
+// TRIPS K1.1 ▸ ตัวนับรอบ/โควตาเป็นตัวตัดสิน (ticket/quota.ts · ลำดับล็อก 1a → 1b → 1b′ → 2a → 2b) ◂
+import {
+  CapacityAbort,
+  applySaleTx,
+  cancelOrderInTx,
+  ensureDefaultSessionTx,
+  ensureStarRowsTx,
+  legacyChannelOf,
+  lockForSaleTx,
+  lockQuotaRowsTx,
+  lockSessionsTx,
+  lockTypesTx,
+  sessionsOfEventTx,
+  starTotalsTx,
+  type Tx as QuotaTx,
+} from "./quota";
 
 type Client = PrismaClient | Prisma.TransactionClient;
 type Ctx = { tenantId: string; unitId: string };
@@ -78,8 +94,10 @@ export async function eventSummary(tenantId: string, unitId: string, eventId: st
       where: { tenantId, unitId, eventId, status: { in: ["VALID", "CHECKED_IN"] } },
     }),
   ]);
-  const quota = types.reduce((s, t) => s + t.quota, 0);
-  const sold = types.reduce((s, t) => s + t.sold, 0);
+  // TRIPS K1.1 ▸ อ่านแถว (type,"*") ทุกรอบ (OC-5 · มติ 2.10): quota = Σ quota · sold ที่แสดง = Σ (sold + held) · remaining = max(0, quota − sold − held) ◂
+  const totals = await starTotalsTx(prisma as unknown as QuotaTx, { tenantId, unitId }, types);
+  const quota = types.reduce((s, t) => s + (totals.get(t.id)?.quota ?? 0), 0);
+  const sold = types.reduce((s, t) => s + (totals.get(t.id)?.sold ?? 0) + (totals.get(t.id)?.held ?? 0), 0);
   return {
     quota,
     sold,
@@ -95,17 +113,43 @@ export async function createEvent(
   ctx: Ctx,
   input: { name: string; venue?: string; startAt: Date; endAt?: Date | null; description?: string },
 ) {
-  const db = tenantDb(ctx);
-  return db.ticketEvent.create({
-    data: {
-      ...ctx,
-      name: input.name,
-      venue: input.venue || null,
-      startAt: input.startAt,
-      endAt: input.endAt ?? null,
-      description: input.description || null,
-    },
+  // TRIPS K1.1 ▸ อีเวนต์ใหม่ + รอบเริ่มต้น 1 รอบ ในธุรกรรมเดียว (มติ 2.2 · หนึ่งอีเวนต์ = หนึ่งรอบเริ่มต้น) ◂
+  return prisma.$transaction(async (tx) => {
+    const event = await tx.ticketEvent.create({
+      data: {
+        ...ctx,
+        name: input.name,
+        venue: input.venue || null,
+        startAt: input.startAt,
+        endAt: input.endAt ?? null,
+        description: input.description || null,
+      },
+    });
+    await ensureDefaultSessionTx(tx, ctx, event.id);
+    return event;
   });
+}
+
+/** TRIPS K1.1 ▸ สถานะรอบตามสถานะอีเวนต์ (เหมือน backfill) ◂ */
+function sessionStatusOf(status: TicketEventStatus): string {
+  return status === "ENDED" ? "CLOSED" : status === "CANCELLED" ? "CANCELLED" : "OPEN";
+}
+
+/** TRIPS K1.1 ▸ อีเวนต์ที่มีรอบเดียว: ล็อกรอบ (1a) แล้วซิงก์เวลา/สถานะ (หลายรอบ = K1.2 · หนี้มติ 2.2) ◂ */
+async function syncSingleSessionTx(tx: QuotaTx, ctx: Ctx, eventId: string, patch: { startAt?: Date; endAt?: Date | null; status?: TicketEventStatus }) {
+  const ss = await sessionsOfEventTx(tx, ctx, eventId);
+  if (ss.length !== 1) return;
+  await lockSessionsTx(tx, ctx, [ss[0].id]);
+  if (patch.startAt !== undefined || patch.endAt !== undefined) {
+    await tx.$executeRaw`UPDATE "TicketSession" s SET "startsAt" = e."startAt", "endsAt" = e."endAt",
+        "localDate" = ((e."startAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Bangkok')::date, "version" = s."version" + 1, "updatedAt" = now()
+      FROM "TicketEvent" e
+      WHERE s."id" = ${ss[0].id} AND s."tenantId" = ${ctx.tenantId} AND s."unitId" = ${ctx.unitId} AND e."id" = s."eventId" AND e."tenantId" = s."tenantId"`;
+  }
+  if (patch.status !== undefined) {
+    await tx.$executeRaw`UPDATE "TicketSession" SET "status" = ${sessionStatusOf(patch.status)}, "version" = "version" + 1, "updatedAt" = now()
+      WHERE "id" = ${ss[0].id} AND "tenantId" = ${ctx.tenantId} AND "unitId" = ${ctx.unitId}`;
+  }
 }
 
 export async function updateEvent(
@@ -114,14 +158,30 @@ export async function updateEvent(
   data: { name?: string; venue?: string | null; startAt?: Date; endAt?: Date | null; description?: string | null },
 ) {
   const db = tenantDb(ctx);
-  await db.ticketEvent.update({ where: { id: eventId }, data });
+  if (data.startAt === undefined && data.endAt === undefined) {
+    await db.ticketEvent.update({ where: { id: eventId }, data });
+    return;
+  }
+  // TRIPS K1.1 ▸ เปลี่ยนเวลา ⇒ ซิงก์รอบเริ่มต้น (อีเวนต์รอบเดียว) ในธุรกรรมเดียว ◂
+  await db.$transaction(async (tx) => {
+    const ss = await sessionsOfEventTx(tx as unknown as QuotaTx, ctx, eventId);
+    await lockSessionsTx(tx as unknown as QuotaTx, ctx, ss.map((x) => x.id));
+    await tx.ticketEvent.update({ where: { id: eventId }, data });
+    await syncSingleSessionTx(tx as unknown as QuotaTx, ctx, eventId, { startAt: data.startAt, endAt: data.endAt });
+  });
 }
 
 export async function setEventStatus(ctx: Ctx, eventId: string, status: TicketEventStatus) {
   const db = tenantDb(ctx);
-  await db.ticketEvent.update({
-    where: { id: eventId },
-    data: { status, publishedAt: status === "PUBLISHED" ? new Date() : undefined },
+  // TRIPS K1.1 ▸ สถานะรอบเริ่มต้นตามอีเวนต์ (อีเวนต์รอบเดียว · ล็อก 1a) ◂
+  await db.$transaction(async (tx) => {
+    const ss = await sessionsOfEventTx(tx as unknown as QuotaTx, ctx, eventId);
+    await lockSessionsTx(tx as unknown as QuotaTx, ctx, ss.map((x) => x.id));
+    await tx.ticketEvent.update({
+      where: { id: eventId },
+      data: { status, publishedAt: status === "PUBLISHED" ? new Date() : undefined },
+    });
+    await syncSingleSessionTx(tx as unknown as QuotaTx, ctx, eventId, { status });
   });
 }
 
@@ -145,16 +205,24 @@ export async function addTicketType(
   // ยืนยันว่า event อยู่ใน scope นี้
   const event = await db.ticketEvent.findFirst({ where: { id: eventId, ...ctx } });
   if (!event) throw new Error("EVENT_NOT_FOUND");
-  return db.ticketType.create({
-    data: {
-      ...ctx,
-      eventId,
-      name: input.name,
-      priceSatang: input.priceSatang,
-      quota: input.quota,
-      description: input.description || null,
-      sortOrder: input.sortOrder ?? 0,
-    },
+  // TRIPS K1.1 ▸ ประเภทใหม่ + แถว (type,"*") ของทุกรอบ (quota = quota ของประเภท) ในธุรกรรมเดียว · ล็อกรอบ (1a) ก่อนแตะ TicketType ◂
+  return prisma.$transaction(async (tx) => {
+    await ensureDefaultSessionTx(tx, ctx, eventId);
+    const sessions = await sessionsOfEventTx(tx, ctx, eventId);
+    await lockSessionsTx(tx, ctx, sessions.map((x) => x.id));
+    const type = await tx.ticketType.create({
+      data: {
+        ...ctx,
+        eventId,
+        name: input.name,
+        priceSatang: input.priceSatang,
+        quota: input.quota,
+        description: input.description || null,
+        sortOrder: input.sortOrder ?? 0,
+      },
+    });
+    for (const x of [...sessions].sort((a, b) => a.id.localeCompare(b.id))) await ensureStarRowsTx(tx, ctx, x.id, [type.id]);
+    return type;
   });
 }
 
@@ -164,7 +232,25 @@ export async function updateTicketType(
   data: { name?: string; priceSatang?: number; quota?: number; description?: string | null; active?: boolean },
 ) {
   const db = tenantDb(ctx);
-  await db.ticketType.update({ where: { id: typeId }, data });
+  if (data.quota === undefined) {
+    await db.ticketType.update({ where: { id: typeId }, data });
+    return;
+  }
+  // TRIPS K1.1 ▸ เปลี่ยนโควตา ⇒ แถว (type,"*") ทุกรอบตาม (ไม่มีเงื่อนไข · ลดต่ำกว่าที่ขาย = ยอม เหมือนเดิม) · ล็อก 1a (ทุกรอบ) → 1b → 1b′ (X3 · OC-16) ◂
+  const quota = data.quota;
+  await prisma.$transaction(async (tx) => {
+    const head = await tx.ticketType.findFirst({ where: { id: typeId, tenantId: ctx.tenantId, unitId: ctx.unitId }, select: { eventId: true } });
+    if (head) {
+      const sessions = await sessionsOfEventTx(tx, ctx, head.eventId);
+      await lockSessionsTx(tx, ctx, sessions.map((x) => x.id));
+      for (const x of [...sessions].sort((a, b) => a.id.localeCompare(b.id))) await lockQuotaRowsTx(tx, ctx, x.id, [typeId], null);
+      await lockTypesTx(tx, ctx, [typeId]);
+    }
+    const r = await tx.ticketType.updateMany({ where: { id: typeId, tenantId: ctx.tenantId, unitId: ctx.unitId }, data });
+    if (r.count === 0) throw new Error("TYPE_NOT_FOUND");
+    await tx.$queryRaw`UPDATE "TicketChannelQuota" SET "quota" = ${quota}, "updatedAt" = now()
+      WHERE "ticketTypeId" = ${typeId} AND "channel" = '*' AND "tenantId" = ${ctx.tenantId} AND "unitId" = ${ctx.unitId} RETURNING "id"`;
+  });
 }
 
 // ปิดใช้งาน (ไม่ลบจริง — เก็บประวัติออเดอร์)
@@ -185,6 +271,7 @@ export type CreateOrderInput = {
   channel?: "STAFF" | "ONLINE";
   markPaid?: boolean; // ขายหน้างานจ่ายเลย
   note?: string;
+  sessionId?: string; // TRIPS K1.1 ▸ รอบ (ไม่ส่ง + อีเวนต์มีรอบเดียว = รอบนั้น · หลายรอบ = "กรุณาเลือกรอบ" · มติ 2.2) ◂
 };
 
 export type CreateOrderResult =
@@ -203,6 +290,7 @@ export async function createOrder(
 
   try {
     const result = await withTx(client, async (tx) => {
+      const q = tx as unknown as QuotaTx;
       // ตรวจ event ในขอบเขต
       const event = await tx.ticketEvent.findFirst({
         where: { id: input.eventId, tenantId: ctx.tenantId, unitId: ctx.unitId },
@@ -212,7 +300,37 @@ export async function createOrder(
         throw new Error("EVENT_CLOSED");
       }
 
-      // เลขออเดอร์รันต่อ unit ต่อวัน
+      // TRIPS K1.1 ▸ รอบ (อ่านไม่ล็อก · มติ 2.2): ส่ง sessionId = ต้องเป็นรอบของอีเวนต์นี้ในร้าน/หน่วยนี้ · ไม่ส่ง = รอบเดียวของอีเวนต์
+      //   (อีเวนต์ไม่มีรอบ = สร้างรอบเริ่มต้น · L1) · หลายรอบ = ต้องเลือก ◂
+      let sessions = await sessionsOfEventTx(q, ctx, event.id);
+      if (!sessions.length) {
+        await ensureDefaultSessionTx(q, ctx, event.id);
+        sessions = await sessionsOfEventTx(q, ctx, event.id);
+      }
+      let sessionId: string;
+      if (input.sessionId !== undefined) {
+        if (!sessions.some((x) => x.id === input.sessionId)) throw new Error("EVENT_NOT_FOUND");
+        sessionId = input.sessionId;
+      } else if (sessions.length === 1) sessionId = sessions[0].id;
+      else if (sessions.length === 0) throw new Error("EVENT_NOT_FOUND");
+      else throw new Error("SESSION_REQUIRED");
+
+      // ประเภทตั๋วต้องเป็นของอีเวนต์นี้ (อ่านไม่ล็อก)
+      for (const line of lines) {
+        const type = await tx.ticketType.findFirst({
+          where: { id: line.ticketTypeId, tenantId: ctx.tenantId, unitId: ctx.unitId, eventId: input.eventId },
+          select: { id: true },
+        });
+        if (!type) throw new Error("TYPE_NOT_FOUND");
+      }
+
+      // TRIPS K1.1 ▸ ล็อก 1a รอบ → 1b แถวโควตา (สร้าง (type,"*") ที่ขาดจาก TicketType.quota + I-1) → 1b′ ประเภท · ช่องทาง STAFF→COUNTER ONLINE→WEB (OQ-K3) ◂
+      const channel = legacyChannelOf(input.channel ?? "STAFF");
+      const locked = await lockForSaleTx(q, ctx, sessionId, lines.map((l) => l.ticketTypeId), channel);
+      if (!locked) throw new Error("EVENT_NOT_FOUND");
+      if (locked.session.status !== "OPEN") throw new Error("EVENT_CLOSED");
+
+      // เลขออเดอร์รันต่อ unit ต่อวัน (หลังได้ล็อก 1a · มติ 2.13)
       const dayCode = bkkDayCode();
       const prefix = `TO-${dayCode}-`;
       const last = await tx.ticketOrder.findFirst({
@@ -230,31 +348,23 @@ export async function createOrder(
       }[] = [];
 
       for (const line of lines) {
-        const type = await tx.ticketType.findFirst({
-          where: { id: line.ticketTypeId, tenantId: ctx.tenantId, unitId: ctx.unitId, eventId: input.eventId },
-        });
+        const type = locked.types.get(line.ticketTypeId);
         if (!type) throw new Error("TYPE_NOT_FOUND");
-        if (!type.active) throw new Error("TYPE_INACTIVE");
-
-        // ตัดโควตาแบบ atomic: เพิ่ม sold ก็ต่อเมื่อ sold ปัจจุบัน <= quota - qty
-        // (quota เป็นค่าที่อ่านมาแล้ว → เงื่อนไข column ต่อค่าคงที่ ทำใน where ได้)
-        const updated = await tx.ticketType.updateMany({
-          where: {
-            id: type.id,
-            tenantId: ctx.tenantId,
-            unitId: ctx.unitId,
-            sold: { lte: type.quota - line.qty },
-          },
-          data: { sold: { increment: line.qty } },
-        });
-        if (updated.count === 0) {
-          throw new Error(`SOLD_OUT:${type.name}`);
-        }
-
+        if (!type.active) throw new Error("TYPE_INACTIVE"); // ตรวจหลังได้ล็อก 1b′ (มติ 2.13)
         total += type.priceSatang * line.qty;
         for (let i = 0; i < line.qty; i++) {
           admissionData.push({ ticketTypeId: type.id, priceSatang: type.priceSatang });
         }
+      }
+
+      // TRIPS K1.1 ▸ ตัดที่ด้วยคำสั่งอะตอม: รอบ → (type,"*") → (type,ch) → (null,ch) · สำเนา TicketType.sold += qty (มติ 2.10) ◂
+      try {
+        await applySaleTx(q, ctx, locked, lines, channel, "SELL");
+      } catch (e) {
+        if (e instanceof CapacityAbort && (e.code === "SOLD_OUT" || e.code === "INSUFFICIENT_ALLOTMENT")) {
+          throw new Error(`SOLD_OUT:${locked.types.get(e.ticketTypeId ?? lines[0].ticketTypeId)?.name ?? ""}`);
+        }
+        throw e;
       }
 
       const paid = input.markPaid ?? false;
@@ -271,6 +381,7 @@ export async function createOrder(
           channel: input.channel ?? "STAFF",
           note: input.note?.trim() || null,
           paidAt: paid ? new Date() : null,
+          sessionId,
         },
       });
 
@@ -283,6 +394,7 @@ export async function createOrder(
           orderId: order.id,
           ticketTypeId: a.ticketTypeId,
           priceSatang: a.priceSatang,
+          sessionId,
         });
       }
 
@@ -301,6 +413,7 @@ export async function createOrder(
       if (e.message === "EVENT_CLOSED") return { ok: false, reason: "อีเวนต์นี้ปิดการขายแล้ว" };
       if (e.message === "TYPE_NOT_FOUND") return { ok: false, reason: "ไม่พบประเภทตั๋ว" };
       if (e.message === "TYPE_INACTIVE") return { ok: false, reason: "ประเภทตั๋วนี้ปิดขายแล้ว" };
+      if (e.message === "SESSION_REQUIRED") return { ok: false, reason: "กรุณาเลือกรอบ" }; // TRIPS K1.1 (มติ 2.2) ◂
     }
     throw e;
   }
@@ -308,7 +421,7 @@ export async function createOrder(
 
 async function createAdmissionWithUniqueCode(
   tx: Client,
-  data: { tenantId: string; unitId: string; eventId: string; orderId: string; ticketTypeId: string; priceSatang: number },
+  data: { tenantId: string; unitId: string; eventId: string; orderId: string; ticketTypeId: string; priceSatang: number; sessionId?: string | null },
 ) {
   for (let attempt = 0; attempt < 5; attempt++) {
     const code = genCode();
@@ -404,38 +517,11 @@ export async function cancelOrder(ctx: Ctx, orderId: string, client: Client = pr
   const ownsTx = "$transaction" in client && typeof (client as PrismaClient).$transaction === "function";
 
   // 1) คืนโควตา + void ตั๋ว + set CANCELLED (อะตอมมิกใน tx) → จับว่า "เคย PAID" ไว้กลับเส้นเงินต่อ
+  // TRIPS K1.1 ▸ ตัวนับใหม่ (ticket/quota.ts cancelOrderInTx · มติ 2.8): อ่านไม่ล็อก → 1a → 1b → 1b′ → อ่านสถานะซ้ำ →
+  //   2a hold ACTIVE ⇒ RELEASED + คืน held · ไม่งั้นคืน sold ตามตั๋วไม่ VOID ต่อประเภท → 2b claim (CAS) → void ตั๋ว · สำเนา −n ◂
   const outcome = await withTx(client, async (tx): Promise<{ cancelled: boolean; wasPaid: boolean }> => {
-    const order = await tx.ticketOrder.findFirst({
-      where: { id: orderId, tenantId: ctx.tenantId, unitId: ctx.unitId },
-      include: { admissions: true },
-    });
-    if (!order) throw new Error("ORDER_NOT_FOUND");
-    if (order.status === "CANCELLED") return { cancelled: false, wasPaid: false }; // idempotent
-
-    // claim อะตอมมิก: → CANCELLED เฉพาะเมื่อยังไม่ CANCELLED (กันแข่ง/ทำซ้ำ = ไม่คืนโควตา/ไม่ void เบิ้ล)
-    const claim = await tx.ticketOrder.updateMany({
-      where: { id: orderId, tenantId: ctx.tenantId, unitId: ctx.unitId, status: { not: "CANCELLED" } },
-      data: { status: "CANCELLED", cancelledAt: new Date() },
-    });
-    if (claim.count === 0) return { cancelled: false, wasPaid: false }; // แพ้แข่ง
-
-    // คืนโควตาต่อประเภท (นับเฉพาะตั๋วที่ยังไม่ VOID)
-    const activeAdms = order.admissions.filter((a) => a.status !== "VOID");
-    const perType = new Map<string, number>();
-    for (const a of activeAdms) perType.set(a.ticketTypeId, (perType.get(a.ticketTypeId) ?? 0) + 1);
-    for (const [ticketTypeId, qty] of perType) {
-      await tx.ticketType.updateMany({
-        where: { id: ticketTypeId, tenantId: ctx.tenantId, unitId: ctx.unitId },
-        data: { sold: { decrement: qty } },
-      });
-    }
-
-    await tx.ticketAdmission.updateMany({
-      where: { orderId, tenantId: ctx.tenantId, unitId: ctx.unitId, status: { not: "VOID" } },
-      data: { status: "VOID" },
-    });
-
-    return { cancelled: true, wasPaid: order.status === "PAID" };
+    const r = await cancelOrderInTx(tx as unknown as QuotaTx, ctx, orderId, { now: new Date(), onlyPending: false, reason: "CANCELLED" });
+    return { cancelled: r.cancelled, wasPaid: r.wasPaid };
   });
 
   if (!outcome.cancelled) return; // ยกเลิกไปแล้ว/แพ้แข่ง → จบ (idempotent)
@@ -577,6 +663,8 @@ export async function listPublicEvents(tenantId: string, unitId: string): Promis
     },
     take: 100,
   });
+  // TRIPS K1.1 ▸ คงเหลือจากแถว (type,"*") ทุกรอบ (OC-5): max(0, Σquota − Σsold − Σheld) ◂
+  const totals = await starTotalsTx(prisma as unknown as QuotaTx, { tenantId, unitId }, events.flatMap((e) => e.ticketTypes));
   return events.map((e) => ({
     id: e.id,
     name: e.name,
@@ -584,13 +672,16 @@ export async function listPublicEvents(tenantId: string, unitId: string): Promis
     venue: e.venue,
     startAt: e.startAt,
     endAt: e.endAt,
-    types: e.ticketTypes.map((t) => ({
-      id: t.id,
-      name: t.name,
-      description: t.description,
-      priceSatang: t.priceSatang,
-      remaining: Math.max(0, t.quota - t.sold),
-    })),
+    types: e.ticketTypes.map((t) => {
+      const c = totals.get(t.id) ?? { quota: t.quota, sold: t.sold, held: 0 };
+      return {
+        id: t.id,
+        name: t.name,
+        description: t.description,
+        priceSatang: t.priceSatang,
+        remaining: Math.max(0, c.quota - c.sold - c.held),
+      };
+    }),
   }));
 }
 
