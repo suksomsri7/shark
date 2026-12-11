@@ -58,7 +58,8 @@ export function AlertsCard(p: { shop: string; items: AlertView[]; tz: string }) 
   const t = useTranslations("agent.portal.al");
   if (!p.items.length) return null;
   return (
-    <section className="mcd hi" style={{ gap: 0 }} aria-labelledby="al-h">
+    // div (ไม่ใช่ section): การ์ดเงินยังเป็น section.mcd ตัวแรกของหน้าสรุปตาม A2.1
+    <div className="mcd hi" role="region" style={{ gap: 0 }} aria-labelledby="al-h">
       <div className="r" style={{ marginBottom: 2 }}>
         <b className="fl" id="al-h">
           {t("title")}
@@ -70,6 +71,6 @@ export function AlertsCard(p: { shop: string; items: AlertView[]; tz: string }) 
       <Link className="lnk" href={`/agent/${p.shop}?alerts=all`} style={{ alignSelf: "flex-start", marginTop: 6 }}>
         {t("all", { n: p.items.length })}
       </Link>
-    </section>
+    </div>
   );
 }

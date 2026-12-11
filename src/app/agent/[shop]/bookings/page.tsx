@@ -34,20 +34,26 @@ export default agentPage(
       to: isYmd(t0) ? t0 : null,
       cursor: c0 && CURSOR_RE.test(c0) ? c0 : null,
     };
+    // MINOR-5: ช่วงที่บริการไม่รับ (from > to หรือเกิน 92 วัน) ⇒ ใช้ช่วงค่าเริ่ม + บอกเหตุในหน้า (ไม่ใช่หน้าผิดพลาดทั้งหน้า)
+    const rangeBad = !!(query.from && query.to && (query.from > query.to || (Date.parse(`${query.to}T00:00:00Z`) - Date.parse(`${query.from}T00:00:00Z`)) / 86_400_000 > 92));
+    if (rangeBad) {
+      query.from = null;
+      query.to = null;
+      query.cursor = null;
+    }
     const here = `/agent/${slug}/bookings`;
     const req = await needAgent(maybe, here);
     const g = await requireAgentShop(slug);
     const tr = await getTranslations("agent.portal");
-    const r = await withAgentToken(req, (t) =>
-      portalBookings(t, {
-        shopSlug: slug,
-        status: query.s,
-        ...(query.from ? { from: query.from } : {}),
-        ...(query.to ? { to: query.to } : {}),
-        ...(query.q ? { q: query.q } : {}),
-        ...(query.cursor ? { cursor: query.cursor } : {}),
-      }),
-    );
+    const input = {
+      shopSlug: slug,
+      status: query.s,
+      ...(query.from ? { from: query.from } : {}),
+      ...(query.to ? { to: query.to } : {}),
+      ...(query.q ? { q: query.q } : {}),
+      ...(query.cursor ? { cursor: query.cursor } : {}),
+    };
+    const r = await withAgentToken(req, (t) => portalBookings(t, input));
     if (!r.ok && r.code === "NOT_FOUND") notFound();
     const now = new Date();
     return (
@@ -69,6 +75,7 @@ export default agentPage(
                   items={r.items as BookingRowView[]}
                   nextCursor={r.nextCursor}
                   nowMs={now.getTime()}
+                  rangeBad={rangeBad}
                 />
               );
             })()

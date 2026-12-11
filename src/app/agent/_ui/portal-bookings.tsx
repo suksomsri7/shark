@@ -82,6 +82,7 @@ export function PortalBookings(p: {
   items: BookingRowView[];
   nextCursor: string | null;
   nowMs: number;
+  rangeBad?: boolean;
 }) {
   const t = useTranslations("agent.portal");
   const locale = useLocale();
@@ -142,7 +143,12 @@ export function PortalBookings(p: {
           </Link>
         )}
       </div>
-      <details className="rngx">
+      {p.rangeBad ? (
+        <div className="errl" role="alert">
+          {t("bk.rangeMax")}
+        </div>
+      ) : null}
+      <details className="rngx" open={p.rangeBad || undefined}>
         <summary className="lnk">{t("bk.change")}</summary>
         <form className="g2" action={`/agent/${p.shop}/bookings`} method="get">
           <label className="fld2">

@@ -1,10 +1,10 @@
 "use client";
 // ส่วนที่กดได้ของหน้ารายละเอียดการจอง (RUN TRIPS A2.2 รอบ b · ภาพ 04ฉ F1 F3–F10 F14)
-//   NewBadge — ป้าย "เพิ่งจอง" จาก ?new=1 แล้วลบพารามิเตอร์ด้วย router.replace (Q12 · ป้ายยังอยู่บนจอรอบนี้ · รีเฟรช = ไม่มีป้าย)
+//   NewBadge — ป้าย "เพิ่งจอง" จาก ?new=1 แล้วลบพารามิเตอร์ด้วย history.replaceState (Q12 · ป้ายยังอยู่บนจอรอบนี้ · รีเฟรช = ไม่มีป้าย)
 //   StartPaxButton — เปิดช่องรายชื่อตามที่นั่ง (portalPaxPrepare · กดซ้ำได้ผลเดิม) แล้วโหลดหน้าใหม่
 //   PaxForm — ฟอร์มผู้เดินทางหนึ่งคน: ส่งเฉพาะช่องที่เปลี่ยน · rev ที่คาด = rev ล่าสุดที่จอรู้ · คีย์กันซ้ำสุ่มต่อการกดบันทึก
 // 🔴 ไม่ส่ง health/guardian/isMinorDeclared · ไม่ล้างเลขเอกสาร · วันเกิดเต็มไม่มาถึงจอ (มีแค่รูปปิดบัง) · แถวเห็นจำกัดแก้ได้แค่โรงแรม (ห้ามล้าง)
-import { useEffect, useState, useTransition, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { Note } from "@/components/agent/ui";
@@ -13,12 +13,12 @@ import { useGate, type Res } from "./kit";
 import { failText } from "./portal-fail";
 
 export function NewBadge(p: { shop: string; code: string; isNew: boolean; label: string }) {
-  const router = useRouter();
   const [show] = useState(p.isNew);
   useEffect(() => {
     // ลบ ?new=1 ออกจาก URL หลังแสดงครั้งแรก (แชร์/รีเฟรชวันหลังไม่ขึ้น "เพิ่งจอง")
-    if (p.isNew) router.replace(`/agent/${p.shop}/bookings/${encodeURIComponent(p.code)}`, { scroll: false });
-  }, [p.isNew, p.shop, p.code, router]);
+    // MINOR-4: replaceState (ไม่ดึงหน้าใหม่ · ไม่เสียถังอ่าน · ลิงก์ "ไปหน้าสรุป/จองรายการใหม่" ของรอบนี้อยู่ครบ)
+    if (p.isNew) window.history.replaceState(window.history.state, "", `/agent/${p.shop}/bookings/${encodeURIComponent(p.code)}`);
+  }, [p.isNew, p.shop, p.code]);
   return show ? <span className="newb">{p.label}</span> : null;
 }
 
@@ -112,7 +112,12 @@ export function PaxForm(p: {
   const [bad, setBad] = useState<string[]>([]);
   const ro = p.editable === "NONE";
   const limited = p.mode === "LIMITED";
-  const set = (k: string, v: string) => setVals((o) => ({ ...o, [k]: v }));
+  // MINOR-3: คีย์กันซ้ำหนึ่งตัวต่อร่าง (กดซ้ำหลังเครือข่ายหลุด = ผลเดิม) · ค่าเปลี่ยน/บันทึกสำเร็จ ⇒ ร่างใหม่
+  const keyRef = useRef<string | null>(null);
+  const set = (k: string, v: string) => {
+    keyRef.current = null;
+    setVals((o) => ({ ...o, [k]: v }));
+  };
 
   function failMsg(f: Fail): { text: string; reload?: boolean } {
     const why = f.reason ?? "";
@@ -164,7 +169,7 @@ export function PaxForm(p: {
     }
     setBusy(true);
     try {
-      const r = (await agentPortalPaxSaveAction({ shop: p.shop, code: p.code, passengerId: p.passengerId, expectedRev: rev, idempotencyKey: newKey(), fields: out })) as Fail & { rev?: number; formStatus?: string };
+      const r = (await agentPortalPaxSaveAction({ shop: p.shop, code: p.code, passengerId: p.passengerId, expectedRev: rev, idempotencyKey: (keyRef.current ??= newKey()), fields: out })) as Fail & { rev?: number; formStatus?: string };
       if (!r.ok) {
         if (handled(r)) return;
         setBad(r.fields ?? []);
@@ -173,6 +178,7 @@ export function PaxForm(p: {
       }
       const next = { ...base };
       for (const [k, v] of Object.entries(out)) if (k !== "dob" && k !== "docNumber") next[k] = v === null ? "" : String(v);
+      keyRef.current = null;
       setBase(next);
       setVals((o) => ({ ...o, ...next }));
       if (typeof r.rev === "number") setRev(r.rev);
@@ -207,7 +213,10 @@ export function PaxForm(p: {
       return (
         <div className={`fld2${p.dobMasked ? " ro" : ""}`} data-bad={bad.includes(k) ? "1" : undefined} key={k}>
           {label(k)}
-          <input id={`px-${k}`} name="dob" type="date" value={dob} onChange={(e) => setDob(e.target.value)} disabled={ro} max="9999-12-31" />
+          <input id={`px-${k}`} name="dob" type="date" value={dob} onChange={(e) => {
+                keyRef.current = null;
+                setDob(e.target.value);
+              }} disabled={ro} max="9999-12-31" />
           {p.dobMasked ? <span className="fh">{t("px.dobSaved", { dob: p.dobMasked })} · {t("px.dobMasked")}</span> : null}
           {fe(k)}
         </div>
@@ -218,7 +227,10 @@ export function PaxForm(p: {
         <div className={`fld2${docOpen ? "" : " ro"}`} data-bad={bad.includes(k) ? "1" : undefined} key={k}>
           {label(k)}
           {docOpen ? (
-            <input id={`px-${k}`} name="docNumber" value={doc} onChange={(e) => setDoc(e.target.value)} placeholder={t("px.ph.docNumber")} autoComplete="off" maxLength={40} disabled={ro} />
+            <input id={`px-${k}`} name="docNumber" value={doc} onChange={(e) => {
+                keyRef.current = null;
+                setDoc(e.target.value);
+              }} placeholder={t("px.ph.docNumber")} autoComplete="off" maxLength={40} disabled={ro} />
           ) : (
             <span className="rw">
               <b id={`px-${k}`} className="mono" style={{ flex: 1, minWidth: 0, fontSize: 16, padding: "2px 0 6px" }}>

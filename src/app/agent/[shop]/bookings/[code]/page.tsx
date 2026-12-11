@@ -101,7 +101,10 @@ function PaxScreen(p: { shop: string; code: string; here: string; b: BookingDeta
   const { x, b, tr } = p;
   const closed = x.editable === "NONE";
   const initial: PaxFormInitial = {};
+  const shown = x.view === "FULL" ? (b.fields ?? {}) : { pickupHotel: "OPTIONAL" };
+  // MINOR-2: ส่งเข้า client เฉพาะค่าของช่องที่ฟอร์มแสดง (ช่อง OFF ไม่ไปถึง RSC payload)
   for (const k of FORM_KEYS) {
+    if (!(k in shown)) continue;
     const v = (x as Record<string, unknown>)[k];
     initial[k] = typeof v === "string" ? v : typeof v === "number" ? String(v) : "";
   }
@@ -148,7 +151,7 @@ function PaxScreen(p: { shop: string; code: string; here: string; b: BookingDeta
         mode={x.view}
         editable={x.editable}
         fields={fields}
-        initial={x.view === "FULL" ? initial : { pickupHotel: initial.pickupHotel }}
+        initial={x.view === "FULL" ? initial : { pickupHotel: initial.pickupHotel ?? "" }}
         dobMasked={dobMasked}
         docMasked={x.view === "FULL" ? (x.docMasked ?? null) : null}
         backHref={p.here}

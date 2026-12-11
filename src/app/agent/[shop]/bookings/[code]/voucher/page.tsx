@@ -38,7 +38,13 @@ export default agentPage(
     if (!slug) notFound();
     const sp = await searchParams;
     const want = one(sp.lang);
-    const code = typeof prm.code === "string" && CODE_RE.test(prm.code) ? prm.code : "";
+    let raw = "";
+    try {
+      raw = typeof prm.code === "string" ? decodeURIComponent(prm.code) : "";
+    } catch {
+      raw = "";
+    }
+    const code = CODE_RE.test(raw) ? raw : "";
     const detail = `/agent/${slug}/bookings/${code}`;
     const here = `${detail}/voucher`;
     const req = await needAgent(maybe, here);

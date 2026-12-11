@@ -476,7 +476,8 @@ export const agentPortalSetLogoAction = agentAction(async (req, input) => {
   if (!shop || !(file instanceof File) || file.size === 0) return { ...BAD };
   if (file.size > LOGO_READ_MAX) return { ok: false as const, code: "VALIDATION" as const, reason: "LOGO_SIZE" };
   const data = new Uint8Array(await file.arrayBuffer());
-  const contentType = typeof file.type === "string" && file.type ? file.type.slice(0, 100) : "application/octet-stream";
+  // MINOR-8: เบราว์เซอร์ไม่บอกชนิด ⇒ ประกาศเป็นรูปภาพ (ชนิดจริงตัดสินจากลายเซ็นไฟล์ที่บริการ)
+  const contentType = typeof file.type === "string" && file.type ? file.type.slice(0, 100) : "image/*";
   const r = await withAgentToken(req, (t) => portalSetLogo(t, { shopSlug: shop, file: { contentType, data } }));
   return r.ok ? { ok: true as const } : pass(r as Fail);
 });

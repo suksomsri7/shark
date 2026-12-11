@@ -64,7 +64,7 @@ export function guestsLine(lines: BookingDetailView["lines"], locale: string): s
 }
 /** ชื่อช่องที่ขาด (คีย์ของบริการ ⇒ ป้ายช่อง) */
 export function missingList(t: ReturnType<typeof useTranslations>, keys: readonly string[]): string {
-  return keys.map((k) => ((PAX_FIELD_ORDER as readonly string[]).includes(k) ? t(`px.f.${k}`) : k)).join(" · ");
+  return keys.map((k) => ((PAX_FIELD_ORDER as readonly string[]).includes(k) || k === "allergies" ? t(`px.f.${k}`) : k)).join(" · ");
 }
 
 export function PortalBooking(p: { shop: string; b: BookingDetailView; isNew: boolean }) {
@@ -79,6 +79,8 @@ export function PortalBooking(p: { shop: string; b: BookingDetailView; isNew: bo
   const open = OPEN.has(b.status) && !b.departureCancelled;
   const allClosed = pax !== null && pax.length > 0 && pax.every((x) => x.editable === "NONE");
   const namesClosed = b.status !== "CANCELLED" && !b.departureCancelled && (!OPEN.has(b.status) || allClosed);
+  // รอบแก้ R-3/MINOR-1: ร้านยกเลิกการจอง/รอบ หรือหมดอายุ ⇒ ไม่มีกล่องรายชื่อ (ทำอะไรต่อไม่ได้แล้ว)
+  const noPaxBox = b.status === "CANCELLED" || b.status === "EXPIRED" || b.departureCancelled;
   const total = pax ? pax.length + b.slotsMissing : 0;
   const done = pax ? pax.filter((x) => DONE_FS.has(x.formStatus)).length : 0;
   const base = `/agent/${p.shop}/bookings/${encodeURIComponent(code)}`;
@@ -128,7 +130,7 @@ export function PortalBooking(p: { shop: string; b: BookingDetailView; isNew: bo
         <span className="mu2">{t("bd.onlyYou")}</span>
       </section>
 
-      {pax === null ? (
+      {noPaxBox ? null : pax === null ? (
         <Note>{t("bd.acctNoPax")}</Note>
       ) : (
         <section className="mcd" style={{ gap: pax.length ? 0 : 10 }} aria-labelledby="pax-h">

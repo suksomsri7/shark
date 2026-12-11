@@ -622,7 +622,8 @@
       "toHome": "Go to summary",
       "again": "Make another booking",
       "walletLeft": "Wallet left",
-      "payBySummary": "See the payment deadline under \"To do\" on the summary"
+      "payBySummary": "See the payment deadline under \"To do\" on the summary",
+      "viewBooking": "View booking"
     },
     "links": {
       "title": "My sales links",
@@ -790,7 +791,8 @@
         "finSize": "Fin size",
         "diveCount": "Number of dives",
         "certLevel": "Certification level",
-        "lastDiveAt": "Last dive"
+        "lastDiveAt": "Last dive",
+        "allergies": "Health details (the customer fills these in with the shop)"
       },
       "ph": {
         "fullName": "e.g. LENA WEBER",

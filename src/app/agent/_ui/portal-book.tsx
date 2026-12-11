@@ -156,8 +156,12 @@ export function PortalBook(p: Props) {
         const b = r as PortalBookOut;
         setDone(b.status === "REQUESTED" ? { kind: "REQUESTED", qty: seats } : { kind: "BOOKED", r: b });
         // A2.2b Q2: ผลที่มีรหัส ⇒ หน้ารายละเอียดของการจอง (รีเฟรช = อ่านด้วยรหัส · ไม่จองซ้ำ) · ป้าย "เพิ่งจอง" จาก ?new=1
-        const code = b.status !== "REQUESTED" ? b.code : null;
-        if (code) router.replace(`/agent/${p.shop}/bookings/${code}?new=1`);
+        // รอบแก้ MAJOR-1: มีคำเตือนวงเงิน/ผลเดิมของคีย์ซ้ำ ⇒ คงหน้าผลนี้ (เห็นคำเตือน + วงเงินเหลือครบ) + ลิงก์ "ดูการจอง"
+        const code = b.status !== "REQUESTED" && !b.warning && !b.duplicated ? b.code : null;
+        if (code) {
+          const enc = encodeURIComponent(code);
+          router.replace(`/agent/${p.shop}/bookings/${enc}?new=1`);
+        }
         return;
       }
       const f = r as Fail;
@@ -492,6 +496,11 @@ function BookDone(p: { done: Done; shop: string; tz: string; method: string | nu
       {d.kind === "BOOKED" && d.r.duplicated ? <Note tone="ink">{t("duplicated")}</Note> : null}
       {d.kind === "BOOKED" && d.r.warning ? <Note tone="dg">{t("overLimitWarn")}</Note> : null}
       {d.kind === "HELD" ? <Note>{t("heldNext")}</Note> : null}
+      {d.kind === "BOOKED" && d.r.code ? (
+        <Link className="inbtn gh" href={`/agent/${p.shop}/bookings/${encodeURIComponent(d.r.code)}`}>
+          {t("viewBooking")}
+        </Link>
+      ) : null}
       <div className="bb">
         <div>
           <Link className="inbtn" href={`/agent/${p.shop}`}>
